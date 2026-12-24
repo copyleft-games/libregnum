@@ -10,11 +10,14 @@
  * body bent by the graphics card is the one the processor bends.
  */
 
+#include <fcntl.h>
 #include <glib/gstdio.h>
 #include <math.h>
 #include <raylib.h>
 #include <rlgl.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <libregnum.h>
 
@@ -1073,6 +1076,224 @@ test_cache (void)
 }
 
 /* ==========================================================================
+ * Files that change and people who go while the body is made
+ * ========================================================================== */
+
+typedef struct
+{
+	gchar       *path;
+	const gchar *first;    /* what the first who opens @path reads */
+	const gchar *then;     /* what is there afterwards */
+} Feed;
+
+static gpointer
+feed_thread (gpointer data)
+{
+	const Feed       *feed = (const Feed *) data;
+	g_autofree gchar *other = g_strconcat (feed->path, ".other", NULL);
+	const gint        fd = open (feed->path, O_WRONLY | O_CLOEXEC);
+
+	/* the reader has it open and gets nothing before the other is there */
+	g_assert_cmpint (fd, >=, 0);
+	g_assert_true (g_file_set_contents (other, feed->then, -1, NULL));
+	g_assert_cmpint (g_rename (other, feed->path), ==, 0);
+	g_assert_cmpint (write (fd, feed->first, strlen (feed->first)), ==, (gssize) strlen (feed->first));
+	close (fd);
+	return NULL;
+}
+
+/* The bones of a body are those of the rig that was read, not of what its file
+ * says a moment later. */
+static void
+test_rig_changes (void)
+{
+	LrgAssetCache        *cache = lrg_asset_cache_get_default ();
+	gchar                *dir = write_doll ();
+	g_autofree gchar     *path = g_build_filename (dir, "doll.person.yaml", NULL);
+	g_autofree gchar     *rig = g_build_filename (dir, "doll.rig.yaml", NULL);
+	/* new to the cache in every run */
+	g_autofree gchar     *before = g_strdup_printf ("%s# %s as it was\n", rig_text, dir);
+	g_autofree gchar     *after = g_strdup_printf ("%s# %s as it is now\n", rig_text, dir);
+	g_autoptr(LrgPerson)  first = NULL, second = NULL, third = NULL;
+	g_autoptr(GError)     error = NULL;
+	const Feed            feed = { rig, before, after };
+	GThread              *thread;
+	guint                 misses;
+
+	if (!lrg_asset_cache_get_enabled (cache))
+	{
+		g_test_skip ("the asset cache is off");
+		remove_doll (dir);
+		return;
+	}
+	g_unlink (rig);
+	g_assert_cmpint (mkfifo (rig, 0600), ==, 0);
+	thread = g_thread_new ("feed", feed_thread, (gpointer) &feed);
+	first = lrg_person_new_from_file (path, &error);
+	g_assert_no_error (error);
+	g_thread_join (thread);
+	g_assert_true (lrg_person_build (first, &error));
+	g_assert_no_error (error);
+
+	/* nothing was made with the other rig yet */
+	misses = lrg_asset_cache_get_misses (cache);
+	second = lrg_person_new_from_file (path, NULL);
+	g_assert_true (lrg_person_build (second, NULL));
+	g_assert_cmpuint (lrg_asset_cache_get_misses (cache), >, misses);
+	/* but what was made with the first is there */
+	g_assert_true (g_file_set_contents (rig, before, -1, NULL));
+	misses = lrg_asset_cache_get_misses (cache);
+	third = lrg_person_new_from_file (path, NULL);
+	g_assert_true (lrg_person_build (third, NULL));
+	g_assert_cmpuint (lrg_asset_cache_get_misses (cache), ==, misses);
+	remove_doll (dir);
+}
+
+/* Who is dropped while a thread makes the body goes at once: the thread hangs
+ * in a file that says nothing until long after that. */
+static void
+test_dropped (void)
+{
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgPersonComponent) person = NULL;
+	g_autofree gchar             *path = NULL;
+	g_autofree gchar             *mesh = NULL;
+	gchar                        *dir;
+	gint                          fd;
+
+	if (!g_test_subprocess ())
+	{
+		g_test_trap_subprocess (NULL, 30 * G_USEC_PER_SEC, G_TEST_SUBPROCESS_DEFAULT);
+		g_test_trap_assert_passed ();
+		return;
+	}
+	dir = write_doll ();
+	path = g_build_filename (dir, "doll.person.yaml", NULL);
+	mesh = g_build_filename (dir, "body.mesh.yaml", NULL);
+	g_unlink (mesh);
+	g_assert_cmpint (mkfifo (mesh, 0600), ==, 0);
+	world = lrg_world3d_new ();
+	person = lrg_person_component_new (NULL);
+	lrg_entity3d_add_component (add_entity (world, "Doll", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (person));
+	g_object_set (person, "wait", FALSE, "person", path, NULL);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	/* returns once the thread reads it */
+	fd = open (mesh, O_WRONLY | O_CLOEXEC);
+	g_assert_cmpint (fd, >=, 0);
+	g_assert_null (lrg_person_component_get_person (person));
+	g_object_set (person, "person", NULL, NULL);
+	g_clear_object (&world);
+	g_clear_object (&person);
+	g_assert_cmpint (write (fd, "nonsense", 8), ==, 8);
+	close (fd);
+	remove_doll (dir);
+}
+
+/* Without a person there is nobody. */
+static void
+test_left (void)
+{
+	Stage                     s;
+	LrgSkinnedModelComponent *model;
+	guint                     i;
+
+	stage_begin (&s);
+	run (&s, 0.1f, 0.0f);
+	model = LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (s.entity, LRG_TYPE_SKINNED_MODEL_COMPONENT));
+	g_assert_nonnull (lrg_skinned_model_component_get_skeleton (model));
+	g_object_set (s.person, "person", NULL, NULL);
+	run (&s, 0.1f, 0.0f);
+	g_assert_null (lrg_person_component_get_person (s.person));
+	g_assert_null (lrg_skinned_model_component_get_animator (model));
+	g_assert_null (lrg_skinned_model_component_get_skeleton (model));
+	for (i = 0; i < lrg_skinned_model_component_get_n_submesh_materials (model); i++)
+		g_assert_null (lrg_skinned_model_component_get_submesh_material (model, i));
+	stage_end (&s);
+}
+
+/* The skin under hair is painted, not made coarser. */
+static void
+test_tinted_levels (void)
+{
+	gchar            *dir = write_doll ();
+	g_autofree gchar *path = g_build_filename (dir, "doll.person.yaml", NULL);
+	guint             n[2][LRG_PERSON_LEVELS] = { { 0 } };
+	guint             tinted, level;
+
+	for (tinted = 0; tinted < 2; tinted++)
+	{
+		g_autofree gchar     *text = g_strdup_printf ("version: 1\nname: Doll\nrig: doll.rig.yaml\nmotion: doll.ranim\nparts:\n"
+		                                              "- {name: body, mesh: body.mesh.yaml, levels: [0.5, 0.3, 0.1]}\n"
+		                                              "- {name: hair, groom: hair.rgroom, on: body, tint_skin: %s}\n",
+		                                              tinted ? "true" : "false");
+		g_autoptr(GError)     error = NULL;
+		g_autoptr(LrgPerson)  person = NULL;
+
+		g_assert_true (g_file_set_contents (path, text, -1, NULL));
+		person = lrg_person_new_from_file (path, &error);
+		g_assert_no_error (error);
+		g_assert_true (lrg_person_build (person, &error));
+		g_assert_no_error (error);
+		for (level = 0; level < LRG_PERSON_LEVELS; level++)
+			n[tinted][level] = lrg_mesh_data_get_n_triangles (lrg_person_get_part_mesh (person, 0, level));
+	}
+	for (level = 0; level < LRG_PERSON_LEVELS; level++)
+	{
+		g_test_message ("level %u: %u triangles, tinted %u", level, n[0][level], n[1][level]);
+		g_assert_cmpuint (n[1][level], >, n[0][level] * 9 / 10);
+		g_assert_cmpuint (n[1][level], <, n[0][level] * 11 / 10 + 8);
+	}
+	remove_doll (dir);
+}
+
+static gboolean
+look_at_material (LrgEditorJob  *job,
+                  GCancellable  *cancellable,
+                  gpointer       user_data,
+                  GError       **error)
+{
+	LrgMaterial *material = lrg_person_get_part_material (LRG_PERSON (user_data), 0);
+
+	g_assert_nonnull (material);
+	g_assert_null (lrg_material_get_texture (material, LRG_MATERIAL_SLOT_ALBEDO));
+	return TRUE;
+}
+
+/* A job of the editor has no graphics card, and leaves the pictures to who
+ * has one. */
+static void
+test_material_in_job (void)
+{
+	gchar                *dir;
+	g_autofree gchar     *path = NULL;
+	g_autoptr(LrgPerson)  person = NULL;
+	g_autoptr(LrgEditor)  editor = NULL;
+	g_autoptr(GError)     error = NULL;
+	LrgEditorJob         *job;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("no graphics context");
+		return;
+	}
+	dir = write_doll ();
+	path = g_build_filename (dir, "doll.person.yaml", NULL);
+	person = lrg_person_new_from_file (path, NULL);
+	g_assert_true (lrg_person_build (person, &error));
+	g_assert_no_error (error);
+	editor = lrg_editor_new ();
+	job = lrg_editor_job_start (editor, "test.look", "Look", look_at_material, person, NULL, &error);
+	g_assert_no_error (error);
+	g_object_ref (job);
+	while (lrg_editor_job_get_state (job) == LRG_EDITOR_JOB_RUNNING)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_cmpint (lrg_editor_job_get_state (job), ==, LRG_EDITOR_JOB_DONE);
+	g_object_unref (job);
+	g_assert_nonnull (lrg_material_get_texture (lrg_person_get_part_material (person, 0), LRG_MATERIAL_SLOT_ALBEDO));
+	remove_doll (dir);
+}
+
+/* ==========================================================================
  * Drawing
  * ========================================================================== */
 
@@ -1190,6 +1411,14 @@ test_drawing (void)
 				shown += memcmp (now + i * 4, empty + i * 4, 3) != 0 ? 1 : 0;
 		}
 		g_assert_cmpuint (shown, >, 1500);
+		/* and nobody any more once the property says so */
+		{
+			g_autofree guchar *left = NULL;
+
+			g_object_set (doll, "person", NULL, NULL);
+			left = picture (renderer, still, camera, target);
+			g_assert_true (memcmp (left, empty, SIZE * SIZE * 4) == 0);
+		}
 	}
 	lrg_world3d_renderer_release (renderer);
 	stage_end (&s);
@@ -1358,6 +1587,11 @@ main (int   argc,
 	g_test_add_func ("/person/no-wait", test_no_wait);
 	g_test_add_func ("/person/hair-material", test_hair_material);
 	g_test_add_func ("/person/cache", test_cache);
+	g_test_add_func ("/person/rig-changes", test_rig_changes);
+	g_test_add_func ("/person/dropped", test_dropped);
+	g_test_add_func ("/person/left", test_left);
+	g_test_add_func ("/person/tinted-levels", test_tinted_levels);
+	g_test_add_func ("/person/material-in-job", test_material_in_job);
 	g_test_add_func ("/person/drawing", test_drawing);
 	g_test_add_func ("/person/mirror", test_mirror);
 	g_test_add_func ("/person/looking-in", test_looking_in);

@@ -15,6 +15,7 @@
 #include "lrg-person-private.h"
 #include "../animation/lrg-rig-private.h"
 #include "../core/lrg-asset-cache.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 #include "../graphics/lrg-mesh-simplify.h"
 #include "../graphics/lrg-terrain-asset-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
@@ -22,6 +23,7 @@
 #include "../groom/lrg-groom-coat.h"
 #include "../groom/lrg-groom-private.h"
 #include "../modelling/lrg-mesh-recipe.h"
+#include "../modelling/lrg-mesh-recipe-private.h"
 #include "../scene/lrg-mesh-baker.h"
 #include "../scene/lrg-mesh-data-bytes-private.h"
 #include "../shading/lrg-procedural-texture.h"
@@ -58,6 +60,19 @@ typedef struct
 
 enum { IMAGE_COLOR, IMAGE_NORMAL, IMAGE_ORM };
 
+/* What making the parts takes.  It has references of its own to all of it, so
+ * that a person can go while a thread is still at the parts. */
+typedef struct
+{
+	gatomicrefcount  ref_count;
+	gint             building;    /* atomic: a thread is still at it */
+	gint             unwanted;    /* atomic: nobody is there to take the result */
+	LrgRig          *rig;
+	GBytes          *rig_text;
+	GPtrArray       *parts;
+	GError          *problem;     /* why they cannot be made */
+} Making;
+
 struct _LrgPerson
 {
 	GObject    parent_instance;
@@ -65,12 +80,12 @@ struct _LrgPerson
 	gchar     *directory;
 	gchar     *name;
 	gchar     *motion;
-	gchar     *rig_path;
+	GBytes    *rig_text;      /* what the rig was read from */
 	LrgRig    *rig;
 	GPtrArray *parts;
 	gboolean   built;
 	GThread   *builder;       /* building ahead, nullable */
-	gint       building;      /* atomic: the thread is still at it */
+	Making    *ahead;         /* what it makes */
 	GError    *problem;       /* why it cannot be made, once that is known */
 };
 
@@ -113,17 +128,48 @@ part_free (gpointer data)
 	g_free (part);
 }
 
+static Making *
+making_new (LrgPerson *self)
+{
+	Making *making = g_new0 (Making, 1);
+
+	g_atomic_ref_count_init (&making->ref_count);
+	making->rig = (LrgRig *) g_object_ref (self->rig);
+	making->rig_text = g_bytes_ref (self->rig_text);
+	making->parts = g_ptr_array_ref (self->parts);
+	return making;
+}
+
+static void
+making_unref (Making *making)
+{
+	if (!g_atomic_ref_count_dec (&making->ref_count))
+		return;
+	g_object_unref (making->rig);
+	g_bytes_unref (making->rig_text);
+	g_ptr_array_unref (making->parts);
+	g_clear_error (&making->problem);
+	g_free (making);
+}
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (Making, making_unref)
+
 static void
 lrg_person_finalize (GObject *object)
 {
 	LrgPerson *self = LRG_PERSON (object);
 
 	if (self->builder != NULL)
-		g_thread_join (self->builder);
+	{
+		/* it stops at the next piece, and frees what it has */
+		g_atomic_int_set (&self->ahead->unwanted, TRUE);
+		g_thread_unref (self->builder);
+	}
+	g_clear_pointer (&self->ahead, making_unref);
 	g_clear_error (&self->problem);
 	g_free (self->directory);
 	g_free (self->name);
-	g_free (self->rig_path);
+	g_clear_pointer (&self->rig_text, g_bytes_unref);
 	g_free (self->motion);
 	g_clear_object (&self->rig);
 	g_ptr_array_unref (self->parts);
@@ -314,8 +360,8 @@ load_text (const gchar  *data,
 			if (good)
 			{
 				g_clear_object (&self->rig);
-				self->rig = lrg_rig_new_from_file (path, error);
-				g_set_str (&self->rig_path, path);
+				g_clear_pointer (&self->rig_text, g_bytes_unref);
+				self->rig = _lrg_rig_load (path, &self->rig_text, error);
 				if (self->rig == NULL)
 					return NULL;
 			}
@@ -461,8 +507,7 @@ add_normals (GrlImage *onto,
 /* The colour, relief and roughness of the texture for the uvs of @mesh.
  * The colours of the shape are in the vertices, and are painted over. */
 static gboolean
-bake_texture (LrgPerson    *self,
-              Part         *part,
+bake_texture (Part         *part,
               LrgMeshData  *mesh,
               GError      **error)
 {
@@ -542,7 +587,7 @@ make_level (const LrgMeshData  *mesh,
 }
 
 /* another number whenever a part comes out differently */
-#define PART_VERSION (1)
+#define PART_VERSION (2)
 
 static const gchar *const image_lists[3][2] = {
 	{ "color size", "color" }, { "normal size", "normal" }, { "orm size", "orm" }
@@ -550,22 +595,22 @@ static const gchar *const image_lists[3][2] = {
 
 /* All a part is made from; NULL when that is not known. */
 static LrgAssetKey *
-part_key (LrgPerson  *self,
-          const Part *part,
-          guint       level)
+part_key (const Making *self,
+          const Part   *part,
+          guint         level)
 {
 	g_autoptr(LrgAssetKey) key = lrg_asset_key_new ("person", PART_VERSION);
-	const gchar *const     files[4] = { part->mesh, part->texture, part->sculpt, self->rig_path };
+	const gchar *const     files[3] = { part->mesh, part->texture, part->sculpt };
 	guint                  i;
 
-	if (self->rig_path == NULL)
-		return NULL;
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 3; i++)
 	{
 		lrg_asset_key_add_number (key, files[i] != NULL);
 		if (files[i] != NULL && !lrg_asset_key_add_file (key, files[i]))
 			return NULL;
 	}
+	/* the rig as it was read, whatever its file has by now */
+	lrg_asset_key_add_data (key, g_bytes_get_data (self->rig_text, NULL), g_bytes_get_size (self->rig_text));
 	lrg_asset_key_add_string (key, part->bones);
 	lrg_asset_key_add_number (key, part->texture_size);
 	lrg_asset_key_add_number (key, part->mirror);
@@ -577,6 +622,7 @@ part_key (LrgPerson  *self,
 		lrg_asset_key_add_number (key, part->color[i]);
 		lrg_asset_key_add_number (key, part->levels[i]);
 	}
+	lrg_asset_key_add_number (key, _lrg_mesh_recipe_get_version ());
 	lrg_asset_key_add_number (key, lrg_mesh_recipe_get_quality ());
 	lrg_asset_key_add_number (key, level);
 	return (LrgAssetKey *) g_steal_pointer (&key);
@@ -603,24 +649,35 @@ drop_made (Part *part)
 		g_clear_object (&part->images[i]);
 }
 
+static void
+clear_keys (LrgAssetKey **keys)
+{
+	guint level;
+
+	for (level = 0; level < LRG_PERSON_LEVELS; level++)
+		g_clear_pointer (&keys[level], lrg_asset_key_free);
+}
+
 /* A part as an earlier start made it: a mesh for each level, the pictures
- * with the first. */
+ * with the first.  @keys gets what it is made from as the files are now. */
 static gboolean
-load_part (LrgPerson *self,
-           Part      *part)
+load_part (const Making  *self,
+           Part          *part,
+           LrgAssetKey  **keys)
 {
 	guint level, i;
 
 	for (level = 0; level < LRG_PERSON_LEVELS; level++)
+		keys[level] = part->levels[level] > 0.0f ? part_key (self, part, level) : NULL;
+
+	for (level = 0; level < LRG_PERSON_LEVELS; level++)
 	{
-		g_autoptr(LrgAssetKey) key = NULL;
-		g_autoptr(GBytes)      bytes = NULL;
-		g_autoptr(GHashTable)  lists = NULL;
+		g_autoptr(GBytes)     bytes = NULL;
+		g_autoptr(GHashTable) lists = NULL;
 
 		if (part->levels[level] <= 0.0f)
 			continue;
-		key = part_key (self, part, level);
-		bytes = key != NULL ? lrg_asset_cache_load (lrg_asset_cache_get_default (), key) : NULL;
+		bytes = keys[level] != NULL ? lrg_asset_cache_load (lrg_asset_cache_get_default (), keys[level]) : NULL;
 		if (bytes != NULL)
 			part->shape[level] = _lrg_mesh_data_decode (bytes, NULL, &lists, NULL);
 		if (part->shape[level] == NULL)
@@ -649,9 +706,11 @@ load_part (LrgPerson *self,
 	return TRUE;
 }
 
+/* @keys are those of load_part(), from before anything was read. */
 static void
-store_part (LrgPerson  *self,
-            const Part *part)
+store_part (const Making  *self,
+            const Part    *part,
+            LrgAssetKey  **keys)
 {
 	LrgAssetCache *cache = lrg_asset_cache_get_default ();
 	guint          level, i;
@@ -664,13 +723,20 @@ store_part (LrgPerson  *self,
 			return;
 	for (level = 0; level < LRG_PERSON_LEVELS; level++)
 	{
-		g_autoptr(LrgAssetKey) key = part->shape[level] != NULL ? part_key (self, part, level) : NULL;
+		g_autoptr(LrgAssetKey) now = part->shape[level] != NULL ? part_key (self, part, level) : NULL;
+		g_autofree gchar      *before = NULL;
+		g_autofree gchar      *after = NULL;
 		g_autoptr(GBytes)      made = NULL;
 		LrgMeshNumbers         lists[6];
 		guint32                size[3][2];
 		guint                  n = 0;
 
-		if (key == NULL)
+		if (now == NULL || keys[level] == NULL)
+			continue;
+		/* a file that changed meanwhile: nobody knows which one was read */
+		before = lrg_asset_key_to_string (keys[level]);
+		after = lrg_asset_key_to_string (now);
+		if (!g_str_equal (before, after))
 			continue;
 		for (i = 0; level == first_level (part) && i < 3; i++)
 		{
@@ -688,19 +754,26 @@ store_part (LrgPerson  *self,
 			lists[n++].n = (gsize) size[i][0] * size[i][1];
 		}
 		made = _lrg_mesh_data_encode_plain (part->shape[level], lists, n);
-		(void) lrg_asset_cache_store (cache, key, made);
+		(void) lrg_asset_cache_store (cache, now, made);
 	}
 }
 
 static gboolean
-build_mesh_part (LrgPerson  *self,
-                 Part       *part,
-                 GError    **error)
+is_unwanted (const Making *self)
+{
+	return g_atomic_int_get (&self->unwanted) != 0;
+}
+
+/* FALSE without an error when nobody wants the part any more. */
+static gboolean
+build_mesh_part (const Making  *self,
+                 Part          *part,
+                 GError       **error)
 {
 	g_autoptr(LrgMeshData) mesh = lrg_mesh_recipe_load_mesh (part->mesh, error);
 	guint                  i;
 
-	if (mesh == NULL)
+	if (mesh == NULL || is_unwanted (self))
 		return FALSE;
 	paint (part, mesh);
 	if (part->texture != NULL || part->sculpt != NULL)
@@ -716,7 +789,9 @@ build_mesh_part (LrgPerson  *self,
 			if (!lrg_mesh_data_unwrap (mesh, unwrap, LRG_MESH_ATTRIBUTE_UV, error))
 				return FALSE;
 		}
-		if ((part->texture != NULL && !bake_texture (self, part, mesh, error)) ||
+		if (is_unwanted (self))
+			return FALSE;
+		if ((part->texture != NULL && !bake_texture (part, mesh, error)) ||
 		    (part->sculpt != NULL && !bake_sculpt (part, mesh, error)))
 			return FALSE;
 	}
@@ -729,7 +804,7 @@ build_mesh_part (LrgPerson  *self,
 
 		lrg_mesh_data_append (mesh, other, m);
 	}
-	if (!lrg_rig_bind (self->rig, mesh, part->bones, error))
+	if (is_unwanted (self) || !lrg_rig_bind (self->rig, mesh, part->bones, error))
 		return FALSE;
 	for (i = 0; i < LRG_PERSON_LEVELS; i++)
 	{
@@ -785,7 +860,8 @@ tint_skin (Part          *skin,
 		if (skin->shape[i] == NULL)
 			continue;
 		lrg_mesh_data_free (skin->shape[i]);
-		skin->shape[i] = make_level (mesh, skin->levels[i], error);
+		/* the finest is a share of the whole already */
+		skin->shape[i] = make_level (mesh, skin->levels[i] / skin->levels[0], error);
 		if (skin->shape[i] == NULL)
 			return FALSE;
 	}
@@ -794,10 +870,10 @@ tint_skin (Part          *skin,
 
 /* One part per layer: the first takes the place of @part, others follow. */
 static gboolean
-build_groom_part (LrgPerson  *self,
-                  guint       index,
-                  guint      *out_n,
-                  GError    **error)
+build_groom_part (Making  *self,
+                  guint    index,
+                  guint   *out_n,
+                  GError **error)
 {
 	Part                   *part = (Part *) g_ptr_array_index (self->parts, index);
 	g_autoptr(LrgGroomCoat) coat = NULL;
@@ -859,9 +935,9 @@ build_groom_part (LrgPerson  *self,
 
 typedef struct
 {
-	LrgPerson *self;
-	GMutex     lock;
-	GError    *error;      /* the first */
+	const Making *making;
+	GMutex        lock;
+	GError       *error;      /* the first */
 } Workshop;
 
 static void
@@ -870,12 +946,16 @@ make_part (gpointer data,
 {
 	Part              *part = (Part *) data;
 	Workshop          *shop = (Workshop *) user_data;
+	LrgAssetKey       *keys[LRG_PERSON_LEVELS] = { NULL };
 	const gint64       start = g_get_monotonic_time ();
 	g_autoptr(GError)  error = NULL;
 
-	part->stored = load_part (shop->self, part);
-	if (!part->stored && build_mesh_part (shop->self, part, &error))
-		store_part (shop->self, part);
+	if (is_unwanted (shop->making))
+		return;
+	part->stored = load_part (shop->making, part, keys);
+	if (!part->stored && build_mesh_part (shop->making, part, &error))
+		store_part (shop->making, part, keys);
+	clear_keys (keys);
 	if (error != NULL)
 	{
 		g_prefix_error (&error, "%s: ", part->name);
@@ -888,8 +968,8 @@ make_part (gpointer data,
 }
 
 static gboolean
-build (LrgPerson  *self,
-       GError    **error)
+build (Making  *self,
+       GError **error)
 {
 	Workshop     shop = { self, { 0 }, NULL };
 	GThreadPool *pool;
@@ -918,6 +998,8 @@ build (LrgPerson  *self,
 		Part *part = (Part *) g_ptr_array_index (self->parts, i);
 
 		n = 1;
+		if (is_unwanted (self))
+			return FALSE;
 		if (part->groom != NULL && part->coat == NULL && !build_groom_part (self, i, &n, error))
 		{
 			g_prefix_error (error, "%s: ", part->name);
@@ -968,9 +1050,8 @@ _lrg_person_prepare (const gchar *path,
 static gpointer
 build_ahead (gpointer data)
 {
-	LrgPerson *self = (LrgPerson *) data;
-
-	gboolean   good = build (self, &self->problem);
+	g_autoptr(Making) self = (Making *) data;
+	const gboolean    good = build (self, &self->problem);
 
 	g_atomic_int_set (&self->building, FALSE);
 	return GINT_TO_POINTER (good);
@@ -981,14 +1062,16 @@ _lrg_person_begin_build (LrgPerson *self)
 {
 	if (self->built || self->builder != NULL || self->problem != NULL)
 		return;
-	g_atomic_int_set (&self->building, TRUE);
-	self->builder = g_thread_new ("person", build_ahead, self);
+	self->ahead = making_new (self);
+	g_atomic_int_set (&self->ahead->building, TRUE);
+	g_atomic_ref_count_inc (&self->ahead->ref_count);
+	self->builder = g_thread_new ("person", build_ahead, self->ahead);
 }
 
 gboolean
 _lrg_person_is_building (LrgPerson *self)
 {
-	return g_atomic_int_get (&self->building) != 0;
+	return self->ahead != NULL && g_atomic_int_get (&self->ahead->building) != 0;
 }
 
 gboolean
@@ -1002,10 +1085,16 @@ lrg_person_build (LrgPerson  *self,
 	{
 		self->built = GPOINTER_TO_INT (g_thread_join (self->builder)) != 0;
 		self->builder = NULL;
+		self->problem = (GError *) g_steal_pointer (&self->ahead->problem);
+		g_clear_pointer (&self->ahead, making_unref);
 	}
 	/* half of a person is not gone on with: the answer stays the same */
 	if (!self->built && self->problem == NULL)
-		self->built = build (self, &self->problem);
+	{
+		g_autoptr(Making) making = making_new (self);
+
+		self->built = build (making, &self->problem);
+	}
 	if (!self->built)
 		g_propagate_error (error, g_error_copy (self->problem));
 	return self->built;

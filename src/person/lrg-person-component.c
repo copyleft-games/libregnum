@@ -325,6 +325,15 @@ drop_body (LrgPersonComponent *self)
 {
 	guint i;
 
+	/* the model beside us would draw it for ever */
+	if (self->model != NULL)
+	{
+		lrg_skinned_model_component_set_animator (self->model, NULL);
+		lrg_skinned_model_component_set_skeleton (self->model, NULL);
+		for (i = 0; i < lrg_skinned_model_component_get_n_submesh_materials (self->model); i++)
+			lrg_skinned_model_component_set_submesh_material (self->model, i, NULL);
+		_lrg_skinned_model_component_set_stand_in (self->model, NULL, NULL);
+	}
 	for (i = 0; i < LRG_PERSON_LEVELS; i++)
 	{
 		g_clear_object (&self->levels[i]);
@@ -359,17 +368,30 @@ graph_has (LrgAnimGraph         *graph,
 	return FALSE;
 }
 
-/* People who are there twice are read and made once. */
+static void
+weak_ref_free (gpointer data)
+{
+	g_weak_ref_clear ((GWeakRef *) data);
+	g_free (data);
+}
+
+/* People who are there twice are read and made once.  Each thread has its
+ * own: an editor's jobs have worlds of their own, and their people's
+ * materials stay without pictures. */
 static LrgPerson *
 get_shared (const gchar  *file,
             GError      **error)
 {
-	static GHashTable *known = NULL;    /* path -> GWeakRef; the main thread's */
-	GWeakRef          *ref;
-	LrgPerson         *person;
+	static GPrivate  people = G_PRIVATE_INIT ((GDestroyNotify) g_hash_table_unref);
+	GHashTable      *known = (GHashTable *) g_private_get (&people);    /* path -> GWeakRef */
+	GWeakRef        *ref;
+	LrgPerson       *person;
 
 	if (known == NULL)
-		known = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	{
+		known = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, weak_ref_free);
+		g_private_set (&people, known);
+	}
 	ref = (GWeakRef *) g_hash_table_lookup (known, file);
 	person = ref != NULL ? (LrgPerson *) g_weak_ref_get (ref) : NULL;
 	if (person != NULL)
