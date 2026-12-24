@@ -36,6 +36,7 @@
 #include <string.h>
 
 #include "lrg-air-wave.h"
+#include "lrg-air-wave-private.h"
 #include "../core/lrg-worker-team-private.h"
 
 #define COURANT      0.57
@@ -297,6 +298,31 @@ fit_wall (LrgAirMaterial *material,
 		*a = num / den;
 		*b = -*a;
 	}
+}
+
+gfloat
+_lrg_air_wave_wall_absorption (LrgAirMaterial *material,
+                               gfloat          frequency)
+{
+	const gdouble x = frequency / WALL_CORNER;
+	gdouble       a;
+	gdouble       b;
+	gdouble       re;
+	gdouble       im;
+	gdouble       sum = 0.0;
+	guint         i;
+
+	fit_wall (material, &a, &b);
+	re = a + b / (1.0 + x * x);
+	im = -b * x / (1.0 + x * x);
+	/* over all angles, by Paris */
+	for (i = 0; i < 64; i++)
+	{
+		const gdouble mu = (i + 0.5) / 64.0;
+
+		sum += 2.0 * mu * 4.0 * mu * re / ((mu + re) * (mu + re) + im * im) / 64.0;
+	}
+	return (gfloat) CLAMP (sum, 0.0, 1.0);
 }
 
 /* ==========================================================================
@@ -1337,6 +1363,14 @@ lrg_air_wave_new (LrgAirSnapshot  *snapshot,
 		self->phi[1] = g_new0 (gfloat, (gsize) self->total * 3u);
 	}
 	return g_steal_pointer (&self);
+}
+
+void
+_lrg_air_wave_set_threads (LrgAirWave *self,
+                           guint       threads)
+{
+	_lrg_worker_team_free (self->team);
+	self->team = _lrg_worker_team_new (CLAMP (threads, 1u, 16u));
 }
 
 LrgAirBackend

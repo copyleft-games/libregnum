@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "lrg-audio-source-component.h"
+#include "../../air/lrg-air-sound-component.h"
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
 #include "../../audio/lrg-sound-bank.h"
@@ -78,6 +79,10 @@ struct _LrgAudioSourceComponent
 
 	/* state */
 	guint             voice;          /* device voice, 0 for none */
+	gfloat            air_level;      /* dB at 1 m for a sample of 1; 0: not through the air */
+	gboolean          begins;         /* plays with the next late update */
+	LrgAirSound      *air;            /* the system the sound plays in (ref) */
+	guint             air_sound;      /* its number there, 0 for none */
 	guint64           mixer_voice;    /* mixer voice, 0 for none */
 	LrgAudioMixer    *voice_mixer;    /* the mixer mixer_voice lives in (ref) */
 	gfloat            velocity[3];
@@ -121,6 +126,7 @@ enum
 	PROP_BUS,
 	PROP_MIXER,
 	PROP_WAVE,
+	PROP_AIR_LEVEL,
 	N_PROPS
 };
 
@@ -507,6 +513,24 @@ lrg_audio_source_component_get_distance_gain (LrgAudioSourceComponent *self,
 	                                   self->rolloff, self->rolloff_curve, distance);
 }
 
+/* Tells the air where the entity is; it does the rest. */
+static void
+push_air (LrgAudioSourceComponent *self)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	gfloat       m[16];
+	gfloat       forward[3];
+
+	if (entity == NULL)
+		return;
+	lrg_entity3d_get_world_matrix (entity, m);
+	forward[0] = -m[8];
+	forward[1] = -m[9];
+	forward[2] = -m[10];
+	lrg_air_sound_move (self->air, self->air_sound, m + 12, forward);
+	lrg_air_sound_set_gain (self->air, self->air_sound, self->volume);
+}
+
 /* pushes the evaluated spatialisation to the live voice; @ramp is the
  * mixer ramp length (seconds) */
 static void
@@ -592,7 +616,13 @@ lrg_audio_source_component_world_entered (LrgComponent *component,
 	(void) world;
 	self->has_last_position = FALSE;
 	if (self->autoplay && lrg_component_get_enabled (component))
-		lrg_audio_source_component_play (self);
+	{
+		/* the air of the level may enter after this */
+		if (self->air_level > 0.0f)
+			self->begins = TRUE;
+		else
+			lrg_audio_source_component_play (self);
+	}
 }
 
 static void
@@ -612,6 +642,22 @@ lrg_audio_source_component_late_update (LrgComponent *component,
 	LrgAudioSourceComponent *self = LRG_AUDIO_SOURCE_COMPONENT (component);
 	LrgAudioManager         *manager;
 
+	if (self->begins)
+	{
+		self->begins = FALSE;
+		lrg_audio_source_component_play (self);
+	}
+	if (self->air != NULL)
+	{
+		if (lrg_air_sound_is_playing (self->air, self->air_sound))
+			push_air (self);
+		else
+		{
+			self->air_sound = 0;
+			g_clear_object (&self->air);
+		}
+		return;
+	}
 	if (self->mixer_voice != 0)
 	{
 		if (self->voice_mixer == NULL || !lrg_audio_mixer_has_voice (self->voice_mixer, self->mixer_voice))
@@ -712,6 +758,7 @@ lrg_audio_source_component_get_property (GObject    *object,
 	case PROP_BUS:              g_value_set_string (value, self->bus); break;
 	case PROP_MIXER:            g_value_set_object (value, self->mixer); break;
 	case PROP_WAVE:             g_value_set_object (value, self->wave); break;
+	case PROP_AIR_LEVEL:        g_value_set_float (value, self->air_level); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -796,6 +843,7 @@ lrg_audio_source_component_set_property (GObject      *object,
 	case PROP_OCCLUSION_GAIN:   set_float (self, &self->occlusion_gain, g_value_get_float (value), prop_id); break;
 	case PROP_OCCLUSION_CUTOFF: set_float (self, &self->occlusion_cutoff, g_value_get_float (value), prop_id); break;
 	case PROP_OCCLUSION_FADE:   set_float (self, &self->occlusion_fade, g_value_get_float (value), prop_id); break;
+	case PROP_AIR_LEVEL:        set_float (self, &self->air_level, g_value_get_float (value), prop_id); break;
 	case PROP_BUS:
 		lrg_audio_source_component_set_bus (self, g_value_get_string (value));
 		break;
@@ -1069,6 +1117,20 @@ lrg_audio_source_component_class_init (LrgAudioSourceComponentClass *klass)
 	properties[PROP_WAVE] =
 		g_param_spec_object ("wave", NULL, "Wave for the mixer", LRG_TYPE_WAVE_DATA, rw);
 
+	/**
+	 * LrgAudioSourceComponent:air-level:
+	 *
+	 * Decibels 1 m away that a sample of 1 stands for (80 for speech, 157
+	 * for a pistol).  Above 0 the sound travels through the air of the level
+	 * when the world has an #LrgAirSoundComponent: walls, rooms, distance and
+	 * the pitch of what moves come from there, and rolloff, cone, occlusion
+	 * and doppler of this component do not count.  0, the default: not.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_AIR_LEVEL] =
+		g_param_spec_float ("air-level", NULL, "Decibels at 1 m, through the air of the level", 0.0f, 200.0f, 0.0f, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1213,6 +1275,24 @@ lrg_audio_source_component_play (LrgAudioSourceComponent *self)
 		self->has_last_position = TRUE;
 	}
 
+	/* through the air of the level, when it has some */
+	if (self->air_level > 0.0f && entity != NULL && lrg_entity3d_get_world (entity) != NULL)
+	{
+		LrgAirSoundComponent *air = lrg_air_sound_component_find (lrg_entity3d_get_world (entity));
+		LrgWaveData          *wave = air != NULL ? resolve_wave (self) : NULL;
+
+		if (wave != NULL)
+		{
+			self->air_sound = lrg_air_sound_play_wave (lrg_air_sound_component_get_sound (air), wave, self->air_level, self->loop, pos);
+			if (self->air_sound != 0)
+			{
+				self->air = g_object_ref (lrg_air_sound_component_get_sound (air));
+				push_air (self);
+			}
+			return self->air_sound;
+		}
+	}
+
 	/* a mixer voice on the bus */
 	mixer = get_mixer (self);
 	if (mixer != NULL)
@@ -1258,6 +1338,12 @@ lrg_audio_source_component_stop (LrgAudioSourceComponent *self)
 {
 	g_return_if_fail (LRG_IS_AUDIO_SOURCE_COMPONENT (self));
 
+	if (self->air != NULL)
+	{
+		lrg_air_sound_stop (self->air, self->air_sound);
+		self->air_sound = 0;
+		g_clear_object (&self->air);
+	}
 	stop_mixer_voice (self);
 	if (self->voice == 0)
 		return;
@@ -1270,6 +1356,8 @@ lrg_audio_source_component_is_playing (LrgAudioSourceComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_AUDIO_SOURCE_COMPONENT (self), FALSE);
 
+	if (self->air != NULL)
+		return lrg_air_sound_is_playing (self->air, self->air_sound);
 	if (self->mixer_voice != 0)
 		return self->voice_mixer != NULL && lrg_audio_mixer_has_voice (self->voice_mixer, self->mixer_voice);
 	return self->voice != 0 && lrg_audio_manager_is_voice_playing (get_manager (self), self->voice);

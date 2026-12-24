@@ -1,0 +1,1316 @@
+/* lrg-air-paths.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgAirPaths: a flood from the listener over a coarse level of the grid finds
+ * the ways round corners, rays pull them tight; the energy balance of joined
+ * rooms gives what stays in the air.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-air-grid-private.h"
+#include "lrg-air-paths.h"
+#include "lrg-air-wave-private.h"
+
+#define SPEED        343.2f
+#define LATTICE      0.25f        /* m, the cells of the flood */
+#define MAX_LATTICE  16000000u    /* cells of a level that may be flooded */
+#define MAX_FLOODED  600000u      /* cells visited in one flood */
+#define N_BUCKETS    18           /* more than the longest step */
+#define MAX_POINTS   24           /* corners of a way */
+#define MAX_ROOMS    48           /* rooms in one energy balance */
+#define WALL_RAYS    400u         /* for a room, to find what is behind its walls */
+#define THICKEST     1.0f         /* m: beyond that a wall lets nothing through */
+
+/* What two rooms hear through the walls between them. */
+typedef struct
+{
+	guint  a;
+	guint  b;
+	gfloat area[LRG_AIR_N_BANDS];     /* m2 times transmission */
+} WallJoint;
+
+struct _LrgAirPaths
+{
+	GObject         parent_instance;
+
+	LrgAirSnapshot *snapshot;
+	gfloat          air[LRG_AIR_N_BANDS];     /* dB/m */
+
+	/* the flood */
+	guint           level;
+	gfloat          h;
+	gfloat          origin[3];
+	guint           n[3];
+	guint8         *open;                     /* 0xff: not looked at; bits: is air, joined along +x, +y, +z */
+	gfloat          listener[3];
+	gfloat          reach;
+	gboolean        has_listener;
+	gboolean        flooding;                 /* begun, and more can come */
+	gint            box_min[3];
+	gint            box_n[3];
+	guint16        *cost;
+	gint8          *from;                     /* the step it was reached by, 13: none */
+	gsize           n_box;
+	GArray         *buckets[N_BUCKETS];       /* gint32 cells of the box */
+	guint           now;                      /* cost that is being worked on */
+	guint           n_flooded;
+
+	GArray         *joints;                   /* WallJoint; NULL until asked for */
+	GHashTable     *solver;                   /* room -> gfloat[8], m2 the solver's walls swallow; the same */
+};
+
+G_DEFINE_FINAL_TYPE (LrgAirPaths, lrg_air_paths, G_TYPE_OBJECT)
+
+G_DEFINE_BOXED_TYPE (LrgAirPath, lrg_air_path, lrg_air_path_copy, lrg_air_path_free)
+G_DEFINE_BOXED_TYPE (LrgAirEcho, lrg_air_echo, lrg_air_echo_copy, lrg_air_echo_free)
+
+LrgAirPath *
+lrg_air_path_copy (const LrgAirPath *path)
+{
+	return path != NULL ? g_memdup2 (path, sizeof *path) : NULL;
+}
+
+void
+lrg_air_path_free (LrgAirPath *path)
+{
+	g_free (path);
+}
+
+LrgAirEcho *
+lrg_air_echo_copy (const LrgAirEcho *echo)
+{
+	return echo != NULL ? g_memdup2 (echo, sizeof *echo) : NULL;
+}
+
+void
+lrg_air_echo_free (LrgAirEcho *echo)
+{
+	g_free (echo);
+}
+
+/* ==========================================================================
+ * Air, edges, walls
+ * ========================================================================== */
+
+gfloat
+lrg_air_attenuation (gfloat frequency,
+                     gfloat kelvin,
+                     gfloat humidity,
+                     gfloat pressure)
+{
+	const gdouble f2 = (gdouble) frequency * frequency;
+	const gdouble t = kelvin / 293.15;
+	const gdouble p = pressure / 101325.0;
+	gdouble       h;
+	gdouble       oxygen;
+	gdouble       nitrogen;
+
+	g_return_val_if_fail (kelvin > 0.0f && pressure > 0.0f, 0.0f);
+
+	/* ISO 9613-1, equations 3 to 5 and B.3; h in per cent of molecules */
+	h = 100.0 * CLAMP (humidity, 0.0f, 1.0f) * pow (10.0, -6.8346 * pow (273.16 / kelvin, 1.261) + 4.6151) / p;
+	oxygen = p * (24.0 + 4.04e4 * h * (0.02 + h) / (0.391 + h));
+	nitrogen = p / sqrt (t) * (9.0 + 280.0 * h * exp (-4.170 * (pow (t, -1.0 / 3.0) - 1.0)));
+	return (gfloat) (8.686 * f2
+	                 * (1.84e-11 / p * sqrt (t)
+	                    + pow (t, -2.5)
+	                      * (0.01275 * exp (-2239.1 / kelvin) / (oxygen + f2 / oxygen)
+	                         + 0.1068 * exp (-3352.0 / kelvin) / (nitrogen + f2 / nitrogen))));
+}
+
+gfloat
+lrg_air_bend_loss (gfloat detour,
+                   gfloat wavelength)
+{
+	gdouble x;
+
+	g_return_val_if_fail (wavelength > 0.0f, 0.0f);
+
+	x = sqrt (2.0 * G_PI * 2.0 * MAX (detour, 0.0f) / wavelength);
+	return (gfloat) MIN (5.0 + (x > 1e-4 ? 20.0 * log10 (x / tanh (x)) : 0.0), 24.0);
+}
+
+static gfloat
+distance3 (const gfloat *a,
+           const gfloat *b)
+{
+	return sqrtf ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+}
+
+static gboolean
+sees (LrgAirSnapshot *snap,
+      const gfloat   *a,
+      const gfloat   *b)
+{
+	const gfloat d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+	const gfloat length = distance3 (a, b);
+
+	return length < 1e-4f || !lrg_air_snapshot_trace (snap, a, d, length, NULL);
+}
+
+/* From the surface @hit, met along the unit vector @d, to the air behind, and
+ * the share of the sound that gets there in each octave.  What stands against
+ * a wall, a shelf or a curtain, is one with it: when the two sides are of
+ * different stuff both count.  Returns FALSE when there is no air within
+ * @limit metres. */
+static gboolean
+behind_wall (LrgAirSnapshot  *snap,
+             const LrgAirHit *hit,
+             const gfloat    *d,
+             gfloat           limit,
+             gfloat          *out,
+             gfloat          *passes)
+{
+	LrgAirMaterial *front = lrg_air_snapshot_get_material (snap, hit->material);
+	guint           back = hit->material;
+	const gfloat step = 1.5e-2f * snap->cell;
+	const gfloat facing = fabsf (d[0] * hit->normal[0] + d[1] * hit->normal[1] + d[2] * hit->normal[2]);
+	gfloat       gone = step / MAX (facing, 0.1f);
+	guint        round;
+	guint        b;
+	guint        k;
+
+	for (b = 0; b < LRG_AIR_N_BANDS; b++)
+		passes[b] = front != NULL ? lrg_air_material_get_transmission (front, b) : 1e-6f;
+	for (k = 0; k < 3; k++)
+		out[k] = hit->position[k] + d[k] * gone;
+	for (round = 0; round < 40 && gone <= limit; round++)
+	{
+		const AirInside inside = _lrg_air_snapshot_look (snap, out);
+		LrgAirHit       exit;
+		gfloat          more;
+
+		if (inside == AIR_INSIDE_NOTHING)
+		{
+			LrgAirMaterial *behind = back != hit->material ? lrg_air_snapshot_get_material (snap, back) : NULL;
+
+			for (b = 0; b < LRG_AIR_N_BANDS && behind != NULL; b++)
+				passes[b] *= lrg_air_material_get_transmission (behind, b);
+			return TRUE;
+		}
+		if (inside == AIR_INSIDE_THIN)
+		{
+			/* nothing to meet in there: feel for the other side */
+			for (k = 0; k < 3; k++)
+				out[k] += d[k] * 0.05f * snap->cell;
+			gone += 0.05f * snap->cell;
+			continue;
+		}
+		if (!lrg_air_snapshot_trace (snap, out, d, limit, &exit))
+			return FALSE;
+		back = exit.material;
+		more = exit.distance + step / MAX (fabsf (d[0] * exit.normal[0] + d[1] * exit.normal[1] + d[2] * exit.normal[2]), 0.1f);
+		gone += more;
+		for (k = 0; k < 3; k++)
+			out[k] += d[k] * more;
+	}
+	return FALSE;
+}
+
+guint
+lrg_air_snapshot_get_wall_loss (LrgAirSnapshot *self,
+                                const gfloat   *from,
+                                const gfloat   *to,
+                                gfloat         *out_loss)
+{
+	gfloat p[3];
+	gfloat d[3];
+	gfloat left;
+	guint  walls = 0;
+	guint  b;
+	guint  k;
+
+	g_return_val_if_fail (self != NULL && from != NULL && to != NULL && out_loss != NULL, 0);
+
+	memset (out_loss, 0, LRG_AIR_N_BANDS * sizeof (gfloat));
+	left = distance3 (from, to);
+	if (left < 1e-4f)
+		return 0;
+	for (k = 0; k < 3; k++)
+	{
+		p[k] = from[k];
+		d[k] = (to[k] - from[k]) / left;
+	}
+	while (left > 0.0f && walls < 64)
+	{
+		LrgAirHit hit;
+		gfloat    passes[LRG_AIR_N_BANDS];
+		gfloat    q[3];
+		gboolean  through;
+
+		if (!lrg_air_snapshot_trace (self, p, d, left, &hit))
+			break;
+		walls++;
+		through = behind_wall (self, &hit, d, left - hit.distance, q, passes);
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			out_loss[b] -= 10.0f * log10f (MAX (passes[b], 1e-12f));
+		/* else the other end is inside something */
+		if (!through)
+			break;
+		left -= distance3 (p, q);
+		memcpy (p, q, sizeof p);
+	}
+	return walls;
+}
+
+/* ==========================================================================
+ * The object
+ * ========================================================================== */
+
+static void
+lrg_air_paths_finalize (GObject *object)
+{
+	LrgAirPaths *self = LRG_AIR_PATHS (object);
+	guint        i;
+
+	g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
+	g_free (self->open);
+	g_free (self->cost);
+	g_free (self->from);
+	for (i = 0; i < N_BUCKETS; i++)
+		g_array_unref (self->buckets[i]);
+	g_clear_pointer (&self->joints, g_array_unref);
+	g_clear_pointer (&self->solver, g_hash_table_unref);
+	G_OBJECT_CLASS (lrg_air_paths_parent_class)->finalize (object);
+}
+
+static void
+lrg_air_paths_class_init (LrgAirPathsClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = lrg_air_paths_finalize;
+}
+
+static void
+lrg_air_paths_init (LrgAirPaths *self)
+{
+	guint i;
+
+	for (i = 0; i < N_BUCKETS; i++)
+		self->buckets[i] = g_array_new (FALSE, FALSE, sizeof (gint32));
+}
+
+LrgAirPaths *
+lrg_air_paths_new (LrgAirSnapshot *snapshot)
+{
+	LrgAirPaths *self;
+	gsize        total;
+
+	g_return_val_if_fail (snapshot != NULL, NULL);
+
+	self = g_object_new (LRG_TYPE_AIR_PATHS, NULL);
+	self->snapshot = lrg_air_snapshot_ref (snapshot);
+	while (self->level + 1u < LRG_AIR_N_LEVELS && lrg_air_snapshot_get_cell_size (snapshot, self->level) < 0.8f * LATTICE)
+		self->level++;
+	for (;; self->level++)
+	{
+		lrg_air_snapshot_get_n_cells (snapshot, self->level, self->n);
+		total = (gsize) self->n[0] * self->n[1] * self->n[2];
+		if (total <= MAX_LATTICE || self->level + 1u >= LRG_AIR_N_LEVELS)
+			break;
+	}
+	self->h = lrg_air_snapshot_get_cell_size (snapshot, self->level);
+	lrg_air_snapshot_get_origin (snapshot, self->origin);
+	self->open = g_malloc (total);
+	memset (self->open, 0xff, total);
+	lrg_air_paths_set_air (self, 293.15f, 0.5f, 101325.0f);
+	return self;
+}
+
+LrgAirSnapshot *
+lrg_air_paths_get_snapshot (LrgAirPaths *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_PATHS (self), NULL);
+	return self->snapshot;
+}
+
+void
+lrg_air_paths_set_air (LrgAirPaths *self,
+                       gfloat       kelvin,
+                       gfloat       humidity,
+                       gfloat       pressure)
+{
+	guint b;
+
+	g_return_if_fail (LRG_IS_AIR_PATHS (self));
+	for (b = 0; b < LRG_AIR_N_BANDS; b++)
+		self->air[b] = lrg_air_attenuation (lrg_air_band_frequency (b), kelvin, humidity, pressure);
+}
+
+/* ==========================================================================
+ * The flood
+ * ========================================================================== */
+
+/* Whether cell @c is air, and joined to the next along each axis. */
+static guint8
+look_at (LrgAirPaths *self,
+         const gint  *c)
+{
+	const gsize i = (gsize) c[0] + (gsize) self->n[0] * ((gsize) c[1] + (gsize) self->n[1] * (gsize) c[2]);
+
+	if (self->open[i] == 0xff)
+	{
+		LrgAirCell cell;
+		guint8     bits = 0;
+		guint      k;
+
+		lrg_air_snapshot_get_cell (self->snapshot, self->level, c[0], c[1], c[2], &cell);
+		if (cell.volume > 0.0f)
+		{
+			bits = 1;
+			for (k = 0; k < 3; k++)
+				if (cell.face[k] > 0.0f)
+					bits |= (guint8) (2u << k);
+		}
+		self->open[i] = bits;
+	}
+	return self->open[i];
+}
+
+/* Whether there is a way from @c one cell along @axis. */
+static gboolean
+goes_on (LrgAirPaths *self,
+         const gint  *c,
+         guint        axis,
+         gint         s)
+{
+	gint next[3] = { c[0], c[1], c[2] };
+
+	next[axis] += s;
+	if (next[axis] < 0 || next[axis] >= (gint) self->n[axis])
+		return FALSE;
+	return (look_at (self, s > 0 ? c : next) & (2u << axis)) != 0 && (look_at (self, next) & 1u) != 0;
+}
+
+/* A diagonal needs every way round along the axes, or it would cut a corner. */
+static gboolean
+goes_across (LrgAirPaths *self,
+             const gint  *c,
+             const gint  *d)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		gint next[3] = { c[0], c[1], c[2] };
+		gint rest[3] = { d[0], d[1], d[2] };
+
+		if (d[k] == 0)
+			continue;
+		if (!goes_on (self, c, k, d[k]))
+			return FALSE;
+		next[k] += d[k];
+		rest[k] = 0;
+		if ((rest[0] | rest[1] | rest[2]) != 0 && !goes_across (self, next, rest))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static inline gint32
+box_index (const LrgAirPaths *self,
+           const gint        *c)
+{
+	return (c[0] - self->box_min[0])
+	       + self->box_n[0] * ((c[1] - self->box_min[1]) + self->box_n[1] * (c[2] - self->box_min[2]));
+}
+
+static inline gboolean
+in_box (const LrgAirPaths *self,
+        const gint        *c)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+		if (c[k] < self->box_min[k] || c[k] >= self->box_min[k] + self->box_n[k])
+			return FALSE;
+	return TRUE;
+}
+
+/* The cell of a place, or an open one beside it. */
+static gboolean
+cell_of (LrgAirPaths  *self,
+         const gfloat *point,
+         gint         *out)
+{
+	gint   c[3];
+	gfloat best = G_MAXFLOAT;
+	gint   x;
+	gint   y;
+	gint   z;
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+		c[k] = (gint) floorf ((point[k] - self->origin[k]) / self->h);
+	for (z = -1; z <= 1; z++)
+		for (y = -1; y <= 1; y++)
+			for (x = -1; x <= 1; x++)
+			{
+				const gint q[3] = { c[0] + x, c[1] + y, c[2] + z };
+				gfloat     middle[3];
+				gfloat     far;
+
+				for (k = 0; k < 3; k++)
+				{
+					if (q[k] < 0 || q[k] >= (gint) self->n[k])
+						break;
+					middle[k] = self->origin[k] + self->h * ((gfloat) q[k] + 0.5f);
+				}
+				if (k < 3 || !(look_at (self, q) & 1u))
+					continue;
+				far = distance3 (middle, point);
+				/* the other side of a wall is no neighbour */
+				if ((x | y | z) != 0 && !_lrg_air_snapshot_is_solid (self->snapshot, middle)
+				    && !sees (self->snapshot, middle, point))
+					far += 10.0f;
+				if (far < best)
+				{
+					best = far;
+					memcpy (out, q, sizeof q);
+				}
+			}
+	return best < G_MAXFLOAT;
+}
+
+static void
+begin_flood (LrgAirPaths *self)
+{
+	gsize total = 1;
+	gint  c[3];
+	guint i;
+	guint k;
+
+	for (i = 0; i < N_BUCKETS; i++)
+		g_array_set_size (self->buckets[i], 0);
+	self->now = 0;
+	self->n_flooded = 0;
+	self->flooding = TRUE;
+	for (k = 0; k < 3; k++)
+	{
+		gint lo = (gint) floorf ((self->listener[k] - self->reach - self->origin[k]) / self->h);
+		gint hi = (gint) ceilf ((self->listener[k] + self->reach - self->origin[k]) / self->h);
+
+		self->box_min[k] = CLAMP (lo, 0, (gint) self->n[k] - 1);
+		self->box_n[k] = CLAMP (hi, self->box_min[k] + 1, (gint) self->n[k]) - self->box_min[k];
+		total *= (gsize) self->box_n[k];
+	}
+	if (total != self->n_box)
+	{
+		self->n_box = total;
+		self->cost = g_renew (guint16, self->cost, total);
+		self->from = g_renew (gint8, self->from, total);
+	}
+	memset (self->cost, 0xff, total * sizeof (guint16));
+	if (cell_of (self, self->listener, c) && in_box (self, c))
+	{
+		const gint32 at = box_index (self, c);
+
+		self->cost[at] = 0;
+		self->from[at] = 13;
+		g_array_append_val (self->buckets[0], at);
+	}
+}
+
+/* Lets the flood go on until it has settled @target, or all there is. */
+static gboolean
+flood_to (LrgAirPaths *self,
+          gint32       target)
+{
+	const guint far = (guint) (1.6f * self->reach / self->h * 10.0f);
+	guint       empty = 0;
+
+	while (self->flooding && !(self->cost[target] != 0xffff && self->cost[target] < self->now))
+	{
+		GArray *bucket = self->buckets[self->now % N_BUCKETS];
+		guint   i;
+
+		if (bucket->len == 0)
+			empty++;
+		else
+			empty = 0;
+		for (i = 0; i < bucket->len; i++)
+		{
+			const gint32 at = g_array_index (bucket, gint32, i);
+			const gint   c[3] = { self->box_min[0] + at % self->box_n[0],
+				                  self->box_min[1] + at / self->box_n[0] % self->box_n[1],
+				                  self->box_min[2] + at / self->box_n[0] / self->box_n[1] };
+			gint         s;
+
+			if (self->cost[at] != self->now)
+				continue;
+			self->n_flooded++;
+			for (s = 0; s < 27; s++)
+			{
+				static const guint8 way[4] = { 0, 10, 14, 17 };
+				const gint          d[3] = { s % 3 - 1, s / 3 % 3 - 1, s / 9 - 1 };
+				const gint          q[3] = { c[0] + d[0], c[1] + d[1], c[2] + d[2] };
+				guint               cost;
+				gint32              to;
+
+				if (s == 13 || !in_box (self, q))
+					continue;
+				to = box_index (self, q);
+				cost = self->now + way[ABS (d[0]) + ABS (d[1]) + ABS (d[2])];
+				if (cost >= self->cost[to] || !goes_across (self, c, d))
+					continue;
+				self->cost[to] = (guint16) cost;
+				self->from[to] = (gint8) s;
+				g_array_append_val (self->buckets[cost % N_BUCKETS], to);
+			}
+		}
+		g_array_set_size (bucket, 0);
+		self->now++;
+		if (empty >= N_BUCKETS || self->now > MIN (far, 60000u) || self->n_flooded > MAX_FLOODED)
+			self->flooding = FALSE;
+	}
+	return self->cost[target] != 0xffff;
+}
+
+void
+lrg_air_paths_set_listener (LrgAirPaths  *self,
+                            const gfloat *point,
+                            gfloat        reach)
+{
+	g_return_if_fail (LRG_IS_AIR_PATHS (self));
+	g_return_if_fail (point != NULL && reach > 0.0f);
+
+	if (self->has_listener && self->reach == reach && memcmp (self->listener, point, sizeof self->listener) == 0)
+		return;
+	memcpy (self->listener, point, sizeof self->listener);
+	self->reach = reach;
+	self->has_listener = TRUE;
+	/* begun when the first source is out of sight */
+	self->flooding = FALSE;
+	self->n_flooded = 0;
+	self->now = 0;
+}
+
+void
+_lrg_air_paths_get_listener (LrgAirPaths *self,
+                             gfloat      *out)
+{
+	memcpy (out, self->listener, sizeof self->listener);
+}
+
+/* An open place in a cell, near its middle. */
+static void
+place_in (LrgAirPaths *self,
+          const gint  *c,
+          gfloat      *out)
+{
+	static const gfloat tries[9][3] = {
+		{ 0.5f, 0.5f, 0.5f }, { 0.25f, 0.25f, 0.25f }, { 0.75f, 0.25f, 0.25f }, { 0.25f, 0.75f, 0.25f }, { 0.75f, 0.75f, 0.25f },
+		{ 0.25f, 0.25f, 0.75f }, { 0.75f, 0.25f, 0.75f }, { 0.25f, 0.75f, 0.75f }, { 0.75f, 0.75f, 0.75f }
+	};
+	guint i;
+	guint k;
+
+	for (i = 0; i < 9; i++)
+	{
+		for (k = 0; k < 3; k++)
+			out[k] = self->origin[k] + self->h * ((gfloat) c[k] + tries[i][k]);
+		if (!_lrg_air_snapshot_is_solid (self->snapshot, out))
+			return;
+	}
+}
+
+/* ==========================================================================
+ * Ways
+ * ========================================================================== */
+
+/* Moves the corner @b of a way toward the line from @a to @c as far as the air
+ * allows, and returns how far. */
+static gfloat
+pull (LrgAirSnapshot *snap,
+      const gfloat   *a,
+      gfloat         *b,
+      const gfloat   *c)
+{
+	gfloat  target[3];
+	gfloat  ac[3];
+	gfloat  t = 0.0f;
+	gfloat  l2 = 0.0f;
+	gfloat  moved = 0.0f;
+	guint   axis;
+	guint   i;
+	guint   k;
+
+	for (k = 0; k < 3; k++)
+	{
+		ac[k] = c[k] - a[k];
+		l2 += ac[k] * ac[k];
+		t += (b[k] - a[k]) * ac[k];
+	}
+	t = l2 > 0.0f ? CLAMP (t / l2, 0.0f, 1.0f) : 0.0f;
+	for (k = 0; k < 3; k++)
+		target[k] = a[k] + ac[k] * t;
+	/* straight there, then along each axis: a corner lets it slide along the
+	 * edge */
+	for (axis = 0; axis < 4; axis++)
+	{
+		gfloat to[3] = { b[0], b[1], b[2] };
+		gfloat lo = 0.0f;
+		gfloat hi = 1.0f;
+
+		if (axis == 0)
+			memcpy (to, target, sizeof to);
+		else
+			to[axis - 1u] = target[axis - 1u];
+		if (distance3 (b, to) < 2e-3f)
+			continue;
+		for (i = 0; i < 6; i++)
+		{
+			const gfloat at = i == 0 ? 1.0f : 0.5f * (lo + hi);
+			gfloat       x[3];
+
+			for (k = 0; k < 3; k++)
+				x[k] = b[k] + (to[k] - b[k]) * at;
+			if (!_lrg_air_snapshot_is_solid (snap, x) && sees (snap, a, x) && sees (snap, x, c))
+			{
+				lo = at;
+				if (i == 0)
+					break;
+			}
+			else
+				hi = at;
+		}
+		moved += lo * distance3 (b, to);
+		for (k = 0; k < 3; k++)
+			b[k] += (to[k] - b[k]) * lo;
+	}
+	return moved;
+}
+
+static void
+direction (const gfloat *from,
+           const gfloat *to,
+           gfloat       *out)
+{
+	const gfloat length = distance3 (from, to);
+	guint        k;
+
+	for (k = 0; k < 3; k++)
+		out[k] = length > 1e-5f ? (to[k] - from[k]) / length : 0.0f;
+	if (length <= 1e-5f)
+		out[2] = -1.0f;
+}
+
+gboolean
+lrg_air_paths_find (LrgAirPaths  *self,
+                    const gfloat *source,
+                    LrgAirPath   *out)
+{
+	gfloat            way[MAX_POINTS][3];
+	g_autoptr(GArray) cells = NULL;
+	gfloat            moved = 1.0f;
+	guint             n = 0;
+	gint              c[3];
+	gint32            at;
+	guint             b;
+	guint             i;
+	guint             round;
+
+	g_return_val_if_fail (LRG_IS_AIR_PATHS (self), FALSE);
+	g_return_val_if_fail (source != NULL && out != NULL && self->has_listener, FALSE);
+
+	memset (out, 0, sizeof *out);
+	direction (self->listener, source, out->toward);
+	direction (source, self->listener, out->away);
+	if (sees (self->snapshot, source, self->listener))
+	{
+		out->in_sight = TRUE;
+		out->length = MAX (distance3 (source, self->listener), 0.01f);
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			out->loss[b] = self->air[b] * out->length;
+		return TRUE;
+	}
+	if (distance3 (source, self->listener) > self->reach || !cell_of (self, source, c))
+		return FALSE;
+	if (!self->flooding && self->n_flooded == 0)
+		begin_flood (self);
+	if (!in_box (self, c))
+		return FALSE;
+	at = box_index (self, c);
+	if (!flood_to (self, at))
+		return FALSE;
+
+	/* the cells from the source to the listener */
+	cells = g_array_new (FALSE, FALSE, 3 * sizeof (gfloat));
+	g_array_append_vals (cells, source, 1);
+	while (self->from[at] != 13)
+	{
+		const gint s = self->from[at];
+		gfloat     p[3];
+
+		place_in (self, c, p);
+		g_array_append_vals (cells, p, 1);
+		c[0] -= s % 3 - 1;
+		c[1] -= s / 3 % 3 - 1;
+		c[2] -= s / 9 - 1;
+		at = box_index (self, c);
+	}
+	g_array_append_vals (cells, self->listener, 1);
+
+	/* from each corner to the last cell it sees */
+	i = 0;
+	memcpy (way[n++], source, sizeof way[0]);
+	while (i + 1u < cells->len && n < MAX_POINTS)
+	{
+		guint lo = i + 1u;
+		guint next;
+
+		for (next = cells->len - 1u; next > lo; next = next > i + 12u ? next - 3u : next - 1u)
+			if (sees (self->snapshot, (gfloat *) (void *) cells->data + 3u * i, (gfloat *) (void *) cells->data + 3u * next))
+				break;
+		i = next;
+		memcpy (way[n++], (gfloat *) (void *) cells->data + 3u * i, sizeof way[0]);
+	}
+	if (i + 1u < cells->len)
+		memcpy (way[n - 1u], self->listener, sizeof way[0]);
+
+	/* tight round the corners, and none that is not needed */
+	for (round = 0; round < 10 && moved > 0.01f; round++)
+	{
+		moved = 0.0f;
+		for (i = 1; i + 1u < n; )
+		{
+			if (sees (self->snapshot, way[i - 1u], way[i + 1u]))
+			{
+				memmove (way[i], way[i + 1u], (n - i - 1u) * sizeof way[0]);
+				n--;
+				continue;
+			}
+			moved = MAX (moved, pull (self->snapshot, way[i - 1u], way[i], way[i + 1u]));
+			i++;
+		}
+	}
+
+	for (i = 1; i < n; i++)
+		out->length += distance3 (way[i - 1u], way[i]);
+	out->n_bends = n - 2u;
+	direction (self->listener, way[n - 2u], out->toward);
+	direction (source, way[1], out->away);
+	for (b = 0; b < LRG_AIR_N_BANDS; b++)
+	{
+		const gfloat wavelength = SPEED / lrg_air_band_frequency (b);
+
+		out->loss[b] = self->air[b] * out->length;
+		for (i = 1; i + 1u < n; i++)
+			out->loss[b] += lrg_air_bend_loss (distance3 (way[i - 1u], way[i]) + distance3 (way[i], way[i + 1u])
+			                                   - distance3 (way[i - 1u], way[i + 1u]), wavelength);
+	}
+	return TRUE;
+}
+
+/* ==========================================================================
+ * Echoes
+ * ========================================================================== */
+
+static gint
+by_loudness (gconstpointer a,
+             gconstpointer b)
+{
+	const LrgAirEcho *x = a;
+	const LrgAirEcho *y = b;
+	const gfloat      lx = x->loss[4] + 20.0f * log10f (x->length);
+	const gfloat      ly = y->loss[4] + 20.0f * log10f (y->length);
+
+	return (lx > ly) - (lx < ly);
+}
+
+guint
+lrg_air_paths_find_echoes (LrgAirPaths  *self,
+                           const gfloat *source,
+                           LrgAirEcho   *out,
+                           guint         max)
+{
+	gfloat     planes[28][4];
+	guint      n_planes = 0;
+	LrgAirEcho found[28];
+	guint      n = 0;
+	guint      i;
+	guint      b;
+	guint      k;
+
+	g_return_val_if_fail (LRG_IS_AIR_PATHS (self), 0);
+	g_return_val_if_fail (source != NULL && out != NULL && self->has_listener, 0);
+
+	/* flat surfaces around the two */
+	for (i = 0; i < 28; i++)
+	{
+		const gfloat *from = i < 14 ? self->listener : source;
+		const guint   j = i % 14u;
+		gfloat        d[3] = { 0.0f, 0.0f, 0.0f };
+		gfloat        offset;
+		LrgAirHit     hit;
+
+		if (j < 6)
+			d[j / 2u] = j & 1u ? 1.0f : -1.0f;
+		else
+			for (k = 0; k < 3; k++)
+				d[k] = (j - 6u) >> k & 1u ? 1.0f : -1.0f;
+		if (!lrg_air_snapshot_trace (self->snapshot, from, d, 40.0f, &hit))
+			continue;
+		offset = hit.normal[0] * hit.position[0] + hit.normal[1] * hit.position[1] + hit.normal[2] * hit.position[2];
+		for (k = 0; k < n_planes; k++)
+			if (planes[k][0] * hit.normal[0] + planes[k][1] * hit.normal[1] + planes[k][2] * hit.normal[2] > 0.99f
+			    && fabsf (planes[k][3] - offset) < 0.05f)
+				break;
+		if (k < n_planes)
+			continue;
+		memcpy (planes[n_planes], hit.normal, 3 * sizeof (gfloat));
+		planes[n_planes++][3] = offset;
+	}
+	for (i = 0; i < n_planes; i++)
+	{
+		const gfloat   *plane = planes[i];
+		const gfloat    ds = plane[0] * source[0] + plane[1] * source[1] + plane[2] * source[2] - plane[3];
+		const gfloat    dl = plane[0] * self->listener[0] + plane[1] * self->listener[1] + plane[2] * self->listener[2] - plane[3];
+		LrgAirMaterial *material;
+		LrgAirEcho     *echo = &found[n];
+		LrgAirHit       hit;
+		gfloat          image[3];
+		gfloat          point[3];
+
+		if (ds <= 0.01f || dl <= 0.01f)
+			continue;
+		for (k = 0; k < 3; k++)
+			image[k] = source[k] - 2.0f * ds * plane[k];
+		echo->length = distance3 (image, self->listener);
+		direction (self->listener, image, echo->toward);
+		if (!lrg_air_snapshot_trace (self->snapshot, self->listener, echo->toward, echo->length, &hit))
+			continue;
+		/* it has to be that surface, and to see the source */
+		if (fabsf (plane[0] * hit.position[0] + plane[1] * hit.position[1] + plane[2] * hit.position[2] - plane[3]) > 0.03f
+		    || hit.normal[0] * plane[0] + hit.normal[1] * plane[1] + hit.normal[2] * plane[2] < 0.98f)
+			continue;
+		for (k = 0; k < 3; k++)
+			point[k] = hit.position[k] + hit.normal[k] * 5e-3f;
+		if (!sees (self->snapshot, point, source))
+			continue;
+		direction (source, hit.position, echo->away);
+		material = lrg_air_snapshot_get_material (self->snapshot, hit.material);
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+		{
+			gfloat stays = 1.0f;
+
+			if (material != NULL)
+				stays = lrg_air_material_get_reflection (material, b) * (1.0f - lrg_air_material_get_scattering (material, b));
+			echo->loss[b] = self->air[b] * echo->length - 10.0f * log10f (MAX (stays, 1e-6f));
+		}
+		n++;
+	}
+	qsort (found, n, sizeof found[0], by_loudness);
+	n = MIN (n, max);
+	memcpy (out, found, n * sizeof found[0]);
+	return n;
+}
+
+/* ==========================================================================
+ * Rooms
+ * ========================================================================== */
+
+/* The room on the side of a surface that @n points to.  Rooms are kept in cells
+ * twice as large as the finest, and one that a wall cuts belongs to one side:
+ * look a little further in. */
+static guint
+room_beside (LrgAirSnapshot *snap,
+             const gfloat   *surface,
+             const gfloat   *n,
+             gfloat          sign)
+{
+	gfloat close[3];
+	gfloat further[3];
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		close[k] = surface[k] + sign * n[k] * 0.02f * snap->cell;
+		further[k] = surface[k] + sign * n[k] * 2.0f * snap->cell;
+	}
+	return lrg_air_snapshot_get_room_at (snap, sees (snap, close, further) ? further : close);
+}
+
+/* What is behind the walls of each room, by rays from places in it: they meet
+ * its walls evenly, so each stands for the same share of them. */
+static void
+find_joints (LrgAirPaths *self)
+{
+	LrgAirSnapshot *snap = self->snapshot;
+	guint           r;
+
+	self->joints = g_array_new (FALSE, TRUE, sizeof (WallJoint));
+	for (r = 0; r < lrg_air_snapshot_get_n_rooms (snap); r++)
+	{
+		const LrgAirRoom *room = lrg_air_snapshot_get_room (snap, r);
+		g_autoptr(GRand)  rand = g_rand_new_with_seed (room->id);
+		const guint       first = self->joints->len;
+		guint             rays = 0;
+		guint             tries;
+		guint             i;
+		guint             b;
+
+		if (room->outside)
+			continue;
+		for (tries = 0; tries < 12u * WALL_RAYS && rays < WALL_RAYS; tries++)
+		{
+			LrgAirHit hit;
+			gfloat    passes[LRG_AIR_N_BANDS];
+			gfloat    p[3];
+			gfloat    d[3];
+			gfloat    q[3];
+			gfloat    z;
+			gfloat    a;
+			guint     other;
+			guint     k;
+
+			for (k = 0; k < 3; k++)
+				p[k] = (gfloat) g_rand_double_range (rand, room->min[k], room->max[k]);
+			if (lrg_air_snapshot_get_room_at (snap, p) != room->id)
+				continue;
+			z = (gfloat) g_rand_double_range (rand, -1.0, 1.0);
+			a = (gfloat) g_rand_double_range (rand, 0.0, 2.0 * G_PI);
+			d[0] = sqrtf (1.0f - z * z) * cosf (a);
+			d[1] = z;
+			d[2] = sqrtf (1.0f - z * z) * sinf (a);
+			if (!lrg_air_snapshot_trace (snap, p, d, 100.0f, &hit))
+				continue;
+			/* through a door into the next room and to its wall */
+			if (room_beside (snap, hit.position, hit.normal, 1.0f) != room->id)
+				continue;
+			rays++;
+			if (!behind_wall (snap, &hit, d, THICKEST, q, passes))
+				continue;
+			other = room_beside (snap, q, hit.normal, -1.0f);
+			if (other == 0 || other == room->id)
+				continue;
+			for (i = first; i < self->joints->len; i++)
+				if (g_array_index (self->joints, WallJoint, i).b == other)
+					break;
+			if (i == self->joints->len)
+			{
+				WallJoint joint;
+
+				memset (&joint, 0, sizeof joint);
+				joint.a = room->id;
+				joint.b = other;
+				g_array_append_val (self->joints, joint);
+			}
+			for (b = 0; b < LRG_AIR_N_BANDS; b++)
+				g_array_index (self->joints, WallJoint, i).area[b] += room->surface * passes[b];
+		}
+		for (i = first; i < self->joints->len; i++)
+			for (b = 0; b < LRG_AIR_N_BANDS; b++)
+				g_array_index (self->joints, WallJoint, i).area[b] /= (gfloat) MAX (rays, 1u);
+	}
+	/* seen from both sides it is the same wall: half from each */
+	for (r = 0; r < self->joints->len; r++)
+	{
+		WallJoint        *joint = &g_array_index (self->joints, WallJoint, r);
+		const LrgAirRoom *other = lrg_air_snapshot_find_room (snap, joint->b);
+		guint             b;
+
+		if (other != NULL && !other->outside)
+			for (b = 0; b < LRG_AIR_N_BANDS; b++)
+				joint->area[b] *= 0.5f;
+	}
+}
+
+/* The room of a place, or of one close by. */
+static guint
+room_of (LrgAirSnapshot *snap,
+         const gfloat   *point)
+{
+	guint room = lrg_air_snapshot_get_room_at (snap, point);
+	guint i;
+
+	for (i = 0; i < 18 && room == 0; i++)
+	{
+		const gfloat step = i < 6 ? 0.15f : i < 12 ? 0.3f : 0.6f;
+		gfloat       q[3] = { point[0], point[1], point[2] };
+
+		q[i % 6u / 2u] += i & 1u ? step : -step;
+		room = lrg_air_snapshot_get_room_at (snap, q);
+	}
+	return room;
+}
+
+typedef struct
+{
+	guint  a;
+	guint  b;
+	gfloat area[LRG_AIR_N_BANDS];
+} Flow;
+
+static guint
+number_of (const guint *rooms,
+           guint        n,
+           guint        id)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		if (rooms[i] == id)
+			return i;
+	return G_MAXUINT;
+}
+
+/* What the walls of the solver swallow in each room. */
+static void
+find_solver_walls (LrgAirPaths *self)
+{
+	LrgAirSnapshot *snap = self->snapshot;
+	const gfloat    face = 4.0f * snap->cell * snap->cell;
+	gfloat          share[256][LRG_AIR_N_BANDS];
+	gsize           page;
+	guint           i;
+	guint           b;
+
+	self->solver = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+	memset (share, 0, sizeof share);
+	for (i = 0; i < snap->materials->len && i < 255u; i++)
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			share[i + 1u][b] = _lrg_air_wave_wall_absorption (g_ptr_array_index (snap->materials, i), lrg_air_band_frequency (b));
+	for (page = 0; page < air_n_pages (snap->n); page++)
+	{
+		const GArray *shares = snap->pages[page]->shares;
+
+		for (i = 0; shares != NULL && i < shares->len; i++)
+		{
+			const AirRoomShare *room = &g_array_index (shares, AirRoomShare, i);
+			gfloat             *sum = g_hash_table_lookup (self->solver, GUINT_TO_POINTER ((guint) room->room));
+			guint               w;
+
+			if (sum == NULL)
+			{
+				sum = g_new0 (gfloat, LRG_AIR_N_BANDS);
+				g_hash_table_insert (self->solver, GUINT_TO_POINTER ((guint) room->room), sum);
+			}
+			for (w = 0; w < room->walls->len; w++)
+			{
+				const AirWallShare *wall = &g_array_index (room->walls, AirWallShare, w);
+
+				for (b = 0; b < LRG_AIR_N_BANDS; b++)
+					sum[b] += wall->area * face * share[wall->material][b];
+			}
+		}
+	}
+}
+
+/* Bands @first to @last; @waves: with the walls the solver has. */
+static void
+work_out_decay (LrgAirPaths  *self,
+                const gfloat *source,
+                gboolean      through_walls,
+                gboolean      waves,
+                guint         first,
+                guint         last,
+                gfloat        bin,
+                guint         n_bins,
+                gfloat       *out)
+{
+	LrgAirSnapshot   *snap;
+	g_autoptr(GArray) flows = NULL;
+	LrgAirPath        path;
+	guint             rooms[MAX_ROOMS];
+	gfloat            loss[MAX_ROOMS][LRG_AIR_N_BANDS];     /* m2 */
+	gfloat            volume[MAX_ROOMS];
+	gfloat            energy[MAX_ROOMS];
+	gfloat            into[MAX_ROOMS];
+	gfloat            leaves[MAX_ROOMS];
+	gfloat            shine[MAX_ROOMS];                     /* of each room, through an opening, at the listener */
+	gfloat            delay;
+	guint             n = 0;
+	guint             from;
+	guint             to;
+	guint             b;
+	guint             i;
+	guint             k;
+	guint             steps;
+	guint             here;
+	gfloat            dt;
+
+	memset (out, 0, (gsize) (last - first + 1u) * n_bins * sizeof (gfloat));
+	if (waves && self->solver == NULL)
+		find_solver_walls (self);
+	snap = self->snapshot;
+	from = room_of (snap, source);
+	to = room_of (snap, self->listener);
+	if (from == 0 || to == 0 || n_bins == 0)
+		return;
+	if (through_walls && self->joints == NULL)
+		find_joints (self);
+
+	/* the two rooms and those around them, joined ones first */
+	rooms[n++] = from;
+	if (to != from)
+		rooms[n++] = to;
+	flows = g_array_new (FALSE, FALSE, sizeof (Flow));
+	for (k = 0; k < n; k++)
+	{
+		for (i = 0; i < lrg_air_snapshot_get_n_openings (snap) && n < MAX_ROOMS; i++)
+		{
+			const LrgAirOpening *o = lrg_air_snapshot_get_opening (snap, i);
+			const guint          other = o->room_a == rooms[k] ? o->room_b : o->room_b == rooms[k] ? o->room_a : 0;
+
+			if (other != 0 && number_of (rooms, n, other) == G_MAXUINT)
+				rooms[n++] = other;
+		}
+		for (i = 0; through_walls && i < self->joints->len && n < MAX_ROOMS; i++)
+		{
+			const WallJoint *j = &g_array_index (self->joints, WallJoint, i);
+			const guint      other = j->a == rooms[k] ? j->b : j->b == rooms[k] ? j->a : 0;
+
+			if (other != 0 && number_of (rooms, n, other) == G_MAXUINT)
+				rooms[n++] = other;
+		}
+	}
+	for (i = 0; i < n; i++)
+	{
+		const LrgAirRoom *room = lrg_air_snapshot_find_room (snap, rooms[i]);
+		const gfloat      surface = room != NULL ? MAX (room->surface, 0.1f) : 1.0f;
+		gfloat            open = 0.0f;
+
+		volume[i] = room != NULL ? MAX (room->volume, 0.05f) : 1.0f;
+		if (room != NULL && room->outside)
+			/* the sides that are open: what goes there is gone */
+			open = (room->max[0] - room->min[0]) * (room->max[1] - room->min[1])
+			       + 2.0f * (room->max[1] - room->min[1]) * (room->max[0] - room->min[0] + room->max[2] - room->min[2]);
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+		{
+			const gfloat *other = waves ? g_hash_table_lookup (self->solver, GUINT_TO_POINTER (rooms[i])) : NULL;
+			const gfloat  share = room != NULL ? MIN ((other != NULL ? other[b] : room->absorption[b]) / surface, 0.99f) : 0.0f;
+
+			/* Eyring, and the air as if it were wall: 4 m V */
+			loss[i][b] = -surface * logf (1.0f - share) + open
+			             + (waves ? 0.0f : 4.0f * self->air[b] * 0.23026f * volume[i]);
+		}
+		shine[i] = 0.0f;
+	}
+	for (i = 0; i < lrg_air_snapshot_get_n_openings (snap); i++)
+	{
+		const LrgAirOpening *o = lrg_air_snapshot_get_opening (snap, i);
+		Flow                 flow;
+
+		flow.a = number_of (rooms, n, o->room_a);
+		flow.b = number_of (rooms, n, o->room_b);
+		if (flow.a == G_MAXUINT || flow.b == G_MAXUINT)
+			continue;
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			flow.area[b] = o->area;
+		g_array_append_val (flows, flow);
+		if (o->room_a == to || o->room_b == to)
+		{
+			/* the opening as a lamp that shines into the listener's room */
+			const gfloat d = MAX (distance3 (o->center, self->listener), 0.3f);
+			gfloat       facing = 0.0f;
+			gfloat       q[3];
+
+			for (k = 0; k < 3; k++)
+				facing += o->normal[k] * (self->listener[k] - o->center[k]) / d;
+			facing = fabsf (facing);
+			for (k = 0; k < 3; k++)
+				q[k] = o->center[k] + (self->listener[k] - o->center[k]) * MIN (0.15f / d, 0.5f);
+			if (sees (snap, q, self->listener))
+				shine[o->room_a == to ? flow.b : flow.a] += MIN (o->area * MAX (facing, 0.15f) / (4.0f * (gfloat) G_PI * d * d), 0.5f);
+		}
+	}
+	for (i = 0; through_walls && i < self->joints->len; i++)
+	{
+		const WallJoint *j = &g_array_index (self->joints, WallJoint, i);
+		Flow             flow;
+
+		flow.a = number_of (rooms, n, j->a);
+		flow.b = number_of (rooms, n, j->b);
+		if (flow.a == G_MAXUINT || flow.b == G_MAXUINT)
+			continue;
+		memcpy (flow.area, j->area, sizeof flow.area);
+		g_array_append_val (flows, flow);
+	}
+
+	here = number_of (rooms, n, to);
+	delay = lrg_air_paths_find (self, source, &path) ? path.length / SPEED : distance3 (source, self->listener) / SPEED;
+	steps = MAX ((guint) ceilf (bin / 0.001f), 1u);
+	dt = bin / (gfloat) steps;
+	for (b = first; b <= last; b++)
+	{
+		const gfloat rate = SPEED / 4.0f;
+		gfloat       t = 0.0f;
+
+		memset (energy, 0, sizeof energy);
+		/* |H|^2 of a click: 16 pi / A in all, falling at c A / 4 V */
+		energy[0] = 4.0f * (gfloat) G_PI * SPEED / volume[0];
+		for (k = 0; k < n; k++)
+			leaves[k] = loss[k][b];
+		for (i = 0; i < flows->len; i++)
+		{
+			const Flow *flow = &g_array_index (flows, Flow, i);
+
+			leaves[flow->a] += flow->area[b];
+			leaves[flow->b] += flow->area[b];
+		}
+		for (i = 0; ; )
+		{
+			gfloat  sum = energy[here];
+			gfloat  part = dt;
+			guint   f;
+
+			for (k = 0; k < n; k++)
+				sum += shine[k] * energy[k];
+			if (t >= delay)
+			{
+				out[(gsize) (b - first) * n_bins + i / steps] += sum / (gfloat) steps;
+				if (++i >= n_bins * steps)
+					break;
+			}
+			else
+				part = MIN (dt, delay - t + 1e-6f);
+			memset (into, 0, sizeof into);
+			for (f = 0; f < flows->len; f++)
+			{
+				const Flow *flow = &g_array_index (flows, Flow, f);
+
+				into[flow->a] += flow->area[b] * energy[flow->b];
+				into[flow->b] += flow->area[b] * energy[flow->a];
+			}
+			for (k = 0; k < n; k++)
+			{
+				const gfloat q = part * rate / volume[k];
+
+				/* implicit in what leaves, so that a cupboard is stable */
+				energy[k] = (energy[k] + q * into[k]) / (1.0f + q * leaves[k]);
+			}
+			t += part;
+		}
+	}
+}
+
+void
+lrg_air_paths_get_decay (LrgAirPaths  *self,
+                         const gfloat *source,
+                         gboolean      through_walls,
+                         gfloat        bin,
+                         guint         n_bins,
+                         gfloat       *out)
+{
+	g_return_if_fail (LRG_IS_AIR_PATHS (self));
+	g_return_if_fail (source != NULL && out != NULL && bin > 0.0f && self->has_listener);
+	work_out_decay (self, source, through_walls, FALSE, 0, LRG_AIR_N_BANDS - 1u, bin, n_bins, out);
+}
+
+void
+_lrg_air_paths_get_decay_of_waves (LrgAirPaths  *self,
+                                   const gfloat *source,
+                                   guint         band,
+                                   gfloat        bin,
+                                   guint         n_bins,
+                                   gfloat       *out)
+{
+	work_out_decay (self, source, FALSE, TRUE, band, band, bin, n_bins, out);
+}

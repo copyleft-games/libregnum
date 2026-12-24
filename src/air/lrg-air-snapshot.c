@@ -626,8 +626,9 @@ behind_surfaces (const LrgAirSnapshot *self,
  * so what is close to it is often nearer to a point behind it, and what is in
  * a corner to one behind both walls.  The eight points around are looked at in
  * the groups that are joined by open ways; the nearest of a group speaks for
- * it, and the first group with nothing in between has it. */
-static void
+ * it, and the first group with nothing in between has it.  Returns how far
+ * behind a surface it still is, in cells: 0, or it is inside something. */
+static gdouble
 settle_point (const LrgAirSnapshot *self,
               const gdouble        *o,
               gint                 *p)
@@ -643,7 +644,7 @@ settle_point (const LrgAirSnapshot *self,
 	if (!(air_fine (self, air_brick_index (self->n, p[0] / AIR_B, p[1] / AIR_B, p[2] / AIR_B))
 	          ->flags[p[0] % AIR_B + AIR_B * (p[1] % AIR_B + AIR_B * (p[2] % AIR_B))] & AIR_SOLID)
 	    && behind_surfaces (self, o, p) >= 0.0)
-		return;
+		return 0.0;
 	for (k = 0; k < 3; k++)
 		base[k] = CLAMP ((gint) floor (o[k]), 0, MAX (self->n[k] * AIR_B - 2, 0));
 	while (left != 0u)
@@ -701,6 +702,37 @@ settle_point (const LrgAirSnapshot *self,
 		left &= ~group;
 	}
 	memcpy (p, best, sizeof best);
+	return least;
+}
+
+AirInside
+_lrg_air_snapshot_look (const LrgAirSnapshot *self,
+                        const gfloat         *point)
+{
+	gdouble o[3];
+	gint    p[3];
+	gdouble behind;
+	guint   k;
+
+	for (k = 0; k < 3; k++)
+	{
+		o[k] = ((gdouble) point[k] - self->origin[k]) / self->cell - 0.5;
+		p[k] = (gint) floor (o[k] + 0.5);
+		if (p[k] < 0 || p[k] >= self->n[k] * AIR_B)
+			return AIR_INSIDE_SOLID;
+	}
+	behind = settle_point (self, o, p);
+	if (air_fine (self, air_brick_index (self->n, p[0] / AIR_B, p[1] / AIR_B, p[2] / AIR_B))
+	        ->flags[p[0] % AIR_B + AIR_B * (p[1] % AIR_B + AIR_B * (p[2] % AIR_B))] & AIR_SOLID)
+		return AIR_INSIDE_SOLID;
+	return behind > 0.0 ? AIR_INSIDE_THIN : AIR_INSIDE_NOTHING;
+}
+
+gboolean
+_lrg_air_snapshot_is_solid (const LrgAirSnapshot *self,
+                            const gfloat         *point)
+{
+	return _lrg_air_snapshot_look (self, point) == AIR_INSIDE_SOLID;
 }
 
 guint
@@ -721,7 +753,7 @@ lrg_air_snapshot_get_room_at (LrgAirSnapshot *self,
 		if (p[k] < 0 || p[k] >= self->n[k] * AIR_B)
 			return 0;
 	}
-	settle_point (self, o, p);
+	(void) settle_point (self, o, p);
 	if (!lrg_air_snapshot_get_cell (self, 0, p[0], p[1], p[2], &cell))
 		return 0;
 	return cell.room;
@@ -818,7 +850,7 @@ lrg_air_snapshot_trace (LrgAirSnapshot *self,
 		if (p[k] < 0 || p[k] >= size[k])
 			return FALSE;
 	}
-	settle_point (self, o, p);
+	(void) settle_point (self, o, p);
 	for (k = 0; k < 3; k++)
 	{
 		step[k] = d[k] >= 0.0 ? 1 : -1;
