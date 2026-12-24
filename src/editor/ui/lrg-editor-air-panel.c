@@ -2076,7 +2076,7 @@ speaks_for (LrgNode     *node,
 	{
 		const gchar *t = lrg_component_desc_get_type_name (g_ptr_array_index (components, i));
 
-		if (t != NULL && (g_str_has_prefix (t, "air") || g_str_has_prefix (t, "liquid") || strcmp (t, "audio-source") == 0))
+		if (editor_air_is_type (t))
 			return strcmp (t, type) == 0;
 	}
 	return FALSE;
