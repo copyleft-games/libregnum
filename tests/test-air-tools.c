@@ -327,6 +327,44 @@ test_first_level (void)
 	}
 }
 
+/* The project to begin with: nothing in it is wrong. */
+static void
+test_template (void)
+{
+	g_autofree gchar         *dir = g_dir_make_tmp ("air-project-XXXXXX", NULL);
+	g_autofree gchar         *path = g_build_filename (dir, "levels", "main.rlevel", NULL);
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgLevel)       level = NULL;
+	g_autoptr(LrgAirReport)   report = NULL;
+	g_autoptr(LrgAirSnapshot) snapshot = NULL;
+	g_autoptr(GError)         error = NULL;
+	guint                     rooms = 0;
+	guint                     i;
+	static const gchar *const made[] = { "levels/main.rlevel", "levels", "assets", "project.ryaml", "." };
+
+	g_assert_true (lrg_project_template_instantiate ("air", dir, "Room", &error));
+	g_assert_no_error (error);
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	g_object_set (lrg_air_component_find (world), "sound", FALSE, NULL);
+	report = lrg_air_report_new (world, NULL);
+	for (i = 0; i < lrg_air_report_get_n_findings (report); i++)
+		g_error ("%s", lrg_air_report_get_finding (report, i)->text);
+	snapshot = lrg_air_report_ref_snapshot (report);
+	for (i = 0; i < lrg_air_snapshot_get_n_rooms (snapshot); i++)
+		rooms += !lrg_air_snapshot_get_room (snapshot, i)->outside;
+	g_assert_cmpuint (rooms, ==, 1);
+	g_assert_cmpuint (lrg_air_snapshot_get_n_openings (snapshot), ==, 1);
+	g_assert_true (lrg_air_component_prepare (lrg_air_component_find (world)));
+	run (world, 10);
+	for (i = 0; i < G_N_ELEMENTS (made); i++)
+	{
+		g_autofree gchar *file = i + 1u < G_N_ELEMENTS (made) ? g_build_filename (dir, made[i], NULL) : g_strdup (dir);
+
+		(void) g_remove (file);
+	}
+}
+
 /* ==========================================================================
  * Slices
  * ========================================================================== */
@@ -1154,6 +1192,7 @@ main (int   argc,
 	g_test_add_func ("/air-tools/anew", test_anew);
 	g_test_add_func ("/air-tools/words", test_words);
 	g_test_add_func ("/air-tools/first-level", test_first_level);
+	g_test_add_func ("/air-tools/template", test_template);
 	g_test_add_func ("/air-tools/slice", test_slice);
 	g_test_add_func ("/air-tools/report", test_report);
 	g_test_add_func ("/air-tools/report-more", test_report_more);

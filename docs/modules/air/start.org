@@ -10,6 +10,13 @@ A room with a sound in it, then a gun, wind, smoke and water, one step at a time
 
 Lengths are metres, pressures pascal, temperatures kelvin (293.15 is 20 °C), angles in level files radians. Guns, vents and cameras look along their *-Z*.
 
+The quickest start is a project that has all of it, a furnished room with a gun, an ashtray and a vent, open in the editor:
+
+#+begin_src sh
+lrgpack template --id air --dest ./my-room --name "My Room"
+lrgeditor ./my-room
+#+end_src
+
 ** 1. A room with a sound in it
 :PROPERTIES:
 :CUSTOM_ID: air-start-room
