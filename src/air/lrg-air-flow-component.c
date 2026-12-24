@@ -42,6 +42,7 @@ struct _LrgAirFlowComponent
 	guint         smoke_level;
 
 	AirShare     *share;
+	LrgAirFlow   *early;           /* made, but its grid is not */
 	LrgAirFlow   *flow;
 	LrgAirForces *forces;
 	LrgAirSmoke  *smoke;
@@ -115,6 +116,7 @@ drop (LrgAirFlowComponent *self)
 		_lrg_air_follow_drop_level (self->flow);
 	g_clear_object (&self->forces);
 	g_clear_object (&self->flow);
+	g_clear_object (&self->early);
 	g_clear_pointer (&self->share, _lrg_air_share_leave);
 }
 
@@ -156,9 +158,17 @@ lrg_air_flow_component_get_flow (LrgAirFlowComponent *self)
 	min[0] = matrix[12] - 0.5f * self->size[0];
 	min[1] = matrix[13];
 	min[2] = matrix[14] - 0.5f * self->size[2];
-	self->share = _lrg_air_share_join (world, min, self->size, self->cell, FALSE);
+	if (self->share == NULL)
+		self->share = _lrg_air_share_join (world, min, self->size, self->cell, FALSE);
 	_lrg_air_share_sync (self->share, FALSE);
-	self->flow = lrg_air_flow_new (_lrg_air_share_get_grid (self->share));
+	/* the first gusts take a while to make: now, and not in the frame in which
+	 * the grid comes */
+	if (self->early == NULL)
+		self->early = lrg_air_flow_new (_lrg_air_share_get_grid (self->share));
+	/* another thread is at it: rooms that come later would come without air */
+	if (!_lrg_air_share_is_ready (self->share))
+		return NULL;
+	self->flow = g_steal_pointer (&self->early);
 	self->wind_new = self->outside_new = TRUE;
 	apply_settings (self);
 	lrg_air_gas_get_outside (lrg_air_flow_get_gas (self->flow), &air);

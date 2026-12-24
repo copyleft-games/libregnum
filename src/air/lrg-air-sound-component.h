@@ -108,7 +108,8 @@ void lrg_air_sound_component_sync (LrgAirSoundComponent *self);
  *   #LrgAirSoundComponent:bus; %NULL for the one of the default
  *   #LrgAudioManager
  *
- * Sets where the sound goes.  Its rate has to be 48000.
+ * Sets where the sound goes.  When its rate is not 48000 the sound is converted
+ * to it.
  *
  * Since: 0.34
  */

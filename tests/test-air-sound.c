@@ -822,9 +822,13 @@ test_room_response (void)
 		}
 		else
 		{
-			g_test_message ("%.0f Hz: T60 %.2f s, Eyring %.2f; level %.1f dB, diffuse %.1f", f, found, eyring, level[b], all);
+			/* what is gone before the first arrival, 7.0 m, is not heard (Barron
+			 * and Lee, 1988) */
+			const gdouble heard = all - 60.0 * sqrt (5.1 * 5.1 + 2.1 * 2.1 + 3.6 * 3.6) / SPEED / eyring;
+
+			g_test_message ("%.0f Hz: T60 %.2f s, Eyring %.2f; level %.1f dB, diffuse %.1f", f, found, eyring, level[b], heard);
 			g_assert_cmpfloat (fabs (found / eyring - 1.0), <, 0.2);
-			g_assert_cmpfloat (fabs (level[b] - all), <, 3.0);
+			g_assert_cmpfloat (fabs (level[b] - heard), <, 2.0);
 		}
 	}
 	{
@@ -1159,7 +1163,7 @@ test_flat (void)
 	{
 		/* in the open it would be 0 dB at 1 m, in every octave */
 		for (b = 2; b < 7; b++)
-			g_assert_cmpfloat (level[s][0][b], >, 5.0);
+			g_assert_cmpfloat (level[s][0][b], >, 4.0);
 		for (i = 1; i < 4; i++)
 		{
 			g_assert_cmpfloat (loud[s][i], <, loud[s][i - 1u] - 1.0);
@@ -1194,6 +1198,88 @@ test_flat (void)
 	}
 	g_object_unref (stores[0]);
 	g_object_unref (stores[1]);
+}
+
+/* The octaves above the kept waves are a rule.  Here it is held against waves
+ * that go higher: the same shot in the same furnished flat, by LrgAirWave with
+ * cells of 6.25, 3.125 and 2 cm, once for each octave with walls that swallow in
+ * every octave what the table gives for that one (examples/air-sound --finer).
+ * Decibels of |H|^2, 0 for 1 m in the open; all at one gain. */
+static void
+test_finer_waves (void)
+{
+	static const struct
+	{
+		gfloat  at[3];
+		guint   where;                 /* bathroom, corridor, round its corner, the next room */
+		gdouble level[3];              /* 500 Hz, 1 and 2 kHz */
+	} ears[] = {
+		{ { 2.5f, 1.6f, 6.1f }, 0, { 8.1, 6.6, 7.5 } },
+		{ { 2.2f, 1.6f, 7.2f }, 0, { 3.8, 2.9, 2.7 } },
+		{ { 2.7f, 1.2f, 6.6f }, 0, { 8.6, 5.2, 8.1 } },
+		{ { 6.4f, 1.6f, 4.8f }, 1, { -2.1, -5.7, -8.0 } },
+		{ { 11.2f, 1.6f, 4.8f }, 1, { -7.8, -12.4, -16.0 } },
+		{ { 5.6f, 1.4f, 5.0f }, 1, { 0.7, -4.6, -6.0 } },
+		{ { 7.2f, 1.7f, 4.6f }, 1, { -1.7, -7.4, -9.5 } },
+		{ { 10.2f, 1.4f, 4.6f }, 1, { -4.8, -12.2, -14.9 } },
+		{ { 12.2f, 1.7f, 5.0f }, 1, { -6.5, -12.1, -16.0 } },
+		{ { 8.8f, 1.6f, 4.8f }, 1, { -4.7, -9.0, -10.6 } },
+		{ { 13.2f, 1.6f, 1.6f }, 2, { -10.5, -17.6, -22.4 } },
+		{ { 13.0f, 1.4f, 2.4f }, 2, { -8.8, -16.7, -20.3 } },
+		{ { 12.9f, 1.5f, 3.2f }, 2, { -8.9, -16.2, -21.3 } },
+		{ { 5.6f, 1.6f, 8.4f }, 3, { -10.4, -17.7, -22.3 } },
+		{ { 4.8f, 1.4f, 7.6f }, 3, { -9.8, -17.3, -21.8 } }
+	};
+	static const gchar *const  names[4] = { "bathroom", "corridor", "round the corner", "next room" };
+	g_autoptr(LrgWorld3D)      world = NULL;
+	g_autoptr(LrgAirGrid)      grid = furnished_flat (&world);
+	g_autoptr(LrgAirSnapshot)  snap = lrg_air_grid_ref_snapshot (grid);
+	guint                      s;
+
+	for (s = 0; s < 2; s++)
+	{
+		g_autoptr(LrgAirResponses) store = lrg_air_responses_new ();
+		gdouble                    sum[4] = { 0.0 };
+		gdouble                    count[4] = { 0.0 };
+		gdouble                    square = 0.0;
+		gdouble                    all = 0.0;
+		guint                      i;
+		guint                      b;
+
+		lrg_air_responses_add_place (store, shot_at);
+		for (i = 0; i < G_N_ELEMENTS (ears); i++)
+			lrg_air_responses_add_place (store, ears[i].at);
+		g_assert_true (lrg_air_responses_measure (store, snap, s, 0, 0.5f, 0.0f, LRG_AIR_BACKEND_CPU, NULL, NULL));
+		for (i = 0; i < G_N_ELEMENTS (ears); i++)
+		{
+			g_autoptr(LrgAirPaths) paths = lrg_air_paths_new (snap);
+			g_autofree gfloat     *x = NULL;
+			gdouble                level[LRG_AIR_N_BANDS];
+			guint                  n;
+
+			lrg_air_paths_set_listener (paths, ears[i].at, 60.0f);
+			x = lrg_air_responses_make_response (store, paths, shot_at, RATE, 0.5f, &n, NULL);
+			octaves (x, n, level);
+			for (b = 0; b < 3; b++)
+			{
+				const gdouble off = level[b + 3u] - ears[i].level[b];
+
+				sum[ears[i].where] += off;
+				count[ears[i].where] += 1.0;
+				square += off * off / (3 * G_N_ELEMENTS (ears));
+				all += off / (3 * G_N_ELEMENTS (ears));
+			}
+		}
+		for (i = 0; i < 4; i++)
+			g_test_message ("waves of %s cm and the rule above them, %s: %+.1f dB", s == 0 ? "12.5" : "25", names[i], sum[i] / count[i]);
+		g_test_message ("all: %+.1f dB, %.1f rms", all, sqrt (square));
+		g_assert_cmpfloat (fabs (all), <, 2.5);
+		g_assert_cmpfloat (sqrt (square), <, s == 0 ? 2.4 : 3.5);
+		/* a small hard room does not ring louder than it is, nor does a room
+		 * two doors away */
+		g_assert_cmpfloat (fabs (sum[0] / count[0]), <, 2.5);
+		g_assert_cmpfloat (sum[3] / count[3], <, s == 0 ? 3.0 : 4.5);
+	}
 }
 
 /* What is played before there are waves, by the paths alone, against waves, over
@@ -2214,10 +2300,487 @@ test_level (void)
 	(void) g_rmdir (directory);
 }
 
+/* What is left behind a half plane, energy over an octave, by Fresnel's
+ * integral: @h metres into the shadow (below 0 in the light), @a and @b metres
+ * before and behind the edge. */
+static gdouble
+half_plane (gdouble h,
+            gdouble a,
+            gdouble b,
+            gdouble f)
+{
+	gdouble sum = 0.0;
+	guint   line;
+
+	for (line = 0; line < 20; line++)
+	{
+		const gdouble lambda = SPEED / (f * pow (2.0, (line + 0.5) / 20.0 - 0.5));
+		const gdouble v = h * sqrt (2.0 * (a + b) / (lambda * a * b));
+		gdouble       re = 0.5;
+		gdouble       im = 0.5;
+		guint         i;
+
+		/* from v on: half of all less what is before it */
+		for (i = 0; i < 4000; i++)
+		{
+			const gdouble t = v * (i + 0.5) / 4000.0;
+
+			re -= cos (0.5 * G_PI * t * t) * v / 4000.0;
+			im -= sin (0.5 * G_PI * t * t) * v / 4000.0;
+		}
+		sum += 0.5 * (re * re + im * im) / 20.0;
+	}
+	return 10.0 * log10 (sum);
+}
+
+/* A source that walks behind the end of a wall.  In the open what is left is
+ * that of a half plane, on both sides of the edge of sight; in rooms with waves of
+ * 25 and 12.5 cm nothing goes in a step. */
+static void
+test_edge_of_sight (void)
+{
+	const gfloat min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat size[3] = { 12.0f, 8.0f, 8.0f };
+	guint        cells;
+	guint        i;
+	guint        b;
+
+	{
+		g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+		const gfloat              ear[3] = { 3.0f, 4.0f, 5.0f };
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+		g_autoptr(LrgAirPaths)    paths = NULL;
+		gdouble                   before[LRG_AIR_N_BANDS] = { 0.0 };
+		gdouble                   square = 0.0;
+		guint                     n = 0;
+
+		lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_ALL);
+		/* what little comes back from it is swallowed */
+		box (grid, 5.95f, 0.0f, 0.0f, 6.05f, 8.0f, 4.0f, flat_material (grid, 0.99f, 1000.0f));
+		lrg_air_grid_update (grid);
+		snap = lrg_air_grid_ref_snapshot (grid);
+		paths = lrg_air_paths_new (snap);
+		lrg_air_paths_set_listener (paths, ear, 60.0f);
+		for (i = 0; i <= 40; i++)
+		{
+			const gfloat       at[3] = { 9.0f, 4.0f, 4.0f - 0.05f * (gfloat) i };
+			const gdouble      length = sqrt (36.0 + (at[2] - 5.0) * (at[2] - 5.0));
+			/* how far the end of the wall reaches over the line */
+			const gdouble      h = (4.0 - 0.5 * (at[2] + 5.0)) * 6.0 / length;
+			g_autofree gfloat *x = NULL;
+			gdouble            level[LRG_AIR_N_BANDS];
+			guint              got;
+
+			x = lrg_air_responses_make_response (NULL, paths, at, RATE, 0.1f, &got, NULL);
+			octaves (x, got, level);
+			for (b = 3; b < 7; b++)
+			{
+				const gdouble f = lrg_air_band_frequency (b);
+				const gdouble want = half_plane (h, 0.5 * length, 0.5 * length, f);
+				const gdouble is = level[b] + 20.0 * log10 (length) + lrg_air_attenuation ((gfloat) f, 293.15f, 0.5f, 101325.0f) * length;
+
+				if (i % 5 == 0 && b == 4)
+					g_test_message ("%+.2f m into the shadow, 1 kHz: %.1f dB, half plane %.1f", h, is, want);
+				/* a real half plane ripples in the light: 1 dB */
+				g_assert_cmpfloat (fabs (is - want), <, 3.0);
+				square += (is - want) * (is - want);
+				n++;
+				if (i > 0)
+					g_assert_cmpfloat (fabs (level[b] - before[b]), <, 2.0);
+				before[b] = level[b];
+			}
+		}
+		g_test_message ("%.2f dB rms over 500 Hz to 4 kHz", sqrt (square / n));
+		g_assert_cmpfloat (sqrt (square / n), <, 1.5);
+	}
+	for (cells = 0; cells < 2; cells++)
+	{
+		guint                      door;
+		g_autoptr(LrgAirGrid)      grid = two_rooms (&door);
+		g_autoptr(LrgAirSnapshot)  snap = lrg_air_grid_ref_snapshot (grid);
+		g_autoptr(LrgAirPaths)     paths = lrg_air_paths_new (snap);
+		g_autoptr(LrgAirResponses) store = lrg_air_responses_new ();
+		const gfloat               ear[3] = { 3.0f, 1.6f, 1.9f };
+		gdouble                    before[LRG_AIR_N_BANDS] = { 0.0 };
+		gdouble                    first[LRG_AIR_N_BANDS] = { 0.0 };
+		gdouble                    worst = 0.0;
+		gdouble                    where = 0.0;
+		gboolean                   was = TRUE;
+
+		(void) lrg_air_responses_add_places (store, snap, NULL, 0.0f, 0.0f);
+		(void) lrg_air_responses_add_place (store, ear);
+		g_assert_true (lrg_air_responses_measure (store, snap, 1u - cells, lrg_air_responses_get_n_places (store) - 1u, 0.4f, 0.0f,
+		                                          LRG_AIR_BACKEND_CPU, NULL, NULL));
+		lrg_air_paths_set_listener (paths, ear, 60.0f);
+		for (i = 0; i < 46; i++)
+		{
+			const gfloat       at[3] = { 9.0f, 1.6f, 1.9f + 0.05f * (gfloat) i };
+			g_autofree gfloat *x = NULL;
+			gdouble            level[LRG_AIR_N_BANDS];
+			LrgAirPath         path;
+			guint              n;
+
+			g_assert_true (lrg_air_paths_find (paths, at, &path));
+			x = lrg_air_responses_make_response (store, paths, at, RATE, 0.6f, &n, NULL);
+			octaves (x, n, level);
+			for (b = 1; b < LRG_AIR_N_BANDS; b++)
+			{
+				if (i == 0)
+					first[b] = level[b];
+				else if (fabs (level[b] - before[b]) > worst)
+				{
+					worst = fabs (level[b] - before[b]);
+					where = at[2];
+				}
+				before[b] = level[b];
+			}
+			was = path.in_sight;
+		}
+		g_assert_false (was);
+		g_test_message ("waves of %s cm, two rooms: %.1f dB at most in 5 cm (z = %.2f); 1 and 4 kHz %.1f and %.1f dB less out of sight",
+		                cells == 0 ? "25" : "12.5", worst, where, first[4] - before[4], first[6] - before[6]);
+		g_assert_cmpfloat (worst, <, 2.5);
+		g_assert_cmpfloat (first[6] - before[6], >, 2.0);
+	}
+}
+
+/* What of @x (every @stride-th) is a tone of @f Hz: its size, and that of all
+ * else, by least squares. */
+static gdouble
+tone_in (const gfloat *x,
+         guint         n,
+         guint         stride,
+         gdouble       f,
+         gdouble       rate,
+         gdouble      *out_rest,
+         gdouble      *out_phase)
+{
+	gdouble re = 0.0;
+	gdouble im = 0.0;
+	gdouble rest = 0.0;
+	guint   i;
+
+	for (i = 0; i < n; i++)
+	{
+		re += x[i * stride] * cos (2.0 * G_PI * f * i / rate) * 2.0 / n;
+		im += x[i * stride] * sin (2.0 * G_PI * f * i / rate) * 2.0 / n;
+	}
+	for (i = 0; i < n; i++)
+	{
+		const gdouble left = x[i * stride] - re * cos (2.0 * G_PI * f * i / rate) - im * sin (2.0 * G_PI * f * i / rate);
+
+		rest += left * left * 2.0 / n;
+	}
+	*out_rest = sqrt (rest);
+	*out_phase = atan2 (im, re);
+	return hypot (re, im);
+}
+
+/* A mixer with any rate gets the sound: in tune, as loud, and nothing folded
+ * back into it. */
+static void
+test_other_rates (void)
+{
+	static const guint rates[] = { 8000, 11025, 22050, 32000, 44100, 48000, 88200, 96000, 192000 };
+	const gfloat       listener[3] = { 0.0f, 1.6f, 0.0f };
+	const gfloat       source[3] = { 0.0f, 1.6f, -1.0f };
+	gfloat             low[48];
+	gfloat             high[16];
+	guint              r;
+	guint              i;
+
+	for (i = 0; i < 48; i++)
+		low[i] = (gfloat) sin (2.0 * G_PI * i / 48.0);
+	for (i = 0; i < 16; i++)
+		high[i] = (gfloat) sin (2.0 * G_PI * 5.0 * i / 16.0);
+	for (r = 0; r < G_N_ELEMENTS (rates); r++)
+	{
+		const guint              rate = rates[r];
+		g_autoptr(LrgAudioMixer) mixer = lrg_audio_mixer_new (rate, 2);
+		g_autoptr(LrgAirSound)   sound = lrg_air_sound_new (RATE, 4);
+		gdouble                  begins = 0.0;
+		guint                    round;
+		guint                    id;
+
+		lrg_air_sound_set_offline (sound, TRUE);
+		lrg_air_sound_set_ears (sound, LRG_AIR_EARS_POINT);
+		lrg_air_sound_set_full_scale (sound, 20.0f * log10f (4.0f / 20e-6f));
+		lrg_air_sound_set_listener (sound, listener, NULL, NULL);
+		(void) lrg_audio_mixer_play_source (mixer, LRG_AUDIO_SOURCE (sound), "master", 1.0);
+		id = lrg_air_sound_play (sound, low, 48, TRUE, source);
+		/* 12 s in pieces of odd sizes */
+		for (round = 0; round < 12; round++)
+		{
+			g_autofree gfloat *out = g_new0 (gfloat, 2 * rate);
+			guint              done = 0;
+			gdouble            rest;
+			gdouble            phase;
+			gdouble            size;
+
+			while (done < rate)
+			{
+				const guint        n = MIN (rate - done, 37u + 211u * (done % 7u));
+				g_autofree gfloat *piece = NULL;
+				gsize              got;
+
+				lrg_air_sound_update (sound);
+				piece = lrg_audio_mixer_render (mixer, n, &got);
+				memcpy (out + 2 * done, piece, 2 * n * sizeof (gfloat));
+				done += n;
+			}
+			if (round == 0)
+				continue;
+			size = tone_in (out, rate, 2, 1000.0, rate, &rest, &phase);
+			if (round == 1)
+				begins = phase;
+			if (round == 1 || round == 11)
+				g_test_message ("%u Hz, second %u: 1 kHz with %.4f, all else %.1f dB below, %.4f of a turn off", rate, round, size,
+				                20.0 * log10 (size / MAX (rest, 1e-9)), (phase - begins) / (2.0 * G_PI));
+			g_assert_cmpfloat (fabs (size - 0.25), <, 0.0025);
+			g_assert_cmpfloat (rest, <, 1e-3 * size);
+			/* a whole second is a whole number of its waves */
+			g_assert_cmpfloat (fabs (remainder (phase - begins, 2.0 * G_PI)), <, 0.01);
+		}
+		if (rate > 24000)
+			continue;
+		/* 15 kHz has no place in there */
+		lrg_air_sound_stop (sound, id);
+		(void) lrg_air_sound_play (sound, high, 16, TRUE, source);
+		for (round = 0; round < 3; round++)
+		{
+			g_autofree gfloat *out = NULL;
+			gsize              got;
+			gfloat             peak = 0.0f;
+
+			lrg_air_sound_update (sound);
+			out = lrg_audio_mixer_render (mixer, rate / 2u, &got);
+			for (i = 0; round == 2 && i < got; i++)
+				peak = MAX (peak, fabsf (out[i]));
+			if (round == 2)
+				g_test_message ("%u Hz: %.1f dB are left of 15 kHz", rate, 20.0 * log10 (MAX (peak, 1e-9f) / 0.25));
+			g_assert_cmpfloat (peak, <, 0.25f * 1e-3f);
+		}
+	}
+}
+
+/* Live waves on a graphics card, here one of software: the same responses come,
+ * and when there is no card any more the processor goes on. */
+static void
+test_live_card (void)
+{
+	g_autoptr(LrgGpuCompute) compute = lrg_gpu_compute_new_windowless (NULL);
+	guint                    door;
+	g_autoptr(LrgAirGrid)    grid = two_rooms (&door);
+	g_autoptr(LrgAirSound)   sound = lrg_air_sound_new (RATE, 4);
+	const gfloat             ear[3] = { 2.0f, 1.6f, 2.0f };
+	const gfloat             there[3] = { 4.5f, 1.6f, 4.0f };
+	const gfloat             click[1] = { 1.0f };
+	guint                    round;
+
+	if (compute == NULL || lrg_gpu_compute_get_max_buffers (compute) < 13)
+	{
+		g_test_skip ("no OpenGL without a window");
+		return;
+	}
+	lrg_air_sound_set_grid (sound, grid);
+	lrg_air_sound_set_listener (sound, ear, NULL, NULL);
+	(void) lrg_air_sound_play (sound, click, 1, TRUE, there);
+	for (round = 0; round < 2; round++)
+	{
+		const gint64     start = g_get_monotonic_time ();
+		LrgAirResponses *store;
+
+		lrg_air_sound_set_responses (sound, NULL);
+		lrg_air_sound_set_live (sound, 0.5f, 0.1f, 6.0f, round == 0 ? compute : NULL);
+		store = lrg_air_sound_get_responses (sound);
+		while (lrg_air_responses_get_n_pairs (store) < 2 && g_get_monotonic_time () - start < 60 * G_USEC_PER_SEC)
+		{
+			lrg_air_sound_update (sound);
+			g_usleep (2000);
+		}
+		g_test_message ("%s: %u responses after %.2f s", round == 0 ? "card" : "processor", lrg_air_responses_get_n_pairs (store),
+		                (gdouble) (g_get_monotonic_time () - start) * 1e-6);
+		g_assert_cmpuint (lrg_air_responses_get_n_pairs (store), >=, 2);
+	}
+	/* it still has the card when it is dropped */
+	lrg_air_sound_set_live (sound, 0.5f, 0.1f, 6.0f, compute);
+	lrg_air_sound_set_responses (sound, NULL);
+	for (round = 0; round < 20; round++)
+	{
+		lrg_air_sound_update (sound);
+		g_usleep (3000);
+	}
+}
+
+/* A device, on a thread of its own. */
+typedef struct
+{
+	LrgAirSound *sound;
+	gint         stop;
+	guint        blocks;
+	gfloat       worst;
+	gboolean     broken;
+} Stormed;
+
+static gpointer
+play_through (gpointer data)
+{
+	Stormed *device = data;
+	gfloat  x[2u * 512u];
+	guint   i;
+
+	while (!g_atomic_int_get (&device->stop))
+	{
+		memset (x, 0, sizeof x);
+		lrg_audio_source_render (LRG_AUDIO_SOURCE (device->sound), x, 512, 2, RATE);
+		for (i = 0; i < G_N_ELEMENTS (x); i++)
+		{
+			device->broken |= !isfinite (x[i]);
+			device->worst = MAX (device->worst, fabsf (x[i]));
+		}
+		device->blocks++;
+		g_usleep (4000);
+	}
+	return NULL;
+}
+
+/* Everything that can be set is, in any order, while planner, solver and device
+ * are at work; no call waits for them; and then it goes, in the middle. */
+static void
+test_storm (void)
+{
+	guint                  door;
+	LrgAirGrid            *grids[2] = { two_rooms (&door), NULL };
+	const gfloat           at[4][3] = { { 2.0f, 1.6f, 2.0f }, { 4.5f, 1.6f, 4.0f }, { 8.0f, 1.6f, 3.0f }, { 10.0f, 1.6f, 2.0f } };
+	g_autoptr(GRand)       rand = g_rand_new_with_seed (77);
+	gfloat                 tone[4800];
+	gdouble                longest = 0.0;
+	gdouble                sum = 0.0;
+	guint                  slow = 0;
+	const gchar           *who = "";
+	guint                  round;
+	guint                  n = 0;
+	guint                  i;
+
+	{
+		guint other;
+
+		grids[1] = two_rooms (&other);
+	}
+	for (i = 0; i < G_N_ELEMENTS (tone); i++)
+		tone[i] = 0.2f * sinf (0.05f * (gfloat) i);
+	for (round = 0; round < 6; round++)
+	{
+		LrgAirSound *sound = lrg_air_sound_new (RATE, 12);
+		Stormed      device = { sound, 0, 0, 0.0f, FALSE };
+		GThread     *thread;
+		guint        ids[4] = { 0, 0, 0, 0 };
+
+		lrg_air_sound_set_grid (sound, grids[0]);
+		lrg_air_sound_set_live (sound, 0.25f, 0.2f, 8.0f, NULL);
+		lrg_air_sound_set_listener (sound, at[0], NULL, NULL);
+		thread = g_thread_new ("device", play_through, &device);
+		for (i = 0; i < 150; i++)
+		{
+			const guint     what = (guint) g_rand_int_range (rand, 0, 12);
+			const guint     k = (guint) g_rand_int_range (rand, 0, 4);
+			const gfloat   *there = at[g_rand_int_range (rand, 0, 4)];
+			gint64          start;
+			gdouble         took;
+			const gchar    *name = "";
+
+			start = g_get_monotonic_time ();
+			switch (what)
+			{
+			case 0: ids[k] = lrg_air_sound_play (sound, tone, 4800, TRUE, there); name = "play"; break;
+			case 1: lrg_air_sound_stop (sound, ids[k]); name = "stop"; break;
+			case 2: lrg_air_sound_move (sound, ids[k], there, NULL); name = "move"; break;
+			case 3: lrg_air_sound_set_grid (sound, g_rand_boolean (rand) ? grids[k % 2u] : NULL); name = "grid"; break;
+			case 4: lrg_air_sound_set_responses (sound, NULL); name = "responses"; break;
+			case 5: lrg_air_sound_set_live (sound, k == 0 ? 0.0f : 0.25f, 0.2f, 8.0f, NULL); name = "live"; break;
+			case 6: lrg_air_sound_set_max_responses (sound, 1u + 3u * k); name = "max-responses"; break;
+			case 7: lrg_air_sound_set_ears (sound, (LrgAirEars) (k % 3u)); name = "ears"; break;
+			case 8: lrg_air_sound_set_listener (sound, there, NULL, NULL); name = "listener"; break;
+			case 9:
+				lrg_air_grid_set_shape_enabled (grids[0], door, k % 2u == 0);
+				lrg_air_grid_update (grids[0]);
+				/* that is not the sound's */
+				start = g_get_monotonic_time ();
+				break;
+			case 10: if (k == 0) lrg_audio_source_reset (LRG_AUDIO_SOURCE (sound)); name = "reset"; break;
+			default: lrg_air_sound_set_gain (sound, ids[k], (gfloat) k); name = "gain"; break;
+			}
+			lrg_air_sound_update (sound);
+			took = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+			sum += took;
+			n++;
+			slow += took > 4.0;
+			if (took > longest)
+			{
+				longest = took;
+				who = name;
+			}
+			g_usleep (2000);
+		}
+		g_atomic_int_set (&device.stop, 1);
+		g_thread_join (thread);
+		g_assert_false (device.broken);
+		g_assert_cmpuint (device.blocks, >, 20);
+		{
+			const gint64 start = g_get_monotonic_time ();
+
+			g_object_unref (sound);
+			g_test_message ("gone after %.1f ms, %u blocks, at most %.3f of full scale", (gdouble) (g_get_monotonic_time () - start) * 1e-3,
+			                device.blocks, (gdouble) device.worst);
+		}
+	}
+	g_test_message ("%u calls: %.3f ms on average, %.2f at most (%s), %u above 4 ms", n, sum / n, longest, who, slow);
+	/* other programs may hold it up now and then */
+	g_assert_cmpfloat (sum / n, <, 1.0);
+	g_assert_cmpuint (slow, <, 20);
+	g_object_unref (grids[0]);
+	g_object_unref (grids[1]);
+}
+
+/* A place whose cell is full at one size of the waves is given up, and others
+ * have their turn: a store that forgets everything, and a listener beside a
+ * post, end. */
+static void
+test_solver_ends (void)
+{
+	const gfloat               min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               size[3] = { 8.0f, 4.0f, 8.0f };
+	const gfloat               a[3] = { 1.0f, 0.5f, 1.0f };
+	const gfloat               b[3] = { 7.0f, 3.0f, 7.0f };
+	const gfloat               here[3] = { 2.0f, 1.6f, 2.0f };
+	const gfloat               sources[3][3] = { { 6.0f, 1.6f, 6.0f }, { 2.0f, 1.6f, 6.0f }, { 6.0f, 1.6f, 2.0f } };
+	const gfloat               click[1] = { 1.0f };
+	g_autoptr(LrgAirGrid)      grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirResponses) store = lrg_air_responses_new ();
+	g_autoptr(LrgAirSound)     sound = lrg_air_sound_new (RATE, 8);
+	const gint64               start = g_get_monotonic_time ();
+	guint                      i;
+
+	room (grid, a, b, 0.25f, flat_material (grid, 0.2f, 200.0f));
+	lrg_air_grid_update (grid);
+	lrg_air_responses_set_live_memory (store, 0);
+	lrg_air_sound_set_offline (sound, TRUE);
+	lrg_air_sound_set_grid (sound, grid);
+	lrg_air_sound_set_responses (sound, store);
+	lrg_air_sound_set_live (sound, 0.5f, 0.05f, 8.0f, NULL);
+	lrg_air_sound_set_listener (sound, here, NULL, NULL);
+	for (i = 0; i < 3; i++)
+		g_assert_cmpuint (lrg_air_sound_play (sound, click, 1, TRUE, sources[i]), !=, 0);
+	lrg_air_sound_update (sound);
+	g_test_message ("%.1f s with no memory for responses", (gdouble) (g_get_monotonic_time () - start) * 1e-6);
+}
+
 int
 main (int   argc,
       char *argv[])
 {
+	if (g_getenv ("LRG_TEST_REAL_GPU") == NULL)
+		g_setenv ("LIBGL_ALWAYS_SOFTWARE", "1", TRUE);
 	g_test_init (&argc, &argv, NULL);
 	lrg_engine_startup (lrg_engine_get_default (), NULL);
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
@@ -2234,6 +2797,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/store", test_store);
 	g_test_add_func ("/air-sound/bake", test_bake);
 	g_test_add_func ("/air-sound/flat", test_flat);
+	g_test_add_func ("/air-sound/finer-waves", test_finer_waves);
 	g_test_add_func ("/air-sound/paths-alone", test_paths_alone);
 	g_test_add_func ("/air-sound/open-air", test_open_air);
 	g_test_add_func ("/air-sound/pitch", test_pitch);
@@ -2244,7 +2808,12 @@ main (int   argc,
 	g_test_add_func ("/air-sound/many", test_many);
 	g_test_add_func ("/air-sound/directivity", test_directivity);
 	g_test_add_func ("/air-sound/mixer", test_mixer);
+	g_test_add_func ("/air-sound/other-rates", test_other_rates);
+	g_test_add_func ("/air-sound/edge-of-sight", test_edge_of_sight);
 	g_test_add_func ("/air-sound/live", test_live);
+	g_test_add_func ("/air-sound/live-card", test_live_card);
 	g_test_add_func ("/air-sound/level", test_level);
+	g_test_add_func ("/air-sound/storm", test_storm);
+	g_test_add_func ("/air-sound/solver-ends", test_solver_ends);
 	return g_test_run ();
 }

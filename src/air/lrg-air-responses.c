@@ -36,6 +36,19 @@
 #define NOISE        131072u      /* samples */
 #define LIVE_BYTES   (64u << 20)  /* of what was worked out while playing: some 400 places at 25 cm */
 #define BEND_TIME    0.012f       /* s: what comes later has gone many ways */
+#define BEND_FROM    354.0f       /* Hz: below, waves go round corners as if there were none */
+/* What a place has more or less in the highest octave of the waves than rooms
+ * and ways alone would give it is a matter of a few modes.  In the octaves above
+ * this much of it is left, in decibels: by waves worked out to 2.8 kHz between
+ * 60 pairs of places in the flat, furnished and bare (docs/modules/air/sound.org).
+ * Taking all of it made small rooms 4 dB too loud at 1 kHz. */
+#define CARRIED      0.5f
+/* And with two octaves, a handful of modes, this much of what the lower one has
+ * more of it than the higher one, which is why it is less: 63 Hz is a guess in
+ * every table. */
+#define CARRIED_LOW  0.3f
+/* and this much more of both in the very next octave */
+#define CARRIED_NEXT 0.2f
 
 /* ==========================================================================
  * Types
@@ -230,7 +243,8 @@ lrg_air_responses_add_place (LrgAirResponses *self,
 {
 	guint number;
 
-	g_return_val_if_fail (LRG_IS_AIR_RESPONSES (self) && point != NULL, 0);
+	g_return_val_if_fail (LRG_IS_AIR_RESPONSES (self) && point != NULL, G_MAXUINT);
+	g_return_val_if_fail (isfinite (point[0]) && isfinite (point[1]) && isfinite (point[2]), G_MAXUINT);
 
 	g_mutex_lock (&self->lock);
 	g_array_append_vals (self->places, point, 1);
@@ -845,6 +859,8 @@ struct _AirRun
 	LrgAirSnapshot  *snapshot;
 	LrgAirWave      *wave;
 	LrgAirWave      *open;
+	guint            n_started;     /* of the two */
+	gboolean         lost;          /* what was heard is not whole */
 	Run             *run;
 	GArray          *targets;       /* Target */
 	guint            delay;         /* samples of the click before its middle */
@@ -907,16 +923,31 @@ by_length (gconstpointer a,
 	return (x->length > y->length) - (x->length < y->length);
 }
 
+/* A path at the edge of sight from the other side of it: there an edge takes 5
+ * dB. */
+static void
+see_as (LrgAirPath *path,
+        gboolean    in_sight)
+{
+	guint b;
+
+	for (b = 0; b < LRG_AIR_N_BANDS && path->in_sight && !in_sight; b++)
+		path->loss[b] += 5.0f;
+	path->in_sight = in_sight;
+}
+
 /* All the energy between @at and the listener that is kept in responses, as the
  * paths know it: what the rooms hold, in the same time whoever asks, and what
  * comes first, which is louder close by.  In sight those are the echoes, as the
  * direct sound is not kept, else the way round the corner.  @decay: what the
- * rooms hold in @n ms, when it is known already. */
+ * rooms hold in @n ms, when it is known already.  @as: 1 as if it were in sight,
+ * 0 as if not, -1 as it is. */
 static void
 sum_model (LrgAirPaths  *paths,
            const gfloat *at,
            const gfloat *decay,
            guint         n,
+           gint          as,
            gfloat       *out)
 {
 	enum { STEPS = 64, STEP = 20 };         /* ms */
@@ -948,6 +979,8 @@ sum_model (LrgAirPaths  *paths,
 		out[b] *= spread[b];
 	if (!lrg_air_paths_find (paths, at, &path))
 		return;
+	if (as >= 0)
+		see_as (&path, as != 0);
 	n_echoes = path.in_sight ? lrg_air_paths_find_echoes (paths, at, echoes, AIR_MAX_ECHOES) : 0;
 	for (b = 0; b < LRG_AIR_N_BANDS; b++)
 	{
@@ -1103,7 +1136,7 @@ _lrg_air_run_prepare (LrgAirResponses  *store,
 	{
 		Target *target = &g_array_index (run->targets, Target, i);
 
-		sum_model (paths, target->at, NULL, 0, target->model);
+		sum_model (paths, target->at, NULL, 0, -1, target->model);
 		if (!target->in_sight)
 			continue;
 		run->farthest = MAX (run->farthest, target->length);
@@ -1135,8 +1168,6 @@ fail:
 
 gboolean
 _lrg_air_run_begin (AirRun         *run,
-                    LrgAirBackend   backend,
-                    LrgGpuCompute  *compute,
                     guint           threads,
                     GError        **error)
 {
@@ -1152,19 +1183,14 @@ _lrg_air_run_begin (AirRun         *run,
 		lo[k] = run->at[k] - run->reach;
 		hi[k] = run->at[k] + run->reach;
 	}
-	run->wave = lrg_air_wave_new (run->snapshot, run->level, run->reach > 0.0f ? lo : NULL, run->reach > 0.0f ? hi : NULL, SPEED,
-	                              backend, compute, error);
+	run->wave = _lrg_air_wave_new_still (run->snapshot, run->level, run->reach > 0.0f ? lo : NULL, run->reach > 0.0f ? hi : NULL, SPEED,
+	                                     threads, error);
 	if (run->wave == NULL)
 		return FALSE;
 	/* the same without walls */
-	run->open = lrg_air_wave_new (run->empty, run->level, NULL, NULL, SPEED, backend, compute, error);
+	run->open = _lrg_air_wave_new_still (run->empty, run->level, NULL, NULL, SPEED, threads, error);
 	if (run->open == NULL)
 		return FALSE;
-	if (threads > 0)
-	{
-		_lrg_air_wave_set_threads (run->wave, threads);
-		_lrg_air_wave_set_threads (run->open, threads);
-	}
 	run->rate = lrg_air_wave_get_rate (run->wave);
 	/* higher than the cells are good for, so that the click takes nothing from
 	 * what is kept; the rest is filtered out afterwards */
@@ -1186,6 +1212,19 @@ _lrg_air_run_begin (AirRun         *run,
 	run->left = (guint) ceil ((run->seconds + run->farthest / SPEED) * run->rate) + 2u * run->delay;
 	run->open_left = MIN ((guint) ceil ((1.05f * run->farthest / SPEED + 0.008f) * run->rate) + 2u * run->delay, run->left);
 	return TRUE;
+}
+
+gboolean
+_lrg_air_run_start (AirRun           *run,
+                    LrgAirBackend     backend,
+                    LrgGpuCompute    *compute,
+                    AirWavePrograms  *programs,
+                    gboolean         *out_done,
+                    GError          **error)
+{
+	/* one of the two in a call: a frame has little time */
+	*out_done = run->n_started > 0;
+	return _lrg_air_wave_start (run->n_started++ == 0 ? run->open : run->wave, backend, compute, programs, error);
 }
 
 /* A recording as the response from the first arrival on, at the rate it is
@@ -1331,6 +1370,7 @@ _lrg_air_run_step (AirRun   *run,
 		g_ptr_array_add (run->heard, keep_recording (run->wave, target->listener));
 		g_ptr_array_add (run->heard, keep_recording (run->open, target->open_listener));
 	}
+	run->lost = _lrg_air_wave_is_lost (run->wave) || _lrg_air_wave_is_lost (run->open);
 	/* here, where they were made */
 	g_clear_object (&run->wave);
 	g_clear_object (&run->open);
@@ -1343,13 +1383,21 @@ _lrg_air_run_set_live (AirRun *run)
 	run->run->live = TRUE;
 }
 
+guint
+_lrg_air_run_get_place (AirRun *run,
+                        guint  *out_level)
+{
+	*out_level = run->level;
+	return run->run->place;
+}
+
 gboolean
 _lrg_air_run_is_recorded (AirRun *run)
 {
 	return run->heard != NULL;
 }
 
-void
+gboolean
 _lrg_air_run_finish (AirRun *run)
 {
 	LrgAirResponses     *store = run->store;
@@ -1357,6 +1405,9 @@ _lrg_air_run_finish (AirRun *run)
 	Run                 *made_run;
 	guint                i;
 
+	/* silence would be kept for a room that has none */
+	if (run->lost)
+		return FALSE;
 	for (i = 0; i < run->targets->len; i++)
 	{
 		const Target *target = &g_array_index (run->targets, Target, i);
@@ -1418,6 +1469,7 @@ _lrg_air_run_finish (AirRun *run)
 	forget_live (store, made_run);
 	store->stamp++;
 	g_mutex_unlock (&store->lock);
+	return TRUE;
 }
 
 gboolean
@@ -1433,18 +1485,23 @@ lrg_air_responses_measure (LrgAirResponses  *self,
 {
 	AirRun  *run;
 	gboolean done;
+	gboolean ready = FALSE;
 
 	g_return_val_if_fail (LRG_IS_AIR_RESPONSES (self) && snapshot != NULL && level < LRG_AIR_N_LEVELS && seconds > 0.0f, FALSE);
 
 	run = _lrg_air_run_prepare (self, snapshot, level, place, seconds, reach, error);
 	if (run == NULL)
 		return FALSE;
-	done = _lrg_air_run_begin (run, backend, compute, 0, error);
+	done = _lrg_air_run_begin (run, 0, error);
+	while (done && !ready)
+		done = _lrg_air_run_start (run, backend, compute, NULL, &ready, error);
 	if (done)
 	{
 		while (!_lrg_air_run_step (run, 512, TRUE))
 			;
-		_lrg_air_run_finish (run);
+		done = _lrg_air_run_finish (run);
+		if (!done)
+			g_set_error (error, LRG_GPU_COMPUTE_ERROR, LRG_GPU_COMPUTE_ERROR_NO_CONTEXT, "The graphics card did not give back what it worked out");
 	}
 	_lrg_air_run_free (run);
 	return done;
@@ -1967,7 +2024,7 @@ typedef struct
 	gfloat  tail[MAX_WAVE];                /* the same for each octave, 50 ms before the end */
 	guint   n_envelope;
 	guint   end;                           /* ms the samples last */
-	gfloat  lift;                          /* what the octaves above @envelope take of it */
+	gfloat  lift;                          /* of two octaves alone: the root of how much more apart the lower one is */
 	gfloat  hidden;                        /* 0 .. 1: how much of it is out of sight */
 	gfloat  fresh;                         /* how much is for the doors as they are */
 } Waves;
@@ -2151,8 +2208,7 @@ find_waves (LrgAirResponses *store,
 		out->tail[b] = choices[best].pair->tail[b] * gain[b] * gain[b];
 	}
 	/* Two octaves of a room are a few modes, and a listener may stand where
-	 * the highest of them is silent: what is above then goes by both, each
-	 * against what the rooms and the ways alone would give. */
+	 * the highest of them is silent: what is above then goes by both. */
 	out->lift = 1.0f;
 	if (out->bands == 2)
 	{
@@ -2343,6 +2399,38 @@ as_table (const gfloat *table,
 	return CLAMP ((table[bin] + rest[bin]) / MAX (solver[bin] + rest[bin], 1e-25f), 0.0f, 4.0f);
 }
 
+/* What the octaves above the waves are to be multiplied with, because only a
+ * part of what @found, the energy in the highest octave of the waves, is apart
+ * from the rooms (@solver, with its own walls, and @spread) and what comes first
+ * goes on in them. */
+static void
+carried_on (const AirImpulse *impulse,
+            const Waves      *waves,
+            const gfloat     *solver,
+            gfloat            spread,
+            guint             n_bins,
+            gfloat           *out)
+{
+	const guint t = waves->bands - 1u;
+	gdouble     found = 0.0;
+	gdouble     rooms = 0.0;
+	guint       i;
+
+	for (i = 0; i < n_bins; i++)
+	{
+		found += 1e-3 * (i < waves->n_envelope ? waves->envelope[i] : 0.0f);
+		rooms += 1e-3 * solver[i] * spread;
+	}
+	for (i = 0; i < impulse->n_echoes; i++)
+		rooms += pow (10.0, -0.1 * impulse->echoes[i].loss[t]) / ((gdouble) impulse->echoes[i].length * impulse->echoes[i].length);
+	if (!impulse->path.in_sight)
+		rooms += pow (10.0, -0.1 * impulse->path.loss[t]) / ((gdouble) impulse->path.length * impulse->path.length);
+	/* the next octave still knows more of it */
+	for (i = 0; i < 2; i++)
+		out[i] = (gfloat) pow (CLAMP (found / MAX (rooms, 1e-20), 0.05, 20.0), CARRIED + (i == 0 ? CARRIED_NEXT : 0.0f) - 1.0f)
+		         * powf (waves->lift, CARRIED_LOW + (i == 0 ? CARRIED_NEXT : 0.0f));
+}
+
 /* Whether a place is outside, where no sound stays. */
 static gboolean
 is_outside (LrgAirSnapshot *snap,
@@ -2353,13 +2441,16 @@ is_outside (LrgAirSnapshot *snap,
 	return room != NULL && room->outside;
 }
 
-AirImpulse *
-_lrg_air_impulse_new (LrgAirResponses *store,
-                      LrgAirPaths     *paths,
-                      const gfloat    *source,
-                      const gfloat    *listener,
-                      guint            rate,
-                      gfloat           seconds)
+/* The response as it is when the two see each other, or as it is when they do
+ * not. */
+static AirImpulse *
+make_impulse (LrgAirResponses *store,
+              LrgAirPaths     *paths,
+              const gfloat    *source,
+              const gfloat    *listener,
+              guint            rate,
+              gfloat           seconds,
+              gboolean         in_sight)
 {
 	AirImpulse        *impulse = g_new0 (AirImpulse, 1);
 	LrgAirSnapshot    *snap = lrg_air_paths_get_snapshot (paths);
@@ -2374,6 +2465,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	gfloat             model[LRG_AIR_N_BANDS] = { 0.0f };
 	gfloat             spread[LRG_AIR_N_BANDS];
 	gfloat             faster = 0.0f;
+	gfloat             carried[2] = { 1.0f, 1.0f };     /* in the next octave, in those after it */
 	Waves              waves;
 	guint              used = n_bins;
 	guint              lead;
@@ -2385,6 +2477,8 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	impulse->stamp = store != NULL ? _lrg_air_responses_get_stamp (store) : 0;
 	impulse->has_path = lrg_air_paths_find (paths, source, &impulse->path);
 	impulse->distance = MAX (distance3 (source, listener), 0.05f);
+	if (impulse->has_path)
+		see_as (&impulse->path, in_sight);
 	if (!impulse->has_path || !impulse->path.in_sight)
 		impulse->n_walls = lrg_air_snapshot_get_wall_loss (snap, source, listener, impulse->wall_loss);
 	if (impulse->has_path)
@@ -2393,7 +2487,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 		memset (open, 0, (gsize) LRG_AIR_N_BANDS * n_bins * sizeof (gfloat));
 	lrg_air_paths_get_decay (paths, source, TRUE, 1e-3f, n_bins, all);
 	if (impulse->has_path)
-		sum_model (paths, source, open, n_bins, model);
+		sum_model (paths, source, open, n_bins, in_sight ? 1 : 0, model);
 	memset (&waves, 0, sizeof waves);
 	if (impulse->has_path)
 		find_waves (store, paths, source, listener, impulse->path.in_sight, model, &waves);
@@ -2425,10 +2519,14 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	impulse->quality = waves.bands > 0 ? waves.fresh : 0.0f;
 	/* out of sight the waves have the first arrival in them */
 	impulse->arrival_gain = !impulse->has_path ? 0.0f : impulse->path.in_sight || waves.bands == 0 ? 1.0f : sqrtf (1.0f - waves.hidden);
+	impulse->hidden_gain = in_sight ? 0.0f : impulse->arrival_gain;
 	if (impulse->has_path && impulse->path.in_sight)
 		impulse->n_echoes = lrg_air_paths_find_echoes (paths, source, impulse->echoes, AIR_MAX_ECHOES);
 
 	_lrg_air_paths_get_spread (paths, source, spread);
+	/* outside there are no rooms to hold it against */
+	if (waves.bands > 0 && !(is_outside (snap, source) && is_outside (snap, listener)))
+		carried_on (impulse, &waves, solver + (gsize) (waves.bands - 1u) * n_bins, spread[waves.bands - 1u], n_bins, carried);
 	for (b = 0; b < LRG_AIR_N_BANDS; b++)
 	{
 		gfloat *out = energy + (gsize) b * n_bins;
@@ -2465,7 +2563,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 				}
 				else
 				{
-					const gfloat s = MIN (0.7071f * impulse->top / lrg_air_band_frequency (b), 1.0f);
+					const gfloat s = MIN (0.7071f * MAX (impulse->top, BEND_FROM) / lrg_air_band_frequency (b), 1.0f);
 					const gfloat first = expf (-((gfloat) i + 0.5f) * 1e-3f / BEND_TIME);
 					const gfloat bend = s * first + (1.0f - first) * powf (s, 0.35f);
 
@@ -2476,7 +2574,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 						    / MAX (highest[i] + rest[i], 1e-25f);
 					else
 						v = waves.envelope[end] * mine[i] / MAX (highest[MIN (end, n_bins - 1u)], 1e-25f);
-					v *= waves.lift * expf (-faster * 1e-3f * (gfloat) MIN (i, end)) * (1.0f - waves.hidden + waves.hidden * bend);
+					v *= carried[b == t + 1u ? 0 : 1] * expf (-faster * 1e-3f * (gfloat) MIN (i, end)) * (1.0f - waves.hidden + waves.hidden * bend);
 				}
 				out[i] = v;
 			}
@@ -2599,6 +2697,110 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 		g_free (waves.upper[b]);
 	g_free (waves.envelope);
 	noise_release (noise);
+	return impulse;
+}
+
+/* Adds @part of what @from has to @to, whose first arrival is @later samples
+ * further on. */
+static void
+add_part (gfloat      **to,
+          guint        *n_to,
+          const gfloat *from,
+          guint         n_from,
+          gint          later,
+          gfloat        rest,
+          gfloat        part)
+{
+	const guint n = (guint) MAX (MAX ((gint) *n_to, (gint) n_from + later), 0);
+	gfloat     *out = g_new0 (gfloat, n + 1u);
+	gdouble     energy[2] = { 0.0, 0.0 };
+	gdouble     got = 0.0;
+	guint       i;
+
+	for (i = 0; i < n; i++)
+	{
+		const gint   k = (gint) i - later;
+		const gfloat a = i < *n_to ? (*to)[i] : 0.0f;
+		const gfloat b = k >= 0 && k < (gint) n_from ? from[k] : 0.0f;
+
+		out[i] = rest * a + part * b;
+		energy[0] += (gdouble) a * a;
+		energy[1] += (gdouble) b * b;
+		got += (gdouble) out[i] * out[i];
+	}
+	/* the two are alike in part: the energy goes from one to the other */
+	if (got > 0.0)
+	{
+		const gfloat scale = (gfloat) sqrt ((rest * energy[0] + part * energy[1]) / got);
+
+		for (i = 0; i < n; i++)
+			out[i] *= scale;
+	}
+	g_free (*to);
+	*to = out;
+	*n_to = n;
+}
+
+AirImpulse *
+_lrg_air_impulse_new (LrgAirResponses *store,
+                      LrgAirPaths     *paths,
+                      const gfloat    *source,
+                      const gfloat    *listener,
+                      guint            rate,
+                      gfloat           seconds)
+{
+	gfloat       beside[LRG_AIR_N_BANDS];
+	const gfloat sight = _lrg_air_paths_get_sight (paths, source, beside);
+	AirImpulse  *seen = NULL;
+	AirImpulse  *hidden = NULL;
+	AirImpulse  *impulse;
+	AirImpulse  *other;
+	LrgAirPath   path;
+	guint        i;
+	guint        b;
+
+	if (sight > 0.0f)
+		seen = make_impulse (store, paths, source, listener, rate, seconds, TRUE);
+	if (sight < 1.0f)
+		hidden = make_impulse (store, paths, source, listener, rate, seconds, FALSE);
+	if (seen == NULL)
+		return hidden;
+	/* At the edge of sight nothing changes in a step.  What is known of the
+	 * rooms is for places that see each other and for others that do not, and
+	 * one goes over into the other.  The one that begins earlier is added to. */
+	impulse = hidden == NULL || seen->lead >= hidden->lead ? seen : hidden;
+	other = impulse == seen ? hidden : seen;
+	if (other != NULL)
+	{
+		const gint   later = (gint) roundf ((impulse->lead - other->lead) * (gfloat) rate);
+		const gfloat part = other == seen ? sight : 1.0f - sight;
+		guint        n_right = impulse->n_late;
+
+		add_part (&impulse->early, &impulse->n_early, other->early, other->n_early, later, 1.0f - part, part);
+		add_part (&impulse->right, &n_right, other->right, other->n_late, later, 1.0f - part, part);
+		add_part (&impulse->left, &impulse->n_late, other->left, other->n_late, later, 1.0f - part, part);
+		impulse->quality = sight * seen->quality + (1.0f - sight) * hidden->quality;
+		impulse->top = MAX (seen->top, hidden->top);
+		impulse->hidden_gain = hidden->arrival_gain;
+		impulse->arrival_gain = sight + (1.0f - sight) * hidden->arrival_gain;
+		impulse->n_walls = hidden->n_walls;
+		memcpy (impulse->wall_loss, hidden->wall_loss, sizeof impulse->wall_loss);
+		impulse->n_echoes = seen->n_echoes;
+		if (impulse != seen)
+			memcpy (impulse->echoes, seen->echoes, sizeof impulse->echoes);
+		for (i = 0; i < impulse->n_echoes; i++)
+			for (b = 0; b < LRG_AIR_N_BANDS; b++)
+				impulse->echoes[i].loss[b] -= 20.0f * log10f (sight);
+	}
+	/* the path as it is, with what an edge beside it takes; waves know of that */
+	(void) lrg_air_paths_find (paths, source, &path);
+	impulse->path = path;
+	if (path.in_sight)
+		impulse->n_walls = 0;
+	for (b = 0; b < LRG_AIR_N_BANDS; b++)
+		if (lrg_air_band_frequency (b) > impulse->top)
+			impulse->path.loss[b] += beside[b];
+	_lrg_air_impulse_free (other);
 	return impulse;
 }
 

@@ -895,6 +895,113 @@ test_followers (void)
 	near ("waves again", lrg_water_surface_get_wave_scale (surface), scale, 1e-6);
 }
 
+static void
+slab (LrgWorld3D  *world,
+      const gchar *name,
+      gfloat       x,
+      gfloat       y,
+      gfloat       z,
+      gfloat       sx,
+      gfloat       sy,
+      gfloat       sz)
+{
+	const gfloat              at[3] = { x, y, z };
+	const gfloat              size[3] = { sx, sy, sz };
+	LrgMeshRendererComponent *look = lrg_mesh_renderer_component_new ();
+	g_autoptr(LrgEntity3D)    entity = lrg_entity3d_new_with_name (name);
+
+	lrg_mesh_renderer_component_set_primitive (look, LRG_PRIMITIVE_CUBE);
+	lrg_entity3d_set_position (entity, at);
+	lrg_entity3d_set_scale (entity, size);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (look));
+	g_object_unref (look);
+	lrg_world3d_add_entity (world, entity);
+}
+
+/* A town of closed sheds that nobody prepared: the game goes on while its grid
+ * is made, then there are rooms with air in them, and a wall that goes is known
+ * two steps later. */
+static void
+test_background (void)
+{
+	g_autoptr(LrgWorld3D)      world = lrg_world3d_new ();
+	g_autoptr(LrgAirComponent) air = lrg_air_component_new (LRG_AIR_QUALITY_MEDIUM);
+	g_autoptr(LrgEntity3D)     middle = lrg_entity3d_new_with_name ("Air");
+	const gfloat               at[3] = { 40.0f, -1.0f, 40.0f };
+	const gfloat               inside[3] = { 4.0f, 1.5f, 4.0f };
+	LrgAirFlow                *flow = NULL;
+	LrgAirSample               sample;
+	gint64                     begun;
+	gdouble                    worst = 0.0;
+	gdouble                    first = 0.0;
+	gdouble                    whole;
+	guint                      steps = 0;
+	guint                      i;
+
+	slab (world, "Ground", 40.0f, -0.5f, 40.0f, 80.0f, 1.0f, 80.0f);
+	for (i = 0; i < 100; i++)
+	{
+		const gfloat x = 8.0f * (gfloat) (i % 10u) + 4.0f;
+		const gfloat z = 8.0f * (gfloat) (i / 10u) + 4.0f;
+
+		slab (world, i == 0 ? "Left" : "Wall", x - 2.1f, 1.6f, z, 0.2f, 3.2f, 4.4f);
+		slab (world, "Wall", x + 2.1f, 1.6f, z, 0.2f, 3.2f, 4.4f);
+		slab (world, "Wall", x, 1.6f, z - 2.1f, 4.4f, 3.2f, 0.2f);
+		slab (world, "Wall", x, 1.6f, z + 2.1f, 4.4f, 3.2f, 0.2f);
+		slab (world, "Roof", x, 3.3f, z, 4.4f, 0.2f, 4.4f);
+	}
+	g_object_set (air, "size-x", 80.0f, "size-y", 9.0f, "size-z", 80.0f, "smoke", FALSE, NULL);
+	lrg_entity3d_set_position (middle, at);
+	lrg_entity3d_add_component (middle, LRG_COMPONENT (air));
+	lrg_world3d_add_entity (world, middle);
+
+	begun = g_get_monotonic_time ();
+	for (;;)
+	{
+		const gint64 start = g_get_monotonic_time ();
+		gdouble      took;
+
+		lrg_world3d_step (world, STEP);
+		took = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+		if (steps++ == 0)
+			first = took;
+		else
+			worst = MAX (worst, took);
+		flow = lrg_air_component_get_flow_component (air) != NULL
+		       ? lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air)) : NULL;
+		if (flow != NULL)
+			break;
+		g_usleep (5000);
+	}
+	whole = (gdouble) (g_get_monotonic_time () - begun) * 1e-3;
+	g_test_message ("grid after %.0f ms and %u steps; the first took %.0f ms, the longest of the others %.1f", whole, steps, first, worst);
+	g_assert_cmpuint (steps, >, 5);
+	g_assert_cmpfloat (first, <, 0.8 * whole);
+	g_assert_cmpfloat (worst, <, 0.2 * whole);
+	/* the shed is closed, and what is in it is air of a room */
+	g_assert_true (lrg_air_flow_sample (flow, inside, &sample));
+	g_assert_false (sample.outside);
+	near ("pressure in a shed", sample.pressure, 101325.0, 0.01);
+	near ("warmth in a shed", sample.temperature, 293.15, 0.01);
+
+	/* a wall that goes is gone two steps later */
+	lrg_world3d_remove_entity (world, lrg_world3d_find_by_name (world, "Left"));
+	for (i = 1; i < 300; i++)
+	{
+		const gfloat              left[3] = { -1.0f, 0.0f, 0.0f };
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+
+		lrg_world3d_step (world, STEP);
+		snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
+		if (!lrg_air_snapshot_trace (snap, inside, left, 10.0f, NULL))
+			break;
+		g_usleep (2000);
+	}
+	g_test_message ("a wall that went is known after %u steps", i);
+	g_assert_cmpuint (i, >=, 2);
+	g_assert_cmpuint (i, <, 60);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -915,5 +1022,6 @@ main (int   argc,
 	g_test_add_func ("/air/join/budget", test_budget);
 	g_test_add_func ("/air/join/save", test_save);
 	g_test_add_func ("/air/join/followers", test_followers);
+	g_test_add_func ("/air/join/background", test_background);
 	return g_test_run ();
 }

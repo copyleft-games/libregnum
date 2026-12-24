@@ -40,8 +40,12 @@ typedef struct
 	gfloat     cell;
 	gdouble    cost;             /* ms */
 	gboolean   told;             /* that its cells are larger than asked for */
-	gboolean   live;             /* a frame does not wait for rooms */
+	gboolean   live;             /* no step waits for the grid */
 } Level;
+
+/* The first grid of a small level is there with the first step; what takes
+ * longer comes later, and until then there are no walls. */
+#define FIRST_WAIT 250u
 
 static void
 level_free (gpointer data)
@@ -220,15 +224,29 @@ _lrg_air_share_sync (AirShare *self,
 	self->seen = time;
 	start = g_get_monotonic_time ();
 	(void) lrg_air_grid_sync_world (self->grid, self->world);
-	/* rooms that a wall parts are found one call later */
-	if (!first && !now && level_of (self->world, TRUE)->live)
-		(void) _lrg_air_grid_update_live (self->grid);
+	/* nor does a charge that goes off wait for the first look at a town */
+	if (level_of (self->world, TRUE)->live && (!now || (!first && !_lrg_air_share_is_ready (self))))
+	{
+		if (first)
+			(void) lrg_air_grid_update_in_background (self->grid, FIRST_WAIT);
+		else
+			(void) _lrg_air_grid_update_live (self->grid);
+	}
 	else
+		/* rooms that a wall parts are found one call later */
 		while (lrg_air_grid_update (self->grid) && first)
 			;
 	self->last = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 	if (!first)
 		level_of (self->world, TRUE)->cost += self->last;
+}
+
+gboolean
+_lrg_air_share_is_ready (AirShare *self)
+{
+	g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (self->grid);
+
+	return lrg_air_snapshot_get_serial (snap) > 0;
 }
 
 gdouble

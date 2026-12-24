@@ -254,12 +254,16 @@ G_GNUC_INTERNAL void             _lrg_air_coarse_finish   (const LrgAirSnapshot 
 
 /* Gives rooms to @snap, whose points and coarse levels are done.  @before is
  * the snapshot before it, or NULL to begin anew; @dirty the bricks that
- * differ, or with @settle those that did since the rooms were last found. */
-G_GNUC_INTERNAL void             _lrg_air_rooms_update    (LrgAirSnapshot       *snap,
+ * differ, or with @settle those that did since the rooms were last found.  On
+ * @threads, 0 for all.  Returns FALSE when it gave up because @stop was set:
+ * @snap is good for nothing then. */
+G_GNUC_INTERNAL gboolean         _lrg_air_rooms_update    (LrgAirSnapshot       *snap,
                                                            const LrgAirSnapshot *before,
                                                            const guint          *dirty,
                                                            guint                 n_dirty,
                                                            gboolean              settle,
+                                                           guint                 threads,
+                                                           const gint           *stop,
                                                            guint                *next_room);
 
 /* The walls between rooms, whose numbers are done: of a brick, of a page, and
@@ -281,11 +285,6 @@ G_GNUC_INTERNAL guint            _lrg_air_world_sync      (LrgAirGrid *grid,
                                                            GHashTable *known);
 G_GNUC_INTERNAL void             _lrg_air_world_part_free (gpointer part);
 
-/* As lrg_air_grid_update(), for games: what takes long, to find the rooms again
- * where things came to rest, is done on another thread, and one of the next calls
- * brings it. */
-G_GNUC_INTERNAL gboolean         _lrg_air_grid_update_live (LrgAirGrid *self);
-
 /* Where it is, without a snapshot. */
 G_GNUC_INTERNAL void             _lrg_air_grid_get_box (LrgAirGrid *self,
                                                         gfloat     *min,
@@ -299,5 +298,10 @@ G_GNUC_INTERNAL void             _lrg_air_grid_set_ground (LrgAirGrid *self,
  * and openings again, which is most of the work. */
 G_GNUC_INTERNAL void             _lrg_air_grid_set_only_cells (LrgAirGrid *self);
 G_GNUC_INTERNAL gboolean _lrg_air_grid_get_skip_movers (LrgAirGrid *self);
+
+/* lrg_air_grid_update_in_background() for games: the result is taken exactly two
+ * calls later, also when it was done before, so that a level goes the same way
+ * on every machine that is fast enough.  Others have it as soon as it is done. */
+G_GNUC_INTERNAL gboolean         _lrg_air_grid_update_live (LrgAirGrid *self);
 
 G_END_DECLS

@@ -12,6 +12,12 @@
  * shape does to a brick is kept.  When one moves, only its own part is made
  * anew and the bricks it touched are put together again from the parts, so a
  * door costs the same in a cottage and in a town.
+ *
+ * An update can run on a thread of its own.  Then everything that says what the
+ * shapes do to the bricks (lists, dirty, unsettled, the parts and the placed
+ * matrix of each shape) belongs to that thread while self->busy, and callers
+ * only touch what they asked for (matrix, enabled, touched, doomed), which the
+ * next update takes over in begin().
  */
 
 #include "config.h"
@@ -20,8 +26,8 @@
 #include <string.h>
 
 #include "lrg-air-grid-private.h"
-#include "../core/lrg-math3d.h"
 #include "../core/lrg-cpu-affinity-private.h"
+#include "../core/lrg-math3d.h"
 #include "../core/lrg-worker-team-private.h"
 #include "../scene/lrg-texel-map-private.h"
 #include "../voxel/lrg-voxel-block-registry.h"
@@ -33,6 +39,28 @@
 /* The lattice is a hair off the round numbers levels are built with, so that
  * no point lies on a surface and no line on an edge.  In cells. */
 static const gdouble offsets[3] = { 1.3171e-4, 2.0963e-4, 0.7407e-4 };
+
+/* 1e9 cells.  Finding the rooms of so many takes 3 GB for a moment, and each
+ * needs a number of 32 bits. */
+#define MOST_BRICKS  262144.0
+#define MOST_ALONG   1024.0
+#define ROWS_AT_ONCE 512       /* of lines that meet the triangles of a shape */
+#define VOXEL_TIME   2000      /* us of the caller to read voxels in, when the rest is done elsewhere */
+#define VOXEL_WAITS  60u       /* calls until it goes on without all of them */
+#define LATER        2u        /* calls of a game until it has the result */
+#define PATIENCE     3000      /* us it waits for that */
+
+static gboolean
+are_finite (const gfloat *v,
+            guint         n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		if (!isfinite (v[i]))
+			return FALSE;
+	return TRUE;
+}
 
 /* One crossing. */
 typedef struct
@@ -71,7 +99,9 @@ typedef struct
 	guint32       *indices;
 	gsize          n_triangles;
 	guint8        *materials;
-	gfloat         matrix[16];
+	gfloat         matrix[16];      /* where it was put */
+	gfloat         placed[16];      /* and where the update under way sees it */
+	gboolean       shown;           /* the same for @enabled */
 	/* SHAPE_VOXELS */
 	LrgVoxelWorld *voxels;
 	gulong         handlers[4];
@@ -81,18 +111,6 @@ typedef struct
 
 	GHashTable    *parts;           /* brick -> ShapePart */
 } Shape;
-
-/* Rooms that are being found on another thread, for a snapshot that nobody has
- * yet.  The grid and the thread each hold it. */
-typedef struct
-{
-	LrgAirSnapshot *before;
-	LrgAirSnapshot *snap;           /* the next one, when it is done */
-	guint          *bricks;
-	guint           n;
-	guint           next_room;
-	gint            done;           /* atomic */
-} Settling;
 
 struct _LrgAirGrid
 {
@@ -104,15 +122,37 @@ struct _LrgAirGrid
 	GPtrArray     **lists;          /* brick -> Shape that have a part there */
 	GHashTable     *dirty;          /* bricks */
 	GHashTable     *unsettled;      /* bricks that changed since the rooms were found */
-	Settling       *settling;       /* or NULL */
 	GPtrArray      *materials;
 	gboolean        materials_new;
 	LrgAirSides     sides;
 	GHashTable     *known;          /* what the world consists of */
 	LrgWorkerTeam  *team;
 
-	GMutex          lock;           /* for the pointer to the snapshot */
+	gfloat          origin[3];      /* as in every snapshot */
+	gfloat          cell;
+	gint            n[3];
+
+	/* what the update under way works on */
+	GPtrArray      *todo;           /* shapes to be rasterised */
+	GPtrArray      *doomed;         /* shapes that were removed meanwhile */
+	GPtrArray      *work_materials;
+	gboolean        work_anew;      /* there are new materials */
+	LrgAirSides     work_sides;
+	gboolean        quiet;          /* beside a game: on few threads */
+	LrgWorkerTeam  *quiet_team;
+	guint           voxel_waits;
+	guint           age;            /* calls since it began: _lrg_air_grid_update_live() */
+
+	/* the thread that does it, when asked to */
+	GThread        *worker;
+	GCond           wake;           /* it, or who waits for it */
+	gboolean        busy;           /* with the lock */
+	gboolean        quit;
+	gint            stop;           /* the grid goes: whatever is done is for nothing */
+
+	GMutex          lock;           /* for the pointer to the snapshot, and for busy */
 	LrgAirSnapshot *snapshot;
+	LrgAirSnapshot *ready;          /* the next one, until the caller takes it; with the lock */
 	gboolean           skip_movers;  /* dynamic bodies are no walls */
 	gboolean           only_cells;   /* nobody asks for rooms: those of the first look stay */
 };
@@ -340,7 +380,7 @@ raster_mesh (Shape         *shape,
 	g_autofree gdouble *facing = g_new0 (gdouble, shape->n_triangles * 3u);
 	g_autoptr(GArray)   meetings = g_array_new (FALSE, FALSE, sizeof (Meeting));
 	g_autoptr(GHashTable) votes = g_hash_table_new_full (NULL, NULL, NULL, g_free);
-	const gfloat       *m = shape->matrix;
+	const gfloat       *m = shape->placed;
 	GHashTableIter      iter;
 	gpointer            key;
 	gpointer            value;
@@ -385,117 +425,124 @@ raster_mesh (Shape         *shape,
 	{
 		const guint u = (axis + 1u) % 3u;
 		const guint v = (axis + 2u) % 3u;
-		guint       first;
-		guint       last;
+		gint        row;
 
-		g_array_set_size (meetings, 0);
-		for (i = 0; i < shape->n_triangles; i++)
+		/* some rows of lines at a time: the ground of a large level is met by
+		 * millions */
+		for (row = 0; row < n_bricks[v] * AIR_B; row += ROWS_AT_ONCE)
 		{
-			const gdouble *t[3];
-			gdouble        lo[2] = { G_MAXDOUBLE, G_MAXDOUBLE };
-			gdouble        hi[2] = { -G_MAXDOUBLE, -G_MAXDOUBLE };
-			gdouble        corner[3][2];
-			gint           from[2];
-			gint           to[2];
-			Meeting        meeting;
+			guint first;
+			guint last;
 
-			if (facing[i * 3u + axis] == 0.0)
-				continue;
-			for (k = 0; k < 3; k++)
+			g_array_set_size (meetings, 0);
+			for (i = 0; i < shape->n_triangles; i++)
 			{
-				t[k] = &points[shape->indices[i * 3u + k] * 3u];
-				corner[k][0] = t[k][u];
-				corner[k][1] = t[k][v];
-				lo[0] = MIN (lo[0], corner[k][0]);
-				hi[0] = MAX (hi[0], corner[k][0]);
-				lo[1] = MIN (lo[1], corner[k][1]);
-				hi[1] = MAX (hi[1], corner[k][1]);
-			}
-			from[0] = first_line (lo[0], n_bricks[u] * AIR_B);
-			from[1] = first_line (lo[1], n_bricks[v] * AIR_B);
-			to[0] = last_line (hi[0], n_bricks[u] * AIR_B);
-			to[1] = last_line (hi[1], n_bricks[v] * AIR_B);
-			meeting.triangle = (guint32) i;
-			meeting.turn = facing[i * 3u + axis] < 0.0 ? 1 : -1;
-			for (meeting.line[1] = from[1]; meeting.line[1] <= to[1]; meeting.line[1]++)
-				for (meeting.line[0] = from[0]; meeting.line[0] <= to[0]; meeting.line[0]++)
-				{
-					gdouble w0 = edge_side (corner[1], corner[2], meeting.line[0], meeting.line[1]);
-					gdouble w1 = edge_side (corner[2], corner[0], meeting.line[0], meeting.line[1]);
-					gdouble w2 = edge_side (corner[0], corner[1], meeting.line[0], meeting.line[1]);
-					gdouble sum = w0 + w1 + w2;
+				const gdouble *t[3];
+				gdouble        lo[2] = { G_MAXDOUBLE, G_MAXDOUBLE };
+				gdouble        hi[2] = { -G_MAXDOUBLE, -G_MAXDOUBLE };
+				gdouble        corner[3][2];
+				gint           from[2];
+				gint           to[2];
+				Meeting        meeting;
 
-					if (!((w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0)) || sum == 0.0)
-						continue;
-					meeting.at = (w0 * t[0][axis] + w1 * t[1][axis] + w2 * t[2][axis]) / sum;
-					g_array_append_val (meetings, meeting);
+				if (facing[i * 3u + axis] == 0.0)
+					continue;
+				for (k = 0; k < 3; k++)
+				{
+					t[k] = &points[shape->indices[i * 3u + k] * 3u];
+					corner[k][0] = t[k][u];
+					corner[k][1] = t[k][v];
+					lo[0] = MIN (lo[0], corner[k][0]);
+					hi[0] = MAX (hi[0], corner[k][0]);
+					lo[1] = MIN (lo[1], corner[k][1]);
+					hi[1] = MAX (hi[1], corner[k][1]);
 				}
-		}
-		g_array_sort (meetings, compare_meetings);
-
-		for (first = 0; first < meetings->len; first = last)
-		{
-			const Meeting *head = &g_array_index (meetings, Meeting, first);
-			gint           inside = 0;
-			gint           sum = 0;
-			gint           p[3];
-			guint          j;
-
-			for (last = first; last < meetings->len; last++)
-			{
-				const Meeting *one = &g_array_index (meetings, Meeting, last);
-
-				if (one->line[0] != head->line[0] || one->line[1] != head->line[1])
-					break;
-				sum += one->turn;
-			}
-			p[u] = head->line[0];
-			p[v] = head->line[1];
-			if (shape->ground)
-				/* solid from below up to the surface */
-				inside = axis == 1 ? -sum : 0;
-			for (j = first; j < last; j++)
-			{
-				const Meeting *one = &g_array_index (meetings, Meeting, j);
-				gdouble        whole = floor (one->at);
-				gint           end;
-
-				if (whole >= -1.0 && whole < (gdouble) n_bricks[axis] * AIR_B)
-				{
-					p[axis] = (gint) whole;
-					add_crossing (shape, n_bricks, p, axis, one->at - whole, &normals[one->triangle * 2u],
-					              shape->materials != NULL ? shape->materials[one->triangle] : shape->material);
-				}
-				if (shape->ground && axis == 1 && j == first && inside > 0)
-				{
-					end = (gint) CLAMP (whole, -1.0, n_bricks[axis] * AIR_B - 1.0);
-					for (p[axis] = 0; p[axis] <= end; p[axis]++)
-						add_solid (shape, n_bricks, p);
-				}
-				inside += one->turn;
-				/* a line that never comes out went through an open mesh */
-				if (inside > 0 && j + 1u < last && (sum == 0 || (shape->ground && axis == 1)))
-				{
-					gint from = (gint) CLAMP (whole + 1.0, 0.0, n_bricks[axis] * AIR_B);
-
-					end = (gint) CLAMP (floor (one[1].at), -1.0, n_bricks[axis] * AIR_B - 1.0);
-					for (p[axis] = from; p[axis] <= end; p[axis]++)
+				from[0] = first_line (lo[0], n_bricks[u] * AIR_B);
+				from[1] = MAX (first_line (lo[1], n_bricks[v] * AIR_B), row);
+				to[0] = last_line (hi[0], n_bricks[u] * AIR_B);
+				to[1] = MIN (last_line (hi[1], n_bricks[v] * AIR_B), row + ROWS_AT_ONCE - 1);
+				meeting.triangle = (guint32) i;
+				meeting.turn = facing[i * 3u + axis] < 0.0 ? 1 : -1;
+				for (meeting.line[1] = from[1]; meeting.line[1] <= to[1]; meeting.line[1]++)
+					for (meeting.line[0] = from[0]; meeting.line[0] <= to[0]; meeting.line[0]++)
 					{
-						guint   brick = (guint) air_brick_index (n_bricks, p[0] / AIR_B, p[1] / AIR_B, p[2] / AIR_B);
-						guint8 *count;
+						gdouble w0 = edge_side (corner[1], corner[2], meeting.line[0], meeting.line[1]);
+						gdouble w1 = edge_side (corner[2], corner[0], meeting.line[0], meeting.line[1]);
+						gdouble w2 = edge_side (corner[0], corner[1], meeting.line[0], meeting.line[1]);
+						gdouble sum = w0 + w1 + w2;
 
-						if (shape->ground)
-						{
-							add_solid (shape, n_bricks, p);
+						if (!((w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0)) || sum == 0.0)
 							continue;
-						}
-						count = g_hash_table_lookup (votes, GUINT_TO_POINTER (brick));
-						if (count == NULL)
+						meeting.at = (w0 * t[0][axis] + w1 * t[1][axis] + w2 * t[2][axis]) / sum;
+						g_array_append_val (meetings, meeting);
+					}
+			}
+			g_array_sort (meetings, compare_meetings);
+
+			for (first = 0; first < meetings->len; first = last)
+			{
+				const Meeting *head = &g_array_index (meetings, Meeting, first);
+				gint           inside = 0;
+				gint           sum = 0;
+				gint           p[3];
+				guint          j;
+
+				for (last = first; last < meetings->len; last++)
+				{
+					const Meeting *one = &g_array_index (meetings, Meeting, last);
+
+					if (one->line[0] != head->line[0] || one->line[1] != head->line[1])
+						break;
+					sum += one->turn;
+				}
+				p[u] = head->line[0];
+				p[v] = head->line[1];
+				if (shape->ground)
+					/* solid from below up to the surface */
+					inside = axis == 1 ? -sum : 0;
+				for (j = first; j < last; j++)
+				{
+					const Meeting *one = &g_array_index (meetings, Meeting, j);
+					gdouble        whole = floor (one->at);
+					gint           end;
+
+					if (whole >= -1.0 && whole < (gdouble) n_bricks[axis] * AIR_B)
+					{
+						p[axis] = (gint) whole;
+						add_crossing (shape, n_bricks, p, axis, one->at - whole, &normals[one->triangle * 2u],
+						              shape->materials != NULL ? shape->materials[one->triangle] : shape->material);
+					}
+					if (shape->ground && axis == 1 && j == first && inside > 0)
+					{
+						end = (gint) CLAMP (whole, -1.0, n_bricks[axis] * AIR_B - 1.0);
+						for (p[axis] = 0; p[axis] <= end; p[axis]++)
+							add_solid (shape, n_bricks, p);
+					}
+					inside += one->turn;
+					/* a line that never comes out went through an open mesh */
+					if (inside > 0 && j + 1u < last && (sum == 0 || (shape->ground && axis == 1)))
+					{
+						gint from = (gint) CLAMP (whole + 1.0, 0.0, n_bricks[axis] * AIR_B);
+
+						end = (gint) CLAMP (floor (one[1].at), -1.0, n_bricks[axis] * AIR_B - 1.0);
+						for (p[axis] = from; p[axis] <= end; p[axis]++)
 						{
-							count = g_malloc0 (AIR_POINTS);
-							g_hash_table_insert (votes, GUINT_TO_POINTER (brick), count);
+							guint   brick = (guint) air_brick_index (n_bricks, p[0] / AIR_B, p[1] / AIR_B, p[2] / AIR_B);
+							guint8 *count;
+
+							if (shape->ground)
+							{
+								add_solid (shape, n_bricks, p);
+								continue;
+							}
+							count = g_hash_table_lookup (votes, GUINT_TO_POINTER (brick));
+							if (count == NULL)
+							{
+								count = g_malloc0 (AIR_POINTS);
+								g_hash_table_insert (votes, GUINT_TO_POINTER (brick), count);
+							}
+							count[p[0] % AIR_B + AIR_B * (p[1] % AIR_B + AIR_B * (p[2] % AIR_B))]++;
 						}
-						count[p[0] % AIR_B + AIR_B * (p[1] % AIR_B + AIR_B * (p[2] % AIR_B))]++;
 					}
 				}
 			}
@@ -584,7 +631,7 @@ raster_voxels (LrgAirGrid *self,
                Shape      *shape,
                guint       brick)
 {
-	const LrgAirSnapshot  *snap = self->snapshot;
+	const LrgAirGrid      *snap = self;
 	LrgVoxelBlockRegistry *registry = lrg_voxel_world_get_registry (shape->voxels);
 	const gdouble          size = lrg_voxel_world_get_voxel_size (shape->voxels);
 	gint                   b[3];
@@ -645,7 +692,7 @@ touch_voxels (LrgAirGrid *self,
               const gint *lo,
               const gint *hi)
 {
-	const LrgAirSnapshot *snap = self->snapshot;
+	const LrgAirGrid     *snap = self;
 	const gdouble         size = lrg_voxel_world_get_voxel_size (shape->voxels);
 	const gdouble         edge = snap->cell * (gdouble) AIR_B;
 	gint                  from[3];
@@ -1005,6 +1052,9 @@ fine_equal (const AirFine *a,
  * The update
  * ========================================================================== */
 
+/* A game has the other processors. */
+#define QUIET_THREADS CLAMP (g_get_num_processors () / 4u, 1u, 4u)
+
 typedef struct
 {
 	LrgAirGrid      *self;
@@ -1014,6 +1064,13 @@ typedef struct
 	Shape          **shapes;
 } Job;
 
+/* Nobody wants the result any more. */
+static inline gboolean
+is_stopped (LrgAirGrid *self)
+{
+	return g_atomic_int_get (&self->stop) != 0;
+}
+
 static void
 raster_range (gsize    first,
               gsize    last,
@@ -1022,8 +1079,8 @@ raster_range (gsize    first,
 	Job  *job = data;
 	gsize i;
 
-	for (i = first; i < last; i++)
-		raster_mesh (job->shapes[i], job->snap->n, job->snap->origin, job->snap->cell);
+	for (i = first; i < last && !is_stopped (job->self); i++)
+		raster_mesh (job->shapes[i], job->self->n, job->self->origin, job->self->cell);
 }
 
 static void
@@ -1034,7 +1091,7 @@ combine_range (gsize    first,
 	Job  *job = data;
 	gsize i;
 
-	for (i = first; i < last; i++)
+	for (i = first; i < last && !is_stopped (job->self); i++)
 		job->made[i] = combine (job->self, job->snap->n, job->bricks[i]);
 }
 
@@ -1056,7 +1113,7 @@ coarse_range (gsize    first,
 	Job  *job = data;
 	gsize i;
 
-	for (i = first; i < last; i++)
+	for (i = first; i < last && !is_stopped (job->self); i++)
 	{
 		gint b[3];
 
@@ -1107,19 +1164,20 @@ run (gsize        n,
      LrgRangeFunc func,
      Job         *job)
 {
-	LrgAirGrid *self = job->self;
-	TeamJob     team;
+	LrgAirGrid     *self = job->self;
+	LrgWorkerTeam **workers = self->quiet ? &self->quiet_team : &self->team;
+	TeamJob         team;
 
 	if (n <= alone)
 	{
 		func (0, n, job);
 		return;
 	}
-	if (self->team == NULL)
-		self->team = _lrg_worker_team_new (0);
+	if (*workers == NULL)
+		*workers = _lrg_worker_team_new (self->quiet ? QUIET_THREADS : 0);
 	team.func = func;
 	team.job = job;
-	_lrg_worker_team_run (self->team, (guint) n, (guint) grain, team_range, &team);
+	_lrg_worker_team_run (*workers, (guint) n, (guint) grain, team_range, &team);
 }
 
 /* Whether a change of the points of a brick from @before to @after can be felt
@@ -1190,96 +1248,171 @@ keys_of (GHashTable *table,
 	return keys;
 }
 
-/* Rasterises what changed. */
-static void
-refresh_shapes (LrgAirGrid *self)
+/* Reads the blocks that changed.  They can only be read where they are changed,
+ * so this is never done elsewhere; until @deadline, 0 for none.  Returns whether
+ * all are done. */
+static gboolean
+refresh_voxels (LrgAirGrid *self,
+                Shape      *shape,
+                gint64      deadline)
 {
-	g_autoptr(GPtrArray) stale = g_ptr_array_new ();
-	GHashTableIter       iter;
-	gpointer             value;
-	gsize                triangles = 0;
-	Job                  job;
-	guint                i;
+	g_autofree guint *bricks = NULL;
+	guint             n = 0;
+	guint             i;
 
+	if (shape->stale)
+	{
+		g_autoptr(GArray) chunks = lrg_voxel_world_get_chunk_coords (shape->voxels);
+
+		leave_all (self, shape);
+		for (i = 0; shape->enabled && chunks != NULL && i + 2u < chunks->len; i += 3u)
+		{
+			gint  lo[3];
+			gint  hi[3];
+			guint k;
+
+			for (k = 0; k < 3; k++)
+			{
+				lo[k] = g_array_index (chunks, gint, i + k) * LRG_VOXEL_CHUNK_SIZE;
+				hi[k] = lo[k] + LRG_VOXEL_CHUNK_SIZE - 1;
+			}
+			touch_voxels (self, shape, lo, hi);
+		}
+		shape->stale = FALSE;
+	}
+	if (!shape->enabled)
+	{
+		g_hash_table_remove_all (shape->touched);
+		return TRUE;
+	}
+	if (g_hash_table_size (shape->touched) == 0)
+		return TRUE;
+	read_blocks (self, shape);
+	bricks = keys_of (shape->touched, &n);
+	for (i = 0; i < n; i++)
+	{
+		if (deadline != 0 && i > 0 && g_get_monotonic_time () >= deadline)
+			return FALSE;
+		g_hash_table_remove (shape->touched, GUINT_TO_POINTER (bricks[i]));
+		if (g_hash_table_contains (shape->parts, GUINT_TO_POINTER (bricks[i])))
+			leave_brick (self, shape, bricks[i]);
+		g_hash_table_remove (shape->parts, GUINT_TO_POINTER (bricks[i]));
+		raster_voxels (self, shape, bricks[i]);
+		if (g_hash_table_contains (shape->parts, GUINT_TO_POINTER (bricks[i])))
+			enter_brick (self, shape, bricks[i]);
+	}
+	return TRUE;
+}
+
+/* Takes over what was asked for since the last update.  On the caller's thread,
+ * while no other works.  Returns whether there is something to do. */
+static gboolean
+begin (LrgAirGrid *self,
+       gint64      deadline)
+{
+	GHashTableIter iter;
+	gpointer       value;
+	gboolean       all = TRUE;
+	guint          i;
+
+	for (i = 0; i < self->doomed->len; i++)
+	{
+		leave_all (self, g_ptr_array_index (self->doomed, i));
+		shape_free (g_ptr_array_index (self->doomed, i));
+	}
+	g_ptr_array_set_size (self->doomed, 0);
+	g_ptr_array_set_size (self->todo, 0);
 	g_hash_table_iter_init (&iter, self->shapes);
 	while (g_hash_table_iter_next (&iter, NULL, &value))
 	{
 		Shape *shape = value;
 
 		if (shape->kind == SHAPE_VOXELS)
-		{
-			g_autofree guint *bricks = NULL;
-			guint             n = 0;
+			all = refresh_voxels (self, shape, deadline) && all;
+	}
+	/* half a world would be heard as one */
+	if (!all && ++self->voxel_waits < VOXEL_WAITS)
+		return FALSE;
+	self->voxel_waits = 0;
+	g_hash_table_iter_init (&iter, self->shapes);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+	{
+		Shape *shape = value;
 
-			if (shape->stale)
-			{
-				g_autoptr(GArray) chunks = lrg_voxel_world_get_chunk_coords (shape->voxels);
-
-				leave_all (self, shape);
-				for (i = 0; shape->enabled && chunks != NULL && i + 2u < chunks->len; i += 3u)
-				{
-					gint lo[3];
-					gint hi[3];
-					guint k;
-
-					for (k = 0; k < 3; k++)
-					{
-						lo[k] = g_array_index (chunks, gint, i + k) * LRG_VOXEL_CHUNK_SIZE;
-						hi[k] = lo[k] + LRG_VOXEL_CHUNK_SIZE - 1;
-					}
-					touch_voxels (self, shape, lo, hi);
-				}
-				shape->stale = FALSE;
-			}
-			if (!shape->enabled)
-			{
-				g_hash_table_remove_all (shape->touched);
-				continue;
-			}
-			if (g_hash_table_size (shape->touched) == 0)
-				continue;
-			read_blocks (self, shape);
-			bricks = keys_of (shape->touched, &n);
-			g_hash_table_remove_all (shape->touched);
-			for (i = 0; i < n; i++)
-			{
-				if (g_hash_table_remove (shape->parts, GUINT_TO_POINTER (bricks[i])))
-					leave_brick (self, shape, bricks[i]);
-				raster_voxels (self, shape, bricks[i]);
-				if (g_hash_table_contains (shape->parts, GUINT_TO_POINTER (bricks[i])))
-					enter_brick (self, shape, bricks[i]);
-			}
+		if (shape->kind != SHAPE_MESH || !shape->stale)
 			continue;
-		}
-		if (!shape->stale)
-			continue;
-		leave_all (self, shape);
+		memcpy (shape->placed, shape->matrix, sizeof shape->placed);
+		shape->shown = shape->enabled;
 		shape->stale = FALSE;
-		if (shape->enabled)
-		{
-			triangles += shape->n_triangles;
-			g_ptr_array_add (stale, shape);
-		}
+		g_ptr_array_add (self->todo, shape);
+	}
+	self->work_sides = self->sides;
+	self->work_anew = self->materials_new;
+	self->materials_new = FALSE;
+	if (self->work_anew || self->work_materials->len != self->materials->len)
+	{
+		g_ptr_array_set_size (self->work_materials, 0);
+		for (i = 0; i < self->materials->len; i++)
+			g_ptr_array_add (self->work_materials, g_object_ref (g_ptr_array_index (self->materials, i)));
+	}
+	return self->todo->len > 0 || self->work_anew || self->work_sides != self->snapshot->sides || self->snapshot->serial == 0
+	       || g_hash_table_size (self->dirty) > 0 || g_hash_table_size (self->unsettled) > 0;
+}
+
+/* Rasterises what changed. */
+static void
+refresh_shapes (LrgAirGrid *self)
+{
+	g_autoptr(GPtrArray) stale = g_ptr_array_new ();
+	gsize                triangles = 0;
+	Job                  job;
+	guint                i;
+
+	for (i = 0; i < self->todo->len; i++)
+	{
+		Shape *shape = g_ptr_array_index (self->todo, i);
+
+		leave_all (self, shape);
+		if (!shape->shown)
+			continue;
+		triangles += shape->n_triangles;
+		g_ptr_array_add (stale, shape);
 	}
 	memset (&job, 0, sizeof job);
 	job.self = self;
-	job.snap = self->snapshot;
 	job.shapes = (Shape **) stale->pdata;
 	run (stale->len, 1, triangles < 2000u ? stale->len : 0, raster_range, &job);
 	for (i = 0; i < stale->len; i++)
 		enter_all (self, g_ptr_array_index (stale, i));
 }
 
+/* It is there when the caller of the grid takes it. */
 static void
 publish (LrgAirGrid     *self,
          LrgAirSnapshot *snap)
 {
-	LrgAirSnapshot *before = self->snapshot;
+	g_mutex_lock (&self->lock);
+	self->ready = snap;
+	g_mutex_unlock (&self->lock);
+}
+
+/* Everybody gets what was made.  Not while the thread is at work. */
+static gboolean
+take (LrgAirGrid *self)
+{
+	LrgAirSnapshot *before = NULL;
 
 	g_mutex_lock (&self->lock);
-	self->snapshot = snap;
+	if (self->ready != NULL)
+	{
+		before = self->snapshot;
+		self->snapshot = g_steal_pointer (&self->ready);
+	}
 	g_mutex_unlock (&self->lock);
+	if (before == NULL)
+		return FALSE;
 	lrg_air_snapshot_unref (before);
+	return TRUE;
 }
 
 static LrgAirSnapshot *
@@ -1289,10 +1422,10 @@ next_snapshot (LrgAirGrid *self)
 	guint           i;
 
 	snap->serial = self->snapshot->serial + 1u;
-	snap->sides = self->sides;
+	snap->sides = self->work_sides;
 	snap->materials = g_ptr_array_new_with_free_func (g_object_unref);
-	for (i = 0; i < self->materials->len; i++)
-		g_ptr_array_add (snap->materials, g_object_ref (g_ptr_array_index (self->materials, i)));
+	for (i = 0; i < self->work_materials->len; i++)
+		g_ptr_array_add (snap->materials, g_object_ref (g_ptr_array_index (self->work_materials, i)));
 	return snap;
 }
 
@@ -1321,89 +1454,19 @@ settle (LrgAirGrid *self)
 	snap = next_snapshot (self);
 	for (i = 0; i < n; i++)
 		mark_changed (snap, bricks[i]);
-	_lrg_air_rooms_update (snap, self->snapshot, bricks, n, TRUE, &self->next_room);
+	if (!_lrg_air_rooms_update (snap, self->snapshot, bricks, n, TRUE, self->quiet ? QUIET_THREADS : 0, &self->stop, &self->next_room))
+	{
+		lrg_air_snapshot_unref (snap);
+		return FALSE;
+	}
 	publish (self, snap);
 	return TRUE;
 }
 
-static void
-settling_clear (gpointer data)
-{
-	Settling *s = data;
-
-	g_clear_pointer (&s->before, lrg_air_snapshot_unref);
-	g_clear_pointer (&s->snap, lrg_air_snapshot_unref);
-	g_free (s->bricks);
-}
-
-static void
-settling_main (gpointer data,
-               gpointer user_data)
-{
-	Settling *s = data;
-
-	(void) user_data;
-	(void) _lrg_cpu_affinity_widen ();
-	_lrg_air_rooms_update (s->snap, s->before, s->bricks, s->n, TRUE, &s->next_room);
-	g_atomic_int_set (&s->done, 1);
-	g_atomic_rc_box_release_full (s, settling_clear);
-}
-
-/* What is being found is of a level that has changed since: once more, later. */
-static void
-forget_settling (LrgAirGrid *self)
-{
-	guint i;
-
-	if (self->settling == NULL)
-		return;
-	for (i = 0; i < self->settling->n; i++)
-		g_hash_table_add (self->unsettled, GUINT_TO_POINTER (self->settling->bricks[i]));
-	g_atomic_rc_box_release_full (g_steal_pointer (&self->settling), settling_clear);
-}
-
-static void
-begin_settling (LrgAirGrid *self)
-{
-	static GThreadPool *pool = NULL;
-	Settling           *s = g_atomic_rc_box_new0 (Settling);
-	guint               i;
-
-	if (g_once_init_enter_pointer (&pool))
-		g_once_init_leave_pointer (&pool, g_thread_pool_new (settling_main, NULL, 2, FALSE, NULL));
-	s->bricks = keys_of (self->unsettled, &s->n);
-	g_hash_table_remove_all (self->unsettled);
-	s->before = lrg_air_snapshot_ref (self->snapshot);
-	s->snap = next_snapshot (self);
-	s->next_room = self->next_room;
-	for (i = 0; i < s->n; i++)
-		mark_changed (s->snap, s->bricks[i]);
-	self->settling = g_atomic_rc_box_acquire (s);
-	(void) g_thread_pool_push (pool, s, NULL);
-}
-
-gboolean
-_lrg_air_grid_update_live (LrgAirGrid *self)
-{
-	refresh_shapes (self);
-	if (g_hash_table_size (self->dirty) > 0 || self->sides != self->snapshot->sides || self->materials_new || self->snapshot->serial == 0)
-		return lrg_air_grid_update (self);
-	if (self->settling != NULL)
-	{
-		if (!g_atomic_int_get (&self->settling->done))
-			return FALSE;
-		self->next_room = self->settling->next_room;
-		publish (self, g_steal_pointer (&self->settling->snap));
-		g_atomic_rc_box_release_full (g_steal_pointer (&self->settling), settling_clear);
-		return TRUE;
-	}
-	if (g_hash_table_size (self->unsettled) > 0)
-		begin_settling (self);
-	return FALSE;
-}
-
-gboolean
-lrg_air_grid_update (LrgAirGrid *self)
+/* The update itself, on whatever thread.  Returns whether there is a new
+ * snapshot. */
+static gboolean
+work (LrgAirGrid *self)
 {
 	LrgAirSnapshot        *before;
 	LrgAirSnapshot        *snap;
@@ -1419,13 +1482,12 @@ lrg_air_grid_update (LrgAirGrid *self)
 	Job                    job;
 	guint                  i;
 
-	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
-
-	forget_settling (self);
 	before = self->snapshot;
 	refresh_shapes (self);
-	sides = self->sides != before->sides;
-	if (g_hash_table_size (self->dirty) == 0 && !sides && !self->materials_new && before->serial > 0)
+	sides = self->work_sides != before->sides;
+	if (is_stopped (self))
+		return FALSE;
+	if (g_hash_table_size (self->dirty) == 0 && !sides && !self->work_anew && before->serial > 0)
 		return settle (self);
 
 	/* the points */
@@ -1438,6 +1500,13 @@ lrg_air_grid_update (LrgAirGrid *self)
 	job.bricks = bricks;
 	job.made = made;
 	run (n, 8, 16, combine_range, &job);
+	if (is_stopped (self))
+	{
+		for (i = 0; i < n; i++)
+			if (made[i] != NULL)
+				g_atomic_rc_box_release (made[i]);
+		return FALSE;
+	}
 	for (i = 0; i < n; i++)
 	{
 		if (fine_equal (made[i], air_fine (before, bricks[i])))
@@ -1448,9 +1517,8 @@ lrg_air_grid_update (LrgAirGrid *self)
 		made[n_changed] = made[i];
 		bricks[n_changed++] = bricks[i];
 	}
-	if (n_changed == 0 && !sides && !self->materials_new && before->serial > 0)
+	if (n_changed == 0 && !sides && !self->work_anew && before->serial > 0)
 		return settle (self);
-	self->materials_new = FALSE;
 	snap = next_snapshot (self);
 
 	/* a coarse cell looks two cells far */
@@ -1482,6 +1550,14 @@ lrg_air_grid_update (LrgAirGrid *self)
 	job.bricks = around;
 	job.made = made;
 	run (n_around, 4, 4, coarse_range, &job);
+	if (is_stopped (self))
+	{
+		for (i = 0; i < n_around; i++)
+			if (made[i] != NULL)
+				g_atomic_rc_box_release (made[i]);
+		lrg_air_snapshot_unref (snap);
+		return FALSE;
+	}
 	for (i = 0; i < n_around; i++)
 	{
 		AirPage *page = _lrg_air_page_edit (snap, around[i]);
@@ -1509,10 +1585,141 @@ lrg_air_grid_update (LrgAirGrid *self)
 		g_hash_table_add (self->unsettled, GUINT_TO_POINTER (around[i]));
 	if (anew || self->only_cells)
 		g_hash_table_remove_all (self->unsettled);
-	if (anew || !self->only_cells)
-		_lrg_air_rooms_update (snap, anew ? NULL : before, around, n_around, FALSE, &self->next_room);
+	if ((anew || !self->only_cells)
+	    && !_lrg_air_rooms_update (snap, anew ? NULL : before, around, n_around, FALSE, self->quiet ? QUIET_THREADS : 0, &self->stop,
+	                               &self->next_room))
+	{
+		lrg_air_snapshot_unref (snap);
+		return FALSE;
+	}
 	publish (self, snap);
 	return TRUE;
+}
+
+static gpointer
+worker_main (gpointer data)
+{
+	LrgAirGrid *self = data;
+
+	(void) _lrg_cpu_affinity_widen ();
+	g_mutex_lock (&self->lock);
+	while (!self->quit)
+	{
+		if (!self->busy)
+		{
+			g_cond_wait (&self->wake, &self->lock);
+			continue;
+		}
+		g_mutex_unlock (&self->lock);
+		(void) work (self);
+		g_mutex_lock (&self->lock);
+		self->busy = FALSE;
+		g_cond_broadcast (&self->wake);
+	}
+	g_mutex_unlock (&self->lock);
+	return NULL;
+}
+
+/* Waits for the thread, until @end or without one for as long as it takes.
+ * Returns whether it is done. */
+static gboolean
+wait_for_worker (LrgAirGrid *self,
+                 gint64      end)
+{
+	gboolean done;
+
+	g_mutex_lock (&self->lock);
+	while (self->busy)
+		if (end == 0)
+			g_cond_wait (&self->wake, &self->lock);
+		else if (!g_cond_wait_until (&self->wake, &self->lock, end))
+			break;
+	done = !self->busy;
+	g_mutex_unlock (&self->lock);
+	return done;
+}
+
+/* Lets the thread do what there is to do, if there is something. */
+static void
+launch (LrgAirGrid *self)
+{
+	self->quiet = TRUE;
+	if (!begin (self, g_get_monotonic_time () + VOXEL_TIME))
+		return;
+	if (self->worker == NULL)
+		self->worker = g_thread_new ("air grid", worker_main, self);
+	self->age = 0;
+	g_mutex_lock (&self->lock);
+	self->busy = TRUE;
+	g_cond_broadcast (&self->wake);
+	g_mutex_unlock (&self->lock);
+}
+
+gboolean
+lrg_air_grid_update (LrgAirGrid *self)
+{
+	gboolean any;
+
+	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
+
+	(void) wait_for_worker (self, 0);
+	any = take (self);
+	self->quiet = FALSE;
+	if (begin (self, 0))
+		(void) work (self);
+	return take (self) || any;
+}
+
+gboolean
+lrg_air_grid_update_in_background (LrgAirGrid *self,
+                                   guint       wait_ms)
+{
+	gboolean any = FALSE;
+
+	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
+
+	if (!lrg_air_grid_is_updating (self))
+	{
+		any = take (self);
+		launch (self);
+	}
+	if (wait_ms > 0 && wait_for_worker (self, g_get_monotonic_time () + (gint64) wait_ms * 1000))
+		any = take (self) || any;
+	return any;
+}
+
+gboolean
+_lrg_air_grid_update_live (LrgAirGrid *self)
+{
+	gboolean busy;
+	gboolean any;
+
+	g_mutex_lock (&self->lock);
+	busy = self->busy || self->ready != NULL;
+	g_mutex_unlock (&self->lock);
+	if (busy)
+	{
+		self->age = MIN (self->age + 1u, 1000u);
+		/* not before, though it be done, and waited for only once */
+		if (self->age < LATER || !wait_for_worker (self, self->age == LATER ? g_get_monotonic_time () + PATIENCE : 1))
+			return FALSE;
+	}
+	any = take (self);
+	launch (self);
+	return any;
+}
+
+gboolean
+lrg_air_grid_is_updating (LrgAirGrid *self)
+{
+	gboolean busy;
+
+	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
+
+	g_mutex_lock (&self->lock);
+	busy = self->busy;
+	g_mutex_unlock (&self->lock);
+	return busy;
 }
 
 LrgAirSnapshot *
@@ -1536,9 +1743,26 @@ static void
 lrg_air_grid_finalize (GObject *object)
 {
 	LrgAirGrid *self = LRG_AIR_GRID (object);
+	guint       s;
 
+	if (self->worker != NULL)
+	{
+		/* it looks at this often */
+		g_atomic_int_set (&self->stop, 1);
+		g_mutex_lock (&self->lock);
+		self->quit = TRUE;
+		g_cond_broadcast (&self->wake);
+		g_mutex_unlock (&self->lock);
+		g_thread_join (self->worker);
+	}
 	g_clear_pointer (&self->known, g_hash_table_unref);
 	g_clear_pointer (&self->team, _lrg_worker_team_free);
+	g_clear_pointer (&self->quiet_team, _lrg_worker_team_free);
+	for (s = 0; s < self->doomed->len; s++)
+		shape_free (g_ptr_array_index (self->doomed, s));
+	g_ptr_array_unref (self->doomed);
+	g_ptr_array_unref (self->todo);
+	g_ptr_array_unref (self->work_materials);
 	g_hash_table_unref (self->shapes);
 	if (self->snapshot != NULL)
 	{
@@ -1549,14 +1773,14 @@ lrg_air_grid_finalize (GObject *object)
 			if (self->lists[i] != NULL)
 				g_ptr_array_unref (self->lists[i]);
 		lrg_air_snapshot_unref (self->snapshot);
+		g_clear_pointer (&self->ready, lrg_air_snapshot_unref);
 	}
 	g_free (self->lists);
 	g_hash_table_unref (self->dirty);
 	g_hash_table_unref (self->unsettled);
-	if (self->settling != NULL)
-		g_atomic_rc_box_release_full (g_steal_pointer (&self->settling), settling_clear);
 	g_ptr_array_unref (self->materials);
 	g_mutex_clear (&self->lock);
+	g_cond_clear (&self->wake);
 	G_OBJECT_CLASS (lrg_air_grid_parent_class)->finalize (object);
 }
 
@@ -1572,6 +1796,10 @@ lrg_air_grid_init (LrgAirGrid *self)
 	g_autoptr(LrgAirMaterial) plaster = lrg_air_material_new_preset ("plaster");
 
 	g_mutex_init (&self->lock);
+	g_cond_init (&self->wake);
+	self->todo = g_ptr_array_new ();
+	self->doomed = g_ptr_array_new ();
+	self->work_materials = g_ptr_array_new_with_free_func (g_object_unref);
 	self->shapes = g_hash_table_new_full (NULL, NULL, NULL, shape_free);
 	self->dirty = g_hash_table_new (NULL, NULL);
 	self->unsettled = g_hash_table_new (NULL, NULL);
@@ -1590,13 +1818,30 @@ lrg_air_grid_new (const gfloat *min,
 {
 	LrgAirGrid     *self;
 	LrgAirSnapshot *snap;
+	gdouble         bricks[3];
+	const gfloat    wanted = cell;
 	gsize           n;
 	gsize           i;
 	guint           k;
 
 	g_return_val_if_fail (min != NULL && size != NULL, NULL);
-	g_return_val_if_fail (cell > 0.0f, NULL);
+	g_return_val_if_fail (isfinite (cell) && cell > 0.0f, NULL);
+	g_return_val_if_fail (are_finite (min, 3) && are_finite (size, 3), NULL);
 	g_return_val_if_fail (size[0] > 0.0f && size[1] > 0.0f && size[2] > 0.0f, NULL);
+
+	/* one brick holds everything then */
+	cell = MIN (cell, MAX (size[0], MAX (size[1], size[2])));
+	for (;; cell *= 2.0f)
+	{
+		for (k = 0; k < 3; k++)
+			bricks[k] = MAX (ceil ((gdouble) size[k] / ((gdouble) cell * AIR_B) - 1e-4), 1.0);
+		if (bricks[0] <= MOST_ALONG && bricks[1] <= MOST_ALONG && bricks[2] <= MOST_ALONG
+		    && bricks[0] * bricks[1] * bricks[2] <= MOST_BRICKS)
+			break;
+	}
+	if (cell > wanted)
+		g_warning ("LrgAirGrid: %g x %g x %g m are too many cells of %g m: they are %g m", (gdouble) size[0], (gdouble) size[1],
+		           (gdouble) size[2], (gdouble) wanted, (gdouble) cell);
 
 	self = g_object_new (LRG_TYPE_AIR_GRID, NULL);
 	snap = g_atomic_rc_box_new0 (LrgAirSnapshot);
@@ -1605,7 +1850,7 @@ lrg_air_grid_new (const gfloat *min,
 	for (k = 0; k < 3; k++)
 	{
 		snap->origin[k] = min[k];
-		snap->n[k] = (gint) CLAMP (ceil ((gdouble) size[k] / (cell * AIR_B) - 1e-4), 1.0, 1024.0);
+		snap->n[k] = (gint) bricks[k];
 	}
 	n = air_n_bricks (snap->n);
 	snap->pages = g_new (AirPage *, air_n_pages (snap->n));
@@ -1616,6 +1861,9 @@ lrg_air_grid_new (const gfloat *min,
 	snap->openings = g_array_new (FALSE, TRUE, sizeof (LrgAirOpening));
 	snap->materials = g_ptr_array_new_with_free_func (g_object_unref);
 	self->snapshot = snap;
+	memcpy (self->origin, snap->origin, sizeof self->origin);
+	memcpy (self->n, snap->n, sizeof self->n);
+	self->cell = snap->cell;
 	self->lists = g_new0 (GPtrArray *, n);
 	return self;
 }
@@ -1674,6 +1922,9 @@ lrg_air_grid_add_mesh (LrgAirGrid    *self,
 		g_return_val_if_fail (indices[i] < n_floats / 3u, LRG_AIR_NO_SHAPE);
 	for (i = 0; i < n_floats; i++)
 		g_return_val_if_fail (isfinite (positions[i]), LRG_AIR_NO_SHAPE);
+	/* what the physics lost is nowhere */
+	if (matrix != NULL && !are_finite (matrix, 16))
+		return LRG_AIR_NO_SHAPE;
 
 	shape = shape_new (self, SHAPE_MESH);
 	shape->material = (guint8) material;
@@ -1684,7 +1935,12 @@ lrg_air_grid_add_mesh (LrgAirGrid    *self,
 	for (i = 0; i < shape->n_triangles * 3u; i++)
 		shape->indices[i] = indices != NULL ? indices[i] : (guint32) i;
 	if (triangle_materials != NULL)
+	{
 		shape->materials = g_memdup2 (triangle_materials, shape->n_triangles);
+		for (i = 0; i < shape->n_triangles; i++)
+			if (shape->materials[i] == 0 || shape->materials[i] > self->materials->len)
+				shape->materials[i] = (guint8) material;
+	}
 	if (matrix != NULL)
 		memcpy (shape->matrix, matrix, sizeof shape->matrix);
 	return shape->id;
@@ -1761,7 +2017,7 @@ lrg_air_grid_set_shape_matrix (LrgAirGrid   *self,
 	s = find_shape (self, shape);
 	g_return_if_fail (s != NULL && s->kind == SHAPE_MESH);
 
-	if (memcmp (s->matrix, matrix, sizeof s->matrix) == 0)
+	if (memcmp (s->matrix, matrix, sizeof s->matrix) == 0 || !are_finite (matrix, 16))
 		return;
 	memcpy (s->matrix, matrix, sizeof s->matrix);
 	s->stale = TRUE;
@@ -1794,8 +2050,9 @@ lrg_air_grid_remove_shape (LrgAirGrid *self,
 	s = find_shape (self, shape);
 	if (s == NULL)
 		return;
-	leave_all (self, s);
-	g_hash_table_remove (self->shapes, GUINT_TO_POINTER (shape));
+	/* the thread may be at it: it goes with the next update */
+	g_hash_table_steal (self->shapes, GUINT_TO_POINTER (shape));
+	g_ptr_array_add (self->doomed, s);
 }
 
 void

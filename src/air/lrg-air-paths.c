@@ -34,6 +34,8 @@
 #define WALL_RAYS    400u         /* for a room, to find what is behind its walls */
 #define N_KNOWN      64u
 #define THICKEST     1.0f         /* m: beyond that a wall lets nothing through */
+#define BESIDE       0.6f         /* m around the line of sight that are looked at for edges */
+#define TWILIGHT     0.35f        /* m to each side of the edge of sight in which one side becomes the other */
 
 /* A way that was found, for the listener where it is. */
 typedef struct
@@ -1250,6 +1252,167 @@ lrg_air_paths_find (LrgAirPaths  *self,
 	known->found = find_way (self, source, &known->path, known->way, &known->n_way);
 	*out = known->path;
 	return known->found;
+}
+
+/* Decibels an edge takes that is beside the line of sight and not in it, by
+ * Kurze and Anderson (1971): 5 where the line touches it, as lrg_air_bend_loss()
+ * begins with, and nothing from a Fresnel number of 0.19 on. */
+static gfloat
+beside_loss (gfloat detour,
+             gfloat wavelength)
+{
+	const gdouble x = sqrt (2.0 * G_PI * 2.0 * MAX (detour, 0.0f) / wavelength);
+
+	return (gfloat) CLAMP (5.0 + (x > 1e-3 ? 20.0 * log10 (x / tan (MIN (x, 1.55))) : 0.0), 0.0, 5.0);
+}
+
+/* The nearest edge beside the line of sight from @source: its distance from the
+ * line, at most BESIDE, and where along the line it is. */
+static gfloat
+nearest_edge (LrgAirPaths  *self,
+              const gfloat *source,
+              gfloat       *out_along)
+{
+	const gfloat length = distance3 (source, self->listener);
+	gfloat       d[3];
+	gfloat       u[3];
+	gfloat       v[3];
+	gfloat       least = BESIDE;
+	guint        i;
+	guint        k;
+
+	*out_along = 0.5f * length;
+	if (length < 0.2f)
+		return least;
+	direction (source, self->listener, d);
+	/* two ways across it */
+	u[0] = fabsf (d[1]) < 0.9f ? -d[2] : 1.0f;
+	u[1] = 0.0f;
+	u[2] = fabsf (d[1]) < 0.9f ? d[0] : 0.0f;
+	{
+		const gfloat along = u[0] * d[0] + u[2] * d[2];
+		gfloat       size;
+
+		for (k = 0; k < 3; k++)
+			u[k] -= along * d[k];
+		size = MAX (sqrtf (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]), 1e-6f);
+		for (k = 0; k < 3; k++)
+			u[k] /= size;
+	}
+	v[0] = d[1] * u[2] - d[2] * u[1];
+	v[1] = d[2] * u[0] - d[0] * u[2];
+	v[2] = d[0] * u[1] - d[1] * u[0];
+	for (i = 0; i < 8; i++)
+	{
+		const gfloat c = cosf (0.25f * (gfloat) G_PI * (gfloat) i);
+		const gfloat s = sinf (0.25f * (gfloat) G_PI * (gfloat) i);
+		LrgAirHit    hit;
+		gfloat       p[3];
+		gfloat       way[3];
+		gfloat       along = 0.0f;
+		gfloat       lo = 0.0f;
+		gfloat       hi;
+		guint        round;
+
+		/* by a point beside the middle: that is wide in the middle and narrow at
+		 * the ends, as the zone is that counts */
+		for (k = 0; k < 3; k++)
+			p[k] = source[k] + 0.5f * length * d[k] + BESIDE * (c * u[k] + s * v[k]);
+		direction (source, p, way);
+		if (!lrg_air_snapshot_trace (self->snapshot, source, way, distance3 (source, p), &hit))
+		{
+			direction (self->listener, p, way);
+			if (!lrg_air_snapshot_trace (self->snapshot, self->listener, way, distance3 (self->listener, p), &hit))
+				continue;
+		}
+		for (k = 0; k < 3; k++)
+			along += (hit.position[k] - source[k]) * d[k];
+		along = CLAMP (along, 0.02f * length, 0.98f * length);
+		/* how far out the line may go there */
+		hi = MIN (BESIDE * 2.0f * MIN (along, length - along) / length, least);
+		for (round = 0; round < 7; round++)
+		{
+			const gfloat h = round == 0 ? hi : 0.5f * (lo + hi);
+
+			for (k = 0; k < 3; k++)
+				p[k] = source[k] + along * d[k] + h * (c * u[k] + s * v[k]);
+			if (!_lrg_air_snapshot_is_solid (self->snapshot, p) && sees (self->snapshot, source, p) && sees (self->snapshot, p, self->listener))
+				lo = h;
+			else
+				hi = h;
+			if (round == 0 && lo >= hi)
+				break;
+		}
+		if (lo >= least)
+			continue;
+		/* The floor and a wall along the way are no edges: they go on to both
+		 * sides.  Behind an edge there is air. */
+		{
+			const gfloat out = lo + 0.06f;
+			gfloat       before[3];
+			gfloat       after[3];
+
+			for (k = 0; k < 3; k++)
+			{
+				before[k] = source[k] + MAX (along - 0.5f, 0.0f) * d[k] + out * (c * u[k] + s * v[k]);
+				after[k] = source[k] + MIN (along + 0.5f, length) * d[k] + out * (c * u[k] + s * v[k]);
+			}
+			if (!sees (self->snapshot, source, before) || !sees (self->snapshot, self->listener, after))
+				continue;
+		}
+		least = lo;
+		*out_along = along;
+	}
+	return least;
+}
+
+gfloat
+_lrg_air_paths_get_sight (LrgAirPaths  *self,
+                          const gfloat *source,
+                          gfloat       *out_loss)
+{
+	LrgAirPath  path;
+	gfloat      along;
+	gfloat      far;
+	gfloat      length;
+	guint       b;
+
+	memset (out_loss, 0, LRG_AIR_N_BANDS * sizeof (gfloat));
+	if (!lrg_air_paths_find (self, source, &path))
+		return 0.0f;
+	length = MAX (distance3 (source, self->listener), 0.01f);
+	if (!path.in_sight)
+	{
+		const Known *known = NULL;
+		guint        i;
+
+		if (path.n_bends != 1)
+			return 0.0f;
+		for (i = 0; i < MIN (self->n_known, N_KNOWN) && known == NULL; i++)
+			if (memcmp (self->known[i].source, source, sizeof self->known[i].source) == 0)
+				known = &self->known[i];
+		if (known == NULL || known->n_way != 3)
+			return 0.0f;
+		/* how far the corner is from the straight line */
+		{
+			const gfloat a = distance3 (known->way[0], known->way[1]);
+			const gfloat c = distance3 (known->way[1], known->way[2]);
+			const gfloat half = 0.5f * (a + c + length);
+
+			far = 2.0f * sqrtf (MAX (half * (half - a) * (half - c) * (half - length), 0.0f)) / length;
+		}
+		return MAX (0.5f - 0.5f * far / TWILIGHT, 0.0f);
+	}
+	far = nearest_edge (self, source, &along);
+	for (b = 0; b < LRG_AIR_N_BANDS && far < BESIDE; b++)
+	{
+		const gfloat rest = length - along;
+		const gfloat detour = sqrtf (along * along + far * far) + sqrtf (rest * rest + far * far) - length;
+
+		/* the zone of long waves is wider than what was looked at */
+		out_loss[b] = beside_loss (detour, SPEED / lrg_air_band_frequency (b)) * MIN ((BESIDE - far) / (0.4f * BESIDE), 1.0f);
+	}
+	return MIN (0.5f + 0.5f * far / TWILIGHT, 1.0f);
 }
 
 /* The room of a place, or of one close by: a cell that a wall cuts may have no

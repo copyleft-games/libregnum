@@ -75,6 +75,7 @@ struct _LrgAirComponent
 	gboolean              offline;
 	guint                 smoke_level;     /* that its smoke was given */
 	gboolean              told;            /* that another one runs */
+	gboolean              background;      /* the grid is made beside the game */
 
 	gdouble               sum[4];          /* ms since @frames was 0 */
 	gdouble               cost[4];         /* a frame */
@@ -107,6 +108,7 @@ enum
 	PROP_HUMIDITY,
 	PROP_MICROPHONE,
 	PROP_RESPONSES,
+	PROP_BACKGROUND,
 	N_PROPS
 };
 
@@ -212,7 +214,7 @@ ensure (LrgAirComponent *self)
 	min[0] -= 0.5f * self->size[0];
 	min[2] -= 0.5f * self->size[2];
 	_lrg_air_share_set_box (self->world, min, self->size, self->cell > 0.0f ? self->cell : s->cell);
-	_lrg_air_share_set_live (self->world, !self->offline);
+	_lrg_air_share_set_live (self->world, self->background && !self->offline);
 	if (self->with_flow)
 	{
 		self->flow = lrg_air_flow_component_find (self->world);
@@ -279,6 +281,8 @@ lrg_air_component_prepare (LrgAirComponent *self)
 
 	if (!ensure (self))
 		return FALSE;
+	/* this is the time to wait */
+	_lrg_air_share_set_live (self->world, FALSE);
 	if (self->flow != NULL)
 		(void) lrg_air_flow_component_get_flow (self->flow);
 	/* its programs and textures, or its threads, take a while the first time */
@@ -293,6 +297,7 @@ lrg_air_component_prepare (LrgAirComponent *self)
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
 		_lrg_liquid_component_prepare (g_ptr_array_index (liquids, i));
+	_lrg_air_share_set_live (self->world, self->background && !self->offline);
 	return TRUE;
 }
 
@@ -710,6 +715,7 @@ lrg_air_component_get_property (GObject    *object,
 	case PROP_HUMIDITY:     g_value_set_float (value, self->humidity); break;
 	case PROP_MICROPHONE:   g_value_set_string (value, self->microphone); break;
 	case PROP_RESPONSES:    g_value_set_string (value, self->responses); break;
+	case PROP_BACKGROUND:   g_value_set_boolean (value, self->background); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -783,6 +789,11 @@ lrg_air_component_set_property (GObject      *object,
 		break;
 	/* and these only change it */
 	case PROP_BUDGET:       self->budget = g_value_get_float (value); break;
+	case PROP_BACKGROUND:
+		self->background = g_value_get_boolean (value);
+		if (self->world != NULL && g_object_get_data (G_OBJECT (self->world), RUNS_KEY) == self)
+			_lrg_air_share_set_live (self->world, self->background && !self->offline);
+		break;
 	case PROP_FOLLOW_ALL:   self->follow_all = g_value_get_boolean (value); apply (self); break;
 	case PROP_WIND_SPEED:   self->wind_speed = g_value_get_float (value); apply (self); break;
 	case PROP_WIND_HEADING: self->wind_heading = g_value_get_float (value); apply (self); break;
@@ -961,6 +972,19 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_RESPONSES] = g_param_spec_string ("responses", NULL, "Baked responses (.rair)", NULL, rw);
+
+	/**
+	 * LrgAirComponent:background:
+	 *
+	 * Whether another thread works out what doors, holes and blocks do to the
+	 * rooms, so that no frame waits for it: sound, wind and gas know of a door
+	 * two steps later, in a very large level some more.  A large level that was
+	 * not prepared (lrg_air_component_prepare()) has no walls and no rooms until
+	 * its grid is made.  Without it, and offline, every step waits.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_BACKGROUND] = g_param_spec_boolean ("background", NULL, "Work out the grid beside the game", TRUE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -970,6 +994,7 @@ lrg_air_component_init (LrgAirComponent *self)
 	self->size[0] = self->size[2] = 64.0f;
 	self->size[1] = 16.0f;
 	self->budget = 4.0f;
+	self->background = TRUE;
 	self->with_sound = self->with_flow = self->with_smoke = self->follow_all = TRUE;
 	self->temperature = 293.15f;
 	self->humidity = 0.5f;
@@ -1011,7 +1036,7 @@ lrg_air_component_set_offline (LrgAirComponent *self,
 
 	self->offline = offline;
 	if (self->world != NULL && g_object_get_data (G_OBJECT (self->world), RUNS_KEY) == self)
-		_lrg_air_share_set_live (self->world, !offline);
+		_lrg_air_share_set_live (self->world, self->background && !offline);
 	if (self->sound != NULL)
 		lrg_air_sound_set_offline (lrg_air_sound_component_get_sound (self->sound), offline);
 	if (offline)

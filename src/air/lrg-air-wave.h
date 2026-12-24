@@ -104,8 +104,10 @@ G_DECLARE_FINAL_TYPE (LrgAirWave, lrg_air_wave, LRG, AIR_WAVE, GObject)
  * cells around it swallows nine tenths of the pressure that arrives.  With %LRG_AIR_BACKEND_AUTO a
  * software renderer is not used: the processor does it faster by itself.
  *
- * Returns: (transfer full) (nullable): a new #LrgAirWave; %NULL only with
- *   %LRG_AIR_BACKEND_GPU
+ * A field has at most 67 million cells, which take 3.5 GiB.
+ *
+ * Returns: (transfer full) (nullable): a new #LrgAirWave; %NULL for too many
+ *   cells, or with %LRG_AIR_BACKEND_GPU when that is not to be had
  *
  * Since: 0.34
  */
@@ -209,7 +211,7 @@ void lrg_air_wave_set_snapshot (LrgAirWave     *self,
  * Starts a sound now.  What is above lrg_air_wave_get_max_frequency() must
  * not be in it: use lrg_air_wave_make_impulse() and convolve the response, or
  * filter it first.  Samples that do not add up to nothing let air in: a closed
- * room keeps a higher pressure.
+ * room keeps a higher pressure.  Samples that are not finite count as 0.
  *
  * Returns: %FALSE when there is no open space at @point or there are too many
  *   sounds

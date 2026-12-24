@@ -60,6 +60,7 @@ What a listener records of the click is, =delay= samples later, the low part of 
 - Where space goes on, seven cells that count for up to 21 of their size, with friction and leakage, take what arrives. They can only take energy, so a field cannot grow, whatever walls run into them. A perfectly matched layer sends back a thousandth in the open, but feeds waves that cannot travel, as in corridors and shafts: with walls around it the field grew without end.
 - Work is done in bricks of 8^{3} cells of three kinds (open air, walls, layer), in the order in which sound gets to them: at the start only the ball the sound has reached costs anything.
 - Recordings come back from the graphics card without waiting (=lrg_air_wave_get_recording()= with =wait= off).
+- Large fields are sent to the graphics card some tenths of a second at a time: what takes it seconds counts as a hang, and the kernel throws the work away without a word.
 
 =lrg_air_wave_set_snapshot()= goes on in a place that changed.
 

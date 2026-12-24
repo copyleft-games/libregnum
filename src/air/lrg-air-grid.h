@@ -624,7 +624,10 @@ G_DECLARE_FINAL_TYPE (LrgAirGrid, lrg_air_grid, LRG, AIR_GRID, GObject)
  * @cell: the edge of the finest cell in metres: 0.125 for buildings, 0.25 for
  *   large levels
  *
- * Creates an empty grid, open on every side but the bottom.
+ * Creates an empty grid, open on every side but the bottom.  It has at most
+ * 262144 bricks, 1024 along an edge: 256 x 32 x 256 m with cells of 0.125 m,
+ * twice that with 0.25.  When @size needs more, cells are made larger until it
+ * fits, and a warning says so (lrg_air_snapshot_get_cell_size()).
  *
  * Returns: (transfer full): a new #LrgAirGrid
  *
@@ -680,9 +683,11 @@ guint lrg_air_grid_add_material (LrgAirGrid     *self,
  *
  * Adds a triangle mesh.  Inside a closed mesh whose triangles face outward is
  * solid; open meshes and those that face inward (a room modelled from inside)
- * are walls without thickness.
+ * are walls without thickness.  A number that is no material counts as
+ * @material.
  *
- * Returns: the id of the shape, %LRG_AIR_NO_SHAPE for no triangles
+ * Returns: the id of the shape, %LRG_AIR_NO_SHAPE for no triangles or a matrix
+ *   that is not finite
  *
  * Since: 0.34
  */
@@ -740,7 +745,8 @@ guint lrg_air_grid_add_voxels (LrgAirGrid    *self,
  * @shape: the id of a mesh or box
  * @matrix: (array fixed-size=16): from its space to the world
  *
- * Moves a shape: a door that turns.  Counts with the next update.
+ * Moves a shape: a door that turns.  Counts with the next update.  A matrix
+ * that is not finite leaves it where it is.
  *
  * Since: 0.34
  */
@@ -830,6 +836,42 @@ void lrg_air_grid_set_skip_movers (LrgAirGrid *self,
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_grid_update (LrgAirGrid *self);
+
+/**
+ * lrg_air_grid_update_in_background:
+ * @self: an #LrgAirGrid
+ * @wait_ms: milliseconds to wait for it at most, 0 for none
+ *
+ * Does what lrg_air_grid_update() does on a thread of its own, with a quarter
+ * of the processors and no more than four.  Call it once a frame.  It returns
+ * at once; until the new snapshot is there the last one stays
+ * (lrg_air_grid_ref_snapshot()), and what is added, moved and removed meanwhile
+ * counts with the update after that.  Only blocks of an #LrgVoxelWorld are read
+ * by the caller, for two milliseconds a call.  A new snapshot is there for
+ * everybody when a call has returned %TRUE.
+ *
+ * lrg_air_grid_update() waits for what is under way and then does the rest
+ * itself.  Dropping the last reference stops the thread.
+ *
+ * Returns: %TRUE when a new snapshot has come since the last call of either
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_air_grid_update_in_background (LrgAirGrid *self,
+                                            guint       wait_ms);
+
+/**
+ * lrg_air_grid_is_updating:
+ * @self: an #LrgAirGrid
+ *
+ * Returns: whether an update of lrg_air_grid_update_in_background() is under
+ *   way
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_air_grid_is_updating (LrgAirGrid *self);
 
 /**
  * lrg_air_grid_ref_snapshot:

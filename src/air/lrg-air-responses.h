@@ -67,7 +67,7 @@ LrgAirResponses * lrg_air_responses_new (void);
  * Adds a place responses are kept for.  Places are both where sound comes from
  * and where it is heard.
  *
- * Returns: its number
+ * Returns: its number, %G_MAXUINT for a point that is not finite
  *
  * Since: 0.34
  */

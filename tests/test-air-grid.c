@@ -562,6 +562,154 @@ test_changes_match (void)
 }
 
 /* ==========================================================================
+ * On a thread of its own
+ * ========================================================================== */
+
+/* Every cell of @one is that of @two, and there are as many rooms. */
+static void
+same_cells (LrgAirSnapshot *one,
+            LrgAirSnapshot *two)
+{
+	guint level;
+	guint n[3];
+	guint x;
+	guint y;
+	guint z;
+
+	for (level = 0; level < LRG_AIR_N_LEVELS; level++)
+	{
+		lrg_air_snapshot_get_n_cells (one, level, n);
+		for (z = 0; z < n[2]; z++)
+			for (y = 0; y < n[1]; y++)
+				for (x = 0; x < n[0]; x++)
+				{
+					LrgAirCell a;
+					LrgAirCell b;
+
+					lrg_air_snapshot_get_cell (one, level, (gint) x, (gint) y, (gint) z, &a);
+					lrg_air_snapshot_get_cell (two, level, (gint) x, (gint) y, (gint) z, &b);
+					a.room = b.room = 0;
+					g_assert_cmpmem (&a, sizeof a, &b, sizeof b);
+				}
+	}
+	g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (one), ==, lrg_air_snapshot_get_n_rooms (two));
+	g_assert_cmpuint (lrg_air_snapshot_get_n_openings (one), ==, lrg_air_snapshot_get_n_openings (two));
+}
+
+/* A yard with @n x @n sheds of 4 x 3 x 4 m, 8 m apart, cells of 12.5 cm. */
+static LrgAirGrid *
+sheds (guint n)
+{
+	const gfloat min[3] = { 0.0f, -0.5f, 0.0f };
+	const gfloat size[3] = { 8.0f * (gfloat) n, 7.5f, 8.0f * (gfloat) n };
+	LrgAirGrid  *grid = lrg_air_grid_new (min, size, 0.125f);
+	guint        i;
+
+	box (grid, 0.0f, -0.5f, 0.0f, size[0], 0.0f, size[2], 1);
+	for (i = 0; i < n * n; i++)
+	{
+		const gfloat a[3] = { 8.0f * (gfloat) (i % n) + 2.0f, 0.2f, 8.0f * (gfloat) (i / n) + 2.0f };
+		const gfloat b[3] = { a[0] + 4.0f, 3.2f, a[2] + 4.0f };
+
+		room (grid, a, b, 0.2f, 1);
+	}
+	return grid;
+}
+
+/* Shapes that come, go and move while the thread works count with the update
+ * after that one, and in the end all is as if it had been done at once. */
+static void
+test_background (void)
+{
+	g_autoptr(LrgAirGrid)     grid = sheds (2);
+	g_autoptr(LrgAirGrid)     fresh = sheds (2);
+	g_autoptr(LrgAirSnapshot) before = lrg_air_grid_ref_snapshot (grid);
+	g_autoptr(LrgAirSnapshot) one = NULL;
+	g_autoptr(LrgAirSnapshot) two = NULL;
+	g_autoptr(LrgAirMaterial) glass = lrg_air_material_new_preset ("glass");
+	const guint               pane = lrg_air_grid_add_material (grid, glass);
+	gfloat                    m[16];
+	guint                     here = LRG_AIR_NO_SHAPE;
+	guint                     stays;
+	guint                     told = 0;
+	guint                     while_busy = 0;
+	guint                     i;
+
+	g_assert_cmpuint (lrg_air_grid_add_material (fresh, glass), ==, pane);
+	stays = box (grid, 3.0f, 0.2f, 3.0f, 3.1f, 2.0f, 4.0f, 1);
+	for (i = 0; i < 300; i++)
+	{
+		const gfloat x = 2.5f + 0.01f * (gfloat) (i % 60u);
+
+		while_busy += lrg_air_grid_is_updating (grid);
+		/* one that lives for a frame or a few */
+		if (here != LRG_AIR_NO_SHAPE && i % 3 == 0)
+		{
+			lrg_air_grid_remove_shape (grid, here);
+			here = LRG_AIR_NO_SHAPE;
+		}
+		if (here == LRG_AIR_NO_SHAPE)
+			here = box (grid, x, 0.2f, 10.5f, x + 0.5f, 1.2f, 11.0f, pane);
+		door_matrix (3.5f + 0.001f * (gfloat) i, 1.5f, 3.05f, 0.45f, -0.2f * (gfloat) i, m);
+		m[0] = m[5] = m[10] = 1.0f;
+		m[2] = m[8] = 0.0f;
+		lrg_air_grid_set_shape_matrix (grid, stays, m);
+		lrg_air_grid_set_shape_enabled (grid, stays, i % 7 != 0);
+		told += lrg_air_grid_update_in_background (grid, 0);
+		g_usleep (2000);
+	}
+	lrg_air_grid_remove_shape (grid, here);
+	lrg_air_grid_set_shape_enabled (grid, stays, TRUE);
+	/* until nothing comes any more */
+	while (lrg_air_grid_update_in_background (grid, 10000) || lrg_air_grid_is_updating (grid))
+		told++;
+	g_test_message ("%u snapshots in 300 frames; a thread was at work in %u", told, while_busy);
+	g_assert_cmpuint (told, >, 2);
+	g_assert_cmpuint (while_busy, >, 10);
+	g_assert_false (lrg_air_grid_update (grid));
+
+	lrg_air_grid_set_shape_matrix (fresh, box (fresh, 3.0f, 0.2f, 3.0f, 3.1f, 2.0f, 4.0f, 1), m);
+	while (lrg_air_grid_update (fresh))
+		;
+	one = lrg_air_grid_ref_snapshot (grid);
+	two = lrg_air_grid_ref_snapshot (fresh);
+	same_cells (one, two);
+	/* what was there first is as it was */
+	g_assert_cmpuint (lrg_air_snapshot_get_serial (before), ==, 0);
+	g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (before), ==, 0);
+}
+
+/* The caller of a large one goes on at once, and may leave: a level that is
+ * unloaded while its grid is made. */
+static void
+test_background_leaves (void)
+{
+	LrgAirGrid *grid = sheds (10);
+	gint64      start = g_get_monotonic_time ();
+	gdouble     asked;
+	gdouble     whole;
+	gdouble     left;
+
+	g_assert_false (lrg_air_grid_update_in_background (grid, 0));
+	asked = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+	g_assert_true (lrg_air_grid_is_updating (grid));
+	while (!lrg_air_grid_update_in_background (grid, 50))
+		;
+	whole = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+	g_object_unref (grid);
+	grid = sheds (10);
+	(void) lrg_air_grid_update_in_background (grid, 0);
+	g_usleep ((gulong) (whole * 500.0));
+	g_assert_true (lrg_air_grid_is_updating (grid));
+	start = g_get_monotonic_time ();
+	g_object_unref (grid);
+	left = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+	g_test_message ("%.0f ms of work: the caller had it back after %.2f ms, and left in the middle within %.0f ms", whole, asked, left);
+	g_assert_cmpfloat (asked, <, 0.1 * whole);
+	g_assert_cmpfloat (left, <, 0.4 * whole);
+}
+
+/* ==========================================================================
  * Rays
  * ========================================================================== */
 
@@ -1405,6 +1553,8 @@ main (int   argc,
 	g_test_add_func ("/air-grid/no-leaks", test_no_leaks);
 	g_test_add_func ("/air-grid/rooms", test_rooms);
 	g_test_add_func ("/air-grid/changes-match", test_changes_match);
+	g_test_add_func ("/air-grid/background", test_background);
+	g_test_add_func ("/air-grid/background-leaves", test_background_leaves);
 	g_test_add_func ("/air-grid/rays", test_rays);
 	g_test_add_func ("/air-grid/rays-stay-in", test_rays_stay_in);
 	g_test_add_func ("/air-grid/voxels", test_voxels);
