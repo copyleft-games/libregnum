@@ -16,6 +16,13 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.35.2
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-35-2
+:END:
+- *Passwords leave nothing behind*: an =LrgTextInput= in password mode overwrites every text it held before freeing it. Each key made a new string, and the old ones stayed readable in the heap.
+- =lrg_text_layout_link_at()= does not find a link under a covered spoiler.
+
 ** 0.35.1
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-35-1

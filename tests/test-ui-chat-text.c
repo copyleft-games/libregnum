@@ -267,6 +267,26 @@ test_layout_chips (void)
 	g_assert_cmpuint (lrg_paint_list_get_n_instances (list), ==, plain + 2);
 }
 
+/* A link under a spoiler is found only once the spoiler is open */
+static void
+test_layout_covered_link (void)
+{
+	g_autoptr(LrgTextLayout) l = NULL;
+	gfloat                   x;
+	gfloat                   y;
+	gfloat                   h;
+
+	if (no_font ())
+		return;
+	l = lrg_text_layout_new ("see this one");
+	lrg_text_layout_add_span (l, 4, 8, LRG_TEXT_LAYOUT_STYLE_UNDERLINE, NULL, NULL, 1.0f, "https://example.org");
+	lrg_text_layout_add_span (l, 4, 8, LRG_TEXT_LAYOUT_STYLE_CONCEAL, NULL, NULL, 1.0f, NULL);
+	lrg_text_layout_get_cursor (l, 5, &x, &y, &h);
+	g_assert_null (lrg_text_layout_link_at (l, x + 1.0f, y + h * 0.5f));
+	lrg_text_layout_set_reveal (l, TRUE);
+	g_assert_cmpstr (lrg_text_layout_link_at (l, x + 1.0f, y + h * 0.5f), ==, "https://example.org");
+}
+
 /* Markup stays text: nothing in the string can style or link itself */
 static void
 test_layout_literal (void)
@@ -1053,6 +1073,7 @@ main (int   argc,
 	g_test_add_func ("/ui/text-layout/long-words", test_layout_long_words);
 	g_test_add_func ("/ui/text-layout/spans", test_layout_spans);
 	g_test_add_func ("/ui/text-layout/chips", test_layout_chips);
+	g_test_add_func ("/ui/text-layout/covered-link", test_layout_covered_link);
 	g_test_add_func ("/ui/text-layout/literal", test_layout_literal);
 	g_test_add_func ("/ui/text-layout/hit-test", test_layout_hit_test);
 	g_test_add_func ("/ui/text-layout/ranges", test_layout_ranges);

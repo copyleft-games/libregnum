@@ -194,6 +194,7 @@ TEST_SOURCES := \
 	test-ui-theme.c \
 	test-ui-widgets.c \
 	test-ui-chat-text.c \
+	test-ui-secret-entry.c \
 	test-ui-new-widgets.c \
 	test-ui-layout.c \
 	test-ui-popups.c \
