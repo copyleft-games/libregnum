@@ -14,6 +14,7 @@
 
 #include "lrg-air-flow-private.h"
 #include "lrg-air-gas-private.h"
+#include "lrg-air-layers-private.h"
 #include "lrg-air-wind-private.h"
 
 #define REST 0.5                 /* s a place has to be still before the wind looks at it again */
@@ -51,8 +52,9 @@ typedef struct
 
 struct _LrgAirState
 {
-	AirGasState  *gas;
-	AirWindState *wind;
+	AirGasState   *gas;
+	AirLayerState *layers;        /* NULL where the rooms are even */
+	AirWindState  *wind;
 	guint         n_jets;
 	guint         n_puffs;
 	guint         n_movers;
@@ -75,6 +77,7 @@ struct _LrgAirFlow
 
 	LrgAirGrid   *grid;
 	LrgAirGas    *gas;
+	LrgAirLayers *layers;         /* NULL unless a game asked for them */
 	LrgAirWind   *wind;
 	AirWindState *now;            /* of the wind, for facades */
 	guint64       serial;
@@ -123,6 +126,7 @@ state_clear (gpointer data)
 	guint        i;
 
 	_lrg_air_gas_state_free (self->gas);
+	_lrg_air_layer_state_free (self->layers);
 	_lrg_air_wind_state_free (self->wind);
 	for (i = 0; i < self->n_details; i++)
 		_lrg_air_detail_unref (self->details[i]);
@@ -324,6 +328,9 @@ _lrg_air_state_sample (LrgAirState  *self,
 	}
 	if (!_lrg_air_gas_state_sample (self->gas, point, out))
 		return FALSE;
+	/* what the air is made of at that height, where a game asked for layers */
+	if (self->layers != NULL && !out->outside)
+		(void) _lrg_air_layer_state_at (self->layers, out->room, point[1], out);
 	if (out->outside)
 		_lrg_air_wind_state_sample (self->wind, point, TRUE, out->velocity);
 	for (i = 0; i < self->n_jets; i++)
@@ -403,6 +410,7 @@ make_state (LrgAirFlow *self)
 	guint        i;
 
 	fresh->gas = _lrg_air_gas_state_new (self->gas);
+	fresh->layers = self->layers != NULL ? _lrg_air_layer_state_new (self->layers) : NULL;
 	fresh->wind = _lrg_air_wind_state_new (self->wind);
 	fresh->n_jets = self->jets->len;
 	fresh->jets = copy_array (self->jets, sizeof (Jet));
@@ -475,6 +483,8 @@ lrg_air_flow_step (LrgAirFlow *self,
 				self->behind = 0.0;
 			self->still = first ? REST : 0.0;
 			lrg_air_gas_set_snapshot (self->gas, snap);
+			if (self->layers != NULL)
+				lrg_air_layers_set_snapshot (self->layers, snap);
 		}
 		/* the wind goes round it anew once it is at rest: that takes a
 		 * moment on another thread.  Where something always moves it cannot
@@ -492,6 +502,8 @@ lrg_air_flow_step (LrgAirFlow *self,
 	_lrg_air_wind_state_free (self->now);
 	self->now = _lrg_air_wind_state_new (self->wind);
 	lrg_air_gas_step (self->gas, dt);
+	if (self->layers != NULL)
+		lrg_air_layers_step (self->layers, dt);
 	for (i = self->puffs->len; i > 0; i--)
 	{
 		Puff        *puff = &g_array_index (self->puffs, Puff, i - 1u);
@@ -798,6 +810,38 @@ lrg_air_flow_get_wind (LrgAirFlow *self)
 	return self->wind;
 }
 
+LrgAirLayers *
+lrg_air_flow_get_layers (LrgAirFlow *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_FLOW (self), NULL);
+	return self->layers;
+}
+
+void
+lrg_air_flow_set_layered (LrgAirFlow *self,
+                          gboolean    layered)
+{
+	g_return_if_fail (LRG_IS_AIR_FLOW (self));
+
+	if (layered == (self->layers != NULL))
+		return;
+	if (!layered)
+	{
+		g_clear_object (&self->layers);
+		make_state (self);
+		return;
+	}
+	self->layers = lrg_air_layers_new (self->gas);
+	if (self->grid != NULL)
+	{
+		g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (self->grid);
+
+		lrg_air_layers_set_snapshot (self->layers, snap);
+	}
+	lrg_air_layers_step (self->layers, 0.0);
+	make_state (self);
+}
+
 static void
 lrg_air_flow_finalize (GObject *object)
 {
@@ -807,6 +851,7 @@ lrg_air_flow_finalize (GObject *object)
 	lrg_air_gas_set_wind_func (self->gas, NULL, NULL, NULL);
 	_lrg_air_wind_state_free (self->now);
 	lrg_air_state_unref (self->state);
+	g_clear_object (&self->layers);
 	for (i = 0; i < self->details->len; i++)
 		_lrg_air_detail_unref (g_array_index (self->details, OwnedDetail, i).detail);
 	g_array_unref (self->details);

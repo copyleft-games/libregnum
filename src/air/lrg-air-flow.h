@@ -21,6 +21,7 @@
 #include "../lrg-types.h"
 #include "lrg-air-grid.h"
 #include "lrg-air-gas.h"
+#include "lrg-air-layers.h"
 #include "lrg-air-wind.h"
 
 G_BEGIN_DECLS
@@ -163,6 +164,36 @@ LrgAirGas * lrg_air_flow_get_gas (LrgAirFlow *self);
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirWind * lrg_air_flow_get_wind (LrgAirFlow *self);
+
+/**
+ * lrg_air_flow_get_layers:
+ * @self: an #LrgAirFlow
+ *
+ * Returns: (transfer none) (nullable): what the air of its rooms is made of at
+ *   each height, or %NULL while nobody asked for it
+ *   (lrg_air_flow_set_layered())
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgAirLayers * lrg_air_flow_get_layers (LrgAirFlow *self);
+
+/**
+ * lrg_air_flow_set_layered:
+ * @self: an #LrgAirFlow
+ * @layered: whether rooms have layers
+ *
+ * Gives the rooms horizontal layers (#LrgAirLayers), so that propane sinks into
+ * cellars and methane gathers under ceilings, and every question about the air
+ * is answered for the height it is asked at.  It costs some tenths of a
+ * millisecond a frame for a building.  Switched off again the rooms are even
+ * once more and keep what they hold.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_flow_set_layered (LrgAirFlow *self,
+                               gboolean    layered);
 
 /**
  * lrg_air_flow_step:

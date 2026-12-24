@@ -113,6 +113,38 @@ Whether a layer is heavier than the one above it is asked of its density at the 
 
 At the end of a step the masses and the energy of each room go into the gas, which therefore keeps pressure and flows for the same air. What that changes goes into the ledger of =lrg_air_gas_get_total()=, so both still add up.
 
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: air-layers-level
+:END:
+#+begin_src yaml
+- name: Air
+  transform: {location: [4, 0, 2]}
+  components:
+    - {type: air-flow3d, props: {size-x: 24, size-y: 10, size-z: 16, layers: true, layer-thickness: 0.6}}
+- name: Propane bottle
+  transform: {location: [1.5, 0.15, 2]}
+  components:
+    - {type: air-source3d, props: {species: propane, rate: 10, temperature: 288}}
+#+end_src
+
+| Property of =air-flow3d= | Default | |
+|--------------------------+---------+-|
+| =layers= | no | whether rooms have layers at all |
+| =layer-thickness= | 0.6 | metres of one layer |
+
+With =layers= on, every answer of =lrg_air_flow_sample()= and =lrg_air_state_sample()= is that of the layer at the height asked for, so breathing, flames, sensors, the speed of sound, balloons and whatever follows the air see the gas where it really is. =lrg_air_flow_set_layered()= and =lrg_air_flow_get_layers()= do it from code. The editor's Air panel lists the layers of each room under it, with what is in them.
+
+** Breathing
+:PROPERTIES:
+:CUSTOM_ID: air-layers-breath
+:END:
+=lrg_air_breath_measure()= reads an =LrgAirSample= as lungs do and fills an =LrgAirBreath=: the share and partial pressure of oxygen, the share of carbon dioxide, how much of a dose that puts somebody out is breathed in each second (=dose=; a game adds it up and at 1 they are down), how much harder they breathe because of the carbon dioxide (=breathing=), the narcosis of a diver (=narcosis=, 1 up here and 4 at 30 m under water), whether oxygen is poison itself (=oxygen_toxic=, over 1.6 bar), and =good= for the short answer.
+
+The doses are Purser's (SFPE Handbook, "Assessment of Hazards to Occupants from Smoke, Toxic Gases and Heat") for a grown person at rest who breathes 25 litres a minute: carbon monoxide by 3.317e-5 C^{1.036} RMV t / D, too little oxygen by t / exp (8.13 - 0.54 (20.9 - % of oxygen)), and carbon dioxide through how much harder it makes one breathe, exp (0.1903 x + 2.0004) / 7.1. Hydrogen sulphide and chlorine have their own limits (700 and 100 ppm in half an hour).
+
+With layers the air of the head is not the mean of the room: in the test a child by the floor of a cellar full of carbon dioxide has a dose in 20 seconds while somebody standing on the floor above breathes good air.
+
 ** The checks
 :PROPERTIES:
 :CUSTOM_ID: air-layers-checks
@@ -133,8 +165,11 @@ At the end of a step the masses and the energy of each room go into the gas, whi
 | Methane under a ceiling: the room as a whole | 0.34 of the limit of flames | | Zabetakis |
 | the layer under the ceiling | 1.87 of it, and it catches | | |
 | Mass of every species and energy after 2000 odd steps with doors and stairs | 1e-13 | 0 | |
+| Oxygen of air at sea level | 21.22 kPa | 21.2 | partial pressure |
+| Carbon monoxide of 2000 ppm, a dose in | 13.1 min | 13.7 | Purser, SFPE Handbook |
+| How much harder one breathes at 5 % of carbon dioxide | 2.697 x | 2.696 | Purser, SFPE Handbook |
 
-61 rooms with 160 openings and 5 layers each take 0.33 to 0.38 ms a frame beside the 0.15 ms of the gas itself (one core of a Framework 13 Pro, beside other work). Of it the ways take 51 microseconds, the balance of the columns 45 and the mixing 16; the rest is what the gas does more because its rooms are no longer even.
+61 rooms with 160 openings and 5 layers each take 0.33 to 0.38 ms a frame beside the 0.15 ms of the gas itself, on a quiet core of a Framework 13 Pro. Beside other programs both grow together, so the test holds the two against each other instead: with layers a step is 2.6 to 2.8 times the gas's own. Of what they add the ways take 51 microseconds, the balance of the columns 45 and the mixing 16; the rest is what the gas does more because its rooms are no longer even.
 
 ** Where it stops being right
 :PROPERTIES:
@@ -151,4 +186,4 @@ At the end of a step the masses and the energy of each room go into the gas, whi
 :PROPERTIES:
 :CUSTOM_ID: air-layers-api
 :END:
-=lrg_air_layers_new()=, =lrg_air_layers_get_gas()=, =LRG_AIR_MOST_LAYERS=
+=lrg_air_layers_new()=, =lrg_air_layers_get_gas()=, =lrg_air_breath_measure()=, =lrg_air_breath_copy()=, =lrg_air_breath_free()=, =lrg_air_breath_get_type()=, =LRG_AIR_MOST_LAYERS=

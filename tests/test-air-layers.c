@@ -629,6 +629,143 @@ test_numbers (void)
 	clear_house (&h);
 }
 
+/* Breathing at the height of the head: a pit full of carbon dioxide is good
+ * air for somebody standing beside it and not for a child in it.  The numbers
+ * of the doses are Purser's (SFPE Handbook). */
+static void
+test_breathing (void)
+{
+	House        h;
+	LrgAirSample air;
+	LrgAirBreath breath;
+	gdouble      kmol = 101325.0 / (8314.462618 * 293.15);
+	guint        i;
+
+	/* what the formulas say, before any level is in the way */
+	lrg_air_sample_init_standard (&air, 101325.0, 293.15, 0.0);
+	lrg_air_breath_measure (&air, &breath);
+	near_share ("oxygen of ordinary air", breath.oxygen, 0.2095, 0.002);
+	physics_check ("layers", "Oxygen at sea level", "partial pressure", "kPa",
+	               21.2,
+	               breath.oxygen_pressure / 1000.0, 0.2);
+	near_share ("narcosis up here", breath.narcosis, 1.0, 0.01);
+	g_assert_true (breath.good);
+	g_assert_cmpfloat (breath.dose * 3600.0, <, 0.01);
+
+	/* 2000 ppm of carbon monoxide: a dose in a quarter of an hour */
+	air.content[LRG_AIR_CARBON_MONOXIDE] = (gfloat) (kmol * 2e-3 * 28.010);
+	air.density += air.content[LRG_AIR_CARBON_MONOXIDE];
+	lrg_air_breath_measure (&air, &breath);
+	/* 3.317e-5 C^1.036 RMV / D a minute, with RMV 25 l/min and D 30 %: 0.0728,
+	 * so 13.7 minutes; here 4 % faster, for Purser's own formula has somebody
+	 * breathing 1.04 times as hard in air that holds no carbon dioxide to speak
+	 * of */
+	physics_check ("layers", "Carbon monoxide of 2000 ppm, a dose in", "Purser, SFPE Handbook", "min",
+	               13.74,
+	               1.0 / (breath.dose * 60.0), 1.0);
+	g_assert_false (breath.good);
+
+	/* 5 % of carbon dioxide: one breathes 2.7 times as deeply */
+	lrg_air_sample_init_standard (&air, 101325.0 * 0.95, 293.15, 0.0);
+	air.content[LRG_AIR_CARBON_DIOXIDE] = (gfloat) (kmol * 0.05 * 44.010);
+	air.density += air.content[LRG_AIR_CARBON_DIOXIDE];
+	air.pressure = 101325.0;
+	lrg_air_breath_measure (&air, &breath);
+	near_share ("carbon dioxide of it", breath.carbon_dioxide, 0.05, 0.01);
+	physics_check ("layers", "How much harder one breathes at 5 % of carbon dioxide", "Purser, SFPE Handbook", "x",
+	               exp (0.1903 * 5.0 + 2.0004) / 7.1,
+	               breath.breathing, 0.02);
+
+	/* and in a level: carbon dioxide let out in the cellar */
+	make_house (&h, TRUE);
+	start_air (&h);
+	(void) lrg_air_layers_release (h.layers, h.cellar, -2.6, LRG_AIR_CARBON_DIOXIDE, 20.0, 293.15);
+	for (i = 0; i < 600; i++)
+		step_house (&h, 0.1);
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.cellar, -2.4, &air));
+	lrg_air_breath_measure (&air, &breath);
+	g_test_message ("by the floor of the cellar: %.1f %% of carbon dioxide, %.1f %% of oxygen, a dose in %.1f min, good %d",
+	                100.0 * (gdouble) breath.carbon_dioxide, 100.0 * (gdouble) breath.oxygen, 1.0 / (breath.dose * 60.0),
+	                breath.good);
+	g_assert_false (breath.good);
+	g_assert_cmpfloat (breath.carbon_dioxide, >, 0.03f);
+	/* a head at 1.7 m on the ground floor is in good air */
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 1.7, &air));
+	lrg_air_breath_measure (&air, &breath);
+	g_test_message ("at the height of a head upstairs: %.2f %% of carbon dioxide, good %d",
+	                100.0 * (gdouble) breath.carbon_dioxide, breath.good);
+	g_assert_true (breath.good);
+	clear_house (&h);
+}
+
+/* Through LrgAirFlow, which is how a level has it: every answer is that of the
+ * height it is asked at, and the speed of sound with it. */
+static void
+test_level (void)
+{
+	House                  h;
+	g_autoptr(LrgAirFlow)  flow = NULL;
+	LrgAirLayers          *layers;
+	const gfloat           low[3] = { 2.0f, 0.3f, 2.0f };
+	const gfloat           high[3] = { 2.0f, 2.7f, 2.0f };
+	LrgAirSample           air;
+	LrgAirBreath           breath;
+	gdouble                sound[2];
+	guint                  room;
+	guint                  i;
+
+	make_house (&h, FALSE);
+	lrg_air_grid_set_shape_enabled (h.grid, h.door, TRUE);
+	look (&h);
+	flow = lrg_air_flow_new (h.grid);
+	g_assert_null (lrg_air_flow_get_layers (flow));
+	lrg_air_flow_set_layered (flow, TRUE);
+	layers = lrg_air_flow_get_layers (flow);
+	g_assert_nonnull (layers);
+	g_object_set (layers, "thickness", 0.5, NULL);
+	{
+		g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (h.grid);
+
+		lrg_air_layers_set_snapshot (layers, snap);
+	}
+	g_assert_true (lrg_air_flow_sample (flow, low, &air));
+	room = air.room;
+	g_assert_cmpuint (room, !=, 0);
+	g_assert_cmpuint (lrg_air_layers_get_n_layers (layers, room), ==, 6);
+	/* helium under the ceiling and carbon dioxide on the floor */
+	g_assert_cmpfloat (lrg_air_layers_release (layers, room, 2.8, LRG_AIR_HELIUM, 0.3, 293.15), >, 0.29);
+	g_assert_cmpfloat (lrg_air_layers_release (layers, room, 0.2, LRG_AIR_CARBON_DIOXIDE, 3.0, 293.15), >, 2.9);
+	for (i = 0; i < 600; i++)
+		lrg_air_flow_step (flow, 1.0 / 60.0);
+	g_assert_true (lrg_air_flow_sample (flow, low, &air));
+	sound[0] = lrg_air_sample_get_speed_of_sound (&air);
+	lrg_air_breath_measure (&air, &breath);
+	g_assert_cmpfloat (air.content[LRG_AIR_CARBON_DIOXIDE], >, 0.02f);
+	g_assert_cmpfloat (air.content[LRG_AIR_HELIUM], <, 1e-4f);
+	g_assert_false (breath.good);
+	g_assert_true (lrg_air_flow_sample (flow, high, &air));
+	sound[1] = lrg_air_sample_get_speed_of_sound (&air);
+	lrg_air_breath_measure (&air, &breath);
+	g_assert_cmpfloat (air.content[LRG_AIR_HELIUM], >, 1e-3f);
+	g_assert_cmpfloat (air.content[LRG_AIR_CARBON_DIOXIDE], <, 0.005f);
+	g_test_message ("sound: %.1f m/s by the floor, %.1f m/s under the ceiling; the head %s", sound[0], sound[1],
+	                breath.good ? "breathes" : "chokes");
+	/* heavy gas below slows sound down, helium above speeds it up */
+	g_assert_cmpfloat (sound[0], <, 340.0);
+	g_assert_cmpfloat (sound[1], >, 350.0);
+
+	/* switched off the room is even again and keeps what it holds */
+	lrg_air_flow_set_layered (flow, FALSE);
+	g_assert_null (lrg_air_flow_get_layers (flow));
+	lrg_air_flow_step (flow, 1.0 / 60.0);
+	g_assert_true (lrg_air_flow_sample (flow, low, &air));
+	sound[0] = lrg_air_sample_get_speed_of_sound (&air);
+	g_assert_true (lrg_air_flow_sample (flow, high, &air));
+	g_test_message ("without layers: %.1f and %.1f m/s", sound[0], lrg_air_sample_get_speed_of_sound (&air));
+	g_assert_cmpfloat (fabs (sound[0] - lrg_air_sample_get_speed_of_sound (&air)), <, 1.0);
+	clear_house (&h);
+}
+
 /* A building of five floors: what the layers cost a frame beside the gas. */
 static void
 test_speed (void)
@@ -704,12 +841,14 @@ test_speed (void)
 		lrg_air_layers_step (layers, 1.0 / 60.0);
 	}
 	with = (gdouble) (g_get_monotonic_time () - start) / 300.0;
-	g_test_message ("%u rooms, %u openings: %.0f us a frame for the gas, %.0f with the layers (%u of them)",
-	                lrg_air_snapshot_get_n_rooms (snap), lrg_air_snapshot_get_n_openings (snap), without, with,
-	                lrg_air_layers_get_n_layers (layers, lrg_air_snapshot_get_room (snap, 1)->id));
+	g_test_message ("%u rooms, %u openings, %u layers each: %.0f us a frame for the gas, %.0f with the layers (%.1f times)",
+	                lrg_air_snapshot_get_n_rooms (snap), lrg_air_snapshot_get_n_openings (snap),
+	                lrg_air_layers_get_n_layers (layers, lrg_air_snapshot_get_room (snap, 1)->id), without, with, with / without);
 	g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (snap), >, 40);
+	/* against the gas itself, so that another program on the machine does not
+	 * decide whether this passes */
 	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
-		g_assert_cmpfloat (with - without, <, 500.0);
+		g_assert_cmpfloat (with, <, 6.0 * without);
 }
 
 int
@@ -725,6 +864,8 @@ main (int   argc,
 	g_test_add_func ("/air-layers/ignite", test_ignite);
 	g_test_add_func ("/air-layers/conservation", test_conservation);
 	g_test_add_func ("/air-layers/numbers", test_numbers);
+	g_test_add_func ("/air-layers/breathing", test_breathing);
+	g_test_add_func ("/air-layers/level", test_level);
 	g_test_add_func ("/air-layers/speed", test_speed);
 	return g_test_run ();
 }

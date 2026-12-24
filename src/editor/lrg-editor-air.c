@@ -410,6 +410,8 @@ static const EditorAirField fields[] = {
 	{ "air-flow3d", "temperature", "Outside (K)", "Weather", "range:50,2000,1" },
 	{ "air-flow3d", "humidity", "Humidity (0 to 1)", "Weather", "range:0,1,0.05" },
 	{ "air-flow3d", "gravity", "Gravity (m/s\302\262)", "Weather", "range:0,1000,0.1" },
+	{ "air-flow3d", "layers", "Air by height in rooms", "Layers", NULL },
+	{ "air-flow3d", "layer-thickness", "Layer (m thick)", "Layers", "range:0.25,100,0.05" },
 	{ "air-flow3d", "push-bodies", "Pushes bodies", "Forces", NULL },
 	{ "air-flow3d", "follow-all", "All follows the wind", "Forces", NULL },
 	{ "air-flow3d", "smoke", "Smoke", "Smoke", NULL },

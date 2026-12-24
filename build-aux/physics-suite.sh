@@ -31,6 +31,7 @@ test-air-gas /air-gas/walls
 test-air-gas /air-gas/flames
 test-air-layers /air-layers/doorway
 test-air-layers /air-layers/creep
+test-air-layers /air-layers/breathing
 test-air-tools /air-tools/vent
 test-air-tools /air-tools/tank
 test-air-tools /air-tools/source

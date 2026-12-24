@@ -690,6 +690,47 @@ fill_rooms (LrgEditorAirPanel *self)
 			row = list_add (&self->rooms, name, NULL, "%.1f m\302\263   %.0f m\302\262   rings %.2g s", (gdouble) room->volume,
 			                (gdouble) room->surface, (gdouble) lrg_air_room_get_reverberation (room, 4));
 		row->dot = room->outside ? rgb (120, 140, 160) : rgb (110, 230, 230);
+		/* and what it is made of at each height, where the level has layers */
+		if (flow != NULL && lrg_air_flow_get_layers (flow) != NULL && !room->outside)
+		{
+			LrgAirLayers *layers = lrg_air_flow_get_layers (flow);
+			guint         k;
+
+			for (k = lrg_air_layers_get_n_layers (layers, room->id); k > 0; k--)
+			{
+				g_autofree gchar *height = NULL;
+				gdouble           low;
+				gdouble           high;
+				gdouble           most = 0.0;
+				guint             which = 0;
+				guint             s;
+
+				if (!lrg_air_layers_get_layer (layers, room->id, k - 1u, &air, &low, &high, NULL))
+					continue;
+				/* the gas with the most of it that is not ordinary air */
+				for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+					if (s != LRG_AIR_NITROGEN && s != LRG_AIR_OXYGEN && s != LRG_AIR_WATER_VAPOUR
+					    && (gdouble) air.content[s] > most)
+					{
+						most = air.content[s];
+						which = s;
+					}
+				height = g_strdup_printf ("  %.1f to %.1f m", low, high);
+				if (most > 1e-6)
+				{
+					g_autoptr(GEnumClass) kinds = g_type_class_ref (LRG_TYPE_AIR_SPECIES);
+					const GEnumValue     *kind = g_enum_get_value (kinds, (gint) which);
+
+					row = list_add (&self->rooms, height, NULL, "%.1f Â°C   %.4f kg/mÂ³   %s %.3g g/mÂ³",
+					                (gdouble) air.temperature - 273.15, (gdouble) air.density,
+					                kind != NULL ? kind->value_nick : "gas", 1000.0 * most);
+				}
+				else
+					row = list_add (&self->rooms, height, NULL, "%.1f Â°C   %.4f kg/mÂ³",
+					                (gdouble) air.temperature - 273.15, (gdouble) air.density);
+				row->dot = rgb (90, 170, 200);
+			}
+		}
 	}
 	for (i = 0; snap != NULL && i < lrg_air_snapshot_get_n_openings (snap); i++)
 	{
