@@ -31,6 +31,7 @@
 
 #include <raylib.h>
 #include "../graphics/lrg-gpu-thread-private.h"
+#include "../graphics/lrg-material-private.h"
 
 /* ==========================================================================
  * Enums
@@ -2610,8 +2611,10 @@ freeze_texture (Freeze          *fr,
 	}
 
 	/* a texture on the GPU: only its owner's window can tell what is in it;
-	 * when files are kept, theirs are at hand without asking */
-	if (IsWindowReady () && !(fr->self->keep_assets && lrg_material_get_texture_ref (material, slot) != NULL))
+	 * when files are kept, theirs are at hand without asking, but a texture
+	 * the game set itself is another picture than the file */
+	if (IsWindowReady () && !(fr->self->keep_assets && lrg_material_get_texture_ref (material, slot) != NULL
+	                          && !_lrg_material_has_runtime_texture (material, slot)))
 	{
 		GrlTexture *texture = lrg_material_get_texture (material, slot);
 

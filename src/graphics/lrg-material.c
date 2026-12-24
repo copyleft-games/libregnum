@@ -23,6 +23,7 @@
 #include <yaml-glib.h>
 
 #include "lrg-material.h"
+#include "lrg-material-private.h"
 #include "lrg-screen-light-private.h"
 #include "../core/lrg-asset-manager.h"
 #include "lrg-texture-upload.h"
@@ -765,6 +766,15 @@ peek_texture (LrgMaterial     *self,
 	if (owner->slots[slot].runtime != NULL)
 		return owner->slots[slot].runtime;
 	return owner->slots[slot].loaded;
+}
+
+gboolean
+_lrg_material_has_runtime_texture (LrgMaterial     *self,
+                                   LrgMaterialSlot  slot)
+{
+	const LrgMaterial *owner = slot_owner (self, slot);
+
+	return owner != NULL && owner->slots[slot].runtime != NULL;
 }
 
 /* Loads the slot of @owner once; a failure is remembered (except for a

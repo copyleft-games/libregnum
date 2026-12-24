@@ -260,6 +260,20 @@ dress (PtReader        *r,
 	return TRUE;
 }
 
+/* The @file behind @path, or NULL when @texture is not what @manager loads
+ * for it: the game gave the component a picture although it names a file. */
+static const gchar *
+file_shown (LrgAssetManager *manager,
+            const gchar     *path,
+            GrlTexture      *texture,
+            const gchar     *file)
+{
+	if (texture == NULL || file == NULL || manager == NULL)
+		return file;
+	return lrg_asset_manager_is_cached (manager, path)
+	       && lrg_asset_manager_load_texture (manager, path, NULL) == texture ? file : NULL;
+}
+
 /* ==========================================================================
  * Terrain
  * ========================================================================== */
@@ -1203,6 +1217,10 @@ add_billboard (PtReader     *r,
 	              "cutout", &cutout, "asset-manager", &manager, NULL);
 	lrg_billboard_component_get_effective_size (bc, &w, &h);
 	file = _lrg_pt_find_file (r->tracer, manager, path);
+	/* without a manager the component loads nothing: what it has is given */
+	if (lrg_billboard_component_get_texture (bc) != NULL
+	    && (manager == NULL || file_shown (manager, path, lrg_billboard_component_get_texture (bc), file) == NULL))
+		g_clear_pointer (&file, g_free);
 	g_clear_object (&manager);
 
 	/* the quads of draw_billboard() */
@@ -2125,13 +2143,12 @@ add_decal (PtReader          *r,
 	}
 	for (k = 0; k < 3; k++)
 	{
-		g_autofree gchar *file = component != NULL
-		                         ? _lrg_pt_find_file (r->tracer, lrg_decal_component_get_asset_manager (component), paths[k])
-		                         : NULL;
+		LrgAssetManager  *manager = component != NULL ? lrg_decal_component_get_asset_manager (component) : NULL;
+		g_autofree gchar *file = component != NULL ? _lrg_pt_find_file (r->tracer, manager, paths[k]) : NULL;
 
 		if (textures[k] == NULL && paths[k] == NULL)
 			continue;
-		d.tex[k] = _lrg_path_tracer_load_texture (r->tracer, textures[k], file);
+		d.tex[k] = _lrg_path_tracer_load_texture (r->tracer, textures[k], file_shown (manager, paths[k], textures[k], file));
 		if (d.tex[k] == NULL)
 		{
 			_lrg_path_tracer_leave_out (r->tracer, "LrgDecal", "a texture that cannot be read");

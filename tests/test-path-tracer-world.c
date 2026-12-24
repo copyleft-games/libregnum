@@ -2697,6 +2697,76 @@ test_valley (void)
 	g_rmdir (dir);
 }
 
+/* A picture the game sets itself wins over the file its slot names, also
+ * where files are kept: in photo mode. */
+static void
+test_runtime_texture (void)
+{
+	g_autofree gchar             *dir = NULL;
+	g_autofree gchar             *file = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgPathTracer)      pt = NULL;
+	g_autoptr(LrgMaterial)        mat = NULL;
+	g_autoptr(LrgAssetManager)    assets = NULL;
+	g_autoptr(GrlImage)           image = NULL;
+	g_autoptr(GrlTexture)         texture = NULL;
+	LrgMeshRendererComponent     *cube;
+	LrgBillboardComponent        *sign;
+	guint8                        blue[4] = { 0, 0, 255, 255 };
+	gfloat                        px[4];
+	guint                         pass;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("needs the isolated display of build-aux/xrun.sh");
+		return;
+	}
+	dir = g_dir_make_tmp ("lrg-pt-world-XXXXXX", NULL);
+	file = g_build_filename (dir, "sign.png", NULL);
+	write_png (file, 255, 0, 0);
+	image = grl_image_new_from_pixels (1, 1, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, blue);
+	texture = grl_texture_new_from_image (image);
+
+	world = lrg_world3d_new ();
+	mat = lrg_material_new ();
+	lrg_material_set_shading_model (mat, LRG_SHADING_MODEL_UNLIT);
+	lrg_material_set_texture_ref (mat, LRG_MATERIAL_SLOT_ALBEDO, file);
+	cube = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	lrg_mesh_renderer_component_set_material (cube, G_OBJECT (mat));
+	add (world, cube, -1.0f, 0.0f, 0.0f);
+	assets = lrg_asset_manager_new ();
+	lrg_asset_manager_add_search_path (assets, dir);
+	sign = lrg_billboard_component_new_with_texture_path ("sign.png");
+	g_object_set (sign, "asset-manager", assets, NULL);
+	add (world, sign, 1.0f, 0.0f, 0.0f);
+
+	pt = new_tracer (64, 64, 1);
+	lrg_path_tracer_set_keep_assets (pt, TRUE);
+	look (pt, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f, 0.0f, 4.0f);
+	for (pass = 0; pass < 2; pass++)
+	{
+		gint red = pass == 0 ? 0 : 2;
+
+		if (pass == 1)
+		{
+			lrg_material_set_texture (mat, LRG_MATERIAL_SLOT_ALBEDO, texture);
+			lrg_billboard_component_set_texture (sign, texture);
+		}
+		lrg_path_tracer_clear (pt);
+		g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, 2);
+		render (pt);
+		/* the right halves: the left ones of the file are clear */
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_RAW, 20, 32, px);
+		assert_near (px[red], 1.0, 0.01);
+		assert_near (px[2 - red], 0.0, 0.01);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_RAW, 52, 32, px);
+		assert_near (px[red], 1.0, 0.01);
+		assert_near (px[2 - red], 0.0, 0.01);
+	}
+	g_unlink (file);
+	g_rmdir (dir);
+}
+
 static gboolean
 gpu_init (void)
 {
@@ -2757,6 +2827,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer-world/bright-sun", test_bright_sun);
 	g_test_add_func ("/path-tracer-world/gpu/brightness", test_brightness);
 	g_test_add_func ("/path-tracer-world/gpu/models", test_models);
+	g_test_add_func ("/path-tracer-world/gpu/runtime-texture", test_runtime_texture);
 	g_test_add_func ("/path-tracer-world/gpu/clip-and-tiles", test_clip_and_tiles);
 	g_test_add_func ("/path-tracer-world/gpu/valley", test_valley);
 
