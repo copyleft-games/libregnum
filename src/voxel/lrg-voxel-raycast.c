@@ -108,7 +108,7 @@ ray_boxes (LrgVoxelSource           *source,
 	if (e->facing && LRG_IS_VOXEL_WORLD (source))
 		facing = lrg_voxel_block_entry_facing (e, lrg_voxel_world_get_state (LRG_VOXEL_WORLD (source),
 		                                                                     cell[0], cell[1], cell[2]));
-	if (e->connects != 0 && e->n_boxes > 0 && !collision)
+	if (e->reaches && e->n_boxes > 0 && !collision)
 	{
 		/* 0.34: a pipe is hit wherever it is drawn, its arms too */
 		guint16 near[6];

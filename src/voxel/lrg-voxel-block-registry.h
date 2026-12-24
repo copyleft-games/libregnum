@@ -966,13 +966,14 @@ lrg_voxel_block_registry_get_boxes (LrgVoxelBlockRegistry *self,
  * @self: an #LrgVoxelBlockRegistry
  * @id: a block id
  * @networks: a bit for every network the block joins, 0 for none
+ * @reaches: whether it is a pipe or cable that reaches for its neighbours
  *
- * Makes a block part of up to 32 networks. A box block that joins one is
+ * Makes a block part of up to 32 networks. A box block that @reaches is
  * drawn as its first box with an arm to every neighbour sharing a network
- * with it: pipes and cables that run into each other and into machines. A
- * cube that joins one is only reached for. The arms are drawn and stop
- * rays; collisions keep to the block's own boxes. A connecting block does
- * not turn with its facing. Bumps the revision.
+ * with it: pipes and cables that run into each other and into machines.
+ * Any other block keeps its shape and is only reached for. The arms are
+ * drawn and stop rays; collisions keep to the block's own boxes. A block
+ * that reaches does not turn with its facing. Bumps the revision.
  *
  * Since: 0.34
  */
@@ -980,7 +981,8 @@ LRG_AVAILABLE_IN_ALL
 void
 lrg_voxel_block_registry_set_connects (LrgVoxelBlockRegistry *self,
                                        guint16                id,
-                                       guint32                networks);
+                                       guint32                networks,
+                                       gboolean               reaches);
 
 /**
  * lrg_voxel_block_registry_get_connects:

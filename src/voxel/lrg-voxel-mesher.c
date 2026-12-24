@@ -79,7 +79,7 @@ static const LrgVoxelBlockEntry unknown_block = {
 	{ LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE,
 	  LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE },
 	0, 15, TRUE, FALSE, 0.9f, 0.0f, FALSE, 0, LRG_VOXEL_SHAPE_CUBE,
-	FALSE, { 0.0, 0.0, 0, 0, 0.0, 0, 0.0 }, 0, 0, 0, 0, NULL, NULL, 0, 0
+	FALSE, { 0.0, 0.0, 0, 0, 0.0, 0, 0.0 }, 0, 0, 0, 0, NULL, NULL, 0, 0, FALSE
 };
 
 /* ambient occlusion levels 0 (fully occluded) .. 3 (open) */
@@ -1201,7 +1201,7 @@ mesh_boxes (const Ctx        *c,
 				if (out == NULL)
 					continue;
 				/* 0.34: a pipe reaches for the neighbours it joins */
-				if (e->connects != 0 && e->n_boxes > 0)
+				if (e->reaches && e->n_boxes > 0)
 				{
 					LrgVoxelBox joined[LRG_VOXEL_BOX_MAX];
 					guint16     near[6];

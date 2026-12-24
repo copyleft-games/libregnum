@@ -535,9 +535,9 @@ test_connects (void)
 	other = lrg_voxel_block_registry_add (reg, "other", NULL);
 	box16 (&box, 6, 6, 6, 10, 10, 10);
 	lrg_voxel_block_registry_set_boxes (reg, pipe, &box, 1);
-	lrg_voxel_block_registry_set_connects (reg, pipe, 1u << 3);
-	lrg_voxel_block_registry_set_connects (reg, machine, (1u << 3) | 1u);
-	lrg_voxel_block_registry_set_connects (reg, other, 1u);
+	lrg_voxel_block_registry_set_connects (reg, pipe, 1u << 3, TRUE);
+	lrg_voxel_block_registry_set_connects (reg, machine, (1u << 3) | 1u, FALSE);
+	lrg_voxel_block_registry_set_connects (reg, other, 1u, FALSE);
 	g_assert_cmpuint (lrg_voxel_block_registry_get_connects (reg, pipe), ==, 8);
 	mesher = lrg_voxel_mesher_new (reg);
 
@@ -572,13 +572,28 @@ test_connects (void)
 	g_assert_cmpfloat_with_epsilon (lo[2], 4.0f + 6.0f / 16.0f, 1e-6);
 	g_assert_cmpfloat_with_epsilon (hi[2], 5.0f + 10.0f / 16.0f, 1e-6);
 
+	/* a machine with shapes of its own keeps all of them, joined or not */
+	{
+		LrgVoxelBox parts[3];
+
+		box16 (&parts[0], 0, 0, 0, 16, 4, 16);
+		box16 (&parts[1], 0, 4, 0, 4, 12, 4);
+		box16 (&parts[2], 12, 4, 0, 16, 12, 4);
+		lrg_voxel_block_registry_set_boxes (reg, machine, parts, 3);
+		lrg_voxel_world_set_voxel (world, 20, 20, 20, machine);
+		lrg_voxel_world_set_voxel (world, 6, 5, 5, pipe);
+		lrg_voxel_mesh_data_clear (m);
+		lrg_voxel_mesher_mesh_region (mesher, LRG_VOXEL_SOURCE (world), 20, 20, 20, 1, 1, 1, m, NULL);
+		g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (m), ==, 72);
+	}
+
 	/* a ray meets the arm between two cores */
 	g_assert_true (lrg_voxel_world_raycast (world, LRG_VOXEL_RAY_VISIBLE, 5.95, 8.0, 5.5, 0.0, -1.0, 0.0, 10.0, &hit));
 	g_assert_cmpint (hit.y, ==, 5);
 	g_assert_cmpuint (hit.id, ==, pipe);
 
 	g_assert_true (lrg_voxel_block_registry_load_from_data (read,
-		"blocks:\n  - name: pipe\n    boxes: [[6, 6, 6, 10, 10, 10]]\n    connects: [3, 0]\n", -1, NULL, &error));
+		"blocks:\n  - name: pipe\n    boxes: [[6, 6, 6, 10, 10, 10]]\n    connects: [3, 0]\n    reaches: true\n", -1, NULL, &error));
 	g_assert_no_error (error);
 	g_assert_cmpuint (lrg_voxel_block_registry_get_connects (read, 1), ==, 9);
 	text = lrg_voxel_block_registry_to_data (read);

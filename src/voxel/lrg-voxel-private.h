@@ -66,7 +66,8 @@ typedef struct
 	LrgVoxelBox        *boxes;          /* 0.31: owned, n_boxes, authored facing north */
 	LrgVoxelBox        *collision_boxes; /* 0.31: owned, or NULL */
 	guint8              fluid_passable;  /* 0.32: 0 automatic, 1 holds fluid, 2 stays dry */
-	guint32             connects;        /* 0.34: the networks it joins (pipes, cables), 0: none */
+	guint32             connects;        /* 0.34: the networks it joins (pipes, machines), 0: none */
+	gboolean            reaches;         /* 0.34: a pipe or cable: drawn with arms to its network */
 } LrgVoxelBlockEntry;
 
 /* fluid_passable values */
