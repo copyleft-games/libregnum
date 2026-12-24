@@ -973,6 +973,43 @@ sum_all (const LrgSea *self,
 	out->lift = total[17];
 }
 
+static SEA_HOT void
+sum_fold (const LrgSea *self,
+          gdouble       a,
+          gdouble       b,
+          gfloat       *out)
+{
+	gfloat x[LANES] __attribute__ ((aligned (32))) = { 0.0f };
+	gfloat y[LANES] __attribute__ ((aligned (32))) = { 0.0f };
+	gfloat z[LANES] __attribute__ ((aligned (32))) = { 0.0f };
+	gfloat turn[LANES] __attribute__ ((aligned (32)));
+	gfloat s[LANES] __attribute__ ((aligned (32)));
+	gfloat c[LANES] __attribute__ ((aligned (32)));
+	gfloat xx = 1.0f, zz = 1.0f, xz = 0.0f;
+	guint  i;
+	guint  l;
+
+	for (i = 0; i < self->n_live; i += LANES)
+	{
+		PHASES (i)
+		for (l = 0; l < LANES; l++)
+		{
+			const gfloat ks = self->k[i + l] * self->amp[i + l] * self->flat[i + l] * s[l] + 0.0f * c[l];
+
+			x[l] += ks * self->dx[i + l] * self->dx[i + l];
+			y[l] += ks * self->dx[i + l] * self->dz[i + l];
+			z[l] += ks * self->dz[i + l] * self->dz[i + l];
+		}
+	}
+	for (l = 0; l < LANES; l++)
+	{
+		xx -= x[l];
+		xz -= y[l];
+		zz -= z[l];
+	}
+	*out = xx * zz - xz * xz;
+}
+
 /* Where the water of the surface over (@x, @z) was at rest; returns how high it
  * is above the still level. */
 static gfloat
@@ -1181,6 +1218,81 @@ _lrg_sea_upload (LrgSea  *self,
 		b[i * 4 + 2] = b[i * 4 + 3] = 0.0f;
 	}
 	return self->n_live;
+}
+
+void
+_lrg_sea_fold_row (LrgSea  *self,
+                   gdouble  a,
+                   gdouble  b,
+                   gdouble  step,
+                   guint    n,
+                   gfloat  *out)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		sum_fold (self, a + step * i, b, &out[i]);
+}
+
+void
+_lrg_sea_find_rest (LrgSea  *self,
+                    gdouble  x,
+                    gdouble  z,
+                    gdouble *out_a,
+                    gdouble *out_b)
+{
+	*out_a = x;
+	*out_b = z;
+	if (self->n_live > 0 && fabs (x) < 1e8 && fabs (z) < 1e8)
+		(void) find_surface (self, x, z, out_a, out_b);
+}
+
+gfloat
+_lrg_sea_long_waves (LrgSea  *self,
+                     gdouble  x,
+                     gdouble  z,
+                     gfloat   depth,
+                     gfloat  *out_flow)
+{
+	gdouble height = 0.0;
+	guint   i;
+
+	out_flow[0] = out_flow[1] = 0.0f;
+	for (i = 0; i < self->n_live; i++)
+	{
+		/* Eckart's k h for the depth there is */
+		const gdouble y = (gdouble) self->w[i] * self->w[i] * depth / GRAVITY;
+		const gdouble kh = y / sqrt (tanh (MAX (y, 1e-9)));
+		const gdouble share = CLAMP (2.5 - kh, 0.0, 1.0);
+		gdouble       h;
+		gdouble       q;
+
+		if (share <= 0.0)
+			continue;
+		h = share * self->amp[i] * sin (TAU * (self->kx[i] * x + self->kz[i] * z + self->ph[i]));
+		q = h * self->w[i] * depth / MAX (kh, 1e-6);
+		height += h;
+		out_flow[0] += (gfloat) (q * self->dx[i]);
+		out_flow[1] += (gfloat) (q * self->dz[i]);
+	}
+	return (gfloat) height;
+}
+
+gfloat
+_lrg_sea_get_period (LrgSea *self)
+{
+	gdouble energy = 0.0;
+	gdouble time = 0.0;
+	guint   i;
+
+	for (i = 0; i < self->n_live; i++)
+	{
+		const gdouble e = (gdouble) self->amp[i] * self->amp[i];
+
+		energy += e;
+		time += e * TAU / self->w[i];
+	}
+	return energy > 0.0 ? (gfloat) (time / energy) : 0.0f;
 }
 
 gfloat

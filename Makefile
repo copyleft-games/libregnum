@@ -650,6 +650,7 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-bubbles-component.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
+	src/ocean/lrg-surf.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1747,6 +1748,7 @@ SOURCES := \
 	src/liquid/lrg-liquid-bubbles-component.c \
 	src/ocean/lrg-sea.c \
 	src/ocean/lrg-sea-patch.c \
+	src/ocean/lrg-surf.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \

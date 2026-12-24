@@ -29,6 +29,32 @@ G_GNUC_INTERNAL gfloat  _lrg_sea_get_lift    (LrgSea *self);
  * whitecaps comes out. */
 G_GNUC_INTERNAL gfloat  _lrg_sea_get_breaks  (LrgSea *self);
 
+/* The fold at @n places at rest from (@a, @b), @step apart along x. */
+G_GNUC_INTERNAL void    _lrg_sea_fold_row    (LrgSea  *self,
+                                              gdouble  a,
+                                              gdouble  b,
+                                              gdouble  step,
+                                              guint    n,
+                                              gfloat  *out);
+
+/* Where the water that is on the surface over (@x, @z) was at rest. */
+G_GNUC_INTERNAL void    _lrg_sea_find_rest   (LrgSea  *self,
+                                              gdouble  x,
+                                              gdouble  z,
+                                              gdouble *out_a,
+                                              gdouble *out_b);
+
+/* The waves that feel a ground @depth below the level: how high the surface is
+ * over it (without crests sharpened), and how much water they carry, m2/s. */
+G_GNUC_INTERNAL gfloat  _lrg_sea_long_waves  (LrgSea  *self,
+                                              gdouble  x,
+                                              gdouble  z,
+                                              gfloat   depth,
+                                              gfloat  *out_flow);
+
+/* The mean period of the energy that is there, s; 0 for a flat sea. */
+G_GNUC_INTERNAL gfloat  _lrg_sea_get_period  (LrgSea  *self);
+
 /* The most the waves can rise. */
 G_GNUC_INTERNAL gfloat  _lrg_sea_get_highest (LrgSea *self);
 
