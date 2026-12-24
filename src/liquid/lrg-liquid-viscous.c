@@ -57,11 +57,13 @@ enum
 	KEEP_MASS,
 	KEEP_DIAGONAL,
 	KEEP_WAYS,
-	KEEP_WAY,       /* what walls add; then the way to go */
+	KEEP_WAY,
 	KEEP_WORK,
 	KEEP_REST,
 	KEEP_AHEAD,
 	KEEP_SECOND,
+	KEEP_WALL,      /* what walls add, and each face's own mass: a pressure may be */
+	KEEP_OWN,       /* solved for between prepare() and solve(), over the four above */
 	KEEP_SUMS,
 	KEEP_STATE,
 	N_KEEP
@@ -1078,8 +1080,7 @@ _lrg_liquid_viscous_prepare_gpu (LiquidViscous *self,
                                  LrgGpuBuffer  *cell,
                                  LrgGpuBuffer  *blend)
 {
-	/* the work's buffer holds for a moment what cells are, and the second's the
-	 * faces' own mass */
+	/* the work's buffer holds for a moment what cells are */
 	bind (self, KEEP_WORK, 0);
 	lrg_gpu_buffer_bind (cell, 3);
 	lrg_gpu_buffer_bind (blend, 6);
@@ -1087,8 +1088,8 @@ _lrg_liquid_viscous_prepare_gpu (LiquidViscous *self,
 	bind (self, KEEP_HOLD, 1);
 	lrg_gpu_buffer_bind (u, 2);
 	bind (self, KEEP_MASS, 3);
-	bind (self, KEEP_WAY, 4);
-	bind (self, KEEP_SECOND, 5);
+	bind (self, KEEP_WALL, 4);
+	bind (self, KEEP_OWN, 5);
 	run_nodes (self, GPU_EDGES);
 	bind (self, KEEP_DIAGONAL, 4);
 	begin_list (self, &self->friction);
@@ -1107,8 +1108,8 @@ _lrg_liquid_viscous_solve_gpu (LiquidViscous *self,
 	bind (self, KEEP_HOLD, 1);
 	bind (self, KEEP_REST, 2);
 	bind (self, KEEP_MASS, 3);
-	bind (self, KEEP_WAY, 4);
-	bind (self, KEEP_SECOND, 5);
+	bind (self, KEEP_WALL, 4);
+	bind (self, KEEP_OWN, 5);
 	lrg_gpu_program_set_floats (self->programs[GPU_BEGIN], "push", push, 3);
 	run_listed (self, &self->friction, GPU_START);
 	sum_up (self, &self->friction, 0, scale);
