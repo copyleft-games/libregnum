@@ -1,0 +1,22 @@
+# teeth.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Two rows of teeth and a tongue behind the lips.
+version: 1
+shape:
+  type: union
+  location: [0, 1.62, 0]
+  color: [0.80, 0.76, 0.68]
+  children:
+    - type: subtract
+      smooth: 0.001
+      children:
+        - type: union
+          children:
+            - {type: ellipsoid, name: upper row, radii: [0.0225, 0.0052, 0.0185], location: [0.0545, -0.0712, 0]}
+            - {type: ellipsoid, name: lower row, radii: [0.0205, 0.0045, 0.0165], location: [0.0545, -0.0822, 0]}
+        - {type: cylinder, name: inside, radius: 0.0150, height: 0.05, location: [0.0520, -0.0765, 0]}
+        - {type: box, name: gap, size: [0.08, 0.0012, 0.06], location: [0.054, -0.0765, 0]}
+    - {type: ellipsoid, name: tongue, radii: [0.0170, 0.0035, 0.0115], location: [0.0500, -0.0825, 0], color: [0.55, 0.24, 0.22]}

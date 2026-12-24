@@ -1,0 +1,8 @@
+# car-bulbs.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What shines in the headlights.
+version: 1
+shape: {type: mirror, axis: z, children: [{type: capsule, from: [1.735, 0.73, 0.55], to: [1.765, 0.73, 0.55], radius: 0.024}]}

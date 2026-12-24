@@ -18,6 +18,7 @@ The shading module is the maths of a CPU "fragment shader": signed distance func
 :END:
 - *[[file:sdf.org][Signed distance functions]]* - 2D primitives (circle, exact ellipse, box, rounded box, segment, capsule, triangle), 3D primitives (sphere, ellipsoid bound, box, rounded box, capsule, round cone, torus), boolean and smooth (polynomial smooth-min) operators, rounding and onion shells, and the scene helpers: =lrg_sdf3_normal()=, =lrg_sdf3_raymarch()=, =lrg_sdf3_soft_shadow()=, =lrg_sdf3_ambient_occlusion()= and =lrg_sdf2_coverage()=.
 - *[[file:noise.org][Noise]]* - value and simplex noise in 2D and 3D with a 32-bit seed, and band-limited fBm (=lrg_noise_fbm2()=, =lrg_noise_fbm3()=) that takes a pixel footprint so fine octaves fade out instead of aliasing into moire.
+- *[[file:procedural-texture.org][LrgProceduralTexture]]* - a node graph in YAML or code (noise, ramps, bricks, weave, wood, marble, mesh layers, curvature) evaluated on the CPU at points, into images and material maps, and onto mesh vertex colours; felt, ribbon, bill, feather, skin, metal, stone and wood presets.
 - *[[file:../graphics/image-canvas.org::#lrg-image-canvas-fill-sdf][lrg_image_canvas_fill_sdf()]]* - fills a 2D signed distance field into an =LrgImageCanvas= with analytic anti-aliasing, through the canvas's blend mode, clip and blend colour space.
 
 ** Where it fits

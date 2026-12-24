@@ -2053,34 +2053,24 @@ typedef struct
 	gint textures;
 } HookLocations;
 
-/* program id -> HookLocations; drawing is single threaded */
-static GHashTable *hook_cache = NULL;
-
-static const HookLocations *
-hook_locations (guint shader_id)
+/* hook_locations:
+ * Looked up at every bind and not kept by program id: OpenGL gives the id
+ * of a deleted program to the next one, whose uniforms lie elsewhere. */
+static void
+hook_locations (guint          shader_id,
+                HookLocations *l)
 {
-	HookLocations *l;
-
-	if (hook_cache == NULL)
-		hook_cache = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
-	l = g_hash_table_lookup (hook_cache, GUINT_TO_POINTER (shader_id));
-	if (l == NULL)
-	{
-		l = g_new (HookLocations, 1);
-		l->on = rlGetLocationUniform (shader_id, "lrgDecalOn");
-		l->count = rlGetLocationUniform (shader_id, "lrgDecalCount");
-		l->grid = rlGetLocationUniform (shader_id, "lrgDecalGrid");
-		l->receiver = rlGetLocationUniform (shader_id, "lrgDecalReceiver");
-		l->data = rlGetLocationUniform (shader_id, "lrgDecalData");
-		l->cell_row = rlGetLocationUniform (shader_id, "lrgDecalCellRow");
-		l->atlas = rlGetLocationUniform (shader_id, "lrgDecalAtlas");
-		l->grid_params = rlGetLocationUniform (shader_id, "lrgDecalGridParams");
-		l->grid_layers = rlGetLocationUniform (shader_id, "lrgDecalGridLayers");
-		l->atlas_texel = rlGetLocationUniform (shader_id, "lrgDecalAtlasTexel");
-		l->textures = rlGetLocationUniform (shader_id, "lrgDecalTextures");
-		g_hash_table_insert (hook_cache, GUINT_TO_POINTER (shader_id), l);
-	}
-	return l;
+	l->on = rlGetLocationUniform (shader_id, "lrgDecalOn");
+	l->count = rlGetLocationUniform (shader_id, "lrgDecalCount");
+	l->grid = rlGetLocationUniform (shader_id, "lrgDecalGrid");
+	l->receiver = rlGetLocationUniform (shader_id, "lrgDecalReceiver");
+	l->data = rlGetLocationUniform (shader_id, "lrgDecalData");
+	l->cell_row = rlGetLocationUniform (shader_id, "lrgDecalCellRow");
+	l->atlas = rlGetLocationUniform (shader_id, "lrgDecalAtlas");
+	l->grid_params = rlGetLocationUniform (shader_id, "lrgDecalGridParams");
+	l->grid_layers = rlGetLocationUniform (shader_id, "lrgDecalGridLayers");
+	l->atlas_texel = rlGetLocationUniform (shader_id, "lrgDecalAtlasTexel");
+	l->textures = rlGetLocationUniform (shader_id, "lrgDecalTextures");
 }
 
 /* set_int: an int uniform when the location exists */
@@ -2097,29 +2087,29 @@ lrg_decal_set_bind_private (LrgDecalSet *decals,
                             guint        shader_id,
                             gint        *texture_unit)
 {
-	const HookLocations *l;
-	gint                 unit;
-	gboolean             atlas;
+	HookLocations l;
+	gint          unit;
+	gboolean      atlas;
 
 	g_return_if_fail (decals == NULL || LRG_IS_DECAL_SET (decals));
 	g_return_if_fail (texture_unit != NULL);
 
 	if (shader_id == 0)
 		return;
-	l = hook_locations (shader_id);
-	if (l->on < 0)
+	hook_locations (shader_id, &l);
+	if (l.on < 0)
 		return;     /* the program has no (live) hook */
 
-	/* inactive: nothing selected, no upload, or no free hook unit; the
+	/* inactive: nothing selected, no sampler, no upload, or no free hook unit; the
 	 * samplers then point at unit 0 (texture0, also a sampler2D) */
 	unit = *texture_unit;
-	if (decals == NULL || decals->active->len == 0 || !lrg_light_set_hook_unit_usable (unit)
+	if (decals == NULL || decals->active->len == 0 || l.data < 0 || !lrg_light_set_hook_unit_usable (unit)
 	    || !lrg_decal_set_upload (decals) || decals->data_tex == 0)
 	{
 		rlEnableShader (shader_id);
-		set_int (l->data, 0);
-		set_int (l->atlas, 0);
-		set_int (l->on, 0);
+		set_int (l.data, 0);
+		set_int (l.atlas, 0);
+		set_int (l.on, 0);
 		return;
 	}
 	rlEnableShader (shader_id);
@@ -2137,17 +2127,17 @@ lrg_decal_set_bind_private (LrgDecalSet *decals,
 		rlEnableTexture (decals->atlas_tex);
 	}
 	rlActiveTextureSlot (0);
-	set_int (l->data, unit);
-	set_int (l->atlas, atlas ? unit + 1 : unit);
+	set_int (l.data, unit);
+	set_int (l.atlas, atlas ? unit + 1 : unit);
 	*texture_unit = unit + (atlas ? 2 : 1);
 
 	/* without the atlas the shader ignores the rows' texture flags */
-	set_int (l->textures, atlas ? 1 : 0);
-	set_int (l->count, (gint) MIN (decals->active->len, (guint) LRG_DECAL_SET_MAX_UNGRIDDED));
-	set_int (l->grid, (decals->grid_cells > 0 && decals->grid_built) ? 1 : 0);
-	set_int (l->receiver, (gint) decals->receiver);
-	set_int (l->cell_row, decals->cell_row);
-	if (l->grid_params >= 0)
+	set_int (l.textures, atlas ? 1 : 0);
+	set_int (l.count, (gint) MIN (decals->active->len, (guint) LRG_DECAL_SET_MAX_UNGRIDDED));
+	set_int (l.grid, (decals->grid_cells > 0 && decals->grid_built) ? 1 : 0);
+	set_int (l.receiver, (gint) decals->receiver);
+	set_int (l.cell_row, decals->cell_row);
+	if (l.grid_params >= 0)
 	{
 		gfloat p[4];
 
@@ -2155,9 +2145,9 @@ lrg_decal_set_bind_private (LrgDecalSet *decals,
 		p[1] = (gfloat) (decals->grid_z0 - decals->origin[2]);
 		p[2] = decals->grid_cell;
 		p[3] = (gfloat) decals->grid_cells;
-		rlSetUniform (l->grid_params, p, RL_SHADER_UNIFORM_VEC4, 1);
+		rlSetUniform (l.grid_params, p, RL_SHADER_UNIFORM_VEC4, 1);
 	}
-	if (l->grid_layers >= 0)
+	if (l.grid_layers >= 0)
 	{
 		gfloat p[4];
 
@@ -2165,17 +2155,17 @@ lrg_decal_set_bind_private (LrgDecalSet *decals,
 		p[1] = decals->grid_layer_height;
 		p[2] = (gfloat) decals->grid_layers;
 		p[3] = (gfloat) decals->grid_slots;
-		rlSetUniform (l->grid_layers, p, RL_SHADER_UNIFORM_VEC4, 1);
+		rlSetUniform (l.grid_layers, p, RL_SHADER_UNIFORM_VEC4, 1);
 	}
-	if (l->atlas_texel >= 0)
+	if (l.atlas_texel >= 0)
 	{
 		gfloat p[2];
 
 		p[0] = 1.0f / (gfloat) decals->atlas_size;
 		p[1] = 1.0f / (gfloat) decals->atlas_size;
-		rlSetUniform (l->atlas_texel, p, RL_SHADER_UNIFORM_VEC2, 1);
+		rlSetUniform (l.atlas_texel, p, RL_SHADER_UNIFORM_VEC2, 1);
 	}
-	set_int (l->on, 1);
+	set_int (l.on, 1);
 }
 
 gint

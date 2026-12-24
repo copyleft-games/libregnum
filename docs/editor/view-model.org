@@ -439,6 +439,7 @@ Every public function of the view-model headers that the sections above do not w
 | =lrg_editor_play_session_get_time ()= | Returns simulated seconds since start (play.state "time"). |
 | =lrg_editor_play_session_get_world ()= | Returns the 2D play world, =NULL= when stopped or playing in 3D. |
 | =lrg_editor_play_session_get_world3d ()= | Returns the 3D play world, =NULL= when stopped or playing in 2D. |
+| =lrg_editor_play_session_get_cutscene_director ()= | Returns what plays cutscenes in that world, =NULL= with it. |
 | =lrg_editor_play_session_get_is_3d ()= | Returns =TRUE= while a 3D world plays. |
 | =lrg_editor_play_session_get_n_objects ()= | Returns the number of live game objects or entities. |
 | =lrg_editor_play_session_get_live_model ()= | Returns the live tree's top level (game objects or top-level entities). |

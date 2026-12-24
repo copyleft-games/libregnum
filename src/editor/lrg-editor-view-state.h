@@ -95,10 +95,12 @@ GType lrg_editor_viewport_layout_get_type (void) G_GNUC_CONST;
  *   (SSAO times material occlusion) in greyscale
  * @LRG_EDITOR_RENDER_MODE_REFLECTIONS: debug view: the specular image
  *   based lighting (sky and reflection probes) on a mirror-like surface
+ * @LRG_EDITOR_RENDER_MODE_RAYS: debug view: where reflections come from,
+ *   see %LRG_WORLD3D_RENDER_MODE_RAYS (Since: 0.34)
  *
  * How a viewport draws the scene. The values match
  * #LrgWorld3DRenderMode one to one (the scene renderer casts between
- * them); the last five are the debug view modes of 0.9.0.
+ * them); OVERDRAW and those after it are debug views.
  */
 typedef enum
 {
@@ -111,7 +113,8 @@ typedef enum
 	LRG_EDITOR_RENDER_MODE_UV,
 	LRG_EDITOR_RENDER_MODE_LIGHT_COMPLEXITY,
 	LRG_EDITOR_RENDER_MODE_AO,
-	LRG_EDITOR_RENDER_MODE_REFLECTIONS
+	LRG_EDITOR_RENDER_MODE_REFLECTIONS,
+	LRG_EDITOR_RENDER_MODE_RAYS
 } LrgEditorRenderMode;
 
 LRG_AVAILABLE_IN_ALL

@@ -38,10 +38,13 @@
 #endif
 #include "graphics/lrg-light-set.h"
 #include "graphics/lrg-light-set-private.h"
+#include "graphics/lrg-screen-light-private.h"
+#include "graphics/lrg-glass-glsl-private.h"
 #include "graphics/lrg-lod-group.h"
 #include "lighting/lrg-shadow-renderer.h"
 #include "lighting/lrg-shadow-renderer-private.h"
 #include "weather/lrg-ground-overlay-private.h"
+#include "weather/lrg-wet-weather-private.h"
 #include "core/lrg-prewarm.h"
 #include "graphics/lrg-camera.h"
 #include "world3d/lrg-world3d.h"
@@ -69,6 +72,7 @@ typedef struct
     guint32  layers;        /* render layers the light reaches */
     /* 0.9.0 M3: baked lighting */
     LrgLightMode mode;      /* BAKED: skipped on lightmapped draws */
+    LrgLightBeam beam;      /* of a spot */
 } PointLight;
 
 /* LitLocations:
@@ -102,6 +106,7 @@ typedef struct
     gint spot_extra;
     gint draw_layers;
     gint output_linear;
+    gint shading;
     LrgLightSetFogLocations   fog;
     LrgShadowLocations        shadow;
     LrgGroundOverlayLocations overlay;
@@ -200,9 +205,15 @@ struct _LrgLightSet
     LrgDecalSet    *decals;
     guint32     draw_layers;
     gboolean    output_linear;
+    LrgLightShading       shading;
+    const LrgScreenLight *screen;   /* borrowed from the renderer */
+    const LrgWetSurface  *wet;      /* the same */
 
     GrlShader  *shader;
     gboolean    shader_tried;
+    GrlShader  *glass;          /* the same lights on see-through surfaces */
+    gboolean    glass_tried;
+    gint        next_unit;      /* the first hook unit the last program left free */
     LitLocations locs;          /* of the light set's own program */
     GHashTable *foreign;        /* program id -> LitLocations, lrg_light_set_bind_shader() */
 };
@@ -231,6 +242,8 @@ static void build_grid (LrgLightSet *self,
 /* The bound light set (lrg_light_set_bind()); drawing is single
  * threaded, like raylib's own current-shader state. */
 static LrgLightSet *bound_light_set = NULL;
+
+static Matrix to_raylib_matrix (const gfloat *m);
 
 /* GLSL 330 with raylib's default attribute and uniform names. Also the
  * vertex source of user lit shaders (lrg_light_set_get_vertex_source()). */
@@ -275,12 +288,18 @@ static const gchar light_vs[] =
  * 4. the model: lrg_to_linear / lrg_to_display (sRGB as gamma 2.2),
  *    lrg_brdf_direct (GGX D, Smith-Schlick G with Karis' k, Schlick F,
  *    Lambert diffuse; pi folded in so a white light on a white surface
- *    facing it is 1), lrg_light_one (one point or spot light with its
+ *    facing it is 1), lrg_thin_face and lrg_thin_direct (a translucent
+ *    sheet, lrgTranslucency.w > 0: the side the camera sees, the reflected
+ *    share plus a wrapped lobe of the light from behind; nothing of it
+ *    runs at 0), lrg_light_one (one point or spot light with its
  *    window falloff, cone, layers and shadows), lrg_light_pbr_ex /
  *    lrg_light_pbr (sun + lights + indirect + light limit, linear
  *    radiance), lrg_surface (material sampling), lrg_light_shade
  *    (everything main() does: surface, decals, lighting, emission, snow,
- *    air, fog, output encoding, alpha cutout).
+ *    air, fog, output encoding, alpha cutout), which is lrg_light_surface
+ *    after lrg_surface: a lit shader that knows its surface better calls the
+ *    former alone.  lrg_fog_color is the fog's colour, or the sky's behind
+ *    it (lrg_environment_set_fog_sky()).
  *
  * Light colours (sunColor, lightColor, the grid's colour texel and
  * ambientColor) arrive in display space as before 0.9.0 (colour x
@@ -327,17 +346,28 @@ static const gchar light_vs[] =
     "uniform float heightScale;\n" \
     "uniform ivec2 drawLayers;\n" \
     "uniform int outputLinear;\n" \
+    "uniform vec4 lrgTranslucency;\n" \
     LRG_FOG_GLSL \
     LRG_SHADOW_GLSL \
+    LRG_SHADOW_SOFT_GLSL \
     LRG_LIGHT_AIR_GLSL \
     LRG_GROUND_OVERLAY_GLSL \
     "const float LRG_PI = 3.14159265;\n" \
     "vec3 lrg_to_linear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }\n" \
     "vec3 lrg_to_display(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }\n" \
     LRG_ENV_GLSL \
+    "vec3 lrg_fog_color(vec3 p) {\n" \
+    "    if (lrgEnvActive == 0 || lrgEnvParams.w <= 0.0) return fogColor.rgb;\n" \
+    "    vec3 d = normalize(p - fogCamera);\n" \
+    "    d = normalize(vec3(d.x, max(d.y, 0.0) + 0.12, d.z));\n" \
+    "    vec3 sky = textureLod(lrgEnvSpecularMap, lrg_env_rot(d), 0.45 * lrgEnvParams.z).rgb * lrgEnvParams.y;\n" \
+    "    return mix(fogColor.rgb, lrg_to_display(sky), lrgEnvParams.w);\n" \
+    "}\n" \
     LRG_BAKED_GLSL \
     LRG_SSAO_GLSL \
     LRG_DECAL_GLSL \
+    LRG_LAYERS_GLSL \
+    LRG_SCREEN_GLSL \
     "struct LrgSurface {\n" \
     "    vec4 albedo;\n" \
     "    vec3 normal;\n" \
@@ -346,6 +376,8 @@ static const gchar light_vs[] =
     "    float occlusion;\n" \
     "    vec3 emission;\n" \
     "};\n" \
+    "float gLrgHeight = 0.5;\n" \
+    LRG_WET_GLSL \
     "bool lrg_layers_hit(vec4 extra) {\n" \
     "    ivec2 m = ivec2(int(extra.z + 0.5), int(extra.w + 0.5));\n" \
     "    return ((m.x & drawLayers.x) | (m.y & drawLayers.y)) != 0;\n" \
@@ -364,12 +396,25 @@ static const gchar light_vs[] =
     "    float k = (r + 1.0) * (r + 1.0) / 8.0;\n" \
     "    float G = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));\n" \
     "    vec3 F0 = mix(vec3(0.04), albedo, metal);\n" \
-    "    vec3 F = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);\n" \
+    "    vec3 F = F0 + (1.0 - F0) * pow(max(1.0 - vh, 0.0), 5.0);\n" \
     "    vec3 spec = D * G * F / (4.0 * nv * nl);\n" \
     "    vec3 kd = (1.0 - F) * (1.0 - metal);\n" \
     "    return (kd * albedo + spec * LRG_PI) * nl;\n" \
     "}\n" \
     "vec3 gLrgIrradiance = vec3(0.0);\n" \
+    "void lrg_thin_face(vec3 p, vec3 v, inout vec3 ng, inout vec3 n) {\n" \
+    "    vec3 f = cross(dFdx(p), dFdy(p));\n" \
+    "    if (dot(f, v) * dot(f, ng) < 0.0) { ng = -ng; n = -n; }\n" \
+    "}\n" \
+    "vec3 lrg_thin_direct(vec3 n, vec3 v, vec3 l, vec3 albedo, float metal, float rough, vec3 rad) {\n" \
+    "    const float wrap = 0.25;\n" \
+    "    float t = lrgTranslucency.w * (1.0 - metal);\n" \
+    "    float nl = dot(n, l);\n" \
+    "    float back = max(wrap - nl, 0.0) / ((1.0 + wrap) * (1.0 + wrap));\n" \
+    "    gLrgIrradiance += rad * (max(nl, 0.0) * (1.0 - t) + back * t);\n" \
+    "    return lrg_brdf_direct(n, v, l, albedo * (1.0 - t), metal, rough) * rad\n" \
+    "           + albedo * lrg_to_linear(lrgTranslucency.rgb) * rad * (0.96 * back * t);\n" \
+    "}\n" \
     "vec3 lrg_light_one(vec3 p, vec3 ng, vec3 n, vec3 v, vec3 albedo, float metal, float rough,\n" \
     "                   vec3 lp, float r, vec3 c, int pslot, vec4 spot, vec4 extra) {\n" \
     "    if (!lrg_layers_hit(extra)) return vec3(0.0);\n" \
@@ -385,24 +430,93 @@ static const gchar light_vs[] =
     "    float fd = k * k;\n" \
     "    if (spot.w > -1.5) fd *= lrg_spot_cone(-l, spot, extra.x);\n" \
     "    float nl = max(dot(n, l), 0.0);\n" \
-    "    if (fd <= 0.0 || nl <= 0.0) return vec3(0.0);\n" \
+    "    int layers = lrg_layers();\n" \
+    "    if (fd <= 0.0 || (nl <= 0.0 && lrgTranslucency.w <= 0.0 && layers == 0)) return vec3(0.0);\n" \
+    "    if (lrgTranslucency.w > 0.0 && dot(ng, l) < 0.0) ng = -ng;\n" \
     "    float sh = 1.0;\n" \
     "    if (pslot >= 0) sh = lrg_point_shadow(pslot, p, ng);\n" \
     "    int sslot = int(floor(extra.y + 0.5));\n" \
     "    if (sslot >= 0) sh *= lrg_spot_shadow(sslot, p, ng);\n" \
     "    vec3 rad = lrg_to_linear(c * fd) * sh;\n" \
+    "    if (lrgTranslucency.w > 0.0) return lrg_thin_direct(n, v, l, albedo, metal, rough, rad);\n" \
+    "    if (layers != 0) {\n" \
+    "        gLrgIrradiance += rad * nl;\n" \
+    "        return lrg_layers_direct(ng, n, v, l, albedo, metal, rough, rad, 1.0, -1.0);\n" \
+    "    }\n" \
     "    gLrgIrradiance += rad * nl;\n" \
     "    return lrg_brdf_direct(n, v, l, albedo, metal, rough) * rad;\n" \
+    "}\n" \
+    "vec3 lrg_indirect_ex(vec3 p, vec3 ng, vec3 n, vec3 v, vec3 alb, float metal, float rough, float occ,\n" \
+    "                     float thin, vec3 thinTint, int layers) {\n" \
+    "    vec4 scr = lrg_screen_indirect();\n" \
+    "    float vis = occ * scr.a;\n" \
+    "    float nv = max(dot(n, v), 1e-4);\n" \
+    "    vec2 brdf = lrg_env_active() ? lrg_env_brdf(nv, rough) : lrg_layers_brdf(nv, rough);\n" \
+    "    vec3 F0 = layers != 0 ? lrg_layers_f0(alb, metal) : mix(vec3(0.04), alb, metal);\n" \
+    "    vec3 irr;\n" \
+    "    vec3 matt;\n" \
+    "    vec3 spec;\n" \
+    "    vec3 shine = vec3(0.0);\n" \
+    "    bool coated = (layers & 1) != 0;\n" \
+    "    float svis = clamp(pow(nv + vis, exp2(-16.0 * rough - 1.0)) - 1.0 + vis, 0.0, 1.0);\n" \
+    "    vec3 mn = layers != 0 ? lrg_layers_bent(n, v, rough) : n;\n" \
+    "    if (lrg_env_active()) {\n" \
+    "        lrg_env_set_point(p);\n" \
+    "        vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(max(1.0 - nv, 0.0), 5.0);\n" \
+    "        irr = lrg_baked_active() ? lrg_baked_diffuse(p, n) : lrg_env_diffuse(n);\n" \
+    "        matt = (1.0 - Fr) * (1.0 - metal) * alb;\n" \
+    "        spec = lrg_env_specular(mn, v, rough) * svis;\n" \
+    "        if (coated) shine = lrg_env_specular(ng, v, lrgCoat.y) * svis;\n" \
+    "        if (thin > 0.0) {\n" \
+    "            vec3 thru = lrg_baked_active() ? lrg_baked_diffuse(p, -n) : lrg_env_diffuse(-n);\n" \
+    "            irr = irr * (1.0 - thin) + thru * thinTint * thin;\n" \
+    "        }\n" \
+    "    } else {\n" \
+    "        irr = lrg_baked_active() ? lrg_baked_diffuse(p, n) : lrg_to_linear(ambientColor);\n" \
+    "        matt = alb;\n" \
+    "        spec = vec3(0.0);\n" \
+    "        if (thin > 0.0) irr *= 1.0 - thin + thin * thinTint;\n" \
+    "    }\n" \
+    "    gLrgIrradiance += irr * vis + scr.rgb;\n" \
+    "    vec3 res = matt * (irr * vis + scr.rgb);\n" \
+    "    if ((layers & 32) != 0) {\n" \
+    "        brdf = lrg_layers_brdf(0.75, rough) * vec2(1.0, 0.5);\n" \
+    "        spec *= mix(1.0, 0.22, lrgSubsurface.w) * mix(vec3(1.0), clamp(sqrt(alb) * 2.0, 0.0, 1.0), 0.5 * lrgSubsurface.w);\n" \
+    "    }\n" \
+    "    if (coated) shine = lrg_screen_specular(shine, p, ng, v, lrgCoat.y);\n" \
+    "    else spec = lrg_screen_specular(spec, p, mn, v, rough);\n" \
+    "    res += spec * (F0 * brdf.x + brdf.y);\n" \
+    "    if (layers != 0) {\n" \
+    "        float coat = lrg_layers_coat(ng, v);\n" \
+    "        res = res * lrg_layers_under(ng, n, v)\n" \
+    "              + lrg_layers_sheen_color() * (lrg_layers_sheen(nv) * (1.0 - coat)) * (irr * vis + scr.rgb)\n" \
+    "              + shine * coat;\n" \
+    "    }\n" \
+    "    return res;\n" \
     "}\n" \
     "vec3 lrg_light_pbr_ex(vec3 p, vec3 ng, vec3 n, vec3 v, vec4 albedo, float metal, float rough, float ao) {\n" \
     "    vec3 alb = albedo.rgb;\n" \
     "    vec3 rad = vec3(0.0);\n" \
+    "    float thin = lrgTranslucency.w * (1.0 - metal);\n" \
+    "    vec3 thinTint = lrg_to_linear(lrgTranslucency.rgb);\n" \
+    "    int layers = lrgTranslucency.w > 0.0 ? 0 : lrg_layers();\n" \
     "    gLrgIrradiance = vec3(0.0);\n" \
+    "    if (lrgTranslucency.w > 0.0) lrg_thin_face(p, v, ng, n);\n" \
     "    if (dot(sunColor, sunColor) > 0.0 && !(lrgBakedSun != 0 && lrg_baked_lightmapped())) {\n" \
     "        vec3 l = -sunDirection;\n" \
     "        float nl = max(dot(n, l), 0.0);\n" \
-    "        if (nl > 0.0 || dot(ng, l) > 0.0) {\n" \
-    "            vec3 sr = lrg_to_linear(sunColor) * lrg_sun_shadow(p, ng);\n" \
+    "        if (lrgTranslucency.w > 0.0) {\n" \
+    "            vec3 sr = lrg_to_linear(sunColor) * lrg_sun_shade(p, dot(ng, l) < 0.0 ? -ng : ng);\n" \
+    "            rad += lrg_thin_direct(n, v, l, alb, metal, rough, sr);\n" \
+    "        } else if (layers != 0) {\n" \
+    "            vec3 full = lrg_to_linear(sunColor);\n" \
+    "            float sh = dot(ng, l) > 0.0 || (layers & 32) != 0 ? lrg_sun_shade(p, ng) * lrg_screen_contact() : 0.0;\n" \
+    "            float thick = (layers & 8) != 0 ? lrg_sun_thickness(p, 0.4 * lrgAniso.w) : -1.0;\n" \
+    "            gLrgIrradiance += full * (sh * nl);\n" \
+    "            rad += lrg_layers_direct(ng, n, v, l, alb, metal, rough, full, sh, thick);\n" \
+    "        } else if (nl > 0.0 || dot(ng, l) > 0.0) {\n" \
+    "            vec3 sr = lrg_to_linear(sunColor) * lrg_sun_shade(p, ng);\n" \
+    "            if (lrgScreenOn != 0) sr *= lrg_screen_contact();\n" \
     "            gLrgIrradiance += sr * nl;\n" \
     "            rad += lrg_brdf_direct(n, v, l, alb, metal, rough) * sr;\n" \
     "        }\n" \
@@ -437,24 +551,33 @@ static const gchar light_vs[] =
     "    }\n" \
     "    float occ = ao * lrg_ssao();\n" \
     "    vec3 ind;\n" \
-    "    if (lrg_env_active()) {\n" \
+    "    if (lrgScreenOn != 0 || layers != 0) {\n" \
+    "        rad += lrg_indirect_ex(p, ng, n, v, alb, metal, rough, occ, thin, thinTint, layers);\n" \
+    "        ind = vec3(0.0);\n" \
+    "    } else if (lrg_env_active()) {\n" \
     "        lrg_env_set_point(p);\n" \
     "        float nv = max(dot(n, v), 1e-4);\n" \
     "        vec2 brdf = lrg_env_brdf(nv, rough);\n" \
     "        vec3 F0 = mix(vec3(0.04), alb, metal);\n" \
-    "        vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - nv, 5.0);\n" \
+    "        vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(max(1.0 - nv, 0.0), 5.0);\n" \
     "        vec3 kd = (1.0 - Fr) * (1.0 - metal);\n" \
     "        vec3 irr = lrg_baked_active() ? lrg_baked_diffuse(p, n) : lrg_env_diffuse(n);\n" \
     "        gLrgIrradiance += irr * occ;\n" \
     "        ind = kd * alb * irr + lrg_env_specular(n, v, rough) * (F0 * brdf.x + brdf.y);\n" \
+    "        if (thin > 0.0) {\n" \
+    "            vec3 thru = lrg_baked_active() ? lrg_baked_diffuse(p, -n) : lrg_env_diffuse(-n);\n" \
+    "            ind += kd * alb * thin * (thru * thinTint - irr);\n" \
+    "        }\n" \
     "    } else if (lrg_baked_active()) {\n" \
     "        vec3 irr = lrg_baked_diffuse(p, n);\n" \
     "        gLrgIrradiance += irr * occ;\n" \
     "        ind = irr * alb;\n" \
+    "        if (thin > 0.0) ind += alb * thin * (lrg_baked_diffuse(p, -n) * thinTint - irr);\n" \
     "    } else {\n" \
     "        vec3 amb = lrg_to_linear(ambientColor);\n" \
     "        gLrgIrradiance += amb * occ;\n" \
     "        ind = amb * alb;\n" \
+    "        if (thin > 0.0) ind *= 1.0 - thin + thin * thinTint;\n" \
     "    }\n" \
     "    rad += ind * occ;\n" \
     "    if (lightLimit > 0.0) {\n" \
@@ -491,6 +614,7 @@ static const gchar light_vs[] =
     "        if ((mapFlags & 4) != 0) {\n" \
     "            vec3 vt = normalize(mapCamera - p) * tbn;\n" \
     "            float h = texture(heightMap, uv).r;\n" \
+    "            gLrgHeight = h;\n" \
     "            uv -= vt.xy / max(vt.z, 0.25) * (h - 0.5) * heightScale;\n" \
     "        }\n" \
     "        if ((mapFlags & 1) != 0) {\n" \
@@ -522,11 +646,7 @@ static const gchar light_vs[] =
     "                               * (emissionOwn.w > 0.5 ? emissionOwn.rgb : emissionColor));\n" \
     "    return s;\n" \
     "}\n" \
-    "vec4 lrg_light_shade(vec3 p, vec3 normal, vec2 uv, vec4 vcol) {\n" \
-    "    float nlen = length(normal);\n" \
-    "    vec3 ng = nlen > 0.0 ? normal / nlen : vec3(0.0, 1.0, 0.0);\n" \
-    "    LrgSurface s = lrg_surface(p, ng, uv, vcol);\n" \
-    "    if (s.albedo.a < alphaCutoff) discard;\n" \
+    "vec4 lrg_light_surface(vec3 p, vec3 ng, vec2 uv, LrgSurface s) {\n" \
     "    vec3 dv = mapCamera - p;\n" \
     "    vec3 v = dot(dv, dv) > 1e-10 ? normalize(dv) : ng;\n" \
     "    vec3 lit;\n" \
@@ -534,6 +654,11 @@ static const gchar light_vs[] =
     "        lit = s.albedo.rgb + s.emission;\n" \
     "    } else {\n" \
     "        lrg_decals_apply(p, ng, s.albedo, s.normal, s.roughness, s.metallic);\n" \
+    "        if (lrgWetOn != 0 && lrgWetTake.w > 0.0) lrg_wet_surface(p, gLrgHeight, s, ng);\n" \
+    "        if (lrgShading != 0) {\n" \
+    "            s.roughness = lrg_layers_roughness(s.normal, s.roughness);\n" \
+    "            lrg_layers_tangent(p, uv, s.normal);\n" \
+    "        }\n" \
     "        lit = lrg_light_pbr_ex(p, ng, s.normal, v, s.albedo, s.metallic, s.roughness, s.occlusion)\n" \
     "              + s.emission;\n" \
     "    }\n" \
@@ -544,12 +669,34 @@ static const gchar light_vs[] =
     "        float tr = lrg_air(p, ins);\n" \
     "        col = col * tr + ins;\n" \
     "    }\n" \
-    "    col = mix(col, fogColor.rgb, lrg_fog_amount(p));\n" \
+    "    float haze = lrg_fog_amount(p);\n" \
+    "    if (haze > 0.0) col = mix(col, lrg_fog_color(p), haze);\n" \
     "    if (outputLinear != 0) col = lrg_to_linear(col);\n" \
     "    return vec4(col, s.albedo.a);\n" \
+    "}\n" \
+    "vec4 lrg_light_shade(vec3 p, vec3 normal, vec2 uv, vec4 vcol) {\n" \
+    "    float nlen = length(normal);\n" \
+    "    vec3 ng = nlen > 0.0 ? normal / nlen : vec3(0.0, 1.0, 0.0);\n" \
+    "    LrgSurface s = lrg_surface(p, ng, uv, vcol);\n" \
+    "    if (s.albedo.a < alphaCutoff) discard;\n" \
+    "    return lrg_light_surface(p, ng, uv, s);\n" \
     "}\n"
 
 static const gchar light_library[] = LIGHT_LIBRARY;
+
+/* LRG_GLASS_GLSL: a program of its own, made when the first glass is drawn */
+static const gchar glass_fs[] =
+    LRG_GLSL_HEADER
+    "in vec3 fragPosition;\n"
+    "in vec2 fragTexCoord;\n"
+    "in vec4 fragColor;\n"
+    "in vec3 fragNormal;\n"
+    "out vec4 finalColor;\n"
+    LIGHT_LIBRARY
+    LRG_GLASS_GLSL
+    "void main() {\n"
+    "    finalColor = lrg_glass_shade(fragPosition, fragNormal, fragTexCoord, fragColor);\n"
+    "}\n";
 
 static const gchar light_fs[] =
     LRG_GLSL_HEADER
@@ -589,6 +736,60 @@ light_fs_with_lod (const gchar *fs)
                             lrg_lod_get_glsl (), main_start + strlen ("void main() {\n"));
 }
 
+/* what a driver with too few texture units goes without: the sampler, and
+ * one of the same type that is there anyway */
+static const struct
+{
+    const gchar *type;
+    const gchar *name;
+    const gchar *instead;
+} spare_samplers[] = {
+    { "sampler2D", "lrgEnvBrdfLut", "texture0" },
+    { "samplerCube", "lrgEnvProbeMap0", "lrgEnvSpecularMap" },
+    { "samplerCube", "lrgEnvProbeMap1", "lrgEnvSpecularMap" },
+    { "sampler2D", "lrgDecalData", "texture0" },
+    { "sampler2D", "lrgDecalAtlas", "texture0" },
+    { "sampler2D", "lrgScreenAux", "texture0" },
+    { "sampler2D", "lrgScreenIndirect", "texture0" },
+    { "sampler2D", "lrgScreenColor", "texture0" },
+    { "sampler2D", "lrgWetNoise", "texture0" },
+    { "sampler2D", "lrgWetRipple", "texture0" },
+    { "sampler2D", "lrgWetCover", "texture0" }
+};
+
+/*
+ * light_fs_for_units:
+ * @fs: (transfer full): a text with LIGHT_LIBRARY in it
+ *
+ * The library declares 27 samplers and the linker counts them all, used or
+ * not, while GL 3.3 and ES 3.0 promise 16.  On a driver without room the
+ * declarations in spare_samplers become macros for a sampler that stays:
+ * 16 are left.  The features behind them are off there (their binders find
+ * no uniform or no unit), so nothing ever reads the wrong texture.  Lines
+ * keep their numbers.
+ *
+ * Returns: (transfer full): the text for this driver
+ */
+static gchar *
+light_fs_for_units (gchar *fs)
+{
+    g_autoptr(GString) text = NULL;
+    guint              i;
+
+    if (lrg_light_set_has_all_units_private ())
+        return fs;
+    text = g_string_new (fs);
+    g_free (fs);
+    for (i = 0; i < G_N_ELEMENTS (spare_samplers); i++)
+    {
+        g_autofree gchar *from = g_strdup_printf ("uniform %s %s;\n", spare_samplers[i].type, spare_samplers[i].name);
+        g_autofree gchar *to = g_strdup_printf ("#define %s %s\n", spare_samplers[i].name, spare_samplers[i].instead);
+
+        g_string_replace (text, from, to, 0);
+    }
+    return g_string_free (g_steal_pointer (&text), FALSE);
+}
+
 /* ------------------------------------------------------------------------ */
 /* Lifecycle                                                                */
 /* ------------------------------------------------------------------------ */
@@ -599,6 +800,7 @@ lrg_light_set_finalize (GObject *object)
     LrgLightSet *self = LRG_LIGHT_SET (object);
 
     g_clear_object (&self->shader);
+    g_clear_object (&self->glass);
     g_clear_object (&self->shadows);
     g_clear_object (&self->overlay);
     g_clear_object (&self->environment);
@@ -705,6 +907,23 @@ lrg_light_set_set_directional (LrgLightSet      *self,
     self->directional_dir[2] = direction->z / len;
     color_to_rgb (color, self->directional_color);
     self->has_directional = TRUE;
+}
+
+void
+lrg_light_set_set_directional_rgb (LrgLightSet      *self,
+                                   const GrlVector3 *direction,
+                                   gfloat            r,
+                                   gfloat            g,
+                                   gfloat            b)
+{
+    const GrlColor black = { 0, 0, 0, 255 };
+
+    g_return_if_fail (LRG_IS_LIGHT_SET (self));
+
+    lrg_light_set_set_directional (self, direction, &black);
+    self->directional_color[0] = isfinite (r) ? MAX (r, 0.0f) : 0.0f;
+    self->directional_color[1] = isfinite (g) ? MAX (g, 0.0f) : 0.0f;
+    self->directional_color[2] = isfinite (b) ? MAX (b, 0.0f) : 0.0f;
 }
 
 void
@@ -1444,6 +1663,7 @@ lit_locations (Shader       *handle,
     L->spot_extra = GetShaderLocation (*handle, "lightSpotExtra");
     L->draw_layers = GetShaderLocation (*handle, "drawLayers");
     L->output_linear = GetShaderLocation (*handle, "outputLinear");
+    L->shading = GetShaderLocation (*handle, "lrgShading");
     lrg_light_set_fog_locations (*handle, &L->fog);
     lrg_shadow_locations (*handle, &L->shadow);
     lrg_ground_overlay_locations (*handle, &L->overlay);
@@ -1505,7 +1725,7 @@ lrg_light_set_get_shader (LrgLightSet *self)
 
     /* On a compile failure raylib hands back its default shader. */
     {
-        g_autofree gchar *fs = light_fs_with_lod (light_fs);
+        g_autofree gchar *fs = light_fs_for_units (light_fs_with_lod (light_fs));
 
         self->shader = lrg_glsl_shader_new_from_memory (light_vs, fs, &error);
     }
@@ -1584,7 +1804,7 @@ spot_texels (LrgLightSet *self,
         spot[1] = pl->direction[1];
         spot[2] = pl->direction[2];
         spot[3] = cosf (pl->outer * (gfloat)G_PI / 180.0f);
-        extra[0] = cosf (pl->inner * (gfloat)G_PI / 180.0f);
+        extra[0] = cosf (pl->inner * (gfloat)G_PI / 180.0f) + 4.0f * (gfloat)pl->beam;
         extra[1] = shadows_ready
                    ? (gfloat)lrg_shadow_renderer_get_spot_slot (self->shadows, id)
                    : -1.0f;
@@ -1816,14 +2036,20 @@ typedef void (*GetIntegervFn) (guint pname, gint *data);
 /* GL_MAX_TEXTURE_IMAGE_UNITS */
 #define GL_MAX_TEXTURE_IMAGE_UNITS_ENUM (0x8872)
 
+/* the samplers of the lit programs: 27 of LIGHT_LIBRARY and the glass's */
+#define ALL_SAMPLERS (28)
+
 /* hook_window:
- * Queries the driver's fragment texture units once: more than 16 gives
- * the hooks LRG_LIGHT_SET_HOOK_UNIT .. MIN (units, 32); the 16 GL 3.3
- * guarantees give them raylib's unused material slots 7 .. 10. */
+ * Queries the driver's fragment texture units once: room for every sampler
+ * gives the hooks LRG_LIGHT_SET_HOOK_UNIT .. MIN (units, 32); less (GL 3.3
+ * and ES 3.0 guarantee 16) gives them raylib's unused material slots
+ * 7 .. 10 and the lit programs fewer samplers (light_fs_for_units()).
+ * LRG_GPU_TEXTURE_UNITS in the environment stands for a smaller driver. */
 static void
 hook_window (void)
 {
     GetIntegervFn get_integerv;
+    const gchar  *pretend = g_getenv ("LRG_GPU_TEXTURE_UNITS");
     gint          units = 16;
 
     if (hook_first >= 0 || !IsWindowReady ())
@@ -1831,7 +2057,9 @@ hook_window (void)
     get_integerv = (GetIntegervFn)rlGetProcAddress ("glGetIntegerv");
     if (get_integerv != NULL)
         get_integerv (GL_MAX_TEXTURE_IMAGE_UNITS_ENUM, &units);
-    if (units > LRG_LIGHT_SET_HOOK_UNIT)
+    if (pretend != NULL)
+        units = (gint)CLAMP (g_ascii_strtoll (pretend, NULL, 10), 16, (gint64)MAX (units, 16));
+    if (units >= ALL_SAMPLERS)
     {
         hook_first = LRG_LIGHT_SET_HOOK_UNIT;
         hook_end = MIN (units, 32);
@@ -1840,7 +2068,17 @@ hook_window (void)
     {
         hook_first = 7;
         hook_end = LRG_SHADOW_SPOT_UNIT;
+        g_message ("This driver has %d texture units for a fragment shader, not %d: lit surfaces go without decals, "
+                   "reflection probes, light from the screen, wetness and see-through glass",
+                   units, ALL_SAMPLERS);
     }
+}
+
+gboolean
+lrg_light_set_has_all_units_private (void)
+{
+    hook_window ();
+    return hook_first < 0 || hook_first == LRG_LIGHT_SET_HOOK_UNIT;
 }
 
 gboolean
@@ -1874,6 +2112,9 @@ bind_hooks (LrgLightSet *self,
                                         && self->directional_mode == LRG_LIGHT_MODE_BAKED);
     lrg_ssao_bind_private (self->ssao, shader_id, &unit);
     lrg_decal_set_bind_private (self->decals, shader_id, &unit);
+    lrg_screen_light_bind_private (self->screen, shader_id, &unit);
+    _lrg_wet_surface_bind (self->wet, shader_id, &unit);
+    self->next_unit = unit;
     rlActiveTextureSlot (0);
 }
 
@@ -1980,6 +2221,8 @@ upload_program (LrgLightSet        *self,
         layers[1] = (gint)(self->draw_layers >> 16);
         SetShaderValue (*handle, L->draw_layers, layers, SHADER_UNIFORM_IVEC2);
         SetShaderValue (*handle, L->output_linear, &linear, SHADER_UNIFORM_INT);
+        linear = (gint)self->shading;
+        SetShaderValue (*handle, L->shading, &linear, SHADER_UNIFORM_INT);
     }
     bind_hooks (self, handle->id);
 }
@@ -2366,6 +2609,17 @@ lrg_light_set_upload_sample (LrgLightSet                      *self,
 /* CPU evaluation and binding                                               */
 /* ------------------------------------------------------------------------ */
 
+/* the beam of @pl at a point whose light is @d away from it */
+static gfloat
+beam_towards (const PointLight *pl,
+              const gfloat     *d,
+              gfloat            dist)
+{
+    const gfloat dir[3] = { -d[0] / dist, -d[1] / dist, -d[2] / dist };
+
+    return lrg_light_set_beam_factor_private (pl->beam, pl->direction, pl->outer, dir);
+}
+
 void
 lrg_light_set_sample (LrgLightSet      *self,
                       const GrlVector3 *position,
@@ -2452,7 +2706,8 @@ lrg_light_set_sample (LrgLightSet      *self,
         f = f * f;
         /* 0.9.0: a spot light's cone, seen from the point */
         if (pl->spot && dist > 0.0001f)
-            f *= lrg_light_set_spot_factor (pl->inner, pl->outer,
+            f *= pl->beam != LRG_LIGHT_BEAM_ROUND ? beam_towards (pl, d, dist)
+                 : lrg_light_set_spot_factor (pl->inner, pl->outer,
                                             -(pl->direction[0] * d[0] + pl->direction[1] * d[1]
                                               + pl->direction[2] * d[2]) / dist);
         for (k = 0; k < 3; k++)
@@ -2837,7 +3092,13 @@ lrg_light_set_prewarmable_init (LrgPrewarmableInterface *iface)
 const gchar *
 lrg_light_set_get_glsl_library (void)
 {
-    return light_library;
+    static gsize  few = 0;
+
+    if (lrg_light_set_has_all_units_private ())
+        return light_library;
+    if (g_once_init_enter (&few))
+        g_once_init_leave (&few, (gsize)light_fs_for_units (g_strdup (light_library)));
+    return (const gchar *)few;
 }
 
 const gchar *
@@ -2946,6 +3207,45 @@ lrg_light_set_get_spot_light (LrgLightSet *self,
     if (out_outer_degrees != NULL)
         *out_outer_degrees = pl->outer;
     return TRUE;
+}
+
+gfloat
+lrg_light_set_beam_factor_private (LrgLightBeam  beam,
+                                   const gfloat *spot,
+                                   gfloat        outer_degrees,
+                                   const gfloat *dir)
+{
+    const gfloat outer = cosf (outer_degrees * (gfloat)G_PI / 180.0f);
+    const gfloat ahead = dir[0] * spot[0] + dir[1] * spot[1] + dir[2] * spot[2];
+    gfloat       rx = -spot[2], rz = spot[0], n = sqrtf (rx * rx + rz * rz);
+    gfloat       h, v, deep, f, t;
+
+    /* LRG_LIGHT_SPOT_GLSL, line by line */
+    if (ahead <= outer || ahead <= 0.05f)
+        return 0.0f;
+    if (n > 1e-3f)
+    {
+        rx /= n;
+        rz /= n;
+    }
+    else
+    {
+        rx = 1.0f;
+        rz = 0.0f;
+    }
+    h = (dir[0] * rx + dir[2] * rz) / ahead;
+    v = (dir[0] * -rz * spot[1] + dir[1] * (rz * spot[0] - rx * spot[2]) + dir[2] * rx * spot[1]) / ahead;
+    deep = beam == LRG_LIGHT_BEAM_FULL ? expf (-60.0f * v * v) : expf (-14.0f * v * v);
+    f = 0.55f * expf (-3.2f * h * h) * deep + 0.45f * expf (-22.0f * h * h - 420.0f * (v + 0.035f) * (v + 0.035f));
+    if (beam != LRG_LIGHT_BEAM_FULL)
+    {
+        const gfloat edge = CLAMP (h * 0.27f, 0.0f, 0.05f);
+
+        t = CLAMP ((v - (edge + 0.012f)) / -0.024f, 0.0f, 1.0f);
+        f *= 0.12f + 0.88f * t * t * (3.0f - 2.0f * t);
+    }
+    t = CLAMP ((ahead - outer) / 0.15f, 0.0f, 1.0f);
+    return f * t * t * (3.0f - 2.0f * t);
 }
 
 gfloat
@@ -3242,6 +3542,20 @@ lrg_light_set_add_light_desc (LrgLightSet          *self,
     if (desc->cast_shadows)
         lrg_light_set_set_point_light_shadow (self, id, 1);
 
+    /* how a light component's spot spreads */
+    if (desc->kind == LRG_LIGHT3D_SPOT && desc->source != NULL && G_IS_OBJECT (desc->source))
+    {
+        GParamSpec *pspec = g_object_class_find_property (G_OBJECT_GET_CLASS (desc->source), "beam");
+
+        if (pspec != NULL && pspec->value_type == LRG_TYPE_LIGHT_BEAM)
+        {
+            LrgLightBeam beam = LRG_LIGHT_BEAM_ROUND;
+
+            g_object_get (desc->source, "beam", &beam, NULL);
+            lrg_light_set_set_light_beam (self, id, beam);
+        }
+    }
+
     /* a light component's own shadow bias */
     if (desc->source != NULL && G_IS_OBJECT (desc->source))
     {
@@ -3293,6 +3607,55 @@ lrg_light_set_get_light_mode (LrgLightSet *self,
     return pl != NULL ? pl->mode : LRG_LIGHT_MODE_REALTIME;
 }
 
+GType
+lrg_light_beam_get_type (void)
+{
+    static gsize type_id = 0;
+
+    if (g_once_init_enter (&type_id))
+    {
+        static const GEnumValue values[] = {
+            { LRG_LIGHT_BEAM_ROUND, "LRG_LIGHT_BEAM_ROUND", "round" },
+            { LRG_LIGHT_BEAM_DIPPED, "LRG_LIGHT_BEAM_DIPPED", "dipped" },
+            { LRG_LIGHT_BEAM_FULL, "LRG_LIGHT_BEAM_FULL", "full" },
+            { 0, NULL, NULL }
+        };
+        GType t = g_enum_register_static (g_intern_static_string ("LrgLightBeam"), values);
+
+        g_once_init_leave (&type_id, t);
+    }
+    return (GType)type_id;
+}
+
+void
+lrg_light_set_set_light_beam (LrgLightSet  *self,
+                              guint         light,
+                              LrgLightBeam  beam)
+{
+    PointLight *pl;
+
+    g_return_if_fail (LRG_IS_LIGHT_SET (self));
+
+    pl = light_at (self, light);
+    g_return_if_fail (pl != NULL);
+    if (pl->beam == beam)
+        return;
+    pl->beam = beam;
+    self->lights_serial++;
+}
+
+LrgLightBeam
+lrg_light_set_get_light_beam (LrgLightSet *self,
+                              guint        light)
+{
+    PointLight *pl;
+
+    g_return_val_if_fail (LRG_IS_LIGHT_SET (self), LRG_LIGHT_BEAM_ROUND);
+
+    pl = light_at (self, light);
+    return pl != NULL ? pl->beam : LRG_LIGHT_BEAM_ROUND;
+}
+
 void
 lrg_light_set_set_directional_mode (LrgLightSet  *self,
                                     LrgLightMode  mode)
@@ -3308,4 +3671,250 @@ lrg_light_set_get_directional_mode (LrgLightSet *self)
     g_return_val_if_fail (LRG_IS_LIGHT_SET (self), LRG_LIGHT_MODE_REALTIME);
 
     return self->directional_mode;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Layered shading, light from the screen                                   */
+/* ------------------------------------------------------------------------ */
+
+GType
+lrg_light_shading_get_type (void)
+{
+    static gsize type_id = 0;
+
+    if (g_once_init_enter (&type_id))
+    {
+        static const GFlagsValue values[] = {
+            { LRG_LIGHT_SHADING_PLAIN, "LRG_LIGHT_SHADING_PLAIN", "plain" },
+            { LRG_LIGHT_SHADING_LAYERS, "LRG_LIGHT_SHADING_LAYERS", "layers" },
+            { LRG_LIGHT_SHADING_SPECULAR_AA, "LRG_LIGHT_SHADING_SPECULAR_AA", "specular-aa" },
+            { 0, NULL, NULL }
+        };
+        GType t = g_flags_register_static (g_intern_static_string ("LrgLightShading"), values);
+
+        g_once_init_leave (&type_id, t);
+    }
+    return (GType)type_id;
+}
+
+void
+lrg_light_set_set_shading (LrgLightSet     *self,
+                           LrgLightShading  shading)
+{
+    g_return_if_fail (LRG_IS_LIGHT_SET (self));
+
+    self->shading = shading;
+}
+
+LrgLightShading
+lrg_light_set_get_shading (LrgLightSet *self)
+{
+    g_return_val_if_fail (LRG_IS_LIGHT_SET (self), LRG_LIGHT_SHADING_PLAIN);
+
+    return self->shading;
+}
+
+GrlShader *
+lrg_light_set_get_glass_shader_private (LrgLightSet *self)
+{
+    /* one sampler more than the lit shader: on a driver without room glass
+     * is drawn solid */
+    if (!self->glass_tried && IsWindowReady () && lrg_light_set_has_all_units_private ())
+    {
+        g_autoptr(GError) error = NULL;
+        g_autofree gchar *fs = light_fs_with_lod (glass_fs);
+
+        self->glass_tried = TRUE;
+        self->glass = lrg_glsl_shader_new_from_memory (light_vs, fs, &error);
+        if (self->glass != NULL && (((Shader *)grl_shader_get_handle (self->glass))->id == 0
+                                    || ((Shader *)grl_shader_get_handle (self->glass))->id == rlGetShaderIdDefault ()))
+            g_clear_object (&self->glass);
+    }
+    return self->glass;
+}
+
+gboolean
+lrg_light_set_bind_glass_private (LrgLightSet  *self,
+                                  guint         texture,
+                                  const gfloat *view,
+                                  const gfloat *view_proj)
+{
+    static const gchar *const names[] = { "lrgGlassMap", "lrgGlassView", "lrgGlassProj" };
+    GrlShader *shader = lrg_light_set_get_glass_shader_private (self);
+    guint      id;
+    gint       unit;
+
+    if (shader == NULL)
+        return FALSE;
+    id = ((Shader *)grl_shader_get_handle (shader))->id;
+    if (view_proj == NULL)
+    {
+        rlEnableShader (id);
+        rlSetUniform (rlGetLocationUniform (id, names[1]), view, RL_SHADER_UNIFORM_VEC4, 1);
+        return TRUE;
+    }
+    if (!lrg_light_set_bind_shader (self, shader) || !lrg_light_set_hook_unit_usable (self->next_unit))
+        return FALSE;
+    unit = self->next_unit;
+    rlEnableShader (id);
+    rlActiveTextureSlot (unit);
+    rlEnableTexture (texture);
+    rlActiveTextureSlot (0);
+    rlSetUniform (rlGetLocationUniform (id, names[0]), &unit, RL_SHADER_UNIFORM_INT, 1);
+    rlSetUniform (rlGetLocationUniform (id, names[1]), view, RL_SHADER_UNIFORM_VEC4, 1);
+    rlSetUniformMatrix (rlGetLocationUniform (id, names[2]), to_raylib_matrix (view_proj));
+    return TRUE;
+}
+
+void
+lrg_light_set_set_screen_private (LrgLightSet          *self,
+                                  const LrgScreenLight *screen)
+{
+    self->screen = screen;
+}
+
+void
+lrg_light_set_set_wet_private (LrgLightSet          *self,
+                               const LrgWetSurface  *wet)
+{
+    self->wet = wet;
+}
+
+gboolean
+lrg_light_set_touches_private (LrgLightSet *self,
+                               gfloat       x0,
+                               gfloat       z0,
+                               gfloat       x1,
+                               gfloat       z1)
+{
+    guint i;
+
+    for (i = 0; i < self->lights->len; i++)
+    {
+        const PointLight *pl = &g_array_index (self->lights, PointLight, i);
+        const gdouble     x = pl->position[0] - self->origin[0];
+        const gdouble     z = pl->position[2] - self->origin[2];
+        const gdouble     dx = MAX (MAX (x0 - x, x - x1), 0.0);
+        const gdouble     dz = MAX (MAX (z0 - z, z - z1), 0.0);
+
+        if (pl->used && pl->enabled && dx * dx + dz * dz < (gdouble)pl->radius * pl->radius)
+            return TRUE;
+    }
+    for (i = 0; self->decals != NULL && i < lrg_decal_set_get_active_count (self->decals); i++)
+    {
+        LrgDecal *decal = lrg_decal_set_get_active_decal (self->decals, i);
+        gfloat    low[3];
+        gfloat    high[3];
+
+        lrg_decal_get_world_bounds (decal, low, high);
+        if (low[0] - self->origin[0] <= x1 && high[0] - self->origin[0] >= x0 &&
+            low[2] - self->origin[2] <= z1 && high[2] - self->origin[2] >= z0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* column-major floats as raylib's Matrix, by field name */
+static Matrix
+to_raylib_matrix (const gfloat *m)
+{
+    Matrix out;
+
+    out.m0 = m[0];   out.m1 = m[1];   out.m2 = m[2];   out.m3 = m[3];
+    out.m4 = m[4];   out.m5 = m[5];   out.m6 = m[6];   out.m7 = m[7];
+    out.m8 = m[8];   out.m9 = m[9];   out.m10 = m[10]; out.m11 = m[11];
+    out.m12 = m[12]; out.m13 = m[13]; out.m14 = m[14]; out.m15 = m[15];
+    return out;
+}
+
+/* the uniforms of LRG_SCREEN_GLSL in one program */
+typedef struct
+{
+    gint on;
+    gint aux;
+    gint indirect;
+    gint color;
+    gint view_proj;
+    gint prev_view_proj;
+    gint view;
+    gint trace;
+    gint rough;
+} ScreenLocations;
+
+static const ScreenLocations *
+screen_locations (guint shader_id)
+{
+    static GHashTable *cache = NULL;
+    ScreenLocations   *L;
+    gint               on;
+
+    if (cache == NULL)
+        cache = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
+    /* a program id may be reused by another program */
+    on = rlGetLocationUniform (shader_id, "lrgScreenOn");
+    L = g_hash_table_lookup (cache, GUINT_TO_POINTER (shader_id));
+    if (L != NULL && L->on == on && L->aux == rlGetLocationUniform (shader_id, "lrgScreenAux"))
+        return L;
+    L = g_new0 (ScreenLocations, 1);
+    L->on = on;
+    L->aux = rlGetLocationUniform (shader_id, "lrgScreenAux");
+    L->indirect = rlGetLocationUniform (shader_id, "lrgScreenIndirect");
+    L->color = rlGetLocationUniform (shader_id, "lrgScreenColor");
+    L->view_proj = rlGetLocationUniform (shader_id, "lrgScreenViewProj");
+    L->prev_view_proj = rlGetLocationUniform (shader_id, "lrgScreenPrevViewProj");
+    L->view = rlGetLocationUniform (shader_id, "lrgScreenView");
+    L->trace = rlGetLocationUniform (shader_id, "lrgScreenTrace");
+    L->rough = rlGetLocationUniform (shader_id, "lrgScreenRough");
+    g_hash_table_replace (cache, GUINT_TO_POINTER (shader_id), L);
+    return L;
+}
+
+/* A sampler on the next hook unit; FALSE (and unit 0, a sampler2D too)
+ * without a texture or a unit. */
+static gboolean
+screen_sampler (gint   loc,
+                guint  texture,
+                gint  *next)
+{
+    gint unit = 0;
+
+    if (loc < 0)
+        return FALSE;
+    if (texture != 0 && lrg_light_set_hook_unit_usable (*next))
+    {
+        unit = (*next)++;
+        rlActiveTextureSlot (unit);
+        rlEnableTexture (texture);
+        rlActiveTextureSlot (0);
+    }
+    rlSetUniform (loc, &unit, RL_SHADER_UNIFORM_INT, 1);
+    return unit != 0;
+}
+
+void
+lrg_screen_light_bind_private (const LrgScreenLight *screen,
+                               guint                 shader_id,
+                               gint                 *texture_unit)
+{
+    const ScreenLocations *L = screen_locations (shader_id);
+    gint                   parts = (screen != NULL) ? (gint)screen->parts : 0;
+
+    if (L->on < 0)
+        return;
+    rlEnableShader (shader_id);
+    /* everything asks the first texture whether it is the same surface */
+    if (!screen_sampler (L->aux, parts != 0 ? screen->aux_texture : 0, texture_unit))
+        parts = 0;
+    if (!screen_sampler (L->indirect, (parts & LRG_SCREEN_LIGHT_INDIRECT) ? screen->indirect_texture : 0, texture_unit))
+        parts &= ~LRG_SCREEN_LIGHT_INDIRECT;
+    if (!screen_sampler (L->color, (parts & LRG_SCREEN_LIGHT_REFLECTIONS) ? screen->color_texture : 0, texture_unit))
+        parts &= ~LRG_SCREEN_LIGHT_REFLECTIONS;
+    rlSetUniform (L->on, &parts, RL_SHADER_UNIFORM_INT, 1);
+    if (parts == 0)
+        return;
+    rlSetUniformMatrix (L->view_proj, to_raylib_matrix (screen->view_proj));
+    rlSetUniformMatrix (L->prev_view_proj, to_raylib_matrix (screen->prev_view_proj));
+    rlSetUniform (L->view, screen->view, RL_SHADER_UNIFORM_VEC4, 1);
+    rlSetUniform (L->trace, screen->trace, RL_SHADER_UNIFORM_VEC4, 1);
+    rlSetUniform (L->rough, screen->rough, RL_SHADER_UNIFORM_VEC4, 1);
 }

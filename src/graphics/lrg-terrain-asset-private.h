@@ -339,4 +339,38 @@ void      _lrg_foliage_collect_render (LrgFoliage      *self,
                                        gint             layer_override,
                                        gfloat           time);
 
+/* Scatters what is dirty on @terrain (nullable), as drawing would, and
+ * takes the terrain's directory for relative paths when it has none. */
+G_GNUC_INTERNAL
+void      _lrg_foliage_refresh (LrgFoliage      *self,
+                                LrgTerrainAsset *terrain);
+
+/* The plants (not the grass) of a render item of foliage nearer than
+ * @distance to the eye, about the nearest @most of them when there are more, for tracing rays: the mesh (a raylib Mesh, borrowed),
+ * its GL texture (0: none), its tint and where each stands.  FALSE when @item
+ * is no foliage. */
+typedef void (*LrgFoliagePlantFunc) (gconstpointer  mesh,
+                                     guint          texture,
+                                     const gfloat  *color,
+                                     const gfloat  *world,
+                                     gpointer       data);
+G_GNUC_INTERNAL
+gboolean  _lrg_foliage_foreach_plant (const LrgRenderItem *item,
+                                      gpointer             renderer,
+                                      gfloat               distance,
+                                      guint                most,
+                                      LrgFoliagePlantFunc  func,
+                                      gpointer             data);
+
+/* The path of a mesh or texture reference of a layer (nullable). */
+G_GNUC_INTERNAL
+gchar    *_lrg_foliage_resolve (LrgFoliage  *self,
+                                const gchar *ref);
+
+/* The time the wind of these components has reached. */
+G_GNUC_INTERNAL
+gfloat    _lrg_terrain_component_get_time (LrgComponent *component);
+G_GNUC_INTERNAL
+gfloat    _lrg_foliage_component_get_time (LrgComponent *component);
+
 G_END_DECLS

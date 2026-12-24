@@ -472,6 +472,15 @@ typedef struct _LrgRendererClass  LrgRendererClass;
 /* LrgImageCanvas is a final type - no Class forward declaration needed */
 typedef struct _LrgImageCanvas    LrgImageCanvas;
 
+/* Pixel art: final types and boxed values */
+typedef struct _LrgPalette         LrgPalette;
+typedef struct _LrgPixelPainter    LrgPixelPainter;
+typedef struct _LrgPixelAnimation  LrgPixelAnimation;
+typedef struct _LrgTileGenerator   LrgTileGenerator;
+typedef struct _LrgPixelSelection  LrgPixelSelection;
+typedef struct _LrgPixelGrid       LrgPixelGrid;
+typedef struct _LrgPixelSliceKey   LrgPixelSliceKey;
+
 /* LrgHdrCanvas is a final type - no Class forward declaration needed */
 typedef struct _LrgHdrCanvas      LrgHdrCanvas;
 
@@ -554,9 +563,35 @@ typedef struct _LrgPortalSystem  LrgPortalSystem;
 
 /* Boxed type - no class typedef */
 typedef struct _LrgMeshData  LrgMeshData;
+typedef struct _LrgMeshPoint LrgMeshPoint;
 
 /* Final types - no class typedef needed */
 typedef struct _LrgSceneObject    LrgSceneObject;
+typedef struct _LrgMeshSurface    LrgMeshSurface;
+typedef struct _LrgSdfMesher      LrgSdfMesher;
+typedef struct _LrgSdfShape       LrgSdfShape;
+typedef struct _LrgMeshField      LrgMeshField;
+typedef struct _LrgMeshProfile    LrgMeshProfile;
+typedef struct _LrgMeshPath       LrgMeshPath;
+typedef struct _LrgMeshSculpt     LrgMeshSculpt;
+typedef struct _LrgSculptSettings LrgSculptSettings;
+typedef struct _LrgSculptStroke   LrgSculptStroke;
+typedef struct _LrgMeshRecipe     LrgMeshRecipe;
+typedef struct _LrgMeshMultires   LrgMeshMultires;
+typedef struct _LrgGltfWriter     LrgGltfWriter;
+typedef struct _LrgMeshPainter    LrgMeshPainter;
+typedef struct _LrgMeshBaker      LrgMeshBaker;
+typedef struct _LrgAutoRig        LrgAutoRig;
+typedef struct _LrgGroomShape     LrgGroomShape;
+typedef struct _LrgInstanceSet    LrgInstanceSet;
+typedef struct _LrgScatter        LrgScatter;
+typedef struct _LrgFeather        LrgFeather;
+typedef struct _LrgFeatherRow     LrgFeatherRow;
+typedef struct _LrgGroomGuide     LrgGroomGuide;
+typedef struct _LrgGroomLayer     LrgGroomLayer;
+typedef struct _LrgGroomCoat      LrgGroomCoat;
+typedef struct _LrgGroom          LrgGroom;
+typedef struct _LrgGroomComponent LrgGroomComponent;
 typedef struct _LrgSceneEntity    LrgSceneEntity;
 typedef struct _LrgScene          LrgScene;
 typedef struct _LrgMaterial3D     LrgMaterial3D;
@@ -1641,5 +1676,42 @@ typedef struct _LrgMmoDestructionReplicator LrgMmoDestructionReplicator;
 typedef struct _LrgMmoDestructionReplica    LrgMmoDestructionReplica;
 typedef struct _LrgDebrisManager            LrgDebrisManager;
 typedef struct _LrgDestructionEffects       LrgDestructionEffects;
+
+/* How good a frame of LrgWorld3DRenderer looks */
+typedef struct _LrgRenderQuality            LrgRenderQuality;
+
+/* Cinematics */
+typedef struct _LrgPhysicalCamera           LrgPhysicalCamera;
+typedef struct _LrgCameraShot               LrgCameraShot;
+typedef struct _LrgCameraPath               LrgCameraPath;
+typedef struct _LrgCameraRig                LrgCameraRig;
+typedef struct _LrgCameraRigClass           LrgCameraRigClass;
+typedef struct _LrgDollyRig                 LrgDollyRig;
+typedef struct _LrgCraneRig                 LrgCraneRig;
+typedef struct _LrgOrbitRig                 LrgOrbitRig;
+typedef struct _LrgFramingRig               LrgFramingRig;
+typedef struct _LrgFocusRig                 LrgFocusRig;
+typedef struct _LrgDollyZoomRig             LrgDollyZoomRig;
+typedef struct _LrgHandheldRig              LrgHandheldRig;
+typedef struct _LrgFrameSample              LrgFrameSample;
+typedef struct _LrgFrameRenderer            LrgFrameRenderer;
+typedef struct _LrgFrameRendererInterface   LrgFrameRendererInterface;
+typedef struct _LrgWorld3DFrameRenderer     LrgWorld3DFrameRenderer;
+typedef struct _LrgPathTracerFrameRenderer  LrgPathTracerFrameRenderer;
+typedef struct _LrgCinematicRenderer        LrgCinematicRenderer;
+/* Asset generation */
+typedef struct _LrgAssetLimits              LrgAssetLimits;
+typedef struct _LrgAssetProgress            LrgAssetProgress;
+typedef struct _LrgAssetCleanup             LrgAssetCleanup;
+typedef struct _LrgAssetRequest             LrgAssetRequest;
+typedef struct _LrgGeneratedAsset           LrgGeneratedAsset;
+typedef struct _LrgAssetGenerator           LrgAssetGenerator;
+typedef struct _LrgAssetGeneratorInterface  LrgAssetGeneratorInterface;
+typedef struct _LrgMockAssetGenerator       LrgMockAssetGenerator;
+typedef struct _LrgHttpAssetGenerator       LrgHttpAssetGenerator;
+typedef struct _LrgAiAssetGenerator         LrgAiAssetGenerator;
+typedef struct _LrgCutscene                 LrgCutscene;
+typedef struct _LrgCutsceneDirector         LrgCutsceneDirector;
+typedef struct _LrgCutsceneComponent        LrgCutsceneComponent;
 
 G_END_DECLS

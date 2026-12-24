@@ -1,0 +1,15 @@
+# dusk.backdrop.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The same evening after sunset.
+sky: cloudy
+scenery: meadow
+time-of-day: 20.3
+sun-heading: 224.0
+seed: 11
+haze: 0.35
+stars: 0
+image-width: 2048
+light: Sun

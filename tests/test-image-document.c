@@ -194,6 +194,65 @@ test_undo_redo (void)
     g_assert_false (lrg_image_document_redo (doc)); /* nothing left */
 }
 
+/* a step belongs to its layer, not to the layer's place */
+static void
+test_undo_layers (void)
+{
+    g_autoptr(LrgImageDocument) doc = lrg_image_document_new (2, 2);
+    guint top = lrg_image_document_add_layer (doc, "top");
+
+    lrg_image_document_push_undo (doc);
+    lrg_image_document_fill_active (doc, &BLUE);
+    lrg_image_document_set_active_index (doc, 0);
+    lrg_image_document_push_undo (doc);
+    lrg_image_document_fill_active (doc, &RED);
+
+    /* reordered: the bottom layer's step still clears the bottom layer */
+    g_assert_true (lrg_image_document_move_layer (doc, 0, top));
+    g_assert_true (lrg_image_document_undo (doc));
+    g_assert_cmpuint (lrg_image_document_get_active_index (doc), ==, 1);
+    assert_pixel (doc, 0, 0, 0, 0, 255, 255, 0);
+
+    /* removed: its steps are gone, and the other layer is not touched */
+    g_assert_true (lrg_image_document_remove_layer (doc, 0));
+    lrg_image_document_fill_active (doc, &RED);
+    g_assert_false (lrg_image_document_undo (doc));
+    assert_pixel (doc, 0, 0, 255, 0, 0, 255, 0);
+}
+
+static void
+test_blend_over_clear (void)
+{
+    g_autoptr(LrgImageDocument) doc = lrg_image_document_new (2, 1);
+    GrlColor half_red = { 255, 0, 0, 128 };
+    GrlColor tan = { 200, 100, 50, 255 };
+    LrgImageLayer *layer;
+    guint8 *px;
+    guint top;
+
+    px = grl_image_get_pixels (lrg_image_layer_get_image (lrg_image_document_get_layer (doc, 0)),
+                               NULL);
+    memcpy (px + 4, &half_red, 4);
+    top = lrg_image_document_add_layer (doc, "shade");
+    layer = lrg_image_document_get_layer (doc, top);
+    lrg_image_document_fill_active (doc, &tan);
+    lrg_image_layer_set_blend_mode (layer, GRL_IMAGE_BLEND_MULTIPLY);
+
+    /* the default is as it always was: alpha stays */
+    g_assert_false (lrg_image_document_get_blend_over_clear (doc));
+    assert_pixel (doc, 0, 0, 0, 0, 0, 0, 0);
+    assert_pixel (doc, 1, 0, 200, 0, 0, 128, 0);
+
+    lrg_image_document_set_blend_over_clear (doc, TRUE);
+    assert_pixel (doc, 0, 0, 200, 100, 50, 255, 0);
+    /* half multiplied with the red, half the layer itself */
+    assert_pixel (doc, 1, 0, 200, 50, 25, 255, 0);
+    lrg_image_layer_set_opacity (layer, 0.0f);
+    lrg_image_document_mark_dirty (doc);
+    assert_pixel (doc, 0, 0, 0, 0, 0, 0, 0);
+    assert_pixel (doc, 1, 0, 255, 0, 0, 128, 0);
+}
+
 static void
 test_get_pixel_bounds (void)
 {
@@ -204,6 +263,36 @@ test_get_pixel_bounds (void)
     g_assert_false (lrg_image_document_get_pixel (doc, 4, 0, &c));
     g_assert_false (lrg_image_document_get_pixel (doc, 0, 4, &c));
     g_assert_true (lrg_image_document_get_pixel (doc, 0, 0, &c));
+}
+
+static void
+test_undo_limit (void)
+{
+    g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 4);
+    guint i;
+
+    g_assert_cmpuint (lrg_image_document_get_undo_limit (doc), ==, 64);
+    for (i = 0; i < 70; i++)
+        lrg_image_document_push_undo (doc);
+    for (i = 0; lrg_image_document_undo (doc); i++)
+        ;
+    g_assert_cmpuint (i, ==, 64);
+
+    /* a lower one drops the oldest at once, on both sides */
+    lrg_image_document_set_undo_limit (doc, 3);
+    for (i = 0; lrg_image_document_redo (doc); i++)
+        ;
+    g_assert_cmpuint (i, ==, 3);
+    for (i = 0; i < 9; i++)
+        lrg_image_document_push_undo (doc);
+    for (i = 0; lrg_image_document_undo (doc); i++)
+        ;
+    g_assert_cmpuint (i, ==, 3);
+
+    lrg_image_document_set_undo_limit (doc, 0);
+    lrg_image_document_push_undo (doc);
+    g_assert_false (lrg_image_document_can_undo (doc));
+    g_assert_false (lrg_image_document_can_redo (doc));
 }
 
 static void
@@ -236,6 +325,34 @@ test_export_roundtrip (void)
     g_rmdir (dir);
 }
 
+/* what can be undone is what undo would do */
+static void
+test_undo_of_removed_layer (void)
+{
+    g_autoptr(LrgImageDocument) doc = lrg_image_document_new (2, 2);
+    guint top = lrg_image_document_add_layer (doc, "top");
+
+    lrg_image_document_push_undo (doc);
+    lrg_image_document_fill_active (doc, &BLUE);
+    g_assert_true (lrg_image_document_can_undo (doc));
+    g_assert_true (lrg_image_document_remove_layer (doc, top));
+    g_assert_false (lrg_image_document_can_undo (doc));
+    g_assert_false (lrg_image_document_undo (doc));
+
+    /* the same for redo, and steps of other layers still count */
+    lrg_image_document_push_undo (doc);
+    lrg_image_document_fill_active (doc, &RED);
+    top = lrg_image_document_add_layer (doc, "top");
+    lrg_image_document_push_undo (doc);
+    g_assert_true (lrg_image_document_undo (doc));
+    g_assert_true (lrg_image_document_can_redo (doc));
+    g_assert_true (lrg_image_document_remove_layer (doc, top));
+    g_assert_false (lrg_image_document_can_redo (doc));
+    g_assert_true (lrg_image_document_can_undo (doc));
+    g_assert_true (lrg_image_document_undo (doc));
+    assert_pixel (doc, 0, 0, 0, 0, 0, 0, 0);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -251,8 +368,12 @@ main (int argc, char *argv[])
     g_test_add_func ("/imagedoc/visibility", test_visibility);
     g_test_add_func ("/imagedoc/offset", test_offset);
     g_test_add_func ("/imagedoc/undo-redo", test_undo_redo);
+    g_test_add_func ("/imagedoc/undo-limit", test_undo_limit);
+    g_test_add_func ("/imagedoc/undo-layers", test_undo_layers);
+    g_test_add_func ("/imagedoc/blend-over-clear", test_blend_over_clear);
     g_test_add_func ("/imagedoc/get-pixel-bounds", test_get_pixel_bounds);
     g_test_add_func ("/imagedoc/export-roundtrip", test_export_roundtrip);
+    g_test_add_func ("/image-document/undo-of-removed-layer", test_undo_of_removed_layer);
 
     return g_test_run ();
 }

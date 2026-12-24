@@ -1,0 +1,11 @@
+# letters.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Cream paint.
+version: 1
+name: letters
+base_color: [0.8, 0.74, 0.58, 1.0]
+metallic: 0
+roughness: 0.55

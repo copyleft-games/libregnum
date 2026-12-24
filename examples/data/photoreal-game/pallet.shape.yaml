@@ -1,0 +1,29 @@
+# pallet.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A pallet.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [1.2, 0.022, 0.095], location: [0, 0.133, -0.36]}
+    - {type: box, size: [1.2, 0.022, 0.095], location: [0, 0.133, -0.24]}
+    - {type: box, size: [1.2, 0.022, 0.095], location: [0, 0.133, -0.12]}
+    - {type: box, size: [1.2, 0.022, 0.095], location: [0, 0.133, 0]}
+    - {type: box, size: [1.2, 0.022, 0.095], location: [0, 0.133, 0.12]}
+    - {type: box, size: [1.2, 0.022, 0.095], location: [0, 0.133, 0.24]}
+    - {type: box, size: [1.2, 0.022, 0.095], location: [0, 0.133, 0.36]}
+    - {type: box, size: [0.14, 0.08, 0.1], location: [-0.52, 0.082, -0.35]}
+    - {type: box, size: [0.14, 0.08, 0.1], location: [0, 0.082, -0.35]}
+    - {type: box, size: [0.14, 0.08, 0.1], location: [0.52, 0.082, -0.35]}
+    - {type: box, size: [1.2, 0.022, 0.1], location: [0, 0.031, -0.35]}
+    - {type: box, size: [0.14, 0.08, 0.1], location: [-0.52, 0.082, 0]}
+    - {type: box, size: [0.14, 0.08, 0.1], location: [0, 0.082, 0]}
+    - {type: box, size: [0.14, 0.08, 0.1], location: [0.52, 0.082, 0]}
+    - {type: box, size: [1.2, 0.022, 0.1], location: [0, 0.031, 0]}
+    - {type: box, size: [0.14, 0.08, 0.1], location: [-0.52, 0.082, 0.35]}
+    - {type: box, size: [0.14, 0.08, 0.1], location: [0, 0.082, 0.35]}
+    - {type: box, size: [0.14, 0.08, 0.1], location: [0.52, 0.082, 0.35]}
+    - {type: box, size: [1.2, 0.022, 0.1], location: [0, 0.031, 0.35]}

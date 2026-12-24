@@ -14,7 +14,7 @@
 
 #include <math.h>
 
-#include "lrg-noise.h"
+#include "lrg-noise-private.h"
 #include "../graphics/lrg-hash-noise-private.h"
 
 /*
@@ -170,15 +170,13 @@ corner2 (guint32 seed,
 	return t * t * (g[0] * x + g[1] * y);
 }
 
-gfloat
-lrg_noise_simplex2 (gfloat  x,
-                    gfloat  y,
-                    guint32 seed)
+static gdouble
+simplex2 (gdouble xd,
+          gdouble yd,
+          guint32 seed)
 {
 	const gdouble f2 = 0.36602540378443865;	/* (sqrt 3 - 1) / 2 */
 	const gdouble g2 = 0.21132486540518713;	/* (3 - sqrt 3) / 6 */
-	gdouble xd;
-	gdouble yd;
 	gdouble s;
 	gdouble t;
 	gdouble x0;
@@ -189,10 +187,8 @@ lrg_noise_simplex2 (gfloat  x,
 	gint j1;
 	gdouble n;
 
-	if (!coord_ok (x) || !coord_ok (y))
-		return 0.0f;
-	xd = (gdouble)x;
-	yd = (gdouble)y;
+	if (!coord_ok (xd) || !coord_ok (yd))
+		return 0.0;
 
 	/* skew into the simplex lattice to find the cell */
 	s = (xd + yd) * f2;
@@ -212,7 +208,15 @@ lrg_noise_simplex2 (gfloat  x,
 	n = corner2 (seed, i, j, x0, y0);
 	n += corner2 (seed, i + i1, j + j1, x0 - i1 + g2, y0 - j1 + g2);
 	n += corner2 (seed, i + 1, j + 1, x0 - 1.0 + 2.0 * g2, y0 - 1.0 + 2.0 * g2);
-	return clamp_unit (SIMPLEX2_SCALE * n);
+	return SIMPLEX2_SCALE * n;
+}
+
+gfloat
+lrg_noise_simplex2 (gfloat  x,
+                    gfloat  y,
+                    guint32 seed)
+{
+	return clamp_unit (simplex2 ((gdouble)x, (gdouble)y, seed));
 }
 
 /* one simplex corner's contribution in 3D */
@@ -237,17 +241,14 @@ corner3 (guint32 seed,
 	return t * t * (g[0] * x + g[1] * y + g[2] * z);
 }
 
-gfloat
-lrg_noise_simplex3 (gfloat  x,
-                    gfloat  y,
-                    gfloat  z,
-                    guint32 seed)
+static gdouble
+simplex3 (gdouble xd,
+          gdouble yd,
+          gdouble zd,
+          guint32 seed)
 {
 	const gdouble f3 = 1.0 / 3.0;
 	const gdouble g3 = 1.0 / 6.0;
-	gdouble xd;
-	gdouble yd;
-	gdouble zd;
 	gdouble s;
 	gdouble t;
 	gdouble x0;
@@ -260,11 +261,8 @@ lrg_noise_simplex3 (gfloat  x,
 	gint i2, j2, k2;
 	gdouble n;
 
-	if (!coord_ok (x) || !coord_ok (y) || !coord_ok (z))
-		return 0.0f;
-	xd = (gdouble)x;
-	yd = (gdouble)y;
-	zd = (gdouble)z;
+	if (!coord_ok (xd) || !coord_ok (yd) || !coord_ok (zd))
+		return 0.0;
 
 	/* skew to find the cell, unskew to get the local position */
 	s = (xd + yd + zd) * f3;
@@ -304,7 +302,16 @@ lrg_noise_simplex3 (gfloat  x,
 	              x0 - i2 + 2.0 * g3, y0 - j2 + 2.0 * g3, z0 - k2 + 2.0 * g3);
 	n += corner3 (seed, i + 1, j + 1, k + 1,
 	              x0 - 1.0 + 3.0 * g3, y0 - 1.0 + 3.0 * g3, z0 - 1.0 + 3.0 * g3);
-	return clamp_unit (SIMPLEX3_SCALE * n);
+	return SIMPLEX3_SCALE * n;
+}
+
+gfloat
+lrg_noise_simplex3 (gfloat  x,
+                    gfloat  y,
+                    gfloat  z,
+                    guint32 seed)
+{
+	return clamp_unit (simplex3 ((gdouble)x, (gdouble)y, (gdouble)z, seed));
 }
 
 /* ==========================================================================
@@ -352,10 +359,14 @@ octave_setup (guint32  seed,
 
 /*
  * fbm:
- * Shared octave loop; @dims selects 2D or 3D simplex noise.
+ * Shared octave loop; @dims selects 2D or 3D simplex noise.  In doubles
+ * throughout: with an offset of up to 4096 a float would step by 0.0005,
+ * which shows as stairs in fine textures and in slopes.  @rounded does that
+ * all the same (lrg-noise-private.h).
  */
 static gfloat
 fbm (gint     dims,
+     gboolean rounded,
      gdouble  x,
      gdouble  y,
      gdouble  z,
@@ -396,13 +407,16 @@ fbm (gint     dims,
 			gdouble n;
 
 			s = octave_setup (seed, i, off);
-			if (dims == 2)
-				n = lrg_noise_simplex2 ((gfloat)(x * freq + off[0]),
-				                        (gfloat)(y * freq + off[1]), s);
+			if (rounded)
+				n = dims == 2 ? lrg_noise_simplex2 ((gfloat)(x * freq + off[0]),
+				                                    (gfloat)(y * freq + off[1]), s)
+				              : lrg_noise_simplex3 ((gfloat)(x * freq + off[0]),
+				                                    (gfloat)(y * freq + off[1]),
+				                                    (gfloat)(z * freq + off[2]), s);
+			else if (dims == 2)
+				n = simplex2 (x * freq + off[0], y * freq + off[1], s);
 			else
-				n = lrg_noise_simplex3 ((gfloat)(x * freq + off[0]),
-				                        (gfloat)(y * freq + off[1]),
-				                        (gfloat)(z * freq + off[2]), s);
+				n = simplex3 (x * freq + off[0], y * freq + off[1], z * freq + off[2], s);
 			sum += amp * w * n;
 		}
 		else if (lacunarity > 1.0)
@@ -436,7 +450,7 @@ lrg_noise_fbm2 (gfloat  x,
                 gfloat  footprint,
                 guint32 seed)
 {
-	return fbm (2, x, y, 0.0, octaves, lacunarity, gain, footprint, seed);
+	return fbm (2, FALSE, x, y, 0.0, octaves, lacunarity, gain, footprint, seed);
 }
 
 gfloat
@@ -449,5 +463,30 @@ lrg_noise_fbm3 (gfloat  x,
                 gfloat  footprint,
                 guint32 seed)
 {
-	return fbm (3, x, y, z, octaves, lacunarity, gain, footprint, seed);
+	return fbm (3, FALSE, x, y, z, octaves, lacunarity, gain, footprint, seed);
+}
+
+gfloat
+_lrg_noise_fbm2_rounded (gfloat  x,
+                         gfloat  y,
+                         gint    octaves,
+                         gfloat  lacunarity,
+                         gfloat  gain,
+                         gfloat  footprint,
+                         guint32 seed)
+{
+	return fbm (2, TRUE, x, y, 0.0, octaves, lacunarity, gain, footprint, seed);
+}
+
+gfloat
+_lrg_noise_fbm3_rounded (gfloat  x,
+                         gfloat  y,
+                         gfloat  z,
+                         gint    octaves,
+                         gfloat  lacunarity,
+                         gfloat  gain,
+                         gfloat  footprint,
+                         guint32 seed)
+{
+	return fbm (3, TRUE, x, y, z, octaves, lacunarity, gain, footprint, seed);
 }

@@ -29,11 +29,13 @@
 #define LIBREGNUM_COMPILATION
 #endif
 #include "graphics/lrg-skinned-mesh.h"
+#include "graphics/lrg-skinned-mesh-private.h"
 #include "animation/lrg-skeleton.h"
 #include "animation/lrg-bone.h"
 #include "animation/lrg-bone-pose.h"
 #include "core/lrg-prewarm.h"
 #include "graphics/lrg-glsl-private.h"
+#include "graphics/lrg-skinned-mesh-private.h"
 
 /* raylib binds up to MAX_MATERIAL_MAPS (12) maps; keep headroom. */
 #define SKIN_MATERIAL_MAPS (16)
@@ -1147,6 +1149,19 @@ lrg_skinned_mesh_unload (LrgSkinnedMesh *self)
     self->loc_shader_id = 0;
 }
 
+gboolean
+_lrg_skinned_mesh_get_raylib (LrgSkinnedMesh *self,
+                              Mesh           *out)
+{
+    g_return_val_if_fail (LRG_IS_SKINNED_MESH (self), FALSE);
+
+    if (!self->uploaded)
+        return FALSE;
+    *out = self->mesh;
+    out->indices = self->indices;
+    return TRUE;
+}
+
 void
 lrg_skinned_mesh_draw (LrgSkinnedMesh  *self,
                        const GrlMatrix *transform)
@@ -1567,4 +1582,22 @@ lrg_morph_targets_apply (LrgMorphTargets *self,
             }
         }
     }
+}
+
+void
+_lrg_skinned_mesh_get_surface (LrgSkinnedMesh        *self,
+                               LrgSkinnedMeshSurface *out)
+{
+    out->texcoords = self->texcoords;
+    out->colors = self->colors;
+    out->indices = self->indices;
+    out->n_indices = self->n_indices;
+    out->has_normals = self->normals != NULL;
+    out->tint[0] = self->tint.r;
+    out->tint[1] = self->tint.g;
+    out->tint[2] = self->tint.b;
+    out->tint[3] = self->tint.a;
+    out->alpha_cutoff = self->alpha_cutoff;
+    out->texture = self->texture;
+    out->material = self->material;
 }

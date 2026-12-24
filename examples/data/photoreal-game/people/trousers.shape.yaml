@@ -1,0 +1,33 @@
+# trousers.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+shape:
+  type: subtract
+  smooth: 0.003
+  color: [0.16, 0.17, 0.20]
+  children:
+    - type: union
+      smooth: 0.030
+      children:
+        - {type: ellipsoid, name: seat, radii: [0.080, 0.095, 0.124], location: [0.008, 0.945, 0]}
+        - type: mirror
+          axis: z
+          smooth: 0.015
+          children:
+            - type: union
+              smooth: 0.022
+              children:
+                - {type: round-cone, name: thigh, from: [0.010, 0.840, 0.086], to: [0.000, 0.520, 0.100], radius: 0.068, radius2: 0.071}
+                - {type: round-cone, name: shin, from: [0.000, 0.520, 0.100], to: [-0.022, 0.130, 0.103], radius: 0.070, radius2: 0.066}
+                - {type: torus, name: knee 1, radius: 0.052, radius2: 0.021, location: [-0.004, 0.545, 0.100], rotation: [0.10, 0, 0.24]}
+                - {type: torus, name: knee 2, radius: 0.050, radius2: 0.021, location: [-0.006, 0.488, 0.100], rotation: [-0.10, 0, -0.26]}
+                - {type: torus, name: break 1, radius: 0.050, radius2: 0.018, location: [-0.018, 0.205, 0.103], rotation: [0.14, 0, 0.20]}
+                - {type: torus, name: break 2, radius: 0.052, radius2: 0.017, location: [-0.020, 0.152, 0.103], rotation: [-0.12, 0, -0.16]}
+    - {type: box, name: hems, size: [0.5, 0.10, 0.6], location: [0, 0.055, 0], rotation: [0, 0, -0.06]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: cylinder, name: inside, radius: 0.056, height: 0.14, location: [-0.022, 0.110, 0.103]}

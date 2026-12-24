@@ -153,6 +153,15 @@ Names are kebab-case: the type's C prefix without =lrg_= (=lrg_point_light2d= be
 |                        | lod                         | LrgLodComponent               |
 |                        | reflection-probe            | LrgReflectionProbeComponent   |
 |                        | sequence                    | LrgSequenceComponent          |
+|                        | physical-camera             | LrgPhysicalCamera             |
+|                        | dolly-rig                   | LrgDollyRig                   |
+|                        | crane-rig                   | LrgCraneRig                   |
+|                        | orbit-rig                   | LrgOrbitRig                   |
+|                        | framing-rig                 | LrgFramingRig                 |
+|                        | focus-rig                   | LrgFocusRig                   |
+|                        | dolly-zoom-rig              | LrgDollyZoomRig               |
+|                        | handheld-rig                | LrgHandheldRig                |
+|                        | cutscene                    | LrgCutsceneComponent          |
 |                        | rigid-body3d                | LrgRigidBodyComponent         |
 |                        | collider3d                  | LrgColliderComponent3D        |
 |                        | joint3d                     | LrgJointComponent             |

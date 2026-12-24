@@ -1,0 +1,9 @@
+# hat.mesh.yaml - examples/data/studio-duck/studio-duck.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: hat.shape.yaml
+texture: hat.texture.yaml
+cell-size: 0.005
+# fibres, ribs and growth lines are real relief
+displace: 1

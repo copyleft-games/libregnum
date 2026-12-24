@@ -42,7 +42,7 @@ The same functions are available to your own shaders through =lrg_light_set_get_
 :END:
 Everything you author is in display (sRGB) space: textures, =GrlColor= light colours, material base colours, emission colours.  The shader converts them to linear light with a 2.2 gamma (=lrg_to_linear()=), does all lighting in linear space and converts back (=lrg_to_display()=) before the overlay, air and fog, which stay in display space as before 0.9.0.  For an HDR pipeline that tonemaps in a post stack, =lrg_light_set_set_output_linear (lights, TRUE)= makes the shader write linear colour instead.
 
-Light colours are multiplied by their intensity in display space before linearizing, so intensity is a perceptual multiplier (2 is about 4.6 times the linear energy), not lux or lumen.  The falloff of point and spot lights, =(1 - distance / radius)^2=, is a display-space factor too: one light alone looks exactly as it did before 0.9.0, and CPU-lit billboards (=lrg_light_set_sample()=) match the geometry.
+Light colours are multiplied by their intensity in display space before linearizing, so intensity is a perceptual multiplier (2 is about 4.6 times the linear energy), not lux or lumen. A directional light is cut off at white (intensity 1) unless the =hdr-lighting= of an [[file:../modules/world3d/render-quality.org][LrgRenderQuality]] is on or the light set got it through =lrg_light_set_set_directional_rgb()=; then it is as bright as in =LrgPathTracer= (a matt plane agrees within 4 %).  The falloff of point and spot lights, =(1 - distance / radius)^2=, is a display-space factor too: one light alone looks exactly as it did before 0.9.0, and CPU-lit billboards (=lrg_light_set_sample()=) match the geometry.
 
 ** Materials
 :PROPERTIES:
@@ -82,6 +82,25 @@ For each light the shader evaluates a Cook-Torrance BRDF:
 - Lambert diffuse weighted by (1 - F)(1 - metallic): metals have no diffuse, their colour is in F0.
 
 Pi is folded in, so a white light on a white rough dielectric facing it reflects about 1, as the pre-0.9 Lambert shader did.  =lrg_light_set_brdf()= is the same term on the CPU.
+
+*** Layers
+:PROPERTIES:
+:CUSTOM_ID: layers
+:END:
+With =lrg_light_set_set_shading (lights, LRG_LIGHT_SHADING_LAYERS)=, or the =layered-materials= of an [[file:../modules/world3d/render-quality.org][LrgRenderQuality]] (from =medium= on), the shader also draws what [[file:../modules/lighting/path-tracer.org][LrgPathTracer]] reads from a material, in the same stack: the coat over the sheen over the glossy layer over the matt base, each taking its share of the light. Materials without layers cost and look the same.
+
+| Property | What it does |
+|----------+--------------|
+| =clearcoat=, =clearcoat_roughness= | a varnish along the mesh normal, with its own highlight and reflections |
+| =sheen=, =sheen_color=, =sheen_roughness= | the light rim of cloth and down |
+| =ior= | how much light the surface reflects when seen straight on, for water, gems, skin |
+| =anisotropy=, =anisotropy_rotation= | stretches the highlight along (above 0) or across (below 0) the direction the texture's u grows in: brushed metal, hair, satin. The direction comes from the texture coordinates of each triangle, so coarse meshes show their facets |
+| =subsurface=, =subsurface_color=, =subsurface_radius= | thick bodies light enters and leaves elsewhere: skin, wax, marble. The shaded side softens in the subsurface colour, and the sun shines through what is thinner than a few radii; the shadow map tells how thin. Lamps only get the softening |
+| =hair= | strands along u, as on the cards of a [[file:../modules/groom/index.org][groom]]: a white highlight towards the root, a second one in the colour of the hair towards the tip, light from behind comes through. In real time with layered shading; the path tracer does not know it |
+
+=LrgPathTracer= draws all of them; subsurface scattering it follows through the body, where the shader only estimates it. Sums over a ball agree with it within 12 % for the coat, the sheen and the index of refraction (=tests/test-render-quality.c=); rough metal is up to a quarter darker in real time, brushed or not. For leaves and paper use =translucency=, which wins over the layers.
+
+=LRG_LIGHT_SHADING_SPECULAR_AA= (=specular-antialiasing=) roughens a highlight where the normal turns within a pixel, so that small shiny things do not sparkle.
 
 *** Lights
 :PROPERTIES:
@@ -138,6 +157,8 @@ for (pass = 0; pass < lrg_shadow_renderer_get_pass_count (shadows); pass++)
     lrg_shadow_renderer_end_pass (shadows);
 }
 #+end_src
+
+=lrg_shadow_renderer_set_sun_softness (shadows, angle, widest, taps)= replaces the fixed filter of the sun's shadow with one that is sharp at the contact and widens with the distance to the caster, for a sun seen under =angle= degrees.
 
 *** Indirect light
 :PROPERTIES:

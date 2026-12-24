@@ -527,4 +527,30 @@ gboolean                lrg_animation_clip_sample_weights   (LrgAnimationClip *s
                                                              gfloat            time,
                                                              gfloat           *out_weights);
 
+/**
+ * lrg_animation_clip_get_weights_channel_keys:
+ * @self: A #LrgAnimationClip
+ * @channel: the weight channel index
+ * @out_interpolation: (out) (optional): how the keys are interpolated
+ * @out_n_keys: (out) (optional): number of keys
+ * @out_times: (out) (optional) (transfer none): the key times
+ * @out_values: (out) (optional) (transfer none): the values as given to
+ *   lrg_animation_clip_add_weights_channel() (cubic spline channels hold
+ *   in-tangent, value and out-tangent per key)
+ *
+ * Gives access to the keys of a morph weight channel, for exporters.  The
+ * arrays belong to the clip.
+ *
+ * Returns: %FALSE when @channel is out of range
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean                lrg_animation_clip_get_weights_channel_keys (LrgAnimationClip           *self,
+                                                                     guint                       channel,
+                                                                     LrgAnimationInterpolation  *out_interpolation,
+                                                                     guint                      *out_n_keys,
+                                                                     const gfloat              **out_times,
+                                                                     const gfloat              **out_values);
+
 G_END_DECLS

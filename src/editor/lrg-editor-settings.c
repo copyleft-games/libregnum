@@ -67,6 +67,7 @@ struct _LrgEditorSettings
 	/* External editor */
 	gchar      *external_editor;
 	gchar      *external_editor_command;
+	gchar      *asset_generator;
 	gchar      *terminal_command;
 	gchar      *editor_in_terminal;
 	gboolean    emacs_integration;
@@ -130,6 +131,7 @@ enum
 	PROP_0,
 	PROP_EXTERNAL_EDITOR,
 	PROP_EXTERNAL_EDITOR_COMMAND,
+	PROP_ASSET_GENERATOR,
 	PROP_TERMINAL_COMMAND,
 	PROP_EDITOR_IN_TERMINAL,
 	PROP_EMACS_INTEGRATION,
@@ -192,6 +194,7 @@ lrg_editor_settings_finalize (GObject *object)
 	g_hash_table_unref (self->unknown);
 	g_free (self->external_editor);
 	g_free (self->external_editor_command);
+	g_free (self->asset_generator);
 	g_free (self->terminal_command);
 	g_free (self->editor_in_terminal);
 	g_free (self->camera_navigation);
@@ -224,6 +227,7 @@ lrg_editor_settings_get_property (GObject    *object,
 	{
 	case PROP_EXTERNAL_EDITOR:          g_value_set_string (value, self->external_editor); break;
 	case PROP_EXTERNAL_EDITOR_COMMAND:  g_value_set_string (value, self->external_editor_command); break;
+	case PROP_ASSET_GENERATOR:          g_value_set_string (value, self->asset_generator); break;
 	case PROP_TERMINAL_COMMAND:         g_value_set_string (value, self->terminal_command); break;
 	case PROP_EDITOR_IN_TERMINAL:       g_value_set_string (value, self->editor_in_terminal); break;
 	case PROP_EMACS_INTEGRATION:        g_value_set_boolean (value, self->emacs_integration); break;
@@ -346,6 +350,7 @@ lrg_editor_settings_set_property (GObject      *object,
 	{
 	case PROP_EXTERNAL_EDITOR:          set_str (&self->external_editor, value); break;
 	case PROP_EXTERNAL_EDITOR_COMMAND:  set_str (&self->external_editor_command, value); break;
+	case PROP_ASSET_GENERATOR:          set_str (&self->asset_generator, value); break;
 	case PROP_TERMINAL_COMMAND:         set_str (&self->terminal_command, value); break;
 	case PROP_EDITOR_IN_TERMINAL:       set_str (&self->editor_in_terminal, value); break;
 	case PROP_EMACS_INTEGRATION:        self->emacs_integration = g_value_get_boolean (value); break;
@@ -441,6 +446,20 @@ lrg_editor_settings_class_init (LrgEditorSettingsClass *klass)
 	properties[PROP_EXTERNAL_EDITOR_COMMAND] =
 		g_param_spec_string ("external-editor-command", "External Editor Command",
 		                     "Custom external editor command template", NULL, RW);
+
+	/**
+	 * LrgEditorSettings:asset-generator:
+	 *
+	 * What the generate.* methods use to make assets: "ai:" and a provider
+	 * ("ai:openai", "ai:gemini", ...), the path of a YAML description of a
+	 * service (#LrgHttpAssetGenerator), or "mock" for placeholders.  Empty,
+	 * the default, means off: nothing is sent anywhere.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_ASSET_GENERATOR] =
+		g_param_spec_string ("asset-generator", "Asset Generator",
+		                     "Generator of the generate.* methods, empty for off", NULL, RW);
 
 	/**
 	 * LrgEditorSettings:terminal-command:

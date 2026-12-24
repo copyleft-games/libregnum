@@ -1,0 +1,199 @@
+#+title: Asset Generation
+#+description: Sprites, tiles, textures, concept images and 3D models from a prompt or a picture: requests, clean-up, validation, provenance, and the generators
+#+authors: Ben Doty
+#+categories: libregnum modules generate
+#+created: 2026-12-22T22:30:00-05:00
+
+* Asset Generation Module
+:PROPERTIES:
+:CUSTOM_ID: asset-generation-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Asset Generation
+#+end_quote
+
+The generate module (=src/generate/=) asks something else for an asset - an image model, an image-to-3D server on your own machine - and makes the answer fit for a game: checked, cleaned, and saved together with a record of where it came from. libregnum ships no model, and contacts nobody until a program names a provider or loads the description of a service.
+
+| Type                     | Kind          | Purpose                                                                      |
+|--------------------------+---------------+------------------------------------------------------------------------------|
+| =LrgAssetGenerator=      | Interface     | Turns a request into an asset: asynchronous, cancellable, with progress       |
+| =LrgAssetRequest=        | Final GObject | What to make: kind, prompt and template, reference images, seed, sizes        |
+| =LrgAssetCleanup=        | Final GObject | What to do to the picture: background, specks, seams, crop, scale, your step  |
+| =LrgGeneratedAsset=      | Final GObject | The checked result (PNG or GLB) and its provenance                            |
+| =LrgAssetProgress=       | Final GObject | Progress from 0 to 1, readable from any thread                                |
+| =LrgAssetLimits=         | Boxed         | How large a downloaded file may be                                            |
+| =LrgMockAssetGenerator=  | Generator     | Placeholders made on this machine; the same request gives the same asset      |
+| =LrgAiAssetGenerator=    | Generator     | Image models through ai-glib (=AI=1=)                                         |
+| =LrgHttpAssetGenerator=  | Generator     | A service described in YAML (=SOUP=1=): [[file:http.org][http.org]]                              |
+
+Enums: =LrgAssetKind= (=LRG_TYPE_ASSET_KIND=: =sprite=, =tile=, =texture=, =concept=, =model=), =LrgAssetKeyMode= (=LRG_TYPE_ASSET_KEY_MODE=: =none=, =auto=, =color=), =LrgAssetGenerationError= (=LRG_TYPE_ASSET_GENERATION_ERROR=, domain =LRG_ASSET_GENERATION_ERROR=). GTypes: =lrg_asset_kind_get_type()=, =lrg_asset_key_mode_get_type()=, =lrg_asset_generation_error_get_type()=, =lrg_asset_generation_error_quark()=, =lrg_asset_limits_get_type()=. Log domain: =Libregnum-Generate= (=LRG_LOG_DOMAIN_GENERATE=).
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: generate-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgMockAssetGenerator) mock = lrg_mock_asset_generator_new ();
+	g_autoptr(LrgAssetRequest)       request = NULL;
+	g_autoptr(LrgGeneratedAsset)     asset = NULL;
+	g_autoptr(GError)                error = NULL;
+	g_autofree gchar                *dir = g_dir_make_tmp ("generate-XXXXXX", NULL);
+	g_autofree gchar                *path = NULL;
+
+	request = lrg_asset_request_new (LRG_ASSET_KIND_SPRITE, "a small green dragon");
+	g_object_set (request, "style", "16-bit pixel art", "seed", (gint64) 7,
+	              "source-width", 256, "source-height", 256,   /* painted this large */
+	              "width", 32, "height", 32, NULL);            /* and this large in the game */
+
+	/* waits; a game uses lrg_asset_generator_generate_async() */
+	asset = lrg_asset_generator_generate (LRG_ASSET_GENERATOR (mock), request, NULL, &error);
+	g_assert_no_error (error);
+
+	/* small-green-dragon.png and small-green-dragon.png.provenance.yaml */
+	path = lrg_generated_asset_save (asset, dir, "small green dragon", &error);
+	g_assert_no_error (error);
+	g_print ("%s\n", path);
+	return 0;
+}
+#+end_src
+
+** Requests and prompts
+:PROPERTIES:
+:CUSTOM_ID: requests-and-prompts
+:END:
+=lrg_asset_request_new()= takes the kind and what the asset shows; everything else is a property.
+
+| Property                          | Meaning                                                                     |
+|-----------------------------------+-----------------------------------------------------------------------------|
+| =prompt=, =negative-prompt=       | What it shows, what must not be in it                                       |
+| =style=                           | Kept apart, so a game can use one style for all its assets                  |
+| =template=                        | How the prompt is put together; =NULL= for the kind's own                   |
+| =model=, =seed=                   | =NULL= and =-1= let the generator choose                                    |
+| =source-width=, =source-height=   | The size to generate in (1024): what the model was trained on               |
+| =width=, =height=                 | The size of the finished image; 0 keeps what the clean-up leaves            |
+| =cleanup=                         | An =LrgAssetCleanup=; =NULL= only scales                                    |
+| =licence=                         | The note to record, instead of the generator's                              |
+
+- *Templates.* =lrg_asset_request_build_prompt()= replaces =${prompt}=, =${style}=, =${kind}=, =${width}=, =${height}= and =${key_color}=. A part in square brackets disappears when a variable in it is empty: ="${prompt}[, ${style}]. A chair seen from the side."=. =$$=, =$[= and =$]= stand for the characters. The text of the prompt itself is never expanded. Without a prompt (a reference image alone) the result does not start with the separators that would follow it. =lrg_asset_request_get_default_template()= gives each kind's own: a sprite's asks for one centred subject on a flat background in the clean-up's key colour, a tile's for even light and nothing that stands out.
+- *Reference images.* =lrg_asset_request_add_reference_file()= and =lrg_asset_request_add_reference()= add a PNG or JPEG, with an optional role ("front", "style"). An image-to-3D request may consist of one alone. =lrg_asset_request_get_n_references()=, =lrg_asset_request_get_reference()= read them back.
+- *Parameters.* =lrg_asset_request_set_parameter()=, =lrg_asset_request_get_parameter()=, =lrg_asset_request_list_parameters()=: values only one service knows ("steps"). They are recorded, so they are no place for a secret.
+- *Checks.* =lrg_asset_request_validate()= runs before a generation starts: a prompt or a picture, texts in UTF-8, a template that expands. A generator works on its own copy (=lrg_asset_request_copy()=), so a request may be changed and sent again at once.
+
+Getters: =lrg_asset_request_get_kind()=, =lrg_asset_request_get_prompt()=, =lrg_asset_request_get_negative_prompt()=, =lrg_asset_request_get_style()=, =lrg_asset_request_get_model()=, =lrg_asset_request_get_seed()=, =lrg_asset_request_get_size()=, =lrg_asset_request_get_source_size()=, =lrg_asset_request_get_licence()=, =lrg_asset_request_get_cleanup()=, =lrg_asset_request_set_cleanup()=.
+
+** Clean-up
+:PROPERTIES:
+:CUSTOM_ID: clean-up
+:END:
+An image model paints a large opaque picture. =lrg_asset_cleanup_apply()= runs these steps, each switched on by a property, in this order:
+
+1. *Key* (=key-mode=, =key-color=, =tolerance=, =softness=). =auto= removes the colour most of the border has, whatever the model made of the colour it was asked for, and does nothing when there is no such colour or the image is transparent already; =color= removes exactly =key-color= (0xRRGGBB). Up to three pixels beside the background that mix it with the subject behind them take the subject's colour and become partly transparent; =softness= is how far a pixel may be from an exact mix, 0 leaves edges alone. Enclosed areas of a strong colour like magenta go too; with a white or grey background only what is connected to the border goes, so the white of an eye stays.
+2. *Specks* (=min-island=). Loose groups of fewer pixels are dropped.
+3. *Seamless* (=seamless=, =seam-width=). Blends a band of one side into the other, so the image repeats without an edge. A large pattern shows as a soft band there; ask for small, even ones.
+4. *Trim* (=trim=, =padding=). Crops to what is visible and leaves a margin.
+5. *Pixel art* (=pixel-art=, =pixel-colors=, =palette=). Off by default. Finds the grid of the large soft pixels an image model draws, or lays one that gives the requested size, takes one colour per cell and reduces the colours, as [[file:../pixelart/cleanup.org][lrg_pixel_cleanup()]] does. =lrg_asset_cleanup_set_palette()= gives every asset the colours of one =LrgPalette=. A trimmed sprite is then only enlarged by whole factors.
+6. *Your step* (=lrg_asset_cleanup_set_post_process()=): an =LrgAssetPostProcessFunc= gets the image before it is scaled. When it returns the size asked for, no scaling follows. It runs on a worker thread.
+7. *Scale.* Down by averaging, weighted by alpha; up by repeating pixels. A trimmed image keeps its proportions.
+8. *Alpha* (=alpha-threshold=). Makes edges hard.
+
+=lrg_asset_cleanup_new_for_kind()= gives the defaults: sprites are keyed, freed of specks, trimmed with a pixel of margin and hard edged; tiles and textures are made seamless; concepts and models are left alone. =lrg_asset_cleanup_new()= starts with every step off. =lrg_asset_cleanup_copy()=, =lrg_asset_cleanup_get_key_mode()=, =lrg_asset_cleanup_get_key_color()=. It works on any =GrlImage=, not only on generated ones.
+
+** Generating
+:PROPERTIES:
+:CUSTOM_ID: generating
+:END:
+#+begin_src c
+static void
+on_progress (LrgAssetProgress *progress, gdouble fraction, const gchar *stage, gpointer user_data)
+{
+	g_print ("%3.0f%% %s\n", fraction * 100.0, stage);
+}
+
+static void
+on_generated (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+	g_autoptr(GError)            error = NULL;
+	g_autoptr(LrgGeneratedAsset) asset = NULL;
+
+	asset = lrg_asset_generator_generate_finish (LRG_ASSET_GENERATOR (source), result, &error);
+	if (asset == NULL)
+		g_printerr ("%s\n", error->message);
+}
+
+static void
+generate (LrgAssetGenerator *generator, LrgAssetRequest *request, GCancellable *cancellable)
+{
+	g_autoptr(LrgAssetProgress) progress = lrg_asset_progress_new ();
+
+	g_signal_connect (progress, "changed", G_CALLBACK (on_progress), NULL);
+	lrg_asset_generator_generate_async (generator, request, progress, cancellable, on_generated, NULL);
+}
+#+end_src
+
+- Callbacks and =LrgAssetProgress::changed= come on the main context the call was made on; the work is done on threads. Without a signal, read =lrg_asset_progress_get_fraction()= and =lrg_asset_progress_dup_stage()= once per frame.
+- =lrg_asset_generator_generate()= waits, for tools and tests. =lrg_asset_generator_supports_kind()= and =lrg_asset_generator_get_name()= describe a generator.
+- *Your own generator* implements =get_name= and =generate_async= of =LrgAssetGeneratorInterface= with a =GTask= that returns an =LrgGeneratedAsset=. It calls =lrg_generated_asset_new()= on its worker thread, which checks and cleans the file and fills in the record, then =lrg_generated_asset_set_model()=, =lrg_generated_asset_set_seed()=, =lrg_generated_asset_set_sent_prompt()= and =lrg_generated_asset_set_default_licence()= with what it knows better, and reports with =lrg_asset_progress_report()=.
+
+*** The mock
+:PROPERTIES:
+:CUSTOM_ID: the-mock
+:END:
+=lrg_mock_asset_generator_new()= needs neither network nor window. =lrg_mock_asset_generator_set_delay()= makes it take time, =lrg_mock_asset_generator_set_response()= makes it answer with a file of yours (a broken one, say), =lrg_mock_asset_generator_set_failure()= makes it fail. Use it in the tests of anything built on this module.
+
+*** Image models
+:PROPERTIES:
+:CUSTOM_ID: image-models
+:END:
+=lrg_ai_asset_generator_new()= takes ="openai"=, ="openai-compatible"=, ="gemini"= or ="grok"=; there is no default. Keys and addresses come from where ai-glib reads them (=OPENAI_API_KEY=, =OPENAI_BASE_URL=, =OPENAI_COMPATIBLE_BASE_URL=, =GEMINI_API_KEY=, =XAI_API_KEY=). =lrg_ai_asset_generator_new_for_client()= takes any object that implements ai-glib's =AiImageGenerator=. It makes everything but models.
+
+A model may answer with the address of the image instead of the image. It is downloaded only from the server that was asked, or over https from a host of the public internet. Addresses of this machine and of the local network are refused with =LRG_ASSET_GENERATION_ERROR_NETWORK=. The key is never sent along.
+
+What a model does not take is not silently lost: a negative prompt is put into words at the end of the prompt, and a seed the model ignores is not recorded. =lrg_ai_asset_generator_set_licence()= (=lrg_ai_asset_generator_get_licence()=) sets the note about the provider's terms. Without =AI=1= the constructors fail with =LRG_ASSET_GENERATION_ERROR_UNSUPPORTED= and =lrg_ai_asset_generator_is_built_in()= is false. Building with ai-glib: [[file:../ai/decision.org::#building][decision.org]].
+
+** Results and provenance
+:PROPERTIES:
+:CUSTOM_ID: results-and-provenance
+:END:
+=lrg_generated_asset_save()= writes =NAME.png= or =NAME.glb= and next to it =NAME.png.provenance.yaml= (=LRG_ASSET_PROVENANCE_SUFFIX=). The name goes through =lrg_asset_safe_name()= (lower case ASCII, digits, "-", "_"), no name a server sent is ever used, and existing files are never overwritten: =barrel-2.png= follows.
+
+#+begin_src yaml
+version: 1
+generator: mock
+kind: sprite
+type: image/png
+sha256: 63db2c4d...            # of the file
+source-sha256: b5d7a8f0...     # of what the generator gave, before the clean-up
+date: 2026-12-23T03:08:41Z
+prompt: a small green dragon
+sent-prompt: a small green dragon. A single game sprite...
+seed: 4
+licence: placeholder, not generated by a model
+#+end_src
+
+=negative-prompt=, =style=, =model=, =parameters= and =references= (name, role and SHA-256 of each picture) follow when there are any. An address or a key is never in it. When neither the request nor the generator has a licence note, the record says that it is unknown and to look it up: who may use a generated image is decided by the terms of the model and the service, which libregnum cannot know. =SOURCE_DATE_EPOCH= replaces the clock for reproducible builds.
+
+=lrg_generated_asset_new_from_file()= reads both files back; =lrg_generated_asset_is_modified()= tells whether someone has worked on the image since.
+
+- *Images*: =lrg_generated_asset_get_image()=.
+- *Models*: =lrg_generated_asset_build_mesh()= gives an [[file:../graphics/mesh-data.org][LrgMeshData]] with a submesh per primitive, a slot per material and the materials' base colours in the vertex colours, ready for the modelling, baking and export tools; =lrg_generated_asset_get_geometry()= the =LrgGltfGeometry= with materials and textures. The saved =.glb= loads like any other model.
+- *The rest*: =lrg_generated_asset_get_kind()=, =lrg_generated_asset_get_data()=, =lrg_generated_asset_get_mime_type()=, =lrg_generated_asset_get_extension()=, =lrg_generated_asset_get_generator()=, =lrg_generated_asset_get_prompt()=, =lrg_generated_asset_get_sent_prompt()=, =lrg_generated_asset_get_model()=, =lrg_generated_asset_get_seed()=, =lrg_generated_asset_get_date()=, =lrg_generated_asset_get_licence()=, =lrg_generated_asset_get_sha256()=, =lrg_generated_asset_dup_provenance()=.
+
+** Validation
+:PROPERTIES:
+:CUSTOM_ID: validation
+:END:
+Every file goes through one of these before anything else reads it; they are useful for any file from outside, and need no window.
+
+- =lrg_asset_validate_image()=: PNG or JPEG by content (=lrg_asset_sniff_type()=), the size in the header within the limits before it is decoded, a PNG's chunks whole, their checksums right and exactly as many pixels in them as the header says (measured without keeping them, so a small file cannot unpack to gigabytes), a JPEG with one frame, at most 128 scans and its end. WebP and GIF are refused.
+- =lrg_asset_validate_model()=: a binary glTF 2.0 file whose length matches its header, with nothing outside the file, no extension the engine cannot read (Draco, meshopt, Basis Universal, WebP), geometry within the limits as counted from the declarations before it is read, finite positions, at least one triangle and some extent, and sound embedded images.
+
+=lrg_asset_limits_new()= (=lrg_asset_limits_copy()=, =lrg_asset_limits_free()=): 64 MiB, 8192 pixels a side, two million vertices and triangles, 64 images.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-asset-generation.c= sends nothing outside the machine: the mock, and an HTTP server in the test's own process that answers well, badly, slowly or without end. The =AI=1= case runs ai-glib's OpenAI client against the same server. =LRG_TEST_ASSET_OUT=DIR= keeps the mock's images to look at.

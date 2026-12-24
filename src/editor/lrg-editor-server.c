@@ -564,6 +564,7 @@ struct _LrgEditorServer
 	LrgExternalEditor *external;   /* ref, nullable */
 	LrgEditorLog      *log;        /* ref, nullable */
 	gchar             *project_dir;
+	gchar             *asset_generator;   /* nullable: generation is off */
 
 	GHashTable        *methods;    /* name -> MethodEntry */
 
@@ -2307,6 +2308,10 @@ register_builtin (LrgEditorServer *self)
 	editor_server_register_tools (self);
 	editor_server_register_voxel_tools (self);
 	editor_server_register_destruction (self);
+	editor_server_register_studio (self);
+	editor_server_register_sculpt (self);
+	editor_server_register_render (self);
+	editor_server_register_pixel (self);
 }
 
 /* ==========================================================================
@@ -2530,6 +2535,7 @@ lrg_editor_server_finalize (GObject *object)
 	LrgEditorServer *self = LRG_EDITOR_SERVER (object);
 
 	g_clear_object (&self->editor);
+	g_free (self->asset_generator);
 	g_free (self->project_dir);
 	g_hash_table_unref (self->methods);
 
@@ -2658,6 +2664,24 @@ lrg_editor_server_set_project_dir (LrgEditorServer *self,
 
 	g_free (self->project_dir);
 	self->project_dir = g_strdup (dir);
+}
+
+void
+lrg_editor_server_set_asset_generator (LrgEditorServer *self,
+                                       const gchar     *generator)
+{
+	g_return_if_fail (LRG_IS_EDITOR_SERVER (self));
+
+	g_free (self->asset_generator);
+	self->asset_generator = generator != NULL && *generator != '\0' ? g_strdup (generator) : NULL;
+}
+
+const gchar *
+lrg_editor_server_get_asset_generator (LrgEditorServer *self)
+{
+	g_return_val_if_fail (LRG_IS_EDITOR_SERVER (self), NULL);
+
+	return self->asset_generator;
 }
 
 const gchar *

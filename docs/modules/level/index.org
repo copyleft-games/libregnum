@@ -183,7 +183,7 @@ Before any node is instantiated, the level's =environment:= block (=lrg_level_ge
 2. Sky images the level's environment already holds (the editor loaded them for its viewport, or the game called =lrg_environment_load_sources()= on the level) are shared with the copy. Otherwise the copy's sky references are resolved and loaded with =lrg_environment_load_sources()=.
 3. The =post_stack:= reference is resolved and loaded with =lrg_post_stack_new_from_file()=, then set with =lrg_world3d_set_post_stack()=.
 
-References are resolved, in order: =guid:= through the asset manager's GUID index; absolute paths as they are; relative paths against the base directory (=lrg_level_instantiate_3d_with_base_dir()=, which =lrg_level_load_world3d()= calls with the level file's directory and play-in-editor with the open level's directory), then the asset manager's search paths, its project root, and the working directory. The same order resolves the =.meta= of mesh assets (the LOD decision) and decal textures. A sky or post stack that does not load is a =g_warning()= and is left out; it never fails the instantiation. A level without an =environment:= block leaves the world's environment and post stack as they are.
+References are resolved, in order: =guid:= through the asset manager's GUID index; absolute paths as they are; relative paths against the base directory (=lrg_level_instantiate_3d_with_base_dir()=, which =lrg_level_load_world3d()= calls with the level file's directory and play-in-editor with the open level's directory), then the asset manager's search paths, its project root, the project the level is in (the first folder from the base directory upwards with a =project.ryaml=), and the working directory. The editor writes references relative to the project, so a level in =levels/= finds =sculpts/head.rmesh= of its project. A game that ships its levels without the =project.ryaml= sets the folder itself with =lrg_asset_manager_set_project_root()= or adds a search path. The same order resolves =.rmesh= files, the =.meta= of mesh assets (the LOD decision) and decal textures. A sky or post stack that does not load is a =g_warning()= and is left out; it never fails the instantiation. A level without an =environment:= block leaves the world's environment and post stack as they are.
 
 Reflection probe components register with the world's environment as they enter the world, so after instantiation =lrg_environment_get_n_probes (lrg_world3d_get_environment (world))= counts them; they reflect nothing until captured (=lrg_world3d_renderer_capture_probes()=).
 
@@ -206,6 +206,24 @@ nodes:
       kind: reflection-probe        # -> LrgReflectionProbeComponent on the world environment
       params: { extents_x: 6.0, extents_y: 2.0, extents_z: 4.0, resolution: 128 }
 #+end_src
+
+*** Generated assets
+:PROPERTIES:
+:CUSTOM_ID: level-generated
+:END:
+A level can name things that are made while it loads (0.34). They are ordinary files beside it:
+
+| Where in the level | File | Made by |
+|--------------------+------+---------|
+| =asset:= of a =mesh_asset= visual | =.mesh.yaml=, =.shape.yaml=, =.rmesh= | [[file:../modelling/recipe.org][LrgMeshRecipe]] |
+| =material:= of a visual | =.texture.yaml= | [[file:../shading/procedural-texture.org][LrgProceduralTexture]] |
+| =path:= of an =equirect= sky | =.backdrop.yaml= | [[file:../lighting/backdrop.org::#backdrop-files][LrgBackdrop]] |
+| a =groom3d= component, =groom-path:= | =.rgroom= | [[file:../groom/index.org::#groom-component][LrgGroomComponent]] |
+| a =person3d= component, =person-path:= | =.person.yaml= | [[file:../person/index.org][LrgPersonComponent]] |
+| a =landscape3d= component, =landscape-path:= | =.landscape.yaml= with its =.tree.yaml= | [[file:../world3d/landscape.org][LrgLandscapeComponent]] |
+| a =sculpt3d= component, =sculpt-path:= | a saved sculpt | [[file:../world3d/components.org::#sculpt-component][LrgSculptComponent]] |
+
+=examples/data/studio-duck/studio-duck.rlevel= uses most of them. The level makes them on all processors before its nodes, and the [[file:../core/asset-cache.org][asset cache]] keeps them for the next start; =lrg_level_load_world3d_with_progress()= reports how far it is. A mesh that many nodes name is made once (up to 64 MiB are remembered), but every node has its own copy in memory.
 
 *** The level's baked lighting
 :PROPERTIES:
@@ -403,7 +421,7 @@ Every type of the module, with the page that documents it in depth. The GIR comm
 | =lrg-level-serializer.h= | =LrgLevelSerializer=: load/save file and data | [[file:../../editor/yaml-format.org][.rlevel YAML Format]], [[file:../../editor/level-model.org::#level-model-api-lrg-level-serializer][API]] |
 | =lrg-prefab.h= | =LrgPrefabLink=, =lrg_prefab_load=, =lrg_prefab_load_resolved=, =lrg_prefab_instantiate=, =lrg_prefab_instantiate_linked=, overrides, sync, apply/revert | [[file:../../editor/prefabs.org][Prefabs]], [[file:../../editor/prefabs.org::#prefabs-api-lrg-prefab][API]] |
 | =lrg-level-instantiate.h= | =lrg_level_instantiate_3d=, =lrg_level_instantiate_3d_with_base_dir=, =lrg_level_instantiate_node_3d=, =lrg_level_load_world3d=, =lrg_level_visual_get_component_type=, =lrg_level_visual_create_component=, =lrg_level_visual_store_property=, =lrg_level_instantiate=, =lrg_level_to_scene= | [[#level-instantiate-3d][3D instantiation]], [[file:../editor/index.org::#bridge-functions][Bridge functions]] |
-| =lrg-level-stream.h= | =lrg_level_stream_new=, =lrg_level_stream_add_cell=, =lrg_level_stream_update=, =lrg_level_stream_load_async=, =lrg_level_stream_load_finish=, =lrg_level_instance_mount= | [[file:streaming.org][Streaming and level instances]] |
+| =lrg-level-stream.h= | =lrg_level_stream_new=, =lrg_level_stream_add_cell=, =lrg_level_stream_update=, =lrg_level_stream_update_points=, =lrg_level_stream_load_async=, =lrg_level_stream_load_finish=, =lrg_level_instance_mount= | [[file:streaming.org][Streaming and level instances]] |
 
 ** Performance
 :PROPERTIES:
@@ -419,6 +437,7 @@ Every type of the module, with the page that documents it in depth. The GIR comm
 :CUSTOM_ID: level-pitfalls
 :END:
 - *Unregistered component types are skipped silently.* Register every type name the level uses before =lrg_level_instantiate()=; =lrgeditor --validate= reports unknown types at authoring time.
+- *A property that a component does not have is a warning* (0.34) that names the node, the component and the property; the other properties are set. A level that still says =person:= or =landscape:= instead of =person-path:= or =landscape-path:= is told so.
 - *2D instantiation is X/Y only.* Only X/Y reach an =LrgGameObject=; use =lrg_level_instantiate_3d()= for the full transform.
 - *The look is a copy.* Changing =lrg_level_get_environment()= after instantiation does not change the world; change =lrg_world3d_get_environment()= (or instantiate again).
 - *Relative asset paths.* A visual's =asset= is stored as written (usually relative to the project root). =LrgWorld3DRenderer= resolves meshes and textures against =lrg_world3d_renderer_set_base_dir()= (or the working directory); audio files are opened by path, so make =sound-path= absolute or run from the project root.

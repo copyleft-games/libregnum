@@ -1,0 +1,86 @@
+* LrgDepthOfField - Depth of Field
+:PROPERTIES:
+:CUSTOM_ID: depth-of-field
+:END:
+[[file:../index.org][Modules]] / [[file:index.org][Post-Processing]] / LrgDepthOfField
+
+=LrgDepthOfField= (=src/postprocess/effects/lrg-depth-of-field.h=, type name =depth-of-field= in =.rpost= files) blurs what a camera lens would not have in focus, in front of the focus and behind it. It works on the HDR picture before the tonemap, so a lamp out of focus becomes a bright disc and not a grey smear. The disc is round or has the shape of the aperture blades.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: dof-concepts
+:END:
+- *Lens*: the blur radius of a point comes from the thin lens equation. The focal length follows from the camera's field of view and =sensor-height= (24 mm by default), the opening is focal length / =aperture=. =lrg_depth_of_field_get_coc()= is the same arithmetic on the CPU: negative in front of the focus.
+- *Scale*: =meters-per-unit= tells the lens how big the world is. With one unit a metre a landscape hardly blurs; a toy scene does. =strength= exaggerates.
+- *Two layers*: the background is gathered only from points behind the focus, so a sharp object has no glow around it. The near field is gathered on its own and spreads over what is behind it, and the picture behind its edge is filled in from what is around it.
+- *Depth*: the effect needs the depth of the picture. =LrgWorld3DRenderer= hands it over, with the water in it. Another renderer calls =lrg_post_processor_set_scene_depth()= before =process()= or =render()=. Without a depth, or with a parallel projection, the picture passes through.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: dof-quick-start
+:END:
+#+begin_src C
+g_autoptr(LrgPostProcessor) post = lrg_post_processor_new (1920, 1080);
+g_autoptr(LrgDepthOfField)  dof = lrg_depth_of_field_new ();
+g_autoptr(LrgTonemap)       tonemap = lrg_tonemap_new ();
+
+lrg_depth_of_field_set_focus_distance (dof, 3.5f);
+lrg_depth_of_field_set_aperture (dof, 1.8f);
+lrg_depth_of_field_set_blades (dof, 7, 10.0f, 0.2f);
+lrg_post_processor_add_effect (post, LRG_POST_EFFECT (dof));       /* priority -100: first */
+lrg_post_processor_add_effect (post, LRG_POST_EFFECT (tonemap));
+lrg_world3d_renderer_set_post_processor (renderer, post);
+lrg_world3d_renderer_set_flags (renderer, LRG_WORLD3D_RENDER_FLAGS_DEFAULT | LRG_WORLD3D_RENDER_FLAG_POST);
+#+end_src
+
+In a post stack list it before =bloom= and =tonemap=:
+
+#+begin_src yaml
+effects:
+  - type: depth-of-field
+    params:
+      focus-distance: 3.5
+      aperture: 1.8
+      blades: 7
+  - type: tonemap
+#+end_src
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: dof-properties
+:END:
+| Property | Range | Default | Meaning |
+|----------+-------+---------+---------|
+| =focus-distance= | 0.001 .. | 10 | sharp distance along the view axis, world units |
+| =focus-range= | 0 .. | 0 | extra depth around it that stays perfectly sharp |
+| =aperture= | 0.5 .. 64 | 2.8 | f-number: small blurs more |
+| =sensor-height= | 1 .. 200 | 24 | millimetres |
+| =meters-per-unit= | 0.0001 .. 10000 | 1 | the scale of the world |
+| =strength= | 0 .. 100 | 1 | factor on the physical blur |
+| =max-blur= | 1 .. 128 | 32 | largest radius in pixels of a 1080 pixel tall picture |
+| =blades= | 0, 3 .. 16 | 0 | aperture blades, 0 for a circle |
+| =blade-rotation= | -360 .. 360 | 0 | degrees |
+| =blade-curvature= | 0 .. 1 | 0 | straight blades to a circle |
+
+The base intensity (a stack's =weight=) scales the blur, so a fade in opens the lens. Functions: =lrg_depth_of_field_new()=, a getter and a setter for each property (=lrg_depth_of_field_get_focus_distance()=, =lrg_depth_of_field_set_focus_distance()=, =lrg_depth_of_field_get_focus_range()=, =lrg_depth_of_field_set_focus_range()=, =lrg_depth_of_field_get_aperture()=, =lrg_depth_of_field_set_aperture()=, =lrg_depth_of_field_get_sensor_height()=, =lrg_depth_of_field_set_sensor_height()=, =lrg_depth_of_field_get_meters_per_unit()=, =lrg_depth_of_field_set_meters_per_unit()=, =lrg_depth_of_field_get_strength()=, =lrg_depth_of_field_set_strength()=, =lrg_depth_of_field_get_max_blur()=, =lrg_depth_of_field_set_max_blur()=, =lrg_depth_of_field_get_blades()=, =lrg_depth_of_field_set_blades()=) and =lrg_depth_of_field_get_coc()=. =LRG_DEPTH_OF_FIELD_PRIORITY= is its starting priority.
+
+** Quality and cost
+:PROPERTIES:
+:CUSTOM_ID: dof-quality
+:END:
+Six passes: a half resolution setup, two over a small tile picture, one gather for each layer at half resolution and the composite at full resolution. The gathers take up to 3, 5, 8 or 20 rings of taps for the four quality tiers (37 to 1261 taps), fewer where the blur is small, and nothing where the picture is sharp. Use =ultra= for stills and films.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: dof-limits
+:END:
+- One depth per pixel: what is seen through glass or water is blurred like the glass or the water. Of the blended items only those more than half opaque count as surfaces; particles do not.
+- What a near object hides is guessed from what is around it. The path tracer's lens has neither limit.
+- There is no CPU path. =LrgPhotoDof= has one for a finished picture with distances.
+- Several overlapping depths in the near field are kept apart in two groups only.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: dof-see-also
+:END:
+[[file:post-processor.org][LrgPostProcessor]], [[file:../world3d/renderer.org][LrgWorld3DRenderer]], [[file:effects.org][Built-in effects]].

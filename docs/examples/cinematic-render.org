@@ -1,0 +1,68 @@
+#+title: Cinematic Render Example
+#+description: Walkthrough of examples/cinematic-render.c, a command line tool that films a .rseq sequence in a .rlevel level to numbered images, GIF or video with LrgCinematicRenderer
+#+authors: Ben Doty
+#+categories: libregnum examples cinematic video
+#+created: 2026-12-22T22:00:00-05:00
+#+version: 1.0
+
+* Cinematic Render Example
+:PROPERTIES:
+:CUSTOM_ID: cinematic-render
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Examples > Cinematic Render
+#+end_quote
+
+=examples/cinematic-render.c= films a sequence in a level. The film making is all data: =examples/data/levels/cinematic-demo.rlevel= gives three cameras a lens and rigs, =cinematic-demo.rseq= beside it keys their settings and cuts between them. The program loads both and hands them to =LrgCinematicRenderer= ([[file:../modules/cinematic/index.org][cinematic module]]).
+
+[[file:images/cinematic-render.png]]
+
+** The demo
+:PROPERTIES:
+:CUSTOM_ID: cinematic-render-demo
+:END:
+| Time | Camera | Shows |
+|------+--------+-------|
+| 0 - 3.5 s | =DollyCam= | a dolly along =Rails=, the ring kept left of the middle (framing), focus pulled from the crystal to the ring (1.2 - 2.6 s) |
+| 3.5 - 4.5 s | both | a blend: the camera cut sections overlap |
+| 4.5 - 6 s | =OrbitCam= | an orbit at a wide angle |
+| 6 - 9 s | =VertigoCam= | a dolly zoom, handheld |
+
+** Building and running
+:PROPERTIES:
+:CUSTOM_ID: cinematic-render-build
+:END:
+#+begin_src sh
+make -j"$(nproc)" lib
+make -C examples
+cd examples
+./build/release/examples/cinematic-render -o demo.mp4
+./build/release/examples/cinematic-render -o frames/ --resume
+./build/release/examples/cinematic-render -o frame.png --still 36 -n 64
+#+end_src
+
+It draws in a hidden window. Without a display run it through =build-aux/xrun.sh=. Video needs the =ffmpeg= program; images and GIF do not. Ctrl+C stops after the current frame and closes the file; numbered images continue later with =--resume=.
+
+*** Options
+:PROPERTIES:
+:CUSTOM_ID: cinematic-render-options
+:END:
+| Option | Short | Meaning |
+|--------+-------+---------|
+| =--output PATH= | =-o= | =.mp4=, =.webm=, =.mov= or =.gif=, else a directory for =frame_00000.png= and on |
+| =--level FILE=, =--sequence FILE= | =-l=, =-q= | what to film (default: the demo) |
+| =--size WxH= | =-s= | picture size (1280x720) |
+| =--fps N= | =-r= | frame rate (the sequence's) |
+| =--from S=, =--to S= | | film a part |
+| =--motion-samples N= | =-m= | moments per frame (8) |
+| =--lens-samples N= | =-n= | pictures per moment (4) |
+| =--supersampling N=, =--dof KIND= | | draw larger; =off=, =post= or =lens= |
+| =--look PRESET=, =--letterbox ASPECT=, =--post= | | film look, bars, the level's post stack |
+| =--safe-areas= | | guides for review copies |
+| =--resume= | | keep the finished frames of the directory |
+| =-t=, =--path-traced N= | | photoreal, with =LrgPathTracer= and N light paths per pixel and frame; no display needed |
+| =--still N= | | only frame N |
+| =--audio FILE= | | also write the sound as =.wav= |
+| =--quiet=, =--license=, =--help= | | |
+
+A preview: =-s 480x270 -r 12 -m 1 -n 1=. A final: =-s 1920x1080 -m 16 -n 4=, which draws 64 pictures per frame.

@@ -24,6 +24,7 @@
 
 #include "lrg-editor-play-session.h"
 #include "lrg-editor.h"
+#include "lrg-editor-sculptor-private.h"
 #include "lrg-project.h"
 #include "lrg-level.h"
 #include "lrg-node.h"
@@ -36,6 +37,7 @@
 #include "../ecs/lrg-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "../cinematic/lrg-cutscene-director.h"
 #include "../core/lrg-math3d.h"
 #include "lrg-node-visual.h"
 #include "../debug/lrg-profiler.h"
@@ -89,6 +91,7 @@ struct _LrgEditorPlaySession
 
 	LrgWorld           *world;       /* 2D play world, NULL when stopped */
 	LrgWorld3D         *world3d;     /* 3D play world, NULL when stopped */
+	LrgCutsceneDirector *director;   /* plays cutscenes in world3d */
 	GHashTable         *entries;     /* GUID -> PlayEntry */
 	guint               undo_base;
 	gboolean            was_dirty;
@@ -198,6 +201,7 @@ lrg_editor_play_session_dispose (GObject *object)
 		lrg_editor_play_session_stop (self);
 
 	g_clear_object (&self->world);
+	g_clear_object (&self->director);
 	g_clear_object (&self->world3d);
 	if (self->children != NULL)
 		g_hash_table_remove_all (self->children);
@@ -877,8 +881,11 @@ instantiate_level (LrgEditorPlaySession  *self,
 	 * looks like the level; the level's own directory resolves relative
 	 * sky / post-stack / LOD references the asset manager does not. */
 	self->world3d = lrg_world3d_new ();
+	self->director = lrg_cutscene_director_new (self->world3d);
 	if (lrg_editor_get_path (self->editor) != NULL)
 		level_dir = g_path_get_dirname (lrg_editor_get_path (self->editor));
+	else if (self->project != NULL)
+		level_dir = g_strdup (lrg_project_get_root (self->project));   /* not saved yet */
 
 	/* The open project's physics: block (its in-memory settings and the
 	 * live layer table, so matrix edits apply on the next step); without
@@ -922,11 +929,13 @@ lrg_editor_play_session_start (LrgEditorPlaySession  *self,
 	if (!instantiate_level (self, level, error))
 	{
 		g_clear_object (&self->world);
+		g_clear_object (&self->director);
 		g_clear_object (&self->world3d);
 		g_clear_pointer (&self->entries, g_hash_table_unref);
 		return FALSE;
 	}
 
+	editor_sculptor_set_locked (self->editor, TRUE);
 	self->step_once = FALSE;
 	self->time = 0.0;
 	g_object_freeze_notify (G_OBJECT (self));
@@ -1001,8 +1010,11 @@ lrg_editor_play_session_stop (LrgEditorPlaySession *self)
 	/* Drop the world (and the live models that hold its objects). */
 	self->step_once = FALSE;
 	g_clear_object (&self->world);
+	g_clear_object (&self->director);
 	g_clear_object (&self->world3d);
 	lrg_editor_play_session_sync_objects (self);
+
+	editor_sculptor_set_locked (self->editor, FALSE);
 
 	/* Undo what was edited during play (it remains redoable), then put
 	 * back the transforms the simulation wrote outside the history. */
@@ -1237,10 +1249,15 @@ lrg_editor_play_session_tick (LrgEditorPlaySession *self,
 		lrg_profiler_begin_section (self->profiler, LRG_EDITOR_PLAY_PROFILER_SECTION);
 	if (self->world3d != NULL)
 	{
-		/* The 3D frame: fixed steps, update, late update */
-		lrg_world3d_fixed_update (self->world3d, delta);
-		lrg_world3d_update (self->world3d, delta);
-		lrg_world3d_late_update (self->world3d, delta);
+		gfloat step;
+
+		/* The 3D frame: cutscenes in real time, then fixed steps, update
+		 * and late update at the speed the world has */
+		lrg_cutscene_director_update (self->director, delta);
+		step = delta * lrg_world3d_get_time_scale (self->world3d);
+		lrg_world3d_fixed_update (self->world3d, step);
+		lrg_world3d_update (self->world3d, step);
+		lrg_world3d_late_update (self->world3d, step);
 		self->time += delta;
 		sync_back_3d (self);
 	}
@@ -1309,6 +1326,14 @@ lrg_editor_play_session_get_world3d (LrgEditorPlaySession *self)
 	g_return_val_if_fail (LRG_IS_EDITOR_PLAY_SESSION (self), NULL);
 
 	return self->world3d;
+}
+
+LrgCutsceneDirector *
+lrg_editor_play_session_get_cutscene_director (LrgEditorPlaySession *self)
+{
+	g_return_val_if_fail (LRG_IS_EDITOR_PLAY_SESSION (self), NULL);
+
+	return self->director;
 }
 
 gboolean

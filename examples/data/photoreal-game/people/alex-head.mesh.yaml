@@ -1,0 +1,8 @@
+# head.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+shape: alex-head.shape.yaml
+cell-size: 0.0015
+simplify: 0.0002

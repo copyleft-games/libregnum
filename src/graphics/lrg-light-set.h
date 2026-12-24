@@ -37,6 +37,30 @@
 
 G_BEGIN_DECLS
 
+/**
+ * LrgLightBeam:
+ * @LRG_LIGHT_BEAM_ROUND: a cone that is brightest inside its inner angle
+ * @LRG_LIGHT_BEAM_DIPPED: the low beam of a headlight: wide and flat, a hot
+ *   spot just under a sharp edge it leaves dark above, which climbs on the
+ *   right for the side of the road one drives on
+ * @LRG_LIGHT_BEAM_FULL: the high beam: the same without the edge, and further
+ *
+ * How the light of a spot spreads in its cone. All but the round one stand
+ * upright in the world: up is up, wherever the lamp points.
+ *
+ * Since: 0.34
+ */
+typedef enum
+{
+	LRG_LIGHT_BEAM_ROUND,
+	LRG_LIGHT_BEAM_DIPPED,
+	LRG_LIGHT_BEAM_FULL
+} LrgLightBeam;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_light_beam_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_LIGHT_BEAM (lrg_light_beam_get_type ())
+
 /* the objects whose lit-shader hooks the light set binds (their own
  * headers declare the types; repeated here so this header stands alone) */
 typedef struct _LrgEnvironment LrgEnvironment;
@@ -196,11 +220,12 @@ typedef struct _LrgLight3DDesc LrgLight3DDesc;
  * LRG_LIGHT_SET_HOOK_UNIT:
  *
  * The first texture unit lrg_light_set_apply() hands the environment,
- * SSAO and decal binders on a driver with more than 16 fragment texture
- * units (they take consecutive units up to the driver's limit, at most
- * 32).  On a driver with only the 16 units OpenGL 3.3 guarantees they get
- * the unused material slots 7 .. 10 instead, and a binder that finds no
- * unit left binds its inactive state.
+ * SSAO and decal binders on a driver with a fragment texture unit for each
+ * sampler of the lit programs (28; they take consecutive units up to the
+ * driver's limit, at most 32).  On a smaller driver (OpenGL 3.3 guarantees
+ * 16) they get the unused material slots 7 .. 10 instead, the programs are
+ * built with 16 samplers, and a binder that finds no unit left binds its
+ * inactive state.
  */
 #define LRG_LIGHT_SET_HOOK_UNIT (16)
 
@@ -264,6 +289,29 @@ void
 lrg_light_set_set_directional (LrgLightSet      *self,
                                const GrlVector3 *direction,
                                const GrlColor   *color);
+
+/**
+ * lrg_light_set_set_directional_rgb:
+ * @self: an #LrgLightSet
+ * @direction: (nullable): the way the light shines, or %NULL for none
+ * @r: red, display encoded: 1 is white, more is brighter than white
+ * @g: green
+ * @b: blue
+ *
+ * lrg_light_set_set_directional() for a light brighter than white. A
+ * #GrlColor ends at 1; a sun of intensity 1.4 is 1.4 here and shines
+ * about twice as strong, as it does in #LrgPathTracer. What it lights can
+ * be brighter than white, so draw into a half-float target and tone map.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_light_set_set_directional_rgb (LrgLightSet      *self,
+                                   const GrlVector3 *direction,
+                                   gfloat            r,
+                                   gfloat            g,
+                                   gfloat            b);
 
 /**
  * lrg_light_set_set_origin:
@@ -1119,7 +1167,8 @@ lrg_light_set_get_ground_overlay (LrgLightSet *self);
  * light set binds: do not declare them again.  The uniforms are only
  * set by lrg_light_set_apply() for the light set's own shader; a user
  * program gets them from lrg_light_set_bind_shader().  See the
- * light-set docs page for the full contract.
+ * light-set docs page for the full contract.  With a window on a driver
+ * with fewer than 28 texture units it declares 16 samplers, not 27.
  *
  * Returns: (transfer none): the GLSL library source
  */
@@ -1208,6 +1257,36 @@ lrg_light_set_add_spot_light (LrgLightSet      *self,
                               gfloat            radius,
                               gfloat            inner_degrees,
                               gfloat            outer_degrees);
+
+/**
+ * lrg_light_set_set_light_beam:
+ * @self: an #LrgLightSet
+ * @light: a light id
+ * @beam: how a spot light spreads in its cone
+ *
+ * Point lights ignore it.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_light_set_set_light_beam (LrgLightSet  *self,
+                              guint         light,
+                              LrgLightBeam  beam);
+
+/**
+ * lrg_light_set_get_light_beam:
+ * @self: an #LrgLightSet
+ * @light: a light id
+ *
+ * Returns: the beam of the light, %LRG_LIGHT_BEAM_ROUND by default
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLightBeam
+lrg_light_set_get_light_beam (LrgLightSet *self,
+                              guint        light);
 
 /**
  * lrg_light_set_set_spot_light:
@@ -1542,5 +1621,57 @@ lrg_light_set_set_directional_mode (LrgLightSet  *self,
 LRG_AVAILABLE_IN_ALL
 LrgLightMode
 lrg_light_set_get_directional_mode (LrgLightSet *self);
+
+/**
+ * LrgLightShading:
+ * @LRG_LIGHT_SHADING_PLAIN: one matt and one glossy layer (the default)
+ * @LRG_LIGHT_SHADING_LAYERS: draws the clear coat, sheen, index of
+ *   refraction, anisotropy and subsurface scattering of an #LrgMaterial
+ * @LRG_LIGHT_SHADING_SPECULAR_AA: roughens highlights where the normal
+ *   changes within a pixel, so that they do not sparkle
+ *
+ * What the lit shader does beyond the plain surface.
+ *
+ * Since: 0.34
+ */
+typedef enum
+{
+    LRG_LIGHT_SHADING_PLAIN       = 0,
+    LRG_LIGHT_SHADING_LAYERS      = 1 << 0,
+    LRG_LIGHT_SHADING_SPECULAR_AA = 1 << 1
+} LrgLightShading;
+
+LRG_AVAILABLE_IN_ALL
+GType
+lrg_light_shading_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_LIGHT_SHADING (lrg_light_shading_get_type ())
+
+/**
+ * lrg_light_set_set_shading:
+ * @self: an #LrgLightSet
+ * @shading: what to draw
+ *
+ * Switches the material layers and the specular antialiasing of the lit
+ * shader. Off, a frame is the same to the pixel as without them; on, only
+ * materials that have layers cost more.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_light_set_set_shading (LrgLightSet     *self,
+                           LrgLightShading  shading);
+
+/**
+ * lrg_light_set_get_shading:
+ * @self: an #LrgLightSet
+ *
+ * Returns: what lrg_light_set_set_shading() set
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLightShading
+lrg_light_set_get_shading (LrgLightSet *self);
 
 G_END_DECLS

@@ -83,6 +83,7 @@
 
 #define LRG_EDITOR_PANEL_INTERNAL
 #include "data/lrg-editor-data-editor.h"
+#include "data/lrg-editor-pixel-editor.h"
 #include "data/lrg-editor-material-editor.h"
 #include "lrg-editor-shader-graph-editor.h"
 #include "data/lrg-editor-anim-graph-editor.h"
@@ -599,6 +600,7 @@ typedef enum
 	SPECIAL_MIXER,
 	SPECIAL_TILESET,
 	SPECIAL_SPRITE,
+	SPECIAL_PIXEL,
 	SPECIAL_WATER,
 	SPECIAL_NAV,
 	SPECIAL_TERRAIN,
@@ -622,6 +624,8 @@ static const struct
 	{ SPECIAL_MIXER, ".rmixer", "Mx", "Mixer" },
 	{ SPECIAL_TILESET, ".rtileset", "TS", "Tileset" },
 	{ SPECIAL_SPRITE, ".rsprite", "Sp", "Sprite sheet" },
+	{ SPECIAL_PIXEL, ".aseprite", "Px", "Pixel art" },
+	{ SPECIAL_PIXEL, ".ase", "Px", "Pixel art" },
 	{ SPECIAL_WATER, ".rwater", "Wa", "Water body" },
 	{ SPECIAL_NAV, ".rnav", "Nv", "Navigation settings" },
 	{ SPECIAL_TERRAIN, ".rterrain", "Tr", "Terrain" },
@@ -2299,6 +2303,18 @@ open_in_code_panel (LrgEditorAssetsPanel *self,
 	return reply != NULL && strstr (reply, "\"error\"") == NULL;
 }
 
+static gboolean
+open_pixels (LrgEditorAssetsPanel *self,
+             const gchar          *path)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (lrg_editor_pixel_editor_open (self->app, path, &error) != NULL)
+		return TRUE;
+	editor_app_notify (self->app, EDITOR_NOTIFY_ERROR, "%s", error->message);
+	return FALSE;
+}
+
 /*
  * open_entry:
  *
@@ -2326,6 +2342,10 @@ open_entry (LrgEditorAssetsPanel *self,
 		return;
 	/* navigation bake settings open in the Navigation panel */
 	if (special_kind (path) == SPECIAL_NAV && open_nav_settings (self->app, path))
+		return;
+	/* pixel art files open in the drawing tab (a .png through its menu:
+	 * most are not drawn here) */
+	if (special_kind (path) == SPECIAL_PIXEL && open_pixels (self, path))
 		return;
 	/* data formats (input maps, locales, themes, ...) open in their editor;
 	 * a file that does not parse falls through to the usual handling */
@@ -2829,7 +2849,8 @@ static const struct
 	{ "new-nav-settings", "New Navigation Settings", "nav-settings", "new_navigation", "rnav" },
 	{ "new-vscript", "New Visual Script", "vscript", "new_visual_script", "rvscript" },
 	{ "new-song", "New Song", "song", "new_song", "rsong" },
-	{ "new-foley", "New Sound Effect", "foley", "new_sound_effect", "rfoley" }
+	{ "new-foley", "New Sound Effect", "foley", "new_sound_effect", "rfoley" },
+	{ "new-pixel", "New Pixel Art", "pixel", "new_picture", "aseprite" }
 };
 
 /* The extension (without the dot) of an asset.new kind, or NULL. */
@@ -2934,6 +2955,14 @@ lrg_editor_assets_panel_create_asset (const gchar  *path,
 	/* --- a sprite sheet sliced from an image --- */
 	if (g_strcmp0 (kind, "sprite") == 0 && image != NULL)
 		return write_sliced_sprite (path, image, NULL, error);
+
+	/* --- a picture to draw on --- */
+	if (g_strcmp0 (kind, "pixel") == 0)
+	{
+		g_autoptr(LrgEditorPixelDocument) picture = lrg_editor_pixel_document_new (32, 32);
+
+		return lrg_editor_pixel_document_save (picture, path, error);
+	}
 
 	/* --- every other kind is a document format's new file --- */
 	format = lrg_editor_document_format_from_string (kind);
@@ -3487,6 +3516,7 @@ NEW_GAMEPLAY_ACTION (new_nav_settings, 9)
 NEW_GAMEPLAY_ACTION (new_vscript, 10)
 NEW_GAMEPLAY_ACTION (new_song, 11)
 NEW_GAMEPLAY_ACTION (new_foley, 12)
+NEW_GAMEPLAY_ACTION (new_pixel, 13)
 #undef NEW_GAMEPLAY_ACTION
 
 static void
@@ -3497,6 +3527,16 @@ act_slice_sprite_sheet (GSimpleAction *a, GVariant *p, gpointer user_data)
 
 	if (path != NULL)
 		slice_sprite_sheet (self, path);
+}
+
+static void
+act_edit_pixels (GSimpleAction *a, GVariant *p, gpointer user_data)
+{
+	LrgEditorAssetsPanel *self = user_data;
+	const gchar          *path = first_target (self);
+
+	if (path != NULL && self->app != NULL)
+		open_pixels (self, path);
 }
 
 static void
@@ -3616,6 +3656,8 @@ static const GActionEntry action_entries[] = {
 	{ "new-vscript", act_new_vscript, NULL, NULL, NULL, { 0 } },
 	{ "new-song", act_new_song, NULL, NULL, NULL, { 0 } },
 	{ "new-foley", act_new_foley, NULL, NULL, NULL, { 0 } },
+	{ "new-pixel", act_new_pixel, NULL, NULL, NULL, { 0 } },
+	{ "edit-pixels", act_edit_pixels, NULL, NULL, NULL, { 0 } },
 	{ "slice-sprite-sheet", act_slice_sprite_sheet, NULL, NULL, NULL, { 0 } },
 	{ "preview-clips", act_preview_clips, NULL, NULL, NULL, { 0 } },
 	{ "create-variant", act_create_variant, NULL, NULL, NULL, { 0 } },
@@ -3678,6 +3720,8 @@ build_entry_menu (LrgEditorAssetsPanel *self)
 		menu_add (open, "New Animation Graph from Model", "assets.anim-graph-from-model", NULL);
 		menu_add (open, "New Physics Asset from Model", "assets.physics-asset-from-model", NULL);
 	}
+	if (!is_dir && lrg_editor_pixel_document_can_open (first))
+		menu_add (open, "Edit Pixels", "assets.edit-pixels", NULL);
 	if (type == LRG_ASSET_TYPE_TEXTURE)
 		menu_add (open, "Slice Sprite Sheet", "assets.slice-sprite-sheet", NULL);
 
@@ -5914,6 +5958,7 @@ lrg_editor_assets_panel_new (LrgEditorApp *app)
 	self = g_object_new (LRG_TYPE_EDITOR_ASSETS_PANEL, NULL);
 	g_set_weak_pointer (&self->app, app);
 	lrg_editor_data_editor_install (app);     /* data.open for open_entry() */
+	lrg_editor_pixel_editor_install (app);    /* pixel.show, actions pixel.* */
 	lrg_editor_material_editor_install (app); /* material.* */
 	lrg_editor_shader_graph_editor_install (app); /* shadergraph.* */
 	lrg_editor_anim_graph_editor_install (app); /* anim.* */

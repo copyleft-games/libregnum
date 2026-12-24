@@ -1,0 +1,36 @@
+# bill.shape.yaml - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Two flat mandibles, wider and thinner towards the tip, bent up a little,
+# with carved nostrils.
+version: 1
+shape:
+  type: subtract
+  smooth: 0.006
+  location: [0, 1.18, 1.30]
+  children:
+    - type: union
+      smooth: 0.012
+      children:
+        - type: bend
+          axis: z
+          toward: y
+          angle: 0.55
+          from: 0.0
+          to: 0.45
+          children:
+            - type: taper
+              axis: z
+              from: 0.0
+              to: 0.40
+              scale_from: 1.0
+              scale_to: 1.18
+              children:
+                - {type: ellipsoid, name: upper, radii: [0.30, 0.105, 0.39]}
+        - {type: ellipsoid, name: lower, radii: [0.27, 0.075, 0.34], location: [0, -0.085, -0.04]}
+    - type: mirror
+      axis: x
+      children:
+        - {type: ellipsoid, name: nostril, radii: [0.018, 0.050, 0.048], location: [0.170, 0.088, 0.14]}

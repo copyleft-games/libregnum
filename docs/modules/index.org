@@ -72,6 +72,13 @@ loaded module.
 
 =LrgAuthKey=: Ed25519 keys read and written in OpenSSH's formats (=.pub= lines, =openssh-key-v1= private keys, fingerprints), signing and verifying.  =LrgAuthKeyring=: a client's keys from a directory, offered in order.  =LrgAuthAuthorizedKeys=: =authorized_keys= lists with =name="..."= ties, reloaded when edited.  =LrgAuthPolicy=: let a connection in with none, key or address methods (=LrgAuthMethods=), and check a signed challenge (=lrg_auth_new_nonce()=, =lrg_auth_build_message()=).
 
+*** [[file:pixelart/index.org][Pixel Art Module]] - drawing, palettes, clean-up, Aseprite files, autotiles
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-module
+:END:
+
+=LrgPixelPainter= draws on an =LrgImageDocument= (pixel-perfect pencil, shading ink, dithered gradients, selections, symmetry, tiled drawing); =LrgPalette= reads and writes palette files, extracts, sorts and dithers; =LrgPixelAnimation= adds frames, linked cels, tags, slices and onion skins, and loads and saves =.aseprite=; =lrg_pixel_cleanup()= turns generated or scaled "pixel art" into real sprites; =LrgTileGenerator= makes 16- and 47-tile sets for =LrgRuleTile=.  CPU only.
+
 *** [[file:music/index.org][Music Module]] - Instruments, Songs and Rendering (0.10.0)
 - *[[file:music/instruments.org][Instruments]]* - LrgSynth, LrgDrumMachine, LrgSampler, LrgSoundFontInstrument, LrgFoleyInstrument, sample-accurate notes
 - *[[file:music/song.org][LrgSong]]* - multitrack =.rsong= arrangements, offline render, stems, loudness, MIDI import/export
@@ -103,6 +110,12 @@ capture, data-driven YAML authoring, and a command-line tool.
 - *[[file:reel/gpu-capture.org][GPU capture]]* - LrgReelGpuRenderer: display-gated FBO capture, engine-as-layer
 - *[[file:reel/audio.org][LrgReelAudioTrack]]* - offline audio mixing and muxing
 - *[[file:reel/player.org][LrgReelPlayer]]* - interactive play/scrub preview window
+
+*** [[file:cinematic/index.org][Cinematic Module]] - Filming Sequences
+:PROPERTIES:
+:CUSTOM_ID: cinematic-module
+:END:
+=LrgPhysicalCamera= (sensor, lens, shutter, exposure), camera rigs (dolly, crane, orbit, framing, focus, dolly zoom, handheld) and =LrgCinematicRenderer=: a sequence in a 3D world to image sequences, GIF or video with motion blur, depth of field and sound, through any =LrgFrameRenderer=. [[file:cinematic/cutscene.org][LrgCutsceneDirector]] plays the same sequences live in a running game.
 
 *** [[file:level/index.org][Runtime Level Module]] - Loading and Playing Levels and Prefabs
 :PROPERTIES:
@@ -162,11 +175,32 @@ Window management, cameras, and rendering abstractions:
 - *[[file:graphics/image-resample.org][Image resampling]]* - Gamma-correct, premultiplied box / Mitchell / Lanczos-3 downsampling (=lrg_image_downsample()=)
 - *[[file:graphics/hdr-canvas.org][LrgHdrCanvas]]* - Float linear-light canvas with supersampled shading and tone-mapped, dithered sRGB export
 
+*** [[file:modelling/index.org][Modelling Module]] - Making and changing meshes
+- *[[file:modelling/index.org][LrgSdfMesher, LrgMeshField]]* - distance field to mesh and back
+- *[[file:modelling/sdf-shape.org][LrgSdfShape]]* - shape graphs in code or YAML
+- *[[file:modelling/profiles.org][LrgMeshProfile, LrgMeshPath]]* - lathe, extrude, sweep, loft
+- *[[file:modelling/modify.org][Changing a mesh]]* - smooth, subdivide, displace, remesh, booleans
+- *[[file:modelling/sculpt.org][LrgMeshSculpt, LrgSculptSettings, LrgSculptStroke]]* - sculpt brushes, presets, replay
+- *[[file:modelling/multires.org][LrgMeshMultires]]* - levels of detail to sculpt on
+- *[[file:modelling/recipe.org][LrgMeshRecipe]]* - =.mesh.yaml=, meshes made while loading
+
 *** [[file:shading/index.org][Shading Module]] - Signed distance functions and band-limited noise (0.14)
 :PROPERTIES:
 :CUSTOM_ID: shading-module
 :END:
-CPU shading maths as pure functions: 2D and 3D signed distance primitives (exact ellipse, ellipsoid bound, capsule, round cone, box, torus, ...), hard and smooth operators, normals, ray marching, soft shadows and ambient occlusion ([[file:shading/sdf.org][sdf.org]]); seeded value and simplex noise and fBm that takes a pixel footprint so fine octaves fade out instead of aliasing ([[file:shading/noise.org][noise.org]]). =lrg_image_canvas_fill_sdf()= draws a 2D field into an =LrgImageCanvas= with analytic anti-aliasing.
+CPU shading maths as pure functions: 2D and 3D signed distance primitives (exact ellipse, ellipsoid bound, capsule, round cone, box, torus, ...), hard and smooth operators, normals, ray marching, soft shadows and ambient occlusion ([[file:shading/sdf.org][sdf.org]]); seeded value and simplex noise and fBm that takes a pixel footprint so fine octaves fade out instead of aliasing ([[file:shading/noise.org][noise.org]]). =lrg_image_canvas_fill_sdf()= draws a 2D field into an =LrgImageCanvas= with analytic anti-aliasing. =LrgProceduralTexture= ([[file:shading/procedural-texture.org][procedural-texture.org]]) builds surfaces from them.
+
+*** [[file:person/index.org][Person Module]] - People from text files
+:PROPERTIES:
+:CUSTOM_ID: person-module
+:END:
+=LrgPerson= (=.person.yaml=) makes a skinned body with clothes and hair in three levels of detail from shapes, textures and grooms; =LrgPersonComponent= lets it walk with its entity, sit, hold a wheel, look, blink, speak and gesture.
+
+*** [[file:groom/index.org][Groom Module]] - Hair, fur, feathers and scattering on any mesh
+:PROPERTIES:
+:CUSTOM_ID: groom-module
+:END:
+=LrgGroom= (=.rgroom=) grows layers of hair, short fur and feathers on an =LrgMeshData=; the =LrgGroomCoat= follows the body and becomes a mesh in three details, card textures, instances or materials. =LrgGroomComponent= draws it with wind. =LrgScatter= places anything over a mesh by blue noise ([[file:groom/scatter.org][scatter.org]]).
 
 *** [[file:voxel/index.org][Voxel Module]] - Voxel worlds and voxel assets (0.15)
 :PROPERTIES:
@@ -221,6 +255,7 @@ Screen-space effects pipeline:
 - *[[file:postprocess/effects.org][Effects]]* - Bloom, vignette, color grade, FXAA, film grain, screen shake
 - *[[file:postprocess/accessibility.org][Accessibility]]* - Colorblind simulation and correction
 - *[[file:postprocess/blur.org][LrgBlur]]* - Separable Gaussian blur
+- *[[file:postprocess/depth-of-field.org][LrgDepthOfField]]* - Depth of field of a camera lens, round or bladed
 - *[[file:postprocess/cpu.org][CPU path]]* - The post stack on images in memory (headless and offline renders)
 
 *** [[file:animation/index.org][Animation Module]] - Skeletal Animation
@@ -310,6 +345,7 @@ Texture packing and sprite sheets:
 - *[[file:atlas/index.org#sprite-sheet][LrgSpriteSheet]]* - Animation sprite sheets
 - *[[file:atlas/index.org#nine-slice-9-patch][LrgNineSlice]]* - Scalable UI sprites
 - *[[file:atlas/index.org#atlas-packer-build-tool][LrgAtlasPacker]]* - Build-time packer
+- *[[file:atlas/sprite-baker.org][LrgSpriteBaker]]* - 3D models and animations to pixel art sprite sheets
 
 *** [[file:tutorial/index.org][Tutorial Module]] - Player Onboarding
 :PROPERTIES:
@@ -406,6 +442,7 @@ Engagement systems for player retention:
 - *AI Module* - Behavior trees and decision making
 - *Pathfinding Module* - A* navigation and path smoothing
 - *[[file:procgen/index.org][Procedural Generation Module]]* - Seeded, platform-identical BSP dungeons, cellular-automaton caves, wave function collapse, drunkard's walk and noise maps; connectivity, start/exit and spawn placement; tilemap (autotile), nav grid and ECS conversion; YAML recipes
+- *[[file:generate/index.org][Asset Generation Module]]* - Sprites, tiles, textures, concept images and 3D models from a prompt or a picture: prompt templates, background removal and seamless edges, validation, provenance records; image models through ai-glib, self-hosted services described in YAML, an offline mock
 - *[[file:physics/index.org][Physics Module]]* - 2D/3D rigid body simulation and static XZ wall collision ([[file:physics/wall-set.org][LrgWallSet]]), triangle mesh collision ([[file:physics/collision-mesh.org][LrgCollisionMesh]]), closed solids ([[file:physics/solid-geometry.org][LrgSolidGeometry]]), a capsule character controller ([[file:physics/character-controller.org][LrgCharacterController]]) and bounded 3D sphere and caller-axis sphyl dynamics ([[file:physics/dynamics.org][LrgDynamicsWorld]])
 - *[[file:i18n/index.org][I18N Module]]* - Localization, translations and [[file:i18n/po.org][gettext PO]]
 - *Networking Module* - Client/server multiplayer

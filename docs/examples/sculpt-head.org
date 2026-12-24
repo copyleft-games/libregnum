@@ -1,0 +1,37 @@
+#+title: Sculpt Head
+#+description: Walkthrough of examples/sculpt-head.c: a head made from a ball with sculpting strokes, and a small sculpting game with brushes, mirror, detail, undo, save and load
+#+authors: Ben Doty
+#+categories: libregnum examples modelling sculpting world3d
+#+created: 2026-12-23T12:00:00-05:00
+
+* Sculpt Head
+:PROPERTIES:
+:CUSTOM_ID: sculpt-head
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Examples > Sculpt Head
+#+end_quote
+
+=examples/sculpt-head.c= makes a head from a ball with some dozens of strokes, then hands you the brush. It is an ordinary game loop: an entity with a mesh renderer and an [[file:../modules/world3d/components.org::#sculpt-component][LrgSculptComponent]], a camera, and =LrgWorld3DRenderer=.
+
+[[file:images/sculpt-head.png]]
+
+#+begin_src bash
+cd examples
+./build/release/examples/sculpt-head                                         # a window
+../build-aux/xrun.sh ./build/release/examples/sculpt-head --out head.png     # three views
+../build-aux/xrun.sh ./build/release/examples/sculpt-head --steps --out steps.png
+#+end_src
+
+| Input | Does |
+|-------+------|
+| left button | sculpt; Shift smooths, Ctrl turns the brush around |
+| right button, wheel | turn the view, size of the brush |
+| Tab, =[= and =]= | next brush, strength |
+| X, D | mirror, detail |
+| Z, Y | undo, redo |
+| F5, F9 | save, load |
+| Backspace | a new ball |
+
+- =make_head()='s strokes are points seen from the front or the side; a ray finds the surface there. See [[file:../modules/modelling/sculpt.org][sculpting]] for brushes and settings.
+- It is a head to show what strokes do, not a portrait: the ears are rough and the lips have a slight cleft.

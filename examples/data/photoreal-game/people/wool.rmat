@@ -1,0 +1,13 @@
+# wool.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: wool
+metallic: 0.0
+roughness: 0.93
+sheen: 0.35
+sheen_color: [0.62, 0.62, 0.64]
+sheen_roughness: 0.45
+porosity: 0.7

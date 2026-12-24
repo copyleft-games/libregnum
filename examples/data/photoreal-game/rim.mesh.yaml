@@ -1,0 +1,8 @@
+# rim.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Seen from a few steps away: a millimetre more or less does not show.
+shape: rim.shape.yaml
+simplify: 0.0012

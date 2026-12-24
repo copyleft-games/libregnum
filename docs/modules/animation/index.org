@@ -95,6 +95,9 @@ LrgIKChain + LrgIKSolver (post-process)
 | [[file:anim-graph.org]]    | .ranim animation graphs, pose utilities, root motion, IK post-pass |
 | [[file:gltf-animation.org]] | glTF skins, clips, morph targets |
 | [[file:retargeter.org]]    | Bone maps and retargeting     |
+| [[file:auto-rig.org]]      | Automatic skeleton and skin weights |
+| [[file:rig.org]]           | Skeletons written by hand: skin weights, limbs, areas, chains |
+| [[file:motion.org]]        | Clips from a few keys in a text file, with planted feet |
 | [[file:sequence.org]]      | Sequences (=.rseq=) and the sequence player |
 - [[file:skeleton2d.org][LrgSkeleton2D]] - 2D bones, slots, skins, blend shapes, clips, .rskel2d, CPU drawing (lrg_skeleton2d_draw_to_canvas)
 - [[file:shape-sheet.org][Shape sheet]] - the standard blend-shape names for 2D faces and bodies

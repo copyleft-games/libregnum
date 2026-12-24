@@ -9,6 +9,9 @@
  * custom render item.  The draw captures the frame drawn so far (for
  * screen-space reflection and refraction), binds the renderer's light
  * set and sun, and draws the surface on the component's wave clock.
+ *
+ * The realistic options of the surface are properties here too
+ * (surface_props), so levels and inspectors can set them.
  */
 
 #include "config.h"
@@ -49,6 +52,16 @@ enum
 	PROP_TIME,
 	PROP_CAPTURE,
 	PROP_LAYER,
+	/* the surface's own options, in this order */
+	PROP_ENVIRONMENT_REFLECTION,
+	PROP_ROUGHNESS,
+	PROP_RIPPLE_STRENGTH,
+	PROP_RIPPLE_SIZE,
+	PROP_RIPPLE_SPEED,
+	PROP_ABSORPTION_R,
+	PROP_ABSORPTION_G,
+	PROP_ABSORPTION_B,
+	PROP_MARCHED_REFLECTION,
 	N_PROPS
 };
 
@@ -124,6 +137,12 @@ draw_water (const LrgRenderItem *item,
 
 	if (category != LRG_RENDER_CATEGORY_TRANSPARENT)
 		return;
+	/* once more for the effects that read the frame's depth */
+	if (renderer != NULL && lrg_world3d_renderer_is_depth_pass (renderer))
+	{
+		lrg_water_surface_draw_depth (wd->self->surface, wd->time);
+		return;
+	}
 	rlDrawRenderBatchActive ();
 
 	/* the sun the renderer lit the scene with */
@@ -189,7 +208,8 @@ lrg_water_component_collect_render (LrgComponent  *component,
 	local.max.y = mx[1] + rise;
 	local.max.z = mx[2] + rise;
 	item.kind = LRG_RENDER_ITEM_CUSTOM;
-	item.flags = (LrgRenderItemFlags) (LRG_RENDER_ITEM_FLAG_TRANSPARENT | LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED);
+	item.flags = (LrgRenderItemFlags) (LRG_RENDER_ITEM_FLAG_TRANSPARENT | LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED |
+	                                   LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH);
 	if (self->layer >= 0)
 		item.layer = (guint) self->layer;
 	item.sort_key = ((guint64) LRG_RENDER_ITEM_CUSTOM << 56) | 0x200u;
@@ -254,6 +274,60 @@ lrg_water_component_finalize (GObject *object)
 	G_OBJECT_CLASS (lrg_water_component_parent_class)->finalize (object);
 }
 
+/* One float option of the surface, by property. */
+static gfloat
+surface_option (LrgWaterComponent *self,
+                guint              prop_id)
+{
+	gfloat v[3];
+
+	switch (prop_id)
+	{
+	case PROP_ENVIRONMENT_REFLECTION:
+		return lrg_water_surface_get_environment_reflection (self->surface);
+	case PROP_ROUGHNESS:
+		return lrg_water_surface_get_roughness (self->surface);
+	case PROP_RIPPLE_STRENGTH:
+	case PROP_RIPPLE_SIZE:
+	case PROP_RIPPLE_SPEED:
+		lrg_water_surface_get_ripples (self->surface, &v[0], &v[1], &v[2]);
+		return v[prop_id - PROP_RIPPLE_STRENGTH];
+	default:
+		lrg_water_surface_get_absorption (self->surface, &v[0], &v[1], &v[2]);
+		return v[prop_id - PROP_ABSORPTION_R];
+	}
+}
+
+static void
+set_surface_option (LrgWaterComponent *self,
+                    guint              prop_id,
+                    gfloat             value)
+{
+	gfloat v[3];
+
+	switch (prop_id)
+	{
+	case PROP_ENVIRONMENT_REFLECTION:
+		lrg_water_surface_set_environment_reflection (self->surface, value);
+		break;
+	case PROP_ROUGHNESS:
+		lrg_water_surface_set_roughness (self->surface, value);
+		break;
+	case PROP_RIPPLE_STRENGTH:
+	case PROP_RIPPLE_SIZE:
+	case PROP_RIPPLE_SPEED:
+		lrg_water_surface_get_ripples (self->surface, &v[0], &v[1], &v[2]);
+		v[prop_id - PROP_RIPPLE_STRENGTH] = value;
+		lrg_water_surface_set_ripples (self->surface, v[0], v[1], v[2]);
+		break;
+	default:
+		lrg_water_surface_get_absorption (self->surface, &v[0], &v[1], &v[2]);
+		v[prop_id - PROP_ABSORPTION_R] = value;
+		lrg_water_surface_set_absorption (self->surface, v[0], v[1], v[2]);
+		break;
+	}
+}
+
 static void
 lrg_water_component_get_property (GObject    *object,
                                   guint       prop_id,
@@ -278,6 +352,19 @@ lrg_water_component_get_property (GObject    *object,
 		break;
 	case PROP_LAYER:
 		g_value_set_int (value, self->layer);
+		break;
+	case PROP_ENVIRONMENT_REFLECTION:
+	case PROP_ROUGHNESS:
+	case PROP_RIPPLE_STRENGTH:
+	case PROP_RIPPLE_SIZE:
+	case PROP_RIPPLE_SPEED:
+	case PROP_ABSORPTION_R:
+	case PROP_ABSORPTION_G:
+	case PROP_ABSORPTION_B:
+		g_value_set_float (value, surface_option (self, prop_id));
+		break;
+	case PROP_MARCHED_REFLECTION:
+		g_value_set_boolean (value, lrg_water_surface_get_reflection (self->surface) == LRG_WATER_REFLECTION_MARCHED);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -312,6 +399,32 @@ lrg_water_component_set_property (GObject      *object,
 		{
 			self->layer = g_value_get_int (value);
 			g_object_notify_by_pspec (object, pspec);
+		}
+		break;
+	case PROP_ENVIRONMENT_REFLECTION:
+	case PROP_ROUGHNESS:
+	case PROP_RIPPLE_STRENGTH:
+	case PROP_RIPPLE_SIZE:
+	case PROP_RIPPLE_SPEED:
+	case PROP_ABSORPTION_R:
+	case PROP_ABSORPTION_G:
+	case PROP_ABSORPTION_B:
+		if (surface_option (self, prop_id) != g_value_get_float (value))
+		{
+			set_surface_option (self, prop_id, g_value_get_float (value));
+			g_object_notify_by_pspec (object, pspec);
+		}
+		break;
+	case PROP_MARCHED_REFLECTION:
+		{
+			LrgWaterReflection reflection = g_value_get_boolean (value) ? LRG_WATER_REFLECTION_MARCHED
+			                                                            : LRG_WATER_REFLECTION_SIMPLE;
+
+			if (lrg_water_surface_get_reflection (self->surface) != reflection)
+			{
+				lrg_water_surface_set_reflection (self->surface, reflection);
+				g_object_notify_by_pspec (object, pspec);
+			}
 		}
 		break;
 	default:
@@ -371,6 +484,94 @@ lrg_water_component_class_init (LrgWaterComponentClass *klass)
 	 * Render layer override 0 .. 31, or -1 for the entity's layer.
 	 */
 	properties[PROP_LAYER] = g_param_spec_int ("layer", NULL, "Render layer (-1 entity)", -1, 31, -1, rw);
+
+	/**
+	 * LrgWaterComponent:environment-reflection:
+	 *
+	 * How much of the renderer's environment the water reflects in place of
+	 * two sky colours (lrg_water_surface_set_environment_reflection()).
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_ENVIRONMENT_REFLECTION] = g_param_spec_float ("environment-reflection", NULL, "Share of the environment in the reflection", 0.0f, 1.0f, 0.0f, rw);
+
+	/**
+	 * LrgWaterComponent:roughness:
+	 *
+	 * The surface's roughness (lrg_water_surface_set_roughness()).
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_ROUGHNESS] = g_param_spec_float ("roughness", NULL, "Roughness of the reflections", 0.0f, 1.0f, 0.0f, rw);
+
+	/**
+	 * LrgWaterComponent:ripple-strength:
+	 *
+	 * The slope of the fine ripples, 0 for none
+	 * (lrg_water_surface_set_ripples()).
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_RIPPLE_STRENGTH] = g_param_spec_float ("ripple-strength", NULL, "Slope of the fine ripples", 0.0f, 2.0f, 0.0f, rw);
+
+	/**
+	 * LrgWaterComponent:ripple-size:
+	 *
+	 * The world size of one repeat of the ripple texture.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_RIPPLE_SIZE] = g_param_spec_float ("ripple-size", NULL, "World size of the ripple texture", 0.001f, 10000.0f, 4.0f, rw);
+
+	/**
+	 * LrgWaterComponent:ripple-speed:
+	 *
+	 * How fast the ripples drift in world units per second.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_RIPPLE_SPEED] = g_param_spec_float ("ripple-speed", NULL, "Drift of the ripples", -1000.0f, 1000.0f, 0.25f, rw);
+
+	/**
+	 * LrgWaterComponent:absorption-r:
+	 *
+	 * Red light lost per world unit of water
+	 * (lrg_water_surface_set_absorption()).
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_ABSORPTION_R] = g_param_spec_float ("absorption-r", NULL, "Red light lost per unit of depth", 0.0f, 1000.0f, 0.0f, rw);
+
+	/**
+	 * LrgWaterComponent:absorption-g:
+	 *
+	 * Green light lost per world unit of water
+	 * (lrg_water_surface_set_absorption()).
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_ABSORPTION_G] = g_param_spec_float ("absorption-g", NULL, "Green light lost per unit of depth", 0.0f, 1000.0f, 0.0f, rw);
+
+	/**
+	 * LrgWaterComponent:absorption-b:
+	 *
+	 * Blue light lost per world unit of water
+	 * (lrg_water_surface_set_absorption()).
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_ABSORPTION_B] = g_param_spec_float ("absorption-b", NULL, "Blue light lost per unit of depth", 0.0f, 1000.0f, 0.0f, rw);
+
+	/**
+	 * LrgWaterComponent:marched-reflection:
+	 *
+	 * Whether reflections follow the ray through the captured depth
+	 * (%LRG_WATER_REFLECTION_MARCHED) instead of one look into the frame.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_MARCHED_REFLECTION] = g_param_spec_boolean ("marched-reflection", NULL, "Marched reflections",
+	                                                            FALSE, rw);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }

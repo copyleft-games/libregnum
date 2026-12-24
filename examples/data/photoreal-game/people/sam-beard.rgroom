@@ -1,0 +1,48 @@
+# sam-beard.rgroom - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+type: groom
+name: sam beard
+seed: 33
+layers:
+  - name: beard
+    kind: hair
+    density: 250000
+    length: 0.017
+    length-random: 0.35
+    segments: 3
+    width: 0.00036
+    tip-width: 0.3
+    root-spread: 0.4
+    root-depth: 0.001
+    skin-offset: 0.001
+    comb-direction: 0.25 -1 0
+    comb: 0.8
+    comb-random: 14
+    lift: 34
+    lift-random: 10
+    children: 24
+    clump: 0.35
+    clump-size: 0.005
+    frizz: 0.0012
+    gravity: 0.1
+    root-color: 0.060 0.046 0.042
+    tip-color: 0.17 0.1426 0.14
+    color-random: 0.45
+    soften: 0.55
+    roughness: 0.45
+    within:
+      # along the jaw, the chin and over the lip
+      - {kind: capsule, start: 0.004 1.590 0.068, end: 0.008 1.562 0.062, radius: 0.016, falloff: 0.006}
+      - {kind: capsule, start: 0.004 1.590 -0.068, end: 0.008 1.562 -0.062, radius: 0.016, falloff: 0.006}
+      - {kind: capsule, start: 0.008 1.556 0.060, end: 0.060 1.524 0.036, radius: 0.021, falloff: 0.008}
+      - {kind: capsule, start: 0.008 1.556 -0.060, end: 0.060 1.524 -0.036, radius: 0.021, falloff: 0.008}
+      - {kind: capsule, start: 0.076 1.515 0.018, end: 0.076 1.515 -0.018, radius: 0.0215, falloff: 0.006}
+      - {kind: capsule, start: 0.089 1.5585 0.004, end: 0.080 1.5480 0.0290, radius: 0.0060, falloff: 0.0025}
+      - {kind: capsule, start: 0.089 1.5585 -0.004, end: 0.080 1.5480 -0.0290, radius: 0.0060, falloff: 0.0025}
+      - {kind: capsule, start: 0.078 1.545 0.0300, end: 0.070 1.525 0.0300, radius: 0.0070, falloff: 0.003}
+      - {kind: capsule, start: 0.078 1.545 -0.0300, end: 0.070 1.525 -0.0300, radius: 0.0070, falloff: 0.003}
+    exclude:
+      - {kind: capsule, start: 0.090 1.5435 0.0160, end: 0.090 1.5435 -0.0160, radius: 0.0098, falloff: 0.001}

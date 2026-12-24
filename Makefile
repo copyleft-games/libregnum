@@ -48,6 +48,7 @@ PUBLIC_HEADERS := \
 	src/core/lrg-args-file.h \
 	src/core/lrg-prewarmable.h \
 	src/core/lrg-prewarm.h \
+	src/core/lrg-asset-cache.h \
 	src/core/lrg-timer-manager.h \
 	src/graphics/lrg-drawable.h \
 	src/graphics/lrg-window.h \
@@ -65,6 +66,14 @@ PUBLIC_HEADERS := \
 	src/graphics/lrg-image-canvas.h \
 	src/imageedit/lrg-image-layer.h \
 	src/imageedit/lrg-image-document.h \
+	src/pixelart/lrg-palette.h \
+	src/pixelart/lrg-pixel-selection.h \
+	src/pixelart/lrg-pixel-scale.h \
+	src/pixelart/lrg-pixel-painter.h \
+	src/pixelart/lrg-pixel-cleanup.h \
+	src/pixelart/lrg-pixel-animation.h \
+	src/pixelart/lrg-aseprite.h \
+	src/pixelart/lrg-tile-generator.h \
 	src/graphics/lrg-vector-image.h \
 	src/graphics/lrg-gltf-info.h \
 	src/graphics/lrg-dds-image.h \
@@ -110,6 +119,7 @@ PUBLIC_HEADERS := \
 	src/graphics/lrg-texture-sampling.h \
 	src/shading/lrg-sdf.h \
 	src/shading/lrg-noise.h \
+	src/shading/lrg-procedural-texture.h \
 	src/voxel/lrg-voxel-types.h \
 	src/voxel/lrg-voxel-chunk.h \
 	src/voxel/lrg-voxel-source.h \
@@ -162,6 +172,8 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-voxel-destructible.h \
 	src/destruction/lrg-deformable-mesh.h \
 	src/world3d/components/lrg-deformable-component.h \
+	src/world3d/components/lrg-sculpt-component.h \
+	src/world3d/components/lrg-lamp-component.h \
 	src/world3d/components/lrg-destructible-terrain-component.h \
 	src/world3d/components/lrg-destructible-mesh-component.h \
 	src/ecs/lrg-component.h \
@@ -412,6 +424,15 @@ PUBLIC_HEADERS := \
 	src/procgen/lrg-procgen-noise.h \
 	src/procgen/lrg-procgen-dungeon.h \
 	src/procgen/lrg-procgen-structure.h \
+	src/generate/lrg-asset-generation.h \
+	src/generate/lrg-asset-validation.h \
+	src/generate/lrg-asset-cleanup.h \
+	src/generate/lrg-asset-request.h \
+	src/generate/lrg-generated-asset.h \
+	src/generate/lrg-asset-generator.h \
+	src/generate/lrg-mock-asset-generator.h \
+	src/generate/lrg-http-asset-generator.h \
+	src/generate/lrg-ai-asset-generator.h \
 	src/ai/lrg-blackboard.h \
 	src/ai/lrg-bt-node.h \
 	src/ai/lrg-bt-composite.h \
@@ -525,6 +546,7 @@ PUBLIC_HEADERS := \
 	src/world3d/lrg-entity3d.h \
 	src/world3d/lrg-world3d.h \
 	src/world3d/lrg-world3d-renderer.h \
+	src/world3d/lrg-render-quality.h \
 	src/world3d/components/lrg-mesh-renderer-component.h \
 	src/world3d/components/lrg-light-component.h \
 	src/world3d/components/lrg-camera-component.h \
@@ -560,6 +582,36 @@ PUBLIC_HEADERS := \
 	src/scene/lrg-scene-serializer-yaml.h \
 	src/scene/lrg-scene-serializer-blender.h \
 	src/scene/lrg-mesh-data.h \
+	src/scene/lrg-mesh-surface.h \
+	src/modelling/lrg-sdf-mesher.h \
+	src/modelling/lrg-sdf-shape.h \
+	src/modelling/lrg-mesh-field.h \
+	src/modelling/lrg-mesh-profile.h \
+	src/modelling/lrg-mesh-modify.h \
+	src/modelling/lrg-mesh-sculpt.h \
+	src/modelling/lrg-sculpt-settings.h \
+	src/modelling/lrg-mesh-recipe.h \
+	src/landscape/lrg-tree.h \
+	src/landscape/lrg-landscape.h \
+	src/landscape/lrg-landscape-component.h \
+	src/modelling/lrg-mesh-multires.h \
+	src/scene/lrg-gltf-writer.h \
+	src/scene/lrg-obj-writer.h \
+	src/scene/lrg-mesh-painter.h \
+	src/scene/lrg-mesh-baker.h \
+	src/scene/lrg-auto-rig.h \
+	src/animation/lrg-rig.h \
+	src/animation/lrg-motion.h \
+	src/person/lrg-person.h \
+	src/person/lrg-person-component.h \
+	src/groom/lrg-groom-shape.h \
+	src/groom/lrg-instance-set.h \
+	src/groom/lrg-scatter.h \
+	src/groom/lrg-feather.h \
+	src/groom/lrg-groom-layer.h \
+	src/groom/lrg-groom-coat.h \
+	src/groom/lrg-groom.h \
+	src/groom/lrg-groom-component.h \
 	src/scripting/lrg-scripting.h \
 	src/scripting/lrg-scripting-manager.h \
 	src/scripting/lrg-script-module.h \
@@ -658,6 +710,7 @@ PUBLIC_HEADERS := \
 	src/postprocess/lrg-post-stack.h \
 	src/postprocess/effects/lrg-vignette.h \
 	src/postprocess/effects/lrg-heat-haze.h \
+	src/postprocess/effects/lrg-depth-of-field.h \
 	src/postprocess/effects/lrg-bloom.h \
 	src/postprocess/effects/lrg-film-grain.h \
 	src/postprocess/effects/lrg-screen-shake.h \
@@ -732,6 +785,7 @@ PUBLIC_HEADERS := \
 	src/atlas/lrg-nine-slice.h \
 	src/atlas/lrg-atlas-packer.h \
 	src/atlas/lrg-sprite-sheet-builder.h \
+	src/atlas/lrg-sprite-baker.h \
 	src/tutorial/lrg-tutorial-step.h \
 	src/tutorial/lrg-tutorial.h \
 	src/tutorial/lrg-tutorial-manager.h \
@@ -751,6 +805,7 @@ PUBLIC_HEADERS := \
 	src/weather/lrg-cloud-layer.h \
 	src/weather/lrg-snow-cover.h \
 	src/weather/lrg-weather-field.h \
+	src/weather/lrg-wet-weather.h \
 	src/weather/lrg-ground-overlay.h \
 	src/lighting/lrg-shadow-caster.h \
 	src/lighting/lrg-light2d.h \
@@ -763,7 +818,10 @@ PUBLIC_HEADERS := \
 	src/lighting/lrg-probe-grid.h \
 	src/lighting/lrg-lightmap-baker.h \
 	src/lighting/lrg-bake-bvh.h \
+	src/lighting/lrg-path-tracer-water.h \
+	src/lighting/lrg-path-tracer.h \
 	src/lighting/lrg-environment.h \
+	src/lighting/lrg-backdrop.h \
 	src/lighting/lrg-reflection-probe.h \
 	src/lighting/lrg-volumetric-fog.h \
 	src/lighting/lrg-lightmap.h \
@@ -799,6 +857,18 @@ PUBLIC_HEADERS := \
 	src/reel/lrg-reel-gif-exporter.h \
 	src/reel/lrg-reel-seq-exporter.h \
 	src/reel/lrg-reel-video-exporter.h \
+	src/cinematic/lrg-physical-camera.h \
+	src/cinematic/lrg-camera-shot.h \
+	src/cinematic/lrg-camera-path.h \
+	src/cinematic/lrg-camera-rig.h \
+	src/cinematic/lrg-camera-rigs.h \
+	src/cinematic/lrg-frame-renderer.h \
+	src/cinematic/lrg-world3d-frame-renderer.h \
+	src/cinematic/lrg-path-tracer-frame-renderer.h \
+	src/cinematic/lrg-cinematic-renderer.h \
+	src/cinematic/lrg-cutscene.h \
+	src/cinematic/lrg-cutscene-director.h \
+	src/cinematic/lrg-cutscene-component.h \
 	src/reel/lrg-reel-transition.h \
 	src/reel/lrg-reel-fade-transition.h \
 	src/reel/lrg-reel-wipe-transition.h \
@@ -957,6 +1027,7 @@ SOURCES := \
 	src/core/lrg-engine.c \
 	src/core/lrg-registry.c \
 	src/core/lrg-data-loader.c \
+	src/core/lrg-object-yaml.c \
 	src/core/lrg-math3d.c \
 	src/core/lrg-color-gradient.c \
 	src/core/lrg-asset-meta.c \
@@ -972,6 +1043,7 @@ SOURCES := \
 	src/core/lrg-args-file.c \
 	src/core/lrg-prewarmable.c \
 	src/core/lrg-prewarm.c \
+	src/core/lrg-asset-cache.c \
 	src/core/lrg-timer-manager.c \
 	src/graphics/lrg-drawable.c \
 	src/graphics/lrg-window.c \
@@ -989,6 +1061,17 @@ SOURCES := \
 	src/graphics/lrg-image-canvas.c \
 	src/imageedit/lrg-image-layer.c \
 	src/imageedit/lrg-image-document.c \
+	src/pixelart/lrg-pixelart-private.c \
+	src/pixelart/lrg-palette.c \
+	src/pixelart/lrg-palette-io.c \
+	src/pixelart/lrg-palette-image.c \
+	src/pixelart/lrg-pixel-selection.c \
+	src/pixelart/lrg-pixel-scale.c \
+	src/pixelart/lrg-pixel-painter.c \
+	src/pixelart/lrg-pixel-cleanup.c \
+	src/pixelart/lrg-pixel-animation.c \
+	src/pixelart/lrg-aseprite.c \
+	src/pixelart/lrg-tile-generator.c \
 	src/graphics/lrg-vector-image.c \
 	src/graphics/lrg-gltf-info.c \
 	src/graphics/lrg-dds-image.c \
@@ -1005,6 +1088,7 @@ SOURCES := \
 	src/graphics/lrg-grass-field.c \
 	src/graphics/lrg-tree-mesh.c \
 	src/graphics/lrg-horizon-ring.c \
+	src/graphics/lrg-gpu-skin.c \
 	src/graphics/lrg-skinned-mesh.c \
 	src/graphics/lrg-billboard-batch.c \
 	src/graphics/lrg-beam.c \
@@ -1024,6 +1108,7 @@ SOURCES := \
 	src/graphics/lrg-shader-graph.c \
 	src/graphics/lrg-hdr-image.c \
 	src/graphics/lrg-hdr-canvas.c \
+	src/graphics/lrg-gpu-thread.c \
 	src/graphics/lrg-image-resample.c \
 	src/graphics/lrg-frame-layout.c \
 	src/graphics/lrg-depth-prepass.c \
@@ -1031,9 +1116,14 @@ SOURCES := \
 	src/graphics/lrg-decal.c \
 	src/graphics/lrg-mesh-simplify.c \
 	src/graphics/lrg-lod-group.c \
+	src/graphics/lrg-ray-scene.c \
 	src/graphics/lrg-texture-sampling.c \
 	src/shading/lrg-sdf.c \
 	src/shading/lrg-noise.c \
+	src/shading/lrg-procedural-texture.c \
+	src/shading/lrg-procedural-texture-eval.c \
+	src/shading/lrg-procedural-texture-bake.c \
+	src/shading/lrg-procedural-presets.c \
 	src/voxel/lrg-voxel-types.c \
 	src/voxel/lrg-voxel-chunk.c \
 	src/voxel/lrg-voxel-chunk-snapshot.c \
@@ -1088,6 +1178,9 @@ SOURCES := \
 	src/destruction/lrg-voxel-destructible.c \
 	src/destruction/lrg-deformable-mesh.c \
 	src/world3d/components/lrg-deformable-component.c \
+	src/world3d/components/lrg-sculpt-component.c \
+	src/world3d/components/lrg-lamp-component.c \
+	src/world3d/components/lrg-sculpt-parts.c \
 	src/world3d/components/lrg-destructible-terrain-component.c \
 	src/world3d/components/lrg-destructible-mesh-component.c \
 	src/ecs/lrg-component.c \
@@ -1346,6 +1439,16 @@ SOURCES := \
 	src/procgen/lrg-procgen-noise.c \
 	src/procgen/lrg-procgen-dungeon.c \
 	src/procgen/lrg-procgen-structure.c \
+	src/generate/lrg-asset-generation.c \
+	src/generate/lrg-asset-validation.c \
+	src/generate/lrg-asset-cleanup.c \
+	src/generate/lrg-asset-request.c \
+	src/generate/lrg-generated-asset.c \
+	src/generate/lrg-asset-generator.c \
+	src/generate/lrg-mock-asset-generator.c \
+	src/generate/lrg-http-asset-generator.c \
+	src/generate/lrg-ai-asset-generator.c \
+	src/generate/lrg-asset-http.c \
 	src/ai/lrg-blackboard.c \
 	src/ai/lrg-bt-node.c \
 	src/ai/lrg-bt-composite.c \
@@ -1463,6 +1566,8 @@ SOURCES := \
 	src/world3d/lrg-entity3d.c \
 	src/world3d/lrg-world3d.c \
 	src/world3d/lrg-world3d-renderer.c \
+	src/world3d/lrg-render-quality.c \
+	src/world3d/lrg-realtime.c \
 	src/world3d/components/lrg-mesh-renderer-component.c \
 	src/world3d/components/lrg-light-component.c \
 	src/world3d/components/lrg-camera-component.c \
@@ -1498,6 +1603,53 @@ SOURCES := \
 	src/scene/lrg-scene-serializer-yaml.c \
 	src/scene/lrg-scene-serializer-blender.c \
 	src/scene/lrg-mesh-data.c \
+	src/scene/lrg-mesh-data-bytes.c \
+	src/scene/lrg-mesh-data-ops.c \
+	src/scene/lrg-mesh-data-convert.c \
+	src/scene/lrg-mesh-surface.c \
+	src/modelling/lrg-modelling-private.c \
+	src/modelling/lrg-sdf-mesher.c \
+	src/modelling/lrg-sdf-shape.c \
+	src/modelling/lrg-mesh-field.c \
+	src/modelling/lrg-mesh-profile.c \
+	src/modelling/lrg-mesh-modify.c \
+	src/modelling/lrg-mesh-boolean.c \
+	src/modelling/lrg-mesh-even.c \
+	src/modelling/lrg-mesh-sculpt.c \
+	src/modelling/lrg-mesh-sculpt-mask.c \
+	src/modelling/lrg-sculpt-brush.c \
+	src/modelling/lrg-sculpt-core.c \
+	src/modelling/lrg-sculpt-refine.c \
+	src/modelling/lrg-sculpt-settings.c \
+	src/modelling/lrg-mesh-recipe.c \
+	src/landscape/lrg-tree.c \
+	src/landscape/lrg-landscape.c \
+	src/landscape/lrg-landscape-component.c \
+	src/landscape/lrg-landscape-trace.c \
+	src/landscape/lrg-landscape-rays.c \
+	src/landscape/lrg-landscape-parts.c \
+	src/modelling/lrg-mesh-multires.c \
+	src/scene/lrg-export-files.c \
+	src/scene/lrg-gltf-writer.c \
+	src/scene/lrg-obj-writer.c \
+	src/scene/lrg-texel-map.c \
+	src/scene/lrg-mesh-painter.c \
+	src/scene/lrg-mesh-baker.c \
+	src/scene/lrg-auto-rig.c \
+	src/animation/lrg-rig.c \
+	src/animation/lrg-motion.c \
+	src/person/lrg-person.c \
+	src/person/lrg-person-component.c \
+	src/groom/lrg-groom-util.c \
+	src/groom/lrg-groom-shape.c \
+	src/groom/lrg-instance-set.c \
+	src/groom/lrg-scatter.c \
+	src/groom/lrg-feather.c \
+	src/groom/lrg-groom-layer.c \
+	src/groom/lrg-groom-grow.c \
+	src/groom/lrg-groom-coat.c \
+	src/groom/lrg-groom.c \
+	src/groom/lrg-groom-component.c \
 	src/scripting/lrg-scripting.c \
 	src/scripting/lrg-scriptable.c \
 	src/scripting/lrg-scripting-manager.c \
@@ -1596,6 +1748,7 @@ SOURCES := \
 	src/postprocess/lrg-post-stack.c \
 	src/postprocess/effects/lrg-vignette.c \
 	src/postprocess/effects/lrg-heat-haze.c \
+	src/postprocess/effects/lrg-depth-of-field.c \
 	src/postprocess/effects/lrg-bloom.c \
 	src/postprocess/effects/lrg-film-grain.c \
 	src/postprocess/effects/lrg-screen-shake.c \
@@ -1671,6 +1824,10 @@ SOURCES := \
 	src/atlas/lrg-nine-slice.c \
 	src/atlas/lrg-atlas-packer.c \
 	src/atlas/lrg-sprite-sheet-builder.c \
+	src/atlas/lrg-sheet-file.c \
+	src/atlas/lrg-sprite-baker.c \
+	src/atlas/lrg-sprite-baker-source.c \
+	src/atlas/lrg-sprite-baker-pixels.c \
 	src/tutorial/lrg-tutorial-step.c \
 	src/tutorial/lrg-tutorial.c \
 	src/tutorial/lrg-tutorial-manager.c \
@@ -1690,6 +1847,8 @@ SOURCES := \
 	src/weather/lrg-cloud-layer.c \
 	src/weather/lrg-snow-cover.c \
 	src/weather/lrg-weather-field.c \
+	src/weather/lrg-wet-weather.c \
+	src/weather/lrg-wet-weather-draw.c \
 	src/weather/lrg-ground-overlay.c \
 	src/lighting/lrg-shadow-caster.c \
 	src/lighting/lrg-light2d.c \
@@ -1702,7 +1861,16 @@ SOURCES := \
 	src/lighting/lrg-probe-grid.c \
 	src/lighting/lrg-lightmap-baker.c \
 	src/lighting/lrg-bake-bvh.c \
+	src/lighting/lrg-path-tracer.c \
+	src/lighting/lrg-path-tracer-world.c \
+	src/lighting/lrg-path-tracer-content.c \
+	src/lighting/lrg-path-tracer-trace.c \
+	src/lighting/lrg-path-tracer-denoise.c \
+	src/lighting/lrg-path-tracer-water.c \
 	src/lighting/lrg-environment.c \
+	src/lighting/lrg-backdrop.c \
+	src/lighting/lrg-backdrop-sky.c \
+	src/lighting/lrg-backdrop-scenery.c \
 	src/lighting/lrg-reflection-probe.c \
 	src/lighting/lrg-volumetric-fog.c \
 	src/lighting/lrg-lightmap.c \
@@ -1738,6 +1906,19 @@ SOURCES := \
 	src/reel/lrg-reel-gif-exporter.c \
 	src/reel/lrg-reel-seq-exporter.c \
 	src/reel/lrg-reel-video-exporter.c \
+	src/cinematic/lrg-physical-camera.c \
+	src/cinematic/lrg-camera-shot.c \
+	src/cinematic/lrg-camera-path.c \
+	src/cinematic/lrg-camera-rig.c \
+	src/cinematic/lrg-camera-rigs.c \
+	src/cinematic/lrg-frame-renderer.c \
+	src/cinematic/lrg-world3d-frame-renderer.c \
+	src/cinematic/lrg-path-tracer-frame-renderer.c \
+	src/cinematic/lrg-cinematic-renderer.c \
+	src/cinematic/lrg-cutscene.c \
+	src/cinematic/lrg-cutscene-actor.c \
+	src/cinematic/lrg-cutscene-director.c \
+	src/cinematic/lrg-cutscene-component.c \
 	src/reel/lrg-reel-transition.c \
 	src/reel/lrg-reel-fade-transition.c \
 	src/reel/lrg-reel-wipe-transition.c \
@@ -2069,6 +2250,7 @@ SOURCES += \
 	src/level/lrg-level-serializer.c \
 	src/level/lrg-level-stream.c \
 	src/level/lrg-level-instantiate.c \
+	src/level/lrg-level-prepare.c \
 	src/level/lrg-prefab.c
 
 # Old src/editor/ paths of the headers above (thin "#include ../level/..."
@@ -2099,7 +2281,10 @@ PUBLIC_HEADERS += \
 	src/editor/lrg-editor-tile-painter.h \
 	src/editor/lrg-editor-voxel-brush.h \
 	src/editor/lrg-editor-voxel-store.h \
+	src/editor/lrg-editor-sculptor.h \
 	src/editor/lrg-editor-destruction.h \
+	src/editor/lrg-editor-job.h \
+	src/editor/lrg-editor-pixel-document.h \
 	src/editor/lrg-editor-timeline.h \
 	src/editor/lrg-thumbnail-cache.h \
 	src/editor/lrg-editor-host.h \
@@ -2147,6 +2332,13 @@ SOURCES += \
 	src/editor/lrg-editor-server-voxel.c \
 	src/editor/lrg-editor-destruction.c \
 	src/editor/lrg-editor-server-destruction.c \
+	src/editor/lrg-editor-job.c \
+	src/editor/lrg-editor-pixel-document.c \
+	src/editor/lrg-editor-server-studio.c \
+	src/editor/lrg-editor-server-sculpt.c \
+	src/editor/lrg-editor-sculptor.c \
+	src/editor/lrg-editor-server-render.c \
+	src/editor/lrg-editor-server-pixel.c \
 	src/editor/lrg-editor-timeline.c \
 	src/editor/lrg-thumbnail-cache.c \
 	src/editor/lrg-editor-host.c \
@@ -2219,7 +2411,10 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-ai-debug-panel.h \
 	src/editor/ui/lrg-editor-terrain-panel.h \
 	src/editor/ui/lrg-editor-voxel-panel.h \
+	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
+	src/editor/ui/lrg-editor-render-panel.h \
+	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
 	src/editor/ui/lrg-editor-debug-panel.h \
 	src/editor/ui/lrg-editor-frame-debugger.h \
@@ -2282,7 +2477,10 @@ SOURCES += \
 	src/editor/ui/lrg-editor-ai-debug-panel.c \
 	src/editor/ui/lrg-editor-terrain-panel.c \
 	src/editor/ui/lrg-editor-voxel-panel.c \
+	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
+	src/editor/ui/lrg-editor-render-panel.c \
+	src/editor/ui/data/lrg-editor-pixel-editor.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
 	src/editor/ui/lrg-editor-debug-panel.c \
 	src/editor/ui/lrg-editor-frame-debugger.c \
@@ -3070,9 +3268,9 @@ else
 	$(call print_warning,"Examples disabled (BUILD_EXAMPLES=0)")
 endif
 
-# Builds the examples and runs the ones that render without a display at a
-# small size into temp dirs, checking what they write (tests/test-examples-
-# smoke.sh; DISPLAY and WAYLAND_DISPLAY are unset for every run).
+# Builds the examples and runs most of them at a small size into temp dirs,
+# checking what they write (tests/test-examples-smoke.sh; DISPLAY and
+# WAYLAND_DISPLAY are unset, windows open on a private X server).
 .PHONY: test-examples
 test-examples: examples
 	$(call print_status,"Running example smoke tests...")
@@ -3313,16 +3511,28 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(wildcard src/editor/*.h) $(wildcard src/editor/ui/*.h) $(wildcard src/editor/ui/data/*.h) \
 	src/debug/lrg-debug-draw.h src/graphics/lrg-camera.h src/graphics/lrg-static-batch.h src/graphics/lrg-billboard-batch.h src/graphics/lrg-terrain.h src/lighting/lrg-shadow-renderer.h src/particles/lrg-particle-system.h src/particles/lrg-particle-billboard-renderer.h \
 	src/world3d/lrg-entity3d.h src/world3d/lrg-world3d.h src/ecs/lrg-component.h \
-	$(wildcard src/world3d/components/*.h) \
-	src/core/lrg-asset-meta.h src/core/lrg-pack-writer.h src/core/lrg-asset-manager.h \
+	src/world3d/lrg-render-quality.h src/world3d/lrg-world3d-renderer.h \
+	$(filter-out %-private.h,$(wildcard src/world3d/components/*.h)) \
+	src/core/lrg-asset-cache.h $(filter-out %-private.h,$(wildcard src/landscape/*.h)) src/core/lrg-asset-meta.h src/core/lrg-pack-writer.h src/core/lrg-asset-manager.h \
 	$(wildcard src/ai/*.h) \
-	src/graphics/lrg-light-set.h src/scene/lrg-material3d.h src/postprocess/lrg-post-processor.h src/postprocess/lrg-post-effect.h src/postprocess/effects/lrg-blur.h \
+	src/graphics/lrg-light-set.h src/scene/lrg-material3d.h src/postprocess/lrg-post-processor.h src/postprocess/lrg-post-effect.h src/postprocess/effects/lrg-blur.h src/postprocess/effects/lrg-depth-of-field.h \
+	$(filter-out %-private.h,$(wildcard src/generate/*.h)) \
 	src/pathfinding/lrg-nav-bake.h src/pathfinding/lrg-nav-agent.h src/ai/lrg-bt-asset.h src/ai/lrg-logic-machine.h src/particles/lrg-particle-asset.h src/particles/lrg-particle-ribbon-renderer.h src/particles/lrg-particle-mesh-renderer.h src/particles/lrg-gpu-particles.h src/core/lrg-color-gradient.h src/weather/lrg-weather-asset.h src/graphics/lrg-terrain-asset.h src/graphics/lrg-terrain-brush.h src/graphics/lrg-foliage.h src/graphics/lrg-water-body.h src/audio/lrg-mixer-asset.h src/tilemap/lrg-rule-tile.h src/atlas/lrg-sprite-animation.h src/world3d/components/lrg-nav-agent-component.h src/world3d/components/lrg-ai-component.h src/world3d/components/lrg-particle-component.h src/world3d/components/lrg-terrain-component.h src/world3d/components/lrg-foliage-component.h src/world3d/components/lrg-water-component.h \
 	src/tilemap/lrg-tiled-map.h $(wildcard src/worldui/*.h) src/pathfinding/lrg-actor-mover.h $(wildcard src/stage/*.h) src/graphics/lrg-beam.h $(filter-out %-private.h,$(wildcard src/remote/*.h)) src/atlas/lrg-sprite-sheet-builder.h \
 	src/physics/lrg-dynamics.h src/physics/lrg-physics-shape.h src/physics/lrg-collide.h src/physics/lrg-broadphase.h src/physics/lrg-physics-layers.h src/physics/lrg-contact-solver.h src/physics/lrg-island.h src/physics/lrg-joint.h src/physics/lrg-ragdoll.h src/physics/lrg-cloth.h src/physics/lrg-fracture.h src/world3d/components/lrg-rigid-body-component.h src/world3d/components/lrg-collider-component3d.h src/world3d/components/lrg-joint-component.h src/world3d/components/lrg-cloth-component.h src/world3d/components/lrg-destructible-component.h \
 	src/lighting/lrg-lightmap3d.h src/lighting/lrg-probe-grid.h src/lighting/lrg-lightmap-baker.h src/lighting/lrg-bake-bvh.h src/graphics/lrg-uv-unwrap.h src/graphics/lrg-skinned-sprite.h src/graphics/lrg-image-raster.h src/reel/lrg-reel-skeleton2d-clip.h src/animation/lrg-gltf-animation.h src/animation/lrg-retargeter.h src/animation/lrg-anim-graph.h src/animation/lrg-sequence.h src/animation/lrg-sequence-player.h src/animation/lrg-skeleton2d.h src/world3d/components/lrg-animator-component3d.h src/world3d/components/lrg-sequence-component.h src/ecs/components/lrg-skeleton2d-component.h \
 	src/graphics/lrg-material.h src/graphics/lrg-shader-asset.h src/graphics/lrg-shader-graph.h src/graphics/lrg-hdr-image.h src/graphics/lrg-hdr-canvas.h src/graphics/lrg-image-resample.h src/graphics/lrg-frame-layout.h src/graphics/lrg-depth-prepass.h src/graphics/lrg-ssao.h src/graphics/lrg-decal.h src/graphics/lrg-mesh-simplify.h src/graphics/lrg-lod-group.h src/lighting/lrg-environment.h src/lighting/lrg-reflection-probe.h src/lighting/lrg-volumetric-fog.h src/postprocess/lrg-post-stack.h src/world3d/components/lrg-decal-component.h src/world3d/components/lrg-lod-component.h \
 	src/shading/lrg-sdf.h src/shading/lrg-noise.h \
+	src/shading/lrg-procedural-texture.h src/lighting/lrg-backdrop.h \
+	src/scene/lrg-mesh-data.h src/scene/lrg-mesh-surface.h \
+	$(filter-out %-private.h,$(wildcard src/modelling/*.h)) \
+	src/lighting/lrg-path-tracer.h src/lighting/lrg-path-tracer-water.h \
+	src/scene/lrg-gltf-writer.h src/scene/lrg-obj-writer.h src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h src/scene/lrg-auto-rig.h \
+	src/animation/lrg-rig.h src/animation/lrg-motion.h $(filter-out %-private.h,$(wildcard src/person/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
+	src/atlas/lrg-sprite-baker.h \
+	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:
@@ -4070,7 +4280,7 @@ $(OBJDIR)/src/scene/lrg-scene-serializer-blender.o: src/scene/lrg-scene-serializ
 	$(call print_compile,$<)
 	@$(CC) $(LIB_CFLAGS) -c -o $@ $<
 
-$(OBJDIR)/src/scene/lrg-mesh-data.o: src/scene/lrg-mesh-data.c src/scene/lrg-mesh-data.h
+$(OBJDIR)/src/scene/lrg-mesh-data.o: src/scene/lrg-mesh-data.c src/scene/lrg-mesh-data.h src/scene/lrg-mesh-data-private.h
 	@$(MKDIR_P) $(dir $@)
 	$(call print_compile,$<)
 	@$(CC) $(LIB_CFLAGS) -c -o $@ $<

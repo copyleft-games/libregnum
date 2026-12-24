@@ -1,0 +1,115 @@
+#+title: Asset cache (LrgAssetCache)
+
+#+begin_quote
+*[[../../index.org][Home]]* > *[[../index.org][Modules]]* > *[[file:index.org][Core]]* > Asset cache
+#+end_quote
+
+* Overview
+:PROPERTIES:
+:CUSTOM_ID: overview
+:END:
+A level can name shapes, procedural textures, painted skies and grooms instead of finished files ([[file:../level/index.org::#level-generated][Generated assets]]). Making them takes seconds. =LrgAssetCache= (=src/core/lrg-asset-cache.h=) keeps what was made on disk, so that the next start reads it.
+
+A game does nothing for it: =lrg_level_load_world3d()= and the asset manager use it. What is cached:
+
+| Generator | From | Kept |
+|-----------+------+------|
+| =mesh= | =.mesh.yaml=, =.shape.yaml= | the mesh |
+| =texture= | =.texture.yaml= named as a material | the maps and a =.rmat=, as files |
+| =backdrop= | =.backdrop.yaml= | the panorama |
+| =groom= | =.rgroom= on a mesh | the strands |
+| =person= | the parts of a [[file:../person/index.org][.person.yaml]] | each part with its skin weights in every level of detail, its baked pictures |
+| =landscape= | [[file:../world3d/landscape.org][.landscape.yaml]] | heights, maps, places of plants |
+| =tree=, =plant= | =.tree.yaml=, or a mesh that stands on a landscape | its individuals in all details, its pictures |
+| =groom-mesh= | a coat's layer in one detail | its triangles and the picture on its cards |
+
+* Loading a level
+:PROPERTIES:
+:CUSTOM_ID: loading
+:END:
+Before a level's nodes become entities, everything it names is made (or read) by a thread per processor, on all of them: only frames are kept on the fast cores. The main thread compiles the programs of a landscape meanwhile, which takes a driver that has not seen them seconds. =lrg_level_load_world3d_with_progress()= calls back some 30 times a second meanwhile:
+
+#+begin_src c
+static gboolean
+draw_progress (gfloat fraction, const gchar *what, gpointer user_data)
+{
+	BeginDrawing ();
+	ClearBackground (BLACK);
+	DrawRectangle (40, 400, (gint) (720 * fraction), 4, WHITE);
+	EndDrawing ();
+	return !WindowShouldClose ();
+}
+
+level = lrg_level_load_world3d_with_progress ("lane.rlevel", world, draw_progress, NULL, &error);
+#+end_src
+
+=what= is the file being worked on, or =NULL=. Returning =FALSE= gives up: the function returns =NULL= with =G_IO_ERROR_CANCELLED= and the world is as it was. What is being made at that moment is finished and kept, so the next start has less to do.
+
+* Where, how much, and off
+:PROPERTIES:
+:CUSTOM_ID: settings
+:END:
+=lrg_asset_cache_get_default()= lives in =libregnum/assets= below the user's cache directory and takes at most 2 GiB (=max-size=). What was not used for the longest time goes first; what was just made never does, even when it is larger than all the cache may be. Each process counts what it writes itself and looks at the whole directory when it makes room, so several at once can go over the limit for a while. A quarter GiB of the disk always stays free.
+
+=LRG_ASSET_CACHE= in the environment names another directory, or =off=. =lrg_asset_cache_set_enabled (cache, FALSE)= does the same from code. The directory can be deleted at any time.
+
+* Keys
+:PROPERTIES:
+:CUSTOM_ID: keys
+:END:
+A thing is stored under a digest of all that decides what it looks like (=LrgAssetKey=): the generator's name and version, parameters, and the contents of its files. =lrg_asset_key_add_file()= follows the names of other files in a text, so a changed shape makes a new mesh although the recipe that names it is the same. Dates and paths do not count.
+
+#+begin_src c
+g_autoptr(LrgAssetKey) key = lrg_asset_key_new ("my-maze", 3);   /* 3: raise it when the maze maker changes */
+g_autoptr(GBytes)      bytes = NULL;
+
+lrg_asset_key_add_number (key, seed);
+lrg_asset_key_add_file (key, "maze.yaml");
+bytes = lrg_asset_cache_load (cache, key);
+if (bytes == NULL || !(maze = maze_from_bytes (bytes)))
+{
+	g_autoptr(GBytes) made = NULL;
+
+	maze = maze_make (seed);
+	made = maze_to_bytes (maze);
+	lrg_asset_cache_store (cache, key, made);
+}
+#+end_src
+
+Results that are several files use =lrg_asset_cache_find_folder()=, =lrg_asset_cache_begin_folder()= and =lrg_asset_cache_finish_folder()=.
+
+* What can go wrong
+:PROPERTIES:
+:CUSTOM_ID: safety
+:END:
+- /Damage/: length, key and a checksum are checked; a file that does not match is removed and made again.
+- /Hostile files/: whoever can write to the user's files can also write a right checksum, so the engine's readers check every size, index and number, and so must yours. Links, pipes and devices are not opened.
+- /Two processes/: files are written under a temporary name and renamed, so a reader sees all or nothing. What a killed process left is removed when it is older than six hours and something is stored.
+- /A full disk/: nothing is stored, and the game goes on.
+
+All functions may be called from any thread.
+
+* Functions
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | |
+|----------+--|
+| =lrg_asset_cache_get_default ()=, =lrg_asset_cache_new (directory)= | The cache of the process, or one of your own |
+| =lrg_asset_cache_load ()=, =lrg_asset_cache_store ()= | One thing as bytes |
+| =lrg_asset_cache_find_folder ()=, =lrg_asset_cache_begin_folder ()=, =lrg_asset_cache_finish_folder ()= | One thing as several files |
+| =lrg_asset_cache_get_enabled ()=, =lrg_asset_cache_set_enabled ()= | Whether the disk is used |
+| =lrg_asset_cache_get_directory ()=, =lrg_asset_cache_get_size ()= | Where, and how much of the disk |
+| =lrg_asset_cache_trim (cache, bytes)= | Removes the oldest until the rest fits |
+| =lrg_asset_cache_hold ()=, =lrg_asset_cache_release ()= | Between them everything also stays in memory; loading a level does this |
+| =lrg_asset_cache_get_hits ()=, =lrg_asset_cache_get_misses ()= | How often something was there |
+| =lrg_asset_key_new ()=, =lrg_asset_key_copy ()=, =lrg_asset_key_free ()= | A key (=LRG_TYPE_ASSET_KEY=, =lrg_asset_key_get_type ()=) |
+| =lrg_asset_key_add_file ()=, =lrg_asset_key_add_string ()=, =lrg_asset_key_add_number ()=, =lrg_asset_key_add_data ()= | What it depends on |
+| =lrg_asset_key_get_generator ()=, =lrg_asset_key_to_string ()= | Its parts |
+
+* See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:asset-manager.org][LrgAssetManager]], [[file:prewarm.org][Prewarm]]
+- =tests/test-asset-cache.c=

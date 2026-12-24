@@ -223,6 +223,30 @@ LRG_AVAILABLE_IN_ALL
 gfloat lrg_input_map_get_axis (LrgInputMap *self,
                                const gchar *action_name);
 
+/**
+ * lrg_input_map_get_enabled:
+ * @self: an #LrgInputMap
+ *
+ * Returns: whether the map's actions answer
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_input_map_get_enabled (LrgInputMap *self);
+
+/**
+ * lrg_input_map_set_enabled:
+ * @self: an #LrgInputMap
+ * @enabled: %FALSE to make every action read as untouched
+ *
+ * Takes the player's control away, or gives it back.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_input_map_set_enabled (LrgInputMap *self,
+                                gboolean     enabled);
+
 /* ==========================================================================
  * YAML Serialization
  * ========================================================================== */

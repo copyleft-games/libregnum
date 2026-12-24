@@ -1,0 +1,30 @@
+# gravel.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The yard: fine gravel with damp patches, 4 x 4 m.
+version: 1
+name: gravel
+seed: 3
+plane_size: 4
+height_scale: 0.022
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: stones, type: cellular, params: {seed: 6}, inputs: {position: here.position, scale: 26}}
+  - {id: small, type: cellular, params: {seed: 7}, inputs: {position: here.position, scale: 60}}
+  - {id: low, type: fbm, params: {octaves: 4, seed: 9}, inputs: {position: here.position, scale: 0.6}}
+  - {id: damp, type: smoothstep, inputs: {edge0: 0.40, edge1: 0.62, x: low.out}}
+  - id: tone
+    type: ramp
+    params: {stops: [{at: 0, color: "#6d6558"}, {at: 0.4, color: "#8f8674"}, {at: 0.7, color: "#a39a8a"}, {at: 1, color: "#77706a"}]}
+    inputs: {t: stones.id}
+  - {id: gap, type: smoothstep, inputs: {edge0: 0.0, edge1: 0.25, x: stones.edge}}
+  - {id: shade, type: lerp, inputs: {a: 0.45, b: 1.0, t: gap.out}}
+  - {id: lit, type: mul, inputs: {a: tone.rgb, b: shade.out}}
+  - {id: wet, type: lerp, inputs: {a: 1.0, b: 0.62, t: damp.out}}
+  - {id: skin, type: mul, inputs: {a: lit.out, b: wet.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.9, b: 0.35, t: damp.out}}
+  - {id: round, type: lerp, inputs: {a: gap.out, b: small.edge, t: 0.25}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: round.out}}

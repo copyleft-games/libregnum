@@ -965,6 +965,14 @@ lrg_reel_video_exporter_new (const gchar       *path,
     return self;
 }
 
+LrgWaveData *
+lrg_reel_video_exporter_get_audio (LrgReelVideoExporter *self)
+{
+    g_return_val_if_fail (LRG_IS_REEL_VIDEO_EXPORTER (self), NULL);
+
+    return self->audio;
+}
+
 void
 lrg_reel_video_exporter_set_audio (LrgReelVideoExporter *self,
                                    LrgWaveData          *audio)

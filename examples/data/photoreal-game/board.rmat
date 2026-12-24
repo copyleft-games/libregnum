@@ -1,0 +1,11 @@
+# board.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The green of the board.
+version: 1
+name: board
+base_color: [0.055, 0.13, 0.1, 1.0]
+metallic: 0
+roughness: 0.45

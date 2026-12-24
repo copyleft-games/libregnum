@@ -35,6 +35,9 @@ The Graphics module provides:
 - *[[file:shader-graph.org][LrgShaderGraph]]* - node shader graphs (=.rshadergraph=): typed node library, validation, deterministic GLSL generation
 - *[[file:skinned-sprite.org][LrgSkinnedSprite]]* - deformable 2D sprite meshes (up to 4 bone weights, atlas regions, CPU skinning, blend shapes, CPU drawing into an image canvas)
 - *[[file:image-raster.org][lrg_image_draw_triangle_textured]]* - CPU textured triangles: top-left fill rule, bilinear premultiplied sampling, tint, source-over (0.14); draws skinned sprites and 2D skeletons headless
+- *[[file:mesh-data.org][LrgMeshData / LrgMeshSurface]]* - the CPU mesh modelling, grooms, bakers and exporters exchange: attributes, layers, submeshes, normals, tangents, weld, chunked upload; random points, closest point, rays
+- *[[file:gltf-writer.org][LrgGltfWriter]]* - glTF 2.0 / GLB and OBJ output: geometry, colours, materials with textures, skeletons, weights, clips, morph targets
+- *[[file:mesh-painting.org][LrgMeshPainter / LrgMeshBaker]]* - brush strokes, projected pictures and layers on a mesh; high to low bakes of normals, occlusion, colour, curvature, height
 - *[[file:uv-unwrap.org][LrgUvUnwrap / LrgUvMesh]]* - lightmap UV2 chart unwrapper, headless CPU mesh, renderer primitives, rect packer
 - *[[file:static-batch.org][LrgStaticBatch]]* - Static geometry and copied auxiliary UV streams; [[file:aux-uv-contract.org][integration contract and verification]]
 - *[[file:image-canvas.org][LrgImageCanvas]]* - CPU dynamic-texture canvas (draw/composite/blur/transform); quality preset (OVER, linear blending, antialiasing) and supersampled export

@@ -1,0 +1,12 @@
+# iron.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The arm of the sign.
+version: 1
+name: iron
+base_color: [0.12, 0.12, 0.13, 1.0]
+metallic: 1.0
+roughness: 0.5
+porosity: 0.0

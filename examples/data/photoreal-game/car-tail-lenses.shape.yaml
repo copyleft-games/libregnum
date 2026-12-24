@@ -1,0 +1,8 @@
+# car-tail-lenses.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The red glass of the rear lights.
+version: 1
+shape: {type: mirror, axis: z, children: [{type: ellipsoid, radii: [0.048, 0.086, 0.086], location: [-1.870, 0.72, 0.58]}]}

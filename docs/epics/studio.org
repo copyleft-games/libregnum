@@ -1,0 +1,167 @@
+#+title: Epic: Studio
+#+description: Plan and contract of the Studio epic: CPU meshes and modelling, grooms (hair, fur, feathers), pixel art, a path-traced camera, real-time look, cinematics and asset generation
+#+authors: Ben Doty
+#+categories: libregnum epic
+#+created: 2026-12-22T21:15:00-05:00
+
+* Goal
+Make finished art inside libregnum: describe a model, groom it, light it, film it, or turn it into pixel art, with no custom renderer or mesh code in the game. The acceptance test is a feathered duck in a top hat on a pond. Drawing it on 0.33.0 needed about 700 lines of custom C (a mesher, a feather generator, surface scattering, a lathe, procedural colour and a path tracer). At the end of the epic it must need none: only library calls that describe the scene.
+
+* What is reused, not rebuilt
+- =LrgBakeBvh= and the path tracing in =LrgLightmapBaker=
+- =lrg_sdf*= / =lrg_noise_*=, =LrgHdrCanvas=, =LrgHdrImage=
+- =LrgSequence= / =LrgSequencePlayer= (cinematics) and =LrgReel= exporters (video, GIF, image sequences)
+- =LrgPhotoDof=, =LrgWaterSurface=, =LrgWorld3DRenderer=, =LrgMaterial=
+- =LrgSpriteSheetBuilder=, =LrgImageDocument=, =LrgPalettize=, the sprite editor
+- =ai-glib='s image generator (=AI=1=)
+
+* Tracks
+| Track      | Delivers                                                                                                                                   |
+|------------+--------------------------------------------------------------------------------------------------------------------------------------------|
+| meshdata   | =LrgMeshData=, the CPU mesh every other track exchanges; conversion to engine models of any size, to a BVH, to and from =LrgUvMesh=          |
+| modelling  | Distance field to mesh, lathe, extrude, sweep, booleans, remesh, smooth, sculpt brushes                                                    |
+| export     | glTF/GLB writer, texture painting and baking onto meshes, automatic skeleton and skin weights                                              |
+| groom      | Scatter over any mesh; hair, fur and feather grooms: density, length, comb, clump, curl, layering, masks                                    |
+| pathtracer | =LrgPathTracer=: photoreal stills of an =LrgWorld3D= from a camera: materials, sky, sun, translucency, water, lens blur, denoise             |
+| look       | Real-time translucency, water that reflects the environment and takes more waves, depth of field in HDR that sees water, shadow bias docs   |
+| pixelart   | Drawing tools, palettes, pixel cleanup and grid snapping, outlines, Aseprite files, autotile generation                                     |
+| spritebake | 3D model and animations to multi-direction pixel art sprite sheets                                                                         |
+| cinematic  | Physical camera (lens, focus pulls, shutter), camera rigs, motion blur, =LrgSequence= to video through any frame renderer                   |
+| procedural | Procedural colour for meshes and textures, procedural backdrops and skies                                                                  |
+| generate   | Asset generation interface: prompt to sprite through =ai-glib=, and a plug-in point for self-hosted image-to-3D services                    |
+| tools      | =lrgeditorctl= / MCP verbs and editor UI for the above                                                                                      |
+| duck       | The acceptance example                                                                                                                     |
+
+Second stage: what the first stage makes for films and stills has to work in an ordinary game loop, through the library alone, with no editor and no step before it.
+
+| Track    | Delivers                                                                                                                                                           |
+|----------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| tracer2  | The path tracer sees whole game worlds, any water, a denoiser that keeps detail, photos of a game that goes on                                                     |
+| realtime | =LrgRenderQuality=: photoreal frames with one call or one line in a level; lens, shutter and exposure of cameras in games                                          |
+| sculpt   | Sculpting with 21 brushes, dynamic detail and levels of detail, in games and in the editor; exact booleans; levels that name shapes, textures, grooms and skies    |
+| cutscene | =LrgCutsceneDirector=: cutscenes that start at once in the running world with its live entities and give everything back                                           |
+| together | The four connected (one shot for director and renderer, one look for renderer and path tracer, live sculpts everywhere) and proved in the example =photoreal-game= |
+
+Third stage: the user played =photoreal-game= on an Intel Arc B390 and missed the reflections, and asked for ray tracing and for what else was missing. Rendering quality only: no sound, no gameplay.
+
+| Track      | Delivers                                                                                                                                                 |
+|------------+----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| raytrace   | Reflections with rays through the whole scene in the ordinary frame, on OpenGL 3.3                                                                       |
+| glass-rain | See-through glass, a hollow car, lamps and dusk, rain that wets, puddles, drops on paint and glass                                                       |
+| people     | People from text files: bodies, clothes, faces, hair, motion; one drives, both talk                                                                      |
+| land-load  | Hills, fields, woods, a road and trees to the horizon; an asset cache and parallel preparation                                                           |
+| connect    | The four together: land and people in mirrors, glass and wet ground with rays, the weather on the land, 60 frames a second, photos that show the same    |
+
+* Rules for every track
+- New code only adds API. Existing defaults, output and file formats do not change.
+- Tests come with the code. CPU paths are tested without a display.
+- No new required dependency. Optional ones are opt-in switches.
+- Every public type is in =libregnum.h=, has GIR annotations and a page under =docs/modules/=.
+- The branch does not bump the version; that happens in the merge commit.
+
+* Out of scope
+Training or shipping generative models. Realistic organic models from a photo need a trained image-to-3D model; the =generate= track only lets one be plugged in.
+
+* Status
+State of the branch =epic/studio= on 2026-12-23, after all tracks of both stages were merged. The first table was checked before the second stage by running the feature: through a program written against the public API, =lrgeditorctl= in a windowed editor, the examples or, for most of the =look= rows and the =ai-glib= client, their test suites; its rows about booleans, sculpting, the path tracer, cameras, brightness and tools were brought up to date after it. The second table was checked by running =photoreal-game= and the test suites it names. Some limits in the notes are taken from the tracks' own reports. Everything was drawn with software OpenGL (Mesa llvmpipe) only. "Partial" means that something the plan names is missing or limited; the note says what.
+
+** Tracks
+| Track      | Promised                                      | State     | Note                                                                                                                           |
+|------------+-----------------------------------------------+-----------+--------------------------------------------------------------------------------------------------------------------------------|
+| meshdata   | =LrgMeshData= as the shared CPU mesh          | delivered |                                                                                                                                |
+| meshdata   | Engine models of any size, BVH, =LrgUvMesh=   | delivered | 219314 vertices split into 4 chunks                                                                                            |
+| modelling  | Distance field to mesh, lathe, extrude, sweep | delivered | One cell size everywhere: flat areas get many triangles                                                                        |
+| modelling  | Booleans, remesh                              | delivered | Exact, or through voxels. Even triangles, no quads                                                                             |
+| modelling  | Smooth, sculpt brushes                        | delivered | 21 brushes, dynamic detail, multiresolution, masks, replay; in games, scripts and the editor                                   |
+| export     | glTF/GLB writer                               | delivered | Read back by the engine only; not opened in Blender or the Khronos validator                                                   |
+| export     | Texture painting and baking onto meshes       | delivered | C API, and =mesh.paint= and =mesh.bake= over IPC and MCP                                                                       |
+| export     | Automatic skeleton and skin weights           | delivered | Biped, quadruped and bird; tried on synthetic bodies only; no fingers or jaw; C API and =mesh.rig=                             |
+| groom      | Scatter over any mesh                         | delivered | C API only; no component draws the instances                                                                                   |
+| groom      | Hair, fur, feathers with all listed controls  | delivered | Wind is a formula, not a simulation; strands do not push each other apart                                                      |
+| pathtracer | Stills of an =LrgWorld3D=                     | delivered | Every built-in component; what draws with its own GPU code is listed by =lrg_path_tracer_get_left_out()=                       |
+| pathtracer | Materials, sky, sun, translucency, lens       | delivered |                                                                                                                                |
+| pathtracer | Water, denoise                                | delivered | Several bodies and rivers; the =fine= denoiser is opt-in; water stands still during the exposure                               |
+| look       | Translucency                                  | delivered | Thin sheets, not thick bodies                                                                                                  |
+| look       | Water: environment reflection, more waves     | partial   | 32 waves in code and as component properties; =.rwater= files and the water editor still have four and none of the new options |
+| look       | HDR depth of field that sees water            | delivered | Ignores particles; perspective cameras only                                                                                    |
+| look       | Shadow bias docs                              | delivered |                                                                                                                                |
+| pixelart   | Drawing tools, palettes, outlines             | delivered |                                                                                                                                |
+| pixelart   | Cleanup and grid snapping                     | delivered | Exact, blurred and fractional enlargements were all recovered                                                                  |
+| pixelart   | Aseprite files                                | partial   | Checked against the specification and round trips, never with Aseprite; tilemap layers become pictures                         |
+| pixelart   | Autotile generation                           | delivered | 47 and 16 tile sets; no variants, animated, isometric or hexagonal tiles                                                       |
+| spritebake | 3D models and animations to sprite sheets     | delivered | Light is fixed to the screen; roughness, metalness and normal maps are ignored                                                 |
+| cinematic  | Physical camera, rigs, motion blur            | delivered | In films and in running games (second table)                                                                                   |
+| cinematic  | Sequence to video through any frame renderer  | delivered | Real-time to H.264 with sound; one path-traced frame                                                                           |
+| procedural | Colour for meshes and textures                | delivered | Images cannot be sampled inside a graph                                                                                        |
+| procedural | Backdrops and skies                           | delivered | All 28 combinations render; no moon, so no key light at night                                                                  |
+| generate   | Interface, plug-in point for services         | delivered | Tried with the mock and loopback servers; no real service was ever contacted                                                   |
+| generate   | Prompt to sprite through =ai-glib=            | partial   | Works in an =AI=1= build against a loopback server, off in the default build; no real provider was tried                       |
+| tools      | =lrgeditorctl= / MCP verbs                    | partial   | None for scatter or tile generation                                                                                            |
+| tools      | Editor UI                                     | partial   | A drawing tab, a Render and a Sculpt panel; no UI for shapes, grooming, procedural textures, sprite baking or generation       |
+| duck       | The acceptance example                        | delivered | No mesher, feather, noise or renderer code; 268 lines of C and 30 data files                                                   |
+
+** Second stage
+| Track    | Promised                                       | State     | Checked with                                    | Note                                                                                                                                                                        |
+|----------+------------------------------------------------+-----------+-------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| tracer2  | Game worlds: terrain, characters, cloth ...    | delivered | =test-path-tracer-world=                        | Voxel textures in array mode are missing (reported); a character without a loaded model stands in its rest pose (reported)                                                  |
+| tracer2  | Any water, rivers                              | delivered | =test-path-tracer-world=                        | Still during the exposure                                                                                                                                                   |
+| tracer2  | Finer denoiser                                 | delivered | =test-path-tracer-world=                        | Opt-in; slightly worse than the fast one at 8 samples on glossy detail                                                                                                      |
+| tracer2  | Photos while the game goes on                  | delivered | =photoreal-game --photo=                        | 96 paths a pixel at 1920x1080 take 5 to 7 minutes beside software rendering; the game waits 8 ms for it once =lrg_path_tracer_prepare_world()= ran, some seconds without. Hair that moves in the wind is rebuilt each time |
+| realtime | Quality presets, in games, levels and settings | delivered | =photoreal-game=, =test-render-quality=         | No interface in the editor. Timings are of software OpenGL                                                                                                                  |
+| realtime | Soft and contact shadows, bounced light        | delivered | =photoreal-game=, =test-render-quality=         | Penumbras for the sun only; bounced light and reflections know only what is on the screen                                                                                   |
+| realtime | Temporal antialiasing, upscaling, motion blur  | delivered | =photoreal-game=, =test-render-quality=         | Billboards, water and shadows have no velocity; particles are taken from the newest frame, so their edges are not smoothed |
+| raytrace | Ray traced reflections                         | delivered | =photoreal-game=, =test-ray-tracing=            | One reflecting surface per pixel; grass, particles and water only where the screen has them; no ray traced shadows or bounced light                                         |
+| realtime | Layered materials                              | delivered | =test-render-quality=                           | Coat, sheen and index of refraction agree with the path tracer within 12 %; rough metal is up to a quarter darker; skin is an estimate                                      |
+| realtime | Parallax                                       | partial   |                                                 | The simple offset that was there before                                                                                                                                     |
+| sculpt   | Brushes, dynamic detail, undo, replay          | delivered | =photoreal-game=, =test-sculpt=                 | Even triangles, no quads; uvs do not follow; bit-exact replay checked on one machine                                                                                        |
+| sculpt   | In games: rays, colliders, saved games         | delivered | =photoreal-game=, =test-sculpt-component=       | A creature sculpted while it is animated was not tried                                                                                                                      |
+| sculpt   | Exact booleans, even triangles                 | delivered | =test-mesh-boolean=                             |                                                                                                                                                                             |
+| sculpt   | Levels name generated assets                   | delivered | =photoreal-game=, =test-generated-assets=       | Kept on disk between starts since the third stage                                                                             |
+| sculpt   | Editor: panel, IPC, MCP                        | delivered | =test-editor-app-sculpt=, =make test-editorctl= | No pen pressure; booleans, remesh, rig and paint have verbs but no panels                                                                                                   |
+| cutscene | Starts at once, live entities, blends          | delivered | =photoreal-game=, =test-cutscene=               | Moving glTF characters were tried with synthetic skeletons only                                                                                                             |
+| cutscene | Everything is given back, however it ends      | delivered | =test-cutscene=                                 | Controllers that are not components listen to a signal                                                                                                                      |
+| cutscene | Skipping, choices, subtitles, save games       | delivered | =test-cutscene=                                 | No transport for networked games; lip sync is a signal only                                                                                                                 |
+| cutscene | Triggers, dialogs, quests, scripts, editor     | delivered | =photoreal-game=, =test-cutscene=               | No panel for =.rcutscene= settings                                                                                                                                          |
+| together | Director drives lens, shutter and cuts         | delivered | =photoreal-game=, =test-photoreal=              | =lrg_cutscene_director_set_renderer()=                                                                                                                                      |
+| together | One look: materials, light, exposure           | delivered | =photoreal-game=, =test-photoreal=              | Four qualities under a dim and a glaring sun agree within 0.02 of display brightness; bloom and post stacks are not taken over                                              |
+| together | Live sculpts in shadow, velocity, path tracer  | delivered | =test-photoreal=                                |                                                                                                                                                                             |
+
+** Third stage
+From the reviews of the tracks and a last run of the example and the complete suite (449 programs, 8074 cases, 67 skipped, none failed). Ray traced reflections are in the table above.
+
+| Track      | Promised                                 | State     | Checked with                         | Note                                                                                                        |
+|------------+------------------------------------------+-----------+--------------------------------------+-------------------------------------------------------------------------------------------------------------|
+| glass-rain | Glass one can see through, with drops    | delivered | =photoreal-game=, =test-glass=       | No shadow and no velocity of its own; what lies behind a pane has no rays                                   |
+| glass-rain | Hollow car with an interior              | delivered | =photoreal-game=                     | The door does not open; the interior is a little bright by day                                              |
+| glass-rain | Lamps that light, dusk                   | delivered | =photoreal-game=, =test-wet-weather= | No visible beams in the air                                                                                 |
+| glass-rain | Rain: ripples, wetness, splashes, drops  | delivered | =photoreal-game=, =test-wet-weather= | No wipers; grass, hedges and hair stay dry                                                                  |
+| people     | Bodies, faces, hair, clothes             | delivered | =photoreal-game=, =test-person=      | Stylised; brows, hairline and scarf look rough close up; clothes do not collide                             |
+| people     | Motion, looking, blinking, speaking      | partial   | =photoreal-game=, =test-person=      | No start, stop or door clips; the body passes through the closed door; feet are planted on flat ground only |
+| land-load  | Hills, fields, woods, road, trees        | delivered | =photoreal-game=, =test-landscape=   | Clouds stand still; crowns are clumpy at middle distance; no collision shapes                               |
+| land-load  | Land in 4 ms                             | partial   | =photoreal-game --bench=             | 6 to 7.4 ms at the last measurement of the track, not measured again after the merge                        |
+| land-load  | Second start under 5 s, first under 25 s | partial   | =photoreal-game=                     | 3.5 s and 27 to 28 s; impostors and environment light are made at every start                               |
+| connect    | 60 frames a second at photoreal          | partial   | =photoreal-game --bench=             | 61 to 64 on an Intel Arc B390, but with 600 to 750 of 1200 lines, where at least 650 were wanted            |
+
+*** How photoreal is it?
+Light, wet asphalt, car paint, lenses and motion in the frames of =photoreal-game= are convincing. As a whole they look like a well lit, stylised game and not like photographs. The people have faces, hair and clothes that move ([[file:../modules/person/index.org][person]]), and look well made rather than photographed; the far land is a painted sky over one flat plane; surfaces repeat. Photoreal people and places need scanned or carefully made models and textures, which the engine loads but does not make.
+
+** Known limits across tracks
+- Without a quality the renderer cuts suns off at white, as before, and the path tracer does not. With =hdr-lighting= (every preset from =low= up), or after =lrg_path_tracer_follow_renderer()=, the two agree. Foliage and grass are shadowed in path traced pictures and not in real time, which makes a valley about 14 % darker there.
+- A water file holds four waves, so =studio-duck= sets more of them in C. Shapes, textures, grooms and backdrops are files that a level names.
+- Compared with the prototype, the duck's single feathers read less clearly, the wings merge into the body and the tail is a small tuft.
+- The first stage tagged 164 of its 1191 public functions with =Since=, and only tagged ones are watched by the API coverage check; the second stage tagged all of its functions except six =get_type= functions of enumerations.
+
+** Rules
+| Rule                                    | State | Checked by                                                                                                                                                                                                                                                                      |
+|-----------------------------------------+-------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Only adds API                           | kept  | No exported symbol of master is gone; all 410 test programs built on master pass with the new library                                                                                                                                                                           |
+| Defaults and output unchanged           | kept  | =pbr-showcase=, =vehicle-damage=, =game-destruction=, =destruction-fire= and =game-voxel-world=, built on master, draw the same pixels with both libraries; =level-3d-runtime= differs in its FPS counter only; =ui-showcase=, which animates, differs as two runs of master do |
+| No new required dependency              | kept  | Native build commands are unchanged; the build without optional features passes                                                                                                                                                                                                 |
+| Public types in the header and the docs | kept  | =make docs-check= lists the same 114 undocumented symbols as before the second stage                                                                                                                                                                                            |
+| No version bump                         | kept  | =config.mk= and the submodule pointers are those of master                                                                                                                                                                                                                      |
+
+After the third stage: no exported symbol of master or of the branch before is gone; =pbr-showcase=, =vehicle-damage=, =game-destruction=, =destruction-fire= and =game-voxel-world= draw the same pixels with master's library and this one; =make docs-check= still lists 114 undocumented symbols; the version and the submodules are untouched. The complete suite: 449 programs, 8007 cases pass, 67 are skipped, none fails. The tests of people, land, rays, glass and rain also passed on the graphics card, and those of people, land, rays and rain with AddressSanitizer. =make test-shaders= found nothing, with a stand-in for glslangValidator that compiles with Mesa; shaders put together at run time are not in it. No OpenGL ES device and no other graphics card was tried.
+
+After the second stage: the complete suite on the merged branch, with a private display (Mesa llvmpipe): 442 programs, 7913 cases pass, 67 are skipped, none fails. Not run here: =make test-shaders= (no glslangValidator), =make test-editor-x11= (no Xvfb), any real graphics card, OpenGL ES or Android device.
+
+The lit shader has grown: the first frame of a program takes about a second longer than on master with software OpenGL, later frames about 3 % longer.

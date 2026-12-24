@@ -1,0 +1,13 @@
+# tyre.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+#
+version: 1
+shape:
+  type: subtract
+  color: [0.055, 0.055, 0.058]
+  children:
+    - {type: cylinder, radius: 0.325, height: 0.20, round: 0.05, rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.215, height: 0.5, rotation: [1.5708, 0, 0]}

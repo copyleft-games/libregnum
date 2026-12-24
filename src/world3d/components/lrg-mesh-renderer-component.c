@@ -12,11 +12,14 @@
 
 #include <math.h>
 #include <string.h>
+#include <raylib.h>
 
 #include "lrg-mesh-renderer-component.h"
+#include "lrg-mesh-renderer-component-private.h"
 #include "../lrg-entity3d.h"
 #include "../../scene/lrg-material3d.h"
 #include "../../core/lrg-asset-manager.h"
+#include "../../graphics/lrg-gpu-thread-private.h"
 
 struct _LrgMeshRendererComponent
 {
@@ -28,6 +31,11 @@ struct _LrgMeshRendererComponent
 	GrlModel         *model;           /* explicit or resolved; owned ref */
 	gboolean          model_explicit;  /* set_model() rather than resolved */
 	gboolean          load_failed;     /* do not retry until asset/manager change */
+	LrgMeshData      *mesh_data;       /* set_mesh_data(); model is its upload */
+	guint64           mesh_serial;     /* its number, or that of live */
+	const LrgMeshLive *live;           /* another component's mesh (borrowed) */
+	gpointer          live_data;
+	guint64           live_revision;   /* the one mesh_serial stands for */
 	LrgAssetManager  *asset_manager;
 	gint              mesh_index;
 	gfloat            size[3];
@@ -45,6 +53,7 @@ struct _LrgMeshRendererComponent
 	GObject          *material;        /* the slot (nullable) */
 	LrgMaterial3D    *scalar_material; /* synced from the scalars */
 	GPtrArray        *submesh;         /* LrgMaterial* or NULL per mesh index */
+	GPtrArray        *slots;           /* LrgMaterial* or NULL per material slot */
 
 	/* Render state */
 	gboolean          cast_shadows;
@@ -122,6 +131,8 @@ sync_scalar_material (LrgMeshRendererComponent *self)
 static void
 drop_resolved_model (LrgMeshRendererComponent *self)
 {
+	if (self->mesh_data != NULL)
+		return;   /* the model is not the asset's */
 	if (!self->model_explicit)
 		g_clear_object (&self->model);
 	self->load_failed = FALSE;
@@ -150,6 +161,64 @@ resolve_model (LrgMeshRendererComponent *self)
 		return;
 	}
 	self->model = (GrlModel *) g_object_ref (model);
+}
+
+/* Uploads the mesh data once a graphics context exists. */
+static void
+upload_mesh_data (LrgMeshRendererComponent *self)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (self->model != NULL || self->load_failed || lrg_mesh_data_is_empty (self->mesh_data) ||
+	    !IsWindowReady ())
+		return;
+	self->model = lrg_mesh_data_to_model (self->mesh_data, &error);
+	if (self->model == NULL)
+	{
+		g_warning ("LrgMeshRendererComponent: cannot upload the mesh: %s", error->message);
+		self->load_failed = TRUE;
+	}
+}
+
+/* A number no mesh of this process had before. */
+static guint64
+next_serial (void)
+{
+	static GMutex  lock;
+	static guint64 last = 0;
+	guint64        serial;
+
+	g_mutex_lock (&lock);
+	serial = ++last;
+	g_mutex_unlock (&lock);
+	return serial;
+}
+
+/* Forgets the mesh data and its upload. */
+static void
+drop_mesh_data (LrgMeshRendererComponent *self)
+{
+	if (self->mesh_data == NULL)
+		return;
+	g_clear_pointer (&self->mesh_data, lrg_mesh_data_free);
+	g_clear_object (&self->model);
+	self->load_failed = FALSE;
+}
+
+/* The material of mesh @index of the model: its own, its slot's, or NULL. */
+static LrgMaterial *
+mesh_material (LrgMeshRendererComponent *self,
+               guint                     index)
+{
+	LrgMaterial *material = lrg_mesh_renderer_component_get_submesh_material (self, index);
+	const Model *model;
+
+	if (material != NULL || self->slots == NULL)
+		return material;
+	model = (const Model *) grl_model_get_handle (self->model);
+	if (model == NULL || model->meshMaterial == NULL || model->meshMaterial[index] < 0)
+		return NULL;
+	return lrg_mesh_renderer_component_get_slot_material (self, (guint) model->meshMaterial[index]);
 }
 
 /* Sets @out to the box [-hx,hx] x [-hy,hy] x [-hz,hz]. */
@@ -264,6 +333,43 @@ lrg_mesh_renderer_component_get_bounds (LrgComponent     *component,
 	                                                     out_local);
 }
 
+/* Submits the parts of a mesh that belongs to another component. */
+static void
+collect_live (LrgMeshRendererComponent *self,
+              LrgRenderList            *list,
+              LrgRenderItem            *base)
+{
+	guint n;
+	guint i;
+
+	if (!IsWindowReady ())
+		return;
+	n = self->live->get_n_parts (self->live_data);
+	base->kind = LRG_RENDER_ITEM_MESH;
+	if (self->layer >= 0)
+		base->layer = (guint) self->layer;
+	for (i = 0; i < n; i++)
+	{
+		LrgRenderItem    item = *base;
+		LrgBoundingBox3D box;
+		LrgMaterial     *material;
+		GrlMesh         *mesh = NULL;
+		guint            slot = 0;
+
+		if (!self->live->get_part (self->live_data, i, &mesh, &slot, &box))
+			continue;
+		item.mesh = mesh;
+		material = lrg_mesh_renderer_component_get_slot_material (self, slot);
+		item.material = material != NULL ? G_OBJECT (material)
+		                                 : lrg_mesh_renderer_component_get_effective_material (self);
+		item_set_material (self, &item, item.material);
+		item.sort_key = make_sort_key (LRG_RENDER_ITEM_MESH, (guint64) (guintptr) item.material);
+		lrg_render_item_set_local_bounds (&item, &box);
+		if (lrg_render_list_accepts (list, &item))
+			lrg_render_list_add (list, &item);
+	}
+}
+
 /* Submits one item: PRIMITIVE for a built-in shape, MODEL for a mesh
  * asset (with the resolved model, or NULL for the renderer to resolve). */
 static void
@@ -280,10 +386,24 @@ lrg_mesh_renderer_component_collect_render (LrgComponent  *component,
 
 	lrg_render_item_init_for_entity (&item, entity, component);
 
-	if (self->mesh_asset != NULL || self->model_explicit)
+	if (self->live != NULL)
 	{
-		/* A mesh asset (or an explicitly assigned model) */
-		resolve_model (self);
+		collect_live (self, list, &item);
+		return;
+	}
+	if (self->mesh_data != NULL || self->mesh_asset != NULL || self->model_explicit)
+	{
+		/* A mesh made in code, a mesh asset or an explicit model */
+		if (self->mesh_data != NULL)
+		{
+			upload_mesh_data (self);
+			/* nothing to draw is not a missing model */
+			if (self->model == NULL &&
+			    (self->load_failed || lrg_mesh_data_is_empty (self->mesh_data)))
+				return;
+		}
+		else
+			resolve_model (self);
 		item.kind = LRG_RENDER_ITEM_MODEL;
 		item.model = self->model;
 		item.mesh_index = self->mesh_index;
@@ -344,7 +464,7 @@ lrg_mesh_renderer_component_collect_render (LrgComponent  *component,
 
 	/* Submesh materials: one item per mesh of a resolved model. */
 	if (item.kind == LRG_RENDER_ITEM_MODEL && self->model != NULL && self->mesh_index < 0 &&
-	    lrg_mesh_renderer_component_get_n_submesh_materials (self) > 0)
+	    (self->slots != NULL || lrg_mesh_renderer_component_get_n_submesh_materials (self) > 0))
 	{
 		gint n = grl_model_get_mesh_count (self->model);
 		gint i;
@@ -352,7 +472,7 @@ lrg_mesh_renderer_component_collect_render (LrgComponent  *component,
 		for (i = 0; i < n; i++)
 		{
 			LrgRenderItem sub = item;
-			LrgMaterial  *m = lrg_mesh_renderer_component_get_submesh_material (self, (guint) i);
+			LrgMaterial  *m = mesh_material (self, (guint) i);
 
 			sub.mesh_index = i;
 			sub.material = m != NULL ? G_OBJECT (m) : item.material;
@@ -381,6 +501,8 @@ lrg_mesh_renderer_component_dispose (GObject *object)
 	g_clear_object (&self->material);
 	g_clear_object (&self->scalar_material);
 	g_clear_pointer (&self->submesh, g_ptr_array_unref);
+	g_clear_pointer (&self->slots, g_ptr_array_unref);
+	g_clear_pointer (&self->mesh_data, lrg_mesh_data_free);
 
 	G_OBJECT_CLASS (lrg_mesh_renderer_component_parent_class)->dispose (object);
 }
@@ -900,6 +1022,18 @@ lrg_mesh_renderer_component_new_mesh (const gchar *mesh_asset)
 	                                                  "mesh-asset", mesh_asset, NULL);
 }
 
+LrgMeshRendererComponent *
+lrg_mesh_renderer_component_new_mesh_data (const LrgMeshData *mesh)
+{
+	LrgMeshRendererComponent *self;
+
+	g_return_val_if_fail (mesh != NULL, NULL);
+
+	self = lrg_mesh_renderer_component_new ();
+	lrg_mesh_renderer_component_set_mesh_data (self, mesh);
+	return self;
+}
+
 LrgPrimitiveType
 lrg_mesh_renderer_component_get_primitive (LrgMeshRendererComponent *self)
 {
@@ -959,11 +1093,61 @@ lrg_mesh_renderer_component_set_model (LrgMeshRendererComponent *self,
 	g_return_if_fail (LRG_IS_MESH_RENDERER_COMPONENT (self));
 	g_return_if_fail (model == NULL || GRL_IS_MODEL (model));
 
-	if (self->model == model && self->model_explicit == (model != NULL))
+	if (self->mesh_data == NULL && self->model == model && self->model_explicit == (model != NULL))
 		return;
-	g_set_object (&self->model, model);
+	if (model != NULL)
+		g_object_ref (model);   /* it may be the upload dropped here */
+	drop_mesh_data (self);
+	g_clear_object (&self->model);
+	self->model = model;
 	self->model_explicit = (model != NULL);
 	self->load_failed = FALSE;
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_MODEL]);
+}
+
+void
+lrg_mesh_renderer_component_set_mesh_data (LrgMeshRendererComponent *self,
+                                           const LrgMeshData        *mesh)
+{
+	LrgMeshData *copy;
+
+	g_return_if_fail (LRG_IS_MESH_RENDERER_COMPONENT (self));
+
+	if (mesh == NULL && self->mesh_data == NULL)
+		return;
+	copy = mesh != NULL ? lrg_mesh_data_copy (mesh) : NULL;
+	drop_mesh_data (self);
+	g_clear_object (&self->model);
+	self->model_explicit = FALSE;
+	self->load_failed = FALSE;
+	self->mesh_data = copy;
+	if (copy != NULL)
+		self->mesh_serial = next_serial ();
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_MODEL]);
+}
+
+const LrgMeshData *
+lrg_mesh_renderer_component_get_mesh_data (LrgMeshRendererComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_MESH_RENDERER_COMPONENT (self), NULL);
+
+	if (self->live != NULL)
+		return self->live->get_mesh (self->live_data);
+	return self->mesh_data;
+}
+
+void
+_lrg_mesh_renderer_component_set_live (LrgMeshRendererComponent *self,
+                                       const LrgMeshLive        *live,
+                                       gpointer                  data)
+{
+	g_return_if_fail (LRG_IS_MESH_RENDERER_COMPONENT (self));
+
+	self->live = live;
+	self->live_data = data;
+	/* also when only the mesh behind @data is another one */
+	self->mesh_serial = live != NULL || self->mesh_data != NULL ? next_serial () : 0;
+	self->live_revision = live != NULL ? live->get_revision (data) : 0;
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_MODEL]);
 }
 
@@ -1019,6 +1203,24 @@ lrg_mesh_renderer_component_get_local_bounds (LrgMeshRendererComponent *self,
 {
 	g_return_val_if_fail (LRG_IS_MESH_RENDERER_COMPONENT (self), FALSE);
 	g_return_val_if_fail (out != NULL, FALSE);
+
+	if (self->live != NULL)
+		return self->live->get_bounds (self->live_data, out);
+	if (self->mesh_data != NULL)
+	{
+		gfloat lo[3];
+		gfloat hi[3];
+
+		if (!lrg_mesh_data_get_bounds (self->mesh_data, lo, hi))
+			return FALSE;
+		out->min.x = lo[0];
+		out->min.y = lo[1];
+		out->min.z = lo[2];
+		out->max.x = hi[0];
+		out->max.y = hi[1];
+		out->max.z = hi[2];
+		return TRUE;
+	}
 
 	/* A model reports its own bounds; an unresolved asset has none */
 	if (self->mesh_asset != NULL || self->model_explicit)
@@ -1320,4 +1522,60 @@ lrg_mesh_renderer_component_set_lightmap_scale (LrgMeshRendererComponent *self,
 		return;
 	self->lightmap_scale = scale;
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_LIGHTMAP_SCALE]);
+}
+
+void
+lrg_mesh_renderer_component_set_slot_material (LrgMeshRendererComponent *self,
+                                               guint                     slot,
+                                               LrgMaterial              *material)
+{
+	g_return_if_fail (LRG_IS_MESH_RENDERER_COMPONENT (self));
+	g_return_if_fail (slot <= G_MAXUINT16);
+	g_return_if_fail (material == NULL || LRG_IS_MATERIAL (material));
+
+	if (self->slots == NULL)
+	{
+		if (material == NULL)
+			return;
+		self->slots = g_ptr_array_new_with_free_func (unref_nullable);
+	}
+	while (self->slots->len <= slot)
+		g_ptr_array_add (self->slots, NULL);
+	if (material != NULL)
+		g_object_ref (material);
+	unref_nullable (g_ptr_array_index (self->slots, slot));
+	g_ptr_array_index (self->slots, slot) = material;
+	/* trailing holes go, so an array means there is a material */
+	while (self->slots->len > 0 && g_ptr_array_index (self->slots, self->slots->len - 1) == NULL)
+		g_ptr_array_set_size (self->slots, (gint) self->slots->len - 1);
+	if (self->slots->len == 0)
+		g_clear_pointer (&self->slots, g_ptr_array_unref);
+}
+
+LrgMaterial *
+lrg_mesh_renderer_component_get_slot_material (LrgMeshRendererComponent *self,
+                                               guint                     slot)
+{
+	g_return_val_if_fail (LRG_IS_MESH_RENDERER_COMPONENT (self), NULL);
+
+	if (self->slots == NULL || slot >= self->slots->len)
+		return NULL;
+	return (LrgMaterial *) g_ptr_array_index (self->slots, slot);
+}
+
+guint64
+_lrg_mesh_renderer_component_get_mesh_data_serial (LrgMeshRendererComponent *self)
+{
+	if (self->live != NULL)
+	{
+		guint64 revision = self->live->get_revision (self->live_data);
+
+		if (revision != self->live_revision)
+		{
+			self->live_revision = revision;
+			self->mesh_serial = next_serial ();
+		}
+		return self->mesh_serial;
+	}
+	return self->mesh_data != NULL ? self->mesh_serial : 0;
 }

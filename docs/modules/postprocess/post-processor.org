@@ -54,6 +54,9 @@ guint    lrg_post_processor_process             (LrgPostProcessor *self, guint s
 guint    lrg_post_processor_get_capture_texture (LrgPostProcessor *self);
 gboolean lrg_post_processor_is_capturing        (LrgPostProcessor *self);
 guint    lrg_post_processor_get_pass_count      (LrgPostProcessor *self);
+gboolean lrg_post_processor_wants_depth         (LrgPostProcessor *self);   /* an enabled effect reads the depth */
+void     lrg_post_processor_set_scene_depth     (LrgPostProcessor *self, guint depth_texture_id,
+                                                 const gfloat *projection, guint frame_height);
 #+end_src
 - =delta_time= drives animated effects (film grain, heat haze, screen shake).
 - =process()= is for renderers that own their scene target (=LrgWorld3DRenderer=): pass a render texture of the processor's size and draw the returned texture yourself (it is bottom-up like any render texture: draw it with a negative source height, or with =lrg_post_effect_draw_fullscreen()=). The returned id is valid until the next process, capture or resize.

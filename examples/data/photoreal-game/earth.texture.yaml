@@ -1,0 +1,26 @@
+# earth.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Trodden earth with small stones and leaves.
+version: 1
+name: earth
+seed: 44
+plane_size: 2.8
+height_scale: 0.03
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: clods, type: fbm, params: {octaves: 6, seed: 5}, inputs: {position: here.position, scale: 5}}
+  - {id: stones, type: cellular, params: {seed: 6}, inputs: {position: here.position, scale: 16}}
+  - {id: some, type: smoothstep, inputs: {edge0: 0.80, edge1: 0.84, x: stones.id}}
+  - {id: round, type: smoothstep, inputs: {edge0: 0.06, edge1: 0.2, x: stones.edge}}
+  - {id: pebble, type: mul, inputs: {a: some.out, b: round.out}}
+  - id: tone
+    type: ramp
+    params: {stops: [{at: 0.2, color: "#3a2d20"}, {at: 0.5, color: "#5c4833"}, {at: 0.75, color: "#78614a"}]}
+    inputs: {t: clods.out}
+  - {id: skin, type: blend, inputs: {a: tone.rgb, b: "#8b8478", t: pebble.out}}
+  - {id: high, type: lerp, inputs: {a: clods.out, b: 1.0, t: pebble.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.95, height: high.out}}

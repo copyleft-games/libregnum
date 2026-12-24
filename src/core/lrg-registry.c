@@ -59,6 +59,9 @@
 #include "../world3d/components/lrg-lod-component.h"
 #include "../world3d/components/lrg-reflection-probe-component.h"
 #include "../world3d/components/lrg-sequence-component.h"
+#include "../cinematic/lrg-physical-camera.h"
+#include "../cinematic/lrg-camera-rigs.h"
+#include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/components/lrg-collider-component3d.h"
 #include "../world3d/components/lrg-joint-component.h"
@@ -66,6 +69,11 @@
 #include "../world3d/components/lrg-destructible-component.h"
 #include "../world3d/components/lrg-destructible-mesh-component.h"
 #include "../world3d/components/lrg-deformable-component.h"
+#include "../person/lrg-person-component.h"
+#include "../world3d/components/lrg-sculpt-component.h"
+#include "../world3d/components/lrg-lamp-component.h"
+#include "../groom/lrg-groom-component.h"
+#include "../landscape/lrg-landscape-component.h"
 #include "../world3d/components/lrg-destructible-terrain-component.h"
 #include "../world3d/components/lrg-ai-component.h"
 #include "../tilemap/lrg-rule-tile.h"
@@ -531,6 +539,15 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "lod",                       lrg_lod_component_get_type },
     { "reflection-probe",          lrg_reflection_probe_component_get_type },
     { "sequence",                  lrg_sequence_component_get_type },
+    { "physical-camera",           lrg_physical_camera_get_type },
+    { "dolly-rig",                 lrg_dolly_rig_get_type },
+    { "crane-rig",                 lrg_crane_rig_get_type },
+    { "orbit-rig",                 lrg_orbit_rig_get_type },
+    { "framing-rig",               lrg_framing_rig_get_type },
+    { "focus-rig",                 lrg_focus_rig_get_type },
+    { "dolly-zoom-rig",            lrg_dolly_zoom_rig_get_type },
+    { "handheld-rig",              lrg_handheld_rig_get_type },
+    { "cutscene",                  lrg_cutscene_component_get_type },
     /* physics components (0.9.0 M5): "3d" because the 2D names are taken */
     { "rigid-body3d",              lrg_rigid_body_component_get_type },
     { "collider3d",                lrg_collider_component3d_get_type },
@@ -539,6 +556,11 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "destructible3d",            lrg_destructible_component_get_type },
     { "destructible-mesh3d",       lrg_destructible_mesh_component_get_type },
     { "deformable3d",              lrg_deformable_component_get_type },
+    { "sculpt3d",                  lrg_sculpt_component_get_type },
+    { "groom3d",                   lrg_groom_component_get_type },
+    { "lamp3d",                    lrg_lamp_component_get_type },
+    { "person3d",                  lrg_person_component_get_type },
+    { "landscape3d",               lrg_landscape_component_get_type },
     { "destructible-terrain3d",    lrg_destructible_terrain_component_get_type },
     { "ai",                        lrg_ai_component_get_type },
     { "rule-tile",                  lrg_rule_tile_get_type },

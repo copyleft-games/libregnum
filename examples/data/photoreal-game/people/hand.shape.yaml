@@ -1,0 +1,41 @@
+# hand.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A left hand hanging down from the wrist at the origin, its palm to +Z.
+version: 1
+shape:
+  type: union
+  smooth: 0.007
+  color: [0.84, 0.63, 0.53]
+  children:
+    - type: union
+      smooth: 0.016
+      children:
+        - {type: round-cone, name: wrist, from: [-0.001, 0.070, 0], to: [0, -0.010, 0], radius: 0.0285, radius2: 0.0225}
+        - {type: box, name: palm, size: [0.076, 0.082, 0.027], round: 0.0125, location: [0.001, -0.056, 0.001]}
+        - {type: ellipsoid, name: ball of the thumb, radii: [0.016, 0.030, 0.012], location: [0.026, -0.040, 0.009], rotation: [0, 0, 0.45]}
+        - {type: ellipsoid, name: heel of the hand, radii: [0.013, 0.030, 0.010], location: [-0.024, -0.046, 0.008]}
+    - type: union
+      smooth: 0.0022
+      children:
+        - {type: round-cone, name: index 1, from: [0.0300, -0.0940, 0.0000], to: [0.0321, -0.1356, 0.0058], radius: 0.0088, radius2: 0.0078}
+        - {type: round-cone, name: index 2, from: [0.0321, -0.1356, 0.0058], to: [0.0334, -0.1603, 0.0139], radius: 0.0078, radius2: 0.0070}
+        - {type: round-cone, name: index 3, from: [0.0334, -0.1603, 0.0139], to: [0.0344, -0.1783, 0.0226], radius: 0.0070, radius2: 0.0060}
+        - {type: ellipsoid, name: index nail, radii: [0.0052, 0.0066, 0.0022], location: [0.0341, -0.1750, 0.0149], rotation: [-0.454, 0, 0], color: [0.90, 0.72, 0.66]}
+        - {type: round-cone, name: middle 1, from: [0.0095, -0.0970, 0.0000], to: [0.0100, -0.1426, 0.0064], radius: 0.0090, radius2: 0.0080}
+        - {type: round-cone, name: middle 2, from: [0.0100, -0.1426, 0.0064], to: [0.0103, -0.1701, 0.0154], radius: 0.0080, radius2: 0.0071}
+        - {type: round-cone, name: middle 3, from: [0.0103, -0.1701, 0.0154], to: [0.0105, -0.1890, 0.0246], radius: 0.0071, radius2: 0.0061}
+        - {type: ellipsoid, name: middle nail, radii: [0.0053, 0.0066, 0.0022], location: [0.0104, -0.1854, 0.0166], rotation: [-0.454, 0, 0], color: [0.90, 0.72, 0.66]}
+        - {type: round-cone, name: ring 1, from: [-0.0105, -0.0940, 0.0000], to: [-0.0118, -0.1366, 0.0060], radius: 0.0085, radius2: 0.0076}
+        - {type: round-cone, name: ring 2, from: [-0.0118, -0.1366, 0.0060], to: [-0.0126, -0.1623, 0.0143], radius: 0.0076, radius2: 0.0068}
+        - {type: round-cone, name: ring 3, from: [-0.0126, -0.1623, 0.0143], to: [-0.0132, -0.1802, 0.0231], radius: 0.0068, radius2: 0.0058}
+        - {type: ellipsoid, name: ring nail, radii: [0.0050, 0.0066, 0.0022], location: [-0.0130, -0.1768, 0.0155], rotation: [-0.454, 0, 0], color: [0.90, 0.72, 0.66]}
+        - {type: round-cone, name: pinky 1, from: [-0.0290, -0.0870, 0.0000], to: [-0.0316, -0.1197, 0.0046], radius: 0.0076, radius2: 0.0067}
+        - {type: round-cone, name: pinky 2, from: [-0.0316, -0.1197, 0.0046], to: [-0.0333, -0.1397, 0.0111], radius: 0.0067, radius2: 0.0060}
+        - {type: round-cone, name: pinky 3, from: [-0.0333, -0.1397, 0.0111], to: [-0.0348, -0.1558, 0.0190], radius: 0.0060, radius2: 0.0052}
+        - {type: ellipsoid, name: pinky nail, radii: [0.0045, 0.0066, 0.0022], location: [-0.0343, -0.1527, 0.0122], rotation: [-0.454, 0, 0], color: [0.90, 0.72, 0.66]}
+        - {type: round-cone, name: thumb 1, from: [0.024, -0.024, 0.006], to: [0.049, -0.052, 0.016], radius: 0.0125, radius2: 0.0102}
+        - {type: round-cone, name: thumb 2, from: [0.049, -0.052, 0.016], to: [0.06, -0.08, 0.022], radius: 0.0102, radius2: 0.0088}
+        - {type: round-cone, name: thumb 3, from: [0.06, -0.08, 0.022], to: [0.065, -0.103, 0.025], radius: 0.0088, radius2: 0.0072}

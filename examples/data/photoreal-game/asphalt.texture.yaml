@@ -1,0 +1,27 @@
+# asphalt.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Old asphalt: stones in dark binder.
+version: 1
+name: asphalt
+seed: 46
+plane_size: 2.2
+height_scale: 0.0035
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: stones, type: cellular, params: {seed: 2}, inputs: {position: here.position, scale: 130}}
+  - {id: grit, type: fbm, params: {octaves: 5, seed: 4}, inputs: {position: here.position, scale: 14}}
+  - {id: wear, type: fbm, params: {octaves: 4, seed: 8}, inputs: {position: here.position, scale: 1.6}}
+  - {id: mix, type: lerp, inputs: {a: stones.id, b: wear.out, t: 0.45}}
+  - id: tone
+    type: ramp
+    params: {stops: [{at: 0.0, color: "#454546"}, {at: 0.4, color: "#5c5b5a"}, {at: 0.8, color: "#7b7873"}]}
+    inputs: {t: mix.out}
+  - {id: gap, type: smoothstep, inputs: {edge0: 0.0, edge1: 0.18, x: stones.edge}}
+  - {id: deep, type: lerp, inputs: {a: 0.72, b: 1.0, t: gap.out}}
+  - {id: skin, type: mul, inputs: {a: tone.rgb, b: deep.out}}
+  - {id: bump, type: lerp, inputs: {a: gap.out, b: grit.out, t: 0.35}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.84, height: bump.out}}

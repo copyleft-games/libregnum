@@ -1,0 +1,11 @@
+# window.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Glass before a dark room.
+version: 1
+name: window
+base_color: [0.045, 0.055, 0.06, 1.0]
+metallic: 0
+roughness: 0.04

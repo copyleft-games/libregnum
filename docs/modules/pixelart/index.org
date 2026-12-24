@@ -1,0 +1,53 @@
+* Pixel Art Module
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Pixel Art
+#+end_quote
+
+Tools for making, repairing and animating pixel art, in =src/pixelart/= (since 0.34).  Everything runs on the CPU and needs no window, so it works in tests, command-line tools and servers as well as in an editor.
+
+- [[file:palette.org][Palettes]]: =LrgPalette=: files, built-in palettes, extraction, ramps, dithering
+- [[file:painter.org][Drawing]]: =LrgPixelPainter=, =LrgPixelSelection=, scaling and rotation
+- [[file:animation.org][Animation and Aseprite files]]: =LrgPixelAnimation=
+- [[file:cleanup.org][Clean-up]]: from generated or scaled images to real pixels; outlines
+- [[file:tiles.org][Tilesets]]: =LrgTileGenerator= and seamless textures
+
+** From an image generator to an animated sprite sheet
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-pipeline
+:END:
+#+begin_src C
+/* 1024 x 1024 "pixel art" with blurry, uneven pixels: find the grid, take
+ * one pixel per cell, drop the background, keep 16 colours */
+g_autoptr(GrlImage) raw = grl_image_new_from_file ("generated.png");
+g_autoptr(GrlImage) sprite = lrg_pixel_cleanup (raw, 16, LRG_PIXEL_CLEANUP_ALL);
+
+/* retouch it */
+g_autoptr(LrgImageDocument) doc = lrg_image_document_new_from_image (sprite);
+g_autoptr(LrgPixelPainter) painter = lrg_pixel_painter_new (doc);
+lrg_pixel_painter_set_color (painter, &eye_color);
+lrg_pixel_painter_draw_rectangle (painter, 12, 9, 2, 2, TRUE);
+
+/* animate it and keep it for Aseprite */
+g_autoptr(LrgPixelAnimation) animation = lrg_pixel_animation_new (doc);
+lrg_pixel_animation_add_frame (animation, -1, 0, FALSE);
+lrg_pixel_animation_set_current_frame (animation, 1);
+lrg_pixel_painter_move_selection (painter, 0, 1, FALSE);
+lrg_pixel_animation_add_tag (animation, "idle", 0, 1, LRG_PIXEL_TAG_FORWARD, 0);
+lrg_pixel_animation_save_aseprite (animation, "hero.aseprite", &error);
+
+/* the game's sprite sheet */
+g_autoptr(LrgSpriteSheetBuilder) builder = lrg_sprite_sheet_builder_new ();
+g_autoptr(LrgSpriteSheet) sheet =
+	lrg_pixel_animation_build_sprite_sheet (animation, builder, "hero", &error);
+grl_image_export (lrg_sprite_sheet_builder_get_image (builder), "hero.png");
+#+end_src
+
+** Type functions
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-types
+:END:
+Every enumeration and boxed type is registered for bindings and properties:
+=lrg_aseprite_error_get_type()=, =lrg_palette_error_get_type()=, =lrg_palette_format_get_type()=, =lrg_palette_extraction_get_type()=, =lrg_palette_sort_get_type()=, =lrg_pixel_dither_get_type()=, =lrg_pixel_tag_direction_get_type()=, =lrg_pixel_color_mode_get_type()=, =lrg_pixel_slice_key_get_type()=, =lrg_pixel_grid_get_type()=, =lrg_pixel_vote_get_type()=, =lrg_pixel_outline_get_type()=, =lrg_pixel_cleanup_flags_get_type()=, =lrg_pixel_ink_get_type()=, =lrg_pixel_brush_shape_get_type()=, =lrg_pixel_mirror_get_type()=, =lrg_pixel_gradient_get_type()=, =lrg_pixel_scaler_get_type()=, =lrg_pixel_selection_mode_get_type()=, =lrg_pixel_selection_get_type()=, =lrg_tile_set_layout_get_type()=.

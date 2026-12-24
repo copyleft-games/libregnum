@@ -1,0 +1,12 @@
+# pond.rpost - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: Pond
+quality: high
+hdr: true
+effects:
+  - {type: bloom, params: {threshold: 1.0, intensity: 0.18}}
+  - {type: tonemap, params: {operator: aces, exposure: 0.0}}

@@ -14,6 +14,7 @@
 #include "lrg-voxel-types.h"
 #include "lrg-voxel-chunk.h"
 #include "lrg-voxel-block-registry.h"
+#include "../lrg-types.h"
 
 G_BEGIN_DECLS
 
@@ -376,5 +377,10 @@ lrg_voxel_get_bytes (LrgVoxelReader *r,
 	r->pos += n;
 	return p;
 }
+
+/* The mesh of a rigged LrgVoxelModelComponent, or NULL. */
+G_GNUC_INTERNAL
+LrgSkinnedMesh *
+_lrg_voxel_model_component_get_skinned (LrgVoxelModelComponent *self);
 
 G_END_DECLS

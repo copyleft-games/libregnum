@@ -1,0 +1,18 @@
+# drain.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The grate of a drain.
+version: 1
+shape:
+  type: subtract
+  children:
+    - {type: box, size: [0.62, 0.05, 0.42], round: 0.006, location: [0, 0, 0]}
+    - {type: box, size: [0.032, 0.2, 0.32], round: 0.012, location: [-0.228, 0.02, 0]}
+    - {type: box, size: [0.032, 0.2, 0.32], round: 0.012, location: [-0.152, 0.02, 0]}
+    - {type: box, size: [0.032, 0.2, 0.32], round: 0.012, location: [-0.076, 0.02, 0]}
+    - {type: box, size: [0.032, 0.2, 0.32], round: 0.012, location: [-2.776e-17, 0.02, 0]}
+    - {type: box, size: [0.032, 0.2, 0.32], round: 0.012, location: [0.076, 0.02, 0]}
+    - {type: box, size: [0.032, 0.2, 0.32], round: 0.012, location: [0.152, 0.02, 0]}
+    - {type: box, size: [0.032, 0.2, 0.32], round: 0.012, location: [0.228, 0.02, 0]}

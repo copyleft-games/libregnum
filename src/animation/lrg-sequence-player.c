@@ -15,16 +15,21 @@
 #include "config.h"
 
 #include "lrg-sequence-player.h"
+#include "lrg-sequence-player-private.h"
 #include "lrg-bone.h"
 #include "lrg-gltf-animation.h"
 #include "../world3d/components/lrg-camera-component.h"
 #include "../world3d/components/lrg-audio-source-component.h"
+#include "../core/lrg-math3d.h"
 #include <math.h>
 #include <string.h>
 
 /* Advance never loops more than this many times in one call (a huge
  * delta skips whole loops with fmod instead). */
 #define MAX_WRAPS (64)
+
+/* The bit of a track kind for collect_cues(). */
+#define WANT(kind) (1u << (guint) (kind))
 
 /* A crossed event or sound start, in parent (top-level) time. */
 typedef struct
@@ -62,6 +67,15 @@ struct _LrgSequencePlayer
 	GHashTable *sequences;   /* name or resolved path -> LrgSequence (ref) or NULL */
 	GPtrArray  *sounds;      /* ActiveSound* */
 	gchar      *cut_binding; /* camera binding we made active, or NULL */
+	gboolean    drives_camera;  /* evaluation switches the world's camera */
+
+	GHashTable *disabled;    /* set of bindings that resolve to nothing */
+	gboolean    anchored;
+	gfloat      anchor_position[3];
+	gfloat      anchor_rotation[4];
+	GHashTable *own_clips;   /* "binding\nname" -> LrgAnimationClip */
+	GHashTable *anchor_base; /* LrgEntity3D* (referenced) -> gfloat[9]
+	                          * the entity's own values in anchor space */
 };
 
 enum
@@ -150,6 +164,9 @@ lrg_sequence_player_finalize (GObject *object)
 	g_clear_pointer (&self->sequences, g_hash_table_unref);
 	g_clear_pointer (&self->sounds, g_ptr_array_unref);
 	g_clear_pointer (&self->cut_binding, g_free);
+	g_clear_pointer (&self->disabled, g_hash_table_unref);
+	g_clear_pointer (&self->anchor_base, g_hash_table_unref);
+	g_clear_pointer (&self->own_clips, g_hash_table_unref);
 
 	G_OBJECT_CLASS (lrg_sequence_player_parent_class)->finalize (object);
 }
@@ -397,6 +414,10 @@ lrg_sequence_player_init (LrgSequencePlayer *self)
 	self->clips = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->sequences = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, unref_nullable);
 	self->sounds = g_ptr_array_new_with_free_func (active_sound_free);
+	self->drives_camera = TRUE;
+	self->disabled = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->anchor_base = g_hash_table_new_full (g_direct_hash, g_direct_equal, g_object_unref, g_free);
+	self->own_clips = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
 }
 
 LrgSequencePlayer *
@@ -593,7 +614,7 @@ lrg_sequence_player_resolve_binding (LrgSequencePlayer *self,
 
 	g_return_val_if_fail (LRG_IS_SEQUENCE_PLAYER (self), NULL);
 
-	if (binding == NULL)
+	if (binding == NULL || g_hash_table_contains (self->disabled, binding))
 		return NULL;
 	ref = g_hash_table_lookup (self->overrides, binding);
 	if (ref != NULL)
@@ -753,19 +774,68 @@ typedef struct
 	gboolean     cut_seen;     /* some camera cut track was evaluated */
 } EvalState;
 
+/* Whether the anchor moves @entity: a child follows its parent instead. */
+static gboolean
+is_anchored (LrgSequencePlayer *self,
+             LrgEntity3D       *entity)
+{
+	LrgEntity3D *parent;
+
+	if (!self->anchored)
+		return FALSE;
+	parent = lrg_entity3d_get_parent (entity);
+	return parent == NULL || (self->world != NULL && parent == lrg_world3d_get_root (self->world));
+}
+
+/*
+ * The values an anchored entity had when the sequence took it, seen from
+ * the anchor: what its unkeyed channels keep.  Read once, since reading
+ * back what was written last would add up rounding every frame.
+ */
+static const gfloat *
+anchored_base (LrgSequencePlayer *self,
+               LrgEntity3D       *entity)
+{
+	gfloat *base = g_hash_table_lookup (self->anchor_base, entity);
+	gfloat  p[3], q[4], inv[4];
+	guint   i;
+
+	if (base != NULL)
+		return base;
+	base = g_new0 (gfloat, LRG_SEQUENCE_N_CHANNELS);
+	lrg_entity3d_get_position (entity, p);
+	lrg_entity3d_get_rotation (entity, q);
+	lrg_entity3d_get_scale (entity, base + 6);
+	lrg_math3d_quat_invert (self->anchor_rotation, inv);
+	for (i = 0; i < 3; i++)
+		p[i] -= self->anchor_position[i];
+	lrg_math3d_quat_rotate_vector (inv, p, base);
+	lrg_math3d_quat_multiply (inv, q, q);
+	lrg_math3d_quat_to_euler (q, base + 3);
+	g_hash_table_insert (self->anchor_base, g_object_ref (entity), base);
+	return base;
+}
+
 /* Writes the keyed channels of a transform track onto @entity. */
 static void
-apply_entity_transform (LrgSequenceTrack *track,
-                        LrgEntity3D      *entity,
-                        gfloat            t)
+apply_entity_transform (LrgSequencePlayer *self,
+                        LrgSequenceTrack  *track,
+                        LrgEntity3D       *entity,
+                        gfloat             t)
 {
 	gfloat   v[LRG_SEQUENCE_N_CHANNELS];
 	gboolean group[3] = { FALSE, FALSE, FALSE };
+	gboolean anchored = is_anchored (self, entity);
 	guint    i;
 
-	lrg_entity3d_get_position (entity, v);
-	lrg_entity3d_get_rotation_euler (entity, v + 3);
-	lrg_entity3d_get_scale (entity, v + 6);
+	if (anchored)
+		memcpy (v, anchored_base (self, entity), sizeof v);
+	else
+	{
+		lrg_entity3d_get_position (entity, v);
+		lrg_entity3d_get_rotation_euler (entity, v + 3);
+		lrg_entity3d_get_scale (entity, v + 6);
+	}
 
 	for (i = 0; i < LRG_SEQUENCE_N_CHANNELS; i++)
 	{
@@ -776,10 +846,31 @@ apply_entity_transform (LrgSequenceTrack *track,
 		v[i] = lrg_sequence_curve_evaluate (c, t);
 		group[i / 3] = TRUE;
 	}
-	if (group[0])
-		lrg_entity3d_set_position (entity, v);
-	if (group[1])
-		lrg_entity3d_set_rotation_euler (entity, v + 3);
+	if (anchored)
+	{
+		gfloat p[3], q[4];
+
+		if (group[0])
+		{
+			lrg_math3d_quat_rotate_vector (self->anchor_rotation, v, p);
+			for (i = 0; i < 3; i++)
+				p[i] += self->anchor_position[i];
+			lrg_entity3d_set_position (entity, p);
+		}
+		if (group[1])
+		{
+			lrg_math3d_euler_to_quat (v + 3, q);
+			lrg_math3d_quat_multiply (self->anchor_rotation, q, q);
+			lrg_entity3d_set_rotation (entity, q);
+		}
+	}
+	else
+	{
+		if (group[0])
+			lrg_entity3d_set_position (entity, v);
+		if (group[1])
+			lrg_entity3d_set_rotation_euler (entity, v + 3);
+	}
 	if (group[2])
 		lrg_entity3d_set_scale (entity, v + 6);
 }
@@ -917,6 +1008,30 @@ apply_property (LrgSequenceTrack *track,
 	g_value_unset (&value);
 }
 
+static gchar *
+own_clip_key (const gchar *binding,
+              const gchar *name)
+{
+	return g_strconcat (binding, "\n", name, NULL);
+}
+
+/* The clip @name as @binding knows it. */
+static LrgAnimationClip *
+find_clip (LrgSequencePlayer *self,
+           const gchar       *binding,
+           const gchar       *name)
+{
+	LrgAnimationClip *own = NULL;
+
+	if (binding != NULL && name != NULL && g_hash_table_size (self->own_clips) > 0)
+	{
+		g_autofree gchar *key = own_clip_key (binding, name);
+
+		own = g_hash_table_lookup (self->own_clips, key);
+	}
+	return (own != NULL) ? own : lrg_sequence_player_get_clip (self, name);
+}
+
 /* Samples an animation section onto the binding's skeleton (unless an
  * animation-sample handler takes it). */
 static void
@@ -938,7 +1053,7 @@ apply_animation (LrgSequencePlayer *self,
 	if (idx < 0)
 		return;
 	s = lrg_sequence_track_get_section (track, (guint) idx);
-	clip = lrg_sequence_player_get_clip (self, s->name);
+	clip = find_clip (self, binding, s->name);
 	clip_time = section_local_time (s, t, clip != NULL ? lrg_animation_clip_get_duration (clip) : 0.0f);
 
 	g_signal_emit (self, signals[SIGNAL_ANIMATION_SAMPLE], 0, lrg_sequence_player_resolve_binding (self, binding),
@@ -1008,7 +1123,7 @@ eval_sequence (LrgSequencePlayer *self,
 					apply_bone_transform (track, skeleton, t, st);
 			}
 			else if (pass == 0 && (entity = lrg_sequence_player_resolve_binding (self, binding)) != NULL)
-				apply_entity_transform (track, entity, t);
+				apply_entity_transform (self, track, entity, t);
 			break;
 		case LRG_SEQUENCE_TRACK_PROPERTY:
 			if (pass == 0 && (entity = lrg_sequence_player_resolve_binding (self, binding)) != NULL)
@@ -1054,7 +1169,7 @@ apply_camera (LrgSequencePlayer *self,
 	LrgEntity3D        *entity = NULL;
 	LrgCameraComponent *cc = NULL;
 
-	if (!st->cut_seen || self->world == NULL)
+	if (!st->cut_seen || self->world == NULL || !self->drives_camera)
 		return;
 	if (g_strcmp0 (st->cut_binding, self->cut_binding) == 0)
 		return;
@@ -1147,9 +1262,10 @@ in_interval (gfloat   x,
 }
 
 /*
- * Collects the event (and, with @want_audio, audio) cues of @seq crossed
- * moving from @a to @b in local time. @scale / @shift map local time back
- * to top-level time (parent = local * scale + shift).
+ * Collects the cues of @seq crossed moving from @a to @b in local time:
+ * the sections of the track kinds whose bits are set in @want. @scale /
+ * @shift map local time back to top-level time (parent = local * scale +
+ * shift).
  */
 static void
 collect_cues (LrgSequencePlayer *self,
@@ -1157,7 +1273,7 @@ collect_cues (LrgSequencePlayer *self,
               gfloat             a,
               gfloat             b,
               gboolean           inclusive_start,
-              gboolean           want_audio,
+              guint              want,
               gfloat             scale,
               gfloat             shift,
               guint              depth,
@@ -1177,7 +1293,7 @@ collect_cues (LrgSequencePlayer *self,
 		if (lrg_sequence_track_get_muted (track))
 			continue;
 
-		if (kind == LRG_SEQUENCE_TRACK_EVENT || (want_audio && kind == LRG_SEQUENCE_TRACK_AUDIO))
+		if (kind != LRG_SEQUENCE_TRACK_SUBSEQUENCE && (want & WANT (kind)) != 0)
 		{
 			for (j = 0; j < lrg_sequence_track_get_n_sections (track); j++)
 			{
@@ -1216,7 +1332,7 @@ collect_cues (LrgSequencePlayer *self,
 				collect_cues (self, sub,
 				              s->offset + (ca - s->start) * s->rate,
 				              s->offset + (cb - s->start) * s->rate,
-				              inclusive_start || ca != a, want_audio,
+				              inclusive_start || ca != a, want,
 				              scale / s->rate, shift + (s->start - s->offset / s->rate) * scale,
 				              depth + 1, out);
 			}
@@ -1291,7 +1407,9 @@ cross (LrgSequencePlayer *self,
 	if (a == b && !self->fresh)
 		return;
 	cues = g_array_new (FALSE, FALSE, sizeof (Cue));
-	collect_cues (self, self->sequence, a, b, self->fresh, want_audio, 1.0f, 0.0f, 0, cues);
+	collect_cues (self, self->sequence, a, b, self->fresh,
+	              WANT (LRG_SEQUENCE_TRACK_EVENT) | (want_audio ? WANT (LRG_SEQUENCE_TRACK_AUDIO) : 0),
+	              1.0f, 0.0f, 0, cues);
 	self->fresh = FALSE;
 	g_array_sort (cues, reverse ? cue_cmp_backward : cue_cmp_forward);
 
@@ -1490,4 +1608,390 @@ lrg_sequence_player_advance (LrgSequencePlayer *self,
 	/* Not notified while playing (it would fire every frame). */
 	self->time = t;
 	lrg_sequence_player_evaluate (self);
+}
+
+/* ==========================================================================
+ * Reading the sequence: camera blends, sounds
+ * ========================================================================== */
+
+/* The last cut track of @seq (sub-sequences included) decides, in the
+ * order eval_sequence() walks them. */
+static gboolean
+find_camera (LrgSequencePlayer  *self,
+             LrgSequence        *seq,
+             gfloat              t,
+             guint               depth,
+             const gchar       **from,
+             const gchar       **to,
+             gfloat             *weight)
+{
+	gfloat   length = lrg_sequence_get_length (seq);
+	gboolean seen = FALSE;
+	guint    i;
+
+	if (depth >= LRG_SEQUENCE_MAX_DEPTH)
+		return FALSE;
+
+	for (i = 0; i < lrg_sequence_get_n_tracks (seq); i++)
+	{
+		LrgSequenceTrack    *track = lrg_sequence_get_track (seq, i);
+		LrgSequenceTrackKind kind = lrg_sequence_track_get_kind (track);
+		gint                 idx, j;
+
+		if (lrg_sequence_track_get_muted (track) ||
+		    (kind != LRG_SEQUENCE_TRACK_CAMERA_CUT && kind != LRG_SEQUENCE_TRACK_SUBSEQUENCE))
+			continue;
+		idx = lrg_sequence_track_find_section_at (track, t, length);
+
+		if (kind == LRG_SEQUENCE_TRACK_SUBSEQUENCE)
+		{
+			const LrgSequenceSection *s;
+			LrgSequence              *sub;
+
+			if (idx < 0)
+				continue;
+			s = lrg_sequence_track_get_section (track, (guint) idx);
+			sub = resolve_subsequence (self, seq, s->name);
+			if (sub != NULL && sub != seq &&
+			    find_camera (self, sub, section_local_time (s, t, lrg_sequence_get_length (sub)), depth + 1,
+			                 from, to, weight))
+				seen = TRUE;
+			continue;
+		}
+
+		seen = TRUE;
+		*from = NULL;
+		*to = NULL;
+		*weight = 1.0f;
+		if (idx < 0)
+			continue;
+		*to = lrg_sequence_track_get_section (track, (guint) idx)->name;
+		for (j = idx - 1; j >= 0; j--)
+		{
+			const LrgSequenceSection *a = lrg_sequence_track_get_section (track, (guint) j);
+			gfloat                    start = lrg_sequence_track_get_section (track, (guint) idx)->start;
+			gfloat                    end = lrg_sequence_track_get_section_end (track, (guint) j, length);
+			gfloat                    u;
+
+			if (a->duration <= 0.0f || end <= t || end <= start ||
+			    end >= lrg_sequence_track_get_section_end (track, (guint) idx, length))
+				continue;
+			u = CLAMP ((t - start) / (end - start), 0.0f, 1.0f);
+			*from = a->name;
+			*weight = u * u * (3.0f - 2.0f * u);
+			break;
+		}
+	}
+	return seen;
+}
+
+gboolean
+lrg_sequence_player_get_camera_blend (LrgSequencePlayer  *self,
+                                      const gchar       **out_from,
+                                      const gchar       **out_to,
+                                      gfloat             *out_weight)
+{
+	const gchar *from = NULL, *to = NULL;
+	gfloat       weight = 1.0f;
+
+	g_return_val_if_fail (LRG_IS_SEQUENCE_PLAYER (self), FALSE);
+
+	if (self->sequence != NULL)
+		find_camera (self, self->sequence, self->time, 0, &from, &to, &weight);
+	if (out_from != NULL)
+		*out_from = from;
+	if (out_to != NULL)
+		*out_to = to;
+	if (out_weight != NULL)
+		*out_weight = weight;
+	return to != NULL;
+}
+
+/* Every section of one kind of track, sub-sequences included, in this
+ * sequence's time and order. */
+static GPtrArray *
+list_cues (LrgSequencePlayer    *self,
+           LrgSequenceTrackKind  kind)
+{
+	GPtrArray        *out;
+	g_autoptr(GArray) cues = NULL;
+	guint             i;
+
+	out = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_sequence_section_free);
+	if (self->sequence == NULL)
+		return out;
+	cues = g_array_new (FALSE, FALSE, sizeof (Cue));
+	collect_cues (self, self->sequence, 0.0f, seq_length (self), TRUE, WANT (kind), 1.0f, 0.0f, 0, cues);
+	g_array_sort (cues, cue_cmp_forward);
+	for (i = 0; i < cues->len; i++)
+	{
+		const Cue          *cue = &g_array_index (cues, Cue, i);
+		LrgSequenceSection *s;
+
+		s = lrg_sequence_section_copy (lrg_sequence_track_get_section (cue->track, cue->section));
+		s->start = cue->time;
+		s->duration = (cue->local_end > 0.0f) ? cue->local_end - cue->time : 0.0f;
+		g_ptr_array_add (out, s);
+	}
+	return out;
+}
+
+GPtrArray *
+lrg_sequence_player_get_audio_cues (LrgSequencePlayer *self)
+{
+	g_return_val_if_fail (LRG_IS_SEQUENCE_PLAYER (self), NULL);
+
+	return list_cues (self, LRG_SEQUENCE_TRACK_AUDIO);
+}
+
+GPtrArray *
+lrg_sequence_player_get_camera_cuts (LrgSequencePlayer *self)
+{
+	g_return_val_if_fail (LRG_IS_SEQUENCE_PLAYER (self), NULL);
+
+	return list_cues (self, LRG_SEQUENCE_TRACK_CAMERA_CUT);
+}
+
+/* ==========================================================================
+ * Playing inside a running game
+ * ========================================================================== */
+
+void
+lrg_sequence_player_advance_to (LrgSequencePlayer *self,
+                                gfloat             time)
+{
+	g_autoptr(LrgSequencePlayer) keep = NULL;
+	g_autoptr(LrgSequence)       sequence = NULL;
+
+	g_return_if_fail (LRG_IS_SEQUENCE_PLAYER (self));
+
+	if (self->sequence == NULL || !isfinite (time))
+		return;
+	time = CLAMP (time, 0.0f, seq_length (self));
+	if (time < self->time)
+		return;
+
+	/* A handler may replace the sequence or drop the player. */
+	keep = g_object_ref (self);
+	sequence = g_object_ref (self->sequence);
+	cross (self, self->time, time, TRUE);
+	if (self->sequence != sequence)
+		return;
+	self->time = time;
+	lrg_sequence_player_evaluate (self);
+}
+
+gboolean
+lrg_sequence_player_get_drives_camera (LrgSequencePlayer *self)
+{
+	g_return_val_if_fail (LRG_IS_SEQUENCE_PLAYER (self), TRUE);
+
+	return self->drives_camera;
+}
+
+void
+lrg_sequence_player_set_drives_camera (LrgSequencePlayer *self,
+                                       gboolean           drives)
+{
+	g_return_if_fail (LRG_IS_SEQUENCE_PLAYER (self));
+
+	self->drives_camera = !!drives;
+}
+
+void
+lrg_sequence_player_set_anchor (LrgSequencePlayer *self,
+                                const gfloat      *position,
+                                const gfloat      *rotation)
+{
+	g_return_if_fail (LRG_IS_SEQUENCE_PLAYER (self));
+
+	g_hash_table_remove_all (self->anchor_base);
+	self->anchored = (position != NULL || rotation != NULL);
+	memset (self->anchor_position, 0, sizeof self->anchor_position);
+	lrg_math3d_quat_identity (self->anchor_rotation);
+	if (position != NULL)
+		memcpy (self->anchor_position, position, sizeof self->anchor_position);
+	if (rotation != NULL)
+		lrg_math3d_quat_normalize (rotation, self->anchor_rotation);
+}
+
+void
+lrg_sequence_player_set_binding_enabled (LrgSequencePlayer *self,
+                                         const gchar       *binding,
+                                         gboolean           enabled)
+{
+	g_return_if_fail (LRG_IS_SEQUENCE_PLAYER (self));
+	g_return_if_fail (binding != NULL);
+
+	if (enabled)
+		g_hash_table_remove (self->disabled, binding);
+	else
+		g_hash_table_add (self->disabled, g_strdup (binding));
+}
+
+/* @seqs: the sequences that were listed, so that one that is used many
+ * times (or uses itself) does not multiply. */
+static void
+list_tracks (LrgSequencePlayer *self,
+             LrgSequence       *seq,
+             guint              depth,
+             GPtrArray         *seqs,
+             GPtrArray         *out)
+{
+	guint i, j;
+
+	if (depth >= LRG_SEQUENCE_MAX_DEPTH || g_ptr_array_find (seqs, seq, NULL))
+		return;
+	g_ptr_array_add (seqs, g_object_ref (seq));
+	for (i = 0; i < lrg_sequence_get_n_tracks (seq); i++)
+	{
+		LrgSequenceTrack *track = lrg_sequence_get_track (seq, i);
+
+		if (lrg_sequence_track_get_muted (track))
+			continue;
+		if (lrg_sequence_track_get_kind (track) != LRG_SEQUENCE_TRACK_SUBSEQUENCE)
+		{
+			g_ptr_array_add (out, g_object_ref (track));
+			continue;
+		}
+		for (j = 0; j < lrg_sequence_track_get_n_sections (track); j++)
+		{
+			LrgSequence *sub = resolve_subsequence (self, seq, lrg_sequence_track_get_section (track, j)->name);
+
+			if (sub != NULL && sub != seq)
+				list_tracks (self, sub, depth + 1, seqs, out);
+		}
+	}
+}
+
+GPtrArray *
+_lrg_sequence_player_list_tracks (LrgSequencePlayer *self)
+{
+	GPtrArray            *out = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GPtrArray)  seqs = g_ptr_array_new_with_free_func (g_object_unref);
+
+	if (self->sequence != NULL)
+		list_tracks (self, self->sequence, 0, seqs, out);
+	return out;
+}
+
+GPtrArray *
+_lrg_sequence_player_list_sequences (LrgSequencePlayer *self)
+{
+	GPtrArray            *seqs = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GPtrArray)  tracks = g_ptr_array_new_with_free_func (g_object_unref);
+
+	if (self->sequence != NULL)
+		list_tracks (self, self->sequence, 0, seqs, tracks);
+	return seqs;
+}
+
+GPtrArray *
+_lrg_sequence_player_list_cues (LrgSequencePlayer    *self,
+                                LrgSequenceTrackKind  kind)
+{
+	return list_cues (self, kind);
+}
+
+static gboolean
+sample_place (LrgSequencePlayer *self,
+              LrgSequence       *seq,
+              const gchar       *binding,
+              gfloat             t,
+              guint              depth,
+              gfloat            *out)
+{
+	const gfloat length = lrg_sequence_get_length (seq);
+	gboolean     keyed = FALSE;
+	guint        i, k;
+
+	if (depth >= LRG_SEQUENCE_MAX_DEPTH)
+		return FALSE;
+	for (i = 0; i < lrg_sequence_get_n_tracks (seq); i++)
+	{
+		LrgSequenceTrack     *track = lrg_sequence_get_track (seq, i);
+		LrgSequenceTrackKind  kind = lrg_sequence_track_get_kind (track);
+
+		if (lrg_sequence_track_get_muted (track))
+			continue;
+		if (kind == LRG_SEQUENCE_TRACK_SUBSEQUENCE)
+		{
+			gint                      idx = lrg_sequence_track_find_section_at (track, t, length);
+			const LrgSequenceSection *s = (idx >= 0) ? lrg_sequence_track_get_section (track, (guint) idx) : NULL;
+			LrgSequence              *sub = (s != NULL) ? resolve_subsequence (self, seq, s->name) : NULL;
+
+			if (sub != NULL && sub != seq)
+				keyed |= sample_place (self, sub, binding,
+				                       section_local_time (s, t, lrg_sequence_get_length (sub)), depth + 1, out);
+			continue;
+		}
+		if (kind != LRG_SEQUENCE_TRACK_TRANSFORM || lrg_sequence_track_get_bone (track) != NULL ||
+		    g_strcmp0 (lrg_sequence_track_get_binding (track), binding) != 0)
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			LrgSequenceCurve *c = lrg_sequence_track_get_channel_curve (track, (LrgSequenceTransformChannel) k);
+
+			if (c == NULL || lrg_sequence_curve_get_n_keys (c) == 0)
+				continue;
+			out[k] = lrg_sequence_curve_evaluate (c, t);
+			keyed = TRUE;
+		}
+	}
+	return keyed;
+}
+
+gboolean
+_lrg_sequence_player_sample_place (LrgSequencePlayer *self,
+                                   const gchar       *binding,
+                                   gfloat             time,
+                                   gfloat            *out)
+{
+	memset (out, 0, 3 * sizeof (gfloat));
+	return self->sequence != NULL && sample_place (self, self->sequence, binding, time, 0, out);
+}
+
+void
+_lrg_sequence_player_set_own_clip (LrgSequencePlayer *self,
+                                   const gchar       *binding,
+                                   const gchar       *name,
+                                   LrgAnimationClip  *clip)
+{
+	g_hash_table_replace (self->own_clips, own_clip_key (binding, name), g_object_ref (clip));
+}
+
+void
+_lrg_sequence_player_clear_own_clips (LrgSequencePlayer *self)
+{
+	g_hash_table_remove_all (self->own_clips);
+}
+
+void
+_lrg_sequence_player_forget_sounds (LrgSequencePlayer *self)
+{
+	g_ptr_array_set_size (self->sounds, 0);
+}
+
+void
+_lrg_sequence_player_load_for (LrgSequencePlayer *self,
+                               LrgSequencePlayer *other)
+{
+	g_autoptr(GPtrArray)  tracks = NULL;
+	GHashTableIter        iter;
+	gpointer              key, value;
+
+	g_hash_table_iter_init (&iter, other->sequences);
+	while (g_hash_table_iter_next (&iter, &key, &value))
+	{
+		if (value != NULL)
+			g_hash_table_replace (self->sequences, g_strdup (key), g_object_ref (value));
+	}
+	tracks = _lrg_sequence_player_list_tracks (self);
+	/* What failed is tried again when it matters */
+	g_hash_table_iter_init (&iter, self->sequences);
+	while (g_hash_table_iter_next (&iter, &key, &value))
+	{
+		if (value != NULL && g_hash_table_lookup (other->sequences, key) == NULL)
+			g_hash_table_replace (other->sequences, g_strdup (key), g_object_ref (value));
+	}
 }

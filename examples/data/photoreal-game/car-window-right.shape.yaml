@@ -1,0 +1,15 @@
+# car-window-right.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The panes of the door and behind it, right, hidden at the rims inside the shell.
+version: 1
+shape:
+  type: intersect
+  children:
+    - {type: plane, normal: [0, 0.251, 0.968], offset: 0.946}
+    - {type: plane, normal: [0, -0.251, -0.968], offset: -0.922}
+    - {type: box, size: [2.6, 0.48, 0.5], location: [-0.45, 1.235, 0.66]}
+    - {type: plane, normal: [0.735, 0.678, 0], offset: 1.16}
+    - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.82}

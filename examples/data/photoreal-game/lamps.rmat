@@ -1,0 +1,14 @@
+# lamps.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bulbs of the headlights; the lamp in car.rprefab switches them.
+version: 1
+name: lamps
+base_color: [0.9, 0.9, 0.92, 1.0]
+metallic: 0.0
+roughness: 0.08
+emission_color: [1.0, 0.93, 0.8]
+emission_strength: 14.0
+porosity: 0.0

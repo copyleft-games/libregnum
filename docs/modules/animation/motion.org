@@ -1,0 +1,65 @@
+#+title: Motion files - clips written by hand
+#+description: Animation clips from a few keys in a text file, with hands and feet that are where the file says
+#+authors: Zach Podbielniak
+#+categories: libregnum animation
+#+created: 2026-12-23T15:50:00-05:00
+
+* Motion Files - Clips Written by Hand
+:PROPERTIES:
+:CUSTOM_ID: motion-files
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Animation]]* > Motion files
+#+end_quote
+
+A =.motion.yaml= file holds clips for the bones and limbs of a [[file:rig.org][rig]]. Loading samples them, bends the limbs and gives ordinary [[file:clip.org][LrgAnimationClips]]. An [[file:anim-graph.org][animation graph]] takes the file as =source:= of a clip, like a glTF file.
+
+- *Header* - =animation/lrg-motion.h=
+- *Functions* - =lrg_motion_load_clips()= (a file), =lrg_motion_read_clips()= (a text, for a rig at hand), =lrg_motion_is_motion_file()=; =LRG_MOTION_FORMAT_VERSION=
+
+#+begin_src yaml
+version: 1
+rig: person.rig.yaml
+rate: 30                    # samples a second
+clips:
+  - name: walk
+    length: 1.02
+    loop: true
+    mirror: 0.5             # the right side does the same, half a clip later
+    events: [[0.0, footstep], [0.51, footstep]]
+    bones:
+      hips:
+        move: [[0, 0, -0.04, 0.01], [0.3, 0, -0.01, -0.02]]
+        turn: [[0, 0, -7, -2], [0.51, 0, 7, -2]]
+    limbs:
+      foot.L:
+        by: [[0, 0.32, 0, 0, linear], [0.62, -0.486, 0, 0], [0.73, -0.24, 0.07, 0]]
+        roll: [[0, -20], [0.08, 0], [0.5, 20], [0.62, 50]]
+      hand.L: {with: chest, at: [[0, -0.2, 0.945, -0.27], [0.51, 0.265, 0.985, -0.23]]}
+#+end_src
+
+** Tracks
+:PROPERTIES:
+:CUSTOM_ID: motion-tracks
+:END:
+A track is a list of keys, =[seconds, values ...]=, or the values alone when they do not change. The curve through them is smooth and never leaves the range between two keys, so what has the same value twice stands still in between. A last word changes the way to the next key: =linear= or =hold=. A foot that carries the body goes back =linear=; it stands still in the world when the body moves at that speed.
+
+*Turns* are degrees about x, y and z, in the order z, x, y. For a body that looks along +X that is: y turns to its left, z leans back, x leans to the right.
+
+| Of a bone | |
+|-----------+-|
+| =turn= | against its parent |
+| =move= | metres away from its place |
+
+| Of a limb | |
+|-----------+-|
+| =at= or =by= | where its end is, or how far from where it rests |
+| =turn= | how the end is turned in the space of the body, not in that of the limb |
+| =with= | a bone the target moves with |
+| =pole= | another direction for the knee or elbow |
+| =roll= | of a foot, degrees: over the ball when positive, over the heel when negative |
+| =weight= | 0 leaves the limb to the bone tracks |
+
+=mirror= writes the tracks of names that end in =.L= for =.R=, later by that part of the clip, where the file has none. A bone a limb moves =with= becomes that of the other side too.
+
+A file is refused when its clips have more than 4194304 samples of a bone together (length times =rate= times the bones of the rig): that is ten minutes of sixty bones at 100 samples a second.

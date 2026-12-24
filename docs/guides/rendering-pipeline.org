@@ -31,7 +31,10 @@ Every 3D frame in libregnum, a game's and the editor viewport's, is drawn by one
    ├─ decals       world decal components -> decal set -> select around the eye -> hook
    ├─ SHADOW       cascades of the sun, cube faces of shadowed points, spot maps:
    │               SHADOW_CASTER replayed with the caster shader
-   ├─ PREPASS      OPAQUE + CUTOUT into depth + view normals    (SSAO or volumetric on)
+   ├─ WEATHER      what stands under a roof, rings on puddles   (wet weather)
+   ├─ PREPASS      OPAQUE + CUTOUT into depth + view normals    (SSAO, volumetric or a quality)
+   ├─ VELOCITY     where every pixel was a frame ago            (quality or shutter)
+   ├─ SCREEN       occlusion, bounced light, contact shadows    (quality)
    ├─ SSAO         occlusion from the prepass, blurred -> hook  (SSAO on)
    ├─ clear        target, or the RGBA16F scene image when post runs
    ├─ SKY          environment sky (or the sky dome)
@@ -40,8 +43,11 @@ Every 3D frame in libregnum, a game's and the editor viewport's, is drawn by one
    │               draw layer, probe pick per item
    ├─ CUTOUT       alpha tested at 0.5 (or the material's cutoff)
    ├─ VOLUMETRIC   ray march of the prepass depth, composited   (environment volumetric)
-   ├─ TRANSPARENT  back to front, depth writes off
+   ├─ TRANSPARENT  back to front, depth writes off; glass over copies of what is behind it
+   ├─ WEATHER      falling drops and splashes                    (wet weather)
    ├─ draw-overlay signal (editor icons), debug draw, labels
+   ├─ TEMPORAL     average with the frames before, upscaling     (quality)
+   ├─ LENS         depth of field, motion blur, exposure, bloom, tone map (quality or camera)
    └─ POST         lrg_post_processor_process() over the scene image -> target
 #+end_example
 
@@ -105,6 +111,45 @@ The =draw-overlay= signal, the debug draw and its labels close the 3D part.
 :END:
 Probes are not a per-frame pass. =lrg_world3d_renderer_capture_probes()= captures every probe of the environment in effect (=lrg_world3d_renderer_capture_probe()= one probe from any list): six faces of sky plus the lit opaque and cutout items, then a prefilter. Capture after loading a level and again when the scene around a probe changes; in the editor a probe node recaptures when it moves or resizes, and =lrg_editor_scene_renderer_recapture_probes()= recaptures all. Per frame a probe costs only the per-item pick and its texture lookups in the lit shader.
 
+** Photoreal frames
+:PROPERTIES:
+:CUSTOM_ID: photoreal
+:END:
+An [[file:../modules/world3d/render-quality.org][LrgRenderQuality]] (=lrg_world3d_renderer_set_quality()=, or =render_quality:= in a level's environment block) adds the passes below, each with its own switch. A camera with an =LrgPhysicalCamera=, or a camera shot, brings the two blurs and the exposure without a quality. With none of them the frame is the one described so far, to the pixel.
+
+*** Before the colour passes
+- *Jitter*: with temporal antialiasing the projection moves by a part of a pixel each frame (a Halton sequence of 8 to 32 points). Every pass uses the same matrix.
+- *Velocity* (=VELOCITY=): from the prepass depth and the two cameras for everything that stands still, then again for each item whose matrix changed or whose vertices do (skinned models and meshes, cloth, deformable meshes). The poses of a frame ago are kept in a buffer per mesh. Beside the way, a texel holds the distance now and then.
+- *Screen* (=SCREEN=): first contact shadows, a short march toward the sun, in one texture with the distance. Then occlusion and bounced light in one search: slices through the view direction are cut into 32 sectors of equal worth, what the depth buffer shows blocks some of them, the open ones are the visibility and the blocked ones bring the light the last picture had there. The result is averaged over the frames and smoothed along surfaces.
+
+- *Rays* (=RAYS=), with =ray-tracing=: what each smooth surface reflects, found before the colour passes, which only look it up. The smooth items are drawn once more for their normal and roughness, a ray per pixel is followed through two levels of search trees, and the result is put together with its neighbours and the frames before ([[file:../modules/world3d/ray-tracing.org][Ray traced reflections]]).
+
+*** In the lit shader
+- *Reflections* without rays are marched per fragment, where the normal map and the roughness are known, through the distance texture; what is hit is read from the last picture, blurred by the roughness. Where the ray leaves the screen or the surface is too rough the probes and the environment take over. Their cost is part of the =OPAQUE= pass.
+- *Soft shadows* first measure how far away what hides the sun is, then filter as wide as the sun's penumbra is there ([[file:../modules/lighting/shadow-renderer.org][LrgShadowRenderer]]).
+- *Layered materials* and *specular antialiasing*: [[file:materials-and-pbr.org::#layers][Materials and PBR]].
+
+*** After them
+- *Temporal* (=TEMPORAL=): the average with the frames before, which follows the velocity, is cut to the colours around the pixel now, and is dropped where something else was in front a frame ago. With a =render-scale= below 1 it also puts the full size together. The exposure is measured here, from a histogram of the picture in stops without its darkest 15 % and brightest 5 %; it adapts four fifths of the way to middle grey, over time.
+- *Lens* (=LENS=): in the order light goes through a camera: depth of field, motion blur, exposure, bloom, tone map, sharpening.
+
+*** What it costs
+Measured with =realtime-showcase --timing -s 540= (960 x 540, 37 items, a shadowed sun and a point light, 30 frames) on *software OpenGL* (Mesa llvmpipe on a 16-core machine that ran other builds). As above, only the proportions carry over to a GPU.
+
+| Level (ms) | Frame | Shadow | Prepass | Velocity | SSAO / screen | Sky + opaque | Temporal | Lens + copy |
+|------------+------:+-------:+--------:+---------:+--------------:+-------------:+---------:+------------:|
+| off, no lens | 53 | 33 | | | | 19 | | |
+| low | 57 | 23 | | | | 22 | | 12 |
+| medium | 102 | 34 | 9 | 1 | 3 | 26 | 8 | 21 |
+| high | 162 | 43 | 9 | 1 | 34 | 43 | 9 | 23 |
+| ultra | 267 | 81 | 9 | 1 | 88 | 55 | 9 | 23 |
+| photoreal | 350 | 98 | 10 | 1 | 122 | 81 | 9 | 29 |
+| high at =render-scale= 0.5 | 123 | 49 | 8 | 0.4 | 14 | 22 | 8 | 21 |
+
+- The search for occlusion and bounced light is the most expensive part from =high= on; =indirect-half-resolution= and =indirect-samples= are the first things to turn.
+- Shadows do not get cheaper with the render scale: their maps have their own resolution.
+- The lens is mostly depth of field, which grows with the blur.
+
 ** Post-processing
 :PROPERTIES:
 :CUSTOM_ID: post
@@ -164,6 +209,7 @@ The numbers come from a scratch benchmark driving the public API; any game can r
 5. Keep the post stack short; disable effects instead of zeroing their intensity.
 6. Check the light complexity view: red areas loop over eight or more lights per fragment.
 7. Check the overdraw view for stacked transparent quads.
+8. Start a photoreal frame from a quality level and override what the profile shows; let =dynamic-resolution= absorb the rest.
 
 ** Using it from the editor
 :PROPERTIES:
@@ -208,7 +254,7 @@ Write shaders in the common subset of GLSL 3.30 and GLSL ES 3.00:
 :PROPERTIES:
 :CUSTOM_ID: see-also
 :END:
-- [[file:../modules/world3d/renderer.org][LrgWorld3DRenderer]]
+- [[file:../modules/world3d/renderer.org][LrgWorld3DRenderer]], [[file:../modules/world3d/render-quality.org][LrgRenderQuality]]
 - [[file:materials-and-pbr.org][Materials and PBR]]
 - [[file:../modules/graphics/light-set.org][LrgLightSet]], [[file:../modules/lighting/shadow-renderer.org][LrgShadowRenderer]]
 - [[file:../modules/lighting/environment.org][LrgEnvironment]], [[file:../modules/lighting/reflection-probe.org][LrgReflectionProbe]], [[file:../modules/lighting/volumetric-fog.org][LrgVolumetricFog]]

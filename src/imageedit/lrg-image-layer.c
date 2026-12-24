@@ -15,6 +15,7 @@ struct _LrgImageLayer
     GrlImage          *image;     /* RGBA8 */
     gchar             *name;
     gfloat             opacity;    /* 0..1 */
+    gfloat             cel_opacity; /* 0..1, of the current frame */
     GrlImageBlendMode  blend;
     gboolean           visible;
     gboolean           locked;
@@ -49,6 +50,7 @@ lrg_image_layer_init (LrgImageLayer *self)
     self->image = NULL;
     self->name = NULL;
     self->opacity = 1.0f;
+    self->cel_opacity = 1.0f;
     self->blend = GRL_IMAGE_BLEND_OVER;
     self->visible = TRUE;
     self->locked = FALSE;
@@ -146,6 +148,21 @@ lrg_image_layer_set_opacity (LrgImageLayer *self,
 {
     g_return_if_fail (LRG_IS_IMAGE_LAYER (self));
     self->opacity = CLAMP (opacity, 0.0f, 1.0f);
+}
+
+gfloat
+lrg_image_layer_get_cel_opacity (LrgImageLayer *self)
+{
+    g_return_val_if_fail (LRG_IS_IMAGE_LAYER (self), 1.0f);
+    return self->cel_opacity;
+}
+
+void
+lrg_image_layer_set_cel_opacity (LrgImageLayer *self,
+                                 gfloat         opacity)
+{
+    g_return_if_fail (LRG_IS_IMAGE_LAYER (self));
+    self->cel_opacity = CLAMP (opacity, 0.0f, 1.0f);
 }
 
 GrlImageBlendMode

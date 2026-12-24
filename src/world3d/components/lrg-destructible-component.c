@@ -29,6 +29,7 @@
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
 #include "../../core/lrg-math3d.h"
+#include "../../graphics/lrg-gpu-thread-private.h"
 
 struct _LrgDestructibleComponent
 {
@@ -723,6 +724,7 @@ lrg_destructible_component_prepare (LrgDestructibleComponent  *self,
 	entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	mesh = entity != NULL ? (LrgMeshRendererComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) : NULL;
 	if (mesh == NULL || lrg_mesh_renderer_component_get_mesh_asset (mesh) != NULL
+	    || lrg_mesh_renderer_component_get_mesh_data (mesh) != NULL
 	    || lrg_mesh_renderer_component_get_primitive (mesh) != LRG_PRIMITIVE_CUBE)
 	{
 		g_set_error_literal (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_NO_SOURCE,

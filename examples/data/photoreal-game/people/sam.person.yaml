@@ -1,0 +1,24 @@
+# sam.person.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Sam is older and heavier, and has the workshop.
+version: 1
+name: Sam
+rig: person.rig.yaml
+motion: person.ranim
+parts:
+  - {name: head, mesh: sam-head.mesh.yaml, material: skin.rmat, texture: skin.texture.yaml, texture_size: 1536, bones: neck head chest jaw lid* brow* corner* lip* cheek*}
+  - {name: eye left, mesh: eye.mesh.yaml, material: eye.rmat, texture: sam-eye.texture.yaml, texture_size: 512, at: [0.0745, 1.620, -0.0315], bones: eye.L, levels: [1, 0.3, 0]}
+  - {name: eye right, mesh: eye.mesh.yaml, material: eye.rmat, texture: sam-eye.texture.yaml, texture_size: 512, at: [0.0745, 1.620, 0.0315], bones: eye.R, levels: [1, 0.3, 0]}
+  - {name: teeth, mesh: teeth.mesh.yaml, material: teeth.rmat, bones: head jaw, levels: [1, 0, 0]}
+  - {name: hands, mesh: hand.mesh.yaml, material: skin.rmat, texture: skin.texture.yaml, texture_size: 1024, color: [0.92, 0.86, 0.82], at: [0.006, 0.985, -0.474], turn: [35, 0, 0], scale: [1.06, 1.0, 1.08], mirror: true, bones: hand.* lower_arm* thumb* index* middle* ring* pinky*}
+  - {name: jacket, mesh: sam-coat.mesh.yaml, material: canvas.rmat, texture: canvas.texture.yaml, texture_size: 1536, bones: hips spine chest clavicle.* upper_arm.* lower_arm*}
+  - {name: buttons, mesh: sam-buttons.mesh.yaml, material: horn.rmat, bones: hips spine chest clavicle.*, levels: [1, 0.2, 0]}
+  - {name: trousers, mesh: trousers.mesh.yaml, material: cloth.rmat, texture: denim.texture.yaml, texture_size: 1024, color: [0.95, 1.05, 1.30], bones: hips upper_leg.* lower_leg.*}
+  - {name: boots, mesh: boot.mesh.yaml, material: boots.rmat, texture: leather.texture.yaml, texture_size: 1024, color: [0.55, 0.62, 0.70], at: [0, 0, -0.106], turn: [0, 4, 0], mirror: true, bones: lower_leg.* foot.* toes.*}
+  - {name: jumper, mesh: jumper.mesh.yaml, material: wool.rmat, texture: scarf.texture.yaml, texture_size: 1024, bones: chest neck}
+  - {name: brows, groom: sam-brows.rgroom, on: head, material: hair.rmat, levels: [1, 0.4, 0]}
+  - {name: hair, groom: sam-hair.rgroom, on: head, material: hair.rmat, tint_skin: true, levels: [1, 0.4, 0.15]}
+  - {name: beard, groom: sam-beard.rgroom, on: head, material: hair.rmat, tint_skin: true, levels: [1, 0.4, 0.15]}

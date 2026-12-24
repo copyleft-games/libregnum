@@ -153,7 +153,7 @@ lrg_bt_composite_add_child (pull, LRG_BT_NODE (lrg_bt_condition_new_judgment (
 :PROPERTIES:
 :CUSTOM_ID: building
 :END:
-- =make AI=1=: the =deps-ai-glib= target builds ai-glib's static archive (=deps/ai-glib/build/<release|debug>/libai-glib-1.0.a=, its =static= target); it is linked into libregnum with only the objects the decision path uses, and the system libraries it needs linked as needed (libsoup, json-glib, libdex; =AI_PKG_DEPS= also names libxml2 and GStreamer, which ai-glib's other parts build against). =AI_GLIB_DIR= points at another checkout.
+- =make AI=1=: the =deps-ai-glib= target builds ai-glib's static archive (=deps/ai-glib/build/<release|debug>/libai-glib-1.0.a=, its =static= target); it is linked into libregnum with only the objects the decision path and the [[file:../generate/index.org::#image-models][image generator]] use, and the system libraries it needs linked as needed (libsoup, json-glib, libdex; =AI_PKG_DEPS= also names libxml2 and GStreamer, which ai-glib's other parts build against). =AI_GLIB_DIR= points at another checkout.
 - Fedora packages to build ai-glib: =libsoup3-devel=, =json-glib-devel=, =libxml2-devel=, =libdex-devel=, =gstreamer1-devel=, =gstreamer1-plugins-base-devel=.
 - The submodule needs its own submodules: =git submodule update --init --recursive deps/ai-glib=.
 - A fix ai-glib needs goes to its own repository (see =AGENTS.md=), then the submodule is moved to it.

@@ -602,12 +602,40 @@ extern const gchar lrg_test_guard_marker[];
  * The guard's constructor ran before main(): LRG_EXTERNAL_EDITOR is "none"
  * without this test setting it, so no test can open an editor window.
  * Fails to link if the guard object is missing from the build.
+ *
+ * Started on a live session it takes the displays away, and it never leaves
+ * the asset cache at its default, which is the user's.
  */
 static void
 test_desktop_guard (void)
 {
 	g_assert_cmpstr (lrg_test_guard_marker, ==, "lrg-test-guard");
 	g_assert_cmpstr (g_getenv ("LRG_EXTERNAL_EDITOR"), ==, "none");
+	g_assert_nonnull (g_getenv ("LRG_ASSET_CACHE"));
+	if (g_test_subprocess ())
+	{
+		g_assert_null (g_getenv ("WAYLAND_DISPLAY"));
+		g_assert_null (g_getenv ("DISPLAY"));
+		g_assert_cmpstr (g_getenv ("LRG_ASSET_CACHE"), ==, "off");
+		return;
+	}
+	{
+		g_autofree gchar *display = g_strdup (g_getenv ("DISPLAY"));
+		g_autofree gchar *cache = g_strdup (g_getenv ("LRG_ASSET_CACHE"));
+
+		/* names nobody listens on */
+		g_setenv ("WAYLAND_DISPLAY", "lrg-test-no-such-display", TRUE);
+		g_setenv ("DISPLAY", ":99999", TRUE);
+		g_unsetenv ("LRG_ASSET_CACHE");
+		g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_DEFAULT);
+		g_unsetenv ("WAYLAND_DISPLAY");
+		if (display != NULL)
+			g_setenv ("DISPLAY", display, TRUE);
+		else
+			g_unsetenv ("DISPLAY");
+		g_setenv ("LRG_ASSET_CACHE", cache, TRUE);
+		g_test_trap_assert_passed ();
+	}
 }
 
 int

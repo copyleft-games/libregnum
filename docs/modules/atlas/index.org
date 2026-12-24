@@ -205,6 +205,7 @@ regions:
 :END:
 - [[file:sprite-sheet.org][LrgSpriteSheet]] - complete API: frames with pivots, grid and alpha-island slicing, clips
 - [[file:sprite-sheet-builder.org][LrgSpriteSheetBuilder]] - a sprite sheet and its image from loose frames: animations, key-colour and alpha background removal, a shared palette (0.11.0)
+- [[file:sprite-baker.org][LrgSpriteBaker]] - 3D models and their animations to pixel art sprite sheets from any number of directions, without a window
 - [[file:sprite-animation.org][Sprite animations]] - =LrgSpriteAnimation= clips (durations, loop modes, events), the =.rsprite= format and the =LrgSpriteAnimationPlayer= component
 
 ** Shelf, MaxRects, and Guillotine packing

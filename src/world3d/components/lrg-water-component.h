@@ -88,6 +88,10 @@ void lrg_water_component_set_body_path (LrgWaterComponent *self,
  * lrg_water_component_get_surface:
  * @self: an #LrgWaterComponent
  *
+ * The surface also takes what the body does not describe: more waves,
+ * ripples, absorption, environment reflection (the "Realistic water"
+ * functions of #LrgWaterSurface). A rebuild keeps those.
+ *
  * Returns: (transfer none): the surface the component draws (built from
  *   the body when it or the entity's position changes)
  */

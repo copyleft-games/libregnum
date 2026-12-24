@@ -33,6 +33,7 @@
 #include "../lrg-types.h"
 #include "lrg-editor-view-state.h"
 #include "../world3d/lrg-world3d.h"
+#include "../cinematic/lrg-cutscene-director.h"
 
 G_BEGIN_DECLS
 
@@ -286,6 +287,21 @@ LrgWorld * lrg_editor_play_session_get_world (LrgEditorPlaySession *self);
  */
 LRG_AVAILABLE_IN_ALL
 LrgWorld3D * lrg_editor_play_session_get_world3d (LrgEditorPlaySession *self);
+
+/**
+ * lrg_editor_play_session_get_cutscene_director:
+ * @self: an #LrgEditorPlaySession
+ *
+ * What plays cutscenes in the 3D play world: those the level starts
+ * (#LrgCutsceneComponent), and the sequencer panel's.
+ *
+ * Returns: (transfer none) (nullable): the director, %NULL when stopped or
+ *   when the level plays in 2D
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgCutsceneDirector * lrg_editor_play_session_get_cutscene_director (LrgEditorPlaySession *self);
 
 /**
  * lrg_editor_play_session_get_is_3d:

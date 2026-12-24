@@ -24,6 +24,7 @@
 #include "../lrg-world3d.h"
 #include "../../animation/lrg-skeleton.h"
 #include "../../core/lrg-math3d.h"
+#include "../../graphics/lrg-gpu-thread-private.h"
 
 #define GRID_MAX (256u)
 

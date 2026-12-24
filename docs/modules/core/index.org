@@ -33,6 +33,8 @@ The Core module provides:
 - *[[file:color-gradient.org][LrgColorGradient]]* - Runtime colour gradients: linear/step/smooth stops, a fast lookup table, text form, conversion to the editor's LrgGradientStops (0.9.0)
 - *[[file:math3d.org][3D Math (lrg-math3d)]]* - Euler / quaternion / matrix conversion, TRS compose/decompose, look-at and projections shared by the runtime and the editor
 
+- *[[file:asset-cache.org][LrgAssetCache]]* - What was made from shapes, textures, skies and grooms, kept on disk for the next start (0.34)
+
 - *[[file:prewarm.org][LrgPrewarm / LrgPrewarmable]]* - Build shaders and GPU buffers behind a loading screen instead of on a feature's first draw
 
 ** Essential Concepts

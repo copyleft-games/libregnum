@@ -23,8 +23,12 @@
 #include <yaml-glib.h>
 
 #include "lrg-material.h"
+#include "lrg-material-private.h"
+#include "lrg-screen-light-private.h"
+#include "lrg-light-set-private.h"
 #include "../core/lrg-asset-manager.h"
 #include "lrg-texture-upload.h"
+#include "lrg-gpu-thread-private.h"
 
 /* ==========================================================================
  * Enumerations
@@ -117,6 +121,29 @@ typedef enum
 	P_DEPTH_WRITE,
 	P_DOUBLE_SIDED,
 	P_RENDER_QUEUE,
+	/* light transport the path tracer reads */
+	P_TRANSLUCENCY,
+	P_TRANSLUCENCY_COLOR,
+	P_TRANSMISSION,
+	P_IOR,
+	P_THIN_WALLED,
+	P_ATTENUATION_COLOR,
+	P_ATTENUATION_DISTANCE,
+	P_CLEARCOAT,
+	P_CLEARCOAT_ROUGHNESS,
+	P_SHEEN,
+	P_SHEEN_COLOR,
+	P_SHEEN_ROUGHNESS,
+	P_ANISOTROPY,
+	P_ANISOTROPY_ROTATION,
+	P_SUBSURFACE,
+	P_SUBSURFACE_COLOR,
+	P_SUBSURFACE_RADIUS,
+	/* water (#LrgWetWeather) */
+	P_POROSITY,
+	P_PUDDLES,
+	P_RAIN_DROPS,
+	P_HAIR,
 	N_PARAMS
 } ParamId;
 
@@ -140,6 +167,10 @@ typedef struct
 	gboolean     in_state;  /* written under render_state: */
 } ParamInfo;
 
+/* the bit of a parameter in a set of them (there are more than 32) */
+#define PARAM_BIT(id) (G_GUINT64_CONSTANT (1) << (id))
+G_STATIC_ASSERT (N_PARAMS <= 64);
+
 static const ParamInfo param_info[N_PARAMS] = {
 	{ "shading_model",      KIND_ENUM,   { 0.0f }, 0.0f, 0.0f, FALSE },
 	{ "shader",             KIND_STRING, { 0.0f }, 0.0f, 0.0f, FALSE },
@@ -158,6 +189,27 @@ static const ParamInfo param_info[N_PARAMS] = {
 	{ "depth_write",        KIND_BOOL,   { 1.0f }, 0.0f, 0.0f, TRUE },
 	{ "double_sided",       KIND_BOOL,   { 0.0f }, 0.0f, 0.0f, TRUE },
 	{ "render_queue",       KIND_ENUM,   { 0.0f }, 0.0f, 0.0f, FALSE },
+	{ "translucency",         KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "translucency_color",   KIND_COLOR3, { 1.0f, 1.0f, 1.0f }, 0.0f, 1.0f, FALSE },
+	{ "transmission",         KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "ior",                  KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_IOR }, 1.0f, 4.0f, FALSE },
+	{ "thin_walled",          KIND_BOOL,   { 0.0f }, 0.0f, 0.0f, FALSE },
+	{ "attenuation_color",    KIND_COLOR3, { 1.0f, 1.0f, 1.0f }, 0.0f, 1.0f, FALSE },
+	{ "attenuation_distance", KIND_FLOAT,  { 0.0f }, 0.0f, 1000000.0f, FALSE },
+	{ "clearcoat",            KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "clearcoat_roughness",  KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS }, 0.0f, 1.0f, FALSE },
+	{ "sheen",                KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "sheen_color",          KIND_COLOR3, { 1.0f, 1.0f, 1.0f }, 0.0f, 1.0f, FALSE },
+	{ "sheen_roughness",      KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS }, 0.0f, 1.0f, FALSE },
+	{ "anisotropy",           KIND_FLOAT,  { 0.0f }, -1.0f, 1.0f, FALSE },
+	{ "anisotropy_rotation",  KIND_FLOAT,  { 0.0f }, -360.0f, 360.0f, FALSE },
+	{ "subsurface",           KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "subsurface_color",     KIND_COLOR3, { 1.0f, 0.45f, 0.3f }, 0.0f, 1.0f, FALSE },
+	{ "subsurface_radius",    KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_SUBSURFACE_RADIUS }, 0.0f, 1000.0f, FALSE },
+	{ "porosity",             KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_POROSITY }, 0.0f, 1.0f, FALSE },
+	{ "puddles",              KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "rain_drops",           KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "hair",                 KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
 };
 
 /* The `textures:` keys, in LrgMaterialSlot order. */
@@ -220,6 +272,16 @@ enum
 	LOC_EMISSION_OWN,
 	LOC_ALPHA_CUTOFF,
 	LOC_HEIGHT_SCALE,
+	LOC_TRANSLUCENCY,
+	LOC_LAYERS,
+	LOC_COAT,
+	LOC_SHEEN,
+	LOC_ANISO,
+	LOC_SUBSURFACE,
+	LOC_GLASS,
+	LOC_GLASS_TINT,
+	LOC_WET_TAKE,
+	LOC_WET_LOCAL,
 	LOC_SAMPLER_FIRST,
 	N_LOCS = LOC_SAMPLER_FIRST + LRG_MATERIAL_N_SLOTS
 };
@@ -237,7 +299,7 @@ struct _LrgMaterial
 	gchar           *parent_ref;
 	gulong           parent_changed_id;
 
-	guint32          set;          /* 1 << ParamId */
+	guint64          set;          /* PARAM_BIT (ParamId) */
 	gfloat           values[N_PARAMS][4];
 	gchar           *shader;
 
@@ -281,6 +343,35 @@ enum
 	PROP_DEPTH_WRITE,
 	PROP_DOUBLE_SIDED,
 	PROP_RENDER_QUEUE,
+	PROP_TRANSLUCENCY,
+	PROP_TRANSLUCENCY_COLOR_R,
+	PROP_TRANSLUCENCY_COLOR_G,
+	PROP_TRANSLUCENCY_COLOR_B,
+	PROP_TRANSMISSION,
+	PROP_IOR,
+	PROP_THIN_WALLED,
+	PROP_ATTENUATION_COLOR_R,
+	PROP_ATTENUATION_COLOR_G,
+	PROP_ATTENUATION_COLOR_B,
+	PROP_ATTENUATION_DISTANCE,
+	PROP_CLEARCOAT,
+	PROP_CLEARCOAT_ROUGHNESS,
+	PROP_SHEEN,
+	PROP_SHEEN_COLOR_R,
+	PROP_SHEEN_COLOR_G,
+	PROP_SHEEN_COLOR_B,
+	PROP_SHEEN_ROUGHNESS,
+	PROP_ANISOTROPY,
+	PROP_ANISOTROPY_ROTATION,
+	PROP_SUBSURFACE,
+	PROP_SUBSURFACE_COLOR_R,
+	PROP_SUBSURFACE_COLOR_G,
+	PROP_SUBSURFACE_COLOR_B,
+	PROP_SUBSURFACE_RADIUS,
+	PROP_POROSITY,
+	PROP_PUDDLES,
+	PROP_RAIN_DROPS,
+	PROP_HAIR,
 	N_PROPS
 };
 
@@ -313,6 +404,27 @@ static const struct { gint prop; gint count; } param_props[N_PARAMS] = {
 	{ PROP_DEPTH_WRITE, 1 },
 	{ PROP_DOUBLE_SIDED, 1 },
 	{ PROP_RENDER_QUEUE, 1 },
+	{ PROP_TRANSLUCENCY, 1 },
+	{ PROP_TRANSLUCENCY_COLOR_R, 3 },
+	{ PROP_TRANSMISSION, 1 },
+	{ PROP_IOR, 1 },
+	{ PROP_THIN_WALLED, 1 },
+	{ PROP_ATTENUATION_COLOR_R, 3 },
+	{ PROP_ATTENUATION_DISTANCE, 1 },
+	{ PROP_CLEARCOAT, 1 },
+	{ PROP_CLEARCOAT_ROUGHNESS, 1 },
+	{ PROP_SHEEN, 1 },
+	{ PROP_SHEEN_COLOR_R, 3 },
+	{ PROP_SHEEN_ROUGHNESS, 1 },
+	{ PROP_ANISOTROPY, 1 },
+	{ PROP_ANISOTROPY_ROTATION, 1 },
+	{ PROP_SUBSURFACE, 1 },
+	{ PROP_SUBSURFACE_COLOR_R, 3 },
+	{ PROP_SUBSURFACE_RADIUS, 1 },
+	{ PROP_POROSITY, 1 },
+	{ PROP_PUDDLES, 1 },
+	{ PROP_RAIN_DROPS, 1 },
+	{ PROP_HAIR, 1 },
 };
 
 /* ==========================================================================
@@ -389,7 +501,7 @@ param_owner (LrgMaterial *self,
 	LrgMaterial *m;
 
 	for (m = self; m != NULL; m = m->parent)
-		if (m->set & (1u << id))
+		if (m->set & PARAM_BIT (id))
 			return m;
 	return NULL;
 }
@@ -421,7 +533,7 @@ set_param (LrgMaterial  *self,
 {
 	gfloat   next[4];
 	guint    i;
-	gboolean was_set = (self->set & (1u << id)) != 0;
+	gboolean was_set = (self->set & PARAM_BIT (id)) != 0;
 
 	memcpy (next, was_set ? self->values[id] : param_values (self, id), sizeof next);
 	for (i = 0; i < n && i < 4; i++)
@@ -436,7 +548,7 @@ set_param (LrgMaterial  *self,
 	if (was_set && memcmp (next, self->values[id], sizeof next) == 0)
 		return;
 	memcpy (self->values[id], next, sizeof next);
-	self->set |= 1u << id;
+	self->set |= PARAM_BIT (id);
 	param_changed (self, id);
 }
 
@@ -448,6 +560,20 @@ set_param_int (LrgMaterial *self,
 	gfloat v = (gfloat) value;
 
 	set_param (self, id, &v, 1);
+}
+
+/* Sets one component of a KIND_COLOR3 param and keeps the others. */
+static void
+set_color3_component (LrgMaterial *self,
+                      ParamId      id,
+                      guint        component,
+                      gfloat       value)
+{
+	gfloat v[4];
+
+	memcpy (v, param_values (self, id), sizeof v);
+	v[component] = value;
+	set_param (self, id, v, 3);
 }
 
 /* Parses a slot key ("albedo", "metallic_gloss"); -1 when unknown. */
@@ -643,6 +769,15 @@ peek_texture (LrgMaterial     *self,
 	return owner->slots[slot].loaded;
 }
 
+gboolean
+_lrg_material_has_runtime_texture (LrgMaterial     *self,
+                                   LrgMaterialSlot  slot)
+{
+	const LrgMaterial *owner = slot_owner (self, slot);
+
+	return owner != NULL && owner->slots[slot].runtime != NULL;
+}
+
 /* Loads the slot of @owner once; a failure is remembered (except for a
  * missing graphics context, which may come later). */
 static gboolean
@@ -790,6 +925,77 @@ lrg_material_get_property (GObject    *object,
 	case PROP_DEPTH_WRITE:       g_value_set_boolean (value, lrg_material_get_depth_write (self)); break;
 	case PROP_DOUBLE_SIDED:      g_value_set_boolean (value, lrg_material_get_double_sided (self)); break;
 	case PROP_RENDER_QUEUE:      g_value_set_enum (value, lrg_material_get_render_queue (self)); break;
+	case PROP_TRANSLUCENCY:
+		g_value_set_float (value, lrg_material_get_translucency (self));
+		break;
+	case PROP_TRANSLUCENCY_COLOR_R:
+	case PROP_TRANSLUCENCY_COLOR_G:
+	case PROP_TRANSLUCENCY_COLOR_B:
+		g_value_set_float (value, param_values (self, P_TRANSLUCENCY_COLOR)[prop_id - PROP_TRANSLUCENCY_COLOR_R]);
+		break;
+	case PROP_TRANSMISSION:
+		g_value_set_float (value, lrg_material_get_transmission (self));
+		break;
+	case PROP_IOR:
+		g_value_set_float (value, lrg_material_get_ior (self));
+		break;
+	case PROP_THIN_WALLED:
+		g_value_set_boolean (value, lrg_material_get_thin_walled (self));
+		break;
+	case PROP_ATTENUATION_COLOR_R:
+	case PROP_ATTENUATION_COLOR_G:
+	case PROP_ATTENUATION_COLOR_B:
+		g_value_set_float (value, param_values (self, P_ATTENUATION_COLOR)[prop_id - PROP_ATTENUATION_COLOR_R]);
+		break;
+	case PROP_ATTENUATION_DISTANCE:
+		g_value_set_float (value, lrg_material_get_attenuation_distance (self));
+		break;
+	case PROP_CLEARCOAT:
+		g_value_set_float (value, lrg_material_get_clearcoat (self));
+		break;
+	case PROP_CLEARCOAT_ROUGHNESS:
+		g_value_set_float (value, lrg_material_get_clearcoat_roughness (self));
+		break;
+	case PROP_SHEEN:
+		g_value_set_float (value, lrg_material_get_sheen (self));
+		break;
+	case PROP_SHEEN_COLOR_R:
+	case PROP_SHEEN_COLOR_G:
+	case PROP_SHEEN_COLOR_B:
+		g_value_set_float (value, param_values (self, P_SHEEN_COLOR)[prop_id - PROP_SHEEN_COLOR_R]);
+		break;
+	case PROP_SHEEN_ROUGHNESS:
+		g_value_set_float (value, lrg_material_get_sheen_roughness (self));
+		break;
+	case PROP_ANISOTROPY:
+		g_value_set_float (value, lrg_material_get_anisotropy (self));
+		break;
+	case PROP_ANISOTROPY_ROTATION:
+		g_value_set_float (value, lrg_material_get_anisotropy_rotation (self));
+		break;
+	case PROP_SUBSURFACE:
+		g_value_set_float (value, lrg_material_get_subsurface (self));
+		break;
+	case PROP_SUBSURFACE_COLOR_R:
+	case PROP_SUBSURFACE_COLOR_G:
+	case PROP_SUBSURFACE_COLOR_B:
+		g_value_set_float (value, param_values (self, P_SUBSURFACE_COLOR)[prop_id - PROP_SUBSURFACE_COLOR_R]);
+		break;
+	case PROP_HAIR:
+		g_value_set_float (value, lrg_material_get_hair (self));
+		break;
+	case PROP_SUBSURFACE_RADIUS:
+		g_value_set_float (value, lrg_material_get_subsurface_radius (self));
+		break;
+	case PROP_POROSITY:
+		g_value_set_float (value, lrg_material_get_porosity (self));
+		break;
+	case PROP_PUDDLES:
+		g_value_set_float (value, lrg_material_get_puddles (self));
+		break;
+	case PROP_RAIN_DROPS:
+		g_value_set_float (value, lrg_material_get_rain_drops (self));
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -851,6 +1057,77 @@ lrg_material_set_property (GObject      *object,
 	case PROP_DEPTH_WRITE:   lrg_material_set_depth_write (self, g_value_get_boolean (value)); break;
 	case PROP_DOUBLE_SIDED:  lrg_material_set_double_sided (self, g_value_get_boolean (value)); break;
 	case PROP_RENDER_QUEUE:  lrg_material_set_render_queue (self, g_value_get_enum (value)); break;
+	case PROP_TRANSLUCENCY:
+		lrg_material_set_translucency (self, g_value_get_float (value));
+		break;
+	case PROP_TRANSLUCENCY_COLOR_R:
+	case PROP_TRANSLUCENCY_COLOR_G:
+	case PROP_TRANSLUCENCY_COLOR_B:
+		set_color3_component (self, P_TRANSLUCENCY_COLOR, prop_id - PROP_TRANSLUCENCY_COLOR_R, g_value_get_float (value));
+		break;
+	case PROP_TRANSMISSION:
+		lrg_material_set_transmission (self, g_value_get_float (value));
+		break;
+	case PROP_IOR:
+		lrg_material_set_ior (self, g_value_get_float (value));
+		break;
+	case PROP_THIN_WALLED:
+		lrg_material_set_thin_walled (self, g_value_get_boolean (value));
+		break;
+	case PROP_ATTENUATION_COLOR_R:
+	case PROP_ATTENUATION_COLOR_G:
+	case PROP_ATTENUATION_COLOR_B:
+		set_color3_component (self, P_ATTENUATION_COLOR, prop_id - PROP_ATTENUATION_COLOR_R, g_value_get_float (value));
+		break;
+	case PROP_ATTENUATION_DISTANCE:
+		lrg_material_set_attenuation_distance (self, g_value_get_float (value));
+		break;
+	case PROP_CLEARCOAT:
+		lrg_material_set_clearcoat (self, g_value_get_float (value));
+		break;
+	case PROP_CLEARCOAT_ROUGHNESS:
+		lrg_material_set_clearcoat_roughness (self, g_value_get_float (value));
+		break;
+	case PROP_SHEEN:
+		lrg_material_set_sheen (self, g_value_get_float (value));
+		break;
+	case PROP_SHEEN_COLOR_R:
+	case PROP_SHEEN_COLOR_G:
+	case PROP_SHEEN_COLOR_B:
+		set_color3_component (self, P_SHEEN_COLOR, prop_id - PROP_SHEEN_COLOR_R, g_value_get_float (value));
+		break;
+	case PROP_SHEEN_ROUGHNESS:
+		lrg_material_set_sheen_roughness (self, g_value_get_float (value));
+		break;
+	case PROP_ANISOTROPY:
+		lrg_material_set_anisotropy (self, g_value_get_float (value));
+		break;
+	case PROP_ANISOTROPY_ROTATION:
+		lrg_material_set_anisotropy_rotation (self, g_value_get_float (value));
+		break;
+	case PROP_SUBSURFACE:
+		lrg_material_set_subsurface (self, g_value_get_float (value));
+		break;
+	case PROP_SUBSURFACE_COLOR_R:
+	case PROP_SUBSURFACE_COLOR_G:
+	case PROP_SUBSURFACE_COLOR_B:
+		set_color3_component (self, P_SUBSURFACE_COLOR, prop_id - PROP_SUBSURFACE_COLOR_R, g_value_get_float (value));
+		break;
+	case PROP_HAIR:
+		lrg_material_set_hair (self, g_value_get_float (value));
+		break;
+	case PROP_SUBSURFACE_RADIUS:
+		lrg_material_set_subsurface_radius (self, g_value_get_float (value));
+		break;
+	case PROP_POROSITY:
+		lrg_material_set_porosity (self, g_value_get_float (value));
+		break;
+	case PROP_PUDDLES:
+		lrg_material_set_puddles (self, g_value_get_float (value));
+		break;
+	case PROP_RAIN_DROPS:
+		lrg_material_set_rain_drops (self, g_value_get_float (value));
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -1083,6 +1360,247 @@ lrg_material_class_init (LrgMaterialClass *klass)
 	properties[PROP_RENDER_QUEUE] = g_param_spec_enum ("render-queue", NULL, "Render queue",
 	                                                   LRG_TYPE_MATERIAL_RENDER_QUEUE,
 	                                                   LRG_MATERIAL_RENDER_QUEUE_AUTO, rw);
+
+	/**
+	 * LrgMaterial:translucency:
+	 *
+	 * The effective fraction of the diffuse light that crosses the surface (leaves, feathers, paper).
+	 */
+	properties[PROP_TRANSLUCENCY] = float_prop ("translucency", "Translucency", 0.0f, 1.0f,
+	                                  0.0f);
+
+	/**
+	 * LrgMaterial:translucency-color-r:
+	 *
+	 * Red of the effective tint of the light that crosses the surface.
+	 */
+	properties[PROP_TRANSLUCENCY_COLOR_R] = float_prop ("translucency-color-r", "Translucency color red", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:translucency-color-g:
+	 *
+	 * Green of the effective tint of the light that crosses the surface.
+	 */
+	properties[PROP_TRANSLUCENCY_COLOR_G] = float_prop ("translucency-color-g", "Translucency color green", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:translucency-color-b:
+	 *
+	 * Blue of the effective tint of the light that crosses the surface.
+	 */
+	properties[PROP_TRANSLUCENCY_COLOR_B] = float_prop ("translucency-color-b", "Translucency color blue", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:transmission:
+	 *
+	 * The effective fraction of the light that refracts through the surface (glass, liquids).
+	 */
+	properties[PROP_TRANSMISSION] = float_prop ("transmission", "Transmission", 0.0f, 1.0f,
+	                                  0.0f);
+
+	/**
+	 * LrgMaterial:ior:
+	 *
+	 * The effective index of refraction.
+	 */
+	properties[PROP_IOR] = float_prop ("ior", "Ior", 1.0f, 4.0f,
+	                                  LRG_MATERIAL_DEFAULT_IOR);
+
+	/**
+	 * LrgMaterial:thin-walled:
+	 *
+	 * Whether a transmissive surface is a thin sheet (a window pane, a
+	 * bubble) instead of the boundary of a solid body.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_THIN_WALLED] = g_param_spec_boolean ("thin-walled", NULL, "Thin walled",
+	                                                     FALSE, rw);
+
+	/**
+	 * LrgMaterial:attenuation-color-r:
+	 *
+	 * Red of the effective colour white light has after the attenuation distance.
+	 */
+	properties[PROP_ATTENUATION_COLOR_R] = float_prop ("attenuation-color-r", "Attenuation color red", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:attenuation-color-g:
+	 *
+	 * Green of the effective colour white light has after the attenuation distance.
+	 */
+	properties[PROP_ATTENUATION_COLOR_G] = float_prop ("attenuation-color-g", "Attenuation color green", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:attenuation-color-b:
+	 *
+	 * Blue of the effective colour white light has after the attenuation distance.
+	 */
+	properties[PROP_ATTENUATION_COLOR_B] = float_prop ("attenuation-color-b", "Attenuation color blue", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:attenuation-distance:
+	 *
+	 * The effective distance after which light inside a refractive body has the attenuation colour; 0 = clear.
+	 */
+	properties[PROP_ATTENUATION_DISTANCE] = float_prop ("attenuation-distance", "Attenuation distance", 0.0f, 1000000.0f,
+	                                  0.0f);
+
+	/**
+	 * LrgMaterial:clearcoat:
+	 *
+	 * The effective strength of the clear coat.
+	 */
+	properties[PROP_CLEARCOAT] = float_prop ("clearcoat", "Clearcoat", 0.0f, 1.0f,
+	                                  0.0f);
+
+	/**
+	 * LrgMaterial:clearcoat-roughness:
+	 *
+	 * The effective roughness of the clear coat.
+	 */
+	properties[PROP_CLEARCOAT_ROUGHNESS] = float_prop ("clearcoat-roughness", "Clearcoat roughness", 0.0f, 1.0f,
+	                                  LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS);
+
+	/**
+	 * LrgMaterial:sheen:
+	 *
+	 * The effective strength of the sheen (cloth, felt, down).
+	 */
+	properties[PROP_SHEEN] = float_prop ("sheen", "Sheen", 0.0f, 1.0f,
+	                                  0.0f);
+
+	/**
+	 * LrgMaterial:sheen-color-r:
+	 *
+	 * Red of the effective sheen colour.
+	 */
+	properties[PROP_SHEEN_COLOR_R] = float_prop ("sheen-color-r", "Sheen color red", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:sheen-color-g:
+	 *
+	 * Green of the effective sheen colour.
+	 */
+	properties[PROP_SHEEN_COLOR_G] = float_prop ("sheen-color-g", "Sheen color green", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:sheen-color-b:
+	 *
+	 * Blue of the effective sheen colour.
+	 */
+	properties[PROP_SHEEN_COLOR_B] = float_prop ("sheen-color-b", "Sheen color blue", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:sheen-roughness:
+	 *
+	 * The effective roughness of the sheen.
+	 */
+	properties[PROP_SHEEN_ROUGHNESS] = float_prop ("sheen-roughness", "Sheen roughness", 0.0f, 1.0f,
+	                                  LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS);
+
+	/**
+	 * LrgMaterial:anisotropy:
+	 *
+	 * How far the highlight is stretched: above 0 along the direction the
+	 * texture coordinate u grows in, below 0 across it.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_ANISOTROPY] = float_prop ("anisotropy", "Anisotropy", -1.0f, 1.0f, 0.0f);
+
+	/**
+	 * LrgMaterial:anisotropy-rotation:
+	 *
+	 * Turns the direction of the anisotropy, in degrees.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_ANISOTROPY_ROTATION] = float_prop ("anisotropy-rotation", "Anisotropy rotation",
+	                                                   -360.0f, 360.0f, 0.0f);
+
+	/**
+	 * LrgMaterial:subsurface:
+	 *
+	 * The effective share of the light that scatters inside the body.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SUBSURFACE] = float_prop ("subsurface", "Subsurface", 0.0f, 1.0f, 0.0f);
+
+	/**
+	 * LrgMaterial:subsurface-color-r:
+	 *
+	 * Red of the effective subsurface colour: how far red light scatters.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SUBSURFACE_COLOR_R] = float_prop ("subsurface-color-r", "Subsurface color red", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:subsurface-color-g:
+	 *
+	 * Green of the effective subsurface colour.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SUBSURFACE_COLOR_G] = float_prop ("subsurface-color-g", "Subsurface color green", 0.0f, 1.0f, 0.45f);
+
+	/**
+	 * LrgMaterial:subsurface-color-b:
+	 *
+	 * Blue of the effective subsurface colour.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SUBSURFACE_COLOR_B] = float_prop ("subsurface-color-b", "Subsurface color blue", 0.0f, 1.0f, 0.3f);
+
+	/**
+	 * LrgMaterial:hair:
+	 *
+	 * How much of the light comes back as it does from hair, see
+	 * lrg_material_set_hair().
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_HAIR] = float_prop ("hair", "Hair", 0.0f, 1.0f, 0.0f);
+
+	/**
+	 * LrgMaterial:subsurface-radius:
+	 *
+	 * How far light travels inside the body, in world units.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SUBSURFACE_RADIUS] = float_prop ("subsurface-radius", "Subsurface radius", 0.0f, 1000.0f,
+	                                                 LRG_MATERIAL_DEFAULT_SUBSURFACE_RADIUS);
+
+	/**
+	 * LrgMaterial:porosity:
+	 *
+	 * How much water the surface takes in: wet, it gets darker and smoother.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_POROSITY] = float_prop ("porosity", "Porosity", 0.0f, 1.0f, LRG_MATERIAL_DEFAULT_POROSITY);
+
+	/**
+	 * LrgMaterial:puddles:
+	 *
+	 * How much of the water that falls on it stays on flat ground.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_PUDDLES] = float_prop ("puddles", "Puddles", 0.0f, 1.0f, 0.0f);
+
+	/**
+	 * LrgMaterial:rain-drops:
+	 *
+	 * How much drops of rain show that sit on the surface and run down.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_RAIN_DROPS] = float_prop ("rain-drops", "Rain drops", 0.0f, 1.0f, 0.0f);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
@@ -1407,7 +1925,7 @@ lrg_material_is_overridden (LrgMaterial *self,
 	if (g_str_has_prefix (name, "uniforms."))
 		return g_hash_table_contains (self->uniforms, name + strlen ("uniforms."));
 	id = param_from_key (name);
-	return id >= 0 && (self->set & (1u << id)) != 0;
+	return id >= 0 && (self->set & PARAM_BIT (id)) != 0;
 }
 
 gboolean
@@ -1434,7 +1952,7 @@ lrg_material_revert (LrgMaterial *self,
 		return TRUE;
 	}
 	id = param_from_key (name);
-	self->set &= ~(1u << id);
+	self->set &= ~PARAM_BIT (id);
 	if (id == P_SHADER)
 		g_clear_pointer (&self->shader, g_free);
 	param_changed (self, (ParamId) id);
@@ -1475,7 +1993,7 @@ lrg_material_list_overrides (LrgMaterial *self)
 
 	builder = g_strv_builder_new ();
 	for (i = 0; i < N_PARAMS; i++)
-		if (self->set & (1u << i))
+		if (self->set & PARAM_BIT (i))
 			g_strv_builder_add (builder, param_info[i].key);
 	for (i = 0; i < LRG_MATERIAL_N_SLOTS; i++)
 		if (self->slots[i].set || self->slots[i].runtime != NULL)
@@ -1524,11 +2042,11 @@ lrg_material_set_shader (LrgMaterial *self,
 {
 	g_return_if_fail (LRG_IS_MATERIAL (self));
 
-	if ((self->set & (1u << P_SHADER)) && g_strcmp0 (self->shader, shader_ref) == 0)
+	if ((self->set & PARAM_BIT (P_SHADER)) && g_strcmp0 (self->shader, shader_ref) == 0)
 		return;
 	g_free (self->shader);
 	self->shader = g_strdup (shader_ref);
-	self->set |= 1u << P_SHADER;
+	self->set |= PARAM_BIT (P_SHADER);
 	param_changed (self, P_SHADER);
 }
 
@@ -1580,6 +2098,65 @@ FLOAT_ACCESSORS (normal_scale, P_NORMAL_SCALE)
 FLOAT_ACCESSORS (emission_strength, P_EMISSION_STRENGTH)
 FLOAT_ACCESSORS (alpha_cutoff, P_ALPHA_CUTOFF)
 FLOAT_ACCESSORS (height_scale, P_HEIGHT_SCALE)
+FLOAT_ACCESSORS (translucency, P_TRANSLUCENCY)
+FLOAT_ACCESSORS (transmission, P_TRANSMISSION)
+FLOAT_ACCESSORS (ior, P_IOR)
+FLOAT_ACCESSORS (attenuation_distance, P_ATTENUATION_DISTANCE)
+FLOAT_ACCESSORS (clearcoat, P_CLEARCOAT)
+FLOAT_ACCESSORS (clearcoat_roughness, P_CLEARCOAT_ROUGHNESS)
+FLOAT_ACCESSORS (sheen, P_SHEEN)
+FLOAT_ACCESSORS (sheen_roughness, P_SHEEN_ROUGHNESS)
+FLOAT_ACCESSORS (anisotropy, P_ANISOTROPY)
+FLOAT_ACCESSORS (anisotropy_rotation, P_ANISOTROPY_ROTATION)
+FLOAT_ACCESSORS (subsurface, P_SUBSURFACE)
+FLOAT_ACCESSORS (subsurface_radius, P_SUBSURFACE_RADIUS)
+FLOAT_ACCESSORS (porosity, P_POROSITY)
+FLOAT_ACCESSORS (puddles, P_PUDDLES)
+FLOAT_ACCESSORS (rain_drops, P_RAIN_DROPS)
+FLOAT_ACCESSORS (hair, P_HAIR)
+
+#define COLOR3_ACCESSORS(lower, ID) \
+	void \
+	lrg_material_get_##lower (LrgMaterial *self, \
+	                          gfloat      *out) \
+	{ \
+		g_return_if_fail (LRG_IS_MATERIAL (self)); \
+		g_return_if_fail (out != NULL); \
+		memcpy (out, param_values (self, ID), 3 * sizeof (gfloat)); \
+	} \
+	void \
+	lrg_material_set_##lower (LrgMaterial *self, \
+	                          gfloat       r, \
+	                          gfloat       g, \
+	                          gfloat       b) \
+	{ \
+		gfloat v[3]; \
+		g_return_if_fail (LRG_IS_MATERIAL (self)); \
+		v[0] = r; \
+		v[1] = g; \
+		v[2] = b; \
+		set_param (self, ID, v, 3); \
+	}
+
+COLOR3_ACCESSORS (translucency_color, P_TRANSLUCENCY_COLOR)
+COLOR3_ACCESSORS (attenuation_color, P_ATTENUATION_COLOR)
+COLOR3_ACCESSORS (sheen_color, P_SHEEN_COLOR)
+COLOR3_ACCESSORS (subsurface_color, P_SUBSURFACE_COLOR)
+
+gboolean
+lrg_material_get_thin_walled (LrgMaterial *self)
+{
+	g_return_val_if_fail (LRG_IS_MATERIAL (self), FALSE);
+	return param_values (self, P_THIN_WALLED)[0] != 0.0f;
+}
+
+void
+lrg_material_set_thin_walled (LrgMaterial *self,
+                              gboolean     thin_walled)
+{
+	g_return_if_fail (LRG_IS_MATERIAL (self));
+	set_param_int (self, P_THIN_WALLED, thin_walled ? 1 : 0);
+}
 
 void
 lrg_material_get_emission_color (LrgMaterial *self,
@@ -2008,6 +2585,16 @@ cache_locations (LrgMaterial *self,
 	self->locs[LOC_EMISSION_OWN] = rlGetLocationUniform (shader_id, "emissionOwn");
 	self->locs[LOC_ALPHA_CUTOFF] = rlGetLocationUniform (shader_id, "alphaCutoff");
 	self->locs[LOC_HEIGHT_SCALE] = rlGetLocationUniform (shader_id, "heightScale");
+	self->locs[LOC_TRANSLUCENCY] = rlGetLocationUniform (shader_id, "lrgTranslucency");
+	self->locs[LOC_LAYERS] = rlGetLocationUniform (shader_id, "lrgLayers");
+	self->locs[LOC_COAT] = rlGetLocationUniform (shader_id, "lrgCoat");
+	self->locs[LOC_SHEEN] = rlGetLocationUniform (shader_id, "lrgSheen");
+	self->locs[LOC_ANISO] = rlGetLocationUniform (shader_id, "lrgAniso");
+	self->locs[LOC_SUBSURFACE] = rlGetLocationUniform (shader_id, "lrgSubsurface");
+	self->locs[LOC_WET_TAKE] = rlGetLocationUniform (shader_id, "lrgWetTake");
+	self->locs[LOC_WET_LOCAL] = rlGetLocationUniform (shader_id, "lrgWetLocal");
+	self->locs[LOC_GLASS] = rlGetLocationUniform (shader_id, "lrgGlass");
+	self->locs[LOC_GLASS_TINT] = rlGetLocationUniform (shader_id, "lrgGlassTint");
 	for (i = 0; i < LRG_MATERIAL_N_SLOTS; i++)
 		self->locs[LOC_SAMPLER_FIRST + i] = rlGetLocationUniform (shader_id, slot_samplers[i]);
 	g_hash_table_remove_all (self->custom_locs);
@@ -2077,9 +2664,9 @@ program_is_lit (guint shader_id)
  * - unlit programs: 7 .. GL_MAX_TEXTURE_IMAGE_UNITS - 1 (at most 31);
  * - lit programs: 11 .. 15 are the light set's shadow atlas, shadow maps
  *   and light grid, and the hooks (environment, SSAO, decals) take 16 and
- *   up on a driver with more than 16 units, or 7 .. 10 on a 16-unit one;
- *   so custom textures get 7 .. 10 when the driver has more than 16
- *   units, and none on a 16-unit driver.
+ *   up on a driver with room for all of its samplers (28 units), else
+ *   7 .. 10; so custom textures get 7 .. 10 when the driver has that many
+ *   units, and none on a smaller one.
  */
 static gboolean
 custom_unit_allowed (guint shader_id,
@@ -2092,7 +2679,7 @@ custom_unit_allowed (guint shader_id,
 		return FALSE;
 	if (!lit)
 		return TRUE;
-	return units > 16 && unit < LIGHT_SET_RESERVED_FIRST;
+	return lrg_light_set_has_all_units_private () && unit < LIGHT_SET_RESERVED_FIRST;
 }
 
 /*
@@ -2213,6 +2800,77 @@ lrg_material_apply_custom_uniforms (LrgMaterial *self,
 	rlActiveTextureSlot (0);
 }
 
+/*
+ * The layers over and under the plain surface: which of them the material
+ * has (`lrgLayers`, LRG_MATERIAL_LAYER_*) and their values.  The lit
+ * shader reads them only while the light set's layered shading is on
+ * (lrg_light_set_set_shading()).
+ */
+static void
+upload_layers (LrgMaterial *self)
+{
+	gfloat ior = lrg_material_get_ior (self);
+	gfloat f0 = (ior - 1.0f) / (ior + 1.0f);
+	gfloat coat[4], sheen[4], aniso[4], under[4];
+	gfloat turn = lrg_material_get_anisotropy_rotation (self) * (gfloat) G_PI / 180.0f;
+	gint   layers = 0;
+
+	if (self->locs[LOC_LAYERS] < 0)
+		return;
+	coat[0] = lrg_material_get_clearcoat (self);
+	coat[1] = lrg_material_get_clearcoat_roughness (self);
+	coat[2] = lrg_material_get_sheen_roughness (self);
+	coat[3] = f0 * f0;
+	lrg_material_get_sheen_color (self, sheen);
+	sheen[3] = lrg_material_get_sheen (self);
+	aniso[0] = lrg_material_get_anisotropy (self);
+	aniso[1] = cosf (turn);
+	aniso[2] = sinf (turn);
+	aniso[3] = lrg_material_get_subsurface_radius (self);
+	lrg_material_get_subsurface_color (self, under);
+	under[3] = lrg_material_get_subsurface (self);
+	if (coat[0] > 0.0f)
+		layers |= LRG_MATERIAL_LAYER_COAT;
+	if (sheen[3] > 0.0f)
+		layers |= LRG_MATERIAL_LAYER_SHEEN;
+	if (aniso[0] != 0.0f)
+		layers |= LRG_MATERIAL_LAYER_ANISOTROPY;
+	if (under[3] > 0.0f)
+		layers |= LRG_MATERIAL_LAYER_SUBSURFACE;
+	if (lrg_material_get_hair (self) > 0.0f)
+	{
+		/* strands have no body: the value takes the place of its */
+		under[3] = lrg_material_get_hair (self);
+		layers = (layers & ~LRG_MATERIAL_LAYER_SUBSURFACE) | LRG_MATERIAL_LAYER_HAIR;
+	}
+	if (fabsf (ior - LRG_MATERIAL_DEFAULT_IOR) > 1e-4f)
+		layers |= LRG_MATERIAL_LAYER_IOR;
+	rlSetUniform (self->locs[LOC_LAYERS], &layers, RL_SHADER_UNIFORM_INT, 1);
+	if (layers == 0)
+		return;
+	set_uniform_checked (self->locs[LOC_COAT], coat, RL_SHADER_UNIFORM_VEC4);
+	set_uniform_checked (self->locs[LOC_SHEEN], sheen, RL_SHADER_UNIFORM_VEC4);
+	set_uniform_checked (self->locs[LOC_ANISO], aniso, RL_SHADER_UNIFORM_VEC4);
+	set_uniform_checked (self->locs[LOC_SUBSURFACE], under, RL_SHADER_UNIFORM_VEC4);
+}
+
+/* What only the glass program knows (lrg-glass-glsl-private.h). */
+static void
+upload_glass (LrgMaterial *self)
+{
+	gfloat glass[4], tint[3];
+
+	if (self->locs[LOC_GLASS] < 0)
+		return;
+	glass[0] = lrg_material_get_transmission (self);
+	glass[1] = lrg_material_get_ior (self);
+	glass[2] = lrg_material_get_thin_walled (self) ? 1.0f : 0.0f;
+	glass[3] = lrg_material_get_attenuation_distance (self);
+	lrg_material_get_attenuation_color (self, tint);
+	rlSetUniform (self->locs[LOC_GLASS], glass, RL_SHADER_UNIFORM_VEC4, 1);
+	set_uniform_checked (self->locs[LOC_GLASS_TINT], tint, RL_SHADER_UNIFORM_VEC3);
+}
+
 void
 lrg_material_apply (LrgMaterial *self,
                     guint        shader_id)
@@ -2220,6 +2878,7 @@ lrg_material_apply (LrgMaterial *self,
 	gfloat color[4];
 	gfloat params[4];
 	gfloat emission[4];
+	gfloat thin[4];
 	gfloat cutoff;
 	gfloat height;
 	gint   flags;
@@ -2267,6 +2926,26 @@ lrg_material_apply (LrgMaterial *self,
 	set_uniform_checked (self->locs[LOC_EMISSION_OWN], emission, RL_SHADER_UNIFORM_VEC4);
 	set_uniform_checked (self->locs[LOC_ALPHA_CUTOFF], &cutoff, RL_SHADER_UNIFORM_FLOAT);
 	set_uniform_checked (self->locs[LOC_HEIGHT_SCALE], &height, RL_SHADER_UNIFORM_FLOAT);
+	lrg_material_get_translucency_color (self, thin);
+	thin[3] = lrg_material_get_translucency (self);
+	set_uniform_checked (self->locs[LOC_TRANSLUCENCY], thin, RL_SHADER_UNIFORM_VEC4);
+	upload_layers (self);
+	upload_glass (self);
+	{
+		const gfloat take[4] = { lrg_material_get_porosity (self), lrg_material_get_puddles (self),
+		                         lrg_material_get_rain_drops (self), 1.0f };
+		const gfloat dry[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+		set_uniform_checked (self->locs[LOC_WET_TAKE], take[0] + take[1] + take[2] > 0.0f ? take : dry, RL_SHADER_UNIFORM_VEC4);
+		/* drops lie in the world until the renderer says what they ride on */
+		if (take[2] > 0.0f && self->locs[LOC_WET_LOCAL] >= 0)
+		{
+			const Matrix same = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+			                      0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+
+			rlSetUniformMatrix (self->locs[LOC_WET_LOCAL], same);
+		}
+	}
 
 	unit = LRG_MATERIAL_CUSTOM_TEXTURE_UNIT;
 	lrg_material_apply_custom_uniforms (self, shader_id, &unit);
@@ -2276,7 +2955,8 @@ void
 lrg_material_reset_uniforms (guint shader_id)
 {
 	static guint  cached_shader = 0;
-	static gint   locs[4];
+	static gint   locs[7];
+	static const gfloat take[4] = { LRG_MATERIAL_DEFAULT_POROSITY, 0.0f, 0.0f, 1.0f };
 	static const gfloat params[4] = {
 		LRG_MATERIAL_DEFAULT_METALLIC, LRG_MATERIAL_DEFAULT_ROUGHNESS,
 		LRG_MATERIAL_DEFAULT_OCCLUSION_STRENGTH, LRG_MATERIAL_DEFAULT_NORMAL_SCALE
@@ -2299,12 +2979,18 @@ lrg_material_reset_uniforms (guint shader_id)
 		locs[1] = rlGetLocationUniform (shader_id, "mapFlags");
 		locs[2] = rlGetLocationUniform (shader_id, "emissionOwn");
 		locs[3] = rlGetLocationUniform (shader_id, "alphaCutoff");
+		locs[4] = rlGetLocationUniform (shader_id, "lrgTranslucency");
+		locs[5] = rlGetLocationUniform (shader_id, "lrgLayers");
+		locs[6] = rlGetLocationUniform (shader_id, "lrgWetTake");
 	}
 	rlEnableShader (shader_id);
 	set_uniform_checked (locs[0], params, RL_SHADER_UNIFORM_VEC4);
 	set_uniform_checked (locs[1], &flags, RL_SHADER_UNIFORM_INT);
 	set_uniform_checked (locs[2], none, RL_SHADER_UNIFORM_VEC4);
 	set_uniform_checked (locs[3], &cutoff, RL_SHADER_UNIFORM_FLOAT);
+	set_uniform_checked (locs[4], none, RL_SHADER_UNIFORM_VEC4);
+	set_uniform_checked (locs[5], &flags, RL_SHADER_UNIFORM_INT);
+	set_uniform_checked (locs[6], take, RL_SHADER_UNIFORM_VEC4);
 
 	/* Empty the material units (not 0, which every draw rebinds): the
 	 * lit shader always samples emissionMap, and an empty unit reads
@@ -2939,7 +3625,7 @@ build_root (LrgMaterial *self)
 	/* Values (render state ones grouped), in table order. */
 	for (i = 0; i < N_PARAMS; i++)
 	{
-		if ((self->set & (1u << i)) == 0)
+		if ((self->set & PARAM_BIT (i)) == 0)
 			continue;
 		if (param_info[i].in_state)
 			write_param (self, state, (ParamId) i);
@@ -2960,7 +3646,7 @@ build_root (LrgMaterial *self)
 		yaml_mapping_set_mapping_member (map, "textures", textures);
 	if (yaml_mapping_get_size (state) > 0)
 		yaml_mapping_set_mapping_member (map, "render_state", state);
-	if (self->set & (1u << P_RENDER_QUEUE))
+	if (self->set & PARAM_BIT (P_RENDER_QUEUE))
 		write_param (self, map, P_RENDER_QUEUE);
 
 	names = sorted_own_uniforms (self);

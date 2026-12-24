@@ -35,6 +35,14 @@
 #include "../world3d/components/lrg-reflection-probe-component.h"
 #include "../world3d/components/lrg-lod-component.h"
 #include "../lighting/lrg-environment.h"
+#include "../lighting/lrg-backdrop.h"
+#include "../core/lrg-asset-cache.h"
+#include "lrg-level-prepare-private.h"
+#include "../groom/lrg-groom-component.h"
+#include "../person/lrg-person-component.h"
+#include "../landscape/lrg-landscape-component.h"
+#include "../modelling/lrg-mesh-recipe.h"
+#include "../world3d/components/lrg-sculpt-component.h"
 #include "../lighting/lrg-probe-grid.h"
 #include "../postprocess/lrg-post-stack.h"
 #include "../pathfinding/lrg-nav-bake.h"
@@ -46,6 +54,7 @@
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
+#include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-water-component.h"
 #include "../voxel/lrg-voxel-components.h"
 #include "../lrg-enums.h"
@@ -223,8 +232,11 @@ set_property_converted (GObject      *obj,
 	return ok;
 }
 
+/* Sets what @desc of @node says; a name that @obj does not have is a mistake
+ * in the level and warned about. */
 static void
 apply_component_props (GObject          *obj,
+                       LrgNode          *node,
                        LrgComponentDesc *desc)
 {
 	GObjectClass *klass = G_OBJECT_GET_CLASS (obj);
@@ -242,7 +254,11 @@ apply_component_props (GObject          *obj,
 
 		pspec = g_object_class_find_property (klass, name);
 		if (pspec == NULL)
+		{
+			g_warning ("level: node '%s': component '%s' has no property '%s'", lrg_node_get_name (node),
+			           lrg_component_desc_get_type_name (desc), name);
 			continue;
+		}
 
 		set_property_converted (obj, pspec, src);
 	}
@@ -284,7 +300,7 @@ instantiate_node (LrgNode     *node,
 
 		if (LRG_IS_COMPONENT (comp))
 		{
-			apply_component_props (comp, desc);
+			apply_component_props (comp, node, desc);
 			lrg_game_object_add_component (object, LRG_COMPONENT (comp));
 		}
 		g_object_unref (comp);
@@ -408,6 +424,33 @@ typedef struct
 	gfloat       probe_spacing;  /* the level's probe_spacing (0 = unset) */
 } Instantiate3D;
 
+static gchar *
+resolve_asset_ref (LrgAssetManager *manager,
+                   const gchar     *base_dir,
+                   const gchar     *ref);
+
+/* Makes the files a component names absolute, so that it can load them
+ * wherever the game runs.  A name that is no file stays as it is: a
+ * cutscene may be a registered one. */
+static void
+resolve_component_files (Instantiate3D *ctx,
+                         GObject       *comp)
+{
+	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "sculpt-path" : LRG_IS_GROOM_COMPONENT (comp) ? "groom-path" :
+	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" :
+	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape-path" :
+	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" : NULL;
+	g_autofree gchar *ref = NULL;
+	g_autofree gchar *path = NULL;
+
+	if (property == NULL)
+		return;
+	g_object_get (comp, property, &ref, NULL);
+	path = ref != NULL ? resolve_asset_ref (ctx->assets, ctx->base_dir, ref) : NULL;
+	if (path != NULL)
+		g_object_set (comp, property, path, NULL);
+}
+
 /*
  * create_registry_components:
  *
@@ -440,7 +483,8 @@ create_registry_components (Instantiate3D *ctx,
 		if (comp == NULL || !LRG_IS_COMPONENT (comp))
 			continue;
 
-		apply_component_props (comp, desc);
+		apply_component_props (comp, node, desc);
+		resolve_component_files (ctx, comp);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (comp));
 	}
 }
@@ -990,11 +1034,23 @@ default_sprite (GObject *comp)
  */
 static LrgMaterial *
 resolve_material_ref (const gchar     *ref,
-                      LrgAssetManager *manager)
+                      LrgAssetManager *manager,
+                      const gchar     *base_dir)
 {
-	g_autoptr(GError) error = NULL;
-	LrgMaterial      *material = NULL;
+	g_autoptr(GError)  error = NULL;
+	g_autofree gchar  *path = NULL;
+	LrgMaterial       *material = NULL;
 
+	/* next to the level, as other references */
+	if (base_dir != NULL && !g_str_has_prefix (ref, LRG_ASSET_GUID_PREFIX) && !g_path_is_absolute (ref))
+	{
+		g_autofree gchar *beside = g_build_filename (base_dir, ref, NULL);
+
+		/* absolute: the manager looks up relative names elsewhere */
+		path = g_canonicalize_filename (beside, NULL);
+		if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
+			ref = path;
+	}
 	if (manager != NULL)
 	{
 		LrgMaterial *cached = lrg_asset_manager_load_material (manager, ref, &error);
@@ -1014,7 +1070,8 @@ resolve_material_ref (const gchar     *ref,
 static void
 apply_material_ref (LrgNodeVisual   *visual,
                     GObject         *comp,
-                    LrgAssetManager *manager)
+                    LrgAssetManager *manager,
+                    const gchar     *base_dir)
 {
 	const gchar            *ref = lrg_node_visual_get_material_ref (visual);
 	GParamSpec             *pspec;
@@ -1025,9 +1082,23 @@ apply_material_ref (LrgNodeVisual   *visual,
 	pspec = component_property (G_OBJECT_GET_CLASS (comp), "material");
 	if (pspec == NULL || !g_type_is_a (LRG_TYPE_MATERIAL, G_PARAM_SPEC_VALUE_TYPE (pspec)))
 		return;
-	material = resolve_material_ref (ref, manager);
+	material = resolve_material_ref (ref, manager, base_dir);
 	if (material != NULL)
 		g_object_set (comp, "material", material, NULL);
+}
+
+/* The file @ref names in the project (the folder with the project.ryaml)
+ * that @base_dir is in: levels usually are in a folder of it, and what they
+ * name is relative to the project. */
+static gchar *
+find_in_project (const gchar *base_dir,
+                 const gchar *ref)
+{
+	g_autofree gchar *manifest = base_dir != NULL ? lrg_physics_settings_find_project (base_dir) : NULL;
+	g_autofree gchar *root = manifest != NULL ? g_path_get_dirname (manifest) : NULL;
+	g_autofree gchar *path = root != NULL ? g_build_filename (root, ref, NULL) : NULL;
+
+	return path != NULL && g_file_test (path, G_FILE_TEST_EXISTS) ? g_canonicalize_filename (path, NULL) : NULL;
 }
 
 /*
@@ -1035,8 +1106,8 @@ apply_material_ref (LrgNodeVisual   *visual,
  *
  * The existing file an authored reference names: `guid:` through the
  * manager's GUID index; an absolute path as is; a relative one tried
- * against @base_dir, the manager's search paths, its project root and
- * finally the working directory.
+ * against @base_dir, the manager's search paths, its project root, the
+ * project @base_dir is in and finally the working directory.
  *
  * Returns: (transfer full) (nullable): the canonical path, or NULL
  */
@@ -1090,7 +1161,12 @@ resolve_asset_ref (LrgAssetManager *manager,
 		}
 	}
 
-	/* 3. the working directory */
+	/* 3. the project the level is in, for a manager that has none */
+	path = find_in_project (base_dir, ref);
+	if (path != NULL)
+		return path;
+
+	/* 4. the working directory */
 	if (g_file_test (ref, G_FILE_TEST_EXISTS))
 		return g_canonicalize_filename (ref, NULL);
 	return NULL;
@@ -1157,6 +1233,36 @@ resolve_decal_paths (GObject         *comp,
 	}
 }
 
+/*
+ * make_mesh:
+ *
+ * A mesh asset that is not a model but a file that says how a mesh is made
+ * (LrgMeshRecipe): it is made here, so that the path tracer, colliders and
+ * servers without a window have it too.
+ */
+static void
+make_mesh (LrgNodeVisual   *visual,
+           GObject         *comp,
+           LrgAssetManager *manager,
+           const gchar     *base_dir)
+{
+	const gchar            *asset = lrg_node_visual_get_asset (visual);
+	g_autofree gchar       *path = NULL;
+	g_autoptr(LrgMeshData)  mesh = NULL;
+	g_autoptr(GError)       error = NULL;
+
+	if (!LRG_IS_MESH_RENDERER_COMPONENT (comp) || !lrg_mesh_recipe_is_mesh_file (asset))
+		return;
+	path = resolve_asset_ref (manager, base_dir, asset);
+	if (path != NULL)
+		mesh = lrg_mesh_recipe_load_mesh (path, &error);
+	if (mesh != NULL)
+		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (comp), mesh);
+	else
+		g_warning ("lrg_level_instantiate_3d: mesh '%s' was not made: %s", asset,
+		           error != NULL ? error->message : "not found");
+}
+
 static LrgComponent *
 create_visual_component (LrgNodeVisual   *visual,
                          LrgAssetManager *manager,
@@ -1204,9 +1310,11 @@ create_visual_component (LrgNodeVisual   *visual,
 		default_sprite (comp);
 	apply_explicit_rows (visual, comp);
 	apply_params (visual, comp);
-	apply_material_ref (visual, comp, manager);
+	apply_material_ref (visual, comp, manager, base_dir);
 	if (kind == LRG_NODE_VISUAL_TILEMAP)
 		configure_tilemap (visual, comp);
+	else if (kind == LRG_NODE_VISUAL_MESH_ASSET)
+		make_mesh (visual, comp, manager, base_dir);
 	else if (kind == LRG_NODE_VISUAL_DECAL)
 		resolve_decal_paths (comp, manager, base_dir);
 	else if (kind == LRG_NODE_VISUAL_TERRAIN || kind == LRG_NODE_VISUAL_WATER ||
@@ -1821,6 +1929,41 @@ apply_level_look (Instantiate3D *ctx,
 }
 
 /*
+ * apply_backdrop_light:
+ *
+ * A sky painted from a .backdrop.yaml can name the light that is its sun:
+ * that one gets the direction and colour.  Done once the nodes exist.
+ */
+static void
+apply_backdrop_light (Instantiate3D *ctx,
+                      LrgLevel      *level)
+{
+	LrgEnvironment         *src = lrg_level_get_environment (level);
+	g_autoptr(LrgBackdrop)  backdrop = NULL;
+	g_autofree gchar       *path = NULL;
+	g_autofree gchar       *name = NULL;
+	LrgEntity3D            *entity;
+	LrgComponent           *light;
+
+	if (src == NULL || lrg_environment_get_sky_path (src) == NULL ||
+	    !g_str_has_suffix (lrg_environment_get_sky_path (src), ".backdrop.yaml"))
+		return;
+	path = resolve_asset_ref (ctx->assets, ctx->base_dir, lrg_environment_get_sky_path (src));
+	backdrop = path != NULL ? lrg_backdrop_new_from_file (path, NULL) : NULL;
+	if (backdrop == NULL)
+		return;
+	g_object_get (backdrop, "light", &name, NULL);
+	if (name == NULL || *name == '\0')
+		return;
+	entity = lrg_world3d_find_by_name (ctx->world, name);
+	light = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_LIGHT_COMPONENT) : NULL;
+	if (light != NULL)
+		lrg_backdrop_apply_to_light (backdrop, LRG_LIGHT_COMPONENT (light));
+	else
+		g_warning ("lrg_level_instantiate_3d: the backdrop's light '%s' is not a light of the level", name);
+}
+
+/*
  * apply_level_lighting:
  *
  * The level's `lighting:` block (0.9.0 M3): its lightmap becomes the
@@ -2046,24 +2189,32 @@ lrg_level_instantiate_3d (LrgLevel    *level,
 	return lrg_level_instantiate_3d_with_base_dir (level, world, engine, NULL, error);
 }
 
-gboolean
-lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
-                                        LrgWorld3D   *world,
-                                        LrgEngine    *engine,
-                                        const gchar  *base_dir,
-                                        GError      **error)
+static gboolean
+instantiate_level (LrgLevel              *level,
+                   LrgWorld3D            *world,
+                   LrgEngine             *engine,
+                   const gchar           *base_dir,
+                   LrgLevelProgressFunc   func,
+                   gpointer               user_data,
+                   GError               **error)
 {
+	LrgAssetCache *cache = lrg_asset_cache_get_default ();
 	Instantiate3D  ctx;
 	LrgEntity3D   *world_root;
-
-	g_return_val_if_fail (LRG_IS_LEVEL (level), FALSE);
-	g_return_val_if_fail (LRG_IS_WORLD3D (world), FALSE);
-	g_return_val_if_fail (engine == NULL || LRG_IS_ENGINE (engine), FALSE);
-	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 
 	instantiate_3d_init (&ctx, world, engine);
 	ctx.base_dir = base_dir;
 	world_root = lrg_world3d_get_root (world);
+
+	/* what takes time, on all processors; the nodes then find it made */
+	lrg_asset_cache_hold (cache);
+	if (!_lrg_level_prepare (level, ctx.assets, base_dir, resolve_asset_ref, func, user_data))
+	{
+		lrg_asset_cache_release (cache);
+		g_hash_table_unref (ctx.used_guids);
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Loading the level was cancelled");
+		return FALSE;
+	}
 
 	/* probe-volume nodes stand in for baked grids until the first bake */
 	{
@@ -2085,9 +2236,11 @@ lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
 	/* The level's implicit root is not an entity: its children are the
 	 * world's top-level entities. */
 	instantiate_children_3d (&ctx, lrg_level_get_root (level), world_root, 0);
+	apply_backdrop_light (&ctx, level);
 
 	/* navigation last: a bake on load needs the geometry */
 	apply_level_navigation (&ctx, level);
+	lrg_asset_cache_release (cache);
 
 	/* a named mixer replaces the manager's; a missing name does not */
 	if (!apply_level_mixer (&ctx, level, error))
@@ -2098,6 +2251,21 @@ lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
 
 	g_hash_table_unref (ctx.used_guids);
 	return TRUE;
+}
+
+gboolean
+lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
+                                        LrgWorld3D   *world,
+                                        LrgEngine    *engine,
+                                        const gchar  *base_dir,
+                                        GError      **error)
+{
+	g_return_val_if_fail (LRG_IS_LEVEL (level), FALSE);
+	g_return_val_if_fail (LRG_IS_WORLD3D (world), FALSE);
+	g_return_val_if_fail (engine == NULL || LRG_IS_ENGINE (engine), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	return instantiate_level (level, world, engine, base_dir, NULL, NULL, error);
 }
 
 /*
@@ -2145,6 +2313,16 @@ lrg_level_load_world3d (const gchar  *path,
                         LrgWorld3D   *world,
                         GError      **error)
 {
+	return lrg_level_load_world3d_with_progress (path, world, NULL, NULL, error);
+}
+
+LrgLevel *
+lrg_level_load_world3d_with_progress (const gchar           *path,
+                                      LrgWorld3D            *world,
+                                      LrgLevelProgressFunc   func,
+                                      gpointer               user_data,
+                                      GError               **error)
+{
 	g_autoptr(LrgLevelSerializer) serializer = NULL;
 	g_autoptr(LrgLevel)           level = NULL;
 	g_autofree gchar             *dir = NULL;
@@ -2158,7 +2336,7 @@ lrg_level_load_world3d (const gchar  *path,
 	if (level == NULL)
 		return NULL;
 	dir = g_path_get_dirname (path);
-	if (!lrg_level_instantiate_3d_with_base_dir (level, world, NULL, dir, error))
+	if (!instantiate_level (level, world, NULL, dir, func, user_data, error))
 		return NULL;
 	return g_steal_pointer (&level);
 }
