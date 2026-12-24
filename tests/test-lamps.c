@@ -478,6 +478,23 @@ gpu_init (void)
 	return IsWindowReady ();
 }
 
+static void
+test_streaks_and_switch (void)
+{
+	g_autoptr(LrgBloom)         bloom = lrg_bloom_new ();
+	g_autoptr(LrgLampComponent) lamp = lrg_lamp_component_new ();
+
+	g_assert_cmpfloat (lrg_bloom_get_streaks (bloom), ==, 0.0f);
+	lrg_bloom_set_streaks (bloom, 0.4f);
+	g_assert_cmpfloat (lrg_bloom_get_streaks (bloom), ==, 0.4f);
+	lrg_bloom_set_streaks (bloom, -1.0f);
+	g_assert_cmpfloat (lrg_bloom_get_streaks (bloom), ==, 0.0f);
+	lrg_lamp_component_set_on (lamp, FALSE);
+	g_assert_false (lrg_lamp_component_get_on (lamp));
+	lrg_lamp_component_set_on (lamp, TRUE);
+	g_assert_true (lrg_lamp_component_get_on (lamp));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -491,6 +508,7 @@ main (int   argc,
 	g_test_add_func ("/lamps/base", test_base);
 	g_test_add_func ("/lamps/base-hostile", test_base_hostile);
 	g_test_add_func ("/lamps/streaks", test_streaks);
+	g_test_add_func ("/lamps/streaks-and-switch", test_streaks_and_switch);
 	gpu_ready = gpu_init ();
 	result = g_test_run ();
 	if (gpu_ready)

@@ -1156,6 +1156,53 @@ test_mirror (void)
 	stage_end (&s);
 }
 
+/* What a program can ask about people and their files. */
+static void
+test_looking_in (void)
+{
+	gchar                 *dir = write_doll ();
+	g_autofree gchar      *path = g_build_filename (dir, "doll.person.yaml", NULL);
+	g_autofree gchar      *bones = g_build_filename (dir, "doll.rig.yaml", NULL);
+	g_autofree gchar      *moves = g_build_filename (dir, "doll.motion.yaml", NULL);
+	g_autoptr(GError)      error = NULL;
+	g_autoptr(LrgPerson)   person = lrg_person_new_from_file (path, &error);
+	g_autoptr(LrgRig)      rig = lrg_rig_new_from_file (bones, &error);
+	g_autoptr(GPtrArray)   clips = lrg_motion_load_clips (moves, &error);
+	g_autoptr(GEnumClass)  faces = (GEnumClass *) g_type_class_ref (lrg_person_expression_get_type ());
+	g_autoptr(LrgGroomLayer) layer = NULL;
+	g_autoptr(LrgGroomShape) area = NULL;
+
+	g_assert_no_error (error);
+	g_assert_cmpstr (lrg_rig_get_name (rig), ==, "doll");
+	g_assert_cmpuint (lrg_rig_get_n_bones (rig), ==, lrg_rig_get_n_bones (lrg_person_get_rig (person)));
+	g_assert_true (lrg_motion_is_motion_file (moves));
+	g_assert_false (lrg_motion_is_motion_file (path));
+	g_assert_nonnull (clips);
+	g_assert_cmpuint (clips->len, >=, 2);
+	g_assert_true (g_str_has_suffix (lrg_person_get_motion_path (person), "doll.ranim"));
+	g_assert_nonnull (lrg_person_get_part_name (person, 0));
+	g_assert_null (lrg_person_get_part_name (person, 99));
+	g_assert_nonnull (g_enum_get_value_by_nick (faces, "smile"));
+	g_assert_true (lrg_person_build (person, &error));
+	g_assert_true (LRG_IS_MATERIAL (lrg_person_get_part_material (person, 0)));
+	g_assert_null (lrg_person_get_part_material (person, 99));
+	if (gpu_ready)
+	{
+		g_autoptr(GArray)   parts = NULL;
+		g_autoptr(GrlModel) model = lrg_person_create_model (person, 0, &parts, &error);
+
+		g_assert_no_error (error);
+		g_assert_nonnull (model);
+		g_assert_cmpuint (parts->len, ==, 3);
+	}
+	remove_doll (dir);
+
+	layer = (LrgGroomLayer *) g_object_new (LRG_TYPE_GROOM_LAYER, NULL);
+	area = (LrgGroomShape *) g_object_new (LRG_TYPE_GROOM_SHAPE, NULL);
+	lrg_groom_layer_add_area (layer, area);
+	g_assert_cmpuint (G_OBJECT (area)->ref_count, ==, 2);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1186,6 +1233,7 @@ main (int   argc,
 	g_test_add_func ("/person/cache", test_cache);
 	g_test_add_func ("/person/drawing", test_drawing);
 	g_test_add_func ("/person/mirror", test_mirror);
+	g_test_add_func ("/person/looking-in", test_looking_in);
 
 	result = g_test_run ();
 	if (gpu_ready)

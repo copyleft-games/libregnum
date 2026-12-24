@@ -875,6 +875,91 @@ test_mirror (Fixture       *f,
 	lrg_world3d_renderer_release (renderer);
 }
 
+/* A land put together by a program, and a tree in its file. */
+static void
+test_made (Fixture       *f,
+           gconstpointer  data)
+{
+	g_autofree gchar             *path = g_build_filename (f->dir, "made.landscape.yaml", NULL);
+	g_autofree gchar             *oak = g_build_filename (f->dir, "oak.tree.yaml", NULL);
+	g_autofree gchar             *copy = g_build_filename (f->dir, "copy.tree.yaml", NULL);
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgLandscape)       land = lrg_landscape_new (), back = NULL;
+	g_autoptr(LrgLandscapeGround) ground = (LrgLandscapeGround *) g_object_new (LRG_TYPE_LANDSCAPE_GROUND, "size", 2.5f, NULL);
+	g_autoptr(LrgLandscapeLine)   road = (LrgLandscapeLine *) g_object_new (LRG_TYPE_LANDSCAPE_LINE, "points", "-50 0, 50 0", NULL);
+	g_autoptr(LrgLandscapePlant)  plant = (LrgLandscapePlant *) g_object_new (LRG_TYPE_LANDSCAPE_PLANT, "tree", "oak.tree.yaml", NULL);
+	g_autoptr(LrgTree)            tree = lrg_tree_new_from_file (oak, &error), again = NULL;
+	g_autoptr(LrgLandscapeComponent) component = NULL;
+	gfloat                        size = 0.0f;
+	g_autofree gchar             *points = NULL, *name = NULL;
+
+	g_assert_no_error (error);
+	g_assert_true (lrg_tree_save_to_file (tree, copy, &error));
+	again = lrg_tree_new_from_file (copy, &error);
+	g_assert_no_error (error);
+	{
+		g_autoptr(LrgMeshData) a = lrg_tree_build (tree, 0, 2), b = lrg_tree_build (again, 0, 2);
+
+		g_assert_cmpuint (lrg_mesh_data_get_n_triangles (a), ==, lrg_mesh_data_get_n_triangles (b));
+	}
+	lrg_landscape_add_ground (land, ground);
+	lrg_landscape_add_line (land, road);
+	lrg_landscape_add_plant (land, plant);
+	g_assert_true (lrg_landscape_save_to_file (land, path, &error));
+	g_assert_no_error (error);
+	back = lrg_landscape_new_from_file (path, &error);
+	g_assert_no_error (error);
+	{
+		g_autoptr(GListModel) grounds = NULL, lines = NULL, plants = NULL;
+		g_autoptr(GObject)    one = NULL, two = NULL, three = NULL;
+
+		g_object_get (back, "grounds", &grounds, "lines", &lines, "plants", &plants, NULL);
+		g_assert_cmpuint (g_list_model_get_n_items (grounds), ==, 1);
+		g_assert_cmpuint (g_list_model_get_n_items (lines), ==, 1);
+		g_assert_cmpuint (g_list_model_get_n_items (plants), ==, 1);
+		one = (GObject *) g_list_model_get_item (grounds, 0);
+		two = (GObject *) g_list_model_get_item (lines, 0);
+		three = (GObject *) g_list_model_get_item (plants, 0);
+		g_object_get (one, "size", &size, NULL);
+		g_object_get (two, "points", &points, NULL);
+		g_object_get (three, "tree", &name, NULL);
+	}
+	g_assert_cmpfloat (size, ==, 2.5f);
+	g_assert_cmpstr (points, ==, "-50 0, 50 0");
+	g_assert_cmpstr (name, ==, "oak.tree.yaml");
+	component = lrg_landscape_component_new (path);
+	g_assert_true (LRG_IS_LANDSCAPE_COMPONENT (component));
+}
+
+static void
+count_progress (gfloat       fraction,
+                const gchar *what,
+                gpointer     user_data)
+{
+	gfloat *last = (gfloat *) user_data;
+
+	g_assert_cmpfloat (fraction, >=, *last);
+	g_assert_cmpfloat (fraction, <=, 1.0f);
+	*last = fraction;
+}
+
+/* It tells how far it is, and that it is done. */
+static void
+test_progress (Fixture       *f,
+               gconstpointer  data)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgLevel)   level = NULL;
+	gfloat                last = 0.0f;
+
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	level = lrg_level_load_world3d_with_progress (f->level, world, count_progress, &last, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (level);
+	g_assert_cmpfloat (last, ==, 1.0f);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -907,6 +992,8 @@ main (int   argc,
 	g_test_add ("/landscape/gpu/mirror", Fixture, NULL, set_up, test_mirror, tear_down);
 	g_test_add ("/landscape/gpu/draw", Fixture, NULL, set_up, test_draw, tear_down);
 	g_test_add ("/landscape/trace", Fixture, NULL, set_up, test_trace, tear_down);
+	g_test_add ("/landscape/made", Fixture, NULL, set_up, test_made, tear_down);
+	g_test_add ("/landscape/progress", Fixture, NULL, set_up, test_progress, tear_down);
 	result = g_test_run ();
 	lrg_asset_cache_trim (lrg_asset_cache_get_default (), 0);
 	return result;

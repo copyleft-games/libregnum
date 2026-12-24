@@ -1008,6 +1008,18 @@ test_gpu_volumetric_fog (void)
 	rlUnloadFramebuffer (fbo);	/* frees the attached depth texture too */
 }
 
+static void
+test_fog_sky (void)
+{
+	g_autoptr(LrgEnvironment) env = lrg_environment_new ();
+
+	g_assert_cmpfloat (lrg_environment_get_fog_sky (env), ==, 0.0f);
+	lrg_environment_set_fog_sky (env, 0.75f);
+	g_assert_cmpfloat (lrg_environment_get_fog_sky (env), ==, 0.75f);
+	lrg_environment_set_fog_sky (env, 7.0f);
+	g_assert_cmpfloat (lrg_environment_get_fog_sky (env), <=, 1.0f);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1036,6 +1048,7 @@ main (int   argc,
 	g_test_add_func ("/environment/gpu/sky-dome-and-draw", test_gpu_sky_dome_and_draw);
 	g_test_add_func ("/environment/gpu/lit-hook", test_gpu_lit_hook);
 	g_test_add_func ("/volumetric-fog/gpu/composite", test_gpu_volumetric_fog);
+	g_test_add_func ("/environment/fog-sky", test_fog_sky);
 
 	result = g_test_run ();
 	g_clear_object (&test_window);
