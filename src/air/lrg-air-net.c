@@ -98,6 +98,7 @@ struct _LrgAirNet
 
 	GQueue      events;                /* Event: to be sent, or to be played */
 	GHashTable *known;                 /* host: "component property" -> gfloat*, as last told */
+	guint        round;         /* of looks at them */
 	gdouble     weather[6];            /* as last told */
 	gboolean    told_weather;
 
@@ -463,6 +464,22 @@ read_switch (LrgComponent *component,
 	return switches[which].is_float ? f : (gfloat) b;
 }
 
+/* What a switch stood at when it was looked at last. */
+typedef struct
+{
+	gfloat value;
+	guint  round;
+} Known;
+
+static gboolean
+is_gone (gpointer key,
+         gpointer value,
+         gpointer user_data)
+{
+	(void) key;
+	return ((const Known *) value)->round != GPOINTER_TO_UINT (user_data);
+}
+
 /* The weather as it is; FALSE when there is none. */
 static gboolean
 read_weather (LrgAirNet *self,
@@ -500,6 +517,7 @@ lrg_air_net_take_events (LrgAirNet *self)
 	if (self->world == NULL)
 		return NULL;
 	now = lrg_world3d_get_fixed_time (self->world);
+	self->round++;
 	for (s = 0; s < G_N_ELEMENTS (switches); s++)
 	{
 		g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (self->world, switches[s].type ());
@@ -509,9 +527,11 @@ lrg_air_net_take_events (LrgAirNet *self)
 			LrgComponent     *c = g_ptr_array_index (all, i);
 			const gfloat      v = read_switch (c, s);
 			g_autofree gchar *key = g_strdup_printf ("%p %u", (gpointer) c, s);
-			gfloat           *last = g_hash_table_lookup (self->known, key);
+			Known            *last = g_hash_table_lookup (self->known, key);
 
-			if (last != NULL && *last == v)
+			if (last != NULL)
+				last->round = self->round;
+			if (last != NULL && last->value == v)
 				continue;
 			/* what a level begins with is known to all */
 			if (last != NULL)
@@ -520,15 +540,23 @@ lrg_air_net_take_events (LrgAirNet *self)
 
 				set->which = s;
 				set->value = v;
-				*last = v;
+				last->value = v;
 			}
 			else
-				g_hash_table_insert (self->known, g_steal_pointer (&key), g_memdup2 (&v, sizeof v));
+			{
+				last = g_new (Known, 1);
+				last->value = v;
+				last->round = self->round;
+				g_hash_table_insert (self->known, g_steal_pointer (&key), last);
+			}
 		}
 	}
+	/* what a level spawned and took away again */
+	(void) g_hash_table_foreach_remove (self->known, is_gone, GUINT_TO_POINTER (self->round));
 	if (read_weather (self, weather))
 	{
-		if (self->told_weather && memcmp (self->weather, weather, sizeof self->weather) != 0)
+		/* the gusts drift by themselves on every machine: that is no news */
+		if (self->told_weather && memcmp (self->weather, weather, 6u * sizeof *weather) != 0)
 			memcpy (event_new (self, EVENT_WEATHER, NULL, now)->weather, weather, sizeof weather);
 		memcpy (self->weather, weather, sizeof self->weather);
 		self->told_weather = TRUE;

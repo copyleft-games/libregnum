@@ -1113,6 +1113,33 @@ test_jitter (void)
 
 /* Anything may come over a wire.  Every message that is cut short is refused, and
  * thousands with a byte changed do no harm. */
+/* Nothing happens in a steady wind, and nothing is sent. */
+static void
+test_silence (void)
+{
+	g_autoptr(LrgWorld3D) host = make_level ("quality: low, smoke: false, wind-speed: 9", shared_level);
+	g_autoptr(LrgAirNet)  from = lrg_air_net_new (host, TRUE);
+	guint                 i;
+
+	(void) flow_of (host);
+	for (i = 0; i < 60; i++)
+	{
+		g_autoptr(GBytes) message = NULL;
+
+		run (host, 1);
+		message = lrg_air_net_take_events (from);
+		if (i > 0)
+			g_assert_null (message);
+	}
+	g_object_set (lrg_air_component_find (host), "wind-speed", 12.0f, NULL);
+	run (host, 1);
+	{
+		g_autoptr(GBytes) message = lrg_air_net_take_events (from);
+
+		g_assert_nonnull (message);
+	}
+}
+
 static void
 test_hostile (void)
 {
@@ -1334,6 +1361,7 @@ main (int   argc,
 	g_test_add_func ("/air-tools/saved-otherwise", test_saved_otherwise);
 	g_test_add_func ("/air-tools/two-worlds", test_two_worlds);
 	g_test_add_func ("/air-tools/jitter", test_jitter);
+	g_test_add_func ("/air-tools/silence", test_silence);
 	g_test_add_func ("/air-tools/hostile", test_hostile);
 	return g_test_run ();
 }
