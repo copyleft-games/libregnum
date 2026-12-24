@@ -1302,7 +1302,10 @@ _lrg_tree_load_model (const gchar  *path,
                       GError      **error)
 {
 	LrgAssetCache          *cache = lrg_asset_cache_get_default ();
-	g_autoptr(LrgTree)      tree = lrg_tree_new_from_file (path, error);
+	g_autofree gchar       *contents = NULL;
+	gsize                   length = 0;
+	g_autoptr(LrgTree)      tree = g_file_get_contents (path, &contents, &length, error)
+		? load_text (contents, (gssize) length, path, error) : NULL;
 	g_autoptr(LrgAssetKey)  key = lrg_asset_key_new ("tree", TREE_VERSION);
 	g_autoptr(GBytes)       bytes = NULL;
 	g_autoptr(GBytes)       made = NULL;
@@ -1328,8 +1331,9 @@ _lrg_tree_load_model (const gchar  *path,
 	model->glow[0] = 0.92f;
 	model->glow[1] = 1.0f;
 	model->glow[2] = 0.48f;
-	if (lrg_asset_key_add_file (key, path))
-		bytes = lrg_asset_cache_load (cache, key);
+	/* the bytes that were parsed, whatever the file says by now */
+	lrg_asset_key_add_data (key, contents, length);
+	bytes = lrg_asset_cache_load (cache, key);
 	model->name = lrg_asset_key_to_string (key);
 	if (bytes != NULL && _lrg_tree_model_from_bytes (model, bytes))
 		return model;

@@ -148,7 +148,8 @@ All of it takes part in the depth prepass, ambient occlusion, soft shadows, refl
 | =lrg_landscape_component_new (path)= | From code |
 | =lrg_landscape_new_from_file()=, =lrg_landscape_new_from_data()=, =lrg_landscape_save_to_file()= | The document |
 | =lrg_landscape_add_ground()=, =lrg_landscape_add_line()=, =lrg_landscape_add_plant()= | A document from code |
-| =lrg_landscape_make_heights()= | The heights alone, for instance for a collision shape |
+| =lrg_landscape_make_heights()= | The heights alone, all of the land |
+| =lrg_landscape_make_middle_heights()= | The finer heights of the middle, as they are drawn there: every 25 cm, some 256 units across |
 | =lrg_tree_new()=, =lrg_tree_new_from_file()=, =lrg_tree_new_from_data()=, =lrg_tree_save_to_file()= | A tree's settings |
 | =lrg_tree_get_n_variants()=, =lrg_tree_build()=, =lrg_tree_bake_texture()= | The tree |
 
@@ -164,7 +165,7 @@ The ground is lit by a smaller program where no lamp and no decal reaches a squa
 :CUSTOM_ID: limits
 :END:
 - One height at a place: no overhangs, tunnels or bridges.
-- There is no collision with the land by itself; ask =lrg_landscape_component_height_at()=, or make a shape from =lrg_landscape_make_heights()=.
+- There is no collision with the land by itself; ask =lrg_landscape_component_height_at()=, or make a shape from =lrg_landscape_make_middle_heights()= for the middle and one from =lrg_landscape_make_heights()= for the rest. The two differ by some tenths of a unit at ditches and edges, so a shape of the coarse heights alone does not fit the middle.
 - Swaying leaves and grass have no velocity for temporal antialiasing; with a strong wind they blur a little.
 - At most 32 individuals over all trees and stones; plants beyond that are left out with a warning. Drivers with only 16 texture units do not draw landscapes.
 - A line is at most 200000 units long, a yard has at most 256 corners, and there are at most 512 fields along a side of the land; a file that asks for more is refused.

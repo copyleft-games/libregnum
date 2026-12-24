@@ -9,11 +9,14 @@
  * keep off them, the asset cache behind it, and what the component draws.
  */
 
+#include <fcntl.h>
 #include <math.h>
 #include <raylib.h>
 #include <rlgl.h>
 #include <glib/gstdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <libregnum.h>
 
 static const gchar small_land[] =
@@ -424,7 +427,7 @@ test_component (Fixture       *f,
 	}
 	/* and a lie in the cache does not matter */
 	{
-		g_autoptr(LrgAssetKey)  key = lrg_asset_key_new ("landscape", 4);
+		g_autoptr(LrgAssetKey)  key = lrg_asset_key_new ("landscape", 5);
 		g_autoptr(GBytes)       bytes = NULL;
 		g_autoptr(GBytes)       lie = NULL;
 		g_autoptr(LrgWorld3D)   again = NULL;
@@ -450,6 +453,138 @@ test_component (Fixture       *f,
 		}
 		g_assert_true (lrg_asset_cache_store (cache, key, bytes));
 	}
+}
+
+/* The finer heights of the middle are those that are drawn. */
+static void
+test_middle_heights (Fixture       *f,
+                     gconstpointer  data)
+{
+	g_autoptr(GError)                error = NULL;
+	g_autoptr(LrgLandscape)          land = lrg_landscape_new_from_file (f->land, &error);
+	g_autoptr(LrgLandscapeComponent) component = lrg_landscape_component_new (f->land);
+	g_autofree gfloat               *h = NULL;
+	guint                            n = 0, ix, iz;
+	gfloat                           spacing = 0.0f, half;
+
+	g_assert_no_error (error);
+	h = lrg_landscape_make_middle_heights (land, &n, &spacing);
+	g_assert_cmpfloat (spacing, ==, 0.25f);
+	half = 0.5f * spacing * (gfloat) (n - 1);
+	for (iz = 66; iz < n - 66; iz += 7)
+		for (ix = 66; ix < n - 66; ix += 7)
+		{
+			gfloat y = 0.0f;
+
+			g_assert_true (lrg_landscape_component_height_at (component, (gfloat) ix * spacing - half, (gfloat) iz * spacing - half, &y));
+			g_assert_cmpfloat_with_epsilon (h[(gsize) iz * n + ix], y, 0.001f);
+		}
+}
+
+typedef struct
+{
+	gchar       *path;
+	const gchar *first;    /* what the first who opens @path reads */
+	const gchar *then;     /* what is there afterwards */
+} Feed;
+
+static gpointer
+feed_thread (gpointer data)
+{
+	const Feed       *feed = (const Feed *) data;
+	g_autofree gchar *other = g_strconcat (feed->path, ".other", NULL);
+	const gint        fd = open (feed->path, O_WRONLY | O_CLOEXEC);
+
+	/* the reader has it open and gets nothing before the other is there */
+	g_assert_cmpint (fd, >=, 0);
+	g_assert_true (g_file_set_contents (other, feed->then, -1, NULL));
+	g_assert_cmpint (g_rename (other, feed->path), ==, 0);
+	g_assert_cmpint (write (fd, feed->first, strlen (feed->first)), ==, (gssize) strlen (feed->first));
+	close (fd);
+	return NULL;
+}
+
+static gboolean
+is_kept (const gchar *kind,
+         guint        version,
+         const gchar *text)
+{
+	g_autoptr(LrgAssetKey) key = lrg_asset_key_new (kind, version);
+	g_autoptr(GBytes)      bytes = NULL;
+
+	lrg_asset_key_add_data (key, text, strlen (text));
+	bytes = lrg_asset_cache_load (lrg_asset_cache_get_default (), key);
+	return bytes != NULL;
+}
+
+/* A file that is written to while it is read: what is made of the old text is
+ * never kept as if it were the new one's. */
+static void
+test_file_changes (Fixture       *f,
+                   gconstpointer  data)
+{
+	static const gchar    before[] = "species: oak\nvariants: 1\nheight: 9\n", after[] = "species: oak\nvariants: 1\nheight: 14\n";
+	g_autofree gchar     *oak = g_build_filename (f->dir, "oak.tree.yaml", NULL);
+	g_autofree gchar     *hilly = g_strconcat (small_land, "wetness: 0.2\n", NULL);
+	g_autofree gchar     *flat = g_strconcat (small_land, "wetness: 0.3\n", NULL);
+	const Feed            tree = { oak, before, after }, land = { f->land, hilly, flat };
+	g_autoptr(LrgWorld3D) world = NULL;
+	LrgLandscapeComponent *component = NULL;
+	GThread              *thread;
+	gfloat                y = 0.0f;
+
+	g_unlink (oak);
+	g_assert_cmpint (mkfifo (oak, 0600), ==, 0);
+	thread = g_thread_new ("feed", feed_thread, (gpointer) &tree);
+	world = load (f, &component);
+	g_thread_join (thread);
+	g_assert_true (is_kept ("tree", 6, before));
+	/* with a window the component reads the new file afterwards, and keeps it */
+	if (!IsWindowReady ())
+		g_assert_false (is_kept ("tree", 6, after));
+
+	g_unlink (f->land);
+	g_assert_cmpint (mkfifo (f->land, 0600), ==, 0);
+	thread = g_thread_new ("feed", feed_thread, (gpointer) &land);
+	{
+		g_autoptr(LrgLandscapeComponent) alone = lrg_landscape_component_new (f->land);
+
+		g_assert_true (lrg_landscape_component_height_at (alone, 0.0f, 0.0f, &y));
+	}
+	g_thread_join (thread);
+	g_assert_true (is_kept ("landscape", 5, hilly));
+	g_assert_false (is_kept ("landscape", 5, flat));
+}
+
+/* A stone is made again when meshes are to be finer. */
+static void
+test_quality (Fixture       *f,
+              gconstpointer  data)
+{
+	LrgAssetCache         *cache = lrg_asset_cache_get_default ();
+	const gfloat           quality = lrg_mesh_recipe_get_quality ();
+	LrgLandscapeComponent *land = NULL;
+	guint                  misses, i;
+
+	put_file (f->dir, "stone.shape.yaml", "version: 1\nshape: {type: sphere, radius: 0.5}\n");
+	put_file (f->dir, "stone.mesh.yaml", "shape: stone.shape.yaml\ncell-size: 0.1\n");
+	put_file (f->dir, "small.landscape.yaml",
+	          "type: landscape\nseed: 78\ncells: 256\ncell-size: 2\nwoods: 0\nfield-size: 0\n"
+	          "plants:\n  - {name: stone, mesh: stone.mesh.yaml, place: points, points: \"3 4\"}\n");
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgWorld3D) world = NULL;
+
+		if (i == 2)
+			lrg_mesh_recipe_set_quality (0.5f * quality);
+		misses = lrg_asset_cache_get_misses (cache);
+		world = load (f, &land);
+		if (i == 1)
+			g_assert_cmpuint (lrg_asset_cache_get_misses (cache), ==, misses);
+		else
+			g_assert_cmpuint (lrg_asset_cache_get_misses (cache), >, misses);
+	}
+	lrg_mesh_recipe_set_quality (quality);
 }
 
 static GrlRenderTexture *
@@ -986,6 +1121,9 @@ main (int   argc,
 	g_test_add ("/landscape/save", Fixture, NULL, set_up, test_save, tear_down);
 	g_test_add ("/landscape/component", Fixture, NULL, set_up, test_component, tear_down);
 	g_test_add ("/landscape/nowhere", Fixture, NULL, set_up, test_nowhere, tear_down);
+	g_test_add ("/landscape/middle-heights", Fixture, NULL, set_up, test_middle_heights, tear_down);
+	g_test_add ("/landscape/file-changes", Fixture, NULL, set_up, test_file_changes, tear_down);
+	g_test_add ("/landscape/quality", Fixture, NULL, set_up, test_quality, tear_down);
 	g_test_add ("/landscape/gpu/many", Fixture, NULL, set_up, test_many, tear_down);
 	g_test_add ("/landscape/gpu/morph", Fixture, NULL, set_up, test_morph, tear_down);
 	g_test_add ("/landscape/gpu/light", Fixture, NULL, set_up, test_light, tear_down);
