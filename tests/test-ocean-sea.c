@@ -275,6 +275,57 @@ test_growing_sea (void)
 }
 
 static void
+blow (LrgSea *sea,
+      gfloat  wind,
+      guint   seconds)
+{
+	const guint n = MIN (seconds * 10, 3000);
+	guint       i;
+
+	lrg_sea_set_wind (sea, wind, 0.0f);
+	for (i = 0; i < n; i++)
+		lrg_sea_advance (sea, (gdouble) seconds / n);
+}
+
+/* A sea takes hours to grow and to die, whatever the wind does for seconds. */
+static void
+test_gusts (void)
+{
+	g_autoptr(LrgSea) sea = lrg_sea_new ();
+	const gfloat      full = 0.21f * 100.0f / 9.80665f;
+	gfloat            before;
+	gfloat            hour;
+
+	lrg_sea_set_wind (sea, 10.0f, 0.0f);
+	lrg_sea_settle (sea, -1.0f);
+	before = lrg_sea_get_significant_height (sea);
+
+	/* a lull of ten seconds is not felt by a sea that took a day */
+	blow (sea, 4.0f, 10);
+	blow (sea, 10.0f, 900);
+	g_assert_cmpfloat_with_epsilon (lrg_sea_get_significant_height (sea), before, 0.07f * before);
+	blow (sea, 0.0f, 10);
+	blow (sea, 10.0f, 900);
+	g_assert_cmpfloat_with_epsilon (lrg_sea_get_significant_height (sea), before, 0.10f * before);
+
+	/* nor does a gust, nor half an hour of more wind, make it full at once: by the
+	 * law of growth with time it has then a tenth more */
+	lrg_sea_settle (sea, -1.0f);
+	blow (sea, 15.0f, 1800);
+	g_assert_cmpfloat (lrg_sea_get_significant_height (sea), >, 0.98f * before);
+	g_assert_cmpfloat (lrg_sea_get_significant_height (sea), <, 0.75f * full * 2.25f);
+
+	/* after a day of calm it begins anew, like one that never had any wind */
+	blow (sea, 0.0f, 86400);
+	g_assert_cmpfloat (lrg_sea_get_significant_height (sea), <, 0.01f);
+	blow (sea, 10.0f, 3600);
+	hour = lrg_sea_get_significant_height (sea);
+	lrg_sea_settle (sea, 1.0f);
+	g_assert_cmpfloat_with_epsilon (hour, lrg_sea_get_significant_height (sea), 0.05f * hour);
+	g_assert_cmpfloat (hour, <, 0.3f * full);
+}
+
+static void
 test_shallow_spectrum (void)
 {
 	g_autoptr(LrgSea) sea = lrg_sea_new ();
@@ -385,6 +436,7 @@ main (int    argc,
 	g_test_add_func ("/ocean/sea/drift", test_drift);
 	g_test_add_func ("/ocean/sea/grown", test_grown_sea);
 	g_test_add_func ("/ocean/sea/growing", test_growing_sea);
+	g_test_add_func ("/ocean/sea/gusts", test_gusts);
 	g_test_add_func ("/ocean/sea/shallow", test_shallow_spectrum);
 	g_test_add_func ("/ocean/sea/smooth", test_smooth);
 	g_test_add_func ("/ocean/sea/nonsense", test_nonsense);

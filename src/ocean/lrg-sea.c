@@ -44,6 +44,7 @@
 #define FULL_FETCH  (18810.0)
 #define FULL_PEAK   (0.136)
 #define MOST_WIND_SPEED (80.0f)
+#define CALM        (0.1)      /* m/s: less wind than this makes no waves */
 
 typedef struct
 {
@@ -185,6 +186,16 @@ reduced_fetch (LrgSea *self,
 	return CLAMP (GRAVITY * self->grown / (speed * speed), 1.0, FULL_FETCH);
 }
 
+/* How far a sea can grow in this wind: over the fetch there is, and no further
+ * than until it is full. */
+static gdouble
+most_grown (LrgSea *self)
+{
+	const gdouble speed = MAX (wind_speed (self), CALM);
+
+	return MIN ((gdouble) self->fetch, FULL_FETCH * speed * speed / GRAVITY);
+}
+
 static gdouble
 peak_at (gdouble speed,
          gdouble reduced)
@@ -220,7 +231,7 @@ lrg_sea_get_spectrum_at (LrgSea  *self,
 
 	g_return_val_if_fail (LRG_IS_SEA (self), 0.0);
 	speed = wind_speed (self);
-	if (!(frequency > 0.0) || !isfinite (frequency) || speed < 0.1 || (self->grown <= 0.0 && self->spectrum != LRG_SEA_SPECTRUM_PIERSON_MOSKOWITZ))
+	if (!(frequency > 0.0) || !isfinite (frequency) || speed < CALM || (self->grown <= 0.0 && self->spectrum != LRG_SEA_SPECTRUM_PIERSON_MOSKOWITZ))
 		return 0.0;
 	reduced = reduced_fetch (self, speed);
 	peak = peak_at (speed, reduced);
@@ -550,10 +561,12 @@ lrg_sea_set_wind (LrgSea *self,
 	before = wind_speed (self);
 	self->wind[0] = x;
 	self->wind[1] = z;
-	/* the energy that is there stays: it goes with X U2 */
-	if (before > 0.1 && now > 0.1)
-		self->grown = MIN (self->grown * before * before / (now * now), FULL_FETCH * now * now / GRAVITY);
-	if (self->own || now < 0.1)
+	/* The energy that is there stays: it goes with X U2.  So a sea may have more
+	 * than a wind that drops could give it; that dies away in time, and when the
+	 * wind is back at once, all is as before. */
+	before = MAX (before, CALM);
+	self->grown *= before * before / MAX (now * now, CALM * CALM);
+	if (self->own || now < CALM)
 		return;
 	{
 		const gdouble way = atan2 (z, x);
@@ -727,8 +740,8 @@ lrg_sea_settle (LrgSea *self,
 	g_return_if_fail (LRG_IS_SEA (self));
 	if (isnan (hours))
 		return;
-	self->grown = self->fetch;
-	if (hours >= 0.0f && speed > 0.1)
+	self->grown = most_grown (self);
+	if (hours >= 0.0f && speed > CALM)
 	{
 		/* a sea that has grown for a time is like one with a fetch:
 		 * g t / U = 68.8 (g X / U2)^(2/3) (Shore Protection Manual 1984) */
@@ -737,6 +750,14 @@ lrg_sea_settle (LrgSea *self,
 		self->grown = MIN (self->grown, pow (t / 68.8, 1.5) * speed * speed / GRAVITY);
 	}
 	settle_waves (self);
+}
+
+/* s: what the wind does not feed breaks and rubs itself away, the short ones
+ * first; how fast is an estimate. */
+static gdouble
+dies_in (gdouble frequency)
+{
+	return CLAMP (6.0 / (frequency * frequency), 5.0, 600.0);
 }
 
 void
@@ -759,12 +780,21 @@ lrg_sea_advance (LrgSea  *self,
 	{
 		const gdouble time = MIN (dt * self->growth, 1e7);
 
-		if (speed > 0.1 && time > 0.0 && self->grown < self->fetch)
+		const gdouble most = most_grown (self);
+
+		if (self->grown > most)
+		{
+			/* as fast as its longest waves do below: energy is height squared */
+			const gdouble period = 1.0 / (FULL_PEAK * GRAVITY) * sqrt (MAX (self->significant, 1e-3) * GRAVITY / 0.21);
+
+			self->grown = most + (self->grown - most) * exp (-2.0 * time / dies_in (1.0 / period));
+		}
+		else if (speed > CALM && time > 0.0)
 		{
 			const gdouble all = GRAVITY / (speed * speed);
 			const gdouble t = 68.8 * pow (MAX (self->grown * all, 0.0), 2.0 / 3.0) + GRAVITY * time / speed;
 
-			self->grown = MIN (pow (t / 68.8, 1.5) / all, self->fetch);
+			self->grown = MIN (pow (t / 68.8, 1.5) / all, most);
 		}
 		/* a few at a time become waves of the new wind, the long ones first */
 		{
@@ -783,9 +813,7 @@ lrg_sea_advance (LrgSea  *self,
 		for (i = 0; i < self->n_wind; i++)
 		{
 			Wave         *w = &self->waves[i];
-			/* What the wind does not feed breaks and rubs itself away, the short
-			 * ones first; how fast is an estimate. */
-			const gdouble slow = w->target > w->amplitude ? 20.0 : CLAMP (6.0 / (w->frequency * w->frequency), 5.0, 600.0);
+			const gdouble slow = w->target > w->amplitude ? 20.0 : dies_in (w->frequency);
 
 			/* however fast it all goes, no wave stands up at once */
 			w->amplitude += (w->target - w->amplitude) * (1.0 - exp (-MIN (time / slow, dt / 8.0)));
@@ -1215,7 +1243,7 @@ lrg_sea_get_peak_period (LrgSea *self)
 
 	g_return_val_if_fail (LRG_IS_SEA (self), 0.0f);
 	speed = wind_speed (self);
-	if (speed < 0.1 || self->own || (self->grown <= 0.0 && self->spectrum != LRG_SEA_SPECTRUM_PIERSON_MOSKOWITZ))
+	if (speed < CALM || self->own || (self->grown <= 0.0 && self->spectrum != LRG_SEA_SPECTRUM_PIERSON_MOSKOWITZ))
 		return 0.0f;
 	return (gfloat) (1.0 / peak_at (speed, reduced_fetch (self, speed)));
 }
