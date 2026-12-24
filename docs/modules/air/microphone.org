@@ -49,10 +49,10 @@ One thing is a choice: such a chip makes everything as loud as its target. Here 
 
 | Pistol, side | In the air, 50 ms | Recorded, 50 ms |
 |--------------+-------------------+-----------------|
-| 1 m | 141.7 dB | -13.6 dB of full scale |
+| 1 m | 141.7 dB | -13.7 dB of full scale |
 | 10 m | 121.9 | -18.8 |
 | 100 m | 100.5 | -30.5 |
-| Casing on tile 1 m away, 2 s after a shot at 1 m: under the shot by | 71 dB (peak) | 19 dB |
+| Casing on tile 1 m away, 2 s after a shot at 1 m: under the shot by | 69 dB (peak) | 19 dB |
 
 ** The ear
 :PROPERTIES:
@@ -70,7 +70,8 @@ For headphones: the level is what fits into the samples, not what was there. The
 |-------+----------+-------|
 | Distortion of a sine at the overload level | 10 % | 9.5 % |
 | Gain right after a shot, two seconds later | near 0, near 30 dB | < 1, > 25 dB |
-| Casing over the recorder's own noise | heard | 56 dB (nothing else is in the scene) |
+| Casing over the recorder's own noise | heard | 54 dB (nothing else is in the scene) |
+| Its own noise at 44.1, 48, 96 kHz, 40 dB(A) asked for | 40 dB(A) (IEC 61672-1) | 39.9, 39.8, 39.9 |
 | Wind at twice the speed, bare microphone | 12 dB (a dynamic pressure) | 15 dB, as the low cut takes less |
 | From behind the body at 6 kHz, 200 Hz | 12, 0 dB (put in) | within 1 dB |
 
@@ -86,4 +87,4 @@ For headphones: the level is what fits into the samples, not what was there. The
 :PROPERTIES:
 :CUSTOM_ID: air-microphone-cost
 :END:
-A second of stereo at 48 kHz takes 0.6 (measuring) to 1.3 ms (body camera) of one core: 0.13 % of real time.
+A second of stereo at 48 kHz takes 0.7 (measuring) to 1.6 ms (body camera) of one core: 0.16 % of real time.

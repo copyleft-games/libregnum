@@ -1272,6 +1272,12 @@ Registry name =air-surface3d=, since 0.34. What an entity and everything below i
 :END:
 Registry name =air-gun3d=, since 0.34. The entity is a muzzle that fires along -Z: sounds, flash, casings, hits and damage with one call. See [[file:../air/shots.org::#air-gun-component][Shots]].
 
+** LrgAirChargeComponent
+:PROPERTIES:
+:CUSTOM_ID: air-charge-component
+:END:
+Registry name =air-charge3d=, since 0.34. The entity is an explosive with a fuse or a call to set it off: its wave runs through the level, pushes bodies and breaks panes and walls as it gets to them. See [[file:../air/blast.org::#air-blast-example][Blast waves]].
+
 ** LrgAirContactsComponent
 :PROPERTIES:
 :CUSTOM_ID: air-contacts-component

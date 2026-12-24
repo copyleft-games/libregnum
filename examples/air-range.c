@@ -454,6 +454,7 @@ run_window (const gchar *film,
 	guint                             frame;
 	gint64                            all = 0;
 	gint64                            longest = 0;
+	gint64                            begin = 0;
 	gint                              result = 0;
 
 	if (!open_range (&range, &error))
@@ -480,7 +481,7 @@ run_window (const gchar *film,
 		chain = lrg_audio_effect_chain_new ();
 		lrg_audio_effect_chain_add (chain, LRG_AUDIO_EFFECT (range.field));
 		lrg_audio_effect_chain_add (chain, LRG_AUDIO_EFFECT (range.camera));
-		(void) lrg_audio_effect_chain_attach_mix (chain, RATE);
+		(void) lrg_audio_effect_chain_attach_mix (chain, 0);       /* whatever rate the device has */
 		grl_window_set_target_fps (window, 60);
 	}
 	if (film != NULL)
@@ -498,6 +499,8 @@ run_window (const gchar *film,
 			play_script (&range, frame);
 		else
 		{
+			/* the device's clock is not the level's */
+			lrg_air_free_field_follow (range.field, lrg_world3d_get_fixed_time (range.world));
 			if (IsMouseButtonPressed (MOUSE_BUTTON_LEFT))
 				(void) lrg_air_gun_component_fire (range.gun, 1, 0.0);
 			if (IsMouseButtonPressed (MOUSE_BUTTON_RIGHT))
@@ -513,6 +516,8 @@ run_window (const gchar *film,
 			lrg_world3d_step (range.world, STEP);
 			start = g_get_monotonic_time () - start;
 			all += start;
+			if (frame <= 10)
+				begin = MAX (begin, start);
 			if (frame > 10)          /* the tiles are cracked in the first */
 				longest = MAX (longest, start);
 		}
@@ -567,8 +572,8 @@ run_window (const gchar *film,
 		(void) g_unlink (silent);
 	}
 	if (scripted)
-		g_print ("%.2f ms a step of physics, breaking and sound, %.1f ms the longest\n"
-		         "%u hits, %u contacts heard, %u tiles broken\n", all / 1000.0 / frames, longest / 1000.0, range.hits, range.contacts, ({
+		g_print ("%.2f ms a step of physics, breaking and sound, %.1f ms the longest; %.1f ms while the level begins\n"
+		         "%u hits, %u contacts heard, %u tiles broken\n", all / 1000.0 / frames, longest / 1000.0, begin / 1000.0, range.hits, range.contacts, ({
 			LrgDestructionWorld *things = lrg_world3d_get_destruction (range.world);
 			guint                broken = 0;
 			guint                i;
