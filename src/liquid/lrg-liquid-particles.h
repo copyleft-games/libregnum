@@ -199,6 +199,19 @@ void lrg_liquid_particles_move_collider (LrgLiquidParticles *self,
                                          const gfloat       *matrix);
 
 /**
+ * lrg_liquid_particles_remove_collider:
+ * @self: an #LrgLiquidParticles
+ * @collider: the number of a collider
+ *
+ * Takes a collider away.  Its number is not used again.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_remove_collider (LrgLiquidParticles *self,
+                                           guint               collider);
+
+/**
  * lrg_liquid_cup_shape_new:
  * @radius: inside, in metres
  * @height: inside, in metres

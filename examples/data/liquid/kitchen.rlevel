@@ -1,0 +1,39 @@
+# kitchen.rlevel - examples/liquids.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A table by a window, for a glass that is filled and knocked over.
+type: level
+name: liquid-kitchen
+default_view: 3d
+environment:
+  sky: {source: equirect, path: day.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.42, 0.45, 0.50], intensity: 1.0}
+  render_quality: {level: photoreal, exposure_compensation: 0.0, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    guid: b2000000-0000-4000-8000-000000000001
+    transform: {rotation: [-0.8, 0.7, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Camera
+    guid: b2000000-0000-4000-8000-000000000002
+    transform: {location: [0.03, 0.21, 0.44], rotation: [-0.36, 0, 0]}
+    visual: {kind: camera, params: {fov: 38, near: 0.02}}
+  - name: Table
+    guid: b2000000-0000-4000-8000-000000000003
+    transform: {location: [0, -0.02, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.45, 0.27, 0.15, 1.0], roughness: 0.45}, params: {size_x: 0.9, size_y: 0.04, size_z: 0.5}}
+  - name: Wall
+    guid: b2000000-0000-4000-8000-000000000004
+    transform: {location: [0, 0.2, -0.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.80, 0.66, 1.0], roughness: 0.95}, params: {size_x: 4, size_y: 3, size_z: 0.1}}
+  - name: Floor
+    guid: b2000000-0000-4000-8000-000000000005
+    transform: {location: [0, -0.8, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.44, 0.45, 1.0], roughness: 0.7}, params: {size_x: 4, size_y: 0.1, size_z: 4}}
+  - name: Book
+    guid: b2000000-0000-4000-8000-000000000006
+    transform: {location: [-0.24, 0.015, -0.13], rotation: [0, 0.35, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.18, 0.30, 0.42, 1.0], roughness: 0.7}, params: {size_x: 0.17, size_y: 0.03, size_z: 0.12}}

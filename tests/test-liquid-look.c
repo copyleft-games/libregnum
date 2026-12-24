@@ -1,0 +1,261 @@
+/* test-liquid-look.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Liquid on the screen: LrgLiquidRenderer, its component in a level, and the
+ * moving mesh of LrgWaterSurface.  Needs a window (build-aux/xrun.sh).
+ */
+
+#include <math.h>
+#include <string.h>
+#include <raylib.h>
+#include <rlgl.h>
+#include <libregnum.h>
+
+#define W (320)
+#define H (200)
+
+static GrlWindow *window;
+
+static Image
+draw (LrgWorld3D         *world,
+      LrgWorld3DRenderer *renderer)
+{
+	g_autoptr(GrlRenderTexture) target = grl_render_texture_new (W, H);
+	Image                       shot;
+
+	lrg_world3d_renderer_render (renderer, world, NULL, target, W, H);
+	rlDrawRenderBatchActive ();
+	memset (&shot, 0, sizeof shot);
+	grl_render_texture_begin (target);
+	shot.data = rlReadScreenPixels (W, H);
+	grl_render_texture_end (target);
+	shot.width = W;
+	shot.height = H;
+	shot.mipmaps = 1;
+	shot.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+	return shot;
+}
+
+static LrgWorld3D *
+new_scene (void)
+{
+	LrgWorld3D                         *world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)              eye = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)              back = lrg_entity3d_new ();
+	g_autoptr(LrgCameraComponent)       camera = lrg_camera_component_new ();
+	g_autoptr(LrgMeshRendererComponent) wall = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	g_autoptr(LrgMaterial)              red = lrg_material_new ();
+	const gfloat                        at[3] = { 0.0f, 0.5f, 2.0f };
+	const gfloat                        behind[3] = { 0.0f, 0.5f, -1.0f };
+
+	lrg_material_set_base_color (red, 0.9f, 0.2f, 0.1f, 1.0f);
+	g_object_set (wall, "size-x", 8.0f, "size-y", 8.0f, "size-z", 0.1f, NULL);
+	lrg_mesh_renderer_component_set_material (wall, G_OBJECT (red));
+	lrg_entity3d_add_component (eye, LRG_COMPONENT (camera));
+	lrg_entity3d_set_position (eye, at);
+	lrg_entity3d_add_component (back, LRG_COMPONENT (wall));
+	lrg_entity3d_set_position (back, behind);
+	lrg_world3d_add_entity (world, eye);
+	lrg_world3d_add_entity (world, back);
+	return world;
+}
+
+/* A box of milk before a red wall is white, and nothing beside it changes; a
+ * box of water lets the red through. */
+static void
+test_particles (void)
+{
+	const gchar *const names[] = { "milk", "water" };
+	guint              k;
+
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgWorld3D)                  world = new_scene ();
+		g_autoptr(LrgWorld3DRenderer)          renderer = lrg_world3d_renderer_new ();
+		g_autoptr(LrgEntity3D)                 entity = lrg_entity3d_new ();
+		g_autoptr(LrgLiquid)                   liquid = lrg_liquid_new_preset (names[k]);
+		const gfloat                           min[3] = { -0.5f, 0.0f, -0.5f };
+		const gfloat                           size[3] = { 1.0f, 1.0f, 1.0f };
+		const gfloat                           lo[3] = { -0.3f, 0.2f, -0.2f };
+		const gfloat                           hi[3] = { 0.3f, 0.8f, 0.2f };
+		const gfloat                           sun[3] = { 0.0f, -1.0f, 0.0f };
+		g_autoptr(LrgLiquidParticles)          p = NULL;
+		g_autoptr(LrgLiquidParticlesComponent) component = NULL;
+		LrgLiquidRenderer                     *look;
+		Image                                  before;
+		Image                                  after;
+		Color                                  a;
+		Color                                  b;
+		gint                                   x;
+
+		p = lrg_liquid_particles_new (liquid, min, size, 0.04f, 20000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+		component = lrg_liquid_particles_component_new (p);
+		g_assert_true (lrg_liquid_particles_component_get_particles (component) == p);
+		look = lrg_liquid_particles_component_get_renderer (component);
+		lrg_liquid_renderer_set_smoothing (look, 2.0f);
+		lrg_liquid_renderer_set_foam (look, 0.0f);
+		lrg_liquid_renderer_set_sun (look, sun);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
+		lrg_world3d_add_entity (world, entity);
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		before = draw (world, renderer);
+		lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
+		after = draw (world, renderer);
+		a = GetImageColor (before, W / 2, H / 2);
+		b = GetImageColor (after, W / 2, H / 2);
+		g_test_message ("%s: %d %d %d -> %d %d %d", names[k], a.r, a.g, a.b, b.r, b.g, b.b);
+		if (k == 0)
+			g_assert_cmpint (b.g, >, a.g + 40);
+		else
+		{
+			g_assert_cmpint (b.r, >, b.g + 20);
+			g_assert_cmpint (abs (a.g - b.g), <, 60);
+		}
+		for (x = 0; x < W; x += 7)
+		{
+			a = GetImageColor (before, x, 6);
+			b = GetImageColor (after, x, 6);
+			g_assert_cmpint (abs (a.r - b.r) + abs (a.g - b.g) + abs (a.b - b.b), <, 4);
+		}
+		UnloadImage (before);
+		UnloadImage (after);
+		lrg_liquid_renderer_release_gpu (look);
+		lrg_world3d_renderer_release (renderer);
+	}
+	{
+		/* without a world: nothing to draw, nothing drawn */
+		g_autoptr(LrgLiquidRenderer)  alone = lrg_liquid_renderer_new ();
+		const gfloat                  min[3] = { 0.0f, 0.0f, 0.0f };
+		const gfloat                  size[3] = { 1.0f, 1.0f, 1.0f };
+		g_autoptr(LrgLiquidParticles) p = lrg_liquid_particles_new (NULL, min, size, 0.1f, 10, LRG_AIR_BACKEND_CPU, NULL, NULL);
+
+		g_assert_false (lrg_liquid_renderer_draw (alone, p, NULL));
+	}
+}
+
+/* From properties only, as in a level: filled, with a jet, a body in it. */
+static void
+test_component (void)
+{
+	g_autoptr(LrgWorld3D)                  world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)                 entity = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)                 tap = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)                 ball = lrg_entity3d_new ();
+	g_autoptr(LrgLiquidParticlesComponent) component = NULL;
+	g_autoptr(LrgLiquidSourceComponent)    jet = lrg_liquid_source_component_new (1.0f, 0.05f);
+	g_autoptr(LrgRigidBodyComponent)       body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+	g_autoptr(LrgColliderComponent3D)      shape = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "kind", LRG_COLLIDER3D_SPHERE, "radius", 0.1f, NULL);
+	const gfloat                           at[3] = { 0.3f, 0.3f, 0.0f };
+	const gfloat                           drop[3] = { -0.2f, 0.4f, 0.0f };
+	LrgLiquidParticles                    *p;
+	guint                                  first;
+	guint                                  i;
+
+	component = g_object_new (LRG_TYPE_LIQUID_PARTICLES_COMPONENT, "size-x", 1.0f, "size-y", 1.0f, "size-z", 0.5f, "cell", 0.05f,
+	                          "fill", 0.2f, "max-particles", 20000, NULL);
+	g_object_set (jet, "jet", TRUE, "velocity-y", -1.0f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
+	lrg_entity3d_add_component (tap, LRG_COMPONENT (jet));
+	lrg_entity3d_set_position (tap, at);
+	lrg_entity3d_add_component (ball, LRG_COMPONENT (body));
+	lrg_entity3d_add_component (ball, LRG_COMPONENT (shape));
+	lrg_entity3d_set_position (ball, drop);
+	lrg_world3d_add_entity (world, entity);
+	lrg_world3d_add_entity (world, tap);
+	lrg_world3d_add_entity (world, ball);
+	lrg_world3d_ensure_physics (world);
+	g_assert_null (lrg_liquid_particles_component_get_particles (component));
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	p = lrg_liquid_particles_component_get_particles (component);
+	g_assert_nonnull (p);
+	first = lrg_liquid_particles_get_count (p);
+	g_assert_cmpuint (first, >=, 20 * 10 * 4 * 8);
+	for (i = 0; i < 60; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	/* a second of pi r2 v */
+	g_test_message ("%u particles, then %u", first, lrg_liquid_particles_get_count (p));
+	g_assert_cmpfloat_with_epsilon ((lrg_liquid_particles_get_count (p) - first) * lrg_liquid_particles_get_particle_volume (p),
+	                                G_PI * 0.0025, 0.0005);
+	g_object_set (jet, "rate", 0.0f, NULL);
+	first = 0;
+	for (i = 0; i < 30; i++)
+	{
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		if (i == 1)
+			first = lrg_liquid_particles_get_count (p);
+	}
+	g_assert_cmpuint (lrg_liquid_particles_get_count (p), ==, first);
+	{
+		guint id = lrg_liquid_particles_add_collider (p, lrg_dynamics_world_get_shape (lrg_world3d_get_physics (world),
+		                                              lrg_rigid_body_component_get_body_id (body)), (const gfloat[16]) { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 });
+
+		g_assert_cmpuint (id, !=, G_MAXUINT);
+		lrg_liquid_particles_remove_collider (p, id);
+	}
+}
+
+/* The moving mesh of the water surface: a square before the wall. */
+static void
+test_moving_mesh (void)
+{
+	g_autoptr(LrgWaterSurface) surface = lrg_water_surface_new ();
+	const gfloat               positions[12] = { -1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1 };
+	const gfloat               foam[4] = { 1, 1, 1, 1 };
+	const guint32              indices[6] = { 0, 3, 2, 0, 2, 1 };
+	const gfloat               eye[3] = { 0.0f, 3.0f, 0.01f };
+	Camera3D                   camera = { { 0.0f, 3.0f, 0.01f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, -1.0f }, 45.0f, CAMERA_PERSPECTIVE };
+	guint                      round;
+
+	lrg_water_surface_set_wave_count (surface, 0);
+	for (round = 0; round < 3; round++)
+	{
+		RenderTexture2D target = LoadRenderTexture (64, 64);
+		Image           shot;
+		Color           c;
+
+		if (round == 1)
+			lrg_water_surface_set_moving_mesh (surface, positions, 12, NULL, foam, indices, 6);
+		if (round == 2)
+			lrg_water_surface_set_moving_mesh (surface, NULL, 0, NULL, NULL, NULL, 0);
+		BeginTextureMode (target);
+		ClearBackground (BLACK);
+		BeginMode3D (camera);
+		g_assert_true (lrg_water_surface_draw (surface, eye, 0.0f));
+		EndMode3D ();
+		EndTextureMode ();
+		shot = LoadImageFromTexture (target.texture);
+		c = GetImageColor (shot, 32, 32);
+		g_test_message ("round %u: %d %d %d", round, c.r, c.g, c.b);
+		if (round == 1)
+			g_assert_cmpint (c.g, >, 60);
+		else
+			g_assert_cmpint (c.g, ==, 0);
+		UnloadImage (shot);
+		UnloadRenderTexture (target);
+	}
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	int status;
+
+	g_test_init (&argc, &argv, NULL);
+	SetTraceLogLevel (LOG_WARNING);
+	window = grl_window_new (W, H, "liquid look");
+	if (!IsWindowReady ())
+	{
+		g_printerr ("no window\n");
+		return 77;
+	}
+	g_test_add_func ("/liquid/look/particles", test_particles);
+	g_test_add_func ("/liquid/look/component", test_component);
+	g_test_add_func ("/liquid/look/moving-mesh", test_moving_mesh);
+	status = g_test_run ();
+	g_clear_object (&window);
+	return status;
+}

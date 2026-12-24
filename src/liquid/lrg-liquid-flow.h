@@ -121,6 +121,17 @@ void lrg_liquid_flow_set_snapshot (LrgLiquidFlow  *self,
                                    LrgAirSnapshot *snapshot);
 
 /**
+ * lrg_liquid_flow_get_snapshot:
+ * @self: an #LrgLiquidFlow
+ *
+ * Returns: (transfer none): the place it flows in
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgAirSnapshot * lrg_liquid_flow_get_snapshot (LrgLiquidFlow *self);
+
+/**
  * lrg_liquid_flow_get_liquid:
  * @self: an #LrgLiquidFlow
  *

@@ -33,6 +33,7 @@ struct _LrgLiquidSourceComponent
 	gfloat   velocity[3];
 	gfloat   volume;
 	gfloat   fill;
+	gboolean jet;
 };
 
 G_DEFINE_FINAL_TYPE (LrgLiquidSourceComponent, lrg_liquid_source_component, LRG_TYPE_COMPONENT)
@@ -47,6 +48,7 @@ enum
 	SOURCE_VELOCITY_Z,
 	SOURCE_VOLUME,
 	SOURCE_FILL,
+	SOURCE_JET,
 	N_SOURCE_PROPS
 };
 
@@ -77,7 +79,9 @@ lrg_liquid_source_component_get_property (GObject    *object,
 {
 	gfloat *field = source_field (LRG_LIQUID_SOURCE_COMPONENT (object), prop_id);
 
-	if (field != NULL)
+	if (prop_id == SOURCE_JET)
+		g_value_set_boolean (value, LRG_LIQUID_SOURCE_COMPONENT (object)->jet);
+	else if (field != NULL)
 		g_value_set_float (value, *field);
 	else
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -91,7 +95,9 @@ lrg_liquid_source_component_set_property (GObject      *object,
 {
 	gfloat *field = source_field (LRG_LIQUID_SOURCE_COMPONENT (object), prop_id);
 
-	if (field == NULL)
+	if (prop_id == SOURCE_JET)
+		LRG_LIQUID_SOURCE_COMPONENT (object)->jet = g_value_get_boolean (value);
+	else if (field == NULL)
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	else if (*field != g_value_get_float (value))
 	{
@@ -173,6 +179,17 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 * Since: 0.34
 	 */
 	source_props[SOURCE_FILL] = g_param_spec_float ("fill", NULL, "Height of the surface at the start", 0.0f, 1e4f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidSourceComponent:jet:
+	 *
+	 * Whether it is a jet of the #LrgLiquidParticlesComponent whose box it is
+	 * in, with its radius and velocity; a rate of 0 closes it.
+	 *
+	 * Since: 0.34
+	 */
+	source_props[SOURCE_JET] = g_param_spec_boolean ("jet", NULL, "Comes out as particles", FALSE,
+	                                                 G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_SOURCE_PROPS, source_props);
 }
 
@@ -324,7 +341,7 @@ ensure_sources (LrgLiquidComponent *self,
 		gfloat                    rate;
 		guint                     number;
 
-		if (entity == NULL)
+		if (entity == NULL || s->jet)
 			continue;
 		lrg_entity3d_get_world_position (entity, p);
 		if (p[0] < self->min[0] || p[0] > self->max[0] || p[1] < self->min[1] || p[1] > self->max[1] ||

@@ -2248,6 +2248,16 @@ lrg_liquid_particles_move_collider (LrgLiquidParticles *self,
 	decompose (matrix, ((Collider *) g_ptr_array_index (self->colliders, collider))->to);
 }
 
+void
+lrg_liquid_particles_remove_collider (LrgLiquidParticles *self,
+                                      guint               collider)
+{
+	g_return_if_fail (LRG_IS_LIQUID_PARTICLES (self));
+	g_return_if_fail (collider < self->colliders->len);
+	g_array_set_size (((Collider *) g_ptr_array_index (self->colliders, collider))->pieces, 0);
+	place_parts (self, 0.0f, 1.0f);
+}
+
 LrgPhysicsShape *
 lrg_liquid_cup_shape_new (gfloat radius,
                           gfloat height,

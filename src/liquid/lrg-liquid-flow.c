@@ -1663,6 +1663,13 @@ lrg_liquid_flow_set_snapshot (LrgLiquidFlow  *self,
 	build (self, from, to);
 }
 
+LrgAirSnapshot *
+lrg_liquid_flow_get_snapshot (LrgLiquidFlow *self)
+{
+	g_return_val_if_fail (LRG_IS_LIQUID_FLOW (self), NULL);
+	return self->snapshot;
+}
+
 const LrgLiquid *
 lrg_liquid_flow_get_liquid (LrgLiquidFlow *self)
 {

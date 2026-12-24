@@ -1,0 +1,263 @@
+/* test-liquid-sound.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Bubbles, splashes and pours: notes, decay and level in pascal.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+#define RATE (48000)
+
+static gdouble
+rms (const gfloat *x,
+     guint         n)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	for (i = 0; i < n; i++)
+		sum += (gdouble) x[i] * x[i];
+	return sqrt (sum / MAX (n, 1));
+}
+
+static gdouble
+decibel (gdouble pascal)
+{
+	return 20.0 * log10 (MAX (pascal, 1e-12) / 2e-5);
+}
+
+/* Power at a frequency. */
+static gdouble
+tone (const gfloat *x,
+      guint         n,
+      gdouble       f)
+{
+	gdouble a = 0.0;
+	gdouble b = 0.0;
+	guint   i;
+
+	for (i = 0; i < n; i++)
+	{
+		gdouble w = 0.5 - 0.5 * cos (2.0 * G_PI * i / n);
+
+		a += w * x[i] * cos (2.0 * G_PI * f * i / RATE);
+		b += w * x[i] * sin (2.0 * G_PI * f * i / RATE);
+	}
+	return a * a + b * b;
+}
+
+/* One bubble: Minnaert's note, its decay, and p = rho V'' / (2 pi r). */
+static void
+test_bubble (void)
+{
+	const gdouble radius[] = { 0.001, 0.003, 0.02 };
+	guint         k;
+
+	for (k = 0; k < G_N_ELEMENTS (radius); k++)
+	{
+		g_autoptr(LrgLiquidSound) sound = lrg_liquid_sound_new (NULL, RATE, 1);
+		g_autoptr(LrgLiquidSound) under = lrg_liquid_sound_new (NULL, RATE, 1);
+		g_autoptr(LrgLiquid)      water = lrg_liquid_new_preset (NULL);
+		static gfloat             x[RATE];
+		static gfloat             y[RATE];
+		const gdouble             r = radius[k];
+		const gdouble             f = 3.283 / r;
+		const gdouble             volume = 4.0 * G_PI * r * r * r * 0.02 * 4.0 * G_PI * G_PI * f * f;
+		gdouble                   best = 0.0;
+		gdouble                   at = 0.0;
+		gdouble                   g;
+		gdouble                   peak = 0.0;
+		gdouble                   fall;
+		guint                     n;
+		guint                     i;
+
+		g_assert_true (lrg_liquid_sound_add_bubble (sound, (gfloat) r, 0.02f, 0.01f));
+		g_assert_true (lrg_liquid_sound_add_bubble (under, (gfloat) r, 0.02f, 0.01f));
+		/* in odd pieces, as a sound card asks for them */
+		for (i = 0; i < RATE; i += n)
+		{
+			n = MIN (511, RATE - i);
+			lrg_liquid_sound_render (sound, FALSE, &x[i], n);
+		}
+		lrg_liquid_sound_render (under, TRUE, y, RATE);
+		g_assert_cmpfloat (rms (x, 470), ==, 0.0);
+		for (g = 0.9 * f; g < 1.1 * f; g += 0.002 * f)
+		{
+			gdouble p = tone (&x[480], 4800, g);
+
+			if (p > best)
+			{
+				best = p;
+				at = g;
+			}
+		}
+		for (i = 0; i < RATE; i++)
+			peak = MAX (peak, fabsf (x[i]));
+		/* energy left after a while against the damping */
+		n = (guint) (0.5 / lrg_liquid_bubble_damping (water, (gfloat) r) * RATE);
+		fall = rms (&x[600 + n], 2 * n) / rms (&x[600], 2 * n);
+		g_test_message ("bubble %.0f mm: %.0f Hz, true %.0f; %.4f Pa at first, true %.4f; falls to %.3f, true %.3f", r * 1000.0, at, f,
+		                peak, 1.204 * volume / (2.0 * G_PI), fall, exp (-0.5));
+		g_assert_cmpfloat_with_epsilon (at, f, 0.012 * f);
+		g_assert_cmpfloat (peak, <, 1.01 * 1.204 * volume / (2.0 * G_PI));
+		g_assert_cmpfloat (peak, >, 0.75 * 1.204 * volume / (2.0 * G_PI));
+		g_assert_cmpfloat_with_epsilon (fall, exp (-0.5), 0.05);
+		/* in water: rho_water / 2 rho_air as much */
+		g_assert_cmpfloat_with_epsilon (rms (y, RATE) / rms (x, RATE), 998.2 / 1.204 / 2.0, 1.0);
+	}
+}
+
+/* A tap into a full sink: 60 to 75 dB at 1 m is what is measured at sinks and
+ * fountains. More liquid is louder, the same seed the same sound. */
+static void
+test_pour (void)
+{
+	const gdouble rate[] = { 5e-5, 2e-4, 2e-3 };
+	gdouble       level[3];
+	static gfloat x[RATE * 2];
+	static gfloat y[RATE * 2];
+	guint         k;
+
+	for (k = 0; k < 3; k++)
+	{
+		g_autoptr(LrgLiquidSound) sound = lrg_liquid_sound_new (NULL, RATE, 5);
+		g_autoptr(LrgLiquidSound) twin = lrg_liquid_sound_new (NULL, RATE, 5);
+		const gdouble             d = sqrt (rate[k] / 2.4 * 4.0 / G_PI);
+
+		lrg_liquid_sound_set_pour (sound, (gfloat) rate[k], 2.4f, (gfloat) d, 0.3f);
+		lrg_liquid_sound_set_pour (twin, (gfloat) rate[k], 2.4f, (gfloat) d, 0.3f);
+		lrg_liquid_sound_render (sound, FALSE, x, RATE * 2);
+		lrg_liquid_sound_render (twin, FALSE, y, RATE * 2);
+		g_assert_cmpmem (x, sizeof x, y, sizeof y);
+		level[k] = decibel (rms (x, RATE * 2));
+		g_test_message ("%.2f l/s: %.1f dB at 1 m, %u bubbles at a time", rate[k] * 1000.0, level[k],
+		                lrg_liquid_sound_get_n_bubbles (sound));
+		lrg_liquid_sound_set_pour (sound, 0.0f, 0.0f, 0.0f, 0.0f);
+		lrg_liquid_sound_render (sound, FALSE, x, RATE * 2);
+		g_assert_cmpfloat (rms (&x[RATE], RATE), <, 1e-6);
+	}
+	g_assert_cmpfloat (level[1], >, 50.0);
+	g_assert_cmpfloat (level[1], <, 78.0);
+	g_assert_cmpfloat (level[1], >, level[0] + 2.0);
+	g_assert_cmpfloat (level[2], >, level[1] + 4.0);
+}
+
+/* A glass that fills: its air column's note rises. */
+static void
+test_vessel (void)
+{
+	const gdouble air[2] = { 0.10, 0.03 };
+	guint         k;
+
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgLiquidSound) sound = lrg_liquid_sound_new (NULL, RATE, 9);
+		static gfloat             x[RATE * 4];
+		const gdouble             f = 343.2 / (4.0 * (air[k] + 0.6 * 0.035));
+		gdouble                   here = 0.0;
+		gdouble                   beside = 0.0;
+		guint                     i;
+
+		lrg_liquid_sound_set_vessel (sound, 0.035f, (gfloat) air[k]);
+		lrg_liquid_sound_set_pour (sound, 1e-4f, 1.8f, 0.008f, 0.2f);
+		lrg_liquid_sound_render (sound, FALSE, x, RATE * 4);
+		for (i = 1; i < 40; i++)
+		{
+			here += tone (&x[i * 4800], 4800, f);
+			beside += 0.5 * (tone (&x[i * 4800], 4800, 0.7 * f) + tone (&x[i * 4800], 4800, 1.4 * f));
+		}
+		g_test_message ("%.0f mm of air ring at %.0f Hz, %.1f dB above the sound beside", air[k] * 1000.0, f,
+		                10.0 * log10 (here / beside));
+		g_assert_cmpfloat (here, >, 4.0 * beside);
+	}
+}
+
+/* Splashes: heavier and faster is louder; the large bubble comes when the
+ * cavity closes; everything ends. */
+static void
+test_splash (void)
+{
+	LrgLiquidSplash stone = { 0 };
+	gdouble         level[3];
+	static gfloat   x[RATE * 3];
+	guint           k;
+	guint           i;
+
+	for (k = 0; k < 3; k++)
+	{
+		g_autoptr(LrgLiquidSound) sound = lrg_liquid_sound_new (NULL, RATE, 3);
+		gdouble                   peak = 0.0;
+
+		stone.radius = k == 0 ? 0.01f : 0.09f;
+		stone.mass = 2600.0f * 4.18879f * stone.radius * stone.radius * stone.radius;
+		stone.velocity[1] = k == 2 ? -6.0f : -2.0f;
+		stone.density = 998.2f;
+		g_assert_true (lrg_liquid_sound_add_splash (sound, &stone, 0.1f));
+		lrg_liquid_sound_render (sound, FALSE, x, RATE * 3);
+		for (i = 0; i < RATE * 3; i++)
+			peak = MAX (peak, fabsf (x[i]));
+		level[k] = decibel (peak);
+		g_test_message ("stone of %.0f mm at %.0f m/s: peak %.3f Pa, %.1f dB", stone.radius * 2000.0, -stone.velocity[1], peak, level[k]);
+		g_assert_cmpfloat (rms (x, 4700), ==, 0.0);
+		g_assert_cmpfloat (rms (&x[RATE * 2], RATE), <, 1e-4);
+	}
+	g_assert_cmpfloat (level[1], >, level[0] + 6.0);
+	g_assert_cmpfloat (level[2], >, level[1] + 3.0);
+	g_assert_cmpfloat (level[2], <, 120.0);
+}
+
+/* A weir is heard where it falls. */
+static void
+test_flow (void)
+{
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 8.0f, 4.0f, 2.0f };
+	const gfloat              half[3] = { 2.0f, 1.0f, 1.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirSnapshot) snapshot = NULL;
+	g_autoptr(LrgLiquidFlow)  flow = NULL;
+	g_autoptr(LrgLiquidSound) sound = lrg_liquid_sound_new (NULL, RATE, 2);
+	gfloat                    m[16];
+	gfloat                    at[3];
+	gfloat                    x[4800];
+	guint                     i;
+
+	lrg_math3d_identity (m);
+	m[12] = 2.0f;
+	m[13] = 1.0f;
+	m[14] = 1.0f;
+	lrg_air_grid_add_box (grid, half, m, 1);
+	lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_NONE);
+	lrg_air_grid_update (grid);
+	snapshot = lrg_air_grid_ref_snapshot (grid);
+	flow = lrg_liquid_flow_new (NULL, snapshot, 1, NULL, NULL);
+	g_assert_true (lrg_liquid_flow_get_snapshot (flow) == snapshot);
+	lrg_liquid_flow_add_source (flow, (const gfloat[3]) { 1.0f, 2.5f, 1.0f }, 0.5f, 0.05f, NULL);
+	for (i = 0; i < 1200; i++)
+		lrg_liquid_flow_advance (flow, 1.0f / 60.0f);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_sound_listen_to_flow (sound, flow, (const gfloat[3]) { 4, 1, 1 }, 3.0f, at), 0.05, 0.005);
+	g_test_message ("falls at %.2f %.2f %.2f", at[0], at[1], at[2]);
+	g_assert_cmpfloat_with_epsilon (at[0], 4.0, 0.3);
+	g_assert_cmpfloat (at[1], <, 0.5);
+	lrg_liquid_sound_render (sound, FALSE, x, 4800);
+	g_assert_cmpfloat (rms (x, 4800), >, 0.01);
+	g_assert_cmpfloat (lrg_liquid_sound_listen_to_flow (sound, flow, (const gfloat[3]) { 40, 1, 1 }, 3.0f, NULL), ==, 0.0f);
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/liquid/sound/bubble", test_bubble);
+	g_test_add_func ("/liquid/sound/pour", test_pour);
+	g_test_add_func ("/liquid/sound/vessel", test_vessel);
+	g_test_add_func ("/liquid/sound/splash", test_splash);
+	g_test_add_func ("/liquid/sound/flow", test_flow);
+	return g_test_run ();
+}
