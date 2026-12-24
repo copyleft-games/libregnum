@@ -92,6 +92,9 @@ typedef struct
 	gboolean                 required;
 	gboolean                 spawned;   /* made for the cutscene */
 	gboolean                 taken;
+	gboolean                 gone;      /* from the world, not dropped yet */
+	gboolean                 overwritten;   /* a save game was loaded over it:
+	                                         * where it is is not ours */
 
 	LrgLoans                *loans;
 	LrgEntity3D             *parent;    /* compared, never used */

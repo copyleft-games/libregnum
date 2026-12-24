@@ -168,10 +168,12 @@ A relative =sequence_path= starts at the directory of the file. Setting =sequenc
 | =lrg_cutscene_director_set_mixer()= | the mixer whose buses are ducked |
 | =lrg_cutscene_director_set_accessibility()= | whether subtitles are shown, and how |
 | =lrg_cutscene_director_add_controller_type()= | component types of the game that are disabled on actors |
+| =lrg_cutscene_director_remove_controller_type()= | leaves them alone from the next cutscene on |
 | =lrg_cutscene_director_play()= | starts it now |
 | =lrg_cutscene_director_play_at()= | plays it at a position and heading |
 | =lrg_cutscene_director_play_name()= | plays a registered cutscene or a file |
 | =lrg_cutscene_director_register()= | makes a cutscene known to choices, dialogs, quests, scripts and other machines by name |
+| =lrg_cutscene_director_unregister()= | forgets the name |
 | =lrg_cutscene_director_lookup()= | the cutscene registered by it |
 | =lrg_cutscene_director_prepare()= | loads its sub-sequences now and emits =LrgCutsceneDirector::preload-hint= for every shot, so that the game can load what they show |
 | =lrg_cutscene_director_update_stream()= | which cells of an =LrgLevelStream= to load and drop, with the shots to come |
@@ -204,11 +206,17 @@ A relative =sequence_path= starts at the directory of the file. Setting =sequenc
 | =lrg_cutscene_director_get_fade()= | how much of the picture the fade covers, and its colour |
 | =lrg_cutscene_director_draw()= | draws bars, fade, subtitle and choice over the finished picture, in 2D and in that order |
 | =lrg_cutscene_director_watch_dialog()= | plays the cutscene named by the metadata "cutscene" of every dialog node the runner enters |
+| =lrg_cutscene_director_unwatch_dialog()= | leaves the runner alone again |
 | =lrg_cutscene_director_watch_quests()= | plays registered cutscenes as quests move on |
+| =lrg_cutscene_director_unwatch_quests()= | leaves the quest log alone again |
 | =lrg_cutscene_director_begin_save()= | puts everything it holds back for a moment, for a save game |
 | =lrg_cutscene_director_end_save()= | takes everything again |
+| =lrg_cutscene_director_begin_load()= | ends what plays and waits, before a save game is loaded |
+| =lrg_cutscene_director_end_load()= | goes on with the cutscene of the save game |
 | =lrg_cutscene_director_get_sync()= | the running cutscene as plain data |
 | =lrg_cutscene_director_apply_sync()= | follows another machine's cutscene, if it is registered here |
+
+The sequence player emits its signals while the director moves the actors. A handler of them, or of what the actors emit, may stop the cutscene, skip it, play a more important one or drop the director: it happens when that step is done. Handlers of the director's own signals have no such limits.
 
 *** LrgCutsceneComponent
 | Function | |
@@ -219,6 +227,42 @@ A relative =sequence_path= starts at the directory of the file. Setting =sequenc
 | =lrg_cutscene_component_play()= | plays the cutscene now, whether it was played before or not |
 
 The enumerations are registered types with nicks as in the tables above: =lrg_cutscene_handback_get_type()=, =lrg_cutscene_mark_get_type()=, =lrg_cutscene_hold_get_type()=, =lrg_cutscene_state_get_type()=, =lrg_cutscene_end_get_type()=, =lrg_cutscene_control_get_type()=.
+
+** Save games and other machines
+:PROPERTIES:
+:CUSTOM_ID: cutscene-state
+:END:
+Both are an =a{sv}= dictionary: =lrg_cutscene_director_get_sync()= returns it, and a save game has it, printed, as the string =cutscene= in the section =cutscene-director=. Without a key =cutscene= nothing plays.
+
+| Key | Type | | Sync | Save |
+|-----+------+-+------+------|
+| =version= | =u= | version of this format, 1; a newer one is refused | yes | yes |
+| =cutscene= | =s= | sync: the registered name, or the word of the option that led to a =.rseq=; save: the registered name or the file of the cutscene that was started | yes | yes |
+| =id= | =u= | id of the performance on the machine that sent it | yes | |
+| =branches= | =as= | targets of the options that were taken since, in order | | when any |
+| =time= | =d= | seconds into the sequence | yes | yes |
+| =gathering= | =b= | actors are on the way to their marks | yes | yes |
+| =gathered= | =d= | seconds they have been | yes | yes |
+| =paused= | =b= | | yes | yes |
+| =anchor= | =(ddddddd)= | position and quaternion | when it has one | the same |
+| =choice= | =s= | id of the open choice | when one is | the same |
+| =choice-left= | =d= | seconds to answer, -1 for no limit | with =choice= | the same |
+| =cast= | =a{sv}= | binding -> GUID of who plays it | yes | yes |
+| =stage= | =a{sv}= | see below | yes | yes |
+| =queue= | =aa{sv}= | =cutscene= and =anchor= of those that wait | | yes |
+
+| Key of =stage= | Type | |
+|----------------+------+-|
+| =control=, =control-left= | =u=, =d= | =LrgCutsceneControl= and the seconds it lasts, -1 for no limit |
+| =hud= | =b= | the HUD is shown |
+| =fade= | =(dddddd)= | now, target, speed, colour |
+| =bars= | =(dddd)= | now, target, speed, aspect |
+| =time-scale= | =d= | speed of the world, when the cutscene sets one |
+
+Only =cutscene= and =time= have to be there. Values that make no sense are refused (sync) or read as nothing playing (save).
+
+- A *save game* continues: no event before or at the saved time is emitted again. Loading ends what plays without moving anybody away from where the save game put them. A cutscene that is not registered any more and whose file is gone does not play; the save game loads all the same.
+- A *sync* corrects a running cutscene that is more than 0.1 s off. Forward, events on the way are emitted; back, none is emitted a second time, and a question that is not asked yet over there closes until its time comes. While the other side gathers, this one waits at the first picture, as long as =walk-timeout= at most. =stage= is only taken over when a machine starts the cutscene late; after that its own events keep it right. Those that wait are not sent.
 
 ** What it uses elsewhere
 :PROPERTIES:

@@ -462,8 +462,9 @@ _lrg_cutscene_actor_release (LrgCutsceneActor *self,
                              gfloat            pose_blend_out)
 {
 	LrgCutsceneAfterPose *after = NULL;
-	gboolean              restore = self->handback == LRG_CUTSCENE_HANDBACK_RESTORE ||
-	                                (self->use & ACTOR_CAMERA) != 0;
+	gboolean              restore = !self->overwritten &&
+	                                (self->handback == LRG_CUTSCENE_HANDBACK_RESTORE ||
+	                                 (self->use & ACTOR_CAMERA) != 0);
 
 	if (!self->taken)
 		return NULL;
@@ -523,7 +524,7 @@ _lrg_cutscene_actor_release (LrgCutsceneActor *self,
 			lrg_rigid_body_component_set_linear_velocity (self->body, self->linear);
 			lrg_rigid_body_component_set_angular_velocity (self->body, self->angular);
 		}
-		else
+		else if (!self->overwritten)
 		{
 			lrg_rigid_body_component_set_linear_velocity (self->body, velocity != NULL ? velocity : zero);
 			lrg_rigid_body_component_set_angular_velocity (self->body, zero);
@@ -533,7 +534,9 @@ _lrg_cutscene_actor_release (LrgCutsceneActor *self,
 	{
 		if (in_world)
 			warp_agent (self);
-		if (self->has_destination)
+		if (self->overwritten)
+			;   /* it goes where the loaded game sends it */
+		else if (self->has_destination)
 			lrg_nav_agent_component_set_destination (self->agent, self->destination);
 		else
 			lrg_nav_agent_component_stop (self->agent);
@@ -749,6 +752,8 @@ _lrg_cutscene_actor_swap (LrgCutsceneActor *self,
 	{
 		if (to_game && self->has_destination)
 			lrg_nav_agent_component_set_destination (self->agent, self->destination);
+		else if (!to_game && self->walking && lrg_component_get_enabled (LRG_COMPONENT (self->agent)))
+			lrg_nav_agent_component_set_destination (self->agent, self->goal);   /* on to the mark */
 		else
 			lrg_nav_agent_component_stop (self->agent);
 	}
