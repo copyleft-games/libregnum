@@ -623,7 +623,7 @@ crack_on (LrgHull  *self,
 		was = _lrg_hull_crack_length (crack);
 		/* the longer it is, the less pulls at it: the skin has moved */
 		limit = longest_crack (part, crack);
-		now = self->creep > 0.0 ? lrg_hull_material_grow_crack (&part->wall.material, part->tension * sqrt (MAX (1.0 - was / limit, 0.0)), was,
+		now = self->creep > 0.0 ? lrg_hull_material_grow_crack (&part->wall.material, part->tension * sqrt (MAX (1.0 - pow (was / limit, 2.0), 0.0)), was,
 		                                                       dt * self->creep, limit, &runs)
 		                        : was;
 		if (!(self->creep > 0.0))

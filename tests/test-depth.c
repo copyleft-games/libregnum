@@ -1292,7 +1292,30 @@ test_loss (void)
 			if (t < 60.0)
 				squeezed = lrg_hull_get_squeeze (hull);
 			g_assert_true (lrg_hull_get_part (hull, 2, &part));
-			most = MAX (most, part.crack);
+			if (part.crack > most + 0.1)
+			{
+				/* its way is as long as it says, or a little longer for it wanders */
+				guint c;
+				gdouble all = 0.0;
+
+				for (c = 1; c <= 5; c++)
+				{
+					g_autoptr(GArray) way = lrg_hull_get_crack (hull, 2, c);
+					guint             n;
+
+					g_assert_cmpuint (way->len % 3u, ==, 0);
+					for (n = 3; n + 2u < way->len; n += 3)
+					{
+						const gfloat *p = &g_array_index (way, gfloat, n);
+
+						all += sqrt (pow (p[0] - p[-3], 2.0) + pow (p[1] - p[-2], 2.0) + pow (p[2] - p[-1], 2.0));
+						g_assert_cmpfloat_with_epsilon (hypot (p[0], p[2]), 1.0, 0.02);
+					}
+				}
+				g_assert_cmpfloat (all, >, 0.9 * part.crack);
+				g_assert_cmpfloat (all, <, 1.8 * part.crack);
+				most = part.crack;
+			}
 		}
 		ends[i] = 60.0 + 0.5 * t;
 		g_test_message ("steps of %.3g s: first leak at %.1f m, lost at %.1f m; %u leaks, %u runs, warned for %.0f s, %.1f ms", steps[i], 60.0 + 0.5 * leak,
@@ -1321,6 +1344,12 @@ test_loss (void)
 				took += 1e-3;
 			}
 			physics_check ("depth", "A cabin falls in, step by step, as long as it said", "lrg_hull_wall_get_collapse_time()", "ms", 1e3 * last.duration, 1e3 * took, 6.0);
+		}
+		{
+			g_autoptr(GArray) none = lrg_hull_get_crack (hull, 99, 1);
+			g_autoptr(GArray) no_such = lrg_hull_get_crack (hull, 2, 0);
+
+			g_assert_cmpuint (none->len + no_such->len, ==, 0);
 		}
 		for (k = 0; k < 400; k++)
 			lrg_hull_step (hull, 1.0 / 60.0);

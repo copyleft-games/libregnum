@@ -1075,13 +1075,14 @@ sound_of (LrgHullComponent   *self,
 	SoundJob       *job;
 	gfloat          ears[3];
 
-	if (!self->sound || part == NULL || event->kind == LRG_HULL_EVENT_LEAK || event->kind == LRG_HULL_EVENT_FLOODED || !find_ears (world, ears))
+	if (!self->sound || part == NULL || event->kind == LRG_HULL_EVENT_LEAK || event->kind == LRG_HULL_EVENT_FLOODED || event->kind == LRG_HULL_EVENT_JAM || !find_ears (world, ears))
 		return;
 	job = g_new0 (SoundJob, 1);
 	job->wall = part->wall;
 	job->event = *event;
 	/* a wall that tears rings with a little of what was in it */
-	if (event->kind == LRG_HULL_EVENT_BURST || event->kind == LRG_HULL_EVENT_IMPLODE)
+	if (event->kind == LRG_HULL_EVENT_BURST || event->kind == LRG_HULL_EVENT_IMPLODE || event->kind == LRG_HULL_EVENT_CRACK
+	    || event->kind == LRG_HULL_EVENT_DELAMINATE)
 		job->event.energy = 0.01 * event->energy;
 	job->loud = 1.0;
 	job->time = lrg_world3d_get_fixed_time (world);

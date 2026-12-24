@@ -83,14 +83,14 @@ static const Scene saved_scenes[] = {
 static const Scene lost_scenes[] = {
 	{ 170.0, 7.0, FALSE, { { -6.0f, 0.9f, -6.8f }, { -6.4f, 1.6f, -5.0f } }, { { 0.0f, 0.0f, -0.6f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
 	  "Nobody stops it", FALSE, FALSE, 0.0f },
-	{ 200.0, 12.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
+	{ 200.0, 10.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
 	  "The walls come nearer: the string was taut", FALSE, FALSE, 0.0f },
-	{ 208.0, 12.0, TRUE, { { -0.12f, 0.16f, 1.62f }, { -0.08f, 0.18f, 1.50f } }, { { 0.48f, 0.72f, 0.52f }, { 0.50f, 0.70f, 0.52f } }, 58.0f,
-	  "A weld cracks", FALSE, FALSE, 0.0f },
-	{ 16.0, 14.0, TRUE, { { -0.35f, 0.25f, 0.30f }, { -0.30f, 0.28f, 0.40f } }, { { 0.15f, -0.20f, 2.4f }, { 0.15f, -0.10f, 2.4f } }, 78.0f,
-	  "The more leaks, the faster it goes", TRUE, FALSE, 0.0f },
-	{ 5.0, 11.0, FALSE, { { -6.6f, 0.8f, -4.6f }, { -6.4f, 0.7f, -4.2f } }, { { 0.0f, 0.0f, 0.2f }, { 0.0f, 0.0f, 0.2f } }, 50.0f,
-	  "", TRUE, FALSE, 0.0f },
+	{ 221.5, 10.5, TRUE, { { -0.12f, 0.16f, 1.62f }, { -0.08f, 0.18f, 1.50f } }, { { 0.48f, 0.72f, 0.52f }, { 0.50f, 0.70f, 0.52f } }, 58.0f,
+	  "A crack in a weld", FALSE, FALSE, 0.0f },
+	{ 6.8, 10.5, TRUE, { { 0.05f, 0.22f, 0.28f }, { 0.02f, 0.24f, 0.36f } }, { { -0.12f, 0.10f, 2.4f }, { -0.15f, 0.12f, 2.4f } }, 80.0f,
+	  "The more of them, the faster it goes", TRUE, FALSE, 0.0f },
+	{ 0.5, 11.0, FALSE, { { 10000.0f, 20.0f, 0.0f }, { 10000.0f, 20.0f, 0.0f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
+	  "Ten kilometres away, in the sea", TRUE, FALSE, 0.0f },
 	{ 0.004, 24.0, FALSE, { { -5.6f, 1.0f, 2.6f }, { -5.9f, 0.7f, 1.4f } }, { { 0.0f, 0.0f, 0.9f }, { 0.0f, 0.0f, 0.3f } }, 50.0f,
 	  "", TRUE, TRUE, 2.0f }
 };
@@ -491,6 +491,43 @@ load_font (const gchar *path,
 	return font;
 }
 
+/* Whether there is nothing to be seen: for those who were in it, and for whoever is
+ * too far away. */
+static gboolean
+is_dark (const Boat  *boat,
+         const Scene *scene)
+{
+	return scene->last && !scene->slow && ((scene->inside && boat->folded) || fabsf (scene->eye[0][0]) > 500.0f);
+}
+
+/* What stands on a black picture. */
+static void
+write_dark (const Boat  *boat,
+            const Scene *scene,
+            Font         small,
+            gint         width,
+            gint         height)
+{
+	const gfloat  unit = (gfloat) height / 1080.0f;
+	const gdouble gone = boat->folded ? boat->time - boat->end : 0.0;
+	gchar         line[160];
+	Vector2       size;
+
+	DrawRectangle (0, 0, width, height, BLACK);
+	if (scene->inside)
+	{
+		if (gone < 1.5)
+			return;
+		g_snprintf (line, sizeof line, "It took %.0f ms.  There had been signs for %.0f s", 1e3 * boat->lasts, boat->warned);
+	}
+	else if (boat->folded)
+		g_snprintf (line, sizeof line, "%s: %.1f s", scene->text, gone);
+	else
+		g_snprintf (line, sizeof line, "%s", scene->text);
+	size = MeasureTextEx (small, line, 32.0f * unit, 0.0f);
+	DrawTextEx (small, line, (Vector2) { 0.5f * ((gfloat) width - size.x), 0.5f * (gfloat) height }, 32.0f * unit, 0.0f, (Color) { 150, 160, 160, 255 });
+}
+
 /* The instruments, and what is going on. */
 static void
 write_gauges (Boat        *boat,
@@ -741,6 +778,8 @@ run (const gchar *film,
      gboolean     story,
      gint         first,
      guint        every,
+     gdouble      begin,
+     gdouble      until,
      gint         width,
      gint         height,
      guint        rate)
@@ -853,10 +892,11 @@ run (const gchar *film,
 			spent[0] += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 			steps++;
 		}
-		for (frame = 0; live && steer ? TRUE : (gdouble) frame < s->length * 60.0; frame++)
+		for (frame = 0; live && steer ? TRUE : (gdouble) frame < MIN (s->length, until) * 60.0 - 0.5; frame++)
 		{
 			const gdouble          since = frame * STEP;
-			const gboolean         keep = film != NULL ? frame % (60u / rate) == 0 : pictures != NULL && frame % (60u * every) == 30u * every;
+			const gboolean         shown = since > begin - 1e-6;
+			const gboolean         keep = !shown ? FALSE : film != NULL ? frame % (60u / rate) == 0 : pictures != NULL && frame % (60u * every) == 30u * every;
 			g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
 			gint64                 start = g_get_monotonic_time ();
 			LrgVesselGauges        g;
@@ -885,18 +925,27 @@ run (const gchar *film,
 			else
 				step (&boat, STEP);
 			place_camera (&boat, s, since, eye, target);
-			if (boat.mixer != NULL)
+			if (boat.mixer != NULL && !shown)
+			{
+				gsize n;
+
+				g_free (lrg_audio_mixer_render (boat.mixer, RATE / 60u, &n));
+			}
+			else if (boat.mixer != NULL)
 			{
 				/* a film of hundredths of a second has no sound that could be heard; it
 				 * comes back when time goes on as it does */
 				const gdouble dt = s->slow && boat.folded ? slow_step (&boat, since) : s->slow ? 0.0 : STEP;
 
-				hear (&boat, sound, CLAMP (MIN (since, s->length - since) / 0.15, 0.0, 1.0) * (dt >= STEP ? 1.0 : 0.0));
+				/* and nobody in it hears it to its end */
+				const gdouble ears = s->inside && s->last && boat.folded ? CLAMP (1.0 - (boat.time - boat.end) / boat.lasts, 0.0, 1.0) : 1.0;
+
+				hear (&boat, sound, ears * CLAMP (MIN (since, s->length - since) / 0.15, 0.0, 1.0) * (dt >= STEP ? 1.0 : 0.0));
 			}
 			spent[0] += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 			steps++;
 			/* what is drawn takes light and shadow from the pictures before it */
-			if (!draws || (!live && !keep && !(pictures != NULL && frame % (60u * every) >= 30u * every - MIN (6u, 30u * every)
+			if (!draws || (!live && !keep && !(film != NULL && since > begin - 0.2) && !(pictures != NULL && frame % (60u * every) >= 30u * every - MIN (6u, 30u * every)
 			                             && frame % (60u * every) < 30u * every)))
 				continue;
 			start = g_get_monotonic_time ();
@@ -907,11 +956,15 @@ run (const gchar *film,
 			lrg_camera3d_set_target_xyz (camera, target[0], target[1], target[2]);
 			lrg_camera3d_set_fovy (camera, s->fov);
 			grl_window_begin_drawing (window);
-			lrg_world3d_renderer_render (renderer, boat.world, camera, canvas, 0, 0);
+			if (!is_dark (&boat, s))
+				lrg_world3d_renderer_render (renderer, boat.world, camera, canvas, 0, 0);
 			rlDrawRenderBatchActive ();
 			if (canvas != NULL)
 				grl_render_texture_begin (canvas);
-			write_gauges (&boat, s, since, large, small, width, height);
+			if (is_dark (&boat, s))
+				write_dark (&boat, s, small, width, height);
+			else
+				write_gauges (&boat, s, since, large, small, width, height);
 			rlDrawRenderBatchActive ();
 			if (canvas != NULL)
 				grl_render_texture_end (canvas);
@@ -975,6 +1028,8 @@ main (int   argc,
 	gboolean                  license = FALSE;
 	gint                      scene = 0;
 	gint                      every = 2;
+	gdouble                   begin = 0.0;
+	gdouble                   until = 1e9;
 	gint                      width = 1920;
 	gint                      height = 1080;
 	gint                      rate = 60;
@@ -985,6 +1040,8 @@ main (int   argc,
 		{ "pictures", 'p', 0, G_OPTION_ARG_FILENAME, &pictures, "Write pictures to DIR", "DIR" },
 		{ "every", 0, 0, G_OPTION_ARG_INT, &every, "Seconds from one of them to the next (2)", "S" },
 		{ "scene", 0, 0, G_OPTION_ARG_INT, &scene, "Only this scene, from 1", "N" },
+		{ "begin", 0, 0, G_OPTION_ARG_DOUBLE, &begin, "Show nothing of a scene before this second of it", "S" },
+		{ "until", 0, 0, G_OPTION_ARG_DOUBLE, &until, "And nothing from this one on", "S" },
 		{ "font", 0, 0, G_OPTION_ARG_FILENAME, &font, "A .ttf file for the gauges", "FILE" },
 		{ "lost", 0, 0, G_OPTION_ARG_NONE, &lost, "Nobody stops it", NULL },
 		{ "story", 0, 0, G_OPTION_ARG_NONE, &story, "Only tell what happens, without a window", NULL },
@@ -1034,5 +1091,5 @@ main (int   argc,
 	if (level == NULL)
 		level = g_strdup (g_file_test ("data/depth/submarine.rlevel", G_FILE_TEST_EXISTS) ? "data/depth/submarine.rlevel"
 		                                                                                  : "examples/data/depth/submarine.rlevel");
-	return run (film, sound, pictures, font, level, steer, lost, story, scene, (guint) every, width, height, (guint) rate);
+	return run (film, sound, pictures, font, level, steer, lost, story, scene, (guint) every, begin, until, width, height, (guint) rate);
 }
