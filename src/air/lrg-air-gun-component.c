@@ -14,6 +14,7 @@
 #include "lrg-air-sound-bus.h"
 #include "lrg-air-flow-component-private.h"
 #include "lrg-air-pane-component.h"
+#include "lrg-air-surface-component.h"
 #include "lrg-contact-sounds-private.h"
 #include "lrg-air-synth-private.h"
 #include "../lrg-log.h"
@@ -466,6 +467,7 @@ show_flash (LrgAirGunComponent *self,
 		g_autoptr(LrgLightComponent)        light = lrg_light_component_new_with_kind (LRG_LIGHT3D_POINT);
 		g_autoptr(LrgMeshRendererComponent) fire = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CONE);
 		g_autoptr(LrgMaterial)              glow = lrg_material_new ();
+		g_autoptr(LrgAirSurfaceComponent)   surface = lrg_air_surface_component_new (NULL);
 		gfloat                              at[3] = { 0.0f, 0.0f, -0.1f };
 		gfloat                              turn[3] = { (gfloat) -G_PI / 2.0f, 0.0f, 0.0f };
 
@@ -479,6 +481,9 @@ show_flash (LrgAirGunComponent *self,
 		lrg_material_set_shading_model (glow, LRG_SHADING_MODEL_UNLIT);
 		lrg_material_set_base_color (glow, 1.0f, 0.93f, 0.72f, 1.0f);
 		lrg_mesh_renderer_component_set_material (fire, G_OBJECT (glow));
+		/* nor is it a wall in front of the muzzle */
+		lrg_air_surface_component_set_solid (surface, FALSE);
+		lrg_entity3d_add_component (self->flash_entity, LRG_COMPONENT (surface));
 		lrg_entity3d_add_component (self->flash_entity, LRG_COMPONENT (light));
 		lrg_entity3d_add_component (self->flash_entity, LRG_COMPONENT (fire));
 		lrg_entity3d_set_position (self->flash_entity, at);

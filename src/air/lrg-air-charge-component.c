@@ -17,6 +17,7 @@
 #include "lrg-air-pane-component-private.h"
 #include "lrg-air-share-private.h"
 #include "lrg-air-sound-bus.h"
+#include "lrg-air-surface-component.h"
 #include "../audio/lrg-audio-dsp-private.h"
 #include "../world3d/lrg-world3d.h"
 #include "../graphics/lrg-material.h"
@@ -224,6 +225,7 @@ show_flash (LrgAirChargeComponent *self,
 	g_autoptr(LrgLightComponent)        light = lrg_light_component_new_with_kind (LRG_LIGHT3D_POINT);
 	g_autoptr(LrgMeshRendererComponent) fire = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_UV_SPHERE);
 	g_autoptr(LrgMaterial)              glow = lrg_material_new ();
+	g_autoptr(LrgAirSurfaceComponent)   surface = lrg_air_surface_component_new (NULL);
 	gfloat                              size = (gfloat) cbrt (tnt);
 
 	/* some metre for a kilogram, for some 50 ms: estimates */
@@ -237,6 +239,9 @@ show_flash (LrgAirChargeComponent *self,
 	lrg_material_set_shading_model (glow, LRG_SHADING_MODEL_UNLIT);
 	lrg_material_set_base_color (glow, 1.0f, 0.93f, 0.72f, 1.0f);
 	lrg_mesh_renderer_component_set_material (fire, G_OBJECT (glow));
+	/* nor is it a wall round the charge */
+	lrg_air_surface_component_set_solid (surface, FALSE);
+	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (surface));
 	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (light));
 	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (fire));
 	lrg_entity3d_set_position (self->flash, at);
