@@ -54,7 +54,7 @@ main (void)
 
 [[file:images/jar.png]]
 
-Oil on water; shaken; two seconds after.
+Oil poured on water; shaken; three seconds after.
 
 ** Who mixes with whom
 :PROPERTIES:

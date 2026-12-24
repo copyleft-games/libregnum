@@ -77,7 +77,8 @@ stage_open (Stage       *stage,
 			return FALSE;
 		}
 	}
-	if (lrg_world3d_get_environment (stage->world) != NULL)
+	/* the path tracer finds light enough */
+	if (lrg_world3d_get_environment (stage->world) != NULL && stage->still == NULL)
 		lrg_environment_set_exposure (lrg_world3d_get_environment (stage->world), 1.0f);
 	{
 		/* a light card behind, as liquids are photographed */
@@ -90,7 +91,7 @@ stage_open (Stage       *stage,
 		lrg_material_set_base_color (white, 0.9f, 0.9f, 0.88f, 1.0f);
 		lrg_material_set_roughness (white, 0.95f);
 		lrg_material_set_emission_color (white, 0.80f, 0.82f, 0.84f);
-		lrg_material_set_emission_strength (white, 1.4f);
+		lrg_material_set_emission_strength (white, stage->still != NULL ? 0.8f : 1.4f);
 		lrg_mesh_renderer_component_set_material (drawn, G_OBJECT (white));
 		lrg_entity3d_add_component (card, LRG_COMPONENT (drawn));
 		lrg_entity3d_set_position (card, at);
@@ -599,7 +600,7 @@ trace (Stage *stage)
 	g_autoptr(GrlImage)      image = NULL;
 
 	lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (tracer), 960, 540);
-	g_object_set (lrg_path_tracer_get_settings (tracer), "samples", 96, NULL);
+	g_object_set (lrg_path_tracer_get_settings (tracer), "samples", 64, NULL);
 	lrg_path_tracer_set_base_dir (tracer, dir);
 	/* the level's liquids come with it */
 	lrg_path_tracer_add_world (tracer, stage->world);
