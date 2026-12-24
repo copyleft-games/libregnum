@@ -1625,6 +1625,9 @@ test_bad_numbers (void)
 	lrg_sprite_baker_set_direction_angles (baker, strange_angles, 2);
 	g_test_assert_expected_messages ();
 	g_assert_cmpfloat (lrg_sprite_baker_get_direction_angle (baker, 1), ==, 180.0f);
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*isfinite*");
+	lrg_sprite_baker_set_pivot (baker, 0.0f, NAN, 0.0f);
+	g_test_assert_expected_messages ();
 }
 
 /* a sheet nobody can hold is refused before the model is posed */
@@ -1786,6 +1789,116 @@ test_save_elsewhere (void)
 	g_rmdir (dir);
 }
 
+/* A speck between three equal pixels goes, on whichever side the fourth,
+ * different one lies. */
+static void
+test_clean_colors (void)
+{
+	static const gint         sides[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new ();
+	g_autoptr(LrgSpriteSheet) sheet = NULL;
+	g_autoptr(GError)         error = NULL;
+	const guint8             *px;
+	const guint8             *plain = NULL;
+	gsize                     size = 0;
+	gsize                     i;
+	gint                      x;
+	gint                      y;
+
+	for (y = 0; y < 5; y++)
+		for (x = 0; x < 20; x++)
+		{
+			gint   cx = x / 5 * 5 + 2;
+			gint   side = x / 5;
+			gfloat level = 0.5f;
+			gfloat color[4];
+			guint  v[4];
+			gint   k;
+
+			if (x == cx && y == 2)
+				level = 0.53f;
+			else if (x == cx + sides[side][0] && y == 2 + sides[side][1])
+				level = 0.47f;
+			color[0] = color[1] = color[2] = level;
+			color[3] = 1.0f;
+			lrg_mesh_data_color_from_srgb (color, color);
+			for (k = 0; k < 4; k++)
+			{
+				static const gfloat normal[3] = { 0.0f, 0.0f, 1.0f };
+
+				v[k] = lrg_mesh_data_add_vertex (mesh, (gfloat) (x + (k == 1 || k == 2)), (gfloat) (y + (k >= 2)), 0.0f);
+				lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_NORMAL, v[k], normal);
+				lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_COLOR, v[k], color);
+			}
+			lrg_mesh_data_add_quad (mesh, v[0], v[1], v[2], v[3]);
+		}
+	lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
+	lrg_sprite_baker_set_directions (baker, 1);
+	g_object_set (baker, "pixels-per-unit", 1.0f, NULL);
+	sheet = lrg_sprite_baker_bake (baker, "wall", NULL, &error);
+	g_assert_no_error (error);
+	px = grl_image_get_pixels (lrg_sprite_baker_get_image (baker), &size);
+	for (i = 0; i < size; i += 4)
+	{
+		if (px[i + 3] == 0)
+			continue;
+		if (plain == NULL)
+			plain = px + i;
+		g_assert_cmpmem (px + i, 4, plain, 4);
+	}
+	g_assert_nonnull (plain);
+}
+
+typedef struct
+{
+	GCancellable *cancellable;
+	gdouble       at;
+	gdouble       last;
+} Stopper;
+
+static void
+stop_at (LrgSpriteBaker *baker,
+         gdouble         fraction,
+         gpointer        user_data)
+{
+	Stopper *stopper = user_data;
+
+	stopper->last = fraction;
+	if (fraction >= stopper->at)
+		g_cancellable_cancel (stopper->cancellable);
+}
+
+/* it stops wherever it is, not only while it draws */
+static void
+test_cancel (void)
+{
+	static const gdouble moments[] = { 0.0, 0.05, 0.3, 0.7, 0.85 };
+	guint                i;
+
+	for (i = 0; i < G_N_ELEMENTS (moments); i++)
+	{
+		g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+		g_autoptr(LrgMeshData)    mesh = rainbow_box ();
+		g_autoptr(GCancellable)   cancellable = g_cancellable_new ();
+		g_autoptr(GError)         error = NULL;
+		Stopper                   stopper = { cancellable, moments[i], 0.0 };
+
+		lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
+		lrg_sprite_baker_set_directions (baker, 8);
+		lrg_sprite_baker_add_clip (baker, "bob", NULL, 6, 6.0f, TRUE);
+		lrg_sprite_baker_set_pose_func (baker, moving_box, NULL, NULL);
+		g_object_set (baker, "bands", 3u, "palette-size", 8u, NULL);
+		g_signal_connect (baker, "progress", G_CALLBACK (stop_at), &stopper);
+		g_assert_null (lrg_sprite_baker_bake (baker, "box", cancellable, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+		g_assert_null (lrg_sprite_baker_get_image (baker));
+		g_assert_cmpfloat (stopper.last, <, 1.0);
+		/* it says so soon */
+		g_assert_cmpfloat (stopper.last, <=, moments[i] + 0.25);
+	}
+}
+
 int
 main (int    argc,
       char **argv)
@@ -1822,5 +1935,7 @@ main (int    argc,
 	g_test_add_func ("/sprite-baker/reentrancy", test_reentrancy);
 	g_test_add_func ("/sprite-baker/cutout-material", test_cutout_material);
 	g_test_add_func ("/sprite-baker/save-elsewhere", test_save_elsewhere);
+	g_test_add_func ("/sprite-baker/clean-colors", test_clean_colors);
+	g_test_add_func ("/sprite-baker/cancel", test_cancel);
 	return g_test_run ();
 }

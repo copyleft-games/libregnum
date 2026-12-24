@@ -237,12 +237,13 @@ void _lrg_baker_finish        (const BakerCamera *camera,
                                BakerPx           *px,
                                BakerRgba         *out);
 
-/* RGB triplets; @fixed ones are kept as they are */
+/* RGB triplets; @fixed ones are kept as they are.  NULL when cancelled */
 GByteArray *_lrg_baker_extract_palette (const BakerRgba *pixels,
                                         gsize            n_pixels,
                                         guint            n_colors,
                                         const guint8    *fixed,
-                                        guint            n_fixed);
+                                        guint            n_fixed,
+                                        GCancellable    *cancellable);
 void        _lrg_baker_apply_palette   (BakerRgba    *pixels,
                                         gsize         n_pixels,
                                         const guint8 *palette,
