@@ -85,6 +85,14 @@ speed_of (LrgLiquidParticles *p)
 	return sqrt (sum * 8.0 / n);
 }
 
+/* Under a sanitizer or valgrind each way through the code is taken, but not for
+ * as long as numbers need to settle. */
+static gboolean
+is_watched (void)
+{
+	return g_getenv ("LRG_TEST_MEMCHECK") != NULL;
+}
+
 /* Water at rest keeps its depth and stays at rest: for half a minute, and with
  * frames of 1 to 50 ms as they come. */
 static void
@@ -105,7 +113,7 @@ test_rest (gconstpointer gpu)
 
 		n = lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
 		g_assert_cmpfloat_with_epsilon (n * lrg_liquid_particles_get_particle_volume (p), 0.032, 1e-6);
-		while (t < 30.0)
+		while (t < (is_watched () ? 1.0 : 30.0))
 		{
 			const gdouble dt = odd ? g_rand_double_range (rand, 0.001, 0.05) : 1.0 / 60.0;
 
@@ -119,6 +127,8 @@ test_rest (gconstpointer gpu)
 		}
 		g_test_message ("depth %.4f m, true 0.2; at most %.4f m/s", 2.0 * mean_of (p, 1, -1), worst);
 		g_assert_cmpuint (lrg_liquid_particles_get_count (p), ==, n);
+		if (is_watched ())
+			continue;
 		g_assert_cmpfloat_with_epsilon (2.0 * mean_of (p, 1, -1), 0.2, 0.004);
 		g_assert_cmpfloat (worst, <, 0.01);
 	}
@@ -136,8 +146,8 @@ test_wave (gconstpointer gpu)
 	guint                         i;
 
 	lrg_liquid_particles_add_box (p, 0, lo, hi, push);
-	run (p, 2.0, 1.0 / 60.0);
-	for (i = 0; i < 4; i++)
+	run (p, is_watched () ? 0.2 : 2.0, 1.0 / 60.0);
+	for (i = 0; i < 4 && !is_watched (); i++)
 	{
 		/* above the still water's */
 		energy[i] = 0.5 * speed_of (p) * speed_of (p) + G * (mean_of (p, 1, -1) - 0.0993);
@@ -145,6 +155,8 @@ test_wave (gconstpointer gpu)
 		if (i < 3)
 			run (p, 12.0, 1.0 / 60.0);
 	}
+	if (is_watched ())
+		return;
 	g_assert_cmpfloat (energy[1], <, 1.05 * energy[0]);
 	g_assert_cmpfloat (energy[2], <, 1.05 * energy[1]);
 	g_assert_cmpfloat (energy[3], <, 0.9 * energy[0]);
@@ -318,8 +330,10 @@ test_cup (gconstpointer gpu)
 	id = lrg_liquid_particles_add_collider (p, cup, m);
 	g_assert_cmpuint (id, ==, 0);
 	jet = lrg_liquid_particles_add_jet (p, 0, mouth, down, 0.01f);
-	run (p, 1.5, 1.0 / 60.0);
+	run (p, is_watched () ? 0.3 : 1.5, 1.0 / 60.0);
 	lrg_liquid_particles_set_jet (p, jet, mouth, NULL);
+	if (is_watched ())
+		return;
 	run (p, 1.5, 1.0 / 60.0);
 	volume = lrg_liquid_particles_get_count (p) * lrg_liquid_particles_get_particle_volume (p);
 	g_assert_cmpfloat_with_epsilon (volume, G_PI * 1e-4 * 0.8 * 1.5, 0.01 * volume);
@@ -563,7 +577,7 @@ float_crate (gconstpointer gpu,
 	lrg_liquid_particles_add_box (p, 0, none, full, NULL);
 	lrg_dynamics_world_get_transform (world, body, m, NULL);
 	number = lrg_liquid_particles_add_collider (p, crate, m);
-	for (k = 1; k <= 60 * 15; k++)
+	for (k = 1; k <= (is_watched () ? 60u : 60u * 15u); k++)
 	{
 		lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
 		lrg_dynamics_world_get_transform (world, body, m, NULL);
@@ -578,6 +592,8 @@ float_crate (gconstpointer gpu,
 			level += s.surface / 300.0;
 		}
 	}
+	if (is_watched ())
+		return;
 	g_test_message ("%.0f kg/m3: level %.3f m, true %.3f; %.3f m under it, true %.3f", density, level,
 	                0.5 + under * volume / 1.44, level - y + 0.12, under * 0.24);
 	/* half a cell */
