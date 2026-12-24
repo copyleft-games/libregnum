@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "lrg-air-poisson-private.h"
+#include "lrg-air-save-private.h"
 #include "lrg-air-wind-private.h"
 
 #define SECTORS      16
@@ -1348,6 +1349,19 @@ manage (LrgAirWind *self)
 }
 
 void
+_lrg_air_wind_drift (gdouble *drift,
+                     gdouble  angle,
+                     gdouble  speed,
+                     gdouble  seconds)
+{
+	/* a little askew, so that a place meets another part of the box each time
+	 * it comes by */
+	drift[0] += (cos (angle) - 0.0618 * sin (angle)) * speed * seconds;
+	drift[1] += 0.0414 * speed * seconds;
+	drift[2] += (sin (angle) + 0.0618 * cos (angle)) * speed * seconds;
+}
+
+void
 lrg_air_wind_step (LrgAirWind *self,
                    gdouble     dt)
 {
@@ -1356,12 +1370,22 @@ lrg_air_wind_step (LrgAirWind *self,
 	g_return_if_fail (LRG_IS_AIR_WIND (self));
 
 	self->time += dt;
-	/* a little askew, so that a place meets another part of the box each time
-	 * it comes by */
-	self->drift[0] += (cos (angle) - 0.0618 * sin (angle)) * self->speed * dt;
-	self->drift[1] += 0.0414 * self->speed * dt;
-	self->drift[2] += (sin (angle) + 0.0618 * cos (angle)) * self->speed * dt;
+	_lrg_air_wind_drift (self->drift, angle, self->speed, dt);
 	(void) manage (self);
+}
+
+void
+_lrg_air_wind_get_drift (LrgAirWind *self,
+                         gdouble    *out)
+{
+	memcpy (out, self->drift, sizeof self->drift);
+}
+
+void
+_lrg_air_wind_set_drift (LrgAirWind    *self,
+                         const gdouble *drift)
+{
+	memcpy (self->drift, drift, sizeof self->drift);
 }
 
 void

@@ -25,6 +25,8 @@
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
+#include "lrg-air-net-private.h"
+#include "lrg-air-save-private.h"
 
 #define FLASH_TIME  (0.030)     /* s a flash is seen: two frames at 60 Hz */
 #define MAX_BOUNCES (2)
@@ -260,6 +262,8 @@ fly (LrgAirGunComponent *self,
 			{
 				event->energy *= self->damage;
 				event->seed = lrg_dsp_rng_next (&self->rng);
+				/* what breaks is the host's to say */
+				if (!_lrg_air_net_is_guest (world))
 				(void) lrg_destruction_world_queue_damage (lrg_world3d_get_destruction (world), event, NULL);
 			}
 		}
@@ -271,7 +275,8 @@ fly (LrgAirGunComponent *self,
 
 			if (pane != NULL && lrg_component_get_enabled (pane))
 			{
-				lrg_air_pane_component_break (LRG_AIR_PANE_COMPONENT (pane));
+				if (!_lrg_air_net_is_guest (world))
+					lrg_air_pane_component_break (LRG_AIR_PANE_COMPONENT (pane));
 				v *= 0.95;
 				for (k = 0; k < 3; k++)
 					from[k] = hit.point[k] + d[k] * 0.03f;
@@ -501,7 +506,8 @@ static void
 shoot (LrgAirGunComponent *self,
        LrgWorld3D         *world,
        LrgEntity3D        *entity,
-       gdouble             time)
+       gdouble             time,
+       const AirNetShot   *told)
 {
 	LrgAirSoundBus      *bus = lrg_air_sound_bus_get (world);
 	guint                pellets = (guint) lrg_shot_profile_get (self->profile, "pellets");
@@ -522,6 +528,30 @@ shoot (LrgAirGunComponent *self,
 	lrg_entity3d_get_forward (entity, ahead);
 	lrg_entity3d_get_right (entity, right);
 	lrg_entity3d_get_up (entity, up);
+	if (told != NULL)
+	{
+		/* as it was on the host: this gun may lag a little behind that one */
+		memcpy (at, told->at, sizeof at);
+		memcpy (ahead, told->ahead, sizeof ahead);
+		memcpy (up, told->up, sizeof up);
+		right[0] = ahead[1] * up[2] - ahead[2] * up[1];
+		right[1] = ahead[2] * up[0] - ahead[0] * up[2];
+		right[2] = ahead[0] * up[1] - ahead[1] * up[0];
+	}
+	else
+	{
+		AirNetShot shot;
+
+		shot.time = time;
+		shot.number = self->count;
+		shot.rounds = self->rounds;
+		shot.first = self->first_shot;
+		shot.luck = self->rng;
+		memcpy (shot.at, at, sizeof at);
+		memcpy (shot.ahead, ahead, sizeof ahead);
+		memcpy (shot.up, up, sizeof up);
+		_lrg_air_net_tell_shot (world, entity, &shot);
+	}
 	for (i = 0; i < pellets; i++)
 	{
 		gfloat  d[3];
@@ -601,6 +631,21 @@ lrg_air_gun_component_fixed_update (LrgComponent *component,
 		lrg_entity3d_set_active (self->flash_entity, FALSE);
 		lrg_entity3d_set_visible (self->flash_entity, FALSE);
 	}
+	if (_lrg_air_net_is_guest (world))
+	{
+		AirNetShot told;
+
+		self->trigger = FALSE;
+		while (_lrg_air_net_next_shot (world, entity, time + step, &told))
+		{
+			self->count = told.number;
+			self->rounds = told.rounds;
+			self->first_shot = told.first;
+			self->rng = told.luck;
+			shoot (self, world, entity, told.time, &told);
+		}
+		return;
+	}
 	if (self->trigger && self->next < time)
 		self->next = time;
 	while (self->trigger && self->next < time + step)
@@ -611,7 +656,7 @@ lrg_air_gun_component_fixed_update (LrgComponent *component,
 			break;
 		}
 		self->rounds--;
-		shoot (self, world, entity, self->next);
+		shoot (self, world, entity, self->next, NULL);
 		self->next += self->interval;
 		if (self->left > 0 && --self->left == 0)
 			self->trigger = FALSE;
@@ -910,7 +955,7 @@ lrg_air_gun_component_fire (LrgAirGunComponent *self,
 	g_return_val_if_fail (LRG_IS_AIR_GUN_COMPONENT (self), FALSE);
 
 	load_profile (self);
-	if (self->rounds == 0)
+	if (self->rounds == 0 || _lrg_air_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))))
 		return FALSE;
 	fastest = 60.0 / lrg_shot_profile_get (self->profile, "rate");
 	self->interval = MAX (interval, fastest);
@@ -941,4 +986,27 @@ lrg_air_gun_component_get_rounds (LrgAirGunComponent *self)
 	g_return_val_if_fail (LRG_IS_AIR_GUN_COMPONENT (self), 0);
 	load_profile (self);
 	return self->rounds;
+}
+
+void
+_lrg_air_gun_component_get_state (LrgAirGunComponent *self,
+                                  AirGunState        *out)
+{
+	load_profile (self);
+	out->rounds = self->rounds;
+	out->count = self->count;
+	out->first = self->first_shot;
+	out->luck = self->rng;
+}
+
+void
+_lrg_air_gun_component_set_state (LrgAirGunComponent *self,
+                                  const AirGunState  *state)
+{
+	load_profile (self);
+	self->trigger = FALSE;
+	self->rounds = state->rounds;
+	self->count = state->count;
+	self->first_shot = state->first;
+	self->rng = state->luck;
 }

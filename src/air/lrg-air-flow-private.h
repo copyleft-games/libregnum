@@ -53,6 +53,10 @@ G_GNUC_INTERNAL gboolean _lrg_air_state_sample    (LrgAirState  *self,
                                                    gboolean      coarse,
                                                    LrgAirSample *out);
 
+/* Pa outside at a height, without wind. */
+G_GNUC_INTERNAL gdouble  _lrg_air_state_get_pressure_outside (LrgAirState *self,
+                                                              gdouble      height);
+
 /* lrg_air_flow_puff() for things that a blast has pushed already: only what is
  * soft, and people, feel it. */
 G_GNUC_INTERNAL void     _lrg_air_flow_blast      (LrgAirFlow   *self,

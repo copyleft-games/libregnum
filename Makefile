@@ -634,6 +634,10 @@ PUBLIC_HEADERS := \
 	src/air/lrg-air-flow-component.h \
 	src/air/lrg-air-smoke-component.h \
 	src/air/lrg-air-pane-component.h \
+	src/air/lrg-air-devices.h \
+	src/air/lrg-air-slice.h \
+	src/air/lrg-air-report.h \
+	src/air/lrg-air-net.h \
 	src/liquid/lrg-liquid.h \
 	src/liquid/lrg-liquid-field.h \
 	src/liquid/lrg-buoyancy.h \
@@ -1720,6 +1724,11 @@ SOURCES := \
 	src/air/lrg-air-flow-component.c \
 	src/air/lrg-air-smoke-component.c \
 	src/air/lrg-air-pane-component.c \
+	src/air/lrg-air-devices.c \
+	src/air/lrg-air-slice.c \
+	src/air/lrg-air-report.c \
+	src/air/lrg-air-names.c \
+	src/air/lrg-air-net.c \
 	src/liquid/lrg-liquid.c \
 	src/liquid/lrg-liquid-field.c \
 	src/liquid/lrg-buoyancy.c \

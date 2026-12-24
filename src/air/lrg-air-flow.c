@@ -350,6 +350,16 @@ lrg_air_state_get_velocity (LrgAirState  *self,
 	memcpy (out_velocity, sample.velocity, sizeof sample.velocity);
 }
 
+gdouble
+_lrg_air_state_get_pressure_outside (LrgAirState *self,
+                                     gdouble      height)
+{
+	const LrgAirSample *air = &self->gas->outside;
+
+	/* as _lrg_air_gas_state_sample() has it */
+	return MAX (air->pressure - (gdouble) air->density * self->gas->gravity * height, 0.0);
+}
+
 guint
 _lrg_air_state_get_n_movers (LrgAirState *self)
 {

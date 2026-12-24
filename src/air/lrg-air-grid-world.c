@@ -20,6 +20,7 @@
 #include "../destruction/lrg-destructible-mesh.h"
 #include "../graphics/lrg-gltf-geometry.h"
 #include "../graphics/lrg-material.h"
+#include "lrg-air-report-private.h"
 #include "../graphics/lrg-terrain-asset-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
 #include "../landscape/lrg-landscape-component.h"
@@ -95,34 +96,48 @@ surface_of (LrgEntity3D *entity)
 	return NULL;
 }
 
+LrgAirMaterial *
+_lrg_air_material_of_entity (LrgEntity3D    *entity,
+                             const gchar    *more,
+                             LrgAirGuessKind *out_kind)
+{
+	LrgAirSurfaceComponent   *surface = surface_of (entity);
+	g_autoptr(LrgAirMaterial) material = surface != NULL ? lrg_air_surface_component_ref_material (surface) : NULL;
+	const gchar              *name = lrg_entity3d_get_name (entity);
+	LrgAirGuessKind           kind = LRG_AIR_GUESS_SAID;
+
+	if (material == NULL)
+	{
+		/* what it is made of says more than what it is called */
+		if (lrg_air_material_find_preset (more) != NULL)
+		{
+			material = lrg_air_material_new_guess (more);
+			kind = LRG_AIR_GUESS_MATERIAL;
+		}
+		else
+		{
+			material = lrg_air_material_new_guess (name);
+			kind = lrg_air_material_find_preset (name) != NULL ? LRG_AIR_GUESS_NAME : LRG_AIR_GUESS_NOTHING;
+		}
+	}
+	if (out_kind != NULL)
+		*out_kind = kind;
+	return g_steal_pointer (&material);
+}
+
 /* The number of an entity's material; @more is another name to guess from. */
 static guint
 material_of (Sync        *sync,
              LrgEntity3D *entity,
              const gchar *more)
 {
-	LrgAirSurfaceComponent   *surface = surface_of (entity);
-	g_autoptr(LrgAirMaterial) material = surface != NULL ? lrg_air_surface_component_ref_material (surface) : NULL;
+	g_autoptr(LrgAirMaterial) material = _lrg_air_material_of_entity (entity, more, NULL);
 
-	if (material == NULL)
-	{
-		const gchar *name = lrg_entity3d_get_name (entity);
-
-		/* what it is made of says more than what it is called */
-		if (more != NULL && *more != '\0')
-		{
-			material = lrg_air_material_new_guess (more);
-			if (strcmp (lrg_air_material_get_name (material), "plaster") == 0)
-				g_clear_object (&material);
-		}
-		if (material == NULL)
-			material = lrg_air_material_new_guess (name);
-	}
 	return lrg_air_grid_add_material (sync->grid, material);
 }
 
-static gchar *
-name_of_material (LrgMeshRendererComponent *mr)
+gchar *
+_lrg_air_name_of_material (LrgMeshRendererComponent *mr)
 {
 	GObject *material = lrg_mesh_renderer_component_get_effective_material (mr);
 	gchar   *name = NULL;
@@ -346,7 +361,7 @@ sync_renderer (Sync         *sync,
 	if (data == NULL && asset == NULL)
 		_lrg_trace_primitive_params (mr, primitive, params);
 	surface = surface_mark (entity);
-	hint = name_of_material (mr);
+	hint = _lrg_air_name_of_material (mr);
 	part = part_of (sync, component,
 	                g_strdup_printf ("%" G_GUINT64_FORMAT ":%s:%p:%d:%g:%g:%g:%s:%s",
 	                                 data != NULL ? _lrg_mesh_renderer_component_get_mesh_data_serial (mr) : 0,

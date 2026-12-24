@@ -30,6 +30,7 @@ struct _LrgAirFlowComponent
 	gfloat        wind_heading;
 	gfloat        roughness;
 	gfloat        turbulence;
+	guint         seed;
 	gfloat        pressure;
 	gfloat        temperature;
 	gfloat        humidity;
@@ -69,6 +70,7 @@ enum
 	PROP_WIND_HEADING,
 	PROP_ROUGHNESS,
 	PROP_TURBULENCE,
+	PROP_SEED,
 	PROP_PRESSURE,
 	PROP_TEMPERATURE,
 	PROP_HUMIDITY,
@@ -111,7 +113,7 @@ apply_settings (LrgAirFlowComponent *self)
 {
 	if (self->wind_new)
 		g_object_set (lrg_air_flow_get_wind (self->flow), "speed", self->wind_speed, "heading", self->wind_heading,
-		              "roughness", self->roughness, "turbulence", self->turbulence, NULL);
+		              "roughness", self->roughness, "turbulence", self->turbulence, "seed", self->seed, NULL);
 	if (self->outside_new)
 	{
 		LrgAirSample air;
@@ -410,6 +412,7 @@ lrg_air_flow_component_get_property (GObject    *object,
 	case PROP_WIND_HEADING: g_value_set_float (value, self->wind_heading); break;
 	case PROP_ROUGHNESS:    g_value_set_float (value, self->roughness); break;
 	case PROP_TURBULENCE:   g_value_set_float (value, self->turbulence); break;
+	case PROP_SEED:         g_value_set_uint (value, self->seed); break;
 	case PROP_PRESSURE:     g_value_set_float (value, self->pressure); break;
 	case PROP_TEMPERATURE:  g_value_set_float (value, self->temperature); break;
 	case PROP_HUMIDITY:     g_value_set_float (value, self->humidity); break;
@@ -444,6 +447,10 @@ lrg_air_flow_component_set_property (GObject      *object,
 	case PROP_WIND_SPEED:   self->wind_speed = g_value_get_float (value); self->wind_new = TRUE; break;
 	case PROP_WIND_HEADING: self->wind_heading = g_value_get_float (value); self->wind_new = TRUE; break;
 	case PROP_ROUGHNESS:    self->roughness = g_value_get_float (value); self->wind_new = TRUE; break;
+	case PROP_SEED:
+		self->seed = g_value_get_uint (value);
+		self->wind_new = TRUE;
+		break;
 	case PROP_TURBULENCE:   self->turbulence = g_value_get_float (value); self->wind_new = TRUE; break;
 	case PROP_PRESSURE:     self->pressure = g_value_get_float (value); self->outside_new = TRUE; break;
 	case PROP_TEMPERATURE:  self->temperature = g_value_get_float (value); self->outside_new = TRUE; break;
@@ -547,6 +554,15 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_TURBULENCE] = g_param_spec_float ("turbulence", NULL, "Strength of gusts", 0.0f, 3.0f, 1.0f, flags);
+
+	/**
+	 * LrgAirFlowComponent:seed:
+	 *
+	 * Of the gusts: the same seed blows the same gusts everywhere.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SEED] = g_param_spec_uint ("seed", NULL, "Of the gusts", 0, G_MAXUINT, 1, flags);
 
 	/**
 	 * LrgAirFlowComponent:pressure:
@@ -670,6 +686,7 @@ lrg_air_flow_component_init (LrgAirFlowComponent *self)
 	self->pace = 1;
 	self->roughness = 0.05f;
 	self->turbulence = 1.0f;
+	self->seed = 1;
 	self->pressure = 101325.0f;
 	self->temperature = 293.15f;
 	self->humidity = 0.5f;
