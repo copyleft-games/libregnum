@@ -149,6 +149,8 @@ generate (LrgAssetGenerator *generator, LrgAssetRequest *request, GCancellable *
 :END:
 =lrg_ai_asset_generator_new()= takes ="openai"=, ="openai-compatible"=, ="gemini"= or ="grok"=; there is no default. Keys and addresses come from where ai-glib reads them (=OPENAI_API_KEY=, =OPENAI_BASE_URL=, =OPENAI_COMPATIBLE_BASE_URL=, =GEMINI_API_KEY=, =XAI_API_KEY=). =lrg_ai_asset_generator_new_for_client()= takes any object that implements ai-glib's =AiImageGenerator=. It makes everything but models.
 
+A model may answer with the address of the image instead of the image. It is downloaded only from the server that was asked, or over https from a host of the public internet. Addresses of this machine and of the local network are refused with =LRG_ASSET_GENERATION_ERROR_NETWORK=. The key is never sent along.
+
 What a model does not take is not silently lost: a negative prompt is put into words at the end of the prompt, and a seed the model ignores is not recorded. =lrg_ai_asset_generator_set_licence()= (=lrg_ai_asset_generator_get_licence()=) sets the note about the provider's terms. Without =AI=1= the constructors fail with =LRG_ASSET_GENERATION_ERROR_UNSUPPORTED= and =lrg_ai_asset_generator_is_built_in()= is false. Building with ai-glib: [[file:../ai/decision.org::#building][decision.org]].
 
 ** Results and provenance

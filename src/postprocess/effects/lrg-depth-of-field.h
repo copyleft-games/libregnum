@@ -34,6 +34,8 @@ G_DECLARE_FINAL_TYPE (LrgDepthOfField, lrg_depth_of_field, LRG, DEPTH_OF_FIELD, 
  * The priority a new #LrgDepthOfField starts with, below the 0 of the
  * other effects: a lens blurs light, so it comes before bloom and
  * tonemap.
+ *
+ * Since: 0.34
  */
 #define LRG_DEPTH_OF_FIELD_PRIORITY (-100)
 
@@ -46,6 +48,8 @@ G_DECLARE_FINAL_TYPE (LrgDepthOfField, lrg_depth_of_field, LRG, DEPTH_OF_FIELD, 
  * `depth-of-field`.
  *
  * Returns: (transfer full): a new #LrgDepthOfField
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgDepthOfField *
@@ -56,6 +60,8 @@ lrg_depth_of_field_new (void);
  * @self: an #LrgDepthOfField
  *
  * Returns: the sharp distance along the view axis, in world units
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat
@@ -66,6 +72,8 @@ lrg_depth_of_field_get_focus_distance (LrgDepthOfField *self);
  * @self: an #LrgDepthOfField
  * @distance: world units in front of the camera, along its view axis
  *   (0.001 .. 1000000)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -77,6 +85,8 @@ lrg_depth_of_field_set_focus_distance (LrgDepthOfField *self,
  * @self: an #LrgDepthOfField
  *
  * Returns: the extra depth that stays sharp, in world units
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat
@@ -88,6 +98,8 @@ lrg_depth_of_field_get_focus_range (LrgDepthOfField *self);
  * @range: 0 for a real lens (default), else how far in front of and
  *   behind the focus distance everything is kept perfectly sharp; the
  *   blur starts from there
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -99,6 +111,8 @@ lrg_depth_of_field_set_focus_range (LrgDepthOfField *self,
  * @self: an #LrgDepthOfField
  *
  * Returns: the f-number
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat
@@ -109,6 +123,8 @@ lrg_depth_of_field_get_aperture (LrgDepthOfField *self);
  * @self: an #LrgDepthOfField
  * @aperture: the f-number, 0.5 .. 64; small is a wide opening and a
  *   strong blur
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -120,6 +136,8 @@ lrg_depth_of_field_set_aperture (LrgDepthOfField *self,
  * @self: an #LrgDepthOfField
  *
  * Returns: the sensor's height in millimetres
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat
@@ -132,6 +150,8 @@ lrg_depth_of_field_get_sensor_height (LrgDepthOfField *self);
  *
  * The focal length follows from it and the camera's field of view, so a
  * smaller sensor sees the same picture with less blur.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -143,6 +163,8 @@ lrg_depth_of_field_set_sensor_height (LrgDepthOfField *self,
  * @self: an #LrgDepthOfField
  *
  * Returns: metres per world unit
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat
@@ -153,6 +175,8 @@ lrg_depth_of_field_get_meters_per_unit (LrgDepthOfField *self);
  * @self: an #LrgDepthOfField
  * @meters: 0.0001 .. 10000: the scale of the world. Miniature scenes blur
  *   strongly, landscapes hardly at all
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -164,6 +188,8 @@ lrg_depth_of_field_set_meters_per_unit (LrgDepthOfField *self,
  * @self: an #LrgDepthOfField
  *
  * Returns: the factor on the physical blur
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat
@@ -173,6 +199,8 @@ lrg_depth_of_field_get_strength (LrgDepthOfField *self);
  * lrg_depth_of_field_set_strength:
  * @self: an #LrgDepthOfField
  * @strength: 0 .. 100, 1 (default) for the lens as it is
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -184,6 +212,8 @@ lrg_depth_of_field_set_strength (LrgDepthOfField *self,
  * @self: an #LrgDepthOfField
  *
  * Returns: the largest blur radius in pixels of a 1080 pixel tall picture
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat
@@ -194,6 +224,8 @@ lrg_depth_of_field_get_max_blur (LrgDepthOfField *self);
  * @self: an #LrgDepthOfField
  * @pixels: 1 .. 128, in pixels of a 1080 pixel tall picture; it scales
  *   with the picture's height
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -206,6 +238,8 @@ lrg_depth_of_field_set_max_blur (LrgDepthOfField *self,
  * @blades: (out) (optional): the number of aperture blades, 0 for round
  * @rotation: (out) (optional): the turn of the opening in degrees
  * @curvature: (out) (optional): how round the blades are
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -224,6 +258,8 @@ lrg_depth_of_field_get_blades (LrgDepthOfField *self,
  *
  * The shape of the opening, which is the shape of every highlight out of
  * focus: 5 to 9 straight blades are the polygons of older lenses.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -246,6 +282,8 @@ lrg_depth_of_field_set_blades (LrgDepthOfField *self,
  *
  * Returns: the radius in pixels, negative in front of the focus, limited
  *   to the largest blur
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat

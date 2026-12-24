@@ -66,7 +66,7 @@ The joints come from measuring the body: extremes for hands, feet, nose and tail
 | =lrg_auto_rig_new()=, =lrg_auto_rig_get_template()= | for a template (GType: =lrg_rig_template_get_type()=) |
 | =lrg_auto_rig_rig()= | fit and bind in one call |
 | =lrg_auto_rig_fit()= | only the skeleton, with inverse bind matrices |
-| =lrg_auto_rig_bind()= | only the weights, for this or any other skeleton |
+| =lrg_auto_rig_bind()= | only the weights, for this or any other skeleton; its bones may be moved first |
 | =lrg_auto_rig_list_markers()=, =lrg_auto_rig_set_marker()=, =lrg_auto_rig_get_marker()=, =lrg_auto_rig_clear_markers()= | joints placed by hand; =NAME_end= is the far end of a bone at a tip |
 | =lrg_auto_rig_set_symmetric()=, =lrg_auto_rig_get_symmetric()= | a marker counts for both sides (default) |
 | =lrg_auto_rig_set_forward()= | which way the mesh looks |
@@ -83,7 +83,7 @@ The body is divided into cells. From each bone the distance to every point of th
 - Vertices at one position get the same weights, so uv seams stay closed.
 - A part that touches nothing (a floating hat, an eye) takes one set of weights from the nearest place and stays stiff.
 - Parts closer than a cell grow together: raise the resolution for fingers or legs that nearly touch.
-- A mesh further from the origin than its size allows for in single precision, or a skeleton with a missing index, is an error, not a guess.
+- A mesh smaller than 1e-5, one further from the origin than its size allows for in single precision, or a skeleton with a missing index, is an error, not a guess.
 - Bending is plain linear blending: strong twists narrow the limb, as with any four-weight skin.
 
 ** See also

@@ -246,6 +246,11 @@ void lrg_landscape_add_plant (LrgLandscape      *self,
  * Makes the ground, with roads and streams in it.  The middle of the grid is
  * the origin; rows run along X.
  *
+ * Around the middle the ground is drawn from a finer grid, which differs from
+ * this one by some tenths of a unit at ditches and edges.  A collision shape
+ * for that part comes from lrg_landscape_make_middle_heights(), and
+ * lrg_landscape_component_height_at() knows both.
+ *
  * Returns: (transfer full) (array): the heights, @out_samples squared
  *
  * Since: 0.34
@@ -254,5 +259,25 @@ LRG_AVAILABLE_IN_ALL
 gfloat * lrg_landscape_make_heights (LrgLandscape *self,
                                      guint        *out_samples,
                                      gfloat       *out_spacing);
+
+/**
+ * lrg_landscape_make_middle_heights:
+ * @self: an #LrgLandscape
+ * @out_samples: (out): samples along one side
+ * @out_spacing: (out): units between two of them
+ *
+ * Makes the finer ground of the middle, as it is drawn there: up to 16 units
+ * before the edge of this grid.  From there on it turns into that of
+ * lrg_landscape_make_heights().  The middle of the grid is the origin; rows
+ * run along X.
+ *
+ * Returns: (transfer full) (array): the heights, @out_samples squared
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat * lrg_landscape_make_middle_heights (LrgLandscape *self,
+                                            guint        *out_samples,
+                                            gfloat       *out_spacing);
 
 G_END_DECLS

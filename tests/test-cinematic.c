@@ -2093,6 +2093,101 @@ test_images_resume (void)
 	remove_dir (dir2);
 }
 
+/* A world that runs faster than the clock still gets all its steps. */
+static void
+test_time_scale (void)
+{
+	const gfloat scales[] = { 0.0f, 1.0f, 4.0f, 100.0f };
+	guint        i;
+
+	for (i = 0; i < G_N_ELEMENTS (scales); i++)
+	{
+		Film f;
+
+		film_setup (&f);
+		lrg_world3d_set_time_scale (f.world, scales[i]);
+		film_run (&f);
+		g_assert_cmpfloat_with_epsilon (lrg_world3d_get_time (f.world), 0.875 * (gdouble) scales[i], 1e-2);
+		g_assert_cmpfloat_with_epsilon (lrg_world3d_get_fixed_time (f.world), lrg_world3d_get_time (f.world),
+		                                (gdouble) lrg_world3d_get_fixed_step (f.world) + 1e-2);
+		film_teardown (&f);
+	}
+}
+
+/* A lookup table of one colour. */
+static LrgPhotoLook *
+tinted_look (const gchar *rgb)
+{
+	LrgPhotoLook            *look = lrg_photo_look_new ();
+	g_autoptr(GString)       cube = g_string_new ("LUT_3D_SIZE 2\n");
+	g_autoptr(LrgColorLut)   lut = NULL;
+	guint                    i;
+
+	for (i = 0; i < 8; i++)
+		g_string_append_printf (cube, "%s\n", rgb);
+	lut = lrg_color_lut_new_from_cube (cube->str, -1, NULL);
+	g_assert_nonnull (lut);
+	lrg_photo_look_set_lut (look, lut);
+	return look;
+}
+
+/* A sequence that is played by the one filmed, and the contents of a lookup
+ * table, are settings: a film is not resumed with others. */
+static void
+test_resume_inside (void)
+{
+	guint i;
+
+	for (i = 0; i < 4; i++)
+	{
+		const gboolean      table = (i & 1) != 0;
+		const gboolean      change = (i & 2) != 0;
+		g_autoptr(GError)   error = NULL;
+		g_autofree gchar   *dir = g_dir_make_tmp ("lrg-film-XXXXXX", NULL);
+		g_autofree gchar   *out = g_dir_make_tmp ("lrg-film-XXXXXX", NULL);
+		g_autofree gchar   *inner = g_build_filename (dir, "inner.rseq", NULL);
+		guint               run;
+
+		for (run = 0; run < 2; run++)
+		{
+			const gboolean                 other = run == 1 && change;
+			g_autoptr(LrgPhotoLook)        look = tinted_look (other ? "1 0 0" : "0 1 0");
+			g_autoptr(LrgSequence)         sub = lrg_sequence_new ();
+			g_autoptr(LrgSequenceTrack)    move = lrg_sequence_track_new (LRG_SEQUENCE_TRACK_TRANSFORM, "up");
+			g_autoptr(LrgSequenceTrack)    plays = lrg_sequence_track_new (LRG_SEQUENCE_TRACK_SUBSEQUENCE, "inner");
+			g_autoptr(LrgSequenceSection)  section = lrg_sequence_section_new (0.0f, "inner.rseq");
+			Film                           f;
+
+			film_setup (&f);
+			if (table)
+				lrg_cinematic_renderer_set_look (f.film, look);
+			else
+			{
+				lrg_sequence_set_length (sub, 1.0f);
+				lrg_sequence_track_set_binding (move, "ball");
+				lrg_sequence_curve_set_key (lrg_sequence_track_ensure_channel_curve (move, LRG_SEQUENCE_CHANNEL_LOCATION_Y),
+				                            0.0f, other ? 1.5f : -1.5f, LRG_SEQUENCE_TANGENT_LINEAR);
+				lrg_sequence_add_track (sub, move);
+				g_assert_true (lrg_sequence_save_to_file (sub, inner, &error));
+				lrg_sequence_set_base_dir (f.seq, dir);
+				section->duration = 1.0f;
+				lrg_sequence_track_add_section (plays, section);
+				lrg_sequence_add_track (f.seq, plays);
+			}
+			g_assert_true (lrg_cinematic_renderer_render_images (f.film, out, "s%02d", LRG_REEL_IMAGE_FORMAT_PNG,
+			                                                     run == 1, NULL, &error) != other);
+			if (other)
+				g_assert_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RESUME);
+			else
+				g_assert_no_error (error);
+			g_clear_error (&error);
+			film_teardown (&f);
+		}
+		remove_dir (dir);
+		remove_dir (out);
+	}
+}
+
 /* Pictures an older film left in the directory never get into this one, and
  * neither do settings of the renderer inside the frame renderer. */
 static void
@@ -2746,6 +2841,8 @@ main (int   argc,
 	g_test_add_func ("/cinematic/film/ended-by-handler", test_film_ended_by_handler);
 	g_test_add_func ("/cinematic/film/events", test_film_events);
 	g_test_add_func ("/cinematic/export/resume", test_images_resume);
+	g_test_add_func ("/cinematic/export/resume-inside", test_resume_inside);
+	g_test_add_func ("/cinematic/time-scale", test_time_scale);
 	g_test_add_func ("/cinematic/export/stale", test_images_stale);
 	g_test_add_func ("/cinematic/export/index", test_seq_exporter_index);
 	g_test_add_func ("/cinematic/export/errors", test_errors);

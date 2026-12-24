@@ -70,6 +70,8 @@ lrg_reel_video_exporter_set_audio (LrgReelVideoExporter *self,
  *
  * Returns: (transfer none) (nullable): the audio set with
  *   lrg_reel_video_exporter_set_audio()
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgWaveData *

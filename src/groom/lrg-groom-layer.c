@@ -100,6 +100,8 @@ lrg_groom_guide_class_init (LrgGroomGuideClass *klass)
 	 * LrgGroomGuide:points:
 	 *
 	 * The points as text, "x y z, x y z, ...", from root to tip.
+	 *
+	 * Since: 0.34
 	 */
 	g_object_class_install_property (object_class, 1,
 	                                 g_param_spec_string ("points", NULL, "Points, 'x y z, x y z'", "",
@@ -432,6 +434,8 @@ lrg_groom_layer_class_init (LrgGroomLayerClass *klass)
 	 * LrgGroomLayer:feather:
 	 *
 	 * The feather a feather layer grows; %NULL is a contour feather.
+	 *
+	 * Since: 0.34
 	 */
 	g_object_class_install_property (object_class, PROP_FEATHER,
 	                                 g_param_spec_object ("feather", NULL, "Feather", LRG_TYPE_FEATHER,

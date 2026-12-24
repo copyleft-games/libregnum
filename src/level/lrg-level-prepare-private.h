@@ -21,12 +21,13 @@ typedef gchar * (*LrgLevelResolveFunc) (LrgAssetManager *manager,
 
 /* Fills the asset cache, which the caller holds, and returns when that is
  * done.  @func (nullable) is called by this thread some 30 times a second.
- * What cannot be made is reported when the level asks for it. */
-G_GNUC_INTERNAL void _lrg_level_prepare (LrgLevel             *level,
-                                         LrgAssetManager      *manager,
-                                         const gchar          *base_dir,
-                                         LrgLevelResolveFunc   resolve,
-                                         LrgLevelProgressFunc  func,
-                                         gpointer              user_data);
+ * What cannot be made is reported when the level asks for it.  Returns FALSE
+ * when @func gave up: what had not been started then was not made. */
+G_GNUC_INTERNAL gboolean _lrg_level_prepare (LrgLevel             *level,
+                                             LrgAssetManager      *manager,
+                                             const gchar          *base_dir,
+                                             LrgLevelResolveFunc   resolve,
+                                             LrgLevelProgressFunc  func,
+                                             gpointer              user_data);
 
 G_END_DECLS

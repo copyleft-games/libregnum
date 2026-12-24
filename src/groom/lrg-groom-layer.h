@@ -33,6 +33,8 @@ G_BEGIN_DECLS
  *   them
  *
  * What a layer grows.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -65,6 +67,8 @@ G_DECLARE_FINAL_TYPE (LrgGroomGuide, lrg_groom_guide, LRG, GROOM_GUIDE, GObject)
  *
  * Returns: (transfer full) (nullable): the guide, %NULL for fewer than two
  *   points or a number that is not finite
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomGuide * lrg_groom_guide_new (const gfloat *points,
@@ -76,6 +80,8 @@ LrgGroomGuide * lrg_groom_guide_new (const gfloat *points,
  * @n_floats: (out) (optional): 3 per point
  *
  * Returns: (array length=n_floats) (transfer none) (nullable): the points
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_groom_guide_get_points (LrgGroomGuide *self,
@@ -100,6 +106,8 @@ G_DECLARE_FINAL_TYPE (LrgFeatherRow, lrg_feather_row, LRG, FEATHER_ROW, GObject)
  * row, so a wide range of directions makes a fan.
  *
  * Returns: (transfer full): a new row
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgFeatherRow * lrg_feather_row_new (guint count);
@@ -114,6 +122,8 @@ LrgFeatherRow * lrg_feather_row_new (guint count);
  * @z: third number
  *
  * Returns: %FALSE when there is no such property
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_feather_row_set_vector (LrgFeatherRow *self,
@@ -129,6 +139,8 @@ gboolean lrg_feather_row_set_vector (LrgFeatherRow *self,
  * @out: (out caller-allocates) (array fixed-size=3): its value
  *
  * Returns: %FALSE when there is no such property
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_feather_row_get_vector (LrgFeatherRow *self,
@@ -144,6 +156,8 @@ gboolean lrg_feather_row_get_vector (LrgFeatherRow *self,
  * mirrored, and the lopsided feathers turn over with it.
  *
  * Returns: (transfer full): the mirrored row
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgFeatherRow * lrg_feather_row_mirrored (LrgFeatherRow *self,
@@ -167,6 +181,8 @@ G_DECLARE_FINAL_TYPE (LrgGroomLayer, lrg_groom_layer, LRG, GROOM_LAYER, GObject)
  * unit in radius; lrg_groom_layer_scale() fits them to another size.
  *
  * Returns: (transfer full): a new layer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomLayer * lrg_groom_layer_new (const gchar  *name,
@@ -180,6 +196,8 @@ LrgGroomLayer * lrg_groom_layer_new (const gchar  *name,
  * Multiplies every length by @factor and divides the density by its
  * square, so the coat looks the same on a larger or smaller body.  Rows,
  * guides and shapes stay where they are.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_layer_scale (LrgGroomLayer *self,
@@ -195,6 +213,8 @@ void lrg_groom_layer_scale (LrgGroomLayer *self,
  * @z: third number
  *
  * Returns: %FALSE when there is no such property
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_layer_set_vector (LrgGroomLayer *self,
@@ -210,6 +230,8 @@ gboolean lrg_groom_layer_set_vector (LrgGroomLayer *self,
  * @out: (out caller-allocates) (array fixed-size=3): its value
  *
  * Returns: %FALSE when there is no such property
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_layer_get_vector (LrgGroomLayer *self,
@@ -221,6 +243,8 @@ gboolean lrg_groom_layer_get_vector (LrgGroomLayer *self,
  * @self: an #LrgGroomLayer
  *
  * Returns: (transfer none) (nullable): the feather the layer grows
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgFeather * lrg_groom_layer_get_feather (LrgGroomLayer *self);
@@ -229,6 +253,8 @@ LrgFeather * lrg_groom_layer_get_feather (LrgGroomLayer *self);
  * lrg_groom_layer_set_feather:
  * @self: an #LrgGroomLayer
  * @feather: (nullable): the feather to grow, %NULL for a contour feather
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_layer_set_feather (LrgGroomLayer *self,
@@ -242,6 +268,8 @@ void lrg_groom_layer_set_feather (LrgGroomLayer *self,
  * Adds an explicit row.  A feather layer with rows grows only those, not
  * an even coat.  Later rows lie on top of earlier ones only as far as
  * their own positions and `stack` say.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_layer_add_row (LrgGroomLayer *self,
@@ -254,6 +282,8 @@ void lrg_groom_layer_add_row (LrgGroomLayer *self,
  *
  * Adds a guide by hand.  With at least one, the layer grows no guides of
  * its own and its strands follow the nearest ones.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_layer_add_guide (LrgGroomLayer *self,
@@ -263,6 +293,8 @@ void lrg_groom_layer_add_guide (LrgGroomLayer *self,
  * lrg_groom_layer_add_exclusion:
  * @self: an #LrgGroomLayer
  * @shape: where nothing is rooted
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_layer_add_exclusion (LrgGroomLayer *self,
@@ -284,6 +316,8 @@ void lrg_groom_layer_add_area (LrgGroomLayer *self,
  * lrg_groom_layer_add_trim:
  * @self: an #LrgGroomLayer
  * @shape: strands of hair and fur are cut where they enter it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_layer_add_trim (LrgGroomLayer *self,
@@ -293,6 +327,8 @@ void lrg_groom_layer_add_trim (LrgGroomLayer *self,
  * lrg_groom_layer_add_attractor:
  * @self: an #LrgGroomLayer
  * @shape: what the comb direction turns to within the shape's falloff
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_layer_add_attractor (LrgGroomLayer *self,
@@ -308,6 +344,8 @@ void lrg_groom_layer_add_attractor (LrgGroomLayer *self,
  *
  * Sets a comb field in code.  It is not saved with the groom; bake it into
  * a `comb-layer` of the mesh for that.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_layer_set_field_func (LrgGroomLayer     *self,

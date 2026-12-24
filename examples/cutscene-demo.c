@@ -24,6 +24,7 @@
 #include <graylib.h>
 #include <raylib.h>
 #include <rlgl.h>
+#include <errno.h>
 #include <math.h>
 
 #define WINDOW_W (1920)
@@ -397,6 +398,11 @@ main (int   argc,
 	}
 	if (data == NULL)
 		data = g_strdup (g_file_test ("data/cutscene", G_FILE_TEST_IS_DIR) ? "data/cutscene" : "examples/data/cutscene");
+	if (shots != NULL && g_mkdir_with_parents (shots, 0755) != 0)
+	{
+		g_printerr ("cutscene-demo: cannot create %s: %s\n", shots, g_strerror (errno));
+		return 1;
+	}
 	path = g_build_filename (data, "arrival.rcutscene", NULL);
 	game.arrival = lrg_cutscene_new_from_file (path, &error);
 	if (game.arrival == NULL)

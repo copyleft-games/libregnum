@@ -64,6 +64,13 @@ gboolean lrg_editor_sculptor_can_open (LrgEditor *editor,
  * node then shows (one step of undo).  Materials inside a model file are not
  * copied: give the node a material.
  *
+ * A sculpt belongs to its file: all nodes that show it show and change the
+ * same one, and it stays open, with what is not saved, until another level
+ * takes the place of this one.
+ *
+ * A new file goes into the project, or beside a level without one.  In a
+ * level that has neither, this fails with %G_IO_ERROR_INVALID_FILENAME.
+ *
  * Returns: (transfer none) (nullable): the component that holds the sculpt
  *
  * Since: 0.34
@@ -80,8 +87,8 @@ LrgSculptComponent * lrg_editor_sculptor_open (LrgEditor  *editor,
  *
  * Gets the sculpt of a node, placed where the node is now.
  *
- * Returns: (transfer none) (nullable): the component, or %NULL when @node was
- *   not opened
+ * Returns: (transfer none) (nullable): the component, or %NULL when the
+ *   file @node shows was not opened
  *
  * Since: 0.34
  */
@@ -123,6 +130,8 @@ gboolean lrg_editor_sculptor_commit (LrgEditor   *editor,
  * lrg_editor_sculptor_is_dirty:
  * @editor: the editor
  *
+ * lrg_editor_is_dirty() counts sculpts too.
+ *
  * Returns: %TRUE when a sculpt is not saved
  *
  * Since: 0.34
@@ -136,9 +145,10 @@ gboolean lrg_editor_sculptor_is_dirty (LrgEditor *editor);
  * @error: (nullable): return location for a #GError
  *
  * Writes the sculpts that changed to their files.  Saving the level does
- * this too.
+ * this too.  All of them are tried; those that could not be written stay
+ * dirty, and @error is that of the first.
  *
- * Returns: %TRUE on success
+ * Returns: %TRUE when all were written
  *
  * Since: 0.34
  */

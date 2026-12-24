@@ -37,6 +37,8 @@ G_DECLARE_FINAL_TYPE (LrgGroomComponent, lrg_groom_component, LRG, GROOM_COMPONE
  * itself is drawn by a component of its own.
  *
  * Returns: (transfer full): a new component
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomComponent * lrg_groom_component_new (LrgGroomCoat *coat);
@@ -46,6 +48,8 @@ LrgGroomComponent * lrg_groom_component_new (LrgGroomCoat *coat);
  * @self: an #LrgGroomComponent
  *
  * Returns: (transfer none) (nullable): the coat
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomCoat * lrg_groom_component_get_coat (LrgGroomComponent *self);
@@ -57,6 +61,8 @@ LrgGroomCoat * lrg_groom_component_get_coat (LrgGroomComponent *self);
  *
  * Replaces the coat.  Its meshes are built and uploaded when first drawn;
  * a coat posed every frame is for offline use.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_component_set_coat (LrgGroomComponent *self,
@@ -69,6 +75,8 @@ void lrg_groom_component_set_coat (LrgGroomComponent *self,
  *   its strand's length
  * @y: along world Y
  * @z: along world Z
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_component_set_wind (LrgGroomComponent *self,
@@ -80,6 +88,8 @@ void lrg_groom_component_set_wind (LrgGroomComponent *self,
  * lrg_groom_component_get_wind:
  * @self: an #LrgGroomComponent
  * @out: (out caller-allocates) (array fixed-size=3): the wind set
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_component_get_wind (LrgGroomComponent *self,
@@ -93,6 +103,8 @@ void lrg_groom_component_get_wind (LrgGroomComponent *self,
  *
  * Gets the sum of the wind and the lag behind the entity's motion, after
  * the spring that smooths both.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_component_get_sway (LrgGroomComponent *self,
@@ -107,6 +119,8 @@ void lrg_groom_component_get_sway (LrgGroomComponent *self,
  *   #LrgGroomComponent:best-detail up close, coarser beyond
  *   #LrgGroomComponent:card-distance and
  *   #LrgGroomComponent:simple-distance
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomDetail lrg_groom_component_select_detail (LrgGroomComponent *self,
@@ -120,6 +134,8 @@ LrgGroomDetail lrg_groom_component_select_detail (LrgGroomComponent *self,
  *   the coat's own material
  *
  * A material for a card needs the coat's texture and a cutout blend mode.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_component_set_layer_material (LrgGroomComponent *self,

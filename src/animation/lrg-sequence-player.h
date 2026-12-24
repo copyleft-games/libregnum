@@ -380,6 +380,8 @@ const gchar * lrg_sequence_player_get_camera_binding (LrgSequencePlayer *self);
  * #LrgCinematicRenderer does.
  *
  * Returns: %TRUE when the sequence asks for a camera now
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sequence_player_get_camera_blend (LrgSequencePlayer  *self,
@@ -399,6 +401,8 @@ gboolean lrg_sequence_player_get_camera_blend (LrgSequencePlayer  *self,
  * Returns: (transfer full) (element-type LrgSequenceSection): sections in
  *   order of start: start, duration (0: to the sound's end), name ("bank:sound"
  *   or a file path) and weight (the volume)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_sequence_player_get_audio_cues (LrgSequencePlayer *self);

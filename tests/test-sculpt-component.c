@@ -174,6 +174,59 @@ test_strokes (void)
 	assert_same_shape (clay, other);
 }
 
+/* A stroke taken back leaves the shape, the undo list and the other machines
+ * as they were. */
+static void
+test_cancel (void)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(LrgWorld3D) other_world = lrg_world3d_new ();
+	g_autoptr(GPtrArray)  sent = g_ptr_array_new_with_free_func ((GDestroyNotify) g_bytes_unref);
+	LrgSculptComponent   *clay = add_clay (world, LRG_PRIMITIVE_UV_SPHERE, NULL, NULL);
+	LrgSculptComponent   *other = add_clay (other_world, LRG_PRIMITIVE_UV_SPHERE, NULL, NULL);
+	const gfloat          eye[3] = { 0.0f, 0.0f, 5.0f };
+	const gfloat          way[3] = { 0.0f, 0.0f, -1.0f };
+	LrgMeshPoint          before;
+	LrgMeshPoint          after;
+
+	g_signal_connect (clay, "stroke-finished", G_CALLBACK (on_stroke), sent);
+	g_object_set (lrg_sculpt_component_get_settings (clay), "strength", 1.0f, "radius", 0.15f, NULL);
+	g_assert_true (lrg_sculpt_component_pick (clay, eye, way, &before));
+	g_assert_true (lrg_sculpt_component_pick (other, eye, way, NULL));
+	/* no stroke, nothing to take back */
+	lrg_sculpt_component_cancel_stroke (clay);
+
+	g_assert_true (lrg_sculpt_component_begin_stroke (clay, eye, way, 1.0f));
+	lrg_sculpt_component_continue_stroke (clay, eye, way, 1.0f);
+	lrg_sculpt_component_pick (clay, eye, way, &after);
+	g_assert_cmpfloat (after.position[2], >, before.position[2] + 0.005f);
+	lrg_sculpt_component_cancel_stroke (clay);
+	lrg_sculpt_component_end_stroke (clay);
+	assert_same_shape (clay, other);
+	g_assert_cmpuint (sent->len, ==, 0);
+	g_assert_false (lrg_sculpt_component_undo (clay));
+
+	/* the next stroke is a stroke like any other */
+	g_assert_true (lrg_sculpt_component_begin_stroke (clay, eye, way, 1.0f));
+	lrg_sculpt_component_end_stroke (clay);
+	g_assert_cmpuint (sent->len, ==, 1);
+	g_assert_true (lrg_sculpt_component_undo (clay));
+}
+
+/* A file of this test's own in the temporary folder: another run of the
+ * tests, or another user's, has its own. */
+static gchar *
+temp_file (const gchar *tmpl)
+{
+	g_autoptr(GError) error = NULL;
+	gchar            *path = NULL;
+	gint              fd = g_file_open_tmp (tmpl, &path, &error);
+
+	g_assert_no_error (error);
+	g_close (fd, NULL);
+	return path;
+}
+
 static void
 test_saved_game (void)
 {
@@ -185,7 +238,7 @@ test_saved_game (void)
 	g_autoptr(GBytes)     bytes = NULL;
 	g_autoptr(GBytes)     broken = g_bytes_new_static ("nonsense", 8);
 	g_autoptr(GError)     error = NULL;
-	g_autofree gchar     *path = g_build_filename (g_get_tmp_dir (), "lrg-test-clay.rmesh", NULL);
+	g_autofree gchar     *path = temp_file ("lrg-test-clay-XXXXXX.rmesh");
 	const gfloat          top[3] = { 0.0f, 0.5f, 0.0f };
 	const gfloat          down[3] = { 0.0f, -1.0f, 0.0f };
 
@@ -216,10 +269,48 @@ test_saved_game (void)
 
 	/* a file named by a level */
 	g_assert_true (g_file_set_contents (path, g_bytes_get_data (bytes, NULL), (gssize) g_bytes_get_size (bytes), NULL));
-	g_object_set (from_file, "file", path, NULL);
+	g_object_set (from_file, "sculpt-path", path, NULL);
 	lrg_world3d_step (world, 0.05f);
 	assert_same_shape (clay, from_file);
 	g_unlink (path);
+}
+
+/* The sculpt of a model that loads later waits for it. */
+static void
+test_late_model (void)
+{
+	g_autoptr(LrgWorld3D)               world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new ();
+	g_autoptr(LrgMeshRendererComponent) renderer = lrg_mesh_renderer_component_new_mesh ("models/late.glb");
+	g_autoptr(LrgSculptComponent)       sculpt = lrg_sculpt_component_new ();
+	LrgSculptComponent                 *clay = add_clay (world, LRG_PRIMITIVE_CUBE, NULL, NULL);
+	g_autoptr(LrgMeshData)              cube = NULL;
+	g_autoptr(GBytes)                   bytes = NULL;
+	g_autofree gchar                   *dir = g_dir_make_tmp ("lrg-clay-XXXXXX", NULL);
+	g_autofree gchar                   *path = g_build_filename (dir, "clay.rmesh", NULL);
+	const gfloat                        top[3] = { 0.0f, 0.5f, 0.0f };
+	const gfloat                        down[3] = { 0.0f, -1.0f, 0.0f };
+	guint                               i;
+
+	g_assert_true (lrg_sculpt_component_start (clay, NULL));
+	cube = lrg_mesh_data_copy (lrg_mesh_sculpt_get_mesh (lrg_sculpt_component_get_sculpt (clay)));
+	g_assert_true (lrg_sculpt_component_dent (clay, top, down, 0.2f, 0.1f));
+	bytes = lrg_sculpt_component_save (clay);
+	g_assert_true (g_file_set_contents (path, g_bytes_get_data (bytes, NULL), (gssize) g_bytes_get_size (bytes), NULL));
+
+	g_object_set (sculpt, "sculpt-path", path, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (renderer));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (sculpt));
+	lrg_world3d_add_entity (world, entity);
+	for (i = 0; i < 3; i++)
+		lrg_world3d_step (world, 0.05f);
+	g_assert_null (lrg_sculpt_component_get_sculpt (sculpt));
+	lrg_mesh_renderer_component_set_mesh_data (renderer, cube);
+	lrg_world3d_step (world, 0.05f);
+	g_assert_nonnull (lrg_sculpt_component_get_sculpt (sculpt));
+	assert_same_shape (clay, sculpt);
+	g_unlink (path);
+	g_rmdir (dir);
 }
 
 /* A ball lies on a plate; when the plate is dented under it, it goes
@@ -604,7 +695,9 @@ main (int   argc,
 	gpu_ready = gpu_init ();
 
 	g_test_add_func ("/sculpt-component/strokes", test_strokes);
+	g_test_add_func ("/sculpt-component/cancel", test_cancel);
 	g_test_add_func ("/sculpt-component/saved-game", test_saved_game);
+	g_test_add_func ("/sculpt-component/late-model", test_late_model);
 	g_test_add_func ("/sculpt-component/collider", test_collider);
 	g_test_add_func ("/sculpt-component/collider-loaded", test_collider_loaded);
 	g_test_add_func ("/sculpt-component/collider-primitive", test_collider_primitive);

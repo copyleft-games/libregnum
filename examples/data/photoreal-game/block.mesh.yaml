@@ -3,6 +3,6 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# 
+#
 shape: block.shape.yaml
 cell-size: 0.016

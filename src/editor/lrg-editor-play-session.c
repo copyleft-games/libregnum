@@ -24,6 +24,7 @@
 
 #include "lrg-editor-play-session.h"
 #include "lrg-editor.h"
+#include "lrg-editor-sculptor-private.h"
 #include "lrg-project.h"
 #include "lrg-level.h"
 #include "lrg-node.h"
@@ -883,6 +884,8 @@ instantiate_level (LrgEditorPlaySession  *self,
 	self->director = lrg_cutscene_director_new (self->world3d);
 	if (lrg_editor_get_path (self->editor) != NULL)
 		level_dir = g_path_get_dirname (lrg_editor_get_path (self->editor));
+	else if (self->project != NULL)
+		level_dir = g_strdup (lrg_project_get_root (self->project));   /* not saved yet */
 
 	/* The open project's physics: block (its in-memory settings and the
 	 * live layer table, so matrix edits apply on the next step); without
@@ -932,6 +935,7 @@ lrg_editor_play_session_start (LrgEditorPlaySession  *self,
 		return FALSE;
 	}
 
+	editor_sculptor_set_locked (self->editor, TRUE);
 	self->step_once = FALSE;
 	self->time = 0.0;
 	g_object_freeze_notify (G_OBJECT (self));
@@ -1009,6 +1013,8 @@ lrg_editor_play_session_stop (LrgEditorPlaySession *self)
 	g_clear_object (&self->director);
 	g_clear_object (&self->world3d);
 	lrg_editor_play_session_sync_objects (self);
+
+	editor_sculptor_set_locked (self->editor, FALSE);
 
 	/* Undo what was edited during play (it remains redoable), then put
 	 * back the transforms the simulation wrote outside the history. */

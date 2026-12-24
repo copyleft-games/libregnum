@@ -325,6 +325,34 @@ test_export_roundtrip (void)
     g_rmdir (dir);
 }
 
+/* what can be undone is what undo would do */
+static void
+test_undo_of_removed_layer (void)
+{
+    g_autoptr(LrgImageDocument) doc = lrg_image_document_new (2, 2);
+    guint top = lrg_image_document_add_layer (doc, "top");
+
+    lrg_image_document_push_undo (doc);
+    lrg_image_document_fill_active (doc, &BLUE);
+    g_assert_true (lrg_image_document_can_undo (doc));
+    g_assert_true (lrg_image_document_remove_layer (doc, top));
+    g_assert_false (lrg_image_document_can_undo (doc));
+    g_assert_false (lrg_image_document_undo (doc));
+
+    /* the same for redo, and steps of other layers still count */
+    lrg_image_document_push_undo (doc);
+    lrg_image_document_fill_active (doc, &RED);
+    top = lrg_image_document_add_layer (doc, "top");
+    lrg_image_document_push_undo (doc);
+    g_assert_true (lrg_image_document_undo (doc));
+    g_assert_true (lrg_image_document_can_redo (doc));
+    g_assert_true (lrg_image_document_remove_layer (doc, top));
+    g_assert_false (lrg_image_document_can_redo (doc));
+    g_assert_true (lrg_image_document_can_undo (doc));
+    g_assert_true (lrg_image_document_undo (doc));
+    assert_pixel (doc, 0, 0, 0, 0, 0, 0, 0);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -345,6 +373,7 @@ main (int argc, char *argv[])
     g_test_add_func ("/imagedoc/blend-over-clear", test_blend_over_clear);
     g_test_add_func ("/imagedoc/get-pixel-bounds", test_get_pixel_bounds);
     g_test_add_func ("/imagedoc/export-roundtrip", test_export_roundtrip);
+    g_test_add_func ("/image-document/undo-of-removed-layer", test_undo_of_removed_layer);
 
     return g_test_run ();
 }

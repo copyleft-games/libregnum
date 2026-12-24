@@ -490,6 +490,8 @@ lrg_water_component_class_init (LrgWaterComponentClass *klass)
 	 *
 	 * How much of the renderer's environment the water reflects in place of
 	 * two sky colours (lrg_water_surface_set_environment_reflection()).
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ENVIRONMENT_REFLECTION] = g_param_spec_float ("environment-reflection", NULL, "Share of the environment in the reflection", 0.0f, 1.0f, 0.0f, rw);
 
@@ -497,6 +499,8 @@ lrg_water_component_class_init (LrgWaterComponentClass *klass)
 	 * LrgWaterComponent:roughness:
 	 *
 	 * The surface's roughness (lrg_water_surface_set_roughness()).
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ROUGHNESS] = g_param_spec_float ("roughness", NULL, "Roughness of the reflections", 0.0f, 1.0f, 0.0f, rw);
 
@@ -505,6 +509,8 @@ lrg_water_component_class_init (LrgWaterComponentClass *klass)
 	 *
 	 * The slope of the fine ripples, 0 for none
 	 * (lrg_water_surface_set_ripples()).
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_RIPPLE_STRENGTH] = g_param_spec_float ("ripple-strength", NULL, "Slope of the fine ripples", 0.0f, 2.0f, 0.0f, rw);
 
@@ -512,6 +518,8 @@ lrg_water_component_class_init (LrgWaterComponentClass *klass)
 	 * LrgWaterComponent:ripple-size:
 	 *
 	 * The world size of one repeat of the ripple texture.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_RIPPLE_SIZE] = g_param_spec_float ("ripple-size", NULL, "World size of the ripple texture", 0.001f, 10000.0f, 4.0f, rw);
 
@@ -519,6 +527,8 @@ lrg_water_component_class_init (LrgWaterComponentClass *klass)
 	 * LrgWaterComponent:ripple-speed:
 	 *
 	 * How fast the ripples drift in world units per second.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_RIPPLE_SPEED] = g_param_spec_float ("ripple-speed", NULL, "Drift of the ripples", -1000.0f, 1000.0f, 0.25f, rw);
 
@@ -527,6 +537,8 @@ lrg_water_component_class_init (LrgWaterComponentClass *klass)
 	 *
 	 * Red light lost per world unit of water
 	 * (lrg_water_surface_set_absorption()).
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ABSORPTION_R] = g_param_spec_float ("absorption-r", NULL, "Red light lost per unit of depth", 0.0f, 1000.0f, 0.0f, rw);
 
@@ -535,6 +547,8 @@ lrg_water_component_class_init (LrgWaterComponentClass *klass)
 	 *
 	 * Green light lost per world unit of water
 	 * (lrg_water_surface_set_absorption()).
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ABSORPTION_G] = g_param_spec_float ("absorption-g", NULL, "Green light lost per unit of depth", 0.0f, 1000.0f, 0.0f, rw);
 
@@ -543,6 +557,8 @@ lrg_water_component_class_init (LrgWaterComponentClass *klass)
 	 *
 	 * Blue light lost per world unit of water
 	 * (lrg_water_surface_set_absorption()).
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ABSORPTION_B] = g_param_spec_float ("absorption-b", NULL, "Blue light lost per unit of depth", 0.0f, 1000.0f, 0.0f, rw);
 
@@ -551,6 +567,8 @@ lrg_water_component_class_init (LrgWaterComponentClass *klass)
 	 *
 	 * Whether reflections follow the ray through the captured depth
 	 * (%LRG_WATER_REFLECTION_MARCHED) instead of one look into the frame.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MARCHED_REFLECTION] = g_param_spec_boolean ("marched-reflection", NULL, "Marched reflections",
 	                                                            FALSE, rw);

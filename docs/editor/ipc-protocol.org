@@ -878,7 +878,7 @@ Available when the server belongs to =lrgeditor= / =LrgEditorApp=:
 | =level.import=    | =path= (Blender scene YAML)                         | =true=                                              |
 | =ui.notify=       | =message=, =level= (the string =info= (default), =success=, =warning= or =error=, any case; for 0.8.0 clients a number =0=-=3= selects the same levels, larger numbers clamp to =error=; anything else is =info=) | =true=; shows a toast |
 | =ui.state=        |                                                     | see [[#ui-state][ui.state]] |
-| =editor.quit=     | =force= (discard unsaved changes)                   | =true=                                              |
+| =editor.quit=     | =force= (discard unsaved levels, sculpts and pictures; without it the error names them) | =true=                                              |
 | =tilemap.tool=    | any of =tool= (=brush eraser rect fill pick=), =tile=, =layer=, =brush=, =mode= (paint mode on/off) | =tool mode tile layer brush target hover= (=[x, y]= cell under the pointer or null) |
 | =timeline.play=   | =name= (else the panel's timeline), =from=, =playing= (default true) | =name time playing previewing=        |
 | =timeline.seek=   | =time=, =name=                                      | timeline state; the nodes show the pose (preview)   |
@@ -1408,12 +1408,12 @@ JOB methods answer at once; ask =job.status= for the =result=. FINISH stands for
 | =mesh.rig= | =path=, =output= (=.glb=, =.gltf=), =skeleton?= (=biped=, =quadruped=, =bird=), =symmetric?= (true), =resolution?=, =markers?= (={name: [x, y, z]}=) | JOB; result MESH with =bones= |
 | =mesh.paint= | =path=, =output= (=.glb=, =.gltf=), =texture?= (file), =colors?= (true), =size?= (1024) or =width?=, =height?=, =strokes?= ([STROKE]; =radius=, =strength=, the colour, =points=, =view= count) | JOB; result MESH with =coverage= |
 | =mesh.bake= | =path= (with uvs), =from= (the detailed model), =output= (directory), =name?=, =maps?= (=normal=, =occlusion=, =color=, =curvature=, =height=; the first two), =size?= or =width?=, =height?=, =samples?= (2), =distance?= | JOB; result MESH with =maps= ({map: path}) and =missed= (0 .. 1) |
-| =sculpt.open= | =node?= (the selected one) | SCULPT: MESH with =node=, =asset=, =undo_bytes=, =dirty=, =brush=; the node shows =sculpts/NAME.rmesh= from now on (undoable) |
+| =sculpt.open= | =node?= (the selected one) | SCULPT: MESH with =node=, =asset=, =undo_bytes=, =dirty=, =brush=; the node shows =sculpts/NAME.rmesh= from now on (undoable); fails in an untitled level without a project |
 | =sculpt.brush= | =preset?= (=.yaml=), =save?=, any BRUSH setting | the settings |
 | =sculpt.stroke= | =node?=, STROKE | SCULPT with =changed=; one undo step |
 | =sculpt.mask= | =node?=, =op= (=fill= with =value?=, =clear=, =invert=, =blur=, =grow=, =shrink= with =steps?=, =from-face-set=, =to-face-set= with =face_set?=, =extract= with =output=, =thickness?=) | SCULPT; =extract=: MESH |
 | =sculpt.refine= | =node?=, =detail=, =mode?= (=both=, =refine=, =coarsen=) | SCULPT |
-| =sculpt.save= |  | ={saved}= |
+| =sculpt.save= |  | ={saved}=; an error names the first sculpt that could not be written, the others are |
 | =sculpt.show= | =active?= (hand the viewport's left button to the brush) | ={panel, shown, active, node?}= (application) |
 | =groom.apply= | =path= (=.rgroom=), =mesh= or =node=, =output=, =detail?= (=card=, =full=, =simple=), =scale?=, =body?=, =tint?= | JOB; result MESH with =layers: [{name, kind, strands}]=; a =node= then shows =output= (undoable) |
 | =groom.info= | =path= | ={path, name, layers: [{name, kind, enabled}]}= |
@@ -1423,9 +1423,11 @@ JOB methods answer at once; ask =job.status= for the =result=. FINISH stands for
 | =texture.presets= |  | ={presets: [{name, parameters}]}= |
 | =texture.bake= | =texture= (preset or file), =output= (directory), =name?=, =size?= (1024) or =width?=, =height?=, =parameters?=, =seed?=, =samples?=, =tileable?=, =mesh?= | JOB; result ={output (.rmat), albedo?, normal?, orm?, emission?, width, height}= |
 | =backdrop.bake= | =output= (=.hdr=), =preview?= (=.png=), =sky?=, =scenery?=, =width?= (2048), =time_of_day?=, =seed?=, =latitude?=, =sun_heading?=, =cloud_cover?=, =haze?=, =exposure?=, =auto_exposure?=, =include_sun?=, =samples?= | JOB; result ={output, preview?, width, height, sun_direction, sun_color}= |
-| =sprite.bake= | =path= (a model), =output= (=.rsprite=), =directions?= (8) or =angles?=, =clips?= (names or ={name, source, frames, fps, loop}=), =palette?=, =light?=, =pivot?=, and the =LrgSpriteBaker= properties with =_= (=frame_width=, =view=, =bands=, =outline= ...) | JOB; result ={output, image, frames, frame_width, frame_height, directions, pixels_per_unit, colors, animations}= |
+| =sprite.bake= | =path= (a model), =output= (=.rsprite=), =directions?= (8) or =angles?=, =clips?= (names or ={name, source, frames, fps, loop}=), =palette?=, =light?=, =pivot?=, and the =LrgSpriteBaker= properties with =_= (=frame_width=, =view=, =bands=, =outline= ...) | JOB; result ={output, image, normal_image?, emissive_image?, frames, frame_width, frame_height, directions, pixels_per_unit, colors, animations, warnings?}=. =image= is =NAME.png= beside the output, or =NAME-sheet.png=, =NAME-sheet-2.png= ... when a picture the bake did not make has that name; =warnings= lists textures that could not be read |
 | =generate.status= |  | ={enabled, generator?, endpoint?, kinds, reason?}= |
 | =generate.start= | =kind?= (=sprite=, =tile=, =texture=, =concept=, =model=), =prompt=, =output= (directory), =name?=, =negative_prompt?=, =style?=, =template?=, =model?=, =seed?=, =width?=, =height?=, =source_width?=, =source_height?=, =reference?=, =licence?=, =palette?=, =pixel_art?=, =pixel_colors?=, =seamless?=, =trim?=, =padding?= | JOB; result ={output, provenance, kind, licence, width?, height?}=; =failed= while generation is off |
+
+=alpha= of a BRUSH is a picture in the project; one that cannot be read is an error. While the level plays =sculpt.open=, =sculpt.stroke=, =sculpt.mask=, =sculpt.refine= and =sculpt.save= are refused. The materials of the second mesh of =mesh.boolean= stay apart from those of the first, unless both have the same name.
 
 STROKE is =points= ([[x, y, z, pressure?], ...] in the space of the mesh, or [[a, b, pressure?], ...] with =view=: =front=, =back=, =left=, =right=, =top=, =bottom=), =by?= ([x, y, z], drags the last point on), =preset?=, and BRUSH: the properties of [[file:../modules/modelling/sculpt.org::#sculpt-settings][LrgSculptSettings]] with =_= for =-= (=brush=, =radius=, =strength=, =symmetry= such as =x+z=, =detail=, ...). In =sculpt.stroke= what is not given is as in =sculpt.brush=; in =mesh.sculpt= as the brush has it by default.
 
@@ -1454,8 +1456,8 @@ Every method takes =path?=: the picture, opened when needed; without it the one 
 | =pixel.undo=, =pixel.redo= |  | ={changed, undo, redo}= |
 | =pixel.tool= | =tool?=, =color?=, =color2?=, =brush_size?=, =brush_shape?=, =mirror?=, =filled?=, =contiguous?=, =pixel_perfect?=, =tile_x?=, =tile_y?=, =tolerance?=, =onion_before?=, =onion_after?= | the same, as set; not an edit |
 | =pixel.save= | =as?= | INFO |
-| =pixel.export= | =output= (=.png=, =.gif=, =.rsprite=, =.aseprite=), =scale?= | ={output, frames, image?}= |
-| =pixel.convert= | =path=, =output=, =scale?=, =frame_size?= (cuts a sheet into frames) | as =pixel.export=; opens nothing |
+| =pixel.export= | =output= (=.png=, =.gif=, =.rsprite=, =.aseprite=), =scale?= | ={output, frames, image?}=; =image= is the picture of a =.rsprite=, named as for =sprite.bake= |
+| =pixel.convert= | =path=, =output=, =scale?=, =frame_size?= (cuts a sheet into frames) | as =pixel.export=; opens nothing, and never replaces =path= with the sheet's picture |
 | =pixel.close= | =force?= | ={closed}=; =failed= with unsaved changes and no =force= |
 | =pixel.show= | =zoom?= (0 fits), =grid?=, =play?= | ={path, panel, zoom, grid, playing}= (application) |
 

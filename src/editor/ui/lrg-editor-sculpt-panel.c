@@ -17,7 +17,7 @@
 #include "lrg-editor-sculpt-panel.h"
 #include "lrg-editor-app-private.h"
 #include "lrg-editor-console-panel.h"
-#include "../lrg-editor-sculptor.h"
+#include "../lrg-editor-sculptor-private.h"
 #include "../lrg-editor-server-params-private.h"
 #include "../../core/lrg-math3d.h"
 #include "../../level/lrg-node.h"
@@ -104,6 +104,18 @@ follow (LrgEditorSculptPanel *self)
 		self->node = node;
 	if (self->node == NULL)
 		self->cursor_valid = FALSE;
+}
+
+/* Tells why nothing may be changed or saved now. */
+static gboolean
+is_locked (LrgEditorSculptPanel *self)
+{
+	if (panel_editor (self) == NULL)
+		return TRUE;
+	if (!editor_sculptor_get_locked (panel_editor (self)))
+		return FALSE;
+	editor_app_notify (self->app, EDITOR_NOTIFY_WARNING, "Sculpt: stop playing first");
+	return TRUE;
 }
 
 /* The sculpt of the selection, opened when it is not. */
@@ -198,7 +210,7 @@ do_mask (LrgEditorSculptPanel *self,
 	LrgSculptComponent *comp;
 	LrgMeshSculpt      *sculpt;
 
-	if (self->stroking || (comp = open_node (self)) == NULL)
+	if (self->stroking || is_locked (self) || (comp = open_node (self)) == NULL)
 		return;
 	sculpt = lrg_sculpt_component_get_sculpt (comp);
 	switch (op)
@@ -236,8 +248,9 @@ do_save (LrgEditorSculptPanel *self)
 {
 	g_autoptr(GError) error = NULL;
 
-	if (panel_editor (self) == NULL)
+	if (is_locked (self))
 		return;
+	follow (self);
 	if (!lrg_editor_sculptor_save_all (panel_editor (self), &error))
 		editor_app_notify (self->app, EDITOR_NOTIFY_ERROR, "Sculpt: %s", error->message);
 	else
@@ -278,7 +291,7 @@ lrg_editor_sculpt_panel_set_active (LrgEditorSculptPanel *self,
 
 	if (!active)
 		lrg_editor_sculpt_panel_viewport_release (self, TRUE);
-	self->active = active && open_node (self) != NULL;
+	self->active = active && !is_locked (self) && open_node (self) != NULL;
 	self->cursor_valid = FALSE;
 	sync_widgets (self);
 }
@@ -316,9 +329,13 @@ lrg_editor_sculpt_panel_viewport_press (LrgEditorSculptPanel *self,
 	g_return_val_if_fail (LRG_IS_EDITOR_SCULPT_PANEL (self), FALSE);
 	g_return_val_if_fail (view != NULL, FALSE);
 
-	if (self->stroking || !lrg_editor_sculpt_panel_get_active (self) || (comp = open_node (self)) == NULL)
+	/* while the level plays the button selects as usual */
+	if (self->stroking || !lrg_editor_sculpt_panel_get_active (self) || editor_sculptor_get_locked (panel_editor (self)))
 		return FALSE;
 	lrg_editor_view_get_ray (view, u, v, from, way);
+	/* opening may make a file and a step: not for a click beside the shape */
+	if (!editor_sculptor_hits (panel_editor (self), self->node, from, way) || (comp = open_node (self)) == NULL)
+		return FALSE;
 	settings = stroke_settings (panel_settings (self), mods);
 	lrg_sculpt_component_set_settings (comp, settings);
 	if (!lrg_sculpt_component_begin_stroke (comp, from, way, pressure))
@@ -381,16 +398,14 @@ lrg_editor_sculpt_panel_viewport_release (LrgEditorSculptPanel *self,
 	sculpt = lrg_sculpt_component_get_sculpt (comp);
 	/* undo from a menu ends a stroke too */
 	running = sculpt->in_stroke;
-	lrg_sculpt_component_end_stroke (comp);
+	if (commit)
+		lrg_sculpt_component_end_stroke (comp);
+	else
+		lrg_sculpt_component_cancel_stroke (comp);
 	if (panel_settings (self) != NULL)
 	{
 		lrg_sculpt_component_set_settings (comp, panel_settings (self));
-		if (!commit)
-		{
-			if (running && lrg_mesh_sculpt_get_last_stroke (sculpt) != NULL)
-				lrg_mesh_sculpt_undo (sculpt);
-		}
-		else if (running)
+		if (running && commit)
 			lrg_editor_sculptor_commit (panel_editor (self), node, "Sculpt");
 	}
 	sync_widgets (self);

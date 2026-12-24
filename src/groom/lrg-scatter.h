@@ -40,6 +40,8 @@ G_BEGIN_DECLS
  * on the thread that generates or grows, many times for each strand, and
  * must depend on its arguments only.  Growing a groom layer with such a
  * function uses one thread; a painted layer uses all of them.
+ *
+ * Since: 0.34
  */
 typedef void (*LrgGroomFieldFunc) (const gfloat *position,
                                    const gfloat *normal,
@@ -61,6 +63,8 @@ G_DECLARE_FINAL_TYPE (LrgScatter, lrg_scatter, LRG, SCATTER, GObject)
  * lrg_scatter_generate().
  *
  * Returns: (transfer full): a new #LrgScatter
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgScatter * lrg_scatter_new (void);
@@ -74,6 +78,8 @@ LrgScatter * lrg_scatter_new (void);
  * @z: third number
  *
  * Returns: %FALSE when there is no such property
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_scatter_set_vector (LrgScatter  *self,
@@ -89,6 +95,8 @@ gboolean lrg_scatter_set_vector (LrgScatter  *self,
  * @out: (out caller-allocates) (array fixed-size=3): its value
  *
  * Returns: %FALSE when there is no such property
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_scatter_get_vector (LrgScatter  *self,
@@ -105,6 +113,8 @@ gboolean lrg_scatter_get_vector (LrgScatter  *self,
  * Adds one of the meshes to place.
  *
  * Returns: its prototype index
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_scatter_add_prototype (LrgScatter        *self,
@@ -115,6 +125,8 @@ guint lrg_scatter_add_prototype (LrgScatter        *self,
  * lrg_scatter_add_exclusion:
  * @self: an #LrgScatter
  * @shape: an area to keep free; its falloff thins out towards it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_scatter_add_exclusion (LrgScatter    *self,
@@ -124,6 +136,8 @@ void lrg_scatter_add_exclusion (LrgScatter    *self,
  * lrg_scatter_add_attractor:
  * @self: an #LrgScatter
  * @shape: something the direction field turns to within its falloff
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_scatter_add_attractor (LrgScatter    *self,
@@ -136,6 +150,8 @@ void lrg_scatter_add_attractor (LrgScatter    *self,
  *   gives directions after the direction property, layer and attractors
  * @user_data: data for @func
  * @destroy: (nullable): frees @user_data
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_scatter_set_field_func (LrgScatter        *self,
@@ -155,6 +171,8 @@ void lrg_scatter_set_field_func (LrgScatter        *self,
  *
  * Returns: (transfer full) (nullable): the placed set, or %NULL when a
  *   named layer or submesh does not exist
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgInstanceSet * lrg_scatter_generate (LrgScatter      *self,

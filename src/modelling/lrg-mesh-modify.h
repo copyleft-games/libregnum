@@ -33,6 +33,8 @@ G_BEGIN_DECLS
  * @LRG_MESH_BOOLEAN_INTERSECT: what is in both
  *
  * How lrg_mesh_data_boolean() combines two meshes.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -57,6 +59,8 @@ GType lrg_mesh_boolean_get_type (void) G_GNUC_CONST;
  * access to its uv, colour and layers.
  *
  * Returns: the distance along @normal, negative for inward
+ *
+ * Since: 0.34
  */
 typedef gfloat (*LrgMeshDisplaceFunc) (const LrgMeshData *mesh,
                                        guint              vertex,
@@ -78,6 +82,8 @@ typedef gfloat (*LrgMeshDisplaceFunc) (const LrgMeshData *mesh,
  * only smoothed along themselves.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_smooth_laplacian (LrgMeshData  *self,
@@ -99,6 +105,8 @@ gboolean lrg_mesh_data_smooth_laplacian (LrgMeshData  *self,
  * Smooths bumps while keeping the size of the shape (Taubin, 1995).
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_smooth_taubin (LrgMeshData  *self,
@@ -111,7 +119,8 @@ gboolean lrg_mesh_data_smooth_taubin (LrgMeshData  *self,
 /**
  * lrg_mesh_data_subdivide:
  * @self: an #LrgMeshData
- * @levels: how often to divide, each making four triangles of one; at most 8
+ * @levels: how often to divide, each making four triangles of one; at most 8,
+ *   and no more than make 2^24 (16.8 million) triangles
  * @smooth: %TRUE to round the shape (Loop subdivision), %FALSE to only add
  *   vertices
  * @crease_angle: edges that turn by at least this many degrees stay sharp;
@@ -124,7 +133,9 @@ gboolean lrg_mesh_data_smooth_taubin (LrgMeshData  *self,
  * edge that is rounded; hard edges only remain at creases.
  *
  * Returns: %TRUE on success, %FALSE when the mesh is broken or would get
- *   too large
+ *   too large (%LRG_MESH_DATA_ERROR_LIMIT); it is then unchanged
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_subdivide (LrgMeshData  *self,
@@ -147,6 +158,8 @@ gboolean lrg_mesh_data_subdivide (LrgMeshData  *self,
  * more detail than the mesh has vertices: subdivide first.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_displace (LrgMeshData          *self,
@@ -169,6 +182,8 @@ gboolean lrg_mesh_data_displace (LrgMeshData          *self,
  * lrg_mesh_data_displace() with fractal noise (lrg_noise_fbm3()).
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_displace_noise (LrgMeshData  *self,
@@ -191,6 +206,8 @@ gboolean lrg_mesh_data_displace_noise (LrgMeshData  *self,
  * triangle; use lrg_mesh_data_unwrap().
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_transfer_attributes (LrgMeshData        *self,
@@ -210,6 +227,8 @@ gboolean lrg_mesh_data_transfer_attributes (LrgMeshData        *self,
  * submeshes are transferred; uvs are not.
  *
  * Returns: (transfer full) (nullable): a new mesh, or %NULL on error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_remesh (const LrgMeshData  *self,
@@ -236,6 +255,8 @@ LrgMeshData * lrg_mesh_data_remesh (const LrgMeshData  *self,
  *
  * Returns: (transfer full) (nullable): a new mesh, or %NULL on error; an
  *   empty result is %LRG_MESH_DATA_ERROR_EMPTY
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_boolean (const LrgMeshData  *a,
@@ -261,7 +282,9 @@ LrgMeshData * lrg_mesh_data_boolean (const LrgMeshData  *a,
  * submeshes, and all attributes and layers.  Vertices on borders, seams and
  * hard edges stay on them, so triangles there are less even.
  *
- * Returns: (transfer full) (nullable): a new mesh, or %NULL on error
+ * Returns: (transfer full) (nullable): a new mesh, or %NULL on error;
+ *   %LRG_MESH_DATA_ERROR_LIMIT when edges of @edge_length would need more
+ *   than ten million vertices
  *
  * Since: 0.34
  */

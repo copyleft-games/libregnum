@@ -46,6 +46,8 @@ G_BEGIN_DECLS
  * @LRG_EDITOR_PIXEL_TOOL_MOVE: move the selected pixels, or the whole layer
  *
  * What the pointer does on the canvas.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -71,6 +73,8 @@ GType lrg_editor_pixel_tool_get_type (void) G_GNUC_CONST;
  * LRG_EDITOR_PIXEL_MAX_SIZE:
  *
  * The widest and highest canvas the editor opens.
+ *
+ * Since: 0.34
  */
 #define LRG_EDITOR_PIXEL_MAX_SIZE (4096)
 
@@ -87,6 +91,8 @@ G_DECLARE_FINAL_TYPE (LrgEditorPixelDocument, lrg_editor_pixel_document, LRG, ED
  * Creates an empty picture with one layer, one frame and the "studio32" palette.
  *
  * Returns: (transfer full): a new #LrgEditorPixelDocument
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorPixelDocument * lrg_editor_pixel_document_new (gint width,
@@ -101,6 +107,8 @@ LrgEditorPixelDocument * lrg_editor_pixel_document_new (gint width,
  * palette of its colours (at most 64).
  *
  * Returns: (transfer full) (nullable): a new #LrgEditorPixelDocument
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorPixelDocument * lrg_editor_pixel_document_new_from_file (const gchar  *path,
@@ -111,6 +119,8 @@ LrgEditorPixelDocument * lrg_editor_pixel_document_new_from_file (const gchar  *
  * @path: a file name
  *
  * Returns: whether the name ends in .aseprite, .ase or .png
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_can_open (const gchar *path);
@@ -126,6 +136,8 @@ gboolean lrg_editor_pixel_document_can_open (const gchar *path);
  * Gives the open document of a file, or opens it.
  *
  * Returns: (transfer none) (nullable): the document, kept by @editor
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorPixelDocument * lrg_editor_pixel_document_open (LrgEditor    *editor,
@@ -139,6 +151,8 @@ LrgEditorPixelDocument * lrg_editor_pixel_document_open (LrgEditor    *editor,
  *   document used last
  *
  * Returns: (transfer none) (nullable): an open document
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorPixelDocument * lrg_editor_pixel_document_find (LrgEditor   *editor,
@@ -150,6 +164,8 @@ LrgEditorPixelDocument * lrg_editor_pixel_document_find (LrgEditor   *editor,
  *
  * Returns: (transfer container) (element-type LrgEditorPixelDocument): the
  *   open documents, the one used last at the end
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GList * lrg_editor_pixel_document_list (LrgEditor *editor);
@@ -160,6 +176,8 @@ GList * lrg_editor_pixel_document_list (LrgEditor *editor);
  * @document: one of its documents
  *
  * Forgets a document, with what is not saved.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_pixel_document_close (LrgEditor              *editor,
@@ -176,6 +194,8 @@ void lrg_editor_pixel_document_close (LrgEditor              *editor,
  * lrg_editor_pixel_document_begin() and lrg_editor_pixel_document_end().
  *
  * Returns: (transfer none): the layers and frames
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPixelAnimation * lrg_editor_pixel_document_get_animation (LrgEditorPixelDocument *self);
@@ -185,6 +205,8 @@ LrgPixelAnimation * lrg_editor_pixel_document_get_animation (LrgEditorPixelDocum
  * @self: an #LrgEditorPixelDocument
  *
  * Returns: (transfer none): the layers of the current frame
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgImageDocument * lrg_editor_pixel_document_get_image_document (LrgEditorPixelDocument *self);
@@ -195,6 +217,8 @@ LrgImageDocument * lrg_editor_pixel_document_get_image_document (LrgEditorPixelD
  *
  * Returns: (transfer none): the painter, set up like the tool; undo may
  *   replace it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPixelPainter * lrg_editor_pixel_document_get_painter (LrgEditorPixelDocument *self);
@@ -204,6 +228,8 @@ LrgPixelPainter * lrg_editor_pixel_document_get_painter (LrgEditorPixelDocument 
  * @self: an #LrgEditorPixelDocument
  *
  * Returns: (transfer none): the palette
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPalette * lrg_editor_pixel_document_get_palette (LrgEditorPixelDocument *self);
@@ -213,6 +239,8 @@ LrgPalette * lrg_editor_pixel_document_get_palette (LrgEditorPixelDocument *self
  * @self: an #LrgEditorPixelDocument
  *
  * Returns: a number that changes whenever the picture looks different
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_editor_pixel_document_get_serial (LrgEditorPixelDocument *self);
@@ -225,6 +253,8 @@ guint lrg_editor_pixel_document_get_serial (LrgEditorPixelDocument *self);
  *   #LrgEditorPixelDocument:onion-after)
  *
  * Returns: (transfer full): the current frame
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_editor_pixel_document_render (LrgEditorPixelDocument *self,
@@ -237,6 +267,8 @@ GrlImage * lrg_editor_pixel_document_render (LrgEditorPixelDocument *self,
  * @self: an #LrgEditorPixelDocument
  * @second: the second colour, which the other button draws with
  * @color: the colour
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_pixel_document_set_color (LrgEditorPixelDocument *self,
@@ -248,6 +280,8 @@ void lrg_editor_pixel_document_set_color (LrgEditorPixelDocument *self,
  * @self: an #LrgEditorPixelDocument
  * @second: the second colour
  * @out_color: (out caller-allocates): the colour
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_pixel_document_get_color (LrgEditorPixelDocument *self,
@@ -265,6 +299,8 @@ void lrg_editor_pixel_document_get_color (LrgEditorPixelDocument *self,
  *
  * Returns: %FALSE when nothing can be done there, for example on a locked
  *   layer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_press (LrgEditorPixelDocument *self,
@@ -279,6 +315,8 @@ gboolean lrg_editor_pixel_document_press (LrgEditorPixelDocument *self,
  * @y: row
  *
  * Moves the tool.  The picture shows the shape as it would become.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_pixel_document_drag (LrgEditorPixelDocument *self,
@@ -291,6 +329,8 @@ void lrg_editor_pixel_document_drag (LrgEditorPixelDocument *self,
  * @keep: %FALSE takes everything since the press back
  *
  * Lifts the tool.  What was drawn is one undo step.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_pixel_document_release (LrgEditorPixelDocument *self,
@@ -301,6 +341,8 @@ void lrg_editor_pixel_document_release (LrgEditorPixelDocument *self,
  * @self: an #LrgEditorPixelDocument
  *
  * Returns: whether the tool is down
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_is_drawing (LrgEditorPixelDocument *self);
@@ -320,6 +362,8 @@ gboolean lrg_editor_pixel_document_is_drawing (LrgEditorPixelDocument *self);
  *
  * Returns: %FALSE when the picture could not be remembered, or a change is
  *   going on
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_begin (LrgEditorPixelDocument  *self,
@@ -335,6 +379,8 @@ gboolean lrg_editor_pixel_document_begin (LrgEditorPixelDocument  *self,
  * Ends a change.  When the pixels are as before, there is no undo step.
  *
  * Returns: whether there is a new undo step
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_end (LrgEditorPixelDocument *self,
@@ -345,6 +391,8 @@ gboolean lrg_editor_pixel_document_end (LrgEditorPixelDocument *self,
  * @self: an #LrgEditorPixelDocument
  *
  * Returns: %FALSE when there is nothing to undo
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_undo (LrgEditorPixelDocument *self);
@@ -354,6 +402,8 @@ gboolean lrg_editor_pixel_document_undo (LrgEditorPixelDocument *self);
  * @self: an #LrgEditorPixelDocument
  *
  * Returns: %FALSE when there is nothing to redo
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_redo (LrgEditorPixelDocument *self);
@@ -364,6 +414,8 @@ gboolean lrg_editor_pixel_document_redo (LrgEditorPixelDocument *self);
  * @redo: the next redo step instead
  *
  * Returns: (nullable): what undo (or redo) would take back
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_editor_pixel_document_get_undo_label (LrgEditorPixelDocument *self,
@@ -379,6 +431,8 @@ const gchar * lrg_editor_pixel_document_get_undo_label (LrgEditorPixelDocument *
  * Adds an empty layer above the active one and activates it.
  *
  * Returns: its index, or -1
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_editor_pixel_document_add_layer (LrgEditorPixelDocument *self,
@@ -392,6 +446,8 @@ gint lrg_editor_pixel_document_add_layer (LrgEditorPixelDocument *self,
  * Copies a layer, in every frame, above itself.
  *
  * Returns: the copy's index, or -1
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_editor_pixel_document_duplicate_layer (LrgEditorPixelDocument *self,
@@ -403,6 +459,8 @@ gint lrg_editor_pixel_document_duplicate_layer (LrgEditorPixelDocument *self,
  * @layer: a layer
  *
  * Returns: %FALSE for the only layer or one out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_remove_layer (LrgEditorPixelDocument *self,
@@ -415,6 +473,8 @@ gboolean lrg_editor_pixel_document_remove_layer (LrgEditorPixelDocument *self,
  * @to: its new index, 0 is at the bottom
  *
  * Returns: %FALSE when an index is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_move_layer (LrgEditorPixelDocument *self,
@@ -429,6 +489,8 @@ gboolean lrg_editor_pixel_document_move_layer (LrgEditorPixelDocument *self,
  * Chooses the layer to draw on.  Not an undo step.
  *
  * Returns: %FALSE when @layer is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_set_active_layer (LrgEditorPixelDocument *self,
@@ -442,6 +504,8 @@ gboolean lrg_editor_pixel_document_set_active_layer (LrgEditorPixelDocument *sel
  * Adds a frame after the current one and shows it.
  *
  * Returns: its index, or -1
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_editor_pixel_document_add_frame (LrgEditorPixelDocument *self,
@@ -453,6 +517,8 @@ gint lrg_editor_pixel_document_add_frame (LrgEditorPixelDocument *self,
  * @frame: a frame
  *
  * Returns: %FALSE for the only frame or one out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_remove_frame (LrgEditorPixelDocument *self,
@@ -465,6 +531,8 @@ gboolean lrg_editor_pixel_document_remove_frame (LrgEditorPixelDocument *self,
  * @to: its new index
  *
  * Returns: %FALSE when an index is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_move_frame (LrgEditorPixelDocument *self,
@@ -479,6 +547,8 @@ gboolean lrg_editor_pixel_document_move_frame (LrgEditorPixelDocument *self,
  * Shows a frame.  Not an undo step.
  *
  * Returns: %FALSE when @frame is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_set_frame (LrgEditorPixelDocument *self,
@@ -491,6 +561,8 @@ gboolean lrg_editor_pixel_document_set_frame (LrgEditorPixelDocument *self,
  * @self: an #LrgEditorPixelDocument
  *
  * Returns: (nullable) (type filename): the file, %NULL before the first save
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_editor_pixel_document_get_path (LrgEditorPixelDocument *self);
@@ -500,6 +572,8 @@ const gchar * lrg_editor_pixel_document_get_path (LrgEditorPixelDocument *self);
  * @self: an #LrgEditorPixelDocument
  *
  * Returns: whether there are changes that are not saved
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_get_dirty (LrgEditorPixelDocument *self);
@@ -516,6 +590,8 @@ gboolean lrg_editor_pixel_document_get_dirty (LrgEditorPixelDocument *self);
  * %G_IO_ERROR_NOT_SUPPORTED, use lrg_editor_pixel_document_export().
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_save (LrgEditorPixelDocument  *self,
@@ -531,15 +607,45 @@ gboolean lrg_editor_pixel_document_save (LrgEditorPixelDocument  *self,
  * @error: return location for a #GError
  *
  * Writes a copy for others: the current frame (.png), the animation (.gif),
- * a sprite sheet with a clip per tag (.rsprite, with a .png of the same name
- * beside it) or an Aseprite file.  The document keeps its own file.
+ * a sprite sheet with a clip per tag (.rsprite, see
+ * lrg_editor_pixel_document_export_sheet()) or an Aseprite file.  The document
+ * keeps its own file.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_document_export (LrgEditorPixelDocument  *self,
                                            const gchar             *path,
                                            guint                    scale,
                                            GError                 **error);
+
+/**
+ * lrg_editor_pixel_document_export_sheet:
+ * @self: an #LrgEditorPixelDocument
+ * @path: (type filename): a .rsprite file
+ * @source: (type filename) (nullable): a file the pixels come from, which is
+ *   not to be replaced
+ * @out_image: (out) (optional) (transfer full) (type filename): the image
+ *   that was written
+ * @error: return location for a #GError
+ *
+ * Writes a sprite sheet with a clip per tag, and its image beside it.  The
+ * image of "hero.rsprite" is "hero.png", or "hero-sheet.png",
+ * "hero-sheet-2.png" and so on when a file of that name exists that is not
+ * the earlier output of the same sheet.  Exporting again replaces that
+ * output.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_editor_pixel_document_export_sheet (LrgEditorPixelDocument  *self,
+                                                 const gchar             *path,
+                                                 const gchar             *source,
+                                                 gchar                  **out_image,
+                                                 GError                 **error);
 
 G_END_DECLS

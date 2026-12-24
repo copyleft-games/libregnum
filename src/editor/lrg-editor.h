@@ -90,9 +90,11 @@ gboolean lrg_editor_load_level (LrgEditor    *self,
  * @path: destination file path
  * @error: (nullable): return location for an error
  *
- * Saves the edited level to disk.
+ * Saves the edited level to disk, and the sculpts in it.  When a sculpt
+ * cannot be written this fails: the others and the level are written all the
+ * same, but the document stays dirty.
  *
- * Returns: %TRUE on success
+ * Returns: %TRUE when everything is saved
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_save_level (LrgEditor    *self,
@@ -163,7 +165,8 @@ void lrg_editor_set_path (LrgEditor   *self,
  * lrg_editor_is_dirty:
  * @self: an #LrgEditor
  *
- * Returns: %TRUE if the document differs from what was last loaded or saved
+ * Returns: %TRUE if the document, or a sculpt in it, differs from what was
+ *   last loaded or saved
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_is_dirty (LrgEditor *self);

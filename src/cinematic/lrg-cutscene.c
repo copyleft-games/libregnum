@@ -26,6 +26,7 @@ struct _LrgCutscene
 	LrgCutsceneSettings  s;
 	LrgSequence         *sequence;
 	gboolean             load_failed;
+	gboolean             from_path;  /* sequence was read from sequence-path */
 	gchar               *base_dir;
 	gchar               *path;       /* the file it came from */
 	GHashTable          *roles;      /* binding -> LrgCutsceneRole* */
@@ -239,14 +240,19 @@ lrg_cutscene_set_property (GObject      *object,
 	{
 	case KIND_STRING:
 	{
-		gchar **s = slot (self, prop_id - 1);
+		gchar            **s = slot (self, prop_id - 1);
+		g_autofree gchar  *old = *s;
 
-		g_free (*s);
 		*s = g_value_dup_string (value);
 		if (*s != NULL && **s == '\0')
 			g_clear_pointer (s, g_free);
-		if (defs[prop_id - 1].offset == AT (sequence_path))
+		if (defs[prop_id - 1].offset == AT (sequence_path) && g_strcmp0 (old, *s) != 0)
+		{
+			/* What the old file held is not it any more */
 			self->load_failed = FALSE;
+			if (self->from_path)
+				lrg_cutscene_set_sequence (self, NULL);
+		}
 		break;
 	}
 	case KIND_INT:   *(gint *) slot (self, prop_id - 1) = g_value_get_int (value); break;
@@ -432,6 +438,7 @@ lrg_cutscene_get_sequence (LrgCutscene *self)
 			g_warning ("LrgCutscene: %s", error->message);
 			self->load_failed = TRUE;
 		}
+		self->from_path = self->sequence != NULL;
 	}
 	return self->sequence;
 }
@@ -443,6 +450,7 @@ lrg_cutscene_set_sequence (LrgCutscene *self,
 	g_return_if_fail (LRG_IS_CUTSCENE (self));
 	g_return_if_fail (sequence == NULL || LRG_IS_SEQUENCE (sequence));
 
+	self->from_path = FALSE;
 	if (g_set_object (&self->sequence, sequence))
 		g_object_notify (G_OBJECT (self), "sequence");
 }
@@ -650,6 +658,12 @@ _lrg_cutscene_has_target (LrgCutscene *self,
 	return FALSE;
 }
 
+const gchar *
+_lrg_cutscene_get_path (LrgCutscene *self)
+{
+	return self->path;
+}
+
 gchar *
 _lrg_cutscene_resolve_path (LrgCutscene *self,
                             const gchar *path)
@@ -721,68 +735,174 @@ sequence_of (YamlNode *node)
 	return (node != NULL && yaml_node_get_node_type (node) == YAML_NODE_SEQUENCE) ? yaml_node_get_sequence (node) : NULL;
 }
 
+/* One mapping of a file, and what to call it when something is wrong there */
+typedef struct
+{
+	YamlMapping *map;
+	const gchar *file;
+	const gchar *where;   /* "", "role 'hero': " */
+} Part;
+
+static void complain (const Part  *p,
+                      const gchar *format,
+                      ...) G_GNUC_PRINTF (2, 3);
+
+/* A mistake in a file costs that one setting, not the cutscene, but it has
+ * to be told: nothing else shows it. */
+static void
+complain (const Part  *p,
+          const gchar *format,
+          ...)
+{
+	g_autofree gchar *text = NULL;
+	va_list           args;
+
+	va_start (args, format);
+	text = g_strdup_vprintf (format, args);
+	va_end (args);
+	g_warning ("LrgCutscene: %s: %s%s", p->file, p->where, text);
+}
+
+/* Tells of the keys that are not in @known (%NULL-terminated).  @settings:
+ * those in defs are fine, too. */
+static void
+check_keys (const Part         *p,
+            const gchar *const *known,
+            gboolean            settings)
+{
+	guint i, j;
+
+	for (i = 0; i < yaml_mapping_get_size (p->map); i++)
+	{
+		const gchar      *key = yaml_mapping_get_key (p->map, i);
+		g_autofree gchar *name = g_strdelimit (g_strdup (key), "_", '-');
+		gboolean          found = g_strv_contains (known, key);
+
+		for (j = 0; settings && !found && j < G_N_ELEMENTS (defs); j++)
+			found = strcmp (name, defs[j].name) == 0;
+		if (!found)
+			complain (p, "there is no key '%s'", key);
+	}
+}
+
 static const gchar *
-scalar (YamlMapping *map,
+scalar (const Part  *p,
         const gchar *key)
 {
-	YamlNode *node = yaml_mapping_get_member (map, key);
+	YamlNode *node = yaml_mapping_get_member (p->map, key);
 
-	if (node == NULL || yaml_node_get_node_type (node) != YAML_NODE_SCALAR)
+	if (node == NULL || yaml_node_get_node_type (node) == YAML_NODE_NULL)
 		return NULL;
+	if (yaml_node_get_node_type (node) != YAML_NODE_SCALAR)
+	{
+		complain (p, "'%s' is a list or a mapping, not one value", key);
+		return NULL;
+	}
 	return yaml_node_get_scalar (node);
 }
 
 static gboolean
-read_bool (const gchar *text,
+read_bool (const Part  *p,
+           const gchar *key,
            gboolean     def)
 {
-	if (text == NULL)
+	static const gchar *const words[] = { "false", "true", "no", "yes", "off", "on", "0", "1" };
+	const gchar              *text = scalar (p, key);
+	guint                     i;
+
+	if (text == NULL || *text == '\0')
 		return def;
-	return g_ascii_strcasecmp (text, "true") == 0 || g_ascii_strcasecmp (text, "yes") == 0 || strcmp (text, "1") == 0;
+	for (i = 0; i < G_N_ELEMENTS (words); i++)
+	{
+		if (g_ascii_strcasecmp (text, words[i]) == 0)
+			return (i & 1) != 0;
+	}
+	complain (p, "'%s: %s' is neither true nor false", key, text);
+	return def;
 }
 
 static gfloat
-read_float (const gchar *text,
+read_float (const Part  *p,
+            const gchar *key,
             gfloat       def)
 {
-	gchar   *end = NULL;
-	gdouble  v;
+	const gchar *text = scalar (p, key);
+	gchar       *end = NULL;
+	gdouble      v;
 
-	if (text == NULL)
+	if (text == NULL || *text == '\0')
 		return def;
 	v = g_ascii_strtod (text, &end);
-	return (end != text && isfinite (v)) ? (gfloat) v : def;
+	if (end != text && *end == '\0' && isfinite (v))
+		return (gfloat) v;
+	complain (p, "'%s: %s' is not a number", key, text);
+	return def;
 }
 
-/* -1 for no or an unknown nick */
+/* @def for none or an unknown nick */
 static gint
-read_enum (GType        type,
-           const gchar *text)
+read_enum (const Part  *p,
+           const gchar *key,
+           GType        type,
+           gint         def)
 {
 	g_autoptr(GEnumClass)  klass = g_type_class_ref (type);
-	GEnumValue            *v = (text != NULL) ? g_enum_get_value_by_nick (klass, text) : NULL;
+	const gchar           *text = scalar (p, key);
+	GEnumValue            *v;
 
-	return (v != NULL) ? v->value : -1;
+	if (text == NULL || *text == '\0')
+		return def;
+	v = g_enum_get_value_by_nick (klass, text);
+	if (v != NULL)
+		return v->value;
+	complain (p, "'%s: %s' is not known", key, text);
+	return def;
 }
 
+/* "ai, physics" or [ai, physics]; all of it for none or only unknown ones */
 static guint
-read_hold (const gchar *text)
+read_hold (const Part *p)
 {
-	g_autoptr(GFlagsClass) klass = g_type_class_ref (LRG_TYPE_CUTSCENE_HOLD);
-	g_auto(GStrv)          words = NULL;
-	guint                  out = 0, i;
+	g_autoptr(GFlagsClass)  klass = g_type_class_ref (LRG_TYPE_CUTSCENE_HOLD);
+	g_autoptr(GString)      text = g_string_new (NULL);
+	g_auto(GStrv)           words = NULL;
+	YamlSequence           *list = sequence_of (yaml_mapping_get_member (p->map, "hold"));
+	guint                   out = 0, known = 0, unknown = 0, i;
 
-	if (text == NULL)
-		return LRG_CUTSCENE_HOLD_ALL;
-	words = g_strsplit_set (text, ", |", -1);
+	if (list == NULL)
+	{
+		const gchar *one = scalar (p, "hold");
+
+		if (one == NULL)
+			return LRG_CUTSCENE_HOLD_ALL;
+		g_string_append (text, one);
+	}
+	for (i = 0; list != NULL && i < yaml_sequence_get_length (list); i++)
+	{
+		YamlNode *node = yaml_sequence_get_element (list, i);
+
+		if (yaml_node_get_node_type (node) == YAML_NODE_SCALAR)
+			g_string_append_printf (text, "%s,", yaml_node_get_scalar (node));
+		else
+			complain (p, "'hold' has something that is no word");
+	}
+	words = g_strsplit_set (text->str, ", |", -1);
 	for (i = 0; words[i] != NULL; i++)
 	{
 		GFlagsValue *v = g_flags_get_value_by_nick (klass, words[i]);
 
+		if (*words[i] == '\0')
+			continue;
 		if (v != NULL)
+		{
 			out |= v->value;
+			known++;
+			continue;
+		}
+		complain (p, "'hold' does not know '%s'", words[i]);
+		unknown++;
 	}
-	return out;
+	return (known == 0 && unknown > 0) ? (guint) LRG_CUTSCENE_HOLD_ALL : out;
 }
 
 /* "blend-in" -> "blend_in", as the engine's files are written */
@@ -794,44 +914,195 @@ file_key (const gchar *name)
 
 static void
 read_settings (LrgCutscene *self,
-               YamlMapping *map)
+               const Part  *p)
 {
 	guint i;
 
 	for (i = 0; i < G_N_ELEMENTS (defs); i++)
 	{
 		const Def        *d = &defs[i];
-		g_autofree gchar *key = file_key (d->name);
-		const gchar      *text = scalar (map, key);
-		gint              e;
+		g_autofree gchar *file = file_key (d->name);
+		const gchar      *key = file;
+		const gchar      *text;
+		gfloat            number;
 
-		if (text == NULL)
-			text = scalar (map, d->name);
-		if (text == NULL)
+		if (yaml_mapping_get_member (p->map, key) == NULL)
+			key = d->name;
+		if (yaml_mapping_get_member (p->map, key) == NULL)
 			continue;
 		switch (d->kind)
 		{
 		case KIND_STRING:
-			g_object_set (self, d->name, text, NULL);
+			text = scalar (p, key);
+			if (text != NULL)
+				g_object_set (self, d->name, text, NULL);
 			break;
 		case KIND_BOOL:
-			*(gboolean *) slot (self, i) = read_bool (text, d->def != 0.0f);
+			*(gboolean *) slot (self, i) = read_bool (p, key, d->def != 0.0f);
 			break;
 		case KIND_INT:
-			*(gint *) slot (self, i) = (gint) CLAMP (read_float (text, d->def), d->min, d->max);
+			number = read_float (p, key, d->def);
+			*(gint *) slot (self, i) = (gint) CLAMP (number, d->min, d->max);
 			break;
 		case KIND_FLOAT:
-			*(gfloat *) slot (self, i) = CLAMP (read_float (text, d->def), d->min, d->max);
+			number = read_float (p, key, d->def);
+			*(gfloat *) slot (self, i) = CLAMP (number, d->min, d->max);
 			break;
 		case KIND_HANDBACK:
 		case KIND_MARK:
 		default:
-			e = read_enum (def_enum (d), text);
-			if (e >= 0)
-				*(gint *) slot (self, i) = e;
+			*(gint *) slot (self, i) = read_enum (p, key, def_enum (d), (gint) d->def);
 			break;
 		}
 	}
+}
+
+static void
+read_role (LrgCutscene *self,
+           Part        *p)
+{
+	static const gchar *const  keys[] = { "binding", "is", "hold", "handback", "mark", "required", NULL };
+	const gchar               *binding = scalar (p, "binding");
+	g_autofree gchar          *where = NULL;
+	LrgCutsceneRole           *r;
+
+	if (binding == NULL)
+	{
+		complain (p, "a role has no 'binding'");
+		return;
+	}
+	p->where = where = g_strdup_printf ("role '%s': ", binding);
+	check_keys (p, keys, FALSE);
+	lrg_cutscene_bind (self, binding, scalar (p, "is"));
+	r = ensure_role (self, binding);
+	r->hold = read_hold (p);
+	r->handback = read_enum (p, "handback", LRG_TYPE_CUTSCENE_HANDBACK, -1);
+	r->mark = read_enum (p, "mark", LRG_TYPE_CUTSCENE_MARK, -1);
+	r->required = read_bool (p, "required", FALSE);
+	p->where = "";
+}
+
+static void
+read_choice (LrgCutscene *self,
+             Part        *p)
+{
+	static const gchar *const  keys[] = { "id", "prompt", "seconds", "hold", "default", "options", NULL };
+	static const gchar *const  option_keys[] = { "text", "action", "target", NULL };
+	const gchar               *id = scalar (p, "id");
+	g_autofree gchar          *where = NULL;
+	YamlNode                  *node = yaml_mapping_get_member (p->map, "options");
+	YamlSequence              *options = sequence_of (node);
+	gfloat                     fallback;
+	guint                      i;
+
+	if (id == NULL)
+	{
+		complain (p, "a choice has no 'id'");
+		return;
+	}
+	p->where = where = g_strdup_printf ("choice '%s': ", id);
+	check_keys (p, keys, FALSE);
+	lrg_cutscene_add_choice (self, id, scalar (p, "prompt"), read_float (p, "seconds", 0.0f),
+	                         read_bool (p, "hold", TRUE));
+	fallback = read_float (p, "default", -1.0f);
+	lrg_cutscene_set_choice_default (self, id, (gint) CLAMP (fallback, -1.0f, 1e6f));
+	if (node != NULL && options == NULL)
+		complain (p, "'options' is not a list");
+	for (i = 0; options != NULL && i < yaml_sequence_get_length (options); i++)
+	{
+		Part o = *p;
+
+		o.map = mapping_of (yaml_sequence_get_element (options, i));
+		if (o.map == NULL)
+		{
+			complain (p, "option %u is not a mapping", i);
+			continue;
+		}
+		check_keys (&o, option_keys, FALSE);
+		lrg_cutscene_add_option (self, id, scalar (&o, "text"), scalar (&o, "action"), scalar (&o, "target"));
+	}
+	p->where = "";
+}
+
+/* Hands every mapping of the list @key to @read. */
+static void
+read_list (LrgCutscene *self,
+           const Part  *p,
+           const gchar *key,
+           void       (*read) (LrgCutscene *self, Part *p))
+{
+	YamlNode     *node = yaml_mapping_get_member (p->map, key);
+	YamlSequence *seq = sequence_of (node);
+	guint         i;
+
+	if (node != NULL && seq == NULL)
+		complain (p, "'%s' is not a list", key);
+	for (i = 0; seq != NULL && i < yaml_sequence_get_length (seq); i++)
+	{
+		Part one = *p;
+
+		one.map = mapping_of (yaml_sequence_get_element (seq, i));
+		if (one.map != NULL)
+			read (self, &one);
+		else
+			complain (p, "'%s' has something that is not a mapping", key);
+	}
+}
+
+/* @file: what to call it in warnings */
+static LrgCutscene *
+read_cutscene (const gchar  *data,
+               gssize        length,
+               const gchar  *base_dir,
+               const gchar  *file,
+               GError      **error)
+{
+	static const gchar *const  keys[] = { "type", "version", "sequence", "roles", "choices", NULL };
+	g_autoptr(LrgCutscene)     self = NULL;
+	g_autoptr(YamlParser)      parser = NULL;
+	g_autoptr(GError)          local = NULL;
+	Part                       p = { NULL, file, "" };
+	const gchar               *type;
+	const gchar               *version;
+	guint64                    number = 0;
+
+	parser = yaml_parser_new ();
+	if (!yaml_parser_load_from_data (parser, data, length, &local))
+	{
+		g_set_error (error, LRG_SEQUENCE_ERROR, LRG_SEQUENCE_ERROR_PARSE, "%s", local->message);
+		return NULL;
+	}
+	p.map = mapping_of (yaml_parser_get_root (parser));
+	type = (p.map != NULL) ? scalar (&p, "type") : NULL;
+	if (g_strcmp0 (type, "cutscene") != 0)
+	{
+		g_set_error (error, LRG_SEQUENCE_ERROR, LRG_SEQUENCE_ERROR_INVALID, "type is '%s', not 'cutscene'",
+		             type != NULL ? type : "missing");
+		return NULL;
+	}
+	version = scalar (&p, "version");
+	if (version != NULL && !g_ascii_string_to_unsigned (version, 10, 1, G_MAXUINT32, &number, NULL))
+	{
+		g_set_error (error, LRG_SEQUENCE_ERROR, LRG_SEQUENCE_ERROR_INVALID, "'version: %s' is not a format version",
+		             version);
+		return NULL;
+	}
+	if (number > FORMAT_VERSION)
+	{
+		g_set_error (error, LRG_SEQUENCE_ERROR, LRG_SEQUENCE_ERROR_VERSION, "format version %s is newer than %d",
+		             version, FORMAT_VERSION);
+		return NULL;
+	}
+
+	self = lrg_cutscene_new (NULL);
+	self->base_dir = g_strdup (base_dir);
+	check_keys (&p, keys, TRUE);
+	read_settings (self, &p);
+	if (self->s.sequence_path == NULL)
+		self->s.sequence_path = g_strdup (scalar (&p, "sequence"));
+	read_list (self, &p, "roles", read_role);
+	read_list (self, &p, "choices", read_choice);
+	return g_steal_pointer (&self);
 }
 
 LrgCutscene *
@@ -840,83 +1111,10 @@ lrg_cutscene_new_from_data (const gchar  *data,
                             const gchar  *base_dir,
                             GError      **error)
 {
-	g_autoptr(LrgCutscene) self = NULL;
-	g_autoptr(YamlParser)  parser = NULL;
-	g_autoptr(GError)      local = NULL;
-	YamlMapping           *map;
-	YamlSequence          *seq;
-	const gchar           *type;
-	guint                  i, j;
-
 	g_return_val_if_fail (data != NULL, NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
-	parser = yaml_parser_new ();
-	if (!yaml_parser_load_from_data (parser, data, length, &local))
-	{
-		g_set_error (error, LRG_SEQUENCE_ERROR, LRG_SEQUENCE_ERROR_PARSE, "%s", local->message);
-		return NULL;
-	}
-	map = mapping_of (yaml_parser_get_root (parser));
-	type = (map != NULL) ? scalar (map, "type") : NULL;
-	if (g_strcmp0 (type, "cutscene") != 0)
-	{
-		g_set_error (error, LRG_SEQUENCE_ERROR, LRG_SEQUENCE_ERROR_INVALID, "type is '%s', not 'cutscene'",
-		             type != NULL ? type : "missing");
-		return NULL;
-	}
-	if (read_float (scalar (map, "version"), FORMAT_VERSION) > (gfloat) FORMAT_VERSION)
-	{
-		g_set_error (error, LRG_SEQUENCE_ERROR, LRG_SEQUENCE_ERROR_VERSION, "format version %s is newer than %d",
-		             scalar (map, "version"), FORMAT_VERSION);
-		return NULL;
-	}
-
-	self = lrg_cutscene_new (NULL);
-	self->base_dir = g_strdup (base_dir);
-	read_settings (self, map);
-	if (self->s.sequence_path == NULL && scalar (map, "sequence") != NULL)
-		self->s.sequence_path = g_strdup (scalar (map, "sequence"));
-
-	seq = sequence_of (yaml_mapping_get_member (map, "roles"));
-	for (i = 0; seq != NULL && i < yaml_sequence_get_length (seq); i++)
-	{
-		YamlMapping     *m = mapping_of (yaml_sequence_get_element (seq, i));
-		const gchar     *binding = (m != NULL) ? scalar (m, "binding") : NULL;
-		LrgCutsceneRole *r;
-
-		if (binding == NULL)
-			continue;
-		lrg_cutscene_bind (self, binding, scalar (m, "is"));
-		r = ensure_role (self, binding);
-		r->hold = read_hold (scalar (m, "hold"));
-		r->handback = read_enum (LRG_TYPE_CUTSCENE_HANDBACK, scalar (m, "handback"));
-		r->mark = read_enum (LRG_TYPE_CUTSCENE_MARK, scalar (m, "mark"));
-		r->required = read_bool (scalar (m, "required"), FALSE);
-	}
-
-	seq = sequence_of (yaml_mapping_get_member (map, "choices"));
-	for (i = 0; seq != NULL && i < yaml_sequence_get_length (seq); i++)
-	{
-		YamlMapping  *m = mapping_of (yaml_sequence_get_element (seq, i));
-		const gchar  *id = (m != NULL) ? scalar (m, "id") : NULL;
-		YamlSequence *options;
-
-		if (id == NULL)
-			continue;
-		lrg_cutscene_add_choice (self, id, scalar (m, "prompt"), read_float (scalar (m, "seconds"), 0.0f),
-		                         read_bool (scalar (m, "hold"), TRUE));
-		lrg_cutscene_set_choice_default (self, id, (gint) CLAMP (read_float (scalar (m, "default"), -1.0f), -1.0f, 1e6f));
-		options = sequence_of (yaml_mapping_get_member (m, "options"));
-		for (j = 0; options != NULL && j < yaml_sequence_get_length (options); j++)
-		{
-			YamlMapping *o = mapping_of (yaml_sequence_get_element (options, j));
-
-			if (o != NULL)
-				lrg_cutscene_add_option (self, id, scalar (o, "text"), scalar (o, "action"), scalar (o, "target"));
-		}
-	}
-	return g_steal_pointer (&self);
+	return read_cutscene (data, length, base_dir, "(data)", error);
 }
 
 LrgCutscene *
@@ -942,6 +1140,8 @@ lrg_cutscene_new_from_file (const gchar  *path,
 		self = lrg_cutscene_new (sequence);
 		self->base_dir = g_strdup (dir);
 		self->path = g_strdup (path);
+		self->s.sequence_path = g_path_get_basename (path);
+		self->from_path = TRUE;
 		return g_steal_pointer (&self);
 	}
 
@@ -950,7 +1150,7 @@ lrg_cutscene_new_from_file (const gchar  *path,
 		g_set_error (error, LRG_SEQUENCE_ERROR, LRG_SEQUENCE_ERROR_IO, "%s", local->message);
 		return NULL;
 	}
-	self = lrg_cutscene_new_from_data (text, (gssize) len, dir, &local);
+	self = read_cutscene (text, (gssize) len, dir, path, &local);
 	if (self == NULL)
 	{
 		g_set_error (error, LRG_SEQUENCE_ERROR, local->code, "%s: %s", path, local->message);
@@ -964,6 +1164,7 @@ lrg_cutscene_new_from_file (const gchar  *path,
 		self->sequence = lrg_sequence_new_from_file (full, error);
 		if (self->sequence == NULL)
 			return NULL;
+		self->from_path = TRUE;
 	}
 	return g_steal_pointer (&self);
 }
@@ -1082,6 +1283,9 @@ lrg_cutscene_to_data (LrgCutscene  *self,
 	g_return_val_if_fail (LRG_IS_CUTSCENE (self), NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
+	if (self->s.sequence_path == NULL && self->sequence != NULL)
+		g_message ("LrgCutscene: '%s' has no sequence-path: its sequence is not in the file",
+		           lrg_cutscene_get_name (self) != NULL ? lrg_cutscene_get_name (self) : "");
 	root = yaml_node_new_mapping (NULL);
 	map = yaml_node_get_mapping (root);
 	put_string (map, "type", "cutscene");

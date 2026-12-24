@@ -817,10 +817,16 @@ known_size (LrgAssetCache *self)
 	return size;
 }
 
-/* Counts what was written, and makes room when it is too much. */
+static void trim (LrgAssetCache *self,
+                  guint64        max_size,
+                  const gchar   *keep);
+
+/* Counts what was written at @path, and makes room when it is too much: not
+ * at the cost of @path, which the caller is about to use. */
 static void
 grew (LrgAssetCache *self,
-      guint64        by)
+      guint64        by,
+      const gchar   *path)
 {
 	guint64  most;
 	gboolean full, known;
@@ -837,11 +843,11 @@ grew (LrgAssetCache *self,
 	 * and what dead processes left goes, however small it all is */
 	if (!known)
 	{
-		lrg_asset_cache_trim (self, G_MAXUINT64);
+		trim (self, G_MAXUINT64, path);
 		full = known_size (self) > most;
 	}
 	if (full)
-		lrg_asset_cache_trim (self, most / 5 * 4);
+		trim (self, most / 5 * 4, path);
 }
 
 /* A new private file or folder beside where @name will be. */
@@ -915,7 +921,7 @@ lrg_asset_cache_store (LrgAssetCache     *self,
 		(void) g_unlink (temporary);
 		return FALSE;
 	}
-	grew (self, HEADER_SIZE + (guint64) length);
+	grew (self, HEADER_SIZE + (guint64) length, path);
 	return TRUE;
 }
 
@@ -1122,7 +1128,7 @@ lrg_asset_cache_finish_folder (LrgAssetCache     *self,
 		remove_folder (folder);
 		return g_steal_pointer (&theirs);
 	}
-	grew (self, size);
+	grew (self, size, path);
 	return g_steal_pointer (&path);
 }
 
@@ -1250,15 +1256,15 @@ lrg_asset_cache_get_size (LrgAssetCache *self)
 	return size;
 }
 
-void
-lrg_asset_cache_trim (LrgAssetCache *self,
-                      guint64        max_size)
+/* Deletes the oldest until @max_size is left, but never @keep (nullable). */
+static void
+trim (LrgAssetCache *self,
+      guint64        max_size,
+      const gchar   *keep)
 {
 	g_autoptr(GPtrArray) entries = NULL;
 	guint64              size;
 	guint                i;
-
-	g_return_if_fail (LRG_IS_ASSET_CACHE (self));
 
 	entries = list_entries (self, TRUE, &size);
 	g_ptr_array_sort (entries, compare_used);
@@ -1266,6 +1272,8 @@ lrg_asset_cache_trim (LrgAssetCache *self,
 	{
 		const Entry *entry = (const Entry *) g_ptr_array_index (entries, i);
 
+		if (g_strcmp0 (entry->path, keep) == 0)
+			continue;
 		if (entry->folder)
 			remove_folder (entry->path);
 		else
@@ -1273,4 +1281,13 @@ lrg_asset_cache_trim (LrgAssetCache *self,
 		size -= entry->size;
 	}
 	set_size (self, size);
+}
+
+void
+lrg_asset_cache_trim (LrgAssetCache *self,
+                      guint64        max_size)
+{
+	g_return_if_fail (LRG_IS_ASSET_CACHE (self));
+
+	trim (self, max_size, NULL);
 }

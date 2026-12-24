@@ -124,6 +124,7 @@ The older functions change the same object: =lrg_mesh_sculpt_set_brush()=, =lrg_
 | =lrg_mesh_sculpt_get_mesh()= | the present shape, with normals |
 | =lrg_mesh_sculpt_ray_cast()= | the point under a cursor |
 | =lrg_mesh_sculpt_begin_stroke()=, =lrg_mesh_sculpt_end_stroke()= | one undo step |
+| =lrg_mesh_sculpt_cancel_stroke()= | takes the stroke back instead: no step, and redo stays as it was |
 | =lrg_mesh_sculpt_stroke_to()= | moves the hand, with a pressure; places dabs by =spacing= |
 | =lrg_mesh_sculpt_apply()= | one dab, wherever and whenever |
 | =lrg_mesh_sculpt_stroke()= | dabs along a line |
@@ -141,7 +142,7 @@ Undo keeps only what a stroke changed.
 :PROPERTIES:
 :CUSTOM_ID: sculpt-replay
 :END:
-=lrg_mesh_sculpt_get_last_stroke()= gives the stroke as an object, and =lrg_mesh_sculpt_apply_stroke()= does it to another sculpt. On the same mesh in the same state the result is the same to the last bit, with any number of threads. So a game with several players sends strokes, not meshes: =lrg_sculpt_stroke_to_bytes()= is about 40 bytes a dab, and =lrg_sculpt_stroke_new_from_bytes()= checks everything it reads. 
+=lrg_mesh_sculpt_get_last_stroke()= gives the stroke as an object, and =lrg_mesh_sculpt_apply_stroke()= does it to another sculpt. On the same mesh in the same state the result is the same to the last bit, with any number of threads. So a game with several players sends strokes, not meshes: =lrg_sculpt_stroke_to_bytes()= is about 40 bytes a dab, and =lrg_sculpt_stroke_new_from_bytes()= checks everything it reads. A stroke may change its brush any number of times.
 Reading a stroke does not make it cheap: one with a large radius, many mirrored sides and fine detail keeps a processor busy and fills memory. A game that takes strokes from strangers looks at =lrg_sculpt_stroke_get_bounds()=, =lrg_sculpt_stroke_get_n_dabs()= and the brushes (=lrg_sculpt_stroke_get_n_brushes()=, =lrg_sculpt_stroke_get_brush()=) before it does one, and sets =lrg_mesh_sculpt_set_max_vertices()=, which no brush gets past.
 
 An undo is not a stroke: tell the others to undo too, at the same place in the order.

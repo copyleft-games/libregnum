@@ -188,26 +188,90 @@ lrg_sdf_mesher_class_init (LrgSdfMesherClass *klass)
 	object_class->get_property = lrg_sdf_mesher_get_property;
 	object_class->set_property = lrg_sdf_mesher_set_property;
 
+	/**
+	 * LrgSdfMesher:resolution:
+	 *
+	 * Cells along the longest side of the bounds.  Used while
+	 * #LrgSdfMesher:cell-size is 0.
+	 *
+	 * Since: 0.34
+	 */
 	properties[PROP_RESOLUTION] =
 		g_param_spec_uint ("resolution", "Resolution", "Cells along the longest side of the bounds",
 		                   1, LRG_SDF_MESHER_MAX_RESOLUTION, DEFAULT_RESOLUTION, flags);
+	/**
+	 * LrgSdfMesher:cell-size:
+	 *
+	 * Edge length of a cell in units of the field, 0 to follow
+	 * #LrgSdfMesher:resolution.
+	 *
+	 * Since: 0.34
+	 */
 	properties[PROP_CELL_SIZE] =
 		g_param_spec_float ("cell-size", "Cell size", "Edge length of a cell, 0 to follow the resolution",
 		                    0.0f, G_MAXFLOAT, 0.0f, flags);
+	/**
+	 * LrgSdfMesher:threads:
+	 *
+	 * Threads that call the field and the material function, 0 for one per
+	 * processor.  With more than one, both must be safe to call from several
+	 * threads at once.  The result does not depend on it.
+	 *
+	 * Since: 0.34
+	 */
 	properties[PROP_THREADS] =
 		g_param_spec_uint ("threads", "Threads", "Threads that evaluate the field, 0 for one per processor",
 		                   0, G_MAXUINT, 1, flags);
+	/**
+	 * LrgSdfMesher:lipschitz:
+	 *
+	 * How many times too large the field may report a distance, 1 for a true
+	 * distance.  Lets the mesher skip empty space; a value that is too small
+	 * makes holes.  0 evaluates every grid point.
+	 *
+	 * Since: 0.34
+	 */
 	properties[PROP_LIPSCHITZ] =
 		g_param_spec_float ("lipschitz", "Lipschitz",
 		                    "How many times too large a distance may be, 0 when unknown",
 		                    0.0f, G_MAXFLOAT, 0.0f, flags);
+	/**
+	 * LrgSdfMesher:capped:
+	 *
+	 * Whether the mesh is closed where the shape leaves the bounds.
+	 *
+	 * Since: 0.34
+	 */
 	properties[PROP_CAPPED] =
 		g_param_spec_boolean ("capped", "Capped", "Close the mesh at the bounds", TRUE, flags);
+	/**
+	 * LrgSdfMesher:sharp:
+	 *
+	 * Whether hard edges and corners are reproduced instead of rounded over
+	 * about one cell.
+	 *
+	 * Since: 0.34
+	 */
 	properties[PROP_SHARP] =
 		g_param_spec_boolean ("sharp", "Sharp", "Reproduce hard edges and corners", FALSE, flags);
+	/**
+	 * LrgSdfMesher:crease-angle:
+	 *
+	 * Angle in degrees from which an edge is shaded hard, with
+	 * #LrgSdfMesher:sharp.
+	 *
+	 * Since: 0.34
+	 */
 	properties[PROP_CREASE_ANGLE] =
 		g_param_spec_float ("crease-angle", "Crease angle", "Angle from which an edge is shaded hard, degrees",
 		                    0.0f, 180.0f, DEFAULT_CREASE, flags);
+	/**
+	 * LrgSdfMesher:max-memory:
+	 *
+	 * Most bytes for the grid.  The mesh itself is not counted.
+	 *
+	 * Since: 0.34
+	 */
 	properties[PROP_MAX_MEMORY] =
 		g_param_spec_uint64 ("max-memory", "Max memory", "Most bytes for the grid",
 		                     MIN_MEMORY, G_MAXUINT64, DEFAULT_MEMORY, flags);

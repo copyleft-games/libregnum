@@ -456,6 +456,18 @@ test_shapes (void)
 	g_assert_true (lrg_groom_shape_get_vector (rod, "end", v));
 	g_assert_cmpfloat (v[1], ==, 2.0f);
 	g_assert_false (lrg_groom_shape_set_vector (rod, "radius", 1.0f, 1.0f, 1.0f));
+
+	/* no rounding makes a box vanish: a thin one becomes a thin rod */
+	{
+		g_autoptr(LrgGroomShape) thin = (LrgGroomShape *) g_object_new (LRG_TYPE_GROOM_SHAPE, "kind", LRG_GROOM_SHAPE_BOX, NULL);
+		const gfloat             end[3] = { 0.49f, 0.0f, 0.0f };
+		const gfloat             above[3] = { 0.0f, 0.5f, 0.0f };
+
+		lrg_groom_shape_set_vector (thin, "size", 1.0f, 0.05f, 0.05f);
+		g_assert_cmpfloat_with_epsilon (lrg_groom_shape_get_distance (thin, a), -0.025f, 1e-5f);
+		g_assert_cmpfloat (lrg_groom_shape_get_distance (thin, end), <, 0.0f);
+		g_assert_cmpfloat_with_epsilon (lrg_groom_shape_get_distance (thin, above), 0.475f, 1e-5f);
+	}
 }
 
 /* ==========================================================================
@@ -1504,6 +1516,15 @@ test_wind (void)
 	/* gusts differ from one moment to another, roots never move */
 	g_assert_true (lrg_groom_sway_mesh (blown, rest, wind, 1.0f, 1.0f));
 	g_assert_cmpfloat (lrg_mesh_data_get_positions (blown, NULL)[0], ==, lrg_mesh_data_get_positions (rest, NULL)[0]);
+	/* the component starts its clock again after this many seconds: no jump */
+	{
+		g_autoptr(LrgMeshData) later = lrg_mesh_data_copy (rest);
+
+		g_assert_true (lrg_groom_sway_mesh (later, rest, wind, 1.0f, 1.0f + 62.8318531f));
+		for (i = 0; i < lrg_mesh_data_get_n_vertices (rest) * 3; i++)
+			g_assert_cmpfloat_with_epsilon (lrg_mesh_data_get_positions (later, NULL)[i],
+			                                lrg_mesh_data_get_positions (blown, NULL)[i], 1e-3f);
+	}
 	g_assert_false (lrg_groom_sway_mesh (bare, NULL, wind, 0.0f, 0.0f));
 	g_assert_false (lrg_groom_sway_mesh (blown, bare, wind, 0.0f, 0.0f));
 }
@@ -1552,6 +1573,175 @@ test_component (void)
 	lrg_component_update (LRG_COMPONENT (component), 5.0f);
 	lrg_groom_component_get_sway (component, v);
 	g_assert_cmpfloat (fabsf (v[2]), <, 1.0f);
+}
+
+static void
+write_text (const gchar *directory,
+            const gchar *name,
+            const gchar *text)
+{
+	g_autofree gchar *path = g_build_filename (directory, name, NULL);
+
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+}
+
+static void
+name_groom (LrgGroomComponent *component,
+            const gchar       *directory,
+            const gchar       *name)
+{
+	g_autofree gchar *path = name != NULL ? g_build_filename (directory, name, NULL) : NULL;
+
+	g_object_set (component, "groom-path", path, NULL);
+}
+
+static guint
+count_strands (LrgGroomComponent *component)
+{
+	LrgGroomCoat *coat = lrg_groom_component_get_coat (component);
+
+	return coat != NULL ? lrg_groom_coat_get_n_strands (coat, 0) : 0;
+}
+
+static gfloat
+skin_red (LrgMeshRendererComponent *renderer)
+{
+	const gfloat *colors = lrg_mesh_data_get_colors (lrg_mesh_renderer_component_get_mesh_data (renderer), NULL);
+
+	return colors != NULL ? colors[0] : -1.0f;
+}
+
+/* Another file while the game runs is another coat, and the skin under it is
+ * not coloured by the one before. */
+static void
+test_component_file (void)
+{
+	g_autofree gchar            *directory = g_dir_make_tmp ("lrg-groom-XXXXXX", NULL);
+	g_autoptr(LrgMeshData)       ground = new_ground (4);
+	g_autoptr(LrgEntity3D)       entity = lrg_entity3d_new ();
+	g_autoptr(LrgMeshRendererComponent) renderer = lrg_mesh_renderer_component_new_mesh_data (ground);
+	g_autoptr(LrgGroomComponent) component = lrg_groom_component_new (NULL);
+	g_autoptr(LrgGroomLayer)     layer = plain_hair ();
+	g_autoptr(LrgGroomCoat)      own = grow_layer (layer, ground);
+	gfloat                       red;
+	guint                        i;
+
+	write_text (directory, "few.rgroom", "layers:\n- name: a\n  density: 0\n  count: 100\n  root-color: 1 0 0\n");
+	write_text (directory, "many.rgroom", "layers:\n- name: b\n  density: 0\n  count: 300\n  root-color: 0 0 1\n");
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (renderer));
+	name_groom (component, directory, "few.rgroom");
+	g_object_set (component, "tint-skin", TRUE, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
+	g_assert_cmpuint (count_strands (component), ==, 100);
+	g_assert_cmpfloat (skin_red (renderer), >, 0.0f);
+
+	/* drawn until the new one is there */
+	name_groom (component, directory, "many.rgroom");
+	g_assert_cmpuint (count_strands (component), ==, 100);
+	lrg_component_update (LRG_COMPONENT (component), 0.02f);
+	g_assert_cmpuint (count_strands (component), ==, 300);
+	red = skin_red (renderer);
+	/* as if it had been the first */
+	{
+		g_autoptr(LrgEntity3D)    other = lrg_entity3d_new ();
+		g_autoptr(LrgMeshRendererComponent) fresh = lrg_mesh_renderer_component_new_mesh_data (ground);
+		g_autoptr(LrgGroomComponent) first = lrg_groom_component_new (NULL);
+
+		lrg_entity3d_add_component (other, LRG_COMPONENT (fresh));
+		name_groom (first, directory, "many.rgroom");
+		g_object_set (first, "tint-skin", TRUE, NULL);
+		lrg_entity3d_add_component (other, LRG_COMPONENT (first));
+		g_assert_cmpfloat (red, ==, skin_red (fresh));
+	}
+	/* the tint alone can go and come */
+	g_object_set (component, "tint-skin", FALSE, NULL);
+	lrg_component_update (LRG_COMPONENT (component), 0.02f);
+	g_assert_cmpuint (count_strands (component), ==, 300);
+	g_assert_cmpfloat (skin_red (renderer), ==, -1.0f);
+	g_object_set (component, "tint-skin", TRUE, NULL);
+	lrg_component_update (LRG_COMPONENT (component), 0.02f);
+	g_assert_cmpfloat (skin_red (renderer), ==, red);
+
+	/* no file, no coat */
+	name_groom (component, directory, NULL);
+	g_assert_null (lrg_groom_component_get_coat (component));
+	g_assert_cmpfloat (skin_red (renderer), ==, -1.0f);
+	/* one set by hand comes first */
+	lrg_groom_component_set_coat (component, own);
+	name_groom (component, directory, "few.rgroom");
+	for (i = 0; i < 2; i++)
+		lrg_component_update (LRG_COMPONENT (component), 0.02f);
+	g_assert_true (lrg_groom_component_get_coat (component) == own);
+
+	{
+		g_autofree gchar *few = g_build_filename (directory, "few.rgroom", NULL);
+		g_autofree gchar *many = g_build_filename (directory, "many.rgroom", NULL);
+
+		g_unlink (few);
+		g_unlink (many);
+		g_rmdir (directory);
+	}
+}
+
+/* A coat from the asset cache is the one that was put there: the strands on
+ * its cards begin where root-spread says. */
+static void
+test_component_cached (void)
+{
+	g_autofree gchar            *directory = g_dir_make_tmp ("lrg-groom-XXXXXX", NULL);
+	g_autofree gchar            *path = g_build_filename (directory, "soft.rgroom", NULL);
+	g_autoptr(LrgMeshData)       ground = new_ground (4);
+	GrlImage                    *picture[2] = { NULL, NULL };
+	Color                       *colors[2];
+	gint                         width;
+	gint                         height;
+	guint                        k;
+	guint                        soft = 0;
+	gint                         i;
+
+	write_text (directory, "soft.rgroom", "layers:\n- name: a\n  density: 0\n  count: 100\n  root-spread: 0.7\n");
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgEntity3D)  entity = lrg_entity3d_new ();
+		g_autoptr(LrgGroomComponent) component = lrg_groom_component_new (NULL);
+		g_autoptr(LrgMeshRendererComponent) renderer = lrg_mesh_renderer_component_new_mesh_data (ground);
+
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (renderer));
+		g_object_set (component, "groom-path", path, NULL);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
+		g_assert_nonnull (lrg_groom_component_get_coat (component));
+		picture[k] = lrg_groom_coat_bake_texture (lrg_groom_component_get_coat (component), 0, 128, 64);
+	}
+	g_assert_cmpint (grl_image_get_width (picture[0]), ==, grl_image_get_width (picture[1]));
+	g_assert_cmpint (grl_image_get_height (picture[0]), ==, grl_image_get_height (picture[1]));
+	width = grl_image_get_width (picture[0]);
+	height = grl_image_get_height (picture[0]);
+	for (k = 0; k < 2; k++)
+	{
+		g_autofree gchar *shot = g_build_filename (directory, "cards.png", NULL);
+		Image             image;
+
+		g_assert_true (grl_image_export (picture[k], shot));
+		image = LoadImage (shot);
+		g_assert_cmpint (image.width, ==, width);
+		g_assert_cmpint (image.height, ==, height);
+		colors[k] = LoadImageColors (image);
+		UnloadImage (image);
+		g_unlink (shot);
+	}
+	for (i = 0; i < width * height; i++)
+	{
+		g_assert_cmpuint (colors[0][i].a, ==, colors[1][i].a);
+		soft += i % width < width / 8 && colors[0][i].a == 0;
+	}
+	g_assert_cmpuint (soft, >, 100);
+	for (k = 0; k < 2; k++)
+	{
+		UnloadImageColors (colors[k]);
+		g_object_unref (picture[k]);
+	}
+	g_unlink (path);
+	g_rmdir (directory);
 }
 
 /* ==========================================================================
@@ -2098,8 +2288,11 @@ int
 main (int   argc,
       char *argv[])
 {
-	gint result;
+	g_autofree gchar *own = g_dir_make_tmp ("test-groom-cache-XXXXXX", NULL);
+	gint              result;
 
+	/* never the user's */
+	g_setenv ("LRG_ASSET_CACHE", own, TRUE);
 	g_test_init (&argc, &argv, NULL);
 	gpu_ready = gpu_init ();
 
@@ -2124,6 +2317,8 @@ main (int   argc,
 	g_test_add_func ("/groom/pose", test_pose);
 	g_test_add_func ("/groom/wind", test_wind);
 	g_test_add_func ("/groom/component", test_component);
+	g_test_add_func ("/groom/component/file", test_component_file);
+	g_test_add_func ("/groom/component/cached", test_component_cached);
 	g_test_add_func ("/groom/document/round-trip", test_document);
 	g_test_add_func ("/groom/document/errors", test_document_errors);
 	g_test_add_func ("/groom/document/grow", test_grow_keeps_document);
@@ -2135,6 +2330,7 @@ main (int   argc,
 	g_test_add_func ("/groom/gpu/sway-bounds", test_gpu_sway_bounds);
 
 	result = g_test_run ();
+	lrg_asset_cache_trim (lrg_asset_cache_get_default (), 0);
 	if (gpu_ready)
 		CloseWindow ();
 	return result;

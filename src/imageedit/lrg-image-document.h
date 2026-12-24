@@ -229,6 +229,8 @@ gboolean lrg_image_document_can_redo (LrgImageDocument *self);
  *
  * Bounds the memory undo takes: each snapshot is a whole layer, 4 bytes per
  * pixel.  The oldest ones beyond @limit are dropped at once.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_image_document_set_undo_limit (LrgImageDocument *self,
@@ -239,6 +241,8 @@ void lrg_image_document_set_undo_limit (LrgImageDocument *self,
  * @self: an #LrgImageDocument
  *
  * Returns: most snapshots kept
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_image_document_get_undo_limit (LrgImageDocument *self);

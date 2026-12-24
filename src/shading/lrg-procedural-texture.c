@@ -2455,12 +2455,16 @@ lrg_procedural_texture_class_init (LrgProceduralTextureClass *klass)
 	 * LrgProceduralTexture:name:
 	 *
 	 * The name, also the start of the file names of its maps.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_NAME] = g_param_spec_string ("name", "Name", "Name of the texture", "untitled", flags);
 	/**
 	 * LrgProceduralTexture:seed:
 	 *
 	 * Mixed into the seed of every node.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SEED] = g_param_spec_uint ("seed", "Seed", "Seed mixed into every node",
 	                                           0, G_MAXUINT32, 0, flags);
@@ -2468,6 +2472,8 @@ lrg_procedural_texture_class_init (LrgProceduralTextureClass *klass)
 	 * LrgProceduralTexture:height-scale:
 	 *
 	 * The distance a height of 1 stands for.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_HEIGHT_SCALE] = g_param_spec_float ("height-scale", "Height scale",
 	                                                    "Distance of a height of 1",
@@ -2476,6 +2482,8 @@ lrg_procedural_texture_class_init (LrgProceduralTextureClass *klass)
 	 * LrgProceduralTexture:plane-size:
 	 *
 	 * Edge length of the square an image covers.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PLANE_SIZE] = g_param_spec_float ("plane-size", "Plane size",
 	                                                  "Edge length of the square an image covers",
@@ -2484,6 +2492,8 @@ lrg_procedural_texture_class_init (LrgProceduralTextureClass *klass)
 	 * LrgProceduralTexture:tileable:
 	 *
 	 * Whether images repeat without a seam.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TILEABLE] = g_param_spec_boolean ("tileable", "Tileable",
 	                                                  "Whether images repeat without a seam", FALSE, flags);
@@ -2491,6 +2501,8 @@ lrg_procedural_texture_class_init (LrgProceduralTextureClass *klass)
 	 * LrgProceduralTexture:samples:
 	 *
 	 * Samples per pixel along each axis of an image.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SAMPLES] = g_param_spec_uint ("samples", "Samples",
 	                                              "Samples per pixel along each axis", 1, 8, 1, flags);

@@ -46,6 +46,8 @@ typedef struct _LrgCameraShot LrgCameraShot;
  *   this power on linear light)
  *
  * A camera at one moment.
+ *
+ * Since: 0.34
  */
 struct _LrgCameraShot
 {
@@ -67,6 +69,8 @@ struct _LrgCameraShot
  * lrg_camera_shot_get_type:
  *
  * Returns: the boxed #GType of #LrgCameraShot
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_camera_shot_get_type (void) G_GNUC_CONST;
@@ -80,6 +84,8 @@ GType lrg_camera_shot_get_type (void) G_GNUC_CONST;
  *
  * lrg_world3d_view_init()'s view through a pinhole on a 24 mm tall
  * picture, a closed shutter and no exposure change.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_shot_init (LrgCameraShot *shot,
@@ -103,6 +109,8 @@ void lrg_camera_shot_init (LrgCameraShot *shot,
  *
  * Returns: whether the entity has either component (the shot is filled
  *   either way)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_camera_shot_init_from_entity (LrgCameraShot *shot,
@@ -122,6 +130,8 @@ gboolean lrg_camera_shot_init_from_entity (LrgCameraShot *shot,
  * The shot of @camera.  A camera that belongs to an #LrgCameraComponent is
  * read from its entity; any other one is lrg_world3d_view_init_from_camera()
  * through a pinhole.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_shot_init_from_camera (LrgCameraShot *shot,
@@ -135,6 +145,8 @@ void lrg_camera_shot_init_from_camera (LrgCameraShot *shot,
  * @shot: a shot
  *
  * Returns: (transfer full): a heap copy
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgCameraShot * lrg_camera_shot_copy (const LrgCameraShot *shot);
@@ -144,6 +156,8 @@ LrgCameraShot * lrg_camera_shot_copy (const LrgCameraShot *shot);
  * @shot: (nullable): a shot from lrg_camera_shot_copy()
  *
  * Frees a heap copy.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_shot_free (LrgCameraShot *shot);
@@ -162,6 +176,8 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgCameraShot, lrg_camera_shot_free)
  * the focus moves evenly in dioptres, aperture and exposure change by
  * equal stops.  Size and projection kind come from @a below 0.5 and from
  * @b from there on.  Blending with a pinhole keeps the other's aperture.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_shot_blend (const LrgCameraShot *a,
@@ -176,6 +192,8 @@ void lrg_camera_shot_blend (const LrgCameraShot *a,
  *   (x, y, z, w); it looks down its -Z
  *
  * Gets the orientation of the shot's view.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_shot_get_rotation (const LrgCameraShot *shot,
@@ -188,6 +206,8 @@ void lrg_camera_shot_get_rotation (const LrgCameraShot *shot,
  *
  * Gives @camera the shot's pose, projection and field of view, for a game
  * that shows a blended shot with its own renderer.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_shot_apply (const LrgCameraShot *shot,
@@ -201,6 +221,8 @@ void lrg_camera_shot_apply (const LrgCameraShot *shot,
  * units: what a path tracer or an accumulating renderer samples.
  *
  * Returns: the radius, 0 for a pinhole or an orthographic view
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_camera_shot_get_lens_radius (const LrgCameraShot *shot);
@@ -214,6 +236,8 @@ gfloat lrg_camera_shot_get_lens_radius (const LrgCameraShot *shot);
  * lens equation.
  *
  * Returns: the radius in pixels of the shot's picture, 0 when in focus
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_camera_shot_get_blur (const LrgCameraShot *shot,
@@ -232,6 +256,8 @@ gfloat lrg_camera_shot_get_blur (const LrgCameraShot *shot,
  * eye moves to a point of the opening and keeps looking at the centre of
  * the plane in focus.  The pixel shift gives each view its own place in
  * the pixel, which antialiases the average.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_shot_jitter (const LrgCameraShot *shot,
@@ -250,6 +276,8 @@ void lrg_camera_shot_jitter (const LrgCameraShot *shot,
  * 24 mm tall sensor; the f-number is converted so other sensors blur the
  * right amount, and what does not fit its f/1 .. f/32 range goes into its
  * strength.  A pinhole turns the effect off.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_shot_configure_dof (const LrgCameraShot *shot,

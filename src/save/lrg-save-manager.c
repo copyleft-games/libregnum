@@ -685,6 +685,27 @@ lrg_save_manager_save (LrgSaveManager *self,
 }
 
 /*
+ * tell_all:
+ * Calls @tell on every registered saveable. They are held meanwhile, and
+ * may be registered and unregistered by what it does.
+ */
+static void
+tell_all (LrgSaveManager *self,
+          void          (*tell) (LrgSaveable *saveable))
+{
+    g_autoptr(GPtrArray) all = g_ptr_array_new_with_free_func (g_object_unref);
+    GHashTableIter       iter;
+    gpointer             value;
+    guint                i;
+
+    g_hash_table_iter_init (&iter, self->saveables);
+    while (g_hash_table_iter_next (&iter, NULL, &value))
+        g_ptr_array_add (all, g_object_ref (value));
+    for (i = 0; i < all->len; i++)
+        tell (LRG_SAVEABLE (g_ptr_array_index (all, i)));
+}
+
+/*
  * save_collect:
  * Runs every registered saveable into a fresh context on the calling
  * thread and finishes it into a document. Emits save-started. On failure
@@ -723,6 +744,7 @@ save_collect (LrgSaveManager  *self,
     lrg_save_context_end_section (context);
 
     /* Save each registered saveable */
+    tell_all (self, lrg_saveable_begin_save);
     g_hash_table_iter_init (&iter, self->saveables);
     while (g_hash_table_iter_next (&iter, &key, &value))
     {
@@ -734,11 +756,13 @@ save_collect (LrgSaveManager  *self,
         if (!lrg_saveable_save (saveable, context, error))
         {
             lrg_log_error ("Failed to save object: %s", save_id);
+            tell_all (self, lrg_saveable_end_save);
             return NULL;
         }
 
         lrg_save_context_end_section (context);
     }
+    tell_all (self, lrg_saveable_end_save);
 
     return lrg_save_context_take_document (context, error);
 }
@@ -943,6 +967,7 @@ lrg_save_manager_load (LrgSaveManager  *self,
     }
 
     /* Load each registered saveable */
+    tell_all (self, lrg_saveable_begin_load);
     g_hash_table_iter_init (&iter, self->saveables);
     while (g_hash_table_iter_next (&iter, &key, &value))
     {
@@ -970,6 +995,7 @@ lrg_save_manager_load (LrgSaveManager  *self,
 
         lrg_save_context_leave_section (context);
     }
+    tell_all (self, lrg_saveable_end_load);
 
     g_signal_emit (self, signals[SIGNAL_LOAD_COMPLETED], 0, slot_name, success);
 

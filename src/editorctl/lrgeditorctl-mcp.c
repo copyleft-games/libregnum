@@ -1739,8 +1739,9 @@ static const ToolSpec tools[] = {
 	  ",\"unwrap\":{\"type\":\"boolean\",\"description\":\"Make uvs for texture maps\"}"
 	  ",\"color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"}"
 	  ",\"texture\":{\"type\":\"string\",\"description\":\"Preset or graph file painted onto the vertex colours\"}"
+	  ",\"parameters\":{\"type\":\"object\",\"description\":\"Values for the parameters of texture\"}"
 	  ",\"material\":{\"type\":\"string\",\"description\":\".rmat for slot 0\"}"
-	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf or .obj, project-relative or absolute\"}", "[\"path\",\"output\"]" },
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}", "[\"path\",\"output\"]" },
 	{ "mesh_profile", "mesh.profile", TOOL_PASS, FALSE, FALSE,
 	  "Make a model from an outline: lathe turns it around Y (x is the radius), extrude gives it depth along Z, sweep moves it along path. The outline is points [[x,y] or [x,y,smooth],...] or outline circle|rectangle|polygon.",
 	  "\"kind\":{\"type\":\"string\",\"enum\":[\"lathe\",\"extrude\",\"sweep\"]},\"points\":{\"type\":\"array\"}"
@@ -1757,12 +1758,13 @@ static const ToolSpec tools[] = {
 	  ",\"unwrap\":{\"type\":\"boolean\",\"description\":\"Make uvs for texture maps\"}"
 	  ",\"color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"}"
 	  ",\"texture\":{\"type\":\"string\",\"description\":\"Preset or graph file painted onto the vertex colours\"}"
+	  ",\"parameters\":{\"type\":\"object\",\"description\":\"Values for the parameters of texture\"}"
 	  ",\"material\":{\"type\":\"string\",\"description\":\".rmat for slot 0\"}"
-	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf or .obj, project-relative or absolute\"}", "[\"kind\",\"output\"]" },
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}", "[\"kind\",\"output\"]" },
 	{ "mesh_export", "mesh.export", TOOL_PASS, FALSE, FALSE,
 	  "Convert a model file (.glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml), or the one a mesh-asset node shows, to .glb, .gltf, .obj or .rmesh with its materials and textures.",
 	  "\"path\":{\"type\":\"string\"},\"node\":{\"type\":\"string\"}"
-	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf or .obj, project-relative or absolute\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}"
 	  ",\"material\":{\"type\":\"string\",\"description\":\"Use this .rmat instead\"}"
 	  ",\"nearest\":{\"type\":\"boolean\",\"description\":\"Unfiltered textures, for pixel art\"}", "[\"output\"]" },
 	{ "mesh_info", "mesh.info", TOOL_PASS, TRUE, FALSE,
@@ -1824,7 +1826,7 @@ static const ToolSpec tools[] = {
 	{ "sculpt_refine", "sculpt.refine", TOOL_PASS, FALSE, FALSE,
 	  "Bring all edges of a node's mesh to about the length detail (one undo step): mode refine, coarsen or both.",
 	  "\"node\":{\"type\":\"string\"}"
-	  ",\"detail\":{\"type\":\"number\"},\"mode\":{\"type\":\"string\"}", "[\"detail\"]" },
+	  ",\"detail\":{\"type\":\"number\"},\"mode\":{\"type\":\"string\",\"enum\":[\"both\",\"refine\",\"coarsen\"]}", "[\"detail\"]" },
 	{ "sculpt_save", "sculpt.save", TOOL_PASS, FALSE, FALSE,
 	  "Write the changed sculpts to their files (saving the level does it too).",
 	  "", NULL },
@@ -1835,7 +1837,7 @@ static const ToolSpec tools[] = {
 	  "Grow the hair, fur or feathers of a .rgroom on a model and write both as one GLB. With node, the node's model is used and then replaced by the result (undoable). Starts a job: ask job_status with the returned job until state is done, then read result.",
 	  "\"path\":{\"type\":\"string\",\"description\":\"The .rgroom\"},\"mesh\":{\"type\":\"string\",\"description\":\"The bare model\"}"
 	  ",\"node\":{\"type\":\"string\"}"
-	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf or .obj, project-relative or absolute\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb or .gltf, project-relative or absolute\"}"
 	  ",\"detail\":{\"type\":\"string\",\"enum\":[\"card\",\"full\",\"simple\"]}"
 	  ",\"scale\":{\"type\":\"number\",\"description\":\"Size of the body the groom's lengths are for, 1 = about 1 unit in radius\"}"
 	  ",\"body\":{\"type\":\"boolean\",\"description\":\"Include the bare model (true)\"}"
@@ -1966,7 +1968,7 @@ static const ToolSpec tools[] = {
 	  ",\"palette\":{\"type\":\"string\",\"description\":\"Built-in palette name\"}", "[\"path\"]" },
 	{ "pixel_open", "pixel.open", TOOL_PASS, FALSE, FALSE,
 	  "Open pixel art (.aseprite, .ase, .png); returns size, frames, layers, tags.",
-	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}", "[\"path\"]" },
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file\"}", "[\"path\"]" },
 	{ "pixel_show", "pixel.show", TOOL_PASS, FALSE, FALSE,
 	  "Show the drawing tab of a picture.",
 	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
@@ -1991,6 +1993,8 @@ static const ToolSpec tools[] = {
 	  ",\"color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"}"
 	  ",\"color2\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"}"
 	  ",\"brush\":{\"type\":\"integer\",\"description\":\"Width in pixels\"}"
+	  ",\"brush_shape\":{\"type\":\"string\",\"enum\":[\"square\",\"round\"]}"
+	  ",\"pixel_perfect\":{\"type\":\"boolean\",\"description\":\"No corners in one pixel wide strokes\"}"
 	  ",\"mirror\":{\"type\":\"string\",\"description\":\"x, y or xy\"},\"points\":{\"type\":\"array\"}"
 	  ",\"from\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}"
 	  ",\"to\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}"

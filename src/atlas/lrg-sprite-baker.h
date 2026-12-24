@@ -40,6 +40,8 @@ G_BEGIN_DECLS
  * LRG_SPRITE_BAKER_MAX_DIRECTIONS:
  *
  * The most directions a bake has (64).
+ *
+ * Since: 0.34
  */
 #define LRG_SPRITE_BAKER_MAX_DIRECTIONS (64)
 
@@ -47,6 +49,8 @@ G_BEGIN_DECLS
  * LRG_SPRITE_BAKER_MAX_FRAME_SIZE:
  *
  * The largest width and height of one frame in pixels (1024).
+ *
+ * Since: 0.34
  */
 #define LRG_SPRITE_BAKER_MAX_FRAME_SIZE (1024)
 
@@ -54,6 +58,8 @@ G_BEGIN_DECLS
  * LRG_SPRITE_BAKER_ERROR:
  *
  * Error domain of #LrgSpriteBaker.
+ *
+ * Since: 0.34
  */
 #define LRG_SPRITE_BAKER_ERROR (lrg_sprite_baker_error_quark ())
 
@@ -70,6 +76,8 @@ GQuark lrg_sprite_baker_error_quark (void);
  * @LRG_SPRITE_BAKER_ERROR_SOURCE: a model could not be read
  *
  * Errors of #LrgSpriteBaker.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -96,6 +104,8 @@ GType lrg_sprite_baker_error_get_type (void) G_GNUC_CONST;
  * @LRG_SPRITE_BAKER_VIEW_CUSTOM: the pitch of #LrgSpriteBaker:pitch
  *
  * How high the camera stands.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -121,6 +131,8 @@ GType lrg_sprite_baker_view_get_type (void) G_GNUC_CONST;
  * their vertex count and order get pixel-locked motion.
  *
  * Returns: (transfer full) (nullable): the mesh, %NULL for nothing
+ *
+ * Since: 0.34
  */
 typedef LrgMeshData * (*LrgSpriteBakerPoseFunc) (const gchar *clip,
                                                  gdouble      time,
@@ -139,6 +151,8 @@ G_DECLARE_FINAL_TYPE (LrgSpriteBaker, lrg_sprite_baker, LRG, SPRITE_BAKER, GObje
  * The options are properties.
  *
  * Returns: (transfer full): a new #LrgSpriteBaker
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSpriteBaker * lrg_sprite_baker_new (void);
@@ -160,6 +174,8 @@ LrgSpriteBaker * lrg_sprite_baker_new (void);
  *
  * Returns: %FALSE and an error when the file cannot be read; the source set
  *   before then stays
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sprite_baker_set_model_file (LrgSpriteBaker  *self,
@@ -172,6 +188,8 @@ gboolean lrg_sprite_baker_set_model_file (LrgSpriteBaker  *self,
  * @geometry: a glTF file's geometry; the bake poses it
  *
  * Takes a loaded glTF file.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_gltf (LrgSpriteBaker  *self,
@@ -187,6 +205,8 @@ void lrg_sprite_baker_set_gltf (LrgSpriteBaker  *self,
  * are used, and their textures when a graphics context exists.
  *
  * Returns: %FALSE and an error when @model has no CPU data
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sprite_baker_set_model (LrgSpriteBaker  *self,
@@ -204,6 +224,8 @@ gboolean lrg_sprite_baker_set_model (LrgSpriteBaker  *self,
  * look from lrg_sprite_baker_set_slot_material().  With a @skeleton the clips
  * added with lrg_sprite_baker_add_animation_clip() pose it (a copy of
  * the skeleton is used).
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_mesh_data (LrgSpriteBaker    *self,
@@ -219,6 +241,8 @@ void lrg_sprite_baker_set_mesh_data (LrgSpriteBaker    *self,
  *
  * Takes a voxel model with its palette, emissive entries included.  Without
  * a @skeleton its flipbook frames are the clip "frames".
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_voxel_model (LrgSpriteBaker *self,
@@ -238,6 +262,8 @@ void lrg_sprite_baker_set_voxel_model (LrgSpriteBaker *self,
  * The parts are read by this call, so later changes are not seen.
  *
  * Returns: the number of parts found
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_sprite_baker_set_entity (LrgSpriteBaker *self,
@@ -253,6 +279,8 @@ guint lrg_sprite_baker_set_entity (LrgSpriteBaker *self,
  *
  * Takes a model made by code: procedural animation, simulations.  Clips need
  * a frame count and a rate or duration, see lrg_sprite_baker_add_clip().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_pose_func (LrgSpriteBaker         *self,
@@ -268,6 +296,8 @@ void lrg_sprite_baker_set_pose_func (LrgSpriteBaker         *self,
  *
  * Gives a slot another look: base colour, emission, alpha cutoff, albedo and
  * emission texture files, unlit shading.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_slot_material (LrgSpriteBaker *self,
@@ -281,6 +311,8 @@ void lrg_sprite_baker_set_slot_material (LrgSpriteBaker *self,
  * @image: (nullable): its base colour texture, first row at v = 0
  *
  * Gives a slot a texture from memory.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_slot_image (LrgSpriteBaker *self,
@@ -295,6 +327,8 @@ void lrg_sprite_baker_set_slot_image (LrgSpriteBaker *self,
  *
  * How strongly a slot claims a pixel it shares with others.  Eyes, or any
  * detail smaller than a pixel, survive at small sizes with 2 to 8.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_slot_priority (LrgSpriteBaker *self,
@@ -311,6 +345,8 @@ void lrg_sprite_baker_set_slot_priority (LrgSpriteBaker *self,
  *
  * Returns: (transfer full) (array zero-terminated=1): the names of the clips
  *   the source has
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_sprite_baker_get_source_clips (LrgSpriteBaker *self);
@@ -332,6 +368,8 @@ gchar ** lrg_sprite_baker_get_source_clips (LrgSpriteBaker *self);
  * model at rest.
  *
  * Returns: %FALSE when the name is taken
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sprite_baker_add_clip (LrgSpriteBaker *self,
@@ -353,6 +391,8 @@ gboolean lrg_sprite_baker_add_clip (LrgSpriteBaker *self,
  * says so.
  *
  * Returns: %FALSE when the name is taken
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sprite_baker_add_animation_clip (LrgSpriteBaker   *self,
@@ -366,6 +406,8 @@ gboolean lrg_sprite_baker_add_animation_clip (LrgSpriteBaker   *self,
  * @self: an #LrgSpriteBaker
  *
  * Removes every clip.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_clear_clips (LrgSpriteBaker *self);
@@ -378,6 +420,8 @@ void lrg_sprite_baker_clear_clips (LrgSpriteBaker *self);
  * Divides the circle evenly.  Direction 0 faces the camera ("s", south, down
  * the screen); they continue counterclockwise seen from above: south-east,
  * east (right), north.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_directions (LrgSpriteBaker *self,
@@ -391,6 +435,8 @@ void lrg_sprite_baker_set_directions (LrgSpriteBaker *self,
  * @n_angles: how many, 1 .. %LRG_SPRITE_BAKER_MAX_DIRECTIONS
  *
  * Sets the directions one by one; { 90 } is the profile of a platformer.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_direction_angles (LrgSpriteBaker *self,
@@ -402,6 +448,8 @@ void lrg_sprite_baker_set_direction_angles (LrgSpriteBaker *self,
  * @self: an #LrgSpriteBaker
  *
  * Returns: the number of directions
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_sprite_baker_get_n_directions (LrgSpriteBaker *self);
@@ -412,6 +460,8 @@ guint lrg_sprite_baker_get_n_directions (LrgSpriteBaker *self);
  * @direction: a direction
  *
  * Returns: its angle, 0 .. 360 degrees
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_sprite_baker_get_direction_angle (LrgSpriteBaker *self,
@@ -426,6 +476,8 @@ gfloat lrg_sprite_baker_get_direction_angle (LrgSpriteBaker *self,
  * points ("s", "se", "ese", ...), the angle in degrees for others ("040").
  *
  * Returns: (transfer full) (nullable): the name
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_sprite_baker_get_direction_name (LrgSpriteBaker *self,
@@ -444,6 +496,8 @@ gchar * lrg_sprite_baker_get_direction_name (LrgSpriteBaker *self,
  *
  * Where the light comes from.  It stays with the screen, so a character is
  * lit the same way whichever way it turns.  (-0.5, 0.75, 0.6) at first.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_light_direction (LrgSpriteBaker *self,
@@ -461,6 +515,8 @@ void lrg_sprite_baker_set_light_direction (LrgSpriteBaker *self,
  * The point the model turns around, which is on the same pixel in every
  * frame.  Until this is called it is the model's origin when that is
  * between its feet, otherwise the middle of its bounds on the ground.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_set_pivot (LrgSpriteBaker *self,
@@ -473,6 +529,8 @@ void lrg_sprite_baker_set_pivot (LrgSpriteBaker *self,
  * @self: an #LrgSpriteBaker
  *
  * Goes back to finding the pivot.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sprite_baker_unset_pivot (LrgSpriteBaker *self);
@@ -488,6 +546,8 @@ void lrg_sprite_baker_unset_pivot (LrgSpriteBaker *self);
  * transparent index are not used.
  *
  * Returns: %FALSE when @palette has no colour to use, or too many
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sprite_baker_set_palette (LrgSpriteBaker  *self,
@@ -513,10 +573,16 @@ gboolean lrg_sprite_baker_set_palette (LrgSpriteBaker  *self,
  *
  * The baker cannot be changed, nor bake again, from a "progress" handler or a
  * pose function; use @cancellable to stop.  A sheet has at most 8192x8192
- * pixels in all (%LRG_SPRITE_BAKER_ERROR_SIZE), which take about 4 GiB of
- * memory to bake.
+ * pixels in all (%LRG_SPRITE_BAKER_ERROR_SIZE), which take about 4.5 GiB
+ * of memory to bake.
+ *
+ * A texture that a material names but that cannot be read does not stop the
+ * bake: the material keeps its plain colour, and does not glow when it is the
+ * emissive texture.  lrg_sprite_baker_get_warnings() names it.
  *
  * Returns: (transfer full) (nullable): the sheet, %NULL on error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSpriteSheet * lrg_sprite_baker_bake (LrgSpriteBaker  *self,
@@ -532,6 +598,8 @@ LrgSpriteSheet * lrg_sprite_baker_bake (LrgSpriteBaker  *self,
  *
  * Returns: (transfer full) (nullable): the name of the animation in the
  *   sheet
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_sprite_baker_get_animation_name (LrgSpriteBaker *self,
@@ -543,6 +611,8 @@ gchar * lrg_sprite_baker_get_animation_name (LrgSpriteBaker *self,
  * @self: an #LrgSpriteBaker
  *
  * Returns: (transfer none) (nullable): the last bake's sheet image
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_sprite_baker_get_image (LrgSpriteBaker *self);
@@ -554,6 +624,8 @@ GrlImage * lrg_sprite_baker_get_image (LrgSpriteBaker *self);
  * Returns: (transfer none) (nullable): the last bake's normals, laid out as
  *   the colours: red to the right, green up, blue to the viewer.  %NULL
  *   unless #LrgSpriteBaker:normal-map was set
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_sprite_baker_get_normal_image (LrgSpriteBaker *self);
@@ -565,6 +637,8 @@ GrlImage * lrg_sprite_baker_get_normal_image (LrgSpriteBaker *self);
  * Returns: (transfer none) (nullable): the last bake's glowing pixels on
  *   transparency, laid out as the colours.  %NULL unless
  *   #LrgSpriteBaker:emissive-map was set
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_sprite_baker_get_emissive_image (LrgSpriteBaker *self);
@@ -575,6 +649,8 @@ GrlImage * lrg_sprite_baker_get_emissive_image (LrgSpriteBaker *self);
  *
  * Returns: (transfer full) (nullable): the colours of the last bake, %NULL
  *   when it was not reduced to a palette
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPalette * lrg_sprite_baker_get_palette (LrgSpriteBaker *self);
@@ -590,6 +666,8 @@ LrgPalette * lrg_sprite_baker_get_palette (LrgSpriteBaker *self);
  * The frames of the last bake.
  *
  * Returns: their pixels per model unit, 0 before a bake
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_sprite_baker_get_layout (LrgSpriteBaker *self,
@@ -602,17 +680,31 @@ gfloat lrg_sprite_baker_get_layout (LrgSpriteBaker *self,
  * lrg_sprite_baker_save:
  * @self: an #LrgSpriteBaker
  * @sheet: the sheet the last bake returned; its texture path is set
- * @png_path: (type filename): where the image goes; the other images go next
- *   to it as "NAME-normal.png" and "NAME-emissive.png"
+ * @png_path: (type filename) (nullable): where the image goes, %NULL to
+ *   choose a name beside the sheet; the other images go next to it as
+ *   "NAME-normal.png" and "NAME-emissive.png"
  * @sheet_path: (type filename) (nullable): where the sheet goes: ".rsprite"
  *   keeps the pivots, anything else is the YAML of
  *   lrg_sprite_sheet_save_to_file().  It names the image relative to its own
- *   folder
+ *   folder.  Only one of the two paths may be %NULL
  * @error: return location for a #GError
  *
  * Writes the last bake.
  *
+ * Without a @png_path "hero.rsprite" gets "hero.png", or "hero-sheet.png",
+ * "hero-sheet-2.png" and so on when a file of that name (or of the names of
+ * the other images) exists that is not the earlier output of the same sheet.
+ * Saving again replaces that output.  lrg_sprite_baker_get_image_path() tells
+ * the name.
+ *
+ * A given @png_path is written to even when the file exists, but never when
+ * the model reads its colours from it, and the other images do not replace
+ * files that a bake did not write: these are %G_IO_ERROR_EXISTS, with nothing
+ * written.
+ *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sprite_baker_save (LrgSpriteBaker  *self,
@@ -620,5 +712,57 @@ gboolean lrg_sprite_baker_save (LrgSpriteBaker  *self,
                                 const gchar     *png_path,
                                 const gchar     *sheet_path,
                                 GError         **error);
+
+/**
+ * lrg_sprite_baker_get_image_path:
+ * @self: an #LrgSpriteBaker
+ *
+ * Returns: (transfer none) (nullable) (type filename): where the last
+ *   lrg_sprite_baker_save() put the image, %NULL before it
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_sprite_baker_get_image_path (LrgSpriteBaker *self);
+
+/**
+ * lrg_sprite_baker_get_normal_image_path:
+ * @self: an #LrgSpriteBaker
+ *
+ * Returns: (transfer none) (nullable) (type filename): where the last
+ *   lrg_sprite_baker_save() put the normals, %NULL when there were none
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_sprite_baker_get_normal_image_path (LrgSpriteBaker *self);
+
+/**
+ * lrg_sprite_baker_get_emissive_image_path:
+ * @self: an #LrgSpriteBaker
+ *
+ * Returns: (transfer none) (nullable) (type filename): where the last
+ *   lrg_sprite_baker_save() put the glowing pixels, %NULL when there were
+ *   none
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_sprite_baker_get_emissive_image_path (LrgSpriteBaker *self);
+
+/**
+ * lrg_sprite_baker_get_warnings:
+ * @self: an #LrgSpriteBaker
+ *
+ * What the last lrg_sprite_baker_bake() had to do without, such as textures
+ * that cannot be read.  They are logged too.
+ *
+ * Returns: (transfer none) (array zero-terminated=1): the messages, empty
+ *   when all is well
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * const * lrg_sprite_baker_get_warnings (LrgSpriteBaker *self);
 
 G_END_DECLS

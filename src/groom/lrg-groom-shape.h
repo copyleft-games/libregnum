@@ -26,11 +26,14 @@ G_BEGIN_DECLS
  * @LRG_GROOM_SHAPE_SPHERE: a ball of the radius around `start`
  * @LRG_GROOM_SHAPE_CAPSULE: a rod of the radius from `start` to `end`
  * @LRG_GROOM_SHAPE_BOX: a box of `size` (full extents) centred on `start`,
- *   its edges rounded by the radius
+ *   its edges rounded by the radius, or by half its thinnest side when that
+ *   is less
  * @LRG_GROOM_SHAPE_PLANE: everything on the side of the plane through
  *   `start` that `end` (a direction, the plane's normal) points to
  *
  * The form of an #LrgGroomShape.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -57,6 +60,8 @@ G_DECLARE_FINAL_TYPE (LrgGroomShape, lrg_groom_shape, LRG, GROOM_SHAPE, GObject)
  * @radius: the radius
  *
  * Returns: (transfer full): a ball
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomShape * lrg_groom_shape_new_sphere (gfloat x,
@@ -71,6 +76,8 @@ LrgGroomShape * lrg_groom_shape_new_sphere (gfloat x,
  * @radius: the radius
  *
  * Returns: (transfer full): a rod with round ends
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomShape * lrg_groom_shape_new_capsule (const gfloat *start,
@@ -83,6 +90,8 @@ LrgGroomShape * lrg_groom_shape_new_capsule (const gfloat *start,
  * @size: (array fixed-size=3): the full extents
  *
  * Returns: (transfer full): an axis-aligned box
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomShape * lrg_groom_shape_new_box (const gfloat *center,
@@ -95,6 +104,8 @@ LrgGroomShape * lrg_groom_shape_new_box (const gfloat *center,
  *   counts as inside
  *
  * Returns: (transfer full): a half space
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomShape * lrg_groom_shape_new_plane (const gfloat *point,
@@ -111,6 +122,8 @@ LrgGroomShape * lrg_groom_shape_new_plane (const gfloat *point,
  * Sets a three-number property, whose GObject value is the text "x y z".
  *
  * Returns: %FALSE when there is no such property
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_shape_set_vector (LrgGroomShape *self,
@@ -126,6 +139,8 @@ gboolean lrg_groom_shape_set_vector (LrgGroomShape *self,
  * @out: (out caller-allocates) (array fixed-size=3): its value
  *
  * Returns: %FALSE when there is no such property
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_shape_get_vector (LrgGroomShape *self,
@@ -138,6 +153,8 @@ gboolean lrg_groom_shape_get_vector (LrgGroomShape *self,
  * @point: (array fixed-size=3): a position
  *
  * Returns: the distance from @point to the shape's surface, negative inside
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_groom_shape_get_distance (LrgGroomShape *self,

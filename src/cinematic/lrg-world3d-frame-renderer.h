@@ -38,6 +38,8 @@ G_BEGIN_DECLS
  *   highlights, and as smooth as the frame has samples (32 or more)
  *
  * How #LrgWorld3DFrameRenderer blurs what is out of focus.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -50,6 +52,8 @@ typedef enum
  * lrg_frame_dof_get_type:
  *
  * Returns: the #GType of #LrgFrameDof
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_frame_dof_get_type (void) G_GNUC_CONST;
@@ -70,6 +74,8 @@ G_DECLARE_FINAL_TYPE (LrgWorld3DFrameRenderer, lrg_world3d_frame_renderer, LRG, 
  * %LRG_FRAME_DOF_LENS.
  *
  * Returns: (transfer full): a new #LrgWorld3DFrameRenderer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgWorld3DFrameRenderer * lrg_world3d_frame_renderer_new (LrgWorld3DRenderer *renderer);
@@ -79,6 +85,8 @@ LrgWorld3DFrameRenderer * lrg_world3d_frame_renderer_new (LrgWorld3DRenderer *re
  * @self: an #LrgWorld3DFrameRenderer
  *
  * Returns: (transfer none): the renderer it draws with
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgWorld3DRenderer * lrg_world3d_frame_renderer_get_renderer (LrgWorld3DFrameRenderer *self);
@@ -88,6 +96,8 @@ LrgWorld3DRenderer * lrg_world3d_frame_renderer_get_renderer (LrgWorld3DFrameRen
  * @self: an #LrgWorld3DFrameRenderer
  *
  * Returns: the factor each side is drawn larger by
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_world3d_frame_renderer_get_supersampling (LrgWorld3DFrameRenderer *self);
@@ -99,6 +109,8 @@ guint lrg_world3d_frame_renderer_get_supersampling (LrgWorld3DFrameRenderer *sel
  *
  * Draws larger and averages down in linear light.  Takes effect at the
  * next lrg_frame_renderer_begin().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_world3d_frame_renderer_set_supersampling (LrgWorld3DFrameRenderer *self,
@@ -109,6 +121,8 @@ void lrg_world3d_frame_renderer_set_supersampling (LrgWorld3DFrameRenderer *self
  * @self: an #LrgWorld3DFrameRenderer
  *
  * Returns: how what is out of focus is blurred
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgFrameDof lrg_world3d_frame_renderer_get_dof (LrgWorld3DFrameRenderer *self);
@@ -121,6 +135,8 @@ LrgFrameDof lrg_world3d_frame_renderer_get_dof (LrgWorld3DFrameRenderer *self);
  * Sets the depth of field.  A shot through a pinhole (a camera without an
  * #LrgPhysicalCamera) is sharp whatever this is.  Takes effect at the next
  * lrg_frame_renderer_begin().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_world3d_frame_renderer_set_dof (LrgWorld3DFrameRenderer *self,
@@ -134,6 +150,8 @@ void lrg_world3d_frame_renderer_set_dof (LrgWorld3DFrameRenderer *self,
  * its largest blur (lrg_photo_dof_set_max_blur()) is yours to set.
  *
  * Returns: (transfer none): the effect
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPhotoDof * lrg_world3d_frame_renderer_get_photo_dof (LrgWorld3DFrameRenderer *self);

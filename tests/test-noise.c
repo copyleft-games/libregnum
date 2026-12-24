@@ -444,6 +444,36 @@ test_fbm_footprint_continuity (void)
  * Main
  * ========================================================================== */
 
+/* Slopes at a high resolution: neighbours 1 / 131072 apart
+ * differ evenly, not in the steps of a float at the offsets of the octaves
+ * (up to 4096, where those are 0.0005 wide). */
+static void
+test_fbm_fine_steps (void)
+{
+	const gfloat step = 1.0f / 131072.0f;      /* exact in the coordinates below */
+	gint         dims;
+
+	for (dims = 2; dims <= 3; dims++)
+	{
+		gdouble rough = 0.0, slope = 0.0;
+		gfloat  v[258];
+		gint    i;
+
+		for (i = 0; i < 258; i++)
+		{
+			gfloat x = 0.25f + (gfloat) i * step;
+
+			v[i] = dims == 2 ? lrg_noise_fbm2 (x, 0.375f, 4, 2.0f, 0.5f, 0.0f, 7u)
+			                 : lrg_noise_fbm3 (x, 0.375f, 0.125f, 4, 2.0f, 0.5f, 0.0f, 7u);
+		}
+		slope = fabs ((gdouble) v[257] - (gdouble) v[0]) / 257.0;
+		for (i = 1; i < 257; i++)
+			rough = MAX (rough, fabs ((gdouble) v[i + 1] - 2.0 * (gdouble) v[i] + (gdouble) v[i - 1]));
+		g_test_message ("%dD: slope %g, largest change of it %g", dims, slope, rough);
+		g_assert_cmpfloat (rough, <, 2e-6);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -459,6 +489,7 @@ main (int   argc,
 	g_test_add_func ("/noise/fbm/variance-falls", test_fbm_variance_falls);
 	g_test_add_func ("/noise/fbm/band-limited-energy", test_fbm_band_limited_energy);
 	g_test_add_func ("/noise/fbm/footprint-continuity", test_fbm_footprint_continuity);
+	g_test_add_func ("/noise/fbm/fine-steps", test_fbm_fine_steps);
 
 	return g_test_run ();
 }

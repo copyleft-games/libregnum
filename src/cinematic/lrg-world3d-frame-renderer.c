@@ -478,6 +478,8 @@ lrg_world3d_frame_renderer_class_init (LrgWorld3DFrameRendererClass *klass)
 	 * LrgWorld3DFrameRenderer:renderer:
 	 *
 	 * The renderer it draws with.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_RENDERER] =
 		g_param_spec_object ("renderer", NULL, "The renderer", LRG_TYPE_WORLD3D_RENDERER,
@@ -487,6 +489,8 @@ lrg_world3d_frame_renderer_class_init (LrgWorld3DFrameRendererClass *klass)
 	 * LrgWorld3DFrameRenderer:supersampling:
 	 *
 	 * The factor each side is drawn larger by.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SUPERSAMPLING] =
 		g_param_spec_uint ("supersampling", NULL, "Factor each side is drawn larger by", 1, MAX_SUPERSAMPLING, 1,
@@ -496,6 +500,8 @@ lrg_world3d_frame_renderer_class_init (LrgWorld3DFrameRendererClass *klass)
 	 * LrgWorld3DFrameRenderer:dof:
 	 *
 	 * How what is out of focus is blurred.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_DOF] =
 		g_param_spec_enum ("dof", NULL, "Depth of field", LRG_TYPE_FRAME_DOF, LRG_FRAME_DOF_LENS,

@@ -51,6 +51,8 @@ G_DECLARE_FINAL_TYPE (LrgGltfWriter, lrg_gltf_writer, LRG, GLTF_WRITER, GObject)
  * Creates an empty writer.
  *
  * Returns: (transfer full): a new #LrgGltfWriter
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGltfWriter * lrg_gltf_writer_new (void);
@@ -68,6 +70,8 @@ LrgGltfWriter * lrg_gltf_writer_new (void);
  * primitives.  The default, %LRG_MESH_DATA_MAX_CHUNK_VERTICES, is what
  * raylib's model loader can address; without a limit other programs get
  * one primitive per submesh.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gltf_writer_set_max_vertices (LrgGltfWriter *self,
@@ -78,6 +82,8 @@ void lrg_gltf_writer_set_max_vertices (LrgGltfWriter *self,
  * @self: an #LrgGltfWriter
  *
  * Returns: most vertices per primitive, 0 for no limit
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_gltf_writer_get_max_vertices (LrgGltfWriter *self);
@@ -88,7 +94,10 @@ guint lrg_gltf_writer_get_max_vertices (LrgGltfWriter *self);
  * @export_layers: whether to write the named layers of the meshes
  *
  * Named layers become application-specific attributes: "density" is
- * written as `_DENSITY`.  Off by default.
+ * written as `_DENSITY`, with a number after it when two names give the
+ * same.  Off by default.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gltf_writer_set_export_layers (LrgGltfWriter *self,
@@ -99,6 +108,8 @@ void lrg_gltf_writer_set_export_layers (LrgGltfWriter *self,
  * @self: an #LrgGltfWriter
  *
  * Returns: whether named layers are written
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_gltf_writer_get_export_layers (LrgGltfWriter *self);
@@ -110,6 +121,8 @@ gboolean lrg_gltf_writer_get_export_layers (LrgGltfWriter *self);
  *   with mipmaps (the default)
  *
  * Sets the sampler every texture of the file uses.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gltf_writer_set_nearest_filter (LrgGltfWriter *self,
@@ -120,6 +133,8 @@ void lrg_gltf_writer_set_nearest_filter (LrgGltfWriter *self,
  * @self: an #LrgGltfWriter
  *
  * Returns: whether textures are sampled without smoothing
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_gltf_writer_get_nearest_filter (LrgGltfWriter *self);
@@ -141,7 +156,12 @@ gboolean lrg_gltf_writer_get_nearest_filter (LrgGltfWriter *self);
  * slot (lrg_gltf_writer_set_material()).  A mesh without normals gets
  * smooth or flat ones, see lrg_mesh_data_set_smooth().
  *
+ * glTF has no sheared nodes: a @matrix that is not a translation, rotation
+ * and scale is put into the vertices.
+ *
  * Returns: the index of the mesh in this writer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_gltf_writer_add_mesh (LrgGltfWriter     *self,
@@ -156,7 +176,10 @@ guint lrg_gltf_writer_add_mesh (LrgGltfWriter     *self,
  * @name: (nullable): name of the node, %NULL to number it after the mesh
  * @matrix: (array fixed-size=16) (nullable): where the copy stands
  *
- * Places a mesh once more without storing it twice.
+ * Places a mesh once more without storing it twice, unless @matrix is
+ * sheared: such a copy needs vertices of its own.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gltf_writer_add_instance (LrgGltfWriter *self,
@@ -180,6 +203,8 @@ void lrg_gltf_writer_add_instance (LrgGltfWriter *self,
  * mesh files nobody has loaded, skinned models and every other component.
  *
  * Returns: the number of meshes added
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_gltf_writer_add_entity (LrgGltfWriter  *self,
@@ -196,6 +221,8 @@ guint lrg_gltf_writer_add_entity (LrgGltfWriter  *self,
  *
  * Sets the material of a slot.  One material may serve many slots and
  * meshes; it is written once.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gltf_writer_set_material (LrgGltfWriter *self,
@@ -213,6 +240,8 @@ void lrg_gltf_writer_set_material (LrgGltfWriter *self,
  * Gives a texture slot an image from memory, such as one made by
  * #LrgMeshPainter or #LrgMeshBaker.  It wins over the material's texture.
  * The image is read when the file is made.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gltf_writer_set_material_image (LrgGltfWriter   *self,
@@ -229,6 +258,8 @@ void lrg_gltf_writer_set_material_image (LrgGltfWriter   *self,
  * inverse bind matrices (computed when the skeleton has none).
  *
  * Returns: the index of the skeleton in this writer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_gltf_writer_add_skeleton (LrgGltfWriter *self,
@@ -243,6 +274,8 @@ guint lrg_gltf_writer_add_skeleton (LrgGltfWriter *self,
  * Binds a mesh to a skeleton.  The mesh's joints are bone indices
  * (lrg_bone_get_index()).  Without a skeleton the joints and weights are
  * not written.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gltf_writer_set_mesh_skeleton (LrgGltfWriter *self,
@@ -258,6 +291,8 @@ void lrg_gltf_writer_set_mesh_skeleton (LrgGltfWriter *self,
  * Gives a mesh morph targets.
  *
  * Returns: %FALSE (nothing changed) when the vertex counts differ
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_gltf_writer_set_mesh_morph_targets (LrgGltfWriter   *self,
@@ -276,7 +311,10 @@ gboolean lrg_gltf_writer_set_mesh_morph_targets (LrgGltfWriter   *self,
  * mesh with their target's name.  Interpolation is kept exactly.  Tracks
  * nothing in the file answers to are left out and counted, see
  * lrg_gltf_writer_get_n_skipped_tracks(); so are those of a mesh node
- * with a sheared matrix, which glTF cannot animate.  Events have no place in glTF.
+ * placed with a sheared matrix, which its vertices then hold, and a second
+ * one for the same node.  Events have no place in glTF.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gltf_writer_add_clip (LrgGltfWriter    *self,
@@ -288,7 +326,9 @@ void lrg_gltf_writer_add_clip (LrgGltfWriter    *self,
  * @self: an #LrgGltfWriter
  *
  * Returns: how many clip tracks and weight channels the last save left out
- *   because no node has their name
+ *   because no node has their name, or the node is taken or sheared
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_gltf_writer_get_n_skipped_tracks (LrgGltfWriter *self);
@@ -309,6 +349,8 @@ guint lrg_gltf_writer_get_n_skipped_tracks (LrgGltfWriter *self);
  * that cannot be found or read, or more than 4 GiB of data.
  *
  * Returns: (transfer full) (nullable): the file
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_gltf_writer_to_glb (LrgGltfWriter  *self,
@@ -323,7 +365,15 @@ GBytes * lrg_gltf_writer_to_glb (LrgGltfWriter  *self,
  * Writes the file.  "duck.gltf" comes with "duck.bin" and its images
  * "duck_0.png", ... in the same directory; a GLB holds everything.
  *
+ * Only @path itself is replaced, and files an earlier save to @path made
+ * and nobody changed since (the .gltf notes their checksums).  A PNG or
+ * JPEG texture that is in the directory already is used where it is; when
+ * a name belongs to another file, the new one gets a number ("duck_1.bin",
+ * "duck_0_1.png").
+ *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_gltf_writer_save (LrgGltfWriter  *self,
@@ -344,6 +394,8 @@ gboolean lrg_gltf_writer_save (LrgGltfWriter  *self,
  * anything more.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_save_gltf (const LrgMeshData  *self,
@@ -359,10 +411,13 @@ gboolean lrg_mesh_data_save_gltf (const LrgMeshData  *self,
  * a window: positions, normals, uv and colours (which are linear in the
  * file and stay so).  Each primitive is a submesh named after its node,
  * with the file's material index as slot and the material's name as slot
- * name.  Skins are not read here; see #LrgGltfAnimation.
+ * name; primitives without a material share an unnamed slot after those.
+ * Skins are not read here; see #LrgGltfAnimation.
  *
  * Returns: (transfer full) (nullable): the mesh, or %NULL without
  *   triangles
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_from_gltf_geometry (LrgGltfGeometry  *geometry,

@@ -22,11 +22,14 @@
 
 #include "lrg-auto-rig.h"
 #include "lrg-texel-map-private.h"
+#include "../animation/lrg-bone-pose-private.h"
 #include "../core/lrg-math3d.h"
 
 #define DEFAULT_RESOLUTION (96)
 #define DEFAULT_SMOOTHING  (4)
 #define MAX_RAY_HITS       (4096)
+/* below this, products of lengths leave what rays and floats tell from 0 */
+#define MIN_SIZE           (1e-5f)
 #define FAR_AWAY           (1e30f)
 /* a weight for every bone and position is kept while they are computed */
 #define MAX_WEIGHTS        (G_GUINT64_CONSTANT (0x20000000))
@@ -49,7 +52,8 @@ struct _LrgAutoRig
 	guint           resolution;
 	guint           smoothing;
 
-	/* where the tips of the last skeleton end: bone name -> gfloat[3] */
+	/* where the tips of the last skeleton end, seen from their bone:
+	 * bone name -> gfloat[3] */
 	LrgSkeleton    *fitted;
 	GHashTable     *tails;
 };
@@ -274,6 +278,8 @@ lrg_auto_rig_class_init (LrgAutoRigClass *klass)
 	 * LrgAutoRig:template:
 	 *
 	 * The skeleton to fit.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TEMPLATE] =
 		g_param_spec_enum ("template", "Template", "The skeleton to fit", LRG_TYPE_RIG_TEMPLATE,
@@ -284,6 +290,8 @@ lrg_auto_rig_class_init (LrgAutoRigClass *klass)
 	 * LrgAutoRig:symmetric:
 	 *
 	 * Whether a marker on one side also counts for the other.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SYMMETRIC] =
 		g_param_spec_boolean ("symmetric", "Symmetric", "Whether the sides share markers", TRUE, flags);
@@ -292,6 +300,8 @@ lrg_auto_rig_class_init (LrgAutoRigClass *klass)
 	 * LrgAutoRig:resolution:
 	 *
 	 * Cells along the mesh's largest side.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_RESOLUTION] =
 		g_param_spec_uint ("resolution", "Resolution", "Cells along the largest side",
@@ -301,6 +311,8 @@ lrg_auto_rig_class_init (LrgAutoRigClass *klass)
 	 * LrgAutoRig:smoothing:
 	 *
 	 * How often weights are averaged with their neighbours'.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SMOOTHING] =
 		g_param_spec_uint ("smoothing", "Smoothing", "Smoothing passes over the weights",
@@ -659,7 +671,7 @@ voxels_new (const LrgMeshData  *mesh,
 	/* steps of a cell must be steps for a float, or walks never end */
 	for (axis = 0; axis < 3; axis++)
 		furthest = MAX (furthest, MAX (fabsf (lo[axis]), fabsf (hi[axis])));
-	if (!isfinite (largest) || !(largest / resolution > 1e-30f) ||
+	if (!isfinite (largest) || largest < MIN_SIZE ||
 	    largest / resolution < 4.0f * FLT_EPSILON * furthest)
 	{
 		g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT,
@@ -1644,6 +1656,8 @@ build_skeleton (Fit *fit)
 
 				from_rig (self, place_of (fit, end), tail);
 				lrg_bone_set_length (made, distance3 (world, tail));
+				/* the caller may still move the bone */
+				set3 (tail, tail[0] - world[0], tail[1] - world[1], tail[2] - world[2]);
 				g_hash_table_insert (self->tails, g_strdup (name), tail);
 			}
 			lrg_skeleton_add_bone (skeleton, made);
@@ -2078,7 +2092,16 @@ bone_segments (LrgAutoRig  *self,
 		set3 (segment.a, world[i].position_x, world[i].position_y, world[i].position_z);
 		if (skeleton == self->fitted)
 			tail = g_hash_table_lookup (self->tails, lrg_bone_get_name (bone));
-		memcpy (segment.b, tail != NULL ? tail : segment.a, sizeof segment.b);
+		memcpy (segment.b, segment.a, sizeof segment.b);
+		if (tail != NULL)
+		{
+			LrgBonePose end;
+
+			lrg_bone_pose_set_identity (&end);
+			lrg_bone_pose_set_position (&end, tail[0], tail[1], tail[2]);
+			lrg_bone_pose_compose_into (&world[i], &end, &end);
+			set3 (segment.b, end.position_x, end.position_y, end.position_z);
+		}
 		if (tail == NULL && parent >= 0 && parent < (gint) n_bones)
 		{
 			/* a tip of someone else's skeleton goes on straight */

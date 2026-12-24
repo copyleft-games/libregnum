@@ -226,7 +226,7 @@ static const gchar pbr_golden[] =
 	"{\n"
 	"    float sg_grain = lrg_sg_noise(fragTexCoord * 4.0);\n"
 	"    vec3 sg_base = mix(vec3(0.2, 0.3, 0.8), vec3(0.9, 0.9, 1.0), vec3(sg_grain));\n"
-	"    float sg_rim = pow(1.0 - clamp(dot(normalize(normalize(fragNormal)), normalize(normalize(lrg_view_position() - fragPosition))), 0.0, 1.0), rim_power);\n"
+	"    float sg_rim = pow(max(1.0 - clamp(dot(normalize(normalize(fragNormal)), normalize(normalize(lrg_view_position() - fragPosition))), 0.0, 1.0), 1e-10), rim_power);\n"
 	"    vec3 sg_glow = (vec3(sg_rim) * vec3(0.2, 0.6, 1.0));\n"
 	"    vec3 lrg_n = normalize(normalize(fragNormal));\n"
 	"    vec3 lrg_v = normalize(lrg_view_position() - fragPosition);\n"
@@ -798,6 +798,84 @@ test_gpu_render (void)
 	lrg_shader_asset_release (asset);
 }
 
+/* The value of a node of three numbers, drawn. */
+static gfloat
+draw_node (const gchar  *type,
+           const gchar **ports,
+           const gfloat *values,
+           guint         n)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LrgShaderGraph) graph = lrg_shader_graph_new ();
+	g_autoptr(LrgShaderAsset) asset = NULL;
+	RenderTexture2D target;
+	Image image;
+	Color c;
+	guint i;
+
+	add (graph, type, "node");
+	add (graph, "unlit_output", "out");
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *id = g_strdup_printf ("v%u", i);
+
+		/* parameters, so that the compiler cannot work it out itself */
+		add (graph, "parameter", id);
+		lrg_shader_graph_set_node_param (graph, id, "name", id);
+		lrg_shader_graph_set_node_param (graph, id, "type", "float");
+		lrg_shader_graph_set_node_values (graph, id, "default", &values[i], 1);
+		link_ports (graph, id, "value", "node", ports[i]);
+	}
+	link_ports (graph, "node", "out", "out", "color");
+	asset = lrg_shader_graph_generate (graph, &error);
+	g_assert_no_error (error);
+	if (!lrg_shader_asset_compile (asset, &error))
+		g_error ("%s graph failed to compile:\n%s", type, error->message);
+
+	target = LoadRenderTexture (4, 4);
+	BeginTextureMode (target);
+	ClearBackground (BLACK);
+	lrg_shader_asset_apply (asset, NULL);
+	BeginShaderMode (*(Shader *) grl_shader_get_handle (lrg_shader_asset_get_shader (asset)));
+	DrawRectangle (0, 0, 4, 4, WHITE);
+	EndShaderMode ();
+	EndTextureMode ();
+	image = LoadImageFromTexture (target.texture);
+	c = GetImageColor (image, 2, 2);
+	UnloadImage (image);
+	UnloadRenderTexture (target);
+	lrg_shader_asset_release (asset);
+	return (gfloat) c.r / 255.0f;
+}
+
+/* Inputs GLSL leaves undefined for its own functions have a value here. */
+static void
+test_gpu_undefined (void)
+{
+	static const gchar *edges[] = { "edge0", "edge1", "x" };
+	static const gchar *ab[] = { "a", "b" };
+	static const struct { gfloat in[3]; gfloat out; } steps[] = {
+		{ { 0.0f, 1.0f, 0.25f }, 0.15625f },
+		{ { 1.0f, 0.0f, 0.25f }, 0.84375f },
+		{ { 0.5f, 0.5f, 0.25f }, 0.0f },
+		{ { 0.5f, 0.5f, 0.5f }, 1.0f },
+		{ { 0.5f, 0.5f, 0.75f }, 1.0f }
+	};
+	static const struct { gfloat in[2]; gfloat out; } pows[] = {
+		{ { 0.5f, 2.0f }, 0.25f },
+		{ { 0.0f, 0.0f }, 1.0f },
+		{ { -0.5f, 0.0f }, 1.0f },
+		{ { -0.5f, 2.0f }, 0.0f }
+	};
+	guint i;
+
+	SKIP_WITHOUT_GRAPHICS ();
+	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+		g_assert_cmpfloat_with_epsilon (draw_node ("smoothstep", edges, steps[i].in, 3), steps[i].out, 0.006f);
+	for (i = 0; i < G_N_ELEMENTS (pows); i++)
+		g_assert_cmpfloat_with_epsilon (draw_node ("pow", ab, pows[i].in, 2), pows[i].out, 0.006f);
+}
+
 static void
 test_gpu_render_lit (void)
 {
@@ -892,6 +970,7 @@ main (int   argc,
 	g_test_add_func ("/shader-graph/generate/asset", test_generate_asset);
 	g_test_add_func ("/shader-graph/gpu/compile", test_gpu_compile);
 	g_test_add_func ("/shader-graph/gpu/render", test_gpu_render);
+	g_test_add_func ("/shader-graph/gpu/undefined", test_gpu_undefined);
 	g_test_add_func ("/shader-graph/gpu/render-lit", test_gpu_render_lit);
 
 	result = g_test_run ();

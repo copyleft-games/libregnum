@@ -36,6 +36,8 @@ G_BEGIN_DECLS
  * LRG_SDF_MESHER_MAX_RESOLUTION:
  *
  * Most cells along one axis.
+ *
+ * Since: 0.34
  */
 #define LRG_SDF_MESHER_MAX_RESOLUTION (8192)
 
@@ -51,6 +53,8 @@ G_BEGIN_DECLS
  * several threads when the mesher uses several.
  *
  * Returns: the material slot at @point (0 for a mesh of one material)
+ *
+ * Since: 0.34
  */
 typedef guint (*LrgSdfMaterialFunc) (const gfloat *point,
                                      const gfloat *normal,
@@ -69,6 +73,8 @@ G_DECLARE_FINAL_TYPE (LrgSdfMesher, lrg_sdf_mesher, LRG, SDF_MESHER, GObject)
  * axis, one thread, and closed ends.
  *
  * Returns: (transfer full): a new #LrgSdfMesher
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSdfMesher * lrg_sdf_mesher_new (void);
@@ -82,6 +88,8 @@ LrgSdfMesher * lrg_sdf_mesher_new (void);
  * Sets the box that is searched for a surface.
  *
  * Returns: %FALSE (nothing changed) when the box is empty or not finite
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_mesher_set_bounds (LrgSdfMesher *self,
@@ -95,6 +103,8 @@ gboolean lrg_sdf_mesher_set_bounds (LrgSdfMesher *self,
  * @out_max: (out caller-allocates) (array fixed-size=3): the highest corner
  *
  * Gets the box that is searched for a surface.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_get_bounds (LrgSdfMesher *self,
@@ -107,6 +117,8 @@ void lrg_sdf_mesher_get_bounds (LrgSdfMesher *self,
  * @resolution: cells along the longest side of the bounds, at least 1
  *
  * Sets the size of a cell from the bounds.  Used while the cell size is 0.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_set_resolution (LrgSdfMesher *self,
@@ -117,6 +129,8 @@ void lrg_sdf_mesher_set_resolution (LrgSdfMesher *self,
  * @self: an #LrgSdfMesher
  *
  * Returns: cells along the longest side of the bounds
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_sdf_mesher_get_resolution (LrgSdfMesher *self);
@@ -127,6 +141,8 @@ guint lrg_sdf_mesher_get_resolution (LrgSdfMesher *self);
  * @cell_size: the edge length of a cell, or 0 to follow the resolution
  *
  * Sets the size of a cell in units of the field.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_set_cell_size (LrgSdfMesher *self,
@@ -137,6 +153,8 @@ void lrg_sdf_mesher_set_cell_size (LrgSdfMesher *self,
  * @self: an #LrgSdfMesher
  *
  * Returns: the edge length of a cell, 0 when it follows the resolution
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_sdf_mesher_get_cell_size (LrgSdfMesher *self);
@@ -150,6 +168,8 @@ gfloat lrg_sdf_mesher_get_cell_size (LrgSdfMesher *self);
  * more than one, both must be safe to call from several threads at once
  * (pure functions are).  The default is 1.  The result does not depend on
  * it.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_set_threads (LrgSdfMesher *self,
@@ -160,6 +180,8 @@ void lrg_sdf_mesher_set_threads (LrgSdfMesher *self,
  * @self: an #LrgSdfMesher
  *
  * Returns: the number of threads, 0 for one per processor
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_sdf_mesher_get_threads (LrgSdfMesher *self);
@@ -175,6 +197,8 @@ guint lrg_sdf_mesher_get_threads (LrgSdfMesher *self);
  * need one evaluation instead of hundreds.  With capped bounds, which are a
  * true distance, a value under 1 counts as 1.  A value that is too small
  * makes holes.  0, the default, evaluates every grid point.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_set_lipschitz (LrgSdfMesher *self,
@@ -185,6 +209,8 @@ void lrg_sdf_mesher_set_lipschitz (LrgSdfMesher *self,
  * @self: an #LrgSdfMesher
  *
  * Returns: the value of lrg_sdf_mesher_set_lipschitz()
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_sdf_mesher_get_lipschitz (LrgSdfMesher *self);
@@ -196,6 +222,8 @@ gfloat lrg_sdf_mesher_get_lipschitz (LrgSdfMesher *self);
  *
  * With %TRUE, the default, the result is the part of the shape inside the
  * bounds, a closed solid.  With %FALSE the surface ends in open borders.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_set_capped (LrgSdfMesher *self,
@@ -206,6 +234,8 @@ void lrg_sdf_mesher_set_capped (LrgSdfMesher *self,
  * @self: an #LrgSdfMesher
  *
  * Returns: %TRUE when the mesh is closed at the bounds
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_mesher_get_capped (LrgSdfMesher *self);
@@ -219,6 +249,8 @@ gboolean lrg_sdf_mesher_get_capped (LrgSdfMesher *self);
  * finer than that are softened.  With it, vertices are put on every edge and
  * corner, and the normals are split where the surface turns by the crease
  * angle.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_set_sharp (LrgSdfMesher *self,
@@ -229,6 +261,8 @@ void lrg_sdf_mesher_set_sharp (LrgSdfMesher *self,
  * @self: an #LrgSdfMesher
  *
  * Returns: %TRUE when hard edges are reproduced
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_mesher_get_sharp (LrgSdfMesher *self);
@@ -239,6 +273,8 @@ gboolean lrg_sdf_mesher_get_sharp (LrgSdfMesher *self);
  * @degrees: the angle from which an edge is shaded hard, 0 .. 180
  *
  * Used with sharp features.  The default is 30.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_set_crease_angle (LrgSdfMesher *self,
@@ -249,6 +285,8 @@ void lrg_sdf_mesher_set_crease_angle (LrgSdfMesher *self,
  * @self: an #LrgSdfMesher
  *
  * Returns: the angle from which an edge is shaded hard
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_sdf_mesher_get_crease_angle (LrgSdfMesher *self);
@@ -262,6 +300,8 @@ gfloat lrg_sdf_mesher_get_crease_angle (LrgSdfMesher *self);
  * under it, which costs some speed with several threads, and fails when
  * even one layer of cells does not fit.  The mesh itself is not counted.
  * The default is 256 MiB.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_set_max_memory (LrgSdfMesher *self,
@@ -272,6 +312,8 @@ void lrg_sdf_mesher_set_max_memory (LrgSdfMesher *self,
  * @self: an #LrgSdfMesher
  *
  * Returns: most bytes for the grid
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint64 lrg_sdf_mesher_get_max_memory (LrgSdfMesher *self);
@@ -287,6 +329,8 @@ guint64 lrg_sdf_mesher_get_max_memory (LrgSdfMesher *self);
  * Sets a function that gives every vertex a colour and a material slot.
  * With it the mesh gets vertex colours, and one submesh per slot when
  * there is more than one (or one that is not 0).
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_set_material_func (LrgSdfMesher       *self,
@@ -310,6 +354,8 @@ void lrg_sdf_mesher_set_material_func (LrgSdfMesher       *self,
  * slope near the surface should not be far from 1.
  *
  * Returns: (transfer full) (nullable): a new mesh, or %NULL on error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_sdf_mesher_build (LrgSdfMesher  *self,
@@ -336,6 +382,8 @@ LrgMeshData * lrg_sdf_mesher_build (LrgSdfMesher  *self,
  * Shapes made from a C function are always evaluated on one thread.
  *
  * Returns: (transfer full) (nullable): a new mesh, or %NULL on error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_sdf_mesher_build_shape (LrgSdfMesher  *self,

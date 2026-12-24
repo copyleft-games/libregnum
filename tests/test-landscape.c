@@ -9,11 +9,17 @@
  * keep off them, the asset cache behind it, and what the component draws.
  */
 
+#include <fcntl.h>
 #include <math.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <raylib.h>
 #include <rlgl.h>
 #include <glib/gstdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <libregnum.h>
 
 static const gchar small_land[] =
@@ -71,7 +77,7 @@ set_up (Fixture       *f,
 	          "    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}\n"
 	          "  - name: Land\n    guid: 9e000000-0000-4000-8000-000000000002\n"
 	          "    transform: {location: [100, 2, 0]}\n"
-	          "    components:\n      - {type: landscape3d, props: {landscape: small.landscape.yaml}}\n");
+	          "    components:\n      - {type: landscape3d, props: {landscape-path: small.landscape.yaml}}\n");
 	f->land = g_build_filename (f->dir, "small.landscape.yaml", NULL);
 	f->level = g_build_filename (f->dir, "small.rlevel", NULL);
 }
@@ -424,7 +430,7 @@ test_component (Fixture       *f,
 	}
 	/* and a lie in the cache does not matter */
 	{
-		g_autoptr(LrgAssetKey)  key = lrg_asset_key_new ("landscape", 4);
+		g_autoptr(LrgAssetKey)  key = lrg_asset_key_new ("landscape", 5);
 		g_autoptr(GBytes)       bytes = NULL;
 		g_autoptr(GBytes)       lie = NULL;
 		g_autoptr(LrgWorld3D)   again = NULL;
@@ -451,6 +457,145 @@ test_component (Fixture       *f,
 		g_assert_true (lrg_asset_cache_store (cache, key, bytes));
 	}
 }
+
+/* The finer heights of the middle are those that are drawn. */
+static void
+test_middle_heights (Fixture       *f,
+                     gconstpointer  data)
+{
+	g_autoptr(GError)                error = NULL;
+	g_autoptr(LrgLandscape)          land = lrg_landscape_new_from_file (f->land, &error);
+	g_autoptr(LrgLandscapeComponent) component = lrg_landscape_component_new (f->land);
+	g_autofree gfloat               *h = NULL;
+	guint                            n = 0, ix, iz;
+	gfloat                           spacing = 0.0f, half;
+
+	g_assert_no_error (error);
+	h = lrg_landscape_make_middle_heights (land, &n, &spacing);
+	g_assert_cmpfloat (spacing, ==, 0.25f);
+	half = 0.5f * spacing * (gfloat) (n - 1);
+	for (iz = 66; iz < n - 66; iz += 7)
+		for (ix = 66; ix < n - 66; ix += 7)
+		{
+			gfloat y = 0.0f;
+
+			g_assert_true (lrg_landscape_component_height_at (component, (gfloat) ix * spacing - half, (gfloat) iz * spacing - half, &y));
+			g_assert_cmpfloat_with_epsilon (h[(gsize) iz * n + ix], y, 0.001f);
+		}
+}
+
+typedef struct
+{
+	gchar       *path;
+	const gchar *first;    /* what the first who opens @path reads */
+	const gchar *then;     /* what is there afterwards */
+} Feed;
+
+static gpointer
+feed_thread (gpointer data)
+{
+	const Feed       *feed = (const Feed *) data;
+	g_autofree gchar *other = g_strconcat (feed->path, ".other", NULL);
+	const gint        fd = open (feed->path, O_WRONLY | O_CLOEXEC);
+
+	/* the reader has it open and gets nothing before the other is there */
+	g_assert_cmpint (fd, >=, 0);
+	g_assert_true (g_file_set_contents (other, feed->then, -1, NULL));
+	g_assert_cmpint (g_rename (other, feed->path), ==, 0);
+	g_assert_cmpint (write (fd, feed->first, strlen (feed->first)), ==, (gssize) strlen (feed->first));
+	close (fd);
+	return NULL;
+}
+
+static gboolean
+is_kept (const gchar *kind,
+         guint        version,
+         const gchar *text)
+{
+	g_autoptr(LrgAssetKey) key = lrg_asset_key_new (kind, version);
+	g_autoptr(GBytes)      bytes = NULL;
+
+	lrg_asset_key_add_data (key, text, strlen (text));
+	bytes = lrg_asset_cache_load (lrg_asset_cache_get_default (), key);
+	return bytes != NULL;
+}
+
+/* A file that is written to while it is read: what is made of the old text is
+ * never kept as if it were the new one's. */
+static void
+test_file_changes (Fixture       *f,
+                   gconstpointer  data)
+{
+	static const gchar    before[] = "species: oak\nvariants: 1\nheight: 9\n", after[] = "species: oak\nvariants: 1\nheight: 14\n";
+	g_autofree gchar     *oak = g_build_filename (f->dir, "oak.tree.yaml", NULL);
+	g_autofree gchar     *hilly = g_strconcat (small_land, "wetness: 0.2\n", NULL);
+	g_autofree gchar     *flat = g_strconcat (small_land, "wetness: 0.3\n", NULL);
+	const Feed            tree = { oak, before, after }, land = { f->land, hilly, flat };
+	g_autoptr(LrgWorld3D) world = NULL;
+	LrgLandscapeComponent *component = NULL;
+	GThread              *thread;
+	gfloat                y = 0.0f;
+
+	g_unlink (oak);
+	g_assert_cmpint (mkfifo (oak, 0600), ==, 0);
+	thread = g_thread_new ("feed", feed_thread, (gpointer) &tree);
+	world = load (f, &component);
+	g_thread_join (thread);
+	g_assert_true (is_kept ("tree", 6, before));
+	/* with a window the component reads the new file afterwards, and keeps it */
+	if (!IsWindowReady ())
+		g_assert_false (is_kept ("tree", 6, after));
+
+	g_unlink (f->land);
+	g_assert_cmpint (mkfifo (f->land, 0600), ==, 0);
+	thread = g_thread_new ("feed", feed_thread, (gpointer) &land);
+	{
+		g_autoptr(LrgLandscapeComponent) alone = lrg_landscape_component_new (f->land);
+
+		g_assert_true (lrg_landscape_component_height_at (alone, 0.0f, 0.0f, &y));
+	}
+	g_thread_join (thread);
+	g_assert_true (is_kept ("landscape", 5, hilly));
+	g_assert_false (is_kept ("landscape", 5, flat));
+}
+
+/* A stone is made again when meshes are to be finer. */
+static void
+test_quality (Fixture       *f,
+              gconstpointer  data)
+{
+	LrgAssetCache         *cache = lrg_asset_cache_get_default ();
+	const gfloat           quality = lrg_mesh_recipe_get_quality ();
+	LrgLandscapeComponent *land = NULL;
+	guint                  misses, i;
+
+	put_file (f->dir, "stone.shape.yaml", "version: 1\nshape: {type: sphere, radius: 0.5}\n");
+	put_file (f->dir, "stone.mesh.yaml", "shape: stone.shape.yaml\ncell-size: 0.1\n");
+	put_file (f->dir, "small.landscape.yaml",
+	          "type: landscape\nseed: 78\ncells: 256\ncell-size: 2\nwoods: 0\nfield-size: 0\n"
+	          "plants:\n  - {name: stone, mesh: stone.mesh.yaml, place: points, points: \"3 4\"}\n");
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgWorld3D) world = NULL;
+
+		if (i == 2)
+			lrg_mesh_recipe_set_quality (0.5f * quality);
+		misses = lrg_asset_cache_get_misses (cache);
+		world = load (f, &land);
+		if (i == 1)
+			g_assert_cmpuint (lrg_asset_cache_get_misses (cache), ==, misses);
+		else
+			g_assert_cmpuint (lrg_asset_cache_get_misses (cache), >, misses);
+	}
+	lrg_mesh_recipe_set_quality (quality);
+}
+
+/* ==========================================================================
+ * What is drawn
+ * ========================================================================== */
+
+static const gchar plain_land[] =
+	"type: landscape\nseed: 3\ncells: 256\ncell-size: 4\nhills: 0\nrim: 0\nwoods: 0\nfield-size: 0\ngrass: 0\n";
 
 static GrlRenderTexture *
 draw (LrgWorld3DRenderer *renderer,
@@ -787,20 +932,356 @@ test_draw (Fixture       *f,
 	lrg_world3d_renderer_release (renderer);
 }
 
-/* The shadows of the clouds drift on when the wind changes a little, also after
- * ten minutes and when the clock begins anew after an hour; they do not begin
- * from somewhere else. */
+/* How much greener a strip along the middle of a picture from above is than the
+ * ground on both sides of it. */
+static gdouble
+strip_of (const Image *image)
+{
+	gdouble middle[3], above[3], below[3];
+
+	mean_of (image, 20, 87, 300, 93, middle);
+	mean_of (image, 20, 10, 300, 34, above);
+	mean_of (image, 20, 146, 300, 170, below);
+	return (middle[1] - middle[2]) - 0.5 * (above[1] - above[2] + below[1] - below[2]);
+}
+
+/* Beyond the end of a road, and in the brook's way, there is only ground. */
 static void
-test_clouds (Fixture       *f,
-             gconstpointer  data)
+test_road_end (Fixture       *f,
+               gconstpointer  data)
+{
+	g_autofree gchar          *text = g_strconcat (plain_land, "lines:\n"
+	                                               "  - {kind: road, width: 6, shoulder: 0.5, ditch: 0, points: \"-400 0, 40 0\"}\n"
+	                                               "  - {kind: stream, width: 5, depth: 0.3, points: \"-400 100, 40 100\"}\n", NULL);
+	/* on the road, beyond its end, beyond that of the brook */
+	static const gfloat        places[3][2] = { { 120.0f, 0.0f }, { 156.0f, 0.0f }, { 156.0f, 100.0f } };
+	LrgLandscapeComponent     *land = NULL;
+	g_autoptr(LrgWorld3D)      world = NULL;
+	guint                      i;
+
+	put_file (f->dir, "small.landscape.yaml", text);
+	world = load (f, &land);
+	for (i = 0; i < G_N_ELEMENTS (places); i++)
+	{
+		g_autoptr(LrgPathTracer) tracer = lrg_path_tracer_new ();
+		g_autoptr(GError)        error = NULL;
+		LrgPathTracerSettings   *settings = lrg_path_tracer_get_settings (tracer);
+		LrgWorld3DView           view;
+		LrgHdrCanvas            *canvas;
+		const gfloat            *pixels;
+		gdouble                  sum[2] = { 0.0, 0.0 };
+		gsize                    n = 0, k;
+
+		lrg_world3d_view_init (&view, 32.0f, 32.0f);
+		view.position[0] = view.target[0] = places[i][0];
+		view.position[1] = 30.0f;
+		view.target[1] = 0.0f;
+		view.position[2] = view.target[2] = places[i][1];
+		view.up[0] = view.up[1] = 0.0f;
+		view.up[2] = -1.0f;
+		view.orthographic = TRUE;
+		view.ortho_height = 16.0f;
+		lrg_path_tracer_settings_set_size (settings, 32, 32);
+		g_object_set (settings, "samples", 4u, "denoise", FALSE, "threads", 2u, NULL);
+		lrg_path_tracer_set_view (tracer, &view, NULL);
+		lrg_path_tracer_set_sky_color (tracer, 1.0f, 1.0f, 1.0f);
+		(void) lrg_path_tracer_add_world (tracer, world);
+		g_assert_true (lrg_path_tracer_render (tracer, NULL, &error));
+		g_assert_no_error (error);
+		canvas = lrg_path_tracer_get_canvas (tracer, LRG_PATH_TRACER_OUTPUT_COLOR);
+		pixels = lrg_hdr_canvas_get_data (canvas, &n);
+		g_assert_cmpuint (n, ==, 32 * 32 * 4);
+		/* two rows, a unit, in the middle, and as many far from it */
+		for (k = 0; k < 32 * 2; k++)
+		{
+			const gfloat *middle = pixels + (15 * 32 + k) * 4, *beside = pixels + (2 * 32 + k) * 4;
+
+			sum[0] += (gdouble) (middle[1] - middle[2]) / 64.0;
+			sum[1] += (gdouble) (beside[1] - beside[2]) / 64.0;
+		}
+		g_test_message ("traced %.0f %.0f: green %.4f, beside %.4f", places[i][0], places[i][1], sum[0], sum[1]);
+		if (i == 0)
+			g_assert_cmpfloat (sum[0], <, 0.5 * sum[1]);
+		else
+			g_assert_cmpfloat (sum[0], >, 0.8 * sum[1]);
+	}
+	if (IsWindowReady ())
+	{
+		g_autoptr(LrgWorld3DRenderer) renderer = lrg_world3d_renderer_new ();
+		gdouble                       strips[3];
+
+		for (i = 0; i < G_N_ELEMENTS (places); i++)
+		{
+			const gfloat                eye[3] = { places[i][0], 12.0f, places[i][1] + 0.05f };
+			const gfloat                down[3] = { places[i][0], 0.0f, places[i][1] };
+			g_autoptr(GrlRenderTexture) picture = NULL;
+			Image                       image;
+
+			picture = draw (renderer, world, eye, down, &image);
+			strips[i] = strip_of (&image);
+			UnloadImage (image);
+			g_test_message ("drawn %.0f %.0f: strip %.1f", places[i][0], places[i][1], strips[i]);
+		}
+		g_assert_cmpfloat (strips[0], <, -12.0);
+		g_assert_cmpfloat (fabs (strips[1]), <, 4.0);
+		g_assert_cmpfloat (fabs (strips[2]), <, 4.0);
+		lrg_world3d_renderer_release (renderer);
+	}
+}
+
+/* A land of eight kilometres is there up to its edge. */
+static void
+test_large (Fixture       *f,
+            gconstpointer  data)
+{
+	const gfloat                  eye[3] = { 3600.0f, 60.0f, 3400.0f }, down[3] = { 3640.0f, 2.0f, 3400.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(GrlRenderTexture)   a = NULL;
+	Image                         image;
+	gdouble                       ground[3];
+	guint                         near_plants = 0;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	put_file (f->dir, "small.landscape.yaml",
+	          "type: landscape\nseed: 3\ncells: 256\ncell-size: 32\nhills: 0\nrim: 0\nwoods: 0\nfield-size: 0\ngrass: 0\nplants:\n"
+	          "  - {tree: oak.tree.yaml, points: \"3540 3400\"}\n");
+	world = load (f, &land);
+	renderer = lrg_world3d_renderer_new ();
+	a = draw (renderer, world, eye, down, &image);
+	mean_of (&image, 0, 0, 320, 180, ground);
+	UnloadImage (image);
+	lrg_landscape_component_get_drawn (land, &near_plants, NULL, NULL);
+	g_test_message ("ground %.0f %.0f %.0f, %u plants", ground[0], ground[1], ground[2], near_plants);
+	g_assert_cmpfloat (ground[1], >, ground[2] + 15.0);
+	g_assert_cmpuint (near_plants, ==, 1);
+	lrg_world3d_renderer_release (renderer);
+}
+
+/* The top of a giant is drawn when the ground is far below the picture. */
+static void
+test_tall (Fixture       *f,
+           gconstpointer  data)
+{
+	const gfloat                  eye[3] = { -26.0f, 45.0f, 0.0f }, up[3] = { 10.0f, 75.0f, 0.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(GrlRenderTexture)   a = NULL;
+	Image                         image;
+	guint                         near_plants = 0;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	put_file (f->dir, "small.landscape.yaml",
+	          "type: landscape\nseed: 3\ncells: 256\ncell-size: 2\nhills: 0\nrim: 0\nwoods: 0\nfield-size: 0\ngrass: 0\nplants:\n"
+	          "  - {tree: oak.tree.yaml, scale-min: 8, scale-max: 8, points: \"-90 0\"}\n");
+	world = load (f, &land);
+	g_object_set (land, "detail-distance", 4.0, NULL);
+	renderer = lrg_world3d_renderer_new ();
+	a = draw (renderer, world, eye, up, &image);
+	UnloadImage (image);
+	lrg_landscape_component_get_drawn (land, &near_plants, NULL, NULL);
+	g_assert_cmpuint (near_plants, ==, 1);
+	lrg_world3d_renderer_release (renderer);
+}
+
+/* Wind, water and clouds go on where they are when time starts again. */
+static void
+test_time (Fixture       *f,
+           gconstpointer  data)
+{
+	/* just before an hour, and before the end of the period */
+	static const gfloat           whens[2] = { 3599.99f, 11372.555f };
+	gfloat                        eye[3] = { 296.0f, 0.0f, 6.0f }, target[3] = { 311.0f, 0.0f, 0.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	gfloat                        now = 0.0f;
+	guint                         i;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	world = load (f, &land);
+	g_assert_true (lrg_landscape_component_height_at (land, eye[0], eye[2], &eye[1]));
+	g_assert_true (lrg_landscape_component_height_at (land, target[0], target[2], &target[1]));
+	eye[1] += 5.0f;
+	g_object_set (land, "wind", "10 0 4", "flutter", 1.0, "cloud-cover", 0.5, "cloud-shadow", 0.9, NULL);
+	renderer = lrg_world3d_renderer_new ();
+	for (i = 0; i < G_N_ELEMENTS (whens); i++)
+	{
+		g_autoptr(GrlRenderTexture) a = NULL, b = NULL, c = NULL;
+		Image                       before, after, later;
+		gdouble                     step, second;
+
+		lrg_component_update (LRG_COMPONENT (land), whens[i] - now);
+		a = draw (renderer, world, eye, target, &before);
+		lrg_component_update (LRG_COMPONENT (land), 0.02f);
+		b = draw (renderer, world, eye, target, &after);
+		lrg_component_update (LRG_COMPONENT (land), 1.0f);
+		c = draw (renderer, world, eye, target, &later);
+		now = whens[i] + 1.02f;
+		step = difference (&before, &after);
+		second = difference (&before, &later);
+		g_test_message ("%.0f s: a step changes %.2f, a second %.2f", whens[i], step, second);
+		g_assert_cmpfloat (second, >, 0.5);
+		g_assert_cmpfloat (step, <, 0.6 * second);
+		UnloadImage (before);
+		UnloadImage (after);
+		UnloadImage (later);
+	}
+	lrg_world3d_renderer_release (renderer);
+}
+
+/* A tree leans to where the wind blows in the world, "x y z" as for people;
+ * its leaves tremble without wind too. */
+static void
+test_wind (Fixture       *f,
+           gconstpointer  data)
+{
+	static const gchar * const    winds[] = { "0 0 0", "40 0 0", "-40 0 0", "0 40 0", "0 0 40" };
+	/* before the land's entity; x is to the right of the picture */
+	const gfloat                  eye[3] = { 100.0f, 7.0f, 16.0f }, target[3] = { 100.0f, 7.0f, 0.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         bare = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(GrlRenderTexture)   a = NULL, c = NULL;
+	g_autofree gchar             *text = g_strconcat (plain_land, "plants:\n  - {tree: oak.tree.yaml, points: \"0 0\"}\n", NULL);
+	Image                         nothing, calm, shaken;
+	gdouble                       middle[G_N_ELEMENTS (winds)], still;
+	gfloat                        flutter;
+	guint                         i;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	renderer = lrg_world3d_renderer_new ();
+	put_file (f->dir, "small.landscape.yaml", plain_land);
+	bare = load (f, &land);
+	a = draw (renderer, bare, eye, target, &nothing);
+	put_file (f->dir, "small.landscape.yaml", text);
+	world = load (f, &land);
+	g_object_get (land, "flutter", &flutter, NULL);
+	g_assert_cmpfloat (flutter, ==, 0.5f);
+	g_object_set (land, "flutter", 0.0, "detail-distance", 4.0, NULL);
+	calm.data = NULL;
+	for (i = 0; i < G_N_ELEMENTS (winds); i++)
+	{
+		g_autoptr(GrlRenderTexture) b = NULL;
+		Image                       image;
+		gdouble                     sum = 0.0, at = 0.0;
+		gint                        k;
+
+		g_object_set (land, "wind", winds[i], NULL);
+		b = draw (renderer, world, eye, target, &image);
+		/* the middle of what is not there without the tree */
+		for (k = 0; k < 320 * 180; k++)
+		{
+			const gint d = ABS ((gint) ((guint8 *) image.data)[4 * k + 1] - ((guint8 *) nothing.data)[4 * k + 1]);
+
+			sum += d;
+			at += (gdouble) d * (k % 320);
+		}
+		g_assert_cmpfloat (sum, >, 0.0);
+		middle[i] = at / sum;
+		if (i == 0)
+			calm = image;
+		else
+			UnloadImage (image);
+	}
+	g_test_message ("still %.2f, x %.2f %.2f, y %.2f, z %.2f", middle[0], middle[1], middle[2], middle[3], middle[4]);
+	still = middle[0];
+	g_assert_cmpfloat (middle[1], >, still + 1.0);
+	g_assert_cmpfloat (middle[2], <, still - 1.0);
+	g_assert_cmpfloat_with_epsilon (middle[3], still, 0.05);
+	g_assert_cmpfloat (fabs (middle[4] - still), <, 0.5 * (middle[1] - still));
+	g_object_set (land, "wind", "0 0 0", "flutter", 2.0, NULL);
+	c = draw (renderer, world, eye, target, &shaken);
+	g_test_message ("trembling changes %.2f", difference (&calm, &shaken));
+	g_assert_cmpfloat (difference (&calm, &shaken), >, 0.1);
+	UnloadImage (nothing);
+	UnloadImage (calm);
+	UnloadImage (shaken);
+	lrg_world3d_renderer_release (renderer);
+}
+
+/* Clouds go with the land that they belong to. */
+static void
+test_clouds_go (Fixture       *f,
+                gconstpointer  data)
+{
+	const gfloat                  eye[3] = { 78.0f, 4.0f, 6.5f }, target[3] = { 110.0f, 2.5f, -4.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	LrgLightSet                  *lights;
+	guint                         i;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	put_file (f->dir, "small.landscape.yaml", plain_land);
+	put_file (f->dir, "other.landscape.yaml", "type: landscape\nseed: 4\ncells: 256\ncell-size: 4\nwoods: 0\nfield-size: 0\n");
+	world = load (f, &land);
+	g_object_ref (land);
+	g_object_set (land, "cloud-cover", 0.5, NULL);
+	renderer = lrg_world3d_renderer_new ();
+	lights = lrg_world3d_renderer_get_light_set (renderer);
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(GrlRenderTexture) picture = NULL;
+		Image                       image;
+
+		picture = draw (renderer, world, eye, target, &image);
+		UnloadImage (image);
+		g_assert_nonnull (lrg_light_set_get_ground_overlay (lights));
+		if (i == 0)
+			lrg_component_set_enabled (LRG_COMPONENT (land), FALSE);
+		else if (i == 1)
+		{
+			/* those of another seed are others */
+			g_autofree gchar *other = g_build_filename (f->dir, "other.landscape.yaml", NULL);
+
+			g_object_set (land, "landscape-path", other, NULL);
+		}
+		else
+			lrg_entity3d_remove_component (lrg_world3d_find_by_name (world, "Land"), LRG_COMPONENT (land));
+		g_assert_null (lrg_light_set_get_ground_overlay (lights));
+		lrg_component_set_enabled (LRG_COMPONENT (land), TRUE);
+	}
+	g_object_unref (land);
+	lrg_world3d_renderer_release (renderer);
+}
+
+/* The shadows of the clouds go on from where they are when the wind changes a
+ * little, also after ten minutes; they do not begin from somewhere else. */
+static void
+test_gust (Fixture       *f,
+           gconstpointer  data)
 {
 	const gfloat                  up[3] = { 100.0f, 300.0f, 0.5f }, down[3] = { 100.0f, 0.0f, 0.0f };
 	LrgLandscapeComponent        *land = NULL;
 	g_autoptr(LrgWorld3D)         world = NULL;
 	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
-	GrlRenderTexture             *shot[5];
-	Image                         image[5];
-	gdouble                       gust, wrap, later;
+	GrlRenderTexture             *shot[3];
+	Image                         image[3];
+	gdouble                       gust, later;
 	guint                         i;
 
 	if (!IsWindowReady ())
@@ -810,29 +1291,25 @@ test_clouds (Fixture       *f,
 	}
 	world = load (f, &land);
 	renderer = lrg_world3d_renderer_new ();
-	g_object_set (land, "grass-density", 0.0, "cloud-cover", 0.5, "cloud-shadow", 0.9, "wind", "0.35 0.15 0", NULL);
+	g_object_set (land, "grass-density", 0.0, "cloud-cover", 0.5, "cloud-shadow", 0.9, "wind", "3.5 0 1.5", "flutter", 0.0, NULL);
+	/* the clouds are there from the first picture on */
+	g_object_unref (draw (renderer, world, up, down, &image[0]));
+	UnloadImage (image[0]);
 	for (i = 0; i < 600; i++)
 		lrg_world3d_update (world, 1.0f);
 	shot[0] = draw (renderer, world, up, down, &image[0]);
-	g_object_set (land, "wind", "0.55 0.25 0", NULL);
+	g_object_set (land, "wind", "5.5 0 2.5", NULL);
 	lrg_world3d_update (world, 0.02f);
 	shot[1] = draw (renderer, world, up, down, &image[1]);
 	for (i = 0; i < 60; i++)
 		lrg_world3d_update (world, 1.0f);
 	shot[2] = draw (renderer, world, up, down, &image[2]);
-	for (i = 0; i < 2939; i++)
-		lrg_world3d_update (world, 1.0f);
-	shot[3] = draw (renderer, world, up, down, &image[3]);
-	lrg_world3d_update (world, 1.0f);
-	shot[4] = draw (renderer, world, up, down, &image[4]);
 	gust = difference (&image[0], &image[1]);
 	later = difference (&image[1], &image[2]);
-	wrap = difference (&image[3], &image[4]);
-	g_test_message ("a gust %.2f, an hour %.2f, a minute %.2f", gust, wrap, later);
+	g_test_message ("a gust %.2f, a minute %.2f", gust, later);
 	g_assert_cmpfloat (later, >, 2.0);
 	g_assert_cmpfloat (gust, <, 0.25 * later);
-	g_assert_cmpfloat (wrap, <, 0.4 * later);
-	for (i = 0; i < 5; i++)
+	for (i = 0; i < 3; i++)
 	{
 		UnloadImage (image[i]);
 		g_object_unref (shot[i]);
@@ -856,6 +1333,38 @@ test_trace (Fixture       *f,
 	lrg_path_tracer_set_camera (tracer, camera, NULL);
 	added = lrg_path_tracer_add_world (tracer, world);
 	g_assert_cmpuint (added, >, 100);
+}
+
+/* A player who walks about and takes photos: the ground and grass made for
+ * a place go when the camera has left it, those of the last two stay. */
+static void
+test_trace_memory (Fixture       *f,
+                   gconstpointer  data)
+{
+#ifdef __GLIBC__
+	LrgLandscapeComponent    *land = NULL;
+	g_autoptr(LrgWorld3D)     world = load (f, &land);
+	g_autoptr(LrgPathTracer)  tracer = lrg_path_tracer_new ();
+	g_autoptr(LrgCamera3D)    camera = lrg_camera3d_new ();
+	gsize                     used[6];
+	guint                     i;
+
+	lrg_path_tracer_set_keep_assets (tracer, TRUE);
+	for (i = 0; i < G_N_ELEMENTS (used); i++)
+	{
+		lrg_camera3d_set_position_xyz (camera, 78.0f - 16.0f * (gfloat)i, 4.0f, 6.5f);
+		lrg_camera3d_set_target_xyz (camera, 110.0f, 2.5f, -4.0f);
+		lrg_path_tracer_clear (tracer);
+		lrg_path_tracer_set_camera (tracer, camera, NULL);
+		g_assert_cmpuint (lrg_path_tracer_add_world (tracer, world), >, 100);
+		used[i] = mallinfo2 ().uordblks + mallinfo2 ().hblkhd;
+		g_test_message ("place %u: %u MiB", i, (guint)(used[i] >> 20));
+	}
+	/* a third place costs nothing that counts; under a sanitizer all is 0 */
+	g_assert_cmpuint (used[5], <=, used[1] + used[1] / 3u);
+#else
+	g_test_skip ("no mallinfo2()");
+#endif
 }
 
 /* A mirror shows the land behind the eye as it looks from the other side. */
@@ -928,6 +1437,73 @@ test_mirror (Fixture       *f,
 	lrg_world3d_renderer_release (renderer);
 }
 
+/* Among more plants than rays can meet the nearest are in a mirror: trees right
+ * behind the eye, and not a field of stones further away. */
+static void
+test_mirror_nearest (Fixture       *f,
+                     gconstpointer  data)
+{
+	const gfloat                  eye[3] = { 100.0f, 6.0f, 0.0f }, wall[3] = { 90.0f, 6.0f, 0.0f };
+	const gfloat                  size[3] = { 0.2f, 60.0f, 90.0f };
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(LrgRenderQuality)   quality = NULL;
+	gdouble                       upper[2][3];
+	guint                         with, i;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	put_file (f->dir, "stone.shape.yaml", "version: 1\nshape: {type: sphere, radius: 0.2}\n");
+	put_file (f->dir, "stone.mesh.yaml", "shape: stone.shape.yaml\ncell-size: 0.1\n");
+	renderer = lrg_world3d_renderer_new ();
+	quality = lrg_render_quality_new_from_data ("{level: photoreal, bloom: 0, auto_exposure: false, exposure_compensation: 0, "
+	                                            "tone_map: none, motion_blur: false}", -1, NULL);
+	lrg_world3d_renderer_set_quality (renderer, quality);
+	for (with = 0; with < 2; with++)
+	{
+		LrgLandscapeComponent              *land = NULL;
+		g_autoptr(LrgWorld3D)               world = NULL;
+		g_autoptr(GString)                  text = g_string_new (plain_land);
+		g_autoptr(LrgEntity3D)              mirror = lrg_entity3d_new_with_name ("Mirror");
+		g_autoptr(LrgMaterial)              chrome = lrg_material_new ();
+		g_autoptr(LrgMeshRendererComponent) mesh = NULL;
+		Image                               image;
+
+		g_string_append (text, "plants:\n  - {mesh: stone.mesh.yaml, points: \"");
+		for (i = 0; i < 900; i++)
+			g_string_append_printf (text, "%s%g %g", i > 0 ? ", " : "", -26.0 - (i % 30), -25.0 + (i / 30));
+		g_string_append (text, "\"}\n");
+		if (with)
+			g_string_append (text, "  - {tree: oak.tree.yaml, points: \"14 -12, 14 -8, 14 -4, 14 0, 14 4, 14 8, 14 12\"}\n");
+		put_file (f->dir, "small.landscape.yaml", text->str);
+		world = load (f, &land);
+		lrg_material_set_metallic (chrome, 1.0f);
+		lrg_material_set_roughness (chrome, 0.02f);
+		mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+		lrg_mesh_renderer_component_set_material (mesh, G_OBJECT (chrome));
+		lrg_entity3d_add_component (mirror, LRG_COMPONENT (mesh));
+		lrg_entity3d_set_position (mirror, wall);
+		lrg_entity3d_set_scale (mirror, size);
+		lrg_world3d_add_entity (world, mirror);
+		/* what rays meet comes from other threads */
+		for (i = 0; i < 6; i++)
+		{
+			g_autoptr(GrlRenderTexture) picture = draw (renderer, world, eye, wall, &image);
+
+			if (i == 5)
+				mean_of (&image, 60, 50, 260, 85, upper[with]);
+			UnloadImage (image);
+			g_usleep (100000);
+		}
+	}
+	g_test_message ("above the horizon %.0f %.0f %.0f, with trees %.0f %.0f %.0f", upper[0][0], upper[0][1], upper[0][2],
+	                upper[1][0], upper[1][1], upper[1][2]);
+	g_assert_cmpfloat (fabs (upper[0][2] - upper[1][2]), >, 10.0);
+	lrg_world3d_renderer_release (renderer);
+}
+
 /* A land put together by a program, and a tree in its file. */
 static void
 test_made (Fixture       *f,
@@ -984,7 +1560,7 @@ test_made (Fixture       *f,
 	g_assert_true (LRG_IS_LANDSCAPE_COMPONENT (component));
 }
 
-static void
+static gboolean
 count_progress (gfloat       fraction,
                 const gchar *what,
                 gpointer     user_data)
@@ -994,6 +1570,19 @@ count_progress (gfloat       fraction,
 	g_assert_cmpfloat (fraction, >=, *last);
 	g_assert_cmpfloat (fraction, <=, 1.0f);
 	*last = fraction;
+	return TRUE;
+}
+
+/* Gives up at the call whose number is in @user_data. */
+static gboolean
+stop_progress (gfloat       fraction,
+               const gchar *what,
+               gpointer     user_data)
+{
+	gint *left = (gint *) user_data;
+
+	g_assert_cmpint (*left, >, 0);
+	return --*left > 0;
 }
 
 /* It tells how far it is, and that it is done. */
@@ -1011,6 +1600,31 @@ test_progress (Fixture       *f,
 	g_assert_no_error (error);
 	g_assert_nonnull (level);
 	g_assert_cmpfloat (last, ==, 1.0f);
+}
+
+/* Giving up leaves the world alone and is not asked about again; the same
+ * world then takes the level. */
+static void
+test_progress_cancel (Fixture       *f,
+                      gconstpointer  data)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgLevel)   level = NULL;
+	gint                  left = 1;
+
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	level = lrg_level_load_world3d_with_progress (f->level, world, stop_progress, &left, &error);
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+	g_assert_null (level);
+	g_assert_cmpint (left, ==, 0);
+	g_assert_cmpuint (lrg_entity3d_get_n_children (lrg_world3d_get_root (world)), ==, 0);
+
+	g_clear_error (&error);
+	level = lrg_level_load_world3d_with_progress (f->level, world, NULL, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (level);
+	g_assert_cmpuint (lrg_entity3d_get_n_children (lrg_world3d_get_root (world)), >, 0);
 }
 
 int
@@ -1039,15 +1653,27 @@ main (int   argc,
 	g_test_add ("/landscape/save", Fixture, NULL, set_up, test_save, tear_down);
 	g_test_add ("/landscape/component", Fixture, NULL, set_up, test_component, tear_down);
 	g_test_add ("/landscape/nowhere", Fixture, NULL, set_up, test_nowhere, tear_down);
+	g_test_add ("/landscape/middle-heights", Fixture, NULL, set_up, test_middle_heights, tear_down);
+	g_test_add ("/landscape/file-changes", Fixture, NULL, set_up, test_file_changes, tear_down);
+	g_test_add ("/landscape/quality", Fixture, NULL, set_up, test_quality, tear_down);
+	g_test_add ("/landscape/road-end", Fixture, NULL, set_up, test_road_end, tear_down);
+	g_test_add ("/landscape/gpu/large", Fixture, NULL, set_up, test_large, tear_down);
+	g_test_add ("/landscape/gpu/tall", Fixture, NULL, set_up, test_tall, tear_down);
+	g_test_add ("/landscape/gpu/time", Fixture, NULL, set_up, test_time, tear_down);
+	g_test_add ("/landscape/gpu/wind", Fixture, NULL, set_up, test_wind, tear_down);
+	g_test_add ("/landscape/gpu/clouds-go", Fixture, NULL, set_up, test_clouds_go, tear_down);
 	g_test_add ("/landscape/gpu/many", Fixture, NULL, set_up, test_many, tear_down);
 	g_test_add ("/landscape/gpu/morph", Fixture, NULL, set_up, test_morph, tear_down);
 	g_test_add ("/landscape/gpu/light", Fixture, NULL, set_up, test_light, tear_down);
 	g_test_add ("/landscape/gpu/mirror", Fixture, NULL, set_up, test_mirror, tear_down);
+	g_test_add ("/landscape/gpu/mirror-nearest", Fixture, NULL, set_up, test_mirror_nearest, tear_down);
 	g_test_add ("/landscape/gpu/draw", Fixture, NULL, set_up, test_draw, tear_down);
-	g_test_add ("/landscape/gpu/clouds", Fixture, NULL, set_up, test_clouds, tear_down);
+	g_test_add ("/landscape/gpu/gust", Fixture, NULL, set_up, test_gust, tear_down);
 	g_test_add ("/landscape/trace", Fixture, NULL, set_up, test_trace, tear_down);
+	g_test_add ("/landscape/trace-memory", Fixture, NULL, set_up, test_trace_memory, tear_down);
 	g_test_add ("/landscape/made", Fixture, NULL, set_up, test_made, tear_down);
 	g_test_add ("/landscape/progress", Fixture, NULL, set_up, test_progress, tear_down);
+	g_test_add ("/landscape/progress/cancel", Fixture, NULL, set_up, test_progress_cancel, tear_down);
 	result = g_test_run ();
 	lrg_asset_cache_trim (lrg_asset_cache_get_default (), 0);
 	return result;

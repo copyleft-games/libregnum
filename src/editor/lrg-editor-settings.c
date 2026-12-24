@@ -454,6 +454,8 @@ lrg_editor_settings_class_init (LrgEditorSettingsClass *klass)
 	 * ("ai:openai", "ai:gemini", ...), the path of a YAML description of a
 	 * service (#LrgHttpAssetGenerator), or "mock" for placeholders.  Empty,
 	 * the default, means off: nothing is sent anywhere.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ASSET_GENERATOR] =
 		g_param_spec_string ("asset-generator", "Asset Generator",

@@ -461,6 +461,13 @@ lrg_palette_to_bytes (LrgPalette        *self,
 		             "the format holds at most %u colours, the palette has %u", limit, n);
 		return NULL;
 	}
+	if (n == 0 && format == LRG_PALETTE_FORMAT_ACT)
+	{
+		/* the count 0 stands for 256 there */
+		g_set_error_literal (error, LRG_PALETTE_ERROR, LRG_PALETTE_ERROR_LIMIT,
+		                     "an .act file holds at least one colour");
+		return NULL;
+	}
 	for (i = 0; i < n; i++)
 		alpha = alpha || _lrg_palette_get_entry (self, i)->color.a != 255;
 

@@ -61,6 +61,7 @@ struct _LrgMeshPainter
 
 	/* the running stroke */
 	gboolean          painting;
+	gboolean          recorded;      /* the stroke has its undo step */
 	LrgImageLayer    *stroke_layer;  /* the one it began on */
 	gfloat            stroke_opacity;
 	guint8           *base;          /* the layer before the stroke */
@@ -202,6 +203,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:padding:
 	 *
 	 * Texels filled around each chart.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PADDING] =
 		g_param_spec_uint ("padding", "Padding", "Texels filled around each chart",
@@ -211,6 +214,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:brush-radius:
 	 *
 	 * Radius of the brush in the units of the mesh.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BRUSH_RADIUS] =
 		g_param_spec_float ("brush-radius", "Brush radius", "Radius in mesh units",
@@ -220,6 +225,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:brush-hardness:
 	 *
 	 * Part of the radius with full paint.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BRUSH_HARDNESS] =
 		g_param_spec_float ("brush-hardness", "Brush hardness", "Part of the radius with full paint",
@@ -229,6 +236,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:brush-spacing:
 	 *
 	 * Distance between dabs, in radii.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BRUSH_SPACING] =
 		g_param_spec_float ("brush-spacing", "Brush spacing", "Distance between dabs in radii",
@@ -238,6 +247,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:max-angle:
 	 *
 	 * Surface turned further away than this many degrees is not painted.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MAX_ANGLE] =
 		g_param_spec_float ("max-angle", "Max angle", "Largest angle to the brush in degrees",
@@ -247,6 +258,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:erase:
 	 *
 	 * Whether strokes remove paint.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ERASE] =
 		g_param_spec_boolean ("erase", "Erase", "Whether strokes remove paint", FALSE, flags);
@@ -652,14 +665,20 @@ lrg_mesh_painter_get_erase (LrgMeshPainter *self)
  * Applying paint
  * ========================================================================== */
 
-/* The active layer's pixels, NULL when it cannot be painted. */
+/* The active layer's pixels, NULL when it cannot be painted: locked, or not
+ * exactly over the document, as texels are places in the document. */
 static guint8 *
 layer_pixels (LrgMeshPainter *self)
 {
 	LrgImageLayer *layer = lrg_image_document_get_active_layer (self->document);
 	GrlImage      *image;
+	gint           x = 0;
+	gint           y = 0;
 
 	if (layer == NULL || lrg_image_layer_get_locked (layer))
+		return NULL;
+	lrg_image_layer_get_offset (layer, &x, &y);
+	if (x != 0 || y != 0)
 		return NULL;
 	image = lrg_image_layer_get_image (layer);
 	if (grl_image_get_width (image) != self->width || grl_image_get_height (image) != self->height)
@@ -751,6 +770,12 @@ show_paint (LrgMeshPainter *self)
 	{
 		memset (self->update, 0, sizeof self->update);
 		return;
+	}
+	if (!self->recorded)
+	{
+		/* now, not when the stroke began: one that misses is no step */
+		lrg_image_document_push_undo (self->document);
+		self->recorded = TRUE;
 	}
 	for (y = r[1]; y < r[3]; y++)
 	{
@@ -862,7 +887,6 @@ lrg_mesh_painter_begin_stroke (LrgMeshPainter *self)
 	pixels = layer_pixels (self);
 	if (pixels == NULL)
 		return FALSE;
-	lrg_image_document_push_undo (self->document);
 	self->stroke_layer = g_object_ref (lrg_image_document_get_active_layer (self->document));
 	n = (gsize) self->width * self->height;
 	self->base = g_memdup2 (pixels, n * 4);
@@ -870,6 +894,7 @@ lrg_mesh_painter_begin_stroke (LrgMeshPainter *self)
 	self->paint = g_new0 (guint8, n * 3);
 	self->stroke_opacity = self->color[3];
 	self->painting = TRUE;
+	self->recorded = FALSE;
 	self->has_last = FALSE;
 	return TRUE;
 }

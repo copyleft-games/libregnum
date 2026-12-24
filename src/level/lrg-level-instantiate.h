@@ -166,9 +166,11 @@ gboolean lrg_level_instantiate_3d (LrgLevel    *level,
  *
  * lrg_level_instantiate_3d() with a base directory.  Relative references
  * the instantiation itself resolves (the environment's sky images and
- * post stack, the `.meta` of mesh assets deciding LOD, decal textures)
- * are tried in this order: @base_dir, the asset manager's search paths,
- * its project root, then the working directory; `guid:` references go
+ * post stack, `.rmesh` and other files a mesh is made from, the `.meta` of
+ * mesh assets deciding LOD, decal textures) are tried in this order:
+ * @base_dir, the asset manager's search paths, its project root, the first
+ * directory from @base_dir upwards that has a `project.ryaml`, then the
+ * working directory; `guid:` references go
  * through the asset manager's GUID index.  Resolved decal texture and
  * LOD mesh paths are stored absolute on the components.  The project
  * whose `physics:` block configures the world's physics is searched for
@@ -303,13 +305,16 @@ LrgLevel * lrg_level_load_world3d (const gchar  *path,
  *
  * Draws a loading screen: called by the thread that loads, some 30 times a
  * second, while the shapes, textures, skies and grooms a level names are made
- * by the other processors.
+ * by the other processors.  Its last call has a @fraction of 1 and comes
+ * before the first node becomes an entity.
+ *
+ * Returns: %TRUE to go on, %FALSE to give up loading the level
  *
  * Since: 0.34
  */
-typedef void (*LrgLevelProgressFunc) (gfloat       fraction,
-                                      const gchar *what,
-                                      gpointer     user_data);
+typedef gboolean (*LrgLevelProgressFunc) (gfloat       fraction,
+                                          const gchar *what,
+                                          gpointer     user_data);
 
 /**
  * lrg_level_load_world3d_with_progress:
@@ -322,6 +327,10 @@ typedef void (*LrgLevelProgressFunc) (gfloat       fraction,
  * lrg_level_load_world3d() with something to look at.  The first start
  * makes what the level names; later ones read it from #LrgAssetCache and take
  * a moment.
+ *
+ * When @func returns %FALSE the error is %G_IO_ERROR_CANCELLED and @world is
+ * as it was.  What is being made at that moment is finished first; it stays
+ * in the cache, so the next start has less to do.
  *
  * Returns: (transfer full) (nullable): the loaded #LrgLevel, or %NULL on error
  *

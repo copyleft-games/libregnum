@@ -809,10 +809,11 @@ test_many_bones (void)
 static void
 test_scale (void)
 {
-	static const gfloat sizes[2] = { 0.001f, 1000.0f };
+	static const gfloat sizes[3] = { 0.001f, 1000.0f, 0.00001f };
+	static const gfloat too_small[2] = { 1e-7f, 1e-24f };
 	guint               i;
 
-	for (i = 0; i < 2; i++)
+	for (i = 0; i < N (sizes); i++)
 	{
 		g_autoptr(LrgAutoRig)  rig = lrg_auto_rig_new (LRG_RIG_TEMPLATE_BIPED);
 		g_autoptr(LrgMeshData) mesh = shape_body (t_pose, N (t_pose), 0.03f, 0.05f);
@@ -830,6 +831,53 @@ test_scale (void)
 		assert_weights_sound (mesh, 21);
 		hand = furthest_vertex (mesh, 1.0f, 0.0f, 0.0f);
 		g_assert_cmpfloat (weight_of (mesh, skeleton, hand, "hand.L"), >, 0.9f);
+	}
+
+	/* an error, not a heap of joints in one place */
+	for (i = 0; i < N (too_small); i++)
+	{
+		g_autoptr(LrgAutoRig)  rig = lrg_auto_rig_new (LRG_RIG_TEMPLATE_BIPED);
+		g_autoptr(LrgMeshData) mesh = shape_body (t_pose, N (t_pose), 0.03f, 0.05f);
+		g_autoptr(GError)      error = NULL;
+		gfloat                 s = too_small[i];
+		const gfloat           matrix[16] = { s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1 };
+
+		lrg_mesh_data_transform (mesh, matrix);
+		g_assert_null (lrg_auto_rig_rig (rig, mesh, &error));
+		g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+	}
+}
+
+/* The caller may move the skeleton before binding: the ends of the tips go
+ * along with their bones. */
+static void
+test_moved_before_bind (void)
+{
+	g_autoptr(LrgAutoRig)  rig = lrg_auto_rig_new (LRG_RIG_TEMPLATE_BIPED);
+	g_autoptr(LrgMeshData) mesh = shape_body (t_pose, N (t_pose), 0.03f, 0.05f);
+	g_autoptr(LrgMeshData) moved = lrg_mesh_data_copy (mesh);
+	g_autoptr(LrgSkeleton) skeleton = NULL;
+	g_autoptr(GError)      error = NULL;
+	const gfloat           away[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 2, 1 };
+	LrgBone               *hips;
+	LrgBonePose            pose;
+	guint                  i;
+
+	skeleton = lrg_auto_rig_rig (rig, mesh, &error);
+	g_assert_no_error (error);
+	hips = lrg_skeleton_get_bone_by_name (skeleton, "hips");
+	pose = *lrg_bone_get_bind_pose (hips);
+	pose.position_z += 2.0f;
+	lrg_bone_set_bind_pose (hips, &pose);
+	lrg_mesh_data_transform (moved, away);
+	g_assert_true (lrg_auto_rig_bind (rig, moved, skeleton, &error));
+	g_assert_no_error (error);
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (mesh); i++)
+	{
+		g_assert_cmpfloat (fabsf (weight_of (mesh, skeleton, i, "hand") - weight_of (moved, skeleton, i, "hand")),
+		                   <, 0.1f);
+		g_assert_cmpfloat (fabsf (weight_of (mesh, skeleton, i, "head") - weight_of (moved, skeleton, i, "head")),
+		                   <, 0.1f);
 	}
 }
 
@@ -1067,6 +1115,7 @@ main (int   argc,
 	g_test_add_func ("/auto-rig/hostile", test_hostile);
 	g_test_add_func ("/auto-rig/many-bones", test_many_bones);
 	g_test_add_func ("/auto-rig/scale", test_scale);
+	g_test_add_func ("/auto-rig/moved-before-bind", test_moved_before_bind);
 
 	return g_test_run ();
 }

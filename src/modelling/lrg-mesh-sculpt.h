@@ -33,6 +33,8 @@ G_BEGIN_DECLS
  *
  * The layer that protects vertices from brushes: 0 (or no layer) is free, 1
  * does not move.
+ *
+ * Since: 0.34
  */
 #define LRG_MESH_SCULPT_MASK_LAYER "sculpt-mask"
 
@@ -68,6 +70,8 @@ G_BEGIN_DECLS
  * What a brush does.  A negative strength reverses draw, inflate, clay,
  * layer, blob, crease (which makes a ridge), pinch, twist and mask (which
  * erases); paint goes to white.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -116,6 +120,8 @@ GType lrg_sculpt_brush_get_type (void) G_GNUC_CONST;
  * @LRG_SCULPT_FALLOFF_CONSTANT: the same everywhere
  *
  * How the effect fades from the centre of a brush to its edge.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -138,6 +144,8 @@ GType lrg_sculpt_falloff_get_type (void) G_GNUC_CONST;
  * @LRG_SCULPT_SYMMETRY_Z: also work at -Z
  *
  * Planes through the origin a brush is mirrored in.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -186,6 +194,8 @@ G_DECLARE_FINAL_TYPE (LrgMeshSculpt, lrg_mesh_sculpt, LRG, MESH_SCULPT, GObject)
  *
  * Returns: (transfer full) (nullable): a new #LrgMeshSculpt, or %NULL when
  *   the mesh is empty or broken
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshSculpt * lrg_mesh_sculpt_new (const LrgMeshData  *mesh,
@@ -200,6 +210,8 @@ LrgMeshSculpt * lrg_mesh_sculpt_new (const LrgMeshData  *mesh,
  * #LrgSculptSettings:detail adds vertices, so ask for them again.
  *
  * Returns: (transfer none): the mesh
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const LrgMeshData * lrg_mesh_sculpt_get_mesh (LrgMeshSculpt *self);
@@ -210,6 +222,8 @@ const LrgMeshData * lrg_mesh_sculpt_get_mesh (LrgMeshSculpt *self);
  * @brush: what the brush does
  *
  * Chooses the brush.  The default is %LRG_SCULPT_BRUSH_DRAW.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_sculpt_set_brush (LrgMeshSculpt  *self,
@@ -220,6 +234,8 @@ void lrg_mesh_sculpt_set_brush (LrgMeshSculpt  *self,
  * @self: an #LrgMeshSculpt
  *
  * Returns: the brush
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSculptBrush lrg_mesh_sculpt_get_brush (LrgMeshSculpt *self);
@@ -231,6 +247,8 @@ LrgSculptBrush lrg_mesh_sculpt_get_brush (LrgMeshSculpt *self);
  *
  * Sets the size of the brush.  The default is a tenth of the longest side
  * of the mesh.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_sculpt_set_radius (LrgMeshSculpt *self,
@@ -241,6 +259,8 @@ void lrg_mesh_sculpt_set_radius (LrgMeshSculpt *self,
  * @self: an #LrgMeshSculpt
  *
  * Returns: the radius
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_mesh_sculpt_get_radius (LrgMeshSculpt *self);
@@ -253,6 +273,8 @@ gfloat lrg_mesh_sculpt_get_radius (LrgMeshSculpt *self);
  * Sets how much one dab does.  At 1, draw, inflate and crease move the
  * centre by a tenth of the radius; grab follows the hand; smooth and
  * flatten go all the way.  The default is 0.5.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_sculpt_set_strength (LrgMeshSculpt *self,
@@ -263,6 +285,8 @@ void lrg_mesh_sculpt_set_strength (LrgMeshSculpt *self,
  * @self: an #LrgMeshSculpt
  *
  * Returns: the strength
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_mesh_sculpt_get_strength (LrgMeshSculpt *self);
@@ -273,6 +297,8 @@ gfloat lrg_mesh_sculpt_get_strength (LrgMeshSculpt *self);
  * @falloff: how the effect fades to the edge
  *
  * Sets the falloff.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_sculpt_set_falloff (LrgMeshSculpt    *self,
@@ -283,6 +309,8 @@ void lrg_mesh_sculpt_set_falloff (LrgMeshSculpt    *self,
  * @self: an #LrgMeshSculpt
  *
  * Returns: the falloff
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSculptFalloff lrg_mesh_sculpt_get_falloff (LrgMeshSculpt *self);
@@ -294,6 +322,8 @@ LrgSculptFalloff lrg_mesh_sculpt_get_falloff (LrgMeshSculpt *self);
  *
  * Makes every brush work on several sides at once.  A symmetric mesh stays
  * symmetric.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_sculpt_set_symmetry (LrgMeshSculpt     *self,
@@ -304,6 +334,8 @@ void lrg_mesh_sculpt_set_symmetry (LrgMeshSculpt     *self,
  * @self: an #LrgMeshSculpt
  *
  * Returns: the planes the brush is mirrored in
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSculptSymmetry lrg_mesh_sculpt_get_symmetry (LrgMeshSculpt *self);
@@ -315,6 +347,8 @@ LrgSculptSymmetry lrg_mesh_sculpt_get_symmetry (LrgMeshSculpt *self);
  *
  * Keeps a brush larger than a thin part (an ear, a wing) from moving its
  * far side.  The default is %FALSE.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_sculpt_set_front_only (LrgMeshSculpt *self,
@@ -325,6 +359,8 @@ void lrg_mesh_sculpt_set_front_only (LrgMeshSculpt *self,
  * @self: an #LrgMeshSculpt
  *
  * Returns: %TRUE when the far side is left alone
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_sculpt_get_front_only (LrgMeshSculpt *self);
@@ -335,6 +371,8 @@ gboolean lrg_mesh_sculpt_get_front_only (LrgMeshSculpt *self);
  *
  * Starts a stroke: everything up to lrg_mesh_sculpt_end_stroke() is undone
  * in one step.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_sculpt_begin_stroke (LrgMeshSculpt *self);
@@ -344,9 +382,23 @@ void lrg_mesh_sculpt_begin_stroke (LrgMeshSculpt *self);
  * @self: an #LrgMeshSculpt
  *
  * Ends a stroke.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_sculpt_end_stroke (LrgMeshSculpt *self);
+
+/**
+ * lrg_mesh_sculpt_cancel_stroke:
+ * @self: an #LrgMeshSculpt with a stroke begun
+ *
+ * Ends a stroke and takes it back.  It leaves no step behind, and what could
+ * be done again with lrg_mesh_sculpt_redo() before it still can.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_mesh_sculpt_cancel_stroke (LrgMeshSculpt *self);
 
 /**
  * lrg_mesh_sculpt_apply:
@@ -364,6 +416,8 @@ void lrg_mesh_sculpt_end_stroke (LrgMeshSculpt *self);
  *
  * Returns: the number of vertices that changed (triangles for the face set
  *   brush)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_sculpt_apply (LrgMeshSculpt *self,
@@ -381,6 +435,8 @@ guint lrg_mesh_sculpt_apply (LrgMeshSculpt *self,
  * line.  On a line of more than 65536 dabs they are farther apart.
  *
  * Returns: the number of dabs
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_sculpt_stroke (LrgMeshSculpt *self,
@@ -397,6 +453,8 @@ guint lrg_mesh_sculpt_stroke (LrgMeshSculpt *self,
  * Finds the point under a cursor, on the present shape.
  *
  * Returns: %FALSE when the ray misses
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_sculpt_ray_cast (LrgMeshSculpt *self,
@@ -409,6 +467,8 @@ gboolean lrg_mesh_sculpt_ray_cast (LrgMeshSculpt *self,
  * @self: an #LrgMeshSculpt
  *
  * Makes every vertex free again.  This is a stroke of its own.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_sculpt_clear_mask (LrgMeshSculpt *self);
@@ -422,6 +482,8 @@ void lrg_mesh_sculpt_clear_mask (LrgMeshSculpt *self);
  * allows.
  *
  * Returns: %FALSE when there is none
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_sculpt_undo (LrgMeshSculpt *self);
@@ -433,6 +495,8 @@ gboolean lrg_mesh_sculpt_undo (LrgMeshSculpt *self);
  * Does the last stroke taken back again.
  *
  * Returns: %FALSE when there is none
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_sculpt_redo (LrgMeshSculpt *self);

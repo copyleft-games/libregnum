@@ -45,6 +45,8 @@ G_BEGIN_DECLS
  * #LrgDollyRig:closed joins the ends, #LrgDollyRig:follow looks where the
  * track leads, #LrgDollyRig:height lifts the camera off it.  Damping makes
  * the cart lag along the track.  Registry name: "dolly-rig".
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgDollyRig, lrg_dolly_rig, LRG, DOLLY_RIG, LrgCameraRig)
@@ -55,6 +57,8 @@ G_DECLARE_FINAL_TYPE (LrgDollyRig, lrg_dolly_rig, LRG, DOLLY_RIG, LrgCameraRig)
  *   track's points
  *
  * Returns: (transfer full): a dolly at the start of its track
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgDollyRig * lrg_dolly_rig_new (const gchar *path);
@@ -66,6 +70,8 @@ LrgDollyRig * lrg_dolly_rig_new (const gchar *path);
  *   #LrgDollyRig:path again
  *
  * Rides on a path made in code.  Its own closed setting counts.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_dolly_rig_set_track (LrgDollyRig   *self,
@@ -77,6 +83,8 @@ void lrg_dolly_rig_set_track (LrgDollyRig   *self,
  *
  * Returns: (transfer none) (nullable): the path the rig rides on: the one
  *   set in code, else the one read from the entity in the last step
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgCameraPath * lrg_dolly_rig_get_track (LrgDollyRig *self);
@@ -97,6 +105,8 @@ LrgCameraPath * lrg_dolly_rig_get_track (LrgDollyRig *self);
  * from the base, turned by #LrgCraneRig:head-yaw and #LrgCraneRig:head-pitch
  * and always level; turn it off to keep the entity's own rotation.  Damping
  * gives the arm its weight.  Registry name: "crane-rig".
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgCraneRig, lrg_crane_rig, LRG, CRANE_RIG, LrgCameraRig)
@@ -106,6 +116,8 @@ G_DECLARE_FINAL_TYPE (LrgCraneRig, lrg_crane_rig, LRG, CRANE_RIG, LrgCameraRig)
  *
  * Returns: (transfer full): a crane at the world's origin with a 1 unit
  *   column and a level 4 unit arm
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgCraneRig * lrg_crane_rig_new (void);
@@ -124,6 +136,8 @@ LrgCraneRig * lrg_crane_rig_new (void);
  * #LrgOrbitRig:pitch above it.  #LrgOrbitRig:yaw-speed turns it evenly, in
  * degrees per second.  Damping smooths the target's movement.  Registry
  * name: "orbit-rig".
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgOrbitRig, lrg_orbit_rig, LRG, ORBIT_RIG, LrgCameraRig)
@@ -132,6 +146,8 @@ G_DECLARE_FINAL_TYPE (LrgOrbitRig, lrg_orbit_rig, LRG, ORBIT_RIG, LrgCameraRig)
  * lrg_orbit_rig_new:
  *
  * Returns: (transfer full): an orbit 5 units around the world's origin
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgOrbitRig * lrg_orbit_rig_new (void);
@@ -153,6 +169,8 @@ LrgOrbitRig * lrg_orbit_rig_new (void);
  * the same unit) the target moves without the camera turning.
  * #LrgFramingRig:roll tilts the horizon (positive: the camera leans left).
  * Damping makes the operator late.  Registry name: "framing-rig".
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFramingRig, lrg_framing_rig, LRG, FRAMING_RIG, LrgCameraRig)
@@ -161,6 +179,8 @@ G_DECLARE_FINAL_TYPE (LrgFramingRig, lrg_framing_rig, LRG, FRAMING_RIG, LrgCamer
  * lrg_framing_rig_new:
  *
  * Returns: (transfer full): a rig that centres the world's origin
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgFramingRig * lrg_framing_rig_new (void);
@@ -180,6 +200,8 @@ LrgFramingRig * lrg_framing_rig_new (void);
  * #LrgFocusRig:offset focuses that far behind the target.  Damping is the
  * focus puller's lag.  Needs an #LrgPhysicalCamera on the entity.  Registry
  * name: "focus-rig".
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFocusRig, lrg_focus_rig, LRG, FOCUS_RIG, LrgCameraRig)
@@ -188,6 +210,8 @@ G_DECLARE_FINAL_TYPE (LrgFocusRig, lrg_focus_rig, LRG, FOCUS_RIG, LrgCameraRig)
  * lrg_focus_rig_new:
  *
  * Returns: (transfer full): a rig that focuses on the world's origin
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgFocusRig * lrg_focus_rig_new (void);
@@ -206,6 +230,8 @@ LrgFocusRig * lrg_focus_rig_new (void);
  * has at #LrgDollyZoomRig:reference-distance through
  * #LrgDollyZoomRig:reference-focal-length; either left at 0 is taken from
  * the first step.  Registry name: "dolly-zoom-rig".
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgDollyZoomRig, lrg_dolly_zoom_rig, LRG, DOLLY_ZOOM_RIG, LrgCameraRig)
@@ -214,6 +240,8 @@ G_DECLARE_FINAL_TYPE (LrgDollyZoomRig, lrg_dolly_zoom_rig, LRG, DOLLY_ZOOM_RIG, 
  * lrg_dolly_zoom_rig_new:
  *
  * Returns: (transfer full): a rig that holds the size of the world's origin
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgDollyZoomRig * lrg_dolly_zoom_rig_new (void);
@@ -233,6 +261,8 @@ LrgDollyZoomRig * lrg_dolly_zoom_rig_new (void);
  * second with #LrgHandheldRig:roughness (0 .. 1) of finer tremor on top.
  * The same #LrgHandheldRig:seed shakes the same way.  Registry name:
  * "handheld-rig".
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgHandheldRig, lrg_handheld_rig, LRG, HANDHELD_RIG, LrgCameraRig)
@@ -243,6 +273,8 @@ G_DECLARE_FINAL_TYPE (LrgHandheldRig, lrg_handheld_rig, LRG, HANDHELD_RIG, LrgCa
  *
  * Returns: (transfer full): a gentle shake (0.02 units, 0.6 degrees, 0.7
  *   wobbles per second)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgHandheldRig * lrg_handheld_rig_new (guint seed);

@@ -1036,7 +1036,7 @@ nodes:
     guid: a5000000-0000-4000-8000-000000000151
     transform: {location: [3.42, 0.02, 6], rotation: [0, -1.5708, 0]}
     components:
-      - {type: person3d, props: {person: showcase/shooter.person.yaml, look-weight: 0}}
+      - {type: person3d, props: {person-path: showcase/shooter.person.yaml, look-weight: 0}}
   - name: Gun
     guid: a5000000-0000-4000-8000-000000000154
     transform: {location: [3.42, 1.5, 6.65], rotation: [0, 3.1416, 0]}
@@ -1057,7 +1057,7 @@ nodes:
     guid: a5000000-0000-4000-8000-000000000155
     transform: {location: [12.95, 0.02, 4.75], rotation: [0, 2.6, 0]}
     components:
-      - {type: person3d, props: {person: ../photoreal-game/people/alex.person.yaml, look-at: Startled, look-weight: 0.6}}
+      - {type: person3d, props: {person-path: ../photoreal-game/people/alex.person.yaml, look-at: Startled, look-weight: 0.6}}
   - name: Startled
     guid: a5000000-0000-4000-8000-000000000156
     transform: {location: [9, 1.5, 4.9]}

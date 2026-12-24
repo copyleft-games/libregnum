@@ -88,6 +88,20 @@ exists (Fixture     *f,
 	return g_file_test (path, G_FILE_TEST_IS_REGULAR);
 }
 
+static gchar *
+checksum (Fixture     *f,
+          const gchar *name)
+{
+	g_autofree gchar  *path = in_dir (f, name);
+	g_autofree gchar  *data = NULL;
+	g_autoptr(GError)  error = NULL;
+	gsize              size = 0;
+
+	g_file_get_contents (path, &data, &size, &error);
+	g_assert_no_error (error);
+	return g_compute_checksum_for_data (G_CHECKSUM_SHA256, (const guchar *) data, size);
+}
+
 /* The whole response of a request; quotes in PARAMS are ' for legibility. */
 static JsonNode *
 request (Fixture     *f,
@@ -499,13 +513,40 @@ test_pixel_files (Fixture       *f,
 	g_assert_no_error (error);
 	g_assert_cmpuint (lrg_sprite_sheet_get_frame_count (sprites), ==, 2);
 	g_assert_true (exists (f, "sheet.png"));
-	/* its own picture is never overwritten by a sheet */
+	/* its own picture is never overwritten by a sheet, which finds another
+	 * name and keeps it */
 	g_assert_true (lrg_editor_pixel_document_export (doc, png, 1, &error));
 	g_clear_object (&again);
 	again = lrg_editor_pixel_document_new_from_file (png, &error);
-	g_assert_false (lrg_editor_pixel_document_export (again, sheet, 1, &error));
-	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS);
-	g_clear_error (&error);
+	{
+		g_autofree gchar *before = checksum (f, "a.png");
+		g_autofree gchar *after = NULL;
+
+		g_assert_true (lrg_editor_pixel_document_export (again, sheet, 1, &error));
+		g_assert_no_error (error);
+		g_assert_true (lrg_editor_pixel_document_export (again, sheet, 1, &error));
+		g_assert_no_error (error);
+		after = checksum (f, "a.png");
+		g_assert_cmpstr (after, ==, before);
+		g_assert_true (exists (f, "a-sheet.png"));
+
+		/* it tells the name, and keeps clear of a source the caller names */
+		{
+			g_autofree gchar *source = in_dir (f, "b.png");
+			g_autofree gchar *second = in_dir (f, "b.rsprite");
+			g_autofree gchar *want = in_dir (f, "b-sheet.png");
+			g_autofree gchar *image = NULL;
+
+			g_assert_true (lrg_editor_pixel_document_export (again, source, 1, &error));
+			g_assert_true (lrg_editor_pixel_document_export_sheet (again, second, source, &image, &error));
+			g_assert_no_error (error);
+			g_assert_cmpstr (image, ==, want);
+			g_assert_false (lrg_editor_pixel_document_export_sheet (again, source, NULL, NULL, &error));
+			g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED);
+			g_clear_error (&error);
+		}
+		g_assert_false (exists (f, "a-sheet-2.png"));
+	}
 
 	write_file (f, "bad.aseprite", "not a picture");
 	g_free (ase);
@@ -722,6 +763,31 @@ test_ipc_pixel_import (Fixture       *f,
 	g_assert_cmpstr (row_of (o, 2), ==, "...aaa..");
 	refused (f, "pixel.convert", "{'path':'sheet.png','output':'x.aseprite','frame_size':[64,64]}", "failed", "frames");
 
+	/* the sheet of a picture does not replace the picture, however often it is
+	 * made and whatever lies beside it */
+	{
+		g_autofree gchar *before = checksum (f, "sheet.png");
+
+		for (i = 0; i < 3; i++)
+		{
+			g_autofree gchar *after = NULL;
+			g_autofree gchar *image = NULL;
+
+			g_clear_pointer (&o, json_object_unref);
+			o = call (f, "pixel.convert", "{'path':'sheet.png','output':'sheet.rsprite','frame_size':[8,8]}");
+			image = g_path_get_basename (json_object_get_string_member (o, "image"));
+			g_assert_cmpstr (image, ==, "sheet-sheet.png");
+			after = checksum (f, "sheet.png");
+			g_assert_cmpstr (after, ==, before);
+		}
+		g_assert_false (exists (f, "sheet-sheet-2.png"));
+		g_clear_pointer (&o, json_object_unref);
+		write_file (f, "walk.png", "somebody's");
+		o = call (f, "pixel.convert", "{'path':'walk.aseprite','output':'walk.rsprite'}");
+		g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "image"), "walk-sheet.png"));
+		g_assert_true (exists (f, "walk-sheet.png"));
+	}
+
 	{
 		GrlRectangle r = { 4.0f, 3.0f, 8.0f, 9.0f };
 		GrlRectangle eye = { 6.0f, 5.0f, 2.0f, 2.0f };
@@ -929,6 +995,7 @@ test_ipc_sprite (Fixture       *f,
 	g_autoptr(LrgSpriteSheet) sheet = NULL;
 	g_autofree gchar         *path = in_dir (f, "sprites/egg.rsprite");
 	g_autoptr(GError)         error = NULL;
+	guint                     i;
 
 	write_file (f, "egg.yaml", egg);
 	o = run (f, "mesh.build", "{'path':'egg.yaml','output':'egg.glb','resolution':24}");
@@ -941,6 +1008,24 @@ test_ipc_sprite (Fixture       *f,
 	sheet = lrg_sprite_sheet_new_from_rsprite_file (path, &error);
 	g_assert_no_error (error);
 	g_assert_cmpuint (lrg_sprite_sheet_get_frame_count (sheet), ==, 4);
+	/* the reply names the files; a picture that was there is left alone */
+	g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "image"), "sprites/egg.png"));
+	g_assert_false (json_object_has_member (o, "warnings"));
+	write_file (f, "sprites/own.png", "somebody's");
+	for (i = 0; i < 2; i++)
+	{
+		g_autofree gchar *own = in_dir (f, "sprites/own.png");
+		g_autofree gchar *text = NULL;
+
+		g_clear_pointer (&o, json_object_unref);
+		o = run (f, "sprite.bake", "{'path':'egg.glb','output':'sprites/own.rsprite','frame_width':24,"
+		                           "'frame_height':24,'directions':1,'normal_map':true}");
+		g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "image"), "sprites/own-sheet.png"));
+		g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "normal_image"), "own-sheet-normal.png"));
+		g_assert_true (exists (f, "sprites/own-sheet-normal.png"));
+		g_assert_true (g_file_get_contents (own, &text, NULL, NULL));
+		g_assert_cmpstr (text, ==, "somebody's");
+	}
 	refused (f, "sprite.bake", "{'path':'egg.glb','output':'x.rsprite','frame_width':99999}", "invalid-params", "frame_width");
 	refused (f, "sprite.bake", "{'path':'egg.glb','output':'x.rsprite','view':'under'}", "invalid-params", "isometric");
 	refused (f, "sprite.bake", "{'path':'egg.glb','output':'x.rsprite','clips':[{'frames':3}]}", "invalid-params", "name");
@@ -1266,6 +1351,206 @@ test_ipc_mesh_dress (Fixture       *f,
 	}
 }
 
+/* A box of one colour whose material has no name. */
+static void
+write_box (Fixture     *f,
+           const gchar *name,
+           gfloat       red,
+           gfloat       blue)
+{
+	g_autofree gchar         *path = in_dir (f, name);
+	g_autoptr(LrgGltfWriter)  writer = lrg_gltf_writer_new ();
+	g_autoptr(LrgMeshProfile) square = lrg_mesh_profile_new_rectangle (1.0f, 1.0f, 0.0f, 1);
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new_extrude (square, 1.0f, 0.0f, 1, NULL);
+	g_autoptr(LrgMaterial)    material = lrg_material_new ();
+	g_autoptr(GError)         error = NULL;
+
+	lrg_mesh_data_clear_submeshes (mesh);
+	lrg_material_set_base_color (material, red, 0.0f, blue, 1.0f);
+	lrg_gltf_writer_set_material (writer, lrg_gltf_writer_add_mesh (writer, "box", mesh, NULL), 0, material);
+	g_assert_true (lrg_gltf_writer_save (writer, path, &error));
+	g_assert_no_error (error);
+}
+
+/* Each half keeps its material, also when neither has a name. */
+static void
+test_ipc_boolean_materials (Fixture       *f,
+                            gconstpointer  data)
+{
+	static const gchar *const ways[] = { "true", "false" };
+	guint                     w;
+
+	write_box (f, "red.glb", 1.0f, 0.0f);
+	write_box (f, "blue.glb", 0.0f, 1.0f);
+	for (w = 0; w < G_N_ELEMENTS (ways); w++)
+	{
+		g_autofree gchar           *params = g_strdup_printf ("{'path':'red.glb','with':'blue.glb','exact':%s,"
+		                                                      "'location':[0.5,0,0],'output':'both.glb'}", ways[w]);
+		g_autoptr(JsonObject)       r = run (f, "mesh.boolean", params);
+		g_autofree gchar           *path = in_dir (f, "both.glb");
+		g_autoptr(LrgGltfGeometry)  geo = lrg_gltf_geometry_new_from_file (path, NULL);
+		g_autoptr(LrgMeshData)      mesh = NULL;
+		gboolean                    seen[2] = { FALSE, FALSE };
+		guint                       i;
+
+		g_assert_nonnull (geo);
+		mesh = lrg_mesh_data_new_from_gltf_geometry (geo, NULL);
+		g_assert_nonnull (mesh);
+		g_assert_cmpuint (lrg_mesh_data_get_n_submeshes (mesh), ==, 2);
+		for (i = 0; i < 2; i++)
+		{
+			guint  slot = 0;
+			gfloat c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+			lrg_mesh_data_get_submesh (mesh, i, NULL, &slot, NULL, NULL);
+			g_assert_true (lrg_gltf_geometry_get_material_color (geo, (gint) slot, c));
+			seen[c[0] > 0.5f ? 0 : 1] = TRUE;
+		}
+		g_assert_true (seen[0] && seen[1]);
+	}
+}
+
+/* Sizes nothing can be made of are refused with a reason. */
+static void
+test_ipc_profile_empty (Fixture       *f,
+                        gconstpointer  data)
+{
+	refused (f, "mesh.profile", "{'kind':'extrude','outline':'circle','radius':0,'output':'x.glb'}", "invalid-params",
+	         "radius");
+	refused (f, "mesh.profile", "{'kind':'extrude','outline':'polygon','radius':0,'output':'x.glb'}", "invalid-params",
+	         "radius");
+	refused (f, "mesh.profile", "{'kind':'extrude','outline':'rectangle','size':[1,0],'output':'x.glb'}",
+	         "invalid-params", "size");
+	does (f, "mesh.profile", "{'kind':'extrude','outline':'rectangle','radius':0,'output':'x.glb'}");
+}
+
+/* ==========================================================================
+ * What lrgeditorctl mcp tells of the methods
+ * ========================================================================== */
+
+/* Adds the names of the parameters @function of a source file reads, itself
+ * or in functions of the same file. */
+static void
+add_params (const gchar *source,
+            const gchar *function,
+            GHashTable  *seen,
+            GHashTable  *names)
+{
+	static const gchar *const  read = "\\b(?:sp|json_object|read|get)_\\w+\\s*\\((?:server, )?(?:params|op|own),\\s*\"(\\w+)\"";
+	g_autofree gchar          *pattern = NULL;
+	g_autoptr(GRegex)          regex = NULL;
+	g_autoptr(GMatchInfo)      found = NULL;
+	g_autofree gchar          *body = NULL;
+	guint                      pass;
+
+	if (!g_hash_table_add (seen, g_strdup (function)))
+		return;
+	pattern = g_strdup_printf ("^%s \\([^{};]*\\)\\s*\\{\\n(.*?)^\\}", function);
+	regex = g_regex_new (pattern, G_REGEX_MULTILINE | G_REGEX_DOTALL, 0, NULL);
+	g_assert_nonnull (regex);
+	if (!g_regex_match (regex, source, 0, &found))
+		return;
+	body = g_match_info_fetch (found, 1);
+	for (pass = 0; pass < 2; pass++)
+	{
+		g_autoptr(GRegex)     inner = g_regex_new (pass == 0 ? read : "\\b(\\w+) \\(", 0, 0, NULL);
+		g_autoptr(GMatchInfo) each = NULL;
+
+		g_assert_nonnull (inner);
+		for (g_regex_match (inner, body, 0, &each); g_match_info_matches (each); g_match_info_next (each, NULL))
+		{
+			g_autofree gchar *word = g_match_info_fetch (each, 1);
+
+			if (pass == 0)
+				g_hash_table_add (names, g_steal_pointer (&word));
+			else
+				add_params (source, word, seen, names);
+		}
+	}
+}
+
+/* The tools of the MCP bridge know every parameter the methods read.  Both
+ * are tables written by hand, so this reads the sources. */
+static void
+test_mcp_schemas (void)
+{
+	static const gchar *const files[] = { "editor/lrg-editor-server-studio.c", "editor/lrg-editor-server-sculpt.c",
+		"editor/lrg-editor-server-render.c", "editor/lrg-editor-server-pixel.c",
+		"editor/ui/lrg-editor-render-panel.c", "editor/ui/lrg-editor-sculpt-panel.c",
+		"editor/ui/data/lrg-editor-pixel-editor.c" };
+	/* read by a function that serves both, or in the list "strokes" */
+	static const gchar *const stroke = " alpha brush by points preset view ";
+	static const gchar *const still = " fps from lens_samples letterbox look motion_samples path_traced post resume "
+		"safe_areas sequence supersampling to ";
+	static const gchar *const film = " camera denoise exposure f_number focus_distance fov max_bounces ortho_height "
+		"position samples seed target time_limit tonemap transparent up ";
+	g_autofree gchar         *tools_path = g_test_build_filename (G_TEST_DIST, "..", "src", "editorctl",
+	                                                              "lrgeditorctl-mcp.c", NULL);
+	g_autofree gchar         *tools = NULL;
+	guint                     n_methods = 0;
+	guint                     n_missing = 0;
+	guint                     i;
+
+	if (!g_file_get_contents (tools_path, &tools, NULL, NULL))
+	{
+		g_test_skip ("The sources are not here");
+		return;
+	}
+	for (i = 0; i < G_N_ELEMENTS (files); i++)
+	{
+		g_autofree gchar      *path = g_test_build_filename (G_TEST_DIST, "..", "src", files[i], NULL);
+		g_autofree gchar      *source = NULL;
+		g_autoptr(GRegex)      entry = g_regex_new ("\"([\\w]+\\.[\\w]+)\", (m_\\w+)", 0, 0, NULL);
+		g_autoptr(GMatchInfo)  each = NULL;
+
+		g_assert_true (g_file_get_contents (path, &source, NULL, NULL));
+		for (g_regex_match (entry, source, 0, &each); g_match_info_matches (each); g_match_info_next (each, NULL))
+		{
+			g_autofree gchar      *method = g_match_info_fetch (each, 1);
+			g_autofree gchar      *function = g_match_info_fetch (each, 2);
+			g_autofree gchar      *head = g_strdup_printf ("\"%s\", TOOL_PASS", method);
+			g_autoptr(GHashTable)  seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+			g_autoptr(GHashTable)  names = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+			const gchar           *tool = strstr (tools, head);
+			const gchar           *end = tool != NULL ? strstr (tool, "\n\t{ \"") : NULL;
+			g_autofree gchar      *text = NULL;
+			const gchar           *skip = "";
+			GHashTableIter         iter;
+			gpointer               name;
+
+			n_methods++;
+			if (tool == NULL)
+			{
+				g_test_message ("%s has no tool", method);
+				n_missing++;
+				continue;
+			}
+			text = end != NULL ? g_strndup (tool, (gsize) (end - tool)) : g_strdup (tool);
+			if (strcmp (method, "mesh.sculpt") == 0 || strcmp (method, "mesh.paint") == 0)
+				skip = stroke;
+			else if (strcmp (method, "render.still") == 0)
+				skip = still;
+			else if (strcmp (method, "render.sequence") == 0)
+				skip = film;
+			add_params (source, function, seen, names);
+			g_hash_table_iter_init (&iter, names);
+			while (g_hash_table_iter_next (&iter, &name, NULL))
+			{
+				g_autofree gchar *known = g_strdup_printf ("\\\"%s\\\":{", (const gchar *) name);
+				g_autofree gchar *word = g_strdup_printf (" %s ", (const gchar *) name);
+
+				if (strstr (text, known) == NULL && strstr (skip, word) == NULL)
+				{
+					g_test_message ("%s: the tool lacks %s", method, (const gchar *) name);
+					n_missing++;
+				}
+			}
+		}
+	}
+	g_assert_cmpuint (n_methods, >, 50);
+	g_assert_cmpuint (n_missing, ==, 0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1281,6 +1566,9 @@ main (int   argc,
 	g_test_add ("/editor-studio/ipc-pixel-import", Fixture, NULL, set_up, test_ipc_pixel_import, tear_down);
 	g_test_add ("/editor-studio/ipc-mesh", Fixture, NULL, set_up, test_ipc_mesh, tear_down);
 	g_test_add ("/editor-studio/ipc-mesh-work", Fixture, NULL, set_up, test_ipc_mesh_work, tear_down);
+	g_test_add ("/editor-studio/ipc-boolean-materials", Fixture, NULL, set_up, test_ipc_boolean_materials, tear_down);
+	g_test_add ("/editor-studio/ipc-profile-empty", Fixture, NULL, set_up, test_ipc_profile_empty, tear_down);
+	g_test_add_func ("/editor-studio/mcp-schemas", test_mcp_schemas);
 	g_test_add ("/editor-studio/ipc-mesh-dress", Fixture, NULL, set_up, test_ipc_mesh_dress, tear_down);
 	g_test_add ("/editor-studio/ipc-groom", Fixture, NULL, set_up, test_ipc_groom, tear_down);
 	g_test_add ("/editor-studio/ipc-texture", Fixture, NULL, set_up, test_ipc_texture, tear_down);

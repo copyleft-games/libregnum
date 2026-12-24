@@ -177,6 +177,7 @@ typedef struct
     gint64            seed;          /* -1 when the model takes none */
     GBytes           *data;          /* the image, or */
     gchar            *url;           /* where it is */
+    gchar            *base_url;      /* of the server that was asked, or NULL */
 } Job;
 
 static void
@@ -191,6 +192,7 @@ job_free (gpointer data)
     g_free (job->model);
     g_clear_pointer (&job->data, g_bytes_unref);
     g_free (job->url);
+    g_free (job->base_url);
     g_free (job);
 }
 
@@ -243,6 +245,49 @@ apply_size (Job                    *job,
     }
 }
 
+/* The address the client asks its model at, or NULL. */
+static gchar *
+client_base_url (GObject *client)
+{
+    GParamSpec *pspec = g_object_class_find_property (G_OBJECT_GET_CLASS (client), "base-url");
+    gchar      *url = NULL;
+
+    if (pspec != NULL && G_IS_PARAM_SPEC_STRING (pspec))
+        g_object_get (client, "base-url", &url, NULL);
+    else if (AI_IS_CLIENT (client) && AI_IS_PROVIDER (client))
+        url = g_strdup (ai_config_get_base_url (ai_client_get_config (AI_CLIENT (client)),
+                                                ai_provider_get_provider_type (AI_PROVIDER (client))));
+    return url;
+}
+
+/* A model may answer with the address of the image.  It is text from outside:
+ * it leads to the server that was asked, or to one of the public internet over
+ * https, never into the local network. */
+static gboolean
+check_download (LrgAiAssetGenerator  *self,
+                const gchar          *url,
+                const gchar          *base_url,
+                GCancellable         *cancellable,
+                GError              **error)
+{
+    g_autoptr(GUri) uri = _lrg_asset_http_parse_url (url, error);
+    g_autoptr(GUri) base = base_url != NULL ? _lrg_asset_http_parse_url (base_url, NULL) : NULL;
+
+    if (uri == NULL)
+    {
+        g_prefix_error (error, "%s: the address of the image: ", self->name);
+        return FALSE;
+    }
+    if (base != NULL && _lrg_asset_http_same_origin (uri, base))
+        return TRUE;
+    if (strcmp (g_uri_get_scheme (uri), "https") == 0 && _lrg_asset_http_is_public (uri, cancellable))
+        return TRUE;
+    g_set_error (error, LRG_ASSET_GENERATION_ERROR, LRG_ASSET_GENERATION_ERROR_NETWORK,
+                 "%s: the image is on %s, which is neither the provider's own server nor a public https one",
+                 self->name, g_uri_get_host (uri));
+    return FALSE;
+}
+
 /* the second half, on a worker thread */
 static void
 finish_job (GTask        *task,
@@ -261,6 +306,11 @@ finish_job (GTask        *task,
         LrgAssetHttpExchange exchange = { "GET", NULL, NULL, NULL, NULL, 0, DOWNLOAD_TIMEOUT, 0 };
         guint                status = 0;
 
+        if (!check_download (self, job->url, job->base_url, cancellable, &error))
+        {
+            g_task_return_error (task, error);
+            return;
+        }
         report (job, 0.8, "downloading");
         exchange.url = job->url;
         exchange.max_bytes = (gsize) limits->max_bytes;
@@ -322,7 +372,10 @@ image_made (GObject      *source,
     }
     image = ai_image_response_get_image (response, 0);
     if (ai_generated_image_is_url (image))
+    {
         job->url = g_strdup (ai_generated_image_get_url (image));
+        job->base_url = client_base_url (self->client);
+    }
     else
         job->data = ai_generated_image_get_bytes (image, &error);
     if (job->url == NULL && job->data == NULL)

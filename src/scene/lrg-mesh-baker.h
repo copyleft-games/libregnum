@@ -44,6 +44,8 @@ G_BEGIN_DECLS
  *   above
  *
  * What #LrgMeshBaker can bake.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -75,6 +77,8 @@ G_DECLARE_FINAL_TYPE (LrgMeshBaker, lrg_mesh_baker, LRG, MESH_BAKER, GObject)
  *
  * Returns: (transfer full) (nullable): the baker, or %NULL when a mesh has
  *   no triangles or is not sound, or @low has no uvs
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshBaker * lrg_mesh_baker_new (const LrgMeshData  *low,
@@ -88,6 +92,8 @@ LrgMeshBaker * lrg_mesh_baker_new (const LrgMeshData  *low,
  * @height: height of the textures
  *
  * Sets the size of the textures.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_size (LrgMeshBaker *self,
@@ -101,6 +107,8 @@ void lrg_mesh_baker_set_size (LrgMeshBaker *self,
  * @height: (out) (optional): height of the textures
  *
  * Gets the size of the textures.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_get_size (LrgMeshBaker *self,
@@ -115,6 +123,8 @@ void lrg_mesh_baker_get_size (LrgMeshBaker *self,
  * Smooths the textures by baking them larger and averaging.  Width x
  * height x factor x factor may be at most 16384 x 16384.  A bake needs
  * about 65 bytes for each of these points: 1 GiB for 4096 x 4096.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_supersampling (LrgMeshBaker *self,
@@ -125,6 +135,8 @@ void lrg_mesh_baker_set_supersampling (LrgMeshBaker *self,
  * @self: an #LrgMeshBaker
  *
  * Returns: points per texel along each side
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_baker_get_supersampling (LrgMeshBaker *self);
@@ -135,6 +147,8 @@ guint lrg_mesh_baker_get_supersampling (LrgMeshBaker *self);
  * @padding: texels to fill around each chart (default 8)
  *
  * Sets how far the edge of a chart is repeated outward.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_padding (LrgMeshBaker *self,
@@ -145,6 +159,8 @@ void lrg_mesh_baker_set_padding (LrgMeshBaker *self,
  * @self: an #LrgMeshBaker
  *
  * Returns: texels filled around each chart
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_baker_get_padding (LrgMeshBaker *self);
@@ -157,6 +173,8 @@ guint lrg_mesh_baker_get_padding (LrgMeshBaker *self);
  *
  * Sets the reach of the rays.  Too short leaves holes
  * (lrg_mesh_baker_get_miss_ratio()), too long picks up other parts.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_ray_distance (LrgMeshBaker *self,
@@ -167,6 +185,8 @@ void lrg_mesh_baker_set_ray_distance (LrgMeshBaker *self,
  * @self: an #LrgMeshBaker
  *
  * Returns: the distance in use (never 0)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_mesh_baker_get_ray_distance (LrgMeshBaker *self);
@@ -182,6 +202,8 @@ gfloat lrg_mesh_baker_get_ray_distance (LrgMeshBaker *self);
  * Turn it on for maps the engine's own lit shader shows
  * (%LRG_MATERIAL_SLOT_NORMAL): it derives the second tangent along
  * increasing v, so it reads green as down.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_flip_green (LrgMeshBaker *self,
@@ -192,6 +214,8 @@ void lrg_mesh_baker_set_flip_green (LrgMeshBaker *self,
  * @self: an #LrgMeshBaker
  *
  * Returns: whether green points to the bottom of the image
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_baker_get_flip_green (LrgMeshBaker *self);
@@ -204,6 +228,8 @@ gboolean lrg_mesh_baker_get_flip_green (LrgMeshBaker *self);
  *   default)
  *
  * Sets how ambient occlusion is measured.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_occlusion (LrgMeshBaker *self,
@@ -218,6 +244,8 @@ void lrg_mesh_baker_set_occlusion (LrgMeshBaker *self,
  *   default)
  *
  * Sets the contrast of curvature maps.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_curvature_radius (LrgMeshBaker *self,
@@ -229,6 +257,8 @@ void lrg_mesh_baker_set_curvature_radius (LrgMeshBaker *self,
  * @n_threads: threads to use, 0 for one per processor (the default)
  *
  * Limits how many processors a bake uses.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_n_threads (LrgMeshBaker *self,
@@ -245,6 +275,8 @@ void lrg_mesh_baker_set_n_threads (LrgMeshBaker *self,
  *
  * Sets the material colour of a slot for %LRG_MESH_BAKE_COLOR (white by
  * default).
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_slot_color (LrgMeshBaker *self,
@@ -261,6 +293,8 @@ void lrg_mesh_baker_set_slot_color (LrgMeshBaker *self,
  * @image: (nullable): the texture of the slot (copied), or %NULL
  *
  * Sets the texture of a slot for %LRG_MESH_BAKE_COLOR.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_slot_image (LrgMeshBaker *self,
@@ -285,6 +319,8 @@ void lrg_mesh_baker_set_slot_image (LrgMeshBaker *self,
  * lrg_mesh_data_compute_tangents().
  *
  * Returns: (transfer full) (nullable): the texture (RGBA8)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_mesh_baker_bake (LrgMeshBaker    *self,
@@ -298,6 +334,8 @@ GrlImage * lrg_mesh_baker_bake (LrgMeshBaker    *self,
  * Returns: the part of the points of the last bake, 0 .. 1, for which no
  *   high surface was in reach; they are neutral, as the low mesh is
  *   (for %LRG_MESH_BAKE_COLOR: transparent)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_mesh_baker_get_miss_ratio (LrgMeshBaker *self);

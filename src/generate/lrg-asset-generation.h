@@ -31,6 +31,8 @@ G_BEGIN_DECLS
  * @LRG_ASSET_KIND_MODEL: a 3D model (binary glTF)
  *
  * What an #LrgAssetRequest asks for.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -50,6 +52,8 @@ GType lrg_asset_kind_get_type (void) G_GNUC_CONST;
  *
  * Error domain of asset generation. A cancelled operation fails with
  * %G_IO_ERROR_CANCELLED instead.
+ *
+ * Since: 0.34
  */
 #define LRG_ASSET_GENERATION_ERROR (lrg_asset_generation_error_quark ())
 
@@ -75,6 +79,8 @@ GQuark lrg_asset_generation_error_quark (void);
  * @LRG_ASSET_GENERATION_ERROR_IO: a file could not be read or written
  *
  * Error codes of %LRG_ASSET_GENERATION_ERROR.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -104,6 +110,8 @@ GType lrg_asset_generation_error_get_type (void) G_GNUC_CONST;
  * nothing usable gives "asset".
  *
  * Returns: (transfer full): the name, never empty
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar *
@@ -125,6 +133,8 @@ G_DECLARE_FINAL_TYPE (LrgAssetProgress, lrg_asset_progress, LRG, ASSET_PROGRESS,
  * whatever thread reports.
  *
  * Returns: (transfer full): a new #LrgAssetProgress at 0
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetProgress *
@@ -140,6 +150,8 @@ lrg_asset_progress_new (void);
  *
  * Reports progress; for generators. Safe on any thread. Reports that
  * arrive faster than the main context runs are merged into one signal.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -152,6 +164,8 @@ lrg_asset_progress_report (LrgAssetProgress *self,
  * @self: an #LrgAssetProgress
  *
  * Returns: the part that is done, 0 .. 1. Safe on any thread
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble
@@ -163,6 +177,8 @@ lrg_asset_progress_get_fraction (LrgAssetProgress *self);
  *
  * Returns: (transfer full) (nullable): what is being done, %NULL before the
  *   first report. Safe on any thread
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar *

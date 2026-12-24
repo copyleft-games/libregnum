@@ -54,6 +54,8 @@ G_BEGIN_DECLS
  * LRG_PATH_TRACER_INVALID_ID:
  *
  * Returned instead of a mesh or instance number on failure.
+ *
+ * Since: 0.34
  */
 #define LRG_PATH_TRACER_INVALID_ID (G_MAXUINT)
 
@@ -69,6 +71,8 @@ G_BEGIN_DECLS
  *   the view axis in every channel; 0 where there is none
  *
  * The pictures a render leaves behind.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -116,6 +120,8 @@ GType lrg_path_tracer_denoiser_get_type (void) G_GNUC_CONST;
  * @LRG_PATH_TRACER_VISIBLE_ALL: everywhere (the default)
  *
  * Which rays meet an instance.
+ *
+ * Since: 0.34
  */
 typedef enum /*< flags >*/
 {
@@ -138,6 +144,8 @@ GType lrg_path_tracer_visibility_get_type (void) G_GNUC_CONST;
  * @LRG_PATH_TRACER_AREA_SPHERE: an ellipsoid shining outward
  *
  * The shape of an area light in its own space.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -166,6 +174,8 @@ G_DECLARE_FINAL_TYPE (LrgPathTracerSettings, lrg_path_tracer_settings, LRG, PATH
  * denoised).  All values are properties.
  *
  * Returns: (transfer full): a new #LrgPathTracerSettings
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPathTracerSettings * lrg_path_tracer_settings_new (void);
@@ -175,6 +185,8 @@ LrgPathTracerSettings * lrg_path_tracer_settings_new (void);
  * @self: an #LrgPathTracerSettings
  *
  * Returns: (transfer full): new settings with the same values
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPathTracerSettings * lrg_path_tracer_settings_copy (LrgPathTracerSettings *self);
@@ -186,6 +198,8 @@ LrgPathTracerSettings * lrg_path_tracer_settings_copy (LrgPathTracerSettings *se
  * @height: picture height in pixels
  *
  * Sets #LrgPathTracerSettings:width and #LrgPathTracerSettings:height.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_settings_set_size (LrgPathTracerSettings *self,
@@ -208,6 +222,8 @@ G_DECLARE_FINAL_TYPE (LrgPathTracer, lrg_path_tracer, LRG, PATH_TRACER, GObject)
  * sky.
  *
  * Returns: (transfer full): a new #LrgPathTracer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPathTracer * lrg_path_tracer_new (void);
@@ -217,6 +233,8 @@ LrgPathTracer * lrg_path_tracer_new (void);
  * @self: an #LrgPathTracer
  *
  * Returns: (transfer none): the settings the next render uses
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPathTracerSettings * lrg_path_tracer_get_settings (LrgPathTracer *self);
@@ -227,6 +245,8 @@ LrgPathTracerSettings * lrg_path_tracer_get_settings (LrgPathTracer *self);
  * @settings: (nullable): the settings, %NULL for the defaults
  *
  * Replaces the settings object.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_settings (LrgPathTracer         *self,
@@ -238,6 +258,8 @@ void lrg_path_tracer_set_settings (LrgPathTracer         *self,
  *
  * Removes meshes, instances, lights, environment and water.  The camera,
  * the lens, the settings and the last picture stay.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_clear (LrgPathTracer *self);
@@ -252,6 +274,8 @@ void lrg_path_tracer_clear (LrgPathTracer *self);
  * @end: (nullable): the camera at the end of the frame, for motion blur
  *
  * Takes over the current pose of @camera.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_camera (LrgPathTracer *self,
@@ -266,6 +290,8 @@ void lrg_path_tracer_set_camera (LrgPathTracer *self,
  *
  * lrg_path_tracer_set_camera() from an #LrgWorld3DView.  The cull mask
  * selects the render layers that are drawn.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_view (LrgPathTracer        *self,
@@ -289,6 +315,8 @@ void lrg_path_tracer_set_view (LrgPathTracer        *self,
  * Sets the lens.  The focal length follows from the field of view and the
  * sensor; the aperture is the focal length divided by @f_number.  An
  * orthographic camera has no lens blur.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_lens (LrgPathTracer *self,
@@ -304,6 +332,8 @@ void lrg_path_tracer_set_lens (LrgPathTracer *self,
  *
  * Returns: the aperture radius in world units with the current camera; 0
  *   for a pinhole
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_path_tracer_get_lens_radius (LrgPathTracer *self);
@@ -316,6 +346,8 @@ gfloat lrg_path_tracer_get_lens_radius (LrgPathTracer *self);
  *
  * Start and end transforms are the moments 0 and 1.  The default 0 .. 0.5
  * is the classic 180 degree shutter; equal values freeze the motion.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_shutter (LrgPathTracer *self,
@@ -333,6 +365,8 @@ void lrg_path_tracer_set_shutter (LrgPathTracer *self,
  * anamorphic lens) and lrg_path_tracer_set_shutter().  A pinhole is sharp
  * and a closed shutter freezes motion.  The exposure is not the tracer's:
  * give #LrgCameraShot.exposure to lrg_path_tracer_to_image().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_shot (LrgPathTracer       *self,
@@ -351,6 +385,8 @@ void lrg_path_tracer_set_shot (LrgPathTracer       *self,
  *
  * Returns: the mesh number, or %LRG_PATH_TRACER_INVALID_ID for an empty or
  *   broken mesh
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_add_mesh (LrgPathTracer     *self,
@@ -365,6 +401,8 @@ guint lrg_path_tracer_add_mesh (LrgPathTracer     *self,
  *
  * Sets the material of one slot for every instance of the mesh that has no
  * material of its own.  A slot without one uses slot 0's.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_mesh_material (LrgPathTracer *self,
@@ -387,6 +425,8 @@ void lrg_path_tracer_set_mesh_material (LrgPathTracer *self,
  *
  * Returns: the instance number, or %LRG_PATH_TRACER_INVALID_ID for an
  *   unknown mesh or a transform that cannot be inverted
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_add_instance (LrgPathTracer *self,
@@ -410,6 +450,8 @@ guint lrg_path_tracer_add_instance (LrgPathTracer *self,
  * cannot be inverted are skipped.
  *
  * Returns: the number of instances added
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_add_instances (LrgPathTracer *self,
@@ -436,6 +478,8 @@ guint lrg_path_tracer_add_instances (LrgPathTracer *self,
  * returned before the call.  An empty prototype gets no number.
  *
  * Returns: the number of instances added
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_add_instance_set (LrgPathTracer  *self,
@@ -456,6 +500,8 @@ guint lrg_path_tracer_add_instance_set (LrgPathTracer  *self,
  *
  * Returns: %FALSE for an unknown instance or a transform that cannot be
  *   inverted (nothing changes)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_path_tracer_set_instance_matrix (LrgPathTracer *self,
@@ -473,6 +519,8 @@ gboolean lrg_path_tracer_set_instance_matrix (LrgPathTracer *self,
  *
  * Varies one instance without another material.  What the product has
  * above 1 is cut: a surface reflects no more light than it gets.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_instance_color (LrgPathTracer *self,
@@ -488,6 +536,8 @@ void lrg_path_tracer_set_instance_color (LrgPathTracer *self,
  * @visibility: which rays meet it
  *
  * Hides an object from the camera, from shadows or from reflections.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_instance_visibility (LrgPathTracer           *self,
@@ -505,6 +555,8 @@ void lrg_path_tracer_set_instance_visibility (LrgPathTracer           *self,
  * materials load by themselves without a window; this is for images made
  * in code.  A texture that lives only on the GPU is read back, which needs
  * the window that owns it.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_material_image (LrgPathTracer   *self,
@@ -530,6 +582,8 @@ void lrg_path_tracer_set_material_image (LrgPathTracer   *self,
  *
  * Returns: %FALSE for a light that is disabled or black or has a number
  *   that is not finite
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_path_tracer_add_light (LrgPathTracer        *self,
@@ -550,6 +604,8 @@ gboolean lrg_path_tracer_add_light (LrgPathTracer        *self,
  * (lrg_path_tracer_set_instance_visibility()).
  *
  * Returns: the instance number, or %LRG_PATH_TRACER_INVALID_ID
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_add_area_light (LrgPathTracer          *self,
@@ -566,6 +622,8 @@ guint lrg_path_tracer_add_area_light (LrgPathTracer          *self,
  *
  * Lights the scene with an environment and shows it behind.  It is sampled
  * when a render starts.  Its fog takes lrg_path_tracer_set_atmosphere().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_environment (LrgPathTracer  *self,
@@ -618,6 +676,8 @@ void lrg_path_tracer_set_smoke (LrgPathTracer *self,
  * @b: linear blue
  *
  * The even sky used without an environment (default black).
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_sky_color (LrgPathTracer *self,
@@ -631,6 +691,8 @@ void lrg_path_tracer_set_sky_color (LrgPathTracer *self,
  * @water: (nullable): the water, %NULL for none
  *
  * Replaces every body of water by this one.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_water (LrgPathTracer      *self,
@@ -661,6 +723,8 @@ void lrg_path_tracer_add_water (LrgPathTracer      *self,
  * What lrg_world3d_renderer_set_base_dir() is to real-time drawing: where
  * the model files of a level lie.  Components with an asset manager ask it
  * first.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_base_dir (LrgPathTracer *self,
@@ -672,6 +736,8 @@ void lrg_path_tracer_set_base_dir (LrgPathTracer *self,
  *
  * Returns: (transfer none) (nullable) (type filename): the directory
  *   relative asset paths resolve against
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_path_tracer_get_base_dir (LrgPathTracer *self);
@@ -695,6 +761,8 @@ const gchar * lrg_path_tracer_get_base_dir (LrgPathTracer *self);
  * lrg_path_tracer_get_left_out().
  *
  * Returns: the number of instances added
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_add_world (LrgPathTracer *self,
@@ -726,8 +794,9 @@ gchar ** lrg_path_tracer_get_left_out (LrgPathTracer *self);
  * For a game that takes pictures while it runs: read the world once behind
  * a loading screen and every later picture starts quickly.  Files, meshes
  * and terrain chunks that change are read again and replace the old ones;
- * what no scene has shown for 16 scenes is freed.  Off by default; turning
- * it off frees all of it.
+ * what no scene has shown for 16 scenes is freed, and the ground and grass
+ * of a landscape around the camera (over 100 MB) one scene after the camera
+ * went elsewhere.  Off by default; turning it off frees all of it.
  *
  * Since: 0.34
  */
@@ -757,6 +826,8 @@ gboolean lrg_path_tracer_get_keep_assets (LrgPathTracer *self);
  * and water stand still.
  *
  * Returns: the number of instances that moved
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_set_world_end (LrgPathTracer *self,
@@ -769,6 +840,8 @@ guint lrg_path_tracer_set_world_end (LrgPathTracer *self,
  * @self: an #LrgPathTracer
  *
  * Returns: the number of meshes, area lights included
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_get_n_meshes (LrgPathTracer *self);
@@ -778,6 +851,8 @@ guint lrg_path_tracer_get_n_meshes (LrgPathTracer *self);
  * @self: an #LrgPathTracer
  *
  * Returns: the number of instances, area lights included
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_get_n_instances (LrgPathTracer *self);
@@ -788,6 +863,8 @@ guint lrg_path_tracer_get_n_instances (LrgPathTracer *self);
  *
  * Returns: the triangles of all instances (what the scene would hold
  *   without instancing)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint64 lrg_path_tracer_get_n_triangles (LrgPathTracer *self);
@@ -797,6 +874,8 @@ guint64 lrg_path_tracer_get_n_triangles (LrgPathTracer *self);
  * @self: an #LrgPathTracer
  *
  * Returns: the number of directional, point and spot lights
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_get_n_lights (LrgPathTracer *self);
@@ -834,12 +913,15 @@ guint lrg_path_tracer_get_n_decals (LrgPathTracer *self);
  *
  * Renders the picture and returns when it is done.  Emits
  * #LrgPathTracer::progress from this thread.  After cancellation the part
- * that was rendered is kept as the result.
+ * that was rendered is kept as the result, or the picture before when not
+ * every pixel had a sample yet.
  *
  * Returns: %TRUE on success; %FALSE with #G_IO_ERROR_CANCELLED,
  *   #G_IO_ERROR_PENDING (already running), #G_IO_ERROR_INVALID_ARGUMENT
  *   (no camera) or #G_IO_ERROR_FAILED (no memory for a picture this large,
  *   or no threads)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_path_tracer_render (LrgPathTracer  *self,
@@ -858,6 +940,8 @@ gboolean lrg_path_tracer_render (LrgPathTracer  *self,
  * the sky and prepares the water on the calling thread.  Progress and the
  * callback come in the caller's main context; lrg_path_tracer_get_canvas()
  * shows the picture so far during #LrgPathTracer::progress.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_render_async (LrgPathTracer       *self,
@@ -872,6 +956,8 @@ void lrg_path_tracer_render_async (LrgPathTracer       *self,
  * @error: (nullable): return location for error
  *
  * Returns: %TRUE on success, see lrg_path_tracer_render()
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_path_tracer_render_finish (LrgPathTracer  *self,
@@ -967,6 +1053,8 @@ gdouble lrg_path_tracer_get_snapshot_time (LrgPathTracer *self);
  * @self: an #LrgPathTracer
  *
  * Returns: whether a render is under way
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_path_tracer_is_running (LrgPathTracer *self);
@@ -980,6 +1068,8 @@ gboolean lrg_path_tracer_is_running (LrgPathTracer *self);
  * %LRG_PATH_TRACER_OUTPUT_COLOR (the passes so far, not denoised) is new.
  *
  * Returns: (transfer none) (nullable): the canvas, or %NULL before a render
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgHdrCanvas * lrg_path_tracer_get_canvas (LrgPathTracer       *self,
@@ -995,6 +1085,8 @@ LrgHdrCanvas * lrg_path_tracer_get_canvas (LrgPathTracer       *self,
  *
  * Returns: (transfer full) (nullable): an RGBA image, or %NULL before a
  *   render
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_path_tracer_to_image (LrgPathTracer      *self,
@@ -1055,6 +1147,8 @@ GrlImage * lrg_path_tracer_develop (LrgPathTracer *self);
  *
  * Returns: the samples every pixel of the last picture has (fewer than
  *   asked for after a time limit or cancellation)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_get_samples (LrgPathTracer *self);
@@ -1064,6 +1158,8 @@ guint lrg_path_tracer_get_samples (LrgPathTracer *self);
  * @self: an #LrgPathTracer
  *
  * Returns: the seconds the last render took
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_path_tracer_get_render_time (LrgPathTracer *self);

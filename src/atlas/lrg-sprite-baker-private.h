@@ -99,12 +99,18 @@ typedef struct
 	gboolean      unlit;
 	BakerTexture *albedo;         /* owned, nullable */
 	BakerTexture *glow;           /* owned, nullable */
+	gchar        *no_albedo;      /* why a named texture is missing, nullable */
+	gchar        *no_glow;
 } BakerMaterial;
 
 void _lrg_baker_material_init              (BakerMaterial *m);
 void _lrg_baker_material_clear             (gpointer m);
 void _lrg_baker_material_set_from_material (BakerMaterial *m,
                                             LrgMaterial   *material);
+
+/* whether @material reads the file with the canonical @path */
+gboolean _lrg_baker_material_uses_file     (LrgMaterial   *material,
+                                            const gchar   *path);
 
 /* the triangles of one pose */
 typedef struct
@@ -150,6 +156,10 @@ BakerSource *_lrg_baker_source_new_func     (LrgSpriteBakerPoseFunc func,
                                              GDestroyNotify         destroy);
 void         _lrg_baker_source_free         (BakerSource *self);
 GArray      *_lrg_baker_source_get_materials (BakerSource *self);
+
+/* whether the file with the canonical @path is one of the source's pictures */
+gboolean     _lrg_baker_source_uses_file    (BakerSource *self,
+                                             const gchar *path);
 gchar      **_lrg_baker_source_list_clips   (BakerSource *self);
 gboolean     _lrg_baker_source_has_skeleton (BakerSource *self);
 gboolean     _lrg_baker_source_has_func     (BakerSource *self);
@@ -237,12 +247,13 @@ void _lrg_baker_finish        (const BakerCamera *camera,
                                BakerPx           *px,
                                BakerRgba         *out);
 
-/* RGB triplets; @fixed ones are kept as they are */
+/* RGB triplets; @fixed ones are kept as they are.  NULL when cancelled */
 GByteArray *_lrg_baker_extract_palette (const BakerRgba *pixels,
                                         gsize            n_pixels,
                                         guint            n_colors,
                                         const guint8    *fixed,
-                                        guint            n_fixed);
+                                        guint            n_fixed,
+                                        GCancellable    *cancellable);
 void        _lrg_baker_apply_palette   (BakerRgba    *pixels,
                                         gsize         n_pixels,
                                         const guint8 *palette,

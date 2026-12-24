@@ -20,8 +20,7 @@
 #include "lrg-sculpt-core-private.h"
 #include "lrg-sculpt-topology-private.h"
 
-/* one call changes no more edges than this */
-#define MAX_CHANGES (1u << 20)
+#define MAX_CHANGES SC_MAX_CHANGES
 
 /* a joined point with more neighbours than this would make thin triangles */
 #define MAX_VALENCE (16)

@@ -90,7 +90,7 @@ save_character (LrgMeshData       *mesh,
 | Property         | Functions                                                                      | Default | Meaning |
 |------------------+--------------------------------------------------------------------------------+---------+---------|
 | =max-vertices=   | =lrg_gltf_writer_set_max_vertices()=, =lrg_gltf_writer_get_max_vertices()=     |   65535 | larger submeshes become several primitives; raylib's loader cannot address more. 0: never split |
-| =export-layers=  | =lrg_gltf_writer_set_export_layers()=, =lrg_gltf_writer_get_export_layers()=   | =FALSE= | named layers as custom attributes: "density" becomes =_DENSITY= |
+| =export-layers=  | =lrg_gltf_writer_set_export_layers()=, =lrg_gltf_writer_get_export_layers()=   | =FALSE= | named layers as custom attributes: "density" becomes =_DENSITY=, with a number when that is taken |
 | =nearest-filter= | =lrg_gltf_writer_set_nearest_filter()=, =lrg_gltf_writer_get_nearest_filter()= | =FALSE= | hard texels, for pixel art |
 
 ** What is written
@@ -99,12 +99,13 @@ save_character (LrgMeshData       *mesh,
 :END:
 - *Geometry*: =POSITION=, =NORMAL= (computed when missing), =TANGENT=, =TEXCOORD_0=, =TEXCOORD_1= (uv2), =COLOR_0= (linear, 16 bit, clamped to 0 .. 1), =JOINTS_0=, =WEIGHTS_0=. One primitive per submesh; its name goes to =extras.name=, since primitives have none.
 - *Colours*: material colours are display colours in the engine and linear in glTF; they are converted with the engine's 2.2 power.
-- *Textures*: PNG and JPEG files go in byte by byte, other formats and images in memory as PNG. A texture used by several materials is stored once. A reference that cannot be found is an error, not a white model. A texture that exists only on the GPU (=lrg_material_set_texture()= without a reference) is read back when there is a window, and left out when there is none.
+- *Textures*: PNG and JPEG files go in byte by byte, other formats and images in memory as PNG. A texture used by several materials is stored once, also one that exists only on the GPU. A reference that cannot be found is an error, not a white model. A texture that exists only on the GPU (=lrg_material_set_texture()= without a reference) is read back when there is a window, and left out when there is none.
 - *Material slots*: albedo, normal, ORM and emission are glTF's own. The older metallic-gloss map is converted. Height maps have no place in glTF.
 - *Extensions*: =KHR_materials_unlit= and =KHR_materials_emissive_strength=, only when needed. Additive and multiply blending become =BLEND= with a note in =extras.blendMode=.
 - *Skeletons*: bones hang under one node with the skeleton's name. They are numbered first, so readers that rename duplicates leave them alone.
 - *Clips*: channel tracks keep their keys and interpolation. Tracks of whole poses move along Hermite curves with the keys' tangents in the engine; they become cubic splines, and rotations linear. A spline of a single key becomes a step, since glTF wants two for a spline. A clip longer than its last key gets a key at its end. Events are not written.
-- *Placement*: translation, rotation and scale; a matrix only for a sheared one, whose node glTF then does not allow to be animated (its tracks count as skipped).
+- *Placement*: translation, rotation and scale. glTF has nothing else for a node, so a sheared matrix goes into the vertices; such an instance has a mesh of its own and cannot be animated (its tracks count as skipped).
+- *Files next to it*: saving replaces the file itself, and the buffer and images an earlier save to the same path made. Their SHA-256 is noted in =extras.libregnumSha256=; one that was changed since is left alone, like every other file. A PNG or JPEG texture that is in the directory already is used where it is. A name that is taken gets a number: =duck_1.bin=.
 - *Bad numbers*: NaN or infinity in a mesh, placement, bone, clip or material is an error; JSON has no such values.
 
 *** Normal maps
@@ -120,6 +121,8 @@ Normal maps are written as they are, and glTF wants green to point to the top of
 OBJ has no skins, animations or second uvs, and leaves much undefined. The writer follows what most programs read: v counted from the bottom, material and vertex colours as shown on screen, vertex colours after the position, =Pr=, =Pm= and =norm= for roughness, metallic and normal map. Numbers have nine digits, so floats survive.
 
 =lrg_mesh_data_new_from_obj()= reads an OBJ back: polygons, uvs, normals, vertex colours, groups as submeshes and material names as slot names. The =.mtl= file is not read.
+
+The =.mtl= and copied textures follow the rule for glTF: only files an earlier save made and nobody changed are replaced (comments at the start of the OBJ note them), a taken name gets a number, and textures in the same directory are used where they are, unless MTL cannot write their name.
 
 ** See also
 :PROPERTIES:

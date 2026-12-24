@@ -38,6 +38,8 @@ G_DECLARE_FINAL_TYPE (LrgGroomCoat, lrg_groom_coat, LRG, GROOM_COAT, GObject)
  * @self: an #LrgGroomCoat
  *
  * Returns: the number of layers that grew (the groom's enabled ones)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_groom_coat_get_n_layers (LrgGroomCoat *self);
@@ -48,6 +50,8 @@ guint lrg_groom_coat_get_n_layers (LrgGroomCoat *self);
  * @layer: a layer of the coat
  *
  * Returns: (transfer none) (nullable): its name
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_groom_coat_get_layer_name (LrgGroomCoat *self,
@@ -59,6 +63,8 @@ const gchar * lrg_groom_coat_get_layer_name (LrgGroomCoat *self,
  * @layer: a layer of the coat
  *
  * Returns: what the layer is made of
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomKind lrg_groom_coat_get_layer_kind (LrgGroomCoat *self,
@@ -70,6 +76,8 @@ LrgGroomKind lrg_groom_coat_get_layer_kind (LrgGroomCoat *self,
  * @layer: a layer of the coat
  *
  * Returns: how many hairs or feathers the layer has
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_groom_coat_get_n_strands (LrgGroomCoat *self,
@@ -87,6 +95,8 @@ guint lrg_groom_coat_get_n_strands (LrgGroomCoat *self,
  * every n.
  *
  * Returns: (array length=n_floats) (transfer none) (nullable): the points
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_groom_coat_get_strand (LrgGroomCoat *self,
@@ -110,6 +120,8 @@ const gfloat * lrg_groom_coat_get_strand (LrgGroomCoat *self,
  * is the vertex colour.  %LRG_PROCEDURAL_PRESET_FEATHER is made for this.
  * The texture is not copied and must not change while meshes are built.
  * Cards of hair keep the groom's colours.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_coat_set_layer_texture (LrgGroomCoat         *self,
@@ -122,6 +134,8 @@ void lrg_groom_coat_set_layer_texture (LrgGroomCoat         *self,
  * @layer: a layer of the coat
  *
  * Returns: (transfer none) (nullable): what colours the layer's strands
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgProceduralTexture * lrg_groom_coat_get_layer_texture (LrgGroomCoat *self,
@@ -138,6 +152,8 @@ LrgProceduralTexture * lrg_groom_coat_get_layer_texture (LrgGroomCoat *self,
  *
  * Returns: (transfer full) (nullable): the posed coat, or %NULL when the
  *   skin does not match
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomCoat * lrg_groom_coat_pose (LrgGroomCoat       *self,
@@ -165,6 +181,8 @@ LrgGroomCoat * lrg_groom_coat_pose (LrgGroomCoat       *self,
  * would get that many, is left out with a warning.
  *
  * Returns: (transfer full): the mesh
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_groom_coat_to_mesh (LrgGroomCoat   *self,
@@ -180,6 +198,8 @@ LrgMeshData * lrg_groom_coat_to_mesh (LrgGroomCoat   *self,
  * warning, when the layer takes more than 134 million vertices.
  *
  * Returns: (transfer full) (nullable): the mesh
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_groom_coat_layer_to_mesh (LrgGroomCoat   *self,
@@ -200,6 +220,8 @@ LrgMeshData * lrg_groom_coat_layer_to_mesh (LrgGroomCoat   *self,
  *
  * Returns: (transfer full) (nullable): the instances, %NULL for a layer of
  *   hair or fur (every strand of those is different)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgInstanceSet * lrg_groom_coat_layer_to_instances (LrgGroomCoat   *self,
@@ -219,6 +241,8 @@ LrgInstanceSet * lrg_groom_coat_layer_to_instances (LrgGroomCoat   *self,
  * from locks of its hair.  Works without a window.
  *
  * Returns: (transfer full) (nullable): the image
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_groom_coat_bake_texture (LrgGroomCoat *self,
@@ -238,6 +262,8 @@ GrlImage * lrg_groom_coat_bake_texture (LrgGroomCoat *self,
  * without it.
  *
  * Returns: (transfer full) (nullable): the material
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMaterial * lrg_groom_coat_create_material (LrgGroomCoat   *self,
@@ -253,6 +279,8 @@ LrgMaterial * lrg_groom_coat_create_material (LrgGroomCoat   *self,
  * a little darker, so gaps between strands show a coat and not bare skin.
  *
  * Returns: %FALSE when @skin has another number of vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
@@ -273,6 +301,8 @@ gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
  * formula.  Normals are left as they are.
  *
  * Returns: %FALSE when the meshes differ or have no uv2
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_sway_mesh (LrgMeshData       *mesh,

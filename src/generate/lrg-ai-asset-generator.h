@@ -40,6 +40,8 @@ G_DECLARE_FINAL_TYPE (LrgAiAssetGenerator, lrg_ai_asset_generator, LRG, AI_ASSET
  * Returns: (transfer full) (nullable): the generator, or %NULL with
  *   %LRG_ASSET_GENERATION_ERROR_UNSUPPORTED in a build without ai-glib
  *   (AI=0) or for another name
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAiAssetGenerator *
@@ -56,6 +58,8 @@ lrg_ai_asset_generator_new (const gchar  *provider,
  *
  * Returns: (transfer full) (nullable): the generator, or %NULL with
  *   %LRG_ASSET_GENERATION_ERROR_UNSUPPORTED when @client makes no images
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAiAssetGenerator *
@@ -67,6 +71,8 @@ lrg_ai_asset_generator_new_for_client (GObject      *client,
  * lrg_ai_asset_generator_is_built_in:
  *
  * Returns: whether this libregnum has ai-glib (AI=1)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
@@ -78,6 +84,8 @@ lrg_ai_asset_generator_is_built_in (void);
  *
  * Returns: (transfer none) (nullable): the licence note recorded with
  *   assets whose request has none
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -88,6 +96,8 @@ lrg_ai_asset_generator_get_licence (LrgAiAssetGenerator *self);
  * @self: an #LrgAiAssetGenerator
  * @licence: (nullable): what the provider's terms say about using its
  *   images
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void

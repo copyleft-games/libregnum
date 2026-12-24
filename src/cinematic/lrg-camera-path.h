@@ -31,6 +31,8 @@ G_DECLARE_FINAL_TYPE (LrgCameraPath, lrg_camera_path, LRG, CAMERA_PATH, GObject)
  * Creates an open path without points.
  *
  * Returns: (transfer full): a new #LrgCameraPath
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgCameraPath * lrg_camera_path_new (void);
@@ -44,6 +46,8 @@ LrgCameraPath * lrg_camera_path_new (void);
  *
  * Adds a point at the end.  The curve (a centripetal Catmull-Rom spline)
  * passes through every point, without loops or cusps between close ones.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_path_add_point (LrgCameraPath *self,
@@ -58,6 +62,8 @@ void lrg_camera_path_add_point (LrgCameraPath *self,
  * @n_points: the number of points
  *
  * Replaces every point.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_path_set_points (LrgCameraPath *self,
@@ -69,6 +75,8 @@ void lrg_camera_path_set_points (LrgCameraPath *self,
  * @self: an #LrgCameraPath
  *
  * Returns: the number of points
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_camera_path_get_n_points (LrgCameraPath *self);
@@ -78,6 +86,8 @@ guint lrg_camera_path_get_n_points (LrgCameraPath *self);
  * @self: an #LrgCameraPath
  *
  * Returns: whether the last point leads back to the first
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_camera_path_get_closed (LrgCameraPath *self);
@@ -88,6 +98,8 @@ gboolean lrg_camera_path_get_closed (LrgCameraPath *self);
  * @closed: whether the path is a loop (needs three points)
  *
  * Opens or closes the path.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_path_set_closed (LrgCameraPath *self,
@@ -98,6 +110,8 @@ void lrg_camera_path_set_closed (LrgCameraPath *self,
  * @self: an #LrgCameraPath
  *
  * Returns: the length of the curve, 0 with fewer than two points
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_camera_path_get_length (LrgCameraPath *self);
@@ -115,6 +129,8 @@ gfloat lrg_camera_path_get_length (LrgCameraPath *self);
  * equal steps in space.
  *
  * Returns: %FALSE for a path without points (nothing is written)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_camera_path_evaluate (LrgCameraPath *self,

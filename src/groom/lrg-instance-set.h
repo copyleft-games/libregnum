@@ -32,6 +32,8 @@ G_DECLARE_FINAL_TYPE (LrgInstanceSet, lrg_instance_set, LRG, INSTANCE_SET, GObje
  * lrg_instance_set_new:
  *
  * Returns: (transfer full): an empty set
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgInstanceSet * lrg_instance_set_new (void);
@@ -42,6 +44,8 @@ LrgInstanceSet * lrg_instance_set_new (void);
  * @mesh: a mesh the instances show (copied)
  *
  * Returns: the prototype's index
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_instance_set_add_prototype (LrgInstanceSet    *self,
@@ -52,6 +56,8 @@ guint lrg_instance_set_add_prototype (LrgInstanceSet    *self,
  * @self: an #LrgInstanceSet
  *
  * Returns: how many meshes the set has
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_instance_set_get_n_prototypes (LrgInstanceSet *self);
@@ -62,6 +68,8 @@ guint lrg_instance_set_get_n_prototypes (LrgInstanceSet *self);
  * @index: a prototype
  *
  * Returns: (transfer none) (nullable): its mesh
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const LrgMeshData * lrg_instance_set_get_prototype (LrgInstanceSet *self,
@@ -76,6 +84,8 @@ const LrgMeshData * lrg_instance_set_get_prototype (LrgInstanceSet *self,
  * @prototype: which mesh; it may be added later
  *
  * Returns: the instance's index
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_instance_set_add (LrgInstanceSet *self,
@@ -88,6 +98,8 @@ guint lrg_instance_set_add (LrgInstanceSet *self,
  * @self: an #LrgInstanceSet
  *
  * Returns: the number of instances
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_instance_set_get_count (LrgInstanceSet *self);
@@ -100,6 +112,8 @@ guint lrg_instance_set_get_count (LrgInstanceSet *self);
  * Returns: (array length=n_floats) (transfer none) (nullable): every
  *   placement, column-major, ready for an instance buffer; valid until an
  *   instance is added
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_instance_set_get_matrices (LrgInstanceSet *self,
@@ -112,6 +126,8 @@ const gfloat * lrg_instance_set_get_matrices (LrgInstanceSet *self,
  *
  * Returns: (array length=n_floats) (transfer none) (nullable): every
  *   colour, linear RGBA; valid until an instance is added
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_instance_set_get_colors (LrgInstanceSet *self,
@@ -123,6 +139,8 @@ const gfloat * lrg_instance_set_get_colors (LrgInstanceSet *self,
  * @index: an instance
  *
  * Returns: the prototype the instance shows
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_instance_set_get_prototype_index (LrgInstanceSet *self,
@@ -138,6 +156,8 @@ guint lrg_instance_set_get_prototype_index (LrgInstanceSet *self,
  *
  * Returns: (transfer full): the mesh, empty for an empty set and, with a
  *   warning, for one of more than 134 million vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_instance_set_to_mesh (LrgInstanceSet *self);

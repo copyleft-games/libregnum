@@ -92,6 +92,53 @@ byte_of (gfloat v)
 	return (guint8) (CLAMP (v, 0.0f, 1.0f) * 255.0f + 0.5f);
 }
 
+/* The signed distance from a line between its four samples @r, two rows of
+ * two.  Beyond the end of a line, or half way to another, the sign flips
+ * between samples that are far from any: only where two of them are no further
+ * apart than they say has the line come through.  Elsewhere the distance has no
+ * sign.  Keep in step with land_side() in lrg-landscape-glsl-private.h. */
+static gfloat
+side_at (const gfloat *r,
+         gfloat        fx,
+         gfloat        fz,
+         gfloat        cell)
+{
+	static const guint pairs[4][2] = { { 0, 1 }, { 2, 3 }, { 0, 2 }, { 1, 3 } };
+	gfloat             v[4];
+	guint              i;
+
+	memcpy (v, r, sizeof v);
+	for (i = 0; i < 4; i++)
+	{
+		const gfloat a = r[pairs[i][0]], b = r[pairs[i][1]];
+
+		if (a * b < 0.0f && fabsf (a) + fabsf (b) >= 1.05f * cell + 0.3f)
+			break;
+	}
+	if (i < 4)
+		for (i = 0; i < 4; i++)
+			v[i] = fabsf (v[i]);
+	return (v[0] * (1.0f - fx) + v[1] * fx) * (1.0f - fz) + (v[2] * (1.0f - fx) + v[3] * fx) * fz;
+}
+
+/* The same for one that is a byte of @map. */
+static gfloat
+line_at (const LandData *land,
+         const guint8   *map,
+         gfloat          x,
+         gfloat          z,
+         guint           channel)
+{
+	const guint   ix = (guint) CLAMP (x, 0.0f, (gfloat) (land->n - 2)), iz = (guint) CLAMP (z, 0.0f, (gfloat) (land->n - 2));
+	const guint8 *a = map + ((gsize) iz * land->n + ix) * 4 + channel;
+	gfloat        r[4];
+	guint         i;
+
+	for (i = 0; i < 4; i++)
+		r[i] = (a[(i & 1) * 4 + (gsize) (i >> 1) * land->n * 4] / 255.0f - 0.5f) * 2.0f * LAND_LINE_REACH;
+	return side_at (r, CLAMP (x - (gfloat) ix, 0.0f, 1.0f), CLAMP (z - (gfloat) iz, 0.0f, 1.0f), land->cell);
+}
+
 static void
 paint_row (guint    row,
            gpointer user_data)
@@ -122,20 +169,21 @@ paint_row (guint    row,
 			const gfloat  fx = CLAMP (mx - (gfloat) jx, 0.0f, 1.0f), fz = CLAMP (mz - (gfloat) jz, 0.0f, 1.0f);
 			const gfloat *a = land->road + ((gsize) jz * land->n + jx) * 2, *b = a + (gsize) land->n * 2;
 			const gfloat  way = (a[1] * (1.0f - fx) + a[3] * fx) * (1.0f - fz) + (b[1] * (1.0f - fx) + b[3] * fx) * fz;
+			const gfloat  r[4] = { a[0], a[2], b[0], b[2] };
 
-			side = (a[0] * (1.0f - fx) + a[2] * fx) * (1.0f - fz) + (b[0] * (1.0f - fx) + b[2] * fx) * fz;
+			side = side_at (r, fx, fz, land->cell);
 			verge = fabsf (side) - half;
 
 			for (i = 1; i < 5; i++)
 				k[i] = splat[i - 1];
-			path = (tint[3] - 0.5f) * 32.0f;
+			path = line_at (land, land->tint, mx, mz, 3);
 			if (fabsf (path) < 4.0f && land->path_width > 0.0f)
 			{
 				const gfloat track = (fabsf (path) - 0.27f * land->path_width) / (0.17f * land->path_width);
 
 				k[2] = MAX (k[2], 1.25f * expf (-track * track) + 0.4f * rough);
 			}
-			bank = fabsf ((map[2] - 0.5f) * 32.0f) - 0.5f * land->stream_width;
+			bank = fabsf (line_at (land, land->map, mx, mz, 2)) - 0.5f * land->stream_width;
 			if (bank < 2.5f)
 				k[2] = MAX (k[2], 1.0f - groom_smooth (0.2f, 1.2f, bank + rough));
 			if (verge < 4.0f)
@@ -434,8 +482,8 @@ _lrg_landscape_trace_grass (const LandData    *land,
 			map_at (land->splat, land->n, mx, mz, splat);
 			map_at (land->tint, land->n, mx, mz, tint);
 			road = fabsf (land->road[((gsize) (mz + 0.5f) * land->n + (gsize) (mx + 0.5f)) * 2]) - 0.5f * land->road_width;
-			bank = fabsf (map[2] - 0.5f) * 32.0f - 0.5f * land->stream_width;
-			path = fabsf (fabsf (tint[3] - 0.5f) * 32.0f - 0.27f * land->path_width);
+			bank = fabsf (line_at (land, land->map, mx, mz, 2)) - 0.5f * land->stream_width;
+			path = fabsf (fabsf (line_at (land, land->tint, mx, mz, 3)) - 0.27f * land->path_width);
 			tall = map[3] / 0.7f;
 			tall = 0.42f + (tall - 0.42f) * groom_smooth (0.8f, 3.4f, road);
 			grown = groom_smooth (land->shoulder * 0.55f, land->shoulder * 1.6f + 0.01f, road + 0.7f * (groom_rnd (key, 4) - 0.5f)) *

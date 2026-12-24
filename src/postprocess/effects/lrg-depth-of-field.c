@@ -952,6 +952,8 @@ lrg_depth_of_field_class_init (LrgDepthOfFieldClass *klass)
      * LrgDepthOfField:focus-distance:
      *
      * The sharp distance along the view axis, in world units.
+     *
+     * Since: 0.34
      */
     properties[PROP_FOCUS_DISTANCE] =
         g_param_spec_float ("focus-distance", "Focus Distance", "Sharp distance in world units",
@@ -962,6 +964,8 @@ lrg_depth_of_field_class_init (LrgDepthOfFieldClass *klass)
      *
      * How far around the focus distance everything is kept perfectly
      * sharp, in world units (0: a real lens).
+     *
+     * Since: 0.34
      */
     properties[PROP_FOCUS_RANGE] =
         g_param_spec_float ("focus-range", "Focus Range", "Extra sharp depth in world units",
@@ -971,6 +975,8 @@ lrg_depth_of_field_class_init (LrgDepthOfFieldClass *klass)
      * LrgDepthOfField:aperture:
      *
      * The f-number.
+     *
+     * Since: 0.34
      */
     properties[PROP_APERTURE] =
         g_param_spec_float ("aperture", "Aperture", "f-number: small blurs more", 0.5f, 64.0f, 2.8f, rw);
@@ -979,6 +985,8 @@ lrg_depth_of_field_class_init (LrgDepthOfFieldClass *klass)
      * LrgDepthOfField:sensor-height:
      *
      * The sensor's height in millimetres.
+     *
+     * Since: 0.34
      */
     properties[PROP_SENSOR_HEIGHT] =
         g_param_spec_float ("sensor-height", "Sensor Height", "Sensor height in millimetres",
@@ -988,6 +996,8 @@ lrg_depth_of_field_class_init (LrgDepthOfFieldClass *klass)
      * LrgDepthOfField:meters-per-unit:
      *
      * Metres per world unit.
+     *
+     * Since: 0.34
      */
     properties[PROP_METERS_PER_UNIT] =
         g_param_spec_float ("meters-per-unit", "Meters Per Unit", "Metres per world unit",
@@ -997,6 +1007,8 @@ lrg_depth_of_field_class_init (LrgDepthOfFieldClass *klass)
      * LrgDepthOfField:strength:
      *
      * The factor on the physical blur.
+     *
+     * Since: 0.34
      */
     properties[PROP_STRENGTH] =
         g_param_spec_float ("strength", "Strength", "Factor on the physical blur", 0.0f, 100.0f, 1.0f, rw);
@@ -1005,6 +1017,8 @@ lrg_depth_of_field_class_init (LrgDepthOfFieldClass *klass)
      * LrgDepthOfField:max-blur:
      *
      * The largest blur radius, in pixels of a 1080 pixel tall picture.
+     *
+     * Since: 0.34
      */
     properties[PROP_MAX_BLUR] =
         g_param_spec_float ("max-blur", "Max Blur", "Largest blur radius in pixels at 1080p",
@@ -1014,6 +1028,8 @@ lrg_depth_of_field_class_init (LrgDepthOfFieldClass *klass)
      * LrgDepthOfField:blades:
      *
      * The number of aperture blades, 0 for a round opening.
+     *
+     * Since: 0.34
      */
     properties[PROP_BLADES] =
         g_param_spec_uint ("blades", "Blades", "Aperture blades, 0 for round", 0, 16, 0, rw);
@@ -1022,6 +1038,8 @@ lrg_depth_of_field_class_init (LrgDepthOfFieldClass *klass)
      * LrgDepthOfField:blade-rotation:
      *
      * The turn of the opening in degrees.
+     *
+     * Since: 0.34
      */
     properties[PROP_BLADE_ROTATION] =
         g_param_spec_float ("blade-rotation", "Blade Rotation", "Turn of the opening in degrees",
@@ -1031,6 +1049,8 @@ lrg_depth_of_field_class_init (LrgDepthOfFieldClass *klass)
      * LrgDepthOfField:blade-curvature:
      *
      * 0 for straight blades .. 1 for a circle.
+     *
+     * Since: 0.34
      */
     properties[PROP_BLADE_CURVATURE] =
         g_param_spec_float ("blade-curvature", "Blade Curvature", "Straight blades (0) to a circle (1)",

@@ -26,7 +26,7 @@ A person is a file that names the parts of a body and of its clothes, a skeleton
 - name: Sam
   transform: {location: [10, 0, 9]}
   components:
-    - {type: person3d, props: {person: people/sam.person.yaml, look-at: Alex, wind: "0.9 0 0.5"}}
+    - {type: person3d, props: {person-path: people/sam.person.yaml, look-at: Alex, wind: "3.6 0 2"}}
 #+end_src
 
 Move the entity, by hand, with a controller or in a [[file:../../guides/cutscenes.org][cutscene]]: the legs follow from the way it goes.
@@ -82,16 +82,18 @@ It adds an =LrgSkinnedModelComponent= beside itself, which draws the body, casts
 
 | Property | Default | Meaning |
 |----------+---------+---------|
-| =person= | | the file; =lrg_person_component_get_person()= |
+| =person-path= | | the file; =lrg_person_component_get_person()= |
 | =seat=, =seat-time= | none, 1.6 s | the entity to sit on (=Car/Seat= is the Seat of the Car): the hips go to its origin, the body looks along its x axis. Clear it to stand up where the entity is by then. =lrg_person_component_is_seated()= |
 | =wheel=, =wheel-radius= | none, 0.18 | a steering wheel to hold while sitting; its y axis is the column and points to the driver |
 | =steering= | 0 | degrees the wheel is turned; the entity of the wheel turns and the hands go along |
 | =look-at=, =look-height=, =look-weight= | none, 0, 1 | the entity to look at: the face of another person, or this far above the origin of anything else |
 | =expression=, =expression-weight= | neutral, 1 | =smile=, =concern=, =surprise=, =frown= |
 | =wait= | true | whether the first update waits until the body is made (as part of loading); false lets the person appear when it is ready |
-| =swing=, =wind= | true, 0 0 0 | whether the [[file:../animation/rig.org::#rig-chains][chains]] of the rig move, and the wind on them |
+| =swing=, =wind= | true, 0 0 0 | whether the [[file:../animation/rig.org::#rig-chains][chains]] of the rig move, and the velocity of the wind on them, "x y z" in the world in units a second: the same text as for a [[file:../world3d/landscape.org::#component][landscape]] |
 | =middle-distance=, =far-distance= | 9, 28 | where the second and the third level of detail begin |
 | =lid-angle=, =jaw-angle=, =jaw-rest= | 34, 9, 0 | degrees the lids turn to close, the jaw to open wide, and the jaw to close a mouth that is modelled open |
+
+Making a body takes seconds when it is not in the [[file:../core/asset-cache.org][asset cache]] yet. It happens in the background, but with =wait= the first update of the world stands still until it is done. To avoid that, load the level with =lrg_level_load_world3d_with_progress()=, which makes the people it names beforehand and can draw a loading screen, or clear =wait= for somebody who is added while the game runs.
 
 | Function | Purpose |
 |----------+---------|

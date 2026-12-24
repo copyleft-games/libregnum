@@ -209,7 +209,12 @@ main (int   argc,
 	gboolean                  ok;
 
 	g_option_context_add_main_entries (context, entries, NULL);
-	g_option_context_set_description (context, "Without --still, --engine, --film, --sprites or --glb it makes them all.");
+	g_option_context_set_description (context,
+	                                  "Without --still, --engine, --film, --sprites or --glb it makes them all.\n\n"
+	                                  "Examples:\n"
+	                                  "  studio-duck --out /tmp/duck\n"
+	                                  "  studio-duck --out /tmp/duck --still --samples 512\n"
+	                                  "  studio-duck --out /tmp/duck --sprites --glb\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
 		g_printerr ("studio-duck: %s\n", error->message);

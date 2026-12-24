@@ -23,8 +23,6 @@
 
 #define MAX_ALPHA (4096)
 
-/* limits of a stroke read from bytes */
-#define MAX_SEGMENTS (4096)
 #define STROKE_FORMAT (1)
 #define DAB_FLOATS (11)
 
@@ -1202,8 +1200,8 @@ unpack_segment (LrgSculptStroke  *self,
 	if (n > 0 && !lrg_sculpt_settings_set_alpha (segment->settings, bytes, n, width))
 		return bad_stroke (error, "the size of the picture");
 	bytes = (const guint8 *) g_variant_get_fixed_array (dabs, &n, 1);
-	if (n % ((DAB_FLOATS + 1) * 4) != 0)
-		return bad_stroke (error, "half a dab");
+	if (n == 0 || n % ((DAB_FLOATS + 1) * 4) != 0)
+		return bad_stroke (error, "a brush without whole dabs");
 	for (i = 0; i < n; i += (DAB_FLOATS + 1) * 4)
 	{
 		LrgSculptDab dab;
@@ -1254,7 +1252,8 @@ lrg_sculpt_stroke_new_from_bytes (GBytes  *bytes,
 		all = swapped;
 	}
 	g_variant_get (all, "(u@a(a{sv}uayay))", &format, &segments);
-	if (format != STROKE_FORMAT || g_variant_n_children (segments) > MAX_SEGMENTS)
+	/* the size of the data limits the number of brushes: each has dabs */
+	if (format != STROKE_FORMAT)
 	{
 		bad_stroke (error, "an unknown format");
 		return NULL;

@@ -21,7 +21,8 @@
 #include "lrg-mesh-sculpt-private.h"
 
 #define MAX_LEVELS (8)
-#define MAX_TRIANGLES (32000000u)
+/* what lrg_mesh_data_subdivide() makes at most */
+#define MAX_TRIANGLES (1u << 24)
 
 /* bends of more than this stay sharp when subdividing */
 #define CREASE (180.0f)

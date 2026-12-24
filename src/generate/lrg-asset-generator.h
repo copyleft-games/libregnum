@@ -44,6 +44,8 @@ G_DECLARE_INTERFACE (LrgAssetGenerator, lrg_asset_generator, LRG, ASSET_GENERATO
  *   @generate_async completed
  *
  * Implement it to add a generator.
+ *
+ * Since: 0.34
  */
 struct _LrgAssetGeneratorInterface
 {
@@ -71,6 +73,8 @@ struct _LrgAssetGeneratorInterface
  * @self: an #LrgAssetGenerator
  *
  * Returns: (transfer none): its name, as recorded with its assets
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -82,6 +86,8 @@ lrg_asset_generator_get_name (LrgAssetGenerator *self);
  * @kind: a kind of asset
  *
  * Returns: whether it can make @kind
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
@@ -100,6 +106,8 @@ lrg_asset_generator_supports_kind (LrgAssetGenerator *self,
  *
  * Starts making an asset. Several may run at once. Progress reaches 1
  * before @callback is called, on success.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -118,6 +126,8 @@ lrg_asset_generator_generate_async (LrgAssetGenerator   *self,
  *
  * Returns: (transfer full) (nullable): the asset, or %NULL with an
  *   %LRG_ASSET_GENERATION_ERROR, or %G_IO_ERROR_CANCELLED
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGeneratedAsset *
@@ -136,6 +146,8 @@ lrg_asset_generator_generate_finish (LrgAssetGenerator  *self,
  * tests, not for a game loop.
  *
  * Returns: (transfer full) (nullable): the asset, or %NULL with @error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGeneratedAsset *

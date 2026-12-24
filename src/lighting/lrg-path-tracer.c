@@ -31,6 +31,7 @@
 
 #include <raylib.h>
 #include "../graphics/lrg-gpu-thread-private.h"
+#include "../graphics/lrg-material-private.h"
 
 /* ==========================================================================
  * Enums
@@ -274,6 +275,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:width:
 	 *
 	 * Picture width in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_WIDTH] =
 		g_param_spec_uint ("width", NULL, "Picture width", 1, LRG_HDR_CANVAS_MAX_SIZE, 640, SETTING_FLAGS);
@@ -282,6 +285,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:height:
 	 *
 	 * Picture height in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_HEIGHT] =
 		g_param_spec_uint ("height", NULL, "Picture height", 1, LRG_HDR_CANVAS_MAX_SIZE, 360, SETTING_FLAGS);
@@ -291,6 +296,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * Light paths per pixel.  Noise halves with four times as many; powers
 	 * of two are spread best.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_SAMPLES] =
 		g_param_spec_uint ("samples", NULL, "Paths per pixel", 1, 1u << 24, 64, SETTING_FLAGS);
@@ -301,6 +308,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * Seconds after which rendering stops with the samples it has (at
 	 * least one per pixel); 0 = no limit.  A picture cut by the limit is
 	 * not reproducible.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_TIME_LIMIT] =
 		g_param_spec_float ("time-limit", NULL, "Seconds, 0 = none", 0.0f, 1e9f, 0.0f, SETTING_FLAGS);
@@ -311,6 +320,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * How often a path may be scattered by rough surfaces; 1 = direct
 	 * light and light reflected once by other surfaces, 0 = only the light
 	 * that comes straight from lights, glowing surfaces and the sky.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_MAX_BOUNCES] =
 		g_param_spec_uint ("max-bounces", NULL, "Rough reflections", 0, 1024, 8, SETTING_FLAGS);
@@ -320,6 +331,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * How many clear glass and water surfaces a path may cross on top of
 	 * that.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_MAX_SPECULAR_BOUNCES] =
 		g_param_spec_uint ("max-specular-bounces", NULL, "Clear glass surfaces", 0, 1024, 24, SETTING_FLAGS);
@@ -328,6 +341,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:seed:
 	 *
 	 * The seed of the noise.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_SEED] =
 		g_param_spec_uint ("seed", NULL, "Random seed", 0, G_MAXUINT, 1, SETTING_FLAGS);
@@ -337,6 +352,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * Worker threads; 0 = one per processor.  The picture does not depend
 	 * on it.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_THREADS] =
 		g_param_spec_uint ("threads", NULL, "Worker threads, 0 = all", 0, 1024, 0, SETTING_FLAGS);
@@ -345,6 +362,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:tile-size:
 	 *
 	 * Side of the squares the threads share out, in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_TILE_SIZE] =
 		g_param_spec_uint ("tile-size", NULL, "Tile side in pixels", 4, 1024, 32, SETTING_FLAGS);
@@ -354,6 +373,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * How far, in pixels, a pixel gathers light from (a tent filter); 0
 	 * samples pixel centres only.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_FILTER_RADIUS] =
 		g_param_spec_float ("filter-radius", NULL, "Pixel filter radius", 0.0f, 8.0f, 0.9f, SETTING_FLAGS);
@@ -363,6 +384,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * The most light one sample may add at the first rough surface; 0 = no
 	 * limit.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_CLAMP_DIRECT] =
 		g_param_spec_float ("clamp-direct", NULL, "Direct sample limit, 0 = none", 0.0f, G_MAXFLOAT, 0.0f,
@@ -373,6 +396,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * The most light one sample may add later on its path; 0 = no limit.
 	 * It removes fireflies at the cost of a little light.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_CLAMP_INDIRECT] =
 		g_param_spec_float ("clamp-indirect", NULL, "Indirect sample limit, 0 = none", 0.0f, G_MAXFLOAT, 10.0f,
@@ -383,6 +408,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * The size of point and spot lights without their own, in world units;
 	 * 0 gives hard shadows.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_LIGHT_RADIUS] =
 		g_param_spec_float ("light-radius", NULL, "Default light radius", 0.0f, G_MAXFLOAT, 0.05f, SETTING_FLAGS);
@@ -392,6 +419,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * The angular radius in degrees of directional lights without their
 	 * own; the real sun has 0.27.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_SUN_ANGLE] =
 		g_param_spec_float ("sun-angle", NULL, "Default sun radius in degrees", 0.0f, 45.0f, 0.27f, SETTING_FLAGS);
@@ -401,6 +430,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * The width in texels the environment is sampled with; 0 = 1024, or
 	 * the width of a larger panorama up to 4096.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_ENVIRONMENT_SIZE] =
 		g_param_spec_uint ("environment-size", NULL, "Sky table width, 0 = automatic", 0, 8192, 0, SETTING_FLAGS);
@@ -409,6 +440,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:denoise:
 	 *
 	 * Whether the colour output is denoised.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_DENOISE] =
 		g_param_spec_boolean ("denoise", NULL, "Remove noise", TRUE, SETTING_FLAGS);
@@ -418,6 +451,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * How large a difference the denoiser takes for noise: 1 suits most
 	 * pictures, less keeps more detail and more noise.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_DENOISE_STRENGTH] =
 		g_param_spec_float ("denoise-strength", NULL, "Denoiser strength", 0.0f, 8.0f, 1.0f, SETTING_FLAGS);
@@ -438,6 +473,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * Whether the sky lights the scene but is left out of the picture,
 	 * whose alpha then tells what is covered.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_TRANSPARENT_BACKGROUND] =
 		g_param_spec_boolean ("transparent-background", NULL, "Leave out the sky", FALSE, SETTING_FLAGS);
@@ -447,6 +484,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * Whether the camera sees point and spot lights and the sun as bright
 	 * balls and discs.  Reflections always show them.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_VISIBLE_LIGHTS] =
 		g_param_spec_boolean ("visible-lights", NULL, "Show lights", FALSE, SETTING_FLAGS);
@@ -457,6 +496,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * Whether point and spot lights fall off with the square of the
 	 * distance, with their colour x intensity at distance 1 and no range,
 	 * instead of the engine's falloff.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_INVERSE_SQUARE] =
 		g_param_spec_boolean ("inverse-square", NULL, "Physical light falloff", FALSE, SETTING_FLAGS);
@@ -467,6 +508,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * Whether light bundled by clear glass and water is followed.  It is
 	 * exact but needs very many samples unless the lights are large.
 	 * Otherwise clear glass casts a light, tinted shadow.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_CAUSTICS] =
 		g_param_spec_boolean ("caustics", NULL, "Follow light through glass", FALSE, SETTING_FLAGS);
@@ -476,6 +519,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * Whether single-sided materials are invisible from behind, as in
 	 * real-time drawing.  Otherwise every surface is solid.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_BACKFACE_CULLING] =
 		g_param_spec_boolean ("backface-culling", NULL, "Single-sided surfaces", FALSE, SETTING_FLAGS);
@@ -657,6 +702,14 @@ typedef struct
 	GPtrArray *materials;       /* GObject or NULL, by slot */
 } MeshEntry;
 
+/* The component some instances came from.  Weak: an address alone may belong
+ * to another component by the time the end of the frame is read. */
+typedef struct
+{
+	gconstpointer address;
+	GWeakRef      object;
+} Source;
+
 typedef struct
 {
 	guint    mesh;
@@ -669,7 +722,7 @@ typedef struct
 	guint    layer;             /* G_MAXUINT = every layer */
 	gboolean light;             /* an area light */
 	gfloat   radiance[3];
-	gpointer tag;               /* where it came from; compared only */
+	Source  *source;            /* where it came from, or NULL; in @sources */
 	guint    part;              /* and which part of that */
 } Instance;
 
@@ -680,13 +733,14 @@ typedef struct
 } ImageEntry;
 
 /* Scenes something may stay out of before its memory is given back. */
-#define KEEP_SCENES (16u)
+#define KEEP_SCENES (PT_KEEP_LONG)
 
 /* A mesh of an earlier scene with everything it is drawn with. */
 typedef struct
 {
 	gchar     *stamp;           /* the state of the file or terrain */
 	guint      scene;           /* the last one it was in */
+	guint      keep;            /* how many it may stay out of */
 	PtMesh    *mesh;
 	GPtrArray *materials;       /* GObject or NULL, by slot */
 	GPtrArray *images;          /* ImageEntry */
@@ -725,6 +779,8 @@ struct _LrgPathTracer
 	LrgPathTracerSettings *settings;
 	GPtrArray             *meshes;       /* MeshEntry */
 	GArray                *instances;    /* Instance */
+	GPtrArray             *sources;      /* Source */
+	Source                *reading;      /* the one of the last instance, while a world is read */
 	GArray                *lights;       /* PtLight */
 	GHashTable            *images;       /* LrgMaterial -> ImageEntry */
 	LrgEnvironment        *environment;
@@ -740,6 +796,7 @@ struct _LrgPathTracer
 	GHashTable            *files;        /* path -> KeptFile */
 	GHashTable            *numbers;      /* NumberedKey, by its number */
 	GHashTable            *read;         /* texture -> PtTexture, while one world is read */
+	GHashTable            *held;         /* name -> object, while one world is read */
 	guint                  scene;        /* counts them */
 	gchar                 *sky_name;     /* what the kept sky was sampled from */
 	GPtrArray             *sky_images;   /* its pictures: kept, so that their addresses stay theirs */
@@ -816,6 +873,13 @@ instance_clear (gpointer data)
 }
 
 static void
+source_free (gpointer data)
+{
+	g_weak_ref_clear (&((Source *)data)->object);
+	g_free (data);
+}
+
+static void
 image_entry_free (gpointer data)
 {
 	ImageEntry *e = data;
@@ -876,6 +940,7 @@ lrg_path_tracer_finalize (GObject *object)
 	g_clear_pointer (&self->kept, g_hash_table_unref);
 	g_free (self->base_dir);
 	g_array_unref (self->instances);
+	g_ptr_array_unref (self->sources);
 	g_clear_weak_pointer (&self->follows);
 	g_array_unref (self->lights);
 	g_hash_table_unref (self->images);
@@ -888,6 +953,7 @@ lrg_path_tracer_finalize (GObject *object)
 	g_hash_table_unref (self->files);
 	g_hash_table_unref (self->numbers);
 	g_hash_table_unref (self->read);
+	g_hash_table_unref (self->held);
 	g_clear_pointer (&self->sky_images, g_ptr_array_unref);
 	g_free (self->sky_name);
 	g_free (self->sky_kept);
@@ -954,6 +1020,8 @@ lrg_path_tracer_class_init (LrgPathTracerClass *klass)
 	 * LrgPathTracer:settings:
 	 *
 	 * The settings the next render uses.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SETTINGS] =
 		g_param_spec_object ("settings", NULL, "Settings", LRG_TYPE_PATH_TRACER_SETTINGS,
@@ -963,6 +1031,8 @@ lrg_path_tracer_class_init (LrgPathTracerClass *klass)
 	 * LrgPathTracer:running:
 	 *
 	 * Whether a render is under way.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_RUNNING] =
 		g_param_spec_boolean ("running", NULL, "Rendering", FALSE,
@@ -992,6 +1062,8 @@ lrg_path_tracer_class_init (LrgPathTracerClass *klass)
 	 * lrg_path_tracer_render() or the main context that called
 	 * lrg_path_tracer_render_async(), and with 1 when it is done.
 	 * lrg_path_tracer_get_canvas() gives the picture so far.
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_PROGRESS] =
 		g_signal_new ("progress", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
@@ -1005,6 +1077,7 @@ lrg_path_tracer_init (LrgPathTracer *self)
 	self->meshes = g_ptr_array_new_with_free_func (mesh_entry_free);
 	self->instances = g_array_new (FALSE, TRUE, sizeof (Instance));
 	g_array_set_clear_func (self->instances, instance_clear);
+	self->sources = g_ptr_array_new_with_free_func (source_free);
 	self->lights = g_array_new (FALSE, FALSE, sizeof (PtLight));
 	self->images = g_hash_table_new_full (NULL, NULL, NULL, image_entry_free);
 	self->waters = g_ptr_array_new_with_free_func (g_object_unref);
@@ -1015,6 +1088,7 @@ lrg_path_tracer_init (LrgPathTracer *self)
 	self->files = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, kept_file_free);
 	self->numbers = g_hash_table_new_full (g_int64_hash, g_int64_equal, NULL, numbered_key_free);
 	self->read = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, _lrg_pt_texture_unref);
+	self->held = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->lens.sensor_height = 0.024f;
 	self->lens.focus = 5.0f;
 	self->lens.squeeze = 1.0f;
@@ -1058,7 +1132,7 @@ drop_old_assets (LrgPathTracer *self)
 
 	g_hash_table_iter_init (&iter, self->named);
 	while (g_hash_table_iter_next (&iter, NULL, &value))
-		if (self->scene - ((NamedMesh *)value)->scene > KEEP_SCENES)
+		if (self->scene - ((NamedMesh *)value)->scene > ((NamedMesh *)value)->keep)
 			g_hash_table_iter_remove (&iter);
 	g_hash_table_iter_init (&iter, self->files);
 	while (g_hash_table_iter_next (&iter, NULL, &value))
@@ -1077,8 +1151,9 @@ lrg_path_tracer_clear (LrgPathTracer *self)
 
 	self->scene++;
 	drop_old_assets (self);
-	g_hash_table_remove_all (self->read);
+	_lrg_path_tracer_forget_read (self);
 	g_array_set_size (self->instances, 0);
+	g_ptr_array_set_size (self->sources, 0);
 	if (self->kept != NULL)
 	{
 		guint i;
@@ -1947,12 +2022,20 @@ lrg_path_tracer_get_base_dir (LrgPathTracer *self)
 void
 _lrg_path_tracer_tag_instance (LrgPathTracer *self,
                                guint          instance,
-                               gpointer       source,
+                               LrgComponent  *component,
                                guint          layer)
 {
 	Instance *in = &g_array_index (self->instances, Instance, instance);
 
-	in->tag = source;
+	/* the instances of one component follow each other */
+	if (self->reading == NULL || self->reading->address != component)
+	{
+		self->reading = g_new0 (Source, 1);
+		self->reading->address = component;
+		g_weak_ref_init (&self->reading->object, component);
+		g_ptr_array_add (self->sources, self->reading);
+	}
+	in->source = self->reading;
 	in->layer = layer;
 }
 
@@ -2003,11 +2086,13 @@ _lrg_path_tracer_get_mesh_material (LrgPathTracer *self,
 	return slot < m->len ? g_ptr_array_index (m, slot) : NULL;
 }
 
-gpointer
+LrgComponent *
 _lrg_path_tracer_get_tag (LrgPathTracer *self,
                           guint          instance)
 {
-	return g_array_index (self->instances, Instance, instance).tag;
+	Source *source = g_array_index (self->instances, Instance, instance).source;
+
+	return source != NULL ? (LrgComponent *)g_weak_ref_get (&source->object) : NULL;
 }
 
 gboolean
@@ -2315,6 +2400,23 @@ void
 _lrg_path_tracer_forget_read (LrgPathTracer *self)
 {
 	g_hash_table_remove_all (self->read);
+	g_hash_table_remove_all (self->held);
+	self->reading = NULL;
+}
+
+void
+_lrg_path_tracer_hold (LrgPathTracer *self,
+                       const gchar   *name,
+                       gpointer       object)
+{
+	g_hash_table_replace (self->held, g_strdup (name), g_object_ref (object));
+}
+
+gpointer
+_lrg_path_tracer_get_held (LrgPathTracer *self,
+                           const gchar   *name)
+{
+	return g_hash_table_lookup (self->held, name);
 }
 
 PtTexture *
@@ -2333,6 +2435,16 @@ _lrg_path_tracer_load_raw (LrgPathTracer *self,
 	return remember_read (self, g_steal_pointer (&key), texture_from_gpu (raw));
 }
 
+gboolean
+_lrg_path_tracer_recall_image (LrgPathTracer  *self,
+                               const gchar    *name,
+                               PtTexture     **out)
+{
+	g_autofree gchar *key = g_strdup_printf ("image:%s", name);
+
+	return was_read (self, key, out);
+}
+
 PtTexture *
 _lrg_path_tracer_load_image (LrgPathTracer *self,
                              const gchar   *name,
@@ -2343,7 +2455,7 @@ _lrg_path_tracer_load_image (LrgPathTracer *self,
 
 	if (was_read (self, key, &t))
 		return t;
-	return remember_read (self, g_steal_pointer (&key), pt_texture_new (image));
+	return remember_read (self, g_steal_pointer (&key), image != NULL ? pt_texture_new (image) : NULL);
 }
 
 static PtTexture *
@@ -2418,7 +2530,8 @@ void
 _lrg_path_tracer_name_mesh (LrgPathTracer *self,
                             guint          mesh,
                             const gchar   *name,
-                            const gchar   *stamp)
+                            const gchar   *stamp,
+                            guint          keep)
 {
 	MeshEntry *e = g_ptr_array_index (self->meshes, mesh);
 	NamedMesh *n;
@@ -2429,6 +2542,7 @@ _lrg_path_tracer_name_mesh (LrgPathTracer *self,
 	n = g_new0 (NamedMesh, 1);
 	n->stamp = g_strdup (stamp);
 	n->scene = self->scene;
+	n->keep = keep;
 	n->mesh = _lrg_pt_mesh_ref (e->mesh);
 	n->materials = g_ptr_array_copy (e->materials, copy_nullable, NULL);
 	g_ptr_array_set_free_func (n->materials, unref_nullable);
@@ -2561,8 +2675,10 @@ freeze_texture (Freeze          *fr,
 	}
 
 	/* a texture on the GPU: only its owner's window can tell what is in it;
-	 * when files are kept, theirs are at hand without asking */
-	if (IsWindowReady () && !(fr->self->keep_assets && lrg_material_get_texture_ref (material, slot) != NULL))
+	 * when files are kept, theirs are at hand without asking, but a texture
+	 * the game set itself is another picture than the file */
+	if (IsWindowReady () && !(fr->self->keep_assets && lrg_material_get_texture_ref (material, slot) != NULL
+	                          && !_lrg_material_has_runtime_texture (material, slot)))
 	{
 		GrlTexture *texture = lrg_material_get_texture (material, slot);
 
@@ -2949,25 +3065,88 @@ sky_row (guint    y,
 	}
 }
 
+/* A picture of a sky and what its rows come to. */
+typedef struct
+{
+	const gfloat *pixels;
+	gsize         row;           /* floats */
+	guint64      *sums;
+} SkyPicture;
+
+static void
+sum_row (guint    y,
+         gpointer data)
+{
+	SkyPicture    *p = data;
+	const guint32 *in = (const guint32 *)(gconstpointer)(p->pixels + (gsize)y * p->row);
+	guint64        h[4] = { 1u, 2u, 3u, 4u };
+	gsize          i;
+	gint           k;
+
+	/* four sums at once: a multiplication waits for the one before it */
+	for (i = 0; i + 4u <= p->row; i += 4u)
+		for (k = 0; k < 4; k++)
+			h[k] = (h[k] ^ in[i + (gsize)k]) * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+	for (; i < p->row; i++)
+		h[0] = (h[0] ^ in[i]) * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+	for (k = 1; k < 4; k++)
+		h[0] = ((h[0] ^ (h[0] >> 32)) + h[k]) * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+	p->sums[y] = h[0];
+}
+
+/* A number for the pixels of @image, which a game may paint at any time. */
+static guint64
+sky_picture_sum (LrgHdrImage *image,
+                 guint        threads)
+{
+	g_autofree guint64 *sums = NULL;
+	SkyPicture          p;
+	guint64             h = 0;
+	guint               height;
+	guint               y;
+
+	if (image == NULL)
+		return 0;
+	height = (guint)lrg_hdr_image_get_height (image);
+	sums = g_new0 (guint64, MAX (height, 1u));
+	p.pixels = lrg_hdr_image_get_data (image, NULL);
+	p.row = (gsize)lrg_hdr_image_get_width (image) * 3u;
+	p.sums = sums;
+	_lrg_pt_parallel (height, threads, sum_row, &p);
+	for (y = 0; y < height; y++)
+		h = ((h ^ (h >> 32)) + sums[y]) * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15) + p.row;
+	return h;
+}
+
 /* A name for the settings of an even or gradient sky or of a picture; a
  * dome moves with the hour and has none. */
 static gchar *
 sky_name (LrgEnvironment *env,
-          guint           width)
+          guint           width,
+          guint           threads)
 {
 	LrgEnvironmentSkySource source = lrg_environment_get_sky_source (env);
 	g_autofree gchar       *text = NULL;
-	gpointer                images[7];
+	GString                *name;
 	guint                   i;
 
 	if (source == LRG_ENVIRONMENT_SKY_DOME)
 		return NULL;
 	text = lrg_environment_to_data (env);
-	images[6] = lrg_environment_get_equirect (env);
-	for (i = 0; i < 6; i++)
-		images[i] = lrg_environment_get_cubemap_face (env, i);
-	return g_strdup_printf ("%u:%p:%p:%p:%p:%p:%p:%p:%s", width, images[0], images[1], images[2], images[3], images[4],
-	                        images[5], images[6], text != NULL ? text : "");
+	name = g_string_new (NULL);
+	g_string_append_printf (name, "%u:", width);
+	for (i = 0; i < 7; i++)
+	{
+		LrgHdrImage *image = NULL;
+
+		if (i < 6 && source == LRG_ENVIRONMENT_SKY_CUBEMAP)
+			image = lrg_environment_get_cubemap_face (env, i);
+		else if (i == 6 && source == LRG_ENVIRONMENT_SKY_EQUIRECT)
+			image = lrg_environment_get_equirect (env);
+		g_string_append_printf (name, "%p:%" G_GINT64_MODIFIER "x:", (gpointer)image, sky_picture_sum (image, threads));
+	}
+	g_string_append (name, text != NULL ? text : "");
+	return g_string_free (name, FALSE);
 }
 
 static void
@@ -2994,7 +3173,7 @@ freeze_sky (LrgPathTracer *self,
 		s->env_h = w / 2u;
 		s->env = g_new (gfloat, (gsize)s->env_w * s->env_h * 3u);
 		if (self->keep_assets)
-			name = sky_name (self->environment, w);
+			name = sky_name (self->environment, w, s->v.threads);
 		if (name != NULL && g_strcmp0 (name, self->sky_name) == 0)
 		{
 			memcpy (s->env, self->sky_kept, (gsize)s->env_w * s->env_h * 3u * sizeof (gfloat));
@@ -3262,6 +3441,8 @@ job_new (LrgPathTracer *self,
 	{
 		LrgPathTracerWater *w = g_ptr_array_index (self->waters, i);
 
+		if ((_lrg_pt_water_get_layers (w) & job->scene->view[0].cull_mask) == 0)
+			continue;
 		g_ptr_array_add (job->waters, g_object_ref (w));
 		g_ptr_array_add (job->water_copies, _lrg_pt_water_copy (w));
 	}
@@ -3744,6 +3925,9 @@ run_job (Job     *job,
 			shown = g_get_monotonic_time ();
 		}
 	}
+	/* stopped before every pixel had a sample: the picture before is better */
+	if (job->samples == 0)
+		return !g_cancellable_set_error_if_cancelled (job->cancellable, error);
 	finish_outputs (job);
 	job->seconds = (gdouble)(g_get_monotonic_time () - job->start) / (gdouble)G_TIME_SPAN_SECOND;
 	return !g_cancellable_set_error_if_cancelled (job->cancellable, error);
@@ -3951,6 +4135,8 @@ lrg_path_tracer_prepare_world (LrgPathTracer *self,
 	else
 		build_ahead (g_ptr_array_ref (meshes));
 	lrg_path_tracer_clear (self);
+	/* this was no picture: what it read is for the next one */
+	self->scene--;
 	/* the camera of the world was only borrowed */
 	self->has_view = had_view;
 	return_lens (self);

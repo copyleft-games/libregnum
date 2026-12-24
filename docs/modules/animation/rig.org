@@ -61,7 +61,7 @@ Lids and lips are small places on a large body. An area is an ellipsoid (=at=, =
 :PROPERTIES:
 :CUSTOM_ID: rig-limbs
 :END:
-An upper, a lower and an end bone that can reach for a place, with the direction (=pole=) the elbow or knee points to. A foot also has the points it rolls over (=heel=, =ball=) and =toes= that stay on the ground. [[file:motion.org][Motion files]] and people's hands on a wheel use them.
+An upper, a lower and an end bone that can reach for a place, with the direction (=pole=) the elbow or knee points to. Each hangs on the one before it, directly or by bones in between. A foot also has the points it rolls over (=heel= and =ball=, always both) and =toes= that stay on the ground. [[file:motion.org][Motion files]] and people's hands on a wheel use them.
 
 ** Chains
 :PROPERTIES:

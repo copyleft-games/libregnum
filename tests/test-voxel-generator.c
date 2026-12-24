@@ -758,6 +758,16 @@ load_flat (const gchar  *path,
 	return g_steal_pointer (&comp);
 }
 
+/* an edit has to be meshed: the world is not settled until it was drawn */
+static void
+world_edit_unsettles (LrgVoxelWorldComponent *comp)
+{
+	LrgVoxelWorld *world = lrg_voxel_world_component_get_world (comp);
+
+	lrg_voxel_world_set_voxel (world, 3, FLAT_HEIGHT, 3, lrg_voxel_world_get_voxel (world, 3, 0, 3));
+	g_assert_false (lrg_voxel_world_component_is_settled (comp));
+}
+
 static void
 test_factory_rvworld (void)
 {
@@ -812,6 +822,30 @@ test_factory_rvworld (void)
 		/* a neighbouring chunk, generated too */
 		g_assert_cmpuint (lrg_voxel_world_get_voxel (world, LRG_VOXEL_CHUNK_SIZE + 5, 1, 3), ==, stone);
 		g_assert_cmpuint (lrg_voxel_world_get_voxel (world, 3, -3, 3), ==, 0);
+	}
+
+	/* --- drawn on demand: not settled until drawn often enough --- */
+	{
+		g_autoptr(LrgVoxelWorldComponent) comp = lrg_voxel_world_component_new ();
+		g_autoptr(LrgEntity3D) entity = lrg_entity3d_new ();
+		g_autoptr(LrgRenderList) list = lrg_render_list_new ();
+		guint draws = 0;
+
+		g_object_set (comp, "physics", FALSE, NULL);
+		g_assert_true (lrg_voxel_world_component_load_asset (comp, seeded, &error));
+		g_assert_no_error (error);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (comp));
+		g_assert_false (lrg_voxel_world_component_is_settled (comp));
+		while (!lrg_voxel_world_component_is_settled (comp) && draws < 5000)
+		{
+			lrg_component_collect_render (LRG_COMPONENT (comp), list);
+			draws++;
+			g_usleep (500);
+		}
+		g_assert_true (lrg_voxel_world_component_is_settled (comp));
+		g_assert_cmpuint (draws, >, 1);
+		world_edit_unsettles (comp);
+		a.calls = 1;   /* the counts below are load_flat()'s */
 	}
 
 	/* --- no seed, no recipe: seed 0 and a NULL recipe --- */

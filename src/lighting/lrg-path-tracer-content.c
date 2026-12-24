@@ -260,6 +260,20 @@ dress (PtReader        *r,
 	return TRUE;
 }
 
+/* The @file behind @path, or NULL when @texture is not what @manager loads
+ * for it: the game gave the component a picture although it names a file. */
+static const gchar *
+file_shown (LrgAssetManager *manager,
+            const gchar     *path,
+            GrlTexture      *texture,
+            const gchar     *file)
+{
+	if (texture == NULL || file == NULL || manager == NULL)
+		return file;
+	return lrg_asset_manager_is_cached (manager, path)
+	       && lrg_asset_manager_load_texture (manager, path, NULL) == texture ? file : NULL;
+}
+
 /* ==========================================================================
  * Terrain
  * ========================================================================== */
@@ -428,7 +442,7 @@ terrain_chunk (PtReader        *r,
 		}
 	}
 	lrg_path_tracer_set_mesh_material (r->tracer, id, 0, G_OBJECT (material));
-	_lrg_path_tracer_name_mesh (r->tracer, id, name, stamp);
+	_lrg_path_tracer_name_mesh (r->tracer, id, name, stamp, PT_KEEP_LONG);
 	return id;
 }
 
@@ -1203,6 +1217,10 @@ add_billboard (PtReader     *r,
 	              "cutout", &cutout, "asset-manager", &manager, NULL);
 	lrg_billboard_component_get_effective_size (bc, &w, &h);
 	file = _lrg_pt_find_file (r->tracer, manager, path);
+	/* without a manager the component loads nothing: what it has is given */
+	if (lrg_billboard_component_get_texture (bc) != NULL
+	    && (manager == NULL || file_shown (manager, path, lrg_billboard_component_get_texture (bc), file) == NULL))
+		g_clear_pointer (&file, g_free);
 	g_clear_object (&manager);
 
 	/* the quads of draw_billboard() */
@@ -2125,13 +2143,12 @@ add_decal (PtReader          *r,
 	}
 	for (k = 0; k < 3; k++)
 	{
-		g_autofree gchar *file = component != NULL
-		                         ? _lrg_pt_find_file (r->tracer, lrg_decal_component_get_asset_manager (component), paths[k])
-		                         : NULL;
+		LrgAssetManager  *manager = component != NULL ? lrg_decal_component_get_asset_manager (component) : NULL;
+		g_autofree gchar *file = component != NULL ? _lrg_pt_find_file (r->tracer, manager, paths[k]) : NULL;
 
 		if (textures[k] == NULL && paths[k] == NULL)
 			continue;
-		d.tex[k] = _lrg_path_tracer_load_texture (r->tracer, textures[k], file);
+		d.tex[k] = _lrg_path_tracer_load_texture (r->tracer, textures[k], file_shown (manager, paths[k], textures[k], file));
 		if (d.tex[k] == NULL)
 		{
 			_lrg_path_tracer_leave_out (r->tracer, "LrgDecal", "a texture that cannot be read");
@@ -2476,6 +2493,7 @@ add_water (PtReader     *r,
 		g_object_set (water, "time", time, NULL);
 		lrg_path_tracer_water_set_color (water, a, absorption, b);
 		_lrg_pt_water_set_detail (water, &detail);
+		_lrg_pt_water_set_layers (water, LRG_RENDER_LAYERS_BIT (layer_of (component)));
 		lrg_path_tracer_add_water (r->tracer, water);
 	}
 	else
@@ -2724,7 +2742,7 @@ land_ground (PtReader          *r,
 	if (id != LRG_PATH_TRACER_INVALID_ID)
 	{
 		lrg_path_tracer_set_mesh_material (r->tracer, id, 0, G_OBJECT (material));
-		_lrg_path_tracer_name_mesh (r->tracer, id, name, "");
+		_lrg_path_tracer_name_mesh (r->tracer, id, name, "", PT_KEEP_SPOT);
 	}
 	return id;
 }
@@ -2763,7 +2781,7 @@ land_tree (PtReader        *r,
 	wear (r, leaves, LRG_MATERIAL_SLOT_ALBEDO, pictures, color);
 	lrg_path_tracer_set_mesh_material (r->tracer, id, 0, G_OBJECT (bark));
 	lrg_path_tracer_set_mesh_material (r->tracer, id, 1, G_OBJECT (leaves));
-	_lrg_path_tracer_name_mesh (r->tracer, id, name, "");
+	_lrg_path_tracer_name_mesh (r->tracer, id, name, "", PT_KEEP_LONG);
 	return id;
 }
 
@@ -2821,7 +2839,7 @@ add_landscape (PtReader     *r,
 			mesh = _lrg_landscape_trace_grass (land, grounds, document->grass, middle);
 			id = lrg_path_tracer_add_mesh (r->tracer, mesh);
 			if (id != LRG_PATH_TRACER_INVALID_ID)
-				_lrg_path_tracer_name_mesh (r->tracer, id, name, "");
+				_lrg_path_tracer_name_mesh (r->tracer, id, name, "", PT_KEEP_SPOT);
 		}
 		lrg_material_set_translucency (material, 0.35f);
 		added += place (r, id, material, origin, component, PT_PART_FIXED, layer, FALSE);
@@ -2986,7 +3004,7 @@ _lrg_pt_end_content (LrgPathTracer *self,
 	}
 	for (i = 0; i < lrg_path_tracer_get_n_instances (self); i++)
 	{
-		gpointer tag = _lrg_path_tracer_get_tag (self, i);
+		g_autoptr(LrgComponent) tag = _lrg_path_tracer_get_tag (self, i);
 
 		if (tag != NULL && g_hash_table_contains (alive, tag) && end_instance (self, i, tag))
 			moved++;

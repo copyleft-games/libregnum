@@ -35,7 +35,7 @@ All tiles of a set share the same edge curves, and those repeat with the tile, s
 :PROPERTIES:
 :CUSTOM_ID: tiles-results
 :END:
-=lrg_tile_generator_render_tile()= draws the tile for one neighbour mask, =lrg_tile_generator_render_sheet()= the set (=LrgTileSetLayout=), =lrg_tile_generator_build_tileset()= an =LrgTileset= with its rule tile and the image, =lrg_tile_generator_save()= both files.  The 16-tile set cannot tell corners apart, so inner corners are left filled.
+=lrg_tile_generator_render_tile()= draws the tile for one neighbour mask, =lrg_tile_generator_render_sheet()= the set (=LrgTileSetLayout=), =lrg_tile_generator_build_tileset()= an =LrgTileset= with its rule tile and the image, =lrg_tile_generator_save()= both files, the image named relative to the tileset's folder.  The 16-tile set cannot tell corners apart, so inner corners are left filled.
 
 ** Seamless textures
 :PROPERTIES:

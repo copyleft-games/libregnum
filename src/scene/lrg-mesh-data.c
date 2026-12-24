@@ -1216,12 +1216,43 @@ ensure_slot (LrgMeshData *self,
         g_ptr_array_add (self->slots, NULL);
 }
 
+/* An unnamed slot of @self for the unnamed @slot of @other, whose own number
+ * has a name here.  Not one that another slot of @other goes to, so that they
+ * stay apart: those before it are in @slot_map, later unnamed ones may take
+ * their number.  The first that is left, so appending the same mesh again
+ * finds the same slot. */
+static guint
+find_unnamed_slot (const LrgMeshData *self,
+                   const LrgMeshData *other,
+                   guint              slot,
+                   const guint       *slot_map)
+{
+    guint candidate;
+    guint i;
+
+    for (candidate = 0; candidate < LRG_MESH_MAX_MATERIAL_SLOT; candidate++)
+    {
+        if (lrg_mesh_data_get_material_slot_name (self, candidate) != NULL)
+            continue;
+        if (candidate > slot && candidate < other->slots->len &&
+            lrg_mesh_data_get_material_slot_name (other, candidate) == NULL)
+            continue;
+        for (i = 0; i < slot && slot_map[i] != candidate; i++)
+            ;
+        if (i == slot)
+            break;
+    }
+    return candidate;
+}
+
 /* The slot of @self for slot @slot of @other: by name, else by number
- * when that is unnamed here too, else a new one. */
+ * when that is unnamed here too, else another unnamed one.  @slot_map has the
+ * slots before @slot. */
 static guint
 merge_slot (LrgMeshData       *self,
             const LrgMeshData *other,
-            guint              slot)
+            guint              slot,
+            const guint       *slot_map)
 {
     const gchar *name = lrg_mesh_data_get_material_slot_name (other, slot);
     guint        fresh = self->slots->len;
@@ -1242,6 +1273,12 @@ merge_slot (LrgMeshData       *self,
     {
         ensure_slot (self, slot);
         return slot;
+    }
+    else
+    {
+        fresh = find_unnamed_slot (self, other, slot, slot_map);
+        ensure_slot (self, fresh);
+        return fresh;
     }
     fresh = MIN (fresh, LRG_MESH_MAX_MATERIAL_SLOT);
     lrg_mesh_data_set_material_slot_name (self, fresh, name);
@@ -1322,7 +1359,7 @@ lrg_mesh_data_append (LrgMeshData       *self,
     /* Slots, then triangles submesh by submesh. */
     slot_map = g_new0 (guint, MAX (other->slots->len, 1));
     for (i = 0; i < other->slots->len; i++)
-        slot_map[i] = merge_slot (self, other, i);
+        slot_map[i] = merge_slot (self, other, i, slot_map);
     _lrg_mesh_data_drop_faces (self);
     for (i = 0; i < (other->submeshes != NULL ? other->submeshes->len : 1); i++)
     {

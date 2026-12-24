@@ -177,6 +177,7 @@ struct _LrgRealtime
 	gboolean          rays_tried;
 	Target            surface;         /* full floats, with a depth texture */
 	guint             surface_depth;
+	guint             surface_format;  /* of surface_depth, 0: the driver's choice */
 	Target            rays[2];         /* colours, the ways of the images beside them; those of rough surfaces */
 	guint             rays_way[2];
 	gboolean          has_rays;        /* of this frame */
@@ -1628,10 +1629,12 @@ ensure_ray_target (LrgRealtime *self,
 
 /* The two programs made of the lit library, and the targets. */
 static gboolean
-ensure_rays (LrgRealtime *self,
-             LrgLightSet *lights)
+ensure_rays (LrgRealtime     *self,
+             LrgDepthPrepass *prepass,
+             LrgLightSet     *lights)
 {
-	const gint w = self->f.width, h = self->f.height;
+	const gint  w = self->f.width, h = self->f.height;
+	const guint format = _lrg_depth_prepass_get_format (prepass);
 
 	if (!self->rays_tried)
 	{
@@ -1644,20 +1647,24 @@ ensure_rays (LrgRealtime *self,
 	}
 	if (self->surface_shader == NULL || self->trace_shader == NULL || get_pass (self, PASS_RESOLVE) == NULL)
 		return FALSE;
-	if (self->surface.fbo == 0 || self->surface.w != w || self->surface.h != h)
+	if (self->surface.fbo == 0 || self->surface.w != w || self->surface.h != h || self->surface_format != format)
 	{
 		target_free (&self->surface);
 		if (self->surface_depth != 0)
 			rlUnloadTexture (self->surface_depth);
 		self->surface.fbo = rlLoadFramebuffer ();
 		self->surface.tex = rlLoadTexture (NULL, w, h, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
-		self->surface_depth = rlLoadTextureDepth (w, h, false);
+		/* like the prepass's, which is copied into it */
+		self->surface_depth = _lrg_depth_texture_new (format, w, h);
+		self->surface_format = format;
 		rlFramebufferAttach (self->surface.fbo, self->surface.tex, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
 		rlFramebufferAttach (self->surface.fbo, self->surface_depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
 		if (!rlFramebufferComplete (self->surface.fbo))
 		{
 			rlDisableFramebuffer ();
 			target_free (&self->surface);
+			/* went with the framebuffer: the id may be another's by now */
+			self->surface_depth = 0;
 			return FALSE;
 		}
 		rlDisableFramebuffer ();
@@ -1678,7 +1685,7 @@ _lrg_realtime_rays_begin (LrgRealtime     *self,
 {
 	if (!ON (RAY_TRACING) || self->priming)
 		return NULL;
-	if (!ensure_rays (self, lights))
+	if (!ensure_rays (self, prepass, lights))
 	{
 		self->f.why[LRG_RENDER_FEATURE_RAY_TRACING] = self->surface_shader == NULL || self->trace_shader == NULL ? rays_broken :
 		                                              "the driver has no room for the images";

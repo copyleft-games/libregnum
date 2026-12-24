@@ -410,6 +410,8 @@ guint               lrg_post_processor_get_pass_count   (LrgPostProcessor   *sel
  * draw it into a target with a depth texture.
  *
  * Returns: %TRUE when a depth is of use
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean            lrg_post_processor_wants_depth      (LrgPostProcessor   *self);
@@ -426,6 +428,8 @@ gboolean            lrg_post_processor_wants_depth      (LrgPostProcessor   *sel
  * Hands the depth to every effect that reads it. Call it before
  * lrg_post_processor_process() or lrg_post_processor_render(), and again
  * with 0 before the texture is deleted. #LrgWorld3DRenderer does both.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void                lrg_post_processor_set_scene_depth  (LrgPostProcessor   *self,

@@ -24,7 +24,8 @@
 #include "../shading/lrg-sdf.h"
 
 #define MAX_LEVELS       (8)
-#define MAX_TRIANGLES    (G_MAXINT32 / 4)
+/* of a subdivided mesh: about 1.5 GB while it is made */
+#define MAX_TRIANGLES    (G_GUINT64_CONSTANT (1) << 24)
 #define REMESH_CELLS     (128)
 
 GType
@@ -524,7 +525,9 @@ lrg_mesh_data_subdivide (LrgMeshData  *self,
 	if (((guint64) lrg_mesh_data_get_n_triangles (self) << (2 * levels)) > MAX_TRIANGLES)
 	{
 		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT,
-		             "%u levels of %u triangles are too many", levels, lrg_mesh_data_get_n_triangles (self));
+		             "%u levels make %" G_GUINT64_FORMAT " triangles of %u, more than the limit of %" G_GUINT64_FORMAT,
+		             levels, (guint64) lrg_mesh_data_get_n_triangles (self) << (2 * levels),
+		             lrg_mesh_data_get_n_triangles (self), MAX_TRIANGLES);
 		return FALSE;
 	}
 	if (levels > 0)

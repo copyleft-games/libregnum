@@ -877,6 +877,18 @@ lrg_image_document_get_undo_limit (LrgImageDocument *self)
     return self->undo_limit;
 }
 
+/* whether one of the steps is of a layer that is still there */
+static gboolean
+has_steps (LrgImageDocument *self, GQueue *queue)
+{
+    GList *l;
+
+    for (l = queue->tail; l != NULL; l = l->prev)
+        if (g_ptr_array_find (self->layers, ((UndoEntry *)l->data)->layer, NULL))
+            return TRUE;
+    return FALSE;
+}
+
 static gboolean
 swap_layer_image (LrgImageDocument *self, GQueue *from, GQueue *to)
 {
@@ -932,12 +944,12 @@ gboolean
 lrg_image_document_can_undo (LrgImageDocument *self)
 {
     g_return_val_if_fail (LRG_IS_IMAGE_DOCUMENT (self), FALSE);
-    return !g_queue_is_empty (self->undo);
+    return has_steps (self, self->undo);
 }
 
 gboolean
 lrg_image_document_can_redo (LrgImageDocument *self)
 {
     g_return_val_if_fail (LRG_IS_IMAGE_DOCUMENT (self), FALSE);
-    return !g_queue_is_empty (self->redo);
+    return has_steps (self, self->redo);
 }

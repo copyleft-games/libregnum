@@ -40,6 +40,8 @@ G_BEGIN_DECLS
  *
  * How a picture whose shape differs from the sensor's is laid over it,
  * which decides the field of view a focal length gives.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -53,6 +55,8 @@ typedef enum
  * lrg_sensor_fit_get_type:
  *
  * Returns: the #GType of #LrgSensorFit
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_sensor_fit_get_type (void) G_GNUC_CONST;
@@ -72,6 +76,8 @@ G_DECLARE_FINAL_TYPE (LrgPhysicalCamera, lrg_physical_camera, LRG, PHYSICAL_CAME
  * (#LrgPhysicalCamera:physical-exposure off).
  *
  * Returns: (transfer full): a new #LrgPhysicalCamera
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPhysicalCamera * lrg_physical_camera_new (void);
@@ -81,6 +87,8 @@ LrgPhysicalCamera * lrg_physical_camera_new (void);
  * @entity: an #LrgEntity3D
  *
  * Returns: (transfer none) (nullable): the entity's physical camera
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPhysicalCamera * lrg_physical_camera_from_entity (LrgEntity3D *entity);
@@ -90,6 +98,8 @@ LrgPhysicalCamera * lrg_physical_camera_from_entity (LrgEntity3D *entity);
  * @self: an #LrgPhysicalCamera
  *
  * Returns: the focal length in millimetres
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_physical_camera_get_focal_length (LrgPhysicalCamera *self);
@@ -101,6 +111,8 @@ gfloat lrg_physical_camera_get_focal_length (LrgPhysicalCamera *self);
  *
  * Sets the lens.  The entity's #LrgCameraComponent gets the field of view
  * at once.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_physical_camera_set_focal_length (LrgPhysicalCamera *self,
@@ -111,6 +123,8 @@ void lrg_physical_camera_set_focal_length (LrgPhysicalCamera *self,
  * @self: an #LrgPhysicalCamera
  *
  * Returns: the f-number
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_physical_camera_get_f_number (LrgPhysicalCamera *self);
@@ -121,6 +135,8 @@ gfloat lrg_physical_camera_get_f_number (LrgPhysicalCamera *self);
  * @f_number: the f-number, clamped to 0.5 .. 128 (small blurs more)
  *
  * Sets the aperture.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_physical_camera_set_f_number (LrgPhysicalCamera *self,
@@ -131,6 +147,8 @@ void lrg_physical_camera_set_f_number (LrgPhysicalCamera *self,
  * @self: an #LrgPhysicalCamera
  *
  * Returns: the distance to the plane in focus, in world units
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_physical_camera_get_focus_distance (LrgPhysicalCamera *self);
@@ -141,6 +159,8 @@ gfloat lrg_physical_camera_get_focus_distance (LrgPhysicalCamera *self);
  * @distance: world units along the view direction, clamped to 0.01 .. 1e6
  *
  * Sets the focus.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_physical_camera_set_focus_distance (LrgPhysicalCamera *self,
@@ -151,6 +171,8 @@ void lrg_physical_camera_set_focus_distance (LrgPhysicalCamera *self,
  * @self: an #LrgPhysicalCamera
  *
  * Returns: the shutter angle in degrees
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_physical_camera_get_shutter_angle (LrgPhysicalCamera *self);
@@ -162,6 +184,8 @@ gfloat lrg_physical_camera_get_shutter_angle (LrgPhysicalCamera *self);
  *   blur) .. 360 (the whole frame)
  *
  * Sets the shutter.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_physical_camera_set_shutter_angle (LrgPhysicalCamera *self,
@@ -175,6 +199,8 @@ void lrg_physical_camera_set_shutter_angle (LrgPhysicalCamera *self,
  *
  * Sets both sides, each clamped to 1 .. 500: 36 x 24 full frame, 24.89 x
  * 18.66 Super 35, 21.95 x 18.6 anamorphic 35 mm, 70.41 x 52.63 IMAX.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_physical_camera_set_sensor_size (LrgPhysicalCamera *self,
@@ -188,6 +214,8 @@ void lrg_physical_camera_set_sensor_size (LrgPhysicalCamera *self,
  * @out_height: (out) (optional): the height in millimetres
  *
  * Gets the sensor's size.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_physical_camera_get_sensor_size (LrgPhysicalCamera *self,
@@ -204,6 +232,8 @@ void lrg_physical_camera_get_sensor_size (LrgPhysicalCamera *self,
  * from the sensor, the squeeze and #LrgPhysicalCamera:sensor-fit.
  *
  * Returns: millimetres
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_physical_camera_get_picture_height (LrgPhysicalCamera *self,
@@ -216,6 +246,8 @@ gfloat lrg_physical_camera_get_picture_height (LrgPhysicalCamera *self,
  *
  * Returns: the vertical field of view in degrees, 2 atan (picture height /
  *   (2 focal length))
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_physical_camera_get_fov (LrgPhysicalCamera *self,
@@ -228,6 +260,8 @@ gfloat lrg_physical_camera_get_fov (LrgPhysicalCamera *self,
  * @aspect: as in lrg_physical_camera_get_picture_height()
  *
  * Sets the focal length that gives @fov.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_physical_camera_set_fov (LrgPhysicalCamera *self,
@@ -240,6 +274,8 @@ void lrg_physical_camera_set_fov (LrgPhysicalCamera *self,
  * @fps: frames per second, or 0 for #LrgPhysicalCamera:frame-rate
  *
  * Returns: how long the shutter is open, in seconds (angle / 360 / fps)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_physical_camera_get_shutter_time (LrgPhysicalCamera *self,
@@ -254,6 +290,8 @@ gfloat lrg_physical_camera_get_shutter_time (LrgPhysicalCamera *self,
  * ISO).  A closed shutter (angle 0) counts as 1 degree.
  *
  * Returns: the exposure value in stops
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_physical_camera_get_ev100 (LrgPhysicalCamera *self,
@@ -272,6 +310,8 @@ gfloat lrg_physical_camera_get_ev100 (LrgPhysicalCamera *self,
  * it was lit; its default is the EV100 of a new camera.
  *
  * Returns: stops; a renderer multiplies linear light by 2 to this power
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_physical_camera_get_exposure (LrgPhysicalCamera *self,
@@ -286,6 +326,8 @@ gfloat lrg_physical_camera_get_exposure (LrgPhysicalCamera *self,
  *
  * The depth of field in world units, for a circle of confusion of the
  * sensor's diagonal / 1500 (0.029 mm on full frame).
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_physical_camera_get_focus_range (LrgPhysicalCamera *self,
@@ -298,6 +340,8 @@ void lrg_physical_camera_get_focus_range (LrgPhysicalCamera *self,
  *
  * Gives the entity's #LrgCameraComponent (if any) the field of view.  This
  * happens by itself when a setting changes and in late update.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_physical_camera_sync (LrgPhysicalCamera *self);

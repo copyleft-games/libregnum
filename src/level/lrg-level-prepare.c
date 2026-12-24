@@ -57,6 +57,7 @@ typedef struct
 	GMutex               lock;
 	GCond                changed;
 	guint                done;
+	gboolean             cancelled;
 	const Job           *current;  /* started last */
 } Prepare;
 
@@ -145,8 +146,8 @@ add_node (Prepare *p,
 	for (i = 0; list != NULL && i < list->len; i++)
 	{
 		LrgComponentDesc *desc = (LrgComponentDesc *) g_ptr_array_index (list, i);
-		const GValue     *land = lrg_component_desc_get_value (desc, "landscape");
-		const GValue     *person = lrg_component_desc_get_value (desc, "person");
+		const GValue     *land = lrg_component_desc_get_value (desc, "landscape-path");
+		const GValue     *person = lrg_component_desc_get_value (desc, "person-path");
 
 		if (g_strcmp0 (lrg_component_desc_get_type_name (desc), "landscape3d") == 0 && land != NULL &&
 		    G_VALUE_HOLDS_STRING (land))
@@ -158,7 +159,7 @@ add_node (Prepare *p,
 	for (i = 0; asset != NULL && list != NULL && i < list->len; i++)
 	{
 		LrgComponentDesc *desc = (LrgComponentDesc *) g_ptr_array_index (list, i);
-		const GValue     *groom = lrg_component_desc_get_value (desc, "groom");
+		const GValue     *groom = lrg_component_desc_get_value (desc, "groom-path");
 
 		if (g_strcmp0 (lrg_component_desc_get_type_name (desc), "groom3d") == 0 && groom != NULL &&
 		    G_VALUE_HOLDS_STRING (groom))
@@ -197,12 +198,23 @@ run_job (gpointer data,
 	const Job *job = (const Job *) data;
 	Prepare   *p = (Prepare *) user_data;
 	gint64     start = g_get_monotonic_time ();
+	gboolean   cancelled;
 
 	/* threads of the pool may come from a thread that was pinned */
 	(void) _lrg_cpu_affinity_widen ();
 	g_mutex_lock (&p->lock);
-	p->current = job;
+	cancelled = p->cancelled;
+	if (cancelled)
+	{
+		/* counts as done, for the thread that waits */
+		p->done++;
+		g_cond_signal (&p->changed);
+	}
+	else
+		p->current = job;
 	g_mutex_unlock (&p->lock);
+	if (cancelled)
+		return;
 	switch (job->kind)
 	{
 	case JOB_SKY:
@@ -250,7 +262,7 @@ compare_jobs (gconstpointer a,
 	return (gint) x->kind - (gint) y->kind;
 }
 
-void
+gboolean
 _lrg_level_prepare (LrgLevel             *level,
                     LrgAssetManager      *manager,
                     const gchar          *base_dir,
@@ -295,9 +307,10 @@ _lrg_level_prepare (LrgLevel             *level,
 	{
 		g_autofree gchar *name = NULL;
 		gfloat            share = (gfloat) p.done / (gfloat) p.jobs->len;
+		gboolean          go_on;
 
 		/* a first start: the driver has not seen the programs either */
-		if (land && g_get_monotonic_time () - start > 400 * G_TIME_SPAN_MILLISECOND)
+		if (land && !p.cancelled && g_get_monotonic_time () - start > 400 * G_TIME_SPAN_MILLISECOND)
 		{
 			g_mutex_unlock (&p.lock);
 			land = _lrg_landscape_warm_programs (step++);
@@ -305,16 +318,17 @@ _lrg_level_prepare (LrgLevel             *level,
 			if (p.done >= p.jobs->len)
 				break;
 		}
-		if (func == NULL)
+		if (func == NULL || p.cancelled)
 		{
 			g_cond_wait (&p.changed, &p.lock);
 			continue;
 		}
 		name = p.current != NULL ? g_path_get_basename (p.current->path) : NULL;
 		g_mutex_unlock (&p.lock);
-		func (share, name, user_data);
+		go_on = func (share, name, user_data);
 		g_mutex_lock (&p.lock);
-		if (p.done < p.jobs->len)
+		p.cancelled = !go_on;
+		if (go_on && p.done < p.jobs->len)
 			(void) g_cond_wait_until (&p.changed, &p.lock, g_get_monotonic_time () + 33 * G_TIME_SPAN_MILLISECOND);
 	}
 	g_mutex_unlock (&p.lock);
@@ -324,10 +338,11 @@ _lrg_level_prepare (LrgLevel             *level,
 		(void) lrg_cpu_affinity_pin_to_performance_cores (NULL);
 	lrg_debug (LRG_LOG_DOMAIN_CORE, "prepared %u things in %.2f s, processor time so far %.1f s", p.jobs->len,
 	           (gdouble) (g_get_monotonic_time () - start) / 1e6, (gdouble) clock () / CLOCKS_PER_SEC);
-	if (func != NULL)
-		func (1.0f, NULL, user_data);
+	if (func != NULL && !p.cancelled)
+		p.cancelled = !func (1.0f, NULL, user_data);
 	g_ptr_array_unref (p.jobs);
 	g_hash_table_unref (p.known);
 	g_cond_clear (&p.changed);
 	g_mutex_clear (&p.lock);
+	return !p.cancelled;
 }

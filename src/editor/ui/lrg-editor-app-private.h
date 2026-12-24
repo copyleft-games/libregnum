@@ -153,6 +153,7 @@ struct _LrgEditorApp
 	gint64                level_saved_mtime;
 	gchar                *level_dir;      /* base dir cache without a project */
 	gdouble               last_autosave;
+	gboolean              autosaved;      /* there may be files to remove */
 	gchar                *window_title;
 	gchar                *window_shot;    /* pending full-window screenshot */
 	GPtrArray            *asset_monitors; /* GFileMonitor* of the project folders */
@@ -203,6 +204,14 @@ G_GNUC_INTERNAL void     editor_app_request         (LrgEditorApp *self, EditorP
 G_GNUC_INTERNAL void     editor_app_perform_pending (LrgEditorApp *self, EditorPending what, const gchar *path);
 G_GNUC_INTERNAL gboolean editor_app_save            (LrgEditorApp *self);
 G_GNUC_INTERNAL gboolean editor_app_save_as         (LrgEditorApp *self, const gchar *path);
+/* What is not saved, in words (transfer full); NULL when nothing. Pictures
+ * stay open when the level changes, so only quitting asks about them. */
+G_GNUC_INTERNAL gchar *  editor_app_describe_unsaved (LrgEditorApp *self, gboolean pictures);
+/* The autosave of @path when it is newer than the file, else NULL. */
+G_GNUC_INTERNAL gchar *  editor_app_newer_autosave  (LrgEditorApp *self, const gchar *path);
+G_GNUC_INTERNAL void     editor_app_drop_autosave   (LrgEditorApp *self, const gchar *path);
+G_GNUC_INTERNAL void     editor_app_drop_recovery   (LrgEditorApp *self);
+G_GNUC_INTERNAL void     editor_app_level_written   (LrgEditorApp *self);
 G_GNUC_INTERNAL void     editor_app_confirm_choice  (LrgEditorApp *self, gint choice);
 G_GNUC_INTERNAL LrgScriptLanguage editor_script_language_for_path (const gchar *path);
 G_GNUC_INTERNAL void     editor_app_open_file       (LrgEditorApp *self, const gchar *path, gint line, gint col);

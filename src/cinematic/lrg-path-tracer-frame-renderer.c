@@ -255,6 +255,8 @@ lrg_path_tracer_frame_renderer_class_init (LrgPathTracerFrameRendererClass *klas
 	 * LrgPathTracerFrameRenderer:settings:
 	 *
 	 * The quality; its samples are those of a whole frame.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SETTINGS] =
 		g_param_spec_object ("settings", NULL, "Quality of a frame", LRG_TYPE_PATH_TRACER_SETTINGS,
@@ -264,6 +266,8 @@ lrg_path_tracer_frame_renderer_class_init (LrgPathTracerFrameRendererClass *klas
 	 * LrgPathTracerFrameRenderer:tonemap:
 	 *
 	 * The curve that fits the light into the picture.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TONEMAP] =
 		g_param_spec_enum ("tonemap", NULL, "Tone curve", LRG_TYPE_TONEMAP_OPERATOR, LRG_TONEMAP_OPERATOR_ACES,
@@ -273,6 +277,8 @@ lrg_path_tracer_frame_renderer_class_init (LrgPathTracerFrameRendererClass *klas
 	 * LrgPathTracerFrameRenderer:environment:
 	 *
 	 * The sky of worlds without one.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ENVIRONMENT] =
 		g_param_spec_object ("environment", NULL, "Sky of worlds without one", LRG_TYPE_ENVIRONMENT,

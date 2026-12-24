@@ -135,7 +135,7 @@ What differs on purpose: light bounces, everything casts shadows (foliage too, w
 | =translucency=, =translucency_color= | part of the diffuse light goes through: feathers, leaves, paper |
 | =transmission= | glass; =roughness= frosts it, the base colour tints it. The mesh must be closed |
 | =ior= | index of refraction; also sets the reflectance of plastics and stone |
-| =thin_walled= | a pane or bubble: light crosses without bending, the mesh may be open. Thin panes are always clear |
+| =thin_walled= | a pane or bubble: light crosses without bending, the mesh may be open. Thin panes are always clear, and so is a frosted body with the index of what is around it (ice in water) |
 | =attenuation_color=, =attenuation_distance= | absorption inside glass |
 | =clearcoat=, =clearcoat_roughness= | varnish over the surface, following the mesh normal |
 | =sheen=, =sheen_color=, =sheen_roughness= | the light rim of cloth and down |
@@ -217,15 +217,15 @@ lrg_path_tracer_set_water (tracer, water);
 
 Waves are added one by one (=lrg_path_tracer_water_add_wave()=), at random, or copied from the real-time water (=lrg_path_tracer_water_add_surface_waves()=, without its floating origin); the =time= property moves them. =lrg_path_tracer_water_evaluate()= gives the height and normal to place floating things. =lrg_path_tracer_water_set_floor()= adds a matt floor; any geometry may stand in the water. The sides of bounded water are open: light goes straight through them and is only dimmed by the water on its way, so enclose it.
 
-=lrg_path_tracer_add_water()= adds more bodies: pools at several heights, a lake beside the sea. They should not overlap. A world brings all of its =LrgWaterComponent= bodies, with the waves (the extra ones too), the fine ripples, the foam and the time of the real-time surface: a plane becomes an =LrgPathTracerWater=, a river or a lake with an outline a mesh of clear water in cells of an eighth of the shortest wave. That mesh has no floor: the terrain closes it. =absorption= of the component, when set, replaces the colour white light has after 2 units.
+=lrg_path_tracer_add_water()= adds more bodies: pools at several heights, a lake beside the sea. They should not overlap. A world brings all of its =LrgWaterComponent= bodies, with the waves (the extra ones too), the fine ripples, the foam and the time of the real-time surface: a plane becomes an =LrgPathTracerWater= (left out when the camera does not see its render layer), a river or a lake with an outline a mesh of clear water in cells of an eighth of the shortest wave. That mesh has no floor: the terrain closes it. =absorption= of the component, when set, replaces the colour white light has after 2 units.
 
-Endless water repeats after =tile-size= (32 units) and bends waves slightly to fit. The colour of deep water is an approximation: it is lit by the sky and the sun without shadows. The water does not move during the exposure.
+Endless water repeats after =tile-size= (32 units) and bends waves slightly to fit. Waves longer than a quarter of the tile are left as they are. They are summed where a ray needs them instead of read from a table, and so are all waves of a body more than 200 of its shortest waves wide, which takes longer the more waves there are. The colour of deep water is an approximation: it is lit by the sky and the sun without shadows. The water does not move during the exposure.
 
 ** Rendering
 :PROPERTIES:
 :CUSTOM_ID: path-tracer-rendering
 :END:
-=lrg_path_tracer_render()= blocks; =lrg_path_tracer_render_async()= works on a copy of the scene in worker threads and reports in the caller's main context. Passes of 1, 1, 2, 4, 8, 16, 16 ... samples run over the tiles. After a pass (at most twice a second) =progress= comes with a new picture in =lrg_path_tracer_get_canvas()=. A cancelled render fails with =G_IO_ERROR_CANCELLED= and keeps what it had; =time-limit= ends one successfully with fewer samples (=lrg_path_tracer_get_samples()=).
+=lrg_path_tracer_render()= blocks; =lrg_path_tracer_render_async()= works on a copy of the scene in worker threads and reports in the caller's main context. Passes of 1, 1, 2, 4, 8, 16, 16 ... samples run over the tiles. After a pass (at most twice a second) =progress= comes with a new picture in =lrg_path_tracer_get_canvas()=. A cancelled render fails with =G_IO_ERROR_CANCELLED= and keeps what it had, or the picture before when it was stopped before every pixel had a sample; =time-limit= ends one successfully with fewer samples (=lrg_path_tracer_get_samples()=).
 
 The picture depends on the scene, the settings and the =seed=, not on =threads=. Only a time limit or cancellation makes it depend on the machine.
 
@@ -274,7 +274,7 @@ on_picture (GObject *source, GAsyncResult *result, gpointer game)
 }
 #+end_src
 
-The main context of the calling thread must run: a game loop without GLib calls =while (g_main_context_iteration (NULL, FALSE));= once a frame. =lrg_path_tracer_get_snapshot_time()= tells how long the copy took: 5 ms for the valley of the tests (nine terrain chunks, 1000 plants, a river, a character) on 16 cores, 31 ms when nothing was prepared. What keeps it short is =lrg_path_tracer_set_keep_assets()=, which both calls turn on: model files, texture files, terrain chunks and meshes made in code stay in memory with their trees. A change of one replaces it alone; what no picture has shown for 16 pictures is freed, and all of it when the setting is turned off. Textures that exist only on the GPU are read back each time, once each, which waits for the graphics card.
+The main context of the calling thread must run: a game loop without GLib calls =while (g_main_context_iteration (NULL, FALSE));= once a frame. =lrg_path_tracer_get_snapshot_time()= tells how long the copy took: 5 ms for the valley of the tests (nine terrain chunks, 1000 plants, a river, a character) on 16 cores, 31 ms when nothing was prepared. What keeps it short is =lrg_path_tracer_set_keep_assets()=, which both calls turn on: model files, texture files, terrain chunks and meshes made in code stay in memory with their trees. A change of one replaces it alone; what no picture has shown for 16 pictures is freed, the ground and grass of a landscape around the camera (over 100 MB a place) one picture after the camera went elsewhere, and all of it when the setting is turned off. Textures that exist only on the GPU are read back each time, once each, which waits for the graphics card.
 
 | What the call does (32 x 32 picture, 16 cores, without a window) | first | later |
 |------------------------------------------------------------------+-------+-------|

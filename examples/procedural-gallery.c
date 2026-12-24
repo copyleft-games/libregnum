@@ -377,6 +377,7 @@ draw_engine (const gchar        *directory,
 	g_autoptr(LrgEnvironment) environment = NULL;
 	g_autoptr(LrgCamera3D) camera = NULL;
 	g_autoptr(GrlRenderTexture) target = NULL;
+	g_autoptr(GrlTexture) picture = NULL;
 	g_autoptr(GrlImage) image = NULL;
 	g_autoptr(LrgLightComponent) sun = NULL;
 	g_autoptr(LrgEntity3D) sun_entity = NULL;
@@ -469,7 +470,8 @@ draw_engine (const gchar        *directory,
 		lrg_world3d_renderer_render (renderer, world, camera, target, width, height);
 		grl_window_end_drawing (window);
 	}
-	image = grl_texture_to_image (grl_render_texture_get_texture (target));
+	picture = grl_render_texture_get_texture (target);
+	image = grl_texture_to_image (picture);
 	grl_image_flip_vertical (image);
 	if (!grl_image_export (image, path))
 	{
@@ -478,6 +480,8 @@ draw_engine (const gchar        *directory,
 	}
 	g_print ("%s\n", path);
 	lrg_world3d_renderer_release (renderer);
+	/* before the window goes, which has what they are made of */
+	g_clear_object (&picture);
 	g_clear_object (&target);
 	g_clear_object (&renderer);
 	g_clear_object (&world);
@@ -533,6 +537,11 @@ main (int    argc,
 	gint scenery = LRG_BACKDROP_SCENERY_MEADOW;
 
 	g_option_context_add_main_entries (context, entries, NULL);
+	g_option_context_set_description (context,
+	                                  "Examples:\n"
+	                                  "  procedural-gallery --out /tmp/gallery\n"
+	                                  "  procedural-gallery --out /tmp/gallery --size 960\n"
+	                                  "  procedural-gallery --out /tmp/gallery --engine --sky sunset\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
 		g_printerr ("%s\n", error->message);

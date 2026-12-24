@@ -1317,7 +1317,7 @@ Registry name =lamp3d=, since 0.34. What glows and what it lights are two things
 | =brightness=, =glow= | 1 | times what the lights and the materials have by themselves |
 | =fade= | 0 | seconds until it is fully on or off |
 
-=lrg_lamp_component_new()=, =lrg_lamp_component_set_on()=, =lrg_lamp_component_get_on()=; =lrg_lamp_component_get_level()= is how bright it is now; =lrg_lamp_component_refresh()= looks for its lights and materials again after some were added.
+=lrg_lamp_component_new()=, =lrg_lamp_component_set_on()=, =lrg_lamp_component_get_on()=; =lrg_lamp_component_get_level()= is how bright it is now; =lrg_lamp_component_refresh()= looks for its lights and materials again after some were added. When the component is removed they are again what they were before it came.
 
 The =beam= of a spot light (=LrgLightComponent:beam=, =LrgLightBeam=, =LRG_TYPE_LIGHT_BEAM=, =lrg_light_beam_get_type()=) is =round=, =dipped= or =full=: the low beam of a headlight is wide and flat, with a sharp upper edge that climbs on the right, the high beam has no edge. Both stand upright however the lamp turns. =lrg_light_set_set_light_beam()= and =lrg_light_set_get_light_beam()= do it on a light set. The path tracer and the lightmap baker take every beam for a round one.
 
@@ -1329,7 +1329,7 @@ Registry name =sculpt3d=, since 0.34. Lets a running game change the mesh of its
 
 | Property | Default | Meaning |
 |----------+---------+---------|
-| =file= | none | a saved sculpt to start with |
+| =sculpt-path= | none | a saved sculpt to start with, as soon as the entity has loaded its mesh |
 | =collider-interval= | 0.25 | seconds between updates of the entity's mesh colliders while the shape changes; 0 for every step, -1 for never |
 | =collider-thread= | no | make them on another thread: no hitch, but not at the same moment in every run |
 
@@ -1338,6 +1338,7 @@ Registry name =sculpt3d=, since 0.34. Lets a running game change the mesh of its
 | =lrg_sculpt_component_new()=, =lrg_sculpt_component_start()= | start while loading, or the first stroke does |
 | =lrg_sculpt_component_pick()= | what a ray from the camera hits on the present shape |
 | =lrg_sculpt_component_begin_stroke()=, =lrg_sculpt_component_continue_stroke()=, =lrg_sculpt_component_end_stroke()= | a brush under a cursor or crosshair |
+| =lrg_sculpt_component_cancel_stroke()= | takes a stroke back that is not ended yet |
 | =lrg_sculpt_component_dent()= | pushes the surface in, for a hit |
 | =lrg_sculpt_component_apply_stroke()= | a stroke another player made |
 | =lrg_sculpt_component_undo()=, =lrg_sculpt_component_redo()= | |

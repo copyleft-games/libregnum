@@ -235,8 +235,11 @@ set_property_converted (GObject      *obj,
 	return ok;
 }
 
+/* Sets what @desc of @node says; a name that @obj does not have is a mistake
+ * in the level and warned about. */
 static void
 apply_component_props (GObject          *obj,
+                       LrgNode          *node,
                        LrgComponentDesc *desc)
 {
 	GObjectClass *klass = G_OBJECT_GET_CLASS (obj);
@@ -254,7 +257,11 @@ apply_component_props (GObject          *obj,
 
 		pspec = g_object_class_find_property (klass, name);
 		if (pspec == NULL)
+		{
+			g_warning ("level: node '%s': component '%s' has no property '%s'", lrg_node_get_name (node),
+			           lrg_component_desc_get_type_name (desc), name);
 			continue;
+		}
 
 		set_property_converted (obj, pspec, src);
 	}
@@ -296,7 +303,7 @@ instantiate_node (LrgNode     *node,
 
 		if (LRG_IS_COMPONENT (comp))
 		{
-			apply_component_props (comp, desc);
+			apply_component_props (comp, node, desc);
 			lrg_game_object_add_component (object, LRG_COMPONENT (comp));
 		}
 		g_object_unref (comp);
@@ -432,11 +439,11 @@ static void
 resolve_component_files (Instantiate3D *ctx,
                          GObject       *comp)
 {
-	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "file" : LRG_IS_GROOM_COMPONENT (comp) ? "groom" :
+	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "sculpt-path" : LRG_IS_GROOM_COMPONENT (comp) ? "groom-path" :
 	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" :
-	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape" :
+	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape-path" :
 	                              LRG_IS_AIR_SOUND_COMPONENT (comp) || LRG_IS_AIR_COMPONENT (comp) ? "responses" :
-	                              LRG_IS_PERSON_COMPONENT (comp) ? "person" :
+	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" :
 	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "file" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
@@ -481,7 +488,7 @@ create_registry_components (Instantiate3D *ctx,
 		if (comp == NULL || !LRG_IS_COMPONENT (comp))
 			continue;
 
-		apply_component_props (comp, desc);
+		apply_component_props (comp, node, desc);
 		resolve_component_files (ctx, comp);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (comp));
 	}
@@ -1085,13 +1092,27 @@ apply_material_ref (LrgNodeVisual   *visual,
 		g_object_set (comp, "material", material, NULL);
 }
 
+/* The file @ref names in the project (the folder with the project.ryaml)
+ * that @base_dir is in: levels usually are in a folder of it, and what they
+ * name is relative to the project. */
+static gchar *
+find_in_project (const gchar *base_dir,
+                 const gchar *ref)
+{
+	g_autofree gchar *manifest = base_dir != NULL ? lrg_physics_settings_find_project (base_dir) : NULL;
+	g_autofree gchar *root = manifest != NULL ? g_path_get_dirname (manifest) : NULL;
+	g_autofree gchar *path = root != NULL ? g_build_filename (root, ref, NULL) : NULL;
+
+	return path != NULL && g_file_test (path, G_FILE_TEST_EXISTS) ? g_canonicalize_filename (path, NULL) : NULL;
+}
+
 /*
  * resolve_asset_ref:
  *
  * The existing file an authored reference names: `guid:` through the
  * manager's GUID index; an absolute path as is; a relative one tried
- * against @base_dir, the manager's search paths, its project root and
- * finally the working directory.
+ * against @base_dir, the manager's search paths, its project root, the
+ * project @base_dir is in and finally the working directory.
  *
  * Returns: (transfer full) (nullable): the canonical path, or NULL
  */
@@ -1145,7 +1166,12 @@ resolve_asset_ref (LrgAssetManager *manager,
 		}
 	}
 
-	/* 3. the working directory */
+	/* 3. the project the level is in, for a manager that has none */
+	path = find_in_project (base_dir, ref);
+	if (path != NULL)
+		return path;
+
+	/* 4. the working directory */
 	if (g_file_test (ref, G_FILE_TEST_EXISTS))
 		return g_canonicalize_filename (ref, NULL);
 	return NULL;
@@ -2187,7 +2213,13 @@ instantiate_level (LrgLevel              *level,
 
 	/* what takes time, on all processors; the nodes then find it made */
 	lrg_asset_cache_hold (cache);
-	_lrg_level_prepare (level, ctx.assets, base_dir, resolve_asset_ref, func, user_data);
+	if (!_lrg_level_prepare (level, ctx.assets, base_dir, resolve_asset_ref, func, user_data))
+	{
+		lrg_asset_cache_release (cache);
+		g_hash_table_unref (ctx.used_guids);
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Loading the level was cancelled");
+		return FALSE;
+	}
 
 	/* probe-volume nodes stand in for baked grids until the first bake */
 	{

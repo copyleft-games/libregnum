@@ -32,7 +32,7 @@
 #include "lrg-voxel-noise-generator.h"
 #include "lrg-voxel-private.h"
 #include "lrg-voxel-yaml-private.h"
-#include "../shading/lrg-noise.h"
+#include "../shading/lrg-noise-private.h"
 #include "../lrg-log.h"
 
 #define TREE_CELL        (6)
@@ -156,11 +156,11 @@ lrg_voxel_noise_generator_height_at (LrgVoxelNoiseGenerator *self,
 
 	seed = lrg_voxel_generator_get_seed (LRG_VOXEL_GENERATOR (self));
 	h = self->base + self->amplitude *
-	    lrg_noise_fbm2 (x * self->scale, z * self->scale, (gint) self->octaves, 2.0f, 0.5f, 0.0f, seed);
+	    _lrg_noise_fbm2_rounded (x * self->scale, z * self->scale, (gint) self->octaves, 2.0f, 0.5f, 0.0f, seed);
 	if (self->mountain_amp > 0.0f)
 	{
-		gfloat mask = lrg_noise_fbm2 (x * self->mountain_scale + 101.3f, z * self->mountain_scale - 47.9f,
-		                              4, 2.0f, 0.5f, 0.0f, seed + 1);
+		gfloat mask = _lrg_noise_fbm2_rounded (x * self->mountain_scale + 101.3f, z * self->mountain_scale - 47.9f,
+		                                       4, 2.0f, 0.5f, 0.0f, seed + 1);
 
 		/* smoothstep of the mask: ranges rise smoothly to at most the amplitude */
 		mask = CLAMP (mask * 2.0f, 0.0f, 1.0f);
@@ -183,10 +183,10 @@ climate (LrgVoxelNoiseGenerator *self,
 	gfloat  t;
 	gfloat  m;
 
-	t = 0.5f + 0.75f * lrg_noise_fbm2 (x * self->biome_scale + 300.0f, z * self->biome_scale - 211.0f,
-	                                   3, 2.0f, 0.5f, 0.0f, seed + 2);
-	m = 0.5f + 0.75f * lrg_noise_fbm2 (x * self->biome_scale - 613.0f, z * self->biome_scale + 77.0f,
-	                                   3, 2.0f, 0.5f, 0.0f, seed + 3);
+	t = 0.5f + 0.75f * _lrg_noise_fbm2_rounded (x * self->biome_scale + 300.0f, z * self->biome_scale - 211.0f,
+	                                            3, 2.0f, 0.5f, 0.0f, seed + 2);
+	m = 0.5f + 0.75f * _lrg_noise_fbm2_rounded (x * self->biome_scale - 613.0f, z * self->biome_scale + 77.0f,
+	                                            3, 2.0f, 0.5f, 0.0f, seed + 3);
 	t -= MAX (h - self->base, 0.0f) / 120.0f;
 	*out_t = CLAMP (t, 0.0f, 1.0f);
 	*out_m = CLAMP (m, 0.0f, 1.0f);
@@ -220,10 +220,10 @@ cave_distance (LrgVoxelNoiseGenerator *self,
                gint                    z)
 {
 	gfloat s = self->cave_scale;
-	gfloat n1 = lrg_noise_fbm3 ((gfloat) x * s, (gfloat) y * s * 1.6f, (gfloat) z * s, 3, 2.0f, 0.5f, 0.0f,
-	                            seed + 11);
-	gfloat n2 = lrg_noise_fbm3 ((gfloat) x * s + 31.7f, (gfloat) y * s * 1.6f, (gfloat) z * s - 12.1f, 3, 2.0f,
-	                            0.5f, 0.0f, seed + 23);
+	gfloat n1 = _lrg_noise_fbm3_rounded ((gfloat) x * s, (gfloat) y * s * 1.6f, (gfloat) z * s, 3, 2.0f, 0.5f, 0.0f,
+	                                     seed + 11);
+	gfloat n2 = _lrg_noise_fbm3_rounded ((gfloat) x * s + 31.7f, (gfloat) y * s * 1.6f, (gfloat) z * s - 12.1f, 3, 2.0f,
+	                                     0.5f, 0.0f, seed + 23);
 
 	return (MAX (fabsf (n1), fabsf (n2)) - self->cave_threshold) * CAVE_SHARPNESS;
 }

@@ -115,7 +115,8 @@ main () {
 	then
 		mkdir "${runtime_dir}/config" "${runtime_dir}/data" "${runtime_dir}/cache"
 		xdg_env+=(XDG_CONFIG_HOME="${runtime_dir}/config" XDG_DATA_HOME="${runtime_dir}/data"
-		          XDG_CACHE_HOME="${runtime_dir}/cache")
+		          XDG_CACHE_HOME="${runtime_dir}/cache"
+		          LRG_ASSET_CACHE="${LRG_ASSET_CACHE:-${runtime_dir}/cache/assets}")
 	fi
 
 	if [[ -n "${timeout_s}" ]]

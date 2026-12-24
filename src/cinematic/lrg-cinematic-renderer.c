@@ -18,9 +18,12 @@
 #include "lrg-cinematic-color-private.h"
 #include "lrg-camera-rig.h"
 #include "lrg-physical-camera.h"
+#include "../animation/lrg-sequence-player-private.h"
 #include "../audio/lrg-audio-manager.h"
 #include "../audio/lrg-sound-bank.h"
 #include "../graphics/lrg-hdr-image.h"
+#include "../lighting/lrg-environment.h"
+#include "../postprocess/lrg-color-lut.h"
 #include "../reel/lrg-reel-audio-track.h"
 #include "../reel/lrg-reel-gif-exporter.h"
 #include "../reel/lrg-reel-seq-exporter.h"
@@ -311,6 +314,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:world:
 	 *
 	 * The world the sequence plays in.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_WORLD] =
 		g_param_spec_object ("world", NULL, "The world", LRG_TYPE_WORLD3D, once);
@@ -319,6 +324,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:sequence:
 	 *
 	 * The sequence that is filmed.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SEQUENCE] =
 		g_param_spec_object ("sequence", NULL, "The sequence", LRG_TYPE_SEQUENCE, once);
@@ -327,6 +334,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:frame-renderer:
 	 *
 	 * What draws the pictures.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_FRAME_RENDERER] =
 		g_param_spec_object ("frame-renderer", NULL, "What draws the pictures", LRG_TYPE_FRAME_RENDERER, once);
@@ -335,6 +344,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:width:
 	 *
 	 * Picture width in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_WIDTH] = g_param_spec_int ("width", NULL, "Picture width", 1, MAX_SIZE, 1280, rw);
 
@@ -342,6 +353,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:height:
 	 *
 	 * Picture height in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_HEIGHT] = g_param_spec_int ("height", NULL, "Picture height", 1, MAX_SIZE, 720, rw);
 
@@ -349,6 +362,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:fps:
 	 *
 	 * Frames per second, 0 for the sequence's.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_FPS] =
 		g_param_spec_double ("fps", NULL, "Frames per second, 0 for the sequence's", 0.0, 1000.0, 0.0, rw);
@@ -357,6 +372,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:motion-samples:
 	 *
 	 * Moments averaged while the shutter is open.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MOTION_SAMPLES] =
 		g_param_spec_uint ("motion-samples", NULL, "Moments per frame", 1, MAX_SAMPLES, 1, rw);
@@ -365,6 +382,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:lens-samples:
 	 *
 	 * Pictures averaged per moment.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_LENS_SAMPLES] =
 		g_param_spec_uint ("lens-samples", NULL, "Pictures per moment", 1, MAX_SAMPLES, 1, rw);
@@ -374,6 +393,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Aspect (width over height) the picture is masked to with black bars,
 	 * such as 2.39; 0 for no bars.  The camera's view does not change.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_LETTERBOX] =
 		g_param_spec_float ("letterbox", NULL, "Aspect masked with black bars, 0 for none", 0.0f, 16.0f, 0.0f, rw);
@@ -383,6 +404,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Draws the action (93 %) and title (90 %) safe areas and the centre
 	 * into the pictures: for review copies only.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SAFE_AREAS] =
 		g_param_spec_boolean ("safe-areas", NULL, "Draw the safe areas", FALSE, rw);
@@ -392,6 +415,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Blends two cameras where their camera cut sections overlap
 	 * (lrg_sequence_player_get_camera_blend()); off, it cuts.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_CAMERA_BLENDS] =
 		g_param_spec_boolean ("camera-blends", NULL, "Blend overlapping camera cuts", TRUE, rw);
@@ -401,6 +426,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Whether the world runs (physics, component updates) or only its
 	 * late update, which moves cameras and rigs.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SIMULATE] =
 		g_param_spec_boolean ("simulate", NULL, "Step the world", TRUE, rw);
@@ -409,6 +436,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:look:
 	 *
 	 * The film look every picture is graded with.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_LOOK] =
 		g_param_spec_object ("look", NULL, "Film look", LRG_TYPE_PHOTO_LOOK, rw);
@@ -417,6 +446,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:asset-dir:
 	 *
 	 * Where relative sound files are looked for first.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ASSET_DIR] =
 		g_param_spec_string ("asset-dir", NULL, "Directory of relative sound files", NULL, rw);
@@ -431,6 +462,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Emitted for every picture before it is exported; handlers may draw
 	 * on it (burnt-in timecode).
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_FRAME_RENDERED] =
 		g_signal_new ("frame-rendered", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
@@ -444,6 +477,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Emitted after every frame of the range, kept ones of a resumed
 	 * render included.
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_PROGRESS] =
 		g_signal_new ("progress", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
@@ -747,7 +782,7 @@ clock_to (LrgCinematicRenderer *self,
           gdouble               time)
 {
 	gdouble delta = time - self->clock;
-	gdouble most;
+	gdouble most, scaled;
 	guint   parts, i;
 
 	if (!self->clock_set)
@@ -771,9 +806,11 @@ clock_to (LrgCinematicRenderer *self,
 		return;
 	}
 	/* One world step runs only so many fixed ones and drops the rest, so
-	 * that a slow game stays playable.  A film must not lose time. */
+	 * that a slow game stays playable.  A film must not lose time, also
+	 * when the world runs faster than the clock. */
 	most = (gdouble) lrg_world3d_get_fixed_step (self->world) * (gdouble) lrg_world3d_get_max_substeps (self->world);
-	parts = (guint) CLAMP (ceil (delta / MAX (most, 1e-6) - 1e-3), 1.0, 1e6);
+	scaled = delta * MAX ((gdouble) lrg_world3d_get_time_scale (self->world), 0.0);
+	parts = (guint) CLAMP (ceil (scaled / MAX (most, 1e-6) - 1e-3), 1.0, 1e6);
 	for (i = 0; i < parts; i++)
 		lrg_world3d_step (self->world, (gfloat) (delta / (gdouble) parts));
 }
@@ -1314,6 +1351,14 @@ describe_object (GString *text,
 	guint                   n = 0, i;
 
 	g_string_append_printf (text, "[%s]\n", G_OBJECT_TYPE_NAME (object));
+	if (LRG_IS_ENVIRONMENT (object))
+	{
+		/* It has a text of its own instead of properties */
+		g_autofree gchar *data = lrg_environment_to_data (LRG_ENVIRONMENT (object));
+
+		g_string_append_printf (text, "%s\n", data);
+		return;
+	}
 	specs = g_object_class_list_properties (G_OBJECT_GET_CLASS (object), &n);
 	for (i = 0; i < n; i++)
 	{
@@ -1351,12 +1396,10 @@ settings_checksum (LrgCinematicRenderer  *self,
                    LrgReelImageFormat     format,
                    GError               **error)
 {
-	g_autoptr(GString) text = g_string_new (NULL);
-	g_autofree gchar  *sequence = NULL;
+	g_autoptr(GString)   text = g_string_new (NULL);
+	g_autoptr(GPtrArray) sequences = _lrg_sequence_player_list_sequences (self->player);
+	guint                i;
 
-	sequence = lrg_sequence_to_data (lrg_sequence_player_get_sequence (self->player), error);
-	if (sequence == NULL)
-		return NULL;
 	g_string_append_printf (text, "pattern=%s\nformat=%d\nsequence-fps=%.6f\n", pattern, (gint) format,
 	                        lrg_cinematic_renderer_get_fps (self));
 	describe_object (text, G_OBJECT (self), 0);
@@ -1365,11 +1408,24 @@ settings_checksum (LrgCinematicRenderer  *self,
 	if (LRG_IS_PHOTO_LOOK (self->look))
 	{
 		describe_object (text, G_OBJECT (self->look), 0);
-		g_string_append_printf (text, "lut=%d\n", lrg_photo_look_get_lut (self->look) != NULL);
+		if (lrg_photo_look_get_lut (self->look) != NULL)
+		{
+			g_autofree gchar *cube = lrg_color_lut_to_cube (lrg_photo_look_get_lut (self->look));
+
+			g_string_append_printf (text, "lut=%s\n", cube);
+		}
 	}
 	if (self->camera != NULL)
 		g_string_append_printf (text, "camera=%s\n", lrg_entity3d_get_guid (self->camera));
-	g_string_append (text, sequence);
+	/* The sequence and those it plays */
+	for (i = 0; i < sequences->len; i++)
+	{
+		g_autofree gchar *sequence = lrg_sequence_to_data (g_ptr_array_index (sequences, i), error);
+
+		if (sequence == NULL)
+			return NULL;
+		g_string_append (text, sequence);
+	}
 	return g_compute_checksum_for_string (G_CHECKSUM_SHA256, text->str, (gssize) text->len);
 }
 

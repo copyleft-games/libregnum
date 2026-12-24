@@ -33,6 +33,8 @@ G_BEGIN_DECLS
  * @LRG_EDITOR_JOB_CANCELLED: stopped on request
  *
  * What a job is doing.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -63,6 +65,8 @@ G_DECLARE_FINAL_TYPE (LrgEditorJob, lrg_editor_job, LRG, EDITOR_JOB, GObject)
  * GPU either.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 typedef gboolean (*LrgEditorJobFunc) (LrgEditorJob  *job,
                                       GCancellable  *cancellable,
@@ -86,6 +90,8 @@ typedef gboolean (*LrgEditorJobFunc) (LrgEditorJob  *job,
  *
  * Returns: (transfer none) (nullable): the job, kept by the editor, or %NULL
  *   with @error set (@user_data is freed then)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorJob * lrg_editor_job_start (LrgEditor         *editor,
@@ -100,6 +106,8 @@ LrgEditorJob * lrg_editor_job_start (LrgEditor         *editor,
  * LRG_EDITOR_JOB_MAX_RUNNING:
  *
  * How many jobs an editor runs at a time.
+ *
+ * Since: 0.34
  */
 #define LRG_EDITOR_JOB_MAX_RUNNING (4)
 
@@ -114,6 +122,8 @@ LrgEditorJob * lrg_editor_job_start (LrgEditor         *editor,
  * asynchronous function.  End it with lrg_editor_job_finish().
  *
  * Returns: (transfer none) (nullable): the job
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorJob * lrg_editor_job_begin (LrgEditor    *editor,
@@ -128,6 +138,8 @@ LrgEditorJob * lrg_editor_job_begin (LrgEditor    *editor,
  *
  * Ends a job: %G_IO_ERROR_CANCELLED makes it cancelled, any other error
  * failed.  Main thread only.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_job_finish (LrgEditorJob *self,
@@ -139,6 +151,8 @@ void lrg_editor_job_finish (LrgEditorJob *self,
  *
  * Returns: (transfer container) (element-type LrgEditorJob): the running and
  *   the latest finished jobs, oldest first
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GList * lrg_editor_job_list (LrgEditor *editor);
@@ -149,6 +163,8 @@ GList * lrg_editor_job_list (LrgEditor *editor);
  * @id: a job number, or 0 for the newest job
  *
  * Returns: (transfer none) (nullable): the job
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorJob * lrg_editor_job_find (LrgEditor *editor,
@@ -160,6 +176,8 @@ LrgEditorJob * lrg_editor_job_find (LrgEditor *editor,
  * @prefix: the start of a kind, such as "render."
  *
  * Returns: (transfer none) (nullable): a running job of that kind
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorJob * lrg_editor_job_find_running (LrgEditor   *editor,
@@ -172,6 +190,8 @@ LrgEditorJob * lrg_editor_job_find_running (LrgEditor   *editor,
  * Asks the job to stop.  It ends as soon as its work notices.
  *
  * Returns: %FALSE when it was not running
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_job_cancel (LrgEditorJob *self);
@@ -181,6 +201,8 @@ gboolean lrg_editor_job_cancel (LrgEditorJob *self);
  * @self: an #LrgEditorJob
  *
  * Returns: (transfer none): what lrg_editor_job_cancel() cancels
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GCancellable * lrg_editor_job_get_cancellable (LrgEditorJob *self);
@@ -190,6 +212,8 @@ GCancellable * lrg_editor_job_get_cancellable (LrgEditorJob *self);
  * @self: an #LrgEditorJob
  *
  * Returns: its number, from 1
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_editor_job_get_id (LrgEditorJob *self);
@@ -199,6 +223,8 @@ guint lrg_editor_job_get_id (LrgEditorJob *self);
  * @self: an #LrgEditorJob
  *
  * Returns: what it does
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_editor_job_get_kind (LrgEditorJob *self);
@@ -208,6 +234,8 @@ const gchar * lrg_editor_job_get_kind (LrgEditorJob *self);
  * @self: an #LrgEditorJob
  *
  * Returns: the line for people
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_editor_job_get_label (LrgEditorJob *self);
@@ -217,6 +245,8 @@ const gchar * lrg_editor_job_get_label (LrgEditorJob *self);
  * @self: an #LrgEditorJob
  *
  * Returns: whether it runs, and how it ended
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorJobState lrg_editor_job_get_state (LrgEditorJob *self);
@@ -226,6 +256,8 @@ LrgEditorJobState lrg_editor_job_get_state (LrgEditorJob *self);
  * @self: an #LrgEditorJob
  *
  * Returns: (nullable): why a failed job failed
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_editor_job_get_error (LrgEditorJob *self);
@@ -235,6 +267,8 @@ const gchar * lrg_editor_job_get_error (LrgEditorJob *self);
  * @self: an #LrgEditorJob
  *
  * Returns: seconds it has run, or took
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_editor_job_get_elapsed (LrgEditorJob *self);
@@ -246,6 +280,8 @@ gdouble lrg_editor_job_get_elapsed (LrgEditorJob *self);
  * @stage: (nullable): what it is doing now, or %NULL to keep the last one
  *
  * Reports progress.  Any thread.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_job_report (LrgEditorJob *self,
@@ -257,6 +293,8 @@ void lrg_editor_job_report (LrgEditorJob *self,
  * @self: an #LrgEditorJob
  *
  * Returns: how much is done, 0 to 1
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_editor_job_get_progress (LrgEditorJob *self);
@@ -266,6 +304,8 @@ gdouble lrg_editor_job_get_progress (LrgEditorJob *self);
  * @self: an #LrgEditorJob
  *
  * Returns: (transfer full) (nullable): what it is doing
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_editor_job_dup_stage (LrgEditorJob *self);
@@ -276,6 +316,8 @@ gchar * lrg_editor_job_dup_stage (LrgEditorJob *self);
  * @result: (transfer full): a JSON object
  *
  * Sets what the job made, for job.status.  Any thread.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_job_set_result (LrgEditorJob *self,
@@ -285,7 +327,10 @@ void lrg_editor_job_set_result (LrgEditorJob *self,
  * lrg_editor_job_dup_result:
  * @self: an #LrgEditorJob
  *
- * Returns: (transfer full) (nullable): a copy of what the job made
+ * Returns: (transfer full) (nullable): a copy of what the job made, which
+ *   shares nothing with it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 JsonNode * lrg_editor_job_dup_result (LrgEditorJob *self);
@@ -296,6 +341,8 @@ JsonNode * lrg_editor_job_dup_result (LrgEditorJob *self);
  * @image: (transfer none): the picture so far (copied)
  *
  * Shows how far the job is.  Any thread.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_job_set_preview (LrgEditorJob *self,
@@ -306,6 +353,8 @@ void lrg_editor_job_set_preview (LrgEditorJob *self,
  * @self: an #LrgEditorJob
  *
  * Returns: a number that grows with every preview, 0 without one
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_editor_job_get_preview_serial (LrgEditorJob *self);
@@ -315,6 +364,8 @@ guint lrg_editor_job_get_preview_serial (LrgEditorJob *self);
  * @self: an #LrgEditorJob
  *
  * Returns: (transfer full) (nullable): a copy of the latest preview
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_editor_job_dup_preview (LrgEditorJob *self);

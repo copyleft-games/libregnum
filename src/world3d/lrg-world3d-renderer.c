@@ -5253,7 +5253,9 @@ check_prepass_item (const LrgRenderItem *item,
 }
 
 /* Brings what is drawn a hair nearer: the shader of the prepass and those of
- * the colour passes may round the same place differently. */
+ * the colour passes may round the same place differently, a vertex by 1/256 of
+ * a pixel.  By no more than that: at the slope of a whole pixel a floor shows
+ * through the foot of what stands on it. */
 static void
 colour_offset (gboolean on)
 {
@@ -5271,7 +5273,7 @@ colour_offset (gboolean on)
 	if (offset == NULL || enable == NULL || disable == NULL)
 		return;
 	rlDrawRenderBatchActive ();
-	offset (on ? -1.0f : 0.0f, on ? -4.0f : 0.0f);
+	offset (on ? -1.0f / 256.0f : 0.0f, on ? -4.0f : 0.0f);
 	(on ? enable : disable) (0x8037);      /* GL_POLYGON_OFFSET_FILL */
 }
 
@@ -6764,6 +6766,8 @@ lrg_world3d_renderer_class_init (LrgWorld3DRendererClass *klass)
 	 * #LrgWorld3DRenderer::draw-overlay without writing depth and that the
 	 * effect should take for a surface, for example with
 	 * lrg_water_surface_draw_depth().  GPU renders only.
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_DRAW_DEPTH] =
 		g_signal_new ("draw-depth", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,

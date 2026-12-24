@@ -26,6 +26,7 @@
 #include "lrg-editor-command.h"
 #include "lrg-editor-selection.h"
 #include "lrg-editor-math.h"
+#include "lrg-editor-sculptor.h"
 #include "lrg-level.h"
 #include "lrg-node.h"
 #include "lrg-node-visual.h"
@@ -627,15 +628,26 @@ lrg_editor_save_level (LrgEditor    *self,
                        GError      **error)
 {
 	g_autoptr(LrgLevelSerializer) ser = NULL;
+	g_autoptr(GError)             sculpts = NULL;
 
 	g_return_val_if_fail (LRG_IS_EDITOR (self), FALSE);
 	g_return_val_if_fail (path != NULL, FALSE);
+
+	/* The sculpts are part of the document. One that cannot be written does
+	 * not keep the level from its file, but then nothing counts as saved. */
+	lrg_editor_sculptor_save_all (self, &sculpts);
 
 	ser = lrg_level_serializer_new ();
 	if (!lrg_level_serializer_save_to_file (ser, self->level, path, error))
 		return FALSE;
 
 	lrg_editor_set_path (self, path);
+	if (sculpts != NULL)
+	{
+		g_propagate_prefixed_error (error, (GError *) g_steal_pointer (&sculpts),
+		                            "The level is written, but not all of its sculpts: ");
+		return FALSE;
+	}
 	lrg_editor_mark_clean (self);
 	g_signal_emit (self, signals[SIGNAL_SAVED], 0, path);
 	return TRUE;
@@ -731,7 +743,7 @@ lrg_editor_is_dirty (LrgEditor *self)
 	    lrg_editor_command_group_get_n_children (self->open_group) > 0)
 		return TRUE;
 
-	return current_serial (self) != self->clean_serial;
+	return current_serial (self) != self->clean_serial || lrg_editor_sculptor_is_dirty (self);
 }
 
 void

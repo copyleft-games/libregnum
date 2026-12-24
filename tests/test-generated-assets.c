@@ -34,7 +34,7 @@ static const gchar level_text[] =
 	"    visual: {kind: mesh_asset, asset: ball.mesh.yaml, material: bark.texture.yaml}\n"
 	"    components:\n"
 	"      - type: groom3d\n"
-	"        props: {groom: fur.rgroom, tint-skin: true}\n"
+	"        props: {groom-path: fur.rgroom, tint-skin: true}\n"
 	"  - name: Plain\n"
 	"    visual: {kind: mesh_asset, asset: ball.shape.yaml}\n"
 	"  - name: Clay\n"
@@ -43,7 +43,7 @@ static const gchar level_text[] =
 	"    visual: {kind: mesh_asset, asset: ball.shape.yaml}\n"
 	"    components:\n"
 	"      - type: sculpt3d\n"
-	"        props: {file: clay.rmesh, collider-interval: 1.0}\n";
+	"        props: {sculpt-path: clay.rmesh, collider-interval: 1.0}\n";
 
 static void
 write_file (Fixture     *fixture,
@@ -367,6 +367,185 @@ test_uv_size (Fixture       *fixture,
 	g_assert_cmpuint (flat * 10, >, n * 7);
 }
 
+/* A picture that repeats takes nothing from a mesh: materials, colours and
+ * the numbers of the texture stay. */
+static void
+test_uv_size_keeps (Fixture       *fixture,
+                    gconstpointer  data)
+{
+	static const gchar *const recipes[2] = { "shape: two.shape.yaml\ncell-size: 0.1\ntexture: bark.texture.yaml\n",
+	                                         "shape: two.shape.yaml\ncell-size: 0.1\ntexture: bark.texture.yaml\n"
+	                                         "uv-size: 1\n" };
+	LrgMeshData           *mesh[2] = { NULL, NULL };
+	g_autoptr(GError)      error = NULL;
+	const gfloat          *p, *q;
+	const guint32         *a, *b;
+	gsize                  n, m, i;
+	guint                  k;
+
+	write_file (fixture, "two.shape.yaml", "version: 1\nshape: {type: union, children: ["
+	            "{type: sphere, radius: 0.5, material_slot: 0}, "
+	            "{type: sphere, radius: 0.5, location: [2, 0, 0], material_slot: 1}]}\n");
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgMeshRecipe) recipe = lrg_mesh_recipe_new_from_data (recipes[k], -1, fixture->directory, &error);
+
+		g_assert_no_error (error);
+		mesh[k] = lrg_mesh_recipe_build (recipe, &error);
+		g_assert_no_error (error);
+	}
+	g_assert_cmpuint (lrg_mesh_data_get_n_submeshes (mesh[0]), ==, 2);
+	g_assert_cmpuint (lrg_mesh_data_get_n_submeshes (mesh[1]), ==, 2);
+	g_assert_cmpuint (lrg_mesh_data_get_n_material_slots (mesh[1]), ==, lrg_mesh_data_get_n_material_slots (mesh[0]));
+	for (k = 0; k < 2; k++)
+	{
+		guint slot[2];
+		gsize first[2], count[2];
+
+		lrg_mesh_data_get_submesh (mesh[0], k, NULL, &slot[0], &first[0], &count[0]);
+		lrg_mesh_data_get_submesh (mesh[1], k, NULL, &slot[1], &first[1], &count[1]);
+		g_assert_cmpuint (slot[0], ==, slot[1]);
+		g_assert_cmpuint (first[0], ==, first[1]);
+		g_assert_cmpuint (count[0], ==, count[1]);
+	}
+	g_assert_nonnull (lrg_mesh_data_get_uvs (mesh[1], NULL));
+	g_assert_nonnull (lrg_mesh_data_get_layer (mesh[1], "roughness", NULL, NULL));
+
+	/* the same corners in the same order, with the same colours */
+	a = lrg_mesh_data_get_indices (mesh[0], &n);
+	b = lrg_mesh_data_get_indices (mesh[1], &m);
+	g_assert_cmpuint (n, ==, m);
+	for (k = 0; k < 3; k++)
+	{
+		const guint width = k == 2 ? 4 : 3;
+
+		p = k == 0 ? lrg_mesh_data_get_positions (mesh[0], NULL)
+		  : k == 1 ? lrg_mesh_data_get_normals (mesh[0], NULL) : lrg_mesh_data_get_colors (mesh[0], NULL);
+		q = k == 0 ? lrg_mesh_data_get_positions (mesh[1], NULL)
+		  : k == 1 ? lrg_mesh_data_get_normals (mesh[1], NULL) : lrg_mesh_data_get_colors (mesh[1], NULL);
+		for (i = 0; i < n; i++)
+			g_assert_cmpmem (p + (gsize) a[i] * width, width * sizeof (gfloat), q + (gsize) b[i] * width, width * sizeof (gfloat));
+	}
+	lrg_mesh_data_free (mesh[0]);
+	lrg_mesh_data_free (mesh[1]);
+}
+
+/* Lowest and highest distance from the middle of a bumpy ball, and the largest
+ * angle between its normals and those its triangles give, in degrees. */
+static void
+measure_relief (Fixture     *fixture,
+                const gchar *keys,
+                gfloat      *low,
+                gfloat      *high,
+                gfloat      *bend)
+{
+	g_autofree gchar         *text = g_strconcat ("shape: ball.shape.yaml\ncell-size: 0.03\ntexture: stone.texture.yaml\n",
+	                                              keys, NULL);
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgMeshRecipe)  recipe = lrg_mesh_recipe_new_from_data (text, -1, fixture->directory, &error);
+	g_autoptr(LrgMeshData)    mesh = NULL;
+	g_autoptr(LrgMeshData)    again = NULL;
+	const gfloat             *p, *n, *m;
+	guint                     i;
+
+	g_assert_no_error (error);
+	mesh = lrg_mesh_recipe_build (recipe, &error);
+	g_assert_no_error (error);
+	again = lrg_mesh_data_copy (mesh);
+	lrg_mesh_data_compute_normals (again, 180.0f);
+	g_assert_cmpuint (lrg_mesh_data_get_n_vertices (again), ==, lrg_mesh_data_get_n_vertices (mesh));
+	p = lrg_mesh_data_get_positions (mesh, NULL);
+	n = lrg_mesh_data_get_normals (mesh, NULL);
+	m = lrg_mesh_data_get_normals (again, NULL);
+	*low = G_MAXFLOAT;
+	*high = *bend = 0.0f;
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (mesh); i++, p += 3, n += 3, m += 3)
+	{
+		gfloat far = sqrtf (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+
+		*low = MIN (*low, far);
+		*high = MAX (*high, far);
+		*bend = MAX (*bend, acosf (CLAMP (n[0] * m[0] + n[1] * m[1] + n[2] * m[2], -1.0f, 1.0f)) * 57.29578f);
+	}
+	g_test_message ("%s: %g to %g, normals off by %g degrees", keys, *low, *high, *bend);
+}
+
+/* displace is the strength of the relief, displace-midlevel what stays, and
+ * the light falls on the new shape. */
+static void
+test_displace (Fixture       *fixture,
+               gconstpointer  data)
+{
+	g_autoptr(LrgProceduralTexture) stone = lrg_procedural_texture_new_preset (LRG_PROCEDURAL_PRESET_STONE);
+	g_autoptr(LrgMeshRecipe)        recipe = lrg_mesh_recipe_new ();
+	g_autoptr(LrgMeshData)          box = NULL;
+	g_autoptr(GError)               error = NULL;
+	g_autofree gchar               *path = path_of (fixture, "stone.texture.yaml");
+	g_autofree gchar               *file = path_of (fixture, "box.mesh.yaml");
+	const gfloat                   *p, *n;
+	gfloat                          low[2], high[2], whole, bend, midlevel;
+	guint                           i, j, hard = 0;
+
+	g_object_get (recipe, "displace-midlevel", &midlevel, NULL);
+	g_assert_cmpfloat (midlevel, ==, 0.5f);
+
+	lrg_procedural_texture_set_height_scale (stone, 0.1f);
+	g_assert_true (lrg_procedural_texture_save_to_file (stone, path, NULL));
+	measure_relief (fixture, "displace: 1", &low[0], &high[0], &bend);
+	g_assert_cmpfloat (bend, <, 1.0f);
+	whole = high[0] - low[0];
+	g_assert_cmpfloat (whole, >, 0.03f);
+	/* in and out from where the surface was */
+	g_assert_cmpfloat (low[0], <, 0.495f);
+	g_assert_cmpfloat (high[0], >, 0.505f);
+
+	measure_relief (fixture, "displace: 0", &low[0], &high[0], &bend);
+	g_assert_cmpfloat (high[0] - low[0], <, 0.002f);
+	measure_relief (fixture, "displace: 0.5", &low[0], &high[0], &bend);
+	g_assert_cmpfloat_with_epsilon (high[0] - low[0], whole * 0.5f, whole * 0.02f);
+	measure_relief (fixture, "displace: 2", &low[0], &high[0], &bend);
+	g_assert_cmpfloat_with_epsilon (high[0] - low[0], whole * 2.0f, whole * 0.04f);
+	g_assert_cmpfloat (bend, <, 1.0f);
+	/* what was a hill is a pit */
+	measure_relief (fixture, "displace: -2", &low[1], &high[1], &bend);
+	g_assert_cmpfloat_with_epsilon (high[1] - 0.5f, 0.5f - low[0], whole * 0.04f);
+	/* the midlevel moves everything, and leaves the relief as deep */
+	measure_relief (fixture, "displace: 1\ndisplace-midlevel: 0", &low[1], &high[1], &bend);
+	g_assert_cmpfloat (low[1], >, 0.499f);
+	g_assert_cmpfloat_with_epsilon (high[1] - low[1], whole, whole * 0.03f);
+
+	/* the edges of a box stay hard */
+	write_file (fixture, "box.shape.yaml", "version: 1\nshape: {type: box, size: [1, 1, 1]}\n");
+	g_object_set (recipe, "shape", "box.shape.yaml", "texture", "stone.texture.yaml", "cell-size", 0.05f, "sharp", TRUE,
+	              "crease", 40.0f, "displace", 0.1f, NULL);
+	g_assert_true (lrg_mesh_recipe_save_to_file (recipe, file, &error));
+	box = lrg_mesh_recipe_load_mesh (file, &error);
+	g_assert_no_error (error);
+	p = lrg_mesh_data_get_positions (box, NULL);
+	n = lrg_mesh_data_get_normals (box, NULL);
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (box); i++)
+		for (j = i + 1; j < lrg_mesh_data_get_n_vertices (box); j++)
+			if (memcmp (p + i * 3, p + j * 3, 3 * sizeof (gfloat)) == 0 &&
+			    n[i * 3] * n[j * 3] + n[i * 3 + 1] * n[j * 3 + 1] + n[i * 3 + 2] * n[j * 3 + 2] < 0.3f)
+				hard++;
+	g_assert_cmpuint (hard, >, 100);
+}
+
+/* A few words must not fill the memory. */
+static void
+test_subdivide_limit (Fixture       *fixture,
+                      gconstpointer  data)
+{
+	g_autoptr(GError)        error = NULL;
+	g_autoptr(LrgMeshRecipe) recipe = lrg_mesh_recipe_new_from_data ("shape: ball.shape.yaml\nsubdivide: 6\n", -1,
+	                                                                 fixture->directory, &error);
+
+	g_assert_no_error (error);
+	g_assert_null (lrg_mesh_recipe_build (recipe, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+	g_test_message ("%s", error->message);
+}
+
 static void
 test_backdrop (Fixture       *fixture,
                gconstpointer  data)
@@ -431,6 +610,9 @@ main (int   argc,
 	g_test_add ("/generated-assets/recipe", Fixture, NULL, set_up, test_recipe, tear_down);
 	g_test_add ("/generated-assets/simplify", Fixture, NULL, set_up, test_simplify, tear_down);
 	g_test_add ("/generated-assets/uv-size", Fixture, NULL, set_up, test_uv_size, tear_down);
+	g_test_add ("/generated-assets/uv-size-keeps", Fixture, NULL, set_up, test_uv_size_keeps, tear_down);
+	g_test_add ("/generated-assets/displace", Fixture, NULL, set_up, test_displace, tear_down);
+	g_test_add ("/generated-assets/subdivide-limit", Fixture, NULL, set_up, test_subdivide_limit, tear_down);
 	g_test_add ("/generated-assets/backdrop", Fixture, NULL, set_up, test_backdrop, tear_down);
 	g_test_add ("/generated-assets/model", Fixture, NULL, set_up, test_model, tear_down);
 

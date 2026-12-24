@@ -31,23 +31,39 @@
 
 #define STORE_KEY "lrg-editor-sculptor"
 
+/* the shape after steps that were dropped cannot be told from others */
+#define STATE_UNKNOWN G_MAXUINT64
+
+/* One .rmesh file being sculpted.  It stays until the level goes, whatever
+ * the nodes show meanwhile: unsaved work must not depend on them. */
 typedef struct
 {
-	gchar                    *path;
+	gchar             *path;
+	LrgMeshSculpt     *sculpt;
+	guint64            saved;           /* revision on disk */
+	guint64            saved_state;     /* and its state, see state_of() */
+	guint64            autosaved;       /* revision in the autosave, 0 for none */
+	guint64            last_step;       /* that is in the editor's history */
+} File;
+
+/* What places and draws the sculpt of one node. */
+typedef struct
+{
+	File                     *file;     /* of the store */
 	LrgEntity3D              *entity;
 	LrgMeshRendererComponent *renderer;
 	LrgSculptComponent       *comp;
 	gfloat                    matrix[16];
 	gboolean                  placed;
-	guint64                   saved;        /* revision on disk */
-	guint64                   last_step;    /* that is in the editor's history */
 } Entry;
 
 typedef struct
 {
+	GHashTable        *files;       /* path -> File */
 	GHashTable        *entries;     /* LrgNode* -> Entry */
 	LrgSculptSettings *settings;
 	gchar             *base_dir;
+	gboolean           locked;
 } Store;
 
 /* ==========================================================================
@@ -59,11 +75,11 @@ G_DECLARE_FINAL_TYPE (SculptStep, sculpt_step, SCULPT, STEP, GObject)
 
 struct _SculptStep
 {
-	GObject             parent_instance;
+	GObject        parent_instance;
 
-	LrgSculptComponent *comp;
-	guint64             step;       /* its number: the sculpt may have dropped it */
-	gboolean            applied;
+	LrgMeshSculpt *sculpt;
+	guint64        step;       /* its number: the sculpt may have dropped it */
+	gboolean       applied;
 };
 
 G_DEFINE_FINAL_TYPE (SculptStep, sculpt_step, G_TYPE_OBJECT)
@@ -83,6 +99,25 @@ last_step (LrgMeshSculpt *sculpt)
 	return sculpt->history_at > 0 ? step_at (sculpt, sculpt->history_at - 1) : 0;
 }
 
+/* A number for the shape there is: the same after undo as before the step. */
+static guint64
+state_of (LrgMeshSculpt *sculpt)
+{
+	if (sculpt->history_at > 0)
+		return last_step (sculpt);
+	/* step 1 begins at the shape of the file */
+	return sculpt->n_steps == 0 || step_at (sculpt, 0) == 1 ? 0 : STATE_UNKNOWN;
+}
+
+static gboolean
+is_unsaved (const File *file)
+{
+	guint64 state = state_of (file->sculpt);
+
+	return file->sculpt->in_stroke || (lrg_mesh_sculpt_get_revision (file->sculpt) != file->saved &&
+	                                   (state == STATE_UNKNOWN || state != file->saved_state));
+}
+
 static void
 sculpt_step_set_property (GObject      *object,
                           guint         id,
@@ -90,7 +125,7 @@ sculpt_step_set_property (GObject      *object,
                           GParamSpec   *pspec)
 {
 	SculptStep    *self = SCULPT_STEP (object);
-	LrgMeshSculpt *sculpt = lrg_sculpt_component_get_sculpt (self->comp);
+	LrgMeshSculpt *sculpt = self->sculpt;
 	gboolean       want = g_value_get_boolean (value);
 
 	if (want == self->applied)
@@ -98,13 +133,7 @@ sculpt_step_set_property (GObject      *object,
 	self->applied = want;
 	/* undo in the middle of a stroke: that one was not finished, so it goes */
 	if (sculpt->in_stroke)
-	{
-		guint64 before = last_step (sculpt);
-
-		lrg_sculpt_component_end_stroke (self->comp);
-		if (last_step (sculpt) != before)
-			lrg_mesh_sculpt_undo (sculpt);
-	}
+		lrg_mesh_sculpt_cancel_stroke (sculpt);
 	/* a step the sculpt no longer keeps stays as it is */
 	if (!want && last_step (sculpt) == self->step)
 		lrg_mesh_sculpt_undo (sculpt);
@@ -124,7 +153,7 @@ sculpt_step_get_property (GObject    *object,
 static void
 sculpt_step_finalize (GObject *object)
 {
-	g_clear_object (&SCULPT_STEP (object)->comp);
+	g_clear_object (&SCULPT_STEP (object)->sculpt);
 
 	G_OBJECT_CLASS (sculpt_step_parent_class)->finalize (object);
 }
@@ -160,8 +189,17 @@ entry_free (gpointer data)
 	g_clear_object (&entry->comp);
 	g_clear_object (&entry->renderer);
 	g_clear_object (&entry->entity);
-	g_free (entry->path);
 	g_free (entry);
+}
+
+static void
+file_free (gpointer data)
+{
+	File *file = (File *) data;
+
+	g_clear_object (&file->sculpt);
+	g_free (file->path);
+	g_free (file);
 }
 
 static void
@@ -171,32 +209,42 @@ node_gone (gpointer  data,
 	g_hash_table_remove (((Store *) data)->entries, node);
 }
 
+/* Forgets everything that is open. */
 static void
-store_free (gpointer data)
+store_clear (Store *store)
 {
-	Store         *store = (Store *) data;
 	GHashTableIter iter;
 	gpointer       node;
 
-	/* nodes that outlive the editor must not call back */
+	/* nodes that live on must not call back */
 	g_hash_table_iter_init (&iter, store->entries);
 	while (g_hash_table_iter_next (&iter, &node, NULL))
 		g_object_weak_unref (G_OBJECT (node), node_gone, store);
+	g_hash_table_remove_all (store->entries);
+	g_hash_table_remove_all (store->files);
+}
+
+static void
+store_free (gpointer data)
+{
+	Store *store = (Store *) data;
+
+	store_clear (store);
 	g_hash_table_unref (store->entries);
+	g_hash_table_unref (store->files);
 	g_clear_object (&store->settings);
 	g_free (store->base_dir);
 	g_free (store);
 }
 
+/* The history went with the level, and so do the sculpts: what was not saved
+ * was asked about before. */
 static void
-on_saved (LrgEditor   *editor,
-          const gchar *path,
-          gpointer     user_data)
+on_level_replaced (LrgEditor *editor,
+                   LrgLevel  *level,
+                   gpointer   user_data)
 {
-	g_autoptr(GError) error = NULL;
-
-	if (!lrg_editor_sculptor_save_all (editor, &error))
-		g_warning ("Saving sculpts: %s", error->message);
+	store_clear ((Store *) user_data);
 }
 
 static Store *
@@ -207,10 +255,11 @@ store_of (LrgEditor *editor)
 	if (store != NULL)
 		return store;
 	store = g_new0 (Store, 1);
+	store->files = g_hash_table_new_full (g_str_hash, g_str_equal, NULL, file_free);
 	store->entries = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, entry_free);
 	store->settings = lrg_sculpt_settings_new ();
 	g_object_set (store->settings, "radius", 0.15f, "front-only", TRUE, NULL);
-	g_signal_connect (editor, "saved", G_CALLBACK (on_saved), NULL);
+	g_signal_connect (editor, "level-replaced", G_CALLBACK (on_level_replaced), store);
 	g_object_set_data_full (G_OBJECT (editor), STORE_KEY, store, store_free);
 	return store;
 }
@@ -222,6 +271,19 @@ lrg_editor_sculptor_set_base_dir (LrgEditor   *editor,
 	g_return_if_fail (LRG_IS_EDITOR (editor));
 
 	g_set_str (&store_of (editor)->base_dir, dir);
+}
+
+void
+editor_sculptor_set_locked (LrgEditor *editor,
+                            gboolean   locked)
+{
+	store_of (editor)->locked = locked;
+}
+
+gboolean
+editor_sculptor_get_locked (LrgEditor *editor)
+{
+	return store_of (editor)->locked;
 }
 
 /* The file a reference of the level means: next to the level as the runtime
@@ -251,13 +313,34 @@ static gchar *
 sculpt_path (LrgEditor *editor,
              LrgNode   *node)
 {
-	LrgNodeVisual *visual = lrg_node_get_visual (node);
-	const gchar   *asset = visual != NULL ? lrg_node_visual_get_asset (visual) : NULL;
+	LrgNodeVisual    *visual = lrg_node_get_visual (node);
+	const gchar      *asset = visual != NULL ? lrg_node_visual_get_asset (visual) : NULL;
+	g_autofree gchar *path = NULL;
 
 	if (visual == NULL || lrg_node_visual_get_kind (visual) != LRG_NODE_VISUAL_MESH_ASSET || asset == NULL ||
 	    !g_str_has_suffix (asset, ".rmesh"))
 		return NULL;
-	return resolve (editor, asset);
+	path = resolve (editor, asset);
+	return g_canonicalize_filename (path, NULL);
+}
+
+/* The folder new files go to and are named from: the project's, or that of
+ * the level. */
+static gchar *
+file_dir (LrgEditor *editor)
+{
+	const gchar *level = lrg_editor_get_path (editor);
+	Store       *store = store_of (editor);
+
+	if (store->base_dir != NULL)
+		return g_canonicalize_filename (store->base_dir, NULL);
+	if (level == NULL)
+		return NULL;
+	{
+		g_autofree gchar *full = g_canonicalize_filename (level, NULL);
+
+		return g_path_get_dirname (full);
+	}
 }
 
 /* ==========================================================================
@@ -309,45 +392,53 @@ entry_new (LrgNode *node)
 	return entry;
 }
 
-/* Makes a new file with the mesh a node shows. */
-static gchar *
-make_file (LrgEditor  *editor,
+/* A copy of the mesh a node shows that has no .rmesh file. */
+static LrgMeshData *
+node_mesh (LrgEditor  *editor,
            LrgNode    *node,
            GError    **error)
 {
 	LrgNodeVisual          *visual = lrg_node_get_visual (node);
-	g_autofree gchar       *dir = NULL;
-	g_autofree gchar       *stem = g_ascii_strdown (lrg_node_get_name (node), -1);
-	g_autofree gchar       *path = NULL;
-	g_autoptr(LrgMeshData)  mesh = NULL;
-	gchar                  *c;
-	guint                   i;
+	g_autofree gchar       *source = NULL;
+	g_autoptr(EditorModel)  model = NULL;
 
 	if (lrg_node_visual_get_kind (visual) == LRG_NODE_VISUAL_PRIMITIVE)
 	{
-		Entry *entry = entry_new (node);
+		Entry       *entry = entry_new (node);
+		LrgMeshData *mesh = NULL;
 
 		/* the component knows how to make these with even triangles */
 		lrg_mesh_renderer_component_set_primitive (entry->renderer, lrg_node_visual_get_primitive (visual));
 		if (lrg_sculpt_component_start (entry->comp, error))
 			mesh = lrg_mesh_data_copy (lrg_mesh_sculpt_get_mesh (lrg_sculpt_component_get_sculpt (entry->comp)));
 		entry_free (entry);
+		return mesh;
 	}
-	else
-	{
-		g_autofree gchar       *source = resolve (editor, lrg_node_visual_get_asset (visual));
-		g_autoptr(EditorModel)  model = editor_model_load (source, error);
+	source = resolve (editor, lrg_node_visual_get_asset (visual));
+	model = editor_model_load (source, error);
+	return model != NULL ? lrg_mesh_data_copy (model->mesh) : NULL;
+}
 
-		if (model != NULL)
-			mesh = lrg_mesh_data_copy (model->mesh);
-	}
+/* Makes a new file with the mesh a node shows. */
+static gchar *
+make_file (LrgEditor    *editor,
+           LrgNode      *node,
+           const gchar  *base,
+           GError      **error)
+{
+	g_autofree gchar       *dir = g_build_filename (base, "sculpts", NULL);
+	g_autofree gchar       *stem = g_ascii_strdown (lrg_node_get_name (node), -1);
+	g_autofree gchar       *path = NULL;
+	g_autoptr(LrgMeshData)  mesh = node_mesh (editor, node, error);
+	gchar                  *c;
+	guint                   i;
+
 	if (mesh == NULL)
 		return NULL;
 
 	for (c = stem; *c != '\0'; c++)
 		if (!g_ascii_isalnum (*c))
 			*c = '-';
-	dir = g_build_filename (store_of (editor)->base_dir != NULL ? store_of (editor)->base_dir : ".", "sculpts", NULL);
 	if (g_mkdir_with_parents (dir, 0755) != 0)
 	{
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Cannot create %s", dir);
@@ -367,68 +458,114 @@ make_file (LrgEditor  *editor,
 	return g_steal_pointer (&path);
 }
 
-LrgSculptComponent *
-lrg_editor_sculptor_open (LrgEditor  *editor,
-                          LrgNode    *node,
-                          GError    **error)
+/* The sculpt of a file, read from @source when it is not open yet. */
+static File *
+open_file (LrgEditor    *editor,
+           const gchar  *path,
+           const gchar  *source,
+           GError      **error)
 {
-	Store                    *store;
-	Entry                    *entry;
-	LrgSculptComponent       *open;
-	g_autofree gchar         *path = NULL;
+	Store                    *store = store_of (editor);
+	File                     *file = (File *) g_hash_table_lookup (store->files, path);
 	g_autoptr(GBytes)         bytes = NULL;
 	g_autoptr(LrgMeshSculpt)  sculpt = NULL;
 	gchar                    *contents = NULL;
 	gsize                     length = 0;
 
+	if (file != NULL)
+		return file;
+	if (!g_file_get_contents (source, &contents, &length, error))
+		return NULL;
+	bytes = g_bytes_new_take (contents, length);
+	sculpt = lrg_mesh_sculpt_new_from_bytes (bytes, NULL, error);
+	if (sculpt == NULL)
+	{
+		g_prefix_error (error, "%s: ", source);
+		return NULL;
+	}
+	lrg_mesh_sculpt_set_settings (sculpt, store->settings);
+	file = g_new0 (File, 1);
+	file->path = g_strdup (path);
+	file->saved = lrg_mesh_sculpt_get_revision (sculpt);
+	file->sculpt = (LrgMeshSculpt *) g_steal_pointer (&sculpt);
+	g_hash_table_insert (store->files, file->path, file);
+	return file;
+}
+
+LrgSculptComponent *
+lrg_editor_sculptor_open (LrgEditor  *editor,
+                          LrgNode    *node,
+                          GError    **error)
+{
+	g_autofree gchar *path = NULL;
+
 	g_return_val_if_fail (LRG_IS_EDITOR (editor), NULL);
 	g_return_val_if_fail (LRG_IS_NODE (node), NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
-	open = lrg_editor_sculptor_get_component (editor, node);
-	if (open != NULL)
-		return open;
 	if (!lrg_editor_sculptor_can_open (editor, node))
 	{
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "Node '%s' does not show a mesh",
 		             lrg_node_get_name (node));
 		return NULL;
 	}
-	store = store_of (editor);
 	path = sculpt_path (editor, node);
 	if (path == NULL)
 	{
-		g_autoptr(LrgNodeVisual) visual = NULL;
-		gsize                    n = store->base_dir != NULL ? strlen (store->base_dir) : 0;
+		g_autoptr(LrgNodeVisual)  visual = NULL;
+		g_autofree gchar         *dir = file_dir (editor);
 
-		path = make_file (editor, node, error);
+		if (dir == NULL)
+		{
+			g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_FILENAME,
+			             "Sculpting '%s' makes a new file: save the level or open a project first, so that it has a place",
+			             lrg_node_get_name (node));
+			return NULL;
+		}
+		path = make_file (editor, node, dir, error);
 		if (path == NULL)
 			return NULL;
 		visual = lrg_node_visual_copy (lrg_node_get_visual (node));
 		lrg_node_visual_set_kind (visual, LRG_NODE_VISUAL_MESH_ASSET);
-		lrg_node_visual_set_asset (visual, n > 0 && g_str_has_prefix (path, store->base_dir) &&
-		                           path[n] == G_DIR_SEPARATOR ? path + n + 1 : path);
+		/* path is dir/sculpts/NAME.rmesh; dir may be the root folder */
+		lrg_node_visual_set_asset (visual, strrchr (path, G_DIR_SEPARATOR) - strlen ("sculpts"));
 		lrg_editor_set_visual (editor, node, visual);
 	}
-	if (!g_file_get_contents (path, &contents, &length, error))
+	if (open_file (editor, path, path, error) == NULL)
 		return NULL;
-	bytes = g_bytes_new_take (contents, length);
-	sculpt = lrg_mesh_sculpt_new_from_bytes (bytes, NULL, error);
-	if (sculpt == NULL)
-	{
-		g_prefix_error (error, "%s: ", path);
-		return NULL;
-	}
-	lrg_mesh_sculpt_set_settings (sculpt, store->settings);
-	entry = entry_new (node);
-	entry->path = g_steal_pointer (&path);
-	entry->saved = lrg_mesh_sculpt_get_revision (sculpt);
-	lrg_sculpt_component_set_sculpt (entry->comp, sculpt);
-	if (g_hash_table_contains (store->entries, node))
-		g_object_weak_unref (G_OBJECT (node), node_gone, store);
-	g_hash_table_replace (store->entries, node, entry);
-	g_object_weak_ref (G_OBJECT (node), node_gone, store);
 	return lrg_editor_sculptor_get_component (editor, node);
+}
+
+gboolean
+editor_sculptor_hits (LrgEditor    *editor,
+                      LrgNode      *node,
+                      const gfloat *origin,
+                      const gfloat *direction)
+{
+	g_autofree gchar         *path = sculpt_path (editor, node);
+	g_autoptr(LrgMeshData)    mesh = NULL;
+	g_autoptr(LrgMeshSculpt)  sculpt = NULL;
+	Entry                    *entry;
+	gfloat                    world[16];
+	gboolean                  hit;
+
+	/* opening that one changes nothing, and the stroke looks by itself */
+	if (path != NULL)
+		return TRUE;
+	if (!lrg_editor_sculptor_can_open (editor, node))
+		return FALSE;
+	mesh = node_mesh (editor, node, NULL);
+	sculpt = mesh != NULL ? lrg_mesh_sculpt_new (mesh, NULL) : NULL;
+	/* opening it tells what is wrong */
+	if (sculpt == NULL)
+		return TRUE;
+	entry = entry_new (node);
+	lrg_sculpt_component_set_sculpt (entry->comp, sculpt);
+	lrg_editor_node_get_world_matrix (node, world);
+	lrg_entity3d_set_local_matrix (entry->entity, world);
+	hit = lrg_sculpt_component_pick (entry->comp, origin, direction, NULL);
+	entry_free (entry);
+	return hit;
 }
 
 LrgSculptComponent *
@@ -436,6 +573,7 @@ lrg_editor_sculptor_get_component (LrgEditor *editor,
                                    LrgNode   *node)
 {
 	Store            *store;
+	File             *file;
 	Entry            *entry;
 	g_autofree gchar *path = NULL;
 	gfloat            world[16];
@@ -444,13 +582,27 @@ lrg_editor_sculptor_get_component (LrgEditor *editor,
 	g_return_val_if_fail (LRG_IS_NODE (node), NULL);
 
 	store = store_of (editor);
+	if (g_hash_table_size (store->files) == 0)
+		return NULL;
+	path = sculpt_path (editor, node);
+	file = path != NULL ? (File *) g_hash_table_lookup (store->files, path) : NULL;
+	/* shows something else: perhaps only until a redo */
+	if (file == NULL)
+		return NULL;
 	entry = (Entry *) g_hash_table_lookup (store->entries, node);
 	if (entry == NULL)
-		return NULL;
-	/* shows something else now: perhaps only until a redo */
-	path = sculpt_path (editor, node);
-	if (g_strcmp0 (path, entry->path) != 0)
-		return NULL;
+	{
+		entry = entry_new (node);
+		g_hash_table_insert (store->entries, node, entry);
+		g_object_weak_ref (G_OBJECT (node), node_gone, store);
+	}
+	if (entry->file != file)
+	{
+		/* nobody goes on with a stroke on the shape before */
+		lrg_sculpt_component_cancel_stroke (entry->comp);
+		lrg_sculpt_component_set_sculpt (entry->comp, file->sculpt);
+		entry->file = file;
+	}
 	lrg_editor_node_get_world_matrix (node, world);
 	if (!entry->placed || memcmp (world, entry->matrix, sizeof world) != 0)
 	{
@@ -488,6 +640,7 @@ lrg_editor_sculptor_commit (LrgEditor   *editor,
                             const gchar *label)
 {
 	Entry                 *entry;
+	File                  *file;
 	LrgMeshSculpt         *sculpt;
 	g_autoptr(SculptStep)  step = NULL;
 	g_auto(GValue)         before = G_VALUE_INIT;
@@ -501,15 +654,16 @@ lrg_editor_sculptor_commit (LrgEditor   *editor,
 	entry = (Entry *) g_hash_table_lookup (store_of (editor)->entries, node);
 	if (entry == NULL)
 		return FALSE;
-	sculpt = lrg_sculpt_component_get_sculpt (entry->comp);
+	file = entry->file;
+	sculpt = file->sculpt;
 	/* a new step ends what could be redone, so it is the last there is */
 	if (sculpt->history_at != sculpt->history->len || last_step (sculpt) == 0 ||
-	    last_step (sculpt) == entry->last_step)
+	    last_step (sculpt) == file->last_step)
 		return FALSE;
-	entry->last_step = last_step (sculpt);
+	file->last_step = last_step (sculpt);
 	step = (SculptStep *) g_object_new (SCULPT_TYPE_STEP, NULL);
-	step->comp = (LrgSculptComponent *) g_object_ref (entry->comp);
-	step->step = entry->last_step;
+	step->sculpt = (LrgMeshSculpt *) g_object_ref (sculpt);
+	step->step = file->last_step;
 	g_value_init (&before, G_TYPE_BOOLEAN);
 	g_value_set_boolean (&before, FALSE);
 	g_value_init (&after, G_TYPE_BOOLEAN);
@@ -524,46 +678,166 @@ lrg_editor_sculptor_commit (LrgEditor   *editor,
 gboolean
 lrg_editor_sculptor_is_dirty (LrgEditor *editor)
 {
+	Store         *store;
 	GHashTableIter iter;
 	gpointer       value;
 
 	g_return_val_if_fail (LRG_IS_EDITOR (editor), FALSE);
 
-	g_hash_table_iter_init (&iter, store_of (editor)->entries);
+	/* asked of every editor all the time: do not make a store for it */
+	store = (Store *) g_object_get_data (G_OBJECT (editor), STORE_KEY);
+	if (store == NULL)
+		return FALSE;
+	g_hash_table_iter_init (&iter, store->files);
 	while (g_hash_table_iter_next (&iter, NULL, &value))
-	{
-		const Entry *entry = (const Entry *) value;
-
-		if (lrg_mesh_sculpt_get_revision (lrg_sculpt_component_get_sculpt (entry->comp)) != entry->saved)
+		if (is_unsaved ((const File *) value))
 			return TRUE;
-	}
 	return FALSE;
+}
+
+GPtrArray *
+editor_sculptor_list_unsaved (LrgEditor *editor)
+{
+	GPtrArray     *paths = g_ptr_array_new_with_free_func (g_free);
+	GHashTableIter iter;
+	gpointer       value;
+
+	g_hash_table_iter_init (&iter, store_of (editor)->files);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		if (is_unsaved ((const File *) value))
+			g_ptr_array_add (paths, g_strdup (((const File *) value)->path));
+	g_ptr_array_sort_values (paths, (GCompareFunc) g_strcmp0);
+	return paths;
+}
+
+/* Writes the sculpt of @file to @path. */
+static gboolean
+write_file (File         *file,
+            const gchar  *path,
+            GError      **error)
+{
+	g_autoptr(GBytes)  bytes = lrg_mesh_sculpt_save (file->sculpt, NULL);
+	g_autofree gchar  *dir = g_path_get_dirname (path);
+
+	if (g_mkdir_with_parents (dir, 0755) != 0)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Cannot create %s", dir);
+		return FALSE;
+	}
+	return g_file_set_contents (path, (const gchar *) g_bytes_get_data (bytes, NULL),
+	                            (gssize) g_bytes_get_size (bytes), error);
 }
 
 gboolean
 lrg_editor_sculptor_save_all (LrgEditor  *editor,
                               GError    **error)
 {
+	Store         *store;
 	GHashTableIter iter;
 	gpointer       value;
+	gboolean       ok = TRUE;
 
 	g_return_val_if_fail (LRG_IS_EDITOR (editor), FALSE);
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 
-	g_hash_table_iter_init (&iter, store_of (editor)->entries);
+	store = (Store *) g_object_get_data (G_OBJECT (editor), STORE_KEY);
+	if (store == NULL)
+		return TRUE;
+	/* one that cannot be written does not keep the others from it */
+	g_hash_table_iter_init (&iter, store->files);
 	while (g_hash_table_iter_next (&iter, NULL, &value))
 	{
-		Entry             *entry = (Entry *) value;
-		LrgMeshSculpt     *sculpt = lrg_sculpt_component_get_sculpt (entry->comp);
-		g_autoptr(GBytes)  bytes = NULL;
+		File              *file = (File *) value;
+		g_autoptr(GError)  local = NULL;
 
-		if (lrg_mesh_sculpt_get_revision (sculpt) == entry->saved || sculpt->in_stroke)
+		if (!is_unsaved (file))
 			continue;
-		bytes = lrg_mesh_sculpt_save (sculpt, NULL);
-		if (!g_file_set_contents (entry->path, (const gchar *) g_bytes_get_data (bytes, NULL),
-		                          (gssize) g_bytes_get_size (bytes), error))
-			return FALSE;
-		entry->saved = lrg_mesh_sculpt_get_revision (sculpt);
+		if (file->sculpt->in_stroke)
+			g_set_error (&local, G_IO_ERROR, G_IO_ERROR_BUSY, "%s was not saved: a stroke is not finished", file->path);
+		else if (write_file (file, file->path, &local))
+		{
+			file->saved = lrg_mesh_sculpt_get_revision (file->sculpt);
+			file->saved_state = state_of (file->sculpt);
+		}
+		if (local != NULL && ok)
+		{
+			ok = FALSE;
+			g_propagate_error (error, (GError *) g_steal_pointer (&local));
+		}
 	}
+	return ok;
+}
+
+/* ==========================================================================
+ * Autosave
+ * ========================================================================== */
+
+gboolean
+editor_sculptor_autosave (LrgEditor           *editor,
+                          EditorAutosaveMode   mode,
+                          EditorAutosaveName   name,
+                          gpointer             user_data,
+                          GError             **error)
+{
+	Store         *store = (Store *) g_object_get_data (G_OBJECT (editor), STORE_KEY);
+	GHashTableIter iter;
+	gpointer       value;
+	gboolean       ok = TRUE;
+
+	if (store == NULL)
+		return TRUE;
+	g_hash_table_iter_init (&iter, store->files);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+	{
+		File             *file = (File *) value;
+		g_autofree gchar *path = name (file->path, user_data);
+		guint64           revision = lrg_mesh_sculpt_get_revision (file->sculpt);
+
+		if (path == NULL)
+			continue;
+		/* what was undone since must not come back with the level */
+		if (mode == EDITOR_AUTOSAVE_DROP || !is_unsaved (file))
+		{
+			g_unlink (path);
+			file->autosaved = 0;
+		}
+		else if (mode == EDITOR_AUTOSAVE_WRITE && !file->sculpt->in_stroke && file->autosaved != revision)
+		{
+			if (write_file (file, path, ok ? error : NULL))
+				file->autosaved = revision;
+			else
+				ok = FALSE;
+		}
+	}
+	return ok;
+}
+
+gchar *
+editor_sculptor_get_path (LrgEditor *editor,
+                          LrgNode   *node)
+{
+	return sculpt_path (editor, node);
+}
+
+gboolean
+editor_sculptor_restore (LrgEditor    *editor,
+                         LrgNode      *node,
+                         const gchar  *autosave,
+                         GError      **error)
+{
+	g_autofree gchar *path = sculpt_path (editor, node);
+	File             *file;
+
+	g_return_val_if_fail (path != NULL, FALSE);
+
+	/* another node showed it already */
+	if (g_hash_table_contains (store_of (editor)->files, path))
+		return TRUE;
+	file = open_file (editor, path, autosave, error);
+	if (file == NULL)
+		return FALSE;
+	/* the shape is not the one on disk */
+	file->saved = G_MAXUINT64;
+	file->saved_state = STATE_UNKNOWN;
 	return TRUE;
 }

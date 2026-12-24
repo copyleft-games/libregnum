@@ -377,12 +377,8 @@ blow (GObject      *object,
 		/* a length of 1 bends a strand by 0.7: a wind of 10 m/s */
 		lrg_groom_component_set_wind (LRG_GROOM_COMPONENT (object), 0.1f * v[0], 0.1f * v[1], 0.1f * v[2]);
 	else if (LRG_IS_LANDSCAPE_COMPONENT (object))
-	{
-		/* 1 is a fresh breeze: 9 m/s */
-		const gfloat wind[3] = { v[0] / 9.0f, v[2] / 9.0f, CLAMP (flat / 14.0f, 0.1f, 1.0f) };
-
-		_lrg_landscape_component_blow (LRG_LANDSCAPE_COMPONENT (object), wind);
-	}
+		/* leaves tremble as the level says in 7 m/s, at most twice that */
+		_lrg_landscape_component_blow (LRG_LANDSCAPE_COMPONENT (object), v, CLAMP (flat / 7.0f, 0.2f, 2.0f));
 	else if (LRG_IS_GPU_PARTICLES (object))
 		lrg_gpu_particles_set_wind (LRG_GPU_PARTICLES (object), v[0], v[1], v[2]);
 	else if (LRG_IS_BILLBOARD_BATCH (object))
@@ -438,7 +434,10 @@ let_go (Follower *f,
 			lrg_particle_system_remove_force (lrg_particle_effect_get_system (effect, i), LRG_PARTICLE_FORCE (f->force));
 	}
 	else if (LRG_IS_LANDSCAPE_COMPONENT (object))
+	{
+		_lrg_landscape_component_blow (LRG_LANDSCAPE_COMPONENT (object), f->before, 1.0f);
 		g_object_set (object, "wind", f->text, NULL);
+	}
 	else if (LRG_IS_GROOM_COMPONENT (object))
 		lrg_groom_component_set_wind (LRG_GROOM_COMPONENT (object), f->before[0], f->before[1], f->before[2]);
 	else if (LRG_IS_BILLBOARD_BATCH (object))

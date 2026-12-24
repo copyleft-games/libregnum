@@ -91,10 +91,31 @@ G_GNUC_INTERNAL void _lrg_pt_detail_init   (PtDetail        *d,
                                             LrgWaterSurface *surface,
                                             gfloat           time);
 
+/* Four numbers the processor works on at once (a vector of the compiler). */
+typedef gfloat PtFour  __attribute__ ((vector_size (16)));
+typedef gint32 PtFourI __attribute__ ((vector_size (16)));
+
+/* Four waves side by side, in turns (1 = a wavelength) instead of radians. */
+typedef struct
+{
+	PtFour x;             /* turns per unit along X and Z, and at 0 */
+	PtFour z;
+	PtFour p;
+	PtFour height;
+	PtFour slope_x;
+	PtFour slope_z;
+	PtFour pull_x;        /* the way a point swings sideways */
+	PtFour pull_z;
+	PtFour bend_xx;       /* and how that changes from point to point */
+	PtFour bend_xz;
+	PtFour bend_zz;
+} PtWaveRun;
+
 typedef struct
 {
 	gint      ref_count;
 	PtDetail  detail;
+	guint32   layers;
 	gfloat    level;
 	gboolean  bounded;
 	gfloat    bounds[4];     /* min x, min z, max x, max z */
@@ -109,6 +130,10 @@ typedef struct
 	gint      nz;
 	gfloat    origin[2];
 	gfloat    scale[2];      /* cells per unit */
+	PtWaveRun *runs;         /* the waves that a table could not hold */
+	guint     n_runs;
+	gboolean  pulled;        /* some of them pull sideways */
+	gfloat    near;          /* and how exactly the place is found then */
 	PtRipple *ripples;
 	guint     n_ripples;
 	gfloat    amplitude;     /* bounds of the height and the slope */
@@ -124,6 +149,11 @@ G_GNUC_INTERNAL PtWater * _lrg_pt_water_ref   (PtWater *w);
 /* Takes a reference on the map of @detail. */
 G_GNUC_INTERNAL void      _lrg_pt_water_set_detail (LrgPathTracerWater *self,
                                                     const PtDetail     *detail);
+
+/* The render layers the water is on (bits, all by default). */
+G_GNUC_INTERNAL void      _lrg_pt_water_set_layers (LrgPathTracerWater *self,
+                                                    guint32             layers);
+G_GNUC_INTERNAL guint32   _lrg_pt_water_get_layers (LrgPathTracerWater *self);
 
 /* A copy another thread may prepare, and taking what it prepared back
  * unless the original has changed since. */
@@ -575,7 +605,7 @@ G_GNUC_INTERNAL void _lrg_pt_denoise_fine (gfloat       *rgb,
 
 G_GNUC_INTERNAL void _lrg_path_tracer_tag_instance (LrgPathTracer *self,
                                                     guint          instance,
-                                                    gpointer       source,
+                                                    LrgComponent  *component,
                                                     guint          layer);
 
 /* Calls set_instance_matrix() with only the end; returns whether it moved. */
@@ -583,8 +613,9 @@ G_GNUC_INTERNAL gboolean _lrg_path_tracer_end_instance (LrgPathTracer *self,
                                                         guint          instance,
                                                         const gfloat  *end_matrix);
 
-G_GNUC_INTERNAL gpointer _lrg_path_tracer_get_tag (LrgPathTracer *self,
-                                                   guint          instance);
+/* The component of an instance (a new reference), or NULL when it is gone. */
+G_GNUC_INTERNAL LrgComponent * _lrg_path_tracer_get_tag (LrgPathTracer *self,
+                                                         guint          instance);
 
 G_GNUC_INTERNAL gboolean _lrg_path_tracer_has_view (LrgPathTracer *self);
 
@@ -656,7 +687,12 @@ G_GNUC_INTERNAL void     _lrg_path_tracer_add_decal (LrgPathTracer *self,
 G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_texture (LrgPathTracer *self,
                                                            GrlTexture    *texture,
                                                            const gchar   *file);
-/* A picture that is in no file: @name tells it from others. */
+/* A picture that is in no file: @name tells it from others.  One without
+ * pixels (%NULL) is remembered too.  recall_image() is %TRUE when @name was
+ * loaded before; @out is then a new reference or %NULL. */
+G_GNUC_INTERNAL gboolean    _lrg_path_tracer_recall_image (LrgPathTracer  *self,
+                                                           const gchar    *name,
+                                                           PtTexture     **out);
 G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_image   (LrgPathTracer *self,
                                                            const gchar   *name,
                                                            GrlImage      *image);
@@ -667,10 +703,24 @@ G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_raw     (LrgPathTracer *self,
 /* Forgets what was read: the pictures may change from now on. */
 G_GNUC_INTERNAL void     _lrg_path_tracer_forget_read (LrgPathTracer *self);
 
+/* Keeps @object until forget_read(): something the readers share, or one
+ * whose address names what was made of it. */
+G_GNUC_INTERNAL void     _lrg_path_tracer_hold     (LrgPathTracer *self,
+                                                    const gchar   *name,
+                                                    gpointer       object);
+G_GNUC_INTERNAL gpointer _lrg_path_tracer_get_held (LrgPathTracer *self,
+                                                    const gchar   *name);
+
 G_GNUC_INTERNAL void     _lrg_path_tracer_set_texture (LrgPathTracer   *self,
                                                        LrgMaterial     *material,
                                                        LrgMaterialSlot  slot,
                                                        PtTexture       *texture);
+
+/* How many scenes a named mesh may stay out of before it is freed: a file
+ * or a tree may come back soon; what was made for one place of the camera is
+ * large and only good for a next picture from there. */
+#define PT_KEEP_LONG (16u)
+#define PT_KEEP_SPOT (1u)
 
 /* A mesh with a name: a later scene of the same tracer finds it again, with
  * its materials and their images, when it keeps assets.  The @stamp tells
@@ -681,7 +731,8 @@ G_GNUC_INTERNAL guint    _lrg_path_tracer_recall_mesh (LrgPathTracer *self,
 G_GNUC_INTERNAL void     _lrg_path_tracer_name_mesh   (LrgPathTracer *self,
                                                        guint          mesh,
                                                        const gchar   *name,
-                                                       const gchar   *stamp);
+                                                       const gchar   *stamp,
+                                                       guint          keep);
 
 /* _lrg_pt_mesh_key() of mesh data with a number that stands for its
  * contents, reckoned once while assets are kept. */

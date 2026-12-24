@@ -33,6 +33,8 @@ G_DECLARE_FINAL_TYPE (LrgGroom, lrg_groom, LRG, GROOM, GObject)
  * @name: (nullable): a name
  *
  * Returns: (transfer full): a groom without layers
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroom * lrg_groom_new (const gchar *name);
@@ -44,6 +46,8 @@ LrgGroom * lrg_groom_new (const gchar *name);
  *
  * Returns: (transfer full) (nullable): the groom, or %NULL with every
  *   problem of the file in @error (domain %LRG_DATA_LOADER_ERROR)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroom * lrg_groom_new_from_file (const gchar  *path,
@@ -56,6 +60,8 @@ LrgGroom * lrg_groom_new_from_file (const gchar  *path,
  * @error: (nullable): return location for a #GError
  *
  * Returns: (transfer full) (nullable): the groom, or %NULL
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroom * lrg_groom_new_from_data (const gchar  *data,
@@ -72,6 +78,8 @@ LrgGroom * lrg_groom_new_from_data (const gchar  *data,
  * are left out; field functions are not part of a file.
  *
  * Returns: (transfer full) (nullable): the text
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_groom_save_to_data (LrgGroom  *self,
@@ -85,6 +93,8 @@ gchar * lrg_groom_save_to_data (LrgGroom  *self,
  * @error: (nullable): return location for a #GError
  *
  * Returns: %TRUE when written
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_save_to_file (LrgGroom     *self,
@@ -98,6 +108,8 @@ gboolean lrg_groom_save_to_file (LrgGroom     *self,
  *
  * Adds a layer.  Their order is that of the submeshes and material slots
  * of the coat's meshes; layers do not push each other away.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_add_layer (LrgGroom      *self,
@@ -109,6 +121,8 @@ void lrg_groom_add_layer (LrgGroom      *self,
  * @index: a layer
  *
  * Returns: %FALSE when there is no such layer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_remove_layer (LrgGroom *self,
@@ -119,6 +133,8 @@ gboolean lrg_groom_remove_layer (LrgGroom *self,
  * @self: an #LrgGroom
  *
  * Returns: the number of layers
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_groom_get_n_layers (LrgGroom *self);
@@ -129,6 +145,8 @@ guint lrg_groom_get_n_layers (LrgGroom *self);
  * @index: a layer
  *
  * Returns: (transfer none) (nullable): the layer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomLayer * lrg_groom_get_layer (LrgGroom *self,
@@ -147,6 +165,8 @@ LrgGroomLayer * lrg_groom_get_layer (LrgGroom *self,
  *
  * Returns: (transfer full) (nullable): the coat, or %NULL when the skin
  *   lacks a layer or submesh the groom names
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomCoat * lrg_groom_grow (LrgGroom           *self,

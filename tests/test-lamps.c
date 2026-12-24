@@ -307,6 +307,62 @@ test_component (void)
 	g_assert_cmpfloat (lrg_light_component_get_intensity (light), ==, 3.0f);
 }
 
+/* A lamp that looks again makes no longer and longer rows of instances and
+ * goes on with its fade; one that is removed leaves nothing behind. */
+static void
+test_let_go (void)
+{
+	g_autoptr(LrgWorld3D)        world = lrg_world3d_new ();
+	g_autoptr(LrgMaterial)       bulb = matt (1.0f, 1.0f, 1.0f);
+	g_autoptr(LrgMaterial)       other = matt (0.5f, 0.5f, 0.5f);
+	g_autoptr(LrgEntity3D)       lamp = lrg_entity3d_new_with_name ("Lamp");
+	g_autoptr(LrgLightComponent) light = lrg_light_component_new ();
+	g_autoptr(LrgLampComponent)  c = lrg_lamp_component_new ();
+	g_autoptr(LrgMeshRendererComponent) mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	gfloat                       color[3];
+	guint                        i;
+
+	lrg_material_set_emission_strength (bulb, 4.0f);
+	lrg_mesh_renderer_component_set_material (mesh, G_OBJECT (bulb));
+	lrg_light_component_set_intensity (light, 2.0f);
+	lrg_light_component_set_color (light, 0.25f, 0.5f, 0.75f);
+	lrg_entity3d_add_component (lamp, LRG_COMPONENT (mesh));
+	lrg_entity3d_add_component (lamp, LRG_COMPONENT (light));
+	lrg_entity3d_add_component (lamp, LRG_COMPONENT (c));
+	lrg_world3d_add_entity (world, lamp);
+	g_object_set (c, "on", FALSE, "color-r", 0.5f, NULL);
+	lrg_world3d_step (world, 0.1f);
+	g_object_set (c, "fade", 1.0f, "on", TRUE, NULL);
+	lrg_world3d_step (world, 0.25f);
+	for (i = 0; i < 5; i++)
+	{
+		LrgMaterial *own;
+
+		lrg_lamp_component_refresh (c);
+		own = LRG_MATERIAL (lrg_mesh_renderer_component_get_material (mesh));
+		g_assert_true (lrg_material_get_parent (own) == bulb);
+		g_assert_cmpfloat_with_epsilon (lrg_lamp_component_get_level (c), 0.25f, 1e-4f);
+		g_assert_cmpfloat_with_epsilon (lrg_material_get_emission_strength (own), 1.0f, 1e-3f);
+	}
+
+	g_object_set (c, "fade", 0.0f, "on", FALSE, NULL);
+	lrg_world3d_step (world, 0.1f);
+	g_assert_false (lrg_component_get_enabled (LRG_COMPONENT (light)));
+	lrg_entity3d_remove_component (lamp, LRG_COMPONENT (c));
+	g_assert_true (lrg_mesh_renderer_component_get_material (mesh) == G_OBJECT (bulb));
+	g_assert_true (lrg_component_get_enabled (LRG_COMPONENT (light)));
+	g_assert_cmpfloat (lrg_light_component_get_intensity (light), ==, 2.0f);
+	lrg_light_component_get_color (light, color);
+	g_assert_cmpfloat (color[0], ==, 0.25f);
+
+	/* what somebody else gave the mesh meanwhile stays */
+	lrg_entity3d_add_component (lamp, LRG_COMPONENT (c));
+	lrg_world3d_step (world, 0.1f);
+	lrg_mesh_renderer_component_set_material (mesh, G_OBJECT (other));
+	lrg_entity3d_remove_component (lamp, LRG_COMPONENT (c));
+	g_assert_true (lrg_mesh_renderer_component_get_material (mesh) == G_OBJECT (other));
+}
+
 /* A night without any light is dark, too, once its sky was drawn; an
  * environment nobody has drawn yet says nothing. */
 static void
@@ -504,6 +560,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/lamps/beam", test_beam);
 	g_test_add_func ("/lamps/component", test_component);
+	g_test_add_func ("/lamps/let-go", test_let_go);
 	g_test_add_func ("/lamps/black-night", test_black_night);
 	g_test_add_func ("/lamps/base", test_base);
 	g_test_add_func ("/lamps/base-hostile", test_base_hostile);

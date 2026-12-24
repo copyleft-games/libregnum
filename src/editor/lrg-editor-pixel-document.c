@@ -15,17 +15,20 @@
 
 #include "config.h"
 
+#include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
 
-#include "lrg-editor-pixel-document.h"
+#include "lrg-editor-pixel-document-private.h"
 #include "lrg-editor.h"
 #include "../atlas/lrg-sprite-animation.h"
 #include "../atlas/lrg-sprite-sheet.h"
 #include "../atlas/lrg-sprite-sheet-builder.h"
+#include "../atlas/lrg-sheet-file-private.h"
 #include "../pixelart/lrg-aseprite.h"
 
 #define DOCUMENTS_KEY    "lrg-editor-pixel-documents"
+#define OPENED_KEY       "lrg-editor-pixel-opened"
 #define MAX_STEPS        (200)
 #define MAX_STEP_BYTES   ((gsize) 256 * 1024 * 1024)
 #define IMAGE_COLORS     (64)
@@ -78,6 +81,7 @@ struct _LrgEditorPixelDocument
 	guint               state;
 	guint               next_state;
 	guint               saved_state;
+	guint               autosaved_state;  /* 0 for none */
 
 	/* the tool is down */
 	gboolean            down;
@@ -1162,29 +1166,70 @@ write_gif (LrgEditorPixelDocument  *self,
 	return grl_gif_writer_close (writer, error);
 }
 
-static gboolean
-write_sheet (LrgEditorPixelDocument  *self,
-             const gchar             *path,
-             GError                 **error)
+/* what a sheet is made from: the document's own file, the file it was read
+ * from */
+typedef struct
 {
-	g_autoptr(LrgSpriteSheetBuilder) builder = lrg_sprite_sheet_builder_new ();
-	g_autoptr(LrgSpriteSheet)        sheet = NULL;
-	g_autofree gchar                *stem = g_strndup (path, strlen (path) - strlen (".rsprite"));
-	g_autofree gchar                *png = g_strconcat (stem, ".png", NULL);
-	g_autofree gchar                *name = g_path_get_basename (stem);
-	g_autofree gchar                *texture = g_path_get_basename (png);
+	const gchar *own;
+	const gchar *source;
+} SheetSource;
 
-	/* the picture this came from must not become its own sheet */
-	if (g_strcmp0 (self->path, png) == 0)
+static gboolean
+uses_file (const gchar *path,
+           gpointer     user_data)
+{
+	const SheetSource *from = user_data;
+	g_autofree gchar  *source = from->source != NULL ? g_canonicalize_filename (from->source, NULL) : NULL;
+
+	return g_strcmp0 (path, from->own) == 0 || g_strcmp0 (path, source) == 0;
+}
+
+gboolean
+lrg_editor_pixel_document_export_sheet (LrgEditorPixelDocument  *self,
+                                        const gchar             *path,
+                                        const gchar             *source,
+                                        gchar                  **out_image,
+                                        GError                 **error)
+{
+	static const gchar *const         endings[] = { ".png", NULL };
+	g_autoptr(LrgSpriteSheetBuilder)  builder = NULL;
+	g_autoptr(LrgSpriteSheet)         sheet = NULL;
+	g_autofree gchar                 *name = NULL;
+	g_autofree gchar                 *stem = NULL;
+	g_autofree gchar                 *png = NULL;
+	g_autofree gchar                 *texture = NULL;
+	SheetSource                       from;
+
+	g_return_val_if_fail (LRG_IS_EDITOR_PIXEL_DOCUMENT (self), FALSE);
+	g_return_val_if_fail (path != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (!has_ext (path, ".rsprite"))
 	{
-		g_set_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS, "The sheet's image would replace %s: choose another name", png);
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "%s: a sprite sheet is a .rsprite file", path);
 		return FALSE;
 	}
+	builder = lrg_sprite_sheet_builder_new ();
+	name = g_path_get_basename (path);
+	name[strlen (name) - strlen (".rsprite")] = '\0';
 	sheet = lrg_pixel_animation_build_sprite_sheet (self->animation, builder, name, error);
-	if (sheet == NULL || !write_png (lrg_sprite_sheet_builder_get_image (builder), png, 1, error))
+	if (sheet == NULL)
 		return FALSE;
+
+	/* nobody named the image, so it must not replace somebody's picture */
+	from.own = self->path;
+	from.source = source;
+	stem = _lrg_sheet_pick_stem (path, endings, uses_file, &from);
+	png = g_strconcat (stem, ".png", NULL);
+	if (!_lrg_sheet_write_image (lrg_sprite_sheet_builder_get_image (builder), png, error))
+		return FALSE;
+	texture = g_path_get_basename (png);
 	lrg_sprite_sheet_set_texture_path (sheet, texture);
-	return lrg_sprite_sheet_save_rsprite_to_file (sheet, path, error);
+	if (!lrg_sprite_sheet_save_rsprite_to_file (sheet, path, error))
+		return FALSE;
+	if (out_image != NULL)
+		*out_image = g_steal_pointer (&png);
+	return TRUE;
 }
 
 gboolean
@@ -1261,7 +1306,7 @@ lrg_editor_pixel_document_export (LrgEditorPixelDocument  *self,
 	if (has_ext (path, ".gif"))
 		return write_gif (self, path, scale, error);
 	if (has_ext (path, ".rsprite"))
-		return write_sheet (self, path, error);
+		return lrg_editor_pixel_document_export_sheet (self, path, NULL, NULL, error);
 	if (has_ext (path, ".png"))
 	{
 		g_autoptr(GrlImage) image = lrg_pixel_animation_flatten_frame (
@@ -1318,12 +1363,35 @@ lrg_editor_pixel_document_find (LrgEditor   *editor,
 	return NULL;
 }
 
+typedef struct
+{
+	EditorPixelOpened func;
+	gpointer          user_data;
+} OpenedHook;
+
+void
+editor_pixel_documents_set_opened_func (LrgEditor         *editor,
+                                        EditorPixelOpened  func,
+                                        gpointer           user_data)
+{
+	OpenedHook *hook = NULL;
+
+	if (func != NULL)
+	{
+		hook = g_new0 (OpenedHook, 1);
+		hook->func = func;
+		hook->user_data = user_data;
+	}
+	g_object_set_data_full (G_OBJECT (editor), OPENED_KEY, hook, g_free);
+}
+
 LrgEditorPixelDocument *
 lrg_editor_pixel_document_open (LrgEditor    *editor,
                                 const gchar  *path,
                                 GError      **error)
 {
 	LrgEditorPixelDocument *doc;
+	const OpenedHook       *hook;
 
 	g_return_val_if_fail (LRG_IS_EDITOR (editor), NULL);
 	g_return_val_if_fail (path != NULL, NULL);
@@ -1333,8 +1401,12 @@ lrg_editor_pixel_document_open (LrgEditor    *editor,
 	if (doc != NULL)
 		return doc;
 	doc = lrg_editor_pixel_document_new_from_file (path, error);
-	if (doc != NULL)
-		g_ptr_array_add (documents (editor), doc);
+	if (doc == NULL)
+		return NULL;
+	g_ptr_array_add (documents (editor), doc);
+	hook = (const OpenedHook *) g_object_get_data (G_OBJECT (editor), OPENED_KEY);
+	if (hook != NULL)
+		hook->func (doc, hook->user_data);
 	return doc;
 }
 
@@ -1364,6 +1436,85 @@ lrg_editor_pixel_document_close (LrgEditor              *editor,
 	if (g_ptr_array_remove (documents (editor), document))
 		g_signal_emit (document, signals[SIGNAL_CLOSED], 0);
 	g_object_unref (document);
+}
+
+/* ==========================================================================
+ * Autosave
+ * ========================================================================== */
+
+/* The picture as .aseprite, through memory like the others. */
+static gboolean
+write_autosave (LrgEditorPixelDocument  *self,
+                const gchar             *path,
+                GError                 **error)
+{
+	g_autoptr(GBytes)  bytes = lrg_pixel_animation_to_aseprite (self->animation, error);
+	g_autofree gchar  *dir = g_path_get_dirname (path);
+
+	if (bytes == NULL)
+		return FALSE;
+	if (g_mkdir_with_parents (dir, 0755) != 0)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Cannot create %s", dir);
+		return FALSE;
+	}
+	return g_file_set_contents (path, (const gchar *) g_bytes_get_data (bytes, NULL),
+	                            (gssize) g_bytes_get_size (bytes), error);
+}
+
+gboolean
+editor_pixel_documents_autosave (LrgEditor           *editor,
+                                 EditorAutosaveMode   mode,
+                                 EditorAutosaveName   name,
+                                 gpointer             user_data,
+                                 GError             **error)
+{
+	GPtrArray *all = documents (editor);
+	gboolean   ok = TRUE;
+	guint      i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgEditorPixelDocument *doc = (LrgEditorPixelDocument *) g_ptr_array_index (all, i);
+		g_autofree gchar       *path = doc->path != NULL ? name (doc->path, user_data) : NULL;
+
+		if (path == NULL)
+			continue;
+		/* what was undone since must not come back */
+		if (mode == EDITOR_AUTOSAVE_DROP || !lrg_editor_pixel_document_get_dirty (doc))
+		{
+			g_unlink (path);
+			doc->autosaved_state = 0;
+		}
+		else if (mode == EDITOR_AUTOSAVE_WRITE && !doc->down && doc->open == NULL && doc->autosaved_state != doc->state)
+		{
+			if (write_autosave (doc, path, ok ? error : NULL))
+				doc->autosaved_state = doc->state;
+			else
+				ok = FALSE;
+		}
+	}
+	return ok;
+}
+
+gboolean
+editor_pixel_document_restore (LrgEditorPixelDocument  *self,
+                               const gchar             *autosave,
+                               GError                 **error)
+{
+	g_autofree gchar             *contents = NULL;
+	g_autoptr(GBytes)             bytes = NULL;
+	g_autoptr(LrgPixelAnimation)  animation = NULL;
+	gsize                         length = 0;
+
+	if (!g_file_get_contents (autosave, &contents, &length, error))
+		return FALSE;
+	bytes = g_bytes_new_take (g_steal_pointer (&contents), length);
+	animation = lrg_pixel_animation_new_from_aseprite (bytes, error);
+	if (animation == NULL || !lrg_editor_pixel_document_begin (self, "Restore Autosave", TRUE, error))
+		return FALSE;
+	adopt (self, (LrgPixelAnimation *) g_steal_pointer (&animation));
+	return lrg_editor_pixel_document_end (self, TRUE);
 }
 
 /* ==========================================================================
@@ -1452,6 +1603,8 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 * LrgEditorPixelDocument:tool:
 	 *
 	 * What the pointer does.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TOOL] = g_param_spec_enum ("tool", NULL, "Tool", LRG_TYPE_EDITOR_PIXEL_TOOL,
 	                                           LRG_EDITOR_PIXEL_TOOL_PENCIL, rw);
@@ -1459,12 +1612,16 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 * LrgEditorPixelDocument:brush-size:
 	 *
 	 * Width of the brush in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BRUSH_SIZE] = g_param_spec_uint ("brush-size", NULL, "Brush size", 1, 256, 1, rw);
 	/**
 	 * LrgEditorPixelDocument:brush-shape:
 	 *
 	 * Shape of the brush.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BRUSH_SHAPE] = g_param_spec_enum ("brush-shape", NULL, "Brush shape", LRG_TYPE_PIXEL_BRUSH_SHAPE,
 	                                                  LRG_PIXEL_BRUSH_CIRCLE, rw);
@@ -1472,6 +1629,8 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 * LrgEditorPixelDocument:mirror:
 	 *
 	 * The axes strokes are repeated across.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MIRROR] = g_param_spec_flags ("mirror", NULL, "Mirror", LRG_TYPE_PIXEL_MIRROR,
 	                                              LRG_PIXEL_MIRROR_NONE, rw);
@@ -1479,24 +1638,32 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 * LrgEditorPixelDocument:pixel-perfect:
 	 *
 	 * Leave out the corners a freehand line of one pixel makes.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PIXEL_PERFECT] = g_param_spec_boolean ("pixel-perfect", NULL, "Pixel perfect", TRUE, rw);
 	/**
 	 * LrgEditorPixelDocument:tile-x:
 	 *
 	 * Strokes leave at one side and come back at the other.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TILE_X] = g_param_spec_boolean ("tile-x", NULL, "Repeat sideways", FALSE, rw);
 	/**
 	 * LrgEditorPixelDocument:tile-y:
 	 *
 	 * Strokes leave at the top or bottom and come back at the other end.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TILE_Y] = g_param_spec_boolean ("tile-y", NULL, "Repeat up and down", FALSE, rw);
 	/**
 	 * LrgEditorPixelDocument:filled:
 	 *
 	 * Rectangles and ellipses are filled.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_FILLED] = g_param_spec_boolean ("filled", NULL, "Filled shapes", FALSE, rw);
 	/**
@@ -1504,24 +1671,32 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 *
 	 * Fill and the wand take only what is connected, not every pixel of the
 	 * colour.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_CONTIGUOUS] = g_param_spec_boolean ("contiguous", NULL, "Connected only", TRUE, rw);
 	/**
 	 * LrgEditorPixelDocument:tolerance:
 	 *
 	 * How different a colour fill and the wand still take, 0 to 1.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TOLERANCE] = g_param_spec_float ("tolerance", NULL, "Tolerance", 0.0f, 1.0f, 0.0f, rw);
 	/**
 	 * LrgEditorPixelDocument:onion-before:
 	 *
 	 * Earlier frames that show through.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ONION_BEFORE] = g_param_spec_uint ("onion-before", NULL, "Onion skin before", 0, 8, 0, rw);
 	/**
 	 * LrgEditorPixelDocument:onion-after:
 	 *
 	 * Later frames that show through.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ONION_AFTER] = g_param_spec_uint ("onion-after", NULL, "Onion skin after", 0, 8, 0, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -1532,6 +1707,8 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 *
 	 * The picture, the selection, the shown frame, the active layer or the
 	 * file changed.
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_CHANGED] = g_signal_new ("changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                        G_TYPE_NONE, 0);
@@ -1541,6 +1718,8 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 * @self: the document
 	 *
 	 * The editor forgot the document (lrg_editor_pixel_document_close()).
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_CLOSED] = g_signal_new ("closed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                       G_TYPE_NONE, 0);

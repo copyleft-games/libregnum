@@ -882,6 +882,16 @@ read_profile (JsonObject   *params,
 		if (!add_points (profile, json_object_get_member (params, "points"), "points", error))
 			return NULL;
 	}
+	else if (radius <= 0.0 && (strcmp (outline, "circle") == 0 || strcmp (outline, "polygon") == 0))
+	{
+		sp_bad (error, "radius", "larger than 0 for a circle or polygon");
+		return NULL;
+	}
+	else if (strcmp (outline, "rectangle") == 0 && (size[0] <= 0.0f || size[1] <= 0.0f))
+	{
+		sp_bad (error, "size", "two numbers larger than 0");
+		return NULL;
+	}
 	else if (strcmp (outline, "circle") == 0)
 		profile = lrg_mesh_profile_new_circle ((gfloat) radius, (guint) sides);
 	else if (strcmp (outline, "rectangle") == 0)
@@ -1702,7 +1712,6 @@ typedef struct
 	LrgSpriteBaker *baker;
 	gchar          *name;
 	gchar          *output;
-	gchar          *png;
 	LrgEditorJob   *job;
 } SpriteBake;
 
@@ -1714,7 +1723,6 @@ sprite_bake_free (gpointer data)
 	g_clear_object (&bake->baker);
 	g_free (bake->name);
 	g_free (bake->output);
-	g_free (bake->png);
 	g_free (bake);
 }
 
@@ -1737,6 +1745,7 @@ sprite_bake_run (LrgEditorJob  *job,
 	g_autoptr(LrgPalette)      palette = NULL;
 	JsonObject                *result;
 	JsonArray                 *names;
+	const gchar *const        *warnings;
 	gint                       width = 0, height = 0, px = 0, py = 0;
 	guint                      c, d;
 	gfloat                     scale;
@@ -1744,7 +1753,7 @@ sprite_bake_run (LrgEditorJob  *job,
 	bake->job = job;
 	g_signal_connect (bake->baker, "progress", G_CALLBACK (on_sprite_progress), bake);
 	sheet = lrg_sprite_baker_bake (bake->baker, bake->name, cancellable, error);
-	if (sheet == NULL || !lrg_sprite_baker_save (bake->baker, sheet, bake->png, bake->output, error))
+	if (sheet == NULL || !lrg_sprite_baker_save (bake->baker, sheet, NULL, bake->output, error))
 		return FALSE;
 	lrg_editor_job_set_preview (job, lrg_sprite_baker_get_image (bake->baker));
 	scale = lrg_sprite_baker_get_layout (bake->baker, &width, &height, &px, &py);
@@ -1753,7 +1762,12 @@ sprite_bake_run (LrgEditorJob  *job,
 	result = json_object_new ();
 	names = json_array_new ();
 	json_object_set_string_member (result, "output", bake->output);
-	json_object_set_string_member (result, "image", bake->png);
+	json_object_set_string_member (result, "image", lrg_sprite_baker_get_image_path (bake->baker));
+	if (lrg_sprite_baker_get_normal_image_path (bake->baker) != NULL)
+		json_object_set_string_member (result, "normal_image", lrg_sprite_baker_get_normal_image_path (bake->baker));
+	if (lrg_sprite_baker_get_emissive_image_path (bake->baker) != NULL)
+		json_object_set_string_member (result, "emissive_image",
+		                               lrg_sprite_baker_get_emissive_image_path (bake->baker));
 	json_object_set_int_member (result, "frames", lrg_sprite_sheet_get_frame_count (sheet));
 	json_object_set_int_member (result, "frame_width", width);
 	json_object_set_int_member (result, "frame_height", height);
@@ -1774,6 +1788,14 @@ sprite_bake_run (LrgEditorJob  *job,
 		}
 	}
 	json_object_set_array_member (result, "animations", names);
+	warnings = lrg_sprite_baker_get_warnings (bake->baker);
+	if (warnings[0] != NULL)
+	{
+		names = json_array_new ();
+		for (c = 0; warnings[c] != NULL; c++)
+			json_array_add_string_element (names, warnings[c]);
+		json_object_set_array_member (result, "warnings", names);
+	}
 	lrg_editor_job_set_result (job, sp_node (result));
 	return TRUE;
 }
@@ -1891,7 +1913,6 @@ m_sprite_bake (LrgEditorServer  *server,
 		goto fail;
 	stem = g_strndup (bake->output, (gsize) (strrchr (bake->output, '.') - bake->output));
 	bake->name = g_path_get_basename (stem);
-	bake->png = g_strconcat (stem, ".png", NULL);
 	label = g_strdup_printf ("Bake sprites %s", bake->name);
 	return editor_job_reply (lrg_editor_job_start (lrg_editor_server_get_editor (server), "sprite.bake", label,
 	                                               sprite_bake_run, bake, sprite_bake_free, &local), local, error);

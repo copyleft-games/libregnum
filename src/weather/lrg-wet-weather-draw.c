@@ -117,7 +117,7 @@ static const gchar wet_ripple_fs[] =
 	"            float l = max(length(d), 1e-4);\n"
 	"            float q = (l - age * 0.95) * 34.0;\n"
 	"            float ring = sin(q) * exp(-0.045 * q * q) * (1.0 - age) * (1.0 - age);\n"
-	"            slope += d / l * ring * smoothstep(1.2, 0.8, l);\n"
+	"            slope += d / l * ring * (1.0 - smoothstep(0.8, 1.2, l));\n"
 	"        }\n"
 	"    }\n"
 	"    finalColor = vec4(slope * 0.42, 0.0, 1.0);\n"
@@ -198,7 +198,7 @@ static const gchar wet_rain_vs[] =
 	"        vec3 side = normalize(cross(to, fall.xyz));\n"
 	"        q += side * (corner.x * 0.5 * width * grown / px);\n"
 	"        gl_Position = viewProj * vec4(q, 1.0);\n"
-	"        float far = smoothstep(0.5 * box.x, 0.3 * box.x, length(p.xz - eye.xz));\n"
+	"        float far = (1.0 - smoothstep(0.3 * box.x, 0.5 * box.x, length(p.xz - eye.xz)));\n"
 	"        tint = vec4(sky + lamps(p), 0.62 * min(px / grown * 2.6, 1.0) * far);\n"
 	"        seed = vec4(0.0, 0.0, 0.0, 0.0);\n"
 	"        return;\n"
@@ -223,7 +223,7 @@ static const gchar wet_rain_vs[] =
 	"    vec3 rise = normalize(cross(side, to));\n"
 	"    p += side * (corner.x * size) + rise * ((corner.y * 2.0 - 0.35) * size);\n"
 	"    gl_Position = viewProj * vec4(p, 1.0);\n"
-	"    tint = vec4(sky + lamps(p), 0.75 * smoothstep(0.5 * reach, 0.35 * reach, length(p.xz - eye.xz)));\n"
+	"    tint = vec4(sky + lamps(p), 0.75 * (1.0 - smoothstep(0.35 * reach, 0.5 * reach, length(p.xz - eye.xz))));\n"
 	"    seed = vec4(age, 1.0, k.x, size * eye.w / dist);\n"
 	"}\n";
 
@@ -260,7 +260,7 @@ static const gchar wet_rain_fs[] =
 	/* the sheet that stands up for a moment */
 	"        float w = 0.12 + 0.5 * t;\n"
 	"        float edge = (0.42 * sin(3.14159 * min(t * 2.2, 1.0))) * (0.7 + 0.3 * cos(at.x * 19.0 + seed.z * 40.0));\n"
-	"        float sheet = smoothstep(w, w * 0.75, abs(p.x)) * smoothstep(edge, edge - 0.12 - soft, p.y) * smoothstep(-0.1, 0.0, p.y);\n"
+	"        float sheet = (1.0 - smoothstep(w * 0.75, w, abs(p.x))) * (1.0 - smoothstep(edge - 0.12 - soft, edge, p.y)) * smoothstep(-0.1, 0.0, p.y);\n"
 	"        a = max(a, 0.13 * sheet * (1.0 - t) * step(0.01, edge));\n"
 	"        a *= (1.0 - t * t);\n"
 	"    }\n"

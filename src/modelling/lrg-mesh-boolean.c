@@ -1439,6 +1439,26 @@ looks_in (const Corner *all,
 	return turn (a, b, c) > 0.0 ? left && right : left || right;
 }
 
+/* A place a cut could go to. */
+typedef struct
+{
+	gdouble distance;   /* squared */
+	guint32 corner;
+	guint32 order;      /* along the loop: decides between equal ones */
+} Cut;
+
+static int
+compare_cuts (const void *a,
+              const void *b)
+{
+	const Cut *x = (const Cut *) a;
+	const Cut *y = (const Cut *) b;
+
+	if (x->distance != y->distance)
+		return x->distance < y->distance ? -1 : 1;
+	return x->order < y->order ? -1 : x->order > y->order;
+}
+
 /* Joins a hole to a loop around it with a cut there and back. */
 static void
 join_loops (GArray       *corners,
@@ -1453,10 +1473,10 @@ join_loops (GArray       *corners,
 	guint32  best = outer->first;
 	guint32  free_best = NONE;
 	gdouble  nearest = G_MAXDOUBLE;
-	gdouble  free_nearest = G_MAXDOUBLE;
 	guint32  i = outer->first;
 	guint32  after;
 	guint32  hole_before;
+	guint    k;
 
 	/* the best cut has no length: where they touch */
 	if ((guint64) outer->n * hole->n < 4000000)
@@ -1481,10 +1501,12 @@ join_loops (GArray       *corners,
 	 * unless it lies on an edge: then from the next corner that can */
 	if (free_best == NONE)
 	{
-		guint32 j = hole->right;
+		g_autoptr(GArray) cuts = g_array_new (FALSE, FALSE, sizeof (Cut));
+		guint32           j = hole->right;
 
 		do
 		{
+			g_array_set_size (cuts, 0);
 			i = outer->first;
 			do
 			{
@@ -1497,15 +1519,27 @@ join_loops (GArray       *corners,
 					best = i;
 					from = j;
 				}
-				if (d < free_nearest && looks_in (all, i, &all[j]) && looks_in (all, j, &all[i]) &&
-				    !is_blocked_by_any (corners, loops, &all[i], &all[j]))
+				if (looks_in (all, i, &all[j]) && looks_in (all, j, &all[i]))
 				{
-					free_nearest = d;
-					free_best = i;
-					free_from = j;
+					Cut cut = { 0.0, i, cuts->len };
+
+					cut.distance = d;
+					g_array_append_val (cuts, cut);
 				}
 				i = all[i].after;
 			} while (i != outer->first);
+			/* what blocks a cut takes a look at every corner of the face, so
+			 * the nearest first: it is mostly free */
+			sort_array (cuts, compare_cuts);
+			for (k = 0; k < cuts->len && free_best == NONE; k++)
+			{
+				i = g_array_index (cuts, Cut, k).corner;
+				if (!is_blocked_by_any (corners, loops, &all[i], &all[j]))
+				{
+					free_best = i;
+					free_from = j;
+				}
+			}
 			j = all[j].after;
 		} while (j != hole->right && free_best == NONE);
 		if (free_best != NONE)

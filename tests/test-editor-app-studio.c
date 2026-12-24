@@ -12,6 +12,7 @@
 
 #include "editor-app-fixture.h"
 #include <math.h>
+#include <utime.h>
 
 static LrgEditorPixelEditor *
 open_picture (EditorAppFixture *f)
@@ -264,6 +265,217 @@ test_render_panel (EditorAppFixture *f,
 	g_assert_nonnull (strstr (error->message, "sequence"));
 }
 
+/* One undo step for each drag of the opacity slider, never one that belongs to
+ * another layer. */
+static void
+test_opacity (EditorAppFixture *f,
+              gconstpointer     data)
+{
+	LrgEditorPixelEditor   *tab = open_picture (f);
+	LrgEditorPixelDocument *doc = lrg_editor_pixel_editor_get_document (tab);
+	LrgImageDocument       *layers;
+	LrgWidget              *slider;
+	gfloat                  x;
+	gfloat                  y;
+	gfloat                  w;
+	gfloat                  h;
+	gfloat                  first;
+
+	efx_click_widget (f, efx_find (f, "pixel-layer-add"));
+	efx_frames (f, 3);
+	slider = efx_find (f, "pixel-layer-opacity");
+	g_assert_nonnull (slider);
+	efx_rect_of (slider, &x, &y, &w, &h);
+	efx_drag (f, GRL_MOUSE_BUTTON_LEFT, x + w * 0.9f, y + h * 0.5f, x + w * 0.5f, y + h * 0.5f, 5);
+	efx_frames (f, 2);
+	layers = lrg_editor_pixel_document_get_image_document (doc);
+	first = lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 1));
+	g_assert_cmpfloat (first, <, 0.7f);
+
+	/* the other layer: the first one keeps what it got, up to the 255 steps
+	 * of an undone picture */
+	lrg_editor_pixel_document_set_active_layer (doc, 0);
+	efx_frames (f, 3);
+	efx_drag (f, GRL_MOUSE_BUTTON_LEFT, x + w * 0.9f, y + h * 0.5f, x + w * 0.3f, y + h * 0.5f, 5);
+	efx_frames (f, 2);
+	layers = lrg_editor_pixel_document_get_image_document (doc);
+	g_assert_cmpfloat_with_epsilon (lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 1)), first, 0.005f);
+	g_assert_cmpfloat (lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 0)), <, 0.5f);
+
+	/* a drag is one step, two are two */
+	efx_drag (f, GRL_MOUSE_BUTTON_LEFT, x + w * 0.3f, y + h * 0.5f, x + w * 0.8f, y + h * 0.5f, 5);
+	efx_frames (f, 2);
+	lrg_editor_pixel_document_undo (doc);
+	layers = lrg_editor_pixel_document_get_image_document (doc);
+	g_assert_cmpfloat (lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 0)), <, 0.5f);
+	lrg_editor_pixel_document_undo (doc);
+	layers = lrg_editor_pixel_document_get_image_document (doc);
+	g_assert_cmpfloat_with_epsilon (lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 0)), 1.0f, 0.005f);
+	g_assert_cmpfloat_with_epsilon (lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 1)), first, 0.005f);
+}
+
+/* The sheet of a picture is written again, the picture of somebody else is
+ * not. */
+static void
+test_export (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	g_autofree gchar *sheet = NULL;
+	g_autofree gchar *picture = NULL;
+	g_autofree gchar *second = NULL;
+	g_autofree gchar *image = NULL;
+	g_autofree gchar *third = NULL;
+	g_autofree gchar *before = NULL;
+	g_autofree gchar *after = NULL;
+	g_autofree gchar *text = NULL;
+
+	open_picture (f);
+	sheet = g_build_filename (f->project, "art", "hero.rsprite", NULL);
+	picture = g_build_filename (f->project, "art", "hero.png", NULL);
+	second = g_build_filename (f->project, "art", "hero-sheet.rsprite", NULL);
+	image = g_build_filename (f->project, "art", "hero-sheet.png", NULL);
+	third = g_build_filename (f->project, "art", "hero-sheet-2.rsprite", NULL);
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	g_assert_true (g_file_test (sheet, G_FILE_TEST_EXISTS));
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	g_assert_false (g_file_test (second, G_FILE_TEST_EXISTS));
+
+	/* now hero.rsprite is a sheet of a picture we did not make: it stays, and
+	 * so does the picture, however often we export */
+	g_assert_true (g_file_set_contents (picture, "mine", -1, NULL));
+	g_assert_true (g_file_get_contents (sheet, &before, NULL, NULL));
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	g_assert_true (g_file_get_contents (sheet, &after, NULL, NULL));
+	g_assert_cmpstr (before, ==, after);
+	g_assert_true (g_file_get_contents (picture, &text, NULL, NULL));
+	g_assert_cmpstr (text, ==, "mine");
+	g_assert_true (g_file_test (second, G_FILE_TEST_EXISTS));
+	g_assert_true (g_file_test (image, G_FILE_TEST_EXISTS));
+	g_assert_false (g_file_test (third, G_FILE_TEST_EXISTS));
+
+	/* a picture in the way alone does not make a new sheet each time */
+	g_assert_cmpint (g_unlink (sheet), ==, 0);
+	g_assert_cmpint (g_unlink (second), ==, 0);
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	g_assert_true (g_file_test (sheet, G_FILE_TEST_EXISTS));
+	g_assert_false (g_file_test (second, G_FILE_TEST_EXISTS));
+}
+
+/* A picture that was not saved comes back after a crash, as a step. */
+static void
+test_autosave (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	LrgEditorPixelEditor   *tab = open_picture (f);
+	LrgEditorPixelDocument *doc = lrg_editor_pixel_editor_get_document (tab);
+	g_autofree gchar       *path = g_strdup (lrg_editor_pixel_document_get_path (doc));
+	g_autofree gchar       *before = NULL;
+	g_autofree gchar       *after = NULL;
+	g_autoptr(GError)       error = NULL;
+	struct utimbuf          old = { 1000000000, 1000000000 };
+	gsize                   n = 0;
+	gsize                   m = 0;
+
+	g_assert_cmpint (g_utime (path, &old), ==, 0);
+	g_assert_true (g_file_get_contents (path, &before, &n, NULL));
+	g_object_set (lrg_editor_app_get_settings (f->app), "autosave-interval", 1, NULL);
+	efx_ipc_ok (f, "{'id':2,'method':'pixel.draw','params':{'op':'pixels','points':[[4,4]],'color':'#ffffff'}}");
+	efx_frames (f, 90);
+	g_assert_true (g_file_get_contents (path, &after, &m, NULL));
+	g_assert_cmpmem (before, n, after, m);
+
+	/* another editor on the same project finds it */
+	g_clear_object (&f->app);
+	g_clear_object (&f->editor);
+	f->editor = lrg_editor_new ();
+	f->app = lrg_editor_app_new (f->editor);
+	g_assert_true (lrg_editor_app_open_project (f->app, f->project, &error));
+	g_assert_no_error (error);
+	tab = lrg_editor_pixel_editor_open (f->app, "art/hero.aseprite", &error);
+	g_assert_no_error (error);
+	doc = lrg_editor_pixel_editor_get_document (tab);
+	g_assert_true (is_set (tab, 4, 4));
+	g_assert_true (lrg_editor_pixel_document_get_dirty (doc));
+	lrg_editor_pixel_document_undo (doc);
+	g_assert_false (is_set (tab, 4, 4));
+
+	/* thrown away on purpose: gone for good */
+	lrg_editor_pixel_document_redo (doc);
+	g_assert_true (lrg_editor_pixel_editor_close (tab, TRUE));
+	tab = lrg_editor_pixel_editor_open (f->app, "art/hero.aseprite", &error);
+	g_assert_no_error (error);
+	g_assert_false (is_set (tab, 4, 4));
+}
+
+/* One that is opened over IPC without a tab brings the old work back too, and
+ * the next autosave has both. */
+static void
+test_autosave_ipc (EditorAppFixture *f,
+                   gconstpointer     data)
+{
+	LrgEditorPixelEditor   *tab = open_picture (f);
+	LrgEditorPixelDocument *doc = lrg_editor_pixel_editor_get_document (tab);
+	g_autofree gchar       *path = g_strdup (lrg_editor_pixel_document_get_path (doc));
+	g_autoptr(GError)       error = NULL;
+	struct utimbuf          old = { 1000000000, 1000000000 };
+	gint                    i;
+
+	g_assert_cmpint (g_utime (path, &old), ==, 0);
+	g_object_set (lrg_editor_app_get_settings (f->app), "autosave-interval", 1, NULL);
+	efx_ipc_ok (f, "{'id':1,'method':'pixel.draw','params':{'op':'pixels','points':[[4,4]],'color':'#ffffff'}}");
+	efx_frames (f, 90);
+	for (i = 0; i < 2; i++)
+	{
+		g_autofree gchar *settings = g_build_filename (f->dir, "second.yaml", NULL);
+
+		/* as after a crash */
+		g_clear_object (&f->app);
+		g_clear_object (&f->editor);
+		f->editor = lrg_editor_new ();
+		f->app = lrg_editor_app_new (f->editor);
+		g_assert_true (lrg_editor_app_load_settings (f->app, settings, &error));
+		g_assert_true (lrg_editor_app_open_project (f->app, f->project, &error));
+		g_assert_no_error (error);
+		g_object_set (lrg_editor_app_get_settings (f->app), "autosave-interval", 1, NULL);
+		if (i == 0)
+			efx_ipc_ok (f, "{'id':2,'method':'pixel.draw','params':{'path':'art/hero.aseprite','op':'pixels',"
+			               "'points':[[9,9]],'color':'#ffffff'}}");
+		efx_frames (f, 90);
+	}
+	tab = lrg_editor_pixel_editor_open (f->app, "art/hero.aseprite", &error);
+	g_assert_no_error (error);
+	g_assert_true (is_set (tab, 4, 4));
+	g_assert_true (is_set (tab, 9, 9));
+	lrg_editor_pixel_document_undo (lrg_editor_pixel_editor_get_document (tab));
+	g_assert_false (is_set (tab, 4, 4));
+}
+
+/* The film comes from the file: not when the panel shows something newer. */
+static void
+test_render_dirty (EditorAppFixture *f,
+                   gconstpointer     data)
+{
+	LrgEditorRenderPanel    *panel = lrg_editor_render_panel_find (f->app);
+	LrgEditorSequencerPanel *sequencer = lrg_editor_sequencer_panel_find (f->app);
+	g_autofree gchar        *path = NULL;
+	g_autoptr(GError)        error = NULL;
+
+	g_assert_true (lrg_editor_app_new_project (f->app, f->project, "Studio", &error));
+	path = g_build_filename (f->project, "intro.cutscene.yaml", NULL);
+	g_assert_true (g_file_set_contents (path, "name: intro\nduration: 2\ntracks: []\n", -1, NULL));
+	efx_ipc_ok (f, "{'id':1,'method':'sequence.open','params':{'path':'intro.cutscene.yaml'}}");
+	efx_ipc_ok (f, "{'id':2,'method':'sequence.add_track','params':{'kind':'event'}}");
+	efx_frames (f, 2);
+	g_assert_true (lrg_editor_sequencer_panel_get_dirty (sequencer));
+	lrg_editor_render_panel_set_film (panel, TRUE);
+	g_assert_null (lrg_editor_render_panel_start (panel, &error));
+	g_assert_nonnull (error);
+	g_assert_nonnull (strstr (error->message, "unsaved"));
+	g_assert_null (lrg_editor_job_find_running (f->editor, "render."));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -275,6 +487,11 @@ main (int   argc,
 	            efx_teardown);
 	g_test_add ("/editor-app-studio/close", EditorAppFixture, NULL, efx_setup, test_close, efx_teardown);
 	g_test_add ("/editor-app-studio/render-panel", EditorAppFixture, NULL, efx_setup, test_render_panel, efx_teardown);
+	g_test_add ("/editor-app-studio/opacity", EditorAppFixture, NULL, efx_setup, test_opacity, efx_teardown);
+	g_test_add ("/editor-app-studio/export", EditorAppFixture, NULL, efx_setup, test_export, efx_teardown);
+	g_test_add ("/editor-app-studio/autosave", EditorAppFixture, NULL, efx_setup, test_autosave, efx_teardown);
+	g_test_add ("/editor-app-studio/autosave-ipc", EditorAppFixture, NULL, efx_setup, test_autosave_ipc, efx_teardown);
+	g_test_add ("/editor-app-studio/render-dirty", EditorAppFixture, NULL, efx_setup, test_render_dirty, efx_teardown);
 
 	return g_test_run ();
 }

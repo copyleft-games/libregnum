@@ -688,6 +688,27 @@ neighbour (const BakerCamera *camera,
 	return &px[y * camera->width + x];
 }
 
+/* the first of @votes (at most four) that occurs @least times, -1: none */
+static gint
+most_votes (const gint *votes,
+            gint        n,
+            gint        least)
+{
+	gint i;
+	gint k;
+
+	for (i = 0; i < n; i++)
+	{
+		gint count = 0;
+
+		for (k = 0; k < n; k++)
+			count += votes[k] == votes[i];
+		if (count >= least)
+			return i;
+	}
+	return -1;
+}
+
 /* specks: lone pixels outside the silhouette, lone bands inside it */
 static void
 clean_pixels (const BakerCamera *camera,
@@ -705,7 +726,7 @@ clean_pixels (const BakerCamera *camera,
 			const BakerPx *p = &in[y * camera->width + x];
 			gint           filled = 0;
 			gint           same = 0;
-			gint           other = -1;
+			gint           bands[4];
 			gint           n_other = 0;
 			gint           k;
 
@@ -722,11 +743,8 @@ clean_pixels (const BakerCamera *camera,
 					continue;
 				if (q->band == p->band)
 					same++;
-				else if (other < 0 || q->band == other)
-				{
-					other = q->band;
-					n_other++;
-				}
+				else
+					bands[n_other++] = q->band;
 			}
 			if (filled == 0)
 			{
@@ -742,7 +760,12 @@ clean_pixels (const BakerCamera *camera,
 					memset (&px[y * camera->width + x], 0, sizeof (BakerPx));
 			}
 			else if (same == 0 && n_other >= 3 && camera->options->dither <= 0.0f)
-				px[y * camera->width + x].band = (gint16) other;
+			{
+				/* a band that three of them share, wherever the fourth lies */
+				k = most_votes (bands, n_other, 3);
+				if (k >= 0)
+					px[y * camera->width + x].band = (gint16) bands[k];
+			}
 		}
 	}
 }
@@ -1329,10 +1352,11 @@ _lrg_baker_extract_palette (const BakerRgba *pixels,
                             gsize            n_pixels,
                             guint            n_colors,
                             const guint8    *fixed,
-                            guint            n_fixed)
+                            guint            n_fixed,
+                            GCancellable    *cancellable)
 {
 	g_autoptr(GArray)    swatches = count_colors (pixels, n_pixels);
-	GByteArray          *palette = g_byte_array_new ();
+	g_autoptr(GByteArray) palette = g_byte_array_new ();
 	g_autofree gfloat   *centres = NULL;
 	guint                n = 0;
 	guint                round;
@@ -1354,6 +1378,8 @@ _lrg_baker_extract_palette (const BakerRgba *pixels,
 		gfloat most = 0.0f;
 		guint  best = G_MAXUINT;
 
+		if (g_cancellable_is_cancelled (cancellable))
+			return NULL;
 		for (i = 0; i < swatches->len; i++)
 		{
 			const Swatch *s = &g_array_index (swatches, Swatch, i);
@@ -1399,6 +1425,8 @@ _lrg_baker_extract_palette (const BakerRgba *pixels,
 			g_array_index (swatches, Swatch, i).nearest = G_MAXFLOAT;
 		for (e = 0; e < n; e++)
 			note_entry (swatches, centres + (gsize) e * 3, e);
+		if (g_cancellable_is_cancelled (cancellable))
+			return NULL;
 	}
 
 	for (e = 0; e < n; e++)
@@ -1412,7 +1440,7 @@ _lrg_baker_extract_palette (const BakerRgba *pixels,
 			rgb[c] = to_byte (linear[c]);
 		g_byte_array_append (palette, e < n_fixed ? fixed + (gsize) e * 3 : rgb, 3);
 	}
-	return palette;
+	return g_steal_pointer (&palette);
 }
 
 void
@@ -1467,8 +1495,10 @@ _lrg_baker_clean_colors (const BakerCamera *camera,
 		for (x = 1; x + 1 < camera->width; x++)
 		{
 			gint             at = y * camera->width + x;
-			const BakerRgba *common = NULL;
-			gint             n_common = 0;
+			const BakerRgba *around[4];
+			const BakerRgba *common;
+			gint             votes[4];
+			gint             n_around = 0;
 			gboolean         alone = TRUE;
 			gint             k;
 			gfloat           a[3];
@@ -1483,15 +1513,16 @@ _lrg_baker_clean_colors (const BakerCamera *camera,
 
 				if (memcmp (q, &in[at], sizeof *q) == 0)
 					alone = FALSE;
-				else if (px[to].object == px[at].object && q->a > 0
-				         && (common == NULL || memcmp (q, common, sizeof *q) == 0))
+				else if (px[to].object == px[at].object && q->a > 0)
 				{
-					common = q;
-					n_common++;
+					around[n_around] = q;
+					votes[n_around++] = ((gint) q->r << 16) | ((gint) q->g << 8) | (gint) q->b;
 				}
 			}
-			if (!alone || n_common < 3)
+			k = alone ? most_votes (votes, n_around, 3) : -1;
+			if (k < 0)
 				continue;
+			common = around[k];
 			/* noise is close to what surrounds it, a detail is not */
 			byte_to_lab (&in[at].r, a);
 			byte_to_lab (&common->r, b);

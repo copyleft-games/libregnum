@@ -1104,12 +1104,12 @@ test_progress_and_cancel (void)
     g_object_unref (run.asset);
 
     cancelled.cancel_on_report = cancellable;
-    lrg_mock_asset_generator_set_delay (mock, 3000);
+    lrg_mock_asset_generator_set_delay (mock, 60000);
     begin = g_get_monotonic_time ();
     run_generation (&cancelled, mock, request, cancellable);
     g_assert_null (cancelled.asset);
     g_assert_error (cancelled.error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
-    g_assert_cmpint (g_get_monotonic_time () - begin, <, 2 * G_USEC_PER_SEC);
+    g_assert_cmpint (g_get_monotonic_time () - begin, <, 30 * G_USEC_PER_SEC);
     g_clear_error (&cancelled.error);
 
     /* cancelled before it starts */
@@ -1208,6 +1208,7 @@ test_save (void)
  * ========================================================================== */
 
 #define SERVICE_HEAD "name: t\nkinds: [model]\nendpoint: http://127.0.0.1:9/\n"
+#define LAN_HEAD     "name: t\nkinds: [model]\nendpoint: http://192.0.2.1\n"
 #define SERVICE_TAIL "submit: {path: /go, id: id}\npoll: {path: '/jobs/${id}', status: state}\nresult: {url: out}\n"
 
 static void
@@ -1244,10 +1245,17 @@ test_description (void)
         { SERVICE_HEAD "submit: {path: /go, body: {a: '${id}'}}\nresult: {body: true}\n", "\"id\"" },
         { SERVICE_HEAD "submit: {path: '/go/${prompt'}\nresult: {body: true}\n", "without its }" },
         { SERVICE_HEAD "submit: {path: /go}\n", "exactly one" },
+        { LAN_HEAD "auth: {env: K}\n" SERVICE_TAIL, "unencrypted to 192.0.2.1" },
+        { LAN_HEAD "auth: {env: K, allow-http: false}\n" SERVICE_TAIL, "unencrypted to 192.0.2.1" },
+        { LAN_HEAD "auth: {env: K, allow-http: maybe}\n" SERVICE_TAIL, "allow-http" },
         { SERVICE_HEAD "submit: {path: /go}\nresult: {body: true, url: x}\n", "exactly one" },
         { SERVICE_HEAD "submit: {path: /go}\npoll: {path: /p, status: s}\nresult: {url: x}\n", "submit.id" },
         { SERVICE_HEAD "submit: {path: /go}\nresult: {path: '/r/${id}'}\n", "submit.id" },
         { SERVICE_HEAD "submit: {path: /go, method: GET}\nresult: {body: true}\n", "POST or PUT" }
+    };
+    static const gchar * const lan[] = {
+        LAN_HEAD SERVICE_TAIL,
+        LAN_HEAD "auth: {env: K, allow-http: true}\n" SERVICE_TAIL
     };
     guint i;
 
@@ -1272,6 +1280,16 @@ test_description (void)
         if (strstr (error->message, bad[i][1]) == NULL)
             g_error ("case %u: \"%s\" is not in \"%s\"", i, bad[i][1], error->message);
         g_assert_null (strstr (error->message, SECRET));
+    }
+
+    /* unencrypted: without a key, or when it is said */
+    for (i = 0; i < G_N_ELEMENTS (lan); i++)
+    {
+        g_autoptr(GError)                error = NULL;
+        g_autoptr(LrgHttpAssetGenerator) service = lrg_http_asset_generator_new_from_data (lan[i], NULL, &error);
+
+        g_assert_no_error (error);
+        g_assert_nonnull (service);
     }
 }
 
@@ -2109,7 +2127,9 @@ answer_openai (Server        *server,
         g_autofree gchar *text = g_base64_encode (data, size);
         g_autofree gchar *json = NULL;
 
-        if (server->text != NULL)
+        if (server->text != NULL && *server->text != '/')
+            json = g_strdup_printf ("{\"created\":1,\"data\":[{\"url\":\"%s\"}]}", server->text);
+        else if (server->text != NULL)
             json = g_strdup_printf ("{\"created\":1,\"data\":[{\"url\":\"http://127.0.0.1:%u%s\"}]}",
                                     server->port, server->text);
         else
@@ -2126,6 +2146,9 @@ static void
 test_ai (void)
 {
     Server                        *server;
+    Server                        *outsider;
+    gchar                         *addresses[7] = { NULL };
+    guint                          i;
     g_autoptr(LrgAiAssetGenerator) openai = NULL;
     g_autoptr(LrgAiAssetGenerator) other = NULL;
     g_autoptr(LrgAssetRequest)     request = lrg_asset_request_new (LRG_ASSET_KIND_SPRITE, "a square");
@@ -2209,6 +2232,32 @@ test_ai (void)
     run_generation (&missing, openai, request, NULL);
     g_assert_error (missing.error, LRG_ASSET_GENERATION_ERROR, LRG_ASSET_GENERATION_ERROR_REMOTE);
     g_clear_error (&missing.error);
+
+    /* an address is text from outside: not another server of this machine or
+     * of the local network, encrypted or not, and nothing but http */
+    outsider = server_new (answer_openai);
+    outsider->file = sample_png ();
+    addresses[0] = g_strdup_printf ("http://127.0.0.1:%u/image.png", outsider->port);
+    addresses[1] = g_strdup_printf ("https://127.0.0.1:%u/image.png", outsider->port);
+    addresses[2] = g_strdup_printf ("https://[::ffff:127.0.0.1]:%u/image.png", outsider->port);
+    addresses[3] = g_strdup ("https://169.254.169.254/latest/meta-data");
+    addresses[4] = g_strdup ("https://[fd00::1]/image.png");
+    addresses[5] = g_strdup ("file:///etc/passwd");
+    for (i = 0; addresses[i] != NULL; i++)
+    {
+        Run refused = { 0 };
+
+        server->text = addresses[i];
+        run_generation (&refused, openai, request, NULL);
+        g_test_message ("%s: %s", addresses[i], refused.error != NULL ? refused.error->message : "downloaded");
+        g_assert_error (refused.error, LRG_ASSET_GENERATION_ERROR, LRG_ASSET_GENERATION_ERROR_NETWORK);
+        g_assert_null (refused.asset);
+        g_assert_nonnull (strstr (refused.error->message, i < 5 ? "neither the provider's own server" : "only http"));
+        g_clear_error (&refused.error);
+        g_free (addresses[i]);
+    }
+    g_assert_cmpuint (outsider->received->len, ==, 0);
+    server_free (outsider);
 
     /* with a picture to start from */
     server->text = NULL;

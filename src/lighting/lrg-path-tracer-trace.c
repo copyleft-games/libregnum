@@ -45,6 +45,10 @@
 #define ALPHA_CLEAR    (0.0017f)   /* smoother glass does not blur at all */
 #define PT_EPS         (4e-6f)
 #define LUT_N          (64)
+#define BRUSHED_R      (16)     /* roughness, anisotropy, cosine, turn */
+#define BRUSHED_K      (9)
+#define BRUSHED_C      (24)
+#define BRUSHED_T      (9)
 #define MEDIA_MAX      (6)
 #define PT_EMIT_MAX    (1u << 24)  /* glowing triangles aimed at */
 #define MEDIUM_WATER   (G_MAXUINT - 0xffffu)   /* + the number of the water */
@@ -827,6 +831,39 @@ fresnel_dielectric (gfloat  cos_i,
 	return 0.5f * (rs * rs + rp * rp);
 }
 
+/* Whether light goes straight through the surface of glass in a medium of
+ * index @outside.  Frosting spreads it by about its width times the step of
+ * the index: in water a rough ball of ice cannot be told from a clear one,
+ * and with no step at all glass_eval() has no direction to give. */
+static inline gboolean
+glass_is_clear (const PtMat *mat,
+                gfloat       alpha,
+                gfloat       outside)
+{
+	return mat->thin || alpha < ALPHA_CLEAR || alpha * fabsf (mat->ior / outside - 1.0f) < 0.5f * ALPHA_CLEAR;
+}
+
+/* The index of the water around the point @t along @ray, or 1. */
+static gfloat
+index_around (const PtScene *s,
+              const PtRay   *ray,
+              gfloat         t)
+{
+	guint i;
+
+	for (i = 0; i < s->n_waters; i++)
+	{
+		gfloat at[3];
+		gint   k;
+
+		for (k = 0; k < 3; k++)
+			at[k] = ray->o[k] + ray->d[k] * t;
+		if (_lrg_pt_water_below (s->waters[i], at))
+			return s->waters[i]->ior;
+	}
+	return 1.0f;
+}
+
 /* What a shadow ray gathers in one scene. */
 typedef struct
 {
@@ -874,9 +911,10 @@ shade_hit (const LrgBakeHit *h,
 		gfloat base[3];
 		gfloat metallic;
 		gfloat roughness;
+		gfloat outside = mat->thin ? 1.0f : index_around (sh->s, sh->ray, h->t);
 
 		surface_base (in, mat, h->triangle, h->u, h->v, base, &metallic, &roughness);
-		clear = metallic < 1.0f && (mat->thin || roughness * roughness < ALPHA_CLEAR);
+		clear = metallic < 1.0f && glass_is_clear (mat, roughness * roughness, outside);
 		if (clear)
 		{
 			const guint32 *ix = in->mesh->idx + (gsize)h->triangle * 3u;
@@ -900,7 +938,7 @@ shade_hit (const LrgBakeHit *h,
 			cross3 (e1, e2, ng);
 			xform_normal (sh->inv, ng, ng);
 			normalize3 (ng);
-			f = fresnel_dielectric (MIN (fabsf (dot3 (ng, sh->ray->d)), 1.0f), mat->ior, &ct);
+			f = fresnel_dielectric (MIN (fabsf (dot3 (ng, sh->ray->d)), 1.0f), mat->ior / outside, &ct);
 			if (mat->thin)
 				f = 2.0f * f / (1.0f + f);
 			for (k = 0; k < 3; k++)
@@ -1170,82 +1208,208 @@ sheen_lobe (gfloat rough,
 	return d / (4.0f * MAX (nl + nv - nl * nv, 1e-4f));
 }
 
+/* What GGX with the widths @ax and @ay returns towards @v (local space): the
+ * mean of @n samples over half a turn, or a whole one.  @out_a weighs F0
+ * and @out_b F90. */
+static void
+ggx_albedo (const gfloat *v,
+            gfloat        ax,
+            gfloat        ay,
+            guint         n,
+            gboolean      whole_turn,
+            gfloat       *out_a,
+            gfloat       *out_b)
+{
+	const gfloat rv = sqrtf (v[0] * v[0] * ax * ax + v[1] * v[1] * ay * ay + v[2] * v[2]);
+	gdouble      sa = 0.0;
+	gdouble      sb = 0.0;
+	guint        i;
+
+	for (i = 0; i < n; i++)
+	{
+		/* evenly spread points: the turn goes on by the golden ratio */
+		gdouble u1 = 0.5 + (gdouble)i * 0.6180339887498949;
+		gdouble u2 = ((gdouble)i + 0.5) / (gdouble)n;
+		gfloat  h[3];
+		gfloat  l[3];
+		gfloat  vh;
+		gfloat  rl;
+		gfloat  w;
+		gfloat  fc;
+
+		u1 -= floor (u1);
+		sample_vndf (v, ax, ay, (gfloat)(whole_turn ? u1 : 0.5 * u1), (gfloat)u2, h);
+		vh = dot3 (v, h);
+		l[0] = 2.0f * vh * h[0] - v[0];
+		l[1] = 2.0f * vh * h[1] - v[1];
+		l[2] = 2.0f * vh * h[2] - v[2];
+		if (l[2] <= 0.0f)
+			continue;
+		/* the weight of a visible-normal sample is G2 / G1 */
+		rl = sqrtf (l[0] * l[0] * ax * ax + l[1] * l[1] * ay * ay + l[2] * l[2]);
+		w = l[2] * (v[2] + rv) / (v[2] * rl + l[2] * rv);
+		fc = pow5 (1.0f - CLAMP (vh, 0.0f, 1.0f));
+		sa += (gdouble)((1.0f - fc) * w);
+		sb += (gdouble)(fc * w);
+	}
+	*out_a = (gfloat)(sa / (gdouble)n);
+	*out_b = (gfloat)(sb / (gdouble)n);
+}
+
+/* One roughness of the tables. */
+static void
+lut_row (guint    j,
+         gpointer data)
+{
+	gfloat rough = (gfloat)j / (gfloat)(LUT_N - 1);
+	gfloat alpha = ggx_alpha (rough);
+	gint   i;
+	gint   a;
+	gint   b;
+
+	for (i = 0; i < LUT_N; i++)
+	{
+		gfloat  nv = MAX ((gfloat)i / (gfloat)(LUT_N - 1), 1e-3f);
+		gfloat  v[3];
+		gdouble ss = 0.0;
+
+		v[0] = sqrtf (1.0f - nv * nv);
+		v[1] = 0.0f;
+		v[2] = nv;
+		ggx_albedo (v, alpha, alpha, 256u, FALSE, &lut_a[j][i], &lut_b[j][i]);
+		/* sheen: uniform directions */
+		for (a = 0; a < 16; a++)
+		{
+			for (b = 0; b < 16; b++)
+			{
+				gfloat phi = 2.0f * PT_PI * ((gfloat)a + 0.5f) / 16.0f;
+				gfloat z = ((gfloat)b + 0.5f) / 16.0f;
+				gfloat s = sqrtf (1.0f - z * z);
+				gfloat h[3];
+
+				h[0] = s * cosf (phi) + v[0];
+				h[1] = s * sinf (phi) + v[1];
+				h[2] = z + v[2];
+				normalize3 (h);
+				ss += (gdouble)(sheen_lobe (rough, z, nv, h[2]) * z * 2.0f * PT_PI);
+			}
+		}
+		lut_sheen[j][i] = (gfloat)(ss / 256.0);
+	}
+}
+
 void
 _lrg_pt_tables_init (void)
 {
 	static gsize done = 0;
 	gint         i;
-	gint         j;
-	gint         a;
-	gint         b;
 
 	if (!g_once_init_enter (&done))
 		return;
 	for (i = 0; i < 256; i++)
 		linear8[i] = to_linear ((gfloat)i / 255.0f);
-	for (j = 0; j < LUT_N; j++)
+	_lrg_pt_parallel (LUT_N, MAX ((guint)g_get_num_processors (), 1u), lut_row, NULL);
+	g_once_init_leave (&done, 1);
+}
+
+/* --- brushed surfaces ------------------------------------------------------- */
+
+/* The same two numbers by roughness, anisotropy, the root of the cosine, and
+ * how far the view leans the way the facets do. */
+static gfloat lut_brushed[BRUSHED_R][BRUSHED_K][BRUSHED_C][BRUSHED_T][2];
+
+/* The widths along and across the direction the facets lean. */
+static inline void
+brushed_widths (gfloat  alpha,
+                gfloat  anisotropy,
+                gfloat *out_ax,
+                gfloat *out_ay)
+{
+	*out_ax = MAX (alpha * (1.0f + anisotropy), 0.002f);
+	*out_ay = MAX (alpha * (1.0f - anisotropy), 0.002f);
+}
+
+static void
+brushed_row (guint    index,
+             gpointer data)
+{
+	guint  j = index / BRUSHED_K;
+	guint  k = index % BRUSHED_K;
+	gfloat ax;
+	gfloat ay;
+	guint  c;
+	guint  t;
+
+	brushed_widths (ggx_alpha ((gfloat)j / (gfloat)(BRUSHED_R - 1)), (gfloat)k / (gfloat)(BRUSHED_K - 1), &ax, &ay);
+	for (c = 0; c < BRUSHED_C; c++)
 	{
-		gfloat rough = (gfloat)j / (gfloat)(LUT_N - 1);
-		gfloat alpha = ggx_alpha (rough);
+		gfloat root = (gfloat)c / (gfloat)(BRUSHED_C - 1);
+		gfloat nv = MAX (root * root, 1e-3f);
+		gfloat s = sqrtf (1.0f - nv * nv);
 
-		for (i = 0; i < LUT_N; i++)
+		for (t = 0; t < BRUSHED_T; t++)
 		{
-			gfloat  nv = MAX ((gfloat)i / (gfloat)(LUT_N - 1), 1e-3f);
-			gfloat  v[3];
-			gdouble sa = 0.0;
-			gdouble sb = 0.0;
-			gdouble ss = 0.0;
+			gfloat along = (gfloat)t / (gfloat)(BRUSHED_T - 1);
+			gfloat v[3];
 
-			v[0] = sqrtf (1.0f - nv * nv);
-			v[1] = 0.0f;
+			v[0] = s * along;
+			v[1] = s * sqrtf (1.0f - along * along);
 			v[2] = nv;
-			for (a = 0; a < 16; a++)
-			{
-				for (b = 0; b < 16; b++)
-				{
-					gfloat u1 = ((gfloat)a + 0.5f) / 16.0f;
-					gfloat u2 = ((gfloat)b + 0.5f) / 16.0f;
-					gfloat h[3];
-					gfloat l[3];
-					gfloat vh;
-					gfloat lz;
-					gfloat z;
-					gfloat s;
-
-					/* GGX: the weight of a visible-normal sample is G2 / G1 */
-					sample_vndf (v, alpha, alpha, u1, u2, h);
-					vh = dot3 (v, h);
-					lz = 2.0f * vh * h[2] - v[2];
-					if (lz > 0.0f)
-					{
-						gfloat rl = smith_root (alpha * alpha, lz);
-						gfloat rv = smith_root (alpha * alpha, nv);
-						gfloat w = lz * (nv + rv) / (nv * rl + lz * rv);
-						gfloat fc = pow5 (1.0f - CLAMP (vh, 0.0f, 1.0f));
-
-						sa += (gdouble)((1.0f - fc) * w);
-						sb += (gdouble)(fc * w);
-					}
-
-					/* sheen: uniform directions */
-					z = u2;
-					s = sqrtf (1.0f - z * z);
-					l[0] = s * cosf (2.0f * PT_PI * u1);
-					l[1] = s * sinf (2.0f * PT_PI * u1);
-					l[2] = z;
-					h[0] = l[0] + v[0];
-					h[1] = l[1] + v[1];
-					h[2] = l[2] + v[2];
-					normalize3 (h);
-					ss += (gdouble)(sheen_lobe (rough, z, nv, h[2]) * z * 2.0f * PT_PI);
-				}
-			}
-			lut_a[j][i] = (gfloat)(sa / 256.0);
-			lut_b[j][i] = (gfloat)(sb / 256.0);
-			lut_sheen[j][i] = (gfloat)(ss / 256.0);
+			ggx_albedo (v, ax, ay, 256u, TRUE, &lut_brushed[j][k][c][t][0], &lut_brushed[j][k][c][t][1]);
 		}
 	}
+}
+
+/* Made when a scene has such a surface: it takes a moment. */
+static void
+brushed_init (void)
+{
+	static gsize done = 0;
+
+	if (!g_once_init_enter (&done))
+		return;
+	_lrg_pt_parallel (BRUSHED_R * BRUSHED_K, MAX ((guint)g_get_num_processors (), 1u), brushed_row, NULL);
 	g_once_init_leave (&done, 1);
+}
+
+/* @along: the part of the view direction in the direction the facets lean. */
+static void
+brushed_read (gfloat  rough,
+              gfloat  anisotropy,
+              gfloat  nv,
+              gfloat  along,
+              gfloat *out_a,
+              gfloat *out_b)
+{
+	static const gint size[4] = { BRUSHED_R, BRUSHED_K, BRUSHED_C, BRUSHED_T };
+	gfloat            x[4];
+	gint              at[4];
+	gint              i;
+	gint              k;
+
+	nv = CLAMP (nv, 0.0f, 1.0f);
+	x[0] = rough;
+	x[1] = anisotropy;
+	x[2] = sqrtf (nv);
+	x[3] = along / MAX (sqrtf (1.0f - nv * nv), 1e-6f);
+	for (k = 0; k < 4; k++)
+	{
+		x[k] = CLAMP (x[k], 0.0f, 1.0f) * (gfloat)(size[k] - 1);
+		at[k] = MIN ((gint)x[k], size[k] - 2);
+		x[k] -= (gfloat)at[k];
+	}
+	*out_a = *out_b = 0.0f;
+	for (i = 0; i < 16; i++)
+	{
+		const gfloat *cell = lut_brushed[at[0] + (i & 1)][at[1] + ((i >> 1) & 1)][at[2] + ((i >> 2) & 1)]
+		                                [at[3] + ((i >> 3) & 1)];
+		gfloat        w = 1.0f;
+
+		for (k = 0; k < 4; k++)
+			w *= ((i >> k) & 1) != 0 ? x[k] : 1.0f - x[k];
+		*out_a += w * cell[0];
+		*out_b += w * cell[1];
+	}
 }
 
 /* ==========================================================================
@@ -1710,12 +1874,9 @@ surface_layers (Surf         *f,
 {
 	const PtMat *mat = f->mat;
 	gfloat nv = dot3 (f->n, wo);
-	/* facets that lean one way hide each other like rougher ones */
-	gfloat rough = f->brushed ? MIN (f->roughness * powf (1.0f + mat->anisotropy * mat->anisotropy, 0.25f), 1.0f)
-	                          : f->roughness;
-	gfloat a = lut_read (lut_a, rough, nv);
-	gfloat b = lut_read (lut_b, rough, nv);
-	gfloat ess = MAX (a + b, 1e-3f);
+	gfloat a;
+	gfloat b;
+	gfloat ess;
 	gfloat d0 = (mat->ior - 1.0f) / (mat->ior + 1.0f);
 	gfloat top = 0.0f;
 	gfloat coat_albedo = 0.0f;
@@ -1725,10 +1886,18 @@ surface_layers (Surf         *f,
 	gfloat sum;
 	gint   k;
 
+	if (f->brushed)
+		brushed_read (f->roughness, fabsf (mat->anisotropy), nv, fabsf (dot3 (mat->anisotropy > 0.0f ? f->tx : f->ty, wo)),
+		              &a, &b);
+	else
+	{
+		a = lut_read (lut_a, f->roughness, nv);
+		b = lut_read (lut_b, f->roughness, nv);
+	}
+	ess = MAX (a + b, 1e-3f);
 	d0 *= d0;
 	f->alpha = ggx_alpha (f->roughness);
-	f->ax = MAX (f->alpha * (1.0f + mat->anisotropy), 0.002f);
-	f->ay = MAX (f->alpha * (1.0f - mat->anisotropy), 0.002f);
+	brushed_widths (f->alpha, mat->anisotropy, &f->ax, &f->ay);
 	f->under = 1.0f;
 
 	f->coat = mat->clearcoat;
@@ -2011,10 +2180,14 @@ surface_sample (const Surf   *f,
                 gfloat       *out_f,
                 gfloat       *out_pdf)
 {
-	gfloat side;
+	const gfloat *n = f->n;
+	gfloat        side = 1.0f;
 
 	if (u3 < f->pick[0])
-		sample_ggx (f->nc, f->coat_alpha, wo, u1, u2, wi);
+	{
+		n = f->nc;
+		sample_ggx (n, f->coat_alpha, wo, u1, u2, wi);
+	}
 	else if ((u3 -= f->pick[0]) < f->pick[2])
 	{
 		if (f->brushed)
@@ -2026,6 +2199,7 @@ surface_sample (const Surf   *f,
 	{
 		gfloat back[3];
 
+		side = -1.0f;
 		back[0] = -f->n[0];
 		back[1] = -f->n[1];
 		back[2] = -f->n[2];
@@ -2033,9 +2207,13 @@ surface_sample (const Surf   *f,
 	}
 	else
 		cosine_dir (f->n, u1, u2, wi);
-	side = dot3 (f->ng, wi);
+	/* a facet may send light under the surface, where it is lost; it is not
+	 * light that goes through, and the density there does not count it */
+	*out_pdf = 0.0f;
+	if (!(side * dot3 (n, wi) > 0.0f) || !(side * dot3 (f->ng, wi) > 0.0f))
+		return FALSE;
 	*out_pdf = surface_eval (f, wo, wi, out_f);
-	return side != 0.0f && *out_pdf > 0.0f;
+	return *out_pdf > 0.0f;
 }
 
 /* --- the rough dielectric interface --------------------------------------- */
@@ -2375,7 +2553,10 @@ light_strength (const PtScene *s,
 }
 
 /* The cone in which light @l is seen from @p: its axis, 1 - cos and the
- * squared sine of its half angle, and the distance.  FALSE inside it. */
+ * squared sine of its half angle, and the distance.  At a lamp's surface
+ * that is half of all directions, and it stays so inside: something that
+ * reaches into a lamp is lit like something that touches it.  FALSE at a
+ * lamp without a size. */
 static gboolean
 light_cone (const PtLight *l,
             const gfloat  *p,
@@ -2398,7 +2579,17 @@ light_cone (const PtLight *l,
 	for (k = 0; k < 3; k++)
 		axis[k] = l->pos[k] - p[k];
 	*dist = normalize3 (axis);
-	if (*dist <= l->radius || *dist < 1e-6f)
+	if (*dist <= l->radius && l->radius > 0.0f)
+	{
+		if (*dist < 1e-6f)
+		{
+			axis[0] = axis[2] = 0.0f;
+			axis[1] = 1.0f;
+		}
+		*sin2 = *one_minus_cos = 1.0f;
+		return TRUE;
+	}
+	if (*dist < 1e-6f)
 		return FALSE;
 	*sin2 = l->radius * l->radius / (*dist * *dist);
 	*one_minus_cos = *sin2 / (1.0f + sqrtf (1.0f - *sin2));
@@ -2513,6 +2704,7 @@ typedef struct
 	guint32        layer_bit;
 	gboolean       crossed;       /* went through clear glass or water */
 	gboolean       mirrored;      /* was reflected by it */
+	gboolean       unaimed;       /* went through some that shadow rays end at */
 	gboolean       hazed;         /* scattered in smoke, which asked the lamps itself */
 
 	/* the air in front of the camera, and past mirrors and glass */
@@ -2601,75 +2793,8 @@ path_share (const Path *p,
 	if (p->mirrored)
 		return 1.0f;
 	if (p->crossed)
-		return p->s->v.caustics ? 1.0f : 0.0f;
+		return p->s->v.caustics || p->unaimed ? 1.0f : 0.0f;
 	return power_weight (p->pdf, aimed);
-}
-
-/* Lights with a size that the ray meets before @t_max. */
-static void
-path_meet_lights (Path   *p,
-                  gfloat  t_max)
-{
-	const PtScene *s = p->s;
-	gfloat         total = -1.0f;
-	guint          i;
-
-	if ((!p->rough && !p->mirrored && !s->v.visible_lights) || p->hazed)
-		return;
-	for (i = 0; i < s->n_lights; i++)
-	{
-		const PtLight *l = &s->lights[i];
-		const gfloat  *from = p->rough ? p->at : p->ray.o;
-		gfloat         axis[3];
-		gfloat         omc;
-		gfloat         sin2;
-		gfloat         dist;
-		gfloat         c[3];
-		gfloat         strength[3];
-		gfloat         pdf = 0.0f;
-		gint           k;
-
-		if (!(l->radius > 0.0f) || (p->rough && (l->layers & p->layer_bit) == 0))
-			continue;
-		if (l->kind == LRG_LIGHT3D_DIRECTIONAL)
-		{
-			gfloat x[3];
-
-			cross3 (p->ray.d, l->dir, x);
-			if (t_max < PT_FAR || dot3 (p->ray.d, l->dir) >= 0.0f || dot3 (x, x) > l->sun_sin2)
-				continue;
-		}
-		else
-		{
-			gfloat oc[3];
-			gfloat x[3];
-			gfloat b;
-
-			for (k = 0; k < 3; k++)
-				oc[k] = l->pos[k] - p->ray.o[k];
-			b = dot3 (oc, p->ray.d);
-			cross3 (oc, p->ray.d, x);
-			if (b <= 0.0f || dot3 (x, x) > l->radius * l->radius || b > t_max)
-				continue;
-		}
-		/* seen after glass or a mirror the light keeps the brightness it
-		 * has from where the ray left */
-		if (p->crossed || p->mirrored)
-			from = p->ray.o;
-		if (!light_cone (l, from, axis, &omc, &sin2, &dist))
-			continue;
-		light_strength (s, l, from, strength);
-		for (k = 0; k < 3; k++)
-			c[k] = strength[k] / sin2;
-		if (p->rough && !p->crossed && !p->mirrored)
-		{
-			if (total < 0.0f)
-				total = light_weights (s, p->at, p->layer_bit);
-			if (total > 0.0f)
-				pdf = luminance (strength) / total / (2.0f * PT_PI * omc);
-		}
-		path_add (p, c, path_share (p, pdf));
-	}
 }
 
 /* Light of the sky along the ray. */
@@ -3184,6 +3309,7 @@ path_mark_rough (Path       *p,
 	p->hazed = FALSE;
 	p->crossed = FALSE;
 	p->mirrored = FALSE;
+	p->unaimed = FALSE;
 	p->layer_bit = f->layer_bit;
 	memcpy (p->at, f->p, sizeof p->at);
 }
@@ -3393,6 +3519,352 @@ air_sun (Path         *p,
 	}
 }
 
+/* What the fog leaves of a surface @way off at the height @y. */
+static inline gfloat
+fog_left (const PtAir *a,
+          gfloat       way,
+          gfloat       y)
+{
+	return 1.0f - a->most * lrg_fog_amount (a->type, a->density, a->start, a->end, a->base, a->falloff, way, y);
+}
+
+/*
+ * What the air between the last clear surface and the point @len further
+ * on the ray adds and takes: light scattered on the way (over everything),
+ * then the fog of the lit shader (over surfaces, not over the sky).  @veil
+ * and @tint collect the same for the denoiser.  The shaders mix the fog
+ * with display colours, which no sum over paths can do, so its share in
+ * front of the camera goes to @aux and is applied to the finished pixel.
+ */
+static void
+path_air (Path     *p,
+          gfloat    len,
+          gboolean  sky,
+          gfloat   *tint,
+          gfloat   *veil,
+          PtAux    *aux)
+{
+	const PtScene *s = p->s;
+	const PtAir   *a = &s->air;
+	gint           k;
+
+	if (a->scatter)
+	{
+		gfloat far_end = sky ? a->s_far : MIN (len, a->s_far);
+		gfloat dt = far_end / (gfloat)AIR_STEPS;
+		gfloat jitter = sample1 (&p->smp);
+		gfloat pick = sample1 (&p->smp);
+		gfloat share[AIR_STEPS];
+		gfloat left = 1.0f;
+		gfloat sum = 0.0f;
+		gint   i;
+
+		for (i = 0; i < AIR_STEPS; i++)
+		{
+			gfloat y = p->air_o[1] + p->ray.d[1] * ((gfloat)i + jitter) * dt;
+			gfloat keep = expf (-a->s_density * expf (-a->falloff * MAX (y - a->base, 0.0f)) * dt);
+
+			share[i] = left * (1.0f - keep);
+			sum += share[i];
+			left *= keep;
+		}
+		if (sum > 0.0f)
+		{
+			gfloat at[3];
+			gfloat c[3];
+
+			pick *= sum;
+			for (i = 0; i < AIR_STEPS - 1 && pick >= share[i]; i++)
+				pick -= share[i];
+			for (k = 0; k < 3; k++)
+				at[k] = p->air_o[k] + p->ray.d[k] * ((gfloat)i + jitter) * dt;
+			air_sun (p, at, c);
+			for (k = 0; k < 3; k++)
+				c[k] = (c[k] + a->s_ambient[k]) * a->s_tint[k] * sum;
+			path_add (p, c, 1.0f);
+		}
+		for (k = 0; k < 3; k++)
+		{
+			veil[k] += tint[k] * (1.0f - left);
+			tint[k] *= left;
+			p->thr[k] *= left;
+		}
+	}
+	if (a->fog && !sky)
+	{
+		gfloat way = p->air_way + len;
+		gfloat y = p->ray.o[1] + p->ray.d[1] * len;
+		gfloat now = fog_left (a, way, y);
+		gfloat keep = p->air_left > 1e-6f ? CLAMP (now / p->air_left, 0.0f, 1.0f) : 0.0f;
+
+		if (p->air_way == 0.0f && p->depth == 0)
+		{
+			aux->fog = (1.0f - keep) * luminance (tint);
+			keep = 1.0f;
+		}
+		path_add (p, a->color, 1.0f - keep);
+		for (k = 0; k < 3; k++)
+		{
+			veil[k] += tint[k] * a->color[k] * (1.0f - keep);
+			tint[k] *= keep;
+			p->thr[k] *= keep;
+		}
+		p->air_left = MIN (p->air_left, now);
+	}
+	p->air_way += len;
+}
+
+static gint
+compare_layers (gconstpointer a,
+                gconstpointer b)
+{
+	gfloat ta = ((const PtHit *)a)->t;
+	gfloat tb = ((const PtHit *)b)->t;
+
+	return (ta > tb) - (ta < tb);
+}
+
+/* The colour of a sprite where the ray crosses it and what it leaves of the
+ * light behind it; returns its opacity. */
+static gfloat
+sprite_look (const PtScene *s,
+             const PtHit   *hit,
+             gfloat        *base,
+             gfloat        *keep)
+{
+	const PtInst *in = &s->insts[hit->inst];
+	const PtMat  *mat = inst_material (s, in, hit->tri);
+	gfloat        a = CLAMP (surface_alpha (mat, in->mesh, hit->tri, hit->u, hit->v), 0.0f, 1.0f);
+	gfloat        metallic;
+	gfloat        roughness;
+	gint          k;
+
+	surface_base (in, mat, hit->tri, hit->u, hit->v, base, &metallic, &roughness);
+	for (k = 0; k < 3; k++)
+		keep[k] = mat->sprite == PT_SPRITE_ALPHA ? 1.0f - a
+		        : mat->sprite == PT_SPRITE_MULTIPLY ? base[k] + 1.0f - a : 1.0f;
+	return a;
+}
+
+/*
+ * The sprites before the distance @t, from the first to the last: each adds
+ * its light and takes some from what is behind it.  Like every unlit
+ * surface they light nothing.  Light straight to the camera has no noise
+ * and goes to @aux, past the denoiser and in front of the fog.
+ */
+static void
+path_sprites (Path     *p,
+              PtLayers *layers,
+              gfloat    t,
+              gfloat   *tint,
+              gfloat   *veil,
+              gfloat   *cover,
+              PtAux    *aux)
+{
+	const PtScene *s = p->s;
+	gboolean       first = p->depth == 0 && p->air_way == 0.0f;
+	guint          i;
+	gint           k;
+
+	if (layers->n > 1)
+		qsort (layers->hit, layers->n, sizeof layers->hit[0], compare_layers);
+	for (i = 0; i < layers->n && layers->hit[i].t < t; i++)
+	{
+		const PtHit  *hit = &layers->hit[i];
+		const PtMat  *mat = inst_material (s, &s->insts[hit->inst], hit->tri);
+		gfloat        base[3];
+		gfloat        keep[3];
+		gfloat        a = sprite_look (s, hit, base, keep);
+		gfloat        big;
+
+		if (mat->sprite != PT_SPRITE_MULTIPLY && !first)
+			path_add (p, base, a);
+		for (k = 0; k < 3; k++)
+		{
+			if (mat->sprite != PT_SPRITE_MULTIPLY && first)
+				aux->front[k] += p->thr[k] * base[k] * a;
+			else if (mat->sprite != PT_SPRITE_MULTIPLY)
+				veil[k] += tint[k] * base[k] * a;
+			tint[k] *= keep[k];
+			p->thr[k] *= keep[k];
+		}
+		big = MAX (base[0], MAX (base[1], base[2]));
+		*cover *= mat->sprite == PT_SPRITE_ADD ? 1.0f - a * big : 1.0f - a;
+	}
+}
+
+/* The path at the start of a stretch, before anything on it took light. */
+typedef struct
+{
+	gfloat   thr[3];
+	gfloat   air_left;
+	gfloat   air_way;
+	gboolean misty;         /* path_air() acts on it */
+} Start;
+
+/*
+ * What the path carries at the distance @len from the start of a stretch,
+ * where a lamp is, instead of at its end: the medium, the sprites and the air
+ * take their part only up to there.  Returns what the fog in front of the
+ * camera leaves of a display colour (path_air() keeps that apart), else 1.
+ */
+static gfloat
+path_reaches (const Path     *p,
+              const Start    *start,
+              const PtLayers *layers,
+              gfloat          len,
+              gfloat         *thr)
+{
+	const PtAir *a = &p->s->air;
+	gfloat       fog = 1.0f;
+	guint        i;
+	gint         k;
+
+	memcpy (thr, start->thr, 3 * sizeof (gfloat));
+	if (p->n_media > 0)
+	{
+		const gfloat *sigma = p->media[p->n_media - 1u].sigma;
+
+		for (k = 0; k < 3; k++)
+			if (sigma[k] > 0.0f)
+				thr[k] *= expf (-sigma[k] * len);
+	}
+	/* path_sprites() has sorted them */
+	for (i = 0; i < layers->n && layers->hit[i].t < len; i++)
+	{
+		gfloat base[3];
+		gfloat keep[3];
+
+		sprite_look (p->s, &layers->hit[i], base, keep);
+		for (k = 0; k < 3; k++)
+			thr[k] *= keep[k];
+	}
+	if (start->misty && a->scatter)
+	{
+		gfloat dt = MIN (len, a->s_far) / (gfloat)AIR_STEPS;
+		gfloat sum = 0.0f;
+		gfloat left;
+
+		for (i = 0; i < AIR_STEPS; i++)
+			sum += expf (-a->falloff * MAX (p->ray.o[1] + p->ray.d[1] * ((gfloat)i + 0.5f) * dt - a->base, 0.0f));
+		left = expf (-a->s_density * sum * dt);
+		for (k = 0; k < 3; k++)
+			thr[k] *= left;
+	}
+	if (start->misty && a->fog)
+	{
+		gfloat now = fog_left (a, start->air_way + len, p->ray.o[1] + p->ray.d[1] * len);
+		gfloat keep = start->air_left > 1e-6f ? CLAMP (now / start->air_left, 0.0f, 1.0f) : 0.0f;
+
+		if (start->air_way == 0.0f && p->depth == 0)
+			fog = keep;
+		else
+			for (k = 0; k < 3; k++)
+				thr[k] *= keep;
+	}
+	return fog;
+}
+
+/* Lights with a size that the ray meets before @t_max, on the stretch that
+ * began as @start tells. */
+static void
+path_meet_lights (Path           *p,
+                  gfloat          t_max,
+                  const Start    *start,
+                  const PtLayers *layers,
+                  PtAux          *aux)
+{
+	const PtScene *s = p->s;
+	gfloat         total = -1.0f;
+	guint          i;
+
+	if (!p->rough && !p->mirrored && !s->v.visible_lights)
+		return;
+	/* smoke asked the lamps by shadow rays, but for those behind glass where
+	 * such rays end */
+	if (p->hazed && !(p->crossed && (s->v.caustics || p->unaimed)))
+		return;
+	for (i = 0; i < s->n_lights; i++)
+	{
+		const PtLight *l = &s->lights[i];
+		const gfloat  *from = p->rough ? p->at : p->ray.o;
+		gfloat         axis[3];
+		gfloat         omc;
+		gfloat         sin2;
+		gfloat         dist;
+		gfloat         c[3];
+		gfloat         strength[3];
+		gfloat         pdf = 0.0f;
+		gfloat         way = PT_FAR;
+		gint           k;
+
+		if (!(l->radius > 0.0f) || (p->rough && (l->layers & p->layer_bit) == 0))
+			continue;
+		if (l->kind == LRG_LIGHT3D_DIRECTIONAL)
+		{
+			gfloat x[3];
+
+			cross3 (p->ray.d, l->dir, x);
+			if (t_max < PT_FAR || dot3 (p->ray.d, l->dir) >= 0.0f || dot3 (x, x) > l->sun_sin2)
+				continue;
+		}
+		else
+		{
+			gfloat oc[3];
+			gfloat x[3];
+			gfloat b;
+
+			for (k = 0; k < 3; k++)
+				oc[k] = l->pos[k] - p->ray.o[k];
+			b = dot3 (oc, p->ray.d);
+			cross3 (oc, p->ray.d, x);
+			if (b <= 0.0f || dot3 (x, x) > l->radius * l->radius || b > t_max)
+				continue;
+			way = b;
+		}
+		/* seen after glass or a mirror the light keeps the brightness it
+		 * has from where the ray left */
+		if (p->crossed || p->mirrored)
+			from = p->ray.o;
+		if (!light_cone (l, from, axis, &omc, &sin2, &dist))
+			continue;
+		/* a camera in a lamp looks out of it */
+		if (p->depth == 0 && dist <= l->radius)
+			continue;
+		light_strength (s, l, from, strength);
+		for (k = 0; k < 3; k++)
+			c[k] = strength[k] / sin2;
+		if (p->rough && !p->crossed && !p->mirrored)
+		{
+			if (total < 0.0f)
+				total = light_weights (s, p->at, p->layer_bit);
+			if (total > 0.0f)
+				pdf = luminance (strength) / total / (2.0f * PT_PI * omc);
+		}
+		if (way < PT_FAR)
+		{
+			gfloat thr[3];
+			gfloat at_end[3];
+			gfloat fog = path_reaches (p, start, layers, way, thr);
+
+			if (fog < 1.0f)
+			{
+				/* the pixel gets the fog of what is behind the lamp, and
+				 * mixes it with display colours */
+				for (k = 0; k < 3; k++)
+					aux->front[k] += thr[k] * c[k] * powf (fog, 2.2f);
+				continue;
+			}
+			memcpy (at_end, p->thr, sizeof at_end);
+			memcpy (p->thr, thr, sizeof p->thr);
+			path_add (p, c, path_share (p, pdf));
+			memcpy (p->thr, at_end, sizeof p->thr);
+		}
+		else
+			path_add (p, c, path_share (p, pdf));
+	}
+}
+
 /* Light of one lamp, picked by its strength, that smoke at @at scatters towards
  * the viewer: the share of the phase function with g = 0.6, half of it even. */
 static gfloat
@@ -3466,11 +3938,13 @@ smoke_lamps (Path         *p,
 }
 
 /* Finds out whether the path meets smoke before @t, by steps that are as short
- * as the thickest of it asks (Woodcock 1965).  Then it goes on from there in
- * another direction: TRUE. */
+ * as the thickest of it asks (Woodcock 1965): TRUE with the distance and how
+ * hot it is there. */
 static gboolean
-path_smoke (Path  *p,
-            gfloat t)
+smoke_meets (Path   *p,
+             gfloat  t,
+             gfloat *out_way,
+             gfloat *out_heat)
 {
 	const PtSmoke *m = p->s->smoke;
 	gfloat         from;
@@ -3483,227 +3957,92 @@ path_smoke (Path  *p,
 	for (i = 0; i < 4096u; i++)
 	{
 		gfloat at[3];
-		gfloat heat;
-		gfloat c[3];
-		gfloat u;
-		gfloat v;
-		gfloat cs;
-		gfloat sn;
-		gfloat x[3];
-		gfloat y[3];
-		gfloat w[3];
 
 		from -= logf (MAX (1.0f - sample1 (&p->smp), 1e-7f)) / m->most;
 		if (from >= to)
 			return FALSE;
 		for (k = 0; k < 3; k++)
 			at[k] = p->ray.o[k] + p->ray.d[k] * from;
-		if (sample1 (&p->smp) * m->most >= _lrg_pt_smoke_at (m, at, &heat))
+		if (sample1 (&p->smp) * m->most >= _lrg_pt_smoke_at (m, at, out_heat))
 			continue;
-
-		/* it glows where it is hot, as the live smoke does */
-		heat = CLAMP ((heat - 480.0f) / 900.0f, 0.0f, 1.5f);
-		if (heat > 0.0f)
-		{
-			c[0] = 4.0f * heat * heat * heat;
-			c[1] = 1.3f * heat * heat * heat;
-			c[2] = 0.25f * heat * heat * heat;
-			path_add (p, c, 1.0f);
-		}
-		for (k = 0; k < 3; k++)
-			p->thr[k] *= m->tint[k];
-		p->depth++;
-		p->bounces++;
-		smoke_lamps (p, at, c);
-		path_add (p, c, 1.0f);
-
-		/* the way it goes on */
-		u = sample1 (&p->smp);
-		v = sample1 (&p->smp);
-		if (u < 0.5f)
-			cs = 1.0f - 4.0f * u;
-		else
-		{
-			const gfloat g = 0.6f;
-			gfloat       q = (1.0f - g * g) / (1.0f - g + 2.0f * g * (2.0f * u - 1.0f));
-
-			cs = CLAMP ((1.0f + g * g - q * q) / (2.0f * g), -1.0f, 1.0f);
-		}
-		sn = sqrtf (MAX (1.0f - cs * cs, 0.0f));
-		memcpy (w, p->ray.d, sizeof w);
-		x[0] = fabsf (w[0]) > 0.7f ? 0.0f : 1.0f;
-		x[1] = fabsf (w[0]) > 0.7f ? 1.0f : 0.0f;
-		x[2] = 0.0f;
-		cross3 (w, x, y);
-		normalize3 (y);
-		cross3 (y, w, x);
-		for (k = 0; k < 3; k++)
-		{
-			p->ray.o[k] = at[k];
-			p->ray.d[k] = cs * w[k] + sn * (cosf (2.0f * PT_PI * v) * x[k] + sinf (2.0f * PT_PI * v) * y[k]);
-		}
-		normalize3 (p->ray.d);
-		/* what is not a lamp it meets for the first time, as after a mirror */
-		p->rough = TRUE;
-		p->mirrored = TRUE;
-		p->crossed = FALSE;
-		p->hazed = TRUE;
-		memcpy (p->at, at, sizeof p->at);
+		*out_way = from;
 		return TRUE;
 	}
 	return FALSE;
 }
 
-/*
- * What the air between the last clear surface and the point @len further
- * on the ray adds and takes: light scattered on the way (over everything),
- * then the fog of the lit shader (over surfaces, not over the sky).  @veil
- * and @tint collect the same for the denoiser.  The shaders mix the fog
- * with display colours, which no sum over paths can do, so its share in
- * front of the camera goes to @aux and is applied to the finished pixel.
- */
+/* Scatters the path in smoke @way along its ray, where it is @heat hot: it goes
+ * on from there in another direction. */
 static void
-path_air (Path     *p,
-          gfloat    len,
-          gboolean  sky,
-          gfloat   *tint,
-          gfloat   *veil,
-          PtAux    *aux)
+path_smoke (Path  *p,
+            gfloat way,
+            gfloat heat)
 {
-	const PtScene *s = p->s;
-	const PtAir   *a = &s->air;
+	const PtSmoke *m = p->s->smoke;
+	gfloat         at[3];
+	gfloat         c[3];
+	gfloat         u;
+	gfloat         v;
+	gfloat         cs;
+	gfloat         sn;
+	gfloat         x[3];
+	gfloat         y[3];
+	gfloat         w[3];
 	gint           k;
 
-	if (a->scatter)
+	for (k = 0; k < 3; k++)
+		at[k] = p->ray.o[k] + p->ray.d[k] * way;
+
+	/* it glows where it is hot, as the live smoke does */
+	heat = CLAMP ((heat - 480.0f) / 900.0f, 0.0f, 1.5f);
+	if (heat > 0.0f)
 	{
-		gfloat far_end = sky ? a->s_far : MIN (len, a->s_far);
-		gfloat dt = far_end / (gfloat)AIR_STEPS;
-		gfloat jitter = sample1 (&p->smp);
-		gfloat pick = sample1 (&p->smp);
-		gfloat share[AIR_STEPS];
-		gfloat left = 1.0f;
-		gfloat sum = 0.0f;
-		gint   i;
-
-		for (i = 0; i < AIR_STEPS; i++)
-		{
-			gfloat y = p->air_o[1] + p->ray.d[1] * ((gfloat)i + jitter) * dt;
-			gfloat keep = expf (-a->s_density * expf (-a->falloff * MAX (y - a->base, 0.0f)) * dt);
-
-			share[i] = left * (1.0f - keep);
-			sum += share[i];
-			left *= keep;
-		}
-		if (sum > 0.0f)
-		{
-			gfloat at[3];
-			gfloat c[3];
-
-			pick *= sum;
-			for (i = 0; i < AIR_STEPS - 1 && pick >= share[i]; i++)
-				pick -= share[i];
-			for (k = 0; k < 3; k++)
-				at[k] = p->air_o[k] + p->ray.d[k] * ((gfloat)i + jitter) * dt;
-			air_sun (p, at, c);
-			for (k = 0; k < 3; k++)
-				c[k] = (c[k] + a->s_ambient[k]) * a->s_tint[k] * sum;
-			path_add (p, c, 1.0f);
-		}
-		for (k = 0; k < 3; k++)
-		{
-			veil[k] += tint[k] * (1.0f - left);
-			tint[k] *= left;
-			p->thr[k] *= left;
-		}
+		c[0] = 4.0f * heat * heat * heat;
+		c[1] = 1.3f * heat * heat * heat;
+		c[2] = 0.25f * heat * heat * heat;
+		path_add (p, c, 1.0f);
 	}
-	if (a->fog && !sky)
+	for (k = 0; k < 3; k++)
+		p->thr[k] *= m->tint[k];
+	p->depth++;
+	p->bounces++;
+	smoke_lamps (p, at, c);
+	path_add (p, c, 1.0f);
+
+	/* the way it goes on */
+	u = sample1 (&p->smp);
+	v = sample1 (&p->smp);
+	if (u < 0.5f)
+		cs = 1.0f - 4.0f * u;
+	else
 	{
-		gfloat way = p->air_way + len;
-		gfloat y = p->ray.o[1] + p->ray.d[1] * len;
-		gfloat now = 1.0f - a->most * lrg_fog_amount (a->type, a->density, a->start, a->end, a->base, a->falloff, way, y);
-		gfloat keep = p->air_left > 1e-6f ? CLAMP (now / p->air_left, 0.0f, 1.0f) : 0.0f;
+		const gfloat g = 0.6f;
+		gfloat       q = (1.0f - g * g) / (1.0f - g + 2.0f * g * (2.0f * u - 1.0f));
 
-		if (p->air_way == 0.0f && p->depth == 0)
-		{
-			aux->fog = (1.0f - keep) * luminance (tint);
-			keep = 1.0f;
-		}
-		path_add (p, a->color, 1.0f - keep);
-		for (k = 0; k < 3; k++)
-		{
-			veil[k] += tint[k] * a->color[k] * (1.0f - keep);
-			tint[k] *= keep;
-			p->thr[k] *= keep;
-		}
-		p->air_left = MIN (p->air_left, now);
+		cs = CLAMP ((1.0f + g * g - q * q) / (2.0f * g), -1.0f, 1.0f);
 	}
-	p->air_way += len;
-}
-
-static gint
-compare_layers (gconstpointer a,
-                gconstpointer b)
-{
-	gfloat ta = ((const PtHit *)a)->t;
-	gfloat tb = ((const PtHit *)b)->t;
-
-	return (ta > tb) - (ta < tb);
-}
-
-/*
- * The sprites before the distance @t, from the first to the last: each adds
- * its light and takes some from what is behind it.  Like every unlit
- * surface they light nothing.  Light straight to the camera has no noise
- * and goes to @aux, past the denoiser and in front of the fog.
- */
-static void
-path_sprites (Path     *p,
-              PtLayers *layers,
-              gfloat    t,
-              gfloat   *tint,
-              gfloat   *veil,
-              gfloat   *cover,
-              PtAux    *aux)
-{
-	const PtScene *s = p->s;
-	gboolean       first = p->depth == 0 && p->air_way == 0.0f;
-	guint          i;
-	gint           k;
-
-	if (layers->n > 1)
-		qsort (layers->hit, layers->n, sizeof layers->hit[0], compare_layers);
-	for (i = 0; i < layers->n && layers->hit[i].t < t; i++)
+	sn = sqrtf (MAX (1.0f - cs * cs, 0.0f));
+	memcpy (w, p->ray.d, sizeof w);
+	x[0] = fabsf (w[0]) > 0.7f ? 0.0f : 1.0f;
+	x[1] = fabsf (w[0]) > 0.7f ? 1.0f : 0.0f;
+	x[2] = 0.0f;
+	cross3 (w, x, y);
+	normalize3 (y);
+	cross3 (y, w, x);
+	for (k = 0; k < 3; k++)
 	{
-		const PtHit  *hit = &layers->hit[i];
-		const PtInst *in = &s->insts[hit->inst];
-		const PtMat  *mat = inst_material (s, in, hit->tri);
-		gfloat        a = CLAMP (surface_alpha (mat, in->mesh, hit->tri, hit->u, hit->v), 0.0f, 1.0f);
-		gfloat        base[3];
-		gfloat        metallic;
-		gfloat        roughness;
-		gfloat        big;
-
-		surface_base (in, mat, hit->tri, hit->u, hit->v, base, &metallic, &roughness);
-		if (mat->sprite != PT_SPRITE_MULTIPLY && !first)
-			path_add (p, base, a);
-		for (k = 0; k < 3; k++)
-		{
-			gfloat keep = 1.0f;
-
-			if (mat->sprite == PT_SPRITE_ALPHA)
-				keep = 1.0f - a;
-			else if (mat->sprite == PT_SPRITE_MULTIPLY)
-				keep = base[k] + 1.0f - a;
-			if (mat->sprite != PT_SPRITE_MULTIPLY && first)
-				aux->front[k] += p->thr[k] * base[k] * a;
-			else if (mat->sprite != PT_SPRITE_MULTIPLY)
-				veil[k] += tint[k] * base[k] * a;
-			tint[k] *= keep;
-			p->thr[k] *= keep;
-		}
-		big = MAX (base[0], MAX (base[1], base[2]));
-		*cover *= mat->sprite == PT_SPRITE_ADD ? 1.0f - a * big : 1.0f - a;
+		p->ray.o[k] = at[k];
+		p->ray.d[k] = cs * w[k] + sn * (cosf (2.0f * PT_PI * v) * x[k] + sinf (2.0f * PT_PI * v) * y[k]);
 	}
+	normalize3 (p->ray.d);
+	/* what is not a lamp it meets for the first time, as after a mirror */
+	p->rough = TRUE;
+	p->mirrored = TRUE;
+	p->crossed = FALSE;
+	p->unaimed = FALSE;
+	p->hazed = TRUE;
+	p->layer_bit = G_MAXUINT32;
+	memcpy (p->at, at, sizeof p->at);
 }
 
 static void
@@ -3738,6 +4077,9 @@ path_trace (Path  *p,
 		gboolean edge = FALSE;
 		gboolean floor_hit = FALSE;
 		gboolean foamy = FALSE;
+		gboolean smoky = FALSE;
+		gfloat   heat = 0.0f;
+		Start    start;
 		guint    which = 0;
 		guint    i;
 
@@ -3823,19 +4165,18 @@ path_trace (Path  *p,
 		if (water || floor_hit || edge)
 			solid = FALSE;
 
-		if (s->smoke != NULL && p->n_media == 0 && !last && path_smoke (p, solid || water || floor_hit || edge ? t : PT_FAR))
+		/* smoke on the way: the stretch ends there, and what is before it counts */
+		if (s->smoke != NULL && p->n_media == 0 && !last &&
+		    smoke_meets (p, solid || water || floor_hit || edge ? t : PT_FAR, &t, &heat))
 		{
-			if (!seen)
-			{
-				for (k = 0; k < 3; k++)
-					aux->albedo[k] = MIN (veil[k] + tint_seen[k] * s->smoke->tint[k], 1.0f);
-				aux->typical = !p->unlikely;
-				aux->alpha = 1.0f;
-				seen = TRUE;
-			}
-			last = p->bounces > s->v.max_bounces;
-			continue;
+			smoky = TRUE;
+			solid = water = floor_hit = edge = FALSE;
 		}
+
+		memcpy (start.thr, p->thr, sizeof start.thr);
+		start.air_left = p->air_left;
+		start.air_way = p->air_way;
+		start.misty = misty && !p->rough && p->n_media == 0;
 
 		/* what the medium takes and gives on the way */
 		if (p->n_media > 0)
@@ -3868,11 +4209,26 @@ path_trace (Path  *p,
 		if (layers.n > 0)
 			path_sprites (p, &layers, t, tint_seen, veil, &cover, aux);
 
-		if (misty && !p->rough && p->n_media == 0)
-			path_air (p, t, !solid && !water && !floor_hit && !edge, tint_seen, veil, aux);
+		if (start.misty)
+			path_air (p, t, !solid && !water && !floor_hit && !edge && !smoky, tint_seen, veil, aux);
 
 		if (s->n_lights > 0)
-			path_meet_lights (p, solid || water || floor_hit || edge ? t : PT_FAR);
+			path_meet_lights (p, solid || water || floor_hit || edge || smoky ? t : PT_FAR, &start, &layers, aux);
+
+		if (smoky)
+		{
+			path_smoke (p, t, heat);
+			if (!seen)
+			{
+				for (k = 0; k < 3; k++)
+					aux->albedo[k] = MIN (veil[k] + tint_seen[k] * s->smoke->tint[k], 1.0f);
+				aux->typical = !p->unlikely;
+				aux->alpha = 1.0f;
+				seen = TRUE;
+			}
+			last = p->bounces > s->v.max_bounces;
+			continue;
+		}
 
 		if (edge)
 		{
@@ -3942,7 +4298,7 @@ path_trace (Path  *p,
 
 			memset (&f, 0, sizeof f);
 			f.mat = &sand;
-			f.layer_bit = G_MAXUINT32;
+			f.layer_bit = s->waters[which]->layers;
 			f.front = TRUE;
 			for (k = 0; k < 3; k++)
 			{
@@ -4007,10 +4363,15 @@ path_trace (Path  *p,
 		sc.glass = q > 0.0f && (q >= 1.0f || sample1 (&p->smp) < q);
 		if (sc.glass)
 		{
+			gfloat   outside = media_outside (p, hit.inst);
 			gboolean clear;
 
 			f.alpha = f.roughness * f.roughness;
-			clear = f.mat->thin || f.alpha < ALPHA_CLEAR;
+			clear = glass_is_clear (f.mat, f.alpha, outside);
+			/* a shadow ray knows the water around the glass, not a river or
+			 * another glass */
+			if (clear && !f.mat->thin && f.alpha >= ALPHA_CLEAR && !p->unaimed)
+				p->unaimed = !glass_is_clear (f.mat, f.alpha, index_around (s, &p->ray, t));
 			for (k = 0; k < 3; k++)
 				sc.tint[k] = f.mat->thin ? f.base[k] : sqrtf (f.base[k]);
 			if (clear)
@@ -4032,8 +4393,7 @@ path_trace (Path  *p,
 			}
 			if (last)
 				break;
-			sc.eta = media_outside (p, hit.inst);
-			sc.eta = f.front ? f.mat->ior / sc.eta : sc.eta / f.mat->ior;
+			sc.eta = f.front ? f.mat->ior / outside : outside / f.mat->ior;
 			sc.boost = glass_boost (f.mat, f.front, f.roughness, dot3 (f.n, wo));
 		}
 		else if (last)
@@ -4638,6 +4998,11 @@ build_decals (PtScene *s)
 void
 _lrg_pt_scene_prepare (PtScene *s)
 {
+	guint i;
+
+	for (i = 0; i < s->n_mats; i++)
+		if (s->mats[i].anisotropy != 0.0f)
+			brushed_init ();
 	build_top (s);
 	build_emitters (s);
 	build_sky (s);

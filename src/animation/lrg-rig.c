@@ -275,7 +275,6 @@ mirror_bone (LrgRig   *self,
 	const LrgRigBone *from = BONE (self, self->bones->len - 1);
 	LrgRigBone        bone = *from;
 	gchar            *name = other_side (from->name);
-	/* not in the array when that grows */
 	const gboolean    to = g_array_index (has_to, gboolean, has_to->len - 1);
 	guint             i;
 
@@ -303,7 +302,30 @@ mirror_bone (LrgRig   *self,
 		}
 	}
 	g_array_append_val (self->bones, bone);
+	/* a copy: the array may move when it grows */
 	g_array_append_val (has_to, to);
+}
+
+/* Whether the bones of a limb hang on each other, directly or by others. */
+static gboolean
+check_limb (LrgRig           *self,
+            TerrainReader    *rd,
+            const gchar      *path,
+            const LrgRigLimb *limb)
+{
+	guint i;
+
+	for (i = 1; i < 3; i++)
+	{
+		gint up = BONE (self, limb->bones[i])->parent;
+
+		while (up >= 0 && up != limb->bones[i - 1])
+			up = BONE (self, up)->parent;
+		if (up < 0)
+			return _lrg_terrain_rd_fail (rd, path, "\"%s\" does not hang on \"%s\"",
+			                             BONE (self, limb->bones[i])->name, BONE (self, limb->bones[i - 1])->name);
+	}
+	return TRUE;
 }
 
 static gboolean
@@ -318,7 +340,7 @@ read_limb (LrgRig        *self,
 	YamlSequence     *list;
 	g_autofree gchar *name = NULL;
 	guint             i, k;
-	gboolean          has_bones = FALSE;
+	gboolean          has_bones = FALSE, has_heel = FALSE, has_ball = FALSE;
 
 	limb.pole[0] = 1.0f;
 	limb.toes = -1;
@@ -358,7 +380,8 @@ read_limb (LrgRig        *self,
 		{
 			if (!read_vector (rd, member, p, key[0] == 'h' ? limb.heel : limb.ball))
 				return FALSE;
-			limb.is_foot = TRUE;
+			has_heel = has_heel || key[0] == 'h';
+			has_ball = has_ball || key[0] == 'b';
 		}
 		else if (g_str_equal (key, "toes"))
 		{
@@ -370,6 +393,11 @@ read_limb (LrgRig        *self,
 	}
 	if (name == NULL || !has_bones)
 		return _lrg_terrain_rd_fail (rd, path, "a limb needs a name and bones");
+	if (has_heel != has_ball)
+		return _lrg_terrain_rd_fail (rd, path, "a foot needs both a heel and a ball");
+	limb.is_foot = has_heel;
+	if (!check_limb (self, rd, path, &limb))
+		return FALSE;
 	limb.name = g_strdup (name);
 	g_array_append_val (self->limbs, limb);
 	if (mirror && (limb.name = other_side (name)) != NULL)
@@ -380,6 +408,11 @@ read_limb (LrgRig        *self,
 		limb.heel[2] = -limb.heel[2];
 		limb.ball[2] = -limb.ball[2];
 		limb.toes = mirrored_bone (self, limb.toes);
+		if (!check_limb (self, rd, path, &limb))
+		{
+			g_free (limb.name);
+			return FALSE;
+		}
 		g_array_append_val (self->limbs, limb);
 	}
 	return TRUE;
@@ -638,18 +671,30 @@ lrg_rig_new_from_data (const gchar  *data,
 }
 
 LrgRig *
-lrg_rig_new_from_file (const gchar  *path,
-                       GError      **error)
+_lrg_rig_load (const gchar  *path,
+               GBytes      **out_text,
+               GError      **error)
 {
 	g_autofree gchar *contents = NULL;
 	gsize             length = 0;
-
-	g_return_val_if_fail (path != NULL, NULL);
-	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+	LrgRig           *self;
 
 	if (!g_file_get_contents (path, &contents, &length, error))
 		return NULL;
-	return load_text (contents, (gssize) length, path, error);
+	self = load_text (contents, (gssize) length, path, error);
+	if (self != NULL && out_text != NULL)
+		*out_text = g_bytes_new_take (g_steal_pointer (&contents), length);
+	return self;
+}
+
+LrgRig *
+lrg_rig_new_from_file (const gchar  *path,
+                       GError      **error)
+{
+	g_return_val_if_fail (path != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	return _lrg_rig_load (path, NULL, error);
 }
 
 const gchar *
@@ -885,7 +930,7 @@ _lrg_rig_reach (LrgRig       *self,
 		normalize (square);
 		turn_with_hinge (rest, square, now, hinge, q);
 		/* relative to what it hangs on, which for the lower bone just moved */
-		quat_conjugate (i == 0 ? base : &world[l->bones[0]].rotation_x, inverse);
+		quat_conjugate (i == 0 ? base : &world[bone[1]->parent].rotation_x, inverse);
 		quat_mul (inverse, q, q);
 		memcpy (before, &local[l->bones[i]].rotation_x, sizeof before);
 		quat_mix (before, q, weight, &local[l->bones[i]].rotation_x);

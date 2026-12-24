@@ -194,6 +194,9 @@ TEST_SOURCES := \
 	test-liquid-life.c \
 	test-asset-generation.c \
 	test-studio.c \
+	test-studio-api.c \
+	test-studio-api-cinematic.c \
+	test-studio-api-editor.c \
 	test-probe-grid.c \
 	test-gltf-animation.c \
 	test-anim-graph.c \
@@ -757,6 +760,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.28 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.31 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.33 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.34 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \

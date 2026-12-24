@@ -30,25 +30,26 @@ A game does nothing for it: =lrg_level_load_world3d()= and the asset manager use
 Before a level's nodes become entities, everything it names is made (or read) by a thread per processor, on all of them: only frames are kept on the fast cores. The main thread compiles the programs of a landscape meanwhile, which takes a driver that has not seen them seconds. =lrg_level_load_world3d_with_progress()= calls back some 30 times a second meanwhile:
 
 #+begin_src c
-static void
+static gboolean
 draw_progress (gfloat fraction, const gchar *what, gpointer user_data)
 {
 	BeginDrawing ();
 	ClearBackground (BLACK);
 	DrawRectangle (40, 400, (gint) (720 * fraction), 4, WHITE);
 	EndDrawing ();
+	return !WindowShouldClose ();
 }
 
 level = lrg_level_load_world3d_with_progress ("lane.rlevel", world, draw_progress, NULL, &error);
 #+end_src
 
-=what= is the file being worked on, or =NULL=.
+=what= is the file being worked on, or =NULL=. Returning =FALSE= gives up: the function returns =NULL= with =G_IO_ERROR_CANCELLED= and the world is as it was. What is being made at that moment is finished and kept, so the next start has less to do.
 
 * Where, how much, and off
 :PROPERTIES:
 :CUSTOM_ID: settings
 :END:
-=lrg_asset_cache_get_default()= lives in =libregnum/assets= below the user's cache directory and takes at most 2 GiB (=max-size=). What was not used for the longest time goes first. A quarter GiB of the disk always stays free.
+=lrg_asset_cache_get_default()= lives in =libregnum/assets= below the user's cache directory and takes at most 2 GiB (=max-size=). What was not used for the longest time goes first; what was just made never does, even when it is larger than all the cache may be. Each process counts what it writes itself and looks at the whole directory when it makes room, so several at once can go over the limit for a while. A quarter GiB of the disk always stays free.
 
 =LRG_ASSET_CACHE= in the environment names another directory, or =off=. =lrg_asset_cache_set_enabled (cache, FALSE)= does the same from code. The directory can be deleted at any time.
 

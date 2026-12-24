@@ -12,8 +12,10 @@
 #include <string.h>
 
 #include "lrg-mesh-recipe.h"
+#include "lrg-mesh-recipe-private.h"
 #include "lrg-mesh-modify.h"
 #include "lrg-mesh-sculpt.h"
+#include "lrg-modelling-private.h"
 #include "lrg-sdf-mesher.h"
 #include "lrg-sdf-shape.h"
 #include "../core/lrg-asset-cache-private.h"
@@ -21,10 +23,11 @@
 #include "../core/lrg-object-yaml-private.h"
 #include "../graphics/lrg-mesh-simplify.h"
 #include "../scene/lrg-mesh-data-bytes-private.h"
+#include "../scene/lrg-mesh-data-private.h"
 #include "../shading/lrg-procedural-texture.h"
 
 /* goes up when a recipe or a shape makes another mesh than before */
-#define MESH_VERSION (1)
+#define MESH_VERSION (2)
 
 /* cells along the longest side when nothing is said */
 #define CELLS (96)
@@ -47,6 +50,7 @@ struct _LrgMeshRecipe
 	gfloat    simplify;
 	gfloat    texture_random;
 	gfloat    displace;
+	gfloat    displace_midlevel;
 	gfloat    scale;
 	gfloat    crease;
 	gfloat    uv_size;
@@ -65,6 +69,7 @@ enum
 	PROP_SIMPLIFY,
 	PROP_TEXTURE_RANDOM,
 	PROP_DISPLACE,
+	PROP_DISPLACE_MIDLEVEL,
 	PROP_SCALE,
 	PROP_CREASE,
 	PROP_UV_SIZE,
@@ -95,6 +100,7 @@ lrg_mesh_recipe_get_property (GObject    *object,
 	case PROP_SIMPLIFY:       g_value_set_float (value, self->simplify); break;
 	case PROP_TEXTURE_RANDOM: g_value_set_float (value, self->texture_random); break;
 	case PROP_DISPLACE:       g_value_set_float (value, self->displace); break;
+	case PROP_DISPLACE_MIDLEVEL: g_value_set_float (value, self->displace_midlevel); break;
 	case PROP_SCALE:          g_value_set_float (value, self->scale); break;
 	case PROP_CREASE:         g_value_set_float (value, self->crease); break;
 	case PROP_UV_SIZE:          g_value_set_float (value, self->uv_size); break;
@@ -122,6 +128,7 @@ lrg_mesh_recipe_set_property (GObject      *object,
 	case PROP_SIMPLIFY:       self->simplify = g_value_get_float (value); break;
 	case PROP_TEXTURE_RANDOM: self->texture_random = g_value_get_float (value); break;
 	case PROP_DISPLACE:       self->displace = g_value_get_float (value); break;
+	case PROP_DISPLACE_MIDLEVEL: self->displace_midlevel = g_value_get_float (value); break;
 	case PROP_SCALE:          self->scale = g_value_get_float (value); break;
 	case PROP_CREASE:         self->crease = g_value_get_float (value); break;
 	case PROP_UV_SIZE:          self->uv_size = g_value_get_float (value); break;
@@ -245,12 +252,28 @@ lrg_mesh_recipe_class_init (LrgMeshRecipeClass *klass)
 	/**
 	 * LrgMeshRecipe:displace:
 	 *
-	 * How much of the height in the texture moves the surface, 1 for all.
+	 * How strong the relief is: a point moves along its normal by this times
+	 * the height scale of the texture times its height above
+	 * #LrgMeshRecipe:displace-midlevel.  1 is the relief as the texture means
+	 * it, 2 one twice as deep, a negative number turns it inside out and 0
+	 * leaves the surface alone.
 	 *
 	 * Since: 0.34
 	 */
 	properties[PROP_DISPLACE] =
 		g_param_spec_float ("displace", NULL, "Relief from the texture", -1000.0f, 1000.0f, 0.0f, rw);
+
+	/**
+	 * LrgMeshRecipe:displace-midlevel:
+	 *
+	 * The height in the texture that stays where it is: what is higher
+	 * comes out, what is lower goes in.  With 0 the relief only adds to the
+	 * shape, with 1 it only cuts into it.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_DISPLACE_MIDLEVEL] =
+		g_param_spec_float ("displace-midlevel", NULL, "Height that does not move", -1000.0f, 1000.0f, 0.5f, rw);
 
 	/**
 	 * LrgMeshRecipe:scale:
@@ -293,6 +316,7 @@ static void
 lrg_mesh_recipe_init (LrgMeshRecipe *self)
 {
 	self->scale = 1.0f;
+	self->displace_midlevel = 0.5f;
 }
 
 LrgMeshRecipe *
@@ -640,55 +664,96 @@ load_mesh (const gchar  *path,
            GPtrArray    *sources,
            GError      **error);
 
-/* A copy with a corner of its own for each triangle and each side of a box it
- * faces; positions, normals and colours stay. */
-static LrgMeshData *
-box_uvs (const LrgMeshData *mesh,
-         gfloat             size)
+/* Lays a picture on @mesh from the six sides of a box.  A vertex whose
+ * triangles face different sides gets a copy for each, with all it has. */
+static void
+box_uvs (LrgMeshData *mesh,
+         gfloat       size)
 {
-	LrgMeshData        *out = lrg_mesh_data_new ();
+	const guint         n_vertices = lrg_mesh_data_get_n_vertices (mesh);
 	const gfloat       *p = lrg_mesh_data_get_positions (mesh, NULL);
-	const gfloat       *n = lrg_mesh_data_get_normals (mesh, NULL);
-	const gfloat       *c = lrg_mesh_data_get_colors (mesh, NULL);
 	gsize               count = 0;
 	const guint32      *index = lrg_mesh_data_get_indices (mesh, &count);
-	const guint         n_vertices = lrg_mesh_data_get_n_vertices (mesh);
 	g_autofree guint32 *place = g_new (guint32, (gsize) MAX (n_vertices, 1) * 3);
+	g_autofree guint8  *side = g_new0 (guint8, MAX (n_vertices, 1));     /* the first one, plus 1 */
 	g_autofree guint32 *indices = g_new (guint32, MAX (count, 1));
+	g_autoptr(GArray)   sources = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(GArray)   sides = g_array_new (FALSE, FALSE, sizeof (guint8));
+	gfloat             *uvs;
+	guint               n;
+	guint               v;
 	gsize               t, k;
 
-	/* a vertex is used once for each of the three axes, at most */
 	memset (place, 0xff, (gsize) MAX (n_vertices, 1) * 3 * sizeof (guint32));
 	for (t = 0; t + 2 < count; t += 3)
 	{
 		const gfloat *a = p + (gsize) index[t] * 3, *b = p + (gsize) index[t + 1] * 3, *d = p + (gsize) index[t + 2] * 3;
-		const gfloat  u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, v[3] = { d[0] - a[0], d[1] - a[1], d[2] - a[2] };
-		const gfloat  way[3] = { fabsf (u[1] * v[2] - u[2] * v[1]), fabsf (u[2] * v[0] - u[0] * v[2]),
-		                         fabsf (u[0] * v[1] - u[1] * v[0]) };
-		const guint   axis = way[0] > way[1] && way[0] > way[2] ? 0 : way[1] > way[2] ? 1 : 2;
+		const gfloat  u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, w[3] = { d[0] - a[0], d[1] - a[1], d[2] - a[2] };
+		const gfloat  way[3] = { fabsf (u[1] * w[2] - u[2] * w[1]), fabsf (u[2] * w[0] - u[0] * w[2]),
+		                         fabsf (u[0] * w[1] - u[1] * w[0]) };
+		const guint8  axis = way[0] > way[1] && way[0] > way[2] ? 0 : way[1] > way[2] ? 1 : 2;
 
 		for (k = t; k < t + 3; k++)
 		{
-			const gsize from = index[k];
-			guint32    *to = &place[from * 3 + axis];
+			const guint32 from = index[k];
+			guint32      *to = &place[(gsize) from * 3 + axis];
 
-			if (*to == G_MAXUINT32)
+			if (*to == G_MAXUINT32 && side[from] == 0)
 			{
-				const gfloat *at = p + from * 3;
-				const gfloat  uv[2] = { (axis == 0 ? at[2] : at[0]) / size, (axis == 1 ? at[2] : -at[1]) / size };
-
-				*to = lrg_mesh_data_add_vertex (out, at[0], at[1], at[2]);
-				lrg_mesh_data_set_vertex (out, LRG_MESH_ATTRIBUTE_UV, *to, uv);
-				if (n != NULL)
-					lrg_mesh_data_set_vertex (out, LRG_MESH_ATTRIBUTE_NORMAL, *to, n + from * 3);
-				if (c != NULL)
-					lrg_mesh_data_set_vertex (out, LRG_MESH_ATTRIBUTE_COLOR, *to, c + from * 4);
+				*to = from;
+				side[from] = (guint8) (axis + 1);
+			}
+			else if (*to == G_MAXUINT32)
+			{
+				*to = n_vertices + sources->len;
+				g_array_append_val (sources, from);
+				g_array_append_val (sides, axis);
 			}
 			indices[k] = *to;
 		}
 	}
-	(void) lrg_mesh_data_set_indices (out, indices, count / 3 * 3);
-	return out;
+	_lrg_mesh_data_duplicate_vertices (mesh, (const guint32 *) (gpointer) sources->data, sources->len);
+	/* the triangles keep their order, and with it their materials */
+	if (count > 0)
+		memcpy (mesh->indices, indices, count / 3 * 3 * sizeof (guint32));
+	_lrg_mesh_data_drop_faces (mesh);
+
+	n = lrg_mesh_data_get_n_vertices (mesh);
+	uvs = lrg_mesh_data_edit_uvs (mesh);
+	p = lrg_mesh_data_get_positions (mesh, NULL);
+	for (v = 0; v < n; v++)
+	{
+		const gfloat *at = p + (gsize) v * 3;
+		const guint   axis = v >= n_vertices ? g_array_index (sides, guint8, v - n_vertices) : side[v] - 1u;
+
+		/* no triangle uses it */
+		if (v < n_vertices && side[v] == 0)
+			continue;
+		uvs[(gsize) v * 2] = (axis == 0 ? at[2] : at[0]) / size;
+		uvs[(gsize) v * 2 + 1] = (axis == 1 ? at[2] : -at[1]) / size;
+	}
+	/* they followed the old coordinates */
+	lrg_mesh_data_remove_attribute (mesh, LRG_MESH_ATTRIBUTE_TANGENT);
+}
+
+/* Moves the surface by the relief of @texture, which is changed, and shades
+ * the new shape.  Edges that were hard stay hard. */
+static gboolean
+displace (LrgMeshRecipe         *self,
+          LrgProceduralTexture  *texture,
+          LrgMeshData           *mesh,
+          GError               **error)
+{
+	g_autofree guint32 *ids = _lrg_modelling_position_ids (mesh);
+	g_autofree guint32 *groups = _lrg_modelling_shading_groups (mesh, ids);
+
+	lrg_procedural_texture_set_height_scale (texture, lrg_procedural_texture_get_height_scale (texture) * self->displace);
+	if (!lrg_procedural_texture_displace_mesh (texture, mesh, self->texture_random, self->displace_midlevel, error))
+		return FALSE;
+	if (lrg_mesh_data_has_attribute (mesh, LRG_MESH_ATTRIBUTE_NORMAL))
+		_lrg_modelling_group_normals (mesh, groups, FALSE);
+	lrg_mesh_data_remove_attribute (mesh, LRG_MESH_ATTRIBUTE_TANGENT);
+	return TRUE;
 }
 
 static LrgMeshData *
@@ -734,8 +799,7 @@ build (LrgMeshRecipe  *self,
 		texture = lrg_procedural_texture_new_from_file (path, error);
 		if (texture == NULL ||
 		    !lrg_procedural_texture_apply_to_mesh (texture, mesh, self->texture_random, TRUE, error) ||
-		    (self->displace != 0.0f &&
-		     !lrg_procedural_texture_displace_mesh (texture, mesh, self->texture_random, self->displace, error)))
+		    (self->displace != 0.0f && !displace (self, texture, mesh, error)))
 			return NULL;
 	}
 	if (self->scale != 1.0f)
@@ -747,7 +811,7 @@ build (LrgMeshRecipe  *self,
 		lrg_mesh_data_transform (mesh, matrix);
 	}
 	if (self->uv_size > 0.0f)
-		return box_uvs (mesh, self->uv_size);
+		box_uvs (mesh, self->uv_size);
 	return (LrgMeshData *) g_steal_pointer (&mesh);
 }
 
@@ -821,6 +885,12 @@ load_mesh (const gchar  *path,
 		}
 	}
 	return mesh;
+}
+
+guint
+_lrg_mesh_recipe_get_version (void)
+{
+	return MESH_VERSION;
 }
 
 LrgMeshData *

@@ -63,14 +63,14 @@ G_DECLARE_FINAL_TYPE (LrgPersonComponent, lrg_person_component, LRG, PERSON_COMP
 
 /**
  * lrg_person_component_new:
- * @person: (nullable) (type filename): a `.person.yaml` file
+ * @path: (nullable) (type filename): a `.person.yaml` file
  *
  * Returns: (transfer full): a new #LrgPersonComponent
  *
  * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
-LrgPersonComponent * lrg_person_component_new (const gchar *person);
+LrgPersonComponent * lrg_person_component_new (const gchar *path);
 
 /**
  * lrg_person_component_get_person:

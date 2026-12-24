@@ -20,6 +20,7 @@
 #include <raylib.h>
 
 #include "lrg-gltf-writer.h"
+#include "lrg-export-files-private.h"
 #include "../lrg-enums.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-gpu-thread-private.h"
@@ -48,6 +49,9 @@
 /* Morph deltas travel through splits as layers with these names. */
 #define MORPH_POSITION_LAYER "\001morph-position-%u"
 #define MORPH_NORMAL_LAYER   "\001morph-normal-%u"
+
+/* Where a .gltf notes the checksum of a file written with it, in "extras". */
+#define CHECKSUM_MEMBER "libregnumSha256"
 
 /* A GByteArray holds less than 4 GiB, and so does a GLB. */
 #define MAX_BINARY (G_GUINT64_CONSTANT (0xF0000000))
@@ -115,8 +119,12 @@ typedef struct
 {
 	gchar       *key;     /* what it was made from, for reuse */
 	GrlImage    *source;  /* keeps the address in the key taken, nullable */
+	gchar       *path;    /* the file it was read from, nullable */
+	gboolean     verbatim;   /* @data is that file */
 	GBytes      *data;
 	const gchar *mime;
+	gchar       *name;       /* next to a .gltf */
+	gchar       *checksum;   /* when the writer made that file */
 } OutImage;
 
 typedef struct
@@ -142,6 +150,10 @@ typedef struct
 	GPtrArray     *bone_nodes;       /* per skeleton: GHashTable name -> node + 1 */
 	GPtrArray     *bone_ranks;       /* per skeleton: GHashTable index -> rank + 1 */
 	guint         *instance_nodes;
+	guint         *instance_meshes;  /* index in @meshes */
+	guint8        *sheared;          /* per instance: its shear is in the vertices */
+	gchar         *bin_name;         /* next to a .gltf */
+	gchar         *bin_checksum;
 } Build;
 
 /* ==========================================================================
@@ -201,6 +213,9 @@ out_image_free (gpointer data)
 
 	g_free (image->key);
 	g_clear_object (&image->source);
+	g_free (image->path);
+	g_free (image->name);
+	g_free (image->checksum);
 	g_bytes_unref (image->data);
 	g_free (image);
 }
@@ -280,6 +295,8 @@ lrg_gltf_writer_class_init (LrgGltfWriterClass *klass)
 	 * LrgGltfWriter:max-vertices:
 	 *
 	 * Most vertices per primitive, 0 for no limit.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MAX_VERTICES] =
 		g_param_spec_uint ("max-vertices", "Max vertices", "Most vertices per primitive",
@@ -290,6 +307,8 @@ lrg_gltf_writer_class_init (LrgGltfWriterClass *klass)
 	 * LrgGltfWriter:export-layers:
 	 *
 	 * Whether named mesh layers are written as custom attributes.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_EXPORT_LAYERS] =
 		g_param_spec_boolean ("export-layers", "Export layers", "Write named mesh layers",
@@ -300,6 +319,8 @@ lrg_gltf_writer_class_init (LrgGltfWriterClass *klass)
 	 * LrgGltfWriter:nearest-filter:
 	 *
 	 * Whether textures are sampled without smoothing.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_NEAREST_FILTER] =
 		g_param_spec_boolean ("nearest-filter", "Nearest filter", "Sample textures without smoothing",
@@ -960,9 +981,10 @@ load_image (const gchar  *path,
 
 /*
  * slot_source:
- * Finds where a slot's texture comes from: an image in memory, or a file.
- * Both stay NULL for an empty slot.  Returns FALSE with an error for a
- * reference that leads nowhere.
+ * Finds where a slot's texture comes from: an image in memory, a file, or a
+ * texture that exists only on the GPU (which the material keeps).  All stay
+ * NULL for an empty slot.  Returns FALSE with an error for a reference that
+ * leads nowhere.
  */
 static gboolean
 slot_source (Build            *b,
@@ -970,6 +992,7 @@ slot_source (Build            *b,
              LrgMaterialSlot   slot,
              GrlImage        **out_image,
              gchar           **out_path,
+             GrlTexture      **out_texture,
              GError          **error)
 {
 	WriterImages *images = find_images (b->self, material);
@@ -977,6 +1000,7 @@ slot_source (Build            *b,
 
 	*out_image = NULL;
 	*out_path = NULL;
+	*out_texture = NULL;
 	if (images != NULL && images->images[slot] != NULL)
 	{
 		*out_image = g_object_ref (images->images[slot]);
@@ -999,15 +1023,23 @@ slot_source (Build            *b,
 		return TRUE;
 	}
 
-	/* a texture that exists only on the GPU */
 	if (IsWindowReady ())
-	{
-		GrlTexture *texture = lrg_material_get_texture (material, slot);
-
-		if (texture != NULL)
-			*out_image = grl_texture_to_image (texture);
-	}
+		*out_texture = lrg_material_get_texture (material, slot);
 	return TRUE;
+}
+
+/* What a source is known by, so that it is stored once. */
+static gchar *
+source_key (const gchar *prefix,
+            GrlImage    *image,
+            const gchar *path,
+            GrlTexture  *texture)
+{
+	if (path != NULL)
+		return g_strconcat (prefix, path, NULL);
+	if (texture != NULL)
+		return g_strdup_printf ("%stexture:%p", prefix, (gpointer) texture);
+	return g_strdup_printf ("%simage:%p", prefix, (gpointer) image);
 }
 
 /*
@@ -1025,17 +1057,23 @@ slot_texture (Build            *b,
 	g_autoptr(GrlImage) image = NULL;
 	g_autofree gchar   *path = NULL;
 	g_autofree gchar   *key = NULL;
+	GrlTexture         *texture = NULL;
+	OutImage           *out;
 
 	*out_texture = -1;
-	if (!slot_source (b, material, slot, &image, &path, error))
+	if (!slot_source (b, material, slot, &image, &path, &texture, error))
 		return FALSE;
-	if (image == NULL && path == NULL)
+	if (image == NULL && path == NULL && texture == NULL)
 		return TRUE;
 
-	key = path != NULL ? g_strdup (path) : g_strdup_printf ("image:%p", (gpointer) image);
+	key = source_key ("", image, path, texture);
 	*out_texture = find_image (b, key);
 	if (*out_texture >= 0)
 		return TRUE;
+	if (texture != NULL)
+		image = grl_texture_to_image (texture);
+	if (path == NULL && image == NULL)
+		return TRUE;      /* it cannot be read back */
 
 	if (path != NULL)
 	{
@@ -1062,9 +1100,15 @@ slot_texture (Build            *b,
 				return FALSE;
 		}
 	}
-	if (*out_texture < 0)
+	if (*out_texture >= 0)
+		((OutImage *) g_ptr_array_index (b->images, *out_texture))->verbatim = TRUE;
+	else
 		*out_texture = add_image_png (b, key, image, image, error);
-	return *out_texture >= 0;
+	if (*out_texture < 0)
+		return FALSE;
+	out = (OutImage *) g_ptr_array_index (b->images, *out_texture);
+	out->path = (gchar *) g_steal_pointer (&path);
+	return TRUE;
 }
 
 /*
@@ -1082,21 +1126,27 @@ gloss_texture (Build        *b,
 	g_autoptr(GrlImage) converted = NULL;
 	g_autofree gchar   *path = NULL;
 	g_autofree gchar   *key = NULL;
+	GrlTexture         *texture = NULL;
 	guint8             *pixels;
 	gsize               size = 0;
 	gsize               i;
 
 	*out_texture = -1;
-	if (!slot_source (b, material, LRG_MATERIAL_SLOT_METALLIC_GLOSS, &image, &path, error))
+	if (!slot_source (b, material, LRG_MATERIAL_SLOT_METALLIC_GLOSS, &image, &path, &texture, error))
 		return FALSE;
-	if (image == NULL && path == NULL)
+	if (image == NULL && path == NULL && texture == NULL)
 		return TRUE;
-	key = path != NULL ? g_strdup_printf ("gloss:%s", path)
-	                   : g_strdup_printf ("gloss:%p", (gpointer) image);
+	key = source_key ("gloss:", image, path, texture);
 	*out_texture = find_image (b, key);
 	if (*out_texture >= 0)
 		return TRUE;
-	if (image == NULL)
+	if (texture != NULL)
+	{
+		image = grl_texture_to_image (texture);
+		if (image == NULL)
+			return TRUE;      /* it cannot be read back */
+	}
+	else if (image == NULL)
 		image = load_image (path, error);
 	if (image == NULL)
 		return FALSE;
@@ -1673,6 +1723,8 @@ write_layers (Build             *b,
 		const gchar       *p;
 		guint              components = 0;
 		gsize              n_floats = 0;
+		gsize              length;
+		guint              k;
 
 		if (name == NULL || name[0] == '\001')
 			continue;
@@ -1681,8 +1733,13 @@ write_layers (Build             *b,
 			continue;
 		for (p = name; *p != '\0'; p++)
 			g_string_append_c (attribute, g_ascii_isalnum (*p) ? g_ascii_toupper (*p) : '_');
-		if (json_object_has_member (attributes, attribute->str))
-			g_string_append_printf (attribute, "_%u", i);
+		/* names that differ only in what an attribute cannot have */
+		length = attribute->len;
+		for (k = i; json_object_has_member (attributes, attribute->str); k++)
+		{
+			g_string_truncate (attribute, length);
+			g_string_append_printf (attribute, "_%u", k);
+		}
 		json_object_set_int_member (attributes, attribute->str,
 		                            add_accessor (b, values, components * sizeof (gfloat),
 		                                          n_floats / components, TYPE_F32,
@@ -1825,9 +1882,61 @@ write_primitive (Build              *b,
 	return primitive;
 }
 
+/*
+ * bake_shear:
+ * Puts a transform into the vertices of @mesh, and into the morph deltas
+ * that travel with it.
+ */
+static void
+bake_shear (LrgMeshData  *mesh,
+            guint         n_targets,
+            const gfloat *linear)
+{
+	g_autoptr(LrgMeshData) before = lrg_mesh_data_copy (mesh);
+	const gfloat          *old = lrg_mesh_data_get_normals (before, NULL);
+	const gfloat          *now;
+	gsize                  size = (gsize) lrg_mesh_data_get_n_vertices (mesh) * 3;
+	gsize                  k;
+	guint                  t;
+
+	lrg_mesh_data_transform (mesh, linear);
+	now = lrg_mesh_data_get_normals (mesh, NULL);
+	for (t = 0; t < n_targets; t++)
+	{
+		g_autofree gchar *position = g_strdup_printf (MORPH_POSITION_LAYER, t);
+		g_autofree gchar *normal = g_strdup_printf (MORPH_NORMAL_LAYER, t);
+		gfloat           *deltas = lrg_mesh_data_edit_layer (mesh, position);
+
+		for (k = 0; deltas != NULL && k < size; k += 3)
+		{
+			gfloat in[3];
+
+			memcpy (in, deltas + k, sizeof in);
+			lrg_math3d_transform_direction (linear, in, deltas + k);
+		}
+		deltas = lrg_mesh_data_edit_layer (mesh, normal);
+		if (deltas != NULL && old != NULL && now != NULL)
+		{
+			/* normals do not add up under a transform: turn the whole
+			 * morphed ones, then take the difference again */
+			g_autoptr(LrgMeshData) morphed = lrg_mesh_data_copy (before);
+			gfloat                *sum = lrg_mesh_data_edit_normals (morphed);
+
+			for (k = 0; k < size; k++)
+				sum[k] += deltas[k];
+			lrg_mesh_data_transform (morphed, linear);
+			sum = lrg_mesh_data_edit_normals (morphed);
+			for (k = 0; k < size; k++)
+				deltas[k] = sum[k] - now[k];
+		}
+	}
+}
+
+/* @linear (nullable) is a transform to put into the vertices. */
 static gboolean
 write_mesh (Build        *b,
             WriterMesh   *m,
+            const gfloat *linear,
             GError      **error)
 {
 	g_autoptr(LrgMeshData) mesh = NULL;
@@ -1876,6 +1985,16 @@ write_mesh (Build        *b,
 	}
 	if (!lrg_mesh_data_has_attribute (mesh, LRG_MESH_ATTRIBUTE_NORMAL))
 		lrg_mesh_data_compute_normals (mesh, lrg_mesh_data_get_smooth (mesh) ? 180.0f : 0.0f);
+	if (linear != NULL)
+	{
+		bake_shear (mesh, n_targets, linear);
+		if (!lrg_mesh_data_validate (mesh, &local))
+		{
+			g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID,
+			             "The mesh '%s' is not sound where it is placed: %s", m->name, local->message);
+			return FALSE;
+		}
+	}
 
 	parts = lrg_mesh_data_split_chunks (mesh, b->self->max_vertices > 0 ? b->self->max_vertices
 	                                                                   : G_MAXUINT32);
@@ -1914,6 +2033,109 @@ write_mesh (Build        *b,
 	return TRUE;
 }
 
+/* Splits a placement; FALSE when that does not give it back (a shear). */
+static gboolean
+split_placement (const gfloat *matrix,
+                 gfloat       *location,
+                 gfloat       *rotation,
+                 gfloat       *scale)
+{
+	gfloat back[16];
+	gfloat largest = 0.0f;
+	guint  k;
+
+	if (!lrg_math3d_decompose_quat (matrix, location, rotation, scale))
+		return FALSE;
+	lrg_math3d_compose_quat (location, rotation, scale, back);
+	for (k = 0; k < 16; k++)
+		largest = MAX (largest, fabsf (matrix[k]));
+	for (k = 0; k < 16; k++)
+		if (!(fabsf (back[k] - matrix[k]) <= 1e-5f * largest))
+			return FALSE;
+	return TRUE;
+}
+
+/*
+ * write_meshes:
+ * The meshes, by their number, then one more for every sheared instance:
+ * glTF allows only matrices that are a translation, rotation and scale.  A
+ * mesh all of whose instances are sheared is written as the first of them.
+ */
+static gboolean
+write_meshes (Build   *b,
+              GError **error)
+{
+	GPtrArray *instances = b->self->instances;
+	guint      i;
+	guint      k;
+
+	b->instance_meshes = g_new0 (guint, instances->len + 1);
+	b->sheared = g_new0 (guint8, instances->len + 1);
+	for (k = 0; k < instances->len; k++)
+	{
+		const WriterInstance *instance = g_ptr_array_index (instances, k);
+		const WriterMesh     *m = g_ptr_array_index (b->self->meshes, instance->mesh);
+		gfloat                location[3];
+		gfloat                rotation[4];
+		gfloat                scale[3];
+
+		b->instance_meshes[k] = instance->mesh;
+		/* the skeleton places a skinned mesh */
+		if (!instance->placed || m->skeleton >= 0)
+			continue;
+		for (i = 0; i < 16; i++)
+			number (b, instance->matrix[i]);
+		b->sheared[k] = !b->not_finite && !split_placement (instance->matrix, location, rotation, scale);
+	}
+	if (b->not_finite)
+		return TRUE;      /* the caller makes that an error */
+	for (i = 0; i < b->self->meshes->len; i++)
+	{
+		const WriterInstance *first = NULL;
+		gfloat                linear[16];
+
+		for (k = 0; k < instances->len; k++)
+		{
+			const WriterInstance *instance = g_ptr_array_index (instances, k);
+
+			if (instance->mesh != i)
+				continue;
+			if (!b->sheared[k])
+			{
+				first = NULL;
+				break;
+			}
+			if (first == NULL)
+				first = instance;
+		}
+		if (first != NULL)
+		{
+			memcpy (linear, first->matrix, sizeof linear);
+			linear[12] = linear[13] = linear[14] = 0.0f;
+		}
+		if (!write_mesh (b, g_ptr_array_index (b->self->meshes, i), first != NULL ? linear : NULL, error))
+			return FALSE;
+		for (k = 0; k < instances->len; k++)
+			if (b->sheared[k] && ((const WriterInstance *) g_ptr_array_index (instances, k))->mesh == i &&
+			    g_ptr_array_index (instances, k) != (gconstpointer) first)
+				b->instance_meshes[k] = G_MAXUINT;
+	}
+	for (k = 0; k < instances->len; k++)
+	{
+		const WriterInstance *instance = g_ptr_array_index (instances, k);
+		gfloat                linear[16];
+
+		if (b->instance_meshes[k] != G_MAXUINT)
+			continue;
+		b->instance_meshes[k] = json_array_get_length (b->meshes);
+		memcpy (linear, instance->matrix, sizeof linear);
+		linear[12] = linear[13] = linear[14] = 0.0f;
+		if (!write_mesh (b, g_ptr_array_index (b->self->meshes, instance->mesh), linear, error))
+			return FALSE;
+	}
+	return TRUE;
+}
+
 static void
 write_instances (Build *b)
 {
@@ -1927,42 +2149,24 @@ write_instances (Build *b)
 		JsonObject     *node = json_object_new ();
 
 		set_name (node, instance->name);
-		json_object_set_int_member (node, "mesh", instance->mesh);
+		json_object_set_int_member (node, "mesh", b->instance_meshes[i]);
 		if (m->skeleton >= 0)
 			json_object_set_int_member (node, "skin", m->skeleton);
-		if (instance->placed && m->skeleton < 0)
+		if (b->sheared[i])
+			set_floats (b, node, "translation", instance->matrix + 12, 3);
+		else if (instance->placed && m->skeleton < 0)
 		{
-			gfloat   location[3];
-			gfloat   rotation[4];
-			gfloat   scale[3];
-			gfloat   back[16];
-			gboolean exact = FALSE;
-			guint    k;
+			gfloat location[3];
+			gfloat rotation[4];
+			gfloat scale[3];
+			gfloat unit[4];
 
-			/* parts can be animated, a matrix cannot; but a shear needs one */
-			if (lrg_math3d_decompose_quat (instance->matrix, location, rotation, scale))
-			{
-				gfloat largest = 0.0f;
-
-				lrg_math3d_compose_quat (location, rotation, scale, back);
-				for (k = 0; k < 16; k++)
-					largest = MAX (largest, fabsf (instance->matrix[k]));
-				exact = TRUE;
-				for (k = 0; k < 16; k++)
-					if (!(fabsf (back[k] - instance->matrix[k]) <= 1e-5f * largest))
-						exact = FALSE;
-			}
-			if (exact)
-			{
-				gfloat unit[4];
-
-				lrg_math3d_quat_normalize (rotation, unit);
-				set_floats (b, node, "translation", location, 3);
-				set_floats (b, node, "rotation", unit, 4);
-				set_floats (b, node, "scale", scale, 3);
-			}
-			else
-				set_floats (b, node, "matrix", instance->matrix, 16);
+			/* parts can be animated, a matrix cannot */
+			split_placement (instance->matrix, location, rotation, scale);
+			lrg_math3d_quat_normalize (rotation, unit);
+			set_floats (b, node, "translation", location, 3);
+			set_floats (b, node, "rotation", unit, 4);
+			set_floats (b, node, "scale", scale, 3);
 		}
 		b->instance_nodes[i] = json_array_get_length (b->nodes);
 		json_array_add_int_element (b->roots, b->instance_nodes[i]);
@@ -2239,9 +2443,8 @@ find_track_node (Build       *b,
 	{
 		WriterInstance *instance = g_ptr_array_index (b->self->instances, i);
 
-		/* a node with a matrix may not be animated */
-		if (g_strcmp0 (instance->name, name) == 0 &&
-		    !json_object_has_member (json_array_get_object_element (b->nodes, b->instance_nodes[i]), "matrix"))
+		/* a track replaces the whole placement, but a shear is in the mesh */
+		if (g_strcmp0 (instance->name, name) == 0 && !b->sheared[i])
 			return (gint) b->instance_nodes[i];
 	}
 	return -1;
@@ -2276,6 +2479,7 @@ write_clip (Build      *b,
 	JsonArray            *samplers = json_array_new ();
 	JsonArray            *channels = json_array_new ();
 	g_autoptr(GHashTable) seen = g_hash_table_new (g_direct_hash, g_direct_equal);
+	g_autoptr(GHashTable) seen_weights = g_hash_table_new (g_direct_hash, g_direct_equal);
 	gfloat                hold = lrg_animation_clip_get_duration (clip);
 	guint                 i;
 
@@ -2305,7 +2509,8 @@ write_clip (Build      *b,
 
 		node = find_morph_node (b, lrg_animation_clip_get_weights_channel_target (clip, i), width);
 		if (node < 0 || !lrg_animation_clip_get_weights_channel_keys (clip, i, &interpolation, &n_keys,
-		                                                              &times, &values))
+		                                                              &times, &values) ||
+		    !g_hash_table_add (seen_weights, GINT_TO_POINTER (node + 1)))
 		{
 			b->self->n_skipped++;
 			continue;
@@ -2351,6 +2556,10 @@ build_clear (Build *b)
 	g_ptr_array_unref (b->bone_nodes);
 	g_ptr_array_unref (b->bone_ranks);
 	g_free (b->instance_nodes);
+	g_free (b->instance_meshes);
+	g_free (b->sheared);
+	g_free (b->bin_name);
+	g_free (b->bin_checksum);
 }
 
 static void
@@ -2393,9 +2602,10 @@ build_content (Build   *b,
 	for (i = 0; i < self->skeletons->len; i++)
 		if (!write_skeleton (b, i, error))
 			return FALSE;
-	for (i = 0; i < self->meshes->len; i++)
-		if (!write_mesh (b, g_ptr_array_index (self->meshes, i), error))
-			return FALSE;
+	if (!write_meshes (b, error))
+		return FALSE;
+	if (b->not_finite)
+		return TRUE;      /* check_data() has the message */
 	write_instances (b);
 	for (i = 0; i < self->clips->len; i++)
 		write_clip (b, g_ptr_array_index (self->clips, i));
@@ -2411,14 +2621,31 @@ set_array (JsonObject  *root,
 		json_object_set_array_member (root, member, json_array_ref (array));
 }
 
+/* Names a file next to a .gltf, and notes that the writer made it. */
+static void
+set_uri (JsonObject  *object,
+         const gchar *name,
+         const gchar *checksum)
+{
+	g_autofree gchar *uri = g_uri_escape_string (name, NULL, FALSE);
+
+	json_object_set_string_member (object, "uri", uri);
+	if (checksum != NULL)
+	{
+		JsonObject *extras = json_object_new ();
+
+		json_object_set_string_member (extras, CHECKSUM_MEMBER, checksum);
+		json_object_set_object_member (object, "extras", extras);
+	}
+}
+
 /*
  * build_json:
- * The document.  @stem is the escaped name of the files next to a .gltf,
- * %NULL for a GLB (whose images are buffer views already added to @views).
+ * The document.  @image_views are the buffer views of a GLB's images, %NULL
+ * for a .gltf, whose buffer and images have names.
  */
 static gchar *
 build_json (Build       *b,
-            const gchar *stem,
             const guint *image_views,
             gsize       *out_length)
 {
@@ -2469,18 +2696,13 @@ build_json (Build       *b,
 			JsonObject *image = json_object_new ();
 			JsonObject *texture = json_object_new ();
 
-			if (stem == NULL)
+			if (image_views != NULL)
 			{
 				json_object_set_int_member (image, "bufferView", image_views[i]);
 				json_object_set_string_member (image, "mimeType", out->mime);
 			}
 			else
-			{
-				g_autofree gchar *uri = g_strdup_printf ("%s_%u.%s", stem, i,
-				                                         strcmp (out->mime, "image/png") == 0 ? "png" : "jpg");
-
-				json_object_set_string_member (image, "uri", uri);
-			}
+				set_uri (image, out->name, out->checksum);
 			json_array_add_object_element (images, image);
 			json_object_set_int_member (texture, "sampler", 0);
 			json_object_set_int_member (texture, "source", i);
@@ -2503,12 +2725,8 @@ build_json (Build       *b,
 	{
 		JsonObject *buffer = json_object_new ();
 
-		if (stem != NULL)
-		{
-			g_autofree gchar *uri = g_strdup_printf ("%s.bin", stem);
-
-			json_object_set_string_member (buffer, "uri", uri);
-		}
+		if (b->bin_name != NULL)
+			set_uri (buffer, b->bin_name, b->bin_checksum);
 		json_object_set_int_member (buffer, "byteLength", b->bin->len);
 		array = json_array_new ();
 		json_array_add_object_element (array, buffer);
@@ -2516,7 +2734,7 @@ build_json (Build       *b,
 	}
 
 	json_generator_set_root (generator, node);
-	json_generator_set_pretty (generator, stem != NULL);
+	json_generator_set_pretty (generator, image_views == NULL);
 	return json_generator_to_data (generator, out_length);
 }
 
@@ -2576,7 +2794,7 @@ lrg_gltf_writer_to_glb (LrgGltfWriter  *self,
 	if (!check_data (&b, error))
 		goto done;
 
-	json = build_json (&b, NULL, image_views, &length);
+	json = build_json (&b, image_views, &length);
 	padded = (length + 3) & ~(gsize) 3;
 	if ((guint64) padded + b.bin->len + 28 > MAX_BINARY)
 	{
@@ -2603,16 +2821,64 @@ done:
 	return out != NULL ? g_byte_array_free_to_bytes (out) : NULL;
 }
 
+/* Reads which files the .gltf at @path was saved with: the ones that may be
+ * written again.  Silent when there is none, or it is no .gltf. */
+static void
+read_own_files (LrgExportFiles *files,
+                const gchar    *path)
+{
+	static const gchar *const members[2] = { "buffers", "images" };
+	g_autoptr(JsonParser)     parser = json_parser_new ();
+	JsonNode                 *root;
+	guint                     i;
+	guint                     k;
+
+	if (!g_file_test (path, G_FILE_TEST_IS_REGULAR) || !json_parser_load_from_file (parser, path, NULL))
+		return;
+	root = json_parser_get_root (parser);
+	if (root == NULL || !JSON_NODE_HOLDS_OBJECT (root))
+		return;
+	for (i = 0; i < G_N_ELEMENTS (members); i++)
+	{
+		JsonNode  *node = json_object_get_member (json_node_get_object (root), members[i]);
+		JsonArray *array;
+
+		if (node == NULL || !JSON_NODE_HOLDS_ARRAY (node))
+			continue;
+		array = json_node_get_array (node);
+		for (k = 0; k < json_array_get_length (array); k++)
+		{
+			JsonNode         *item = json_array_get_element (array, k);
+			JsonNode         *uri;
+			JsonNode         *extras;
+			JsonNode         *checksum;
+			g_autofree gchar *name = NULL;
+
+			if (!JSON_NODE_HOLDS_OBJECT (item))
+				continue;
+			uri = json_object_get_member (json_node_get_object (item), "uri");
+			extras = json_object_get_member (json_node_get_object (item), "extras");
+			checksum = extras != NULL && JSON_NODE_HOLDS_OBJECT (extras)
+			           ? json_object_get_member (json_node_get_object (extras), CHECKSUM_MEMBER) : NULL;
+			if (uri == NULL || checksum == NULL || json_node_get_value_type (uri) != G_TYPE_STRING ||
+			    json_node_get_value_type (checksum) != G_TYPE_STRING)
+				continue;
+			name = g_uri_unescape_string (json_node_get_string (uri), NULL);
+			if (name != NULL)
+				_lrg_export_files_add_own (files, name, json_node_get_string (checksum));
+		}
+	}
+}
+
 static gboolean
 save_separate (LrgGltfWriter  *self,
                const gchar    *path,
                GError        **error)
 {
 	Build             b;
-	g_autofree gchar *stem = g_strndup (path, strlen (path) - strlen (".gltf"));
+	g_autoptr(LrgExportFiles) files = _lrg_export_files_new (path);
 	g_autofree gchar *file_name = g_path_get_basename (path);
-	g_autofree gchar *base = g_strndup (file_name, strlen (file_name) - strlen (".gltf"));
-	g_autofree gchar *escaped = g_uri_escape_string (base, NULL, FALSE);
+	g_autofree gchar *stem = g_strndup (file_name, strlen (file_name) - strlen (".gltf"));
 	g_autofree gchar *json = NULL;
 	gsize             length = 0;
 	gboolean          ok = FALSE;
@@ -2621,25 +2887,38 @@ save_separate (LrgGltfWriter  *self,
 	build_init (&b, self);
 	if (!build_content (&b, error) || !check_data (&b, error))
 		goto done;
+	read_own_files (files, path);
+	/* textures that lie there already are used where they are */
+	for (i = 0; i < b.images->len; i++)
+	{
+		OutImage         *image = g_ptr_array_index (b.images, i);
+		g_autofree gchar *name = image->path != NULL ? _lrg_export_files_add_source (files, image->path) : NULL;
+
+		if (image->verbatim)
+			image->name = (gchar *) g_steal_pointer (&name);
+	}
 	if (b.bin->len > 0)
 	{
-		g_autofree gchar *file = g_strdup_printf ("%s.bin", stem);
-
-		if (!g_file_set_contents (file, (const gchar *) b.bin->data, (gssize) b.bin->len, error))
+		b.bin_name = _lrg_export_files_place (files, stem, ".bin", b.bin->data, b.bin->len,
+		                                      &b.bin_checksum, error);
+		if (b.bin_name == NULL)
 			goto done;
 	}
 	for (i = 0; i < b.images->len; i++)
 	{
 		OutImage         *image = g_ptr_array_index (b.images, i);
-		g_autofree gchar *file = g_strdup_printf ("%s_%u.%s", stem, i,
-		                                          strcmp (image->mime, "image/png") == 0 ? "png" : "jpg");
+		g_autofree gchar *numbered = g_strdup_printf ("%s_%u", stem, i);
 		gsize             size = 0;
 		gconstpointer     data = g_bytes_get_data (image->data, &size);
 
-		if (!g_file_set_contents (file, (const gchar *) data, (gssize) size, error))
+		if (image->name == NULL)
+			image->name = _lrg_export_files_place (files, numbered,
+			                                       strcmp (image->mime, "image/png") == 0 ? ".png" : ".jpg",
+			                                       data, size, &image->checksum, error);
+		if (image->name == NULL)
 			goto done;
 	}
-	json = build_json (&b, escaped, NULL, &length);
+	json = build_json (&b, NULL, &length);
 	ok = g_file_set_contents (path, json, (gssize) length, error);
 done:
 	build_clear (&b);
@@ -2707,6 +2986,7 @@ lrg_mesh_data_new_from_gltf_geometry (LrgGltfGeometry  *geometry,
 {
 	g_autoptr(LrgMeshData) mesh = NULL;
 	guint                  n_primitives;
+	guint                  n_materials;
 	guint                  p;
 
 	g_return_val_if_fail (LRG_IS_GLTF_GEOMETRY (geometry), NULL);
@@ -2714,6 +2994,7 @@ lrg_mesh_data_new_from_gltf_geometry (LrgGltfGeometry  *geometry,
 
 	mesh = lrg_mesh_data_new ();
 	n_primitives = lrg_gltf_geometry_get_primitive_count (geometry);
+	n_materials = lrg_gltf_geometry_get_material_count (geometry);
 	for (p = 0; p < n_primitives; p++)
 	{
 		g_autoptr(LrgMeshData) part = NULL;
@@ -2744,8 +3025,9 @@ lrg_mesh_data_new_from_gltf_geometry (LrgGltfGeometry  *geometry,
 				linear[i] = colors[i] / 255.0f;
 			lrg_mesh_data_set_colors (part, linear, (gsize) n * 4);
 		}
+		/* without a material: a slot of its own, not the first material's */
 		if (material < 0 || material > G_MAXUINT16)
-			material = 0;
+			material = (gint) MIN (n_materials, G_MAXUINT16);
 		lrg_mesh_data_begin_submesh (mesh, lrg_gltf_geometry_get_primitive_node_name (geometry, p),
 		                             (guint) material);
 		lrg_mesh_data_append (mesh, part, NULL);
@@ -2756,7 +3038,7 @@ lrg_mesh_data_new_from_gltf_geometry (LrgGltfGeometry  *geometry,
 		                     "The glTF file has no triangles");
 		return NULL;
 	}
-	for (p = 0; p < lrg_gltf_geometry_get_material_count (geometry) && p <= G_MAXUINT16; p++)
+	for (p = 0; p < n_materials && p <= G_MAXUINT16; p++)
 		lrg_mesh_data_set_material_slot_name (mesh, p, lrg_gltf_geometry_get_material_name (geometry, p));
 	return g_steal_pointer (&mesh);
 }

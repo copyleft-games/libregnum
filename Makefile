@@ -1675,6 +1675,7 @@ SOURCES := \
 	src/landscape/lrg-landscape-rays.c \
 	src/landscape/lrg-landscape-parts.c \
 	src/modelling/lrg-mesh-multires.c \
+	src/scene/lrg-export-files.c \
 	src/scene/lrg-gltf-writer.c \
 	src/scene/lrg-obj-writer.c \
 	src/scene/lrg-texel-map.c \
@@ -1926,6 +1927,7 @@ SOURCES := \
 	src/atlas/lrg-nine-slice.c \
 	src/atlas/lrg-atlas-packer.c \
 	src/atlas/lrg-sprite-sheet-builder.c \
+	src/atlas/lrg-sheet-file.c \
 	src/atlas/lrg-sprite-baker.c \
 	src/atlas/lrg-sprite-baker-source.c \
 	src/atlas/lrg-sprite-baker-pixels.c \
@@ -3381,9 +3383,9 @@ else
 	$(call print_warning,"Examples disabled (BUILD_EXAMPLES=0)")
 endif
 
-# Builds the examples and runs the ones that render without a display at a
-# small size into temp dirs, checking what they write (tests/test-examples-
-# smoke.sh; DISPLAY and WAYLAND_DISPLAY are unset for every run).
+# Builds the examples and runs most of them at a small size into temp dirs,
+# checking what they write (tests/test-examples-smoke.sh; DISPLAY and
+# WAYLAND_DISPLAY are unset, windows open on a private X server).
 .PHONY: test-examples
 test-examples: examples
 	$(call print_status,"Running example smoke tests...")

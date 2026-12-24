@@ -60,4 +60,6 @@ A track is a list of keys, =[seconds, values ...]=, or the values alone when the
 | =roll= | of a foot, degrees: over the ball when positive, over the heel when negative |
 | =weight= | 0 leaves the limb to the bone tracks |
 
-=mirror= writes the tracks of names that end in =.L= for =.R=, later by that part of the clip, where the file has none.
+=mirror= writes the tracks of names that end in =.L= for =.R=, later by that part of the clip, where the file has none. A bone a limb moves =with= becomes that of the other side too.
+
+A file is refused when its clips have more than 4194304 samples of a bone together (length times =rate= times the bones of the rig): that is ten minutes of sixty bones at 100 samples a second.

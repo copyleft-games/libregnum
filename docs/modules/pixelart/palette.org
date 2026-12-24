@@ -35,7 +35,7 @@ Extraction (=LrgPaletteExtraction=) is =LRG_PALETTE_EXTRACTION_MEDIAN_CUT= or =L
 | =LRG_PALETTE_FORMAT_JASC= (Paint Shop Pro) | =.pal= | any | no | a fourth number |
 | =LRG_PALETTE_FORMAT_RIFF= (Microsoft) | =.pal=, read by content | 65535 | no | no |
 | =LRG_PALETTE_FORMAT_HEX= | =.hex= | any | no | =RRGGBBAA= |
-| =LRG_PALETTE_FORMAT_ACT= (Adobe) | =.act= | 256 | no | the transparent index only |
+| =LRG_PALETTE_FORMAT_ACT= (Adobe) | =.act= | 1 to 256 | no | the transparent index only |
 
 Malformed files fail with =LRG_PALETTE_ERROR= (=lrg_palette_error_quark()=).
 

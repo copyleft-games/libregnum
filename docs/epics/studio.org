@@ -98,7 +98,7 @@ State of the branch =epic/studio= on 2026-12-23, after all tracks of both stages
 | generate   | Prompt to sprite through =ai-glib=            | partial   | Works in an =AI=1= build against a loopback server, off in the default build; no real provider was tried                       |
 | tools      | =lrgeditorctl= / MCP verbs                    | partial   | None for scatter or tile generation                                                                                            |
 | tools      | Editor UI                                     | partial   | A drawing tab, a Render and a Sculpt panel; no UI for shapes, grooming, procedural textures, sprite baking or generation       |
-| duck       | The acceptance example                        | delivered | No mesher, feather, noise or renderer code; 364 lines of C and 23 data files                                                   |
+| duck       | The acceptance example                        | delivered | No mesher, feather, noise or renderer code; 268 lines of C and 30 data files                                                   |
 
 ** Second stage
 | Track    | Promised                                       | State     | Checked with                                    | Note                                                                                                                                                                        |

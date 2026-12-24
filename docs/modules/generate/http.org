@@ -69,6 +69,7 @@ auth:
   env: MY_3D_KEY                     # or  file: ~/.config/my-3d-key
   header: Authorization              # the default
   prefix: "Bearer "                  # the default for Authorization
+  allow-http: false                  # true: send it unencrypted to another machine
 headers: {X-Client: my-game}
 download-hosts: [files.example.org]  # results may also be here
 limits:
@@ -136,7 +137,7 @@ A text in =body= that is one variable and nothing else becomes a value of its ty
 :CUSTOM_ID: safety
 :END:
 - *Where requests go.* Only http and https, only to =endpoint=. Redirects are followed for downloads and polls when they stay on the same scheme, host and port; any other redirect ends the generation. A result elsewhere is fetched only from a host in =download-hosts=, without the key and without =headers=.
-- *Keys.* A key comes from an environment variable or a file that holds nothing else (relative to the description), and is read again for every generation. A key written into the description is refused, as is a header that looks like one under =headers=. It is sent in one header to the endpoint, never logged, and cut out of every message the server sends before it can reach an error or a record. Sending one over plain http to another machine works but logs a warning.
+- *Keys.* A key comes from an environment variable or a file that holds nothing else (relative to the description), and is read again for every generation. A key written into the description is refused, as is a header that looks like one under =headers=. It is sent in one header to the endpoint, never logged, and cut out of every message the server sends before it can reach an error or a record. A description that would send one over plain http to another machine is refused, unless =auth= has =allow-http: true=: for a server in a network you trust.
 - *Sizes and times.* Answers are read up to =max-bytes= (JSON: 4 MiB more than the file it may hold), and the whole job ends at =deadline= even when the server keeps sending a byte now and then.
 - *Contents.* The file goes through [[file:index.org::#validation][validation]] whatever type the server claims. Ids are escaped before they become part of an address; names from the server are never used for files.
 

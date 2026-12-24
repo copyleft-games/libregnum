@@ -21,6 +21,9 @@
 #include "lrg-editor-pixel-editor.h"
 #include "../lrg-editor-app-private.h"
 #include "../lrg-editor-console-panel.h"
+#include "../../../atlas/lrg-sheet-file-private.h"
+#include "../../../atlas/lrg-sprite-sheet.h"
+#include "../../../atlas/lrg-sprite-animation.h"
 #include "../../../ui/lrg-color-picker.h"
 #include "../../../ui/lrg-custom-widget.h"
 #include "../../../ui/lrg-dialog.h"
@@ -129,6 +132,8 @@ struct _LrgEditorPixelEditor
 	LrgWidget              *layers;
 	LrgTextInput           *layer_name;
 	LrgSlider              *layer_opacity;
+	guint                   opacity_serial;    /* of the document after a change by this drag, 0 for none */
+	guint                   opacity_layer;
 	LrgWidget              *strip;
 	LrgWidget              *preview;
 	LrgWidget              *play_chip;
@@ -1166,7 +1171,12 @@ painter_step (LrgEditorPixelEditor *self,
 		ok = lrg_pixel_painter_flip_selection (painter, command == COMMAND_FLIP_X);
 	lrg_editor_pixel_document_end (self->document, ok);
 	if (!ok)
-		notify (self, EDITOR_NOTIFY_WARNING, "The layer is locked");
+	{
+		LrgImageLayer *layer = lrg_image_document_get_active_layer (layers_of (self));
+
+		notify (self, EDITOR_NOTIFY_WARNING, layer != NULL && lrg_image_layer_get_locked (layer)
+			? "The layer is locked" : "There is nothing to change here");
+	}
 }
 
 static void
@@ -1224,24 +1234,43 @@ change_palette (LrgEditorPixelEditor *self,
 	lrg_editor_pixel_document_end (self->document, TRUE);
 }
 
+/* Whether the sheet @path can be written: it is not there, or it is one of
+ * ours, which its image shows.  The image's own name is chosen by the export. */
+static gboolean
+is_sheet_target (const gchar *path)
+{
+	g_autoptr(LrgSpriteSheet)  sheet = NULL;
+	g_autofree gchar          *dir = g_path_get_dirname (path);
+	g_autofree gchar          *image = NULL;
+
+	if (!g_file_test (path, G_FILE_TEST_EXISTS))
+		return TRUE;
+	sheet = lrg_sprite_sheet_new_from_rsprite_file (path, NULL);
+	if (sheet == NULL || lrg_sprite_sheet_get_texture_path (sheet) == NULL)
+		return FALSE;
+	image = g_canonicalize_filename (lrg_sprite_sheet_get_texture_path (sheet), dir);
+	return _lrg_sheet_is_generated (image);
+}
+
 /* The sprite sheet beside the picture: hero.aseprite to hero.rsprite, or
- * hero-sheet.rsprite when hero.png is the picture itself. */
+ * hero-sheet.rsprite when that one is a sheet of somebody else.  A sheet from
+ * before is replaced. */
 static void
 export_sheet (LrgEditorPixelEditor *self)
 {
 	const gchar       *path = lrg_editor_pixel_document_get_path (self->document);
 	const gchar       *dot = strrchr (path, '.');
 	g_autofree gchar  *stem = g_strndup (path, (gsize) (dot - path));
-	g_autofree gchar  *png = g_strconcat (stem, ".png", NULL);
-	g_autofree gchar  *output = NULL;
+	g_autofree gchar  *output = g_strconcat (stem, ".rsprite", NULL);
 	g_autoptr(GError)  error = NULL;
 	g_autofree gchar  *text = NULL;
+	guint              i;
 
-	/* never over a picture somebody else made */
-	if (g_file_test (png, G_FILE_TEST_EXISTS))
-		output = g_strconcat (stem, "-sheet.rsprite", NULL);
-	else
-		output = g_strconcat (stem, ".rsprite", NULL);
+	for (i = 1; !is_sheet_target (output); i++)
+	{
+		g_free (output);
+		output = i == 1 ? g_strconcat (stem, "-sheet.rsprite", NULL) : g_strdup_printf ("%s-sheet-%u.rsprite", stem, i);
+	}
 	if (!lrg_editor_pixel_document_export (self->document, output, 1, &error))
 	{
 		notify (self, EDITOR_NOTIFY_ERROR, error->message);
@@ -1522,13 +1551,14 @@ on_layer_opacity (LrgSlider *slider,
 	LrgEditorPixelEditor *self = LRG_EDITOR_PIXEL_EDITOR (user_data);
 	LrgImageLayer        *layer = lrg_image_document_get_active_layer (layers_of (self));
 	gfloat                value = (gfloat) lrg_slider_get_value (slider);
-	const gchar          *last = lrg_editor_pixel_document_get_undo_label (self->document, FALSE);
+	guint                 index = lrg_image_document_get_active_index (layers_of (self));
 
 	if (self->syncing || layer == NULL || fabsf (value - lrg_image_layer_get_opacity (layer)) < 0.001f)
 		return;
 	/* a drag of the slider is one step: the step before the first change
-	 * stays, later ones replace it */
-	if (g_strcmp0 (last, "Layer Opacity") == 0)
+	 * stays, later ones replace it; not one of another layer or drag */
+	if (self->opacity_serial != 0 && self->opacity_serial == lrg_editor_pixel_document_get_serial (self->document) &&
+	    self->opacity_layer == index)
 		lrg_editor_pixel_document_undo (self->document);
 	layer = lrg_image_document_get_active_layer (layers_of (self));
 	if (layer == NULL || !lrg_editor_pixel_document_begin (self->document, "Layer Opacity", TRUE, NULL))
@@ -1536,6 +1566,11 @@ on_layer_opacity (LrgSlider *slider,
 	lrg_image_layer_set_opacity (layer, value);
 	lrg_image_document_mark_dirty (layers_of (self));
 	lrg_editor_pixel_document_end (self->document, TRUE);
+	if (lrg_widget_get_state_flags (LRG_WIDGET (slider)) & LRG_WIDGET_STATE_PRESSED)
+	{
+		self->opacity_serial = lrg_editor_pixel_document_get_serial (self->document);
+		self->opacity_layer = index;
+	}
 }
 
 static void
@@ -1632,6 +1667,8 @@ really_close (LrgEditorPixelEditor *self)
 	if (self->closing || self->app == NULL)
 		return;
 	self->closing = TRUE;
+	/* saved, or thrown away on purpose */
+	editor_app_drop_autosave (self->app, lrg_editor_pixel_document_get_path (self->document));
 	g_ptr_array_remove (editors (self->app), self);
 	lrg_editor_pixel_document_close (self->app->editor, self->document);
 	if (panel != NULL)
@@ -1833,6 +1870,9 @@ lrg_editor_pixel_editor_step (LrgWidget *widget,
 	LrgWidgetClass       *parent = LRG_WIDGET_CLASS (lrg_editor_pixel_editor_parent_class);
 	gboolean              busy = parent->step != NULL && parent->step (widget, delta_time);
 
+	/* let go: the next drag is another step */
+	if (!(lrg_widget_get_state_flags (LRG_WIDGET (self->layer_opacity)) & LRG_WIDGET_STATE_PRESSED))
+		self->opacity_serial = 0;
 	/* IPC may have changed anything */
 	sync_widgets (self);
 	if (self->thumbs_serial != lrg_editor_pixel_document_get_serial (self->document) || self->thumb_width == 0)
