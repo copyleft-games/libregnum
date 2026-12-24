@@ -43,6 +43,8 @@
 #define TOP_SHOVE   (100.0f)       /* m/s: a thing that was further away has jumped */
 #define LONGEST     (0.05f)        /* s in one step */
 #define IDLE        (60)           /* advances of the flow without one here */
+#define MAX_MOUTHS  (8)            /* jets of thick liquid that hold on to it */
+#define NOZZLE      (1.5f)         /* cells it goes through before the mouth */
 #define KEEP_SPEED  (4)            /* advances until the card's news has what was thrown in */
 
 typedef struct
@@ -145,6 +147,8 @@ struct _LrgLiquidParticles
 	gint            reach[6];      /* the cells they are in */
 	GArray         *jets;
 	GRand          *rand;
+	gfloat          mouths[MAX_MOUTHS][8];  /* point and radius, velocity and one over the speed */
+	guint           n_mouths;
 
 	guint           max;
 	guint           slots;         /* used so far */
@@ -182,7 +186,8 @@ struct _LrgLiquidParticles
 	gboolean        warm;          /* somebody gave a temperature: else it is the liquid's own */
 	gfloat          temperature;   /* of what is added */
 	gfloat          matter[LIQUID_MIX_MATTERS];
-	gfloat          coldest;       /* that it can get, by all that was said */
+	gfloat          coldest;       /* that it can get, by all that was said, */
+	gfloat          hottest;
 
 	/* thick liquid, once there is some */
 	LiquidViscous  *viscous;
@@ -193,7 +198,7 @@ struct _LrgLiquidParticles
 
 	/* graphics card */
 	LrgGpuCompute  *compute;
-	LrgGpuProgram  *programs[12];
+	LrgGpuProgram  *programs[13];
 	LrgGpuBuffer   *buffers[12];
 	LrgGpuBuffer   *news;
 	GArray         *fresh;
@@ -244,6 +249,7 @@ enum
 	PROGRAM_SPREAD,
 	PROGRAM_THICK,
 	PROGRAM_GATHER,
+	PROGRAM_GATHER_MIX,      /* once liquids part */
 	N_PROGRAMS
 };
 
@@ -725,6 +731,27 @@ scatter_layers (guint    first,
 	}
 }
 
+/* The mouth a point is in, or before: there thick liquid goes as fast as it is
+ * pushed, and holds what hangs from it. */
+static gint
+mouth_at (const LrgLiquidParticles *self,
+          const gfloat             *w)
+{
+	guint k;
+
+	for (k = 0; k < self->n_mouths; k++)
+	{
+		const gfloat *m = self->mouths[k];
+		const gfloat  d[3] = { w[0] - m[0], w[1] - m[1], w[2] - m[2] };
+		const gfloat  s = (d[0] * m[4] + d[1] * m[5] + d[2] * m[6]) * m[7];
+		const gfloat  r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - s * s;
+
+		if (s > -(NOZZLE + 0.6f) * self->dx && s < 0.25f * self->dx && r2 < m[3] * m[3])
+			return (gint) k;
+	}
+	return -1;
+}
+
 /* Only the part of the grid with liquid, now or a step ago, is looked at. */
 #define NODE_LOOP(limit_x, limit_y) \
 	for (z = (gint) first + self->busy[2]; z < (gint) last + self->busy[2]; z++) \
@@ -814,6 +841,19 @@ faces (guint    first,
 						j[a] = s[a + 3] * (u[a] - vs);
 						shove (self, worker, (guint) part, w, j);
 					}
+				}
+			}
+			if (self->n_mouths > 0 && !shut && !hard)
+			{
+				const gfloat w[3] = { self->origin[0] + ((gfloat) x + (a == 0 ? 0.0f : 0.5f)) * self->dx,
+					                  self->origin[1] + ((gfloat) y + (a == 1 ? 0.0f : 0.5f)) * self->dx,
+					                  self->origin[2] + ((gfloat) z + (a == 2 ? 0.0f : 0.5f)) * self->dx };
+				const gint   mouth = mouth_at (self, w);
+
+				if (mouth >= 0)
+				{
+					shut = TRUE;
+					vs = self->mouths[mouth][4 + a];
 				}
 			}
 			if (shut)
@@ -1777,9 +1817,9 @@ step_cpu (LrgLiquidParticles *self,
 		self->viscous = _lrg_liquid_viscous_new (self->n);
 	if (self->mix != NULL)
 		_lrg_liquid_mix_pull (self->mix, self->team, self->busy, self->u, self->blend, dt);
-	if (!job.slip)
-		_lrg_liquid_viscous_prepare (self->viscous, self->team, self->busy, self->u, self->cell, self->blend);
 	_lrg_worker_team_run (self->team, layers, grain, blur, &job);
+	if (!job.slip)
+		_lrg_liquid_viscous_prepare (self->viscous, self->team, self->busy, self->u, self->cell, self->blend, self->spare);
 	_lrg_worker_team_run (self->team, layers, grain, settle, &job);
 	_lrg_worker_team_run (self->team, layers, grain, source, &job);
 	for (i = 0; i < self->iterations && !job.exact; i++)
@@ -1835,16 +1875,34 @@ drop_gpu (LrgLiquidParticles *self)
 	g_queue_clear_full (&self->reports, report_free);
 	g_queue_clear_full (&self->sights, g_object_unref);
 	g_clear_pointer (&self->viscous, _lrg_liquid_viscous_free);
+	g_clear_pointer (&self->mix, _lrg_liquid_mix_free);
 	g_clear_object (&self->look);
 	g_clear_object (&self->seen);
 	g_clear_object (&self->compute);
 }
 
 static gboolean
+make_program (LrgLiquidParticles  *self,
+              guint                program,
+              const gchar         *name,
+              const gchar         *source,
+              const gchar * const *defines,
+              GError             **error)
+{
+	self->programs[program] = lrg_gpu_program_new (self->compute, name, source, defines, error);
+	if (self->programs[program] == NULL)
+		return FALSE;
+	lrg_gpu_program_set_ints (self->programs[program], "n", self->n, 3);
+	lrg_gpu_program_set_floats (self->programs[program], "origin", self->origin, 3);
+	lrg_gpu_program_set_float (self->programs[program], "dx", self->dx);
+	return TRUE;
+}
+
+static gboolean
 make_gpu (LrgLiquidParticles  *self,
           GError             **error)
 {
-	const struct { const gchar *name; const gchar *source; } sources[N_PROGRAMS] = {
+	const struct { const gchar *name; const gchar *source; } sources[PROGRAM_GATHER_MIX] = {
 		{ "liquid emit", emit_glsl }, { "liquid scatter", scatter_glsl }, { "liquid faces", faces_glsl },
 		{ "liquid types", types_glsl }, { "liquid blur", blur_glsl }, { "liquid source", source_glsl },
 		{ "liquid prepare", prepare_glsl }, { "liquid pressure", pressure_glsl }, { "liquid project", project_glsl }, { "liquid spread", spread_glsl },
@@ -1865,15 +1923,9 @@ make_gpu (LrgLiquidParticles  *self,
 		                     "liquid particles need 8 storage buffers");
 		return FALSE;
 	}
-	for (i = 0; i < N_PROGRAMS; i++)
-	{
-		self->programs[i] = lrg_gpu_program_new (self->compute, sources[i].name, sources[i].source, NULL, error);
-		if (self->programs[i] == NULL)
+	for (i = 0; i < PROGRAM_GATHER_MIX; i++)
+		if (!make_program (self, i, sources[i].name, sources[i].source, NULL, error))
 			return FALSE;
-		lrg_gpu_program_set_ints (self->programs[i], "n", self->n, 3);
-		lrg_gpu_program_set_floats (self->programs[i], "origin", self->origin, 3);
-		lrg_gpu_program_set_float (self->programs[i], "dx", self->dx);
-	}
 	for (i = 0; i < N_BUFFERS; i++)
 	{
 		self->buffers[i] = lrg_gpu_buffer_new (self->compute, sizes[i], NULL, error);
@@ -1970,7 +2022,7 @@ solve_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_float (self->programs[PROGRAM_PREPARE], "most", job->most);
 	run_grid (self, PROGRAM_PREPARE, FALSE);
 	lrg_gpu_program_set_int (p, "second", second);
-	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
+	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 && !job->loaded ? 1 : 0);
 	for (i = 0; i < iterations; i++)
 		for (color = 0; color < 2; color++)
 		{
@@ -1993,7 +2045,7 @@ rub_gpu (LrgLiquidParticles *self,
 	_lrg_liquid_viscous_set_quality (self->viscous, self->tolerance, self->offline ? 2000 : 5 * self->iterations);
 	for (k = self->unpressed ? 0 : 1; k < 2; k++)
 	{
-		if (k == 1)
+		if (k == 1 && !job->slip)
 			_lrg_liquid_viscous_solve_gpu (self->viscous, self->buffers[BUFFER_SPARE], job->push);
 		for (i = 0; i < 8; i++)
 			lrg_gpu_buffer_bind (self->buffers[i], i);
@@ -2007,7 +2059,7 @@ rub_gpu (LrgLiquidParticles *self,
 			lrg_gpu_buffer_bind (self->buffers[i], i);
 		project_gpu (self, 1);
 		lrg_gpu_program_set_int (self->programs[PROGRAM_THICK], "keep", 0);
-		lrg_gpu_program_set_int (self->programs[PROGRAM_THICK], "early", k == 0 ? 1 : 0);
+		lrg_gpu_program_set_int (self->programs[PROGRAM_THICK], "early", k == 0 || job->slip ? 1 : 0);
 		lrg_gpu_buffer_bind (_lrg_liquid_viscous_get_hold_gpu (self->viscous), 0);
 		run_grid (self, PROGRAM_THICK, FALSE);
 	}
@@ -2019,11 +2071,14 @@ step_gpu (LrgLiquidParticles *self,
           gfloat              dt)
 {
 	LrgGpuProgram *p;
+	LrgGpuBuffer  *drift = NULL;
+	gfloat         pulls[4] = { self->liquids[0]->surface_tension, 0.0f, 0.0f, 0.0f };
+	guint          gather = PROGRAM_GATHER;
 	Job            job;
 	guint          i;
 
 	set_job (self, &job, dt);
-	if (!job.slip && self->viscous == NULL)
+	if (job.exact && self->viscous == NULL)
 	{
 		g_autoptr(GError) problem = NULL;
 
@@ -2031,11 +2086,27 @@ step_gpu (LrgLiquidParticles *self,
 		if (self->viscous == NULL)
 		{
 			if (!self->told)
-				g_warning ("LrgLiquidParticles: no friction on the graphics card: %s", problem->message);
+				g_warning ("LrgLiquidParticles: no thick liquid on the graphics card: %s", problem->message);
 			self->told = TRUE;
 			job.slip = TRUE;
+			job.exact = FALSE;
 			job.hurry = 1.0f;
 		}
+	}
+	if (self->mix != NULL)
+	{
+		static const gchar * const defines[] = { "DRIFT 1", NULL };
+
+		_lrg_liquid_mix_step_gpu (self->mix, self->buffers[BUFFER_PARTICLES], self->buffers[BUFFER_U], self->buffers[BUFFER_CELL],
+		                          self->buffers[BUFFER_SOLID], self->slots, dt, self->gravity);
+		drift = _lrg_liquid_mix_get_drift_buffer (self->mix);
+		job.loaded = job.loaded && _lrg_liquid_mix_get_load_buffer (self->mix) != NULL;
+		_lrg_liquid_mix_get_tensions (self->mix, pulls);
+		if (drift != NULL && self->programs[PROGRAM_GATHER_MIX] == NULL &&
+		    !make_program (self, PROGRAM_GATHER_MIX, "liquid gather and part", gather_glsl, defines, NULL))
+			drift = NULL;
+		if (drift != NULL)
+			gather = PROGRAM_GATHER_MIX;
 	}
 	if (self->n_parts > 0)
 		lrg_gpu_buffer_write (self->buffers[BUFFER_PARTS], 0, self->parts, sizeof (Part) * self->n_parts);
@@ -2047,39 +2118,60 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_floats (p, "weight", job.weight, 4);
 	lrg_gpu_program_set_floats (p, "thick", job.thick, 4);
 	lrg_gpu_program_set_float (p, "grain", job.grain);
-	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
+	lrg_gpu_program_set_int (p, "loaded", job.loaded ? 1 : 0);
+	lrg_gpu_program_set_float (p, "thick_from", job.thick_from);
+	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 && !job.loaded ? 1 : 0);
 	lrg_gpu_compute_dispatch (self->compute, p, (self->slots + 63) / 64, 1, 1);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
 
 	p = self->programs[PROGRAM_FACES];
 	lrg_gpu_program_set_float (p, "dt", dt);
 	lrg_gpu_program_set_floats (p, "gravity", self->gravity, 3);
-	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
+	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 && !job.loaded ? 1 : 0);
 	lrg_gpu_program_set_float (p, "thick", job.slip ? 0.0f : expf (job.thick[0]));
 	lrg_gpu_program_set_float (p, "grain", job.grain);
 	lrg_gpu_program_set_int (p, "slip", job.slip ? 1 : 0);
+	lrg_gpu_program_set_int (p, "mouths", (gint) self->n_mouths);
+	for (i = 0; i < self->n_mouths; i++)
+	{
+		static const gchar * const names[MAX_MOUTHS] = { "mouth[0].a", "mouth[1].a", "mouth[2].a", "mouth[3].a", "mouth[4].a", "mouth[5].a", "mouth[6].a", "mouth[7].a" };
+		static const gchar * const speeds[MAX_MOUTHS] = { "mouth[0].b", "mouth[1].b", "mouth[2].b", "mouth[3].b", "mouth[4].b", "mouth[5].b", "mouth[6].b", "mouth[7].b" };
+
+		lrg_gpu_program_set_floats (p, names[i], self->mouths[i], 4);
+		lrg_gpu_program_set_floats (p, speeds[i], &self->mouths[i][4], 4);
+	}
 	set_parts (self, p);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_GROUND], 0);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_GONE], 7);
 	run_grid (self, PROGRAM_FACES, FALSE);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_SPARE], 7);
 	run_grid (self, PROGRAM_TYPES, FALSE);
-	if (!job.slip)
-		_lrg_liquid_viscous_prepare_gpu (self->viscous, self->buffers[BUFFER_U], self->buffers[BUFFER_CELL], self->buffers[BUFFER_BLEND]);
-	for (i = 1; i < 8 && !job.slip; i++)
+	if (self->mix != NULL)
+		_lrg_liquid_mix_pull_gpu (self->mix, self->buffers[BUFFER_U], self->buffers[BUFFER_BLEND], dt);
+	for (i = 1; i < 8 && self->mix != NULL; i++)
 		lrg_gpu_buffer_bind (self->buffers[i], i);
 	run_grid (self, PROGRAM_BLUR, FALSE);
+	if (!job.slip)
+		_lrg_liquid_viscous_prepare_gpu (self->viscous, self->buffers[BUFFER_U], self->buffers[BUFFER_CELL], self->buffers[BUFFER_BLEND],
+		                                 self->buffers[BUFFER_SPARE], self->buffers[BUFFER_PRESSURE]);
+	for (i = 1; i < 8 && !job.slip; i++)
+		lrg_gpu_buffer_bind (self->buffers[i], i);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_TYPES], "late", 1);
 	run_grid (self, PROGRAM_TYPES, FALSE);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_TYPES], "late", 0);
 	p = self->programs[PROGRAM_SOURCE];
 	lrg_gpu_program_set_float (p, "dt", dt);
 	lrg_gpu_program_set_float (p, "tension", job.tension);
+	lrg_gpu_program_set_floats (p, "pulls", pulls, 4);
+	lrg_gpu_program_set_int (p, "phases", drift != NULL ? 2 : 1);
+	if (drift != NULL)
+		lrg_gpu_buffer_bind (_lrg_liquid_mix_get_part_buffer (self->mix), 5);
 	lrg_gpu_program_set_int (p, "second", 0);
 	run_grid (self, PROGRAM_SOURCE, FALSE);
 	lrg_gpu_program_set_float (p, "hurry", job.hurry);
-	solve_gpu (self, job.slip ? self->iterations : 0, 0, &job);
-	if (!job.slip)
+	lrg_gpu_buffer_bind (self->buffers[BUFFER_PARTS], 5);
+	solve_gpu (self, job.exact ? 0 : self->iterations, 0, &job);
+	if (job.exact)
 		rub_gpu (self, &job);
 	for (i = 0; i < 3; i++)
 	{
@@ -2091,7 +2183,7 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_SPARE], 7);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_SOURCE], "second", 1);
 	run_grid (self, PROGRAM_SOURCE, FALSE);
-	if (job.slip)
+	if (!job.exact)
 		solve_gpu (self, (self->iterations + 1) / 2, 1, &job);
 	else
 	{
@@ -2105,7 +2197,9 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_SPARE], 6);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_GROUND], 1);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_GONE], 7);
-	p = self->programs[PROGRAM_GATHER];
+	if (drift != NULL)
+		lrg_gpu_buffer_bind (drift, 8);
+	p = self->programs[gather];
 	lrg_gpu_program_set_float (p, "dt", dt);
 	lrg_gpu_program_set_float (p, "keep", job.slip ? expf (-EDDIES * dt) : 1.0f);
 	lrg_gpu_program_set_float (p, "crowd", MIN (8.0f * dt, 0.06f) * job.hurry);
@@ -2575,6 +2669,7 @@ run_jets (LrgLiquidParticles *self,
 {
 	guint i;
 
+	self->n_mouths = 0;
 	for (i = 0; i < self->jets->len; i++)
 	{
 		Jet         *jet = &g_array_index (self->jets, Jet, i);
@@ -2583,6 +2678,7 @@ run_jets (LrgLiquidParticles *self,
 		gfloat       n[3];
 		gfloat       a[3];
 		gfloat       b[3];
+		gfloat       before = 0.0f;
 		guint        k;
 
 		if (speed <= 0.0f)
@@ -2613,6 +2709,19 @@ run_jets (LrgLiquidParticles *self,
 		a[0] = b[1] * n[2] - b[2] * n[1];
 		a[1] = b[2] * n[0] - b[0] * n[2];
 		a[2] = b[0] * n[1] - b[1] * n[0];
+		if (self->thick && self->n_mouths < MAX_MOUTHS)
+		{
+			gfloat *m = self->mouths[self->n_mouths++];
+
+			for (k = 0; k < 3; k++)
+			{
+				m[k] = jet->point[k];
+				m[4 + k] = jet->velocity[k];
+			}
+			m[3] = MAX (jet->radius, 0.6f * self->dx);
+			m[7] = 1.0f / speed;
+			before = NOZZLE * self->dx;
+		}
 		while (jet->owed >= 1.0)
 		{
 			gfloat r = jet->radius * sqrtf ((gfloat) g_rand_double (self->rand));
@@ -2622,7 +2731,7 @@ run_jets (LrgLiquidParticles *self,
 
 			jet->owed -= 1.0;
 			for (k = 0; k < 3; k++)
-				x[k] = jet->point[k] + a[k] * r * cosf (t) + b[k] * r * sinf (t) + n[k] * l;
+				x[k] = jet->point[k] + a[k] * r * cosf (t) + b[k] * r * sinf (t) + n[k] * (l - before);
 			for (k = 0; k < 3; k++)
 				x[k] = CLAMP (x[k], self->origin[k] + 0.02f * self->dx, self->origin[k] + ((gfloat) self->n[k] - 0.02f) * self->dx);
 			if (!add_particle (self, jet->liquid, x, jet->velocity, jet->temperature, jet->matter))
@@ -3214,6 +3323,13 @@ load_all (LrgLiquidParticles *self)
 {
 	guint i;
 
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+	{
+		/* those still under way, too */
+		_lrg_liquid_mix_fill (self->mix);
+		return;
+	}
+
 	for (i = 0; i < self->slots && self->p != NULL; i++)
 		if (self->p[i].a[3] >= 0.0f)
 			_lrg_liquid_mix_put_fresh (self->mix, i, (guint) self->p[i].a[3], self->liquids[(guint) self->p[i].a[3]]->temperature, NULL);
@@ -3318,6 +3434,7 @@ lrg_liquid_particles_set_added (LrgLiquidParticles *self,
 		return;
 	self->temperature = temperature;
 	self->coldest = MIN (self->coldest, temperature);
+	self->hottest = MAX (self->hottest, temperature);
 }
 
 void
@@ -3340,6 +3457,7 @@ lrg_liquid_particles_set_surroundings (LrgLiquidParticles *self,
 		self->coldest = MIN (self->coldest, around.air_temperature);
 	if (around.wall_transfer > 0.0f)
 		self->coldest = MIN (self->coldest, around.wall_temperature);
+	self->hottest = MAX (self->hottest, MAX (air_transfer > 0.0f ? around.air_temperature : 0.0f, wall_transfer > 0.0f ? around.wall_temperature : 0.0f));
 	_lrg_liquid_mix_set_around (self->mix, &around);
 }
 
@@ -3364,9 +3482,11 @@ lrg_liquid_particles_give_heat (LrgLiquidParticles *self,
 {
 	g_return_if_fail (LRG_IS_LIQUID_PARTICLES (self));
 	g_return_if_fail (center != NULL);
-	/* who takes heat may make it as cold as can be */
+	/* who takes heat may make it as cold as can be, who gives it as hot */
 	if (joules < 0.0)
 		self->coldest = MIN (self->coldest, 200.0f);
+	else
+		self->hottest = 1e5f;
 	give (self, center, radius, -1, joules);
 }
 
@@ -3400,7 +3520,7 @@ lrg_liquid_particles_read_loads (LrgLiquidParticles *self,
 		g_autofree Particle *copy = NULL;
 		const Particle      *p = read_slots (self, &copy);
 
-		if (p == NULL || !_lrg_liquid_mix_fetch (self->mix, self->slots))
+		if (p == NULL || !_lrg_liquid_mix_fetch (self->mix, self->buffers[BUFFER_PARTICLES], self->slots))
 			return NULL;
 		if (self->loadout == NULL)
 			self->loadout = g_array_new (FALSE, FALSE, sizeof (gfloat));
@@ -3417,6 +3537,41 @@ lrg_liquid_particles_read_loads (LrgLiquidParticles *self,
 	}
 	*out_n = self->loadout->len;
 	return (const gfloat *) (gpointer) self->loadout->data;
+}
+
+LrgGpuBuffer *
+_lrg_liquid_particles_get_load_buffer (LrgLiquidParticles *self)
+{
+	return self->mix != NULL && self->backend == LRG_AIR_BACKEND_GPU ? _lrg_liquid_mix_get_load_buffer (self->mix) : NULL;
+}
+
+const gfloat *
+_lrg_liquid_particles_read_raw_loads (LrgLiquidParticles *self,
+                                      guint              *out_n)
+{
+	const gfloat *l = lrg_liquid_particles_read_loads (self, out_n);
+	gfloat       *out;
+	guint         i;
+	guint         k = 0;
+
+	if (l == NULL)
+		return NULL;
+	out = (gfloat *) (gpointer) self->loadout->data;
+	for (i = 0; i < self->slots && self->p != NULL; i++)
+		if (self->p[i].a[3] >= 0.0f)
+			out[8 * k++ + 7] = _lrg_liquid_mix_get_warmth (self->mix, i);
+	return out;
+}
+
+gfloat
+_lrg_liquid_particles_get_hottest (LrgLiquidParticles *self)
+{
+	gfloat hot = self->hottest;
+	guint  i;
+
+	for (i = 0; i < self->n_liquids; i++)
+		hot = MAX (hot, self->liquids[i]->temperature);
+	return hot;
 }
 
 gboolean
@@ -3444,7 +3599,7 @@ lrg_liquid_particles_get_totals (LrgLiquidParticles *self,
 				out->volume[(guint) p[i].a[3]] += one;
 		return FALSE;
 	}
-	if (!_lrg_liquid_mix_fetch (self->mix, self->slots))
+	if (!_lrg_liquid_mix_fetch (self->mix, self->buffers[BUFFER_PARTICLES], self->slots))
 		return FALSE;
 	for (i = 0; i < self->slots; i++)
 	{
@@ -3895,8 +4050,9 @@ lrg_liquid_particles_advance (LrgLiquidParticles *self,
 	speed = MAX (self->fastest, self->thrown);
 	drop = sqrtf (self->gravity[0] * self->gravity[0] + self->gravity[1] * self->gravity[1] + self->gravity[2] * self->gravity[2]);
 	speed += drop * dt * (self->backend == LRG_AIR_BACKEND_GPU ? 4.0f : 1.0f);
-	/* thick liquid is smooth, and a step of it dear */
-	courant = self->thick ? 3.0f * COURANT : COURANT;
+	/* thick liquid is smooth, and a step of it dear; but in the middle of its way
+	 * it must still be where velocities reach */
+	courant = self->thick ? 1.6f * COURANT : COURANT;
 	for (i = 0; i < self->jets->len; i++)
 	{
 		const Jet *jet = &g_array_index (self->jets, Jet, i);

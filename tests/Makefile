@@ -186,6 +186,8 @@ TEST_SOURCES := \
 	test-air-tools.c \
 	test-liquid-body.c \
 	test-liquid-laws.c \
+	test-liquid-mix.c \
+	test-liquid-thick.c \
 	test-liquid-flow.c \
 	test-liquid-level.c \
 	test-liquid-particles.c \

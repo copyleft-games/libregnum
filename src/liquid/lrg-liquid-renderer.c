@@ -44,19 +44,53 @@ static const gchar ball_vs[] =
 	"uniform mat4 view;\n"
 	"uniform mat4 projection;\n"
 	"uniform float radius;\n"
-	"uniform vec4 colors[4];\n"
+	"uniform vec4 colors[4];\n"     /* what each liquid takes from light, and whether it is a metal */
+	"uniform vec4 deeps[4];\n"      /* its deep colour, and how it shines when hot */
+	"uniform vec4 melts[4];\n"      /* where it sets, over how much, and the heat of that in kelvin */
+	"uniform vec4 stains[3];\n"     /* the same of what it carries */
+	"uniform vec4 stainDeeps[3];\n"
+	"uniform int loaded;\n"
+	"layout(location = 2) in vec4 share;\n"
+	"layout(location = 3) in vec4 rest;\n"
 	"out vec2 corner;\n"
 	"out vec3 middle;\n"
 	"flat out vec4 loss;\n"
+	"flat out vec4 deep;\n"         /* weighed with how much light is taken; metal */
+	"flat out float hot;\n"
+	"flat out float kindOf;\n"
+	"void mix_in(float much, vec4 a, vec4 d) {\n"
+	"    loss.rgb += much * a.rgb;\n"
+	"    deep.rgb += much * (a.r + a.g + a.b + 0.001) * pow(max(d.rgb, vec3(0.0)), vec3(2.2));\n"
+	"    deep.a += much * (a.r + a.g + a.b + 0.001);\n"
+	"}\n"
 	"void main() {\n"
 	"    int k = gl_VertexID;\n"
 	"    corner = vec2(k == 1 || k == 2 || k == 4 ? 1.0 : -1.0, k == 2 || k == 4 || k == 5 ? 1.0 : -1.0);\n"
 	"    vec4 c = view * vec4(place.xyz, 1.0);\n"
 	"    middle = c.xyz;\n"
 	"    int kind = clamp(int(place.w), 0, 3);\n"
+	"    kindOf = float(kind);\n"
 	/* fast drops with little around them are spray */
 	"    float spray = smoothstep(1.5, 4.0, length(motion.xyz)) * (1.0 - smoothstep(0.3, 0.9, motion.w));\n"
-	"    loss = vec4(colors[kind].rgb, spray);\n"
+	"    loss = vec4(0.0, 0.0, 0.0, spray);\n"
+	"    deep = vec4(0.0);\n"
+	"    hot = 0.0;\n"
+	"    if (loaded == 1) {\n"
+	"        int most = 0;\n"
+	"        for (int i = 0; i < 4; i++) {\n"
+	"            mix_in(share[i], colors[i], deeps[i]);\n"
+	"            if (share[i] > share[most]) most = i;\n"
+	"        }\n"
+	"        for (int i = 0; i < 3; i++) mix_in(rest[i], stains[i], stainDeeps[i]);\n"
+	"        float t = rest.w + 273.15;\n"
+	"        float below = melts[most].x - t;\n"
+	"        if (melts[most].x > 0.0 && below > 0.0)\n"
+	"            t = below >= melts[most].y + melts[most].z ? t + melts[most].z : melts[most].x - below * melts[most].y / (melts[most].y + melts[most].z);\n"
+	"        hot = t * sign(deeps[most].a);\n"
+	"    } else {\n"
+	"        mix_in(1.0, colors[kind], deeps[kind]);\n"
+	"        hot = melts[kind].w;\n"
+	"    }\n"
 	"    gl_Position = projection * vec4(c.xy + corner * radius, c.z, 1.0);\n"
 	"    if (place.w < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\n"
 	"}\n";
@@ -89,6 +123,8 @@ static const gchar amount_fs[] =
 	"uniform vec3 lin;\n"
 	"uniform float radius;\n"
 	"uniform float scale;\n"
+	"uniform vec4 shiny;\n"
+	"flat in float kindOf;\n"
 	"out vec4 finalColor;\n"
 	"float view_dist(float d) {\n"
 	"    float z = d * 2.0 - 1.0;\n"
@@ -99,7 +135,7 @@ static const gchar amount_fs[] =
 	"    if (r2 > 1.0) discard;\n"
 	"    if (view_dist(texture(sceneDepth, gl_FragCoord.xy / screen).r) < -middle.z) discard;\n"
 	"    float t = 2.0 * sqrt(1.0 - r2) * radius * scale;\n"
-	"    finalColor = vec4(t, t * loss.a, 0.0, 0.0);\n"
+	"    finalColor = vec4(t, t * loss.a, t * shiny[clamp(int(kindOf + 0.5), 0, 3)], 0.0);\n"
 	"}\n";
 
 static const gchar loss_fs[] =
@@ -123,6 +159,47 @@ static const gchar loss_fs[] =
 	"    if (view_dist(texture(sceneDepth, gl_FragCoord.xy / screen).r) < -middle.z) discard;\n"
 	"    float t = 2.0 * sqrt(1.0 - r2) * radius * scale;\n"
 	"    finalColor = vec4(loss.rgb * t, t);\n"
+	"}\n";
+
+/* Colours of several liquids, by how much light each takes on the way. */
+static const gchar tint_fs[] =
+	LRG_GLSL_HEADER
+	"in vec2 corner;\n"
+	"in vec3 middle;\n"
+	"flat in vec4 deep;\n"
+	"uniform sampler2D sceneDepth;\n"
+	"uniform vec2 screen;\n"
+	"uniform vec3 lin;\n"
+	"uniform float radius;\n"
+	"uniform float scale;\n"
+	"out vec4 finalColor;\n"
+	"float view_dist(float d) {\n"
+	"    float z = d * 2.0 - 1.0;\n"
+	"    return lin.z > 0.5 ? (lin.y - z) / lin.x : lin.y / (z + lin.x);\n"
+	"}\n"
+	"void main() {\n"
+	"    float r2 = dot(corner, corner);\n"
+	"    if (r2 > 1.0) discard;\n"
+	"    if (view_dist(texture(sceneDepth, gl_FragCoord.xy / screen).r) < -middle.z) discard;\n"
+	/* a metal takes a million times as much as water: half floats end before */
+	"    finalColor = deep * min(2.0 * sqrt(1.0 - r2) * radius * scale, 30.0 / max(deep.a, 1e-6));\n"
+	"}\n";
+
+/* How hot what is in front is, in thousands of kelvin. */
+static const gchar heat_fs[] =
+	LRG_GLSL_HEADER
+	"in vec2 corner;\n"
+	"in vec3 middle;\n"
+	"flat in float hot;\n"
+	"uniform mat4 projection;\n"
+	"uniform float radius;\n"
+	"out vec4 finalColor;\n"
+	"void main() {\n"
+	"    float r2 = dot(corner, corner);\n"
+	"    if (r2 > 1.0) discard;\n"
+	"    vec4 c = projection * vec4(middle.xy, middle.z + sqrt(1.0 - r2) * radius, 1.0);\n"
+	"    gl_FragDepth = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);\n"
+	"    finalColor = vec4(hot * 0.001, 0.0, 0.0, 1.0);\n"
 	"}\n";
 
 static const gchar screen_vs[] =
@@ -171,6 +248,9 @@ static const gchar shade_fs[] =
 	"uniform sampler2D sprays;\n"
 	"uniform sampler2D sceneTex;\n"
 	"uniform sampler2D sceneDepth;\n"
+	"uniform sampler2D tints;\n"
+	"uniform sampler2D heats;\n"
+	"uniform vec2 looks;\n"      /* 1: several colours; 1: something is hot */
 	"uniform mat4 projection;\n"
 	"uniform mat4 toWorld;\n"
 	"uniform vec2 pixel;\n"
@@ -216,7 +296,9 @@ static const gchar shade_fs[] =
 	"    vec3 v = normalize(lin.z > 0.5 ? vec3(0.0, 0.0, 1.0) : -here);\n"
 	"    if (dot(n, v) < 0.0) n = -n;\n"
 	"    vec4 amount = texture(amounts, uv);\n"
-	"    float spray = texture(sprays, uv).g / (2.0 * radius);\n"
+	"    vec4 thrown = texture(sprays, uv);\n"
+	"    float spray = thrown.g / (2.0 * radius);\n"
+	"    float metal = clamp(thrown.b / max(thrown.r, 1e-6), 0.0, 1.0);\n"
 	/* seen through: bent by the front, by as much as there is liquid behind */
 	"    vec3 bent = refract(-v, n, 1.0 / optics.x);\n"
 	"    vec3 out_ = here + bent * min(amount.a, 1.0);\n"
@@ -246,8 +328,32 @@ static const gchar shade_fs[] =
 	"    float f0 = pow((optics.x - 1.0) / (optics.x + 1.0), 2.0);\n"
 	"    float fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);\n"
 	"    float glint = pow(max(dot(r, -normalize(sunDir)), 0.0), 400.0) * 6.0;\n"
-	"    vec3 body = to_linear(glow.rgb) * light * (vec3(1.0) - through) * glow.a;\n"
+	"    vec3 deep = to_linear(glow.rgb);\n"
+	"    if (looks.x > 0.5) {\n"
+	/* the balls show in it: a few of them together */
+	"        vec4 all_ = vec4(0.0);\n"
+	"        for (int k = 0; k < 9; k++) {\n"
+	"            vec2 o = vec2(float(k % 3) - 1.0, float(k / 3) - 1.0) * pixel * clamp(0.35 * radius * projection[1][1] / z / pixel.y * 0.5, 1.0, 12.0);\n"
+	"            all_ += texture(tints, uv + o);\n"
+	"        }\n"
+	"        deep = all_.rgb / max(all_.a, 1e-6);\n"
+	"    }\n"
+	"    vec3 body = deep * light * (vec3(1.0) - through) * glow.a;\n"
+	"    body *= 1.0 - metal;\n"
+	"    fresnel = mix(fresnel, 0.75 + 0.25 * fresnel, metal);\n"
 	"    vec3 color = mix(scene(p) * through + body, sky, fresnel) + vec3(1.0, 0.95, 0.85) * glint;\n"
+	"    if (looks.y > 0.5) {\n"
+	"        float t = 0.0;\n"
+	"        float w = 0.0;\n"
+	"        for (int k = 0; k < 9; k++) {\n"
+	"            vec2 o = vec2(float(k % 3) - 1.0, float(k / 3) - 1.0) * pixel * clamp(0.35 * radius * projection[1][1] / z / pixel.y * 0.5, 1.0, 12.0);\n"
+	"            float h = texture(heats, uv + o).r;\n"
+	"            if (h > 0.0) { t += h; w += 1.0; }\n"
+	"        }\n"
+	"        t = t / max(w, 1.0) * 1000.0;\n"
+	/* lrg_liquid_get_glow() */
+	"        if (t > 800.0) color += vec3(1.0, 1.678, 3.885) * 6745690.0 / (exp(vec3(23587.0, 26160.0, 30942.0) / t) - 1.0) * (1.0 - fresnel) * (vec3(1.0) - through);\n"
+	"    }\n"
 	"    float foam = clamp(1.0 - exp(-spray * 3.0), 0.0, 1.0) * optics.y;\n"
 	"    color = mix(color, vec3(0.85) * light, foam);\n"
 	/* thin edges let the picture through */
@@ -278,16 +384,25 @@ struct _LrgLiquidRenderer
 	Shader   amount_shader;
 	Shader   smooth_shader;
 	Shader   shade_shader;
+	Shader   tint_shader;
+	Shader   heat_shader;
 	guint    vao;
 	guint    screen_vao;
 	guint    vbo;
 	guint    vbo_room;
+	guint    load_vbo;       /* what the particles carry */
+	guint    load_room;
+	gboolean loaded;
+	gboolean colorful;
+	gboolean glowing;
 	gint     w;
 	gint     h;
 	Target   balls;
 	Target   other;
 	Target   amounts;
 	Target   sprays;
+	Target   tints;          /* made when there are several colours, */
+	Target   heats;          /* or something is hot */
 	guint    scene_fbo;
 	guint    scene;
 	guint    scene_depth;    /* of scene_fbo, in the format of the picture */
@@ -340,6 +455,8 @@ drop_targets (LrgLiquidRenderer *self)
 	target_free (&self->other);
 	target_free (&self->amounts);
 	target_free (&self->sprays);
+	target_free (&self->tints);
+	target_free (&self->heats);
 	if (self->scene_fbo != 0)
 		rlUnloadFramebuffer (self->scene_fbo);
 	if (self->scene != 0)
@@ -399,7 +516,10 @@ ensure_shaders (LrgLiquidRenderer *self)
 	self->amount_shader = lrg_glsl_load_shader (ball_vs, amount_fs);
 	self->smooth_shader = lrg_glsl_load_shader (screen_vs, smooth_fs);
 	self->shade_shader = lrg_glsl_load_shader (screen_vs, shade_fs);
-	self->ok = self->depth_shader.id != rlGetShaderIdDefault () && self->loss_shader.id != rlGetShaderIdDefault () &&
+	self->tint_shader = lrg_glsl_load_shader (ball_vs, tint_fs);
+	self->heat_shader = lrg_glsl_load_shader (ball_vs, heat_fs);
+	self->ok = self->tint_shader.id != rlGetShaderIdDefault () && self->heat_shader.id != rlGetShaderIdDefault () &&
+	           self->depth_shader.id != rlGetShaderIdDefault () && self->loss_shader.id != rlGetShaderIdDefault () &&
 	           self->amount_shader.id != rlGetShaderIdDefault () && self->smooth_shader.id != rlGetShaderIdDefault () &&
 	           self->shade_shader.id != rlGetShaderIdDefault ();
 	if (!self->ok)
@@ -510,6 +630,47 @@ bind_particles (LrgLiquidRenderer  *self,
 		rlEnableVertexAttribute (i);
 		rlSetVertexAttributeDivisor (i, 1);
 	}
+	/* what each carries: beside the particles on the card, or read */
+	{
+		LrgGpuBuffer *loads = _lrg_liquid_particles_get_load_buffer (particles);
+		guint         from = 0;
+
+		self->loaded = FALSE;
+		if (loads != NULL)
+			from = lrg_gpu_buffer_get_gl_id (loads);
+		else if (on_card == NULL)
+		{
+			guint         m;
+			const gfloat *l = _lrg_liquid_particles_read_raw_loads (particles, &m);
+
+			if (l != NULL && m == n * 8)
+			{
+				if (self->load_room < n)
+				{
+					if (self->load_vbo != 0)
+						rlUnloadVertexBuffer (self->load_vbo);
+					self->load_room = n + n / 2;
+					self->load_vbo = rlLoadVertexBuffer (NULL, (gint) (self->load_room * 32), TRUE);
+				}
+				rlUpdateVertexBuffer (self->load_vbo, l, (gint) (n * 32), 0);
+				from = self->load_vbo;
+			}
+		}
+		if (from != 0)
+			rlEnableVertexBuffer (from);
+		for (i = 2; i < 4; i++)
+		{
+			if (from == 0)
+			{
+				rlDisableVertexAttribute (i);
+				continue;
+			}
+			rlSetVertexAttribute (i, 4, RL_FLOAT, FALSE, 32, (gint) (i - 2) * 16);
+			rlEnableVertexAttribute (i);
+			rlSetVertexAttributeDivisor (i, 1);
+		}
+		self->loaded = from != 0;
+	}
 	rlDisableVertexBuffer ();
 	rlDisableVertexArray ();
 	return n;
@@ -527,17 +688,51 @@ draw_balls (LrgLiquidRenderer  *self,
 {
 	const gfloat screen[2] = { (gfloat) self->w, (gfloat) self->h };
 	const gfloat lin[3] = { projection.m10, projection.m14, projection.m15 > 0.5f ? 1.0f : 0.0f };
+	const gint   loaded = self->loaded ? 1 : 0;
 	gfloat       colors[16];
+	gfloat       deeps[16];
+	gfloat       melts[16];
+	gfloat       stains[12];
+	gfloat       stain_deeps[12];
+	gfloat       shiny[4];
 	guint        i;
 	guint        k;
 
 	memset (colors, 0, sizeof colors);
+	memset (deeps, 0, sizeof deeps);
+	memset (melts, 0, sizeof melts);
+	memset (stains, 0, sizeof stains);
+	memset (stain_deeps, 0, sizeof stain_deeps);
+	memset (shiny, 0, sizeof shiny);
 	for (i = 0; i < 4; i++)
 	{
 		const LrgLiquid *l = lrg_liquid_particles_get_liquid (particles, i);
 
 		for (k = 0; l != NULL && k < 3; k++)
-			colors[i * 4 + k] = l->absorption[k];
+		{
+			/* half floats hold 65504: nothing is seen through a millimetre
+			 * of this either way */
+			colors[i * 4 + k] = MIN (l->absorption[k], 1e5f);
+			deeps[i * 4 + k] = l->color[k];
+		}
+		if (l == NULL)
+			continue;
+		deeps[i * 4 + 3] = l->emissivity;
+		melts[i * 4] = l->freezing_point;
+		melts[i * 4 + 1] = l->freezing_range;
+		melts[i * 4 + 2] = l->fusion_heat / l->heat_capacity;
+		melts[i * 4 + 3] = l->emissivity > 0.0f ? l->temperature : 0.0f;
+		shiny[i] = l->family == LRG_LIQUID_FAMILY_METAL ? 1.0f : 0.0f;
+	}
+	for (i = 0; i < LRG_LIQUID_PARTICLES_MAX_MATTERS; i++)
+	{
+		const LrgLiquidMatter *m = lrg_liquid_particles_get_matter (particles, i);
+
+		for (k = 0; m != NULL && k < 3; k++)
+		{
+			stains[i * 4 + k] = m->absorption[k];
+			stain_deeps[i * 4 + k] = m->color[k];
+		}
 	}
 	rlEnableShader (shader.id);
 	rlSetUniformMatrix (GetShaderLocation (shader, "view"), view);
@@ -547,6 +742,12 @@ draw_balls (LrgLiquidRenderer  *self,
 	SetShaderValue (shader, GetShaderLocation (shader, "screen"), screen, SHADER_UNIFORM_VEC2);
 	SetShaderValue (shader, GetShaderLocation (shader, "lin"), lin, SHADER_UNIFORM_VEC3);
 	SetShaderValueV (shader, GetShaderLocation (shader, "colors"), colors, SHADER_UNIFORM_VEC4, 4);
+	SetShaderValueV (shader, GetShaderLocation (shader, "deeps"), deeps, SHADER_UNIFORM_VEC4, 4);
+	SetShaderValueV (shader, GetShaderLocation (shader, "melts"), melts, SHADER_UNIFORM_VEC4, 4);
+	SetShaderValueV (shader, GetShaderLocation (shader, "stains"), stains, SHADER_UNIFORM_VEC4, 3);
+	SetShaderValueV (shader, GetShaderLocation (shader, "stainDeeps"), stain_deeps, SHADER_UNIFORM_VEC4, 3);
+	SetShaderValue (shader, GetShaderLocation (shader, "shiny"), shiny, SHADER_UNIFORM_VEC4);
+	SetShaderValue (shader, GetShaderLocation (shader, "loaded"), &loaded, SHADER_UNIFORM_INT);
 	rlEnableShader (shader.id);
 	set_texture (shader, "sceneDepth", self->scene_depth, 1);
 	rlEnableVertexArray (self->vao);
@@ -616,6 +817,15 @@ shade (LrgLiquidRenderer  *self,
 	set_texture (shader, "sprays", self->sprays.color, 3);
 	set_texture (shader, "sceneTex", self->scene, 4);
 	set_texture (shader, "sceneDepth", self->scene_depth, 5);
+	{
+		const gfloat looks[2] = { self->tints.fbo != 0 && self->colorful ? 1.0f : 0.0f, self->heats.fbo != 0 && self->glowing ? 1.0f : 0.0f };
+
+		/* a sampler has to have something, used or not */
+		set_texture (shader, "tints", looks[0] > 0.0f ? self->tints.color : self->sprays.color, 6);
+		set_texture (shader, "heats", looks[1] > 0.0f ? self->heats.color : self->sprays.color, 7);
+		SetShaderValue (shader, GetShaderLocation (shader, "looks"), looks, SHADER_UNIFORM_VEC2);
+		rlEnableShader (shader.id);
+	}
 	unit = lrg_light_set_hook_unit_first ();
 	lrg_environment_bind_private (env, shader.id, &unit);
 	rlActiveTextureSlot (0);
@@ -634,7 +844,7 @@ clean_units (void)
 {
 	gint i;
 
-	for (i = 5; i >= 1; i--)
+	for (i = 7; i >= 1; i--)
 	{
 		rlActiveTextureSlot (i);
 		rlDisableTexture ();
@@ -714,6 +924,7 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 	guint        source;
 	guint        format;
 	guint        n;
+	gboolean     metal;
 	gint         w;
 	gint         h;
 	gint         i;
@@ -758,9 +969,34 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 	draw_balls (self, self->loss_shader, particles, n, view, projection, radius, scale);
 	rlEnableFramebuffer (self->sprays.fbo);
 	rlClearScreenBuffers ();
-	if (self->foam > 0.0f)
+	self->colorful = self->loaded || lrg_liquid_particles_get_liquid (particles, 1) != NULL;
+	self->glowing = _lrg_liquid_particles_get_hottest (particles) > 800.0f;
+	metal = FALSE;
+	for (i = 0; i < 4; i++)
+	{
+		const LrgLiquid *l = lrg_liquid_particles_get_liquid (particles, (guint) i);
+
+		metal |= l != NULL && l->family == LRG_LIQUID_FAMILY_METAL;
+	}
+	if (self->foam > 0.0f || metal)
 		draw_balls (self, self->amount_shader, particles, n, view, projection, radius, scale);
+	if (self->colorful && (self->tints.fbo != 0 || target_new (&self->tints, w, h, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, FALSE)))
+	{
+		rlEnableFramebuffer (self->tints.fbo);
+		rlClearScreenBuffers ();
+		draw_balls (self, self->tint_shader, particles, n, view, projection, radius, scale);
+	}
 	rlDisableColorBlend ();
+	if (self->glowing && (self->heats.fbo != 0 || target_new (&self->heats, w, h, RL_PIXELFORMAT_UNCOMPRESSED_R32, TRUE)))
+	{
+		rlEnableFramebuffer (self->heats.fbo);
+		rlEnableDepthTest ();
+		rlEnableDepthMask ();
+		rlClearScreenBuffers ();
+		draw_balls (self, self->heat_shader, particles, n, view, projection, radius, scale);
+		rlDisableDepthTest ();
+		rlDisableDepthMask ();
+	}
 
 	for (i = 0; i < 6 && self->smoothing > 0.0f; i++)
 	{
@@ -797,11 +1033,16 @@ lrg_liquid_renderer_release_gpu (LrgLiquidRenderer *self)
 		UnloadShader (self->amount_shader);
 		UnloadShader (self->smooth_shader);
 		UnloadShader (self->shade_shader);
+		UnloadShader (self->tint_shader);
+		UnloadShader (self->heat_shader);
 		rlUnloadVertexArray (self->vao);
 		rlUnloadVertexArray (self->screen_vao);
 	}
 	if (self->vbo != 0)
 		rlUnloadVertexBuffer (self->vbo);
+	if (self->load_vbo != 0)
+		rlUnloadVertexBuffer (self->load_vbo);
+	self->load_vbo = self->load_room = 0;
 	self->vbo = self->vbo_room = 0;
 	self->tried = self->ok = FALSE;
 }
@@ -835,6 +1076,10 @@ struct _LrgLiquidParticlesComponent
 	LiquidWind          wind;
 	gboolean            blown;
 	gboolean            open;
+	gfloat              warmth[5];  /* temperature of it, then of the air and what goes there, and of walls */
+	gboolean            warm_new;
+	gchar              *names[LRG_LIQUID_PARTICLES_MAX_LIQUIDS];    /* the presets its liquids are, */
+	gchar              *matters[LRG_LIQUID_PARTICLES_MAX_MATTERS];  /* and its matters */
 	LrgWorld3D         *home;       /* weak: the level the box is in */
 	LrgLiquidFloating  *floats;     /* the bodies it carries */
 };
@@ -856,6 +1101,11 @@ enum
 	PROP_FOAM,
 	PROP_FILL,
 	PROP_OPEN,
+	PROP_TEMPERATURE,
+	PROP_AIR_TEMPERATURE,
+	PROP_AIR_TRANSFER,
+	PROP_WALL_TEMPERATURE,
+	PROP_WALL_TRANSFER,
 	N_PROPS
 };
 
@@ -966,9 +1216,72 @@ follow_flow (LrgLiquidParticlesComponent *self,
 	}
 }
 
+/* The number of a liquid, or a matter, that a source brings; the box's own for
+ * no name, one there is no preset for, or one too many. */
+static guint
+number_of (LrgLiquidParticlesComponent *self,
+           const gchar                 *name,
+           gboolean                     matter)
+{
+	gchar     **names = matter ? self->matters : self->names;
+	const guint most = matter ? LRG_LIQUID_PARTICLES_MAX_MATTERS : LRG_LIQUID_PARTICLES_MAX_LIQUIDS;
+	guint       i;
+
+	if (name == NULL || *name == '\0' || (!matter && g_strcmp0 (name, self->liquid) == 0))
+		return matter ? G_MAXUINT : 0;
+	for (i = matter ? 0 : 1; i < most; i++)
+	{
+		if (g_strcmp0 (names[i], name) == 0)
+			return i;
+		if (names[i] == NULL)
+			break;
+	}
+	if (i < most)
+	{
+		g_autoptr(LrgLiquid)       liquid = matter ? NULL : lrg_liquid_new_preset (name);
+		g_autoptr(LrgLiquidMatter) stuff = matter ? lrg_liquid_matter_new_preset (name) : NULL;
+
+		if (liquid != NULL && lrg_liquid_particles_add_liquid (self->particles, liquid) == i)
+		{
+			names[i] = g_strdup (name);
+			return i;
+		}
+		if (stuff != NULL && lrg_liquid_particles_add_matter (self->particles, stuff) == i)
+		{
+			names[i] = g_strdup (name);
+			return i;
+		}
+	}
+	return matter ? G_MAXUINT : 0;
+}
+
+static void
+forget_names (LrgLiquidParticlesComponent *self)
+{
+	guint i;
+
+	for (i = 0; i < LRG_LIQUID_PARTICLES_MAX_LIQUIDS; i++)
+		g_clear_pointer (&self->names[i], g_free);
+	for (i = 0; i < LRG_LIQUID_PARTICLES_MAX_MATTERS; i++)
+		g_clear_pointer (&self->matters[i], g_free);
+	self->warm_new = TRUE;
+}
+
+/* What the surroundings do; nothing is said while nobody asked for heat. */
+static void
+follow_warmth (LrgLiquidParticlesComponent *self)
+{
+	if (!self->warm_new)
+		return;
+	self->warm_new = FALSE;
+	if (self->warmth[0] > 0.0f || self->warmth[2] > 0.0f || self->warmth[4] > 0.0f)
+		lrg_liquid_particles_set_surroundings (self->particles, self->warmth[1], self->warmth[2], self->warmth[3], self->warmth[4]);
+}
+
 static void
 follow_jets (LrgLiquidParticlesComponent *self,
-             LrgWorld3D                  *world)
+             LrgWorld3D                  *world,
+             gfloat                       delta)
 {
 	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_SOURCE_COMPONENT);
 	GHashTableIter       iter;
@@ -995,22 +1308,44 @@ follow_jets (LrgLiquidParticlesComponent *self,
 		gfloat        p[3];
 		gfloat        rate;
 		gfloat        radius;
+		gfloat        temperature;
+		gfloat        volume;
+		gfloat        matter_rate;
+		gfloat        heat;
+		g_autofree gchar *liquid = NULL;
+		g_autofree gchar *matter = NULL;
 		guint         number;
 
+		g_object_get (c, "liquid", &liquid, "matter", &matter, "matter-rate", &matter_rate, "heat", &heat, "temperature", &temperature,
+		              "volume", &volume, NULL);
 		g_object_get (c, "jet", &jet, "rate", &rate, "radius", &radius, "velocity-x", &v[0], "velocity-y", &v[1], "velocity-z",
 		              &v[2], NULL);
-		if (!jet || entity == NULL)
+		if ((!jet && !(matter_rate > 0.0f) && heat == 0.0f) || entity == NULL)
 			continue;
 		lrg_entity3d_get_world_position (entity, p);
 		if (p[0] < self->min[0] || p[1] < self->min[1] || p[2] < self->min[2] || p[0] > self->corner[0] ||
 		    p[1] > self->corner[1] || p[2] > self->corner[2])
 			continue;
 		if (!lrg_component_get_enabled (c) || !lrg_entity3d_is_active_in_hierarchy (entity))
-			rate = 0.0f;
+			rate = matter_rate = heat = 0.0f;
+		if (matter_rate > 0.0f && (number = number_of (self, matter, TRUE)) != G_MAXUINT)
+			lrg_liquid_particles_give_matter (self->particles, p, MAX (radius, self->cell), number, (gdouble) matter_rate * delta);
+		if (heat != 0.0f)
+			lrg_liquid_particles_give_heat (self->particles, p, MAX (radius, self->cell), (gdouble) heat * delta);
+		if (!jet)
+			continue;
 		number = GPOINTER_TO_UINT (g_hash_table_lookup (self->jets, c));
 		if (number == 0)
 		{
-			number = lrg_liquid_particles_add_jet (self->particles, 0, p, v, MAX (radius, 0.001f)) + 1;
+			const guint kind = number_of (self, liquid, FALSE);
+
+			if (temperature > 0.0f)
+				lrg_liquid_particles_set_added (self->particles, temperature, NULL);
+			number = lrg_liquid_particles_add_jet (self->particles, kind, p, v, MAX (radius, 0.001f)) + 1;
+			if (volume > 0.0f)
+				lrg_liquid_particles_add_ball (self->particles, kind, p, cbrtf (0.75f * volume / (gfloat) G_PI), NULL);
+			if (temperature > 0.0f)
+				lrg_liquid_particles_set_added (self->particles, 0.0f, NULL);
 			g_hash_table_insert (self->jets, g_object_ref (c), GUINT_TO_POINTER (number));
 		}
 		lrg_liquid_particles_set_jet (self->particles, number - 1, p, rate > 0.0f ? v : NULL);
@@ -1051,6 +1386,7 @@ drop_particles (LrgLiquidParticlesComponent *self)
 	g_hash_table_remove_all (self->colliders);
 	self->blown = FALSE;
 	self->filled = FALSE;
+	forget_names (self);
 }
 
 static void
@@ -1218,13 +1554,17 @@ lrg_liquid_particles_component_late_update (LrgComponent *component,
 		follow_flow (self, world, &wait);
 		if (wait && !self->filled)
 			return;
-		follow_jets (self, world);
+		follow_warmth (self);
+		follow_jets (self, world, delta);
 		follow_bodies (self, world);
 		if (!self->filled && self->fill > 0.0f)
 		{
 			const gfloat top[3] = { self->corner[0], self->min[1] + self->fill, self->corner[2] };
 
+			if (self->warmth[0] > 0.0f)
+				lrg_liquid_particles_set_added (self->particles, self->warmth[0], NULL);
 			lrg_liquid_particles_add_box (self->particles, 0, self->min, top, NULL);
+			lrg_liquid_particles_set_added (self->particles, 0.0f, NULL);
 		}
 		self->filled = TRUE;
 	}
@@ -1344,6 +1684,11 @@ lrg_liquid_particles_component_get_property (GObject    *object,
 	case PROP_FOAM: g_value_set_float (value, self->renderer->foam); break;
 	case PROP_FILL: g_value_set_float (value, self->fill); break;
 	case PROP_OPEN: g_value_set_boolean (value, self->open); break;
+	case PROP_TEMPERATURE:
+	case PROP_AIR_TEMPERATURE:
+	case PROP_AIR_TRANSFER:
+	case PROP_WALL_TEMPERATURE:
+	case PROP_WALL_TRANSFER: g_value_set_float (value, self->warmth[prop_id - PROP_TEMPERATURE]); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -1389,6 +1734,14 @@ lrg_liquid_particles_component_set_property (GObject      *object,
 	case PROP_FOAM: lrg_liquid_renderer_set_foam (self->renderer, g_value_get_float (value)); break;
 	case PROP_FILL: self->fill = g_value_get_float (value); break;
 	case PROP_OPEN: self->open = g_value_get_boolean (value); break;
+	case PROP_TEMPERATURE:
+	case PROP_AIR_TEMPERATURE:
+	case PROP_AIR_TRANSFER:
+	case PROP_WALL_TEMPERATURE:
+	case PROP_WALL_TRANSFER:
+		self->warmth[prop_id - PROP_TEMPERATURE] = g_value_get_float (value);
+		self->warm_new = TRUE;
+		break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -1403,6 +1756,7 @@ lrg_liquid_particles_component_finalize (GObject *object)
 	if (self->blown)
 		lrg_liquid_particles_set_wind (self->particles, NULL, NULL, NULL);
 	_lrg_liquid_wind_clear (&self->wind);
+	forget_names (self);
 	g_free (self->liquid);
 	g_clear_object (&self->particles);
 	g_clear_object (&self->flow);
@@ -1540,6 +1894,54 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * Since: 0.36
 	 */
 	props[PROP_OPEN] = g_param_spec_boolean ("open", NULL, "No walls at the sides of the box", FALSE, rw);
+
+	/**
+	 * LrgLiquidParticlesComponent:temperature:
+	 *
+	 * How warm what fills the box at the start is, in kelvin; 0: as its
+	 * liquid's numbers are for.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "Kelvin, 0: the liquid's own", 0.0f, 1e5f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidParticlesComponent:air-temperature:
+	 *
+	 * Of the air above it, in kelvin.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_AIR_TEMPERATURE] = g_param_spec_float ("air-temperature", NULL, "Kelvin", 0.0f, 1e5f, 293.15f, rw);
+
+	/**
+	 * LrgLiquidParticlesComponent:air-transfer:
+	 *
+	 * Heat that goes into the air, W/(m2 K): some 5 to 10 in a still room; 0:
+	 * none, and hot liquid does not shine it away either.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_AIR_TRANSFER] = g_param_spec_float ("air-transfer", NULL, "W/(m2 K), 0: keeps its heat", 0.0f, 1e6f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidParticlesComponent:wall-temperature:
+	 *
+	 * Of what is solid around it, in kelvin.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_WALL_TEMPERATURE] = g_param_spec_float ("wall-temperature", NULL, "Kelvin", 0.0f, 1e5f, 293.15f, rw);
+
+	/**
+	 * LrgLiquidParticlesComponent:wall-transfer:
+	 *
+	 * Heat that goes into walls and floors, W/(m2 K): some 200 for stone; 0:
+	 * none.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_WALL_TRANSFER] = g_param_spec_float ("wall-transfer", NULL, "W/(m2 K), 0: keeps its heat", 0.0f, 1e6f, 0.0f, rw);
 	g_object_class_install_properties (object_class, N_PROPS, props);
 }
 
@@ -1552,6 +1954,7 @@ lrg_liquid_particles_component_init (LrgLiquidParticlesComponent *self)
 	self->max = 65536;
 	self->min_fall = 0.3f;
 	self->bodies = TRUE;
+	self->warmth[1] = self->warmth[3] = 293.15f;
 	self->renderer = lrg_liquid_renderer_new ();
 	self->jets = g_hash_table_new_full (NULL, NULL, g_object_unref, NULL);
 	self->colliders = g_hash_table_new (NULL, NULL);

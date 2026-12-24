@@ -27,6 +27,15 @@ typedef struct
 G_GNUC_INTERNAL LrgLiquidFloating * _lrg_liquid_floating_join  (LrgDynamicsWorld  *physics);
 G_GNUC_INTERNAL void                _lrg_liquid_floating_leave (LrgLiquidFloating *self);
 
+/* What particles carry, on the card (8 floats each beside each slot), or read
+ * for drawing: as lrg_liquid_particles_read_loads(), but the last number is
+ * warmth as the card has it.  NULL when they carry nothing. */
+G_GNUC_INTERNAL LrgGpuBuffer *      _lrg_liquid_particles_get_load_buffer (LrgLiquidParticles *self);
+G_GNUC_INTERNAL const gfloat *      _lrg_liquid_particles_read_raw_loads  (LrgLiquidParticles *self,
+                                                                           guint              *out_n);
+/* The hottest that it can be, by all that was said, K. */
+G_GNUC_INTERNAL gfloat              _lrg_liquid_particles_get_hottest     (LrgLiquidParticles *self);
+
 /* lrg_liquid_particles_set_snapshot() for what changed between two corners. */
 G_GNUC_INTERNAL void                _lrg_liquid_particles_set_offline (LrgLiquidParticles *self,
                                                                        gboolean            offline);

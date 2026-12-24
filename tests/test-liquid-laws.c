@@ -76,8 +76,8 @@ test_heat (void)
 	physics_check ("liquids", "Density of water at 90 °C", "Cheng 2008", "kg/m³", 965.3, hot->density, 1.0);
 	physics_check ("liquids", "Density of water at 4 °C", "Cheng 2008", "kg/m³", 1000.0, cold->density, 0.5);
 	physics_check ("liquids", "Tension of water at 90 °C", "IAPWS", "mN/m", 60.8, hot->surface_tension * 1e3, 0.6);
-	g_assert_cmpfloat (ice->viscosity, >, 9e6f);
-	g_assert_cmpfloat (crust->viscosity, >, 9e6f);
+	g_assert_cmpfloat (ice->viscosity, >, 9e5f);
+	g_assert_cmpfloat (crust->viscosity, >, 9e5f);
 	g_assert_cmpfloat (lrg_liquid_get_solid_share (water, 280.0f), ==, 0.0f);
 	g_assert_cmpfloat (lrg_liquid_get_solid_share (water, 260.0f), ==, 1.0f);
 	g_assert_cmpfloat (same->viscosity, ==, water->viscosity);

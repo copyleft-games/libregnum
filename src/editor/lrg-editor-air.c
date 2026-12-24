@@ -25,6 +25,7 @@
 #include "../level/lrg-node-physics.h"
 #include "../level/lrg-node-visual.h"
 #include "../liquid/lrg-liquid.h"
+#include "../liquid/lrg-liquid-matter.h"
 #include "../ui/lrg-property-source.h"
 
 /* ==========================================================================
@@ -362,6 +363,8 @@ editor_air_create (LrgEditor    *editor,
 #define MATERIALS "@materials"
 #define GUNS      "@guns"
 #define LIQUIDS   "@liquids"
+#define POURED    "@poured"
+#define MATTERS   "@matters"
 #define GASES     "@gases"
 
 static const EditorAirField fields[] = {
@@ -483,7 +486,29 @@ static const EditorAirField fields[] = {
 	{ "liquid-source3d", "velocity-z", "Speed z (m/s)", "Source", "range:-100,100,0.1" },
 	{ "liquid-source3d", "volume", "At the start (m\302\263)", "Source", "range:0,1000000000,0.1" },
 	{ "liquid-source3d", "fill", "Filled up to (m)", "Source", "range:0,10000,0.1" },
-	{ "liquid-source3d", "jet", "As a 3D jet", "Source", NULL }
+	{ "liquid-source3d", "jet", "As a 3D jet", "Source", NULL },
+	{ "liquid-source3d", "liquid", "Liquid of the jet", "In 3D water", POURED },
+	{ "liquid-source3d", "temperature", "Temperature (K, 0: its own)", "In 3D water", "range:0,3000,1" },
+	{ "liquid-source3d", "matter", "Puts in", "In 3D water", MATTERS },
+	{ "liquid-source3d", "matter-rate", "of it (kg/s)", "In 3D water", "range:0,1000,0.001" },
+	{ "liquid-source3d", "heat", "Heats with (W, below 0: cools)", "In 3D water", "range:-1000000,1000000,100" },
+	{ "liquid-particles3d", "liquid", "Liquid", "Liquid", LIQUIDS },
+	{ "liquid-particles3d", "fill", "Filled up to (m)", "Liquid", "range:0,1024,0.05" },
+	{ "liquid-particles3d", "size-x", "Width x (m)", "Box", "range:0,1024,0.1" },
+	{ "liquid-particles3d", "size-y", "Height y (m)", "Box", "range:0,1024,0.1" },
+	{ "liquid-particles3d", "size-z", "Depth z (m)", "Box", "range:0,1024,0.1" },
+	{ "liquid-particles3d", "cell", "Cell (m)", "Box", "range:0.001,1,0.005" },
+	{ "liquid-particles3d", "max-particles", "Most particles", "Box", "range:1,4000000,1024" },
+	{ "liquid-particles3d", "open", "Open at the sides", "Box", NULL },
+	{ "liquid-particles3d", "min-fall", "Takes falls from (m)", "Liquid", "range:0,1000,0.1" },
+	{ "liquid-particles3d", "bodies", "Carries and pushes bodies", "Liquid", NULL },
+	{ "liquid-particles3d", "temperature", "Temperature (K, 0: its own)", "Heat", "range:0,3000,1" },
+	{ "liquid-particles3d", "air-temperature", "Air (K)", "Heat", "range:0,3000,1" },
+	{ "liquid-particles3d", "air-transfer", "Into the air (W/m\302\262K)", "Heat", "range:0,10000,1" },
+	{ "liquid-particles3d", "wall-temperature", "Walls (K)", "Heat", "range:0,3000,1" },
+	{ "liquid-particles3d", "wall-transfer", "Into walls (W/m\302\262K)", "Heat", "range:0,10000,10" },
+	{ "liquid-particles3d", "smoothing", "Smooth over (cells)", "Look", "range:0,20,0.1" },
+	{ "liquid-particles3d", "foam", "Foam", "Look", "range:0,1,0.05" }
 };
 
 const EditorAirField *
@@ -512,6 +537,13 @@ editor_air_field_hint (const EditorAirField *field)
 		names = lrg_shot_profile_list_presets ();
 	else if (strcmp (field->hint, LIQUIDS) == 0)
 		names = lrg_liquid_list_presets ();
+	/* one entry more: none */
+	else if (strcmp (field->hint, POURED) == 0 || strcmp (field->hint, MATTERS) == 0)
+	{
+		names = strcmp (field->hint, POURED) == 0 ? lrg_liquid_list_presets () : lrg_liquid_matter_list_presets ();
+		list = g_strjoinv (",", (gchar **) names);
+		return g_strconcat ("enum-strings:,", list, NULL);
+	}
 	else
 		return g_strdup ("enum-strings:air,nitrogen,oxygen,carbon-dioxide,water-vapour,carbon-monoxide,methane,propane,hydrogen-sulphide,"
 		                 "chlorine,helium");
@@ -569,7 +601,14 @@ static const EditorAirPreset presets[] = {
 	{ "liquid-source3d", "Tap (0.2 l/s)", "rate=0.0002;radius=0.01" },
 	{ "liquid-source3d", "Garden hose (0.5 l/s)", "rate=0.0005;radius=0.01;velocity-x=4;jet=TRUE" },
 	{ "liquid-source3d", "Burst main (50 l/s)", "rate=0.05;radius=0.2;velocity-y=3" },
-	{ "liquid-source3d", "Drain (1 l/s)", "rate=-0.001;radius=0.1" }
+	{ "liquid-source3d", "Drain (1 l/s)", "rate=-0.001;radius=0.1" },
+	{ "liquid-source3d", "Jug of oil", "rate=0.0001;radius=0.01;velocity-y=-0.4;jet=TRUE;liquid=oil" },
+	{ "liquid-source3d", "Spoon of honey", "rate=0.00001;radius=0.005;velocity-y=-0.06;jet=TRUE;liquid=honey" },
+	{ "liquid-source3d", "Mud that is stirred up (0.1 kg/s)", "rate=0;radius=0.3;matter=mud;matter-rate=0.1" },
+	{ "liquid-source3d", "Heating coil 2 kW", "rate=0;radius=0.1;heat=2000" },
+	{ "liquid-particles3d", "Aquarium", "liquid=water;size-x=1;size-y=0.6;size-z=0.5;fill=0.5;cell=0.02;max-particles=300000" },
+	{ "liquid-particles3d", "Jar of honey", "liquid=honey;size-x=0.12;size-y=0.12;size-z=0.12;fill=0.06;cell=0.004" },
+	{ "liquid-particles3d", "Lava that sets", "liquid=lava;size-x=4;size-y=2;size-z=4;cell=0.05;air-transfer=30;wall-transfer=300;temperature=1450" }
 };
 
 const EditorAirPreset *

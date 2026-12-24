@@ -42,6 +42,11 @@ struct _LrgLiquidSourceComponent
 	gfloat   volume;
 	gfloat   fill;
 	gboolean jet;
+	gchar   *liquid;
+	gfloat   temperature;
+	gchar   *matter;
+	gfloat   matter_rate;
+	gfloat   heat;
 };
 
 G_DEFINE_FINAL_TYPE (LrgLiquidSourceComponent, lrg_liquid_source_component, LRG_TYPE_COMPONENT)
@@ -57,6 +62,11 @@ enum
 	SOURCE_VOLUME,
 	SOURCE_FILL,
 	SOURCE_JET,
+	SOURCE_LIQUID,
+	SOURCE_TEMPERATURE,
+	SOURCE_MATTER,
+	SOURCE_MATTER_RATE,
+	SOURCE_HEAT,
 	N_SOURCE_PROPS
 };
 
@@ -75,6 +85,9 @@ source_field (LrgLiquidSourceComponent *self,
 	case SOURCE_VELOCITY_Z: return &self->velocity[prop_id - SOURCE_VELOCITY_X];
 	case SOURCE_VOLUME: return &self->volume;
 	case SOURCE_FILL: return &self->fill;
+	case SOURCE_TEMPERATURE: return &self->temperature;
+	case SOURCE_MATTER_RATE: return &self->matter_rate;
+	case SOURCE_HEAT: return &self->heat;
 	default: return NULL;
 	}
 }
@@ -89,6 +102,10 @@ lrg_liquid_source_component_get_property (GObject    *object,
 
 	if (prop_id == SOURCE_JET)
 		g_value_set_boolean (value, LRG_LIQUID_SOURCE_COMPONENT (object)->jet);
+	else if (prop_id == SOURCE_LIQUID)
+		g_value_set_string (value, LRG_LIQUID_SOURCE_COMPONENT (object)->liquid);
+	else if (prop_id == SOURCE_MATTER)
+		g_value_set_string (value, LRG_LIQUID_SOURCE_COMPONENT (object)->matter);
 	else if (field != NULL)
 		g_value_set_float (value, *field);
 	else
@@ -105,6 +122,14 @@ lrg_liquid_source_component_set_property (GObject      *object,
 
 	if (prop_id == SOURCE_JET)
 		LRG_LIQUID_SOURCE_COMPONENT (object)->jet = g_value_get_boolean (value);
+	else if (prop_id == SOURCE_LIQUID || prop_id == SOURCE_MATTER)
+	{
+		LrgLiquidSourceComponent *self = LRG_LIQUID_SOURCE_COMPONENT (object);
+		gchar                   **name = prop_id == SOURCE_LIQUID ? &self->liquid : &self->matter;
+
+		g_free (*name);
+		*name = g_value_dup_string (value);
+	}
 	else if (field == NULL)
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	else if (*field != g_value_get_float (value))
@@ -115,6 +140,14 @@ lrg_liquid_source_component_set_property (GObject      *object,
 }
 
 static void
+lrg_liquid_source_component_finalize (GObject *object)
+{
+	g_free (LRG_LIQUID_SOURCE_COMPONENT (object)->liquid);
+	g_free (LRG_LIQUID_SOURCE_COMPONENT (object)->matter);
+	G_OBJECT_CLASS (lrg_liquid_source_component_parent_class)->finalize (object);
+}
+
+static void
 lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 {
 	GObjectClass     *object_class = G_OBJECT_CLASS (klass);
@@ -122,6 +155,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 
 	object_class->get_property = lrg_liquid_source_component_get_property;
 	object_class->set_property = lrg_liquid_source_component_set_property;
+	object_class->finalize = lrg_liquid_source_component_finalize;
 
 	/**
 	 * LrgLiquidSourceComponent:rate:
@@ -198,6 +232,55 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 */
 	source_props[SOURCE_JET] = g_param_spec_boolean ("jet", NULL, "Comes out as particles", FALSE,
 	                                                 G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgLiquidSourceComponent:liquid:
+	 *
+	 * What a #LrgLiquidSourceComponent:jet is of, a preset of #LrgLiquid; empty:
+	 * the liquid of the box.  With #LrgLiquidSourceComponent:volume a ball of
+	 * it is there when the level begins.
+	 *
+	 * Since: 0.36
+	 */
+	source_props[SOURCE_LIQUID] = g_param_spec_string ("liquid", NULL, "What comes out, empty: as in the box", "", rw);
+
+	/**
+	 * LrgLiquidSourceComponent:temperature:
+	 *
+	 * How warm a jet is, in kelvin; 0: as its liquid's numbers are for.
+	 *
+	 * Since: 0.36
+	 */
+	source_props[SOURCE_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "Kelvin, 0: the liquid's own", 0.0f, 1e5f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidSourceComponent:matter:
+	 *
+	 * What it puts into the liquid of an #LrgLiquidParticlesComponent around
+	 * it, a preset of #LrgLiquidMatter: a wound, a sack of salt, mud that is
+	 * stirred up.  It needs no #LrgLiquidSourceComponent:rate.
+	 *
+	 * Since: 0.36
+	 */
+	source_props[SOURCE_MATTER] = g_param_spec_string ("matter", NULL, "Salt, dye, ink, mud, sand, or none", "", rw);
+
+	/**
+	 * LrgLiquidSourceComponent:matter-rate:
+	 *
+	 * Kilograms a second of #LrgLiquidSourceComponent:matter.
+	 *
+	 * Since: 0.36
+	 */
+	source_props[SOURCE_MATTER_RATE] = g_param_spec_float ("matter-rate", NULL, "Kilograms a second", 0.0f, 1e6f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidSourceComponent:heat:
+	 *
+	 * Watts it gives the liquid of an #LrgLiquidParticlesComponent around it,
+	 * below 0 takes: a flame, a heating coil, ice.
+	 *
+	 * Since: 0.36
+	 */
+	source_props[SOURCE_HEAT] = g_param_spec_float ("heat", NULL, "Watts", -1e9f, 1e9f, 0.0f, rw);
 	g_object_class_install_properties (object_class, N_SOURCE_PROPS, source_props);
 }
 
