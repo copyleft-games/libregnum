@@ -474,6 +474,9 @@ show_pictures (const gchar  *film,
  * What it costs
  * ========================================================================== */
 
+/* The library draws with OpenGL already: this waits until the card is done. */
+extern void glFinish (void);
+
 static gint
 by_size (gconstpointer a,
          gconstpointer b)
@@ -510,28 +513,35 @@ measure (const gchar  *level,
 		return 1;
 	}
 	g_print ("%d x %d, render quality %s\n", width, height, render);
-	g_print ("%-8s %8s %8s %8s | %8s | %6s %6s %6s %6s | %s\n", "air", "median", "99 %", "worst", "level", "grid", "flow", "smoke", "sound", "thrift");
-	for (q = 0; q < G_N_ELEMENTS (qualities); q++)
+	g_print ("ms a frame, the card's work and one block of sound with it; of it the level's step, and of that the air\n"
+	         "%-8s | %23s | %15s | %15s | %15s | %27s |\n%-8s | %7s %7s %7s | %7s %7s | %7s %7s | %7s %7s | %6s %6s %6s %6s | %s\n",
+	         "", "shots, storm, water", "level: shots", "storm", "water", "air", "air", "median", "99 %", "worst", "median", "worst",
+	         "median", "worst", "median", "worst", "grid", "flow", "smoke", "sound", "thrift");
+	/* the first run warms up shaders and caches and is not shown */
+	for (q = 0; q <= G_N_ELEMENTS (qualities); q++)
 	{
+		const LrgAirQuality           quality = qualities[q == 0 ? 0 : q - 1u];
 		g_autoptr(GError)             error = NULL;
 		g_autoptr(GEnumClass)         klass = g_type_class_ref (LRG_TYPE_AIR_QUALITY);
 		g_autoptr(LrgWorld3DRenderer) renderer = lrg_world3d_renderer_new ();
 		g_autoptr(LrgRenderQuality)   looks = lrg_render_quality_new ((LrgRenderQualityLevel) level_of_looks->value);
 		g_autoptr(GArray)             took = g_array_new (FALSE, FALSE, sizeof (gdouble));
 		Show                          show = { NULL };
-		gdouble                       world = 0.0;
+		GArray                       *steps[3];
 		gdouble                       cost[4] = { 0.0, 0.0, 0.0, 0.0 };
 		guint                         n = 0;
 		guint                         i;
 
-		if (!open_show (&show, level, qualities[q], NULL, 120.0, FALSE, TRUE, &error))
+		for (i = 0; i < 3; i++)
+			steps[i] = g_array_new (FALSE, FALSE, sizeof (gdouble));
+		if (!open_show (&show, level, quality, NULL, 120.0, FALSE, TRUE, &error))
 		{
 			g_printerr ("air-showcase: %s\n", error->message);
 			return 1;
 		}
 		lrg_world3d_renderer_set_base_dir (renderer, directory);
 		lrg_world3d_renderer_set_quality (renderer, looks);
-		if (qualities[q] != LRG_AIR_QUALITY_OFF)
+		if (quality != LRG_AIR_QUALITY_OFF)
 		{
 			show.mixer = lrg_audio_mixer_new (RATE, 2);
 			lrg_air_sound_component_set_mixer (lrg_air_component_get_sound_component (show.air), show.mixer);
@@ -560,7 +570,9 @@ measure (const gchar  *level,
 			camera = make_camera (&show, &shot);
 			start = g_get_monotonic_time ();
 			lrg_world3d_step (show.world, 1.0f / 60.0f);
-			world += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+			ms = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+			if (i >= 60)
+				g_array_append_val (steps[i < 210 ? 0 : i < 360 ? 1 : 2], ms);
 			if (show.mixer != NULL)
 			{
 				/* as an audio device would, on its own time */
@@ -574,10 +586,11 @@ measure (const gchar  *level,
 			lrg_world3d_renderer_render (renderer, show.world, camera, NULL, 0, 0);
 			rlDrawRenderBatchActive ();
 			grl_window_end_drawing (window);
+			glFinish ();
 			ms = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 			if (i >= 30)
 				g_array_append_val (took, ms);
-			if (i % 30u == 29u && qualities[q] != LRG_AIR_QUALITY_OFF)
+			if (i % 30u == 29u && quality != LRG_AIR_QUALITY_OFF)
 			{
 				gdouble one[4];
 				guint   k;
@@ -597,10 +610,17 @@ measure (const gchar  *level,
 		}
 		g_array_sort (took, by_size);
 		n = MAX (n, 1u);
-		g_print ("%-8s %8.2f %8.2f %8.2f | %8.2f | %6.2f %6.2f %6.2f %6.2f | %u\n", g_enum_get_value (klass, (gint) qualities[q])->value_nick,
-		         g_array_index (took, gdouble, took->len / 2u), g_array_index (took, gdouble, took->len * 99u / 100u),
-		         g_array_index (took, gdouble, took->len - 1u), world / 540.0, cost[0] / n, cost[1] / n, cost[2] / n, cost[3] / n,
-		         lrg_air_component_get_thrift (show.air));
+		for (i = 0; i < 3; i++)
+			g_array_sort (steps[i], by_size);
+#define AT(array, share) g_array_index (array, gdouble, (guint) (((array)->len - 1u) * (share)))
+		if (q > 0)
+			g_print ("%-8s | %7.2f %7.2f %7.2f | %7.2f %7.2f | %7.2f %7.2f | %7.2f %7.2f | %6.2f %6.2f %6.2f %6.2f | %u\n",
+			         g_enum_get_value (klass, (gint) quality)->value_nick, AT (took, 0.5), AT (took, 0.99), AT (took, 1.0),
+			         AT (steps[0], 0.5), AT (steps[0], 1.0), AT (steps[1], 0.5), AT (steps[1], 1.0), AT (steps[2], 0.5), AT (steps[2], 1.0),
+			         cost[0] / n, cost[1] / n, cost[2] / n, cost[3] / n, lrg_air_component_get_thrift (show.air));
+#undef AT
+		for (i = 0; i < 3; i++)
+			g_array_unref (steps[i]);
 		lrg_world3d_renderer_release (renderer);
 		close_show (&show);
 	}

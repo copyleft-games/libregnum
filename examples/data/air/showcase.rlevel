@@ -892,7 +892,7 @@ nodes:
     guid: a5000000-0000-4000-8000-00000000008f
     transform: {location: [8, 1.2, 5.2]}
     components:
-      - {type: liquid3d, props: {size-x: 12.6, size-y: 2.6, size-z: 9.2, cell: 0.125, roughness: 0.03}}
+      - {type: liquid3d, props: {size-x: 12.6, size-y: 2.6, size-z: 9.2, cell: 0.25, roughness: 0.03}}
   - name: Main
     guid: a5000000-0000-4000-8000-000000000090
     transform: {location: [13.2, 0.97, 1.3]}
