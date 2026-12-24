@@ -16,6 +16,15 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.35.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-35-1
+:END:
+- *Text written by somebody else* ([[file:modules/ui/widgets/text-layout.org][page]]): =LrgTextLayout= wraps, styles, hit-tests and selects proportional text by byte ranges and never parses it. =LrgTextArea= ([[file:modules/ui/widgets/text-area.org][page]]) is the entry and reader on top of it.
+- *Lists with rows of any height* ([[file:modules/ui/widgets/flow-list.org][page]]): =LrgFlowList= is virtualised, keeps its place by item and can follow its end, for chats and feeds.
+- *Particles in a user interface* ([[file:modules/particles/system.org::#particle-system-paint][page]]): =lrg_particle_system_paint()= draws a system into a paint list with one of six =LrgParticleGlyph= looks.
+- =lrg_paint_font_new_for_family()= finds a style of a family: ="Inter:bold"=. It refused the match before.
+
 ** 0.35.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-35-0

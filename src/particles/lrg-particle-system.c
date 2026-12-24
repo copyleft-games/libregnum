@@ -2348,3 +2348,128 @@ lrg_particle_system_get_bounds (LrgParticleSystem *self,
 	}
 	return any;
 }
+
+GType
+lrg_particle_glyph_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_PARTICLE_GLYPH_DOT, "LRG_PARTICLE_GLYPH_DOT", "dot" },
+			{ LRG_PARTICLE_GLYPH_GLOW, "LRG_PARTICLE_GLYPH_GLOW", "glow" },
+			{ LRG_PARTICLE_GLYPH_RING, "LRG_PARTICLE_GLYPH_RING", "ring" },
+			{ LRG_PARTICLE_GLYPH_STREAK, "LRG_PARTICLE_GLYPH_STREAK", "streak" },
+			{ LRG_PARTICLE_GLYPH_SPARK, "LRG_PARTICLE_GLYPH_SPARK", "spark" },
+			{ LRG_PARTICLE_GLYPH_SHARD, "LRG_PARTICLE_GLYPH_SHARD", "shard" },
+			{ 0, NULL, NULL }
+		};
+		GType id = g_enum_register_static (g_intern_static_string ("LrgParticleGlyph"), values);
+
+		g_once_init_leave (&type, id);
+	}
+	return type;
+}
+
+/* paint_triangle: one corner every third of a turn from @angle */
+static void
+paint_triangle (LrgPaintList   *list,
+                gfloat          x,
+                gfloat          y,
+                gfloat          radius,
+                gfloat          angle,
+                const GrlColor *color)
+{
+	const gfloat third = 2.0f * (gfloat) G_PI / 3.0f;
+
+	lrg_paint_list_triangle (list, x + cosf (angle) * radius, y + sinf (angle) * radius,
+	                         x + cosf (angle + third) * radius, y + sinf (angle + third) * radius,
+	                         x + cosf (angle + 2.0f * third) * radius, y + sinf (angle + 2.0f * third) * radius,
+	                         color);
+}
+
+/**
+ * lrg_particle_system_paint:
+ * @self: an #LrgParticleSystem
+ * @list: the paint list to record into
+ * @glyph: how each particle looks
+ *
+ * Draws the living particles in 2D: positions are canvas units (z is
+ * ignored), sizes are radii. They batch with the rest of the list and
+ * need no camera or texture, so a system can live inside a user
+ * interface and be recorded without a window.
+ */
+void
+lrg_particle_system_paint (LrgParticleSystem *self,
+                           LrgPaintList      *list,
+                           LrgParticleGlyph   glyph)
+{
+	LrgParticleSystemPrivate *priv;
+	guint                     i;
+
+	g_return_if_fail (LRG_IS_PARTICLE_SYSTEM (self));
+	g_return_if_fail (LRG_IS_PAINT_LIST (list));
+
+	priv = lrg_particle_system_get_instance_private (self);
+	for (i = 0; i < priv->active_particles->len; i++)
+	{
+		const LrgParticle *p = g_ptr_array_index (priv->active_particles, i);
+		GrlColor           c;
+		GrlColor           soft;
+		gfloat             r;
+
+		if (!p->alive)
+			continue;
+		r = p->size;
+		c.r = (guint8) (CLAMP (p->color_r, 0.0f, 1.0f) * 255.0f);
+		c.g = (guint8) (CLAMP (p->color_g, 0.0f, 1.0f) * 255.0f);
+		c.b = (guint8) (CLAMP (p->color_b, 0.0f, 1.0f) * 255.0f);
+		c.a = (guint8) (CLAMP (p->color_a, 0.0f, 1.0f) * 255.0f);
+		if (r <= 0.0f || c.a == 0)
+			continue;
+		soft = c;
+
+		switch (glyph)
+		{
+		case LRG_PARTICLE_GLYPH_GLOW:
+			soft.a = (guint8) (c.a * 2 / 5);
+			lrg_paint_list_shadow (list, p->position_x - r * 0.5f, p->position_y - r * 0.5f, r, r, r * 0.5f,
+			                       r * 5.0f, r, 0.0f, 0.0f, &soft);
+			lrg_paint_list_circle (list, p->position_x, p->position_y, r, &c);
+			break;
+
+		case LRG_PARTICLE_GLYPH_RING:
+			soft.a = (guint8) (c.a / 8);
+			lrg_paint_list_circle (list, p->position_x, p->position_y, r, &soft);
+			lrg_paint_list_border (list, p->position_x - r, p->position_y - r, r * 2.0f, r * 2.0f, r,
+			                       MAX (1.0f, r * 0.14f), &c);
+			lrg_paint_list_circle (list, p->position_x - r * 0.35f, p->position_y - r * 0.4f, r * 0.16f, &c);
+			break;
+
+		case LRG_PARTICLE_GLYPH_STREAK:
+			lrg_paint_list_line (list, p->position_x, p->position_y, p->position_x - p->velocity_x * 0.07f,
+			                     p->position_y - p->velocity_y * 0.07f, r, &c);
+			break;
+
+		case LRG_PARTICLE_GLYPH_SPARK:
+			soft.a = (guint8) (c.a / 3);
+			lrg_paint_list_line (list, p->position_x - r * 3.0f, p->position_y, p->position_x + r * 3.0f,
+			                     p->position_y, MAX (0.8f, r * 0.35f), &soft);
+			lrg_paint_list_line (list, p->position_x, p->position_y - r * 3.0f, p->position_x,
+			                     p->position_y + r * 3.0f, MAX (0.8f, r * 0.35f), &soft);
+			lrg_paint_list_circle (list, p->position_x, p->position_y, r * 0.7f, &c);
+			break;
+
+		case LRG_PARTICLE_GLYPH_SHARD:
+			paint_triangle (list, p->position_x, p->position_y, r * 1.4f,
+			                p->rotation + p->random * 6.28f + p->age * (p->random * 6.0f - 3.0f), &c);
+			break;
+
+		case LRG_PARTICLE_GLYPH_DOT:
+		default:
+			lrg_paint_list_circle (list, p->position_x, p->position_y, r, &c);
+			break;
+		}
+	}
+}

@@ -2743,7 +2743,8 @@ fc_match (const gchar *family,
 
 		if (!is_generic (family) && fc.get_string (match, "family", 0, &found) == 0 &&
 		    found != NULL)
-			ok = g_ascii_strncasecmp ((const gchar *) found, family, strlen (family)) == 0;
+			/* only the name: "Inter:bold" asks for a style of Inter */
+			ok = g_ascii_strncasecmp ((const gchar *) found, family, strcspn (family, ":-")) == 0;
 		if (ok)
 		{
 			path = g_strdup ((const gchar *) file);

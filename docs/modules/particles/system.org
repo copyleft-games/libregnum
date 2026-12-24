@@ -375,3 +375,18 @@ Play after a stop starts the module clock at zero (reseeded); play after a pause
 :CUSTOM_ID: symbol-index
 :END:
 The remaining public symbols of =particles/lrg-particle-system.h=, by their full names (the tables above abbreviate getter and setter pairs): =lrg_particle_module_set_enabled ()=, =lrg_particle_module_update_particle ()=, =lrg_particle_module_particle_event ()=, =lrg_particle_system_remove_module ()=, =lrg_particle_system_clear_modules ()=, =lrg_particle_system_get_module ()=, =lrg_particle_system_set_seed ()=, =lrg_particle_system_set_name ()=, =lrg_particle_system_set_start_delay ()=, =lrg_particle_system_set_rotation ()=, =lrg_particle_system_set_local_space ()=.
+
+** Particles in a user interface
+:PROPERTIES:
+:CUSTOM_ID: particle-system-paint
+:END:
+=lrg_particle_system_paint (system, list, glyph)= draws the living particles into a paint list: positions in canvas units, sizes as radii, no camera and no texture. They batch with the widgets around them and can be recorded without a window. Update the system from a widget's =step()= and call this from its =paint()=.
+
+| =LrgParticleGlyph= | Look |
+|------------------+------|
+| =LRG_PARTICLE_GLYPH_DOT= | a filled circle |
+| =LRG_PARTICLE_GLYPH_GLOW= | a circle in a soft halo |
+| =LRG_PARTICLE_GLYPH_RING= | an outline with a highlight: bubbles |
+| =LRG_PARTICLE_GLYPH_STREAK= | a line along the velocity: comets, rain |
+| =LRG_PARTICLE_GLYPH_SPARK= | a four-pointed twinkle |
+| =LRG_PARTICLE_GLYPH_SHARD= | a turning triangle |
