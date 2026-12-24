@@ -287,6 +287,17 @@ fit_smoke (LrgAirComponent *self)
 	(void) lrg_air_flow_component_get_smoke (self->flow);
 }
 
+/* What was in the rooms before another quality was chosen. */
+static void
+give_back (LrgAirComponent *self)
+{
+	if (self->kept == NULL || self->flow == NULL || lrg_air_flow_component_get_flow (self->flow) == NULL)
+		return;
+	_lrg_air_flow_write_rooms (lrg_air_flow_component_get_flow (self->flow), (const gfloat *) (gpointer) self->kept->data,
+	                           self->kept->len / AIR_ROOM_FLOATS);
+	g_clear_pointer (&self->kept, g_array_unref);
+}
+
 gboolean
 lrg_air_component_prepare (LrgAirComponent *self)
 {
@@ -332,6 +343,7 @@ lrg_air_component_prepare (LrgAirComponent *self)
 			_lrg_liquid_particles_component_prepare (LRG_LIQUID_PARTICLES_COMPONENT (liquid));
 	}
 	_lrg_air_share_set_live (self->world, self->background && !self->offline);
+	give_back (self);
 	return TRUE;
 }
 
@@ -403,12 +415,7 @@ lrg_air_component_fixed_update (LrgComponent *component,
 	if (!ensure (self))
 		return;
 	fit_smoke (self);
-	if (self->kept != NULL && self->flow != NULL && lrg_air_flow_component_get_flow (self->flow) != NULL)
-	{
-		_lrg_air_flow_write_rooms (lrg_air_flow_component_get_flow (self->flow), (const gfloat *) (gpointer) self->kept->data,
-		                           self->kept->len / AIR_ROOM_FLOATS);
-		g_clear_pointer (&self->kept, g_array_unref);
-	}
+	give_back (self);
 	if (!self->offline || self->flow == NULL)
 		return;
 	/* the wind of the last step, before it is used again */
@@ -854,7 +861,8 @@ lrg_air_component_save (LrgSaveable     *saveable,
 	if (self->world == NULL)
 		return TRUE;
 	names = _lrg_air_names_new (self->world);
-	rooms = _lrg_air_flow_read_rooms (flow);
+	/* between two qualities the air is not in the rooms */
+	rooms = self->kept != NULL ? g_array_ref (self->kept) : _lrg_air_flow_read_rooms (flow);
 	for (i = 0; i < rooms->len / AIR_ROOM_FLOATS; i++)
 	{
 		g_autofree gchar *key = g_strdup_printf ("room-%u", i);
@@ -1065,12 +1073,10 @@ lrg_air_component_set_property (GObject      *object,
 	case PROP_QUALITY:
 		if (self->quality == (LrgAirQuality) g_value_get_enum (value))
 			break;
-		/* what is in the rooms is the game's, whatever a player chooses */
-		if (self->flow != NULL && self->own_flow && lrg_air_flow_component_get_flow (self->flow) != NULL)
-		{
-			g_clear_pointer (&self->kept, g_array_unref);
+		/* what is in the rooms is the game's, whatever a player chooses; and what is
+		 * still kept from the last change has not been in this air yet */
+		if (self->kept == NULL && self->flow != NULL && self->own_flow && lrg_air_flow_component_get_flow (self->flow) != NULL)
 			self->kept = _lrg_air_flow_read_rooms (lrg_air_flow_component_get_flow (self->flow));
-		}
 		self->quality = (LrgAirQuality) g_value_get_enum (value);
 		drop (self);
 		break;

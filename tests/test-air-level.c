@@ -1231,6 +1231,37 @@ test_other_quality (void)
 		g_assert_cmpfloat (fabsf (now.content[LRG_AIR_CARBON_DIOXIDE] / first.content[LRG_AIR_CARBON_DIOXIDE] - 1.0f), <, 0.03f);
 		g_assert_cmpfloat (fabs (left[1] / left[0] - 1.0), <, 0.01);
 	}
+
+	/* a menu over a level that stands still: one quality after the other without a
+	 * step between them, and a game that is saved between two */
+	for (i = 0; i < 2; i++)
+	{
+		g_object_set (air, "quality", LRG_AIR_QUALITY_LOW, NULL);
+		if (i == 0)
+		{
+			g_assert_true (lrg_air_component_prepare (air));
+			g_object_set (air, "quality", LRG_AIR_QUALITY_MEDIUM, NULL);
+		}
+		else
+		{
+			g_autoptr(LrgWorld3D) other = make_room ();
+			LrgAirComponent      *elsewhere = add_air (other, "Air", small, LRG_AIR_QUALITY_MEDIUM);
+			g_autofree gchar     *text = save_air (air);
+
+			g_object_set (elsewhere, "smoke", FALSE, "sound", FALSE, NULL);
+			g_assert_true (load_air (elsewhere, text));
+			g_assert_true (lrg_air_flow_sample (flow_of (elsewhere), at, &now));
+			g_test_message ("saved in between: CO2 %.5f of %.5f kg/m3", (gdouble) now.content[LRG_AIR_CARBON_DIOXIDE],
+			                (gdouble) first.content[LRG_AIR_CARBON_DIOXIDE]);
+			g_assert_cmpfloat (fabsf (now.content[LRG_AIR_CARBON_DIOXIDE] / first.content[LRG_AIR_CARBON_DIOXIDE] - 1.0f), <, 0.03f);
+		}
+		g_assert_true (lrg_air_component_prepare (air));
+		g_assert_true (lrg_air_flow_sample (flow_of (air), at, &now));
+		g_test_message ("in a hurry %u: CO2 %.5f of %.5f kg/m3", i, (gdouble) now.content[LRG_AIR_CARBON_DIOXIDE],
+		                (gdouble) first.content[LRG_AIR_CARBON_DIOXIDE]);
+		g_assert_cmpfloat (fabsf (now.content[LRG_AIR_CARBON_DIOXIDE] / first.content[LRG_AIR_CARBON_DIOXIDE] - 1.0f), <, 0.03f);
+		run (world, 2);
+	}
 }
 
 int
