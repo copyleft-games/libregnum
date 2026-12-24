@@ -1175,6 +1175,7 @@ lrg_path_tracer_clear (LrgPathTracer *self)
 	g_ptr_array_set_size (self->waters, 0);
 	g_array_set_size (self->decals, 0);
 	memset (&self->air, 0, sizeof self->air);
+	_lrg_path_tracer_take_smoke (self, NULL);
 	g_hash_table_remove_all (self->left_out);
 }
 

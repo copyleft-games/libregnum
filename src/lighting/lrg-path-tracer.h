@@ -256,8 +256,8 @@ void lrg_path_tracer_set_settings (LrgPathTracer         *self,
  * lrg_path_tracer_clear:
  * @self: an #LrgPathTracer
  *
- * Removes meshes, instances, lights, environment and water.  The camera,
- * the lens, the settings and the last picture stay.
+ * Removes meshes, instances, lights, environment, water and smoke.  The
+ * camera, the lens, the settings and the last picture stay.
  *
  * Since: 0.34
  */

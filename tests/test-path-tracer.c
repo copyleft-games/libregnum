@@ -3136,6 +3136,45 @@ test_smoke (void)
 		mean_of (pt, LRG_PATH_TRACER_OUTPUT_COLOR, m);
 		g_test_message ("%s smoke, 2 m: %.4f of the sky, expected %.4f", k == 0 ? "black" : "white", m[0], k == 0 ? exp (-1.74) : 1.0);
 		assert_near (m[0], k == 0 ? exp (-1.74) : 1.0, 0.01);
+		/* the next scene has none unless it says so */
+		lrg_path_tracer_clear (pt);
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_COLOR, m);
+		assert_near (m[0], 1.0, 1e-4);
+	}
+
+	/* a lamp in the middle is dimmed by the metre before it, not by what is
+	 * behind it, and one in front of the smoke not at all */
+	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+	{
+		gdouble lamp[4];
+
+		lrg_air_smoke_set_look (smoke, 0.0f, 0.0f, 0.0f, 48);
+		/* each without smoke and with it */
+		for (k = 0; k < 4; k++)
+		{
+			g_autoptr(LrgPathTracer) pt = new_exact (16, 1024);
+			LrgLight3DDesc           d;
+			gdouble                  m[4];
+
+			lrg_light3d_desc_init (&d);
+			d.kind = LRG_LIGHT3D_POINT;
+			d.position[0] = d.position[1] = 0.0f;
+			d.position[2] = k >= 2 ? 2.0f : 0.0f;
+			d.range = 1000.0f;
+			d.intensity = 0.1f;
+			lrg_path_tracer_add_light (pt, &d, 0.7f);
+			g_object_set (lrg_path_tracer_get_settings (pt), "visible-lights", TRUE, NULL);
+			if (k % 2u == 1)
+				lrg_path_tracer_set_smoke (pt, smoke);
+			set_ortho (pt, 0.0f, 0.0f, 5.0f, 0.1f);
+			render (pt);
+			mean_of (pt, LRG_PATH_TRACER_OUTPUT_COLOR, m);
+			lamp[k] = m[0];
+		}
+		g_test_message ("a lamp in smoke %.4f, expected %.4f; before it %.4f", lamp[1] / lamp[0], exp (-0.87), lamp[3] / lamp[2]);
+		assert_near (lamp[1] / lamp[0], exp (-0.87), 0.02);
+		assert_near (lamp[3] / lamp[2], 1.0, 0.001);
 	}
 }
 
