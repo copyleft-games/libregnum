@@ -223,6 +223,7 @@ A tileable image dissolves its first quarter in u and v into the piece past the 
 :END:
 - =lrg_procedural_texture_apply_to_mesh()= writes the linear vertex colours, and on request the layers =roughness=, =metallic=, =occlusion= and =height=. Mesh layers feed the =layer= nodes. A layer =random= gives each part of a joined mesh its own instance number, a layer =curvature= replaces the computed one.
 - =lrg_procedural_texture_render_mesh_image()= bakes one channel into an image for the uvs of a mesh, with more detail than its vertices hold. Each place needs a texel of its own: the uvs of a lathe or an extrusion do, a mesh from a distance field is unwrapped first.
+- Colours, displacement, images and curvature refuse a mesh whose triangles name vertices it does not have (=LRG_MESH_DATA_ERROR_INVALID=); =lrg_mesh_data_clean()= repairs one. The mesh may carry any number of layers: the ones the graph asks for are used.
 - =lrg_groom_coat_set_layer_texture()= colours the strands of a [[file:../groom/index.org][groom]]; it provides =barb=, =shaft= and =random= itself.
 - =lrg_procedural_texture_displace_mesh()= moves the vertices along their normals. Vertices at one place move together, so uv seams stay closed.
 - =lrg_procedural_texture_compute_curvature()= writes the curvature as a layer.

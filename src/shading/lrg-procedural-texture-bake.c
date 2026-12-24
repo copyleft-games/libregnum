@@ -19,6 +19,7 @@
 
 #include "lrg-parallel-rows-private.h"
 #include "lrg-procedural-texture-private.h"
+#include "../scene/lrg-mesh-data-private.h"
 #include "../scene/lrg-texel-map-private.h"
 
 #define MAX_IMAGE_SIZE (16384u)
@@ -549,12 +550,39 @@ normalize3 (gfloat *v)
 	return TRUE;
 }
 
-gboolean
-lrg_procedural_point_set_from_mesh (LrgProceduralPoint *self,
-                                    const LrgMeshData  *mesh,
-                                    guint               triangle,
-                                    gfloat              u,
-                                    gfloat              v)
+/* Gives a point the value of the mesh's layer @name; those named
+ * `curvature` and `random` set the members too.  A name the mesh does not
+ * have, or one the point has no room for, changes nothing. */
+static void
+point_take_layer (LrgProceduralPoint *self,
+                  const LrgMeshData  *mesh,
+                  const gchar        *name,
+                  guint               triangle,
+                  gfloat              u,
+                  gfloat              v)
+{
+	gfloat values[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	guint n = 0;
+
+	if (lrg_mesh_data_get_layer (mesh, name, &n, NULL) == NULL || n == 0 || n > 4 ||
+	    !lrg_mesh_data_interpolate_layer (mesh, name, triangle, u, v, values))
+		return;
+	if (n == 1 && g_strcmp0 (name, "curvature") == 0)
+		self->curvature = values[0];
+	if (n == 1 && g_strcmp0 (name, "random") == 0)
+		self->random = values[0];
+	if (self->n_layers < LRG_PROCEDURAL_POINT_MAX_LAYERS)
+		lrg_procedural_point_set_layer (self, name, values, n);
+}
+
+/* All of a point of a mesh but its layers.  The three corners are checked
+ * here, the rest of the index buffer is not looked at. */
+static gboolean
+point_set_surface (LrgProceduralPoint *self,
+                   const LrgMeshData  *mesh,
+                   guint               triangle,
+                   gfloat              u,
+                   gfloat              v)
 {
 	const gfloat *positions;
 	const gfloat *uvs;
@@ -565,12 +593,13 @@ lrg_procedural_point_set_from_mesh (LrgProceduralPoint *self,
 	guint i;
 	guint c;
 
-	g_return_val_if_fail (self != NULL && mesh != NULL, FALSE);
-
 	if (triangle >= lrg_mesh_data_get_n_triangles (mesh))
 		return FALSE;
 	positions = lrg_mesh_data_get_positions (mesh, NULL);
 	indices = lrg_mesh_data_get_indices (mesh, NULL) + (gsize) triangle * 3;
+	for (i = 0; i < 3; i++)
+		if (indices[i] >= lrg_mesh_data_get_n_vertices (mesh))
+			return FALSE;
 	uvs = lrg_mesh_data_get_uvs (mesh, NULL);
 	for (i = 0; i < 3; i++)
 		p[i] = positions + (gsize) indices[i] * 3;
@@ -616,24 +645,25 @@ lrg_procedural_point_set_from_mesh (LrgProceduralPoint *self,
 				self->dpdv[c] = (e2[c] * du1 - e1[c] * du2) / det;
 			}
 	}
+	return TRUE;
+}
 
+gboolean
+lrg_procedural_point_set_from_mesh (LrgProceduralPoint *self,
+                                    const LrgMeshData  *mesh,
+                                    guint               triangle,
+                                    gfloat              u,
+                                    gfloat              v)
+{
+	guint i;
+
+	g_return_val_if_fail (self != NULL && mesh != NULL, FALSE);
+
+	if (!point_set_surface (self, mesh, triangle, u, v))
+		return FALSE;
 	self->n_layers = 0;
 	for (i = 0; i < lrg_mesh_data_get_n_layers (mesh); i++)
-	{
-		const gchar *name = lrg_mesh_data_get_layer_name (mesh, i);
-		gfloat values[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-		guint n = 0;
-
-		lrg_mesh_data_get_layer (mesh, name, &n, NULL);
-		if (n == 0 || n > 4 || !lrg_mesh_data_interpolate_layer (mesh, name, triangle, u, v, values))
-			continue;
-		if (n == 1 && g_strcmp0 (name, "curvature") == 0)
-			self->curvature = values[0];
-		if (n == 1 && g_strcmp0 (name, "random") == 0)
-			self->random = values[0];
-		if (self->n_layers < LRG_PROCEDURAL_POINT_MAX_LAYERS)
-			lrg_procedural_point_set_layer (self, name, values, n);
-	}
+		point_take_layer (self, mesh, lrg_mesh_data_get_layer_name (mesh, i), triangle, u, v);
 	return TRUE;
 }
 
@@ -890,7 +920,7 @@ lrg_procedural_texture_compute_curvature (LrgMeshData *mesh,
 
 	g_return_val_if_fail (mesh != NULL, FALSE);
 
-	if (lrg_mesh_data_get_n_triangles (mesh) == 0)
+	if (lrg_mesh_data_get_n_triangles (mesh) == 0 || !_lrg_mesh_data_check_indices (mesh, G_STRFUNC, NULL))
 		return FALSE;
 	places = find_places (mesh, &place_of, &n_places);
 	n = lrg_mesh_data_get_n_vertices (mesh);
@@ -1074,6 +1104,8 @@ lrg_procedural_texture_apply_to_mesh (LrgProceduralTexture  *self,
 	n = lrg_mesh_data_get_n_vertices (mesh);
 	if (n == 0)
 		return TRUE;
+	if (!_lrg_mesh_data_check_indices (mesh, NULL, error))
+		return FALSE;
 	places = find_places (mesh, &place_of, &n_places);
 	uv_edge = uv_edge_lengths (mesh);
 	colors = g_new (gfloat, n * 4);
@@ -1132,6 +1164,8 @@ lrg_procedural_texture_displace_mesh (LrgProceduralTexture  *self,
 	n = lrg_mesh_data_get_n_vertices (mesh);
 	if (n == 0)
 		return TRUE;
+	if (!_lrg_mesh_data_check_indices (mesh, NULL, error))
+		return FALSE;
 	places = find_places (mesh, &place_of, &n_places);
 	uv_edge = uv_edge_lengths (mesh);
 	heights = g_new (gfloat, n);
@@ -1221,10 +1255,18 @@ atlas_range (gsize    first,
 		LrgProceduralPoint point;
 		LrgProceduralSample s;
 		gfloat value[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+		const GPtrArray *names = job->program->layers;
 		guint c;
 
 		lrg_procedural_point_init (&point);
-		lrg_procedural_point_set_from_mesh (&point, job->mesh, at->triangle, at->u, at->v);
+		point_set_surface (&point, job->mesh, at->triangle, at->u, at->v);
+		/* the layers the texture reads first: a mesh may carry more than a
+		 * point has room for */
+		for (c = 0; c < names->len; c++)
+			point_take_layer (&point, job->mesh, (const gchar *) g_ptr_array_index (names, c), at->triangle,
+			                  at->u, at->v);
+		point_take_layer (&point, job->mesh, "curvature", at->triangle, at->u, at->v);
+		point_take_layer (&point, job->mesh, "random", at->triangle, at->u, at->v);
 		point.uv_footprint = 1.0f / MIN (job->map->width, job->map->height);
 		point.footprint = MAX (sqrtf (dot3 (point.dpdu, point.dpdu)) / job->map->width,
 		                       sqrtf (dot3 (point.dpdv, point.dpdv)) / job->map->height);
@@ -1302,6 +1344,8 @@ lrg_procedural_texture_render_mesh_image (LrgProceduralTexture  *self,
 	}
 	job.program = _lrg_procedural_texture_get_program (self, error);
 	if (job.program == NULL)
+		return NULL;
+	if (!_lrg_mesh_data_check_indices (mesh, NULL, error))
 		return NULL;
 	map = _lrg_texel_map_new (mesh, LRG_MESH_ATTRIBUTE_UV, width, height, FALSE, TRUE, error);
 	if (map == NULL)

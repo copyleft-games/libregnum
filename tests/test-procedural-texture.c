@@ -1282,6 +1282,90 @@ test_point_from_mesh (void)
 	g_assert_cmpuint (point.n_layers, ==, 1);
 }
 
+/* a triangle of a vertex that is not there: refused */
+static void
+test_stale_indices (void)
+{
+	g_autoptr(LrgProceduralTexture) texture =
+		load ("- {id: a, type: noise}\n"
+		      "- {id: out, type: pbr_output, inputs: {height: a.out, roughness: a.out}}\n");
+	g_autoptr(LrgMeshData) mesh = make_ball (1.0f);
+	g_autoptr(LrgMeshData) before = NULL;
+	LrgProceduralPoint point;
+	GrlImage *image;
+	GError *error = NULL;
+	guint n = lrg_mesh_data_get_n_vertices (mesh);
+	const gint faces[8] = { 3, 60, 61, 110, 3, 60, 61, 4000000 };
+
+	lrg_mesh_data_set_faces (mesh, faces, 2, 8);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (mesh), ==, 2);
+	before = lrg_mesh_data_copy (mesh);
+
+	lrg_procedural_point_init (&point);
+	g_assert_true (lrg_procedural_point_set_from_mesh (&point, mesh, 0, 0.2f, 0.2f));
+	g_assert_false (lrg_procedural_point_set_from_mesh (&point, mesh, 1, 0.2f, 0.2f));
+
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*uses vertex*");
+	g_assert_false (lrg_procedural_texture_compute_curvature (mesh, NULL));
+	g_test_assert_expected_messages ();
+	g_assert_false (lrg_procedural_texture_apply_to_mesh (texture, mesh, 0.0f, TRUE, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+	g_assert_false (lrg_procedural_texture_displace_mesh (texture, mesh, 0.0f, 0.5f, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+	image = lrg_procedural_texture_render_mesh_image (texture, mesh, LRG_PROCEDURAL_CHANNEL_COLOR, 16, 16, 1, &error);
+	g_assert_null (image);
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+
+	g_assert_cmpuint (lrg_mesh_data_get_n_layers (mesh), ==, 0);
+	g_assert_null (lrg_mesh_data_get_colors (mesh, NULL));
+	g_assert_cmpmem (lrg_mesh_data_get_positions (mesh, NULL), n * 3 * sizeof (gfloat),
+	                 lrg_mesh_data_get_positions (before, NULL), n * 3 * sizeof (gfloat));
+}
+
+/* the image has the layer the texture reads, whatever its place in the mesh;
+ * so do the vertex colours */
+static void
+test_many_layers (void)
+{
+	g_autoptr(LrgProceduralTexture) texture =
+		load ("- {id: a, type: layer, params: {name: mask}}\n"
+		      "- {id: out, type: pbr_output, inputs: {roughness: a.value}}\n");
+	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
+	g_autoptr(GrlImage) image = NULL;
+	const guint8 *pixel;
+	g_autoptr(GError) error = NULL;
+	const gfloat uvs[8] = { 0, 0, 1, 0, 1, 1, 0, 1 };
+	const gfloat none[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	const gfloat full[4] = { 0.8f, 0.8f, 0.8f, 0.8f };
+	const gfloat *rough;
+	guint i;
+
+	for (i = 0; i < 4; i++)
+		lrg_mesh_data_add_vertex (mesh, uvs[i * 2], uvs[i * 2 + 1], 0.0f);
+	lrg_mesh_data_add_quad (mesh, 0, 1, 2, 3);
+	lrg_mesh_data_set_uvs (mesh, uvs, 8);
+	for (i = 0; i < LRG_PROCEDURAL_POINT_MAX_LAYERS + 2u; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("other%u", i);
+
+		lrg_mesh_data_set_layer (mesh, name, 1, none, 4);
+	}
+	lrg_mesh_data_set_layer (mesh, "mask", 1, full, 4);
+
+	image = lrg_procedural_texture_render_mesh_image (texture, mesh, LRG_PROCEDURAL_CHANNEL_ROUGHNESS, 8, 8, 1,
+	                                                  &error);
+	g_assert_no_error (error);
+	pixel = grl_image_get_pixels (image, NULL) + (4 * 8 + 4) * 4;
+	g_assert_cmpint (ABS ((gint) pixel[0] - 204), <=, 1);
+
+	g_assert_true (lrg_procedural_texture_apply_to_mesh (texture, mesh, 0.0f, TRUE, &error));
+	rough = lrg_mesh_data_get_layer (mesh, "roughness", NULL, NULL);
+	g_assert_cmpfloat_with_epsilon (rough[0], 0.8f, 1e-3f);
+}
+
 /* ==========================================================================
  * Threads
  * ========================================================================== */
@@ -1346,6 +1430,8 @@ main (int   argc,
 	g_test_add_func ("/procedural-texture/mesh/curvature", test_curvature);
 	g_test_add_func ("/procedural-texture/mesh/displace", test_displace);
 	g_test_add_func ("/procedural-texture/mesh/point", test_point_from_mesh);
+	g_test_add_func ("/procedural-texture/mesh/stale-indices", test_stale_indices);
+	g_test_add_func ("/procedural-texture/mesh/many-layers", test_many_layers);
 	g_test_add_func ("/procedural-texture/threads", test_threads);
 	g_test_add_func ("/procedural-texture/library/defaults", test_defaults);
 	g_test_add_func ("/procedural-texture/graph/refused-numbers", test_refused_numbers);

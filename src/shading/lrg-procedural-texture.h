@@ -332,7 +332,8 @@ gboolean lrg_procedural_point_set_layer (LrgProceduralPoint *self,
  * `curvature` or `random` also sets that member.  The other members keep
  * their values.
  *
- * Returns: %FALSE when @triangle does not exist
+ * Returns: %FALSE when @triangle does not exist or names a vertex the mesh
+ *   does not have
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_point_set_from_mesh (LrgProceduralPoint *self,
@@ -989,7 +990,8 @@ LrgMaterial * lrg_procedural_texture_save_material (LrgProceduralTexture  *self,
  * used when the mesh has one; otherwise the curvature is computed when the
  * graph needs it.
  *
- * Returns: %FALSE when the graph has an error; @mesh is then unchanged
+ * Returns: %FALSE when the graph has an error or a triangle of @mesh names a
+ *   vertex it does not have; @mesh is then unchanged
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_apply_to_mesh (LrgProceduralTexture  *self,
@@ -1016,8 +1018,8 @@ gboolean lrg_procedural_texture_apply_to_mesh (LrgProceduralTexture  *self,
  * %LRG_PROCEDURAL_CHANNEL_NORMAL is relative to the mesh's normals.
  *
  * Returns: (transfer full) (nullable): an RGBA8 image, transparent outside
- *   the charts and their padding, or %NULL when the graph has an error or
- *   the mesh no uvs
+ *   the charts and their padding, or %NULL when the graph has an error, the
+ *   mesh no uvs or a triangle a vertex that does not exist
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_procedural_texture_render_mesh_image (LrgProceduralTexture  *self,
@@ -1060,7 +1062,8 @@ gboolean lrg_procedural_texture_displace_mesh (LrgProceduralTexture  *self,
  * on convex edges) into a one-component layer.  Vertices at the same place
  * share one value.
  *
- * Returns: %FALSE when the mesh has no triangles
+ * Returns: %FALSE when the mesh has no triangles, or one that names a vertex
+ *   it does not have
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_compute_curvature (LrgMeshData *mesh,
