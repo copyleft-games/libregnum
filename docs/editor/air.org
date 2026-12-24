@@ -37,7 +37,7 @@ It then shows the *Materials* page: each thing, what it counts as, and who said 
 :PROPERTIES:
 :CUSTOM_ID: editor-air-panel
 :END:
-On the right, a tab beside Terrain. *View > Panels > Air*, or =lrgeditorctl air show PAGE=.
+On the right, a tab beside Terrain. *View > Panels > Air*, or =lrgeditorctl air show PAGE= with one of the pages below in small letters (=lrgeditorctl air show check=).
 
 | Page | |
 |------+-|

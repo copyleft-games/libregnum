@@ -21,7 +21,7 @@ lrgeditor ./my-room
 :PROPERTIES:
 :CUSTOM_ID: air-start-room
 :END:
-Six boxes, a camera that listens, a radio that plays (a file of your own beside the level), and =air3d=, which is the one component that switches the air on:
+Six boxes, a lamp, a camera that listens, a radio that plays (a file of your own beside the level), and =air3d=, which is the one component that switches the air on:
 
 #+begin_src yaml
 type: level
@@ -38,6 +38,9 @@ nodes:
     transform: {location: [4, 1.6, 3], rotation: [0, 0.8, 0]}
     visual: {kind: camera}
     components: [{type: audio-listener}]
+  - name: Lamp
+    transform: {location: [2.5, 2.2, 2]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.2, range: 8}}
   - name: Floor
     transform: {location: [2.5, -0.1, 2]}
     visual: {kind: primitive, primitive: cube, params: {size_x: 5.4, size_y: 0.2, size_z: 4.4}}
