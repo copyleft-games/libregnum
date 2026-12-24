@@ -2225,45 +2225,18 @@ lrg_air_gas_burn (LrgAirGas *self,
                   gdouble    joules,
                   gdouble    soot)
 {
-	LrgAirSample air;
-	ZoneSum      burnt_before;
-	gint         number;
-	Zone        *z;
-	gdouble      kg;
-	gdouble      share;
-	gdouble      poor;
+	ZoneSum burnt_before;
+	gint    number;
+	Zone   *z;
 
 	g_return_val_if_fail (LRG_IS_AIR_GAS (self) && isfinite (joules) && isfinite (soot), 0.0);
 
-	/* a kilogram of oxygen does not burn more than its own weight of fuel */
-	soot = CLAMP (soot, 0.0, 1.0);
 	number = zone_of_room (self, room);
 	if (number == OUTSIDE)
 		return joules;             /* there is enough outside */
 	z = zone_at (self, number);
-	read_zone (z, &air);
 	zone_sum (z, &burnt_before);
-	share = lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN);
-	if (share <= 0.13 || joules <= 0.0)
-		return 0.0;
-	/* less and less from 17 % down */
-	joules *= MIN ((share - 0.13) / 0.04, 1.0);
-	kg = MIN (joules / 13.1e6, z->mass[LRG_AIR_OXYGEN] * (1.0 - 0.13 / share));
-	joules = kg * 13.1e6;
-	poor = CLAMP ((0.19 - share) / 0.06, 0.0, 1.0);
-	/* wood, CH1.7O0.74: 1.30 kg of carbon dioxide and 0.45 of water for a kg
-	 * of oxygen; the fuel adds the rest of their mass.  With little oxygen up
-	 * to a tenth of a kg of carbon monoxide (Pitts, NIST Monograph 179). */
-	z->mass[LRG_AIR_OXYGEN] -= kg;
-	z->mass[LRG_AIR_CARBON_DIOXIDE] += kg * 1.30;
-	z->mass[LRG_AIR_WATER_VAPOUR] += kg * 0.45;
-	z->mass[LRG_AIR_CARBON_MONOXIDE] += kg * 0.1 * poor;
-	z->mass[LRG_AIR_SOOT] += kg * soot;
-	/* what the fuel brings comes at 298 K */
-	z->energy += joules + kg * (1.30 * energy_of (LRG_AIR_CARBON_DIOXIDE, 298.15) + 0.45 * energy_of (LRG_AIR_WATER_VAPOUR, 298.15)
-	                            + 0.1 * poor * energy_of (LRG_AIR_CARBON_MONOXIDE, 298.15)
-	                            + soot * energy_of (LRG_AIR_SOOT, 298.15)
-	                            - energy_of (LRG_AIR_OXYGEN, 298.15));
+	joules = _lrg_air_burn_solid (z->mass, &z->energy, joules, soot);
 	settle (z);
 	note_given (z, &burnt_before, (gdouble) NAN);
 	return joules;
@@ -2505,6 +2478,54 @@ _lrg_air_burn_mixture (gdouble *mass,
 }
 
 /* m/s that a flame goes through the mixture of @mass, laminar. */
+/* The share of the molecules of @mass that are @species. */
+static gdouble
+fraction_of (const gdouble *mass,
+             guint          species)
+{
+	gdouble sum = 0.0;
+	guint   s;
+
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		if (species_table[s].molar > 0.0)
+			sum += mass[s] / species_table[s].molar;
+	return sum > 0.0 && species_table[species].molar > 0.0 ? mass[species] / species_table[species].molar / sum : 0.0;
+}
+
+gdouble
+_lrg_air_burn_solid (gdouble *mass,
+                     gdouble *energy,
+                     gdouble  joules,
+                     gdouble  soot)
+{
+	const gdouble share = fraction_of (mass, LRG_AIR_OXYGEN);
+	gdouble       kg;
+	gdouble       poor;
+
+	soot = CLAMP (soot, 0.0, 1.0);
+	if (share <= 0.13 || joules <= 0.0)
+		return 0.0;
+	/* less and less from 17 % down */
+	joules *= MIN ((share - 0.13) / 0.04, 1.0);
+	kg = MIN (joules / 13.1e6, mass[LRG_AIR_OXYGEN] * (1.0 - 0.13 / share));
+	joules = kg * 13.1e6;
+	poor = CLAMP ((0.19 - share) / 0.06, 0.0, 1.0);
+	/* wood, CH1.7O0.74: 1.30 kg of carbon dioxide and 0.45 of water for a kg
+	 * of oxygen; the fuel adds the rest of their mass.  With little oxygen up
+	 * to a tenth of a kg of carbon monoxide (Pitts, NIST Monograph 179). */
+	mass[LRG_AIR_OXYGEN] -= kg;
+	mass[LRG_AIR_CARBON_DIOXIDE] += kg * 1.30;
+	mass[LRG_AIR_WATER_VAPOUR] += kg * 0.45;
+	mass[LRG_AIR_CARBON_MONOXIDE] += kg * 0.1 * poor;
+	mass[LRG_AIR_SOOT] += kg * soot;
+	/* what the fuel brings comes at 298 K */
+	*energy += joules + kg * (1.30 * energy_of (LRG_AIR_CARBON_DIOXIDE, 298.15) + 0.45 * energy_of (LRG_AIR_WATER_VAPOUR, 298.15)
+	                          + 0.1 * poor * energy_of (LRG_AIR_CARBON_MONOXIDE, 298.15)
+	                          + soot * energy_of (LRG_AIR_SOOT, 298.15)
+	                          - energy_of (LRG_AIR_OXYGEN, 298.15));
+	return joules;
+}
+
 gdouble
 _lrg_air_flame_speed (const gdouble *mass)
 {

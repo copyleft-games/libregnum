@@ -513,6 +513,44 @@ test_ignite (void)
 	clear_house (&h);
 }
 
+/* A fire burns the air it stands in: one on a floor uses the oxygen of its own
+ * layer and chokes in its own exhaust while the air under the ceiling is still
+ * good.  13.1 MJ for a kg of oxygen (Huggett 1980), and nothing burns below
+ * 13 % of it. */
+static void
+test_fire (void)
+{
+	House        h;
+	LrgAirSample air;
+	gdouble      given = 0.0;
+	gdouble      low;
+	gdouble      high;
+	guint        i;
+
+	make_house (&h, FALSE);
+	lrg_air_grid_set_shape_enabled (h.grid, h.door, TRUE);
+	look (&h);
+	start_air (&h);
+	/* 60 kW on the floor for two minutes, which is a chair burning */
+	for (i = 0; i < 1200; i++)
+	{
+		given += lrg_air_layers_burn (h.layers, h.room[0], 0.2, 60e3 * 0.1, 0.02);
+		step_house (&h, 0.1);
+	}
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 0.2, &air));
+	low = lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN);
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 2.8, &air));
+	high = lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN);
+	g_test_message ("the fire gave %.2f MJ of 7.2; oxygen %.1f %% at the fire and %.1f %% under the ceiling", given / 1e6,
+	                100.0 * low, 100.0 * high);
+	/* it used what was beside it, not the room */
+	g_assert_cmpfloat (low, <, high);
+	g_assert_cmpfloat (given, >, 1e6);
+	/* and a fire in a room without layers at all is the gas's business */
+	g_assert_cmpfloat (lrg_air_layers_burn (h.layers, 60000, 0.2, 1e3, 0.02), ==, 1e3);
+	clear_house (&h);
+}
+
 /* Mass and energy stay what they are: odd frame times, a cellar, doors and
  * stairwells that open and close, gas that comes in and out. */
 static void
@@ -890,6 +928,7 @@ main (int   argc,
 	g_test_add_func ("/air-layers/cellar", test_cellar);
 	g_test_add_func ("/air-layers/slow", test_slow);
 	g_test_add_func ("/air-layers/ignite", test_ignite);
+	g_test_add_func ("/air-layers/fire", test_fire);
 	g_test_add_func ("/air-layers/conservation", test_conservation);
 	g_test_add_func ("/air-layers/numbers", test_numbers);
 	g_test_add_func ("/air-layers/breathing", test_breathing);

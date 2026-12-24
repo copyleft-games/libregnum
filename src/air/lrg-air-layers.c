@@ -1609,6 +1609,28 @@ lrg_air_layers_heat (LrgAirLayers *self,
 	write_rooms (self);
 }
 
+gdouble
+lrg_air_layers_burn (LrgAirLayers *self,
+                     guint         room,
+                     gdouble       height,
+                     gdouble       joules,
+                     gdouble       soot)
+{
+	Room  *found;
+	Layer *layer;
+
+	g_return_val_if_fail (LRG_IS_AIR_LAYERS (self) && isfinite (joules) && isfinite (soot) && isfinite (height), 0.0);
+
+	found = room_of (self, room);
+	if (found == NULL || found->n == 0)
+		return joules;              /* no room of ours: there is air enough */
+	layer = layer_of (self, found, layer_at (self, found, height));
+	joules = _lrg_air_burn_solid (layer->mass, &layer->energy, joules, soot);
+	settle_layer (layer, found->pressure);
+	write_rooms (self);
+	return joules;
+}
+
 void
 lrg_air_layers_stir (LrgAirLayers *self,
                      guint         room,

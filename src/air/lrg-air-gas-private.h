@@ -90,6 +90,12 @@ G_GNUC_INTERNAL gdouble       _lrg_air_burn_mixture     (gdouble           *mass
                                                          gdouble           *energy,
                                                          gdouble            share);
 G_GNUC_INTERNAL gdouble       _lrg_air_flame_speed      (const gdouble     *mass);
+/* A fire of solid things in @mass: 13.1 MJ for a kg of oxygen, as
+ * lrg_air_gas_burn() says.  Returns the joules there was oxygen for. */
+G_GNUC_INTERNAL gdouble       _lrg_air_burn_solid       (gdouble           *mass,
+                                                         gdouble           *energy,
+                                                         gdouble            joules,
+                                                         gdouble            soot);
 
 typedef enum
 {

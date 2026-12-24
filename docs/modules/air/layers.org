@@ -82,6 +82,7 @@ main (void)
 | =lrg_air_layers_get_at()=, =lrg_air_layers_sample()= | the air at a height, between the middles of the layers above and below it |
 | =lrg_air_layers_release()= | something at a height: a bottle on the floor, a flare at the ceiling |
 | =lrg_air_layers_stir()= | people, fans and fights mix the layers of a room for a second |
+| =lrg_air_layers_heat()=, =lrg_air_layers_burn()= | heat at a height, and a fire of solid things that takes the oxygen of the layer it stands in |
 | =lrg_air_layers_ignite()=, =lrg_air_layers_get_burning()= | a pilot light at a height: the flame runs through the layers that can burn and leaves the rest |
 | =lrg_air_layers_get_flow()= | kg/s each way through an opening, and the height where it turns round |
 | =lrg_air_layers_get_total()=, =lrg_air_layers_get_handover()= | the ledger: what there is, and what the layers and the gas disagreed about |
@@ -133,7 +134,7 @@ At the end of a step the masses and the energy of each room go into the gas, whi
 | =layers= | no | whether rooms have layers at all |
 | =layer-thickness= | 0.6 | metres of one layer |
 
-With =layers= on, every answer of =lrg_air_flow_sample()= and =lrg_air_state_sample()= is that of the layer at the height asked for, so breathing, flames, sensors, the speed of sound, balloons and whatever follows the air see the gas where it really is. =lrg_air_flow_set_layered()= and =lrg_air_flow_get_layers()= do it from code. The editor's Air panel lists the layers of each room under it, with what is in them.
+With =layers= on, every answer of =lrg_air_flow_sample()= and =lrg_air_state_sample()= is that of the layer at the height asked for, so breathing, flames, sensors, the speed of sound, balloons and whatever follows the air see the gas where it really is. A balloon or a body gets the lift of the air it is in ([[file:forces.org][forces]]), fires of =lrg_air_flow_add_fire()= take the oxygen of the layer they burn in, and the soot and the heat that a box of [[file:smoke.org][smoke]] gives back to a room go in at the height they came out at. =lrg_air_flow_set_layered()= and =lrg_air_flow_get_layers()= do it from code. The editor's Air panel lists the layers of each room under it, with what is in them.
 
 ** Seeing it
 :PROPERTIES:
@@ -184,6 +185,8 @@ With layers the air of the head is not the mean of the room: in the test a child
 | Carbon dioxide on a floor after an hour of still air | 89 % of it still there | 0.39 m spread | sqrt (2 D t) |
 | Methane under a ceiling: the room as a whole | 0.34 of the limit of flames | | Zabetakis |
 | the layer under the ceiling | 1.87 of it, and it catches | | |
+| A fire of 60 kW for two minutes on a floor | 7.20 MJ, 19.5 % of oxygen at it and 19.8 % at the ceiling | 7.2 MJ | 13.1 MJ a kg of oxygen, Huggett 1980 |
+| Heat in the lowest layer of a room 3 m high | the ceiling 68 K warmer in half a minute | | a gravity current of 0.4 m/s |
 | Mass of every species and energy after 2000 odd steps with doors and stairs | 1e-13 | 0 | |
 | Oxygen of air at sea level | 21.22 kPa | 21.2 | partial pressure |
 | Carbon monoxide of 2000 ppm, a dose in | 13.1 min | 13.7 | Purser, SFPE Handbook |

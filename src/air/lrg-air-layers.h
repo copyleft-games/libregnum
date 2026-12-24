@@ -237,6 +237,31 @@ void lrg_air_layers_stir (LrgAirLayers *self,
                           gdouble       strength);
 
 /**
+ * lrg_air_layers_burn:
+ * @self: an #LrgAirLayers
+ * @room: the number of a room
+ * @height: metres in the world: where the fire is
+ * @joules: what a fire of solid things wants to give off
+ * @soot: kg of smoke for a kg of oxygen used
+ *
+ * A fire at a height: it takes the oxygen of the layer it burns in and leaves
+ * its carbon dioxide, water, carbon monoxide and soot there, so a fire on a
+ * floor chokes in its own exhaust while the air under the ceiling is still
+ * good.  lrg_air_gas_burn() does the same for a whole room, with the numbers
+ * and their sources.
+ *
+ * Returns: the joules there was oxygen for
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_air_layers_burn (LrgAirLayers *self,
+                             guint         room,
+                             gdouble       height,
+                             gdouble       joules,
+                             gdouble       soot);
+
+/**
  * lrg_air_layers_ignite:
  * @self: an #LrgAirLayers
  * @room: the number of a room
