@@ -653,6 +653,16 @@ lrg_audio_source_component_world_exited (LrgComponent *component,
 	lrg_audio_source_component_stop (LRG_AUDIO_SOURCE_COMPONENT (component));
 }
 
+/* Whether the air that this sounds in is still that of the level. */
+static gboolean
+is_in_air_of_level (LrgAudioSourceComponent *self)
+{
+	LrgWorld3D           *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgAirSoundComponent *now = world != NULL ? lrg_air_sound_component_find (world) : NULL;
+
+	return now != NULL && lrg_air_sound_component_get_sound (now) == self->air;
+}
+
 /* Moves the voice with the entity; restarts a looping device voice that
  * ended (a mixer voice loops by itself). */
 static void
@@ -662,6 +672,13 @@ lrg_audio_source_component_late_update (LrgComponent *component,
 	LrgAudioSourceComponent *self = LRG_AUDIO_SOURCE_COMPONENT (component);
 	LrgAudioManager         *manager;
 
+	/* a level that got other air, for a player who chose another quality, say:
+	 * nobody renders the old one any more */
+	if (self->air != NULL && !is_in_air_of_level (self))
+	{
+		self->begins = self->loop && lrg_component_get_enabled (component);
+		lrg_audio_source_component_stop (self);
+	}
 	if (self->begins)
 	{
 		self->begins = FALSE;

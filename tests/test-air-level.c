@@ -1114,6 +1114,113 @@ test_two_fires (void)
 	}
 }
 
+/* A radio that plays from the beginning sounds through the air also when the
+ * first frames are too short for a fixed step, and goes on when the player chooses
+ * another quality. */
+static void
+test_radio (void)
+{
+	g_autoptr(LrgWorld3D)              world = make_room ();
+	LrgAirComponent                   *air = add_air (world, "Air", small, LRG_AIR_QUALITY_MEDIUM);
+	g_autoptr(LrgEntity3D)             radio = lrg_entity3d_new_with_name ("Radio");
+	g_autoptr(LrgAudioSourceComponent) source = lrg_audio_source_component_new ();
+	g_autoptr(LrgWaveData)             wave = NULL;
+	const gfloat                       at[3] = { 1.0f, 1.0f, 1.0f };
+	gfloat                             samples[480];
+	LrgAirSound                       *first;
+	LrgAirSound                       *second;
+	guint                              i;
+
+	for (i = 0; i < G_N_ELEMENTS (samples); i++)
+		samples[i] = sinf (2.0f * (gfloat) G_PI * (gfloat) i / 48.0f);
+	wave = lrg_wave_data_new_from_samples (48000, 32, 1, (const guint8 *) samples, sizeof samples);
+	g_object_set (air, "smoke", FALSE, NULL);
+	lrg_audio_source_component_set_wave (source, wave);
+	g_object_set (source, "air-level", 70.0f, "loop", TRUE, "autoplay", TRUE, NULL);
+	lrg_entity3d_add_component (radio, LRG_COMPONENT (source));
+	lrg_entity3d_set_position (radio, at);
+	lrg_world3d_add_entity (world, radio);
+
+	lrg_world3d_step (world, 1.0f / 240.0f);
+	g_assert_nonnull (lrg_air_component_get_sound_component (air));
+	first = lrg_air_sound_component_get_sound (lrg_air_component_get_sound_component (air));
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (first), ==, 1);
+	g_assert_true (lrg_audio_source_component_is_playing (source));
+
+	g_object_ref (first);
+	g_object_set (air, "quality", LRG_AIR_QUALITY_LOW, NULL);
+	run (world, 3);
+	second = lrg_air_sound_component_get_sound (lrg_air_component_get_sound_component (air));
+	g_assert_true (second != first);
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (second), ==, 1);
+	g_object_unref (first);
+	/* what is not to go on does not */
+	g_object_set (source, "loop", FALSE, NULL);
+	g_object_set (air, "quality", LRG_AIR_QUALITY_MEDIUM, NULL);
+	run (world, 3);
+	second = lrg_air_sound_component_get_sound (lrg_air_component_get_sound_component (air));
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (second), ==, 0);
+	g_assert_false (lrg_audio_source_component_is_playing (source));
+}
+
+/* Gas in a room, the pressure of a tank and a radio are the game's and not that
+ * of the graphics settings. */
+static void
+test_other_quality (void)
+{
+	static const LrgAirQuality order[] = { LRG_AIR_QUALITY_LOW, LRG_AIR_QUALITY_HIGH, LRG_AIR_QUALITY_OFF, LRG_AIR_QUALITY_MEDIUM };
+	g_autoptr(LrgWorld3D)          world = make_room ();
+	LrgAirComponent               *air = add_air (world, "Air", small, LRG_AIR_QUALITY_MEDIUM);
+	g_autoptr(LrgEntity3D)         bottle = lrg_entity3d_new_with_name ("Bottle");
+	g_autoptr(LrgAirTankComponent) tank = lrg_air_tank_component_new ("carbon-dioxide", 0.01f, 2.0e6f);
+	const gfloat                   at[3] = { 1.0f, 1.0f, 1.0f };
+	LrgAirFlow                    *flow;
+	LrgAirSample                   there;
+	LrgAirSample                   first;
+	LrgAirSample                   now;
+	gdouble                        left[2];
+	guint                          i;
+
+	g_object_set (air, "smoke", FALSE, "sound", FALSE, NULL);
+	g_object_set (tank, "hole", 0.005f, "open", TRUE, NULL);
+	lrg_entity3d_add_component (bottle, LRG_COMPONENT (tank));
+	lrg_entity3d_set_position (bottle, at);
+	lrg_world3d_add_entity (world, bottle);
+	g_assert_true (lrg_air_component_prepare (air));
+	run (world, 60);
+	g_object_set (tank, "open", FALSE, NULL);
+	run (world, 2);
+	flow = lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air));
+	g_assert_true (lrg_air_flow_sample (flow, at, &first));
+	(void) lrg_air_tank_component_get_content (tank, &there);
+	left[0] = there.pressure;
+	g_assert_cmpfloat (first.content[LRG_AIR_CARBON_DIOXIDE], >, 0.002f);
+	for (i = 0; i < G_N_ELEMENTS (order); i++)
+	{
+		guint wait;
+
+		g_object_set (air, "quality", order[i], NULL);
+		run (world, 10);
+		if (order[i] == LRG_AIR_QUALITY_OFF)
+			continue;
+		for (wait = 0; wait < 5000 && lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air)) == NULL; wait++)
+		{
+			run (world, 1);
+			g_usleep (1000);
+		}
+		run (world, 2);
+		flow = lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air));
+		g_assert_true (lrg_air_flow_sample (flow, at, &now));
+		(void) lrg_air_tank_component_get_content (tank, &there);
+		left[1] = there.pressure;
+		g_test_message ("%u: CO2 %.5f of %.5f kg/m3, %.0f of %.0f Pa, bottle at %.4g of %.4g Pa", i, (gdouble) now.content[LRG_AIR_CARBON_DIOXIDE],
+		                (gdouble) first.content[LRG_AIR_CARBON_DIOXIDE], (gdouble) now.pressure, (gdouble) first.pressure, left[1], left[0]);
+		/* cells of another size measure the room a little otherwise */
+		g_assert_cmpfloat (fabsf (now.content[LRG_AIR_CARBON_DIOXIDE] / first.content[LRG_AIR_CARBON_DIOXIDE] - 1.0f), <, 0.03f);
+		g_assert_cmpfloat (fabs (left[1] / left[0] - 1.0), <, 0.01);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1143,5 +1250,7 @@ main (int   argc,
 	g_test_add_func ("/air/level/other-land", test_other_land);
 	g_test_add_func ("/air/level/unseen-smoke", test_unseen_smoke);
 	g_test_add_func ("/air/level/two-fires", test_two_fires);
+	g_test_add_func ("/air/level/radio", test_radio);
+	g_test_add_func ("/air/level/other-quality", test_other_quality);
 	return g_test_run ();
 }

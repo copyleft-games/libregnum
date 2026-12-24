@@ -57,6 +57,7 @@ begin_level (LrgWorld3D *world)
 #+end_src
 
 - *Budget*: when the thread of the game spends more than =budget= milliseconds a frame on it, the smoke takes longer steps and then fewer places have a response of their own; it takes them up again when there is time (=lrg_air_component_get_thrift()=, =lrg_air_component_get_cost()=). What the graphics card does is not counted.
+- *Another quality while the level runs*, for a menu: the grid, the waves and the smoke are made anew; the gas, pressure and warmth of the rooms, what is in tanks and the sources that loop go on. Another size, =cell=, =sound=, =flow= or =smoke= begins with new air.
 - *Background* (=background=, on): the grid is worked out on a thread of its own, so no frame waits for a door or a hole; rooms know of it two steps later. A large level that was not prepared goes on without walls and rooms until its grid is made (=lrg_air_flow_component_get_flow()= is =NULL= so long).
 - *Films*: =lrg_air_component_set_offline()= waits for everything in each step and ignores the budget; on the processor the level then goes the same way each time. What a graphics card adds up may differ in the last digits, and what flutters shows it after some seconds.
 - *Saved games*: it is an =LrgSaveable=. Rooms, gusts, visible smoke, broken panes and their shards, guns, charges, tanks and the liquid on floors are in it ([[file:multiplayer.org::#air-saving][what exactly]]).
