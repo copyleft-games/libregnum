@@ -1069,7 +1069,14 @@ add_node_item (NodeWalk      *walk,
 			LrgComponent *comp = (self->editor != NULL) ? lrg_editor_voxel_node_component (self->editor, node) : NULL;
 
 			if (comp != NULL)
+			{
 				lrg_component_collect_render (comp, walk->list);
+				/* chunks stream in and mesh a few per draw, and viewports draw
+				 * on demand: ask for another until the world is all there */
+				if (LRG_IS_VOXEL_WORLD_COMPONENT (comp) &&
+				    !lrg_voxel_world_component_is_settled (LRG_VOXEL_WORLD_COMPONENT (comp)))
+					self->generation++;
+			}
 		}
 		return;
 

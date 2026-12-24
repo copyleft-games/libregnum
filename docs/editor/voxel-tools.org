@@ -91,7 +91,7 @@ Create > *Voxel World* (or the hierarchy's and viewport's Create submenus, or IP
 3. A 64 x 64 floor (stone at y = -2, grass at y = -1, x and z from -32 to 31) is built and saved, so the world has something to stand on and the region directory exists.
 4. The node moves to the origin and points at the file (project-relative).
 
-A fixed world (no generator) loads every stored chunk when it is opened. A =.rvworld= with a generator recipe, or (0.24) a =generator:= naming a game's generator factory, streams around the editor camera like it does in the game; edits to it are stored as modified chunks.
+A fixed world (no generator) loads every stored chunk when it is opened. A =.rvworld= with a generator recipe, or (0.24) a =generator:= naming a game's generator factory, streams around the editor camera like it does in the game; edits to it are stored as modified chunks. The viewport keeps redrawing while chunks load, light and mesh (=lrg_voxel_world_component_is_settled()=), then goes back to drawing on demand.
 
 Create > *Voxel Model* adds a =voxel-model= node; set its asset in the Inspector, or use =voxel.create {name, model: "voxels/crate.vox"}=. Model nodes are drawn as authored (all parts, frame 0); rig and animate them in code (=lrg_voxel_model_component_rig()=, [[file:../modules/voxel/rigging-animation.org][rigging]]).
 
