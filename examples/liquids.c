@@ -373,6 +373,8 @@ run_glass (Stage       *stage,
 		g_printerr ("liquids: %s\n", error->message);
 		return 1;
 	}
+	/* what is spilled runs on over the table, not against the end of the box */
+	lrg_liquid_particles_set_open_sides (particles, LRG_AIR_SIDE_ALL & ~LRG_AIR_SIDE_Y_MIN);
 	lrg_math3d_identity (m);
 	m[13] = -0.02f;
 	lrg_liquid_particles_add_collider (particles, table, m);
