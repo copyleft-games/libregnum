@@ -176,6 +176,15 @@ read_settings (LrgEditorServer    *server,
 		if (sp_has (params, l->data) && !g_strv_contains (stroke_keys, l->data) &&
 		    !set_setting (settings, params, l->data, error))
 			return NULL;
+	/* the picture of the brush; a preset loaded its own beside itself */
+	if (sp_has (params, "alpha"))
+	{
+		g_autoptr(GError) local = NULL;
+
+		lrg_sculpt_settings_set_alpha (settings, NULL, 0, 0);
+		if (!lrg_sculpt_settings_load_alpha (settings, lrg_editor_server_get_project_dir (server), &local))
+			return sp_fail (error, local);
+	}
 	return g_steal_pointer (&settings);
 }
 
@@ -334,15 +343,6 @@ apply_stroke (LrgMeshSculpt *sculpt,
  * sculpt.*
  * ========================================================================== */
 
-/* The node of @params or the selected one, opened. */
-static LrgSculptComponent *
-get_sculpt (LrgEditorServer  *server,
-            JsonObject       *params,
-            LrgNode         **out_node,
-            GError          **error)
-{
-	LrgEditor          *editor = lrg_editor_server_get_editor (server);
-	const gchar        *ref;
 /* A sculpt is not part of what Stop brings back, so nobody touches it while
  * the level plays. */
 static gboolean
@@ -356,6 +356,15 @@ check_not_playing (LrgEditorServer  *server,
 	return FALSE;
 }
 
+/* The node of @params or the selected one, opened. */
+static LrgSculptComponent *
+get_sculpt (LrgEditorServer  *server,
+            JsonObject       *params,
+            LrgNode         **out_node,
+            GError          **error)
+{
+	LrgEditor          *editor = lrg_editor_server_get_editor (server);
+	const gchar        *ref;
 	LrgNode            *node;
 	LrgSculptComponent *comp;
 	g_autoptr(GError)   local = NULL;
@@ -520,23 +529,20 @@ m_sculpt_stroke (LrgEditorServer  *server,
 	JsonNode           *reply;
 	gboolean            changed;
 
-	if (comp == NULL)
-		return NULL;
-	stroke = read_stroke (server, params, lrg_editor_sculptor_get_settings (editor), error);
 	if (stroke == NULL)
 		return NULL;
-	changed = apply_stroke (lrg_sculpt_component_get_sculpt (comp), stroke);
-	stroke_free (stroke);
-	if (changed)
-		lrg_editor_sculptor_commit (editor, node, "Sculpt");
-	reply = sculpt_json (server, node, comp);
-	json_object_set_boolean_member (json_node_get_object (reply), "changed", changed);
 	comp = get_sculpt (server, params, &node, error);
 	if (comp == NULL)
 	{
 		stroke_free (stroke);
 		return NULL;
 	}
+	changed = apply_stroke (lrg_sculpt_component_get_sculpt (comp), stroke);
+	stroke_free (stroke);
+	if (changed)
+		lrg_editor_sculptor_commit (editor, node, "Sculpt");
+	reply = sculpt_json (server, node, comp);
+	json_object_set_boolean_member (json_node_get_object (reply), "changed", changed);
 	return reply;
 }
 
@@ -648,14 +654,14 @@ m_sculpt_save (LrgEditorServer  *server,
 	g_autoptr(GError)  local = NULL;
 	JsonObject        *o;
 
+	if (!check_not_playing (server, error))
+		return NULL;
 	if (!lrg_editor_sculptor_save_all (lrg_editor_server_get_editor (server), &local))
 		return sp_fail (error, local);
 	o = json_object_new ();
 	json_object_set_boolean_member (o, "saved", TRUE);
 	return sp_node (o);
 }
-	if (!check_not_playing (server, error))
-		return NULL;
 
 /* ==========================================================================
  * Files: what the mesh.* jobs share
@@ -724,12 +730,29 @@ do_boolean (Work         *work,
             GError      **error)
 {
 	g_autoptr(EditorModel) other = editor_model_load (work->other, error);
+	g_autoptr(GPtrArray)   added = NULL;
 	LrgMeshData           *mesh = NULL;
+	guint                  i;
 
 	if (other == NULL)
 		return FALSE;
 	if (work->has_matrix)
 		lrg_mesh_data_transform (other->mesh, work->matrix);
+	/* Unnamed slots of the same number become one.  With a material of its own
+	 * a slot has to stay apart, so it gets a name for as long as this takes. */
+	added = g_ptr_array_new_with_free_func (g_free);
+	for (i = 0; i < other->materials->len; i++)
+	{
+		gchar *name = NULL;
+
+		if (g_ptr_array_index (other->materials, i) != NULL &&
+		    lrg_mesh_data_get_material_slot_name (other->mesh, i) == NULL)
+		{
+			name = g_strdup_printf ("lrg-boolean-%u", i);
+			lrg_mesh_data_set_material_slot_name (other->mesh, i, name);
+		}
+		g_ptr_array_add (added, name);
+	}
 	lrg_editor_job_report (job, 0.2, "Combining");
 	if (work->exact)
 		mesh = lrg_mesh_data_boolean_exact (model->mesh, other->mesh, (LrgMeshBoolean) work->operation, error);
@@ -741,28 +764,27 @@ do_boolean (Work         *work,
 	replace_mesh (model, mesh);
 	/* the materials of the second mesh come after those of the first, unless
 	 * a slot of the same name is there */
+	for (i = 0; i < other->materials->len; i++)
 	{
-		guint i;
+		const gchar *name = lrg_mesh_data_get_material_slot_name (other->mesh, i);
+		gint         slot = name != NULL ? lrg_mesh_data_find_material_slot (mesh, name) : -1;
+		LrgMaterial *material = g_ptr_array_index (other->materials, i);
 
-		for (i = 0; i < other->materials->len; i++)
-		{
-			const gchar *name = lrg_mesh_data_get_material_slot_name (other->mesh, i);
-			gint         slot = name != NULL ? lrg_mesh_data_find_material_slot (mesh, name) : -1;
-			LrgMaterial *material = g_ptr_array_index (other->materials, i);
+		/* nothing of it is left */
+		if (slot < 0)
+			continue;
+		if (g_ptr_array_index (added, i) != NULL)
+			lrg_mesh_data_set_material_slot_name (mesh, (guint) slot, NULL);
+		while ((gint) model->materials->len <= slot)
+			g_ptr_array_add (model->materials, NULL);
+		if (g_ptr_array_index (model->materials, slot) == NULL && material != NULL)
+			g_ptr_array_index (model->materials, slot) = g_object_ref (material);
+	}
+	for (i = 0; i < other->images->len; i++)
+	{
+		const ModelImage *image = g_ptr_array_index (other->images, i);
 
-			if (slot < 0)
-				slot = (gint) (model->materials->len + i);
-			while ((gint) model->materials->len <= slot)
-				g_ptr_array_add (model->materials, NULL);
-			if (g_ptr_array_index (model->materials, slot) == NULL && material != NULL)
-				g_ptr_array_index (model->materials, slot) = g_object_ref (material);
-		}
-		for (i = 0; i < other->images->len; i++)
-		{
-			const ModelImage *image = g_ptr_array_index (other->images, i);
-
-			editor_model_add_image (model, image->material, image->slot, image->image);
-		}
+		editor_model_add_image (model, image->material, image->slot, image->image);
 	}
 	return TRUE;
 }

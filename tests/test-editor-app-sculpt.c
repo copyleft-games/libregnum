@@ -817,6 +817,31 @@ test_escape (EditorAppFixture *f,
 	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), ==, top);
 }
 
+/* A picture for the brush that is not there is an error, not ignored. */
+static void
+test_alpha (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	LrgNode            *ball = ball_level (f);
+	g_autofree gchar   *path = g_build_filename (f->project, "dots.png", NULL);
+	g_autoptr(GrlImage) image = NULL;
+	const GrlColor      black = { 0, 0, 0, 255 };
+	gfloat              top;
+
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.open'}");
+	top = top_of (sculpt_of (f, ball));
+	assert_refused (f, "{'id':1,'method':'sculpt.stroke','params':{'brush':'inflate','radius':0.3,'strength':1,"
+	                   "'front-only':false,'alpha':'gone.png','points':[[0,0.5,0]]}}", "gone.png");
+	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), ==, top);
+
+	/* and one that is there counts: nothing passes a black one */
+	image = grl_image_new_color (16, 16, &black);
+	g_assert_true (grl_image_export (image, path));
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.stroke','params':{'brush':'inflate','radius':0.3,'strength':1,"
+	               "'front-only':false,'alpha':'dots.png','points':[[0,0.5,0]]}}");
+	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), ==, top);
+}
+
 /* The date of a file, long ago: the autosave is newer whatever the clock's
  * steps are. */
 static void
@@ -917,6 +942,7 @@ main (int    argc,
 	g_test_add ("/editor-app/sculpt/playing", EditorAppFixture, NULL, efx_setup, test_playing, efx_teardown);
 	g_test_add ("/editor-app/sculpt/click-beside", EditorAppFixture, NULL, efx_setup, test_click_beside, efx_teardown);
 	g_test_add ("/editor-app/sculpt/escape", EditorAppFixture, NULL, efx_setup, test_escape, efx_teardown);
+	g_test_add ("/editor-app/sculpt/alpha", EditorAppFixture, NULL, efx_setup, test_alpha, efx_teardown);
 	g_test_add ("/editor-app/sculpt/autosave", EditorAppFixture, NULL, efx_setup, test_autosave, efx_teardown);
 	g_test_add ("/editor-app/sculpt/quit", EditorAppFixture, NULL, efx_setup, test_quit, efx_teardown);
 

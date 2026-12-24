@@ -1266,6 +1266,83 @@ test_ipc_mesh_dress (Fixture       *f,
 	}
 }
 
+/* A box of one colour whose material has no name. */
+static void
+write_box (Fixture     *f,
+           const gchar *name,
+           gfloat       red,
+           gfloat       blue)
+{
+	g_autofree gchar         *path = in_dir (f, name);
+	g_autoptr(LrgGltfWriter)  writer = lrg_gltf_writer_new ();
+	g_autoptr(LrgMeshProfile) square = lrg_mesh_profile_new_rectangle (1.0f, 1.0f, 0.0f, 1);
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new_extrude (square, 1.0f, 0.0f, 1, NULL);
+	g_autoptr(LrgMaterial)    material = lrg_material_new ();
+	g_autoptr(GError)         error = NULL;
+
+	lrg_mesh_data_clear_submeshes (mesh);
+	lrg_material_set_base_color (material, red, 0.0f, blue, 1.0f);
+	lrg_gltf_writer_set_material (writer, lrg_gltf_writer_add_mesh (writer, "box", mesh, NULL), 0, material);
+	g_assert_true (lrg_gltf_writer_save (writer, path, &error));
+	g_assert_no_error (error);
+}
+
+/* Each half keeps its material, also when neither has a name. */
+static void
+test_ipc_boolean_materials (Fixture       *f,
+                            gconstpointer  data)
+{
+	static const gchar *const ways[] = { "true", "false" };
+	guint                     w;
+
+	write_box (f, "red.glb", 1.0f, 0.0f);
+	write_box (f, "blue.glb", 0.0f, 1.0f);
+	for (w = 0; w < G_N_ELEMENTS (ways); w++)
+	{
+		g_autofree gchar           *params = g_strdup_printf ("{'path':'red.glb','with':'blue.glb','exact':%s,"
+		                                                      "'location':[0.5,0,0],'output':'both.glb'}", ways[w]);
+		g_autoptr(JsonObject)       r = run (f, "mesh.boolean", params);
+		g_autofree gchar           *path = in_dir (f, "both.glb");
+		g_autoptr(LrgGltfGeometry)  geo = lrg_gltf_geometry_new_from_file (path, NULL);
+		g_autoptr(LrgMeshData)      mesh = NULL;
+		gboolean                    seen[2] = { FALSE, FALSE };
+		guint                       i;
+
+		g_assert_nonnull (geo);
+		mesh = lrg_mesh_data_new_from_gltf_geometry (geo, NULL);
+		g_assert_nonnull (mesh);
+		g_assert_cmpuint (lrg_mesh_data_get_n_submeshes (mesh), ==, 2);
+		for (i = 0; i < 2; i++)
+		{
+			guint  slot = 0;
+			gfloat c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+			lrg_mesh_data_get_submesh (mesh, i, NULL, &slot, NULL, NULL);
+			g_assert_true (lrg_gltf_geometry_get_material_color (geo, (gint) slot, c));
+			seen[c[0] > 0.5f ? 0 : 1] = TRUE;
+		}
+		g_assert_true (seen[0] && seen[1]);
+	}
+}
+
+/* Sizes nothing can be made of are refused with a reason. */
+static void
+test_ipc_profile_empty (Fixture       *f,
+                        gconstpointer  data)
+{
+	refused (f, "mesh.profile", "{'kind':'extrude','outline':'circle','radius':0,'output':'x.glb'}", "invalid-params",
+	         "radius");
+	refused (f, "mesh.profile", "{'kind':'extrude','outline':'polygon','radius':0,'output':'x.glb'}", "invalid-params",
+	         "radius");
+	refused (f, "mesh.profile", "{'kind':'extrude','outline':'rectangle','size':[1,0],'output':'x.glb'}",
+	         "invalid-params", "size");
+	does (f, "mesh.profile", "{'kind':'extrude','outline':'rectangle','radius':0,'output':'x.glb'}");
+}
+
+/* ==========================================================================
+ * What lrgeditorctl mcp tells of the methods
+ * ========================================================================== */
+
 int
 main (int   argc,
       char *argv[])
@@ -1281,6 +1358,8 @@ main (int   argc,
 	g_test_add ("/editor-studio/ipc-pixel-import", Fixture, NULL, set_up, test_ipc_pixel_import, tear_down);
 	g_test_add ("/editor-studio/ipc-mesh", Fixture, NULL, set_up, test_ipc_mesh, tear_down);
 	g_test_add ("/editor-studio/ipc-mesh-work", Fixture, NULL, set_up, test_ipc_mesh_work, tear_down);
+	g_test_add ("/editor-studio/ipc-boolean-materials", Fixture, NULL, set_up, test_ipc_boolean_materials, tear_down);
+	g_test_add ("/editor-studio/ipc-profile-empty", Fixture, NULL, set_up, test_ipc_profile_empty, tear_down);
 	g_test_add ("/editor-studio/ipc-mesh-dress", Fixture, NULL, set_up, test_ipc_mesh_dress, tear_down);
 	g_test_add ("/editor-studio/ipc-groom", Fixture, NULL, set_up, test_ipc_groom, tear_down);
 	g_test_add ("/editor-studio/ipc-texture", Fixture, NULL, set_up, test_ipc_texture, tear_down);
