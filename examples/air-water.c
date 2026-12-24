@@ -100,6 +100,7 @@ typedef struct
 	gfloat            bell;        /* m it has been let down */
 	gfloat            block;       /* height of its middle */
 	gdouble           before;      /* litres in the measuring glass at first */
+	gdouble           needle;      /* Pa on the gauge of the cabin, which takes a moment */
 } Works;
 
 static LrgComponent *
@@ -424,7 +425,16 @@ works_step (Works   *works,
 		lrg_world3d_step (works->world, 1.0f / 60.0f);
 	lrg_world3d_update (works->world, 1.0f / 60.0f);
 	if (works->bond != NULL)
+	{
+		const gfloat         cabin[3] = { -2.0f, 2.35f, -0.5f };
+		LrgAirFlowComponent *air = lrg_air_flow_component_find (works->world);
+		LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+		LrgAirSample         s;
+
+		if (flow != NULL && lrg_air_flow_sample (flow, cabin, &s))
+			works->needle += (s.pressure - works->needle) * (works->needle > 0.0 ? 1.0 - exp (-(gdouble) steps / 20.0) : 1.0);
 		show_bubbles (works);
+	}
 	if (works->mixer != NULL)
 	{
 		gsize              n = 0;
@@ -490,7 +500,6 @@ gauges (Works *works,
 	LrgBondVessel        w;
 	LrgBondFlow          f;
 	LrgAirSample         s;
-	const gfloat         cabin[3] = { -2.0f, 2.35f, -0.5f };
 	const gfloat         kitchen[3] = { 16.5f, 2.2f, -1.5f };
 
 	*out = '\0';
@@ -498,16 +507,15 @@ gauges (Works *works,
 	    && lrg_vessel_component_get_state (LRG_VESSEL_COMPONENT (part (works, "Can", LRG_TYPE_VESSEL_COMPONENT)), &w)
 	    && lrg_pipe_component_get_flow (LRG_PIPE_COMPONENT (part (works, "Siphon", LRG_TYPE_PIPE_COMPONENT)), &f))
 		g_snprintf (out, size, "%.2f litres a second,  %.0f above,  %.0f below", 1e3 * f.liquid, 1e3 * v.liquid_volume, 1e3 * w.liquid_volume);
-	else if ((n == FLOOD || n == VALVE) && flow != NULL && lrg_air_flow_sample (flow, cabin, &s)
-	         && lrg_pipe_component_get_flow (LRG_PIPE_COMPONENT (part (works, "Vent", LRG_TYPE_PIPE_COMPONENT)), &f))
+	else if ((n == FLOOD || n == VALVE) && lrg_pipe_component_get_flow (LRG_PIPE_COMPONENT (part (works, "Vent", LRG_TYPE_PIPE_COMPONENT)), &f))
 	{
 		const gdouble high = CLAMP (surface_at (works, -2.8f, 1.05f, -0.8f) - 1.0, 0.0, 1.5);
 
 		if (n == VALVE && high > 1.497)
-			g_snprintf (out, size, "Outside %.2f m,  the cabin is full,  %.0f hPa", basin_level (works), 1e-2 * s.pressure);
+			g_snprintf (out, size, "Outside %.2f m,  the cabin is full,  %.0f hPa", basin_level (works), 1e-2 * works->needle);
 		else
 			g_snprintf (out, size, "Outside %.2f m,  in the cabin %.2f m of 1.50,  air at %.0f hPa,  %.0f g/s leave", basin_level (works), high,
-			            1e-2 * s.pressure, 1e3 * MAX (f.gas, 0.0));
+			            1e-2 * works->needle, 1e3 * MAX (f.gas, 0.0));
 	}
 	else if (n == BELL && lrg_vessel_component_get_state (LRG_VESSEL_COMPONENT (part (works, "Bell", LRG_TYPE_VESSEL_COMPONENT)), &v))
 		g_snprintf (out, size, "Mouth %.2f m under water,  %.0f hPa,  air %.0f %% of the bell,  the basin stands at %.3f m",
