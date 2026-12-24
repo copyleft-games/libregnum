@@ -147,7 +147,7 @@ With messages that come one to four steps late (=/air-tools/jitter=) the shots o
 :PROPERTIES:
 :CUSTOM_ID: air-saving
 :END:
-=LrgAirComponent= is an =LrgSaveable=: register it with your save manager ([[file:../../guides/implementing-saveable.org][saving]]) or save it by hand.
+=LrgAirComponent= is an =LrgSaveable=: register it with your save manager ([[file:../../guides/implementing-saveable.org][saving]]) or save it by hand. With a manager it is read after everything else ([[file:../save/saveable.org::#begin-end][begin_load() and end_load()]]): rooms are what doors and walls make them. By hand, load what moves walls first, or call =lrg_saveable_begin_load()= before and =lrg_saveable_end_load()= after all of it.
 
 | In it | |
 |-------+-|

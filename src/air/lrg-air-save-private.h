@@ -37,6 +37,9 @@ G_GNUC_INTERNAL gchar *  _lrg_air_smoke_to_text   (LrgAirSmoke  *self);
 G_GNUC_INTERNAL gboolean _lrg_air_smoke_from_text (LrgAirSmoke  *self,
                                                    const gchar  *text);
 
+/* The air around in all of the box and no smoke: that of a saved game without. */
+G_GNUC_INTERNAL void     _lrg_air_smoke_clear     (LrgAirSmoke  *self);
+
 /* The pieces of a broken pane. */
 #define AIR_SHARD_FLOATS 22      /* turn 9, place 3, m/s 3, 1/s 3, size 3, kg */
 G_GNUC_INTERNAL GArray * _lrg_air_pane_component_get_shards (LrgAirPaneComponent *self);

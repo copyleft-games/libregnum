@@ -847,6 +847,119 @@ test_save_damaged (void)
 	g_assert_true (load_air (air, text));
 }
 
+/* What burned after the game was saved does not burn in the loaded one. */
+static void
+test_load_without_smoke (void)
+{
+	const gfloat          middle[3] = { 2.0f, 1.2f, 2.0f };
+	g_autoptr(LrgWorld3D) world = make_room ();
+	LrgAirComponent      *air = add_air (world, "Air", small, LRG_AIR_QUALITY_HIGH);
+	g_autofree gchar     *text = NULL;
+	gdouble               kg[2] = { 0.0, 0.0 };
+	guint                 turn;
+
+	g_assert_true (lrg_air_component_prepare (air));
+	run (world, 2);
+	text = save_air (air);
+	g_assert_null (strstr (text, "smoke:"));
+	for (turn = 0; turn < 2; turn++)
+	{
+		LrgAirSmoke       *smoke = lrg_air_flow_component_get_smoke (lrg_air_component_get_flow_component (air));
+		g_autofree gfloat *cells = NULL;
+		guint              n[3];
+		gsize              i;
+
+		if (turn == 0)
+		{
+			lrg_air_smoke_puff (smoke, middle, 0.4f, NULL, 0.01f, 1000.0f);
+			run (world, 3);
+		}
+		else
+			g_assert_true (load_air (air, text));
+		cells = lrg_air_smoke_read (smoke, n);
+		for (i = 0; i < (gsize) n[0] * n[1] * n[2]; i++)
+			kg[turn] += cells[5u * i + 4u] * pow (0.125, 3.0);
+	}
+	g_test_message ("%.5f kg of soot, %.7f in the loaded game", kg[0], kg[1]);
+	g_assert_cmpfloat (kg[0], >, 0.001);
+	g_assert_cmpfloat (kg[1], <, 1e-4 * kg[0]);
+}
+
+/* A manager loads its objects in any order: a wall that another one puts back
+ * after the air was loaded is there when the rooms are filled. */
+static void
+test_load_order (void)
+{
+	static const gfloat       sides[2][3] = { { 0.9f, 1.2f, 2.0f }, { 3.1f, 1.2f, 2.0f } };
+	const gfloat              up[3] = { 2.0f, 30.0f, 2.0f };
+	g_autoptr(LrgWorld3D)     world = make_room ();
+	g_autoptr(GPtrArray)      walls = NULL;
+	LrgEntity3D              *wall;
+	LrgAirComponent          *air;
+	LrgAirFlow               *flow;
+	g_autofree gchar         *text = NULL;
+	g_autoptr(LrgSaveContext) context = NULL;
+	g_autoptr(GError)         error = NULL;
+	LrgAirSample              sample;
+	gfloat                    home[3];
+	gfloat                    warm[2];
+	guint                     i;
+
+	/* two rooms of it */
+	add_box (world, 1.8f, 0.0f, 0.0f, 0.4f, 2.5f, 4.0f);
+	walls = lrg_entity3d_get_children (lrg_world3d_get_root (world));
+	wall = g_ptr_array_index (walls, walls->len - 1u);
+	air = add_air (world, "Air", small, LRG_AIR_QUALITY_LOW);
+	/* no other thread: each step has seen what moved */
+	lrg_air_component_set_offline (air, TRUE);
+	run (world, 2);
+	flow = lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air));
+	{
+		g_autoptr(LrgAirSnapshot) snap = snapshot_of (air);
+
+		g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, sides[0]), !=, lrg_air_snapshot_get_room_at (snap, sides[1]));
+		g_assert_true (lrg_air_flow_sample (flow, sides[0], &sample));
+		sample.temperature = 330.0f;
+		g_assert_true (lrg_air_gas_fill (lrg_air_flow_get_gas (flow), lrg_air_snapshot_get_room_at (snap, sides[0]), &sample));
+	}
+	run (world, 1);
+	for (i = 0; i < 2; i++)
+	{
+		g_assert_true (lrg_air_flow_sample (flow, sides[i], &sample) && !sample.outside);
+		warm[i] = sample.temperature;
+	}
+	g_assert_cmpfloat (warm[0], >, warm[1] + 30.0f);
+	text = save_air (air);
+
+	/* without the wall there is one room */
+	lrg_entity3d_get_position (wall, home);
+	lrg_entity3d_set_position (wall, up);
+	run (world, 240);
+	for (i = 0; i < 2; i++)
+	{
+		g_assert_true (lrg_air_flow_sample (flow, sides[i], &sample));
+		g_test_message ("side %u without a wall: %.2f K", i, (gdouble) sample.temperature);
+		g_assert_cmpfloat (fabsf (sample.temperature - warm[i]), >, 5.0f);
+	}
+
+	context = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	lrg_saveable_begin_load (LRG_SAVEABLE (air));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (air), context, &error));
+	lrg_entity3d_set_position (wall, home);
+	lrg_saveable_end_load (LRG_SAVEABLE (air));
+	for (i = 0; i < 2; i++)
+	{
+		g_assert_true (lrg_air_flow_sample (flow, sides[i], &sample));
+		g_test_message ("side %u: %.2f K saved, %.2f loaded", i, (gdouble) warm[i], (gdouble) sample.temperature);
+		g_assert_cmpfloat (fabsf (sample.temperature - warm[i]), <, 1.0f);
+	}
+	/* and nothing is kept for a second time */
+	lrg_saveable_begin_load (LRG_SAVEABLE (air));
+	lrg_saveable_end_load (LRG_SAVEABLE (air));
+	run (world, 2);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -871,5 +984,7 @@ main (int   argc,
 	g_test_add_func ("/air/level/any-order", test_any_order);
 	g_test_add_func ("/air/level/save-from-code", test_save_from_code);
 	g_test_add_func ("/air/level/save-damaged", test_save_damaged);
+	g_test_add_func ("/air/level/load-without-smoke", test_load_without_smoke);
+	g_test_add_func ("/air/level/load-order", test_load_order);
 	return g_test_run ();
 }

@@ -72,6 +72,9 @@ struct _LrgAirComponent
 	gchar                *microphone;
 	gchar                *responses;
 	gchar                *save_id;
+	guint                 loading;         /* begin_load() calls */
+	LrgSaveContext       *loaded;          /* to be read when all else is */
+	gchar                *loaded_id;       /* its section there */
 
 	LrgWorld3D           *world;           /* while it is in it */
 	LrgAirSoundComponent *sound;           /* ref; */
@@ -738,9 +741,12 @@ load_things (LrgAirComponent *self,
 	if (flow != NULL)
 	{
 		const gchar *text = lrg_save_context_read_string (context, "smoke", NULL);
-		LrgAirSmoke *smoke = text != NULL ? lrg_air_flow_component_get_smoke (self->flow) : NULL;
+		LrgAirSmoke *smoke = lrg_air_flow_component_get_smoke (self->flow);
 
-		if (smoke != NULL && !_lrg_air_smoke_from_text (smoke, text))
+		/* none was worth saving: what burns now did not then */
+		if (smoke != NULL && text == NULL)
+			_lrg_air_smoke_clear (smoke);
+		else if (smoke != NULL && !_lrg_air_smoke_from_text (smoke, text))
 			g_warning ("LrgAirComponent: the smoke of a saved game cannot be read");
 	}
 	for (i = 0; i < panes->len; i++)
@@ -843,12 +849,10 @@ lrg_air_component_save (LrgSaveable     *saveable,
 	return TRUE;
 }
 
-static gboolean
-lrg_air_component_load (LrgSaveable     *saveable,
-                        LrgSaveContext  *context,
-                        GError         **error)
+static void
+load_now (LrgAirComponent *self,
+          LrgSaveContext  *context)
 {
-	LrgAirComponent     *self = LRG_AIR_COMPONENT (saveable);
 	const gchar         *text;
 	g_autoptr(GPtrArray) panes = NULL;
 	g_autoptr(GPtrArray) liquids = NULL;
@@ -857,9 +861,8 @@ lrg_air_component_load (LrgSaveable     *saveable,
 	guint                n = MIN ((guint) lrg_save_context_read_uint (context, "rooms", 0), 65535u);
 	guint                i;
 
-	(void) error;
 	if (self->world == NULL)
-		return TRUE;
+		return;
 	names = _lrg_air_names_new (self->world);
 	/* holes first: they make other rooms */
 	panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
@@ -900,7 +903,55 @@ lrg_air_component_load (LrgSaveable     *saveable,
 		if (text != NULL)
 			_lrg_liquid_component_restore (g_ptr_array_index (liquids, i), text);
 	}
+}
+
+static gboolean
+lrg_air_component_load (LrgSaveable     *saveable,
+                        LrgSaveContext  *context,
+                        GError         **error)
+{
+	LrgAirComponent *self = LRG_AIR_COMPONENT (saveable);
+
+	(void) error;
+	if (self->loading == 0)
+		load_now (self, context);
+	else
+	{
+		/* rooms are what doors and walls make them, and those may be loaded
+		 * after this: all at the end */
+		g_set_object (&self->loaded, context);
+		g_free (self->loaded_id);
+		self->loaded_id = g_strdup (lrg_air_component_get_save_id (saveable));
+	}
 	return TRUE;
+}
+
+static void
+lrg_air_component_begin_load (LrgSaveable *saveable)
+{
+	LrgAirComponent *self = LRG_AIR_COMPONENT (saveable);
+
+	if (self->loading++ == 0)
+		g_clear_object (&self->loaded);
+}
+
+static void
+lrg_air_component_end_load (LrgSaveable *saveable)
+{
+	LrgAirComponent           *self = LRG_AIR_COMPONENT (saveable);
+	g_autoptr(LrgSaveContext)  context = NULL;
+	gboolean                   within;
+
+	if (self->loading == 0 || --self->loading > 0 || self->loaded == NULL)
+		return;
+	context = g_steal_pointer (&self->loaded);
+	/* a game that saves without a manager may have no sections */
+	within = lrg_save_context_has_section (context, self->loaded_id) && lrg_save_context_enter_section (context, self->loaded_id);
+	g_object_ref (self);
+	load_now (self, context);
+	if (within)
+		lrg_save_context_leave_section (context);
+	g_object_unref (self);
 }
 
 static void
@@ -909,6 +960,8 @@ lrg_air_component_saveable_init (LrgSaveableInterface *iface)
 	iface->get_save_id = lrg_air_component_get_save_id;
 	iface->save = lrg_air_component_save;
 	iface->load = lrg_air_component_load;
+	iface->begin_load = lrg_air_component_begin_load;
+	iface->end_load = lrg_air_component_end_load;
 }
 
 /* ==========================================================================
@@ -922,6 +975,8 @@ lrg_air_component_finalize (GObject *object)
 
 	g_clear_object (&self->sound);
 	g_clear_object (&self->flow);
+	g_clear_object (&self->loaded);
+	g_free (self->loaded_id);
 	g_free (self->microphone);
 	g_free (self->responses);
 	g_free (self->save_id);

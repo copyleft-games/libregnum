@@ -2053,6 +2053,34 @@ _lrg_air_smoke_to_text (LrgAirSmoke *self)
 	return g_base64_encode (g_bytes_get_data (bytes, NULL), g_bytes_get_size (bytes));
 }
 
+/* Air and smoke of a saved game, 5 numbers a cell as air_around() gives them. */
+static void
+fill_with (LrgAirSmoke  *self,
+           const gfloat *fresh)
+{
+	gsize i;
+	guint k;
+
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+		_lrg_air_smoke_gpu_fill (self, fresh);
+	else
+		for (i = 0; i < self->total; i++)
+		{
+			for (k = 0; k < 3; k++)
+				self->u[k][i] = fresh[5u * i + k];
+			self->heat[i] = fresh[5u * i + 3u];
+			self->smoke[i] = fresh[5u * i + 4u];
+			self->pressure[i] = 0.0f;
+		}
+	/* puffs of the moments before; what a game keeps smoking goes on */
+	for (i = self->sources->len; i > 0; i--)
+		if (g_array_index (self->sources, SmokeSource, i - 1u).id == 0)
+			g_array_remove_index (self->sources, (guint) i - 1u);
+	self->turn = 0;
+	self->version++;
+	tell_flow (self, TRUE);
+}
+
 gboolean
 _lrg_air_smoke_from_text (LrgAirSmoke *self,
                           const gchar *text)
@@ -2174,25 +2202,17 @@ _lrg_air_smoke_from_text (LrgAirSmoke *self,
 				fresh[5u * i + 3u] = middle[5u * i + 3u];
 				fresh[5u * i + 4u] = middle[5u * i + 4u];
 			}
-	if (self->backend == LRG_AIR_BACKEND_GPU)
-		_lrg_air_smoke_gpu_fill (self, fresh);
-	else
-		for (i = 0; i < self->total; i++)
-		{
-			for (k = 0; k < 3; k++)
-				self->u[k][i] = fresh[5u * i + k];
-			self->heat[i] = fresh[5u * i + 3u];
-			self->smoke[i] = fresh[5u * i + 4u];
-			self->pressure[i] = 0.0f;
-		}
-	/* puffs of the moments before; what a game keeps smoking goes on */
-	for (i = self->sources->len; i > 0; i--)
-		if (g_array_index (self->sources, SmokeSource, i - 1u).id == 0)
-			g_array_remove_index (self->sources, (guint) i - 1u);
-	self->turn = 0;
-	self->version++;
-	tell_flow (self, TRUE);
+	fill_with (self, fresh);
 	return TRUE;
+}
+
+void
+_lrg_air_smoke_clear (LrgAirSmoke *self)
+{
+	g_autoptr(LrgAirState) state = lrg_air_flow_ref_state (self->flow);
+	g_autofree gfloat     *fresh = air_around (self, state, NULL);
+
+	fill_with (self, fresh);
 }
 
 static void
