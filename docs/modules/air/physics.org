@@ -80,6 +80,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Oxygen at sea level | partial pressure | 21.2 | 21.22 | +0.024 | 0.2 | kPa |
 | Carbon monoxide of 2000 ppm, a dose in | Purser, SFPE Handbook | 13.74 | 13.14 | -0.6 | 1 | min |
 | How much harder one breathes at 5 % of carbon dioxide | Purser, SFPE Handbook | 2.696 | 2.697 | +0.001 | 0.02 | x |
+| The front of a methane layer under a ceiling after four minutes | Baines and Turner 1969 with the plume of Morton, Taylor and Turner 1956 | 1.664 | 1.518 | -0.15 | 0.6 | m |
 
 ** Sound
 :PROPERTIES:
