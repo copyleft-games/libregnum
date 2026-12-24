@@ -17,6 +17,7 @@ The air is far too much to send: a room of smoke is megabytes a frame. It does n
 | Shots, the seed of their spread, rounds left | decides, sends | plays them =delay= later |
 | Explosions | decides, sends | plays them |
 | Panes that break | decides by its own wind, blasts and bullets, sends the seed of the shards | waits to be told; a pane never breaks by itself |
+| Walls of [[file:../depth/hull.org::#depth-hull-saving][hulls]] that leak, tear or fold up, hatches, valves | decides, sends the hull as it is then | waits to be told; floods by itself |
 | Fans, vents, tanks, taps, sources, doors of gas | sends a switch when it is changed | sets it |
 | Weather | wind, turbulence, temperature, humidity, seed and phase of the gusts | sets it: the same gusts at the same time |
 | Pressure, temperature, gas of the rooms | sends it now and then | works it out too, and is put right |
@@ -157,6 +158,7 @@ With messages that come one to four steps late (=/air-tools/jitter=) the shots o
 | Panes | which are broken, and where the shards lie or fly |
 | Guns, charges, tanks, fans | rounds, whether a fuse burns, what is left, what is on |
 | Water on floors | depth and flow |
+| Hulls | water, air and heat of their rooms, holes, seams, dents, hatches, valves, pumps |
 
 Things are found by name, not by number: a level that was changed since takes what still fits and leaves the rest. A box of smoke of another size, or on another backend, is filled from the old one place by place. Sounds that were playing are not saved.
 

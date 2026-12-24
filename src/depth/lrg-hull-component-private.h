@@ -78,6 +78,9 @@ G_GNUC_INTERNAL gboolean _lrg_hull_component_get_room_kind (LrgHullComponent   *
                                                             guint               number,
                                                             LrgHullRoomKind    *out);
 
+/* The frames of walls that have none of their own. */
+G_GNUC_INTERNAL void     _lrg_hull_component_get_ribs    (LrgHullComponent     *self,
+                                                          LrgHullWall          *wall);
 /* m3/s all pumps of its tanks can move. */
 G_GNUC_INTERNAL gdouble  _lrg_hull_component_get_pump_rate (LrgHullComponent   *self);
 

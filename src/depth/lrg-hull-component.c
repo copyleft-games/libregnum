@@ -108,6 +108,7 @@ struct _LrgHullComponent
 	gdouble            hissed;
 	GArray            *waves;          /* Wave */
 	gdouble            time;
+	gdouble            step;           /* s, of the last one */
 	gboolean           decided;        /* something to tell the guests */
 	GArray            *news;           /* LrgHullEvent: the same */
 };
@@ -394,6 +395,15 @@ _lrg_hull_component_get_room_kind (LrgHullComponent *self,
 	return TRUE;
 }
 
+void
+_lrg_hull_component_get_ribs (LrgHullComponent *self,
+                              LrgHullWall      *wall)
+{
+	wall->spacing = self->spacing;
+	wall->rib_height = self->rib_height;
+	wall->rib_thickness = self->rib_thickness;
+}
+
 gdouble
 _lrg_hull_component_get_pump_rate (LrgHullComponent *self)
 {
@@ -595,11 +605,7 @@ build (LrgHullComponent *self)
 		if (!plan.own_thickness)
 			plan.wall.thickness = self->thickness;
 		if (!plan.own_ribs)
-		{
-			plan.wall.spacing = self->spacing;
-			plan.wall.rib_height = self->rib_height;
-			plan.wall.rib_thickness = self->rib_thickness;
-		}
+			_lrg_hull_component_get_ribs (self, &plan.wall);
 		if (plan.wall.shape == LRG_HULL_PLATE || plan.wall.shape == LRG_HULL_DISC)
 		{
 			from = room_beside (self->hull, m, -1.0f, (gfloat) plan.wall.thickness);
@@ -921,6 +927,31 @@ through_water (SoundJob     *job,
 	job->loud *= near;
 }
 
+/* The ears of a diver take in some 40 dB less of a pressure than in air.  Who plays
+ * the sound knows that when there is a liquid3d, and reckons with a sound that has
+ * come down from the air, which is twice as strong below; otherwise it is done
+ * here. */
+static void
+dive (LrgWorld3D *world,
+      SoundJob   *job)
+{
+	LrgAirSoundComponent *plays = lrg_air_sound_component_find (world);
+	g_autoptr(LrgLiquid)  water = NULL;
+	LrgLiquidHearing      hearing;
+	guint                 k;
+
+	if (plays != NULL && _lrg_air_sound_component_is_under (plays))
+	{
+		job->loud *= 0.5;
+		return;
+	}
+	water = lrg_liquid_new_preset ("sea-water");
+	lrg_liquid_get_hearing (water, TRUE, TRUE, &hearing);
+	for (k = 0; k < 8; k++)
+		job->gains[k] = (job->filtered ? job->gains[k] : 1.0f) * hearing.ear_gain[k];
+	job->filtered = TRUE;
+}
+
 static void
 start_job (LrgHullComponent *self,
            SoundJob         *job)
@@ -961,11 +992,9 @@ hear (LrgHullComponent *self,
 
 	if (wet)
 	{
-		/* the ears of a diver are filtered by who plays it, for sound that has come
-		 * down from the air: twice */
 		job->density = 1027.0;
 		job->sound_speed = 1490.0;
-		job->loud *= 0.5;
+		dive (lrg_component_get_world3d (LRG_COMPONENT (self)), job);
 		through_water (job, ears);
 	}
 	else
@@ -1024,6 +1053,23 @@ hiss (LrgHullComponent *self,
 		return;
 	self->hissed = self->time + HISS;
 	jets = lrg_hull_get_jets (self->hull);
+	/* compressed air rushes through its valves as fast as sound */
+	for (round = 0; round < self->hull->links->len; round++)
+	{
+		const HullLink *l = &g_array_index (self->hull->links, HullLink, round);
+		LrgHullJet      air;
+
+		if (!l->one_way || !(l->gas[0] > 0.0) || !(self->step > 0.0))
+			continue;
+		memset (&air, 0, sizeof air);
+		air.room = (guint) (l->b + 1);
+		_lrg_hull_to_world (self->hull, l->at, air.position);
+		air.area = (gfloat) l->area;
+		air.speed = 330.0f;
+		air.rate = (gfloat) (l->gas[0] / self->step);
+		air.force = air.rate * air.speed;
+		g_array_append_val (jets, air);
+	}
 	(void) is_wet (self, ears, &room);
 	for (round = 0; round < MOST_HISSES; round++)
 	{
@@ -1125,7 +1171,7 @@ _lrg_hull_component_blow (LrgHullComponent   *self,
 			}
 		}
 		if (wet)
-			job->loud *= 0.5;
+			dive (world, job);
 		/* it starts where the water is: for one in the ship that folds, at once */
 		through_water (job, ears);
 	}
@@ -1419,6 +1465,7 @@ lrg_hull_component_fixed_update (LrgComponent *component,
 	}
 	g_object_ref (self);
 	lrg_hull_step (self->hull, step);
+	self->step = step;
 	/* who heard of it may have taken the ship away */
 	world = lrg_component_get_world3d (component);
 	if (world != NULL && self->hull != NULL)

@@ -269,28 +269,41 @@ _lrg_hull_make_jets (LrgHull *self,
 			continue;
 		if (jet->rate > 0.02f)
 		{
-			/* flies as anything thrown, until it is in the water or out of the room */
-			const gfloat dt = MAX (0.35f / MAX (jet->speed, 0.5f), 0.004f);
-			gfloat       wider = wide;
+			/* strands that fly as anything thrown, until they are in the water or out
+			 * of the room; others every thirtieth of a second */
+			const gfloat dt = MAX (0.25f / MAX (jet->speed, 0.5f), 0.004f);
+			const guint  strands = (guint) CLAMP (4.0f + 2.0f * jet->rate, 4.0f, 16.0f);
+			guint        strand;
 
-			memcpy (p, jet->position, sizeof p);
-			for (k = 0; k < 3; k++)
-				v[k] = jet->direction[k] * jet->speed;
-			for (drop = 0; drop < 24; drop++)
+			rng = lrg_dsp_rng_seed (i * 977u + (guint64) (time * 30.0) * 65537u);
+			for (strand = 0; strand < strands; strand++)
 			{
-				gfloat   next[3];
-				gfloat   more;
-
-				for (k = 0; k < 3; k++)
-					next[k] = p[k] + v[k] * dt * (0.95f + 0.1f * (gfloat) lrg_dsp_rng_unit (&rng));
-				v[1] -= (gfloat) self->gravity * dt;
 				/* a jet of water in air gets wider by a tenth or so of its way */
-				more = wider + 0.04f * jet->speed * dt;
-				add_spray (mesh, self, p, next, wider, more);
-				wider = more;
-				memcpy (p, next, sizeof p);
-				if (p[1] < room->level || (drop > 0 && lrg_hull_sample (self, p, NULL, NULL) != jet->room))
-					break;
+				const gfloat wide_by = strand == 0 ? 0.0f : 0.07f;
+				gfloat       wider = strand == 0 ? wide : 0.4f * wide;
+
+				memcpy (p, jet->position, sizeof p);
+				for (k = 0; k < 3; k++)
+					v[k] = jet->direction[k] * jet->speed + wide_by * jet->speed * (gfloat) lrg_dsp_rng_noise (&rng);
+				for (drop = 0; drop < 32; drop++)
+				{
+					gfloat   next[3];
+					gfloat   more;
+					gboolean torn;
+
+					for (k = 0; k < 3; k++)
+						next[k] = p[k] + v[k] * dt;
+					v[1] -= (gfloat) self->gravity * dt;
+					more = wider + (strand == 0 ? 0.006f : 0.002f) * jet->speed * dt;
+					/* it tears into pieces the further it is */
+					torn = lrg_dsp_rng_unit (&rng) < MIN (0.05 * drop, 0.6);
+					if (!torn)
+						add_spray (mesh, self, p, next, wider, more);
+					wider = more;
+					memcpy (p, next, sizeof p);
+					if (p[1] < room->level || (drop > 0 && lrg_hull_sample (self, p, NULL, NULL) != jet->room))
+						break;
+				}
 			}
 			continue;
 		}

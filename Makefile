@@ -649,6 +649,7 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-bubbles.h \
 	src/liquid/lrg-liquid-bubbles-component.h \
 	src/depth/lrg-sea-column.h \
+	src/depth/lrg-depth-ears.h \
 	src/depth/lrg-hull-wall.h \
 	src/depth/lrg-implosion.h \
 	src/depth/lrg-hull.h \
@@ -1752,6 +1753,7 @@ SOURCES := \
 	src/liquid/lrg-liquid-bubbles.c \
 	src/liquid/lrg-liquid-bubbles-component.c \
 	src/depth/lrg-sea-column.c \
+	src/depth/lrg-depth-ears.c \
 	src/depth/lrg-hull-wall.c \
 	src/depth/lrg-implosion.c \
 	src/depth/lrg-hull.c \

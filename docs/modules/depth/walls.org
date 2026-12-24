@@ -1,0 +1,83 @@
+* What walls hold
+:PROPERTIES:
+:CUSTOM_ID: depth-walls
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Depth]]* > Walls
+#+end_quote
+
+=LrgHullWall= is a plate, a disc, a tube with frames or a ball of some material; =lrg_hull_wall_get_strength()= says at which pressure it stays bent, folds up or tears.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: depth-walls-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	LrgHullWall     tube;
+	LrgHullStrength holds;
+
+	/* 2 m across, 4 m between bulkheads, 10 mm of mild steel, a frame each 50 cm */
+	lrg_hull_wall_init (&tube, LRG_HULL_CYLINDER, 1.0, 0.010, "mild-steel");
+	tube.width = 4.0;
+	tube.spacing = 0.5;
+	tube.rib_height = 0.08;
+	tube.rib_thickness = 0.01;
+	g_assert_true (lrg_hull_wall_get_strength (&tube, &holds));
+	g_assert_cmpfloat (holds.collapse, >, 18e5);            /* some 190 m */
+	g_assert_cmpfloat (holds.collapse, <, 20e5);
+	g_assert_cmpfloat (holds.burst, >, holds.collapse);     /* from inside it holds more */
+	return 0;
+}
+#+end_src
+
+** Calls
+:PROPERTIES:
+:CUSTOM_ID: depth-walls-calls
+:END:
+| Call | |
+|------+-|
+| =lrg_hull_wall_init()= | a sound wall of an =LrgHullShape= (=lrg_hull_shape_get_type()=); then set what is different |
+| =lrg_hull_wall_get_strength()= | an =LrgHullStrength=: yield, buckling, frames, collapse from outside, burst from inside, and how large the hole is then |
+| =lrg_hull_wall_get_deflection()= | how far it goes in while it is elastic |
+| =lrg_hull_wall_get_frequency()= | its notes, with the water that swings along; what is about to buckle rings low |
+| =lrg_hull_wall_get_cycles()= | dives until a weld cracks |
+| =lrg_hull_material_init_preset()=, =lrg_hull_material_list_presets()= | =LrgHullMaterial=: mild-steel, high-tensile-steel, hy-80, hy-100, titanium, aluminium, acrylic, glass, grp, oak |
+
+They are plain structures: =lrg_hull_wall_copy()=, =lrg_hull_wall_free()=, =lrg_hull_wall_get_type()=, =lrg_hull_strength_copy()=, =lrg_hull_strength_free()=, =lrg_hull_strength_get_type()=, =lrg_hull_material_copy()=, =lrg_hull_material_free()=, =lrg_hull_material_get_type()=.
+
+** The formulas
+:PROPERTIES:
+:CUSTOM_ID: depth-walls-formulas
+:END:
+- *Tubes*: von Mises' pressure (1929) for the skin between frames, Bryant's (1954) for skin and frames together with Bijlaard's width of skin, Wilson's for yield in the middle of a bay. Between the smaller of the first two and the third lies the lower curve of BS 5500 through some 700 tests. Its numbers are from memory; the nine tests below fit it.
+- *Balls*: seven tenths of Zoelly's pressure (1915), which is what near-perfect ones hold (Krenzke 1963), times =quality=, and yield, joined as 1/p^{2} = 1/a^{2} + 1/b^{2}. A thin ball with flaws holds far less: a =quality= of 0.3 is no exaggeration.
+- *Plates and discs*: Timoshenko and Woinowsky-Krieger, tables 8 and 35. Glass and acrylic go when they would yield. Metal bulges and hangs in its edges like a skin, 8 N w / b^{2}, until its seams have stretched by some 5 %: *that strain is an estimate*, and with it how much more than its yield a flat wall of metal bears. Give doors and hatches the pressure they are made for (=holds=).
+- *Ribs* on plates are beams held at both ends; when they have gone the skin of all of it hangs on.
+- *Fatigue*: curve D of DNV-RP-C203, 10^{12.164} / S^{3}; for lighter metals by their stiffness, which is a rule of thumb.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: depth-walls-checks
+:END:
+=tests/test-depth.c=, and all of them in [[file:../air/physics.org][the table of =make physics=]]:
+
+| | Found | Expected | Source |
+|-+-------+----------+--------|
+| Nine welded steel tubes, pressed until they folded | 0.97 of it on average, -8 to +8 % | 1.75 to 2.94 MPa | Cho et al. 2018, measured |
+| Ten skins of aluminium between rings, measured over von Mises | 0.87 | 0.88, as the author found | Dow, NASA TN D-3111 |
+| Plate of 1 x 1 m, 10 mm, yields | 81.2 kPa | 81.2 | Timoshenko, table 35 |
+| Acrylic porthole of 40 cm, 40 mm | 2.22 MPa | 2.22 | Timoshenko |
+| Lowest note of a clamped square | 89.1 Hz | 88.8 | Leissa 1969 |
+| Alvin's ball, 76 mm of titanium | 112 MPa | more than the 82.7 it was tested to | WHOI |
+
+** Where it stops being right
+:PROPERTIES:
+:CUSTOM_ID: depth-walls-limits
+:END:
+- Out of round by more than half a hundredth of the radius, dents and welds with stress in them weaken shells more: use =quality=.
+- Frames do not tip over, and nothing around openings is reckoned.
+- Acrylic creeps and holds a third for long; glass scatters widely.
+- Values of materials are those of handbooks, not of a certificate.

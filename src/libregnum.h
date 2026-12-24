@@ -672,6 +672,7 @@
 #include "liquid/lrg-liquid-bubbles.h"
 #include "liquid/lrg-liquid-bubbles-component.h"
 #include "depth/lrg-sea-column.h"
+#include "depth/lrg-depth-ears.h"
 #include "depth/lrg-hull-wall.h"
 #include "depth/lrg-implosion.h"
 #include "depth/lrg-hull.h"

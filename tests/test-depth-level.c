@@ -719,6 +719,120 @@ test_changes (void)
 	close_boat (&boat);
 }
 
+static LrgEntity3D *
+add_below (LrgEntity3D  *parent,
+           const gchar  *name,
+           gfloat        x,
+           gfloat        z,
+           LrgComponent *component)
+{
+	g_autoptr(LrgEntity3D) entity = lrg_entity3d_new_with_name (name);
+	const gfloat           at[3] = { x, 0.0f, z };
+
+	lrg_entity3d_set_position (entity, at);
+	lrg_entity3d_add_component (entity, component);
+	lrg_entity3d_add_child (parent, entity);
+	g_object_unref (component);
+	return entity;
+}
+
+/* A house on the bottom of a lake, made in code, without any physics: its walls find
+ * their rooms by themselves, a window goes, the door holds, and then is opened. */
+static void
+test_base (void)
+{
+	g_autoptr(LrgWorld3D)  world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D) base = lrg_entity3d_new_with_name ("Base");
+	g_autoptr(LrgEntity3D) lake = lrg_entity3d_new_with_name ("Lake");
+	LrgSeaColumnComponent *water = lrg_sea_column_component_new ();
+	LrgHullComponent      *home = lrg_hull_component_new ();
+	LrgVesselComponent    *none = lrg_vessel_component_new ();
+	LrgHullRoomComponent  *lab = lrg_hull_room_component_new (LRG_HULL_ROOM_CABIN);
+	LrgHullRoomComponent  *lock = lrg_hull_room_component_new (LRG_HULL_ROOM_CABIN);
+	LrgHullPartComponent  *door = lrg_hull_part_component_new (LRG_HULL_PLATE);
+	LrgHullPartComponent  *window = lrg_hull_part_component_new (LRG_HULL_DISC);
+	const gfloat           at[3] = { 0.0f, -30.0f, 0.0f };
+	g_autoptr(LrgSeaColumn) ocean = lrg_sea_column_new (35.0, 10.0, 4.0, 500.0, 101325.0, 9.81);
+	LrgAirSample           air;
+	LrgHullRoomState       room;
+	LrgHullPartState       part;
+	LrgVesselGauges        g;
+	LrgSeaState            s;
+	LrgHull               *hull;
+	gfloat                 depth;
+	gdouble                flow;
+	guint                  opening;
+	guint                  i;
+
+	g_object_set (water, "salinity", 0.0f, "surface-temperature", 15.0f, NULL);
+	lrg_entity3d_add_component (lake, LRG_COMPONENT (water));
+	lrg_world3d_add_entity (world, lake);
+	lrg_entity3d_set_position (base, at);
+	lrg_entity3d_add_component (base, LRG_COMPONENT (home));
+	g_object_set (home, "sound", FALSE, "creep", 0.0f, NULL);
+	(void) add_below (base, "Lab", 1.0f, 0.0f, LRG_COMPONENT (lab));
+	(void) add_below (base, "Lock", -1.0f, 0.0f, LRG_COMPONENT (lock));
+	g_object_set (door, "size-x", 0.05f, "size-y", 1.8f, "size-z", 0.8f, "thickness", 0.03f, "holds", 1e6f, NULL);
+	(void) add_below (base, "Door", 0.0f, 0.0f, LRG_COMPONENT (door));
+	g_object_set (window, "size-x", 0.8f, "size-y", 0.8f, "size-z", 0.04f, "material", "acrylic", "thickness", 0.03f, "clamped", FALSE, NULL);
+	(void) add_below (base, "Window", 1.0f, 1.02f, LRG_COMPONENT (window));
+	lrg_world3d_add_entity (world, base);
+	g_assert_true (lrg_sea_column_component_find (world) == water);
+	lrg_sea_column_sample (lrg_sea_column_component_get_column (water), 0.0, &s);
+	g_assert_cmpfloat_with_epsilon (s.density, 999.1, 0.1);
+	g_assert_true (lrg_hull_component_prepare (home));
+	lrg_world3d_step (world, STEP);
+	hull = lrg_hull_component_get_hull (home);
+	g_assert_cmpuint (lrg_hull_room_component_get_number (lab), ==, 1);
+	g_assert_cmpuint (lrg_hull_room_component_get_number (lock), ==, 2);
+	g_assert_cmpuint (lrg_hull_part_component_get_number (door), ==, 1);
+	g_assert_cmpuint (lrg_hull_get_n_parts (hull), ==, 2);
+	g_object_get (home, "depth", &depth, NULL);
+	g_assert_cmpfloat (depth, ==, 30.0f);
+	/* the window is pressed in from the side that is wet; a push along its z is
+	 * above 0, and it lies with its z outwards */
+	g_assert_true (lrg_hull_part_component_get_state (window, &part));
+	g_assert_cmpfloat_with_epsilon (part.pressure, -999.3 * 9.81 * 30.0, 1.5e3);
+	g_assert_false (lrg_vessel_component_get_gauges (none, &g));
+	/* helium in the lock */
+	lrg_air_sample_init_standard (&air, 101325.0, 290.0, 0.0);
+	memset (air.content, 0, sizeof air.content);
+	air.content[LRG_AIR_HELIUM] = 0.168f;
+	lrg_hull_set_air (hull, 2, &air);
+	g_assert_true (lrg_hull_room_component_get_state (lock, &room));
+	g_assert_cmpfloat_with_epsilon (room.air.pressure, 1.012e5, 0.01e5);
+
+	g_object_set (window, "broken", TRUE, NULL);
+	for (i = 0; i < 60 * 20; i++)
+		lrg_world3d_step (world, STEP);
+	g_assert_true (lrg_hull_room_component_get_state (lab, &room));
+	/* up to the upper edge of the window and some more, for its air is pressed */
+	g_test_message ("lab: %.0f %% water at %.2f bar", 100.0 * room.share, 1e-5 * room.air.pressure);
+	g_assert_cmpfloat (room.share, >, 0.6);
+	g_assert_true (lrg_hull_room_component_get_state (lock, &room));
+	g_assert_cmpfloat (room.water, ==, 0.0);
+	g_assert_true (lrg_hull_part_component_get_state (door, &part));
+	g_assert_cmpfloat (part.load, >, 0.25);
+	g_object_set (door, "open", 1.0f, NULL);
+	for (i = 0; i < 60 * 20; i++)
+		lrg_world3d_step (world, STEP);
+	g_assert_true (lrg_hull_room_component_get_state (lock, &room));
+	g_assert_cmpfloat (room.share, >, 0.4);
+	/* a valve that somebody adds to the hull itself */
+	opening = lrg_hull_add_opening (hull, "drain", 1, 2, (const gfloat[3]) { 0.0f, -0.9f, 0.0f }, 0.01, 0.0);
+	lrg_hull_set_opening (hull, opening, 0.5);
+	lrg_hull_set_sea (hull, ocean);
+	lrg_hull_step (hull, STEP);
+	g_assert_cmpfloat (lrg_hull_get_opening (hull, opening, &flow, NULL), ==, 0.5);
+	g_assert_true (isfinite (flow));
+	lrg_hull_component_rebuild (home);
+	lrg_world3d_step (world, STEP);
+	g_assert_true (lrg_hull_component_get_hull (home) != hull || lrg_hull_get_opening (hull, opening, NULL, NULL) == 0.0);
+	g_object_unref (none);
+	g_object_unref (home);
+	g_object_unref (water);
+}
+
 /* Frames from a millisecond to half a second, and nonsense on all its controls. */
 static void
 test_odd (void)
@@ -771,6 +885,7 @@ main (int    argc,
 	g_test_add_func ("/depth-level/saved", test_saved);
 	g_test_add_func ("/depth-level/two-machines", test_two_machines);
 	g_test_add_func ("/depth-level/changes", test_changes);
+	g_test_add_func ("/depth-level/base", test_base);
 	g_test_add_func ("/depth-level/odd", test_odd);
 	return g_test_run ();
 }

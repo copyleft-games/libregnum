@@ -208,6 +208,12 @@ CPU shading maths as pure functions: 2D and 3D signed distance primitives (exact
 :END:
 =LrgBuoyancy= lets bodies float, sink and slam by their real shape ([[file:liquid/bodies.org][bodies.org]]). =LrgLiquidFlow= floods buildings through whatever is open ([[file:liquid/flow.org][flow.org]]). =LrgLiquidParticles= splashes, pours and fills glasses in three dimensions, drawn by =LrgLiquidRenderer= ([[file:liquid/particles.org][particles.org]]). =LrgLiquidSound= and =LrgLiquidBubbles= make it heard ([[file:liquid/sound.org][sound.org]]).
 
+*** [[file:depth/index.org][Depth Module]] - Pressure under water, hulls that give way, vessels
+:PROPERTIES:
+:CUSTOM_ID: depth-module
+:END:
+=LrgSeaColumn= has pressure, density and sound by depth. =LrgHullWall= says what plates, tubes and balls hold ([[file:depth/walls.org][walls.org]]). =LrgHull= and =hull3d= creak, leak, flood and fold up ([[file:depth/hull.org][hull.org]]). =vessel3d= dives, trims and comes up ([[file:depth/vessel.org][vessel.org]]).
+
 *** [[file:groom/index.org][Groom Module]] - Hair, fur, feathers and scattering on any mesh
 :PROPERTIES:
 :CUSTOM_ID: groom-module

@@ -1,0 +1,73 @@
+* Vessels
+:PROPERTIES:
+:CUSTOM_ID: depth-vessel
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Depth]]* > Vessels
+#+end_quote
+
+=vessel3d= (=LrgVesselComponent=, =lrg_vessel_component_new()=) makes a [[file:hull.org][hull]] swim. Put it on the entity that has the =rigid-body3d=, its =collider3d= and the =hull3d=; its bow is towards -z. [[file:../liquid/bodies.org][LrgBuoyancy]] lifts the shape of the collider and slows it down; the vessel is its weight and what drives it.
+
+** Try it
+:PROPERTIES:
+:CUSTOM_ID: depth-vessel-example
+:END:
+#+begin_src bash
+make -C examples build/release/examples/submarine && cd examples
+build/release/examples/submarine                            # the story, in a window
+build/release/examples/submarine --steer                    # W S arrows, B blow, V vent, space holds the depth, P plugs
+build/release/examples/submarine --film /tmp/dive.mp4       # with its sound
+build/release/examples/submarine --sound /tmp/dive.wav      # no window, no card
+#+end_src
+
+The level is =data/depth/submarine.rlevel=. The program turns valves; that the seam opens at 120 m, that the stern sinks by 27 degrees and that the boat comes up with 1.3 t of water in it is worked out. Without the motor and the pump it does not: the leak wins at 61 m, and it is lost. All scenes have one gain, 120 dB for a full sample.
+
+** Controls and properties
+:PROPERTIES:
+:CUSTOM_ID: depth-vessel-properties
+:END:
+| Property | Default | |
+|----------+---------+-|
+| =throttle=, =rudder=, =planes= | 0 | -1 to 1: full ahead, to starboard, bow up |
+| =ballast= | 0 | above 0 the vents of all tanks are open, below 0 compressed air blows them |
+| =hold-depth=, =target-depth= | off, 0 | the pumps of its tanks keep it there |
+| =mass= | 1000 | kg without water in it; takes the place of that of the body |
+| =center-x=, =center-y=, =center-z= | 0, -0.1, 0 | where that weight is; below the middle it stands upright |
+| =propeller=, =turns= | 0.5, 8 | m across, turns a second at full speed |
+| =fins=, =stern=, =angle= | 0.3, 2, 25 | m^{2} of rudder and planes each, metres behind the middle, degrees |
+| =capacity=, =battery=, =efficiency= | 0, , 0.85 | J; 0 for a motor that never stops |
+
+A tank with a =port= is ballast: vented it is heavy, blown it floats, and air left in it is pressed together the deeper it gets. One without a port and with a =pump-rate= is for trim, and =hold-depth= needs one.
+
+=lrg_vessel_component_get_gauges()= fills =LrgVesselGauges= (=lrg_vessel_gauges_copy()=, =lrg_vessel_gauges_free()=, =lrg_vessel_gauges_get_type()=): depth, crush depth, climb, speed, pitch, roll, heading, how heavy it is, ballast, water in cabins, air, load, battery.
+
+** What acts
+:PROPERTIES:
+:CUSTOM_ID: depth-vessel-method
+:END:
+- *Weight*: its own at its place, and all water in it at its place, which moves when it tilts: a cabin half full makes it unsteady, as in life.
+- *Lift*: Archimedes for the collider, more where the sea is denser.
+- *Screw*: =lrg_vessel_propeller_thrust()=, K_{T} from 0.45 standing to 0 at an advance of 1.05, straight lines through Wageningen's B series for a pitch of its diameter, read from memory. No torque on the hull.
+- *Fins*: a wing of an aspect ratio of 2 by the angle at which the water meets it, stalled at 25 degrees; still they keep it straight.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: depth-vessel-checks
+:END:
+=tests/test-depth-level.c=:
+
+| | Found | Expected | Source |
+|-+-------+----------+--------|
+| Bow down with 97 kg of water loose in it | -2.24 degrees | -2.22 | statics |
+| Lift afloat, tanks blown | 240733 N | 240742 | Archimedes |
+| Held at 25 m for half a minute | within 0.02 m | | |
+| Pump of 4 l/s in a minute | 245.9 kg | 246.5 | its curve |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: depth-vessel-limits
+:END:
+- The hull does not get smaller under pressure, which takes some lift from real boats.
+- No wash over the rudder: standing still it does not turn.
+- What is in the ship falls and floats, but walking about in one that moves is up to the character controller.
+- The collider has to hold all that is hollow: buoyancy knows nothing of the rooms.

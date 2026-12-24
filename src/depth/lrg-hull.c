@@ -343,6 +343,7 @@ lrg_hull_add_room (LrgHull            *self,
 	room->space = MAX (room->volume - room->water / self->density, 0.0);
 	place_room (self, room);
 	take_air (self, room, air);
+	room->flooded = room->space < 0.03 * room->volume;
 	g_ptr_array_add (self->rooms, room);
 	return self->rooms->len;
 }

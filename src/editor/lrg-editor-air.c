@@ -14,6 +14,7 @@
 #include "lrg-editor-math.h"
 #include "../air/lrg-air-devices.h"
 #include "../air/lrg-air-pane-component.h"
+#include "../depth/lrg-hull-wall.h"
 #include "../air/lrg-air-material.h"
 #include "../air/lrg-blast.h"
 #include "../air/lrg-shot-profile.h"
@@ -59,7 +60,14 @@ static const EditorAirItem items[] = {
 	{ "-", NULL, NULL, NULL },
 	{ "liquid", "Liquid (flowing)", "Water", "A box in which water flows over floors and down stairs" },
 	{ "liquid-tap", "Tap", "Tap", "0.2 litres a second" },
-	{ "liquid-drain", "Drain", "Drain", "Takes a litre a second away" }
+	{ "liquid-drain", "Drain", "Drain", "Takes a litre a second away" },
+	{ "-", NULL, NULL, NULL },
+	{ "sea-column", "Sea with its Depth", "Sea", "Salt and warmth of the sea, and the pressure they make" },
+	{ "hull", "Hull (ship or base)", "Hull", "What the rooms and walls below it are part of: creaks, leaks, floods" },
+	{ "hull-room", "Hull Room", "Room", "A cabin of a hull; put it below the hull" },
+	{ "hull-tank", "Ballast Tank", "Ballast Tank", "A tank with a flood port, a vent and compressed air; put it below the hull" },
+	{ "hull-wall", "Hull Wall", "Wall", "2 x 2 m of steel that bears the sea; put it below the hull" },
+	{ "hull-hatch", "Hatch", "Hatch", "A round door that holds 15 bar until it does not; put it below the hull" }
 };
 
 static const Recipe recipes[] = {
@@ -79,7 +87,14 @@ static const Recipe recipes[] = {
 	{ "air-smoke", 0.1f, "air-smoke3d:soot=0.5;watts=500", { 0 }, { 0 } },
 	{ "liquid", 1.5f, "liquid3d:liquid=water;size-x=10;size-y=4;size-z=10;cell=0.25", { 0 }, { 0 } },
 	{ "liquid-tap", 1.0f, "liquid-source3d:rate=0.0002;radius=0.01", { 0 }, { 0 } },
-	{ "liquid-drain", 0.0f, "liquid-source3d:rate=-0.001;radius=0.1", { 0 }, { 0 } }
+	{ "liquid-drain", 0.0f, "liquid-source3d:rate=-0.001;radius=0.1", { 0 }, { 0 } },
+	{ "sea-column", 0.0f, "sea-column3d:size=2000", { 0 }, { 0 } },
+	{ "hull", 0.0f, "hull3d:material=mild-steel;thickness=0.01", { 0 }, { 0 } },
+	{ "hull-room", 0.0f, "hull-room3d:kind=cabin;size-x=2;size-y=2;size-z=3", { 0 }, { 0 } },
+	{ "hull-tank", 0.0f, "hull-room3d:kind=tank;size-x=1;size-y=1;size-z=1;port=0.02;vent=0.002;water=1", { 0 }, { 0 } },
+	{ "hull-wall", 0.0f, "hull-part3d:shape=plate;size-x=2;size-y=2;size-z=0.02;thickness=0.02", { 2.0f, 2.0f, 0.02f }, { 0.6f, 0.62f, 0.58f, 1.0f } },
+	{ "hull-hatch", 0.0f, "hull-part3d:shape=disc;size-x=0.8;size-y=0.8;size-z=0.04;thickness=0.03;clamped=FALSE;holds=1500000", { 0.8f, 0.8f, 0.04f },
+	  { 0.75f, 0.2f, 0.1f, 1.0f } }
 };
 
 const EditorAirItem *
@@ -362,6 +377,7 @@ editor_air_create (LrgEditor    *editor,
 #define MATERIALS "@materials"
 #define GUNS      "@guns"
 #define LIQUIDS   "@liquids"
+#define HULLS     "@hulls"
 #define GASES     "@gases"
 
 static const EditorAirField fields[] = {
@@ -465,6 +481,71 @@ static const EditorAirField fields[] = {
 	{ "air-source3d", "watts", "Heat (W)", "Source", "range:-100000000,100000000,100" },
 	{ "air-source3d", "temperature", "Temperature (K)", "Source", "range:1,5000,1" },
 	{ "air-source3d", "running", "Running", "Source", NULL },
+	{ "sea-column3d", "salinity", "Salt (35: ocean)", "Sea", "range:0,42,1" },
+	{ "sea-column3d", "surface-temperature", "At the surface (\302\260C)", "Sea", "range:-2,40,0.5" },
+	{ "sea-column3d", "deep-temperature", "Far down (\302\260C)", "Sea", "range:-2,40,0.5" },
+	{ "sea-column3d", "thermocline", "Gets cold within (m)", "Sea", "range:0,10000,10" },
+	{ "sea-column3d", "size", "Size of the sea (m, 0: none)", "Sea", "range:0,1000000,100" },
+	{ "sea-column3d", "depth", "To the bottom (m)", "Sea", "range:0.1,12000,10" },
+	{ "hull3d", "material", "Material", "Walls", HULLS },
+	{ "hull3d", "thickness", "Thickness (m)", "Walls", "range:0.00001,10,0.001" },
+	{ "hull3d", "spacing", "Frames each (m, 0: none)", "Walls", "range:0,1000,0.05" },
+	{ "hull3d", "rib-height", "Frame, height (m)", "Walls", "range:0,100,0.01" },
+	{ "hull3d", "rib-thickness", "Frame, thickness (m)", "Walls", "range:0,10,0.001" },
+	{ "hull3d", "creep", "Gives in slowly (0: only at its limit)", "Failure", "range:0,1000,0.1" },
+	{ "hull3d", "noise", "Creaks", "Failure", "range:0,100,0.1" },
+	{ "hull3d", "fatigue", "Dives add up", "Failure", NULL },
+	{ "hull3d", "fatigue-rate", "A dive counts for", "Failure", "range:0,1000000000,1" },
+	{ "hull3d", "seed", "Seed", "Failure", NULL },
+	{ "hull3d", "sound", "Is heard", "Look and sound", NULL },
+	{ "hull3d", "draw", "Water is drawn", "Look and sound", NULL },
+	{ "hull3d", "strain-scale", "Drawn strain over real strain", "Look and sound", "range:0,1000,1" },
+	{ "hull-room3d", "kind", "Kind", "Room", NULL },
+	{ "hull-room3d", "shape", "Shape", "Room", NULL },
+	{ "hull-room3d", "size-x", "Size x (m)", "Room", "range:0.01,10000,0.1" },
+	{ "hull-room3d", "size-y", "Size y (m)", "Room", "range:0.01,10000,0.1" },
+	{ "hull-room3d", "size-z", "Size z (m)", "Room", "range:0.01,10000,0.1" },
+	{ "hull-room3d", "volume", "Volume of a bottle (m\302\263)", "Room", "range:0.00001,1000000,0.01" },
+	{ "hull-room3d", "water", "Water in it (0 to 1)", "Contents", "range:0,1,0.05" },
+	{ "hull-room3d", "pressure", "Pressure, absolute (Pa)", "Contents", "range:0,1000000000,100000" },
+	{ "hull-room3d", "temperature", "Temperature (K)", "Contents", "range:1,5000,1" },
+	{ "hull-room3d", "port", "Flood port (m\302\262, 0: none)", "Valves and pump", "range:0,1000,0.005" },
+	{ "hull-room3d", "vent", "Vent (m\302\262)", "Valves and pump", "range:0,1000,0.0005" },
+	{ "hull-room3d", "valve", "Compressed air (m\302\262)", "Valves and pump", "range:0,1,0.00001" },
+	{ "hull-room3d", "pump-rate", "Pump (m\302\263/s, 0: none)", "Valves and pump", "range:0,1000,0.001" },
+	{ "hull-room3d", "pump-pressure", "Pump stalls at (Pa)", "Valves and pump", "range:1,1000000000,100000" },
+	{ "hull-room3d", "flood", "Vent open", "Valves and pump", "range:0,1,0.1" },
+	{ "hull-room3d", "blow", "Air on", "Valves and pump", "range:0,1,0.1" },
+	{ "hull-room3d", "pump", "Pump runs (below 0: in)", "Valves and pump", "range:-1,1,0.1" },
+	{ "hull-part3d", "shape", "Shape", "Wall", NULL },
+	{ "hull-part3d", "material", "Material (empty: the hull's)", "Wall", HULLS },
+	{ "hull-part3d", "size-x", "Size x (m, 0: as drawn)", "Wall", "range:0,10000,0.1" },
+	{ "hull-part3d", "size-y", "Size y (m)", "Wall", "range:0,10000,0.1" },
+	{ "hull-part3d", "size-z", "Size z (m)", "Wall", "range:0,10000,0.1" },
+	{ "hull-part3d", "thickness", "Thickness (m, 0: the hull's)", "Wall", "range:0,10,0.001" },
+	{ "hull-part3d", "spacing", "Ribs each (m, 0: the hull's)", "Wall", "range:-1,1000,0.05" },
+	{ "hull-part3d", "rib-height", "Rib, height (m)", "Wall", "range:0,100,0.01" },
+	{ "hull-part3d", "rib-thickness", "Rib, thickness (m)", "Wall", "range:0,10,0.001" },
+	{ "hull-part3d", "quality", "Workmanship (1: good)", "Wall", "range:0.01,10,0.05" },
+	{ "hull-part3d", "clamped", "Welded in", "Wall", NULL },
+	{ "hull-part3d", "holds", "Holds (Pa, 0: worked out)", "Wall", "range:0,10000000000,100000" },
+	{ "hull-part3d", "from", "Room before it (empty: look)", "Between", NULL },
+	{ "hull-part3d", "to", "Room behind it (empty: look)", "Between", NULL },
+	{ "hull-part3d", "open", "Open (0 to 1)", "Between", "range:0,1,0.1" },
+	{ "hull-part3d", "broken", "Torn open from the start", "Between", NULL },
+	{ "hull-part3d", "bends", "Is seen to bend", "Look", NULL },
+	{ "hull-part3d", "half", "A dome, not a ball", "Look", NULL },
+	{ "vessel3d", "mass", "Mass without water in it (kg)", "Vessel", "range:0.01,10000000000,100" },
+	{ "vessel3d", "center-x", "Weight at x (m)", "Vessel", "range:-10000,10000,0.05" },
+	{ "vessel3d", "center-y", "Weight at y (m, below 0: upright)", "Vessel", "range:-10000,10000,0.05" },
+	{ "vessel3d", "center-z", "Weight at z (m)", "Vessel", "range:-10000,10000,0.05" },
+	{ "vessel3d", "propeller", "Propeller (m across)", "Drive", "range:0,100,0.05" },
+	{ "vessel3d", "turns", "Turns a second", "Drive", "range:0,1000,0.5" },
+	{ "vessel3d", "fins", "Rudder and planes (m\302\262 each)", "Drive", "range:0,10000,0.05" },
+	{ "vessel3d", "stern", "They are behind it by (m)", "Drive", "range:-10000,10000,0.1" },
+	{ "vessel3d", "capacity", "Battery (J, 0: endless)", "Drive", "range:0,1000000000000000,1000000" },
+	{ "vessel3d", "hold-depth", "Keeps its depth", "Depth", NULL },
+	{ "vessel3d", "target-depth", "At (m)", "Depth", "range:0,12000,1" },
 	{ "liquid3d", "liquid", "Liquid", "Liquid", LIQUIDS },
 	{ "liquid3d", "size-x", "Width x (m)", "Box", "range:0,4096,1" },
 	{ "liquid3d", "size-y", "Height y (m)", "Box", "range:0,4096,1" },
@@ -512,6 +593,8 @@ editor_air_field_hint (const EditorAirField *field)
 		names = lrg_shot_profile_list_presets ();
 	else if (strcmp (field->hint, LIQUIDS) == 0)
 		names = lrg_liquid_list_presets ();
+	else if (strcmp (field->hint, HULLS) == 0)
+		names = lrg_hull_material_list_presets ();
 	else
 		return g_strdup ("enum-strings:air,nitrogen,oxygen,carbon-dioxide,water-vapour,carbon-monoxide,methane,propane,hydrogen-sulphide,"
 		                 "chlorine,helium");
@@ -562,6 +645,16 @@ static const EditorAirPreset presets[] = {
 	{ "air-surface3d", "Carpet", "material=carpet" },
 	{ "air-surface3d", "Curtain", "material=curtain;solid=TRUE" },
 	{ "air-surface3d", "No wall for the air", "solid=FALSE" },
+	{ "hull3d", "Diving boat, 10 mm steel", "material=mild-steel;thickness=0.01;spacing=0.5;rib-height=0.08;rib-thickness=0.01" },
+	{ "hull3d", "Attack boat, 30 mm HY-80", "material=hy-80;thickness=0.03;spacing=0.6;rib-height=0.2;rib-thickness=0.025" },
+	{ "hull3d", "Deep sea, 76 mm titanium", "material=titanium;thickness=0.076;spacing=0" },
+	{ "hull-room3d", "Cabin", "kind=cabin;port=0;water=0" },
+	{ "hull-room3d", "Ballast tank", "kind=tank;port=0.02;vent=0.002;water=1" },
+	{ "hull-room3d", "Trim tank with a pump", "kind=tank;port=0;vent=0;valve=0;pump-rate=0.004;water=0.5" },
+	{ "hull-room3d", "Bottle, 300 l at 200 bar", "kind=bottle;volume=0.3;pressure=2e7" },
+	{ "hull-part3d", "Bulkhead", "shape=plate;thickness=0.02;clamped=TRUE;holds=0" },
+	{ "hull-part3d", "Hatch for 15 bar", "shape=disc;thickness=0.03;clamped=FALSE;holds=1500000" },
+	{ "hull-part3d", "Acrylic window 60 mm", "shape=disc;material=acrylic;thickness=0.06;clamped=FALSE;holds=0" },
 	{ "liquid3d", "Puddles in a house", "liquid=water;size-x=12;size-y=4;size-z=12;cell=0.125" },
 	{ "liquid3d", "Flood outdoors", "liquid=water;size-x=64;size-y=8;size-z=64;cell=0.5" },
 	{ "liquid3d", "Oil", "liquid=oil;cell=0.125" },
@@ -1182,6 +1275,32 @@ draw_part (LrgComponentDesc *desc,
 			label (draw, p->at, &c, "breaks at %.2g kPa",
 			       1e-3 * lrg_air_pane_get_strength (size[(thin + 1u) % 3u], size[(thin + 2u) % 3u], editor_air_number (desc, "thickness"),
 			                                         1e6 * editor_air_number (desc, "strength")));
+		}
+	}
+	else if (strcmp (type, "hull-room3d") == 0 || strcmp (type, "hull-part3d") == 0)
+	{
+		const gboolean room = strcmp (type, "hull-room3d") == 0;
+		const GrlColor c = room ? tint (90, 200, 190, selected) : tint (255, 170, 80, selected);
+		const gchar   *shape = word_of (desc, "shape", room ? "box" : "plate");
+		GrlVector3     half;
+
+		half.x = 0.5f * (gfloat) editor_air_number (desc, "size-x");
+		half.y = 0.5f * (gfloat) editor_air_number (desc, "size-y");
+		half.z = 0.5f * (gfloat) (strcmp (shape, "box") == 0 || strcmp (shape, "plate") == 0 || strcmp (shape, "disc") == 0
+		                          ? editor_air_number (desc, "size-z") : editor_air_number (desc, "size-x"));
+		if (strcmp (shape, "sphere") == 0)
+			half.y = half.x;
+		if (room && strcmp (word_of (desc, "kind", "cabin"), "bottle") == 0)
+		{
+			ring (draw, p->at, p->up, 0.15f, &c);
+			if (selected)
+				label (draw, p->at, &c, "%.3g m3 at %.0f bar", editor_air_number (desc, "volume"), 1e-5 * editor_air_number (desc, "pressure"));
+		}
+		else
+		{
+			lrg_debug_draw_oriented_box (draw, p->m, &half, &c, 0.0f);
+			if (selected && room)
+				label (draw, p->at, &c, "%s, %.0f %% water", word_of (desc, "kind", "cabin"), 100.0 * editor_air_number (desc, "water"));
 		}
 	}
 	else if (strcmp (type, "air-smoke3d") == 0)

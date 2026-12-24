@@ -9,19 +9,27 @@
 type: level
 name: submarine
 default_view: 3d
+environment:
+  ambient: {color: [0.10, 0.20, 0.26], intensity: 0.6}
+  sky: {source: gradient, zenith: [0.10, 0.34, 0.42], horizon: [0.03, 0.14, 0.20], ground: [0.005, 0.02, 0.035]}
+  fog: {enabled: true, type: exponential, color: [0.02, 0.10, 0.14, 1.0], density: 0.045}
 nodes:
   - name: Sea
     guid: de000000-0000-4000-8000-000000000001
     transform: {location: [0, 0, 0]}
     components:
       - {type: sea-column3d, props: {size: 4000, depth: 1000, surface-temperature: 12, deep-temperature: 5, thermocline: 150}}
+  - name: Light from above
+    guid: de000000-0000-4000-8000-000000000002
+    transform: {rotation: [-1.4, 0.3, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.8, color: [0.45, 0.85, 0.95]}}
   - name: Submarine
     guid: de000000-0000-4000-8000-000000000010
     transform: {location: [0, -5, 0]}
     components:
       - {type: rigid-body3d, props: {body-kind: dynamic, mass: 24280}}
       - {type: collider3d, props: {kind: capsule, radius: 1.05, half-height: 3.0, rotation-x: 90}}
-      - {type: hull3d, props: {material: mild-steel, thickness: 0.010, spacing: 0.5, rib-height: 0.06, rib-thickness: 0.008, seed: 5}}
+      - {type: hull3d, props: {material: mild-steel, thickness: 0.010, spacing: 0.5, rib-height: 0.06, rib-thickness: 0.008, seed: 9}}
       - {type: vessel3d, props: {mass: 24280, center-y: -0.25, propeller: 0.7, turns: 7, fins: 0.5, stern: 3.8}}
     children:
       - name: Fore cabin
@@ -38,12 +46,12 @@ nodes:
         guid: de000000-0000-4000-8000-000000000013
         transform: {location: [0, 0, -3.35]}
         components:
-          - {type: hull-room3d, props: {kind: tank, size-x: 1.2, size-y: 1.2, size-z: 0.6, port: 0.02, vent: 0.0015, valve: 0.00001, water: 1.0}}
+          - {type: hull-room3d, props: {kind: tank, size-x: 1.2, size-y: 1.2, size-z: 0.6, port: 0.02, vent: 0.0015, valve: 0.00002, water: 1.0}}
       - name: Ballast aft
         guid: de000000-0000-4000-8000-000000000014
         transform: {location: [0, 0, 3.35]}
         components:
-          - {type: hull-room3d, props: {kind: tank, size-x: 1.2, size-y: 1.2, size-z: 0.6, port: 0.02, vent: 0.0015, valve: 0.00001, water: 1.0}}
+          - {type: hull-room3d, props: {kind: tank, size-x: 1.2, size-y: 1.2, size-z: 0.6, port: 0.02, vent: 0.0015, valve: 0.00002, water: 1.0}}
       - name: Trim tank
         guid: de000000-0000-4000-8000-000000000015
         transform: {location: [0, -0.85, 0]}
@@ -65,17 +73,19 @@ nodes:
         transform: {location: [0, 0, 1.5], rotation: [1.5707963, 0, 0]}
         visual: {kind: primitive, primitive: cylinder, material: {color: [0.62, 0.64, 0.60, 1.0], roughness: 0.6}, params: {double_sided: true}}
         components:
-          - {type: hull-part3d, props: {shape: cylinder, size-x: 2.0, size-y: 3.0, to: Aft cabin}}
+          - {type: hull-part3d, props: {shape: cylinder, size-x: 2.0, size-y: 3.0, to: Aft cabin, quality: 0.9}}
       - name: Dome fore
         guid: de000000-0000-4000-8000-000000000023
-        transform: {location: [0, 0, -3]}
+        transform: {location: [0, 0, -3], rotation: [-1.5707963, 0, 0]}
+        visual: {kind: primitive, primitive: sphere, material: {color: [0.62, 0.64, 0.60, 1.0], roughness: 0.6}, params: {double_sided: true}}
         components:
-          - {type: hull-part3d, props: {shape: sphere, size-x: 2.0, to: Fore cabin, thickness: 0.012, quality: 0.6}}
+          - {type: hull-part3d, props: {shape: sphere, half: true, size-x: 2.0, to: Fore cabin, thickness: 0.012, quality: 0.6}}
       - name: Dome aft
         guid: de000000-0000-4000-8000-000000000024
-        transform: {location: [0, 0, 3]}
+        transform: {location: [0, 0, 3], rotation: [1.5707963, 0, 0]}
+        visual: {kind: primitive, primitive: sphere, material: {color: [0.62, 0.64, 0.60, 1.0], roughness: 0.6}, params: {double_sided: true}}
         components:
-          - {type: hull-part3d, props: {shape: sphere, size-x: 2.0, to: Aft cabin, thickness: 0.012, quality: 0.6}}
+          - {type: hull-part3d, props: {shape: sphere, half: true, size-x: 2.0, to: Aft cabin, thickness: 0.012, quality: 0.6}}
       - name: Bulkhead
         guid: de000000-0000-4000-8000-000000000025
         transform: {location: [0, 0, 0]}
@@ -88,3 +98,68 @@ nodes:
         visual: {kind: primitive, primitive: cylinder, material: {color: [0.75, 0.20, 0.10, 1.0], roughness: 0.45}, params: {double_sided: true}}
         components:
           - {type: hull-part3d, props: {shape: disc, size-x: 0.9, size-y: 0.9, size-z: 0.05, thickness: 0.03, clamped: false, holds: 4000000, from: Fore cabin, to: Aft cabin}}
+      # what is only seen
+      - name: Deck fore
+        guid: de000000-0000-4000-8000-000000000031
+        transform: {location: [0, -0.62, -1.5]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.20, 0.21, 0.21, 1.0], roughness: 0.8}, params: {size_x: 0.7, size_y: 0.03, size_z: 2.9}}
+      - name: Deck aft
+        guid: de000000-0000-4000-8000-000000000032
+        transform: {location: [0, -0.62, 1.5]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.20, 0.21, 0.21, 1.0], roughness: 0.8}, params: {size_x: 0.7, size_y: 0.03, size_z: 2.9}}
+      - name: Console
+        guid: de000000-0000-4000-8000-000000000033
+        transform: {location: [0.35, -0.15, -2.5]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.16, 0.20, 0.19, 1.0], roughness: 0.5}, params: {size_x: 0.7, size_y: 0.5, size_z: 0.4}}
+      - name: Screen
+        guid: de000000-0000-4000-8000-000000000034
+        transform: {location: [0.35, 0.22, -2.45], rotation: [0.3, 0, 0]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.10, 0.45, 0.35, 1.0], roughness: 0.3}, params: {size_x: 0.5, size_y: 0.28, size_z: 0.03}}
+      - name: Locker
+        guid: de000000-0000-4000-8000-000000000035
+        transform: {location: [-0.72, -0.25, 2.2]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.40, 0.33, 1.0], roughness: 0.6}, params: {size_x: 0.35, size_y: 0.7, size_z: 1.0}}
+      - name: Bench
+        guid: de000000-0000-4000-8000-000000000036
+        transform: {location: [0.68, -0.42, 1.7]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.35, 0.18, 0.10, 1.0], roughness: 0.7}, params: {size_x: 0.4, size_y: 0.1, size_z: 1.5}}
+      - name: Pipe
+        guid: de000000-0000-4000-8000-000000000037
+        transform: {location: [-0.55, 0.72, 0]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.38, 0.12, 1.0], roughness: 0.35}, params: {size_x: 0.06, size_y: 0.06, size_z: 5.8}}
+      - name: Tower
+        guid: de000000-0000-4000-8000-000000000038
+        transform: {location: [0, 1.35, -0.6]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.60, 0.44, 0.10, 1.0], roughness: 0.55}, params: {size_x: 0.6, size_y: 0.75, size_z: 1.6}}
+      - name: Keel
+        guid: de000000-0000-4000-8000-000000000039
+        transform: {location: [0, -1.12, 0]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.15, 0.15, 0.16, 1.0], roughness: 0.7}, params: {size_x: 0.35, size_y: 0.3, size_z: 5.0}}
+      - name: Rudder
+        guid: de000000-0000-4000-8000-00000000003a
+        transform: {location: [0, 0, 4.2]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.60, 0.44, 0.10, 1.0], roughness: 0.55}, params: {size_x: 0.06, size_y: 1.7, size_z: 0.5}}
+      - name: Planes
+        guid: de000000-0000-4000-8000-00000000003b
+        transform: {location: [0, 0, 4.2]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.60, 0.44, 0.10, 1.0], roughness: 0.55}, params: {size_x: 1.9, size_y: 0.06, size_z: 0.5}}
+      - name: Lamp fore
+        guid: de000000-0000-4000-8000-00000000003c
+        transform: {location: [0, 0.86, -1.5]}
+        visual: {kind: primitive, primitive: cube, material: {color: [1.0, 0.93, 0.78, 1.0], roughness: 0.4}, params: {size_x: 0.12, size_y: 0.05, size_z: 0.5}}
+      - name: Lamp aft
+        guid: de000000-0000-4000-8000-00000000003d
+        transform: {location: [0, 0.86, 1.5]}
+        visual: {kind: primitive, primitive: cube, material: {color: [1.0, 0.93, 0.78, 1.0], roughness: 0.4}, params: {size_x: 0.12, size_y: 0.05, size_z: 0.5}}
+      - name: Light fore
+        guid: de000000-0000-4000-8000-00000000003e
+        transform: {location: [0, 0.75, -1.5]}
+        visual: {kind: light, params: {light_type: point, cast_shadows: false, intensity: 1.4, range: 4.5, color: [1.0, 0.88, 0.70]}}
+      - name: Light aft
+        guid: de000000-0000-4000-8000-00000000003f
+        transform: {location: [0, 0.75, 1.5]}
+        visual: {kind: light, params: {light_type: point, cast_shadows: false, intensity: 1.4, range: 4.5, color: [1.0, 0.88, 0.70]}}
+      - name: Headlight
+        guid: de000000-0000-4000-8000-000000000040
+        transform: {location: [0, 0.3, -4.1]}
+        visual: {kind: light, params: {light_type: spot, cast_shadows: false, intensity: 14.0, range: 30, color: [0.9, 0.97, 1.0]}}

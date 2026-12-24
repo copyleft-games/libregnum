@@ -829,6 +829,43 @@ test_books (void)
 	g_assert_cmpfloat_with_epsilon (energy[1], energy[0], 1e-3 * energy[0]);
 }
 
+/* Down at 1 m/s in a room that floods, with and without swallowing. */
+static void
+test_ears (void)
+{
+	LrgDepthEars                 calm = { 0.0, 0.0, 0.0, FALSE };
+	LrgDepthEars                 scared = { 0.0, 0.0, 0.0, FALSE };
+	LrgDepthEars                *other = NULL;
+	gdouble                      hurt = 0.0;
+	guint                        i;
+
+	for (i = 0; i < 60 * 20; i++)
+	{
+		const gdouble p = 101325.0 + 1027.0 * 9.81 * i / 60.0;
+
+		lrg_depth_ears_step (&calm, p, i % 60 < 40, 1.0 / 60.0);
+		lrg_depth_ears_step (&scared, p, FALSE, 1.0 / 60.0);
+		g_assert_cmpfloat (calm.pain, <, 0.2);
+		if (hurt == 0.0 && scared.pain > 0.0)
+			hurt = i / 60.0;
+	}
+	/* below a metre, as every swimmer knows */
+	g_assert_cmpfloat (hurt, >, 0.5);
+	g_assert_cmpfloat (hurt, <, 1.0);
+	g_assert_false (calm.torn);
+	g_assert_true (scared.torn);
+	/* up again it clears by itself */
+	for (i = 0; i < 600; i++)
+		lrg_depth_ears_step (&calm, 101325.0, FALSE, 1.0 / 60.0);
+	g_assert_cmpfloat (fabs (calm.squeeze), <, 2100.0);
+	lrg_depth_ears_step (&calm, NAN, TRUE, 0.1);
+	lrg_depth_ears_step (&calm, 1e5, TRUE, NAN);
+	g_assert_true (isfinite (calm.squeeze));
+	other = lrg_depth_ears_copy (&calm);
+	g_assert_cmpfloat (other->middle, ==, calm.middle);
+	lrg_depth_ears_free (other);
+}
+
 static void
 test_hull_limits (void)
 {
@@ -921,6 +958,7 @@ main (int    argc,
 	g_test_add_func ("/depth/crush", test_crush);
 	g_test_add_func ("/depth/creep", test_creep);
 	g_test_add_func ("/depth/books", test_books);
+	g_test_add_func ("/depth/ears", test_ears);
 	g_test_add_func ("/depth/hull-limits", test_hull_limits);
 	return g_test_run ();
 }

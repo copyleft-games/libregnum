@@ -492,6 +492,7 @@ struct _LrgHullPartComponent
 	gfloat            open;
 	gboolean          broken;
 	gboolean          bends;
+	gboolean          half;
 	LrgHullComponent *hull;             /* weak */
 	guint             number;
 	/* what is shown */
@@ -512,6 +513,7 @@ enum
 	PART_OPEN,
 	PART_BROKEN,
 	PART_BENDS,
+	PART_HALF,
 	PART_LOAD,
 	PART_SIZE_X,
 	PART_SIZE_Y,
@@ -700,10 +702,10 @@ lrg_hull_part_component_get_state (LrgHullPartComponent *self,
 	return lrg_hull_get_part (hull, self->number, out);
 }
 
-#define ALONG 40u
+#define ALONG 60u
 #define ROUND 48u
 
-/* The wall as it is bent: in the space of its entity, @in metres at the deepest.
+/* The wall as it is bent, both sides of it: in the space of its entity, @in metres at the deepest.
  * Skins between frames go in between them, in lobes round about; flat walls in
  * their middle. */
 static LrgMeshData *
@@ -718,7 +720,6 @@ make_bent (LrgHullPartComponent *self,
 	guint           thin;
 	const guint     nu = ALONG;
 	const guint     nv = self->shape == LRG_HULL_PLATE ? ALONG : ROUND;
-	const gboolean  flat = self->shape == LRG_HULL_PLATE || self->shape == LRG_HULL_DISC;
 	guint           side;
 	guint           i;
 	guint           j;
@@ -726,11 +727,13 @@ make_bent (LrgHullPartComponent *self,
 
 	if (!_lrg_hull_part_component_plan (self, &plan) || !measure (self, size, &thin))
 		return NULL;
+	if (!plan.own_ribs && self->hull != NULL)
+		_lrg_hull_component_get_ribs (self->hull, &plan.wall);
 	lrg_entity3d_get_world_matrix (lrg_component_get_entity (LRG_COMPONENT (self)), m);
 	for (k = 0; k < 3; k++)
 		scale[k] = 1.0f / MAX (sqrtf (m[4 * k] * m[4 * k] + m[4 * k + 1] * m[4 * k + 1] + m[4 * k + 2] * m[4 * k + 2]), 1e-6f);
 	mesh = lrg_mesh_data_new ();
-	for (side = 0; side < (flat ? 2u : 1u); side++)
+	for (side = 0; side < 2u; side++)
 	{
 		const guint first = (guint) lrg_mesh_data_get_n_vertices (mesh);
 
@@ -763,7 +766,11 @@ make_bent (LrgHullPartComponent *self,
 					const gfloat bays = plan.wall.spacing > 0.0 ? (gfloat) MAX (floor (size[1] / plan.wall.spacing + 0.5), 1.0) : 1.0f;
 					const gfloat bay = fabsf (sinf ((gfloat) G_PI * bays * u));
 					const gfloat lobe = 0.5f + 0.5f * cosf (7.0f * turn + 2.1f * floorf (bays * MIN (u, 0.999f)));
-					const gfloat r = 0.5f * size[0] - in * bay * bay * lobe * lobe;
+					gfloat       r = 0.5f * size[0] - in * bay * bay * lobe * lobe;
+
+					/* inside, with its frames */
+					if (side == 1)
+						r -= 0.01f + (plan.wall.spacing > 0.0 && bay < 0.25f && u > 0.01f && u < 0.99f ? 0.6f * (gfloat) plan.wall.rib_height : 0.0f);
 
 					p[0] = r * cosf (turn);
 					p[1] = (u - 0.5f) * size[1];
@@ -771,10 +778,11 @@ make_bent (LrgHullPartComponent *self,
 				}
 				else
 				{
-					const gfloat z = cosf ((gfloat) G_PI * u);
-					const gfloat ring = sinf ((gfloat) G_PI * u);
+					const gfloat down = (self->half ? 0.5f : 1.0f) * (gfloat) G_PI * u;
+					const gfloat z = cosf (down);
+					const gfloat ring = sinf (down);
 					const gfloat lobe = powf (0.5f + 0.5f * ring * cosf (turn), 8.0f);
-					const gfloat r = 0.5f * size[0] - in * lobe;
+					const gfloat r = 0.5f * size[0] - in * lobe - (side == 1 ? 0.01f : 0.0f);
 
 					p[0] = r * ring * cosf (turn);
 					p[1] = r * z;
@@ -787,7 +795,7 @@ make_bent (LrgHullPartComponent *self,
 			{
 				const guint a = first + i * (nv + 1u) + j;
 
-				if (side == 0 && self->shape != LRG_HULL_SPHERE)
+				if ((side == 0) != (self->shape == LRG_HULL_SPHERE))
 					lrg_mesh_data_add_quad (mesh, a, a + nv + 1u, a + nv + 2u, a + 1u);
 				else
 					lrg_mesh_data_add_quad (mesh, a, a + 1u, a + nv + 2u, a + nv + 1u);
@@ -872,6 +880,7 @@ lrg_hull_part_component_get_property (GObject    *object,
 	case PART_OPEN: g_value_set_float (value, self->open); break;
 	case PART_BROKEN: g_value_set_boolean (value, self->broken); break;
 	case PART_BENDS: g_value_set_boolean (value, self->bends); break;
+	case PART_HALF: g_value_set_boolean (value, self->half); break;
 	case PART_LOAD:
 		(void) lrg_hull_part_component_get_state (self, &state);
 		g_value_set_float (value, (gfloat) state.load);
@@ -917,6 +926,10 @@ lrg_hull_part_component_set_property (GObject      *object,
 		break;
 	case PART_CLAMPED: self->clamped = g_value_get_boolean (value); break;
 	case PART_BENDS: self->bends = g_value_get_boolean (value); return;
+	case PART_HALF:
+		self->half = g_value_get_boolean (value);
+		self->shown = G_MAXFLOAT;
+		return;
 	case PART_OPEN:
 		self->open = g_value_get_float (value);
 		if (hull != NULL)
@@ -1061,6 +1074,16 @@ lrg_hull_part_component_class_init (LrgHullPartComponentClass *klass)
 	 * Since: 0.36
 	 */
 	part_props[PART_BENDS] = g_param_spec_boolean ("bends", NULL, "Whether it is seen to bend", TRUE, flags);
+
+	/**
+	 * LrgHullPartComponent:half:
+	 *
+	 * Whether only the half of a sphere towards y of its entity is drawn: the
+	 * dome at the end of a tube.
+	 *
+	 * Since: 0.36
+	 */
+	part_props[PART_HALF] = g_param_spec_boolean ("half", NULL, "Whether a sphere is a dome", FALSE, flags);
 
 	/**
 	 * LrgHullPartComponent:load:
