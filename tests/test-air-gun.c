@@ -103,6 +103,14 @@ on_smoke (LrgAirGunComponent *gun,
 }
 
 static void
+keep_muzzle (GPtrArray   *sounds,
+             LrgAirSound *sound)
+{
+	if (lrg_air_sound_get_kind (sound) == LRG_AIR_SOUND_MUZZLE)
+		g_ptr_array_add (sounds, lrg_air_sound_ref (sound));
+}
+
+static void
 on_shot (LrgAirGunComponent *gun,
          guint               number,
          gdouble             time,
@@ -383,6 +391,221 @@ test_glass (void)
 }
 
 static void
+test_holder (void)
+{
+	/* a gun inside the body of who holds it does not shoot him; a blank hits
+	 * nothing; a weapon file is found beside the level */
+	static const gchar *text =
+		"type: level\n"
+		"name: holder\n"
+		"default_view: 3d\n"
+		"nodes:\n"
+		"  - name: Brick wall\n"
+		"    transform: {location: [0, 1.5, -10.1]}\n"
+		"    visual: {kind: primitive, primitive: cube, params: {size_x: 6, size_y: 3, size_z: 0.2}}\n"
+		"    physics: {body: static, shapes: [{kind: box, half_extents: [3, 1.5, 0.1]}]}\n"
+		"  - name: Guard\n"
+		"    transform: {location: [0, 1, 0]}\n"
+		"    physics: {body: kinematic, shapes: [{kind: box, half_extents: [0.4, 1, 0.4]}]}\n"
+		"    components:\n"
+		"      - {type: air-gun3d, props: {profile: pistol-9mm, file: own-gun.yaml, damage: 0}}\n"
+		"  - name: Other\n"
+		"    transform: {location: [2, 1, 0]}\n"
+		"    components:\n"
+		"      - {type: air-gun3d, props: {file: own-gun.yaml}}\n";
+	g_autofree gchar     *dir = g_dir_make_tmp ("air-XXXXXX", NULL);
+	g_autofree gchar     *path = g_build_filename (dir, "holder.rlevel", NULL);
+	g_autofree gchar     *weapon = g_build_filename (dir, "own-gun.yaml", NULL);
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgLevel)   level = NULL;
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	LrgAirGunComponent   *gun;
+	LrgAirGunComponent   *other;
+	Heard                 heard;
+
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+	g_assert_true (g_file_set_contents (weapon, "type: shot-profile\npreset: rifle-308\nmagazine: 7\n", -1, NULL));
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	run (world, 0.1);
+	(void) g_remove (path);
+	(void) g_remove (weapon);
+	(void) g_rmdir (dir);
+	gun = LRG_AIR_GUN_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Guard"), LRG_TYPE_AIR_GUN_COMPONENT));
+	other = LRG_AIR_GUN_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Other"), LRG_TYPE_AIR_GUN_COMPONENT));
+	g_assert_cmpuint (lrg_air_gun_component_get_rounds (gun), ==, 7);
+	g_assert_cmpfloat (lrg_shot_profile_get (lrg_air_gun_component_get_shot_profile (gun), "blast"), ==, 4500.0);
+
+	memset (&heard, 0, sizeof heard);
+	g_signal_connect (gun, "hit", G_CALLBACK (on_hit), &heard);
+	g_assert_true (lrg_air_gun_component_fire (gun, 1, 0.0));
+	run (world, 0.1);
+	g_assert_cmpuint (heard.hits, ==, 1);
+	g_assert_cmpuint (heard.hit_material, ==, LRG_IMPACT_MATERIAL_BRICK);
+	g_assert_cmpfloat_with_epsilon (heard.hit_at[2], -10.0f, 0.01f);
+
+	lrg_shot_profile_set (lrg_air_gun_component_get_shot_profile (gun), "bullet-speed", 0.0);
+	g_signal_connect (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (on_sound), &heard);
+	g_assert_true (lrg_air_gun_component_fire (gun, 1, 0.0));
+	run (world, 0.1);
+	g_assert_cmpuint (heard.hits, ==, 1);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_MUZZLE], ==, 1);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_CRACK], ==, 0);
+	g_assert_true (isfinite (heard.muzzles[0]));
+
+	/* the preset takes over when the file is taken away */
+	g_object_set (gun, "file", NULL, NULL);
+	g_assert_cmpuint (lrg_air_gun_component_get_rounds (gun), ==, 17);
+
+	/* two guns that fire at once are two guns, not one twice as loud */
+	{
+		GPtrArray *sounds = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_air_sound_unref);
+		gulong     id;
+
+		g_object_set (gun, "profile", "rifle-308", NULL);
+		id = g_signal_connect_swapped (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (keep_muzzle), sounds);
+		g_assert_true (lrg_air_gun_component_fire (gun, 1, 0.0));
+		g_assert_true (lrg_air_gun_component_fire (other, 1, 0.0));
+		run (world, 0.1);
+		g_signal_handler_disconnect (lrg_air_sound_bus_get (world), id);
+		g_assert_cmpuint (sounds->len, ==, 2);
+		{
+			guint         n;
+			guint         m;
+			const gfloat *a = lrg_air_sound_get_samples (g_ptr_array_index (sounds, 0), &n);
+			const gfloat *b = lrg_air_sound_get_samples (g_ptr_array_index (sounds, 1), &m);
+
+			g_assert_true (n != m || memcmp (a, b, sizeof (gfloat) * n) != 0);
+		}
+		g_ptr_array_unref (sounds);
+	}
+}
+
+/* A charge in a level: crates in the open and behind a wall, a pane. */
+static void
+test_charge (void)
+{
+	static const gchar *text =
+		"type: level\n"
+		"name: charge\n"
+		"default_view: 3d\n"
+		"nodes:\n"
+		"  - name: Ground\n"
+		"    transform: {location: [0, -0.5, 0]}\n"
+		"    visual: {kind: primitive, primitive: cube, params: {size_x: 60, size_y: 1, size_z: 60}}\n"
+		"    physics: {body: static, shapes: [{kind: box, half_extents: [30, 0.5, 30]}]}\n"
+		"  - name: Concrete wall\n"
+		"    transform: {location: [3, 1.5, 0]}\n"
+		"    visual: {kind: primitive, primitive: cube, params: {size_x: 0.3, size_y: 3, size_z: 12}}\n"
+		"    physics: {body: static, shapes: [{kind: box, half_extents: [0.15, 1.5, 6]}]}\n"
+		"  - name: Open crate\n"
+		"    transform: {location: [-6, 0.3, 0]}\n"
+		"    visual: {kind: primitive, primitive: cube, params: {size_x: 0.6, size_y: 0.6, size_z: 0.6}}\n"
+		"    physics: {body: dynamic, mass: 5, shapes: [{kind: box, half_extents: [0.3, 0.3, 0.3]}]}\n"
+		"  - name: Hidden crate\n"
+		"    transform: {location: [6, 0.3, 0]}\n"
+		"    visual: {kind: primitive, primitive: cube, params: {size_x: 0.6, size_y: 0.6, size_z: 0.6}}\n"
+		"    physics: {body: dynamic, mass: 5, shapes: [{kind: box, half_extents: [0.3, 0.3, 0.3]}]}\n"
+		"  - name: Pane\n"
+		"    transform: {location: [0, 1, -12]}\n"
+		"    visual: {kind: primitive, primitive: cube, params: {size_x: 1, size_y: 1, size_z: 0.004}}\n"
+		"    destructible: {material: glass, pattern: radial, chunks: 16}\n"
+		"  - name: Bomb\n"
+		"    transform: {location: [0, 0.1, 0]}\n"
+		"    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 0.2, size_z: 0.2}}\n"
+		"    components:\n"
+		"      - {type: air-charge3d, props: {mass: 0.5, explosive: c4, fuse: 0.5}}\n";
+	g_autoptr(LrgLevel)    level = NULL;
+	g_autoptr(LrgWorld3D)  world = make_level (text, &level);
+	LrgAirChargeComponent *charge;
+	LrgEntity3D           *open = lrg_world3d_find_by_name (world, "Open crate");
+	LrgEntity3D           *hidden = lrg_world3d_find_by_name (world, "Hidden crate");
+	LrgDestructible       *pane;
+	Heard                  heard;
+	guint                  step;
+	guint                  entities;
+	gdouble                moved = 0.0;
+	gdouble                broke = 0.0;
+	gfloat                 a[3];
+	gfloat                 b[3];
+	gfloat                 from[3];
+	LrgBlastWave           wave;
+
+	memset (&heard, 0, sizeof heard);
+	charge = LRG_AIR_CHARGE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Bomb"), LRG_TYPE_AIR_CHARGE_COMPONENT));
+	g_assert_nonnull (charge);
+	g_signal_connect (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (on_sound), &heard);
+	run (world, 0.4);
+	g_assert_null (lrg_air_charge_component_get_field (charge));
+	entities = lrg_world3d_get_entity_count (world);
+	lrg_entity3d_get_world_position (open, from);
+	pane = lrg_destruction_world_get_nth (lrg_world3d_get_destruction (world), 0);
+	for (step = 0; step < 90; step++)
+	{
+		gdouble time = lrg_world3d_get_fixed_time (world);
+
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		lrg_entity3d_get_world_position (open, a);
+		if (moved == 0.0 && fabsf (a[0] - from[0]) > 0.01f)
+			moved = time;
+		if (broke == 0.0 && lrg_destructible_get_state (pane) >= LRG_DESTRUCTIBLE_STATE_BROKEN)
+			broke = time;
+	}
+	lrg_entity3d_get_world_position (hidden, b);
+	g_test_message ("open crate moved at %.3f s to %.2f, hidden one to %.2f; pane broke at %.3f s", moved, a[0], b[0], broke);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_BLAST], ==, 1);
+	/* both go away from it, the one behind the wall much less */
+	g_assert_cmpfloat (a[0], <, -6.3f);
+	g_assert_cmpfloat (b[0], >=, 5.99f);
+	g_assert_cmpfloat (b[0] - 6.0f, <, 0.5f * (-6.0f - a[0]));
+	/* the pane goes when the wave is there, not with the flash */
+	(void) lrg_blast_wave_init (&wave, 0.5 * 1.37, 12.0, LRG_BLAST_BURST_GROUND);
+	g_assert_cmpfloat (broke, >=, 0.5 + wave.arrival - 1.0 / 60.0 - 1e-3);
+	g_assert_cmpfloat (broke, <=, 0.5 + wave.arrival + 3.0 / 60.0);
+	/* it is over: no light left, no second time */
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Bomb")));
+	g_assert_null (lrg_world3d_find_by_name (world, "Explosion"));
+	g_assert_cmpuint (lrg_world3d_get_entity_count (world), >=, entities);
+	g_assert_false (lrg_air_charge_component_detonate (charge, 0.0));
+	run (world, 1.0);
+	g_assert_null (lrg_air_charge_component_get_field (charge));
+	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_BLAST], ==, 1);
+}
+
+/* the same from code, set off by hand in an open place */
+static void
+test_charge_code (void)
+{
+	g_autoptr(LrgWorld3D)            world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)           entity = lrg_entity3d_new_with_name ("Mine");
+	g_autoptr(LrgAirChargeComponent) charge = lrg_air_charge_component_new (0.1, NULL);
+	const gfloat                     ear[3] = { 30.0f, 0.0f, 0.0f };
+	Heard                            heard;
+
+	memset (&heard, 0, sizeof heard);
+	lrg_air_charge_component_set_snapshot (charge, NULL);
+	g_object_set (charge, "walls", 0.0, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (charge));
+	lrg_world3d_add_entity (world, entity);
+	lrg_air_sound_bus_set_listener (lrg_air_sound_bus_get (world), ear);
+	g_signal_connect (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (on_sound), &heard);
+	run (world, 0.2);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_BLAST], ==, 0);
+	g_assert_true (lrg_air_charge_component_detonate (charge, 0.1));
+	run (world, 0.05);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_BLAST], ==, 0);
+	run (world, 0.1);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_BLAST], ==, 1);
+	g_assert_nonnull (lrg_air_charge_component_get_field (charge));
+	/* taken out while the wave runs */
+	(void) lrg_world3d_remove_entity (world, entity);
+	run (world, 0.1);
+	g_assert_null (lrg_world3d_find_by_name (world, "Explosion"));
+}
+
+static void
 test_properties (void)
 {
 	g_autoptr(LrgAirGunComponent)      gun = lrg_air_gun_component_new ("shotgun-12");
@@ -433,5 +656,8 @@ main (int    argc,
 	g_test_add_func ("/air/gun/level", test_level);
 	g_test_add_func ("/air/gun/glance", test_glance);
 	g_test_add_func ("/air/gun/glass", test_glass);
+	g_test_add_func ("/air/gun/holder", test_holder);
+	g_test_add_func ("/air/charge/level", test_charge);
+	g_test_add_func ("/air/charge/code", test_charge_code);
 	return g_test_run ();
 }

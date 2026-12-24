@@ -641,6 +641,7 @@
 #include "air/lrg-air-sound-bus.h"
 #include "air/lrg-contact-sounds.h"
 #include "air/lrg-air-gun-component.h"
+#include "air/lrg-air-charge-component.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"

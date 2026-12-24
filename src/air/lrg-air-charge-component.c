@@ -1,0 +1,437 @@
+/* lrg-air-charge-component.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-air-charge-component.h"
+#include "lrg-air-grid.h"
+#include "lrg-air-sound-bus.h"
+#include "../world3d/lrg-world3d.h"
+#include "../world3d/components/lrg-light-component.h"
+#include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-rigid-body-component.h"
+
+#define CELL (0.25f)       /* m, of its own grid */
+#define LIFT (0.1f)        /* m a charge on the ground is held over it, to see */
+
+struct _LrgAirChargeComponent
+{
+	LrgComponent    parent_instance;
+	gdouble         mass;
+	gchar          *explosive;
+	gboolean        on_ground;
+	gdouble         fuse;
+	gdouble         damage;
+	gdouble         walls;
+
+	gboolean        started;
+	gboolean        armed;
+	gboolean        gone;
+	gdouble         delay;           /* s, until the clock is known */
+	gdouble         when;            /* on the level's fixed clock */
+	LrgAirGrid     *grid;
+	LrgAirSnapshot *snapshot;        /* the game's */
+	LrgBlastField  *field;
+	LrgEntity3D    *flash;
+	gdouble         flash_until;
+};
+
+G_DEFINE_FINAL_TYPE (LrgAirChargeComponent, lrg_air_charge_component, LRG_TYPE_COMPONENT)
+
+enum
+{
+	PROP_0,
+	PROP_MASS,
+	PROP_EXPLOSIVE,
+	PROP_ON_GROUND,
+	PROP_FUSE,
+	PROP_DAMAGE,
+	PROP_WALLS,
+	N_PROPS
+};
+
+enum
+{
+	SIGNAL_EXPLODED,
+	N_SIGNALS
+};
+
+static GParamSpec *properties[N_PROPS];
+static guint       signals[N_SIGNALS];
+
+/* the walls around, once: later only what changed is read */
+static void
+look_around (LrgAirChargeComponent *self,
+             LrgWorld3D            *world,
+             const gfloat          *at)
+{
+	gfloat reach = (gfloat) self->walls;
+	gfloat min[3];
+	gfloat size[3];
+
+	if (self->snapshot != NULL || self->walls <= 0.0)
+		return;
+	if (self->grid == NULL)
+	{
+		min[0] = at[0] - reach;
+		min[1] = at[1] - MIN (reach, 3.0f);
+		min[2] = at[2] - reach;
+		size[0] = size[2] = 2.0f * reach;
+		size[1] = MIN (reach, 3.0f) + 0.5f * reach;
+		self->grid = lrg_air_grid_new (min, size, CELL);
+	}
+	(void) lrg_air_grid_sync_world (self->grid, world);
+	(void) lrg_air_grid_update (self->grid);
+}
+
+static void
+show_flash (LrgAirChargeComponent *self,
+            LrgWorld3D            *world,
+            const gfloat          *at,
+            gdouble                tnt)
+{
+	g_autoptr(LrgLightComponent)        light = lrg_light_component_new_with_kind (LRG_LIGHT3D_POINT);
+	g_autoptr(LrgMeshRendererComponent) fire = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_UV_SPHERE);
+	gfloat                              size = (gfloat) cbrt (tnt);
+
+	/* some metre for a kilogram, for some 50 ms: estimates */
+	self->flash = lrg_entity3d_new_with_name ("Explosion");
+	lrg_light_component_set_color (light, 1.0f, 0.8f, 0.5f);
+	lrg_light_component_set_range (light, 40.0f * size);
+	lrg_light_component_set_intensity (light, 60.0f * size);
+	lrg_light_component_set_cast_shadows (light, FALSE);
+	g_object_set (fire, "radius", 1.0f * size, "cast-shadows", FALSE, NULL);
+	lrg_mesh_renderer_component_set_color (fire, 1.0f, 0.9f, 0.7f, 1.0f);
+	lrg_mesh_renderer_component_set_emission (fire, 1.0f, 0.8f, 0.5f, 20.0f);
+	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (light));
+	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (fire));
+	lrg_entity3d_set_position (self->flash, at);
+	lrg_world3d_add_entity (world, self->flash);
+	self->flash_until = self->when + 0.05 * MAX (cbrt (tnt), 0.7);
+}
+
+static void
+end_flash (LrgAirChargeComponent *self,
+           LrgWorld3D            *world)
+{
+	if (self->flash == NULL)
+		return;
+	(void) lrg_world3d_remove_entity (world, self->flash);
+	g_clear_object (&self->flash);
+}
+
+static void
+explode (LrgAirChargeComponent *self,
+         LrgWorld3D            *world,
+         LrgEntity3D           *entity)
+{
+	LrgAirSoundBus           *bus = lrg_air_sound_bus_get (world);
+	LrgComponent             *body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+	gdouble                   tnt = self->mass * lrg_blast_get_equivalence (self->explosive);
+	g_autoptr(LrgAirSnapshot) place = NULL;
+	g_autoptr(GPtrArray)      sounds = NULL;
+	gfloat                    at[3];
+	gfloat                    ear[3];
+	guint                     i;
+
+	self->armed = FALSE;
+	self->gone = TRUE;
+	lrg_entity3d_get_world_position (entity, at);
+	if (self->on_ground)
+		at[1] += LIFT;
+	/* first: its own shape would be a wall all round it */
+	lrg_entity3d_set_visible (entity, FALSE);
+	look_around (self, world, at);
+	if (self->snapshot != NULL)
+		place = lrg_air_snapshot_ref (self->snapshot);
+	else if (self->grid != NULL)
+		place = lrg_air_grid_ref_snapshot (self->grid);
+	self->field = lrg_blast_field_new (place);
+	if (body != NULL)
+		lrg_blast_field_ignore_body (self->field, lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)));
+	lrg_blast_field_add_charge (self->field, at, tnt, self->on_ground ? LRG_BLAST_BURST_GROUND : LRG_BLAST_BURST_AIR, self->when);
+
+	/* nobody has said where to listen: as from ten metres */
+	if (!lrg_air_sound_bus_get_listener (bus, ear))
+	{
+		memcpy (ear, at, sizeof ear);
+		ear[0] += 10.0f;
+	}
+	sounds = lrg_blast_field_make_sounds (self->field, ear);
+	for (i = 0; i < sounds->len; i++)
+		lrg_air_sound_bus_emit (bus, g_ptr_array_index (sounds, i));
+	show_flash (self, world, at, tnt);
+	g_signal_emit (self, signals[SIGNAL_EXPLODED], 0, tnt, self->when);
+}
+
+static void
+lrg_air_charge_component_fixed_update (LrgComponent *component,
+                                       gfloat        step)
+{
+	LrgAirChargeComponent *self = LRG_AIR_CHARGE_COMPONENT (component);
+	LrgEntity3D           *entity = lrg_component_get_entity (component);
+	LrgWorld3D            *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	gdouble                time;
+
+	if (world == NULL)
+		return;
+	time = lrg_world3d_get_fixed_time (world);
+	if (!self->started)
+	{
+		gfloat at[3];
+
+		/* the slow part, while the level begins */
+		self->started = TRUE;
+		lrg_entity3d_get_world_position (entity, at);
+		look_around (self, world, at);
+		if (self->fuse >= 0.0 && !self->armed)
+		{
+			self->armed = TRUE;
+			self->delay = self->fuse;
+		}
+	}
+	if (self->armed && self->delay >= 0.0)
+	{
+		self->when = time + self->delay;
+		self->delay = -1.0;
+	}
+	if (self->armed && self->when < time + step)
+	{
+		g_autoptr(LrgAirChargeComponent) keep = g_object_ref (self);
+
+		/* whoever hears of it may take the entity away */
+		explode (self, world, entity);
+		if (lrg_component_get_entity (component) == NULL || lrg_entity3d_get_world (entity) == NULL)
+			return;
+	}
+	if (self->flash != NULL && time >= self->flash_until)
+		end_flash (self, world);
+	if (self->field != NULL &&
+	    !lrg_blast_field_advance (self->field, lrg_world3d_ensure_physics (world),
+	                              lrg_world3d_has_destruction (world) ? lrg_world3d_get_destruction (world) : NULL,
+	                              time + step, self->damage, (guint64) (self->when * 48000.0)))
+	{
+		g_clear_object (&self->field);
+		g_clear_object (&self->grid);
+	}
+}
+
+static void
+lrg_air_charge_component_world_exited (LrgComponent *component,
+                                       LrgWorld3D   *world)
+{
+	LrgAirChargeComponent *self = LRG_AIR_CHARGE_COMPONENT (component);
+
+	end_flash (self, world);
+	g_clear_object (&self->field);
+	g_clear_object (&self->grid);
+	self->started = FALSE;
+}
+
+static void
+lrg_air_charge_component_finalize (GObject *object)
+{
+	LrgAirChargeComponent *self = LRG_AIR_CHARGE_COMPONENT (object);
+
+	g_clear_object (&self->flash);
+	g_clear_object (&self->field);
+	g_clear_object (&self->grid);
+	g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
+	g_free (self->explosive);
+	G_OBJECT_CLASS (lrg_air_charge_component_parent_class)->finalize (object);
+}
+
+static void
+lrg_air_charge_component_get_property (GObject    *object,
+                                       guint       prop_id,
+                                       GValue     *value,
+                                       GParamSpec *pspec)
+{
+	LrgAirChargeComponent *self = LRG_AIR_CHARGE_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_MASS:      g_value_set_double (value, self->mass); break;
+	case PROP_EXPLOSIVE: g_value_set_string (value, self->explosive); break;
+	case PROP_ON_GROUND: g_value_set_boolean (value, self->on_ground); break;
+	case PROP_FUSE:      g_value_set_double (value, self->fuse); break;
+	case PROP_DAMAGE:    g_value_set_double (value, self->damage); break;
+	case PROP_WALLS:     g_value_set_double (value, self->walls); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_air_charge_component_set_property (GObject      *object,
+                                       guint         prop_id,
+                                       const GValue *value,
+                                       GParamSpec   *pspec)
+{
+	LrgAirChargeComponent *self = LRG_AIR_CHARGE_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_MASS:      self->mass = g_value_get_double (value); break;
+	case PROP_EXPLOSIVE:
+		g_free (self->explosive);
+		self->explosive = g_value_dup_string (value);
+		break;
+	case PROP_ON_GROUND: self->on_ground = g_value_get_boolean (value); break;
+	case PROP_FUSE:      self->fuse = g_value_get_double (value); break;
+	case PROP_DAMAGE:    self->damage = g_value_get_double (value); break;
+	case PROP_WALLS:     self->walls = g_value_get_double (value); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
+{
+	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
+	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
+
+	object_class->finalize = lrg_air_charge_component_finalize;
+	object_class->get_property = lrg_air_charge_component_get_property;
+	object_class->set_property = lrg_air_charge_component_set_property;
+	component_class->fixed_update = lrg_air_charge_component_fixed_update;
+	component_class->world_exited = lrg_air_charge_component_world_exited;
+
+	/**
+	 * LrgAirChargeComponent:mass:
+	 *
+	 * Of the explosive, in kg.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_MASS] = g_param_spec_double ("mass", NULL, "Mass of the explosive, in kg", 1e-6, 1e6, 0.15,
+	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:explosive:
+	 *
+	 * What it is: a name of lrg_blast_get_equivalence().
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_EXPLOSIVE] = g_param_spec_string ("explosive", NULL, "What it is", "tnt",
+	                                                  G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:on-ground:
+	 *
+	 * Whether it lies on the ground, which sends its wave back up at once.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_ON_GROUND] = g_param_spec_boolean ("on-ground", NULL, "Whether it lies on the ground", TRUE,
+	                                                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:fuse:
+	 *
+	 * Seconds after the level begins until it goes off; below 0 it waits for
+	 * lrg_air_charge_component_detonate().
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_FUSE] = g_param_spec_double ("fuse", NULL, "Seconds until it goes off; below 0 it waits", -1.0, 1e9, -1.0,
+	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:damage:
+	 *
+	 * Joules of damage for each joule that meets a destructible.  Panes break
+	 * by pressure whatever it is.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_DAMAGE] = g_param_spec_double ("damage", NULL, "Damage for the energy of the wave", 0.0, 1e6, 1.0,
+	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:walls:
+	 *
+	 * How far around it walls count, in m; 0 for open ground.  Beyond, the
+	 * wave goes on as in the open.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_WALLS] = g_param_spec_double ("walls", NULL, "How far around it walls count, in m", 0.0, 100.0, 16.0,
+	                                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+
+	/**
+	 * LrgAirChargeComponent::exploded:
+	 * @charge: the charge
+	 * @tnt: its worth in kg of TNT
+	 * @time: when, on the level's fixed clock
+	 *
+	 * It has gone off: smoke, shaking cameras, score.
+	 *
+	 * Since: 0.34
+	 */
+	signals[SIGNAL_EXPLODED] = g_signal_new ("exploded", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+	                                         G_TYPE_NONE, 2, G_TYPE_DOUBLE, G_TYPE_DOUBLE);
+}
+
+static void
+lrg_air_charge_component_init (LrgAirChargeComponent *self)
+{
+	self->mass = 0.15;
+	self->explosive = g_strdup ("tnt");
+	self->on_ground = TRUE;
+	self->fuse = -1.0;
+	self->damage = 1.0;
+	self->walls = 16.0;
+	self->delay = -1.0;
+}
+
+LrgAirChargeComponent *
+lrg_air_charge_component_new (gdouble      mass,
+                              const gchar *explosive)
+{
+	g_return_val_if_fail (mass > 0.0, NULL);
+	return g_object_new (LRG_TYPE_AIR_CHARGE_COMPONENT, "mass", mass, "explosive", explosive != NULL ? explosive : "tnt", NULL);
+}
+
+gboolean
+lrg_air_charge_component_detonate (LrgAirChargeComponent *self,
+                                   gdouble                delay)
+{
+	g_return_val_if_fail (LRG_IS_AIR_CHARGE_COMPONENT (self), FALSE);
+
+	if (self->gone)
+		return FALSE;
+	self->armed = TRUE;
+	self->delay = MAX (delay, 0.0);
+	return TRUE;
+}
+
+void
+lrg_air_charge_component_set_snapshot (LrgAirChargeComponent *self,
+                                       LrgAirSnapshot        *snapshot)
+{
+	LrgAirSnapshot *old;
+
+	g_return_if_fail (LRG_IS_AIR_CHARGE_COMPONENT (self));
+
+	old = self->snapshot;
+	self->snapshot = snapshot != NULL ? lrg_air_snapshot_ref (snapshot) : NULL;
+	g_clear_pointer (&old, lrg_air_snapshot_unref);
+}
+
+LrgBlastField *
+lrg_air_charge_component_get_field (LrgAirChargeComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_CHARGE_COMPONENT (self), NULL);
+	return self->field;
+}
