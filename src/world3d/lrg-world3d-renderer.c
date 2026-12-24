@@ -2953,7 +2953,7 @@ box_is_outside (const gfloat           *m,
 }
 
 /* what is smaller in the picture gets no rays of its own */
-#define MIRROR_PIXELS (28.0f)
+#define MIRROR_PIXELS (10.0f)
 /* the roughness from which on glass is a surface to focus on */
 #define GLASS_FROSTED (0.35f)
 /* and that from which on it blurs what is behind it (LRG_GLASS_GLSL) */

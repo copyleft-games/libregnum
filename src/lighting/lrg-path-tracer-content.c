@@ -2695,6 +2695,7 @@ land_ground (PtReader          *r,
              LrgLandscape      *document,
              LandGrounds      **grounds,
              const gchar       *name,
+             gfloat             wetness,
              const gfloat      *middle,
              guint              part)
 {
@@ -2709,7 +2710,7 @@ land_ground (PtReader          *r,
 		return id;
 	if (*grounds == NULL)
 		*grounds = _lrg_landscape_load_grounds (document);
-	mesh = _lrg_landscape_trace_ground (land, *grounds, document->wetness, middle, part, images);
+	mesh = _lrg_landscape_trace_ground (land, *grounds, wetness, middle, part, images);
 	id = lrg_path_tracer_add_mesh (r->tracer, mesh);
 	material = lrg_material_new ();
 	lrg_material_set_metallic (material, 1.0f);
@@ -2774,12 +2775,19 @@ add_landscape (PtReader     *r,
 	LandData      *land = _lrg_landscape_component_get_land (LRG_LANDSCAPE_COMPONENT (component), &document);
 	LandGrounds   *grounds = NULL;
 	const guint    layer = layer_of (component);
+	LrgEntity3D   *entity = lrg_component_get_entity (component);
+	LrgWorld3D    *around = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	LrgEnvironment *look = around != NULL ? lrg_world3d_get_environment (around) : NULL;
+	LrgWetWeather *rain = look != NULL ? lrg_environment_get_wet_weather (look) : NULL;
 	gfloat         world[16], origin[16], eye[2], middle[2];
+	gfloat         wetness;
 	guint          added = 0;
 	guint          i, k, id;
 
 	if (land == NULL)
 		return 0;
+	/* as the live picture: the weather's puddles, or those of the document */
+	wetness = rain != NULL ? lrg_wet_weather_get_puddles (rain) : document->wetness;
 	matrix_of (component, world);
 	/* only the place of the entity counts */
 	lrg_math3d_identity (origin);
@@ -2791,9 +2799,10 @@ add_landscape (PtReader     *r,
 		middle[k] = roundf (eye[k] / 8.0f) * 8.0f;
 	for (i = 0; i < LAND_TRACE_PARTS; i++)
 	{
-		g_autofree gchar *name = g_strdup_printf ("land:%u:%u:%g:%g", land->serial, i, (gdouble)middle[0], (gdouble)middle[1]);
+		g_autofree gchar *name = g_strdup_printf ("land:%u:%u:%g:%g:%.2f", land->serial, i, (gdouble)middle[0], (gdouble)middle[1],
+		                                          (gdouble)wetness);
 
-		id = land_ground (r, land, document, &grounds, name, middle, i);
+		id = land_ground (r, land, document, &grounds, name, wetness, middle, i);
 		added += place (r, id, NULL, origin, component, PT_PART_FIXED, layer, TRUE);
 	}
 	if (document->grass > 0.0f)

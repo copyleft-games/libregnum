@@ -256,6 +256,50 @@ paint_row (guint    row,
 	}
 }
 
+/* Upright strips below the rim of a square, for the gaps to the coarser one
+ * around it. */
+static void
+add_skirt (LrgMeshData  *mesh,
+           const gfloat *position,
+           const gfloat *uv,
+           guint         n)
+{
+	const guint           side = n + 1, count = 4 * side;
+	g_autoptr(LrgMeshData) skirt = lrg_mesh_data_new ();
+	g_autofree gfloat    *p = g_new (gfloat, (gsize) count * 6);
+	g_autofree gfloat    *normal = g_new0 (gfloat, (gsize) count * 6);
+	g_autofree gfloat    *t = g_new (gfloat, (gsize) count * 4);
+	g_autofree guint32   *index = g_new (guint32, (gsize) 4 * n * 12);
+	guint                 edge, i, k, at = 0, used = 0;
+
+	for (edge = 0; edge < 4; edge++)
+		for (i = 0; i < side; i++)
+		{
+			const gsize from = edge == 0 ? i : edge == 1 ? (gsize) n * side + i : edge == 2 ? (gsize) i * side : (gsize) i * side + n;
+
+			for (k = 0; k < 2; k++, at++)
+			{
+				memcpy (p + at * 3, position + from * 3, 3 * sizeof (gfloat));
+				p[at * 3 + 1] -= k * 1.2f;
+				normal[at * 3 + 1] = 1.0f;
+				memcpy (t + at * 2, uv + from * 2, 2 * sizeof (gfloat));
+			}
+			if (i > 0)
+			{
+				const guint32 a = at - 4, quad[12] = { a, a + 1, a + 3, a, a + 3, a + 2, a, a + 3, a + 1, a, a + 2, a + 3 };
+
+				/* seen from both sides */
+				memcpy (index + used, quad, sizeof quad);
+				used += 12;
+			}
+		}
+	(void) lrg_mesh_data_set_positions (skirt, p, (gsize) at * 3);
+	(void) lrg_mesh_data_set_normals (skirt, normal, (gsize) at * 3);
+	(void) lrg_mesh_data_set_uvs (skirt, t, (gsize) at * 2);
+	(void) lrg_mesh_data_set_indices (skirt, index, used);
+	(void) lrg_mesh_data_append (mesh, skirt, NULL);
+}
+
 LrgMeshData *
 _lrg_landscape_trace_ground (const LandData    *land,
                              const LandGrounds *grounds,
@@ -309,6 +353,14 @@ _lrg_landscape_trace_ground (const LandData    *land,
 			(void) _lrg_land_height (land, CLAMP (position[at * 3], -land->half, land->half),
 			                         CLAMP (position[at * 3 + 2], -land->half, land->half), &y);
 			position[at * 3 + 1] = y - sink;
+			/* below the finer square it must not be a lid on ditches */
+			if (part > 0)
+			{
+				const gfloat inner = sizes[part - 1] - (part == LAND_TRACE_PARTS - 1 ? p.size / (gfloat) n : 0.01f);
+
+				if (fabsf (position[at * 3] - middle[0]) < inner && fabsf (position[at * 3 + 2] - middle[1]) < inner)
+					position[at * 3 + 1] -= 0.8f;
+			}
 			uv[at * 2] = u;
 			uv[at * 2 + 1] = v;
 		}
@@ -335,6 +387,8 @@ _lrg_landscape_trace_ground (const LandData    *land,
 	(void) lrg_mesh_data_set_uvs (mesh, uv, (gsize) side * side * 2);
 	(void) lrg_mesh_data_set_indices (mesh, (const guint32 *) (gpointer) index->data, index->len);
 	lrg_mesh_data_compute_normals (mesh, 180.0f);
+	if (part < LAND_TRACE_PARTS - 1)
+		add_skirt (mesh, position, uv, n);
 	return mesh;
 }
 
