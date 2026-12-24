@@ -249,6 +249,47 @@ gboolean
 lrg_voxel_mesher_get_face_shading (LrgVoxelMesher *self);
 
 /**
+ * LRG_VOXEL_GLOW_LAYER:
+ *
+ * What lrg_voxel_mesher_set_glow() adds to the texture array layer of a
+ * vertex, once to three times.  Above every layer there can be.
+ *
+ * Since: 0.36
+ */
+#define LRG_VOXEL_GLOW_LAYER (65536.0f)
+
+/**
+ * lrg_voxel_mesher_set_glow:
+ * @self: an #LrgVoxelMesher
+ * @glow: whether blocks that emit light are marked for the shader
+ *
+ * In texture-array mode, marks the vertices of blocks that emit light in
+ * their state: %LRG_VOXEL_GLOW_LAYER is added to their layer once
+ * (emission 1 to 5), twice (6 to 10) or three times (11 to 15).  The lit
+ * and the array shader take it off again; lrg_voxel_renderer_set_glow()
+ * says what they do with it.  Off by default: the meshes are then the same
+ * as ever.  Chunks meshed before keep what they have.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_mesher_set_glow (LrgVoxelMesher *self,
+                           gboolean        glow);
+
+/**
+ * lrg_voxel_mesher_get_glow:
+ * @self: an #LrgVoxelMesher
+ *
+ * Returns: whether blocks that emit light are marked
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_mesher_get_glow (LrgVoxelMesher *self);
+
+/**
  * lrg_voxel_mesher_set_min_light:
  * @self: an #LrgVoxelMesher
  * @level: brightness of a completely unlit face (0..1, default 0.08)

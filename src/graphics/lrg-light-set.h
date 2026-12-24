@@ -1168,7 +1168,7 @@ lrg_light_set_get_ground_overlay (LrgLightSet *self);
  * set by lrg_light_set_apply() for the light set's own shader; a user
  * program gets them from lrg_light_set_bind_shader().  See the
  * light-set docs page for the full contract.  With a window on a driver
- * with fewer than 28 texture units it declares 16 samplers, not 27.
+ * with fewer than 29 texture units it declares 16 samplers, not 28.
  *
  * Returns: (transfer none): the GLSL library source
  */

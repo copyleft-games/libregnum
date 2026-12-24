@@ -159,7 +159,8 @@ test_registry (void)
 	names = lrg_post_stack_list_effect_types ();
 	g_assert_true (g_strv_contains ((const gchar * const *) names, "sepia"));
 	g_assert_true (g_strv_contains ((const gchar * const *) names, "heat-haze"));
-	g_assert_cmpstr (names[0], ==, "bloom");   /* sorted */
+	g_assert_cmpstr (names[0], ==, "auto-exposure");
+	g_assert_cmpstr (names[1], ==, "bloom");   /* sorted */
 }
 
 static void

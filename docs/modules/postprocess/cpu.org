@@ -48,6 +48,7 @@ It took one of the class's reserved pointers (=_reserved[8]= became =_reserved[7
 | =LrgVignette= | yes | The shader's formula per pixel |
 | =LrgFilmGrain= | yes | The shader's integer hash per cell and frame, frame from =time= |
 | =LrgSharpen= | yes | =lrg_sharpen_pixel()= per pixel, mixed by the intensity |
+| =LrgAutoExposure= | no | an image has no frame before it |
 | =LrgColorblindFilter= | yes | =lrg_colorblind_filter_apply_rgb()= per pixel |
 | =LrgPalettize= | yes | =lrg_palettize_apply_rgb()= per pixel, dither cell from =gl_FragCoord= |
 | =LrgBlur= | yes | The same separable Gaussian kernel ([[file:blur.org][blur.org]]) |
