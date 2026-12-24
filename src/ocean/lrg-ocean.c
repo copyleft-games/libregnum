@@ -971,6 +971,26 @@ lrg_ocean_update_surface (LrgOcean        *self,
 		in->near.corner[1] = corner[1] + self->shift[1];
 		in->near.serial = _lrg_sea_patch_get_serial (self->patch);
 	}
+	if (self->patch != NULL)
+	{
+		gdouble hulls[8][6];
+		guint   i;
+
+		in->n_hulls = _lrg_sea_patch_get_outlines (self->patch, hulls, 8);
+		for (i = 0; i < in->n_hulls; i++)
+		{
+			gfloat move[3];
+
+			_lrg_sea_move (self->sea, hulls[i][0], hulls[i][1], move);
+			in->hulls[i * 4] = (gfloat) (hulls[i][0] + move[0] + self->shift[0] - in->origin[0]);
+			in->hulls[i * 4 + 1] = (gfloat) (hulls[i][1] + move[2] + self->shift[1] - in->origin[1]);
+			/* the seam lies inside the hull */
+			in->hulls[i * 4 + 2] = (gfloat) (0.93 * hulls[i][2]);
+			in->hulls[i * 4 + 3] = (gfloat) (0.93 * hulls[i][3]);
+			in->hull_way[i * 4] = (gfloat) hulls[i][4];
+			in->hull_way[i * 4 + 1] = (gfloat) hulls[i][5];
+		}
+	}
 	in->foam.data = _lrg_ocean_get_foam_map (self, in->foam.corner, &in->foam.serial);
 	in->foam.n = FOAM_N;
 	in->foam.cell = FOAM_CELL;

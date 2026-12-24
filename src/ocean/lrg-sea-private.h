@@ -15,7 +15,8 @@ G_BEGIN_DECLS
 
 /* The waves with their phase at the world's (@x, @z), in numbers for a shader:
  * @a: direction, amplitude, wave number; @b: phase (radians), the pull towards
- * crests, 0, 0.  Returns how many; both hold LRG_SEA_MAX_WAVES x 4. */
+ * crests, the slope variance of it and all shorter ones, 0.  The longest come
+ * first.  Returns how many; both hold LRG_SEA_MAX_WAVES x 4. */
 G_GNUC_INTERNAL guint   _lrg_sea_upload      (LrgSea  *self,
                                               gdouble  x,
                                               gdouble  z,
@@ -61,6 +62,12 @@ G_GNUC_INTERNAL void    _lrg_sea_sample_rest (LrgSea       *self,
                                               const gfloat *point,
                                               LrgSeaPoint  *out,
                                               gdouble      *out_rest);
+
+/* How far the water of the surface that was at rest at (@a, @b) is from there. */
+G_GNUC_INTERNAL void    _lrg_sea_move        (LrgSea  *self,
+                                              gdouble  a,
+                                              gdouble  b,
+                                              gfloat  *out);
 
 /* The most the waves can rise. */
 G_GNUC_INTERNAL gfloat  _lrg_sea_get_highest (LrgSea *self);

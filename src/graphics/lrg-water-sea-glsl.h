@@ -56,6 +56,49 @@
 	"    return w > 0.0 ? w * textureLod(nearTex, uv, 0.0).r : 0.0;\n" \
 	"}\n"
 
+/* How the surface tilts at a place at rest (x, y), how much it is drawn together
+ * (z), and the slope variance of the waves a pixel is too large for (w). */
+#define SEA_SLOPES_GLSL \
+	/* cosine and sine to a thousandth, from parabolas */ \
+	"vec2 turned(float t) {\n" \
+	"    vec2 f = fract(vec2(t, t - 1.5707963) * 0.15915494 + 0.75) - 0.5;\n" \
+	"    vec2 y = f * (8.0 - 16.0 * abs(f));\n" \
+	"    return y * (0.775 + 0.225 * abs(y));\n" \
+	"}\n" \
+	"vec4 sum_slopes(vec2 q, float pixel) {\n" \
+	"    vec2 rise = vec2(0.0);\n" \
+	"    vec3 pull = vec3(0.0);\n" \
+	"    float gone = 0.0;\n" \
+	"    for (int i = 0; i < waveCount; i++) {\n" \
+	"        vec4 a = waveA[i];\n" \
+	"        vec4 b = waveB[i];\n" \
+	/* the longest come first: from here on none is to be seen */ \
+	"        if (pixel * a.w > 2.3) { gone += b.z; break; }\n" \
+	"        float ka = a.w * a.z;\n" \
+	"        float seen = clamp((2.3 - pixel * a.w) / 1.3, 0.0, 1.0);\n" \
+	"        gone += 0.5 * ka * ka * (1.0 - seen * seen);\n" \
+	"        vec2 cs = turned(a.w * dot(a.xy, q) + b.x);\n" \
+	"        rise += a.xy * (ka * seen * cs.x);\n" \
+	"        pull -= (ka * seen * b.y * cs.y) * vec3(a.x * a.x, a.y * a.y, a.x * a.y);\n" \
+	"    }\n" \
+	"    float jac = (1.0 + pull.x) * (1.0 + pull.y) - pull.z * pull.z;\n" \
+	"    return vec4(vec2((1.0 + pull.y) * rise.x - pull.z * rise.y, (1.0 + pull.x) * rise.y - pull.z * rise.x) / max(jac, 0.2), jac, gone);\n" \
+	"}\n"
+
+/* The slopes of the water around the camera, once for all pixels that see it:
+ * three squares side by side, each twice as wide as the one before. */
+static const gchar slopes_fs[] =
+	LRG_GLSL_HEADER
+	"in vec2 uv;\n"
+	"uniform vec4 square;\n"           /* corner from the origin, metres a pixel, first pixel */
+	SEA_WAVES_GLSL
+	SEA_SLOPES_GLSL
+	"out vec4 finalColor;\n"
+	"void main() {\n"
+	"    vec2 q = square.xy + (gl_FragCoord.xy - vec2(square.w, 0.0)) * square.z;\n"
+	"    finalColor = sum_slopes(q, square.z);\n"
+	"}\n";
+
 static const gchar sea_vs[] =
 	LRG_GLSL_HEADER
 	"in vec3 vertexPosition;\n"
@@ -120,12 +163,35 @@ static const gchar sea_vs[] =
 	"    float sun = pow(max(dot(r, -lightDown.xyz), 0.0), 6.0);\n" \
 	"    return sent_back() * (1.0 + 4.0 * up * up + 5.0 * sun * lightDown.w) * exp(-fade_down() * max(z, 0.0)) * daylight;\n" \
 	"}\n" \
+	/* what a way of len from an eye at depth z has scattered into it */ \
+	"vec3 filled(vec3 way, float z, float len) {\n" \
+	"    vec3 k = lost();\n" \
+	"    vec3 all = max(k - fade_down() * way.y, 0.05 * k + 1e-4);\n" \
+	"    return min(glow(way, z) * k / all * (1.0 - exp(-all * min(len, 1e3))), vec3(8.0));\n" \
+	"}\n" \
+	/* the sun's pattern in the water on the way, as beams */ \
+	"float beams(vec3 eye, vec3 way, float len, float level) {\n" \
+	"    if (causticShare <= 0.0) return 1.0;\n" \
+	"    float sum = 0.0;\n" \
+	"    float reach = min(len, 14.0);\n" \
+	"    float shake = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\n" \
+	"    for (int i = 0; i < 8; i++) {\n" \
+	"        vec3 q = eye + way * (reach * (float(i) + shake) / 8.0);\n" \
+	"        float deep = level - q.y;\n" \
+	"        if (deep <= 0.0) { sum += 1.0; continue; }\n" \
+	"        vec2 at = (q.xz - lightDown.xz / max(-lightDown.y, 0.3) * deep) / causticSize;\n" \
+	"        vec4 s = textureLod(causticTex, at * 0.6, 3.0);\n" \
+	"        sum += mix(1.0, mix(s.g, s.b, clamp(deep / 8.0, 0.0, 1.0)), exp(-0.06 * deep));\n" \
+	"    }\n" \
+	"    return mix(1.0, sum / 8.0, 0.75 * causticShare * lightDown.w * (1.0 - exp(-0.5 * reach)));\n" \
+	"}\n" \
 	/* the light that comes to a place z under the surface, 1 at the top */ \
 	"vec3 caustic_light(vec3 p, float z) {\n" \
 	"    vec3 deep = exp(-fade_down() * max(z, 0.0));\n" \
 	"    if (causticShare <= 0.0 || z <= 0.0) return deep;\n" \
 	"    vec2 uv = (p.xz - lightDown.xz / max(-lightDown.y, 0.3) * z) / causticSize;\n" \
-	"    vec4 c = texture(causticTex, uv);\n" \
+	/* two copies that repeat at other places: the eye finds no square */ \
+	"    vec4 c = texture(causticTex, uv) * texture(causticTex, mat2(0.79, 0.61, -0.61, 0.79) * uv * 0.73 + 0.31);\n" \
 	/* pictures for 1/2, 2, 8 and 32 m */ \
 	"    float s = clamp(log2(max(z, 0.5)) * 0.5 + 0.5, 0.0, 3.0);\n" \
 	"    float f = s < 1.0 ? mix(c.r, c.g, s) : (s < 2.0 ? mix(c.g, c.b, s - 1.0) : mix(c.b, c.a, s - 2.0));\n" \
@@ -161,9 +227,23 @@ static const gchar sea_fs[] =
 	"uniform sampler2D rippleTex;\n"
 	"uniform vec4 foamMap;\n"
 	"uniform sampler2D foamTex;\n"
+	"uniform int hullCount;\n"
+	"uniform vec4 hulls[8];\n"          /* what floats: middle, half its length and width */
+	"uniform vec4 hullWay[8];\n"        /* where its length points */
 	SEA_WAVES_GLSL
+	SEA_SLOPES_GLSL
 	SEA_WATER_GLSL
 	LRG_FOG_GLSL
+	"uniform vec4 squares[3];\n"       /* corner from the origin, 1 / metres a pixel, first pixel; z 0: none */
+	"uniform sampler2D slopeTex;\n"
+	"vec4 slopes(vec2 q, float pixel) {\n"
+	"    for (int i = 0; i < 3; i++) {\n"
+	"        vec2 at = (q - squares[i].xy) * squares[i].z;\n"
+	"        if (squares[i].z > 0.0 && min(at.x, at.y) > 1.0 && max(at.x, at.y) < 255.0 && pixel * squares[i].z < 3.0)\n"
+	"            return textureLod(slopeTex, vec2(at.x + squares[i].w, at.y) / vec2(768.0, 256.0), 0.0);\n"
+	"    }\n"
+	"    return sum_slopes(q, pixel);\n"
+	"}\n"
 	"const float LRG_PI = 3.14159265;\n"
 	"vec3 lrg_to_linear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }\n"
 	"vec3 lrg_to_display(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }\n"
@@ -191,8 +271,8 @@ static const gchar sea_fs[] =
 	"vec4 march(vec3 p, vec3 r) {\n"
 	"    float reach = max(optics.w, 0.01);\n"
 	"    float t0 = 0.0;\n"
-	"    for (int i = 1; i <= 24; i++) {\n"
-	"        float k = float(i) / 24.0;\n"
+	"    for (int i = 1; i <= 16; i++) {\n"
+	"        float k = float(i) / 16.0;\n"
 	"        float t = reach * k * k;\n"
 	"        bool front;\n"
 	"        vec3 s = project(p + r * t, front);\n"
@@ -246,28 +326,19 @@ static const gchar sea_fs[] =
 	"void main() {\n"
 	"    vec2 off = abs(rest - inner.xy);\n"
 	"    if (max(off.x, off.y) < inner.z) discard;\n"
+	/* there is no water where a hull is */
+	"    for (int i = 0; i < hullCount; i++) {\n"
+	"        vec2 d = fragPosition.xz - eyeRel.zw - hulls[i].xy;\n"
+	"        vec2 h = abs(vec2(dot(d, hullWay[i].xy), dot(d, vec2(-hullWay[i].y, hullWay[i].x))));\n"
+	"        if (h.x < hulls[i].z && h.y < hulls[i].w) discard;\n"
+	"    }\n"
 	"    vec2 fw = fwidth(rest);\n"
 	"    float pixel = max(fw.x, fw.y);\n"
-	"    vec2 rise = vec2(0.0);\n"
-	"    vec3 pull = vec3(0.0);\n"
-	"    float gone = 0.0;\n"
-	"    for (int i = 0; i < waveCount; i++) {\n"
-	"        float k = waveA[i].w;\n"
-	"        float ka = k * waveA[i].z;\n"
-	"        float seen = 1.0 - smoothstep(0.25, 0.5, pixel * k / 6.2831853);\n"
-	"        gone += 0.5 * ka * ka * (1.0 - seen * seen);\n"
-	"        if (seen <= 0.0) continue;\n"
-	"        float t = k * dot(waveA[i].xy, rest) + waveB[i].x;\n"
-	"        rise += waveA[i].xy * (ka * seen * cos(t));\n"
-	"        float h = ka * seen * waveB[i].y * sin(t);\n"
-	"        pull -= h * vec3(waveA[i].x * waveA[i].x, waveA[i].y * waveA[i].y, waveA[i].x * waveA[i].y);\n"
-	"    }\n"
 	"    float share = ground_share(rest);\n"
-	"    rise *= share;\n"
-	"    pull *= share;\n"
-	"    gone *= share * share;\n"
-	"    float jac = (1.0 + pull.x) * (1.0 + pull.y) - pull.z * pull.z;\n"
-	"    vec2 slope = vec2((1.0 + pull.y) * rise.x - pull.z * rise.y, (1.0 + pull.x) * rise.y - pull.z * rise.x) / max(jac, 0.2);\n"
+	"    vec4 tilt = slopes(rest, pixel);\n"
+	"    vec2 slope = tilt.xy * share;\n"
+	"    float jac = 1.0 + (tilt.z - 1.0) * share;\n"
+	"    float gone = tilt.w * share * share;\n"
 	"    vec2 place = fragPosition.xz - eyeRel.zw;\n"
 	"    vec4 surf = surf_at(place);\n"
 	"    if (surf.z > 0.0) {\n"
@@ -329,7 +400,7 @@ static const gchar sea_fs[] =
 	"        body += through * 1.2 * exp(-absorb * 6.0) * scatter / (absorb + scatter) * 0.12 * daylight * vLight;\n"
 	"        vec3 refr = body;\n"
 	"        if (hasScene == 1) {\n"
-	"            if (marched == 1 && hasDepth == 1) {\n"
+	"            if (marched == 1 && hasDepth == 1 && f > 0.03 && away < 200.0) {\n"
 	"                vec4 hit = march(fragPosition + n * 0.02, r);\n"
 	"                if (hit.z > 0.0) refl = mix(refl, scene(hit.xy, lod), hit.z * optics.y);\n"
 	"            }\n"
@@ -393,7 +464,7 @@ static const gchar sea_fs[] =
 	/* foam from below is a shadow with light around it */
 	"        c = mix(c, 0.35 * daylight * sent_back() * 6.0 + 0.10 * daylight, foam * 0.6);\n"
 	"        vec3 t = exp(-lost() * away);\n"
-	"        c = c * t + glow(-v, 0.5 * z) * (1.0 - t);\n"
+	"        c = c * t + filled(-v, z, away) * beams(viewPos, -v, away, seaLevel.x);\n"
 	"    }\n"
 	"    finalColor = vec4(outputLinear == 1 ? c : lrg_to_display(c), 1.0);\n"
 	"}\n";
@@ -460,14 +531,14 @@ static const gchar below_fs[] =
 	"    if (d < 1.0 && z > 0.0) {\n"
 	/* only what faces up gets the sun's pattern */
 	"        vec3 n = normalize(cross(dFdx(p), dFdy(p)) + vec3(0.0, 1e-6, 0.0));\n"
+	"        if (dot(n, way) > 0.0) n = -n;\n"
 	"        vec3 flatLight = exp(-fade_down() * z);\n"
-	"        c *= mix(flatLight, caustic_light(p, z), clamp(abs(n.y) * 1.4 - 0.2, 0.0, 1.0));\n"
+	"        c *= mix(flatLight, caustic_light(p, z), clamp(n.y * 1.4 - 0.1, 0.0, 1.0));\n"
 	"    }\n"
 	/* light that is scattered into the way, which fades with its own depth */
-	"    vec3 fall = fade_down() * -way.y;\n"
-	"    vec3 all = max(k + fall, 0.05 * k + 1e-4);\n"
-	"    vec3 glowing = glow(way, eyeDeep) * k / all * (1.0 - exp(-all * min(len, 1e3)));\n"
-	"    c = c * t + min(glowing, vec3(8.0));\n"
+	"    vec3 fog = filled(way, eyeDeep, len);\n"
+	"    fog *= beams(viewPos, way, len, level);\n"
+	"    c = c * t + fog;\n"
 	/* the edge of the water on the glass */
 	"    c *= 0.25 + 0.75 * smoothstep(0.0, 0.004, wet);\n"
 	"    finalColor = vec4(outputLinear == 1 ? c : lrg_to_display(c), 1.0);\n"

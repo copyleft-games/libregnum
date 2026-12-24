@@ -68,7 +68,7 @@ typedef struct _LrgLiquidFloater LrgLiquidFloater;
 
 /**
  * LrgLiquidFloater:
- * @point: (array fixed-size=3): the middle of what is under water of it
+ * @point: (array fixed-size=3): its middle
  * @half: (array fixed-size=2): half of its length and of its width, metres
  * @heading: where its length points, radians from x towards z
  * @volume: m3 it displaces

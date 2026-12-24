@@ -1246,19 +1246,31 @@ _lrg_sea_upload (LrgSea  *self,
                  gfloat  *a,
                  gfloat  *b)
 {
-	guint i;
+	guint8 order[LRG_SEA_MAX_WAVES];
+	gfloat left = 0.0f;
+	guint  i;
+	guint  j;
 
 	for (i = 0; i < self->n_live; i++)
 	{
-		const gdouble turns = self->kx[i] * x + self->kz[i] * z + self->ph[i];
+		for (j = i; j > 0 && self->k[order[j - 1]] > self->k[i]; j--)
+			order[j] = order[j - 1];
+		order[j] = (guint8) i;
+	}
+	for (i = self->n_live; i-- > 0;)
+	{
+		const guint   w = order[i];
+		const gdouble turns = self->kx[w] * x + self->kz[w] * z + self->ph[w];
 
-		a[i * 4 + 0] = self->dx[i];
-		a[i * 4 + 1] = self->dz[i];
-		a[i * 4 + 2] = self->amp[i];
-		a[i * 4 + 3] = self->k[i];
+		left += 0.5f * self->k[w] * self->k[w] * self->amp[w] * self->amp[w];
+		a[i * 4 + 0] = self->dx[w];
+		a[i * 4 + 1] = self->dz[w];
+		a[i * 4 + 2] = self->amp[w];
+		a[i * 4 + 3] = self->k[w];
 		b[i * 4 + 0] = (gfloat) (TAU * (turns - floor (turns)));
-		b[i * 4 + 1] = self->flat[i];
-		b[i * 4 + 2] = b[i * 4 + 3] = 0.0f;
+		b[i * 4 + 1] = self->flat[w];
+		b[i * 4 + 2] = left;
+		b[i * 4 + 3] = 0.0f;
 	}
 	return self->n_live;
 }
@@ -1275,6 +1287,15 @@ _lrg_sea_fold_row (LrgSea  *self,
 
 	for (i = 0; i < n; i += FOLD_ROW)
 		sum_folds (self, a + step * i, b, step, MIN (n - i, (guint) FOLD_ROW), &out[i]);
+}
+
+void
+_lrg_sea_move (LrgSea  *self,
+               gdouble  a,
+               gdouble  b,
+               gfloat  *out)
+{
+	sum_moves (self, a, b, out);
 }
 
 void

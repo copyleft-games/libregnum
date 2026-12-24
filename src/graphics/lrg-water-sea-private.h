@@ -37,7 +37,9 @@ typedef struct
 {
 	guint       n_waves;
 	gfloat      a[WATER_SEA_WAVES * 4];      /* direction, amplitude, wave number */
-	gfloat      b[WATER_SEA_WAVES * 4];      /* phase at @origin, pull */
+	gfloat      b[WATER_SEA_WAVES * 4];      /* phase at @origin, pull, the
+	                                          * slope variance from this one on; the
+	                                          * longest come first */
 	gdouble     origin[2];                   /* the world's place phases are at */
 	gfloat      level;
 	gfloat      lift;
@@ -50,6 +52,9 @@ typedef struct
 	WaterSeaMap surf;                        /* four: height, depth, share, breaking */
 	WaterSeaMap ground;                      /* one: height; everywhere the corner's when n is 0 */
 	gboolean    has_ground;
+	guint       n_hulls;                     /* 8 at most */
+	gfloat      hulls[8 * 4];                /* middle from @origin, half length, half width */
+	gfloat      hull_way[8 * 4];             /* cosine and sine of its heading */
 	gfloat      absorb[3];                   /* 1/m: red, green, blue */
 	gfloat      scatter[3];                  /* 1/m */
 	gfloat      refraction;

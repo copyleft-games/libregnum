@@ -1123,7 +1123,7 @@ tell_place (LrgLiquidField  *field,
 	floater.half[1] = 0.5f * (hi[b] - lo[b]);
 	floater.heading = atan2f (m[a * 4 + 2], m[a * 4]);
 	for (k = 0; k < 3; k++)
-		floater.point[k] = (gfloat) (com[k] + wet->moment[k] / wet->volume);
+		floater.point[k] = 0.5f * ((lo[0] + hi[0]) * m[k] + (lo[1] + hi[1]) * m[4 + k] + (lo[2] + hi[2]) * m[8 + k]) + m[12 + k];
 	floater.volume = (gfloat) wet->volume;
 	floater.waterplane = (gfloat) wet->waterplane;
 	/* the axis that points up is square to the deck */

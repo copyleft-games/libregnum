@@ -1063,7 +1063,6 @@ lrg_ocean_component_init (LrgOceanComponent *self)
 	_lrg_liquid_wind_init (&self->wind);
 	lrg_water_surface_set_environment_reflection (self->surface, 1.0f);
 	lrg_water_surface_set_optics (self->surface, 0.9f, 1.0f, 0.05f, 60.0f);
-	lrg_water_surface_set_roughness (self->surface, 0.05f);
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 }
 

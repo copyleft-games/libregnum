@@ -46,6 +46,7 @@ typedef struct
 	gfloat  half[2];
 	gfloat  way[2];
 	gfloat  volume;
+	gboolean afloat;      /* the surface cuts through it */
 	gfloat  slant[2];     /* m2 a metre: waterplane times what the deck falls */
 } Held;
 
@@ -1130,6 +1131,7 @@ _lrg_sea_patch_tilt (LrgSeaPatch  *self,
 
 	if (h == NULL || !isfinite (tilt[0]) || !isfinite (tilt[1]) || !isfinite (waterplane))
 		return;
+	h->afloat = waterplane > 0.0f;
 	for (k = 0; k < 2; k++)
 	{
 		const gfloat slant = -CLAMP (tilt[k], -1.0f, 1.0f) * waterplane;
@@ -1138,6 +1140,40 @@ _lrg_sea_patch_tilt (LrgSeaPatch  *self,
 			wake (self);
 		h->slant[k] = slant;
 	}
+}
+
+guint
+_lrg_sea_patch_get_outlines (LrgSeaPatch *self,
+                             gdouble      (*out)[6],
+                             guint        most)
+{
+	GHashTableIter iter;
+	gpointer       value;
+	guint          n = 0;
+
+	g_hash_table_iter_init (&iter, self->held);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+	{
+		const Held   *h = value;
+		const gdouble area = (gdouble) h->half[0] * h->half[1];
+		guint         at;
+
+		if (!h->afloat)
+			continue;
+		for (at = n; at > 0 && out[at - 1][2] * out[at - 1][3] < area; at--)
+			if (at < most)
+				memcpy (out[at], out[at - 1], sizeof out[at]);
+		if (at >= most)
+			continue;
+		out[at][0] = h->at[0];
+		out[at][1] = h->at[1];
+		out[at][2] = h->half[0];
+		out[at][3] = h->half[1];
+		out[at][4] = h->way[0];
+		out[at][5] = h->way[1];
+		n = MIN (n + 1, most);
+	}
+	return n;
 }
 
 gboolean

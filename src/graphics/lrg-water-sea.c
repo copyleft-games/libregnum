@@ -30,7 +30,8 @@
 #define HOLE        (22)        /* what a finer ring surely covers */
 #define MOST_RINGS  (14)
 #define CAUSTIC_PIXELS (256)
-#define CAUSTIC_CELLS  (160)
+#define CAUSTIC_CELLS  (128)
+#define TILT_PIXELS    (256)
 
 /* the material maps: raylib binds each to its own unit */
 #define GROUND_MAP  (MATERIAL_MAP_ALBEDO)
@@ -47,7 +48,7 @@ enum
 	U_WAVE_COUNT, U_WAVE_A, U_WAVE_B, U_SEA_LEVEL, U_HAS_GROUND, U_GROUND_MAP, U_NEAR_MAP, U_SURF_MAP, U_FOAM_MAP,
 	U_RING, U_INNER, U_EYE_REL, U_LIT, U_VIEW, U_FOAM_COLOR, U_HORIZON, U_ZENITH, U_SUN_DIR, U_GLINT, U_OPTICS,
 	U_HAS_SCENE, U_SCREEN, U_VIEW_PROJ, U_INV_VIEW_PROJ, U_HAS_DEPTH, U_DEPTH_LIN, U_MARCHED, U_SURFACE_EX, U_RIPPLE,
-	U_LINEAR, U_ABSORB, U_SCATTER, U_LIGHT_DOWN, U_CAUSTIC_SIZE, U_CAUSTIC_SHARE, U_DAYLIGHT, U_SURFACE_PLANE, U_LENS, U_BEND,
+	U_LINEAR, U_ABSORB, U_SCATTER, U_LIGHT_DOWN, U_CAUSTIC_SIZE, U_CAUSTIC_SHARE, U_DAYLIGHT, U_SURFACE_PLANE, U_LENS, U_BEND, U_HULL_COUNT, U_HULLS, U_HULL_WAY, U_SQUARE, U_SQUARES,
 	N_UNIFORMS
 };
 
@@ -55,7 +56,7 @@ static const gchar *const uniform_names[N_UNIFORMS] = {
 	"waveCount", "waveA", "waveB", "seaLevel", "hasGround", "groundMap", "nearMap", "surfMap", "foamMap",
 	"ring", "inner", "eyeRel", "lit", "viewPos", "foamColor", "skyHorizon", "skyZenith", "sunDir", "glintColor", "optics",
 	"hasScene", "screenSize", "viewProj", "invViewProj", "hasDepth", "depthLin", "marched", "surfaceEx", "ripple",
-	"outputLinear", "absorb", "scatter", "lightDown", "causticSize", "causticShare", "daylight", "surfacePlane", "lens", "bend"
+	"outputLinear", "absorb", "scatter", "lightDown", "causticSize", "causticShare", "daylight", "surfacePlane", "lens", "bend", "hullCount", "hulls", "hullWay", "square", "squares"
 };
 
 typedef struct
@@ -99,6 +100,10 @@ struct _WaterSea
 	SeaProgram    below;
 	SeaProgram    lens;
 	SeaProgram    caustic;
+	SeaProgram    slopes;
+	RenderTexture2D tilts;       /* slopes around the camera */
+	gfloat        squares[3][4];
+	gboolean      tilts_tried;
 	Mesh          core[4];     /* quarters */
 	Mesh          ring[4];
 	Mesh          net;
@@ -166,6 +171,7 @@ _lrg_water_sea_release_gpu (WaterSea *self)
 	program_drop (&self->below);
 	program_drop (&self->lens);
 	program_drop (&self->caustic);
+	program_drop (&self->slopes);
 	if (self->meshes)
 	{
 		for (i = 0; i < 4; i++)
@@ -185,6 +191,10 @@ _lrg_water_sea_release_gpu (WaterSea *self)
 	memset (&self->caustics, 0, sizeof self->caustics);
 	self->caustic_tried = FALSE;
 	self->caustic_time = -1.0;
+	if (self->tilts.id != 0 && IsWindowReady ())
+		UnloadRenderTexture (self->tilts);
+	memset (&self->tilts, 0, sizeof self->tilts);
+	self->tilts_tried = FALSE;
 }
 
 void
@@ -530,13 +540,19 @@ put_waves (WaterSea         *self,
 	put (p, U_NEAR_MAP, self->near.place, SHADER_UNIFORM_VEC4);
 	put (p, U_SURF_MAP, self->surf.place, SHADER_UNIFORM_VEC4);
 	put (p, U_FOAM_MAP, self->foam.place, SHADER_UNIFORM_VEC4);
+	put_int (p, U_HULL_COUNT, (gint) MIN (in->n_hulls, 8u));
+	if (in->n_hulls > 0 && p->at[U_HULLS] >= 0)
+	{
+		SetShaderValueV (p->shader, p->at[U_HULLS], in->hulls, SHADER_UNIFORM_VEC4, (gint) MIN (in->n_hulls, 8u));
+		SetShaderValueV (p->shader, p->at[U_HULL_WAY], in->hull_way, SHADER_UNIFORM_VEC4, (gint) MIN (in->n_hulls, 8u));
+	}
 }
 
 static gfloat
 caustic_size (const WaterSea *self)
 {
 	(void) self;
-	return 3.0f;
+	return 4.0f;
 }
 
 /* What the water does to light. */
@@ -591,8 +607,8 @@ draw_caustics (WaterSea           *self,
 	const gint   height = rlGetFramebufferHeight ();
 	const Matrix projection = rlGetMatrixProjection ();
 	const Matrix modelview = rlGetMatrixModelview ();
-	const guint  first = self->caustic_time < 0.0 ? 0u : (self->caustic_turn++ % 2u) * 2u;
-	const guint  last = self->caustic_time < 0.0 ? 4u : first + 2u;
+	const guint  first = self->caustic_time < 0.0 ? 0u : self->caustic_turn++ % 4u;
+	const guint  last = self->caustic_time < 0.0 ? 4u : first + 1u;
 	guint        slice;
 
 	if (!(self->input.caustics > 0.0f) || look->ripples.id == 0 || self->input.time == self->caustic_time)
@@ -692,6 +708,71 @@ _lrg_water_sea_read_caustics (WaterSea           *self,
  * Drawing
  * ========================================================================== */
 
+static void bind_texture (const SeaProgram *p,
+                          gint              location,
+                          gint              slot,
+                          guint             id);
+static void draw_full    (void);
+
+/* The slopes near the camera, some 30 m around it. */
+static void
+draw_tilts (WaterSea     *self,
+            const gfloat *eye)
+{
+	const guint  before = rlGetActiveFramebuffer ();
+	const gint   width = rlGetFramebufferWidth ();
+	const gint   height = rlGetFramebufferHeight ();
+	const Matrix projection = rlGetMatrixProjection ();
+	const Matrix modelview = rlGetMatrixModelview ();
+	/* the shortest wave gets eight pixels */
+	gdouble      texel = 0.1;
+	guint        i;
+
+	memset (self->squares, 0, sizeof self->squares);
+	if (self->input.n_waves < 8)
+		return;
+	if (self->tilts.id == 0)
+	{
+		if (self->tilts_tried)
+			return;
+		self->tilts_tried = TRUE;
+		self->tilts = LoadRenderTextureEx (3 * TILT_PIXELS, TILT_PIXELS, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
+		if (self->tilts.id != 0 && !rlFramebufferComplete (self->tilts.id))
+		{
+			UnloadRenderTexture (self->tilts);
+			memset (&self->tilts, 0, sizeof self->tilts);
+		}
+		rlEnableFramebuffer (before);
+		if (self->tilts.id == 0)
+			return;
+		SetTextureFilter (self->tilts.texture, TEXTURE_FILTER_BILINEAR);
+		SetTextureWrap (self->tilts.texture, TEXTURE_WRAP_CLAMP);
+	}
+	if (!program_make (&self->slopes, full_vs, slopes_fs))
+		return;
+	rlEnableFramebuffer (self->tilts.id);
+	rlEnableShader (self->slopes.shader.id);
+	put_waves (self, &self->slopes, eye);
+	for (i = 0; i < 3; i++)
+	{
+		const gdouble half = 0.5 * TILT_PIXELS * texel;
+		const gfloat  square[4] = { (gfloat) (floor ((eye[0] - self->input.origin[0]) / texel) * texel - half),
+			                        (gfloat) (floor ((eye[2] - self->input.origin[1]) / texel) * texel - half), (gfloat) texel, (gfloat) (i * TILT_PIXELS) };
+
+		rlViewport ((gint) (i * TILT_PIXELS), 0, TILT_PIXELS, TILT_PIXELS);
+		put (&self->slopes, U_SQUARE, square, SHADER_UNIFORM_VEC4);
+		draw_full ();
+		memcpy (self->squares[i], square, sizeof square);
+		self->squares[i][2] = (gfloat) (1.0 / texel);
+		texel *= 2.0;
+	}
+	rlDisableShader ();
+	rlEnableFramebuffer (before);
+	rlViewport (0, 0, width, height);
+	rlSetMatrixProjection (projection);
+	rlSetMatrixModelview (modelview);
+}
+
 static void
 draw_rings (WaterSea     *self,
             SeaProgram   *p,
@@ -788,10 +869,13 @@ _lrg_water_sea_draw (WaterSea           *self,
 	make_meshes (self);
 	send_maps (self);
 	draw_caustics (self, look);
+	draw_tilts (self, eye);
 
 	view_matrices (&view_proj, &inverse);
 	rlEnableShader (p->shader.id);
 	put_waves (self, p, eye);
+	if (p->at[U_SQUARES] >= 0)
+		SetShaderValueV (p->shader, p->at[U_SQUARES], self->squares, SHADER_UNIFORM_VEC4, 3);
 	put_water (self, p, look);
 	put (p, U_VIEW, eye, SHADER_UNIFORM_VEC3);
 	put (p, U_FOAM_COLOR, look->foam_color, SHADER_UNIFORM_VEC3);
@@ -810,7 +894,7 @@ _lrg_water_sea_draw (WaterSea           *self,
 	lin[2] = projection.m15 > 0.5f ? 1.0f : 0.0f;
 	put (p, U_DEPTH_LIN, lin, SHADER_UNIFORM_VEC3);
 	surface[0] = look->env_reflection;
-	surface[1] = look->roughness;
+	surface[1] = MAX (look->roughness, 0.05f);
 	surface[2] = self->input.refraction;
 	put (p, U_SURFACE_EX, surface, SHADER_UNIFORM_VEC3);
 	ripple[0] = look->ripples.id != 0 ? self->input.ripples : 0.0f;
@@ -836,6 +920,8 @@ _lrg_water_sea_draw (WaterSea           *self,
 	if (look->environment != lit_env && lrg_light_set_hook_unit_usable (unit + 12))
 		unit += 12;
 	lrg_environment_bind_private (look->env_reflection > 0.0f ? look->environment : NULL, p->shader.id, &unit);
+	/* the ninth picture goes where raylib puts none */
+	bind_texture (p, GetShaderLocation (p->shader, "slopeTex"), 11, self->tilts.id != 0 ? self->tilts.texture.id : rlGetTextureIdDefault ());
 	rlActiveTextureSlot (0);
 
 	rlDisableColorBlend ();

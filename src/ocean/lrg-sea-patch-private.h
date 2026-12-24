@@ -35,6 +35,12 @@ G_GNUC_INTERNAL void           _lrg_sea_patch_tilt         (LrgSeaPatch  *self,
 G_GNUC_INTERNAL gboolean       _lrg_sea_patch_holds        (LrgSeaPatch *self,
                                                             guint64      key);
 
+/* The outlines of what floats in it, the largest first: middle, half length,
+ * half width, cosine and sine of the heading.  Returns how many. */
+G_GNUC_INTERNAL guint          _lrg_sea_patch_get_outlines (LrgSeaPatch *self,
+                                                            gdouble      (*out)[6],
+                                                            guint        most);
+
 /* Counts whenever the heights change. */
 G_GNUC_INTERNAL guint          _lrg_sea_patch_get_serial   (LrgSeaPatch *self);
 
