@@ -635,6 +635,7 @@
 #include "liquid/lrg-liquid.h"
 #include "liquid/lrg-liquid-field.h"
 #include "liquid/lrg-buoyancy.h"
+#include "liquid/lrg-liquid-flow.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"

@@ -170,6 +170,7 @@ TEST_SOURCES := \
 	test-air-grid.c \
 	test-air-wave.c \
 	test-liquid-body.c \
+	test-liquid-flow.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-probe-grid.c \

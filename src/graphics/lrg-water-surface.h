@@ -781,4 +781,33 @@ gboolean
 lrg_water_surface_draw_depth (LrgWaterSurface *self,
                               gfloat           time);
 
+/**
+ * lrg_water_surface_set_moving_mesh:
+ * @self: an #LrgWaterSurface
+ * @positions: (array length=n_floats) (nullable): draw-space points, 3 floats
+ *   each, %NULL for no mesh
+ * @n_floats: floats in @positions
+ * @slopes: (nullable): how the surface tilts at each point, dy/dx and dy/dz, 2
+ *   floats each, or %NULL for level
+ * @foam: (nullable): 0 to 1 at each point, like the shore factor of a patch,
+ *   or %NULL for none
+ * @indices: (array length=n_indices): triangles facing up
+ * @n_indices: numbers in @indices
+ *
+ * Water of any shape that changes from frame to frame, drawn with the patches
+ * and like them.  Each call replaces the mesh of the last one.  The numbers
+ * are copied; the graphics card gets them at the next draw.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_water_surface_set_moving_mesh (LrgWaterSurface *self,
+                                   const gfloat    *positions,
+                                   gsize            n_floats,
+                                   const gfloat    *slopes,
+                                   const gfloat    *foam,
+                                   const guint32   *indices,
+                                   gsize            n_indices);
+
 G_END_DECLS
