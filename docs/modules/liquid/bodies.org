@@ -80,6 +80,7 @@ All of it goes into an implicit solution for the acceleration, so light things a
 | Final speed of a cube | drag coefficient 1.07 | -0.9 % |
 | First acceleration of a light ball let go under water | added mass of half its volume | -0.1 % |
 | Which way up a square bar floats, seven densities | metacentre: flat below 0.211 and above 0.789 | all right; at 0.5 it lies at 45.0 degrees |
+| 300 boxes that go under, in flat and choppy water | turn no faster than they fell | yes |
 | Largest blow on a ball at entry | von Karman, 4/\pi at 0.29 r | 1.287 at 0.31 r |
 
 ** Limits

@@ -77,12 +77,12 @@ main (void)
 |------+-|
 | =lrg_liquid_flow_fill()= | everything joined to a point is full to a height |
 | =lrg_liquid_flow_add_volume()= | pour at once, or take |
-| =lrg_liquid_flow_add_source()=, =lrg_liquid_flow_set_source_rate()= | taps and drains |
+| =lrg_liquid_flow_add_source()=, =lrg_liquid_flow_set_source_rate()=, =lrg_liquid_flow_set_source_point()= | taps and drains |
 | =lrg_liquid_flow_set_rain()= | on what has no roof |
 | =lrg_liquid_flow_set_outer_level()= | a river outside; without it liquid leaves over open sides |
 | =lrg_liquid_flow_set_wind()= | drags the surface along |
 | =lrg_liquid_flow_set_snapshot()= | the place changed: looks only there, and keeps the liquid |
-| =lrg_liquid_flow_set_spill()= | offers what falls (=LrgLiquidSpillFunc=) to somebody else, as =lrg_liquid_particles_set_flow()= does |
+| =lrg_liquid_flow_set_spill()= | offers what falls (=LrgLiquidSpillFunc=) to somebody else, as =lrg_liquid_particles_set_flow()= does (several boxes can) |
 | =lrg_liquid_flow_set_gravity()= | |
 
 Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the level by what they displace, make waves and are carried along.
@@ -127,7 +127,7 @@ Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the leve
 | 6625 | 0.78 ms |
 | 8449 | 0.96 ms |
 
-Making the floors takes 11 ms, looking again where the front door broke 3.2 ms. Rooms under pressure need two or three steps a frame.
+Making the floors takes 11 ms. When something changes only its columns are read again: a door that turns costs 0.8 ms a frame in levels of 32, 64 and 128 m alike, with 2.2 ms for the grid. Places where nothing is wet cost nothing. Rooms under pressure need two or three steps a frame.
 
 ** Limits
 :PROPERTIES:

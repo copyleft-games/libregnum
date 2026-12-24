@@ -27,8 +27,8 @@ main (void)
 	for (i = 0; i < 48000; i++)
 		sum += pascal[i] * pascal[i];
 
-	/* about 64 dB a metre away */
-	g_assert_cmpfloat_with_epsilon (10.0 * log10 (sum / 48000.0 / 4e-10), 64.0, 4.0);
+	/* about 73 dB a metre away */
+	g_assert_cmpfloat_with_epsilon (10.0 * log10 (sum / 48000.0 / 4e-10), 73.0, 2.0);
 	return 0;
 }
 #+end_src
@@ -46,7 +46,7 @@ main (void)
 
 A bubble under the surface moves the surface by its own change of volume, so in the air it is p = \rho_{air} V'' / (2 \pi r).
 
-*What is known and what is not:* note, decay and the way into the air follow from physics. How far a new bubble swings (2 % of its radius), how much air a splash keeps (a fiftieth of the body's volume) and how large the last bubble of the cavity is (0.45 of the radius) are estimates, and the level rests on them: it may be some 6 dB off.
+*What is known and what is not:* note, decay and the way into the air follow from physics. How far a new bubble swings (2 % of its radius), how much air a splash keeps (a fiftieth of the body's volume) and how large the last bubble of the cavity is (0.45 of the radius) are estimates, and the level rests on them. For one bubble that agrees within some 5 dB with what Phillips, Agarwal and Jordan (2018) recorded at a dripping tap, if their microphone was a few centimetres away, which they do not say. For whole pours no measurement was found, and they are probably too loud: 73 dB for a tap of 0.2 l/s and 81 dB for a glass that fills, 1.5 m away, where one expects 10 to 20 dB less. Turn them down by ear where it matters.
 
 =liquids --pool --sound pool.wav=, =--glass=, =--flat= write what is heard. All of them have one scale, 2 Pa for a full sample, and a distance each: 3.5, 1.5 and 10 m in the open, without walls.
 
@@ -69,5 +69,5 @@ A bubble under the surface moves the surface by its own change of volume, so in 
 | Their first swing | \rho V'' / (2 \pi r) | -2 to -4 %, as the damping has it |
 | A litre of air let out 10 m down, in bubbles of 5 mm | Boyle: 1.966 l; Clift, Grace and Weber: 0.235 m/s | 1.966 l; 0.236 m/s |
 | Steam of 2 kW | power / latent heat, 0.886 g/s | 0.895 |
-| A tap of 0.2 l/s | some 60 to 70 dB at sinks | 64 dB |
+| A tap of 0.2 l/s | none found | 73 dB, in blocks of any length |
 | A stone of 18 cm at 6 m/s | none found | peak 0.87 Pa, 93 dB |

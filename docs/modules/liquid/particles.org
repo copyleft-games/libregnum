@@ -54,6 +54,7 @@ main (void)
 - Liquid: =lrg_liquid_particles_add_box()=, =lrg_liquid_particles_add_ball()=, =lrg_liquid_particles_add_jet()=, =lrg_liquid_particles_set_jet()=.
 - Walls: =lrg_liquid_particles_set_snapshot()= takes them from the grid, with cells as small as wanted. Things that move: =lrg_liquid_particles_add_collider()=, =lrg_liquid_particles_move_collider()=, =lrg_liquid_particles_remove_collider()=; spheres, capsules, cylinders, boxes and compounds of them, 64 parts in all. =lrg_physics_shape_new_cup()= makes a cup. Walls of a cup should be a cell thick.
 - =lrg_liquid_particles_set_flow()= joins it to a [[file:flow.org][flood]]: falls come out of it as particles, and what lands goes back. The volume stays the same.
+- It is an [[file:bodies.org::#liquid-field][LrgLiquidField]]: surface, flow and density over every column of cells, from the first time it is asked. Give it to an =LrgBuoyancy= and add the bodies as colliders, and both push each other; =liquid-particles3d= does that by itself.
 - =lrg_liquid_particles_set_gravity()=, =lrg_liquid_particles_set_quality()= (sweeps of the pressure solver, most steps a frame), =lrg_liquid_particles_advance()=.
 - Out: =lrg_liquid_particles_read()= (waits for the card), =lrg_liquid_particles_get_buffer()= (on the card), =lrg_liquid_particles_get_count()=, =lrg_liquid_particles_get_particle_volume()=, and =lrg_liquid_particles_create_mesh()=, a closed mesh for the path tracer.
 
@@ -61,7 +62,7 @@ main (void)
 :PROPERTIES:
 :CUSTOM_ID: liquid-particles-level
 :END:
-=liquid-particles3d= (=LrgLiquidParticlesComponent=, =lrg_liquid_particles_component_new()=, =lrg_liquid_particles_component_get_particles()=, =lrg_liquid_particles_component_get_renderer()=) has the walls and falls of the =liquid3d= around it, the jets among the =liquid-source3d= in its box, and is pushed by the moving bodies in it.
+=liquid-particles3d= (=LrgLiquidParticlesComponent=, =lrg_liquid_particles_component_new()=, =lrg_liquid_particles_component_get_particles()=, =lrg_liquid_particles_component_get_renderer()=) has the walls and falls of the =liquid3d= around it, the jets among the =liquid-source3d= in its box, and is pushed by the moving bodies in it, which it carries (=lrg_liquid_particles_component_get_buoyancy()=).
 
 | Property | Default | |
 |----------+---------+-|
@@ -69,7 +70,7 @@ main (void)
 | =cell=, =max-particles= | 0.04, 65536 | |
 | =fill= | 0 | metres from the bottom of the box that are full at the start |
 | =min-fall= | 0.3 | falls at least this high become particles |
-| =bodies= | yes | bodies of the physics push it |
+| =bodies= | yes | bodies of the physics push it, float, drift and sink in it |
 | =smoothing=, =foam= | 2, 0.5 | see below |
 
 =LrgLiquidRenderer= (=lrg_liquid_renderer_new()=, =lrg_liquid_renderer_draw()=, =lrg_liquid_renderer_release_gpu()=) draws particles as one surface: balls into a depth buffer, the depth smoothed over =lrg_liquid_renderer_set_smoothing()= cells within a narrow range, then one draw that bends what is behind by the index of refraction, colours it by the amount of liquid on the way, and reflects the environment. =lrg_liquid_renderer_set_foam()= whitens fast spray; =lrg_liquid_renderer_set_sun()= says where the glint is. It needs only OpenGL 3.3.
@@ -82,7 +83,7 @@ A crate falls into a pool of 650000 particles (=liquids --pool=).
 :PROPERTIES:
 :CUSTOM_ID: liquid-particles-method
 :END:
-Particles keep velocity and its gradient (APIC, Jiang and others 2015). Each step they give them to the faces of a grid; gravity, viscosity (implicit, walls hold thick liquid) and surface tension act there; red-black over-relaxation finds the pressure that makes the flow keep its volume, with the surface where cells are half full. A second, shorter solution moves particles apart where chance has crowded them, without giving them speed, so that no volume is lost over time and still water is nearly still.
+Particles keep velocity and its gradient (APIC, Jiang and others 2015). Each step they give them to the faces of a grid; gravity, viscosity (implicit, walls hold thick liquid) and surface tension act there; red-black over-relaxation finds the pressure that makes the flow keep its volume, with the surface where cells are half full. A second, shorter solution moves particles apart where chance has crowded them, without giving them speed, so that no volume is lost over time. Whirls smaller than a cell die away within an eighth of a second, which stands for the eddies nobody computes and keeps waves from growing.
 
 ** Checks
 :PROPERTIES:
@@ -92,15 +93,20 @@ Particles keep velocity and its gradient (APIC, Jiang and others 2015). Each ste
 
 | Check | Against | Processor | Card |
 |-------+---------+-----------+------|
-| Depth of still water after 4 s, 0.2 m | the same | 0.200 | 0.200 |
-| What still moves then | nothing | 0.025 m/s | 0.02 to 0.04 m/s |
-| Front of a falling column at T = 1.63, 2.51, 3.33 | Martin and Moyce 1952: 1.89, 3.00, 4.11 | 2.12, 3.12, 4.15 | 2.12, 3.12, 4.12 |
-| Height of 377 ml in a cup | volume / area, 75.0 mm | 71.6 | 72.8 |
-| 100 ml of honey after 1, 2, 3 s | Huppert 1982: 60.9, 66.4, 69.8 mm | 66.7, 71.1, 73.7 | 64.8, 70.9, 74.5 |
-| Swing of a drop of 13.4 mm without weight | Rayleigh, 0.402 s | 0.403 | 0.389 |
+| Depth of still water after 30 s, 0.2 m, frames even and of 1 to 50 ms | the same | 0.199 | 0.199 |
+| What moves in that time | nothing | 0.6 mm/s | 0.5 mm/s |
+| Energy of a wave in a tank, 2 to 38 s | only falls | 0.036 to 0.022 J/kg | 0.036 to 0.019 |
+| Square column that collapses: T when the front is at Z = 1.89, 3.00, 4.11 | Martin and Moyce 1952, table 1: 1.14, 1.93, 2.71 | 1.13, 1.83, 2.48 | 1.13, 1.83, 2.50 |
+| One twice as high | their table 2: 1.61, 2.53, 3.32 | 1.64, 2.53, 3.31 | 1.64, 2.53, 3.31 |
+| A slab that slides over the box, walls of the grid, a thing, 0.4 s | 0.99 of its speed | 1.00 | 1.00 |
+| Mercury thrown into petrol's box at 12 m/s, two frames | 12.33 m/s, 0.194 m | 12.33, 0.194 | 12.33, 0.194 |
+| Height of 377 ml in a cup | volume / area, 75.0 mm | 73.5 | 73.6 |
+| 100 ml of honey after 1, 2, 3 s | Huppert 1982: 60.9, 66.4, 69.8 mm | 66.6, 70.8, 73.4 | 64.8, 70.6, 74.1 |
+| Swing of a drop of 13.4 mm without weight | Rayleigh, 0.402 s | 0.409 | 0.409 |
 | Falls out of a flood and back | the volume | nothing lost | nothing lost |
+| Crate of 200 and 600 kg/m^{3}, 0.24 m high: draft | Archimedes: 48, 144 mm | 51, 144 | 51, 145 |
 
-With steps of 1/480 s the honey is 4 % off instead of 9 %. Petrol under water comes up, but a mixed layer remains between them.
+Petrol under water comes up, but a mixed layer remains between them. The columns' clock is set at Z = 1.44, as in the paper.
 
 ** What it costs
 :PROPERTIES:
@@ -117,14 +123,16 @@ With steps of 1/480 s the honey is 4 % off instead of 9 %. Petrol under water co
 
 So 3 ms are 100000 particles at one step. A step is right up to a cell and a half of way: 2.7 m/s with these cells. Faster liquid moves on correctly but loses detail and some of its energy; =lrg_liquid_particles_set_quality()= allows more steps.
 
-The processor needs 10 ms for 24000 and 73 ms for 202000 particles at two steps: it is for offline work and small amounts.
+Drawing them at 1280 x 720 takes 2.3 ms for 104000 and 3.5 ms for 204000 particles, telling bodies about the surface 0.3 ms: with everything 104000 particles take 7.6 ms a frame of the card, waiting included.
+
+The processor needs 4 ms for 24000 and 23 ms for 202000 particles at one step, twice that at two: it is for offline work and small amounts.
 
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: liquid-particles-limits
 :END:
 - Sheets and jets thinner than a cell fall as loose drops, without pressure among them.
-- Bodies push the liquid; the liquid does not push them. Lift and drag come from [[file:bodies.org][LrgBuoyancy]].
+- Bodies feel the level and the mean flow of the columns around them, three frames late at most, not the pressure on each side: a jet that hits a thing from the side in the air does not move it, and very light things wander at some 0.1 m/s.
 - Surface tension is that of the first liquid, and only in cells smaller than 2 cm; liquids do not wet walls or hang from them.
 - No viscosity at a free surface: thick liquid does not coil.
-- The box does not move.
+- The box does not move, and its sides are walls: what is spilled piles up there.

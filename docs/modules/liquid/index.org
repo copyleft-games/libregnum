@@ -57,7 +57,7 @@ A wall between a tank and a flat has broken; the furniture floats (=examples/liq
 | =rain= | 0 | mm an hour, on what has no roof |
 | =capture= | yes | copy the frame, to see through the surface |
 
-It makes a grid of its own that leaves out what moves by itself (=lrg_air_grid_set_skip_movers()=): a crate floats in the water, it is not a wall to it. =lrg_liquid_component_set_grid()= shares one instead. =lrg_liquid_component_get_flow()=, =lrg_liquid_component_get_buoyancy()= and =lrg_liquid_component_get_surface()= give what it is made of.
+All =liquid3d= and =liquid-particles3d= of a world share one =LrgBuoyancy=, so nothing is lifted twice. It makes a grid of its own that leaves out what moves by itself (=lrg_air_grid_set_skip_movers()=): a crate floats in the water, it is not a wall to it. =lrg_liquid_component_set_grid()= shares one instead. =lrg_liquid_component_get_flow()=, =lrg_liquid_component_get_buoyancy()= and =lrg_liquid_component_get_surface()= give what it is made of.
 
 =liquid-source3d= (=LrgLiquidSourceComponent=, =lrg_liquid_source_component_new()=): =rate= (m^{3}/s, below 0 a drain, may change at any time), =radius=, =velocity-x=, =velocity-y=, =velocity-z=; =volume= and =fill= are there when the level begins; =jet= makes it a jet of the =liquid-particles3d= it is in.
 

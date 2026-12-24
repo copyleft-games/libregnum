@@ -233,6 +233,63 @@ test_floating (void)
 	}
 }
 
+/* A tank of particles in a level lifts what falls into it, a jet that is taken
+ * out of the level stops, and beside a lake nothing is lifted twice. */
+static void
+test_tank (void)
+{
+	g_autoptr(LrgWorld3D)                  world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)                 tank = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)                 tap = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)                 ball = lrg_entity3d_new ();
+	g_autoptr(LrgLiquidComponent)          liquid = lrg_liquid_component_new (NULL, 0.0f, 0.0f, 0.0f);
+	g_autoptr(LrgLiquidSourceComponent)    jet = lrg_liquid_source_component_new (1.0f, 0.03f);
+	g_autoptr(LrgRigidBodyComponent)       body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+	g_autoptr(LrgColliderComponent3D)      shape = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "kind", LRG_COLLIDER3D_SPHERE,
+	                                                             "radius", 0.15f, NULL);
+	g_autoptr(LrgLiquidParticlesComponent) component = NULL;
+	const gfloat                           above[3] = { 0.0f, 0.3f, 0.0f };
+	const gfloat                           beside[3] = { 0.35f, 0.3f, 0.35f };
+	LrgLiquidParticles                    *p;
+	gfloat                                 x[3];
+	guint                                  n;
+
+	component = g_object_new (LRG_TYPE_LIQUID_PARTICLES_COMPONENT, "size-x", 1.0f, "size-y", 1.0f, "size-z", 1.0f, "cell", 0.05f,
+	                          "fill", 0.5f, "max-particles", 60000, NULL);
+	g_object_set (jet, "jet", TRUE, "velocity-y", -1.0f, NULL);
+	lrg_rigid_body_component_set_mass (body, 0.5f * 998.2f * 4.18879f * 0.003375f);
+	lrg_entity3d_add_component (tank, LRG_COMPONENT (component));
+	lrg_entity3d_add_component (tank, LRG_COMPONENT (liquid));
+	lrg_entity3d_add_component (tap, LRG_COMPONENT (jet));
+	lrg_entity3d_add_component (ball, LRG_COMPONENT (body));
+	lrg_entity3d_add_component (ball, LRG_COMPONENT (shape));
+	lrg_entity3d_set_position (tap, beside);
+	lrg_entity3d_set_position (ball, above);
+	lrg_world3d_add_entity (world, tank);
+	lrg_world3d_add_entity (world, tap);
+	lrg_world3d_add_entity (world, ball);
+	lrg_world3d_ensure_physics (world);
+	run (world, 1.0);
+	p = lrg_liquid_particles_component_get_particles (component);
+	g_assert_nonnull (p);
+	g_assert_nonnull (lrg_liquid_particles_component_get_buoyancy (component));
+	g_assert_true (lrg_liquid_particles_component_get_buoyancy (component) == lrg_liquid_component_get_buoyancy (liquid));
+	n = lrg_liquid_particles_get_count (p);
+	g_assert_cmpuint (n, >, 32000);
+	lrg_entity3d_remove_component (tap, LRG_COMPONENT (jet));
+	run (world, 0.1);
+	n = lrg_liquid_particles_get_count (p);
+	run (world, 6.0);
+	g_assert_cmpuint (lrg_liquid_particles_get_count (p), ==, n);
+	/* half under: its middle is at the surface, 0.5 m and what came in */
+	lrg_entity3d_get_world_position (ball, x);
+	g_test_message ("ball at %.3f %.3f %.3f in %u particles", x[0], x[1], x[2], n);
+	g_assert_cmpfloat_with_epsilon (x[1], -0.5 + n * lrg_liquid_particles_get_particle_volume (p) + 0.007, 0.04);
+
+	lrg_component_set_enabled (LRG_COMPONENT (component), FALSE);
+	g_assert_null (lrg_liquid_particles_component_get_buoyancy (component));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -243,5 +300,6 @@ main (int   argc,
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), &error));
 	g_test_add_func ("/liquid/level/file", test_level);
 	g_test_add_func ("/liquid/level/floating", test_floating);
+	g_test_add_func ("/liquid/level/tank", test_tank);
 	return g_test_run ();
 }
