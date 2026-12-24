@@ -28,6 +28,7 @@
 #define SPEED        343.2f
 #define EDGE         88.388f      /* Hz, the upper end of the octave of 62.5 */
 #define MAX_WAVE     4u           /* octaves waves are kept for */
+#define TRUSTED      2u           /* octaves the walls of the solver are right in, whatever they are of */
 #define SEEN         6u           /* places around a point that are looked at */
 #define PACK         32u
 #define MAX_STATES   6u           /* sets of doors kept for a place */
@@ -1762,7 +1763,7 @@ typedef struct
 {
 	guint   bands;                         /* 0: nothing */
 	gfloat *low;                           /* of the pair that counts most, gains of the octaves done */
-	gfloat *highest;                       /* its octave above 250 Hz, which is not in @low, or NULL */
+	gfloat *upper[MAX_WAVE];               /* its octaves from @TRUSTED on, which are not in @low, or NULL */
 	guint   n_low;
 	gfloat *envelope;                      /* |H|^2 a second for each ms */
 	gfloat  tail[MAX_WAVE];                /* the same for each octave, 50 ms before the end */
@@ -1995,6 +1996,7 @@ find_waves (LrgAirResponses *store,
 		g_autofree gfloat *re2 = NULL;
 		g_autofree gfloat *im2 = NULL;
 		g_autofree gfloat *work = NULL;
+		guint              part;
 
 		while (size < pair->n + 64u)
 			size *= 2u;
@@ -2015,30 +2017,33 @@ find_waves (LrgAirResponses *store,
 				out->low[pair->n - 1u - i] *= sqrtf ((gfloat) i / (gfloat) fade);
 		}
 		_lrg_air_fft_forward (fft, out->low, re, im, work);
-		for (i = 0; i <= size / 2u; i++)
+		/* parted so that the parts add up to what they were: what the walls
+		 * of the solver are right in, and each octave above */
+		for (part = MIN (TRUSTED, out->bands) - 1u; part < out->bands; part++)
 		{
-			const gfloat f = (gfloat) i * rate / (gfloat) size;
-			gfloat       g = 0.0f;
-			gfloat       all = 0.0f;
-
-			for (b = 0; b < out->bands; b++)
+			for (i = 0; i <= size / 2u; i++)
 			{
-				g += share_of (f, b) * gain[b];
-				all += share_of (f, b);
+				const gfloat f = (gfloat) i * rate / (gfloat) size;
+				gfloat       g = 0.0f;
+				gfloat       all = 0.0f;
+				gfloat       mine = 0.0f;
+
+				for (b = 0; b < out->bands; b++)
+				{
+					const gfloat share = share_of (f, b);
+
+					g += share * gain[b];
+					all += share;
+					if (b == part || (b < part && part < TRUSTED))
+						mine += share;
+				}
+				g = all > 0.0f ? g / all * sqrtf (1.0f - above (f, top_of (out->bands))) * mine / all : 0.0f;
+				re2[i] = re[i] * g;
+				im2[i] = im[i] * g;
 			}
-			g = all > 0.0f ? g / all * sqrtf (1.0f - above (f, top_of (out->bands))) : 0.0f;
-			/* parted so that the two add up to what they were */
-			all = out->bands > 3 ? above (f, top_of (3)) : 0.0f;
-			re2[i] = re[i] * g * all;
-			im2[i] = im[i] * g * all;
-			re[i] *= g * (1.0f - all);
-			im[i] *= g * (1.0f - all);
-		}
-		_lrg_air_fft_inverse (fft, re, im, out->low, work);
-		if (out->bands > 3)
-		{
-			out->highest = g_new (gfloat, size);
-			_lrg_air_fft_inverse (fft, re2, im2, out->highest, work);
+			if (part >= TRUSTED)
+				out->upper[part] = g_new (gfloat, size);
+			_lrg_air_fft_inverse (fft, re2, im2, part < TRUSTED ? out->low : out->upper[part], work);
 		}
 		_lrg_air_fft_free (fft);
 	}
@@ -2128,6 +2133,16 @@ fall_of (const gfloat *energy,
 	return t25 > t5 && t25 < (gint) n - 20 ? 4605.2f / (gfloat) (t25 - t5) : 0.0f;
 }
 
+/* What the energy of the waves in an octave, @bin ms after the first arrival, is
+ * to be multiplied with: the walls of the table against those of the solver. */
+static gfloat
+as_table (const gfloat *table,
+          const gfloat *solver,
+          guint         bin)
+{
+	return CLAMP (table[bin] / MAX (solver[bin], 1e-25f), 0.0f, 4.0f);
+}
+
 AirImpulse *
 _lrg_air_impulse_new (LrgAirResponses *store,
                       LrgAirPaths     *paths,
@@ -2143,7 +2158,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	g_autofree gfloat *open = g_new (gfloat, (gsize) LRG_AIR_N_BANDS * n_bins);
 	g_autofree gfloat *all = g_new (gfloat, (gsize) LRG_AIR_N_BANDS * n_bins);
 	g_autofree gfloat *energy = g_new0 (gfloat, (gsize) LRG_AIR_N_BANDS * n_bins);
-	g_autofree gfloat *solver = NULL;
+	g_autofree gfloat *solver = NULL;      /* of the octaves of the waves */
 	gfloat            *mono[2];
 	gfloat             model[LRG_AIR_N_BANDS] = { 0.0f };
 	gfloat             spread[LRG_AIR_N_BANDS];
@@ -2175,14 +2190,17 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	impulse->top = top_of (waves.bands);
 	if (waves.bands > 0)
 	{
-		solver = g_new (gfloat, n_bins);
-		_lrg_air_paths_get_decay_of_waves (paths, source, waves.bands - 1u, 1e-3f, n_bins, solver);
+		const gfloat *highest;
+
+		solver = g_new (gfloat, (gsize) waves.bands * n_bins);
+		_lrg_air_paths_get_decay_of_waves (paths, source, waves.bands, 1e-3f, n_bins, solver);
+		highest = solver + (gsize) (waves.bands - 1u) * n_bins;
 		/* Low modes along one axis ring longer than sound from everywhere
 		 * would.  High notes are scattered by whatever is in a room, so
 		 * above the waves it falls as fast as the rooms say. */
 		{
 			const gfloat found = fall_of (waves.envelope, waves.n_envelope, 0.0f);
-			const gfloat even = fall_of (solver, n_bins, 0.0f);
+			const gfloat even = fall_of (highest, n_bins, 0.0f);
 			gfloat       step = 0.5f * (even - found);
 
 			/* it falls fast at first and slowly at the end, so by trying */
@@ -2209,9 +2227,11 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 		{
 			const guint   t = waves.bands - 1u;
 			const gfloat *mine = open + (gsize) b * n_bins;
-			const gfloat *highest = solver;
+			const gfloat *highest = solver + (gsize) t * n_bins;
 			const guint   end = waves.n_envelope > 0 ? waves.n_envelope - 1u : 0;
 			const guint   fade = 30;
+			const guint   from = MIN (waves.end > 50u ? waves.end - 50u : 0, n_bins - 1u);
+			const gfloat  tail = b <= t ? waves.tail[b] * (b >= TRUSTED ? as_table (mine, solver + (gsize) b * n_bins, from) : 1.0f) : 0.0f;
 
 			for (i = 0; i < n_bins; i++)
 			{
@@ -2223,7 +2243,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 					 * there as its room does */
 					if (i + fade < waves.end)
 						continue;
-					v = waves.tail[b] * mine[i] / MAX (mine[MIN (waves.end > 50u ? waves.end - 50u : 0, n_bins - 1u)], 1e-25f);
+					v = tail * mine[i] / MAX (mine[from], 1e-25f);
 					if (i < waves.end)
 						v *= (gfloat) (i + fade - waves.end) / (gfloat) fade;
 				}
@@ -2293,16 +2313,17 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 		const gfloat low_rate = rate_of (waves.bands);
 		const guint  skip = (guint) ((lead_of (waves.bands) - impulse->lead) * low_rate);
 
-		/* the walls of the solver follow the table to 250 Hz; the octave above
-		 * is brought to what they take there */
-		for (i = 0; waves.highest != NULL && i < waves.n_low; i++)
-		{
-			const gint at = (gint) (((gfloat) i / low_rate - lead_of (waves.bands)) * 1000.0f);
-			const guint bin = (guint) CLAMP (at, 0, (gint) n_bins - 1);
+		/* the walls of the solver are one curve through 63, 125 and 250 Hz,
+		 * which soft things are too steep for: from 250 Hz on each octave is
+		 * brought to what the table takes */
+		for (b = TRUSTED; b < waves.bands; b++)
+			for (i = 0; i < waves.n_low; i++)
+			{
+				const gint  at = (gint) (((gfloat) i / low_rate - lead_of (waves.bands)) * 1000.0f);
+				const guint bin = (guint) CLAMP (at, 0, (gint) n_bins - 1);
 
-			waves.low[i] += waves.highest[i]
-			                * sqrtf (CLAMP (open[(waves.bands - 1u) * n_bins + bin] / MAX (solver[bin], 1e-25f), 0.0f, 4.0f));
-		}
+				waves.low[i] += waves.upper[b][i] * sqrtf (as_table (open + (gsize) b * n_bins, solver + (gsize) b * n_bins, bin));
+			}
 		if (skip < waves.n_low)
 			interpolate (waves.low + skip, waves.n_low - skip, (gdouble) low_rate / rate, low_rate / (gfloat) rate, mono[0], n);
 		memcpy (mono[1], mono[0], n * sizeof (gfloat));
@@ -2355,7 +2376,8 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 		impulse->right = mono[1];
 	}
 	g_free (waves.low);
-	g_free (waves.highest);
+	for (b = 0; b < MAX_WAVE; b++)
+		g_free (waves.upper[b]);
 	g_free (waves.envelope);
 	return impulse;
 }

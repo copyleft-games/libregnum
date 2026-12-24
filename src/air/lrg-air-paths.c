@@ -1454,10 +1454,10 @@ lrg_air_paths_get_decay (LrgAirPaths  *self,
 void
 _lrg_air_paths_get_decay_of_waves (LrgAirPaths  *self,
                                    const gfloat *source,
-                                   guint         band,
+                                   guint         n_bands,
                                    gfloat        bin,
                                    guint         n_bins,
                                    gfloat       *out)
 {
-	work_out_decay (self, source, FALSE, TRUE, band, band, bin, n_bins, out);
+	work_out_decay (self, source, FALSE, TRUE, 0, n_bands - 1u, bin, n_bins, out);
 }

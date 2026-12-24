@@ -857,6 +857,114 @@ test_room_response (void)
 	}
 }
 
+/* Only what is between @from and @to Hz, so that a neighbour that rings longer
+ * does not count. */
+static gfloat *
+between (const gfloat *x,
+         guint         n,
+         gdouble       from,
+         gdouble       to)
+{
+	const guint         size = 131072;
+	g_autofree gdouble *re = g_new0 (gdouble, size);
+	g_autofree gdouble *im = g_new0 (gdouble, size);
+	gfloat             *out = g_new (gfloat, n);
+	guint               i;
+
+	g_assert_cmpuint (n, <=, size);
+	for (i = 0; i < n; i++)
+		re[i] = x[i];
+	fourier (re, im, size);
+	for (i = 0; i < size; i++)
+	{
+		const gdouble f = MIN (i, size - i) * (gdouble) RATE / size;
+		const gdouble edge = MIN (log2 (MAX (f, 1.0) / from), log2 (to / MAX (f, 1.0))) / 0.2;
+		const gdouble g = edge <= 0.0 ? 0.0 : edge >= 1.0 ? 1.0 : 0.5 - 0.5 * cos (G_PI * edge);
+
+		/* turned round, the transform goes back */
+		re[i] *= g / size;
+		im[i] *= -g / size;
+	}
+	fourier (re, im, size);
+	for (i = 0; i < n; i++)
+		out[i] = (gfloat) re[i];
+	return out;
+}
+
+/* Curtains all round: they swallow four times as much at 250 Hz as an octave
+ * below, which the walls of the solver cannot follow (0.11 for 0.31).  What is
+ * kept of its waves has to fall as the table says all the same. */
+static void
+test_soft_room (void)
+{
+	const gfloat               min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               size[3] = { 8.0f, 5.0f, 6.5f };
+	const gfloat               lo[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat               hi[3] = { 7.0f, 4.0f, 5.5f };
+	const gfloat               source[3] = { 1.7f, 1.6f, 1.8f };
+	const gfloat               ears[4][3] = { { 6.1f, 3.2f, 4.4f }, { 5.2f, 2.1f, 4.9f }, { 2.4f, 3.4f, 4.7f }, { 6.4f, 2.7f, 1.9f } };
+	const gdouble              surface = 2.0 * (6.0 * 3.0 + 6.0 * 4.5 + 3.0 * 4.5);
+	const gdouble              volume = 6.0 * 3.0 * 4.5;
+	const gdouble              f = 250.0;
+	g_autoptr(LrgAirGrid)      grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirMaterial)  curtain = lrg_air_material_new_preset ("curtain");
+	const gfloat               takes = lrg_air_material_get_absorption (curtain, 2);
+	const gdouble              absorbs = -surface * log (1.0 - takes);
+	const gdouble              eyring = 55.26 * volume / (SPEED * absorbs);
+	g_autoptr(LrgAirSnapshot)  snap = NULL;
+	g_autoptr(LrgAirPaths)     paths = NULL;
+	g_autoptr(LrgAirResponses) responses = lrg_air_responses_new ();
+	gdouble                    found = 0.0;
+	gdouble                    law = 0.0;
+	gdouble                    louder = 0.0;
+	guint                      e;
+
+	room (grid, lo, hi, 0.25f, lrg_air_grid_add_material (grid, curtain));
+	lrg_air_grid_update (grid);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	paths = lrg_air_paths_new (snap);
+	lrg_air_responses_add_place (responses, source);
+	for (e = 0; e < 4; e++)
+		lrg_air_responses_add_place (responses, ears[e]);
+	g_assert_true (lrg_air_responses_measure (responses, snap, 0, 0, 0.6f, 0.0f, LRG_AIR_BACKEND_CPU, NULL, NULL));
+	for (e = 0; e < 4; e++)
+	{
+		const gdouble      l[3] = { 6.0, 3.0, 4.5 };
+		g_autofree gfloat *modes = g_new (gfloat, 3000);
+		g_autofree gfloat *x = NULL;
+		g_autofree gfloat *y = NULL;
+		gdouble            s[3];
+		gdouble            r[3];
+		gdouble            level[LRG_AIR_N_BANDS];
+		gdouble            far = 0.0;
+		gfloat             top;
+		guint              n;
+		guint              k;
+
+		for (k = 0; k < 3; k++)
+		{
+			s[k] = source[k] - lo[k];
+			r[k] = ears[e][k] - lo[k];
+			far += (s[k] - r[k]) * (s[k] - r[k]);
+		}
+		lrg_air_paths_set_listener (paths, ears[e], 40.0f);
+		x = lrg_air_responses_make_response (responses, paths, source, RATE, 1.0f, &n, &top);
+		g_assert_cmpfloat (top, >, 350.0f);
+		octaves (x, n, level);
+		/* the middle of the octave: at its ends the table is between two */
+		y = between (x, n, f / 1.2, f * 1.2);
+		found += 0.25 * decay_time (y, n, f);
+		sum_of_modes (l, s, r, lrg_air_wall_admittance (takes), f, modes, 3000);
+		law += 0.25 * echogram_time (modes, 3000);
+		/* against 16 pi / A less what is gone before the first arrival */
+		louder += 0.25 * (level[2] - 10.0 * log10 (16.0 * G_PI / absorbs) + 60.0 * sqrt (far) / SPEED / eyring);
+	}
+	g_test_message ("curtains, 250 Hz, four places: T60 %.2f s, sum of modes %.2f, Eyring %.2f; level %+.1f dB of diffuse", found, law,
+	                eyring, louder);
+	g_assert_cmpfloat (fabs (found / law - 1.0), <, 0.25);
+	g_assert_cmpfloat (fabs (louder), <, 3.0);
+}
+
 /* From A to B is as from B to A; saved and loaded it is the same; what is
  * damaged is refused; doors open and shut have responses of their own. */
 static void
@@ -1764,6 +1872,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/echoes", test_echoes);
 	g_test_add_func ("/air-sound/rooms", test_rooms);
 	g_test_add_func ("/air-sound/room-response", test_room_response);
+	g_test_add_func ("/air-sound/soft-room", test_soft_room);
 	g_test_add_func ("/air-sound/store", test_store);
 	g_test_add_func ("/air-sound/bake", test_bake);
 	g_test_add_func ("/air-sound/flat", test_flat);
