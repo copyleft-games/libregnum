@@ -383,8 +383,9 @@ component_mesh (LrgPathTracer            *self,
 	}
 	else if (file != NULL && is_gltf (file))
 	{
+		/* covered with the component's material it is read without its own */
 		*own_materials = material == NULL;
-		key = g_strdup_printf ("file:%d:%s", only, file);
+		key = g_strdup_printf ("file:%d:%d:%s", only, *own_materials, file);
 	}
 	else if (file != NULL && is_obj (file))
 	{
@@ -406,7 +407,7 @@ component_mesh (LrgPathTracer            *self,
 	{
 		model = (const Model *)grl_model_get_handle (grl);
 		*own_materials = material == NULL;
-		key = g_strdup_printf ("model:%d:%p", only, (gconstpointer)grl);
+		key = g_strdup_printf ("model:%d:%d:%p", only, *own_materials, (gconstpointer)grl);
 	}
 	else if (lrg_mesh_renderer_component_get_mesh_asset (mr) != NULL)
 		return LRG_PATH_TRACER_INVALID_ID;

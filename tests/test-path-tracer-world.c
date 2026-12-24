@@ -798,6 +798,57 @@ test_pieces (void)
 	}
 }
 
+/* One file shown twice, once in a material of the component: the other keeps
+ * the red of the file, whichever comes first. */
+static void
+test_gltf_covered (void)
+{
+	g_autofree gchar *dir = g_dir_make_tmp ("lrg-pt-world-XXXXXX", NULL);
+	g_autofree gchar *file = g_build_filename (dir, "red.glb", NULL);
+	const gfloat      corners[9] = { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
+	guint             first;
+
+	test_glb_write (file,
+	                "{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{\"mesh\":0}],"
+	                "\"materials\":[{\"doubleSided\":true,"
+	                "\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,0,0,1],\"metallicFactor\":0}}],"
+	                "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0}]}],"
+	                "\"buffers\":[{\"byteLength\":36}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}],"
+	                "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\","
+	                "\"min\":[0,0,0],\"max\":[1,1,0]}]}",
+	                (const guint8 *)corners, sizeof corners);
+	for (first = 0; first < 2; first++)
+	{
+		g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+		g_autoptr(LrgPathTracer) pt = new_tracer (32, 32, 1);
+		g_autoptr(LrgMaterial)   blue = lrg_material_new ();
+		gfloat                   px[4];
+		guint                    i;
+
+		lrg_material_set_base_color (blue, 0.0f, 0.0f, 1.0f, 1.0f);
+		for (i = 0; i < 2; i++)
+		{
+			LrgMeshRendererComponent *mr = lrg_mesh_renderer_component_new ();
+
+			lrg_mesh_renderer_component_set_mesh_asset (mr, file);
+			if (i != first)
+				lrg_mesh_renderer_component_set_material (mr, G_OBJECT (blue));
+			add (world, mr, i == first ? 0.0f : 1.0f, 0.0f, 0.0f);
+		}
+		look (pt, 0.75f, 0.25f, 5.0f, 0.75f, 0.25f, 0.0f, 2.0f);
+		g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, 2);
+		render (pt);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, 8, 16, px);
+		assert_near (px[0], 1.0, 0.05);
+		assert_near (px[2], 0.0, 0.05);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, 24, 16, px);
+		assert_near (px[0], 0.0, 0.05);
+		assert_near (px[2], 1.0, 0.05);
+	}
+	g_unlink (file);
+	g_rmdir (dir);
+}
+
 /* A new thing where a destroyed one was in memory has no motion of its own
  * to show: it was not there when the frame began. */
 static void
@@ -2599,6 +2650,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer-world/dark-and-trailing", test_dark_and_trailing);
 	g_test_add_func ("/path-tracer-world/pieces", test_pieces);
 	g_test_add_func ("/path-tracer-world/rubble", test_rubble);
+	g_test_add_func ("/path-tracer-world/gltf-covered", test_gltf_covered);
 	g_test_add_func ("/path-tracer-world/replaced", test_replaced);
 	g_test_add_func ("/path-tracer-world/bent", test_bent);
 	g_test_add_func ("/path-tracer-world/voxels", test_voxels);
