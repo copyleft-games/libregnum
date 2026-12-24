@@ -6,10 +6,10 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Depth
 #+end_quote
 
-Pressure that grows with depth, and what gives way under it: hulls that creak, weep, leak, burst and fold up, rooms that flood behind hatches that hold, and vessels that sink, tilt and rise by what is in them. Part of [[file:../../epics/air.org][the Air epic]]. Since 0.36. Nothing runs unless a level or a game asks for it.
+Pressure that grows with depth, and what gives way under it: hulls that are squeezed, creak, crack, leak, burst and fall in, rooms that flood behind hatches that hold, and vessels that sink, tilt and rise by what is in them. Part of [[file:../../epics/air.org][the Air epic]]. Since 0.36. Nothing runs unless a level or a game asks for it.
 
 - [[file:walls.org][What walls hold]]: =LrgHullWall=, plates, discs, framed tubes and balls by published formulas, and their checks
-- [[file:hull.org][Hulls]]: =LrgHull= and =hull3d=: rooms, holes, doors, pumps, sound, implosions, repairs, saving
+- [[file:hull.org][Hulls]]: =LrgHull= and =hull3d=: rooms, holes, doors, pumps, cracks, jets, implosions, sound, repairs, saving
 - [[file:vessel.org][Vessels]]: =vessel3d=: weight, ballast, screw, fins, holding a depth, gauges
 
 *Headers* - =depth/*.h= (through =<libregnum.h>=)

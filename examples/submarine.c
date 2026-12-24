@@ -66,17 +66,17 @@ typedef struct
 static const Scene saved_scenes[] = {
 	{ 8.0, 7.0, FALSE, { { -6.5f, 1.2f, -7.5f }, { -7.0f, 2.2f, -5.5f } }, { { 0.0f, 0.0f, -0.6f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
 	  "The trim tank takes in water", FALSE, FALSE, 0.0f },
-	{ 187.5, 10.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
+	{ 197.0, 10.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
 	  "The steel gives a little", FALSE, FALSE, 0.0f },
-	{ 236.0, 12.0, TRUE, { { -0.30f, 0.05f, 2.70f }, { -0.25f, 0.05f, 2.50f } }, { { 0.30f, 0.40f, 1.30f }, { 0.20f, 0.10f, 1.10f } }, 72.0f,
+	{ 215.0, 12.0, TRUE, { { -0.12f, 0.16f, 1.62f }, { -0.08f, 0.18f, 1.50f } }, { { 0.48f, 0.72f, 0.52f }, { 0.50f, 0.70f, 0.52f } }, 58.0f,
 	  "A weld has cracked", FALSE, FALSE, 0.0f },
-	{ 259.5, 8.0, TRUE, { { 0.30f, 0.30f, -2.3f }, { 0.25f, 0.25f, -1.9f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 62.0f,
+	{ 243.5, 7.0, TRUE, { { 0.30f, 0.30f, -2.3f }, { 0.25f, 0.25f, -1.9f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 62.0f,
 	  "The hatch holds", FALSE, FALSE, 0.0f },
-	{ 267.5, 9.0, FALSE, { { 7.0f, 0.4f, 3.0f }, { 6.6f, -1.8f, 3.8f } }, { { 0.0f, 0.0f, 0.6f }, { 0.0f, 0.4f, 0.4f } }, 50.0f,
+	{ 252.5, 9.0, FALSE, { { 7.0f, 0.4f, 3.0f }, { 6.6f, -1.8f, 3.8f } }, { { 0.0f, 0.0f, 0.6f }, { 0.0f, 0.4f, 0.4f } }, 50.0f,
 	  "Compressed air into the tanks, full ahead", FALSE, FALSE, 0.0f },
-	{ 345.0, 9.0, TRUE, { { -0.35f, 0.40f, 0.35f }, { -0.30f, 0.38f, 0.45f } }, { { 0.15f, -0.45f, 2.4f }, { 0.15f, -0.45f, 2.4f } }, 75.0f,
-	  "A ton of the sea is in it", FALSE, FALSE, 0.0f },
-	{ 389.0, 13.0, FALSE, { { -9.0f, 1.0f, -4.5f }, { -9.5f, 2.6f, -6.0f } }, { { 0.0f, 0.2f, 0.0f }, { 0.0f, 0.0f, -0.5f } }, 50.0f,
+	{ 310.0, 9.0, TRUE, { { -0.35f, 0.40f, 0.35f }, { -0.30f, 0.38f, 0.45f } }, { { 0.15f, -0.45f, 2.4f }, { 0.15f, -0.45f, 2.4f } }, 75.0f,
+	  "Most of a ton of the sea is in it", FALSE, FALSE, 0.0f },
+	{ 359.0, 14.0, FALSE, { { -9.0f, 1.0f, -4.5f }, { -9.5f, 2.6f, -6.0f } }, { { 0.0f, 0.2f, 0.0f }, { 0.0f, 0.0f, -0.5f } }, 50.0f,
 	  "Up", FALSE, FALSE, 0.0f }
 };
 
@@ -85,13 +85,13 @@ static const Scene lost_scenes[] = {
 	  "Nobody stops it", FALSE, FALSE, 0.0f },
 	{ 200.0, 12.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
 	  "The walls come nearer: the string was taut", FALSE, FALSE, 0.0f },
-	{ 236.0, 12.0, TRUE, { { -0.30f, 0.05f, 2.70f }, { -0.25f, 0.05f, 2.50f } }, { { 0.30f, 0.40f, 1.30f }, { 0.20f, 0.10f, 1.10f } }, 72.0f,
+	{ 208.0, 12.0, TRUE, { { -0.12f, 0.16f, 1.62f }, { -0.08f, 0.18f, 1.50f } }, { { 0.48f, 0.72f, 0.52f }, { 0.50f, 0.70f, 0.52f } }, 58.0f,
 	  "A weld cracks", FALSE, FALSE, 0.0f },
 	{ 16.0, 14.0, TRUE, { { -0.35f, 0.25f, 0.30f }, { -0.30f, 0.28f, 0.40f } }, { { 0.15f, -0.20f, 2.4f }, { 0.15f, -0.10f, 2.4f } }, 78.0f,
 	  "The more leaks, the faster it goes", TRUE, FALSE, 0.0f },
 	{ 5.0, 11.0, FALSE, { { -6.6f, 0.8f, -4.6f }, { -6.4f, 0.7f, -4.2f } }, { { 0.0f, 0.0f, 0.2f }, { 0.0f, 0.0f, 0.2f } }, 50.0f,
 	  "", TRUE, FALSE, 0.0f },
-	{ 0.004, 24.0, FALSE, { { -5.4f, 0.8f, -3.4f }, { -5.0f, 0.5f, -2.2f } }, { { 0.0f, 0.0f, 0.3f }, { 0.0f, -0.1f, 0.3f } }, 50.0f,
+	{ 0.004, 24.0, FALSE, { { -5.6f, 1.0f, 2.6f }, { -5.9f, 0.7f, 1.4f } }, { { 0.0f, 0.0f, 0.9f }, { 0.0f, 0.0f, 0.3f } }, 50.0f,
 	  "", TRUE, TRUE, 2.0f }
 };
 
@@ -115,6 +115,7 @@ typedef struct
 	gdouble             end;           /* when a shell gave way */
 	gdouble             lasts;         /* and how long until its walls meet */
 	gdouble             warned;
+	gfloat              place[3];      /* where it was then */
 	gdouble             light;         /* that the sky was made for */
 	/* lamps that swing: angle and speed, across and along, fore and aft */
 	gdouble             swing[2][4];
@@ -161,6 +162,7 @@ on_event (LrgHullComponent   *home,
 		boat->end = boat->time;
 		boat->lasts = event->duration;
 		boat->warned = event->warning;
+		lrg_entity3d_get_world_position (boat->ship, boat->place);
 		g_print ("        its walls meet after %.1f ms; there were signs for %.0f s\n", 1e3 * event->duration, event->warning);
 	}
 }
@@ -404,11 +406,17 @@ place_camera (Boat        *boat,
 	}
 	else
 	{
+		/* whoever films stays when it is lost, and looks after it */
+		const gdouble gone = boat->folded ? boat->time - boat->end : 0.0;
+		const gfloat  after = (gfloat) (0.75 * (1.0 - exp (-MAX (gone - 0.5, 0.0) / 1.5)));
+
 		lrg_entity3d_get_world_matrix (boat->ship, m);
 		for (k = 0; k < 3; k++)
 		{
-			eye[k] += m[12 + k];
-			target[k] += m[12 + k];
+			const gfloat at = boat->folded ? boat->place[k] : m[12 + k];
+
+			eye[k] += at;
+			target[k] += at + (boat->folded ? after * (m[12 + k] - at) : 0.0f);
 		}
 	}
 	lrg_entity3d_set_position (boat->ear, eye);
@@ -681,7 +689,7 @@ light_scene (Boat         *boat,
 		}
 		lrg_entity3d_set_position (boat->lamps[i], p);
 		lrg_entity3d_set_rotation_euler (boat->lamps[i], turn);
-		g_object_set (light, "intensity", scene->inside ? 0.0f : (gfloat) ((i == 0 ? 95.0 : 40.0) * CLAMP ((depth - 15.0) / 60.0, 0.0, 1.0)), NULL);
+		g_object_set (light, "intensity", scene->inside ? 0.0f : (gfloat) ((i == 0 ? 6.5 : 2.4) * CLAMP ((depth - 15.0) / 60.0, 0.0, 1.0)), NULL);
 	}
 	for (k = 0; k < 3; k++)
 		p[k] = 12.0f * floorf (eye[k] / 12.0f + 0.5f);
