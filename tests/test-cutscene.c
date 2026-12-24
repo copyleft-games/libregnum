@@ -3215,6 +3215,130 @@ test_save_keeps (void)
 	game_teardown (&g);
 }
 
+static void
+remove_saves (const gchar *path)
+{
+	g_autoptr(GDir)  dir = g_dir_open (path, 0, NULL);
+	const gchar     *name;
+
+	while ((name = g_dir_read_name (dir)) != NULL)
+	{
+		g_autofree gchar *file = g_build_filename (path, name, NULL);
+
+		g_unlink (file);
+	}
+	g_rmdir (path);
+}
+
+/* ==========================================================================
+ * Files with mistakes
+ * ========================================================================== */
+
+/* Each mistake is told, with its file, and costs only that setting. */
+static void
+test_file_mistakes (void)
+{
+	static const gchar *const complaints[] = {
+		"*(data): there is no key 'skipable'*",
+		"*'mark: wakl' is not known*",
+		"*'queue: treu' is neither true nor false*",
+		"*'blend_in: fast' is not a number*",
+		"*role 'b': 'hold' does not know 'anmation'*",
+		"*choice 'x': there is no key 'promt'*"
+	};
+	static const gchar text[] =
+		"type: cutscene\n"
+		"version: 1\n"
+		"mark: wakl\n"
+		"queue: treu\n"
+		"block_input: off\n"
+		"hide_hud: on\n"
+		"blend_in: fast\n"
+		"skipable: false\n"
+		"roles:\n"
+		"- binding: a\n"
+		"  hold: [ai, physics]\n"
+		"- binding: b\n"
+		"  hold: anmation\n"
+		"- binding: c\n"
+		"  hold: none\n"
+		"choices:\n"
+		"- id: x\n"
+		"  promt: Who?\n"
+		"  hold: off\n";
+	g_autoptr(LrgCutscene)  c = NULL;
+	g_autoptr(LrgCutscene)  bad = NULL;
+	g_autoptr(GError)       error = NULL;
+	g_autofree gchar       *back = NULL;
+	gboolean                queue = FALSE, block = TRUE, hud = FALSE;
+	gint                    mark = -1;
+	gfloat                  blend = 1.0f;
+	guint                   i;
+
+	for (i = 0; i < G_N_ELEMENTS (complaints); i++)
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, complaints[i]);
+	c = lrg_cutscene_new_from_data (text, -1, NULL, &error);
+	g_test_assert_expected_messages ();
+	g_assert_no_error (error);
+	g_object_get (c, "queue", &queue, "block-input", &block, "hide-hud", &hud, "mark", &mark, "blend-in", &blend, NULL);
+	g_assert_true (queue);
+	g_assert_false (block);
+	g_assert_true (hud);
+	g_assert_cmpint (mark, ==, LRG_CUTSCENE_MARK_WARP);
+	g_assert_cmpfloat (blend, ==, 0.0f);
+	back = lrg_cutscene_to_data (c, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (strstr (back, "ai,physics"));
+	g_assert_nonnull (strstr (back, "hold: none"));
+	g_assert_nonnull (strstr (back, "hold: false"));
+	/* b holds everything, which is not written */
+	g_assert_null (strstr (strstr (back, "binding: b"), "hold: ai"));
+
+	bad = lrg_cutscene_new_from_data ("type: cutscene\nversion: abc\n", -1, NULL, &error);
+	g_assert_null (bad);
+	g_assert_error (error, LRG_SEQUENCE_ERROR, LRG_SEQUENCE_ERROR_INVALID);
+}
+
+/* Another file for the sequence is another sequence, and what is written
+ * names the one that was read. */
+static void
+test_sequence_path (void)
+{
+	g_autofree gchar       *dir = g_dir_make_tmp ("cutscene-XXXXXX", NULL);
+	g_autofree gchar       *one = g_build_filename (dir, "one.rseq", NULL);
+	g_autofree gchar       *two = g_build_filename (dir, "two.rseq", NULL);
+	g_autofree gchar       *file = g_build_filename (dir, "scene.rcutscene", NULL);
+	g_autoptr(LrgCutscene)  scene = make_scene ();
+	g_autoptr(LrgCutscene)  after = make_after ();
+	g_autoptr(LrgCutscene)  c = NULL;
+	g_autoptr(LrgCutscene)  back = NULL;
+	g_autoptr(GError)       error = NULL;
+	g_autofree gchar       *text = NULL;
+
+	g_assert_true (lrg_sequence_save_to_file (lrg_cutscene_get_sequence (scene), one, NULL));
+	g_assert_true (lrg_sequence_save_to_file (lrg_cutscene_get_sequence (after), two, NULL));
+	c = lrg_cutscene_new_from_file (one, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_cutscene_save_to_file (c, file, &error));
+	back = lrg_cutscene_new_from_file (file, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (lrg_cutscene_get_sequence (back));
+	g_assert_cmpfloat (lrg_sequence_get_length (lrg_cutscene_get_sequence (back)), ==, 2.0f);
+	g_object_set (back, "sequence-path", "two.rseq", NULL);
+	g_assert_cmpfloat (lrg_sequence_get_length (lrg_cutscene_get_sequence (back)), ==, 1.0f);
+
+	/* One that was set stays: it did not come from the path */
+	g_object_set (scene, "sequence-path", "three.rseq", NULL);
+	g_assert_nonnull (lrg_cutscene_get_sequence (scene));
+
+	/* One that only is in memory cannot be written, which is told */
+	g_test_expect_message (NULL, G_LOG_LEVEL_MESSAGE, "*'after' has no sequence-path*");
+	text = lrg_cutscene_to_data (after, NULL);
+	g_test_assert_expected_messages ();
+	g_assert_nonnull (text);
+	remove_saves (dir);
+}
+
 /* ==========================================================================
  * With a window: a car, falling bodies, a player
  * ========================================================================== */
@@ -3504,5 +3628,7 @@ main (int   argc,
 	g_test_add_func ("/cutscene/listener", test_listener);
 	g_test_add_func ("/cutscene/save-keeps", test_save_keeps);
 	g_test_add_func ("/cutscene/gpu", test_gpu);
+	g_test_add_func ("/cutscene/file-mistakes", test_file_mistakes);
+	g_test_add_func ("/cutscene/sequence-path", test_sequence_path);
 	return g_test_run ();
 }

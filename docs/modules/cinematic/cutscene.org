@@ -118,6 +118,10 @@ A sequence whose play mode is =loop= or =ping-pong= goes on until it is skipped 
 | =visitor-role= | | role given to whoever entered, such as =player= |
 | =played= | no | keep it in save games |
 
+A mistake costs that one setting, which keeps its default, and is told with a warning that names the file and the key: a key that does not exist, a word that is none of the choices, a number that is none. =yes=, =no=, =on=, =off=, =true= and =false= are all fine; =hold= may also be a list, =[ai, physics]=. A =version= that is no number or a newer one is an error.
+
+A relative =sequence_path= starts at the directory of the file. Setting =sequence-path= to another file loads that one instead. A cutscene that was made in memory needs one (and its sequence saved there) before it is written: the =.rcutscene= names the sequence and does not contain it, and says so with a message.
+
 ** Functions
 :PROPERTIES:
 :CUSTOM_ID: cutscene-api

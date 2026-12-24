@@ -93,6 +93,9 @@ LrgCutsceneChoice * _lrg_cutscene_get_choice (LrgCutscene *self,
 gboolean _lrg_cutscene_has_target (LrgCutscene *self,
                                    const gchar *target);
 
+/* The file it was loaded from, or NULL */
+const gchar * _lrg_cutscene_get_path (LrgCutscene *self);
+
 /* @path relative to the cutscene's directory; g_free() */
 gchar * _lrg_cutscene_resolve_path (LrgCutscene *self,
                                     const gchar *path);
