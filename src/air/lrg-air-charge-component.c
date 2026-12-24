@@ -25,6 +25,7 @@
 #include "../world3d/components/lrg-rigid-body-component.h"
 
 #define CELL (0.25f)       /* m, of its own grid */
+#define WIDE (32.0f)       /* m: from here on of twice that, or it takes seconds */
 #define LIFT (0.1f)        /* m a charge on the ground is held over it, to see */
 
 struct _LrgAirChargeComponent
@@ -101,7 +102,7 @@ look_around (LrgAirChargeComponent *self,
 		min[2] = at[2] - reach;
 		size[0] = size[2] = 2.0f * reach;
 		size[1] = MIN (reach, 3.0f) + 0.5f * reach;
-		self->share = _lrg_air_share_join (world, min, size, CELL, TRUE);
+		self->share = _lrg_air_share_join (world, min, size, reach > WIDE ? 2.0f * CELL : CELL, TRUE);
 	}
 	/* also in the same moment: its own shape has just gone */
 	_lrg_air_share_sync (self->share, TRUE);
@@ -117,7 +118,8 @@ doomed_clear (gpointer data)
 static void
 doom_panes (LrgAirChargeComponent *self,
             LrgWorld3D            *world,
-            const gfloat          *at)
+            const gfloat          *at,
+            gdouble                tnt)
 {
 	g_autoptr(GPtrArray) panes = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_PANE_COMPONENT);
 	guint64              luck = lrg_dsp_rng_seed ((guint64) (self->when * 48000.0) + 1u);
@@ -140,6 +142,7 @@ doom_panes (LrgAirChargeComponent *self,
 		gfloat               across = 0.0f;
 		gdouble              area;
 		gdouble              weaker;
+		LrgBlastWave         open;
 		Doomed               doomed;
 
 		if (!lrg_component_get_enabled (LRG_COMPONENT (pane))
@@ -150,6 +153,11 @@ doom_panes (LrgAirChargeComponent *self,
 			way[k] = middle[k] - at[k];
 			across += way[k] * normal[k];
 		}
+		/* most of a town is far off: what holds in the open holds here */
+		far = sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+		(void) lrg_blast_wave_init (&open, tnt, MAX (far - 0.25f, 0.01f), self->on_ground ? LRG_BLAST_BURST_GROUND : LRG_BLAST_BURST_AIR);
+		if (throw >= lrg_blast_get_window_probability (open.peak * weaker, area))
+			continue;
 		/* on the side the wave comes from: it is a wall itself until it goes */
 		for (k = 0; k < 3; k++)
 			front[k] = middle[k] - normal[k] * (across > 0.0f ? 0.2f : -0.2f);
@@ -160,7 +168,6 @@ doom_panes (LrgAirChargeComponent *self,
 		/* the measured chance is that of ordinary glass */
 		if (throw >= lrg_blast_get_window_probability (wave->peak * weaker, area))
 			continue;
-		far = sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
 		doomed.pane = g_object_ref (pane);
 		doomed.when = wave->arrival;
 		doomed.pressure = across > 0.0f ? wave->reflected : -wave->reflected;
@@ -295,7 +302,7 @@ explode (LrgAirChargeComponent *self,
 	for (i = 0; i < sounds->len; i++)
 		lrg_air_sound_bus_emit (bus, g_ptr_array_index (sounds, i));
 	show_flash (self, world, at, tnt);
-	doom_panes (self, world, at);
+	doom_panes (self, world, at, tnt);
 	stir (self, world, at, tnt);
 	g_signal_emit (self, signals[SIGNAL_EXPLODED], 0, tnt, self->when);
 }
@@ -309,9 +316,16 @@ lrg_air_charge_component_fixed_update (LrgComponent *component,
 	LrgWorld3D            *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
 	gdouble                time;
 	guint                  i;
+	g_autoptr(LrgAirChargeComponent) keep = NULL;
+	g_autoptr(LrgEntity3D)           keep_entity = NULL;
+	g_autoptr(LrgWorld3D)            keep_world = NULL;
 
 	if (world == NULL)
 		return;
+	/* whoever hears of it, or of a pane, may take all of them away */
+	keep = g_object_ref (self);
+	keep_entity = g_object_ref (entity);
+	keep_world = g_object_ref (world);
 	time = lrg_world3d_get_fixed_time (world);
 	if (!self->started)
 	{
@@ -334,11 +348,8 @@ lrg_air_charge_component_fixed_update (LrgComponent *component,
 	}
 	if (self->armed && self->when < time + step)
 	{
-		g_autoptr(LrgAirChargeComponent) keep = g_object_ref (self);
-
-		/* whoever hears of it may take the entity away */
 		explode (self, world, entity);
-		if (lrg_component_get_entity (component) == NULL || lrg_entity3d_get_world (entity) == NULL)
+		if (lrg_component_get_entity (component) != entity || lrg_entity3d_get_world (entity) != world)
 			return;
 	}
 	if (self->flash != NULL && time >= self->flash_until)
@@ -353,6 +364,9 @@ lrg_air_charge_component_fixed_update (LrgComponent *component,
 		g_array_remove_index_fast (self->panes, i - 1u);
 		_lrg_air_pane_component_shatter (doomed.pane, doomed.pressure, doomed.velocity);
 		g_object_unref (doomed.pane);
+		if (lrg_component_get_entity (component) != entity || lrg_entity3d_get_world (entity) != world || self->panes == NULL)
+			return;
+		i = MIN (i, self->panes->len + 1u);
 	}
 	if (self->field != NULL &&
 	    !lrg_blast_field_advance (self->field, lrg_world3d_ensure_physics (world),
@@ -504,7 +518,8 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 * LrgAirChargeComponent:walls:
 	 *
 	 * How far around it walls count, in m; 0 for open ground.  Beyond, the
-	 * wave goes on as in the open.
+	 * wave goes on as in the open.  Above 32 m they are seen in cells of
+	 * 50 cm instead of 25.
 	 *
 	 * Since: 0.34
 	 */

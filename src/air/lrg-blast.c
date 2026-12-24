@@ -18,6 +18,7 @@
 #include "lrg-blast.h"
 #include "lrg-air-synth-private.h"
 #include "../destruction/lrg-destruction-material.h"
+#include "../core/lrg-worker-team-private.h"
 
 /* 1 kg in the air is worth 1 / 1.8 kg on the ground (the usual factor: some
  * of the 2 of a perfect mirror goes into the ground) */
@@ -186,6 +187,18 @@ find_suction (gdouble  z,
 		*out_impulse = 0.5 * 434.0 * pow (z, -0.842);
 }
 
+/* only the peak, in Pa: fifty times as fast */
+static gdouble
+peak_at (gdouble       mass,
+         gdouble       distance,
+         LrgBlastBurst burst)
+{
+	gboolean ignored = TRUE;
+
+	return evaluate (peak_fit, G_N_ELEMENTS (peak_fit), distance / cbrt (burst == LRG_BLAST_BURST_AIR ? mass / GROUND_FACTOR : mass),
+	                 &ignored) * 1e3;
+}
+
 gboolean
 lrg_blast_wave_init (LrgBlastWave  *self,
                      gdouble        mass,
@@ -199,7 +212,7 @@ lrg_blast_wave_init (LrgBlastWave  *self,
 	g_return_val_if_fail (self != NULL, FALSE);
 
 	memset (self, 0, sizeof *self);
-	g_return_val_if_fail (mass > 0.0 && distance > 0.0, FALSE);
+	g_return_val_if_fail (mass > 0.0 && distance > 0.0 && isfinite (mass) && isfinite (distance), FALSE);
 
 	w = cbrt (burst == LRG_BLAST_BURST_AIR ? mass / GROUND_FACTOR : mass);
 	z = distance / w;
@@ -406,7 +419,22 @@ typedef struct
 	gdouble       mass;
 	LrgBlastBurst burst;
 	gdouble       time;
+	/* the shortest ways to all openings, once they are asked for */
+	guint         room;
+	guint         n_ways;
+	gdouble      *way;
+	gint         *last;             /* the opening before, -1 for none */
+	/* where waves came round a corner: what stands beside each other mostly
+	 * has the same one */
+	GArray       *corners;          /* Corner */
 } Charge;
+
+typedef struct
+{
+	gfloat  at[3];
+	gdouble way;                    /* from the charge to it, m */
+	guint   edges;                  /* that wave has gone round, with this one */
+} Corner;
 
 struct _LrgBlastField
 {
@@ -415,8 +443,10 @@ struct _LrgBlastField
 	GArray         *charges;
 	guint           ignored;        /* a body */
 	GHashTable     *met;            /* what each front has met: charge and body or thing */
+	GHashTable     *numbers;        /* destructible (ref) -> its number + 1: places in the world's list change */
 	GArray         *bodies;         /* Push, still on their way */
 	GArray         *things;         /* Blow, the same */
+	LrgWorkerTeam  *team;           /* NULL until there is work for it */
 };
 
 typedef struct
@@ -434,6 +464,16 @@ typedef struct
 } Blow;
 
 G_DEFINE_FINAL_TYPE (LrgBlastField, lrg_blast_field, G_TYPE_OBJECT)
+
+static void
+clear_charge (gpointer data)
+{
+	Charge *charge = data;
+
+	g_free (charge->way);
+	g_free (charge->last);
+	g_clear_pointer (&charge->corners, g_array_unref);
+}
 
 static void
 clear_blow (gpointer data)
@@ -454,6 +494,8 @@ lrg_blast_field_finalize (GObject *object)
 	g_array_unref (self->bodies);
 	g_array_unref (self->things);
 	g_hash_table_unref (self->met);
+	g_hash_table_unref (self->numbers);
+	g_clear_pointer (&self->team, _lrg_worker_team_free);
 	G_OBJECT_CLASS (lrg_blast_field_parent_class)->finalize (object);
 }
 
@@ -466,9 +508,11 @@ lrg_blast_field_class_init (LrgBlastFieldClass *klass)
 static void
 lrg_blast_field_init (LrgBlastField *self)
 {
-	self->charges = g_array_new (FALSE, FALSE, sizeof (Charge));
+	self->charges = g_array_new (FALSE, TRUE, sizeof (Charge));
+	g_array_set_clear_func (self->charges, clear_charge);
 	self->ignored = G_MAXUINT;
 	self->met = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	self->numbers = g_hash_table_new_full (NULL, NULL, g_object_unref, NULL);
 	self->bodies = g_array_new (FALSE, FALSE, sizeof (Push));
 	self->things = g_array_new (FALSE, FALSE, sizeof (Blow));
 	g_array_set_clear_func (self->things, clear_blow);
@@ -494,7 +538,9 @@ lrg_blast_field_add_charge (LrgBlastField *self,
 	Charge charge;
 
 	g_return_if_fail (LRG_IS_BLAST_FIELD (self) && position != NULL && mass > 0.0);
+	g_return_if_fail (isfinite (position[0]) && isfinite (position[1]) && isfinite (position[2]) && isfinite (mass) && isfinite (time));
 
+	memset (&charge, 0, sizeof charge);
 	memcpy (charge.at, position, sizeof charge.at);
 	charge.mass = mass;
 	charge.burst = burst;
@@ -550,27 +596,110 @@ weaker_wave (const Charge *charge,
 	if (peak < along.peak)
 	{
 		do
-		{
 			hi *= 2.0;
-			(void) lrg_blast_wave_init (out, charge->mass, hi, charge->burst);
-		}
-		while (out->peak > peak && hi < lo * 1e6);
+		while (peak_at (charge->mass, hi, charge->burst) > peak && hi < lo * 1e6);
 		for (i = 0; i < 40; i++)
 		{
 			gdouble mid = 0.5 * (lo + hi);
 
-			(void) lrg_blast_wave_init (out, charge->mass, mid, charge->burst);
-			if (out->peak > peak)
+			if (peak_at (charge->mass, mid, charge->burst) > peak)
 				lo = mid;
 			else
 				hi = mid;
 		}
+		(void) lrg_blast_wave_init (out, charge->mass, 0.5 * (lo + hi), charge->burst);
 	}
 	valid = out->valid && along.valid;
 	out->distance = way;
 	out->scaled = along.scaled;
 	out->arrival = along.arrival;
 	out->valid = valid;
+}
+
+static gint
+nearer (gconstpointer a,
+        gconstpointer b,
+        gpointer      user_data)
+{
+	const gdouble *way = user_data;
+	gdouble        x = way[GPOINTER_TO_UINT (a)];
+	gdouble        y = way[GPOINTER_TO_UINT (b)];
+
+	return x < y ? -1 : x > y ? 1 : GPOINTER_TO_UINT (a) < GPOINTER_TO_UINT (b) ? -1 : a != b;
+}
+
+/* The shortest ways from the charge to all openings.  Every place asks for
+ * them, and the openings of a town are hundreds. */
+static void
+find_ways (LrgBlastField *self,
+           Charge        *charge)
+{
+	const guint            n = lrg_air_snapshot_get_n_openings (self->snapshot);
+	g_autoptr(GHashTable)  of_room = NULL;      /* room -> openings of it */
+	g_autoptr(GTree)       open = NULL;
+	guint                  i;
+
+	if (charge->way != NULL)
+		return;
+	charge->room = lrg_air_snapshot_get_room_at (self->snapshot, charge->at);
+	charge->n_ways = n;
+	charge->way = g_new (gdouble, n + 1u);
+	charge->last = g_new (gint, n + 1u);
+	of_room = g_hash_table_new_full (NULL, NULL, NULL, (GDestroyNotify) g_array_unref);
+	open = g_tree_new_with_data (nearer, charge->way);
+	for (i = 0; i < n; i++)
+	{
+		const LrgAirOpening *o = lrg_air_snapshot_get_opening (self->snapshot, i);
+		guint                side;
+
+		charge->last[i] = -1;
+		charge->way[i] = o->room_a == charge->room || o->room_b == charge->room ? apart (charge->at, o->center) : G_MAXDOUBLE;
+		for (side = 0; side < 2; side++)
+		{
+			gpointer key = GUINT_TO_POINTER (side == 0 ? o->room_a : o->room_b);
+			GArray  *list = g_hash_table_lookup (of_room, key);
+
+			if (list == NULL)
+			{
+				list = g_array_new (FALSE, FALSE, sizeof (guint));
+				g_hash_table_insert (of_room, key, list);
+			}
+			g_array_append_val (list, i);
+		}
+		if (charge->way[i] < G_MAXDOUBLE)
+			g_tree_insert (open, GUINT_TO_POINTER (i), GUINT_TO_POINTER (1));
+	}
+	for (;;)
+	{
+		GTreeNode           *node = g_tree_node_first (open);
+		const LrgAirOpening *o;
+		guint                at;
+		guint                side;
+
+		if (node == NULL)
+			break;
+		at = GPOINTER_TO_UINT (g_tree_node_key (node));
+		(void) g_tree_remove (open, GUINT_TO_POINTER (at));
+		o = lrg_air_snapshot_get_opening (self->snapshot, at);
+		for (side = 0; side < 2; side++)
+		{
+			const GArray *list = g_hash_table_lookup (of_room, GUINT_TO_POINTER (side == 0 ? o->room_a : o->room_b));
+
+			for (i = 0; i < list->len; i++)
+			{
+				const guint          k = g_array_index (list, guint, i);
+				const LrgAirOpening *next = lrg_air_snapshot_get_opening (self->snapshot, k);
+				const gdouble        longer = charge->way[at] + apart (o->center, next->center);
+
+				if (longer >= charge->way[k])
+					continue;
+				(void) g_tree_remove (open, GUINT_TO_POINTER (k));
+				charge->way[k] = longer;
+				charge->last[k] = (gint) at;
+				g_tree_insert (open, GUINT_TO_POINTER (k), GUINT_TO_POINTER (1));
+			}
+		}
+	}
 }
 
 /* The shortest way through openings.  A wave that comes through one goes on
@@ -582,12 +711,7 @@ through_openings (LrgBlastField *self,
                   LrgBlastWave  *out,
                   gfloat        *out_from)
 {
-	guint               from = lrg_air_snapshot_get_room_at (self->snapshot, charge->at);
-	guint               to = lrg_air_snapshot_get_room_at (self->snapshot, point);
-	guint               n = lrg_air_snapshot_get_n_openings (self->snapshot);
-	g_autofree gdouble *way = NULL;
-	g_autofree gint    *last = NULL;
-	g_autofree gboolean *done = NULL;
+	const guint         to = lrg_air_snapshot_get_room_at (self->snapshot, point);
 	gint                best = -1;
 	gdouble             best_way = G_MAXDOUBLE;
 	gdouble             peak = 0.0;
@@ -595,55 +719,29 @@ through_openings (LrgBlastField *self,
 	LrgBlastWave        wave;
 	guint               i;
 
-	if (from == 0 || to == 0 || from == to || n == 0)
+	if (to == 0)
 		return FALSE;
-	way = g_new (gdouble, n);
-	last = g_new (gint, n);
-	done = g_new0 (gboolean, n);
-	for (i = 0; i < n; i++)
+	if (charge->room == 0 || charge->room == to)
+		return FALSE;
+	for (i = 0; i < charge->n_ways; i++)
 	{
 		const LrgAirOpening *o = lrg_air_snapshot_get_opening (self->snapshot, i);
+		gdouble              way;
 
-		last[i] = -1;
-		way[i] = o->room_a == from || o->room_b == from ? apart (charge->at, o->center) : G_MAXDOUBLE;
-	}
-	for (;;)
-	{
-		const LrgAirOpening *o;
-		gint                 at = -1;
-
-		for (i = 0; i < n; i++)
-			if (!done[i] && way[i] < best_way && (at < 0 || way[i] < way[at]))
-				at = (gint) i;
-		if (at < 0)
-			break;
-		done[at] = TRUE;
-		o = lrg_air_snapshot_get_opening (self->snapshot, (guint) at);
-		if ((o->room_a == to || o->room_b == to) && way[at] + apart (o->center, point) < best_way)
+		if ((o->room_a != to && o->room_b != to) || charge->way[i] >= best_way)
+			continue;
+		way = charge->way[i] + apart (o->center, point);
+		if (way < best_way)
 		{
-			best = at;
-			best_way = way[at] + apart (o->center, point);
-		}
-		for (i = 0; i < n; i++)
-		{
-			const LrgAirOpening *next = lrg_air_snapshot_get_opening (self->snapshot, i);
-			gdouble              longer;
-
-			if (done[i] || (next->room_a != o->room_a && next->room_a != o->room_b && next->room_b != o->room_a && next->room_b != o->room_b))
-				continue;
-			longer = way[at] + apart (o->center, next->center);
-			if (longer < way[i])
-			{
-				way[i] = longer;
-				last[i] = at;
-			}
+			best = (gint) i;
+			best_way = way;
 		}
 	}
 	if (best < 0)
 		return FALSE;
 
 	path = g_array_new (FALSE, FALSE, sizeof (gint));
-	for (; best >= 0; best = last[best])
+	for (; best >= 0; best = charge->last[best])
 		g_array_prepend_val (path, best);
 	for (i = 0; i < path->len; i++)
 	{
@@ -743,6 +841,8 @@ detour_wave (const Charge *charge,
 }
 
 #define SPOTS (96)
+/* corners remembered for a charge */
+#define MAX_CORNERS (64)
 
 /* places all round that see @from, near and far */
 static guint
@@ -777,44 +877,148 @@ spots_around (LrgBlastField *self,
 	return n;
 }
 
+typedef struct
+{
+	gfloat  way;
+	guint16 a;
+	guint16 b;
+} Pair;
+
+static gint
+shorter (gconstpointer a,
+         gconstpointer b)
+{
+	const Pair *x = a;
+	const Pair *y = b;
+
+	if (x->way != y->way)
+		return x->way < y->way ? -1 : 1;
+	return x->b != y->b ? (gint) x->b - y->b : (gint) x->a - y->a;
+}
+
+/* a search of the first pair that sees each other, by several threads */
+typedef struct
+{
+	LrgBlastField *self;
+	const Pair    *pairs;
+	gfloat       (*a)[3];
+	gfloat       (*b)[3];
+	gint           best;
+} Hunt;
+
+static void
+hunt (guint    first,
+      guint    last,
+      guint    worker,
+      gpointer user_data)
+{
+	Hunt *it = user_data;
+	guint i;
+
+	for (i = first; i < last; i++)
+	{
+		gint best = g_atomic_int_get (&it->best);
+
+		if ((gint) i >= best)
+			return;
+		if (!in_sight (it->self, it->a[it->pairs[i].a], it->b[it->pairs[i].b]))
+			continue;
+		while ((gint) i < best && !g_atomic_int_compare_and_exchange (&it->best, best, (gint) i))
+			best = g_atomic_int_get (&it->best);
+		return;
+	}
+}
+
+/* How far to look for a way round two corners. */
+typedef enum
+{
+	LOOK_KNOWN,          /* over corners that are known */
+	LOOK_ALL,            /* everywhere: some 10 ms */
+	LOOK_TOGETHER        /* the same by all threads; for the thread that has them */
+} Look;
+
 /* Round two: the best of ways over a place that sees the charge and one that
  * sees the point, which see each other. */
 static gboolean
 round_two_corners (LrgBlastField *self,
                    const Charge  *charge,
                    const gfloat  *point,
+                   Look           look,
                    LrgBlastWave  *out,
                    gfloat        *out_from)
 {
-	gfloat   near_charge[SPOTS][3];
-	gfloat   near_point[SPOTS][3];
-	gdouble  straight = apart (charge->at, point);
-	gdouble  best = 3.0 * straight + 10.0;
-	gboolean found = FALSE;
-	guint    n = spots_around (self, charge->at, MIN (straight + 10.0, 60.0), near_charge);
-	guint    m = spots_around (self, point, MIN (straight + 10.0, 60.0), near_point);
-	guint    i;
-	guint    k;
+	gfloat            near_charge[SPOTS][3];
+	gfloat            near_point[SPOTS][3];
+	gdouble           first[SPOTS];
+	const gdouble     straight = apart (charge->at, point);
+	const gdouble     longest = 3.0 * straight + 10.0;
+	g_autofree Pair  *pairs = g_new (Pair, SPOTS * SPOTS);
+	guint             m = spots_around (self, point, MIN (straight + 10.0, 60.0), near_point);
+	guint             turn;
 
-	for (k = 0; k < m; k++)
+	/* First over corners the wave is known to come round: they lie right at
+	 * their edges and are few.  Then over spots all round the charge, of which
+	 * thousands of pairs do not see each other. */
+	for (turn = 0; turn < (look == LOOK_KNOWN ? 1u : 2u); turn++)
 	{
-		gdouble last = apart (near_point[k], point);
+		guint n = 0;
+		guint n_pairs = 0;
+		guint i;
+		guint k;
 
-		for (i = 0; i < n; i++)
+		if (turn == 0)
+			for (i = 0; charge->corners != NULL && i < charge->corners->len && n < SPOTS; i++)
+			{
+				const Corner *corner = &g_array_index (charge->corners, Corner, i);
+
+				if (corner->edges != 1)
+					continue;
+				memcpy (near_charge[n], corner->at, sizeof corner->at);
+				first[n++] = corner->way;
+			}
+		else
 		{
-			gdouble way = apart (charge->at, near_charge[i]) + apart (near_charge[i], near_point[k]) + last;
+			n = spots_around (self, charge->at, MIN (straight + 10.0, 60.0), near_charge);
+			for (i = 0; i < n; i++)
+				first[i] = apart (charge->at, near_charge[i]);
+		}
+		for (k = 0; k < m; k++)
+		{
+			const gdouble last = apart (near_point[k], point);
 
-			if (way >= best || !in_sight (self, near_charge[i], near_point[k]))
+			for (i = 0; i < n; i++)
+			{
+				const gdouble way = first[i] + apart (near_charge[i], near_point[k]) + last;
+
+				if (way >= longest)
+					continue;
+				pairs[n_pairs].way = (gfloat) way;
+				pairs[n_pairs].a = (guint16) i;
+				pairs[n_pairs++].b = (guint16) k;
+			}
+		}
+		/* the shortest that is free is the best */
+		qsort (pairs, n_pairs, sizeof pairs[0], shorter);
+		{
+			Hunt all;
+
+			all.self = self;
+			all.pairs = pairs;
+			all.a = near_charge;
+			all.b = near_point;
+			all.best = G_MAXINT;
+			if (look == LOOK_TOGETHER && self->team != NULL && n_pairs > 0)
+				_lrg_worker_team_run (self->team, n_pairs, 32, hunt, &all);
+			else
+				hunt (0, n_pairs, 0, &all);
+			if (all.best == G_MAXINT)
 				continue;
-			best = way;
-			found = TRUE;
-			memcpy (out_from, near_point[k], sizeof near_point[k]);
+			memcpy (out_from, near_point[pairs[all.best].b], sizeof near_point[0]);
+			detour_wave (charge, straight, pairs[all.best].way, 2, out);
+			return TRUE;
 		}
 	}
-	if (!found)
-		return FALSE;
-	detour_wave (charge, straight, best, 2, out);
-	return TRUE;
+	return FALSE;
 }
 
 typedef struct
@@ -834,11 +1038,13 @@ most_ahead (gconstpointer a,
 }
 
 /* Round one corner: the place that sees both with the shortest way, and
- * Kurze and Anderson's loss for the detour. */
-static gboolean
+ * Kurze and Anderson's loss for the detour.  Returns how many corners it took,
+ * 0 for no way. */
+static guint
 round_corner (LrgBlastField *self,
               const Charge  *charge,
               const gfloat  *point,
+              Look           look,
               LrgBlastWave  *out,
               gfloat        *out_from)
 {
@@ -867,6 +1073,21 @@ round_corner (LrgBlastField *self,
 			rays[i].ahead += rays[i].d[k] * (charge->at[k] - point[k]);
 	}
 	qsort (rays, G_N_ELEMENTS (rays), sizeof rays[0], most_ahead);
+	/* A corner a neighbour was reached by keeps all rays short from the
+	 * start.  The rays still look for a better one. */
+	for (i = 0; charge->corners != NULL && i < charge->corners->len; i++)
+	{
+		const Corner *corner = &g_array_index (charge->corners, Corner, i);
+		const gdouble near = apart (corner->at, point);
+
+		if (corner->edges != 1 || corner->way + near >= best || near < 1e-3 || !in_sight (self, point, corner->at))
+			continue;
+		best = corner->way + near;
+		found = TRUE;
+		memcpy (out_from, corner->at, sizeof corner->at);
+		for (k = 0; k < 3; k++)
+			ahead[k] = (gfloat) ((corner->at[k] - point[k]) / near);
+	}
 	for (i = 0; i < G_N_ELEMENTS (rays); i++)
 	{
 		gdouble way = look_along (self, charge, point, rays[i].d, best, out_from);
@@ -879,7 +1100,24 @@ round_corner (LrgBlastField *self,
 		}
 	}
 	if (!found)
-		return round_two_corners (self, charge, point, out, out_from);
+	{
+		best = 3.0 * straight + 10.0;
+		for (i = 0; charge->corners != NULL && i < charge->corners->len; i++)
+		{
+			const Corner *corner = &g_array_index (charge->corners, Corner, i);
+			const gdouble way = corner->way + apart (corner->at, point);
+
+			if (corner->edges != 2 || way >= best || !in_sight (self, point, corner->at))
+				continue;
+			best = way;
+			found = TRUE;
+			memcpy (out_from, corner->at, sizeof corner->at);
+		}
+		if (!found)
+			return round_two_corners (self, charge, point, look, out, out_from) ? 2 : 0;
+		detour_wave (charge, straight, best, 2, out);
+		return 2;
+	}
 	/* closer around the best */
 	for (wide = 0.2; wide > 0.02; wide *= 0.5)
 		for (i = 0; i < 8; i++)
@@ -902,7 +1140,7 @@ round_corner (LrgBlastField *self,
 			}
 		}
 	detour_wave (charge, straight, best, 1, out);
-	return TRUE;
+	return 1;
 }
 
 static gint
@@ -915,21 +1153,160 @@ first_first (gconstpointer a,
 	return x->arrival < y->arrival ? -1 : x->arrival > y->arrival;
 }
 
-/* the first wave of a charge at a point; @from says where it comes from */
-static gboolean
-first_wave (LrgBlastField *self,
-            const Charge  *charge,
-            const gfloat  *point,
-            LrgBlastWave  *out,
-            gfloat        *out_from)
+/* A place a wave is asked for, and the answer. */
+typedef struct
 {
+	guint        charge;
+	gfloat       point[3];
+	LrgBlastWave wave;
+	gfloat       from[3];           /* where it comes from */
+	gboolean     found;
+	gboolean     open;              /* not found, but not looked for everywhere */
+	guint        cornered;          /* @from is the so manieth corner on the way */
+} Place;
+
+/* The first wave of a charge at a point.  Changes nothing: several threads may
+ * look at once, after prepare(). */
+static gboolean
+look_for_wave (LrgBlastField *self,
+               const Charge  *charge,
+               const gfloat  *point,
+               Look           look,
+               LrgBlastWave  *out,
+               gfloat        *out_from,
+               guint         *out_cornered)
+{
+	*out_cornered = 0;
 	memcpy (out_from, charge->at, sizeof charge->at);
 	if (in_sight (self, charge->at, point))
 	{
 		(void) lrg_blast_wave_init (out, charge->mass, MAX (apart (charge->at, point), 1e-2), charge->burst);
 		return TRUE;
 	}
-	return through_openings (self, charge, point, out, out_from) || round_corner (self, charge, point, out, out_from);
+	if (through_openings (self, charge, point, out, out_from))
+		return TRUE;
+	*out_cornered = round_corner (self, charge, point, look, out, out_from);
+	return *out_cornered > 0;
+}
+
+/* what all places need, once */
+static void
+prepare (LrgBlastField *self,
+         Charge        *charge)
+{
+	if (self->snapshot != NULL)
+		find_ways (self, charge);
+}
+
+/* @from, by which @wave got to @point round @edges corners */
+static void
+remember_corner (Charge             *charge,
+                 const LrgBlastWave *wave,
+                 const gfloat       *from,
+                 const gfloat       *point,
+                 guint               edges)
+{
+	Corner corner;
+	guint  i;
+
+	if (charge->corners == NULL)
+		charge->corners = g_array_new (FALSE, FALSE, sizeof (Corner));
+	if (edges == 0 || charge->corners->len >= MAX_CORNERS)
+		return;
+	for (i = 0; i < charge->corners->len; i++)
+	{
+		const Corner *known = &g_array_index (charge->corners, Corner, i);
+
+		if (known->edges == edges && apart (known->at, from) < 0.25)
+			return;
+	}
+	memcpy (corner.at, from, sizeof corner.at);
+	corner.way = wave->distance - apart (from, point);
+	corner.edges = edges;
+	g_array_append_val (charge->corners, corner);
+}
+
+static gboolean
+first_wave (LrgBlastField *self,
+            Charge        *charge,
+            const gfloat  *point,
+            LrgBlastWave  *out,
+            gfloat        *out_from)
+{
+	guint    cornered;
+	gboolean found;
+
+	prepare (self, charge);
+	found = look_for_wave (self, charge, point, LOOK_ALL, out, out_from, &cornered);
+	remember_corner (charge, out, out_from, point, cornered);
+	return found;
+}
+
+static void
+look_for_waves (guint    first,
+                guint    last,
+                guint    worker,
+                gpointer user_data)
+{
+	LrgBlastField *self = ((gpointer *) user_data)[0];
+	GArray        *places = ((gpointer *) user_data)[1];
+	const Look     look = GPOINTER_TO_UINT (((gpointer *) user_data)[2]);
+	guint          i;
+
+	for (i = first; i < last; i++)
+	{
+		Place *place = &g_array_index (places, Place, i);
+
+		place->found = look_for_wave (self, &g_array_index (self->charges, Charge, place->charge), place->point, look,
+		                              &place->wave, place->from, &place->cornered);
+		/* it may still be there, for one who looks everywhere */
+		place->open = !place->found && look == LOOK_KNOWN;
+	}
+}
+
+/* Many places at once, by several threads when it is worth waking them: one
+ * behind houses takes half a millisecond, one behind two of them ten.  With
+ * @live only one of those is looked for everywhere, and the others are left
+ * open: mostly the corner that is found then is theirs too. */
+static void
+find_waves (LrgBlastField *self,
+            GArray        *places,
+            gboolean       live)
+{
+	gpointer data[3] = { self, places, GUINT_TO_POINTER (live ? LOOK_KNOWN : LOOK_ALL) };
+	guint    i;
+
+	for (i = 0; i < self->charges->len; i++)
+		prepare (self, &g_array_index (self->charges, Charge, i));
+	if (self->snapshot == NULL || places->len < 3)
+		look_for_waves (0, places->len, 0, data);
+	else
+	{
+		if (self->team == NULL)
+			self->team = _lrg_worker_team_new (MIN (g_get_num_processors (), 8u));
+		_lrg_worker_team_run (self->team, places->len, 1, look_for_waves, data);
+	}
+	/* in the order of the places, whoever was first */
+	for (i = 0; i < places->len; i++)
+	{
+		const Place *place = &g_array_index (places, Place, i);
+
+		remember_corner (&g_array_index (self->charges, Charge, place->charge), &place->wave, place->from, place->point, place->cornered);
+	}
+	for (i = 0; live && i < places->len; i++)
+	{
+		Place  *place = &g_array_index (places, Place, i);
+		Charge *charge = &g_array_index (self->charges, Charge, place->charge);
+
+		if (!place->open)
+			continue;
+		if (self->team == NULL)
+			self->team = _lrg_worker_team_new (MIN (g_get_num_processors (), 8u));
+		place->open = FALSE;
+		place->found = look_for_wave (self, charge, place->point, LOOK_TOGETHER, &place->wave, place->from, &place->cornered);
+		remember_corner (charge, &place->wave, place->from, place->point, place->cornered);
+		break;
+	}
 }
 
 /* one bounce off each wall the charge sees along the axes and the diagonals */
@@ -1027,7 +1404,7 @@ lrg_blast_field_get_waves (LrgBlastField *self,
 	waves = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_blast_wave_free);
 	for (i = 0; i < self->charges->len; i++)
 	{
-		const Charge *charge = &g_array_index (self->charges, Charge, i);
+		Charge       *charge = &g_array_index (self->charges, Charge, i);
 		LrgBlastWave  wave;
 		gfloat        from[3];
 
@@ -1151,61 +1528,91 @@ face_of (const Charge  *charge,
 	return away;
 }
 
-/* what the wave of a charge does to a body; FALSE for next to nothing */
+/* a body or a thing to be met by the wave of a charge */
+typedef struct
+{
+	guint                   body;
+	guint                   number;         /* for met_key() */
+	gdouble                 low[3];
+	gdouble                 high[3];
+	LrgDestructible        *thing;          /* or NULL; not owned */
+	LrgDestructionMaterial *material;
+	gboolean                glass;
+	gdouble                 luck;
+	guint64                 rng;
+} Target;
+
+/* Whether a body feels the wave at all; if so, the face to look for it at. */
 static gboolean
-push_of (LrgBlastField    *self,
-         const Charge     *charge,
-         LrgDynamicsWorld *world,
-         guint             id,
-         gfloat           *out_push,
-         gdouble          *out_time)
+feels (LrgBlastField    *self,
+       const Charge     *charge,
+       LrgDynamicsWorld *world,
+       guint             id,
+       Target           *out,
+       gfloat           *out_face)
 {
 	LrgDynamicsBodyKind kind;
 	LrgBlastWave        wave;
 	gfloat              low[3];
 	gfloat              high[3];
-	gfloat              face[3];
-	gfloat              from[3];
-	gfloat              middle[3];
-	gdouble             lower[3];
-	gdouble             upper[3];
 	gdouble             size[3];
-	gdouble             d[3];
-	gdouble             length;
 	gdouble             most;
-	gdouble             area;
-	gdouble             impulse;
 	guint               k;
 
 	if (id == self->ignored || !lrg_dynamics_world_get_body_kind (world, id, &kind, NULL) || kind != LRG_DYNAMICS_BODY_DYNAMIC ||
 	    !lrg_dynamics_world_get_body_aabb (world, id, low, high, NULL))
 		return FALSE;
+	memset (out, 0, sizeof *out);
+	out->body = id;
 	for (k = 0; k < 3; k++)
 	{
-		lower[k] = low[k];
-		upper[k] = high[k];
-		middle[k] = 0.5f * (low[k] + high[k]);
+		if (!isfinite (low[k]) || !isfinite (high[k]))
+			return FALSE;
+		out->low[k] = low[k];
+		out->high[k] = high[k];
 		size[k] = MAX (high[k] - low[k], 1e-4f);
 	}
 	/* most of it are far off: not even 5 cm/s in the open */
-	(void) face_of (charge, lower, upper, face);
+	(void) face_of (charge, out->low, out->high, out_face);
 	most = MAX (MAX (size[0] * size[1], size[1] * size[2]), size[0] * size[2]) * sqrt (3.0);
-	(void) lrg_blast_wave_init (&wave, charge->mass, MAX (apart (face, charge->at), 1e-2), charge->burst);
-	if (wave.reflected_impulse * most < 0.05 * lrg_dynamics_world_get_mass (world, id))
+	(void) lrg_blast_wave_init (&wave, charge->mass, MAX (apart (out_face, charge->at), 1e-2), charge->burst);
+	return wave.reflected_impulse * most >= 0.05 * lrg_dynamics_world_get_mass (world, id);
+}
+
+/* what the wave found there does to a body; FALSE for nothing */
+static gboolean
+push_of (const Charge *charge,
+         const Target *target,
+         const Place  *place,
+         gfloat       *out_push,
+         gdouble      *out_time)
+{
+	gdouble size[3];
+	gdouble d[3];
+	gdouble length = 0.0;
+	gdouble area;
+	gdouble impulse;
+	guint   k;
+
+	if (!place->found)
 		return FALSE;
-	if (!first_wave (self, charge, face, &wave, from))
-		return FALSE;
-	length = MAX (apart (middle, from), 1e-3);
 	for (k = 0; k < 3; k++)
-		d[k] = (middle[k] - from[k]) / length;
+	{
+		size[k] = MAX (target->high[k] - target->low[k], 1e-4);
+		d[k] = 0.5 * (target->low[k] + target->high[k]) - place->from[k];
+		length += d[k] * d[k];
+	}
+	length = MAX (sqrt (length), 1e-3);
+	for (k = 0; k < 3; k++)
+		d[k] /= length;
 	/* the area it shows, as a square */
 	area = fabs (d[0]) * size[1] * size[2] + fabs (d[1]) * size[0] * size[2] + fabs (d[2]) * size[0] * size[1];
 	if (area <= 0.0)
 		return FALSE;
-	impulse = lrg_blast_wave_get_impulse_on (&wave, sqrt (area), sqrt (area), size[0] * size[1] * size[2] / area, FALSE);
+	impulse = lrg_blast_wave_get_impulse_on (&place->wave, sqrt (area), sqrt (area), size[0] * size[1] * size[2] / area, FALSE);
 	for (k = 0; k < 3; k++)
 		out_push[k] = (gfloat) (d[k] * impulse);
-	*out_time = charge->time + wave.arrival;
+	*out_time = charge->time + place->wave.arrival;
 	return TRUE;
 }
 
@@ -1214,6 +1621,8 @@ lrg_blast_field_push_bodies (LrgBlastField    *self,
                              LrgDynamicsWorld *world)
 {
 	g_autoptr(GArray) ids = NULL;
+	g_autoptr(GArray) targets = g_array_new (FALSE, FALSE, sizeof (Target));
+	g_autoptr(GArray) places = g_array_new (FALSE, TRUE, sizeof (Place));
 	guint             pushed = 0;
 	guint             i;
 	guint             c;
@@ -1223,17 +1632,33 @@ lrg_blast_field_push_bodies (LrgBlastField    *self,
 
 	ids = lrg_dynamics_world_get_body_ids (world);
 	for (i = 0; i < ids->len; i++)
-	{
-		guint    id = g_array_index (ids, guint, i);
-		gfloat   push[3] = { 0.0f, 0.0f, 0.0f };
-		gboolean any = FALSE;
-
 		for (c = 0; c < self->charges->len; c++)
 		{
-			gfloat  one[3];
-			gdouble time;
+			Target target;
+			Place  place;
 
-			if (!push_of (self, &g_array_index (self->charges, Charge, c), world, id, one, &time))
+			memset (&place, 0, sizeof place);
+			place.charge = c;
+			if (!feels (self, &g_array_index (self->charges, Charge, c), world, g_array_index (ids, guint, i), &target, place.point))
+				continue;
+			g_array_append_val (targets, target);
+			g_array_append_val (places, place);
+		}
+	find_waves (self, places, FALSE);
+	/* those of one body stand together */
+	for (i = 0; i < targets->len;)
+	{
+		const guint id = g_array_index (targets, Target, i).body;
+		gfloat      push[3] = { 0.0f, 0.0f, 0.0f };
+		gboolean    any = FALSE;
+
+		for (; i < targets->len && g_array_index (targets, Target, i).body == id; i++)
+		{
+			const Place *place = &g_array_index (places, Place, i);
+			gfloat       one[3];
+			gdouble      time;
+
+			if (!push_of (&g_array_index (self->charges, Charge, place->charge), &g_array_index (targets, Target, i), place, one, &time))
 				continue;
 			for (k = 0; k < 3; k++)
 				push[k] += one[k];
@@ -1245,45 +1670,70 @@ lrg_blast_field_push_bodies (LrgBlastField    *self,
 	return pushed;
 }
 
-/* what the wave of a charge does to a destructible; NULL for nothing */
-static LrgDamageEvent *
-blow_of (LrgBlastField   *self,
-         const Charge    *charge,
-         LrgDestructible *thing,
-         gdouble          energy_scale,
-         guint64          seed,
-         gdouble         *out_time)
+/* Whether the wave may do something to a destructible; if so, the face to look
+ * for it at. */
+static gboolean
+may_break (const Charge    *charge,
+           LrgDestructible *thing,
+           guint64          seed,
+           Target          *out,
+           gfloat          *out_face)
 {
-	guint64                 rng = lrg_dsp_rng_seed (seed);
-	gdouble                 luck = lrg_dsp_rng_unit (&rng);
-	LrgDestructionMaterial *material = lrg_destructible_get_material (thing);
-	gboolean                glass = material != NULL && g_strcmp0 (lrg_destruction_material_get_name (material), "glass") == 0;
+	LrgBlastWave wave;
+	gdouble      size[3];
+	gdouble      area;
+	guint        k;
+
+	memset (out, 0, sizeof *out);
+	if (lrg_destructible_get_dimension (thing) != LRG_DESTRUCTION_DIMENSION_3D ||
+	    lrg_destructible_get_state (thing) == LRG_DESTRUCTIBLE_STATE_DESTROYED)
+		return FALSE;
+	out->thing = thing;
+	out->rng = lrg_dsp_rng_seed (seed);
+	out->luck = lrg_dsp_rng_unit (&out->rng);
+	out->material = lrg_destructible_get_material (thing);
+	out->glass = out->material != NULL && g_strcmp0 (lrg_destruction_material_get_name (out->material), "glass") == 0;
+	lrg_destructible_get_bounds (thing, out->low, out->high);
+	for (k = 0; k < 3; k++)
+	{
+		if (!isfinite (out->low[k]) || !isfinite (out->high[k]))
+			return FALSE;
+		size[k] = MAX (out->high[k] - out->low[k], 1e-4);
+	}
+	area = MAX (MAX (size[0] * size[1], size[1] * size[2]), size[0] * size[2]);
+	(void) face_of (charge, out->low, out->high, out_face);
+	/* what holds in the open holds behind a wall */
+	(void) lrg_blast_wave_init (&wave, charge->mass, MAX (apart (out_face, charge->at), 1e-2), charge->burst);
+	return !(wave.peak < 10.0 || (out->glass && out->luck >= lrg_blast_get_window_probability (wave.peak, area)));
+}
+
+/* what the wave found there does to a destructible; NULL for nothing */
+static LrgDamageEvent *
+blow_of (const Charge *charge,
+         Target       *target,
+         const Place  *place,
+         gdouble       energy_scale,
+         gdouble      *out_time)
+{
+	LrgDestructionMaterial *material = target->material;
+	const LrgBlastWave      wave = place->wave;
+	const gdouble          *low = target->low;
+	const gdouble          *high = target->high;
+	const gfloat           *from = place->from;
+	const gdouble           luck = target->luck;
+	const gboolean          glass = target->glass;
 	LrgDamageEvent         *event;
-	LrgBlastWave            wave;
-	gdouble                 low[3];
-	gdouble                 high[3];
 	gdouble                 size[3];
-	gfloat                  face[3];
-	gfloat                  from[3];
 	gdouble                 area;
 	gdouble                 energy = 0.0;
 	gdouble                 length;
 	guint                   k;
 
-	if (lrg_destructible_get_dimension (thing) != LRG_DESTRUCTION_DIMENSION_3D ||
-	    lrg_destructible_get_state (thing) == LRG_DESTRUCTIBLE_STATE_DESTROYED)
+	if (!place->found)
 		return NULL;
-	lrg_destructible_get_bounds (thing, low, high);
 	for (k = 0; k < 3; k++)
 		size[k] = MAX (high[k] - low[k], 1e-4);
 	area = MAX (MAX (size[0] * size[1], size[1] * size[2]), size[0] * size[2]);
-	(void) face_of (charge, low, high, face);
-	/* what holds in the open holds behind a wall */
-	(void) lrg_blast_wave_init (&wave, charge->mass, MAX (apart (face, charge->at), 1e-2), charge->burst);
-	if (wave.peak < 10.0 || (glass && luck >= lrg_blast_get_window_probability (wave.peak, area)))
-		return NULL;
-	if (!first_wave (self, charge, face, &wave, from))
-		return NULL;
 	if (glass)
 	{
 		if (luck >= lrg_blast_get_window_probability (wave.peak, area))
@@ -1325,7 +1775,7 @@ blow_of (LrgBlastField   *self,
 	event->radius = 0.5 * sqrt (size[0] * size[0] + size[1] * size[1] + size[2] * size[2]) + 0.01;
 	event->energy = energy;
 	event->impulse = lrg_blast_wave_get_impulse_on (&wave, MIN (sqrt (area), 0.3), MIN (sqrt (area), 0.3), 0.02, FALSE);
-	event->seed = lrg_dsp_rng_next (&rng);
+	event->seed = lrg_dsp_rng_next (&target->rng);
 	*out_time = charge->time + wave.arrival;
 	return event;
 }
@@ -1336,33 +1786,89 @@ lrg_blast_field_damage (LrgBlastField       *self,
                         gdouble              energy_scale,
                         guint64              seed)
 {
-	guint hit = 0;
-	guint i;
-	guint c;
+	g_autoptr(GArray) targets = g_array_new (FALSE, FALSE, sizeof (Target));
+	g_autoptr(GArray) places = g_array_new (FALSE, TRUE, sizeof (Place));
+	guint             hit = 0;
+	guint             i;
+	guint             c;
 
 	g_return_val_if_fail (LRG_IS_BLAST_FIELD (self) && LRG_IS_DESTRUCTION_WORLD (world), 0);
 
 	for (i = 0; i < lrg_destruction_world_get_count (world); i++)
-	{
-		gboolean any = FALSE;
-
 		for (c = 0; c < self->charges->len; c++)
 		{
+			Target target;
+			Place  place;
+
+			memset (&place, 0, sizeof place);
+			place.charge = c;
+			if (!may_break (&g_array_index (self->charges, Charge, c), lrg_destruction_world_get_nth (world, i), seed + i * 1021u + c,
+			                &target, place.point))
+				continue;
+			g_object_ref (target.thing);
+			g_array_append_val (targets, target);
+			g_array_append_val (places, place);
+		}
+	find_waves (self, places, FALSE);
+	for (i = 0; i < targets->len;)
+	{
+		LrgDestructible *thing = g_array_index (targets, Target, i).thing;
+		gboolean         any = FALSE;
+
+		for (; i < targets->len && g_array_index (targets, Target, i).thing == thing; i++)
+		{
+			const Place              *place = &g_array_index (places, Place, i);
 			gdouble                   time;
-			g_autoptr(LrgDamageEvent) event = blow_of (self, &g_array_index (self->charges, Charge, c),
-			                                           lrg_destruction_world_get_nth (world, i), energy_scale,
-			                                           seed + i * 1021u + c, &time);
+			g_autoptr(LrgDamageEvent) event = blow_of (&g_array_index (self->charges, Charge, place->charge),
+			                                           &g_array_index (targets, Target, i), place, energy_scale, &time);
 
 			if (event != NULL && lrg_destruction_world_queue_damage (world, event, NULL))
 				any = TRUE;
 		}
 		hit += any;
 	}
+	for (i = 0; i < targets->len; i++)
+		g_object_unref (g_array_index (targets, Target, i).thing);
 	return hit;
 }
 
 /* bodies and things looked at before the front is there, each call */
-#define AHEAD (6)
+#define AHEAD (8)
+/* searches for a way round corners in one call: half a millisecond each, by
+ * eight threads.  Whoever is left is looked at in the next one, and pushed that
+ * much later. */
+#define SEARCHES (16)
+
+static gint64
+met_key (guint    charge,
+         gboolean thing,
+         guint    what)
+{
+	return (gint64) (((guint64) charge << 33) | ((guint64) (thing != FALSE) << 32) | what);
+}
+
+/* Whether there is time in this call to find the wave at @point; else number
+ * @what will be met again. */
+static gboolean
+has_time (LrgBlastField *self,
+          guint          c,
+          gboolean       thing,
+          guint          what,
+          const gfloat  *point,
+          guint         *searches)
+{
+	const gint64 key = met_key (c, thing, what);
+
+	if (in_sight (self, g_array_index (self->charges, Charge, c).at, point))
+		return TRUE;
+	if (*searches > 0)
+	{
+		(*searches)--;
+		return TRUE;
+	}
+	g_hash_table_remove (self->met, &key);
+	return FALSE;
+}
 
 /* Whether to look now at what the wave of charge @c does to number @what:
  * once, at the latest when the front could be there in the open.  @spare more
@@ -1378,7 +1884,7 @@ meets (LrgBlastField *self,
        guint         *spare)
 {
 	const Charge *charge = &g_array_index (self->charges, Charge, c);
-	gint64        key = (gint64) (((guint64) c << 33) | ((guint64) (thing != FALSE) << 32) | what);
+	gint64        key = met_key (c, thing, what);
 	gint64       *kept;
 	gdouble       away = 0.0;
 	LrgBlastWave  open;
@@ -1417,8 +1923,11 @@ lrg_blast_field_advance (LrgBlastField       *self,
                          guint64              seed)
 {
 	g_autoptr(GArray) ids = NULL;
+	g_autoptr(GArray) targets = g_array_new (FALSE, FALSE, sizeof (Target));
+	g_autoptr(GArray) places = g_array_new (FALSE, TRUE, sizeof (Place));
 	gboolean          more = FALSE;
 	guint             spare = AHEAD;
+	guint             searches = SEARCHES;
 	guint             c;
 	guint             i;
 
@@ -1450,7 +1959,8 @@ lrg_blast_field_advance (LrgBlastField       *self,
 			gdouble lower[3];
 			gdouble upper[3];
 			guint   k;
-			Push    push;
+			Target  target;
+			Place   place;
 
 			if (!lrg_dynamics_world_get_body_aabb (bodies, id, low, high, NULL))
 				continue;
@@ -1461,24 +1971,72 @@ lrg_blast_field_advance (LrgBlastField       *self,
 			}
 			if (!meets (self, c, FALSE, id, lower, upper, until, &spare))
 				continue;
-			push.body = id;
-			if (push_of (self, charge, bodies, id, push.push, &push.time))
-				g_array_append_val (self->bodies, push);
+			memset (&place, 0, sizeof place);
+			place.charge = c;
+			if (!feels (self, charge, bodies, id, &target, place.point) || !has_time (self, c, FALSE, id, place.point, &searches))
+				continue;
+			target.number = id;
+			g_array_append_val (targets, target);
+			g_array_append_val (places, place);
 		}
 		for (i = 0; things != NULL && i < lrg_destruction_world_get_count (things); i++)
 		{
 			LrgDestructible *thing = lrg_destruction_world_get_nth (things, i);
 			gdouble          low[3];
 			gdouble          high[3];
-			Blow             blow;
+			guint            number = GPOINTER_TO_UINT (g_hash_table_lookup (self->numbers, thing));
+			Target           target;
+			Place            place;
 
+			if (number == 0)
+			{
+				number = g_hash_table_size (self->numbers) + 1u;
+				g_hash_table_insert (self->numbers, g_object_ref (thing), GUINT_TO_POINTER (number));
+			}
 			lrg_destructible_get_bounds (thing, low, high);
-			if (!meets (self, c, TRUE, i, low, high, until, &spare))
+			if (!meets (self, c, TRUE, number, low, high, until, &spare))
 				continue;
-			blow.event = blow_of (self, charge, thing, energy_scale, seed + i * 1021u + c, &blow.time);
+			memset (&place, 0, sizeof place);
+			place.charge = c;
+			if (!may_break (charge, thing, seed + (number - 1u) * 1021u + c, &target, place.point) ||
+			    !has_time (self, c, TRUE, number, place.point, &searches))
+				continue;
+			target.number = number;
+			g_array_append_val (targets, target);
+			g_array_append_val (places, place);
+		}
+	}
+	find_waves (self, places, TRUE);
+	for (i = 0; i < targets->len; i++)
+	{
+		Target       *target = &g_array_index (targets, Target, i);
+		const Place  *place = &g_array_index (places, Place, i);
+		const Charge *charge = &g_array_index (self->charges, Charge, place->charge);
+
+		if (place->open)
+		{
+			const gint64 key = met_key (place->charge, target->thing != NULL, target->number);
+
+			g_hash_table_remove (self->met, &key);
+			continue;
+		}
+
+		if (target->thing == NULL)
+		{
+			Push push;
+
+			push.body = target->body;
+			if (push_of (charge, target, place, push.push, &push.time))
+				g_array_append_val (self->bodies, push);
+		}
+		else
+		{
+			Blow blow;
+
+			blow.event = blow_of (charge, target, place, energy_scale, &blow.time);
 			if (blow.event == NULL)
 				continue;
-			blow.thing = g_object_ref (thing);
+			blow.thing = g_object_ref (target->thing);
 			g_array_append_val (self->things, blow);
 		}
 	}
@@ -1531,18 +2089,24 @@ lrg_blast_field_make_sounds (LrgBlastField *self,
 		gdouble             distance = MAX (apart (charge->at, point), 0.1);
 		guint               n;
 		guint               n_fine;
+		guint               front;
 		guint               i;
 		g_autofree gdouble *fine = NULL;
 		g_autofree gfloat  *p = NULL;
 
 		(void) lrg_blast_wave_init (&wave, charge->mass, distance, charge->burst);
 		n = (guint) (MIN (wave.duration + wave.negative_duration, 5.0) * LRG_SYNTH_RATE) + 4u * LRG_AIR_PULSE_LEAD;
-		n_fine = n * LRG_SYNTH_OVER;
+		/* only the front is too steep for the output rate; that of a large
+		 * charge is followed by seconds */
+		front = MIN (n, 512u);
+		n_fine = front * LRG_SYNTH_OVER;
 		fine = g_new (gdouble, n_fine);
 		p = g_new0 (gfloat, n);
 		for (i = 0; i < n_fine; i++)
 			fine[i] = distance * lrg_blast_wave_get_pressure (&wave, (gdouble) i / LRG_SYNTH_FINE);
-		lrg_synth_decimate (fine, n_fine, p, n);
+		lrg_synth_decimate (fine, n_fine, p, front);
+		for (i = front - LRG_AIR_PULSE_LEAD; front < n && i < n; i++)
+			p[i] = (gfloat) (distance * lrg_blast_wave_get_pressure (&wave, (gdouble) (i - LRG_AIR_PULSE_LEAD) / LRG_SYNTH_RATE));
 		/* it was faster than sound at first */
 		sound = lrg_air_pulse_new (LRG_AIR_PULSE_BLAST, p, n, charge->at,
 		                           charge->time + wave.arrival - distance / LRG_AIR_C -
