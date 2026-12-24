@@ -831,6 +831,24 @@ by_length (gconstpointer a,
 	return (x->length > y->length) - (x->length < y->length);
 }
 
+/* A place that may listen, and how far it is in a straight line. */
+typedef struct
+{
+	guint  place;
+	gfloat at[3];
+	gfloat far;
+} Near;
+
+static gint
+by_far (gconstpointer a,
+        gconstpointer b)
+{
+	const Near *x = a;
+	const Near *y = b;
+
+	return (x->far > y->far) - (x->far < y->far);
+}
+
 /* Empty space with the same cells as @snap, large enough that nothing comes
  * back from its sides while the targets in sight hear the direct sound. */
 static LrgAirSnapshot *
@@ -871,6 +889,7 @@ _lrg_air_run_prepare (LrgAirResponses  *store,
 {
 	AirRun                 *run = g_new0 (AirRun, 1);
 	g_autoptr(LrgAirPaths)  paths = NULL;
+	g_autoptr(GArray)       near = NULL;
 	const LrgAirRoom       *room;
 	const gfloat            cell = lrg_air_snapshot_get_cell_size (snapshot, level);
 	const gfloat            margin = 3.0f;
@@ -903,27 +922,46 @@ _lrg_air_run_prepare (LrgAirResponses  *store,
 	paths = lrg_air_paths_new (snapshot);
 	lrg_air_paths_set_listener (paths, run->at, reach > 0.0f ? 1.5f * reach : 200.0f);
 	n_places = lrg_air_responses_get_n_places (store);
+	near = g_array_new (FALSE, FALSE, sizeof (Near));
 	for (i = 0; i < n_places; i++)
 	{
-		LrgAirPath path;
-		Target     target;
-		gfloat     to[3];
+		Near one;
 
-		if (!lrg_air_responses_get_place (store, i, to))
+		if (!lrg_air_responses_get_place (store, i, one.at))
 			break;
-		snap_to_cell (snapshot, level, to);
-		if (reach > 0.0f && (fabsf (to[0] - run->at[0]) > reach - 1.0f || fabsf (to[1] - run->at[1]) > reach - 1.0f
-		                     || fabsf (to[2] - run->at[2]) > reach - 1.0f))
+		snap_to_cell (snapshot, level, one.at);
+		if (reach > 0.0f && (fabsf (one.at[0] - run->at[0]) > reach - 1.0f || fabsf (one.at[1] - run->at[1]) > reach - 1.0f
+		                     || fabsf (one.at[2] - run->at[2]) > reach - 1.0f))
 			continue;
-		if (!lrg_air_paths_find (paths, to, &path))
+		one.place = i;
+		one.far = i == place ? 0.0f : distance3 (one.at, run->at);
+		g_array_append_val (near, one);
+	}
+	g_array_sort (near, by_far);
+	for (i = 0; i < near->len; i++)
+	{
+		const Near *one = &g_array_index (near, Near, i);
+		LrgAirPath  path;
+		Target      target;
+
+		/* no way is shorter than the straight line, so what comes now is
+		 * further than all there is room for */
+		if (run->targets->len >= LRG_AIR_WAVE_MAX_POINTS)
+		{
+			g_array_sort (run->targets, by_length);
+			g_array_set_size (run->targets, LRG_AIR_WAVE_MAX_POINTS);
+			if (one->far > g_array_index (run->targets, Target, LRG_AIR_WAVE_MAX_POINTS - 1u).length)
+				break;
+		}
+		if (!lrg_air_paths_find (paths, one->at, &path))
 			continue;
 		memset (&target, 0, sizeof target);
-		target.place = i;
+		target.place = one->place;
 		target.in_sight = path.in_sight;
-		target.length = i == place ? 0.0f : path.length;
+		target.length = one->place == place ? 0.0f : path.length;
 		target.listener = -1;
 		target.open_listener = -1;
-		memcpy (target.at, to, sizeof target.at);
+		memcpy (target.at, one->at, sizeof target.at);
 		g_array_append_val (run->targets, target);
 	}
 	g_array_sort (run->targets, by_length);

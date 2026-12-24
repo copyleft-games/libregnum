@@ -37,6 +37,11 @@ G_GNUC_INTERNAL void _lrg_air_paths_get_spread    (LrgAirPaths  *self,
                                                    const gfloat *source,
                                                    gfloat       *out);
 
+/* Takes from @old, which is of an older snapshot of the same grid and of no use
+ * afterwards, what is still right: everything away from what changed. */
+G_GNUC_INTERNAL void _lrg_air_paths_take_over     (LrgAirPaths *self,
+                                                   LrgAirPaths *old);
+
 G_GNUC_INTERNAL void _lrg_air_paths_get_listener  (LrgAirPaths *self,
                                                    gfloat      *out);
 

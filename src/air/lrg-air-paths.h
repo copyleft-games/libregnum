@@ -207,9 +207,10 @@ void lrg_air_paths_set_air (LrgAirPaths *self,
  * @point: (array fixed-size=3): where it listens
  * @reach: how far a way may be, in metres
  *
- * Moves the listener.  This looks for the ways from it to everywhere within
- * @reach, on a lattice of a quarter of a metre or so; the queries after it
- * are cheap.
+ * Moves the listener.  Ways are looked for on a lattice of a quarter of a
+ * metre or so, when they are asked for: to places inside the same building or
+ * some 15 m around in the open all at once, to those further off one by one,
+ * which takes some milliseconds each and is remembered.
  *
  * Since: 0.34
  */

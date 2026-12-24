@@ -21,8 +21,14 @@
 #define SPEED        343.2f
 #define LATTICE      0.25f        /* m, the cells of the flood */
 #define MAX_LATTICE  16000000u    /* cells of a level that may be flooded */
-#define MAX_FLOODED  600000u      /* cells visited in one flood */
+#define MAX_FLOODED  200000u      /* cells visited in one flood: a large house, or 15 m around in the open */
+#define FLOOD_REACH  60.0f        /* m; what is further is looked for by itself */
 #define N_BUCKETS    18           /* more than the longest step */
+#define SEARCHED     (1u << 20)   /* places in the table of a search */
+#define MAX_SEARCHED 600000u      /* cells visited in one */
+#define N_AHEAD      40           /* more than what a step adds to a cost and its rest */
+#define N_FAR        64u
+#define NEAR_DOORS   25.0f        /* m from the source or the listener: openings of the outside that count */
 #define MAX_POINTS   24           /* corners of a way */
 #define MAX_ROOMS    48           /* rooms in one energy balance */
 #define WALL_RAYS    400u         /* for a room, to find what is behind its walls */
@@ -39,11 +45,31 @@ typedef struct
 	gfloat     way[MAX_POINTS][3];
 } Known;
 
-/* What two rooms hear through the walls between them. */
+/* A way that was searched for, for places it can be pulled to again. */
 typedef struct
 {
-	guint  a;
-	guint  b;
+	gfloat   source[3];
+	gfloat   listener[3];
+	gboolean found;
+	gfloat   length;
+	guint    n;
+	gfloat   way[MAX_POINTS][3];
+	gboolean check;               /* made for an older snapshot */
+} Far;
+
+/* A cell a search has been to. */
+typedef struct
+{
+	gint32  cell;                 /* -1: free */
+	guint16 cost;
+	gint8   from;
+	guint8  done;
+} Seen;
+
+/* What a room hears through its walls. */
+typedef struct
+{
+	guint  b;                         /* the room behind */
 	gfloat area[LRG_AIR_N_BANDS];     /* m2 times transmission */
 } WallJoint;
 
@@ -65,6 +91,7 @@ struct _LrgAirPaths
 	gfloat          reach;
 	gboolean        has_listener;
 	gboolean        flooding;                 /* begun, and more can come */
+	gboolean        searched;                 /* the last way did not come from the flood */
 	gint            box_min[3];
 	gint            box_n[3];
 	guint16        *cost;
@@ -77,7 +104,14 @@ struct _LrgAirPaths
 	Known           known[N_KNOWN];           /* the same question comes several times */
 	guint           n_known;
 
-	GArray         *joints;                   /* WallJoint; NULL until asked for */
+	Far             far[N_FAR];               /* what the flood does not get to */
+	guint           n_far;
+	Seen           *seen;                     /* SEARCHED; NULL until needed */
+	guint           n_seen;
+	GArray         *ahead[N_AHEAD];           /* gint32 cells */
+
+	GHashTable     *joined;                   /* room -> number of what is joined by openings; NULL until asked for */
+	GHashTable     *walls;                    /* room -> GArray of WallJoint, when asked for */
 	GHashTable     *solver;                   /* room -> gfloat[8], m2 the solver's walls swallow; the same */
 };
 
@@ -291,7 +325,11 @@ lrg_air_paths_finalize (GObject *object)
 	g_free (self->from);
 	for (i = 0; i < N_BUCKETS; i++)
 		g_array_unref (self->buckets[i]);
-	g_clear_pointer (&self->joints, g_array_unref);
+	for (i = 0; i < N_AHEAD; i++)
+		g_array_unref (self->ahead[i]);
+	g_free (self->seen);
+	g_clear_pointer (&self->joined, g_hash_table_unref);
+	g_hash_table_unref (self->walls);
 	g_clear_pointer (&self->solver, g_hash_table_unref);
 	G_OBJECT_CLASS (lrg_air_paths_parent_class)->finalize (object);
 }
@@ -309,6 +347,9 @@ lrg_air_paths_init (LrgAirPaths *self)
 
 	for (i = 0; i < N_BUCKETS; i++)
 		self->buckets[i] = g_array_new (FALSE, FALSE, sizeof (gint32));
+	for (i = 0; i < N_AHEAD; i++)
+		self->ahead[i] = g_array_new (FALSE, FALSE, sizeof (gint32));
+	self->walls = g_hash_table_new_full (NULL, NULL, NULL, (GDestroyNotify) g_array_unref);
 }
 
 LrgAirPaths *
@@ -336,6 +377,68 @@ lrg_air_paths_new (LrgAirSnapshot *snapshot)
 	memset (self->open, 0xff, total);
 	lrg_air_paths_set_air (self, 293.15f, 0.5f, 101325.0f);
 	return self;
+}
+
+void
+_lrg_air_paths_take_over (LrgAirPaths *self,
+                          LrgAirPaths *old)
+{
+	GHashTableIter iter;
+	gpointer       key;
+	gpointer       value;
+	gfloat         lo[3];
+	gfloat         hi[3];
+	gboolean       changed;
+	guint          i;
+	guint          k;
+
+	if (memcmp (self->origin, old->origin, sizeof self->origin) != 0 || memcmp (self->n, old->n, sizeof self->n) != 0
+	    || self->h != old->h)
+		return;
+	changed = lrg_air_snapshot_get_changed_box (self->snapshot, lrg_air_snapshot_get_serial (old->snapshot), lo, hi);
+	/* the cells, but for those that changed */
+	{
+		guint8 *open = self->open;
+		gint    a[3];
+		gint    b[3];
+		gint    y;
+		gint    z;
+
+		self->open = old->open;
+		old->open = open;
+		for (k = 0; k < 3; k++)
+		{
+			a[k] = CLAMP ((gint) floorf ((lo[k] - self->origin[k]) / self->h) - 1, 0, (gint) self->n[k]);
+			b[k] = CLAMP ((gint) ceilf ((hi[k] - self->origin[k]) / self->h) + 1, 0, (gint) self->n[k]);
+		}
+		for (z = a[2]; changed && z < b[2]; z++)
+			for (y = a[1]; y < b[1]; y++)
+				memset (self->open + (gsize) a[0] + (gsize) self->n[0] * ((gsize) y + (gsize) self->n[1] * (gsize) z), 0xff,
+				        (gsize) MAX (b[0] - a[0], 0));
+	}
+	/* what is behind the walls of rooms that are not near it */
+	g_hash_table_iter_init (&iter, old->walls);
+	while (g_hash_table_iter_next (&iter, &key, &value))
+	{
+		const LrgAirRoom *room = lrg_air_snapshot_find_room (self->snapshot, GPOINTER_TO_UINT (key));
+		const LrgAirRoom *was = lrg_air_snapshot_find_room (old->snapshot, GPOINTER_TO_UINT (key));
+		gboolean          apart = !changed;
+
+		if (room == NULL || was == NULL || room->outside != was->outside)
+			continue;
+		for (k = 0; k < 3; k++)
+			apart |= room->max[k] + THICKEST + 0.5f < lo[k] || room->min[k] - THICKEST - 0.5f > hi[k];
+		if (apart || room->outside)
+			g_hash_table_insert (self->walls, key, g_array_ref (value));
+	}
+	/* ways, to be looked at once more; one there was not there may be now */
+	for (i = 0; i < MIN (old->n_far, N_FAR); i++)
+	{
+		if (!old->far[i].found)
+			continue;
+		self->far[self->n_far] = old->far[i];
+		self->far[self->n_far++].check = TRUE;
+	}
 }
 
 LrgAirSnapshot *
@@ -510,8 +613,9 @@ begin_flood (LrgAirPaths *self)
 	memcpy (self->flooded_from, self->listener, sizeof self->flooded_from);
 	for (k = 0; k < 3; k++)
 	{
-		gint lo = (gint) floorf ((self->listener[k] - self->reach - self->origin[k]) / self->h);
-		gint hi = (gint) ceilf ((self->listener[k] + self->reach - self->origin[k]) / self->h);
+		const gfloat reach = MIN (self->reach, FLOOD_REACH);
+		gint         lo = (gint) floorf ((self->listener[k] - reach - self->origin[k]) / self->h);
+		gint         hi = (gint) ceilf ((self->listener[k] + reach - self->origin[k]) / self->h);
 
 		self->box_min[k] = CLAMP (lo, 0, (gint) self->n[k] - 1);
 		self->box_n[k] = CLAMP (hi, self->box_min[k] + 1, (gint) self->n[k]) - self->box_min[k];
@@ -539,7 +643,7 @@ static gboolean
 flood_to (LrgAirPaths *self,
           gint32       target)
 {
-	const guint far = (guint) (1.6f * self->reach / self->h * 10.0f);
+	const guint far = (guint) (1.6f * MIN (self->reach, FLOOD_REACH) / self->h * 10.0f);
 	guint       empty = 0;
 
 	while (self->flooding && !(self->cost[target] != 0xffff && self->cost[target] < self->now))
@@ -727,6 +831,286 @@ direction (const gfloat *from,
 		out[2] = -1.0f;
 }
 
+/* Whether openings lead from the room of @source to the listener's: a cheap
+ * question that saves looking everywhere for a way there is not. */
+static gboolean
+may_be_joined (LrgAirPaths  *self,
+               const gfloat *source)
+{
+	LrgAirSnapshot *snap = self->snapshot;
+	const guint     from = lrg_air_snapshot_get_room_at (snap, source);
+	const guint     to = lrg_air_snapshot_get_room_at (snap, self->listener);
+	gpointer        a;
+	gpointer        b;
+	guint           i;
+
+	if (from == 0 || to == 0 || from == to)
+		return TRUE;
+	if (self->joined == NULL)
+	{
+		const guint n = lrg_air_snapshot_get_n_openings (snap);
+		gboolean    changed = TRUE;
+
+		/* each room is as good as the lowest number it is joined to */
+		self->joined = g_hash_table_new (NULL, NULL);
+		while (changed)
+		{
+			changed = FALSE;
+			for (i = 0; i < n; i++)
+			{
+				const LrgAirOpening *o = lrg_air_snapshot_get_opening (snap, i);
+				guint                x = GPOINTER_TO_UINT (g_hash_table_lookup (self->joined, GUINT_TO_POINTER (o->room_a)));
+				guint                y = GPOINTER_TO_UINT (g_hash_table_lookup (self->joined, GUINT_TO_POINTER (o->room_b)));
+				guint                least;
+
+				if (x != 0 && x == y)
+					continue;
+				x = x != 0 ? x : o->room_a;
+				y = y != 0 ? y : o->room_b;
+				least = MIN (x, y);
+				g_hash_table_insert (self->joined, GUINT_TO_POINTER (o->room_a), GUINT_TO_POINTER (least));
+				g_hash_table_insert (self->joined, GUINT_TO_POINTER (o->room_b), GUINT_TO_POINTER (least));
+				changed = TRUE;
+			}
+		}
+	}
+	a = g_hash_table_lookup (self->joined, GUINT_TO_POINTER (from));
+	b = g_hash_table_lookup (self->joined, GUINT_TO_POINTER (to));
+	return a != NULL && a == b;
+}
+
+/* The way as places in cells, from the source to the listener, out of the
+ * flood; NULL when it does not get there. */
+static GArray *
+cells_by_flood (LrgAirPaths  *self,
+                const gfloat *source)
+{
+	GArray *cells;
+	gint    c[3];
+	gint32  at;
+
+	self->searched = FALSE;
+	if (!cell_of (self, source, c))
+		return NULL;
+	if (!self->flooding && self->n_flooded == 0)
+		begin_flood (self);
+	if (!in_box (self, c))
+		return NULL;
+	at = box_index (self, c);
+	if (!flood_to (self, at))
+		return NULL;
+	cells = g_array_new (FALSE, FALSE, 3 * sizeof (gfloat));
+	g_array_append_vals (cells, source, 1);
+	while (self->from[at] != 13)
+	{
+		const gint s = self->from[at];
+		gfloat     p[3];
+
+		place_in (self, c, p);
+		g_array_append_vals (cells, p, 1);
+		c[0] -= s % 3 - 1;
+		c[1] -= s / 3 % 3 - 1;
+		c[2] -= s / 9 - 1;
+		at = box_index (self, c);
+	}
+	if (memcmp (self->flooded_from, self->listener, sizeof self->listener) != 0)
+		g_array_append_vals (cells, self->flooded_from, 1);
+	g_array_append_vals (cells, self->listener, 1);
+	return cells;
+}
+
+/* Where @cell is in the table of a search, or would be. */
+static Seen *
+seen_at (LrgAirPaths *self,
+         gint32       cell)
+{
+	guint i = ((guint) cell * 2654435761u) >> 12;
+
+	while (self->seen[i].cell >= 0 && self->seen[i].cell != cell)
+		i = (i + 1u) & (SEARCHED - 1u);
+	return &self->seen[i];
+}
+
+/* What it costs at least from @c to @to. */
+static guint
+rest_of_way (const gint *c,
+             const gint *to)
+{
+	const gint x = ABS (c[0] - to[0]);
+	const gint y = ABS (c[1] - to[1]);
+	const gint z = ABS (c[2] - to[2]);
+	const gint most = MAX (x, MAX (y, z));
+	const gint least = MIN (x, MIN (y, z));
+	const gint middle = x + y + z - most - least;
+
+	return (guint) (17 * least + 14 * (middle - least) + 10 * (most - middle));
+}
+
+/* The same for one source far away, toward which alone it looks (A*): round a
+ * house in the open a flood would fill the sky first. */
+static GArray *
+cells_by_search (LrgAirPaths  *self,
+                 const gfloat *source)
+{
+	static const guint8 way[4] = { 0, 10, 14, 17 };
+	GArray             *cells;
+	gint                from[3];
+	gint                to[3];
+	gint                c[3];
+	gint32              target;
+	gint32              at;
+	Seen               *seen;
+	guint               now;
+	guint               visited = 0;
+	guint               empty = 0;
+	guint               i;
+
+	self->searched = TRUE;
+	self->n_seen = 1;
+	if (!cell_of (self, self->listener, from) || !cell_of (self, source, to))
+		return NULL;
+	if (self->seen == NULL)
+		self->seen = g_new (Seen, SEARCHED);
+	memset (self->seen, 0xff, SEARCHED * sizeof (Seen));
+	for (i = 0; i < N_AHEAD; i++)
+		g_array_set_size (self->ahead[i], 0);
+#define CELL(p) ((gint32) ((guint) (p)[0] + self->n[0] * ((guint) (p)[1] + self->n[1] * (guint) (p)[2])))
+	target = CELL (to);
+	at = CELL (from);
+	seen = seen_at (self, at);
+	seen->cell = at;
+	seen->cost = 0;
+	seen->from = 13;
+	seen->done = 0;
+	now = rest_of_way (from, to);
+	g_array_append_val (self->ahead[now % N_AHEAD], at);
+	while (at != target || !seen->done)
+	{
+		GArray    *bucket = self->ahead[now % N_AHEAD];
+		guint      cost;
+		gint       s;
+
+		if (bucket->len == 0)
+		{
+			now++;
+			if (++empty > N_AHEAD)
+				return NULL;
+			continue;
+		}
+		empty = 0;
+		/* the last one first: it is the furthest on */
+		at = g_array_index (bucket, gint32, bucket->len - 1u);
+		g_array_set_size (bucket, bucket->len - 1u);
+		seen = seen_at (self, at);
+		c[0] = at % (gint) self->n[0];
+		c[1] = at / (gint) self->n[0] % (gint) self->n[1];
+		c[2] = at / (gint) self->n[0] / (gint) self->n[1];
+		if (seen->done || seen->cost + rest_of_way (c, to) != now)
+			continue;
+		seen->done = 1;
+		if (at == target)
+			break;
+		if (++visited > MAX_SEARCHED)
+			return NULL;
+		cost = seen->cost;
+		for (s = 0; s < 27; s++)
+		{
+			const gint d[3] = { s % 3 - 1, s / 3 % 3 - 1, s / 9 - 1 };
+			const gint q[3] = { c[0] + d[0], c[1] + d[1], c[2] + d[2] };
+			guint      more;
+			gint32     next;
+			Seen      *other;
+
+			if (s == 13 || q[0] < 0 || q[1] < 0 || q[2] < 0 || q[0] >= (gint) self->n[0] || q[1] >= (gint) self->n[1]
+			    || q[2] >= (gint) self->n[2])
+				continue;
+			more = cost + way[ABS (d[0]) + ABS (d[1]) + ABS (d[2])];
+			next = CELL (q);
+			other = seen_at (self, next);
+			if (more > 60000u || (other->cell >= 0 && (other->done || other->cost <= more)) || !goes_across (self, c, d))
+				continue;
+			/* never full: a cell is put in by one that was visited, and only
+			 * those at the edge are not visited themselves */
+			if (other->cell < 0 && ++self->n_seen > SEARCHED / 4u * 3u)
+				return NULL;
+			other->cell = next;
+			other->cost = (guint16) more;
+			other->from = (gint8) s;
+			other->done = 0;
+			g_array_append_val (self->ahead[(more + rest_of_way (q, to)) % N_AHEAD], next);
+		}
+	}
+	cells = g_array_new (FALSE, FALSE, 3 * sizeof (gfloat));
+	g_array_append_vals (cells, source, 1);
+	while (seen->from != 13)
+	{
+		const gint s = seen->from;
+		gfloat     p[3];
+
+		place_in (self, c, p);
+		g_array_append_vals (cells, p, 1);
+		c[0] -= s % 3 - 1;
+		c[1] -= s / 3 % 3 - 1;
+		c[2] -= s / 9 - 1;
+		seen = seen_at (self, CELL (c));
+	}
+#undef CELL
+	g_array_append_vals (cells, self->listener, 1);
+	return cells;
+}
+
+/* A way that was searched for from about here to about there: pulled tight it
+ * is that of now.  NULL when it has to be looked for. */
+static Far *
+far_before (LrgAirPaths  *self,
+            const gfloat *source)
+{
+	Far   *best = NULL;
+	gfloat least = G_MAXFLOAT;
+	guint  i;
+
+	for (i = 0; i < MIN (self->n_far, N_FAR); i++)
+	{
+		Far         *far = &self->far[i];
+		const gfloat moved = distance3 (far->source, source) + distance3 (far->listener, self->listener);
+
+		if (moved < least && moved < (far->found ? MAX (1.0f, 0.08f * far->length) : 1.0f))
+		{
+			least = moved;
+			best = far;
+		}
+	}
+	if (best == NULL || !best->found)
+		return best;
+	if (!sees (self->snapshot, source, best->way[1]) || !sees (self->snapshot, best->way[best->n - 2u], self->listener))
+		return NULL;
+	for (i = 1; best->check && i + 2u < best->n; i++)
+		if (!sees (self->snapshot, best->way[i], best->way[i + 1u]))
+			return NULL;
+	best->check = FALSE;
+	return best;
+}
+
+static void
+keep_far (LrgAirPaths  *self,
+          const gfloat *source,
+          gfloat      (*way)[3],
+          guint         n,
+          gfloat        length)
+{
+	Far *far = &self->far[self->n_far % N_FAR];
+
+	self->n_far = self->n_far + 1u >= 2u * N_FAR ? N_FAR : self->n_far + 1u;
+	memcpy (far->source, source, sizeof far->source);
+	memcpy (far->listener, self->listener, sizeof far->listener);
+	far->found = n > 0;
+	far->length = length;
+	far->n = n;
+	far->check = FALSE;
+	if (n > 0)
+		memcpy (far->way, way, n * 3u * sizeof (gfloat));
+}
+
 static gboolean
 find_way (LrgAirPaths  *self,
           const gfloat *source,
@@ -735,10 +1119,10 @@ find_way (LrgAirPaths  *self,
           guint        *n_way)
 {
 	g_autoptr(GArray) cells = NULL;
+	Far              *far = NULL;
 	gfloat            moved = 1.0f;
+	gfloat            bends = 0.0f;
 	guint             n = 0;
-	gint              c[3];
-	gint32            at;
 	guint             b;
 	guint             i;
 	guint             round;
@@ -757,51 +1141,48 @@ find_way (LrgAirPaths  *self,
 			out->loss[b] = self->air[b] * out->length;
 		return TRUE;
 	}
-	if (distance3 (source, self->listener) > self->reach || !cell_of (self, source, c))
+	if (distance3 (source, self->listener) > self->reach || !may_be_joined (self, source))
 		return FALSE;
-	if (!self->flooding && self->n_flooded == 0)
-		begin_flood (self);
-	if (!in_box (self, c))
-		return FALSE;
-	at = box_index (self, c);
-	if (!flood_to (self, at))
-		return FALSE;
-
-	/* the cells from the source to the listener */
-	cells = g_array_new (FALSE, FALSE, 3 * sizeof (gfloat));
-	g_array_append_vals (cells, source, 1);
-	while (self->from[at] != 13)
+	cells = cells_by_flood (self, source);
+	if (cells == NULL)
 	{
-		const gint s = self->from[at];
-		gfloat     p[3];
-
-		place_in (self, c, p);
-		g_array_append_vals (cells, p, 1);
-		c[0] -= s % 3 - 1;
-		c[1] -= s / 3 % 3 - 1;
-		c[2] -= s / 9 - 1;
-		at = box_index (self, c);
+		far = far_before (self, source);
+		if (far == NULL)
+			cells = cells_by_search (self, source);
+		else if (!far->found)
+			return FALSE;
 	}
-	if (memcmp (self->flooded_from, self->listener, sizeof self->listener) != 0)
-		g_array_append_vals (cells, self->flooded_from, 1);
-	g_array_append_vals (cells, self->listener, 1);
-
-	/* from each corner to the last cell it sees */
-	i = 0;
-	memcpy (way[n++], source, 3u * sizeof (gfloat));
-	while (i + 1u < cells->len && n < MAX_POINTS)
+	if (far != NULL)
 	{
-		guint lo = i + 1u;
-		guint next;
-
-		for (next = cells->len - 1u; next > lo; next = next > i + 12u ? next - 3u : next - 1u)
-			if (sees (self->snapshot, (gfloat *) (void *) cells->data + 3u * i, (gfloat *) (void *) cells->data + 3u * next))
-				break;
-		i = next;
-		memcpy (way[n++], (gfloat *) (void *) cells->data + 3u * i, 3u * sizeof (gfloat));
-	}
-	if (i + 1u < cells->len)
+		n = far->n;
+		memcpy (way, far->way, n * 3u * sizeof (gfloat));
+		memcpy (way[0], source, 3u * sizeof (gfloat));
 		memcpy (way[n - 1u], self->listener, 3u * sizeof (gfloat));
+	}
+	else if (cells != NULL)
+	{
+		/* from each corner to the last cell it sees */
+		i = 0;
+		memcpy (way[n++], source, 3u * sizeof (gfloat));
+		while (i + 1u < cells->len && n < MAX_POINTS)
+		{
+			guint lo = i + 1u;
+			guint next;
+
+			for (next = cells->len - 1u; next > lo; next = next > i + 12u ? next - 3u : next - 1u)
+				if (sees (self->snapshot, (gfloat *) (void *) cells->data + 3u * i, (gfloat *) (void *) cells->data + 3u * next))
+					break;
+			i = next;
+			memcpy (way[n++], (gfloat *) (void *) cells->data + 3u * i, 3u * sizeof (gfloat));
+		}
+		if (i + 1u < cells->len)
+			memcpy (way[n - 1u], self->listener, 3u * sizeof (gfloat));
+	}
+	if (n == 0)
+	{
+		keep_far (self, source, NULL, 0, 0.0f);
+		return FALSE;
+	}
 
 	/* tight round the corners, and none that is not needed */
 	for (round = 0; round < 6 && moved > 0.02f; round++)
@@ -824,16 +1205,22 @@ find_way (LrgAirPaths  *self,
 		out->length += distance3 (way[i - 1u], way[i]);
 	out->n_bends = n - 2u;
 	*n_way = n;
+	if (far == NULL && self->searched)
+		keep_far (self, source, way, n, out->length);
 	direction (self->listener, way[n - 2u], out->toward);
 	direction (source, way[1], out->away);
 	for (b = 0; b < LRG_AIR_N_BANDS; b++)
 	{
 		const gfloat wavelength = SPEED / lrg_air_band_frequency (b);
 
-		out->loss[b] = self->air[b] * out->length;
+		bends = 0.0f;
 		for (i = 1; i + 1u < n; i++)
-			out->loss[b] += lrg_air_bend_loss (distance3 (way[i - 1u], way[i]) + distance3 (way[i], way[i + 1u])
-			                                   - distance3 (way[i - 1u], way[i + 1u]), wavelength);
+			bends += lrg_air_bend_loss (distance3 (way[i - 1u], way[i]) + distance3 (way[i], way[i + 1u])
+			                            - distance3 (way[i - 1u], way[i + 1u]), wavelength);
+		/* Two edges in a row, a house or a thick wall, take no more than 25
+		 * dB in any octave (ISO 9613-2, 7.4): the wind and the ground bring
+		 * the rest. */
+		out->loss[b] = self->air[b] * out->length + MIN (bends, 12.5f * (gfloat) MAX (n - 2u, 2u));
 	}
 	return TRUE;
 }
@@ -1084,89 +1471,92 @@ room_beside (LrgAirSnapshot *snap,
 	return lrg_air_snapshot_get_room_at (snap, sees (snap, close, further) ? further : close);
 }
 
-/* What is behind the walls of each room, by rays from places in it: they meet
- * its walls evenly, so each stands for the same share of them. */
-static void
-find_joints (LrgAirPaths *self)
+/* What is behind the walls of a room, by rays from places in it: they meet its
+ * walls evenly, so each stands for the same share of them.  Kept until the
+ * room changes. */
+static const GArray *
+walls_of (LrgAirPaths *self,
+          guint        id)
 {
-	LrgAirSnapshot *snap = self->snapshot;
-	guint           r;
+	LrgAirSnapshot   *snap = self->snapshot;
+	const LrgAirRoom *room = lrg_air_snapshot_find_room (snap, id);
+	GArray           *joints = g_hash_table_lookup (self->walls, GUINT_TO_POINTER (id));
+	g_autoptr(GRand)  rand = NULL;
+	guint             rays = 0;
+	guint             tries;
+	guint             i;
+	guint             b;
 
-	self->joints = g_array_new (FALSE, TRUE, sizeof (WallJoint));
-	for (r = 0; r < lrg_air_snapshot_get_n_rooms (snap); r++)
+	if (joints != NULL)
+		return joints;
+	joints = g_array_new (FALSE, TRUE, sizeof (WallJoint));
+	g_hash_table_insert (self->walls, GUINT_TO_POINTER (id), joints);
+	if (room == NULL || room->outside)
+		return joints;
+	rand = g_rand_new_with_seed (id);
+	for (tries = 0; tries < 12u * WALL_RAYS && rays < WALL_RAYS; tries++)
 	{
-		const LrgAirRoom *room = lrg_air_snapshot_get_room (snap, r);
-		g_autoptr(GRand)  rand = g_rand_new_with_seed (room->id);
-		const guint       first = self->joints->len;
-		guint             rays = 0;
-		guint             tries;
-		guint             i;
-		guint             b;
+		LrgAirHit hit;
+		gfloat    passes[LRG_AIR_N_BANDS];
+		gfloat    p[3];
+		gfloat    d[3];
+		gfloat    q[3];
+		gfloat    z;
+		gfloat    a;
+		guint     other;
+		guint     k;
 
-		if (room->outside)
+		for (k = 0; k < 3; k++)
+			p[k] = (gfloat) g_rand_double_range (rand, room->min[k], room->max[k]);
+		if (lrg_air_snapshot_get_room_at (snap, p) != id)
 			continue;
-		for (tries = 0; tries < 12u * WALL_RAYS && rays < WALL_RAYS; tries++)
+		z = (gfloat) g_rand_double_range (rand, -1.0, 1.0);
+		a = (gfloat) g_rand_double_range (rand, 0.0, 2.0 * G_PI);
+		d[0] = sqrtf (1.0f - z * z) * cosf (a);
+		d[1] = z;
+		d[2] = sqrtf (1.0f - z * z) * sinf (a);
+		if (!lrg_air_snapshot_trace (snap, p, d, 100.0f, &hit))
+			continue;
+		/* through a door into the next room and to its wall */
+		if (room_beside (snap, hit.position, hit.normal, 1.0f) != id)
+			continue;
+		rays++;
+		if (!behind_wall (snap, &hit, d, THICKEST, q, passes))
+			continue;
+		other = room_beside (snap, q, hit.normal, -1.0f);
+		if (other == 0 || other == id)
+			continue;
+		for (i = 0; i < joints->len; i++)
+			if (g_array_index (joints, WallJoint, i).b == other)
+				break;
+		if (i == joints->len)
 		{
-			LrgAirHit hit;
-			gfloat    passes[LRG_AIR_N_BANDS];
-			gfloat    p[3];
-			gfloat    d[3];
-			gfloat    q[3];
-			gfloat    z;
-			gfloat    a;
-			guint     other;
-			guint     k;
+			WallJoint joint;
 
-			for (k = 0; k < 3; k++)
-				p[k] = (gfloat) g_rand_double_range (rand, room->min[k], room->max[k]);
-			if (lrg_air_snapshot_get_room_at (snap, p) != room->id)
-				continue;
-			z = (gfloat) g_rand_double_range (rand, -1.0, 1.0);
-			a = (gfloat) g_rand_double_range (rand, 0.0, 2.0 * G_PI);
-			d[0] = sqrtf (1.0f - z * z) * cosf (a);
-			d[1] = z;
-			d[2] = sqrtf (1.0f - z * z) * sinf (a);
-			if (!lrg_air_snapshot_trace (snap, p, d, 100.0f, &hit))
-				continue;
-			/* through a door into the next room and to its wall */
-			if (room_beside (snap, hit.position, hit.normal, 1.0f) != room->id)
-				continue;
-			rays++;
-			if (!behind_wall (snap, &hit, d, THICKEST, q, passes))
-				continue;
-			other = room_beside (snap, q, hit.normal, -1.0f);
-			if (other == 0 || other == room->id)
-				continue;
-			for (i = first; i < self->joints->len; i++)
-				if (g_array_index (self->joints, WallJoint, i).b == other)
-					break;
-			if (i == self->joints->len)
-			{
-				WallJoint joint;
-
-				memset (&joint, 0, sizeof joint);
-				joint.a = room->id;
-				joint.b = other;
-				g_array_append_val (self->joints, joint);
-			}
-			for (b = 0; b < LRG_AIR_N_BANDS; b++)
-				g_array_index (self->joints, WallJoint, i).area[b] += room->surface * passes[b];
+			memset (&joint, 0, sizeof joint);
+			joint.b = other;
+			g_array_append_val (joints, joint);
 		}
-		for (i = first; i < self->joints->len; i++)
-			for (b = 0; b < LRG_AIR_N_BANDS; b++)
-				g_array_index (self->joints, WallJoint, i).area[b] /= (gfloat) MAX (rays, 1u);
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			g_array_index (joints, WallJoint, i).area[b] += room->surface * passes[b];
 	}
-	/* seen from both sides it is the same wall: half from each */
-	for (r = 0; r < self->joints->len; r++)
-	{
-		WallJoint        *joint = &g_array_index (self->joints, WallJoint, r);
-		const LrgAirRoom *other = lrg_air_snapshot_find_room (snap, joint->b);
-		guint             b;
+	for (i = 0; i < joints->len; i++)
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			g_array_index (joints, WallJoint, i).area[b] /= (gfloat) MAX (rays, 1u);
+	return joints;
+}
 
-		if (other != NULL && !other->outside)
-			for (b = 0; b < LRG_AIR_N_BANDS; b++)
-				joint->area[b] *= 0.5f;
-	}
+/* Whether an opening of @room counts: a town has hundreds that lead outside,
+ * and only those near the two matter. */
+static gboolean
+is_near_enough (LrgAirPaths         *self,
+                const LrgAirOpening *o,
+                guint                room,
+                const gfloat        *source)
+{
+	const LrgAirRoom *r = lrg_air_snapshot_find_room (self->snapshot, room);
+
+	return r == NULL || !r->outside || distance3 (o->center, source) < NEAR_DOORS || distance3 (o->center, self->listener) < NEAR_DOORS;
 }
 
 /* The room of a place, or of one close by. */
@@ -1291,8 +1681,6 @@ work_out_decay (LrgAirPaths  *self,
 	to = room_of (snap, self->listener);
 	if (from == 0 || to == 0 || n_bins == 0)
 		return;
-	if (through_walls && self->joints == NULL)
-		find_joints (self);
 
 	/* the two rooms and those around them, joined ones first */
 	rooms[n++] = from;
@@ -1306,16 +1694,20 @@ work_out_decay (LrgAirPaths  *self,
 			const LrgAirOpening *o = lrg_air_snapshot_get_opening (snap, i);
 			const guint          other = o->room_a == rooms[k] ? o->room_b : o->room_b == rooms[k] ? o->room_a : 0;
 
-			if (other != 0 && number_of (rooms, n, other) == G_MAXUINT)
+			if (other != 0 && number_of (rooms, n, other) == G_MAXUINT && is_near_enough (self, o, rooms[k], source))
 				rooms[n++] = other;
 		}
-		for (i = 0; through_walls && i < self->joints->len && n < MAX_ROOMS; i++)
+		if (through_walls)
 		{
-			const WallJoint *j = &g_array_index (self->joints, WallJoint, i);
-			const guint      other = j->a == rooms[k] ? j->b : j->b == rooms[k] ? j->a : 0;
+			const GArray *walls = walls_of (self, rooms[k]);
 
-			if (other != 0 && number_of (rooms, n, other) == G_MAXUINT)
-				rooms[n++] = other;
+			for (i = 0; i < walls->len && n < MAX_ROOMS; i++)
+			{
+				const guint other = g_array_index (walls, WallJoint, i).b;
+
+				if (number_of (rooms, n, other) == G_MAXUINT)
+					rooms[n++] = other;
+			}
 		}
 	}
 	for (i = 0; i < n; i++)
@@ -1368,17 +1760,25 @@ work_out_decay (LrgAirPaths  *self,
 				shine[o->room_a == to ? flow.b : flow.a] += MIN (o->area * MAX (facing, 0.15f) / (4.0f * (gfloat) G_PI * d * d), 0.5f);
 		}
 	}
-	for (i = 0; through_walls && i < self->joints->len; i++)
+	for (k = 0; k < n && through_walls; k++)
 	{
-		const WallJoint *j = &g_array_index (self->joints, WallJoint, i);
-		Flow             flow;
+		const GArray *walls = walls_of (self, rooms[k]);
 
-		flow.a = number_of (rooms, n, j->a);
-		flow.b = number_of (rooms, n, j->b);
-		if (flow.a == G_MAXUINT || flow.b == G_MAXUINT)
-			continue;
-		memcpy (flow.area, j->area, sizeof flow.area);
-		g_array_append_val (flows, flow);
+		for (i = 0; i < walls->len; i++)
+		{
+			const WallJoint  *j = &g_array_index (walls, WallJoint, i);
+			const LrgAirRoom *other = lrg_air_snapshot_find_room (snap, j->b);
+			Flow              flow;
+
+			flow.a = k;
+			flow.b = number_of (rooms, n, j->b);
+			if (flow.b == G_MAXUINT)
+				continue;
+			/* seen from both sides it is the same wall: half from each */
+			for (b = 0; b < LRG_AIR_N_BANDS; b++)
+				flow.area[b] = j->area[b] * (other != NULL && !other->outside ? 0.5f : 1.0f);
+			g_array_append_val (flows, flow);
+		}
 	}
 
 	here = number_of (rooms, n, to);
