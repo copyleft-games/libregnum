@@ -166,6 +166,7 @@ TEST_SOURCES := \
 	test-mesh-baker.c \
 	test-auto-rig.c \
 	test-groom.c \
+	test-gpu-compute.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-probe-grid.c \

@@ -101,6 +101,7 @@
 #include "graphics/lrg-glsl.h"
 #include "graphics/lrg-texture-codec.h"
 #include "graphics/lrg-gpu-caps.h"
+#include "graphics/lrg-gpu-compute.h"
 #include "graphics/lrg-texture-upload.h"
 #include "graphics/lrg-gltf-geometry.h"
 #include "graphics/lrg-meshopt.h"

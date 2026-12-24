@@ -80,6 +80,7 @@ PUBLIC_HEADERS := \
 	src/graphics/lrg-glsl.h \
 	src/graphics/lrg-texture-codec.h \
 	src/graphics/lrg-gpu-caps.h \
+	src/graphics/lrg-gpu-compute.h \
 	src/graphics/lrg-texture-upload.h \
 	src/graphics/lrg-gltf-geometry.h \
 	src/graphics/lrg-meshopt.h \
@@ -1045,6 +1046,7 @@ SOURCES := \
 	src/core/lrg-prewarm.c \
 	src/core/lrg-asset-cache.c \
 	src/core/lrg-timer-manager.c \
+	src/core/lrg-worker-team.c \
 	src/graphics/lrg-drawable.c \
 	src/graphics/lrg-window.c \
 	src/graphics/lrg-grl-window.c \
@@ -1078,6 +1080,7 @@ SOURCES := \
 	src/graphics/lrg-glsl.c \
 	src/graphics/lrg-texture-codec.c \
 	src/graphics/lrg-gpu-caps.c \
+	src/graphics/lrg-gpu-compute.c \
 	src/graphics/lrg-texture-upload.c \
 	src/graphics/lrg-gltf-geometry.c \
 	src/graphics/lrg-meshopt.c \
@@ -3528,6 +3531,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/scene/lrg-gltf-writer.h src/scene/lrg-obj-writer.h src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h src/scene/lrg-auto-rig.h \
 	src/animation/lrg-rig.h src/animation/lrg-motion.h $(filter-out %-private.h,$(wildcard src/person/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
+	src/graphics/lrg-gpu-compute.h \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \
