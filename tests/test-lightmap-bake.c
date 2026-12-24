@@ -12,6 +12,8 @@
  *   - BVH closest hit / any hit against brute force
  *   - unwrap: charts inside [0,1] with the border padding, no overlaps
  *     between or inside charts, padding between charts, determinism
+ *   - unwrap: zero-area triangles and extreme coordinates finish within a
+ *     time and memory limit, with valid uv2 or a GError
  *   - furnace: a closed emissive box of albedo rho after B bounces gives
  *     Le (1 + rho + ... + rho^B) everywhere (emission is direct light)
  *   - one emissive ceiling over black walls: the floor centre receives
@@ -32,6 +34,9 @@
 #include <string.h>
 #include <libregnum.h>
 #include <raylib.h>
+#ifdef G_OS_UNIX
+#include <sys/resource.h>
+#endif
 
 /* ==========================================================================
  * Helpers
@@ -579,6 +584,117 @@ test_unwrap_errors_and_raylib (void)
 	sizes[5] = 40;
 	g_assert_true (lrg_uv_unwrap_pack_rects (sizes, 6, 64, 0, place, &pages));
 	g_assert_cmpuint (pages, >=, 1);
+}
+
+/* --- degenerate and extreme unwrap input -------------------------------- */
+
+/* the most a degenerate unwrap may take: it needs a few kB and well under
+ * a millisecond, so these only have to stop a runaway */
+#define DEGENERATE_MAX_BYTES  ((rlim_t)1024 * 1024 * 1024)
+#define DEGENERATE_TIMEOUT    (30 * G_USEC_PER_SEC)
+
+/* One case: @n_vertices / 3 loose triangles, multiplied by @scale. */
+typedef struct
+{
+	const gchar *path;
+	guint        n_vertices;
+	gfloat       pos[18];
+	gfloat       scale;
+	gboolean     healthy;    /* triangle 1 has an area */
+	gboolean     invalid;    /* expect LRG_UV_UNWRAP_ERROR_INVALID */
+} DegenerateCase;
+
+#define COLLINEAR   0, 0, 0,  1, 0, 1,  2, 0, 2
+#define COINCIDENT  1, 2, 3,  1, 2, 3,  1, 2, 3
+/* apart from the collinear triangle, and sharing its first edge */
+#define APART       5, 0, 0,  6, 0, 0,  5, 1, 0
+#define ATTACHED    1, 0, 1,  0, 0, 0,  0, 1, 0
+
+#define DEGENERATE_SCALES(name, n, healthy, ...) \
+	{ "/lightmap-bake/unwrap/degenerate/" name "/0.6", n, { __VA_ARGS__ }, 0.6f, healthy, FALSE }, \
+	{ "/lightmap-bake/unwrap/degenerate/" name "/1", n, { __VA_ARGS__ }, 1.0f, healthy, FALSE }, \
+	{ "/lightmap-bake/unwrap/degenerate/" name "/2", n, { __VA_ARGS__ }, 2.0f, healthy, FALSE }, \
+	{ "/lightmap-bake/unwrap/degenerate/" name "/4", n, { __VA_ARGS__ }, 4.0f, healthy, FALSE }
+
+static const DegenerateCase degenerate_cases[] = {
+	DEGENERATE_SCALES ("collinear", 3, FALSE, COLLINEAR),
+	DEGENERATE_SCALES ("collinear-and-healthy", 6, TRUE, COLLINEAR, APART),
+	DEGENERATE_SCALES ("collinear-on-healthy-edge", 6, TRUE, COLLINEAR, ATTACHED),
+	DEGENERATE_SCALES ("coincident", 3, FALSE, COINCIDENT),
+	DEGENERATE_SCALES ("coincident-and-healthy", 6, TRUE, COINCIDENT, APART),
+	/* a sliver with a positive area whose grid cells do not fit a gint64 */
+	{ "/lightmap-bake/unwrap/extreme/long-sliver", 3,
+	  { 0, 0, 0,  1e15f, 0, 0,  2e15f, 1e-32f, 0 }, 1.0f, FALSE, FALSE },
+	/* finite positions whose extent, or whose area, is not a finite float */
+	{ "/lightmap-bake/unwrap/extreme/infinite-extent", 3,
+	  { -3e38f, 0, 0,  3e38f, 0, 0,  0, 1, 0 }, 1.0f, FALSE, TRUE },
+	{ "/lightmap-bake/unwrap/extreme/infinite-area", 3,
+	  { 0, 0, 0,  1e30f, 0, 0,  0, 1e30f, 0 }, 1.0f, FALSE, TRUE }
+};
+
+static void
+test_unwrap_degenerate (gconstpointer data)
+{
+	const DegenerateCase  *tc = data;
+	g_autoptr(LrgUvUnwrap) unwrap = NULL;
+	g_autoptr(LrgUvMesh)   mesh = NULL;
+	g_autoptr(LrgUvMesh)   out = NULL;
+	g_autoptr(GError)      error = NULL;
+	gfloat                 pos[18];
+	const gfloat          *uv2;
+	const guint32         *charts;
+	gsize                  n_uv;
+	guint                  n_ids;
+	guint                  i;
+
+	/* The runaway this guards against took 30 GB: always run in a child
+	 * with a time limit and, where the system has one, a memory limit. */
+	if (!g_test_subprocess ())
+	{
+		g_test_trap_subprocess (NULL, DEGENERATE_TIMEOUT, G_TEST_SUBPROCESS_DEFAULT);
+		g_test_trap_assert_passed ();
+		return;
+	}
+#if defined(G_OS_UNIX) && !defined(__SANITIZE_ADDRESS__)
+	{
+		struct rlimit limit = { DEGENERATE_MAX_BYTES, DEGENERATE_MAX_BYTES };
+
+		g_assert_cmpint (setrlimit (RLIMIT_DATA, &limit), ==, 0);
+	}
+#endif
+
+	for (i = 0; i < tc->n_vertices * 3u; i++)
+		pos[i] = tc->pos[i] * tc->scale;
+	mesh = lrg_uv_mesh_new (pos, tc->n_vertices * 3u, NULL, 0);
+	unwrap = lrg_uv_unwrap_new ();
+	out = lrg_uv_unwrap_run (unwrap, mesh, &error);
+	if (tc->invalid)
+	{
+		g_assert_error (error, LRG_UV_UNWRAP_ERROR, LRG_UV_UNWRAP_ERROR_INVALID);
+		g_assert_null (out);
+		return;
+	}
+	g_assert_no_error (error);
+	g_assert_nonnull (out);
+
+	/* every triangle is kept, in a chart, with uv2 inside the map */
+	g_assert_cmpuint (lrg_uv_mesh_get_n_triangles (out), ==, tc->n_vertices / 3u);
+	charts = lrg_uv_unwrap_get_chart_ids (unwrap, &n_ids);
+	g_assert_cmpuint (n_ids, ==, tc->n_vertices / 3u);
+	for (i = 0; i < n_ids; i++)
+		g_assert_cmpuint (charts[i], <, lrg_uv_unwrap_get_n_charts (unwrap));
+	uv2 = lrg_uv_mesh_get_uv2 (out, &n_uv);
+	g_assert_cmpuint (n_uv, ==, (gsize)lrg_uv_mesh_get_n_vertices (out) * 2u);
+	for (i = 0; i < n_uv; i++)
+	{
+		g_assert_true (isfinite (uv2[i]));
+		g_assert_cmpfloat (uv2[i], >=, 0.0f);
+		g_assert_cmpfloat (uv2[i], <=, 1.0f);
+	}
+
+	/* a zero-area neighbour does not cost the healthy triangle its texels */
+	if (tc->healthy)
+		g_assert_cmpfloat (lrg_uv_unwrap_get_utilization (unwrap), >, 0.01);
 }
 
 /* ==========================================================================
@@ -1481,6 +1597,8 @@ test_benchmark (void)
 int
 main (int argc, char *argv[])
 {
+	guint i;
+
 	g_test_init (&argc, &argv, NULL);
 
 	g_test_add_func ("/lightmap-bake/bvh/vs-brute-force", test_bvh_vs_brute);
@@ -1488,6 +1606,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/lightmap-bake/unwrap/primitives", test_unwrap_primitives);
 	g_test_add_func ("/lightmap-bake/unwrap/curved", test_unwrap_curved);
 	g_test_add_func ("/lightmap-bake/unwrap/errors-and-raylib", test_unwrap_errors_and_raylib);
+	for (i = 0; i < G_N_ELEMENTS (degenerate_cases); i++)
+		g_test_add_data_func (degenerate_cases[i].path, &degenerate_cases[i], test_unwrap_degenerate);
 	g_test_add_func ("/lightmap-bake/trace/furnace", test_furnace);
 	g_test_add_func ("/lightmap-bake/trace/emissive-ceiling", test_emissive_ceiling);
 	g_test_add_func ("/lightmap-bake/trace/point-light-falloff", test_point_light_falloff);
