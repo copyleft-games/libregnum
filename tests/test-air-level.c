@@ -260,6 +260,8 @@ test_taken_apart (void)
 	LrgAirFlowComponent  *flow;
 	guint                 i;
 
+	/* a slow machine has the grid of another thread later than after two steps */
+	g_object_set (air, "background", FALSE, NULL);
 	run (world, 2);
 	for (i = 0; i < 3; i++)
 	{

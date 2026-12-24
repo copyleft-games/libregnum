@@ -253,6 +253,8 @@ test_anew (void)
 		"    components:\n      - {type: air-vent3d, props: {kind: fan, flow: 0.3}}\n");
 	const gfloat          front[3] = { 0.6f, 1.25f, 2.0f };
 
+	/* a slow machine has the grid of another thread some steps later */
+	g_object_set (lrg_air_component_find (world), "background", FALSE, NULL);
 	run (world, 30);
 	g_object_set (lrg_air_component_find (world), "quality", LRG_AIR_QUALITY_MEDIUM, NULL);
 	run (world, 60);
