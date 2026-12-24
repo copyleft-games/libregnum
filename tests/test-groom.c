@@ -1554,6 +1554,76 @@ test_component (void)
 	g_assert_cmpfloat (fabsf (v[2]), <, 1.0f);
 }
 
+static void
+write_text (const gchar *directory,
+            const gchar *name,
+            const gchar *text)
+{
+	g_autofree gchar *path = g_build_filename (directory, name, NULL);
+
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+}
+
+/* A coat from the asset cache is the one that was put there: the strands on
+ * its cards begin where root-spread says. */
+static void
+test_component_cached (void)
+{
+	g_autofree gchar            *directory = g_dir_make_tmp ("lrg-groom-XXXXXX", NULL);
+	g_autofree gchar            *path = g_build_filename (directory, "soft.rgroom", NULL);
+	g_autoptr(LrgMeshData)       ground = new_ground (4);
+	GrlImage                    *picture[2] = { NULL, NULL };
+	Color                       *colors[2];
+	gint                         width;
+	gint                         height;
+	guint                        k;
+	guint                        soft = 0;
+	gint                         i;
+
+	write_text (directory, "soft.rgroom", "layers:\n- name: a\n  density: 0\n  count: 100\n  root-spread: 0.7\n");
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgEntity3D)  entity = lrg_entity3d_new ();
+		LrgGroomComponent      *component = lrg_groom_component_new (NULL);
+
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (lrg_mesh_renderer_component_new_mesh_data (ground)));
+		g_object_set (component, "groom", path, NULL);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
+		g_assert_nonnull (lrg_groom_component_get_coat (component));
+		picture[k] = lrg_groom_coat_bake_texture (lrg_groom_component_get_coat (component), 0, 128, 64);
+	}
+	g_assert_cmpint (grl_image_get_width (picture[0]), ==, grl_image_get_width (picture[1]));
+	g_assert_cmpint (grl_image_get_height (picture[0]), ==, grl_image_get_height (picture[1]));
+	width = grl_image_get_width (picture[0]);
+	height = grl_image_get_height (picture[0]);
+	for (k = 0; k < 2; k++)
+	{
+		g_autofree gchar *shot = g_build_filename (directory, "cards.png", NULL);
+		Image             image;
+
+		g_assert_true (grl_image_export (picture[k], shot));
+		image = LoadImage (shot);
+		g_assert_cmpint (image.width, ==, width);
+		g_assert_cmpint (image.height, ==, height);
+		colors[k] = LoadImageColors (image);
+		UnloadImage (image);
+		g_unlink (shot);
+	}
+	for (i = 0; i < width * height; i++)
+	{
+		g_assert_cmpuint (colors[0][i].a, ==, colors[1][i].a);
+		soft += i % width < width / 8 && colors[0][i].a == 0;
+	}
+	g_assert_cmpuint (soft, >, 100);
+	for (k = 0; k < 2; k++)
+	{
+		UnloadImageColors (colors[k]);
+		g_object_unref (picture[k]);
+	}
+	g_unlink (path);
+	g_rmdir (directory);
+}
+
 /* ==========================================================================
  * Files
  * ========================================================================== */
@@ -2098,8 +2168,11 @@ int
 main (int   argc,
       char *argv[])
 {
-	gint result;
+	g_autofree gchar *own = g_dir_make_tmp ("test-groom-cache-XXXXXX", NULL);
+	gint              result;
 
+	/* never the user's */
+	g_setenv ("LRG_ASSET_CACHE", own, TRUE);
 	g_test_init (&argc, &argv, NULL);
 	gpu_ready = gpu_init ();
 
@@ -2124,6 +2197,7 @@ main (int   argc,
 	g_test_add_func ("/groom/pose", test_pose);
 	g_test_add_func ("/groom/wind", test_wind);
 	g_test_add_func ("/groom/component", test_component);
+	g_test_add_func ("/groom/component/cached", test_component_cached);
 	g_test_add_func ("/groom/document/round-trip", test_document);
 	g_test_add_func ("/groom/document/errors", test_document_errors);
 	g_test_add_func ("/groom/document/grow", test_grow_keeps_document);
@@ -2135,6 +2209,7 @@ main (int   argc,
 	g_test_add_func ("/groom/gpu/sway-bounds", test_gpu_sway_bounds);
 
 	result = g_test_run ();
+	lrg_asset_cache_trim (lrg_asset_cache_get_default (), 0);
 	if (gpu_ready)
 		CloseWindow ();
 	return result;
