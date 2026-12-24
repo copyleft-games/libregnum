@@ -147,6 +147,59 @@ test_pour (void)
 	g_assert_cmpfloat (level[2], >, level[1] + 4.0);
 }
 
+/* It is as loud in blocks of an audio device as in one piece. */
+static void
+test_blocks (void)
+{
+	static const guint block[4] = { RATE * 4, 1024, 512, 100 };
+	static gfloat      x[RATE * 4];
+	gdouble            level[4];
+	guint              k;
+
+	for (k = 0; k < 4; k++)
+	{
+		g_autoptr(LrgLiquidSound) sound = lrg_liquid_sound_new (NULL, RATE, 5);
+		guint                     i;
+
+		lrg_liquid_sound_set_pour (sound, 2e-4f, 2.4f, 0.01f, 0.3f);
+		for (i = 0; i + block[k] <= RATE * 4; i += block[k])
+			lrg_liquid_sound_render (sound, FALSE, &x[i], block[k]);
+		level[k] = decibel (rms (x, i));
+		g_test_message ("0.2 l/s in blocks of %u: %.1f dB", block[k], level[k]);
+		g_assert_cmpfloat_with_epsilon (level[k], level[0], 1.0);
+	}
+}
+
+/* A vessel that is taken away rings out: no step in the sound. */
+static void
+test_vessel_gone (void)
+{
+	g_autoptr(LrgLiquidSound) sound = lrg_liquid_sound_new (NULL, RATE, 9);
+	static gfloat             x[RATE];
+	gdouble                   inside = 0.0;
+	gdouble                   edge = 0.0;
+	guint                     i;
+
+	lrg_liquid_sound_set_vessel (sound, 0.035f, 0.05f);
+	lrg_liquid_sound_set_pour (sound, 2e-4f, 2.4f, 0.01f, 0.3f);
+	lrg_liquid_sound_render (sound, FALSE, x, RATE / 2);
+	lrg_liquid_sound_set_vessel (sound, 0.0f, 0.0f);
+	lrg_liquid_sound_set_pour (sound, 0.0f, 0.0f, 0.0f, 0.0f);
+	lrg_liquid_sound_render (sound, FALSE, &x[RATE / 2], RATE / 2);
+	for (i = 2; i < RATE - 1; i++)
+	{
+		const gdouble d = fabs (x[i + 1] - 3.0 * x[i] + 3.0 * x[i - 1] - x[i - 2]);
+
+		if (i + 1 >= RATE / 2 && i + 1 <= RATE / 2 + 2)
+			edge = MAX (edge, d);
+		else if (i < RATE / 2)
+			inside = MAX (inside, d);
+	}
+	g_test_message ("sharpest where it goes %.4f, before %.4f", edge, inside);
+	g_assert_cmpfloat (edge, <, inside);
+	g_assert_cmpfloat (rms (&x[RATE * 3 / 4], RATE / 4), <, 1e-4);
+}
+
 /* A glass that fills: its air column's note rises. */
 static void
 test_vessel (void)
@@ -316,7 +369,9 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/liquid/sound/bubble", test_bubble);
 	g_test_add_func ("/liquid/sound/pour", test_pour);
+	g_test_add_func ("/liquid/sound/blocks", test_blocks);
 	g_test_add_func ("/liquid/sound/vessel", test_vessel);
+	g_test_add_func ("/liquid/sound/vessel-gone", test_vessel_gone);
 	g_test_add_func ("/liquid/sound/splash", test_splash);
 	g_test_add_func ("/liquid/sound/flow", test_flow);
 	g_test_add_func ("/liquid/bubbles/rising", test_rising);

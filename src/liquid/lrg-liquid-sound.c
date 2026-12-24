@@ -18,6 +18,7 @@
 
 #define N_EVENTS    (1024)          /* a power of two */
 #define N_VOICES    (512)
+#define STRETCH     (256)           /* samples */
 #define AIR_DENSITY (1.204)
 #define AIR_SPEED   (343.2)
 #define G_EARTH     (9.81)
@@ -72,8 +73,7 @@ struct _LrgLiquidSound
 	gdouble    tone;
 	gdouble    y1;
 	gdouble    y2;
-	gdouble    slap;
-	gdouble    slap_fall;
+	gdouble    open;         /* how much of the vessel there is, 0 to 1 */
 	gint       sounding;
 };
 
@@ -176,10 +176,10 @@ push_event (LrgLiquidSound *self,
 {
 	const gint written = g_atomic_int_get (&self->written);
 
-	if (written - g_atomic_int_get (&self->read) >= N_EVENTS)
+	if ((guint) written - (guint) g_atomic_int_get (&self->read) >= N_EVENTS)
 		return FALSE;
 	self->events[written & (N_EVENTS - 1)] = *event;
-	g_atomic_int_set (&self->written, written + 1);
+	g_atomic_int_set (&self->written, (gint) ((guint) written + 1u));
 	return TRUE;
 }
 
@@ -377,7 +377,7 @@ take_events (LrgLiquidSound *self)
 		const Event e = self->events[r & (N_EVENTS - 1)];
 		guint       i;
 
-		g_atomic_int_set (&self->read, r + 1);
+		g_atomic_int_set (&self->read, (gint) ((guint) r + 1u));
 		if (e.many > 0)
 		{
 			/* no more voices than there are, louder instead */
@@ -414,11 +414,11 @@ take_events (LrgLiquidSound *self)
 	}
 }
 
-void
-lrg_liquid_sound_render (LrgLiquidSound *self,
-                         gboolean        below,
-                         gfloat         *out,
-                         guint           n)
+static void
+render_stretch (LrgLiquidSound *self,
+                gboolean        below,
+                gfloat         *out,
+                guint           n)
 {
 	const gdouble to_pascal = below ? self->liquid->density / (4.0 * G_PI) : AIR_DENSITY / (2.0 * G_PI);
 	gdouble       count;
@@ -427,8 +427,6 @@ lrg_liquid_sound_render (LrgLiquidSound *self,
 	guint         i;
 	guint         k;
 
-	g_return_if_fail (LRG_IS_LIQUID_SOUND (self));
-	g_return_if_fail (out != NULL || n == 0);
 	take_events (self);
 	count = g_atomic_int_get (&self->pour_count);
 	gain = g_atomic_int_get (&self->pour_gain) / 1000.0;
@@ -467,28 +465,56 @@ lrg_liquid_sound_render (LrgLiquidSound *self,
 		else
 			k++;
 	}
-	if (tone > 0.0 && !below)
+	/* a vessel that is taken away rings on for a moment, or it would click */
+	if (!below && (tone > 0.0 || self->open > 0.0))
 	{
+		const gdouble want = tone > 0.0 ? 1.0 : 0.0;
+
 		/* The air above rings.  A pipe with one open end gives 4 / pi of its Q
 		 * more flow at the note than it takes; what an opening as wide as a
 		 * glass sends out leaves it a Q of about 12. */
-		if (self->tone <= 0.0)
+		if (self->open <= 0.0)
 			self->tone = tone;
+		if (tone <= 0.0)
+			tone = self->tone;
 		for (i = 0; i < n; i++)
 		{
 			gdouble r;
 			gdouble y;
 
 			self->tone += 0.0005 * (tone - self->tone);
+			self->open += 0.001 * (want - self->open);
 			r = exp (-G_PI * self->tone / 12.0 / self->rate);
 			y = (1.0 - r * r) * sin (2.0 * G_PI * self->tone / self->rate) * out[i] + 2.0 * r * cos (2.0 * G_PI * self->tone / self->rate) * self->y1 -
 			    r * r * self->y2;
 			self->y2 = self->y1;
 			self->y1 = y;
-			out[i] += (gfloat) (12.0 * 4.0 / G_PI * y);
+			out[i] += (gfloat) (self->open * 12.0 * 4.0 / G_PI * y);
 		}
+		if (want == 0.0 && self->open < 1e-4)
+			self->open = self->y1 = self->y2 = 0.0;
 	}
 	g_atomic_int_set (&self->sounding, (gint) self->n_voices);
+}
+
+void
+lrg_liquid_sound_render (LrgLiquidSound *self,
+                         gboolean        below,
+                         gfloat         *out,
+                         guint           n)
+{
+	g_return_if_fail (LRG_IS_LIQUID_SOUND (self));
+	g_return_if_fail (out != NULL || n == 0);
+	/* A pour makes its bubbles for a stretch ahead, and there is room for so
+	 * many only: a long block at once would leave most of them out. */
+	while (n > 0)
+	{
+		const guint k = MIN (n, STRETCH);
+
+		render_stretch (self, below, out, k);
+		out += k;
+		n -= k;
+	}
 }
 
 guint
