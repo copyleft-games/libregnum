@@ -248,8 +248,8 @@ gsize lrg_gpu_compute_get_max_buffer_size (LrgGpuCompute *self);
  * lrg_gpu_compute_get_max_buffers:
  * @self: an #LrgGpuCompute
  *
- * Returns: how many storage buffers one program can use: 8 at least with
- *   desktop OpenGL, 4 with OpenGL ES
+ * Returns: how many storage buffers one program can use, bound at 0 and up: 8
+ *   at least with desktop OpenGL, 4 with OpenGL ES
  *
  * Since: 0.34
  */

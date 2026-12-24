@@ -52,7 +52,7 @@ if (lrg_gpu_readback_is_ready (later))
 
 - Programs get =#version 430 core= or =#version 310 es= with precision lines in front; =defines= are =NAME VALUE= lines. A program that does not compile gives the driver's log.
 - Between two programs where the second reads what the first wrote there has to be a barrier (=LrgGpuBarrier=). Programs without one between them may overlap, which is faster.
-- An OpenGL ES driver may allow only 4 storage buffers a program, desktop ones at least 8: =lrg_gpu_compute_get_max_buffers()=.
+- An OpenGL ES driver may allow only 4 storage buffers a program, desktop ones at least 8, bound at 0 and up: =lrg_gpu_compute_get_max_buffers()=.
 - Drawing goes on as before: dispatching leaves no program bound. Everything belongs to the thread of its context.
 - In OpenGL ES a program can read and write only one-channel images (=r32f=, =r32ui=) at once.
 - Times: =lrg_gpu_compute_set_timing()= switches them on, then =lrg_gpu_compute_begin_timer()=, =lrg_gpu_compute_end_timer()= and, some frames later, =lrg_gpu_compute_get_time()=. The marks wait for the programs before them; plain timestamps do not on Intel's Mesa driver, where [[file:../debug/gpu-timer.org][LrgGpuTimer]] reads next to nothing for compute work.

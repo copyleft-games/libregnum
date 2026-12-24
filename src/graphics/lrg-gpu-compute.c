@@ -48,6 +48,7 @@
 #define GL_MAX_SHADER_STORAGE_BLOCK_SIZE_ 0x90DE
 #define GL_MAX_3D_TEXTURE_SIZE_          0x8073
 #define GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS_ 0x90DB
+#define GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS_ 0x90DD
 #define GL_SYNC_GPU_COMMANDS_COMPLETE_   0x9117
 #define GL_ALREADY_SIGNALED_             0x911A
 #define GL_CONDITION_SATISFIED_          0x911C
@@ -559,6 +560,7 @@ examine (LrgGpuCompute *self,
 {
 	const gchar *version;
 	const gchar *missing = NULL;
+	gint         bindings = 0;
 
 	if (!load_first (&self->gl, load))
 	{
@@ -593,6 +595,9 @@ examine (LrgGpuCompute *self,
 	self->gl.GetInteger64v (GL_MAX_SHADER_STORAGE_BLOCK_SIZE_, &self->max_buffer);
 	self->gl.GetIntegerv (GL_MAX_3D_TEXTURE_SIZE_, &self->max_texture);
 	self->gl.GetIntegerv (GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS_, &self->max_buffers);
+	/* and as many can be bound, which a driver counts apart */
+	self->gl.GetIntegerv (GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS_, &bindings);
+	self->max_buffers = MIN (self->max_buffers, bindings);
 	self->can_time = !self->es && self->gl.GenQueries != NULL && self->gl.DeleteQueries != NULL
 	                 && self->gl.QueryCounter != NULL && self->gl.GetQueryObjectuiv != NULL
 	                 && self->gl.GetQueryObjectui64v != NULL;
