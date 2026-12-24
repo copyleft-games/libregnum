@@ -669,6 +669,7 @@
 #include "liquid/lrg-liquid-component.h"
 #include "liquid/lrg-liquid-particles.h"
 #include "liquid/lrg-liquid-renderer.h"
+#include "lighting/lrg-path-tracer-liquid.h"
 #include "liquid/lrg-liquid-sound.h"
 #include "liquid/lrg-liquid-bubbles.h"
 #include "liquid/lrg-liquid-bubbles-component.h"

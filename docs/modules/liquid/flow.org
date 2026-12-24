@@ -85,6 +85,8 @@ main (void)
 | =lrg_liquid_flow_set_spill()= | offers what falls (=LrgLiquidSpillFunc=) to somebody else, as =lrg_liquid_particles_set_flow()= does (several boxes can) |
 | =lrg_liquid_flow_set_gravity()= | |
 
+It carries mud, heat and a film of oil: [[file:mixing.org::#liquid-cargo][mixing]].
+
 Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the level by what they displace, make waves and are carried along.
 
 =lrg_liquid_flow_advance()= does nothing once =lrg_liquid_flow_is_still()=; in a wind it never is. =lrg_liquid_flow_get_falls()= lists where it falls (=LrgLiquidFall=, =lrg_liquid_fall_copy()=, =lrg_liquid_fall_free()=, =lrg_liquid_fall_get_type()=); =lrg_liquid_flow_get_volume()=, =lrg_liquid_flow_get_n_wet()=, =lrg_liquid_flow_get_liquid()=, =lrg_liquid_flow_get_snapshot()= tell the rest.
@@ -149,5 +151,5 @@ Making the floors of the house takes 11 ms. When something changes only its colu
 - A room under pressure holds up to a hundredth more than fits, for each 0.25 m of head.
 - No air is trapped under ceilings, and no pressure of the gas acts on the surface.
 - Floors are level within a cell; holes in floors smaller than a third of a cell are closed.
-- One liquid in one flow.
+- One liquid in one flow, and [[file:mixing.org::#liquid-cargo][a film of another]] on it.
 - Waves in a basin go on for minutes, as they do in life: a flood with things afloat in it rarely comes to rest.

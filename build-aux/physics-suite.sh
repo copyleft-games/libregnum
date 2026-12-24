@@ -98,7 +98,29 @@ test-liquid-sound /liquid/bubbles/rising
 test-liquid-particles /liquid/particles/column
 test-liquid-particles /liquid/particles/cup
 test-liquid-particles /liquid/particles/honey
-test-liquid-particles /liquid/particles/drop"
+test-liquid-particles /liquid/particles/drop
+test-liquid-laws /liquid/laws/viscosity
+test-liquid-laws /liquid/laws/heat
+test-liquid-laws /liquid/laws/between
+test-liquid-laws /liquid/laws/blend
+test-liquid-laws /liquid/laws/matter
+test-liquid-thick /liquid/thick/film
+test-liquid-thick /liquid/thick/drop
+test-liquid-thick /liquid/thick/free
+test-liquid-mix /liquid/mix/oil
+test-liquid-mix /liquid/mix/petrol
+test-liquid-mix /liquid/mix/mercury
+test-liquid-mix /liquid/mix/alike
+test-liquid-mix /liquid/mix/cream
+test-liquid-mix /liquid/mix/blend
+test-liquid-mix /liquid/mix/conduction
+test-liquid-mix /liquid/mix/cooling
+test-liquid-mix /liquid/mix/melting
+test-liquid-mix /liquid/mix/settle
+test-liquid-cargo /liquid/cargo/books
+test-liquid-cargo /liquid/cargo/fay
+test-liquid-cargo /liquid/cargo/warm
+test-liquid-cargo /liquid/cargo/pool"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

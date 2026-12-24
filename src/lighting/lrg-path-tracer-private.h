@@ -394,6 +394,7 @@ typedef struct
 	gfloat *cells;               /* 4 a cell: extinction in 1/m, K over 293 */
 	gfloat  most;                /* the largest extinction */
 	gfloat  tint[3];             /* the share of the light that it scatters */
+	gboolean within;             /* in liquid, not in the air */
 } PtSmoke;
 
 G_GNUC_INTERNAL void     _lrg_pt_smoke_unref         (PtSmoke       *self);

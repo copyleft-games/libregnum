@@ -96,6 +96,10 @@ test_film (gconstpointer gpu)
 		thick->surface_tension = 0.0f;
 		p = new_box (thick, 0.04f, 0.30f, 0.04f, 0.004f, 60000, gpu);
 		lrg_liquid_particles_set_gravity (p, pull);
+		/* what is not a tolerance changes nothing, and a finer one little */
+		lrg_liquid_particles_set_tolerance (p, NAN);
+		if (i == 4)
+			lrg_liquid_particles_set_tolerance (p, 0.001f);
 		lrg_liquid_particles_add_box (p, 0, (const gfloat[3]) { 0, 0.05f, 0 }, (const gfloat[3]) { 0.02f, 0.27f, 0.04f }, NULL);
 		for (k = 0; k < frames; k++)
 			lrg_liquid_particles_advance (p, (gfloat) rows[i].frame);

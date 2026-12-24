@@ -110,6 +110,17 @@ guint lrg_liquid_particles_add_liquid (LrgLiquidParticles *self,
                                        const LrgLiquid    *liquid);
 
 /**
+ * lrg_liquid_particles_get_n_liquids:
+ * @self: an #LrgLiquidParticles
+ *
+ * Returns: how many liquids there are, one at first
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_particles_get_n_liquids (LrgLiquidParticles *self);
+
+/**
  * lrg_liquid_particles_get_liquid:
  * @self: an #LrgLiquidParticles
  * @number: the number of a liquid

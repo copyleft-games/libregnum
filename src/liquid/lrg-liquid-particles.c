@@ -29,6 +29,7 @@
 #include "../air/lrg-air-grid-private.h"
 #include "../core/lrg-math3d.h"
 #include "../core/lrg-worker-team-private.h"
+#include "../modelling/lrg-mesh-modify.h"
 #include "../modelling/lrg-sdf-mesher.h"
 
 #define MAX_PARTS   (64)
@@ -3442,6 +3443,13 @@ lrg_liquid_particles_add_liquid (LrgLiquidParticles *self,
 }
 
 guint
+lrg_liquid_particles_get_n_liquids (LrgLiquidParticles *self)
+{
+	g_return_val_if_fail (LRG_IS_LIQUID_PARTICLES (self), 0);
+	return self->n_liquids;
+}
+
+guint
 lrg_liquid_particles_add_matter (LrgLiquidParticles    *self,
                                  const LrgLiquidMatter *matter)
 {
@@ -4320,9 +4328,10 @@ skin_distance (const gfloat *x,
 	return sqrtf (mean[0] * mean[0] + mean[1] * mean[1] + mean[2] * mean[2]) - 0.45f * s->cell;
 }
 
-LrgMeshData *
-lrg_liquid_particles_create_mesh (LrgLiquidParticles *self,
-                                  gint                liquid)
+/* Of the liquids whose bit is set in @which. */
+static LrgMeshData *
+create_mesh (LrgLiquidParticles *self,
+             guint               which)
 {
 	g_autoptr(LrgSdfMesher) mesher = NULL;
 	Skin                    skin;
@@ -4335,12 +4344,11 @@ lrg_liquid_particles_create_mesh (LrgLiquidParticles *self,
 	guint                   i;
 	guint                   k;
 
-	g_return_val_if_fail (LRG_IS_LIQUID_PARTICLES (self), NULL);
 	p = lrg_liquid_particles_read (self, &n);
 	n /= 8;
 	for (i = 0; i < n; i++)
 	{
-		if (liquid >= 0 && (gint) p[i * 8 + 3] != liquid)
+		if (!(which & (1u << (guint) p[i * 8 + 3])))
 			continue;
 		used++;
 		for (k = 0; k < 3; k++)
@@ -4365,12 +4373,12 @@ lrg_liquid_particles_create_mesh (LrgLiquidParticles *self,
 	skin.order = g_new (guint32, used);
 #define BIN(i) ((gint) ((p[(i) * 8] - min[0]) / (2.0f * self->dx)) + skin.n[0] * ((gint) ((p[(i) * 8 + 1] - min[1]) / (2.0f * self->dx)) + skin.n[1] * (gint) ((p[(i) * 8 + 2] - min[2]) / (2.0f * self->dx))))
 	for (i = 0; i < n; i++)
-		if (liquid < 0 || (gint) p[i * 8 + 3] == liquid)
+		if (which & (1u << (guint) p[i * 8 + 3]))
 			skin.first[BIN (i) + 2]++;
 	for (i = 2; i < (guint) (skin.n[0] * skin.n[1] * skin.n[2]) + 2; i++)
 		skin.first[i] += skin.first[i - 1];
 	for (i = 0; i < n; i++)
-		if (liquid < 0 || (gint) p[i * 8 + 3] == liquid)
+		if (which & (1u << (guint) p[i * 8 + 3]))
 			skin.order[skin.first[BIN (i) + 1]++] = i;
 #undef BIN
 	mesher = lrg_sdf_mesher_new ();
@@ -4381,6 +4389,32 @@ lrg_liquid_particles_create_mesh (LrgLiquidParticles *self,
 	g_free (skin.first);
 	g_free (skin.order);
 	if (mesh != NULL)
+	{
+		/* the grain of the particles goes, the volume stays */
+		(void) lrg_mesh_data_smooth_taubin (mesh, 8, 0.5f, 0.53f, NULL, NULL);
 		lrg_mesh_data_set_smooth (mesh, TRUE);
+	}
 	return mesh;
+}
+
+LrgMeshData *
+lrg_liquid_particles_create_mesh (LrgLiquidParticles *self,
+                                  gint                liquid)
+{
+	g_return_val_if_fail (LRG_IS_LIQUID_PARTICLES (self), NULL);
+	g_return_val_if_fail (liquid < LRG_LIQUID_PARTICLES_MAX_LIQUIDS, NULL);
+	return create_mesh (self, liquid < 0 ? G_MAXUINT : 1u << liquid);
+}
+
+LrgMeshData *
+_lrg_liquid_particles_create_body (LrgLiquidParticles *self,
+                                   guint               liquid)
+{
+	guint which = 0;
+	guint i;
+
+	for (i = 0; i < self->n_liquids; i++)
+		if (lrg_liquid_mixes_with (self->liquids[i], self->liquids[liquid]))
+			which |= 1u << i;
+	return create_mesh (self, which);
 }

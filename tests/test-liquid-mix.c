@@ -105,14 +105,13 @@ mixed (LrgLiquidParticles *p,
  * between them, whether they weigh nearly the same or thirteen times as
  * much. */
 static void
-test_part (gconstpointer gpu)
+part (gconstpointer gpu,
+      guint         i)
 {
 	static const struct { const gchar *a; const gchar *b; gfloat density; gdouble seconds; } pairs[] = {
 		{ "water", "oil", 0.0f, 5.0 }, { "water", "petrol", 0.0f, 4.0 }, { "petrol", "mercury", 0.0f, 3.0 }, { "water", "oil", 978.0f, 12.0 }
 	};
-	guint i;
 
-	for (i = 0; i < G_N_ELEMENTS (pairs); i++)
 	{
 		const gfloat                  size[3] = { 0.06f, 0.10f, 0.06f };
 		g_autoptr(LrgLiquid)          a = lrg_liquid_new_preset (pairs[i].a);
@@ -125,7 +124,9 @@ test_part (gconstpointer gpu)
 
 		if (pairs[i].density > 0.0f)
 			b->density = pairs[i].density;
+		g_assert_cmpuint (lrg_liquid_particles_get_n_liquids (p), ==, 1);
 		other = lrg_liquid_particles_add_liquid (p, b);
+		g_assert_cmpuint (lrg_liquid_particles_get_n_liquids (p), ==, 2);
 		stir_in (p, other, 0.5, size, 0.0f, 0.06f);
 		lrg_liquid_particles_get_totals (p, &totals);
 		volume[0] = totals.volume[0];
@@ -139,6 +140,31 @@ test_part (gconstpointer gpu)
 		g_assert_cmpfloat (totals.volume[0], ==, volume[0]);
 		g_assert_cmpfloat (totals.volume[1], ==, volume[1]);
 	}
+}
+
+static void
+test_oil (gconstpointer gpu)
+{
+	part (gpu, 0);
+}
+
+static void
+test_petrol (gconstpointer gpu)
+{
+	part (gpu, 1);
+}
+
+static void
+test_mercury (gconstpointer gpu)
+{
+	part (gpu, 2);
+}
+
+/* Two hundredths lighter than water. */
+static void
+test_alike (gconstpointer gpu)
+{
+	part (gpu, 3);
 }
 
 /* A drop of petrol that is several cells wide rises in water, and joins the
@@ -234,7 +260,7 @@ test_drop (gconstpointer gpu)
 		physics_check ("mixing", physics_words ("Drop of petrol of %.1f mm rises in water", d * 1e3), "Clift, Grace and Weber 1978", "m/s", want, speed,
 		               0.15 * want);
 	/* and joins the layer */
-	run (p, 2.0, 1.0 / 60.0);
+	run (p, gpu != NULL ? 2.0 : 1.0, 1.0 / 60.0);
 	g_assert_cmpfloat (mixed (p, other), <, 0.02);
 }
 
@@ -278,12 +304,9 @@ test_cream (gconstpointer gpu)
 			}
 		mean[k] = sum / m;
 	}
-	/* those that were not yet at the top moved on with the speed */
-	for (i = 0, k = 0; i < n; i += 8)
-		k += (guint) q[i + 3] == other && q[i + 1] < 0.25f;
-	(void) k;
+	/* those that began in the uppermost sixth had arrived before */
 	physics_check ("mixing", "A tenth of oil in drops of 3 mm creams at", "Richardson and Zaki 1954", "cm/s", want * 100.0,
-	               (mean[1] - mean[0]) / 0.5 * 100.0 * 0.30 / 0.25 * 1.0, 0.35 * want * 100.0);
+	               (mean[1] - mean[0]) / 0.5 * 100.0 * 0.30 / 0.25, 0.35 * want * 100.0);
 }
 
 static gdouble
@@ -566,12 +589,88 @@ test_gifts (gconstpointer gpu)
 	g_assert_cmpfloat (totals.matter[0], >, 1e-6);
 }
 
+/* Traced: honey is amber, a cloud of ink in water dark, mercury a mirror. */
+static void
+test_traced (void)
+{
+	static const gchar *const names[3] = { "honey", "water", "mercury" };
+	gfloat                    seen[3][3];
+	guint                     i;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgLiquid)          liquid = lrg_liquid_new_preset (names[i]);
+		g_autoptr(LrgLiquidParticles) p = new_box (liquid, 0.04f, 0.04f, 0.04f, 0.005f, NULL);
+		g_autoptr(LrgPathTracer)      tracer = lrg_path_tracer_new ();
+		g_autoptr(LrgCamera3D)        camera = lrg_camera3d_new ();
+		g_autoptr(GError)             error = NULL;
+		LrgHdrCanvas                 *canvas;
+		const gfloat                  middle[3] = { 0.02f, 0.02f, 0.02f };
+		guint                         x;
+		guint                         y;
+		guint                         k;
+
+		if (i == 1)
+		{
+			g_autoptr(LrgLiquidMatter) ink = lrg_liquid_matter_new_preset ("ink");
+
+			lrg_liquid_particles_add_matter (p, ink);
+		}
+		lrg_liquid_particles_add_box (p, 0, (const gfloat[3]) { 0, 0, 0 }, (const gfloat[3]) { 0.04f, 0.04f, 0.04f }, NULL);
+		if (i == 1)
+			lrg_liquid_particles_give_matter (p, middle, 0.012f, 0, 3e-6);
+		run (p, 0.05, 1.0 / 60.0);
+		lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (tracer), 32, 32);
+		g_object_set (lrg_path_tracer_get_settings (tracer), "samples", 32, NULL);
+		lrg_path_tracer_set_sky_color (tracer, 1.0f, 1.0f, 1.0f);
+		g_assert_cmpuint (lrg_path_tracer_add_liquid (tracer, p), ==, 1);
+		lrg_camera3d_set_position_xyz (camera, 0.02f, 0.02f, 0.16f);
+		lrg_camera3d_set_target_xyz (camera, 0.02f, 0.02f, 0.02f);
+		lrg_camera3d_set_fovy (camera, 12.0f);
+		lrg_path_tracer_set_camera (tracer, camera, NULL);
+		g_assert_true (lrg_path_tracer_render (tracer, NULL, &error));
+		g_assert_no_error (error);
+		canvas = lrg_path_tracer_get_canvas (tracer, LRG_PATH_TRACER_OUTPUT_COLOR);
+		g_assert_nonnull (canvas);
+		memset (seen[i], 0, sizeof seen[i]);
+		for (y = 12; y < 20; y++)
+			for (x = 12; x < 20; x++)
+			{
+				gfloat c[4];
+
+				lrg_hdr_canvas_get_pixel (canvas, x, y, c);
+				for (k = 0; k < 3; k++)
+					seen[i][k] += c[k] / 64.0f;
+			}
+		g_test_message ("%s: %.3f %.3f %.3f", names[i], (gdouble) seen[i][0], (gdouble) seen[i][1], (gdouble) seen[i][2]);
+	}
+	/* 4 cm of it, seen against white */
+	g_assert_cmpfloat (seen[0][0], >, 4.0f * seen[0][2]);
+	g_assert_cmpfloat (seen[0][0], >, 1.5f * seen[0][1]);
+	/* ink takes red */
+	g_assert_cmpfloat (seen[1][0], <, 0.6f);
+	g_assert_cmpfloat (seen[1][2], >, seen[1][0]);
+	g_assert_cmpfloat (seen[2][0], >, 0.4f);
+	{
+		g_autoptr(LrgLiquid)   lava = lrg_liquid_new_preset ("lava");
+		g_autoptr(LrgLiquid)   water = lrg_liquid_new_preset (NULL);
+		g_autoptr(LrgMaterial) material = lrg_material_new ();
+
+		lrg_liquid_setup_material (lava, material);
+		g_assert_cmpfloat (lrg_material_get_transmission (material), ==, 0.0f);
+		g_assert_cmpfloat (lrg_material_get_emission_strength (material), >, 0.0f);
+		lrg_liquid_setup_material (water, material);
+		g_assert_cmpfloat (lrg_material_get_transmission (material), ==, 1.0f);
+		g_assert_cmpfloat_with_epsilon (lrg_material_get_ior (material), 1.333f, 1e-4f);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
 {
 	static const struct { const gchar *name; GTestDataFunc func; } both[] = {
-		{ "part", test_part }, { "drop", test_drop }, { "cream", test_cream }, { "blend", test_blend }, { "conduction", test_conduction },
+		{ "oil", test_oil }, { "petrol", test_petrol }, { "mercury", test_mercury }, { "alike", test_alike }, { "drop", test_drop }, { "cream", test_cream }, { "blend", test_blend }, { "conduction", test_conduction },
 		{ "cooling", test_cooling }, { "melting", test_melting }, { "settle", test_settle }, { "gifts", test_gifts }
 	};
 	guint i;
@@ -585,6 +684,7 @@ main (int   argc,
 
 		g_test_add_data_func (path, NULL, both[i].func);
 	}
+	g_test_add_func ("/liquid/mix/traced", test_traced);
 	card = lrg_gpu_compute_new_windowless (NULL);
 	/* software takes minutes for all of them */
 	for (i = 0; card != NULL && i < G_N_ELEMENTS (both); i++)

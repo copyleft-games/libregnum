@@ -33,6 +33,9 @@ G_GNUC_INTERNAL void                _lrg_liquid_floating_leave (LrgLiquidFloatin
 G_GNUC_INTERNAL LrgGpuBuffer *      _lrg_liquid_particles_get_load_buffer (LrgLiquidParticles *self);
 G_GNUC_INTERNAL const gfloat *      _lrg_liquid_particles_read_raw_loads  (LrgLiquidParticles *self,
                                                                            guint              *out_n);
+/* The mesh of a liquid with all it blends with. */
+G_GNUC_INTERNAL LrgMeshData *       _lrg_liquid_particles_create_body    (LrgLiquidParticles *self,
+                                                                           guint               liquid);
 /* The hottest that it can be, by all that was said, K. */
 G_GNUC_INTERNAL gfloat              _lrg_liquid_particles_get_hottest     (LrgLiquidParticles *self);
 
