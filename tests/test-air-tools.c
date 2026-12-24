@@ -328,6 +328,64 @@ test_first_level (void)
 	}
 }
 
+static guint
+check_names (LrgNode     *node,
+             LrgRegistry *registry,
+             const gchar *file)
+{
+	GPtrArray *components = lrg_node_get_components (node);
+	GPtrArray *children = lrg_node_get_children (node);
+	guint      n = 0;
+	guint      i;
+
+	for (i = 0; components != NULL && i < components->len; i++)
+	{
+		LrgComponentDesc *desc = g_ptr_array_index (components, i);
+		const gchar      *type = lrg_component_desc_get_type_name (desc);
+		GType             gtype = lrg_registry_lookup (registry, type);
+		GObjectClass     *klass;
+		GList            *keys = lrg_component_desc_get_keys (desc);
+		GList            *key;
+
+		if (gtype == G_TYPE_INVALID)
+			g_error ("%s: %s: there is no %s", file, lrg_node_get_name (node), type);
+		klass = g_type_class_ref (gtype);
+		for (key = keys; key != NULL; key = key->next, n++)
+			if (g_object_class_find_property (klass, key->data) == NULL)
+				g_error ("%s: %s: %s has no property %s", file, lrg_node_get_name (node), type, (const gchar *) key->data);
+		g_list_free (keys);
+		g_type_class_unref (klass);
+	}
+	for (i = 0; children != NULL && i < children->len; i++)
+		n += check_names (g_ptr_array_index (children, i), registry, file);
+	return n;
+}
+
+/* The levels of the examples name nothing that is not there (any more). */
+static void
+test_example_levels (void)
+{
+	static const gchar *const files[] = {
+		"air/first", "air/flat", "air/flat-furnished", "air/hall", "air/hall-furnished", "air/range", "air/showcase", "air/start",
+		"air/storm", "liquid/flat", "liquid/kitchen", "liquid/pool"
+	};
+	LrgRegistry *registry = lrg_engine_get_registry (lrg_engine_get_default ());
+	guint        n = 0;
+	guint        i;
+
+	for (i = 0; i < G_N_ELEMENTS (files); i++)
+	{
+		g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+		g_autoptr(GError)             error = NULL;
+		g_autofree gchar             *path = g_strdup_printf ("../examples/data/%s.rlevel", files[i]);
+		g_autoptr(LrgLevel)           level = lrg_level_serializer_load_from_file (serializer, path, &error);
+
+		g_assert_no_error (error);
+		n += check_names (lrg_level_get_root (level), registry, files[i]);
+	}
+	g_assert_cmpuint (n, >, 100);
+}
+
 /* The project to begin with: nothing in it is wrong. */
 static void
 test_template (void)
@@ -1202,6 +1260,7 @@ main (int   argc,
 	g_test_add_func ("/air-tools/anew", test_anew);
 	g_test_add_func ("/air-tools/words", test_words);
 	g_test_add_func ("/air-tools/first-level", test_first_level);
+	g_test_add_func ("/air-tools/example-levels", test_example_levels);
 	g_test_add_func ("/air-tools/template", test_template);
 	g_test_add_func ("/air-tools/slice", test_slice);
 	g_test_add_func ("/air-tools/report", test_report);

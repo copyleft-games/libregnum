@@ -94,7 +94,7 @@ Nothing takes this wind unless it is asked to: =follow-all= for a level, =air-fo
 | =LrgGroomComponent= | the air at its entity, 10 m/s for a sway of 1 |
 | =LrgFoliageComponent=, =LrgTerrainComponent=, =LrgFoliage= | trees lean, 20 cm at the top of 5 m in 10 m/s, and hold at half of their height; grass swings further |
 | =LrgWaterComponent= | the height of its waves, with the square of the wind: 1 for 5 m/s |
-| =LrgLandscapeComponent= | wind in 10 m, 9 m/s for 1: grass, plants, trees, clouds |
+| =LrgLandscapeComponent= | wind in 10 m as its =wind=, in m/s: grass, plants, trees, clouds; =flutter= counts in full at 7 m/s, twice from 14 |
 | =LrgParticleComponent=, =LrgParticleSystem= | an =LrgAirParticleForce= (=lrg_air_particle_force_new()=): each particle goes with the air where it is |
 | =LrgGpuParticles=, =LrgBillboardBatch=, =LrgGrassField=, =LrgVoxelWeatherFx= | the air at the point that is given |
 | =LrgWeather=, =LrgWeatherManager=, =LrgWeatherEffect=, =LrgWetWeather= | rain and snow |
