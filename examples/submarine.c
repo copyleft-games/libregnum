@@ -88,7 +88,7 @@ static const Scene lost_scenes[] = {
 	  "The walls come nearer: the string was taut", FALSE, FALSE, FALSE, 0.0f },
 	{ 221.5, 10.5, TRUE, { { -0.28f, 0.12f, 1.12f }, { -0.24f, 0.15f, 1.06f } }, { { 0.42f, 0.66f, 0.40f }, { 0.44f, 0.62f, 0.42f } }, 66.0f,
 	  "A crack in a weld", FALSE, FALSE, FALSE, 0.0f },
-	{ 6.8, 10.5, TRUE, { { -0.05f, 0.05f, 2.86f }, { -0.03f, 0.08f, 2.74f } }, { { 0.02f, 0.14f, 0.5f }, { 0.04f, 0.18f, 0.5f } }, 80.0f,
+	{ 6.8, 10.5, TRUE, { { 0.05f, 0.22f, 0.28f }, { 0.02f, 0.24f, 0.36f } }, { { -0.12f, 0.10f, 2.4f }, { -0.15f, 0.12f, 2.4f } }, 80.0f,
 	  "The more of them, the faster it goes", TRUE, FALSE, FALSE, 0.0f },
 	{ 0.5, 11.0, FALSE, { { 10000.0f, 20.0f, 0.0f }, { 10000.0f, 20.0f, 0.0f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
 	  "Ten kilometres away, in the sea", TRUE, FALSE, FALSE, 0.0f },
