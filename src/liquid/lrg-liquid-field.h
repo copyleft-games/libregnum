@@ -183,6 +183,35 @@ void lrg_liquid_basin_set_current (LrgLiquidBasin *self,
                                    const gfloat   *velocity);
 
 /**
+ * lrg_liquid_basin_set_closed:
+ * @self: a box from lrg_liquid_basin_new()
+ * @closed: whether its walls hold the liquid; not at first, as in a lake
+ * @rim: height of the lowest of them, world y; %G_MAXFLOAT for one nothing runs
+ *   over
+ *
+ * What goes into a closed basin raises it by the volume it takes, and what
+ * leaves lets it back.  Liquid over @rim is gone, and the basin is lower by that
+ * when things are taken out again.  #LrgBuoyancy tells the basin what is in it.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_basin_set_closed (LrgLiquidBasin *self,
+                                  gboolean        closed,
+                                  gfloat          rim);
+
+/**
+ * lrg_liquid_basin_get_overflow:
+ * @self: an #LrgLiquidBasin
+ *
+ * Returns: m3 that have run over the rim of a closed one
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_liquid_basin_get_overflow (LrgLiquidBasin *self);
+
+/**
  * lrg_liquid_basin_get_liquid:
  * @self: an #LrgLiquidBasin
  *

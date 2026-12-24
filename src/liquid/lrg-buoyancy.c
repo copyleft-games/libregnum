@@ -830,10 +830,7 @@ typedef struct
 	gboolean         disabled;
 	gboolean         wet;
 	gdouble          added;       /* vertical, carried so far */
-	gdouble          volume;
-	LrgLiquidField  *field;       /* that was told about volume; not owned */
-	gfloat           last[3];     /* where it was told */
-	gfloat           radius;
+	LiquidRoom       room;
 	gboolean         displaces;   /* a static one that takes room too */
 	gboolean         seen;        /* one that is not free: @pose is */
 	gfloat           pose[16];
@@ -967,12 +964,7 @@ _lrg_buoyancy_sample (LrgBuoyancy     *self,
 static void
 body_dry (Body *body)
 {
-	const gfloat none[3] = { 0.0f, 0.0f, 0.0f };
-
-	if (body->field != NULL && body->volume != 0.0)
-		lrg_liquid_field_push (body->field, body->last, body->radius, none, (gfloat) -body->volume);
-	body->field = NULL;
-	body->volume = 0.0;
+	_lrg_liquid_room_leave (&body->room);
 	body->added = 0.0;
 	body->wet = FALSE;
 	memset (&body->state, 0, sizeof body->state);
@@ -1094,42 +1086,6 @@ sample_patch (LrgBuoyancy     *self,
 	return TRUE;
 }
 
-/* What the liquid gets back of a body: a push, and the room it takes where it is
- * now. */
-static void
-tell_field (Body           *body,
-            LrgLiquidField *field,
-            const gfloat   *at,
-            gfloat          radius,
-            const gfloat   *impulse,
-            gdouble         volume)
-{
-	const gfloat none[3] = { 0.0f, 0.0f, 0.0f };
-	const gfloat moved = hypotf (at[0] - body->last[0], at[2] - body->last[2]);
-
-	/* what moves through the liquid takes its room along: it rises before it and
-	 * falls behind it */
-	if (body->field != NULL && body->volume != 0.0 && (body->field != field || moved > 0.02f * body->radius))
-	{
-		lrg_liquid_field_push (body->field, body->last, body->radius, none, (gfloat) -body->volume);
-		body->field = NULL;
-	}
-	if (body->field == NULL)
-	{
-		body->volume = 0.0;
-		body->radius = radius;
-		memcpy (body->last, at, sizeof body->last);
-	}
-	/* the sum of what was told stays what it is, to the last bit */
-	{
-		const gfloat more = (gfloat) (volume - body->volume);
-
-		lrg_liquid_field_push (field, body->last, body->radius, impulse, more);
-		body->volume += more;
-	}
-	body->field = field;
-}
-
 /* Whether a flow has a body among its walls: then it makes room for itself. */
 static gboolean
 is_wall (LrgLiquidField *field,
@@ -1205,7 +1161,7 @@ step_fixed (LrgBuoyancy *self,
 	rests = body->seen && memcmp (body->pose, m, sizeof m) == 0;
 	body->seen = TRUE;
 	memcpy (body->pose, m, sizeof m);
-	if (rests && body->wet && body->field == field && fabs (patch.surface[4] - body->state.surface) < 1e-4)
+	if (rests && body->wet && body->room.field == field && fabs (patch.surface[4] - body->state.surface) < 1e-4)
 		return;
 	speed = sqrt (speed);
 	/* faster than that it was put there */
@@ -1224,7 +1180,7 @@ step_fixed (LrgBuoyancy *self,
 		impulse[k] = (gfloat) (-wet.drag[k] * dt);
 		at[k] = (gfloat) middle[k];
 	}
-	tell_field (body, field, at, (gfloat) MAX (sqrt (wet.waterplane / G_PI), 0.5 * hull->diameter), impulse, wet.volume);
+	_lrg_liquid_room_tell (&body->room, field, at, (gfloat) MAX (sqrt (wet.waterplane / G_PI), 0.5 * hull->diameter), impulse, wet.volume);
 	body->wet = TRUE;
 	memset (&body->state, 0, sizeof body->state);
 	body->state.submerged = (gfloat) (wet.volume / hull->volume);
@@ -1513,7 +1469,7 @@ step_body (LrgBuoyancy *self,
 		at[0] = (gfloat) (com[0] + slam_at[0]);
 		at[1] = view.com[1];
 		at[2] = (gfloat) (com[2] + slam_at[2]);
-		tell_field (body, field, at, (gfloat) MAX (sqrt (wet.waterplane / G_PI), 0.5 * hull->diameter), impulse, wet.volume);
+		_lrg_liquid_room_tell (&body->room, field, at, (gfloat) MAX (sqrt (wet.waterplane / G_PI), 0.5 * hull->diameter), impulse, wet.volume);
 	}
 	body->added = added;
 	body->state.submerged = (gfloat) share;
@@ -1541,7 +1497,7 @@ release_field (LrgBuoyancy    *self,
 	g_hash_table_iter_init (&iter, self->bodies);
 	while (g_hash_table_iter_next (&iter, &key, &value))
 	{
-		if (((Body *) value)->field == field)
+		if (((Body *) value)->room.field == field)
 			release_body (self, GPOINTER_TO_UINT (key), value);
 	}
 }

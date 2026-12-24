@@ -307,11 +307,15 @@ _lrg_bond_settle (LrgBond    *self,
 {
 	const gdouble before = v->mix.volume;
 	gdouble       room;
+	gdouble       full;
 
 	v->wet = volume_of (self, v->liquid);
-	room = MAX (v->volume - v->wet, BOND_LEAST_GAS * v->volume);
-	v->over = MAX (v->wet - (1.0 - BOND_LEAST_GAS) * v->volume, 0.0) / v->volume * STIFF;
-	v->surface = v->at[1] + MIN (v->wet / v->area, v->height);
+	/* nothing is in liquid that is not there */
+	full = v->wet > 0.0 ? v->wet + v->sunk : 0.0;
+	v->swell = v->wet > 0.0 ? full / v->wet : 1.0;
+	room = MAX (v->volume - full, BOND_LEAST_GAS * v->volume);
+	v->over = MAX (full - (1.0 - BOND_LEAST_GAS) * v->volume, 0.0) / v->volume * STIFF;
+	v->surface = v->at[1] + MIN (full / v->area, v->height);
 	if (before > 0.0 && before != room && v->mix.pressure > 0.0)
 	{
 		const gdouble had = v->energy;
@@ -477,7 +481,7 @@ _lrg_bond_pressure_at (LrgBond       *self,
 		p += v->over;
 		for (; n > 0 && top > y; n--)
 		{
-			const gdouble deep = MIN (layers[n - 1u].volume / v->area, top - y);
+			const gdouble deep = MIN (layers[n - 1u].volume * v->swell / v->area, top - y);
 
 			p += layers[n - 1u].rho * self->gravity * deep;
 			top -= deep;
@@ -507,7 +511,7 @@ liquid_at (LrgBond       *self,
 
 		for (i = 0; i < n; i++)
 		{
-			top += layers[i].volume / v->area;
+			top += layers[i].volume * v->swell / v->area;
 			if (y < top || i + 1u == n)
 				break;
 		}
@@ -1413,7 +1417,7 @@ limit_step (LrgBond *self,
 
 			if (at < 0)
 				continue;
-			whole = e->mix.volume + (e->vessel >= 0 ? bond_vessel (self, e->vessel)->wet : 0.0);
+			whole = e->mix.volume + (e->vessel >= 0 ? bond_vessel (self, e->vessel)->wet * bond_vessel (self, e->vessel)->swell : 0.0);
 			/* the last trace of a room's air counts for nothing */
 			if (gas[at] < 0.0 && e->mix.pressure > 10.0 && (e->vessel >= 0 || e->mix.volume > 1e-3 * e->mix.liquid))
 				part = MIN (part, 0.3 * e->mix.total / -gas[at]);
@@ -1437,7 +1441,7 @@ stands_over (LrgBond       *self,
 	if (end->vessel < 0)
 		return G_MAXDOUBLE;
 	v = bond_vessel (self, end->vessel);
-	return MAX (v->wet - (y - v->at[1]) * v->area, 0.0) * rho;
+	return MAX (v->wet - (y - v->at[1]) * v->area / v->swell, 0.0) * rho;
 }
 
 /* How large a part of what there is a stream takes. */
@@ -2220,6 +2224,41 @@ press_floors (LrgBond *self)
 	_lrg_liquid_flow_set_pockets (self->flow, pocket_at, floors_pressed, self, (const LiquidPocket *) (gpointer) pockets->data, pockets->len);
 }
 
+/* Vessels take room in the liquid around them, full or empty: what is in them is not
+ * in it. */
+static void
+float_vessels (LrgBond *self)
+{
+	guint i;
+
+	for (i = 0; i < self->vessels->len; i++)
+	{
+		BondVessel     *v = bond_vessel (self, (gint) i);
+		LrgLiquidField *field = NULL;
+		LrgLiquidSample s;
+		gdouble         surface = BOND_DRY;
+		guint           k;
+
+		if (self->flow != NULL && !v->apart && lrg_liquid_field_sample (LRG_LIQUID_FIELD (self->flow), v->at, &s)
+		    && v->at[1] > s.floor - 0.05f)
+		{
+			field = LRG_LIQUID_FIELD (self->flow);
+			surface = s.surface;
+		}
+		for (k = 0; k < self->waters->len && !v->apart; k++)
+			if (lrg_liquid_field_sample (g_ptr_array_index (self->waters, k), v->at, &s) && s.surface > surface)
+			{
+				field = g_ptr_array_index (self->waters, k);
+				surface = s.surface;
+			}
+		if (field == NULL || surface <= v->at[1])
+			_lrg_liquid_room_leave (&v->room);
+		else
+			_lrg_liquid_room_tell (&v->room, field, v->at, (gfloat) sqrt (v->area / G_PI), NULL,
+			                       MIN (surface - v->at[1], v->height) * v->area);
+	}
+}
+
 void
 lrg_bond_step (LrgBond *self,
                gdouble  dt)
@@ -2238,6 +2277,7 @@ lrg_bond_step (LrgBond *self,
 	g_clear_pointer (&self->place, lrg_air_snapshot_unref);
 	if (self->gas != NULL)
 		self->place = _lrg_air_gas_ref_snapshot (self->gas);
+	float_vessels (self);
 	join_floors (self);
 	/* taps and drains of others change how much there is, not how warm it is */
 	if (self->flow != NULL)
@@ -2296,6 +2336,18 @@ lrg_bond_set_air (LrgBond   *self,
 		self->place = _lrg_air_gas_ref_snapshot (gas);
 }
 
+/* No vessel is in it any more. */
+static void
+leave_field (LrgBond        *self,
+             LrgLiquidField *field)
+{
+	guint i;
+
+	for (i = 0; i < self->vessels->len; i++)
+		if (bond_vessel (self, (gint) i)->room.field == field)
+			_lrg_liquid_room_leave (&bond_vessel (self, (gint) i)->room);
+}
+
 void
 lrg_bond_set_flow (LrgBond       *self,
                    LrgLiquidFlow *flow,
@@ -2310,7 +2362,10 @@ lrg_bond_set_flow (LrgBond       *self,
 	if (flow == self->flow && number == self->flow_liquid)
 		return;
 	if (self->flow != NULL)
+	{
 		_lrg_liquid_flow_set_pockets (self->flow, NULL, NULL, NULL, NULL, 0);
+		leave_field (self, LRG_LIQUID_FIELD (self->flow));
+	}
 	g_set_object (&self->flow, flow);
 	self->flow_liquid = number;
 	self->flow_temperature = self->liquids[number].liquid->temperature;
@@ -2354,6 +2409,7 @@ lrg_bond_remove_water (LrgBond        *self,
 
 	if (!g_ptr_array_find (self->waters, field, &at))
 		return;
+	leave_field (self, field);
 	g_ptr_array_remove_index (self->waters, at);
 	g_array_remove_index (self->water_liquid, at);
 }
@@ -2427,6 +2483,7 @@ lrg_bond_remove_vessel (LrgBond *self,
 			lrg_bond_remove_way (self, p->id);
 	}
 	v = bond_vessel (self, at);
+	_lrg_liquid_room_leave (&v->room);
 	leave (self, v->liquid, v->temperature);
 	for (i = 0; i < BOND_N; i++)
 	{
@@ -2462,6 +2519,30 @@ lrg_bond_move_vessel (LrgBond      *self,
 	v = bond_vessel (self, at);
 	memcpy (v->at, position, sizeof v->at);
 	_lrg_bond_settle (self, v);
+}
+
+void
+lrg_bond_set_vessel_displaces (LrgBond *self,
+                               guint    vessel,
+                               gboolean displaces)
+{
+	gint at;
+
+	g_return_if_fail (LRG_IS_BOND (self));
+	at = index_of (self, vessel);
+	if (at >= 0)
+		bond_vessel (self, at)->apart = !displaces;
+}
+
+void
+_lrg_bond_hide_vessel (LrgBond *self,
+                       guint    vessel,
+                       gboolean hidden)
+{
+	const gint at = index_of (self, vessel);
+
+	if (at >= 0)
+		bond_vessel (self, at)->hidden = hidden;
 }
 
 void
@@ -2508,7 +2589,7 @@ lrg_bond_fill (LrgBond *self,
 	}
 	else
 	{
-		mass = MIN (mass, MAX ((1.0 - 2.0 * BOND_LEAST_GAS) * v->volume - v->wet, 0.0) * bond_density (self, liquid));
+		mass = MIN (mass, MAX ((1.0 - 2.0 * BOND_LEAST_GAS) * v->volume - v->wet - v->sunk, 0.0) * bond_density (self, liquid));
 		more[liquid] = mass;
 		_lrg_bond_mix_in (self, v->liquid, &v->temperature, more, temperature);
 	}
@@ -2544,6 +2625,7 @@ lrg_bond_get_vessel (LrgBond       *self,
 	out->gas_volume = v->mix.volume;
 	memcpy (out->liquid, v->liquid, sizeof out->liquid);
 	out->liquid_volume = v->wet;
+	out->displaced = v->wet > 0.0 ? v->sunk : 0.0;
 	out->surface = v->surface;
 	out->temperature = v->temperature;
 	out->steam = v->steam;
@@ -3230,6 +3312,9 @@ lrg_bond_finalize (GObject *object)
 	LrgBond *self = LRG_BOND (object);
 	guint    k;
 
+	_lrg_bond_drop_tanks (self);
+	for (k = 0; k < self->vessels->len; k++)
+		_lrg_liquid_room_leave (&bond_vessel (self, (gint) k)->room);
 	if (self->gas != NULL)
 		_lrg_air_gas_flood (self->gas, NULL, NULL);
 	if (self->flow != NULL)

@@ -21,6 +21,7 @@
 #include "../air/lrg-air-sound-private.h"
 #include "../graphics/lrg-material.h"
 #include "../liquid/lrg-liquid-component.h"
+#include "../liquid/lrg-liquid-component-private.h"
 #include "../liquid/lrg-liquid-private.h"
 #include "../liquid/lrg-liquid-sound.h"
 #include "../save/lrg-save-context.h"
@@ -76,6 +77,9 @@ struct _LrgVesselComponent
 	gfloat       watts;
 	gfloat       wall;
 	gboolean     carries;
+	gboolean     displaces;
+	gboolean     weighed;         /* whether its body is known, */
+	gboolean     solid;           /* and is not hollow */
 	gchar       *shows;
 };
 
@@ -96,6 +100,7 @@ enum
 	VESSEL_WATTS,
 	VESSEL_WALL,
 	VESSEL_CARRIES,
+	VESSEL_DISPLACES,
 	VESSEL_SHOWS,
 	VESSEL_N
 };
@@ -109,6 +114,7 @@ vessel_leave (LrgVesselComponent *self)
 		lrg_bond_remove_vessel (self->bond, self->id);
 	g_clear_weak_pointer (&self->bond);
 	self->id = self->ways[0] = self->ways[1] = 0;
+	self->weighed = self->solid = FALSE;
 }
 
 static void
@@ -133,6 +139,7 @@ lrg_vessel_component_get_property (GObject    *object,
 	case VESSEL_WATTS: g_value_set_float (value, self->watts); break;
 	case VESSEL_WALL: g_value_set_float (value, self->wall); break;
 	case VESSEL_CARRIES: g_value_set_boolean (value, self->carries); break;
+	case VESSEL_DISPLACES: g_value_set_boolean (value, self->displaces); break;
 	case VESSEL_SHOWS: g_value_set_string (value, self->shows); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -166,6 +173,7 @@ lrg_vessel_component_set_property (GObject      *object,
 	case VESSEL_WATTS: self->watts = finite_or (g_value_get_float (value), self->watts); break;
 	case VESSEL_WALL: self->wall = finite_or (g_value_get_float (value), self->wall); break;
 	case VESSEL_CARRIES: self->carries = g_value_get_boolean (value); break;
+	case VESSEL_DISPLACES: self->displaces = g_value_get_boolean (value); break;
 	case VESSEL_SHOWS:
 		g_free (self->shows);
 		self->shows = g_value_dup_string (value);
@@ -334,6 +342,16 @@ lrg_vessel_component_class_init (LrgVesselComponentClass *klass)
 	vessel_props[VESSEL_CARRIES] = g_param_spec_boolean ("carries", NULL, "Its body has the weight and lift", TRUE, rw);
 
 	/**
+	 * LrgVesselComponent:displaces:
+	 *
+	 * Whether it pushes away the liquid it stands or hangs in, which rises by that.
+	 * One whose entity has a body that is not hollow never does: the body does it.
+	 *
+	 * Since: 0.36
+	 */
+	vessel_props[VESSEL_DISPLACES] = g_param_spec_boolean ("displaces", NULL, "Liquid around it rises", TRUE, rw);
+
+	/**
 	 * LrgVesselComponent:shows:
 	 *
 	 * The name of an entity that is the liquid to look at: its mesh is 1 m high round
@@ -355,6 +373,7 @@ lrg_vessel_component_init (LrgVesselComponent *self)
 	self->pressure = -1.0f;
 	self->wall = 5.0f;
 	self->carries = TRUE;
+	self->displaces = TRUE;
 }
 
 LrgVesselComponent *
@@ -1275,6 +1294,7 @@ struct _LrgBondComponent
 	LrgAirSound    *plays_in;
 	Voice           voices[VOICES];
 	guint32         count;
+	LrgLiquidFloating *floats;    /* who makes bodies float in the vessels */
 };
 
 static void lrg_bond_component_saveable_init (LrgSaveableInterface *iface);
@@ -1434,6 +1454,26 @@ open_vessel (LrgVesselComponent *v,
 	v->ways[side] = lrg_bond_add_way (bond, &way, FALSE);
 }
 
+/* What the body of its entity, if it has one, is to it. */
+static void
+weigh_vessel (LrgBondComponent   *self,
+              LrgVesselComponent *v,
+              LrgEntity3D        *entity)
+{
+	LrgRigidBodyComponent *body = LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT));
+	LrgDynamicsWorld      *physics = body != NULL ? lrg_rigid_body_component_get_physics (body) : NULL;
+	LrgPhysicsShape       *shape = physics != NULL ? lrg_dynamics_world_get_shape (physics, lrg_rigid_body_component_get_body_id (body)) : NULL;
+	LrgLiquidSubmerged     whole;
+
+	if (!v->weighed && (body == NULL || shape != NULL))
+	{
+		v->weighed = TRUE;
+		v->solid = shape != NULL && lrg_liquid_submerge_shape (shape, NULL, 0.0f, &whole) && whole.total_volume > 0.5f * v->area * v->height;
+	}
+	lrg_bond_set_vessel_displaces (self->bond, v->id, v->displaces && !v->solid);
+	_lrg_bond_hide_vessel (self->bond, v->id, body != NULL);
+}
+
 static void
 follow_vessel (LrgBondComponent   *self,
                LrgVesselComponent *v)
@@ -1474,6 +1514,7 @@ follow_vessel (LrgBondComponent   *self,
 	else
 		lrg_bond_move_vessel (self->bond, v->id, at);
 	lrg_bond_set_heat (self->bond, v->id, v->watts, v->wall);
+	weigh_vessel (self, v, entity);
 	open_vessel (v, self->bond, 0, v->open_top);
 	open_vessel (v, self->bond, 1, v->open_bottom);
 }
@@ -1959,6 +2000,25 @@ hear (LrgBondComponent *self,
 	}
 }
 
+/* Bodies of the level float in vessels as they do in floods. */
+static void
+join_bodies (LrgBondComponent *self,
+             LrgWorld3D       *world,
+             gboolean          any)
+{
+	LrgDynamicsWorld *physics = world != NULL && any && self->push ? lrg_world3d_get_physics (world) : NULL;
+
+	if (self->floats != NULL && self->floats->physics != physics)
+	{
+		lrg_buoyancy_remove_field (self->floats->buoyancy, lrg_bond_get_vessels (self->bond));
+		g_clear_pointer (&self->floats, _lrg_liquid_floating_leave);
+	}
+	if (self->floats != NULL || physics == NULL)
+		return;
+	self->floats = _lrg_liquid_floating_join (physics);
+	lrg_buoyancy_add_field (self->floats->buoyancy, lrg_bond_get_vessels (self->bond));
+}
+
 /* ----- The step ----- */
 
 static void
@@ -1994,6 +2054,7 @@ lrg_bond_component_fixed_update (LrgComponent *component,
 		g_object_get (air, "push-bodies", &forces, NULL);
 	for (i = 0; i < vessels->len; i++)
 		follow_vessel (self, g_ptr_array_index (vessels, i));
+	join_bodies (self, world, vessels->len > 0);
 	for (i = 0; i < pipes->len; i++)
 		follow_pipe (self, g_ptr_array_index (pipes, i), world);
 	for (i = 0; i < dews->len; i++)
@@ -2118,6 +2179,7 @@ static void
 let_go (LrgBondComponent *self)
 {
 	stop_sounds (self);
+	join_bodies (self, NULL, FALSE);
 	lrg_bond_set_air (self->bond, NULL);
 	lrg_bond_set_flow (self->bond, NULL, NULL);
 	if (self->home != NULL)

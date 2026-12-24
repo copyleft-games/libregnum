@@ -1037,6 +1037,18 @@ typedef struct
 	GArray  *drops;          /* of two gdouble: the room, kg */
 } Walls;
 
+/* kg of vapour until air is as damp as what is wet at @temperature: a little air is soon,
+ * however much there is to dry. */
+static gdouble
+lacks_vapour (LrgBond      *self,
+              const AirMix *mix,
+              gdouble       temperature)
+{
+	const gdouble lacks = lrg_volatility_get_pressure (self->liquids[0].vol, temperature) - vapour_pressure_in (mix, LRG_AIR_WATER_VAPOUR);
+
+	return MAX (lacks, 0.0) * mix->volume * _lrg_air_species_molar (LRG_AIR_WATER_VAPOUR) / (GAS_CONSTANT * MAX (mix->temperature, 1.0));
+}
+
 static gdouble
 wet_wall (AirWall *wall,
           gpointer data)
@@ -1055,7 +1067,7 @@ wet_wall (AirWall *wall,
 	                         >= vapour_pressure_in (&mix, LRG_AIR_WATER_VAPOUR))
 		return 0.0;
 	kg = dew_on (w->self, &mix, wall->temperature, &unused) * w->dt * wall->area;
-	kg = CLAMP (kg, -wall->film * wall->area, 0.3 * mix.mass[LRG_AIR_WATER_VAPOUR]);
+	kg = CLAMP (kg, -MIN (wall->film * wall->area, 0.5 * lacks_vapour (w->self, &mix, wall->temperature)), 0.3 * mix.mass[LRG_AIR_WATER_VAPOUR]);
 	/* nor so much that the wall becomes warmer than the vapour */
 	heat = _lrg_air_species_enthalpy (LRG_AIR_WATER_VAPOUR, mix.temperature) - _lrg_bond_enthalpy (w->self, 0, BOND_COLD);
 	kg = CLAMP (kg, -10.0 * wall->capacity * wall->area / heat, 10.0 * wall->capacity * wall->area / heat);
@@ -1107,7 +1119,7 @@ live_pane (LrgBond  *self,
 	/* dew: not more than there is, and the pane gets no warmer by it than the air */
 	kg = MAX (kg, -p->dew * p->area);
 	if (before.finite)
-		kg = MIN (kg, 0.3 * before.mix.mass[LRG_AIR_WATER_VAPOUR]);
+		kg = CLAMP (kg, -0.5 * lacks_vapour (self, &before.mix, p->temperature), 0.3 * before.mix.mass[LRG_AIR_WATER_VAPOUR]);
 	heat = _lrg_air_species_enthalpy (LRG_AIR_WATER_VAPOUR, before.mix.temperature) - _lrg_bond_enthalpy (self, 0, BOND_COLD);
 	if (kg > 0.0)
 	{
