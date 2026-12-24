@@ -617,6 +617,7 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-particles.h \
 	src/liquid/lrg-liquid-renderer.h \
 	src/liquid/lrg-liquid-sound.h \
+	src/liquid/lrg-liquid-bubbles.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1670,6 +1671,7 @@ SOURCES := \
 	src/liquid/lrg-liquid-particles.c \
 	src/liquid/lrg-liquid-renderer.c \
 	src/liquid/lrg-liquid-sound.c \
+	src/liquid/lrg-liquid-bubbles.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \

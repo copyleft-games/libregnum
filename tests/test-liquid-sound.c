@@ -249,6 +249,66 @@ test_flow (void)
 	g_assert_cmpfloat (lrg_liquid_sound_listen_to_flow (sound, flow, (const gfloat[3]) { 40, 1, 1 }, 3.0f, NULL), ==, 0.0f);
 }
 
+/* A litre of air 10 m down comes up as two, at the speed of its bubbles; a
+ * kettle steams with what the heat leaves: 2 kW make 0.886 g/s. */
+static void
+test_rising (void)
+{
+	const gfloat                lo[3] = { -5.0f, -20.0f, -5.0f };
+	const gfloat                hi[3] = { 5.0f, 0.0f, 5.0f };
+	const gfloat                deep[3] = { 0.0f, -10.0f, 0.0f };
+	const gfloat                hot[3] = { 0.0f, -0.1f, 0.0f };
+	g_autoptr(LrgLiquidBasin)   sea = lrg_liquid_basin_new (NULL, lo, hi);
+	g_autoptr(LrgLiquidBubbles) air = lrg_liquid_bubbles_new (NULL, LRG_LIQUID_FIELD (sea), 20000, 1);
+	g_autoptr(LrgLiquidBubbles) pot = lrg_liquid_bubbles_new (NULL, LRG_LIQUID_FIELD (sea), 20000, 1);
+	g_autoptr(LrgLiquidSound)   sound = lrg_liquid_sound_new (NULL, RATE, 1);
+	const gfloat               *b;
+	gfloat                      x[800];
+	guint                       n;
+	guint                       i;
+	gdouble                     out = 0.0;
+	gdouble                     steam = 0.0;
+	gdouble                     when = 0.0;
+	gdouble                     loud = 0.0;
+
+	g_assert_cmpuint (lrg_liquid_bubbles_add (air, deep, 0.5f, 1e-3f, 0.005f), ==, 15279);
+	b = lrg_liquid_bubbles_get (air, &n);
+	g_assert_cmpuint (n, ==, 4 * 15279);
+	g_assert_cmpfloat_with_epsilon (b[3], 0.005, 1e-5);
+	for (i = 0; i < 60 * 60 && out < 1.9e-3; i++)
+	{
+		gdouble gas;
+
+		lrg_liquid_bubbles_advance (air, 1.0f / 60.0f, 101325.0f, &gas, NULL);
+		out += gas;
+		when = (i + 1) / 60.0;
+	}
+	g_test_message ("%.3f l after %.1f s, true %.3f l", out * 1000.0, when, 1.0 + 998.2 * 9.81 * 10.0 / 101325.0);
+	g_assert_cmpfloat_with_epsilon (out, (1.0 + 998.2 * 9.81 * 10.0 / 101325.0) * 1e-3, 2e-5);
+	/* 0.235 m/s after Clift, Grace and Weber */
+	g_assert_cmpfloat_with_epsilon (10.0 / when, 0.235, 0.02);
+
+	lrg_liquid_bubbles_set_sound (pot, sound);
+	lrg_liquid_bubbles_set_boiling (pot, hot, 0.08f, 1.0f, 372.0f, 2000.0f);
+	for (i = 0; i < 60 * 20; i++)
+	{
+		gdouble s;
+		guint   k;
+
+		lrg_liquid_bubbles_advance (pot, 1.0f / 60.0f, 101325.0f, NULL, &s);
+		steam += i >= 600 ? s : 0.0;
+		lrg_liquid_sound_render (sound, FALSE, x, 800);
+		for (k = 0; k < 800 && i >= 600; k++)
+			loud += x[k] * x[k] / (600.0 * 800.0);
+	}
+	g_test_message ("%.3f g/s of steam at %.2f K, true 0.886; %.1f dB at 1 m", steam * 100.0,
+	                lrg_liquid_bubbles_get_temperature (pot), decibel (sqrt (loud)));
+	g_assert_cmpfloat_with_epsilon (steam * 100.0, 0.886, 0.01);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_bubbles_get_temperature (pot), 373.15, 0.01);
+	g_assert_cmpfloat (decibel (sqrt (loud)), >, 35.0);
+	g_assert_cmpfloat (decibel (sqrt (loud)), <, 80.0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -259,5 +319,6 @@ main (int   argc,
 	g_test_add_func ("/liquid/sound/vessel", test_vessel);
 	g_test_add_func ("/liquid/sound/splash", test_splash);
 	g_test_add_func ("/liquid/sound/flow", test_flow);
+	g_test_add_func ("/liquid/bubbles/rising", test_rising);
 	return g_test_run ();
 }
