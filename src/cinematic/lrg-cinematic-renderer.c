@@ -18,9 +18,12 @@
 #include "lrg-cinematic-color-private.h"
 #include "lrg-camera-rig.h"
 #include "lrg-physical-camera.h"
+#include "../animation/lrg-sequence-player-private.h"
 #include "../audio/lrg-audio-manager.h"
 #include "../audio/lrg-sound-bank.h"
 #include "../graphics/lrg-hdr-image.h"
+#include "../lighting/lrg-environment.h"
+#include "../postprocess/lrg-color-lut.h"
 #include "../reel/lrg-reel-audio-track.h"
 #include "../reel/lrg-reel-gif-exporter.h"
 #include "../reel/lrg-reel-seq-exporter.h"
@@ -747,7 +750,7 @@ clock_to (LrgCinematicRenderer *self,
           gdouble               time)
 {
 	gdouble delta = time - self->clock;
-	gdouble most;
+	gdouble most, scaled;
 	guint   parts, i;
 
 	if (!self->clock_set)
@@ -771,9 +774,11 @@ clock_to (LrgCinematicRenderer *self,
 		return;
 	}
 	/* One world step runs only so many fixed ones and drops the rest, so
-	 * that a slow game stays playable.  A film must not lose time. */
+	 * that a slow game stays playable.  A film must not lose time, also
+	 * when the world runs faster than the clock. */
 	most = (gdouble) lrg_world3d_get_fixed_step (self->world) * (gdouble) lrg_world3d_get_max_substeps (self->world);
-	parts = (guint) CLAMP (ceil (delta / MAX (most, 1e-6) - 1e-3), 1.0, 1e6);
+	scaled = delta * MAX ((gdouble) lrg_world3d_get_time_scale (self->world), 0.0);
+	parts = (guint) CLAMP (ceil (scaled / MAX (most, 1e-6) - 1e-3), 1.0, 1e6);
 	for (i = 0; i < parts; i++)
 		lrg_world3d_step (self->world, (gfloat) (delta / (gdouble) parts));
 }
@@ -1314,6 +1319,14 @@ describe_object (GString *text,
 	guint                   n = 0, i;
 
 	g_string_append_printf (text, "[%s]\n", G_OBJECT_TYPE_NAME (object));
+	if (LRG_IS_ENVIRONMENT (object))
+	{
+		/* It has a text of its own instead of properties */
+		g_autofree gchar *data = lrg_environment_to_data (LRG_ENVIRONMENT (object));
+
+		g_string_append_printf (text, "%s\n", data);
+		return;
+	}
 	specs = g_object_class_list_properties (G_OBJECT_GET_CLASS (object), &n);
 	for (i = 0; i < n; i++)
 	{
@@ -1351,12 +1364,10 @@ settings_checksum (LrgCinematicRenderer  *self,
                    LrgReelImageFormat     format,
                    GError               **error)
 {
-	g_autoptr(GString) text = g_string_new (NULL);
-	g_autofree gchar  *sequence = NULL;
+	g_autoptr(GString)   text = g_string_new (NULL);
+	g_autoptr(GPtrArray) sequences = _lrg_sequence_player_list_sequences (self->player);
+	guint                i;
 
-	sequence = lrg_sequence_to_data (lrg_sequence_player_get_sequence (self->player), error);
-	if (sequence == NULL)
-		return NULL;
 	g_string_append_printf (text, "pattern=%s\nformat=%d\nsequence-fps=%.6f\n", pattern, (gint) format,
 	                        lrg_cinematic_renderer_get_fps (self));
 	describe_object (text, G_OBJECT (self), 0);
@@ -1365,11 +1376,24 @@ settings_checksum (LrgCinematicRenderer  *self,
 	if (LRG_IS_PHOTO_LOOK (self->look))
 	{
 		describe_object (text, G_OBJECT (self->look), 0);
-		g_string_append_printf (text, "lut=%d\n", lrg_photo_look_get_lut (self->look) != NULL);
+		if (lrg_photo_look_get_lut (self->look) != NULL)
+		{
+			g_autofree gchar *cube = lrg_color_lut_to_cube (lrg_photo_look_get_lut (self->look));
+
+			g_string_append_printf (text, "lut=%s\n", cube);
+		}
 	}
 	if (self->camera != NULL)
 		g_string_append_printf (text, "camera=%s\n", lrg_entity3d_get_guid (self->camera));
-	g_string_append (text, sequence);
+	/* The sequence and those it plays */
+	for (i = 0; i < sequences->len; i++)
+	{
+		g_autofree gchar *sequence = lrg_sequence_to_data (g_ptr_array_index (sequences, i), error);
+
+		if (sequence == NULL)
+			return NULL;
+		g_string_append (text, sequence);
+	}
 	return g_compute_checksum_for_string (G_CHECKSUM_SHA256, text->str, (gssize) text->len);
 }
 

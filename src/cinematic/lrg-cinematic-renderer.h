@@ -311,8 +311,9 @@ gboolean lrg_cinematic_renderer_render (LrgCinematicRenderer  *self,
  * except the last one written, which an interruption may have cut short,
  * and those older than the settings file, which another film left behind.
  * The directory remembers the settings (%LRG_CINEMATIC_STAMP_NAME: size,
- * frame rate, samples, the sequence, the look, the properties of the frame
- * renderer and of the objects it holds); frames made with others fail with
+ * frame rate, samples, the sequence and those it plays, the look with its
+ * lookup table, the properties of the frame renderer and of the objects it
+ * holds); frames made with others fail with
  * %LRG_CINEMATIC_ERROR_RESUME instead of being mixed in.  Changes to the
  * world or its assets cannot be noticed.
  *
