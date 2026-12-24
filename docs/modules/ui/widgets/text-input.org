@@ -17,7 +17,7 @@ What it does:
 - Selection with Shift+arrows, Shift+Home/End, Ctrl+A, mouse click / drag (the canvas captures the pointer, so dragging past the box keeps selecting) and double-click (selects a word). The selection is drawn with the theme's =SELECTION= colour.
 - Clipboard: Ctrl+C, Ctrl+X, Ctrl+V. Typing or pasting replaces the selection.
 - Horizontal scrolling that keeps the caret in view; text, selection and caret are clipped to the inside of the box.
-- Max length and password masking (one =*= per character; password entries never copy or cut).
+- Max length and password masking (one =*= per character; password entries never copy or cut, and overwrite each text they held before freeing it).
 
 Typed characters arrive as =LRG_UI_EVENT_TEXT_INPUT= events carrying the composed codepoint (keyboard layout, Shift and dead keys applied), so non-ASCII input works. The raw key presses that accompany them are swallowed.
 

@@ -1611,8 +1611,9 @@ lrg_text_layout_link_at (LrgTextLayout *self,
 		Piece *p = &g_array_index (self->pieces, Piece, l->first + i);
 		Attr  *a = &g_array_index (self->attrs, Attr, p->attr);
 
+		/* what is covered cannot be followed: nobody saw where it leads */
 		if (x >= p->x && x < p->x + p->width)
-			return a->link >= 0 ? g_array_index (self->spans, Span, a->link).link : NULL;
+			return a->link >= 0 && (self->reveal || !(a->style & LRG_TEXT_LAYOUT_STYLE_CONCEAL)) ? g_array_index (self->spans, Span, a->link).link : NULL;
 	}
 	return NULL;
 }
