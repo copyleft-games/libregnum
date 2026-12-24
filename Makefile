@@ -648,6 +648,10 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-sound.h \
 	src/liquid/lrg-liquid-bubbles.h \
 	src/liquid/lrg-liquid-bubbles-component.h \
+	src/depth/lrg-sea-column.h \
+	src/depth/lrg-hull-wall.h \
+	src/depth/lrg-implosion.h \
+	src/depth/lrg-hull.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1743,6 +1747,11 @@ SOURCES := \
 	src/liquid/lrg-liquid-sound.c \
 	src/liquid/lrg-liquid-bubbles.c \
 	src/liquid/lrg-liquid-bubbles-component.c \
+	src/depth/lrg-sea-column.c \
+	src/depth/lrg-hull-wall.c \
+	src/depth/lrg-implosion.c \
+	src/depth/lrg-hull.c \
+	src/depth/lrg-hull-flow.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -3647,6 +3656,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/air/*.h)) src/graphics/lrg-gpu-compute.h \
 	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
+	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \

@@ -98,7 +98,18 @@ test-liquid-sound /liquid/bubbles/rising
 test-liquid-particles /liquid/particles/column
 test-liquid-particles /liquid/particles/cup
 test-liquid-particles /liquid/particles/honey
-test-liquid-particles /liquid/particles/drop"
+test-liquid-particles /liquid/particles/drop
+test-depth /depth/water
+test-depth /depth/plates
+test-depth /depth/cylinders
+test-depth /depth/spheres
+test-depth /depth/implosion
+test-depth /depth/drain
+test-depth /depth/leak
+test-depth /depth/bell
+test-depth /depth/pump
+test-depth /depth/crush
+test-depth /depth/books"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
