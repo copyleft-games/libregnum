@@ -33,7 +33,7 @@ Air in detail, in a box that goes with the action: smoke that rises, lies under 
 | =lrg_air_smoke_step()= | after =lrg_air_flow_step()= |
 | =lrg_air_smoke_set_center()=, =lrg_air_smoke_get_box()= | the box moves in steps of 8 cells and keeps what is in both places; that step takes some 5 ms more of the calling thread |
 | =lrg_air_smoke_add_source()=, =lrg_air_smoke_set_source()=, =lrg_air_smoke_remove_source()= | chimneys, vents, burning things |
-| =lrg_air_smoke_puff()= | a muzzle, a blast |
+| =lrg_air_smoke_puff()= | a muzzle, a blast. Several from the same place before a step are one |
 | =lrg_air_smoke_set_fire()= | every cell of an =LrgFireSystem= that burns |
 | =lrg_air_smoke_set_look()=, =lrg_air_smoke_render()= | colour and samples; drawing by hand |
 | =lrg_air_smoke_read()=, =lrg_air_smoke_finish()=, =lrg_air_smoke_get_time()=, =lrg_air_smoke_get_backend()= | |
@@ -41,6 +41,8 @@ Air in detail, in a box that goes with the action: smoke that rises, lies under 
 Properties: =swirl= (vorticity confinement), =mixing= (Smagorinsky's constant), =cooling=, =fading= (for games that want to see again), =cycles=.
 
 What it finds counts in the answers of the flow, on the graphics card some steps later, so cloth, papers and particles in the box move with it.
+
+In one step 64 sources and moving things act on the box. More sources take turns and give then what they have not given yet; of a fire up to 40 cells stand for all that burn. A box has at most 256 cells along a side and 4 million in all; a larger one is made smaller.
 
 ** How
 :PROPERTIES:

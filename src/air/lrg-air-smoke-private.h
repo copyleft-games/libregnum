@@ -19,6 +19,7 @@ G_BEGIN_DECLS
 #define SMOKE_REFERENCE 293.15f      /* K, that temperatures are kept against */
 #define SMOKE_EXTINCT   8700.0f      /* m2/kg: Mulholland and Croarkin 2000 */
 #define SMOKE_SOURCES   64
+#define SMOKE_HOTTEST   20000.0f     /* K over the reference; in emit_source too */
 
 /* A ball in which something comes into the air in this step. */
 typedef struct
@@ -49,8 +50,11 @@ typedef struct
 	gfloat radius;
 	gfloat velocity[3];
 	gboolean blows;
-	gfloat smoke;                /* kg/s, or kg */
-	gfloat watts;                /* W, or J */
+	gfloat smoke;                /* kg/s */
+	gfloat watts;
+	gfloat owed_smoke;           /* kg that have not come out yet */
+	gfloat owed_heat;            /* J */
+	gboolean done;
 } SmokeSource;
 
 typedef struct _SmokeGpu SmokeGpu;
@@ -96,6 +100,7 @@ struct _LrgAirSmoke
 
 	GArray          *sources;        /* SmokeSource */
 	guint            next_id;
+	guint            next_source;    /* whose turn it is */
 	LrgFireSystem   *fire;
 	gfloat           fire_watts;
 	gfloat           fire_smoke;

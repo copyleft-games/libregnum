@@ -140,7 +140,7 @@ static const gchar *emit_source =
 	"	vec2 s = S[i];\n"
 	"	for (int b = 0; b < u_balls; b++)\n"
 	"		s += in_ball (b, vec3 (c) + 0.5) * balls[b].give.yx;\n"
-	"	S[i] = s;\n"
+	"	S[i] = vec2 (min (s.x, 20000.0), s.y);\n"
 	"}\n";
 
 /* FIELD is what a component is read from. */

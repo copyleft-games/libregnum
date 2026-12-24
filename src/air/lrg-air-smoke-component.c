@@ -9,6 +9,8 @@
 
 #include "config.h"
 
+#include <math.h>
+
 #include "lrg-air-flow-component-private.h"
 #include "lrg-air-smoke-component.h"
 #include "../world3d/lrg-entity3d.h"
@@ -58,6 +60,8 @@ lrg_air_smoke_component_fixed_update (LrgComponent *component,
 	if (smoke == NULL || !lrg_component_get_enabled (component) || lrg_component_get_entity (component) == NULL)
 		return;
 	lrg_entity3d_get_world_matrix (lrg_component_get_entity (component), m);
+	if (!isfinite (m[12]) || !isfinite (m[13]) || !isfinite (m[14]) || !isfinite (m[4]) || !isfinite (m[5]) || !isfinite (m[6]))
+		return;
 	/* along its own up */
 	for (k = 0; k < 3; k++)
 		velocity[k] = m[4u + k] * self->speed;
