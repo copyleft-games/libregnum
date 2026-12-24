@@ -1,0 +1,86 @@
+#+title: Wet surfaces and blocks that shine
+#+description: LrgVoxelWetness: rain darkens blocks under the open sky, puddles gather and mirror, all of it dries; and lrg_voxel_renderer_set_glow(): blocks that emit light come out brighter than white
+#+authors: Zach Podbielniak
+#+categories: libregnum voxel weather rendering
+#+created: 2026-12-24T17:00:00-05:00
+#+updated: 2026-12-24T17:00:00-05:00
+#+version: 0.36.0
+
+* Wet surfaces and blocks that shine
+:PROPERTIES:
+:CUSTOM_ID: voxel-wetness
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:index.org][Voxel]]* > Wet surfaces and blocks that shine
+#+end_quote
+
+Two things the lit shader can do with the blocks of an =LrgVoxelRenderer= (0.36). Both are off until asked for, and off means the same picture as before to the pixel. [[file:weather.org][LrgVoxelWeatherFx]] draws the rain that falls; this is what it does to the ground. For levels made of meshes there is [[file:../weather/wet-weather.org][LrgWetWeather]].
+
+** Using it
+:PROPERTIES:
+:CUSTOM_ID: voxel-wetness-use
+:END:
+#+begin_src c
+g_autoptr(LrgVoxelWetness) wet = lrg_voxel_wetness_new (world);
+
+lrg_voxel_wetness_set_block (wet, asphalt, 1.0f, 1.0f);   /* gets dark, holds puddles */
+lrg_voxel_wetness_set_block (wet, dirt, 0.6f, 0.0f);      /* gets dark, drinks them */
+lrg_voxel_renderer_set_wetness (renderer, wet);
+lrg_voxel_renderer_set_glow (renderer, 4.0f);
+
+/* every frame, before drawing */
+lrg_voxel_wetness_advance (wet, raining ? intensity : 0.0f, dt);
+lrg_voxel_wetness_set_sky (wet, &zenith, &horizon);
+lrg_voxel_wetness_update (wet, eye_x, eye_y, eye_z);
+#+end_src
+
+Both need the texture array (=lrg_voxel_renderer_set_texture_array()=) and the light set's shader (=lrg_voxel_renderer_set_shader()=). Without them the world is drawn dry and plain, silently.
+
+** Wetness
+:PROPERTIES:
+:CUSTOM_ID: voxel-wetness-wet
+:END:
+| Function | Default | Meaning |
+|----------+---------+---------|
+| =set_block (id, porosity, puddles)= | 0, 0 | how much water gets into a block (darker, smoother), how well it stands on its level top |
+| =set_state (wetness, puddles, rain)= | 0, 0, 0 | the state at once, each 0 .. 1 |
+| =advance (rain, dt)= | | the state from the rain; =dt= 0 holds it |
+| =set_times (soak, fill, dry)= | 20, 90, 240 s | seconds of full rain until all is wet, until the puddles are full, seconds until a wet world is dry (puddles take half as long again) |
+| =set_sky (zenith, horizon)= | black | what puddles mirror |
+| =set_ripples()= | on | rings on the puddles while it rains, within 24 blocks |
+| =set_reflections()= | on | puddles mirror the blocks around them, not only the sky |
+| =set_budget()= | 2 | chunk columns looked at in one update |
+| =get_cover (x, z)= | | the height rain falls down to in a column |
+
+A drizzle wets everything in the end but fills the puddles only in part: they go up to a quarter plus the rain.
+
+*** How it works
+- /What is under the sky./ A map of 256 x 256 columns around the eye holds the top of the uppermost block that stops rain in each, looked for from four chunks above the eye's to four below. It wraps round: the column (x, z) is always at (x mod 256, z mod 256), so walking replaces a strip and moves nothing. =chunk-changed=, =chunk-loaded= and =chunk-unloaded= of the world make a chunk column stale; =update()= looks at the nearest stale ones first (about 0.2 ms each). A column that has not been looked at counts as open.
+- /What stops rain./ Collidable, visible blocks and fluids: glass and leaves do. Box blocks do when they cover half of their cell seen from above, so a lamp post or a fence leaves no dry square on the pavement.
+- /In the shader/ (=LRG_VOXEL_SURFACE_GLSL=, =src/voxel/lrg-voxel-surface-glsl-private.h=). A fragment under the height of its column is left alone. The others get darker and smoother by the porosity of their tile; walls less than ground, undersides not at all. Puddles stand where a noise of the world's coordinates is low, on faces that look up, and stay away from edges where the ground drops. Everything is snapped to sixteenths of a block, like the textures.
+- /Mirroring./ A puddle shows the sky of =set_sky()=. With reflections it follows the mirrored ray through the map from column to column, 48 at most, and shows the first column in its way in the mean colour of its block's side. Lamps of the light set glint in it through the ordinary lighting.
+- /Where it is stored./ One RGBA32F texture on unit 10: the columns, and below them a texel for each tile. The mesh is not touched, so weather never meshes a chunk again.
+
+*** Limits
+- It belongs to tiles: two blocks that share one get wet alike, and the one that takes more counts.
+- The map is a height field: under a bridge or an awning it is dry down to the ground, also where rain would blow in, and a mirrored tower is solid down to the street.
+- Smooth terrain, grids (=LrgVoxelGrid=) and transparent blocks stay dry.
+- Beyond 96 blocks from the eye everything counts as open.
+- A driver with fewer than 29 texture units for a fragment shader draws a dry world ([[file:../graphics/light-set.org][the light set]] says so once).
+
+** Glow
+:PROPERTIES:
+:CUSTOM_ID: voxel-wetness-glow
+:END:
+=lrg_voxel_renderer_set_glow (renderer, glow)= adds =glow= times the colour of the bright parts of a block's picture to its light when the block emits light: a lamp that is on, lava, the fire in a furnace, but not the socket of the lamp or the stones of the furnace. The state counts (=emission-state=), so a lamp that is off does not shine. Emission 11 to 15 shines fully, 6 to 10 two thirds, 1 to 5 one third.
+
+The result is brighter than white. In an ordinary target it is just white; in a float target [[file:../postprocess/effects.org::#lrgbloom][LrgBloom]] with a threshold above 1 makes a halo round lamps and nothing else, not even snow at noon.
+
+The mesher marks the vertices (=lrg_voxel_mesher_set_glow()=): it adds =LRG_VOXEL_GLOW_LAYER= to their layer one to three times. The first glow above 0 meshes the world once more; going back to 0 and up again costs nothing. A shader of your own that reads the layer from =vertexTexCoord2.x= has to take =mod (layer, 65536.0)= once the glow is on; with =lrg_set_albedo_layer()= of the light library that is done.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: voxel-wetness-see-also
+:END:
+- [[file:rendering.org][Rendering]], [[file:weather.org][Weather effects]], [[file:../postprocess/auto-exposure.org][LrgAutoExposure]]
+- =tests/test-voxel-wetness.c=

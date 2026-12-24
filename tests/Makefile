@@ -503,6 +503,8 @@ TEST_SOURCES := \
 	test-voxel-fluid-fx.c \
 	test-voxel-fluid-box-cells.c \
 	test-voxel-weather-fx.c \
+	test-voxel-wetness.c \
+	test-auto-exposure.c \
 	test-voxel-box-shapes.c \
 	test-image-resample.c \
 	test-hdr-canvas.c \
@@ -731,6 +733,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.31 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.33 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.34 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.36 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
