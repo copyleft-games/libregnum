@@ -1751,6 +1751,56 @@ lrg_hull_component_get_hull (LrgHullComponent *self)
 	return self->hull;
 }
 
+gboolean
+lrg_hull_component_move_point (LrgHullComponent *self,
+                               const gfloat     *point,
+                               gfloat           *out)
+{
+	const HullPart *best = NULL;
+	gfloat          nearest = 0.5f;
+	gfloat          u = 0.0f;
+	gfloat          v = 0.0f;
+	HullBend        bend;
+	gfloat          move[3];
+	gfloat          rest[3];
+	guint           i;
+	guint           k;
+
+	g_return_val_if_fail (LRG_IS_HULL_COMPONENT (self) && point != NULL && out != NULL, FALSE);
+	memmove (out, point, 3 * sizeof (gfloat));
+	for (i = 0; self->hull != NULL && i < self->hull->parts->len; i++)
+	{
+		const HullPart *part = g_ptr_array_index (self->hull->parts, i);
+		gfloat          at[2];
+		const gfloat    away = _lrg_hull_find_on (part, point, &at[0], &at[1]);
+
+		if (away < nearest)
+		{
+			nearest = away;
+			best = part;
+			u = at[0];
+			v = at[1];
+		}
+	}
+	if (best == NULL)
+		return FALSE;
+	_lrg_hull_bend_init (&bend, best, self->strain_scale, best->share < 0.75);
+	_lrg_hull_bend_at (&bend, u, v, move);
+	/* less what it was never round by */
+	bend.in = bend.ring = bend.shorter = bend.dent = bend.fold = 0.0f;
+	memset (bend.shift, 0, sizeof bend.shift);
+	bend.oval = best->wall.shape != LRG_HULL_CYLINDER || best->broken ? 0.0f
+	            : (gfloat) (best->wall.out_of_round > 0.0 ? best->wall.out_of_round : 0.005 * best->wall.radius / MAX (best->wall.quality, 0.1));
+	_lrg_hull_bend_at (&bend, u, v, rest);
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat *m = best->matrix;
+
+		out[k] = point[k] + m[k] * (move[0] - rest[0]) + m[4 + k] * (move[1] - rest[1]) + m[8 + k] * (move[2] - rest[2]);
+	}
+	return TRUE;
+}
+
 GBytes *
 lrg_hull_component_make_state (LrgHullComponent *self)
 {

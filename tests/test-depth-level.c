@@ -1158,6 +1158,70 @@ test_lift (void)
 	close_boat (&boat);
 }
 
+/* A string across the cabin that was taut, a rail that is pressed shorter, a thing on
+ * the wall that comes off. */
+static void
+test_mounts (void)
+{
+	Boat                   boat;
+	LrgHullMountComponent *string;
+	LrgHullMountComponent *rail;
+	LrgHullMountComponent *box;
+	g_autoptr(LrgEntity3D) thing = lrg_entity3d_new_with_name ("Box");
+	const gfloat           at[3] = { 0.98f, 0.0f, 1.27f };
+	gfloat                 where[3];
+	gfloat                 moved[3];
+	gfloat                 back[3];
+	gdouble                sag[2];
+	gboolean               off;
+	guint                  i;
+
+	physics_check ("depth", "String of 2 m whose ends come 1 mm nearer hangs down", "a flat arc, sqrt (3 l d / 8)", "mm", 1e3 * sqrt (0.375 * 2.0 * 0.001),
+	               1e3 * lrg_hull_string_sag (2.0, 0.001), 0.001);
+	g_assert_cmpfloat (lrg_hull_string_sag (NAN, 0.001), ==, 0.0);
+	g_assert_cmpfloat (lrg_hull_string_sag (2.0, -0.001), ==, 0.0);
+	open_boat (&boat, 20.0f);
+	g_object_set (boat.home, "sound", FALSE, "creep", 0.0f, NULL);
+	string = LRG_HULL_MOUNT_COMPONENT (part_of (&boat, "String", LRG_TYPE_HULL_MOUNT_COMPONENT));
+	rail = LRG_HULL_MOUNT_COMPONENT (part_of (&boat, "Rail", LRG_TYPE_HULL_MOUNT_COMPONENT));
+	box = lrg_hull_mount_component_new (LRG_HULL_MOUNT_THING);
+	g_object_set (box, "holds", 0.003f, NULL);
+	lrg_entity3d_add_component (thing, LRG_COMPONENT (box));
+	g_object_unref (box);
+	lrg_entity3d_set_position (thing, at);
+	lrg_entity3d_add_child (boat.ship, thing);
+	for (i = 0; i < 2; i++)
+	{
+		put_at (&boat, i == 0 ? 5.0f : 140.0f);
+		run (&boat, 0.1);
+		put_at (&boat, i == 0 ? 5.0f : 140.0f);
+		run (&boat, 0.1);
+		sag[i] = lrg_hull_mount_component_get_sag (string, &off);
+		g_assert_false (off);
+	}
+	g_test_message ("the string hangs by %.1f and %.1f mm, the rail is bent by %.1f mm", 1e3 * sag[0], 1e3 * sag[1],
+	                1e3 * lrg_hull_mount_component_get_sag (rail, NULL));
+	g_assert_cmpfloat (sag[1], >, 2.0 * sag[0]);
+	g_assert_cmpfloat (sag[1], >, 0.02);
+	g_assert_cmpfloat (sag[1], <, 0.08);
+	/* what is far from a wall stays, what is at one goes with it */
+	g_assert_true (lrg_hull_component_move_point (boat.home, at, moved));
+	g_assert_cmpfloat (fabsf (moved[0] - at[0]), <, 0.03f);
+	back[0] = back[1] = back[2] = 50.0f;
+	g_assert_false (lrg_hull_component_move_point (boat.home, back, moved));
+	g_assert_cmpfloat (moved[0], ==, 50.0f);
+	/* and when the shell falls in everything is off */
+	lrg_hull_damage (lrg_hull_component_get_hull (boat.home), lrg_hull_find_part (lrg_hull_component_get_hull (boat.home), "Skin aft"), 1.0);
+	run (&boat, 1.0);
+	(void) lrg_hull_mount_component_get_sag (rail, &off);
+	g_assert_true (off);
+	(void) lrg_hull_mount_component_get_sag (box, &off);
+	g_assert_true (off);
+	lrg_entity3d_get_position (thing, where);
+	g_assert_true (isfinite (where[0]) && isfinite (where[1]) && fabsf (where[1]) < 2.0f);
+	close_boat (&boat);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -1182,5 +1246,6 @@ main (int    argc,
 	g_test_add_func ("/depth-level/seen", test_seen);
 	g_test_add_func ("/depth-level/harbour", test_harbour);
 	g_test_add_func ("/depth-level/lift", test_lift);
+	g_test_add_func ("/depth-level/mounts", test_mounts);
 	return g_test_run ();
 }

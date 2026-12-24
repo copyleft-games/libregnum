@@ -1,0 +1,28 @@
+# bearers.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What the floor lies on.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, 0.05]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, -0.05]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, 0.52]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, -0.52]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, 1]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, -1]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, 1.48]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, -1.48]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, 1.96]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, -1.96]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, 2.44]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, -2.44]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, 2.92]}
+    - {type: box, size: [1.46, 0.05, 0.03], round: 0.003, color: [0.42, 0.45, 0.44], location: [0, -0.66, -2.92]}
+    - {type: box, size: [0.03, 0.045, 2.9], round: 0.003, color: [0.42, 0.45, 0.44], location: [-0.7, -0.65, 1.5]}
+    - {type: box, size: [0.03, 0.045, 2.9], round: 0.003, color: [0.42, 0.45, 0.44], location: [-0.7, -0.65, -1.5]}
+    - {type: box, size: [0.03, 0.045, 2.9], round: 0.003, color: [0.42, 0.45, 0.44], location: [0.7, -0.65, 1.5]}
+    - {type: box, size: [0.03, 0.045, 2.9], round: 0.003, color: [0.42, 0.45, 0.44], location: [0.7, -0.65, -1.5]}

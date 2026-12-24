@@ -1,0 +1,23 @@
+# port-ring.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The frame of the window ahead.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: torus, radius: 0.26, radius2: 0.035, color: [0.66, 0.5, 0.22], location: [0, 0.12, -3.975], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [0.26, 0.12, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [0.2252, 0.25, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [0.13, 0.3452, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [0, 0.38, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [-0.13, 0.3452, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [-0.2252, 0.25, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [-0.26, 0.12, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [-0.2252, -0.01, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [-0.13, -0.1052, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [0, -0.14, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [0.13, -0.1052, -4], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [0.2252, -0.01, -4], rotation: [1.5708, 0, 0]}

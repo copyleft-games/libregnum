@@ -679,6 +679,7 @@
 #include "depth/lrg-hull-sound.h"
 #include "depth/lrg-sea-column-component.h"
 #include "depth/lrg-hull-component.h"
+#include "depth/lrg-hull-mount-component.h"
 #include "depth/lrg-vessel-component.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"

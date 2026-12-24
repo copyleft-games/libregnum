@@ -164,6 +164,25 @@ gboolean lrg_hull_component_get_passage (LrgHullComponent *self,
                                          gfloat           *out_gains);
 
 /**
+ * lrg_hull_component_move_point:
+ * @self: an #LrgHullComponent
+ * @point: (array fixed-size=3): a place on or near a wall, in the space of the
+ *   hull, as it is without pressure
+ * @out: (out caller-allocates) (array fixed-size=3): where it is now
+ *
+ * For what is fastened to a wall.  It goes as far as the wall is drawn to go
+ * (#LrgHullComponent:strain-scale).
+ *
+ * Returns: %FALSE when no wall is within half a metre, and @out is @point
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_hull_component_move_point (LrgHullComponent *self,
+                                        const gfloat     *point,
+                                        gfloat           *out);
+
+/**
  * lrg_hull_component_make_state:
  * @self: an #LrgHullComponent
  *

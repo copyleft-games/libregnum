@@ -1,0 +1,26 @@
+# lamp-cage.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A lamp in a cage that hangs from a hook at the origin.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: capsule, from: [0, 0, 0], to: [0, -0.1, 0], radius: 0.0045, color: [0.1, 0.105, 0.11]}
+    - {type: cylinder, radius: 0.045, height: 0.035, round: 0.008, color: [0.3, 0.33, 0.32], location: [0, -0.115, 0]}
+    - {type: torus, radius: 0.047, radius2: 0.004, color: [0.46, 0.47, 0.46], location: [0, -0.165, 0]}
+    - {type: torus, radius: 0.04, radius2: 0.004, color: [0.46, 0.47, 0.46], location: [0, -0.205, 0]}
+    - {type: capsule, from: [0.046, -0.13, 0], to: [0.047, -0.19, 0], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.047, -0.19, 0], to: [0, -0.232, 0], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.023, -0.13, 0.0398], to: [0.0235, -0.19, 0.0407], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.0235, -0.19, 0.0407], to: [0, -0.232, 0], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [-0.023, -0.13, 0.0398], to: [-0.0235, -0.19, 0.0407], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [-0.0235, -0.19, 0.0407], to: [0, -0.232, 0], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [-0.046, -0.13, 0], to: [-0.047, -0.19, 0], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [-0.047, -0.19, 0], to: [0, -0.232, 0], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [-0.023, -0.13, -0.0398], to: [-0.0235, -0.19, -0.0407], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [-0.0235, -0.19, -0.0407], to: [0, -0.232, 0], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.023, -0.13, -0.0398], to: [0.0235, -0.19, -0.0407], radius: 0.003, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.0235, -0.19, -0.0407], to: [0, -0.232, 0], radius: 0.003, color: [0.46, 0.47, 0.46]}

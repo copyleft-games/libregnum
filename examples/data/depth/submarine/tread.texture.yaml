@@ -1,0 +1,21 @@
+# tread.texture.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Steel plate with raised lozenges, worn bright.
+version: 1
+name: tread
+seed: 4
+plane_size: 0.25
+height_scale: 0.003
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: uv, type: uv}
+  - {id: rows, type: bricks, params: {offset: 0.5}, inputs: {uv: uv.uv, columns: 4, rows: 8, mortar: 0.42, bevel: 0.2}}
+  - {id: wear, type: fbm, params: {octaves: 5, seed: 6}, inputs: {position: here.position, scale: 9}}
+  - {id: plate, type: blend, inputs: {a: "#34373a", b: "#55595b", t: wear.out}}
+  - {id: worn, type: blend, inputs: {a: plate.out, b: "#8b8f90", t: rows.height}}
+  - {id: rough, type: lerp, inputs: {a: 0.62, b: 0.38, t: rows.height}}
+  - {id: out, type: pbr_output, inputs: {albedo: worn.out, roughness: rough.out, height: rows.height, metallic: 0.55}}

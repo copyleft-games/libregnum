@@ -1,0 +1,27 @@
+# bunk-frames.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Two bunks of steel tube on the starboard side of the aft cabin.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: capsule, from: [0.32, -0.3, 0.95], to: [0.32, -0.3, 2.8], radius: 0.014, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.78, -0.3, 0.95], to: [0.78, -0.3, 2.8], radius: 0.014, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.32, -0.3, 0.95], to: [0.78, -0.3, 0.95], radius: 0.014, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.32, -0.3, 2.8], to: [0.78, -0.3, 2.8], radius: 0.014, color: [0.46, 0.47, 0.46]}
+    - {type: box, size: [0.46, 0.012, 1.85], round: 0.003, color: [0.42, 0.45, 0.44], location: [0.55, -0.3, 1.875]}
+    - {type: capsule, from: [0.45, 0.2, 0.95], to: [0.45, 0.2, 2.8], radius: 0.014, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.87, 0.2, 0.95], to: [0.87, 0.2, 2.8], radius: 0.014, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.45, 0.2, 0.95], to: [0.87, 0.2, 0.95], radius: 0.014, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.45, 0.2, 2.8], to: [0.87, 0.2, 2.8], radius: 0.014, color: [0.46, 0.47, 0.46]}
+    - {type: box, size: [0.42, 0.012, 1.85], round: 0.003, color: [0.42, 0.45, 0.44], location: [0.66, 0.2, 1.875]}
+    - {type: capsule, from: [0.33, -0.62, 0.95], to: [0.33, -0.3, 0.95], radius: 0.014, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.45, -0.3, 0.95], to: [0.45, 0.62, 0.95], radius: 0.012, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.33, -0.62, 2.8], to: [0.33, -0.3, 2.8], radius: 0.014, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.45, -0.3, 2.8], to: [0.45, 0.62, 2.8], radius: 0.012, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.45, 0.29, 1.15], to: [0.45, 0.29, 2], radius: 0.009, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.45, 0.2, 1.15], to: [0.45, 0.29, 1.15], radius: 0.009, color: [0.46, 0.47, 0.46]}
+    - {type: capsule, from: [0.45, 0.2, 2], to: [0.45, 0.29, 2], radius: 0.009, color: [0.46, 0.47, 0.46]}

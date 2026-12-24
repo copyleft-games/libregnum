@@ -576,11 +576,12 @@ longest_crack (const HullPart  *part,
 	gdouble across;
 
 	crack_scale (part, crack, &along, &across);
-	/* the skin of an oval ring is pulled in every other quarter of it only */
+	/* A ring that begins to fold in four is pulled in every other eighth of it only,
+	 * and pressed between: there a crack stops */
 	switch (part->wall.shape)
 	{
 	case LRG_HULL_CYLINDER:
-	case LRG_HULL_SPHERE:   return 0.25 * along;
+	case LRG_HULL_SPHERE:   return 0.125 * along;
 	case LRG_HULL_DISC:     return 0.45 * along;
 	default:                return 0.9 * along;
 	}
@@ -836,8 +837,8 @@ bear (LrgHull  *self,
 		                   * (part->wall.shape == LRG_HULL_DISC ? G_PI * part->wall.radius * part->wall.radius : part->wall.width * part->wall.height)
 		                 : 0.0;
 	}
-	/* what is torn hands its load on */
-	part->tension = MIN (part->tension / (1.0 - torn_share (part)), part->wall.material.ultimate);
+	/* what is torn hands its load on, a third of it to the welds */
+	part->tension = MIN (part->tension / (1.0 - 0.35 * torn_share (part)), part->wall.material.ultimate);
 	if (part->patch > 0.0 && fabs (p) > part->patch)
 	{
 		gfloat at[3];

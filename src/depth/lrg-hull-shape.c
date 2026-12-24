@@ -361,7 +361,7 @@ make_shell (Maker *self)
 					p[k] += move[k];
 				put_vertex (self, p, v * round, tube ? (gfloat) w->width * u : r * down, 1.0f, side == 1);
 			}
-		put_grid (self, first, nu, nv, (side == 0) == tube);
+		put_grid (self, first, nu, nv, (side == 0) != tube);
 	}
 	if (!bend->framed || !tube)
 		return;
@@ -402,7 +402,7 @@ make_shell (Maker *self)
 						p[2] = at * sinf (TAU * v) + moves[j][2] * (bend->fold > 0.0f ? at / r : 1.0f);
 						put_vertex (self, p, v * round, (gfloat) w->width * u + 0.7f * outline[i + k][0] + outline[i + k][1], 0.92f, TRUE);
 					}
-				put_grid (self, first, 1, nr, FALSE);
+				put_grid (self, first, 1, nr, TRUE);
 			}
 		}
 	}

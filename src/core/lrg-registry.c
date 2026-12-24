@@ -87,6 +87,7 @@
 #include "../liquid/lrg-liquid-renderer.h"
 #include "../liquid/lrg-liquid-bubbles-component.h"
 #include "../depth/lrg-hull-component.h"
+#include "../depth/lrg-hull-mount-component.h"
 #include "../depth/lrg-sea-column-component.h"
 #include "../depth/lrg-vessel-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
@@ -599,6 +600,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "hull3d",                    lrg_hull_component_get_type },
     { "hull-room3d",               lrg_hull_room_component_get_type },
     { "hull-part3d",               lrg_hull_part_component_get_type },
+    { "hull-mount3d",              lrg_hull_mount_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },

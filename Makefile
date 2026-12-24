@@ -656,6 +656,7 @@ PUBLIC_HEADERS := \
 	src/depth/lrg-hull-sound.h \
 	src/depth/lrg-sea-column-component.h \
 	src/depth/lrg-hull-component.h \
+	src/depth/lrg-hull-mount-component.h \
 	src/depth/lrg-vessel-component.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
@@ -1763,6 +1764,7 @@ SOURCES := \
 	src/depth/lrg-hull-sound.c \
 	src/depth/lrg-sea-column-component.c \
 	src/depth/lrg-hull-component.c \
+	src/depth/lrg-hull-mount-component.c \
 	src/depth/lrg-vessel-component.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \

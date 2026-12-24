@@ -18,12 +18,12 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * data/depth/submarine.rlevel is 26 tons of mild steel.  Its crew lets water into
- * the trim tank and does not stop it in time: it creaks, a seam of the aft cabin
- * opens, the cabin fills behind a hatch that holds, the stern sinks; then they
- * blow the tanks, start the pump and the motor, and come up.  This program turns
- * the valves; when it creaks, where it leaks, how fast it sinks and whether it
- * comes up is worked out.  Between the scenes of the film time goes on unseen,
- * step by step as well.
+ * the trim tank.  In one film they stop it in time: a weld of the aft cabin cracks,
+ * the cabin fills behind a hatch that holds, they blow the tanks and come up.  In
+ * the other (--lost) nobody stops it: the walls bow, cracks run, and it is over in
+ * hundredths of a second, which is then shown once more, slowly.  This program
+ * turns the valves; what creaks and leaks, how fast it sinks and what becomes of it
+ * is worked out.  Between the scenes time goes on unseen, step by step as well.
  */
 
 #include <libregnum.h>
@@ -51,30 +51,48 @@ static const gchar license_text[] =
 /* What the film shows, and from when on in the life of the boat. */
 typedef struct
 {
-	gdouble      from;             /* s since it began to sink */
-	gdouble      length;
+	gdouble      from;             /* s since it began to sink; of @last: until it gives way */
+	gdouble      length;           /* of the film */
 	gboolean     inside;           /* places in the boat, or beside it and not turned with it */
 	gfloat       eye[2][3];
 	gfloat       target[2][3];
 	gfloat       fov;
 	const gchar *text;
+	gboolean     last;             /* it goes by the end of the boat */
+	gboolean     slow;             /* once more, slowly */
+	gfloat       dark;             /* a picture that ends in black, s */
 } Scene;
 
-static const Scene scenes[] = {
-	{ 8.0, 8.0, FALSE, { { -6.5f, 1.2f, -7.5f }, { -7.0f, 2.2f, -5.5f } }, { { 0.0f, 0.0f, -0.6f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
-	  "The trim tank takes in water" },
-	{ 187.5, 12.0, TRUE, { { -0.35f, 0.15f, 2.65f }, { -0.30f, 0.10f, 2.55f } }, { { 0.10f, 0.35f, 0.4f }, { 0.28f, 0.80f, 1.40f } }, 68.0f,
-	  "The steel gives a little" },
-	{ 236.0, 10.0, TRUE, { { -0.40f, 0.00f, 2.55f }, { -0.42f, 0.05f, 2.50f } }, { { 0.25f, 0.40f, 1.30f }, { 0.20f, 0.10f, 1.10f } }, 68.0f,
-	  "A seam has opened" },
-	{ 259.5, 8.0, TRUE, { { 0.30f, 0.30f, -2.1f }, { 0.25f, 0.25f, -1.7f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 62.0f,
-	  "The hatch holds" },
-	{ 267.5, 11.0, FALSE, { { 7.0f, 0.4f, 3.0f }, { 6.6f, -1.8f, 3.8f } }, { { 0.0f, 0.0f, 0.6f }, { 0.0f, 0.4f, 0.4f } }, 50.0f,
-	  "Compressed air into the tanks, full ahead" },
-	{ 345.0, 8.0, TRUE, { { -0.25f, 0.45f, 0.35f }, { -0.20f, 0.42f, 0.45f } }, { { 0.15f, -0.45f, 2.4f }, { 0.15f, -0.45f, 2.4f } }, 75.0f,
-	  "A ton of the sea is in it" },
+static const Scene saved_scenes[] = {
+	{ 8.0, 7.0, FALSE, { { -6.5f, 1.2f, -7.5f }, { -7.0f, 2.2f, -5.5f } }, { { 0.0f, 0.0f, -0.6f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
+	  "The trim tank takes in water", FALSE, FALSE, 0.0f },
+	{ 187.5, 10.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
+	  "The steel gives a little", FALSE, FALSE, 0.0f },
+	{ 236.0, 12.0, TRUE, { { -0.30f, 0.05f, 2.70f }, { -0.25f, 0.05f, 2.50f } }, { { 0.30f, 0.40f, 1.30f }, { 0.20f, 0.10f, 1.10f } }, 72.0f,
+	  "A weld has cracked", FALSE, FALSE, 0.0f },
+	{ 259.5, 8.0, TRUE, { { 0.30f, 0.30f, -2.3f }, { 0.25f, 0.25f, -1.9f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 62.0f,
+	  "The hatch holds", FALSE, FALSE, 0.0f },
+	{ 267.5, 9.0, FALSE, { { 7.0f, 0.4f, 3.0f }, { 6.6f, -1.8f, 3.8f } }, { { 0.0f, 0.0f, 0.6f }, { 0.0f, 0.4f, 0.4f } }, 50.0f,
+	  "Compressed air into the tanks, full ahead", FALSE, FALSE, 0.0f },
+	{ 345.0, 9.0, TRUE, { { -0.35f, 0.40f, 0.35f }, { -0.30f, 0.38f, 0.45f } }, { { 0.15f, -0.45f, 2.4f }, { 0.15f, -0.45f, 2.4f } }, 75.0f,
+	  "A ton of the sea is in it", FALSE, FALSE, 0.0f },
 	{ 389.0, 13.0, FALSE, { { -9.0f, 1.0f, -4.5f }, { -9.5f, 2.6f, -6.0f } }, { { 0.0f, 0.2f, 0.0f }, { 0.0f, 0.0f, -0.5f } }, 50.0f,
-	  "Up" }
+	  "Up", FALSE, FALSE, 0.0f }
+};
+
+static const Scene lost_scenes[] = {
+	{ 170.0, 7.0, FALSE, { { -6.0f, 0.9f, -6.8f }, { -6.4f, 1.6f, -5.0f } }, { { 0.0f, 0.0f, -0.6f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
+	  "Nobody stops it", FALSE, FALSE, 0.0f },
+	{ 200.0, 12.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
+	  "The walls come nearer: the string was taut", FALSE, FALSE, 0.0f },
+	{ 236.0, 12.0, TRUE, { { -0.30f, 0.05f, 2.70f }, { -0.25f, 0.05f, 2.50f } }, { { 0.30f, 0.40f, 1.30f }, { 0.20f, 0.10f, 1.10f } }, 72.0f,
+	  "A weld cracks", FALSE, FALSE, 0.0f },
+	{ 16.0, 14.0, TRUE, { { -0.35f, 0.25f, 0.30f }, { -0.30f, 0.28f, 0.40f } }, { { 0.15f, -0.20f, 2.4f }, { 0.15f, -0.10f, 2.4f } }, 78.0f,
+	  "The more leaks, the faster it goes", TRUE, FALSE, 0.0f },
+	{ 5.0, 11.0, FALSE, { { -6.6f, 0.8f, -4.6f }, { -6.4f, 0.7f, -4.2f } }, { { 0.0f, 0.0f, 0.2f }, { 0.0f, 0.0f, 0.2f } }, 50.0f,
+	  "", TRUE, FALSE, 0.0f },
+	{ 0.004, 24.0, FALSE, { { -5.4f, 0.8f, -3.4f }, { -5.0f, 0.5f, -2.2f } }, { { 0.0f, 0.0f, 0.3f }, { 0.0f, -0.1f, 0.3f } }, 50.0f,
+	  "", TRUE, TRUE, 2.0f }
 };
 
 typedef struct
@@ -93,7 +111,17 @@ typedef struct
 	guint               creaks;
 	guint               leaks;
 	gboolean            folded;
+	gboolean            lost;          /* nobody stops it */
+	gdouble             end;           /* when a shell gave way */
+	gdouble             lasts;         /* and how long until its walls meet */
+	gdouble             warned;
 	gdouble             light;         /* that the sky was made for */
+	/* lamps that swing: angle and speed, across and along, fore and aft */
+	gdouble             swing[2][4];
+	gfloat              velocity[3];
+	gdouble             shaken;
+	LrgEntity3D        *lamps[2];      /* of whoever films */
+	LrgEntity3D        *snow;
 } Boat;
 
 static LrgComponent *
@@ -111,9 +139,12 @@ on_event (LrgHullComponent   *home,
           const LrgHullEvent *event,
           Boat               *boat)
 {
-	LrgVesselGauges g;
+	static const gchar *const words[] = { "", "", "", "water comes in", "a wall tears", "the hull falls in", "a room is full", "a crack runs", "layers part", "the hatch is jammed" };
+	LrgVesselGauges           g;
 
 	(void) home;
+	/* what is heard is felt as well */
+	boat->shaken += event->kind <= LRG_HULL_EVENT_GROAN ? 0.02 : event->kind == LRG_HULL_EVENT_CRACK ? 0.5 : 0.1;
 	if (event->kind <= LRG_HULL_EVENT_GROAN)
 	{
 		boat->creaks++;
@@ -121,18 +152,139 @@ on_event (LrgHullComponent   *home,
 	}
 	if (event->kind == LRG_HULL_EVENT_LEAK)
 		boat->leaks++;
-	if (event->kind == LRG_HULL_EVENT_IMPLODE)
-		boat->folded = TRUE;
 	(void) lrg_vessel_component_get_gauges (boat->vessel, &g);
-	g_print ("%6.1f s, %5.1f m: %s\n", boat->time, g.depth,
-	         event->kind == LRG_HULL_EVENT_LEAK ? "a seam opens" : event->kind == LRG_HULL_EVENT_FLOODED ? "a room is full"
-	         : event->kind == LRG_HULL_EVENT_BURST ? "a wall tears" : "the hull folds up");
+	g_print ("%6.1f s, %5.1f m, wall %u at %.2f %.2f %.2f: %s\n", boat->time, g.depth, event->part, event->position[0], event->position[1], event->position[2],
+	         words[MIN ((guint) event->kind, G_N_ELEMENTS (words) - 1u)]);
+	if (event->kind == LRG_HULL_EVENT_IMPLODE && !boat->folded)
+	{
+		boat->folded = TRUE;
+		boat->end = boat->time;
+		boat->lasts = event->duration;
+		boat->warned = event->warning;
+		g_print ("        its walls meet after %.1f ms; there were signs for %.0f s\n", 1e3 * event->duration, event->warning);
+	}
+}
+
+/* The lamps of whoever films outside, and what drifts in the sea. */
+static void
+make_lamps (Boat *boat)
+{
+	g_autoptr(LrgMeshData) flakes = lrg_mesh_data_new ();
+	g_autoptr(GRand)       luck = g_rand_new_with_seed (4);
+	guint                  i;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgLightComponent) light = lrg_light_component_new_with_kind (LRG_LIGHT3D_SPOT);
+
+		boat->lamps[i] = lrg_entity3d_new_with_name (i == 0 ? "Left lamp" : "Right lamp");
+		g_object_set (light, "intensity", 0.0f, "range", 26.0f, "cast-shadows", i == 0, NULL);
+		lrg_entity3d_add_component (boat->lamps[i], LRG_COMPONENT (light));
+		lrg_world3d_add_entity (boat->world, boat->lamps[i]);
+	}
+	/* 12 m of the sea, eight times, which goes on the same way on all sides */
+	for (i = 0; i < 1500u; i++)
+	{
+		const gfloat q[3] = { (gfloat) g_rand_double_range (luck, -12.0, 0.0), (gfloat) g_rand_double_range (luck, -12.0, 0.0), (gfloat) g_rand_double_range (luck, -12.0, 0.0) };
+		const gfloat f = (gfloat) (0.0012 + 0.0032 * pow (g_rand_double (luck), 4.0));
+		guint        copy;
+
+		for (copy = 0; copy < 8; copy++)
+		{
+			const gfloat p[3] = { q[0] + (copy & 1u ? 12.0f : 0.0f), q[1] + (copy & 2u ? 12.0f : 0.0f), q[2] + (copy & 4u ? 12.0f : 0.0f) };
+			const guint  at = lrg_mesh_data_add_vertex (flakes, p[0] - f, p[1], p[2] + 0.3f * f);
+
+			(void) lrg_mesh_data_add_vertex (flakes, p[0] + f, p[1] + 0.4f * f, p[2] - 0.5f * f);
+			(void) lrg_mesh_data_add_vertex (flakes, p[0] + 0.2f * f, p[1] + f, p[2] + f);
+			(void) lrg_mesh_data_add_vertex (flakes, p[0], p[1] - f, p[2] - 0.6f * f);
+			lrg_mesh_data_add_quad (flakes, at, at + 1u, at + 2u, at + 3u);
+		}
+	}
+	lrg_mesh_data_compute_normals (flakes, 10.0f);
+	{
+		g_autoptr(LrgMeshRendererComponent) mesh = lrg_mesh_renderer_component_new_mesh_data (flakes);
+
+		g_object_set (mesh, "roughness", 0.9f, "double-sided", TRUE, "cast-shadows", FALSE, NULL);
+		lrg_mesh_renderer_component_set_color (mesh, 0.55f, 0.62f, 0.58f, 1.0f);
+		boat->snow = lrg_entity3d_new_with_name ("What drifts");
+		lrg_entity3d_add_component (boat->snow, LRG_COMPONENT (mesh));
+		lrg_world3d_add_entity (boat->world, boat->snow);
+	}
+}
+
+static void
+turn_thing (Boat        *boat,
+            const gchar *name,
+            gfloat       x,
+            gfloat       z)
+{
+	LrgEntity3D *entity = lrg_world3d_find_by_name (boat->world, name);
+	const gfloat turn[3] = { x, 0.0f, z };
+
+	if (entity != NULL)
+		lrg_entity3d_set_rotation_euler (entity, turn);
+}
+
+/* Lamps on their hooks and the needles of the gauges.  A lamp is a pendulum of 20 cm
+ * in a room that is pushed about. */
+static void
+move_things (Boat   *boat,
+             gdouble dt)
+{
+	static const gchar *const names[] = { "Lamp aft", "Lamp fore" };
+	LrgVesselGauges           g;
+	LrgHullRoomState          aft;
+	gfloat                    m[16];
+	guint                     i;
+	guint                     k;
+
+	if (!lrg_vessel_component_get_gauges (boat->vessel, &g))
+		return;
+	lrg_entity3d_get_world_matrix (boat->ship, m);
+	/* the way down as the boat sees it */
+	for (i = 0; i < 2; i++)
+	{
+		gdouble *s = boat->swing[i];
+		guint    round;
+
+		for (round = 0; round < 4; round++)
+			for (k = 0; k < 2; k++)
+			{
+				const gdouble rest = k == 0 ? asin (CLAMP (m[1], -1.0f, 1.0f)) : -asin (CLAMP (m[9], -1.0f, 1.0f));
+				const gdouble h = MIN (dt, 0.05) * 0.25;
+
+				s[2 + k] += (-9.81 / 0.2 * sin (s[k] + rest) - 0.5 * s[2 + k] + 9.0 * boat->shaken * sin (17.0 * boat->time + 2.0 * k + i)) * h;
+				s[k] += s[2 + k] * h;
+			}
+		turn_thing (boat, names[i], (gfloat) s[1], (gfloat) s[0]);
+	}
+	boat->shaken *= exp (-dt / 0.25);
+	(void) lrg_hull_room_component_get_state (LRG_HULL_ROOM_COMPONENT (part_of (boat, "Aft cabin", LRG_TYPE_HULL_ROOM_COMPONENT)), &aft);
+	{
+		/* from 7 to 5 o'clock: 200 m, 1.2 of the load, 3 bar */
+		static const gchar *const needles[] = { "Needle depth", "Needle load", "Needle air" };
+		const gdouble             shows[3] = { g.depth / 200.0, g.load / 1.2, 1e-5 * aft.air.pressure / 3.0 };
+
+		for (i = 0; i < 3; i++)
+			turn_thing (boat, needles[i], (gfloat) ((-135.0 + 270.0 * CLAMP (shows[i], 0.0, 1.02)) * G_PI / -180.0), -0.12f);
+	}
+	turn_thing (boat, "Screw", 0.0f, (gfloat) fmod (boat->time * 9.0 * CLAMP (g.speed + 0.05, 0.0, 1.0), 2.0 * G_PI));
+	/* where walls have met there is no light, and nothing that was in it */
+	if (boat->folded && boat->time > boat->end + 0.6 * boat->lasts)
+		for (i = 0; i < 2; i++)
+		{
+			LrgEntity3D *things = lrg_world3d_find_by_name (boat->world, i == 0 ? "Things aft" : "Things fore");
+
+			if (things != NULL && lrg_entity3d_get_active (things))
+				lrg_entity3d_set_active (things, FALSE);
+		}
 }
 
 static gboolean
 open_boat (Boat         *boat,
            const gchar  *path,
            gboolean      film,
+           gboolean      lost,
            GError      **error)
 {
 	g_autoptr(LrgAirSoundComponent) sound = lrg_air_sound_component_new ();
@@ -141,6 +293,7 @@ open_boat (Boat         *boat,
 
 	memset (boat, 0, sizeof *boat);
 	boat->light = -1.0;
+	boat->lost = lost;
 	boat->world = lrg_world3d_new ();
 	boat->level = lrg_level_load_world3d (path, boat->world, error);
 	if (boat->level == NULL)
@@ -174,6 +327,7 @@ open_boat (Boat         *boat,
 	lrg_world3d_step (boat->world, (gfloat) STEP);
 	(void) lrg_hull_component_prepare (boat->home);
 	g_signal_connect (boat->home, "event", G_CALLBACK (on_event), boat);
+	make_lamps (boat);
 	return TRUE;
 }
 
@@ -198,6 +352,8 @@ crew (Boat *boat)
 	(void) lrg_hull_room_component_get_state (LRG_HULL_ROOM_COMPONENT (part_of (boat, "Aft cabin", LRG_TYPE_HULL_ROOM_COMPONENT)), &aft);
 	if (boat->time == 0.0)
 		g_object_set (part_of (boat, "Trim tank", LRG_TYPE_HULL_ROOM_COMPONENT), "pump", -1.0f, NULL);
+	if (boat->lost)
+		return;
 	if (!boat->stopped && g.depth > 114.0)
 	{
 		boat->stopped = TRUE;
@@ -214,11 +370,13 @@ crew (Boat *boat)
 }
 
 static void
-step (Boat *boat)
+step (Boat   *boat,
+      gdouble dt)
 {
 	crew (boat);
-	lrg_world3d_step (boat->world, (gfloat) STEP);
-	boat->time += STEP;
+	lrg_world3d_step (boat->world, (gfloat) dt);
+	boat->time += dt;
+	move_things (boat, dt);
 }
 
 /* Where somebody is who looks, and hears, from a scene. */
@@ -328,7 +486,8 @@ load_font (const gchar *path,
 /* The instruments, and what is going on. */
 static void
 write_gauges (Boat        *boat,
-              const gchar *text,
+              const Scene *scene,
+              gdouble      since,
               Font         large,
               Font         small,
               gint         width,
@@ -341,21 +500,49 @@ write_gauges (Boat        *boat,
 	const gfloat     left = 64.0f * unit;
 	LrgHullRoomState aft;
 	LrgVesselGauges  g;
-	gchar            line[160];
+	gchar            line[200];
 	Vector2          size;
 
 	if (!lrg_vessel_component_get_gauges (boat->vessel, &g))
 		return;
 	(void) lrg_hull_room_component_get_state (LRG_HULL_ROOM_COMPONENT (part_of (boat, "Aft cabin", LRG_TYPE_HULL_ROOM_COMPONENT)), &aft);
 	DrawRectangleGradientV (0, height - (gint) (210.0f * unit), width, (gint) (210.0f * unit), (Color) { 0, 0, 0, 0 }, (Color) { 0, 0, 0, 190 });
-	g_snprintf (line, sizeof line, "%.0f m", MAX (g.depth, 0.0));
-	DrawTextEx (large, line, (Vector2) { left, (gfloat) height - 150.0f * unit }, 76.0f * unit, 0.0f, g.load > 0.8 ? red : white);
-	g_snprintf (line, sizeof line, "%s.  Load %.0f %%", text, 100.0 * MIN (g.load, 1.0));
-	DrawTextEx (small, line, (Vector2) { left, (gfloat) height - 72.0f * unit }, 32.0f * unit, 0.0f, grey);
-	g_snprintf (line, sizeof line, "Aft %.0f kg, %.2f bar    Tanks %.0f %%    Bottle %.0f bar    Bow %+.0f deg", aft.water, 1e-5 * aft.air.pressure,
-	            100.0 * g.ballast, 1e-5 * g.air, g.pitch);
-	size = MeasureTextEx (small, line, 32.0f * unit, 0.0f);
-	DrawTextEx (small, line, (Vector2) { (gfloat) width - left - size.x, (gfloat) height - 72.0f * unit }, 32.0f * unit, 0.0f, grey);
+	if (scene->slow)
+	{
+		const gdouble gone = MAX (boat->time - boat->end, 0.0);
+
+		if (gone < 1.0)
+			g_snprintf (line, sizeof line, "%.1f ms", 1e3 * gone);
+		else
+			g_snprintf (line, sizeof line, "%.1f s", gone);
+		DrawTextEx (large, line, (Vector2) { left, (gfloat) height - 150.0f * unit }, 76.0f * unit, 0.0f, white);
+		g_snprintf (line, sizeof line, gone < boat->lasts ? "The same, slowly.  Its walls meet after %.0f ms" : "Its walls have met after %.0f ms", 1e3 * boat->lasts);
+		DrawTextEx (small, line, (Vector2) { left, (gfloat) height - 72.0f * unit }, 32.0f * unit, 0.0f, grey);
+	}
+	else
+	{
+		const gboolean gone = boat->folded && scene->last;
+
+		g_snprintf (line, sizeof line, "%.0f m", MAX (g.depth, 0.0));
+		DrawTextEx (large, line, (Vector2) { left, (gfloat) height - 150.0f * unit }, 76.0f * unit, 0.0f, g.load > 0.8 || gone ? red : white);
+		if (gone)
+			g_snprintf (line, sizeof line, "It took %.0f ms", 1e3 * boat->lasts);
+		else
+			g_snprintf (line, sizeof line, "%s%sLoad %.0f %%", scene->text, scene->text[0] != '\0' ? ".  " : "", 100.0 * MIN (g.load, 1.0));
+		DrawTextEx (small, line, (Vector2) { left, (gfloat) height - 72.0f * unit }, 32.0f * unit, 0.0f, grey);
+	}
+	if (!boat->folded)
+	{
+		if (boat->lost)
+			g_snprintf (line, sizeof line, "Aft cabin %.0f kg of water, %.2f bar    %.0f dB is full volume", aft.water, 1e-5 * aft.air.pressure, LOUD);
+		else
+			g_snprintf (line, sizeof line, "Aft %.0f kg, %.2f bar    Tanks %.0f %%    Bottle %.0f bar    Bow %+.0f deg    %.0f dB is full volume", aft.water,
+			            1e-5 * aft.air.pressure, 100.0 * g.ballast, 1e-5 * g.air, g.pitch, LOUD);
+		size = MeasureTextEx (small, line, 28.0f * unit, 0.0f);
+		DrawTextEx (small, line, (Vector2) { (gfloat) width - left - size.x, (gfloat) height - 69.0f * unit }, 28.0f * unit, 0.0f, grey);
+	}
+	if (scene->dark > 0.0f && since > scene->length - scene->dark)
+		DrawRectangle (0, 0, width, height, (Color) { 0, 0, 0, (guchar) (255.0 * CLAMP ((since - scene->length + scene->dark) / (0.8 * scene->dark), 0.0, 1.0)) });
 }
 
 static FILE *
@@ -411,7 +598,7 @@ dim (Boat   *boat,
 		}
 	}
 	if (light != NULL)
-		g_object_set (light, "intensity", 0.05f + 1.2f * left, NULL);
+		g_object_set (light, "intensity", 0.02f + 1.2f * left, NULL);
 }
 
 /* The keys of somebody who steers: arrows, W and S, B and V, space. */
@@ -448,6 +635,93 @@ take_helm (Boat *boat)
 	}
 }
 
+/* How long a step of a slow scene is: the fold fills ten seconds, and what comes
+ * after gets as fast as it is within some more. */
+static gdouble
+slow_step (const Boat *boat,
+           gdouble     since)
+{
+	const gdouble slowest = boat->lasts / (11.0 * 60.0);
+	const gdouble after = since - 11.5;
+
+	return after <= 0.0 ? slowest : MIN (slowest * exp (after * 1.35), STEP);
+}
+
+/* What lights and floats round about whoever films. */
+static void
+light_scene (Boat         *boat,
+             const Scene  *scene,
+             const gfloat *eye,
+             const gfloat *target,
+             gdouble       depth)
+{
+	gfloat p[3];
+	guint  i;
+	guint  k;
+
+	for (i = 0; i < 2; i++)
+	{
+		LrgComponent *light = lrg_entity3d_get_component (boat->lamps[i], LRG_TYPE_LIGHT_COMPONENT);
+		gfloat        way[3];
+		gfloat        turn[3] = { 0.0f, 0.0f, 0.0f };
+		const gfloat  aside = i == 0 ? -2.6f : 2.2f;
+
+		for (k = 0; k < 3; k++)
+			way[k] = target[k] - eye[k];
+		{
+			const gfloat flat = MAX (hypotf (way[0], way[2]), 1e-3f);
+
+			p[0] = eye[0] - aside * way[2] / flat;
+			p[1] = eye[1] + (i == 0 ? 2.2f : 0.6f);
+			p[2] = eye[2] + aside * way[0] / flat;
+			for (k = 0; k < 3; k++)
+				way[k] = target[k] - p[k];
+			turn[0] = atan2f (way[1], hypotf (way[0], way[2]));
+			turn[1] = atan2f (-way[0], -way[2]);
+		}
+		lrg_entity3d_set_position (boat->lamps[i], p);
+		lrg_entity3d_set_rotation_euler (boat->lamps[i], turn);
+		g_object_set (light, "intensity", scene->inside ? 0.0f : (gfloat) ((i == 0 ? 95.0 : 40.0) * CLAMP ((depth - 15.0) / 60.0, 0.0, 1.0)), NULL);
+	}
+	for (k = 0; k < 3; k++)
+		p[k] = 12.0f * floorf (eye[k] / 12.0f + 0.5f);
+	lrg_entity3d_set_position (boat->snow, p);
+	lrg_entity3d_set_visible (boat->snow, !scene->inside && depth > 6.0);
+}
+
+static int
+tell_story (const gchar *level,
+            gboolean     lost)
+{
+	g_autoptr(GError) error = NULL;
+	Boat              boat;
+	guint             i;
+
+	if (!open_boat (&boat, level, TRUE, lost, &error))
+	{
+		g_printerr ("submarine: %s\n", error->message);
+		return 1;
+	}
+	for (i = 0; i < 60u * 460u && !(boat.folded && boat.time > boat.end + 4.0); i++)
+	{
+		step (&boat, STEP);
+		if (i % 600u == 599u)
+		{
+			LrgVesselGauges  g;
+			LrgHullRoomState aft;
+
+			(void) lrg_vessel_component_get_gauges (boat.vessel, &g);
+			(void) lrg_hull_room_component_get_state (LRG_HULL_ROOM_COMPONENT (part_of (&boat, "Aft cabin", LRG_TYPE_HULL_ROOM_COMPONENT)), &aft);
+			g_print ("%6.1f s, %5.1f m, %+.2f m/s, load %.2f, aft %4.0f kg at %.2f bar, string %.1f mm, rail %.1f mm\n", boat.time, g.depth, g.climb, g.load, aft.water,
+			         1e-5 * aft.air.pressure,
+			         1e3 * lrg_hull_mount_component_get_sag (LRG_HULL_MOUNT_COMPONENT (part_of (&boat, "String", LRG_TYPE_HULL_MOUNT_COMPONENT)), NULL),
+			         1e3 * lrg_hull_mount_component_get_sag (LRG_HULL_MOUNT_COMPONENT (part_of (&boat, "Rail", LRG_TYPE_HULL_MOUNT_COMPONENT)), NULL));
+		}
+	}
+	close_boat (&boat);
+	return 0;
+}
+
 static int
 run (const gchar *film,
      const gchar *keep_sound,
@@ -455,6 +729,8 @@ run (const gchar *film,
      const gchar *font,
      const gchar *level,
      gboolean     steer,
+     gboolean     lost,
+     gboolean     story,
      gint         first,
      gint         width,
      gint         height,
@@ -471,21 +747,40 @@ run (const gchar *film,
 	const gboolean                draws = film != NULL || pictures != NULL || keep_sound == NULL;
 	const gboolean                live = film == NULL && pictures == NULL && keep_sound == NULL;
 	static const Scene            helm = { 0.0, 1e9, FALSE, { { -7.0f, 2.5f, 7.5f }, { 0.0f, 0.0f, 0.0f } }, { { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.0f, 0.0f } },
-	                                      55.0f, "You steer: W S arrows, B blow, V vent, space holds the depth, P plugs, C inside" };
+	                                      55.0f, "You steer: W S arrows, B blow, V vent, space holds the depth, P plugs, C inside", FALSE, FALSE, 0.0f };
 	static const Scene            cabin = { 0.0, 1e9, TRUE, { { -0.35f, 0.15f, -0.4f }, { 0.0f, 0.0f, 0.0f } }, { { 0.3f, 0.1f, -2.6f }, { 0.0f, 0.0f, 0.0f } },
-	                                       70.0f, "You steer: W S arrows, B blow, V vent, space holds the depth, P plugs, C outside" };
+	                                       70.0f, "You steer: W S arrows, B blow, V vent, space holds the depth, P plugs, C outside", FALSE, FALSE, 0.0f };
+	const Scene                  *scenes = lost ? lost_scenes : saved_scenes;
+	const guint                   n_scenes = steer ? 1u : lost ? G_N_ELEMENTS (lost_scenes) : G_N_ELEMENTS (saved_scenes);
 	Boat                          boat;
 	Font                          large;
 	Font                          small;
 	FILE                         *pipe = NULL;
 	gdouble                       spent[2] = { 0.0, 0.0 };
+	gdouble                       end = 0.0;           /* when it gives way, known from a run before */
+	gdouble                       lasts = 0.0;
 	guint                         drawn = 0;
 	guint                         steps = 0;
-	guint                         n_scenes = steer ? 1u : G_N_ELEMENTS (scenes);
 	guint                         scene;
 	gboolean                      done = FALSE;
 	gboolean                      below = FALSE;
 
+	if (story)
+		return tell_story (level, lost);
+	if (lost && !steer)
+	{
+		if (!open_boat (&boat, level, TRUE, lost, &error))
+		{
+			g_printerr ("submarine: %s\n", error->message);
+			return 1;
+		}
+		while (!boat.folded && boat.time < 900.0)
+			step (&boat, STEP);
+		end = boat.time;
+		lasts = boat.lasts;
+		close_boat (&boat);
+		g_print ("so much for what will happen\n");
+	}
 	SetTraceLogLevel (LOG_WARNING);
 	if (draws)
 	{
@@ -506,7 +801,7 @@ run (const gchar *film,
 		renderer = lrg_world3d_renderer_new ();
 		lrg_world3d_renderer_set_base_dir (renderer, directory);
 	}
-	if (!open_boat (&boat, level, !live, &error))
+	if (!open_boat (&boat, level, !live, lost && !steer, &error))
 	{
 		g_printerr ("submarine: %s\n", error->message);
 		return 1;
@@ -518,22 +813,28 @@ run (const gchar *film,
 
 	for (scene = 0; scene < n_scenes && !done; scene++)
 	{
-		const Scene *s = steer ? &helm : &scenes[scene];
-		guint        frame;
+		const Scene  *s = steer ? &helm : &scenes[scene];
+		const gdouble from = s->last ? end - s->from : s->from;
+		guint         frame;
 
+		if (!steer && first > 0 && (gint) scene + 1 != first)
+			continue;
+		if (boat.time > from + STEP)
+		{
+			/* back in time: the same boat goes down again, step by step as before */
+			close_boat (&boat);
+			if (!open_boat (&boat, level, !live, lost, &error))
+				return 1;
+		}
 		/* what is not shown happens all the same */
-		while (!steer && boat.time < s->from - 0.5 * STEP)
+		while (!steer && boat.time < from - 0.5 * STEP)
 		{
 			gint64 start = g_get_monotonic_time ();
+			gfloat eye[3];
+			gfloat target[3];
 
-			if (scene + 1u >= (guint) MAX (first, 1))
-			{
-				gfloat eye[3];
-				gfloat target[3];
-
-				place_camera (&boat, s, 0.0, eye, target);
-			}
-			step (&boat);
+			place_camera (&boat, s, 0.0, eye, target);
+			step (&boat, STEP);
 			if (boat.mixer != NULL)
 			{
 				gsize n;
@@ -543,12 +844,10 @@ run (const gchar *film,
 			spent[0] += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 			steps++;
 		}
-		if (!steer && first > 0 && (gint) scene + 1 != first)
-			continue;
 		for (frame = 0; live && steer ? TRUE : (gdouble) frame < s->length * 60.0; frame++)
 		{
 			const gdouble          since = frame * STEP;
-			const gboolean         keep = film != NULL ? frame % (60u / rate) == 0 : pictures != NULL && frame % 120u == 60u;
+			const gboolean         keep = film != NULL ? frame % (60u / rate) == 0 : pictures != NULL && frame % 60u == 40u;
 			g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
 			gint64                 start = g_get_monotonic_time ();
 			LrgVesselGauges        g;
@@ -567,17 +866,33 @@ run (const gchar *film,
 					below = !below;
 				s = below ? &cabin : &helm;
 			}
-			step (&boat);
+			if (s->slow)
+			{
+				const gdouble dt = boat.folded ? slow_step (&boat, since) : lasts / 660.0;
+
+				lrg_world3d_set_fixed_step (boat.world, (gfloat) dt);
+				step (&boat, dt);
+			}
+			else
+				step (&boat, STEP);
 			place_camera (&boat, s, since, eye, target);
 			if (boat.mixer != NULL)
-				hear (&boat, sound, CLAMP (MIN (since, s->length - since) / 0.15, 0.0, 1.0));
+			{
+				/* a film of hundredths of a second has no sound that could be heard; it
+				 * comes back when time goes on as it does */
+				const gdouble dt = s->slow && boat.folded ? slow_step (&boat, since) : s->slow ? 0.0 : STEP;
+
+				hear (&boat, sound, CLAMP (MIN (since, s->length - since) / 0.15, 0.0, 1.0) * (dt >= STEP ? 1.0 : 0.0));
+			}
 			spent[0] += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 			steps++;
-			if (!draws || (!live && !keep && !(pictures != NULL && frame % 120u > 50u && frame % 120u < 60u)))
+			/* what is drawn takes light and shadow from the pictures before it */
+			if (!draws || (!live && !keep && !(pictures != NULL && frame % 60u > 32u && frame % 60u < 40u)))
 				continue;
 			start = g_get_monotonic_time ();
 			(void) lrg_vessel_component_get_gauges (boat.vessel, &g);
 			dim (&boat, g.depth);
+			light_scene (&boat, s, eye, target, g.depth);
 			lrg_camera3d_set_position_xyz (camera, eye[0], eye[1], eye[2]);
 			lrg_camera3d_set_target_xyz (camera, target[0], target[1], target[2]);
 			lrg_camera3d_set_fovy (camera, s->fov);
@@ -586,7 +901,7 @@ run (const gchar *film,
 			rlDrawRenderBatchActive ();
 			if (canvas != NULL)
 				grl_render_texture_begin (canvas);
-			write_gauges (&boat, s->text, large, small, width, height);
+			write_gauges (&boat, s, since, large, small, width, height);
 			rlDrawRenderBatchActive ();
 			if (canvas != NULL)
 				grl_render_texture_end (canvas);
@@ -600,7 +915,7 @@ run (const gchar *film,
 					(void) fwrite (image.data, 4, (gsize) width * (gsize) height, pipe);
 				if (pictures != NULL)
 				{
-					g_autofree gchar *path = g_strdup_printf ("%s/scene-%u-%02u.png", pictures, scene + 1u, frame / 60u);
+					g_autofree gchar *path = g_strdup_printf ("%s/%s-%u-%02u.png", pictures, lost ? "lost" : "saved", scene + 1u, frame / 60u);
 
 					ImageFlipVertical (&image);
 					ImageFormat (&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
@@ -612,7 +927,7 @@ run (const gchar *film,
 			spent[1] += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 		}
 	}
-	g_print ("%u steps of %.2f ms with their sound, %.2f ms for each of %u pictures; %u creaks, %u seams%s\n", steps, spent[0] / MAX (steps, 1u),
+	g_print ("%u steps of %.2f ms with their sound, %.2f ms for each of %u pictures; %u creaks, %u leaks%s\n", steps, spent[0] / MAX (steps, 1u),
 	         spent[1] / MAX (drawn, 1u), drawn, boat.creaks, boat.leaks, boat.folded ? "; lost" : "");
 	if (heard != NULL && !save_sound (heard, sound, &error))
 		g_printerr ("submarine: cannot write %s: %s\n", heard, error->message);
@@ -645,6 +960,8 @@ main (int   argc,
 	g_autofree gchar         *font = NULL;
 	g_autofree gchar         *level = NULL;
 	gboolean                  steer = FALSE;
+	gboolean                  lost = FALSE;
+	gboolean                  story = FALSE;
 	gboolean                  license = FALSE;
 	gint                      scene = 0;
 	gint                      width = 1920;
@@ -657,6 +974,8 @@ main (int   argc,
 		{ "pictures", 'p', 0, G_OPTION_ARG_FILENAME, &pictures, "Write pictures to DIR", "DIR" },
 		{ "scene", 0, 0, G_OPTION_ARG_INT, &scene, "Only this scene, from 1", "N" },
 		{ "font", 0, 0, G_OPTION_ARG_FILENAME, &font, "A .ttf file for the gauges", "FILE" },
+		{ "lost", 0, 0, G_OPTION_ARG_NONE, &lost, "Nobody stops it", NULL },
+		{ "story", 0, 0, G_OPTION_ARG_NONE, &story, "Only tell what happens, without a window", NULL },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &width, "Of the picture", "PX" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &height, "Of the picture", "PX" },
 		{ "rate", 0, 0, G_OPTION_ARG_INT, &rate, "Pictures a second of the film: 60, 30 or 20", "N" },
@@ -671,6 +990,8 @@ main (int   argc,
 		"  submarine                                 # the story, in a window\n"
 		"  submarine --steer                         # W S arrows, B blow, V vent, space, P, C\n"
 		"  submarine --film /tmp/dive.mp4\n"
+		"  submarine --lost --film /tmp/lost.mp4     # too deep\n"
+		"  submarine --lost --story                  # what happens, and when\n"
 		"  submarine --sound /tmp/dive.wav\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
@@ -701,5 +1022,5 @@ main (int   argc,
 	if (level == NULL)
 		level = g_strdup (g_file_test ("data/depth/submarine.rlevel", G_FILE_TEST_EXISTS) ? "data/depth/submarine.rlevel"
 		                                                                                  : "examples/data/depth/submarine.rlevel");
-	return run (film, sound, pictures, font, level, steer, scene, width, height, (guint) rate);
+	return run (film, sound, pictures, font, level, steer, lost, story, scene, width, height, (guint) rate);
 }

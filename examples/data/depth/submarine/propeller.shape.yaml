@@ -1,0 +1,15 @@
+# propeller.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A screw with four blades.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: capsule, from: [0, 0, -0.05], to: [0, 0, 0.06], radius: 0.055, color: [0.66, 0.5, 0.22]}
+    - {type: twist, axis: x, angle: 1.6, rotation: [0, 0, 0], children: [{type: box, size: [0.32, 0.016, 0.14], round: 0.007, color: [0.66, 0.5, 0.22], location: [0.22, 0, 0], rotation: [0.9, 0, 0]}]}
+    - {type: twist, axis: x, angle: 1.6, rotation: [0, 0, 1.5708], children: [{type: box, size: [0.32, 0.016, 0.14], round: 0.007, color: [0.66, 0.5, 0.22], location: [0.22, 0, 0], rotation: [0.9, 0, 0]}]}
+    - {type: twist, axis: x, angle: 1.6, rotation: [0, 0, 3.1416], children: [{type: box, size: [0.32, 0.016, 0.14], round: 0.007, color: [0.66, 0.5, 0.22], location: [0.22, 0, 0], rotation: [0.9, 0, 0]}]}
+    - {type: twist, axis: x, angle: 1.6, rotation: [0, 0, 4.7124], children: [{type: box, size: [0.32, 0.016, 0.14], round: 0.007, color: [0.66, 0.5, 0.22], location: [0.22, 0, 0], rotation: [0.9, 0, 0]}]}

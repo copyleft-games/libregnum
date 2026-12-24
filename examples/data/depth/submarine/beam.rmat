@@ -1,0 +1,13 @@
+# beam.rmat - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Lamps ahead that burn.
+version: 1
+name: beam
+base_color: [0.9, 0.95, 1, 1]
+metallic: 0
+roughness: 0.2
+emission_color: [0.85, 0.95, 1.0]
+emission_strength: 9
