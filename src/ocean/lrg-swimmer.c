@@ -694,6 +694,22 @@ lrg_swimmer_advance (LrgSwimmer            *self,
 		const gdouble most = 0.043 * self->mass / 60.0 * JOULE_O2 * (1.0 + 0.35 * self->training) * can;
 		const gboolean top = deep < 0.45 * self->height + 0.15 && !(self->way[1] < -0.35f && go) && !self->hold;
 
+		/* who does not want to be below comes up for air */
+		if (!top && !self->hold && self->way[1] > -0.35f && !(self->bottle_volume > 0.0 && self->bottle_pressure > ambient + 1e5))
+		{
+			gfloat len;
+
+			if (!go)
+			{
+				self->way[0] = self->way[2] = 0.0f;
+				self->effort = 0.5;
+			}
+			self->way[1] = MAX (self->way[1], go ? 0.6f : 1.0f);
+			len = sqrtf (self->way[0] * self->way[0] + self->way[1] * self->way[1] + self->way[2] * self->way[2]);
+			for (k = 0; k < 3; k++)
+				self->way[k] /= len;
+			go = TRUE;
+		}
 		if (go)
 		{
 			/* the share of it that pushes: 4 to 7 % for arms and legs

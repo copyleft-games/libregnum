@@ -1063,6 +1063,32 @@ gboolean lrg_dynamics_world_set_mass (LrgDynamicsWorld *self,
                                       GError          **error);
 
 /**
+ * lrg_dynamics_world_set_mass_properties:
+ * @self: a world
+ * @body_id: a dynamic body
+ * @mass: positive finite mass
+ * @center: (array fixed-size=3): centre of mass in the frame of its shape
+ * @inertia: (array fixed-size=9): inertia tensor about it, axes of the shape,
+ *   symmetric and positive
+ * @error: (nullable): return location for a #GError
+ *
+ * For a body that is not as heavy everywhere as its shape is large: a raft of
+ * logs and barrels, a boat with water in it. The body stays where it is and
+ * moves on as before.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_dynamics_world_set_mass_properties (LrgDynamicsWorld *self,
+                                                 guint             body_id,
+                                                 gfloat            mass,
+                                                 const gfloat     *center,
+                                                 const gfloat     *inertia,
+                                                 GError          **error);
+
+/**
  * lrg_dynamics_world_get_center_of_mass:
  * @self: a world
  * @body_id: a body id

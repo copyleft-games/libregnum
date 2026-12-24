@@ -314,6 +314,15 @@ lrg_swimmer_component_climb (LrgSwimmerComponent *self)
 			continue;
 		if (hit.normal[1] < 0.7f)
 			continue;
+		/* not on the very edge, if there is more of it */
+		{
+			const gfloat in[3] = { from[0] + 0.3f * ahead[0], top, from[2] + 0.3f * ahead[2] };
+			LrgRayHit    further;
+
+			if (lrg_dynamics_world_raycast (self->physics, in, down, top - self->center[1] + 0.3f, G_MAXUINT32, self->body, &further) &&
+			    further.body == hit.body && further.normal[1] > 0.7f && fabsf (further.point[1] - hit.point[1]) < 0.3f)
+				hit = further;
+		}
 		self->ledge = hit.body;
 		into_body (self, hit.body, hit.point, self->edge);
 		self->climbed = 0.0f;

@@ -1,0 +1,407 @@
+/* test-ocean-raft.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Rafts from parts, water that stands in them, and somebody who climbs on.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+#include "lrg-physics-check.h"
+
+#define G   9.80665
+#define TAU (2.0 * G_PI)
+
+typedef struct
+{
+	LrgWorld3D          *world;
+	LrgOceanComponent   *ocean;
+	LrgRaftComponent    *raft;
+	LrgEntity3D         *hull;
+	LrgSwimmerComponent *man;
+	LrgEntity3D         *person;
+} Stage;
+
+static void
+add_part (Stage       *stage,
+          const gchar *kind,
+          gfloat       x,
+          gfloat       y,
+          gfloat       z,
+          gfloat       sx,
+          gfloat       sy,
+          gfloat       sz)
+{
+	g_autoptr(LrgEntity3D)          entity = lrg_entity3d_new ();
+	g_autoptr(LrgRaftPartComponent) part = lrg_raft_part_component_new (kind, sx, sy, sz);
+
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (part));
+	lrg_entity3d_set_position_xyz (entity, x, y, z);
+	lrg_entity3d_add_child (stage->hull, entity);
+}
+
+/* Two floats of foam and a deck, on calm water. */
+static void
+stage_open (Stage *stage)
+{
+	g_autoptr(LrgEntity3D)       sea = lrg_entity3d_new ();
+	g_autoptr(LrgOceanComponent) ocean = lrg_ocean_component_new ();
+	g_autoptr(LrgRaftComponent)  raft = lrg_raft_component_new ();
+
+	memset (stage, 0, sizeof *stage);
+	stage->world = lrg_world3d_new ();
+	lrg_world3d_ensure_physics (stage->world);
+	stage->ocean = ocean;
+	g_object_set (ocean, "wind-speed", 0.0, "swell-height", 0.0, "ground", FALSE, NULL);
+	lrg_entity3d_add_component (sea, LRG_COMPONENT (ocean));
+	lrg_world3d_add_entity (stage->world, sea);
+	stage->hull = lrg_entity3d_new ();
+	stage->raft = raft;
+	lrg_entity3d_add_component (stage->hull, LRG_COMPONENT (raft));
+	add_part (stage, "log", 0.0f, 0.0f, -1.2f, 4.0f, 0.5f, 0.5f);
+	add_part (stage, "log", 0.0f, 0.0f, 1.2f, 4.0f, 0.5f, 0.5f);
+	add_part (stage, "barrel", 0.0f, 0.0f, 0.0f, 3.0f, 0.5f, 0.5f);
+	add_part (stage, "plank", 0.0f, 0.3f, 0.0f, 4.0f, 0.1f, 3.0f);
+	lrg_world3d_add_entity (stage->world, stage->hull);
+}
+
+static void
+stage_man (Stage  *stage,
+           gfloat  x,
+           gfloat  y,
+           gfloat  z)
+{
+	g_autoptr(LrgSwimmerComponent) man = lrg_swimmer_component_new ();
+
+	stage->person = lrg_entity3d_new ();
+	stage->man = man;
+	lrg_entity3d_add_component (stage->person, LRG_COMPONENT (man));
+	lrg_entity3d_set_position_xyz (stage->person, x, y, z);
+	lrg_world3d_add_entity (stage->world, stage->person);
+}
+
+static void
+stage_close (Stage *stage)
+{
+	g_clear_object (&stage->hull);
+	g_clear_object (&stage->person);
+	g_clear_object (&stage->world);
+}
+
+static void
+stage_run (Stage   *stage,
+           gdouble  seconds)
+{
+	guint i;
+
+	for (i = 0; i < (guint) (seconds * 60.0); i++)
+		lrg_world3d_step (stage->world, 1.0f / 60.0f);
+}
+
+/* What it is worked out to do is what it does. */
+static void
+test_parts (void)
+{
+	Stage         stage;
+	gfloat        draft, board, stiff;
+	gfloat        p[3];
+	const gdouble mass = 2.0 * 650.0 * G_PI * 0.0625 * 4.0 + 95.0 * G_PI * 0.0625 * 3.0 + 480.0 * 1.2;
+	gdouble       lo = 0.0, hi = 0.5;
+	guint         i;
+
+	stage_open (&stage);
+	physics_check ("ocean", "Mass of a raft of two logs, a barrel and planks", "volume and density", "kg", mass, lrg_raft_component_get_mass (stage.raft), 2.0);
+	g_assert_true (lrg_raft_component_measure (stage.raft, 0.0f, 1024.8f, &draft, &board, &stiff));
+	/* three cylinders lying side by side: segments of circles */
+	for (i = 0; i < 40; i++)
+	{
+		const gdouble h = 0.5 * (lo + hi);
+		const gdouble a = 2.0 * acos (1.0 - h / 0.25);
+
+		if (11.0 * 0.5 * 0.0625 * (a - sin (a)) > mass / 1024.8)
+			hi = h;
+		else
+			lo = h;
+	}
+	physics_check ("ocean", "Its draft", "Archimedes, segments of circles", "cm", 100.0 * lo, 100.0 * draft, 0.5);
+	stage_run (&stage, 40.0);
+	lrg_entity3d_get_world_position (stage.hull, p);
+	physics_check ("ocean", "Its draft when it floats", "the same", "cm", 100.0 * lo, 100.0 * (0.25 - p[1]), 0.8);
+	g_test_message ("freeboard %.2f m, metacentre %.2f m", (gdouble) board, (gdouble) stiff);
+	/* 200 kg more in the middle, and too much */
+	g_assert_cmpfloat (stiff, >, 0.5f);
+	g_assert_true (lrg_raft_component_measure (stage.raft, 200.0f, 1024.8f, &board, NULL, NULL));
+	g_assert_cmpfloat (board, >, draft + 0.01f);
+	g_assert_false (lrg_raft_component_measure (stage.raft, 5000.0f, 1024.8f, NULL, NULL, NULL));
+
+	/* one barrel more on one side, while it floats: it lies askew */
+	add_part (&stage, "barrel", 0.0f, 0.0f, 1.8f, 4.0f, 0.5f, 0.5f);
+	stage_run (&stage, 20.0);
+	{
+		gfloat q[4];
+
+		lrg_entity3d_get_world_rotation (stage.hull, q);
+		g_test_message ("leans by %.1f degrees", 2.0 * asin (q[0]) * 180.0 / G_PI);
+		g_assert_cmpfloat (fabsf (q[0]), >, 0.01f);
+	}
+	stage_close (&stage);
+}
+
+/* A raft with ballast rolls as its inertia, that of the water, and its stiffness
+ * say. */
+static void
+test_roll (void)
+{
+	Stage             stage;
+	LrgDynamicsWorld *physics;
+	gfloat            j[9], q[4], stiff;
+	const gfloat      kick[3] = { 260.0f, 0.0f, 0.0f };
+	gdouble           last = 0.0, first = -1.0, latest = 0.0, still, period;
+	guint             ups = 0;
+	guint             i;
+	guint             id;
+
+	stage_open (&stage);
+	/* no near water: it would take the swing in a period */
+	g_object_set (stage.ocean, "near-cells", 0u, NULL);
+	stage_run (&stage, 30.0);
+	physics = lrg_world3d_get_physics (stage.world);
+	id = lrg_raft_component_get_body_id (stage.raft);
+	lrg_raft_component_measure (stage.raft, 0.0f, 1024.8f, NULL, NULL, &stiff);
+	lrg_dynamics_world_get_inertia (physics, id, j, NULL);
+	still = TAU * sqrt (j[0] / (lrg_raft_component_get_mass (stage.raft) * G * stiff));
+	lrg_dynamics_world_apply_angular_impulse (physics, id, kick, NULL);
+	for (i = 0; i < 60 * 8; i++)
+	{
+		gdouble roll;
+
+		stage_run (&stage, 1.0 / 60.0 + 1e-6);
+		lrg_dynamics_world_get_orientation (physics, id, q, NULL);
+		roll = q[0] * (q[3] < 0.0f ? -1.0 : 1.0);
+		if (i > 2 && last <= 0.0 && roll > 0.0)
+		{
+			if (first < 0.0)
+				first = i / 60.0;
+			latest = i / 60.0;
+			ups++;
+		}
+		last = roll;
+	}
+	g_assert_cmpuint (ups, >=, 2);
+	period = (latest - first) / (ups - 1);
+	g_test_message ("%u rolls of %.2f s; without water that goes along %.2f s", ups, period, still);
+	/* the water that turns with it adds a quarter to all of its own inertia for
+	 * ships (Bhattacharyya 1978), and more for something flat and wide */
+	g_assert_cmpfloat (period, >, 0.98 * still);
+	g_assert_cmpfloat (period, <, 2.6 * still);
+	stage_close (&stage);
+}
+
+static gfloat
+pool (const gfloat *point,
+      gfloat       *out_velocity,
+      gpointer      user_data)
+{
+	return *(const gfloat *) user_data;
+}
+
+static void
+test_deck_water (void)
+{
+	const gfloat            lo[3] = { -1.0f, 0.0f, -0.5f };
+	const gfloat            hi[3] = { 1.0f, 0.4f, 0.5f };
+	const gfloat            none[3] = { 0.0f, 0.0f, 0.0f };
+	g_autoptr(LrgDeckWater) water = lrg_deck_water_new (lo, hi);
+	gfloat                  m[16];
+	gfloat                  c[3];
+	gfloat                  level = 0.5f;
+	gdouble                 over, off, through;
+	guint                   i;
+
+	lrg_math3d_identity (m);
+	/* 10 cm over a rim of 6 m, for a tenth of a second */
+	for (i = 0; i < 10; i++)
+		lrg_deck_water_advance (water, m, none, none, (gfloat) G, pool, &level, 0.01f);
+	physics_check ("ocean", "Water over the sides of a boat, 10 cm deep, 6 m wide, 0.1 s", "broad weir, 1.705 b h^3/2", "l",
+	               1705.0 * 6.0 * pow (0.1, 1.5) * 0.1, 1e3 * lrg_deck_water_get_volume (water), 1.0);
+	/* full, it takes no more */
+	for (i = 0; i < 1000; i++)
+		lrg_deck_water_advance (water, m, none, none, (gfloat) G, pool, &level, 0.02f);
+	g_assert_cmpfloat_with_epsilon (lrg_deck_water_get_volume (water), 0.8, 0.02);
+
+	/* half full and leaned: the middle of a wedge */
+	lrg_deck_water_add (water, 0.2 - lrg_deck_water_get_volume (water));
+	{
+		const gdouble a = 0.05;
+
+		m[0] = (gfloat) cos (a);
+		m[1] = (gfloat) sin (a);
+		m[4] = (gfloat) -sin (a);
+		m[5] = (gfloat) cos (a);
+		for (i = 0; i < 6000; i++)
+			lrg_deck_water_advance (water, m, none, none, (gfloat) G, NULL, NULL, 0.01f);
+		lrg_deck_water_get_center (water, c);
+		/* depth h + s x over 2 m: the middle is off by s L2 / (12 h) */
+		physics_check ("ocean", "Where water goes in a boat that leans by 2.9 degrees", "a wedge, s L2 / 12 h", "cm", -100.0 * tan (a) * 4.0 / 1.2, 100.0 * c[0], 0.6);
+	}
+	/* a hole lets it out, and what came is what went */
+	lrg_deck_water_set_openings (water, 0.002f, 0.0f);
+	lrg_math3d_identity (m);
+	for (i = 0; i < 26000; i++)
+		lrg_deck_water_advance (water, m, none, none, (gfloat) G, NULL, NULL, 0.01f);
+	g_assert_cmpfloat (lrg_deck_water_get_volume (water), <, 1e-3);
+	lrg_deck_water_get_passed (water, &over, &through, &off);
+	g_test_message ("%.4f over, %.4f through, %.4f off", over, through, off);
+	g_assert_cmpfloat (through, ==, 0.0);
+
+	/* a boat with a hole fills to the level outside: the law of Torricelli */
+	{
+		g_autoptr(LrgDeckWater) boat = lrg_deck_water_new (lo, hi);
+		gdouble                 t = 0.0;
+
+		level = 0.2f;
+		lrg_deck_water_set_openings (boat, 0.01f, 0.0f);
+		while (lrg_deck_water_get_volume (boat) < 0.2 && t < 1000.0)
+		{
+			lrg_deck_water_advance (boat, m, none, none, (gfloat) G, pool, &level, 0.02f);
+			t += 0.02;
+		}
+		/* A / (C a) (2 / g)^1/2 (h1^1/2 - h2^1/2) */
+		physics_check ("ocean", "Time until a boat with a hole of 100 cm2 is half as full as outside", "Torricelli", "s",
+		               2.0 / (0.62 * 0.01) * sqrt (2.0 / G) * (sqrt (0.2) - sqrt (0.1)), t, 0.5);
+	}
+}
+
+/* Water in it weighs: it lies deeper, and all of it is accounted for. */
+static void
+test_swamped (void)
+{
+	Stage         stage;
+	LrgDeckWater *water;
+	gfloat        p[3];
+	gfloat        dry;
+
+	stage_open (&stage);
+	g_object_set (stage.raft, "well-length", 3.6, "well-width", 2.6, "well-height", 0.4, "well-floor", 0.35, NULL);
+	stage_run (&stage, 20.0);
+	lrg_entity3d_get_world_position (stage.hull, p);
+	dry = p[1];
+	water = lrg_raft_component_get_water (stage.raft);
+	g_assert_nonnull (water);
+	g_assert_cmpfloat (lrg_deck_water_get_volume (water), <, 1e-6);
+	lrg_deck_water_add (water, 0.25);
+	stage_run (&stage, 20.0);
+	lrg_entity3d_get_world_position (stage.hull, p);
+	{
+		gfloat a, b;
+
+		lrg_raft_component_measure (stage.raft, 0.0f, 1024.8f, &a, NULL, NULL);
+		lrg_raft_component_measure (stage.raft, 256.25f, 1024.8f, &b, NULL, NULL);
+		physics_check ("ocean", "How much deeper it lies with 250 l in it", "Archimedes", "cm", 100.0 * (b - a), 100.0 * (dry - p[1]), 0.8);
+	}
+	stage_close (&stage);
+}
+
+/* Somebody swims to the raft, climbs on, stands there, walks and falls in. */
+static void
+test_aboard (void)
+{
+	Stage        stage;
+	const gfloat to[3] = { -1.0f, 0.0f, 0.0f };
+	const gfloat stay[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat       p[3];
+	gdouble      t = 0.0;
+
+	stage_open (&stage);
+	stage_man (&stage, 6.0f, -1.0f, 0.3f);
+	lrg_swimmer_component_steer (stage.man, to, 0.7f);
+	while (t < 30.0 && !lrg_swimmer_component_climb (stage.man))
+	{
+		stage_run (&stage, 0.1);
+		t += 0.1;
+	}
+	lrg_entity3d_get_world_position (stage.person, p);
+	g_test_message ("at the raft after %.1f s, x %.2f", t, (gdouble) p[0]);
+	g_assert_true (lrg_swimmer_component_is_climbing (stage.man));
+	lrg_swimmer_component_steer (stage.man, stay, 0.0f);
+	stage_run (&stage, 5.0);
+	lrg_entity3d_get_world_position (stage.person, p);
+	g_test_message ("then at %.2f %.2f %.2f, standing %d", (gdouble) p[0], (gdouble) p[1], (gdouble) p[2], lrg_swimmer_component_is_standing (stage.man));
+	g_assert_true (lrg_swimmer_component_is_standing (stage.man));
+	g_assert_cmpfloat (p[1], >, 0.0f);
+	lrg_swimmer_component_steer (stage.man, to, 0.5f);
+	stage_run (&stage, 6.0);
+	lrg_entity3d_get_world_position (stage.person, p);
+	g_test_message ("walked to %.2f %.2f", (gdouble) p[0], (gdouble) p[1]);
+	g_assert_cmpfloat (p[1], <, -0.2f);
+	{
+		LrgSwimmerState s;
+
+		lrg_swimmer_get_state (lrg_swimmer_component_get_swimmer (stage.man), &s);
+		g_assert_cmpuint (s.stroke, ==, LRG_SWIMMER_STROKE_CRAWL);
+		g_assert_true (s.conscious);
+	}
+	stage_close (&stage);
+}
+
+/* A level that is dropped and loaded again, saved and read, with frames of all
+ * lengths, while the sea is high. */
+static void
+test_life (void)
+{
+	guint round;
+
+	for (round = 0; round < 3; round++)
+	{
+		Stage                     stage;
+		guint                     i;
+
+		stage_open (&stage);
+		g_object_set (stage.ocean, "wind-speed", 14.0, "swell-height", 2.0, NULL);
+		g_object_set (stage.raft, "well-length", 3.6, "well-width", 2.6, "well-height", 0.4, "well-floor", 0.35, NULL);
+		stage_man (&stage, 0.0f, 0.5f, 0.0f);
+		for (i = 0; i < 300; i++)
+		{
+			lrg_world3d_step (stage.world, i % 7 == 0 ? 0.5f : i % 3 == 0 ? 0.001f : 0.016f);
+			if (i == 100)
+				lrg_component_set_enabled (LRG_COMPONENT (stage.raft), FALSE);
+			if (i == 130)
+				lrg_component_set_enabled (LRG_COMPONENT (stage.raft), TRUE);
+			if (i == 160)
+				lrg_component_set_enabled (LRG_COMPONENT (stage.ocean), FALSE);
+			if (i == 180)
+				lrg_component_set_enabled (LRG_COMPONENT (stage.ocean), TRUE);
+			if (i == 200)
+				g_object_set (stage.ocean, "near-cells", 64u, "surf-cells", 0u, "seed", 5u, NULL);
+			if (i == 220)
+				g_object_set (stage.man, "neoprene", 0.005, "height", 1.6, NULL);
+		}
+		{
+			gfloat a[3], b[3];
+
+			lrg_entity3d_get_world_position (stage.hull, a);
+			lrg_entity3d_get_world_position (stage.person, b);
+			g_assert_true (isfinite (a[0]) && isfinite (a[1]) && isfinite (b[0]) && isfinite (b[1]));
+			g_assert_cmpfloat (fabsf (a[1]), <, 12.0f);
+		}
+		stage_close (&stage);
+	}
+}
+
+int
+main (int    argc,
+      char **argv)
+{
+	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/ocean/raft/parts", test_parts);
+	g_test_add_func ("/ocean/raft/roll", test_roll);
+	g_test_add_func ("/ocean/raft/deck-water", test_deck_water);
+	g_test_add_func ("/ocean/raft/swamped", test_swamped);
+	g_test_add_func ("/ocean/raft/aboard", test_aboard);
+	g_test_add_func ("/ocean/raft/life", test_life);
+	return g_test_run ();
+}
