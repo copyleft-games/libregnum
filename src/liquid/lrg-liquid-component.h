@@ -69,6 +69,22 @@ void lrg_liquid_component_set_grid (LrgLiquidComponent *self,
                                     guint               level);
 
 /**
+ * lrg_liquid_component_prepare:
+ * @self: an #LrgLiquidComponent in a level
+ *
+ * Reads the floors now, and waits until that is done: for the loading of a
+ * level, for films, and for whatever has to come out the same every time.
+ * Without it the floors of a large box are read by a thread, which takes up to
+ * some seconds, and liquid comes when they are there.
+ *
+ * Returns: %TRUE when there is a place for liquid to flow in
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_liquid_component_prepare (LrgLiquidComponent *self);
+
+/**
  * lrg_liquid_component_get_flow:
  * @self: an #LrgLiquidComponent
  *

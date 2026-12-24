@@ -14,6 +14,7 @@
 
 #include "lrg-liquid-field.h"
 #include "lrg-liquid-private.h"
+#include "lrg-liquid-component-private.h"
 #include "../world3d/lrg-entity3d.h"
 
 G_DEFINE_BOXED_TYPE (LrgLiquidSample, lrg_liquid_sample, lrg_liquid_sample_copy, lrg_liquid_sample_free)
@@ -243,9 +244,16 @@ lrg_liquid_basin_new_from_water (const LrgLiquid   *liquid,
 	self = g_object_new (LRG_TYPE_LIQUID_BASIN, NULL);
 	self->liquid = _lrg_liquid_copy_checked (liquid);
 	self->from_water = TRUE;
-	self->depth = MAX (depth, 0.0f);
+	_lrg_liquid_basin_set_depth (self, depth);
 	g_weak_ref_set (&self->water, water);
 	return self;
+}
+
+void
+_lrg_liquid_basin_set_depth (LrgLiquidBasin *self,
+                             gfloat          depth)
+{
+	self->depth = depth > 0.0f ? depth : 0.0f;
 }
 
 void

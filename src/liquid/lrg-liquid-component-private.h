@@ -26,4 +26,13 @@ typedef struct
 G_GNUC_INTERNAL LrgLiquidFloating * _lrg_liquid_floating_join  (LrgDynamicsWorld  *physics);
 G_GNUC_INTERNAL void                _lrg_liquid_floating_leave (LrgLiquidFloating *self);
 
+/* Lets @buoyancy leave a field out, and let go of the bodies in it, while @func
+ * says FALSE. */
+G_GNUC_INTERNAL void                _lrg_buoyancy_ask_field    (LrgBuoyancy    *buoyancy,
+                                                                LrgLiquidField *field,
+                                                                GSourceFunc     func,
+                                                                gpointer        user_data);
+G_GNUC_INTERNAL void                _lrg_liquid_basin_set_depth (LrgLiquidBasin *basin,
+                                                                 gfloat          depth);
+
 G_END_DECLS

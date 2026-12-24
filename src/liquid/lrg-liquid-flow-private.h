@@ -48,6 +48,7 @@ G_GNUC_INTERNAL gboolean _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
 
 /* lrg-liquid-component.c: likewise, when the component has a flow or gets
  * one. */
+G_GNUC_INTERNAL gchar *  _lrg_liquid_component_save    (gpointer     component);
 G_GNUC_INTERNAL void     _lrg_liquid_component_restore (gpointer     component,
                                                         const gchar *text);
 

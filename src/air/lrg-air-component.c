@@ -476,9 +476,8 @@ lrg_air_component_save (LrgSaveable     *saveable,
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
 	{
-		LrgLiquidFlow    *liquid = lrg_liquid_component_get_flow (g_ptr_array_index (liquids, i));
 		g_autofree gchar *key = g_strdup_printf ("liquid-%u", i);
-		g_autofree gchar *text = liquid != NULL ? _lrg_liquid_flow_to_text (liquid) : NULL;
+		g_autofree gchar *text = _lrg_liquid_component_save (g_ptr_array_index (liquids, i));
 
 		if (text != NULL)
 			lrg_save_context_write_string (context, key, text);

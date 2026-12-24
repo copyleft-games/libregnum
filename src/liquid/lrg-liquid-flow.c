@@ -3064,8 +3064,8 @@ change_pool (LrgLiquidFlow *self,
 }
 
 /* Raises (@sign 1) or lowers (-1) every pool in @h by what bodies displace in
- * it, evenly, so that it makes no wave. */
-static void
+ * it, evenly, so that it makes no wave.  Returns what no pool could take. */
+static gdouble
 count_bodies (LrgLiquidFlow *self,
               gdouble       *h,
               gdouble        sign)
@@ -3077,7 +3077,7 @@ count_bodies (LrgLiquidFlow *self,
 	guint              w;
 
 	if (self->displaced == 0.0)
-		return;
+		return 0.0;
 	seen = g_malloc0 (MAX (self->spans->len, 1u));
 	pool = g_array_new (FALSE, FALSE, sizeof (guint32));
 	largest = g_array_new (FALSE, FALSE, sizeof (guint32));
@@ -3120,7 +3120,7 @@ count_bodies (LrgLiquidFlow *self,
 		}
 	}
 	/* where a body took it from has run dry since */
-	(void) change_pool (self, h, largest, sign * rest);
+	return sign * change_pool (self, h, largest, sign * rest);
 }
 
 gchar *
@@ -3139,7 +3139,7 @@ _lrg_liquid_flow_to_text (LrgLiquidFlow *self)
 	g_byte_array_append (all, (const guint8 *) &head, sizeof head);
 	/* bodies displace it again when the game goes on */
 	if (h != NULL)
-		count_bodies (self, h, -1.0);
+		(void) count_bodies (self, h, -1.0);
 	for (i = 0; i < self->wet->len; i++)
 	{
 		const guint32 s = g_array_index (self->wet, guint32, i);
@@ -3229,8 +3229,8 @@ _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
 		}
 		self->added += volume;
 	}
-	/* and the bodies that are in it now */
-	count_bodies (self, self->h, 1.0);
+	/* and the bodies that are in it now; they will ask for that room back */
+	(void) change_volume (self, self->owed_at, self->dx * 4.0, count_bodies (self, self->h, 1.0), NULL, FALSE);
 	disturb (self);
 	return TRUE;
 }
