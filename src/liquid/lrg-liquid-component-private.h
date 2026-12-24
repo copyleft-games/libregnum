@@ -39,6 +39,10 @@ G_GNUC_INTERNAL void                _lrg_buoyancy_ask_field    (LrgBuoyancy    *
                                                                 LrgLiquidField *field,
                                                                 GSourceFunc     func,
                                                                 gpointer        user_data);
+/* The highest liquid at a point, of all fields that are there. */
+G_GNUC_INTERNAL gboolean            _lrg_buoyancy_sample       (LrgBuoyancy     *buoyancy,
+                                                                const gfloat    *point,
+                                                                LrgLiquidSample *out);
 G_GNUC_INTERNAL void                _lrg_liquid_basin_set_depth (LrgLiquidBasin *basin,
                                                                  gfloat          depth);
 

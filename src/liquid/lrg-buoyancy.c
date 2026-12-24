@@ -945,6 +945,14 @@ sample_fields (LrgBuoyancy     *self,
 	return found;
 }
 
+gboolean
+_lrg_buoyancy_sample (LrgBuoyancy     *self,
+                      const gfloat    *point,
+                      LrgLiquidSample *out)
+{
+	return self->world != NULL && sample_fields (self, point, out, NULL);
+}
+
 /* The body has left the liquid it was in. */
 static void
 body_dry (Body *body)

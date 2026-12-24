@@ -65,6 +65,7 @@ struct _LrgLiquidSound
 	gint       pour_gain;           /* millionths */
 	gint       pour_most;           /* micrometres */
 	gint       vessel_tone;         /* tenths of a hertz */
+	gint       below;               /* as a source it is heard in the liquid */
 
 	/* of the thread that renders */
 	Voice      voices[N_VOICES];
@@ -417,6 +418,14 @@ lrg_liquid_sound_set_vessel (LrgLiquidSound *self,
 	                  radius > 0.0f ? (gint) (10.0 * AIR_SPEED / (4.0 * CLAMP ((air > 0.0f ? air : 0.0f) + 0.6 * radius, 0.005, 20.0))) : 0);
 }
 
+void
+lrg_liquid_sound_set_below (LrgLiquidSound *self,
+                            gboolean        below)
+{
+	g_return_if_fail (LRG_IS_LIQUID_SOUND (self));
+	g_atomic_int_set (&self->below, below ? 1 : 0);
+}
+
 static void
 start_voice (LrgLiquidSound *self,
              gdouble         radius,
@@ -616,7 +625,7 @@ lrg_liquid_sound_source_render (LrgAudioSource *source,
 		guint       i;
 		guint       c;
 
-		lrg_liquid_sound_render (self, FALSE, part, n);
+		lrg_liquid_sound_render (self, g_atomic_int_get (&self->below), part, n);
 		for (i = 0; i < n; i++)
 			for (c = 0; c < channels; c++)
 				out[i * channels + c] += part[i];

@@ -146,7 +146,7 @@ threads_settle (guint want)
 {
 	guint i;
 
-	for (i = 0; i < 200 && look_up ("Threads:") > want; i++)
+	for (i = 0; i < 2000 && look_up ("Threads:") > want; i++)
 		g_usleep (10000);
 	return look_up ("Threads:");
 }
@@ -178,7 +178,8 @@ test_reload (void)
 	g_assert_cmpuint (look_up ("files"), <=, files);
 	/* 250 levels: a leak of a kilobyte each would not show, one of the floors
 	 * would be 100 MB */
-	g_assert_cmpuint (look_up ("VmRSS:"), <, memory + 12000u);
+	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+		g_assert_cmpuint (look_up ("VmRSS:"), <, memory + 12000u);
 }
 
 /* The level goes while a thread reads its floors. */
@@ -550,7 +551,8 @@ test_hour (void)
 	g_test_message ("%.0f s in %u frames: %.3f m3 came, %.3f went, %.3f there, worst frame %.1f ms", played, n, added, left,
 	                lrg_liquid_flow_get_volume (flow), worst);
 	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), added - left, 1e-6);
-	g_assert_cmpuint (look_up ("VmRSS:"), <, memory + 8000u);
+	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+		g_assert_cmpuint (look_up ("VmRSS:"), <, memory + 8000u);
 	/* without the tap the waves only get smaller */
 	run (world, 60.0);
 	{

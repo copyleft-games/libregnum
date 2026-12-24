@@ -77,6 +77,11 @@ struct _LrgAirSoundComponent
 	gfloat         walks[3];       /* m/s */
 	gboolean       has_stood;
 	Ear           *ear;            /* the sound's */
+	gconstpointer  sunk_by;        /* whose liquid the head is in, or NULL */
+	gfloat         surface;        /* of it, world y */
+	guint          sunk_for;       /* frames until that is old */
+	gfloat         head[3];
+	gboolean       has_head;
 	guint          draughts;       /* the most openings that are heard */
 	Rush           rushes[MOST_DRAUGHTS];
 	guint          looks;
@@ -324,7 +329,8 @@ follow_air (LrgAirSoundComponent *self,
 		v[k] -= self->walks[k];
 	}
 	self->has_stood = TRUE;
-	lrg_air_wind_noise_set_speed (self->ear->wind, sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+	/* no wind blows over ears that are under */
+	lrg_air_wind_noise_set_speed (self->ear->wind, self->sunk_by != NULL ? 0.0f : sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
 	if (self->looks++ % 6u == 0)
 		follow_draughts (self, flow, at);
 }
@@ -341,7 +347,8 @@ choose_ear (LrgAirSoundComponent *self)
 		lrg_air_microphone_set_kind (self->ear->recorder, (LrgAirMicrophoneKind) kind->value);
 	g_atomic_int_set (&self->ear->records, kind != NULL);
 	/* a recorder has no head */
-	lrg_air_sound_set_ears (self->sound, body ? self->ears : LRG_AIR_EARS_POINT);
+	/* and sound goes through one that is under water */
+	lrg_air_sound_set_ears (self->sound, body && self->sunk_by == NULL ? self->ears : LRG_AIR_EARS_POINT);
 	lrg_air_wind_noise_set_diameter (self->ear->wind, body ? 0.18f : kind->value == LRG_AIR_MICROPHONE_MEASURING ? 0.09f : 0.03f);
 }
 
@@ -366,6 +373,34 @@ follow_mixer (LrgAirSoundComponent *self)
 	                                           self->bus != NULL && lrg_audio_mixer_has_bus (mixer, self->bus) ? self->bus : "master", 1.0);
 	if (self->voice != 0)
 		self->playing_in = g_object_ref (mixer);
+}
+
+gboolean
+_lrg_air_sound_component_get_head (LrgAirSoundComponent *self,
+                                   gfloat               *out_position)
+{
+	memcpy (out_position, self->head, sizeof self->head);
+	return self->has_head;
+}
+
+void
+_lrg_air_sound_component_immerse (LrgAirSoundComponent *self,
+                                  gconstpointer         owner,
+                                  gfloat                share,
+                                  gfloat                surface,
+                                  const gfloat         *gains)
+{
+	const gboolean was = self->sunk_by != NULL;
+
+	if (share <= 0.0f && self->sunk_by != owner)
+		return;
+	self->sunk_by = share > 0.0f ? owner : NULL;
+	if (self->sound != NULL && (self->sunk_by != NULL) != was)
+		choose_ear (self);
+	self->surface = surface;
+	self->sunk_for = 30;
+	if (self->sound != NULL)
+		lrg_air_sound_set_immersion (self->sound, share, gains);
 }
 
 static void
@@ -408,6 +443,14 @@ follow_listener (LrgAirSoundComponent *self)
 	{
 		const gfloat length = forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2];
 
+		memcpy (self->head, position, sizeof self->head);
+		self->has_head = TRUE;
+		/* what comes from above comes in right over the head: anywhere else
+		 * the surface sends it back */
+		if (self->sunk_by != NULL && self->sunk_for-- == 0)
+			_lrg_air_sound_component_immerse (self, self->sunk_by, 0.0f, 0.0f, NULL);
+		if (self->sunk_by != NULL)
+			position[1] = MAX (position[1], self->surface + 0.05f);
 		lrg_air_sound_set_listener (self->sound, position, length > 1e-9f ? forward : NULL, up);
 		lrg_air_sound_bus_set_listener (self->hears, position);
 	}

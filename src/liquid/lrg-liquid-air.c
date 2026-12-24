@@ -18,6 +18,8 @@
 #include "../air/lrg-air-sound-bus.h"
 #include "../air/lrg-air-sound-component.h"
 #include "lrg-liquid-air-private.h"
+#include "lrg-liquid-component-private.h"
+#include "../air/lrg-air-sound-private.h"
 #include "lrg-liquid-flow-private.h"
 #include "lrg-liquid-sound.h"
 
@@ -48,6 +50,7 @@ struct _LiquidAir
 	guint          n_splashes;   /* in this step */
 	guint32        count;
 	guint          turn;
+	gboolean       below;        /* the listener is */
 };
 
 LiquidAir *
@@ -200,7 +203,11 @@ on_splash (LrgBuoyancy     *buoyancy,
 	if (!lrg_liquid_sound_add_splash (sound, splash, 0.0f))
 		return;
 	samples = g_new0 (gfloat, most);
-	lrg_liquid_sound_render (sound, FALSE, samples, most);
+	lrg_liquid_sound_render (sound, self->below, samples, most);
+	/* the ear under water takes all for what came through the surface, which
+	 * doubles it */
+	for (i = 0; i < most && self->below; i++)
+		samples[i] *= 0.5f;
 	for (i = 0; i < most; i++)
 		peak = MAX (peak, fabsf (samples[i]));
 	while (n > 0 && fabsf (samples[n - 1u]) < 1e-3f * peak)
@@ -254,6 +261,8 @@ hear_falls (LiquidAir     *self,
 		{
 			pour->dry = 0.0f;
 			lrg_air_sound_move (system, pour->id, pour->at, NULL);
+			lrg_liquid_sound_set_below (pour->sound, self->below);
+			lrg_air_sound_set_gain (system, pour->id, self->below ? 0.5f : 1.0f);
 		}
 		else
 			pour->dry += dt;
@@ -304,6 +313,42 @@ hear_falls (LiquidAir     *self,
 	}
 }
 
+/* Whether the listener's head is under, and what is heard there. */
+static void
+sink_listener (LiquidAir     *self,
+               LrgWorld3D    *world,
+               LrgLiquidFlow *flow,
+               LrgBuoyancy   *buoyancy)
+{
+	LrgAirSoundComponent *listens = lrg_air_sound_component_find (world);
+	g_autoptr(LrgLiquid)  water = NULL;
+	LrgLiquidHearing      hearing;
+	LrgLiquidSample       s;
+	gfloat                head[3];
+	gfloat                share = 0.0f;
+	guint                 i;
+
+	self->below = FALSE;
+	if (listens == NULL || !_lrg_air_sound_component_get_head (listens, head))
+		return;
+	s.surface = 0.0f;
+	if (buoyancy != NULL ? _lrg_buoyancy_sample (buoyancy, head, &s)
+	                     : flow != NULL && lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), head, &s))
+		/* within 10 cm, and not on the storey below */
+		share = head[1] > s.floor - 0.1f ? CLAMP ((s.surface - head[1] + 0.05f) / 0.1f, 0.0f, 1.0f) : 0.0f;
+	if (share <= 0.0f)
+	{
+		_lrg_air_sound_component_immerse (listens, self, 0.0f, 0.0f, NULL);
+		return;
+	}
+	water = lrg_liquid_new_preset (NULL);
+	lrg_liquid_get_hearing (flow != NULL ? lrg_liquid_flow_get_liquid (flow) : water, FALSE, TRUE, &hearing);
+	for (i = 0; i < 8; i++)
+		hearing.ear_gain[i] *= hearing.surface_gain;
+	_lrg_air_sound_component_immerse (listens, self, share, s.surface, hearing.ear_gain);
+	self->below = share > 0.5f;
+}
+
 void
 _lrg_liquid_air_step (LiquidAir     *self,
                       LrgWorld3D    *world,
@@ -325,6 +370,7 @@ _lrg_liquid_air_step (LiquidAir     *self,
 			self->splash = g_signal_connect (buoyancy, "splash", G_CALLBACK (on_splash), self);
 		}
 	}
+	sink_listener (self, world, flow, buoyancy);
 	if (flow == NULL)
 		return;
 	take_wind (self, world, flow);

@@ -23,4 +23,17 @@ G_GNUC_INTERNAL gboolean _lrg_air_sound_is_following (LrgAirSound *self);
 /* Milliseconds of the calling thread since the last call. */
 G_GNUC_INTERNAL gdouble  _lrg_air_sound_component_take_cost (LrgAirSoundComponent *self);
 
+/* The listener's head is @share under liquid whose surface is at world y
+ * @surface, with @gains as for lrg_air_sound_set_immersion(); @share 0 when it
+ * came out.  @owner says it, at least twice a second: another cannot take that
+ * back. */
+G_GNUC_INTERNAL void     _lrg_air_sound_component_immerse (LrgAirSoundComponent *self,
+                                                           gconstpointer         owner,
+                                                           gfloat                share,
+                                                           gfloat                surface,
+                                                           const gfloat         *gains);
+/* Where the listener's head is; FALSE when there is none. */
+G_GNUC_INTERNAL gboolean _lrg_air_sound_component_get_head (LrgAirSoundComponent *self,
+                                                            gfloat               *out_position);
+
 G_END_DECLS

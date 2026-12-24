@@ -38,6 +38,7 @@
 #include "lrg-air-grid-private.h"
 #include "lrg-air-responses-private.h"
 #include "lrg-air-sound-private.h"
+#include "lrg-air-immersion-private.h"
 #include "lrg-air-wave-private.h"
 
 #if defined (__GNUC__) && !defined (__clang__) && defined (__x86_64__) && defined (__GLIBC__)
@@ -272,6 +273,7 @@ typedef struct
 	gfloat   lead;
 	gfloat   arrival;             /* of the first arrival, that is not in the response */
 	guint    rate;                /* it was made at, for the speed of sound there */
+	gboolean point;               /* made for a microphone, the same for both ears */
 } Zone;
 
 struct _LrgAirSound
@@ -351,6 +353,7 @@ struct _LrgAirSound
 	guint            block_left;      /* frames of it not handed out yet */
 	gfloat         (*sinc)[TAPS];     /* PHASES + 1 */
 
+	AirImmersion     immersion;       /* before the ear */
 	LrgAirEarFunc    ear;
 	gpointer         ear_data;
 	GDestroyNotify   ear_destroy;
@@ -1180,6 +1183,7 @@ lrg_air_sound_render (LrgAudioSource *source,
 
 		memset (part, 0, sizeof part);
 		lrg_air_sound_render_pressure (self, part, n, channels);
+		_lrg_air_immersion_run (&self->immersion, part, n, channels, self->rate);
 		if (self->ear != NULL)
 			self->ear (part, n, channels, self->rate, self->ear_data);
 		else
@@ -1733,6 +1737,7 @@ plan_zone (LrgAirSound *self,
 	 * them comes sooner and higher: they are made with fewer samples a second
 	 * and played with as many as ever. */
 	zone->rate = rate_for (self, zone, head);
+	zone->point = head->ears == LRG_AIR_EARS_POINT;
 	impulse = _lrg_air_impulse_new (self->responses, self->paths, zone->wanted, head->position, zone->rate,
 	                                seconds * MIN ((gfloat) self->rate / (gfloat) zone->rate, 1.0f));
 	memset (&message, 0, sizeof message);
@@ -1792,6 +1797,8 @@ staleness (LrgAirSound *self,
 		stale += 2.0f;
 	/* a step of its rate is at the edge: two are not */
 	if (ABS ((gint) zone->rate - (gint) rate_for (self, zone, head)) > (gint) self->rate / 70)
+		stale += 1.5f;
+	if (zone->point != (head->ears == LRG_AIR_EARS_POINT))
 		stale += 1.5f;
 	if (zone->stamp != stamp && g_get_monotonic_time () - zone->made > 200000)
 		stale += 1.5f;
@@ -2659,6 +2666,15 @@ lrg_air_sound_set_full_scale (LrgAirSound *self,
 {
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
 	self->full_scale = 20e-6f * powf (10.0f, 0.05f * CLAMP (decibels, 40.0f, 200.0f));
+}
+
+void
+lrg_air_sound_set_immersion (LrgAirSound  *self,
+                             gfloat        share,
+                             const gfloat *gains)
+{
+	g_return_if_fail (LRG_IS_AIR_SOUND (self));
+	_lrg_air_immersion_set (&self->immersion, share, gains);
 }
 
 void

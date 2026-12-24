@@ -652,6 +652,81 @@ test_splash (void)
 	g_assert_cmpfloat (after, >, 100.0 * MAX (before, 1e-9));
 }
 
+/* The level at one ear after a moment, with a steady hum in the room. */
+static gdouble
+level_there (LrgWorld3D      *world,
+             LrgAirComponent *air,
+             gfloat          *out,
+             gfloat           y,
+             gdouble         *apart)
+{
+	gdouble sum = 0.0;
+	gdouble mid = 0.0;
+	guint   i;
+	guint   k;
+
+	listen_at (world, 2.0f, y, 2.0f);
+	for (i = 0; i < 60; i++)
+	{
+		lrg_world3d_step (world, STEP);
+		memset (out, 0, 2 * 800 * sizeof (gfloat));
+		(void) lrg_audio_source_render (LRG_AUDIO_SOURCE (lrg_air_sound_component_get_sound (lrg_air_component_get_sound_component (air))),
+		                                out, 800, 2, 48000);
+		if (i >= 30)
+			for (k = 0; k < 800; k++)
+			{
+				sum += 0.5 * (out[k * 2] * out[k * 2] + out[k * 2 + 1] * out[k * 2 + 1]);
+				mid += (out[k * 2] - out[k * 2 + 1]) * (out[k * 2] - out[k * 2 + 1]);
+			}
+	}
+	*apart = mid / MAX (sum, 1e-30);
+	return 10.0 * log10 (MAX (sum, 1e-30));
+}
+
+/* Under water what is in the room is some 32 dB quieter and has no side, and out
+ * of it all is as before. */
+static void
+test_under_water (void)
+{
+	const gchar          *water = "  - name: Water\n    transform: {location: [4.1, 1.25, 2.0]}\n    components:\n"
+	                              "      - {type: liquid3d, props: {size-x: 9, size-y: 2.6, size-z: 5, cell: 0.25}}\n"
+	                              "  - name: Pool\n    transform: {location: [2.0, 0.05, 2.0]}\n    components:\n"
+	                              "      - {type: liquid-source3d, props: {fill: 1.0, radius: 0.3}}\n";
+	g_autoptr(LrgWorld3D) world = make_level ("quality: medium", water);
+	LrgAirComponent      *air = air_of (world);
+	LrgAirSoundComponent *ears;
+	g_autofree gfloat    *samples = g_new (gfloat, 48000 * 6);
+	g_autofree gfloat    *out = g_new (gfloat, 2 * 800);
+	const gfloat          from[3] = { 3.2f, 1.7f, 1.0f };
+	gdouble               before;
+	gdouble               under;
+	gdouble               after;
+	gdouble               apart[3];
+	guint                 i;
+
+	for (i = 0; i < 48000 * 6; i++)
+		samples[i] = 0.5f * sinf ((gfloat) (2.0 * G_PI * 500.0 * (i % 4800) / 48000.0));
+	listen_at (world, 2.0f, 1.6f, 2.0f);
+	for (i = 0; i < 20; i++)
+		frame (world, air, out);
+	ears = lrg_air_component_get_sound_component (air);
+	g_object_set (ears, "ears", LRG_AIR_EARS_HEADPHONES, NULL);
+	g_assert_cmpuint (lrg_air_sound_play (lrg_air_sound_component_get_sound (ears), samples, 48000 * 6, TRUE, from), !=, 0);
+	/* the room answers after a while */
+	for (i = 0; i < 4; i++)
+		before = level_there (world, air, out, 1.6f, &apart[0]);
+	under = level_there (world, air, out, 0.5f, &apart[1]);
+	after = level_there (world, air, out, 1.6f, &apart[2]);
+	g_test_message ("in the air 0 dB, under water %.1f, out again %.1f; the ears differ by %.3f, %.2g, %.3f", under - before, after - before,
+	                apart[0], apart[1], apart[2]);
+	/* 6 dB for the surface, 38 for the ear at 500 Hz, and it is another place */
+	g_assert_cmpfloat_with_epsilon (under - before, -32.0, 5.0);
+	g_assert_cmpfloat (apart[0], >, 0.01);
+	g_assert_cmpfloat (apart[1], <, 1e-6);
+	g_assert_cmpfloat_with_epsilon (apart[2], apart[0], 0.1 * apart[0]);
+	g_assert_cmpfloat_with_epsilon (after - before, 0.0, 1.5);
+}
+
 /* The rumble of wind has the levels of van den Berg's formula in thirds of an
  * octave, and a microphone in a gale gets it. */
 static void
@@ -911,6 +986,7 @@ main (int   argc,
 	g_test_add_func ("/air/join/blast-and-panes", test_blast_and_panes);
 	g_test_add_func ("/air/join/deep-water", test_deep_water);
 	g_test_add_func ("/air/join/splash", test_splash);
+	g_test_add_func ("/air/join/under-water", test_under_water);
 	g_test_add_func ("/air/join/wind-noise", test_wind_noise);
 	g_test_add_func ("/air/join/budget", test_budget);
 	g_test_add_func ("/air/join/save", test_save);
