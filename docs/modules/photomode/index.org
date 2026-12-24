@@ -578,7 +578,7 @@ lrg_photo_mode_enter (mode, game_camera, &error);
 :PROPERTIES:
 :CUSTOM_ID: photoreal
 :END:
-=lrg_photo_mode_capture_photoreal_async()= takes the photo again with the [[file:../lighting/path-tracer.org::#path-tracer-capture][path tracer]]: the photo camera, the depth of field as a real lens, then the look and the frame, saved with the usual entries plus =Photo.Renderer= and =Photo.Samples=. The world is copied during the call, so the player may leave photo mode and play on.
+=lrg_photo_mode_capture_photoreal_async()= takes the photo again with the [[file:../lighting/path-tracer.org::#path-tracer-capture][path tracer]]: the photo camera, the depth of field as a real lens, then the look and the frame, saved with the usual entries plus =Photo.Renderer= and =Photo.Samples=. The world, the look, the frame and all entries of the file are taken during the call, so the player may change them, leave photo mode and play on.
 
 #+begin_src C
 /* once, behind a loading screen (optional: the first shot starts faster) */

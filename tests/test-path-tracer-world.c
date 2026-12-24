@@ -1936,6 +1936,10 @@ test_photo_mode (void)
 	p.done = FALSE;
 	lrg_photo_mode_capture_photoreal_async (mode, world, 40, 30, LRG_TONEMAP_OPERATOR_NONE, NULL, on_photo, &p);
 	g_assert_true (lrg_photo_mode_is_photoreal_running (mode));
+	/* what the player does now is not in the picture */
+	lrg_photo_look_apply_preset (lrg_photo_mode_get_look (mode), LRG_PHOTO_PRESET_NOIR);
+	lrg_photo_mode_set_frame (mode, LRG_PHOTO_FRAME_POLAROID);
+	lrg_photo_mode_set_extra_metadata (mode, "Photo.Late", "yes");
 	lrg_photo_mode_exit (mode);
 	while (!p.done)
 		g_main_context_iteration (NULL, TRUE);
@@ -1958,6 +1962,9 @@ test_photo_mode (void)
 	g_assert_cmpstr (g_hash_table_lookup (entries, "Photo.Renderer"), ==, "path tracer");
 	g_assert_cmpstr (g_hash_table_lookup (entries, "Photo.Samples"), ==, "8");
 	g_assert_cmpstr (g_hash_table_lookup (entries, "Camera.Position"), ==, "0.000 0.000 2.000");
+	g_assert_nonnull (g_hash_table_lookup (entries, "Camera.YawPitchRoll"));
+	g_assert_cmpstr (g_hash_table_lookup (entries, "Look.Preset"), ==, "none");
+	g_assert_null (g_hash_table_lookup (entries, "Photo.Late"));
 	g_remove (p.path);
 	g_clear_pointer (&p.path, g_free);
 

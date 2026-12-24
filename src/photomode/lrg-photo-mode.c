@@ -1379,13 +1379,44 @@ lrg_photo_mode_abort_capture (LrgPhotoMode *self)
     self->capture_pending = FALSE;
 }
 
+/* an entry of the photo; a @value of NULL takes it out */
+static void
+note (GHashTable  *notes,
+      const gchar *key,
+      const gchar *value)
+{
+    if (value != NULL)
+        g_hash_table_replace (notes, g_strdup (key), g_strdup (value));
+    else
+        g_hash_table_remove (notes, key);
+}
+
+/* What the photo is made with, as it is when the shutter is pressed: the
+ * player may change all of it while a path traced one is made. */
+typedef struct
+{
+    LrgPhotoLook *look;
+    LrgPhotoFrame frame;
+    guint frame_color;
+    guint grain_seed;
+    GHashTable *notes;      /* the text entries */
+} Shutter;
+
+static void
+shutter_clear (Shutter *shutter)
+{
+    g_clear_object (&shutter->look);
+    g_clear_pointer (&shutter->notes, g_hash_table_unref);
+}
+
+G_DEFINE_AUTO_CLEANUP_CLEAR_FUNC (Shutter, shutter_clear)
+
 /* the text entries of the photo: the camera, the lens, the look and the
  * game's own (host and extra) */
-static void
-describe_photo (LrgPhotoMode *self,
-                GrlImage     *image,
-                LrgScreenshot *shot)
+static GHashTable *
+describe_photo (LrgPhotoMode *self)
 {
+    GHashTable *notes = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
     g_autoptr(GHashTable) game = NULL;
     g_autoptr(GDateTime) now = NULL;
     g_autofree gchar *when = NULL;
@@ -1395,15 +1426,12 @@ describe_photo (LrgPhotoMode *self,
 
     now = g_date_time_new_now_utc ();
     when = g_date_time_format_iso8601 (now);
-    lrg_screenshot_set_metadata (shot, "Software", "libregnum photo mode");
-    lrg_screenshot_set_metadata (shot, "Creation Time", when);
+    note (notes, "Software", "libregnum photo mode");
+    note (notes, "Creation Time", when);
     {
-        g_autofree gchar *size = g_strdup_printf ("%dx%d", grl_image_get_width (image),
-                                                  grl_image_get_height (image));
         g_autofree gchar *scale = g_strdup_printf ("%u", self->capture_scale);
 
-        lrg_screenshot_set_metadata (shot, "Photo.Size", size);
-        lrg_screenshot_set_metadata (shot, "Photo.CaptureScale", scale);
+        note (notes, "Photo.CaptureScale", scale);
     }
     if (self->camera_controller != NULL)
     {
@@ -1419,10 +1447,10 @@ describe_photo (LrgPhotoMode *self,
         GEnumValue *mode = g_enum_get_value (mode_class,
             lrg_photo_camera_controller_get_mode (self->camera_controller));
 
-        lrg_screenshot_set_metadata (shot, "Camera.Position", position);
-        lrg_screenshot_set_metadata (shot, "Camera.YawPitchRoll", angles);
-        lrg_screenshot_set_metadata (shot, "Camera.Fov", fov);
-        lrg_screenshot_set_metadata (shot, "Camera.Mode", mode != NULL ? mode->value_nick : "free");
+        note (notes, "Camera.Position", position);
+        note (notes, "Camera.YawPitchRoll", angles);
+        note (notes, "Camera.Fov", fov);
+        note (notes, "Camera.Mode", mode != NULL ? mode->value_nick : "free");
         g_type_class_unref (mode_class);
     }
     {
@@ -1430,8 +1458,8 @@ describe_photo (LrgPhotoMode *self,
         GEnumValue *preset = g_enum_get_value (preset_class, lrg_photo_look_get_preset (self->look));
         g_autofree gchar *exposure = g_strdup_printf ("%.2f", lrg_photo_look_get_exposure (self->look));
 
-        lrg_screenshot_set_metadata (shot, "Look.Preset", preset != NULL ? preset->value_nick : "none");
-        lrg_screenshot_set_metadata (shot, "Look.Exposure", exposure);
+        note (notes, "Look.Preset", preset != NULL ? preset->value_nick : "none");
+        note (notes, "Look.Exposure", exposure);
         g_type_class_unref (preset_class);
     }
     if (lrg_photo_dof_get_enabled (self->dof))
@@ -1439,17 +1467,17 @@ describe_photo (LrgPhotoMode *self,
         g_autofree gchar *focus = g_strdup_printf ("%.2f", lrg_photo_dof_get_focus_distance (self->dof));
         g_autofree gchar *aperture = g_strdup_printf ("f/%.1f", lrg_photo_dof_get_aperture (self->dof));
 
-        lrg_screenshot_set_metadata (shot, "Photo.FocusDistance", focus);
-        lrg_screenshot_set_metadata (shot, "Photo.Aperture", aperture);
+        note (notes, "Photo.FocusDistance", focus);
+        note (notes, "Photo.Aperture", aperture);
     }
     if (self->time_override_set)
     {
         g_autofree gchar *hour = g_strdup_printf ("%.2f", self->time_override);
 
-        lrg_screenshot_set_metadata (shot, "World.TimeOfDay", hour);
+        note (notes, "World.TimeOfDay", hour);
     }
     if (self->weather_override != NULL)
-        lrg_screenshot_set_metadata (shot, "World.Weather", self->weather_override);
+        note (notes, "World.Weather", self->weather_override);
 
     /* what the game says, then what the caller set (which wins) */
     game = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
@@ -1458,24 +1486,61 @@ describe_photo (LrgPhotoMode *self,
     g_hash_table_iter_init (&iter, game);
     while (g_hash_table_iter_next (&iter, &key, &value))
         if (key != NULL && ((const gchar *)key)[0] != '\0' && strlen (key) <= 79)
-            lrg_screenshot_set_metadata (shot, key, value);
+            note (notes, key, value);
     g_hash_table_iter_init (&iter, self->extra_meta);
     while (g_hash_table_iter_next (&iter, &key, &value))
-        lrg_screenshot_set_metadata (shot, key, value);
+        note (notes, key, value);
+    return notes;
 }
 
-/* Develops and saves a picture.  @notes (nullable) are entries for the file
- * that were true when the shutter was pressed. */
+/* a look of its own with the values of @look */
+static LrgPhotoLook *
+copy_look (LrgPhotoLook *look)
+{
+    static const gchar *const values[] = {
+        "exposure", "contrast", "saturation", "temperature", "tint", "lift", "gamma",
+        "vignette", "vignette-radius", "grain", "lut-strength"
+    };
+    LrgPhotoLook *copy = lrg_photo_look_new ();
+    guint i;
+
+    for (i = 0; i < G_N_ELEMENTS (values); i++)
+    {
+        gfloat value;
+
+        g_object_get (look, values[i], &value, NULL);
+        g_object_set (copy, values[i], value, NULL);
+    }
+    lrg_photo_look_set_lut (copy, lrg_photo_look_get_lut (look));
+    return copy;
+}
+
+static void
+press_shutter (LrgPhotoMode *self,
+               Shutter      *shutter)
+{
+    shutter->look = copy_look (self->look);
+    shutter->frame = self->frame;
+    shutter->frame_color = self->frame_color;
+    shutter->grain_seed = self->grain_seed;
+    shutter->notes = describe_photo (self);
+}
+
+/* Develops and saves a picture. */
 static gchar *
-save_photo (LrgPhotoMode  *self,
-            GrlImage      *image,
-            gboolean       apply_look,
-            GHashTable    *notes,
-            GError       **error)
+save_photo (LrgPhotoMode   *self,
+            GrlImage       *image,
+            const Shutter  *shutter,
+            gboolean        apply_look,
+            GError        **error)
 {
     g_autoptr(LrgScreenshot) shot = NULL;
     g_autofree gchar *path = NULL;
+    g_autofree gchar *size = NULL;
     g_autoptr(GrlImage) copy = NULL;
+    GHashTableIter iter;
+    gpointer key;
+    gpointer value;
     GError *local = NULL;
 
     if (grl_image_get_width (image) <= 0 || grl_image_get_height (image) <= 0)
@@ -1494,11 +1559,11 @@ save_photo (LrgPhotoMode  *self,
         return NULL;
     }
     if (apply_look)
-        lrg_photo_look_apply_image (self->look, copy, self->grain_seed);
-    lrg_photo_overlay_apply_frame (self->frame, copy,
-                                   (guint8)((self->frame_color >> 16) & 0xff),
-                                   (guint8)((self->frame_color >> 8) & 0xff),
-                                   (guint8)(self->frame_color & 0xff));
+        lrg_photo_look_apply_image (shutter->look, copy, shutter->grain_seed);
+    lrg_photo_overlay_apply_frame (shutter->frame, copy,
+                                   (guint8)((shutter->frame_color >> 16) & 0xff),
+                                   (guint8)((shutter->frame_color >> 8) & 0xff),
+                                   (guint8)(shutter->frame_color & 0xff));
 
     /* the file: the directory is made, the name is new */
     if (g_mkdir_with_parents (self->screenshot_directory, 0755) != 0)
@@ -1515,17 +1580,11 @@ save_photo (LrgPhotoMode  *self,
     while (g_file_test (path, G_FILE_TEST_EXISTS));
 
     shot = lrg_screenshot_new_from_image (copy);
-    describe_photo (self, copy, shot);
-    if (notes != NULL)
-    {
-        GHashTableIter iter;
-        gpointer key;
-        gpointer value;
-
-        g_hash_table_iter_init (&iter, notes);
-        while (g_hash_table_iter_next (&iter, &key, &value))
-            lrg_screenshot_set_metadata (shot, key, value);
-    }
+    size = g_strdup_printf ("%dx%d", grl_image_get_width (copy), grl_image_get_height (copy));
+    lrg_screenshot_set_metadata (shot, "Photo.Size", size);
+    g_hash_table_iter_init (&iter, shutter->notes);
+    while (g_hash_table_iter_next (&iter, &key, &value))
+        lrg_screenshot_set_metadata (shot, key, value);
     if (!lrg_screenshot_save_png (shot, path, &local))
     {
         g_propagate_error (error, local);
@@ -1544,6 +1603,8 @@ lrg_photo_mode_finish_capture (LrgPhotoMode  *self,
                                gboolean       apply_look,
                                GError       **error)
 {
+    g_auto(Shutter) shutter = { 0 };
+
     g_return_val_if_fail (LRG_IS_PHOTO_MODE (self), NULL);
     g_return_val_if_fail (GRL_IS_IMAGE (image), NULL);
 
@@ -1555,7 +1616,8 @@ lrg_photo_mode_finish_capture (LrgPhotoMode  *self,
     }
     /* the request is over whatever happens next */
     self->capture_pending = FALSE;
-    return save_photo (self, image, apply_look, NULL, error);
+    press_shutter (self, &shutter);
+    return save_photo (self, image, &shutter, apply_look, error);
 }
 
 const gchar *
@@ -1654,7 +1716,7 @@ lrg_photo_mode_cancel_timer (LrgPhotoMode *self)
 typedef struct
 {
     LrgTonemapOperator tonemap;
-    GHashTable *notes;          /* the camera at the time of the shot */
+    Shutter shutter;
     GCancellable *outer;        /* nullable: the caller's */
     gulong outer_id;
 } Photoreal;
@@ -1667,7 +1729,7 @@ photoreal_free (gpointer data)
     if (p->outer != NULL)
         g_cancellable_disconnect (p->outer, p->outer_id);
     g_clear_object (&p->outer);
-    g_hash_table_unref (p->notes);
+    shutter_clear (&p->shutter);
     g_free (p);
 }
 
@@ -1746,10 +1808,10 @@ on_traced (GObject      *source,
         g_task_return_new_error (task, LRG_PHOTO_MODE_ERROR, LRG_PHOTO_MODE_ERROR_CAPTURE, "The picture is empty");
         return;
     }
-    g_hash_table_replace (p->notes, g_strdup ("Photo.Renderer"), g_strdup ("path tracer"));
-    g_hash_table_replace (p->notes, g_strdup ("Photo.Samples"),
+    note (p->shutter.notes, "Photo.Renderer", "path tracer");
+    g_hash_table_replace (p->shutter.notes, g_strdup ("Photo.Samples"),
                           g_strdup_printf ("%u", lrg_path_tracer_get_samples (tracer)));
-    path = save_photo (self, image, TRUE, p->notes, &error);
+    path = save_photo (self, image, &p->shutter, TRUE, &error);
     if (path == NULL)
         g_task_return_error (task, error);
     else
@@ -1767,7 +1829,6 @@ lrg_photo_mode_capture_photoreal_async (LrgPhotoMode        *self,
                                         gpointer             user_data)
 {
     g_autoptr(GTask) task = NULL;
-    g_autoptr(GrlVector3) pos = NULL;
     LrgPathTracer *tracer;
     LrgCamera3D *camera;
     Photoreal *p;
@@ -1793,16 +1854,11 @@ lrg_photo_mode_capture_photoreal_async (LrgPhotoMode        *self,
         return;
     }
 
-    /* what the file says about the camera, which moves on */
+    /* the player goes on: everything as it is now */
     camera = lrg_photo_camera_controller_get_camera (self->camera_controller);
-    pos = lrg_photo_camera_controller_get_position (self->camera_controller);
     p = g_new0 (Photoreal, 1);
     p->tonemap = tonemap;
-    p->notes = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
-    g_hash_table_replace (p->notes, g_strdup ("Camera.Position"),
-                          g_strdup_printf ("%.3f %.3f %.3f", (gdouble)pos->x, (gdouble)pos->y, (gdouble)pos->z));
-    g_hash_table_replace (p->notes, g_strdup ("Camera.Fov"),
-                          g_strdup_printf ("%.2f", (gdouble)lrg_photo_camera_controller_get_fov (self->camera_controller)));
+    press_shutter (self, &p->shutter);
     g_task_set_task_data (task, p, photoreal_free);
 
     /* the lens of the depth of field, in the units of the world */
