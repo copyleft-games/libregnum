@@ -514,7 +514,7 @@ editor_air_field_hint (const EditorAirField *field)
 		names = lrg_liquid_list_presets ();
 	else
 		return g_strdup ("enum-strings:air,nitrogen,oxygen,carbon-dioxide,water-vapour,carbon-monoxide,methane,propane,hydrogen-sulphide,"
-		                 "chlorine,helium");
+		                 "chlorine,helium,petrol-vapour,ethanol-vapour");
 	list = g_strjoinv (",", (gchar **) names);
 	return g_strconcat ("enum-strings:", list, NULL);
 }

@@ -44,6 +44,66 @@ G_GNUC_INTERNAL void _lrg_liquid_flow_find_pools   (LrgLiquidFlow      *self,
                                                     gdouble             step,
                                                     GArray             *out);
 
+/* Air over the liquid that cannot get out as it likes: a room, a bell.  For
+ * LrgBond. */
+typedef struct
+{
+	gdouble excess;      /* Pa more than the air outside has at that height */
+	gdouble pressure;    /* of it, absolute */
+	gdouble volume;      /* m3 of air */
+	gdouble gamma;
+	/* while it flows */
+	gdouble gained;      /* m3 that liquid has taken of it since */
+	gdouble now;         /* the excess of now, */
+	gdouble stiff;       /* Pa for a m3, */
+	gdouble reach;       /* and m of openings under it that liquid goes through */
+} LiquidPocket;
+
+/* The number of the pocket the air at @point is in, from 1 on; 0 for the open. */
+typedef guint (*LiquidPocketFunc) (const gfloat *point,
+                                   gpointer      data);
+
+/* From now on; 0 of them for none.  Pressure drives the liquid where it is another
+ * on two sides of an opening, and follows what flows (adiabatic). */
+G_GNUC_INTERNAL void _lrg_liquid_flow_set_pockets  (LrgLiquidFlow      *self,
+                                                    LiquidPocketFunc    func,
+                                                    gpointer            data,
+                                                    const LiquidPocket *pockets,
+                                                    guint               n);
+
+typedef struct
+{
+	gfloat   point[3];   /* the middle of its surface */
+	gfloat   floor;
+	gdouble  area;       /* m2 */
+	gdouble  volume;
+	gboolean full;       /* up to the ceiling */
+} LiquidColumn;
+
+/* Returns how many m3 come to the column, less than 0 for what goes. */
+typedef gdouble (*LiquidVisitFunc) (const LiquidColumn *column,
+                                    gpointer            data);
+
+/* All that is wet; in the order it became so. */
+G_GNUC_INTERNAL void _lrg_liquid_flow_visit        (LrgLiquidFlow      *self,
+                                                    LiquidVisitFunc     func,
+                                                    gpointer            data);
+
+/* lrg_liquid_flow_add_volume() in double precision. */
+G_GNUC_INTERNAL gdouble _lrg_liquid_flow_exchange  (LrgLiquidFlow      *self,
+                                                    const gfloat       *point,
+                                                    gdouble             radius,
+                                                    gdouble             volume,
+                                                    const gfloat       *velocity);
+
+/* The surface at a point, how high the liquid would rise in a pipe there, and
+ * the m2 of its column. */
+G_GNUC_INTERNAL gboolean _lrg_liquid_flow_get_head (LrgLiquidFlow      *self,
+                                                    const gfloat       *point,
+                                                    gdouble            *out_surface,
+                                                    gdouble            *out_head,
+                                                    gdouble            *out_area);
+
 /* For saved games: every wet column, and back.  Text that is none changes
  * nothing and gives FALSE. */
 G_GNUC_INTERNAL gchar *  _lrg_liquid_flow_to_text   (LrgLiquidFlow *self);

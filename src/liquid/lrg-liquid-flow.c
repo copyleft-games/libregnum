@@ -162,6 +162,14 @@ struct _LrgLiquidFlow
 	GDestroyNotify     wind_destroy;
 	GArray            *takers;
 
+	/* closed air over the liquid, see _lrg_liquid_flow_set_pockets() */
+	LiquidPocketFunc   pocket_func;
+	gpointer           pocket_data;
+	GArray            *pockets;        /* LiquidPocket */
+	guint16           *pocket;         /* per span: its number, 0 for none */
+	guint32           *pocket_round;   /* the advance that is of */
+	guint32            pockets_asked;
+
 	gdouble            displaced;      /* m3 bodies take */
 	gdouble            owed;           /* m3 they left without room to fill */
 	gfloat             owed_at[3];
@@ -571,6 +579,8 @@ resize_state (LrgLiquidFlow *self)
 	self->pushed = more_of (self->pushed, sizeof (gdouble), old, n);
 	self->gust = more_of (self->gust, sizeof (gfloat) * 2, old, n);
 	self->gust_round = more_of (self->gust_round, sizeof (guint32), old, n);
+	self->pocket = more_of (self->pocket, sizeof (guint16), old, n);
+	self->pocket_round = more_of (self->pocket_round, sizeof (guint32), old, n);
 }
 
 /* Puts a volume as near to a span as there is room, for liquid a solid pushed
@@ -1096,6 +1106,37 @@ face_state (LrgLiquidFlow *self,
 	*v = dir == 0 ? z : x;
 }
 
+/* Metres of liquid that the air over a span presses with, more than the air
+ * outside.  A span that is full has none over it. */
+static inline gdouble
+load_of (LrgLiquidFlow *self,
+         guint32        i,
+         LiquidPocket **out_pocket)
+{
+	const guint number = self->pockets->len > 0 && self->pocket_round[i] == self->round ? self->pocket[i] : 0;
+
+	*out_pocket = NULL;
+	if (number == 0 || self->h[i] > SPAN (self, i)->room)
+		return 0.0;
+	*out_pocket = &g_array_index (self->pockets, LiquidPocket, number - 1u);
+	return (*out_pocket)->now / (self->liquid->density * self->gravity);
+}
+
+/* Whether closed air drives the liquid through a link: the pressures on its two
+ * ends are more than 2 mm of water apart. */
+static gboolean
+is_pressed (LrgLiquidFlow *self,
+            const Link    *l,
+            gdouble       *out_a,
+            gdouble       *out_b,
+            LiquidPocket **out_pa,
+            LiquidPocket **out_pb)
+{
+	*out_a = load_of (self, l->a, out_pa);
+	*out_b = load_of (self, l->b, out_pb);
+	return *out_pa != *out_pb && fabs (*out_a - *out_b) > 0.002;
+}
+
 static void
 link_flux (LrgLiquidFlow *self,
            const Link    *l,
@@ -1113,6 +1154,8 @@ link_flux (LrgLiquidFlow *self,
 	gdouble       hi;
 	gboolean      climb;
 	gboolean      full;
+	gboolean      pressed = FALSE;
+	gdouble       stiff = 0.0;       /* m of head for a m3 through the link */
 
 	flux->momentum[2] = 0.0;
 	/* what flowed when it was last wet is over */
@@ -1126,6 +1169,27 @@ link_flux (LrgLiquidFlow *self,
 	}
 	eta_a = head_of (a, ha);
 	eta_b = head_of (b, hb);
+	if (self->pockets->len > 0)
+	{
+		LiquidPocket *pa;
+		LiquidPocket *pb;
+		gdouble       load_a;
+		gdouble       load_b;
+
+		pressed = is_pressed (self, l, &load_a, &load_b, &pa, &pb);
+		if (pressed)
+		{
+			/* as seen from the side it comes from, whose surface is where it is */
+			const gdouble more = load_a - load_b;
+
+			if (eta_a + more >= eta_b)
+				eta_b -= more;
+			else
+				eta_a += more;
+			stiff = ((pa != NULL ? pa->stiff * pa->reach : 0.0) + (pb != NULL ? pb->stiff * pb->reach : 0.0))
+			        / (self->liquid->density * g);
+		}
+	}
 	hi = MAX (eta_a, eta_b);
 	/* Surface tension holds the edge of a puddle: 2 lc sin (angle / 2) for 40
 	 * degrees */
@@ -1135,7 +1199,7 @@ link_flux (LrgLiquidFlow *self,
 		/* a film: lubrication theory, q = g h3 / (3 nu) by the slope */
 		const gdouble depth = hi - l->sill;
 
-		if (depth > 0.0 && creeps (self, depth) && hi <= l->top && ha <= a->room && hb <= b->room)
+		if (!pressed && depth > 0.0 && creeps (self, depth) && hi <= l->top && ha <= a->room && hb <= b->room)
 		{
 			const gdouble slope = CLAMP ((eta_a - eta_b) / self->dx, -1.0, 1.0);
 			const gdouble brake = 3.0 * self->liquid->viscosity / (self->liquid->density * depth * depth);
@@ -1152,7 +1216,7 @@ link_flux (LrgLiquidFlow *self,
 	climb = !l->narrow && l->sill - (eta_a > eta_b ? a->floor : b->floor) > MAX (0.1, 0.5 * (hi - l->sill));
 
 	full = ha > 0.95 * a->room || hb > 0.95 * b->room;
-	if (l->narrow || climb || hi > l->top || full)
+	if (l->narrow || climb || hi > l->top || full || pressed)
 	{
 		/* pressure at rest on both sides, and flow by the difference of the
 		 * heads, not faster than the opening lets it */
@@ -1175,8 +1239,11 @@ link_flux (LrgLiquidFlow *self,
 
 			const gdouble was = flux->q / w;     /* per metre of the opening */
 
+			/* the air gives way while it flows: by its end, or a small pocket would
+			 * swing ever wider */
 			q = (was + dt * g * depth * fall / self->dx) /
-			    (1.0 + dt * (loss * fabs (was) / (2.0 * depth * self->dx) + (full ? 2.0 : 0.0)));
+			    (1.0 + dt * (loss * fabs (was) / (2.0 * depth * self->dx) + (full ? 2.0 : 0.0)) +
+			     dt * dt * g * depth / self->dx * stiff);
 			if (narrow)
 			{
 				gdouble u = diff > 0.0 ? (l->dir == 0 ? self->mx[l->a] : self->mz[l->a]) / MAX (ha, 0.01)
@@ -1623,6 +1690,56 @@ moved_pass (guint    first,
 	self->fastest[worker] = most;
 }
 
+/* Which closed air a span is under: asked for once an advance. */
+static void
+find_pocket (LrgLiquidFlow *self,
+             guint32        s)
+{
+	const Span *sp = SPAN (self, s);
+	gfloat      p[3];
+	guint       number;
+
+	p[0] = (gfloat) (self->origin[0] + (sp->x + 0.5) * self->dx);
+	p[1] = (gfloat) (sp->floor + MIN (self->h[s] + 0.25 * self->dx, 0.9 * sp->room));
+	p[2] = (gfloat) (self->origin[2] + (sp->z + 0.5) * self->dx);
+	number = self->pocket_func (p, self->pocket_data);
+	self->pocket[s] = (guint16) (number <= self->pockets->len ? number : 0);
+	self->pocket_round[s] = self->round;
+}
+
+/* The pressures of now, and through how much the liquid goes that changes them. */
+static void
+press_pockets (LrgLiquidFlow *self)
+{
+	guint i;
+
+	for (i = 0; i < self->pockets->len; i++)
+	{
+		LiquidPocket *p = &g_array_index (self->pockets, LiquidPocket, i);
+		const gdouble room = MAX (p->volume - p->gained, 0.02 * p->volume);
+		const gdouble pressure = p->pressure * pow (p->volume / room, p->gamma);
+
+		p->now = p->excess + pressure - p->pressure;
+		p->stiff = p->gamma * pressure / room;
+		p->reach = 0.0;
+	}
+	for (i = 0; i < self->busy->len; i++)
+	{
+		const Link   *l = LINK (self, g_array_index (self->busy, guint32, i));
+		LiquidPocket *pa;
+		LiquidPocket *pb;
+		gdouble       a;
+		gdouble       b;
+
+		if (!is_pressed (self, l, &a, &b, &pa, &pb))
+			continue;
+		if (pa != NULL)
+			pa->reach += l->width * self->dx;
+		if (pb != NULL)
+			pb->reach += l->width * self->dx;
+	}
+}
+
 static gdouble
 step (LrgLiquidFlow *self,
       gdouble        dt)
@@ -1641,6 +1758,19 @@ step (LrgLiquidFlow *self,
 		self->gusts = self->round;
 		for (i = 0; i < n; i++)
 			feel_wind (self, g_array_index (self->wet, guint32, i));
+	}
+	if (self->pockets->len > 0)
+	{
+		if (self->pockets_asked != self->round)
+		{
+			self->pockets_asked = self->round;
+			for (i = 0; i < n; i++)
+				find_pocket (self, g_array_index (self->wet, guint32, i));
+		}
+		/* what became wet under closed air is under it too */
+		for (i = n; i > 0 && self->pocket_round[g_array_index (self->wet, guint32, i - 1u)] != self->round; i--)
+			find_pocket (self, g_array_index (self->wet, guint32, i - 1u));
+		press_pockets (self);
 	}
 	run_pass (self, n, find_slopes);
 	for (i = 0; i < self->rim->len; i++)
@@ -1662,6 +1792,8 @@ step (LrgLiquidFlow *self,
 			memset (&self->slope[to * 6], 0, 6 * sizeof (gdouble));
 			if (self->wind != NULL)
 				feel_wind (self, to);
+			if (self->pockets->len > 0)
+				find_pocket (self, to);
 		}
 	}
 	n = self->wet->len;
@@ -1674,6 +1806,15 @@ step (LrgLiquidFlow *self,
 	run_pass (self, n, state_pass);
 	for (i = 0; i < G_N_ELEMENTS (self->fastest); i++)
 		fastest = MAX (fastest, self->fastest[i]);
+	for (i = 0; i < n && self->pockets->len > 0; i++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, i);
+		const Span   *sp = SPAN (self, s);
+
+		if (self->pocket[s] != 0 && self->pocket_round[s] == self->round)
+			g_array_index (self->pockets, LiquidPocket, self->pocket[s] - 1u).gained +=
+				(MIN (self->next_h[s], (gdouble) sp->room) - MIN (self->h[s], (gdouble) sp->room)) * sp->area * self->dx * self->dx;
+	}
 	run_pass (self, n, commit_pass);
 	for (i = 0; i < G_N_ELEMENTS (self->lost); i++)
 	{
@@ -2060,6 +2201,9 @@ lrg_liquid_flow_finalize (GObject *object)
 	g_free (self->fell);
 	g_free (self->pushed);
 	g_free (self->gust_round);
+	g_free (self->pocket);
+	g_free (self->pocket_round);
+	g_array_unref (self->pockets);
 	G_OBJECT_CLASS (lrg_liquid_flow_parent_class)->finalize (object);
 }
 
@@ -2080,6 +2224,7 @@ lrg_liquid_flow_init (LrgLiquidFlow *self)
 	self->sources = g_array_new (FALSE, FALSE, sizeof (Source));
 	self->falls = g_array_new (FALSE, FALSE, sizeof (LrgLiquidFall));
 	self->takers = g_array_new (FALSE, FALSE, sizeof (Taker));
+	self->pockets = g_array_new (FALSE, TRUE, sizeof (LiquidPocket));
 	self->spans = g_array_new (FALSE, FALSE, sizeof (Span));
 	self->links = g_array_new (FALSE, FALSE, sizeof (Link));
 	self->link_of = g_array_new (FALSE, FALSE, sizeof (guint32));
@@ -2428,6 +2573,117 @@ lrg_liquid_flow_set_source_point (LrgLiquidFlow *self,
 	g_return_if_fail (source < self->sources->len);
 	g_return_if_fail (point != NULL);
 	memcpy (g_array_index (self->sources, Source, source).point, point, 3 * sizeof (gfloat));
+}
+
+void
+_lrg_liquid_flow_set_pockets (LrgLiquidFlow      *self,
+                              LiquidPocketFunc    func,
+                              gpointer            data,
+                              const LiquidPocket *pockets,
+                              guint               n)
+{
+	gboolean same = n == self->pockets->len;
+	guint    i;
+
+	for (i = 0; i < n && same; i++)
+		same = fabs (g_array_index (self->pockets, LiquidPocket, i).excess - pockets[i].excess) < 1.0;
+	/* a pressure that changed moves liquid that was still */
+	if (!same)
+		disturb (self);
+	else if (self->still)
+		return;
+	self->pocket_func = func;
+	self->pocket_data = data;
+	g_array_set_size (self->pockets, 0);
+	g_array_append_vals (self->pockets, pockets, n);
+	/* the numbers may be others now */
+	self->pockets_asked = 0;
+}
+
+void
+_lrg_liquid_flow_visit (LrgLiquidFlow   *self,
+                        LiquidVisitFunc  func,
+                        gpointer         data)
+{
+	const gdouble cell = self->dx * self->dx;
+	gdouble       most = 0.0;
+	guint         i;
+
+	for (i = 0; i < self->wet->len; i++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, i);
+		const Span   *sp = SPAN (self, s);
+		LiquidColumn  c;
+		gdouble       change;
+
+		if (self->h[s] <= 0.0)
+			continue;
+		c.point[0] = (gfloat) (self->origin[0] + (sp->x + 0.5) * self->dx);
+		c.point[1] = (gfloat) (sp->floor + MIN (self->h[s], (gdouble) sp->room));
+		c.point[2] = (gfloat) (self->origin[2] + (sp->z + 0.5) * self->dx);
+		c.floor = sp->floor;
+		c.area = sp->area * cell;
+		c.volume = self->h[s] * c.area;
+		c.full = self->h[s] >= sp->room;
+		change = func (&c, data);
+		if (change == 0.0)
+			continue;
+		change = MAX (change, -c.volume);
+		self->h[s] = MAX (self->h[s] + change / c.area, 0.0);
+		if (self->h[s] <= 0.0)
+			self->mx[s] = self->mz[s] = 0.0;
+		if (change > 0.0)
+			self->added += change;
+		else
+			self->left -= change;
+		most = MAX (most, fabs (change / c.area));
+	}
+	/* what dries in the sun has not begun to flow */
+	self->surface_dirty |= most > 0.0;
+	if (most > 1e-4)
+		disturb (self);
+}
+
+gdouble
+_lrg_liquid_flow_exchange (LrgLiquidFlow *self,
+                           const gfloat  *point,
+                           gdouble        radius,
+                           gdouble        volume,
+                           const gfloat  *velocity)
+{
+	gdouble done;
+
+	if (!(fabs (volume) <= MOST) || volume == 0.0 || !liquid_is_finite3 (point))
+		return 0.0;
+	done = change_volume (self, point, radius, volume, velocity, FALSE);
+	if (done > 0.0)
+		self->added += done;
+	else
+		self->left -= done;
+	if (done != 0.0)
+		disturb (self);
+	return done;
+}
+
+gboolean
+_lrg_liquid_flow_get_head (LrgLiquidFlow *self,
+                           const gfloat  *point,
+                           gdouble       *out_surface,
+                           gdouble       *out_head,
+                           gdouble       *out_area)
+{
+	const gint  s = liquid_is_finite3 (point) ? span_near (self, point) : -1;
+	const Span *sp;
+
+	if (s < 0 || self->h[s] <= DRY)
+		return FALSE;
+	sp = SPAN (self, s);
+	if (point[1] < sp->floor - 0.75 * self->dx)
+		return FALSE;
+	*out_surface = sp->floor + MIN (self->h[s], (gdouble) sp->room);
+	*out_head = head_of (sp, self->h[s]);
+	*out_area = sp->area * self->dx * self->dx;
+	return TRUE;
 }
 
 guint32

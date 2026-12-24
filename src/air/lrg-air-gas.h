@@ -40,6 +40,9 @@ G_BEGIN_DECLS
  * @LRG_AIR_HELIUM: helium
  * @LRG_AIR_SOOT: soot, solid particles that float
  * @LRG_AIR_TRACER: whatever a game wants to follow, a scent say
+ * @LRG_AIR_PETROL_VAPOUR: vapour of petrol: more than twice as heavy as air,
+ *   burns
+ * @LRG_AIR_ETHANOL_VAPOUR: vapour of alcohol: heavier than air, burns
  *
  * What the air can hold.
  *
@@ -58,7 +61,9 @@ typedef enum
 	LRG_AIR_CHLORINE,
 	LRG_AIR_HELIUM,
 	LRG_AIR_SOOT,
-	LRG_AIR_TRACER
+	LRG_AIR_TRACER,
+	LRG_AIR_PETROL_VAPOUR,
+	LRG_AIR_ETHANOL_VAPOUR
 } LrgAirSpecies;
 
 /**
@@ -68,7 +73,7 @@ typedef enum
  *
  * Since: 0.36
  */
-#define LRG_AIR_N_SPECIES (12)
+#define LRG_AIR_N_SPECIES (14)
 
 LRG_AVAILABLE_IN_ALL
 GType lrg_air_species_get_type (void) G_GNUC_CONST;
@@ -82,7 +87,7 @@ typedef struct _LrgAirSample LrgAirSample;
  * @pressure: absolute, in pascal
  * @temperature: kelvin
  * @density: kg/m3, everything in it together
- * @content: (array fixed-size=12): kg/m3 of each #LrgAirSpecies
+ * @content: (array fixed-size=14): kg/m3 of each #LrgAirSpecies
  * @room: the number of the room it is in, 0 for none
  * @outside: whether that goes on beyond the grid
  *
@@ -545,7 +550,7 @@ gboolean lrg_air_gas_get_velocity (LrgAirGas    *self,
 /**
  * lrg_air_gas_get_total:
  * @self: an #LrgAirGas
- * @out_mass: (out caller-allocates) (array fixed-size=12) (optional): kg of
+ * @out_mass: (out caller-allocates) (array fixed-size=14) (optional): kg of
  *   each species in rooms and tanks, with what has left to the outside
  * @out_energy: (out) (optional): joules, likewise with that taken by walls
  *

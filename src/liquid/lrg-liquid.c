@@ -25,7 +25,7 @@ G_DEFINE_BOXED_TYPE (LrgLiquid, lrg_liquid, lrg_liquid_copy, lrg_liquid_free)
 G_DEFINE_BOXED_TYPE (LrgLiquidHearing, lrg_liquid_hearing, lrg_liquid_hearing_copy, lrg_liquid_hearing_free)
 
 static const gchar * const preset_names[] = {
-	"water", "sea-water", "honey", "glycerol", "oil", "petrol", "ethanol", "milk", "blood", "mercury", "lava", NULL
+	"water", "sea-water", "honey", "glycerol", "oil", "petrol", "ethanol", "milk", "blood", "mercury", "lava", "crude-oil", NULL
 };
 
 /* 20 degrees C; CRC handbook values where there is one, typical ones for what
@@ -54,6 +54,8 @@ static const LrgLiquid presets[] = {
 	  { 1e6f, 1e6f, 1e6f }, { 0.75f, 0.76f, 0.77f } },
 	{ 2650.0f, 100.0f, 0.35f, 2600.0f, 1450.0f, 2500.0f, 1200.0f, 5.0e6f, 1.5f, 0.3f, 1.6f,
 	  { 1e3f, 1e4f, 1e5f }, { 1.0f, 0.25f, 0.02f } },
+	{ 860.0f, 0.01f, 0.028f, 1370.0f, 293.15f, 500.0f, 1900.0f, 2.5e5f, 0.13f, 4.0f, 1.48f,
+	  { 300.0f, 600.0f, 1500.0f }, { 0.03f, 0.02f, 0.01f } },
 };
 
 LrgLiquid *

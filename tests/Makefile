@@ -192,6 +192,7 @@ TEST_SOURCES := \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
 	test-liquid-life.c \
+	test-bond.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-studio-api.c \
