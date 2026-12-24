@@ -28,6 +28,7 @@
 #include "../src/graphics/lrg-ray-scene-private.h"
 #include "../src/world3d/lrg-world3d-renderer-private.h"
 #include "../src/graphics/lrg-terrain-asset-private.h"
+#include "../src/graphics/lrg-depth-prepass-private.h"
 
 #define W (240)
 #define H (136)
@@ -875,6 +876,72 @@ blue_in (const Pic *p)
 	return n;
 }
 
+static void
+draw_a_box (LrgDepthPrepass *prepass,
+            GrlShader       *shader,
+            gpointer         user_data)
+{
+	(void) prepass;
+	(void) shader;
+	(void) user_data;
+	DrawCube ((Vector3) { 0.0f, 0.0f, 0.0f }, 1.0f, 1.0f, 1.0f, WHITE);
+}
+
+/* The depth of the prepass gets into a scene image: from the second frame,
+ * when both have the same format.  A blit, the only way of OpenGL ES, then
+ * works between any two of them. */
+static void
+test_gpu_depth_copy (void)
+{
+	typedef void (*ReadPixelsFn) (gint x, gint y, gint w, gint h, guint format, guint type, gpointer pixels);
+	ReadPixelsFn               read;
+	g_autoptr(LrgDepthPrepass) prepass = NULL;
+	g_autoptr(LrgCamera3D)     camera = NULL;
+	RenderTexture2D            scene;
+	gfloat                     depth = -1.0f, copied = -2.0f;
+	guint                      fbo, tex, format, i;
+	gboolean                   done = FALSE;
+
+	NEED_GPU ();
+	read = (ReadPixelsFn) rlGetProcAddress ("glReadPixels");
+	g_assert_nonnull (read);
+	prepass = lrg_depth_prepass_new (64, 64);
+	camera = lrg_camera3d_new ();
+	lrg_camera3d_set_position_xyz (camera, 0.0f, 0.0f, 3.0f);
+	lrg_camera3d_set_target_xyz (camera, 0.0f, 0.0f, 0.0f);
+	scene = LoadRenderTexture (64, 64);
+	for (i = 0; i < 2; i++)
+	{
+		BeginTextureMode (scene);
+		ClearBackground (BLACK);
+		EndTextureMode ();
+		g_assert_true (lrg_depth_prepass_record (prepass, LRG_CAMERA (camera), draw_a_box, NULL));
+		done = _lrg_depth_prepass_copy_depth (prepass, scene.id, 64, 64);
+	}
+	g_assert_true (done);
+	format = _lrg_depth_format_of (scene.id);
+	g_assert_cmpuint (format, !=, 0);
+	g_assert_cmpuint (_lrg_depth_prepass_get_format (prepass), ==, format);
+	rlBindFramebuffer (RL_READ_FRAMEBUFFER, scene.id);
+	read (32, 32, 1, 1, 0x1902, 0x1406, &depth);      /* GL_DEPTH_COMPONENT, GL_FLOAT */
+	g_assert_cmpfloat (depth, >, 0.1f);
+	g_assert_cmpfloat (depth, <, 0.9999f);
+
+	/* and on into a texture, as the water does */
+	fbo = rlLoadFramebuffer ();
+	tex = _lrg_depth_texture_new (format, 64, 64);
+	rlFramebufferAttach (fbo, tex, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+	g_assert_cmpuint (_lrg_depth_format_of (fbo), ==, format);
+	g_assert_true (_lrg_depth_blit (scene.id, fbo, 64, 64));
+	rlBindFramebuffer (RL_READ_FRAMEBUFFER, fbo);
+	read (32, 32, 1, 1, 0x1902, 0x1406, &copied);
+	g_assert_cmpfloat (copied, ==, depth);
+	rlDisableFramebuffer ();
+	rlUnloadFramebuffer (fbo);
+	UnloadRenderTexture (scene);
+	lrg_depth_prepass_release (prepass);
+}
+
 /* The mean colour of the first layer of textures. */
 static void
 first_layer (LrgRayScene *scene,
@@ -1440,6 +1507,7 @@ main (int   argc,
 	g_test_add_func ("/ray-tracing/turns", test_turns);
 	g_test_add_func ("/ray-tracing/quality", test_quality);
 	g_test_add_func ("/ray-tracing/keep", test_keep);
+	g_test_add_func ("/ray-tracing/gpu/depth-copy", test_gpu_depth_copy);
 	g_test_add_func ("/ray-tracing/gpu/reused-texture", test_gpu_reused_texture);
 	g_test_add_func ("/ray-tracing/gpu/ball", test_gpu_ball);
 	g_test_add_func ("/ray-tracing/gpu/moving", test_gpu_moving);

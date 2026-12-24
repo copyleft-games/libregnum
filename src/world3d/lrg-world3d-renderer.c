@@ -5252,7 +5252,9 @@ check_prepass_item (const LrgRenderItem *item,
 }
 
 /* Brings what is drawn a hair nearer: the shader of the prepass and those of
- * the colour passes may round the same place differently. */
+ * the colour passes may round the same place differently, a vertex by 1/256 of
+ * a pixel.  By no more than that: at the slope of a whole pixel a floor shows
+ * through the foot of what stands on it. */
 static void
 colour_offset (gboolean on)
 {
@@ -5270,7 +5272,7 @@ colour_offset (gboolean on)
 	if (offset == NULL || enable == NULL || disable == NULL)
 		return;
 	rlDrawRenderBatchActive ();
-	offset (on ? -1.0f : 0.0f, on ? -4.0f : 0.0f);
+	offset (on ? -1.0f / 256.0f : 0.0f, on ? -4.0f : 0.0f);
 	(on ? enable : disable) (0x8037);      /* GL_POLYGON_OFFSET_FILL */
 }
 
