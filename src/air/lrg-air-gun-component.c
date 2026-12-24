@@ -32,6 +32,7 @@ typedef struct
 	LrgEntity3D *entity;
 	guint        body;         /* its body, once the contact sounds know it */
 	gboolean     known;
+	gboolean     rested;       /* has been on something */
 } Casing;
 
 struct _LrgAirGunComponent
@@ -54,7 +55,8 @@ struct _LrgAirGunComponent
 	guint           count;
 	guint64         rng;
 	GQueue          casings;         /* Casing, oldest first */
-	LrgEntity3D    *flash_entity;
+	LrgEntity3D       *flash_entity;
+	LrgLightComponent *flash_light;     /* of flash_entity */
 	gdouble         flash_until;
 };
 
@@ -319,9 +321,10 @@ eject (LrgAirGunComponent *self,
 	lrg_rigid_body_component_set_mass (body, mass);
 	lrg_rigid_body_component_set_friction (body, 0.35f);
 	lrg_rigid_body_component_set_restitution (body, 0.45f);
+	lrg_rigid_body_component_set_damping (body, 0.1f, 2.0f);      /* rolls to a stop */
 	lrg_rigid_body_component_set_ccd (body, TRUE);
 	mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CYLINDER);
-	g_object_set (mesh, "radius", radius, "height", 2.0f * half, "metallic", 0.9f, "roughness", 0.3f, NULL);
+	g_object_set (mesh, "radius", radius, "height", 2.0f * half, "metallic", 0.45f, "roughness", 0.3f, NULL);
 	lrg_mesh_renderer_component_set_color (mesh, 0.83f, 0.62f, 0.25f, 1.0f);
 	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (mesh));
 	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (collider));
@@ -360,6 +363,54 @@ introduce_casings (LrgAirGunComponent *self,
 	}
 }
 
+/* The physics lets things sink in by up to its penetration slop, 2 cm at
+ * first: nothing for a crate, more than a casing is thick.  Those that did are
+ * put back on what they lie on. */
+static void
+lift_casings (LrgAirGunComponent *self,
+              LrgWorld3D         *world)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_ensure_physics (world);
+	GList            *l;
+
+	for (l = self->casings.head; l != NULL; l = l->next)
+	{
+		const Casing *casing = l->data;
+		const gfloat  down[3] = { 0.0f, -1.0f, 0.0f };
+		gfloat        low[3];
+		gfloat        high[3];
+		gfloat        at[3];
+		gfloat        turn[4];
+		gfloat        from[3];
+		gboolean      asleep = FALSE;
+		gfloat        in;
+		LrgRayHit     hit;
+
+		if (!casing->known || (casing->rested && lrg_dynamics_world_get_sleeping (physics, casing->body, &asleep, NULL) && asleep) ||
+		    !lrg_dynamics_world_get_body_aabb (physics, casing->body, low, high, NULL) ||
+		    !lrg_dynamics_world_get_position (physics, casing->body, at, NULL) ||
+		    !lrg_dynamics_world_get_orientation (physics, casing->body, turn, NULL))
+			continue;
+		memcpy (from, at, sizeof from);
+		from[1] += 0.05f;
+		if (!lrg_dynamics_world_raycast (physics, from, down, 0.1f, G_MAXUINT32, casing->body, &hit) || hit.normal[1] < 0.7f)
+			continue;
+		((Casing *) l->data)->rested = TRUE;
+		in = hit.point[1] - low[1];
+		if (in > 0.001f)
+		{
+			at[1] += in;
+			(void) lrg_dynamics_world_set_pose (physics, casing->body, at, turn, NULL);
+			/* or it would fall again, and be heard */
+			if (lrg_dynamics_world_get_linear_velocity (physics, casing->body, from, NULL) && from[1] < 0.0f)
+			{
+				from[1] = 0.0f;
+				(void) lrg_dynamics_world_set_linear_velocity (physics, casing->body, from, NULL);
+			}
+		}
+	}
+}
+
 static void
 show_flash (LrgAirGunComponent *self,
             LrgEntity3D        *entity,
@@ -374,17 +425,17 @@ show_flash (LrgAirGunComponent *self,
 	{
 		g_autoptr(LrgLightComponent)        light = lrg_light_component_new_with_kind (LRG_LIGHT3D_POINT);
 		g_autoptr(LrgMeshRendererComponent) fire = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CONE);
-		gfloat                              at[3] = { 0.0f, 0.0f, -0.06f };
+		gfloat                              at[3] = { 0.0f, 0.0f, -0.1f };
 		gfloat                              turn[3] = { (gfloat) -G_PI / 2.0f, 0.0f, 0.0f };
 
+		self->flash_light = light;
 		self->flash_entity = lrg_entity3d_new_with_name ("Muzzle flash");
 		lrg_light_component_set_color (light, 1.0f, 0.72f, 0.38f);
-		lrg_light_component_set_intensity (light, 6.0f * strength);
 		lrg_light_component_set_range (light, 8.0f);
 		lrg_light_component_set_cast_shadows (light, FALSE);
-		g_object_set (fire, "radius", 0.028f, "height", 0.12f, "cast-shadows", FALSE, NULL);
-		lrg_mesh_renderer_component_set_color (fire, 1.0f, 0.8f, 0.4f, 1.0f);
-		lrg_mesh_renderer_component_set_emission (fire, 1.0f, 0.75f, 0.35f, 8.0f * strength);
+		g_object_set (fire, "radius", 0.035f, "height", 0.2f, "cast-shadows", FALSE, NULL);
+		lrg_mesh_renderer_component_set_color (fire, 1.0f, 0.95f, 0.8f, 1.0f);
+		lrg_mesh_renderer_component_set_emission (fire, 1.0f, 0.88f, 0.6f, 20.0f);
 		lrg_entity3d_add_component (self->flash_entity, LRG_COMPONENT (light));
 		lrg_entity3d_add_component (self->flash_entity, LRG_COMPONENT (fire));
 		lrg_entity3d_set_position (self->flash_entity, at);
@@ -397,6 +448,7 @@ show_flash (LrgAirGunComponent *self,
 
 		lrg_entity3d_set_scale (self->flash_entity, scale);
 	}
+	lrg_light_component_set_intensity (self->flash_light, 6.0f * strength);
 	lrg_entity3d_set_active (self->flash_entity, TRUE);
 	lrg_entity3d_set_visible (self->flash_entity, TRUE);
 	self->flash_until = time + FLASH_TIME;
@@ -474,8 +526,11 @@ lrg_air_gun_component_fixed_update (LrgComponent *component,
 		return;
 	time = lrg_world3d_get_fixed_time (world);
 	introduce_casings (self, world);
+	lift_casings (self, world);
 	if (self->flash_entity != NULL && time >= self->flash_until)
 	{
+		/* a light that is not active any more keeps shining */
+		lrg_light_component_set_intensity (self->flash_light, 0.0f);
 		lrg_entity3d_set_active (self->flash_entity, FALSE);
 		lrg_entity3d_set_visible (self->flash_entity, FALSE);
 	}

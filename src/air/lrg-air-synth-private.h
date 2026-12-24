@@ -39,6 +39,34 @@ lrg_synth_gauss (guint64 *rng)
 	return sqrt (-2.0 * log (u)) * cos (2.0 * G_PI * v);
 }
 
+/* the filter of lrg_synth_decimate(): 21 kHz, Blackman */
+static inline const gdouble *
+lrg_synth_taps (void)
+{
+	static gdouble taps[2 * LRG_SYNTH_HALF + 1];
+	static gsize   made = 0;
+
+	if (g_once_init_enter (&made))
+	{
+		gdouble sum = 0.0;
+		gint    k;
+
+		for (k = -LRG_SYNTH_HALF; k <= LRG_SYNTH_HALF; k++)
+		{
+			gdouble x = 2.0 * G_PI * 21000.0 / LRG_SYNTH_FINE * k;
+			gdouble w = 0.42 + 0.5 * cos (G_PI * k / (LRG_SYNTH_HALF + 1.0)) +
+			            0.08 * cos (2.0 * G_PI * k / (LRG_SYNTH_HALF + 1.0));
+
+			taps[k + LRG_SYNTH_HALF] = (k == 0 ? 1.0 : sin (x) / x) * w;
+			sum += taps[k + LRG_SYNTH_HALF];
+		}
+		for (k = 0; k <= 2 * LRG_SYNTH_HALF; k++)
+			taps[k] /= sum;
+		g_once_init_leave (&made, 1);
+	}
+	return taps;
+}
+
 /* The parts of @fine below 21 kHz, at the output rate: out[i] stands for
  * fine sample (i - LRG_AIR_SOUND_LEAD) * 8.  @out is added to. */
 static inline void
@@ -47,30 +75,20 @@ lrg_synth_decimate (const gdouble *fine,
                     gfloat        *out,
                     guint          n_out)
 {
-	const gdouble cut = 21000.0 / LRG_SYNTH_FINE;     /* cycles a sample */
-	gdouble       taps[2 * LRG_SYNTH_HALF + 1];
-	gdouble       sum = 0.0;
-	guint         i;
-	gint          k;
+	const gdouble *taps = lrg_synth_taps ();
+	guint          i;
 
-	for (k = -LRG_SYNTH_HALF; k <= LRG_SYNTH_HALF; k++)
-	{
-		gdouble x = 2.0 * G_PI * cut * k;
-		gdouble w = 0.42 + 0.5 * cos (G_PI * k / (LRG_SYNTH_HALF + 1.0)) + 0.08 * cos (2.0 * G_PI * k / (LRG_SYNTH_HALF + 1.0));
-		gdouble h = (k == 0 ? 1.0 : sin (x) / x) * w;
-
-		taps[k + LRG_SYNTH_HALF] = h;
-		sum += h;
-	}
 	for (i = 0; i < n_out; i++)
 	{
 		gint    at = ((gint) i - LRG_AIR_SOUND_LEAD) * LRG_SYNTH_OVER;
+		gint    from = MAX (-LRG_SYNTH_HALF, -at);
+		gint    to = MIN (LRG_SYNTH_HALF, (gint) n_fine - 1 - at);
 		gdouble y = 0.0;
+		gint    k;
 
-		for (k = -LRG_SYNTH_HALF; k <= LRG_SYNTH_HALF; k++)
-			if (at + k >= 0 && at + k < (gint) n_fine)
-				y += taps[k + LRG_SYNTH_HALF] * fine[at + k];
-		out[i] += (gfloat) (y / sum);
+		for (k = from; k <= to; k++)
+			y += taps[k + LRG_SYNTH_HALF] * fine[at + k];
+		out[i] += (gfloat) y;
 	}
 }
 

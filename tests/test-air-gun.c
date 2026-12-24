@@ -191,7 +191,21 @@ test_level (void)
 
 		g_assert_nonnull (casing);
 		lrg_entity3d_get_world_position (casing, at);
-		g_test_message ("a casing at %.2f %.3f %.2f", at[0], at[1], at[2]);
+		{
+			g_autoptr(GPtrArray) bodies = lrg_world3d_find_with_component (world, LRG_TYPE_RIGID_BODY_COMPONENT);
+
+			/* none has sunk into the floor or fallen through it */
+			for (i = 0; i < bodies->len; i++)
+			{
+				lrg_entity3d_get_world_position (g_ptr_array_index (bodies, i), at);
+				if (!g_str_equal (lrg_entity3d_get_name (g_ptr_array_index (bodies, i)), "Casing"))
+					continue;
+				g_test_message ("a casing at %.2f %.4f %.2f", at[0], at[1], at[2]);
+				g_assert_cmpfloat (at[1], >, 0.003f);
+				g_assert_cmpfloat (at[1], <, 0.03f);
+			}
+		}
+		lrg_entity3d_get_world_position (casing, at);
 		g_assert_cmpfloat (at[1], >, 0.0f);
 		g_assert_cmpfloat (at[1], <, 0.03f);
 		g_assert_cmpfloat (at[0], >, 0.3f);

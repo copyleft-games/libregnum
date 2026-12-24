@@ -353,7 +353,7 @@ lrg_contact_sounds_init (LrgContactSounds *self)
 	self->bodies = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 	self->last = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 	self->pending = g_array_new (FALSE, FALSE, sizeof (Pending));
-	self->min_speed = 0.15;
+	self->min_speed = 0.25;
 	self->max_per_step = 12;
 }
 

@@ -362,7 +362,9 @@ add_contact (const LrgImpact *self,
 	const Material *a = material_of (self->material);
 	const Material *b = material_of (self->surface);
 	guint           n_touch = (guint) MAX (touch * LRG_SYNTH_FINE, 2.0);
-	guint           n_fine = n_touch + LRG_SYNTH_FINE / 250;
+	/* the air rings down with the body's size, the surface with its weight;
+	 * chips are too small for either */
+	guint           n_fine = n_touch + LRG_SYNTH_FINE / (self->mass < 1e-3 ? 2000 : 250);
 	g_autofree gdouble *force = NULL;
 	g_autofree gdouble *p = NULL;
 	g_autofree gfloat  *slow = NULL;
@@ -417,6 +419,8 @@ add_contact (const LrgImpact *self,
 			p[i] += LRG_AIR_RHO / (2.0 * G_PI * b->sheet) * (force[i] - low);
 		}
 	}
+	for (i = 0; i < (n_fine - n_touch) / 2; i++)
+		p[n_fine - 1 - i] *= (gdouble) i / ((n_fine - n_touch) / 2);
 	lrg_synth_decimate (p, n_fine, out + at, n_out);
 	lrg_synth_decimate (force, n_fine, slow, n_out);
 

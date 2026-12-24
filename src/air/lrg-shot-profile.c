@@ -63,6 +63,8 @@ struct _LrgShotProfile
 	GObject parent_instance;
 	gchar   *preset;
 	Numbers  n;
+	Numbers  gains_for;         /* what @gains were worked out for */
+	gfloat   gains[LRG_AIR_SOUND_ANGLES * LRG_AIR_N_BANDS];
 };
 
 typedef struct
@@ -517,6 +519,11 @@ lrg_shot_profile_get_directivity (LrgShotProfile *self,
 
 	g_return_if_fail (LRG_IS_SHOT_PROFILE (self) && out_gains != NULL);
 
+	if (memcmp (&self->gains_for, &self->n, sizeof self->n) == 0)
+	{
+		memcpy (out_gains, self->gains, sizeof self->gains);
+		return;
+	}
 	for (a = 0; a < LRG_AIR_SOUND_ANGLES; a++)
 	{
 		guint              n;
@@ -542,6 +549,8 @@ lrg_shot_profile_get_directivity (LrgShotProfile *self,
 			out_gains[a * LRG_AIR_N_BANDS + b] = (gfloat) sqrt (e / MAX (front[b], 1e-30));
 		}
 	}
+	memcpy (self->gains, out_gains, sizeof self->gains);
+	self->gains_for = self->n;
 }
 
 /* ==========================================================================
@@ -684,16 +693,17 @@ lrg_shot_profile_make_action (LrgShotProfile *self,
 	n = &self->n;
 	if (n->action_mass <= 0.0 || n->action_speed <= 0.0)
 		return NULL;
-	length = (guint) ((n->action_time * 1e-3 + 0.4) * LRG_SYNTH_RATE);
+	length = (guint) ((n->action_time * 1e-3 + 0.05) * LRG_SYNTH_RATE);
 	out = g_new0 (gfloat, length);
 	for (k = 0; k < 2; k++)
 	{
+		/* on something hard that is no sheet: a frame does not ring */
 		LrgImpact          blow;
 		g_autofree gfloat *part = NULL;
 		guint              n_part;
 		guint              at = (guint) (n->action_time * 1e-3 * (k == 0 ? 0.35 : 1.0) * LRG_SYNTH_RATE);
 
-		lrg_impact_init (&blow, LRG_IMPACT_BODY_BLOCK, LRG_IMPACT_MATERIAL_METAL, LRG_IMPACT_MATERIAL_METAL);
+		lrg_impact_init (&blow, LRG_IMPACT_BODY_BLOCK, LRG_IMPACT_MATERIAL_METAL, LRG_IMPACT_MATERIAL_BRASS);
 		blow.mass = n->action_mass;
 		blow.speed = n->action_speed * (k == 0 ? 1.0 : 0.7);
 		blow.size = 0.15;
