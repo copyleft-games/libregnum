@@ -281,6 +281,7 @@ test_followers (void)
 	g_autoptr(LrgGroomComponent)   hair = lrg_groom_component_new (NULL);
 	g_autoptr(LrgWeather)          weather = lrg_weather_new ("storm", "Storm");
 	g_autoptr(LrgCloudLayer)       clouds = lrg_cloud_layer_new (1);
+	g_autoptr(LrgLandscapeComponent) land = lrg_landscape_component_new (NULL);
 	g_autoptr(LrgParticleSystem)   dust = lrg_particle_system_new (10);
 	g_autoptr(LrgAirParticleForce) force = lrg_air_particle_force_new (flow, 5.0f);
 	g_autoptr(GObject)             nothing = g_object_new (G_TYPE_OBJECT, NULL);
@@ -293,6 +294,7 @@ test_followers (void)
 	gfloat                         z;
 	LrgParticle                   *p = lrg_particle_new ();
 	guint                          i;
+	gfloat                         flutter;
 
 	g_object_set (lrg_air_flow_get_wind (flow), "turbulence", 0.0f, NULL);
 	lrg_air_wind_set_velocity (lrg_air_flow_get_wind (flow), 9.0f, 0.0f);
@@ -302,6 +304,7 @@ test_followers (void)
 	lrg_groom_component_set_wind (hair, before[0], before[1], before[2]);
 	lrg_weather_set_wind (weather, 1.0f, 2.0f);
 	lrg_cloud_layer_set_wind (clouds, 3.0f, 4.0f);
+	g_object_set (land, "wind", "2 0 5", "flutter", 0.3, NULL);
 	lrg_air_flow_step (flow, 1.0 / 60.0);
 
 	g_assert_false (lrg_air_flow_lead (flow, nothing, NULL, 1.0f));
@@ -310,6 +313,7 @@ test_followers (void)
 	g_assert_true (lrg_air_flow_lead (flow, G_OBJECT (weather), NULL, 1.0f));
 	g_assert_true (lrg_air_flow_lead (flow, G_OBJECT (clouds), NULL, 1.0f));
 	g_assert_true (lrg_air_flow_lead (flow, G_OBJECT (dust), NULL, 1.0f));
+	g_assert_true (lrg_air_flow_lead (flow, G_OBJECT (land), NULL, 1.0f));
 	for (i = 0; i < 1800; i++)
 	{
 		lrg_air_flow_step (flow, 1.0 / 60.0);
@@ -327,6 +331,18 @@ test_followers (void)
 	lrg_cloud_layer_get_wind (clouds, &x, &z);
 	g_test_message ("clouds: %.1f m/s", (gdouble) x);
 	g_assert_cmpfloat (x, >, 14.0f);
+	/* a landscape has it in units a second, x y z, and trembles as it was told */
+	{
+		g_autofree gchar *text = NULL;
+
+		g_object_get (land, "wind", &text, "flutter", &flutter, NULL);
+		g_test_message ("land: %s", text);
+		g_assert_cmpint (sscanf (text, "%f %f %f", &v[0], &v[1], &v[2]), ==, 3);
+		g_assert_cmpfloat_with_epsilon (v[0], 9.0f, 0.1f);
+		g_assert_cmpfloat_with_epsilon (v[1], 0.0f, 0.1f);
+		g_assert_cmpfloat_with_epsilon (v[2], 0.0f, 0.1f);
+		g_assert_cmpfloat (flutter, ==, 0.3f);
+	}
 
 	/* a grain of dust goes with it in a second */
 	p->position_y = 10.0f;
@@ -341,6 +357,13 @@ test_followers (void)
 	lrg_air_flow_release (flow, G_OBJECT (weather));
 	lrg_air_flow_release (flow, G_OBJECT (clouds));
 	lrg_air_flow_release (flow, G_OBJECT (dust));
+	lrg_air_flow_release (flow, G_OBJECT (land));
+	{
+		g_autofree gchar *text = NULL;
+
+		g_object_get (land, "wind", &text, NULL);
+		g_assert_cmpstr (text, ==, "2 0 5");
+	}
 	lrg_groom_component_get_wind (hair, v);
 	g_assert_cmpfloat (v[0], ==, before[0]);
 	g_assert_cmpfloat (v[2], ==, before[2]);
