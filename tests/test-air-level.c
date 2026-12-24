@@ -609,6 +609,112 @@ test_many_temperatures (void)
 	}
 }
 
+/* One of its properties gets a value it may have: an end of its range, what it
+ * was made with, something between, or a wrong one, which it refuses. */
+static void
+set_something (GObject *object,
+               GRand   *random)
+{
+	guint                   n = 0;
+	g_autofree GParamSpec **all = g_object_class_list_properties (G_OBJECT_GET_CLASS (object), &n);
+	GParamSpec             *spec = all[g_rand_int_range (random, 0, (gint32) n)];
+	const gint              way = g_rand_int_range (random, 0, 4);
+	const gdouble           part = g_rand_double (random);
+	GValue                  value = G_VALUE_INIT;
+
+	if ((spec->flags & G_PARAM_WRITABLE) == 0 || (spec->flags & G_PARAM_CONSTRUCT_ONLY) != 0)
+		return;
+	g_value_init (&value, spec->value_type);
+	g_param_value_set_default (spec, &value);
+	if (way != 0 && G_IS_PARAM_SPEC_FLOAT (spec))
+	{
+		const GParamSpecFloat *f = G_PARAM_SPEC_FLOAT (spec);
+		/* boxes of kilometres have a test of their own */
+		const gfloat           most = g_str_has_prefix (spec->name, "size") ? 12.0f : f->maximum;
+
+		g_value_set_float (&value, way == 1 ? f->minimum : way == 2 ? most : f->minimum + (gfloat) part * (most - f->minimum));
+		if (strstr (spec->name, "cell") != NULL)
+			g_value_set_float (&value, MAX (g_value_get_float (&value), 0.125f));
+	}
+	else if (way != 0 && G_IS_PARAM_SPEC_DOUBLE (spec))
+	{
+		const GParamSpecDouble *d = G_PARAM_SPEC_DOUBLE (spec);
+
+		g_value_set_double (&value, way == 1 ? d->minimum : way == 2 ? d->maximum : d->minimum + part * (d->maximum - d->minimum));
+	}
+	else if (way != 0 && G_IS_PARAM_SPEC_UINT (spec))
+	{
+		const GParamSpecUInt *u = G_PARAM_SPEC_UINT (spec);
+
+		g_value_set_uint (&value, way == 1 ? u->minimum : way == 2 ? u->maximum : u->minimum + (guint) (part * (u->maximum - u->minimum)));
+	}
+	else if (way != 0 && G_IS_PARAM_SPEC_ENUM (spec))
+	{
+		GEnumClass *klass = G_PARAM_SPEC_ENUM (spec)->enum_class;
+
+		g_value_set_enum (&value, klass->values[(guint) (part * klass->n_values)].value);
+	}
+	else if (way != 0 && G_IS_PARAM_SPEC_BOOLEAN (spec))
+		g_value_set_boolean (&value, way == 1);
+	else if (way != 0 && G_IS_PARAM_SPEC_STRING (spec))
+		g_value_set_string (&value, way == 1 ? "" : way == 2 ? "glass" : "\xc3\xa4 / ../ %s");
+	g_object_set_property (object, spec->name, &value);
+	g_value_unset (&value);
+}
+
+/* Everything of the air in one room, its properties set in any order while it
+ * runs, and parts of it switched off, taken out and put in again. */
+static void
+test_any_order (void)
+{
+	const gfloat          at[3] = { 2.0f, 0.4f, 2.0f };
+	const GType           types[] = { LRG_TYPE_AIR_COMPONENT, LRG_TYPE_AIR_FLOW_COMPONENT, LRG_TYPE_AIR_SOUND_COMPONENT,
+		                              LRG_TYPE_AIR_SMOKE_COMPONENT, LRG_TYPE_AIR_PANE_COMPONENT, LRG_TYPE_AIR_SURFACE_COMPONENT,
+		                              LRG_TYPE_AIR_FOLLOW_COMPONENT, LRG_TYPE_AIR_GUN_COMPONENT, LRG_TYPE_AIR_CHARGE_COMPONENT };
+	g_autoptr(LrgWorld3D) world = NULL;
+	g_autoptr(GRand)      random = g_rand_new_with_seed (3);
+	LrgEntity3D          *entities[G_N_ELEMENTS (types)];
+	LrgComponent         *components[G_N_ELEMENTS (types)];
+	guint                 i;
+
+	if (!in_child ())
+		return;
+	/* values that are refused say so */
+	g_log_set_always_fatal (G_LOG_FATAL_MASK);
+	world = make_room ();
+	for (i = 0; i < G_N_ELEMENTS (types); i++)
+	{
+		entities[i] = lrg_entity3d_new_with_name ("Thing");
+		components[i] = g_object_new (types[i], NULL);
+		lrg_entity3d_add_component (entities[i], components[i]);
+		lrg_entity3d_set_position (entities[i], at);
+		lrg_world3d_add_entity (world, entities[i]);
+	}
+	for (i = 0; i < 400; i++)
+	{
+		const guint which = (guint) g_rand_int_range (random, 0, G_N_ELEMENTS (types));
+
+		if (i % 4u != 3u)
+			set_something (G_OBJECT (components[which]), random);
+		else if (g_rand_boolean (random))
+			lrg_component_set_enabled (components[which], g_rand_boolean (random));
+		else if (lrg_entity3d_get_world (entities[which]) != NULL)
+			(void) lrg_world3d_remove_entity (world, entities[which]);
+		else
+			lrg_world3d_add_entity (world, entities[which]);
+		if (i % 2u == 0)
+			lrg_world3d_step (world, (gfloat) g_rand_double_range (random, 0.001, 0.05));
+	}
+	for (i = 0; i < G_N_ELEMENTS (types); i++)
+	{
+		if (i % 2u == 0 && lrg_entity3d_get_world (entities[i]) != NULL)
+			(void) lrg_world3d_remove_entity (world, entities[i]);
+		g_object_unref (components[i]);
+		g_object_unref (entities[i]);
+	}
+	run (world, 2);
+}
+
 static gchar *
 save_air (LrgAirComponent *air)
 {
@@ -746,6 +852,7 @@ main (int   argc,
 	g_test_add_func ("/air/level/processor-smoke", test_processor_smoke);
 	g_test_add_func ("/air/level/prepared", test_prepared);
 	g_test_add_func ("/air/level/many-temperatures", test_many_temperatures);
+	g_test_add_func ("/air/level/any-order", test_any_order);
 	g_test_add_func ("/air/level/save-from-code", test_save_from_code);
 	g_test_add_func ("/air/level/save-damaged", test_save_damaged);
 	return g_test_run ();
