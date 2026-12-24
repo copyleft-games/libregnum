@@ -189,6 +189,7 @@ TEST_SOURCES := \
 	test-liquid-flow.c \
 	test-liquid-level.c \
 	test-liquid-particles.c \
+	test-liquid-tension.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
