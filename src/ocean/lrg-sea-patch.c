@@ -1184,6 +1184,21 @@ _lrg_sea_patch_holds (LrgSeaPatch *self,
 	return g_hash_table_lookup (self->held, &key) != NULL;
 }
 
+/* Where it was held last. */
+gboolean
+_lrg_sea_patch_where (LrgSeaPatch *self,
+                      guint64      key,
+                      gdouble     *out)
+{
+	const Held *h = g_hash_table_lookup (self->held, &key);
+
+	if (h == NULL)
+		return FALSE;
+	out[0] = h->at[0];
+	out[1] = h->at[1];
+	return TRUE;
+}
+
 gboolean
 _lrg_sea_patch_answer (LrgSeaPatch            *self,
                        guint64                 key,

@@ -381,6 +381,11 @@ static const gchar sea_fs[] =
 	"    float raw = textureLod(foamTex, fuv, 0.0).r * known;\n"
 	"    float other = max(broken * (1.0 - smoothstep(1.0, 6.0, pixel)) * (1.0 - known), surf.w * surf.z);\n"
 	"    if (hasGround == 1 && surf.z > 0.0) other = max(other, surf.z * 0.5 * (1.0 - smoothstep(0.0, 0.12, surf.y)));\n"
+	/* on a beach further off than the surf's square the edge is white too */
+	"    if (hasGround == 1 && surf.z < 1.0 && pixel < 4.0) {\n"
+	"        float shoal = fragPosition.y - textureLod(groundTex, clamp(map_uv(place, groundMap), 0.0, 1.0), 0.0).r;\n"
+	"        other = max(other, 0.5 * (1.0 - surf.z) * (1.0 - smoothstep(0.0, 0.12, shoal)));\n"
+	"    }\n"
 	"    float foam = 0.0;\n"
 	"    float fine = 0.5;\n"
 	"    if (max(raw, other) > 0.002) {\n"

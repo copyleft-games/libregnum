@@ -25,6 +25,7 @@
 #define FOAM_CELL LRG_OCEAN_FOAM_CELL
 #define FOAM_LIFE (3.85f)     /* s, of foam on salt water (Monahan and Zietlow 1969) */
 #define FOAM_ROWS (8)        /* looked at a step */
+#define CHURNS    (1.0)      /* m/s, from where on air gets into the water */
 
 struct _LrgOcean
 {
@@ -43,6 +44,7 @@ struct _LrgOcean
 	GDestroyNotify   dry_free;
 
 	gdouble          time;
+	gdouble          step;            /* of the last lrg_ocean_advance() */
 	gfloat           level;
 	gfloat           tide_range;
 	gdouble          tide_period;
@@ -271,6 +273,64 @@ lrg_ocean_sample_for (LrgLiquidField  *field,
 	return sample (self, point, self->patch == NULL || !_lrg_sea_patch_holds (self->patch, key), out);
 }
 
+/* Foam around a place in the water at rest. */
+static void
+stamp_foam (LrgOcean *self,
+            gdouble   a,
+            gdouble   b,
+            gfloat    radius,
+            gfloat    amount)
+{
+	gint i, j;
+	gint reach;
+
+	amount = MIN (amount, 1.0f);
+	radius = CLAMP (radius, 0.7f * FOAM_CELL, 0.25f * FOAM_N * FOAM_CELL);
+	a = a / FOAM_CELL - (gdouble) self->foam_corner[0];
+	b = b / FOAM_CELL - (gdouble) self->foam_corner[1];
+	if (!(a > -FOAM_N && b > -FOAM_N && a < 2.0 * FOAM_N && b < 2.0 * FOAM_N))
+		return;
+	reach = (gint) ceilf (radius / FOAM_CELL);
+	for (j = (gint) b - reach; j <= (gint) b + reach + 1; j++)
+		for (i = (gint) a - reach; i <= (gint) a + reach + 1; i++)
+		{
+			const gfloat r = (gfloat) hypot (i - a, j - b) * FOAM_CELL / radius;
+
+			if (i < 0 || j < 0 || i >= FOAM_N || j >= FOAM_N || r >= 1.0f)
+				continue;
+			self->foam[j * FOAM_N + i] = MAX (self->foam[j * FOAM_N + i], amount * (1.0f - r * r));
+		}
+}
+
+/* Water that runs along something faster than about a metre a second takes air
+ * in (Chanson 1996); three times as fast it is white.  @at is where the body is in
+ * the water at rest, @last where it was: so what drifts along has no such wake. */
+static void
+churn (LrgOcean               *self,
+       const LrgLiquidFloater *floater,
+       const gdouble          *at,
+       const gdouble          *last)
+{
+	const gdouble way[2] = { at[0] - last[0], at[1] - last[1] };
+	const gdouble far = hypot (way[0], way[1]);
+	const gdouble speed = self->step > 0.0 ? far / self->step : 0.0;
+	const gfloat  white = (gfloat) CLAMP ((speed - CHURNS) / (2.0 * CHURNS), 0.0, 1.0);
+	gfloat        length;
+	gfloat        width;
+	gfloat        along;
+
+	/* faster than that nothing floats: it was put there */
+	if (white <= 0.0f || speed > 60.0)
+		return;
+	/* half of the outline along its way and across it */
+	along = (gfloat) fabs ((way[0] * cosf (floater->heading) + way[1] * sinf (floater->heading)) / far);
+	length = along * floater->half[0] + (1.0f - along) * floater->half[1];
+	width = along * floater->half[1] + (1.0f - along) * floater->half[0];
+	/* behind it, where the water closes, and less of it where it parts */
+	stamp_foam (self, at[0] - way[0] / far * length, at[1] - way[1] / far * length, 0.9f * width, white);
+	stamp_foam (self, at[0] + way[0] / far * length, at[1] + way[1] / far * length, 0.6f * width, 0.5f * white);
+}
+
 static gboolean
 lrg_ocean_hold (LrgLiquidField         *field,
                 guint64                 key,
@@ -320,6 +380,12 @@ lrg_ocean_hold (LrgLiquidField         *field,
 		}
 	}
 	(void) _lrg_sea_patch_answer (self->patch, key, &there, out_force, out_torque);
+	{
+		gdouble last[2];
+
+		if (_lrg_sea_patch_where (self->patch, key, last))
+			churn (self, floater, p, last);
+	}
 	lrg_sea_patch_hold (self->patch, key, p[0], p[1], floater->half[0], floater->half[1], floater->heading, floater->next_volume);
 	_lrg_sea_patch_tilt (self->patch, key, there.next_tilt, floater->waterplane);
 	return TRUE;
@@ -487,29 +553,12 @@ lrg_ocean_add_foam (LrgOcean *self,
                     gfloat    amount)
 {
 	gdouble a, b;
-	gint    i, j;
-	gint    reach;
 
 	g_return_if_fail (LRG_IS_OCEAN (self));
 	if (!isfinite (x) || !isfinite (z) || !isfinite (radius) || !(amount > 0.0f))
 		return;
-	amount = MIN (amount, 1.0f);
-	radius = CLAMP (radius, 0.7f * FOAM_CELL, 0.25f * FOAM_N * FOAM_CELL);
 	_lrg_sea_find_rest (self->sea, x - self->shift[0], z - self->shift[1], &a, &b);
-	a = a / FOAM_CELL - (gdouble) self->foam_corner[0];
-	b = b / FOAM_CELL - (gdouble) self->foam_corner[1];
-	if (!(a > -FOAM_N && b > -FOAM_N && a < 2.0 * FOAM_N && b < 2.0 * FOAM_N))
-		return;
-	reach = (gint) ceilf (radius / FOAM_CELL);
-	for (j = (gint) b - reach; j <= (gint) b + reach + 1; j++)
-		for (i = (gint) a - reach; i <= (gint) a + reach + 1; i++)
-		{
-			const gfloat r = (gfloat) hypot (i - a, j - b) * FOAM_CELL / radius;
-
-			if (i < 0 || j < 0 || i >= FOAM_N || j >= FOAM_N || r >= 1.0f)
-				continue;
-			self->foam[j * FOAM_N + i] = MAX (self->foam[j * FOAM_N + i], amount * (1.0f - r * r));
-		}
+	stamp_foam (self, a, b, radius, amount);
 }
 
 const gfloat *
@@ -783,6 +832,7 @@ lrg_ocean_advance (LrgOcean *self,
 	if (!(dt > 0.0) || !isfinite (dt))
 		return;
 	self->time += dt;
+	self->step = dt;
 	self->tide_phase = fmod (self->tide_phase + fmod (dt / self->tide_period, 1.0), 1.0);
 	follow_tide (self);
 	for (k = 0; k < 2; k++)

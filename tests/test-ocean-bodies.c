@@ -72,6 +72,61 @@ add (Stage           *stage,
 	return id;
 }
 
+/* A bluff thing that is towed leaves white water behind it, the more the faster;
+ * one that is slow, or that a current carries, leaves none. */
+static void
+test_white_wake (void)
+{
+	const gfloat speeds[] = { 0.6f, 3.0f, 0.0f };
+	gfloat       behind[3];
+	guint        c;
+
+	for (c = 0; c < 3; c++)
+	{
+		g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (2.0f, 0.4f, 1.5f);
+		Stage                      stage;
+		gfloat                     p[3];
+		gfloat                     most = 0.0f;
+		guint                      id;
+		guint                      i;
+
+		stage_open (&stage, 128);
+		if (c == 2)
+			lrg_ocean_set_current (stage.ocean, 3.0f, 0.0f, 0.0f, 0.0f);
+		id = add (&stage, box, 4800.0f, 0.0f, 0.0f, 0.0f);
+		if (c == 2)
+		{
+			const gfloat along[3] = { 3.0f, 0.0f, 0.0f };
+
+			lrg_dynamics_world_set_linear_velocity (stage.world, id, along, NULL);
+		}
+		for (i = 0; i < 360; i++)
+		{
+			gfloat v[3];
+
+			lrg_dynamics_world_get_position (stage.world, id, p, NULL);
+			lrg_dynamics_world_get_linear_velocity (stage.world, id, v, NULL);
+			if (c < 2)
+			{
+				v[0] = speeds[c];
+				v[2] = 0.0f;
+				lrg_dynamics_world_set_linear_velocity (stage.world, id, v, NULL);
+			}
+			lrg_ocean_move_to (stage.ocean, p[0], p[2]);
+			stage_step (&stage, 1);
+		}
+		for (i = 0; i < 6; i++)
+			most = MAX (most, lrg_ocean_get_foam (stage.ocean, p[0] - 2.5f - 0.5f * i, p[2]));
+		behind[c] = most;
+		g_test_message ("%s: foam %.2f", c == 0 ? "slow" : c == 1 ? "fast" : "adrift", (gdouble) most);
+		g_assert_cmpfloat (lrg_ocean_get_foam (stage.ocean, p[0], p[2] + 12.0f), <, 0.05f);
+		stage_close (&stage);
+	}
+	g_assert_cmpfloat (behind[0], <, 0.05f);
+	g_assert_cmpfloat (behind[1], >, 0.5f);
+	g_assert_cmpfloat (behind[2], <, 0.05f);
+}
+
 /* A ball as heavy as the water moves as the water does: on circles that get
  * smaller with depth. */
 static void
@@ -267,6 +322,7 @@ main (int    argc,
       char **argv)
 {
 	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/ocean/bodies/white-wake", test_white_wake);
 	g_test_add_func ("/ocean/bodies/circles", test_circles);
 	g_test_add_func ("/ocean/bodies/raft", test_raft);
 	g_test_add_func ("/ocean/bodies/rides", test_rides);

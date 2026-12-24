@@ -50,4 +50,9 @@ G_GNUC_INTERNAL void           _lrg_sea_patch_release      (LrgSeaPatch *self,
                                                                                  gpointer user_data),
                                                             gpointer     user_data);
 
+/* Where it was held last, in the water at rest. */
+G_GNUC_INTERNAL gboolean       _lrg_sea_patch_where        (LrgSeaPatch *self,
+                                                            guint64      key,
+                                                            gdouble     *out);
+
 G_END_DECLS
