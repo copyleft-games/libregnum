@@ -73,6 +73,7 @@ struct _LrgAirComponent
 	gboolean              own_sound;       /* made here */
 	gboolean              own_flow;
 	gboolean              offline;
+	guint                 smoke_level;     /* that its smoke was given */
 	gboolean              told;            /* that another one runs */
 
 	gdouble               sum[4];          /* ms since @frames was 0 */
@@ -217,6 +218,7 @@ ensure (LrgAirComponent *self)
 		if (self->own_flow)
 		{
 			self->flow = lrg_air_flow_component_new ();
+			self->smoke_level = s->smoke_level;
 			if (self->with_smoke && s->smoke[0] > 0.0f)
 				g_object_set (self->flow, "smoke-size-x", s->smoke[0], "smoke-size-y", s->smoke[1], "smoke-size-z", s->smoke[2],
 				              "smoke-level", s->smoke_level, "smoke", TRUE, NULL);
@@ -244,9 +246,33 @@ ensure (LrgAirComponent *self)
 	return TRUE;
 }
 
+/* The processor would take 35 ms for each step of the cells that a graphics card
+ * does in two: live it gets cells of twice the size, an eighth as many. */
+static void
+fit_smoke (LrgAirComponent *self)
+{
+	const Settings *s = &settings_of[self->quality];
+	LrgAirSmoke    *smoke = self->own_flow && self->with_smoke && s->smoke[0] > 0.0f ? lrg_air_flow_component_get_smoke (self->flow) : NULL;
+	guint           level = s->smoke_level;
+
+	if (smoke == NULL)
+		return;
+	if (!self->offline && lrg_air_smoke_get_backend (smoke) == LRG_AIR_BACKEND_CPU)
+		level = MIN (level + 1u, 2u);
+	if (level == self->smoke_level)
+		return;
+	self->smoke_level = level;
+	g_object_set (self->flow, "smoke-level", level, NULL);
+	(void) lrg_air_flow_component_get_smoke (self->flow);
+}
+
 gboolean
 lrg_air_component_prepare (LrgAirComponent *self)
 {
+	g_autoptr(GPtrArray) panes = NULL;
+	g_autoptr(GPtrArray) liquids = NULL;
+	guint                i;
+
 	g_return_val_if_fail (LRG_IS_AIR_COMPONENT (self), FALSE);
 
 	if (!ensure (self))
@@ -256,8 +282,15 @@ lrg_air_component_prepare (LrgAirComponent *self)
 	/* its programs and textures, or its threads, take a while the first time */
 	if (self->flow != NULL)
 		(void) lrg_air_flow_component_get_smoke (self->flow);
+	fit_smoke (self);
 	if (self->sound != NULL)
 		lrg_air_sound_component_sync (self->sound);
+	panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
+	for (i = 0; i < panes->len; i++)
+		_lrg_air_pane_component_prepare (g_ptr_array_index (panes, i));
+	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
+	for (i = 0; i < liquids->len; i++)
+		_lrg_liquid_component_prepare (g_ptr_array_index (liquids, i));
 	return TRUE;
 }
 
@@ -326,7 +359,10 @@ lrg_air_component_fixed_update (LrgComponent *component,
 	LrgAirFlow      *flow;
 
 	(void) step;
-	if (!ensure (self) || !self->offline || self->flow == NULL)
+	if (!ensure (self))
+		return;
+	fit_smoke (self);
+	if (!self->offline || self->flow == NULL)
 		return;
 	/* the wind of the last step, before it is used again */
 	flow = lrg_air_flow_component_get_flow (self->flow);

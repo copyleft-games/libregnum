@@ -311,6 +311,109 @@ test_strip (void)
 	run (world, 3);
 }
 
+/* What nobody touched is not described anew in each step: what was touched is,
+ * and a material that got another name without telling, a while later. */
+static void
+test_changes_seen (void)
+{
+	g_autoptr(LrgWorld3D)     world = make_room ();
+	g_autoptr(LrgMaterial)    paint = lrg_material_new ();
+	LrgAirComponent          *air = add_air (world, "Air", small, LRG_AIR_QUALITY_LOW);
+	g_autoptr(LrgAirSnapshot) was = NULL;
+	LrgComponent             *mesh;
+	LrgComponent             *surface;
+	guint                     i;
+
+	add_box (world, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+	{
+		LrgEntity3D *root = lrg_world3d_get_root (world);
+		LrgEntity3D *box = lrg_entity3d_get_child (root, lrg_entity3d_get_n_children (root) - 1u);
+
+		mesh = lrg_entity3d_get_component (box, LRG_TYPE_MESH_RENDERER_COMPONENT);
+		surface = lrg_entity3d_get_component (box, LRG_TYPE_AIR_SURFACE_COMPONENT);
+	}
+	lrg_mesh_renderer_component_set_material (LRG_MESH_RENDERER_COMPONENT (mesh), G_OBJECT (paint));
+	run (world, 5);
+	for (i = 0; i < 4; i++)
+	{
+		g_autoptr(LrgAirSnapshot) now = NULL;
+		guint                     steps;
+
+		was = snapshot_of (air);
+		if (i == 0)
+			g_object_set (mesh, "size-y", 1.5f, NULL);
+		else if (i == 1)
+			g_object_set (surface, "material", "carpet", NULL);
+		else if (i == 2)
+			lrg_air_surface_component_set_solid (LRG_AIR_SURFACE_COMPONENT (surface), FALSE);
+		else
+			lrg_component_set_enabled (surface, FALSE);      /* and solid again */
+		/* rooms settle in the step after */
+		for (steps = 0; steps < 2; steps++)
+			run (world, 1);
+		now = snapshot_of (air);
+		g_assert_cmpuint (lrg_air_snapshot_get_serial (now), >, lrg_air_snapshot_get_serial (was));
+		g_clear_pointer (&was, lrg_air_snapshot_unref);
+	}
+	was = snapshot_of (air);
+	lrg_material_set_name (paint, "Glass");
+	run (world, 35);
+	{
+		g_autoptr(LrgAirSnapshot) now = snapshot_of (air);
+
+		g_assert_cmpuint (lrg_air_snapshot_get_serial (now), >, lrg_air_snapshot_get_serial (was));
+	}
+}
+
+/* On the processor live smoke has cells of twice the size, films do not. */
+static void
+test_processor_smoke (void)
+{
+	g_autoptr(LrgWorld3D) world = make_room ();
+	LrgAirComponent      *air = add_air (world, "Air", small, LRG_AIR_QUALITY_HIGH);
+	guint                 turn;
+
+	for (turn = 0; turn < 2; turn++)
+	{
+		LrgAirSmoke *smoke;
+		gfloat       lo[3];
+		gfloat       hi[3];
+		gfloat       cell = 0.0f;
+
+		lrg_air_component_set_offline (air, turn == 1);
+		if (turn == 0)
+			g_assert_true (lrg_air_component_prepare (air));
+		run (world, 2);
+		smoke = lrg_air_flow_component_get_smoke (lrg_air_component_get_flow_component (air));
+		g_assert_nonnull (smoke);
+		lrg_air_smoke_get_box (smoke, lo, hi, &cell);
+		if (lrg_air_smoke_get_backend (smoke) == LRG_AIR_BACKEND_CPU && turn == 0)
+			g_assert_cmpfloat_with_epsilon (cell, 0.25f, 1e-6f);
+		else
+			g_assert_cmpfloat_with_epsilon (cell, 0.125f, 1e-6f);
+	}
+}
+
+/* What lrg_air_component_prepare() did is not left for the first step. */
+static void
+test_prepared (void)
+{
+	const gfloat                  at[3] = { 2.0f, 1.0f, 2.0f };
+	g_autoptr(LrgWorld3D)         world = make_room ();
+	g_autoptr(LrgEntity3D)        entity = lrg_entity3d_new_with_name ("Water");
+	g_autoptr(LrgLiquidComponent) liquid = g_object_new (LRG_TYPE_LIQUID_COMPONENT, NULL);
+	LrgAirComponent              *air = add_air (world, "Air", small, LRG_AIR_QUALITY_MEDIUM);
+
+	g_object_set (liquid, "size-x", 4.0f, "size-y", 2.0f, "size-z", 4.0f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (liquid));
+	lrg_entity3d_set_position (entity, at);
+	lrg_world3d_add_entity (world, entity);
+	g_assert_null (lrg_liquid_component_get_flow (liquid));
+	g_assert_true (lrg_air_component_prepare (air));
+	g_assert_nonnull (lrg_liquid_component_get_flow (liquid));
+	run (world, 2);
+}
+
 static gchar *
 save_air (LrgAirComponent *air)
 {
@@ -441,6 +544,9 @@ main (int   argc,
 	g_test_add_func ("/air/level/taken-apart", test_taken_apart);
 	g_test_add_func ("/air/level/flashes", test_flashes);
 	g_test_add_func ("/air/level/strip", test_strip);
+	g_test_add_func ("/air/level/changes-seen", test_changes_seen);
+	g_test_add_func ("/air/level/processor-smoke", test_processor_smoke);
+	g_test_add_func ("/air/level/prepared", test_prepared);
 	g_test_add_func ("/air/level/save-from-code", test_save_from_code);
 	g_test_add_func ("/air/level/save-damaged", test_save_damaged);
 	return g_test_run ();

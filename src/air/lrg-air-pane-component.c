@@ -393,6 +393,32 @@ _lrg_air_pane_component_shatter (LrgAirPaneComponent *self,
 	g_object_unref (self);
 }
 
+/* What it holds, and its crack, the slow part. */
+static void
+find_strength (LrgAirPaneComponent *self,
+               const gfloat        *size,
+               guint                thin)
+{
+	const gdouble width = size[(thin + 1u) % 3u];
+	const gdouble height = size[(thin + 2u) % 3u];
+
+	if (self->holds >= 0.0)
+		return;
+	(void) crack_of (self, width * height);
+	self->holds = lrg_air_pane_get_strength (width, height, self->thickness, 1e6 * self->strength);
+}
+
+void
+_lrg_air_pane_component_prepare (LrgAirPaneComponent *self)
+{
+	gfloat m[16];
+	gfloat size[3];
+	guint  thin;
+
+	if (!self->broken && measure (self, m, size, &thin))
+		find_strength (self, size, thin);
+}
+
 static void
 lrg_air_pane_component_fixed_update (LrgComponent *component,
                                      gfloat        step)
@@ -415,11 +441,7 @@ lrg_air_pane_component_fixed_update (LrgComponent *component,
 		return;
 	if (!measure (self, m, size, &thin))
 		return;
-	if (self->holds < 0.0)
-	{
-		(void) crack_of (self, (gdouble) size[(thin + 1u) % 3u] * size[(thin + 2u) % 3u]);
-		self->holds = lrg_air_pane_get_strength (size[(thin + 1u) % 3u], size[(thin + 2u) % 3u], self->thickness, 1e6 * self->strength);
-	}
+	find_strength (self, size, thin);
 	if (!lrg_air_flow_get_pressure_drop (flow, m + 12, m + 4u * thin, 0.5f * size[thin], &drop))
 	{
 		self->load = 0.0;

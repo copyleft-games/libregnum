@@ -932,6 +932,17 @@ _lrg_liquid_component_restore (gpointer     component,
 	self->saved = g_strdup (text);
 }
 
+void
+_lrg_liquid_component_prepare (gpointer component)
+{
+	LrgLiquidComponent *self = LRG_LIQUID_COMPONENT (component);
+	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D         *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	if (entity != NULL && world != NULL && lrg_component_get_enabled (LRG_COMPONENT (self)) && lrg_entity3d_is_active_in_hierarchy (entity))
+		ensure_flow (self, world, entity);
+}
+
 LrgLiquidFlow *
 lrg_liquid_component_get_flow (LrgLiquidComponent *self)
 {

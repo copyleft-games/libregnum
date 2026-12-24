@@ -29,6 +29,8 @@ One component, =air3d= (=LrgAirComponent=), switches the air of a level on: soun
 
 The cells of the table are for boxes of up to some 100 x 32 x 100 m. Finding rooms takes 36 bytes for each cell of twice that size, so larger boxes get larger cells, with a message that says which: 1000 x 32 x 1000 m has 0.75 m, where doors are lost. Put the box round the place that is played in.
 
+Smoke wants a graphics card with compute. Without one it runs on the processor, live in cells of twice the size: 9 ms instead of 74 in the worst step of the showcase.
+
 A level has one =air3d= that runs, the first that is switched on; others wait, with a warning, until it is gone or off.
 
 =sound=, =flow= and =smoke= leave parts out, =cell= sets the cells by hand, =follow-all= (on) has everything soft follow the wind, =microphone= and =responses= are those of [[file:sound.org][air-sound3d]]. A level that has an =air-sound3d= or =air-flow3d= of its own keeps it with its settings; =air3d= only adds what is missing.
