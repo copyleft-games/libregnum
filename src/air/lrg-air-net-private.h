@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "../depth/lrg-hull.h"
 #include "lrg-air-net.h"
 
 G_BEGIN_DECLS
@@ -49,6 +50,13 @@ G_GNUC_INTERNAL void     _lrg_air_net_tell_pane (LrgWorld3D       *world,
                                                  LrgEntity3D      *pane,
                                                  const AirNetPane *how);
 
+/* A hull as it is after something was decided about it. */
+G_GNUC_INTERNAL void     _lrg_air_net_tell_hull (LrgWorld3D         *world,
+                                                 LrgEntity3D        *hull,
+                                                 gdouble             time,
+                                                 GBytes             *state,
+                                                 const LrgHullEvent *event);
+
 /* On a guest: what the host said of @entity for the time before @until, first
  * things first, in the time of this world.  FALSE for nothing (more). */
 G_GNUC_INTERNAL gboolean _lrg_air_net_next_shot (LrgWorld3D       *world,
@@ -63,5 +71,10 @@ G_GNUC_INTERNAL gboolean _lrg_air_net_next_pane (LrgWorld3D       *world,
                                                  LrgEntity3D      *pane,
                                                  gdouble           until,
                                                  AirNetPane       *out);
+G_GNUC_INTERNAL gboolean _lrg_air_net_next_hull (LrgWorld3D       *world,
+                                                 LrgEntity3D      *hull,
+                                                 gdouble           until,
+                                                 GBytes          **out_state,
+                                                 LrgHullEvent     *out);
 
 G_END_DECLS

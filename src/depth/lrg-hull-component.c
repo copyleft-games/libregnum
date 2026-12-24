@@ -1,0 +1,1874 @@
+/* lrg-hull-component.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgHullComponent.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../air/lrg-air-component.h"
+#include "../air/lrg-air-material.h"
+#include "../air/lrg-air-net-private.h"
+#include "../air/lrg-air-sound-bus.h"
+#include "../air/lrg-air-sound-private.h"
+#include "../air/lrg-air-sound-component.h"
+#include "../air/lrg-air-synth-private.h"
+#include "../core/lrg-math3d.h"
+#include "../world3d/lrg-entity3d.h"
+#include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-rigid-body-component.h"
+#include "lrg-hull-component-private.h"
+#include "lrg-hull-sound.h"
+#include "lrg-sea-column-component.h"
+
+#define HULLS_KEY    "lrg-hulls"
+#define AIR_SPEED    343.0
+#define MOST_JOBS    12u           /* sounds that wait to be made */
+#define HISS         0.5           /* s of a piece of the rush of a jet */
+#define MOST_HISSES  4u
+
+/* A sound that a thread makes. */
+typedef struct
+{
+	gint            refs;
+	gint            dropped;
+	LrgHullWall     wall;
+	LrgHullEvent    event;
+	LrgImplosion    hollow;
+	LrgHullJet      jet;
+	gint            what;              /* 0 a wall, 1 a hollow, 2 a jet */
+	gdouble         density;
+	gdouble         sound_speed;
+	gfloat          gains[8];
+	gboolean        filtered;
+	gdouble         loud;
+	gfloat          at[3];             /* where it is heard to come from */
+	gdouble         time;
+	gfloat         *samples;
+	guint           n;
+	GAsyncQueue    *done;
+} SoundJob;
+
+/* A wave on its way through the water. */
+typedef struct
+{
+	gfloat  at[3];
+	gdouble time;
+	gdouble peak;                      /* Pa at 1 m */
+	gdouble impulse;                   /* Pa s at 1 m */
+	gdouble speed;
+	gdouble reached;                   /* m */
+	gfloat  radius;                    /* of the hollow */
+	guint   part;                      /* whose own wall has gone, in this hull */
+} Wave;
+
+struct _LrgHullComponent
+{
+	LrgComponent       parent_instance;
+
+	/* for walls that say nothing themselves */
+	gchar             *material;
+	gfloat             thickness;
+	gfloat             spacing;
+	gfloat             rib_height;
+	gfloat             rib_thickness;
+	gfloat             creep;
+	gfloat             noise;
+	gboolean           fatigue;
+	gfloat             fatigue_rate;
+	guint              seed;
+	gboolean           sound;
+	gboolean           draw;
+	gboolean           background;
+	gfloat             strain_scale;
+
+	LrgHull           *hull;
+	gulong             told;
+	gboolean           stale;
+	GPtrArray         *room_parts;     /* LrgHullRoomComponent by number - 1 */
+	GPtrArray         *walls;          /* LrgHullPartComponent by number - 1 */
+	GArray            *valves;         /* Valves, one a room */
+	LrgLiquidFloating *floats;
+	gdouble            surface;
+	gboolean           warned;
+	GBytes            *saved;
+
+	LrgEntity3D       *look[2];        /* what draws water and jets, no references kept by the level */
+	gdouble            drawn;          /* the levels that are drawn, added up */
+	gboolean           had_jets;
+
+	GAsyncQueue       *made;           /* SoundJob */
+	guint              waiting;
+	gdouble            hissed;
+	GArray            *waves;          /* Wave */
+	gdouble            time;
+	gboolean           decided;        /* something to tell the guests */
+	GArray            *news;           /* LrgHullEvent: the same */
+};
+
+typedef struct
+{
+	guint vent;
+	guint blow[8];                     /* one for each bottle */
+	guint n_blow;
+	guint out;                         /* pumps */
+	guint in;
+	gdouble key[3];                    /* what they were set to */
+} Valves;
+
+G_DEFINE_FINAL_TYPE (LrgHullComponent, lrg_hull_component, LRG_TYPE_COMPONENT)
+
+enum
+{
+	PROP_0,
+	PROP_MATERIAL,
+	PROP_THICKNESS,
+	PROP_SPACING,
+	PROP_RIB_HEIGHT,
+	PROP_RIB_THICKNESS,
+	PROP_CREEP,
+	PROP_NOISE,
+	PROP_FATIGUE,
+	PROP_FATIGUE_RATE,
+	PROP_SEED,
+	PROP_SOUND,
+	PROP_DRAW,
+	PROP_BACKGROUND,
+	PROP_STRAIN_SCALE,
+	PROP_DEPTH,
+	PROP_LOAD,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+static guint       signal_event;
+
+/* ==========================================================================
+ * All hulls of a level
+ * ========================================================================== */
+
+static GPtrArray *
+hulls_of (LrgWorld3D *world)
+{
+	GPtrArray *all = g_object_get_data (G_OBJECT (world), HULLS_KEY);
+
+	if (all == NULL)
+	{
+		all = g_ptr_array_new ();
+		g_object_set_data_full (G_OBJECT (world), HULLS_KEY, all, (GDestroyNotify) g_ptr_array_unref);
+	}
+	return all;
+}
+
+static guint
+own_body (LrgHullComponent *self)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent *body = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT) : NULL;
+
+	return body != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) : G_MAXUINT;
+}
+
+/* An LrgBuoyancyInsideFunc: what is in a ship has the ship's water around it. */
+static gboolean
+is_inside (guint            body,
+           const gfloat    *point,
+           LrgLiquidSample *out,
+           gpointer         data)
+{
+	GPtrArray *all = hulls_of (data);
+	guint      i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgHullComponent *self = g_ptr_array_index (all, i);
+		const HullRoom   *room;
+		LrgSeaState       top;
+		guint             number;
+
+		if (self->hull == NULL || (body != G_MAXUINT && body == own_body (self)))
+			continue;
+		number = lrg_hull_sample (self->hull, point, NULL, NULL);
+		if (number == 0)
+			continue;
+		room = g_ptr_array_index (self->hull->rooms, number - 1u);
+		lrg_sea_column_sample (self->hull->sea, 0.0, &top);
+		memset (out, 0, sizeof *out);
+		out->floor = (gfloat) room->bottom;
+		out->surface = (gfloat) MAX (room->level, room->bottom);
+		out->density = (gfloat) top.density;
+		out->viscosity = 1.4e-3f;
+		if (own_body (self) != G_MAXUINT && lrg_world3d_get_physics (data) != NULL)
+			(void) lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (data), own_body (self), out->velocity, NULL);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static void
+join_sea (LrgHullComponent *self,
+          LrgWorld3D       *world)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (world);
+
+	if (self->floats != NULL && physics != self->floats->physics)
+		g_clear_pointer (&self->floats, _lrg_liquid_floating_leave);
+	if (self->floats == NULL && physics != NULL)
+	{
+		self->floats = _lrg_liquid_floating_join (physics);
+		_lrg_buoyancy_set_inside_func (self->floats->buoyancy, is_inside, world);
+	}
+}
+
+static void
+leave_sea (LrgHullComponent *self,
+           LrgWorld3D       *world)
+{
+	if (world != NULL)
+	{
+		GPtrArray *all = hulls_of (world);
+
+		(void) g_ptr_array_remove (all, self);
+		if (all->len == 0 && self->floats != NULL)
+			_lrg_buoyancy_set_inside_func (self->floats->buoyancy, NULL, NULL);
+	}
+	g_clear_pointer (&self->floats, _lrg_liquid_floating_leave);
+}
+
+/* The height of the sea above it: waves and all where bodies float in it. */
+static gdouble
+find_surface (LrgHullComponent *self,
+              LrgWorld3D       *world,
+              const gfloat     *at)
+{
+	LrgSeaColumnComponent *column = lrg_sea_column_component_find (world);
+	LrgLiquidSample        s;
+
+	if (column != NULL)
+		lrg_hull_set_sea (self->hull, lrg_sea_column_component_get_column (column));
+	if (self->floats != NULL && _lrg_buoyancy_sample_sea (self->floats->buoyancy, at, &s))
+	{
+		if (column == NULL && fabs (s.density - self->hull->density) > 1.0 && s.density > 100.0f)
+		{
+			g_autoptr(LrgSeaColumn) like = NULL;
+
+			/* a lake, or oil: the salt that weighs as much, as far as salt goes */
+			like = lrg_sea_column_new (CLAMP ((s.density - 999.7) / 0.78, 0.0, 42.0), 10.0, 4.0, 500.0, HULL_AIR, self->hull->gravity);
+			lrg_hull_set_sea (self->hull, like);
+		}
+		return s.surface;
+	}
+	if (column != NULL)
+	{
+		gfloat p[3];
+
+		lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (column)), p);
+		return p[1];
+	}
+	/* a lake that does not go on here is no water */
+	return self->floats != NULL && self->floats->basins != NULL && g_hash_table_size (self->floats->basins) > 0 ? -1e6 : 0.0;
+}
+
+/* ==========================================================================
+ * Made from entities
+ * ========================================================================== */
+
+typedef struct
+{
+	GPtrArray *rooms;
+	GPtrArray *walls;
+} Found;
+
+static void
+look_below (LrgEntity3D *entity,
+            Found       *found)
+{
+	GPtrArray *children = lrg_entity3d_get_children (entity);
+	guint      i;
+
+	for (i = 0; children != NULL && i < children->len; i++)
+	{
+		LrgEntity3D  *child = g_ptr_array_index (children, i);
+		LrgComponent *c;
+
+		/* a hull in a hull is one of its own */
+		if (lrg_entity3d_get_component (child, LRG_TYPE_HULL_COMPONENT) != NULL)
+			continue;
+		c = lrg_entity3d_get_component (child, LRG_TYPE_HULL_ROOM_COMPONENT);
+		if (c != NULL && lrg_component_get_enabled (c) && lrg_entity3d_get_active (child))
+			g_ptr_array_add (found->rooms, c);
+		c = lrg_entity3d_get_component (child, LRG_TYPE_HULL_PART_COMPONENT);
+		if (c != NULL && lrg_component_get_enabled (c) && lrg_entity3d_get_active (child))
+			g_ptr_array_add (found->walls, c);
+		look_below (child, found);
+	}
+}
+
+static const gchar *
+name_of (gpointer component)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (component);
+
+	return entity != NULL ? lrg_entity3d_get_name (entity) : NULL;
+}
+
+/* The room beside a wall, a little way from it, further and further. */
+static guint
+room_beside (LrgHull      *hull,
+             const gfloat *m,
+             gfloat        sign,
+             gfloat        thick)
+{
+	guint i;
+
+	for (i = 1; i <= 6; i++)
+	{
+		const gfloat way = sign * (0.5f * thick + 0.05f * (gfloat) i);
+		const gfloat p[3] = { m[12] + way * m[8], m[13] + way * m[9], m[14] + way * m[10] };
+		const guint  room = lrg_hull_sample (hull, p, NULL, NULL);
+
+		if (room != 0)
+			return room;
+	}
+	return LRG_HULL_SEA;
+}
+
+static guint
+room_called (LrgHull     *hull,
+             const gchar *name)
+{
+	const guint room = lrg_hull_find_room (hull, name);
+
+	if (room == 0 && g_ascii_strcasecmp (name, "sea") != 0)
+		g_warning ("hull3d: there is no room \"%s\"; it is the sea", name);
+	return room;
+}
+
+static void on_event (LrgHull          *hull,
+                      LrgHullEvent     *event,
+                      LrgHullComponent *self);
+
+static void
+steer (LrgHullComponent *self,
+       guint             number,
+       gdouble           flood,
+       gdouble           blow,
+       gdouble           pump)
+{
+	Valves *v;
+	guint   i;
+
+	if (self->hull == NULL || number == 0 || number > self->valves->len)
+		return;
+	v = &g_array_index (self->valves, Valves, number - 1u);
+	lrg_hull_set_opening (self->hull, v->vent, flood);
+	for (i = 0; i < v->n_blow; i++)
+		lrg_hull_set_opening (self->hull, v->blow[i], blow);
+	lrg_hull_set_pump (self->hull, v->out, MAX (pump, 0.0));
+	lrg_hull_set_pump (self->hull, v->in, MAX (-pump, 0.0));
+}
+
+void
+_lrg_hull_component_steer_room (LrgHullComponent   *self,
+                                guint               number,
+                                const HullRoomPlan *plan)
+{
+	steer (self, number, plan->flood, plan->blow, plan->pump);
+	self->decided = TRUE;
+}
+
+gboolean
+_lrg_hull_component_get_room_kind (LrgHullComponent *self,
+                                   guint             number,
+                                   LrgHullRoomKind  *out)
+{
+	if (number == 0 || number > self->room_parts->len)
+		return FALSE;
+	g_object_get (g_ptr_array_index (self->room_parts, number - 1u), "kind", out, NULL);
+	return TRUE;
+}
+
+gdouble
+_lrg_hull_component_get_pump_rate (LrgHullComponent *self)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	for (i = 0; i < self->valves->len && self->hull != NULL; i++)
+	{
+		const guint     out = g_array_index (self->valves, Valves, i).out;
+		LrgHullRoomKind kind;
+
+		if (out > 0 && _lrg_hull_component_get_room_kind (self, i + 1u, &kind) && kind == LRG_HULL_ROOM_TANK)
+			sum += ((HullPump *) g_ptr_array_index (self->hull->pumps, out - 1u))->most;
+	}
+	return sum;
+}
+
+/* The highest and lowest place of a room, in the hull. */
+static void
+ends_of (const HullRoomPlan *plan,
+         const gfloat       *m,
+         gfloat             *out_low,
+         gfloat             *out_high)
+{
+	gfloat lo[3];
+	gfloat hi[3];
+
+	lrg_physics_shape_get_world_bounds (plan->shape, m, lo, hi);
+	memcpy (out_low, m + 12, 3 * sizeof (gfloat));
+	memcpy (out_high, m + 12, 3 * sizeof (gfloat));
+	out_low[1] = lo[1] + 0.01f * (hi[1] - lo[1]);
+	out_high[1] = hi[1] - 0.01f * (hi[1] - lo[1]);
+}
+
+/* What was in the rooms and walls of the same name before. */
+static void
+inherit (LrgHull *from,
+         LrgHull *to)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; i < to->rooms->len; i++)
+	{
+		HullRoom       *now = g_ptr_array_index (to->rooms, i);
+		const guint     was = lrg_hull_find_room (from, now->name);
+		const HullRoom *old = was > 0 ? g_ptr_array_index (from->rooms, was - 1u) : NULL;
+
+		if (old == NULL || (old->shape == NULL) != (now->shape == NULL))
+			continue;
+		now->water = old->water / old->volume * now->volume;
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+			now->mass[k] = old->mass[k] / old->volume * now->volume;
+		now->energy = old->energy / old->volume * now->volume;
+		_lrg_hull_room_settle (to, now, TRUE);
+	}
+	for (i = 0; i < to->parts->len; i++)
+	{
+		HullPart       *now = g_ptr_array_index (to->parts, i);
+		const guint     was = lrg_hull_find_part (from, now->name);
+		const HullPart *old = was > 0 ? g_ptr_array_index (from->parts, was - 1u) : NULL;
+
+		if (old == NULL || old->wall.shape != now->wall.shape)
+			continue;
+		now->health = old->health;
+		now->dent = old->dent;
+		now->broken = old->broken;
+		now->heard = old->heard;
+		now->patch = old->patch;
+		now->tired = old->tired;
+		now->n_holes = old->n_holes;
+		memcpy (now->holes, old->holes, sizeof now->holes);
+		for (k = 0; k < HULL_SEAMS; k++)
+			now->seams[k].gap = old->seams[k].gap;
+	}
+}
+
+static void
+let_go (LrgHullComponent *self)
+{
+	guint i;
+
+	for (i = 0; i < self->room_parts->len; i++)
+		_lrg_hull_room_component_join (g_ptr_array_index (self->room_parts, i), NULL, 0);
+	for (i = 0; i < self->walls->len; i++)
+		_lrg_hull_part_component_join (g_ptr_array_index (self->walls, i), NULL, 0);
+	g_ptr_array_set_size (self->room_parts, 0);
+	g_ptr_array_set_size (self->walls, 0);
+	g_array_set_size (self->valves, 0);
+}
+
+static void
+build (LrgHullComponent *self)
+{
+	LrgEntity3D      *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D       *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	g_autoptr(LrgHull) old = NULL;
+	Found             found;
+	gfloat            home[16];
+	guint             bottles[8];
+	guint             n_bottles = 0;
+	guint             i;
+	guint             k;
+
+	if (entity == NULL || world == NULL)
+		return;
+	self->stale = FALSE;
+	let_go (self);
+	old = g_steal_pointer (&self->hull);
+	if (old != NULL)
+		g_clear_signal_handler (&self->told, old);
+	self->hull = lrg_hull_new ();
+	g_object_set (self->hull, "creep", (gdouble) self->creep, "noise", (gdouble) self->noise, "fatigue", self->fatigue,
+	              "fatigue-rate", (gdouble) self->fatigue_rate, "seed", self->seed, NULL);
+	if (old != NULL)
+		lrg_hull_set_sea (self->hull, lrg_hull_get_sea (old));
+	lrg_math3d_identity (home);
+	lrg_hull_set_pose (self->hull, NULL, self->surface);
+
+	found.rooms = g_ptr_array_new ();
+	found.walls = g_ptr_array_new ();
+	look_below (entity, &found);
+	for (i = 0; i < found.rooms->len; i++)
+	{
+		LrgHullRoomComponent *room = g_ptr_array_index (found.rooms, i);
+		HullRoomPlan          plan;
+		LrgAirSample          air;
+		gfloat                m[16];
+		guint                 number = 0;
+
+		if (!_lrg_hull_room_component_plan (room, &plan))
+			continue;
+		if (_lrg_hull_entity_place (lrg_component_get_entity (LRG_COMPONENT (room)), entity, m))
+		{
+			lrg_air_sample_init_standard (&air, plan.pressure, plan.temperature, plan.kind == LRG_HULL_ROOM_BOTTLE ? 0.0 : 0.5);
+			if (plan.shape == NULL)
+				number = lrg_hull_add_bottle (self->hull, name_of (room), m + 12, plan.volume, &air);
+			else
+				number = lrg_hull_add_room (self->hull, name_of (room), plan.shape, m, &air, plan.water);
+		}
+		if (number == 0)
+			g_warning ("hull3d: \"%s\" is no room", name_of (room));
+		else
+		{
+			const Valves none = { 0, { 0 }, 0, 0, 0, { 0.0, 0.0, 0.0 } };
+
+			g_ptr_array_add (self->room_parts, g_object_ref (room));
+			g_array_append_val (self->valves, none);
+			_lrg_hull_room_component_join (room, self, number);
+			if (plan.shape == NULL && n_bottles < G_N_ELEMENTS (bottles))
+				bottles[n_bottles++] = number;
+		}
+		g_clear_object (&plan.shape);
+	}
+	/* plumbing, once all bottles are there */
+	for (i = 0; i < self->room_parts->len; i++)
+	{
+		LrgHullRoomComponent *room = g_ptr_array_index (self->room_parts, i);
+		Valves               *v = &g_array_index (self->valves, Valves, i);
+		HullRoomPlan          plan;
+		gfloat                m[16];
+		gfloat                low[3];
+		gfloat                high[3];
+
+		if (!_lrg_hull_room_component_plan (room, &plan) || plan.shape == NULL
+		    || !_lrg_hull_entity_place (lrg_component_get_entity (LRG_COMPONENT (room)), entity, m))
+		{
+			g_clear_object (&plan.shape);
+			continue;
+		}
+		ends_of (&plan, m, low, high);
+		if (plan.port > 0.0)
+			lrg_hull_set_opening (self->hull, lrg_hull_add_opening (self->hull, "port", i + 1u, LRG_HULL_SEA, low, plan.port, 0.0), 1.0);
+		if (plan.kind == LRG_HULL_ROOM_TANK && plan.vent > 0.0)
+			v->vent = lrg_hull_add_opening (self->hull, "vent", i + 1u, LRG_HULL_SEA, high, plan.vent, 0.0);
+		for (k = 0; k < n_bottles && plan.kind == LRG_HULL_ROOM_TANK && plan.valve > 0.0; k++)
+			v->blow[v->n_blow++] = lrg_hull_add_opening (self->hull, "blow", bottles[k], i + 1u, high, plan.valve, 0.0);
+		if (plan.pump_rate > 0.0)
+		{
+			v->out = lrg_hull_add_pump (self->hull, "out", i + 1u, LRG_HULL_SEA, low, plan.pump_rate, plan.pump_pressure, FALSE);
+			v->in = lrg_hull_add_pump (self->hull, "in", LRG_HULL_SEA, i + 1u, low, plan.pump_rate, plan.pump_pressure, FALSE);
+		}
+		steer (self, i + 1u, plan.flood, plan.blow, plan.pump);
+		g_clear_object (&plan.shape);
+	}
+	for (i = 0; i < found.walls->len; i++)
+	{
+		LrgHullPartComponent *part = g_ptr_array_index (found.walls, i);
+		HullPartPlan          plan;
+		gfloat                m[16];
+		guint                 from;
+		guint                 to;
+		guint                 number;
+
+		if (!_lrg_hull_part_component_plan (part, &plan) || !_lrg_hull_part_component_place (part, entity, m))
+			continue;
+		if (!plan.own_material && !lrg_hull_material_init_preset (&plan.wall.material, self->material))
+			g_warning ("hull3d: there is no material \"%s\"; it is mild steel now", self->material);
+		if (!plan.own_thickness)
+			plan.wall.thickness = self->thickness;
+		if (!plan.own_ribs)
+		{
+			plan.wall.spacing = self->spacing;
+			plan.wall.rib_height = self->rib_height;
+			plan.wall.rib_thickness = self->rib_thickness;
+		}
+		if (plan.wall.shape == LRG_HULL_PLATE || plan.wall.shape == LRG_HULL_DISC)
+		{
+			from = room_beside (self->hull, m, -1.0f, (gfloat) plan.wall.thickness);
+			to = room_beside (self->hull, m, 1.0f, (gfloat) plan.wall.thickness);
+		}
+		else
+		{
+			from = LRG_HULL_SEA;
+			to = lrg_hull_sample (self->hull, m + 12, NULL, NULL);
+		}
+		if (plan.from != NULL)
+			from = room_called (self->hull, plan.from);
+		if (plan.to != NULL)
+			to = room_called (self->hull, plan.to);
+		if (from == to)
+		{
+			g_warning ("hull3d: \"%s\" has the same on both sides; it bears nothing", name_of (part));
+			continue;
+		}
+		number = lrg_hull_add_part (self->hull, name_of (part), &plan.wall, m, from, to, plan.holds);
+		if (number == 0)
+		{
+			g_warning ("hull3d: \"%s\" is no wall", name_of (part));
+			continue;
+		}
+		lrg_hull_set_door (self->hull, number, plan.open);
+		if (plan.broken)
+			lrg_hull_damage (self->hull, number, 1.0);
+		g_ptr_array_add (self->walls, g_object_ref (part));
+		_lrg_hull_part_component_join (part, self, number);
+	}
+	g_ptr_array_unref (found.rooms);
+	g_ptr_array_unref (found.walls);
+	if (old != NULL)
+		inherit (old, self->hull);
+	self->told = g_signal_connect (self->hull, "event", G_CALLBACK (on_event), self);
+	_lrg_hull_set_told (self->hull, _lrg_air_net_is_guest (world));
+	if (self->saved != NULL)
+	{
+		if (!_lrg_hull_load (self->hull, self->saved))
+			g_warning ("hull3d: what was saved is of another hull");
+		g_clear_pointer (&self->saved, g_bytes_unref);
+	}
+	if (self->room_parts->len == 0 && !self->warned)
+	{
+		self->warned = TRUE;
+		g_warning ("hull3d: \"%s\" has no hull-room3d below it", lrg_entity3d_get_name (entity) != NULL ? lrg_entity3d_get_name (entity) : "");
+	}
+}
+
+/* ==========================================================================
+ * Sound
+ * ========================================================================== */
+
+static void
+job_free (SoundJob *job)
+{
+	if (!g_atomic_int_dec_and_test (&job->refs))
+		return;
+	g_free (job->samples);
+	if (job->done != NULL)
+		g_async_queue_unref (job->done);
+	g_free (job);
+}
+
+/* Passes samples through octave gains; it gets as much longer as the filter is. */
+static gfloat *
+filter (const gfloat *in,
+        guint         n,
+        const gfloat *gains,
+        guint        *out_n)
+{
+	gdouble mag[LRG_SYNTH_FIR / 2 + 1];
+	gdouble fir[LRG_SYNTH_FIR];
+	gfloat  taps[LRG_SYNTH_FIR];
+	gfloat *out = g_new0 (gfloat, n + LRG_SYNTH_FIR);
+	guint   i;
+	guint   k;
+
+	for (i = 0; i <= LRG_SYNTH_FIR / 2; i++)
+	{
+		const gdouble f = MAX ((gdouble) i / LRG_SYNTH_FIR * LRG_SYNTH_RATE, 20.0);
+		const gdouble band = CLAMP (log2 (f / 62.5), 0.0, 7.0);
+		const guint   low = MIN ((guint) band, 6u);
+
+		mag[i] = exp ((1.0 - (band - low)) * log (MAX (gains[low], 1e-6f)) + (band - low) * log (MAX (gains[low + 1u], 1e-6f)));
+	}
+	lrg_synth_minimum_phase (mag, 0.0, fir);
+	for (i = 0; i < LRG_SYNTH_FIR; i++)
+		taps[i] = (gfloat) fir[i];
+	for (i = 0; i < n; i++)
+	{
+		const gfloat x = in[i];
+
+		if (x == 0.0f)
+			continue;
+		for (k = 0; k < LRG_SYNTH_FIR; k++)
+			out[i + k] += x * taps[k];
+	}
+	*out_n = n + LRG_SYNTH_FIR;
+	return out;
+}
+
+static void
+make_sound (gpointer data,
+            gpointer unused)
+{
+	SoundJob *job = data;
+	guint     i;
+
+	if (!g_atomic_int_get (&job->dropped))
+	{
+		if (job->what == 0)
+			job->samples = lrg_hull_wall_make_sound (&job->wall, job->event.kind, job->event.energy, job->event.load, job->density,
+			                                         job->sound_speed, job->event.seed, &job->n);
+		else if (job->what == 1)
+			job->samples = lrg_implosion_synthesize (&job->hollow, LRG_AIR_PULSE_RATE, &job->n);
+		else
+		{
+			job->samples = lrg_hull_jet_make_noise (&job->jet, 1.5 * HISS, job->event.seed, &job->n);
+			/* pieces that fade into each other */
+			for (i = 0; i < job->n; i++)
+			{
+				const gdouble t = (gdouble) i / LRG_AIR_PULSE_RATE / (0.5 * HISS);
+
+				job->samples[i] *= (gfloat) sqrt (CLAMP (MIN (t, 3.0 - t), 0.0, 1.0));
+			}
+		}
+		if (job->samples != NULL && job->filtered)
+		{
+			gfloat *through = filter (job->samples, job->n, job->gains, &job->n);
+
+			g_free (job->samples);
+			job->samples = through;
+		}
+		for (i = 0; i < job->n && job->loud != 1.0; i++)
+			job->samples[i] = (gfloat) (job->samples[i] * job->loud);
+	}
+	g_async_queue_push (job->done, job);
+}
+
+static void
+emit_job (LrgHullComponent *self,
+          SoundJob         *job)
+{
+	LrgWorld3D *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	if (job->samples != NULL && job->n > 0 && world != NULL)
+	{
+		g_autoptr(LrgAirPulse) pulse = lrg_air_pulse_new (job->what == 1 ? LRG_AIR_PULSE_BLAST : LRG_AIR_PULSE_OTHER, job->samples, job->n,
+		                                                  job->at, MAX (job->time, lrg_world3d_get_fixed_time (world)));
+
+		lrg_air_sound_bus_emit (lrg_air_sound_bus_get (world), pulse);
+	}
+	job_free (job);
+}
+
+static void
+take_sounds (LrgHullComponent *self)
+{
+	SoundJob *job;
+
+	while ((job = g_async_queue_try_pop (self->made)) != NULL)
+	{
+		self->waiting--;
+		emit_job (self, job);
+	}
+}
+
+static gboolean
+find_ears (LrgWorld3D *world,
+           gfloat     *out)
+{
+	LrgAirSoundComponent *sound = lrg_air_sound_component_find (world);
+	LrgEntity3D          *entity;
+
+	if (sound != NULL && _lrg_air_sound_component_get_head (sound, out))
+		return TRUE;
+	if (lrg_air_sound_bus_get_listener (lrg_air_sound_bus_get (world), out))
+		return TRUE;
+	entity = lrg_world3d_get_audio_listener (world);
+	if (entity == NULL)
+		return FALSE;
+	lrg_entity3d_get_world_position (entity, out);
+	return TRUE;
+}
+
+/* Whether a point is in water, and in which room of the hull. */
+static gboolean
+is_wet (LrgHullComponent *self,
+        const gfloat     *point,
+        guint            *out_room)
+{
+	gboolean under;
+
+	*out_room = lrg_hull_sample (self->hull, point, NULL, &under);
+	return under;
+}
+
+/* The skin between a room and the sea that lets most through. */
+static const HullPart *
+skin_of (LrgHull *hull,
+         guint    room)
+{
+	const HullPart *best = NULL;
+	guint           i;
+
+	for (i = 0; i < hull->parts->len; i++)
+	{
+		const HullPart *p = g_ptr_array_index (hull->parts, i);
+
+		if ((p->from == LRG_HULL_SEA && p->to == room) || (p->to == LRG_HULL_SEA && p->from == room))
+			if (best == NULL || p->wall.thickness * p->wall.material.density < best->wall.thickness * best->wall.material.density)
+				best = p;
+	}
+	return best;
+}
+
+/* What walls do to a sound from one room to another, 0 for outside. */
+static gboolean
+get_between (LrgHullComponent *self,
+             const guint      *room,
+             const gboolean   *wet,
+             gfloat           *out_gains)
+{
+	const gdouble z[2][2] = { { 1.204, 343.0 }, { 1027.0, 1490.0 } };      /* air, water */
+	guint         i;
+	guint         k;
+
+	for (k = 0; k < 8; k++)
+		out_gains[k] = 1.0f;
+	if (room[0] == room[1])
+		return FALSE;
+	for (i = 0; i < 2; i++)
+	{
+		/* into it, or out of it: through one skin; from room to room through the
+		 * bulkhead, or as through one */
+		const guint     in = room[i];
+		const HullPart *wall = NULL;
+		const gdouble   density[2] = { z[wet[0] ? 1 : 0][0], z[wet[1] ? 1 : 0][0] };
+		const gdouble   speed[2] = { z[wet[0] ? 1 : 0][1], z[wet[1] ? 1 : 0][1] };
+
+		if (in == 0)
+			continue;
+		if (room[0] != 0 && room[1] != 0)
+		{
+			guint j;
+
+			for (j = 0; j < self->hull->parts->len && wall == NULL; j++)
+			{
+				const HullPart *p = g_ptr_array_index (self->hull->parts, j);
+
+				if ((p->from == room[0] && p->to == room[1]) || (p->from == room[1] && p->to == room[0]))
+					wall = p;
+			}
+			/* an open or a torn one lets it through as it is */
+			if (wall != NULL && (wall->broken || wall->open > 0.2))
+				return TRUE;
+			if (i == 1)
+				break;
+		}
+		if (wall == NULL)
+			wall = skin_of (self->hull, in);
+		if (wall == NULL || wall->broken)
+			continue;
+		for (k = 0; k < 8; k++)
+			out_gains[k] *= (gfloat) lrg_hull_wall_get_transmission (&wall->wall, 62.5 * (1u << k), density, speed);
+	}
+	return TRUE;
+}
+
+gboolean
+lrg_hull_component_get_passage (LrgHullComponent *self,
+                                const gfloat     *from,
+                                const gfloat     *to,
+                                gfloat           *out_gains)
+{
+	gboolean wet[2];
+	guint    room[2];
+	guint    k;
+
+	g_return_val_if_fail (LRG_IS_HULL_COMPONENT (self) && from != NULL && to != NULL && out_gains != NULL, FALSE);
+	if (self->hull == NULL)
+	{
+		for (k = 0; k < 8; k++)
+			out_gains[k] = 1.0f;
+		return FALSE;
+	}
+	wet[0] = is_wet (self, from, &room[0]);
+	wet[1] = is_wet (self, to, &room[1]);
+	return get_between (self, room, wet, out_gains);
+}
+
+/* From the sea to somebody in the hull. */
+static gboolean
+get_from_sea (LrgHullComponent *self,
+              const gfloat     *ears,
+              gfloat           *out_gains)
+{
+	gboolean wet[2] = { TRUE, FALSE };
+	guint    room[2] = { 0, 0 };
+
+	wet[1] = is_wet (self, ears, &room[1]);
+	return get_between (self, room, wet, out_gains);
+}
+
+/* Puts a sound that comes through water where it is heard at the right time and as
+ * loud: sound goes four times as fast there, and whoever plays it reckons with
+ * air. */
+static void
+through_water (SoundJob     *job,
+               const gfloat *ears)
+{
+	const gfloat near = (gfloat) (AIR_SPEED / 1490.0);
+	guint        k;
+
+	for (k = 0; k < 3; k++)
+		job->at[k] = ears[k] + near * (job->at[k] - ears[k]);
+	job->loud *= near;
+}
+
+static void
+start_job (LrgHullComponent *self,
+           SoundJob         *job)
+{
+	static GMutex       lock;
+	static GThreadPool *pool = NULL;
+
+	job->refs = 1;
+	job->done = g_async_queue_ref (self->made);
+	if (self->waiting >= MOST_JOBS)
+	{
+		job_free (job);
+		return;
+	}
+	if (!self->background)
+	{
+		make_sound (job, NULL);
+		self->waiting++;
+		take_sounds (self);
+		return;
+	}
+	g_mutex_lock (&lock);
+	if (pool == NULL)
+		pool = g_thread_pool_new (make_sound, NULL, 2, FALSE, NULL);
+	g_mutex_unlock (&lock);
+	self->waiting++;
+	(void) g_thread_pool_push (pool, job, NULL);
+}
+
+/* What a listener gets of a sound at @at, which is already in job->at. */
+static void
+hear (LrgHullComponent *self,
+      SoundJob         *job,
+      const gfloat     *ears)
+{
+	guint          room;
+	const gboolean wet = is_wet (self, ears, &room);
+
+	if (wet)
+	{
+		/* the ears of a diver are filtered by who plays it, for sound that has come
+		 * down from the air: twice */
+		job->density = 1027.0;
+		job->sound_speed = 1490.0;
+		job->loud *= 0.5;
+		through_water (job, ears);
+	}
+	else
+	{
+		job->density = 1.204;
+		job->sound_speed = AIR_SPEED;
+	}
+}
+
+static void
+sound_of (LrgHullComponent   *self,
+          LrgWorld3D         *world,
+          const LrgHullEvent *event)
+{
+	const HullPart *part = event->part > 0 && event->part <= self->hull->parts->len
+	                       ? g_ptr_array_index (self->hull->parts, event->part - 1u) : NULL;
+	SoundJob       *job;
+	gfloat          ears[3];
+
+	if (!self->sound || part == NULL || event->kind == LRG_HULL_EVENT_LEAK || event->kind == LRG_HULL_EVENT_FLOODED || !find_ears (world, ears))
+		return;
+	job = g_new0 (SoundJob, 1);
+	job->wall = part->wall;
+	job->event = *event;
+	/* a wall that tears rings with a little of what was in it */
+	if (event->kind >= LRG_HULL_EVENT_BURST)
+		job->event.energy = 0.01 * event->energy;
+	job->loud = 1.0;
+	job->time = lrg_world3d_get_fixed_time (world);
+	_lrg_hull_to_world (self->hull, event->position, job->at);
+	hear (self, job, ears);
+	/* in another room it comes through steel and bulkheads */
+	{
+		guint room;
+		(void) is_wet (self, ears, &room);
+		if (room != event->room && room != 0)
+			job->loud *= 0.3;
+		/* in the open above the surface nothing is left of it */
+		if (room == 0 && ears[1] > self->surface)
+			job->loud *= 5e-4;
+	}
+	start_job (self, job);
+}
+
+/* The rush of the largest jets, piece by piece. */
+static void
+hiss (LrgHullComponent *self,
+      LrgWorld3D       *world)
+{
+	g_autoptr(GArray) jets = NULL;
+	gfloat            ears[3];
+	guint             round;
+	guint             room;
+
+	if (!self->sound || self->time < self->hissed || !find_ears (world, ears))
+		return;
+	self->hissed = self->time + HISS;
+	jets = lrg_hull_get_jets (self->hull);
+	(void) is_wet (self, ears, &room);
+	for (round = 0; round < MOST_HISSES; round++)
+	{
+		LrgHullJet *best = NULL;
+		SoundJob   *job;
+		guint       i;
+
+		for (i = 0; i < jets->len; i++)
+		{
+			LrgHullJet *jet = &g_array_index (jets, LrgHullJet, i);
+
+			if (jet->room > 0 && !jet->under && jet->force > 0.0f && (best == NULL || jet->force * jet->speed > best->force * best->speed))
+				best = jet;
+		}
+		/* a tenth of a watt is no more than a tap */
+		if (best == NULL || best->force * best->speed < 0.1f)
+			break;
+		job = g_new0 (SoundJob, 1);
+		job->what = 2;
+		job->jet = *best;
+		job->loud = room == best->room ? 1.0 : 0.05;
+		job->time = lrg_world3d_get_fixed_time (world);
+		job->event.seed = (guint64) (self->time * 1000.0) * 31u + round;
+		memcpy (job->at, best->position, sizeof job->at);
+		hear (self, job, ears);
+		start_job (self, job);
+		best->force = 0.0f;
+	}
+}
+
+/* ==========================================================================
+ * Waves through the water
+ * ========================================================================== */
+
+void
+_lrg_hull_component_blow (LrgHullComponent   *self,
+                          const LrgHullEvent *event)
+{
+	LrgWorld3D       *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgSeaState       sea;
+	Wave              wave;
+	LrgImplosion      hollow;
+	g_autofree gfloat *samples = NULL;
+	SoundJob         *job;
+	gfloat            ears[3];
+	gfloat            at[3];
+	guint             n;
+	guint             i;
+
+	_lrg_hull_to_world (self->hull, event->position, at);
+	lrg_sea_column_sample (self->hull->sea, MAX (self->surface - at[1], 0.0), &sea);
+	lrg_implosion_init (&hollow, event->volume, sea.pressure, event->gas);
+	hollow.density = sea.density;
+	hollow.sound_speed = sea.sound_speed;
+	/* 4 kHz are enough for how hard it pushes */
+	samples = lrg_implosion_synthesize (&hollow, 4000, &n);
+	if (samples == NULL)
+		return;
+	memset (&wave, 0, sizeof wave);
+	memcpy (wave.at, at, sizeof at);
+	wave.time = self->time + hollow.collapse_time;
+	wave.peak = hollow.peak;
+	for (i = 0; i < n; i++)
+		wave.impulse += MAX (samples[i], 0.0f) / 4000.0;
+	wave.speed = sea.sound_speed;
+	wave.radius = (gfloat) hollow.radius;
+	wave.part = event->part;
+	if (self->waves->len < 32u)
+		g_array_append_val (self->waves, wave);
+
+	if (!self->sound || !find_ears (world, ears))
+		return;
+	job = g_new0 (SoundJob, 1);
+	job->what = 1;
+	job->hollow = hollow;
+	job->loud = 1.0;
+	job->time = lrg_world3d_get_fixed_time (world);
+	job->event = *event;
+	memcpy (job->at, at, sizeof at);
+	{
+		guint          room;
+		const gboolean wet = is_wet (self, ears, &room);
+		GPtrArray     *all = hulls_of (world);
+
+		if (room != 0)
+			job->filtered = get_from_sea (self, ears, job->gains);
+		else if (!wet)
+			job->loud *= 5e-4;
+		/* somebody in another ship hears it through that one's skin */
+		for (i = 0; i < all->len && room == 0; i++)
+		{
+			LrgHullComponent *other = g_ptr_array_index (all, i);
+
+			if (other != self && other->hull != NULL && lrg_hull_sample (other->hull, ears, NULL, NULL) != 0)
+			{
+				job->filtered = get_from_sea (other, ears, job->gains);
+				job->loud = 1.0;
+				break;
+			}
+		}
+		if (wet)
+			job->loud *= 0.5;
+		/* it starts where the water is: for one in the ship that folds, at once */
+		through_water (job, ears);
+	}
+	start_job (self, job);
+}
+
+/* The front goes on and meets walls and bodies. */
+static void
+spread (LrgHullComponent *self,
+        LrgWorld3D       *world)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (world);
+	GPtrArray        *all = hulls_of (world);
+	guint             w;
+
+	for (w = self->waves->len; w > 0; w--)
+	{
+		Wave         *wave = &g_array_index (self->waves, Wave, w - 1u);
+		const gdouble from = wave->reached;
+		const gdouble to = (self->time - wave->time) * wave->speed;
+		guint         h;
+		guint         i;
+		guint         k;
+
+		if (to <= from)
+			continue;
+		wave->reached = to;
+		for (h = 0; h < all->len; h++)
+		{
+			LrgHullComponent *other = g_ptr_array_index (all, h);
+
+			if (other->hull == NULL)
+				continue;
+			for (i = 0; i < other->hull->parts->len; i++)
+			{
+				const HullPart *p = g_ptr_array_index (other->hull->parts, i);
+				gfloat          at[3];
+				gdouble         r = 0.0;
+				gdouble         wet;
+
+				if (p->broken || (other == self && i + 1u == wave->part))
+					continue;
+				_lrg_hull_to_world (other->hull, p->matrix + 12, at);
+				for (k = 0; k < 3; k++)
+					r += (at[k] - wave->at[k]) * (at[k] - wave->at[k]);
+				r = MAX (sqrt (r), wave->radius);
+				if (r < from || r >= to)
+					continue;
+				/* only what stands in water */
+				(void) _lrg_hull_side_pressure (other->hull, (gint) p->from - 1, at[1], 0.1, &wet);
+				if (wet < 0.5)
+					(void) _lrg_hull_side_pressure (other->hull, (gint) p->to - 1, at[1], 0.1, &wet);
+				if (wet > 0.5)
+					lrg_hull_hit (other->hull, i + 1u, wave->peak / r, wave->impulse / r);
+			}
+		}
+		if (physics != NULL)
+		{
+			g_autoptr(GArray) ids = lrg_dynamics_world_get_body_ids (physics);
+
+			for (i = 0; i < ids->len; i++)
+			{
+				const guint         id = g_array_index (ids, guint, i);
+				LrgDynamicsBodyKind kind;
+				LrgLiquidSample     water;
+				gfloat              lo[3];
+				gfloat              hi[3];
+				gfloat              push[3];
+				gdouble             r = 0.0;
+				gdouble             across;
+
+				if (!lrg_dynamics_world_get_body_kind (physics, id, &kind, NULL) || kind != LRG_DYNAMICS_BODY_DYNAMIC || id == own_body (self)
+				    || !lrg_dynamics_world_get_body_aabb (physics, id, lo, hi, NULL))
+					continue;
+				for (k = 0; k < 3; k++)
+				{
+					push[k] = 0.5f * (lo[k] + hi[k]) - wave->at[k];
+					r += push[k] * push[k];
+				}
+				r = MAX (sqrt (r), wave->radius);
+				if (!(r >= from && r < to) || self->floats == NULL)
+					continue;
+				for (k = 0; k < 3; k++)
+					lo[k] = 0.5f * (lo[k] + hi[k]);
+				if (!_lrg_buoyancy_sample (self->floats->buoyancy, lo, &water) || lo[1] > water.surface)
+					continue;
+				/* A wave much longer than the thing presses on all sides of it, and
+				 * what is left is that of the water that swings along: three halves of
+				 * what the water in its place would get. */
+				across = pow (MAX (lrg_physics_shape_get_volume (lrg_dynamics_world_get_shape (physics, id)), 0.0f), 1.0 / 3.0);
+				for (k = 0; k < 3; k++)
+					push[k] = (gfloat) (push[k] / r * 1.5 * wave->impulse / r * across * across * MIN (across / r, 1.0));
+				(void) lrg_dynamics_world_apply_impulse (physics, id, push, NULL, NULL);
+			}
+		}
+		if (to > 1000.0)
+			g_array_remove_index_fast (self->waves, w - 1u);
+	}
+}
+
+/* ==========================================================================
+ * A step
+ * ========================================================================== */
+
+static void
+on_event (LrgHull          *hull,
+          LrgHullEvent     *event,
+          LrgHullComponent *self)
+{
+	LrgWorld3D *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	(void) hull;
+	if (world == NULL)
+		return;
+	if (event->kind == LRG_HULL_EVENT_IMPLODE)
+		_lrg_hull_component_blow (self, event);
+	sound_of (self, world, event);
+	if (event->kind >= LRG_HULL_EVENT_LEAK)
+	{
+		self->decided = TRUE;
+		g_array_append_val (self->news, *event);
+	}
+	g_signal_emit (self, signal_event, 0, event);
+}
+
+/* What stands in a jet is pushed. */
+static void
+push_with_jets (LrgHullComponent *self,
+                LrgWorld3D       *world,
+                gdouble           dt)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (world);
+	const guint       own = own_body (self);
+	g_autoptr(GArray) jets = NULL;
+	guint             i;
+	guint             k;
+
+	if (physics == NULL)
+		return;
+	jets = lrg_hull_get_jets (self->hull);
+	for (i = 0; i < jets->len; i++)
+	{
+		const LrgHullJet   *jet = &g_array_index (jets, LrgHullJet, i);
+		LrgRayHit           hit;
+		LrgDynamicsBodyKind kind;
+		gfloat              push[3];
+
+		/* half a newton moves nothing that matters; under water it is spent soon */
+		if (jet->room == 0 || jet->force < 0.5f
+		    || !lrg_dynamics_world_raycast (physics, jet->position, jet->direction, jet->under ? 0.5f : 12.0f, G_MAXUINT32, own, &hit)
+		    || !lrg_dynamics_world_get_body_kind (physics, hit.body, &kind, NULL) || kind != LRG_DYNAMICS_BODY_DYNAMIC)
+			continue;
+		for (k = 0; k < 3; k++)
+			push[k] = (gfloat) (jet->direction[k] * MIN (jet->force, 1e6f) * dt);
+		(void) lrg_dynamics_world_apply_impulse (physics, hit.body, push, hit.point, NULL);
+	}
+}
+
+static LrgEntity3D *
+make_look (LrgEntity3D *home,
+           const gchar *name,
+           gfloat       alpha)
+{
+	g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new_with_name (name);
+	g_autoptr(LrgMeshRendererComponent) mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+
+	g_object_set (mesh, "roughness", 0.06f, "double-sided", TRUE, "cast-shadows", FALSE, NULL);
+	lrg_mesh_renderer_component_set_color (mesh, alpha < 0.6f ? 0.75f : 0.10f, alpha < 0.6f ? 0.87f : 0.25f, alpha < 0.6f ? 0.92f : 0.28f, alpha);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (mesh));
+	lrg_entity3d_set_visible (entity, FALSE);
+	lrg_entity3d_add_child (home, entity);
+	return g_object_ref (entity);
+}
+
+static void
+show_mesh (LrgEntity3D *look,
+           LrgMeshData *mesh)
+{
+	const gboolean some = !lrg_mesh_data_is_empty (mesh);
+
+	if (some)
+	{
+		lrg_mesh_data_compute_normals (mesh, 30.0f);
+		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (look, LRG_TYPE_MESH_RENDERER_COMPONENT)), mesh);
+	}
+	lrg_entity3d_set_visible (look, some);
+}
+
+static void
+show (LrgHullComponent *self)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	gdouble      sum = 0.0;
+	gdouble      flow = 0.0;
+	guint        i;
+
+	for (i = 0; i < self->walls->len; i++)
+		_lrg_hull_part_component_show (g_ptr_array_index (self->walls, i), self->hull, self->strain_scale);
+	if (!self->draw)
+		return;
+	for (i = 0; i < self->hull->rooms->len; i++)
+	{
+		const HullRoom *room = g_ptr_array_index (self->hull->rooms, i);
+
+		if (room->shape != NULL && room->water > 0.5)
+			sum += (i + 1.0) * (room->level - self->hull->pose[13]) + self->hull->pose[1] * 7.0 + self->hull->pose[9] * 13.0 + 1.0;
+	}
+	for (i = 0; i < self->hull->parts->len; i++)
+		flow += fabs (((HullPart *) g_ptr_array_index (self->hull->parts, i))->flow);
+	if (self->look[0] == NULL && (sum != 0.0 || flow > 0.0))
+	{
+		self->look[0] = make_look (entity, "Water in the hull", 0.82f);
+		self->look[1] = make_look (entity, "Water that comes in", 0.5f);
+	}
+	if (self->look[0] == NULL)
+		return;
+	if (fabs (sum - self->drawn) > 5e-4)
+	{
+		LrgMeshData *mesh = _lrg_hull_make_water (self->hull);
+
+		show_mesh (self->look[0], mesh);
+		lrg_mesh_data_free (mesh);
+		self->drawn = sum;
+	}
+	if (flow > 0.0 || self->had_jets)
+	{
+		LrgMeshData *mesh = _lrg_hull_make_jets (self->hull, self->time);
+
+		show_mesh (self->look[1], mesh);
+		lrg_mesh_data_free (mesh);
+		self->had_jets = flow > 0.0;
+	}
+}
+
+static void
+take_pose (LrgHullComponent *self,
+           LrgWorld3D       *world)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	gfloat       m[16];
+	guint        j;
+	guint        k;
+
+	lrg_entity3d_get_world_matrix (entity, m);
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat length = sqrtf (m[4 * k] * m[4 * k] + m[4 * k + 1] * m[4 * k + 1] + m[4 * k + 2] * m[4 * k + 2]);
+
+		if (!(length > 1e-9f && length < 1e9f) || !(fabsf (m[12 + k]) < 1e7f))
+			return;
+		for (j = 0; j < 3; j++)
+			m[4 * k + j] /= length;
+	}
+	self->surface = find_surface (self, world, m + 12);
+	lrg_hull_set_pose (self->hull, m, self->surface);
+}
+
+static void
+lrg_hull_component_fixed_update (LrgComponent *component,
+                                 gfloat        step)
+{
+	LrgHullComponent *self = LRG_HULL_COMPONENT (component);
+	LrgWorld3D       *world = lrg_component_get_world3d (component);
+	gboolean          guest;
+
+	if (world == NULL || lrg_component_get_entity (component) == NULL || !(step > 0.0f))
+		return;
+	join_sea (self, world);
+	if (self->hull == NULL || self->stale)
+		build (self);
+	if (self->hull == NULL)
+		return;
+	self->time += step;
+	take_pose (self, world);
+	guest = _lrg_air_net_is_guest (world);
+	_lrg_hull_set_told (self->hull, guest);
+	if (guest)
+	{
+		GBytes      *state;
+		LrgHullEvent event;
+
+		while (_lrg_air_net_next_hull (world, lrg_component_get_entity (component), lrg_world3d_get_fixed_time (world) + step, &state, &event))
+		{
+			if (g_bytes_get_size (state) > 0)
+				(void) lrg_hull_component_apply_state (self, state);
+			g_bytes_unref (state);
+			/* what was heard there is heard here; creaks are everybody's own */
+			if (event.kind >= LRG_HULL_EVENT_LEAK)
+				on_event (self->hull, &event, self);
+		}
+	}
+	g_object_ref (self);
+	lrg_hull_step (self->hull, step);
+	/* who heard of it may have taken the ship away */
+	world = lrg_component_get_world3d (component);
+	if (world != NULL && self->hull != NULL)
+	{
+		spread (self, world);
+		push_with_jets (self, world, step);
+		take_sounds (self);
+		hiss (self, world);
+		show (self);
+		if (self->decided && !guest)
+		{
+			g_autoptr(GBytes) state = lrg_hull_component_make_state (self);
+			g_autoptr(GBytes) none = g_bytes_new (NULL, 0);
+			LrgHullEvent      quiet;
+			guint             i;
+
+			/* a valve that was turned is no event, but a state */
+			memset (&quiet, 0, sizeof quiet);
+			for (i = 0; state != NULL && i < MAX (self->news->len, 1u); i++)
+				_lrg_air_net_tell_hull (world, lrg_component_get_entity (component), lrg_world3d_get_fixed_time (world),
+				                        i + 1u >= self->news->len ? state : none,
+				                        i < self->news->len ? &g_array_index (self->news, LrgHullEvent, i) : &quiet);
+		}
+		self->decided = FALSE;
+		g_array_set_size (self->news, 0);
+	}
+	g_object_unref (self);
+}
+
+static void
+lrg_hull_component_world_entered (LrgComponent *component,
+                                  LrgWorld3D   *world)
+{
+	GPtrArray *all = hulls_of (world);
+
+	if (!g_ptr_array_find (all, component, NULL))
+		g_ptr_array_add (all, component);
+	LRG_HULL_COMPONENT (component)->stale = TRUE;
+}
+
+static void
+drop_looks (LrgHullComponent *self)
+{
+	guint i;
+
+	for (i = 0; i < 2; i++)
+	{
+		if (self->look[i] != NULL && lrg_entity3d_get_parent (self->look[i]) != NULL)
+			lrg_entity3d_remove_child (lrg_entity3d_get_parent (self->look[i]), self->look[i]);
+		g_clear_object (&self->look[i]);
+	}
+	self->drawn = 0.0;
+}
+
+static void
+lrg_hull_component_world_exited (LrgComponent *component,
+                                 LrgWorld3D   *world)
+{
+	LrgHullComponent *self = LRG_HULL_COMPONENT (component);
+
+	leave_sea (self, world);
+	let_go (self);
+	g_array_set_size (self->waves, 0);
+	self->stale = TRUE;
+}
+
+/* ==========================================================================
+ * The object
+ * ========================================================================== */
+
+LrgHullComponent *
+lrg_hull_component_new (void)
+{
+	return g_object_new (LRG_TYPE_HULL_COMPONENT, NULL);
+}
+
+LrgHullComponent *
+lrg_hull_component_find (LrgWorld3D   *world,
+                         const gfloat *point)
+{
+	GPtrArray *all;
+	guint      i;
+
+	g_return_val_if_fail (LRG_IS_WORLD3D (world), NULL);
+	all = hulls_of (world);
+	for (i = 0; i < all->len; i++)
+	{
+		LrgHullComponent *self = g_ptr_array_index (all, i);
+
+		if (point == NULL || (self->hull != NULL && lrg_hull_sample (self->hull, point, NULL, NULL) != 0))
+			return self;
+	}
+	return NULL;
+}
+
+gboolean
+lrg_hull_component_prepare (LrgHullComponent *self)
+{
+	LrgWorld3D *world;
+
+	g_return_val_if_fail (LRG_IS_HULL_COMPONENT (self), FALSE);
+	world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	if (world == NULL || lrg_component_get_entity (LRG_COMPONENT (self)) == NULL)
+		return FALSE;
+	join_sea (self, world);
+	if (self->hull == NULL || self->stale)
+		build (self);
+	if (self->hull != NULL)
+		take_pose (self, world);
+	return self->hull != NULL && lrg_hull_get_n_rooms (self->hull) > 0;
+}
+
+void
+lrg_hull_component_rebuild (LrgHullComponent *self)
+{
+	g_return_if_fail (LRG_IS_HULL_COMPONENT (self));
+	self->stale = TRUE;
+}
+
+LrgHull *
+lrg_hull_component_get_hull (LrgHullComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_HULL_COMPONENT (self), NULL);
+	return self->hull;
+}
+
+GBytes *
+lrg_hull_component_make_state (LrgHullComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_HULL_COMPONENT (self), NULL);
+	return self->hull != NULL ? _lrg_hull_save (self->hull) : NULL;
+}
+
+gboolean
+lrg_hull_component_apply_state (LrgHullComponent *self,
+                                GBytes           *state)
+{
+	g_return_val_if_fail (LRG_IS_HULL_COMPONENT (self) && state != NULL, FALSE);
+	if (self->hull == NULL || self->stale)
+	{
+		/* once it is made */
+		g_clear_pointer (&self->saved, g_bytes_unref);
+		self->saved = g_bytes_ref (state);
+		if (lrg_component_get_world3d (LRG_COMPONENT (self)) == NULL)
+			return TRUE;
+		build (self);
+		return self->hull != NULL;
+	}
+	return _lrg_hull_load (self->hull, state);
+}
+
+static void
+lrg_hull_component_dispose (GObject *object)
+{
+	LrgHullComponent *self = LRG_HULL_COMPONENT (object);
+
+	leave_sea (self, NULL);
+	let_go (self);
+	drop_looks (self);
+	if (self->hull != NULL)
+		g_clear_signal_handler (&self->told, self->hull);
+	g_clear_object (&self->hull);
+	g_clear_pointer (&self->saved, g_bytes_unref);
+	G_OBJECT_CLASS (lrg_hull_component_parent_class)->dispose (object);
+}
+
+static void
+lrg_hull_component_finalize (GObject *object)
+{
+	LrgHullComponent *self = LRG_HULL_COMPONENT (object);
+
+	/* threads that still work give their sounds to the queue, which frees them */
+	g_async_queue_unref (self->made);
+	g_ptr_array_unref (self->room_parts);
+	g_ptr_array_unref (self->walls);
+	g_array_unref (self->valves);
+	g_array_unref (self->waves);
+	g_array_unref (self->news);
+	g_free (self->material);
+	G_OBJECT_CLASS (lrg_hull_component_parent_class)->finalize (object);
+}
+
+static void
+lrg_hull_component_get_property (GObject    *object,
+                                 guint       prop_id,
+                                 GValue     *value,
+                                 GParamSpec *pspec)
+{
+	LrgHullComponent *self = LRG_HULL_COMPONENT (object);
+	gdouble           most = 0.0;
+	guint             i;
+
+	switch (prop_id)
+	{
+	case PROP_MATERIAL:      g_value_set_string (value, self->material); break;
+	case PROP_THICKNESS:     g_value_set_float (value, self->thickness); break;
+	case PROP_SPACING:       g_value_set_float (value, self->spacing); break;
+	case PROP_RIB_HEIGHT:    g_value_set_float (value, self->rib_height); break;
+	case PROP_RIB_THICKNESS: g_value_set_float (value, self->rib_thickness); break;
+	case PROP_CREEP:         g_value_set_float (value, self->creep); break;
+	case PROP_NOISE:         g_value_set_float (value, self->noise); break;
+	case PROP_FATIGUE:       g_value_set_boolean (value, self->fatigue); break;
+	case PROP_FATIGUE_RATE:  g_value_set_float (value, self->fatigue_rate); break;
+	case PROP_SEED:          g_value_set_uint (value, self->seed); break;
+	case PROP_SOUND:         g_value_set_boolean (value, self->sound); break;
+	case PROP_DRAW:          g_value_set_boolean (value, self->draw); break;
+	case PROP_BACKGROUND:    g_value_set_boolean (value, self->background); break;
+	case PROP_STRAIN_SCALE:  g_value_set_float (value, self->strain_scale); break;
+	case PROP_DEPTH:
+		g_value_set_float (value, self->hull != NULL ? (gfloat) (self->surface - self->hull->pose[13]) : 0.0f);
+		break;
+	case PROP_LOAD:
+		for (i = 0; self->hull != NULL && i < self->hull->parts->len; i++)
+			most = MAX (most, ((HullPart *) g_ptr_array_index (self->hull->parts, i))->load);
+		g_value_set_float (value, (gfloat) most);
+		break;
+	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_hull_component_set_property (GObject      *object,
+                                 guint         prop_id,
+                                 const GValue *value,
+                                 GParamSpec   *pspec)
+{
+	LrgHullComponent *self = LRG_HULL_COMPONENT (object);
+
+	if (G_VALUE_HOLDS_FLOAT (value) && isnan (g_value_get_float (value)))
+		return;
+	switch (prop_id)
+	{
+	case PROP_MATERIAL:
+		g_free (self->material);
+		self->material = g_value_dup_string (value);
+		break;
+	case PROP_THICKNESS:     self->thickness = g_value_get_float (value); break;
+	case PROP_SPACING:       self->spacing = g_value_get_float (value); break;
+	case PROP_RIB_HEIGHT:    self->rib_height = g_value_get_float (value); break;
+	case PROP_RIB_THICKNESS: self->rib_thickness = g_value_get_float (value); break;
+	case PROP_CREEP:         self->creep = g_value_get_float (value); break;
+	case PROP_NOISE:         self->noise = g_value_get_float (value); break;
+	case PROP_FATIGUE:       self->fatigue = g_value_get_boolean (value); break;
+	case PROP_FATIGUE_RATE:  self->fatigue_rate = g_value_get_float (value); break;
+	case PROP_SEED:          self->seed = g_value_get_uint (value); break;
+	case PROP_SOUND:         self->sound = g_value_get_boolean (value); return;
+	case PROP_BACKGROUND:    self->background = g_value_get_boolean (value); return;
+	case PROP_STRAIN_SCALE:  self->strain_scale = g_value_get_float (value); return;
+	case PROP_DRAW:
+		self->draw = g_value_get_boolean (value);
+		if (!self->draw)
+			drop_looks (self);
+		return;
+	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
+	}
+	self->stale = TRUE;
+}
+
+static void
+lrg_hull_component_class_init (LrgHullComponentClass *klass)
+{
+	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
+	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
+	const GParamFlags  flags = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
+
+	object_class->dispose = lrg_hull_component_dispose;
+	object_class->finalize = lrg_hull_component_finalize;
+	object_class->get_property = lrg_hull_component_get_property;
+	object_class->set_property = lrg_hull_component_set_property;
+	component_class->fixed_update = lrg_hull_component_fixed_update;
+	component_class->world_entered = lrg_hull_component_world_entered;
+	component_class->world_exited = lrg_hull_component_world_exited;
+
+	/**
+	 * LrgHullComponent:material:
+	 *
+	 * A preset of #LrgHullMaterial for walls that name none.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "Preset of its walls", "mild-steel", flags);
+
+	/**
+	 * LrgHullComponent:thickness:
+	 *
+	 * Metres, for walls that say nothing.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_THICKNESS] = g_param_spec_float ("thickness", NULL, "Metres of its walls", 1e-5f, 10.0f, 0.01f, flags);
+
+	/**
+	 * LrgHullComponent:spacing:
+	 *
+	 * Metres between the frames of its cylinders, 0 for none.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_SPACING] = g_param_spec_float ("spacing", NULL, "Metres between frames", 0.0f, 1000.0f, 0.5f, flags);
+
+	/**
+	 * LrgHullComponent:rib-height:
+	 *
+	 * Metres of a frame away from the skin.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_RIB_HEIGHT] = g_param_spec_float ("rib-height", NULL, "Metres of a frame", 0.0f, 100.0f, 0.08f, flags);
+
+	/**
+	 * LrgHullComponent:rib-thickness:
+	 *
+	 * Metres of a frame along the skin.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_RIB_THICKNESS] = g_param_spec_float ("rib-thickness", NULL, "Metres of a frame along the skin", 0.0f, 10.0f, 0.01f, flags);
+
+	/**
+	 * LrgHullComponent:creep:
+	 *
+	 * How fast it gives in near its limit, see #LrgHull:creep.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_CREEP] = g_param_spec_float ("creep", NULL, "Speed of slow failure", 0.0f, 1000.0f, 1.0f, flags);
+
+	/**
+	 * LrgHullComponent:noise:
+	 *
+	 * How often it creaks, see #LrgHull:noise.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_NOISE] = g_param_spec_float ("noise", NULL, "Creaks, 1 for the usual number", 0.0f, 100.0f, 1.0f, flags);
+
+	/**
+	 * LrgHullComponent:fatigue:
+	 *
+	 * Whether dives add up.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_FATIGUE] = g_param_spec_boolean ("fatigue", NULL, "Whether dives add up", FALSE, flags);
+
+	/**
+	 * LrgHullComponent:fatigue-rate:
+	 *
+	 * For how many dives one counts.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_FATIGUE_RATE] = g_param_spec_float ("fatigue-rate", NULL, "Dives that one counts for", 0.0f, 1e9f, 1.0f, flags);
+
+	/**
+	 * LrgHullComponent:seed:
+	 *
+	 * Which seams open first, and when it creaks.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_SEED] = g_param_spec_uint ("seed", NULL, "For what is random", 0, G_MAXUINT, 1, flags);
+
+	/**
+	 * LrgHullComponent:sound:
+	 *
+	 * Whether it is heard, on the #LrgAirSoundBus of the level.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_SOUND] = g_param_spec_boolean ("sound", NULL, "Whether it is heard", TRUE, flags);
+
+	/**
+	 * LrgHullComponent:draw:
+	 *
+	 * Whether water in its rooms, drops and jets are drawn.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_DRAW] = g_param_spec_boolean ("draw", NULL, "Whether its water is drawn", TRUE, flags);
+
+	/**
+	 * LrgHullComponent:background:
+	 *
+	 * Whether threads make its sounds, which are then some hundredths of a
+	 * second late.  Off for films that have to come out the same each time.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_BACKGROUND] = g_param_spec_boolean ("background", NULL, "Whether threads make its sounds", TRUE, flags);
+
+	/**
+	 * LrgHullComponent:strain-scale:
+	 *
+	 * How much larger than it is the elastic way of walls is drawn: it is
+	 * millimetres.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_STRAIN_SCALE] = g_param_spec_float ("strain-scale", NULL, "Drawn strain over real strain", 0.0f, 1000.0f, 1.0f, flags);
+
+	/**
+	 * LrgHullComponent:depth:
+	 *
+	 * Metres of its entity below the surface.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_DEPTH] = g_param_spec_float ("depth", NULL, "Metres below the surface", -G_MAXFLOAT, G_MAXFLOAT, 0.0f,
+	                                             G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgHullComponent:load:
+	 *
+	 * What its weakest wall bears, 0 to 1.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_LOAD] = g_param_spec_float ("load", NULL, "Largest load of a wall", 0.0f, G_MAXFLOAT, 0.0f,
+	                                            G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+
+	/**
+	 * LrgHullComponent::event:
+	 * @self: the hull
+	 * @event: what happened, its position in the space of the hull
+	 *
+	 * It creaks, leaks, bursts or folds up.
+	 *
+	 * Since: 0.36
+	 */
+	signal_event = g_signal_new ("event", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+	                             G_TYPE_NONE, 1, LRG_TYPE_HULL_EVENT | G_SIGNAL_TYPE_STATIC_SCOPE);
+}
+
+static void
+lrg_hull_component_init (LrgHullComponent *self)
+{
+	self->material = g_strdup ("mild-steel");
+	self->thickness = 0.01f;
+	self->spacing = 0.5f;
+	self->rib_height = 0.08f;
+	self->rib_thickness = 0.01f;
+	self->creep = self->noise = self->fatigue_rate = self->strain_scale = 1.0f;
+	self->seed = 1;
+	self->sound = self->draw = self->background = self->stale = TRUE;
+	self->room_parts = g_ptr_array_new_with_free_func (g_object_unref);
+	self->walls = g_ptr_array_new_with_free_func (g_object_unref);
+	self->valves = g_array_new (FALSE, TRUE, sizeof (Valves));
+	self->waves = g_array_new (FALSE, TRUE, sizeof (Wave));
+	self->news = g_array_new (FALSE, TRUE, sizeof (LrgHullEvent));
+	self->made = g_async_queue_new_full ((GDestroyNotify) job_free);
+}

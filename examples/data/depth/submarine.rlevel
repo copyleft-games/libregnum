@@ -1,0 +1,90 @@
+# submarine.rlevel - docs/modules/depth/vessel.org, examples/submarine.c, tests/test-depth-level.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A small submarine of 26 t in an open sea.  Two cabins with a bulkhead and a hatch
+# between them, a ballast tank in each end, a trim tank below, one bottle of air.  Its
+# skin is 10 mm of mild steel.  The bow is towards -z.  Rotations are in radians.
+type: level
+name: submarine
+default_view: 3d
+nodes:
+  - name: Sea
+    guid: de000000-0000-4000-8000-000000000001
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: sea-column3d, props: {size: 4000, depth: 1000, surface-temperature: 12, deep-temperature: 5, thermocline: 150}}
+  - name: Submarine
+    guid: de000000-0000-4000-8000-000000000010
+    transform: {location: [0, -5, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 24280}}
+      - {type: collider3d, props: {kind: capsule, radius: 1.05, half-height: 3.0, rotation-x: 90}}
+      - {type: hull3d, props: {material: mild-steel, thickness: 0.010, spacing: 0.5, rib-height: 0.06, rib-thickness: 0.008, seed: 5}}
+      - {type: vessel3d, props: {mass: 24280, center-y: -0.25, propeller: 0.7, turns: 7, fins: 0.5, stern: 3.8}}
+    children:
+      - name: Fore cabin
+        guid: de000000-0000-4000-8000-000000000011
+        transform: {location: [0, 0, -1.5], rotation: [1.5707963, 0, 0]}
+        components:
+          - {type: hull-room3d, props: {kind: cabin, shape: cylinder, size-x: 2.0, size-y: 3.0}}
+      - name: Aft cabin
+        guid: de000000-0000-4000-8000-000000000012
+        transform: {location: [0, 0, 1.5], rotation: [1.5707963, 0, 0]}
+        components:
+          - {type: hull-room3d, props: {kind: cabin, shape: cylinder, size-x: 2.0, size-y: 3.0, pump-rate: 0.004, pump-pressure: 4000000}}
+      - name: Ballast fore
+        guid: de000000-0000-4000-8000-000000000013
+        transform: {location: [0, 0, -3.35]}
+        components:
+          - {type: hull-room3d, props: {kind: tank, size-x: 1.2, size-y: 1.2, size-z: 0.6, port: 0.02, vent: 0.0015, valve: 0.00001, water: 1.0}}
+      - name: Ballast aft
+        guid: de000000-0000-4000-8000-000000000014
+        transform: {location: [0, 0, 3.35]}
+        components:
+          - {type: hull-room3d, props: {kind: tank, size-x: 1.2, size-y: 1.2, size-z: 0.6, port: 0.02, vent: 0.0015, valve: 0.00001, water: 1.0}}
+      - name: Trim tank
+        guid: de000000-0000-4000-8000-000000000015
+        transform: {location: [0, -0.85, 0]}
+        components:
+          - {type: hull-room3d, props: {kind: tank, size-x: 0.8, size-y: 0.25, size-z: 2.5, port: 0, vent: 0, valve: 0, pump-rate: 0.004, pump-pressure: 5000000, water: 0.5}}
+      - name: Bottle
+        guid: de000000-0000-4000-8000-000000000016
+        transform: {location: [0, -0.7, 2.6]}
+        components:
+          - {type: hull-room3d, props: {kind: bottle, volume: 0.3, pressure: 20000000}}
+      - name: Skin fore
+        guid: de000000-0000-4000-8000-000000000021
+        transform: {location: [0, 0, -1.5], rotation: [1.5707963, 0, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.62, 0.64, 0.60, 1.0], roughness: 0.6}, params: {double_sided: true}}
+        components:
+          - {type: hull-part3d, props: {shape: cylinder, size-x: 2.0, size-y: 3.0, to: Fore cabin}}
+      - name: Skin aft
+        guid: de000000-0000-4000-8000-000000000022
+        transform: {location: [0, 0, 1.5], rotation: [1.5707963, 0, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.62, 0.64, 0.60, 1.0], roughness: 0.6}, params: {double_sided: true}}
+        components:
+          - {type: hull-part3d, props: {shape: cylinder, size-x: 2.0, size-y: 3.0, to: Aft cabin}}
+      - name: Dome fore
+        guid: de000000-0000-4000-8000-000000000023
+        transform: {location: [0, 0, -3]}
+        components:
+          - {type: hull-part3d, props: {shape: sphere, size-x: 2.0, to: Fore cabin, thickness: 0.012, quality: 0.6}}
+      - name: Dome aft
+        guid: de000000-0000-4000-8000-000000000024
+        transform: {location: [0, 0, 3]}
+        components:
+          - {type: hull-part3d, props: {shape: sphere, size-x: 2.0, to: Aft cabin, thickness: 0.012, quality: 0.6}}
+      - name: Bulkhead
+        guid: de000000-0000-4000-8000-000000000025
+        transform: {location: [0, 0, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.70, 0.70, 0.62, 1.0], roughness: 0.6}, params: {double_sided: true}}
+        components:
+          - {type: hull-part3d, props: {shape: disc, size-x: 2.0, size-y: 2.0, size-z: 0.02, thickness: 0.02, from: Fore cabin, to: Aft cabin}}
+      - name: Hatch
+        guid: de000000-0000-4000-8000-000000000026
+        transform: {location: [0, 0, -0.04]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.75, 0.20, 0.10, 1.0], roughness: 0.45}, params: {double_sided: true}}
+        components:
+          - {type: hull-part3d, props: {shape: disc, size-x: 0.9, size-y: 0.9, size-z: 0.05, thickness: 0.03, clamped: false, holds: 4000000, from: Fore cabin, to: Aft cabin}}

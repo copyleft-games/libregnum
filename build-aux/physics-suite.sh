@@ -109,7 +109,12 @@ test-depth /depth/leak
 test-depth /depth/bell
 test-depth /depth/pump
 test-depth /depth/crush
-test-depth /depth/books"
+test-depth /depth/books
+test-depth-level /depth-level/trim
+test-depth-level /depth-level/drive
+test-depth-level /depth-level/story
+test-depth-level /depth-level/inside
+test-depth-level /depth-level/sounds"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

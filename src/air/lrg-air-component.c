@@ -25,6 +25,7 @@
 #include "lrg-air-flow-component-private.h"
 #include "lrg-air-names-private.h"
 #include "lrg-air-pane-component-private.h"
+#include "../depth/lrg-hull-component.h"
 #include "lrg-air-save-private.h"
 #include "lrg-air-share-private.h"
 #include "lrg-air-sound-private.h"
@@ -289,6 +290,7 @@ lrg_air_component_prepare (LrgAirComponent *self)
 {
 	g_autoptr(GPtrArray) panes = NULL;
 	g_autoptr(GPtrArray) liquids = NULL;
+	g_autoptr(GPtrArray) hulls = NULL;
 	guint                i;
 
 	g_return_val_if_fail (LRG_IS_AIR_COMPONENT (self), FALSE);
@@ -308,6 +310,9 @@ lrg_air_component_prepare (LrgAirComponent *self)
 	panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
 	for (i = 0; i < panes->len; i++)
 		_lrg_air_pane_component_prepare (g_ptr_array_index (panes, i));
+	hulls = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_HULL_COMPONENT);
+	for (i = 0; i < hulls->len; i++)
+		(void) lrg_hull_component_prepare (g_ptr_array_index (hulls, i));
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
 	{
@@ -814,6 +819,7 @@ lrg_air_component_save (LrgSaveable     *saveable,
 	LrgAirComponent     *self = LRG_AIR_COMPONENT (saveable);
 	g_autoptr(GPtrArray) panes = NULL;
 	g_autoptr(GPtrArray) liquids = NULL;
+	g_autoptr(GPtrArray) hulls = NULL;
 	g_autoptr(AirNames)  names = NULL;
 	g_autoptr(GArray)    rooms = NULL;
 	LrgAirFlow          *flow = self->flow != NULL ? lrg_air_flow_component_get_flow (self->flow) : NULL;
@@ -839,6 +845,19 @@ lrg_air_component_save (LrgSaveable     *saveable,
 		lrg_save_context_write_boolean (context, key, _lrg_air_pane_component_is_broken (g_ptr_array_index (panes, i)));
 	}
 	save_things (self, context, flow, names);
+	hulls = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_HULL_COMPONENT);
+	for (i = 0; i < hulls->len; i++)
+	{
+		g_autofree gchar *key = key_of ("hull", g_ptr_array_index (hulls, i), NULL, names);
+		g_autoptr(GBytes) state = lrg_hull_component_make_state (g_ptr_array_index (hulls, i));
+
+		if (state != NULL)
+		{
+			g_autofree gchar *text = g_base64_encode (g_bytes_get_data (state, NULL), g_bytes_get_size (state));
+
+			lrg_save_context_write_string (context, key, text);
+		}
+	}
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
 	{
@@ -858,6 +877,7 @@ load_now (LrgAirComponent *self,
 	const gchar         *text;
 	g_autoptr(GPtrArray) panes = NULL;
 	g_autoptr(GPtrArray) liquids = NULL;
+	g_autoptr(GPtrArray) hulls = NULL;
 	g_autoptr(AirNames)  names = NULL;
 	LrgAirFlow          *flow;
 	guint                n = MIN ((guint) lrg_save_context_read_uint (context, "rooms", 0), 65535u);
@@ -896,6 +916,22 @@ load_now (LrgAirComponent *self,
 		_lrg_air_flow_write_rooms (flow, (const gfloat *) (gpointer) rooms->data, rooms->len / AIR_ROOM_FLOATS);
 	}
 	load_things (self, context, flow, names);
+	hulls = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_HULL_COMPONENT);
+	for (i = 0; i < hulls->len; i++)
+	{
+		g_autofree gchar *key = key_of ("hull", g_ptr_array_index (hulls, i), context, names);
+		const gchar      *packed = lrg_save_context_read_string (context, key, NULL);
+
+		if (packed != NULL)
+		{
+			gsize             size;
+			guchar           *data = g_base64_decode (packed, &size);
+			g_autoptr(GBytes) state = g_bytes_new_take (data, size);
+
+			if (!lrg_hull_component_apply_state (g_ptr_array_index (hulls, i), state))
+				g_warning ("LrgAirComponent: the saved hull is another one, or damaged; it stays as it is");
+		}
+	}
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
 	{

@@ -162,6 +162,7 @@ struct _LrgHull
 	gboolean      fatigue;
 	gdouble       fatigue_rate;
 	guint         seed;
+	gboolean      told;                /* somebody else decides what gives way */
 	/* the books */
 	gdouble       sea_water;           /* kg that came from the sea */
 	gdouble       sea_gas[LRG_AIR_N_SPECIES];
@@ -187,6 +188,9 @@ G_GNUC_INTERNAL void     _lrg_hull_to_world      (LrgHull       *self,
 G_GNUC_INTERNAL void     _lrg_hull_to_local      (LrgHull       *self,
                                                   const gfloat  *point,
                                                   gfloat        *out);
+
+G_GNUC_INTERNAL void     _lrg_hull_set_told      (LrgHull       *self,
+                                                  gboolean       told);
 
 /* All that is kept, as numbers, and back; FALSE for a state of another hull, and
  * nothing changes then. */

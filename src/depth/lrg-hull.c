@@ -953,6 +953,12 @@ bear (LrgHull  *self,
 	_lrg_hull_to_world (self, part->matrix + 12, middle);
 	part->pressure = _lrg_hull_side_pressure (self, (gint) part->from - 1, middle[1], 0.1, NULL)
 	                 - _lrg_hull_side_pressure (self, (gint) part->to - 1, middle[1], 0.1, NULL);
+	/* one that holds nothing any more is gone, whatever is on it */
+	if (!part->broken && part->health <= 0.0 && !self->told)
+	{
+		give_way (self, part, number);
+		return;
+	}
 	if (part->broken || part->open > 0.0)
 	{
 		part->load = 0.0;
@@ -986,6 +992,9 @@ bear (LrgHull  *self,
 		part->dent = MAX (part->dent, 0.5 * part->wall.thickness * (MIN (part->load, 1.0) - 0.8) / 0.2);
 
 	speak (self, part, number, before, dt);
+	/* the host says what opens, and when it is over */
+	if (self->told)
+		return;
 	for (i = 0; i < HULL_SEAMS; i++)
 	{
 		HullSeam *seam = &part->seams[i];
@@ -1214,6 +1223,13 @@ lrg_hull_step (LrgHull *self,
 	for (i = 0; i < told->len; i++)
 		g_signal_emit (self, signal_event, 0, &g_array_index (told, LrgHullEvent, i));
 	g_object_unref (self);
+}
+
+void
+_lrg_hull_set_told (LrgHull  *self,
+                    gboolean  told)
+{
+	self->told = told;
 }
 
 /* ==========================================================================

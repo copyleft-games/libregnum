@@ -858,6 +858,8 @@ struct _LrgBuoyancy
 	gdouble          *scratch;
 	guint             n_scratch;
 	guint             steps;
+	LrgBuoyancyInsideFunc inside;  /* who keeps the sea out of places, or NULL */
+	gpointer          inside_data;
 };
 
 G_DEFINE_FINAL_TYPE (LrgBuoyancy, lrg_buoyancy, G_TYPE_OBJECT)
@@ -950,7 +952,28 @@ _lrg_buoyancy_sample (LrgBuoyancy     *self,
                       const gfloat    *point,
                       LrgLiquidSample *out)
 {
+	if (self->world == NULL)
+		return FALSE;
+	if (self->inside != NULL && self->inside (G_MAXUINT, point, out, self->inside_data))
+		return out->surface > out->floor + 1e-4f;
+	return sample_fields (self, point, out, NULL);
+}
+
+gboolean
+_lrg_buoyancy_sample_sea (LrgBuoyancy     *self,
+                          const gfloat    *point,
+                          LrgLiquidSample *out)
+{
 	return self->world != NULL && sample_fields (self, point, out, NULL);
+}
+
+void
+_lrg_buoyancy_set_inside_func (LrgBuoyancy           *self,
+                               LrgBuoyancyInsideFunc  func,
+                               gpointer               data)
+{
+	self->inside = func;
+	self->inside_data = data;
 }
 
 /* The body has left the liquid it was in. */
@@ -1047,6 +1070,8 @@ step_body (LrgBuoyancy *self,
 	gdouble          here[3];
 	gdouble          surface;
 	gdouble          speed;
+	LrgLiquidSample  room;
+	gboolean         inside;
 	gdouble          gravity;
 	gdouble          share;
 	gdouble          re;
@@ -1081,10 +1106,12 @@ step_body (LrgBuoyancy *self,
 		return;
 	}
 
+	/* in a ship it has only the ship's own water around it */
+	inside = self->inside != NULL && self->inside (id, view.com, &room, self->inside_data);
 	if (view.sleeping)
 	{
-		LrgLiquidSample s;
-		gboolean        has = sample_fields (self, view.com, &s, NULL);
+		LrgLiquidSample s = room;
+		gboolean        has = inside ? s.surface > s.floor + 1e-4f : sample_fields (self, view.com, &s, NULL);
 
 		/* it sleeps on until the liquid rises, falls or flows */
 		if (body == NULL || !body->wet)
@@ -1114,7 +1141,13 @@ step_body (LrgBuoyancy *self,
 		p[0] = (gfloat) (patch.lo[0] + patch.step[0] * (i % 3));
 		p[1] = view.com[1];
 		p[2] = (gfloat) (patch.lo[1] + patch.step[1] * (i / 3));
-		valid[i] = sample_fields (self, p, &s, &from);
+		if (inside)
+		{
+			s = room;
+			valid[i] = s.surface > s.floor + 1e-4f;
+		}
+		else
+			valid[i] = sample_fields (self, p, &s, &from);
 		if (!valid[i])
 			continue;
 		n_valid++;
