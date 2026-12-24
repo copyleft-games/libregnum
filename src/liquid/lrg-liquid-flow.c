@@ -183,6 +183,8 @@ struct _LrgLiquidFlow
 	GArray            *gate_of;        /* guint32: the gates of every pocket, */
 	GArray            *gate_first;     /* and from where on, one more than there are pockets */
 	guint32           *mark;           /* per span, for _lrg_liquid_flow_visit() */
+	guint32           *looked;         /* and for spans_around(): the look that found it */
+	guint32            look;
 
 	gdouble            displaced;      /* m3 bodies take */
 	gdouble            owed;           /* m3 they left without room to fill */
@@ -350,6 +352,9 @@ scan_column (LrgLiquidFlow *self,
 			deep = CLAMP (first / s.area, 0.05, 2.0);
 			s.floor = (gfloat) (self->origin[1] + (start + 1 - deep) * self->dx);
 			s.room = (gfloat) (self->origin[1] + y * self->dx - s.floor);
+			/* a ceiling off the lattice, or something that comes down */
+			if (y < self->n[1] && n_area > 0 && last < s.area)
+				s.room -= (gfloat) (MIN (1.0f - last / s.area, 0.95f) * self->dx);
 			if (y == self->n[1])
 			{
 				s.sky = up > FLOOR_OPEN && self->lo[1] + y == (gint) grid[1] && (sides & LRG_AIR_SIDE_Y_MAX) != 0;
@@ -596,6 +601,7 @@ resize_state (LrgLiquidFlow *self)
 	self->pocket = more_of (self->pocket, sizeof (guint16), old, n);
 	self->pocket_round = more_of (self->pocket_round, sizeof (guint32), old, n);
 	self->mark = more_of (self->mark, sizeof (guint32), old, n);
+	self->looked = more_of (self->looked, sizeof (guint32), old, n);
 }
 
 /* Puts a volume as near to a span as there is room, for liquid a solid pushed
@@ -868,29 +874,48 @@ rebuild (LrgLiquidFlow *self,
 		const guint   col = (guint) (s->x + self->n[0] * s->z);
 		const gdouble v = was->h * s->area;
 		const gdouble eta = s->floor + MIN (was->h, (gdouble) s->room);
+		gdouble       left = v;
 		gint          to = -1;
 
 		if (was->h == 0.0 && was->pushed == 0.0)
 			continue;
-		/* where its surface is now: in the same air, or below it where the
-		 * floor has gone */
+		/* What is now in the same air has it, or below where the floor has gone.
+		 * Where something hangs in the liquid there is some under it and some over
+		 * it: from the ground up to where it stood. */
 		for (i = self->column[col]; i < LAST_SPAN (self, col); i++)
 		{
-			const Span *t = SPAN (self, i);
+			const Span   *t = SPAN (self, i);
+			const gdouble top = t->floor + t->room;
+			gdouble       part;
 
-			if (t->floor < eta + 0.01 && t->floor + t->room > s->floor)
-				to = (gint) i;
+			if (t->floor >= eta + 0.01 || top <= s->floor)
+				continue;
+			part = CLAMP ((MIN (eta, top) - t->floor) * t->area - self->h[i] * t->area, 0.0, left);
+			if (part <= 0.0 && top <= eta)
+				continue;
+			self->h[i] += part / t->area;
+			if (v > 0.0)
+			{
+				self->mx[i] += was->mx * s->area / t->area * part / v;
+				self->mz[i] += was->mz * s->area / t->area * part / v;
+			}
+			left -= part;
+			to = (gint) i;
+			activate (self, i);
 		}
-		if (to < 0)
+		if (to >= 0)
+			self->pushed[to] += was->pushed;
+		if (left <= 0.0)
+			continue;
+		if (to >= 0 && SPAN (self, to)->floor + SPAN (self, to)->room > eta)
 		{
-			self->left += v * cell - place_near (self, s->x, s->z, s->floor, eta, v * cell, was->pushed);
+			/* its place is less, and it stands higher */
+			self->h[to] += left / SPAN (self, to)->area;
+			self->mx[to] += was->mx * s->area / SPAN (self, to)->area * left / v;
+			self->mz[to] += was->mz * s->area / SPAN (self, to)->area * left / v;
 			continue;
 		}
-		self->h[to] += v / SPAN (self, to)->area;
-		self->mx[to] += was->mx * s->area / SPAN (self, to)->area;
-		self->mz[to] += was->mz * s->area / SPAN (self, to)->area;
-		self->pushed[to] += was->pushed;
-		activate (self, (guint32) to);
+		self->left += left * cell - place_near (self, s->x, s->z, s->floor, eta, left * cell, to >= 0 ? 0.0 : was->pushed);
 	}
 	self->stale = TRUE;
 	disturb (self);
@@ -2189,15 +2214,122 @@ spans_under (LrgLiquidFlow *self,
 	}
 }
 
-/* Adds or takes a volume, or with @by_body the room a body takes; returns what
- * was done. */
+/* The liquid that a body at a point pushes away or lets back, and that is joined to
+ * it: spans in @out, with weights that become nothing at @radius, so that a body
+ * that moves does it smoothly. */
+static void
+spans_around (LrgLiquidFlow *self,
+              const gfloat  *point,
+              gdouble        radius,
+              GArray        *out,
+              GArray        *weights)
+{
+	const gdouble cx = (point[0] - self->origin[0]) / self->dx - 0.5;
+	const gdouble cz = (point[2] - self->origin[2]) / self->dx - 0.5;
+	const gdouble reach = MAX (radius / self->dx, 1.5);
+	const gint    middle = span_near (self, point);
+	guint32       first = (guint32) middle;
+	guint         k;
+
+	g_array_set_size (out, 0);
+	g_array_set_size (weights, 0);
+	if (middle < 0)
+		return;
+	if (++self->look == 0)
+	{
+		memset (self->looked, 0, self->room * sizeof *self->looked);
+		self->look = 1;
+	}
+	self->looked[first] = self->look;
+	g_array_append_val (out, first);
+	for (k = 0; k < out->len; k++)
+	{
+		const guint32 s = g_array_index (out, guint32, k);
+		const Span   *sp = SPAN (self, s);
+		const gdouble d = ((sp->x - cx) * (sp->x - cx) + (sp->z - cz) * (sp->z - cz)) / (reach * reach);
+		const gdouble w = d < 1.0 && self->h[s] > DRY ? (1.0 - d) * (1.0 - d) : 0.0;
+		guint32       e;
+
+		g_array_append_val (weights, w);
+		if (d >= 1.0)
+			continue;
+		for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
+		{
+			const Link   *l = LINK (self, LINK_OF (self, e));
+			const guint32 t = l->a == s ? l->b : l->a;
+
+			/* not behind a wall, nor what is under another roof */
+			if (self->looked[t] == self->look || !(l->sill < head_of (sp, self->h[s])))
+				continue;
+			self->looked[t] = self->look;
+			g_array_append_val (out, t);
+		}
+	}
+}
+
+/* The room a body takes (m3), or gives back; returns what was done.
+ *
+ * A body feels the surface around it, which what it pushes away raises: that has to be
+ * a small part of its own depth, or it would lift itself, ever higher.  So it is spread
+ * over more than its shadow, in a corner too. */
+static gdouble
+change_body (LrgLiquidFlow *self,
+             const gfloat  *point,
+             gdouble        radius,
+             gdouble        volume)
+{
+	g_autoptr(GArray) under = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(GArray) weights = g_array_new (FALSE, FALSE, sizeof (gdouble));
+	const gdouble     cell = self->dx * self->dx;
+	gdouble           wide = 1.75 * radius;
+	gdouble           sum = 0.0;
+	gdouble           done = 0.0;
+	guint             turn;
+	guint             i;
+
+	for (turn = 0; turn < 6; turn++, wide *= 1.5)
+	{
+		const gdouble before = sum;
+
+		spans_around (self, point, wide, under, weights);
+		sum = 0.0;
+		for (i = 0; i < under->len; i++)
+			sum += g_array_index (weights, gdouble, i) * SPAN (self, g_array_index (under, guint32, i))->area * cell;
+		if (sum >= 2.5 * G_PI * radius * radius || (turn > 0 && sum < 1.02 * before))
+			break;
+	}
+	if (sum <= 0.0)
+		return 0.0;
+	for (i = 0; i < under->len; i++)
+	{
+		const guint32 s = g_array_index (under, guint32, i);
+		const gdouble before = self->h[s];
+		const gdouble has = SPAN (self, s)->area * cell;
+		gdouble       dh = volume * g_array_index (weights, gdouble, i) / sum;
+
+		if (dh == 0.0)
+			continue;
+		/* a film is left, and is asked for elsewhere */
+		dh = MAX (dh, -0.9 * before);
+		self->h[s] = before + dh;
+		self->pushed[s] += dh * has;
+		done += dh * has;
+		if (dh < 0.0)
+		{
+			self->mx[s] *= self->h[s] / before;
+			self->mz[s] *= self->h[s] / before;
+		}
+	}
+	return done;
+}
+
+/* Adds or takes a volume; returns what was done. */
 static gdouble
 change_volume (LrgLiquidFlow *self,
                const gfloat  *point,
                gdouble        radius,
                gdouble        volume,
-               const gfloat  *velocity,
-               gboolean       by_body)
+               const gfloat  *velocity)
 {
 	g_autoptr(GArray) under = g_array_new (FALSE, FALSE, sizeof (guint32));
 	const gdouble     cell = self->dx * self->dx;
@@ -2224,8 +2356,6 @@ change_volume (LrgLiquidFlow *self,
 		gdouble dh = volume > 0.0 ? volume / area : (have > 0.0 ? before * volume / have : 0.0);
 
 		self->h[s] = MAX (before + dh, 0.0);
-		if (by_body)
-			self->pushed[s] += dh * SPAN (self, s)->area * cell;
 		if (volume > 0.0)
 		{
 			activate (self, s);
@@ -2336,12 +2466,12 @@ lrg_liquid_flow_push (LrgLiquidField *field,
 	self->owed = 0.0;
 	if (want != 0.0)
 	{
-		gdouble r = MAX ((gdouble) radius, 0.75 * self->dx);
+		gdouble r = MAX ((gdouble) radius, 0.5 * self->dx);
 		guint   i;
 
 		for (i = 0; i < 6 && fabs (want) > 1e-12; i++, r *= 2.0)
 		{
-			gdouble done = change_volume (self, point, r, want, NULL, TRUE);
+			gdouble done = change_body (self, point, r, want);
 
 			self->displaced += done;
 			want -= done;
@@ -2452,6 +2582,7 @@ lrg_liquid_flow_finalize (GObject *object)
 	g_free (self->pocket);
 	g_free (self->pocket_round);
 	g_free (self->mark);
+	g_free (self->looked);
 	g_free (self->pocket_had);
 	g_array_unref (self->gates);
 	g_array_unref (self->gate_of);
@@ -2706,7 +2837,7 @@ lrg_liquid_flow_add_volume (LrgLiquidFlow *self,
 	if (!(fabsf (volume) <= MOST) || volume == 0.0f || !liquid_is_finite3 (point) || isnan (radius) ||
 	    (velocity != NULL && !liquid_is_finite3 (velocity)))
 		return 0.0f;
-	done = change_volume (self, point, radius, volume, velocity, FALSE);
+	done = change_volume (self, point, radius, volume, velocity);
 	if (done > 0.0)
 		self->added += done;
 	else
@@ -2949,7 +3080,7 @@ _lrg_liquid_flow_exchange (LrgLiquidFlow *self,
 
 	if (!(fabs (volume) <= MOST) || volume == 0.0 || !liquid_is_finite3 (point))
 		return 0.0;
-	done = change_volume (self, point, radius, volume, velocity, FALSE);
+	done = change_volume (self, point, radius, volume, velocity);
 	if (done > 0.0)
 		self->added += done;
 	else
@@ -2978,6 +3109,28 @@ _lrg_liquid_flow_get_head (LrgLiquidFlow *self,
 	*out_head = head_of (sp, self->h[s]);
 	*out_area = sp->area * self->dx * self->dx;
 	return TRUE;
+}
+
+gboolean
+_lrg_liquid_flow_is_solid (LrgLiquidFlow *self,
+                           const gfloat  *point)
+{
+	gint       cell[3];
+	guint      n[3];
+	guint      k;
+	LrgAirCell c;
+
+	if (!liquid_is_finite3 (point))
+		return FALSE;
+	lrg_air_snapshot_get_n_cells (self->snapshot, self->level, n);
+	for (k = 0; k < 3; k++)
+	{
+		cell[k] = liquid_cell (floor ((point[k] - self->origin[k]) / self->dx) + self->lo[k], -1, (gint) n[k]);
+		if (cell[k] < 0 || cell[k] >= (gint) n[k])
+			return FALSE;
+	}
+	lrg_air_snapshot_get_cell (self->snapshot, self->level, cell[0], cell[1], cell[2], &c);
+	return c.volume < 0.5f;
 }
 
 guint32
@@ -3020,7 +3173,7 @@ pour (LrgLiquidFlow *self,
 
 		if (s->rate == 0.0)
 			continue;
-		done = change_volume (self, s->point, s->radius, s->rate * dt, s->velocity, FALSE);
+		done = change_volume (self, s->point, s->radius, s->rate * dt, s->velocity);
 		if (done > 0.0)
 			self->added += done;
 		else
@@ -3041,7 +3194,7 @@ pour (LrgLiquidFlow *self,
 	}
 	if (self->owed != 0.0)
 	{
-		gdouble done = change_volume (self, self->owed_at, self->dx * 4.0, self->owed, NULL, TRUE);
+		gdouble done = change_body (self, self->owed_at, self->dx * 4.0, self->owed);
 
 		self->displaced += done;
 		self->owed -= done;
@@ -4060,12 +4213,12 @@ _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
 			p[0] = (gfloat) (self->origin[0] + x * self->dx);
 			p[1] = c.floor + 0.05f;
 			p[2] = (gfloat) (self->origin[2] + z * self->dx);
-			volume = change_volume (self, p, 0.5 * head.cell, (gdouble) c.h * head.cell * head.cell, NULL, FALSE);
+			volume = change_volume (self, p, 0.5 * head.cell, (gdouble) c.h * head.cell * head.cell, NULL);
 		}
 		self->added += volume;
 	}
 	/* and the bodies that are in it now; they will ask for that room back */
-	(void) change_volume (self, self->owed_at, self->dx * 4.0, count_bodies (self, self->h, 1.0), NULL, FALSE);
+	(void) change_volume (self, self->owed_at, self->dx * 4.0, count_bodies (self, self->h, 1.0), NULL);
 	disturb (self);
 	return TRUE;
 }

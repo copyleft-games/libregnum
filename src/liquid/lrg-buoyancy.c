@@ -20,6 +20,7 @@
 #include "lrg-buoyancy.h"
 #include "lrg-liquid-private.h"
 #include "lrg-liquid-component-private.h"
+#include "lrg-liquid-flow-private.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../core/lrg-math3d.h"
 
@@ -833,6 +834,9 @@ typedef struct
 	LrgLiquidField  *field;       /* that was told about volume; not owned */
 	gfloat           last[3];     /* where it was told */
 	gfloat           radius;
+	gboolean         displaces;   /* a static one that takes room too */
+	gboolean         seen;        /* one that is not free: @pose is */
+	gfloat           pose[16];
 	LrgBuoyancyState state;
 } Body;
 
@@ -887,6 +891,12 @@ get_hull (LrgBuoyancy     *self,
 	{
 		hull = hull_new (shape);
 		g_hash_table_insert (self->hulls, g_object_ref (shape), hull);
+	}
+	/* and room to work it out */
+	if (hull != NULL && self->n_scratch < ((const Hull *) hull)->verts->len / 3 * 4)
+	{
+		self->n_scratch = ((const Hull *) hull)->verts->len / 3 * 4;
+		self->scratch = g_renew (gdouble, self->scratch, self->n_scratch);
 	}
 	return hull;
 }
@@ -1020,6 +1030,213 @@ add_rotated (gdouble       *out,
 	}
 }
 
+/* The surface over the shadow of a body; FALSE when there is none above its
+ * bottom. */
+static gboolean
+sample_patch (LrgBuoyancy     *self,
+              const gfloat    *lo,
+              const gfloat    *hi,
+              gfloat           y,
+              Patch           *patch,
+              LrgLiquidField **out_field)
+{
+	gboolean valid[9];
+	guint    n_valid = 0;
+	gdouble  mean = 0.0;
+	gdouble  top = -G_MAXDOUBLE;
+	guint    i;
+	guint    k;
+
+	*out_field = NULL;
+	for (k = 0; k < 2; k++)
+	{
+		patch->lo[k] = lo[k * 2];
+		patch->step[k] = MAX (0.5 * (hi[k * 2] - lo[k * 2]), 1e-4);
+	}
+	patch->density = patch->viscosity = 0.0;
+	for (i = 0; i < 9; i++)
+	{
+		LrgLiquidSample s;
+		LrgLiquidField *from = NULL;
+		gfloat          p[3];
+
+		p[0] = (gfloat) (patch->lo[0] + patch->step[0] * (i % 3));
+		p[1] = y;
+		p[2] = (gfloat) (patch->lo[1] + patch->step[1] * (i / 3));
+		valid[i] = sample_fields (self, p, &s, &from);
+		if (!valid[i])
+			continue;
+		n_valid++;
+		patch->surface[i] = s.surface;
+		mean += s.surface;
+		top = MAX (top, (gdouble) s.surface);
+		for (k = 0; k < 3; k++)
+			patch->velocity[i][k] = s.velocity[k];
+		patch->density += s.density;
+		patch->viscosity += s.viscosity;
+		if (*out_field == NULL || i == 4)
+			*out_field = from;
+	}
+	if (n_valid == 0 || top <= lo[1])
+		return FALSE;
+	mean /= n_valid;
+	patch->density /= n_valid;
+	patch->viscosity /= n_valid;
+	for (i = 0; i < 9; i++)
+	{
+		/* behind the wall it leans on the liquid is as high as beside it */
+		if (!valid[i])
+		{
+			patch->surface[i] = mean;
+			memset (patch->velocity[i], 0, sizeof patch->velocity[i]);
+		}
+	}
+	return TRUE;
+}
+
+/* What the liquid gets back of a body: a push, and the room it takes where it is
+ * now. */
+static void
+tell_field (Body           *body,
+            LrgLiquidField *field,
+            const gfloat   *at,
+            gfloat          radius,
+            const gfloat   *impulse,
+            gdouble         volume)
+{
+	const gfloat none[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat moved = hypotf (at[0] - body->last[0], at[2] - body->last[2]);
+
+	/* what moves through the liquid takes its room along: it rises before it and
+	 * falls behind it */
+	if (body->field != NULL && body->volume != 0.0 && (body->field != field || moved > 0.02f * body->radius))
+	{
+		lrg_liquid_field_push (body->field, body->last, body->radius, none, (gfloat) -body->volume);
+		body->field = NULL;
+	}
+	if (body->field == NULL)
+	{
+		body->volume = 0.0;
+		body->radius = radius;
+		memcpy (body->last, at, sizeof body->last);
+	}
+	/* the sum of what was told stays what it is, to the last bit */
+	{
+		const gfloat more = (gfloat) (volume - body->volume);
+
+		lrg_liquid_field_push (field, body->last, body->radius, impulse, more);
+		body->volume += more;
+	}
+	body->field = field;
+}
+
+/* Whether a flow has a body among its walls: then it makes room for itself. */
+static gboolean
+is_wall (LrgLiquidField *field,
+         const Hull     *hull,
+         const gdouble  *scratch,
+         const gdouble  *middle)
+{
+	const guint n = hull->verts->len / 3;
+	guint       solid = 0;
+	guint       tried = 0;
+	guint       i;
+	guint       k;
+
+	if (!LRG_IS_LIQUID_FLOW (field))
+		return FALSE;
+	for (i = 0; i < 9; i++)
+	{
+		const gdouble *v = &scratch[(i > 0 ? (i - 1u) * n / 8u : 0) * 4];
+		gfloat         p[3];
+
+		for (k = 0; k < 3; k++)
+			p[k] = (gfloat) (i == 0 ? middle[k] : 0.4 * v[k] + 0.6 * middle[k]);
+		tried++;
+		solid += _lrg_liquid_flow_is_solid (LRG_LIQUID_FLOW (field), p) ? 1u : 0u;
+	}
+	return 2u * solid > tried;
+}
+
+/* A body that liquid cannot move: the game or an animation does, or nobody.  It
+ * takes room all the same, and what it drags through the liquid goes along. */
+static void
+step_fixed (LrgBuoyancy *self,
+            guint        id,
+            gdouble      dt)
+{
+	Body            *body = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (id));
+	LrgPhysicsShape *shape = lrg_dynamics_world_get_shape (self->world, id);
+	LrgLiquidField  *field = NULL;
+	const Hull      *hull;
+	Patch            patch;
+	Wet              wet;
+	gfloat           lo[3];
+	gfloat           hi[3];
+	gfloat           m[16];
+	gdouble          middle[3];
+	gdouble          velocity[3] = { 0.0, 0.0, 0.0 };
+	const gdouble    spin[3] = { 0.0, 0.0, 0.0 };
+	gfloat           impulse[3];
+	gfloat           at[3];
+	gdouble          speed = 0.0;
+	gboolean         rests;
+	guint            k;
+
+	if ((body != NULL && body->disabled) || shape == NULL || !lrg_dynamics_world_get_body_aabb (self->world, id, lo, hi, NULL)
+	    || !liquid_is_finite3 (lo) || !liquid_is_finite3 (hi) || !lrg_dynamics_world_get_transform (self->world, id, m, NULL))
+		return;
+	if (!sample_patch (self, lo, hi, 0.5f * (lo[1] + hi[1]), &patch, &field) || (hull = get_hull (self, shape)) == NULL)
+	{
+		if (body != NULL && body->wet)
+			body_dry (body);
+		if (body != NULL)
+			body->seen = FALSE;
+		return;
+	}
+	body = get_body (self, id);
+	for (k = 0; k < 3; k++)
+	{
+		middle[k] = 0.5 * ((gdouble) lo[k] + hi[k]);
+		if (body->seen)
+			velocity[k] = (m[12 + k] - body->pose[12 + k]) / dt;
+		speed += velocity[k] * velocity[k];
+	}
+	rests = body->seen && memcmp (body->pose, m, sizeof m) == 0;
+	body->seen = TRUE;
+	memcpy (body->pose, m, sizeof m);
+	if (rests && body->wet && body->field == field && fabs (patch.surface[4] - body->state.surface) < 1e-4)
+		return;
+	speed = sqrt (speed);
+	/* faster than that it was put there */
+	if (speed > 25.0)
+		speed = velocity[0] = velocity[1] = velocity[2] = 0.0;
+	wet_hull (&wet, hull, m, &patch, middle, velocity, spin, 0.0,
+	          lrg_liquid_sphere_drag ((gfloat) MAX (patch.density * speed * hull->diameter / patch.viscosity, 1e-6)), self->scratch);
+	if (wet.volume <= 0.0 || is_wall (field, hull, self->scratch, middle))
+	{
+		if (body->wet)
+			body_dry (body);
+		return;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		impulse[k] = (gfloat) (-wet.drag[k] * dt);
+		at[k] = (gfloat) middle[k];
+	}
+	tell_field (body, field, at, (gfloat) MAX (sqrt (wet.waterplane / G_PI), 0.5 * hull->diameter), impulse, wet.volume);
+	body->wet = TRUE;
+	memset (&body->state, 0, sizeof body->state);
+	body->state.submerged = (gfloat) (wet.volume / hull->volume);
+	body->state.volume = (gfloat) wet.volume;
+	body->state.surface = (gfloat) patch.surface[4];
+	for (k = 0; k < 3; k++)
+	{
+		body->state.drag[k] = (gfloat) wet.drag[k];
+		body->state.liquid_velocity[k] = (gfloat) patch.velocity[4][k];
+	}
+}
+
 static void
 step_body (LrgBuoyancy *self,
            guint        id,
@@ -1033,10 +1250,6 @@ step_body (LrgBuoyancy *self,
 	Wet              wet;
 	g_autoptr(LrgLiquidField) held = NULL;     /* while others hear of it */
 	LrgLiquidField  *field = NULL;
-	gboolean         valid[9];
-	guint            n_valid = 0;
-	gdouble          mean = 0.0;
-	gdouble          top = -G_MAXDOUBLE;
 	gfloat           lo[3];
 	gfloat           hi[3];
 	gfloat           m[16];
@@ -1064,12 +1277,20 @@ step_body (LrgBuoyancy *self,
 	gfloat           force[3];
 	gfloat           torque[3];
 	gfloat           inertia[9];
-	guint            i;
 	guint            k;
 
 	body = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (id));
-	if ((body != NULL && body->disabled) || !lrg_dyn_world_view_body (self->world, id, &view))
+	if ((body != NULL && body->disabled))
 		return;
+	if (!lrg_dyn_world_view_body (self->world, id, &view))
+	{
+		LrgDynamicsBodyKind kind = LRG_DYNAMICS_BODY_STATIC;
+
+		(void) lrg_dynamics_world_get_body_kind (self->world, id, &kind, NULL);
+		if (kind != LRG_DYNAMICS_BODY_STATIC || (body != NULL && body->displaces))
+			step_fixed (self, id, dt);
+		return;
+	}
 	shape = lrg_dynamics_world_get_shape (self->world, id);
 	if (shape == NULL || !lrg_dynamics_world_get_body_aabb (self->world, id, lo, hi, NULL))
 		return;
@@ -1098,62 +1319,15 @@ step_body (LrgBuoyancy *self,
 		lrg_dynamics_world_wake_body (self->world, id, NULL);
 	}
 
-	/* the surface over its shadow */
-	for (k = 0; k < 2; k++)
-	{
-		patch.lo[k] = lo[k * 2];
-		patch.step[k] = MAX (0.5 * (hi[k * 2] - lo[k * 2]), 1e-4);
-	}
-	patch.density = patch.viscosity = 0.0;
-	for (i = 0; i < 9; i++)
-	{
-		LrgLiquidSample s;
-		LrgLiquidField *from = NULL;
-		gfloat          p[3];
-
-		p[0] = (gfloat) (patch.lo[0] + patch.step[0] * (i % 3));
-		p[1] = view.com[1];
-		p[2] = (gfloat) (patch.lo[1] + patch.step[1] * (i / 3));
-		valid[i] = sample_fields (self, p, &s, &from);
-		if (!valid[i])
-			continue;
-		n_valid++;
-		patch.surface[i] = s.surface;
-		mean += s.surface;
-		top = MAX (top, (gdouble) s.surface);
-		for (k = 0; k < 3; k++)
-			patch.velocity[i][k] = s.velocity[k];
-		patch.density += s.density;
-		patch.viscosity += s.viscosity;
-		if (field == NULL || i == 4)
-			field = from;
-	}
-	if (n_valid == 0 || top <= lo[1])
+	if (!sample_patch (self, lo, hi, view.com[1], &patch, &field))
 	{
 		if (body != NULL && body->wet)
 			body_dry (body);
 		return;
 	}
-	mean /= n_valid;
-	patch.density /= n_valid;
-	patch.viscosity /= n_valid;
-	for (i = 0; i < 9; i++)
-	{
-		/* behind the wall it leans on the liquid is as high as beside it */
-		if (!valid[i])
-		{
-			patch.surface[i] = mean;
-			memset (patch.velocity[i], 0, sizeof patch.velocity[i]);
-		}
-	}
 	hull = get_hull (self, shape);
 	if (hull == NULL)
 		return;
-	if (self->n_scratch < hull->verts->len / 3 * 4)
-	{
-		self->n_scratch = hull->verts->len / 3 * 4;
-		self->scratch = g_renew (gdouble, self->scratch, self->n_scratch);
-	}
 	body = get_body (self, id);
 	lrg_dynamics_world_get_transform (self->world, id, m, NULL);
 	for (k = 0; k < 3; k++)
@@ -1333,25 +1507,14 @@ step_body (LrgBuoyancy *self,
 		gfloat impulse[3];
 		gfloat at[3];
 
-		if (body->field != NULL && body->field != field)
-		{
-			const gfloat none[3] = { 0.0f, 0.0f, 0.0f };
-
-			lrg_liquid_field_push (body->field, body->last, body->radius, none, (gfloat) -body->volume);
-			body->volume = 0.0;
-		}
 		for (k = 0; k < 3; k++)
 			impulse[k] = (gfloat) (-wet.drag[k] * dt);
 		impulse[1] -= (gfloat) (slam * dt);
 		at[0] = (gfloat) (com[0] + slam_at[0]);
 		at[1] = view.com[1];
 		at[2] = (gfloat) (com[2] + slam_at[2]);
-		body->radius = (gfloat) MAX (sqrt (wet.waterplane / G_PI), 0.5 * hull->diameter);
-		lrg_liquid_field_push (field, at, body->radius, impulse, (gfloat) (wet.volume - body->volume));
-		body->field = field;
-		memcpy (body->last, at, sizeof at);
+		tell_field (body, field, at, (gfloat) MAX (sqrt (wet.waterplane / G_PI), 0.5 * hull->diameter), impulse, wet.volume);
 	}
-	body->volume = wet.volume;
 	body->added = added;
 	body->state.submerged = (gfloat) share;
 	body->state.volume = (gfloat) wet.volume;
@@ -1556,6 +1719,25 @@ lrg_buoyancy_set_body_enabled (LrgBuoyancy *self,
 	if (!enabled)
 		release_body (self, body, b);
 	b->disabled = !enabled;
+}
+
+void
+lrg_buoyancy_set_body_displaces (LrgBuoyancy *self,
+                                 guint        body,
+                                 gboolean     displaces)
+{
+	Body *known;
+
+	g_return_if_fail (LRG_IS_BUOYANCY (self));
+	known = get_body (self, body);
+	known->displaces = !!displaces;
+	if (!displaces && known->wet && self->world != NULL)
+	{
+		LrgDynamicsBodyKind kind;
+
+		if (lrg_dynamics_world_get_body_kind (self->world, body, &kind, NULL) && kind == LRG_DYNAMICS_BODY_STATIC)
+			body_dry (known);
+	}
 }
 
 gboolean

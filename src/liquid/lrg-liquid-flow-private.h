@@ -126,6 +126,11 @@ G_GNUC_INTERNAL gboolean _lrg_liquid_flow_get_head (LrgLiquidFlow      *self,
                                                     gdouble            *out_head,
                                                     gdouble            *out_area);
 
+/* Whether there is a wall for the flow at a point, or something else that its grid
+ * has. */
+G_GNUC_INTERNAL gboolean _lrg_liquid_flow_is_solid (LrgLiquidFlow      *self,
+                                                    const gfloat       *point);
+
 /* For saved games: every wet column, and back.  Text that is none changes
  * nothing and gives FALSE. */
 G_GNUC_INTERNAL gchar *  _lrg_liquid_flow_to_text   (LrgLiquidFlow *self);
