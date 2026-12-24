@@ -139,9 +139,25 @@ name_of_material (LrgMeshRendererComponent *mr)
  * Parts
  * ========================================================================== */
 
+/* Whether an entity, or one it hangs on, is a free body of the physics. */
+static gboolean
+moves_by_itself (LrgEntity3D *entity)
+{
+	for (; entity != NULL; entity = lrg_entity3d_get_parent (entity))
+	{
+		LrgComponent *body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+
+		if (body != NULL && lrg_component_get_enabled (body) &&
+		    lrg_rigid_body_component_get_body_kind (LRG_RIGID_BODY_COMPONENT (body)) == LRG_DYNAMICS_BODY_DYNAMIC)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* Whether the air sees @component; with @visible only when it is drawn. */
 static gboolean
-is_shown (LrgComponent *component,
+is_shown (Sync         *sync,
+          LrgComponent *component,
           gboolean      visible)
 {
 	LrgEntity3D            *entity = lrg_component_get_entity (component);
@@ -149,6 +165,8 @@ is_shown (LrgComponent *component,
 
 	if (entity == NULL || !lrg_component_get_enabled (component) || !lrg_entity3d_is_active_in_hierarchy (entity)
 	    || (visible && !lrg_entity3d_is_visible_in_hierarchy (entity)))
+		return FALSE;
+	if (_lrg_air_grid_get_skip_movers (sync->grid) && moves_by_itself (entity))
 		return FALSE;
 	surface = surface_of (entity);
 	return surface == NULL || lrg_air_surface_component_get_solid (surface);
@@ -313,7 +331,7 @@ sync_renderer (Sync         *sync,
 	Part                     *part;
 
 	/* a breakable one that broke is drawn piece by piece: see below */
-	if (!is_shown (component, TRUE))
+	if (!is_shown (sync, component, TRUE))
 		return;
 	data = lrg_mesh_renderer_component_get_mesh_data (mr);
 	model = lrg_mesh_renderer_component_get_model (mr);
@@ -421,7 +439,7 @@ sync_collider (Sync         *sync,
 	Part                   *part;
 	guint                   i;
 
-	if (!is_shown (component, FALSE) || lrg_collider_component3d_get_trigger (collider)
+	if (!is_shown (sync, component, FALSE) || lrg_collider_component3d_get_trigger (collider)
 	    || lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) != NULL
 	    || lrg_entity3d_get_component (entity, LRG_TYPE_TERRAIN_COMPONENT) != NULL)
 		return;
@@ -520,7 +538,7 @@ sync_terrain (Sync         *sync,
 	gboolean          fresh;
 	Part             *part;
 
-	if (!is_shown (component, TRUE))
+	if (!is_shown (sync, component, TRUE))
 		return;
 	/* asking for the bounds loads the file */
 	(void) lrg_component_get_bounds (component, &box);
@@ -607,7 +625,7 @@ sync_landscape (Sync         *sync,
 	gboolean                  fresh;
 	Part                     *part;
 
-	if (!is_shown (component, TRUE))
+	if (!is_shown (sync, component, TRUE))
 		return;
 	surface = surface_mark (entity);
 	part = part_of (sync, component,
@@ -664,7 +682,7 @@ sync_voxels (Sync         *sync,
 	gboolean       fresh;
 	Part          *part;
 
-	if (world == NULL || !is_shown (component, TRUE))
+	if (world == NULL || !is_shown (sync, component, TRUE))
 		return;
 	part = part_of (sync, component, g_strdup_printf ("voxels:%p", (gpointer) world), &fresh);
 	if (fresh)
@@ -716,6 +734,34 @@ rubble_piece (LrgComponent *component,
 	return part == lrg_destructible_mesh_component_get_part (dc) ? chunk : NULL;
 }
 
+/* Whether a piece is free to move, for grids that leave such things out. */
+static gboolean
+piece_moves (LrgComponent *component,
+             guint         index)
+{
+	LrgWorld3D         *world = lrg_component_get_world3d (component);
+	LrgDynamicsWorld   *physics = world != NULL ? lrg_world3d_get_physics (world) : NULL;
+	LrgDynamicsBodyKind kind;
+	guint               body = 0;
+
+	if (physics == NULL)
+		return FALSE;
+	if (LRG_IS_DESTRUCTIBLE_COMPONENT (component))
+		body = lrg_destructible_component_get_chunk_body (LRG_DESTRUCTIBLE_COMPONENT (component), index);
+	else
+	{
+		LrgDestructibleMesh *mesh = lrg_destructible_mesh_component_get_destructible (LRG_DESTRUCTIBLE_MESH_COMPONENT (component));
+
+		/* shards always fly */
+		if (index >= lrg_destructible_mesh_get_chunk_count (mesh))
+			return TRUE;
+		if (lrg_destructible_mesh_get_chunk_state (mesh, index) == LRG_DESTRUCTION_CHUNK_ATTACHED)
+			return FALSE;
+		return TRUE;
+	}
+	return lrg_dynamics_world_get_body_kind (physics, body, &kind, NULL) && kind == LRG_DYNAMICS_BODY_DYNAMIC;
+}
+
 /* Pieces come, go and fall one by one. */
 static void
 sync_pieces (Sync         *sync,
@@ -753,6 +799,8 @@ sync_pieces (Sync         *sync,
 		guint                   shape;
 
 		if (chunk == NULL || lrg_fracture_chunk_get_volume (chunk) < least)
+			continue;
+		if (_lrg_air_grid_get_skip_movers (sync->grid) && piece_moves (component, i))
 			continue;
 		shape = GPOINTER_TO_UINT (g_hash_table_lookup (have, GUINT_TO_POINTER (i + 1u)));
 		if (shape != LRG_AIR_NO_SHAPE)

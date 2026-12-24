@@ -799,6 +799,22 @@ guint lrg_air_grid_sync_world (LrgAirGrid *self,
                                LrgWorld3D *world);
 
 /**
+ * lrg_air_grid_set_skip_movers:
+ * @self: an #LrgAirGrid
+ * @skip: whether to leave them out
+ *
+ * Leaves what moves by itself, dynamic bodies and loose pieces, out of
+ * lrg_air_grid_sync_world().  A grid for liquids wants this: a crate floats in
+ * the water, it is not a wall to it.  Off at first; set it before the first
+ * sync.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_grid_set_skip_movers (LrgAirGrid *self,
+                                   gboolean    skip);
+
+/**
  * lrg_air_grid_update:
  * @self: an #LrgAirGrid
  *

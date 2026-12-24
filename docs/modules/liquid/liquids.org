@@ -1,0 +1,71 @@
+* LrgLiquid
+:PROPERTIES:
+:CUSTOM_ID: liquid-liquids
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Liquid]]* > Liquids
+#+end_quote
+
+A plain structure with the numbers of a liquid, all of them free to change (=lrg_liquid_new_preset()=, =lrg_liquid_copy()=, =lrg_liquid_free()=, =lrg_liquid_get_type()=).
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgLiquid) water = lrg_liquid_new_preset ("water");
+	gfloat               temperature = water->temperature;
+
+	/* a pebble of 1 cm sinks at 0.74 m/s, a bubble of 5 mm rises at 0.24 */
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_settling_speed (water, 0.01f, 2600.0f, 9.81f), 0.74f, 0.05f);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_bubble_rise_speed (water, 0.005f, 9.81f), 0.24f, 0.01f);
+
+	/* a litre on 2 kW for a minute: 28.7 degrees warmer, no steam yet */
+	g_assert_cmpfloat (lrg_liquid_boil_rate (water, 1.0f, &temperature, 2000.0f, 101325.0f, 60.0f), ==, 0.0f);
+	g_assert_cmpfloat_with_epsilon (temperature - 293.15f, 28.7f, 0.1f);
+	return 0;
+}
+#+end_src
+
+** Presets
+:PROPERTIES:
+:CUSTOM_ID: liquid-presets
+:END:
+=lrg_liquid_list_presets()=. At 20 °C, lava at 1175 °C. Water, ethanol, glycerol and mercury from the CRC handbook; the others vary in life and are typical values.
+
+| | kg/m^{3} | mPa s | mN/m | |
+|-+----------+-------+------+-|
+| =water= | 998 | 1.0 | 73 | |
+| =sea-water= | 1025 | 1.1 | 74 | |
+| =honey= | 1420 | 10000 | 60 | |
+| =glycerol= | 1261 | 1412 | 63 | |
+| =oil= | 911 | 84 | 32 | for cooking |
+| =petrol= | 745 | 0.6 | 22 | |
+| =ethanol= | 789 | 1.2 | 22 | |
+| =milk= | 1030 | 2.0 | 47 | |
+| =blood= | 1060 | 4.0 | 55 | |
+| =mercury= | 13534 | 1.5 | 487 | |
+| =lava= | 2650 | 100000 | 350 | basalt |
+
+They do not change with temperature by themselves.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: liquid-laws
+:END:
+| Function | After |
+|----------+-------|
+| =lrg_liquid_sphere_drag()= | Morrison 2013, a fit to Schlichting's data up to Re 10^{6} |
+| =lrg_liquid_settling_speed()= | the same |
+| =lrg_liquid_bubble_rise_speed()= | solid spheres, then Mendelson's wave law (Clift, Grace and Weber), for ordinary water; in very clean water bubbles of 1 to 2 mm are up to twice as fast |
+| =lrg_liquid_bubble_frequency()= | Minnaert 1933 |
+| =lrg_liquid_bubble_damping()= | radiation and friction by theory, heat by a fit; within 15 % of van den Doel's formula |
+| =lrg_liquid_boil_rate()= | heat capacity and latent heat; the boiling point by Clausius and Clapeyron |
+| =lrg_liquid_critical_heat_flux()= | Zuber 1959 |
+
+** Hearing under water
+:PROPERTIES:
+:CUSTOM_ID: liquid-hearing
+:END:
+=lrg_liquid_get_hearing()= fills an =LrgLiquidHearing= (=lrg_liquid_hearing_copy()=, =lrg_liquid_hearing_free()=, =lrg_liquid_hearing_get_type()=) for whatever plays the sound: speed of sound, what the surface does to a pressure that arrives straight (nearly 2 from air into water, 0.0006 out of it), the angle beyond which nothing comes through (13.4 degrees), the largest delay between the ears, and what the ear hears less in each octave.
+
+The last is =approximate=: 40 dB between 500 Hz and 1 kHz follow from hearing thresholds measured under water; the other octaves are estimated.

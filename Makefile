@@ -632,6 +632,15 @@ PUBLIC_HEADERS := \
 	src/air/lrg-air-flow-component.h \
 	src/air/lrg-air-smoke-component.h \
 	src/air/lrg-air-pane-component.h \
+	src/liquid/lrg-liquid.h \
+	src/liquid/lrg-liquid-field.h \
+	src/liquid/lrg-buoyancy.h \
+	src/liquid/lrg-liquid-flow.h \
+	src/liquid/lrg-liquid-component.h \
+	src/liquid/lrg-liquid-particles.h \
+	src/liquid/lrg-liquid-renderer.h \
+	src/liquid/lrg-liquid-sound.h \
+	src/liquid/lrg-liquid-bubbles.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1705,6 +1714,15 @@ SOURCES := \
 	src/air/lrg-air-flow-component.c \
 	src/air/lrg-air-smoke-component.c \
 	src/air/lrg-air-pane-component.c \
+	src/liquid/lrg-liquid.c \
+	src/liquid/lrg-liquid-field.c \
+	src/liquid/lrg-buoyancy.c \
+	src/liquid/lrg-liquid-flow.c \
+	src/liquid/lrg-liquid-component.c \
+	src/liquid/lrg-liquid-particles.c \
+	src/liquid/lrg-liquid-renderer.c \
+	src/liquid/lrg-liquid-sound.c \
+	src/liquid/lrg-liquid-bubbles.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -3596,6 +3614,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/animation/lrg-rig.h src/animation/lrg-motion.h $(filter-out %-private.h,$(wildcard src/person/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/air/*.h)) src/graphics/lrg-gpu-compute.h \
+	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \

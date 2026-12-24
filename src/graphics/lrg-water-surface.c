@@ -68,12 +68,14 @@
     "uniform vec4 waveB[" N "];\n" \
     "uniform float time;\n" \
     "uniform int lit;\n" \
+    "uniform float moving;\n" \
     LRG_LIGHT_SAMPLE_GLSL \
     "out vec3 fragPosition;\n" \
     "out vec2 restXZ;\n" \
     "out float shore;\n" \
     "out float crest;\n" \
     "out vec3 vLight;\n" \
+    "out vec2 slope;\n" \
     "void main() {\n" \
     "    vec3 wp = vec3(matModel * vec4(vertexPosition, 1.0));\n" \
     "    vec2 q = wp.xz;\n" \
@@ -89,6 +91,7 @@
     "    crest = amp > 0.0 ? clamp(off.y / amp, -1.0, 1.0) : 0.0;\n" \
     "    fragPosition = wp + off;\n" \
     "    restXZ = q;\n" \
+    "    slope = vertexTexCoord * moving;\n" \
     "    shore = vertexColor.r;\n" \
     "    vLight = lit == 1 ? lrg_light_sample(fragPosition) : vec3(1.0);\n" \
     "    gl_Position = mvp * vec4(vertexPosition + off, 1.0);\n" \
@@ -104,6 +107,7 @@ static const gchar water_fs[] =
     "in float shore;\n"
     "in float crest;\n"
     "in vec3 vLight;\n"
+    "in vec2 slope;\n"
     "uniform int waveCount;\n"
     "uniform vec4 waveA[4];\n"
     "uniform vec4 waveB[4];\n"
@@ -147,6 +151,7 @@ static const gchar water_fs[] =
     "    vec2 r1 = restXZ * 1.7 + vec2(time * 0.31, time * 0.17);\n"
     "    vec2 r2 = restXZ * 2.9 - vec2(time * 0.23, -time * 0.29);\n"
     "    n.xz += 0.06 * vec2(cos(r1.x + sin(r1.y)), cos(r2.y + sin(r2.x)));\n"
+    "    n.xz -= slope;\n"
     "    n = normalize(n);\n"
     "    vec3 v = normalize(viewPos - fragPosition);\n"
     "    if (dot(v, n) < 0.0 && v.y < 0.0) n = -n;\n"
@@ -199,6 +204,7 @@ static const gchar water_ex_fs[] =
     "in float shore;\n"
     "in float crest;\n"
     "in vec3 vLight;\n"
+    "in vec2 slope;\n"
     "uniform int waveCount;\n"
     "uniform vec4 waveA[32];\n"
     "uniform vec4 waveB[32];\n"
@@ -323,6 +329,7 @@ static const gchar water_ex_fs[] =
     "        vec2 r2 = restXZ * 2.9 - vec2(time * 0.23, -time * 0.29);\n"
     "        n.xz += 0.06 * vec2(cos(r1.x + sin(r1.y)), cos(r2.y + sin(r2.x)));\n"
     "    }\n"
+    "    n.xz -= slope;\n"
     "    n = normalize(n);\n"
     "    vec3 v = normalize(viewPos - fragPosition);\n"
     "    bool under = dot(v, n) < 0.0 && v.y < 0.0;\n"
@@ -413,6 +420,7 @@ typedef struct
     gint          loc_wave_b;
     gint          loc_time;
     gint          loc_lit;
+    gint          loc_moving;
     gint          loc_view;
     gint          loc_shallow;
     gint          loc_deep;
@@ -452,6 +460,20 @@ typedef struct
     gboolean uploaded;
 } Patch;
 
+/* A part of the moving mesh with numbers that fit 16 bits. */
+typedef struct
+{
+    GArray  *positions;   /* 3 floats a vertex */
+    GArray  *slopes;      /* 2 */
+    GArray  *colors;      /* 4 bytes */
+    GArray  *indices;     /* gushort */
+    gfloat   min[3];
+    gfloat   max[3];
+    Mesh     mesh;
+    guint    room[2];     /* vertices and indices the buffers hold */
+    gboolean dirty;
+} Moving;
+
 struct _LrgWaterSurface
 {
     GObject       parent_instance;
@@ -471,6 +493,7 @@ struct _LrgWaterSurface
     gfloat        optics[4];   /* transparency, reflection, refraction, distance */
 
     GPtrArray    *patches;     /* Patch * */
+    GPtrArray    *moving;      /* Moving *, the mesh that changes */
 
     /* the realistic group, all off by default */
     LrgWaterWave   extra[LRG_WATER_SURFACE_MAX_EXTRA_WAVES];
@@ -541,6 +564,32 @@ patch_free (gpointer data)
     g_free (patch);
 }
 
+/* moving_release: gives the buffers of a part back; the numbers stay */
+static void
+moving_release (Moving *m)
+{
+    if (m->room[0] > 0 && IsWindowReady ())
+        UnloadMesh (m->mesh);
+    else
+        lrg_mesh_free_cpu (&m->mesh);
+    memset (&m->mesh, 0, sizeof (m->mesh));
+    m->room[0] = m->room[1] = 0;
+    m->dirty = TRUE;
+}
+
+static void
+moving_free (gpointer data)
+{
+    Moving *m = data;
+
+    moving_release (m);
+    g_array_unref (m->positions);
+    g_array_unref (m->slopes);
+    g_array_unref (m->colors);
+    g_array_unref (m->indices);
+    g_free (m);
+}
+
 static void
 program_free_cpu (Program *p)
 {
@@ -581,6 +630,7 @@ lrg_water_surface_finalize (GObject *object)
     }
     g_clear_object (&self->environment);
     g_clear_pointer (&self->patches, g_ptr_array_unref);
+    g_clear_pointer (&self->moving, g_ptr_array_unref);
 
     G_OBJECT_CLASS (lrg_water_surface_parent_class)->finalize (object);
 }
@@ -609,6 +659,7 @@ lrg_water_surface_init (LrgWaterSurface *self)
 
     self->wave_scale = 1.0f;
     self->patches = g_ptr_array_new_with_free_func (patch_free);
+    self->moving = g_ptr_array_new_with_free_func (moving_free);
     rgb_set (self->shallow, 0.22f, 0.42f, 0.40f);
     rgb_set (self->deep, 0.05f, 0.16f, 0.22f);
     rgb_set (self->foam, 0.92f, 0.95f, 0.96f);
@@ -1178,6 +1229,7 @@ program_load (Program     *p,
     p->loc_wave_b = GetShaderLocation (p->shader, "waveB");
     p->loc_time = GetShaderLocation (p->shader, "time");
     p->loc_lit = GetShaderLocation (p->shader, "lit");
+    p->loc_moving = GetShaderLocation (p->shader, "moving");
     p->loc_view = GetShaderLocation (p->shader, "viewPos");
     p->loc_shallow = GetShaderLocation (p->shader, "shallowColor");
     p->loc_deep = GetShaderLocation (p->shader, "deepColor");
@@ -1529,6 +1581,74 @@ set_waves (LrgWaterSurface *self,
 /* draw_patches: the patches in the frustum.  The waves move a vertex at
  * most the sum of the amplitudes up or down (@pad_y) and the sum of
  * Q x amplitude sideways (@pad_xz), so the boxes grow by that much. */
+/* draw_moving: the mesh that changes, sent when it did */
+static void
+draw_moving (LrgWaterSurface *self,
+             Program         *program,
+             gfloat           pad_y,
+             gfloat           pad_xz)
+{
+    LrgDrawFrustum frustum;
+    gboolean cull;
+    gfloat on = 1.0f;
+    gfloat off = 0.0f;
+    guint i;
+
+    if (self->moving->len == 0)
+        return;
+    cull = lrg_draw_cull_frustum_current (&frustum) && isfinite (pad_y) && isfinite (pad_xz);
+    rlEnableShader (program->shader.id);
+    if (program->loc_moving >= 0)
+        SetShaderValue (program->shader, program->loc_moving, &on, SHADER_UNIFORM_FLOAT);
+    for (i = 0; i < self->moving->len; i++)
+    {
+        Moving *m = g_ptr_array_index (self->moving, i);
+        guint n = m->positions->len / 3;
+
+        if (n == 0)
+            continue;
+        if (cull)
+        {
+            gfloat lo[3] = { m->min[0] - pad_xz, m->min[1] - pad_y, m->min[2] - pad_xz };
+            gfloat hi[3] = { m->max[0] + pad_xz, m->max[1] + pad_y, m->max[2] + pad_xz };
+
+            if (!lrg_draw_cull_frustum_box_visible (&frustum, lo, hi))
+                continue;
+        }
+        if (m->room[0] < n || m->room[1] < m->indices->len)
+        {
+            guint verts = MIN (n + n / 2 + 64, 65535u);
+            guint numbers = (m->indices->len + m->indices->len / 2 + 192) / 3 * 3;
+
+            moving_release (m);
+            m->mesh.vertexCount = (gint)verts;
+            m->mesh.triangleCount = (gint)(numbers / 3);
+            m->mesh.vertices = MemAlloc (sizeof (gfloat) * 3 * verts);
+            m->mesh.texcoords = MemAlloc (sizeof (gfloat) * 2 * verts);
+            m->mesh.colors = MemAlloc (4 * verts);
+            m->mesh.indices = MemAlloc (sizeof (gushort) * numbers);
+            UploadMesh (&m->mesh, TRUE);
+            m->room[0] = verts;
+            m->room[1] = numbers;
+        }
+        if (m->dirty)
+        {
+            UpdateMeshBuffer (m->mesh, 0, m->positions->data, (gint)(n * 3 * sizeof (gfloat)), 0);
+            UpdateMeshBuffer (m->mesh, 1, m->slopes->data, (gint)(n * 2 * sizeof (gfloat)), 0);
+            UpdateMeshBuffer (m->mesh, 3, m->colors->data, (gint)(n * 4), 0);
+            rlUpdateVertexBufferElements (m->mesh.vboId[6], m->indices->data,
+                                          (gint)(m->indices->len * sizeof (gushort)), 0);
+            m->dirty = FALSE;
+        }
+        m->mesh.triangleCount = (gint)(m->indices->len / 3);
+        DrawMesh (m->mesh, program->material, mat_identity ());
+        m->mesh.triangleCount = (gint)(m->room[1] / 3);
+    }
+    rlEnableShader (program->shader.id);
+    if (program->loc_moving >= 0)
+        SetShaderValue (program->shader, program->loc_moving, &off, SHADER_UNIFORM_FLOAT);
+}
+
 static void
 draw_patches (LrgWaterSurface *self,
               Material         material,
@@ -1673,7 +1793,7 @@ lrg_water_surface_draw (LrgWaterSurface *self,
     g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), FALSE);
     g_return_val_if_fail (eye != NULL, FALSE);
 
-    if (self->patches->len == 0)
+    if (self->patches->len == 0 && self->moving->len == 0)
         return TRUE;
     program = ensure_shader (self);
     if (program == NULL)
@@ -1717,6 +1837,7 @@ lrg_water_surface_draw (LrgWaterSurface *self,
     rlDisableBackfaceCulling ();
     rlDisableDepthMask ();
     draw_patches (self, program->material, pad_y, pad_xz);
+    draw_moving (self, program, pad_y, pad_xz);
     rlEnableDepthMask ();
     rlEnableBackfaceCulling ();
     program->material.maps[SCENE_MAP].texture = (Texture2D){ 0 };
@@ -1736,7 +1857,7 @@ lrg_water_surface_draw_depth (LrgWaterSurface *self,
 
     g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), FALSE);
 
-    if (self->patches->len == 0)
+    if (self->patches->len == 0 && self->moving->len == 0)
         return TRUE;
     if (!program_load (program, water_ex_vs, water_depth_fs))
         return FALSE;
@@ -1749,6 +1870,7 @@ lrg_water_surface_draw_depth (LrgWaterSurface *self,
     rlEnableDepthMask ();
     rlColorMask (FALSE, FALSE, FALSE, FALSE);
     draw_patches (self, program->material, pad_y, pad_xz);
+    draw_moving (self, program, pad_y, pad_xz);
     rlColorMask (TRUE, TRUE, TRUE, TRUE);
     rlEnableBackfaceCulling ();
     return TRUE;
@@ -1772,6 +1894,8 @@ lrg_water_surface_release_gpu (LrgWaterSurface *self)
             p->uploaded = FALSE;
         }
     }
+    for (i = 0; i < self->moving->len; i++)
+        moving_release (g_ptr_array_index (self->moving, i));
     program_release (&self->plain);
     program_release (&self->extended);
     program_release (&self->depth_only);
@@ -2114,4 +2238,96 @@ static void
 lrg_water_surface_prewarmable_init (LrgPrewarmableInterface *iface)
 {
     iface->prewarm = lrg_water_surface_prewarm;
+}
+
+static Moving *
+moving_new (void)
+{
+    Moving *m = g_new0 (Moving, 1);
+
+    m->positions = g_array_new (FALSE, FALSE, sizeof (gfloat));
+    m->slopes = g_array_new (FALSE, FALSE, sizeof (gfloat));
+    m->colors = g_array_new (FALSE, FALSE, 1);
+    m->indices = g_array_new (FALSE, FALSE, sizeof (gushort));
+    return m;
+}
+
+void
+lrg_water_surface_set_moving_mesh (LrgWaterSurface *self,
+                                   const gfloat    *positions,
+                                   gsize            n_floats,
+                                   const gfloat    *slopes,
+                                   const gfloat    *foam,
+                                   const guint32   *indices,
+                                   gsize            n_indices)
+{
+    g_autofree guint32 *where = NULL;
+    Moving *m = NULL;
+    guint part = 0;
+    guint32 base = 0;     /* 1 + what a vertex's entry is above in this part */
+    gsize n;
+    gsize t;
+    guint k;
+
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    n = positions != NULL ? n_floats / 3 : 0;
+    if (n == 0 || indices == NULL || n_indices < 3)
+    {
+        g_ptr_array_set_size (self->moving, 0);
+        return;
+    }
+    where = g_new0 (guint32, n);
+    for (t = 0; t + 2 < n_indices; t += 3)
+    {
+        if (indices[t] >= n || indices[t + 1] >= n || indices[t + 2] >= n)
+            continue;
+        if (m == NULL || m->positions->len / 3 + 3 > 65535)
+        {
+            if (m != NULL)
+                base += m->positions->len / 3;
+            if (part == self->moving->len)
+                g_ptr_array_add (self->moving, moving_new ());
+            m = g_ptr_array_index (self->moving, part++);
+            g_array_set_size (m->positions, 0);
+            g_array_set_size (m->slopes, 0);
+            g_array_set_size (m->colors, 0);
+            g_array_set_size (m->indices, 0);
+            for (k = 0; k < 3; k++)
+            {
+                m->min[k] = G_MAXFLOAT;
+                m->max[k] = -G_MAXFLOAT;
+            }
+            m->dirty = TRUE;
+        }
+        for (k = 0; k < 3; k++)
+        {
+            guint32 v = indices[t + k];
+            gushort index;
+
+            if (where[v] <= base)
+            {
+                const gfloat *p = &positions[(gsize)v * 3];
+                gfloat tilt[2] = { 0.0f, 0.0f };
+                guint8 color[4] = { 0, 0, 0, 255 };
+                guint a;
+
+                if (slopes != NULL)
+                    memcpy (tilt, &slopes[(gsize)v * 2], sizeof (tilt));
+                if (foam != NULL)
+                    color[0] = (guint8)(CLAMP (foam[v], 0.0f, 1.0f) * 255.0f + 0.5f);
+                where[v] = base + m->positions->len / 3 + 1;
+                g_array_append_vals (m->positions, p, 3);
+                g_array_append_vals (m->slopes, tilt, 2);
+                g_array_append_vals (m->colors, color, 4);
+                for (a = 0; a < 3; a++)
+                {
+                    m->min[a] = MIN (m->min[a], p[a]);
+                    m->max[a] = MAX (m->max[a], p[a]);
+                }
+            }
+            index = (gushort)(where[v] - base - 1);
+            g_array_append_val (m->indices, index);
+        }
+    }
+    g_ptr_array_set_size (self->moving, (gint)part);
 }

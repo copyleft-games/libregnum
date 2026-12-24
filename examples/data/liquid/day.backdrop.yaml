@@ -1,0 +1,10 @@
+# The sky over the levels of examples/liquids.c.
+sky: cloudy
+scenery: meadow
+foreground: false
+time-of-day: 14.5
+sun-heading: 215.0
+seed: 4
+haze: 0.3
+image-width: 2048
+light: Sun

@@ -72,7 +72,7 @@ follow_the_world (LrgAirGrid      *grid,
 | =lrg_air_grid_set_shape_matrix()=, =lrg_air_grid_set_shape_enabled()=, =lrg_air_grid_remove_shape()= | a door that turns, a pane that breaks |
 | =lrg_air_grid_set_open_sides()= | =LrgAirSides=: where space goes on beyond the grid. All but the bottom at first |
 
-=lrg_air_grid_new()= rounds the size up to bricks of =LRG_AIR_BRICK= (16) cells. A cell of 0.125 m is right for buildings, 0.25 m for large levels. =LRG_AIR_NO_SHAPE= is no shape's id. Not read: skinned characters, foliage, particles, cloth, tile maps, dynamic bodies that draw nothing, mesh and convex colliders of entities that draw nothing.
+=lrg_air_grid_new()= rounds the size up to bricks of =LRG_AIR_BRICK= (16) cells. A cell of 0.125 m is right for buildings, 0.25 m for large levels. =LRG_AIR_NO_SHAPE= is no shape's id. Not read: skinned characters, foliage, particles, cloth, tile maps, dynamic bodies that draw nothing, mesh and convex colliders of entities that draw nothing. =lrg_air_grid_set_skip_movers()= also leaves out every dynamic body and loose piece, for liquids, in which they float.
 
 ** The contract
 :PROPERTIES:
