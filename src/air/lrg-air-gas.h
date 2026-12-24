@@ -312,7 +312,7 @@ gboolean lrg_air_gas_get_room (LrgAirGas    *self,
  * @mass: kg; less than 0 takes it away, as far as there is any
  * @temperature: its temperature in kelvin
  *
- * Puts something into a room at once.
+ * Puts something into a room at once.  A room holds 1000 kg/m3.
  *
  * Returns: the kg that came in
  *
@@ -387,7 +387,8 @@ gboolean lrg_air_gas_ignite (LrgAirGas *self,
  * @temperature: kelvin
  * @watts: heat that it gives off besides
  *
- * A pipe that leaks, a burner, a heater, a person who breathes out.
+ * A pipe that leaks, a burner, a heater, a person who breathes out.  When
+ * @point is in something solid it gives to the air beside that.
  *
  * Returns: its id
  *
@@ -406,7 +407,8 @@ guint lrg_air_gas_add_source (LrgAirGas     *self,
  * @self: an #LrgAirGas
  * @from: (array fixed-size=3): a point in the room it takes air from
  * @to: (array fixed-size=3): a point in the room it blows into; points in no
- *   room are outside, which makes it a vent
+ *   room are outside, which makes it a vent.  From a point in a wall the duct
+ *   goes on through it
  * @flow: m3/s that it moves with no pressure against it
  * @pressure: pascal against which it moves nothing
  *
@@ -495,7 +497,7 @@ void lrg_air_gas_remove (LrgAirGas *self,
  * @dt: seconds
  *
  * Goes on in time.  Any @dt is stable: long ones, and those in which a room
- * would lose much of its air, are cut in parts.
+ * would lose much of its air, are cut in parts, up to some 1200.
  *
  * Since: 0.34
  */

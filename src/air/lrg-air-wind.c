@@ -71,6 +71,8 @@ typedef struct
 typedef struct
 {
 	gfloat *v[2];                /* 3 a point: mean square 1 along each axis for all waves */
+	gfloat  roughness;           /* what it was made for */
+	guint   seed;
 } Turbulence;
 
 struct _AirWindState
@@ -98,6 +100,19 @@ typedef struct
 	gfloat   shelter;
 } Facade;
 
+/* Where the other thread puts what it made.  Both hold on to it: a level that
+ * ends does not wait for work that nobody needs any more. */
+typedef struct
+{
+	GMutex      lock;                 /* of what follows */
+	GCond       done;
+	gboolean    busy;
+	Place      *place;
+	Field      *field;
+	guint       sector;
+	Turbulence *turb;
+} Desk;
+
 struct _LrgAirWind
 {
 	GObject         parent_instance;
@@ -111,18 +126,13 @@ struct _LrgAirWind
 	gdouble         time;
 	gdouble         drift[3];         /* m */
 
-	Turbulence     *turb;
+	Turbulence     *turb;             /* NULL until somebody asks */
 	Place          *place;
 	Field          *fields[SECTORS];
 	LrgAirSnapshot *next;             /* a place not yet looked at */
 
 	GThreadPool    *pool;
-	GMutex          lock;             /* of what follows */
-	GCond           done;
-	gboolean        busy;
-	Place          *new_place;
-	Field          *new_field;
-	guint           new_sector;
+	Desk           *desk;
 
 	GHashTable     *facades;          /* of Facade, by place and normal */
 };
@@ -145,10 +155,12 @@ static GParamSpec *properties[N_PROPS];
 
 typedef struct
 {
+	Desk           *desk;
 	LrgAirSnapshot *snap;             /* make a place of it, or */
-	Place          *place;            /* a flow for it */
+	Place          *place;            /* a flow for it; without either, gusts */
 	guint           sector;
 	gfloat          roughness;
+	guint           seed;
 } Work;
 
 static void
@@ -199,6 +211,24 @@ static void
 turbulence_unref (Turbulence *turbulence)
 {
 	g_atomic_rc_box_release_full (turbulence, turbulence_clear);
+}
+
+static void
+desk_clear (gpointer data)
+{
+	Desk *desk = data;
+
+	g_clear_pointer (&desk->place, place_unref);
+	g_clear_pointer (&desk->field, field_unref);
+	g_clear_pointer (&desk->turb, turbulence_unref);
+	g_mutex_clear (&desk->lock);
+	g_cond_clear (&desk->done);
+}
+
+static void
+desk_unref (Desk *desk)
+{
+	g_atomic_rc_box_release_full (desk, desk_clear);
 }
 
 /* The mean wind at a height over open land, 1 at 10 m. */
@@ -796,18 +826,28 @@ normal_number (GRand *rand)
 	return sqrt (-2.0 * log (1.0 - g_rand_double (rand))) * cos (2.0 * G_PI * g_rand_double (rand));
 }
 
-/* Boxes of turbulence of variance 1 along each axis and length scale @length
- * (of u along the wind, metres). */
+/* How long gusts are at 10 m: EN 1991-1-4, B.1. */
+static gdouble
+gust_length (gdouble roughness)
+{
+	return 300.0 * pow (10.0 / 200.0, 0.67 + 0.05 * log (roughness));
+}
+
+/* Boxes of turbulence of variance 1 along each axis, with waves as long as they
+ * are over land of that roughness.  Takes some tens of milliseconds. */
 static Turbulence *
-turbulence_new (gdouble length,
+turbulence_new (gfloat  roughness,
                 guint32 seed)
 {
+	const gdouble     length = gust_length (roughness);
 	Turbulence       *t = g_atomic_rc_box_new0 (Turbulence);
 	g_autoptr(GRand)  rand = g_rand_new_with_seed (seed);
 	const gsize       total = TURB_N * TURB_N * TURB_N;
 	const gdouble     scale = 1.339 * length;
 	guint             box;
 
+	t->roughness = roughness;
+	t->seed = seed;
 	for (box = 0; box < 2; box++)
 	{
 		const gdouble h = turb_cell[box];
@@ -879,11 +919,10 @@ turbulence_new (gdouble length,
 	return t;
 }
 
-/* How long gusts are at 10 m: EN 1991-1-4, B.1. */
-static gdouble
-gust_length (gdouble roughness)
+static gboolean
+is_gusty (LrgAirWind *self)
 {
-	return 300.0 * pow (10.0 / 200.0, 0.67 + 0.05 * log (roughness));
+	return self->speed > 0.0f && self->turbulence > 0.0f;
 }
 
 static void
@@ -896,6 +935,8 @@ turbulence_at (const AirWindState *self,
 	guint k;
 
 	out[0] = out[1] = out[2] = 0.0f;
+	if (self->turbulence == NULL || !isfinite (point[0]) || !isfinite (point[1]) || !isfinite (point[2]))
+		return;
 	for (box = 0; box < 2; box++)
 	{
 		const gfloat *v = self->turbulence->v[box];
@@ -938,6 +979,11 @@ _lrg_air_wind_state_new (LrgAirWind *self)
 	guint         first;
 	guint         i;
 
+	/* a wind that is there from the beginning has its gusts at once, that takes
+	 * a moment while a level loads; what changes later comes from the other
+	 * thread, and until then the old ones go on */
+	if (self->turb == NULL && is_gusty (self) && self->time < 1.0)
+		self->turb = turbulence_new (self->roughness, self->seed);
 	at -= SECTORS * floor (at / SECTORS);
 	first = (guint) at % SECTORS;
 	for (i = 0; i < 2; i++)
@@ -950,7 +996,7 @@ _lrg_air_wind_state_new (LrgAirWind *self)
 		else
 			state->share[i] = 0.0f;
 	}
-	state->turbulence = g_atomic_rc_box_acquire (self->turb);
+	state->turbulence = self->turb != NULL ? g_atomic_rc_box_acquire (self->turb) : NULL;
 	state->speed = self->speed;
 	state->way[0] = (gfloat) cos (angle);
 	state->way[1] = (gfloat) sin (angle);
@@ -980,7 +1026,7 @@ _lrg_air_wind_state_free (AirWindState *self)
 	for (i = 0; i < 2; i++)
 		if (self->field[i] != NULL)
 			field_unref (self->field[i]);
-	turbulence_unref (self->turbulence);
+	g_clear_pointer (&self->turbulence, turbulence_unref);
 	g_free (self);
 }
 
@@ -1261,6 +1307,7 @@ work_free (Work *work)
 {
 	g_clear_pointer (&work->snap, lrg_air_snapshot_unref);
 	g_clear_pointer (&work->place, place_unref);
+	g_clear_pointer (&work->desk, desk_unref);
 	g_free (work);
 }
 
@@ -1269,21 +1316,26 @@ do_work (gpointer data,
          gpointer user_data)
 {
 	Work       *work = data;
-	LrgAirWind *self = user_data;
+	Desk       *desk = work->desk;
 	Place      *place = NULL;
 	Field      *field = NULL;
+	Turbulence *turb = NULL;
 
 	if (work->snap != NULL)
 		place = place_new (work->snap);
+	else if (work->place == NULL)
+		turb = turbulence_new (work->roughness, work->seed);
 	else
 		field = field_new (work->place, work->sector, work->roughness);
-	g_mutex_lock (&self->lock);
-	self->new_place = place;
-	self->new_field = field;
-	self->new_sector = work->sector;
-	self->busy = FALSE;
-	g_cond_broadcast (&self->done);
-	g_mutex_unlock (&self->lock);
+	(void) user_data;
+	g_mutex_lock (&desk->lock);
+	desk->place = place;
+	desk->field = field;
+	desk->turb = turb;
+	desk->sector = work->sector;
+	desk->busy = FALSE;
+	g_cond_broadcast (&desk->done);
+	g_mutex_unlock (&desk->lock);
 	work_free (work);
 }
 
@@ -1292,29 +1344,35 @@ do_work (gpointer data,
 static gboolean
 manage (LrgAirWind *self)
 {
+	Desk   *desk = self->desk;
 	Work   *work = NULL;
 	gdouble at = self->heading / (360.0 / SECTORS);
 	guint   first;
 	guint   i;
 
-	g_mutex_lock (&self->lock);
-	if (self->busy)
+	g_mutex_lock (&desk->lock);
+	if (desk->busy)
 	{
-		g_mutex_unlock (&self->lock);
+		g_mutex_unlock (&desk->lock);
 		return TRUE;
 	}
-	if (self->new_place != NULL)
+	if (desk->place != NULL)
 	{
 		g_clear_pointer (&self->place, place_unref);
-		self->place = g_steal_pointer (&self->new_place);
+		self->place = g_steal_pointer (&desk->place);
 		g_hash_table_remove_all (self->facades);
 	}
-	if (self->new_field != NULL)
+	if (desk->field != NULL)
 	{
-		g_clear_pointer (&self->fields[self->new_sector], field_unref);
-		self->fields[self->new_sector] = g_steal_pointer (&self->new_field);
+		g_clear_pointer (&self->fields[desk->sector], field_unref);
+		self->fields[desk->sector] = g_steal_pointer (&desk->field);
 	}
-	g_mutex_unlock (&self->lock);
+	if (desk->turb != NULL)
+	{
+		g_clear_pointer (&self->turb, turbulence_unref);
+		self->turb = g_steal_pointer (&desk->turb);
+	}
+	g_mutex_unlock (&desk->lock);
 
 	at -= SECTORS * floor (at / SECTORS);
 	first = (guint) at % SECTORS;
@@ -1339,9 +1397,17 @@ manage (LrgAirWind *self)
 			work->sector = sector;
 			work->roughness = self->roughness;
 		}
+	if (work == NULL && is_gusty (self)
+	    && (self->turb == NULL || self->turb->roughness != self->roughness || self->turb->seed != self->seed))
+	{
+		work = g_new0 (Work, 1);
+		work->roughness = self->roughness;
+		work->seed = self->seed;
+	}
 	if (work == NULL)
 		return FALSE;
-	self->busy = TRUE;
+	work->desk = g_atomic_rc_box_acquire (desk);
+	desk->busy = TRUE;
 	/* without a new thread it waits for one: it is in the queue either way */
 	(void) g_thread_pool_push (self->pool, work, NULL);
 	return TRUE;
@@ -1354,6 +1420,7 @@ lrg_air_wind_step (LrgAirWind *self,
 	const gdouble angle = (gdouble) self->heading * G_PI / 180.0;
 
 	g_return_if_fail (LRG_IS_AIR_WIND (self));
+	g_return_if_fail (dt >= 0.0 && isfinite (dt));
 
 	self->time += dt;
 	/* a little askew, so that a place meets another part of the box each time
@@ -1371,10 +1438,10 @@ lrg_air_wind_finish (LrgAirWind *self)
 
 	while (manage (self))
 	{
-		g_mutex_lock (&self->lock);
-		while (self->busy)
-			g_cond_wait (&self->done, &self->lock);
-		g_mutex_unlock (&self->lock);
+		g_mutex_lock (&self->desk->lock);
+		while (self->desk->busy)
+			g_cond_wait (&self->desk->done, &self->desk->lock);
+		g_mutex_unlock (&self->desk->lock);
 	}
 }
 
@@ -1399,9 +1466,10 @@ lrg_air_wind_set_velocity (LrgAirWind *self,
                            gfloat      x,
                            gfloat      z)
 {
-	g_return_if_fail (LRG_IS_AIR_WIND (self));
+	g_return_if_fail (LRG_IS_AIR_WIND (self) && isfinite (x) && isfinite (z));
 
-	self->speed = sqrtf (x * x + z * z);
+	/* no more than the property takes */
+	self->speed = MIN (hypotf (x, z), 150.0f);
 	if (self->speed > 0.0f)
 		self->heading = atan2f (z, x) * (gfloat) (180.0 / G_PI);
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_SPEED]);
@@ -1427,17 +1495,15 @@ lrg_air_wind_finalize (GObject *object)
 	LrgAirWind *self = LRG_AIR_WIND (object);
 	guint       i;
 
-	g_thread_pool_free (self->pool, FALSE, TRUE);
+	/* what is in work ends by itself */
+	g_thread_pool_free (self->pool, FALSE, FALSE);
+	g_clear_pointer (&self->desk, desk_unref);
 	g_clear_pointer (&self->next, lrg_air_snapshot_unref);
-	g_clear_pointer (&self->new_place, place_unref);
-	g_clear_pointer (&self->new_field, field_unref);
 	g_clear_pointer (&self->place, place_unref);
 	for (i = 0; i < SECTORS; i++)
 		g_clear_pointer (&self->fields[i], field_unref);
-	turbulence_unref (self->turb);
+	g_clear_pointer (&self->turb, turbulence_unref);
 	g_hash_table_unref (self->facades);
-	g_mutex_clear (&self->lock);
-	g_cond_clear (&self->done);
 	G_OBJECT_CLASS (lrg_air_wind_parent_class)->finalize (object);
 }
 
@@ -1469,7 +1535,6 @@ lrg_air_wind_set_property (GObject      *object,
                            GParamSpec   *pspec)
 {
 	LrgAirWind *self = LRG_AIR_WIND (object);
-	guint       i;
 
 	switch (prop_id)
 	{
@@ -1480,13 +1545,8 @@ lrg_air_wind_set_property (GObject      *object,
 		self->heading = g_value_get_float (value);
 		break;
 	case PROP_ROUGHNESS:
-		if (self->roughness == g_value_get_float (value) && self->turb != NULL)
-			break;
+		/* the flow and the gusts that belong to it are made on the other thread */
 		self->roughness = g_value_get_float (value);
-		for (i = 0; i < SECTORS; i++)
-			g_clear_pointer (&self->fields[i], field_unref);
-		g_clear_pointer (&self->turb, turbulence_unref);
-		self->turb = turbulence_new (gust_length (self->roughness), self->seed);
 		break;
 	case PROP_TURBULENCE:
 		self->turbulence = g_value_get_float (value);
@@ -1495,11 +1555,7 @@ lrg_air_wind_set_property (GObject      *object,
 		self->density = g_value_get_float (value);
 		break;
 	case PROP_SEED:
-		if (self->seed == g_value_get_uint (value))
-			break;
 		self->seed = g_value_get_uint (value);
-		g_clear_pointer (&self->turb, turbulence_unref);
-		self->turb = turbulence_new (gust_length (self->roughness), self->seed);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1539,7 +1595,9 @@ lrg_air_wind_class_init (LrgAirWindClass *klass)
 	 * LrgAirWind:roughness:
 	 *
 	 * The roughness length of the land in metres: 0.0003 at sea, 0.05 for
-	 * fields, 0.3 for suburbs, 1 for cities (EN 1991-1-4, table 4.1).
+	 * fields, 0.3 for suburbs, 1 for cities (EN 1991-1-4, table 4.1).  When it
+	 * changes while the wind blows, the gusts of before go on for the fractions
+	 * of a second that another thread needs for the new ones.
 	 *
 	 * Since: 0.34
 	 */
@@ -1581,11 +1639,11 @@ lrg_air_wind_init (LrgAirWind *self)
 	self->density = 1.2f;
 	self->seed = 1;
 	self->roughness = 0.05f;
-	self->turb = turbulence_new (gust_length (self->roughness), self->seed);
 	self->facades = g_hash_table_new_full (facade_hash, facade_equal, g_free, NULL);
-	g_mutex_init (&self->lock);
-	g_cond_init (&self->done);
-	self->pool = g_thread_pool_new (do_work, self, 1, FALSE, NULL);
+	self->desk = g_atomic_rc_box_new0 (Desk);
+	g_mutex_init (&self->desk->lock);
+	g_cond_init (&self->desk->done);
+	self->pool = g_thread_pool_new (do_work, NULL, 1, FALSE, NULL);
 }
 
 LrgAirWind *

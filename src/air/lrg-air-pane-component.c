@@ -39,6 +39,7 @@ struct _LrgAirPaneComponent
 	gulong        stepped;
 	gboolean      broken;
 	gdouble       holds;            /* Pa, < 0: not worked out */
+	gfloat        held[2];          /* m, the sides that is for */
 	gdouble       load;
 	GWeakRef      air;              /* the LrgAirFlowComponent found last */
 	guint         wait;
@@ -121,9 +122,10 @@ measure (LrgAirPaneComponent *self,
 		const gfloat scale = sqrtf (m[4u * k] * m[4u * k] + m[4u * k + 1u] * m[4u * k + 1u] + m[4u * k + 2u] * m[4u * k + 2u]);
 		guint        j;
 
-		if (scale <= 0.0f)
-			return FALSE;
 		size[k] = self->size[k] * scale;
+		/* nothing, or no number: such an entity has no pane */
+		if (!(size[k] >= 1e-5f && size[k] <= 1e4f) || !isfinite (m[12u + k]))
+			return FALSE;
 		for (j = 0; j < 3; j++)
 			m[4u * k + j] /= scale;
 		if (size[k] < size[*out_thin])
@@ -207,7 +209,7 @@ crack_of (LrgAirPaneComponent *self,
 	static GHashTable  *all = NULL;
 	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	const gchar        *guid = entity != NULL ? lrg_entity3d_get_guid (entity) : NULL;
-	const gint          large = (gint) floor (log (MAX (area, 1e-4)) / log (1.5) + 0.5);
+	const gint          large = (gint) floor (log (CLAMP (area, 1e-4, 1e4)) / log (1.5) + 0.5);
 	const gint          thick = (gint) floor (log (self->thickness) / log (1.5) + 0.5);
 	const guint         which = (guid != NULL ? g_str_hash (guid) : 0u) & 3u;
 	const guint         key = ((guint) (large + 64) & 0xffu) << 16 | ((guint) (thick + 64) & 0xffu) << 8 | which;
@@ -399,12 +401,15 @@ find_strength (LrgAirPaneComponent *self,
                const gfloat        *size,
                guint                thin)
 {
-	const gdouble width = size[(thin + 1u) % 3u];
-	const gdouble height = size[(thin + 2u) % 3u];
+	const gfloat width = size[(thin + 1u) % 3u];
+	const gfloat height = size[(thin + 2u) % 3u];
 
-	if (self->holds >= 0.0)
+	/* an entity may be scaled while the level runs */
+	if (self->holds >= 0.0 && self->held[0] == width && self->held[1] == height)
 		return;
-	(void) crack_of (self, width * height);
+	self->held[0] = width;
+	self->held[1] = height;
+	(void) crack_of (self, (gdouble) width * height);
 	self->holds = lrg_air_pane_get_strength (width, height, self->thickness, 1e6 * self->strength);
 }
 
@@ -450,6 +455,17 @@ lrg_air_pane_component_fixed_update (LrgComponent *component,
 	self->load = fabs (drop) / self->holds;
 	if (self->load >= 1.0)
 		_lrg_air_pane_component_shatter (self, drop, NULL);
+}
+
+/* What waits for the shards of this level ends with it. */
+static void
+lrg_air_pane_component_world_exited (LrgComponent *component,
+                                     LrgWorld3D   *world)
+{
+	LrgAirPaneComponent *self = LRG_AIR_PANE_COMPONENT (component);
+
+	g_clear_signal_handler (&self->stepped, world);
+	g_ptr_array_set_size (self->unknown, 0);
 }
 
 static void
@@ -515,6 +531,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	object_class->get_property = lrg_air_pane_component_get_property;
 	object_class->set_property = lrg_air_pane_component_set_property;
 	component_class->fixed_update = lrg_air_pane_component_fixed_update;
+	component_class->world_exited = lrg_air_pane_component_world_exited;
 
 	/**
 	 * LrgAirPaneComponent:size-x:

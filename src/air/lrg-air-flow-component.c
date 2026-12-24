@@ -18,6 +18,7 @@
 #include "lrg-air-follow.h"
 #include "lrg-air-share-private.h"
 #include "lrg-air-smoke-component.h"
+#include "lrg-air-smoke-private.h"
 #include "../world3d/lrg-entity3d.h"
 
 struct _LrgAirFlowComponent
@@ -38,6 +39,7 @@ struct _LrgAirFlowComponent
 	gboolean      follow_all;
 	gboolean      live;
 	gboolean      smoky;
+	gboolean      smokeless;        /* it could not be made */
 	gfloat        smoke_size[3];
 	guint         smoke_level;
 
@@ -87,25 +89,27 @@ enum
 
 static GParamSpec *properties[N_PROPS];
 
+/* Where the renderer looks for it. */
+static void
+show_smoke (LrgAirFlowComponent *self,
+            LrgWorld3D          *world)
+{
+	if (self->shown_in == world)
+		return;
+	/* another one of the level may be there by now */
+	if (self->shown_in != NULL && g_object_get_data (G_OBJECT (self->shown_in), "lrg-air-smoke") == self->smoke)
+		g_object_set_data (G_OBJECT (self->shown_in), "lrg-air-smoke", NULL);
+	self->shown_in = world;
+	if (world != NULL)
+		g_object_set_data (G_OBJECT (world), "lrg-air-smoke", self->smoke);
+}
+
 static void
 drop_smoke (LrgAirFlowComponent *self)
 {
-	if (self->shown_in != NULL && g_object_get_data (G_OBJECT (self->shown_in), "lrg-air-smoke") == self->smoke)
-		g_object_set_data (G_OBJECT (self->shown_in), "lrg-air-smoke", NULL);
-	self->shown_in = NULL;
+	show_smoke (self, NULL);
 	g_clear_object (&self->smoke);
-}
-
-/* Switched off, its smoke does not hang in the air as it was. */
-static void
-on_enabled (LrgAirFlowComponent *self)
-{
-	if (self->shown_in == NULL)
-		return;
-	if (lrg_component_get_enabled (LRG_COMPONENT (self)))
-		g_object_set_data (G_OBJECT (self->shown_in), "lrg-air-smoke", self->smoke);
-	else if (g_object_get_data (G_OBJECT (self->shown_in), "lrg-air-smoke") == self->smoke)
-		g_object_set_data (G_OBJECT (self->shown_in), "lrg-air-smoke", NULL);
+	self->smokeless = FALSE;
 }
 
 static void
@@ -118,6 +122,18 @@ drop (LrgAirFlowComponent *self)
 	g_clear_object (&self->flow);
 	g_clear_object (&self->early);
 	g_clear_pointer (&self->share, _lrg_air_share_leave);
+}
+
+/* Switched off nothing of it is seen or felt; what it knows stays. */
+static void
+on_enabled (LrgAirFlowComponent *self)
+{
+	if (lrg_component_get_enabled (LRG_COMPONENT (self)))
+		return;
+	show_smoke (self, NULL);
+	if (self->flow != NULL)
+		_lrg_air_follow_drop_level (self->flow);
+	self->turn = 0;
 }
 
 static void
@@ -200,7 +216,7 @@ lrg_air_flow_component_get_smoke (LrgAirFlowComponent *self)
 
 	g_return_val_if_fail (LRG_IS_AIR_FLOW_COMPONENT (self), NULL);
 
-	if (self->smoke != NULL || !self->smoky || lrg_air_flow_component_get_flow (self) == NULL)
+	if (self->smoke != NULL || !self->smoky || self->smokeless || lrg_air_flow_component_get_flow (self) == NULL)
 		return self->smoke;
 	world = lrg_component_get_world3d (LRG_COMPONENT (self));
 	lrg_entity3d_get_world_matrix (lrg_component_get_entity (LRG_COMPONENT (self)), matrix);
@@ -211,12 +227,11 @@ lrg_air_flow_component_get_smoke (LrgAirFlowComponent *self)
 	if (self->smoke == NULL)
 	{
 		g_warning ("LrgAirFlowComponent: no smoke: %s", error->message);
-		self->smoky = FALSE;
+		/* the property stays what the level says */
+		self->smokeless = TRUE;
 		return NULL;
 	}
-	/* where the renderer looks for it */
-	self->shown_in = world;
-	g_object_set_data (G_OBJECT (world), "lrg-air-smoke", self->smoke);
+	show_smoke (self, world);
 	return self->smoke;
 }
 
@@ -266,6 +281,8 @@ lead_smoke (LrgAirFlowComponent *self,
 		if (!lrg_component_get_enabled (c) || lrg_component_get_entity (c) == NULL)
 			continue;
 		lrg_entity3d_get_world_matrix (lrg_component_get_entity (c), m);
+		if (!isfinite (m[12]) || !isfinite (m[13]) || !isfinite (m[14]))
+			continue;
 		for (k = 0; k < 3; k++)
 		{
 			lo[k] = MIN (lo[k], m[12u + k]);
@@ -327,7 +344,7 @@ _lrg_air_flow_component_burst (LrgAirFlowComponent *self,
 	LrgAirFlow  *flow = lrg_air_flow_component_get_flow (self);
 	LrgAirSample air;
 
-	if (flow == NULL)
+	if (flow == NULL || !isfinite (point[0]) || !isfinite (point[1]) || !isfinite (point[2]) || !isfinite (soot) || !isfinite (joules))
 		return;
 	if (lrg_air_flow_component_get_smoke (self) != NULL)
 	{
@@ -389,10 +406,12 @@ lrg_air_flow_component_fixed_update (LrgComponent *component,
 	start = g_get_monotonic_time ();
 	if (lrg_air_flow_component_get_smoke (self) != NULL)
 	{
+		show_smoke (self, world);
 		if (self->turn % 15u == 0)
 			lead_smoke (self, world);
 		if (++self->waited >= self->pace)
 		{
+			_lrg_air_smoke_set_live (self->smoke, _lrg_air_share_is_live (world));
 			lrg_air_smoke_step (self->smoke, MIN (step * (gfloat) self->waited, 0.1f));
 			self->waited = 0;
 		}
@@ -449,6 +468,18 @@ lrg_air_flow_component_get_property (GObject    *object,
 	}
 }
 
+/* Another place: all is made anew with the next step. */
+static void
+resize (LrgAirFlowComponent *self,
+        gfloat              *number,
+        gfloat               value)
+{
+	if (*number == value)
+		return;
+	*number = value;
+	drop (self);
+}
+
 static void
 lrg_air_flow_component_set_property (GObject      *object,
                                      guint         prop_id,
@@ -459,10 +490,10 @@ lrg_air_flow_component_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
-	case PROP_SIZE_X:       self->size[0] = g_value_get_float (value); break;
-	case PROP_SIZE_Y:       self->size[1] = g_value_get_float (value); break;
-	case PROP_SIZE_Z:       self->size[2] = g_value_get_float (value); break;
-	case PROP_CELL:         self->cell = g_value_get_float (value); break;
+	case PROP_SIZE_X:       resize (self, &self->size[0], g_value_get_float (value)); break;
+	case PROP_SIZE_Y:       resize (self, &self->size[1], g_value_get_float (value)); break;
+	case PROP_SIZE_Z:       resize (self, &self->size[2], g_value_get_float (value)); break;
+	case PROP_CELL:         resize (self, &self->cell, g_value_get_float (value)); break;
 	case PROP_WIND_SPEED:   self->wind_speed = g_value_get_float (value); self->wind_new = TRUE; break;
 	case PROP_WIND_HEADING: self->wind_heading = g_value_get_float (value); self->wind_new = TRUE; break;
 	case PROP_ROUGHNESS:    self->roughness = g_value_get_float (value); self->wind_new = TRUE; break;
@@ -501,7 +532,8 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 * LrgAirFlowComponent:size-x:
 	 *
 	 * Metres along x that are looked at in cells, about the entity.  Outside
-	 * of them the wind blows over open land.
+	 * of them the wind blows over open land.  Changing it, one of the other two
+	 * or the cell while the level runs begins with new air in all rooms.
 	 *
 	 * Since: 0.34
 	 */

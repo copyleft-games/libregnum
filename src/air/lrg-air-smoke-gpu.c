@@ -140,7 +140,7 @@ static const gchar *emit_source =
 	"	vec2 s = S[i];\n"
 	"	for (int b = 0; b < u_balls; b++)\n"
 	"		s += in_ball (b, vec3 (c) + 0.5) * balls[b].give.yx;\n"
-	"	S[i] = s;\n"
+	"	S[i] = vec2 (min (s.x, 20000.0), s.y);\n"
 	"}\n";
 
 /* FIELD is what a component is read from. */
@@ -789,13 +789,15 @@ _lrg_air_smoke_gpu_compute (SmokeGpu *gpu)
 	return gpu->compute;
 }
 
-/* The faces of all levels, as _lrg_air_poisson_set_faces() makes them. */
-void
-_lrg_air_smoke_gpu_place (LrgAirSmoke *self)
+/* The faces of all levels, as _lrg_air_poisson_set_faces() makes them: the
+ * numbers for the buffers c and m, one after the other.  Of @self it reads the
+ * place, and of the card's side only the sizes: any thread may do it. */
+gfloat *
+_lrg_air_smoke_gpu_prepare_place (const LrgAirSmoke *self)
 {
-	SmokeGpu          *g = self->gpu;
-	g_autofree gfloat *c = g_new (gfloat, 4u * self->total);
-	g_autofree gfloat *m = g_new0 (gfloat, 4u * g->all);
+	const SmokeGpu    *g = self->gpu;
+	gfloat            *c = g_new0 (gfloat, 4u * self->total + 4u * g->all);
+	gfloat            *m = c + 4u * self->total;
 	const gsize        stride[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
 	gsize              i;
 	guint              l;
@@ -843,8 +845,20 @@ _lrg_air_smoke_gpu_place (LrgAirSmoke *self)
 					q[3] += 0.5f * from[4u * i + 3u];
 				}
 	}
+	return c;
+}
+
+/* @prepared: what the call above gave, or NULL to have it made here. */
+static void
+write_place (LrgAirSmoke  *self,
+             const gfloat *prepared)
+{
+	SmokeGpu          *g = self->gpu;
+	g_autofree gfloat *own = prepared == NULL ? _lrg_air_smoke_gpu_prepare_place (self) : NULL;
+	const gfloat      *c = prepared != NULL ? prepared : own;
+
 	lrg_gpu_buffer_write (g->c, 0, c, 16u * self->total);
-	lrg_gpu_buffer_write (g->m, 0, m, 16u * g->all);
+	lrg_gpu_buffer_write (g->m, 0, c + 4u * self->total, 16u * g->all);
 }
 
 static void
@@ -950,7 +964,7 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 	lrg_gpu_compute_begin_timer (g->compute, "air.smoke");
 	if (self->place_new)
 	{
-		_lrg_air_smoke_gpu_place (self);
+		write_place (self, NULL);
 		g->more = TRUE;
 	}
 	if (n_patches > 0)
@@ -1103,13 +1117,14 @@ _lrg_air_smoke_gpu_fill (LrgAirSmoke  *self,
                          const gfloat *fresh)
 {
 	/* nothing was in a box that comes from that far */
-	_lrg_air_smoke_gpu_move (self, self->n, fresh);
+	_lrg_air_smoke_gpu_move (self, self->n, fresh, NULL);
 }
 
 void
 _lrg_air_smoke_gpu_move (LrgAirSmoke  *self,
                          const gint   *by,
-                         const gfloat *fresh)
+                         const gfloat *fresh,
+                         const gfloat *prepared)
 {
 	SmokeGpu     *g = self->gpu;
 	const gsize   size = 5u * self->total;
@@ -1138,7 +1153,7 @@ _lrg_air_smoke_gpu_move (LrgAirSmoke  *self,
 	g->last = last;
 	g_clear_object (&g->out_later);
 
-	_lrg_air_smoke_gpu_place (self);
+	write_place (self, prepared);
 	self->place_new = FALSE;
 	lrg_gpu_buffer_write (g->out, 0, fresh, size * sizeof *fresh);
 	lrg_gpu_buffer_clear (g->e);

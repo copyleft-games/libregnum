@@ -294,4 +294,9 @@ gboolean _lrg_landscape_component_is_ground (const LrgRenderItem *item);
 LandData * _lrg_landscape_component_get_land (LrgLandscapeComponent  *self,
                                               LrgLandscape          **out_document);
 
+/* The wind of this moment, "x z unsteadiness" as in the property, for one that
+ * changes all the time. */
+void _lrg_landscape_component_blow (LrgLandscapeComponent *self,
+                                    const gfloat          *wind);
+
 G_END_DECLS

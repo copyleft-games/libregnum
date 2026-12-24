@@ -17,6 +17,8 @@
 #include "lrg-air-wind-private.h"
 
 #define REST 0.5                 /* s a place has to be still before the wind looks at it again */
+#define PATIENCE 5.0             /* s that the wind goes round a place of before at most */
+#define FASTEST  3000.0f         /* m/s that anything here blows or moves with */
 
 typedef struct
 {
@@ -35,6 +37,7 @@ typedef struct
 	gfloat speed;
 	gfloat duration;
 	gfloat left;
+	gfloat share;              /* of its speed, in the mean over this step */
 	gboolean soft;             /* bodies have had their push */
 } Puff;
 
@@ -76,6 +79,7 @@ struct _LrgAirFlow
 	AirWindState *now;            /* of the wind, for facades */
 	guint64       serial;
 	gdouble       still;          /* s since the place changed; < 0: the wind knows it */
+	gdouble       behind;         /* s that the wind has not known it */
 	GArray       *jets;
 	GArray       *puffs;
 	GArray       *movers;
@@ -204,7 +208,7 @@ add_puff (const Puff   *puff,
 		return;
 	/* a source that fills its ball: rises with the distance, then falls with
 	 * its square */
-	speed = puff->speed * puff->left / puff->duration;
+	speed = puff->speed * puff->share;
 	speed *= far < puff->radius ? far / puff->radius : puff->radius * puff->radius / (far * far);
 	for (k = 0; k < 3; k++)
 		velocity[k] += speed * way[k] / far;
@@ -261,7 +265,8 @@ add_detail (const AirDetail *detail,
 	{
 		gfloat at = (point[k] - detail->origin[k]) / detail->h - 0.5f;
 
-		if (at <= 0.0f || at >= (gfloat) (detail->n[k] - 1))
+		/* no number is not in it either */
+		if (!(at > 0.0f && at < (gfloat) (detail->n[k] - 1)))
 			return;
 		share = MIN (share, 0.5f * MIN (at, (gfloat) (detail->n[k] - 1) - at));
 		c[k] = (gint) at;
@@ -311,6 +316,12 @@ _lrg_air_state_sample (LrgAirState  *self,
 {
 	guint i;
 
+	if (!isfinite (point[0]) || !isfinite (point[1]) || !isfinite (point[2]))
+	{
+		/* a body that the physics lost, say */
+		*out = self->gas->outside;
+		return FALSE;
+	}
 	if (!_lrg_air_gas_state_sample (self->gas, point, out))
 		return FALSE;
 	if (out->outside)
@@ -440,6 +451,7 @@ lrg_air_flow_step (LrgAirFlow *self,
 	g_return_if_fail (dt >= 0.0 && isfinite (dt));
 
 	self->still += self->still >= 0.0 ? dt : 0.0;
+	self->behind += self->still >= 0.0 ? dt : 0.0;
 	if (self->grid != NULL)
 	{
 		g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (self->grid);
@@ -449,13 +461,17 @@ lrg_air_flow_step (LrgAirFlow *self,
 			gboolean first = self->serial == G_MAXUINT64;
 
 			self->serial = lrg_air_snapshot_get_serial (snap);
+			if (self->still < 0.0)
+				self->behind = 0.0;
 			self->still = first ? REST : 0.0;
 			lrg_air_gas_set_snapshot (self->gas, snap);
 		}
 		/* the wind goes round it anew once it is at rest: that takes a
-		 * moment on another thread */
-		if (self->still >= REST)
+		 * moment on another thread.  Where something always moves it cannot
+		 * wait for that. */
+		if (self->still >= REST || (self->still >= 0.0 && self->behind >= PATIENCE))
 		{
+			self->behind = 0.0;
 			lrg_air_wind_set_snapshot (self->wind, snap);
 			self->still = -1.0;
 		}
@@ -468,11 +484,19 @@ lrg_air_flow_step (LrgAirFlow *self,
 	lrg_air_gas_step (self->gas, dt);
 	for (i = self->puffs->len; i > 0; i--)
 	{
-		Puff *puff = &g_array_index (self->puffs, Puff, i - 1u);
+		Puff        *puff = &g_array_index (self->puffs, Puff, i - 1u);
+		const gfloat after = MAX (puff->left - (gfloat) dt, 0.0f);
 
-		puff->left -= (gfloat) dt;
 		if (puff->left <= 0.0f)
+		{
 			g_array_remove_index_fast (self->puffs, i - 1u);
+			continue;
+		}
+		/* its mean over the step, so that a blast gives the same push at every
+		 * frame rate, and one shorter than a step any at all */
+		puff->share = after > 0.0f ? (puff->left - 0.5f * (gfloat) dt) / puff->duration
+		                           : 0.5f * puff->left / (gfloat) dt * (puff->left / puff->duration);
+		puff->left = after;
 	}
 	make_state (self);
 	g_array_set_size (self->movers, 0);
@@ -569,19 +593,25 @@ lrg_air_flow_get_pressure_drop (LrgAirFlow   *self,
 	return TRUE;
 }
 
+static gboolean
+are_numbers (const gfloat *v)
+{
+	return isfinite (v[0]) && isfinite (v[1]) && isfinite (v[2]);
+}
+
 static void
 aim (Jet          *jet,
      const gfloat *point,
      const gfloat *direction,
      gfloat        speed)
 {
-	gfloat length = sqrtf (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+	gfloat length = hypotf (hypotf (direction[0], direction[1]), direction[2]);
 	guint  k;
 
 	memcpy (jet->center, point, sizeof jet->center);
 	for (k = 0; k < 3; k++)
 		jet->normal[k] = length > 0.0f ? direction[k] / length : (k == 1 ? -1.0f : 0.0f);
-	jet->speed = speed;
+	jet->speed = CLAMP (speed, -FASTEST, FASTEST);
 }
 
 guint
@@ -594,6 +624,7 @@ lrg_air_flow_add_jet (LrgAirFlow   *self,
 	Jet jet;
 
 	g_return_val_if_fail (LRG_IS_AIR_FLOW (self) && point != NULL && direction != NULL && area > 0.0f, 0);
+	g_return_val_if_fail (are_numbers (point) && are_numbers (direction) && isfinite (area) && isfinite (speed), 0);
 
 	memset (&jet, 0, sizeof jet);
 	jet.id = ++self->next_id;
@@ -613,6 +644,7 @@ lrg_air_flow_set_jet (LrgAirFlow   *self,
 	guint i;
 
 	g_return_if_fail (LRG_IS_AIR_FLOW (self) && point != NULL && direction != NULL);
+	g_return_if_fail (are_numbers (point) && are_numbers (direction) && isfinite (speed));
 	for (i = 0; i < self->jets->len; i++)
 		if (g_array_index (self->jets, Jet, i).id == jet)
 			aim (&g_array_index (self->jets, Jet, i), point, direction, speed);
@@ -640,10 +672,13 @@ puff (LrgAirFlow   *self,
 {
 	Puff puff;
 
+	g_return_if_fail (are_numbers (point) && isfinite (radius) && isfinite (speed) && isfinite (duration));
+
 	memcpy (puff.center, point, sizeof puff.center);
 	puff.radius = radius;
-	puff.speed = speed;
+	puff.speed = CLAMP (speed, -FASTEST, FASTEST);
 	puff.duration = puff.left = duration;
+	puff.share = 1.0f;
 	puff.soft = soft;
 	g_array_append_val (self->puffs, puff);
 }
@@ -676,13 +711,20 @@ lrg_air_flow_set_mover (LrgAirFlow   *self,
                         gfloat        radius,
                         const gfloat *velocity)
 {
-	Mover mover;
+	Mover  mover;
+	gfloat speed;
+	guint  k;
 
 	g_return_if_fail (LRG_IS_AIR_FLOW (self) && center != NULL && velocity != NULL);
+	/* what a game lost out of its hands moves nothing */
+	if (!are_numbers (center) || !are_numbers (velocity) || !(radius > 0.0f) || !isfinite (radius))
+		return;
 	mover.id = id;
 	memcpy (mover.center, center, sizeof mover.center);
 	mover.radius = radius;
-	memcpy (mover.velocity, velocity, sizeof mover.velocity);
+	speed = hypotf (hypotf (velocity[0], velocity[1]), velocity[2]);
+	for (k = 0; k < 3; k++)
+		mover.velocity[k] = velocity[k] * (speed > FASTEST ? FASTEST / speed : 1.0f);
 	g_array_append_val (self->movers, mover);
 }
 

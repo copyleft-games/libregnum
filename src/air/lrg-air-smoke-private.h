@@ -19,6 +19,7 @@ G_BEGIN_DECLS
 #define SMOKE_REFERENCE 293.15f      /* K, that temperatures are kept against */
 #define SMOKE_EXTINCT   8700.0f      /* m2/kg: Mulholland and Croarkin 2000 */
 #define SMOKE_SOURCES   64
+#define SMOKE_HOTTEST   20000.0f     /* K over the reference; in emit_source too */
 
 /* A ball in which something comes into the air in this step. */
 typedef struct
@@ -49,11 +50,15 @@ typedef struct
 	gfloat radius;
 	gfloat velocity[3];
 	gboolean blows;
-	gfloat smoke;                /* kg/s, or kg */
-	gfloat watts;                /* W, or J */
+	gfloat smoke;                /* kg/s */
+	gfloat watts;
+	gfloat owed_smoke;           /* kg that have not come out yet */
+	gfloat owed_heat;            /* J */
+	gboolean done;
 } SmokeSource;
 
 typedef struct _SmokeGpu SmokeGpu;
+typedef struct _SmokeMove SmokeMove;
 
 struct _LrgAirSmoke
 {
@@ -93,9 +98,14 @@ struct _LrgAirSmoke
 	guint            turn;
 	gfloat           fastest;        /* sum of |u| out of a cell, m/s */
 	gint             shift[3];       /* cells it has to move before the next step */
+	SmokeMove       *moving;         /* a new place that another thread reads */
+	gboolean         live;           /* moves that way */
+	gboolean         has_wish;       /* a center that was asked for meanwhile */
+	gfloat           wish[3];
 
 	GArray          *sources;        /* SmokeSource */
 	guint            next_id;
+	guint            next_source;    /* whose turn it is */
 	LrgFireSystem   *fire;
 	gfloat           fire_watts;
 	gfloat           fire_smoke;
@@ -121,7 +131,7 @@ G_GNUC_INTERNAL SmokeGpu * _lrg_air_smoke_gpu_new   (LrgAirSmoke     *self,
                                                      LrgGpuCompute   *compute,
                                                      GError         **error);
 G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_free  (SmokeGpu        *gpu);
-G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_place (LrgAirSmoke     *self);
+G_GNUC_INTERNAL gfloat   * _lrg_air_smoke_gpu_prepare_place (const LrgAirSmoke *self);
 G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_step  (LrgAirSmoke     *self,
                                                      gfloat           dt,
                                                      const SmokeBall *balls,
@@ -137,11 +147,17 @@ G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_fill  (LrgAirSmoke     *self,
                                                      const gfloat    *fresh);
 G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_move  (LrgAirSmoke     *self,
                                                      const gint      *by,
-                                                     const gfloat    *fresh);
+                                                     const gfloat    *fresh,
+                                                     const gfloat    *prepared);
 /* Makes the picture of it for drawing: a 3D texture, GL id. */
 G_GNUC_INTERNAL guint      _lrg_air_smoke_gpu_texture (LrgAirSmoke   *self,
                                                        const gfloat  *to_sun);
 G_GNUC_INTERNAL LrgGpuCompute * _lrg_air_smoke_gpu_compute (SmokeGpu *gpu);
+
+/* In a game that runs the box moves some steps after it was asked to: another
+ * thread looks at the new place. */
+G_GNUC_INTERNAL void       _lrg_air_smoke_set_live (LrgAirSmoke      *self,
+                                                    gboolean          live);
 
 /* lrg-air-smoke-draw.c */
 G_GNUC_INTERNAL void       _lrg_air_smoke_draw_free (LrgAirSmoke     *self);

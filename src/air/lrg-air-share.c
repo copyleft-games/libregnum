@@ -242,6 +242,14 @@ _lrg_air_share_sync (AirShare *self,
 }
 
 gboolean
+_lrg_air_share_is_live (LrgWorld3D *world)
+{
+	const Level *level = level_of (world, FALSE);
+
+	return level != NULL && level->live;
+}
+
+gboolean
 _lrg_air_share_is_ready (AirShare *self)
 {
 	g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (self->grid);

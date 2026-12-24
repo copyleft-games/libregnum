@@ -492,6 +492,55 @@ test_hull (void)
 		g_assert_cmpfloat (fabsf (force[0][k] - force[1][k]), <, 0.02f * fabsf (force[0][k]) + 1e-4f);
 }
 
+/* A heap of a thousand papers: each looks at its own contacts, not at those of
+ * all.  Against 100 papers of the same heap ten times as many may take some
+ * twenty times as long, not a hundred. */
+static void
+test_heap (void)
+{
+	const guint counts[2] = { 100, 1000 };
+	gdouble     best[2] = { G_MAXDOUBLE, G_MAXDOUBLE };
+	guint       turn;
+
+	if (g_getenv ("LRG_TEST_MEMCHECK") != NULL)
+	{
+		g_test_skip ("measures time");
+		return;
+	}
+	for (turn = 0; turn < 2; turn++)
+	{
+		g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+		g_autoptr(LrgAirFlow)       flow = lrg_air_flow_new (NULL);
+		g_autoptr(LrgAirForces)     forces = lrg_air_forces_new (flow);
+		g_autoptr(LrgPhysicsShape)  ground = lrg_physics_shape_new_box (50.0f, 0.5f, 50.0f);
+		g_autoptr(LrgPhysicsShape)  paper = lrg_physics_shape_new_box (0.15f, 0.001f, 0.105f);
+		const gfloat                at[3] = { 0.0f, -0.5f, 0.0f };
+		guint                       id;
+		guint                       i;
+
+		lrg_air_wind_set_velocity (lrg_air_flow_get_wind (flow), 6.0f, 0.0f);
+		g_assert_true (lrg_dynamics_world_add_body (world, ground, LRG_DYNAMICS_BODY_STATIC, 0.0f, at, NULL, &id, NULL));
+		for (i = 0; i < counts[turn]; i++)
+		{
+			const gfloat place[3] = { (gfloat) (i % 25u) * 0.2f, 0.002f + 0.003f * (gfloat) (i / 250u), (gfloat) (i / 25u % 10u) * 0.15f };
+
+			g_assert_true (lrg_dynamics_world_add_body (world, paper, LRG_DYNAMICS_BODY_DYNAMIC, 0.005f, place, NULL, &id, NULL));
+		}
+		for (i = 0; i < 40; i++)
+		{
+			gint64 start;
+
+			lrg_air_flow_step (flow, 1.0 / 60.0);
+			g_assert_true (lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL));
+			start = g_get_monotonic_time ();
+			(void) lrg_air_forces_apply (forces, world, 1.0f / 60.0f);
+			best[turn] = MIN (best[turn], (gdouble) (g_get_monotonic_time () - start) * 1e-3);
+		}
+	}
+	g_test_message ("%.2f ms for 100 papers, %.2f for 1000", best[0], best[1]);
+	g_assert_cmpfloat (best[1], <, 25.0 * best[0]);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -506,5 +555,6 @@ main (int   argc,
 	g_test_add_func ("/air-forces/uplift", test_uplift);
 	g_test_add_func ("/air-forces/many", test_many);
 	g_test_add_func ("/air/forces/hull", test_hull);
+	g_test_add_func ("/air-forces/heap", test_heap);
 	return g_test_run ();
 }

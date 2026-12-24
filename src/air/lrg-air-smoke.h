@@ -39,7 +39,7 @@ G_DECLARE_FINAL_TYPE (LrgAirSmoke, lrg_air_smoke, LRG, AIR_SMOKE, GObject)
  * @flow: the air it is a part of; it needs a grid
  * @center: (array fixed-size=3): the middle of the box
  * @size: (array fixed-size=3): its size in metres, made up to multiples of 8
- *   cells
+ *   cells, 256 along a side and 4 million in all at most
  * @level: 0 to 2: how large its cells are, those of that level of the grid
  * @backend: where it runs
  * @compute: (nullable): the graphics card to use, or %NULL for that of the

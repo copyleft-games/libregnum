@@ -75,6 +75,14 @@ typedef struct
 	guint            seen;
 } Body;
 
+/* Where something touches a body. */
+typedef struct
+{
+	gfloat at[3];
+	gfloat normal[3];
+	guint  next;             /* of the same body: number + 1 */
+} Touch;
+
 struct _LrgAirForces
 {
 	GObject     parent_instance;
@@ -82,6 +90,9 @@ struct _LrgAirForces
 	LrgAirFlow *flow;
 	GHashTable *bodies;              /* id to Body */
 	guint       turn;
+	GArray     *touches;             /* Touch, of the step @touched */
+	GHashTable *touching;            /* id to the number + 1 of its first */
+	guint       touched;
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirForces, lrg_air_forces, G_TYPE_OBJECT)
@@ -809,21 +820,36 @@ lrg_air_forces_get_body_force (LrgAirForces *self,
 	return TRUE;
 }
 
-/* Which sides of the bodies something lies against: bits, 1 for below along the
- * thin axis of a flat box, 2 for above. */
-static guint
-sides_covered (LrgDynamicsWorld *world,
-               guint             id,
-               const Part       *part,
-               const gfloat     *place,
-               const gfloat     *turn,
-               guint             thin)
+static void
+add_touch (LrgAirForces *self,
+           guint         id,
+           const gfloat *at,
+           const gfloat *normal)
 {
-	guint n = lrg_dynamics_world_get_contact_count (world);
-	guint covered = 0;
-	guint i;
+	Touch touch;
 
-	for (i = 0; i < n && covered != 3u; i++)
+	memcpy (touch.at, at, sizeof touch.at);
+	memcpy (touch.normal, normal, sizeof touch.normal);
+	touch.next = GPOINTER_TO_UINT (g_hash_table_lookup (self->touching, GUINT_TO_POINTER (id)));
+	g_array_append_val (self->touches, touch);
+	g_hash_table_insert (self->touching, GUINT_TO_POINTER (id), GUINT_TO_POINTER (self->touches->len));
+}
+
+/* Who touches what, once a step: a heap of papers has more contacts than
+ * papers, and to look through all of them for each took 30 ms for 1000. */
+static void
+find_touches (LrgAirForces     *self,
+              LrgDynamicsWorld *world)
+{
+	const guint n = lrg_dynamics_world_get_contact_count (world);
+	guint       i;
+
+	if (self->touched == self->turn)
+		return;
+	self->touched = self->turn;
+	g_array_set_size (self->touches, 0);
+	g_hash_table_remove_all (self->touching);
+	for (i = 0; i < n; i++)
 	{
 		LrgDynamicsContactKind kind;
 		guint                  a;
@@ -831,21 +857,47 @@ sides_covered (LrgDynamicsWorld *world,
 		gfloat                 at[3];
 		gfloat                 normal[3];
 		gfloat                 depth;
-		gfloat                 in[3];
-		gfloat                 across;
 
-		if (!lrg_dynamics_world_get_contact (world, i, &kind, &a, &b, at, normal, &depth, NULL) || (a != id && b != id))
+		if (!lrg_dynamics_world_get_contact (world, i, &kind, &a, &b, at, normal, &depth, NULL))
 			continue;
-		unrotate (turn, normal, in);
+		add_touch (self, a, at, normal);
+		if (b != a)
+			add_touch (self, b, at, normal);
+	}
+}
+
+/* Which sides of the bodies something lies against: bits, 1 for below along the
+ * thin axis of a flat box, 2 for above. */
+static guint
+sides_covered (LrgAirForces     *self,
+               LrgDynamicsWorld *world,
+               guint             id,
+               const Part       *part,
+               const gfloat     *place,
+               const gfloat     *turn,
+               guint             thin)
+{
+	guint covered = 0;
+	guint i;
+
+	find_touches (self, world);
+	for (i = GPOINTER_TO_UINT (g_hash_table_lookup (self->touching, GUINT_TO_POINTER (id))); i != 0 && covered != 3u;
+	     i = g_array_index (self->touches, Touch, i - 1u).next)
+	{
+		const Touch *touch = &g_array_index (self->touches, Touch, i - 1u);
+		gfloat       at[3];
+		gfloat       in[3];
+		gfloat       across;
+		guint        k;
+
+		unrotate (turn, touch->normal, in);
 		if (fabsf (dot3 (in, part->axis[thin])) < 0.7f)
 			continue;
-		at[0] -= place[0];
-		at[1] -= place[1];
-		at[2] -= place[2];
+		for (k = 0; k < 3; k++)
+			at[k] = touch->at[k] - place[k];
 		unrotate (turn, at, in);
-		in[0] -= part->center[0];
-		in[1] -= part->center[1];
-		in[2] -= part->center[2];
+		for (k = 0; k < 3; k++)
+			in[k] -= part->center[k];
 		across = dot3 (in, part->axis[thin]);
 		covered |= across < 0.0f ? 1u : 2u;
 	}
@@ -854,7 +906,8 @@ sides_covered (LrgDynamicsWorld *world,
 
 /* The lift of a sheet that lies on something in the wind @v over it. */
 static void
-lift_sheet (LrgDynamicsWorld *world,
+lift_sheet (LrgAirForces     *self,
+            LrgDynamicsWorld *world,
             guint             id,
             const Part       *part,
             const gfloat     *place,
@@ -885,7 +938,7 @@ lift_sheet (LrgDynamicsWorld *world,
 	speed = sqrtf (dot3 (flat, flat));
 	if (speed < 0.5f)
 		return;
-	covered = sides_covered (world, id, part, place, turn, thin);
+	covered = sides_covered (self, world, id, part, place, turn, thin);
 	/* what sleeps has no contacts, but lies on something */
 	if (covered == 0 && asleep)
 	{
@@ -1051,6 +1104,9 @@ lrg_air_forces_apply (LrgAirForces     *self,
 		    || !lrg_dynamics_world_get_angular_velocity (world, id, spin, NULL)
 		    || !lrg_dynamics_world_get_center_of_mass (world, id, mass_at, NULL))
 			continue;
+		/* a body that the physics lost has no place in the air */
+		if (!isfinite (dot3 (mass_at, mass_at) + dot3 (velocity, velocity) + dot3 (spin, spin)))
+			continue;
 		if (body->shape != shape)
 		{
 			g_autoptr(GArray) parts = g_array_new (FALSE, FALSE, sizeof (Part));
@@ -1103,7 +1159,7 @@ lrg_air_forces_apply (LrgAirForces     *self,
 		{
 			push_part (&body->parts[p], sample.density, body->roughness, real_air, &air, center, v, w, &push);
 			push_apart (self, state, &body->parts[p], place, turn, center, cell, &push);
-			lift_sheet (world, id, &body->parts[p], place, turn, center, air.middle, sample.density, asleep, &push);
+			lift_sheet (self, world, id, &body->parts[p], place, turn, center, air.middle, sample.density, asleep, &push);
 		}
 
 		/* the air it takes the place of */
@@ -1180,6 +1236,8 @@ lrg_air_forces_finalize (GObject *object)
 
 	g_clear_object (&self->flow);
 	g_hash_table_unref (self->bodies);
+	g_hash_table_unref (self->touching);
+	g_array_unref (self->touches);
 	G_OBJECT_CLASS (lrg_air_forces_parent_class)->finalize (object);
 }
 
@@ -1193,6 +1251,8 @@ static void
 lrg_air_forces_init (LrgAirForces *self)
 {
 	self->bodies = g_hash_table_new_full (NULL, NULL, NULL, body_free);
+	self->touches = g_array_new (FALSE, FALSE, sizeof (Touch));
+	self->touching = g_hash_table_new (NULL, NULL);
 }
 
 LrgAirForces *

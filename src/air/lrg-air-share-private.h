@@ -45,10 +45,11 @@ G_GNUC_INTERNAL LrgAirGrid * _lrg_air_share_get_grid (AirShare     *self);
 G_GNUC_INTERNAL void         _lrg_air_share_sync     (AirShare     *self,
                                                       gboolean      now);
 
-/* Whether another thread works out what changed and no step waits for it:
- * games, not films. */
+/* Whether another thread works out what changed and no step waits for it, but has
+ * it two steps later: games, not films. */
 G_GNUC_INTERNAL void         _lrg_air_share_set_live (LrgWorld3D   *world,
                                                       gboolean      live);
+G_GNUC_INTERNAL gboolean     _lrg_air_share_is_live  (LrgWorld3D   *world);
 
 /* Whether its grid has been made; before that there are no walls in it. */
 G_GNUC_INTERNAL gboolean     _lrg_air_share_is_ready (AirShare     *self);
