@@ -615,6 +615,403 @@ bridge_hole (const gdouble *points,
 	return TRUE;
 }
 
+/* A corner of the ring that is being cut, in the order of the ring. */
+typedef struct
+{
+	guint32  point;
+	guint32  before;
+	guint32  after;
+	guint32  version;      /* goes up with every new neighbour */
+	guint32  waiting;      /* first of the ears it is in the way of */
+	guint32  leaf;         /* its place in the tree */
+	gboolean cut;
+} Corner;
+
+/* An ear in the heap, or one that waits for a corner to go. */
+typedef struct
+{
+	gdouble quality;       /* -1 for a flat corner */
+	guint32 corner;
+	guint32 version;
+	guint32 next;          /* in the list of the corner it waits for */
+} Ear;
+
+/* A box around some corners, in a tree without holes: the children of i are
+ * 2 i + 1 and 2 i + 2. */
+typedef struct
+{
+	gdouble lo[2];
+	gdouble hi[2];
+	guint32 left;          /* corners not cut yet */
+} CornerBox;
+
+typedef struct
+{
+	const gdouble *points;
+	Corner        *corners;
+	guint32       *order;       /* corners, near ones together */
+	guint          n;
+	CornerBox     *boxes;
+	guint          n_leaves;    /* a power of two */
+	GArray        *heap;        /* Ear, the best first */
+	GArray        *waiting;     /* Ear */
+} EarClipper;
+
+#define CORNERS_PER_LEAF (8)
+
+typedef struct
+{
+	guint64 key;
+	guint32 corner;
+} CornerKey;
+
+static int
+compare_corner_keys (const void *a,
+                     const void *b)
+{
+	const CornerKey *x = (const CornerKey *) a;
+	const CornerKey *y = (const CornerKey *) b;
+
+	if (x->key != y->key)
+		return x->key < y->key ? -1 : 1;
+	return x->corner < y->corner ? -1 : x->corner > y->corner;
+}
+
+/* Puts a zero before each of the 32 bits. */
+static guint64
+spread_bits (guint32 v)
+{
+	guint64 x = v;
+
+	x = (x | x << 16) & G_GUINT64_CONSTANT (0x0000ffff0000ffff);
+	x = (x | x << 8) & G_GUINT64_CONSTANT (0x00ff00ff00ff00ff);
+	x = (x | x << 4) & G_GUINT64_CONSTANT (0x0f0f0f0f0f0f0f0f);
+	x = (x | x << 2) & G_GUINT64_CONSTANT (0x3333333333333333);
+	x = (x | x << 1) & G_GUINT64_CONSTANT (0x5555555555555555);
+	return x;
+}
+
+/* Sorts the corners along a curve that fills the plane, and puts boxes around
+ * each few of them. */
+static void
+build_boxes (EarClipper *self)
+{
+	g_autofree CornerKey *keys = g_new (CornerKey, self->n);
+	gdouble               lo[2] = { G_MAXDOUBLE, G_MAXDOUBLE };
+	gdouble               hi[2] = { -G_MAXDOUBLE, -G_MAXDOUBLE };
+	guint                 n_boxes;
+	guint                 i;
+	gint                  k;
+
+	for (i = 0; i < self->n; i++)
+		for (k = 0; k < 2; k++)
+		{
+			gdouble v = self->points[(gsize) self->corners[i].point * 2 + (gsize) k];
+
+			lo[k] = MIN (lo[k], v);
+			hi[k] = MAX (hi[k], v);
+		}
+	for (i = 0; i < self->n; i++)
+	{
+		guint32 at[2];
+
+		for (k = 0; k < 2; k++)
+		{
+			gdouble v = self->points[(gsize) self->corners[i].point * 2 + (gsize) k];
+
+			at[k] = hi[k] > lo[k] ? (guint32) ((v - lo[k]) / (hi[k] - lo[k]) * 4294967295.0) : 0;
+		}
+		keys[i].key = spread_bits (at[0]) | spread_bits (at[1]) << 1;
+		keys[i].corner = i;
+	}
+	qsort (keys, self->n, sizeof (CornerKey), compare_corner_keys);
+
+	for (self->n_leaves = 1; self->n_leaves * CORNERS_PER_LEAF < self->n; self->n_leaves *= 2)
+		;
+	n_boxes = self->n_leaves * 2 - 1;
+	self->boxes = g_new (CornerBox, n_boxes);
+	self->order = g_new (guint32, self->n);
+	for (i = 0; i < n_boxes; i++)
+	{
+		self->boxes[i].lo[0] = self->boxes[i].lo[1] = G_MAXDOUBLE;
+		self->boxes[i].hi[0] = self->boxes[i].hi[1] = -G_MAXDOUBLE;
+		self->boxes[i].left = 0;
+	}
+	for (i = 0; i < self->n; i++)
+	{
+		Corner        *corner = &self->corners[keys[i].corner];
+		const gdouble *p = self->points + (gsize) corner->point * 2;
+		CornerBox     *box;
+
+		self->order[i] = keys[i].corner;
+		corner->leaf = self->n_leaves - 1 + i / CORNERS_PER_LEAF;
+		box = &self->boxes[corner->leaf];
+		box->left++;
+		for (k = 0; k < 2; k++)
+		{
+			box->lo[k] = MIN (box->lo[k], p[k]);
+			box->hi[k] = MAX (box->hi[k], p[k]);
+		}
+	}
+	for (i = self->n_leaves - 1; i-- > 0; )
+	{
+		const CornerBox *a = &self->boxes[(gsize) i * 2 + 1];
+		const CornerBox *b = a + 1;
+
+		self->boxes[i].left = a->left + b->left;
+		for (k = 0; k < 2; k++)
+		{
+			self->boxes[i].lo[k] = MIN (a->lo[k], b->lo[k]);
+			self->boxes[i].hi[k] = MAX (a->hi[k], b->hi[k]);
+		}
+	}
+}
+
+/* All of @box is to the right of the line from @a to @b. */
+static gboolean
+box_is_right_of (const CornerBox *box,
+                 const gdouble   *a,
+                 const gdouble   *b)
+{
+	gdouble p[2];
+
+	/* the corner of the box that is furthest to the left */
+	p[0] = b[1] > a[1] ? box->lo[0] : box->hi[0];
+	p[1] = b[0] > a[0] ? box->hi[1] : box->lo[1];
+	return turn (a, b, p) < 0.0;
+}
+
+/* A corner in the triangle abc but not at its ends, G_MAXUINT32 for none. */
+static guint32
+find_corner_in (const EarClipper *self,
+                const gdouble    *a,
+                const gdouble    *b,
+                const gdouble    *c)
+{
+	guint32 stack[64];
+	guint   depth = 0;
+
+	stack[depth++] = 0;
+	while (depth > 0)
+	{
+		guint32          at = stack[--depth];
+		const CornerBox *box = &self->boxes[at];
+		guint            i;
+		guint            end;
+
+		if (box->left == 0 || box_is_right_of (box, a, b) || box_is_right_of (box, b, c) ||
+		    box_is_right_of (box, c, a))
+			continue;
+		if (at < self->n_leaves - 1)
+		{
+			stack[depth++] = at * 2 + 2;
+			stack[depth++] = at * 2 + 1;
+			continue;
+		}
+		i = (at - (self->n_leaves - 1)) * CORNERS_PER_LEAF;
+		for (end = MIN (i + CORNERS_PER_LEAF, self->n); i < end; i++)
+		{
+			const Corner  *corner = &self->corners[self->order[i]];
+			const gdouble *p = self->points + (gsize) corner->point * 2;
+
+			if (!corner->cut && !same_point (p, a) && !same_point (p, b) && !same_point (p, c) &&
+			    in_triangle (a, b, c, p))
+				return self->order[i];
+		}
+	}
+	return G_MAXUINT32;
+}
+
+/* The better ear, and of equal ones the first in the ring. */
+static gboolean
+comes_first (const Ear *a,
+             const Ear *b)
+{
+	return a->quality != b->quality ? a->quality > b->quality : a->corner < b->corner;
+}
+
+static void
+push_ear (EarClipper *self,
+          const Ear  *ear)
+{
+	guint i = self->heap->len;
+	Ear  *ears;
+
+	g_array_append_vals (self->heap, ear, 1);
+	ears = (Ear *) (gpointer) self->heap->data;
+	for (; i > 0 && comes_first (ear, &ears[(i - 1) / 2]); i = (i - 1) / 2)
+		ears[i] = ears[(i - 1) / 2];
+	ears[i] = *ear;
+}
+
+static gboolean
+pop_ear (EarClipper *self,
+         Ear        *out)
+{
+	Ear  *ears = (Ear *) (gpointer) self->heap->data;
+	Ear   moved;
+	guint n = self->heap->len;
+	guint i = 0;
+
+	if (n == 0)
+		return FALSE;
+	*out = ears[0];
+	moved = ears[--n];
+	for (;;)
+	{
+		guint child = i * 2 + 1;
+
+		if (child >= n)
+			break;
+		if (child + 1 < n && comes_first (&ears[child + 1], &ears[child]))
+			child++;
+		if (!comes_first (&ears[child], &moved))
+			break;
+		ears[i] = ears[child];
+		i = child;
+	}
+	if (n > 0)
+		ears[i] = moved;
+	g_array_set_size (self->heap, n);
+	return TRUE;
+}
+
+/* Puts a corner into the heap when it is one to cut, now or later. */
+static void
+consider_corner (EarClipper *self,
+                 guint32     index)
+{
+	const Corner  *corner = &self->corners[index];
+	const gdouble *a = self->points + (gsize) self->corners[corner->before].point * 2;
+	const gdouble *b = self->points + (gsize) corner->point * 2;
+	const gdouble *c = self->points + (gsize) self->corners[corner->after].point * 2;
+	gdouble        area = turn (a, b, c);
+	gdouble        longest;
+	Ear            ear;
+
+	if (!(area >= 0.0))
+		return;
+	longest = MAX (MAX ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]),
+	                    (b[0] - c[0]) * (b[0] - c[0]) + (b[1] - c[1]) * (b[1] - c[1])),
+	               (a[0] - c[0]) * (a[0] - c[0]) + (a[1] - c[1]) * (a[1] - c[1]));
+	/* a flat corner is only taken away when there is no real ear */
+	ear.quality = area > 0.0 ? (longest > 0.0 ? area / longest : 0.0) : -1.0;
+	ear.corner = index;
+	ear.version = corner->version;
+	ear.next = G_MAXUINT32;
+	push_ear (self, &ear);
+}
+
+/* Takes a corner out of the ring.  The ears it was in the way of get another
+ * chance. */
+static void
+cut_corner (EarClipper *self,
+            guint32     index)
+{
+	Corner *corner = &self->corners[index];
+	guint32 at;
+
+	corner->cut = TRUE;
+	self->corners[corner->before].after = corner->after;
+	self->corners[corner->after].before = corner->before;
+	self->corners[corner->before].version++;
+	self->corners[corner->after].version++;
+	for (at = corner->leaf; ; at = (at - 1) / 2)
+	{
+		self->boxes[at].left--;
+		if (at == 0)
+			break;
+	}
+	for (at = corner->waiting; at != G_MAXUINT32; )
+	{
+		Ear ear = g_array_index (self->waiting, Ear, at);
+
+		if (!self->corners[ear.corner].cut && self->corners[ear.corner].version == ear.version)
+			push_ear (self, &ear);
+		at = ear.next;
+	}
+	consider_corner (self, corner->before);
+	consider_corner (self, corner->after);
+}
+
+/* Cuts the best ear of @ring until a triangle is left.  FALSE when there is
+ * none: the outline crosses itself. */
+static gboolean
+clip_ears (const gdouble *points,
+           const GArray  *ring,
+           GArray        *out)
+{
+	g_autofree Corner *corners = g_new0 (Corner, MAX (ring->len, 1));
+	g_autoptr(GArray)  heap = g_array_new (FALSE, FALSE, sizeof (Ear));
+	g_autoptr(GArray)  waiting = g_array_new (FALSE, FALSE, sizeof (Ear));
+	EarClipper         self;
+	Ear                ear;
+	guint              n_left = ring->len;
+	guint32            triangle[3];
+	guint              i;
+
+	if (n_left < 3)
+		return TRUE;
+	memset (&self, 0, sizeof self);
+	self.points = points;
+	self.corners = corners;
+	self.n = n_left;
+	self.heap = heap;
+	self.waiting = waiting;
+	for (i = 0; i < self.n; i++)
+	{
+		corners[i].point = g_array_index (ring, guint32, i);
+		corners[i].before = (i + self.n - 1) % self.n;
+		corners[i].after = (i + 1) % self.n;
+		corners[i].waiting = G_MAXUINT32;
+	}
+	build_boxes (&self);
+	for (i = 0; i < self.n; i++)
+		consider_corner (&self, i);
+
+	while (n_left > 3 && pop_ear (&self, &ear))
+	{
+		const Corner *corner = &corners[ear.corner];
+		guint32       blocker;
+
+		if (corner->cut || corner->version != ear.version)
+			continue;
+		triangle[0] = corners[corner->before].point;
+		triangle[1] = corner->point;
+		triangle[2] = corners[corner->after].point;
+		if (ear.quality >= 0.0)
+		{
+			blocker = find_corner_in (&self, points + (gsize) triangle[0] * 2, points + (gsize) triangle[1] * 2,
+			                          points + (gsize) triangle[2] * 2);
+			if (blocker != G_MAXUINT32)
+			{
+				ear.next = corners[blocker].waiting;
+				corners[blocker].waiting = waiting->len;
+				g_array_append_val (waiting, ear);
+				continue;
+			}
+		}
+		if (ear.quality > 0.0)
+			g_array_append_vals (out, triangle, 3);
+		cut_corner (&self, ear.corner);
+		n_left--;
+	}
+	if (n_left == 3)
+	{
+		guint32 at = 0;
+
+		while (corners[at].cut)
+			at++;
+		for (i = 0; i < 3; i++, at = corners[at].after)
+			triangle[i] = corners[at].point;
+		if (turn (points + (gsize) triangle[0] * 2, points + (gsize) triangle[1] * 2, points + (gsize) triangle[2] * 2) > 0.0)
+			g_array_append_vals (out, triangle, 3);
+	}
+	g_free (self.boxes);
+	g_free (self.order);
+	return n_left == 3;
+}
+
 gboolean
 _lrg_modelling_triangulate (const gdouble *points,
                             const guint   *ring_ends,
@@ -659,74 +1056,5 @@ _lrg_modelling_triangulate (const gdouble *points,
 		g_ptr_array_remove_index (holes, r);
 	}
 
-	while (ring->len > 3)
-	{
-		guint   n = ring->len;
-		guint   best = G_MAXUINT;
-		gdouble best_quality = -1.0;
-		gint    pass;
-
-		/* pass 0 wants a real ear, pass 1 takes a flat corner away */
-		for (pass = 0; pass < 2 && best == G_MAXUINT; pass++)
-		{
-			for (i = 0; i < n; i++)
-			{
-				guint32        ia = g_array_index (ring, guint32, (i + n - 1) % n);
-				guint32        ib = g_array_index (ring, guint32, i);
-				guint32        ic = g_array_index (ring, guint32, (i + 1) % n);
-				const gdouble *a = points + ia * 2;
-				const gdouble *b = points + ib * 2;
-				const gdouble *c = points + ic * 2;
-				gdouble        area = turn (a, b, c);
-				gdouble        longest;
-				gdouble        quality;
-				guint          k;
-
-				if (pass == 0 ? !(area > 0.0) : area != 0.0)
-					continue;
-				longest = MAX (MAX ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]),
-				                    (b[0] - c[0]) * (b[0] - c[0]) + (b[1] - c[1]) * (b[1] - c[1])),
-				               (a[0] - c[0]) * (a[0] - c[0]) + (a[1] - c[1]) * (a[1] - c[1]));
-				quality = longest > 0.0 ? area / longest : 0.0;
-				if (quality <= best_quality)
-					continue;
-				for (k = 0; pass == 0 && k < n; k++)
-				{
-					guint32        ip = g_array_index (ring, guint32, k);
-					const gdouble *p = points + ip * 2;
-
-					if (!same_point (p, a) && !same_point (p, b) && !same_point (p, c) &&
-					    in_triangle (a, b, c, p))
-						break;
-				}
-				if (pass == 0 && k < n)
-					continue;
-				best_quality = quality;
-				best = i;
-			}
-		}
-		if (best == G_MAXUINT)
-		{
-			/* the outline crosses itself */
-			clean = FALSE;
-			break;
-		}
-		if (best_quality > 0.0)
-		{
-			g_array_append_val (out, g_array_index (ring, guint32, (best + n - 1) % n));
-			g_array_append_val (out, g_array_index (ring, guint32, best));
-			g_array_append_val (out, g_array_index (ring, guint32, (best + 1) % n));
-		}
-		g_array_remove_index (ring, best);
-	}
-	if (ring->len == 3)
-	{
-		const gdouble *a = points + g_array_index (ring, guint32, 0) * 2;
-		const gdouble *b = points + g_array_index (ring, guint32, 1) * 2;
-		const gdouble *c = points + g_array_index (ring, guint32, 2) * 2;
-
-		if (turn (a, b, c) > 0.0)
-			g_array_append_vals (out, ring->data, 3);
-	}
-	return clean;
+	return clip_ears (points, ring, out) && clean;
 }

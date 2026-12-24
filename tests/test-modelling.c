@@ -1415,6 +1415,47 @@ test_lathe (void)
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
 }
 
+/* Outlines of very many points: the triangles still fill them, and one bad
+ * line among them is still found. */
+static void
+test_large_outline (void)
+{
+	enum { POINTS = 30000 };
+	g_autoptr(LrgMeshProfile) round = lrg_mesh_profile_new (TRUE);
+	g_autoptr(LrgMeshProfile) comb = lrg_mesh_profile_new (TRUE);
+	g_autoptr(LrgMeshProfile) broken = lrg_mesh_profile_new (TRUE);
+	g_autoptr(LrgMeshProfile) hole = lrg_mesh_profile_new_circle (0.2f, 64);
+	g_autoptr(LrgMeshData)    disc = NULL;
+	g_autoptr(LrgMeshData)    teeth = NULL;
+	g_autoptr(GError)         error = NULL;
+	guint                     i;
+
+	for (i = 0; i < POINTS; i++)
+	{
+		gdouble a = 2.0 * G_PI * i / POINTS;
+
+		lrg_mesh_profile_add_point (round, (gfloat) cos (a), (gfloat) sin (a), FALSE);
+		/* one point far down in the last quarter crosses two others */
+		lrg_mesh_profile_add_point (broken, (gfloat) cos (a), (gfloat) (i == POINTS * 7 / 8 ? 2.0 : sin (a)), FALSE);
+	}
+	lrg_mesh_profile_add_hole (round, hole);
+	disc = lrg_mesh_data_new_extrude (round, 1.0f, 0.0f, 1, &error);
+	g_assert_no_error (error);
+	assert_solid (disc, G_PI - G_PI * 0.04, 0.001);
+	g_assert_null (lrg_mesh_data_new_extrude (broken, 1.0f, 0.0f, 1, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+
+	/* teeth as high as the whole */
+	for (i = 0; i < POINTS / 2; i++)
+		lrg_mesh_profile_add_point (comb, (gfloat) i * 0.25f, i % 2 == 0 ? 1.0f : 100.0f, FALSE);
+	lrg_mesh_profile_add_point (comb, (gfloat) (POINTS / 2 - 1) * 0.25f, 0.0f, FALSE);
+	lrg_mesh_profile_add_point (comb, 0.0f, 0.0f, FALSE);
+	teeth = lrg_mesh_data_new_extrude (comb, 1.0f, 0.0f, 1, &error);
+	g_assert_no_error (error);
+	assert_solid (teeth, (POINTS / 2 - 1) * 0.25 * 50.5, 1.0);
+}
+
 static void
 test_extrude (void)
 {
@@ -2186,6 +2227,7 @@ main (int   argc,
 	g_test_add_func ("/modelling/profile", test_profile);
 	g_test_add_func ("/modelling/lathe", test_lathe);
 	g_test_add_func ("/modelling/extrude", test_extrude);
+	g_test_add_func ("/modelling/large-outline", test_large_outline);
 	g_test_add_func ("/modelling/sweep", test_sweep);
 	g_test_add_func ("/modelling/loft", test_loft);
 	g_test_add_func ("/modelling/smooth", test_smooth);
