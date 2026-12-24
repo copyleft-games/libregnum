@@ -272,6 +272,9 @@ struct _LrgRaftComponent
 	gdouble            time;
 	gchar             *save_id;
 	gdouble            saved;         /* m3 to put in, below 0 none */
+	OceanVoice         slaps;
+	gfloat             lifted;        /* N, the step before */
+	gfloat             quiet;         /* s since the last slap */
 };
 
 static void lrg_raft_component_saveable_init (LrgSaveableInterface *iface);
@@ -491,6 +494,7 @@ static void
 drop_body (LrgRaftComponent *self)
 {
 	forget_ocean (self);
+	_lrg_ocean_voice_stop (&self->slaps);
 	if (self->physics != NULL && self->body != NOBODY)
 		lrg_dynamics_world_remove_body (self->physics, self->body, NULL);
 	self->body = NOBODY;
@@ -621,6 +625,59 @@ water_beside (const gfloat *point,
 	return s.surface;
 }
 
+/* Water that comes over the side is seen, and a hull that is hit is heard. */
+static void
+show_blows (LrgRaftComponent *self,
+            LrgWorld3D       *world,
+            const gfloat     *velocity,
+            gfloat            step)
+{
+	LrgBuoyancyState s;
+	const gfloat    *m = self->now;
+	guint            k;
+
+	self->quiet += step;
+	if (_lrg_ocean_voice_play (&self->slaps, world, &m[12], 0.0f, 31u) && lrg_buoyancy_get_state (self->floats->buoyancy, self->body, &s))
+	{
+		/* a wave gives its push at once: what the lift grows by in a step, over a
+		 * twentieth of the weight */
+		const gfloat more = s.lift[1] + s.slam[1] - self->lifted;
+		const gfloat over = more - 0.05f * self->mass * 9.81f;
+
+		if (over > 0.0f && self->quiet > 0.25f)
+		{
+			lrg_ocean_sound_slap (self->slaps.sound, 0.1f * over, 2.0f);
+			self->quiet = 0.0f;
+		}
+		self->lifted = s.lift[1] + s.slam[1];
+	}
+	if (self->water != NULL)
+	{
+		gfloat       at[3];
+		gfloat       p[3];
+		const gfloat q = lrg_deck_water_get_inflow (self->water, at);
+
+		if (q > 0.01f)
+		{
+			gfloat v[3];
+
+			for (k = 0; k < 3; k++)
+			{
+				p[k] = m[k] * at[0] + m[4 + k] * at[1] + m[8 + k] * at[2] + m[12 + k];
+				/* inwards, and up */
+				v[k] = velocity[k] - 0.8f * (m[k] * at[0] + m[8 + k] * at[2]) / MAX (hypotf (at[0], at[2]), 0.1f);
+			}
+			v[1] += 1.2f;
+			_lrg_ocean_component_spray (world, FALSE, p, 0.5f, v, 1.0f, (guint) MIN (q * step * 4000.0f, 60.0f));
+			if (self->slaps.sound != NULL && self->quiet > 0.25f)
+			{
+				lrg_ocean_sound_slap (self->slaps.sound, 200.0f * q, 1.0f);
+				self->quiet = 0.0f;
+			}
+		}
+	}
+}
+
 static void
 lrg_raft_component_fixed_update (LrgComponent *component,
                                  gfloat        step)
@@ -660,6 +717,7 @@ lrg_raft_component_fixed_update (LrgComponent *component,
 	}
 	else
 		forget_ocean (self);
+	show_blows (self, world, v, step);
 	memcpy (self->before, v, sizeof v);
 }
 

@@ -16,6 +16,7 @@
 
 #include "lrg-swimmer-component.h"
 #include "lrg-swimmer-private.h"
+#include "lrg-ocean-component-private.h"
 #include "../liquid/lrg-liquid-component-private.h"
 #include "../person/lrg-person-component.h"
 #include "../save/lrg-saveable.h"
@@ -70,6 +71,9 @@ struct _LrgSwimmerComponent
 	gfloat             climbed;        /* s */
 	gchar             *save_id;
 	gchar             *saved;
+	OceanVoice         breath;
+	gfloat             was_under;
+	gfloat             due;            /* bubbles */
 };
 
 static void lrg_swimmer_component_saveable_init (LrgSaveableInterface *iface);
@@ -107,6 +111,7 @@ static GParamSpec *props[N_PROPS];
 static void
 drop_body (LrgSwimmerComponent *self)
 {
+	_lrg_ocean_voice_stop (&self->breath);
 	if (self->physics != NULL && self->body != NOBODY)
 		lrg_dynamics_world_remove_body (self->physics, self->body, NULL);
 	self->body = NOBODY;
@@ -488,6 +493,58 @@ show (LrgSwimmerComponent *self,
 		                               state.phase, self->swim);
 }
 
+/* Breath that is heard, bubbles, splashes of hands and of falling in. */
+static void
+show_breath (LrgSwimmerComponent   *self,
+             LrgWorld3D            *world,
+             const LrgSwimmerState *s,
+             const gfloat          *velocity,
+             gfloat                 surface,
+             gfloat                 step)
+{
+	const gfloat still[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat       up[3];
+	gfloat       mouth[3];
+	guint        k;
+
+	_lrg_swimmer_get_axis (self->swimmer, up);
+	for (k = 0; k < 3; k++)
+		mouth[k] = self->center[k] + 0.41f * lrg_swimmer_get_height (self->swimmer) * up[k];
+	if (_lrg_ocean_voice_play (&self->breath, world, mouth, 0.0f, 41u))
+	{
+		lrg_ocean_sound_set_breath (self->breath.sound, s->bubbles > 0.0f ? 0.0f : s->breath, s->bubbles);
+		/* falls in */
+		if (s->submerged > 0.35f && self->was_under <= 0.35f && velocity[1] < -1.0f)
+			lrg_ocean_sound_slap (self->breath.sound, -15.0f * velocity[1], 0.5f);
+	}
+	if (s->submerged > 0.35f && self->was_under <= 0.35f && velocity[1] < -1.0f)
+	{
+		const gfloat at[3] = { self->center[0], surface, self->center[2] };
+		const gfloat v[3] = { 0.2f * velocity[0], -0.6f * velocity[1], 0.2f * velocity[2] };
+
+		_lrg_ocean_component_spray (world, FALSE, at, 0.35f, v, -0.35f * velocity[1], 120);
+		_lrg_ocean_component_spray (world, TRUE, self->center, 0.35f, velocity, 0.6f, 160);
+	}
+	self->was_under = s->submerged;
+	/* a bubble of a centimetre and a half has 2 ml */
+	self->due = MIN (self->due + s->bubbles * step / 6e-6f, 30.0f);
+	if (self->due >= 1.0f)
+	{
+		const guint n = (guint) self->due;
+
+		self->due -= (gfloat) n;
+		_lrg_ocean_component_spray (world, TRUE, mouth, 0.05f, still, 0.25f, n);
+	}
+	/* hands that go in, feet that beat */
+	if (s->stroke == LRG_SWIMMER_STROKE_CRAWL && s->power > 300.0f && fmodf (s->phase, 0.5f) < 0.04f)
+	{
+		const gfloat at[3] = { self->center[0] + 1.0f * up[0], surface, self->center[2] + 1.0f * up[2] };
+		const gfloat v[3] = { velocity[0], 0.9f, velocity[2] };
+
+		_lrg_ocean_component_spray (world, FALSE, at, 0.12f, v, 0.5f, 8);
+	}
+}
+
 static void
 lrg_swimmer_component_fixed_update (LrgComponent *component,
                                     gfloat        step)
@@ -529,6 +586,7 @@ lrg_swimmer_component_fixed_update (LrgComponent *component,
 		stop_climbing (self);
 	self->standing = !self->climbs && state.conscious && state.submerged < 0.75f && walk (self, velocity, state.submerged);
 	show (self, entity, step);
+	show_breath (self, world, &state, velocity, has ? water.surface : self->center[1], step);
 }
 
 static void

@@ -18,6 +18,9 @@
 #include "lrg-ocean-component-private.h"
 #include "lrg-ocean-private.h"
 #include "lrg-sea-patch-private.h"
+#include "lrg-surf-private.h"
+#include "../air/lrg-air-sound-private.h"
+#include "../air/lrg-air-sound-component.h"
 #include "../graphics/lrg-camera3d.h"
 #include "../graphics/lrg-light-set.h"
 #include "../graphics/lrg-water-sea-private.h"
@@ -87,6 +90,9 @@ struct _LrgOceanComponent
 	gchar             *save_id;
 	gchar             *saved;
 	GHashTable        *dry;            /* owner -> DryPlace */
+	OceanSpray        *spray;
+	OceanVoice         hiss;           /* of the sea all around */
+	OceanVoice         breakers;       /* on the beach */
 };
 
 typedef struct
@@ -271,6 +277,12 @@ on_splash (LrgBuoyancy       *buoyancy,
 	if (self->ocean == NULL || !lrg_liquid_field_sample (LRG_LIQUID_FIELD (self->ocean), p, &s) || fabsf (s.surface - p[1]) > 1.0f + splash->radius)
 		return;
 	lrg_ocean_add_foam (self->ocean, p[0], p[2], 1.5f * splash->radius, CLAMP (0.25f * speed, 0.0f, 1.0f));
+	if (speed > 1.0f)
+	{
+		const gfloat up[3] = { 0.3f * splash->velocity[0], 0.45f * speed, 0.3f * splash->velocity[2] };
+
+		_lrg_ocean_spray_add (self->spray, FALSE, p, splash->radius, up, 0.35f * speed, (guint) MIN (60.0f * splash->radius * speed * speed, 300.0f));
+	}
 	_lrg_ocean_strike (self->ocean, p, splash->radius, 0.5f * splash->mass * speed);
 }
 
@@ -441,6 +453,52 @@ prepare (LrgOceanComponent *self,
 	ensure_floating (self, world);
 }
 
+void
+_lrg_ocean_component_spray (LrgWorld3D   *world,
+                            gboolean      bubbles,
+                            const gfloat *point,
+                            gfloat        radius,
+                            const gfloat *velocity,
+                            gfloat        spread,
+                            guint         n)
+{
+	LrgOceanComponent *self = lrg_ocean_component_find (world);
+
+	if (self != NULL && self->spray != NULL)
+		_lrg_ocean_spray_add (self->spray, bubbles, point, radius, velocity, spread, n);
+}
+
+/* The sea around whoever listens, and the beach. */
+static void
+sound (LrgOceanComponent *self,
+       LrgWorld3D        *world)
+{
+	LrgAirSoundComponent *listens = lrg_air_sound_component_find (world);
+	gfloat                head[3];
+	gfloat                place[3];
+	LrgSurf              *surf = lrg_ocean_get_surf (self->ocean);
+
+	if (listens == NULL || !_lrg_air_sound_component_get_head (listens, head))
+	{
+		_lrg_ocean_voice_stop (&self->hiss);
+		_lrg_ocean_voice_stop (&self->breakers);
+		return;
+	}
+	/* it has no place: it is as loud as it is, wherever one goes */
+	place[0] = head[0] - 5.0f * (self->blown[0] >= 0.0f ? 1.0f : -1.0f);
+	place[1] = MAX (head[1], lrg_ocean_get_level (self->ocean) + 0.5f);
+	place[2] = head[2] - 3.0f;
+	if (_lrg_ocean_voice_play (&self->hiss, world, place, 15.0f, 17u))
+		lrg_ocean_sound_set_sea (self->hiss.sound, MAX (hypotf (self->blown[0], self->blown[1]), 0.0f), _lrg_air_sound_component_is_under (listens));
+	if (surf != NULL && lrg_surf_is_near (surf) && lrg_surf_get_breaking (surf) > 10.0f && _lrg_surf_listen (surf, head[0], head[2], place) > 0.0f)
+	{
+		if (_lrg_ocean_voice_play (&self->breakers, world, place, 0.0f, 23u))
+			lrg_ocean_sound_set_surf (self->breakers.sound, lrg_surf_get_breaking (surf));
+	}
+	else if (self->breakers.sound != NULL)
+		lrg_ocean_sound_set_surf (self->breakers.sound, 0.0f);
+}
+
 static void
 lrg_ocean_component_fixed_update (LrgComponent *component,
                                   gfloat        step)
@@ -454,6 +512,13 @@ lrg_ocean_component_fixed_update (LrgComponent *component,
 	prepare (self, world, entity, step);
 	lrg_ocean_move_to (self->ocean, self->focus[0], self->focus[2]);
 	lrg_ocean_advance (self->ocean, step);
+	{
+		const gfloat wind[3] = { 0.7f * self->blown[0], 0.0f, 0.7f * self->blown[1] };
+
+		_lrg_ocean_spray_advance (self->spray, self->ocean, wind, step);
+	}
+	if (self->turn % 3u == 0)
+		sound (self, world);
 	_lrg_liquid_air_step (self->air, world, NULL, self->floats != NULL ? self->floats->buoyancy : NULL, NULL, step);
 }
 
@@ -461,6 +526,8 @@ static void
 leave (LrgOceanComponent *self,
        LrgWorld3D        *world)
 {
+	_lrg_ocean_voice_stop (&self->hiss);
+	_lrg_ocean_voice_stop (&self->breakers);
 	if (self->air != NULL)
 		_lrg_liquid_air_leave (self->air, world);
 	stop_floating (self);
@@ -485,6 +552,8 @@ on_enabled (LrgOceanComponent *self)
 {
 	if (lrg_component_get_enabled (LRG_COMPONENT (self)))
 		return;
+	_lrg_ocean_voice_stop (&self->hiss);
+	_lrg_ocean_voice_stop (&self->breakers);
 	if (self->air != NULL)
 		_lrg_liquid_air_leave (self->air, lrg_component_get_world3d (LRG_COMPONENT (self)));
 	stop_floating (self);
@@ -556,6 +625,7 @@ draw_ocean (const LrgRenderItem *item,
 		lrg_light_set_bind (lights);
 	(void) _lrg_water_surface_draw_below (surface, d->eye);
 	lrg_water_surface_draw (surface, d->eye, 0.0f);
+	_lrg_ocean_spray_draw (self->spray, d->eye);
 	if (self->wet > 0.0f && self->lens_drops)
 		(void) _lrg_water_surface_draw_lens (surface);
 	rlDrawRenderBatchActive ();
@@ -717,6 +787,7 @@ lrg_ocean_component_dispose (GObject *object)
 	leave (self, NULL);
 	g_clear_pointer (&self->air, _lrg_liquid_air_free);
 	g_clear_pointer (&self->dry, g_hash_table_unref);
+	g_clear_pointer (&self->spray, _lrg_ocean_spray_free);
 	if (self->ocean != NULL)
 		lrg_ocean_set_dry_func (self->ocean, NULL, NULL, NULL);
 	g_clear_object (&self->ocean);
@@ -1059,6 +1130,7 @@ lrg_ocean_component_init (LrgOceanComponent *self)
 	self->ocean = lrg_ocean_new (NULL);
 	self->surface = lrg_water_surface_new ();
 	self->air = _lrg_liquid_air_new ();
+	self->spray = _lrg_ocean_spray_new ();
 	self->dry = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 	_lrg_liquid_wind_init (&self->wind);
 	lrg_water_surface_set_environment_reflection (self->surface, 1.0f);

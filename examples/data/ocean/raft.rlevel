@@ -3,52 +3,392 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Open sea over a sandy ground with rocks.
+# A raft of planks, logs and barrels with cargo on an open sea, over sand and
+# rocks, and somebody on it who can swim.
 type: level
 name: ocean-raft
 default_view: 3d
 environment:
-  sky: {source: gradient, zenith: [0.16, 0.34, 0.62], horizon: [0.66, 0.76, 0.84], ground: [0.10, 0.16, 0.20]}
+  sky: {source: gradient, zenith: [0.16, 0.32, 0.58], horizon: [0.62, 0.72, 0.80], ground: [0.10, 0.16, 0.20]}
   ibl: {enabled: true, resolution: 256}
-  ambient: {color: [0.45, 0.52, 0.60], intensity: 0.8}
-  render_quality: {level: high, exposure_compensation: 0.0, dynamic_resolution: false}
+  ambient: {color: [0.45, 0.52, 0.60], intensity: 0.55}
+  render_quality: {level: high, exposure_compensation: -0.4, dynamic_resolution: false}
 nodes:
   - name: Sun
     guid: c1000000-0000-4000-8000-000000000001
-    transform: {location: [0, 10, 0], rotation: [-0.8, 0.7, 0]}
+    transform: {location: [0, 10, 0], rotation: [-0.75, 0.75, 0]}
     visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.2}}
   - name: Camera
     guid: c1000000-0000-4000-8000-000000000002
-    transform: {location: [0, 3, 12]}
+    transform: {location: [4, 3, 8]}
     visual: {kind: camera, params: {fov: 55}}
   - name: Ocean
     guid: c1000000-0000-4000-8000-000000000003
     transform: {location: [0, 0, 0]}
     components:
-      - {type: ocean3d, props: {wind-speed: 9, wind-direction: 25, swell-height: 0.8, swell-period: 9, swell-direction: -20, depth: 14, algae: 0.15}}
+      - {type: ocean3d, props: {wind-speed: 7, wind-direction: 200, hours: 6, swell-height: 0.7, swell-period: 8, swell-direction: 170, depth: 12, algae: 0.25, near-cells: 128, near-cell: 0.35, seed: 3}}
+      - {type: air-sound3d, props: {}}
   - name: Sand
     guid: c1000000-0000-4000-8000-000000000004
-    transform: {location: [0, -14.5, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.62, 0.46, 1.0], roughness: 0.95}, params: {size_x: 600, size_y: 1, size_z: 600}}
+    transform: {location: [0, -12.5, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.54, 0.40, 1.0], roughness: 0.95}, params: {size_x: 400, size_y: 1, size_z: 400}}
     components:
       - {type: rigid-body3d, props: {body-kind: static}}
-      - {type: collider3d, props: {kind: box, half-extent-x: 300, half-extent-y: 0.5, half-extent-z: 300}}
-  - name: Rock
+      - {type: collider3d, props: {kind: box, half-extent-x: 200, half-extent-y: 0.5, half-extent-z: 200}}
+  - name: Rock 1
     guid: c1000000-0000-4000-8000-000000000005
-    transform: {location: [-9, -12.5, -14], rotation: [0.3, 0.5, 0.2]}
-    visual: {kind: primitive, primitive: sphere, material: {color: [0.36, 0.34, 0.31, 1.0], roughness: 0.9}, params: {radius: 3.5}}
+    transform: {location: [0.51, -12.01, 5.76], rotation: [0.46, 0.2, 1.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.39, 0.34, 0.30, 1.0], roughness: 0.95}, params: {size_x: 2.00402, size_y: 1.37776, size_z: 1.62826}}
   - name: Rock 2
     guid: c1000000-0000-4000-8000-000000000006
-    transform: {location: [8, -13, -20]}
-    visual: {kind: primitive, primitive: sphere, material: {color: [0.33, 0.33, 0.32, 1.0], roughness: 0.9}, params: {radius: 4.5}}
+    transform: {location: [3.08, -12.05, 17.22], rotation: [0.52, 0.32, 0.64]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.39, 0.35, 0.30, 1.0], roughness: 0.95}, params: {size_x: 1.64112, size_y: 1.12827, size_z: 1.33341}}
   - name: Rock 3
     guid: c1000000-0000-4000-8000-000000000007
-    transform: {location: [5, -13.6, -4]}
-    visual: {kind: primitive, primitive: sphere, material: {color: [0.40, 0.37, 0.33, 1.0], roughness: 0.9}, params: {radius: 1.6}}
-  - name: Deck
+    transform: {location: [2.54, -12.04, -7.82], rotation: [1.88, 2.2, 2.56]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.38, 0.29, 0.29, 1.0], roughness: 0.95}, params: {size_x: 1.74194, size_y: 1.19759, size_z: 1.41533}}
+  - name: Rock 4
     guid: c1000000-0000-4000-8000-000000000008
-    transform: {location: [0, 0.3, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.52, 0.36, 0.20, 1.0], roughness: 0.8}, params: {size_x: 4, size_y: 0.4, size_z: 3}}
+    transform: {location: [-7.9, -12.07, -14.67], rotation: [1.42, 0.27, 2.8]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.38, 0.32, 0.26, 1.0], roughness: 0.95}, params: {size_x: 1.34048, size_y: 0.921581, size_z: 1.08914}}
+  - name: Rock 5
+    guid: c1000000-0000-4000-8000-000000000009
+    transform: {location: [15.48, -11.87, -10.04], rotation: [2.54, 1.53, 1.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.34, 0.31, 0.25, 1.0], roughness: 0.95}, params: {size_x: 3.48224, size_y: 2.39404, size_z: 2.82932}}
+  - name: Rock 6
+    guid: c1000000-0000-4000-8000-000000000010
+    transform: {location: [-8.44, -12.11, 23.47], rotation: [0.14, 1.88, 0.84]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.32, 0.27, 1.0], roughness: 0.95}, params: {size_x: 0.931445, size_y: 0.640368, size_z: 0.756799}}
+  - name: Rock 7
+    guid: c1000000-0000-4000-8000-000000000011
+    transform: {location: [8.28, -12.01, -0.17], rotation: [0.61, 1.9, 0.83]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.31, 0.34, 0.27, 1.0], roughness: 0.95}, params: {size_x: 2.0549, size_y: 1.41274, size_z: 1.6696}}
+  - name: Rock 8
+    guid: c1000000-0000-4000-8000-000000000012
+    transform: {location: [-25.6, -12.1, -9.81], rotation: [0.18, 0.69, 2.3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.35, 0.30, 0.27, 1.0], roughness: 0.95}, params: {size_x: 1.10698, size_y: 0.761047, size_z: 0.899419}}
+  - name: Rock 9
+    guid: c1000000-0000-4000-8000-000000000013
+    transform: {location: [6.78, -12.11, 13.82], rotation: [2.09, 2.69, 2.86]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.36, 0.36, 0.24, 1.0], roughness: 0.95}, params: {size_x: 0.930146, size_y: 0.639475, size_z: 0.755744}}
+  - name: Rock 10
+    guid: c1000000-0000-4000-8000-000000000014
+    transform: {location: [-7.03, -11.9, 28.22], rotation: [1.23, 2.83, 1.86]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.37, 0.30, 0.26, 1.0], roughness: 0.95}, params: {size_x: 3.15673, size_y: 2.17025, size_z: 2.56484}}
+  - name: Rock 11
+    guid: c1000000-0000-4000-8000-000000000015
+    transform: {location: [-6.27, -12.02, 2.31], rotation: [2.89, 0.99, 0.03]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.27, 0.29, 0.30, 1.0], roughness: 0.95}, params: {size_x: 1.96017, size_y: 1.34762, size_z: 1.59264}}
+  - name: Rock 12
+    guid: c1000000-0000-4000-8000-000000000016
+    transform: {location: [-7.04, -12.1, 8.24], rotation: [2.95, 1.27, 0.62]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.27, 0.28, 0.25, 1.0], roughness: 0.95}, params: {size_x: 1.09519, size_y: 0.752944, size_z: 0.889842}}
+  - name: Rock 13
+    guid: c1000000-0000-4000-8000-000000000017
+    transform: {location: [-3.14, -12.11, -6.3], rotation: [1.47, 0.75, 2.99]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.28, 0.32, 0.30, 1.0], roughness: 0.95}, params: {size_x: 0.924313, size_y: 0.635465, size_z: 0.751004}}
+  - name: Rock 14
+    guid: c1000000-0000-4000-8000-000000000018
+    transform: {location: [-24.96, -11.99, 16.04], rotation: [0.73, 1.23, 0.11]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.32, 0.30, 0.31, 1.0], roughness: 0.95}, params: {size_x: 2.2524, size_y: 1.54852, size_z: 1.83007}}
+  - name: Rock 15
+    guid: c1000000-0000-4000-8000-000000000019
+    transform: {location: [7.99, -12.12, -14.39], rotation: [0.76, 0.73, 0.62]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.29, 0.35, 0.25, 1.0], roughness: 0.95}, params: {size_x: 0.896217, size_y: 0.616149, size_z: 0.728176}}
+  - name: Rock 16
+    guid: c1000000-0000-4000-8000-000000000020
+    transform: {location: [26.61, -11.96, 8.88], rotation: [2.97, 1.21, 2.7]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.35, 0.34, 0.30, 1.0], roughness: 0.95}, params: {size_x: 2.51865, size_y: 1.73157, size_z: 2.0464}}
+  - name: Raft
+    guid: c1000000-0000-4000-8000-000000000073
+    transform: {location: [0, 0.15, 0]}
     components:
-      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 1500}}
-      - {type: collider3d, props: {kind: box, half-extent-x: 2, half-extent-y: 0.2, half-extent-z: 1.5}}
+      - {type: raft3d, props: {well-length: 4.4, well-width: 3.08, well-height: 0.3, well-floor: 0.37, scuppers: 0.012}}
+    children:
+      - name: Barrel 1
+        guid: c1000000-0000-4000-8000-000000000022
+        transform: {location: [-1.65, 0, -1.15]}
+        components:
+          - {type: raft-part3d, props: {kind: barrel, size-x: 0.9, size-y: 0.58, size-z: 0.58}}
+        children:
+          - name: Barrel 1 seen
+            guid: c1000000-0000-4000-8000-000000000021
+            transform: {location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+            visual: {kind: primitive, primitive: cylinder, material: {color: [0.16, 0.30, 0.52, 1.0], roughness: 0.45}, params: {radius: 0.29, height: 0.9}}
+      - name: Barrel 2
+        guid: c1000000-0000-4000-8000-000000000024
+        transform: {location: [-0.55, 0, -1.15]}
+        components:
+          - {type: raft-part3d, props: {kind: barrel, size-x: 0.9, size-y: 0.58, size-z: 0.58}}
+        children:
+          - name: Barrel 2 seen
+            guid: c1000000-0000-4000-8000-000000000023
+            transform: {location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+            visual: {kind: primitive, primitive: cylinder, material: {color: [0.60, 0.20, 0.12, 1.0], roughness: 0.45}, params: {radius: 0.29, height: 0.9}}
+      - name: Barrel 3
+        guid: c1000000-0000-4000-8000-000000000026
+        transform: {location: [0.55, 0, -1.15]}
+        components:
+          - {type: raft-part3d, props: {kind: barrel, size-x: 0.9, size-y: 0.58, size-z: 0.58}}
+        children:
+          - name: Barrel 3 seen
+            guid: c1000000-0000-4000-8000-000000000025
+            transform: {location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+            visual: {kind: primitive, primitive: cylinder, material: {color: [0.72, 0.58, 0.16, 1.0], roughness: 0.45}, params: {radius: 0.29, height: 0.9}}
+      - name: Barrel 4
+        guid: c1000000-0000-4000-8000-000000000028
+        transform: {location: [1.65, 0, -1.15]}
+        components:
+          - {type: raft-part3d, props: {kind: barrel, size-x: 0.9, size-y: 0.58, size-z: 0.58}}
+        children:
+          - name: Barrel 4 seen
+            guid: c1000000-0000-4000-8000-000000000027
+            transform: {location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+            visual: {kind: primitive, primitive: cylinder, material: {color: [0.16, 0.30, 0.52, 1.0], roughness: 0.45}, params: {radius: 0.29, height: 0.9}}
+      - name: Barrel 5
+        guid: c1000000-0000-4000-8000-000000000030
+        transform: {location: [-1.65, 0, 1.15]}
+        components:
+          - {type: raft-part3d, props: {kind: barrel, size-x: 0.9, size-y: 0.58, size-z: 0.58}}
+        children:
+          - name: Barrel 5 seen
+            guid: c1000000-0000-4000-8000-000000000029
+            transform: {location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+            visual: {kind: primitive, primitive: cylinder, material: {color: [0.60, 0.20, 0.12, 1.0], roughness: 0.45}, params: {radius: 0.29, height: 0.9}}
+      - name: Barrel 6
+        guid: c1000000-0000-4000-8000-000000000032
+        transform: {location: [-0.55, 0, 1.15]}
+        components:
+          - {type: raft-part3d, props: {kind: barrel, size-x: 0.9, size-y: 0.58, size-z: 0.58}}
+        children:
+          - name: Barrel 6 seen
+            guid: c1000000-0000-4000-8000-000000000031
+            transform: {location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+            visual: {kind: primitive, primitive: cylinder, material: {color: [0.72, 0.58, 0.16, 1.0], roughness: 0.45}, params: {radius: 0.29, height: 0.9}}
+      - name: Barrel 7
+        guid: c1000000-0000-4000-8000-000000000034
+        transform: {location: [0.55, 0, 1.15]}
+        components:
+          - {type: raft-part3d, props: {kind: barrel, size-x: 0.9, size-y: 0.58, size-z: 0.58}}
+        children:
+          - name: Barrel 7 seen
+            guid: c1000000-0000-4000-8000-000000000033
+            transform: {location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+            visual: {kind: primitive, primitive: cylinder, material: {color: [0.16, 0.30, 0.52, 1.0], roughness: 0.45}, params: {radius: 0.29, height: 0.9}}
+      - name: Barrel 8
+        guid: c1000000-0000-4000-8000-000000000036
+        transform: {location: [1.65, 0, 1.15]}
+        components:
+          - {type: raft-part3d, props: {kind: barrel, size-x: 0.9, size-y: 0.58, size-z: 0.58}}
+        children:
+          - name: Barrel 8 seen
+            guid: c1000000-0000-4000-8000-000000000035
+            transform: {location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+            visual: {kind: primitive, primitive: cylinder, material: {color: [0.60, 0.20, 0.12, 1.0], roughness: 0.45}, params: {radius: 0.29, height: 0.9}}
+      - name: Log
+        guid: c1000000-0000-4000-8000-000000000038
+        transform: {location: [0, 0.02, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: log, size-x: 4.6, size-y: 0.34, size-z: 0.34}}
+        children:
+          - name: Log seen
+            guid: c1000000-0000-4000-8000-000000000037
+            transform: {location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+            visual: {kind: primitive, primitive: cylinder, material: {color: [0.34, 0.24, 0.15, 1.0], roughness: 0.9}, params: {radius: 0.17, height: 4.6}}
+      - name: Plank 1
+        guid: c1000000-0000-4000-8000-000000000040
+        transform: {location: [-2.09, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 1 seen
+            guid: c1000000-0000-4000-8000-000000000039
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.30, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 2
+        guid: c1000000-0000-4000-8000-000000000042
+        transform: {location: [-1.71, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 2 seen
+            guid: c1000000-0000-4000-8000-000000000041
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.36, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 3
+        guid: c1000000-0000-4000-8000-000000000044
+        transform: {location: [-1.33, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 3 seen
+            guid: c1000000-0000-4000-8000-000000000043
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.50, 0.33, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 4
+        guid: c1000000-0000-4000-8000-000000000046
+        transform: {location: [-0.95, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 4 seen
+            guid: c1000000-0000-4000-8000-000000000045
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.30, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 5
+        guid: c1000000-0000-4000-8000-000000000048
+        transform: {location: [-0.57, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 5 seen
+            guid: c1000000-0000-4000-8000-000000000047
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.36, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 6
+        guid: c1000000-0000-4000-8000-000000000050
+        transform: {location: [-0.19, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 6 seen
+            guid: c1000000-0000-4000-8000-000000000049
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.50, 0.33, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 7
+        guid: c1000000-0000-4000-8000-000000000052
+        transform: {location: [0.19, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 7 seen
+            guid: c1000000-0000-4000-8000-000000000051
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.30, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 8
+        guid: c1000000-0000-4000-8000-000000000054
+        transform: {location: [0.57, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 8 seen
+            guid: c1000000-0000-4000-8000-000000000053
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.36, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 9
+        guid: c1000000-0000-4000-8000-000000000056
+        transform: {location: [0.95, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 9 seen
+            guid: c1000000-0000-4000-8000-000000000055
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.50, 0.33, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 10
+        guid: c1000000-0000-4000-8000-000000000058
+        transform: {location: [1.33, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 10 seen
+            guid: c1000000-0000-4000-8000-000000000057
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.30, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 11
+        guid: c1000000-0000-4000-8000-000000000060
+        transform: {location: [1.71, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 11 seen
+            guid: c1000000-0000-4000-8000-000000000059
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.36, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Plank 12
+        guid: c1000000-0000-4000-8000-000000000062
+        transform: {location: [2.09, 0.34, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.36, size-y: 0.06, size-z: 3.2}}
+        children:
+          - name: Plank 12 seen
+            guid: c1000000-0000-4000-8000-000000000061
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.50, 0.33, 0.18, 1.0], roughness: 0.85}, params: {size_x: 0.36, size_y: 0.06, size_z: 3.2}}
+      - name: Rail 1
+        guid: c1000000-0000-4000-8000-000000000064
+        transform: {location: [0, 0.52, 1.57]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 4.55, size-y: 0.3, size-z: 0.06}}
+        children:
+          - name: Rail 1 seen
+            guid: c1000000-0000-4000-8000-000000000063
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.33, 0.20, 1.0], roughness: 0.8}, params: {size_x: 4.55, size_y: 0.3, size_z: 0.06}}
+      - name: Rail 2
+        guid: c1000000-0000-4000-8000-000000000066
+        transform: {location: [0, 0.52, -1.57]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 4.55, size-y: 0.3, size-z: 0.06}}
+        children:
+          - name: Rail 2 seen
+            guid: c1000000-0000-4000-8000-000000000065
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.33, 0.20, 1.0], roughness: 0.8}, params: {size_x: 4.55, size_y: 0.3, size_z: 0.06}}
+      - name: Rail 3
+        guid: c1000000-0000-4000-8000-000000000068
+        transform: {location: [2.25, 0.52, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.06, size-y: 0.3, size-z: 3.08}}
+        children:
+          - name: Rail 3 seen
+            guid: c1000000-0000-4000-8000-000000000067
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.33, 0.20, 1.0], roughness: 0.8}, params: {size_x: 0.06, size_y: 0.3, size_z: 3.08}}
+      - name: Rail 4
+        guid: c1000000-0000-4000-8000-000000000070
+        transform: {location: [-2.25, 0.52, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.06, size-y: 0.3, size-z: 3.08}}
+        children:
+          - name: Rail 4 seen
+            guid: c1000000-0000-4000-8000-000000000069
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.33, 0.20, 1.0], roughness: 0.8}, params: {size_x: 0.06, size_y: 0.3, size_z: 3.08}}
+      - name: Mast
+        guid: c1000000-0000-4000-8000-000000000072
+        transform: {location: [1.1, 1.75, 0]}
+        components:
+          - {type: raft-part3d, props: {kind: plank, size-x: 0.09, size-y: 2.8, size-z: 0.09}}
+        children:
+          - name: Mast seen
+            guid: c1000000-0000-4000-8000-000000000071
+            transform: {location: [0, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.40, 0.29, 0.17, 1.0], roughness: 0.8}, params: {size_x: 0.09, size_y: 2.8, size_z: 0.09}}
+  - name: Crate 1
+    guid: c1000000-0000-4000-8000-000000000074
+    transform: {location: [1.6, 0.9, 0.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.50, 0.38, 0.22, 1.0], roughness: 0.85}, params: {size_x: 0.6, size_y: 0.6, size_z: 0.6}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 55}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.3, half-extent-y: 0.3, half-extent-z: 0.3}}
+  - name: Crate 2
+    guid: c1000000-0000-4000-8000-000000000075
+    transform: {location: [1.6, 0.9, -0.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.34, 0.20, 1.0], roughness: 0.85}, params: {size_x: 0.6, size_y: 0.6, size_z: 0.6}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 70}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.3, half-extent-y: 0.3, half-extent-z: 0.3}}
+  - name: Crate 3
+    guid: c1000000-0000-4000-8000-000000000076
+    transform: {location: [-1.75, 0.84, -1.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.42, 0.26, 1.0], roughness: 0.85}, params: {size_x: 0.45, size_y: 0.45, size_z: 0.45}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 30}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.225, half-extent-y: 0.225, half-extent-z: 0.225}}
+  - name: Alex
+    guid: c1000000-0000-4000-8000-000000000077
+    transform: {location: [-0.6, 0.56, 0.2]}
+    components:
+      - {type: swimmer3d, props: {training: 0.5, water-temperature: 292}}
+      - {type: person3d, props: {person-path: ../photoreal-game/people/alex.person.yaml}}

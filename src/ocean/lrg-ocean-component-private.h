@@ -10,6 +10,7 @@
 #pragma once
 
 #include "lrg-ocean-component.h"
+#include "lrg-ocean-effects-private.h"
 
 G_BEGIN_DECLS
 
@@ -19,5 +20,14 @@ G_GNUC_INTERNAL void _lrg_ocean_component_set_dry (LrgOceanComponent *self,
                                                    gpointer           owner,
                                                    LrgOceanDryFunc    func,
                                                    gpointer           user_data);
+
+/* Drops, or bubbles, that the ocean of @world carries on and draws. */
+G_GNUC_INTERNAL void _lrg_ocean_component_spray   (LrgWorld3D        *world,
+                                                   gboolean           bubbles,
+                                                   const gfloat      *point,
+                                                   gfloat             radius,
+                                                   const gfloat      *velocity,
+                                                   gfloat             spread,
+                                                   guint              n);
 
 G_END_DECLS

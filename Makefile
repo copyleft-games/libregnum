@@ -651,6 +651,7 @@ PUBLIC_HEADERS := \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
+	src/ocean/lrg-ocean-sound.h \
 	src/ocean/lrg-decompression.h \
 	src/ocean/lrg-swimmer.h \
 	src/ocean/lrg-ocean.h \
@@ -1757,10 +1758,12 @@ SOURCES := \
 	src/ocean/lrg-sea.c \
 	src/ocean/lrg-sea-patch.c \
 	src/ocean/lrg-surf.c \
+	src/ocean/lrg-ocean-sound.c \
 	src/ocean/lrg-decompression.c \
 	src/ocean/lrg-swimmer.c \
 	src/ocean/lrg-ocean.c \
 	src/ocean/lrg-ocean-component.c \
+	src/ocean/lrg-ocean-effects.c \
 	src/ocean/lrg-swimmer-component.c \
 	src/ocean/lrg-deck-water.c \
 	src/ocean/lrg-raft-component.c \

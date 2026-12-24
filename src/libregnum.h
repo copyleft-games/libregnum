@@ -676,6 +676,7 @@
 #include "ocean/lrg-sea.h"
 #include "ocean/lrg-sea-patch.h"
 #include "ocean/lrg-surf.h"
+#include "ocean/lrg-ocean-sound.h"
 #include "ocean/lrg-decompression.h"
 #include "ocean/lrg-swimmer.h"
 #include "ocean/lrg-ocean.h"

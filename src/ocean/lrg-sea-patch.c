@@ -46,7 +46,7 @@ typedef struct
 	gfloat  half[2];
 	gfloat  way[2];
 	gfloat  volume;
-	gboolean afloat;      /* the surface cuts through it */
+	gboolean afloat;      /* it closes the surface over all its outline */
 	gfloat  slant[2];     /* m2 a metre: waterplane times what the deck falls */
 } Held;
 
@@ -1131,7 +1131,8 @@ _lrg_sea_patch_tilt (LrgSeaPatch  *self,
 
 	if (h == NULL || !isfinite (tilt[0]) || !isfinite (tilt[1]) || !isfinite (waterplane))
 		return;
-	h->afloat = waterplane > 0.0f;
+	/* between the barrels of a raft there is water, in a hull there is none */
+	h->afloat = waterplane > 0.8f * 4.0f * h->half[0] * h->half[1];
 	for (k = 0; k < 2; k++)
 	{
 		const gfloat slant = -CLAMP (tilt[k], -1.0f, 1.0f) * waterplane;
