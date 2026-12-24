@@ -61,11 +61,11 @@ G_GNUC_INTERNAL gdouble  _lrg_air_flow_get_facade (LrgAirFlow   *self,
 /* lrg-air-follow.c: gives everything that follows its wind, once a step. */
 G_GNUC_INTERNAL void     _lrg_air_follow_step     (LrgAirFlow   *self,
                                                    gfloat        dt);
-/* Looks through a level for what is to follow; @kept are the components that
- * do. */
+/* Looks through a level for what is to follow. */
 G_GNUC_INTERNAL void     _lrg_air_follow_world    (LrgAirFlow   *self,
                                                    LrgEntity3D  *root,
-                                                   gboolean      follow,
-                                                   GHashTable   *kept);
+                                                   gboolean      follow);
+/* All that a level led goes back to its own wind. */
+G_GNUC_INTERNAL void     _lrg_air_follow_drop_level (LrgAirFlow *self);
 
 G_END_DECLS

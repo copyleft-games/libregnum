@@ -36,12 +36,16 @@
 typedef struct
 {
 	GWeakRef  object;
+	gpointer  key;               /* its address, in the table */
+	guint     index;             /* in the list */
+	gboolean  of_level;          /* led because a component of the level says so */
 	gboolean  has_point;
 	gfloat    point[3];
 	gfloat    strength;
 	gfloat    before[4];         /* the wind it had */
 	gchar    *text;              /* likewise, of a landscape */
 	GObject  *force;             /* of particles */
+	gpointer  cloth;             /* that has the wind, not a reference */
 	gfloat    now[3];            /* smoothed, for things that bend slowly */
 	guint     count;             /* systems of particles that have the force */
 } Follower;
@@ -57,21 +61,64 @@ follower_free (gpointer data)
 	g_free (f);
 }
 
-static GPtrArray *
+typedef struct
+{
+	GPtrArray  *list;            /* of Follower, owns them */
+	GHashTable *table;           /* address of the object to Follower */
+} Followers;
+
+static void
+followers_free (gpointer data)
+{
+	Followers *all = data;
+
+	g_hash_table_unref (all->table);
+	g_ptr_array_unref (all->list);
+	g_free (all);
+}
+
+static Followers *
 followers_of (LrgAirFlow *flow)
 {
 	static GQuark quark = 0;
-	GPtrArray    *list;
+	Followers    *all;
 
 	if (quark == 0)
 		quark = g_quark_from_static_string ("lrg-air-followers");
-	list = g_object_get_qdata (G_OBJECT (flow), quark);
-	if (list == NULL)
+	all = g_object_get_qdata (G_OBJECT (flow), quark);
+	if (all == NULL)
 	{
-		list = g_ptr_array_new_with_free_func (follower_free);
-		g_object_set_qdata_full (G_OBJECT (flow), quark, list, (GDestroyNotify) g_ptr_array_unref);
+		all = g_new0 (Followers, 1);
+		all->list = g_ptr_array_new_with_free_func (follower_free);
+		all->table = g_hash_table_new (NULL, NULL);
+		g_object_set_qdata_full (G_OBJECT (flow), quark, all, followers_free);
 	}
-	return list;
+	return all;
+}
+
+static void
+forget (Followers *all,
+        Follower  *f)
+{
+	const guint index = f->index;
+
+	if (g_hash_table_lookup (all->table, f->key) == f)
+		g_hash_table_remove (all->table, f->key);
+	g_ptr_array_remove_index_fast (all->list, index);
+	if (index < all->list->len)
+		((Follower *) g_ptr_array_index (all->list, index))->index = index;
+}
+
+/* The follower that @object is.  One that is gone may have left its address to
+ * another. */
+static Follower *
+find_follower (Followers *all,
+               GObject   *object)
+{
+	Follower          *f = g_hash_table_lookup (all->table, object);
+	g_autoptr(GObject) there = f != NULL ? g_weak_ref_get (&f->object) : NULL;
+
+	return there == object ? f : NULL;
 }
 
 /* ==========================================================================
@@ -359,20 +406,13 @@ lrg_air_flow_lead (LrgAirFlow   *self,
                    const gfloat *point,
                    gfloat        strength)
 {
-	GPtrArray *list;
-	Follower  *f = NULL;
-	guint      i;
+	Followers *all;
+	Follower  *f;
 
 	g_return_val_if_fail (LRG_IS_AIR_FLOW (self) && G_IS_OBJECT (object), FALSE);
 
-	list = followers_of (self);
-	for (i = 0; i < list->len && f == NULL; i++)
-	{
-		g_autoptr(GObject) there = g_weak_ref_get (&((Follower *) g_ptr_array_index (list, i))->object);
-
-		if (there == object)
-			f = g_ptr_array_index (list, i);
-	}
+	all = followers_of (self);
+	f = find_follower (all, object);
 	if (f == NULL)
 	{
 		f = g_new0 (Follower, 1);
@@ -385,13 +425,20 @@ lrg_air_flow_lead (LrgAirFlow   *self,
 		if (LRG_IS_PARTICLE_COMPONENT (object) || LRG_IS_PARTICLE_SYSTEM (object))
 			f->force = G_OBJECT (lrg_air_particle_force_new (self, 3.0f));
 		f->strength = -1.0f;
-		g_ptr_array_add (list, f);
+		f->key = object;
+		f->index = all->list->len;
+		g_ptr_array_add (all->list, f);
+		g_hash_table_replace (all->table, object, f);
 	}
 	f->has_point = point != NULL;
 	if (point != NULL)
 		memcpy (f->point, point, sizeof f->point);
-	if (cloth_of (object) != NULL && f->strength != strength)
+	/* a component may have made itself a new cloth */
+	if (cloth_of (object) != NULL && (f->strength != strength || f->cloth != cloth_of (object)))
+	{
+		f->cloth = cloth_of (object);
 		lead_cloth (self, cloth_of (object), strength);
+	}
 	if (f->force != NULL)
 		LRG_AIR_PARTICLE_FORCE (f->force)->strength = strength;
 	f->strength = strength;
@@ -402,22 +449,35 @@ void
 lrg_air_flow_release (LrgAirFlow *self,
                       GObject    *object)
 {
-	GPtrArray *list;
-	guint      i;
+	Followers *all;
+	Follower  *f;
 
 	g_return_if_fail (LRG_IS_AIR_FLOW (self) && G_IS_OBJECT (object));
 
-	list = followers_of (self);
-	for (i = 0; i < list->len; i++)
-	{
-		Follower          *f = g_ptr_array_index (list, i);
-		g_autoptr(GObject) there = g_weak_ref_get (&f->object);
-
-		if (there != object)
-			continue;
-		let_go (f, object);
-		g_ptr_array_remove_index_fast (list, i);
+	all = followers_of (self);
+	f = find_follower (all, object);
+	if (f == NULL)
 		return;
+	let_go (f, object);
+	forget (all, f);
+}
+
+void
+_lrg_air_follow_drop_level (LrgAirFlow *self)
+{
+	Followers *all = followers_of (self);
+	guint      i;
+
+	for (i = all->list->len; i > 0; i--)
+	{
+		Follower          *f = g_ptr_array_index (all->list, i - 1u);
+		g_autoptr(GObject) object = g_weak_ref_get (&f->object);
+
+		if (!f->of_level)
+			continue;
+		if (object != NULL)
+			let_go (f, object);
+		forget (all, f);
 	}
 }
 
@@ -449,17 +509,17 @@ void
 _lrg_air_follow_step (LrgAirFlow *self,
                       gfloat      dt)
 {
-	GPtrArray              *list = followers_of (self);
+	Followers              *all = followers_of (self);
 	g_autoptr(LrgAirState)  state = NULL;
 	guint                   i;
 	guint                   k;
 
-	if (list->len == 0)
+	if (all->list->len == 0)
 		return;
 	state = lrg_air_flow_ref_state (self);
-	for (i = list->len; i > 0; i--)
+	for (i = all->list->len; i > 0; i--)
 	{
-		Follower          *f = g_ptr_array_index (list, i - 1u);
+		Follower          *f = g_ptr_array_index (all->list, i - 1u);
 		g_autoptr(GObject) object = g_weak_ref_get (&f->object);
 		gfloat             at[3] = { 0.0f, 10.0f, 0.0f };
 		gfloat             v[3];
@@ -467,7 +527,7 @@ _lrg_air_follow_step (LrgAirFlow *self,
 
 		if (object == NULL)
 		{
-			g_ptr_array_remove_index_fast (list, i - 1u);
+			forget (all, f);
 			continue;
 		}
 		if (cloth_of (object) != NULL)
@@ -701,8 +761,7 @@ static void
 lead_entity (LrgAirFlow  *flow,
              LrgEntity3D *entity,
              gboolean     follow,
-             gfloat       strength,
-             GHashTable  *kept)
+             gfloat       strength)
 {
 	g_autoptr(GPtrArray)   components = NULL;
 	g_autoptr(GPtrArray)   children = NULL;
@@ -724,29 +783,34 @@ lead_entity (LrgAirFlow  *flow,
 	components = lrg_entity3d_get_components (entity);
 	for (i = 0; i < components->len; i++)
 	{
-		GObject *component = g_ptr_array_index (components, i);
+		GObject  *component = g_ptr_array_index (components, i);
+		Follower *f;
 
 		if (!LRG_IS_CLOTH_COMPONENT (component) && !LRG_IS_GROOM_COMPONENT (component)
 		    && !LRG_IS_LANDSCAPE_COMPONENT (component) && !LRG_IS_PARTICLE_COMPONENT (component))
 			continue;
+		f = find_follower (followers_of (flow), component);
+		/* what a game leads itself is not the business of the level */
+		if (f != NULL && !f->of_level)
+			continue;
 		if (here && lrg_air_flow_lead (flow, component, NULL, how))
-			g_hash_table_add (kept, component);
-		else if (!here && g_hash_table_contains (kept, component))
 		{
-			lrg_air_flow_release (flow, component);
-			g_hash_table_remove (kept, component);
+			f = find_follower (followers_of (flow), component);
+			if (f != NULL)
+				f->of_level = TRUE;
 		}
+		else if (!here && f != NULL)
+			lrg_air_flow_release (flow, component);
 	}
 	children = lrg_entity3d_get_children (entity);
 	for (i = 0; i < children->len; i++)
-		lead_entity (flow, g_ptr_array_index (children, i), follow, strength, kept);
+		lead_entity (flow, g_ptr_array_index (children, i), follow, strength);
 }
 
 void
 _lrg_air_follow_world (LrgAirFlow  *self,
                        LrgEntity3D *root,
-                       gboolean     follow,
-                       GHashTable  *kept)
+                       gboolean     follow)
 {
-	lead_entity (self, root, follow, 1.0f, kept);
+	lead_entity (self, root, follow, 1.0f);
 }

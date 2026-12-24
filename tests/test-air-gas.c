@@ -212,13 +212,67 @@ test_conservation (void)
 	g_test_message ("energy: %.3g of it lost", fabs (now / energy - 1.0));
 	g_assert_cmpfloat (fabs (now / energy - 1.0), <, 1e-9);
 
-	/* one room out of two, and two again */
-	lrg_air_gas_get_total (gas, before, NULL);
-	lrg_air_grid_set_shape_enabled (h.grid, h.door, TRUE);
-	look (&h);
-	lrg_air_gas_set_snapshot (gas, h.snap);
-	lrg_air_gas_get_total (gas, after, NULL);
-	g_assert_cmpfloat (fabs (after[LRG_AIR_OXYGEN] / before[LRG_AIR_OXYGEN] - 1.0), <, 1e-6);
+	/* the balance alone does not show what a new place does to the rooms: two
+	 * that become one hold in the mean what they held, and so again apart */
+	{
+		gdouble mean[3];
+		guint   turn;
+
+		lrg_air_grid_set_shape_enabled (h.grid, h.window[1], TRUE);
+		lrg_air_grid_set_shape_enabled (h.grid, h.door, TRUE);
+		for (turn = 0; turn < 3; turn++)
+		{
+			gdouble volume = 0.0;
+
+			if (turn > 0)
+				lrg_air_grid_set_shape_enabled (h.grid, h.door, turn == 2);
+			look (&h);
+			lrg_air_gas_set_snapshot (gas, h.snap);
+			if (turn == 0)
+				lrg_air_gas_release (gas, h.room[0], LRG_AIR_OXYGEN, 5.0, 290.0);
+			mean[turn] = 0.0;
+			for (i = 0; i < lrg_air_snapshot_get_n_rooms (h.snap); i++)
+			{
+				const LrgAirRoom *room = lrg_air_snapshot_get_room (h.snap, i);
+
+				if (room->outside)
+					continue;
+				lrg_air_gas_get_room (gas, room->id, &air);
+				mean[turn] += (gdouble) room->volume * air.content[LRG_AIR_OXYGEN];
+				volume += room->volume;
+			}
+			mean[turn] /= volume;
+		}
+		g_test_message ("oxygen, kg/m3: %.5f apart, %.5f together, %.5f apart", mean[0], mean[1], mean[2]);
+		g_assert_cmpfloat (fabs (mean[1] / mean[0] - 1.0), <, 2e-3);
+		g_assert_cmpfloat (fabs (mean[2] / mean[0] - 1.0), <, 2e-3);
+		/* what was released on the way is no loss */
+		lrg_air_gas_get_total (gas, before, &energy);
+	}
+
+	/* doors and windows open and close at random, for 100 s: a room that opens
+	 * to the outside gives its air to that, and the balance says so */
+	{
+		g_autoptr(GRand) rand = g_rand_new_with_seed (5);
+
+		for (step = 0; step < 6000; step++)
+		{
+			if (step % 100 == 0)
+			{
+				lrg_air_grid_set_shape_enabled (h.grid, h.door, g_rand_boolean (rand));
+				lrg_air_grid_set_shape_enabled (h.grid, h.window[0], g_rand_boolean (rand));
+				lrg_air_grid_set_shape_enabled (h.grid, h.window[1], g_rand_boolean (rand));
+				look (&h);
+				lrg_air_gas_set_snapshot (gas, h.snap);
+			}
+			lrg_air_gas_step (gas, g_rand_double_range (rand, 1e-4, 0.04));
+		}
+	}
+	lrg_air_gas_get_total (gas, after, &now);
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		g_assert_cmpfloat (fabs (after[i] - before[i]), <=, 1e-9 * MAX (before[i], 1.0));
+	g_test_message ("energy after 60 changes of the rooms: %.3g of it lost", fabs (now / energy - 1.0));
+	g_assert_cmpfloat (fabs (now / energy - 1.0), <, 1e-9);
 	clear_house (&h);
 }
 

@@ -30,6 +30,8 @@
 #define OUTSIDE       (-1)
 #define SMOOTH        0.01                   /* Pa, below which flow is linear */
 #define CRITICAL      0.01                   /* of the pressure: where density changes count */
+#define CLOSE         1e-8                   /* of the pressure of a room, a thousandth of a pascal: what is left
+                                              * over comes in the next step */
 #define MOST_OUT      0.25                   /* of the air of a room in one step */
 #define N_NODES       7                      /* of a wall */
 #define WALL_STEP     0.1                    /* s between looks at the walls */
@@ -158,7 +160,8 @@ struct _LrgAirGas
 	LrgAirSnapshot     *snap;
 	LrgAirSample        outside;
 	Zone                air;           /* the air outside, for one m3 */
-	GArray             *zones;
+	GArray             *zones;         /* those of rooms first */
+	GArray             *index;         /* gint: the zone of a room's number, or OUTSIDE */
 	GArray             *links;
 	GArray             *slabs;
 	GArray             *things;
@@ -172,6 +175,8 @@ struct _LrgAirGas
 	LrgAirPressureFunc  wind;
 	gpointer            wind_data;
 	GDestroyNotify      wind_destroy;
+	gboolean            wind_new;      /* ask about all openings */
+	guint               turn;
 
 	/* for the solver, one number a zone */
 	GArray             *work;
@@ -489,12 +494,7 @@ static gint
 zone_of_room (LrgAirGas *self,
               guint      room)
 {
-	guint i;
-
-	for (i = 0; room != 0 && i < self->zones->len; i++)
-		if (g_array_index (self->zones, Zone, i).room == room)
-			return (gint) i;
-	return OUTSIDE;
+	return room != 0 && room < self->index->len ? g_array_index (self->index, gint, room) : OUTSIDE;
 }
 
 static Thing *
@@ -522,6 +522,7 @@ inherit (LrgAirGas        *self,
          LrgAirSnapshot   *snap,
          const LrgAirRoom *room,
          GArray           *before,        /* Zone */
+         const GArray     *index,         /* of them */
          Zone             *out)
 {
 	g_autofree gdouble *weight = g_new0 (gdouble, before->len + 1u);
@@ -555,9 +556,9 @@ inherit (LrgAirGas        *self,
 				if (!lrg_air_snapshot_get_cell (snap, 1, c[0], c[1], c[2], &now) || now.room != room->id
 				    || !lrg_air_snapshot_get_cell (self->snap, 1, c[0], c[1], c[2], &then) || then.room == 0)
 					continue;
-				for (i = 0; i < before->len; i++)
-					if (g_array_index (before, Zone, i).room == then.room)
-						break;
+				i = before->len;
+				if (then.room < index->len && g_array_index (index, gint, then.room) != OUTSIDE)
+					i = (guint) g_array_index (index, gint, then.room);
 				weight[i] += now.volume;
 				sum += now.volume;
 			}
@@ -582,10 +583,25 @@ inherit (LrgAirGas        *self,
 	settle (out);
 }
 
+static guint
+slab_hash (gconstpointer key)
+{
+	const guint *k = key;
+
+	return ((k[0] * 0x9e3779b1u) ^ k[1]) * 0x85ebca6bu ^ (k[2] << 8 | k[3]);
+}
+
+static gboolean
+slab_equal (gconstpointer a,
+            gconstpointer b)
+{
+	return memcmp (a, b, 4 * sizeof (guint)) == 0;
+}
+
 static void
 make_slab (LrgAirGas        *self,
            const LrgAirWall *wall,
-           GArray           *before)      /* Slab */
+           GHashTable       *before)      /* Slab, by key */
 {
 	LrgAirMaterial *material[2];
 	Slab            slab;
@@ -646,9 +662,12 @@ make_slab (LrgAirGas        *self,
 
 		slab.node[i] = a + (b - a) * (i + 0.5) / N_NODES;
 	}
-	for (i = 0; before != NULL && i < before->len; i++)
-		if (memcmp (g_array_index (before, Slab, i).key, slab.key, sizeof slab.key) == 0)
-			memcpy (slab.node, g_array_index (before, Slab, i).node, sizeof slab.node);
+	{
+		const Slab *old = g_hash_table_lookup (before, slab.key);
+
+		if (old != NULL)
+			memcpy (slab.node, old->node, sizeof slab.node);
+	}
 	g_array_append_val (self->slabs, slab);
 }
 
@@ -716,23 +735,35 @@ place_things (LrgAirGas *self)
 		if (link.a != link.b)
 			g_array_append_val (self->links, link);
 	}
+	self->wind_new = TRUE;
 }
 
 void
 lrg_air_gas_set_snapshot (LrgAirGas      *self,
                           LrgAirSnapshot *snapshot)
 {
-	g_autoptr(GArray) zones = NULL;
-	g_autoptr(GArray) slabs = NULL;
-	guint             i;
-	guint             k;
+	g_autoptr(GArray)     zones = NULL;
+	g_autoptr(GArray)     index = NULL;
+	g_autoptr(GArray)     slabs = NULL;
+	g_autoptr(GHashTable) known = g_hash_table_new (slab_hash, slab_equal);
+	gdouble               had[LRG_AIR_N_SPECIES];
+	gdouble               has[LRG_AIR_N_SPECIES];
+	gdouble               energy;
+	gdouble               now;
+	guint                 i;
+	guint                 k;
 
 	g_return_if_fail (LRG_IS_AIR_GAS (self));
 	if (snapshot == self->snap)
 		return;
 
+	lrg_air_gas_get_total (self, had, &energy);
 	zones = self->zones;
+	index = self->index;
 	slabs = self->slabs;
+	for (i = 0; i < slabs->len; i++)
+		g_hash_table_add (known, &g_array_index (slabs, Slab, i));
+	self->index = g_array_new (FALSE, TRUE, sizeof (gint));
 	self->zones = g_array_new (FALSE, TRUE, sizeof (Zone));
 	self->slabs = g_array_new (FALSE, TRUE, sizeof (Slab));
 	g_array_set_size (self->links, 0);
@@ -744,9 +775,8 @@ lrg_air_gas_set_snapshot (LrgAirGas      *self,
 
 		if (room->outside || room->volume <= 0.0f)
 			continue;
-		for (k = 0; k < zones->len; k++)
-			if (g_array_index (zones, Zone, k).room == room->id)
-				old = &g_array_index (zones, Zone, k);
+		if (room->id < index->len && g_array_index (index, gint, room->id) != OUTSIDE)
+			old = &g_array_index (zones, Zone, g_array_index (index, gint, room->id));
 		memset (&zone, 0, sizeof zone);
 		if (old != NULL)
 			zone = *old;
@@ -763,21 +793,33 @@ lrg_air_gas_set_snapshot (LrgAirGas      *self,
 			gdouble scale = zone.volume / old->volume;
 
 			for (k = 0; k < LRG_AIR_N_SPECIES; k++)
-			{
-				self->lost_mass[k] -= zone.mass[k] * (scale - 1.0);
 				zone.mass[k] *= scale;
-			}
-			self->lost_energy -= zone.energy * (scale - 1.0);
 			zone.energy *= scale;
 			settle (&zone);
 		}
 		else
-			inherit (self, snapshot, room, zones, &zone);
+			inherit (self, snapshot, room, zones, index, &zone);
+		while (self->index->len <= room->id)
+		{
+			const gint none = OUTSIDE;
+
+			g_array_append_val (self->index, none);
+		}
+		g_array_index (self->index, gint, room->id) = (gint) self->zones->len;
 		g_array_append_val (self->zones, zone);
 	}
 	for (i = 0; i < zones->len; i++)
 		if (g_array_index (zones, Zone, i).room == 0)
 			g_array_append_val (self->zones, g_array_index (zones, Zone, i));
+	/* rooms that open to the outside lose their air to it, and where a wall was
+	 * there is air now: the balance is kept with the outside */
+	if (self->snap != NULL)
+	{
+		lrg_air_gas_get_total (self, has, &now);
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+			self->lost_mass[k] += had[k] - has[k];
+		self->lost_energy += energy - now;
+	}
 	if (snapshot != NULL)
 		lrg_air_snapshot_ref (snapshot);
 	g_clear_pointer (&self->snap, lrg_air_snapshot_unref);
@@ -810,7 +852,7 @@ lrg_air_gas_set_snapshot (LrgAirGas      *self,
 
 		if (wall->room_a == wall->room_b)
 			continue;
-		make_slab (self, wall, slabs);
+		make_slab (self, wall, known);
 		if (wall->leakage <= 0.0f || wall->room_b == 0)
 			continue;
 		memset (&link, 0, sizeof link);
@@ -1199,7 +1241,7 @@ advance (LrgAirGas *self,
 		for (i = 0; i < n; i++)
 			p[i] = g_array_index (self->zones, Zone, i).pressure;
 		error = flows_at (self, p, dt, rest, diagonal, coupling);
-		for (turn = 0; turn < 40u && error > 1e-10; turn++)
+		for (turn = 0; turn < 40u && error > CLOSE; turn++)
 		{
 			gdouble step = 1.0;
 			guint   half;
@@ -1312,7 +1354,8 @@ to_surface (gdouble air,
 
 	if (fabs (up) < 0.3)
 		return 1.31 * d;
-	/* warm air under a ceiling and cold air on a floor stay there */
+	/* air that a ceiling cools sinks from it and makes way for more, air that a
+	 * floor cools stays on it */
 	return (air > surface) == (up > 0.0) ? 9.482 * d / (7.283 - fabs (up)) : 1.81 * d / (1.382 + fabs (up));
 }
 
@@ -1386,12 +1429,17 @@ void
 lrg_air_gas_step (LrgAirGas *self,
                   gdouble    dt)
 {
+	guint stride;
 	guint i;
 
 	g_return_if_fail (LRG_IS_AIR_GAS (self));
 	g_return_if_fail (dt >= 0.0 && isfinite (dt));
 
-	for (i = 0; self->wind != NULL && i < self->links->len; i++)
+	/* in a town the wind at an opening is that of up to three steps before */
+	stride = self->wind_new ? 1u : CLAMP (self->links->len / 400u, 1u, 4u);
+	self->turn++;
+	self->wind_new = FALSE;
+	for (i = self->turn % stride; self->wind != NULL && i < self->links->len; i += stride)
 	{
 		Link  *link = &g_array_index (self->links, Link, i);
 		gfloat out[3];
@@ -1839,6 +1887,7 @@ lrg_air_gas_set_wind_func (LrgAirGas          *self,
 	self->wind_destroy = destroy;
 	for (i = 0; i < self->links->len; i++)
 		g_array_index (self->links, Link, i).wind = 0.0;
+	self->wind_new = TRUE;
 }
 
 gboolean
@@ -2115,6 +2164,7 @@ lrg_air_gas_finalize (GObject *object)
 		self->wind_destroy (self->wind_data);
 	g_clear_pointer (&self->snap, lrg_air_snapshot_unref);
 	g_array_unref (self->zones);
+	g_array_unref (self->index);
 	g_array_unref (self->links);
 	g_array_unref (self->slabs);
 	g_array_unref (self->things);
@@ -2216,6 +2266,7 @@ lrg_air_gas_init (LrgAirGas *self)
 	LrgAirSample air;
 
 	self->zones = g_array_new (FALSE, TRUE, sizeof (Zone));
+	self->index = g_array_new (FALSE, TRUE, sizeof (gint));
 	self->links = g_array_new (FALSE, TRUE, sizeof (Link));
 	self->slabs = g_array_new (FALSE, TRUE, sizeof (Slab));
 	self->things = g_array_new (FALSE, TRUE, sizeof (Thing));

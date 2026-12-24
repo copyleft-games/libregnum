@@ -22,6 +22,8 @@ struct _LrgAirSmokeComponent
 	gfloat        watts;
 	gfloat        radius;
 	gfloat        speed;
+	GWeakRef      air;              /* the LrgAirFlowComponent found last */
+	guint         wait;             /* steps to the next look for one */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirSmokeComponent, lrg_air_smoke_component, LRG_TYPE_COMPONENT)
@@ -38,6 +40,28 @@ enum
 
 static GParamSpec *properties[N_PROPS];
 
+/* The air of the level.  Looking for it goes through all of the level, so it is
+ * remembered, and with none there it looks twice a second. */
+static LrgAirFlowComponent *
+find_air (LrgAirSmokeComponent *self,
+          LrgWorld3D           *world)
+{
+	g_autoptr(GObject)   known = g_weak_ref_get (&self->air);
+	LrgAirFlowComponent *air = (LrgAirFlowComponent *) known;
+
+	if (air != NULL && lrg_component_get_enabled (LRG_COMPONENT (air)) && lrg_component_get_world3d (LRG_COMPONENT (air)) == world)
+		return air;                 /* its entity holds it */
+	if (self->wait > 0)
+	{
+		self->wait--;
+		return NULL;
+	}
+	self->wait = 30;
+	air = lrg_air_flow_component_find (world);
+	g_weak_ref_set (&self->air, air);
+	return air;
+}
+
 /* What it gives in this step.  An entity that is switched off gives nothing
  * because it is not asked. */
 static void
@@ -46,7 +70,7 @@ lrg_air_smoke_component_fixed_update (LrgComponent *component,
 {
 	LrgAirSmokeComponent *self = LRG_AIR_SMOKE_COMPONENT (component);
 	LrgWorld3D           *world = lrg_component_get_world3d (component);
-	LrgAirFlowComponent  *air = world != NULL ? lrg_air_flow_component_find (world) : NULL;
+	LrgAirFlowComponent  *air = world != NULL ? find_air (self, world) : NULL;
 	LrgAirSmoke          *smoke = air != NULL ? lrg_air_flow_component_get_smoke (air) : NULL;
 	gfloat                m[16];
 	gfloat                velocity[3];
@@ -101,12 +125,20 @@ lrg_air_smoke_component_set_property (GObject      *object,
 }
 
 static void
+lrg_air_smoke_component_finalize (GObject *object)
+{
+	g_weak_ref_clear (&LRG_AIR_SMOKE_COMPONENT (object)->air);
+	G_OBJECT_CLASS (lrg_air_smoke_component_parent_class)->finalize (object);
+}
+
+static void
 lrg_air_smoke_component_class_init (LrgAirSmokeComponentClass *klass)
 {
 	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
 	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
 	const GParamFlags  flags = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
 
+	object_class->finalize = lrg_air_smoke_component_finalize;
 	object_class->get_property = lrg_air_smoke_component_get_property;
 	object_class->set_property = lrg_air_smoke_component_set_property;
 	component_class->fixed_update = lrg_air_smoke_component_fixed_update;
@@ -153,6 +185,7 @@ lrg_air_smoke_component_class_init (LrgAirSmokeComponentClass *klass)
 static void
 lrg_air_smoke_component_init (LrgAirSmokeComponent *self)
 {
+	g_weak_ref_init (&self->air, NULL);
 	self->soot = 0.5f;
 	self->watts = 500.0f;
 	self->radius = 0.2f;

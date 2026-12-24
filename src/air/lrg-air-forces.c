@@ -951,6 +951,7 @@ lrg_air_forces_apply (LrgAirForces     *self,
 	gpointer               value;
 	LrgAirGrid            *grid;
 	gfloat                 cell = 0.125f;
+	gdouble                gravity = 9.81;
 	guint                  moved = 0;
 	guint                  i;
 
@@ -959,6 +960,7 @@ lrg_air_forces_apply (LrgAirForces     *self,
 
 	self->turn++;
 	state = lrg_air_flow_ref_state (self->flow);
+	g_object_get (lrg_air_flow_get_gas (self->flow), "gravity", &gravity, NULL);
 	grid = lrg_air_flow_get_grid (self->flow);
 	if (grid != NULL)
 	{
@@ -1062,7 +1064,7 @@ lrg_air_forces_apply (LrgAirForces     *self,
 
 		/* the air it takes the place of */
 		{
-			const gfloat up[3] = { 0.0f, sample.density * body->volume * 9.81f, 0.0f };
+			const gfloat up[3] = { 0.0f, sample.density * body->volume * (gfloat) gravity, 0.0f };
 			gfloat       in[3];
 
 			unrotate (turn, up, in);

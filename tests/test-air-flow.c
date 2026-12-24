@@ -390,6 +390,83 @@ test_follow_component (void)
 	g_assert_cmpfloat (fabsf (v[0][0] - v[1][0]) + fabsf (v[0][1] - v[1][1]) + fabsf (v[0][2] + 3.0f - v[1][2]), >, 0.2f);
 }
 
+/* Things that follow and then go away before the level does, a component that
+ * is new at an old address, and one that the game leads by itself. */
+static void
+test_follow_gone (void)
+{
+	g_autofree gchar     *text = house_level (12.0, ", follow-all: true");
+	g_autoptr(LrgWorld3D) world = load (text);
+	LrgAirFlowComponent  *air = lrg_air_flow_component_find (world);
+	guint                 turn;
+	guint                 i;
+
+	for (turn = 0; turn < 4; turn++)
+	{
+		LrgComponent *kept[20];
+
+		for (i = 0; i < 20; i++)
+		{
+			g_autoptr(LrgEntity3D) entity = lrg_entity3d_new ();
+			g_autoptr(GObject)     hair = G_OBJECT (lrg_groom_component_new (NULL));
+
+			lrg_groom_component_set_wind (LRG_GROOM_COMPONENT (hair), 0.5f, 0.0f, 0.0f);
+			lrg_entity3d_add_component (entity, LRG_COMPONENT (hair));
+			lrg_entity3d_set_position_xyz (entity, -8.0f, 2.0f, (gfloat) i);
+			lrg_world3d_add_entity (world, entity);
+			kept[i] = LRG_COMPONENT (hair);
+		}
+		if (turn == 3)
+			g_assert_true (lrg_air_flow_lead (lrg_air_flow_component_get_flow (air), G_OBJECT (kept[0]), NULL, 0.0f));
+		for (i = 0; i < 60; i++)
+			lrg_world3d_fixed_update (world, 1.0f / 60.0f);
+		for (i = 0; i < 20; i++)
+		{
+			gfloat v[3];
+
+			lrg_groom_component_get_wind (LRG_GROOM_COMPONENT (kept[i]), v);
+			g_assert_cmpfloat (v[0], !=, 0.5f);
+			/* what the game asked for stays: none of the wind */
+			if (turn == 3 && i == 0)
+				g_assert_cmpfloat (fabsf (v[0]), ==, 0.0f);
+			if (i % 2 == turn % 2)
+				lrg_world3d_remove_entity (world, lrg_component_get_entity (kept[i]));
+		}
+	}
+	/* the level is taken down with followers that are long gone */
+}
+
+/* Buoyancy goes with the gravity of the place: in a ship in space the air
+ * lifts nothing, on the ground the weight of 1.2 kg of it. */
+static void
+test_weightless (void)
+{
+	guint turn;
+
+	for (turn = 0; turn < 2; turn++)
+	{
+		g_autoptr(LrgAirFlow)       flow = lrg_air_flow_new (NULL);
+		g_autoptr(LrgAirForces)     forces = lrg_air_forces_new (flow);
+		g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+		g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_box (0.5f, 0.5f, 0.5f);
+		const gfloat                at[3] = { 0.0f, 5.0f, 0.0f };
+		gfloat                      force[3];
+		guint                       id;
+
+		g_object_set (lrg_air_flow_get_gas (flow), "gravity", turn == 0 ? 0.0 : 9.81, NULL);
+		lrg_air_flow_step (flow, 0.0);
+		lrg_dynamics_world_add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 2.0f, at, NULL, &id, NULL);
+		lrg_air_forces_apply (forces, world, 1.0f / 60.0f);
+		lrg_air_forces_get_body_force (forces, id, force, NULL);
+		g_test_message ("lift of a cubic metre: %.2f N", (gdouble) force[1]);
+		/* less what the air that has to make way takes at first */
+		if (turn == 0)
+			g_assert_cmpfloat (fabsf (force[1]), <, 1e-4f);
+		else
+			g_assert_cmpfloat (force[1], >, 5.0f);
+	}
+}
+
 /* A rotor, a blast and a ball that flies, in calm air. */
 static void
 test_jets (void)
@@ -601,6 +678,8 @@ main (int   argc,
 	g_test_add_func ("/air-flow/door", test_door);
 	g_test_add_func ("/air-flow/followers", test_followers);
 	g_test_add_func ("/air-flow/follow-component", test_follow_component);
+	g_test_add_func ("/air-flow/follow-gone", test_follow_gone);
+	g_test_add_func ("/air-flow/weightless", test_weightless);
 	g_test_add_func ("/air-flow/jets", test_jets);
 	g_test_add_func ("/air-flow/components", test_components);
 	g_test_add_func ("/air-flow/fire", test_fire);

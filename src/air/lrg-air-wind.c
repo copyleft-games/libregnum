@@ -30,6 +30,7 @@
 #define SECTORS      16
 #define MOST_CELLS   120000u     /* of the place, before the space round it */
 #define MOST_AROUND  24          /* cells */
+#define MOST_FACADES 32768u
 #define SLOPE        0.7f        /* steeper than this is a building, not a hill */
 #define REFILL       1.15f       /* the correction blows the far end of dead air away again */
 #define TURB_N       64
@@ -63,6 +64,7 @@ typedef struct
 typedef struct
 {
 	Place  *place;
+	gfloat  roughness;           /* it was worked out for */
 	gfloat *v;                   /* 3 a cell */
 } Field;
 
@@ -122,7 +124,7 @@ struct _LrgAirWind
 	Field          *new_field;
 	guint           new_sector;
 
-	GArray         *facades;          /* Facade */
+	GHashTable     *facades;          /* of Facade, by place and normal */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirWind, lrg_air_wind, G_TYPE_OBJECT)
@@ -625,6 +627,7 @@ field_new (Place  *p,
 	guint                k;
 
 	field->place = g_atomic_rc_box_acquire (p);
+	field->roughness = roughness;
 	field->v = g_new0 (gfloat, 3u * p->total);
 	for (c[2] = 0; c[2] < p->n[2]; c[2]++)
 		for (c[1] = 0; c[1] < p->n[1]; c[1]++)
@@ -1074,34 +1077,53 @@ lrg_air_wind_get_pressure_coefficient (gdouble degrees,
 	                  + 0.769 * cos (0.5 * a) + 0.07 * g * g * pow (sin (0.5 * a), 2.0) + 0.717 * pow (cos (0.5 * a), 2.0));
 }
 
+/* By @at and @normal, that follow each other. */
+static guint
+facade_hash (gconstpointer key)
+{
+	const Facade *f = key;
+	guint32       bits[6];
+	guint         hash = 0;
+	guint         i;
+
+	memcpy (bits, f->at, sizeof f->at);
+	memcpy (bits + 3, f->normal, sizeof f->normal);
+	for (i = 0; i < 6; i++)
+		hash = (hash ^ bits[i]) * 0x9e3779b1u ^ hash >> 15;
+	return hash;
+}
+
+static gboolean
+facade_equal (gconstpointer a,
+              gconstpointer b)
+{
+	const Facade *x = a;
+	const Facade *y = b;
+
+	return memcmp (x->at, y->at, sizeof x->at) == 0 && memcmp (x->normal, y->normal, sizeof x->normal) == 0;
+}
+
 static const Facade *
 find_facade (LrgAirWind   *self,
              const gfloat *point,
              const gfloat *normal,
              const gfloat *way)
 {
-	const Place *p = self->place;
-	Facade       f;
-	guint        i;
-	guint        k;
-	guint        number = 0;
-	gint         c[3];
+	const Place  *p = self->place;
+	const Facade *old;
+	Facade       *made;
+	Facade        f;
+	guint         i;
+	guint         k;
+	guint         number = 0;
+	gint          c[3];
 
-	for (i = 0; i < self->facades->len; i++)
-	{
-		const Facade *old = &g_array_index (self->facades, Facade, i);
-
-		if (memcmp (old->at, point, sizeof old->at) == 0 && memcmp (old->normal, normal, sizeof old->normal) == 0)
-		{
-			if (old->place == p && old->way[0] * way[0] + old->way[1] * way[1] > 0.9994f)
-				return old;
-			g_array_remove_index_fast (self->facades, i);
-			break;
-		}
-	}
 	memset (&f, 0, sizeof f);
 	memcpy (f.at, point, sizeof f.at);
 	memcpy (f.normal, normal, sizeof f.normal);
+	old = g_hash_table_lookup (self->facades, &f);
+	if (old != NULL && old->place == p && old->way[0] * way[0] + old->way[1] * way[1] > 0.9994f)
+		return old;
 	memcpy (f.way, way, sizeof f.way);
 	f.place = (Place *) p;
 	f.height = MAX (point[1] - (p != NULL ? p->ground[0] : 0.0f), 0.5f);
@@ -1162,10 +1184,12 @@ find_facade (LrgAirWind   *self,
 			break;
 		}
 	}
-	if (self->facades->len > 4096u)
-		g_array_set_size (self->facades, 0);
-	g_array_append_val (self->facades, f);
-	return &g_array_index (self->facades, Facade, self->facades->len - 1u);
+	/* those of doors that moved on stay behind */
+	if (g_hash_table_size (self->facades) > MOST_FACADES)
+		g_hash_table_remove_all (self->facades);
+	made = g_memdup2 (&f, sizeof f);
+	(void) g_hash_table_replace (self->facades, made, made);
+	return made;
 }
 
 /* The gust is that before the middle of the wall. */
@@ -1283,7 +1307,7 @@ manage (LrgAirWind *self)
 	{
 		g_clear_pointer (&self->place, place_unref);
 		self->place = g_steal_pointer (&self->new_place);
-		g_array_set_size (self->facades, 0);
+		g_hash_table_remove_all (self->facades);
 	}
 	if (self->new_field != NULL)
 	{
@@ -1308,7 +1332,7 @@ manage (LrgAirWind *self)
 			/* on the heading of one the other is not needed */
 			if (i == 1 && at - floor (at) < 1e-4)
 				break;
-			if (field != NULL && field->place == self->place)
+			if (field != NULL && field->place == self->place && field->roughness == self->roughness)
 				continue;
 			work = g_new0 (Work, 1);
 			work->place = g_atomic_rc_box_acquire (self->place);
@@ -1318,8 +1342,8 @@ manage (LrgAirWind *self)
 	if (work == NULL)
 		return FALSE;
 	self->busy = TRUE;
-	if (!g_thread_pool_push (self->pool, work, NULL))
-		do_work (work, self);
+	/* without a new thread it waits for one: it is in the queue either way */
+	(void) g_thread_pool_push (self->pool, work, NULL);
 	return TRUE;
 }
 
@@ -1411,7 +1435,7 @@ lrg_air_wind_finalize (GObject *object)
 	for (i = 0; i < SECTORS; i++)
 		g_clear_pointer (&self->fields[i], field_unref);
 	turbulence_unref (self->turb);
-	g_array_unref (self->facades);
+	g_hash_table_unref (self->facades);
 	g_mutex_clear (&self->lock);
 	g_cond_clear (&self->done);
 	G_OBJECT_CLASS (lrg_air_wind_parent_class)->finalize (object);
@@ -1558,7 +1582,7 @@ lrg_air_wind_init (LrgAirWind *self)
 	self->seed = 1;
 	self->roughness = 0.05f;
 	self->turb = turbulence_new (gust_length (self->roughness), self->seed);
-	self->facades = g_array_new (FALSE, FALSE, sizeof (Facade));
+	self->facades = g_hash_table_new_full (facade_hash, facade_equal, g_free, NULL);
 	g_mutex_init (&self->lock);
 	g_cond_init (&self->done);
 	self->pool = g_thread_pool_new (do_work, self, 1, FALSE, NULL);

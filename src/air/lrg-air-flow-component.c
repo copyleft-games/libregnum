@@ -45,7 +45,6 @@ struct _LrgAirFlowComponent
 	LrgAirForces *forces;
 	LrgAirSmoke  *smoke;
 	LrgWorld3D   *shown_in;         /* not a reference */
-	GHashTable   *followers;
 	gboolean      wind_new;
 	gboolean      outside_new;
 	guint         turn;
@@ -93,18 +92,9 @@ drop_smoke (LrgAirFlowComponent *self)
 static void
 drop (LrgAirFlowComponent *self)
 {
-	GHashTableIter iter;
-	gpointer       object;
-
 	drop_smoke (self);
-
-	if (self->followers != NULL && self->flow != NULL)
-	{
-		g_hash_table_iter_init (&iter, self->followers);
-		while (g_hash_table_iter_next (&iter, &object, NULL))
-			lrg_air_flow_release (self->flow, object);
-	}
-	g_clear_pointer (&self->followers, g_hash_table_unref);
+	if (self->flow != NULL)
+		_lrg_air_follow_drop_level (self->flow);
 	g_clear_object (&self->forces);
 	g_clear_object (&self->flow);
 	g_clear_object (&self->grid);
@@ -164,7 +154,6 @@ lrg_air_flow_component_get_flow (LrgAirFlowComponent *self)
 	(void) lrg_air_gas_fill (lrg_air_flow_get_gas (self->flow), 0, &air);
 	lrg_air_flow_step (self->flow, 0.0);
 	self->forces = lrg_air_forces_new (self->flow);
-	self->followers = g_hash_table_new (NULL, NULL);
 	return self->flow;
 }
 
@@ -272,7 +261,7 @@ lrg_air_flow_component_fixed_update (LrgComponent *component,
 	}
 	/* who follows changes seldom */
 	if (self->turn++ % 30u == 0)
-		_lrg_air_follow_world (self->flow, lrg_world3d_get_root (world), self->follow_all, self->followers);
+		_lrg_air_follow_world (self->flow, lrg_world3d_get_root (world), self->follow_all);
 	lrg_air_flow_step (self->flow, step);
 	if (lrg_air_flow_component_get_smoke (self) != NULL)
 	{
