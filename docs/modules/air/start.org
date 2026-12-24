@@ -153,7 +153,7 @@ A window that can break is a pane of its own that fills its hole; a storm, a bla
     components: [{type: air-smoke3d, props: {soot: 0.5, watts: 500}}]
 #+end_src
 
-Half a gram of soot a second, warm enough to rise. It gathers under the ceiling, leaves through the door, and hides what is behind it. A fan, a vent and a bottle work on the same air:
+Half a gram of soot a second, which is a smoke machine (a bin that smoulders gives 0.03), warm enough to rise. It gathers under the ceiling, leaves through the door, and hides what is behind it. A fan, a vent and a bottle work on the same air:
 
 #+begin_src yaml
   - name: Exhaust

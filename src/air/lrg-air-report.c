@@ -515,6 +515,40 @@ check_size (LrgAirReport  *self,
 		       100.0 * h, (gdouble) (cells * WAVE_TOTAL) / 1073741824.0);
 }
 
+/* The largest hole between two rooms right beside something of @area whose
+ * middle is @middle, smaller than that thing; 0 for none.  A hole that is larger
+ * is a way somebody meant. */
+static gdouble
+gap_beside (LrgAirReport *self,
+            const gfloat *middle,
+            gdouble       area,
+            guint         room_a,
+            guint         room_b)
+{
+	const gdouble near = 0.75 * sqrt (area) + 2.0 * (gdouble) lrg_air_snapshot_get_cell_size (self->snapshot, 0);
+	gdouble       most = 0.0;
+	guint         i;
+	guint         k;
+
+	for (i = 0; i < lrg_air_snapshot_get_n_openings (self->snapshot); i++)
+	{
+		const LrgAirOpening *o = lrg_air_snapshot_get_opening (self->snapshot, i);
+		gdouble              far = 0.0;
+
+		if (!((o->room_a == room_a && o->room_b == room_b) || (o->room_a == room_b && o->room_b == room_a)))
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			const gdouble d = (gdouble) (middle[k] - CLAMP (middle[k], o->min[k], o->max[k]));
+
+			far += d * d;
+		}
+		if (far < near * near && (gdouble) o->area < area)
+			most = MAX (most, (gdouble) o->area);
+	}
+	return most;
+}
+
 static void
 check_panes (LrgAirReport *self,
              LrgWorld3D   *world)
@@ -549,6 +583,16 @@ check_panes (LrgAirReport *self,
 			found (self, LRG_AIR_FINDING_NOT_CLOSED, TRUE, entity, NULL,
 			       "The pane \"%s\" parts nothing: the same air is on both sides, so no pressure can break it. Is there a gap beside it?",
 			       name_of (entity));
+		}
+		else if (room[0] != 0 && room[1] != 0)
+		{
+			LrgEntity3D  *entity = lrg_component_get_entity (g_ptr_array_index (panes, i));
+			const gdouble gap = gap_beside (self, middle, area, room[0], room[1]);
+
+			if (gap > 0.0)
+				found (self, LRG_AIR_FINDING_NOT_CLOSED, FALSE, entity, NULL,
+				       "Beside the pane \"%s\" is a gap of %.2f m2: wind and sound go through the closed window. Is its frame solid?",
+				       name_of (entity), gap);
 		}
 	}
 }

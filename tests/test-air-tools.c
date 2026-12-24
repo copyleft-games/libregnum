@@ -570,6 +570,63 @@ test_report (void)
 	g_assert_null (lrg_air_flow_component_find (bare));
 }
 
+/* What is only drawn, and people, take long to make and are no walls. */
+static void
+leave_out_looks (LrgNode *node)
+{
+	GPtrArray *components = lrg_node_get_components (node);
+	GPtrArray *children = lrg_node_get_children (node);
+	guint      i;
+
+	if (lrg_node_get_visual (node) != NULL && lrg_node_visual_get_kind (lrg_node_get_visual (node)) == LRG_NODE_VISUAL_MESH_ASSET)
+		lrg_node_set_visual (node, NULL);
+	for (i = components != NULL ? components->len : 0; i > 0; i--)
+	{
+		const gchar *type = lrg_component_desc_get_type_name (g_ptr_array_index (components, i - 1u));
+
+		if (g_str_equal (type, "person3d") || g_str_equal (type, "destructible-mesh3d"))
+			lrg_node_remove_component_at (node, i - 1u);
+	}
+	for (i = 0; children != NULL && i < children->len; i++)
+		leave_out_looks (g_ptr_array_index (children, i));
+}
+
+/* A window is closed until its pane breaks: a frame that is only drawn is a gap
+ * that wind blows through, and the panes beside it never bear the storm. */
+static void
+test_example_windows (gconstpointer data)
+{
+	const gchar             *file = data;
+	g_autofree gchar        *path = g_strdup_printf ("../examples/data/air/%s.rlevel", file);
+	g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+	g_autoptr(GError)        error = NULL;
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)      level = lrg_level_serializer_load_from_file (serializer, path, &error);
+	g_autoptr(GPtrArray)     panes = NULL;
+	g_autoptr(LrgAirReport)  report = NULL;
+	g_autoptr(LrgAirReport)  open = NULL;
+	const LrgAirFinding     *f;
+	LrgEntity3D             *pane;
+	const gfloat             narrow[3] = { 0.85f, 0.85f, 0.85f };
+
+	g_assert_no_error (error);
+	leave_out_looks (lrg_level_get_root (level));
+	g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, "../examples/data/air", &error));
+	g_assert_no_error (error);
+	panes = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_PANE_COMPONENT);
+	g_assert_cmpuint (panes->len, >, 0);
+	report = lrg_air_report_new (world, NULL);
+	f = find_finding (report, LRG_AIR_FINDING_NOT_CLOSED, NULL);
+	if (f != NULL)
+		g_error ("%s: %s", file, f->text);
+
+	/* a pane that is too small for its hole is found out */
+	pane = lrg_component_get_entity (g_ptr_array_index (panes, 0));
+	lrg_entity3d_set_scale (pane, narrow);
+	open = lrg_air_report_new (world, NULL);
+	g_assert_nonnull (find_finding (open, LRG_AIR_FINDING_NOT_CLOSED, lrg_entity3d_get_name (pane)));
+}
+
 /* A pane with a gap beside it, a second air, and a box no card takes. */
 static void
 test_report_more (void)
@@ -1267,6 +1324,9 @@ main (int   argc,
 	g_test_add_func ("/air-tools/slice", test_slice);
 	g_test_add_func ("/air-tools/report", test_report);
 	g_test_add_func ("/air-tools/report-more", test_report_more);
+	g_test_add_data_func ("/air-tools/example-windows/start", "start", test_example_windows);
+	g_test_add_data_func ("/air-tools/example-windows/storm", "storm", test_example_windows);
+	g_test_add_data_func ("/air-tools/example-windows/showcase", "showcase", test_example_windows);
 	g_test_add_func ("/air-tools/pane-in-code", test_pane_in_code);
 	g_test_add_func ("/air-tools/made-in-code", test_made_in_code);
 	g_test_add_func ("/air-tools/properties", test_properties);

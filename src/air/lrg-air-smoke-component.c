@@ -129,8 +129,10 @@ lrg_air_smoke_component_class_init (LrgAirSmokeComponentClass *klass)
 	/**
 	 * LrgAirSmokeComponent:soot:
 	 *
-	 * Grams of soot a second: 0.01 for a cigarette, 2 for a smoke grenade or a
-	 * burning armchair.
+	 * Grams of smoke a second: 0.03 for a bin that smoulders, 0.5 for a smoke
+	 * machine, 2 for a smoke grenade, 5 for a burning armchair.  What burns gives
+	 * a hundredth to a fifth of its mass as smoke, so 1500 W of it are at most
+	 * 0.03 g.  A cigarette gives 0.00003, too little to be seen in cells of 12 cm.
 	 *
 	 * Since: 0.36
 	 */
