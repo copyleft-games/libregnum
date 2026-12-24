@@ -60,7 +60,7 @@ struct _LrgLiquidSound
 
 	/* set by one, read by the other, each whole by itself */
 	gint       pour_count;          /* bubbles a second */
-	gint       pour_gain;           /* thousandths */
+	gint       pour_gain;           /* millionths */
 	gint       pour_most;           /* micrometres */
 	gint       vessel_tone;         /* tenths of a hertz */
 
@@ -252,6 +252,49 @@ lrg_liquid_sound_add_splash (LrgLiquidSound        *self,
 	return small.many == 0 || push_event (self, &small);
 }
 
+/* The mean square of the pressure at 1 m that @count such bubbles a second make
+ * together, by chance as they come. */
+static gdouble
+mean_square (LrgLiquidSound *self,
+             gdouble         count,
+             gdouble         most)
+{
+	const guint   n = 64;
+	const gdouble least = 3e-4;
+	const gdouble knee = 1e-3;
+	gdouble       number = 0.0;
+	gdouble       energy = 0.0;
+	guint         i;
+
+	most = MAX (most, 5e-4);
+	for (i = 0; i < n; i++)
+	{
+		const gdouble r = least * pow (most / least, (i + 0.5) / n);
+		const gdouble w = pow (r / knee, r < knee ? -1.5 : -10.0 / 3.0) * r;
+		const gdouble f = lrg_liquid_bubble_frequency (self->liquid, (gfloat) r, 0.0f);
+		const gdouble p = AIR_DENSITY / (2.0 * G_PI) * 4.0 * G_PI * r * r * r * 0.02 * 4.0 * G_PI * G_PI * f * f;
+
+		number += w;
+		energy += w * 1.083 * p * p / (4.0 * lrg_liquid_bubble_damping (self->liquid, (gfloat) r));
+	}
+	return count * energy / number;
+}
+
+/* What falling water was measured to send out: weirs with 0.1 to 1 m2/s for each
+ * metre of their width and a drop of some 1 m have 74 to 78 dB of sound power a
+ * metre (Hathway, Kang and Johnson, Renewable Energy 71, 2014), whatever the
+ * flow; the drop counts most, here with its square.  A plume of bubbles is
+ * some 10 cm wider than what falls in.  Bubbles that do not hide each other
+ * would make 35 dB more. */
+static gdouble
+measured_square (gdouble width,
+                 gdouble drop)
+{
+	const gdouble watts = 1e-12 * pow (10.0, 7.6) * (width + 0.1) * drop * drop;
+
+	return AIR_DENSITY * AIR_SPEED * watts / (4.0 * G_PI);
+}
+
 void
 lrg_liquid_sound_set_pour (LrgLiquidSound *self,
                            gfloat          rate,
@@ -281,7 +324,14 @@ lrg_liquid_sound_set_pour (LrgLiquidSound *self,
 		gain = sqrt (count / MOST_RATE);
 		count = MOST_RATE;
 	}
-	g_atomic_int_set (&self->pour_gain, (gint) MIN (gain * 1000.0, 1e8));
+	{
+		const gdouble across = sqrt (MAX (speed * speed - 2.0 * G_EARTH * length, 0.09));
+		const gdouble width = MAX (rate / (diameter * across), (gdouble) diameter);
+		const gdouble drop = speed * speed / (2.0 * G_EARTH);
+
+		gain *= sqrt (MIN (1.0, measured_square (width, drop) / MAX (mean_square (self, count * gain * gain, most), 1e-30)));
+	}
+	g_atomic_int_set (&self->pour_gain, (gint) MIN (gain * 1e6, 2e9));
 	g_atomic_int_set (&self->pour_most, (gint) (most * 1e6));
 	g_atomic_int_set (&self->pour_count, (gint) count);
 }
@@ -432,7 +482,7 @@ render_stretch (LrgLiquidSound *self,
 
 	take_events (self);
 	count = g_atomic_int_get (&self->pour_count);
-	gain = g_atomic_int_get (&self->pour_gain) / 1000.0;
+	gain = g_atomic_int_get (&self->pour_gain) * 1e-6;
 	tone = g_atomic_int_get (&self->vessel_tone) / 10.0;
 	memset (out, 0, n * sizeof *out);
 

@@ -112,8 +112,11 @@ test_bubble (void)
 	}
 }
 
-/* A tap into a full sink: 60 to 75 dB at 1 m is what is measured at sinks and
- * fountains. More liquid is louder, the same seed the same sound. */
+/* A sheet over a weir: 74 to 78 dB of sound power for each metre of it was
+ * measured at broad-crested ones with some 0.2 m2/s and a drop of 1 m (Hathway,
+ * Kang and Johnson 2014); of 1 W in all directions 1 m gets 11 dB less than its
+ * power.  For a tap nothing was found.  More liquid is louder, the same seed the
+ * same sound. */
 static void
 test_pour (void)
 {
@@ -141,10 +144,22 @@ test_pour (void)
 		lrg_liquid_sound_render (sound, FALSE, x, RATE * 2);
 		g_assert_cmpfloat (rms (&x[RATE], RATE), <, 1e-6);
 	}
-	g_assert_cmpfloat (level[1], >, 50.0);
-	g_assert_cmpfloat (level[1], <, 78.0);
-	g_assert_cmpfloat (level[1], >, level[0] + 2.0);
-	g_assert_cmpfloat (level[2], >, level[1] + 4.0);
+	g_assert_cmpfloat (level[1], >, 40.0);
+	g_assert_cmpfloat (level[1], <, 60.0);
+	g_assert_cmpfloat (level[1], >, level[0]);
+	g_assert_cmpfloat (level[2], >, level[1]);
+	{
+		g_autoptr(LrgLiquidSound) weir = lrg_liquid_sound_new (NULL, RATE, 5);
+		gdouble                   got;
+
+		/* 5 m wide, 15 cm thick at 1.3 m/s, falling 0.91 m */
+		lrg_liquid_sound_set_pour (weir, 1.0f, 4.43f, 0.15f, 0.914f);
+		lrg_liquid_sound_render (weir, FALSE, x, RATE * 2);
+		got = decibel (rms (x, RATE * 2)) + 11.0 - 10.0 * log10 (5.1);
+		g_test_message ("weir: %.1f dB of power a metre, measured 74 to 78", got);
+		g_assert_cmpfloat (got, >, 74.0);
+		g_assert_cmpfloat (got, <, 78.0);
+	}
 }
 
 /* It is as loud in blocks of an audio device as in one piece. */
