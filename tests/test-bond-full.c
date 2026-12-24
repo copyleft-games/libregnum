@@ -282,6 +282,60 @@ test_cushion (void)
 	}
 }
 
+/* A valve lets a long column of water run against the air in a small tank: it is pressed together far
+ * beyond the weight of the water, until that stands.  What the water gains on its way is what the air
+ * takes up: p_r (v0 - v) = p0 v0 ((v0 / v)^(g - 1) - 1) / (g - 1). */
+static void
+test_trapped (void)
+{
+	const gfloat       high[3] = { 0.0f, 20.0f, 0.0f };
+	const gfloat       low[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat       bottom[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat       top[3] = { 0.0f, 2.0f, 0.0f };
+	const gfloat       sky[3] = { 0.0f, 22.02f, 0.0f };
+	g_autoptr(LrgBond) bond = lrg_bond_new ();
+	const gdouble      drives = P0 + RHO * G * 20.5;
+	gdouble            most = 0.0;
+	gdouble            a = 1e-3;
+	gdouble            b = 1.0;
+	LrgBondWay         way;
+	LrgBondVessel      v;
+	guint              tank;
+	guint              small;
+	guint              i;
+
+	tank = lrg_bond_add_vessel (bond, high, 100.0, 2.0, NULL);
+	small = lrg_bond_add_vessel (bond, low, 1.0, 0.5, NULL);
+	/* no warmth goes into its walls so soon */
+	lrg_bond_set_heat (bond, small, 0.0, 0.0);
+	(void) lrg_bond_fill (bond, tank, 0, 50.0 * RHO, 293.15);
+	lrg_bond_way_init (&way, tank, top, 0, sky, 0.5f, 0.0f);
+	(void) lrg_bond_add_way (bond, &way, FALSE);
+	lrg_bond_way_init (&way, tank, bottom, small, bottom, 0.5f, 20.0f);
+	way.loss = 0.01f;
+	way.roughness = 0.0f;
+	(void) lrg_bond_add_way (bond, &way, TRUE);
+	for (i = 0; i < 60u * 20u; i++)
+	{
+		lrg_bond_step (bond, 1.0 / 60.0);
+		g_assert_true (lrg_bond_get_vessel (bond, small, &v));
+		most = MAX (most, (gdouble) v.air.pressure);
+	}
+	/* the share of the room that is left when all speed is gone */
+	for (i = 0; i < 80; i++)
+	{
+		const gdouble c = 0.5 * (a + b);
+
+		if (drives * (1.0 - c) > P0 * (pow (c, -0.4) - 1.0) / 0.4)
+			b = c;
+		else
+			a = c;
+	}
+	physics_check ("bond", "Air that 20 m of water in a pipe run against, from 20 m above: at most", "energy, as Martin 1976", "bar", 1e-5 * P0 * pow (a, -1.4),
+	               1e-5 * most, 1.0);
+	g_assert_cmpfloat (most, >, 1.5 * drives);
+}
+
 /* A wall for the water, the air and what floats. */
 static void
 wall (Place            *p,
@@ -450,6 +504,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/bond/full/vent", test_vent);
 	g_test_add_func ("/bond/full/cushion", test_cushion);
+	g_test_add_func ("/bond/full/trapped", test_trapped);
 	g_test_add_func ("/bond/full/random", test_random);
 	return g_test_run ();
 }

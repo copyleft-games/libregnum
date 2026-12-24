@@ -129,6 +129,7 @@ test-bond-rooms /bond/rooms/vented
 test-bond-level /bond/level/plays
 test-bond-level /bond/level/bell
 test-bond-full /bond/full/vent
+test-bond-full /bond/full/trapped
 test-liquid-displace /liquid/displace/floats
 test-liquid-displace /liquid/displace/moved
 test-liquid-displace /liquid/displace/placed
