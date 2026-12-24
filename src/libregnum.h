@@ -662,6 +662,7 @@
 #include "air/lrg-air-net.h"
 #include "air/lrg-air-component.h"
 #include "liquid/lrg-liquid.h"
+#include "liquid/lrg-liquid-matter.h"
 #include "liquid/lrg-liquid-field.h"
 #include "liquid/lrg-buoyancy.h"
 #include "liquid/lrg-liquid-flow.h"

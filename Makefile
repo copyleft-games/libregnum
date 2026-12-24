@@ -639,6 +639,7 @@ PUBLIC_HEADERS := \
 	src/air/lrg-air-report.h \
 	src/air/lrg-air-net.h \
 	src/liquid/lrg-liquid.h \
+	src/liquid/lrg-liquid-matter.h \
 	src/liquid/lrg-liquid-field.h \
 	src/liquid/lrg-buoyancy.h \
 	src/liquid/lrg-liquid-flow.h \
@@ -1739,6 +1740,9 @@ SOURCES := \
 	src/liquid/lrg-liquid-component.c \
 	src/liquid/lrg-liquid-air.c \
 	src/liquid/lrg-liquid-particles.c \
+	src/liquid/lrg-liquid-viscous.c \
+	src/liquid/lrg-liquid-mix.c \
+	src/liquid/lrg-liquid-matter.c \
 	src/liquid/lrg-liquid-renderer.c \
 	src/liquid/lrg-liquid-sound.c \
 	src/liquid/lrg-liquid-bubbles.c \
