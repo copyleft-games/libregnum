@@ -42,4 +42,7 @@ G_GNUC_INTERNAL gboolean _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
 G_GNUC_INTERNAL void     _lrg_liquid_component_restore (gpointer     component,
                                                         const gchar *text);
 
+/* Reads the level now and not in its first step. */
+G_GNUC_INTERNAL void     _lrg_liquid_component_prepare (gpointer     component);
+
 G_END_DECLS

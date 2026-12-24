@@ -281,6 +281,16 @@ G_GNUC_INTERNAL guint            _lrg_air_world_sync      (LrgAirGrid *grid,
                                                            GHashTable *known);
 G_GNUC_INTERNAL void             _lrg_air_world_part_free (gpointer part);
 
+/* As lrg_air_grid_update(), for games: what takes long, to find the rooms again
+ * where things came to rest, is done on another thread, and one of the next calls
+ * brings it. */
+G_GNUC_INTERNAL gboolean         _lrg_air_grid_update_live (LrgAirGrid *self);
+
+/* Where it is, without a snapshot. */
+G_GNUC_INTERNAL void             _lrg_air_grid_get_box (LrgAirGrid *self,
+                                                        gfloat     *min,
+                                                        gfloat     *max);
+
 /* A ground: everything below its triangles is solid. */
 G_GNUC_INTERNAL void             _lrg_air_grid_set_ground (LrgAirGrid *self,
                                                            guint       shape);

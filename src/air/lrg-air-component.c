@@ -26,6 +26,7 @@
 #include "lrg-air-sound-private.h"
 
 #define WORLD_KEY "lrg-air-component"
+#define RUNS_KEY "lrg-air-component-runs"      /* the one whose parts are there */
 #define MOST_THRIFT 3u
 
 typedef struct
@@ -72,6 +73,8 @@ struct _LrgAirComponent
 	gboolean              own_sound;       /* made here */
 	gboolean              own_flow;
 	gboolean              offline;
+	guint                 smoke_level;     /* that its smoke was given */
+	gboolean              told;            /* that another one runs */
 
 	gdouble               sum[4];          /* ms since @frames was 0 */
 	gdouble               cost[4];         /* a frame */
@@ -150,19 +153,32 @@ apply (LrgAirComponent *self)
 static void
 drop (LrgAirComponent *self)
 {
-	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	g_autoptr(LrgAirSoundComponent) sound = g_steal_pointer (&self->sound);
+	g_autoptr(LrgAirFlowComponent)  flow = g_steal_pointer (&self->flow);
+	const gboolean                  own_sound = self->own_sound;
+	const gboolean                  own_flow = self->own_flow;
+	LrgEntity3D                    *entity;
 
-	if (self->own_sound && entity != NULL)
-		(void) lrg_entity3d_remove_component (entity, LRG_COMPONENT (self->sound));
-	if (self->own_flow && entity != NULL)
-		(void) lrg_entity3d_remove_component (entity, LRG_COMPONENT (self->flow));
-	g_clear_object (&self->sound);
-	g_clear_object (&self->flow);
+	/* taking them out tells whoever listens, who may set something here */
 	self->own_sound = self->own_flow = FALSE;
-	if (self->world != NULL)
-		_lrg_air_share_set_box (self->world, NULL, NULL, 0.0f);
 	self->frames = 0;
 	self->thrift = 0;
+	self->easy = 0;
+	memset (self->sum, 0, sizeof self->sum);
+	memset (self->cost, 0, sizeof self->cost);
+	/* the box of a level is that of the one that runs */
+	if (self->world != NULL && g_object_get_data (G_OBJECT (self->world), RUNS_KEY) == self)
+	{
+		g_object_set_data (G_OBJECT (self->world), RUNS_KEY, NULL);
+		_lrg_air_share_set_box (self->world, NULL, NULL, 0.0f);
+		_lrg_air_share_set_live (self->world, FALSE);
+	}
+	entity = sound != NULL ? lrg_component_get_entity (LRG_COMPONENT (sound)) : NULL;
+	if (own_sound && entity != NULL)
+		(void) lrg_entity3d_remove_component (entity, LRG_COMPONENT (sound));
+	entity = flow != NULL ? lrg_component_get_entity (LRG_COMPONENT (flow)) : NULL;
+	if (own_flow && entity != NULL)
+		(void) lrg_entity3d_remove_component (entity, LRG_COMPONENT (flow));
 }
 
 /* Everything there is to be, as soon as the level is there. */
@@ -175,14 +191,28 @@ ensure (LrgAirComponent *self)
 
 	if (self->world == NULL || entity == NULL || self->quality == LRG_AIR_QUALITY_OFF || !lrg_component_get_enabled (LRG_COMPONENT (self)))
 		return FALSE;
+	/* somebody may have taken one of them out of the level */
+	if ((self->sound != NULL && lrg_component_get_world3d (LRG_COMPONENT (self->sound)) != self->world)
+	    || (self->flow != NULL && lrg_component_get_world3d (LRG_COMPONENT (self->flow)) != self->world))
+		drop (self);
 	if (self->sound != NULL || self->flow != NULL)
 		return TRUE;
 	if (!self->with_sound && !self->with_flow)
 		return FALSE;
+	if (g_object_get_data (G_OBJECT (self->world), RUNS_KEY) != NULL)
+	{
+		if (!self->told)
+			g_warning ("LrgAirComponent: a level has one air: \"%s\" waits until the other one is gone or off",
+			           lrg_entity3d_get_name (entity) != NULL ? lrg_entity3d_get_name (entity) : "");
+		self->told = TRUE;
+		return FALSE;
+	}
+	g_object_set_data (G_OBJECT (self->world), RUNS_KEY, self);
 	lrg_entity3d_get_world_position (entity, min);
 	min[0] -= 0.5f * self->size[0];
 	min[2] -= 0.5f * self->size[2];
 	_lrg_air_share_set_box (self->world, min, self->size, self->cell > 0.0f ? self->cell : s->cell);
+	_lrg_air_share_set_live (self->world, !self->offline);
 	if (self->with_flow)
 	{
 		self->flow = lrg_air_flow_component_find (self->world);
@@ -190,6 +220,7 @@ ensure (LrgAirComponent *self)
 		if (self->own_flow)
 		{
 			self->flow = lrg_air_flow_component_new ();
+			self->smoke_level = s->smoke_level;
 			if (self->with_smoke && s->smoke[0] > 0.0f)
 				g_object_set (self->flow, "smoke-size-x", s->smoke[0], "smoke-size-y", s->smoke[1], "smoke-size-z", s->smoke[2],
 				              "smoke-level", s->smoke_level, "smoke", TRUE, NULL);
@@ -217,17 +248,51 @@ ensure (LrgAirComponent *self)
 	return TRUE;
 }
 
+/* The processor would take 35 ms for each step of the cells that a graphics card
+ * does in two: live it gets cells of twice the size, an eighth as many. */
+static void
+fit_smoke (LrgAirComponent *self)
+{
+	const Settings *s = &settings_of[self->quality];
+	LrgAirSmoke    *smoke = self->own_flow && self->with_smoke && s->smoke[0] > 0.0f ? lrg_air_flow_component_get_smoke (self->flow) : NULL;
+	guint           level = s->smoke_level;
+
+	if (smoke == NULL)
+		return;
+	if (!self->offline && lrg_air_smoke_get_backend (smoke) == LRG_AIR_BACKEND_CPU)
+		level = MIN (level + 1u, 2u);
+	if (level == self->smoke_level)
+		return;
+	self->smoke_level = level;
+	g_object_set (self->flow, "smoke-level", level, NULL);
+	(void) lrg_air_flow_component_get_smoke (self->flow);
+}
+
 gboolean
 lrg_air_component_prepare (LrgAirComponent *self)
 {
+	g_autoptr(GPtrArray) panes = NULL;
+	g_autoptr(GPtrArray) liquids = NULL;
+	guint                i;
+
 	g_return_val_if_fail (LRG_IS_AIR_COMPONENT (self), FALSE);
 
 	if (!ensure (self))
 		return FALSE;
 	if (self->flow != NULL)
 		(void) lrg_air_flow_component_get_flow (self->flow);
+	/* its programs and textures, or its threads, take a while the first time */
+	if (self->flow != NULL)
+		(void) lrg_air_flow_component_get_smoke (self->flow);
+	fit_smoke (self);
 	if (self->sound != NULL)
 		lrg_air_sound_component_sync (self->sound);
+	panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
+	for (i = 0; i < panes->len; i++)
+		_lrg_air_pane_component_prepare (g_ptr_array_index (panes, i));
+	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
+	for (i = 0; i < liquids->len; i++)
+		_lrg_liquid_component_prepare (g_ptr_array_index (liquids, i));
 	return TRUE;
 }
 
@@ -296,7 +361,10 @@ lrg_air_component_fixed_update (LrgComponent *component,
 	LrgAirFlow      *flow;
 
 	(void) step;
-	if (!ensure (self) || !self->offline || self->flow == NULL)
+	if (!ensure (self))
+		return;
+	fit_smoke (self);
+	if (!self->offline || self->flow == NULL)
 		return;
 	/* the wind of the last step, before it is used again */
 	flow = lrg_air_flow_component_get_flow (self->flow);
@@ -342,9 +410,20 @@ lrg_air_component_world_exited (LrgComponent *component,
 	LrgAirComponent *self = LRG_AIR_COMPONENT (component);
 
 	drop (self);
-	if (lrg_air_component_find (world) == self)
-		g_object_set_data (G_OBJECT (world), WORLD_KEY, NULL);
+	self->told = FALSE;
 	self->world = NULL;
+	if (lrg_air_component_find (world) == self)
+	{
+		g_autoptr(GPtrArray) others = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_COMPONENT);
+		LrgAirComponent     *next = NULL;
+		guint                i;
+
+		/* another one that waited; not one that is leaving too */
+		for (i = 0; i < others->len && next == NULL; i++)
+			if (LRG_AIR_COMPONENT (g_ptr_array_index (others, i))->world == world)
+				next = g_ptr_array_index (others, i);
+		g_object_set_data (G_OBJECT (world), WORLD_KEY, next);
+	}
 }
 
 /* ==========================================================================
@@ -356,7 +435,10 @@ lrg_air_component_get_save_id (LrgSaveable *saveable)
 {
 	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
 
-	return entity != NULL ? lrg_entity3d_ensure_guid (entity) : "air";
+	/* a new one for an entity without would not be found again */
+	const gchar *guid = entity != NULL ? lrg_entity3d_get_guid (entity) : NULL;
+
+	return guid != NULL ? guid : "air";
 }
 
 static void
@@ -428,6 +510,18 @@ find_inside (LrgAirSnapshot   *snap,
 	return lrg_air_snapshot_get_room_at (snap, out) == room->id;
 }
 
+/* What a pane is called in a saved game: the GUID that its level gave it, or
+ * the place in the level of one that has none. */
+static gchar *
+name_of_pane (GPtrArray *panes,
+              guint      i)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (g_ptr_array_index (panes, i));
+	const gchar *guid = entity != NULL ? lrg_entity3d_get_guid (entity) : NULL;
+
+	return guid != NULL ? g_strdup (guid) : g_strdup_printf ("#%u", i);
+}
+
 static gboolean
 lrg_air_component_save (LrgSaveable     *saveable,
                         LrgSaveContext  *context,
@@ -470,8 +564,11 @@ lrg_air_component_save (LrgSaveable     *saveable,
 	panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
 	for (i = 0; i < panes->len; i++)
 		if (_lrg_air_pane_component_is_broken (g_ptr_array_index (panes, i)))
-			g_string_append_printf (broken, "%s%s", broken->len > 0 ? " " : "",
-			                        lrg_entity3d_ensure_guid (lrg_component_get_entity (g_ptr_array_index (panes, i))));
+		{
+			g_autofree gchar *name = name_of_pane (panes, i);
+
+			g_string_append_printf (broken, "%s%s", broken->len > 0 ? " " : "", name);
+		}
 	lrg_save_context_write_string (context, "broken-panes", broken->str);
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
@@ -495,8 +592,9 @@ lrg_air_component_load (LrgSaveable     *saveable,
 	const gchar         *text;
 	g_autoptr(GPtrArray) panes = NULL;
 	g_autoptr(GPtrArray) liquids = NULL;
+	g_auto(GStrv)        names = NULL;
 	LrgAirFlow          *flow;
-	guint                n = MIN ((guint) lrg_save_context_read_uint (context, "rooms", 0), 1000000u);
+	guint                n = MIN ((guint) lrg_save_context_read_uint (context, "rooms", 0), 65535u);
 	guint                i;
 	guint                k;
 
@@ -506,13 +604,12 @@ lrg_air_component_load (LrgSaveable     *saveable,
 	/* holes first: they make other rooms */
 	text = lrg_save_context_read_string (context, "broken-panes", "");
 	panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
+	names = g_strsplit (text, " ", -1);
 	for (i = 0; i < panes->len; i++)
 	{
-		LrgEntity3D *entity = lrg_component_get_entity (g_ptr_array_index (panes, i));
-		const gchar *guid = entity != NULL ? lrg_entity3d_get_guid (entity) : NULL;
+		g_autofree gchar *name = name_of_pane (panes, i);
 
-		if (guid != NULL)
-			_lrg_air_pane_component_set_broken (g_ptr_array_index (panes, i), strstr (text, guid) != NULL);
+		_lrg_air_pane_component_set_broken (g_ptr_array_index (panes, i), g_strv_contains ((const gchar *const *) names, name));
 	}
 	(void) lrg_air_component_prepare (self);
 	flow = self->flow != NULL ? lrg_air_flow_component_get_flow (self->flow) : NULL;
@@ -533,7 +630,8 @@ lrg_air_component_load (LrgSaveable     *saveable,
 			LrgAirSample      air;
 			guint             room;
 
-			if (!read_floats (context, key, v, G_N_ELEMENTS (v)) || v[3] < 0.0f || v[4] < 1.0f)
+			/* a file may be damaged: no room holds more than a gun does */
+			if (!read_floats (context, key, v, G_N_ELEMENTS (v)) || v[3] < 0.0f || v[3] > 1e9f || v[4] < 1.0f || v[4] > 1e5f)
 				continue;
 			room = lrg_air_snapshot_get_room_at (snap, v);
 			if (room == 0)
@@ -627,16 +725,58 @@ lrg_air_component_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
-	/* these make it all anew with the next step */
-	case PROP_QUALITY:      self->quality = (LrgAirQuality) g_value_get_enum (value); drop (self); break;
-	case PROP_SIZE_X:       self->size[0] = g_value_get_float (value); drop (self); break;
-	case PROP_SIZE_Y:       self->size[1] = g_value_get_float (value); drop (self); break;
-	case PROP_SIZE_Z:       self->size[2] = g_value_get_float (value); drop (self); break;
-	case PROP_CELL:         self->cell = g_value_get_float (value); drop (self); break;
-	case PROP_SOUND:        self->with_sound = g_value_get_boolean (value); drop (self); break;
-	case PROP_FLOW:         self->with_flow = g_value_get_boolean (value); drop (self); break;
-	case PROP_SMOKE:        self->with_smoke = g_value_get_boolean (value); drop (self); break;
+	/* these make it all anew with the next step, when they change */
+	case PROP_QUALITY:
+		if (self->quality == (LrgAirQuality) g_value_get_enum (value))
+			break;
+		self->quality = (LrgAirQuality) g_value_get_enum (value);
+		drop (self);
+		break;
+	case PROP_SIZE_X:
+		if (self->size[0] == g_value_get_float (value))
+			break;
+		self->size[0] = g_value_get_float (value);
+		drop (self);
+		break;
+	case PROP_SIZE_Y:
+		if (self->size[1] == g_value_get_float (value))
+			break;
+		self->size[1] = g_value_get_float (value);
+		drop (self);
+		break;
+	case PROP_SIZE_Z:
+		if (self->size[2] == g_value_get_float (value))
+			break;
+		self->size[2] = g_value_get_float (value);
+		drop (self);
+		break;
+	case PROP_CELL:
+		if (self->cell == g_value_get_float (value))
+			break;
+		self->cell = g_value_get_float (value);
+		drop (self);
+		break;
+	case PROP_SOUND:
+		if (self->with_sound == g_value_get_boolean (value))
+			break;
+		self->with_sound = g_value_get_boolean (value);
+		drop (self);
+		break;
+	case PROP_FLOW:
+		if (self->with_flow == g_value_get_boolean (value))
+			break;
+		self->with_flow = g_value_get_boolean (value);
+		drop (self);
+		break;
+	case PROP_SMOKE:
+		if (self->with_smoke == g_value_get_boolean (value))
+			break;
+		self->with_smoke = g_value_get_boolean (value);
+		drop (self);
+		break;
 	case PROP_RESPONSES:
+		if (g_strcmp0 (self->responses, g_value_get_string (value)) == 0)
+			break;
 		g_free (self->responses);
 		self->responses = g_value_dup_string (value);
 		drop (self);
@@ -712,7 +852,9 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	/**
 	 * LrgAirComponent:cell:
 	 *
-	 * The finest cells of the grid in metres, 0 for those of the quality.
+	 * The finest cells of the grid in metres, 0 for those of the quality.  A
+	 * large box gets larger ones all the same: rooms are searched in at most
+	 * some 17 million cells of twice the size.
 	 *
 	 * Since: 0.34
 	 */
@@ -868,6 +1010,8 @@ lrg_air_component_set_offline (LrgAirComponent *self,
 	g_return_if_fail (LRG_IS_AIR_COMPONENT (self));
 
 	self->offline = offline;
+	if (self->world != NULL && g_object_get_data (G_OBJECT (self->world), RUNS_KEY) == self)
+		_lrg_air_share_set_live (self->world, !offline);
 	if (self->sound != NULL)
 		lrg_air_sound_set_offline (lrg_air_sound_component_get_sound (self->sound), offline);
 	if (offline)

@@ -516,9 +516,12 @@ tidy (Area   *area,
 				d[axis] += k & 1u ? 1 : -1;
 				if (d[axis] < area->first[axis] || d[axis] >= area->first[axis] + area->size[axis])
 					continue;
-				open = k & 1u ? cell->face[axis] : cell_at (area->snap, d)->face[axis];
 				probe.b = area->basin[k & 1u ? at + area->stride[axis] : at - area->stride[axis]];
-				if (open == 0 || probe.b == 0)
+				/* most cells are far from any border: seen before the grid is asked */
+				if (probe.b == 0 || probe.b == area->basin[at])
+					continue;
+				open = k & 1u ? cell->face[axis] : cell_at (area->snap, d)->face[axis];
+				if (open == 0)
 					continue;
 				/* faces between flooded cells are met from both */
 				fixed = g_array_index (basins, Basin, probe.b).fixed;
@@ -943,7 +946,7 @@ narrow (Area   *area,
 			if (d[axis] < area->first[axis] || d[axis] >= area->first[axis] + area->size[axis])
 				continue;
 			to = k & 1u ? at + area->stride[axis] : at - area->stride[axis];
-			if (area->basin[to] == 0
+			if (area->basin[to] == 0 || area->basin[to] == area->basin[at]
 			    || (k & 1u ? cell_at (area->snap, c) : cell_at (area->snap, d))->face[axis] == 0)
 				continue;
 			other = root_of (basins, area->basin[to]);

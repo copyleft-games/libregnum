@@ -15,6 +15,9 @@
 #include <raylib.h>
 #include <rlgl.h>
 #include <string.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 #include <libregnum.h>
 
@@ -262,6 +265,58 @@ heaviest (const LrgMeshData *mesh,
 			best = k;
 	*out_weight = weights[vertex * 4 + best];
 	return joints[vertex * 4 + best];
+}
+
+/* The right side is as the left one, however many bones there are: whether a bone
+ * says where it ends was read from memory that had just been given back. */
+static void
+test_rig_many_mirrored (void)
+{
+	g_autoptr(GString)     text = g_string_new ("name: many\nmirror: true\nbones:\n  - {name: root, at: [0, 0, 0]}\n");
+	g_autoptr(GError)      error = NULL;
+	g_autoptr(LrgRig)      rig = NULL;
+	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
+	const guint            n = 60;
+	guint                  i, k;
+
+#ifdef __GLIBC__
+	(void) mallopt (M_PERTURB, 0x5a);
+#endif
+	for (i = 0; i < n; i++)
+	{
+		const gdouble x = 1.0 + i;
+
+		g_string_append_printf (text, "  - {name: b%u.L, parent: root, at: [%g, 1, 0.5], radius: 0.05}\n", i, x);
+		for (k = 0; k < 6; k++)
+		{
+			const gfloat t = 1.0f + 0.05f * (gfloat) (k / 2u);
+
+			lrg_mesh_data_add_vertex (mesh, (gfloat) x * t, t, k % 2u == 0 ? 0.5f * t : -0.5f * t);
+		}
+		/* one on each side */
+		lrg_mesh_data_add_triangle (mesh, i * 6u, i * 6u + 2u, i * 6u + 4u);
+		lrg_mesh_data_add_triangle (mesh, i * 6u + 1u, i * 6u + 3u, i * 6u + 5u);
+	}
+	rig = lrg_rig_new_from_data (text->str, -1, &error);
+#ifdef __GLIBC__
+	(void) mallopt (M_PERTURB, 0);
+#endif
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_rig_get_n_bones (rig), ==, 1 + 2 * n);
+	g_assert_true (lrg_rig_bind (rig, mesh, NULL, &error));
+	g_assert_no_error (error);
+	for (i = 0; i < n; i++)
+	{
+		gfloat           left, right;
+		const gchar     *a = lrg_rig_get_bone_name (rig, heaviest (mesh, i * 6u, &left));
+		const gchar     *b = lrg_rig_get_bone_name (rig, heaviest (mesh, i * 6u + 1u, &right));
+		g_autofree gchar *other = g_strdup (a);
+
+		if (g_str_has_suffix (other, ".L"))
+			other[strlen (other) - 1] = 'R';
+		g_assert_cmpstr (b, ==, other);
+		g_assert_cmpfloat_with_epsilon (left, right, 1e-4f);
+	}
 }
 
 static void
@@ -1219,6 +1274,7 @@ main (int   argc,
 	}
 
 	g_test_add_func ("/person/rig", test_rig);
+	g_test_add_func ("/person/rig-many-mirrored", test_rig_many_mirrored);
 	g_test_add_func ("/person/bind", test_bind);
 	g_test_add_func ("/person/motion", test_motion);
 	g_test_add_func ("/person/document", test_person);

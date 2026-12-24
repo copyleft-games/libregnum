@@ -240,7 +240,7 @@ struct _LrgLiquidComponent
 	LrgWaterSurface *surface;
 	gfloat           min[3];
 	gfloat           max[3];
-	gfloat           time;
+	gdouble          time;        /* a float stands still after some days */
 };
 
 G_DEFINE_FINAL_TYPE (LrgLiquidComponent, lrg_liquid_component, LRG_TYPE_COMPONENT)
@@ -590,7 +590,7 @@ draw_liquid (const LrgRenderItem *item,
 		return;
 	if (renderer != NULL && lrg_world3d_renderer_is_depth_pass (renderer))
 	{
-		lrg_water_surface_draw_depth (surface, d->self->time);
+		lrg_water_surface_draw_depth (surface, (gfloat) d->self->time);
 		return;
 	}
 	rlDrawRenderBatchActive ();
@@ -610,7 +610,7 @@ draw_liquid (const LrgRenderItem *item,
 		previous = g_object_ref (lrg_light_set_get_bound ());
 	if (lights != NULL)
 		lrg_light_set_bind (lights);
-	lrg_water_surface_draw (surface, d->eye, d->self->time);
+	lrg_water_surface_draw (surface, d->eye, (gfloat) d->self->time);
 	rlDrawRenderBatchActive ();
 	if (previous != NULL)
 		lrg_light_set_bind (previous);
@@ -930,6 +930,17 @@ _lrg_liquid_component_restore (gpointer     component,
 
 	g_free (self->saved);
 	self->saved = g_strdup (text);
+}
+
+void
+_lrg_liquid_component_prepare (gpointer component)
+{
+	LrgLiquidComponent *self = LRG_LIQUID_COMPONENT (component);
+	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D         *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	if (entity != NULL && world != NULL && lrg_component_get_enabled (LRG_COMPONENT (self)) && lrg_entity3d_is_active_in_hierarchy (entity))
+		ensure_flow (self, world, entity);
 }
 
 LrgLiquidFlow *

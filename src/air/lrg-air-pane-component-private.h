@@ -24,6 +24,9 @@ G_GNUC_INTERNAL void     _lrg_air_pane_component_shatter  (LrgAirPaneComponent *
                                                            gdouble              pressure,
                                                            const gfloat        *velocity);
 
+/* Works out now what it would in its first step: some 10 ms for its sound. */
+G_GNUC_INTERNAL void     _lrg_air_pane_component_prepare    (LrgAirPaneComponent *self);
+
 /* For saved games: without a sound or shards. */
 G_GNUC_INTERNAL gboolean _lrg_air_pane_component_is_broken  (LrgAirPaneComponent *self);
 G_GNUC_INTERNAL void     _lrg_air_pane_component_set_broken (LrgAirPaneComponent *self,

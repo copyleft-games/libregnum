@@ -466,8 +466,18 @@ lrg_air_sound_component_world_exited (LrgComponent *component,
 	LrgAirSoundComponent *self = LRG_AIR_SOUND_COMPONENT (component);
 	guint                 i;
 
+	self->world = NULL;
 	if (lrg_air_sound_component_find (world) == self)
-		g_object_set_data (G_OBJECT (world), WORLD_KEY, NULL);
+	{
+		g_autoptr(GPtrArray)  others = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_SOUND_COMPONENT);
+		LrgAirSoundComponent *next = NULL;
+
+		/* the next one has it now; not one that is leaving too */
+		for (i = 0; i < others->len && next == NULL; i++)
+			if (LRG_AIR_SOUND_COMPONENT (g_ptr_array_index (others, i))->world == world)
+				next = g_ptr_array_index (others, i);
+		g_object_set_data (G_OBJECT (world), WORLD_KEY, next);
+	}
 	stop (self);
 	for (i = 0; i < MOST_DRAUGHTS; i++)
 		stop_rush (self, &self->rushes[i]);
@@ -476,7 +486,19 @@ lrg_air_sound_component_world_exited (LrgComponent *component,
 	g_weak_ref_set (&self->air, NULL);
 	lrg_air_sound_set_state (self->sound, NULL);
 	drop_grid (self);
-	self->world = NULL;
+}
+
+/* Switched off it is silent, and does not play on what there was. */
+static void
+on_enabled (LrgAirSoundComponent *self)
+{
+	guint i;
+
+	if (lrg_component_get_enabled (LRG_COMPONENT (self)))
+		return;
+	stop (self);
+	for (i = 0; i < MOST_DRAUGHTS; i++)
+		stop_rush (self, &self->rushes[i]);
 }
 
 /* Grid and sound as the level is; with @now also when no time has passed. */
@@ -829,6 +851,7 @@ lrg_air_sound_component_init (LrgAirSoundComponent *self)
 	self->draughts = 4;
 	self->sound = lrg_air_sound_new (RATE, MOST_SOURCES);
 	lrg_air_sound_set_ear_func (self->sound, hear, g_atomic_rc_box_acquire (self->ear), ear_free);
+	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 }
 
 LrgAirSoundComponent *

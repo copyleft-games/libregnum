@@ -70,6 +70,7 @@ void _lrg_world3d_queue_transform     (LrgWorld3D   *world,
 void     _lrg_entity3d_set_world_recursive  (LrgEntity3D *self,
                                              LrgWorld3D  *world);
 void     _lrg_entity3d_emit_transform_changed (LrgEntity3D *self);
+const GPtrArray * _lrg_entity3d_peek_components (LrgEntity3D *self);
 
 /* ==========================================================================
  * Private data
@@ -303,6 +304,21 @@ normalize_quat_or_identity (const gfloat *q,
  * World membership
  * ========================================================================== */
 
+/* The children as they are now, kept alive; NULL for none. */
+static GPtrArray *
+children_with_refs (LrgEntity3DPrivate *priv)
+{
+	GPtrArray *out;
+	guint i;
+
+	if (priv->children->len == 0)
+		return NULL;
+	out = g_ptr_array_new_full (priv->children->len, g_object_unref);
+	for (i = 0; i < priv->children->len; i++)
+		g_ptr_array_add (out, g_object_ref (g_ptr_array_index (priv->children, i)));
+	return out;
+}
+
 /*
  * leave_world_post_order / join_world_pre_order:
  *
@@ -315,11 +331,30 @@ leave_world_post_order (LrgEntity3D *self)
 {
 	LrgEntity3DPrivate *priv;
 	LrgWorld3D *world;
+	guint rounds;
 	guint i;
 
 	priv = get_priv (self);
-	for (i = 0; i < priv->children->len; i++)
-		leave_world_post_order ((LrgEntity3D *)g_ptr_array_index (priv->children, i));
+	/* A component that leaves may take other entities out (an explosion its
+	 * flash) or put some in: the list is walked as it was, and then again for
+	 * what is new. */
+	for (rounds = 0; rounds < 8; rounds++)
+	{
+		g_autoptr(GPtrArray) children = children_with_refs (priv);
+		gboolean             any = FALSE;
+
+		for (i = 0; children != NULL && i < children->len; i++)
+		{
+			LrgEntity3D *child = (LrgEntity3D *)g_ptr_array_index (children, i);
+
+			if (get_priv (child)->parent != self || get_priv (child)->world == NULL)
+				continue;
+			leave_world_post_order (child);
+			any = TRUE;
+		}
+		if (!any)
+			break;
+	}
 
 	world = priv->world;
 	if (world == NULL)
@@ -335,6 +370,7 @@ static void
 join_world_pre_order (LrgEntity3D *self,
                       LrgWorld3D  *world)
 {
+	g_autoptr(GPtrArray) children = NULL;
 	LrgEntity3DPrivate *priv;
 	guint i;
 
@@ -342,10 +378,19 @@ join_world_pre_order (LrgEntity3D *self,
 	priv->world = world;
 	_lrg_world3d_entity_joined (world, self);
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_WORLD]);
+	/* whoever heard of it may have taken it out again */
+	if (priv->world != world)
+		return;
 
-	for (i = 0; i < priv->children->len; i++)
-		join_world_pre_order ((LrgEntity3D *)g_ptr_array_index (priv->children, i),
-		                      world);
+	/* a child that a component or a handler added just now has joined already */
+	children = children_with_refs (priv);
+	for (i = 0; children != NULL && i < children->len; i++)
+	{
+		LrgEntity3D *child = (LrgEntity3D *)g_ptr_array_index (children, i);
+
+		if (get_priv (child)->parent == self && get_priv (child)->world == NULL && priv->world == world)
+			join_world_pre_order (child, world);
+	}
 }
 
 /*
@@ -1914,17 +1959,25 @@ lrg_entity3d_remove_component (LrgEntity3D  *self,
 	g_return_val_if_fail (LRG_IS_COMPONENT (component), FALSE);
 
 	priv = get_priv (self);
-	if (!g_ptr_array_find (priv->components, component, &index))
+	if (!g_ptr_array_find (priv->components, component, NULL))
 		return FALSE;
 
+	g_object_ref (component);
 	klass = LRG_COMPONENT_GET_CLASS (component);
 	if (priv->world != NULL && klass->world_exited != NULL)
 		klass->world_exited (component, priv->world);
+	/* what left with it (parts it had made) moved the list */
+	if (!g_ptr_array_find (priv->components, component, &index))
+	{
+		g_object_unref (component);
+		return TRUE;
+	}
 	_lrg_component_set_entity (component, NULL);
 
 	/* The stolen reference keeps the component alive during emission. */
 	(void)g_ptr_array_steal_index (priv->components, index);
 	g_signal_emit (self, signals[SIGNAL_COMPONENT_REMOVED], 0, component);
+	g_object_unref (component);
 	g_object_unref (component);
 	return TRUE;
 }
@@ -1978,6 +2031,13 @@ lrg_entity3d_has_component (LrgEntity3D *self,
                             GType        component_type)
 {
 	return lrg_entity3d_get_component (self, component_type) != NULL;
+}
+
+/* The list itself, for lrg-world3d.c: it changes when a component is called. */
+const GPtrArray *
+_lrg_entity3d_peek_components (LrgEntity3D *self)
+{
+	return get_priv (self)->components;
 }
 
 GPtrArray *

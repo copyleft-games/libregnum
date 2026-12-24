@@ -22,6 +22,7 @@
 #include "../graphics/lrg-material.h"
 #include "../graphics/lrg-terrain-asset-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
+#include "lrg-air-surface-component-private.h"
 #include "../landscape/lrg-landscape-component.h"
 #include "../lighting/lrg-trace-private.h"
 #include "../physics/lrg-dynamics.h"
@@ -49,8 +50,17 @@ typedef struct
 	GArray       *numbers;       /* guint: which piece each shape is */
 	gulong        handler;       /* on the terrain */
 	GObject      *watched;       /* ref */
-	guint         changes;       /* of the terrain */
+	guint         chunks[2];     /* that it had */
+	gint          touched[4];    /* its samples that changed: from x, z to x, z; empty when from > to */
+	gulong        noted;         /* handler on the component */
+	gboolean      stale;         /* a property of it changed */
+	gconstpointer surface;       /* the LrgAirSurfaceComponent it had, only to compare */
+	guint         surface_version;
+	guint         looks;         /* since it was looked at closely */
 } Part;
+
+/* Looks between two close ones at a component that told of no change. */
+#define CLOSE_LOOK 30u
 
 typedef struct
 {
@@ -70,11 +80,22 @@ _lrg_air_world_part_free (gpointer data)
 		g_signal_handler_disconnect (part->watched, part->handler);
 		g_object_unref (part->watched);
 	}
+	g_signal_handler_disconnect (part->component, part->noted);
 	g_object_unref (part->component);
 	g_free (part->mark);
 	g_array_unref (part->shapes);
 	g_array_unref (part->numbers);
 	g_free (part);
+}
+
+static void
+on_component_changed (GObject    *component,
+                      GParamSpec *pspec,
+                      Part       *part)
+{
+	(void) component;
+	(void) pspec;
+	part->stale = TRUE;
 }
 
 /* ==========================================================================
@@ -190,6 +211,33 @@ drop_shapes (Sync *sync,
 	g_array_set_size (part->numbers, 0);
 }
 
+/* The part of @component when that shows what it did: nothing was set, and its
+ * surface is the same.  To describe a component takes a microsecond or two, and
+ * a level has thousands; what tells nobody (a material that gets another name)
+ * is found by the close look that is due now and then. */
+static Part *
+same_part (Sync         *sync,
+           LrgComponent *component)
+{
+	Part                   *part = g_hash_table_lookup (sync->known, component);
+	LrgAirSurfaceComponent *surface;
+
+	if (part == NULL)
+		return NULL;
+	surface = surface_of (lrg_component_get_entity (component));
+	if (part->stale || surface != part->surface
+	    || (surface != NULL && _lrg_air_surface_component_get_version (surface) != part->surface_version)
+	    || ++part->looks >= CLOSE_LOOK)
+	{
+		part->looks = 0;
+		part->surface = surface;
+		part->surface_version = surface != NULL ? _lrg_air_surface_component_get_version (surface) : 0;
+		return NULL;
+	}
+	part->generation = sync->generation;
+	return part;
+}
+
 /* The part of @component.  Sets @out_new when it shows something else than
  * before (@mark, taken) and has no shapes now. */
 static Part *
@@ -206,9 +254,13 @@ part_of (Sync         *sync,
 		part->component = g_object_ref (component);
 		part->shapes = g_array_new (FALSE, FALSE, sizeof (guint));
 		part->numbers = g_array_new (FALSE, FALSE, sizeof (guint));
+		part->noted = g_signal_connect (component, "notify", G_CALLBACK (on_component_changed), part);
+		/* not all of a level in the same step */
+		part->looks = g_hash_table_size (sync->known) % CLOSE_LOOK;
 		g_hash_table_insert (sync->known, component, part);
 	}
 	part->generation = sync->generation;
+	part->stale = FALSE;
 	*out_new = g_strcmp0 (part->mark, mark) != 0;
 	if (*out_new)
 	{
@@ -339,6 +391,16 @@ sync_renderer (Sync         *sync,
 	/* a breakable one that broke is drawn piece by piece: see below */
 	if (!is_shown (sync, component, TRUE))
 		return;
+	part = same_part (sync, component);
+	if (part != NULL)
+	{
+		if (part->version != lrg_entity3d_get_world_version (entity))
+		{
+			lrg_entity3d_get_world_matrix (entity, matrix);
+			follow_entity (sync, part, matrix);
+		}
+		return;
+	}
 	data = lrg_mesh_renderer_component_get_mesh_data (mr);
 	model = lrg_mesh_renderer_component_get_model (mr);
 	asset = lrg_mesh_renderer_component_get_mesh_asset (mr);
@@ -449,6 +511,9 @@ sync_collider (Sync         *sync,
 	    || lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) != NULL
 	    || lrg_entity3d_get_component (entity, LRG_TYPE_TERRAIN_COMPONENT) != NULL)
 		return;
+	part = same_part (sync, component);
+	if (part != NULL && part->version == lrg_entity3d_get_world_version (entity))
+		return;
 	/* what moves by itself without being drawn is a person or a car */
 	body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
 	if (body != NULL
@@ -528,8 +593,80 @@ on_terrain_changed (LrgTerrainAsset *asset,
                     guint            height,
                     gpointer         data)
 {
-	if (kind == LRG_TERRAIN_EDIT_HEIGHTS || kind == LRG_TERRAIN_EDIT_HOLES)
-		((Part *) data)->changes++;
+	Part *part = data;
+
+	if (kind != LRG_TERRAIN_EDIT_HEIGHTS && kind != LRG_TERRAIN_EDIT_HOLES)
+		return;
+	part->touched[0] = MIN (part->touched[0], (gint) MIN (x, (guint) G_MAXINT));
+	part->touched[1] = MIN (part->touched[1], (gint) MIN (z, (guint) G_MAXINT));
+	part->touched[2] = MAX (part->touched[2], (gint) MIN ((guint64) x + width, (guint64) G_MAXINT));
+	part->touched[3] = MAX (part->touched[3], (gint) MIN ((guint64) z + height, (guint64) G_MAXINT));
+}
+
+static void
+touch_nothing (Part *part)
+{
+	part->touched[0] = part->touched[1] = G_MAXINT;
+	part->touched[2] = part->touched[3] = -1;
+}
+
+/* One piece of a terrain, without the skirts, when some of it is under or in the
+ * grid: a level of kilometres can have a small box of air. */
+static void
+add_chunk (Sync            *sync,
+           Part            *part,
+           LrgTerrainAsset *asset,
+           guint            x,
+           guint            z,
+           guint            number,
+           const gfloat    *matrix,
+           guint            material)
+{
+	const guint         res = lrg_terrain_asset_get_resolution (asset);
+	guint               n_grid = (res + 1u) * (res + 1u);
+	g_autofree guint32 *indices = NULL;
+	gfloat              lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+	gfloat              hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+	gfloat              min[3];
+	gfloat              max[3];
+	TerrainChunkMesh    mesh;
+	guint               shape;
+	guint               n = 0;
+	guint               i;
+	guint               k;
+
+	if (!_lrg_terrain_asset_build_chunk (asset, x, z, 0, &mesh))
+		return;
+	for (i = 0; i < 8; i++)
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat at = matrix[k] * ((i & 1u) ? mesh.max[0] : mesh.min[0]) + matrix[4u + k] * ((i & 2u) ? mesh.max[1] : mesh.min[1])
+			                  + matrix[8u + k] * ((i & 4u) ? mesh.max[2] : mesh.min[2]) + matrix[12u + k];
+
+			lo[k] = MIN (lo[k], at);
+			hi[k] = MAX (hi[k], at);
+		}
+	_lrg_air_grid_get_box (sync->grid, min, max);
+	/* below a hill the ground is solid, so its height does not count */
+	if (hi[0] < min[0] || lo[0] > max[0] || hi[2] < min[2] || lo[2] > max[2])
+	{
+		_lrg_terrain_chunk_mesh_clear (&mesh);
+		return;
+	}
+	n_grid = MIN (n_grid, mesh.n_vertices);
+	indices = g_new (guint32, MAX (mesh.n_indices, 1u));
+	for (i = 0; i + 2u < mesh.n_indices; i += 3u)
+	{
+		if (mesh.indices[i] >= n_grid || mesh.indices[i + 1u] >= n_grid || mesh.indices[i + 2u] >= n_grid)
+			continue;
+		indices[n++] = mesh.indices[i];
+		indices[n++] = mesh.indices[i + 1u];
+		indices[n++] = mesh.indices[i + 2u];
+	}
+	shape = lrg_air_grid_add_mesh (sync->grid, mesh.positions, (gsize) n_grid * 3u, indices, n, matrix, material, NULL);
+	_lrg_air_grid_set_ground (sync->grid, shape);
+	keep_shape (part, shape, number);
+	_lrg_terrain_chunk_mesh_clear (&mesh);
 }
 
 static void
@@ -541,6 +678,13 @@ sync_terrain (Sync         *sync,
 	LrgBoundingBox3D  box;
 	g_autofree gchar *surface = NULL;
 	gfloat            matrix[16];
+	guint             material;
+	guint             nx = 0;
+	guint             nz = 0;
+	guint             res;
+	guint             x;
+	guint             z;
+	guint             i;
 	gboolean          fresh;
 	Part             *part;
 
@@ -551,65 +695,60 @@ sync_terrain (Sync         *sync,
 	asset = lrg_terrain_component_get_asset (LRG_TERRAIN_COMPONENT (component));
 	if (asset == NULL)
 		return;
-	part = g_hash_table_lookup (sync->known, component);
 	surface = surface_mark (entity);
-	part = part_of (sync, component, g_strdup_printf ("%p:%u:%s", (gpointer) asset, part != NULL ? part->changes : 0u, surface),
+	/* what lies in the box changes with where it stands */
+	part = part_of (sync, component,
+	                g_strdup_printf ("%p:%" G_GUINT64_FORMAT ":%s", (gpointer) asset, lrg_entity3d_get_world_version (entity), surface),
 	                &fresh);
+	if (!fresh && part->touched[0] > part->touched[2])
+		return;
 	lrg_entity3d_get_world_matrix (entity, matrix);
-	if (fresh)
+	material = material_of (sync, entity, "terrain");
+	lrg_terrain_asset_get_chunks (asset, &nx, &nz);
+	res = MAX (lrg_terrain_asset_get_resolution (asset), 1u);
+	if (part->watched != (GObject *) asset)
 	{
-		guint material = material_of (sync, entity, "terrain");
-		guint nx = 0;
-		guint nz = 0;
-		guint x;
-		guint z;
-
-		if (part->watched != (GObject *) asset)
+		if (part->watched != NULL)
 		{
-			if (part->watched != NULL)
-			{
-				g_signal_handler_disconnect (part->watched, part->handler);
-				g_object_unref (part->watched);
-			}
-			part->watched = G_OBJECT (g_object_ref (asset));
-			part->handler = g_signal_connect (asset, "region-changed", G_CALLBACK (on_terrain_changed), part);
+			g_signal_handler_disconnect (part->watched, part->handler);
+			g_object_unref (part->watched);
 		}
-		part->version = lrg_entity3d_get_world_version (entity);
-		lrg_terrain_asset_get_chunks (asset, &nx, &nz);
-		for (z = 0; z < nz; z++)
-			for (x = 0; x < nx; x++)
-			{
-				guint               res = lrg_terrain_asset_get_resolution (asset);
-				guint               n_grid = (res + 1u) * (res + 1u);
-				g_autofree guint32 *indices = NULL;
-				TerrainChunkMesh    mesh;
-				guint               shape;
-				guint               n = 0;
-				guint               i;
-
-				if (!_lrg_terrain_asset_build_chunk (asset, x, z, 0, &mesh))
-					continue;
-				/* without the skirts */
-				n_grid = MIN (n_grid, mesh.n_vertices);
-				indices = g_new (guint32, MAX (mesh.n_indices, 1u));
-				for (i = 0; i + 2u < mesh.n_indices; i += 3u)
-				{
-					if (mesh.indices[i] >= n_grid || mesh.indices[i + 1u] >= n_grid || mesh.indices[i + 2u] >= n_grid)
-						continue;
-					indices[n++] = mesh.indices[i];
-					indices[n++] = mesh.indices[i + 1u];
-					indices[n++] = mesh.indices[i + 2u];
-				}
-				shape = lrg_air_grid_add_mesh (sync->grid, mesh.positions, (gsize) n_grid * 3u, indices, n, matrix, material, NULL);
-				_lrg_air_grid_set_ground (sync->grid, shape);
-				keep_shape (part, shape, x + z * nx);
-				_lrg_terrain_chunk_mesh_clear (&mesh);
-			}
+		part->watched = G_OBJECT (g_object_ref (asset));
+		part->handler = g_signal_connect (asset, "region-changed", G_CALLBACK (on_terrain_changed), part);
+		fresh = TRUE;
 	}
-	follow_entity (sync, part, matrix);
+	/* another size: the numbers mean other pieces */
+	if (nx != part->chunks[0] || nz != part->chunks[1])
+		fresh = TRUE;
+	part->chunks[0] = nx;
+	part->chunks[1] = nz;
+	if (fresh)
+		drop_shapes (sync, part);
+	for (z = 0; z < nz; z++)
+		for (x = 0; x < nx; x++)
+		{
+			const guint number = x + z * nx;
+
+			/* neighbours share their edges and look one sample further for normals */
+			if (!fresh && ((gint64) (x + 1u) * res + 1 < part->touched[0] || (gint64) x * res - 1 > part->touched[2]
+			               || (gint64) (z + 1u) * res + 1 < part->touched[1] || (gint64) z * res - 1 > part->touched[3]))
+				continue;
+			for (i = 0; !fresh && i < part->numbers->len; i++)
+				if (g_array_index (part->numbers, guint, i) == number)
+				{
+					lrg_air_grid_remove_shape (sync->grid, g_array_index (part->shapes, guint, i));
+					g_array_remove_index_fast (part->numbers, i);
+					g_array_remove_index_fast (part->shapes, i);
+					break;
+				}
+			add_chunk (sync, part, asset, x, z, number, matrix, material);
+		}
+	touch_nothing (part);
+	sync->changed++;
 }
 
-/* The ground of a landscape under the grid, a sample every half metre. */
+/* The ground of a landscape under the grid, a sample every half metre or, when that
+ * is more, every cell. */
 static void
 sync_landscape (Sync         *sync,
                 LrgComponent *component)
@@ -622,7 +761,7 @@ sync_landscape (Sync         *sync,
 	g_autofree gfloat        *heights = NULL;
 	gfloat                    origin[3];
 	guint                     cells[3];
-	const gfloat              step = 0.5f;
+	gfloat                    step;
 	guint                     nx;
 	guint                     nz;
 	guint                     x;
@@ -641,6 +780,8 @@ sync_landscape (Sync         *sync,
 	snap = lrg_air_grid_ref_snapshot (sync->grid);
 	lrg_air_snapshot_get_origin (snap, origin);
 	lrg_air_snapshot_get_n_cells (snap, 0, cells);
+	/* finer than the cells helps nobody */
+	step = MAX (0.5f, lrg_air_snapshot_get_cell_size (snap, 0));
 	nx = (guint) ceilf ((gfloat) cells[0] * lrg_air_snapshot_get_cell_size (snap, 0) / step) + 3u;
 	nz = (guint) ceilf ((gfloat) cells[2] * lrg_air_snapshot_get_cell_size (snap, 0) / step) + 3u;
 	mesh = lrg_mesh_data_new ();
@@ -891,7 +1032,11 @@ _lrg_air_world_sync (LrgAirGrid *grid,
 		{ LRG_TYPE_DESTRUCTIBLE_COMPONENT, sync_broken },
 		{ LRG_TYPE_DESTRUCTIBLE_MESH_COMPONENT, sync_rubble }
 	};
-	static guint   generation = 0;
+	static guint         generation = 0;
+	g_autoptr(GPtrArray) all = NULL;
+	g_autofree guint8   *which = NULL;
+	GType                last = G_TYPE_INVALID;
+	guint                last_kind = 0;
 	GHashTableIter iter;
 	gpointer       value;
 	Sync           sync;
@@ -902,13 +1047,25 @@ _lrg_air_world_sync (LrgAirGrid *grid,
 	sync.known = known;
 	sync.generation = (guint) g_atomic_int_add (&generation, 1) + 1u;
 	sync.changed = 0;
-	for (k = 0; k < G_N_ELEMENTS (kinds); k++)
+	/* one walk through the level for all kinds, which then come in order */
+	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_COMPONENT);
+	which = g_new (guint8, all->len + 1u);
+	for (i = 0; i < all->len; i++)
 	{
-		g_autoptr(GPtrArray) components = lrg_world3d_get_components_of_type (world, kinds[k].type);
+		const GType type = G_OBJECT_TYPE (g_ptr_array_index (all, i));
 
-		for (i = 0; i < components->len; i++)
-			kinds[k].func (&sync, g_ptr_array_index (components, i));
+		if (type != last)
+		{
+			last = type;
+			for (last_kind = 0; last_kind < G_N_ELEMENTS (kinds) && !g_type_is_a (type, kinds[last_kind].type); last_kind++)
+				;
+		}
+		which[i] = (guint8) last_kind;
 	}
+	for (k = 0; k < G_N_ELEMENTS (kinds); k++)
+		for (i = 0; i < all->len; i++)
+			if (which[i] == k)
+				kinds[k].func (&sync, g_ptr_array_index (all, i));
 	/* gone, or not shown any more */
 	g_hash_table_iter_init (&iter, known);
 	while (g_hash_table_iter_next (&iter, NULL, &value))

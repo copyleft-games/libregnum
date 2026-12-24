@@ -85,6 +85,8 @@ LrgAirComponent * lrg_air_component_new (LrgAirQuality quality);
  * lrg_air_component_find:
  * @world: a level
  *
+ * One of them runs at a time: the first that is enabled and has a quality.
+ *
  * Returns: (transfer none) (nullable): the first one that is in it
  *
  * Since: 0.34
@@ -96,8 +98,8 @@ LrgAirComponent * lrg_air_component_find (LrgWorld3D *world);
  * lrg_air_component_prepare:
  * @self: an #LrgAirComponent in a level
  *
- * Reads the level now, a second or more for large ones, and not in the first
- * frame.  Call it while the level loads.
+ * Reads the level now, a second or more for large ones, and starts the smoke,
+ * and not in the first frame.  Call it while the level loads.
  *
  * Returns: whether there is air
  *
