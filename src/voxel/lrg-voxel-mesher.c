@@ -499,6 +499,18 @@ face_shade (const Ctx *c,
 	return (d == 0) ? 0.8f : 0.9f;
 }
 
+/* side_mirrored:
+ * Whether the axis a side face takes its texture's U from runs from right
+ * to left for someone looking at that face: on +X (U follows Z) and on -Z
+ * (U follows X). Those faces count U the other way, so that a picture on a
+ * block's side (a sign, a machine's front) reads the same from every side. */
+static inline gboolean
+side_mirrored (gint d,
+               gint s)
+{
+	return (d == 0 && s > 0) || (d == 2 && s < 0);
+}
+
 /* tile_uv:
  * Atlas UV of tile @tile at fractions (@fx, @fy_up). */
 static void
@@ -604,6 +616,8 @@ emit_quad (const Ctx                *c,
 					fy = (gfloat) (cv * h);
 					span = (gfloat) h;
 				}
+				if (side_mirrored (d, s))
+					fx = (gfloat) ((d == 0) ? h : w) - fx;
 				tu = fx;
 				tv = span - fy;
 				layer = (gfloat) tile;
@@ -628,6 +642,8 @@ emit_quad (const Ctx                *c,
 				fx = (gfloat) cu;
 				fy = (gfloat) cv;
 			}
+			if (side_mirrored (d, s))
+				fx = 1.0f - fx;
 			tile_uv (c, tile, fx, fy, &tu, &tv);
 		}
 		else if (c->atlas)
@@ -1105,6 +1121,8 @@ emit_box (const Ctx                *c,
 				fx = p[0];
 				fy = p[1];
 			}
+			if (side_mirrored (d, s))
+				fx = 1.0f - fx;
 			turn_point (facing, p);
 			p[0] += (gfloat) x;
 			p[1] += (gfloat) y;

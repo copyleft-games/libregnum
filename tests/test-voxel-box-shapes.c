@@ -431,6 +431,81 @@ quad_extent (LrgVoxelMeshData *m,
 	}
 }
 
+/* sides_read_right:
+ * Every side face of @m has its texture's U growing towards the right of
+ * someone looking at it (right = normal x up reversed: (nz, 0, -nx)). */
+static guint
+sides_read_right (LrgVoxelMeshData *m)
+{
+	const gfloat *pos = lrg_voxel_mesh_data_get_positions (m, NULL);
+	const gfloat *nrm = lrg_voxel_mesh_data_get_normals (m, NULL);
+	const gfloat *uv = lrg_voxel_mesh_data_get_texcoords (m, NULL);
+	guint n = lrg_voxel_mesh_data_get_vertex_count (m);
+	guint sides = 0;
+	guint q;
+
+	for (q = 0; q < n; q += 4)
+	{
+		gfloat right[2] = { nrm[q * 3 + 2], -nrm[q * 3] };
+		guint  a;
+		guint  b;
+
+		if (fabsf (nrm[q * 3 + 1]) > 0.5f)
+			continue;
+		sides++;
+		for (a = q; a < q + 4; a++)
+			for (b = q; b < q + 4; b++)
+			{
+				gfloat along = (pos[b * 3] - pos[a * 3]) * right[0] +
+				               (pos[b * 3 + 2] - pos[a * 3 + 2]) * right[1];
+
+				if (along > 0.01f)
+					g_assert_cmpfloat (uv[b * 2], >, uv[a * 2]);
+			}
+	}
+	return sides;
+}
+
+/* test_mesh_not_mirrored:
+ * A picture on a block's side is never mirrored: cubes and boxes, at every
+ * facing, with an atlas and with a texture array. */
+static void
+test_mesh_not_mirrored (void)
+{
+	g_autoptr(LrgVoxelWorld)    world = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (world);
+	LrgVoxelBox box;
+	guint16     ids[2];
+	guint       i;
+	guint       facing;
+	guint       array;
+
+	lrg_voxel_block_registry_set_atlas (reg, "blocks.png", 4, 2);
+	ids[0] = lrg_voxel_block_registry_add (reg, "cube", NULL);
+	ids[1] = lrg_voxel_block_registry_add (reg, "machine", NULL);
+	box16 (&box, 1, 0, 2, 15, 16, 14);
+	lrg_voxel_block_registry_set_boxes (reg, ids[1], &box, 1);
+	for (i = 0; i < 2; i++)
+	{
+		lrg_voxel_block_registry_set_tile (reg, ids[i], LRG_VOXEL_FACE_NONE, 5);
+		lrg_voxel_block_registry_set_facing (reg, ids[i], TRUE, 8);
+	}
+	mesher = lrg_voxel_mesher_new (reg);
+	for (array = 0; array < 2; array++)
+		for (i = 0; i < 2; i++)
+			for (facing = 0; facing < 4; facing++)
+			{
+				lrg_voxel_world_set_voxel (world, 5, 5, 5, ids[i]);
+				lrg_voxel_world_set_state (world, 5, 5, 5, (guint16) (facing << 8));
+				lrg_voxel_mesher_set_texture_array (mesher, array == 1);
+				lrg_voxel_mesh_data_clear (m);
+				lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, m, NULL);
+				g_assert_cmpuint (sides_read_right (m), ==, 4);
+			}
+}
+
 static void
 test_mesh_post (void)
 {
@@ -960,6 +1035,7 @@ main (gint   argc,
 	g_test_add_func ("/voxel/box-shapes/mesh-facing", test_mesh_facing);
 	g_test_add_func ("/voxel/box-shapes/move-aabb", test_move_aabb);
 	g_test_add_func ("/voxel/box-shapes/collision-triangles", test_collision_triangles);
+	g_test_add_func ("/voxel/box-shapes/not-mirrored", test_mesh_not_mirrored);
 	g_test_add_func ("/voxel/box-shapes/raycast", test_raycast);
 	g_test_add_func ("/voxel/box-shapes/light", test_light);
 
