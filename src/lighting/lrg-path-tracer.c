@@ -3313,6 +3313,8 @@ job_new (LrgPathTracer *self,
 	{
 		LrgPathTracerWater *w = g_ptr_array_index (self->waters, i);
 
+		if ((_lrg_pt_water_get_layers (w) & job->scene->view[0].cull_mask) == 0)
+			continue;
 		g_ptr_array_add (job->waters, g_object_ref (w));
 		g_ptr_array_add (job->water_copies, _lrg_pt_water_copy (w));
 	}

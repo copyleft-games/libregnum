@@ -3933,7 +3933,7 @@ path_trace (Path  *p,
 
 			memset (&f, 0, sizeof f);
 			f.mat = &sand;
-			f.layer_bit = G_MAXUINT32;
+			f.layer_bit = s->waters[which]->layers;
 			f.front = TRUE;
 			for (k = 0; k < 3; k++)
 			{

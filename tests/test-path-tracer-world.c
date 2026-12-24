@@ -1487,6 +1487,39 @@ new_water (LrgWaterBodyShape shape,
 	return wc;
 }
 
+/* A camera that does not draw a render layer does not see its water. */
+static void
+test_water_layers (void)
+{
+	g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+	g_autoptr(LrgPathTracer) pt = new_tracer (16, 16, 1);
+	LrgWaterComponent       *wc = new_water (LRG_WATER_BODY_PLANE, 0.0f);
+	LrgWorld3DView           v;
+	gfloat                   px[4];
+	guint                    pass;
+
+	add (world, wc, 0.0f, 0.0f, 0.0f);
+	lrg_entity3d_set_layer (lrg_component_get_entity (LRG_COMPONENT (wc)), 3);
+	g_object_set (lrg_path_tracer_get_settings (pt), "transparent-background", TRUE, NULL);
+	lrg_path_tracer_add_world (pt, world);
+	g_assert_cmpuint (lrg_path_tracer_get_n_waters (pt), ==, 1);
+	lrg_world3d_view_init (&v, 16.0f, 16.0f);
+	v.position[0] = v.position[2] = 0.0f;
+	v.position[1] = 20.0f;
+	v.target[0] = v.target[1] = v.target[2] = 0.0f;
+	v.up[0] = v.up[1] = 0.0f;
+	v.up[2] = -1.0f;
+	v.fovy = 10.0f;
+	for (pass = 0; pass < 2; pass++)
+	{
+		v.cull_mask = pass == 0 ? G_MAXUINT32 : ~LRG_RENDER_LAYERS_BIT (3);
+		lrg_path_tracer_set_view (pt, &v, NULL);
+		render (pt);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 8, 8, px);
+		assert_near (px[0], pass == 0 ? 20.0 : 0.0, 0.05);
+	}
+}
+
 /* Two pools at different heights and a river that runs down between them. */
 static void
 test_waters (void)
@@ -2814,6 +2847,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer-world/fog", test_fog);
 	g_test_add_func ("/path-tracer-world/volumetric", test_volumetric);
 	g_test_add_func ("/path-tracer-world/waters", test_waters);
+	g_test_add_func ("/path-tracer-world/water-layers", test_water_layers);
 	g_test_add_func ("/path-tracer-world/river-waves", test_river_waves);
 	g_test_add_func ("/path-tracer-world/under-river", test_under_river);
 	g_test_add_func ("/path-tracer-world/keep-assets", test_keep_assets);

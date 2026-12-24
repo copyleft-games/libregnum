@@ -67,6 +67,7 @@ struct _LrgPathTracerWater
 	PtWater  *cache;      /* the prepared surface, NULL after a change */
 	guint     changes;
 	PtDetail  detail;     /* set by the reader of worlds */
+	guint32   layers;
 };
 
 G_DEFINE_FINAL_TYPE (LrgPathTracerWater, lrg_path_tracer_water, G_TYPE_OBJECT)
@@ -265,6 +266,21 @@ _lrg_pt_water_set_detail (LrgPathTracerWater *self,
 	self->detail = *detail;
 	self->changes++;
 	g_clear_pointer (&self->cache, _lrg_pt_water_unref);
+}
+
+void
+_lrg_pt_water_set_layers (LrgPathTracerWater *self,
+                          guint32             layers)
+{
+	self->layers = layers;
+	self->changes++;
+	g_clear_pointer (&self->cache, _lrg_pt_water_unref);
+}
+
+guint32
+_lrg_pt_water_get_layers (LrgPathTracerWater *self)
+{
+	return self->layers;
 }
 
 /* Bilinear lookup of @n floats per cell at table coordinates. */
@@ -757,6 +773,7 @@ _lrg_pt_water_get (LrgPathTracerWater *self)
 		return self->cache;
 	w = g_new0 (PtWater, 1);
 	w->ref_count = 1;
+	w->layers = self->layers;
 	w->level = self->level;
 	w->bounded = self->bounded;
 	memcpy (w->bounds, self->bounds, sizeof w->bounds);
@@ -1087,6 +1104,7 @@ _lrg_pt_water_copy (LrgPathTracerWater *self)
 	c->detail = self->detail;
 	if (c->detail.map != NULL)
 		g_atomic_int_inc (&c->detail.map->ref_count);
+	c->layers = self->layers;
 	c->changes = self->changes;
 	return c;
 }
@@ -1214,6 +1232,7 @@ lrg_path_tracer_water_init (LrgPathTracerWater *self)
 {
 	self->ior = 1.333f;
 	self->tile_size = 32.0f;
+	self->layers = G_MAXUINT32;
 	self->color[0] = self->color[1] = self->color[2] = 1.0f;
 	self->floor_color[0] = 0.55f;
 	self->floor_color[1] = 0.48f;

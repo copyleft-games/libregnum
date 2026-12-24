@@ -2493,6 +2493,7 @@ add_water (PtReader     *r,
 		g_object_set (water, "time", time, NULL);
 		lrg_path_tracer_water_set_color (water, a, absorption, b);
 		_lrg_pt_water_set_detail (water, &detail);
+		_lrg_pt_water_set_layers (water, LRG_RENDER_LAYERS_BIT (layer_of (component)));
 		lrg_path_tracer_add_water (r->tracer, water);
 	}
 	else

@@ -115,6 +115,7 @@ typedef struct
 {
 	gint      ref_count;
 	PtDetail  detail;
+	guint32   layers;
 	gfloat    level;
 	gboolean  bounded;
 	gfloat    bounds[4];     /* min x, min z, max x, max z */
@@ -148,6 +149,11 @@ G_GNUC_INTERNAL PtWater * _lrg_pt_water_ref   (PtWater *w);
 /* Takes a reference on the map of @detail. */
 G_GNUC_INTERNAL void      _lrg_pt_water_set_detail (LrgPathTracerWater *self,
                                                     const PtDetail     *detail);
+
+/* The render layers the water is on (bits, all by default). */
+G_GNUC_INTERNAL void      _lrg_pt_water_set_layers (LrgPathTracerWater *self,
+                                                    guint32             layers);
+G_GNUC_INTERNAL guint32   _lrg_pt_water_get_layers (LrgPathTracerWater *self);
 
 /* A copy another thread may prepare, and taking what it prepared back
  * unless the original has changed since. */
