@@ -22,6 +22,7 @@
 #include "../graphics/lrg-material.h"
 #include "../graphics/lrg-terrain-asset-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
+#include "lrg-air-surface-component-private.h"
 #include "../landscape/lrg-landscape-component.h"
 #include "../lighting/lrg-trace-private.h"
 #include "../physics/lrg-dynamics.h"
@@ -50,7 +51,15 @@ typedef struct
 	gulong        handler;       /* on the terrain */
 	GObject      *watched;       /* ref */
 	guint         changes;       /* of the terrain */
+	gulong        noted;         /* handler on the component */
+	gboolean      stale;         /* a property of it changed */
+	gconstpointer surface;       /* the LrgAirSurfaceComponent it had, only to compare */
+	guint         surface_version;
+	guint         looks;         /* since it was looked at closely */
 } Part;
+
+/* Looks between two close ones at a component that told of no change. */
+#define CLOSE_LOOK 30u
 
 typedef struct
 {
@@ -70,11 +79,22 @@ _lrg_air_world_part_free (gpointer data)
 		g_signal_handler_disconnect (part->watched, part->handler);
 		g_object_unref (part->watched);
 	}
+	g_signal_handler_disconnect (part->component, part->noted);
 	g_object_unref (part->component);
 	g_free (part->mark);
 	g_array_unref (part->shapes);
 	g_array_unref (part->numbers);
 	g_free (part);
+}
+
+static void
+on_component_changed (GObject    *component,
+                      GParamSpec *pspec,
+                      Part       *part)
+{
+	(void) component;
+	(void) pspec;
+	part->stale = TRUE;
 }
 
 /* ==========================================================================
@@ -190,6 +210,33 @@ drop_shapes (Sync *sync,
 	g_array_set_size (part->numbers, 0);
 }
 
+/* The part of @component when that shows what it did: nothing was set, and its
+ * surface is the same.  To describe a component takes a microsecond or two, and
+ * a level has thousands; what tells nobody (a material that gets another name)
+ * is found by the close look that is due now and then. */
+static Part *
+same_part (Sync         *sync,
+           LrgComponent *component)
+{
+	Part                   *part = g_hash_table_lookup (sync->known, component);
+	LrgAirSurfaceComponent *surface;
+
+	if (part == NULL)
+		return NULL;
+	surface = surface_of (lrg_component_get_entity (component));
+	if (part->stale || surface != part->surface
+	    || (surface != NULL && _lrg_air_surface_component_get_version (surface) != part->surface_version)
+	    || ++part->looks >= CLOSE_LOOK)
+	{
+		part->looks = 0;
+		part->surface = surface;
+		part->surface_version = surface != NULL ? _lrg_air_surface_component_get_version (surface) : 0;
+		return NULL;
+	}
+	part->generation = sync->generation;
+	return part;
+}
+
 /* The part of @component.  Sets @out_new when it shows something else than
  * before (@mark, taken) and has no shapes now. */
 static Part *
@@ -206,9 +253,13 @@ part_of (Sync         *sync,
 		part->component = g_object_ref (component);
 		part->shapes = g_array_new (FALSE, FALSE, sizeof (guint));
 		part->numbers = g_array_new (FALSE, FALSE, sizeof (guint));
+		part->noted = g_signal_connect (component, "notify", G_CALLBACK (on_component_changed), part);
+		/* not all of a level in the same step */
+		part->looks = g_hash_table_size (sync->known) % CLOSE_LOOK;
 		g_hash_table_insert (sync->known, component, part);
 	}
 	part->generation = sync->generation;
+	part->stale = FALSE;
 	*out_new = g_strcmp0 (part->mark, mark) != 0;
 	if (*out_new)
 	{
@@ -339,6 +390,16 @@ sync_renderer (Sync         *sync,
 	/* a breakable one that broke is drawn piece by piece: see below */
 	if (!is_shown (sync, component, TRUE))
 		return;
+	part = same_part (sync, component);
+	if (part != NULL)
+	{
+		if (part->version != lrg_entity3d_get_world_version (entity))
+		{
+			lrg_entity3d_get_world_matrix (entity, matrix);
+			follow_entity (sync, part, matrix);
+		}
+		return;
+	}
 	data = lrg_mesh_renderer_component_get_mesh_data (mr);
 	model = lrg_mesh_renderer_component_get_model (mr);
 	asset = lrg_mesh_renderer_component_get_mesh_asset (mr);
@@ -448,6 +509,9 @@ sync_collider (Sync         *sync,
 	if (!is_shown (sync, component, FALSE) || lrg_collider_component3d_get_trigger (collider)
 	    || lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) != NULL
 	    || lrg_entity3d_get_component (entity, LRG_TYPE_TERRAIN_COMPONENT) != NULL)
+		return;
+	part = same_part (sync, component);
+	if (part != NULL && part->version == lrg_entity3d_get_world_version (entity))
 		return;
 	/* what moves by itself without being drawn is a person or a car */
 	body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
@@ -891,7 +955,11 @@ _lrg_air_world_sync (LrgAirGrid *grid,
 		{ LRG_TYPE_DESTRUCTIBLE_COMPONENT, sync_broken },
 		{ LRG_TYPE_DESTRUCTIBLE_MESH_COMPONENT, sync_rubble }
 	};
-	static guint   generation = 0;
+	static guint         generation = 0;
+	g_autoptr(GPtrArray) all = NULL;
+	g_autofree guint8   *which = NULL;
+	GType                last = G_TYPE_INVALID;
+	guint                last_kind = 0;
 	GHashTableIter iter;
 	gpointer       value;
 	Sync           sync;
@@ -902,13 +970,25 @@ _lrg_air_world_sync (LrgAirGrid *grid,
 	sync.known = known;
 	sync.generation = (guint) g_atomic_int_add (&generation, 1) + 1u;
 	sync.changed = 0;
-	for (k = 0; k < G_N_ELEMENTS (kinds); k++)
+	/* one walk through the level for all kinds, which then come in order */
+	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_COMPONENT);
+	which = g_new (guint8, all->len + 1u);
+	for (i = 0; i < all->len; i++)
 	{
-		g_autoptr(GPtrArray) components = lrg_world3d_get_components_of_type (world, kinds[k].type);
+		const GType type = G_OBJECT_TYPE (g_ptr_array_index (all, i));
 
-		for (i = 0; i < components->len; i++)
-			kinds[k].func (&sync, g_ptr_array_index (components, i));
+		if (type != last)
+		{
+			last = type;
+			for (last_kind = 0; last_kind < G_N_ELEMENTS (kinds) && !g_type_is_a (type, kinds[last_kind].type); last_kind++)
+				;
+		}
+		which[i] = (guint8) last_kind;
 	}
+	for (k = 0; k < G_N_ELEMENTS (kinds); k++)
+		for (i = 0; i < all->len; i++)
+			if (which[i] == k)
+				kinds[k].func (&sync, g_ptr_array_index (all, i));
 	/* gone, or not shown any more */
 	g_hash_table_iter_init (&iter, known);
 	while (g_hash_table_iter_next (&iter, NULL, &value))

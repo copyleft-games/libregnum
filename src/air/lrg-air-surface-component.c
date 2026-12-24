@@ -9,7 +9,7 @@
 
 #include "config.h"
 
-#include "lrg-air-surface-component.h"
+#include "lrg-air-surface-component-private.h"
 
 struct _LrgAirSurfaceComponent
 {
@@ -18,6 +18,7 @@ struct _LrgAirSurfaceComponent
 	gchar          *material;
 	LrgAirMaterial *custom;
 	gboolean        solid;
+	guint           version;       /* counts changes of the material */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirSurfaceComponent, lrg_air_surface_component, LRG_TYPE_COMPONENT)
@@ -76,6 +77,7 @@ lrg_air_surface_component_set_property (GObject      *object,
 	case PROP_MATERIAL:
 		g_free (self->material);
 		self->material = g_value_dup_string (value);
+		self->version++;
 		break;
 	case PROP_SOLID:
 		self->solid = g_value_get_boolean (value);
@@ -135,7 +137,15 @@ lrg_air_surface_component_set_custom (LrgAirSurfaceComponent *self,
 {
 	g_return_if_fail (LRG_IS_AIR_SURFACE_COMPONENT (self));
 	g_return_if_fail (material == NULL || LRG_IS_AIR_MATERIAL (material));
+	/* the same one may have other numbers now */
 	g_set_object (&self->custom, material);
+	self->version++;
+}
+
+guint
+_lrg_air_surface_component_get_version (LrgAirSurfaceComponent *self)
+{
+	return self->version;
 }
 
 LrgAirMaterial *
