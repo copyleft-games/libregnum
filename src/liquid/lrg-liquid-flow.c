@@ -1875,10 +1875,14 @@ find_throat (LrgLiquidFlow *self,
 	gfloat        rise = 0.0f;
 	const guint32 first = SPAN (self, l->a)->floor + SPAN (self, l->a)->room > SPAN (self, l->b)->floor + SPAN (self, l->b)->room ? l->a : l->b;
 
+	const guint32 other = first == l->a ? l->b : l->a;
+
 	l->throat = 1.0f;
 	l->rise = 0.0f;
 	l->known = self->changes;
-	if (SPAN (self, first)->floor + SPAN (self, first)->room < top + 0.02f || SPAN (self, first)->outside)
+	/* a lintel between two places that are higher is an opening in a wall */
+	if (SPAN (self, first)->floor + SPAN (self, first)->room < top + 0.02f || SPAN (self, first)->outside
+	    || SPAN (self, other)->floor + SPAN (self, other)->room > top + 0.02f)
 		return;
 	if (++self->look == 0)
 	{
@@ -1925,10 +1929,11 @@ find_throat (LrgLiquidFlow *self,
 	for (turn = 0; turn < n; turn++)
 		for (e = self->first_link[spans[turn]]; e < LAST_LINK (self, spans[turn]); e++)
 		{
-			Link *k = LINK (self, LINK_OF (self, e));
+			Link         *k = LINK (self, LINK_OF (self, e));
+			const guint32 t = k->a == spans[turn] ? k->b : k->a;
 
 			/* another ceiling makes another hole of it */
-			if (k->sill >= top - 0.02f || k->top != top)
+			if (k->sill >= top - 0.02f || k->top != top || SPAN (self, t)->floor + SPAN (self, t)->room > top + 0.02f)
 				continue;
 			k->throat = throat;
 			k->rise = rise;
