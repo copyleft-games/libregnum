@@ -6,4 +6,4 @@ shape: lid.shape.yaml
 texture: lid.texture.yaml
 cell-size: 0.003
 # fibres, ribs and growth lines are real relief
-displace: 0.5
+displace: 1
