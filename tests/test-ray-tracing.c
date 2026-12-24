@@ -1092,6 +1092,24 @@ test_gpu_window (void)
 	                (gdouble) none[0], (gdouble) none[1], (gdouble) none[2]);
 	g_assert_cmpfloat (on[0], >, on[1] * 1.8f);
 	g_assert_cmpfloat (none[0], <, none[1] * 1.3f);
+
+	/* and so does glass that light goes through, seen from its back, too */
+	lrg_material_set_blend_mode (glass, LRG_MATERIAL_BLEND_OPAQUE);
+	lrg_material_set_base_color (glass, 1.0f, 1.0f, 1.0f, 1.0f);
+	lrg_material_set_metallic (glass, 0.0f);
+	lrg_material_set_transmission (glass, 0.95f);
+	lrg_material_set_thin_walled (glass, TRUE);
+	{
+		g_auto(Pic) c = shoot (r, world, &view, 12, "glass-rays");
+		g_auto(Pic) d = shoot (off, world, &view, 12, "glass-screen");
+
+		mean_at (&c, x, y, 3, on);
+		mean_at (&d, x, y, 3, none);
+		g_test_message ("in glass %.0f %.0f %.0f, without rays %.0f %.0f %.0f", (gdouble) on[0], (gdouble) on[1], (gdouble) on[2],
+		                (gdouble) none[0], (gdouble) none[1], (gdouble) none[2]);
+		g_assert_cmpfloat (on[0], >, on[1] * 1.15f);
+		g_assert_cmpfloat (none[0], <, none[1] * 1.05f);
+	}
 }
 
 /* Of a wood with more trees than rays are given, the near ones count. */

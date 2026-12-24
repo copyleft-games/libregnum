@@ -805,6 +805,76 @@ test_trace (Fixture       *f,
 	g_assert_cmpuint (added, >, 100);
 }
 
+/* A mirror shows the land behind the eye as it looks from the other side. */
+static void
+test_mirror (Fixture       *f,
+             gconstpointer  data)
+{
+	const gfloat                  eye[3] = { 100.0f, 8.0f, 0.0f }, wall[3] = { 90.0f, 8.0f, 0.0f };
+	const gfloat                  through[3] = { 79.8f, 8.0f, 0.0f }, away[3] = { 100.0f, 8.0f, 0.0f };
+	const gfloat                  size[3] = { 0.2f, 60.0f, 90.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(LrgRenderQuality)   quality = NULL;
+	g_autoptr(GrlRenderTexture)   a = NULL, b = NULL, c = NULL;
+	g_autoptr(LrgEntity3D)        mirror = lrg_entity3d_new_with_name ("Mirror");
+	g_autoptr(LrgMaterial)        chrome = lrg_material_new ();
+	g_autoptr(LrgMeshRendererComponent) mesh = NULL;
+	Image                         real, seen, off;
+	gdouble                       x[3], y[3], z[3];
+	guint                         i;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	world = load (f, &land);
+	g_object_set (land, "grass-density", 0.0, "cloud-cover", 0.0, NULL);
+	renderer = lrg_world3d_renderer_new ();
+	quality = lrg_render_quality_new_from_data ("{level: photoreal, bloom: 0, auto_exposure: false, exposure_compensation: 0, "
+	                                            "tone_map: none, motion_blur: false}", -1, NULL);
+	lrg_world3d_renderer_set_quality (renderer, quality);
+	a = draw (renderer, world, through, away, &real);
+	lrg_material_set_metallic (chrome, 1.0f);
+	lrg_material_set_roughness (chrome, 0.02f);
+	mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	lrg_mesh_renderer_component_set_material (mesh, G_OBJECT (chrome));
+	lrg_entity3d_add_component (mirror, LRG_COMPONENT (mesh));
+	lrg_entity3d_set_position (mirror, wall);
+	lrg_entity3d_set_scale (mirror, size);
+	lrg_world3d_add_entity (world, mirror);
+	/* its trees and tiles come from other threads */
+	for (i = 0; i < 6; i++)
+	{
+		b = draw (renderer, world, eye, wall, &seen);
+		if (i == 5)
+			break;
+		g_clear_object (&b);
+		UnloadImage (seen);
+		g_usleep (100000);
+	}
+	g_object_set (quality, "ray-tracing", FALSE, NULL);
+	c = draw (renderer, world, eye, wall, &off);
+	/* the ground in front of the eye */
+	mean_of (&real, 60, 130, 260, 175, x);
+	mean_of (&seen, 60, 130, 260, 175, y);
+	mean_of (&off, 60, 130, 260, 175, z);
+	g_test_message ("land %.0f %.0f %.0f, in the mirror %.0f %.0f %.0f, without rays %.0f %.0f %.0f",
+	                x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2]);
+	/* a metal in a world without an environment has some flat light of its own */
+	for (i = 0; i < 3; i++)
+		g_assert_cmpfloat (fabs (x[i] - y[i]), <, 45.0);
+	/* green ground, not the blue of what is around */
+	g_assert_cmpfloat (x[1] - x[2], >, 15.0);
+	g_assert_cmpfloat (y[1] - y[2], >, z[1] - z[2] + 15.0);
+	UnloadImage (real);
+	UnloadImage (seen);
+	UnloadImage (off);
+	lrg_world3d_renderer_release (renderer);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -834,6 +904,7 @@ main (int   argc,
 	g_test_add ("/landscape/gpu/many", Fixture, NULL, set_up, test_many, tear_down);
 	g_test_add ("/landscape/gpu/morph", Fixture, NULL, set_up, test_morph, tear_down);
 	g_test_add ("/landscape/gpu/light", Fixture, NULL, set_up, test_light, tear_down);
+	g_test_add ("/landscape/gpu/mirror", Fixture, NULL, set_up, test_mirror, tear_down);
 	g_test_add ("/landscape/gpu/draw", Fixture, NULL, set_up, test_draw, tear_down);
 	g_test_add ("/landscape/trace", Fixture, NULL, set_up, test_trace, tear_down);
 	result = g_test_run ();

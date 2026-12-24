@@ -23,6 +23,7 @@
 #include "../core/lrg-cpu-affinity-private.h"
 #include "../groom/lrg-groom-private.h"
 #include "../landscape/lrg-landscape-private.h"
+#include "../person/lrg-person-private.h"
 #include "../lighting/lrg-backdrop-private.h"
 #include "../lighting/lrg-environment.h"
 #include "../lrg-log.h"
@@ -32,6 +33,7 @@
 typedef enum
 {
 	JOB_SKY,
+	JOB_PERSON,
 	JOB_LANDSCAPE,
 	JOB_GROOM,
 	JOB_TEXTURE,
@@ -42,7 +44,7 @@ typedef struct
 {
 	JobKind  kind;
 	gchar   *path;
-	gchar   *skin;     /* the mesh a groom grows on; the part of a landscape */
+	gchar   *skin;     /* the mesh a groom grows on; the part of a landscape or a person */
 } Job;
 
 typedef struct
@@ -108,6 +110,21 @@ add_landscape (Prepare *p,
 	g_free (path);
 }
 
+/* Takes @path. */
+static void
+add_person (Prepare *p,
+            gchar   *path)
+{
+	g_autoptr(LrgPerson) person = path != NULL ? lrg_person_new_from_file (path, NULL) : NULL;
+	guint                n = person != NULL ? _lrg_person_get_n_jobs (person) : 0;
+	guint                i;
+
+	/* without a cache nothing would be left of the work */
+	for (i = 0; lrg_asset_cache_get_enabled (lrg_asset_cache_get_default ()) && i < n; i++)
+		add_job (p, JOB_PERSON, g_strdup (path), g_strdup_printf ("%u", i));
+	g_free (path);
+}
+
 static void
 add_node (Prepare *p,
           LrgNode *node)
@@ -129,10 +146,14 @@ add_node (Prepare *p,
 	{
 		LrgComponentDesc *desc = (LrgComponentDesc *) g_ptr_array_index (list, i);
 		const GValue     *land = lrg_component_desc_get_value (desc, "landscape");
+		const GValue     *person = lrg_component_desc_get_value (desc, "person");
 
 		if (g_strcmp0 (lrg_component_desc_get_type_name (desc), "landscape3d") == 0 && land != NULL &&
 		    G_VALUE_HOLDS_STRING (land))
 			add_landscape (p, p->resolve (p->manager, p->base_dir, g_value_get_string (land)));
+		else if (g_strcmp0 (lrg_component_desc_get_type_name (desc), "person3d") == 0 && person != NULL &&
+		         G_VALUE_HOLDS_STRING (person))
+			add_person (p, p->resolve (p->manager, p->base_dir, g_value_get_string (person)));
 	}
 	for (i = 0; asset != NULL && list != NULL && i < list->len; i++)
 	{
@@ -192,6 +213,9 @@ run_job (gpointer data,
 	}
 	case JOB_LANDSCAPE:
 		_lrg_landscape_prepare (job->path, (guint) g_ascii_strtoull (job->skin, NULL, 10));
+		break;
+	case JOB_PERSON:
+		_lrg_person_prepare (job->path, (guint) g_ascii_strtoull (job->skin, NULL, 10));
 		break;
 	case JOB_GROOM:
 		make_groom (job);

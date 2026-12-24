@@ -14,6 +14,7 @@
 
 #include "lrg-person-private.h"
 #include "../animation/lrg-rig-private.h"
+#include "../core/lrg-asset-cache.h"
 #include "../graphics/lrg-mesh-simplify.h"
 #include "../graphics/lrg-terrain-asset-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
@@ -22,6 +23,7 @@
 #include "../groom/lrg-groom-private.h"
 #include "../modelling/lrg-mesh-recipe.h"
 #include "../scene/lrg-mesh-baker.h"
+#include "../scene/lrg-mesh-data-bytes-private.h"
 #include "../shading/lrg-procedural-texture.h"
 
 /* A piece of the body or the clothes, or one layer of hair. */
@@ -50,6 +52,7 @@ typedef struct
 	LrgGroomCoat *coat;
 	guint         coat_layer;
 	LrgMaterial  *finished;
+	gboolean      stored;         /* it came from the asset cache */
 	gboolean      on_card;        /* the pictures are on the graphics card */
 } Part;
 
@@ -62,6 +65,7 @@ struct _LrgPerson
 	gchar     *directory;
 	gchar     *name;
 	gchar     *motion;
+	gchar     *rig_path;
 	LrgRig    *rig;
 	GPtrArray *parts;
 	gboolean   built;
@@ -119,6 +123,7 @@ lrg_person_finalize (GObject *object)
 	g_clear_error (&self->problem);
 	g_free (self->directory);
 	g_free (self->name);
+	g_free (self->rig_path);
 	g_free (self->motion);
 	g_clear_object (&self->rig);
 	g_ptr_array_unref (self->parts);
@@ -310,6 +315,7 @@ load_text (const gchar  *data,
 			{
 				g_clear_object (&self->rig);
 				self->rig = lrg_rig_new_from_file (path, error);
+				g_set_str (&self->rig_path, path);
 				if (self->rig == NULL)
 					return NULL;
 			}
@@ -535,6 +541,157 @@ make_level (const LrgMeshData  *mesh,
 	return (LrgMeshData *) g_steal_pointer (&copy);
 }
 
+/* another number whenever a part comes out differently */
+#define PART_VERSION (1)
+
+static const gchar *const image_lists[3][2] = {
+	{ "color size", "color" }, { "normal size", "normal" }, { "orm size", "orm" }
+};
+
+/* All a part is made from; NULL when that is not known. */
+static LrgAssetKey *
+part_key (LrgPerson  *self,
+          const Part *part,
+          guint       level)
+{
+	g_autoptr(LrgAssetKey) key = lrg_asset_key_new ("person", PART_VERSION);
+	const gchar *const     files[4] = { part->mesh, part->texture, part->sculpt, self->rig_path };
+	guint                  i;
+
+	if (self->rig_path == NULL)
+		return NULL;
+	for (i = 0; i < 4; i++)
+	{
+		lrg_asset_key_add_number (key, files[i] != NULL);
+		if (files[i] != NULL && !lrg_asset_key_add_file (key, files[i]))
+			return NULL;
+	}
+	lrg_asset_key_add_string (key, part->bones);
+	lrg_asset_key_add_number (key, part->texture_size);
+	lrg_asset_key_add_number (key, part->mirror);
+	for (i = 0; i < 3; i++)
+	{
+		lrg_asset_key_add_number (key, part->at[i]);
+		lrg_asset_key_add_number (key, part->turn[i]);
+		lrg_asset_key_add_number (key, part->scale[i]);
+		lrg_asset_key_add_number (key, part->color[i]);
+		lrg_asset_key_add_number (key, part->levels[i]);
+	}
+	lrg_asset_key_add_number (key, lrg_mesh_recipe_get_quality ());
+	lrg_asset_key_add_number (key, level);
+	return (LrgAssetKey *) g_steal_pointer (&key);
+}
+
+static guint
+first_level (const Part *part)
+{
+	guint i;
+
+	for (i = 0; i < LRG_PERSON_LEVELS - 1 && part->levels[i] <= 0.0f; i++)
+		;
+	return i;
+}
+
+static void
+drop_made (Part *part)
+{
+	guint i;
+
+	for (i = 0; i < LRG_PERSON_LEVELS; i++)
+		g_clear_pointer (&part->shape[i], lrg_mesh_data_free);
+	for (i = 0; i < G_N_ELEMENTS (part->images); i++)
+		g_clear_object (&part->images[i]);
+}
+
+/* A part as an earlier start made it: a mesh for each level, the pictures
+ * with the first. */
+static gboolean
+load_part (LrgPerson *self,
+           Part      *part)
+{
+	guint level, i;
+
+	for (level = 0; level < LRG_PERSON_LEVELS; level++)
+	{
+		g_autoptr(LrgAssetKey) key = NULL;
+		g_autoptr(GBytes)      bytes = NULL;
+		g_autoptr(GHashTable)  lists = NULL;
+
+		if (part->levels[level] <= 0.0f)
+			continue;
+		key = part_key (self, part, level);
+		bytes = key != NULL ? lrg_asset_cache_load (lrg_asset_cache_get_default (), key) : NULL;
+		if (bytes != NULL)
+			part->shape[level] = _lrg_mesh_data_decode (bytes, NULL, &lists, NULL);
+		if (part->shape[level] == NULL)
+		{
+			drop_made (part);
+			return FALSE;
+		}
+		for (i = 0; level == first_level (part) && i < 3; i++)
+		{
+			const GArray *size = (const GArray *) g_hash_table_lookup (lists, image_lists[i][0]);
+			const GArray *pixels = (const GArray *) g_hash_table_lookup (lists, image_lists[i][1]);
+			guint32       n[2];
+
+			if (size == NULL || size->len != 2 || pixels == NULL)
+				continue;
+			memcpy (n, size->data, sizeof n);
+			if (n[0] == 0 || n[1] == 0 || n[0] > 8192 || n[1] > 8192 || pixels->len != n[0] * n[1])
+			{
+				drop_made (part);
+				return FALSE;
+			}
+			part->images[i] = grl_image_new_from_pixels ((gint) n[0], (gint) n[1], GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+			                                             (const guint8 *) pixels->data);
+		}
+	}
+	return TRUE;
+}
+
+static void
+store_part (LrgPerson  *self,
+            const Part *part)
+{
+	LrgAssetCache *cache = lrg_asset_cache_get_default ();
+	guint          level, i;
+
+	if (!lrg_asset_cache_get_enabled (cache))
+		return;
+	for (i = 0; i < 3; i++)
+		if (part->images[i] != NULL &&
+		    ((const Image *) grl_image_get_handle (part->images[i]))->format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+			return;
+	for (level = 0; level < LRG_PERSON_LEVELS; level++)
+	{
+		g_autoptr(LrgAssetKey) key = part->shape[level] != NULL ? part_key (self, part, level) : NULL;
+		g_autoptr(GBytes)      made = NULL;
+		LrgMeshNumbers         lists[6];
+		guint32                size[3][2];
+		guint                  n = 0;
+
+		if (key == NULL)
+			continue;
+		for (i = 0; level == first_level (part) && i < 3; i++)
+		{
+			const Image *image = part->images[i] != NULL ? (const Image *) grl_image_get_handle (part->images[i]) : NULL;
+
+			if (image == NULL)
+				continue;
+			size[i][0] = (guint32) image->width;
+			size[i][1] = (guint32) image->height;
+			lists[n].name = image_lists[i][0];
+			lists[n].numbers = size[i];
+			lists[n++].n = 2;
+			lists[n].name = image_lists[i][1];
+			lists[n].numbers = (const guint32 *) image->data;
+			lists[n++].n = (gsize) size[i][0] * size[i][1];
+		}
+		made = _lrg_mesh_data_encode_plain (part->shape[level], lists, n);
+		(void) lrg_asset_cache_store (cache, key, made);
+	}
+}
+
 static gboolean
 build_mesh_part (LrgPerson  *self,
                  Part       *part,
@@ -643,14 +800,11 @@ build_groom_part (LrgPerson  *self,
                   GError    **error)
 {
 	Part                   *part = (Part *) g_ptr_array_index (self->parts, index);
-	g_autoptr(LrgGroom)     groom = lrg_groom_new_from_file (part->groom, error);
 	g_autoptr(LrgGroomCoat) coat = NULL;
 	Part                   *skin = NULL;
 	guint                   i, k, l, n;
 
 	*out_n = 1;
-	if (groom == NULL)
-		return FALSE;
 	for (i = 0; i < index; i++)
 	{
 		Part *other = (Part *) g_ptr_array_index (self->parts, i);
@@ -665,7 +819,7 @@ build_groom_part (LrgPerson  *self,
 		             part->name, part->on);
 		return FALSE;
 	}
-	coat = lrg_groom_grow (groom, skin->shape[0], error);
+	coat = _lrg_groom_grow_file (part->groom, skin->shape[0], error);
 	if (coat == NULL)
 		return FALSE;
 	if (part->tint_skin && !tint_skin (skin, coat, error))
@@ -719,7 +873,10 @@ make_part (gpointer data,
 	const gint64       start = g_get_monotonic_time ();
 	g_autoptr(GError)  error = NULL;
 
-	if (!build_mesh_part (shop->self, part, &error))
+	part->stored = load_part (shop->self, part);
+	if (!part->stored && build_mesh_part (shop->self, part, &error))
+		store_part (shop->self, part);
+	if (error != NULL)
 	{
 		g_prefix_error (&error, "%s: ", part->name);
 		g_mutex_lock (&shop->lock);
@@ -768,6 +925,44 @@ build (LrgPerson  *self,
 		}
 	}
 	return TRUE;
+}
+
+guint
+_lrg_person_get_n_jobs (LrgPerson *self)
+{
+	guint i, n = 0;
+
+	for (i = 0; i < self->parts->len; i++)
+		n += ((const Part *) g_ptr_array_index (self->parts, i))->mesh != NULL;
+	return n;
+}
+
+void
+_lrg_person_prepare (const gchar *path,
+                     guint        job)
+{
+	g_autoptr(LrgPerson) self = lrg_person_new_from_file (path, NULL);
+	g_autofree gchar    *name = NULL;
+	guint                i, n = 0;
+
+	for (i = 0; self != NULL && i < self->parts->len; i++)
+	{
+		const Part *part = (const Part *) g_ptr_array_index (self->parts, i);
+
+		if (part->mesh != NULL && n++ == job)
+			name = g_strdup (part->name);
+	}
+	if (name == NULL)
+		return;
+	/* that part alone, with the hair on it */
+	for (i = self->parts->len; i-- > 0;)
+	{
+		const Part *part = (const Part *) g_ptr_array_index (self->parts, i);
+
+		if (g_strcmp0 (part->mesh != NULL ? part->name : part->on, name) != 0)
+			g_ptr_array_remove_index (self->parts, i);
+	}
+	(void) lrg_person_build (self, NULL);
 }
 
 static gpointer

@@ -902,6 +902,51 @@ test_no_wait (void)
 	remove_doll (dir);
 }
 
+/* What was made once is read back, and is the same. */
+static void
+test_cache (void)
+{
+	LrgAssetCache        *cache = lrg_asset_cache_get_default ();
+	gchar                *dir = write_doll ();
+	g_autofree gchar     *path = g_build_filename (dir, "doll.person.yaml", NULL);
+	g_autofree gchar     *kept = g_build_filename (lrg_asset_cache_get_directory (cache), "person", NULL);
+	g_autoptr(LrgPerson)  first = NULL, second = NULL, off = NULL;
+	guint                 i, l;
+
+	if (!lrg_asset_cache_get_enabled (cache))
+	{
+		g_test_skip ("the asset cache is off");
+		remove_doll (dir);
+		return;
+	}
+	first = lrg_person_new_from_file (path, NULL);
+	g_assert_true (lrg_person_build (first, NULL));
+	g_assert_true (g_file_test (kept, G_FILE_TEST_IS_DIR));
+	second = lrg_person_new_from_file (path, NULL);
+	g_assert_true (lrg_person_build (second, NULL));
+	lrg_asset_cache_set_enabled (cache, FALSE);
+	off = lrg_person_new_from_file (path, NULL);
+	g_assert_true (lrg_person_build (off, NULL));
+	lrg_asset_cache_set_enabled (cache, TRUE);
+	g_assert_cmpuint (lrg_person_get_n_parts (second), ==, lrg_person_get_n_parts (first));
+	for (i = 0; i < lrg_person_get_n_parts (first); i++)
+		for (l = 0; l < LRG_PERSON_LEVELS; l++)
+		{
+			const LrgMeshData *a = lrg_person_get_part_mesh (first, i, l), *b = lrg_person_get_part_mesh (second, i, l);
+			const LrgMeshData *c = lrg_person_get_part_mesh (off, i, l);
+
+			g_assert_true ((a == NULL) == (b == NULL) && (a == NULL) == (c == NULL));
+			if (a != NULL)
+			{
+				g_autoptr(GBytes) x = lrg_mesh_data_to_bytes (a), y = lrg_mesh_data_to_bytes (b), z = lrg_mesh_data_to_bytes (c);
+
+				g_assert_true (g_bytes_equal (x, y));
+				g_assert_true (g_bytes_equal (x, z));
+			}
+		}
+	remove_doll (dir);
+}
+
 /* ==========================================================================
  * Drawing
  * ========================================================================== */
@@ -1040,6 +1085,77 @@ test_hair_material (void)
 	g_assert_cmpfloat_with_epsilon (lrg_material_get_hair (again), 0.5f, 1e-6f);
 }
 
+/* A mirror shows the body in its pose and where it is: on a bench behind the
+ * camera, and not at rest where its entity stands. */
+static void
+test_mirror (void)
+{
+	Stage                         s;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(LrgRenderQuality)   quality = NULL;
+	g_autoptr(LrgCamera3D)        camera = NULL;
+	g_autoptr(GrlRenderTexture)   target = NULL;
+	g_autoptr(LrgMaterial)        chrome = NULL;
+	g_autoptr(LrgMeshRendererComponent) mesh = NULL;
+	g_autofree guchar            *with = NULL, *without = NULL;
+	LrgEntity3D                  *wall;
+	const gfloat                  size[3] = { 0.2f, 12.0f, 24.0f };
+	guint                         i, x, y, there = 0, elsewhere = 0;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("no graphics context");
+		return;
+	}
+	renderer = lrg_world3d_renderer_new ();
+	quality = lrg_render_quality_new_from_data ("{level: ultra, ray_resolution: 1, bloom: 0, auto_exposure: false}", -1, NULL);
+	lrg_world3d_renderer_set_quality (renderer, quality);
+	target = grl_render_texture_new (SIZE, SIZE);
+	camera = lrg_camera3d_new ();
+	stage_begin (&s);
+	chrome = lrg_material_new ();
+	lrg_material_set_metallic (chrome, 1.0f);
+	lrg_material_set_roughness (chrome, 0.02f);
+	mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	lrg_mesh_renderer_component_set_material (mesh, G_OBJECT (chrome));
+	wall = add_entity (s.world, "Wall", -3.0f, 1.0f, 0.0f);
+	lrg_entity3d_set_scale (wall, size);
+	lrg_entity3d_add_component (wall, LRG_COMPONENT (mesh));
+	(void) add_entity (s.world, "Bench", 1.5f, 0.5f, -4.0f);
+	g_object_set (s.person, "seat", "Bench", "seat-time", 0.1, NULL);
+	run (&s, 0.5f, 0.0f);
+	/* it looks at the wall, with the bench behind it on the right */
+	lrg_camera3d_set_position_xyz (camera, 0.2f, 1.0f, -2.0f);
+	lrg_camera3d_set_target_xyz (camera, -3.0f, 1.0f, -2.0f);
+	lrg_camera3d_set_fovy (camera, 80.0f);
+	for (i = 0; i < 6; i++)
+	{
+		g_clear_pointer (&with, g_free);
+		with = picture (renderer, s.world, camera, target);
+		g_usleep (30000);
+	}
+	lrg_entity3d_set_visible (s.entity, FALSE);
+	for (i = 0; i < 6; i++)
+	{
+		g_clear_pointer (&without, g_free);
+		without = picture (renderer, s.world, camera, target);
+	}
+	for (y = 0; y < SIZE; y++)
+		for (x = 0; x < SIZE; x++)
+		{
+			const guint at = (y * SIZE + x) * 4;
+			const gint  d = abs (with[at] - without[at]) + abs (with[at + 1] - without[at + 1]) + abs (with[at + 2] - without[at + 2]);
+
+			if (d > 30)
+				*(x > SIZE / 2 ? &there : &elsewhere) += 1;
+		}
+	g_test_message ("%u pixels where the bench is, %u on the other side", there, elsewhere);
+	g_assert_cmpuint (there, >, 100);
+	g_assert_cmpuint (elsewhere, <, 40);
+	lrg_world3d_renderer_release (renderer);
+	stage_end (&s);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1067,7 +1183,9 @@ main (int   argc,
 	g_test_add_func ("/person/ride", test_ride);
 	g_test_add_func ("/person/no-wait", test_no_wait);
 	g_test_add_func ("/person/hair-material", test_hair_material);
+	g_test_add_func ("/person/cache", test_cache);
 	g_test_add_func ("/person/drawing", test_drawing);
+	g_test_add_func ("/person/mirror", test_mirror);
 
 	result = g_test_run ();
 	if (gpu_ready)
