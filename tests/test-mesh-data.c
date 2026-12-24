@@ -19,6 +19,7 @@
  * the picture.
  */
 
+#include <gio/gio.h>
 #include <glib.h>
 #include <libregnum.h>
 #include <raylib.h>
@@ -138,6 +139,172 @@ assert_valid (const LrgMeshData *mesh)
 
 	lrg_mesh_data_validate (mesh, &error);
 	g_assert_no_error (error);
+}
+
+/* ==========================================================================
+ * Packed meshes, by hand
+ * ========================================================================== */
+
+static void
+put_number (GByteArray *out,
+            guint32     value)
+{
+	value = GUINT32_TO_LE (value);
+	g_byte_array_append (out, (const guint8 *) &value, 4);
+}
+
+static void
+put_name (GByteArray  *out,
+          const gchar *name)
+{
+	put_number (out, (guint32) strlen (name));
+	g_byte_array_append (out, (const guint8 *) name, (guint) strlen (name));
+}
+
+/* An array of @n zeros of 4 bytes, packed as tightly as zlib can. */
+static void
+put_zeros (GByteArray  *out,
+           guint        kind,
+           const gchar *name,
+           guint        n_components,
+           guint        n)
+{
+	g_autoptr(GConverter)    zlib = G_CONVERTER (g_zlib_compressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB, 9));
+	g_autoptr(GOutputStream) memory = g_memory_output_stream_new_resizable ();
+	g_autoptr(GOutputStream) stream = g_converter_output_stream_new (memory, zlib);
+	g_autofree guint8       *zeros = g_new0 (guint8, (gsize) n * 4);
+	GMemoryOutputStream     *packed = G_MEMORY_OUTPUT_STREAM (memory);
+
+	g_assert_true (g_output_stream_write_all (stream, zeros, (gsize) n * 4, NULL, NULL, NULL));
+	g_assert_true (g_output_stream_close (stream, NULL, NULL));
+	put_number (out, kind);
+	put_name (out, name);
+	put_number (out, n_components);
+	put_number (out, 4);
+	put_number (out, 0);
+	put_number (out, n);
+	put_number (out, (guint32) g_memory_output_stream_get_data_size (packed));
+	g_byte_array_append (out, (const guint8 *) g_memory_output_stream_get_data (packed),
+	                     (guint) g_memory_output_stream_get_data_size (packed));
+}
+
+/* A small file cannot unpack to any amount: 3 vertices, one triangle, and
+ * lists of numbers nobody asked for. */
+static void
+test_bytes_budget (void)
+{
+	guint pass;
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		GByteArray             *out = g_byte_array_new ();
+		g_autoptr(GBytes)       bytes = NULL;
+		g_autoptr(LrgMeshData)  mesh = NULL;
+		g_autoptr(GError)       error = NULL;
+
+		g_byte_array_append (out, (const guint8 *) "LRGMESH1", 8);
+		put_number (out, 0);
+		put_number (out, 3);
+		put_number (out, 1);
+		put_number (out, 0);
+		put_number (out, 0);
+		put_number (out, 0);      /* submeshes */
+		put_number (out, 0);      /* slots */
+		put_number (out, 3);
+		put_zeros (out, 0, "0", 3, 9);
+		put_zeros (out, 2, "", 3, 3);
+		put_zeros (out, 3, "extra", 1, pass == 0 ? 100 : 4 * 1024 * 1024);
+		bytes = g_byte_array_free_to_bytes (out);
+		g_assert_cmpuint (g_bytes_get_size (bytes), <, 20000);
+		mesh = lrg_mesh_data_new_from_bytes (bytes, &error);
+		if (pass == 0)
+		{
+			g_assert_no_error (error);
+			g_assert_cmpuint (lrg_mesh_data_get_n_triangles (mesh), ==, 1);
+			continue;
+		}
+		g_assert_null (mesh);
+		g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+		g_assert_nonnull (strstr (error->message, "unpack"));
+	}
+}
+
+/* What the writer makes can be read, however well it could be packed. */
+static void
+test_bytes_constant_layers (void)
+{
+	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
+	g_autoptr(LrgMeshData) back = NULL;
+	g_autoptr(GBytes)      bytes = NULL;
+	g_autoptr(GError)      error = NULL;
+	guint                  i;
+
+	for (i = 0; i < 20000; i++)
+		lrg_mesh_data_add_vertex (mesh, (gfloat) i, 0.0f, 0.0f);
+	lrg_mesh_data_add_triangle (mesh, 0, 1, 2);
+	for (i = 0; i < 80; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("layer %u", i);
+
+		g_assert_true (lrg_mesh_data_add_layer (mesh, name, 4, 1.0f));
+	}
+	bytes = lrg_mesh_data_to_bytes (mesh);
+	back = lrg_mesh_data_new_from_bytes (bytes, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_mesh_data_get_n_layers (back), ==, 80);
+	g_assert_cmpfloat (lrg_mesh_data_get_layer (back, "layer 79", NULL, NULL)[79999], ==, 1.0f);
+}
+
+/* Slots without a name survive packing: a submesh in one that does not exist
+ * is read past the end by whoever looks its material up. */
+static void
+test_bytes_unnamed_slots (void)
+{
+	g_autoptr(LrgMeshData) mesh = new_square ();
+	g_autoptr(LrgMeshData) back = NULL;
+	g_autoptr(LrgMeshData) sum = lrg_mesh_data_new ();
+	g_autoptr(GBytes)      bytes = NULL;
+	g_autoptr(GError)      error = NULL;
+	guint                  slot = 0;
+
+	lrg_mesh_data_begin_submesh (mesh, "far", 500);
+	lrg_mesh_data_add_triangle (mesh, 0, 1, 2);
+	lrg_mesh_data_set_material_slot_name (mesh, 3, "three");
+	bytes = lrg_mesh_data_to_bytes (mesh);
+	back = lrg_mesh_data_new_from_bytes (bytes, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_mesh_data_get_n_material_slots (back), ==, 501);
+	g_assert_cmpstr (lrg_mesh_data_get_material_slot_name (back, 3), ==, "three");
+	lrg_mesh_data_append (sum, back, NULL);
+	g_assert_true (lrg_mesh_data_get_submesh (sum, 1, NULL, &slot, NULL, NULL));
+	g_assert_cmpuint (slot, ==, 500);
+}
+
+/* Appending the same unnamed slots again finds the same places, and two of
+ * them never fall together. */
+static void
+test_append_unnamed_slots (void)
+{
+	g_autoptr(LrgMeshData) sum = new_square ();
+	g_autoptr(LrgMeshData) part = new_square ();
+	guint                  slots[2] = { 0, 0 };
+	guint                  i;
+
+	lrg_mesh_data_set_material_slot_name (sum, 0, "wood");
+	lrg_mesh_data_begin_submesh (part, "second", 1);
+	lrg_mesh_data_add_triangle (part, 0, 1, 2);
+	for (i = 0; i < 5; i++)
+		lrg_mesh_data_append (sum, part, NULL);
+	g_assert_cmpuint (lrg_mesh_data_get_n_material_slots (sum), ==, 3);
+	g_assert_cmpuint (lrg_mesh_data_get_n_submeshes (sum), ==, 11);
+	for (i = 0; i < 5; i++)
+	{
+		lrg_mesh_data_get_submesh (sum, 1 + i * 2, NULL, &slots[0], NULL, NULL);
+		lrg_mesh_data_get_submesh (sum, 2 + i * 2, NULL, &slots[1], NULL, NULL);
+		g_assert_cmpuint (slots[0], ==, 2);
+		g_assert_cmpuint (slots[1], ==, 1);
+	}
+	g_assert_cmpstr (lrg_mesh_data_get_material_slot_name (sum, 0), ==, "wood");
 }
 
 /* ==========================================================================
@@ -1684,6 +1851,10 @@ main (int   argc,
 	g_test_add_func ("/mesh-data/layers", test_layers);
 	g_test_add_func ("/mesh-data/copy", test_copy);
 	g_test_add_func ("/mesh-data/append", test_append);
+	g_test_add_func ("/mesh-data/append-unnamed-slots", test_append_unnamed_slots);
+	g_test_add_func ("/mesh-data/bytes/unnamed-slots", test_bytes_unnamed_slots);
+	g_test_add_func ("/mesh-data/bytes/budget", test_bytes_budget);
+	g_test_add_func ("/mesh-data/bytes/constant-layers", test_bytes_constant_layers);
 	g_test_add_func ("/mesh-data/measure", test_measure);
 	g_test_add_func ("/mesh-data/normals", test_normals);
 	g_test_add_func ("/mesh-data/normals-two-sided", test_normals_two_sided);

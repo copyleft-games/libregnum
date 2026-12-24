@@ -61,6 +61,7 @@ struct _LrgMeshPainter
 
 	/* the running stroke */
 	gboolean          painting;
+	gboolean          recorded;      /* the stroke has its undo step */
 	LrgImageLayer    *stroke_layer;  /* the one it began on */
 	gfloat            stroke_opacity;
 	guint8           *base;          /* the layer before the stroke */
@@ -652,14 +653,20 @@ lrg_mesh_painter_get_erase (LrgMeshPainter *self)
  * Applying paint
  * ========================================================================== */
 
-/* The active layer's pixels, NULL when it cannot be painted. */
+/* The active layer's pixels, NULL when it cannot be painted: locked, or not
+ * exactly over the document, as texels are places in the document. */
 static guint8 *
 layer_pixels (LrgMeshPainter *self)
 {
 	LrgImageLayer *layer = lrg_image_document_get_active_layer (self->document);
 	GrlImage      *image;
+	gint           x = 0;
+	gint           y = 0;
 
 	if (layer == NULL || lrg_image_layer_get_locked (layer))
+		return NULL;
+	lrg_image_layer_get_offset (layer, &x, &y);
+	if (x != 0 || y != 0)
 		return NULL;
 	image = lrg_image_layer_get_image (layer);
 	if (grl_image_get_width (image) != self->width || grl_image_get_height (image) != self->height)
@@ -751,6 +758,12 @@ show_paint (LrgMeshPainter *self)
 	{
 		memset (self->update, 0, sizeof self->update);
 		return;
+	}
+	if (!self->recorded)
+	{
+		/* now, not when the stroke began: one that misses is no step */
+		lrg_image_document_push_undo (self->document);
+		self->recorded = TRUE;
 	}
 	for (y = r[1]; y < r[3]; y++)
 	{
@@ -862,7 +875,6 @@ lrg_mesh_painter_begin_stroke (LrgMeshPainter *self)
 	pixels = layer_pixels (self);
 	if (pixels == NULL)
 		return FALSE;
-	lrg_image_document_push_undo (self->document);
 	self->stroke_layer = g_object_ref (lrg_image_document_get_active_layer (self->document));
 	n = (gsize) self->width * self->height;
 	self->base = g_memdup2 (pixels, n * 4);
@@ -870,6 +882,7 @@ lrg_mesh_painter_begin_stroke (LrgMeshPainter *self)
 	self->paint = g_new0 (guint8, n * 3);
 	self->stroke_opacity = self->color[3];
 	self->painting = TRUE;
+	self->recorded = FALSE;
 	self->has_last = FALSE;
 	return TRUE;
 }

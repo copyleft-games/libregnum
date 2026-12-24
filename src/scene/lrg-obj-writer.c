@@ -9,10 +9,12 @@
 
 #include "config.h"
 
+#include <gio/gio.h>
 #include <math.h>
 #include <string.h>
 
 #include "lrg-obj-writer.h"
+#include "lrg-export-files-private.h"
 
 /* Appends " x y z ..." with enough digits to read the same floats back. */
 static void
@@ -58,9 +60,90 @@ plain_name (const gchar *name,
 	return out;
 }
 
-/* Copies a texture next to the MTL and names it there. */
+/* A line of the OBJ that starts a note about a file written with it: the
+ * checksum and the name follow. */
+#define NOTE "# wrote sha256 "
+
+static void
+append_note (GString     *notes,
+             const gchar *checksum,
+             const gchar *name)
+{
+	if (checksum != NULL)
+		g_string_append_printf (notes, NOTE "%s %s\n", checksum, name);
+}
+
+/* Reads the notes at the start of an OBJ that is there already: the files
+ * that may be written again. */
+static void
+read_own_files (LrgExportFiles *files,
+                const gchar    *path)
+{
+	g_autoptr(GFile)            file = g_file_new_for_path (path);
+	g_autoptr(GFileInputStream) stream = NULL;
+	g_autoptr(GDataInputStream) lines = NULL;
+
+	if (!g_file_test (path, G_FILE_TEST_IS_REGULAR))
+		return;
+	stream = g_file_read (file, NULL, NULL);
+	if (stream == NULL)
+		return;
+	lines = g_data_input_stream_new (G_INPUT_STREAM (stream));
+	for (;;)
+	{
+		g_autofree gchar *line = g_data_input_stream_read_line (lines, NULL, NULL, NULL);
+		gchar            *checksum;
+		gchar            *name;
+
+		if (line == NULL || line[0] != '#')
+			break;
+		if (!g_str_has_prefix (line, NOTE))
+			continue;
+		checksum = line + strlen (NOTE);
+		name = strchr (checksum, ' ');
+		if (name == NULL)
+			continue;
+		*name++ = '\0';
+		_lrg_export_files_add_own (files, name, checksum);
+	}
+}
+
+/* Whether a statement can name a file without quotes, which MTL lacks. */
+static gboolean
+is_one_word (const gchar *name)
+{
+	for (; *name != '\0'; name++)
+		if (g_ascii_isspace (*name) || g_ascii_iscntrl (*name) || *name == '#')
+			return FALSE;
+	return TRUE;
+}
+
+/* The textures of a material that the export reads must survive it. */
+static void
+keep_sources (LrgExportFiles *files,
+              LrgMaterial    *material)
+{
+	static const LrgMaterialSlot slots[3] = {
+		LRG_MATERIAL_SLOT_ALBEDO, LRG_MATERIAL_SLOT_NORMAL, LRG_MATERIAL_SLOT_EMISSION
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (slots); i++)
+	{
+		const gchar      *ref = lrg_material_get_texture_ref (material, slots[i]);
+		g_autofree gchar *source = ref != NULL && *ref != '\0' ? lrg_material_resolve_reference (material, ref) : NULL;
+
+		if (source != NULL)
+			g_free (_lrg_export_files_add_source (files, source));
+	}
+}
+
+/* Names a texture in the MTL: where it is, when that is next to it, else a
+ * copy. */
 static gboolean
 append_map (GString          *out,
+            GString          *notes,
+            LrgExportFiles   *files,
             const gchar      *key,
             LrgMaterial      *material,
             LrgMaterialSlot   slot,
@@ -74,6 +157,7 @@ append_map (GString          *out,
 	g_autofree gchar *source = NULL;
 	g_autofree gchar *target = NULL;
 	g_autofree gchar *base = NULL;
+	g_autofree gchar *checksum = NULL;
 	g_autofree gchar *data = NULL;
 	gsize             size = 0;
 
@@ -86,24 +170,33 @@ append_map (GString          *out,
 		             "The texture '%s' was not found", ref);
 		return FALSE;
 	}
-	base = g_path_get_basename (source);
-	dot = strrchr (base, '.');
-	target = g_strdup_printf ("%s_%u_%s%s", stem, index, map_name, dot != NULL ? dot : "");
-	if (!g_file_get_contents (source, &data, &size, error) ||
-	    !g_file_set_contents (target, data, (gssize) size, error))
+	if (!g_file_get_contents (source, &data, &size, error))
 		return FALSE;
-	g_free (base);
-	base = g_path_get_basename (target);
-	g_string_append_printf (out, "%s %s\n", key, base);
+	target = _lrg_export_files_add_source (files, source);
+	if (target == NULL || !is_one_word (target))
+	{
+		g_autofree gchar *numbered = g_strdup_printf ("%s_%u_%s", stem, index, map_name);
+
+		base = g_path_get_basename (source);
+		dot = strrchr (base, '.');
+		g_free (target);
+		target = _lrg_export_files_place (files, numbered, dot != NULL ? dot : "", data, size, &checksum, error);
+		if (target == NULL)
+			return FALSE;
+		append_note (notes, checksum, target);
+	}
+	g_string_append_printf (out, "%s %s\n", key, target);
 	return TRUE;
 }
 
 static gboolean
-append_material (GString      *out,
-                 LrgMaterial  *material,
-                 const gchar  *stem,
-                 guint         index,
-                 GError      **error)
+append_material (GString         *out,
+                 GString         *notes,
+                 LrgExportFiles  *files,
+                 LrgMaterial     *material,
+                 const gchar     *stem,
+                 guint            index,
+                 GError         **error)
 {
 	gfloat color[4];
 	gfloat emission[3];
@@ -135,9 +228,12 @@ append_material (GString      *out,
 	g_string_append (out, lrg_material_get_shading_model (material) == LRG_SHADING_MODEL_UNLIT
 	                      ? "illum 0\n" : "illum 2\n");
 
-	return append_map (out, "map_Kd", material, LRG_MATERIAL_SLOT_ALBEDO, "albedo", stem, index, error) &&
-	       append_map (out, "norm", material, LRG_MATERIAL_SLOT_NORMAL, "normal", stem, index, error) &&
-	       append_map (out, "map_Ke", material, LRG_MATERIAL_SLOT_EMISSION, "emission", stem, index, error);
+	return append_map (out, notes, files, "map_Kd", material, LRG_MATERIAL_SLOT_ALBEDO, "albedo", stem, index,
+	                   error) &&
+	       append_map (out, notes, files, "norm", material, LRG_MATERIAL_SLOT_NORMAL, "normal", stem, index,
+	                   error) &&
+	       append_map (out, notes, files, "map_Ke", material, LRG_MATERIAL_SLOT_EMISSION, "emission", stem, index,
+	                   error);
 }
 
 gboolean
@@ -149,9 +245,11 @@ lrg_mesh_data_save_obj (const LrgMeshData  *self,
 {
 	g_autoptr(GString)   obj = NULL;
 	g_autoptr(GString)   mtl = NULL;
+	g_autoptr(GString)   notes = NULL;
+	g_autoptr(LrgExportFiles) files = NULL;
 	g_autofree gchar    *stem = NULL;
-	g_autofree gchar    *mtl_path = NULL;
 	g_autofree gchar    *mtl_name = NULL;
+	g_autofree gchar    *mtl_checksum = NULL;
 	g_auto(GStrv)        names = NULL;
 	g_autoptr(GHashTable) taken = NULL;
 	const gfloat        *positions;
@@ -178,17 +276,21 @@ lrg_mesh_data_save_obj (const LrgMeshData  *self,
 	if (!lrg_mesh_data_validate (self, error))
 		return FALSE;
 
-	stem = g_strdup (path);
+	stem = g_path_get_basename (path);
 	if (strlen (stem) > 4 && g_ascii_strcasecmp (stem + strlen (stem) - 4, ".obj") == 0)
 		stem[strlen (stem) - 4] = '\0';
-	mtl_path = g_strdup_printf ("%s.mtl", stem);
-	mtl_name = g_path_get_basename (mtl_path);
+	files = _lrg_export_files_new (path);
+	read_own_files (files, path);
+	for (i = 0; i < n_materials; i++)
+		if (materials[i] != NULL)
+			keep_sources (files, materials[i]);
 
 	/* the materials, with names nobody else has */
 	n_slots = lrg_mesh_data_get_n_material_slots (self);
 	names = g_new0 (gchar *, (gsize) n_slots + 1);
 	taken = g_hash_table_new (g_str_hash, g_str_equal);
 	mtl = g_string_new ("# libregnum " LRG_VERSION_STRING "\n");
+	notes = g_string_new (NULL);
 	for (i = 0; i < n_slots; i++)
 	{
 		g_autoptr(LrgMaterial)  plain = NULL;
@@ -209,11 +311,16 @@ lrg_mesh_data_save_obj (const LrgMeshData  *self,
 		}
 		g_hash_table_add (taken, names[i]);
 		g_string_append_printf (mtl, "\nnewmtl %s\n", names[i]);
-		if (!append_material (mtl, material, stem, i, error))
+		if (!append_material (mtl, notes, files, material, stem, i, error))
 			return FALSE;
 	}
 
+	mtl_name = _lrg_export_files_place (files, stem, ".mtl", mtl->str, mtl->len, &mtl_checksum, error);
+	if (mtl_name == NULL)
+		return FALSE;
+	append_note (notes, mtl_checksum, mtl_name);
 	obj = g_string_new ("# libregnum " LRG_VERSION_STRING "\n");
+	g_string_append_len (obj, notes->str, (gssize) notes->len);
 	g_string_append_printf (obj, "mtllib %s\n", mtl_name);
 	n_vertices = lrg_mesh_data_get_n_vertices (self);
 	positions = lrg_mesh_data_get_positions (self, NULL);
@@ -287,8 +394,7 @@ lrg_mesh_data_save_obj (const LrgMeshData  *self,
 			g_string_append_c (obj, '\n');
 		}
 	}
-	return g_file_set_contents (mtl_path, mtl->str, (gssize) mtl->len, error) &&
-	       g_file_set_contents (path, obj->str, (gssize) obj->len, error);
+	return g_file_set_contents (path, obj->str, (gssize) obj->len, error);
 }
 
 /* ==========================================================================
@@ -359,9 +465,13 @@ read_index (const gchar **text,
             gint         *out)
 {
 	gchar  *end = NULL;
-	gint64  value = g_ascii_strtoll (*text, &end, 10);
+	gint64  value;
 
 	*out = 0;
+	/* strtoll would skip white space and take the next corner's number */
+	if (**text != '-' && **text != '+' && !g_ascii_isdigit (**text))
+		return TRUE;
+	value = g_ascii_strtoll (*text, &end, 10);
 	if (end == *text)
 		return TRUE;
 	*text = end;
@@ -468,6 +578,15 @@ read_line (ObjReader *r,
 	if (*rest != '\0')
 		*rest++ = '\0';
 	rest = g_strchug (rest);
+	/* a comment may follow a statement; in a name '#' is a letter */
+	if (strcmp (line, "f") == 0 || strcmp (line, "s") == 0)
+	{
+		gchar *comment = strchr (rest, '#');
+
+		if (comment != NULL)
+			*comment = '\0';
+		g_strchomp (rest);
+	}
 	if (strcmp (line, "v") == 0)
 	{
 		gfloat p[7] = { 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f };

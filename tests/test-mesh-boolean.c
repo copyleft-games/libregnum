@@ -366,6 +366,33 @@ test_large (void)
  * Even triangles
  * ========================================================================== */
 
+/* A face with many holes: each is joined to the outline by the nearest cut
+ * that nothing blocks. */
+static void
+test_many_holes (void)
+{
+	const guint            n = 9;
+	g_autoptr(LrgMeshData) plate = new_box (0, 0, 0, 1, 1, 0.1f);
+	g_autoptr(LrgMeshData) pegs = lrg_mesh_data_new ();
+	g_autoptr(LrgMeshData) out = NULL;
+	guint                  i;
+
+	for (i = 0; i < n * n; i++)
+	{
+		/* not in straight rows */
+		gfloat                 x = 0.05f + 0.1f * (i % n) + 0.003f * (i / n);
+		gfloat                 y = 0.05f + 0.1f * (i / n) + 0.002f * (i % n);
+		g_autoptr(LrgMeshData) peg = new_box (x, y, -1.0f, x + 0.06f, y + 0.05f, 1.0f);
+
+		lrg_mesh_data_append (pegs, peg, NULL);
+	}
+	out = combine (plate, pegs, LRG_MESH_BOOLEAN_SUBTRACT);
+	assert_closed (out);
+	g_assert_cmpfloat_with_epsilon (lrg_mesh_data_get_volume (out), 0.1 - n * n * 0.06 * 0.05 * 0.1, 1e-5);
+	g_assert_cmpfloat_with_epsilon (lrg_mesh_data_get_surface_area (out),
+	                                2.4 + n * n * (0.22 * 0.1 - 2.0 * 0.06 * 0.05), 1e-4);
+}
+
 /* How far edges are from one length: standard deviation over mean, of the
  * whole mesh. */
 static gdouble
@@ -450,6 +477,30 @@ test_even (void)
 	}
 	g_assert_null (lrg_mesh_data_remesh_even (box, 1e-9f, 180.0f, 1, &error));
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+	g_clear_error (&error);
+	/* not a mesh of longer edges either */
+	g_assert_null (lrg_mesh_data_remesh_even (box, 1e-4f, 180.0f, 1, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+}
+
+/* More triangles than one call of the sculpting core makes. */
+static void
+test_even_fine (void)
+{
+	g_autoptr(LrgMeshData) box = new_box (0, 0, 0, 1, 1, 1);
+	g_autoptr(LrgMeshData) even = NULL;
+	g_autoptr(GError)      error = NULL;
+	gdouble                mean;
+
+	if (!g_test_perf ())
+	{
+		g_test_skip ("run with -m perf");
+		return;
+	}
+	even = lrg_mesh_data_remesh_even (box, 0.0015f, 180.0f, 1, &error);
+	g_assert_no_error (error);
+	unevenness (even, &mean);
+	g_assert_cmpfloat_with_epsilon (mean, 0.0015, 0.0004);
 }
 
 int
@@ -463,7 +514,9 @@ main (int   argc,
 	g_test_add_func ("/mesh-boolean/open", test_open);
 	g_test_add_func ("/mesh-boolean/random", test_random);
 	g_test_add_func ("/mesh-boolean/large", test_large);
+	g_test_add_func ("/mesh-boolean/many-holes", test_many_holes);
 	g_test_add_func ("/mesh-boolean/even", test_even);
+	g_test_add_func ("/mesh-boolean/even-fine", test_even_fine);
 
 	return g_test_run ();
 }

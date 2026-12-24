@@ -961,7 +961,9 @@ gboolean lrg_mesh_data_add_indices (LrgMeshData   *self,
  * The submeshes of @other follow @self's (one with the name and
  * material slot of @self's last submesh continues it).  A mesh without
  * submeshes extends the last submesh.  Material slots with the same name
- * are the same slot; new names are added.
+ * are the same slot; new names are added.  A slot without a name keeps its
+ * number, or goes to another slot without a name when its number has one in
+ * @self.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_append (LrgMeshData       *self,
@@ -1730,7 +1732,8 @@ GBytes * lrg_mesh_data_to_bytes (const LrgMeshData *self);
  * @error: (nullable): return location for a #GError
  *
  * Reads a packed mesh.  Bytes from others are safe to read: everything is
- * checked.
+ * checked, and arrays that unpack to far more than the number of vertices
+ * and triangles accounts for are refused.
  *
  * Returns: (transfer full) (nullable): the mesh, or %NULL
  *

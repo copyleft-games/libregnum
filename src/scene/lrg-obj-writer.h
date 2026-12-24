@@ -42,6 +42,10 @@ G_BEGIN_DECLS
  * given to a material without a file (lrg_material_set_texture()) are not
  * written.
  *
+ * Like lrg_gltf_writer_save() it replaces only @path and files an earlier
+ * save to @path made: textures that are next to it already are used where
+ * they are, and a name that is taken gets a number ("duck_1.mtl").
+ *
  * Returns: %TRUE on success; otherwise @error is an #LrgMeshDataError or a
  *   #GFileError
  */

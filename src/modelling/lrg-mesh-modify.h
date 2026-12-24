@@ -261,7 +261,9 @@ LrgMeshData * lrg_mesh_data_boolean (const LrgMeshData  *a,
  * submeshes, and all attributes and layers.  Vertices on borders, seams and
  * hard edges stay on them, so triangles there are less even.
  *
- * Returns: (transfer full) (nullable): a new mesh, or %NULL on error
+ * Returns: (transfer full) (nullable): a new mesh, or %NULL on error;
+ *   %LRG_MESH_DATA_ERROR_LIMIT when edges of @edge_length would need more
+ *   than ten million vertices
  *
  * Since: 0.34
  */

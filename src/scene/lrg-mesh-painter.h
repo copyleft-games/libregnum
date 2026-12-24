@@ -300,10 +300,11 @@ gboolean lrg_mesh_painter_get_erase (LrgMeshPainter *self);
  * lrg_mesh_painter_begin_stroke:
  * @self: an #LrgMeshPainter
  *
- * Starts a stroke on the active layer and records it for undo.  A stroke
+ * Starts a stroke on the active layer.  Its first paint records the layer
+ * for undo; one that never meets the mesh is no step.  A stroke
  * still running is ended first.
  *
- * Returns: %FALSE when the active layer is locked or has another size
+ * Returns: %FALSE when the active layer is locked, moved or has another size
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_painter_begin_stroke (LrgMeshPainter *self);

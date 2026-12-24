@@ -31,6 +31,14 @@
 
 /* zlib cannot shrink more than this, so a size that claims it is a lie */
 #define MAX_RATIO (1100)
+
+/* What all arrays together may unpack to: FAIR_RATIO times what they take in
+ * the file, and beyond that VERTEX_BUDGET bytes for each vertex and triangle
+ * the header declares.  Constant data shrinks much further than FAIR_RATIO,
+ * but a mesh has only so much of it. */
+#define FAIR_RATIO (64)
+#define VERTEX_BUDGET (1024)
+#define SMALL_BUDGET (1024 * 1024)
 #define MAX_ARRAYS (1024)
 #define MAX_SUBMESHES (65536)
 
@@ -168,8 +176,30 @@ relate (guint8       *data,
 	}
 }
 
+static guint64
+unpack_budget (guint64 n_vertices,
+               guint64 n_triangles)
+{
+	return SMALL_BUDGET + (n_vertices + n_triangles) * VERTEX_BUDGET;
+}
+
+/* Takes an array of @size bytes, packed into @packed, out of the budget. */
+static gboolean
+spend (guint64 *budget,
+       gsize    size,
+       gsize    packed)
+{
+	if (size <= (guint64) packed * FAIR_RATIO)
+		return TRUE;
+	if (size > *budget)
+		return FALSE;
+	*budget -= size;
+	return TRUE;
+}
+
 static void
 put_array (GByteArray    *out,
+           guint64       *budget,
            ArrayKind      kind,
            const gchar   *name,
            guint          n_components,
@@ -194,6 +224,14 @@ put_array (GByteArray    *out,
 		planes = shuffle (work, n, width, FALSE);
 		/* cannot fail: there is always room */
 		packed = convert (zlib, planes, n * width, 0, &length, NULL);
+		if (!spend (budget, n * width, length))
+		{
+			/* a reader would refuse it: store it as it is */
+			g_autoptr(GConverter) store = G_CONVERTER (g_zlib_compressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB, 0));
+
+			g_free (packed);
+			packed = convert (store, planes, n * width, 0, &length, NULL);
+		}
 	}
 	memcpy (&bits, &standard, sizeof bits);
 	put_u32 (out, kind);
@@ -252,6 +290,7 @@ encode (const LrgMeshData    *mesh,
         gboolean              plain)
 {
 	GByteArray *out = g_byte_array_new ();
+	guint64     budget = unpack_budget (mesh->n_vertices, mesh->n_indices / 3);
 	guint64     hash = base != NULL ? hash_mesh (base) : 0;
 	gboolean    same_vertices = base != NULL && base->n_vertices == mesh->n_vertices;
 	guint       n_arrays = n_numbers + mesh->layers->len + 1;
@@ -287,7 +326,7 @@ encode (const LrgMeshData    *mesh,
 		g_autofree gchar *name = g_strdup_printf ("%u", i);
 
 		if (mesh->attrs[i] != NULL && mesh->n_vertices > 0 && (normals || i != LRG_MESH_ATTRIBUTE_NORMAL))
-			put_array (out, KIND_ATTRIBUTE, name, n,
+			put_array (out, &budget, KIND_ATTRIBUTE, name, n,
 			           (guint) (_lrg_mesh_attribute_stride ((LrgMeshAttribute) i) / n), 0.0f, mesh->attrs[i],
 			           same_vertices ? base->attrs[i] : NULL, (gsize) mesh->n_vertices * n, plain);
 	}
@@ -296,14 +335,15 @@ encode (const LrgMeshData    *mesh,
 		const LrgMeshLayer *layer = (const LrgMeshLayer *) g_ptr_array_index (mesh->layers, i);
 		const LrgMeshLayer *other = same_vertices ? _lrg_mesh_data_find_layer (base, layer->name) : NULL;
 
-		put_array (out, KIND_LAYER, layer->name, layer->n_components, 4, layer->default_value, layer->data,
+		put_array (out, &budget, KIND_LAYER, layer->name, layer->n_components, 4, layer->default_value, layer->data,
 		           other != NULL && other->n_components == layer->n_components ? other->data : NULL,
 		           (gsize) mesh->n_vertices * layer->n_components, plain);
 	}
-	put_array (out, KIND_INDICES, NULL, 3, 4, 0.0f, mesh->indices,
+	put_array (out, &budget, KIND_INDICES, NULL, 3, 4, 0.0f, mesh->indices,
 	           base != NULL && base->n_indices == mesh->n_indices ? base->indices : NULL, mesh->n_indices, plain);
 	for (i = 0; i < n_numbers; i++)
-		put_array (out, KIND_NUMBERS, numbers[i].name, 1, 4, 0.0f, numbers[i].numbers, NULL, numbers[i].n, plain);
+		put_array (out, &budget, KIND_NUMBERS, numbers[i].name, 1, 4, 0.0f, numbers[i].numbers, NULL,
+		           numbers[i].n, plain);
 	return g_byte_array_free_to_bytes (out);
 }
 
@@ -333,6 +373,7 @@ typedef struct
 {
 	const guint8  *data;
 	gsize          left;
+	guint64        budget;     /* what arrays may still unpack to */
 	GError       **error;
 	gboolean       failed;
 } Reader;
@@ -413,6 +454,8 @@ get_array (Reader            *reader,
 	if (packed > reader->left || (width != 2 && width != 4) || size > (gsize) packed * MAX_RATIO ||
 	    (plain && size != packed))
 		return broken (reader, "the size of an array");
+	if (!plain && !spend (&reader->budget, size, packed))
+		return broken (reader, "its arrays unpack to far more than its vertices and triangles need");
 	switch (kind)
 	{
 	case KIND_ATTRIBUTE:
@@ -533,6 +576,7 @@ _lrg_mesh_data_decode (GBytes             *bytes,
 	guint32                i;
 
 	reader.data = (const guint8 *) g_bytes_get_data (bytes, &reader.left);
+	reader.budget = 0;
 	reader.error = error;
 	reader.failed = FALSE;
 	if (reader.left < MAGIC_SIZE || memcmp (reader.data, MAGIC, MAGIC_SIZE) != 0)
@@ -556,6 +600,7 @@ _lrg_mesh_data_decode (GBytes             *bytes,
 		broken (&reader, "its size");
 		return NULL;
 	}
+	reader.budget = unpack_budget (n_vertices, n_triangles);
 	if (flags & FLAG_BASE)
 	{
 		if (base == NULL || hash_mesh (base) != hash)
@@ -597,8 +642,15 @@ _lrg_mesh_data_decode (GBytes             *bytes,
 	{
 		g_autofree gchar *name = get_string (&reader);
 
-		if (name != NULL)
-			lrg_mesh_data_set_material_slot_name (mesh, i, name);
+		/* a slot without a name exists too: submeshes count on it */
+		lrg_mesh_data_set_material_slot_name (mesh, i, name);
+	}
+	for (i = 0; i < counts->len && !reader.failed; i++)
+	{
+		guint32 slot = ((const guint32 *) (gpointer) counts->data)[(gsize) i * 2];
+
+		if (slot >= mesh->slots->len)
+			lrg_mesh_data_set_material_slot_name (mesh, slot, NULL);
 	}
 
 	_lrg_mesh_data_resize_vertices (mesh, n_vertices);

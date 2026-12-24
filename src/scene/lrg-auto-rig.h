@@ -225,8 +225,8 @@ guint lrg_auto_rig_get_smoothing (LrgAutoRig *self);
  * X, Y or Z means the same for every bone.  Inverse bind matrices are set.
  *
  * Returns: (transfer full) (nullable): the skeleton, or %NULL when the
- *   mesh has no triangles, is not sound, or is too far from the origin for
- *   its size (%LRG_MESH_DATA_ERROR_LIMIT)
+ *   mesh has no triangles, is not sound, or is smaller than 1e-5 or too far
+ *   from the origin for its size (%LRG_MESH_DATA_ERROR_LIMIT)
  */
 LRG_AVAILABLE_IN_ALL
 LrgSkeleton * lrg_auto_rig_fit (LrgAutoRig         *self,
@@ -242,6 +242,8 @@ LrgSkeleton * lrg_auto_rig_fit (LrgAutoRig         *self,
  * @error: (nullable): return location for a #GError
  *
  * Computes skin weights: at most four joints per vertex, summing to 1.
+ * The bones of a fitted skeleton may be moved before: the end of a tip
+ * goes along with its bone.
  * Vertices at the same position get the same weights, so seams stay
  * closed.  A part that does not touch the rest (a hat, an eye) follows,
  * stiffly, the place it is nearest to.

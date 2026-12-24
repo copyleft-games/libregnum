@@ -84,11 +84,11 @@ main (void)
 }
 #+end_src
 
-Both meshes must be closed: every edge has as many triangles one way round as the other. The result is closed too, also when faces lie in the same plane or corners meet, so it can be used in the next one. An open mesh gives =LRG_MESH_DATA_ERROR_INVALID=. Two balls of 479000 triangles take 2.4 s.
+Both meshes must be closed: every edge has as many triangles one way round as the other. The result is closed too, also when faces lie in the same plane or corners meet, so it can be used in the next one. An open mesh gives =LRG_MESH_DATA_ERROR_INVALID=. Two balls of 479000 triangles take 2.4 s. The time for one flat face grows with the square of its corners: a plate with 400 holes takes about a second, one with 1600 about 15. A cut cannot be cancelled, so run large ones in a thread.
 
 A mesh that runs through itself is taken as it is wound: where it overlaps itself counts as inside twice.
 
-=lrg_mesh_data_remesh_even()= is its companion for the triangles: it cuts long edges, joins short ones, turns thin triangles and spreads the vertices over the unchanged surface. Hard edges, borders and uv seams stay. It makes triangles, not quads.
+=lrg_mesh_data_remesh_even()= is its companion for the triangles: it cuts long edges, joins short ones, turns thin triangles and spreads the vertices over the unchanged surface. Hard edges, borders and uv seams stay. It makes triangles, not quads. Edge lengths that would need more than ten million vertices are an error (=LRG_MESH_DATA_ERROR_LIMIT=), not a coarser mesh.
 
 ** Voxels
 :PROPERTIES:

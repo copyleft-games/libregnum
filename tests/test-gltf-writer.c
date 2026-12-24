@@ -465,6 +465,106 @@ test_separate_files (void)
 
 /* An entity with what it and its children draw: a mesh with slot materials,
  * a built-in shape, a coat of feathers, and things that must stay out. */
+static guint
+count_files (void)
+{
+	g_autoptr(GDir) directory = g_dir_open (work_dir, 0, NULL);
+	guint           n = 0;
+
+	while (g_dir_read_name (directory) != NULL)
+		n++;
+	return n;
+}
+
+static void
+assert_content (const gchar *name,
+                const gchar *content)
+{
+	g_autofree gchar *path = work_path (name);
+	g_autofree gchar *data = NULL;
+
+	g_assert_true (g_file_get_contents (path, &data, NULL, NULL));
+	g_assert_cmpstr (data, ==, content);
+}
+
+static LrgMaterial *
+new_textured (const gchar *path)
+{
+	LrgMaterial *material = lrg_material_new ();
+
+	lrg_material_set_texture_ref (material, LRG_MATERIAL_SLOT_ALBEDO, path);
+	return material;
+}
+
+/* A save replaces what the save before it made, and nothing else. */
+static void
+test_keeps_other_files (void)
+{
+	g_autoptr(LrgGltfWriter) writer = lrg_gltf_writer_new ();
+	g_autoptr(LrgMeshData)   mesh = new_flag ();
+	g_autoptr(LrgMaterial)   inside = NULL;
+	g_autoptr(LrgMaterial)   made = lrg_material_new ();
+	g_autoptr(GrlImage)      source = new_checker (200, 10, 10);
+	g_autoptr(GrlImage)      image = new_checker (10, 200, 10);
+	g_autoptr(GError)        error = NULL;
+	g_autofree gchar        *path = work_path ("keep.gltf");
+	g_autofree gchar        *theirs_bin = work_path ("keep.bin");
+	g_autofree gchar        *theirs_png = work_path ("keep_1.png");
+	g_autofree gchar        *source_path = work_path ("keep_0.png");
+	g_autofree gchar        *ours_bin = work_path ("keep_1.bin");
+	g_autofree gchar        *before = NULL;
+	g_autofree gchar        *after = NULL;
+	g_autofree gchar        *json = NULL;
+	gsize                    n_before = 0;
+	gsize                    n_after = 0;
+	guint                    n_files;
+	guint                    i;
+
+	/* the source has the very name the writer would choose for image 0 */
+	g_assert_true (grl_image_export (source, source_path));
+	g_assert_true (g_file_get_contents (source_path, &before, &n_before, NULL));
+	g_assert_true (g_file_set_contents (theirs_bin, "their bin", -1, NULL));
+	g_assert_true (g_file_set_contents (theirs_png, "their png", -1, NULL));
+
+	inside = new_textured (source_path);
+	lrg_gltf_writer_add_mesh (writer, "flag", mesh, NULL);
+	lrg_gltf_writer_set_material (writer, 0, 0, inside);
+	lrg_gltf_writer_set_material (writer, 0, 1, made);
+	lrg_gltf_writer_set_material_image (writer, made, LRG_MATERIAL_SLOT_ALBEDO, image);
+	n_files = count_files ();
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgGltfGeometry) geometry = NULL;
+		const gfloat               move[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1 };
+
+		/* other content the last time, in the same files */
+		if (i == 2)
+		{
+			lrg_mesh_data_transform (mesh, move);
+			lrg_gltf_writer_add_mesh (writer, "more", mesh, NULL);
+		}
+		g_assert_true (lrg_gltf_writer_save (writer, path, &error));
+		g_assert_no_error (error);
+		/* the .gltf, a .bin and one image; the source stays where it is */
+		g_assert_cmpuint (count_files (), ==, n_files + 3);
+		geometry = lrg_gltf_geometry_new_from_file (path, &error);
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_gltf_geometry_get_image_count (geometry), ==, 2);
+	}
+	assert_content ("keep.bin", "their bin");
+	assert_content ("keep_1.png", "their png");
+	g_assert_true (g_file_get_contents (source_path, &after, &n_after, NULL));
+	g_assert_cmpmem (before, n_before, after, n_after);
+	g_assert_true (g_file_get_contents (path, &json, NULL, NULL));
+	g_assert_nonnull (strstr (json, "\"keep_0.png\""));
+
+	/* a file of ours that somebody changed is theirs now */
+	g_assert_true (g_file_set_contents (ours_bin, "edited", -1, NULL));
+	g_assert_true (lrg_gltf_writer_save (writer, path, &error));
+	g_assert_no_error (error);
+	assert_content ("keep_1.bin", "edited");
+}
+
 static void
 test_entity (void)
 {
@@ -1111,6 +1211,155 @@ test_sheared_not_animated (void)
 	g_assert_no_error (error);
 }
 
+static void
+assert_corner (const LrgMeshData *mesh,
+               guint              vertex,
+               gfloat             x,
+               gfloat             y,
+               gfloat             z)
+{
+	const gfloat *p = lrg_mesh_data_get_positions (mesh, NULL) + vertex * 3;
+
+	g_assert_cmpfloat (fabsf (p[0] - x) + fabsf (p[1] - y) + fabsf (p[2] - z), <, 1e-4f);
+}
+
+/* glTF demands that a node's matrix is a move, a turn and a scale. */
+static void
+test_sheared (void)
+{
+	g_autoptr(LrgGltfWriter)   writer = lrg_gltf_writer_new ();
+	g_autoptr(LrgMeshData)     mesh = new_flag ();
+	g_autoptr(LrgMeshData)     expected = new_flag ();
+	g_autoptr(LrgMeshData)     back = NULL;
+	g_autoptr(LrgGltfGeometry) geometry = NULL;
+	g_autoptr(GBytes)          glb = NULL;
+	g_autoptr(JsonNode)        json = NULL;
+	g_autoptr(GError)          error = NULL;
+	const gfloat               shear[16] = { 1, 0, 0, 0, 0.5f, 1, 0, 0, 0, 0, 1, 0, 4, 0, 0, 1 };
+	JsonArray                 *nodes;
+	guint                      i;
+
+	lrg_gltf_writer_add_mesh (writer, "leaning", mesh, shear);
+	glb = lrg_gltf_writer_to_glb (writer, &error);
+	g_assert_no_error (error);
+	json = glb_json (glb);
+	nodes = json_object_get_array_member (json_node_get_object (json), "nodes");
+	for (i = 0; i < json_array_get_length (nodes); i++)
+		g_assert_false (json_object_has_member (json_array_get_object_element (nodes, i), "matrix"));
+	geometry = lrg_gltf_geometry_new_from_bytes (glb, NULL, &error);
+	g_assert_no_error (error);
+	back = lrg_mesh_data_new_from_gltf_geometry (geometry, &error);
+	g_assert_no_error (error);
+	lrg_mesh_data_transform (expected, shear);
+	assert_same_corners (expected, back, LRG_MESH_ATTRIBUTE_POSITION, 3, 1e-5f);
+	assert_same_corners (expected, back, LRG_MESH_ATTRIBUTE_NORMAL, 3, 1e-5f);
+}
+
+/* An animation may name a node and property once. */
+static void
+test_repeated_weights (void)
+{
+	g_autoptr(LrgGltfWriter)    writer = lrg_gltf_writer_new ();
+	g_autoptr(LrgMeshData)      mesh = new_flag ();
+	g_autoptr(LrgMorphTargets)  targets = lrg_morph_targets_new (6);
+	g_autoptr(LrgAnimationClip) clip = lrg_animation_clip_new ("twice");
+	g_autoptr(GBytes)           glb = NULL;
+	g_autoptr(JsonNode)         json = NULL;
+	g_autoptr(GError)           error = NULL;
+	const gfloat                up[18] = { 0.0f, 1.0f };
+	const gfloat                times[2] = { 0.0f, 1.0f };
+	const gfloat                values[2] = { 0.0f, 1.0f };
+	JsonObject                 *animation;
+	guint                       i;
+
+	lrg_morph_targets_add_target (targets, NULL, "up", up, NULL, 0.0f);
+	for (i = 0; i < 2; i++)
+		lrg_animation_clip_add_weights_channel (clip, "flag", 1, LRG_ANIMATION_INTERPOLATION_LINEAR, 2, times,
+		                                        values, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_animation_clip_get_weights_channel_count (clip), ==, 2);
+	lrg_gltf_writer_add_mesh (writer, "flag", mesh, NULL);
+	g_assert_true (lrg_gltf_writer_set_mesh_morph_targets (writer, 0, targets));
+	lrg_gltf_writer_add_clip (writer, clip, -1);
+	glb = lrg_gltf_writer_to_glb (writer, &error);
+	g_assert_no_error (error);
+	json = glb_json (glb);
+	animation = json_array_get_object_element (
+		json_object_get_array_member (json_node_get_object (json), "animations"), 0);
+	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (animation, "channels")), ==, 1);
+	g_assert_cmpuint (lrg_gltf_writer_get_n_skipped_tracks (writer), ==, 1);
+}
+
+/* Names that differ only in what glTF cannot write stay apart. */
+static void
+test_layer_names (void)
+{
+	g_autoptr(LrgGltfWriter) writer = lrg_gltf_writer_new ();
+	g_autoptr(LrgMeshData)   mesh = new_flag ();
+	g_autoptr(GBytes)        glb = NULL;
+	g_autoptr(JsonNode)      json = NULL;
+	g_autoptr(GError)        error = NULL;
+	JsonObject              *object;
+	JsonArray               *primitives;
+	const gchar *const       names[4] = { "wet", "wet_2", "Wet", "WET" };
+	guint                    n_custom = 0;
+	guint                    i;
+	g_autoptr(GList)         members = NULL;
+	GList                   *l;
+
+	for (i = 0; i < 4; i++)
+		g_assert_true (lrg_mesh_data_add_layer (mesh, names[i], 1, (gfloat) i));
+	lrg_gltf_writer_set_export_layers (writer, TRUE);
+	lrg_gltf_writer_add_mesh (writer, "flag", mesh, NULL);
+	glb = lrg_gltf_writer_to_glb (writer, &error);
+	g_assert_no_error (error);
+	json = glb_json (glb);
+	object = json_array_get_object_element (
+		json_object_get_array_member (json_node_get_object (json), "meshes"), 0);
+	primitives = json_object_get_array_member (object, "primitives");
+	object = json_object_get_object_member (json_array_get_object_element (primitives, 0), "attributes");
+	members = json_object_get_members (object);
+	for (l = members; l != NULL; l = l->next)
+		if (((const gchar *) l->data)[0] == '_')
+			n_custom++;
+	g_assert_cmpuint (n_custom, ==, 4);
+}
+
+/* A primitive without a material is not in the first material's slot. */
+static void
+test_without_material (void)
+{
+	static const gchar text[] =
+		"{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
+		"\"nodes\":[{\"mesh\":0}],\"materials\":[{\"name\":\"gold\"}],"
+		"\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0},"
+		"{\"attributes\":{\"POSITION\":0}}]}],"
+		"\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\","
+		"\"min\":[0,0,0],\"max\":[1,1,0]}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}],"
+		"\"buffers\":[{\"byteLength\":36,\"uri\":\"%s\"}]}";
+	const gfloat               corners[9] = { 0, 0, 0, 1, 0, 0, 0, 1, 0 };
+	g_autoptr(LrgMeshData)     mesh = NULL;
+	g_autoptr(LrgGltfGeometry) geometry = NULL;
+	g_autoptr(GError)          error = NULL;
+	g_autofree gchar          *path = work_path ("plain.gltf");
+	g_autofree gchar          *bin = work_path ("plain.bin");
+	g_autofree gchar          *json = g_strdup_printf (text, "plain.bin");
+	guint                      slot = 0;
+
+	g_assert_true (g_file_set_contents (bin, (const gchar *) corners, sizeof corners, NULL));
+	g_assert_true (g_file_set_contents (path, json, -1, NULL));
+	geometry = lrg_gltf_geometry_new_from_file (path, &error);
+	g_assert_no_error (error);
+	mesh = lrg_mesh_data_new_from_gltf_geometry (geometry, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_mesh_data_get_n_submeshes (mesh), ==, 2);
+	g_assert_true (lrg_mesh_data_get_submesh (mesh, 0, NULL, &slot, NULL, NULL));
+	g_assert_cmpstr (lrg_mesh_data_get_material_slot_name (mesh, slot), ==, "gold");
+	g_assert_true (lrg_mesh_data_get_submesh (mesh, 1, NULL, &slot, NULL, NULL));
+	g_assert_cmpuint (slot, ==, 1);
+	g_assert_null (lrg_mesh_data_get_material_slot_name (mesh, slot));
+}
+
 /* A spline needs two keys in glTF: a single one is written as a step. */
 static void
 test_single_key (void)
@@ -1286,6 +1535,96 @@ test_obj (void)
  * ========================================================================== */
 
 static void
+write_obj (const gchar *name,
+           const gchar *faces)
+{
+	g_autofree gchar *path = work_path (name);
+	g_autofree gchar *text = g_strconcat ("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n"
+	                                      "vn 0 0 1\n", faces, NULL);
+
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+}
+
+/* An index left out is no index: not the one of the next corner. */
+static void
+test_obj_reading (void)
+{
+	static const gchar *const good[4] = {
+		"f 1// 2// 3//\n", "f 1/ 2/ 3/\n", "f 1 2 3 # 4\n", "s 1 # smooth\nf 1//1 2//1 3//1 #4\n"
+	};
+	g_autofree gchar *path = work_path ("read.obj");
+	guint             i;
+
+	for (i = 0; i < 4; i++)
+	{
+		g_autoptr(LrgMeshData) mesh = NULL;
+		g_autoptr(GError)      error = NULL;
+		const gfloat          *uvs;
+		guint                  k;
+
+		write_obj ("read.obj", good[i]);
+		mesh = lrg_mesh_data_new_from_obj (path, &error);
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_mesh_data_get_n_triangles (mesh), ==, 1);
+		g_assert_cmpuint (lrg_mesh_data_get_n_vertices (mesh), ==, 3);
+		uvs = lrg_mesh_data_get_uvs (mesh, NULL);
+		for (k = 0; uvs != NULL && k < 6; k++)
+			g_assert_cmpfloat (uvs[k], ==, 0.0f);
+		assert_corner (mesh, lrg_mesh_data_get_indices (mesh, NULL)[1], 1.0f, 0.0f, 0.0f);
+	}
+}
+
+/* The same rule as for glTF. */
+static void
+test_obj_keeps_other_files (void)
+{
+	g_autoptr(LrgMeshData) mesh = new_flag ();
+	g_autoptr(LrgMaterial) inside = NULL;
+	g_autoptr(LrgMaterial) outside = NULL;
+	g_autoptr(GrlImage)    source = new_checker (200, 10, 10);
+	g_autoptr(GError)      error = NULL;
+	g_autofree gchar      *path = work_path ("own.obj");
+	g_autofree gchar      *theirs = work_path ("own.mtl");
+	g_autofree gchar      *source_path = work_path ("own_1_albedo.png");
+	g_autofree gchar      *spaced_path = work_path ("own picture.png");
+	g_autofree gchar      *mtl_path = work_path ("own_1.mtl");
+	g_autofree gchar      *before = NULL;
+	g_autofree gchar      *after = NULL;
+	g_autofree gchar      *mtl = NULL;
+	g_autofree gchar      *obj = NULL;
+	LrgMaterial           *materials[2];
+	gsize                  n_before = 0;
+	gsize                  n_after = 0;
+	guint                  n_files;
+	guint                  i;
+
+	g_assert_true (grl_image_export (source, source_path));
+	g_assert_true (grl_image_export (source, spaced_path));
+	g_assert_true (g_file_get_contents (source_path, &before, &n_before, NULL));
+	g_assert_true (g_file_set_contents (theirs, "their mtl", -1, NULL));
+	materials[0] = inside = new_textured (source_path);
+	materials[1] = outside = new_textured (spaced_path);
+	n_files = count_files ();
+	for (i = 0; i < 3; i++)
+	{
+		if (i == 2)
+			lrg_material_set_roughness (inside, 0.125f);
+		g_assert_true (lrg_mesh_data_save_obj (mesh, path, materials, 2, &error));
+		g_assert_no_error (error);
+		/* the .obj, a .mtl and a copy of the name MTL cannot write */
+		g_assert_cmpuint (count_files (), ==, n_files + 3);
+	}
+	assert_content ("own.mtl", "their mtl");
+	g_assert_true (g_file_get_contents (source_path, &after, &n_after, NULL));
+	g_assert_cmpmem (before, n_before, after, n_after);
+	g_assert_true (g_file_get_contents (path, &obj, NULL, NULL));
+	g_assert_nonnull (strstr (obj, "\nmtllib own_1.mtl\n"));
+	g_assert_true (g_file_get_contents (mtl_path, &mtl, NULL, NULL));
+	g_assert_nonnull (strstr (mtl, "map_Kd own_1_albedo.png\n"));
+	g_assert_nonnull (strstr (mtl, "map_Kd own_1_albedo_1.png\n"));
+}
+
+static void
 test_gpu_loader (void)
 {
 	g_autoptr(LrgMeshData)  mesh = new_flag ();
@@ -1384,6 +1723,44 @@ test_gpu_texture (void)
 	g_assert_cmpuint (color->b, ==, 199);
 }
 
+/* One texture in several materials is one image in the file. */
+static void
+test_gpu_shared_texture (void)
+{
+	g_autoptr(LrgGltfWriter)   writer = NULL;
+	g_autoptr(LrgMeshData)     mesh = NULL;
+	g_autoptr(GrlImage)        picture = NULL;
+	g_autoptr(GrlTexture)      texture = NULL;
+	g_autoptr(LrgGltfGeometry) geometry = NULL;
+	g_autoptr(GBytes)          glb = NULL;
+	g_autoptr(GError)          error = NULL;
+	guint                      i;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("needs the isolated X display (build-aux/xrun.sh)");
+		return;
+	}
+	writer = lrg_gltf_writer_new ();
+	mesh = new_flag ();
+	picture = new_checker (9, 99, 199);
+	texture = grl_texture_new_from_image (picture);
+	lrg_gltf_writer_add_mesh (writer, NULL, mesh, NULL);
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgMaterial) material = lrg_material_new ();
+
+		lrg_material_set_texture (material, LRG_MATERIAL_SLOT_ALBEDO, texture);
+		lrg_material_set_roughness (material, 0.25f * (i + 1));
+		lrg_gltf_writer_set_material (writer, 0, i, material);
+	}
+	glb = lrg_gltf_writer_to_glb (writer, &error);
+	g_assert_no_error (error);
+	geometry = lrg_gltf_geometry_new_from_bytes (glb, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_gltf_geometry_get_image_count (geometry), ==, 1);
+}
+
 static gboolean
 gpu_init (void)
 {
@@ -1429,6 +1806,7 @@ main (int   argc,
 	g_test_add_func ("/gltf-writer/placement", test_placement);
 	g_test_add_func ("/gltf-writer/materials", test_materials);
 	g_test_add_func ("/gltf-writer/separate-files", test_separate_files);
+	g_test_add_func ("/gltf-writer/keeps-other-files", test_keeps_other_files);
 	g_test_add_func ("/gltf-writer/entity", test_entity);
 	g_test_add_func ("/gltf-writer/errors", test_errors);
 	g_test_add_func ("/gltf-writer/skin-and-clips", test_skin_and_clips);
@@ -1436,11 +1814,18 @@ main (int   argc,
 	g_test_add_func ("/gltf-writer/rigged", test_rigged);
 	g_test_add_func ("/gltf-writer/not-finite", test_not_finite);
 	g_test_add_func ("/gltf-writer/sheared-not-animated", test_sheared_not_animated);
+	g_test_add_func ("/gltf-writer/sheared", test_sheared);
+	g_test_add_func ("/gltf-writer/repeated-weights", test_repeated_weights);
+	g_test_add_func ("/gltf-writer/layer-names", test_layer_names);
+	g_test_add_func ("/gltf-writer/without-material", test_without_material);
 	g_test_add_func ("/gltf-writer/single-key", test_single_key);
 	g_test_add_func ("/obj-writer/save", test_obj);
 	g_test_add_func ("/obj-writer/names", test_obj_names);
+	g_test_add_func ("/obj-writer/reading", test_obj_reading);
+	g_test_add_func ("/obj-writer/keeps-other-files", test_obj_keeps_other_files);
 	g_test_add_func ("/gltf-writer/gpu/loader", test_gpu_loader);
 	g_test_add_func ("/gltf-writer/gpu/texture", test_gpu_texture);
+	g_test_add_func ("/gltf-writer/gpu/shared-texture", test_gpu_shared_texture);
 
 	result = g_test_run ();
 	remove_work_dir ();

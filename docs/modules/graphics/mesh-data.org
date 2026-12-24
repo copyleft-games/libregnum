@@ -184,7 +184,7 @@ print_submeshes (const LrgMeshData *mesh)
 | =lrg_mesh_data_assign_submeshes()= | regroup, given a submesh per triangle; reorders the triangles |
 | =lrg_mesh_data_extract_submesh()= | copy one out |
 | =lrg_mesh_data_clear_submeshes()= | join them |
-| =lrg_mesh_data_get_n_material_slots()=, =lrg_mesh_data_get_material_slot_name()=, =lrg_mesh_data_set_material_slot_name()=, =lrg_mesh_data_find_material_slot()= | slots; appending matches them by name |
+| =lrg_mesh_data_get_n_material_slots()=, =lrg_mesh_data_get_material_slot_name()=, =lrg_mesh_data_set_material_slot_name()=, =lrg_mesh_data_find_material_slot()= | slots; appending matches them by name, unnamed ones stay apart from named ones |
 
 ** Geometry
 :PROPERTIES:
@@ -230,7 +230,7 @@ print_submeshes (const LrgMeshData *mesh)
 | =lrg_mesh_data_save_to_file()= / =lrg_mesh_data_new_from_file()= | no | everything, as =.rmesh= |
 | =lrg_mesh_data_to_bytes()= / =lrg_mesh_data_new_from_bytes()= | no | the same in memory |
 
-=.rmesh= is the engine's own format: compressed, exact to the bit, checked when read. Use glTF for other programs.
+=.rmesh= is the engine's own format: compressed, exact to the bit, checked when read. A file whose arrays unpack to far more than its vertices and triangles need is refused before the memory is used. Use glTF for other programs.
 
 *** Large meshes
 :PROPERTIES:
