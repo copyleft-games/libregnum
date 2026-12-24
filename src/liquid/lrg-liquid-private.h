@@ -55,9 +55,9 @@ _lrg_liquid_grain_speed (const LrgLiquidMatter *self,
 	return alone * powf (1.0f - share, _lrg_liquid_crowd_power (fabsf (alone) * d / nu)) * MIN (1.0f, 4.0f * room);
 }
 
-/* Nothing is thicker than this, 10^7 Pa s: what has set keeps its shape for as
+/* Nothing is thicker than this, 10^6 Pa s: what has set keeps its shape for as
  * long as a game looks at it. */
-#define LIQUID_LOG_HARD (16.118095651)
+#define LIQUID_LOG_HARD (13.815510558)
 
 /* The natural logarithm of the viscosity at a temperature, set or not. */
 G_GNUC_INTERNAL gdouble     _lrg_liquid_log_viscosity (const LrgLiquid *self,

@@ -15,6 +15,7 @@
 #include "lrg-liquid-matter.h"
 #include "lrg-liquid-private.h"
 
+G_DEFINE_BOXED_TYPE (LrgLiquidTotals, lrg_liquid_totals, lrg_liquid_totals_copy, lrg_liquid_totals_free)
 G_DEFINE_BOXED_TYPE (LrgLiquidMatter, lrg_liquid_matter, lrg_liquid_matter_copy, lrg_liquid_matter_free)
 
 static const struct
@@ -109,4 +110,16 @@ lrg_liquid_matter_get_settling_speed (const LrgLiquidMatter *self,
 	if (!isfinite (concentration) || !isfinite (gravity) || !(liquid->density > 0.0f))
 		return 0.0f;
 	return _lrg_liquid_grain_speed (self, liquid->density, liquid->viscosity, concentration, gravity);
+}
+
+LrgLiquidTotals *
+lrg_liquid_totals_copy (const LrgLiquidTotals *self)
+{
+	return g_memdup2 (self, sizeof *self);
+}
+
+void
+lrg_liquid_totals_free (LrgLiquidTotals *self)
+{
+	g_free (self);
 }

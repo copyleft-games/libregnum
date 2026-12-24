@@ -1,0 +1,192 @@
+* Several liquids, heat, and what they carry
+:PROPERTIES:
+:CUSTOM_ID: liquid-mixing
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Liquid]]* > Mixing
+#+end_quote
+
+Oil parts from water into a clean layer, alcohol blends with it, blood and mud go where the water goes, honey gets thin when it is warm, lava sets. In three dimensions ([[file:particles.org][LrgLiquidParticles]]) and on floors ([[file:flow.org][LrgLiquidFlow]]), on the graphics card as on the processor.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: liquid-mixing-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat                  min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                  size[3] = { 0.05f, 0.08f, 0.05f };
+	const gfloat                  half[3] = { 0.05f, 0.03f, 0.05f };
+	const gfloat                  middle[3] = { 0.0f, 0.03f, 0.0f };
+	const gfloat                  top[3] = { 0.05f, 0.05f, 0.05f };
+	const gfloat                  drop[3] = { 0.025f, 0.02f, 0.025f };
+	g_autoptr(LrgLiquid)          oil = lrg_liquid_new_preset ("oil");
+	g_autoptr(LrgLiquidMatter)    dye = lrg_liquid_matter_new_preset ("dye");
+	g_autoptr(LrgLiquidParticles) jar = NULL;
+	LrgLiquidTotals               totals;
+	guint                         other;
+	guint                         i;
+
+	jar = lrg_liquid_particles_new (NULL, min, size, 0.005f, 20000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+	other = lrg_liquid_particles_add_liquid (jar, oil);
+	lrg_liquid_particles_add_matter (jar, dye);
+	/* the oil below the water, warm */
+	lrg_liquid_particles_set_added (jar, 320.0f, NULL);
+	lrg_liquid_particles_add_box (jar, other, min, half, NULL);
+	lrg_liquid_particles_set_added (jar, 293.15f, NULL);
+	lrg_liquid_particles_add_box (jar, 0, middle, top, NULL);
+	lrg_liquid_particles_give_matter (jar, drop, 0.01f, 0, 1e-6);
+	for (i = 0; i < 60; i++)
+		lrg_liquid_particles_advance (jar, 1.0f / 60.0f);
+
+	/* 50 ml of water, 75 of oil and a milligram of dye are still there */
+	lrg_liquid_particles_get_totals (jar, &totals);
+	g_assert_cmpfloat_with_epsilon (totals.volume[0], 50e-6, 1e-9);
+	g_assert_cmpfloat_with_epsilon (totals.volume[1], 75e-6, 1e-9);
+	g_assert_cmpfloat_with_epsilon (totals.matter[0], 1e-6, 1e-10);
+	return 0;
+}
+#+end_src
+
+=examples/liquid-mix= has a jar that is shaken (=--jar=), honey, water and oil side by side (=--pour=), honey of 20 and of 50 degrees (=--honey=), blood, ink and sand in a tank (=--tank=) and lava (=--lava=).
+
+[[file:images/jar.png]]
+
+Oil poured on water; shaken; three seconds after.
+
+** Who mixes with whom
+:PROPERTIES:
+:CUSTOM_ID: liquid-families
+:END:
+=LrgLiquid= has a =family= (=LrgLiquidFamily=): water and what dissolves in it, oil, metal, rock. =lrg_liquid_mixes_with()= says whether two are of one.
+
+- *Two families* part. What of both is in one cell stands for drops smaller than it, 3 mm at most: they pass each other as fast as such drops rise in a crowd (Richardson and Zaki 1954), and those that touch run together. Both carry the same volume there and back. Between them pulls =lrg_liquid_get_interfacial_tension()=.
+- *One family* blends. Every particle knows its shares of the liquids; in a cell they even out as the flow stirs it (Smagorinsky) and by diffusion, and cells trade with their neighbours, each giving what the other gets. =lrg_liquid_blend()= tells how heavy and thick a blend is.
+
+** Heat
+:PROPERTIES:
+:CUSTOM_ID: liquid-heat
+:END:
+| Call | |
+|------+-|
+| =lrg_liquid_particles_set_added()= | how warm what is added from now on is, and what it carries |
+| =lrg_liquid_particles_set_surroundings()= | air and walls, and how well heat goes there; hot liquid shines as well |
+| =lrg_liquid_particles_give_heat()= | joules for the liquid in a ball: a flame, below 0 for ice |
+
+Density, viscosity and tension follow (=lrg_liquid_at_temperature()=, [[file:liquids.org::#liquid-warmth][the laws]]). What has a =freezing_point= sets below it, over =freezing_range= kelvin, and gives up its =fusion_heat=: up to 0.6 set it thickens (Roscoe 1952), above that it is hard. Nothing is asked for: without these calls no particle has a temperature, and it costs nothing.
+
+** Salt, dye, mud
+:PROPERTIES:
+:CUSTOM_ID: liquid-matter
+:END:
+=LrgLiquidMatter= (=lrg_liquid_matter_new_preset()=, =lrg_liquid_matter_list_presets()=, =lrg_liquid_matter_copy()=, =lrg_liquid_matter_free()=, =lrg_liquid_matter_get_type()=) is something dissolved or in grains. Up to three go into one box (=lrg_liquid_particles_add_matter()=, =lrg_liquid_particles_get_matter()=).
+
+| | kg/m^{3} | grains | |
+|-+----------+--------+-|
+| =salt= | 2165 | dissolved | 36 kg in a cubic metre make it 27 kg heavier |
+| =dye=, =ink= | 1500 | dissolved | red, blue |
+| =mud= | 2650 | 20 µm | silt: 0.36 mm/s |
+| =sand= | 2650 | 200 µm | 26 mm/s |
+
+=lrg_liquid_particles_give_matter()= puts kilograms into the liquid in a ball, and waits when there is none. Matter makes liquid heavier (=lrg_liquid_matter_get_excess()=), so that muddy water runs along the floor, colours it, and grains settle (=lrg_liquid_matter_get_settling_speed()=: Ferguson and Church 2004, slower where there are many) until they lie as close as they can. Many grains thicken it (Krieger and Dougherty 1959).
+
+=lrg_liquid_particles_read_loads()= reads what each particle carries, =lrg_liquid_particles_get_totals()= adds it up (=LrgLiquidTotals=, =lrg_liquid_totals_copy()=, =lrg_liquid_totals_free()=, =lrg_liquid_totals_get_type()=).
+
+** On floors
+:PROPERTIES:
+:CUSTOM_ID: liquid-cargo
+:END:
+| Call | |
+|------+-|
+| =lrg_liquid_flow_add_matter()=, =lrg_liquid_flow_give_matter()= | mud that goes with the flood, settles where it is slow and is stirred up where it is fast (Shields 1936, Partheniades 1965) |
+| =lrg_liquid_flow_set_added()=, =lrg_liquid_flow_set_surroundings()=, =lrg_liquid_flow_give_heat()= | warmth; cold honey, tar and lava flow slower, and lava stops |
+| =lrg_liquid_flow_add_film()=, =lrg_liquid_flow_get_film()= | oil on the water: a film that spreads as Fay has it (1971) and goes through doors with the water |
+| =lrg_liquid_flow_get_load()= | what is at a place (=LrgLiquidLoad=, =lrg_liquid_load_copy()=, =lrg_liquid_load_free()=, =lrg_liquid_load_get_type()=) |
+| =lrg_liquid_flow_get_totals()= | the books: what is there, and what left |
+
+All of it is saved with the level, and falls that become particles have it with them.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: liquid-mixing-level
+:END:
+#+begin_src yaml
+- name: Aquarium
+  components:
+    - {type: liquid-particles3d, props: {size-x: 1, size-y: 0.6, size-z: 0.5, fill: 0.5, cell: 0.02, max-particles: 300000, air-transfer: 10}}
+- name: Jug                                   # oil of 60 degrees
+  components:
+    - {type: liquid-source3d, props: {jet: true, rate: 0.0001, radius: 0.01, velocity-y: -0.4, liquid: oil, temperature: 333}}
+- name: Mud                                   # stirred up, 0.1 kg/s
+  components:
+    - {type: liquid-source3d, props: {radius: 0.3, matter: mud, matter-rate: 0.1}}
+- name: Coil
+  components:
+    - {type: liquid-source3d, props: {radius: 0.1, heat: 2000}}
+#+end_src
+
+=liquid-particles3d= and =liquid3d= have =temperature=, =air-temperature=, =air-transfer=, =wall-temperature= and =wall-transfer=; =liquid-source3d= has =liquid=, =temperature=, =matter=, =matter-rate= and =heat=. On floors a =liquid= that is lighter and does not mix is a film. The editor's inspector has all of them.
+
+** Seeing it
+:PROPERTIES:
+:CUSTOM_ID: liquid-mixing-look
+:END:
+=LrgLiquidRenderer= gives every particle its colour: what light loses on its way through is added up, so honey is pale gold as a thread and amber in a jar. Mercury mirrors, and what is hotter than 800 K glows (=lrg_liquid_get_glow()=, Planck), by the temperature of what is in front. A flood has one colour, that of all of it stirred together.
+
+=lrg_path_tracer_add_liquid()= gives the liquid to the path tracer, as =lrg_path_tracer_add_world()= does by itself: a clear body for each family (=lrg_liquid_setup_material()=), and what differs from place to place in it as a cloud.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: liquid-mixing-checks
+:END:
+=tests/test-liquid-mix.c=, =tests/test-liquid-cargo.c=; the card has its own column where it was asked (=LRG_TEST_REAL_GPU=1=).
+
+| Check | Against | Processor | Card |
+|-------+---------+-----------+------|
+| Water and oil, petrol and mercury, shaken into each other: still mixed after 3 to 5 s | nothing | 0.2, 0.03 % | 0.3, 0.1 % |
+| Water and something 2 % lighter, after 12 s | nothing | 0.8 % | 1.3 % |
+| Drop of petrol of 12 mm rises in water, ten cells across | Clift, Grace and Weber 1978: 0.150 m/s | | 0.148 |
+| A tenth of oil in drops of 3 mm creams | Richardson and Zaki: 5.1 cm/s | 4.1 | 4.1 |
+| Warm honey on cold for two minutes, on the card half of one, 40 K apart | error function | 0.12 K off | 0.5 |
+| Water in air for a minute | Newton's law: 335.1 K | 335.6 | 335.6 |
+| Chocolate gives up what it takes to set | 290 K | 290.0 | 290.0 |
+| Silt of 60 µm, way of its middle in 8 s | Ferguson and Church: 19.9 mm | 18.7 | 18.7 |
+| Volume, salt and heat after water fell through alcohol | the same | 10^{-7} | 10^{-6} |
+| 100 l of oil on a pool after 100, 400, 1200 s | Fay 1971: 6.56, 9.27, 12.2 m | 6.45, 9.24, 12.2 | |
+| Mud, salt, heat and oil of a dam that breaks | the books | 10^{-9} | |
+
+The spreading of the film is made to have Fay's constant; the check is that it does so on a grid, and with the right power of time.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: liquid-mixing-cost
+:END:
+Milliseconds a step on an Intel Arc B390 (=liquid-mix --bench=), while the processor was busy with other work:
+
+| Particles | 24000 | 49000 | 98000 |
+|-----------+-------+-------+-------|
+| water | 2.4 | 3.7 | 4.3 |
+| warm water and salt | 3.1 | 4.1 | 6.4 |
+| alcohol in water | 2.5 | 3.9 | 6.2 |
+| oil on water | 6.8 | 7.6 | 9.5 |
+| petrol on mercury | 4.5 | 6.2 | 8.6 |
+| honey, cells of 4 mm | 7.9 | 9.7 | 15.7 |
+| honey that cools | 8.6 | 10.6 | 17.1 |
+| tar | 9.9 | 14.7 | 20.4 |
+| lava that sets | 12.4 | 15.3 | 26.6 |
+
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: liquid-mixing-limits
+:END:
+- In a vessel that is full and closed, inside a box where other liquid has a surface, thick liquid is solved less exactly.
+- A drop has to be eight to ten cells wide to stay whole and rise at its speed; one of five cells tears into a ring.
+- Drops smaller than a cell are 3 mm wide, or a cell. How long real ones take to run together hangs on soap and dirt, and is not known here.
+- A particle's volume does not change: a blend of alcohol and water shrinks by 3 % in life, and warm liquid grows; here its density changes, which moves it as it should.
+- No Marangoni flow, no soap, no crystals that grow. Heat that boils a liquid is left to [[file:sound.org::#liquid-bubbles][LrgLiquidBubbles]].
+- A box cools into air and walls of one temperature each.
+- What comes back from particles to a flood has the mean of what fell, for the card does not tell what each had.
+- What floats on a flood is one film of one liquid, and floods have one colour.

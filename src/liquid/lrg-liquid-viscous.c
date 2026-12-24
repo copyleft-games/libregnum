@@ -26,9 +26,14 @@
 #include "lrg-liquid-viscous-private.h"
 #include "lrg-liquid-viscous-glsl.h"
 
-/* Air that hangs on to liquid has this mass, by that of a full cell, so that
- * every face has an equation. */
+/* A face has at least this mass, by that of a full cell; and one of air that
+ * hangs on to liquid a hundredth of it, so that it has an equation but does not
+ * hold up what falls. */
 #define LEAST_MASS (1e-3f)
+/* Thicker than this, by viscosity dt / (density dx2), numbers of single precision
+ * cannot tell what is left over from what cancels: some 300000 Pa s in cells of
+ * 4 mm at 60 steps a second.  It creeps like that then. */
+#define THICKEST   (6e5f)
 
 enum
 {
@@ -117,10 +122,12 @@ struct _LiquidViscous
 
 	/* while the workers work */
 	const gfloat  *u_in;
-	const gfloat  *cell;
+	gfloat        *cell;
 	const gfloat  *blend;
+	const gfloat  *fill;
 	const gfloat  *from;
 	gfloat        *to;
+	gfloat         give;
 	gfloat        *x;
 	gfloat         alpha;
 	gfloat         beta;
@@ -244,16 +251,24 @@ hold_cells (guint    first,
 
 	NODES (self)
 	{
-		const gint i = node_at (self, x, y, z) * 4;
-		gfloat     full = 0.0f;
+		const gint   i = node_at (self, x, y, z) * 4;
+		const gfloat thick = CLAMP (self->blend[i + 2], 1e-12f, THICKEST);
+		gfloat       full = 0.0f;
 
 		if (x < self->n[0] && y < self->n[1] && z < self->n[2] && self->cell[i + 2] > 0.5f)
-			full = MIN (self->cell[i + 3], 1.0f);
-		self->hold[i] = full * self->blend[i + 2];
+			/* evened out over the cells around, or a slice of a thread with
+			 * a particle less would count as thinner, stretch more and tear */
+			full = self->cell[i + 3] > 0.0f ? MIN (MAX (self->cell[i + 3], self->fill[i]), 1.0f) : 0.0f;
+		/* What melts lets go of the pressure that friction alone made in it;
+		 * it would shoot apart.  A cell that no particle is in for a step keeps
+		 * its pressure, which holds its neighbours. */
+		if (full > 0.0f && full * thick < 0.3f * self->hold[i])
+			self->cell[i] *= full * thick / self->hold[i];
+		self->hold[i] = full * thick;
 		/* its mass, for the faces */
 		self->hold[i + 1] = full * self->blend[i + 1];
 		self->hold[i + 2] = full;
-		self->hold[i + 3] = full / MAX (self->blend[i + 2], 1e-12f);
+		self->hold[i + 3] = full / thick;
 	}
 }
 
@@ -321,7 +336,7 @@ hold_edges (guint    first,
 			if ((bits & LIQUID_SHUT (k)) || c[k] == 0 || c[0] >= self->n[0] || c[1] >= self->n[1] || c[2] >= self->n[2])
 				continue;
 			hold = 0.5f * (self->hold[i * 4] + self->hold[j * 4]);
-			m = bits & LIQUID_VALID (k) ? MAX (0.5f * (self->hold[i * 4 + 1] + self->hold[j * 4 + 1]), LEAST_MASS) : LEAST_MASS;
+			m = bits & LIQUID_VALID (k) ? MAX (0.5f * (self->hold[i * 4 + 1] + self->hold[j * 4 + 1]), LEAST_MASS) : 0.01f * LEAST_MASS;
 			for (e = 0; e < 4; e++)
 			{
 				/* the edges around the face: up or down along d */
@@ -396,9 +411,11 @@ _lrg_liquid_viscous_prepare (LiquidViscous *self,
                              LrgWorkerTeam *team,
                              const gint    *busy,
                              const gfloat  *u,
-                             const gfloat  *cell,
-                             const gfloat  *blend)
+                             gfloat        *cell,
+                             const gfloat  *blend,
+                             const gfloat  *fill)
 {
+	self->fill = fill;
 	memcpy (self->busy, busy, sizeof self->busy);
 	self->u_in = u;
 	self->cell = cell;
@@ -449,7 +466,7 @@ press_at (const LiquidViscous *self,
           gint                 i)
 {
 	const gfloat *b = &self->ways[i * 4];
-	gfloat        sum = b[3] * v[i * 4 + 3];
+	gfloat        sum = b[3] * self->give * v[i * 4 + 3];
 	gint          a;
 
 	for (a = 0; a < 3; a++)
@@ -810,7 +827,10 @@ open_ways (guint    first,
 							b[a] = w;
 					}
 					else if (self->cell[j * 4 + 2] == 1.0f)
+					{
+						sum[0] += 1.0;
 						b[3] += 1.0f / (self->blend[i * 4 + 1] * _lrg_liquid_share_of (self->blend[i * 4 + 2], self->blend[j * 4 + 2]));
+					}
 				}
 				if (b[3] <= 0.0f)
 					continue;
@@ -828,7 +848,7 @@ _lrg_liquid_viscous_press (LiquidViscous *self,
                            LrgWorkerTeam *team,
                            const gint    *busy,
                            const gfloat  *u,
-                           const gfloat  *cell,
+                           gfloat        *cell,
                            gfloat        *blend,
                            gfloat         loose)
 {
@@ -847,6 +867,9 @@ _lrg_liquid_viscous_press (LiquidViscous *self,
 	add_layers (self, sum);
 	if (sum[3] <= 0.0)
 		return 0;
+	/* a box that is full and closed has no pressure of its own: a trace of give
+	 * ends the climbing.  With a surface it would let deep liquid sag. */
+	self->give = sum[0] > 0.0 ? 1.0f : 1.000002f;
 	/* what runs together or apart, against how fast it is */
 	enough = MAX (self->tolerance * self->tolerance * MAX (sum[2] / 3.0, 1e-14 * sum[3]), (gdouble) loose * loose * sum[1]);
 	i = go_down (self, team, enough);
@@ -1078,12 +1101,17 @@ void
 _lrg_liquid_viscous_prepare_gpu (LiquidViscous *self,
                                  LrgGpuBuffer  *u,
                                  LrgGpuBuffer  *cell,
-                                 LrgGpuBuffer  *blend)
+                                 LrgGpuBuffer  *blend,
+                                 LrgGpuBuffer  *fill,
+                                 LrgGpuBuffer  *pressure)
 {
+	bind (self, KEEP_HOLD, 1);
+	lrg_gpu_buffer_bind (pressure, 2);
 	/* the work's buffer holds for a moment what cells are */
 	bind (self, KEEP_WORK, 0);
 	lrg_gpu_buffer_bind (cell, 3);
 	lrg_gpu_buffer_bind (blend, 6);
+	lrg_gpu_buffer_bind (fill, 7);
 	run_nodes (self, GPU_CELLS);
 	bind (self, KEEP_HOLD, 1);
 	lrg_gpu_buffer_bind (u, 2);

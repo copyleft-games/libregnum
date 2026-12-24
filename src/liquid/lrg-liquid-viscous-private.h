@@ -50,13 +50,15 @@ G_GNUC_INTERNAL void            _lrg_liquid_viscous_set_quality (LiquidViscous *
 /* What each cell and edge holds together, from fillings (@cell, fourth
  * number; third 0: solid) and @blend: density and thickness, viscosity times
  * dt / (density of the first liquid times dx2).  @busy: the nodes that count.
- * @u says which faces are closed. */
+ * @u says which faces are closed, the first number of @fill the filling evened
+ * out.  The first number of @cell is the pressure kept, or it is in @pressure. */
 G_GNUC_INTERNAL void            _lrg_liquid_viscous_prepare (LiquidViscous *self,
                                                              LrgWorkerTeam *team,
                                                              const gint    *busy,
                                                              const gfloat  *u,
-                                                             const gfloat  *cell,
-                                                             const gfloat  *blend);
+                                                             gfloat        *cell,
+                                                             const gfloat  *blend,
+                                                             const gfloat  *fill);
 
 /* Makes @u, 4 numbers a node, what friction leaves of it.  @push: gravity times
  * dt, by which errors are measured.  Returns the rounds it took. */
@@ -73,7 +75,7 @@ G_GNUC_INTERNAL guint           _lrg_liquid_viscous_press   (LiquidViscous *self
                                                              LrgWorkerTeam *team,
                                                              const gint    *busy,
                                                              const gfloat  *u,
-                                                             const gfloat  *cell,
+                                                             gfloat        *cell,
                                                              gfloat        *blend,
                                                              gfloat         loose);
 
@@ -84,7 +86,9 @@ G_GNUC_INTERNAL const gfloat *  _lrg_liquid_viscous_get_hold (LiquidViscous *sel
 G_GNUC_INTERNAL void            _lrg_liquid_viscous_prepare_gpu (LiquidViscous *self,
                                                                  LrgGpuBuffer  *u,
                                                                  LrgGpuBuffer  *cell,
-                                                                 LrgGpuBuffer  *blend);
+                                                                 LrgGpuBuffer  *blend,
+                                                                 LrgGpuBuffer  *fill,
+                                                                 LrgGpuBuffer  *pressure);
 G_GNUC_INTERNAL void            _lrg_liquid_viscous_solve_gpu   (LiquidViscous *self,
                                                                  LrgGpuBuffer  *u,
                                                                  const gfloat  *push);

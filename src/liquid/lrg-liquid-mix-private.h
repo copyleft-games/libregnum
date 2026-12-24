@@ -115,13 +115,42 @@ G_GNUC_INTERNAL void           _lrg_liquid_mix_pull        (LiquidMix     *self,
                                                             const gfloat  *blend,
                                                             gfloat         dt);
 
+/* The same on the graphics card.  @u and @cell are of the last step. */
+G_GNUC_INTERNAL void           _lrg_liquid_mix_step_gpu    (LiquidMix    *self,
+                                                            LrgGpuBuffer *particles,
+                                                            LrgGpuBuffer *u,
+                                                            LrgGpuBuffer *cell,
+                                                            LrgGpuBuffer *solid,
+                                                            guint         slots,
+                                                            gfloat        dt,
+                                                            const gfloat *gravity);
+G_GNUC_INTERNAL void           _lrg_liquid_mix_pull_gpu    (LiquidMix    *self,
+                                                            LrgGpuBuffer *u,
+                                                            LrgGpuBuffer *blend,
+                                                            gfloat        dt);
+/* 4 floats a particle; and 4 a node, the shares of the phases.  NULL while
+ * there is one phase. */
+G_GNUC_INTERNAL LrgGpuBuffer * _lrg_liquid_mix_get_drift_buffer (LiquidMix *self);
+G_GNUC_INTERNAL LrgGpuBuffer * _lrg_liquid_mix_get_part_buffer  (LiquidMix *self);
+/* 8 floats a particle, or NULL. */
+G_GNUC_INTERNAL LrgGpuBuffer * _lrg_liquid_mix_get_load_buffer  (LiquidMix *self);
+/* The tension of each phase against air. */
+G_GNUC_INTERNAL void           _lrg_liquid_mix_get_tensions     (LiquidMix *self,
+                                                                 gfloat    *out);
+/* All particles on the card are to be as their liquid is, at the next step. */
+G_GNUC_INTERNAL void           _lrg_liquid_mix_fill             (LiquidMix *self);
+
 /* The load of a slot: shares of the liquids, matter in kg/m3, and the
  * temperature in kelvin.  On the card fetch() reads them first and waits. */
-G_GNUC_INTERNAL gboolean       _lrg_liquid_mix_fetch       (LiquidMix *self,
-                                                            guint      slots);
+G_GNUC_INTERNAL gboolean       _lrg_liquid_mix_fetch       (LiquidMix    *self,
+                                                            LrgGpuBuffer *particles,
+                                                            guint         slots);
 G_GNUC_INTERNAL void           _lrg_liquid_mix_get_load    (LiquidMix *self,
                                                             guint      slot,
                                                             gfloat    *out);
+/* Its warmth as it is kept: degrees Celsius with the heat of melting. */
+G_GNUC_INTERNAL gfloat         _lrg_liquid_mix_get_warmth  (LiquidMix *self,
+                                                            guint      slot);
 /* Heat of a load in J/m3, counted from 0 degrees Celsius as liquid. */
 G_GNUC_INTERNAL gdouble        _lrg_liquid_mix_get_heat    (LiquidMix *self,
                                                             guint      slot);

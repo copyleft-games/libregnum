@@ -24,6 +24,19 @@ G_GNUC_INTERNAL void _lrg_liquid_flow_add_taker    (LrgLiquidFlow      *self,
 G_GNUC_INTERNAL void _lrg_liquid_flow_remove_taker (LrgLiquidFlow      *self,
                                                     gpointer            user_data);
 
+/* Volume that has its own warmth (K) and matter (kg/m3 of the flow's own
+ * kinds), and what kinds these are. */
+G_GNUC_INTERNAL gfloat _lrg_liquid_flow_add_loaded (LrgLiquidFlow *self,
+                                                    const gfloat  *point,
+                                                    gfloat         radius,
+                                                    gfloat         volume,
+                                                    const gfloat  *velocity,
+                                                    gdouble        temperature,
+                                                    const gdouble *matter);
+G_GNUC_INTERNAL const LrgLiquidMatter * _lrg_liquid_flow_get_matter (LrgLiquidFlow *self,
+                                                                     guint          number);
+G_GNUC_INTERNAL gboolean _lrg_liquid_flow_is_warm (LrgLiquidFlow *self);
+
 /* How many times it was advanced: whoever takes what falls can tell that it was
  * forgotten itself. */
 G_GNUC_INTERNAL guint32 _lrg_liquid_flow_get_round (LrgLiquidFlow *self);

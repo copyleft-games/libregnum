@@ -42,6 +42,11 @@ struct _LrgLiquidSourceComponent
 	gfloat   volume;
 	gfloat   fill;
 	gboolean jet;
+	gchar   *liquid;
+	gfloat   temperature;
+	gchar   *matter;
+	gfloat   matter_rate;
+	gfloat   heat;
 };
 
 G_DEFINE_FINAL_TYPE (LrgLiquidSourceComponent, lrg_liquid_source_component, LRG_TYPE_COMPONENT)
@@ -57,6 +62,11 @@ enum
 	SOURCE_VOLUME,
 	SOURCE_FILL,
 	SOURCE_JET,
+	SOURCE_LIQUID,
+	SOURCE_TEMPERATURE,
+	SOURCE_MATTER,
+	SOURCE_MATTER_RATE,
+	SOURCE_HEAT,
 	N_SOURCE_PROPS
 };
 
@@ -75,6 +85,9 @@ source_field (LrgLiquidSourceComponent *self,
 	case SOURCE_VELOCITY_Z: return &self->velocity[prop_id - SOURCE_VELOCITY_X];
 	case SOURCE_VOLUME: return &self->volume;
 	case SOURCE_FILL: return &self->fill;
+	case SOURCE_TEMPERATURE: return &self->temperature;
+	case SOURCE_MATTER_RATE: return &self->matter_rate;
+	case SOURCE_HEAT: return &self->heat;
 	default: return NULL;
 	}
 }
@@ -89,6 +102,10 @@ lrg_liquid_source_component_get_property (GObject    *object,
 
 	if (prop_id == SOURCE_JET)
 		g_value_set_boolean (value, LRG_LIQUID_SOURCE_COMPONENT (object)->jet);
+	else if (prop_id == SOURCE_LIQUID)
+		g_value_set_string (value, LRG_LIQUID_SOURCE_COMPONENT (object)->liquid);
+	else if (prop_id == SOURCE_MATTER)
+		g_value_set_string (value, LRG_LIQUID_SOURCE_COMPONENT (object)->matter);
 	else if (field != NULL)
 		g_value_set_float (value, *field);
 	else
@@ -105,6 +122,14 @@ lrg_liquid_source_component_set_property (GObject      *object,
 
 	if (prop_id == SOURCE_JET)
 		LRG_LIQUID_SOURCE_COMPONENT (object)->jet = g_value_get_boolean (value);
+	else if (prop_id == SOURCE_LIQUID || prop_id == SOURCE_MATTER)
+	{
+		LrgLiquidSourceComponent *self = LRG_LIQUID_SOURCE_COMPONENT (object);
+		gchar                   **name = prop_id == SOURCE_LIQUID ? &self->liquid : &self->matter;
+
+		g_free (*name);
+		*name = g_value_dup_string (value);
+	}
 	else if (field == NULL)
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	else if (*field != g_value_get_float (value))
@@ -115,6 +140,14 @@ lrg_liquid_source_component_set_property (GObject      *object,
 }
 
 static void
+lrg_liquid_source_component_finalize (GObject *object)
+{
+	g_free (LRG_LIQUID_SOURCE_COMPONENT (object)->liquid);
+	g_free (LRG_LIQUID_SOURCE_COMPONENT (object)->matter);
+	G_OBJECT_CLASS (lrg_liquid_source_component_parent_class)->finalize (object);
+}
+
+static void
 lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 {
 	GObjectClass     *object_class = G_OBJECT_CLASS (klass);
@@ -122,6 +155,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 
 	object_class->get_property = lrg_liquid_source_component_get_property;
 	object_class->set_property = lrg_liquid_source_component_set_property;
+	object_class->finalize = lrg_liquid_source_component_finalize;
 
 	/**
 	 * LrgLiquidSourceComponent:rate:
@@ -198,6 +232,56 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 */
 	source_props[SOURCE_JET] = g_param_spec_boolean ("jet", NULL, "Comes out as particles", FALSE,
 	                                                 G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgLiquidSourceComponent:liquid:
+	 *
+	 * What it gives, a preset of #LrgLiquid; empty: the liquid of the box.  A
+	 * #LrgLiquidSourceComponent:jet can be of any, and with
+	 * #LrgLiquidSourceComponent:volume a ball of it is there when the level
+	 * begins.  On floors it is a film if it is lighter and does not mix; any
+	 * other counts as the liquid of the box.
+	 *
+	 * Since: 0.36
+	 */
+	source_props[SOURCE_LIQUID] = g_param_spec_string ("liquid", NULL, "What comes out, empty: as in the box", "", rw);
+
+	/**
+	 * LrgLiquidSourceComponent:temperature:
+	 *
+	 * How warm a jet is, in kelvin; 0: as its liquid's numbers are for.
+	 *
+	 * Since: 0.36
+	 */
+	source_props[SOURCE_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "Kelvin, 0: the liquid's own", 0.0f, 1e5f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidSourceComponent:matter:
+	 *
+	 * What it puts into the liquid around it, that of an
+	 * #LrgLiquidParticlesComponent or on the floors of an #LrgLiquidComponent: a preset of #LrgLiquidMatter: a wound, a sack of salt, mud that is
+	 * stirred up.  It needs no #LrgLiquidSourceComponent:rate.
+	 *
+	 * Since: 0.36
+	 */
+	source_props[SOURCE_MATTER] = g_param_spec_string ("matter", NULL, "Salt, dye, ink, mud, sand, or none", "", rw);
+
+	/**
+	 * LrgLiquidSourceComponent:matter-rate:
+	 *
+	 * Kilograms a second of #LrgLiquidSourceComponent:matter.
+	 *
+	 * Since: 0.36
+	 */
+	source_props[SOURCE_MATTER_RATE] = g_param_spec_float ("matter-rate", NULL, "Kilograms a second", 0.0f, 1e6f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidSourceComponent:heat:
+	 *
+	 * Watts it gives the liquid around it, below 0 takes: a flame, a heating coil, ice.
+	 *
+	 * Since: 0.36
+	 */
+	source_props[SOURCE_HEAT] = g_param_spec_float ("heat", NULL, "Watts", -1e9f, 1e9f, 0.0f, rw);
 	g_object_class_install_properties (object_class, N_SOURCE_PROPS, source_props);
 }
 
@@ -247,6 +331,9 @@ struct _LrgLiquidComponent
 	gfloat           water_depth;
 	gfloat           manning;
 	gfloat           rain;
+	gfloat           warmth[5];     /* of what is there, then of the air and what goes there, and of the floors */
+	gboolean         warm_new;
+	gchar           *names[LRG_LIQUID_FLOW_MAX_MATTERS];      /* the presets the flow's matters are */
 	gboolean         capture;
 
 	Making          *making;        /* a flow that a thread works on */
@@ -287,6 +374,11 @@ enum
 	PROP_MANNING,
 	PROP_RAIN,
 	PROP_CAPTURE,
+	PROP_TEMPERATURE,
+	PROP_AIR_TEMPERATURE,
+	PROP_AIR_TRANSFER,
+	PROP_WALL_TEMPERATURE,
+	PROP_WALL_TRANSFER,
 	N_PROPS
 };
 
@@ -419,7 +511,12 @@ forget_making (LrgLiquidComponent *self)
 static void
 reset (LrgLiquidComponent *self)
 {
+	guint k;
+
 	forget_making (self);
+	for (k = 0; k < LRG_LIQUID_FLOW_MAX_MATTERS; k++)
+		g_clear_pointer (&self->names[k], g_free);
+	self->warm_new = TRUE;
 	if (self->sources == NULL)
 		return;         /* disposed of */
 	if (self->floats != NULL && self->flow != NULL)
@@ -573,6 +670,20 @@ ensure_flow (LrgLiquidComponent *self,
 }
 
 /* Springs, baths and drains in the box. */
+/* Whether a source gives something that floats on the liquid of the box. */
+static gboolean
+is_film (LrgLiquidComponent       *self,
+         LrgLiquidSourceComponent *source)
+{
+	g_autoptr(LrgLiquid) what = NULL;
+	const LrgLiquid     *own = lrg_liquid_flow_get_liquid (self->flow);
+
+	if (source->liquid == NULL || *source->liquid == '\0' || g_strcmp0 (source->liquid, self->liquid) == 0)
+		return FALSE;
+	what = lrg_liquid_new_preset (source->liquid);
+	return what != NULL && !lrg_liquid_mixes_with (what, own) && what->density < own->density;
+}
+
 static void
 ensure_sources (LrgLiquidComponent *self,
                 LrgWorld3D         *world)
@@ -601,7 +712,7 @@ ensure_sources (LrgLiquidComponent *self,
 		gfloat                    rate;
 		guint                     number;
 
-		if (entity == NULL || s->jet)
+		if (entity == NULL || s->jet || is_film (self, s))
 			continue;
 		lrg_entity3d_get_world_position (entity, p);
 		if (p[0] < self->min[0] || p[0] > self->max[0] || p[1] < self->min[1] || p[1] > self->max[1] ||
@@ -711,6 +822,72 @@ lrg_liquid_component_world_exited (LrgComponent *component,
 	stop_floating (LRG_LIQUID_COMPONENT (component));
 }
 
+/* Before anything is there, so that what a level begins with is as warm. */
+static void
+follow_warmth (LrgLiquidComponent *self)
+{
+	if (!self->warm_new)
+		return;
+	self->warm_new = FALSE;
+	if (self->warmth[0] > 0.0f)
+		lrg_liquid_flow_set_added (self->flow, self->warmth[0], NULL);
+	if (self->warmth[2] > 0.0f || self->warmth[4] > 0.0f)
+		lrg_liquid_flow_set_surroundings (self->flow, self->warmth[1], self->warmth[2], self->warmth[3], self->warmth[4]);
+}
+
+/* Mud, heat and oil of the sources over liquid. */
+static void
+bring_matter (LrgLiquidComponent *self,
+              LrgWorld3D         *world,
+              gfloat              step)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_SOURCE_COMPONENT);
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgLiquidSourceComponent *s = g_ptr_array_index (all, i);
+		LrgEntity3D              *entity = lrg_component_get_entity (LRG_COMPONENT (s));
+		const gboolean            film = is_film (self, s);
+		gfloat                    p[3];
+		guint                     k;
+
+		if (entity == NULL || s->jet || (!film && s->heat == 0.0f && !(s->matter_rate > 0.0f)) ||
+		    !lrg_component_get_enabled (LRG_COMPONENT (s)) || !lrg_entity3d_is_active_in_hierarchy (entity))
+			continue;
+		lrg_entity3d_get_world_position (entity, p);
+		if (p[0] < self->min[0] || p[0] > self->max[0] || p[1] < self->min[1] || p[1] > self->max[1] ||
+		    p[2] < self->min[2] || p[2] > self->max[2])
+			continue;
+		if (film)
+		{
+			g_autoptr(LrgLiquid) oil = lrg_liquid_new_preset (s->liquid);
+			const gboolean       first = g_object_get_data (G_OBJECT (s), "lrg-liquid-poured") == NULL;
+			const gdouble        volume = MAX ((gdouble) s->rate, 0.0) * step + (first ? s->volume : 0.0);
+
+			/* what finds no water yet waits for it */
+			if (volume > 0.0 && lrg_liquid_flow_add_film (self->flow, oil, p, s->radius, volume) > 0.0)
+				g_object_set_data (G_OBJECT (s), "lrg-liquid-poured", s);
+		}
+		if (s->heat != 0.0f)
+			(void) lrg_liquid_flow_give_heat (self->flow, p, s->radius, (gdouble) s->heat * step);
+		if (!(s->matter_rate > 0.0f) || s->matter == NULL || *s->matter == '\0')
+			continue;
+		for (k = 0; k < LRG_LIQUID_FLOW_MAX_MATTERS && self->names[k] != NULL && strcmp (self->names[k], s->matter) != 0; k++)
+			;
+		if (k < LRG_LIQUID_FLOW_MAX_MATTERS && self->names[k] == NULL)
+		{
+			g_autoptr(LrgLiquidMatter) matter = lrg_liquid_matter_new_preset (s->matter);
+
+			if (matter == NULL || lrg_liquid_flow_add_matter (self->flow, matter) != k)
+				continue;
+			self->names[k] = g_strdup (s->matter);
+		}
+		if (k < LRG_LIQUID_FLOW_MAX_MATTERS)
+			(void) lrg_liquid_flow_give_matter (self->flow, p, s->radius, k, (gdouble) s->matter_rate * step);
+	}
+}
+
 /* Doors, holes, and what else changed since. */
 static void
 look_at_level (LrgLiquidComponent *self,
@@ -747,7 +924,9 @@ lrg_liquid_component_fixed_update (LrgComponent *component,
 	_lrg_liquid_air_step (self->air, world, self->flow, self->floats != NULL ? self->floats->buoyancy : NULL, self->grid, step);
 	if (self->flow == NULL)
 		return;
+	follow_warmth (self);
 	ensure_sources (self, world);
+	bring_matter (self, world, step);
 	/* after what a level begins with */
 	if (self->saved != NULL)
 	{
@@ -915,6 +1094,11 @@ lrg_liquid_component_get_property (GObject    *object,
 	case PROP_MANNING: g_value_set_float (value, self->manning); break;
 	case PROP_RAIN: g_value_set_float (value, self->rain); break;
 	case PROP_CAPTURE: g_value_set_boolean (value, self->capture); break;
+	case PROP_TEMPERATURE:
+	case PROP_AIR_TEMPERATURE:
+	case PROP_AIR_TRANSFER:
+	case PROP_WALL_TEMPERATURE:
+	case PROP_WALL_TRANSFER: g_value_set_float (value, self->warmth[prop_id - PROP_TEMPERATURE]); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -976,6 +1160,14 @@ lrg_liquid_component_set_property (GObject      *object,
 			lrg_liquid_flow_set_rain (self->flow, self->rain);
 		break;
 	case PROP_CAPTURE: self->capture = g_value_get_boolean (value); break;
+	case PROP_TEMPERATURE:
+	case PROP_AIR_TEMPERATURE:
+	case PROP_AIR_TRANSFER:
+	case PROP_WALL_TEMPERATURE:
+	case PROP_WALL_TRANSFER:
+		self->warmth[prop_id - PROP_TEMPERATURE] = g_value_get_float (value);
+		self->warm_new = TRUE;
+		break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -999,6 +1191,10 @@ lrg_liquid_component_dispose (GObject *object)
 static void
 lrg_liquid_component_finalize (GObject *object)
 {
+	guint k;
+
+	for (k = 0; k < LRG_LIQUID_FLOW_MAX_MATTERS; k++)
+		g_free (LRG_LIQUID_COMPONENT (object)->names[k]);
 	g_free (LRG_LIQUID_COMPONENT (object)->liquid);
 	g_free (LRG_LIQUID_COMPONENT (object)->saved);
 	g_free (LRG_LIQUID_COMPONENT (object)->save_id);
@@ -1122,6 +1318,52 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 * Since: 0.36
 	 */
 	props[PROP_CAPTURE] = g_param_spec_boolean ("capture", NULL, "See through the surface", TRUE, rw);
+
+	/**
+	 * LrgLiquidComponent:temperature:
+	 *
+	 * How warm the liquid is that is there at the start and that sources give
+	 * without one of their own, in kelvin; 0: as its numbers are for.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "Kelvin, 0: the liquid's own", 0.0f, 1e5f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidComponent:air-temperature:
+	 *
+	 * Of the air above it, in kelvin.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_AIR_TEMPERATURE] = g_param_spec_float ("air-temperature", NULL, "Kelvin", 0.0f, 1e5f, 293.15f, rw);
+
+	/**
+	 * LrgLiquidComponent:air-transfer:
+	 *
+	 * Heat that goes into the air, W/(m2 K); 0: none.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_AIR_TRANSFER] = g_param_spec_float ("air-transfer", NULL, "W/(m2 K), 0: keeps its heat", 0.0f, 1e6f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidComponent:wall-temperature:
+	 *
+	 * Of the floors, in kelvin.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_WALL_TEMPERATURE] = g_param_spec_float ("wall-temperature", NULL, "Kelvin", 0.0f, 1e5f, 293.15f, rw);
+
+	/**
+	 * LrgLiquidComponent:wall-transfer:
+	 *
+	 * Heat that goes into the floors, W/(m2 K); 0: none.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_WALL_TRANSFER] = g_param_spec_float ("wall-transfer", NULL, "W/(m2 K), 0: keeps its heat", 0.0f, 1e6f, 0.0f, rw);
 	g_object_class_install_properties (object_class, N_PROPS, props);
 }
 
@@ -1134,6 +1376,7 @@ lrg_liquid_component_init (LrgLiquidComponent *self)
 	self->floating = TRUE;
 	self->water_depth = 50.0f;
 	self->manning = 0.012f;
+	self->warmth[1] = self->warmth[3] = 293.15f;
 	self->capture = TRUE;
 	self->surface = lrg_water_surface_new ();
 	self->air = _lrg_liquid_air_new ();

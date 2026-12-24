@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "lrg-liquid-mix-private.h"
+#include "lrg-liquid-mix-glsl.h"
 #include "lrg-liquid-private.h"
 #include "lrg-liquid-particles.h"
 
@@ -55,6 +56,66 @@ typedef struct
 	gint    matter;
 	gdouble amount;
 } Gift;
+
+enum
+{
+	MIX_PUT,
+	MIX_FILL,
+	MIX_WIPE,
+	MIX_COUNT,
+	MIX_SUMS,
+	MIX_BLUR,
+	MIX_DRIFT,
+	MIX_MEAN,
+	MIX_TRADE,
+	MIX_LOADS,
+	MIX_GIFT,
+	MIX_PULL,
+	N_MIX
+};
+
+enum
+{
+	HAS_COUNT,
+	HAS_PART,
+	HAS_DRIFT,
+	HAS_NUMBERS,
+	HAS_LOAD,          /* these when particles have numbers of their own */
+	HAS_SUM,
+	HAS_MEAN,
+	HAS_CHANGE,
+	HAS_GIFTS,
+	N_HAS
+};
+
+/* What the programs know of the liquids and matters. */
+typedef struct
+{
+	gint32 counts[4];
+	gfloat air[4];
+	gfloat more[4];
+	struct { gfloat a[4]; gfloat b[4]; gfloat c[4]; gfloat d[4]; gfloat e[4]; } liquid[LIQUID_MIX_LIQUIDS];
+	struct { gfloat a[4]; gfloat b[4]; } matter[LIQUID_MIX_MATTERS];
+	gfloat pair[16][4];
+	gfloat rule[16][4];
+} CardNumbers;
+
+typedef struct
+{
+	gint32 slot[4];
+	gfloat share[4];
+	gfloat rest[4];
+} CardNew;
+
+/* A gift on the card: state 0 none, 1 looking for liquid, 2 given. */
+typedef struct
+{
+	gfloat place[4];
+	gfloat what[4];
+	gint32 state[4];
+} CardGift;
+
+#define CARD_GIFTS (64)
 
 /* A cell's liquid, by the phase there is most of. */
 typedef struct
@@ -88,7 +149,6 @@ struct _LiquidMix
 	guint                n_matters;
 	LiquidMixAround      around;
 	gboolean             loaded;
-	gboolean             around_set;
 
 	/* from the above */
 	gfloat               weight;                                          /* m/s2, for which @rise is */
@@ -110,6 +170,18 @@ struct _LiquidMix
 	gfloat              *change;     /* like @sum: what a cell gets, and in SUM_N how fast it evens out */
 	CellMean            *mean;       /* one a node */
 	gfloat              *skin;       /* N/m */
+	/* graphics card */
+	LrgGpuCompute       *compute;
+	LrgGpuProgram       *programs[N_MIX];
+	LrgGpuBuffer        *buffers[N_HAS];
+	LrgGpuBuffer        *news;
+	GArray              *fresh;      /* CardNew */
+	guint8               given[CARD_GIFTS];     /* a place of HAS_GIFTS is in use */
+	LrgGpuReadback      *told;       /* how they stand */
+	gboolean             changed;    /* what the programs know */
+	gboolean             fill;
+	gboolean             failed;
+
 	const LiquidMixStep *step;
 	gfloat              *u;
 	const gfloat        *blend;
@@ -138,6 +210,17 @@ _lrg_liquid_mix_new (const gint    *n,
 	self->max = max;
 	self->gifts = g_array_new (FALSE, FALSE, sizeof (Gift));
 	self->around.air_temperature = self->around.wall_temperature = 293.15f;
+	if (compute != NULL)
+	{
+		if (lrg_gpu_compute_get_max_buffers (compute) < 9)
+		{
+			g_set_error_literal (error, LRG_GPU_COMPUTE_ERROR, LRG_GPU_COMPUTE_ERROR_UNSUPPORTED, "several liquids need 9 storage buffers");
+			_lrg_liquid_mix_free (self);
+			return NULL;
+		}
+		self->compute = g_object_ref (compute);
+		self->fresh = g_array_new (FALSE, FALSE, sizeof (CardNew));
+	}
 	return self;
 }
 
@@ -150,6 +233,14 @@ _lrg_liquid_mix_free (LiquidMix *self)
 		return;
 	for (i = 0; i < self->n_matters; i++)
 		lrg_liquid_matter_free (self->matters[i]);
+	for (i = 0; i < N_MIX; i++)
+		g_clear_object (&self->programs[i]);
+	for (i = 0; i < N_HAS; i++)
+		g_clear_object (&self->buffers[i]);
+	g_clear_object (&self->news);
+	g_clear_object (&self->told);
+	g_clear_object (&self->compute);
+	g_clear_pointer (&self->fresh, g_array_unref);
 	g_array_unref (self->gifts);
 	g_free (self->load);
 	g_free (self->drift);
@@ -165,7 +256,7 @@ _lrg_liquid_mix_free (LiquidMix *self)
 static void
 make_room (LiquidMix *self)
 {
-	if (self->count != NULL)
+	if (self->count != NULL || self->compute != NULL)
 		return;
 	self->count = g_new0 (gfloat, self->nodes * 4);
 	self->part = g_new0 (gfloat, self->nodes * 4);
@@ -195,6 +286,9 @@ _lrg_liquid_mix_set_loaded (LiquidMix *self)
 	if (self->loaded)
 		return;
 	self->loaded = TRUE;
+	self->changed = TRUE;
+	if (self->compute != NULL)
+		return;
 	make_room (self);
 	self->load = g_new0 (gfloat, (gsize) self->max * LIQUID_MIX_LOAD);
 	self->sum = g_new0 (gfloat, self->nodes * MIX_SUM);
@@ -254,6 +348,7 @@ _lrg_liquid_mix_set_liquids (LiquidMix         *self,
 			self->join[p][q] = MIN (self->tension[p][q] / (a->viscosity + b->viscosity), 4.0f * self->dx);
 		}
 	self->weight = -1.0f;
+	self->changed = TRUE;
 	if (self->n_phases > 1)
 		make_room (self);
 	if (blends)
@@ -273,6 +368,7 @@ weigh (LiquidMix    *self,
 	if (fabsf (g - self->weight) < 1e-3f * g)
 		return;
 	self->weight = g;
+	self->changed = TRUE;
 	for (i = 0; i < self->n_liquids; i++)
 		for (j = 0; j < self->n_liquids; j++)
 		{
@@ -294,6 +390,7 @@ _lrg_liquid_mix_add_matter (LiquidMix             *self,
 {
 	if (self->n_matters >= LIQUID_MIX_MATTERS)
 		return G_MAXUINT;
+	self->changed = TRUE;
 	self->matters[self->n_matters] = _lrg_liquid_matter_copy_checked (matter);
 	return self->n_matters++;
 }
@@ -316,7 +413,7 @@ _lrg_liquid_mix_set_around (LiquidMix             *self,
                             const LiquidMixAround *around)
 {
 	self->around = *around;
-	self->around_set = TRUE;
+	self->changed = TRUE;
 }
 
 gfloat
@@ -346,8 +443,22 @@ _lrg_liquid_mix_put_fresh (LiquidMix    *self,
                            gfloat        temperature,
                            const gfloat *matter)
 {
-	if (self->loaded)
-		set_first_load (self, liquid, temperature, matter, &self->load[(gsize) slot * LIQUID_MIX_LOAD]);
+	if (!self->loaded)
+		return;
+	if (self->compute != NULL)
+	{
+		CardNew one;
+		gfloat  load[LIQUID_MIX_LOAD];
+
+		set_first_load (self, liquid, temperature, matter, load);
+		memset (&one, 0, sizeof one);
+		one.slot[0] = (gint32) slot;
+		memcpy (one.share, load, sizeof one.share);
+		memcpy (one.rest, &load[4], sizeof one.rest);
+		g_array_append_val (self->fresh, one);
+		return;
+	}
+	set_first_load (self, liquid, temperature, matter, &self->load[(gsize) slot * LIQUID_MIX_LOAD]);
 }
 
 void
@@ -532,10 +643,12 @@ blur_layers (guint    first,
              gpointer data)
 {
 	LiquidMix *self = data;
+	gfloat     tension[4];
 	gint       x;
 	gint       y;
 	gint       z;
 
+	_lrg_liquid_mix_get_tensions (self, tension);
 	for (z = (gint) first; z < (gint) last; z++)
 		for (y = 0; y < self->n[1]; y++)
 			for (x = 0; x < self->n[0]; x++)
@@ -563,8 +676,7 @@ blur_layers (guint    first,
 				for (p = 0; p < 4; p++)
 				{
 					self->part[at * 4 + p] = all > 0.0f ? s[p] / all : 0.0f;
-					if (p < self->n_phases)
-						pull += self->part[at * 4 + p] * self->liquids[self->n_phases == self->n_liquids ? p : 0]->surface_tension;
+					pull += self->part[at * 4 + p] * tension[p];
 				}
 				self->skin[at] = all > 0.0f ? pull : 0.0f;
 			}
@@ -798,6 +910,9 @@ trade_layers (guint    first,
 						if (!shut)
 							w += me->shine * STEFAN * (me->t * me->t + to * to) * (me->t + to);
 						w = 1.0f / (1.0f / w + 0.5f * dx / MAX (me->conductivity, 1e-3f));
+						/* a particle that looks over the edge of its cell is
+						 * no block of liquid with five sides */
+						w *= MIN (2.0f * me->n / PER_CELL, 1.0f);
 						d[SUM_ALL_HEAT] += MIN (PER_CELL * w * dt / dx, me->room / 7.0f) * (to - me->t);
 						continue;
 					}
@@ -1149,14 +1264,356 @@ _lrg_liquid_mix_pull (LiquidMix     *self,
 }
 
 /* ==========================================================================
+ * On the graphics card
+ * ========================================================================== */
+
+/* The programs and buffers for what is needed now, and the numbers. */
+static gboolean
+prepare_gpu (LiquidMix *self)
+{
+	const struct { const gchar *name; const gchar *source; gboolean loaded; } sources[N_MIX] = {
+		{ "liquid put", mix_put_glsl, TRUE }, { "liquid fill", mix_fill_glsl, TRUE }, { "liquid wipe", mix_wipe_glsl, FALSE },
+		{ "liquid count", mix_count_glsl, FALSE }, { "liquid sum", mix_sum_glsl, TRUE }, { "liquid part", mix_blur_glsl, FALSE },
+		{ "liquid drift", mix_drift_glsl, FALSE }, { "liquid mean", mix_mean_glsl, TRUE }, { "liquid trade", mix_trade_glsl, TRUE },
+		{ "liquid load", mix_load_glsl, TRUE }, { "liquid gift", mix_gift_glsl, TRUE }, { "liquid pull", mix_pull_glsl, FALSE }
+	};
+	const gsize       sizes[N_HAS] = {
+		16 * self->nodes, 16 * self->nodes, 16 * (gsize) self->max, sizeof (CardNumbers), 32 * (gsize) self->max, 4 * MIX_SUM * self->nodes,
+		80 * self->nodes, 48 * self->nodes, sizeof (CardGift) * CARD_GIFTS
+	};
+	g_autoptr(GError) error = NULL;
+	CardNumbers       now;
+	guint             i;
+	guint             j;
+
+	if (self->failed)
+		return FALSE;
+	for (i = 0; i < N_MIX && error == NULL; i++)
+	{
+		if (self->programs[i] != NULL || (sources[i].loaded && !self->loaded))
+			continue;
+		self->programs[i] = lrg_gpu_program_new (self->compute, sources[i].name, sources[i].source, NULL, &error);
+		if (self->programs[i] == NULL || i == MIX_PUT)
+			continue;
+		lrg_gpu_program_set_ints (self->programs[i], "n", self->n, 3);
+		lrg_gpu_program_set_floats (self->programs[i], "origin", self->origin, 3);
+		lrg_gpu_program_set_float (self->programs[i], "dx", self->dx);
+	}
+	for (i = 0; i < N_HAS && error == NULL; i++)
+	{
+		if (self->buffers[i] != NULL || (i >= HAS_LOAD && !self->loaded))
+			continue;
+		self->buffers[i] = lrg_gpu_buffer_new (self->compute, sizes[i], NULL, &error);
+		if (self->buffers[i] != NULL)
+			lrg_gpu_buffer_clear (self->buffers[i]);
+	}
+	if (error != NULL)
+	{
+		g_warning ("LrgLiquidParticles: liquids do not mix on this graphics card: %s", error->message);
+		self->failed = TRUE;
+		return FALSE;
+	}
+	if (!self->changed)
+		return TRUE;
+	self->changed = FALSE;
+	memset (&now, 0, sizeof now);
+	now.counts[0] = (gint32) self->n_liquids;
+	now.counts[1] = (gint32) self->n_matters;
+	now.counts[2] = (gint32) self->n_phases;
+	now.air[0] = self->around.air_temperature;
+	now.air[1] = self->around.air_transfer;
+	now.air[2] = self->around.wall_temperature;
+	now.air[3] = self->around.wall_transfer;
+	now.more[0] = MAX (self->weight, 0.0f);
+	for (i = 0; i < self->n_liquids; i++)
+	{
+		const LrgLiquid *l = self->liquids[i];
+
+		now.liquid[i].a[0] = l->density;
+		now.liquid[i].a[1] = logf (MAX (l->viscosity, 1e-7f));
+		now.liquid[i].a[2] = l->viscosity_b;
+		now.liquid[i].a[3] = l->viscosity_c;
+		now.liquid[i].b[0] = l->temperature;
+		now.liquid[i].b[1] = l->surface_tension;
+		now.liquid[i].b[2] = l->tension_slope;
+		now.liquid[i].b[3] = self->room[i];
+		memcpy (now.liquid[i].c, l->expansion, sizeof l->expansion);
+		now.liquid[i].c[3] = l->yield_stress;
+		now.liquid[i].d[0] = l->freezing_point;
+		now.liquid[i].d[1] = l->freezing_range;
+		now.liquid[i].d[2] = l->fusion_heat / l->heat_capacity;
+		now.liquid[i].d[3] = l->conductivity;
+		now.liquid[i].e[0] = l->emissivity;
+		now.liquid[i].e[1] = (gfloat) self->phase_of[i];
+		now.liquid[i].e[2] = _lrg_liquid_heat_of (l, l->temperature) - CELSIUS;
+	}
+	for (i = 0; i < self->n_matters; i++)
+	{
+		const LrgLiquidMatter *m = self->matters[i];
+
+		now.matter[i].a[0] = m->density;
+		now.matter[i].a[1] = m->diameter;
+		now.matter[i].a[2] = m->contraction;
+		now.matter[i].a[3] = m->packing;
+		now.matter[i].b[0] = m->diffusivity;
+	}
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 4; j++)
+		{
+			memcpy (now.pair[i * 4 + j], self->pair[i][j], sizeof now.pair[0]);
+			now.rule[i * 4 + j][0] = self->rise[i][j];
+			now.rule[i * 4 + j][1] = self->power[i][j];
+			now.rule[i * 4 + j][2] = self->tension[i][j];
+			now.rule[i * 4 + j][3] = self->join[i][j];
+		}
+	lrg_gpu_buffer_write (self->buffers[HAS_NUMBERS], 0, &now, sizeof now);
+	return TRUE;
+}
+
+static void
+run_slots (LiquidMix *self,
+           guint      program,
+           guint      slots)
+{
+	lrg_gpu_program_set_int (self->programs[program], "slots", (gint) slots);
+	lrg_gpu_compute_dispatch (self->compute, self->programs[program], (slots + 63) / 64, 1, 1);
+	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
+}
+
+static void
+run_cells (LiquidMix *self,
+           guint      program)
+{
+	lrg_gpu_compute_dispatch (self->compute, self->programs[program], (guint) (self->n[0] + 4) / 4, (guint) (self->n[1] + 4) / 4,
+	                          (guint) (self->n[2] + 4) / 4);
+	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
+}
+
+/* Loads of particles that are new since the last time. */
+static void
+take_in (LiquidMix    *self,
+         LrgGpuBuffer *particles,
+         guint         slots)
+{
+	const gsize size = sizeof (CardNew) * self->fresh->len;
+
+	if (!self->loaded)
+		return;
+	if (self->fill)
+	{
+		lrg_gpu_buffer_bind (particles, 0);
+		lrg_gpu_buffer_bind (self->buffers[HAS_LOAD], 2);
+		lrg_gpu_buffer_bind (self->buffers[HAS_NUMBERS], 7);
+		run_slots (self, MIX_FILL, slots);
+		self->fill = FALSE;
+	}
+	if (self->fresh->len == 0)
+		return;
+	if (self->news == NULL || lrg_gpu_buffer_get_size (self->news) < size)
+	{
+		g_clear_object (&self->news);
+		self->news = lrg_gpu_buffer_new (self->compute, MAX (size * 2, 65536), NULL, NULL);
+		if (self->news == NULL)
+			return;
+	}
+	lrg_gpu_buffer_write (self->news, 0, self->fresh->data, size);
+	lrg_gpu_buffer_bind (self->news, 1);
+	lrg_gpu_buffer_bind (self->buffers[HAS_LOAD], 2);
+	lrg_gpu_program_set_int (self->programs[MIX_PUT], "count", (gint) self->fresh->len);
+	lrg_gpu_compute_dispatch (self->compute, self->programs[MIX_PUT], (self->fresh->len + 63) / 64, 1, 1);
+	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
+	g_array_set_size (self->fresh, 0);
+}
+
+/* hand_out(): the card keeps gifts until there is liquid, and tells. */
+static void
+hand_out_gpu (LiquidMix *self,
+              guint      slots)
+{
+	LrgGpuProgram *p = self->programs[MIX_GIFT];
+	guint          last = 0;
+	guint          i;
+
+	if (self->told != NULL && lrg_gpu_readback_is_ready (self->told))
+	{
+		GBytes         *bytes = lrg_gpu_readback_get_bytes (self->told);
+		const CardGift *now = bytes != NULL ? g_bytes_get_data (bytes, NULL) : NULL;
+
+		for (i = 0; i < CARD_GIFTS && now != NULL; i++)
+			if (self->given[i] == 2 && now[i].state[0] == 2)
+				self->given[i] = 0;
+		g_clear_object (&self->told);
+	}
+	for (i = 0; i < CARD_GIFTS && self->gifts->len > 0; i++)
+	{
+		const Gift *gift = &g_array_index (self->gifts, Gift, 0);
+		CardGift    one;
+
+		if (self->given[i] != 0)
+			continue;
+		memset (&one, 0, sizeof one);
+		memcpy (one.place, gift->center, sizeof gift->center);
+		one.place[3] = gift->radius;
+		one.what[0] = (gfloat) gift->matter;
+		one.what[1] = (gfloat) gift->amount;
+		one.state[0] = 1;
+		lrg_gpu_buffer_write (self->buffers[HAS_GIFTS], i * sizeof one, &one, sizeof one);
+		/* 1: the news under way do not know of it yet */
+		self->given[i] = 1;
+		g_array_remove_index (self->gifts, 0);
+	}
+	for (i = 0; i < CARD_GIFTS; i++)
+		if (self->given[i] != 0)
+			last = i + 1;
+	if (last == 0)
+		return;
+	lrg_gpu_buffer_bind (self->buffers[HAS_GIFTS], 1);
+	lrg_gpu_buffer_bind (self->buffers[HAS_LOAD], 3);
+	lrg_gpu_program_set_int (p, "gifts", (gint) last);
+	for (i = 0; i < 3; i++)
+	{
+		lrg_gpu_program_set_int (p, "pass_", (gint) i);
+		run_slots (self, MIX_GIFT, i == 2 ? CARD_GIFTS : slots);
+	}
+	if (self->told == NULL)
+	{
+		lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_TRANSFER);
+		self->told = lrg_gpu_buffer_read_later (self->buffers[HAS_GIFTS], 0, sizeof (CardGift) * CARD_GIFTS);
+		for (i = 0; i < CARD_GIFTS; i++)
+			if (self->given[i] == 1)
+				self->given[i] = 2;
+	}
+}
+
+void
+_lrg_liquid_mix_step_gpu (LiquidMix    *self,
+                          LrgGpuBuffer *particles,
+                          LrgGpuBuffer *u,
+                          LrgGpuBuffer *cell,
+                          LrgGpuBuffer *solid,
+                          guint         slots,
+                          gfloat        dt,
+                          const gfloat *gravity)
+{
+	guint i;
+
+	weigh (self, gravity);
+	if ((self->n_phases < 2 && !self->loaded) || !prepare_gpu (self))
+		return;
+	for (i = MIX_DRIFT; i <= MIX_LOADS; i++)
+		if (self->programs[i] != NULL)
+		{
+			lrg_gpu_program_set_float (self->programs[i], "dt", dt);
+			lrg_gpu_program_set_floats (self->programs[i], "gravity", gravity, 3);
+		}
+	take_in (self, particles, slots);
+	lrg_gpu_buffer_bind (particles, 0);
+	lrg_gpu_buffer_bind (self->buffers[HAS_NUMBERS], 7);
+	if (self->loaded)
+		hand_out_gpu (self, slots);
+	lrg_gpu_buffer_bind (self->buffers[HAS_COUNT], 1);
+	lrg_gpu_buffer_bind (self->buffers[self->loaded ? HAS_SUM : HAS_PART], 2);
+	lrg_gpu_program_set_int (self->programs[MIX_WIPE], "loaded", self->loaded ? 1 : 0);
+	run_cells (self, MIX_WIPE);
+	run_slots (self, MIX_COUNT, slots);
+	if (self->loaded)
+	{
+		lrg_gpu_buffer_bind (self->buffers[HAS_LOAD], 3);
+		run_slots (self, MIX_SUMS, slots);
+	}
+	if (self->n_phases > 1)
+	{
+		lrg_gpu_buffer_bind (self->buffers[HAS_PART], 2);
+		run_cells (self, MIX_BLUR);
+		lrg_gpu_buffer_bind (self->buffers[HAS_DRIFT], 3);
+		run_slots (self, MIX_DRIFT, slots);
+	}
+	if (!self->loaded)
+		return;
+	lrg_gpu_buffer_bind (self->buffers[HAS_MEAN], 0);
+	lrg_gpu_buffer_bind (self->buffers[HAS_SUM], 2);
+	lrg_gpu_buffer_bind (u, 3);
+	run_cells (self, MIX_MEAN);
+	lrg_gpu_buffer_bind (self->buffers[HAS_CHANGE], 1);
+	lrg_gpu_buffer_bind (solid, 4);
+	lrg_gpu_buffer_bind (cell, 5);
+	run_cells (self, MIX_TRADE);
+	lrg_gpu_buffer_bind (particles, 0);
+	lrg_gpu_buffer_bind (self->buffers[HAS_MEAN], 2);
+	lrg_gpu_buffer_bind (self->buffers[HAS_LOAD], 3);
+	run_slots (self, MIX_LOADS, slots);
+}
+
+void
+_lrg_liquid_mix_pull_gpu (LiquidMix    *self,
+                          LrgGpuBuffer *u,
+                          LrgGpuBuffer *blend,
+                          gfloat        dt)
+{
+	if (self->n_phases < 2 || self->dx >= 0.02f || self->failed || self->programs[MIX_PULL] == NULL)
+		return;
+	lrg_gpu_program_set_float (self->programs[MIX_PULL], "dt", dt);
+	lrg_gpu_buffer_bind (self->buffers[HAS_PART], 1);
+	lrg_gpu_buffer_bind (u, 2);
+	lrg_gpu_buffer_bind (blend, 6);
+	lrg_gpu_buffer_bind (self->buffers[HAS_NUMBERS], 7);
+	run_cells (self, MIX_PULL);
+}
+
+LrgGpuBuffer *
+_lrg_liquid_mix_get_drift_buffer (LiquidMix *self)
+{
+	return self->n_phases > 1 && !self->failed ? self->buffers[HAS_DRIFT] : NULL;
+}
+
+LrgGpuBuffer *
+_lrg_liquid_mix_get_part_buffer (LiquidMix *self)
+{
+	return self->n_phases > 1 && !self->failed ? self->buffers[HAS_PART] : NULL;
+}
+
+LrgGpuBuffer *
+_lrg_liquid_mix_get_load_buffer (LiquidMix *self)
+{
+	return self->loaded && !self->failed ? self->buffers[HAS_LOAD] : NULL;
+}
+
+void
+_lrg_liquid_mix_fill (LiquidMix *self)
+{
+	self->fill = TRUE;
+}
+
+/* ==========================================================================
  * What it says
  * ========================================================================== */
 
 gboolean
-_lrg_liquid_mix_fetch (LiquidMix *self,
-                       guint      slots)
+_lrg_liquid_mix_fetch (LiquidMix    *self,
+                       LrgGpuBuffer *particles,
+                       guint         slots)
 {
-	return TRUE;
+	if (self->compute == NULL)
+		return TRUE;
+	if (!prepare_gpu (self) || slots == 0)
+		return slots == 0;
+	take_in (self, particles, slots);
+	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_TRANSFER);
+	if (self->load == NULL)
+		self->load = g_new0 (gfloat, (gsize) self->max * LIQUID_MIX_LOAD);
+	return lrg_gpu_buffer_read (self->buffers[HAS_LOAD], 0, sizeof (gfloat) * LIQUID_MIX_LOAD * slots, self->load);
+}
+
+void
+_lrg_liquid_mix_get_tensions (LiquidMix *self,
+                              gfloat    *out)
+{
+	guint i;
+
+	out[0] = out[1] = out[2] = out[3] = 0.0f;
+	/* the first liquid of a phase stands for it */
+	for (i = self->n_liquids; i-- > 0;)
+		out[self->phase_of[i]] = self->liquids[i]->surface_tension;
 }
 
 void
@@ -1169,6 +1626,13 @@ _lrg_liquid_mix_get_load (LiquidMix *self,
 
 	memcpy (out, load, 7 * sizeof (gfloat));
 	warmth_of (self, load, &out[7], &room);
+}
+
+gfloat
+_lrg_liquid_mix_get_warmth (LiquidMix *self,
+                            guint      slot)
+{
+	return self->load[(gsize) slot * LIQUID_MIX_LOAD + 7];
 }
 
 gdouble

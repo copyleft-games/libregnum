@@ -426,6 +426,39 @@ test_save (void)
 	}
 }
 
+/* What a flood carries is saved with it: mud, warmth, oil on top. */
+static void
+test_save_cargo (void)
+{
+	g_autoptr(LrgWorld3D)      world = pool_new (0.25f);
+	g_autoptr(LrgWorld3D)      next = pool_new (0.25f);
+	g_autoptr(LrgLiquid)       oil = lrg_liquid_new_preset ("oil");
+	g_autoptr(LrgLiquidMatter) mud = lrg_liquid_matter_new_preset ("mud");
+	g_autofree gchar          *text = NULL;
+	LrgLiquidFlow             *flow;
+	LrgLiquidTotals            before;
+	LrgLiquidTotals            after;
+	gfloat                     p[3];
+
+	run (world, 3.0);
+	flow = lrg_liquid_component_get_flow (liquid_of (world));
+	lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (liquid_of (world))), p);
+	lrg_liquid_flow_add_matter (flow, mud);
+	g_assert_cmpfloat (lrg_liquid_flow_give_matter (flow, p, 1.0f, 0, 2.5), ==, 2.5);
+	g_assert_cmpfloat (lrg_liquid_flow_give_heat (flow, p, 1.0f, 1e6), >, 0.99e6);
+	g_assert_cmpfloat (lrg_liquid_flow_add_film (flow, oil, p, 1.0f, 0.002), ==, 0.002);
+	run (world, 0.5);
+	lrg_liquid_flow_get_totals (flow, &before, NULL);
+	text = save (world);
+	load (next, text);
+	run (next, 3.0);
+	flow = lrg_liquid_component_get_flow (liquid_of (next));
+	lrg_liquid_flow_get_totals (flow, &after, NULL);
+	g_assert_cmpfloat_with_epsilon (after.matter[0], before.matter[0], 1e-4 * before.matter[0]);
+	g_assert_cmpfloat_with_epsilon (after.volume[1], before.volume[1], 1e-4 * before.volume[1]);
+	g_assert_cmpfloat_with_epsilon (after.temperature, before.temperature, 0.01);
+}
+
 /* Files that were cut short or spoiled change nothing and end nothing. */
 static void
 test_damaged (void)
@@ -781,6 +814,7 @@ main (int   argc,
 	g_test_add_func ("/liquid/life/other-level", test_other_level);
 	g_test_add_func ("/liquid/life/order", test_order);
 	g_test_add_func ("/liquid/life/save", test_save);
+	g_test_add_func ("/liquid/life/save-cargo", test_save_cargo);
 	g_test_add_func ("/liquid/life/damaged", test_damaged);
 	g_test_add_func ("/liquid/life/taps", test_taps);
 	g_test_add_func ("/liquid/life/hour", test_hour);

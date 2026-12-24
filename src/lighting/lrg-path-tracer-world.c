@@ -31,6 +31,8 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-water-component.h"
+#include "../liquid/lrg-liquid-renderer.h"
+#include "lrg-path-tracer-liquid.h"
 
 #include <raylib.h>
 #include "../graphics/lrg-gpu-thread-private.h"
@@ -945,6 +947,18 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 	/* where LrgAirFlowComponent leaves it */
 	if (g_object_get_data (G_OBJECT (world), "lrg-air-smoke") != NULL)
 		lrg_path_tracer_set_smoke (self, g_object_get_data (G_OBJECT (world), "lrg-air-smoke"));
+	{
+		g_autoptr(GPtrArray) wet = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_PARTICLES_COMPONENT);
+		guint                k;
+
+		for (k = 0; k < wet->len; k++)
+		{
+			LrgLiquidParticles *p = lrg_liquid_particles_component_get_particles (g_ptr_array_index (wet, k));
+
+			if (p != NULL && lrg_component_get_enabled (g_ptr_array_index (wet, k)))
+				lrg_path_tracer_add_liquid (self, p);
+		}
+	}
 	reader.tracer = self;
 	reader.world = world;
 	reader.shared = shared;

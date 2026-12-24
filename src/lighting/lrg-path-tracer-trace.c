@@ -4166,7 +4166,7 @@ path_trace (Path  *p,
 			solid = FALSE;
 
 		/* smoke on the way: the stretch ends there, and what is before it counts */
-		if (s->smoke != NULL && p->n_media == 0 && !last &&
+		if (s->smoke != NULL && (p->n_media > 0) == s->smoke->within && !last &&
 		    smoke_meets (p, solid || water || floor_hit || edge ? t : PT_FAR, &t, &heat))
 		{
 			smoky = TRUE;
