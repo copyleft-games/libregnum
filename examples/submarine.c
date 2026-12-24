@@ -92,7 +92,7 @@ static const Scene lost_scenes[] = {
 	  "The more of them, the faster it goes", TRUE, FALSE, FALSE, 0.0f },
 	{ 0.5, 11.0, FALSE, { { 10000.0f, 20.0f, 0.0f }, { 10000.0f, 20.0f, 0.0f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
 	  "Ten kilometres away, in the sea", TRUE, FALSE, FALSE, 0.0f },
-	{ 0.004, 24.0, FALSE, { { -5.6f, 1.0f, 2.6f }, { -5.9f, 0.7f, 1.4f } }, { { 0.0f, 0.0f, 0.9f }, { 0.0f, 0.0f, 0.3f } }, 50.0f,
+	{ 0.02, 24.0, FALSE, { { -5.6f, 1.0f, 2.6f }, { -5.9f, 0.7f, 1.4f } }, { { 0.0f, 0.0f, 0.9f }, { 0.0f, 0.0f, 0.3f } }, 50.0f,
 	  "", TRUE, TRUE, FALSE, 2.0f }
 };
 
@@ -726,12 +726,13 @@ take_helm (Boat *boat)
  * after gets as fast as it is within some more. */
 static gdouble
 slow_step (const Boat *boat,
-           gdouble     since)
+           gdouble     lasts)
 {
-	const gdouble slowest = boat->lasts / (11.0 * 60.0);
-	const gdouble after = since - 11.5;
+	const gdouble slowest = lasts / (10.0 * 60.0);
 
-	return after <= 0.0 ? slowest : MIN (slowest * exp (after * 1.35), STEP);
+	if (!boat->folded)
+		return 4.0 * slowest;
+	return CLAMP (slowest + 0.022 * (boat->time - boat->end - 1.2 * lasts), slowest, STEP);
 }
 
 /* What lights and floats round about whoever films. */
@@ -966,7 +967,7 @@ run (const gchar *film,
 			}
 			if (s->slow)
 			{
-				const gdouble dt = boat.folded ? slow_step (&boat, since) : lasts / 660.0;
+				const gdouble dt = slow_step (&boat, lasts);
 
 				lrg_world3d_set_fixed_step (boat.world, (gfloat) dt);
 				step (&boat, dt);
@@ -984,7 +985,7 @@ run (const gchar *film,
 			{
 				/* a film of hundredths of a second has no sound that could be heard; it
 				 * comes back when time goes on as it does */
-				const gdouble dt = s->slow && boat.folded ? slow_step (&boat, since) : s->slow ? 0.0 : STEP;
+				const gdouble dt = s->slow ? slow_step (&boat, lasts) : STEP;
 
 				/* and nobody in it hears it to its end */
 				const gdouble ears = s->inside && s->last && boat.folded ? CLAMP (1.0 - (boat.time - boat.end) / boat.lasts, 0.0, 1.0) : 1.0;

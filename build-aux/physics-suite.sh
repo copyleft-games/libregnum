@@ -110,11 +110,19 @@ test-depth /depth/bell
 test-depth /depth/pump
 test-depth /depth/crush
 test-depth /depth/books
+test-depth /depth/squeeze
+test-depth /depth/cracks
+test-depth /depth/collapse-time
+test-depth /depth/jet-breakup
+test-depth /depth/loss
 test-depth-level /depth-level/trim
 test-depth-level /depth-level/drive
 test-depth-level /depth-level/story
 test-depth-level /depth-level/inside
-test-depth-level /depth-level/sounds"
+test-depth-level /depth-level/sounds
+test-depth-level /depth-level/harbour
+test-depth-level /depth-level/lift
+test-depth-level /depth-level/mounts"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

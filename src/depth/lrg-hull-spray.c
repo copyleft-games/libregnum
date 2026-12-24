@@ -897,7 +897,9 @@ static const gchar spray_fs[] =
 	"    } else {\n"
 	/* a strand of a jet: glass as long as it holds together, white threads after */
 	"        float along = how.z + corner.y * how.w;\n"
-	"        float torn = how.y;\n"
+	"        float torn = max(how.y, 0.0);\n"
+	/* it does not begin with an edge */
+	"        if (how.y < 0.0) a *= smoothstep(-1.0, -0.3, corner.y);\n"
 	/* the same threads whichever strand draws them, long as a sixtieth of a second */
 	"        float thread = 0.6 * noise(vec3(aside * 210.0, along * 1.3, 1.0)) + 0.4 * noise(vec3(aside * 560.0, along * 2.1, 7.0));\n"
 	"        float across = 1.0 - corner.x * corner.x;\n"
@@ -1069,7 +1071,7 @@ draw_way (HullSpray    *self,
 				                               : (strands > 1 ? 0.10f : 0.20f) * share * torn;
 
 				if (thick > 0.004f)
-					add_quad (self, 4u, middle, half, wide, light, thick, pass == 0 ? torn : 1.0f,
+					add_quad (self, 4u, middle, half, wide, light, thick, i == 0 ? -1.0f : pass == 0 ? torn : 1.0f,
 					          gone + 0.5f * length - way->speed * (gfloat) fmod (self->time, 60.0) * 0.21f, 0.5f * length,
 					          0.5f * way->length * place + 3.0f * (gfloat) (way->seed % 17u));
 			}
