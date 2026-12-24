@@ -65,8 +65,8 @@ static const Shot shots[] = {
 	{ 9.0, { -1.9f, 1.9f, 7.0f }, { -1.6f, 1.6f, 0.0f }, 42.0f, 3, "A closed cabin is flooded from below: its air holds the water back" },
 	{ 23.0, { -2.3f, 2.4f, 5.2f }, { -2.0f, 1.9f, 0.0f }, 42.0f, 2, "A valve in the roof is opened" },
 	{ 33.0, { 2.4f, 2.5f, 7.2f }, { 1.9f, 2.2f, 0.0f }, 44.0f, 2, "A bell is let down: Boyle's law" },
-	{ 45.0, { 7.2f, 2.3f, 5.6f }, { 7.0f, 0.9f, -0.2f }, 44.0f, 1, "Crude oil burns on water until it is a millimetre thin" },
-	{ 56.0, { 16.3f, 1.55f, 3.6f }, { 16.5f, 1.3f, 0.0f }, 44.0f, 20, "A kettle in a cold night: 20 times as fast" }
+	{ 45.0, { 7.2f, 2.3f, 5.6f }, { 7.0f, 0.9f, -0.2f }, 44.0f, 1, "Crude oil burns on water: a millimetre thin it would go out" },
+	{ 56.0, { 16.3f, 1.55f, 3.6f }, { 16.5f, 1.3f, 0.0f }, 44.0f, 20, "A kettle on a cold day: 20 times as fast" }
 };
 #define FILM_END 71.0
 
@@ -219,7 +219,7 @@ direct (Works  *works,
 	g_object_set (part (works, "Siphon", LRG_TYPE_PIPE_COMPONENT), "open", time >= 1.5 ? 1.0f : 0.0f, NULL);
 	g_object_set (part (works, "Main", LRG_TYPE_LIQUID_SOURCE_COMPONENT), "rate", time >= 9.0 && time < 33.0 && works->water < 200.0 ? 2.0f : 0.0f, NULL);
 	g_object_set (part (works, "Vent", LRG_TYPE_PIPE_COMPONENT), "open", time >= 24.0 ? 1.0f : 0.0f, NULL);
-	g_object_set (part (works, "Oil", LRG_TYPE_BOND_SOURCE_COMPONENT), "rate", time >= 45.0 && time < 47.0 ? 3500.0f : 0.0f, "lit",
+	g_object_set (part (works, "Oil", LRG_TYPE_BOND_SOURCE_COMPONENT), "rate", time >= 45.0 && time < 46.3 ? 3500.0f : 0.0f, "lit",
 	              time >= 47.0 && time < 48.0, NULL);
 	g_object_set (part (works, "Diver", LRG_TYPE_BOND_SOURCE_COMPONENT), "rate", time >= 37.0 && time < 45.0 ? 8.0f : 0.0f, NULL);
 	g_object_set (part (works, "Kettle", LRG_TYPE_VESSEL_COMPONENT), "watts", time >= 55.0 ? 3000.0f : 0.0f, NULL);

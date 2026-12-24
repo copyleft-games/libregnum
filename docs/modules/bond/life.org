@@ -70,7 +70,7 @@ Steam condenses on panes and on the walls of rooms that are colder than its dew 
 
 [[file:images/kitchen.png]]
 
-A kettle of 3 kW after five minutes, 5 °C of frost outside.
+The window of a kitchen after five minutes of a kettle of 3 kW, 5 °C of frost outside.
 
 ** Bubbles
 :PROPERTIES:

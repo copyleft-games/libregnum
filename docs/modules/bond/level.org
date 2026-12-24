@@ -43,7 +43,11 @@ One =bond3d= anywhere joins what the level has: the rooms of its =air-flow3d= (o
 
 In a level with a =bond3d= the gas has a grid of its own, besides the one that sound uses: to sound deep water is something solid that reflects, to the gas it is not. That costs the memory and the updates of a second grid.
 
-A door that opens needs nothing: the grids see it, and water and air change places through it. Valves, pumps, burners and lids go over the network with the other switches ([[file:../air/multiplayer.org][several machines]]).
+A door that opens needs nothing: the grids see it, and water and air change places through it. Valves, pumps, burners and lids go over the network with the other switches ([[file:../air/multiplayer.org][several machines]]); how full a tank is does not, so each machine works that out for itself.
+
+[[file:../../editor/images/air-bond.png]]
+
+/The siphon of the example in the editor: vessels with what is in them, the pipe over the rim./
 
 In the editor they are under Create > Air and Liquids, with presets and handles; =Check= says when a pipe names a vessel that is not there, or the =bond3d= is missing ([[file:../../editor/air.org][Air in the editor]]).
 
