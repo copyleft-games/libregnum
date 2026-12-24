@@ -65,4 +65,87 @@ G_GNUC_INTERNAL void          _lrg_air_heat_capacity    (const gfloat      *cont
                                                          gdouble           *out_r,
                                                          gdouble           *out_cv);
 
+/* ==========================================================================
+ * What LrgAirLayers needs of it: the air of a room by height is worked out
+ * there, and this is what it reads and writes (lrg-air-layers.c).
+ * ========================================================================== */
+
+/* kg/kmol of a species; 0 for what is no gas (soot, a tracer). */
+G_GNUC_INTERNAL gdouble       _lrg_air_species_molar    (guint              species);
+/* J/kg of it at a temperature, and with the work of its pressure. */
+G_GNUC_INTERNAL gdouble       _lrg_air_species_energy   (guint              species,
+                                                         gdouble            temperature);
+G_GNUC_INTERNAL gdouble       _lrg_air_species_enthalpy (guint              species,
+                                                         gdouble            temperature);
+/* Of @mass kg of each species: the energy of a temperature, the temperature of
+ * an energy, and sum of m R: p V = that times T. */
+G_GNUC_INTERNAL gdouble       _lrg_air_energy_of        (const gdouble     *mass,
+                                                         gdouble            temperature);
+G_GNUC_INTERNAL gdouble       _lrg_air_temperature_of   (const gdouble     *mass,
+                                                         gdouble            energy);
+G_GNUC_INTERNAL gdouble       _lrg_air_gas_constant     (const gdouble     *mass);
+/* Burns @share of the fuel in @mass as far as there is oxygen, with its heat
+ * into @energy; returns the kg.  And how fast a flame goes through it. */
+G_GNUC_INTERNAL gdouble       _lrg_air_burn_mixture     (gdouble           *mass,
+                                                         gdouble           *energy,
+                                                         gdouble            share);
+G_GNUC_INTERNAL gdouble       _lrg_air_flame_speed      (const gdouble     *mass);
+
+typedef enum
+{
+	AIR_WAY_OPENING,
+	AIR_WAY_CRACK,
+	AIR_WAY_FAN,
+	AIR_WAY_TANK
+} AirWayKind;
+
+/* A way in or out of a room as the last step left it. */
+typedef struct
+{
+	AirWayKind kind;
+	guint      source;         /* the number of the opening or wall, the id of a fan or tank */
+	guint      room[2];        /* 0: the outside, or a tank */
+	guint      tank[2];        /* the id of a tank on that side, 0 for none */
+	gdouble    low;            /* heights of the way; the same for a fan or a tank */
+	gdouble    high;
+	gdouble    area;           /* m2 */
+	gdouble    net;            /* kg/s from side 0 to side 1 */
+} AirGasWay;
+
+/* Fills @out (AirGasWay) with all of them; returns how many. */
+G_GNUC_INTERNAL guint         _lrg_air_gas_get_ways     (LrgAirGas         *self,
+                                                         GArray            *out);
+
+/* The coefficient of openings (LrgAirGas:discharge) and the gravity. */
+G_GNUC_INTERNAL gdouble       _lrg_air_gas_get_discharge (LrgAirGas        *self);
+G_GNUC_INTERNAL gdouble       _lrg_air_gas_get_gravity   (LrgAirGas        *self);
+
+/* The masses, energy, volume and middle height of a room; FALSE when there is
+ * no such room with air of its own. */
+G_GNUC_INTERNAL gboolean      _lrg_air_gas_get_room_state (LrgAirGas        *self,
+                                                           guint             room,
+                                                           gdouble          *out_mass,
+                                                           gdouble          *out_energy,
+                                                           gdouble          *out_volume,
+                                                           gdouble          *out_height);
+
+/* Gives a room the masses and energy that the layers have worked out.  What
+ * that changes goes into the ledger of lrg_air_gas_get_total(), so that it
+ * still adds up. */
+G_GNUC_INTERNAL void          _lrg_air_gas_set_room_state (LrgAirGas        *self,
+                                                           guint             room,
+                                                           const gdouble    *mass,
+                                                           gdouble           energy);
+
+/* What came into a room since the last call that no flow brought: sources,
+ * fires, lrg_air_gas_release() and the like.  @out_height is the height it
+ * came in at for each species, or a number that is none where that is not
+ * known.  Clears it. */
+G_GNUC_INTERNAL void          _lrg_air_gas_take_given     (LrgAirGas        *self,
+                                                           guint             room,
+                                                           gdouble          *out_mass,
+                                                           gdouble          *out_height,
+                                                           gdouble          *out_energy,
+                                                           gdouble          *out_energy_height);
+
 G_END_DECLS

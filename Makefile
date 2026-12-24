@@ -626,6 +626,7 @@ PUBLIC_HEADERS := \
 	src/air/lrg-air-gun-component.h \
 	src/air/lrg-air-charge-component.h \
 	src/air/lrg-air-gas.h \
+	src/air/lrg-air-layers.h \
 	src/air/lrg-air-wind.h \
 	src/air/lrg-air-flow.h \
 	src/air/lrg-air-forces.h \
@@ -1716,6 +1717,7 @@ SOURCES := \
 	src/air/lrg-air-gun-component.c \
 	src/air/lrg-air-charge-component.c \
 	src/air/lrg-air-gas.c \
+	src/air/lrg-air-layers.c \
 	src/air/lrg-air-poisson.c \
 	src/air/lrg-air-wind.c \
 	src/air/lrg-air-flow.c \

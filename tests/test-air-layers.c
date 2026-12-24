@@ -1,0 +1,730 @@
+/* test-air-layers.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgAirLayers against analytic and published results: gas that lies where its
+ * weight puts it, the exchange through a doorway (Brown and Solvason 1962), a
+ * gravity current that creeps through a gap at the floor (Benjamin 1968),
+ * propane and carbon dioxide that run down into a cellar, methane that gathers
+ * under a ceiling, diffusion that is as slow as it is, a flame that runs
+ * through the layer that can burn and not through the rest, and that mass and
+ * energy are kept.
+ */
+
+#include <glib.h>
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+#include "lrg-physics-check.h"
+
+static guint material = 1;
+
+static guint
+box (LrgAirGrid *grid,
+     gfloat      x0,
+     gfloat      y0,
+     gfloat      z0,
+     gfloat      x1,
+     gfloat      y1,
+     gfloat      z1)
+{
+	const gfloat half[3] = { 0.5f * (x1 - x0), 0.5f * (y1 - y0), 0.5f * (z1 - z0) };
+	gfloat       m[16];
+
+	lrg_math3d_identity (m);
+	m[12] = 0.5f * (x0 + x1);
+	m[13] = 0.5f * (y0 + y1);
+	m[14] = 0.5f * (z0 + z1);
+	return lrg_air_grid_add_box (grid, half, m, material);
+}
+
+/* Two rooms of 4 x 3 x 4 m side by side along x with a doorway of 1 x 2 m, and
+ * a cellar of 4 x 2.5 x 4 m under the first one with a stairwell of 1 x 1 m
+ * through its floor.  @stairs and @door can be closed. */
+typedef struct
+{
+	LrgAirGrid     *grid;
+	LrgAirSnapshot *snap;
+	LrgAirGas      *gas;
+	LrgAirLayers   *layers;
+	guint           door;
+	guint           stairs;
+	guint           room[2];
+	guint           cellar;
+} House;
+
+static const gfloat at_a[3] = { 2.0f, 1.5f, 2.0f };
+static const gfloat at_b[3] = { 6.25f, 1.5f, 2.0f };
+static const gfloat at_cellar[3] = { 2.0f, -1.5f, 2.0f };
+
+static void
+look (House *h)
+{
+	while (lrg_air_grid_update (h->grid))
+		;
+	g_clear_pointer (&h->snap, lrg_air_snapshot_unref);
+	h->snap = lrg_air_grid_ref_snapshot (h->grid);
+	h->room[0] = lrg_air_snapshot_get_room_at (h->snap, at_a);
+	h->room[1] = lrg_air_snapshot_get_room_at (h->snap, at_b);
+	h->cellar = lrg_air_snapshot_get_room_at (h->snap, at_cellar);
+	if (h->gas != NULL)
+	{
+		lrg_air_gas_set_snapshot (h->gas, h->snap);
+		lrg_air_layers_set_snapshot (h->layers, h->snap);
+	}
+}
+
+static void
+make_house (House    *h,
+            gboolean  with_cellar)
+{
+	const gfloat min[3] = { -2.0f, -4.0f, -2.0f };
+	const gfloat size[3] = { 14.0f, 11.0f, 10.0f };
+
+	g_autoptr(LrgAirMaterial) concrete = lrg_air_material_new_preset ("concrete");
+
+	memset (h, 0, sizeof *h);
+	h->grid = lrg_air_grid_new (min, size, 0.125f);
+	material = lrg_air_grid_add_material (h->grid, concrete);
+	/* the shell of the ground floor */
+	box (h->grid, -0.25f, 3.0f, -0.25f, 8.5f, 3.25f, 4.25f);
+	box (h->grid, -0.25f, 0.0f, -0.25f, 0.0f, 3.0f, 4.25f);
+	if (with_cellar)
+	{
+		/* a window in the far wall of the second room, open, so that what a leak
+		 * pushes out of the house goes through it and not down the stairs */
+		box (h->grid, 8.25f, 0.0f, -0.25f, 8.5f, 1.0f, 4.25f);
+		box (h->grid, 8.25f, 2.0f, -0.25f, 8.5f, 3.0f, 4.25f);
+		box (h->grid, 8.25f, 1.0f, -0.25f, 8.5f, 2.0f, 1.5f);
+		box (h->grid, 8.25f, 1.0f, 2.5f, 8.5f, 2.0f, 4.25f);
+	}
+	else
+		box (h->grid, 8.25f, 0.0f, -0.25f, 8.5f, 3.0f, 4.25f);
+	box (h->grid, 0.0f, 0.0f, -0.25f, 8.25f, 3.0f, 0.0f);
+	box (h->grid, 0.0f, 0.0f, 4.0f, 8.25f, 3.0f, 4.25f);
+	/* the wall between them, with a doorway */
+	box (h->grid, 4.0f, 2.0f, 0.0f, 4.25f, 3.0f, 4.0f);
+	box (h->grid, 4.0f, 0.0f, 0.0f, 4.25f, 2.0f, 1.5f);
+	box (h->grid, 4.0f, 0.0f, 2.5f, 4.25f, 2.0f, 4.0f);
+	h->door = box (h->grid, 4.0f, 0.0f, 1.5f, 4.25f, 2.0f, 2.5f);
+	/* the floor, with a stairwell in the first room */
+	box (h->grid, 4.25f, -0.25f, -0.25f, 8.5f, 0.0f, 4.25f);
+	if (!with_cellar)
+	{
+		box (h->grid, -0.25f, -0.25f, -0.25f, 4.25f, 0.0f, 4.25f);
+		lrg_air_grid_set_shape_enabled (h->grid, h->door, FALSE);
+		look (h);
+		return;
+	}
+	box (h->grid, -0.25f, -0.25f, -0.25f, 4.25f, 0.0f, 1.5f);
+	box (h->grid, -0.25f, -0.25f, 2.5f, 4.25f, 0.0f, 4.25f);
+	box (h->grid, -0.25f, -0.25f, 1.5f, 1.5f, 0.0f, 2.5f);
+	box (h->grid, 2.5f, -0.25f, 1.5f, 4.25f, 0.0f, 2.5f);
+	h->stairs = box (h->grid, 1.5f, -0.25f, 1.5f, 2.5f, 0.0f, 2.5f);
+	/* the cellar: 4 x 2.5 x 4 m under it */
+	box (h->grid, -0.25f, -3.0f, -0.25f, 4.25f, -2.75f, 4.25f);
+	box (h->grid, -0.25f, -2.75f, -0.25f, 0.0f, -0.25f, 4.25f);
+	box (h->grid, 4.0f, -2.75f, -0.25f, 4.25f, -0.25f, 4.25f);
+	box (h->grid, 0.0f, -2.75f, -0.25f, 4.0f, -0.25f, 0.0f);
+	box (h->grid, 0.0f, -2.75f, 4.0f, 4.0f, -0.25f, 4.25f);
+	/* the doorway and the stairwell are open; a test that wants them closed
+	 * says so */
+	lrg_air_grid_set_shape_enabled (h->grid, h->door, FALSE);
+	lrg_air_grid_set_shape_enabled (h->grid, h->stairs, FALSE);
+	look (h);
+}
+
+static void
+start_air (House *h)
+{
+	h->gas = lrg_air_gas_new (h->snap);
+	g_object_set (h->gas, "wall-heat", FALSE, NULL);
+	h->layers = lrg_air_layers_new (h->gas);
+	lrg_air_layers_set_snapshot (h->layers, h->snap);
+}
+
+static void
+step_house (House   *h,
+            gdouble  dt)
+{
+	lrg_air_gas_step (h->gas, dt);
+	lrg_air_layers_step (h->layers, dt);
+}
+
+static void
+clear_house (House *h)
+{
+	g_clear_object (&h->layers);
+	g_clear_object (&h->gas);
+	g_clear_pointer (&h->snap, lrg_air_snapshot_unref);
+	g_clear_object (&h->grid);
+}
+
+static void
+near_share (const gchar *what,
+            gdouble      got,
+            gdouble      want,
+            gdouble      share)
+{
+	g_test_message ("%s: %.6g, expected %.6g (%+.3f %%)", what, got, want, 100.0 * (got / want - 1.0));
+	g_assert_cmpfloat (fabs (got - want), <=, share * fabs (want));
+}
+
+/* kg/m3 of a species at a height. */
+static gdouble
+at_height (House         *h,
+           guint          room,
+           gdouble        height,
+           LrgAirSpecies  species)
+{
+	LrgAirSample air;
+
+	if (!lrg_air_layers_get_at (h->layers, room, height, &air))
+		return -1.0;
+	return air.content[species];
+}
+
+/* The kg of a species in a room, from its layers. */
+static gdouble
+in_room (House         *h,
+         guint          room,
+         LrgAirSpecies  species)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	for (i = 0; i < lrg_air_layers_get_n_layers (h->layers, room); i++)
+	{
+		LrgAirSample air;
+		gdouble      volume;
+
+		if (lrg_air_layers_get_layer (h->layers, room, i, &air, NULL, NULL, &volume))
+			sum += (gdouble) air.content[species] * volume;
+	}
+	return sum;
+}
+
+/* ========================================================================== */
+
+/* Gas lies where its weight puts it: propane (1.52 times as heavy as air) stays
+ * on the floor, methane (0.55) under the ceiling, and neither is where the
+ * other is. */
+static void
+test_profile (void)
+{
+	House   h;
+	gdouble heavy[2];
+	gdouble light[2];
+	guint   i;
+
+	make_house (&h, FALSE);
+	g_assert_cmpuint (h.room[0], !=, 0);
+	start_air (&h);
+	g_assert_true (lrg_air_layers_get_gas (h.layers) == h.gas);
+	g_assert_cmpuint (lrg_air_layers_get_n_layers (h.layers, h.room[0]), ==, 5);
+	g_assert_cmpuint (lrg_air_layers_get_n_layers (h.layers, 0), ==, 0);
+
+	/* half a kilogram each, let out where it would be */
+	g_assert_cmpfloat (lrg_air_layers_release (h.layers, h.room[0], 0.15, LRG_AIR_PROPANE, 0.5, 288.0), >, 0.49);
+	g_assert_cmpfloat (lrg_air_layers_release (h.layers, h.room[1], 2.85, LRG_AIR_METHANE, 0.5, 288.0), >, 0.49);
+	for (i = 0; i < 60 * 60; i++)
+		step_house (&h, 1.0 / 60.0);
+	heavy[0] = at_height (&h, h.room[0], 0.3, LRG_AIR_PROPANE);
+	heavy[1] = at_height (&h, h.room[0], 2.7, LRG_AIR_PROPANE);
+	light[0] = at_height (&h, h.room[1], 0.3, LRG_AIR_METHANE);
+	light[1] = at_height (&h, h.room[1], 2.7, LRG_AIR_METHANE);
+	g_test_message ("after a minute: propane %.5f kg/m3 at 0.3 m, %.5f at 2.7; methane %.5f at 0.3 m, %.5f at 2.7",
+	                heavy[0], heavy[1], light[0], light[1]);
+	g_assert_cmpfloat (heavy[0], >, 10.0 * heavy[1]);
+	g_assert_cmpfloat (light[1], >, 10.0 * light[0]);
+
+	/* what a layer holds follows the ideal gas: its density is that of its
+	 * mixture at the pressure and temperature it has */
+	for (i = 0; i < 2; i++)
+	{
+		const gdouble height = i == 0 ? 0.3 : 2.7;
+		LrgAirSample  air;
+		gdouble       kmol = 0.0;
+		gdouble       want;
+		guint         s;
+		static const gdouble molar[LRG_AIR_N_SPECIES] = { 28.154, 31.998, 44.010, 18.015, 28.010, 16.043,
+			                                              44.097, 34.080, 70.906, 4.0026, 0.0, 0.0 };
+
+		g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], height, &air));
+		for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+			if (molar[s] > 0.0)
+				kmol += (gdouble) air.content[s] / molar[s];
+		want = kmol * 8314.462618 * (gdouble) air.temperature;
+		near_share ("the ideal gas at that height", air.pressure, want, 3e-3);
+	}
+	clear_house (&h);
+}
+
+/* Brown and Solvason 1962, through a doorway of 1 x 2 m with the rooms at
+ * different temperatures: Q = C/3 W H^1.5 sqrt (g d rho / rho) each way.  The
+ * layers have to give the same answer as the room on its own, for the mixture
+ * is the same at every height. */
+static void
+test_doorway (void)
+{
+	House        h;
+	LrgAirSample warm;
+	LrgAirSample cold;
+	gdouble      ab;
+	gdouble      ba;
+	gdouble      want;
+	guint        door = 0;
+	guint        i;
+
+	make_house (&h, FALSE);
+	start_air (&h);
+	for (i = 0; i < lrg_air_snapshot_get_n_openings (h.snap); i++)
+	{
+		const LrgAirOpening *o = lrg_air_snapshot_get_opening (h.snap, i);
+
+		if ((o->room_a == h.room[0] && o->room_b == h.room[1]) || (o->room_a == h.room[1] && o->room_b == h.room[0]))
+			door = i;
+	}
+	lrg_air_sample_init_standard (&warm, 101325.0, 310.0, 0.0);
+	lrg_air_sample_init_standard (&cold, 101325.0, 290.0, 0.0);
+	g_assert_true (lrg_air_gas_fill (h.gas, h.room[0], &warm));
+	g_assert_true (lrg_air_gas_fill (h.gas, h.room[1], &cold));
+	lrg_air_layers_set_snapshot (h.layers, h.snap);
+	step_house (&h, 0.01);
+	g_assert_true (lrg_air_gas_get_flow (h.gas, door, &ab, &ba));
+	want = 0.61 / 3.0 * 1.0 * pow (2.0, 1.5) * sqrt (9.81 * (cold.density - warm.density) / (0.5 * (cold.density + warm.density)));
+	physics_check ("layers", "Doorway of 1 x 2 m, 20 K apart, each way, in layers", "Brown and Solvason 1962", "m³/s",
+	               want,
+	               0.5 * (ab + ba) / (0.5 * (cold.density + warm.density)), 0.03 * fabs (want));
+	clear_house (&h);
+}
+
+/* A room full of dense gas beside a room of air, joined by a doorway of
+ * 1 x 2 m: the gas runs out along the floor while air comes back in above it.
+ * Brown and Solvason 1962 gives the flow each way as C/3 W H^1.5 sqrt (g d rho
+ * / rho), and the mean speed of the current through the lower half of the
+ * doorway is then 0.41 sqrt (g' H), against the 0.5 sqrt (g' H) of the front of
+ * a gravity current (Benjamin 1968). */
+static void
+test_creep (void)
+{
+	House        h;
+	LrgAirSample air;
+	LrgAirSample dense;
+	LrgAirSample light;
+	gdouble      kmol;
+	gdouble      ab;
+	gdouble      ba;
+	gdouble      neutral;
+	gdouble      g_prime;
+	gdouble      want;
+	gdouble      middle;
+	guint        door = 0;
+	guint        i;
+
+	make_house (&h, FALSE);
+	start_air (&h);
+	for (i = 0; i < lrg_air_snapshot_get_n_openings (h.snap); i++)
+	{
+		const LrgAirOpening *o = lrg_air_snapshot_get_opening (h.snap, i);
+
+		if ((o->room_a == h.room[0] && o->room_b == h.room[1]) || (o->room_a == h.room[1] && o->room_b == h.room[0]))
+			door = i;
+	}
+	/* 6 % of carbon dioxide by volume in the first room, at the same pressure
+	 * and temperature as the air in the second */
+	kmol = 101325.0 / (8314.462618 * 293.15);
+	lrg_air_sample_init_standard (&dense, 101325.0 * 0.94, 293.15, 0.0);
+	dense.content[LRG_AIR_CARBON_DIOXIDE] = (gfloat) (kmol * 0.06 * 44.010);
+	dense.density += dense.content[LRG_AIR_CARBON_DIOXIDE];
+	dense.pressure = 101325.0;
+	lrg_air_sample_init_standard (&light, 101325.0, 293.15, 0.0);
+	g_assert_true (lrg_air_gas_fill (h.gas, h.room[0], &dense));
+	g_assert_true (lrg_air_gas_fill (h.gas, h.room[1], &light));
+	lrg_air_layers_set_snapshot (h.layers, h.snap);
+	/* a tenth of a second for the pressure of the two rooms to even out; what is
+	 * left is what their weight does */
+	for (i = 0; i < 10; i++)
+		step_house (&h, 0.01);
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 1.0, &air));
+	g_assert_true (lrg_air_layers_get_flow (h.layers, door, &ab, &ba, &neutral));
+	g_prime = 9.81 * ((gdouble) dense.density - light.density) / (0.5 * ((gdouble) dense.density + light.density));
+	want = 0.61 / 3.0 * 1.0 * pow (2.0, 1.5) * sqrt (g_prime);
+	middle = 0.5 * ((gdouble) dense.density + light.density);
+	g_test_message ("g' %.4f m/s2, %.4f kg/s out and %.4f kg/s back, it turns at %.2f m", g_prime, ab, ba, neutral);
+	physics_check ("layers", "Dense gas out of a doorway of 1 x 2 m, 6 % of carbon dioxide", "Brown and Solvason 1962", "m³/s",
+	               want,
+	               0.5 * (ab + ba) / middle, 0.06 * fabs (want));
+	physics_check ("layers", "Its speed through the lower half of that doorway", "Benjamin 1968 (0.5 sqrt (g' H))", "m/s",
+	               0.5 * sqrt (g_prime * 2.0),
+	               ab / (middle * 1.0 * 1.0), 0.25 * fabs (0.5 * sqrt (g_prime * 2.0)));
+	/* it turns round near the middle of the doorway */
+	g_assert_cmpfloat (neutral, >, 0.5);
+	g_assert_cmpfloat (neutral, <, 1.5);
+	/* and the gas goes out along the floor: more of it low than high */
+	for (i = 0; i < 500; i++)
+		step_house (&h, 0.01);
+	g_assert_cmpfloat (at_height (&h, h.room[1], 0.3, LRG_AIR_CARBON_DIOXIDE), >,
+	                   1.5 * at_height (&h, h.room[1], 2.7, LRG_AIR_CARBON_DIOXIDE));
+	clear_house (&h);
+}
+
+/* Propane and carbon dioxide run down a stairwell and fill the cellar; methane
+ * does not go down there at all. */
+static void
+test_cellar (void)
+{
+	House   h;
+	gdouble down[2];
+	gdouble up[2];
+	gdouble deep[2];
+	gdouble shallow[2];
+	guint   turn;
+
+	make_house (&h, TRUE);
+	g_assert_cmpuint (h.cellar, !=, 0);
+	g_assert_cmpuint (h.cellar, !=, h.room[0]);
+	start_air (&h);
+	for (turn = 0; turn < 2; turn++)
+	{
+		const LrgAirSpecies species = turn == 0 ? LRG_AIR_PROPANE : LRG_AIR_METHANE;
+		guint               i;
+
+		/* a bottle whose valve leaks at 1.5 m on the ground floor, 10 g/s for
+		 * 300 s: 3 kg, as a bottle of 11 kg loses through a loose fitting */
+		for (i = 0; i < 300 * 10; i++)
+		{
+			(void) lrg_air_layers_release (h.layers, h.room[0], 1.5, species, 0.01 * 0.1, 288.0);
+			step_house (&h, 0.1);
+		}
+		down[turn] = in_room (&h, h.cellar, species);
+		up[turn] = in_room (&h, h.room[0], species);
+		deep[turn] = at_height (&h, h.cellar, -2.6, species);
+		shallow[turn] = at_height (&h, h.cellar, -0.4, species);
+		g_test_message ("  in the cellar %.5f kg/m3 at the floor, %.5f under its ceiling; on the ground floor %.5f at the floor,"
+		                " %.5f at the ceiling", at_height (&h, h.cellar, -2.6, species), at_height (&h, h.cellar, -0.4, species),
+		                at_height (&h, h.room[0], 0.2, species), at_height (&h, h.room[0], 2.8, species));
+		g_test_message ("%s: %.4f kg in the cellar, %.4f kg on the ground floor", turn == 0 ? "propane" : "methane",
+		                down[turn], up[turn]);
+		/* out again for the next round */
+		{
+			LrgAirSample air;
+
+			lrg_air_sample_init_standard (&air, 101325.0, 293.15, 0.0);
+			(void) lrg_air_gas_fill (h.gas, 0, &air);
+			lrg_air_layers_set_snapshot (h.layers, h.snap);
+			step_house (&h, 0.0);
+		}
+	}
+	/* a good part of the propane has run down the stairwell, and hardly any of
+	 * the methane, which gathers under the ceiling instead */
+	g_assert_cmpfloat (down[0], >, 0.2);
+	g_assert_cmpfloat (down[0], >, 10.0 * down[1]);
+	/* and in the cellar it lies on the floor, not where it came in */
+	g_assert_cmpfloat (deep[0], >, 10.0 * shallow[0]);
+	clear_house (&h);
+}
+
+/* Diffusion is as slow as it is: without wind or anybody stirring, a layer of
+ * carbon dioxide on the floor is still there after an hour.  Molecular
+ * diffusion spreads it sqrt (2 D t) = 0.39 m in an hour. */
+static void
+test_slow (void)
+{
+	House   h;
+	gdouble floor_first;
+	gdouble floor_last;
+	gdouble ceiling;
+	guint   i;
+
+	make_house (&h, FALSE);
+	/* the door closed: a room of its own, still air */
+	lrg_air_grid_set_shape_enabled (h.grid, h.door, TRUE);
+	look (&h);
+	start_air (&h);
+	g_assert_cmpfloat (lrg_air_layers_release (h.layers, h.room[0], 0.3, LRG_AIR_CARBON_DIOXIDE, 2.0, 293.15), >, 1.9);
+	/* ten seconds for the pool to find its own depth: what it displaced upward
+	 * went up at once, as the pressure says */
+	for (i = 0; i < 100; i++)
+		step_house (&h, 0.1);
+	floor_first = at_height (&h, h.room[0], 0.3, LRG_AIR_CARBON_DIOXIDE);
+	/* and then an hour in steps of a tenth of a second */
+	for (i = 0; i < 36000; i++)
+		step_house (&h, 0.1);
+	floor_last = at_height (&h, h.room[0], 0.3, LRG_AIR_CARBON_DIOXIDE);
+	ceiling = at_height (&h, h.room[0], 2.7, LRG_AIR_CARBON_DIOXIDE);
+	g_test_message ("after ten seconds %.5f kg/m3 at 0.3 m; an hour later %.5f there and %.6f at 2.7 m", floor_first, floor_last,
+	                ceiling);
+	/* molecular diffusion spreads it sqrt (2 D t) = 0.39 m in an hour, which is
+	 * less than a layer: what lies on the floor is still there */
+	g_assert_cmpfloat (floor_last, >, 0.8 * floor_first);
+	g_assert_cmpfloat (ceiling, <, 0.02 * floor_last);
+	clear_house (&h);
+}
+
+/* A flame at the height of a pilot light: methane under the ceiling burns and
+ * the air at the floor is left alone. */
+static void
+test_ignite (void)
+{
+	House        h;
+	LrgAirSample air;
+	gdouble      before;
+	gdouble      low;
+	gdouble      high;
+	guint        i;
+
+	make_house (&h, FALSE);
+	start_air (&h);
+	/* enough methane for 10 % of the top layer: over the limit there, under it
+	 * in the room as a whole */
+	g_assert_cmpfloat (lrg_air_layers_release (h.layers, h.room[0], 2.8, LRG_AIR_METHANE, 0.55, 293.15), >, 0.54);
+	for (i = 0; i < 100; i++)
+		step_house (&h, 0.01);
+	g_assert_true (lrg_air_gas_get_room (h.gas, h.room[0], &air));
+	g_test_message ("the room as a whole: %.2f of the limit of flames", lrg_air_sample_get_flammability (&air, NULL));
+	g_assert_cmpfloat (lrg_air_sample_get_flammability (&air, NULL), <, 1.0);
+	g_assert_false (lrg_air_gas_ignite (h.gas, h.room[0]));
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 2.7, &air));
+	g_test_message ("under the ceiling: %.2f of the limit", lrg_air_sample_get_flammability (&air, NULL));
+	g_assert_cmpfloat (lrg_air_sample_get_flammability (&air, NULL), >, 1.0);
+
+	/* a pilot light at the floor finds nothing */
+	g_assert_false (lrg_air_layers_ignite (h.layers, h.room[0], 0.3));
+	before = at_height (&h, h.room[0], 2.7, LRG_AIR_METHANE);
+	g_assert_cmpfloat (before, >, 0.0);
+	/* one under the ceiling catches */
+	g_assert_true (lrg_air_layers_ignite (h.layers, h.room[0], 2.7));
+	g_assert_true (lrg_air_layers_get_burning (h.layers, h.room[0], &low, &high));
+	for (i = 0; i < 400; i++)
+		step_house (&h, 0.01);
+	g_test_message ("it burnt from %.2f to %.2f m; methane under the ceiling %.5f -> %.5f kg/m3", low, high, before,
+	                at_height (&h, h.room[0], 2.7, LRG_AIR_METHANE));
+	g_assert_cmpfloat (at_height (&h, h.room[0], 2.7, LRG_AIR_METHANE), <, 0.2 * before);
+	g_assert_cmpfloat (low, >, 1.0);
+	/* the air at the floor still has its oxygen, and it is warm up there */
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 0.3, &air));
+	g_assert_cmpfloat (lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN), >, 0.2);
+	g_assert_cmpfloat (air.temperature, <, 350.0f);
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 2.7, &air));
+	g_assert_cmpfloat (air.temperature, >, 500.0f);
+	clear_house (&h);
+}
+
+/* Mass and energy stay what they are: odd frame times, a cellar, doors and
+ * stairwells that open and close, gas that comes in and out. */
+static void
+test_conservation (void)
+{
+	House            h;
+	g_autoptr(GRand) rand = g_rand_new_with_seed (7);
+	gdouble          before[LRG_AIR_N_SPECIES];
+	gdouble          after[LRG_AIR_N_SPECIES];
+	gdouble          energy;
+	gdouble          now;
+	gdouble          over_mass;
+	gdouble          over_energy;
+	guint            i;
+	guint            s;
+
+	make_house (&h, TRUE);
+	start_air (&h);
+	(void) lrg_air_layers_release (h.layers, h.room[0], 0.2, LRG_AIR_PROPANE, 1.0, 288.0);
+	(void) lrg_air_layers_release (h.layers, h.cellar, -2.5, LRG_AIR_CARBON_DIOXIDE, 0.5, 290.0);
+	(void) lrg_air_layers_release (h.layers, h.room[1], 2.9, LRG_AIR_METHANE, 0.2, 300.0);
+	lrg_air_layers_get_total (h.layers, before, &energy);
+	for (i = 0; i < 2000; i++)
+	{
+		if (i % 200 == 0)
+		{
+			lrg_air_grid_set_shape_enabled (h.grid, h.door, g_rand_boolean (rand));
+			lrg_air_grid_set_shape_enabled (h.grid, h.stairs, g_rand_boolean (rand));
+			look (&h);
+		}
+		if (i % 7 == 0)
+			lrg_air_layers_stir (h.layers, h.room[0], 0.01);
+		step_house (&h, g_rand_double_range (rand, 1e-3, 0.5));
+	}
+	lrg_air_layers_get_total (h.layers, after, &now);
+	lrg_air_layers_get_handover (h.layers, &over_mass, &over_energy);
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+	{
+		g_test_message ("species %u: %.9g -> %.9g kg", s, before[s], after[s]);
+		g_assert_cmpfloat (fabs (after[s] - before[s]), <=, 1e-9 * MAX (before[s], 1.0));
+	}
+	g_test_message ("energy %.9g -> %.9g (%.3g of it), handover %.4g kg and %.4g J", energy, now, fabs (now / energy - 1.0),
+	                over_mass, over_energy);
+	g_assert_cmpfloat (fabs (now / energy - 1.0), <, 1e-9);
+	clear_house (&h);
+}
+
+/* Numbers that are none, heights that are nowhere, rooms that do not exist, a
+ * place without a grid at all, and steps of every length. */
+static void
+test_numbers (void)
+{
+	static const gdouble nonsense[] = { (gdouble) NAN, (gdouble) INFINITY, (gdouble) -INFINITY, 1e30, -1e30 };
+	House                h;
+	g_autoptr(LrgAirGas) alone = lrg_air_gas_new (NULL);
+	LrgAirSample         air;
+	gdouble              mass[LRG_AIR_N_SPECIES];
+	gdouble              before[LRG_AIR_N_SPECIES];
+	gdouble              energy;
+	gdouble              was;
+	GLogLevelFlags       fatal;
+	guint                i;
+	guint                s;
+
+	/* no place and no rooms: everything answers and nothing breaks */
+	{
+		g_autoptr(LrgAirLayers) empty = lrg_air_layers_new (alone);
+		const gfloat            point[3] = { 0.0f, 1.0f, 0.0f };
+
+		lrg_air_layers_set_snapshot (empty, NULL);
+		lrg_air_layers_step (empty, 1.0 / 60.0);
+		g_assert_cmpuint (lrg_air_layers_get_n_layers (empty, 1), ==, 0);
+		g_assert_false (lrg_air_layers_get_layer (empty, 1, 0, &air, NULL, NULL, NULL));
+		g_assert_false (lrg_air_layers_get_at (empty, 1, 1.0, &air));
+		g_assert_false (lrg_air_layers_sample (empty, point, &air));
+		g_assert_false (lrg_air_layers_ignite (empty, 1, 1.0));
+		g_assert_false (lrg_air_layers_get_burning (empty, 1, NULL, NULL));
+		g_assert_cmpfloat (lrg_air_layers_release (empty, 1, 1.0, LRG_AIR_PROPANE, 1.0, 290.0), ==, 0.0);
+		lrg_air_layers_stir (empty, 0, 1.0);
+		lrg_air_layers_get_total (empty, mass, &energy);
+		g_assert_cmpfloat (energy, ==, 0.0);
+	}
+
+	make_house (&h, TRUE);
+	start_air (&h);
+	lrg_air_layers_get_total (h.layers, before, &was);
+	/* nonsense is refused with a warning, which is not the end of the world */
+	fatal = g_log_set_always_fatal (G_LOG_LEVEL_ERROR);
+	for (i = 0; i < G_N_ELEMENTS (nonsense); i++)
+	{
+		const gfloat point[3] = { (gfloat) nonsense[i], (gfloat) nonsense[i], (gfloat) nonsense[i] };
+
+		g_assert_cmpfloat (lrg_air_layers_release (h.layers, h.room[0], nonsense[i], LRG_AIR_PROPANE, 1e-6, 290.0), >=, 0.0);
+		(void) lrg_air_layers_get_at (h.layers, h.room[0], nonsense[i], &air);
+		(void) lrg_air_layers_sample (h.layers, point, &air);
+		(void) lrg_air_layers_ignite (h.layers, h.room[0], nonsense[i]);
+		lrg_air_layers_stir (h.layers, h.room[0], 0.0);
+	}
+	g_log_set_always_fatal (fatal);
+	/* a room that is not there, and the outside */
+	g_assert_false (lrg_air_layers_get_at (h.layers, 60000, 1.0, &air));
+	g_assert_false (lrg_air_layers_get_at (h.layers, 0, 1.0, &air));
+	g_assert_cmpfloat (lrg_air_layers_release (h.layers, 60000, 1.0, LRG_AIR_PROPANE, 1.0, 290.0), ==, 0.0);
+	/* steps from a microsecond to half a minute */
+	for (i = 0; i < 40; i++)
+		step_house (&h, i % 4 == 0 ? 1e-6 : i % 4 == 1 ? 1.0 / 60.0 : i % 4 == 2 ? 0.5 : 30.0);
+	lrg_air_layers_get_total (h.layers, mass, &energy);
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		g_assert_true (isfinite (mass[s]) && mass[s] >= 0.0);
+	g_assert_true (isfinite (energy) && energy > 0.0);
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 1.5, &air));
+	g_assert_true (isfinite (air.pressure) && air.pressure > 1000.0);
+	g_assert_true (isfinite (air.temperature) && air.temperature > 100.0f);
+	clear_house (&h);
+}
+
+/* A building of five floors: what the layers cost a frame beside the gas. */
+static void
+test_speed (void)
+{
+	const gfloat              min[3] = { -1.0f, -1.0f, -1.0f };
+	const gfloat              size[3] = { 64.0f, 16.0f, 16.0f };
+	g_autoptr(LrgAirMaterial) concrete = lrg_air_material_new_preset ("concrete");
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.25f);
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	g_autoptr(LrgAirGas)      gas = NULL;
+	g_autoptr(LrgAirLayers)   layers = NULL;
+	LrgAirSample              air;
+	gint64                    start;
+	gdouble                   with;
+	gdouble                   without;
+	guint                     f;
+	guint                     x;
+	guint                     z;
+	guint                     i;
+
+	material = lrg_air_grid_add_material (grid, concrete);
+	/* 5 floors of 6 x 2 rooms of 5 x 2.5 x 6 m, doors along x and z, windows */
+	for (f = 0; f <= 5; f++)
+		box (grid, 0.0f, 2.75f * f, 0.0f, 31.0f, 2.75f * f + 0.25f, 12.75f);
+	for (f = 0; f < 5; f++)
+	{
+		gfloat y0 = 2.75f * f + 0.25f;
+		gfloat y1 = y0 + 2.5f;
+
+		for (x = 0; x <= 6; x++)
+			for (z = 0; z < 2; z++)
+			{
+				gfloat x0 = 5.125f * x;
+				gfloat z0 = 0.25f + 6.25f * z;
+
+				box (grid, x0, y0, z0, x0 + 0.25f, y1, z0 + 2.5f);
+				box (grid, x0, y0, z0 + 3.5f, x0 + 0.25f, y1, z0 + 6.25f);
+				box (grid, x0, y0 + 2.0f, z0 + 2.5f, x0 + 0.25f, y1, z0 + 3.5f);
+			}
+		for (z = 0; z <= 2; z++)
+			for (x = 0; x < 6; x++)
+			{
+				gfloat x0 = 5.125f * x;
+				gfloat z0 = 6.25f * z;
+
+				box (grid, x0, y0, z0, x0 + 2.0f, y1, z0 + 0.25f);
+				box (grid, x0 + 3.0f, y0, z0, x0 + 5.375f, y1, z0 + 0.25f);
+				box (grid, x0 + 2.0f, y0, z0, x0 + 3.0f, y0 + 1.0f, z0 + 0.25f);
+			}
+	}
+	while (lrg_air_grid_update (grid))
+		;
+	snap = lrg_air_grid_ref_snapshot (grid);
+	gas = lrg_air_gas_new (snap);
+	layers = lrg_air_layers_new (gas);
+	lrg_air_layers_set_snapshot (layers, snap);
+	lrg_air_sample_init_standard (&air, 101325.0, 300.0, 0.5);
+	(void) lrg_air_gas_fill (gas, 0, &air);
+	lrg_air_layers_set_snapshot (layers, snap);
+	for (i = 0; i < 60; i++)
+	{
+		lrg_air_gas_step (gas, 1.0 / 60.0);
+		lrg_air_layers_step (layers, 1.0 / 60.0);
+	}
+	start = g_get_monotonic_time ();
+	for (i = 0; i < 300; i++)
+		lrg_air_gas_step (gas, 1.0 / 60.0);
+	without = (gdouble) (g_get_monotonic_time () - start) / 300.0;
+	start = g_get_monotonic_time ();
+	for (i = 0; i < 300; i++)
+	{
+		lrg_air_gas_step (gas, 1.0 / 60.0);
+		lrg_air_layers_step (layers, 1.0 / 60.0);
+	}
+	with = (gdouble) (g_get_monotonic_time () - start) / 300.0;
+	g_test_message ("%u rooms, %u openings: %.0f us a frame for the gas, %.0f with the layers (%u of them)",
+	                lrg_air_snapshot_get_n_rooms (snap), lrg_air_snapshot_get_n_openings (snap), without, with,
+	                lrg_air_layers_get_n_layers (layers, lrg_air_snapshot_get_room (snap, 1)->id));
+	g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (snap), >, 40);
+	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+		g_assert_cmpfloat (with - without, <, 500.0);
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/air-layers/profile", test_profile);
+	g_test_add_func ("/air-layers/doorway", test_doorway);
+	g_test_add_func ("/air-layers/creep", test_creep);
+	g_test_add_func ("/air-layers/cellar", test_cellar);
+	g_test_add_func ("/air-layers/slow", test_slow);
+	g_test_add_func ("/air-layers/ignite", test_ignite);
+	g_test_add_func ("/air-layers/conservation", test_conservation);
+	g_test_add_func ("/air-layers/numbers", test_numbers);
+	g_test_add_func ("/air-layers/speed", test_speed);
+	return g_test_run ();
+}
