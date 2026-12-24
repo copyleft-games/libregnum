@@ -167,6 +167,8 @@ TEST_SOURCES := \
 	test-auto-rig.c \
 	test-groom.c \
 	test-gpu-compute.c \
+	test-air-grid.c \
+	test-air-wave.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-probe-grid.c \

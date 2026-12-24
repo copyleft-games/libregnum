@@ -1,0 +1,859 @@
+/* test-air-grid.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgAirGrid: volumes and areas against the numbers of the shapes, no leaks
+ * through thin and slanted walls on any level, rooms and openings, changes
+ * against a grid made from nothing, rays against planes, voxel worlds, worlds
+ * and threads.  Runs without a display.
+ */
+
+#include <glib.h>
+#include <glib/gstdio.h>
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+/* A box from corner to corner. */
+static guint
+box (LrgAirGrid *grid,
+     gfloat      x0,
+     gfloat      y0,
+     gfloat      z0,
+     gfloat      x1,
+     gfloat      y1,
+     gfloat      z1,
+     guint       material)
+{
+	const gfloat half[3] = { 0.5f * (x1 - x0), 0.5f * (y1 - y0), 0.5f * (z1 - z0) };
+	gfloat       m[16];
+
+	lrg_math3d_identity (m);
+	m[12] = 0.5f * (x0 + x1);
+	m[13] = 0.5f * (y0 + y1);
+	m[14] = 0.5f * (z0 + z1);
+	return lrg_air_grid_add_box (grid, half, m, material);
+}
+
+/* Six slabs of thickness @t around the inside @a to @b. */
+static void
+room (LrgAirGrid   *grid,
+      const gfloat *a,
+      const gfloat *b,
+      gfloat        t,
+      guint         material)
+{
+	box (grid, a[0] - t, a[1] - t, a[2] - t, a[0], b[1] + t, b[2] + t, material);
+	box (grid, b[0], a[1] - t, a[2] - t, b[0] + t, b[1] + t, b[2] + t, material);
+	box (grid, a[0] - t, a[1] - t, a[2] - t, b[0] + t, a[1], b[2] + t, material);
+	box (grid, a[0] - t, b[1], a[2] - t, b[0] + t, b[1] + t, b[2] + t, material);
+	box (grid, a[0] - t, a[1] - t, a[2] - t, b[0] + t, b[1] + t, a[2], material);
+	box (grid, a[0] - t, a[1] - t, b[2], b[0] + t, b[1] + t, b[2] + t, material);
+}
+
+static void
+door_matrix (gfloat  hinge_x,
+             gfloat  hinge_y,
+             gfloat  hinge_z,
+             gfloat  half_width,
+             gfloat  degrees,
+             gfloat *out)
+{
+	const gfloat axis[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat one[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat at[3] = { hinge_x, hinge_y, hinge_z };
+	gfloat       q[4];
+	gfloat       turn[16];
+	gfloat       shift[16];
+
+	lrg_math3d_quat_from_axis_angle (axis, degrees * (gfloat) (G_PI / 180.0), q);
+	lrg_math3d_compose_quat (at, q, one, turn);
+	lrg_math3d_identity (shift);
+	shift[12] = half_width;
+	lrg_math3d_multiply (turn, shift, out);
+}
+
+/* The cells of @level that can be reached from the one at @point, and the
+ * volume of them in m3. */
+static guint8 *
+reach (LrgAirSnapshot *snap,
+       guint           level,
+       const gfloat   *point,
+       gdouble        *out_volume)
+{
+	const gfloat      h = lrg_air_snapshot_get_cell_size (snap, level);
+	g_autoptr(GArray) queue = g_array_new (FALSE, FALSE, 3 * sizeof (gint));
+	guint8           *seen;
+	guint             n[3];
+	gfloat            origin[3];
+	gint              c[3];
+	guint             head;
+	guint             k;
+	gdouble           volume = 0.0;
+
+	lrg_air_snapshot_get_n_cells (snap, level, n);
+	lrg_air_snapshot_get_origin (snap, origin);
+	seen = g_malloc0 ((gsize) n[0] * n[1] * n[2]);
+	for (k = 0; k < 3; k++)
+		c[k] = (gint) floorf ((point[k] - origin[k]) / h);
+	g_array_append_vals (queue, c, 1);
+	seen[(guint) c[0] + n[0] * ((guint) c[1] + n[1] * (guint) c[2])] = 1;
+	for (head = 0; head < queue->len; head++)
+	{
+		LrgAirCell cell;
+		gint       at[3];
+
+		memcpy (at, queue->data + (gsize) head * sizeof at, sizeof at);
+		lrg_air_snapshot_get_cell (snap, level, at[0], at[1], at[2], &cell);
+		volume += (gdouble) cell.volume * h * h * h;
+		for (k = 0; k < 6; k++)
+		{
+			gint       d[3] = { at[0], at[1], at[2] };
+			LrgAirCell other;
+			gfloat     open;
+			gsize      i;
+
+			d[k / 2u] += k & 1u ? 1 : -1;
+			if (!lrg_air_snapshot_get_cell (snap, level, d[0], d[1], d[2], &other))
+				continue;
+			open = k & 1u ? cell.face[k / 2u] : other.face[k / 2u];
+			i = (gsize) d[0] + n[0] * ((gsize) d[1] + n[1] * (gsize) d[2]);
+			if (open <= 0.0f || seen[i])
+				continue;
+			g_assert_cmpfloat (other.volume, >, 0.0f);
+			seen[i] = 1;
+			g_array_append_vals (queue, d, 1);
+		}
+	}
+	*out_volume = volume;
+	return seen;
+}
+
+static gboolean
+is_seen (LrgAirSnapshot *snap,
+         guint           level,
+         const guint8   *seen,
+         const gfloat   *point)
+{
+	const gfloat h = lrg_air_snapshot_get_cell_size (snap, level);
+	gfloat       origin[3];
+	guint        n[3];
+
+	lrg_air_snapshot_get_n_cells (snap, level, n);
+	lrg_air_snapshot_get_origin (snap, origin);
+	return seen[(guint) ((point[0] - origin[0]) / h)
+	            + n[0] * ((guint) ((point[1] - origin[1]) / h) + n[1] * (guint) ((point[2] - origin[2]) / h))] != 0;
+}
+
+/* ==========================================================================
+ * Materials
+ * ========================================================================== */
+
+static void
+test_materials (void)
+{
+	g_autoptr(LrgAirMaterial) tile = lrg_air_material_new_preset ("tile");
+	g_autoptr(LrgAirMaterial) board = lrg_air_material_new_preset ("gypsum-board");
+	g_autoptr(LrgAirMaterial) oak = lrg_air_material_new_guess ("Old oak door 02.png");
+	g_autoptr(LrgAirMaterial) wall = lrg_air_material_new_guess ("bricks_red");
+	g_autoptr(LrgAirMaterial) any = lrg_air_material_new_guess (NULL);
+	g_autoptr(LrgAirMaterial) copy = lrg_air_material_copy (board);
+	const gchar *const       *names = lrg_air_material_list_presets ();
+	guint                     i;
+	guint                     b;
+
+	/* the published rows */
+	g_assert_cmpfloat (lrg_air_material_get_absorption (tile, 1), ==, 0.01f);
+	g_assert_cmpfloat (lrg_air_material_get_absorption (tile, 6), ==, 0.02f);
+	g_assert_cmpfloat (lrg_air_material_get_absorption (board, 1), ==, 0.29f);
+	g_assert_cmpfloat (lrg_air_material_get_absorption (board, 3), ==, 0.05f);
+	g_assert_cmpfloat_with_epsilon (lrg_air_material_get_reflection (board, 3), 0.95f, 1e-6f);
+	g_assert_cmpstr (lrg_air_material_get_name (oak), ==, "wood");
+	g_assert_cmpstr (lrg_air_material_get_name (wall), ==, "brick");
+	g_assert_cmpstr (lrg_air_material_get_name (any), ==, "plaster");
+	g_assert_true (lrg_air_material_equal (board, copy));
+	lrg_air_material_set_leakage (copy, 0.01f);
+	g_assert_false (lrg_air_material_equal (board, copy));
+	/* mass law: 20 kg/m2 at 500 Hz lose 20 log10 (10000) - 47 = 33 dB */
+	g_assert_cmpfloat_with_epsilon (-10.0f * log10f (lrg_air_material_get_transmission (board, 3)), 33.0f, 0.01f);
+	g_assert_null (lrg_air_material_new_preset ("unobtainium"));
+	for (i = 0; names[i] != NULL; i++)
+	{
+		g_autoptr(LrgAirMaterial) m = lrg_air_material_new_preset (names[i]);
+
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+		{
+			g_assert_cmpfloat (lrg_air_material_get_absorption (m, b), >=, 0.0f);
+			g_assert_cmpfloat (lrg_air_material_get_absorption (m, b), <=, 1.0f);
+			g_assert_cmpfloat (lrg_air_material_get_scattering (m, b), <=, 1.0f);
+			g_assert_cmpfloat (lrg_air_material_get_transmission (m, b), <=, 1.0f);
+		}
+	}
+}
+
+/* ==========================================================================
+ * Volumes and leaks
+ * ========================================================================== */
+
+/* Walls that lie nowhere near the lattice: volume and area are still right. */
+static void
+test_box_room (void)
+{
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 6.0f, 4.0f, 6.0f };
+	const gfloat              a[3] = { 1.03f, 0.57f, 0.91f };
+	const gfloat              b[3] = { 4.87f, 3.02f, 4.58f };
+	const gfloat              inside[3] = { 3.0f, 1.5f, 3.0f };
+	const gfloat              outside[3] = { 0.4f, 3.7f, 0.4f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirMaterial) tile = lrg_air_material_new_preset ("tile");
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	const LrgAirRoom         *r;
+	const gdouble             volume = (4.87 - 1.03) * (3.02 - 0.57) * (4.58 - 0.91);
+	const gdouble             area = 2.0 * (3.84 * 2.45 + 3.84 * 3.67 + 2.45 * 3.67);
+	guint                     material;
+	guint                     level;
+
+	material = lrg_air_grid_add_material (grid, tile);
+	g_assert_cmpuint (material, ==, 2);
+	g_assert_cmpuint (lrg_air_grid_add_material (grid, tile), ==, 2);
+	room (grid, a, b, 0.06f, material);
+	g_assert_true (lrg_air_grid_update (grid));
+	g_assert_false (lrg_air_grid_update (grid));
+	snap = lrg_air_grid_ref_snapshot (grid);
+	for (level = 0; level < LRG_AIR_N_LEVELS; level++)
+	{
+		gdouble            found = 0.0;
+		g_autofree guint8 *seen = reach (snap, level, inside, &found);
+
+		g_test_message ("level %u: %.3f m3 of %.3f", level, found, volume);
+		g_assert_false (is_seen (snap, level, seen, outside));
+		g_assert_cmpfloat_with_epsilon (found, volume, 0.02 * volume);
+	}
+	r = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, inside));
+	g_assert_nonnull (r);
+	g_assert_false (r->outside);
+	g_test_message ("room: %.3f m3 of %.3f, %.2f m2 of %.2f", r->volume, volume, r->surface, area);
+	g_assert_cmpfloat_with_epsilon (r->volume, volume, 0.02 * volume);
+	g_assert_cmpfloat_with_epsilon (r->surface, area, 0.05 * area);
+	g_assert_cmpfloat_with_epsilon (r->absorption[3], area * 0.01, 0.05 * area * 0.01);
+	g_assert_cmpfloat_with_epsilon (r->center[0], 2.95f, 0.03f);
+	g_assert_cmpfloat_with_epsilon (r->center[1], 1.795f, 0.03f);
+	g_assert_cmpuint (lrg_air_snapshot_get_n_openings (snap), ==, 0);
+	r = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, outside));
+	g_assert_true (r != NULL && r->outside);
+}
+
+/* A sheet without thickness, turned to many angles, parts a closed grid. */
+static void
+test_no_leaks (void)
+{
+	const gfloat min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat size[3] = { 4.0f, 4.0f, 4.0f };
+	guint        turn;
+
+	for (turn = 0; turn < 24; turn++)
+	{
+		g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+		gfloat                    euler[3] = { 0.13f * (gfloat) turn, 0.29f * (gfloat) turn, 0.41f * (gfloat) turn };
+		const gfloat              at[3] = { 2.0f + 0.017f * (gfloat) turn, 2.0f, 2.0f };
+		const gfloat              one[3] = { 1.0f, 1.0f, 1.0f };
+		const gfloat              sheet[12] = { -9.0f, 0.0f, -9.0f, 9.0f, 0.0f, -9.0f, 9.0f, 0.0f, 9.0f, -9.0f, 0.0f, 9.0f };
+		const guint32             indices[6] = { 0, 2, 1, 0, 3, 2 };
+		gfloat                    q[4];
+		gfloat                    m[16];
+		gfloat                    up[3] = { 0.0f, 1.0f, 0.0f };
+		gfloat                    n[3];
+		gfloat                    p[2][3];
+		guint                     level;
+		guint                     k;
+
+		lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_NONE);
+		lrg_math3d_euler_to_quat (euler, q);
+		lrg_math3d_compose_quat (at, q, one, m);
+		lrg_math3d_quat_rotate_vector (q, up, n);
+		lrg_air_grid_add_mesh (grid, sheet, 12, indices, 6, m, 1, NULL);
+		lrg_air_grid_update (grid);
+		snap = lrg_air_grid_ref_snapshot (grid);
+		for (k = 0; k < 3; k++)
+		{
+			p[0][k] = at[k] + n[k] * 1.3f;
+			p[1][k] = at[k] - n[k] * 1.3f;
+		}
+		for (level = 0; level < LRG_AIR_N_LEVELS; level++)
+		{
+			gdouble            volume[2];
+			g_autofree guint8 *above = reach (snap, level, p[0], &volume[0]);
+			g_autofree guint8 *below = reach (snap, level, p[1], &volume[1]);
+
+			g_assert_false (is_seen (snap, level, above, p[1]));
+			g_assert_false (is_seen (snap, level, below, p[0]));
+			/* all the air is on one side or the other */
+			g_assert_cmpfloat_with_epsilon (volume[0] + volume[1], 64.0, level == 2 ? 3.5 : 1.6);
+		}
+	}
+}
+
+/* ==========================================================================
+ * Rooms and changes
+ * ========================================================================== */
+
+/* Two rooms, a corridor beside them and the world outside:
+ *
+ *   z 6 +--------+--------+
+ *       |   A    |   B    window (1.2 x 1.2)
+ *     3 +--door--+--gap---+
+ *       |     corridor    |  1.6 wide
+ *   1.4 +-----------------+
+ */
+typedef struct
+{
+	LrgAirGrid *grid;
+	guint       door;
+	guint       pane;
+} House;
+
+static void
+house_init (House *h,
+            gfloat cell)
+{
+	const gfloat min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat size[3] = { 12.0f, 4.0f, 8.0f };
+	const gfloat half[3] = { 0.45f, 1.0f, 0.02f };
+	gfloat       m[16];
+
+	h->grid = lrg_air_grid_new (min, size, cell);
+	box (h->grid, -1.0f, -1.0f, -1.0f, 13.0f, 0.5f, 9.0f, 1);        /* ground */
+	box (h->grid, 1.9f, 0.5f, 1.3f, 10.1f, 3.1f, 1.4f, 1);           /* front */
+	box (h->grid, 1.9f, 0.5f, 6.0f, 10.1f, 3.1f, 6.1f, 1);           /* back */
+	box (h->grid, 1.9f, 0.5f, 1.3f, 2.0f, 3.1f, 6.1f, 1);            /* left */
+	/* right, with a window at z 3.9 .. 5.1, y 1.4 .. 2.6 */
+	box (h->grid, 10.0f, 0.5f, 1.3f, 10.1f, 3.1f, 3.9f, 1);
+	box (h->grid, 10.0f, 0.5f, 5.1f, 10.1f, 3.1f, 6.1f, 1);
+	box (h->grid, 10.0f, 0.5f, 3.9f, 10.1f, 1.4f, 5.1f, 1);
+	box (h->grid, 10.0f, 2.6f, 3.9f, 10.1f, 3.1f, 5.1f, 1);
+	h->pane = box (h->grid, 10.03f, 1.4f, 3.9f, 10.05f, 2.6f, 5.1f, 1);
+	box (h->grid, 1.9f, 3.0f, 1.3f, 10.1f, 3.1f, 6.1f, 1);           /* roof */
+	box (h->grid, 5.95f, 0.5f, 3.0f, 6.05f, 3.1f, 6.1f, 1);          /* between A and B */
+	/* corridor wall with two door holes 0.9 x 2.0: x 3.5 .. 4.4 and 7.5 .. 8.4 */
+	box (h->grid, 1.9f, 0.5f, 3.0f, 3.5f, 3.1f, 3.1f, 1);
+	box (h->grid, 4.4f, 0.5f, 3.0f, 7.5f, 3.1f, 3.1f, 1);
+	box (h->grid, 8.4f, 0.5f, 3.0f, 10.1f, 3.1f, 3.1f, 1);
+	box (h->grid, 3.5f, 2.5f, 3.0f, 4.4f, 3.1f, 3.1f, 1);
+	box (h->grid, 7.5f, 2.5f, 3.0f, 8.4f, 3.1f, 3.1f, 1);
+	door_matrix (3.5f, 1.5f, 3.05f, 0.45f, 0.0f, m);
+	h->door = lrg_air_grid_add_box (h->grid, half, m, 1);
+	g_assert_true (lrg_air_grid_update (h->grid));
+}
+
+static void
+turn_door (House *h,
+           gfloat degrees)
+{
+	gfloat m[16];
+
+	door_matrix (3.5f, 1.5f, 3.05f, 0.45f, degrees, m);
+	lrg_air_grid_set_shape_matrix (h->grid, h->door, m);
+	lrg_air_grid_update (h->grid);
+}
+
+static const gfloat in_a[3] = { 3.0f, 1.5f, 4.5f };
+static const gfloat in_b[3] = { 8.0f, 1.5f, 4.5f };
+static const gfloat in_hall[3] = { 6.0f, 1.5f, 2.2f };
+static const gfloat in_open[3] = { 11.3f, 3.5f, 7.0f };
+
+/* The opening between the rooms at two points. */
+static const LrgAirOpening *
+between (LrgAirSnapshot *snap,
+         const gfloat   *p,
+         const gfloat   *q)
+{
+	guint a = lrg_air_snapshot_get_room_at (snap, p);
+	guint b = lrg_air_snapshot_get_room_at (snap, q);
+	guint i;
+
+	for (i = 0; i < lrg_air_snapshot_get_n_openings (snap); i++)
+	{
+		const LrgAirOpening *o = lrg_air_snapshot_get_opening (snap, i);
+
+		if (o->room_a == MIN (a, b) && o->room_b == MAX (a, b))
+			return o;
+	}
+	return NULL;
+}
+
+static void
+print_rooms (LrgAirSnapshot *snap)
+{
+	guint i;
+
+	for (i = 0; i < lrg_air_snapshot_get_n_rooms (snap); i++)
+	{
+		const LrgAirRoom *r = lrg_air_snapshot_get_room (snap, i);
+
+		g_test_message ("room %u%s: %.2f m3, %.1f m2, %.1f %.1f %.1f .. %.1f %.1f %.1f", r->id, r->outside ? " (outside)" : "",
+		                r->volume, r->surface, r->min[0], r->min[1], r->min[2], r->max[0], r->max[1], r->max[2]);
+	}
+	for (i = 0; i < lrg_air_snapshot_get_n_openings (snap); i++)
+	{
+		const LrgAirOpening *o = lrg_air_snapshot_get_opening (snap, i);
+
+		g_test_message ("opening %u - %u: %.2f m2 at %.2f %.2f %.2f", o->room_a, o->room_b, o->area, o->center[0], o->center[1],
+		                o->center[2]);
+	}
+}
+
+static void
+test_rooms (void)
+{
+	House                     h;
+	g_autoptr(LrgAirSnapshot) shut = NULL;
+	g_autoptr(LrgAirSnapshot) half = NULL;
+	g_autoptr(LrgAirSnapshot) open = NULL;
+	g_autoptr(LrgAirSnapshot) broken = NULL;
+	const LrgAirOpening      *o;
+	const LrgAirRoom         *r;
+	guint                     a;
+	guint                     b;
+	guint                     hall;
+	gfloat                    lo[3];
+	gfloat                    hi[3];
+
+	house_init (&h, 0.125f);
+	shut = lrg_air_grid_ref_snapshot (h.grid);
+	print_rooms (shut);
+	a = lrg_air_snapshot_get_room_at (shut, in_a);
+	b = lrg_air_snapshot_get_room_at (shut, in_b);
+	hall = lrg_air_snapshot_get_room_at (shut, in_hall);
+	g_assert_cmpuint (a, !=, 0);
+	g_assert_cmpuint (b, !=, 0);
+	g_assert_cmpuint (hall, !=, 0);
+	g_assert_cmpuint (a, !=, b);
+	g_assert_cmpuint (a, !=, hall);
+	g_assert_cmpuint (b, !=, hall);
+	g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (shut), ==, 4);
+	r = lrg_air_snapshot_find_room (shut, a);
+	g_assert_cmpfloat_with_epsilon (r->volume, 3.95f * 2.5f * 2.9f, 0.8f);
+	g_assert_null (between (shut, in_a, in_hall));
+	g_assert_null (between (shut, in_b, in_open));
+	/* the hole without a door: 0.9 x 2.0 */
+	o = between (shut, in_b, in_hall);
+	g_assert_nonnull (o);
+	g_assert_cmpfloat_with_epsilon (o->area, 1.8f, 0.27f);
+	g_assert_cmpfloat_with_epsilon (o->center[0], 7.95f, 0.1f);
+	g_assert_cmpfloat_with_epsilon (o->center[1], 1.5f, 0.15f);
+	g_assert_cmpfloat_with_epsilon (o->center[2], 3.05f, 0.3f);
+	g_assert_cmpfloat (fabsf (o->normal[2]), >, 0.95f);
+
+	/* the door opens; numbers of the rooms stay */
+	turn_door (&h, -40.0f);
+	half = lrg_air_grid_ref_snapshot (h.grid);
+	turn_door (&h, -90.0f);
+	open = lrg_air_grid_ref_snapshot (h.grid);
+	print_rooms (open);
+	g_assert_cmpuint (lrg_air_snapshot_get_room_at (open, in_a), ==, a);
+	g_assert_cmpuint (lrg_air_snapshot_get_room_at (open, in_b), ==, b);
+	g_assert_cmpuint (lrg_air_snapshot_get_room_at (open, in_hall), ==, hall);
+	o = between (open, in_a, in_hall);
+	g_assert_nonnull (o);
+	g_assert_cmpfloat_with_epsilon (o->area, 1.8f, 0.3f);
+	o = between (half, in_a, in_hall);
+	g_assert_nonnull (o);
+	g_test_message ("door at 40 degrees: %.2f m2", o->area);
+	g_assert_cmpfloat (o->area, <, 1.8f);
+	/* what a system must look at again is near the door, and the old picture
+	 * is what it was */
+	g_assert_true (lrg_air_snapshot_get_changed_box (open, lrg_air_snapshot_get_serial (half), lo, hi));
+	g_assert_cmpfloat (hi[0], <=, 8.0f);
+	g_assert_false (lrg_air_snapshot_get_changed_box (open, lrg_air_snapshot_get_serial (open), lo, hi));
+	g_assert_null (between (shut, in_a, in_hall));
+
+	/* the pane breaks */
+	lrg_air_grid_set_shape_enabled (h.grid, h.pane, FALSE);
+	g_assert_true (lrg_air_grid_update (h.grid));
+	broken = lrg_air_grid_ref_snapshot (h.grid);
+	print_rooms (broken);
+	o = between (broken, in_b, in_open);
+	g_assert_nonnull (o);
+	g_assert_cmpfloat_with_epsilon (o->area, 1.44f, 0.3f);
+	g_assert_cmpuint (lrg_air_snapshot_get_room_at (broken, in_b), ==, b);
+	g_object_unref (h.grid);
+}
+
+/* A grid that was changed step by step has the cells of one made at once. */
+static void
+test_changes_match (void)
+{
+	House                     h;
+	House                     fresh;
+	g_autoptr(LrgAirSnapshot) one = NULL;
+	g_autoptr(LrgAirSnapshot) two = NULL;
+	guint                     level;
+	guint                     n[3];
+	guint                     x;
+	guint                     y;
+	guint                     z;
+
+	house_init (&h, 0.125f);
+	house_init (&fresh, 0.125f);
+	turn_door (&h, -20.0f);
+	turn_door (&h, -75.0f);
+	turn_door (&h, -33.0f);
+	lrg_air_grid_set_shape_enabled (h.grid, h.pane, FALSE);
+	lrg_air_grid_update (h.grid);
+	lrg_air_grid_set_shape_enabled (h.grid, h.pane, TRUE);
+	lrg_air_grid_update (h.grid);
+	{
+		gfloat m[16];
+
+		g_object_unref (fresh.grid);
+		house_init (&fresh, 0.125f);
+		door_matrix (3.5f, 1.5f, 3.05f, 0.45f, -33.0f, m);
+		lrg_air_grid_set_shape_matrix (fresh.grid, fresh.door, m);
+		/* closed and opened sides make it work out everything */
+		lrg_air_grid_update (fresh.grid);
+	}
+	one = lrg_air_grid_ref_snapshot (h.grid);
+	two = lrg_air_grid_ref_snapshot (fresh.grid);
+	for (level = 0; level < LRG_AIR_N_LEVELS; level++)
+	{
+		lrg_air_snapshot_get_n_cells (one, level, n);
+		for (z = 0; z < n[2]; z++)
+			for (y = 0; y < n[1]; y++)
+				for (x = 0; x < n[0]; x++)
+				{
+					LrgAirCell a;
+					LrgAirCell b;
+
+					lrg_air_snapshot_get_cell (one, level, (gint) x, (gint) y, (gint) z, &a);
+					lrg_air_snapshot_get_cell (two, level, (gint) x, (gint) y, (gint) z, &b);
+					a.room = b.room = 0;
+					g_assert_cmpmem (&a, sizeof a, &b, sizeof b);
+				}
+	}
+	g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (one), ==, lrg_air_snapshot_get_n_rooms (two));
+	g_assert_cmpuint (lrg_air_snapshot_get_n_openings (one), ==, lrg_air_snapshot_get_n_openings (two));
+	g_object_unref (h.grid);
+	g_object_unref (fresh.grid);
+}
+
+/* ==========================================================================
+ * Rays
+ * ========================================================================== */
+
+static void
+test_rays (void)
+{
+	const gfloat              min[3] = { -4.0f, -4.0f, -4.0f };
+	const gfloat              size[3] = { 8.0f, 8.0f, 8.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirMaterial) glass = lrg_air_material_new_preset ("glass");
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	const gfloat              half[3] = { 3.0f, 3.0f, 0.01f };
+	const gfloat              axis[3] = { 0.267261f, 0.534522f, 0.801784f };
+	const gfloat              one[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat              at[3] = { 0.11f, 0.05f, 0.07f };
+	const gfloat              z[3] = { 0.0f, 0.0f, 1.0f };
+	gfloat                    q[4];
+	gfloat                    m[16];
+	gfloat                    n[3];
+	guint                     material;
+	guint                     hits = 0;
+	guint                     i;
+	guint                     k;
+	gdouble                   worst = 0.0;
+	LrgAirHit                 hit;
+	const gfloat              up[3] = { 0.0f, 2.0f, 0.0f };
+	const gfloat              start[3] = { -3.6f, 1.0f, 3.3f };
+
+	/* a pane 2 cm thick, turned about a slanted axis */
+	material = lrg_air_grid_add_material (grid, glass);
+	lrg_math3d_quat_from_axis_angle (axis, 0.7f, q);
+	lrg_math3d_compose_quat (at, q, one, m);
+	lrg_math3d_quat_rotate_vector (q, z, n);
+	lrg_air_grid_add_box (grid, half, m, material);
+	lrg_air_grid_update (grid);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	for (i = 0; i < 400; i++)
+	{
+		gfloat  o[3];
+		gfloat  d[3];
+		gdouble along = 0.0;
+		gdouble slope = 0.0;
+		gdouble t;
+
+		/* from 1.5 m above the pane to somewhere on its middle */
+		for (k = 0; k < 3; k++)
+		{
+			o[k] = at[k] + n[k] * 1.5f + 0.3f * sinf ((gfloat) (i * (k + 3u)));
+			d[k] = at[k] + 0.9f * sinf ((gfloat) (i * 7u + k * 2u)) * (1.0f - fabsf (n[k])) - o[k];
+			along += n[k] * (o[k] - at[k]);
+			slope += n[k] * d[k];
+		}
+		t = (along - 0.01) / -slope;
+		if (!lrg_air_snapshot_trace (snap, o, d, 20.0f, &hit))
+			continue;
+		hits++;
+		t *= sqrt ((gdouble) d[0] * d[0] + (gdouble) d[1] * d[1] + (gdouble) d[2] * d[2]);
+		worst = MAX (worst, fabs (t - hit.distance));
+		g_assert_cmpuint (hit.material, ==, material);
+		g_assert_cmpfloat (hit.normal[0] * n[0] + hit.normal[1] * n[1] + hit.normal[2] * n[2], >, 0.995f);
+	}
+	g_test_message ("%u of 400 rays hit, worst distance off by %.4f m", hits, worst);
+	g_assert_cmpuint (hits, ==, 400);
+	g_assert_cmpfloat (worst, <, 0.03);
+	/* up through the open top */
+	g_assert_false (lrg_air_snapshot_trace (snap, start, up, 50.0f, NULL));
+	/* a closed side is a wall */
+	{
+		const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+
+		g_assert_true (lrg_air_snapshot_trace (snap, start, down, 50.0f, &hit));
+		g_assert_cmpfloat_with_epsilon (hit.distance, 5.0f, 1e-3f);
+	}
+}
+
+/* ==========================================================================
+ * Voxels and worlds
+ * ========================================================================== */
+
+static void
+test_voxels (void)
+{
+	const gfloat                     min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                     size[3] = { 8.0f, 8.0f, 8.0f };
+	g_autoptr(LrgVoxelBlockRegistry) registry = lrg_voxel_block_registry_new ();
+	g_autoptr(LrgVoxelWorld)         world = lrg_voxel_world_new ();
+	g_autoptr(LrgAirGrid)            grid = lrg_air_grid_new (min, size, 0.25f);
+	g_autoptr(LrgAirSnapshot)        snap = NULL;
+	g_autoptr(LrgAirSnapshot)        after = NULL;
+	g_autoptr(GError)                error = NULL;
+	const gfloat                     inside[3] = { 3.5f, 2.5f, 3.5f };
+	const gfloat                     outside[3] = { 7.5f, 7.5f, 7.5f };
+	const LrgAirRoom                *r;
+	const LrgAirOpening             *o;
+	LrgAirCell                       cell;
+	guint16                          brick;
+	gint                             x;
+	gint                             y;
+	gint                             z;
+
+	brick = lrg_voxel_block_registry_add (registry, "red_bricks", &error);
+	g_assert_no_error (error);
+	lrg_voxel_world_set_registry (world, registry);
+	/* a hollow cube: outside 1 .. 6, inside 2 .. 5, 27 m3 */
+	for (z = 1; z < 6; z++)
+		for (y = 1; y < 6; y++)
+			for (x = 1; x < 6; x++)
+				if (x == 1 || x == 5 || y == 1 || y == 5 || z == 1 || z == 5)
+					lrg_voxel_world_set_voxel (world, x, y, z, brick);
+	g_assert_cmpuint (lrg_air_grid_add_voxels (grid, world), !=, LRG_AIR_NO_SHAPE);
+	g_assert_true (lrg_air_grid_update (grid));
+	snap = lrg_air_grid_ref_snapshot (grid);
+	print_rooms (snap);
+	r = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, inside));
+	g_assert_nonnull (r);
+	g_assert_false (r->outside);
+	g_assert_cmpfloat_with_epsilon (r->volume, 27.0f, 0.05f);
+	g_assert_cmpfloat_with_epsilon (r->surface, 54.0f, 0.5f);
+	lrg_air_snapshot_get_cell (snap, 0, 8, 12, 12, &cell);
+	g_assert_cmpstr (lrg_air_material_get_name (lrg_air_snapshot_get_material (snap, cell.material)), ==, "brick");
+	/* one block goes: a hole of a square metre */
+	lrg_voxel_world_set_voxel (world, 5, 3, 3, 0);
+	g_assert_true (lrg_air_grid_update (grid));
+	after = lrg_air_grid_ref_snapshot (grid);
+	print_rooms (after);
+	o = between (after, inside, outside);
+	g_assert_nonnull (o);
+	g_assert_cmpfloat_with_epsilon (o->area, 1.0f, 0.1f);
+	/* and comes back */
+	lrg_voxel_world_set_voxel (world, 5, 3, 3, brick);
+	g_assert_true (lrg_air_grid_update (grid));
+	g_clear_pointer (&after, lrg_air_snapshot_unref);
+	after = lrg_air_grid_ref_snapshot (grid);
+	g_assert_null (between (after, inside, outside));
+}
+
+static const gchar *level_text =
+	"type: level\n"
+	"name: air\n"
+	"default_view: 3d\n"
+	"nodes:\n"
+	"  - name: Floor\n"
+	"    transform: {location: [4, 0, 4]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 0.4, size_z: 8}}\n"
+	"    components:\n"
+	"      - {type: air-surface3d, props: {material: tile}}\n"
+	"  - name: Oak door\n"
+	"    transform: {location: [4, 1.2, 4]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 1, size_y: 2, size_z: 0.05}}\n"
+	"  - name: Ghost\n"
+	"    transform: {location: [2, 1.2, 2]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 1, size_y: 1, size_z: 1}}\n"
+	"    components:\n"
+	"      - {type: air-surface3d, props: {solid: false}}\n"
+	"  - name: Invisible stone\n"
+	"    transform: {location: [6, 1.2, 6]}\n"
+	"    physics: {body: static, shapes: [{kind: box, half_extents: [0.5, 0.5, 0.5]}]}\n";
+
+static void
+test_world (void)
+{
+	const gfloat              min[3] = { 0.0f, -0.5f, 0.0f };
+	const gfloat              size[3] = { 8.0f, 4.0f, 8.0f };
+	g_autofree gchar         *dir = g_dir_make_tmp ("air-XXXXXX", NULL);
+	g_autofree gchar         *path = g_build_filename (dir, "air.rlevel", NULL);
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgLevel)       level = NULL;
+	g_autoptr(GError)         error = NULL;
+	LrgEntity3D              *door;
+	LrgAirHit                 hit;
+	const gfloat              down[3] = { 0.0f, -1.0f, 0.0f };
+	const gfloat              ahead[3] = { 0.0f, 0.0f, 1.0f };
+	const gfloat              above[3] = { 1.0f, 3.0f, 1.0f };
+	const gfloat              before[3] = { 4.0f, 1.2f, 3.0f };
+	const gfloat              in_ghost[3] = { 2.0f, 1.2f, 2.0f };
+	const gfloat              in_stone[3] = { 6.0f, 1.2f, 6.0f };
+
+	g_assert_true (g_file_set_contents (path, level_text, -1, NULL));
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	g_remove (path);
+	g_rmdir (dir);
+	{
+		LrgComponent *c = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Ghost"), LRG_TYPE_AIR_SURFACE_COMPONENT);
+
+		g_assert_nonnull (c);
+		g_assert_false (lrg_air_surface_component_get_solid (LRG_AIR_SURFACE_COMPONENT (c)));
+	}
+	g_assert_cmpuint (lrg_air_grid_sync_world (grid, world), ==, 3);
+	g_assert_true (lrg_air_grid_update (grid));
+	g_assert_cmpuint (lrg_air_grid_sync_world (grid, world), ==, 0);
+	g_assert_false (lrg_air_grid_update (grid));
+	snap = lrg_air_grid_ref_snapshot (grid);
+	g_assert_true (lrg_air_snapshot_trace (snap, above, down, 10.0f, &hit));
+	g_assert_cmpfloat_with_epsilon (hit.distance, 2.8f, 0.01f);
+	g_assert_cmpstr (lrg_air_material_get_name (lrg_air_snapshot_get_material (snap, hit.material)), ==, "tile");
+	g_assert_true (lrg_air_snapshot_trace (snap, before, ahead, 10.0f, &hit));
+	g_assert_cmpfloat_with_epsilon (hit.distance, 0.975f, 0.01f);
+	g_assert_cmpstr (lrg_air_material_get_name (lrg_air_snapshot_get_material (snap, hit.material)), ==, "wood");
+	g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, in_ghost), !=, 0);
+	g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, in_stone), ==, 0);
+
+	/* a door that moves, then one that is hidden */
+	door = lrg_world3d_find_by_name (world, "Oak door");
+	g_assert_nonnull (door);
+	lrg_entity3d_set_position_xyz (door, 4.0f, 1.2f, 5.0f);
+	g_assert_cmpuint (lrg_air_grid_sync_world (grid, world), ==, 1);
+	g_assert_true (lrg_air_grid_update (grid));
+	lrg_air_snapshot_unref (snap);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	g_assert_true (lrg_air_snapshot_trace (snap, before, ahead, 10.0f, &hit));
+	g_assert_cmpfloat_with_epsilon (hit.distance, 1.975f, 0.01f);
+	lrg_entity3d_set_active (door, FALSE);
+	g_assert_cmpuint (lrg_air_grid_sync_world (grid, world), ==, 1);
+	g_assert_true (lrg_air_grid_update (grid));
+	lrg_air_snapshot_unref (snap);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	g_assert_false (lrg_air_snapshot_trace (snap, before, ahead, 10.0f, &hit));
+}
+
+/* ==========================================================================
+ * Threads, memory, speed
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgAirGrid *grid;
+	gint        stop;
+	gint        reads;
+} Reader;
+
+static gpointer
+read_all_the_time (gpointer data)
+{
+	Reader *r = data;
+
+	while (!g_atomic_int_get (&r->stop))
+	{
+		g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (r->grid);
+		const gfloat              to_b[3] = { 1.0f, 0.0f, 0.02f };
+		LrgAirHit                 hit;
+
+		/* the wall between A and B never moves */
+		g_assert_true (lrg_air_snapshot_trace (snap, in_a, to_b, 20.0f, &hit));
+		g_assert_cmpfloat_with_epsilon (hit.distance, 2.95f, 0.02f);
+		g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, in_a), !=, 0);
+		g_atomic_int_inc (&r->reads);
+	}
+	return NULL;
+}
+
+static void
+test_threads (void)
+{
+	House    h;
+	Reader   reader = { NULL, 0, 0 };
+	GThread *threads[4];
+	gint64   start;
+	guint    i;
+
+	house_init (&h, 0.125f);
+	reader.grid = h.grid;
+	for (i = 0; i < 4; i++)
+		threads[i] = g_thread_new ("reader", read_all_the_time, &reader);
+	start = g_get_monotonic_time ();
+	for (i = 0; i < 90; i++)
+		turn_door (&h, -(gfloat) i);
+	g_test_message ("door: %.2f ms an update with four readers", (gdouble) (g_get_monotonic_time () - start) / 90000.0);
+	g_atomic_int_set (&reader.stop, 1);
+	for (i = 0; i < 4; i++)
+		g_thread_join (threads[i]);
+	g_assert_cmpint (reader.reads, >, 0);
+	g_object_unref (h.grid);
+}
+
+/* Empty space costs next to nothing. */
+static void
+test_memory (void)
+{
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 128.0f, 32.0f, 128.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.25f);
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	gsize                     bytes;
+	gint64                    start = g_get_monotonic_time ();
+
+	box (grid, 60.0f, -1.0f, 60.0f, 64.0f, 3.0f, 64.0f, 1);
+	lrg_air_grid_update (grid);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	bytes = lrg_air_snapshot_get_memory (snap);
+	g_test_message ("%.1f MiB for 33.5 million cells, %.0f ms", (gdouble) bytes / 1048576.0,
+	                (gdouble) (g_get_monotonic_time () - start) / 1000.0);
+	g_assert_cmpuint (bytes, <, 24u << 20);
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/air-grid/materials", test_materials);
+	g_test_add_func ("/air-grid/box-room", test_box_room);
+	g_test_add_func ("/air-grid/no-leaks", test_no_leaks);
+	g_test_add_func ("/air-grid/rooms", test_rooms);
+	g_test_add_func ("/air-grid/changes-match", test_changes_match);
+	g_test_add_func ("/air-grid/rays", test_rays);
+	g_test_add_func ("/air-grid/voxels", test_voxels);
+	g_test_add_func ("/air-grid/world", test_world);
+	g_test_add_func ("/air-grid/threads", test_threads);
+	g_test_add_func ("/air-grid/memory", test_memory);
+	return g_test_run ();
+}

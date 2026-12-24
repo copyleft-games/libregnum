@@ -1,0 +1,1774 @@
+/* lrg-air-wave.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgAirWave.
+ *
+ * Finite volumes: each cell has a volume V and open faces G to its
+ * neighbours, both from the shared grid, so that half open doors and walls
+ * between the lattice planes count with their true size.  In time it is the
+ * leapfrog scheme, written with pressure only:
+ *
+ *   p+ - 2 p + p- = k (sum of G (p_j - p)) - walls - layer,  k = l^2 / V
+ *
+ * with l = c dt / h = 0.57, below the limit 1 / sqrt 3 of a cubic grid.  With
+ * G = V = 1 it is the well-known seven-point scheme.  It keeps a discrete
+ * energy exactly (lrg_air_wave_get_energy()).
+ *
+ * Walls react locally: the flow into them is Y p.  Y = a + b / (1 + j w / wc)
+ * has one state for a cell whatever the materials in it, because wc is the
+ * same for all; with a >= 0 and a + b >= 0 it can only take energy.
+ *
+ * The layer is the perfectly matched layer of Grote and Sim ("Efficient PML
+ * for the wave equation", 2010) for the second-order equation.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-air-wave.h"
+#include "../core/lrg-worker-team-private.h"
+
+#define COURANT      0.57
+#define WALL_CORNER  125.0           /* Hz, wc of every wall */
+#define LAYER        8               /* cells of the absorbing layer */
+#define LAYER_LEFT   1e-4            /* what it sends back at right angles */
+#define EDGE         8               /* cells along a brick */
+#define G_UNIT       16384.0f        /* of an open face */
+#define RECORD_STEPS 1024            /* steps of recordings on the graphics card */
+#define MAX_INJECT   512             /* cells that sounds enter at */
+
+#define FLAG_OPEN    1u
+#define FLAG_WALL    2u
+#define FLAG_LAYER   4u
+
+/* As the program on the graphics card reads it. */
+typedef struct
+{
+	guint16 g[3];
+	guint16 flags;
+} Coef;
+
+typedef struct
+{
+	guint32 cell[8];
+	gfloat  weight[8];
+} Point;
+
+typedef struct
+{
+	Point   point;
+	gfloat *samples;
+	guint   n;
+	guint64 start;
+	gfloat  at[3];
+} Sound;
+
+typedef struct
+{
+	guint  brick;
+	gfloat steps;        /* from when on it can hold sound */
+} BrickTime;
+
+struct _LrgAirWave
+{
+	GObject          parent_instance;
+
+	LrgAirSnapshot  *snap;
+	guint            level;
+	LrgAirBackend    backend;
+	gfloat           h;
+	gdouble          c;
+	gdouble          dt;
+	gint             first[3];      /* the grid cell that field cell 0 is */
+	gint             n[3];
+	guint            total;
+	gint             layer_lo[3];   /* cells of the layer at each end */
+	gint             layer_hi[3];   /* first cell behind the place at the far end */
+	gboolean         below[3];      /* whether there is a layer at each end */
+	gboolean         above[3];
+
+	Coef            *coef;
+	gfloat          *k;
+	gfloat          *wall;          /* 2 a cell */
+	gfloat          *damp[3];       /* 2 a cell of each axis: middle, far face */
+	gfloat          *damp_all;
+
+	/* bricks in the order sound gets to them */
+	GArray          *times;         /* BrickTime */
+	guint           *order;
+	gboolean         order_stale;
+
+	GArray          *sounds;        /* Sound */
+	GArray          *listeners;     /* Point */
+	GPtrArray       *records;       /* GArray of gfloat, one a listener */
+	guint64          step;
+	guint            now;           /* which of p is the present */
+
+	/* the processor */
+	LrgWorkerTeam   *team;
+	gfloat          *p[2];
+	gfloat          *q;             /* state of the walls */
+	gfloat          *phi;           /* 4 a cell, only in layers: the flow through
+	                                 * its far faces, and the pressure so far */
+	gfloat          *mean;          /* of the flow, over the last two half steps */
+
+	/* the graphics card */
+	LrgGpuCompute   *compute;
+	LrgGpuProgram   *run_program;
+	LrgGpuProgram   *layer_program;
+	LrgGpuProgram   *point_program;
+	LrgGpuBuffer    *g_p[2];
+	LrgGpuBuffer    *g_coef;
+	LrgGpuBuffer    *g_k;
+	LrgGpuBuffer    *g_wall;
+	LrgGpuBuffer    *g_q;
+	LrgGpuBuffer    *g_phi;
+	LrgGpuBuffer    *g_mean;
+	LrgGpuBuffer    *g_damp;
+	LrgGpuBuffer    *g_order;
+	LrgGpuBuffer    *g_inject;      /* cells, then values of each step */
+	LrgGpuBuffer    *g_listen;
+	LrgGpuBuffer    *g_record;
+	GQueue           pending;       /* Pending */
+};
+
+typedef struct
+{
+	LrgGpuReadback *copy;
+	guint           steps;
+	guint           listeners;
+} Pending;
+
+G_DEFINE_FINAL_TYPE (LrgAirWave, lrg_air_wave, G_TYPE_OBJECT)
+
+GType
+lrg_air_backend_get_type (void)
+{
+	static gsize id = 0;
+
+	if (g_once_init_enter (&id))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_AIR_BACKEND_AUTO, "LRG_AIR_BACKEND_AUTO", "auto" },
+			{ LRG_AIR_BACKEND_CPU, "LRG_AIR_BACKEND_CPU", "cpu" },
+			{ LRG_AIR_BACKEND_GPU, "LRG_AIR_BACKEND_GPU", "gpu" },
+			{ 0, NULL, NULL }
+		};
+		GType t = g_enum_register_static ("LrgAirBackend", values);
+
+		g_once_init_leave (&id, t);
+	}
+	return (GType) id;
+}
+
+/* ==========================================================================
+ * Air and walls
+ * ========================================================================== */
+
+gfloat
+lrg_air_speed_of_sound (gfloat kelvin)
+{
+	return 331.3f * sqrtf (MAX (kelvin, 1.0f) / 273.15f);
+}
+
+/* Absorption for sound from all directions of a real admittance. */
+static gdouble
+paris (gdouble y)
+{
+	const gdouble z = 1.0 / y;
+
+	return 8.0 * y * (1.0 + 1.0 / (1.0 + z) - 2.0 * y * log (1.0 + z));
+}
+
+gfloat
+lrg_air_wall_admittance (gfloat absorption)
+{
+	gdouble lo = 0.0;
+	gdouble hi = 0.638;
+	guint   i;
+
+	if (absorption <= 0.0f)
+		return 0.0f;
+	if (absorption >= 0.951f)
+		return (gfloat) hi;
+	for (i = 0; i < 50; i++)
+	{
+		gdouble mid = 0.5 * (lo + hi);
+
+		/* for a hard wall the formula takes the difference of large numbers */
+		if ((mid < 1e-5 ? 8.0 * mid : paris (mid)) < absorption)
+			lo = mid;
+		else
+			hi = mid;
+	}
+	return (gfloat) (0.5 * (lo + hi));
+}
+
+/* The a and b of a material that come nearest to its admittance at 63, 125
+ * and 250 Hz. */
+static void
+fit_wall (LrgAirMaterial *material,
+          gdouble        *a,
+          gdouble        *b)
+{
+	gdouble x[3];
+	gdouble y[3];
+	gdouble sx = 0.0;
+	gdouble sy = 0.0;
+	gdouble sxx = 0.0;
+	gdouble sxy = 0.0;
+	guint   i;
+
+	for (i = 0; i < 3; i++)
+	{
+		gdouble f = lrg_air_band_frequency (i) / WALL_CORNER;
+
+		x[i] = 1.0 / (1.0 + f * f);
+		y[i] = lrg_air_wall_admittance (lrg_air_material_get_absorption (material, i));
+		sx += x[i];
+		sy += y[i];
+		sxx += x[i] * x[i];
+		sxy += x[i] * y[i];
+	}
+	*b = (3.0 * sxy - sx * sy) / (3.0 * sxx - sx * sx);
+	*a = (sy - *b * sx) / 3.0;
+	if (*a < 0.0)
+	{
+		*a = 0.0;
+		*b = sxy / sxx;
+	}
+	else if (*a + *b < 0.0)
+	{
+		/* y = a (1 - x) */
+		gdouble num = 0.0;
+		gdouble den = 0.0;
+
+		for (i = 0; i < 3; i++)
+		{
+			num += y[i] * (1.0 - x[i]);
+			den += (1.0 - x[i]) * (1.0 - x[i]);
+		}
+		*a = num / den;
+		*b = -*a;
+	}
+}
+
+/* ==========================================================================
+ * Coefficients
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgAirWave *self;
+	gint        z0;
+	gint        lo[3];       /* the cells to work out */
+	gint        hi[3];
+	gdouble     wall_a[256];
+	gdouble     wall_b[256];
+} CoefJob;
+
+/* The grid cell a field cell stands for: beyond the grid the last one goes
+ * on, ground and walls alike.  Returns whether it is in the grid. */
+static gboolean
+grid_cell (LrgAirWave *self,
+           const guint *size,
+           const gint  *c,
+           LrgAirCell  *out)
+{
+	gint     g[3];
+	gboolean inside = TRUE;
+	guint    k;
+
+	for (k = 0; k < 3; k++)
+	{
+		g[k] = self->first[k] + c[k];
+		if (g[k] < 0 || g[k] >= (gint) size[k])
+		{
+			inside = FALSE;
+			g[k] = CLAMP (g[k], 0, (gint) size[k] - 1);
+		}
+	}
+	lrg_air_snapshot_get_cell (self->snap, self->level, g[0], g[1], g[2], out);
+	return inside;
+}
+
+/* Whether a field cell is one of the closed shell around everything. */
+static gboolean
+in_shell (LrgAirWave *self,
+          const gint *c)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+		if (c[k] < self->layer_lo[k] - (self->below[k] ? LAYER : 0)
+		    || c[k] >= self->layer_hi[k] + (self->above[k] ? LAYER : 0))
+			return TRUE;
+	return FALSE;
+}
+
+static void
+coef_range (guint    first,
+            guint    last,
+            guint    worker,
+            gpointer data)
+{
+	const CoefJob *job = data;
+	LrgAirWave    *self = job->self;
+	const gfloat   l2 = (gfloat) (COURANT * COURANT);
+	const gfloat   kq = (gfloat) (G_PI * WALL_CORNER * self->dt);
+	guint          size[3];
+	gint           c[3];
+	guint          k;
+
+	lrg_air_snapshot_get_n_cells (self->snap, self->level, size);
+	for (c[2] = job->z0 + (gint) first; c[2] < job->z0 + (gint) last; c[2]++)
+		for (c[1] = job->lo[1]; c[1] < job->hi[1]; c[1]++)
+			for (c[0] = job->lo[0]; c[0] < job->hi[0]; c[0]++)
+			{
+				guint      at = (guint) c[0] + (guint) self->n[0] * ((guint) c[1] + (guint) self->n[1] * (guint) c[2]);
+				Coef      *coef = &self->coef[at];
+				LrgAirCell cell;
+				gboolean   inside;
+				gdouble    a;
+				gdouble    b;
+				gfloat     w;
+
+				memset (coef, 0, sizeof *coef);
+				self->k[at] = 0.0f;
+				self->wall[at * 2u] = self->wall[at * 2u + 1u] = 0.0f;
+				if (in_shell (self, c))
+					continue;
+				inside = grid_cell (self, size, c, &cell);
+				if (cell.volume <= 0.0f)
+					continue;
+				coef->flags = FLAG_OPEN;
+				self->k[at] = l2 / cell.volume;
+				for (k = 0; k < 3; k++)
+				{
+					gint       d[3] = { c[0], c[1], c[2] };
+					LrgAirCell next;
+					gboolean   both;
+					gfloat     open;
+
+					d[k]++;
+					if (in_shell (self, d))
+						continue;
+					both = grid_cell (self, size, d, &next) && inside;
+					open = both || (self->first[k] + c[k] >= 0 && self->first[k] + d[k] < (gint) size[k])
+					       ? cell.face[k] : MIN (MIN (cell.volume, next.volume), 1.0f);
+					coef->g[k] = (guint16) CLAMP (open * G_UNIT + 0.5f, 0.0f, 65535.0f);
+				}
+				for (k = 0; k < 3; k++)
+					if (self->damp[k][c[k] * 2] > 0.0f || self->damp[k][c[k] * 2 + 1] > 0.0f)
+						coef->flags |= FLAG_LAYER;
+				if (cell.wall_area <= 0.0f)
+					continue;
+				a = job->wall_a[cell.material] * cell.share + job->wall_a[cell.material2] * (1.0 - cell.share);
+				b = job->wall_b[cell.material] * cell.share + job->wall_b[cell.material2] * (1.0 - cell.share);
+				if (a == 0.0 && b == 0.0)
+					continue;
+				w = (gfloat) COURANT * cell.wall_area / cell.volume;
+				self->wall[at * 2u] = w * (gfloat) (a + b * kq / (1.0 + kq));
+				self->wall[at * 2u + 1u] = w * (gfloat) (b / (1.0 + kq));
+				coef->flags |= FLAG_WALL;
+			}
+}
+
+/* The step is only stable when no cell has more open faces than its volume
+ * can feed (Gershgorin's bound of the operator): such slivers count as a
+ * little larger than they are. */
+static void
+limit_range (guint    first,
+             guint    last,
+             guint    worker,
+             gpointer data)
+{
+	const CoefJob *job = data;
+	LrgAirWave    *self = job->self;
+	const guint    row = (guint) self->n[0];
+	const guint    plane = row * (guint) self->n[1];
+	guint          at;
+
+	for (at = (guint) (job->z0 + (gint) first) * plane; at < (guint) (job->z0 + (gint) last) * plane; at++)
+	{
+		const Coef *c = &self->coef[at];
+		gfloat      sum;
+		gfloat      most;
+
+		if (!(c->flags & FLAG_OPEN))
+			continue;
+		sum = (gfloat) ((guint) c->g[0] + c->g[1] + c->g[2] + self->coef[at - 1u].g[0] + self->coef[at - row].g[1]
+		                + self->coef[at - plane].g[2]) / G_UNIT;
+		most = 1.98f / MAX (sum, 1e-6f);
+		if (self->k[at] > most)
+		{
+			self->wall[at * 2u] *= most / self->k[at];
+			self->wall[at * 2u + 1u] *= most / self->k[at];
+			self->k[at] = most;
+		}
+	}
+}
+
+/* Works out the coefficients of field cells @lo to @hi (not in it). */
+static void
+make_coefficients (LrgAirWave *self,
+                   const gint *lo,
+                   const gint *hi)
+{
+	CoefJob job;
+	guint   i;
+	guint   k;
+
+	memset (&job, 0, sizeof job);
+	job.self = self;
+	for (k = 0; k < 3; k++)
+	{
+		job.lo[k] = MAX (lo[k], 0);
+		job.hi[k] = MIN (hi[k], self->n[k]);
+	}
+	for (i = 1; i < 256; i++)
+	{
+		LrgAirMaterial *material = lrg_air_snapshot_get_material (self->snap, i);
+
+		if (material != NULL)
+			fit_wall (material, &job.wall_a[i], &job.wall_b[i]);
+	}
+	job.z0 = job.lo[2];
+	if (job.hi[2] <= job.lo[2])
+		return;
+	_lrg_worker_team_run (self->team, (guint) (job.hi[2] - job.lo[2]), 1, coef_range, &job);
+	/* a cell's neighbours count too */
+	job.z0 = MAX (job.lo[2] - 1, 1);
+	_lrg_worker_team_run (self->team, (guint) (MIN (job.hi[2] + 1, self->n[2] - 1) - job.z0), 1, limit_range, &job);
+	self->order_stale = TRUE;
+}
+
+/* The damping of each axis, times the step. */
+static void
+make_layers (LrgAirWave *self)
+{
+	/* c / d ln (1 / R), with a profile that begins smoothly */
+	const gdouble most = COURANT / LAYER * log (1.0 / LAYER_LEFT);
+	gsize         size = (gsize) (self->n[0] + self->n[1] + self->n[2]) * 2u;
+	guint         k;
+	gint          i;
+
+	self->damp_all = g_new0 (gfloat, size);
+	self->damp[0] = self->damp_all;
+	self->damp[1] = self->damp[0] + self->n[0] * 2;
+	self->damp[2] = self->damp[1] + self->n[1] * 2;
+	for (k = 0; k < 3; k++)
+		for (i = 0; i < self->n[k] * 2; i++)
+		{
+			/* in cells: the middle of cell i / 2, or its far face */
+			gdouble x = 0.5 * i + 0.5;
+			gdouble depth = MAX (self->below[k] ? self->layer_lo[k] - x : 0.0,
+			                     self->above[k] ? x - self->layer_hi[k] : 0.0) / LAYER;
+
+			if (depth > 1e-9)
+			{
+				depth = MIN (depth, 1.0);
+				self->damp[k][i] = (gfloat) (most * (depth - sin (2.0 * G_PI * depth) / (2.0 * G_PI)));
+			}
+		}
+}
+
+/* ==========================================================================
+ * Bricks
+ * ========================================================================== */
+
+static gint
+compare_times (gconstpointer a,
+               gconstpointer b)
+{
+	const BrickTime *x = a;
+	const BrickTime *y = b;
+
+	if (x->steps != y->steps)
+		return x->steps < y->steps ? -1 : 1;
+	return x->brick < y->brick ? -1 : x->brick > y->brick ? 1 : 0;
+}
+
+/* Puts the bricks that have air in the order in which sound arrives. */
+static void
+order_bricks (LrgAirWave *self)
+{
+	const gint b[3] = { self->n[0] / EDGE, self->n[1] / EDGE, self->n[2] / EDGE };
+	guint      i;
+	gint       c[3];
+
+	if (!self->order_stale)
+		return;
+	self->order_stale = FALSE;
+	g_array_set_size (self->times, 0);
+	for (c[2] = 0; c[2] < b[2]; c[2]++)
+		for (c[1] = 0; c[1] < b[1]; c[1]++)
+			for (c[0] = 0; c[0] < b[0]; c[0]++)
+			{
+				BrickTime time;
+				gboolean  open = FALSE;
+				gint      y;
+				gint      z;
+				gint      x;
+
+				for (z = 0; z < EDGE && !open; z++)
+					for (y = 0; y < EDGE && !open; y++)
+					{
+						const Coef *row = &self->coef[c[0] * EDGE
+						                              + self->n[0] * (c[1] * EDGE + y + self->n[1] * (c[2] * EDGE + z))];
+
+						for (x = 0; x < EDGE; x++)
+							open = open || (row[x].flags & FLAG_OPEN);
+					}
+				if (!open)
+					continue;
+				time.brick = (guint) (c[0] + b[0] * (c[1] + b[1] * c[2]));
+				time.steps = G_MAXFLOAT;
+				for (i = 0; i < self->sounds->len; i++)
+				{
+					const Sound *sound = &g_array_index (self->sounds, Sound, i);
+					gdouble      far = 0.0;
+					guint        k;
+
+					for (k = 0; k < 3; k++)
+					{
+						gdouble lo = c[k] * EDGE - sound->at[k];
+						gdouble d = MAX (MAX (lo, -lo - EDGE), 0.0);
+
+						far += d * d;
+					}
+					/* two cells early: where the sound enters is that wide */
+					time.steps = MIN (time.steps, (gfloat) ((gdouble) sound->start + (sqrt (far) - 2.0) / COURANT));
+				}
+				g_array_append_val (self->times, time);
+			}
+	g_array_sort (self->times, compare_times);
+	self->order = g_renew (guint, self->order, MAX (self->times->len, 1u));
+	for (i = 0; i < self->times->len; i++)
+		self->order[i] = g_array_index (self->times, BrickTime, i).brick;
+	if (self->g_order != NULL && self->times->len > 0)
+		lrg_gpu_buffer_write (self->g_order, 0, self->order, self->times->len * sizeof (guint));
+}
+
+/* How many of them count at @step. */
+static guint
+count_bricks (LrgAirWave *self,
+              guint64     step)
+{
+	guint lo = 0;
+	guint hi = self->times->len;
+
+	while (lo < hi)
+	{
+		guint mid = (lo + hi) / 2u;
+
+		if (g_array_index (self->times, BrickTime, mid).steps <= (gfloat) step)
+			lo = mid + 1u;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+/* ==========================================================================
+ * Points
+ * ========================================================================== */
+
+/* The cells around @point it can be seen from, and how near they are. */
+static gboolean
+find_point (LrgAirWave   *self,
+            const gfloat *point,
+            Point        *out,
+            gfloat       *out_cell)
+{
+	gfloat  origin[3];
+	gfloat  at[3];
+	gint    base[3];
+	gfloat  sum = 0.0f;
+	gfloat  nearest = G_MAXFLOAT;
+	guint   n = 0;
+	guint   i;
+	guint   k;
+
+	memset (out, 0, sizeof *out);
+	lrg_air_wave_get_origin (self, origin);
+	for (k = 0; k < 3; k++)
+	{
+		at[k] = (point[k] - origin[k]) / self->h;
+		if (out_cell != NULL)
+			out_cell[k] = at[k];
+		if (at[k] < 1.0f || at[k] > (gfloat) (self->n[k] - 1))
+			return FALSE;
+		base[k] = (gint) floorf (at[k] - 0.5f);
+	}
+	for (i = 0; i < 8; i++)
+	{
+		gfloat weight = 1.0f;
+		gfloat center[3];
+		gfloat way[3];
+		gfloat length = 0.0f;
+		guint  cell;
+		gint   c[3];
+
+		for (k = 0; k < 3; k++)
+		{
+			gfloat f = at[k] - 0.5f - (gfloat) base[k];
+
+			c[k] = base[k] + (gint) (i >> k & 1u);
+			weight *= i >> k & 1u ? f : 1.0f - f;
+			center[k] = origin[k] + ((gfloat) c[k] + 0.5f) * self->h;
+			way[k] = center[k] - point[k];
+			length += way[k] * way[k];
+		}
+		length = sqrtf (length);
+		cell = (guint) (c[0] + self->n[0] * (c[1] + self->n[1] * c[2]));
+		if (weight <= 0.0f || !(self->coef[cell].flags & FLAG_OPEN))
+			continue;
+		/* not through a wall */
+		if (length > 1e-4f && lrg_air_snapshot_trace (self->snap, point, way, length, NULL))
+			continue;
+		out->cell[n] = cell;
+		out->weight[n++] = weight;
+		sum += weight;
+	}
+	if (n > 0 && sum > 1e-3f)
+	{
+		for (i = 0; i < n; i++)
+			out->weight[i] /= sum;
+		return TRUE;
+	}
+	/* in the part of a cell that belongs to a neighbour: the nearest one that
+	 * can be seen, else none */
+	memset (out, 0, sizeof *out);
+	for (i = 0; i < 27; i++)
+	{
+		gint   c[3] = { (gint) floorf (at[0]) + (gint) (i % 3u) - 1, (gint) floorf (at[1]) + (gint) (i / 3u % 3u) - 1,
+			            (gint) floorf (at[2]) + (gint) (i / 9u) - 1 };
+		gfloat way[3];
+		gfloat length = 0.0f;
+		guint  cell;
+
+		for (k = 0; k < 3; k++)
+		{
+			way[k] = origin[k] + ((gfloat) c[k] + 0.5f) * self->h - point[k];
+			length += way[k] * way[k];
+		}
+		length = sqrtf (length);
+		cell = (guint) (c[0] + self->n[0] * (c[1] + self->n[1] * c[2]));
+		if (cell >= self->total || !(self->coef[cell].flags & FLAG_OPEN) || length >= nearest || length < 1e-4f
+		    || lrg_air_snapshot_trace (self->snap, point, way, length, NULL))
+			continue;
+		nearest = length;
+		out->cell[0] = cell;
+		out->weight[0] = 1.0f;
+	}
+	return nearest < G_MAXFLOAT;
+}
+
+/* ==========================================================================
+ * The processor
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgAirWave   *self;
+	const gfloat *now;
+	gfloat       *next;      /* holds the past */
+} StepJob;
+
+static void
+brick_corner (LrgAirWave *self,
+              guint       brick,
+              gint       *c)
+{
+	const guint bx = (guint) self->n[0] / EDGE;
+	const guint by = (guint) self->n[1] / EDGE;
+
+	c[0] = (gint) (brick % bx) * EDGE;
+	c[1] = (gint) (brick / bx % by) * EDGE;
+	c[2] = (gint) (brick / bx / by) * EDGE;
+}
+
+static void
+layer_range (guint    first,
+             guint    last,
+             guint    worker,
+             gpointer data)
+{
+	const StepJob *job = data;
+	LrgAirWave    *self = job->self;
+	const gint     stride[3] = { 1, self->n[0], self->n[0] * self->n[1] };
+	guint          i;
+
+	for (i = first; i < last; i++)
+	{
+		gint b[3];
+		gint c[3];
+
+		brick_corner (self, self->order[i], b);
+		for (c[2] = b[2]; c[2] < b[2] + EDGE; c[2]++)
+			for (c[1] = b[1]; c[1] < b[1] + EDGE; c[1]++)
+				for (c[0] = b[0]; c[0] < b[0] + EDGE; c[0]++)
+				{
+					gint    at = c[0] + stride[1] * c[1] + stride[2] * c[2];
+					gfloat *phi;
+					gfloat *mean;
+					guint   k;
+
+					if (!(self->coef[at].flags & FLAG_LAYER))
+						continue;
+					phi = &self->phi[at * 4];
+					mean = &self->mean[at * 4];
+					for (k = 0; k < 3; k++)
+					{
+						const guint u = (k + 1u) % 3u;
+						const guint v = (k + 2u) % 3u;
+						gfloat      z = self->damp[k][c[k] * 2 + 1];
+						gfloat      zu = self->damp[u][c[u] * 2];
+						gfloat      zv = self->damp[v][c[v] * 2];
+						gfloat      was = phi[k];
+
+						phi[k] = ((1.0f - 0.5f * z) * was + (zu + zv - z) * (job->now[at + stride[k]] - job->now[at])
+						          + zu * zv * (self->phi[(at + stride[k]) * 4 + 3] - phi[3])) / (1.0f + 0.5f * z);
+						mean[k] = 0.5f * (was + phi[k]);
+					}
+				}
+	}
+}
+
+static void
+step_range (guint    first,
+            guint    last,
+            guint    worker,
+            gpointer data)
+{
+	const StepJob *job = data;
+	LrgAirWave    *self = job->self;
+	const gint     sy = self->n[0];
+	const gint     sz = self->n[0] * self->n[1];
+	const gfloat   kq = (gfloat) (G_PI * WALL_CORNER * self->dt);
+	const gfloat   unit = 1.0f / G_UNIT;
+	guint          i;
+
+	for (i = first; i < last; i++)
+	{
+		gint b[3];
+		gint y;
+		gint z;
+
+		brick_corner (self, self->order[i], b);
+		for (z = b[2]; z < b[2] + EDGE; z++)
+			for (y = b[1]; y < b[1] + EDGE; y++)
+			{
+				const gint    at = b[0] + sy * y + sz * z;
+				const Coef   *g = &self->coef[at];
+				const gfloat *p = &job->now[at];
+				gfloat       *out = &job->next[at];
+				gfloat        sum[EDGE];
+				guint         special = 0;
+				gint          x;
+
+				/* the first and last cells of the field are closed: nothing is
+				 * read before or behind it */
+				if (z == 0 || y == 0 || z == self->n[2] - 1 || y == self->n[1] - 1)
+					continue;
+				for (x = 0; x < EDGE; x++)
+				{
+					special |= g[x].flags ^ FLAG_OPEN;
+					sum[x] = g[x].flags == 0 ? 0.0f
+					         : (gfloat) g[x].g[0] * unit * (p[x + 1] - p[x]) + (gfloat) g[x - 1].g[0] * unit * (p[x - 1] - p[x])
+					           + (gfloat) g[x].g[1] * unit * (p[x + sy] - p[x]) + (gfloat) g[x - sy].g[1] * unit * (p[x - sy] - p[x])
+					           + (gfloat) g[x].g[2] * unit * (p[x + sz] - p[x]) + (gfloat) g[x - sz].g[2] * unit * (p[x - sz] - p[x]);
+				}
+				if (special == 0)
+				{
+					const gfloat *k = &self->k[at];
+
+					for (x = 0; x < EDGE; x++)
+						out[x] = 2.0f * p[x] - out[x] + k[x] * sum[x];
+					continue;
+				}
+				for (x = 0; x < EDGE; x++)
+				{
+					const gint cell = at + x;
+					gfloat     past = out[x];
+					gfloat     right;
+					gfloat     loss = 0.0f;
+					gfloat     own = 1.0f;
+					gfloat     next;
+
+					if (!(g[x].flags & FLAG_OPEN))
+					{
+						out[x] = 0.0f;
+						continue;
+					}
+					right = 2.0f * p[x];
+					if (g[x].flags & FLAG_LAYER)
+					{
+						const gfloat zx = self->damp[0][(b[0] + x) * 2];
+						const gfloat zy = self->damp[1][y * 2];
+						const gfloat zz = self->damp[2][z * 2];
+						const gfloat *m = &self->mean[cell * 4];
+
+						/* the mean over three steps: with the present alone the
+						 * corners would be beyond the limit of the step */
+						const gfloat stiff = 0.25f * (zx * zy + zy * zz + zz * zx);
+
+						loss += zx + zy + zz;
+						own += stiff;
+						right -= 2.0f * stiff * p[x] + zx * zy * zz * self->phi[cell * 4 + 3];
+						sum[x] += (gfloat) g[x].g[0] * unit * m[0] - (gfloat) g[x - 1].g[0] * unit * self->mean[(cell - 1) * 4]
+						          + (gfloat) g[x].g[1] * unit * m[1] - (gfloat) g[x - sy].g[1] * unit * self->mean[(cell - sy) * 4 + 1]
+						          + (gfloat) g[x].g[2] * unit * m[2] - (gfloat) g[x - sz].g[2] * unit * self->mean[(cell - sz) * 4 + 2];
+					}
+					if (g[x].flags & FLAG_WALL)
+					{
+						loss += self->wall[cell * 2];
+						right -= self->wall[cell * 2 + 1] * self->q[cell];
+					}
+					right += self->k[cell] * sum[x];
+					next = (right - past * (own - 0.5f * loss)) / (own + 0.5f * loss);
+					if (g[x].flags & FLAG_WALL)
+					{
+						gfloat e = (self->q[cell] + kq * 0.5f * (next - past)) / (1.0f + kq);
+
+						self->q[cell] = 2.0f * e - self->q[cell];
+					}
+					/* the pressure so far, which the next step of the layer needs */
+					if (g[x].flags & FLAG_LAYER)
+						self->phi[cell * 4 + 3] += 0.5f * (p[x] + next);
+					out[x] = next;
+				}
+			}
+	}
+}
+
+/* ==========================================================================
+ * The graphics card
+ * ========================================================================== */
+
+static const gchar *common_source =
+	"struct Cell { uint gxy; uint gzf; };\n"
+	"layout(std430, binding = 2) readonly buffer Coefs { Cell cells[]; };\n"
+	"layout(std430, binding = 8) readonly buffer Damps { float damp[]; };\n"
+	"layout(std430, binding = 9) readonly buffer Orders { uint order[]; };\n"
+	"uniform ivec3 u_size;\n"
+	"const float unit = 1.0 / 16384.0;\n"
+	"float gx (int i) { return float (cells[i].gxy & 0xffffu) * unit; }\n"
+	"float gy (int i) { return float (cells[i].gxy >> 16) * unit; }\n"
+	"float gz (int i) { return float (cells[i].gzf & 0xffffu) * unit; }\n"
+	"uint flags (int i) { return cells[i].gzf >> 16; }\n"
+	"float damping (int axis, int i)\n"
+	"{\n"
+	"	return damp[(axis == 0 ? 0 : axis == 1 ? u_size.x : u_size.x + u_size.y) * 2 + i];\n"
+	"}\n"
+	"ivec3 corner ()\n"
+	"{\n"
+	"	ivec3 n = u_size / 8;\n"
+	"	int b = int (order[gl_WorkGroupID.x + 32768u * gl_WorkGroupID.y]);\n"
+	"	return ivec3 (b % n.x, b / n.x % n.y, b / n.x / n.y) * 8;\n"
+	"}\n"
+	"uniform int u_bricks;\n"
+	"bool idle () { return gl_WorkGroupID.x + 32768u * gl_WorkGroupID.y >= uint (u_bricks); }\n";
+
+static const gchar *layer_source =
+	"layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;\n"
+	"layout(std430, binding = 0) readonly buffer Now { float now[]; };\n"
+	"layout(std430, binding = 6) buffer Phis { vec4 phi[]; };\n"
+	"layout(std430, binding = 7) writeonly buffer Means { vec4 mean[]; };\n"
+	"void main ()\n"
+	"{\n"
+	"	if (idle ())\n"
+	"		return;\n"
+	"	ivec3 c = corner () + ivec3 (gl_LocalInvocationID);\n"
+	"	int at = c.x + u_size.x * (c.y + u_size.y * c.z);\n"
+	"	if ((flags (at) & 4u) == 0u)\n"
+	"		return;\n"
+	"	vec4 was = phi[at];\n"
+	"	int sz = u_size.x * u_size.y;\n"
+	"	vec3 slope = vec3 (now[at + 1], now[at + u_size.x], now[at + sz]) - now[at];\n"
+	"	vec3 rise = vec3 (phi[at + 1].w, phi[at + u_size.x].w, phi[at + sz].w) - was.w;\n"
+	"	vec3 z = vec3 (damping (0, c.x * 2 + 1), damping (1, c.y * 2 + 1), damping (2, c.z * 2 + 1));\n"
+	"	vec3 m = vec3 (damping (0, c.x * 2), damping (1, c.y * 2), damping (2, c.z * 2));\n"
+	"	vec3 other = vec3 (m.y + m.z, m.z + m.x, m.x + m.y);\n"
+	"	vec3 next = ((1.0 - 0.5 * z) * was.xyz + (other - z) * slope + m.yzx * m.zxy * rise) / (1.0 + 0.5 * z);\n"
+	"	phi[at].xyz = next;\n"
+	"	mean[at] = vec4 (0.5 * (was.xyz + next), 0.0);\n"
+	"}\n";
+
+static const gchar *run_source =
+	"layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;\n"
+	"layout(std430, binding = 0) readonly buffer Now { float now[]; };\n"
+	"layout(std430, binding = 1) buffer Next { float next[]; };\n"
+	"layout(std430, binding = 3) readonly buffer Ks { float k[]; };\n"
+	"layout(std430, binding = 4) readonly buffer Walls { vec2 wall[]; };\n"
+	"layout(std430, binding = 5) buffer States { float q[]; };\n"
+	"layout(std430, binding = 6) buffer Phis { vec4 phi[]; };\n"
+	"layout(std430, binding = 7) readonly buffer Means { vec4 mean[]; };\n"
+	"uniform float u_kq;\n"
+	"void main ()\n"
+	"{\n"
+	"	if (idle ())\n"
+	"		return;\n"
+	"	ivec3 c = corner () + ivec3 (gl_LocalInvocationID);\n"
+	"	int sy = u_size.x;\n"
+	"	int sz = u_size.x * u_size.y;\n"
+	"	int at = c.x + sy * c.y + sz * c.z;\n"
+	"	uint f = flags (at);\n"
+	"	if (f == 0u)\n"
+	"	{\n"
+	"		next[at] = 0.0;\n"
+	"		return;\n"
+	"	}\n"
+	"	float p = now[at];\n"
+	"	float ax = gx (at), bx = gx (at - 1), ay = gy (at), by = gy (at - sy), az = gz (at), bz = gz (at - sz);\n"
+	"	float sum = ax * (now[at + 1] - p) + bx * (now[at - 1] - p) + ay * (now[at + sy] - p) + by * (now[at - sy] - p)\n"
+	"	          + az * (now[at + sz] - p) + bz * (now[at - sz] - p);\n"
+	"	float past = next[at];\n"
+	"	if (f == 1u)\n"
+	"	{\n"
+	"		next[at] = 2.0 * p - past + k[at] * sum;\n"
+	"		return;\n"
+	"	}\n"
+	"	float right = 2.0 * p;\n"
+	"	float loss = 0.0;\n"
+	"	float own = 1.0;\n"
+	"	if ((f & 4u) != 0u)\n"
+	"	{\n"
+	"		vec3 z = vec3 (damping (0, c.x * 2), damping (1, c.y * 2), damping (2, c.z * 2));\n"
+	"		vec4 m = mean[at];\n"
+	"		float stiff = 0.25 * (z.x * z.y + z.y * z.z + z.z * z.x);\n"
+	"		loss += z.x + z.y + z.z;\n"
+	"		own += stiff;\n"
+	"		right -= 2.0 * stiff * p + z.x * z.y * z.z * phi[at].w;\n"
+	"		sum += ax * m.x - bx * mean[at - 1].x + ay * m.y - by * mean[at - sy].y + az * m.z - bz * mean[at - sz].z;\n"
+	"	}\n"
+	"	vec2 w = vec2 (0.0);\n"
+	"	float state = 0.0;\n"
+	"	if ((f & 2u) != 0u)\n"
+	"	{\n"
+	"		w = wall[at];\n"
+	"		state = q[at];\n"
+	"		loss += w.x;\n"
+	"		right -= w.y * state;\n"
+	"	}\n"
+	"	right += k[at] * sum;\n"
+	"	float ahead = (right - past * (own - 0.5 * loss)) / (own + 0.5 * loss);\n"
+	"	if ((f & 2u) != 0u)\n"
+	"		q[at] = 2.0 * (state + u_kq * 0.5 * (ahead - past)) / (1.0 + u_kq) - state;\n"
+	"	if ((f & 4u) != 0u)\n"
+	"		phi[at].w += 0.5 * (p + ahead);\n"
+	"	next[at] = ahead;\n"
+	"}\n";
+
+/* Sounds enter the field to come, listeners record the present one, so that
+ * sample i of either is the time i dt. */
+static const gchar *point_source =
+	"layout(local_size_x = 64) in;\n"
+	"struct Point { uint cell[8]; float weight[8]; };\n"
+	"layout(std430, binding = 0) readonly buffer Now { float now[]; };\n"
+	"layout(std430, binding = 1) buffer Next { float next[]; };\n"
+	"layout(std430, binding = 10) readonly buffer Injects { uint inject[]; };\n"
+	"layout(std430, binding = 11) readonly buffer Listens { Point points[]; };\n"
+	"layout(std430, binding = 12) writeonly buffer Records { float record[]; };\n"
+	"uniform int u_step;\n"
+	"uniform int u_n_inject;\n"
+	"uniform int u_n_listen;\n"
+	"void main ()\n"
+	"{\n"
+	"	int me = int (gl_LocalInvocationIndex);\n"
+	"	for (int i = me; i < u_n_inject; i += 64)\n"
+	"		next[inject[i]] += uintBitsToFloat (inject[512 + u_step * 512 + i]);\n"
+	"	if (me >= u_n_listen)\n"
+	"		return;\n"
+	"	float sum = 0.0;\n"
+	"	for (int i = 0; i < 8; i++)\n"
+	"		sum += points[me].weight[i] * now[points[me].cell[i]];\n"
+	"	record[u_step * 64 + me] = sum;\n"
+	"}\n";
+
+static LrgGpuProgram *
+make_program (LrgAirWave   *self,
+              const gchar  *name,
+              const gchar  *source,
+              GError      **error)
+{
+	g_autofree gchar *whole = g_strconcat (common_source, source, NULL);
+
+	return lrg_gpu_program_new (self->compute, name, whole, NULL, error);
+}
+
+static gboolean
+make_gpu (LrgAirWave  *self,
+          GError     **error)
+{
+	const gsize n = self->total;
+	guint       bricks = self->total / (EDGE * EDGE * EDGE);
+	guint       i;
+
+	if (lrg_gpu_compute_get_max_buffers (self->compute) < 10u)
+	{
+		g_set_error (error, LRG_GPU_COMPUTE_ERROR, LRG_GPU_COMPUTE_ERROR_LIMIT,
+		             "the wave program needs 10 storage buffers, the driver allows %u",
+		             lrg_gpu_compute_get_max_buffers (self->compute));
+		return FALSE;
+	}
+	self->run_program = make_program (self, "air wave", run_source, error);
+	if (self->run_program == NULL)
+		return FALSE;
+	self->layer_program = make_program (self, "air wave layer", layer_source, error);
+	if (self->layer_program == NULL)
+		return FALSE;
+	self->point_program = lrg_gpu_program_new (self->compute, "air wave points", point_source, NULL, error);
+	if (self->point_program == NULL)
+		return FALSE;
+#define BUFFER(field, size, data) \
+	do { \
+		self->field = lrg_gpu_buffer_new (self->compute, size, data, error); \
+		if (self->field == NULL) \
+			return FALSE; \
+	} while (0)
+	for (i = 0; i < 2; i++)
+		BUFFER (g_p[i], n * sizeof (gfloat), NULL);
+	BUFFER (g_coef, n * sizeof (Coef), self->coef);
+	BUFFER (g_k, n * sizeof (gfloat), self->k);
+	BUFFER (g_wall, n * 2u * sizeof (gfloat), self->wall);
+	BUFFER (g_q, n * sizeof (gfloat), NULL);
+	BUFFER (g_phi, n * 4u * sizeof (gfloat), NULL);
+	BUFFER (g_mean, n * 4u * sizeof (gfloat), NULL);
+	BUFFER (g_damp, (gsize) (self->n[0] + self->n[1] + self->n[2]) * 2u * sizeof (gfloat), self->damp_all);
+	BUFFER (g_order, bricks * sizeof (guint), NULL);
+	BUFFER (g_inject, (gsize) MAX_INJECT * (RECORD_STEPS + 1u) * sizeof (guint32), NULL);
+	BUFFER (g_listen, LRG_AIR_WAVE_MAX_POINTS * sizeof (Point), NULL);
+	BUFFER (g_record, (gsize) RECORD_STEPS * LRG_AIR_WAVE_MAX_POINTS * sizeof (gfloat), NULL);
+#undef BUFFER
+	return TRUE;
+}
+
+/* ==========================================================================
+ * Object
+ * ========================================================================== */
+
+static void
+pending_free (gpointer data)
+{
+	g_object_unref (((Pending *) data)->copy);
+	g_free (data);
+}
+
+static void
+sound_clear (gpointer data)
+{
+	g_free (((Sound *) data)->samples);
+}
+
+static void
+lrg_air_wave_finalize (GObject *object)
+{
+	LrgAirWave *self = LRG_AIR_WAVE (object);
+	guint       i;
+
+	g_queue_clear_full (&self->pending, pending_free);
+	for (i = 0; i < 2; i++)
+	{
+		g_clear_object (&self->g_p[i]);
+		g_free (self->p[i]);
+	}
+	g_clear_object (&self->g_coef);
+	g_clear_object (&self->g_k);
+	g_clear_object (&self->g_wall);
+	g_clear_object (&self->g_q);
+	g_clear_object (&self->g_phi);
+	g_clear_object (&self->g_mean);
+	g_clear_object (&self->g_damp);
+	g_clear_object (&self->g_order);
+	g_clear_object (&self->g_inject);
+	g_clear_object (&self->g_listen);
+	g_clear_object (&self->g_record);
+	g_clear_object (&self->run_program);
+	g_clear_object (&self->layer_program);
+	g_clear_object (&self->point_program);
+	g_clear_object (&self->compute);
+	g_free (self->q);
+	g_free (self->phi);
+	g_free (self->mean);
+	g_free (self->coef);
+	g_free (self->k);
+	g_free (self->wall);
+	g_free (self->damp_all);
+	g_free (self->order);
+	g_array_unref (self->times);
+	g_array_unref (self->sounds);
+	g_array_unref (self->listeners);
+	g_ptr_array_unref (self->records);
+	g_clear_pointer (&self->team, _lrg_worker_team_free);
+	g_clear_pointer (&self->snap, lrg_air_snapshot_unref);
+	G_OBJECT_CLASS (lrg_air_wave_parent_class)->finalize (object);
+}
+
+static void
+lrg_air_wave_class_init (LrgAirWaveClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = lrg_air_wave_finalize;
+}
+
+static void
+lrg_air_wave_init (LrgAirWave *self)
+{
+	self->times = g_array_new (FALSE, FALSE, sizeof (BrickTime));
+	self->sounds = g_array_new (FALSE, TRUE, sizeof (Sound));
+	g_array_set_clear_func (self->sounds, sound_clear);
+	self->listeners = g_array_new (FALSE, TRUE, sizeof (Point));
+	self->records = g_ptr_array_new_with_free_func ((GDestroyNotify) g_array_unref);
+	g_queue_init (&self->pending);
+}
+
+/* Forgets the graphics card after it failed. */
+static void
+drop_gpu (LrgAirWave *self)
+{
+	g_clear_object (&self->g_p[0]);
+	g_clear_object (&self->g_p[1]);
+	g_clear_object (&self->g_coef);
+	g_clear_object (&self->g_k);
+	g_clear_object (&self->g_wall);
+	g_clear_object (&self->g_q);
+	g_clear_object (&self->g_phi);
+	g_clear_object (&self->g_mean);
+	g_clear_object (&self->g_damp);
+	g_clear_object (&self->g_order);
+	g_clear_object (&self->g_inject);
+	g_clear_object (&self->g_listen);
+	g_clear_object (&self->g_record);
+	g_clear_object (&self->run_program);
+	g_clear_object (&self->layer_program);
+	g_clear_object (&self->point_program);
+	g_clear_object (&self->compute);
+}
+
+LrgAirWave *
+lrg_air_wave_new (LrgAirSnapshot  *snapshot,
+                  guint            level,
+                  const gfloat    *min,
+                  const gfloat    *max,
+                  gfloat           speed,
+                  LrgAirBackend    backend,
+                  LrgGpuCompute   *compute,
+                  GError         **error)
+{
+	g_autoptr(LrgAirWave) self = NULL;
+	gfloat                origin[3];
+	guint                 size[3];
+	const gint            zero[3] = { 0, 0, 0 };
+	LrgAirSides           sides;
+	guint                 k;
+
+	g_return_val_if_fail (snapshot != NULL && level < LRG_AIR_N_LEVELS, NULL);
+	g_return_val_if_fail (compute == NULL || LRG_IS_GPU_COMPUTE (compute), NULL);
+
+	self = g_object_new (LRG_TYPE_AIR_WAVE, NULL);
+	self->snap = lrg_air_snapshot_ref (snapshot);
+	self->level = level;
+	self->h = lrg_air_snapshot_get_cell_size (snapshot, level);
+	self->c = speed > 0.0f ? speed : 343.2;
+	self->dt = COURANT * self->h / self->c;
+	self->team = _lrg_worker_team_new (0);
+	lrg_air_snapshot_get_origin (snapshot, origin);
+	lrg_air_snapshot_get_n_cells (snapshot, level, size);
+	sides = lrg_air_snapshot_get_open_sides (snapshot);
+	self->total = 1;
+	for (k = 0; k < 3; k++)
+	{
+		gint     from = min != NULL ? CLAMP ((gint) floorf ((min[k] - origin[k]) / self->h + 1e-3f), 0, (gint) size[k] - 1) : 0;
+		gint     to = max != NULL ? CLAMP ((gint) ceilf ((max[k] - origin[k]) / self->h - 1e-3f), from + 1, (gint) size[k])
+		                          : (gint) size[k];
+
+		/* a layer where space goes on, also where only the part ends */
+		self->below[k] = from > 0 || (sides & (LRG_AIR_SIDE_X_MIN << (2u * k)) ? TRUE : FALSE);
+		self->above[k] = to < (gint) size[k] || (sides & (LRG_AIR_SIDE_X_MAX << (2u * k)) ? TRUE : FALSE);
+
+		/* and one closed cell around all of it */
+		self->layer_lo[k] = 1 + (self->below[k] ? LAYER : 0);
+		self->layer_hi[k] = self->layer_lo[k] + to - from;
+		self->first[k] = from - self->layer_lo[k];
+		self->n[k] = (self->layer_hi[k] + (self->above[k] ? LAYER : 0) + 1 + EDGE - 1) / EDGE * EDGE;
+		self->total *= (guint) self->n[k];
+	}
+	self->coef = g_new0 (Coef, self->total);
+	self->k = g_new0 (gfloat, self->total);
+	self->wall = g_new0 (gfloat, (gsize) self->total * 2u);
+	make_layers (self);
+	make_coefficients (self, zero, self->n);
+
+	self->backend = LRG_AIR_BACKEND_CPU;
+	if (backend != LRG_AIR_BACKEND_CPU)
+	{
+		g_autoptr(GError) problem = NULL;
+
+		self->compute = compute != NULL ? g_object_ref (compute) : lrg_gpu_compute_new (&problem);
+		if (self->compute != NULL && backend == LRG_AIR_BACKEND_AUTO && lrg_gpu_compute_is_software (self->compute))
+			g_clear_object (&self->compute);
+		if (self->compute != NULL && make_gpu (self, &problem))
+			self->backend = LRG_AIR_BACKEND_GPU;
+		else if (backend == LRG_AIR_BACKEND_GPU)
+		{
+			g_propagate_error (error, g_steal_pointer (&problem));
+			return NULL;
+		}
+		else
+			drop_gpu (self);
+	}
+	if (self->backend == LRG_AIR_BACKEND_CPU)
+	{
+		self->p[0] = g_new0 (gfloat, self->total);
+		self->p[1] = g_new0 (gfloat, self->total);
+		self->q = g_new0 (gfloat, self->total);
+		self->phi = g_new0 (gfloat, (gsize) self->total * 4u);
+		self->mean = g_new0 (gfloat, (gsize) self->total * 4u);
+	}
+	return g_steal_pointer (&self);
+}
+
+LrgAirBackend
+lrg_air_wave_get_backend (LrgAirWave *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), LRG_AIR_BACKEND_CPU);
+	return self->backend;
+}
+
+gdouble
+lrg_air_wave_get_rate (LrgAirWave *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), 0.0);
+	return 1.0 / self->dt;
+}
+
+gfloat
+lrg_air_wave_get_max_frequency (LrgAirWave *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), 0.0f);
+	return (gfloat) (self->c / (6.0 * self->h));
+}
+
+guint
+lrg_air_wave_get_n_cells (LrgAirWave *self,
+                          guint      *out)
+{
+	guint k;
+
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), 0);
+	for (k = 0; out != NULL && k < 3; k++)
+		out[k] = (guint) self->n[k];
+	return self->total;
+}
+
+gfloat
+lrg_air_wave_get_origin (LrgAirWave *self,
+                         gfloat     *out)
+{
+	guint k;
+
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), 0.0f);
+	lrg_air_snapshot_get_origin (self->snap, out);
+	for (k = 0; k < 3; k++)
+		out[k] += (gfloat) self->first[k] * self->h;
+	return self->h;
+}
+
+void
+lrg_air_wave_set_snapshot (LrgAirWave     *self,
+                           LrgAirSnapshot *snapshot)
+{
+	gfloat lo[3];
+	gfloat hi[3];
+	gfloat origin[3];
+	gint   from[3];
+	gint   to[3];
+	guint  before[3];
+	guint  after[3];
+	gsize  plane;
+	gsize  first;
+	gsize  n;
+	guint  k;
+
+	g_return_if_fail (LRG_IS_AIR_WAVE (self));
+	g_return_if_fail (snapshot != NULL);
+	lrg_air_snapshot_get_n_cells (self->snap, self->level, before);
+	lrg_air_snapshot_get_n_cells (snapshot, self->level, after);
+	g_return_if_fail (memcmp (before, after, sizeof before) == 0);
+
+	if (snapshot == self->snap
+	    || !lrg_air_snapshot_get_changed_box (snapshot, lrg_air_snapshot_get_serial (self->snap), lo, hi))
+		return;
+	lrg_air_snapshot_unref (self->snap);
+	self->snap = lrg_air_snapshot_ref (snapshot);
+	lrg_air_wave_get_origin (self, origin);
+	for (k = 0; k < 3; k++)
+	{
+		from[k] = MAX ((gint) floorf ((lo[k] - origin[k]) / self->h) - 1, 0);
+		to[k] = MIN ((gint) ceilf ((hi[k] - origin[k]) / self->h) + 1, self->n[k]);
+		/* the layer repeats the cells at the edge */
+		if (from[k] <= self->layer_lo[k])
+			from[k] = 0;
+		if (to[k] >= self->layer_hi[k])
+			to[k] = self->n[k];
+		if (from[k] >= to[k])
+			return;
+	}
+	make_coefficients (self, from, to);
+	if (self->backend != LRG_AIR_BACKEND_GPU)
+		return;
+	plane = (gsize) self->n[0] * (gsize) self->n[1];
+	first = (gsize) MAX (from[2] - 1, 0) * plane;
+	n = (gsize) MIN (to[2] + 1, self->n[2]) * plane - first;
+	lrg_gpu_buffer_write (self->g_coef, first * sizeof (Coef), &self->coef[first], n * sizeof (Coef));
+	lrg_gpu_buffer_write (self->g_k, first * sizeof (gfloat), &self->k[first], n * sizeof (gfloat));
+	lrg_gpu_buffer_write (self->g_wall, first * 2u * sizeof (gfloat), &self->wall[first * 2u], n * 2u * sizeof (gfloat));
+}
+
+gboolean
+lrg_air_wave_play (LrgAirWave   *self,
+                   const gfloat *point,
+                   const gfloat *pressure,
+                   guint         n)
+{
+	Sound sound;
+	guint i;
+
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), FALSE);
+	g_return_val_if_fail (point != NULL && pressure != NULL, FALSE);
+
+	/* those that have ended leave their place, not their wake: the order of
+	 * the bricks still counts them */
+	if (self->sounds->len >= LRG_AIR_WAVE_MAX_POINTS || n == 0)
+		return FALSE;
+	memset (&sound, 0, sizeof sound);
+	if (!find_point (self, point, &sound.point, sound.at))
+		return FALSE;
+	for (i = 0; i < 8; i++)
+	{
+		guint  cell = sound.point.cell[i];
+		gfloat loss = self->wall[cell * 2u];
+		guint  k;
+		gint   c[3];
+
+		if (sound.point.weight[i] <= 0.0f)
+			continue;
+		c[0] = (gint) (cell % (guint) self->n[0]);
+		c[1] = (gint) (cell / (guint) self->n[0] % (guint) self->n[1]);
+		c[2] = (gint) (cell / (guint) self->n[0] / (guint) self->n[1]);
+		for (k = 0; k < 3; k++)
+			loss += self->damp[k][c[k] * 2];
+		/* p = rho Q' / (4 pi r): a source of 4 pi p(1 m) spread over a cell */
+		sound.point.weight[i] *= self->k[cell] * 4.0f * (gfloat) G_PI / self->h / (1.0f + 0.5f * loss);
+	}
+	sound.samples = g_memdup2 (pressure, n * sizeof (gfloat));
+	sound.n = n;
+	sound.start = self->step;
+	g_array_append_val (self->sounds, sound);
+	self->order_stale = TRUE;
+	return TRUE;
+}
+
+gfloat *
+lrg_air_wave_make_impulse (LrgAirWave *self,
+                           gfloat      cutoff,
+                           guint      *out_n,
+                           guint      *out_delay)
+{
+	gfloat *out;
+	gdouble f;
+	gdouble sum = 0.0;
+	guint   half;
+	guint   i;
+
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), NULL);
+	g_return_val_if_fail (out_n != NULL && out_delay != NULL, NULL);
+
+	if (cutoff <= 0.0f)
+		cutoff = lrg_air_wave_get_max_frequency (self);
+	f = cutoff * self->dt;
+	half = (guint) ceil (1.4 / f);
+	out = g_new (gfloat, half * 2u + 1u);
+	for (i = 0; i <= half * 2u; i++)
+	{
+		gdouble x = (gdouble) i - (gdouble) half;
+		gdouble w = x / (half + 1.0);
+		gdouble window = 0.42 + 0.5 * cos (G_PI * w) + 0.08 * cos (2.0 * G_PI * w);
+
+		out[i] = (gfloat) (window * (i == half ? 2.0 * f : sin (2.0 * G_PI * f * x) / (G_PI * x)));
+		sum += out[i];
+	}
+	for (i = 0; i <= half * 2u; i++)
+		out[i] = (gfloat) (out[i] / sum);
+	*out_n = half * 2u + 1u;
+	*out_delay = half;
+	return out;
+}
+
+gint
+lrg_air_wave_add_listener (LrgAirWave   *self,
+                           const gfloat *point)
+{
+	Point   place;
+	GArray *record;
+	guint64 i;
+
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), -1);
+	g_return_val_if_fail (point != NULL, -1);
+
+	if (self->listeners->len >= LRG_AIR_WAVE_MAX_POINTS || !find_point (self, point, &place, NULL))
+		return -1;
+	/* recordings all begin when the field was still */
+	record = g_array_new (FALSE, TRUE, sizeof (gfloat));
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+	{
+		guint n;
+
+		(void) lrg_air_wave_get_recording (self, 0, TRUE, &n);
+	}
+	for (i = 0; i < self->step; i++)
+	{
+		const gfloat zero = 0.0f;
+
+		g_array_append_val (record, zero);
+	}
+	g_ptr_array_add (self->records, record);
+	g_array_append_val (self->listeners, place);
+	if (self->g_listen != NULL)
+		lrg_gpu_buffer_write (self->g_listen, 0, self->listeners->data, self->listeners->len * sizeof (Point));
+	return (gint) self->listeners->len - 1;
+}
+
+/* The cells sounds enter at and what each gets in the steps to come.  Returns
+ * how many there are; @values has MAX_INJECT for each step. */
+static guint
+gather_sounds (LrgAirWave *self,
+               guint       steps,
+               guint32    *cells,
+               gfloat     *values)
+{
+	guint n = 0;
+	guint i;
+	guint j;
+	guint k;
+	guint s;
+
+	for (i = 0; i < self->sounds->len; i++)
+	{
+		const Sound *sound = &g_array_index (self->sounds, Sound, i);
+
+		if (self->step >= sound->start + sound->n)
+			continue;
+		for (j = 0; j < 8; j++)
+		{
+			if (sound->point.weight[j] <= 0.0f)
+				continue;
+			for (k = 0; k < n && cells[k] != sound->point.cell[j]; k++)
+				;
+			if (k == n)
+			{
+				if (n == MAX_INJECT)
+					continue;
+				cells[n++] = sound->point.cell[j];
+				for (s = 0; s < steps; s++)
+					values[(gsize) s * MAX_INJECT + k] = 0.0f;
+			}
+			for (s = 0; s < steps; s++)
+			{
+				guint64 at = self->step + s - sound->start;
+
+				if (at < sound->n)
+					values[(gsize) s * MAX_INJECT + k] += sound->point.weight[j] * sound->samples[at];
+			}
+		}
+	}
+	return n;
+}
+
+static void
+run_cpu (LrgAirWave *self,
+         guint       steps)
+{
+	guint32            cells[MAX_INJECT];
+	g_autofree gfloat *values = g_new (gfloat, (gsize) steps * MAX_INJECT);
+	guint              n_cells = gather_sounds (self, steps, cells, values);
+	guint              s;
+	guint              i;
+	guint              k;
+
+	for (s = 0; s < steps; s++)
+	{
+		guint   n = count_bricks (self, self->step);
+		StepJob job;
+
+		job.self = self;
+		job.now = self->p[self->now];
+		job.next = self->p[1u - self->now];
+		_lrg_worker_team_run (self->team, n, 8, layer_range, &job);
+		_lrg_worker_team_run (self->team, n, 4, step_range, &job);
+		for (i = 0; i < n_cells; i++)
+			job.next[cells[i]] += values[(gsize) s * MAX_INJECT + i];
+		for (i = 0; i < self->listeners->len; i++)
+		{
+			const Point *point = &g_array_index (self->listeners, Point, i);
+			gfloat       sum = 0.0f;
+
+			for (k = 0; k < 8; k++)
+				sum += point->weight[k] * job.now[point->cell[k]];
+			g_array_append_val ((GArray *) g_ptr_array_index (self->records, i), sum);
+		}
+		self->now = 1u - self->now;
+		self->step++;
+	}
+}
+
+/* Bricks as groups: more than 65535 along x are not allowed. */
+static void
+dispatch_bricks (LrgAirWave    *self,
+                 LrgGpuProgram *program,
+                 guint          n)
+{
+	lrg_gpu_compute_dispatch (self->compute, program, MIN (n, 32768u), (n + 32767u) / 32768u, 1);
+}
+
+static void
+run_gpu (LrgAirWave *self,
+         guint       steps)
+{
+	guint32             cells[MAX_INJECT];
+	g_autofree gfloat  *values = g_new (gfloat, (gsize) steps * MAX_INJECT);
+	guint               n_cells = gather_sounds (self, steps, cells, values);
+	LrgGpuProgram      *programs[2] = { self->run_program, self->layer_program };
+	guint               last = G_MAXUINT;
+	guint               s;
+	guint               i;
+
+	if (n_cells > 0)
+	{
+		lrg_gpu_buffer_write (self->g_inject, 0, cells, n_cells * sizeof (guint32));
+		lrg_gpu_buffer_write (self->g_inject, MAX_INJECT * sizeof (guint32), values,
+		                      (gsize) steps * MAX_INJECT * sizeof (gfloat));
+	}
+	for (i = 0; i < 2; i++)
+		lrg_gpu_program_set_ints (programs[i], "u_size", self->n, 3);
+	lrg_gpu_program_set_float (self->run_program, "u_kq", (gfloat) (G_PI * WALL_CORNER * self->dt));
+	lrg_gpu_program_set_int (self->point_program, "u_n_inject", (gint) n_cells);
+	lrg_gpu_program_set_int (self->point_program, "u_n_listen", (gint) self->listeners->len);
+	lrg_gpu_buffer_bind (self->g_coef, 2);
+	lrg_gpu_buffer_bind (self->g_k, 3);
+	lrg_gpu_buffer_bind (self->g_wall, 4);
+	lrg_gpu_buffer_bind (self->g_q, 5);
+	lrg_gpu_buffer_bind (self->g_phi, 6);
+	lrg_gpu_buffer_bind (self->g_mean, 7);
+	lrg_gpu_buffer_bind (self->g_damp, 8);
+	lrg_gpu_buffer_bind (self->g_order, 9);
+	lrg_gpu_buffer_bind (self->g_inject, 10);
+	lrg_gpu_buffer_bind (self->g_listen, 11);
+	lrg_gpu_buffer_bind (self->g_record, 12);
+	lrg_gpu_compute_begin_timer (self->compute, "air wave");
+	for (s = 0; s < steps; s++)
+	{
+		guint n = count_bricks (self, self->step);
+
+		lrg_gpu_buffer_bind (self->g_p[self->now], 0);
+		lrg_gpu_buffer_bind (self->g_p[1u - self->now], 1);
+		if (n > 0)
+		{
+			if (n != last)
+				for (i = 0; i < 2; i++)
+					lrg_gpu_program_set_int (programs[i], "u_bricks", (gint) n);
+			last = n;
+			dispatch_bricks (self, self->layer_program, n);
+			lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
+			dispatch_bricks (self, self->run_program, n);
+			lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
+		}
+		if (n_cells > 0 || self->listeners->len > 0)
+		{
+			lrg_gpu_program_set_int (self->point_program, "u_step", (gint) s);
+			lrg_gpu_compute_dispatch (self->compute, self->point_program, 1, 1, 1);
+			lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
+		}
+		self->now = 1u - self->now;
+		self->step++;
+	}
+	lrg_gpu_compute_end_timer (self->compute, "air wave");
+	if (self->listeners->len > 0)
+	{
+		Pending *p = g_new (Pending, 1);
+
+		p->copy = lrg_gpu_buffer_read_later (self->g_record, 0,
+		                                     (gsize) steps * LRG_AIR_WAVE_MAX_POINTS * sizeof (gfloat));
+		p->steps = steps;
+		p->listeners = self->listeners->len;
+		g_queue_push_tail (&self->pending, p);
+	}
+	else
+		lrg_gpu_compute_flush (self->compute);
+}
+
+void
+lrg_air_wave_run (LrgAirWave *self,
+                  guint       steps)
+{
+	g_return_if_fail (LRG_IS_AIR_WAVE (self));
+
+	order_bricks (self);
+	while (steps > 0)
+	{
+		guint n = MIN (steps, RECORD_STEPS);
+
+		if (self->backend == LRG_AIR_BACKEND_GPU)
+			run_gpu (self, n);
+		else
+			run_cpu (self, n);
+		steps -= n;
+	}
+}
+
+guint64
+lrg_air_wave_get_step (LrgAirWave *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), 0);
+	return self->step;
+}
+
+const gfloat *
+lrg_air_wave_get_recording (LrgAirWave *self,
+                            guint       listener,
+                            gboolean    wait,
+                            guint      *out_n)
+{
+	GArray *record;
+
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), NULL);
+	g_return_val_if_fail (out_n != NULL, NULL);
+
+	while (!g_queue_is_empty (&self->pending))
+	{
+		Pending      *p = g_queue_peek_head (&self->pending);
+		GBytes       *bytes;
+		const gfloat *values;
+		guint         s;
+		guint         i;
+
+		if (!wait && !lrg_gpu_readback_is_ready (p->copy))
+			break;
+		bytes = lrg_gpu_readback_get_bytes (p->copy);
+		values = bytes != NULL ? g_bytes_get_data (bytes, NULL) : NULL;
+		for (i = 0; i < p->listeners; i++)
+			for (s = 0; s < p->steps; s++)
+			{
+				gfloat v = values != NULL ? values[s * LRG_AIR_WAVE_MAX_POINTS + i] : 0.0f;
+
+				g_array_append_val ((GArray *) g_ptr_array_index (self->records, i), v);
+			}
+		pending_free (g_queue_pop_head (&self->pending));
+	}
+	*out_n = 0;
+	if (listener >= self->records->len)
+		return NULL;
+	record = g_ptr_array_index (self->records, listener);
+	*out_n = record->len;
+	return (const gfloat *) record->data;
+}
+
+void
+lrg_air_wave_read_pressure (LrgAirWave *self,
+                            gfloat     *out)
+{
+	g_return_if_fail (LRG_IS_AIR_WAVE (self));
+	g_return_if_fail (out != NULL);
+
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+		lrg_gpu_buffer_read (self->g_p[self->now], 0, (gsize) self->total * sizeof (gfloat), out);
+	else
+		memcpy (out, self->p[self->now], (gsize) self->total * sizeof (gfloat));
+}
+
+gdouble
+lrg_air_wave_get_energy (LrgAirWave *self)
+{
+	const gint         stride[3] = { 1, self->n[0], self->n[0] * self->n[1] };
+	const gdouble      kq = G_PI * WALL_CORNER * self->dt;
+	g_autofree gfloat *copies = NULL;
+	const gfloat      *now;
+	const gfloat      *past;
+	const gfloat      *q;
+	gdouble            sum = 0.0;
+	guint              at;
+	guint              k;
+
+	g_return_val_if_fail (LRG_IS_AIR_WAVE (self), 0.0);
+
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+	{
+		gsize size = (gsize) self->total * sizeof (gfloat);
+
+		copies = g_new (gfloat, (gsize) self->total * 3u);
+		lrg_gpu_buffer_read (self->g_p[self->now], 0, size, copies);
+		lrg_gpu_buffer_read (self->g_p[1u - self->now], 0, size, copies + self->total);
+		lrg_gpu_buffer_read (self->g_q, 0, size, copies + (gsize) self->total * 2u);
+		now = copies;
+		past = copies + self->total;
+		q = copies + (gsize) self->total * 2u;
+	}
+	else
+	{
+		now = self->p[self->now];
+		past = self->p[1u - self->now];
+		q = self->q;
+	}
+	for (at = 0; at < self->total; at++)
+	{
+		const Coef *c = &self->coef[at];
+		gdouble     change;
+
+		if (!(c->flags & FLAG_OPEN) || (c->flags & FLAG_LAYER))
+			continue;
+		change = (gdouble) now[at] - past[at];
+		sum += 0.5 * change * change / self->k[at];
+		for (k = 0; k < 3; k++)
+			if (c->g[k] > 0 && !(self->coef[at + (guint) stride[k]].flags & FLAG_LAYER))
+				sum += 0.5 * c->g[k] / (gdouble) G_UNIT * ((gdouble) now[at + (guint) stride[k]] - now[at])
+				       * ((gdouble) past[at + (guint) stride[k]] - past[at]);
+		if (c->flags & FLAG_WALL)
+			sum += fabs ((gdouble) self->wall[at * 2u + 1u]) * (1.0 + kq) / (4.0 * kq * self->k[at]) * q[at] * q[at];
+	}
+	return sum;
+}
+
+void
+lrg_air_wave_reset (LrgAirWave *self)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_AIR_WAVE (self));
+
+	g_queue_clear_full (&self->pending, pending_free);
+	g_array_set_size (self->sounds, 0);
+	for (i = 0; i < self->records->len; i++)
+		g_array_set_size (g_ptr_array_index (self->records, i), 0);
+	self->step = 0;
+	self->order_stale = TRUE;
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+	{
+		lrg_gpu_buffer_clear (self->g_p[0]);
+		lrg_gpu_buffer_clear (self->g_p[1]);
+		lrg_gpu_buffer_clear (self->g_q);
+		lrg_gpu_buffer_clear (self->g_phi);
+		lrg_gpu_buffer_clear (self->g_mean);
+		return;
+	}
+	memset (self->p[0], 0, (gsize) self->total * sizeof (gfloat));
+	memset (self->p[1], 0, (gsize) self->total * sizeof (gfloat));
+	memset (self->q, 0, (gsize) self->total * sizeof (gfloat));
+	memset (self->phi, 0, (gsize) self->total * 4u * sizeof (gfloat));
+	memset (self->mean, 0, (gsize) self->total * 4u * sizeof (gfloat));
+}
