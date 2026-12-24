@@ -17,7 +17,7 @@
 
 [[file:images/photoreal-game.jpg]]
 
-Left to right, top to bottom: driving, the cutscene two seconds later, the boxes pushed over while the focus moves, Alex and Sam, the view on its way back to the player, the block after a few seconds of carving. Frames of the game, drawn with software OpenGL.
+The lane by day and after sunset (=--level lane-dusk.rlevel=). Frames of =--demo= at 1920 x 1080 and full resolution, drawn by an Intel Arc B390; in the game the resolution follows the frame time.
 
 ** The files
 :PROPERTIES:

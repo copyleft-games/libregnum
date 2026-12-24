@@ -42,6 +42,16 @@ Second stage: what the first stage makes for films and stills has to work in an 
 | cutscene | =LrgCutsceneDirector=: cutscenes that start at once in the running world with its live entities and give everything back                                           |
 | together | The four connected (one shot for director and renderer, one look for renderer and path tracer, live sculpts everywhere) and proved in the example =photoreal-game= |
 
+Third stage: the user played =photoreal-game= on an Intel Arc B390 and missed the reflections, and asked for ray tracing and for what else was missing. Rendering quality only: no sound, no gameplay.
+
+| Track      | Delivers                                                                                                                                                 |
+|------------+----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| raytrace   | Reflections with rays through the whole scene in the ordinary frame, on OpenGL 3.3                                                                       |
+| glass-rain | See-through glass, a hollow car, lamps and dusk, rain that wets, puddles, drops on paint and glass                                                       |
+| people     | People from text files: bodies, clothes, faces, hair, motion; one drives, both talk                                                                      |
+| land-load  | Hills, fields, woods, a road and trees to the horizon; an asset cache and parallel preparation                                                           |
+| connect    | The four together: land and people in mirrors, glass and wet ground with rays, the weather on the land, 60 frames a second, photos that show the same    |
+
 * Rules for every track
 - New code only adds API. Existing defaults, output and file formats do not change.
 - Tests come with the code. CPU paths are tested without a display.
@@ -134,6 +144,8 @@ Light, wet asphalt, car paint, lenses and motion in the frames of =photoreal-gam
 | Public types in the header and the docs | kept  | =make docs-check= lists the same 114 undocumented symbols as before the second stage                                                                                                                                                                                            |
 | No version bump                         | kept  | =config.mk= and the submodule pointers are those of master                                                                                                                                                                                                                      |
 
-The complete suite on the merged branch, with a private display (Mesa llvmpipe): 442 programs, 7913 cases pass, 67 are skipped, none fails. Not run here: =make test-shaders= (no glslangValidator), =make test-editor-x11= (no Xvfb), any real graphics card, OpenGL ES or Android device.
+After the third stage: no exported symbol of master or of the branch before is gone; =pbr-showcase=, =vehicle-damage=, =game-destruction=, =destruction-fire= and =game-voxel-world= draw the same pixels with master's library and this one; =make docs-check= still lists 114 undocumented symbols; the version and the submodules are untouched. The complete suite: 449 programs, 8007 cases pass, 67 are skipped, none fails. The tests of people, land, rays, glass and rain also passed on the graphics card, and those of people, land, rays and rain with AddressSanitizer. =make test-shaders= found nothing, with a stand-in for glslangValidator that compiles with Mesa; shaders put together at run time are not in it. No OpenGL ES device and no other graphics card was tried.
+
+After the second stage: the complete suite on the merged branch, with a private display (Mesa llvmpipe): 442 programs, 7913 cases pass, 67 are skipped, none fails. Not run here: =make test-shaders= (no glslangValidator), =make test-editor-x11= (no Xvfb), any real graphics card, OpenGL ES or Android device.
 
 The lit shader has grown: the first frame of a program takes about a second longer than on master with software OpenGL, later frames about 3 % longer.
