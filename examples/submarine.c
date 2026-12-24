@@ -69,13 +69,13 @@ static const Scene saved_scenes[] = {
 	  "The trim tank takes in water", FALSE, FALSE, FALSE, 0.0f },
 	{ 203.0, 9.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
 	  "The steel gives a little", FALSE, FALSE, FALSE, 0.0f },
-	{ 215.0, 12.0, TRUE, { { -0.12f, 0.16f, 1.62f }, { -0.08f, 0.18f, 1.50f } }, { { 0.48f, 0.72f, 0.52f }, { 0.50f, 0.70f, 0.52f } }, 58.0f,
+	{ 215.0, 12.0, TRUE, { { -0.28f, 0.12f, 1.12f }, { -0.24f, 0.15f, 1.06f } }, { { 0.42f, 0.66f, 0.40f }, { 0.44f, 0.62f, 0.42f } }, 66.0f,
 	  "A weld has cracked", FALSE, FALSE, FALSE, 0.0f },
-	{ 232.0, 7.0, TRUE, { { 0.30f, 0.30f, -2.3f }, { 0.25f, 0.25f, -1.9f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 62.0f,
+	{ 232.0, 7.0, TRUE, { { -0.22f, 0.34f, -1.72f }, { -0.18f, 0.30f, -1.38f } }, { { 0.02f, 0.0f, 0.0f }, { 0.02f, 0.0f, 0.0f } }, 66.0f,
 	  "The hatch holds", FALSE, FALSE, FALSE, 0.0f },
 	{ 243.0, 9.0, FALSE, { { 7.0f, 0.4f, 3.0f }, { 6.6f, -1.8f, 3.8f } }, { { 0.0f, 0.0f, 0.6f }, { 0.0f, 0.4f, 0.4f } }, 50.0f,
 	  "Compressed air into the tanks, full ahead", FALSE, FALSE, FALSE, 0.0f },
-	{ 300.0, 9.0, TRUE, { { -0.35f, 0.40f, 0.35f }, { -0.30f, 0.38f, 0.45f } }, { { 0.15f, -0.45f, 2.4f }, { 0.15f, -0.45f, 2.4f } }, 75.0f,
+	{ 300.0, 9.0, TRUE, { { -0.18f, 0.40f, 2.72f }, { -0.14f, 0.42f, 2.60f } }, { { 0.05f, -0.15f, 0.6f }, { 0.08f, -0.18f, 0.6f } }, 74.0f,
 	  "A ton of the sea is in it", FALSE, FALSE, FALSE, 0.0f },
 	{ 354.0, 17.0, FALSE, { { -8.6f, 2.3f, -7.5f }, { -7.6f, 1.9f, -6.2f } }, { { 0.0f, 0.3f, 0.0f }, { 0.0f, 0.5f, -0.3f } }, 48.0f,
 	  "Up", FALSE, FALSE, TRUE, 0.0f }
@@ -86,9 +86,9 @@ static const Scene lost_scenes[] = {
 	  "Nobody stops it", FALSE, FALSE, FALSE, 0.0f },
 	{ 200.0, 10.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
 	  "The walls come nearer: the string was taut", FALSE, FALSE, FALSE, 0.0f },
-	{ 221.5, 10.5, TRUE, { { -0.12f, 0.16f, 1.62f }, { -0.08f, 0.18f, 1.50f } }, { { 0.48f, 0.72f, 0.52f }, { 0.50f, 0.70f, 0.52f } }, 58.0f,
+	{ 221.5, 10.5, TRUE, { { -0.28f, 0.12f, 1.12f }, { -0.24f, 0.15f, 1.06f } }, { { 0.42f, 0.66f, 0.40f }, { 0.44f, 0.62f, 0.42f } }, 66.0f,
 	  "A crack in a weld", FALSE, FALSE, FALSE, 0.0f },
-	{ 6.8, 10.5, TRUE, { { 0.05f, 0.22f, 0.28f }, { 0.02f, 0.24f, 0.36f } }, { { -0.12f, 0.10f, 2.4f }, { -0.15f, 0.12f, 2.4f } }, 80.0f,
+	{ 6.8, 10.5, TRUE, { { -0.05f, 0.05f, 2.86f }, { -0.03f, 0.08f, 2.74f } }, { { 0.02f, 0.14f, 0.5f }, { 0.04f, 0.18f, 0.5f } }, 80.0f,
 	  "The more of them, the faster it goes", TRUE, FALSE, FALSE, 0.0f },
 	{ 0.5, 11.0, FALSE, { { 10000.0f, 20.0f, 0.0f }, { 10000.0f, 20.0f, 0.0f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
 	  "Ten kilometres away, in the sea", TRUE, FALSE, FALSE, 0.0f },
@@ -286,7 +286,7 @@ move_things (Boat   *boat,
 	}
 	turn_thing (boat, "Screw", 0.0f, (gfloat) fmod (boat->time * 9.0 * CLAMP (g.speed + 0.05, 0.0, 1.0), 2.0 * G_PI));
 	/* where walls have met there is no light, and nothing that was in it */
-	if (boat->folded && boat->time > boat->end + 0.6 * boat->lasts)
+	if (boat->folded && boat->time > boat->end + 0.3 * boat->lasts)
 		for (i = 0; i < 2; i++)
 		{
 			LrgEntity3D *things = lrg_world3d_find_by_name (boat->world, i == 0 ? "Things aft" : "Things fore");
@@ -301,6 +301,7 @@ open_boat (Boat         *boat,
            const gchar  *path,
            gboolean      film,
            gboolean      lost,
+           gboolean      mute,
            GError      **error)
 {
 	g_autoptr(LrgAirSoundComponent) sound = lrg_air_sound_component_new ();
@@ -335,7 +336,8 @@ open_boat (Boat         *boat,
 	g_object_set (sound, "full-scale", (gfloat) (film ? WIDE : LOUD), NULL);
 	lrg_entity3d_add_component (player, LRG_COMPONENT (sound));
 	lrg_world3d_add_entity (boat->world, player);
-	if (film)
+	g_object_set (boat->home, "sound", !mute, NULL);
+	if (film && !mute)
 	{
 		boat->mixer = lrg_audio_mixer_new (RATE, 2);
 		lrg_air_sound_component_set_mixer (sound, boat->mixer);
@@ -655,6 +657,11 @@ dim (Boat    *boat,
 
 		if (!boat->day && environment != NULL)
 		{
+			LrgEntity3D *ahead = lrg_world3d_find_by_name (boat->world, "Headlight");
+
+			/* in the sun it is nothing */
+			if (ahead != NULL)
+				lrg_entity3d_set_active (ahead, FALSE);
 			lrg_environment_set_fog (environment, TRUE, LRG_FOG_TYPE_EXPONENTIAL, haze, 0.004f, 0.0f, 100.0f);
 			lrg_environment_set_gradient (environment, zenith, haze, ground);
 		}
@@ -783,7 +790,7 @@ tell_story (const gchar *level,
 	Boat              boat;
 	guint             i;
 
-	if (!open_boat (&boat, level, TRUE, lost, &error))
+	if (!open_boat (&boat, level, TRUE, lost, TRUE, &error))
 	{
 		g_printerr ("submarine: %s\n", error->message);
 		return 1;
@@ -817,6 +824,7 @@ run (const gchar *film,
      gboolean     steer,
      gboolean     lost,
      gboolean     story,
+     gboolean     mute,
      gint         first,
      guint        every,
      gdouble      begin,
@@ -858,7 +866,7 @@ run (const gchar *film,
 		return tell_story (level, lost);
 	if (lost && !steer)
 	{
-		if (!open_boat (&boat, level, TRUE, lost, &error))
+		if (!open_boat (&boat, level, TRUE, lost, TRUE, &error))
 		{
 			g_printerr ("submarine: %s\n", error->message);
 			return 1;
@@ -890,7 +898,7 @@ run (const gchar *film,
 		renderer = lrg_world3d_renderer_new ();
 		lrg_world3d_renderer_set_base_dir (renderer, directory);
 	}
-	if (!open_boat (&boat, level, !live, lost && !steer, &error))
+	if (!open_boat (&boat, level, !live, lost && !steer, mute, &error))
 	{
 		g_printerr ("submarine: %s\n", error->message);
 		return 1;
@@ -912,7 +920,7 @@ run (const gchar *film,
 		{
 			/* back in time: the same boat goes down again, step by step as before */
 			close_boat (&boat);
-			if (!open_boat (&boat, level, !live, lost, &error))
+			if (!open_boat (&boat, level, !live, lost, mute, &error))
 				return 1;
 		}
 		/* what is not shown happens all the same */
@@ -1033,13 +1041,13 @@ run (const gchar *film,
 	}
 	g_print ("%u steps of %.2f ms with their sound, %.2f ms for each of %u pictures; %u creaks, %u leaks%s\n", steps, spent[0] / MAX (steps, 1u),
 	         spent[1] / MAX (drawn, 1u), drawn, boat.creaks, boat.leaks, boat.folded ? "; lost" : "");
-	if (heard != NULL && !save_sound (heard, sound, &error))
+	if (heard != NULL && !mute && !save_sound (heard, sound, &error))
 		g_printerr ("submarine: cannot write %s: %s\n", heard, error->message);
 	if (pipe != NULL)
 	{
-		if (pclose (pipe) != 0 || !join_sound (silent, heard, film))
+		if (pclose (pipe) != 0 || (mute ? rename (silent, film) != 0 : !join_sound (silent, heard, film)))
 			g_printerr ("submarine: the pictures are in %s and the sound in %s\n", silent, heard);
-		else
+		else if (!mute)
 		{
 			(void) remove (silent);
 			if (keep_sound == NULL)
@@ -1066,6 +1074,7 @@ main (int   argc,
 	gboolean                  steer = FALSE;
 	gboolean                  lost = FALSE;
 	gboolean                  story = FALSE;
+	gboolean                  mute = FALSE;
 	gboolean                  license = FALSE;
 	gint                      scene = 0;
 	gint                      every = 2;
@@ -1086,6 +1095,7 @@ main (int   argc,
 		{ "font", 0, 0, G_OPTION_ARG_FILENAME, &font, "A .ttf file for the gauges", "FILE" },
 		{ "lost", 0, 0, G_OPTION_ARG_NONE, &lost, "Nobody stops it", NULL },
 		{ "story", 0, 0, G_OPTION_ARG_NONE, &story, "Only tell what happens, without a window", NULL },
+		{ "mute", 0, 0, G_OPTION_ARG_NONE, &mute, "A film without its sound, which is faster", NULL },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &width, "Of the picture", "PX" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &height, "Of the picture", "PX" },
 		{ "rate", 0, 0, G_OPTION_ARG_INT, &rate, "Pictures a second of the film: 60, 30 or 20", "N" },
@@ -1132,5 +1142,5 @@ main (int   argc,
 	if (level == NULL)
 		level = g_strdup (g_file_test ("data/depth/submarine.rlevel", G_FILE_TEST_EXISTS) ? "data/depth/submarine.rlevel"
 		                                                                                  : "examples/data/depth/submarine.rlevel");
-	return run (film, sound, pictures, font, level, steer, lost, story, scene, (guint) every, begin, until, width, height, (guint) rate);
+	return run (film, sound, pictures, font, level, steer, lost, story, mute, scene, (guint) every, begin, until, width, height, (guint) rate);
 }

@@ -28,7 +28,8 @@
 #include "../world3d/lrg-world3d-renderer.h"
 #include "lrg-hull-component-private.h"
 
-#define MOST_DROPS   5000u
+#define MOST_DROPS   7000u
+#define MOST_STREAKS 4000u         /* of them in rooms */
 #define MOST_PIECES  90u
 #define MOST_WAYS    20u
 #define WAY_POINTS   20u
@@ -91,7 +92,7 @@ typedef struct
 	gfloat place[4];                   /* middle, half as wide */
 	gfloat way[4];                     /* half of its length as a vector, kind */
 	gfloat light[4];                   /* and how thick */
-	gfloat more[4];                    /* seed, metres along, -, - */
+	gfloat more[4];                    /* seed, metres along, half as long, metres aside */
 	gfloat away;
 } Quad;
 
@@ -105,6 +106,8 @@ struct _HullSpray
 	gfloat     pose[16];
 	gfloat     down[3];                /* m/s2, in the hull */
 	gdouble    time;
+	guint      turn;                   /* whose sixth of the drops is looked at */
+	gfloat     air;                    /* m3 that are to be bubbles */
 	gfloat     last[3];                /* where the hull was */
 	gboolean   placed;
 
@@ -172,7 +175,7 @@ add_drop (HullSpray    *self,
 {
 	Drop drop;
 
-	if (self->drops->len >= MOST_DROPS)
+	if (self->drops->len >= (room > 0 ? MOST_STREAKS : MOST_DROPS))
 		return;
 	memset (&drop, 0, sizeof drop);
 	memcpy (drop.p, p, sizeof drop.p);
@@ -329,7 +332,7 @@ burst (HullSpray *self,
 			v[k] = fast * (0.8f * (in[k] - along * way->normal[k]) + 0.9f * (aside[k] - off * way->normal[k])
 			               + (0.15f + 0.45f * unit (self)) * way->normal[k]);
 		}
-		add_drop (self, DROP_STREAK, way->room, p, v, 0.0013f + 0.0032f * powf (unit (self), 3.0f), 0.9f, 1.3f);
+		add_drop (self, DROP_STREAK, way->room, p, v, 0.0007f + 0.0018f * powf (unit (self), 3.0f), 0.8f, 1.3f);
 	}
 	/* what the air tears off on the way flies beside it */
 	for (drops = CLAMP (260.0f * powf (way->rate, 0.6f), 12.0f, 800.0f) * dt + unit (self); drops >= 1.0f && way->n > 2; drops -= 1.0f)
@@ -346,7 +349,7 @@ burst (HullSpray *self,
 			p[k] = way->p[at][k] + (x - (gfloat) at) * (way->p[at + 1u][k] - way->p[at][k]) + way->along[k] * place;
 			v[k] = fast * (in[k] + 0.09f * both (self));
 		}
-		add_drop (self, DROP_STREAK, way->room, p, v, 0.0010f + 0.0014f * unit (self), 0.5f, 0.5f);
+		add_drop (self, DROP_STREAK, way->room, p, v, 0.0006f + 0.0009f * unit (self), 0.45f, 0.5f);
 	}
 	mist += unit (self);
 	for (; mist >= 1.0f; mist -= 1.0f)
@@ -376,26 +379,34 @@ bubble (HullSpray    *self,
         const gfloat *at,
         gfloat        volume,
         gfloat        spread,
-        gfloat        speed)
+        gfloat        speed,
+        gfloat        dt)
 {
-	/* what is seen of it: caps of some centimetres (Clift, Grace and Weber 1978) */
-	gfloat left = MIN (volume, 0.5f);
-	guint  i;
-	guint  k;
+	/* what is seen of it: caps of some centimetres (Clift, Grace and Weber 1978),
+	 * and no more than can be told apart */
+	const gfloat most = 900.0f * dt + unit (self);
+	guint        i;
+	guint        k;
 
-	for (i = 0; i < 60 && left > 0.0f; i++)
+	self->air = MIN (self->air + volume, 0.05f);
+	for (i = 0; (gfloat) (i + 1u) <= most && self->air > 0.0f; i++)
 	{
-		const gfloat r = 0.004f + 0.03f * powf (unit (self), 2.0f);
+		const gfloat r = 0.004f + 0.026f * powf (unit (self), 2.0f);
+		const gfloat a = 6.2832f * unit (self);
+		const gfloat z = both (self);
+		const gfloat ring = sqrtf (1.0f - z * z);
+		const gfloat way[3] = { ring * cosf (a), z, ring * sinf (a) };
+		const gfloat out = powf (unit (self), 0.33f);
 		gfloat       p[3];
 		gfloat       v[3];
 
-		if (left < 4.19f * r * r * r && unit (self) > left / (4.19f * r * r * r))
+		if (self->air < 4.19f * r * r * r)
 			break;
-		left -= 4.19f * r * r * r;
+		self->air -= 4.19f * r * r * r;
 		for (k = 0; k < 3; k++)
 		{
-			p[k] = at[k] + spread * both (self);
-			v[k] = speed * both (self);
+			p[k] = at[k] + spread * out * way[k];
+			v[k] = speed * (0.6f * way[k] + 0.6f * both (self));
 		}
 		add_drop (self, DROP_BUBBLE, 0, p, v, r, 1.0f, 9.0f + 5.0f * unit (self));
 	}
@@ -438,6 +449,12 @@ _lrg_hull_spray_implode (HullSpray      *self,
 	guint              i;
 	guint              k;
 
+	/* nobody is in the room any more, nor is its air */
+	for (i = 0; i < self->drops->len;)
+		if (g_array_index (self->drops, Drop, i).room == part->to)
+			g_array_remove_index_fast (self->drops, i);
+		else
+			i++;
 	/* foam and bubbles, thrown out by the water that comes back */
 	for (i = 0; i < 1100; i++)
 	{
@@ -684,6 +701,7 @@ _lrg_hull_spray_step (HullSpray *self,
 	guint             k;
 
 	self->time += dt;
+	self->turn++;
 	memcpy (self->pose, hull->pose, sizeof self->pose);
 	for (k = 0; k < 3; k++)
 		self->down[k] = -(gfloat) hull->gravity * hull->pose[4 * k + 1];
@@ -714,7 +732,7 @@ _lrg_hull_spray_step (HullSpray *self,
 		_lrg_hull_to_world (hull, l->at, at);
 		if (at[1] < hull->surface - 0.02)
 			bubble (self, at, (gfloat) (gas * 287.0 * 283.0 / lrg_sea_column_get_pressure (hull->sea, hull->surface - at[1])),
-			        0.05f + 0.3f * sqrtf ((gfloat) l->area), 0.6f);
+			        0.03f + 0.4f * sqrtf ((gfloat) l->area), 0.9f, dt);
 	}
 	for (i = 0; i < self->drops->len;)
 	{
@@ -750,6 +768,9 @@ _lrg_hull_spray_step (HullSpray *self,
 			drop->size += 0.22f / (1.0f + drop->age) * dt;
 		if (drop->room == 0 && drop->kind == DROP_FOAM)
 			drop->p[1] = MIN (drop->p[1], (gfloat) hull->surface + 0.03f);
+		else if (drop->room == 0 && i % 6u == self->turn % 6u && lrg_hull_sample (hull, drop->p, NULL, NULL) != 0)
+			/* the hull has come where it is */
+			over = TRUE;
 		else if (drop->room == 0)
 			over = over || (drop->kind == DROP_STREAK ? drop->p[1] < hull->surface - 0.05 : drop->p[1] > hull->surface);
 		else if (drop->room <= hull->rooms->len && drop->kind == DROP_STREAK)
@@ -803,6 +824,7 @@ static const gchar spray_vs[] =
 	"flat out vec4 lit;\n"
 	"flat out vec4 how;\n"
 	"flat out float stretched;\n"
+	"out float aside;\n"
 	"void main() {\n"
 	"    int k = gl_VertexID;\n"
 	"    corner = vec2(k == 1 || k == 2 || k == 4 ? 1.0 : -1.0, k == 2 || k == 4 || k == 5 ? 1.0 : -1.0);\n"
@@ -828,6 +850,7 @@ static const gchar spray_vs[] =
 	"        q.xy += corner * r;\n"
 	"        stretched = 1.0;\n"
 	"    }\n"
+	"    aside = more.w + corner.x * r;\n"
 	"    away = length(q);\n"
 	"    gl_Position = projection * vec4(q, 1.0);\n"
 	"}\n";
@@ -839,6 +862,7 @@ static const gchar spray_fs[] =
 	"flat in vec4 lit;\n"
 	"flat in vec4 how;\n"
 	"flat in float stretched;\n"
+	"in float aside;\n"
 	"uniform vec4 fog;\n"                        /* colour, 1/m */
 	"uniform float linearOut;\n"
 	"out vec4 finalColor;\n"
@@ -874,12 +898,15 @@ static const gchar spray_fs[] =
 	/* a strand of a jet: glass as long as it holds together, white threads after */
 	"        float along = how.z + corner.y * how.w;\n"
 	"        float torn = how.y;\n"
-	"        float thread = noise(vec3(corner.x * 5.0, along * 2.2, lit.r * 7.0 + torn * 3.0));\n"
+	/* the same threads whichever strand draws them, long as a sixtieth of a second */
+	"        float thread = 0.6 * noise(vec3(aside * 210.0, along * 1.3, 1.0)) + 0.4 * noise(vec3(aside * 560.0, along * 2.1, 7.0));\n"
 	"        float across = 1.0 - corner.x * corner.x;\n"
-	"        float glass = 0.62 + 0.38 * smoothstep(0.35, 0.9, abs(corner.x));\n"
 	"        float white = across * mix(1.0, smoothstep(0.10, 0.62, thread), 0.70);\n"
-	"        a *= mix(glass * smoothstep(1.0, 0.92, abs(corner.x)), white, torn);\n"
+	"        float sheet = across * (0.45 + 0.75 * smoothstep(0.25, 0.7, thread));\n"
+	"        a *= mix(sheet, white, torn);\n"
 	"    }\n"
+	/* what is at the eye is not seen as something */
+	"    a *= smoothstep(0.12, 0.75, away);\n"
 	"    float clear = exp(-fog.w * away);\n"
 	"    c = mix(fog.rgb, c, clear);\n"
 	"    if (a < 0.002) discard;\n"
@@ -954,7 +981,8 @@ add_quad (HullSpray    *self,
           gfloat        thick,
           gfloat        seed,
           gfloat        along,
-          gfloat        long_by)
+          gfloat        long_by,
+          gfloat        aside)
 {
 	Quad q;
 
@@ -968,6 +996,7 @@ add_quad (HullSpray    *self,
 	q.more[0] = seed;
 	q.more[1] = along;
 	q.more[2] = long_by;
+	q.more[3] = aside;
 	g_array_append_val (self->quads, q);
 }
 
@@ -1025,7 +1054,7 @@ draw_way (HullSpray    *self,
 			for (k = 0; k < 3; k++)
 			{
 				middle[k] = 0.5f * (p[k] + q[k]);
-				half[k] = 0.505f * (q[k] - p[k]);
+				half[k] = 0.5f * (q[k] - p[k]);
 			}
 			light_at (lights, ambient, middle, light);
 			torn = CLAMP ((gone + 0.5f * length) / MAX (way->breakup, 1e-3f) - 0.3f, 0.0f, 1.0f);
@@ -1033,13 +1062,16 @@ draw_way (HullSpray    *self,
 			{
 				/* the water, and the drops the air has torn off round about: half as
 				 * wide as a tenth of the way (Rajaratnam 1994) */
-				const gfloat wide = pass == 0 ? way->wide + 0.004f + 0.012f * (gone + 0.5f * length) : way->wide + 0.050f * (gone + 0.5f * length);
-				const gfloat thick = pass == 0 ? share * (0.75f + 0.25f * torn) / (1.0f + 0.12f * gone)
-				                               : 0.20f * share * torn;
+				const gfloat apart = strands > 1 ? 0.6f * way->length / (gfloat) (strands - 1u) : 0.0f;
+				const gfloat wide = pass == 0 ? apart + way->wide + 0.003f + 0.012f * (gone + 0.5f * length)
+				                              : apart + way->wide + 0.050f * (gone + 0.5f * length);
+				const gfloat thick = pass == 0 ? share * (strands > 1 ? 0.62f : 0.95f) / (1.0f + 0.15f * gone)
+				                               : (strands > 1 ? 0.10f : 0.20f) * share * torn;
 
 				if (thick > 0.004f)
 					add_quad (self, 4u, middle, half, wide, light, thick, pass == 0 ? torn : 1.0f,
-					          gone + 0.5f * length - way->speed * (gfloat) fmod (self->time, 60.0) * 0.21f + 5.0f * own, 0.5f * length);
+					          gone + 0.5f * length - way->speed * (gfloat) fmod (self->time, 60.0) * 0.21f, 0.5f * length,
+					          0.5f * way->length * place + 3.0f * (gfloat) (way->seed % 17u));
 			}
 			gone += length;
 		}
@@ -1107,16 +1139,16 @@ collect (HullSpray  *self,
 		switch (drop->kind)
 		{
 		case DROP_STREAK:
-			add_quad (self, 0, p, half, drop->size, light, drop->thick, drop->seed, 0.0f, 0.0f);
+			add_quad (self, 0, p, half, drop->size, light, drop->thick, drop->seed, 0.0f, 0.0f, 0.0f);
 			break;
 		case DROP_MIST:
-			add_quad (self, 1, p, half, drop->size, light, drop->thick * in * fade / (1.0f + 1.2f * drop->age), drop->seed + 0.4f * drop->age, 0.0f, 0.0f);
+			add_quad (self, 1, p, half, drop->size, light, drop->thick * in * fade / (1.0f + 1.2f * drop->age), drop->seed + 0.4f * drop->age, 0.0f, 0.0f, 0.0f);
 			break;
 		case DROP_FOAM:
-			add_quad (self, 3, p, half, drop->size, light, 2.2f * drop->thick * fade / (1.0f + 0.35f * drop->age), drop->seed + 0.2f * drop->age, 0.0f, 0.0f);
+			add_quad (self, 3, p, half, drop->size, light, 2.2f * drop->thick * fade / (1.0f + 0.35f * drop->age), drop->seed + 0.2f * drop->age, 0.0f, 0.0f, 0.0f);
 			break;
 		default:
-			add_quad (self, 2, p, half, drop->size, light, MIN (fade * 3.0f, 1.0f), drop->seed, 0.0f, 0.0f);
+			add_quad (self, 2, p, half, drop->size, light, MIN (fade * 3.0f, 1.0f), drop->seed, 0.0f, 0.0f, 0.0f);
 			break;
 		}
 	}
