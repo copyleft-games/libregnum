@@ -260,71 +260,72 @@ test_gas_numbers (void)
 	g_object_unref (h.grid);
 }
 
+#define WIND_NUMBERS (13)
+
 static void
-test_wind_numbers (void)
+test_wind_numbers (gconstpointer data)
 {
-	House h;
-	guint i;
-	guint what;
+	const guint what = GPOINTER_TO_UINT (data);
+	House       h;
+	guint       i;
 
 	if (!in_child ())
 		return;
 	make_house (&h);
 	for (i = 0; i < G_N_ELEMENTS (bad); i++)
-		for (what = 0; what < 13; what++)
-		{
-			g_autoptr(LrgAirFlow) flow = lrg_air_flow_new (h.grid);
-			LrgAirWind           *wind = lrg_air_flow_get_wind (flow);
-			const gfloat          x = (gfloat) bad[i];
-			const gfloat          all[3] = { x, x, x };
-			const gfloat          one[3] = { x, 1.5f, 1.0f };
-			const gfloat          east[3] = { 1.0f, 0.0f, 0.0f };
-			const gfloat          west[3] = { -2.0f, 1.5f, 1.0f };
-			LrgAirSample          air;
-			gdouble               drop;
+	{
+		g_autoptr(LrgAirFlow) flow = lrg_air_flow_new (h.grid);
+		LrgAirWind           *wind = lrg_air_flow_get_wind (flow);
+		const gfloat          x = (gfloat) bad[i];
+		const gfloat          all[3] = { x, x, x };
+		const gfloat          one[3] = { x, 1.5f, 1.0f };
+		const gfloat          east[3] = { 1.0f, 0.0f, 0.0f };
+		const gfloat          west[3] = { -2.0f, 1.5f, 1.0f };
+		LrgAirSample          air;
+		gdouble               drop;
 
-			lrg_air_wind_set_velocity (wind, 10.0f, 3.0f);
-			lrg_air_flow_step (flow, STEP);
-			switch (what)
-			{
-			case 0:
-				(void) lrg_air_flow_sample (flow, all, &air);
-				(void) lrg_air_flow_sample (flow, one, &air);
-				break;
-			case 1: lrg_air_wind_set_velocity (wind, x, 1.0f); break;
-			case 2: g_object_set (wind, "speed", x, "heading", x, NULL); break;
-			case 3: g_object_set (wind, "roughness", x, "turbulence", x, "density", x, NULL); break;
-			case 4: (void) lrg_air_flow_add_jet (flow, all, east, 1.0f, 5.0f); break;
-			case 5: (void) lrg_air_flow_add_jet (flow, west, all, 1.0f, 5.0f); break;
-			case 6:
-				(void) lrg_air_flow_add_jet (flow, west, east, x, 5.0f);
-				(void) lrg_air_flow_add_jet (flow, west, east, 1.0f, x);
-				break;
-			case 7:
-				lrg_air_flow_puff (flow, in_room[0], x, 10.0f, 1.0f);
-				lrg_air_flow_puff (flow, in_room[0], 1.0f, x, 1.0f);
-				lrg_air_flow_puff (flow, in_room[0], 1.0f, 10.0f, x);
-				lrg_air_flow_puff (flow, all, 1.0f, 10.0f, 1.0f);
-				break;
-			case 8:
-				lrg_air_flow_set_mover (flow, 1, west, x, east);
-				lrg_air_flow_set_mover (flow, 2, all, 1.0f, east);
-				lrg_air_flow_set_mover (flow, 3, west, 1.0f, all);
-				break;
-			case 9:
-				(void) lrg_air_flow_get_pressure_drop (flow, all, east, 0.1f, &drop);
-				(void) lrg_air_flow_get_pressure_drop (flow, west, all, 0.1f, &drop);
-				(void) lrg_air_flow_get_pressure_drop (flow, west, east, x, &drop);
-				break;
-			case 10: lrg_air_flow_step (flow, x); break;       /* 1e30 s: goes on, and ends */
-			case 11: lrg_air_wind_step (wind, x); break;
-			default:
-				(void) lrg_air_wind_get_pressure (wind, all, east);
-				(void) lrg_air_wind_get_pressure (wind, west, all);
-				break;
-			}
-			expect_sound (flow, "wind", (gdouble) x);
+		lrg_air_wind_set_velocity (wind, 10.0f, 3.0f);
+		lrg_air_flow_step (flow, STEP);
+		switch (what)
+		{
+		case 0:
+			(void) lrg_air_flow_sample (flow, all, &air);
+			(void) lrg_air_flow_sample (flow, one, &air);
+			break;
+		case 1: lrg_air_wind_set_velocity (wind, x, 1.0f); break;
+		case 2: g_object_set (wind, "speed", x, "heading", x, NULL); break;
+		case 3: g_object_set (wind, "roughness", x, "turbulence", x, "density", x, NULL); break;
+		case 4: (void) lrg_air_flow_add_jet (flow, all, east, 1.0f, 5.0f); break;
+		case 5: (void) lrg_air_flow_add_jet (flow, west, all, 1.0f, 5.0f); break;
+		case 6:
+			(void) lrg_air_flow_add_jet (flow, west, east, x, 5.0f);
+			(void) lrg_air_flow_add_jet (flow, west, east, 1.0f, x);
+			break;
+		case 7:
+			lrg_air_flow_puff (flow, in_room[0], x, 10.0f, 1.0f);
+			lrg_air_flow_puff (flow, in_room[0], 1.0f, x, 1.0f);
+			lrg_air_flow_puff (flow, in_room[0], 1.0f, 10.0f, x);
+			lrg_air_flow_puff (flow, all, 1.0f, 10.0f, 1.0f);
+			break;
+		case 8:
+			lrg_air_flow_set_mover (flow, 1, west, x, east);
+			lrg_air_flow_set_mover (flow, 2, all, 1.0f, east);
+			lrg_air_flow_set_mover (flow, 3, west, 1.0f, all);
+			break;
+		case 9:
+			(void) lrg_air_flow_get_pressure_drop (flow, all, east, 0.1f, &drop);
+			(void) lrg_air_flow_get_pressure_drop (flow, west, all, 0.1f, &drop);
+			(void) lrg_air_flow_get_pressure_drop (flow, west, east, x, &drop);
+			break;
+		case 10: lrg_air_flow_step (flow, x); break;       /* 1e30 s: goes on, and ends */
+		case 11: lrg_air_wind_step (wind, x); break;
+		default:
+			(void) lrg_air_wind_get_pressure (wind, all, east);
+			(void) lrg_air_wind_get_pressure (wind, west, all);
+			break;
 		}
+		expect_sound (flow, "wind", (gdouble) x);
+	}
 	g_object_unref (h.grid);
 }
 
@@ -1258,9 +1259,17 @@ int
 main (int   argc,
       char *argv[])
 {
+	guint i;
+
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/air-flow-limits/numbers/gas", test_gas_numbers);
-	g_test_add_func ("/air-flow-limits/numbers/wind", test_wind_numbers);
+	/* each makes its winds anew: together they would come near the limit of a child */
+	for (i = 0; i < WIND_NUMBERS; i++)
+	{
+		g_autofree gchar *path = g_strdup_printf ("/air-flow-limits/numbers/wind/%u", i);
+
+		g_test_add_data_func (path, GUINT_TO_POINTER (i), test_wind_numbers);
+	}
 	g_test_add_func ("/air-flow-limits/numbers/smoke", test_smoke_numbers);
 	g_test_add_func ("/air-flow-limits/calm", test_calm);
 	g_test_add_func ("/air-flow-limits/hours", test_hours);
