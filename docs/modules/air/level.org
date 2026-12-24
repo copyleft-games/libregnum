@@ -23,7 +23,7 @@ One component, =air3d= (=LrgAirComponent=), switches the air of a level on: soun
 |-----------+-------+-------+-------+------------------|
 | off | | | | |
 | low | 25 cm | 50 cm, 10 m around, 4 responses | none | 24 |
-| medium | 12.5 cm | 50 cm, 10 m, 6 | 8 x 4 x 8 m in cells of 25 cm | 32 |
+| medium | 12.5 cm | 50 cm, 10 m, 6 | 8 x 4 x 8 m in cells of 25 cm, every second frame | 32 |
 | high | 12.5 cm | 25 cm, 12 m, 8 | 6 x 4 x 6 m in 12.5 cm | 48 |
 | ultra | 12.5 cm | 25 cm, 16 m, 12 | 8 x 4 x 8 m in 12.5 cm | 96 |
 

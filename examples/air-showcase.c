@@ -818,6 +818,7 @@ measure (const gchar  *level,
 {
 	static const LrgAirQuality    qualities[] = { LRG_AIR_QUALITY_OFF, LRG_AIR_QUALITY_LOW, LRG_AIR_QUALITY_MEDIUM, LRG_AIR_QUALITY_HIGH };
 	g_autoptr(GrlWindow)          window = NULL;
+	g_autoptr(GrlRenderTexture)   canvas = NULL;
 	g_autofree gchar             *directory = g_path_get_dirname (level);
 	g_autoptr(GEnumClass)         looks_class = g_type_class_ref (LRG_TYPE_RENDER_QUALITY_LEVEL);
 	const GEnumValue             *level_of_looks;
@@ -825,9 +826,11 @@ measure (const gchar  *level,
 
 	SetTraceLogLevel (LOG_WARNING);
 	SetConfigFlags (FLAG_WINDOW_HIDDEN);
-	window = grl_window_new (width, height, "air-showcase");
+	window = grl_window_new (640, 360, "air-showcase");
 	if (!IsWindowReady ())
 		return 1;
+	/* a window may be made smaller than asked for; this is not */
+	canvas = grl_render_texture_new (width, height);
 	level_of_looks = g_enum_get_value_by_nick (looks_class, render);
 	if (level_of_looks == NULL)
 	{
@@ -891,7 +894,13 @@ measure (const gchar  *level,
 			}
 			camera = make_camera (&show, &shot);
 			start = g_get_monotonic_time ();
-			lrg_world3d_step (show.world, 1.0f / 60.0f);
+			if (show.scene <= 1u)
+			{
+				hold_pistol (&show);
+				break_tiles (&show);
+			}
+			lrg_world3d_step (show.world, (gfloat) STEP);
+			show.time += STEP;
 			ms = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 			if (i >= 60)
 				g_array_append_val (steps[i < 210 ? 0 : i < 360 ? 1 : 2], ms);
@@ -905,7 +914,7 @@ measure (const gchar  *level,
 				start += g_get_monotonic_time () - begun;
 			}
 			grl_window_begin_drawing (window);
-			lrg_world3d_renderer_render (renderer, show.world, camera, NULL, 0, 0);
+			lrg_world3d_renderer_render (renderer, show.world, camera, canvas, 0, 0);
 			rlDrawRenderBatchActive ();
 			grl_window_end_drawing (window);
 			glFinish ();
