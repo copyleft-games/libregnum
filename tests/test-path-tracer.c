@@ -423,6 +423,64 @@ test_furnace (gconstpointer data)
 	assert_near (m[0], m[1], 1e-3);
 }
 
+/* One reflection from a sheet that absorbs nothing gives back exactly what
+ * comes in, from every side; the closed balls above would hide or multiply
+ * what is wrong. */
+static void
+test_furnace_sheet (void)
+{
+	static const struct { gfloat metallic, roughness, translucency, coat, sheen, anisotropy; } mats[] = {
+		{ 1.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f },  { 0.5f, 1.0f, 0.5f, 0.0f, 0.0f, 0.0f },
+		{ 0.5f, 0.5f, 0.5f, 1.0f, 1.0f, 0.0f },  { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f },
+		{ 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, -0.5f }, { 1.0f, 0.5f, 0.0f, 0.0f, 0.0f, 1.0f },
+		{ 1.0f, 0.3f, 0.0f, 0.0f, 0.0f, 0.95f }
+	};
+	static const gfloat cosines[3] = { 0.95f, 0.5f, 0.15f };
+	guint               i;
+	guint               a;
+	guint               c;
+
+	for (i = 0; i < G_N_ELEMENTS (mats); i++)
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (16, 256);
+		g_autoptr(LrgMeshData)   sheet = new_plane (100.0f, 100.0f);
+		g_autoptr(LrgMaterial)   mat = lrg_material_new ();
+		gdouble                  low = 2.0;
+		gdouble                  high = 0.0;
+
+		lrg_material_set_metallic (mat, mats[i].metallic);
+		lrg_material_set_roughness (mat, mats[i].roughness);
+		lrg_material_set_translucency (mat, mats[i].translucency);
+		lrg_material_set_clearcoat (mat, mats[i].coat);
+		lrg_material_set_clearcoat_roughness (mat, 0.5f);
+		lrg_material_set_sheen (mat, mats[i].sheen);
+		lrg_material_set_anisotropy (mat, mats[i].anisotropy);
+		lrg_material_set_double_sided (mat, TRUE);
+		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, sheet), G_OBJECT (mat), NULL, NULL);
+		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
+		if (memory_only (pt))
+			return;
+		for (c = 0; c < G_N_ELEMENTS (cosines); c++)
+		{
+			for (a = 0; a < 3; a++)
+			{
+				gfloat  s = 5.0f * sqrtf (1.0f - cosines[c] * cosines[c]);
+				gfloat  turn = (gfloat)a * PI_F / 4.0f;
+				gdouble m[4];
+
+				set_ortho (pt, s * cosf (turn), 5.0f * cosines[c], s * sinf (turn), 0.1f);
+				render (pt);
+				mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+				low = MIN (low, m[0]);
+				high = MAX (high, m[0]);
+			}
+		}
+		g_test_message ("sheet %u: %.4f to %.4f", i, low, high);
+		g_assert_cmpfloat (low, >, 0.975);
+		g_assert_cmpfloat (high, <, 1.01);
+	}
+}
+
 /* What is absorbed is right as well: a grey ball and closed grey room. */
 static void
 test_grey (void)
@@ -3037,6 +3095,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/material-params", test_material_params);
 	g_test_add_func ("/path-tracer/subsurface", test_subsurface);
 	g_test_add_func ("/path-tracer/hdr-switch", test_hdr_switch);
+	g_test_add_func ("/path-tracer/furnace/sheet", test_furnace_sheet);
 	for (i = 0; i < G_N_ELEMENTS (furnaces); i++)
 	{
 		g_autofree gchar *path = g_strdup_printf ("/path-tracer/furnace/%s", furnaces[i].name);

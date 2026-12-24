@@ -45,6 +45,10 @@
 #define ALPHA_CLEAR    (0.0017f)   /* smoother glass does not blur at all */
 #define PT_EPS         (4e-6f)
 #define LUT_N          (64)
+#define BRUSHED_R      (16)     /* roughness, anisotropy, cosine, turn */
+#define BRUSHED_K      (9)
+#define BRUSHED_C      (24)
+#define BRUSHED_T      (9)
 #define MEDIA_MAX      (6)
 #define PT_EMIT_MAX    (1u << 24)  /* glowing triangles aimed at */
 #define MEDIUM_WATER   (G_MAXUINT - 0xffffu)   /* + the number of the water */
@@ -1194,82 +1198,208 @@ sheen_lobe (gfloat rough,
 	return d / (4.0f * MAX (nl + nv - nl * nv, 1e-4f));
 }
 
+/* What GGX with the widths @ax and @ay returns towards @v (local space): the
+ * mean of @n samples over half a turn, or a whole one.  @out_a weighs F0
+ * and @out_b F90. */
+static void
+ggx_albedo (const gfloat *v,
+            gfloat        ax,
+            gfloat        ay,
+            guint         n,
+            gboolean      whole_turn,
+            gfloat       *out_a,
+            gfloat       *out_b)
+{
+	const gfloat rv = sqrtf (v[0] * v[0] * ax * ax + v[1] * v[1] * ay * ay + v[2] * v[2]);
+	gdouble      sa = 0.0;
+	gdouble      sb = 0.0;
+	guint        i;
+
+	for (i = 0; i < n; i++)
+	{
+		/* evenly spread points: the turn goes on by the golden ratio */
+		gdouble u1 = 0.5 + (gdouble)i * 0.6180339887498949;
+		gdouble u2 = ((gdouble)i + 0.5) / (gdouble)n;
+		gfloat  h[3];
+		gfloat  l[3];
+		gfloat  vh;
+		gfloat  rl;
+		gfloat  w;
+		gfloat  fc;
+
+		u1 -= floor (u1);
+		sample_vndf (v, ax, ay, (gfloat)(whole_turn ? u1 : 0.5 * u1), (gfloat)u2, h);
+		vh = dot3 (v, h);
+		l[0] = 2.0f * vh * h[0] - v[0];
+		l[1] = 2.0f * vh * h[1] - v[1];
+		l[2] = 2.0f * vh * h[2] - v[2];
+		if (l[2] <= 0.0f)
+			continue;
+		/* the weight of a visible-normal sample is G2 / G1 */
+		rl = sqrtf (l[0] * l[0] * ax * ax + l[1] * l[1] * ay * ay + l[2] * l[2]);
+		w = l[2] * (v[2] + rv) / (v[2] * rl + l[2] * rv);
+		fc = pow5 (1.0f - CLAMP (vh, 0.0f, 1.0f));
+		sa += (gdouble)((1.0f - fc) * w);
+		sb += (gdouble)(fc * w);
+	}
+	*out_a = (gfloat)(sa / (gdouble)n);
+	*out_b = (gfloat)(sb / (gdouble)n);
+}
+
+/* One roughness of the tables. */
+static void
+lut_row (guint    j,
+         gpointer data)
+{
+	gfloat rough = (gfloat)j / (gfloat)(LUT_N - 1);
+	gfloat alpha = ggx_alpha (rough);
+	gint   i;
+	gint   a;
+	gint   b;
+
+	for (i = 0; i < LUT_N; i++)
+	{
+		gfloat  nv = MAX ((gfloat)i / (gfloat)(LUT_N - 1), 1e-3f);
+		gfloat  v[3];
+		gdouble ss = 0.0;
+
+		v[0] = sqrtf (1.0f - nv * nv);
+		v[1] = 0.0f;
+		v[2] = nv;
+		ggx_albedo (v, alpha, alpha, 256u, FALSE, &lut_a[j][i], &lut_b[j][i]);
+		/* sheen: uniform directions */
+		for (a = 0; a < 16; a++)
+		{
+			for (b = 0; b < 16; b++)
+			{
+				gfloat phi = 2.0f * PT_PI * ((gfloat)a + 0.5f) / 16.0f;
+				gfloat z = ((gfloat)b + 0.5f) / 16.0f;
+				gfloat s = sqrtf (1.0f - z * z);
+				gfloat h[3];
+
+				h[0] = s * cosf (phi) + v[0];
+				h[1] = s * sinf (phi) + v[1];
+				h[2] = z + v[2];
+				normalize3 (h);
+				ss += (gdouble)(sheen_lobe (rough, z, nv, h[2]) * z * 2.0f * PT_PI);
+			}
+		}
+		lut_sheen[j][i] = (gfloat)(ss / 256.0);
+	}
+}
+
 void
 _lrg_pt_tables_init (void)
 {
 	static gsize done = 0;
 	gint         i;
-	gint         j;
-	gint         a;
-	gint         b;
 
 	if (!g_once_init_enter (&done))
 		return;
 	for (i = 0; i < 256; i++)
 		linear8[i] = to_linear ((gfloat)i / 255.0f);
-	for (j = 0; j < LUT_N; j++)
+	_lrg_pt_parallel (LUT_N, MAX ((guint)g_get_num_processors (), 1u), lut_row, NULL);
+	g_once_init_leave (&done, 1);
+}
+
+/* --- brushed surfaces ------------------------------------------------------- */
+
+/* The same two numbers by roughness, anisotropy, the root of the cosine, and
+ * how far the view leans the way the facets do. */
+static gfloat lut_brushed[BRUSHED_R][BRUSHED_K][BRUSHED_C][BRUSHED_T][2];
+
+/* The widths along and across the direction the facets lean. */
+static inline void
+brushed_widths (gfloat  alpha,
+                gfloat  anisotropy,
+                gfloat *out_ax,
+                gfloat *out_ay)
+{
+	*out_ax = MAX (alpha * (1.0f + anisotropy), 0.002f);
+	*out_ay = MAX (alpha * (1.0f - anisotropy), 0.002f);
+}
+
+static void
+brushed_row (guint    index,
+             gpointer data)
+{
+	guint  j = index / BRUSHED_K;
+	guint  k = index % BRUSHED_K;
+	gfloat ax;
+	gfloat ay;
+	guint  c;
+	guint  t;
+
+	brushed_widths (ggx_alpha ((gfloat)j / (gfloat)(BRUSHED_R - 1)), (gfloat)k / (gfloat)(BRUSHED_K - 1), &ax, &ay);
+	for (c = 0; c < BRUSHED_C; c++)
 	{
-		gfloat rough = (gfloat)j / (gfloat)(LUT_N - 1);
-		gfloat alpha = ggx_alpha (rough);
+		gfloat root = (gfloat)c / (gfloat)(BRUSHED_C - 1);
+		gfloat nv = MAX (root * root, 1e-3f);
+		gfloat s = sqrtf (1.0f - nv * nv);
 
-		for (i = 0; i < LUT_N; i++)
+		for (t = 0; t < BRUSHED_T; t++)
 		{
-			gfloat  nv = MAX ((gfloat)i / (gfloat)(LUT_N - 1), 1e-3f);
-			gfloat  v[3];
-			gdouble sa = 0.0;
-			gdouble sb = 0.0;
-			gdouble ss = 0.0;
+			gfloat along = (gfloat)t / (gfloat)(BRUSHED_T - 1);
+			gfloat v[3];
 
-			v[0] = sqrtf (1.0f - nv * nv);
-			v[1] = 0.0f;
+			v[0] = s * along;
+			v[1] = s * sqrtf (1.0f - along * along);
 			v[2] = nv;
-			for (a = 0; a < 16; a++)
-			{
-				for (b = 0; b < 16; b++)
-				{
-					gfloat u1 = ((gfloat)a + 0.5f) / 16.0f;
-					gfloat u2 = ((gfloat)b + 0.5f) / 16.0f;
-					gfloat h[3];
-					gfloat l[3];
-					gfloat vh;
-					gfloat lz;
-					gfloat z;
-					gfloat s;
-
-					/* GGX: the weight of a visible-normal sample is G2 / G1 */
-					sample_vndf (v, alpha, alpha, u1, u2, h);
-					vh = dot3 (v, h);
-					lz = 2.0f * vh * h[2] - v[2];
-					if (lz > 0.0f)
-					{
-						gfloat rl = smith_root (alpha * alpha, lz);
-						gfloat rv = smith_root (alpha * alpha, nv);
-						gfloat w = lz * (nv + rv) / (nv * rl + lz * rv);
-						gfloat fc = pow5 (1.0f - CLAMP (vh, 0.0f, 1.0f));
-
-						sa += (gdouble)((1.0f - fc) * w);
-						sb += (gdouble)(fc * w);
-					}
-
-					/* sheen: uniform directions */
-					z = u2;
-					s = sqrtf (1.0f - z * z);
-					l[0] = s * cosf (2.0f * PT_PI * u1);
-					l[1] = s * sinf (2.0f * PT_PI * u1);
-					l[2] = z;
-					h[0] = l[0] + v[0];
-					h[1] = l[1] + v[1];
-					h[2] = l[2] + v[2];
-					normalize3 (h);
-					ss += (gdouble)(sheen_lobe (rough, z, nv, h[2]) * z * 2.0f * PT_PI);
-				}
-			}
-			lut_a[j][i] = (gfloat)(sa / 256.0);
-			lut_b[j][i] = (gfloat)(sb / 256.0);
-			lut_sheen[j][i] = (gfloat)(ss / 256.0);
+			ggx_albedo (v, ax, ay, 256u, TRUE, &lut_brushed[j][k][c][t][0], &lut_brushed[j][k][c][t][1]);
 		}
 	}
+}
+
+/* Made when a scene has such a surface: it takes a moment. */
+static void
+brushed_init (void)
+{
+	static gsize done = 0;
+
+	if (!g_once_init_enter (&done))
+		return;
+	_lrg_pt_parallel (BRUSHED_R * BRUSHED_K, MAX ((guint)g_get_num_processors (), 1u), brushed_row, NULL);
 	g_once_init_leave (&done, 1);
+}
+
+/* @along: the part of the view direction in the direction the facets lean. */
+static void
+brushed_read (gfloat  rough,
+              gfloat  anisotropy,
+              gfloat  nv,
+              gfloat  along,
+              gfloat *out_a,
+              gfloat *out_b)
+{
+	static const gint size[4] = { BRUSHED_R, BRUSHED_K, BRUSHED_C, BRUSHED_T };
+	gfloat            x[4];
+	gint              at[4];
+	gint              i;
+	gint              k;
+
+	nv = CLAMP (nv, 0.0f, 1.0f);
+	x[0] = rough;
+	x[1] = anisotropy;
+	x[2] = sqrtf (nv);
+	x[3] = along / MAX (sqrtf (1.0f - nv * nv), 1e-6f);
+	for (k = 0; k < 4; k++)
+	{
+		x[k] = CLAMP (x[k], 0.0f, 1.0f) * (gfloat)(size[k] - 1);
+		at[k] = MIN ((gint)x[k], size[k] - 2);
+		x[k] -= (gfloat)at[k];
+	}
+	*out_a = *out_b = 0.0f;
+	for (i = 0; i < 16; i++)
+	{
+		const gfloat *cell = lut_brushed[at[0] + (i & 1)][at[1] + ((i >> 1) & 1)][at[2] + ((i >> 2) & 1)]
+		                                [at[3] + ((i >> 3) & 1)];
+		gfloat        w = 1.0f;
+
+		for (k = 0; k < 4; k++)
+			w *= ((i >> k) & 1) != 0 ? x[k] : 1.0f - x[k];
+		*out_a += w * cell[0];
+		*out_b += w * cell[1];
+	}
 }
 
 /* ==========================================================================
@@ -1734,12 +1864,9 @@ surface_layers (Surf         *f,
 {
 	const PtMat *mat = f->mat;
 	gfloat nv = dot3 (f->n, wo);
-	/* facets that lean one way hide each other like rougher ones */
-	gfloat rough = f->brushed ? MIN (f->roughness * powf (1.0f + mat->anisotropy * mat->anisotropy, 0.25f), 1.0f)
-	                          : f->roughness;
-	gfloat a = lut_read (lut_a, rough, nv);
-	gfloat b = lut_read (lut_b, rough, nv);
-	gfloat ess = MAX (a + b, 1e-3f);
+	gfloat a;
+	gfloat b;
+	gfloat ess;
 	gfloat d0 = (mat->ior - 1.0f) / (mat->ior + 1.0f);
 	gfloat top = 0.0f;
 	gfloat coat_albedo = 0.0f;
@@ -1749,10 +1876,18 @@ surface_layers (Surf         *f,
 	gfloat sum;
 	gint   k;
 
+	if (f->brushed)
+		brushed_read (f->roughness, fabsf (mat->anisotropy), nv, fabsf (dot3 (mat->anisotropy > 0.0f ? f->tx : f->ty, wo)),
+		              &a, &b);
+	else
+	{
+		a = lut_read (lut_a, f->roughness, nv);
+		b = lut_read (lut_b, f->roughness, nv);
+	}
+	ess = MAX (a + b, 1e-3f);
 	d0 *= d0;
 	f->alpha = ggx_alpha (f->roughness);
-	f->ax = MAX (f->alpha * (1.0f + mat->anisotropy), 0.002f);
-	f->ay = MAX (f->alpha * (1.0f - mat->anisotropy), 0.002f);
+	brushed_widths (f->alpha, mat->anisotropy, &f->ax, &f->ay);
 	f->under = 1.0f;
 
 	f->coat = mat->clearcoat;
@@ -2035,10 +2170,14 @@ surface_sample (const Surf   *f,
                 gfloat       *out_f,
                 gfloat       *out_pdf)
 {
-	gfloat side;
+	const gfloat *n = f->n;
+	gfloat        side = 1.0f;
 
 	if (u3 < f->pick[0])
-		sample_ggx (f->nc, f->coat_alpha, wo, u1, u2, wi);
+	{
+		n = f->nc;
+		sample_ggx (n, f->coat_alpha, wo, u1, u2, wi);
+	}
 	else if ((u3 -= f->pick[0]) < f->pick[2])
 	{
 		if (f->brushed)
@@ -2050,6 +2189,7 @@ surface_sample (const Surf   *f,
 	{
 		gfloat back[3];
 
+		side = -1.0f;
 		back[0] = -f->n[0];
 		back[1] = -f->n[1];
 		back[2] = -f->n[2];
@@ -2057,9 +2197,13 @@ surface_sample (const Surf   *f,
 	}
 	else
 		cosine_dir (f->n, u1, u2, wi);
-	side = dot3 (f->ng, wi);
+	/* a facet may send light under the surface, where it is lost; it is not
+	 * light that goes through, and the density there does not count it */
+	*out_pdf = 0.0f;
+	if (!(side * dot3 (n, wi) > 0.0f) || !(side * dot3 (f->ng, wi) > 0.0f))
+		return FALSE;
 	*out_pdf = surface_eval (f, wo, wi, out_f);
-	return side != 0.0f && *out_pdf > 0.0f;
+	return *out_pdf > 0.0f;
 }
 
 /* --- the rough dielectric interface --------------------------------------- */
@@ -4633,6 +4777,11 @@ build_decals (PtScene *s)
 void
 _lrg_pt_scene_prepare (PtScene *s)
 {
+	guint i;
+
+	for (i = 0; i < s->n_mats; i++)
+		if (s->mats[i].anisotropy != 0.0f)
+			brushed_init ();
 	build_top (s);
 	build_emitters (s);
 	build_sky (s);
