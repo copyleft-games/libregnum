@@ -80,6 +80,7 @@ struct _LrgVesselComponent
 	gboolean     displaces;
 	gboolean     weighed;         /* whether its body is known, */
 	gboolean     solid;           /* and is not hollow */
+	guint        round;           /* sides of the liquid that is drawn, 0 for none */
 	gchar       *shows;
 };
 
@@ -101,6 +102,7 @@ enum
 	VESSEL_WALL,
 	VESSEL_CARRIES,
 	VESSEL_DISPLACES,
+	VESSEL_SIDES,
 	VESSEL_SHOWS,
 	VESSEL_N
 };
@@ -140,6 +142,7 @@ lrg_vessel_component_get_property (GObject    *object,
 	case VESSEL_WALL: g_value_set_float (value, self->wall); break;
 	case VESSEL_CARRIES: g_value_set_boolean (value, self->carries); break;
 	case VESSEL_DISPLACES: g_value_set_boolean (value, self->displaces); break;
+	case VESSEL_SIDES: g_value_set_uint (value, self->round); break;
 	case VESSEL_SHOWS: g_value_set_string (value, self->shows); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -174,6 +177,7 @@ lrg_vessel_component_set_property (GObject      *object,
 	case VESSEL_WALL: self->wall = finite_or (g_value_get_float (value), self->wall); break;
 	case VESSEL_CARRIES: self->carries = g_value_get_boolean (value); break;
 	case VESSEL_DISPLACES: self->displaces = g_value_get_boolean (value); break;
+	case VESSEL_SIDES: self->round = MIN (g_value_get_uint (value), 64u); break;
 	case VESSEL_SHOWS:
 		g_free (self->shows);
 		self->shows = g_value_dup_string (value);
@@ -350,6 +354,17 @@ lrg_vessel_component_class_init (LrgVesselComponentClass *klass)
 	 * Since: 0.36
 	 */
 	vessel_props[VESSEL_DISPLACES] = g_param_spec_boolean ("displaces", NULL, "Liquid around it rises", TRUE, rw);
+
+	/**
+	 * LrgVesselComponent:sides:
+	 *
+	 * Draws the liquid in it as an upright body with that many sides: 4 for a box
+	 * along the axes, 32 for a round one, 0 for none.  In a bell under water the air
+	 * is left out of the water of the #LrgLiquidComponent around it.
+	 *
+	 * Since: 0.36
+	 */
+	vessel_props[VESSEL_SIDES] = g_param_spec_uint ("sides", NULL, "Of the liquid that is drawn, 0 for none", 0, 64, 0, rw);
 
 	/**
 	 * LrgVesselComponent:shows:
@@ -1295,6 +1310,8 @@ struct _LrgBondComponent
 	Voice           voices[VOICES];
 	guint32         count;
 	LrgLiquidFloating *floats;    /* who makes bodies float in the vessels */
+	LrgWaterSurface   *look;      /* of the liquid in vessels that draw it */
+	gdouble            time;
 };
 
 static void lrg_bond_component_saveable_init (LrgSaveableInterface *iface);
@@ -2150,6 +2167,114 @@ show_slick (LrgBondComponent       *self,
 	}
 }
 
+/* The liquid that is seen in vessels: its surface, and the body under it. */
+static void
+shape_vessels (LrgBondComponent *self,
+               LrgWorld3D       *world,
+               GPtrArray        *vessels)
+{
+	g_autoptr(GPtrArray) liquids = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_COMPONENT);
+	g_autoptr(GArray)    corners = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray)    faces = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(GArray)    body = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	gfloat               holes[LRG_WATER_SURFACE_MAX_HOLES][5];
+	guint                n_holes = 0;
+	guint                i;
+	guint                k;
+
+	for (i = 0; i < vessels->len; i++)
+	{
+		LrgVesselComponent *v = g_ptr_array_index (vessels, i);
+		const guint         n = MAX (v->round, 3u);
+		LrgBondVessel       state;
+		const guint32       first = corners->len / 3;
+		gfloat              radius;
+		gfloat              top;
+
+		if (v->round == 0 || v->bond != self->bond || !lrg_bond_get_vessel (self->bond, v->id, &state))
+			continue;
+		/* a body of that many sides has the area of the vessel */
+		radius = (gfloat) sqrt (2.0 * state.area / (n * sin (2.0 * G_PI / n)));
+		top = (gfloat) state.surface;
+		if (v->open_bottom)
+		{
+			LrgLiquidFlow  *flow = self->bond->flow;
+			LrgLiquidSample around;
+
+			/* the water in a bell is that around it, and its air is a hole in that */
+			if (flow == NULL || !lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), state.position, &around)
+			    || around.surface <= state.position[1])
+				continue;
+			if (n_holes < LRG_WATER_SURFACE_MAX_HOLES && around.surface > top)
+			{
+				holes[n_holes][0] = state.position[0];
+				holes[n_holes][1] = state.position[2];
+				holes[n_holes][2] = (gfloat) sqrt (state.area / G_PI);
+				holes[n_holes][3] = top;
+				holes[n_holes][4] = MIN (around.surface, state.position[1] + (gfloat) state.height);
+				n_holes++;
+			}
+		}
+		else if (state.surface - state.position[1] < 1e-4)
+			continue;
+		for (k = 0; k < n; k++)
+		{
+			const gfloat  turn = 2.0f * (gfloat) G_PI * ((gfloat) k + 0.5f) / (gfloat) n;
+			const gfloat  next = 2.0f * (gfloat) G_PI * ((gfloat) k + 1.5f) / (gfloat) n;
+			const gfloat  low = state.position[1] + 0.002f;
+			const gfloat  a[3] = { state.position[0] + radius * sinf (turn), top, state.position[2] + radius * cosf (turn) };
+			const gfloat  b[3] = { state.position[0] + radius * sinf (next), top, state.position[2] + radius * cosf (next) };
+			const gfloat  c[3] = { b[0], low, b[2] };
+			const gfloat  d[3] = { a[0], low, a[2] };
+			const gfloat  up[3] = { state.position[0], top, state.position[2] };
+			const gfloat  down[3] = { state.position[0], low, state.position[2] };
+			const guint32 face[3] = { first, first + k, first + k + 1u };
+
+			g_array_append_vals (corners, a, 3);
+			if (k > 0 && k + 1u < n)
+				g_array_append_vals (faces, face, 3);
+			if (v->open_bottom)
+				continue;
+			g_array_append_vals (body, up, 3);
+			g_array_append_vals (body, a, 3);
+			g_array_append_vals (body, b, 3);
+			g_array_append_vals (body, down, 3);
+			g_array_append_vals (body, c, 3);
+			g_array_append_vals (body, d, 3);
+			g_array_append_vals (body, a, 3);
+			g_array_append_vals (body, d, 3);
+			g_array_append_vals (body, c, 3);
+			g_array_append_vals (body, a, 3);
+			g_array_append_vals (body, c, 3);
+			g_array_append_vals (body, b, 3);
+		}
+	}
+	for (i = 0; i < liquids->len; i++)
+		lrg_water_surface_set_holes (lrg_liquid_component_get_surface (g_ptr_array_index (liquids, i)), (const gfloat *) holes, n_holes);
+	if (corners->len == 0 && self->look == NULL)
+		return;
+	if (self->look == NULL)
+	{
+		self->look = lrg_water_surface_new ();
+		lrg_liquid_setup_surface (self->bond->liquids[0].liquid, self->look);
+		lrg_water_surface_set_ripples (self->look, 0.02f, 0.8f, 0.05f);
+	}
+	lrg_water_surface_set_moving_mesh (self->look, (const gfloat *) (gpointer) corners->data, corners->len, NULL, NULL,
+	                                   (const guint32 *) (gpointer) faces->data, faces->len);
+	lrg_water_surface_set_body (self->look, (const gfloat *) (gpointer) body->data, body->len);
+}
+
+static void
+lrg_bond_component_collect_render (LrgComponent  *component,
+                                   LrgRenderList *list)
+{
+	LrgBondComponent *self = LRG_BOND_COMPONENT (component);
+	LrgEntity3D      *entity = lrg_component_get_entity (component);
+
+	if (entity != NULL && self->look != NULL)
+		_lrg_liquid_collect_surface (component, entity, self->look, (gfloat) self->time, list);
+}
+
 static void
 lrg_bond_component_update (LrgComponent *component,
                            gfloat        delta)
@@ -2160,7 +2285,8 @@ lrg_bond_component_update (LrgComponent *component,
 	g_autoptr(GPtrArray) sources = NULL;
 	guint                i;
 
-	(void) delta;
+	if (delta > 0.0f)
+		LRG_BOND_COMPONENT (component)->time += delta;
 	if (world == NULL || lrg_bond_component_find (world) != LRG_BOND_COMPONENT (component))
 		return;
 	dews = lrg_world3d_get_components_of_type (world, LRG_TYPE_DEW_COMPONENT);
@@ -2169,6 +2295,7 @@ lrg_bond_component_update (LrgComponent *component,
 	vessels = lrg_world3d_get_components_of_type (world, LRG_TYPE_VESSEL_COMPONENT);
 	for (i = 0; i < vessels->len; i++)
 		show_level (LRG_BOND_COMPONENT (component), world, g_ptr_array_index (vessels, i));
+	shape_vessels (LRG_BOND_COMPONENT (component), world, vessels);
 	sources = lrg_world3d_get_components_of_type (world, LRG_TYPE_BOND_SOURCE_COMPONENT);
 	for (i = 0; i < sources->len; i++)
 		show_slick (LRG_BOND_COMPONENT (component), world, g_ptr_array_index (sources, i));
@@ -2253,6 +2380,7 @@ lrg_bond_component_dispose (GObject *object)
 	if (self->bond != NULL)
 		let_go (self);
 	g_clear_object (&self->bond);
+	g_clear_object (&self->look);
 	g_clear_pointer (&self->basins, g_hash_table_unref);
 	G_OBJECT_CLASS (lrg_bond_component_parent_class)->dispose (object);
 }
@@ -2281,6 +2409,7 @@ lrg_bond_component_class_init (LrgBondComponentClass *klass)
 	object_class->set_property = lrg_bond_component_set_property;
 	component_class->fixed_update = lrg_bond_component_fixed_update;
 	component_class->update = lrg_bond_component_update;
+	component_class->collect_render = lrg_bond_component_collect_render;
 	component_class->world_entered = lrg_bond_component_world_entered;
 	component_class->world_exited = lrg_bond_component_world_exited;
 

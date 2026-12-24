@@ -1,0 +1,11 @@
+# mark.rmat - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Marks on glass.
+version: 1
+name: mark
+base_color: [0.02, 0.02, 0.02, 1]
+metallic: 0
+roughness: 0.6

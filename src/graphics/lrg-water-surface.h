@@ -872,7 +872,7 @@ void lrg_water_surface_set_body (LrgWaterSurface *self,
  * @n_holes: at most %LRG_WATER_SURFACE_MAX_HOLES
  *
  * Leaves out what is not liquid: the air in a diving bell.  A hole ends at the
- * surface or below it; over its bottom no surface is drawn in it.
+ * surface or below it; no surface is drawn in it, nor a little over its top.
  *
  * Since: 0.36
  */

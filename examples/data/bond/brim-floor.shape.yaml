@@ -1,0 +1,11 @@
+# brim-floor.shape.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The floor of the hall.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [10, 0.2, 7.4], location: [0, -0.3, 1.3]}

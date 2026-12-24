@@ -1,0 +1,20 @@
+# wall.texture.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Whitewash.
+version: 1
+name: wall
+seed: 45
+plane_size: 1
+height_scale: 0.0012
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: here.position, scale: 30}}
+  - {id: broad, type: fbm, params: {octaves: 5, seed: 6}, inputs: {position: here.position, scale: 2.4}}
+  - {id: tone, type: blend, inputs: {a: "#c9c5b8", b: "#d8d4c8", t: broad.out}}
+  - {id: skin, type: blend, params: {mode: overlay}, inputs: {a: tone.out, b: fine.out, t: 0.12}}
+  - {id: rough, type: lerp, inputs: {a: 0.95, b: 0.85, t: broad.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: fine.out}}

@@ -4121,7 +4121,8 @@ build_skin (LrgLiquidFlow *self,
 		guint32              last[2] = { 0, 0 };
 		guint                k;
 
-		if (f->rate < 1e-6f)
+		/* what is less breaks into drops that nobody sees as a sheet */
+		if (f->rate < 3e-4f * f->width)
 			continue;
 		u = CLAMP (u, 0.15, 4.0);
 		for (k = 0; k <= 6; k++)
