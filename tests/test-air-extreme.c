@@ -21,7 +21,18 @@
 #include <libregnum.h>
 
 #define MOST_BYTES ((rlim_t) 3 * 1024 * 1024 * 1024)
-#define MOST_TIME  (40 * G_USEC_PER_SEC)
+#define MOST_TIME  (150 * G_USEC_PER_SEC)
+
+/* Tools that watch every access make minutes of the largest cases, and take
+ * memory of their own. */
+static gboolean
+is_too_large (void)
+{
+	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+		return FALSE;
+	g_test_skip ("too large for a memory checker");
+	return TRUE;
+}
 
 /* The child goes on, limited; for the parent it is over. */
 static gboolean
@@ -118,7 +129,7 @@ test_huge_grid (void)
 	gfloat                    m[16];
 	guint                     k;
 
-	if (!in_child ())
+	if (is_too_large () || !in_child ())
 		return;
 	grid = lrg_air_grid_new (zero, size, 0.02f);
 	g_assert_nonnull (grid);
@@ -152,7 +163,7 @@ test_huge_land (void)
 	LrgAirHit                 hit;
 	gfloat                    y;
 
-	if (!in_child ())
+	if (is_too_large () || !in_child ())
 		return;
 	dir = g_dir_make_tmp ("air-XXXXXX", NULL);
 	path = g_build_filename (dir, "huge.landscape.yaml", NULL);
@@ -565,6 +576,125 @@ test_strange_sounds (void)
 	g_assert_cmpfloat (peak, <, 60.0f);
 }
 
+/* ==========================================================================
+ * Coming and going
+ * ========================================================================== */
+
+/* Threads and open files of this process, and the memory it has in use. */
+static void
+count_things (guint   *out_threads,
+              guint   *out_files,
+              gdouble *out_megabytes)
+{
+	static const gchar *const where[2] = { "/proc/self/task", "/proc/self/fd" };
+	g_autofree gchar         *text = NULL;
+	guint                     n[2] = { 0, 0 };
+	guint                     i;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(GDir) dir = g_dir_open (where[i], 0, NULL);
+
+		while (dir != NULL && g_dir_read_name (dir) != NULL)
+			n[i]++;
+	}
+	*out_threads = n[0];
+	*out_files = n[1];
+	*out_megabytes = 0.0;
+	if (g_file_get_contents ("/proc/self/statm", &text, NULL, NULL))
+	{
+		g_auto(GStrv) parts = g_strsplit (text, " ", 3);
+
+		if (g_strv_length (parts) > 1)
+			*out_megabytes = g_ascii_strtod (parts[1], NULL) * 4096.0 / 1048576.0;
+	}
+}
+
+/* A level with sound in it comes and goes 150 times, also in the middle of
+ * whatever its threads do, and leaves nothing behind. */
+static void
+test_come_and_go (void)
+{
+	const gfloat ear[3] = { 1.0f, 1.5f, 1.0f };
+	const gfloat there[3] = { 3.0f, 1.5f, 3.0f };
+	const guint  rounds = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 25u : 150u;
+	gfloat       tone[480];
+	guint        threads[2];
+	guint        files[2];
+	gdouble      megabytes[2];
+	gdouble      longest = 0.0;
+	guint        i;
+
+	if (!in_child ())
+		return;
+	for (i = 0; i < G_N_ELEMENTS (tone); i++)
+		tone[i] = sinf (0.1f * (gfloat) i);
+	for (i = 0; i < rounds; i++)
+	{
+		LrgWorld3D           *world = lrg_world3d_new ();
+		LrgAudioMixer        *mixer = lrg_audio_mixer_new (i % 2 == 0 ? 48000 : 44100, 2);
+		LrgEntity3D          *entity = lrg_entity3d_new_with_name ("Air");
+		LrgAirSoundComponent *air = lrg_air_sound_component_new ();
+		LrgAirGrid           *grid = small_room ();
+		LrgAirSound          *sound;
+		gint64                start;
+		guint                 k;
+
+		g_object_set (air, "size-x", 6.0f, "size-y", 4.0f, "size-z", 6.0f, "cell", 0.25f, "reach", 4.0f, NULL);
+		lrg_air_sound_component_set_mixer (air, mixer);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (air));
+		lrg_world3d_add_entity (world, entity);
+		lrg_world3d_set_audio_listener (world, entity);
+		sound = lrg_air_sound_component_get_sound (air);
+		(void) lrg_air_sound_play (sound, tone, 480, TRUE, there);
+		for (k = 0; k < i % 5u; k++)
+		{
+			g_autofree gfloat *out = NULL;
+			gsize              n;
+
+			lrg_world3d_step (world, 1.0f / 60.0f);
+			out = lrg_audio_mixer_render (mixer, 800, &n);
+			g_usleep (500 * (i % 4u));
+		}
+		/* a second one of these on a grid that is still being made */
+		if (i % 3 == 0)
+		{
+			g_autoptr(LrgAirSound) other = lrg_air_sound_new (48000, 4);
+
+			(void) lrg_air_grid_update_in_background (grid, 0);
+			lrg_air_sound_set_grid (other, grid);
+			lrg_air_sound_set_listener (other, ear, NULL, NULL);
+			(void) lrg_air_sound_play (other, tone, 480, TRUE, there);
+			lrg_air_sound_update (other);
+		}
+		if (i % 7 == 1)
+			lrg_component_set_enabled (LRG_COMPONENT (air), FALSE);
+		if (i % 7 == 2)
+			lrg_entity3d_remove_component (entity, LRG_COMPONENT (air));
+		if (i % 7 == 3)
+			lrg_world3d_remove_entity (world, entity);
+		if (i % 2 == 0)
+			g_clear_object (&mixer);
+		start = g_get_monotonic_time ();
+		g_object_unref (air);
+		g_object_unref (entity);
+		g_object_unref (world);
+		g_clear_object (&mixer);
+		g_object_unref (grid);
+		longest = MAX (longest, (gdouble) (g_get_monotonic_time () - start) * 1e-3);
+		if (i == rounds / 3u)
+			count_things (&threads[0], &files[0], &megabytes[0]);
+	}
+	count_things (&threads[1], &files[1], &megabytes[1]);
+	g_test_message ("threads %u to %u, files %u to %u, %.0f to %.0f MiB; %.1f ms at most to go", threads[0], threads[1], files[0], files[1],
+	                megabytes[0], megabytes[1], longest);
+	g_print ("# threads %u to %u, files %u to %u, %.0f to %.0f MiB; %.1f ms at most to go\n", threads[0], threads[1], files[0], files[1],
+	         megabytes[0], megabytes[1], longest);
+	g_assert_cmpuint (threads[1], <=, threads[0] + 2u);
+	g_assert_cmpuint (files[1], <=, files[0] + 1u);
+	g_assert_cmpfloat (megabytes[1], <, 1.25 * megabytes[0] + 30.0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -581,5 +711,6 @@ main (int   argc,
 	g_test_add_func ("/air-extreme/strange-waves", test_strange_waves);
 	g_test_add_func ("/air-extreme/broken-files", test_broken_files);
 	g_test_add_func ("/air-extreme/strange-sounds", test_strange_sounds);
+	g_test_add_func ("/air-extreme/come-and-go", test_come_and_go);
 	return g_test_run ();
 }

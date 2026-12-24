@@ -12,9 +12,33 @@
 
 G_BEGIN_DECLS
 
-/* How many threads the processor may use, 1 to 16: beside a game not all. */
-G_GNUC_INTERNAL void _lrg_air_wave_set_threads    (LrgAirWave  *self,
-                                                   guint        threads);
+/* The programs of the graphics card, for many fields: compiling them takes 10 ms
+ * and more.  Made, used and dropped on the thread that may use it. */
+typedef struct _AirWavePrograms AirWavePrograms;
+
+G_GNUC_INTERNAL AirWavePrograms * _lrg_air_wave_programs_new  (LrgGpuCompute    *compute,
+                                                               GError          **error);
+G_GNUC_INTERNAL void              _lrg_air_wave_programs_free (AirWavePrograms  *self);
+
+/* lrg_air_wave_new() in two halves: what the processor works out, on any thread
+ * and @threads of them (1 to 16: beside a game not all; 0 for all), and what it
+ * runs on.  @programs can be NULL. */
+G_GNUC_INTERNAL LrgAirWave * _lrg_air_wave_new_still (LrgAirSnapshot   *snapshot,
+                                                      guint             level,
+                                                      const gfloat     *min,
+                                                      const gfloat     *max,
+                                                      gfloat            speed,
+                                                      guint             threads,
+                                                      GError          **error);
+G_GNUC_INTERNAL gboolean     _lrg_air_wave_start     (LrgAirWave       *self,
+                                                      LrgAirBackend     backend,
+                                                      LrgGpuCompute    *compute,
+                                                      AirWavePrograms  *programs,
+                                                      GError          **error);
+
+/* Whether the graphics card kept something of a recording to itself: what is
+ * missing is 0 in it. */
+G_GNUC_INTERNAL gboolean _lrg_air_wave_is_lost (LrgAirWave *self);
 
 /* What the walls of the solver swallow at a frequency, for sound from all
  * directions: near the table to 125 Hz, and to 250 Hz for hard things.  Soft

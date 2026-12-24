@@ -276,7 +276,7 @@ On 16 cores and an Intel Arc B390:
 | 32 | 1110 us | 1522 |
 | 32, listener walking | 1195 us | 1919 |
 
-(With other programs running; 844 us for 32 on a quiet machine.) The planner thread takes 5 to 8 ms a frame while the listener walks, and some 14 ms while a door moves, in a town of 256 houses too. A way that is far off or in the open takes about 1 ms to find and is then remembered. Half a second of live waves takes 0.32 s of the graphics card or 0.87 s of the processor at 25 cm, 0.11 or 0.18 s at 50 cm; live waves run at 50 cm first. With the graphics card their steps take about 1 ms of a frame, but setting up a run takes 8 to 26 ms of one, some dozen times for a flat; the processor's threads, the default, cost the frame nothing. A bake of the flat, 24 places at 12.5 cm, takes 70 s and 0.3 MiB; at 6.25 cm a place takes 37 s.
+(With other programs running; 844 us for 32 on a quiet machine.) The planner thread takes 5 to 8 ms a frame while the listener walks, and some 14 ms while a door moves, in a town of 256 houses too. A way that is far off or in the open takes about 1 ms to find and is then remembered. Half a second of live waves takes 0.32 s of the graphics card or 0.87 s of the processor at 25 cm, 0.11 or 0.18 s at 50 cm; live waves run at 50 cm first. With the graphics card (=lrg_air_sound_set_live()= with an =LrgGpuCompute=) their steps take about 0.2 ms of a frame and a new run at most 4 ms of two; the programs are compiled once, in a frame of their own. The processor's threads, the default, cost the frame nothing. A bake of the flat, 24 places at 12.5 cm, takes 70 s and 0.3 MiB; at 6.25 cm a place takes 37 s.
 
 ** Where it stops being right
 :PROPERTIES:

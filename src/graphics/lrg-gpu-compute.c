@@ -1449,6 +1449,7 @@ lrg_gpu_readback_get_bytes (LrgGpuReadback *self)
 {
 	const ComputeGl *gl;
 	gconstpointer    data;
+	guint            tries;
 
 	g_return_val_if_fail (LRG_IS_GPU_READBACK (self), NULL);
 
@@ -1456,8 +1457,10 @@ lrg_gpu_readback_get_bytes (LrgGpuReadback *self)
 		return self->bytes;
 	RETURN_IF_UNUSABLE (self->compute, NULL);
 
-	while (!readback_wait (self, G_GUINT64_CONSTANT (1000000000)))
+	/* a graphics card that is gone never gets there */
+	for (tries = 0; tries < 30 && !readback_wait (self, G_GUINT64_CONSTANT (1000000000)); tries++)
 		;
+	self->failed = self->failed || self->fence != NULL;
 	if (self->failed)
 	{
 		readback_release (self);

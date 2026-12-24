@@ -173,6 +173,7 @@ struct _LrgAirWave
 	LrgGpuBuffer    *g_listen;
 	LrgGpuBuffer    *g_record;
 	GQueue           pending;       /* Pending */
+	gboolean         lost;          /* something of a recording did not come back */
 };
 
 typedef struct
@@ -1135,14 +1136,68 @@ static const gchar *clean_source =
 	"		q[at] = 0.0;\n"
 	"}\n";
 
-static gboolean
-make_gpu (LrgAirWave  *self,
-          GError     **error)
+struct _AirWavePrograms
+{
+	LrgGpuCompute *compute;                    /* ref */
+	LrgGpuProgram *kinds[N_BRICK_KINDS];
+	LrgGpuProgram *points;
+	LrgGpuProgram *inject;
+	LrgGpuProgram *clean;
+};
+
+void
+_lrg_air_wave_programs_free (AirWavePrograms *self)
+{
+	guint i;
+
+	if (self == NULL)
+		return;
+	for (i = 0; i < N_BRICK_KINDS; i++)
+		g_clear_object (&self->kinds[i]);
+	g_clear_object (&self->points);
+	g_clear_object (&self->inject);
+	g_clear_object (&self->clean);
+	g_clear_object (&self->compute);
+	g_free (self);
+}
+
+AirWavePrograms *
+_lrg_air_wave_programs_new (LrgGpuCompute  *compute,
+                            GError        **error)
 {
 	static const gchar *const kinds[N_BRICK_KINDS] = { "KIND 0", "KIND 1", "KIND 2" };
-	const gsize               n = self->total;
-	guint                     bricks = self->total / (EDGE * EDGE * EDGE);
+	AirWavePrograms          *self = g_new0 (AirWavePrograms, 1);
+	gboolean                  fine = TRUE;
 	guint                     i;
+
+	self->compute = g_object_ref (compute);
+	for (i = 0; i < N_BRICK_KINDS && fine; i++)
+	{
+		const gchar *defines[] = { kinds[i], NULL };
+
+		self->kinds[i] = lrg_gpu_program_new (compute, "air wave", run_source, defines, error);
+		fine = self->kinds[i] != NULL;
+	}
+	if (fine)
+		self->points = lrg_gpu_program_new (compute, "air wave listeners", point_source, NULL, error);
+	if (self->points != NULL)
+		self->inject = lrg_gpu_program_new (compute, "air wave sounds", inject_source, NULL, error);
+	if (self->inject != NULL)
+		self->clean = lrg_gpu_program_new (compute, "air wave changes", clean_source, NULL, error);
+	if (self->clean == NULL)
+		g_clear_pointer (&self, _lrg_air_wave_programs_free);
+	return self;
+}
+
+static gboolean
+make_gpu (LrgAirWave       *self,
+          AirWavePrograms  *shared,
+          GError          **error)
+{
+	const gsize      n = self->total;
+	guint            bricks = self->total / (EDGE * EDGE * EDGE);
+	AirWavePrograms *programs = shared;
+	guint            i;
 
 	/* ten in one program, but bound at 0 to 12 */
 	if (lrg_gpu_compute_get_max_buffers (self->compute) < N_BINDINGS)
@@ -1152,21 +1207,18 @@ make_gpu (LrgAirWave  *self,
 		             lrg_gpu_compute_get_max_buffers (self->compute));
 		return FALSE;
 	}
-	for (i = 0; i < N_BRICK_KINDS; i++)
-	{
-		const gchar *defines[] = { kinds[i], NULL };
-
-		self->programs[i] = lrg_gpu_program_new (self->compute, "air wave", run_source, defines, error);
-		if (self->programs[i] == NULL)
-			return FALSE;
-	}
-	self->point_program = lrg_gpu_program_new (self->compute, "air wave listeners", point_source, NULL, error);
-	self->inject_program = self->point_program != NULL
-	                       ? lrg_gpu_program_new (self->compute, "air wave sounds", inject_source, NULL, error) : NULL;
-	self->clean_program = self->inject_program != NULL
-	                      ? lrg_gpu_program_new (self->compute, "air wave changes", clean_source, NULL, error) : NULL;
-	if (self->clean_program == NULL)
+	/* compiling them takes longer than all else */
+	if (programs == NULL)
+		programs = _lrg_air_wave_programs_new (self->compute, error);
+	if (programs == NULL)
 		return FALSE;
+	for (i = 0; i < N_BRICK_KINDS; i++)
+		self->programs[i] = g_object_ref (programs->kinds[i]);
+	self->point_program = g_object_ref (programs->points);
+	self->inject_program = g_object_ref (programs->inject);
+	self->clean_program = g_object_ref (programs->clean);
+	if (shared == NULL)
+		_lrg_air_wave_programs_free (programs);
 #define BUFFER(field, size, data) \
 	do { \
 		self->field = lrg_gpu_buffer_new (self->compute, size, data, error); \
@@ -1198,7 +1250,7 @@ make_gpu (LrgAirWave  *self,
 static void
 pending_free (gpointer data)
 {
-	g_object_unref (((Pending *) data)->copy);
+	g_clear_object (&((Pending *) data)->copy);
 	g_free (data);
 }
 
@@ -1285,15 +1337,15 @@ lrg_air_wave_init (LrgAirWave *self)
 	g_queue_init (&self->pending);
 }
 
+/* The place, without anything to run it on: _lrg_air_wave_start(). */
 LrgAirWave *
-lrg_air_wave_new (LrgAirSnapshot  *snapshot,
-                  guint            level,
-                  const gfloat    *min,
-                  const gfloat    *max,
-                  gfloat           speed,
-                  LrgAirBackend    backend,
-                  LrgGpuCompute   *compute,
-                  GError         **error)
+_lrg_air_wave_new_still (LrgAirSnapshot  *snapshot,
+                         guint            level,
+                         const gfloat    *min,
+                         const gfloat    *max,
+                         gfloat           speed,
+                         guint            threads,
+                         GError         **error)
 {
 	g_autoptr(LrgAirWave) self = NULL;
 	gfloat                origin[3];
@@ -1304,7 +1356,6 @@ lrg_air_wave_new (LrgAirSnapshot  *snapshot,
 	guint                 k;
 
 	g_return_val_if_fail (snapshot != NULL && level < LRG_AIR_N_LEVELS, NULL);
-	g_return_val_if_fail (compute == NULL || LRG_IS_GPU_COMPUTE (compute), NULL);
 
 	self = g_object_new (LRG_TYPE_AIR_WAVE, NULL);
 	self->snap = lrg_air_snapshot_ref (snapshot);
@@ -1344,7 +1395,7 @@ lrg_air_wave_new (LrgAirSnapshot  *snapshot,
 		return NULL;
 	}
 	self->total = (guint) cells;
-	self->team = _lrg_worker_team_new (0);
+	self->team = _lrg_worker_team_new (MIN (threads, 16u));
 	self->coef = g_new0 (Coef, self->total);
 	self->k = g_new0 (gfloat, self->total);
 	self->wall = g_new0 (gfloat, (gsize) self->total * 2u);
@@ -1352,6 +1403,17 @@ lrg_air_wave_new (LrgAirSnapshot  *snapshot,
 	make_coefficients (self, zero, self->n);
 
 	self->backend = LRG_AIR_BACKEND_CPU;
+	return g_steal_pointer (&self);
+}
+
+/* Gives it something to run on.  Sounds and listeners may be there already. */
+gboolean
+_lrg_air_wave_start (LrgAirWave       *self,
+                     LrgAirBackend     backend,
+                     LrgGpuCompute    *compute,
+                     AirWavePrograms  *programs,
+                     GError          **error)
+{
 	if (backend != LRG_AIR_BACKEND_CPU)
 	{
 		g_autoptr(GError) problem = NULL;
@@ -1359,33 +1421,53 @@ lrg_air_wave_new (LrgAirSnapshot  *snapshot,
 		self->compute = compute != NULL ? g_object_ref (compute) : lrg_gpu_compute_new (&problem);
 		if (self->compute != NULL && backend == LRG_AIR_BACKEND_AUTO && lrg_gpu_compute_is_software (self->compute))
 			g_clear_object (&self->compute);
-		if (self->compute != NULL && make_gpu (self, &problem))
+		if (self->compute != NULL && make_gpu (self, programs, &problem))
+		{
 			self->backend = LRG_AIR_BACKEND_GPU;
-		else if (backend == LRG_AIR_BACKEND_GPU)
+			if (self->listeners->len > 0)
+				lrg_gpu_buffer_write (self->g_listen, 0, self->listeners->data, self->listeners->len * sizeof (Point));
+			self->order_stale = TRUE;
+			return TRUE;
+		}
+		drop_gpu (self);
+		if (backend == LRG_AIR_BACKEND_GPU)
 		{
 			g_propagate_error (error, g_steal_pointer (&problem));
-			return NULL;
+			return FALSE;
 		}
-		else
-			drop_gpu (self);
 	}
-	if (self->backend == LRG_AIR_BACKEND_CPU)
-	{
-		self->p[0] = g_new0 (gfloat, self->total);
-		self->p[1] = g_new0 (gfloat, self->total);
-		self->q = g_new0 (gfloat, self->total);
-		self->phi[0] = g_new0 (gfloat, (gsize) self->total * 3u);
-		self->phi[1] = g_new0 (gfloat, (gsize) self->total * 3u);
-	}
+	self->p[0] = g_new0 (gfloat, self->total);
+	self->p[1] = g_new0 (gfloat, self->total);
+	self->q = g_new0 (gfloat, self->total);
+	self->phi[0] = g_new0 (gfloat, (gsize) self->total * 3u);
+	self->phi[1] = g_new0 (gfloat, (gsize) self->total * 3u);
+	return TRUE;
+}
+
+LrgAirWave *
+lrg_air_wave_new (LrgAirSnapshot  *snapshot,
+                  guint            level,
+                  const gfloat    *min,
+                  const gfloat    *max,
+                  gfloat           speed,
+                  LrgAirBackend    backend,
+                  LrgGpuCompute   *compute,
+                  GError         **error)
+{
+	g_autoptr(LrgAirWave) self = NULL;
+
+	g_return_val_if_fail (compute == NULL || LRG_IS_GPU_COMPUTE (compute), NULL);
+
+	self = _lrg_air_wave_new_still (snapshot, level, min, max, speed, 0, error);
+	if (self == NULL || !_lrg_air_wave_start (self, backend, compute, NULL, error))
+		return NULL;
 	return g_steal_pointer (&self);
 }
 
-void
-_lrg_air_wave_set_threads (LrgAirWave *self,
-                           guint       threads)
+gboolean
+_lrg_air_wave_is_lost (LrgAirWave *self)
 {
-	_lrg_worker_team_free (self->team);
-	self->team = _lrg_worker_team_new (CLAMP (threads, 1u, 16u));
+	return self->lost;
 }
 
 LrgAirBackend
@@ -1886,10 +1968,11 @@ lrg_air_wave_get_recording (LrgAirWave *self,
 		guint         s;
 		guint         i;
 
-		if (!wait && !lrg_gpu_readback_is_ready (p->copy))
+		if (!wait && p->copy != NULL && !lrg_gpu_readback_is_ready (p->copy))
 			break;
-		bytes = lrg_gpu_readback_get_bytes (p->copy);
+		bytes = p->copy != NULL ? lrg_gpu_readback_get_bytes (p->copy) : NULL;
 		values = bytes != NULL ? g_bytes_get_data (bytes, NULL) : NULL;
+		self->lost |= values == NULL;
 		for (i = 0; i < p->listeners; i++)
 			for (s = 0; s < p->steps; s++)
 			{

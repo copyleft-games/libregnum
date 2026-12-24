@@ -853,6 +853,8 @@ struct _AirRun
 	LrgAirSnapshot  *snapshot;
 	LrgAirWave      *wave;
 	LrgAirWave      *open;
+	guint            n_started;     /* of the two */
+	gboolean         lost;          /* what was heard is not whole */
 	Run             *run;
 	GArray          *targets;       /* Target */
 	guint            delay;         /* samples of the click before its middle */
@@ -1160,8 +1162,6 @@ fail:
 
 gboolean
 _lrg_air_run_begin (AirRun         *run,
-                    LrgAirBackend   backend,
-                    LrgGpuCompute  *compute,
                     guint           threads,
                     GError        **error)
 {
@@ -1177,19 +1177,14 @@ _lrg_air_run_begin (AirRun         *run,
 		lo[k] = run->at[k] - run->reach;
 		hi[k] = run->at[k] + run->reach;
 	}
-	run->wave = lrg_air_wave_new (run->snapshot, run->level, run->reach > 0.0f ? lo : NULL, run->reach > 0.0f ? hi : NULL, SPEED,
-	                              backend, compute, error);
+	run->wave = _lrg_air_wave_new_still (run->snapshot, run->level, run->reach > 0.0f ? lo : NULL, run->reach > 0.0f ? hi : NULL, SPEED,
+	                                     threads, error);
 	if (run->wave == NULL)
 		return FALSE;
 	/* the same without walls */
-	run->open = lrg_air_wave_new (run->empty, run->level, NULL, NULL, SPEED, backend, compute, error);
+	run->open = _lrg_air_wave_new_still (run->empty, run->level, NULL, NULL, SPEED, threads, error);
 	if (run->open == NULL)
 		return FALSE;
-	if (threads > 0)
-	{
-		_lrg_air_wave_set_threads (run->wave, threads);
-		_lrg_air_wave_set_threads (run->open, threads);
-	}
 	run->rate = lrg_air_wave_get_rate (run->wave);
 	/* higher than the cells are good for, so that the click takes nothing from
 	 * what is kept; the rest is filtered out afterwards */
@@ -1211,6 +1206,19 @@ _lrg_air_run_begin (AirRun         *run,
 	run->left = (guint) ceil ((run->seconds + run->farthest / SPEED) * run->rate) + 2u * run->delay;
 	run->open_left = MIN ((guint) ceil ((1.05f * run->farthest / SPEED + 0.008f) * run->rate) + 2u * run->delay, run->left);
 	return TRUE;
+}
+
+gboolean
+_lrg_air_run_start (AirRun           *run,
+                    LrgAirBackend     backend,
+                    LrgGpuCompute    *compute,
+                    AirWavePrograms  *programs,
+                    gboolean         *out_done,
+                    GError          **error)
+{
+	/* one of the two in a call: a frame has little time */
+	*out_done = run->n_started > 0;
+	return _lrg_air_wave_start (run->n_started++ == 0 ? run->open : run->wave, backend, compute, programs, error);
 }
 
 /* A recording as the response from the first arrival on, at the rate it is
@@ -1356,6 +1364,7 @@ _lrg_air_run_step (AirRun   *run,
 		g_ptr_array_add (run->heard, keep_recording (run->wave, target->listener));
 		g_ptr_array_add (run->heard, keep_recording (run->open, target->open_listener));
 	}
+	run->lost = _lrg_air_wave_is_lost (run->wave) || _lrg_air_wave_is_lost (run->open);
 	/* here, where they were made */
 	g_clear_object (&run->wave);
 	g_clear_object (&run->open);
@@ -1382,7 +1391,7 @@ _lrg_air_run_is_recorded (AirRun *run)
 	return run->heard != NULL;
 }
 
-void
+gboolean
 _lrg_air_run_finish (AirRun *run)
 {
 	LrgAirResponses     *store = run->store;
@@ -1390,6 +1399,9 @@ _lrg_air_run_finish (AirRun *run)
 	Run                 *made_run;
 	guint                i;
 
+	/* silence would be kept for a room that has none */
+	if (run->lost)
+		return FALSE;
 	for (i = 0; i < run->targets->len; i++)
 	{
 		const Target *target = &g_array_index (run->targets, Target, i);
@@ -1451,6 +1463,7 @@ _lrg_air_run_finish (AirRun *run)
 	forget_live (store, made_run);
 	store->stamp++;
 	g_mutex_unlock (&store->lock);
+	return TRUE;
 }
 
 gboolean
@@ -1466,18 +1479,23 @@ lrg_air_responses_measure (LrgAirResponses  *self,
 {
 	AirRun  *run;
 	gboolean done;
+	gboolean ready = FALSE;
 
 	g_return_val_if_fail (LRG_IS_AIR_RESPONSES (self) && snapshot != NULL && level < LRG_AIR_N_LEVELS && seconds > 0.0f, FALSE);
 
 	run = _lrg_air_run_prepare (self, snapshot, level, place, seconds, reach, error);
 	if (run == NULL)
 		return FALSE;
-	done = _lrg_air_run_begin (run, backend, compute, 0, error);
+	done = _lrg_air_run_begin (run, 0, error);
+	while (done && !ready)
+		done = _lrg_air_run_start (run, backend, compute, NULL, &ready, error);
 	if (done)
 	{
 		while (!_lrg_air_run_step (run, 512, TRUE))
 			;
-		_lrg_air_run_finish (run);
+		done = _lrg_air_run_finish (run);
+		if (!done)
+			g_set_error (error, LRG_GPU_COMPUTE_ERROR, LRG_GPU_COMPUTE_ERROR_NO_CONTEXT, "The graphics card did not give back what it worked out");
 	}
 	_lrg_air_run_free (run);
 	return done;

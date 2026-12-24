@@ -2563,6 +2563,55 @@ test_other_rates (void)
 	}
 }
 
+/* Live waves on a graphics card, here one of software: the same responses come,
+ * and when there is no card any more the processor goes on. */
+static void
+test_live_card (void)
+{
+	g_autoptr(LrgGpuCompute) compute = lrg_gpu_compute_new_windowless (NULL);
+	guint                    door;
+	g_autoptr(LrgAirGrid)    grid = two_rooms (&door);
+	g_autoptr(LrgAirSound)   sound = lrg_air_sound_new (RATE, 4);
+	const gfloat             ear[3] = { 2.0f, 1.6f, 2.0f };
+	const gfloat             there[3] = { 4.5f, 1.6f, 4.0f };
+	const gfloat             click[1] = { 1.0f };
+	guint                    round;
+
+	if (compute == NULL || lrg_gpu_compute_get_max_buffers (compute) < 13)
+	{
+		g_test_skip ("no OpenGL without a window");
+		return;
+	}
+	lrg_air_sound_set_grid (sound, grid);
+	lrg_air_sound_set_listener (sound, ear, NULL, NULL);
+	(void) lrg_air_sound_play (sound, click, 1, TRUE, there);
+	for (round = 0; round < 2; round++)
+	{
+		const gint64     start = g_get_monotonic_time ();
+		LrgAirResponses *store;
+
+		lrg_air_sound_set_responses (sound, NULL);
+		lrg_air_sound_set_live (sound, 0.5f, 0.1f, 6.0f, round == 0 ? compute : NULL);
+		store = lrg_air_sound_get_responses (sound);
+		while (lrg_air_responses_get_n_pairs (store) < 2 && g_get_monotonic_time () - start < 60 * G_USEC_PER_SEC)
+		{
+			lrg_air_sound_update (sound);
+			g_usleep (2000);
+		}
+		g_test_message ("%s: %u responses after %.2f s", round == 0 ? "card" : "processor", lrg_air_responses_get_n_pairs (store),
+		                (gdouble) (g_get_monotonic_time () - start) * 1e-6);
+		g_assert_cmpuint (lrg_air_responses_get_n_pairs (store), >=, 2);
+	}
+	/* it still has the card when it is dropped */
+	lrg_air_sound_set_live (sound, 0.5f, 0.1f, 6.0f, compute);
+	lrg_air_sound_set_responses (sound, NULL);
+	for (round = 0; round < 20; round++)
+	{
+		lrg_air_sound_update (sound);
+		g_usleep (3000);
+	}
+}
+
 /* A device, on a thread of its own. */
 typedef struct
 {
@@ -2730,6 +2779,8 @@ int
 main (int   argc,
       char *argv[])
 {
+	if (g_getenv ("LRG_TEST_REAL_GPU") == NULL)
+		g_setenv ("LIBGL_ALWAYS_SOFTWARE", "1", TRUE);
 	g_test_init (&argc, &argv, NULL);
 	lrg_engine_startup (lrg_engine_get_default (), NULL);
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
@@ -2760,6 +2811,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/other-rates", test_other_rates);
 	g_test_add_func ("/air-sound/edge-of-sight", test_edge_of_sight);
 	g_test_add_func ("/air-sound/live", test_live);
+	g_test_add_func ("/air-sound/live-card", test_live_card);
 	g_test_add_func ("/air-sound/level", test_level);
 	g_test_add_func ("/air-sound/storm", test_storm);
 	g_test_add_func ("/air-sound/solver-ends", test_solver_ends);

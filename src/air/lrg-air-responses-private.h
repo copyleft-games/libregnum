@@ -11,6 +11,7 @@
 #pragma once
 
 #include "lrg-air-responses.h"
+#include "lrg-air-wave-private.h"
 
 G_BEGIN_DECLS
 
@@ -28,11 +29,17 @@ G_GNUC_INTERNAL AirRun   * _lrg_air_run_prepare (LrgAirResponses  *store,
                                                  gfloat            seconds,
                                                  gfloat            reach,
                                                  GError          **error);
-/* @threads of the processor, 0 for all. */
+/* Works out the fields, on any thread and @threads of the processor, 0 for
+ * all. */
 G_GNUC_INTERNAL gboolean   _lrg_air_run_begin (AirRun           *run,
+                                               guint             threads,
+                                               GError          **error);
+/* Then gives them something to run on, in two calls: until @out_done. */
+G_GNUC_INTERNAL gboolean   _lrg_air_run_start (AirRun           *run,
                                                LrgAirBackend     backend,
                                                LrgGpuCompute    *compute,
-                                               guint             threads,
+                                               AirWavePrograms  *programs,
+                                               gboolean         *out_done,
                                                GError          **error);
 /* It is made while playing and can be forgotten. */
 G_GNUC_INTERNAL void       _lrg_air_run_set_live (AirRun        *run);
@@ -45,8 +52,9 @@ G_GNUC_INTERNAL gboolean   _lrg_air_run_step  (AirRun           *run,
 G_GNUC_INTERNAL guint        _lrg_air_run_get_place      (AirRun *run,
                                                           guint  *out_level);
 G_GNUC_INTERNAL gboolean   _lrg_air_run_is_recorded (AirRun     *run);
-/* Puts the responses into the store. */
-G_GNUC_INTERNAL void       _lrg_air_run_finish (AirRun          *run);
+/* Puts the responses into the store.  FALSE when the graphics card lost some of
+ * them. */
+G_GNUC_INTERNAL gboolean   _lrg_air_run_finish (AirRun          *run);
 G_GNUC_INTERNAL void       _lrg_air_run_free  (AirRun           *run);
 
 /* Whether what is worked out ahead around a point has room beside what is there,

@@ -332,6 +332,8 @@ struct _LrgAirSound
 	gboolean         heard;           /* there was one */
 	gint64           changed;         /* when the snapshot last did */
 	gboolean         had_gpu;         /* waves have run on the graphics card; the caller's */
+	AirWavePrograms *programs;        /* the caller's too, for the graphics card of @programs_of */
+	LrgGpuCompute   *programs_of;     /* not a reference */
 
 	GMutex           planning;        /* one planner at a time */
 	GThread         *planner;
@@ -349,7 +351,8 @@ struct _LrgAirSound
 	/* the solver's */
 	GMutex           solving;
 	AirRun          *run;
-	gboolean         run_begun;
+	gboolean         run_begun;       /* its fields are worked out */
+	gboolean         run_started;     /* and are on what they run on */
 	gboolean         run_on_gpu;      /* then only lrg_air_sound_update() may drop it */
 	guint            run_for;
 	guint            settled_for;
@@ -1135,6 +1138,12 @@ render_block (LrgAirSound *self)
 	end_fast (state);
 	self->made += AIR_BLOCK;
 	took = (gint) MIN ((g_get_monotonic_time () - start) * 10, 1000000);
+	if (g_atomic_int_get (&self->load_n) > 20000)
+	{
+		/* nobody asks: the sum would wrap after a quarter of an hour */
+		g_atomic_int_set (&self->load_n, 0);
+		g_atomic_int_set (&self->load_sum, 0);
+	}
 	g_atomic_int_add (&self->load_sum, took);
 	g_atomic_int_inc (&self->load_n);
 	if (took > g_atomic_int_get (&self->load_worst))
@@ -2523,25 +2532,31 @@ solve (LrgAirSound *self,
 	if (self->run == NULL)
 	{
 		self->run = next_run (self, TRUE);
-		self->run_begun = self->run_on_gpu = FALSE;
-		return self->run != NULL && !gpu;
+		self->run_begun = self->run_on_gpu = self->run_started = FALSE;
+		return self->run != NULL;
 	}
 	if (_lrg_air_run_is_recorded (self->run))
 	{
-		_lrg_air_run_finish (self->run);
-		g_clear_pointer (&self->run, _lrg_air_run_free);
+		if (_lrg_air_run_finish (self->run))
+			g_clear_pointer (&self->run, _lrg_air_run_free);
+		else
+			give_up_run (self);
 		return TRUE;
 	}
-	if (gpu)
-		return FALSE;
 	if (!self->run_begun)
 	{
 		self->run_begun = TRUE;
-		if (!_lrg_air_run_begin (self->run, LRG_AIR_BACKEND_CPU, NULL, MAX (g_get_num_processors () / 4u, 1u), NULL))
-		{
+		if (!_lrg_air_run_begin (self->run, MAX (g_get_num_processors () / 4u, 1u), NULL))
 			give_up_run (self);
-			return TRUE;
-		}
+		return TRUE;
+	}
+	/* the rest is the caller's of lrg_air_sound_update() */
+	if (gpu)
+		return FALSE;
+	if (!self->run_started)
+	{
+		if (!_lrg_air_run_start (self->run, LRG_AIR_BACKEND_CPU, NULL, NULL, &self->run_started, NULL))
+			give_up_run (self);
 		return TRUE;
 	}
 	(void) _lrg_air_run_step (self->run, 32, TRUE);
@@ -2651,6 +2666,7 @@ lrg_air_sound_finalize (GObject *object)
 	g_clear_object (&self->paths);
 	g_clear_object (&self->store);
 	g_array_unref (self->hopeless);
+	_lrg_air_wave_programs_free (self->programs);
 	g_clear_object (&self->grid);
 	g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
 	g_clear_pointer (&self->air, lrg_air_state_unref);
@@ -3251,6 +3267,7 @@ lrg_air_sound_update (LrgAirSound *self)
 	g_autoptr(LrgGpuCompute) compute = NULL;
 	gboolean                 offline;
 	gboolean                 gpu;
+	gboolean                 fine;
 	guint                    tries;
 
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
@@ -3314,20 +3331,24 @@ lrg_air_sound_update (LrgAirSound *self)
 			if (self->run == NULL)
 			{
 				self->run = next_run (self, FALSE);
-				self->run_begun = FALSE;
+				self->run_begun = self->run_on_gpu = self->run_started = FALSE;
 			}
 			if (self->run == NULL)
 				break;
-			if (!self->run_begun && !_lrg_air_run_is_recorded (self->run)
-			    && !_lrg_air_run_begin (self->run, gpu ? LRG_AIR_BACKEND_GPU : LRG_AIR_BACKEND_CPU, compute, 0, NULL))
+			fine = self->run_begun || _lrg_air_run_begin (self->run, 0, NULL);
+			while (fine && !self->run_started)
+				fine = _lrg_air_run_start (self->run, gpu ? LRG_AIR_BACKEND_GPU : LRG_AIR_BACKEND_CPU, compute, NULL, &self->run_started, NULL);
+			if (!fine)
 			{
 				give_up_run (self);
 				continue;
 			}
 			while (!_lrg_air_run_step (self->run, 256, TRUE))
 				;
-			_lrg_air_run_finish (self->run);
-			g_clear_pointer (&self->run, _lrg_air_run_free);
+			if (_lrg_air_run_finish (self->run))
+				g_clear_pointer (&self->run, _lrg_air_run_free);
+			else
+				give_up_run (self);
 		}
 		g_mutex_unlock (&self->solving);
 		(void) plan (self, TRUE);
@@ -3337,12 +3358,32 @@ lrg_air_sound_update (LrgAirSound *self)
 		/* what the solver may not drop */
 		if (self->run != NULL && self->run_on_gpu && !is_wanted (self))
 			g_clear_pointer (&self->run, _lrg_air_run_free);
-		if (self->run == NULL || !gpu)
-			;
-		else if (!self->run_begun)
+		if (self->programs_of != compute)
 		{
-			self->run_begun = self->run_on_gpu = self->had_gpu = TRUE;
-			if (!_lrg_air_run_begin (self->run, LRG_AIR_BACKEND_GPU, compute, 0, NULL))
+			g_clear_pointer (&self->programs, _lrg_air_wave_programs_free);
+			self->programs_of = compute;
+		}
+		if (self->run == NULL || !gpu || !self->run_begun)
+			;
+		else if (self->programs == NULL)
+		{
+			/* once, and in a frame of its own */
+			self->programs = _lrg_air_wave_programs_new (compute, NULL);
+			self->had_gpu = TRUE;
+			if (self->programs == NULL)
+			{
+				/* it cannot do it: the processor can */
+				g_mutex_lock (&self->lock);
+				if (self->compute == compute)
+					g_clear_object (&self->compute);
+				self->solves_for++;
+				g_mutex_unlock (&self->lock);
+			}
+		}
+		else if (!self->run_started)
+		{
+			self->run_on_gpu = TRUE;
+			if (!_lrg_air_run_start (self->run, LRG_AIR_BACKEND_GPU, compute, self->programs, &self->run_started, NULL))
 				give_up_run (self);
 		}
 		else if (self->run_on_gpu && !_lrg_air_run_is_recorded (self->run))
