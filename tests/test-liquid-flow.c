@@ -531,6 +531,72 @@ test_changes (void)
 	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), volume, 1e-4);
 }
 
+/* Forty walls, floors and holes come and go at random: what the flow made of
+ * the changes is what it makes of the place seen for the first time. */
+static void
+test_patches (void)
+{
+	g_autoptr(LrgAirGrid)    grid = new_grid (16.0f, 6.0f, 16.0f, 0.25f);
+	g_autoptr(GRand)         rand = g_rand_new_with_seed (5);
+	g_autoptr(LrgLiquidFlow) flow = NULL;
+	guint                    shapes[40];
+	gboolean                 on[40];
+	guint                    i;
+	guint                    round;
+
+	for (i = 0; i < 40; i++)
+	{
+		const gfloat x = (gfloat) g_rand_double_range (rand, 0.0, 12.0);
+		const gfloat y = (gfloat) g_rand_double_range (rand, 0.0, 4.0);
+		const gfloat z = (gfloat) g_rand_double_range (rand, 0.0, 12.0);
+
+		shapes[i] = add_box (grid, x, y, z, x + (gfloat) g_rand_double_range (rand, 0.25, 4.0),
+		                     y + (gfloat) g_rand_double_range (rand, 0.25, 2.0), z + (gfloat) g_rand_double_range (rand, 0.25, 4.0));
+		on[i] = TRUE;
+	}
+	flow = new_flow (grid, 0);
+	for (round = 1; round <= 60; round++)
+	{
+		g_autoptr(LrgAirSnapshot) snapshot = NULL;
+		g_autoptr(LrgLiquidFlow)  fresh = NULL;
+		guint                     cells[2];
+
+		i = (guint) g_rand_int_range (rand, 0, 40);
+		on[i] = !on[i];
+		lrg_air_grid_set_shape_enabled (grid, shapes[i], on[i]);
+		lrg_air_grid_update (grid);
+		snapshot = lrg_air_grid_ref_snapshot (grid);
+		lrg_liquid_flow_set_snapshot (flow, snapshot);
+		fresh = lrg_liquid_flow_new (NULL, snapshot, 0, NULL, NULL);
+		(void) lrg_liquid_flow_get_n_wet (flow, &cells[0]);
+		(void) lrg_liquid_flow_get_n_wet (fresh, &cells[1]);
+		g_assert_cmpuint (cells[0], ==, cells[1]);
+		if (round < 60)
+			continue;
+
+		/* the same flood in both */
+		for (i = 0; i < 20; i++)
+		{
+			const gfloat p[3] = { (gfloat) g_rand_double_range (rand, 0.5, 15.5), 5.9f,
+				                  (gfloat) g_rand_double_range (rand, 0.5, 15.5) };
+
+			g_assert_cmpfloat (lrg_liquid_flow_add_volume (flow, p, 0.6f, 3.0f, NULL), ==,
+			                   lrg_liquid_flow_add_volume (fresh, p, 0.6f, 3.0f, NULL));
+		}
+		run (flow, 5.0);
+		run (fresh, 5.0);
+		for (i = 0; i < 4000; i++)
+		{
+			const gfloat x = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
+			const gfloat y = (gfloat) g_rand_double_range (rand, 0.0, 5.9);
+			const gfloat z = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
+
+			g_assert_cmpfloat_with_epsilon (depth_at (flow, x, y, z, NULL), depth_at (fresh, x, y, z, NULL), 1e-4);
+		}
+		check_books (flow);
+	}
+}
+
 static gboolean
 take (const LrgLiquidFall *fall,
       gfloat               volume,
@@ -702,6 +768,7 @@ main (int   argc,
 	g_test_add_func ("/liquid/flow/film", test_film);
 	g_test_add_func ("/liquid/flow/building", test_building);
 	g_test_add_func ("/liquid/flow/changes", test_changes);
+	g_test_add_func ("/liquid/flow/patches", test_patches);
 	g_test_add_func ("/liquid/flow/both-ways", test_both_ways);
 	g_test_add_func ("/liquid/flow/mesh", test_mesh);
 	return g_test_run ();

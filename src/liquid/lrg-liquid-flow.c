@@ -64,7 +64,8 @@ typedef struct
 	gfloat  width;       /* in cells */
 	gdouble q;           /* m2/s from a to b */
 	gdouble momentum[3]; /* of a and b across, and along the edge */
-	gdouble fallen;      /* m3 in this advance */
+	guint32 fell;        /* the advance @fallen is of */
+	gdouble fallen;      /* m3 */
 } Link;
 
 typedef struct
@@ -99,11 +100,18 @@ struct _LrgLiquidFlow
 
 	GArray            *spans;
 	GArray            *links;
-	guint32           *column;         /* n0 * n2 + 1: first span of each */
-	guint32           *first_link;     /* per span + 1, into link_of */
-	guint32           *link_of;
+	guint32           *column;         /* n0 * n2: first span of each, */
+	guint32           *column_n;       /* how many, */
+	guint32           *column_room;    /* and how many there is room for */
+	GArray            *link_of;        /* guint32: the links of every span */
+	GArray            *free_links;     /* guint32: that can be used again */
+	guint              n_live;         /* spans that are floors */
+	guint              room;           /* spans there is state for */
 
 	/* per span */
+	guint32           *first_link;     /* into link_of, */
+	guint32           *n_links;
+	guint32           *link_room;      /* and how many fit there */
 	gdouble           *h;              /* metres, with what bodies displace */
 	gdouble           *mx;             /* m2/s */
 	gdouble           *mz;
@@ -115,6 +123,7 @@ struct _LrgLiquidFlow
 	GArray            *wet;            /* guint32: spans to look at */
 	GArray            *busy;           /* guint32: links with a wet end */
 	guint32            now;            /* number of the step */
+	guint32            round;          /* and of the advance */
 	LrgWorkerTeam     *team;
 	gdouble            dt;             /* of the step, for the workers */
 	gdouble            fastest[64];
@@ -152,6 +161,9 @@ G_DEFINE_FINAL_TYPE_WITH_CODE (LrgLiquidFlow, lrg_liquid_flow, G_TYPE_OBJECT,
 
 #define SPAN(self, i) (&g_array_index ((self)->spans, Span, (i)))
 #define LINK(self, i) (&g_array_index ((self)->links, Link, (i)))
+#define LINK_OF(self, e) (g_array_index ((self)->link_of, guint32, (e)))
+#define LAST_LINK(self, s) ((self)->first_link[s] + (self)->n_links[s])
+#define LAST_SPAN(self, c) ((self)->column[c] + (self)->column_n[c])
 
 LrgLiquidFall *
 lrg_liquid_fall_copy (const LrgLiquidFall *self)
@@ -294,7 +306,7 @@ scan_links (LrgLiquidFlow *self,
 	guint32 a = self->column[ca];
 	guint32 b = self->column[cb];
 
-	while (a < self->column[ca + 1] && b < self->column[cb + 1])
+	while (a < LAST_SPAN (self, ca) && b < LAST_SPAN (self, cb))
 	{
 		const Span *sa = SPAN (self, a);
 		const Span *sb = SPAN (self, b);
@@ -367,58 +379,51 @@ scan_links (LrgLiquidFlow *self,
 	}
 }
 
-/* What follows from spans and links: who is beside whom. */
+/* What follows from the links of a span: who is beside it, and its walls. */
 static void
-index_links (LrgLiquidFlow *self)
+relate (LrgLiquidFlow *self,
+        guint32        i)
 {
-	const guint n = self->spans->len;
-	guint32    *fill;
-	guint       i;
+	Span   *s = SPAN (self, i);
+	guint32 e;
+	guint   k;
 
-	g_free (self->first_link);
-	g_free (self->link_of);
-	self->first_link = g_new0 (guint32, n + 1);
-	self->link_of = g_new (guint32, MAX (self->links->len * 2, 1));
-	for (i = 0; i < self->links->len; i++)
+	for (k = 0; k < 4; k++)
 	{
-		self->first_link[LINK (self, i)->a + 1]++;
-		self->first_link[LINK (self, i)->b + 1]++;
+		s->next[k] = -1;
+		s->wall[k] = 1.0f;
 	}
-	for (i = 0; i < n; i++)
+	for (e = self->first_link[i]; e < LAST_LINK (self, i); e++)
 	{
-		Span *s = SPAN (self, i);
-		guint k;
+		const Link   *l = LINK (self, LINK_OF (self, e));
+		const guint32 other = l->a == i ? l->b : l->a;
 
-		self->first_link[i + 1] += self->first_link[i];
-		for (k = 0; k < 4; k++)
-		{
-			s->next[k] = -1;
-			s->wall[k] = 1.0f;
-		}
+		k = l->dir * 2u + (l->a == i ? 1u : 0u);
+		s->wall[k] = MAX (0.0f, s->wall[k] - l->width);
+		/* the one whose floor is nearest */
+		if (!l->narrow && (s->next[k] < 0 || fabsf (SPAN (self, s->next[k])->floor - s->floor) >
+		                                         fabsf (SPAN (self, other)->floor - s->floor)))
+			s->next[k] = (gint32) other;
 	}
-	fill = g_memdup2 (self->first_link, sizeof (guint32) * (n + 1));
-	for (i = 0; i < self->links->len; i++)
-	{
-		Link *l = LINK (self, i);
-		Span *a = SPAN (self, l->a);
-		Span *b = SPAN (self, l->b);
-		guint k = l->dir * 2u;
+}
 
-		self->link_of[fill[l->a]++] = i;
-		self->link_of[fill[l->b]++] = i;
-		a->wall[k + 1] = MAX (0.0f, a->wall[k + 1] - l->width);
-		b->wall[k] = MAX (0.0f, b->wall[k] - l->width);
-		if (!l->narrow)
-		{
-			/* the one whose floor is nearest */
-			if (a->next[k + 1] < 0 ||
-			    fabsf (SPAN (self, a->next[k + 1])->floor - a->floor) > fabsf (b->floor - a->floor))
-				a->next[k + 1] = (gint32) l->b;
-			if (b->next[k] < 0 || fabsf (SPAN (self, b->next[k])->floor - b->floor) > fabsf (a->floor - b->floor))
-				b->next[k] = (gint32) l->a;
-		}
+static void
+add_link (LrgLiquidFlow *self,
+          guint32        i,
+          guint32        number)
+{
+	if (self->n_links[i] == self->link_room[i])
+	{
+		/* a longer list at the end; the old one is left */
+		const guint32 from = self->first_link[i];
+		const guint32 to = self->link_of->len;
+
+		self->link_room[i] = self->link_room[i] * 2 + 4;
+		g_array_set_size (self->link_of, to + self->link_room[i]);
+		memcpy (&LINK_OF (self, to), &LINK_OF (self, from), sizeof (guint32) * self->n_links[i]);
+		self->first_link[i] = to;
 	}
-	g_free (fill);
+	LINK_OF (self, self->first_link[i] + self->n_links[i]++) = number;
 }
 
 static gint
@@ -434,7 +439,7 @@ span_at (LrgLiquidFlow *self,
 	if (x < 0 || z < 0 || x >= self->n[0] || z >= self->n[2])
 		return -1;
 	c = (guint32) (x + self->n[0] * z);
-	for (i = self->column[c]; i < self->column[c + 1]; i++)
+	for (i = self->column[c]; i < LAST_SPAN (self, c); i++)
 	{
 		if (found < 0 || SPAN (self, i)->floor <= y + 0.3 * self->dx)
 			found = (gint) i;
@@ -450,29 +455,39 @@ span_near (LrgLiquidFlow *self,
 	                (gint) floor ((p[2] - self->origin[2]) / self->dx), p[1]);
 }
 
+static gpointer
+more_of (gpointer data,
+         gsize    size,
+         guint    old,
+         guint    now)
+{
+	guint8 *more = g_realloc_n (data, now, size);
+
+	memset (more + size * old, 0, size * (now - old));
+	return more;
+}
+
 /* Room for the state of every span. */
 static void
 resize_state (LrgLiquidFlow *self)
 {
-	const guint n = self->spans->len + 1;
+	const guint old = self->room;
+	const guint n = self->spans->len + self->spans->len / 8 + 64;
 
-	g_free (self->h);
-	g_free (self->mx);
-	g_free (self->mz);
-	g_free (self->old_h);
-	g_free (self->next_h);
-	g_free (self->slope);
-	g_free (self->sum);
-	g_free (self->active);
-	self->h = g_new0 (gdouble, n);
-	self->mx = g_new0 (gdouble, n);
-	self->mz = g_new0 (gdouble, n);
-	self->old_h = g_new0 (gdouble, n);
-	self->next_h = g_new0 (gdouble, n);
-	self->slope = g_new0 (gdouble, n * 6);
-	self->sum = g_new0 (gdouble, n * 4);
-	self->active = g_new0 (guint8, n);
-	g_array_set_size (self->wet, 0);
+	if (self->spans->len <= old)
+		return;
+	self->room = n;
+	self->first_link = more_of (self->first_link, sizeof (guint32), old, n);
+	self->n_links = more_of (self->n_links, sizeof (guint32), old, n);
+	self->link_room = more_of (self->link_room, sizeof (guint32), old, n);
+	self->h = more_of (self->h, sizeof (gdouble), old, n);
+	self->mx = more_of (self->mx, sizeof (gdouble), old, n);
+	self->mz = more_of (self->mz, sizeof (gdouble), old, n);
+	self->old_h = more_of (self->old_h, sizeof (gdouble), old, n);
+	self->next_h = more_of (self->next_h, sizeof (gdouble), old, n);
+	self->slope = more_of (self->slope, sizeof (gdouble) * 6, old, n);
+	self->sum = more_of (self->sum, sizeof (gdouble) * 4, old, n);
+	self->active = more_of (self->active, sizeof (guint8), old, n);
 }
 
 /* Puts a volume as near to a span as there is room, for liquid a solid pushed
@@ -524,139 +539,232 @@ place_near (LrgLiquidFlow *self,
 	return 0.0;
 }
 
-/* Reads the floors, all of them or only the columns in @lo to @hi, and moves
- * the liquid over. */
-static void
-build (LrgLiquidFlow *self,
-       const gint    *lo,
-       const gint    *hi)
+/* A floor as it was before a change, with what was on it. */
+typedef struct
 {
-	const gdouble cell = self->dx * self->dx;
-	GArray       *old_spans = self->spans;
-	GArray       *old_links = self->links;
-	guint32      *old_column = self->column;
-	gdouble      *old_h = self->h;
-	gdouble      *old_mx = self->mx;
-	gdouble      *old_mz = self->mz;
-	guint32      *old_first = self->first_link;
-	guint32      *old_link_of = self->link_of;
-	guint32      *moved = NULL;
-	const guint   columns = (guint) (self->n[0] * self->n[2]);
-	guint         c;
-	guint         i;
+	Span    span;
+	gdouble h;
+	gdouble mx;
+	gdouble mz;
+} Past;
 
-#define IN_BOX(x, z, grow) (lo == NULL || ((x) >= lo[0] - (grow) && (x) <= hi[0] + (grow) && (z) >= lo[1] - (grow) && (z) <= hi[1] + (grow)))
-	self->spans = g_array_new (FALSE, FALSE, sizeof (Span));
-	self->links = g_array_new (FALSE, FALSE, sizeof (Link));
-	self->column = g_new0 (guint32, columns + 1);
-	self->first_link = self->link_of = NULL;
-	self->h = self->mx = self->mz = NULL;
-	if (old_spans != NULL)
-	{
-		moved = g_new (guint32, old_spans->len + 1);
-		memset (moved, 0xff, sizeof (guint32) * (old_spans->len + 1));
-	}
-	for (c = 0; c < columns; c++)
-	{
-		const gint x = (gint) c % self->n[0];
-		const gint z = (gint) c / self->n[0];
+/* The new links from @first on: into places that are free, and into the lists
+ * of their ends.  Those ends are added to @touched. */
+static void
+sort_in_links (LrgLiquidFlow *self,
+               guint          first,
+               GArray        *touched)
+{
+	guint kept = first;
+	guint i;
 
-		self->column[c] = self->spans->len;
-		if (IN_BOX (x, z, 0))
-			scan_column (self, x, z, self->spans);
-		else
+	for (i = first; i < self->links->len; i++)
+	{
+		const Link l = *LINK (self, i);
+		guint32    number = kept;
+
+		if (self->free_links->len > 0)
 		{
-			for (i = old_column[c]; i < old_column[c + 1]; i++)
-			{
-				moved[i] = self->spans->len;
-				g_array_append_val (self->spans, g_array_index (old_spans, Span, i));
-			}
+			number = g_array_index (self->free_links, guint32, self->free_links->len - 1);
+			g_array_set_size (self->free_links, self->free_links->len - 1);
+		}
+		else
+			kept++;
+		*LINK (self, number) = l;
+		add_link (self, l.a, number);
+		add_link (self, l.b, number);
+		if (touched != NULL)
+		{
+			g_array_append_val (touched, l.a);
+			g_array_append_val (touched, l.b);
 		}
 	}
-	self->column[columns] = self->spans->len;
+	g_array_set_size (self->links, kept);
+}
+
+/* Reads all floors. */
+static void
+build (LrgLiquidFlow *self)
+{
+	const guint columns = (guint) (self->n[0] * self->n[2]);
+	guint       c;
+	guint       i;
+
+	self->column = g_new0 (guint32, columns);
+	self->column_n = g_new0 (guint32, columns);
+	self->column_room = g_new0 (guint32, columns);
 	for (c = 0; c < columns; c++)
 	{
-		const gint x = (gint) c % self->n[0];
-		const gint z = (gint) c / self->n[0];
+		self->column[c] = self->spans->len;
+		scan_column (self, (gint) c % self->n[0], (gint) c / self->n[0], self->spans);
+		self->column_n[c] = self->column_room[c] = self->spans->len - self->column[c];
+	}
+	self->n_live = self->spans->len;
+	resize_state (self);
+	for (c = 0; c < columns; c++)
+	{
+		if ((gint) c % self->n[0] + 1 < self->n[0])
+			scan_links (self, c, c + 1, 0);
+		if ((gint) c / self->n[0] + 1 < self->n[2])
+			scan_links (self, c, c + (guint) self->n[0], 1);
+	}
+	sort_in_links (self, 0, NULL);
+	for (i = 0; i < self->spans->len; i++)
+		relate (self, i);
+	disturb (self);
+}
 
-		if (IN_BOX (x, z, 1))
+/* Reads the floors in the columns @lo to @hi again and moves the liquid over.
+ * What this costs does not depend on how large the rest is. */
+static void
+rebuild (LrgLiquidFlow *self,
+         const gint    *lo,
+         const gint    *hi)
+{
+	const gdouble     cell = self->dx * self->dx;
+	const guint       links = self->links->len;
+	g_autoptr(GArray) past = g_array_new (FALSE, FALSE, sizeof (Past));
+	g_autoptr(GArray) fresh = g_array_new (FALSE, FALSE, sizeof (Span));
+	g_autoptr(GArray) touched = g_array_new (FALSE, FALSE, sizeof (guint32));
+	guint             n;
+	gint              x;
+	gint              z;
+	guint32           i;
+	guint32           e;
+	guint             k;
+
+	/* what was there goes */
+	for (z = lo[1]; z <= hi[1]; z++)
+		for (x = lo[0]; x <= hi[0]; x++)
 		{
-			if (x + 1 < self->n[0])
+			const guint c = (guint) (x + self->n[0] * z);
+
+			for (i = self->column[c]; i < LAST_SPAN (self, c); i++)
+			{
+				Past was;
+
+				was.span = *SPAN (self, i);
+				was.h = self->h[i];
+				was.mx = self->mx[i];
+				was.mz = self->mz[i];
+				g_array_append_val (past, was);
+				for (e = self->first_link[i]; e < LAST_LINK (self, i); e++)
+				{
+					const guint32 number = LINK_OF (self, e);
+					Link         *l = LINK (self, number);
+					guint32       other;
+
+					if (l->a == l->b)
+						continue;
+					other = l->a == i ? l->b : l->a;
+					g_array_append_val (touched, other);
+					g_array_append_val (self->free_links, number);
+					l->a = l->b = G_MAXUINT32;
+				}
+			}
+		}
+	for (k = 0; k < touched->len; k++)
+	{
+		guint32 to;
+
+		i = g_array_index (touched, guint32, k);
+		to = self->first_link[i];
+		for (e = self->first_link[i]; e < LAST_LINK (self, i); e++)
+		{
+			const guint32 number = LINK_OF (self, e);
+
+			if (LINK (self, number)->a != G_MAXUINT32)
+				LINK_OF (self, to++) = number;
+		}
+		self->n_links[i] = to - self->first_link[i];
+	}
+	/* what is there now, in the same place when it fits */
+	for (z = lo[1]; z <= hi[1]; z++)
+		for (x = lo[0]; x <= hi[0]; x++)
+		{
+			const guint c = (guint) (x + self->n[0] * z);
+			guint32     first;
+
+			g_array_set_size (fresh, 0);
+			scan_column (self, x, z, fresh);
+			self->n_live += fresh->len;
+			self->n_live -= self->column_n[c];
+			for (i = self->column[c]; i < LAST_SPAN (self, c); i++)
+			{
+				memset (SPAN (self, i), 0, sizeof (Span));
+				self->n_links[i] = 0;
+				self->h[i] = self->mx[i] = self->mz[i] = self->old_h[i] = 0.0;
+				self->active[i] = 0;
+			}
+			if (fresh->len > self->column_room[c])
+			{
+				self->column[c] = self->spans->len;
+				self->column_room[c] = fresh->len + 1;
+				g_array_set_size (self->spans, self->spans->len + fresh->len + 1);
+				memset (SPAN (self, self->column[c]), 0, sizeof (Span) * (fresh->len + 1));
+				resize_state (self);
+			}
+			self->column_n[c] = fresh->len;
+			first = self->column[c];
+			for (i = 0; i < fresh->len; i++)
+			{
+				const guint32 number = first + i;
+
+				*SPAN (self, number) = g_array_index (fresh, Span, i);
+				g_array_append_val (touched, number);
+			}
+		}
+	for (k = 0, n = 0; k < self->wet->len; k++)
+	{
+		i = g_array_index (self->wet, guint32, k);
+		if (self->active[i])
+			g_array_index (self->wet, guint32, n++) = i;
+	}
+	g_array_set_size (self->wet, n);
+	for (z = MAX (lo[1] - 1, 0); z <= hi[1]; z++)
+		for (x = MAX (lo[0] - 1, 0); x <= hi[0]; x++)
+		{
+			const guint c = (guint) (x + self->n[0] * z);
+
+			if (z >= lo[1] && x + 1 < self->n[0])
 				scan_links (self, c, c + 1, 0);
-			if (z + 1 < self->n[2])
+			if (x >= lo[0] && z + 1 < self->n[2])
 				scan_links (self, c, c + (guint) self->n[0], 1);
 		}
-		else
-		{
-			for (i = old_column[c]; i < old_column[c + 1]; i++)
-			{
-				guint k;
-
-				for (k = old_first[i]; k < old_first[i + 1]; k++)
-				{
-					Link l = g_array_index (old_links, Link, old_link_of[k]);
-
-					if (l.a != i)
-						continue;
-					l.a = moved[l.a];
-					l.b = moved[l.b];
-					g_array_append_val (self->links, l);
-				}
-			}
-		}
-	}
-#undef IN_BOX
-	index_links (self);
-	resize_state (self);
+	sort_in_links (self, links, touched);
+	for (k = 0; k < touched->len; k++)
+		relate (self, g_array_index (touched, guint32, k));
 
 	/* the liquid */
-	if (old_spans != NULL)
+	for (k = 0; k < past->len; k++)
 	{
-		for (i = 0; i < old_spans->len; i++)
+		const Past   *was = &g_array_index (past, Past, k);
+		const Span   *s = &was->span;
+		const guint   col = (guint) (s->x + self->n[0] * s->z);
+		const gdouble v = was->h * s->area;
+		const gdouble eta = s->floor + MIN (was->h, (gdouble) s->room);
+		gint          to = -1;
+
+		if (was->h == 0.0)
+			continue;
+		/* where its surface is now: in the same air, or below it where the
+		 * floor has gone */
+		for (i = self->column[col]; i < LAST_SPAN (self, col); i++)
 		{
-			const Span *s = &g_array_index (old_spans, Span, i);
-			gdouble     v = old_h[i] * s->area;
-			gint        to = -1;
+			const Span *t = SPAN (self, i);
 
-			if (old_h[i] == 0.0)
-				continue;
-			if (moved[i] != G_MAXUINT32)
-				to = (gint) moved[i];
-			else
-			{
-				/* where its surface is now: in the same air, or below it
-				 * where the floor has gone */
-				const guint col = (guint) (s->x + self->n[0] * s->z);
-				gdouble     eta = s->floor + MIN (old_h[i], (gdouble) s->room);
-				guint32     k;
-
-				for (k = self->column[col]; k < self->column[col + 1]; k++)
-				{
-					const Span *t = SPAN (self, k);
-
-					if (t->floor < eta + 0.01 && t->floor + t->room > s->floor)
-						to = (gint) k;
-				}
-				if (to < 0)
-				{
-					self->left += v * cell - place_near (self, s->x, s->z, s->floor, eta, v * cell);
-					continue;
-				}
-			}
-			self->h[to] += v / SPAN (self, to)->area;
-			self->mx[to] += old_mx[i] * s->area / SPAN (self, to)->area;
-			self->mz[to] += old_mz[i] * s->area / SPAN (self, to)->area;
-			activate (self, (guint32) to);
+			if (t->floor < eta + 0.01 && t->floor + t->room > s->floor)
+				to = (gint) i;
 		}
-		g_array_unref (old_spans);
-		g_array_unref (old_links);
-		g_free (old_column);
-		g_free (old_h);
-		g_free (old_mx);
-		g_free (old_mz);
-		g_free (old_first);
-		g_free (old_link_of);
-		g_free (moved);
+		if (to < 0)
+		{
+			self->left += v * cell - place_near (self, s->x, s->z, s->floor, eta, v * cell);
+			continue;
+		}
+		self->h[to] += v / SPAN (self, to)->area;
+		self->mx[to] += was->mx * s->area / SPAN (self, to)->area;
+		self->mz[to] += was->mz * s->area / SPAN (self, to)->area;
+		activate (self, (guint32) to);
 	}
 	disturb (self);
 }
@@ -1114,9 +1222,9 @@ share_pass (guint    first,
 		gdouble       have = self->h[s] * SPAN (self, s)->area;
 		guint32       e;
 
-		for (e = self->first_link[s]; e < self->first_link[s + 1]; e++)
+		for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
 		{
-			const Link *l = LINK (self, self->link_of[e]);
+			const Link *l = LINK (self, LINK_OF (self, e));
 
 			if (l->when == self->now)
 				out += MAX (l->a == s ? l->q : -l->q, 0.0);
@@ -1145,7 +1253,14 @@ fall_pass (guint    first,
 		l->q *= share;
 		l->momentum[2] *= share;
 		if (l->sill - head_of (SPAN (self, to), self->h[to]) > 0.1)
+		{
+			if (l->fell != self->round)
+			{
+				l->fell = self->round;
+				l->fallen = 0.0;
+			}
 			l->fallen += l->q * self->dt * self->dx;
+		}
 	}
 }
 
@@ -1220,9 +1335,9 @@ state_pass (guint    first,
 		guint32       e;
 		guint         side;
 
-		for (e = self->first_link[s]; e < self->first_link[s + 1]; e++)
+		for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
 		{
-			const Link   *l = LINK (self, self->link_of[e]);
+			const Link   *l = LINK (self, LINK_OF (self, e));
 			const gboolean mine = l->a == s;
 			const gdouble  sign = mine ? -1.0 : 1.0;
 
@@ -1321,9 +1436,9 @@ step (LrgLiquidFlow *self,
 		guint32       e;
 
 		memset (&self->sum[s * 4], 0, 4 * sizeof (gdouble));
-		for (e = self->first_link[s]; e < self->first_link[s + 1]; e++)
+		for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
 		{
-			const guint32 number = self->link_of[e];
+			const guint32 number = LINK_OF (self, e);
 			const Link   *l = LINK (self, number);
 
 			if (l->a == s || !self->active[l->a])
@@ -1701,8 +1816,13 @@ lrg_liquid_flow_finalize (GObject *object)
 	g_array_unref (self->sources);
 	g_array_unref (self->falls);
 	g_free (self->column);
+	g_free (self->column_n);
+	g_free (self->column_room);
 	g_free (self->first_link);
-	g_free (self->link_of);
+	g_free (self->n_links);
+	g_free (self->link_room);
+	g_array_unref (self->link_of);
+	g_array_unref (self->free_links);
 	g_free (self->h);
 	g_free (self->mx);
 	g_free (self->mz);
@@ -1728,6 +1848,10 @@ lrg_liquid_flow_init (LrgLiquidFlow *self)
 	self->sources = g_array_new (FALSE, FALSE, sizeof (Source));
 	self->falls = g_array_new (FALSE, FALSE, sizeof (LrgLiquidFall));
 	self->takers = g_array_new (FALSE, FALSE, sizeof (Taker));
+	self->spans = g_array_new (FALSE, FALSE, sizeof (Span));
+	self->links = g_array_new (FALSE, FALSE, sizeof (Link));
+	self->link_of = g_array_new (FALSE, FALSE, sizeof (guint32));
+	self->free_links = g_array_new (FALSE, FALSE, sizeof (guint32));
 	self->gravity = 9.81;
 	self->manning = 0.012;
 }
@@ -1765,7 +1889,7 @@ lrg_liquid_flow_new (const LrgLiquid *liquid,
 		self->n[k] = hi - lo;
 		self->origin[k] = origin[k] + lo * self->dx;
 	}
-	build (self, NULL, NULL);
+	build (self);
 	return self;
 }
 
@@ -1797,7 +1921,7 @@ lrg_liquid_flow_set_snapshot (LrgLiquidFlow  *self,
 		if (from[k] > to[k])
 			return;
 	}
-	build (self, from, to);
+	rebuild (self, from, to);
 }
 
 LrgAirSnapshot *
@@ -1976,9 +2100,9 @@ lrg_liquid_flow_fill (LrgLiquidFlow *self,
 			self->h[i] = want;
 			activate (self, i);
 		}
-		for (e = self->first_link[i]; e < self->first_link[i + 1]; e++)
+		for (e = self->first_link[i]; e < LAST_LINK (self, i); e++)
 		{
-			const Link *l = LINK (self, self->link_of[e]);
+			const Link *l = LINK (self, LINK_OF (self, e));
 			guint32     other = l->a == i ? l->b : l->a;
 
 			if (l->sill < surface && !seen[other])
@@ -2101,8 +2225,7 @@ lrg_liquid_flow_advance (LrgLiquidFlow *self,
 		g_array_set_size (self->falls, 0);
 		return 0;
 	}
-	for (i = 0; i < self->links->len; i++)
-		LINK (self, i)->fallen = 0.0;
+	self->round++;
 	for (i = 0; i < self->wet->len; i++)
 	{
 		guint32 s = g_array_index (self->wet, guint32, i);
@@ -2158,16 +2281,16 @@ lrg_liquid_flow_advance (LrgLiquidFlow *self,
 		const guint32 s = g_array_index (self->wet, guint32, i);
 		guint32       e;
 
-		for (e = self->first_link[s]; e < self->first_link[s + 1]; e++)
+		for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
 		{
-			const Link   *l = LINK (self, self->link_of[e]);
+			const Link   *l = LINK (self, LINK_OF (self, e));
 			const Span   *from;
 			guint32       to;
 			LrgLiquidFall fall;
 			gdouble       q;
 			gdouble       crest;
 
-			if (fabs (l->fallen) < 1e-7 * dt || (l->fallen > 0.0 ? l->a : l->b) != s)
+			if (l->fell != self->round || fabs (l->fallen) < 1e-7 * dt || (l->fallen > 0.0 ? l->a : l->b) != s)
 				continue;
 			from = SPAN (self, s);
 			to = l->fallen > 0.0 ? l->b : l->a;
@@ -2238,7 +2361,7 @@ lrg_liquid_flow_get_n_wet (LrgLiquidFlow *self,
 	for (i = 0; i < self->wet->len; i++)
 		n += self->h[g_array_index (self->wet, guint32, i)] > 1e-4 ? 1u : 0u;
 	if (out_cells != NULL)
-		*out_cells = self->spans->len;
+		*out_cells = self->n_live;
 	return n;
 }
 
