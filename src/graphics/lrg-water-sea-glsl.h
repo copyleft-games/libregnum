@@ -604,8 +604,8 @@ static const gchar lens_fs[] =
 	"    vec3 a = drops(p, 0.045, lens.y * 0.6, 0.3 * lens.x);\n"
 	"    vec3 b = drops(p + 0.37, 0.11, lens.y * 2.0, 0.35 * lens.x * lens.x);\n"
 	/* a film that drains, right after coming up */
-	"    float film = max(lens.x - 0.75, 0.0) * 4.0;\n"
-	"    vec2 wave = film * 0.02 * vec2(sin(p.y * 23.0 + lens.y * 9.0 + 4.0 * sin(p.x * 11.0)), 0.6 * sin(p.x * 17.0 + p.y * 9.0 - lens.y * 11.0));\n"
+	"    float film = max(lens.x - 0.85, 0.0) * 6.7;\n"
+	"    vec2 wave = film * 0.006 * vec2(sin(p.y * 23.0 + lens.y * 9.0 + 4.0 * sin(p.x * 11.0)), 0.6 * sin(p.x * 17.0 + p.y * 9.0 - lens.y * 11.0));\n"
 	"    vec2 bend = -(a.xy * a.z * 0.05 + b.xy * b.z * 0.11) + wave;\n"
 	"    if (a.z + b.z + film <= 0.0) discard;\n"
 	"    vec3 c = textureLod(sceneTex, clamp(uv + bend, vec2(0.002), vec2(0.998)), 0.0).rgb;\n"

@@ -45,11 +45,11 @@ The noise of the sea under water is Coates' formula (1990) for Knudsen's curves.
 
 | What is seen | Million cycles | ms at 2000 MHz | ms as measured, on a busy machine |
 |-+-+-+-|
-| The raft in small waves | 6.7 | 3.3 | 3.4 |
-| The raft in waves of 1.2 m | 6.3 | 3.1 | 5.5 |
-| Under water, below the raft | 8.2 | 4.1 | 8.2 (the card at 1000 MHz) |
+| The raft in small waves | 6.2 | 3.1 | 3.2 |
+| The raft in waves of 1.2 m, with foam | 6.9 | 3.5 | 3.5 |
+| Under water, below the raft | 8.6 | 4.3 | 4.4 |
 
-It stays below 5 ms while the card runs at 1650 MHz or more; its highest clock is 2500 MHz. =quality= below 0.4 leaves out reflections of what is in the frame.
+It stays below 5 ms while the card runs at 1750 MHz or more; its highest clock is 2500 MHz. =quality= below 0.4 leaves out reflections of what is in the frame.
 
 ** Limits
 :PROPERTIES:
@@ -58,4 +58,6 @@ It stays below 5 ms while the card runs at 1650 MHz or more; its highest clock i
 - The caustics are of ripples that look like those of the surface, not of the same ones.
 - What stands above the water is seen from below as far as the frame has it.
 - Reflections come from the environment and the frame, not from the path tracer: =LrgPathTracer= does not know this water.
+- Reflections of what is in the frame have ragged edges where a wave turns from one thing to another.
+- White water that flies is drawn as soft pictures, not as sheets that tear.
 - No rainbow, no fog of spray in a storm.
