@@ -140,7 +140,7 @@ static void
 test_cup (gconstpointer gpu)
 {
 	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 0.24f, 0.32f, 0.24f, 0.005f, 60000, gpu);
-	g_autoptr(LrgPhysicsShape)    cup = lrg_liquid_cup_shape_new (0.04f, 0.12f, 0.008f);
+	g_autoptr(LrgPhysicsShape)    cup = lrg_physics_shape_new_cup (0.04f, 0.12f, 0.008f);
 	g_autoptr(LrgPhysicsShape)    plane = lrg_physics_shape_new_plane ((const gfloat[3]) { 0, 1, 0 }, 0.0f);
 	const gfloat                  mouth[3] = { 0.12f, 0.24f, 0.12f };
 	const gfloat                  down[3] = { 0.0f, -0.8f, 0.0f };

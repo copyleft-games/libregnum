@@ -212,7 +212,7 @@ void lrg_liquid_particles_remove_collider (LrgLiquidParticles *self,
                                            guint               collider);
 
 /**
- * lrg_liquid_cup_shape_new:
+ * lrg_physics_shape_new_cup:
  * @radius: inside, in metres
  * @height: inside, in metres
  * @wall: thickness of wall and bottom
@@ -224,7 +224,7 @@ void lrg_liquid_particles_remove_collider (LrgLiquidParticles *self,
  * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
-LrgPhysicsShape * lrg_liquid_cup_shape_new (gfloat radius,
+LrgPhysicsShape * lrg_physics_shape_new_cup (gfloat radius,
                                             gfloat height,
                                             gfloat wall);
 

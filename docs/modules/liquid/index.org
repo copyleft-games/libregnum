@@ -1,0 +1,73 @@
+* Liquid Module
+:PROPERTIES:
+:CUSTOM_ID: liquid-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Liquid
+#+end_quote
+
+Liquids that behave: things float, sink and roll upright, floors flood through whatever is open, a glass fills and falls over, and all of it sounds. It is phase 7 of [[file:../../epics/air.org][the Air epic]] and works on the [[file:../air/grid.org][grid]] that sound and gas use. Since 0.34. Nothing runs unless a level or a game asks for it.
+
+- [[file:bodies.org][Bodies in liquid]]: =LrgBuoyancy=, =LrgLiquidField=, =LrgLiquidBasin=
+- [[file:flow.org][Floods]]: =LrgLiquidFlow=, on every storey, through doors, holes, windows, down stairs
+- [[file:particles.org][Splashes, jets, glasses]]: =LrgLiquidParticles= and =LrgLiquidRenderer=
+- [[file:sound.org][Sound, bubbles, heat, hearing under water]]: =LrgLiquidSound=, =LrgLiquidBubbles=
+- [[file:liquids.org][Which liquids there are]]: =LrgLiquid= and the laws that follow from it
+
+*Headers* - =liquid/*.h= (through =<libregnum.h>=)
+
+[[file:images/flat.png]]
+
+A wall between a tank and a flat has broken; the furniture floats (=examples/liquids --flat=, =data/liquid/flat.rlevel=).
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: liquid-level
+:END:
+#+begin_src yaml
+- name: Flood
+  transform: {location: [3.5, 1.4, 3.5]}
+  components:
+    - {type: liquid3d, props: {size-x: 18, size-y: 4, size-z: 10, cell: 0.25}}
+- name: Tank                                  # full when the level begins
+  transform: {location: [-2, 0.05, 3.5]}
+  components:
+    - {type: liquid-source3d, props: {fill: 1.75}}
+- name: Tap
+  transform: {location: [6, 1.2, 2]}
+  components:
+    - {type: liquid-source3d, props: {rate: 0.0002, radius: 0.1}}
+- name: Splash zone                           # falls and jets in three dimensions
+  transform: {location: [6, 1, 2]}
+  components:
+    - {type: liquid-particles3d, props: {size-x: 1, size-y: 2, size-z: 1, cell: 0.02}}
+#+end_src
+
+=liquid3d= (=LrgLiquidComponent=, =lrg_liquid_component_new()=):
+
+| Property | Default | |
+|----------+---------+-|
+| =liquid= | water | a preset of [[file:liquids.org][LrgLiquid]] |
+| =size-x=, =size-y=, =size-z= | 0 | the box around the entity in which liquid flows; 0: none flows, things only float in drawn water |
+| =cell= | 0.25 | metres |
+| =follow= | yes | doors, destruction and what else moves change the way |
+| =floating= | yes | bodies of the world float in it and in every =water3d= |
+| =water-depth= | 50 | how deep =water3d= is for them |
+| =roughness= | 0.012 | Manning's n of the floors |
+| =rain= | 0 | mm an hour, on what has no roof |
+| =capture= | yes | copy the frame, to see through the surface |
+
+It makes a grid of its own that leaves out what moves by itself (=lrg_air_grid_set_skip_movers()=): a crate floats in the water, it is not a wall to it. =lrg_liquid_component_set_grid()= shares one instead. =lrg_liquid_component_get_flow()=, =lrg_liquid_component_get_buoyancy()= and =lrg_liquid_component_get_surface()= give what it is made of.
+
+=liquid-source3d= (=LrgLiquidSourceComponent=, =lrg_liquid_source_component_new()=): =rate= (m^{3}/s, below 0 a drain, may change at any time), =radius=, =velocity-x=, =velocity-y=, =velocity-z=; =volume= and =fill= are there when the level begins; =jet= makes it a jet of the =liquid-particles3d= it is in.
+
+=liquid-particles3d= is described with the [[file:particles.org::#liquid-particles-level][particles]].
+
+** Wind, gas and sound
+:PROPERTIES:
+:CUSTOM_ID: liquid-meets
+:END:
+- Wind comes in as =LrgLiquidWindFunc=, the velocity of the air at a point: =lrg_liquid_flow_set_wind()=.
+- =lrg_liquid_field_sample()= gives surface, floor, velocity, density and viscosity at a point. Call it on the thread that moves the liquid.
+- =lrg_liquid_bubbles_advance()= says how much gas and steam came out, for whatever moves the air.
+- =lrg_liquid_sound_render()= gives pascal at 1 m without waiting or allocating, for whatever carries sound.

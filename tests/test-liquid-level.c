@@ -192,7 +192,9 @@ test_floating (void)
 	g_test_message ("ball of half the weight at %.4f", p[1]);
 	g_assert_cmpfloat_with_epsilon (p[1], lrg_water_body_get_level (lrg_water_component_get_body (water)), 0.01);
 
-	/* it is told where the floors are */
+	/* it is told where the floors are; the ball is none */
+	lrg_air_grid_set_skip_movers (grid, TRUE);
+	lrg_air_grid_sync_world (grid, world);
 	lrg_air_grid_update (grid);
 	lrg_liquid_component_set_grid (liquid, grid, 1);
 	g_object_set (liquid, "size-x", 4.0f, "size-y", 4.0f, "size-z", 4.0f, "floating", FALSE, NULL);

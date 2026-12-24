@@ -2274,7 +2274,7 @@ lrg_liquid_particles_remove_collider (LrgLiquidParticles *self,
 }
 
 LrgPhysicsShape *
-lrg_liquid_cup_shape_new (gfloat radius,
+lrg_physics_shape_new_cup (gfloat radius,
                           gfloat height,
                           gfloat wall)
 {

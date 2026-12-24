@@ -469,7 +469,9 @@ lrg_liquid_sound_render (LrgLiquidSound *self,
 	}
 	if (tone > 0.0 && !below)
 	{
-		/* the air above rings: a resonator with a Q of 12 beside the sound */
+		/* The air above rings.  A pipe with one open end gives 4 / pi of its Q
+		 * more flow at the note than it takes; what an opening as wide as a
+		 * glass sends out leaves it a Q of about 12. */
 		if (self->tone <= 0.0)
 			self->tone = tone;
 		for (i = 0; i < n; i++)
@@ -479,11 +481,11 @@ lrg_liquid_sound_render (LrgLiquidSound *self,
 
 			self->tone += 0.0005 * (tone - self->tone);
 			r = exp (-G_PI * self->tone / 12.0 / self->rate);
-			y = (1.0 - r) * 2.0 * out[i] + 2.0 * r * cos (2.0 * G_PI * self->tone / self->rate) * self->y1 -
+			y = (1.0 - r * r) * sin (2.0 * G_PI * self->tone / self->rate) * out[i] + 2.0 * r * cos (2.0 * G_PI * self->tone / self->rate) * self->y1 -
 			    r * r * self->y2;
 			self->y2 = self->y1;
 			self->y1 = y;
-			out[i] += (gfloat) (3.0 * y);
+			out[i] += (gfloat) (12.0 * 4.0 / G_PI * y);
 		}
 	}
 	g_atomic_int_set (&self->sounding, (gint) self->n_voices);

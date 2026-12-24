@@ -1,0 +1,141 @@
+* LrgLiquidFlow: floods
+:PROPERTIES:
+:CUSTOM_ID: liquid-flow
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Liquid]]* > Flow
+#+end_quote
+
+Liquid that runs over the floors of an =LrgAirSnapshot=, on every storey: through doors, over sills, down stairs and holes, out of windows, until it finds its level. A dam that breaks makes a wave. No drop is made or lost.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: liquid-flow-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 8.0f, 4.0f, 4.0f };
+	const gfloat              half[3] = { 0.125f, 2.0f, 2.0f };
+	const gfloat              left[3] = { 1.0f, 0.5f, 2.0f };
+	const gfloat              right[3] = { 7.0f, 0.5f, 2.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirSnapshot) shut = NULL;
+	g_autoptr(LrgAirSnapshot) open = NULL;
+	g_autoptr(LrgLiquidFlow)  flow = NULL;
+	LrgLiquidSample           s;
+	gfloat                    m[16];
+	guint                     wall;
+	guint                     i;
+
+	lrg_math3d_identity (m);
+	m[12] = 4.125f;
+	m[13] = 2.0f;
+	m[14] = 2.0f;
+	wall = lrg_air_grid_add_box (grid, half, m, 1);
+	lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_NONE);
+	lrg_air_grid_update (grid);
+	shut = lrg_air_grid_ref_snapshot (grid);
+
+	/* cells of 0.25 m; a metre of water behind a wall */
+	flow = lrg_liquid_flow_new (NULL, shut, 1, NULL, NULL);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_fill (flow, left, 1.0f), 16.0f, 0.01f);
+
+	/* the wall goes */
+	lrg_air_grid_set_shape_enabled (grid, wall, FALSE);
+	lrg_air_grid_update (grid);
+	open = lrg_air_grid_ref_snapshot (grid);
+	lrg_liquid_flow_set_snapshot (flow, open);
+	for (i = 0; i < 60 * 120; i++)
+		lrg_liquid_flow_advance (flow, 1.0f / 60.0f);
+
+	g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), right, &s));
+	g_assert_cmpfloat_with_epsilon (s.surface, 0.5f, 0.02f);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), 16.0, 0.01);
+	return 0;
+}
+#+end_src
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: liquid-flow-method
+:END:
+- Each column of cells is parted into floors with their ceilings; =links= join them side by side, with sill, lintel and width of the opening, all from the [[file:../air/grid.org::#air-grid-contract][contract of the grid]].
+- Between floors flow the shallow water equations: finite volumes, HLLC fluxes (the exact one where a side is dry), Audusse's reconstruction over steps so that still water is still, second order by MUSCL and Hancock.
+- Sills, gaps, steps that liquid climbs, and openings under water follow the laws of weirs and orifices.
+- Films that friction stops, honey nearly always, follow lubrication theory. Manning's formula slows the rest (=lrg_liquid_flow_set_roughness()=), and surface tension holds the edge of a puddle.
+- A room that is full pushes with the height of what stands above.
+- A step takes what each floor can give, never more: added - left - spilled is what is there, to the last bit (=lrg_liquid_flow_get_passed_volume()=).
+
+** What comes and goes
+:PROPERTIES:
+:CUSTOM_ID: liquid-flow-sources
+:END:
+| Call | |
+|------+-|
+| =lrg_liquid_flow_fill()= | everything joined to a point is full to a height |
+| =lrg_liquid_flow_add_volume()= | pour at once, or take |
+| =lrg_liquid_flow_add_source()=, =lrg_liquid_flow_set_source_rate()= | taps and drains |
+| =lrg_liquid_flow_set_rain()= | on what has no roof |
+| =lrg_liquid_flow_set_outer_level()= | a river outside; without it liquid leaves over open sides |
+| =lrg_liquid_flow_set_wind()= | drags the surface along |
+| =lrg_liquid_flow_set_snapshot()= | the place changed: looks only there, and keeps the liquid |
+| =lrg_liquid_flow_set_spill()= | offers what falls (=LrgLiquidSpillFunc=) to somebody else, as =lrg_liquid_particles_set_flow()= does |
+| =lrg_liquid_flow_set_gravity()= | |
+
+Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the level by what they displace, make waves and are carried along.
+
+=lrg_liquid_flow_advance()= does nothing once =lrg_liquid_flow_is_still()=. =lrg_liquid_flow_get_falls()= lists where it falls (=LrgLiquidFall=, =lrg_liquid_fall_copy()=, =lrg_liquid_fall_free()=, =lrg_liquid_fall_get_type()=); =lrg_liquid_flow_get_volume()=, =lrg_liquid_flow_get_n_wet()=, =lrg_liquid_flow_get_liquid()=, =lrg_liquid_flow_get_snapshot()= tell the rest.
+
+** Seeing it
+:PROPERTIES:
+:CUSTOM_ID: liquid-flow-look
+:END:
+=lrg_liquid_flow_update_surface()= gives its shape, the sheets that fall over edges too, to an =LrgWaterSurface= (=lrg_water_surface_set_moving_mesh()=), with everything that has: reflections, absorption by depth, foam where it shoots. =lrg_liquid_setup_surface()= sets the liquid's colours. =lrg_liquid_flow_create_mesh()= makes closed bodies for the path tracer. =lrg_liquid_wind_waves()= gives open water the waves of a wind: heights and periods of JONSWAP, ripples of Cox and Munk.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: liquid-flow-checks
+:END:
+=tests/test-liquid-flow.c=, cells of 0.25 m:
+
+| Check | Against | Result |
+|-------+---------+--------|
+| A dam of 1 m breaks onto dry ground, after 4 s | Ritter 1892 | 1.4 mm off on average, 9 mm at worst |
+| The same onto 0.1 m of water | Stoker 1957 | 1.6 mm on average; the bore is one cell wide |
+| Longest wave of a basin of 16 m | 2 L / \radic(g h) | period -0.04 %, 99 % of its height left after 6 periods |
+| Water at rest over steps, sills, walls off the lattice | rest | nothing moves |
+| Weir, 1 m^{3}/s over 4 m | critical flow | head 0.284 m, true 0.278 |
+| Tank that empties through a hole of 0.5 x 0.5 m | 0.61 A \radic(2 g h) | 6 % too slow |
+| Honey on a slope of 1 in 10 | Nusselt's film | 37.9 mm, true 37.8 |
+| Wind of 20 m/s on a pool | stress / (\rho g h) | tilt -0.7 % |
+| Crate in a closed pool | Archimedes | level and draft within 0.2 mm |
+| Two storeys flooded, a cellar full to the ceiling, its door breaks | the books | nothing lost, 10^{-9} |
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: liquid-flow-cost
+:END:
+=liquids --bench --cpu=, on the processor (Intel Panther Lake, 16 cores, up to 8 of them used). A house of three storeys of 20 x 15 m with twelve rooms each, 19528 floor cells, 0.3 m^{3}/s upstairs:
+
+| Wet cells | A frame of 1/60 s |
+|-----------+-------------------|
+| 2184 | 0.27 ms |
+| 4951 | 0.58 ms |
+| 6625 | 0.78 ms |
+| 8449 | 0.96 ms |
+
+Making the floors takes 11 ms, looking again where the front door broke 3.2 ms. Rooms under pressure need two or three steps a frame.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: liquid-flow-limits
+:END:
+- One velocity from floor to surface: no undertow, no breaking waves. Near the action use [[file:particles.org][particles]].
+- What falls arrives at once, unless particles take it.
+- A room under pressure holds up to a hundredth more than fits, for each 0.25 m of head.
+- No air is trapped under ceilings, and no pressure of the gas acts on the surface.
+- Floors are level within a cell; holes in floors smaller than a third of a cell are closed.
+- One liquid in one flow.

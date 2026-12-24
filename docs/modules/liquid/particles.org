@@ -1,0 +1,130 @@
+* LrgLiquidParticles: splashes, jets, glasses
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Liquid]]* > Particles
+#+end_quote
+
+Liquid in three dimensions in a box near the action, on the graphics card or the processor. Up to four liquids of different weight and thickness can meet in it.
+
+[[file:images/glass.png]]
+
+A glass that fills, traced (=examples/liquids --still=).
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat                  min[3] = { -0.08f, -0.02f, -0.08f };
+	const gfloat                  size[3] = { 0.16f, 0.24f, 0.16f };
+	const gfloat                  mouth[3] = { 0.0f, 0.18f, 0.0f };
+	const gfloat                  down[3] = { 0.0f, -0.6f, 0.0f };
+	g_autoptr(LrgLiquidParticles) water = NULL;
+	g_autoptr(LrgPhysicsShape)    cup = lrg_physics_shape_new_cup (0.035f, 0.10f, 0.01f);
+	gfloat                        m[16];
+	guint                         tap;
+	guint                         i;
+
+	water = lrg_liquid_particles_new (NULL, min, size, 0.008f, 20000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+	lrg_math3d_identity (m);
+	lrg_liquid_particles_add_collider (water, cup, m);
+	tap = lrg_liquid_particles_add_jet (water, 0, mouth, down, 0.008f);
+	for (i = 0; i < 60; i++)
+		lrg_liquid_particles_advance (water, 1.0f / 60.0f);
+	lrg_liquid_particles_set_jet (water, tap, mouth, NULL);
+
+	/* a second of pi r2 v: 121 ml */
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_particles_get_count (water) * lrg_liquid_particles_get_particle_volume (water),
+	                                121e-6, 2e-6);
+	return 0;
+}
+#+end_src
+
+** What goes in
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-api
+:END:
+- =lrg_liquid_particles_new()=: box, cell, most particles, and where to work (=lrg_liquid_particles_get_backend()=, =lrg_liquid_particles_get_cell_size()=). The box is closed all round. =LRG_LIQUID_PARTICLES_PER_CELL= (8) particles fill a cell.
+- Liquids: =lrg_liquid_particles_add_liquid()= (=LRG_LIQUID_PARTICLES_MAX_LIQUIDS=, 4), =lrg_liquid_particles_get_liquid()=.
+- Liquid: =lrg_liquid_particles_add_box()=, =lrg_liquid_particles_add_ball()=, =lrg_liquid_particles_add_jet()=, =lrg_liquid_particles_set_jet()=.
+- Walls: =lrg_liquid_particles_set_snapshot()= takes them from the grid, with cells as small as wanted. Things that move: =lrg_liquid_particles_add_collider()=, =lrg_liquid_particles_move_collider()=, =lrg_liquid_particles_remove_collider()=; spheres, capsules, cylinders, boxes and compounds of them, 64 parts in all. =lrg_physics_shape_new_cup()= makes a cup. Walls of a cup should be a cell thick.
+- =lrg_liquid_particles_set_flow()= joins it to a [[file:flow.org][flood]]: falls come out of it as particles, and what lands goes back. The volume stays the same.
+- =lrg_liquid_particles_set_gravity()=, =lrg_liquid_particles_set_quality()= (sweeps of the pressure solver, most steps a frame), =lrg_liquid_particles_advance()=.
+- Out: =lrg_liquid_particles_read()= (waits for the card), =lrg_liquid_particles_get_buffer()= (on the card), =lrg_liquid_particles_get_count()=, =lrg_liquid_particles_get_particle_volume()=, and =lrg_liquid_particles_create_mesh()=, a closed mesh for the path tracer.
+
+** In a level, and drawn
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-level
+:END:
+=liquid-particles3d= (=LrgLiquidParticlesComponent=, =lrg_liquid_particles_component_new()=, =lrg_liquid_particles_component_get_particles()=, =lrg_liquid_particles_component_get_renderer()=) has the walls and falls of the =liquid3d= around it, the jets among the =liquid-source3d= in its box, and is pushed by the moving bodies in it.
+
+| Property | Default | |
+|----------+---------+-|
+| =liquid=, =size-x=, =size-y=, =size-z= | water, 0 | what, and the box around the entity |
+| =cell=, =max-particles= | 0.04, 65536 | |
+| =fill= | 0 | metres from the bottom of the box that are full at the start |
+| =min-fall= | 0.3 | falls at least this high become particles |
+| =bodies= | yes | bodies of the physics push it |
+| =smoothing=, =foam= | 2, 0.5 | see below |
+
+=LrgLiquidRenderer= (=lrg_liquid_renderer_new()=, =lrg_liquid_renderer_draw()=, =lrg_liquid_renderer_release_gpu()=) draws particles as one surface: balls into a depth buffer, the depth smoothed over =lrg_liquid_renderer_set_smoothing()= cells within a narrow range, then one draw that bends what is behind by the index of refraction, colours it by the amount of liquid on the way, and reflects the environment. =lrg_liquid_renderer_set_foam()= whitens fast spray; =lrg_liquid_renderer_set_sun()= says where the glint is. It needs only OpenGL 3.3.
+
+[[file:images/pool.png]]
+
+A crate falls into a pool of 650000 particles (=liquids --pool=).
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-method
+:END:
+Particles keep velocity and its gradient (APIC, Jiang and others 2015). Each step they give them to the faces of a grid; gravity, viscosity (implicit, walls hold thick liquid) and surface tension act there; red-black over-relaxation finds the pressure that makes the flow keep its volume, with the surface where cells are half full. A second, shorter solution moves particles apart where chance has crowded them, without giving them speed, so that no volume is lost over time and still water is nearly still.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-checks
+:END:
+=tests/test-liquid-particles.c=, on the processor and on the graphics card (=LRG_TEST_REAL_GPU=1=):
+
+| Check | Against | Processor | Card |
+|-------+---------+-----------+------|
+| Depth of still water after 4 s, 0.2 m | the same | 0.200 | 0.200 |
+| What still moves then | nothing | 0.025 m/s | 0.021 m/s |
+| Front of a falling column at T = 1.63, 2.51, 3.33 | Martin and Moyce 1952: 1.89, 3.00, 4.11 | 2.12, 3.12, 4.15 | 2.12, 3.12, 4.12 |
+| Height of 377 ml in a cup | volume / area, 75.0 mm | 71.6 | 72.8 |
+| 100 ml of honey after 1, 2, 3 s | Huppert 1982: 60.9, 66.4, 69.8 mm | 66.7, 71.1, 73.7 | 64.8, 70.9, 74.5 |
+| Swing of a drop of 13.4 mm without weight | Rayleigh, 0.402 s | 0.403 | 0.389 |
+| Falls out of a flood and back | the volume | nothing lost | nothing lost |
+
+With steps of 1/480 s the honey is 4 % off instead of 9 %. Petrol under water comes up, but a mixed layer remains between them.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-cost
+:END:
+=liquids --bench= on an Intel Arc B390, OpenGL 4.6: a column of water that falls over in a box a third full, cells of 3 cm, 24 sweeps, a frame of 1/60 s. The card is kept busy for 120 frames and waited for once; drawing is not in it.
+
+| Particles | One step a frame | Two steps |
+|-----------+------------------+-----------|
+| 24000 | 1.3 ms | 2.4 ms |
+| 49000 | 1.9 ms | 3.5 ms |
+| 98000 | 3.0 ms | 5.8 ms |
+| 202000 | 5.2 ms | 10.1 ms |
+
+So 3 ms are 100000 particles at one step. A step is right up to a cell and a half of way: 2.7 m/s with these cells. Faster liquid moves on correctly but loses detail and some of its energy; =lrg_liquid_particles_set_quality()= allows more steps.
+
+The processor needs 10 ms for 24000 and 73 ms for 202000 particles at two steps: it is for offline work and small amounts.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-limits
+:END:
+- Sheets and jets thinner than a cell fall as loose drops, without pressure among them.
+- Bodies push the liquid; the liquid does not push them. Lift and drag come from [[file:bodies.org][LrgBuoyancy]].
+- Surface tension is that of the first liquid, and only in cells smaller than 2 cm; liquids do not wet walls or hang from them.
+- No viscosity at a free surface: thick liquid does not coil.
+- The box does not move.

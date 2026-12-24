@@ -11,6 +11,7 @@ One grid of solid and open space, shared by everything that moves through air. T
 - [[file:grid.org][LrgAirGrid]]: a level as cells with materials, rooms and openings; live changes; snapshots for any thread. *The contract every later system builds on.*
 - [[file:materials.org][LrgAirMaterial]]: what surfaces absorb, scatter, let through and leak, and =LrgAirSurfaceComponent=, which names them in levels
 - [[file:wave.org][LrgAirWave]]: the wave equation on the grid, its checks against known results, and what it costs
+- [[file:../liquid/index.org][Liquids]]: floods, floating bodies, splashes and their sound on this grid
 - [[file:../graphics/gpu-compute.org][LrgGpuCompute]]: the graphics card, with or without a window
 
 *Headers* - =air/*.h= (through =<libregnum.h>=)

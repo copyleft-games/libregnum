@@ -27,8 +27,9 @@
 #define WIDTH  (1280)
 #define HEIGHT (720)
 
-/* All sound files have this one scale: a full sample is 2 Pa, 100 dB, at 1 m
- * from what sounds. */
+/* All sound files have this one scale: a full sample is 2 Pa, 100 dB.  They
+ * are heard from 10 m (the flat), 3.5 m (the pool) and 1.5 m (the glass), in
+ * the open. */
 #define RATE        (48000)
 #define FULL_PASCAL (2.0f)
 
@@ -44,6 +45,7 @@ typedef struct
 	gboolean            window_only;
 	const gchar        *wav;
 	GArray             *heard;     /* pascal */
+	gfloat              distance;  /* of the ear, m */
 	GArray             *scratch;
 } Stage;
 
@@ -66,7 +68,7 @@ stage_hear (Stage          *stage,
 		g_array_set_size (stage->heard, (frame + 1) * n);
 	lrg_liquid_sound_render (sound, FALSE, (gfloat *) (gpointer) stage->scratch->data, n);
 	for (i = 0; i < n; i++)
-		g_array_index (stage->heard, gfloat, frame * n + i) += g_array_index (stage->scratch, gfloat, i);
+		g_array_index (stage->heard, gfloat, frame * n + i) += g_array_index (stage->scratch, gfloat, i) / stage->distance;
 }
 
 static void
@@ -89,7 +91,7 @@ stage_write_sound (Stage *stage)
 		sum += x * x;
 		pcm[i] = (gint16) CLAMP (x / FULL_PASCAL * 32767.0f, -32767.0f, 32767.0f);
 	}
-	g_print ("sound at 1 m: peak %.3f Pa (%.1f dB), mean %.1f dB%s\n", (gdouble) peak, 20.0 * log10 (MAX (peak, 1e-9f) / 2e-5),
+	g_print ("sound at %.1f m: peak %.3f Pa (%.1f dB), mean %.1f dB%s\n", (gdouble) stage->distance, (gdouble) peak, 20.0 * log10 (MAX (peak, 1e-9f) / 2e-5),
 	         10.0 * log10 (MAX (sum / stage->heard->len, 1e-20) / 4e-10), peak > FULL_PASCAL ? ", clipped" : "");
 	if (stage->wav != NULL)
 	{
@@ -221,6 +223,7 @@ run_flat (Stage       *stage,
 	gdouble                   worst = 0.0;
 	guint                     frame;
 
+	stage->distance = 10.0f;
 	if (!stage_open (stage, "liquids: a flat floods"))
 		return 1;
 	level = lrg_level_load_world3d (path, world, &error);
@@ -340,7 +343,7 @@ run_glass (Stage       *stage,
 	g_autoptr(GError)                        error = NULL;
 	g_autoptr(LrgLiquid)                     liquid = lrg_liquid_new_preset (what);
 	g_autoptr(LrgLiquidParticles)            particles = NULL;
-	g_autoptr(LrgPhysicsShape)               cup = lrg_liquid_cup_shape_new (GLASS_RADIUS, GLASS_HEIGHT, GLASS_WALL);
+	g_autoptr(LrgPhysicsShape)               cup = lrg_physics_shape_new_cup (GLASS_RADIUS, GLASS_HEIGHT, GLASS_WALL);
 	g_autoptr(LrgPhysicsShape)               table = lrg_physics_shape_new_box (0.45f, 0.02f, 0.25f);
 	g_autoptr(LrgEntity3D)                   water = lrg_entity3d_new ();
 	g_autoptr(LrgEntity3D)                   glass = lrg_entity3d_new ();
@@ -359,6 +362,7 @@ run_glass (Stage       *stage,
 		g_printerr ("liquids: there is no liquid '%s'\n", what);
 		return 2;
 	}
+	stage->distance = 1.5f;
 	if (!stage_open (stage, "liquids: a glass"))
 		return 1;
 	level = lrg_level_load_world3d (path, world, &error);
@@ -497,6 +501,7 @@ run_pool (Stage       *stage,
 	g_autoptr(LrgLiquidSound)    sound = lrg_liquid_sound_new (NULL, RATE, 11);
 	guint                        frame;
 
+	stage->distance = 3.5f;
 	if (!stage_open (stage, "liquids: a pool"))
 		return 1;
 	level = lrg_level_load_world3d (path, world, &error);
@@ -545,7 +550,7 @@ run_still (const gchar *data,
 	g_autoptr(GError)             error = NULL;
 	g_autoptr(LrgLiquid)          liquid = lrg_liquid_new_preset (what);
 	g_autoptr(LrgLiquidParticles) particles = NULL;
-	g_autoptr(LrgPhysicsShape)    cup = lrg_liquid_cup_shape_new (GLASS_RADIUS, GLASS_HEIGHT, GLASS_WALL);
+	g_autoptr(LrgPhysicsShape)    cup = lrg_physics_shape_new_cup (GLASS_RADIUS, GLASS_HEIGHT, GLASS_WALL);
 	g_autoptr(LrgPathTracer)      tracer = lrg_path_tracer_new ();
 	g_autoptr(LrgCamera3D)        camera = lrg_camera3d_new ();
 	g_autoptr(LrgMeshData)        glass = new_glass_mesh ();
@@ -595,7 +600,7 @@ run_still (const gchar *data,
 		g_printerr ("liquids: %s\n", error->message);
 		return 1;
 	}
-	image = lrg_path_tracer_develop (tracer);
+	image = lrg_path_tracer_to_image (tracer, LRG_TONEMAP_OPERATOR_ACES, 2.6f);
 	if (!grl_image_export (image, out))
 		return 1;
 	g_print ("%u particles, a mesh of %u triangles\n", lrg_liquid_particles_get_count (particles),
@@ -758,13 +763,17 @@ bench_particles (LrgAirBackend backend,
 		guint k;
 
 		if (i == 30)
+		{
+			if (compute != NULL)
+				lrg_gpu_compute_finish (compute);
 			start = g_get_monotonic_time ();
+		}
 		k = lrg_liquid_particles_advance (p, 1.0f / 60.0f);
-		/* each frame waited for: what the card and the calls to it take */
-		if (compute != NULL)
-			lrg_gpu_compute_finish (compute);
 		steps += i >= 30 ? k : 0;
 	}
+	/* the card is kept busy and waited for once, at the end */
+	if (compute != NULL)
+		lrg_gpu_compute_finish (compute);
 	wall = (g_get_monotonic_time () - start) / 1000.0 / 120.0;
 	g_print ("%7u particles of %.0f cm cells on %s: %.2f ms a frame, %.1f steps\n", lrg_liquid_particles_get_count (p), cell * 100.0,
 	         compute != NULL ? lrg_gpu_compute_get_renderer (compute) : "the processor", wall, steps / 120.0);
@@ -794,7 +803,7 @@ main (int   argc,
 		{ "still", 0, 0, G_OPTION_ARG_NONE, &still, "The glass as a traced photograph, to the file named last", NULL },
 		{ "bench", 0, 0, G_OPTION_ARG_NONE, &costs, "Say what flowing liquid and particles cost", NULL },
 		{ "cpu", 0, 0, G_OPTION_ARG_NONE, &slow, "Measure particles on the processor", NULL },
-		{ "sound", 's', 0, G_OPTION_ARG_FILENAME, &wav, "Write what is heard at 1 m to FILE; 2 Pa are full scale", "FILE" },
+		{ "sound", 's', 0, G_OPTION_ARG_FILENAME, &wav, "Write what is heard some metres away to FILE; 2 Pa are full scale", "FILE" },
 		{ "liquid", 'l', 0, G_OPTION_ARG_STRING, &liquid, "What is poured into the glass (water)", "NAME" },
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film to FILE (needs ffmpeg)", "FILE" },
 		{ "picture", 'p', 0, G_OPTION_ARG_DOUBLE, &moment, "Write the picture after SECONDS to the file named last", "SECONDS" },
