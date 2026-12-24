@@ -1252,6 +1252,28 @@ lrg_air_paths_find (LrgAirPaths  *self,
 	return known->found;
 }
 
+gfloat *
+lrg_air_paths_get_way (LrgAirPaths  *self,
+                       const gfloat *source,
+                       guint        *out_n)
+{
+	LrgAirPath path;
+	guint      i;
+
+	g_return_val_if_fail (out_n != NULL, NULL);
+
+	*out_n = 0;
+	if (!lrg_air_paths_find (self, source, &path))
+		return NULL;
+	for (i = 0; i < MIN (self->n_known, N_KNOWN); i++)
+		if (memcmp (self->known[i].source, source, sizeof self->known[i].source) == 0)
+		{
+			*out_n = 3u * self->known[i].n_way;
+			return g_memdup2 (self->known[i].way, *out_n * sizeof (gfloat));
+		}
+	return NULL;
+}
+
 /* The room of a place, or of one close by: a cell that a wall cuts may have no
  * number.  What the place sees comes first, or it could be the other side. */
 static guint

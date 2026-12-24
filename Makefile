@@ -2430,6 +2430,8 @@ SOURCES += \
 	src/editor/lrg-editor-voxel-store.c \
 	src/editor/lrg-editor-server-voxel.c \
 	src/editor/lrg-editor-destruction.c \
+	src/editor/lrg-editor-air.c \
+	src/editor/lrg-editor-server-air.c \
 	src/editor/lrg-editor-server-destruction.c \
 	src/editor/lrg-editor-job.c \
 	src/editor/lrg-editor-pixel-document.c \
@@ -2512,6 +2514,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-voxel-panel.h \
 	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
+	src/editor/ui/lrg-editor-air-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -2578,6 +2581,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-voxel-panel.c \
 	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
+	src/editor/ui/lrg-editor-air-panel.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \

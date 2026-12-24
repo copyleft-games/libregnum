@@ -1,0 +1,1320 @@
+/* lrg-editor-air.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-editor-air-private.h"
+#include "lrg-editor-math.h"
+#include "../air/lrg-air-devices.h"
+#include "../air/lrg-air-pane-component.h"
+#include "../air/lrg-air-material.h"
+#include "../air/lrg-blast.h"
+#include "../air/lrg-shot-profile.h"
+#include "../core/lrg-engine.h"
+#include "../core/lrg-registry.h"
+#include "../level/lrg-level.h"
+#include "../level/lrg-level-instantiate.h"
+#include "../level/lrg-level-serializer.h"
+#include "../level/lrg-node-physics.h"
+#include "../level/lrg-node-visual.h"
+#include "../liquid/lrg-liquid.h"
+#include "../ui/lrg-property-source.h"
+
+/* ==========================================================================
+ * Things to add
+ * ========================================================================== */
+
+typedef struct
+{
+	const gchar *id;
+	gfloat       height;             /* m over the ground it is put at */
+	const gchar *parts;              /* "type:a=b;c=d|type:..." */
+	gfloat       box[3];             /* a cube or, with [1] < 0, a cylinder of radius [0] and height [2]; 0 for nothing to see */
+	gfloat       color[4];
+} Recipe;
+
+static const EditorAirItem items[] = {
+	{ "air", "Air (whole level)", "Air", "Sound, wind, gas and smoke through the level: air3d around all there is" },
+	{ "-", NULL, NULL, NULL },
+	{ "air-sound", "Sound in the Air", "Sound", "An audio source that is heard through rooms and doors" },
+	{ "air-listener", "Listener", "Listener", "Where the level is heard from" },
+	{ "air-gun", "Gun", "Gun", "Muzzle blast, bullet, impact, casing and smoke along its -Z" },
+	{ "air-charge", "Charge", "Charge", "An explosive that waits to be set off" },
+	{ "air-pane", "Window Pane", "Pane", "Glass that wind, blasts and bullets break" },
+	{ "-", NULL, NULL, NULL },
+	{ "air-fan", "Fan", "Fan", "Stirs the air of its room along its -Z" },
+	{ "air-supply", "Supply Vent", "Supply Vent", "Blows air from outside into the room" },
+	{ "air-exhaust", "Exhaust Vent", "Exhaust Vent", "Takes air from the room to the outside" },
+	{ "air-tank", "Gas Tank", "Tank", "A bottle under pressure, closed" },
+	{ "air-leak", "Gas Leak", "Leak", "A pipe that leaks methane" },
+	{ "air-heater", "Heater", "Heater", "Warms its room with 2 kW" },
+	{ "air-smoke", "Smoke", "Smoke", "Something that smokes and is warm" },
+	{ "-", NULL, NULL, NULL },
+	{ "liquid", "Liquid (flowing)", "Water", "A box in which water flows over floors and down stairs" },
+	{ "liquid-tap", "Tap", "Tap", "0.2 litres a second" },
+	{ "liquid-drain", "Drain", "Drain", "Takes a litre a second away" }
+};
+
+static const Recipe recipes[] = {
+	{ "air", 0.0f, "air3d:quality=medium", { 0 }, { 0 } },
+	{ "air-sound", 1.0f, "audio-source:air-level=80", { 0 }, { 0 } },
+	{ "air-listener", 1.7f, "audio-listener:", { 0 }, { 0 } },
+	{ "air-gun", 1.5f, "air-gun3d:profile=pistol-9mm", { 0 }, { 0 } },
+	{ "air-charge", 0.0f, "air-charge3d:mass=0.15;explosive=tnt", { 0.1f, 0.05f, 0.1f }, { 0.55f, 0.5f, 0.35f, 1.0f } },
+	{ "air-pane", 1.5f, "air-surface3d:material=glass|air-pane3d:size-x=1;size-y=1;size-z=0.01;thickness=0.004", { 1.0f, 1.0f, 0.01f },
+	  { 0.75f, 0.87f, 0.92f, 0.35f } },
+	{ "air-fan", 1.0f, "air-vent3d:kind=fan;flow=0.5;radius=0.2", { 0 }, { 0 } },
+	{ "air-supply", 2.2f, "air-vent3d:kind=supply;flow=0.05;pressure=100;radius=0.1", { 0 }, { 0 } },
+	{ "air-exhaust", 2.2f, "air-vent3d:kind=exhaust;flow=0.03;pressure=30;radius=0.06", { 0 }, { 0 } },
+	{ "air-tank", 0.45f, "air-tank3d:gas=air;volume=0.012;pressure=2e7;hole=0.004", { 0.09f, -1.0f, 0.8f }, { 0.75f, 0.7f, 0.2f, 1.0f } },
+	{ "air-leak", 0.5f, "air-source3d:species=methane;rate=1", { 0 }, { 0 } },
+	{ "air-heater", 0.4f, "air-source3d:species=water-vapour;rate=0;watts=2000", { 0.6f, 0.5f, 0.15f }, { 0.85f, 0.83f, 0.8f, 1.0f } },
+	{ "air-smoke", 0.1f, "air-smoke3d:soot=0.5;watts=500", { 0 }, { 0 } },
+	{ "liquid", 1.5f, "liquid3d:liquid=water;size-x=10;size-y=4;size-z=10;cell=0.25", { 0 }, { 0 } },
+	{ "liquid-tap", 1.0f, "liquid-source3d:rate=0.0002;radius=0.01", { 0 }, { 0 } },
+	{ "liquid-drain", 0.0f, "liquid-source3d:rate=-0.001;radius=0.1", { 0 }, { 0 } }
+};
+
+const EditorAirItem *
+editor_air_items (guint *out_n)
+{
+	*out_n = G_N_ELEMENTS (items);
+	return items;
+}
+
+gboolean
+editor_air_has_item (const gchar *id)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (recipes); i++)
+		if (g_strcmp0 (recipes[i].id, id) == 0)
+			return TRUE;
+	return FALSE;
+}
+
+static GType
+type_of (const gchar *name)
+{
+	LrgRegistry *registry = lrg_engine_get_registry (lrg_engine_get_default ());
+
+	/* an editor that never played has no registry yet */
+	if (registry == NULL && lrg_engine_startup (lrg_engine_get_default (), NULL))
+		registry = lrg_engine_get_registry (lrg_engine_get_default ());
+	return registry != NULL ? lrg_registry_lookup (registry, name) : G_TYPE_INVALID;
+}
+
+static GParamSpec *
+spec_of (const gchar *type,
+         const gchar *property)
+{
+	const GType             gtype = type_of (type);
+	g_autoptr(GTypeClass)   klass = gtype != G_TYPE_INVALID && G_TYPE_IS_OBJECT (gtype) ? g_type_class_ref (gtype) : NULL;
+
+	/* a type that is registered keeps its class */
+	return klass != NULL ? g_object_class_find_property (G_OBJECT_CLASS (klass), property) : NULL;
+}
+
+/* Calls back for each "a=b" of @values with a value of the type the property has. */
+typedef void (*ValueFunc) (const gchar *key, const GValue *value, gpointer data);
+
+static void
+each_value (const gchar *type,
+            const gchar *values,
+            ValueFunc    func,
+            gpointer     data)
+{
+	g_auto(GStrv) pairs = g_strsplit (values, ";", -1);
+	guint         i;
+
+	for (i = 0; pairs[i] != NULL; i++)
+	{
+		gchar          *eq = strchr (pairs[i], '=');
+		GParamSpec     *spec;
+		g_auto(GValue)  value = G_VALUE_INIT;
+
+		if (eq == NULL)
+			continue;
+		*eq = '\0';
+		spec = spec_of (type, pairs[i]);
+		if (spec == NULL)
+			continue;
+		g_value_init (&value, G_PARAM_SPEC_VALUE_TYPE (spec));
+		if (lrg_property_value_from_string (&value, eq + 1))
+			func (pairs[i], &value, data);
+	}
+}
+
+static void
+into_desc (const gchar  *key,
+           const GValue *value,
+           gpointer      data)
+{
+	lrg_component_desc_set_value (data, key, value);
+}
+
+static LrgComponentDesc *
+make_desc (const gchar *type,
+           const gchar *values)
+{
+	LrgComponentDesc *desc = lrg_component_desc_new (type);
+
+	each_value (type, values, into_desc, desc);
+	return desc;
+}
+
+typedef struct
+{
+	gfloat min[3];
+	gfloat max[3];
+} Extent;
+
+static gboolean
+measure_node (LrgNode  *node,
+              gpointer  data)
+{
+	Extent *all = data;
+	gfloat  own[2][3];
+	gfloat  m[16];
+	gfloat  lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+	gfloat  hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+	guint   corner;
+	guint   k;
+
+	if (lrg_node_get_is_2d (node) || !lrg_editor_node_get_local_bounds (node, own[0], own[1]))
+		return TRUE;
+	lrg_editor_node_get_world_matrix (node, m);
+	for (corner = 0; corner < 8; corner++)
+	{
+		const gfloat in[3] = { own[corner & 1u][0], own[corner >> 1 & 1u][1], own[corner >> 2][2] };
+		gfloat       p[3];
+
+		lrg_editor_math_transform_point (m, in, p);
+		for (k = 0; k < 3; k++)
+		{
+			lo[k] = MIN (lo[k], p[k]);
+			hi[k] = MAX (hi[k], p[k]);
+		}
+	}
+	/* a ground to stand on says nothing of how large the place is */
+	if (hi[1] - lo[1] < 1.0f && (hi[0] - lo[0]) * (hi[2] - lo[2]) > 2500.0f)
+		return TRUE;
+	for (k = 0; k < 3; k++)
+	{
+		all->min[k] = MIN (all->min[k], lo[k]);
+		all->max[k] = MAX (all->max[k], hi[k]);
+	}
+	return TRUE;
+}
+
+/* The box a level's nodes take, for an air that is put round it. */
+static void
+measure_level (LrgEditor *editor,
+               gfloat    *min,
+               gfloat    *max)
+{
+	LrgLevel *level = lrg_editor_get_level (editor);
+	Extent    all = { { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT }, { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT } };
+	guint     k;
+
+	if (level != NULL && lrg_level_get_root (level) != NULL)
+		lrg_node_foreach (lrg_level_get_root (level), measure_node, &all);
+	for (k = 0; k < 3; k++)
+	{
+		const gboolean any = all.min[0] <= all.max[0];
+
+		min[k] = any ? all.min[k] - 1.0f : k == 1 ? 0.0f : -8.0f;
+		max[k] = any ? all.max[k] + 1.0f : k == 1 ? 6.0f : 8.0f;
+	}
+}
+
+static LrgNode *
+make_air (const gfloat *min,
+          const gfloat *max,
+          const gchar  *quality)
+{
+	LrgNode                    *node = lrg_node_new ("Air");
+	g_autofree gchar           *text = NULL;
+	g_autoptr(LrgComponentDesc) desc = NULL;
+	gchar                       n[3][G_ASCII_DTOSTR_BUF_SIZE];
+	guint                       k;
+
+	for (k = 0; k < 3; k++)
+		g_ascii_formatd (n[k], sizeof n[k], "%.4g", ceil (CLAMP (max[k] - min[k], 2.0f, k == 1 ? 1024.0f : 4096.0f)));
+	text = g_strdup_printf ("quality=%s;size-x=%s;size-y=%s;size-z=%s", quality, n[0], n[1], n[2]);
+	desc = make_desc ("air3d", text);
+	lrg_node_add_component (node, desc);
+	/* it stands in the middle of the bottom */
+	lrg_node_set_location_xyz (node, 0.5f * (min[0] + max[0]), min[1], 0.5f * (min[2] + max[2]));
+	return node;
+}
+
+static LrgNode *
+find_air (LrgNode *node)
+{
+	GPtrArray *children;
+	guint      i;
+
+	if (lrg_node_find_component (node, "air3d") != NULL)
+		return node;
+	children = lrg_node_get_children (node);
+	for (i = 0; i < children->len; i++)
+	{
+		LrgNode *found = find_air (g_ptr_array_index (children, i));
+
+		if (found != NULL)
+			return found;
+	}
+	return NULL;
+}
+
+LrgNode *
+editor_air_create (LrgEditor    *editor,
+                   const gchar  *id,
+                   const gfloat *at,
+                   LrgNode      *parent)
+{
+	const Recipe       *recipe = NULL;
+	const gchar        *name = NULL;
+	g_autoptr(LrgNode)  node = NULL;
+	g_auto(GStrv)       parts = NULL;
+	guint               i;
+
+	for (i = 0; i < G_N_ELEMENTS (recipes); i++)
+		if (g_strcmp0 (recipes[i].id, id) == 0)
+			recipe = &recipes[i];
+	for (i = 0; i < G_N_ELEMENTS (items); i++)
+		if (g_strcmp0 (items[i].id, id) == 0)
+			name = items[i].name;
+	if (recipe == NULL || lrg_editor_get_level (editor) == NULL)
+		return NULL;
+	if (strcmp (id, "air") == 0)
+	{
+		gfloat min[3];
+		gfloat max[3];
+
+		measure_level (editor, min, max);
+		node = make_air (min, max, "medium");
+		parent = NULL;
+	}
+	else
+	{
+		node = lrg_node_new (name);
+		parts = g_strsplit (recipe->parts, "|", -1);
+		for (i = 0; parts[i] != NULL; i++)
+		{
+			gchar                      *colon = strchr (parts[i], ':');
+			g_autoptr(LrgComponentDesc) desc = NULL;
+
+			*colon = '\0';
+			desc = make_desc (parts[i], colon + 1);
+			lrg_node_add_component (node, desc);
+		}
+		lrg_node_set_location_xyz (node, at[0], at[1] + (parent == NULL ? recipe->height : 0.0f), at[2]);
+	}
+	if (recipe->box[0] > 0.0f)
+	{
+		const gboolean           round = recipe->box[1] < 0.0f;
+		g_autoptr(LrgNodeVisual) visual = lrg_node_visual_new (LRG_NODE_VISUAL_PRIMITIVE);
+		g_autoptr(LrgMaterial3D) material = lrg_material3d_new_with_color (recipe->color[0], recipe->color[1], recipe->color[2],
+		                                                                   recipe->color[3]);
+
+		lrg_node_visual_set_primitive (visual, round ? LRG_PRIMITIVE_CYLINDER : LRG_PRIMITIVE_CUBE);
+		lrg_node_visual_set_material (visual, material);
+		if (round)
+		{
+			lrg_node_visual_set_param_double (visual, "radius", recipe->box[0]);
+			lrg_node_visual_set_param_double (visual, "height", recipe->box[2]);
+		}
+		else
+		{
+			lrg_node_visual_set_param_double (visual, "size_x", recipe->box[0]);
+			lrg_node_visual_set_param_double (visual, "size_y", recipe->box[1]);
+			lrg_node_visual_set_param_double (visual, "size_z", recipe->box[2]);
+		}
+		lrg_node_set_visual (node, visual);
+	}
+	if (strcmp (id, "air-pane") == 0)
+	{
+		/* bullets and shards need something to hit */
+		g_autoptr(LrgNodePhysics)      physics = lrg_node_physics_new (LRG_DYNAMICS_BODY_STATIC);
+		g_autoptr(LrgNodePhysicsShape) shape = lrg_node_physics_shape_new (LRG_COLLIDER3D_BOX);
+
+		lrg_node_physics_shape_set_half_extents (shape, 0.5f, 0.5f, 0.005f);
+		lrg_node_physics_add_shape (physics, shape);
+		lrg_node_set_physics (node, physics);
+	}
+	lrg_editor_insert_node (editor, node, parent, -1);
+	return node;         /* the level holds it */
+}
+
+/* ==========================================================================
+ * Properties
+ * ========================================================================== */
+
+#define MATERIALS "@materials"
+#define GUNS      "@guns"
+#define LIQUIDS   "@liquids"
+#define GASES     "@gases"
+
+static const EditorAirField fields[] = {
+	{ "air3d", "quality", "Quality", "Air", NULL },
+	{ "air3d", "budget", "Budget (ms a frame)", "Air", "range:0,20,0.5" },
+	{ "air3d", "sound", "Sound", "Air", NULL },
+	{ "air3d", "flow", "Wind and gas", "Air", NULL },
+	{ "air3d", "smoke", "Smoke", "Air", NULL },
+	{ "air3d", "follow-all", "All follows the wind", "Air", NULL },
+	{ "air3d", "size-x", "Width x (m)", "Box", "range:1,4096,1" },
+	{ "air3d", "size-y", "Height y (m)", "Box", "range:1,1024,1" },
+	{ "air3d", "size-z", "Depth z (m)", "Box", "range:1,4096,1" },
+	{ "air3d", "cell", "Cell (m, 0: by quality)", "Box", "range:0,1,0.0625" },
+	{ "air3d", "wind-speed", "Wind at 10 m (m/s)", "Weather", "range:0,150,0.5" },
+	{ "air3d", "wind-heading", "Wind goes to (\302\260 from x to z)", "Weather", "range:-360,360,5" },
+	{ "air3d", "temperature", "Outside (K)", "Weather", "range:50,2000,1" },
+	{ "air3d", "humidity", "Humidity (0 to 1)", "Weather", "range:0,1,0.05" },
+	{ "air3d", "seed", "Seed of the gusts", "Weather", NULL },
+	{ "air3d", "microphone", "Heard by", "Sound", "enum-strings:ear,body-camera,phone,measuring" },
+	{ "air3d", "responses", "Baked responses (.rair)", "Sound", NULL },
+	{ "air-sound3d", "size-x", "Width x (m)", "Box", "range:1,4096,1" },
+	{ "air-sound3d", "size-y", "Height y (m)", "Box", "range:1,1024,1" },
+	{ "air-sound3d", "size-z", "Depth z (m)", "Box", "range:1,4096,1" },
+	{ "air-sound3d", "cell", "Cell (m)", "Box", "range:0.02,1,0.0625" },
+	{ "air-sound3d", "live-cell", "Cell of live waves (m, 0: none)", "Waves", "range:0,2,0.125" },
+	{ "air-sound3d", "reach", "Waves go (m)", "Waves", "range:3,100,1" },
+	{ "air-sound3d", "responses", "Baked responses (.rair)", "Waves", NULL },
+	{ "air-sound3d", "max-responses", "Rooms at a time", "Limits", "range:1,32,1" },
+	{ "air-sound3d", "max-sources", "Sounds at a time", "Limits", NULL },
+	{ "air-sound3d", "draughts", "Openings that rush", "Limits", NULL },
+	{ "air-sound3d", "bus", "Mixer bus", "Ear", NULL },
+	{ "air-sound3d", "full-scale", "Loudest (dB)", "Ear", "range:40,200,1" },
+	{ "air-sound3d", "ears", "Ears", "Ear", NULL },
+	{ "air-sound3d", "microphone", "Heard by", "Ear", "enum-strings:ear,body-camera,phone,measuring" },
+	{ "air-flow3d", "size-x", "Width x (m)", "Box", "range:1,4096,1" },
+	{ "air-flow3d", "size-y", "Height y (m)", "Box", "range:1,1024,1" },
+	{ "air-flow3d", "size-z", "Depth z (m)", "Box", "range:1,4096,1" },
+	{ "air-flow3d", "cell", "Cell (m)", "Box", "range:0.02,4,0.0625" },
+	{ "air-flow3d", "live", "Follows doors", "Box", NULL },
+	{ "air-flow3d", "wind-speed", "Wind at 10 m (m/s)", "Weather", "range:0,150,0.5" },
+	{ "air-flow3d", "wind-heading", "Wind goes to (\302\260 from x to z)", "Weather", "range:-360,360,5" },
+	{ "air-flow3d", "roughness", "Roughness of the land (m)", "Weather", "range:0.0003,3,0.01" },
+	{ "air-flow3d", "turbulence", "Gusts (1: usual)", "Weather", "range:0,3,0.1" },
+	{ "air-flow3d", "seed", "Seed of the gusts", "Weather", NULL },
+	{ "air-flow3d", "pressure", "Pressure outside (Pa)", "Weather", NULL },
+	{ "air-flow3d", "temperature", "Outside (K)", "Weather", "range:50,2000,1" },
+	{ "air-flow3d", "humidity", "Humidity (0 to 1)", "Weather", "range:0,1,0.05" },
+	{ "air-flow3d", "gravity", "Gravity (m/s\302\262)", "Weather", "range:0,1000,0.1" },
+	{ "air-flow3d", "push-bodies", "Pushes bodies", "Forces", NULL },
+	{ "air-flow3d", "follow-all", "All follows the wind", "Forces", NULL },
+	{ "air-flow3d", "smoke", "Smoke", "Smoke", NULL },
+	{ "air-flow3d", "smoke-size-x", "Smoke box x (m)", "Smoke", "range:1,256,1" },
+	{ "air-flow3d", "smoke-size-y", "Smoke box y (m)", "Smoke", "range:1,256,1" },
+	{ "air-flow3d", "smoke-size-z", "Smoke box z (m)", "Smoke", "range:1,256,1" },
+	{ "air-flow3d", "smoke-level", "Coarser by (0 to 2)", "Smoke", "range:0,2,1" },
+	{ "air-follow3d", "follow", "Follows the wind", "Wind", NULL },
+	{ "air-follow3d", "children", "With all below", "Wind", NULL },
+	{ "air-follow3d", "strength", "Share of the wind", "Wind", "range:0,10,0.1" },
+	{ "air-surface3d", "material", "Material", "Surface", MATERIALS },
+	{ "air-surface3d", "solid", "Air stops at it", "Surface", NULL },
+	{ "air-gun3d", "profile", "Weapon", "Gun", GUNS },
+	{ "air-gun3d", "file", "Its own data (.yaml)", "Gun", NULL },
+	{ "air-gun3d", "range", "Bullets fly (m)", "Gun", "range:1,100000,10" },
+	{ "air-gun3d", "damage", "Damage (1: as in life)", "Gun", "range:0,100,0.1" },
+	{ "air-gun3d", "spread", "Strays (\302\260)", "Gun", "range:0,45,0.1" },
+	{ "air-gun3d", "max-casings", "Casings that lie about", "Gun", "range:0,4096,10" },
+	{ "air-gun3d", "flash", "Muzzle flash", "Gun", NULL },
+	{ "air-charge3d", "mass", "Mass (kg)", "Charge", "range:0.000001,1000000,0.01" },
+	{ "air-charge3d", "explosive", "Explosive", "Charge", "enum-strings:tnt,c4,petn,comp-b,anfo,black-powder" },
+	{ "air-charge3d", "on-ground", "On the ground", "Charge", NULL },
+	{ "air-charge3d", "fuse", "Fuse (s, below 0: waits)", "Charge", "range:-1,3600,0.5" },
+	{ "air-charge3d", "damage", "Damage (1: as in life)", "Charge", "range:0,100,0.1" },
+	{ "air-charge3d", "walls", "Walls count to (m)", "Charge", "range:0,100,1" },
+	{ "air-pane3d", "size-x", "Size x (m)", "Pane", "range:0.001,100,0.05" },
+	{ "air-pane3d", "size-y", "Size y (m)", "Pane", "range:0.001,100,0.05" },
+	{ "air-pane3d", "size-z", "Size z (m)", "Pane", "range:0.001,100,0.05" },
+	{ "air-pane3d", "thickness", "Glass (m thick)", "Pane", "range:0.0001,1,0.001" },
+	{ "air-pane3d", "strength", "Strength (MPa)", "Pane", "range:0.01,10000,1" },
+	{ "air-pane3d", "shards", "Shards", "Pane", "range:0,400,1" },
+	{ "air-smoke3d", "soot", "Soot (g/s)", "Smoke", "range:0,10000,0.1" },
+	{ "air-smoke3d", "watts", "Heat (W)", "Smoke", "range:0,100000000,100" },
+	{ "air-smoke3d", "radius", "Radius (m)", "Smoke", "range:0.01,10,0.05" },
+	{ "air-smoke3d", "speed", "Blown up with (m/s)", "Smoke", "range:0,300,0.5" },
+	{ "air-vent3d", "kind", "Kind", "Vent", NULL },
+	{ "air-vent3d", "flow", "Flow (m\302\263/s)", "Vent", "range:0,10000,0.01" },
+	{ "air-vent3d", "pressure", "Stalls at (Pa)", "Vent", "range:0.1,1000000,10" },
+	{ "air-vent3d", "radius", "Radius (m)", "Vent", "range:0.01,50,0.01" },
+	{ "air-vent3d", "depth", "Takes air behind it at (m)", "Vent", "range:0,1000,0.1" },
+	{ "air-vent3d", "running", "Running", "Vent", NULL },
+	{ "air-tank3d", "gas", "Gas", "Tank", GASES },
+	{ "air-tank3d", "volume", "Volume (m\302\263)", "Tank", "range:0.000001,1000000,0.001" },
+	{ "air-tank3d", "pressure", "Pressure, absolute (Pa)", "Tank", "range:0,1000000000,100000" },
+	{ "air-tank3d", "temperature", "Temperature (K)", "Tank", "range:1,5000,1" },
+	{ "air-tank3d", "hole", "Valve or hole (m across)", "Tank", "range:0,100,0.001" },
+	{ "air-tank3d", "open", "Open", "Tank", NULL },
+	{ "air-source3d", "species", "Gas", "Source", NULL },
+	{ "air-source3d", "rate", "Rate (g/s)", "Source", "range:0,1000000,0.1" },
+	{ "air-source3d", "watts", "Heat (W)", "Source", "range:-100000000,100000000,100" },
+	{ "air-source3d", "temperature", "Temperature (K)", "Source", "range:1,5000,1" },
+	{ "air-source3d", "running", "Running", "Source", NULL },
+	{ "liquid3d", "liquid", "Liquid", "Liquid", LIQUIDS },
+	{ "liquid3d", "size-x", "Width x (m)", "Box", "range:0,4096,1" },
+	{ "liquid3d", "size-y", "Height y (m)", "Box", "range:0,4096,1" },
+	{ "liquid3d", "size-z", "Depth z (m)", "Box", "range:0,4096,1" },
+	{ "liquid3d", "cell", "Cell (m)", "Box", "range:0.02,8,0.0625" },
+	{ "liquid3d", "follow", "Follows doors", "Box", NULL },
+	{ "liquid3d", "floating", "Bodies float", "Liquid", NULL },
+	{ "liquid3d", "water-depth", "Depth of drawn water (m)", "Liquid", "range:0,100000,1" },
+	{ "liquid3d", "roughness", "Roughness of floors (Manning n)", "Liquid", "range:0,1,0.001" },
+	{ "liquid3d", "rain", "Rain (mm an hour)", "Liquid", "range:0,100000,1" },
+	{ "liquid3d", "capture", "See through it", "Liquid", NULL },
+	{ "liquid-source3d", "rate", "Flow (m\302\263/s, below 0: drain)", "Source", "range:-1000,1000,0.0001" },
+	{ "liquid-source3d", "radius", "Radius (m)", "Source", "range:0,1000,0.01" },
+	{ "liquid-source3d", "velocity-x", "Speed x (m/s)", "Source", "range:-100,100,0.1" },
+	{ "liquid-source3d", "velocity-y", "Speed y (m/s)", "Source", "range:-100,100,0.1" },
+	{ "liquid-source3d", "velocity-z", "Speed z (m/s)", "Source", "range:-100,100,0.1" },
+	{ "liquid-source3d", "volume", "At the start (m\302\263)", "Source", "range:0,1000000000,0.1" },
+	{ "liquid-source3d", "fill", "Filled up to (m)", "Source", "range:0,10000,0.1" },
+	{ "liquid-source3d", "jet", "As a 3D jet", "Source", NULL }
+};
+
+const EditorAirField *
+editor_air_field (const gchar *type,
+                  const gchar *property)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (fields); i++)
+		if (g_strcmp0 (fields[i].type, type) == 0 && g_strcmp0 (fields[i].property, property) == 0)
+			return &fields[i];
+	return NULL;
+}
+
+gchar *
+editor_air_field_hint (const EditorAirField *field)
+{
+	const gchar *const *names = NULL;
+	g_autofree gchar   *list = NULL;
+
+	if (field->hint == NULL || *field->hint != '@')
+		return g_strdup (field->hint);
+	if (strcmp (field->hint, MATERIALS) == 0)
+		names = lrg_air_material_list_presets ();
+	else if (strcmp (field->hint, GUNS) == 0)
+		names = lrg_shot_profile_list_presets ();
+	else if (strcmp (field->hint, LIQUIDS) == 0)
+		names = lrg_liquid_list_presets ();
+	else
+		return g_strdup ("enum-strings:air,nitrogen,oxygen,carbon-dioxide,water-vapour,carbon-monoxide,methane,propane,hydrogen-sulphide,"
+		                 "chlorine,helium");
+	list = g_strjoinv (",", (gchar **) names);
+	return g_strconcat ("enum-strings:", list, NULL);
+}
+
+static const EditorAirPreset presets[] = {
+	{ "air3d", "Quiet house", "quality=medium;wind-speed=2;temperature=283" },
+	{ "air3d", "Breezy day", "quality=medium;wind-speed=6;temperature=288" },
+	{ "air3d", "Storm", "quality=high;wind-speed=24;temperature=280;humidity=0.9" },
+	{ "air3d", "Winter", "quality=medium;wind-speed=4;temperature=263;humidity=0.7" },
+	{ "air3d", "Old computers", "quality=low;budget=2" },
+	{ "air-gun3d", "Pistol 9 mm", "profile=pistol-9mm;spread=0.3" },
+	{ "air-gun3d", "Revolver .357", "profile=revolver-357;spread=0.3" },
+	{ "air-gun3d", "Rifle 5.56", "profile=rifle-556;spread=0.05" },
+	{ "air-gun3d", "Shotgun 12", "profile=shotgun-12;spread=0" },
+	{ "air-gun3d", "Suppressed pistol", "profile=pistol-9mm-suppressed;spread=0.3" },
+	{ "air-charge3d", "Firecracker (1 g)", "mass=0.001;explosive=black-powder" },
+	{ "air-charge3d", "Hand grenade (150 g)", "mass=0.15;explosive=comp-b;fuse=4" },
+	{ "air-charge3d", "Door charge (500 g)", "mass=0.5;explosive=c4;on-ground=FALSE" },
+	{ "air-charge3d", "Car bomb (200 kg)", "mass=200;explosive=anfo;walls=60" },
+	{ "air-pane3d", "New window 4 mm", "thickness=0.004;strength=45" },
+	{ "air-pane3d", "Old window 3 mm", "thickness=0.003;strength=20" },
+	{ "air-pane3d", "Shop window 8 mm", "thickness=0.008;strength=45;shards=60" },
+	{ "air-pane3d", "Toughened 6 mm", "thickness=0.006;strength=120;shards=120" },
+	{ "air-smoke3d", "Cigarette", "soot=0.01;watts=5;radius=0.02" },
+	{ "air-smoke3d", "Candle that went out", "soot=0.05;watts=20;radius=0.03" },
+	{ "air-smoke3d", "Smoke grenade", "soot=2;watts=1000;radius=0.15;speed=2" },
+	{ "air-smoke3d", "Burning armchair", "soot=2;watts=300000;radius=0.5" },
+	{ "air-vent3d", "Table fan", "kind=fan;flow=0.5;radius=0.15" },
+	{ "air-vent3d", "Ceiling fan", "kind=fan;flow=3;radius=0.6" },
+	{ "air-vent3d", "Bathroom fan", "kind=exhaust;flow=0.03;pressure=30;radius=0.05" },
+	{ "air-vent3d", "Kitchen hood", "kind=exhaust;flow=0.15;pressure=250;radius=0.08" },
+	{ "air-vent3d", "Office supply", "kind=supply;flow=0.05;pressure=200;radius=0.1" },
+	{ "air-vent3d", "Fan in a wall", "kind=through;flow=0.3;pressure=60;radius=0.15;depth=0.6" },
+	{ "air-tank3d", "Diver's bottle", "gas=air;volume=0.012;pressure=2e7;hole=0.004" },
+	{ "air-tank3d", "Oxygen 50 l", "gas=oxygen;volume=0.05;pressure=2e7;hole=0.004" },
+	{ "air-tank3d", "Helium balloon gas", "gas=helium;volume=0.02;pressure=2e7;hole=0.004" },
+	{ "air-tank3d", "Fire extinguisher (CO2 gas)", "gas=carbon-dioxide;volume=0.0067;pressure=5.7e6;hole=0.006" },
+	{ "air-source3d", "Gas pipe that leaks", "species=methane;rate=1;watts=0" },
+	{ "air-source3d", "Radiator 1 kW", "species=water-vapour;rate=0;watts=1000" },
+	{ "air-source3d", "A person at rest", "species=carbon-dioxide;rate=0.01;watts=100" },
+	{ "air-source3d", "Shower", "species=water-vapour;rate=1;watts=0;temperature=313" },
+	{ "air-surface3d", "Concrete", "material=concrete" },
+	{ "air-surface3d", "Plaster", "material=plaster" },
+	{ "air-surface3d", "Wood", "material=wood" },
+	{ "air-surface3d", "Carpet", "material=carpet" },
+	{ "air-surface3d", "Curtain", "material=curtain;solid=TRUE" },
+	{ "air-surface3d", "No wall for the air", "solid=FALSE" },
+	{ "liquid3d", "Puddles in a house", "liquid=water;size-x=12;size-y=4;size-z=12;cell=0.125" },
+	{ "liquid3d", "Flood outdoors", "liquid=water;size-x=64;size-y=8;size-z=64;cell=0.5" },
+	{ "liquid3d", "Oil", "liquid=oil;cell=0.125" },
+	{ "liquid3d", "Lava", "liquid=lava;cell=0.25;floating=TRUE" },
+	{ "liquid-source3d", "Tap (0.2 l/s)", "rate=0.0002;radius=0.01" },
+	{ "liquid-source3d", "Garden hose (0.5 l/s)", "rate=0.0005;radius=0.01;velocity-x=4;jet=TRUE" },
+	{ "liquid-source3d", "Burst main (50 l/s)", "rate=0.05;radius=0.2;velocity-y=3" },
+	{ "liquid-source3d", "Drain (1 l/s)", "rate=-0.001;radius=0.1" }
+};
+
+const EditorAirPreset *
+editor_air_presets (const gchar *type,
+                    guint       *out_n)
+{
+	const EditorAirPreset *first = NULL;
+	guint                  i;
+
+	*out_n = 0;
+	for (i = 0; i < G_N_ELEMENTS (presets); i++)
+		if (g_strcmp0 (presets[i].type, type) == 0)
+		{
+			if (first == NULL)
+				first = &presets[i];
+			(*out_n)++;
+		}
+	return first;
+}
+
+typedef struct
+{
+	LrgEditor *editor;
+	LrgNode   *node;
+	guint      component;
+	gboolean   any;
+} Applying;
+
+static void
+into_node (const gchar  *key,
+           const GValue *value,
+           gpointer      data)
+{
+	Applying *to = data;
+
+	to->any = lrg_editor_set_component_value (to->editor, to->node, to->component, key, value, FALSE) || to->any;
+}
+
+gboolean
+editor_air_apply_preset (LrgEditor             *editor,
+                         LrgNode               *node,
+                         guint                  component,
+                         const EditorAirPreset *preset)
+{
+	GPtrArray        *components = lrg_node_get_components (node);
+	Applying          to = { editor, node, component, FALSE };
+	g_autofree gchar *label = g_strdup_printf ("Preset \"%s\"", preset->name);
+
+	if (component >= components->len
+	    || g_strcmp0 (lrg_component_desc_get_type_name (g_ptr_array_index (components, component)), preset->type) != 0)
+		return FALSE;
+	lrg_editor_begin_group (editor, label);
+	each_value (preset->type, preset->values, into_node, &to);
+	lrg_editor_end_group (editor);
+	return to.any;
+}
+
+gdouble
+editor_air_number (LrgComponentDesc *desc,
+                   const gchar      *property)
+{
+	const GValue  *stored = lrg_component_desc_get_value (desc, property);
+	GParamSpec    *spec = spec_of (lrg_component_desc_get_type_name (desc), property);
+	g_auto(GValue) number = G_VALUE_INIT;
+
+	g_value_init (&number, G_TYPE_DOUBLE);
+	if (stored != NULL && G_VALUE_HOLDS_STRING (stored))
+		return g_value_get_string (stored) != NULL ? g_ascii_strtod (g_value_get_string (stored), NULL) : 0.0;
+	if (stored != NULL && g_value_transform (stored, &number))
+		return g_value_get_double (&number);
+	if (spec != NULL)
+	{
+		g_auto(GValue) own = G_VALUE_INIT;
+
+		g_value_init (&own, G_PARAM_SPEC_VALUE_TYPE (spec));
+		g_param_value_set_default (spec, &own);
+		if (g_value_transform (&own, &number))
+			return g_value_get_double (&number);
+	}
+	return 0.0;
+}
+
+/* A word: a string, or the nick of an enum. */
+static const gchar *
+word_of (LrgComponentDesc *desc,
+         const gchar      *property,
+         const gchar      *otherwise)
+{
+	const GValue *stored = lrg_component_desc_get_value (desc, property);
+
+	if (stored == NULL)
+		return otherwise;
+	if (G_VALUE_HOLDS_STRING (stored) && g_value_get_string (stored) != NULL)
+		return g_value_get_string (stored);
+	if (G_VALUE_HOLDS_ENUM (stored))
+	{
+		g_autoptr(GEnumClass) klass = g_type_class_ref (G_VALUE_TYPE (stored));
+		const GEnumValue     *v = g_enum_get_value (klass, g_value_get_enum (stored));
+
+		return v != NULL ? v->value_nick : otherwise;
+	}
+	return otherwise;
+}
+
+/* ==========================================================================
+ * Looking at a level
+ * ========================================================================== */
+
+static gboolean
+drop_scripts (LrgNode  *node,
+              gpointer  user_data)
+{
+	while (lrg_node_get_scripts (node)->len > 0)
+		lrg_node_remove_script_at (node, 0);
+	return TRUE;
+}
+
+LrgWorld3D *
+editor_air_make_world (LrgEditor    *editor,
+                       const gchar  *project_dir,
+                       GError      **error)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)           level = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autofree gchar             *data = lrg_editor_serialize (editor);
+	g_autofree gchar             *dir = NULL;
+
+	if (type_of ("air3d") == G_TYPE_INVALID && !lrg_engine_startup (lrg_engine_get_default (), error))
+		return NULL;
+	if (project_dir != NULL)
+		dir = g_strdup (project_dir);
+	else if (lrg_editor_get_path (editor) != NULL)
+		dir = g_path_get_dirname (lrg_editor_get_path (editor));
+	else
+		dir = g_get_current_dir ();
+	lrg_level_serializer_set_project_root (serializer, project_dir);
+	level = lrg_level_serializer_load_from_data (serializer, data, -1, error);
+	if (level == NULL)
+		return NULL;
+	if (lrg_level_get_root (level) != NULL)
+		lrg_node_foreach (lrg_level_get_root (level), drop_scripts, NULL);
+	/* the level's mixer would replace the one in use */
+	lrg_level_set_audio_mixer (level, NULL);
+	world = lrg_world3d_new ();
+	if (!lrg_level_instantiate_3d_with_base_dir (level, world, NULL, dir, error))
+		return NULL;
+	return g_steal_pointer (&world);
+}
+
+/* What the look of something says when its names do not. */
+static const gchar *
+guess_by_look (LrgNode *node)
+{
+	LrgNodeVisual *visual = lrg_node_get_visual (node);
+	LrgMaterial3D *material = visual != NULL ? lrg_node_visual_get_material (visual) : NULL;
+	gfloat         c[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+	if (material == NULL)
+		return NULL;
+	lrg_material3d_get_color (material, &c[0], &c[1], &c[2], &c[3]);
+	return c[3] < 0.7f ? "glass" : NULL;
+}
+
+static gint
+surface_index (LrgNode *node)
+{
+	GPtrArray *components = lrg_node_get_components (node);
+	guint      i;
+
+	for (i = 0; i < components->len; i++)
+		if (g_strcmp0 (lrg_component_desc_get_type_name (g_ptr_array_index (components, i)), "air-surface3d") == 0)
+			return (gint) i;
+	return -1;
+}
+
+gboolean
+editor_air_set_material (LrgEditor   *editor,
+                         LrgNode     *node,
+                         const gchar *material)
+{
+	const gint     index = surface_index (node);
+	g_auto(GValue) value = G_VALUE_INIT;
+
+	if (index < 0)
+	{
+		g_autoptr(LrgComponentDesc) desc = lrg_component_desc_new ("air-surface3d");
+
+		lrg_component_desc_set_string (desc, "material", material);
+		lrg_editor_add_component (editor, node, desc);
+		return TRUE;
+	}
+	g_value_init (&value, G_TYPE_STRING);
+	g_value_set_string (&value, material);
+	return lrg_editor_set_component_value (editor, node, (guint) index, "material", &value, FALSE);
+}
+
+gboolean
+editor_air_breathe (LrgEditor    *editor,
+                    LrgAirReport *report,
+                    const gchar  *quality,
+                    guint        *out_named,
+                    guint        *out_plain)
+{
+	LrgLevel *level = lrg_editor_get_level (editor);
+	LrgNode  *root = level != NULL ? lrg_level_get_root (level) : NULL;
+	LrgNode  *air = root != NULL ? find_air (root) : NULL;
+	gboolean  any = FALSE;
+	gfloat    min[3];
+	gfloat    max[3];
+	guint     i;
+
+	*out_named = *out_plain = 0;
+	if (root == NULL)
+		return FALSE;
+	lrg_editor_begin_group (editor, "Make the Level Breathe");
+	for (i = 0; i < lrg_air_report_get_n_guesses (report); i++)
+	{
+		const LrgAirGuess *guess = lrg_air_report_get_guess (report, i);
+		LrgNode           *node = guess->guid != NULL ? lrg_editor_find_node (editor, guess->guid) : NULL;
+		const gchar       *material = guess->material;
+
+		if (guess->kind == LRG_AIR_GUESS_SAID || node == NULL)
+			continue;
+		if (guess->kind == LRG_AIR_GUESS_NOTHING)
+		{
+			material = guess_by_look (node);
+			if (material == NULL)
+			{
+				/* it stays without a word, so that everybody sees that nobody knows */
+				(*out_plain)++;
+				continue;
+			}
+		}
+		any = editor_air_set_material (editor, node, material) || any;
+		(*out_named)++;
+	}
+	if (air == NULL)
+	{
+		g_autoptr(LrgNode) node = NULL;
+
+		if (!lrg_air_report_get_box (report, min, max))
+			measure_level (editor, min, max);
+		node = make_air (min, max, quality);
+		lrg_editor_insert_node (editor, node, NULL, 0);
+		any = TRUE;
+	}
+	else
+	{
+		/* one that is off is what was meant to be switched on */
+		GPtrArray *components = lrg_node_get_components (air);
+
+		for (i = 0; i < components->len; i++)
+		{
+			g_auto(GValue)  value = G_VALUE_INIT;
+			GParamSpec     *spec = spec_of ("air3d", "quality");
+
+			if (g_strcmp0 (lrg_component_desc_get_type_name (g_ptr_array_index (components, i)), "air3d") != 0
+			    || strcmp (word_of (g_ptr_array_index (components, i), "quality", "off"), "off") != 0 || spec == NULL)
+				continue;
+			g_value_init (&value, G_PARAM_SPEC_VALUE_TYPE (spec));
+			if (lrg_property_value_from_string (&value, quality))
+				any = lrg_editor_set_component_value (editor, air, i, "quality", &value, FALSE) || any;
+			break;
+		}
+	}
+	lrg_editor_end_group (editor);
+	return any;
+}
+
+/* ==========================================================================
+ * In the viewport
+ * ========================================================================== */
+
+typedef struct
+{
+	gfloat at[3];
+	gfloat right[3];
+	gfloat up[3];
+	gfloat ahead[3];
+	gfloat m[16];
+} Place;
+
+static void
+place_of (LrgNode *node,
+          Place   *p)
+{
+	guint k;
+	guint i;
+
+	lrg_editor_node_get_world_matrix (node, p->m);
+	memcpy (p->at, p->m + 12, sizeof p->at);
+	for (i = 0; i < 3; i++)
+	{
+		gfloat *out = i == 0 ? p->right : i == 1 ? p->up : p->ahead;
+		gfloat  length = 0.0f;
+
+		for (k = 0; k < 3; k++)
+			length += p->m[4u * i + k] * p->m[4u * i + k];
+		length = sqrtf (MAX (length, 1e-12f)) * (i == 2 ? -1.0f : 1.0f);
+		for (k = 0; k < 3; k++)
+			out[k] = p->m[4u * i + k] / length;
+	}
+}
+
+static GrlVector3
+vec (const gfloat *p)
+{
+	GrlVector3 v;
+
+	v.x = p[0];
+	v.y = p[1];
+	v.z = p[2];
+	return v;
+}
+
+static void
+along (const gfloat *from,
+       const gfloat *way,
+       gfloat        length,
+       gfloat       *out)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+		out[k] = from[k] + way[k] * length;
+}
+
+static GrlColor
+tint (guint8   r,
+      guint8   g,
+      guint8   b,
+      gboolean selected)
+{
+	GrlColor c;
+
+	c.r = r;
+	c.g = g;
+	c.b = b;
+	c.a = selected ? 255 : 120;
+	return c;
+}
+
+static void
+arrow (LrgDebugDraw   *draw,
+       const gfloat   *from,
+       const gfloat   *way,
+       gfloat          length,
+       const GrlColor *color)
+{
+	gfloat     to[3];
+	GrlVector3 a = vec (from);
+	GrlVector3 b;
+
+	along (from, way, length, to);
+	b = vec (to);
+	lrg_debug_draw_arrow (draw, &a, &b, CLAMP (0.2f * length, 0.03f, 0.5f), color, 0.0f);
+}
+
+static void
+ring (LrgDebugDraw   *draw,
+      const gfloat   *at,
+      const gfloat   *normal,
+      gfloat          radius,
+      const GrlColor *color)
+{
+	GrlVector3 c = vec (at);
+	GrlVector3 n = vec (normal);
+
+	lrg_debug_draw_circle (draw, &c, &n, radius, color, 0.0f);
+}
+
+static void G_GNUC_PRINTF (4, 5)
+label (LrgDebugDraw   *draw,
+       const gfloat   *at,
+       const GrlColor *color,
+       const gchar    *format,
+       ...)
+{
+	g_autofree gchar *text = NULL;
+	va_list           args;
+	GrlVector3        p = vec (at);
+
+	va_start (args, format);
+	text = g_strdup_vprintf (format, args);
+	va_end (args);
+	p.y += 0.15f;
+	lrg_debug_draw_text (draw, &p, text, color, 0.0f);
+}
+
+/* The box of a part, in the level: that of air stands on its entity, others have it in
+ * their middle. */
+static gboolean
+box_of (LrgComponentDesc *desc,
+        const gfloat     *at,
+        gfloat           *min,
+        gfloat           *max)
+{
+	const gchar *type = lrg_component_desc_get_type_name (desc);
+	gfloat       size[3];
+	guint        k;
+
+	if (g_strcmp0 (type, "air3d") != 0 && g_strcmp0 (type, "air-flow3d") != 0 && g_strcmp0 (type, "air-sound3d") != 0
+	    && g_strcmp0 (type, "liquid3d") != 0 && g_strcmp0 (type, "liquid-particles3d") != 0)
+		return FALSE;
+	size[0] = (gfloat) editor_air_number (desc, "size-x");
+	size[1] = (gfloat) editor_air_number (desc, "size-y");
+	size[2] = (gfloat) editor_air_number (desc, "size-z");
+	for (k = 0; k < 3; k++)
+	{
+		min[k] = at[k] - 0.5f * size[k];
+		if (k == 1 && (strcmp (type, "air3d") == 0 || strcmp (type, "air-flow3d") == 0))
+			min[k] = at[k];
+		max[k] = min[k] + size[k];
+	}
+	return size[0] > 0.0f && size[1] > 0.0f && size[2] > 0.0f;
+}
+
+/* How far from a charge its wave still has @pascal. */
+static gfloat
+reach_of_wave (gdouble  tnt,
+               gboolean on_ground,
+               gdouble  pascal)
+{
+	gdouble near = 0.5 * cbrt (tnt);
+	gdouble far = 400.0 * cbrt (tnt);
+	guint   i;
+
+	for (i = 0; i < 24; i++)
+	{
+		const gdouble middle = sqrt (near * far);
+		LrgBlastWave  wave;
+
+		if (lrg_blast_wave_init (&wave, tnt, middle, on_ground ? LRG_BLAST_BURST_GROUND : LRG_BLAST_BURST_AIR) && wave.peak > pascal)
+			near = middle;
+		else
+			far = middle;
+	}
+	return (gfloat) near;
+}
+
+gboolean
+editor_air_is_part (LrgNode *node)
+{
+	GPtrArray *components = lrg_node_get_components (node);
+	guint      i;
+
+	for (i = 0; i < components->len; i++)
+	{
+		const gchar *type = lrg_component_desc_get_type_name (g_ptr_array_index (components, i));
+
+		if (type != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid")) && strcmp (type, "air-surface3d") != 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static void
+draw_part (LrgComponentDesc *desc,
+           const Place      *p,
+           LrgDebugDraw     *draw,
+           gboolean          selected)
+{
+	const gchar *type = lrg_component_desc_get_type_name (desc);
+	const gfloat upward[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat       min[3];
+	gfloat       max[3];
+
+	if (type == NULL)
+		return;
+	if (box_of (desc, p->at, min, max))
+	{
+		const gboolean wet = g_str_has_prefix (type, "liquid");
+		const GrlColor c = wet ? tint (70, 130, 255, selected) : tint (110, 230, 230, selected);
+		GrlVector3     a = vec (min);
+		GrlVector3     b = vec (max);
+
+		lrg_debug_draw_box (draw, &a, &b, &c, 0.0f);
+		if (strcmp (type, "air3d") == 0 || strcmp (type, "air-flow3d") == 0)
+		{
+			const gdouble angle = editor_air_number (desc, "wind-heading") * G_PI / 180.0;
+			const gfloat  speed = (gfloat) editor_air_number (desc, "wind-speed");
+			const gfloat  way[3] = { (gfloat) cos (angle), 0.0f, (gfloat) sin (angle) };
+			const gfloat  top[3] = { 0.5f * (min[0] + max[0]), max[1], 0.5f * (min[2] + max[2]) };
+
+			if (speed > 0.0f)
+			{
+				arrow (draw, top, way, CLAMP (0.3f * speed, 0.5f, 6.0f), &c);
+				if (selected)
+					label (draw, top, &c, "wind %.3g m/s", (gdouble) speed);
+			}
+		}
+	}
+	else if (strcmp (type, "air-gun3d") == 0)
+	{
+		const GrlColor c = tint (255, 170, 60, selected);
+		const gfloat   stray = (gfloat) tan (editor_air_number (desc, "spread") * G_PI / 180.0);
+		const gfloat   far = MIN ((gfloat) editor_air_number (desc, "range"), 20.0f);
+		gfloat         end[3];
+
+		arrow (draw, p->at, p->ahead, 0.4f, &c);
+		if (selected)
+		{
+			GrlVector3 a = vec (p->at);
+			GrlVector3 b;
+
+			along (p->at, p->ahead, far, end);
+			b = vec (end);
+			lrg_debug_draw_line (draw, &a, &b, &c, 0.0f);
+			if (stray > 0.0f)
+				ring (draw, end, p->ahead, stray * far, &c);
+			label (draw, p->at, &c, "%s", word_of (desc, "profile", "pistol-9mm"));
+		}
+	}
+	else if (strcmp (type, "air-charge3d") == 0)
+	{
+		const GrlColor c = tint (255, 80, 60, selected);
+		const gdouble  tnt = editor_air_number (desc, "mass") * lrg_blast_get_equivalence (word_of (desc, "explosive", "tnt"));
+
+		ring (draw, p->at, upward, 0.15f, &c);
+		if (selected && tnt > 0.0)
+		{
+			/* eardrums begin to go at 35 kPa, ordinary windows at 5 or so */
+			static const gdouble levels[] = { 35000.0, 5000.0 };
+			static const gchar  *const what[] = { "eardrums", "windows" };
+			const gboolean       ground = editor_air_number (desc, "on-ground") != 0.0;
+			guint                i;
+
+			for (i = 0; i < 2; i++)
+			{
+				const gfloat r = reach_of_wave (tnt, ground, levels[i]);
+				gfloat       edge[3];
+
+				ring (draw, p->at, upward, r, &c);
+				memcpy (edge, p->at, sizeof edge);
+				edge[0] += r;
+				label (draw, edge, &c, "%s, %.0f kPa at %.1f m", what[i], levels[i] * 1e-3, (gdouble) r);
+			}
+		}
+	}
+	else if (strcmp (type, "air-vent3d") == 0)
+	{
+		const GrlColor c = tint (120, 255, 160, selected);
+		const gfloat   radius = (gfloat) editor_air_number (desc, "radius");
+		const gfloat   flow = (gfloat) editor_air_number (desc, "flow");
+		const gchar   *kind = word_of (desc, "kind", "fan");
+		const gfloat   back[3] = { -p->ahead[0], -p->ahead[1], -p->ahead[2] };
+		const gfloat   speed = flow / (gfloat) (G_PI * radius * radius);
+
+		ring (draw, p->at, p->ahead, radius, &c);
+		if (strcmp (kind, "exhaust") == 0)
+		{
+			gfloat from[3];
+
+			along (p->at, p->ahead, 0.6f, from);
+			arrow (draw, from, back, 0.55f, &c);
+		}
+		else
+			/* to where the jet has half of its speed: 13.7 roots of the area */
+			arrow (draw, p->at, p->ahead, selected ? 13.7f * radius * 1.77f : 0.6f, &c);
+		if (strcmp (kind, "through") == 0)
+		{
+			GrlVector3 a = vec (p->at);
+			GrlVector3 b;
+			gfloat     from[3];
+
+			along (p->at, back, (gfloat) editor_air_number (desc, "depth"), from);
+			b = vec (from);
+			lrg_debug_draw_line (draw, &a, &b, &c, 0.0f);
+			ring (draw, from, p->ahead, 0.5f * radius, &c);
+		}
+		if (selected)
+			label (draw, p->at, &c, "%.3g m\302\263/s, %.2g m/s", (gdouble) flow, (gdouble) speed);
+	}
+	else if (strcmp (type, "air-tank3d") == 0)
+	{
+		const GrlColor c = tint (255, 230, 90, selected);
+		GrlVector3     a = vec (p->at);
+
+		lrg_debug_draw_sphere (draw, &a, cbrtf ((gfloat) (editor_air_number (desc, "volume") * 0.75 / G_PI)), &c, 0.0f);
+		if (selected)
+			label (draw, p->at, &c, "%.0f bar %s, %.3g l", editor_air_number (desc, "pressure") * 1e-5, word_of (desc, "gas", "air"),
+			       1000.0 * editor_air_number (desc, "volume"));
+	}
+	else if (strcmp (type, "air-source3d") == 0)
+	{
+		const GrlColor c = tint (200, 255, 90, selected);
+
+		ring (draw, p->at, upward, 0.12f, &c);
+		arrow (draw, p->at, upward, 0.35f, &c);
+		if (selected)
+			label (draw, p->at, &c, "%.3g g/s %s, %.3g W", editor_air_number (desc, "rate"), word_of (desc, "species", "methane"),
+			       editor_air_number (desc, "watts"));
+	}
+	else if (strcmp (type, "air-pane3d") == 0)
+	{
+		const GrlColor c = tint (150, 220, 255, selected);
+		GrlVector3     half;
+
+		half.x = 0.5f * (gfloat) editor_air_number (desc, "size-x");
+		half.y = 0.5f * (gfloat) editor_air_number (desc, "size-y");
+		half.z = 0.5f * (gfloat) editor_air_number (desc, "size-z");
+		lrg_debug_draw_oriented_box (draw, p->m, &half, &c, 0.0f);
+		if (selected)
+		{
+			gfloat size[3] = { 2.0f * half.x, 2.0f * half.y, 2.0f * half.z };
+			guint  thin = size[0] < size[1] ? (size[0] < size[2] ? 0 : 2) : (size[1] < size[2] ? 1 : 2);
+
+			label (draw, p->at, &c, "breaks at %.2g kPa",
+			       1e-3 * lrg_air_pane_get_strength (size[(thin + 1u) % 3u], size[(thin + 2u) % 3u], editor_air_number (desc, "thickness"),
+			                                         1e6 * editor_air_number (desc, "strength")));
+		}
+	}
+	else if (strcmp (type, "air-smoke3d") == 0)
+	{
+		const GrlColor c = tint (200, 200, 200, selected);
+
+		ring (draw, p->at, p->up, (gfloat) editor_air_number (desc, "radius"), &c);
+		arrow (draw, p->at, p->up, 0.5f, &c);
+	}
+	else if (strcmp (type, "liquid-source3d") == 0)
+	{
+		const GrlColor c = tint (70, 130, 255, selected);
+		const gfloat   rate = (gfloat) editor_air_number (desc, "rate");
+		gfloat         v[3];
+		gfloat         speed;
+
+		v[0] = (gfloat) editor_air_number (desc, "velocity-x");
+		v[1] = (gfloat) editor_air_number (desc, "velocity-y");
+		v[2] = (gfloat) editor_air_number (desc, "velocity-z");
+		speed = sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+		ring (draw, p->at, upward, MAX ((gfloat) editor_air_number (desc, "radius"), 0.03f), &c);
+		if (speed > 0.0f)
+		{
+			const gfloat way[3] = { v[0] / speed, v[1] / speed, v[2] / speed };
+
+			arrow (draw, p->at, way, CLAMP (0.2f * speed, 0.3f, 3.0f), &c);
+		}
+		else if (rate != 0.0f)
+		{
+			const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+
+			arrow (draw, p->at, down, 0.35f, &c);
+		}
+		if (selected)
+			label (draw, p->at, &c, "%.3g l/s", 1000.0 * (gdouble) rate);
+	}
+}
+
+void
+editor_air_draw_node (LrgNode      *node,
+                      LrgDebugDraw *draw,
+                      gboolean      selected)
+{
+	GPtrArray *components = lrg_node_get_components (node);
+	Place      p;
+	guint      i;
+
+	place_of (node, &p);
+	for (i = 0; i < components->len; i++)
+		draw_part (g_ptr_array_index (components, i), &p, draw, selected);
+}
+
+static void
+add_handle (GArray       *out,
+            guint         component,
+            const gchar  *property,
+            const gfloat *from,
+            const gfloat *axis,
+            gfloat        value,
+            gfloat        factor)
+{
+	EditorAirHandle h;
+
+	h.component = component;
+	h.property = property;
+	h.factor = factor;
+	memcpy (h.from, from, sizeof h.from);
+	memcpy (h.axis, axis, sizeof h.axis);
+	along (from, axis, value / factor, h.at);
+	g_array_append_val (out, h);
+}
+
+GArray *
+editor_air_handles (LrgNode *node)
+{
+	static const gchar *const sizes[3] = { "size-x", "size-y", "size-z" };
+	static const gfloat       axes[3][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } };
+	GArray                   *out = g_array_new (FALSE, FALSE, sizeof (EditorAirHandle));
+	GPtrArray                *components = lrg_node_get_components (node);
+	Place                     p;
+	guint                     i;
+	guint                     k;
+
+	place_of (node, &p);
+	for (i = 0; i < components->len; i++)
+	{
+		LrgComponentDesc *desc = g_ptr_array_index (components, i);
+		const gchar      *type = lrg_component_desc_get_type_name (desc);
+		gfloat            min[3];
+		gfloat            max[3];
+
+		if (type == NULL)
+			continue;
+		if (box_of (desc, p.at, min, max))
+		{
+			for (k = 0; k < 3; k++)
+			{
+				/* on the middle of a side; pulled, both sides move */
+				gfloat   from[3] = { p.at[0], 0.5f * (min[1] + max[1]), p.at[2] };
+				gboolean stands = k == 1 && min[1] == p.at[1];
+
+				if (stands)
+					from[1] = min[1];
+				add_handle (out, i, sizes[k], from, axes[k], max[k] - min[k], stands ? 1.0f : 2.0f);
+			}
+		}
+		else if (strcmp (type, "air-pane3d") == 0)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				const gfloat *axis = k == 0 ? p.right : k == 1 ? p.up : p.ahead;
+				const gfloat  size = (gfloat) editor_air_number (desc, sizes[k]);
+				gfloat        scale = 0.0f;
+				guint         j;
+
+				for (j = 0; j < 3; j++)
+					scale += p.m[4u * k + j] * p.m[4u * k + j];
+				scale = sqrtf (scale);
+				/* nobody pulls glass thicker by hand */
+				if (size > 0.05f && scale > 0.0f)
+					add_handle (out, i, sizes[k], p.at, axis, size, 2.0f / scale);
+			}
+		}
+		else if (strcmp (type, "air-vent3d") == 0)
+		{
+			add_handle (out, i, "radius", p.at, p.right, (gfloat) editor_air_number (desc, "radius"), 1.0f);
+			if (strcmp (word_of (desc, "kind", "fan"), "through") == 0)
+			{
+				const gfloat back[3] = { -p.ahead[0], -p.ahead[1], -p.ahead[2] };
+
+				add_handle (out, i, "depth", p.at, back, (gfloat) editor_air_number (desc, "depth"), 1.0f);
+			}
+		}
+		else if (strcmp (type, "air-smoke3d") == 0 || strcmp (type, "liquid-source3d") == 0)
+			add_handle (out, i, "radius", p.at, p.right, (gfloat) editor_air_number (desc, "radius"), 1.0f);
+		else if (strcmp (type, "air-charge3d") == 0)
+			add_handle (out, i, "walls", p.at, axes[0], (gfloat) editor_air_number (desc, "walls"), 1.0f);
+	}
+	return out;
+}
