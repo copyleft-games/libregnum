@@ -596,6 +596,27 @@ lrgeditorctl weather set-param fx/sky.rweather storm 0 density 0.8
 lrgeditorctl weather preview fx/sky.rweather preset=clear transition_to=storm
 #+end_src
 
+**** Air
+:PROPERTIES:
+:CUSTOM_ID: verbs-air
+:END:
+Sound, wind, gas, smoke and liquids of a level ([[file:air.org][Air]]; parameters in the [[file:ipc-protocol.org::#ipc-air][IPC protocol]]). =air bake= starts a job: =--wait= waits for it.
+
+| Command | Method |
+|---------+--------|
+| =air info= | =air.info= |
+| =air materials= | =air.materials= |
+| =air material MATERIAL --node N= | =air.material= |
+| =air breathe [QUALITY]= | =air.breathe= |
+| =air items= | =air.items= |
+| =air create KIND [location=[x,y,z]]= | =air.create= |
+| =air presets [TYPE]= | =air.presets= |
+| =air preset NAME --node N= | =air.preset= |
+| =air sounds [listener=[x,y,z]]= | =air.sounds= |
+| =air bake [OUTPUT] [level=1] [seconds=0.8]= | =air.bake= |
+| =air show [PAGE] [overlay=["rooms"]]= | =air.show= |
+| =air slice [QUANTITY] [axis=y] [at=1.2]= | =air.slice= |
+
 **** Studio
 :PROPERTIES:
 :CUSTOM_ID: verbs-studio

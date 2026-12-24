@@ -78,6 +78,8 @@ enum
 	PROP_SPREAD,
 	PROP_MAX_CASINGS,
 	PROP_FLASH,
+	PROP_FIRING,
+	PROP_ROUNDS,
 	N_PROPS
 };
 
@@ -729,6 +731,8 @@ lrg_air_gun_component_get_property (GObject    *object,
 	case PROP_SPREAD:      g_value_set_double (value, self->spread); break;
 	case PROP_MAX_CASINGS: g_value_set_uint (value, self->max_casings); break;
 	case PROP_FLASH:       g_value_set_boolean (value, self->flash); break;
+	case PROP_FIRING:      g_value_set_boolean (value, self->trigger); break;
+	case PROP_ROUNDS:      g_value_set_uint (value, lrg_air_gun_component_get_rounds (self)); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -770,6 +774,12 @@ lrg_air_gun_component_set_property (GObject      *object,
 	case PROP_SPREAD:      self->spread = g_value_get_double (value); break;
 	case PROP_MAX_CASINGS: self->max_casings = g_value_get_uint (value); break;
 	case PROP_FLASH:       self->flash = g_value_get_boolean (value); break;
+	case PROP_FIRING:
+		if (!g_value_get_boolean (value))
+			lrg_air_gun_component_release (self);
+		else if (!self->trigger)
+			(void) lrg_air_gun_component_fire (self, 0, 0.0);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -859,6 +869,27 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 */
 	properties[PROP_FLASH] = g_param_spec_boolean ("flash", NULL, "Whether the muzzle flashes", TRUE,
 	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirGunComponent:firing:
+	 *
+	 * Whether the trigger is held: lrg_air_gun_component_fire() until it is let go,
+	 * for scripts, timelines and levels that only know properties.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_FIRING] = g_param_spec_boolean ("firing", NULL, "Whether the trigger is held", FALSE,
+	                                                G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirGunComponent:rounds:
+	 *
+	 * Rounds that are left.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_ROUNDS] = g_param_spec_uint ("rounds", NULL, "Rounds that are left", 0, G_MAXUINT, 0,
+	                                             G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**

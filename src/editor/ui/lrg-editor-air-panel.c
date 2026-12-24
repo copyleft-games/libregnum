@@ -69,6 +69,15 @@ typedef struct
 	gint       selected;
 } List;
 
+/* A text in the viewport.  They are painted over the picture, for a text in the 3D
+ * pass would be as small as what it is about. */
+typedef struct
+{
+	gfloat   at[3];
+	GrlColor color;
+	gchar   *text;
+} Label;
+
 struct _LrgEditorAirPanel
 {
 	LrgContainer         parent_instance;
@@ -77,6 +86,7 @@ struct _LrgEditorAirPanel
 	LrgWorld3DRenderer  *runtime;        /* weak */
 	gulong               overlay_id;
 	LrgDebugDraw        *draw;
+	GArray              *labels;         /* Label: the texts of the last drawing */
 
 	LrgEditorAirPage     page;
 	LrgEditorAirOverlay  overlay;
@@ -786,8 +796,8 @@ fill_sounds (LrgEditorAirPanel *self)
 		else if (!s->found)
 			row = list_add (&self->sounds, s->name, s->guid, "only through walls");
 		else
-			row = list_add (&self->sounds, s->name, s->guid, "%.1f m   %s   %.0f dB less, %.0f at 4 kHz", (gdouble) s->path.length,
-			                s->path.in_sight ? "in sight" : s->path.n_bends == 1 ? "1 corner" : s->path.n_bends == 2 ? "2 corners" : "corners",
+			row = list_add (&self->sounds, s->name, s->guid, "%.1f m   %s   -%.0f dB, -%.0f", (gdouble) s->path.length,
+			                s->path.in_sight ? "in sight" : s->path.n_bends == 1 ? "1 corner" : s->path.n_bends == 2 ? "2 corners" : "3 or more",
 			                20.0 * log10 (MAX (s->path.length, 0.1f)) + (gdouble) s->path.loss[3],
 			                20.0 * log10 (MAX (s->path.length, 0.1f)) + (gdouble) s->path.loss[6]);
 		row->dot = !s->in_air ? rgb (150, 150, 150) : !s->found ? rgb (240, 170, 60) : s->path.in_sight ? rgb (90, 200, 110) : rgb (120, 170, 230);
@@ -853,8 +863,12 @@ fill_costs (LrgEditorAirPanel *self)
 	{
 		LrgAirSmoke *smoke = lrg_air_flow_component_get_smoke (lrg_air_component_get_flow_component (air));
 
-		list_add (&self->costs, lrg_air_smoke_get_backend (smoke) == LRG_AIR_BACKEND_GPU ? "Smoke on the card" : "Smoke on all processors", NULL,
-		          "%.2f ms", lrg_air_smoke_get_time (smoke));
+		const gdouble took = lrg_air_smoke_get_time (smoke);
+
+		/* cards without timers say less than nothing */
+		if (took >= 0.0)
+			list_add (&self->costs, lrg_air_smoke_get_backend (smoke) == LRG_AIR_BACKEND_GPU ? "Smoke on the card" : "Smoke on all processors",
+			          NULL, "%.2f ms", took);
 	}
 	list_filled (&self->costs, n_costs);
 }
@@ -1303,6 +1317,70 @@ draw_slice (LrgEditorAirPanel *self,
 	lrg_air_slice_debug_draw (self->slice, draw, 0.75f, self->arrows);
 }
 
+static void
+label_clear (gpointer data)
+{
+	g_free (((Label *) data)->text);
+}
+
+static void
+keep_labels (LrgEditorAirPanel *self,
+             LrgDebugDraw      *draw)
+{
+	guint i;
+
+	g_array_set_size (self->labels, 0);
+	for (i = 0; i < lrg_debug_draw_get_count (draw); i++)
+	{
+		Label      label;
+		GrlVector3 at;
+
+		if (lrg_debug_draw_get_primitive_text (draw, i) == NULL || !lrg_debug_draw_get_primitive_point (draw, i, 0, &at)
+		    || !lrg_debug_draw_get_primitive_color (draw, i, &label.color))
+			continue;
+		label.at[0] = at.x;
+		label.at[1] = at.y;
+		label.at[2] = at.z;
+		label.text = g_strdup (lrg_debug_draw_get_primitive_text (draw, i));
+		g_array_append_val (self->labels, label);
+	}
+}
+
+static void
+paint_labels (LrgEditorAirPanel   *self,
+              LrgPaintList        *list,
+              LrgTheme            *theme,
+              const LrgEditorView *view,
+              gfloat               ox,
+              gfloat               oy,
+              gfloat               scale)
+{
+	GrlFont     *font = lrg_theme_get_ui_font (theme);
+	const gfloat fs = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL);
+	guint        i;
+
+	for (i = 0; i < self->labels->len; i++)
+	{
+		const Label *label = &g_array_index (self->labels, Label, i);
+		GrlColor     back = rgb (0, 0, 0);
+		GrlColor     ink = label->color;
+		gfloat       x;
+		gfloat       y;
+		gfloat       w = 0.0f;
+		gfloat       h = 0.0f;
+
+		if (!lrg_editor_view_project (view, label->at, &x, &y, NULL))
+			continue;
+		lrg_paint_measure_text (font, label->text, fs, 0.0f, &w, &h);
+		x = roundf (ox + x * scale - 0.5f * w);
+		y = roundf (oy + y * scale - 0.5f * fs);
+		back.a = 150;
+		ink.a = 255;
+		lrg_paint_list_rect (list, x - 5.0f, y - 2.0f, w + 10.0f, fs + 6.0f, 4.0f, &back);
+		lrg_paint_list_text (list, font, label->text, x, y, fs, 0.0f, &ink);
+	}
+}
+
 guint
 lrg_editor_air_panel_record_overlay (LrgEditorAirPanel *self,
                                      LrgDebugDraw      *draw)
@@ -1328,12 +1406,11 @@ lrg_editor_air_panel_record_overlay (LrgEditorAirPanel *self,
 		draw_walls (self, draw);
 	if ((self->overlay & LRG_EDITOR_AIR_OVERLAY_WAYS) && playing_world (self) == NULL)
 		draw_ways (self, draw);
+	/* through ceilings, too: a floor plan is looked at from above */
 	if (self->overlay & LRG_EDITOR_AIR_OVERLAY_SLICE)
-	{
-		lrg_debug_draw_set_depth_test (draw, TRUE);
 		draw_slice (self, draw);
-	}
 	lrg_debug_draw_pop (draw);
+	keep_labels (self, draw);
 	return lrg_debug_draw_get_count (draw);
 }
 
@@ -1415,6 +1492,7 @@ lrg_editor_air_panel_paint_handles (LrgEditorAirPanel   *self,
 	g_return_val_if_fail (LRG_IS_EDITOR_AIR_PANEL (self), 0);
 	g_return_val_if_fail (list != NULL && theme != NULL && view != NULL, 0);
 
+	paint_labels (self, list, theme, view, ox, oy, scale);
 	node = handled_node (self);
 	handles = node != NULL ? editor_air_handles (node) : NULL;
 	for (i = 0; handles != NULL && i < handles->len; i++)
@@ -2277,7 +2355,6 @@ lrg_editor_air_panel_layout_children (LrgContainer *container)
 
 	if (self->scroll == NULL)
 		return;
-	editor_panel_fit_toolbar (self->header, lrg_widget_get_width (LRG_WIDGET (self)) - 16.0f);
 	editor_panel_place_column (container, self->top, self->scroll, NULL);
 }
 
@@ -2305,6 +2382,7 @@ lrg_editor_air_panel_finalize (GObject *object)
 	LrgEditorAirPanel *self = LRG_EDITOR_AIR_PANEL (object);
 
 	let_go (self);
+	g_array_unref (self->labels);
 	g_array_unref (self->costs.rows);
 	g_array_unref (self->rooms.rows);
 	g_array_unref (self->openings.rows);
@@ -2339,6 +2417,8 @@ static void
 lrg_editor_air_panel_init (LrgEditorAirPanel *self)
 {
 	self->draw = lrg_debug_draw_new ();
+	self->labels = g_array_new (FALSE, FALSE, sizeof (Label));
+	g_array_set_clear_func (self->labels, label_clear);
 	self->overlay = LRG_EDITOR_AIR_OVERLAY_PARTS;
 	self->drag = self->hot = -1;
 	self->axis = 1;
@@ -2450,6 +2530,7 @@ build_pages (LrgEditorAirPanel *self,
 	}
 	row = new_row (self->level_row, "Budget, ms");
 	self->budget = fill (row, lrg_spin_box_new_with_range (0.0, 1000.0, 0.5), "air-budget");
+	lrg_spin_box_set_digits (self->budget, 1);
 	row = new_row (self->pages[0], NULL);
 	add_to (row, editor_chip_new ("air-breathe", LRG_ICON_STAR, "Make This Level Breathe", on_breathe, self));
 	self->costs.widget = custom (self->pages[0], "air-costs", &list_funcs, self);
@@ -2460,7 +2541,7 @@ build_pages (LrgEditorAirPanel *self,
 	{
 		g_autofree gchar *name = g_strdup_printf ("air-overlay-%u", i);
 
-		self->overlay_chips[i] = add_to (row, editor_chip_new (name, LRG_ICON_EYE, overlays[i], on_overlay, self));
+		self->overlay_chips[i] = add_to (row, editor_chip_new (name, LRG_ICON_NONE, overlays[i], on_overlay, self));
 	}
 	self->rooms.widget = custom (self->pages[1], "air-rooms", &list_funcs, self);
 	(void) muted (self, self->pages[1], "air-openings-title", "Openings");
@@ -2480,7 +2561,7 @@ build_pages (LrgEditorAirPanel *self,
 	row = new_row (self->pages[3], NULL);
 	self->overlay_chips[4] = add_to (row, editor_chip_new ("air-overlay-4", LRG_ICON_EYE, overlays[4], on_overlay, self));
 	(void) muted (self, self->pages[3], "air-sounds-title",
-	              "The shortest way of each sound to the listener, or to the camera when the level has none; without echoes and the room.");
+	              "The shortest way of each sound to the listener, or to the camera when the level has none, and what it loses at 500 Hz and 4 kHz; without echoes and the room.");
 	self->sounds.widget = custom (self->pages[3], "air-sounds", &list_funcs, self);
 
 	/* a slice */
@@ -2508,6 +2589,7 @@ build_pages (LrgEditorAirPanel *self,
 	lrg_combo_box_append (self->axis_box, "From the front, at z");
 	lrg_combo_box_append (self->axis_box, "From the side, at x");
 	self->at_box = fill (row, lrg_spin_box_new_with_range (-10000.0, 10000.0, 0.1), "air-at");
+	lrg_spin_box_set_digits (self->at_box, 2);
 	self->legend = custom (self->pages[4], "air-legend", &legend_funcs, self);
 	self->slice_hint = muted (self, self->pages[4], "air-slice-hint", "Play the level to see its air move.");
 
@@ -2520,6 +2602,7 @@ build_pages (LrgEditorAirPanel *self,
 	lrg_combo_box_set_selected (self->bake_cells, 1);
 	row = new_row (self->pages[5], "Seconds");
 	self->bake_seconds = fill (row, lrg_spin_box_new_with_range (0.1, 5.0, 0.1), "air-bake-seconds");
+	lrg_spin_box_set_digits (self->bake_seconds, 1);
 	lrg_spin_box_set_value (self->bake_seconds, 0.8);
 	row = new_row (self->pages[5], "File");
 	self->bake_output = fill (row, lrg_text_input_new_with_placeholder ("beside the level (.rair)"), "air-bake-output");
@@ -2563,13 +2646,16 @@ lrg_editor_air_panel_new (LrgEditorApp *app)
 	self->top = LRG_WIDGET (lrg_vbox_new ());
 	lrg_container_set_spacing (LRG_CONTAINER (self->top), 4.0f);
 	lrg_widget_set_margin (self->top, &pad);
-	self->header = new_row (self->top, NULL);
-	lrg_container_set_spacing (LRG_CONTAINER (self->header), 2.0f);
-	lrg_widget_set_name (self->header, "air-header");
 	for (i = 0; i < N_PAGES; i++)
 	{
 		g_autofree gchar *name = g_strconcat ("air-page-", page_names[i], NULL);
 
+		/* a side panel is not wide enough for seven */
+		if (i == 0 || i == 4)
+		{
+			self->header = new_row (self->top, NULL);
+			lrg_container_set_spacing (LRG_CONTAINER (self->header), 2.0f);
+		}
 		self->page_chips[i] = add_to (self->header, editor_chip_new (name, LRG_ICON_NONE, page_labels[i], on_page, self));
 	}
 	lrg_container_add_child (LRG_CONTAINER (self), self->top);

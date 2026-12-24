@@ -538,6 +538,9 @@ TEST_SOURCES := \
 	test-term.c \
 	test-scripting-native.c
 
+# Each of its scripts runs where its language is built in
+TEST_SOURCES += test-scripting-air.c
+
 # Match the optional scripting sources selected by the library build.
 ifeq ($(HAS_LUAJIT),1)
 TEST_SOURCES += test-scripting.c

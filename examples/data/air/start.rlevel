@@ -1,0 +1,145 @@
+# start.rlevel - docs/modules/air/start.org, tests/test-scripting-air.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Two rooms with a door between them and a window to the garden, and one of each
+# thing that the page "Air from zero" adds.  Rotations are in radians.
+type: level
+name: air-start
+default_view: 3d
+nodes:
+  - name: Air
+    guid: a5000000-0000-4000-8000-000000000001
+    transform: {location: [4.1, -1, 2]}
+    components:
+      - {type: air3d, props: {quality: medium, size-x: 14, size-y: 6, size-z: 10, wind-speed: 4, seed: 7}}
+  - name: Sun
+    guid: a5000000-0000-4000-8000-000000000002
+    transform: {rotation: [-0.9, 0.7, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Camera
+    guid: a5000000-0000-4000-8000-000000000003
+    transform: {location: [1.0, 1.6, 3.2], rotation: [-0.1, -1.2, 0]}
+    visual: {kind: camera, params: {fov: 70}}
+  - name: Wooden floor
+    guid: a5000000-0000-4000-8000-000000000010
+    transform: {location: [4.1, -0.1, 2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.45, 0.31, 0.2, 1.0]}, params: {size_x: 8.6, size_y: 0.2, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [4.3, 0.1, 2.2]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood-floor}}
+  - name: Ceiling
+    guid: a5000000-0000-4000-8000-000000000011
+    transform: {location: [4.1, 2.6, 2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.8, 0.78, 1.0]}, params: {size_x: 8.6, size_y: 0.2, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [4.3, 0.1, 2.2]}]}
+    components:
+      - {type: air-surface3d, props: {material: plaster}}
+  - name: Brick wall W
+    guid: a5000000-0000-4000-8000-000000000012
+    transform: {location: [-0.1, 1.25, 2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.25, 0.18, 1.0]}, params: {size_x: 0.2, size_y: 2.5, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 2.2]}]}
+  - name: Brick wall N
+    guid: a5000000-0000-4000-8000-000000000013
+    transform: {location: [4.1, 1.25, -0.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.25, 0.18, 1.0]}, params: {size_x: 8.2, size_y: 2.5, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [4.1, 1.25, 0.1]}]}
+  - name: Brick wall S
+    guid: a5000000-0000-4000-8000-000000000014
+    transform: {location: [4.1, 1.25, 4.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.25, 0.18, 1.0]}, params: {size_x: 8.2, size_y: 2.5, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [4.1, 1.25, 0.1]}]}
+  - name: Plaster wall, left of the door
+    guid: a5000000-0000-4000-8000-000000000015
+    transform: {location: [4.1, 1.25, 0.75]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.8, 0.78, 1.0]}, params: {size_x: 0.2, size_y: 2.5, size_z: 1.5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 0.75]}]}
+  - name: Plaster wall, right of the door
+    guid: a5000000-0000-4000-8000-000000000016
+    transform: {location: [4.1, 1.25, 3.25]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.8, 0.78, 1.0]}, params: {size_x: 0.2, size_y: 2.5, size_z: 1.5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 0.75]}]}
+  - name: Plaster over the door
+    guid: a5000000-0000-4000-8000-000000000017
+    transform: {location: [4.1, 2.25, 2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.8, 0.78, 1.0]}, params: {size_x: 0.2, size_y: 0.5, size_z: 1}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.25, 0.5]}]}
+  - name: Brick wall E, below the window
+    guid: a5000000-0000-4000-8000-000000000018
+    transform: {location: [8.3, 0.5, 2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.25, 0.18, 1.0]}, params: {size_x: 0.2, size_y: 1, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.5, 2.2]}]}
+  - name: Brick wall E, over the window
+    guid: a5000000-0000-4000-8000-000000000019
+    transform: {location: [8.3, 2.25, 2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.25, 0.18, 1.0]}, params: {size_x: 0.2, size_y: 0.5, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.25, 2.2]}]}
+  - name: Brick wall E, left of the window
+    guid: a5000000-0000-4000-8000-00000000001a
+    transform: {location: [8.3, 1.5, 0.65]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.25, 0.18, 1.0]}, params: {size_x: 0.2, size_y: 1, size_z: 1.7}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.5, 0.85]}]}
+  - name: Brick wall E, right of the window
+    guid: a5000000-0000-4000-8000-00000000001b
+    transform: {location: [8.3, 1.5, 3.35]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.25, 0.18, 1.0]}, params: {size_x: 0.2, size_y: 1, size_z: 1.7}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.5, 0.85]}]}
+  - name: Window
+    guid: a5000000-0000-4000-8000-000000000020
+    transform: {location: [8.3, 1.5, 2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.35]}, params: {size_x: 0.02, size_y: 1, size_z: 1}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.01, 0.5, 0.5]}]}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+      - {type: air-pane3d, props: {size-x: 0.02, size-y: 1, size-z: 1, thickness: 0.004, strength: 45, shards: 20}}
+  - name: Carpet
+    guid: a5000000-0000-4000-8000-000000000021
+    transform: {location: [2, 0.01, 2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.45, 0.2, 0.22, 1.0]}, params: {size_x: 3.6, size_y: 0.02, size_z: 3.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Curtain
+    guid: a5000000-0000-4000-8000-000000000022
+    transform: {location: [2, 1.3, 0.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.3, 0.36, 0.5, 1.0]}, params: {size_x: 3.6, size_y: 2.3, size_z: 0.08}}
+    components:
+      - {type: air-surface3d, props: {material: curtain}}
+  - name: Gun
+    guid: a5000000-0000-4000-8000-000000000030
+    transform: {location: [5, 1.5, 2], rotation: [0, -1.5708, 0]}
+    components:
+      - {type: air-gun3d, props: {profile: pistol-9mm, spread: 0.3}}
+  - name: Vent
+    guid: a5000000-0000-4000-8000-000000000031
+    transform: {location: [0, 2.2, 2], rotation: [0, -1.5708, 0]}
+    components:
+      - {type: air-vent3d, props: {kind: supply, flow: 0.05, pressure: 100, radius: 0.1, running: false}}
+  - name: Bottle
+    guid: a5000000-0000-4000-8000-000000000032
+    transform: {location: [1, 0.42, 3.4]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.7, 0.65, 0.2, 1.0]}, params: {radius: 0.09, height: 0.8}}
+    components:
+      - {type: air-tank3d, props: {gas: carbon-dioxide, volume: 0.0067, pressure: 5.0e+6, hole: 0.006}}
+      - {type: air-surface3d, props: {material: metal}}
+  - name: Fire
+    guid: a5000000-0000-4000-8000-000000000033
+    transform: {location: [3, 0.2, 1.2]}
+    components:
+      - {type: air-smoke3d, props: {soot: 0.5, watts: 500}}
+  - name: Charge
+    guid: a5000000-0000-4000-8000-000000000034
+    transform: {location: [14, 0, 2]}
+    components:
+      - {type: air-charge3d, props: {mass: 0.15, explosive: tnt}}
+  - name: Water
+    guid: a5000000-0000-4000-8000-000000000035
+    transform: {location: [4.1, 1.2, 2]}
+    components:
+      - {type: liquid3d, props: {liquid: water, size-x: 8.4, size-y: 2.8, size-z: 4.4, cell: 0.25}}
+  - name: Tap
+    guid: a5000000-0000-4000-8000-000000000036
+    transform: {location: [7, 1, 3]}
+    components:
+      - {type: liquid-source3d, props: {rate: 0, radius: 0.05}}

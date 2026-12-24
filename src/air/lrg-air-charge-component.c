@@ -72,6 +72,7 @@ enum
 	PROP_FUSE,
 	PROP_DAMAGE,
 	PROP_WALLS,
+	PROP_LIT,
 	N_PROPS
 };
 
@@ -415,6 +416,7 @@ lrg_air_charge_component_get_property (GObject    *object,
 	case PROP_FUSE:      g_value_set_double (value, self->fuse); break;
 	case PROP_DAMAGE:    g_value_set_double (value, self->damage); break;
 	case PROP_WALLS:     g_value_set_double (value, self->walls); break;
+	case PROP_LIT:       g_value_set_boolean (value, self->armed || self->gone); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -439,6 +441,12 @@ lrg_air_charge_component_set_property (GObject      *object,
 	case PROP_FUSE:      self->fuse = g_value_get_double (value); break;
 	case PROP_DAMAGE:    self->damage = g_value_get_double (value); break;
 	case PROP_WALLS:     self->walls = g_value_get_double (value); break;
+	case PROP_LIT:
+		if (g_value_get_boolean (value) && !self->armed)
+			(void) lrg_air_charge_component_detonate (self, MAX (self->fuse, 0.0));
+		else if (!g_value_get_boolean (value))
+			self->armed = FALSE;
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -518,6 +526,17 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 */
 	properties[PROP_WALLS] = g_param_spec_double ("walls", NULL, "How far around it walls count, in m", 0.0, 100.0, 16.0,
 	                                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:lit:
+	 *
+	 * Whether it is about to go off or has.  Setting it lights the fuse, one of 0 s
+	 * when #LrgAirChargeComponent:fuse is less; taking it back puts it out.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_LIT] = g_param_spec_boolean ("lit", NULL, "Whether its fuse burns", FALSE,
+	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**

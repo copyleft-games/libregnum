@@ -959,6 +959,54 @@ test_hostile (void)
 	g_assert_false (lrg_entity3d_get_active (lrg_world3d_find_by_name (guest, "Pane")));
 }
 
+/* What scripts, timelines and levels can do that only know properties. */
+static void
+test_properties (void)
+{
+	g_autoptr(LrgWorld3D)   world = make_level ("quality: low, smoke: false",
+		"  - name: Gun\n    transform: {location: [2, 1.4, 1], rotation: [0, -1.5708, 0]}\n    components:\n      - {type: air-gun3d, props: {firing: true}}\n"
+		"  - name: Bomb\n    transform: {location: [40, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.001, walls: 0}}\n"
+		"  - name: Old pane\n    transform: {location: [30, 1, 30]}\n    components:\n      - {type: air-pane3d, props: {broken: true}}\n");
+	LrgAirPaneComponent    *pane = part (world, "Pane", LRG_TYPE_AIR_PANE_COMPONENT);
+	LrgAirChargeComponent  *bomb = part (world, "Bomb", LRG_TYPE_AIR_CHARGE_COMPONENT);
+	LrgAirGunComponent     *gun = part (world, "Gun", LRG_TYPE_AIR_GUN_COMPONENT);
+	gfloat                  sum[3];
+	gboolean                is;
+	guint                   rounds;
+
+	/* a gun that fires from the start, and stops when it is let go */
+	(void) flow_of (world);
+	run (world, 30);
+	g_object_set (gun, "firing", FALSE, NULL);
+	g_object_get (gun, "rounds", &rounds, "firing", &is, NULL);
+	g_assert_false (is);
+	g_assert_cmpuint (rounds, <, 15);
+	run (world, 10);
+	g_assert_cmpuint (lrg_air_gun_component_get_rounds (gun), ==, rounds);
+	/* one that was broken before is a hole and no noise */
+	g_assert_false (lrg_entity3d_get_active (lrg_world3d_find_by_name (world, "Old pane")));
+	g_assert_cmpuint (count_shards (world, sum), ==, 0);
+	g_object_set (pane, "broken", TRUE, NULL);
+	g_assert_cmpuint (count_shards (world, sum), ==, 12);
+	g_object_get (pane, "broken", &is, NULL);
+	g_assert_true (is);
+	/* a new pane */
+	g_object_set (pane, "broken", FALSE, NULL);
+	g_assert_true (lrg_entity3d_get_active (lrg_world3d_find_by_name (world, "Pane")));
+	g_object_get (bomb, "lit", &is, NULL);
+	g_assert_false (is);
+	g_object_set (bomb, "fuse", 0.5, "lit", TRUE, NULL);
+	run (world, 20);
+	g_object_set (bomb, "lit", FALSE, NULL);
+	run (world, 30);
+	g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Bomb")));
+	g_object_set (bomb, "lit", TRUE, NULL);
+	run (world, 33);
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Bomb")));
+	g_object_get (bomb, "lit", &is, NULL);
+	g_assert_true (is);
+}
+
 /* A pane that a game makes itself has no GUID; it breaks like any other. */
 static void
 test_pane_in_code (void)
@@ -990,6 +1038,7 @@ main (int   argc,
 	g_test_add_func ("/air-tools/report", test_report);
 	g_test_add_func ("/air-tools/report-more", test_report_more);
 	g_test_add_func ("/air-tools/pane-in-code", test_pane_in_code);
+	g_test_add_func ("/air-tools/properties", test_properties);
 	g_test_add_func ("/air-tools/saved", test_saved);
 	g_test_add_func ("/air-tools/saved-otherwise", test_saved_otherwise);
 	g_test_add_func ("/air-tools/two-worlds", test_two_worlds);

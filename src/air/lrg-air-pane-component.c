@@ -57,6 +57,7 @@ enum
 	PROP_THICKNESS,
 	PROP_STRENGTH,
 	PROP_SHARDS,
+	PROP_BROKEN,
 	N_PROPS
 };
 
@@ -551,6 +552,15 @@ lrg_air_pane_component_fixed_update (LrgComponent *component,
 }
 
 static void
+lrg_air_pane_component_world_entered (LrgComponent *component,
+                                      LrgWorld3D   *world)
+{
+	(void) world;
+	if (LRG_AIR_PANE_COMPONENT (component)->broken && lrg_component_get_entity (component) != NULL)
+		lrg_entity3d_set_active (lrg_component_get_entity (component), FALSE);
+}
+
+static void
 lrg_air_pane_component_finalize (GObject *object)
 {
 	g_weak_ref_clear (&LRG_AIR_PANE_COMPONENT (object)->air);
@@ -575,6 +585,7 @@ lrg_air_pane_component_get_property (GObject    *object,
 	case PROP_THICKNESS: g_value_set_float (value, self->thickness); break;
 	case PROP_STRENGTH:  g_value_set_float (value, self->strength); break;
 	case PROP_SHARDS:    g_value_set_uint (value, self->shards); break;
+	case PROP_BROKEN:    g_value_set_boolean (value, self->broken); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -596,6 +607,13 @@ lrg_air_pane_component_set_property (GObject      *object,
 	case PROP_THICKNESS: self->thickness = g_value_get_float (value); break;
 	case PROP_STRENGTH:  self->strength = g_value_get_float (value); break;
 	case PROP_SHARDS:    self->shards = g_value_get_uint (value); break;
+	case PROP_BROKEN:
+		/* one that is broken when a level begins has been so for long */
+		if (g_value_get_boolean (value) && lrg_component_get_world3d (LRG_COMPONENT (self)) != NULL)
+			lrg_air_pane_component_break (self);
+		else
+			_lrg_air_pane_component_set_broken (self, g_value_get_boolean (value));
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -613,6 +631,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	object_class->get_property = lrg_air_pane_component_get_property;
 	object_class->set_property = lrg_air_pane_component_set_property;
 	component_class->fixed_update = lrg_air_pane_component_fixed_update;
+	component_class->world_entered = lrg_air_pane_component_world_entered;
 
 	/**
 	 * LrgAirPaneComponent:size-x:
@@ -670,6 +689,16 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_SHARDS] = g_param_spec_uint ("shards", NULL, "Pieces it breaks into", 0, 400, 20, flags);
+
+	/**
+	 * LrgAirPaneComponent:broken:
+	 *
+	 * Whether it is broken.  Setting it breaks it, with shards and sound; taking it
+	 * back puts a new pane in.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_BROKEN] = g_param_spec_boolean ("broken", NULL, "Whether it is broken", FALSE, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**
