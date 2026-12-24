@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # A study in a storm of 24 m/s.  Behind the door is a corridor whose window at
-# the far end stands open.  Something smoulders in the basket.
+# the far end stands open.  Something smoulders in the basket.  One pane is new, the
+# other old: 2 mm that hold 24 MPa, 290 Pa of wind.
 type: level
 name: air-storm
 default_view: 3d
@@ -192,6 +193,7 @@ nodes:
     physics: {body: static, shapes: [{kind: box, half_extents: [0.006, 0.65, 0.4125]}]}
     components:
       - {type: air-surface3d, props: {material: glass}}
+      - {type: air-pane3d, props: {size-x: 0.012, size-y: 1.3, size-z: 0.825, thickness: 0.002, strength: 24}}
   - name: Pane 2
     guid: a3000000-0000-4000-8000-000000000018
     transform: {location: [-0.1, 1.5, 2.6375]}
@@ -199,6 +201,7 @@ nodes:
     physics: {body: static, shapes: [{kind: box, half_extents: [0.006, 0.65, 0.4125]}]}
     components:
       - {type: air-surface3d, props: {material: glass}}
+      - {type: air-pane3d, props: {size-x: 0.012, size-y: 1.3, size-z: 0.825, thickness: 0.004, strength: 45}}
   - name: Sill
     guid: a3000000-0000-4000-8000-000000000019
     transform: {location: [0.09, 0.78, 2.2]}

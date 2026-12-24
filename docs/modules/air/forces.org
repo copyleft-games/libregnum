@@ -21,7 +21,8 @@ lrg_dynamics_world_step (world, dt, NULL, NULL);
 | =lrg_air_forces_set_body()= | a body that feels less of it, or is rough |
 | =lrg_air_forces_get_body_force()= | what it got: for sounds of straining hinges |
 | =lrg_air_drag_on_shape()= | the force of an even wind on a shape |
-| =lrg_air_drag_on_person()= | for character controllers, which are no bodies |
+| =lrg_air_drag_on_person()= | the force on somebody who stands |
+| =lrg_air_flow_push_person()= | for character controllers, which are no bodies: changes a velocity once the shoes no longer hold (35 m/s on a dry floor), or at once for somebody who falls or floats |
 
 ** The model
 :PROPERTIES:

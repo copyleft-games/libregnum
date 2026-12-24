@@ -10,11 +10,11 @@ One question for everything: *what is the air like here?* =LrgAirFlow= joins the
 
 [[file:images/storm.png]]
 
-=examples/air-storm=: two panes go, and that is all the program does. =--film= writes it, =--still= path traces its last moment, =--tank= and =--space= print gas in rooms.
+=examples/air-storm=: a gust breaks the older of two panes ([[file:pane.org][=air-pane3d=]]), and the program puts shards in its place, at rest. What follows is the air. =--film= writes it, =--still= path traces its last moment, =--tank= and =--space= print gas in rooms.
 
 [[file:images/storm-traced.png]]
 
-The same a moment after, path traced.
+The end of it, after 8 s, path traced.
 
 ** In a level
 :PROPERTIES:
@@ -75,9 +75,10 @@ main (void)
 }
 #+end_src
 
-- =LrgAirState= is the air of one moment (=lrg_air_state_ref()=, =lrg_air_state_unref()=): it never changes, and =lrg_air_state_sample()= and =lrg_air_state_get_velocity()= take no lock. A question costs 0.1 to 0.3 microseconds; a step of gusty wind and 61 rooms with 160 openings 0.19 ms, 0.5 at the worst. =lrg_air_flow_ref_state()= takes a short lock: a sound thread gets its state from another one.
+- =LrgAirState= is the air of one moment (=lrg_air_state_ref()=, =lrg_air_state_unref()=): it never changes, and =lrg_air_state_sample()= and =lrg_air_state_get_velocity()= take no lock. A question costs 0.1 to 0.3 microseconds; a step of gusty wind and 61 rooms with 160 openings 0.13 to 0.2 ms, 0.5 at the worst; a town of 512 rooms with 1279 openings 1.8 ms, and 2.3 to 3.5 ms while a door turns, besides 5 to 8 ms for its grid. =lrg_air_flow_ref_state()= takes a short lock: a sound thread gets its state from another one.
 - =lrg_air_flow_get_velocity()= has the shape =LrgAirVelocityFunc=, for things that want a function: water, a game's own particles. =lrg_air_flow_sample()= asks the newest state.
 - =lrg_air_flow_add_jet()=, =lrg_air_flow_set_jet()=, =lrg_air_flow_remove_jet()=: rotors, table fans, engines. =lrg_air_flow_puff()=: the wind behind a blast. =lrg_air_flow_set_mover()=: something that moves pushes the air away.
+- =lrg_air_flow_get_pressure_drop()=: what presses on a wall, a door or a pane.
 - =lrg_air_flow_get_grid()=, =lrg_air_flow_get_gas()=, =lrg_air_flow_get_wind()= are its parts. =lrg_air_flow_finish()= waits for what other threads do, for renders that come out the same every time.
 
 ** Followers
@@ -99,6 +100,6 @@ Nothing takes this wind unless it is asked to: =follow-all= for a level, =air-fo
 
 =lrg_air_flow_add_fire()= joins a fire to the air: it takes oxygen from its room, gives it heat, soot, carbon dioxide and, as oxygen gets scarce, carbon monoxide, dies down below 17 % of oxygen, and lights gas that can burn. =lrg_fire_system_set_air_func()= (=LrgFireAirFunc=) is the hook in the fire.
 
-Water surfaces take no wind yet.
+Water surfaces take no wind yet, and the trees and plants of =LrgFoliageComponent= have no sway that could follow.
 
 GTypes: =lrg_air_state_get_type()=.

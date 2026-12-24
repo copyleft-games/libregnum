@@ -18,9 +18,9 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * data/air/storm.rlevel is an ordinary level with one air-flow3d component.
- * After two seconds this program takes the panes out of the window: that is
- * all it does.  The curtains, the papers, the smoke and the door follow from
- * the air.  --tank and --space show the gas in rooms by itself.
+ * One pane of its window is old glass of 2 mm that holds 290 Pa; a gust that
+ * presses harder breaks it, and this program puts shards in its place.  The curtains, the papers, the smoke and the door follow from the
+ * air.  --tank and --space show the gas in rooms by itself.
  */
 
 #include <libregnum.h>
@@ -31,7 +31,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define BREAKS 2.0f              /* s */
+#define N_SHARDS 28u
 
 static const gchar license_text[] =
 	"air-storm - a window breaks in a storm\n"
@@ -53,38 +53,31 @@ show (LrgWorld3D  *world,
 		lrg_entity3d_set_active (entity, shown);
 }
 
-/* The panes go, and pieces of them fly in with the wind behind them. */
+/* A pane broke: its pieces take its place.  They begin at rest, the rest is the
+ * wind's doing. */
 static void
-break_window (LrgWorld3D *world)
+on_broke (LrgAirPaneComponent *pane,
+          gdouble              pressure,
+          gpointer             user_data)
 {
-	LrgDynamicsWorld *physics = lrg_world3d_ensure_physics (world);
-	g_autoptr(GRand)  rand = g_rand_new_with_seed (7);
-	guint             i;
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (pane));
+	LrgWorld3D  *world = user_data;
+	gfloat       here[16];
+	guint        i;
 
-	show (world, "Pane 1", FALSE);
-	show (world, "Pane 2", FALSE);
-	for (i = 1; i <= 28; i++)
-	{
-		g_autofree gchar *name = g_strdup_printf ("Shard %u", i);
-
-		show (world, name, TRUE);
-	}
-	/* bodies are made in the first step */
-	lrg_world3d_fixed_update (world, 1.0f / 60.0f);
-	for (i = 1; i <= 28; i++)
+	lrg_entity3d_get_world_matrix (entity, here);
+	g_print ("         %s breaks at %.0f Pa\n", lrg_entity3d_get_name (entity), fabs (pressure));
+	for (i = 1; i <= N_SHARDS; i++)
 	{
 		g_autofree gchar *name = g_strdup_printf ("Shard %u", i);
 		LrgEntity3D      *shard = lrg_world3d_find_by_name (world, name);
-		LrgComponent     *body = shard != NULL ? lrg_entity3d_get_component (shard, LRG_TYPE_RIGID_BODY_COMPONENT) : NULL;
-		const gfloat      v[3] = { (gfloat) g_rand_double_range (rand, 2.0, 5.5), (gfloat) g_rand_double_range (rand, -0.5, 1.2),
-			                       (gfloat) g_rand_double_range (rand, -1.0, 1.0) };
-		const gfloat      w[3] = { (gfloat) g_rand_double_range (rand, -9.0, 9.0), (gfloat) g_rand_double_range (rand, -9.0, 9.0),
-			                       (gfloat) g_rand_double_range (rand, -9.0, 9.0) };
+		gfloat            m[16];
 
-		if (body == NULL)
+		if (shard == NULL)
 			continue;
-		(void) lrg_dynamics_world_set_linear_velocity (physics, lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)), v, NULL);
-		(void) lrg_dynamics_world_set_angular_velocity (physics, lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)), w, NULL);
+		lrg_entity3d_get_world_matrix (shard, m);
+		if (fabsf (m[14] - here[14]) < 0.44f)
+			lrg_entity3d_set_active (shard, TRUE);
 	}
 }
 
@@ -318,7 +311,6 @@ main (int   argc,
 	g_autofree gchar             *directory = NULL;
 	FILE                         *pipe = NULL;
 	gdouble                       spent[2] = { 0.0, 0.0 };
-	gboolean                      broken = FALSE;
 	gboolean                      live;
 	guint                         frame;
 
@@ -369,11 +361,20 @@ main (int   argc,
 	directory = g_path_get_dirname (level_path);
 	renderer = lrg_world3d_renderer_new ();
 	lrg_world3d_renderer_set_base_dir (renderer, directory);
-	for (frame = 1; frame <= 28; frame++)
+	for (frame = 1; frame <= N_SHARDS; frame++)
 	{
 		g_autofree gchar *name = g_strdup_printf ("Shard %u", frame);
 
 		show (world, name, FALSE);
+	}
+	for (frame = 1; frame <= 2; frame++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("Pane %u", frame);
+		LrgEntity3D      *entity = lrg_world3d_find_by_name (world, name);
+		LrgComponent     *pane = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_AIR_PANE_COMPONENT) : NULL;
+
+		if (pane != NULL)
+			g_signal_connect (pane, "broke", G_CALLBACK (on_broke), world);
 	}
 	lrg_air_flow_finish (lrg_air_flow_component_get_flow (lrg_air_flow_component_find (world)));
 	if (pictures != NULL)
@@ -383,11 +384,6 @@ main (int   argc,
 		const gfloat time = (gfloat) frame / 60.0f;
 		gint64       start = g_get_monotonic_time ();
 
-		if (!broken && time >= BREAKS)
-		{
-			break_window (world);
-			broken = TRUE;
-		}
 		lrg_world3d_step (world, 1.0f / 60.0f);
 		spent[0] += (gdouble) (g_get_monotonic_time () - start) / 1000.0;
 		start = g_get_monotonic_time ();

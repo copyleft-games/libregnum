@@ -118,9 +118,9 @@ Properties: =discharge= (0.61), =gravity=, =wall-heat=.
 | 48 m^{3} into a vacuum through 1 m^{2}, 0.5 s | 214 hPa | 211 | isentropic flow |
 | Hot room in brick, after 10 minutes | 6.6 K left | 6.9 | a wall of 400 layers |
 | Methane 9.5 %, closed | 9.6 x | 8.9 x with splitting molecules; bombs 7.1 to 8 | NFPA 68 |
-| Mass and energy after 10 s of all that | 1e-15 | 0 | |
+| Mass and energy after 10 s of all that, and after 60 doors and windows that open or close | 1e-15 | 0 | |
 
-61 rooms with 160 openings and 245 walls take 0.15 to 0.28 ms a frame.
+61 rooms with 160 openings and 245 walls take 0.15 to 0.28 ms a frame. From 800 openings and cracks on the wind at each is up to three steps old.
 
 ** Where it stops being right
 :PROPERTIES:
@@ -128,6 +128,7 @@ Properties: =discharge= (0.61), =gravity=, =wall-heat=.
 :END:
 - A room is even: no hot layer under the ceiling. [[file:smoke.org][LrgAirSmoke]] has one, near the action.
 - Air has no inertia: a gust does not make a room swing as a bottle does when blown over.
+- A window that breaks lets the pressure of an explosion out ([[file:pane.org][=air-pane3d=]]); walls and doors do not give way by themselves.
 - Explosions of gas are too strong by about a fifth, because molecules do not split and nothing is lost by radiation. Nothing condenses: a room that lost its air gets colder than air can be as a gas.
 - The coefficient of an opening stays 0.61 at the speed of sound, where measured ones go up to 0.84.
 ** API
