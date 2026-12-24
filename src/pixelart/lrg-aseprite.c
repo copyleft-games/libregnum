@@ -118,7 +118,7 @@ typedef struct
 	GPtrArray         *tilesets;
 	gint64             budget;       /* pixels left */
 	guint              next_tag;     /* tag the next user data belongs to */
-	guint              n_tags_read;
+	guint              end_tag;      /* and the first it no longer can */
 } Reader;
 
 static void
@@ -691,8 +691,8 @@ read_tags (Reader         *self,
 
 	if (!read_fields (r, "w8", &n))
 		return corrupt (error, "the tags are cut short");
-	self->next_tag = 0;
-	self->n_tags_read = 0;
+	/* a file can have several of these chunks: the tags add up */
+	self->next_tag = self->end_tag = lrg_pixel_animation_get_n_tags (self->animation);
 	for (i = 0; i < n; i++)
 	{
 		g_autofree gchar *name = NULL;
@@ -719,7 +719,7 @@ read_tags (Reader         *self,
 		color.b = (guint8) rgb[2];
 		color.a = 255;
 		lrg_pixel_animation_set_tag_color (self->animation, (guint) tag, &color);
-		self->n_tags_read++;
+		self->end_tag++;
 	}
 	return TRUE;
 }
@@ -734,7 +734,7 @@ read_user_data (Reader         *self,
 	guint32 flags;
 	const guint8 *d;
 
-	if (self->next_tag >= self->n_tags_read)
+	if (self->next_tag >= self->end_tag)
 		return TRUE;
 	if (!read_fields (r, "d", &flags) || ((flags & 1) != 0 && (text = read_string (r)) == NULL))
 		return corrupt (error, "user data is cut short");
@@ -849,7 +849,7 @@ read_frames (Reader         *self,
 			    || (chunk = lrg_byte_reader_read_sub_reader (r, length - 6, NULL)) == NULL)
 				return corrupt (error, "a chunk is cut short");
 			if (type != CHUNK_USER_DATA && type != CHUNK_TAGS)
-				self->n_tags_read = 0;
+				self->next_tag = self->end_tag;
 			if (type == CHUNK_LAYER)
 				ok = read_layer (self, chunk, error);
 			else if (type == CHUNK_CEL)

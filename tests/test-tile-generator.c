@@ -287,6 +287,21 @@ test_save (void)
 	g_assert_nonnull (lrg_tileset_get_rule_tile_by_name (back, "island"));
 	image = grl_image_new_from_file (png);
 	g_assert_cmpint (grl_image_get_width (image), ==, 128);
+	/* the picture in another folder is named as seen from the tileset */
+	{
+		g_autofree gchar *images = g_build_filename (dir, "images", NULL);
+		g_autofree gchar *other = g_build_filename (images, "island.png", NULL);
+
+		g_assert_cmpint (g_mkdir (images, 0755), ==, 0);
+		g_assert_true (lrg_tile_generator_save (g, LRG_TILE_SET_LAYOUT_BLOB47, "island", other, path, &error));
+		g_assert_no_error (error);
+		g_clear_object (&back);
+		back = lrg_tileset_new_from_asset_file (path, FALSE, &error);
+		g_assert_no_error (error);
+		g_assert_cmpstr (lrg_tileset_get_image_path (back), ==, "images/island.png");
+		g_unlink (other);
+		g_rmdir (images);
+	}
 	g_assert_false (lrg_tile_generator_save (empty, LRG_TILE_SET_LAYOUT_BLOB47, "x", png, path, &error));
 	g_assert_nonnull (error);
 	g_unlink (png);
@@ -339,6 +354,44 @@ test_seamless (void)
 	g_assert_null (lrg_pixel_make_seamless (texture, 0));
 }
 
+/* where a corner turns inwards the outline has no hole either */
+static void
+test_inner_corners (void)
+{
+	g_autoptr(GrlImage) fill = grl_image_new_color (1, 1, &EARTH);
+	guint seed;
+
+	for (seed = 0; seed < 200; seed++)
+	{
+		g_autoptr(LrgTileGenerator) g = lrg_tile_generator_new (TILE, TILE);
+		guint missing;
+
+		g_assert_true (lrg_tile_generator_set_materials (g, fill, NULL));
+		lrg_tile_generator_set_outline (g, &LINE, 1);
+		lrg_tile_generator_set_shape (g, 4.0f, 3.0f, 1.0f, seed);
+		/* each diagonal neighbour in turn */
+		for (missing = 2; missing <= 128; missing <<= 2)
+		{
+			g_autoptr(GrlImage) tile = lrg_tile_generator_render_tile (g, LRG_TILE_NEIGHBOR_ALL & ~missing);
+			const guint8 *px = grl_image_get_pixels (tile, NULL);
+			gint x;
+			gint y;
+
+			for (y = 0; y < TILE; y++)
+				for (x = 0; x < TILE; x++)
+				{
+					const guint8 *p = px + (y * TILE + x) * 4;
+
+					if (!is_color (p, &EARTH))
+						continue;
+					if ((x > 0 && p[-4 + 3] == 0) || (x + 1 < TILE && p[4 + 3] == 0)
+					    || (y > 0 && p[-TILE * 4 + 3] == 0) || (y + 1 < TILE && p[TILE * 4 + 3] == 0))
+						g_error ("seed %u without %u: the outline is broken at %d, %d", seed, missing, x, y);
+				}
+		}
+	}
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -350,6 +403,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/tile-generator/limits", test_limits);
 	g_test_add_func ("/tile-generator/save", test_save);
 	g_test_add_func ("/tile-generator/seamless", test_seamless);
+	g_test_add_func ("/tile-generator/inner-corners", test_inner_corners);
 
 	return g_test_run ();
 }

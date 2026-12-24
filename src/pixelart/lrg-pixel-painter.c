@@ -498,30 +498,19 @@ plot (LrgPixelPainter *self,
 		plot_one (self, images[i][0], images[i][1], change);
 }
 
-/*
- * The rectangle of positions that can show on the canvas, directly or by
- * symmetry: X from LO[0] up to HI[0], Y from LO[1] up to HI[1].  Shapes far
- * outside would otherwise take forever to draw nothing.
- */
+/* get_reach() as if the canvas was not tiled */
 static void
-get_reach (LrgPixelPainter *self,
-           gint             lo[2],
-           gint             hi[2])
+get_window (LrgPixelPainter *self,
+            gint             lo[2],
+            gint             hi[2])
 {
 	const gint size[2] = { self->canvas_w, self->canvas_h };
 	const gint center[2] = { self->mirror_x2, self->mirror_y2 };
-	const gboolean tiled[2] = { self->tiled_x, self->tiled_y };
 	gboolean diagonal = (self->mirror & LRG_PIXEL_MIRROR_DIAGONAL) != 0;
 	guint a;
 
 	for (a = 0; a < 2; a++)
 	{
-		if (tiled[a] || (diagonal && tiled[1 - a]))
-		{
-			lo[a] = G_MININT / 2;
-			hi[a] = G_MAXINT / 2;
-			continue;
-		}
 		lo[a] = 0;
 		hi[a] = size[a];
 		if (diagonal)
@@ -541,6 +530,56 @@ get_reach (LrgPixelPainter *self,
 	}
 }
 
+/*
+ * The rectangle of positions that can show on the canvas, directly or by
+ * symmetry: X from LO[0] up to HI[0], Y from LO[1] up to HI[1].  Shapes far
+ * outside would otherwise take forever to draw nothing.
+ */
+static void
+get_reach (LrgPixelPainter *self,
+           gint             lo[2],
+           gint             hi[2])
+{
+	const gboolean tiled[2] = { self->tiled_x, self->tiled_y };
+	gboolean diagonal = (self->mirror & LRG_PIXEL_MIRROR_DIAGONAL) != 0;
+	guint a;
+
+	get_window (self, lo, hi);
+	for (a = 0; a < 2; a++)
+		if (tiled[a] || (diagonal && tiled[1 - a]))
+		{
+			lo[a] = G_MININT / 2;
+			hi[a] = G_MAXINT / 2;
+		}
+}
+
+/*
+ * The parts of FROM up to TO along axis A that a filled block needs: two
+ * ranges, either of which can be empty.  A tiled canvas repeats, so its first
+ * period says it all.  With the diagonal symmetry columns are rows as well,
+ * and what lands on an axis that is not tiled lies in its window.
+ */
+static void
+get_ranges (LrgPixelPainter *self,
+            guint            a,
+            gint             from,
+            gint             to,
+            gint             out[2][2])
+{
+	const gint size[2] = { self->canvas_w, self->canvas_h };
+	const gboolean tiled[2] = { self->tiled_x, self->tiled_y };
+	gboolean diagonal = (self->mirror & LRG_PIXEL_MIRROR_DIAGONAL) != 0;
+	gint period = MAX (tiled[a] ? size[a] : 0, diagonal && tiled[1 - a] ? size[1 - a] : 0);
+	gint lo[2];
+	gint hi[2];
+
+	get_window (self, lo, hi);
+	out[0][0] = from;
+	out[0][1] = MIN (to, from + period);
+	out[1][0] = MAX (out[0][1], lo[a]);
+	out[1][1] = tiled[a] && (!diagonal || tiled[1 - a]) ? out[1][0] : MIN (to, hi[a]);
+}
+
 /* fills X up to X1 in the rows Y up to Y1, leaving out what cannot show */
 static void
 plot_block (LrgPixelPainter *self,
@@ -549,24 +588,19 @@ plot_block (LrgPixelPainter *self,
             gint             x1,
             gint             y1)
 {
-	gint lo[2];
-	gint hi[2];
+	gint columns[2][2];
+	gint rows[2][2];
+	guint r;
+	guint c;
 	gint i;
 
-	get_reach (self, lo, hi);
-	if ((self->mirror & LRG_PIXEL_MIRROR_DIAGONAL) == 0)
-	{
-		/* on a tiled canvas the rest would only repeat */
-		if (self->tiled_x)
-			x1 = MIN (x1, x + self->canvas_w);
-		if (self->tiled_y)
-			y1 = MIN (y1, y + self->canvas_h);
-	}
-	x1 = MIN (x1, hi[0]);
-	y1 = MIN (y1, hi[1]);
-	for (y = MAX (y, lo[1]); y < y1; y++)
-		for (i = MAX (x, lo[0]); i < x1; i++)
-			plot (self, i, y, 1);
+	get_ranges (self, 0, x, x1, columns);
+	get_ranges (self, 1, y, y1, rows);
+	for (r = 0; r < 2; r++)
+		for (y = rows[r][0]; y < rows[r][1]; y++)
+			for (c = 0; c < 2; c++)
+				for (i = columns[c][0]; i < columns[c][1]; i++)
+					plot (self, i, y, 1);
 }
 
 static void
@@ -1002,7 +1036,7 @@ lrg_pixel_painter_draw_gradient (LrgPixelPainter  *self,
 		gdouble *next = errors + (gsize) ((y + 1) & 1) * (self->canvas_w + 2) + 1;
 
 		memset (next - 1, 0, ((gsize) self->canvas_w + 2) * sizeof (gdouble));
-		for (x = 0; x < self->canvas_w; x++)
+		for (x = 0; x < self->canvas_w && !_lrg_pixel_selection_is_gone (self->selection); x++)
 		{
 			gdouble px = (gdouble) x - x0;
 			gdouble py = (gdouble) y - y0;
@@ -1081,6 +1115,15 @@ floating_lift (LrgPixelPainter *self,
 	gint x;
 	gint y;
 
+	/* one clear pixel stands for a selection that lies off the canvas */
+	if (_lrg_pixel_selection_is_gone (self->selection))
+	{
+		f->w = f->h = 1;
+		f->pixels = g_malloc0 (4);
+		f->mask = g_malloc0 (4);
+		self->restricted = TRUE;
+		return;
+	}
 	if (!lrg_pixel_selection_get_bounds (self->selection, &f->x, &f->y, &f->w, &f->h))
 	{
 		f->x = f->y = 0;
@@ -1137,6 +1180,8 @@ floating_drop (LrgPixelPainter *self,
 			if (f->pixels[from + 3] != 0 && locate (self, cx, cy, &i))
 				memcpy (self->pixels + i * 4, f->pixels + from, 4);
 		}
+	if (select && !lrg_pixel_selection_get_bounds (self->selection, NULL, NULL, NULL, NULL))
+		_lrg_pixel_selection_set_gone (self->selection);
 }
 
 gboolean
@@ -1287,6 +1332,8 @@ lrg_pixel_painter_copy_selection (LrgPixelPainter *self)
 	if (px == NULL)
 		return NULL;
 	selection = lrg_pixel_painter_get_selection (self);
+	if (_lrg_pixel_selection_is_gone (selection))
+		return NULL;
 	restricted = lrg_pixel_selection_get_bounds (selection, &bx, &by, &bw, &bh);
 	if (!restricted)
 	{

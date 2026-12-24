@@ -513,8 +513,12 @@ gboolean lrg_sprite_baker_set_palette (LrgSpriteBaker  *self,
  *
  * The baker cannot be changed, nor bake again, from a "progress" handler or a
  * pose function; use @cancellable to stop.  A sheet has at most 8192x8192
- * pixels in all (%LRG_SPRITE_BAKER_ERROR_SIZE), which take about 4 GiB of
- * memory to bake.
+ * pixels in all (%LRG_SPRITE_BAKER_ERROR_SIZE), which take about 4.5 GiB
+ * of memory to bake.
+ *
+ * A texture that a material names but that cannot be read does not stop the
+ * bake: the material keeps its plain colour, and does not glow when it is the
+ * emissive texture.  lrg_sprite_baker_get_warnings() names it.
  *
  * Returns: (transfer full) (nullable): the sheet, %NULL on error
  */
@@ -602,15 +606,27 @@ gfloat lrg_sprite_baker_get_layout (LrgSpriteBaker *self,
  * lrg_sprite_baker_save:
  * @self: an #LrgSpriteBaker
  * @sheet: the sheet the last bake returned; its texture path is set
- * @png_path: (type filename): where the image goes; the other images go next
- *   to it as "NAME-normal.png" and "NAME-emissive.png"
+ * @png_path: (type filename) (nullable): where the image goes, %NULL to
+ *   choose a name beside the sheet; the other images go next to it as
+ *   "NAME-normal.png" and "NAME-emissive.png"
  * @sheet_path: (type filename) (nullable): where the sheet goes: ".rsprite"
  *   keeps the pivots, anything else is the YAML of
  *   lrg_sprite_sheet_save_to_file().  It names the image relative to its own
- *   folder
+ *   folder.  Only one of the two paths may be %NULL
  * @error: return location for a #GError
  *
  * Writes the last bake.
+ *
+ * Without a @png_path "hero.rsprite" gets "hero.png", or "hero-sheet.png",
+ * "hero-sheet-2.png" and so on when a file of that name (or of the names of
+ * the other images) exists that is not the earlier output of the same sheet.
+ * Saving again replaces that output.  lrg_sprite_baker_get_image_path() tells
+ * the name.
+ *
+ * A given @png_path is written to even when the file exists, but never when
+ * the model reads its colours from it, and the other images do not replace
+ * files that a bake did not write: these are %G_IO_ERROR_EXISTS, with nothing
+ * written.
  *
  * Returns: %TRUE on success
  */
@@ -620,5 +636,57 @@ gboolean lrg_sprite_baker_save (LrgSpriteBaker  *self,
                                 const gchar     *png_path,
                                 const gchar     *sheet_path,
                                 GError         **error);
+
+/**
+ * lrg_sprite_baker_get_image_path:
+ * @self: an #LrgSpriteBaker
+ *
+ * Returns: (transfer none) (nullable) (type filename): where the last
+ *   lrg_sprite_baker_save() put the image, %NULL before it
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_sprite_baker_get_image_path (LrgSpriteBaker *self);
+
+/**
+ * lrg_sprite_baker_get_normal_image_path:
+ * @self: an #LrgSpriteBaker
+ *
+ * Returns: (transfer none) (nullable) (type filename): where the last
+ *   lrg_sprite_baker_save() put the normals, %NULL when there were none
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_sprite_baker_get_normal_image_path (LrgSpriteBaker *self);
+
+/**
+ * lrg_sprite_baker_get_emissive_image_path:
+ * @self: an #LrgSpriteBaker
+ *
+ * Returns: (transfer none) (nullable) (type filename): where the last
+ *   lrg_sprite_baker_save() put the glowing pixels, %NULL when there were
+ *   none
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_sprite_baker_get_emissive_image_path (LrgSpriteBaker *self);
+
+/**
+ * lrg_sprite_baker_get_warnings:
+ * @self: an #LrgSpriteBaker
+ *
+ * What the last lrg_sprite_baker_bake() had to do without, such as textures
+ * that cannot be read.  They are logged too.
+ *
+ * Returns: (transfer none) (array zero-terminated=1): the messages, empty
+ *   when all is well
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * const * lrg_sprite_baker_get_warnings (LrgSpriteBaker *self);
 
 G_END_DECLS

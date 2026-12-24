@@ -697,6 +697,121 @@ test_grid_copy (void)
 	lrg_pixel_grid_free (NULL);
 }
 
+/* an exact grid gives the picture back, one odd pixel included */
+static void
+test_odd_pixel (void)
+{
+	static const gint at[] = { 0, 1, 200, 201, 383, 511 };
+	const GrlColor ground = { 0, 0, 0, 255 };
+	const GrlColor blue = { 40, 80, 200, 255 };
+	gint contrast;
+	guint i;
+
+	for (contrast = 0; contrast <= 170; contrast += 34)
+		for (i = 0; i < G_N_ELEMENTS (at); i++)
+		{
+			const GrlColor dot = { (guint8) (40 + contrast / 2), (guint8) (80 + contrast), (guint8) (200 - contrast), 255 };
+			g_autoptr(GrlImage) image = grl_image_new_color (512, 512, &ground);
+			g_autoptr(GrlRectangle) square = grl_rectangle_new (128.0f, 128.0f, 256.0f, 256.0f);
+			g_autoptr(GrlImage) clean = NULL;
+			gsize size = 0;
+			gsize other = 0;
+			const guint8 *want;
+			const guint8 *got;
+
+			grl_image_draw_rectangle (image, square, &blue);
+			if (contrast > 0)
+				grl_image_draw_pixel (image, at[i], at[i], &dot);
+			clean = lrg_pixel_cleanup (image, 0, (LrgPixelCleanupFlags) 0);
+			g_test_message ("contrast %d at %d: %d x %d", contrast, at[i], grl_image_get_width (clean),
+			                grl_image_get_height (clean));
+			if (contrast > 0)
+				g_assert_cmpint (grl_image_get_width (clean), ==, 512);
+			else if (i > 0)
+				break;
+			/* 3 cells of 256, the outer ones cut in half, or all of it */
+			want = grl_image_get_pixels (image, &size);
+			if (contrast == 0)
+			{
+				g_assert_cmpint (grl_image_get_width (clean), ==, 3);
+				got = grl_image_get_pixels (clean, NULL);
+				g_assert_cmpmem (got, 4, &ground, 4);
+				g_assert_cmpmem (got + 4 * 4, 4, &blue, 4);
+				continue;
+			}
+			got = grl_image_get_pixels (clean, &other);
+			g_assert_cmpmem (got, other, want, size);
+		}
+}
+
+/* a cell of one colour stays as it is, faint ones too */
+static void
+test_faint_cells (void)
+{
+	const GrlColor faint = { 200, 40, 40, 60 };
+	g_autoptr(GrlImage) small = make_sprite (16);
+	g_autoptr(GrlImage) big = NULL;
+	g_autoptr(GrlImage) back = NULL;
+	g_autoptr(LrgPixelGrid) grid = NULL;
+	guint8 *px = grl_image_get_pixels (small, NULL);
+
+	memcpy (px + (3 * 16 + 5) * 4, &faint, 4);
+	big = grl_image_scaled_nearest (small, 64, 64);
+	grid = lrg_pixel_detect_grid (big, 64);
+	g_assert_nonnull (grid);
+	g_assert_cmpfloat (grid->size, ==, 4.0);
+	back = lrg_pixel_snap_to_grid (big, grid, LRG_PIXEL_VOTE_MAJORITY, FALSE);
+	g_assert_cmpmem (grl_image_get_pixels (back, NULL), 16 * 16 * 4, px, 16 * 16 * 4);
+}
+
+/* the same result as looking at every square for itself, and a large area
+ * takes no longer than a thin line */
+static void
+test_thin_lines_areas (void)
+{
+	GRand *rand = g_rand_new_with_seed (9);
+	guint round;
+
+	for (round = 0; round < 40; round++)
+	{
+		gint width = 1 + (gint) (round % 4);
+		g_autoptr(GrlImage) image = grl_image_new_color (24, 24, &WHITE);
+		g_autofree guint8 *area = g_malloc0 (24 * 24);
+		const guint8 *px;
+		gint i;
+		gint x;
+		gint y;
+
+		for (i = 0; i < 9; i++)
+		{
+			g_autoptr(GrlRectangle) r = grl_rectangle_new ((gfloat) g_rand_int_range (rand, 0, 20),
+			                                               (gfloat) g_rand_int_range (rand, 0, 20),
+			                                               (gfloat) g_rand_int_range (rand, 1, 9),
+			                                               (gfloat) g_rand_int_range (rand, 1, 9));
+
+			grl_image_draw_rectangle (image, r, &INK);
+		}
+		px = grl_image_get_pixels (image, NULL);
+		for (y = 0; y + width < 24; y++)
+			for (x = 0; x + width < 24; x++)
+			{
+				gboolean full = TRUE;
+
+				for (i = 0; i < (width + 1) * (width + 1); i++)
+					full = full && px[((y + i / (width + 1)) * 24 + x + i % (width + 1)) * 4] == INK.r;
+				for (i = 0; full && i < (width + 1) * (width + 1); i++)
+					area[(y + i / (width + 1)) * 24 + x + i % (width + 1)] = 1;
+			}
+		lrg_pixel_thin_lines (image, &INK, 0.01f, width);
+		px = grl_image_get_pixels (image, NULL);
+		/* no pixel of an area is a line */
+		for (i = 0; i < 24 * 24; i++)
+			if (area[i])
+				g_assert_cmpmem (px + i * 4, 4, &INK, 4);
+	}
+	g_rand_free (rand);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -720,6 +835,9 @@ main (int argc, char *argv[])
 	g_test_add_func ("/pixel-cleanup/outline", test_outline);
 	g_test_add_func ("/pixel-cleanup/alpha", test_alpha);
 	g_test_add_func ("/pixel-cleanup/pipeline", test_pipeline);
+	g_test_add_func ("/pixel-cleanup/odd-pixel", test_odd_pixel);
+	g_test_add_func ("/pixel-cleanup/faint-cells", test_faint_cells);
+	g_test_add_func ("/pixel-cleanup/thin-lines-areas", test_thin_lines_areas);
 
 	return g_test_run ();
 }

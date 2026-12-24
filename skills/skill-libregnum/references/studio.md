@@ -76,6 +76,7 @@ lrgeditorctl pixel save
 - `pixel layer add name=Hat` for parts that move on their own. Check `layer` and `frame` in the reply: drawing goes to the active ones.
 - Look at a large copy: `pixel export /tmp/x.png scale=16`.
 - Files without opening them: `pixel convert hero.aseprite hero.rsprite`, `pixel convert sheet.png walk.aseprite frame_size=32,32`.
+- The picture of a `.rsprite` (`pixel export`, `pixel convert`, `sprite bake`) is `image` in the reply: `NAME.png`, or `NAME-sheet.png` when another picture has that name.
 - Pictures from an image model that only look like pixel art: `pixel cleanup in.png out.aseprite colors=16 --wait`.
 - `pixel undo` undoes in the picture; `undo` in the level.
 

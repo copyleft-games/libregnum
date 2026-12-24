@@ -8,6 +8,7 @@
 #include "config.h"
 #include "lrg-tile-generator.h"
 #include "lrg-pixelart-private.h"
+#include "../atlas/lrg-sheet-file-private.h"
 
 #include <gio/gio.h>
 #include <math.h>
@@ -301,6 +302,7 @@ draw_material_tile (LrgTileGenerator *self,
                     guint8           *out,
                     gsize             stride)
 {
+	g_autofree gfloat *depths = g_new (gfloat, (gsize) self->w * self->h);
 	gint x;
 	gint y;
 
@@ -365,6 +367,7 @@ draw_material_tile (LrgTileGenerator *self,
 						rim = rim || (a / ra) * (a / ra) + (b / rb) * (b / rb) < 1.0f;
 				}
 			}
+			depths[(gsize) y * self->w + x] = depth;
 
 			if (depth < 0.0f)
 			{
@@ -377,6 +380,20 @@ draw_material_tile (LrgTileGenerator *self,
 				memcpy (p, &self->outline, 4);
 			else
 				sample (rim && self->rim != NULL ? self->rim : self->fill, x, y, p);
+		}
+
+	/* In a corner both edges can turn at once, and the depth then grows by
+	 * more than a pixel from one pixel to the next: a thin outline would have
+	 * a hole there. */
+	for (y = 0; y < self->h && self->outline_width > 0; y++)
+		for (x = 0; x < self->w; x++)
+		{
+			const gfloat *d = depths + (gsize) y * self->w + x;
+
+			if (*d >= (gfloat) self->outline_width
+			    && ((x > 0 && d[-1] < 0.0f) || (x + 1 < self->w && d[1] < 0.0f)
+			        || (y > 0 && d[-self->w] < 0.0f) || (y + 1 < self->h && d[self->w] < 0.0f)))
+				memcpy (out + (gsize) y * stride + (gsize) x * 4, &self->outline, 4);
 		}
 }
 
@@ -531,7 +548,6 @@ lrg_tile_generator_save (LrgTileGenerator  *self,
 {
 	g_autoptr(LrgTileset) tileset = NULL;
 	g_autoptr(GrlImage) image = NULL;
-	g_autofree gchar *image_dir = NULL;
 	g_autofree gchar *tileset_dir = NULL;
 	g_autofree gchar *relative = NULL;
 
@@ -551,10 +567,8 @@ lrg_tile_generator_save (LrgTileGenerator  *self,
 		return FALSE;
 	}
 	/* the path in the file is relative to the file */
-	image_dir = g_path_get_dirname (image_path);
 	tileset_dir = g_path_get_dirname (tileset_path);
-	relative = g_str_equal (image_dir, tileset_dir) ? g_path_get_basename (image_path)
-	                                                : g_canonicalize_filename (image_path, NULL);
+	relative = _lrg_sheet_relative_path (image_path, tileset_dir);
 	lrg_tileset_set_image_path (tileset, relative);
 	return lrg_tileset_save_to_file (tileset, tileset_path, error);
 }

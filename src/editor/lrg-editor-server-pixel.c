@@ -309,28 +309,28 @@ m_close (LrgEditorServer  *server,
 
 static const gchar *const export_exts[] = { ".png", ".gif", ".rsprite", ".aseprite", ".ase", NULL };
 
+/* @source: the file the picture was just read from, or NULL */
 static JsonNode *
 exported (LrgEditorPixelDocument  *doc,
+          const gchar             *source,
           const gchar             *output,
           gint                     scale,
           GError                 **error)
 {
 	g_autoptr(GError)  local = NULL;
+	g_autofree gchar  *image = NULL;
 	JsonObject        *o;
 
-	if (!lrg_editor_pixel_document_export (doc, output, (guint) scale, &local))
+	if (!(g_str_has_suffix (output, ".rsprite")
+	      ? lrg_editor_pixel_document_export_sheet (doc, output, source, &image, &local)
+	      : lrg_editor_pixel_document_export (doc, output, (guint) scale, &local)))
 		return sp_fail (error, local);
 	o = json_object_new ();
 	json_object_set_string_member (o, "output", output);
 	json_object_set_int_member (o, "frames",
 	                            lrg_pixel_animation_get_n_frames (lrg_editor_pixel_document_get_animation (doc)));
-	if (g_str_has_suffix (output, ".rsprite"))
-	{
-		g_autofree gchar *stem = g_strndup (output, strlen (output) - strlen (".rsprite"));
-		g_autofree gchar *png = g_strconcat (stem, ".png", NULL);
-
-		json_object_set_string_member (o, "image", png);
-	}
+	if (image != NULL)
+		json_object_set_string_member (o, "image", image);
 	return sp_node (o);
 }
 
@@ -352,7 +352,7 @@ m_export (LrgEditorServer  *server,
 		sp_bad (error, "output", "another file than the picture's own (use pixel.save)");
 		return NULL;
 	}
-	return exported (doc, output, scale, error);
+	return exported (doc, NULL, output, scale, error);
 }
 
 /* Cuts an image into frames of WIDTH x HEIGHT, row by row; frames with
@@ -444,7 +444,7 @@ m_convert (LrgEditorServer  *server,
 		doc = cut_sheet (path, (gint) size[0], (gint) size[1], &local);
 	else
 		doc = lrg_editor_pixel_document_new_from_file (path, &local);
-	return doc != NULL ? exported (doc, output, scale, error) : sp_fail (error, local);
+	return doc != NULL ? exported (doc, path, output, scale, error) : sp_fail (error, local);
 }
 
 /* ==========================================================================

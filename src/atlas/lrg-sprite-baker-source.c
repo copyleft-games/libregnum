@@ -50,6 +50,7 @@ struct _BakerTexture
 	gint    width[MAX_LEVELS];
 	gint    height[MAX_LEVELS];
 	guint8 *rgba[MAX_LEVELS];
+	gchar  *path;                 /* canonical, NULL: not from a file */
 };
 
 BakerTexture *
@@ -134,6 +135,7 @@ _lrg_baker_texture_unref (BakerTexture *self)
 		return;
 	for (l = 0; l < self->n_levels; l++)
 		g_free (self->rgba[l]);
+	g_free (self->path);
 	g_free (self);
 }
 
@@ -199,23 +201,31 @@ _lrg_baker_material_clear (gpointer data)
 
 	g_clear_pointer (&m->albedo, _lrg_baker_texture_unref);
 	g_clear_pointer (&m->glow, _lrg_baker_texture_unref);
+	g_clear_pointer (&m->no_albedo, g_free);
+	g_clear_pointer (&m->no_glow, g_free);
 }
 
 static BakerTexture *
 texture_from_file (const gchar *path)
 {
-	g_autoptr(GrlImage) image = NULL;
+	g_autoptr(GrlImage)  image = NULL;
+	BakerTexture        *texture;
 
 	if (path == NULL || !g_file_test (path, G_FILE_TEST_IS_REGULAR))
 		return NULL;
 	image = grl_image_new_from_file (path);
-	return image != NULL ? _lrg_baker_texture_new (image) : NULL;
+	texture = image != NULL ? _lrg_baker_texture_new (image) : NULL;
+	if (texture != NULL)
+		texture->path = g_canonicalize_filename (path, NULL);
+	return texture;
 }
 
-/* the texture of a material slot: its file, or what the GPU holds */
+/* The texture of a material slot: its file, or what the GPU holds.  @problem
+ * says why there is none although the material names one. */
 static BakerTexture *
-texture_from_material (LrgMaterial     *material,
-                       LrgMaterialSlot  slot)
+texture_from_material (LrgMaterial      *material,
+                       LrgMaterialSlot   slot,
+                       gchar           **problem)
 {
 	const gchar  *ref = lrg_material_get_texture_ref (material, slot);
 	BakerTexture *texture = NULL;
@@ -247,6 +257,9 @@ texture_from_material (LrgMaterial     *material,
 			}
 		}
 	}
+	g_clear_pointer (problem, g_free);
+	if (texture == NULL && ref != NULL && *ref != '\0')
+		*problem = g_strdup_printf ("The texture '%s' cannot be read", ref);
 	return texture;
 }
 
@@ -280,8 +293,11 @@ _lrg_baker_material_set_from_material (BakerMaterial *m,
 	m->unlit = lrg_material_get_shading_model (material) == LRG_SHADING_MODEL_UNLIT;
 	g_clear_pointer (&m->albedo, _lrg_baker_texture_unref);
 	g_clear_pointer (&m->glow, _lrg_baker_texture_unref);
-	m->albedo = texture_from_material (material, LRG_MATERIAL_SLOT_ALBEDO);
-	m->glow = texture_from_material (material, LRG_MATERIAL_SLOT_EMISSION);
+	m->albedo = texture_from_material (material, LRG_MATERIAL_SLOT_ALBEDO, &m->no_albedo);
+	m->glow = texture_from_material (material, LRG_MATERIAL_SLOT_EMISSION, &m->no_glow);
+	/* without the texture that says where, nothing glows */
+	if (m->no_glow != NULL)
+		memset (m->emission, 0, sizeof m->emission);
 	m->uv[0] = m->uv[4] = 1.0f;
 	m->uv[1] = m->uv[2] = m->uv[3] = m->uv[5] = 0.0f;
 }
@@ -487,6 +503,66 @@ _lrg_baker_source_get_materials (BakerSource *self)
 	return self->materials;
 }
 
+gboolean
+_lrg_baker_material_uses_file (LrgMaterial *material,
+                               const gchar *path)
+{
+	static const LrgMaterialSlot slots[] = { LRG_MATERIAL_SLOT_ALBEDO, LRG_MATERIAL_SLOT_EMISSION };
+	guint                        i;
+
+	for (i = 0; i < G_N_ELEMENTS (slots); i++)
+	{
+		const gchar      *ref = lrg_material_get_texture_ref (material, slots[i]);
+		g_autofree gchar *file = ref != NULL && *ref != '\0' ? lrg_material_resolve_reference (material, ref) : NULL;
+		g_autofree gchar *full = file != NULL ? g_canonicalize_filename (file, NULL) : NULL;
+
+		if (g_strcmp0 (full, path) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+gboolean
+_lrg_baker_source_uses_file (BakerSource *self,
+                             const gchar *path)
+{
+	g_autoptr(GMappedFile) file = NULL;
+	guint                  i;
+	guint                  k;
+
+	for (i = 0; i < self->materials->len; i++)
+	{
+		const BakerMaterial *m = &g_array_index (self->materials, BakerMaterial, i);
+
+		if ((m->albedo != NULL && g_strcmp0 (m->albedo->path, path) == 0)
+		    || (m->glow != NULL && g_strcmp0 (m->glow->path, path) == 0))
+			return TRUE;
+	}
+
+	/* A glTF does not tell where its images lie, but has their bytes; those
+	 * of normal maps count too, although a bake does not read them. */
+	for (i = 0; i < self->parts->len; i++)
+	{
+		const Part *part = g_ptr_array_index (self->parts, i);
+
+		for (k = 0; part->gltf != NULL && k < lrg_gltf_geometry_get_image_count (part->gltf); k++)
+		{
+			g_autoptr(GBytes) bytes = lrg_gltf_geometry_get_image_data (part->gltf, k, NULL, NULL);
+
+			if (file == NULL)
+				file = g_mapped_file_new (path, FALSE, NULL);
+			if (file == NULL)
+				return FALSE;
+			if (bytes != NULL && g_bytes_get_size (bytes) == g_mapped_file_get_length (file)
+			    && g_bytes_get_size (bytes) > 0
+			    && memcmp (g_bytes_get_data (bytes, NULL), g_mapped_file_get_contents (file),
+			               g_bytes_get_size (bytes)) == 0)
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* a new part owning @n_materials plain materials */
 static Part *
 source_add (BakerSource  *self,
@@ -539,9 +615,10 @@ copy_mesh (const LrgMeshData *mesh)
 /* --- glTF ------------------------------------------------------------------ */
 
 static BakerTexture *
-gltf_texture (LrgGltfGeometry *gltf,
-              gint             image,
-              GHashTable      *cache)
+gltf_texture (LrgGltfGeometry  *gltf,
+              gint              image,
+              GHashTable       *cache,
+              gchar           **problem)
 {
 	BakerTexture *texture;
 
@@ -550,11 +627,16 @@ gltf_texture (LrgGltfGeometry *gltf,
 	texture = g_hash_table_lookup (cache, GINT_TO_POINTER (image));
 	if (texture == NULL)
 	{
-		g_autoptr(GrlImage) pixels = lrg_gltf_geometry_load_image (gltf, (guint) image, NULL);
+		g_autoptr(GError)   error = NULL;
+		g_autoptr(GrlImage) pixels = lrg_gltf_geometry_load_image (gltf, (guint) image, &error);
 
 		texture = pixels != NULL ? _lrg_baker_texture_new (pixels) : NULL;
 		if (texture == NULL)
+		{
+			*problem = g_strdup_printf ("A texture cannot be read: %s",
+			                            error != NULL ? error->message : "it has no pixels");
 			return NULL;
+		}
 		g_hash_table_insert (cache, GINT_TO_POINTER (image), texture);
 	}
 	return _lrg_baker_texture_ref (texture);
@@ -594,9 +676,12 @@ add_gltf (BakerSource     *self,
 			m->cutoff = 0.0f;
 			break;
 		}
-		m->albedo = gltf_texture (gltf, lrg_gltf_geometry_get_material_image (gltf, i), cache);
-		m->glow = gltf_texture (gltf,
-		                        lrg_gltf_geometry_get_material_emissive_image (gltf, i, m->emission), cache);
+		m->albedo = gltf_texture (gltf, lrg_gltf_geometry_get_material_image (gltf, i), cache, &m->no_albedo);
+		m->glow = gltf_texture (gltf, lrg_gltf_geometry_get_material_emissive_image (gltf, i, m->emission), cache,
+		                        &m->no_glow);
+		/* without the texture that says where, nothing glows */
+		if (m->no_glow != NULL)
+			memset (m->emission, 0, sizeof m->emission);
 	}
 	return part;
 }

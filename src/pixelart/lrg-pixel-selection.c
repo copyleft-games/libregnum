@@ -13,9 +13,10 @@
 
 struct _LrgPixelSelection
 {
-	gint    width;
-	gint    height;
-	guint8 *mask;        /* 0 or 1 per pixel */
+	gint     width;
+	gint     height;
+	guint8  *mask;        /* 0 or 1 per pixel */
+	gboolean gone;       /* all of it was moved off the canvas */
 };
 
 G_DEFINE_BOXED_TYPE (LrgPixelSelection, lrg_pixel_selection,
@@ -57,6 +58,7 @@ lrg_pixel_selection_copy (const LrgPixelSelection *self)
 	copy->width = self->width;
 	copy->height = self->height;
 	copy->mask = g_memdup2 (self->mask, N_PIXELS (self));
+	copy->gone = self->gone;
 	return copy;
 }
 
@@ -145,10 +147,23 @@ lrg_pixel_selection_get_bounds (const LrgPixelSelection *self,
 	return x1 >= 0;
 }
 
+gboolean
+_lrg_pixel_selection_is_gone (const LrgPixelSelection *self)
+{
+	return self->gone;
+}
+
+void
+_lrg_pixel_selection_set_gone (LrgPixelSelection *self)
+{
+	self->gone = TRUE;
+}
+
 void
 lrg_pixel_selection_clear (LrgPixelSelection *self)
 {
 	g_return_if_fail (self != NULL);
+	self->gone = FALSE;
 	memset (self->mask, 0, N_PIXELS (self));
 }
 
@@ -156,6 +171,7 @@ void
 lrg_pixel_selection_select_all (LrgPixelSelection *self)
 {
 	g_return_if_fail (self != NULL);
+	self->gone = FALSE;
 	memset (self->mask, 1, N_PIXELS (self));
 }
 
@@ -165,6 +181,7 @@ lrg_pixel_selection_invert (LrgPixelSelection *self)
 	gsize i;
 
 	g_return_if_fail (self != NULL);
+	self->gone = FALSE;
 	for (i = 0; i < N_PIXELS (self); i++)
 		self->mask[i] ^= 1;
 }
@@ -176,6 +193,7 @@ lrg_pixel_selection_set_pixel (LrgPixelSelection *self,
                                gboolean           selected)
 {
 	g_return_if_fail (self != NULL);
+	self->gone = FALSE;
 	if (x >= 0 && y >= 0 && x < self->width && y < self->height)
 		self->mask[(gsize) y * self->width + x] = selected ? 1 : 0;
 }
@@ -188,6 +206,7 @@ combine (LrgPixelSelection     *self,
 {
 	gsize i;
 
+	self->gone = FALSE;
 	if (mode == LRG_PIXEL_SELECTION_REPLACE)
 	{
 		g_free (self->mask);
@@ -417,6 +436,7 @@ lrg_pixel_selection_translate (LrgPixelSelection *self,
 
 	g_return_if_fail (self != NULL);
 
+	self->gone = self->gone || lrg_pixel_selection_get_bounds (self, NULL, NULL, NULL, NULL);
 	moved = g_malloc0 (N_PIXELS (self));
 	for (y = 0; y < self->height; y++)
 		for (x = 0; x < self->width; x++)
@@ -426,6 +446,7 @@ lrg_pixel_selection_translate (LrgPixelSelection *self,
 				                              (gint) CLAMP ((gint64) y - dy, -1, self->height));
 	g_free (self->mask);
 	self->mask = moved;
+	self->gone = self->gone && !lrg_pixel_selection_get_bounds (self, NULL, NULL, NULL, NULL);
 }
 
 void

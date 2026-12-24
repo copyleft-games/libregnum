@@ -16,6 +16,7 @@
 
 #include "lrg-palette.h"
 #include "lrg-pixel-cleanup.h"
+#include "lrg-pixel-selection.h"
 
 G_BEGIN_DECLS
 
@@ -132,6 +133,14 @@ name##_get_type (void)                                                          
 	}                                                                            \
 	return (GType) type_id;                                                      \
 }
+
+/* A selection that was moved off the canvas holds no pixel, but is not the
+ * same as none: what works on the selected pixels then has none to work on.
+ * Any other change of the selection ends that. */
+G_GNUC_INTERNAL
+gboolean _lrg_pixel_selection_is_gone (const LrgPixelSelection *self);
+G_GNUC_INTERNAL
+void     _lrg_pixel_selection_set_gone (LrgPixelSelection *self);
 
 /* What lrg_pixel_cleanup() does to an image whose pixels are art pixels
  * already, in place.  @given, when there is one, is the palette. */

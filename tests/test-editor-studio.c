@@ -88,6 +88,20 @@ exists (Fixture     *f,
 	return g_file_test (path, G_FILE_TEST_IS_REGULAR);
 }
 
+static gchar *
+checksum (Fixture     *f,
+          const gchar *name)
+{
+	g_autofree gchar  *path = in_dir (f, name);
+	g_autofree gchar  *data = NULL;
+	g_autoptr(GError)  error = NULL;
+	gsize              size = 0;
+
+	g_file_get_contents (path, &data, &size, &error);
+	g_assert_no_error (error);
+	return g_compute_checksum_for_data (G_CHECKSUM_SHA256, (const guchar *) data, size);
+}
+
 /* The whole response of a request; quotes in PARAMS are ' for legibility. */
 static JsonNode *
 request (Fixture     *f,
@@ -499,13 +513,40 @@ test_pixel_files (Fixture       *f,
 	g_assert_no_error (error);
 	g_assert_cmpuint (lrg_sprite_sheet_get_frame_count (sprites), ==, 2);
 	g_assert_true (exists (f, "sheet.png"));
-	/* its own picture is never overwritten by a sheet */
+	/* its own picture is never overwritten by a sheet, which finds another
+	 * name and keeps it */
 	g_assert_true (lrg_editor_pixel_document_export (doc, png, 1, &error));
 	g_clear_object (&again);
 	again = lrg_editor_pixel_document_new_from_file (png, &error);
-	g_assert_false (lrg_editor_pixel_document_export (again, sheet, 1, &error));
-	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS);
-	g_clear_error (&error);
+	{
+		g_autofree gchar *before = checksum (f, "a.png");
+		g_autofree gchar *after = NULL;
+
+		g_assert_true (lrg_editor_pixel_document_export (again, sheet, 1, &error));
+		g_assert_no_error (error);
+		g_assert_true (lrg_editor_pixel_document_export (again, sheet, 1, &error));
+		g_assert_no_error (error);
+		after = checksum (f, "a.png");
+		g_assert_cmpstr (after, ==, before);
+		g_assert_true (exists (f, "a-sheet.png"));
+
+		/* it tells the name, and keeps clear of a source the caller names */
+		{
+			g_autofree gchar *source = in_dir (f, "b.png");
+			g_autofree gchar *second = in_dir (f, "b.rsprite");
+			g_autofree gchar *want = in_dir (f, "b-sheet.png");
+			g_autofree gchar *image = NULL;
+
+			g_assert_true (lrg_editor_pixel_document_export (again, source, 1, &error));
+			g_assert_true (lrg_editor_pixel_document_export_sheet (again, second, source, &image, &error));
+			g_assert_no_error (error);
+			g_assert_cmpstr (image, ==, want);
+			g_assert_false (lrg_editor_pixel_document_export_sheet (again, source, NULL, NULL, &error));
+			g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED);
+			g_clear_error (&error);
+		}
+		g_assert_false (exists (f, "a-sheet-2.png"));
+	}
 
 	write_file (f, "bad.aseprite", "not a picture");
 	g_free (ase);
@@ -722,6 +763,31 @@ test_ipc_pixel_import (Fixture       *f,
 	g_assert_cmpstr (row_of (o, 2), ==, "...aaa..");
 	refused (f, "pixel.convert", "{'path':'sheet.png','output':'x.aseprite','frame_size':[64,64]}", "failed", "frames");
 
+	/* the sheet of a picture does not replace the picture, however often it is
+	 * made and whatever lies beside it */
+	{
+		g_autofree gchar *before = checksum (f, "sheet.png");
+
+		for (i = 0; i < 3; i++)
+		{
+			g_autofree gchar *after = NULL;
+			g_autofree gchar *image = NULL;
+
+			g_clear_pointer (&o, json_object_unref);
+			o = call (f, "pixel.convert", "{'path':'sheet.png','output':'sheet.rsprite','frame_size':[8,8]}");
+			image = g_path_get_basename (json_object_get_string_member (o, "image"));
+			g_assert_cmpstr (image, ==, "sheet-sheet.png");
+			after = checksum (f, "sheet.png");
+			g_assert_cmpstr (after, ==, before);
+		}
+		g_assert_false (exists (f, "sheet-sheet-2.png"));
+		g_clear_pointer (&o, json_object_unref);
+		write_file (f, "walk.png", "somebody's");
+		o = call (f, "pixel.convert", "{'path':'walk.aseprite','output':'walk.rsprite'}");
+		g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "image"), "walk-sheet.png"));
+		g_assert_true (exists (f, "walk-sheet.png"));
+	}
+
 	{
 		GrlRectangle r = { 4.0f, 3.0f, 8.0f, 9.0f };
 		GrlRectangle eye = { 6.0f, 5.0f, 2.0f, 2.0f };
@@ -929,6 +995,7 @@ test_ipc_sprite (Fixture       *f,
 	g_autoptr(LrgSpriteSheet) sheet = NULL;
 	g_autofree gchar         *path = in_dir (f, "sprites/egg.rsprite");
 	g_autoptr(GError)         error = NULL;
+	guint                     i;
 
 	write_file (f, "egg.yaml", egg);
 	o = run (f, "mesh.build", "{'path':'egg.yaml','output':'egg.glb','resolution':24}");
@@ -941,6 +1008,24 @@ test_ipc_sprite (Fixture       *f,
 	sheet = lrg_sprite_sheet_new_from_rsprite_file (path, &error);
 	g_assert_no_error (error);
 	g_assert_cmpuint (lrg_sprite_sheet_get_frame_count (sheet), ==, 4);
+	/* the reply names the files; a picture that was there is left alone */
+	g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "image"), "sprites/egg.png"));
+	g_assert_false (json_object_has_member (o, "warnings"));
+	write_file (f, "sprites/own.png", "somebody's");
+	for (i = 0; i < 2; i++)
+	{
+		g_autofree gchar *own = in_dir (f, "sprites/own.png");
+		g_autofree gchar *text = NULL;
+
+		g_clear_pointer (&o, json_object_unref);
+		o = run (f, "sprite.bake", "{'path':'egg.glb','output':'sprites/own.rsprite','frame_width':24,"
+		                           "'frame_height':24,'directions':1,'normal_map':true}");
+		g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "image"), "sprites/own-sheet.png"));
+		g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "normal_image"), "own-sheet-normal.png"));
+		g_assert_true (exists (f, "sprites/own-sheet-normal.png"));
+		g_assert_true (g_file_get_contents (own, &text, NULL, NULL));
+		g_assert_cmpstr (text, ==, "somebody's");
+	}
 	refused (f, "sprite.bake", "{'path':'egg.glb','output':'x.rsprite','frame_width':99999}", "invalid-params", "frame_width");
 	refused (f, "sprite.bake", "{'path':'egg.glb','output':'x.rsprite','view':'under'}", "invalid-params", "isometric");
 	refused (f, "sprite.bake", "{'path':'egg.glb','output':'x.rsprite','clips':[{'frames':3}]}", "invalid-params", "name");

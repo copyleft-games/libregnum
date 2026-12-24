@@ -625,6 +625,17 @@ test_several_images (void)
 	g_assert_cmpuint (lrg_palette_get_columns (p), ==, 4);
 }
 
+/* the count 0 of an .act file means 256, so an empty one cannot be told */
+static void
+test_empty_act (void)
+{
+	g_autoptr(LrgPalette) p = lrg_palette_new ("empty");
+	g_autoptr(GError) error = NULL;
+
+	g_assert_null (lrg_palette_to_bytes (p, LRG_PALETTE_FORMAT_ACT, &error));
+	g_assert_error (error, LRG_PALETTE_ERROR, LRG_PALETTE_ERROR_LIMIT);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -643,6 +654,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/palette/dither", test_dither);
 	g_test_add_func ("/palette/threads", test_threads);
 	g_test_add_func ("/palette/index", test_index);
+	g_test_add_func ("/palette/empty-act", test_empty_act);
 
 	return g_test_run ();
 }

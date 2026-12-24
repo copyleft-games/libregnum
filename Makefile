@@ -1824,6 +1824,7 @@ SOURCES := \
 	src/atlas/lrg-nine-slice.c \
 	src/atlas/lrg-atlas-packer.c \
 	src/atlas/lrg-sprite-sheet-builder.c \
+	src/atlas/lrg-sheet-file.c \
 	src/atlas/lrg-sprite-baker.c \
 	src/atlas/lrg-sprite-baker-source.c \
 	src/atlas/lrg-sprite-baker-pixels.c \

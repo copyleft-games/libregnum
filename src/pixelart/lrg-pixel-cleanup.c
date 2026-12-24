@@ -638,6 +638,135 @@ search_grid (const gdouble *px_x,
 	return grid;
 }
 
+/* whether a pixel looks different from another: what a transparent one hides
+ * does not matter */
+static gboolean
+pixels_differ (const guint8 *a,
+               const guint8 *b)
+{
+	return memcmp (a, b, 4) != 0 && (a[3] != 0 || b[3] != 0);
+}
+
+/* The lines that have any change at all between pixels i - 1 and i.  STEP
+ * receives the distance all of them are multiples of, 0 when there are less
+ * than two, and FIRST the first one, 0 for none. */
+static gboolean *
+changed_lines (const guint8 *px,
+               gint          w,
+               gint          h,
+               gboolean      vertical,
+               gint         *first,
+               gint         *step)
+{
+	gint n = vertical ? h : w;
+	gint m = vertical ? w : h;
+	gsize along = vertical ? (gsize) w * 4 : 4;
+	gsize across = vertical ? 4 : (gsize) w * 4;
+	gboolean *changed = g_new0 (gboolean, n);
+	gint i;
+	gint k;
+
+	*first = 0;
+	*step = 0;
+	for (i = 1; i < n; i++)
+	{
+		gint a;
+
+		for (k = 0; k < m && !changed[i]; k++)
+		{
+			const guint8 *p = px + (gsize) i * along + (gsize) k * across;
+
+			changed[i] = pixels_differ (p - along, p);
+		}
+		if (!changed[i])
+			continue;
+		if (*first == 0)
+			*first = i;
+		/* the greatest common divisor */
+		for (a = i - *first; a != 0; )
+		{
+			gint rest = *step % a;
+
+			*step = a;
+			a = rest;
+		}
+	}
+	return changed;
+}
+
+/* whether the cells keep both ends of the picture: grid_count_cells() leaves
+ * out less than half a cell, which matters when it differs from the next */
+static gboolean
+keeps_ends (const gboolean *changed,
+            gint            n,
+            gint            offset,
+            gint            size)
+{
+	gint rest = (n - offset) % size;
+
+	return (offset * 2 >= size || !changed[offset])
+	       && (rest == 0 || rest * 2 >= size || !changed[n - rest]);
+}
+
+/*
+ * Whether the picture is drawn on a grid.  A few shapes fit many of them:
+ * between its first and its last line a grid needs edges on others, too.
+ * Counts the lines between them and those that have edges, which must be at
+ * least LEAST.
+ */
+static void
+count_used_lines (const gdouble *profile,
+                  gint           n,
+                  gdouble        size,
+                  gdouble        offset,
+                  gint          *lines,
+                  gint          *used)
+{
+	gint count = MAX ((gint) ceil ((n - offset) / size), 0);
+	g_autofree gdouble *sums = g_new0 (gdouble, (gsize) count + 1);
+	gdouble most = 0.0;
+	gint first = -1;
+	gint last = -1;
+	gint i;
+
+	for (i = 1; i < n; i++)
+	{
+		gint k = (gint) floor ((i - offset) / size + 0.5);
+
+		if (k >= 0 && k <= count && fabs (offset + k * size - i) <= MAX (size * 0.25, 1.0))
+			sums[k] += profile[i];
+	}
+	for (i = 0; i <= count; i++)
+		most = MAX (most, sums[i]);
+	for (i = 0; i <= count; i++)
+		if (sums[i] > most * 0.02)
+		{
+			first = first < 0 ? i : first;
+			last = i;
+		}
+	for (i = first + 1; first >= 0 && i < last; i++)
+	{
+		(*lines)++;
+		*used += sums[i] > most * 0.02;
+	}
+}
+
+static gboolean
+is_drawn_on (const LrgPixelGrid *grid,
+             const gdouble      *profile_x,
+             const gdouble      *profile_y,
+             gint                w,
+             gint                h,
+             gint                least)
+{
+	gint lines = 0;
+	gint used = 0;
+
+	count_used_lines (profile_x, w, grid->size, grid->offset_x, &lines, &used);
+	count_used_lines (profile_y, h, grid->size, grid->offset_y, &lines, &used);
+	return used >= least && used * 3 >= lines;
+}
+
 LrgPixelGrid *
 lrg_pixel_detect_grid (GrlImage *image,
                        gint      max_size)
@@ -646,8 +775,14 @@ lrg_pixel_detect_grid (GrlImage *image,
 	g_autofree gdouble *px_y = NULL;
 	g_autofree gdouble *smooth_x = NULL;
 	g_autofree gdouble *smooth_y = NULL;
+	g_autofree gboolean *changed_x = NULL;
+	g_autofree gboolean *changed_y = NULL;
 	LrgPixelGrid *grid = NULL;
 	guint8 *px;
+	gint first_x;
+	gint first_y;
+	gint step_x;
+	gint step_y;
 	gdouble total_x;
 	gdouble total_y;
 	gint blurred;
@@ -660,24 +795,44 @@ lrg_pixel_detect_grid (GrlImage *image,
 	if (!open_image (image, &px, &w, &h))
 		return NULL;
 	max_size = MIN (CLAMP (max_size, 2, 256), MAX (w, h) / 2);
+
+	/* clean enlargements: the largest grid whose cells are all of one colour,
+	 * so that nothing is lost.  Only a picture that clearly follows the grid may
+	 * lose the slivers of cells that were cut off at its border. */
+	changed_x = changed_lines (px, w, h, FALSE, &first_x, &step_x);
+	changed_y = changed_lines (px, w, h, TRUE, &first_y, &step_y);
+	if (first_x == 0 && first_y == 0)
+		return NULL;
 	px_x = edge_profile (px, w, h, FALSE, &total_x);
 	px_y = edge_profile (px, w, h, TRUE, &total_y);
+	for (s = max_size; s >= 2; s--)
+	{
+		if (step_x % s != 0 || step_y % s != 0)
+			continue;
+		grid = lrg_pixel_grid_new (s, first_x % s, first_y % s, w, h);
+		if ((keeps_ends (changed_x, w, first_x % s, s) && keeps_ends (changed_y, h, first_y % s, s))
+		    || is_drawn_on (grid, px_x, px_y, w, h, 4))
+			return grid;
+		g_clear_pointer (&grid, lrg_pixel_grid_free);
+	}
 	if (total_x + total_y <= 0.0)
 		return NULL;
 
-	/* clean enlargements: every edge on the grid; the largest such grid
-	 * loses nothing */
+	/* the same with a little noise */
 	for (s = max_size; s >= 2; s--)
 	{
 		gint ix;
 		gint iy;
+		gdouble cx = exact_coverage (px_x, w, total_x, s, &ix);
+		gdouble cy = cx >= 0.998 ? exact_coverage (px_y, h, total_y, s, &iy) : 0.0;
 
-		if (exact_coverage (px_x, w, total_x, s, &ix) >= 0.998
-		    && exact_coverage (px_y, h, total_y, s, &iy) >= 0.998)
-		{
-			grid = lrg_pixel_grid_new (s, ix, iy, w, h);
+		if (cy < 0.998)
+			continue;
+		grid = lrg_pixel_grid_new (s, ix, iy, w, h);
+		grid->confidence = MIN (cx, cy);
+		if (is_drawn_on (grid, px_x, px_y, w, h, 1))
 			return grid;
-		}
+		g_clear_pointer (&grid, lrg_pixel_grid_free);
 	}
 
 	/* the edges that smooth scaling has spread, put together again; or else
@@ -690,8 +845,9 @@ lrg_pixel_detect_grid (GrlImage *image,
 			smooth_y = blurred_profile (px, w, h, TRUE, &total_y);
 		}
 		grid = search_grid (blurred ? smooth_x : px_x, blurred ? smooth_y : px_y, w, h, max_size);
-		if (grid != NULL && !cells_have_detail (px, w, h, grid->size, grid->offset_x,
-		                                        grid->offset_y, blurred))
+		if (grid != NULL
+		    && is_drawn_on (grid, blurred ? smooth_x : px_x, blurred ? smooth_y : px_y, w, h, 1)
+		    && !cells_have_detail (px, w, h, grid->size, grid->offset_x, grid->offset_y, blurred))
 			return grid;
 		g_clear_pointer (&grid, lrg_pixel_grid_free);
 	}
@@ -848,6 +1004,7 @@ vote_cell (const guint8 *px,
 	guint n = 0;
 	guint k = 0;
 	guint count = 0;
+	gboolean plain = TRUE;
 	guint32 key;
 	guint i;
 	gint x;
@@ -860,7 +1017,18 @@ vote_cell (const guint8 *px,
 	}
 	for (y = y0; y < y1; y++)
 		for (x = x0; x < x1; x++)
-			scratch[n++] = _lrg_pixel_get (px + ((gsize) y * w + x) * 4);
+		{
+			const guint8 *p = px + ((gsize) y * w + x) * 4;
+
+			plain = plain && !pixels_differ (p, px + ((gsize) y0 * w + x0) * 4);
+			scratch[n++] = _lrg_pixel_get (p);
+		}
+	/* nothing to vote about, and faint colours stay */
+	if (plain)
+	{
+		memcpy (out, px + ((gsize) y0 * w + x0) * 4, 4);
+		return;
+	}
 	if (vote == LRG_PIXEL_VOTE_MEDIAN)
 	{
 		guint visible = 0;
@@ -1315,6 +1483,69 @@ is_spare (const guint8 *mask,
 	return set >= 2 && turns == 1;
 }
 
+/* SUMS[(y + 1) * (w + 1) + x + 1] is the number of pixels with something in
+ * MASK in the rectangle from the corner to (x, y) */
+static void
+sum_mask (const guint8 *mask,
+          gint          w,
+          gint          h,
+          guint        *sums)
+{
+	gsize stride = (gsize) w + 1;
+	gint x;
+	gint y;
+
+	memset (sums, 0, stride * sizeof (guint));
+	for (y = 0; y < h; y++)
+	{
+		guint *row = sums + ((gsize) y + 1) * stride;
+
+		row[0] = 0;
+		for (x = 0; x < w; x++)
+			row[x + 1] = row[x + 1 - (gssize) stride] + row[x] - row[x - (gssize) stride]
+			             + (mask[(gsize) y * w + x] != 0);
+	}
+}
+
+/* from (x0, y0) up to but not including (x1, y1) */
+static guint
+sum_in (const guint *sums,
+        gint         w,
+        gint         x0,
+        gint         y0,
+        gint         x1,
+        gint         y1)
+{
+	const guint *top = sums + (gsize) y0 * ((gsize) w + 1);
+	const guint *bottom = sums + (gsize) y1 * ((gsize) w + 1);
+
+	return bottom[x1] - bottom[x0] - top[x1] + top[x0];
+}
+
+/* sets the pixels of every full square with sides of SIDE to 2 */
+static void
+mark_areas (guint8 *mask,
+            gint    w,
+            gint    h,
+            gint    side)
+{
+	g_autofree guint *sums = g_new (guint, ((gsize) w + 1) * ((gsize) h + 1));
+	g_autofree guint8 *corners = g_malloc0 ((gsize) w * h);
+	gint x;
+	gint y;
+
+	sum_mask (mask, w, h, sums);
+	for (y = 0; y + side <= h; y++)
+		for (x = 0; x + side <= w; x++)
+			corners[(gsize) y * w + x] = sum_in (sums, w, x, y, x + side, y + side) == (guint) (side * side);
+	/* a pixel is in one when it is at most a side away from such a corner */
+	sum_mask (corners, w, h, sums);
+	for (y = 0; y < h; y++)
+		for (x = 0; x < w; x++)
+			if (sum_in (sums, w, MAX (x + 1 - side, 0), MAX (y + 1 - side, 0), x + 1, y + 1) > 0)
+				mask[(gsize) y * w + x] = 2;
+}
+
 guint
 lrg_pixel_thin_lines (GrlImage       *image,
                       const GrlColor *color,
@@ -1344,19 +1575,7 @@ lrg_pixel_thin_lines (GrlImage       *image,
 		mask[i] = px[(gsize) i * 4 + 3] != 0
 		          && _lrg_pixel_distance (px + (gsize) i * 4, &color->r) <= tolerance;
 	/* every full square wider than a line marks an area */
-	for (y = 0; y + max_width < h; y++)
-		for (x = 0; x + max_width < w; x++)
-		{
-			gboolean full = TRUE;
-			gint kx;
-			gint ky;
-
-			for (ky = 0; ky <= max_width && full; ky++)
-				for (kx = 0; kx <= max_width && full; kx++)
-					full = mask[(gsize) (y + ky) * w + x + kx] != 0;
-			for (ky = 0; ky <= max_width && full; ky++)
-				memset (mask + (gsize) (y + ky) * w + x, 2, (gsize) max_width + 1);
-		}
+	mark_areas (mask, w, h, max_width + 1);
 	line = g_memdup2 (mask, (gsize) w * h);
 
 	/* Peel the lines from below, right, above and left in turn.  A pixel goes

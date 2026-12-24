@@ -1161,6 +1161,63 @@ test_small_parts (void)
 	g_assert_cmpfloat (lrg_image_layer_get_opacity (layer), ==, 1.0f);
 }
 
+static GBytes *
+tag_payload (const gchar *name)
+{
+	LrgByteWriter *w = le ();
+
+	lrg_byte_writer_write_u16 (w, 1);
+	lrg_byte_writer_write_zeros (w, 8);
+	lrg_byte_writer_write_u16 (w, 0);
+	lrg_byte_writer_write_u16 (w, 0);
+	lrg_byte_writer_write_zeros (w, 13);
+	lrg_byte_writer_write_u16 (w, (guint16) strlen (name));
+	lrg_byte_writer_write_data (w, (const guint8 *) name, strlen (name));
+	return done (w);
+}
+
+/* user data with a colour */
+static GBytes *
+color_payload (guint r, guint g, guint b)
+{
+	LrgByteWriter *w = le ();
+
+	lrg_byte_writer_write_u32 (w, 2);
+	lrg_byte_writer_write_u8 (w, (guint8) r);
+	lrg_byte_writer_write_u8 (w, (guint8) g);
+	lrg_byte_writer_write_u8 (w, (guint8) b);
+	lrg_byte_writer_write_u8 (w, 255);
+	return done (w);
+}
+
+/* each chunk of tags is followed by the colours of its own */
+static void
+test_ase_two_tag_chunks (void)
+{
+	LrgByteWriter *chunks = le ();
+	g_autoptr(GBytes) file = NULL;
+	g_autoptr(LrgPixelAnimation) a = NULL;
+	g_autoptr(GError) error = NULL;
+	GrlColor color;
+
+	put_chunk (chunks, 0x2004, layer_payload (1, 0, 0, "layer", -1));
+	put_chunk (chunks, 0x2018, tag_payload ("one"));
+	put_chunk (chunks, 0x2020, color_payload (255, 0, 0));
+	put_chunk (chunks, 0x2018, tag_payload ("two"));
+	put_chunk (chunks, 0x2020, color_payload (0, 0, 255));
+	/* one more than there are tags */
+	put_chunk (chunks, 0x2020, color_payload (0, 255, 0));
+	file = wrap (2, 2, 32, 0, 6, chunks);
+	a = lrg_pixel_animation_new_from_aseprite (file, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_pixel_animation_get_n_tags (a), ==, 2);
+	g_assert_cmpint (lrg_pixel_animation_find_tag (a, "two"), ==, 1);
+	lrg_pixel_animation_get_tag_color (a, 0, &color);
+	g_assert_cmpmem (&color, sizeof color, &RED, sizeof RED);
+	lrg_pixel_animation_get_tag_color (a, 1, &color);
+	g_assert_cmpmem (&color, sizeof color, &BLUE, sizeof BLUE);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -1189,6 +1246,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/aseprite/fuzz", test_ase_fuzz);
 	g_test_add_func ("/aseprite/hostile", test_ase_hostile);
 	g_test_add_func ("/aseprite/files", test_ase_files);
+	g_test_add_func ("/pixel-animation/ase-two-tag-chunks", test_ase_two_tag_chunks);
 
 	return g_test_run ();
 }

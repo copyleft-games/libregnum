@@ -124,8 +124,11 @@ GType lrg_pixel_vote_get_type (void) G_GNUC_CONST;
  *   start)
  *
  * Finds the grid of enlarged pixel art.  Exact enlargements by a whole
- * number are found first, then uneven and slightly blurred ones, such as the
- * output of image generators.
+ * number are found first: no change of colour lies off the grid, so reducing
+ * the image to it loses nothing but slivers of cells that were cut off at the
+ * border.  Then come uneven, noisy and slightly blurred
+ * ones, such as the output of image generators.  For those many of the grid's
+ * lines must have edges: a few shapes on a plain ground follow no grid.
  *
  * Returns: (transfer full) (nullable): the grid, or %NULL when the image
  *   does not follow one (or is already at its real size)

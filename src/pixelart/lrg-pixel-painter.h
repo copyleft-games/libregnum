@@ -524,6 +524,11 @@ void lrg_pixel_painter_select_wand (LrgPixelPainter       *self,
  * Moves the selected pixels of the active layer, and the selection with
  * them.  With nothing selected the whole layer moves.
  *
+ * Pixels that leave the canvas are lost.  When all of them do, the selection
+ * lies outside until it is changed: moving, flipping, rotating, deleting and
+ * copying it, and gradients, then have nothing to work on, instead of
+ * taking the whole canvas.
+ *
  * Returns: %FALSE when the layer cannot be drawn on
  *
  * Since: 0.34
@@ -584,7 +589,7 @@ gboolean lrg_pixel_painter_delete_selection (LrgPixelPainter *self);
  *
  * Returns: (transfer full) (nullable): the selected pixels of the active
  *   layer cut to the selection's bounds, or the whole canvas when nothing is
- *   selected
+ *   selected; %NULL when the selection was moved off the canvas
  *
  * Since: 0.34
  */
