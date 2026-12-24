@@ -133,7 +133,7 @@ static const gchar land_ground_fragment[] =
     "            else if (d < second) second = d;\n"
     "        }\n"
     "    float e = sqrt(second) - sqrt(best);\n"
-    "    return smoothstep(0.014 + px, 0.002, e) * min(0.016 / (0.008 + px), 1.0);\n"
+    "    return (1.0 - smoothstep(0.002, 0.014 + px, e)) * min(0.016 / (0.008 + px), 1.0);\n"
     "}\n"
     /* Whether a signed distance near 0 is a line: beyond its end, or far from
      * it, the sign flips too, but between samples that are far away. */
@@ -220,7 +220,7 @@ static const gchar land_ground_fragment[] =
     "    if (verge < 0.9) {\n"
     "        float s = road.x < 0.0 ? 17.0 : 53.0;\n"
     "        float worn = noise(vec2(road.y * 0.8, s)) * 0.30 + noise(vec2(road.y * 4.1, s)) * 0.13 + noise(w * 11.0) * 0.05;\n"
-    "        float paved = smoothstep(0.03, -0.03, verge + worn - 0.14);\n"
+    "        float paved = (1.0 - smoothstep(-0.03, 0.03, verge + worn - 0.14));\n"
     "        vec4 t, td;\n"
     "        land_layer(5, w, dx, dy, patch0, t, td);\n"
     "        vec3 tar = t.rgb;\n"
@@ -228,8 +228,8 @@ static const gchar land_ground_fragment[] =
     "        vec2 tb = td.xy * 2.0 - 1.0;\n"
     /* tyres polish two tracks a lane */
     "        float lane = abs(abs(road.x) - landLines.x * 0.5);\n"
-    "        float tyre = exp(-pow((lane - 0.75) / 0.28, 2.0));\n"
-    "        tar *= 1.0 + 0.10 * tyre - 0.07 * exp(-pow(lane / 0.35, 2.0));\n"
+    "        float tyre = exp(-(lane - 0.75) * (lane - 0.75) / 0.0784);\n"
+    "        tar *= 1.0 + 0.10 * tyre - 0.07 * exp(-lane * lane / 0.1225);\n"
     "        tr -= 0.10 * tyre;\n"
     "        tar *= 0.84 + 0.32 * noise(w * 0.23) + 0.10 * (n2 - 0.5);\n"
     /* mended places */
@@ -240,9 +240,9 @@ static const gchar land_ground_fragment[] =
     "            float x0 = landLines.x * (0.35 + 0.3 * lrg_cloud_value(ivec2(cell) + ivec2(8, 60)));\n"
     "            vec2 q = abs(vec2(road.y - c0, side - x0)) - vec2(0.7 + 1.6 * chance, 0.45 + 0.35 * lrg_cloud_value(ivec2(cell)));\n"
     "            float edge = max(q.x, q.y) + 0.04 * (n1 - 0.5);\n"
-    "            float inside = smoothstep(0.015, -0.015, edge);\n"
+    "            float inside = (1.0 - smoothstep(-0.015, 0.015, edge));\n"
     "            tar = mix(tar, vec3(0.255, 0.255, 0.262) * (0.75 + 0.5 * t.a / 0.36), inside * 0.8);\n"
-    "            tar *= 1.0 - 0.5 * smoothstep(0.05, 0.0, abs(edge)) * near;\n"
+    "            tar *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.05, abs(edge))) * near;\n"
     "        }\n"
     /* cracks where it is old */
     "        float old = smoothstep(0.74, 0.92, noise(w * 0.17 + 9.0) + 0.18 * smoothstep(0.5, 1.0, side / landLines.x));\n"
@@ -256,8 +256,8 @@ static const gchar land_ground_fragment[] =
     "        }\n"
     /* paint: lines at the edges and dashes in the middle, half gone */
     "        float px = max(fwidth(road.x), 0.002);\n"
-    "        float line = smoothstep(0.05 + px, 0.05 - px, abs(side - (landLines.x - 0.38)));\n"
-    "        float dash = smoothstep(0.055 + px, 0.055 - px, side) * smoothstep(0.02, 0.0, abs(fract(road.y / 6.0) - 0.25) - 0.24);\n"
+    "        float line = (1.0 - smoothstep(0.05 - px, 0.05 + px, abs(side - (landLines.x - 0.38))));\n"
+    "        float dash = (1.0 - smoothstep(0.055 - px, 0.055 + px, side)) * (1.0 - smoothstep(0.0, 0.02, abs(fract(road.y / 6.0) - 0.25) - 0.24));\n"
     "        float gone = smoothstep(0.30, 0.62, noise(w * 7.0) * 0.45 + n1 * 0.25 + noise(w * 0.7 + 30.0) * 0.45);\n"
     "        float paint = max(line, dash) * (1.0 - 0.85 * gone);\n"
     "        tar = mix(tar, vec3(0.70, 0.69, 0.64) * (0.85 + 0.3 * t.a), paint);\n"
@@ -271,8 +271,8 @@ static const gchar land_ground_fragment[] =
     "            vec2 q = vec2(road.y, road.x) - at;\n"
     "            float r = length(q * vec2(0.8, 1.0)) + 0.14 * (n1 - 0.5) + 0.06 * (noise(w * 9.0) - 0.5);\n"
     "            float size = 0.16 + 2.0 * (ha - 0.86);\n"
-    "            hole = smoothstep(size, size - 0.05, r);\n"
-    "            float rim = smoothstep(0.07, 0.0, abs(r - size + 0.02));\n"
+    "            hole = (1.0 - smoothstep(size - 0.05, size, r));\n"
+    "            float rim = (1.0 - smoothstep(0.0, 0.07, abs(r - size + 0.02)));\n"
     "            tb += normalize(q + 1e-4) * rim * 1.1 * near;\n"
     "            tar *= 1.0 - 0.45 * rim;\n"
     "        }\n"
@@ -290,7 +290,7 @@ static const gchar land_ground_fragment[] =
     "        low += 0.10 * smoothstep(landLines.x * 0.62, landLines.x, side) + 0.05 * tyre + 0.55 * hole;\n"
     "        water = smoothstep(0.0, 0.03, low - (1.0 - 0.72 * full));\n"
     "        wet = smoothstep(-0.20, 0.0, low - (1.0 - 0.72 * full));\n"
-    "        water *= smoothstep(0.45, 0.2, verge + 0.9 * rough);\n"
+    "        water *= 1.0 - smoothstep(0.2, 0.45, verge + 0.9 * rough);\n"
     "    } else if (k[3] > 0.4) {\n"
     "        float low = noise(w * 0.21 + 7.0) * 0.55 + noise(w * 0.61 + 21.0) * 0.35 + 0.12 * (1.0 - c.a);\n"
     "        float on = smoothstep(0.4, 0.8, k[3]);\n"
@@ -315,7 +315,7 @@ static const gchar land_ground_fragment[] =
 
     /* the brook */
     "    if (bank < 0.4) {\n"
-    "        float in0 = smoothstep(0.14, -0.1, bank + 0.35 * rough);\n"
+    "        float in0 = (1.0 - smoothstep(-0.1, 0.14, bank + 0.35 * rough));\n"
     "        vec2 q = w * 2.3 + vec2(0.0, 0.0);\n"
     "        float t = landTime * 0.9;\n"
     "        float e = 0.08;\n"
