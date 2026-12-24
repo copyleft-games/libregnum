@@ -16,7 +16,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
-#include "lrg-air-sound.h"
+#include "lrg-air-pulse.h"
 
 G_BEGIN_DECLS
 
@@ -177,7 +177,7 @@ void lrg_shot_profile_set (LrgShotProfile *self,
  * measurements at 3 m stand for (spreading as 1/r).
  *
  * Returns: (transfer full) (array length=out_n_samples): pascal at
- *   %LRG_AIR_SOUND_RATE, the front at %LRG_AIR_SOUND_LEAD
+ *   %LRG_AIR_PULSE_RATE, the front at %LRG_AIR_PULSE_LEAD
  *
  * Since: 0.34
  */
@@ -190,11 +190,11 @@ gfloat * lrg_shot_profile_make_muzzle (LrgShotProfile *self,
 /**
  * lrg_shot_profile_get_directivity:
  * @self: an #LrgShotProfile
- * @out_gains: (out caller-allocates) (array): %LRG_AIR_SOUND_ANGLES times
+ * @out_gains: (out caller-allocates) (array): %LRG_AIR_PULSE_ANGLES times
  *   %LRG_AIR_N_BANDS gains of the pressure against the line of fire
  *
  * How the muzzle blast goes round the shooter, for
- * lrg_air_sound_set_directivity().
+ * lrg_air_pulse_set_directivity().
  *
  * Since: 0.34
  */
@@ -238,7 +238,7 @@ gboolean lrg_shot_profile_find_crack (LrgShotProfile *self,
  * to its peak at that listener.
  *
  * Returns: (transfer full) (array length=out_n_samples): pascal at
- *   %LRG_AIR_SOUND_RATE, the front at %LRG_AIR_SOUND_LEAD
+ *   %LRG_AIR_PULSE_RATE, the front at %LRG_AIR_PULSE_LEAD
  *
  * Since: 0.34
  */
@@ -280,7 +280,7 @@ gfloat * lrg_shot_profile_make_action (LrgShotProfile *self,
  * All a shot is in one call: muzzle blast with its directivity, crack and
  * action.
  *
- * Returns: (transfer full) (element-type LrgAirSound): the sounds
+ * Returns: (transfer full) (element-type LrgAirPulse): the sounds
  *
  * Since: 0.34
  */

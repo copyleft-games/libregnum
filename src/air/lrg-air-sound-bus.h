@@ -16,7 +16,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "../world3d/lrg-world3d.h"
-#include "lrg-air-sound.h"
+#include "lrg-air-pulse.h"
 #include "lrg-air-free-field.h"
 
 G_BEGIN_DECLS
@@ -26,7 +26,7 @@ G_BEGIN_DECLS
 /**
  * LrgAirSoundBus:
  *
- * Guns, contacts and blasts emit #LrgAirSound objects here; whatever carries
+ * Guns, contacts and blasts emit #LrgAirPulse objects here; whatever carries
  * sound listens to #LrgAirSoundBus::sound.  A level has one
  * (lrg_air_sound_bus_get()).  Times are those of the level's fixed clock
  * (lrg_world3d_get_fixed_time()).
@@ -68,7 +68,7 @@ LrgAirSoundBus * lrg_air_sound_bus_get (LrgWorld3D *world);
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_bus_emit (LrgAirSoundBus *self,
-                             LrgAirSound    *sound);
+                             LrgAirPulse    *sound);
 
 /**
  * lrg_air_sound_bus_set_listener:

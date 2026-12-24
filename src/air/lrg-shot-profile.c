@@ -64,7 +64,7 @@ struct _LrgShotProfile
 	gchar   *preset;
 	Numbers  n;
 	Numbers  gains_for;         /* what @gains were worked out for */
-	gfloat   gains[LRG_AIR_SOUND_ANGLES * LRG_AIR_N_BANDS];
+	gfloat   gains[LRG_AIR_PULSE_ANGLES * LRG_AIR_N_BANDS];
 };
 
 typedef struct
@@ -445,7 +445,7 @@ make_muzzle (LrgShotProfile *self,
 		spike *= level * exp (0.2 * lrg_synth_gauss (&rng));
 		positive *= longer;
 	}
-	length = (guint) (positive * 24.0 * LRG_SYNTH_RATE) + 4u * LRG_AIR_SOUND_LEAD;
+	length = (guint) (positive * 24.0 * LRG_SYNTH_RATE) + 4u * LRG_AIR_PULSE_LEAD;
 	n_fine = length * LRG_SYNTH_OVER;
 	fine = g_new0 (gdouble, n_fine);
 	add_blast (fine, n_fine, 0.0, blast, spike, positive, negative);
@@ -524,10 +524,10 @@ lrg_shot_profile_get_directivity (LrgShotProfile *self,
 		memcpy (out_gains, self->gains, sizeof self->gains);
 		return;
 	}
-	for (a = 0; a < LRG_AIR_SOUND_ANGLES; a++)
+	for (a = 0; a < LRG_AIR_PULSE_ANGLES; a++)
 	{
 		guint              n;
-		g_autofree gfloat *p = make_muzzle (self, G_PI * a / (LRG_AIR_SOUND_ANGLES - 1), 0, FALSE, &n);
+		g_autofree gfloat *p = make_muzzle (self, G_PI * a / (LRG_AIR_PULSE_ANGLES - 1), 0, FALSE, &n);
 
 		for (i = 0; i < SIZE; i++)
 		{
@@ -727,34 +727,34 @@ lrg_shot_profile_make_sounds (LrgShotProfile *self,
                               gdouble         time,
                               guint           shot)
 {
-	const gdouble lead = (gdouble) LRG_AIR_SOUND_LEAD / LRG_AIR_SOUND_RATE;
+	const gdouble lead = (gdouble) LRG_AIR_PULSE_LEAD / LRG_AIR_PULSE_RATE;
 	GPtrArray    *sounds;
-	gfloat        gains[LRG_AIR_SOUND_ANGLES * LRG_AIR_N_BANDS];
+	gfloat        gains[LRG_AIR_PULSE_ANGLES * LRG_AIR_N_BANDS];
 	gfloat       *p;
 	guint         n;
-	LrgAirSound  *sound;
+	LrgAirPulse  *sound;
 	LrgShotCrack  crack;
 
 	g_return_val_if_fail (LRG_IS_SHOT_PROFILE (self), NULL);
 	g_return_val_if_fail (muzzle != NULL && direction != NULL, NULL);
 
-	sounds = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_air_sound_unref);
+	sounds = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_air_pulse_unref);
 	p = lrg_shot_profile_make_muzzle (self, 0.0, shot, &n);
-	sound = lrg_air_sound_new (LRG_AIR_SOUND_MUZZLE, p, n, muzzle, time - lead);
+	sound = lrg_air_pulse_new (LRG_AIR_PULSE_MUZZLE, p, n, muzzle, time - lead);
 	lrg_shot_profile_get_directivity (self, gains);
-	lrg_air_sound_set_directivity (sound, direction, gains);
+	lrg_air_pulse_set_directivity (sound, direction, gains);
 	g_ptr_array_add (sounds, sound);
 	g_free (p);
 
 	if (listener != NULL && lrg_shot_profile_find_crack (self, muzzle, direction, range, listener, LRG_AIR_C, &crack))
 	{
 		p = lrg_shot_profile_make_crack (self, &crack, &n);
-		g_ptr_array_add (sounds, lrg_air_sound_new (LRG_AIR_SOUND_CRACK, p, n, crack.position, time + crack.delay - lead));
+		g_ptr_array_add (sounds, lrg_air_pulse_new (LRG_AIR_PULSE_CRACK, p, n, crack.position, time + crack.delay - lead));
 		g_free (p);
 	}
 	p = lrg_shot_profile_make_action (self, shot, &n);
 	if (p != NULL)
-		g_ptr_array_add (sounds, lrg_air_sound_new (LRG_AIR_SOUND_ACTION, p, n, muzzle, time - lead));
+		g_ptr_array_add (sounds, lrg_air_pulse_new (LRG_AIR_PULSE_ACTION, p, n, muzzle, time - lead));
 	g_free (p);
 	return sounds;
 }

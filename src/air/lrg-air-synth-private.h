@@ -15,11 +15,11 @@
 #include <string.h>
 
 #include "../audio/lrg-audio-dsp-private.h"
-#include "lrg-air-sound.h"
+#include "lrg-air-pulse.h"
 
 G_BEGIN_DECLS
 
-#define LRG_SYNTH_RATE  (LRG_AIR_SOUND_RATE)
+#define LRG_SYNTH_RATE  (LRG_AIR_PULSE_RATE)
 #define LRG_SYNTH_OVER  (8)
 #define LRG_SYNTH_FINE  (LRG_SYNTH_RATE * LRG_SYNTH_OVER)
 #define LRG_AIR_RHO     (1.204)      /* kg/m3, air at 20 degrees Celsius */
@@ -27,7 +27,7 @@ G_BEGIN_DECLS
 #define LRG_AIR_P0      (101325.0)   /* Pa */
 
 /* taps of the decimator on each side of its middle, in fine samples */
-#define LRG_SYNTH_HALF  (LRG_AIR_SOUND_LEAD * LRG_SYNTH_OVER)
+#define LRG_SYNTH_HALF  (LRG_AIR_PULSE_LEAD * LRG_SYNTH_OVER)
 
 /* a normally distributed number (Box and Muller) */
 static inline gdouble
@@ -68,7 +68,7 @@ lrg_synth_taps (void)
 }
 
 /* The parts of @fine below 21 kHz, at the output rate: out[i] stands for
- * fine sample (i - LRG_AIR_SOUND_LEAD) * 8.  @out is added to. */
+ * fine sample (i - LRG_AIR_PULSE_LEAD) * 8.  @out is added to. */
 static inline void
 lrg_synth_decimate (const gdouble *fine,
                     guint          n_fine,
@@ -80,7 +80,7 @@ lrg_synth_decimate (const gdouble *fine,
 
 	for (i = 0; i < n_out; i++)
 	{
-		gint    at = ((gint) i - LRG_AIR_SOUND_LEAD) * LRG_SYNTH_OVER;
+		gint    at = ((gint) i - LRG_AIR_PULSE_LEAD) * LRG_SYNTH_OVER;
 		gint    from = MAX (-LRG_SYNTH_HALF, -at);
 		gint    to = MIN (LRG_SYNTH_HALF, (gint) n_fine - 1 - at);
 		gdouble y = 0.0;

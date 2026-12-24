@@ -19,7 +19,7 @@
 #include "../physics/lrg-dynamics.h"
 #include "../destruction/lrg-destruction-world.h"
 #include "lrg-air-grid.h"
-#include "lrg-air-sound.h"
+#include "lrg-air-pulse.h"
 
 G_BEGIN_DECLS
 
@@ -426,7 +426,7 @@ void lrg_blast_field_ignore_body (LrgBlastField *self,
  * has the pressure that spreads as 1/r to what the data give at @point.  The
  * walls are left to whatever carries the sound.
  *
- * Returns: (transfer full) (element-type LrgAirSound): one sound a charge
+ * Returns: (transfer full) (element-type LrgAirPulse): one sound a charge
  *
  * Since: 0.34
  */

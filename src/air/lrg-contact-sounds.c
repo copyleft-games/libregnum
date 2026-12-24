@@ -301,12 +301,12 @@ lrg_contact_sounds_flush (LrgContactSounds *self)
 		const Pending         *p = &g_array_index (self->pending, Pending, i);
 		guint                  n_samples;
 		g_autofree gfloat     *samples = lrg_impact_synthesize (&p->blow, &n_samples);
-		g_autoptr(LrgAirSound) sound = NULL;
+		g_autoptr(LrgAirPulse) sound = NULL;
 
 		if (samples == NULL)
 			continue;
-		sound = lrg_air_sound_new (LRG_AIR_SOUND_CONTACT, samples, n_samples, p->at,
-		                           p->time - (gdouble) LRG_AIR_SOUND_LEAD / LRG_AIR_SOUND_RATE);
+		sound = lrg_air_pulse_new (LRG_AIR_PULSE_CONTACT, samples, n_samples, p->at,
+		                           p->time - (gdouble) LRG_AIR_PULSE_LEAD / LRG_AIR_PULSE_RATE);
 		lrg_air_sound_bus_emit (self->bus, sound);
 	}
 	g_array_set_size (self->pending, 0);

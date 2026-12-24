@@ -14,7 +14,7 @@
 #include <string.h>
 #include <glib/gstdio.h>
 
-#define RATE LRG_AIR_SOUND_RATE
+#define RATE LRG_AIR_PULSE_RATE
 
 static gdouble
 db (gdouble pascal)
@@ -170,7 +170,7 @@ test_muzzle_direction (void)
 	static const struct { const gchar *name; gdouble loss; } guns[] = {
 		{ "rifle-556", 20.0 }, { "rifle-308", 20.0 }, { "shotgun-12", 7.0 }, { "pistol-9mm", 15.0 }, { "pistol-45", 12.0 }
 	};
-	gfloat gains[LRG_AIR_SOUND_ANGLES * LRG_AIR_N_BANDS];
+	gfloat gains[LRG_AIR_PULSE_ANGLES * LRG_AIR_N_BANDS];
 	guint  g;
 
 	for (g = 0; g < G_N_ELEMENTS (guns); g++)
@@ -960,9 +960,9 @@ test_blast_several (void)
 	/* the sound has the pressure of the data where the listener is */
 	sounds = lrg_blast_field_make_sounds (field, middle);
 	g_assert_cmpuint (sounds->len, ==, 2);
-	p = lrg_air_sound_get_samples (g_ptr_array_index (sounds, 0), &n);
+	p = lrg_air_pulse_get_samples (g_ptr_array_index (sounds, 0), &n);
 	g_assert_cmpfloat_with_epsilon (peak_of (p, n) / 10.0 / one.peak, 1.0, 0.1);
-	g_assert_cmpint (lrg_air_sound_get_kind (g_ptr_array_index (sounds, 0)), ==, LRG_AIR_SOUND_BLAST);
+	g_assert_cmpint (lrg_air_pulse_get_kind (g_ptr_array_index (sounds, 0)), ==, LRG_AIR_PULSE_BLAST);
 }
 
 static void
@@ -1020,7 +1020,7 @@ test_field_decay (void)
 			tone[k] = (gfloat) (sin (2.0 * G_PI * iso[i].hz * k / RATE) * sin (G_PI * k / 4800.0));
 		for (k = 0; k < 2; k++)
 		{
-			g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, tone, G_N_ELEMENTS (tone), here, 0.0);
+			g_autoptr(LrgAirPulse) sound = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, tone, G_N_ELEMENTS (tone), here, 0.0);
 			gfloat                 ear[3] = { k == 0 ? 1.0f : 200.0f, 0.0f, 0.0f };
 			g_autofree gfloat     *p = NULL;
 			gdouble                delay;
@@ -1054,7 +1054,7 @@ test_field_between_samples (void)
 		tone[i] = (gfloat) (sin (2.0 * G_PI * hz * i / RATE) * pow (sin (G_PI * i / 2400.0), 2.0));
 	for (i = 0; i < 16; i++)
 	{
-		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, tone, G_N_ELEMENTS (tone), here, 0.0);
+		g_autoptr(LrgAirPulse) sound = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, tone, G_N_ELEMENTS (tone), here, 0.0);
 		gfloat                 ear[3] = { 1.0f + 0.0011f * i, 0.0f, 0.0f };
 		g_autofree gfloat     *p = NULL;
 		gdouble                delay;
@@ -1102,7 +1102,7 @@ test_field_ground (void)
 	lrg_air_free_field_set_listener (field, ear);
 	lrg_blast_field_add_charge (blast, at, 0.15, LRG_BLAST_BURST_GROUND, 0.0);
 	sounds = lrg_blast_field_make_sounds (blast, ear);
-	g_assert_true (lrg_air_sound_get_grounded (g_ptr_array_index (sounds, 0)));
+	g_assert_true (lrg_air_pulse_get_grounded (g_ptr_array_index (sounds, 0)));
 	p = lrg_air_free_field_receive (field, g_ptr_array_index (sounds, 0), &delay, &n);
 	(void) lrg_blast_wave_init (&wave, 0.15, 20.0, LRG_BLAST_BURST_GROUND);
 	g_test_message ("150 g on the ground, 20 m: %.1f dB, data %.1f dB", db (peak_of (p, n)), db (wave.peak));
@@ -1125,7 +1125,7 @@ test_field_rates (void)
 	for (r = 0; r < G_N_ELEMENTS (rates); r++)
 	{
 		g_autoptr(LrgAirFreeField) field = lrg_air_free_field_new ();
-		g_autoptr(LrgAirSound)     sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, tone, G_N_ELEMENTS (tone), here, 0.05);
+		g_autoptr(LrgAirPulse)     sound = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, tone, G_N_ELEMENTS (tone), here, 0.05);
 		const guint                n = rates[r] / 5;
 		g_autofree gfloat         *p = g_new0 (gfloat, n);
 		gdouble                    re = 0.0;
@@ -1176,7 +1176,7 @@ test_field_follows (void)
 			lrg_air_free_field_follow (field, level);
 			if (frame == 200 || frame == 310)
 			{
-				g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, click, 4, here, level);
+				g_autoptr(LrgAirPulse) sound = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, click, 4, here, level);
 
 				g_assert_true (lrg_air_free_field_play (field, sound));
 			}
@@ -1255,7 +1255,7 @@ test_field_threads (void)
 		bump[i] = (gfloat) pow (sin (G_PI * (i + 0.5) / G_N_ELEMENTS (bump)), 2.0);
 	lrg_air_free_field_set_listener (field, ear);
 	{
-		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, bump, G_N_ELEMENTS (bump), here, 0.0);
+		g_autoptr(LrgAirPulse) sound = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, bump, G_N_ELEMENTS (bump), here, 0.0);
 		gdouble                delay;
 		guint                  n;
 		g_autofree gfloat     *p = lrg_air_free_field_receive (field, sound, &delay, &n);
@@ -1267,7 +1267,7 @@ test_field_threads (void)
 	thread = g_thread_new ("device", device_thread, &device);
 	for (i = 0; i < 3000; i++)
 	{
-		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, bump, G_N_ELEMENTS (bump), here,
+		g_autoptr(LrgAirPulse) sound = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, bump, G_N_ELEMENTS (bump), here,
 		                                                  lrg_air_free_field_get_time (field) + 0.0003 * (i % 40));
 
 		if (lrg_air_free_field_play (field, sound))
@@ -1314,7 +1314,7 @@ test_field_blocks (void)
 
 		for (s = 0; s < sounds->len; s++)
 		{
-			cracks += lrg_air_sound_get_kind (g_ptr_array_index (sounds, s)) == LRG_AIR_SOUND_CRACK;
+			cracks += lrg_air_pulse_get_kind (g_ptr_array_index (sounds, s)) == LRG_AIR_PULSE_CRACK;
 			g_assert_true (lrg_air_free_field_play (one, g_ptr_array_index (sounds, s)));
 			g_assert_true (lrg_air_free_field_play (two, g_ptr_array_index (sounds, s)));
 		}
@@ -1373,7 +1373,7 @@ scene (gdouble  metres,
 		const gfloat           floor_at[3] = { ear[0] + 1.0f, 0.01f, 0.0f };
 		guint                  m;
 		g_autofree gfloat     *ting = casing_on (LRG_IMPACT_MATERIAL_TILE, 5.0, &m);
-		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_CONTACT, ting, m, floor_at, 3.0);
+		g_autoptr(LrgAirPulse) sound = lrg_air_pulse_new (LRG_AIR_PULSE_CONTACT, ting, m, floor_at, 3.0);
 
 		g_assert_true (lrg_air_free_field_play (field, sound));
 	}
@@ -1665,11 +1665,11 @@ test_values (void)
 	const gfloat                up[3] = { 0.0f, 5.0f, 0.0f };
 	const gfloat                above[3] = { 1.0f, 9.0f, 3.0f };
 	const gfloat                beside[3] = { 7.0f, 2.0f, 3.0f };
-	gfloat                      gains[LRG_AIR_SOUND_ANGLES * LRG_AIR_N_BANDS];
+	gfloat                      gains[LRG_AIR_PULSE_ANGLES * LRG_AIR_N_BANDS];
 	gfloat                      got[LRG_AIR_N_BANDS];
 	gfloat                      p[3];
-	LrgAirSound                *sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, one, 2, at, 4.5);
-	LrgAirSound                *again = lrg_air_sound_ref (sound);
+	LrgAirPulse                *sound = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, one, 2, at, 4.5);
+	LrgAirPulse                *again = lrg_air_pulse_ref (sound);
 	LrgShotCrack                crack = { { 1.0f, 2.0f, 3.0f }, 0.1, 0.2, 3.0, 2.0, 1.5, 100.0, 1e-4 };
 	LrgShotCrack               *crack_copy = lrg_shot_crack_copy (&crack);
 	LrgBlastWave                wave;
@@ -1680,23 +1680,23 @@ test_values (void)
 	g_autofree gfloat          *action = lrg_shot_profile_make_action (gun, 1, &n);
 	guint                       i;
 
-	g_assert_false (lrg_air_sound_get_direction (sound, p));
-	g_assert_false (lrg_air_sound_get_grounded (sound));
-	lrg_air_sound_set_grounded (sound, TRUE);
-	g_assert_true (lrg_air_sound_get_grounded (sound));
-	g_assert_cmpfloat (lrg_air_sound_get_gain (sound, 2.0f, 3), ==, 1.0f);
+	g_assert_false (lrg_air_pulse_get_direction (sound, p));
+	g_assert_false (lrg_air_pulse_get_grounded (sound));
+	lrg_air_pulse_set_grounded (sound, TRUE);
+	g_assert_true (lrg_air_pulse_get_grounded (sound));
+	g_assert_cmpfloat (lrg_air_pulse_get_gain (sound, 2.0f, 3), ==, 1.0f);
 	for (i = 0; i < G_N_ELEMENTS (gains); i++)
 		gains[i] = 1.0f - (gfloat) (i / LRG_AIR_N_BANDS) / 12.0f;
-	lrg_air_sound_set_directivity (sound, up, gains);
-	lrg_air_sound_unref (sound);
-	lrg_air_sound_get_position (again, p);
+	lrg_air_pulse_set_directivity (sound, up, gains);
+	lrg_air_pulse_unref (sound);
+	lrg_air_pulse_get_position (again, p);
 	g_assert_cmpfloat (p[1], ==, 2.0f);
-	g_assert_cmpfloat (lrg_air_sound_get_time (again), ==, 4.5);
-	lrg_air_sound_get_gains_to (again, above, got);
+	g_assert_cmpfloat (lrg_air_pulse_get_time (again), ==, 4.5);
+	lrg_air_pulse_get_gains_to (again, above, got);
 	g_assert_cmpfloat_with_epsilon (got[2], 1.0f, 1e-4f);
-	lrg_air_sound_get_gains_to (again, beside, got);
+	lrg_air_pulse_get_gains_to (again, beside, got);
 	g_assert_cmpfloat_with_epsilon (got[2], 0.5f, 1e-4f);
-	lrg_air_sound_unref (again);
+	lrg_air_pulse_unref (again);
 
 	g_assert_cmpfloat (crack_copy->peak, ==, 100.0);
 	lrg_shot_crack_free (crack_copy);

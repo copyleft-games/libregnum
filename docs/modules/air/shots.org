@@ -63,15 +63,15 @@ magazine_dump (LrgEntity3D         *muzzle,
 :PROPERTIES:
 :CUSTOM_ID: air-sound-bus
 :END:
-Everything hands an =LrgAirSound= to the =LrgAirSoundBus= of the level (=lrg_air_sound_bus_get()=, =LrgAirSoundBus::sound=). An =LrgAirSound= is:
+Everything hands an =LrgAirPulse= to the =LrgAirSoundBus= of the level (=lrg_air_sound_bus_get()=, =LrgAirSoundBus::sound=). An =LrgAirPulse= is:
 
-| =lrg_air_sound_get_samples()= | pascal 1 m away on its axis, 48 kHz (=LRG_AIR_SOUND_RATE=), beginning at sample =LRG_AIR_SOUND_LEAD= |
-| =lrg_air_sound_get_position()=, =lrg_air_sound_get_time()= | where, and when its first sample leaves, on =lrg_world3d_get_fixed_time()= |
-| =lrg_air_sound_get_direction()=, =lrg_air_sound_get_gain()=, =lrg_air_sound_get_gains_to()= | how much goes which way, for each octave of =lrg_air_band_frequency()= |
-| =lrg_air_sound_get_grounded()= | the bounce off the ground is in the samples, as in data of charges on the ground (=lrg_air_sound_set_grounded()=): add no other |
-| =lrg_air_sound_get_kind()= | =LrgAirSoundKind=: muzzle, crack, action, hit, ricochet, contact, blast |
+| =lrg_air_pulse_get_samples()= | pascal 1 m away on its axis, 48 kHz (=LRG_AIR_PULSE_RATE=), beginning at sample =LRG_AIR_PULSE_LEAD= |
+| =lrg_air_pulse_get_position()=, =lrg_air_pulse_get_time()= | where, and when its first sample leaves, on =lrg_world3d_get_fixed_time()= |
+| =lrg_air_pulse_get_direction()=, =lrg_air_pulse_get_gain()=, =lrg_air_pulse_get_gains_to()= | how much goes which way, for each octave of =lrg_air_band_frequency()= |
+| =lrg_air_pulse_get_grounded()= | the bounce off the ground is in the samples, as in data of charges on the ground (=lrg_air_pulse_set_grounded()=): add no other |
+| =lrg_air_pulse_get_kind()= | =LrgAirPulseKind=: muzzle, crack, action, hit, ricochet, contact, blast |
 
-It does not change once it is out (=lrg_air_sound_ref()=, =lrg_air_sound_unref()=); =lrg_air_sound_new()=, =lrg_air_sound_set_directivity()= and =lrg_air_sound_bus_emit()= are for sounds of the game's own. The crack leaves another point of the flight for each listener, so the bus has to know where that is (=lrg_air_sound_bus_set_listener()=, =lrg_air_sound_bus_get_listener()=); a second listener needs =lrg_shot_profile_find_crack()= for itself.
+It does not change once it is out (=lrg_air_pulse_ref()=, =lrg_air_pulse_unref()=); =lrg_air_pulse_new()=, =lrg_air_pulse_set_directivity()= and =lrg_air_sound_bus_emit()= are for sounds of the game's own. The crack leaves another point of the flight for each listener, so the bus has to know where that is (=lrg_air_sound_bus_set_listener()=, =lrg_air_sound_bus_get_listener()=); a second listener needs =lrg_shot_profile_find_crack()= for itself.
 
 =LrgAirFreeField= is the simplest listener: delay, 1/r, directivity, what the air takes (ISO 9613-1, 20 degrees, 50 % humidity) and one bounce off flat ground (=lrg_air_free_field_set_ground()=). *There are no walls in it.* It is an =LrgAudioEffect= that adds pascal to its frames, or gives one sound at a time (=lrg_air_free_field_receive()=). =lrg_air_free_field_play()= prepares a sound on the caller's thread; the audio thread adds, without locks or memory, at any rate the device has. The device's clock is not the level's: a game that plays live calls =lrg_air_free_field_follow()= before each step, or what has a delay is heard at the wrong time. A film that processes the field step by step does not. It holds =LRG_AIR_FREE_FIELD_VOICES= (512) sounds.
 

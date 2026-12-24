@@ -17,7 +17,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "../audio/lrg-audio-effect.h"
-#include "lrg-air-sound.h"
+#include "lrg-air-pulse.h"
 
 G_BEGIN_DECLS
 
@@ -36,7 +36,7 @@ G_BEGIN_DECLS
  * LrgAirFreeField:
  *
  * An #LrgAudioEffect that adds the pressure a listener gets, in pascal, to
- * the frames: each #LrgAirSound with its delay, 1/r, directivity, what the
+ * the frames: each #LrgAirPulse with its delay, 1/r, directivity, what the
  * air takes (ISO 9613-1) and its bounce off flat ground.  There are no walls
  * in it: for open places, and to hear a source by itself.
  *
@@ -104,7 +104,7 @@ void lrg_air_free_field_set_ground (LrgAirFreeField *self,
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_free_field_play (LrgAirFreeField *self,
-                                  LrgAirSound     *sound);
+                                  LrgAirPulse     *sound);
 
 /**
  * lrg_air_free_field_follow:
@@ -145,13 +145,13 @@ gdouble lrg_air_free_field_get_time (LrgAirFreeField *self);
  * What the listener gets of one sound.
  *
  * Returns: (transfer full) (array length=out_n_samples): pascal at
- *   %LRG_AIR_SOUND_RATE
+ *   %LRG_AIR_PULSE_RATE
  *
  * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_air_free_field_receive (LrgAirFreeField *self,
-                                     LrgAirSound     *sound,
+                                     LrgAirPulse     *sound,
                                      gdouble         *out_delay,
                                      guint           *out_n_samples);
 

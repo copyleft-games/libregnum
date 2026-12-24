@@ -306,7 +306,7 @@ carry (const gfloat *p,
 
 gfloat *
 lrg_air_free_field_receive (LrgAirFreeField *self,
-                            LrgAirSound     *sound,
+                            LrgAirPulse     *sound,
                             gdouble         *out_delay,
                             guint           *out_n_samples)
 {
@@ -329,10 +329,10 @@ lrg_air_free_field_receive (LrgAirFreeField *self,
 	g_return_val_if_fail (LRG_IS_AIR_FREE_FIELD (self) && sound != NULL, NULL);
 	g_return_val_if_fail (out_delay != NULL && out_n_samples != NULL, NULL);
 
-	lrg_air_sound_get_position (sound, from);
-	p = lrg_air_sound_get_samples (sound, &length);
+	lrg_air_pulse_get_position (sound, from);
+	p = lrg_air_pulse_get_samples (sound, &length);
 	/* the ground is in what was measured on it */
-	mirror = self->material != NULL && !lrg_air_sound_get_grounded (sound);
+	mirror = self->material != NULL && !lrg_air_pulse_get_grounded (sound);
 	dx = (gdouble) self->listener[0] - from[0];
 	dy = (gdouble) self->listener[1] - from[1];
 	dz = (gdouble) self->listener[2] - from[2];
@@ -342,7 +342,7 @@ lrg_air_free_field_receive (LrgAirFreeField *self,
 	for (log2n = LRG_SYNTH_FIR_LOG2 + 1; log2n < LRG_SYNTH_FFT_LOG2 && (1u << log2n) < length + LRG_SYNTH_FIR; log2n++)
 		;
 	n = length + LRG_SYNTH_FIR;
-	lrg_air_sound_get_gains_to (sound, self->listener, gains);
+	lrg_air_pulse_get_gains_to (sound, self->listener, gains);
 	make_way (&ways[0], gains, direct, direct / LRG_AIR_C, log2n);
 	if (mirror)
 	{
@@ -351,7 +351,7 @@ lrg_air_free_field_receive (LrgAirFreeField *self,
 		below[0] = self->listener[0];
 		below[1] = 2.0f * self->ground - self->listener[1];
 		below[2] = self->listener[2];
-		lrg_air_sound_get_gains_to (sound, below, gains);
+		lrg_air_pulse_get_gains_to (sound, below, gains);
 		for (b = 0; b < LRG_AIR_N_BANDS; b++)
 			gains[b] *= lrg_air_material_get_reflection (self->material, b);
 		make_way (&ways[1], gains, mirrored, direct / LRG_AIR_C, log2n);
@@ -366,7 +366,7 @@ lrg_air_free_field_receive (LrgAirFreeField *self,
 
 gboolean
 lrg_air_free_field_play (LrgAirFreeField *self,
-                         LrgAirSound     *sound)
+                         LrgAirPulse     *sound)
 {
 	Voice             *voice;
 	g_autofree gfloat *p = NULL;
@@ -384,7 +384,7 @@ lrg_air_free_field_play (LrgAirFreeField *self,
 		return FALSE;
 	p = lrg_air_free_field_receive (self, sound, &delay, &n);
 	voice = g_malloc (sizeof (Voice) + sizeof (gfloat) * n);
-	voice->start = (gint64) floor ((lrg_air_sound_get_time (sound) + delay + self->offset) * LRG_SYNTH_RATE + 0.5);
+	voice->start = (gint64) floor ((lrg_air_pulse_get_time (sound) + delay + self->offset) * LRG_SYNTH_RATE + 0.5);
 	voice->n = n;
 	memcpy (voice->p, p, sizeof (gfloat) * n);
 	self->n_out++;

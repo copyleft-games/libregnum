@@ -37,7 +37,7 @@ static const gchar *level_text =
 
 typedef struct
 {
-	guint   kinds[LRG_AIR_SOUND_BLAST + 1];
+	guint   kinds[LRG_AIR_PULSE_BLAST + 1];
 	gdouble muzzles[64];
 	gdouble contact_peak;
 	gdouble last_contact;
@@ -50,25 +50,25 @@ typedef struct
 
 static void
 on_sound (LrgAirSoundBus *bus,
-          LrgAirSound    *sound,
+          LrgAirPulse    *sound,
           Heard          *heard)
 {
-	LrgAirSoundKind kind = lrg_air_sound_get_kind (sound);
+	LrgAirPulseKind kind = lrg_air_pulse_get_kind (sound);
 	guint           n;
-	const gfloat   *p = lrg_air_sound_get_samples (sound, &n);
+	const gfloat   *p = lrg_air_pulse_get_samples (sound, &n);
 	guint           i;
 
-	if (kind == LRG_AIR_SOUND_MUZZLE)
+	if (kind == LRG_AIR_PULSE_MUZZLE)
 	{
 		gfloat d[3];
 
-		g_assert_true (lrg_air_sound_get_direction (sound, d));
+		g_assert_true (lrg_air_pulse_get_direction (sound, d));
 		g_assert_cmpfloat_with_epsilon (d[2], -1.0f, 1e-4f);
-		heard->muzzles[heard->kinds[kind] % 64] = lrg_air_sound_get_time (sound);
+		heard->muzzles[heard->kinds[kind] % 64] = lrg_air_pulse_get_time (sound);
 	}
-	if (kind == LRG_AIR_SOUND_CONTACT)
+	if (kind == LRG_AIR_PULSE_CONTACT)
 	{
-		heard->last_contact = lrg_air_sound_get_time (sound);
+		heard->last_contact = lrg_air_pulse_get_time (sound);
 		for (i = 0; i < n; i++)
 			heard->contact_peak = MAX (heard->contact_peak, fabsf (p[i]));
 	}
@@ -104,10 +104,10 @@ on_smoke (LrgAirGunComponent *gun,
 
 static void
 keep_muzzle (GPtrArray   *sounds,
-             LrgAirSound *sound)
+             LrgAirPulse *sound)
 {
-	if (lrg_air_sound_get_kind (sound) == LRG_AIR_SOUND_MUZZLE)
-		g_ptr_array_add (sounds, lrg_air_sound_ref (sound));
+	if (lrg_air_pulse_get_kind (sound) == LRG_AIR_PULSE_MUZZLE)
+		g_ptr_array_add (sounds, lrg_air_pulse_ref (sound));
 }
 
 static void
@@ -177,10 +177,10 @@ test_level (void)
 	/* a burst of five is five blasts 80 ms apart to the sample, at 60 Hz */
 	g_assert_true (lrg_air_gun_component_fire (gun, 5, 0.0));
 	run (world, 2.5);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_MUZZLE], ==, 5);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_CRACK], ==, 5);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_ACTION], ==, 5);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_HIT], ==, 5);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_MUZZLE], ==, 5);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_CRACK], ==, 5);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_ACTION], ==, 5);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_HIT], ==, 5);
 	g_assert_cmpuint (heard.shots, ==, 5);
 	g_assert_cmpuint (heard.smokes, ==, 5);
 	for (i = 1; i < 5; i++)
@@ -191,8 +191,8 @@ test_level (void)
 	/* five casings lie on the tiles, each has bounced */
 	g_assert_cmpuint (lrg_world3d_get_entity_count (world), >=, entities + 5);
 	g_test_message ("%u contacts, the loudest %.1f dB peak at 1 m, the last %.2f s after the first shot",
-	                heard.kinds[LRG_AIR_SOUND_CONTACT], 20.0 * log10 (heard.contact_peak / 20e-6), heard.last_contact - heard.muzzles[0]);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_CONTACT], >=, 10);
+	                heard.kinds[LRG_AIR_PULSE_CONTACT], 20.0 * log10 (heard.contact_peak / 20e-6), heard.last_contact - heard.muzzles[0]);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_CONTACT], >=, 10);
 	g_assert_cmpfloat (20.0 * log10 (heard.contact_peak / 20e-6), >, 80.0);
 	g_assert_cmpfloat (20.0 * log10 (heard.contact_peak / 20e-6), <, 115.0);
 	{
@@ -303,7 +303,7 @@ test_contacts (void)
 
 	/* nothing at all when nothing is fast enough */
 	lrg_contact_sounds_set_limits (contacts, 100.0, 4);
-	i = heard.kinds[LRG_AIR_SOUND_CONTACT];
+	i = heard.kinds[LRG_AIR_PULSE_CONTACT];
 	{
 		const gfloat up[3] = { 0.0f, 3.0f, 0.0f };
 
@@ -318,7 +318,7 @@ test_contacts (void)
 			g_assert_cmpuint (lrg_contact_sounds_flush (contacts), ==, 0);
 		}
 	}
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_CONTACT], ==, i);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_CONTACT], ==, i);
 }
 
 /* A pane of 1 m2 and a brick wall, @metres from 1 kg of TNT: what breaks. */
@@ -451,8 +451,8 @@ test_holder (void)
 	g_assert_true (lrg_air_gun_component_fire (gun, 1, 0.0));
 	run (world, 0.1);
 	g_assert_cmpuint (heard.hits, ==, 1);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_MUZZLE], ==, 1);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_CRACK], ==, 0);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_MUZZLE], ==, 1);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_CRACK], ==, 0);
 	g_assert_true (isfinite (heard.muzzles[0]));
 
 	/* the preset takes over when the file is taken away */
@@ -461,7 +461,7 @@ test_holder (void)
 
 	/* two guns that fire at once are two guns, not one twice as loud */
 	{
-		GPtrArray *sounds = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_air_sound_unref);
+		GPtrArray *sounds = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_air_pulse_unref);
 		gulong     id;
 
 		g_object_set (gun, "profile", "rifle-308", NULL);
@@ -474,8 +474,8 @@ test_holder (void)
 		{
 			guint         n;
 			guint         m;
-			const gfloat *a = lrg_air_sound_get_samples (g_ptr_array_index (sounds, 0), &n);
-			const gfloat *b = lrg_air_sound_get_samples (g_ptr_array_index (sounds, 1), &m);
+			const gfloat *a = lrg_air_pulse_get_samples (g_ptr_array_index (sounds, 0), &n);
+			const gfloat *b = lrg_air_pulse_get_samples (g_ptr_array_index (sounds, 1), &m);
 
 			g_assert_true (n != m || memcmp (a, b, sizeof (gfloat) * n) != 0);
 		}
@@ -555,7 +555,7 @@ test_charge (void)
 	}
 	lrg_entity3d_get_world_position (hidden, b);
 	g_test_message ("open crate moved at %.3f s to %.2f, hidden one to %.2f; pane broke at %.3f s", moved, a[0], b[0], broke);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_BLAST], ==, 1);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_BLAST], ==, 1);
 	/* both go away from it, the one behind the wall much less */
 	g_assert_cmpfloat (a[0], <, -6.3f);
 	g_assert_cmpfloat (b[0], >=, 5.99f);
@@ -571,7 +571,7 @@ test_charge (void)
 	g_assert_false (lrg_air_charge_component_detonate (charge, 0.0));
 	run (world, 1.0);
 	g_assert_null (lrg_air_charge_component_get_field (charge));
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_BLAST], ==, 1);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_BLAST], ==, 1);
 }
 
 /* the same from code, set off by hand in an open place */
@@ -592,12 +592,12 @@ test_charge_code (void)
 	lrg_air_sound_bus_set_listener (lrg_air_sound_bus_get (world), ear);
 	g_signal_connect (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (on_sound), &heard);
 	run (world, 0.2);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_BLAST], ==, 0);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_BLAST], ==, 0);
 	g_assert_true (lrg_air_charge_component_detonate (charge, 0.1));
 	run (world, 0.05);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_BLAST], ==, 0);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_BLAST], ==, 0);
 	run (world, 0.1);
-	g_assert_cmpuint (heard.kinds[LRG_AIR_SOUND_BLAST], ==, 1);
+	g_assert_cmpuint (heard.kinds[LRG_AIR_PULSE_BLAST], ==, 1);
 	g_assert_nonnull (lrg_air_charge_component_get_field (charge));
 	/* taken out while the wave runs */
 	(void) lrg_world3d_remove_entity (world, entity);
@@ -629,7 +629,7 @@ test_properties (void)
 	{
 		const gfloat           click[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
 		const gfloat           at[3] = { 5.0f, 2.0f, 13.0f };
-		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, click, 4, at, 0.0);
+		g_autoptr(LrgAirPulse) sound = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, click, 4, at, 0.0);
 		gfloat                 out[4800] = { 0.0f };
 		gfloat                 peak = 0.0f;
 		guint                  i;

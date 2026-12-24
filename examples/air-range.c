@@ -41,7 +41,7 @@ static const gchar *license_text =
 	"You should have received a copy of the GNU Affero General Public License\n"
 	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
 
-#define RATE   LRG_AIR_SOUND_RATE
+#define RATE   LRG_AIR_PULSE_RATE
 #define STEP   (1.0f / 60.0f)
 #define WIDTH  1280
 #define HEIGHT 720
@@ -359,10 +359,10 @@ on_hit (LrgAirGunComponent *gun,
 
 static void
 on_sound (LrgAirSoundBus *bus,
-          LrgAirSound    *sound,
+          LrgAirPulse    *sound,
           Range          *range)
 {
-	if (lrg_air_sound_get_kind (sound) == LRG_AIR_SOUND_CONTACT)
+	if (lrg_air_pulse_get_kind (sound) == LRG_AIR_PULSE_CONTACT)
 		range->contacts++;
 }
 
@@ -628,7 +628,7 @@ bench (void)
 	lrg_air_free_field_set_listener (field, ear);
 	{
 		g_autofree gfloat     *p = lrg_shot_profile_make_muzzle (gun, 0.0, 0, &n);
-		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_MUZZLE, p, n, muzzle, 0.0);
+		g_autoptr(LrgAirPulse) sound = lrg_air_pulse_new (LRG_AIR_PULSE_MUZZLE, p, n, muzzle, 0.0);
 
 		TIME ("carrying a blast to the listener", 100, (void) lrg_air_free_field_play (field, sound));
 	}

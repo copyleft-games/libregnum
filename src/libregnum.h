@@ -632,7 +632,7 @@
 #include "air/lrg-air-surface-component.h"
 #include "air/lrg-air-grid.h"
 #include "air/lrg-air-wave.h"
-#include "air/lrg-air-sound.h"
+#include "air/lrg-air-pulse.h"
 #include "air/lrg-impact.h"
 #include "air/lrg-shot-profile.h"
 #include "air/lrg-blast.h"

@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  * LrgContactSounds:
  *
  * Listens to the new contacts of an #LrgDynamicsWorld and hands an
- * #LrgAirSound of each to an #LrgAirSoundBus: the lighter body hits the
+ * #LrgAirPulse of each to an #LrgAirSoundBus: the lighter body hits the
  * other one, with its mass and size and the speed at which they met.
  *
  * What a body is made of is, in this order: what

@@ -449,7 +449,7 @@ add_contact (const LrgImpact *self,
 	if (at >= n)
 		return;
 	/* whole samples of the output, so that notes see all of the force */
-	n_out = MIN (n_fine / LRG_SYNTH_OVER + 2u * LRG_AIR_SOUND_LEAD, n - at);
+	n_out = MIN (n_fine / LRG_SYNTH_OVER + 2u * LRG_AIR_PULSE_LEAD, n - at);
 	force = g_new0 (gdouble, n_fine);
 	p = g_new0 (gdouble, n_fine);
 	slow = g_new0 (gfloat, n_out);
@@ -605,7 +605,7 @@ lrg_impact_synthesize (const LrgImpact *self,
 		ring = MAX (ring, 2.2 / (b->panel * panel_loss (b, b->panel)));
 	if (self->body == LRG_IMPACT_BODY_BULLET)
 		ring = MAX (ring, 0.35);
-	n = (guint) (MIN (touch + ring + 0.02, MAX_SECONDS) * LRG_SYNTH_RATE) + 4u * LRG_AIR_SOUND_LEAD;
+	n = (guint) (MIN (touch + ring + 0.02, MAX_SECONDS) * LRG_SYNTH_RATE) + 4u * LRG_AIR_PULSE_LEAD;
 	out = g_new0 (gfloat, n);
 	all = g_new0 (gfloat, n);
 

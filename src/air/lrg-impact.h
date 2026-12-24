@@ -211,7 +211,7 @@ gdouble lrg_impact_get_ring_frequency (const LrgImpact *self);
  * bullet.
  *
  * Returns: (transfer full) (array length=out_n_samples): pascal 1 m away at
- *   %LRG_AIR_SOUND_RATE, beginning at %LRG_AIR_SOUND_LEAD
+ *   %LRG_AIR_PULSE_RATE, beginning at %LRG_AIR_PULSE_LEAD
  *
  * Since: 0.34
  */
@@ -245,7 +245,7 @@ gboolean lrg_impact_can_ricochet (const LrgImpact *self,
  * over its width, swelling twice a turn.
  *
  * Returns: (transfer full) (array length=out_n_samples): pascal 1 m from the
- *   bullet at %LRG_AIR_SOUND_RATE
+ *   bullet at %LRG_AIR_PULSE_RATE
  *
  * Since: 0.34
  */

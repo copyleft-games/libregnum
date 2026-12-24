@@ -53,7 +53,7 @@ lrg_air_sound_bus_class_init (LrgAirSoundBusClass *klass)
 	 */
 	signals[SIGNAL_SOUND] =
 		g_signal_new ("sound", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1,
-		              LRG_TYPE_AIR_SOUND);
+		              LRG_TYPE_AIR_PULSE);
 }
 
 static void
@@ -85,7 +85,7 @@ lrg_air_sound_bus_get (LrgWorld3D *world)
 
 void
 lrg_air_sound_bus_emit (LrgAirSoundBus *self,
-                        LrgAirSound    *sound)
+                        LrgAirPulse    *sound)
 {
 	g_return_if_fail (LRG_IS_AIR_SOUND_BUS (self) && sound != NULL);
 

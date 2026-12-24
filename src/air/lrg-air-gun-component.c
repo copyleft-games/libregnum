@@ -144,17 +144,17 @@ material_of_body (LrgWorld3D *world,
 
 static void
 emit_samples (LrgAirSoundBus  *bus,
-              LrgAirSoundKind  kind,
+              LrgAirPulseKind  kind,
               gfloat          *samples,
               guint            n,
               const gfloat    *at,
               gdouble          time)
 {
-	g_autoptr(LrgAirSound) sound = NULL;
+	g_autoptr(LrgAirPulse) sound = NULL;
 
 	if (samples == NULL)
 		return;
-	sound = lrg_air_sound_new (kind, samples, n, at, time - (gdouble) LRG_AIR_SOUND_LEAD / LRG_AIR_SOUND_RATE);
+	sound = lrg_air_pulse_new (kind, samples, n, at, time - (gdouble) LRG_AIR_PULSE_LEAD / LRG_AIR_PULSE_RATE);
 	lrg_air_sound_bus_emit (bus, sound);
 	g_free (samples);
 }
@@ -259,7 +259,7 @@ fly (LrgAirGunComponent *self,
 		{
 			gfloat *samples = lrg_impact_synthesize (&blow, &n);
 
-			emit_samples (bus, LRG_AIR_SOUND_HIT, samples, n, hit.point, time);
+			emit_samples (bus, LRG_AIR_PULSE_HIT, samples, n, hit.point, time);
 		}
 		g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, time);
 
@@ -304,7 +304,7 @@ fly (LrgAirGunComponent *self,
 		{
 			gfloat *samples = lrg_impact_make_ricochet (&blow, v, &n);
 
-			emit_samples (bus, LRG_AIR_SOUND_RICOCHET, samples, n, hit.point, time);
+			emit_samples (bus, LRG_AIR_PULSE_RICOCHET, samples, n, hit.point, time);
 		}
 		for (k = 0; k < 3; k++)
 		{

@@ -1522,12 +1522,12 @@ lrg_blast_field_make_sounds (LrgBlastField *self,
 
 	g_return_val_if_fail (LRG_IS_BLAST_FIELD (self) && point != NULL, NULL);
 
-	sounds = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_air_sound_unref);
+	sounds = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_air_pulse_unref);
 	for (c = 0; c < self->charges->len; c++)
 	{
 		const Charge       *charge = &g_array_index (self->charges, Charge, c);
 		LrgBlastWave        wave;
-		LrgAirSound        *sound;
+		LrgAirPulse        *sound;
 		gdouble             distance = MAX (apart (charge->at, point), 0.1);
 		guint               n;
 		guint               n_fine;
@@ -1536,7 +1536,7 @@ lrg_blast_field_make_sounds (LrgBlastField *self,
 		g_autofree gfloat  *p = NULL;
 
 		(void) lrg_blast_wave_init (&wave, charge->mass, distance, charge->burst);
-		n = (guint) (MIN (wave.duration + wave.negative_duration, 5.0) * LRG_SYNTH_RATE) + 4u * LRG_AIR_SOUND_LEAD;
+		n = (guint) (MIN (wave.duration + wave.negative_duration, 5.0) * LRG_SYNTH_RATE) + 4u * LRG_AIR_PULSE_LEAD;
 		n_fine = n * LRG_SYNTH_OVER;
 		fine = g_new (gdouble, n_fine);
 		p = g_new0 (gfloat, n);
@@ -1544,11 +1544,11 @@ lrg_blast_field_make_sounds (LrgBlastField *self,
 			fine[i] = distance * lrg_blast_wave_get_pressure (&wave, (gdouble) i / LRG_SYNTH_FINE);
 		lrg_synth_decimate (fine, n_fine, p, n);
 		/* it was faster than sound at first */
-		sound = lrg_air_sound_new (LRG_AIR_SOUND_BLAST, p, n, charge->at,
+		sound = lrg_air_pulse_new (LRG_AIR_PULSE_BLAST, p, n, charge->at,
 		                           charge->time + wave.arrival - distance / LRG_AIR_C -
-		                           (gdouble) LRG_AIR_SOUND_LEAD / LRG_SYNTH_RATE);
+		                           (gdouble) LRG_AIR_PULSE_LEAD / LRG_SYNTH_RATE);
 		/* the data are for charges on the ground, with what it sends back */
-		lrg_air_sound_set_grounded (sound, charge->burst == LRG_BLAST_BURST_GROUND);
+		lrg_air_pulse_set_grounded (sound, charge->burst == LRG_BLAST_BURST_GROUND);
 		g_ptr_array_add (sounds, sound);
 	}
 	return sounds;
