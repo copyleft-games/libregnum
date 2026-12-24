@@ -927,6 +927,18 @@ body_dry (Body *body)
 	memset (&body->state, 0, sizeof body->state);
 }
 
+/* The liquid lets go of a body, which may sleep on it. */
+static void
+release_body (LrgBuoyancy *self,
+              guint        id,
+              Body        *body)
+{
+	if (!body->wet)
+		return;
+	body_dry (body);
+	lrg_dynamics_world_wake_body (self->world, id, NULL);
+}
+
 /* x = a^-1 b for a symmetric positive matrix; FALSE when it is not. */
 static gboolean
 solve3 (const gdouble *a,
@@ -1155,8 +1167,10 @@ step_body (LrgBuoyancy *self,
 	added = MAX (added, 4.0 / 3.0 * patch.density * pow (wet.waterplane / G_PI, 1.5));
 	if (wet.waterplane > 0.0)
 	{
-		slam_at[0] = wet.plane_moment[0] / wet.waterplane;
-		slam_at[2] = wet.plane_moment[1] / wet.waterplane;
+		/* as it goes under, the cut becomes nothing and rounding or a slanted
+		 * surface would put its middle anywhere */
+		slam_at[0] = CLAMP (wet.plane_moment[0] / wet.waterplane, lo[0] - com[0], hi[0] - com[0]);
+		slam_at[2] = CLAMP (wet.plane_moment[1] / wet.waterplane, lo[2] - com[2], hi[2] - com[2]);
 	}
 	else
 		slam_at[0] = slam_at[2] = 0.0;
@@ -1183,6 +1197,9 @@ step_body (LrgBuoyancy *self,
 			for (k = 0; k < 3; k++)
 				splash.velocity[k] = (gfloat) rel[k];
 			g_signal_emit (self, signals[SIGNAL_SPLASH], 0, &splash);
+			/* it may have been taken away in answer */
+			if (self->world == NULL || body->disabled || !lrg_dyn_world_view_body (self->world, id, &view))
+				return;
 		}
 	}
 
@@ -1318,8 +1335,9 @@ on_pre_substep (LrgDynamicsWorld *world,
                 gfloat            dt,
                 LrgBuoyancy      *self)
 {
-	g_autoptr(GArray) ids = NULL;
-	guint             i;
+	g_autoptr(GArray)      ids = NULL;
+	g_autoptr(LrgBuoyancy) keep = g_object_ref (self);     /* from who hears the splash */
+	guint                  i;
 
 	if (++self->steps % 256 == 0)
 	{
@@ -1329,7 +1347,7 @@ on_pre_substep (LrgDynamicsWorld *world,
 	if (self->fields->len == 0 || !(dt > 0.0f))
 		return;
 	ids = lrg_dynamics_world_get_body_ids (world);
-	for (i = 0; i < ids->len; i++)
+	for (i = 0; i < ids->len && self->world != NULL; i++)
 		step_body (self, g_array_index (ids, guint, i), dt);
 }
 
@@ -1340,7 +1358,15 @@ lrg_buoyancy_dispose (GObject *object)
 
 	if (self->world != NULL)
 	{
+		GHashTableIter iter;
+		gpointer       key;
+		gpointer       value;
+
 		g_signal_handler_disconnect (self->world, self->handler);
+		/* the liquid gets the room back that bodies took */
+		g_hash_table_iter_init (&iter, self->bodies);
+		while (g_hash_table_iter_next (&iter, &key, &value))
+			release_body (self, GPOINTER_TO_UINT (key), value);
 		g_clear_object (&self->world);
 	}
 	g_clear_pointer (&self->bodies, g_hash_table_unref);
@@ -1395,7 +1421,7 @@ lrg_buoyancy_add_field (LrgBuoyancy    *self,
 {
 	g_return_if_fail (LRG_IS_BUOYANCY (self));
 	g_return_if_fail (LRG_IS_LIQUID_FIELD (field));
-	if (!g_ptr_array_find (self->fields, field, NULL))
+	if (self->world != NULL && !g_ptr_array_find (self->fields, field, NULL))
 		g_ptr_array_add (self->fields, g_object_ref (field));
 }
 
@@ -1404,15 +1430,18 @@ lrg_buoyancy_remove_field (LrgBuoyancy    *self,
                            LrgLiquidField *field)
 {
 	GHashTableIter iter;
+	gpointer       key;
 	gpointer       value;
 
 	g_return_if_fail (LRG_IS_BUOYANCY (self));
 	g_return_if_fail (LRG_IS_LIQUID_FIELD (field));
+	if (self->world == NULL)
+		return;
 	g_hash_table_iter_init (&iter, self->bodies);
-	while (g_hash_table_iter_next (&iter, NULL, &value))
+	while (g_hash_table_iter_next (&iter, &key, &value))
 	{
 		if (((Body *) value)->field == field)
-			body_dry (value);
+			release_body (self, GPOINTER_TO_UINT (key), value);
 	}
 	g_ptr_array_remove (self->fields, field);
 }
@@ -1425,9 +1454,11 @@ lrg_buoyancy_set_body_enabled (LrgBuoyancy *self,
 	Body *b;
 
 	g_return_if_fail (LRG_IS_BUOYANCY (self));
+	if (self->world == NULL)
+		return;
 	b = get_body (self, body);
-	if (!enabled && b->wet)
-		body_dry (b);
+	if (!enabled)
+		release_body (self, body, b);
 	b->disabled = !enabled;
 }
 
@@ -1440,7 +1471,8 @@ lrg_buoyancy_get_state (LrgBuoyancy      *self,
 
 	g_return_val_if_fail (LRG_IS_BUOYANCY (self), FALSE);
 	g_return_val_if_fail (out != NULL, FALSE);
-	b = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (body));
+	/* without a world there are no bodies: it was disposed of */
+	b = self->world != NULL ? g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (body)) : NULL;
 	if (b == NULL || !b->wet)
 	{
 		memset (out, 0, sizeof *out);

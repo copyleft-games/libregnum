@@ -19,6 +19,7 @@
 
 #include "lrg-liquid-renderer.h"
 #include "lrg-liquid-component.h"
+#include "lrg-liquid-component-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-glsl-private.h"
 #include "../graphics/lrg-light-set-private.h"
@@ -216,7 +217,16 @@ static const gchar shade_fs[] =
 	"    vec3 out_ = here + bent * min(amount.a, 1.0);\n"
 	"    vec4 q = projection * vec4(out_, 1.0);\n"
 	"    vec2 p = clamp(q.xy / q.w * 0.5 + 0.5, vec2(0.001), vec2(0.999));\n"
-	"    if (view_dist(texture(sceneDepth, p).r) < z) p = uv;\n"
+	"    if (view_dist(texture(sceneDepth, p).r) < z) {\n"
+	/* something in front is there: go as near to it as can be, for the
+	 * straight way beside the bent one would show things twice */
+	"        vec2 good = uv;\n"
+	"        for (int k = 0; k < 6; k++) {\n"
+	"            vec2 m = 0.5 * (good + p);\n"
+	"            if (view_dist(texture(sceneDepth, m).r) < z) p = m; else good = m;\n"
+	"        }\n"
+	"        p = good;\n"
+	"    }\n"
 	"    vec3 through = exp(-amount.rgb);\n"
 	"    vec3 wn = normalize(mat3(toWorld) * n);\n"
 	"    vec3 wv = normalize(mat3(toWorld) * v);\n"
@@ -783,6 +793,7 @@ struct _LrgLiquidParticlesComponent
 	gfloat              corner[3];
 	GHashTable         *jets;       /* LrgLiquidSourceComponent -> number + 1 */
 	GHashTable         *colliders;  /* body id -> number + 1 */
+	LrgLiquidFloating  *floats;     /* the bodies it carries */
 };
 
 G_DEFINE_FINAL_TYPE (LrgLiquidParticlesComponent, lrg_liquid_particles_component, LRG_TYPE_COMPONENT)
@@ -835,13 +846,34 @@ follow_flow (LrgLiquidParticlesComponent *self,
 	g_autoptr(GPtrArray) all = NULL;
 	LrgAirSnapshot      *snapshot = NULL;
 	LrgLiquidFlow       *flow = NULL;
+	gfloat               nearest = G_MAXFLOAT;
 	guint                i;
 
 	if (self->given)
 		return;
 	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_COMPONENT);
-	for (i = 0; i < all->len && flow == NULL; i++)
-		flow = lrg_liquid_component_get_flow (g_ptr_array_index (all, i));
+	/* the one whose box the middle of this one is in, or is least outside of */
+	for (i = 0; i < all->len; i++)
+	{
+		LrgLiquidFlow *f = lrg_liquid_component_get_flow (g_ptr_array_index (all, i));
+		LrgEntity3D   *entity = lrg_component_get_entity (g_ptr_array_index (all, i));
+		gfloat         size[3];
+		gfloat         p[3];
+		gfloat         away = 0.0f;
+		guint          k;
+
+		if (f == NULL || entity == NULL)
+			continue;
+		g_object_get (g_ptr_array_index (all, i), "size-x", &size[0], "size-y", &size[1], "size-z", &size[2], NULL);
+		lrg_entity3d_get_world_position (entity, p);
+		for (k = 0; k < 3; k++)
+			away = MAX (away, fabsf (0.5f * (self->min[k] + self->corner[k]) - p[k]) - 0.5f * size[k]);
+		if (away < nearest)
+		{
+			nearest = away;
+			flow = f;
+		}
+	}
 	if (flow != self->flow)
 	{
 		g_set_object (&self->flow, flow);
@@ -870,7 +902,20 @@ follow_jets (LrgLiquidParticlesComponent *self,
              LrgWorld3D                  *world)
 {
 	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_SOURCE_COMPONENT);
+	GHashTableIter       iter;
+	gpointer             key;
+	gpointer             value;
 	guint                i;
+
+	/* what was taken out of the level gives nothing any more */
+	g_hash_table_iter_init (&iter, self->jets);
+	while (g_hash_table_iter_next (&iter, &key, &value))
+	{
+		if (g_ptr_array_find (all, key, NULL))
+			continue;
+		lrg_liquid_particles_set_jet (self->particles, GPOINTER_TO_UINT (value) - 1, NULL, NULL);
+		g_hash_table_iter_remove (&iter);
+	}
 
 	for (i = 0; i < all->len; i++)
 	{
@@ -903,7 +948,32 @@ follow_jets (LrgLiquidParticlesComponent *self,
 	}
 }
 
-/* The bodies of the physics that are in the box push the liquid. */
+static void
+stop_floating (LrgLiquidParticlesComponent *self)
+{
+	if (self->floats == NULL)
+		return;
+	if (self->particles != NULL)
+		lrg_buoyancy_remove_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->particles));
+	g_clear_pointer (&self->floats, _lrg_liquid_floating_leave);
+}
+
+static void
+on_enabled (LrgLiquidParticlesComponent *self)
+{
+	if (!lrg_component_get_enabled (LRG_COMPONENT (self)))
+		stop_floating (self);
+}
+
+static void
+lrg_liquid_particles_component_world_exited (LrgComponent *component,
+                                             LrgWorld3D   *world)
+{
+	stop_floating (LRG_LIQUID_PARTICLES_COMPONENT (component));
+}
+
+/* The bodies of the physics that are in the box push the liquid, and it lifts
+ * and carries them. */
 static void
 follow_bodies (LrgLiquidParticlesComponent *self,
                LrgWorld3D                  *world)
@@ -915,8 +985,15 @@ follow_bodies (LrgLiquidParticlesComponent *self,
 	gpointer          value;
 	guint             i;
 
+	if (self->floats != NULL && (!self->bodies || physics != self->floats->physics))
+		stop_floating (self);
 	if (physics == NULL || !self->bodies)
 		return;
+	if (self->floats == NULL)
+	{
+		self->floats = _lrg_liquid_floating_join (physics);
+		lrg_buoyancy_add_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->particles));
+	}
 	ids = lrg_dynamics_world_get_body_ids (physics);
 	for (i = 0; i < ids->len; i++)
 	{
@@ -1133,6 +1210,7 @@ lrg_liquid_particles_component_finalize (GObject *object)
 {
 	LrgLiquidParticlesComponent *self = LRG_LIQUID_PARTICLES_COMPONENT (object);
 
+	stop_floating (self);
 	g_free (self->liquid);
 	g_clear_object (&self->particles);
 	g_clear_object (&self->flow);
@@ -1154,6 +1232,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	object_class->set_property = lrg_liquid_particles_component_set_property;
 	component_class->late_update = lrg_liquid_particles_component_late_update;
 	component_class->collect_render = lrg_liquid_particles_component_collect_render;
+	component_class->world_exited = lrg_liquid_particles_component_world_exited;
 
 	/**
 	 * LrgLiquidParticlesComponent:liquid:
@@ -1223,11 +1302,12 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	/**
 	 * LrgLiquidParticlesComponent:bodies:
 	 *
-	 * Whether moving bodies of the physics push it.
+	 * Whether moving bodies of the physics push it, and float, drift and sink
+	 * in it.
 	 *
 	 * Since: 0.34
 	 */
-	props[PROP_BODIES] = g_param_spec_boolean ("bodies", NULL, "Bodies push it", TRUE, rw);
+	props[PROP_BODIES] = g_param_spec_boolean ("bodies", NULL, "Bodies push it and float", TRUE, rw);
 
 	/**
 	 * LrgLiquidParticlesComponent:smoothing:
@@ -1270,6 +1350,7 @@ lrg_liquid_particles_component_init (LrgLiquidParticlesComponent *self)
 	self->renderer = lrg_liquid_renderer_new ();
 	self->jets = g_hash_table_new_full (NULL, NULL, g_object_unref, NULL);
 	self->colliders = g_hash_table_new (NULL, NULL);
+	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 }
 
 LrgLiquidParticlesComponent *
@@ -1297,4 +1378,11 @@ lrg_liquid_particles_component_get_renderer (LrgLiquidParticlesComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_LIQUID_PARTICLES_COMPONENT (self), NULL);
 	return self->renderer;
+}
+
+LrgBuoyancy *
+lrg_liquid_particles_component_get_buoyancy (LrgLiquidParticlesComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_LIQUID_PARTICLES_COMPONENT (self), NULL);
+	return self->floats != NULL ? self->floats->buoyancy : NULL;
 }

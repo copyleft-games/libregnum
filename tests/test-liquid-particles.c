@@ -505,6 +505,84 @@ test_handover (gconstpointer gpu)
 	lrg_liquid_particles_set_flow (p, NULL, 0.0f);
 }
 
+/* Things thrown into a tank of particles are lifted and slowed by them: they
+ * float after Archimedes, raise the level by what they displace, or sink. */
+static void
+test_crate (gconstpointer gpu)
+{
+	static const gdouble density[3] = { 200.0, 600.0, 1500.0 };
+	const gfloat         down[3] = { 0.0f, (gfloat) -G, 0.0f };
+	const gfloat         none[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat         full[3] = { 1.2f, 0.5f, 1.2f };
+	const gfloat         above[3] = { 0.6f, 0.8f, 0.6f };
+	const gfloat         corner[3] = { 0.15f, 0.3f, 0.15f };
+	guint                i;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgLiquidParticles) p = new_box (NULL, 1.2f, 0.9f, 1.2f, 0.04f, 120000, gpu);
+		g_autoptr(LrgDynamicsWorld)   world = lrg_dynamics_world_new ();
+		g_autoptr(LrgBuoyancy)        buoyancy = lrg_buoyancy_new (world);
+		g_autoptr(LrgPhysicsShape)    crate = lrg_physics_shape_new_box (0.2f, 0.12f, 0.2f);
+		g_autoptr(LrgPhysicsShape)    ground = lrg_physics_shape_new_plane ((const gfloat[3]) { 0, 1, 0 }, 0.0f);
+		g_autoptr(LrgPhysicsShape)    side = lrg_physics_shape_new_box (0.1f, 2.0f, 2.0f);
+		const gdouble                 volume = 0.4 * 0.24 * 0.4;
+		const gdouble                 under = MIN (1.0, density[i] / 998.2);
+		LrgLiquidSample               s;
+		gdouble                       y = 0.0;
+		gdouble                       level = 0.0;
+		gfloat                        x[3];
+		gfloat                        m[16];
+		guint                         body;
+		guint                         other;
+		guint                         number;
+		guint                         k;
+
+		lrg_dynamics_world_set_gravity (world, down, NULL);
+		lrg_dynamics_world_add_body (world, ground, LRG_DYNAMICS_BODY_STATIC, 0.0f, none, NULL, &other, NULL);
+		for (k = 0; k < 4; k++)
+		{
+			const gfloat at[3] = { k == 0 ? -0.1f : k == 1 ? 1.3f : 0.6f, 0.0f, k == 2 ? -0.1f : k == 3 ? 1.3f : 0.6f };
+			gfloat       q[4];
+
+			lrg_math3d_quat_from_axis_angle ((const gfloat[3]) { 0, 1, 0 }, k < 2 ? 0.0f : (gfloat) G_PI_2, q);
+			lrg_dynamics_world_add_body (world, side, LRG_DYNAMICS_BODY_STATIC, 0.0f, at, q, &other, NULL);
+		}
+		lrg_dynamics_world_add_body (world, crate, LRG_DYNAMICS_BODY_DYNAMIC, (gfloat) (density[i] * volume), above, NULL, &body,
+		                             NULL);
+		lrg_buoyancy_add_field (buoyancy, LRG_LIQUID_FIELD (p));
+		g_assert_false (lrg_liquid_field_sample (LRG_LIQUID_FIELD (p), corner, &s));
+		lrg_liquid_particles_add_box (p, 0, none, full, NULL);
+		lrg_dynamics_world_get_transform (world, body, m, NULL);
+		number = lrg_liquid_particles_add_collider (p, crate, m);
+		for (k = 1; k <= 60 * 15; k++)
+		{
+			lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+			lrg_dynamics_world_get_transform (world, body, m, NULL);
+			lrg_liquid_particles_move_collider (p, number, m);
+			lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+			lrg_dynamics_world_get_position (world, body, x, NULL);
+			g_assert_cmpfloat (x[1], <, 0.9f);
+			if (k > 60 * 10)
+			{
+				g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (p), corner, &s));
+				y += x[1] / 300.0;
+				level += s.surface / 300.0;
+			}
+		}
+		g_test_message ("%.0f kg/m3: level %.3f m, true %.3f; %.3f m under it, true %.3f", density[i], level,
+		                0.5 + under * volume / 1.44, level - y + 0.12, under * 0.24);
+		/* half a cell */
+		g_assert_cmpfloat_with_epsilon (level, 0.5 + under * volume / 1.44, 0.02);
+		if (under < 1.0)
+			g_assert_cmpfloat_with_epsilon (level - y + 0.12, under * 0.24, 0.02);
+		else
+			g_assert_cmpfloat_with_epsilon (y, 0.12, 0.01);
+		g_assert_cmpfloat_with_epsilon (s.density, 998.2f, 0.1f);
+		g_assert_cmpfloat (s.viscosity, <, 0.002f);
+	}
+}
+
 static void
 test_mesh (void)
 {
@@ -540,7 +618,7 @@ main (int   argc,
 {
 	static const struct { const gchar *name; GTestDataFunc func; } both[] = {
 		{ "rest", test_rest }, { "column", test_column }, { "wave", test_wave }, { "slide", test_slide }, { "thrown", test_thrown }, { "cup", test_cup }, { "honey", test_honey }, { "oil", test_oil },
-		{ "drop", test_drop }, { "handover", test_handover }
+		{ "drop", test_drop }, { "handover", test_handover }, { "crate", test_crate }
 	};
 	guint i;
 

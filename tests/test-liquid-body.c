@@ -316,6 +316,119 @@ on_splash (LrgBuoyancy     *sea,
 
 /* It drifts with the current, sleeps when nothing happens, and says when it
  * falls in. */
+/* A choppy sea. */
+#define TEST_TYPE_CHOP (test_chop_get_type ())
+G_DECLARE_FINAL_TYPE (TestChop, test_chop, TEST, CHOP, GObject)
+
+struct _TestChop
+{
+	GObject parent_instance;
+	gdouble volume;          /* what bodies said they take */
+};
+
+static gboolean
+test_chop_sample (LrgLiquidField  *field,
+                  const gfloat    *point,
+                  LrgLiquidSample *out)
+{
+	memset (out, 0, sizeof *out);
+	out->surface = 0.05f * sinf (9.0f * point[0]) + 0.04f * cosf (11.0f * point[2] + 1.0f);
+	out->floor = -100.0f;
+	out->density = (gfloat) RHO;
+	out->viscosity = 1e-3f;
+	return TRUE;
+}
+
+static void
+test_chop_push (LrgLiquidField *field,
+                const gfloat   *point,
+                gfloat          radius,
+                const gfloat   *impulse,
+                gfloat          volume)
+{
+	g_assert_true (isfinite (point[0]) && isfinite (point[2]));
+	TEST_CHOP (field)->volume += volume;
+}
+
+static void
+test_chop_field_init (LrgLiquidFieldInterface *iface)
+{
+	iface->sample = test_chop_sample;
+	iface->push = test_chop_push;
+}
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (TestChop, test_chop, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_LIQUID_FIELD, test_chop_field_init))
+
+static void
+test_chop_class_init (TestChopClass *klass)
+{
+}
+
+static void
+test_chop_init (TestChop *self)
+{
+}
+
+/* Boxes go under through a surface that is not flat: nothing can turn them
+ * faster than their fall, and what they took of the liquid they give back. */
+static void
+test_going_under (void)
+{
+	guint i;
+
+	for (i = 0; i < 24; i++)
+	{
+		g_autoptr(LrgDynamicsWorld) world = new_world (1.0f / 60.0f);
+		g_autoptr(TestChop)         sea = g_object_new (TEST_TYPE_CHOP, NULL);
+		LrgBuoyancy                *buoyancy = lrg_buoyancy_new (world);
+		g_autoptr(LrgPhysicsShape)  box = lrg_physics_shape_new_box (0.2f, 0.1f, 0.2f);
+		gdouble                     worst = 0.0;
+		guint                       k;
+
+		lrg_buoyancy_add_field (buoyancy, LRG_LIQUID_FIELD (sea));
+		add_body (world, box, 600.0 + 100.0 * i, 0.4f + 0.03f * (gfloat) i, NULL);
+		for (k = 0; k < 180; k++)
+		{
+			gfloat w[3];
+
+			run (world, 1.0 / 60.0, 1.0f / 60.0f);
+			lrg_dynamics_world_get_angular_velocity (world, the_body, w, NULL);
+			worst = MAX (worst, sqrt (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
+		}
+		/* its edge as fast as it falls, sqrt (2 g 1.1 m) / 0.2 m */
+		if (worst > 23.0)
+			g_test_message ("%.0f kg/m3 turns at %.1f rad/s", 600.0 + 100.0 * i, worst);
+		g_assert_cmpfloat (worst, <, 23.0);
+		g_assert_cmpfloat_with_epsilon (sea->volume, i < 4 ? (0.6 + 0.1 * i) / 0.9982 * 0.032 : 0.032, 0.012);
+		g_object_unref (buoyancy);
+		g_assert_cmpfloat_with_epsilon (sea->volume, 0.0, 1e-6);
+	}
+	/* nearly flat boxes that sink in flat water have little reason to turn,
+	 * also in the step in which the cut through them becomes nothing */
+	for (i = 0; i < 300; i++)
+	{
+		g_autoptr(LrgDynamicsWorld) world = new_world (1.0f / 60.0f);
+		g_autoptr(LrgBuoyancy)      sea = new_sea (world, NULL);
+		g_autoptr(LrgPhysicsShape)  box = lrg_physics_shape_new_box (0.2f, 0.1f, 0.2f);
+		const gfloat                at[3] = { 0.37f * (gfloat) i, 0.3f + 0.0021f * (gfloat) i, 0.11f * (gfloat) i };
+		const gfloat                axis[3] = { sinf ((gfloat) i), 0.0f, cosf ((gfloat) i) };
+		gfloat                      q[4];
+		gfloat                      w[3];
+		guint                       k;
+
+		lrg_math3d_quat_from_axis_angle (axis, 0.001f, q);
+		lrg_dynamics_world_add_body (world, box, LRG_DYNAMICS_BODY_DYNAMIC, 48.0f, at, q, &the_body, NULL);
+		for (k = 0; k < 40; k++)
+		{
+			run (world, 1.0 / 60.0, 1.0f / 60.0f);
+			lrg_dynamics_world_get_angular_velocity (world, the_body, w, NULL);
+			/* nor its edge faster than it fell, 3 m/s at 0.2 m */
+			g_assert_cmpfloat (fabsf (w[0]) + fabsf (w[1]) + fabsf (w[2]), <, 15.0f);
+		}
+	}
+}
+
 static void
 test_drift_and_sleep (void)
 {
@@ -493,6 +606,7 @@ main (int   argc,
 	g_test_add_func ("/liquid/body/added-mass", test_added_mass);
 	g_test_add_func ("/liquid/body/metacentre", test_metacentre);
 	g_test_add_func ("/liquid/body/slam", test_slam);
+	g_test_add_func ("/liquid/body/going-under", test_going_under);
 	g_test_add_func ("/liquid/body/drift-and-sleep", test_drift_and_sleep);
 	g_test_add_func ("/liquid/body/water-component", test_water_component);
 	return g_test_run ();

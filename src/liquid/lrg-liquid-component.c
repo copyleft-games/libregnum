@@ -14,6 +14,7 @@
 #include <rlgl.h>
 
 #include "lrg-liquid-component.h"
+#include "lrg-liquid-component-private.h"
 #include "../graphics/lrg-light-set.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
@@ -229,9 +230,7 @@ struct _LrgLiquidComponent
 	guint            level;
 	guint64          serial;
 	LrgLiquidFlow   *flow;
-	LrgBuoyancy     *buoyancy;
-	LrgDynamicsWorld *physics;      /* that buoyancy works on */
-	GHashTable      *basins;        /* LrgWaterComponent -> LrgLiquidBasin */
+	LrgLiquidFloating *floats;      /* shared with others in the world */
 	GHashTable      *sources;       /* LrgLiquidSourceComponent -> number + 1 */
 	LrgWaterSurface *surface;
 	gfloat           min[3];
@@ -260,11 +259,51 @@ enum
 
 static GParamSpec *props[N_PROPS];
 
+LrgLiquidFloating *
+_lrg_liquid_floating_join (LrgDynamicsWorld *physics)
+{
+	LrgLiquidFloating *self = g_object_get_data (G_OBJECT (physics), "lrg-liquid-floating");
+
+	if (self == NULL)
+	{
+		self = g_new0 (LrgLiquidFloating, 1);
+		self->physics = physics;
+		self->buoyancy = lrg_buoyancy_new (physics);
+		self->basins = g_hash_table_new_full (NULL, NULL, NULL, g_object_unref);
+		g_object_set_data (G_OBJECT (physics), "lrg-liquid-floating", self);
+	}
+	self->users++;
+	return self;
+}
+
+void
+_lrg_liquid_floating_leave (LrgLiquidFloating *self)
+{
+	if (--self->users > 0)
+		return;
+	g_object_set_data (G_OBJECT (self->physics), "lrg-liquid-floating", NULL);
+	g_hash_table_unref (self->basins);
+	/* somebody may still hold it; it must not go on lifting */
+	g_object_run_dispose (G_OBJECT (self->buoyancy));
+	g_object_unref (self->buoyancy);
+	g_free (self);
+}
+
+static void
+stop_floating (LrgLiquidComponent *self)
+{
+	if (self->floats == NULL)
+		return;
+	if (self->flow != NULL)
+		lrg_buoyancy_remove_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->flow));
+	g_clear_pointer (&self->floats, _lrg_liquid_floating_leave);
+}
+
 static void
 reset (LrgLiquidComponent *self)
 {
-	if (self->buoyancy != NULL && self->flow != NULL)
-		lrg_buoyancy_remove_field (self->buoyancy, LRG_LIQUID_FIELD (self->flow));
+	if (self->floats != NULL && self->flow != NULL)
+		lrg_buoyancy_remove_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->flow));
 	g_clear_object (&self->flow);
 	if (!self->shared)
 		g_clear_object (&self->grid);
@@ -321,8 +360,8 @@ ensure_flow (LrgLiquidComponent *self,
 	lrg_liquid_flow_set_roughness (self->flow, self->manning);
 	lrg_liquid_flow_set_rain (self->flow, self->rain);
 	lrg_liquid_setup_surface (liquid, self->surface);
-	if (self->buoyancy != NULL)
-		lrg_buoyancy_add_field (self->buoyancy, LRG_LIQUID_FIELD (self->flow));
+	if (self->floats != NULL)
+		lrg_buoyancy_add_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->flow));
 }
 
 /* Springs, baths and drains in the box. */
@@ -331,7 +370,20 @@ ensure_sources (LrgLiquidComponent *self,
                 LrgWorld3D         *world)
 {
 	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_SOURCE_COMPONENT);
+	GHashTableIter       iter;
+	gpointer             key;
+	gpointer             value;
 	guint                i;
+
+	/* what was taken out of the level gives nothing any more */
+	g_hash_table_iter_init (&iter, self->sources);
+	while (g_hash_table_iter_next (&iter, &key, &value))
+	{
+		if (g_ptr_array_find (all, key, NULL))
+			continue;
+		lrg_liquid_flow_set_source_rate (self->flow, GPOINTER_TO_UINT (value) - 1, 0.0f);
+		g_hash_table_iter_remove (&iter);
+	}
 
 	for (i = 0; i < all->len; i++)
 	{
@@ -366,6 +418,8 @@ ensure_sources (LrgLiquidComponent *self,
 		{
 			gfloat *last = g_object_get_data (G_OBJECT (s), "lrg-liquid-rate");
 
+			lrg_liquid_flow_set_source_point (self->flow, number - 1, p);
+
 			if (last != NULL && *last != rate)
 			{
 				*last = rate;
@@ -375,42 +429,71 @@ ensure_sources (LrgLiquidComponent *self,
 	}
 }
 
+static gboolean
+water_is_gone (gpointer key,
+               gpointer value,
+               gpointer user_data)
+{
+	gpointer *what = user_data;     /* the components there are, and who floats */
+
+	if (g_ptr_array_find (what[0], key, NULL))
+		return FALSE;
+	lrg_buoyancy_remove_field (what[1], LRG_LIQUID_FIELD (value));
+	return TRUE;
+}
+
 static void
 ensure_buoyancy (LrgLiquidComponent *self,
                  LrgWorld3D         *world)
 {
 	LrgDynamicsWorld    *physics = lrg_world3d_get_physics (world);
 	g_autoptr(GPtrArray) waters = NULL;
+	gpointer             what[2];
 	guint                i;
 
-	if (physics != self->physics || !self->floating)
-	{
-		g_clear_object (&self->buoyancy);
-		g_hash_table_remove_all (self->basins);
-		g_set_object (&self->physics, (self->floating ? physics : (LrgDynamicsWorld *) NULL));
-	}
-	if (self->physics == NULL)
+	if (self->floats != NULL && (!self->floating || physics != self->floats->physics))
+		stop_floating (self);
+	if (physics == NULL || !self->floating)
 		return;
-	if (self->buoyancy == NULL)
+	if (self->floats == NULL)
 	{
-		self->buoyancy = lrg_buoyancy_new (self->physics);
+		self->floats = _lrg_liquid_floating_join (physics);
 		if (self->flow != NULL)
-			lrg_buoyancy_add_field (self->buoyancy, LRG_LIQUID_FIELD (self->flow));
+			lrg_buoyancy_add_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->flow));
 	}
 	waters = lrg_world3d_get_components_of_type (world, LRG_TYPE_WATER_COMPONENT);
+	what[0] = waters;
+	what[1] = self->floats->buoyancy;
+	g_hash_table_foreach_remove (self->floats->basins, water_is_gone, what);
 	for (i = 0; i < waters->len; i++)
 	{
 		LrgWaterComponent *water = g_ptr_array_index (waters, i);
 
-		if (g_hash_table_lookup (self->basins, water) == NULL)
+		if (g_hash_table_lookup (self->floats->basins, water) == NULL)
 		{
 			g_autoptr(LrgLiquid) liquid = get_liquid (self);
 			LrgLiquidBasin      *basin = lrg_liquid_basin_new_from_water (liquid, water, self->water_depth);
 
-			lrg_buoyancy_add_field (self->buoyancy, LRG_LIQUID_FIELD (basin));
-			g_hash_table_insert (self->basins, water, basin);
+			lrg_buoyancy_add_field (self->floats->buoyancy, LRG_LIQUID_FIELD (basin));
+			g_hash_table_insert (self->floats->basins, water, basin);
 		}
 	}
+}
+
+/* A component that is switched off, or whose entity leaves, lets go of the
+ * bodies: buoyancy hears the physics, not the entity. */
+static void
+on_enabled (LrgLiquidComponent *self)
+{
+	if (!lrg_component_get_enabled (LRG_COMPONENT (self)))
+		stop_floating (self);
+}
+
+static void
+lrg_liquid_component_world_exited (LrgComponent *component,
+                                   LrgWorld3D   *world)
+{
+	stop_floating (LRG_LIQUID_COMPONENT (component));
 }
 
 static void
@@ -644,12 +727,10 @@ lrg_liquid_component_dispose (GObject *object)
 {
 	LrgLiquidComponent *self = LRG_LIQUID_COMPONENT (object);
 
-	g_clear_object (&self->buoyancy);
-	g_clear_object (&self->physics);
+	stop_floating (self);
 	g_clear_object (&self->flow);
 	g_clear_object (&self->grid);
 	g_clear_object (&self->surface);
-	g_clear_pointer (&self->basins, g_hash_table_unref);
 	g_clear_pointer (&self->sources, g_hash_table_unref);
 	G_OBJECT_CLASS (lrg_liquid_component_parent_class)->dispose (object);
 }
@@ -676,6 +757,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	component_class->update = lrg_liquid_component_update;
 	component_class->collect_render = lrg_liquid_component_collect_render;
 	component_class->get_bounds = lrg_liquid_component_get_bounds;
+	component_class->world_exited = lrg_liquid_component_world_exited;
 
 	/**
 	 * LrgLiquidComponent:liquid:
@@ -791,7 +873,7 @@ lrg_liquid_component_init (LrgLiquidComponent *self)
 	self->manning = 0.012f;
 	self->capture = TRUE;
 	self->surface = lrg_water_surface_new ();
-	self->basins = g_hash_table_new_full (NULL, NULL, NULL, g_object_unref);
+	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 	self->sources = g_hash_table_new_full (NULL, NULL, g_object_unref, NULL);
 	lrg_water_surface_set_ripples (self->surface, 0.05f, 1.5f, 0.1f);
 }
@@ -831,7 +913,7 @@ LrgBuoyancy *
 lrg_liquid_component_get_buoyancy (LrgLiquidComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_LIQUID_COMPONENT (self), NULL);
-	return self->buoyancy;
+	return self->floats != NULL ? self->floats->buoyancy : NULL;
 }
 
 LrgWaterSurface *

@@ -480,8 +480,6 @@ static int
 run_pool (Stage       *stage,
           const gchar *data)
 {
-	const gfloat                 low[3] = { -1.5f, 0.0f, -1.0f };
-	const gfloat                 high[3] = { 1.5f, 0.6f, 1.0f };
 	const gfloat                 crate_at[3] = { -0.55f, 1.9f, -0.1f };
 	const gfloat                 crate_speed[3] = { 0.5f, -1.0f, 0.0f };
 	const gfloat                 crate_half[3] = { 0.18f, 0.18f, 0.18f };
@@ -494,8 +492,8 @@ run_pool (Stage       *stage,
 	g_autoptr(LrgWorld3D)        world = lrg_world3d_new ();
 	g_autoptr(LrgLevel)          level = NULL;
 	g_autoptr(GError)            error = NULL;
-	g_autoptr(LrgLiquidBasin)    basin = lrg_liquid_basin_new (NULL, low, high);
-	g_autoptr(LrgBuoyancy)       buoyancy = NULL;
+	g_autoptr(GPtrArray)         found = NULL;
+	LrgBuoyancy                 *buoyancy = NULL;
 	g_autoptr(LrgEntity3D)       crate = NULL;
 	g_autoptr(LrgEntity3D)       stone = NULL;
 	g_autoptr(LrgLiquidSound)    sound = lrg_liquid_sound_new (NULL, RATE, 11);
@@ -510,9 +508,8 @@ run_pool (Stage       *stage,
 		g_printerr ("liquids: %s\n", error->message);
 		return 1;
 	}
-	buoyancy = lrg_buoyancy_new (lrg_world3d_ensure_physics (world));
-	lrg_buoyancy_add_field (buoyancy, LRG_LIQUID_FIELD (basin));
-	g_signal_connect (buoyancy, "splash", G_CALLBACK (on_splash), sound);
+	lrg_world3d_ensure_physics (world);
+	found = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_PARTICLES_COMPONENT);
 	for (frame = 0; frame < 60 * 7; frame++)
 	{
 		if (frame == 30)
@@ -520,6 +517,13 @@ run_pool (Stage       *stage,
 		if (frame == 150)
 			stone = throw_in (world, stone_at, stone_speed, stone_half, 8.0f, stone_color);
 		lrg_world3d_step (world, 1.0f / 60.0f);
+		if (buoyancy == NULL)
+		{
+			/* the particles carry the bodies themselves */
+			buoyancy = lrg_liquid_particles_component_get_buoyancy (g_ptr_array_index (found, 0));
+			if (buoyancy != NULL)
+				g_signal_connect (buoyancy, "splash", G_CALLBACK (on_splash), sound);
+		}
 		stage_hear (stage, sound, frame);
 		if (!stage_show (stage, world, frame / 60.0))
 			break;

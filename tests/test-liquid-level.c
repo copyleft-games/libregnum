@@ -167,6 +167,7 @@ test_floating (void)
 	g_autoptr(LrgEntity3D)        ball = lrg_entity3d_new ();
 	g_autoptr(LrgWaterComponent)  water = lrg_water_component_new ();
 	g_autoptr(LrgLiquidComponent) liquid = lrg_liquid_component_new (NULL, 0.0f, 0.0f, 0.0f);
+	g_autoptr(LrgLiquidComponent) second = lrg_liquid_component_new (NULL, 0.0f, 0.0f, 0.0f);
 	g_autoptr(LrgLiquidSourceComponent) spring = lrg_liquid_source_component_new (0.5f, 0.2f);
 	g_autoptr(LrgRigidBodyComponent)  body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
 	g_autoptr(LrgColliderComponent3D) shape = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "kind", LRG_COLLIDER3D_SPHERE, "radius", 0.3f, NULL);
@@ -180,6 +181,8 @@ test_floating (void)
 	lrg_rigid_body_component_set_mass (body, 0.5f * 998.2f * 4.18879f * 0.027f);
 	lrg_entity3d_add_component (lake, LRG_COMPONENT (water));
 	lrg_entity3d_add_component (lake, LRG_COMPONENT (liquid));
+	/* another flood in the level lifts nothing twice */
+	lrg_entity3d_add_component (lake, LRG_COMPONENT (second));
 	lrg_entity3d_add_component (ball, LRG_COMPONENT (body));
 	lrg_entity3d_add_component (ball, LRG_COMPONENT (shape));
 	lrg_entity3d_set_position (ball, at);
@@ -191,6 +194,21 @@ test_floating (void)
 	lrg_entity3d_get_world_position (ball, p);
 	g_test_message ("ball of half the weight at %.4f", p[1]);
 	g_assert_cmpfloat_with_epsilon (p[1], lrg_water_body_get_level (lrg_water_component_get_body (water)), 0.01);
+
+	g_assert_true (lrg_liquid_component_get_buoyancy (liquid) == lrg_liquid_component_get_buoyancy (second));
+
+	/* switched off, it lets go */
+	lrg_component_set_enabled (LRG_COMPONENT (second), FALSE);
+	g_assert_null (lrg_liquid_component_get_buoyancy (second));
+	run (world, 1.0);
+	lrg_entity3d_get_world_position (ball, p);
+	g_assert_cmpfloat (p[1], >, -0.1f);
+	lrg_component_set_enabled (LRG_COMPONENT (liquid), FALSE);
+	run (world, 1.0);
+	lrg_entity3d_get_world_position (ball, p);
+	g_test_message ("without liquid at %.2f", p[1]);
+	g_assert_cmpfloat (p[1], <, -3.0f);
+	lrg_component_set_enabled (LRG_COMPONENT (liquid), TRUE);
 
 	/* it is told where the floors are; the ball is none */
 	lrg_air_grid_set_skip_movers (grid, TRUE);
@@ -205,6 +223,11 @@ test_floating (void)
 	{
 		gdouble in;
 
+		lrg_liquid_flow_get_passed_volume (lrg_liquid_component_get_flow (liquid), &in, NULL, NULL);
+		g_assert_cmpfloat_with_epsilon (in, 0.5, 0.01);
+		/* a spring that is taken out of the level dries up */
+		lrg_entity3d_remove_component (lake, LRG_COMPONENT (spring));
+		run (world, 1.0);
 		lrg_liquid_flow_get_passed_volume (lrg_liquid_component_get_flow (liquid), &in, NULL, NULL);
 		g_assert_cmpfloat_with_epsilon (in, 0.5, 0.01);
 	}

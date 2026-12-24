@@ -21,6 +21,7 @@
 #include "../ecs/lrg-component.h"
 #include "../graphics/lrg-light-set.h"
 #include "lrg-liquid-particles.h"
+#include "lrg-buoyancy.h"
 
 G_BEGIN_DECLS
 
@@ -151,5 +152,20 @@ LrgLiquidParticles * lrg_liquid_particles_component_get_particles (LrgLiquidPart
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidRenderer * lrg_liquid_particles_component_get_renderer (LrgLiquidParticlesComponent *self);
+
+/**
+ * lrg_liquid_particles_component_get_buoyancy:
+ * @self: an #LrgLiquidParticlesComponent
+ *
+ * What lifts and carries bodies, shared by all liquids of the world, for its
+ * signal #LrgBuoyancy::splash.
+ *
+ * Returns: (transfer none) (nullable): it, %NULL before the first update in a
+ *   world with physics
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgBuoyancy * lrg_liquid_particles_component_get_buoyancy (LrgLiquidParticlesComponent *self);
 
 G_END_DECLS
