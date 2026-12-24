@@ -60,39 +60,40 @@ typedef struct
 	const gchar *text;
 	gboolean     last;             /* it goes by the end of the boat */
 	gboolean     slow;             /* once more, slowly */
+	gboolean     above;            /* heights are those above the sea */
 	gfloat       dark;             /* a picture that ends in black, s */
 } Scene;
 
 static const Scene saved_scenes[] = {
 	{ 8.0, 7.0, FALSE, { { -6.5f, 1.2f, -7.5f }, { -7.0f, 2.2f, -5.5f } }, { { 0.0f, 0.0f, -0.6f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
-	  "The trim tank takes in water", FALSE, FALSE, 0.0f },
-	{ 197.0, 10.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
-	  "The steel gives a little", FALSE, FALSE, 0.0f },
+	  "The trim tank takes in water", FALSE, FALSE, FALSE, 0.0f },
+	{ 203.0, 9.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
+	  "The steel gives a little", FALSE, FALSE, FALSE, 0.0f },
 	{ 215.0, 12.0, TRUE, { { -0.12f, 0.16f, 1.62f }, { -0.08f, 0.18f, 1.50f } }, { { 0.48f, 0.72f, 0.52f }, { 0.50f, 0.70f, 0.52f } }, 58.0f,
-	  "A weld has cracked", FALSE, FALSE, 0.0f },
-	{ 243.5, 7.0, TRUE, { { 0.30f, 0.30f, -2.3f }, { 0.25f, 0.25f, -1.9f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 62.0f,
-	  "The hatch holds", FALSE, FALSE, 0.0f },
-	{ 252.5, 9.0, FALSE, { { 7.0f, 0.4f, 3.0f }, { 6.6f, -1.8f, 3.8f } }, { { 0.0f, 0.0f, 0.6f }, { 0.0f, 0.4f, 0.4f } }, 50.0f,
-	  "Compressed air into the tanks, full ahead", FALSE, FALSE, 0.0f },
-	{ 310.0, 9.0, TRUE, { { -0.35f, 0.40f, 0.35f }, { -0.30f, 0.38f, 0.45f } }, { { 0.15f, -0.45f, 2.4f }, { 0.15f, -0.45f, 2.4f } }, 75.0f,
-	  "Most of a ton of the sea is in it", FALSE, FALSE, 0.0f },
-	{ 359.0, 14.0, FALSE, { { -9.0f, 1.0f, -4.5f }, { -9.5f, 2.6f, -6.0f } }, { { 0.0f, 0.2f, 0.0f }, { 0.0f, 0.0f, -0.5f } }, 50.0f,
-	  "Up", FALSE, FALSE, 0.0f }
+	  "A weld has cracked", FALSE, FALSE, FALSE, 0.0f },
+	{ 232.0, 7.0, TRUE, { { 0.30f, 0.30f, -2.3f }, { 0.25f, 0.25f, -1.9f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 62.0f,
+	  "The hatch holds", FALSE, FALSE, FALSE, 0.0f },
+	{ 243.0, 9.0, FALSE, { { 7.0f, 0.4f, 3.0f }, { 6.6f, -1.8f, 3.8f } }, { { 0.0f, 0.0f, 0.6f }, { 0.0f, 0.4f, 0.4f } }, 50.0f,
+	  "Compressed air into the tanks, full ahead", FALSE, FALSE, FALSE, 0.0f },
+	{ 300.0, 9.0, TRUE, { { -0.35f, 0.40f, 0.35f }, { -0.30f, 0.38f, 0.45f } }, { { 0.15f, -0.45f, 2.4f }, { 0.15f, -0.45f, 2.4f } }, 75.0f,
+	  "A ton of the sea is in it", FALSE, FALSE, FALSE, 0.0f },
+	{ 354.0, 17.0, FALSE, { { -8.6f, 2.3f, -7.5f }, { -7.6f, 1.9f, -6.2f } }, { { 0.0f, 0.3f, 0.0f }, { 0.0f, 0.5f, -0.3f } }, 48.0f,
+	  "Up", FALSE, FALSE, TRUE, 0.0f }
 };
 
 static const Scene lost_scenes[] = {
 	{ 170.0, 7.0, FALSE, { { -6.0f, 0.9f, -6.8f }, { -6.4f, 1.6f, -5.0f } }, { { 0.0f, 0.0f, -0.6f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
-	  "Nobody stops it", FALSE, FALSE, 0.0f },
+	  "Nobody stops it", FALSE, FALSE, FALSE, 0.0f },
 	{ 200.0, 10.0, TRUE, { { -0.15f, 0.20f, 2.75f }, { -0.12f, 0.16f, 2.60f } }, { { -0.10f, 0.10f, 0.4f }, { -0.02f, 0.22f, 1.00f } }, 72.0f,
-	  "The walls come nearer: the string was taut", FALSE, FALSE, 0.0f },
+	  "The walls come nearer: the string was taut", FALSE, FALSE, FALSE, 0.0f },
 	{ 221.5, 10.5, TRUE, { { -0.12f, 0.16f, 1.62f }, { -0.08f, 0.18f, 1.50f } }, { { 0.48f, 0.72f, 0.52f }, { 0.50f, 0.70f, 0.52f } }, 58.0f,
-	  "A crack in a weld", FALSE, FALSE, 0.0f },
+	  "A crack in a weld", FALSE, FALSE, FALSE, 0.0f },
 	{ 6.8, 10.5, TRUE, { { 0.05f, 0.22f, 0.28f }, { 0.02f, 0.24f, 0.36f } }, { { -0.12f, 0.10f, 2.4f }, { -0.15f, 0.12f, 2.4f } }, 80.0f,
-	  "The more of them, the faster it goes", TRUE, FALSE, 0.0f },
+	  "The more of them, the faster it goes", TRUE, FALSE, FALSE, 0.0f },
 	{ 0.5, 11.0, FALSE, { { 10000.0f, 20.0f, 0.0f }, { 10000.0f, 20.0f, 0.0f } }, { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, 50.0f,
-	  "Ten kilometres away, in the sea", TRUE, FALSE, 0.0f },
+	  "Ten kilometres away, in the sea", TRUE, FALSE, FALSE, 0.0f },
 	{ 0.004, 24.0, FALSE, { { -5.6f, 1.0f, 2.6f }, { -5.9f, 0.7f, 1.4f } }, { { 0.0f, 0.0f, 0.9f }, { 0.0f, 0.0f, 0.3f } }, 50.0f,
-	  "", TRUE, TRUE, 2.0f }
+	  "", TRUE, TRUE, FALSE, 2.0f }
 };
 
 typedef struct
@@ -123,6 +124,8 @@ typedef struct
 	gdouble             shaken;
 	LrgEntity3D        *lamps[2];      /* of whoever films */
 	LrgEntity3D        *snow;
+	LrgEntity3D        *water;         /* the surface, seen from above */
+	gboolean            day;           /* the camera is above it */
 } Boat;
 
 static LrgComponent *
@@ -183,6 +186,17 @@ make_lamps (Boat *boat)
 		g_object_set (light, "intensity", 0.0f, "range", 26.0f, "cast-shadows", i == 0, NULL);
 		lrg_entity3d_add_component (boat->lamps[i], LRG_COMPONENT (light));
 		lrg_world3d_add_entity (boat->world, boat->lamps[i]);
+	}
+	{
+		g_autoptr(LrgWaterComponent) sea = lrg_water_component_new ();
+
+		g_object_set (sea, "body-path", g_file_test ("data/depth/submarine/sea.rwater", G_FILE_TEST_EXISTS) ? "data/depth/submarine/sea.rwater"
+		                                                                                                    : "examples/data/depth/submarine/sea.rwater",
+		              "environment-reflection", 1.0f, "ripple-strength", 0.10f, "ripple-size", 3.0f, "roughness", 0.05f, "marched-reflection", TRUE, NULL);
+		boat->water = lrg_entity3d_new_with_name ("Surface");
+		lrg_entity3d_add_component (boat->water, LRG_COMPONENT (sea));
+		lrg_entity3d_set_visible (boat->water, FALSE);
+		lrg_world3d_add_entity (boat->world, boat->water);
 	}
 	/* 12 m of the sea, eight times, which goes on the same way on all sides */
 	for (i = 0; i < 1500u; i++)
@@ -362,7 +376,7 @@ crew (Boat *boat)
 		g_object_set (part_of (boat, "Trim tank", LRG_TYPE_HULL_ROOM_COMPONENT), "pump", 1.0f, NULL);
 		g_print ("%6.1f s, %5.1f m: the trim pump runs the other way\n", boat->time, g.depth);
 	}
-	if (!boat->blown && aft.water > 40.0)
+	if (!boat->blown && aft.water > 26.0)
 	{
 		boat->blown = TRUE;
 		g_object_set (boat->vessel, "ballast", -1.0f, "throttle", 1.0f, NULL);
@@ -415,6 +429,9 @@ place_camera (Boat        *boat,
 		{
 			const gfloat at = boat->folded ? boat->place[k] : m[12 + k];
 
+			/* a camera above the sea stays there */
+			if (scene->above && k == 1)
+				continue;
 			eye[k] += at;
 			target[k] += at + (boat->folded ? after * (m[12 + k] - at) : 0.0f);
 		}
@@ -620,8 +637,9 @@ join_sound (const gchar *pictures,
 /* Light goes with the depth.  A third is left at 100 m: a clear sea, and a camera
  * that is opened further than an eye. */
 static void
-dim (Boat   *boat,
-     gdouble depth)
+dim (Boat    *boat,
+     gdouble  depth,
+     gboolean above)
 {
 	LrgEnvironment *environment = lrg_world3d_get_environment (boat->world);
 	const gfloat    left = (gfloat) exp (-MAX (depth, 0.0) / 90.0);
@@ -629,6 +647,23 @@ dim (Boat   *boat,
 	LrgEntity3D    *sun = lrg_world3d_find_by_name (boat->world, "Light from above");
 	LrgComponent   *light = sun != NULL ? lrg_entity3d_get_component (sun, LRG_TYPE_LIGHT_COMPONENT) : NULL;
 
+	if (above)
+	{
+		const gfloat haze[4] = { 0.52f, 0.62f, 0.70f, 1.0f };
+		const gfloat zenith[3] = { 0.16f, 0.30f, 0.52f };
+		const gfloat ground[3] = { 0.03f, 0.10f, 0.13f };
+
+		if (!boat->day && environment != NULL)
+		{
+			lrg_environment_set_fog (environment, TRUE, LRG_FOG_TYPE_EXPONENTIAL, haze, 0.004f, 0.0f, 100.0f);
+			lrg_environment_set_gradient (environment, zenith, haze, ground);
+		}
+		boat->day = TRUE;
+		boat->light = -1.0;
+		if (light != NULL)
+			g_object_set (light, "intensity", 2.4f, "color-r", 1.0f, "color-g", 0.95f, "color-b", 0.86f, NULL);
+		return;
+	}
 	if (environment != NULL)
 	{
 		const gfloat zenith[3] = { 0.12f * left, 0.42f * left, 0.52f * left };
@@ -726,12 +761,18 @@ light_scene (Boat         *boat,
 		}
 		lrg_entity3d_set_position (boat->lamps[i], p);
 		lrg_entity3d_set_rotation_euler (boat->lamps[i], turn);
-		g_object_set (light, "intensity", scene->inside ? 0.0f : (gfloat) ((i == 0 ? 6.5 : 2.4) * CLAMP ((depth - 15.0) / 60.0, 0.0, 1.0)), NULL);
+		g_object_set (light, "intensity", scene->inside || scene->above ? 0.0f : (gfloat) ((i == 0 ? 2.1 : 0.8) * CLAMP ((depth - 15.0) / 60.0, 0.0, 1.0)), NULL);
 	}
 	for (k = 0; k < 3; k++)
 		p[k] = 12.0f * floorf (eye[k] / 12.0f + 0.5f);
 	lrg_entity3d_set_position (boat->snow, p);
-	lrg_entity3d_set_visible (boat->snow, !scene->inside && depth > 6.0);
+	/* the surface goes along, in steps of its cells */
+	p[0] = 12.0f * floorf (eye[0] / 12.0f + 0.5f);
+	p[1] = 0.0f;
+	p[2] = 12.0f * floorf (eye[2] / 12.0f + 0.5f);
+	lrg_entity3d_set_position (boat->water, p);
+	lrg_entity3d_set_visible (boat->water, scene->above);
+	lrg_entity3d_set_visible (boat->snow, !scene->inside && !scene->above && depth > 6.0);
 }
 
 static int
@@ -795,9 +836,9 @@ run (const gchar *film,
 	const gboolean                draws = film != NULL || pictures != NULL || keep_sound == NULL;
 	const gboolean                live = film == NULL && pictures == NULL && keep_sound == NULL;
 	static const Scene            helm = { 0.0, 1e9, FALSE, { { -7.0f, 2.5f, 7.5f }, { 0.0f, 0.0f, 0.0f } }, { { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.0f, 0.0f } },
-	                                      55.0f, "You steer: W S arrows, B blow, V vent, space holds the depth, P plugs, C inside", FALSE, FALSE, 0.0f };
+	                                      55.0f, "You steer: W S arrows, B blow, V vent, space holds the depth, P plugs, C inside", FALSE, FALSE, FALSE, 0.0f };
 	static const Scene            cabin = { 0.0, 1e9, TRUE, { { -0.35f, 0.15f, -0.4f }, { 0.0f, 0.0f, 0.0f } }, { { 0.3f, 0.1f, -2.6f }, { 0.0f, 0.0f, 0.0f } },
-	                                       70.0f, "You steer: W S arrows, B blow, V vent, space holds the depth, P plugs, C outside", FALSE, FALSE, 0.0f };
+	                                       70.0f, "You steer: W S arrows, B blow, V vent, space holds the depth, P plugs, C outside", FALSE, FALSE, FALSE, 0.0f };
 	const Scene                  *scenes = lost ? lost_scenes : saved_scenes;
 	const guint                   n_scenes = steer ? 1u : lost ? G_N_ELEMENTS (lost_scenes) : G_N_ELEMENTS (saved_scenes);
 	Boat                          boat;
@@ -950,7 +991,7 @@ run (const gchar *film,
 				continue;
 			start = g_get_monotonic_time ();
 			(void) lrg_vessel_component_get_gauges (boat.vessel, &g);
-			dim (&boat, g.depth);
+			dim (&boat, g.depth, s->above);
 			light_scene (&boat, s, eye, target, g.depth);
 			lrg_camera3d_set_position_xyz (camera, eye[0], eye[1], eye[2]);
 			lrg_camera3d_set_target_xyz (camera, target[0], target[1], target[2]);

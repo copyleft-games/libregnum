@@ -105,6 +105,8 @@ struct _HullSpray
 	gfloat     pose[16];
 	gfloat     down[3];                /* m/s2, in the hull */
 	gdouble    time;
+	gfloat     last[3];                /* where the hull was */
+	gboolean   placed;
 
 	gboolean   tried;
 	gboolean   ok;
@@ -497,6 +499,72 @@ _lrg_hull_spray_implode (HullSpray      *self,
 	}
 }
 
+static void
+turn_out (HullSpray    *self,
+          const gfloat *v,
+          gfloat       *out)
+{
+	const gfloat *m = self->pose;
+	guint         k;
+
+	for (k = 0; k < 3; k++)
+		out[k] = m[k] * v[0] + m[4 + k] * v[1] + m[8 + k] * v[2];
+}
+
+/* The sea where a hull goes through its surface: foam round about, and drops when it
+ * is fast. */
+static void
+wash (HullSpray *self,
+      LrgHull   *hull,
+      gfloat     dt)
+{
+	gfloat v[3];
+	gfloat speed = 0.0f;
+	guint  i;
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		v[k] = self->placed ? (hull->pose[12 + k] - self->last[k]) / dt : 0.0f;
+		self->last[k] = hull->pose[12 + k];
+		speed += v[k] * v[k];
+	}
+	self->placed = TRUE;
+	speed = sqrtf (speed);
+	/* nothing that is put somewhere else makes waves */
+	if (!(speed > 0.15f && speed < 40.0f) || fabs (hull->pose[13] - hull->surface) > 60.0)
+		return;
+	for (i = 0; i < 48; i++)
+	{
+		const HullPart *part = hull->parts->len > 0 ? g_ptr_array_index (hull->parts, (guint) (unit (self) * (gfloat) hull->parts->len) % hull->parts->len) : NULL;
+		gfloat          local[3];
+		gfloat          p[3];
+		gfloat          way[3];
+		gfloat          out[3];
+		gfloat          q[3];
+
+		if (part == NULL || part->from != LRG_HULL_SEA)
+			continue;
+		_lrg_hull_point_on (part, part->share < 0.75 ? 0.5 + 0.5 * unit (self) : unit (self), unit (self), local);
+		_lrg_hull_to_world (hull, local, p);
+		if (fabs (p[1] - hull->surface) > 0.12 + 0.1 * speed)
+			continue;
+		_lrg_hull_way_in (part, local, way);
+		turn_out (self, way, out);
+		for (k = 0; k < 3; k++)
+			q[k] = 0.35f * v[k] - (0.3f + 0.5f * speed * unit (self)) * out[k] + 0.2f * both (self);
+		q[1] = 0.0f;
+		p[1] = (gfloat) hull->surface + 0.03f;
+		if (unit (self) < MIN (0.5f * speed, 0.9f) * dt * 60.0f)
+			add_drop (self, DROP_FOAM, 0, p, q, 0.07f + 0.12f * unit (self), 0.35f, 2.0f + 2.5f * unit (self));
+		if (speed > 0.8f && unit (self) < 0.6f * dt * 60.0f)
+		{
+			q[1] = speed * (0.5f + 1.1f * unit (self));
+			add_drop (self, DROP_STREAK, 0, p, q, 0.004f + 0.008f * unit (self), 0.7f, 1.5f);
+		}
+	}
+}
+
 /* Pieces, as a mesh in the space of the hull. */
 LrgMeshData *
 _lrg_hull_spray_make_pieces (HullSpray *self,
@@ -632,6 +700,8 @@ _lrg_hull_spray_step (HullSpray *self,
 		burst (self, &self->ways[self->n_ways], MIN (dt, 0.05f));
 		self->n_ways++;
 	}
+	if (jets && dt > 0.0f)
+		wash (self, hull, dt);
 	/* air on its way out */
 	for (i = 0; i < hull->links->len && jets; i++)
 	{
@@ -660,12 +730,12 @@ _lrg_hull_spray_step (HullSpray *self,
 		case DROP_STREAK:
 		case DROP_MIST:
 			for (k = 0; k < 3; k++)
-				drop->v[k] = drop->v[k] * keep + self->down[k] * (drop->kind == DROP_STREAK ? 1.0f : 0.03f) * dt;
+				drop->v[k] = drop->v[k] * keep + (drop->room > 0 ? self->down[k] : k == 1 ? -(gfloat) hull->gravity : 0.0f) * (drop->kind == DROP_STREAK ? 1.0f : 0.03f) * dt;
 			break;
 		default:
 			/* bubbles go up as fast as their size lets them; a ragged way */
 			{
-				const gfloat up = drop->kind == DROP_BUBBLE ? 0.22f + 0.7f * sqrtf (9.81f * drop->size) : 0.25f;
+				const gfloat up = drop->kind == DROP_FOAM && drop->p[1] > hull->surface - 0.1 ? 0.0f : drop->kind == DROP_BUBBLE ? 0.22f + 0.7f * sqrtf (9.81f * drop->size) : 0.25f;
 
 				for (k = 0; k < 3; k++)
 					drop->v[k] = drop->v[k] * keep + (k == 1 ? up : 0.15f * sinf (drop->seed + 7.0f * drop->age + 2.0f * (gfloat) k)) * (1.0f - keep);
@@ -678,8 +748,10 @@ _lrg_hull_spray_step (HullSpray *self,
 			drop->size += (0.16f / (1.0f + 1.5f * drop->age)) * dt;
 		else if (drop->kind == DROP_FOAM)
 			drop->size += 0.22f / (1.0f + drop->age) * dt;
-		if (drop->room == 0)
-			over = over || drop->p[1] > hull->surface;
+		if (drop->room == 0 && drop->kind == DROP_FOAM)
+			drop->p[1] = MIN (drop->p[1], (gfloat) hull->surface + 0.03f);
+		else if (drop->room == 0)
+			over = over || (drop->kind == DROP_STREAK ? drop->p[1] < hull->surface - 0.05 : drop->p[1] > hull->surface);
 		else if (drop->room <= hull->rooms->len && drop->kind == DROP_STREAK)
 		{
 			const HullRoom *room = g_ptr_array_index (hull->rooms, drop->room - 1u);
@@ -899,18 +971,6 @@ add_quad (HullSpray    *self,
 	g_array_append_val (self->quads, q);
 }
 
-static void
-turn_out (HullSpray    *self,
-          const gfloat *v,
-          gfloat       *out)
-{
-	const gfloat *m = self->pose;
-	guint         k;
-
-	for (k = 0; k < 3; k++)
-		out[k] = m[k] * v[0] + m[4 + k] * v[1] + m[8 + k] * v[2];
-}
-
 /* A jet is as many strands as its slit is long, side by side; each gets wider and
  * thinner on its way. */
 static void
@@ -1037,7 +1097,10 @@ collect (HullSpray  *self,
 			turn_out (self, drop->v, half);
 		}
 		else
+		{
 			memcpy (p, drop->p, sizeof p);
+			memcpy (half, drop->v, sizeof half);
+		}
 		for (k = 0; k < 3; k++)
 			half[k] *= drop->kind == DROP_STREAK ? 0.5f * SHUTTER : 0.0f;
 		light_at (lights, ambient, p, light);

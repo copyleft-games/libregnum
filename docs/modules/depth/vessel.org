@@ -22,7 +22,7 @@ build/release/examples/submarine --film /tmp/dive.mp4       # with its sound
 build/release/examples/submarine --sound /tmp/dive.wav      # no window, no card
 #+end_src
 
-The level is =data/depth/submarine.rlevel=, what is in it =data/depth/submarine/=. The program turns valves; the rest is worked out. In the first story a weld cracks at 120 m, 0.8 t of water come in behind a hatch that holds, and the boat comes up stern first. In the second nobody stops the pump: a string that was taut hangs down by 4 cm, a rail bends, the hatch jams at 140 m, four welds leak, and at 153 m the aft cabin falls in within 41 ms and takes the other one along. The film shows that once as fast as it is and once more slowly. All scenes have one gain, 120 dB for a full sample; the slow one is silent.
+The level is =data/depth/submarine.rlevel=, what is in it =data/depth/submarine/=. The program turns valves; the rest is worked out. In the first story a weld cracks at 120 m, a ton of water comes in behind a hatch that holds, and the boat comes up stern first. In the second nobody stops the pump: a string that was taut hangs down by 4 cm, a rail bends, the hatch jams at 140 m, four welds leak, and at 153 m the aft cabin falls in within 41 ms and takes the other one along. The film shows that once as fast as it is and once more slowly. All scenes have one gain, 120 dB for a full sample; the slow one is silent.
 
 ** Controls and properties
 :PROPERTIES:
