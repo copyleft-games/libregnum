@@ -556,6 +556,8 @@ caustic_size (const WaterSea *self)
 }
 
 /* What the water does to light. */
+static void plane_at (WaterSea *self, const gfloat *eye, gfloat *out);
+
 static void
 put_water (WaterSea           *self,
            const SeaProgram   *p,
@@ -829,6 +831,7 @@ _lrg_water_sea_draw (WaterSea           *self,
 	gfloat           ripple[4];
 	gint             unit;
 	const Texture2D  none = { 0 };
+	gfloat           plane[4];
 
 	if (!self->set || !program_make (p, sea_vs, sea_fs))
 		return FALSE;
@@ -845,6 +848,9 @@ _lrg_water_sea_draw (WaterSea           *self,
 		SetShaderValueV (p->shader, p->at[U_SQUARES], self->squares, SHADER_UNIFORM_VEC4, 3);
 	put_water (self, p, look);
 	put (p, U_VIEW, eye, SHADER_UNIFORM_VEC3);
+	/* the depth of the eye is the same here and in the water it looks through */
+	plane_at (self, eye, plane);
+	put (p, U_SURFACE_PLANE, plane, SHADER_UNIFORM_VEC4);
 	put (p, U_FOAM_COLOR, look->foam_color, SHADER_UNIFORM_VEC3);
 	put (p, U_HORIZON, look->horizon, SHADER_UNIFORM_VEC3);
 	put (p, U_ZENITH, look->zenith, SHADER_UNIFORM_VEC3);

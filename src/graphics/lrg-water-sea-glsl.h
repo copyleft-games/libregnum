@@ -206,6 +206,7 @@ static const gchar sea_fs[] =
 	"in vec3 vLight;\n"
 	"uniform vec4 inner;\n"             /* what finer rings draw: middle, half its width */
 	"uniform vec4 eyeRel;\n"
+	"uniform vec4 surfacePlane;\n"     /* as in the pass for what is in the water */
 	"uniform vec3 viewPos;\n"
 	"uniform vec3 foamColor;\n"
 	"uniform vec3 skyHorizon;\n"
@@ -268,11 +269,11 @@ static const gchar sea_fs[] =
 	"}\n"
 	"vec2 fold_uv(vec2 s) { return vec2(1.0 - abs(1.0 - mod(s.x, 2.0)), s.y); }\n"
 	/* the way r from p against the captured depth; z: how much to trust it, w: how far */
-	"vec4 march(vec3 p, vec3 r) {\n"
-	"    float reach = max(optics.w, 0.01);\n"
+	"vec4 march(vec3 p, vec3 r, float most, int steps) {\n"
+	"    float reach = clamp(optics.w, 0.01, most);\n"
 	"    float t0 = 0.0;\n"
-	"    for (int i = 1; i <= 16; i++) {\n"
-	"        float k = float(i) / 16.0;\n"
+	"    for (int i = 1; i <= steps; i++) {\n"
+	"        float k = float(i) / float(steps);\n"
 	"        float t = reach * k * k;\n"
 	"        bool front;\n"
 	"        vec3 s = project(p + r * t, front);\n"
@@ -405,7 +406,7 @@ static const gchar sea_fs[] =
 	"        vec3 refr = body;\n"
 	"        if (hasScene == 1) {\n"
 	"            if (marched == 1 && hasDepth == 1 && f > 0.03 && away < 200.0) {\n"
-	"                vec4 hit = march(fragPosition + n * 0.02, r);\n"
+	"                vec4 hit = march(fragPosition + n * 0.02, r, 1e4, 16);\n"
 	"                if (hit.z > 0.0) refl = mix(refl, scene(hit.xy, lod), hit.z * optics.y);\n"
 	"            }\n"
 	"            vec2 tuv = clamp(suv + n.xz * optics.z, vec2(0.001), vec2(0.999));\n"
@@ -440,7 +441,7 @@ static const gchar sea_fs[] =
 	"        n = -n;\n"
 	"        float ci = clamp(dot(n, v), 0.0, 1.0);\n"
 	"        float back = fresnel(ci, 1.0 / surfaceEx.z);\n"
-	"        float z = max(seaLevel.x - viewPos.y, 0.0);\n"
+	"        float z = max(surfacePlane.z - viewPos.y, 0.0);\n"
 	"        vec3 kept = exp(-lost() * away);\n"
 	"        bool seen = max(kept.r, max(kept.g, kept.b)) > 0.02;\n"
 	"        vec3 r = reflect(-v, n);\n"
@@ -455,12 +456,12 @@ static const gchar sea_fs[] =
 	"            above += lrg_to_linear(glintColor) * (40.0 * smoothstep(0.9992, 0.9999, s) + 2.5 * pow(s, 90.0));\n"
 	"            if (hasScene == 1 && hasDepth == 1 && away < 30.0) {\n"
 	/* what stands above the water, where the frame has it */
-	"                vec4 hit = march(fragPosition - n * 0.02, normalize(t));\n"
+	"                vec4 hit = march(fragPosition - n * 0.02, normalize(t), 12.0, 8);\n"
 	"                if (hit.z > 0.0) above = mix(above, scene(hit.xy, 0.0), hit.z);\n"
 	"            }\n"
 	"        }\n"
 	"        if (hasScene == 1 && hasDepth == 1 && back > 0.05 && away < 40.0) {\n"
-	"            vec4 hit = march(fragPosition + n * 0.02, r);\n"
+	"            vec4 hit = march(fragPosition + n * 0.02, r, 16.0, 10);\n"
 	"            if (hit.z > 0.0) {\n"
 	"                vec3 t = exp(-lost() * hit.w);\n"
 	"                mirror = mix(mirror, scene(hit.xy, 0.0) * t + glow(r, 0.0) * (1.0 - t), hit.z);\n"
@@ -469,7 +470,7 @@ static const gchar sea_fs[] =
 	"        c = mix(above, mirror, back);\n"
 	/* foam from below is a shadow with light around it */
 	"        c = mix(c, 0.35 * daylight * sent_back() * 6.0 + 0.10 * daylight, foam * 0.6);\n"
-	"        c = c * kept + filled(-v, z, away) * beams(viewPos, -v, away, seaLevel.x);\n"
+	"        c = c * kept + filled(-v, z, away) * beams(viewPos, -v, away, surfacePlane.z);\n"
 	"    }\n"
 	"    finalColor = vec4(outputLinear == 1 ? c : lrg_to_display(c), 1.0);\n"
 	"}\n";
@@ -533,6 +534,8 @@ static const gchar below_fs[] =
 	"    if (d >= 1.0) { len = 1e4; }\n"
 	"    vec3 k = lost();\n"
 	"    vec3 t = exp(-k * len);\n"
+	/* the surface will be drawn over this: no beams for what nobody sees */
+	"    bool hidden = way.y > 0.2 && (d >= 1.0 || z < -1.0);\n"
 	"    if (d < 1.0 && z > 0.0) {\n"
 	/* only what faces up gets the sun's pattern */
 	"        vec3 n = normalize(cross(dFdx(p), dFdy(p)) + vec3(0.0, 1e-6, 0.0));\n"
@@ -542,7 +545,7 @@ static const gchar below_fs[] =
 	"    }\n"
 	/* light that is scattered into the way, which fades with its own depth */
 	"    vec3 fog = filled(way, eyeDeep, len);\n"
-	"    fog *= beams(viewPos, way, len, level);\n"
+	"    if (!hidden) fog *= beams(viewPos, way, len, level);\n"
 	"    c = c * t + fog;\n"
 	/* the edge of the water on the glass */
 	"    c *= 0.25 + 0.75 * smoothstep(0.0, 0.004, wet);\n"

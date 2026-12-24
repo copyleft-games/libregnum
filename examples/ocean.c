@@ -448,24 +448,100 @@ run_tell (Story *story)
 	return 0;
 }
 
-/* The same frames with and without the ocean: what is left is the ocean's. */
+/* A pixel is read when all before it is done. */
+static void
+wait_for_card (GrlRenderTexture *target)
+{
+	guint8 *pixel;
+
+	grl_render_texture_begin (target);
+	pixel = rlReadScreenPixels (1, 1);
+	grl_render_texture_end (target);
+	RL_FREE (pixel);
+}
+
+static gint
+by_size (gconstpointer a,
+         gconstpointer b)
+{
+	const gdouble x = *(const gdouble *) a;
+	const gdouble y = *(const gdouble *) b;
+
+	return (x > y) - (x < y);
+}
+
+/* MHz the card runs at now, from a file of the driver; 0 where nobody tells. */
+static gdouble
+clock_of_card (const gchar *file)
+{
+	g_autofree gchar *text = NULL;
+
+	return file != NULL && g_file_get_contents (file, &text, NULL, NULL) ? g_ascii_strtod (text, NULL) : 0.0;
+}
+
+/* Milliseconds a frame, over some of them; the card has finished at the end. */
+static gdouble
+time_frames (Story              *story,
+             LrgWorld3DRenderer *renderer,
+             GrlRenderTexture   *target,
+             gint                width,
+             gint                height,
+             guint               n,
+             const gchar        *clock,
+             gdouble            *out_mhz)
+{
+	gint64  start = 0;
+	gdouble sum = 0.0;
+	guint   told = 0;
+	guint   i;
+
+	for (i = 0; i < n + 2; i++)
+	{
+		if (i == 2)
+		{
+			wait_for_card (target);
+			start = g_get_monotonic_time ();
+		}
+		draw (story, renderer, target, width, height);
+		if (i >= 2)
+		{
+			const gdouble mhz = clock_of_card (clock);
+
+			if (mhz > 0.0)
+			{
+				sum += mhz;
+				told++;
+			}
+		}
+	}
+	wait_for_card (target);
+	*out_mhz = told > 0 ? sum / told : 0.0;
+	return (gdouble) (g_get_monotonic_time () - start) / 1e3 / n;
+}
+
+/* The same frames with and without the ocean, by turns: what is left is the
+ * ocean's. The middle of many short turns, for a card is not alone for long. A
+ * card that has less to do runs slower, so times alone say little: with its
+ * clock known, what counts is the cycles. */
 static int
 run_measure (Story              *story,
              LrgWorld3DRenderer *renderer,
              gint                width,
-             gint                height)
+             gint                height,
+             const gchar        *clock)
 {
 	GrlRenderTexture *target = grl_render_texture_new (width, height);
 	const gdouble     moments[] = { 3.0, 20.0, 33.0 };
+	enum { TURNS = 25, FRAMES = 12 };
 	guint             m;
 
 	SetTargetFPS (0);
 	for (m = 0; m < G_N_ELEMENTS (moments); m++)
 	{
-		gdouble cost[2];
+		gdouble with[TURNS], more[TURNS], cycles[TURNS];
 		gdouble steps = 0.0;
 		guint   n = 0;
-		guint   on;
+		guint   i;
 
 		while (story->time < moments[m])
 		{
@@ -475,29 +551,25 @@ run_measure (Story              *story,
 			steps += (gdouble) (g_get_monotonic_time () - start) / 1e3;
 			n++;
 		}
-		for (on = 0; on < 2; on++)
+		for (i = 0; i < TURNS; i++)
 		{
-			gint64 start = 0;
-			guint  i;
+			gdouble fast, slow, without;
 
-			lrg_component_set_enabled (LRG_COMPONENT (story->ocean), on == 0);
-			for (i = 0; i < 130; i++)
-			{
-				if (i == 10 || i == 129)
-				{
-					Image shot = take_picture (target, width, height);        /* waits for the card */
-
-					UnloadImage (shot);
-					if (i == 10)
-						start = g_get_monotonic_time ();
-				}
-				draw (story, renderer, target, width, height);
-			}
-			cost[on] = (gdouble) (g_get_monotonic_time () - start) / 120e3;
+			with[i] = time_frames (story, renderer, target, width, height, FRAMES, clock, &fast);
+			lrg_component_set_enabled (LRG_COMPONENT (story->ocean), FALSE);
+			without = time_frames (story, renderer, target, width, height, FRAMES, clock, &slow);
+			more[i] = with[i] - without;
+			cycles[i] = (with[i] * fast - without * slow) / 1e3;
+			lrg_component_set_enabled (LRG_COMPONENT (story->ocean), TRUE);
 		}
-		lrg_component_set_enabled (LRG_COMPONENT (story->ocean), TRUE);
-		g_print ("%4.0f s, %dx%d: a frame %.2f ms, %.2f of them the ocean; a step of the level %.2f ms\n", moments[m], width, height, cost[0],
-		         cost[0] - cost[1], n > 0 ? steps / n : 0.0);
+		qsort (with, TURNS, sizeof with[0], by_size);
+		qsort (more, TURNS, sizeof more[0], by_size);
+		qsort (cycles, TURNS, sizeof cycles[0], by_size);
+		g_print ("%4.0f s, %dx%d: a frame %.2f ms, %.2f of them the ocean (half of the turns between %.2f and %.2f); a step of the level %.2f ms\n",
+		         moments[m], width, height, with[TURNS / 2], more[TURNS / 2], more[TURNS / 4], more[3 * TURNS / 4], n > 0 ? steps / n : 0.0);
+		if (clock != NULL)
+			g_print ("      the ocean takes %.1f million cycles of the card (half of the turns between %.1f and %.1f): %.2f ms at 2000 MHz\n",
+			         cycles[TURNS / 2], cycles[TURNS / 4], cycles[3 * TURNS / 4], cycles[TURNS / 2] / 2.0);
 	}
 	g_object_unref (target);
 	return 0;
@@ -574,6 +646,7 @@ main (int    argc,
 	static gint                   width = 1280;
 	static gint                   height = 720;
 	static gboolean               measure = FALSE;
+	static gchar                 *clock = NULL;
 	static gboolean               tell = FALSE;
 	static gchar                **rest = NULL;
 	const GOptionEntry            entries[] = {
@@ -582,6 +655,7 @@ main (int    argc,
 		{ "to", 0, 0, G_OPTION_ARG_DOUBLE, &to, "Where it ends", "SECONDS" },
 		{ "picture", 'p', 0, G_OPTION_ARG_DOUBLE, &moment, "Write the picture of a moment to a file", "SECONDS" },
 		{ "measure", 'm', 0, G_OPTION_ARG_NONE, &measure, "Print what a frame costs", NULL },
+		{ "clock", 0, 0, G_OPTION_ARG_FILENAME, &clock, "With --measure: a file that tells the MHz of the card", "FILE" },
 		{ "tell", 't', 0, G_OPTION_ARG_NONE, &tell, "Print what happens and draw nothing", NULL },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &width, "Of films and pictures", "PIXELS" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &height, "Of films and pictures", "PIXELS" },
@@ -627,7 +701,7 @@ main (int    argc,
 	else if (tell)
 		status = run_tell (&story);
 	else if (measure)
-		status = run_measure (&story, renderer, width, height);
+		status = run_measure (&story, renderer, width, height, clock);
 	else
 		status = run_live (&story, renderer);
 	close_story (&story);

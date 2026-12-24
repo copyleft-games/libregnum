@@ -333,11 +333,11 @@ test_open_boat (void)
 	add_part (&stage, "plank", 1.485f, 0.32f, 0.0f, 0.03f, 0.6f, 1.44f);
 	add_part (&stage, "plank", -1.485f, 0.32f, 0.0f, 0.03f, 0.6f, 1.44f);
 	{
-		guint i;
+		g_autoptr(GPtrArray) parts = lrg_entity3d_get_children (stage.hull);
+		guint                i;
 
-		for (i = 0; i < lrg_entity3d_get_children (stage.hull)->len; i++)
-			g_object_set (lrg_entity3d_get_component (g_ptr_array_index (lrg_entity3d_get_children (stage.hull), i), LRG_TYPE_RAFT_PART_COMPONENT), "density", 900.0,
-			              NULL);
+		for (i = 0; i < parts->len; i++)
+			g_object_set (lrg_entity3d_get_component (g_ptr_array_index (parts, i), LRG_TYPE_RAFT_PART_COMPONENT), "density", 900.0, NULL);
 	}
 	lrg_world3d_add_entity (stage.world, stage.hull);
 	stage_run (&stage, 30.0);
