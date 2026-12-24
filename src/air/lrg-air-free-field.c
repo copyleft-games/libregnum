@@ -18,12 +18,19 @@
 
 typedef struct
 {
-	gint64  start;         /* frame of the clock */
+	gint64  start;         /* sample of the clock */
 	guint   n;
 	gfloat  p[];
 } Voice;
 
 #define RING (LRG_AIR_FREE_FIELD_VOICES * 2)
+
+/* samples a filter begins before what it delays by parts of one */
+#define EARLY  (16)
+/* s a sound of a live level is played late, so that none is too late */
+#define MARGIN (0.03)
+/* s the clocks may drift apart before they are set anew */
+#define DRIFT  (0.05)
 
 typedef struct
 {
@@ -43,8 +50,10 @@ struct _LrgAirFreeField
 	Ring            go;
 	Voice          *playing[LRG_AIR_FREE_FIELD_VOICES];
 	guint           n_playing;
-	gint64          clock;             /* the audio thread's */
-	gint            shown_clock;       /* in blocks of 16 frames, for others */
+	gdouble         clock;             /* samples at 48 kHz, the audio thread's */
+	gint            shown_clock;       /* in blocks of 16 samples, for others */
+	gdouble         offset;            /* seconds from the level's time to the clock */
+	gboolean        following;
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirFreeField, lrg_air_free_field, LRG_TYPE_AUDIO_EFFECT)
@@ -80,6 +89,22 @@ ring_pop (Ring *ring)
  * The audio thread
  * ========================================================================== */
 
+/* between samples, by the cubic through the four around */
+static gdouble
+sample_at (const Voice *voice,
+           gdouble      at)
+{
+	gint64  i = (gint64) floor (at);
+	gdouble t = at - i;
+	gdouble y[4];
+	gint    k;
+
+	for (k = 0; k < 4; k++)
+		y[k] = i + k - 1 >= 0 && i + k - 1 < voice->n ? voice->p[i + k - 1] : 0.0;
+	return y[1] + 0.5 * t * (y[2] - y[0] + t * (2.0 * y[0] - 5.0 * y[1] + 4.0 * y[2] - y[3] +
+	                                            t * (3.0 * (y[1] - y[2]) + y[3] - y[0])));
+}
+
 static void
 lrg_air_free_field_process (LrgAudioEffect *effect,
                             gfloat         *frames,
@@ -88,29 +113,47 @@ lrg_air_free_field_process (LrgAudioEffect *effect,
                             guint           sample_rate)
 {
 	LrgAirFreeField *self = LRG_AIR_FREE_FIELD (effect);
+	const gdouble    step = (gdouble) LRG_SYNTH_RATE / sample_rate;
+	const gdouble    end = self->clock + n_frames * step;
 	Voice           *voice;
 	guint            v;
 
 	while (self->n_playing < LRG_AIR_FREE_FIELD_VOICES && (voice = ring_pop (&self->come)) != NULL)
 	{
 		if (voice->start < self->clock)
-			voice->start = self->clock;
+			voice->start = (gint64) ceil (self->clock);
 		self->playing[self->n_playing++] = voice;
 	}
 	for (v = 0; v < self->n_playing;)
 	{
-		gint64 from;
-		gint64 to;
-		gint64 i;
-		guint  c;
+		guint i;
+		guint c;
 
 		voice = self->playing[v];
-		from = MAX (voice->start, self->clock);
-		to = MIN (voice->start + voice->n, self->clock + n_frames);
-		for (i = from; i < to; i++)
-			for (c = 0; c < channels; c++)
-				frames[(i - self->clock) * channels + c] += voice->p[i - voice->start];
-		if (voice->start + voice->n <= self->clock + n_frames)
+		if (voice->start < end)
+		{
+			gdouble at = self->clock - voice->start;       /* of frame 0, in samples of the voice */
+			guint   from = at >= 0.0 ? 0 : (guint) MIN (ceil (-at / step), (gdouble) n_frames);
+			guint   to = (guint) CLAMP (ceil ((voice->n - at) / step), 0.0, (gdouble) n_frames);
+
+			if (sample_rate == LRG_SYNTH_RATE)
+			{
+				gint64 first = (gint64) at;
+
+				for (i = from; i < to; i++)
+					for (c = 0; c < channels; c++)
+						frames[i * channels + c] += voice->p[first + i];
+			}
+			else
+				for (i = from; i < to; i++)
+				{
+					gfloat y = (gfloat) sample_at (voice, at + i * step);
+
+					for (c = 0; c < channels; c++)
+						frames[i * channels + c] += y;
+				}
+		}
+		if (voice->start + (gint64) voice->n <= end)
 		{
 			self->playing[v] = self->playing[--self->n_playing];
 			(void) ring_push (&self->go, voice);        /* it has room for all there are */
@@ -118,8 +161,8 @@ lrg_air_free_field_process (LrgAudioEffect *effect,
 		}
 		v++;
 	}
-	self->clock += n_frames;
-	g_atomic_int_set (&self->shown_clock, (gint) (self->clock / 16));
+	self->clock = end;
+	g_atomic_int_set (&self->shown_clock, (gint) (gint64) (self->clock / 16.0));
 }
 
 /* Not to be called while another thread processes. */
@@ -133,7 +176,9 @@ lrg_air_free_field_reset (LrgAudioEffect *effect)
 		(void) ring_push (&self->go, self->playing[--self->n_playing]);
 	while ((voice = ring_pop (&self->come)) != NULL)
 		(void) ring_push (&self->go, voice);
-	self->clock = 0;
+	self->clock = 0.0;
+	self->following = FALSE;
+	self->offset = 0.0;
 	g_atomic_int_set (&self->shown_clock, 0);
 }
 
@@ -175,26 +220,25 @@ between_bands (const gfloat *gains,
 	return gains[i] + (gains[i + 1] - gains[i]) * (at - i);
 }
 
-/* adds one way of @distance m to @out, which begins @base seconds after the
- * sound */
-static void
-add_way (LrgAirSound  *sound,
-         const gfloat *gains,
-         gdouble       distance,
-         gdouble       base,
-         gfloat       *out,
-         guint         n_out)
+typedef struct
 {
-	gdouble       mag[LRG_SYNTH_FIR / 2 + 1];
-	gdouble       fir[LRG_SYNTH_FIR];
-	guint         n;
-	const gfloat *p = lrg_air_sound_get_samples (sound, &n);
-	gdouble       at = (distance / LRG_AIR_C - base) * LRG_SYNTH_RATE;
-	guint         whole = (guint) MAX (at, 0.0);
-	gdouble       part = MAX (at, 0.0) - whole;
-	guint         taps = LRG_SYNTH_FIR / 2;
-	guint         i;
-	guint         k;
+	guint   whole;                     /* samples it is later than the first */
+	gdouble re[1 << LRG_SYNTH_FFT_LOG2];
+	gdouble im[1 << LRG_SYNTH_FFT_LOG2];
+} Way;
+
+/* What one way of @distance m does to a sound, as a spectrum of 2^@log2n
+ * points: it begins @base seconds, less EARLY samples, after the sound. */
+static void
+make_way (Way          *way,
+          const gfloat *gains,
+          gdouble       distance,
+          gdouble       base,
+          guint         log2n)
+{
+	gdouble mag[LRG_SYNTH_FIR / 2 + 1];
+	gdouble at = MAX ((distance / LRG_AIR_C - base) * LRG_SYNTH_RATE, 0.0);
+	guint   i;
 
 	for (i = 0; i <= LRG_SYNTH_FIR / 2; i++)
 	{
@@ -202,20 +246,60 @@ add_way (LrgAirSound  *sound,
 
 		mag[i] = between_bands (gains, f) * pow (10.0, -air_loss (f) * distance / 20.0) / MAX (distance, 0.1);
 	}
-	lrg_synth_minimum_phase (mag, fir);
-	/* near ones have nothing to filter */
-	while (taps > 1 && fabs (fir[taps - 1]) < 1e-5 * fabs (fir[0]))
-		taps--;
-	for (i = 0; i < n; i++)
-	{
-		if (p[i] == 0.0f)
-			continue;
-		for (k = 0; k < taps && whole + i + k + 1 < n_out; k++)
-		{
-			gdouble y = p[i] * fir[k];
+	way->whole = (guint) at;
+	lrg_synth_minimum_phase (mag, EARLY + at - way->whole, way->re);
+	for (i = LRG_SYNTH_FIR; i < 1u << log2n; i++)
+		way->re[i] = 0.0;
+	memset (way->im, 0, sizeof (gdouble) << log2n);
+	lrg_synth_fft (way->re, way->im, log2n, FALSE);
+}
 
-			out[whole + i + k] += (gfloat) (y * (1.0 - part));
-			out[whole + i + k + 1] += (gfloat) (y * part);
+/* Adds the sound by each way to @out.  Two pieces of it at a time are the
+ * real and the imaginary part of one transform. */
+static void
+carry (const gfloat *p,
+       guint         n,
+       const Way    *ways,
+       guint         n_ways,
+       guint         log2n,
+       gfloat       *out,
+       guint         n_out)
+{
+	const guint         size = 1u << log2n;
+	const guint         piece = size - LRG_SYNTH_FIR;
+	g_autofree gdouble *work = g_new (gdouble, 4 * size);
+	gdouble            *re = work;
+	gdouble            *im = work + size;
+	gdouble            *yr = work + 2 * size;
+	gdouble            *yi = work + 3 * size;
+	guint               at;
+	guint               w;
+	guint               i;
+
+	for (at = 0; at < n; at += 2 * piece)
+	{
+		for (i = 0; i < size; i++)
+		{
+			re[i] = i < piece && at + i < n ? p[at + i] : 0.0;
+			im[i] = i < piece && at + piece + i < n ? p[at + piece + i] : 0.0;
+		}
+		lrg_synth_fft (re, im, log2n, FALSE);
+		for (w = 0; w < n_ways; w++)
+		{
+			const Way *way = &ways[w];
+			guint      to = at + way->whole;
+
+			for (i = 0; i < size; i++)
+			{
+				yr[i] = (re[i] * way->re[i] - im[i] * way->im[i]) / size;
+				yi[i] = (re[i] * way->im[i] + im[i] * way->re[i]) / size;
+			}
+			lrg_synth_fft (yr, yi, log2n, TRUE);
+			for (i = 0; i < size && to + i < n_out; i++)
+				out[to + i] += (gfloat) yr[i];
+			if (at + piece < n)
+				for (i = 0; i < size && to + piece + i < n_out; i++)
+					out[to + piece + i] += (gfloat) yi[i];
 		}
 	}
 }
@@ -229,6 +313,11 @@ lrg_air_free_field_receive (LrgAirFreeField *self,
 	gfloat  from[3];
 	gfloat  gains[LRG_AIR_N_BANDS];
 	gfloat *out;
+	g_autofree Way *ways = g_new (Way, 2);
+	const gfloat *p;
+	gboolean mirror;
+	guint   length;
+	guint   log2n;
 	gdouble direct;
 	gdouble mirrored;
 	gdouble dx;
@@ -241,20 +330,21 @@ lrg_air_free_field_receive (LrgAirFreeField *self,
 	g_return_val_if_fail (out_delay != NULL && out_n_samples != NULL, NULL);
 
 	lrg_air_sound_get_position (sound, from);
-	(void) lrg_air_sound_get_samples (sound, &n);
+	p = lrg_air_sound_get_samples (sound, &length);
+	/* the ground is in what was measured on it */
+	mirror = self->material != NULL && !lrg_air_sound_get_grounded (sound);
 	dx = (gdouble) self->listener[0] - from[0];
 	dy = (gdouble) self->listener[1] - from[1];
 	dz = (gdouble) self->listener[2] - from[2];
 	direct = sqrt (dx * dx + dy * dy + dz * dz);
 	dy = (gdouble) self->listener[1] + from[1] - 2.0 * self->ground;
 	mirrored = MAX (sqrt (dx * dx + dy * dy + dz * dz), direct);
-	n += LRG_SYNTH_FIR / 2 + 2;
-	if (self->material != NULL)
-		n += (guint) ((mirrored - direct) / LRG_AIR_C * LRG_SYNTH_RATE) + 1;
-	out = g_new0 (gfloat, n);
+	for (log2n = LRG_SYNTH_FIR_LOG2 + 1; log2n < LRG_SYNTH_FFT_LOG2 && (1u << log2n) < length + LRG_SYNTH_FIR; log2n++)
+		;
+	n = length + LRG_SYNTH_FIR;
 	lrg_air_sound_get_gains_to (sound, self->listener, gains);
-	add_way (sound, gains, direct, direct / LRG_AIR_C, out, n);
-	if (self->material != NULL)
+	make_way (&ways[0], gains, direct, direct / LRG_AIR_C, log2n);
+	if (mirror)
 	{
 		gfloat below[3];
 
@@ -264,9 +354,12 @@ lrg_air_free_field_receive (LrgAirFreeField *self,
 		lrg_air_sound_get_gains_to (sound, below, gains);
 		for (b = 0; b < LRG_AIR_N_BANDS; b++)
 			gains[b] *= lrg_air_material_get_reflection (self->material, b);
-		add_way (sound, gains, mirrored, direct / LRG_AIR_C, out, n);
+		make_way (&ways[1], gains, mirrored, direct / LRG_AIR_C, log2n);
+		n += ways[1].whole;
 	}
-	*out_delay = direct / LRG_AIR_C;
+	out = g_new0 (gfloat, n);
+	carry (p, length, ways, mirror ? 2 : 1, log2n, out, n);
+	*out_delay = direct / LRG_AIR_C - (gdouble) EARLY / LRG_SYNTH_RATE;
 	*out_n_samples = n;
 	return out;
 }
@@ -291,7 +384,7 @@ lrg_air_free_field_play (LrgAirFreeField *self,
 		return FALSE;
 	p = lrg_air_free_field_receive (self, sound, &delay, &n);
 	voice = g_malloc (sizeof (Voice) + sizeof (gfloat) * n);
-	voice->start = (gint64) floor ((lrg_air_sound_get_time (sound) + delay) * LRG_SYNTH_RATE + 0.5);
+	voice->start = (gint64) floor ((lrg_air_sound_get_time (sound) + delay + self->offset) * LRG_SYNTH_RATE + 0.5);
 	voice->n = n;
 	memcpy (voice->p, p, sizeof (gfloat) * n);
 	self->n_out++;
@@ -355,4 +448,20 @@ lrg_air_free_field_get_time (LrgAirFreeField *self)
 {
 	g_return_val_if_fail (LRG_IS_AIR_FREE_FIELD (self), 0.0);
 	return g_atomic_int_get (&self->shown_clock) * 16.0 / LRG_SYNTH_RATE;
+}
+
+void
+lrg_air_free_field_follow (LrgAirFreeField *self,
+                           gdouble          time)
+{
+	gdouble want;
+
+	g_return_if_fail (LRG_IS_AIR_FREE_FIELD (self));
+
+	want = lrg_air_free_field_get_time (self) + MARGIN - time;
+	if (!self->following || fabs (want - self->offset) > DRIFT)
+		self->offset = want;
+	else
+		self->offset += (want - self->offset) * 0.005;
+	self->following = TRUE;
 }

@@ -234,8 +234,15 @@ look_for_turns (LrgContactSounds *self)
 		gboolean   moving = known->moving;
 		gfloat     before[3];
 		guint      k;
+		LrgDynamicsBodyKind kind;
 
 		known->heard = FALSE;
+		/* a body that is gone; its number may come back as something else */
+		if (!lrg_dynamics_world_get_body_kind (self->dynamics, id, &kind, NULL))
+		{
+			g_hash_table_iter_remove (&iter);
+			continue;
+		}
 		if (!lrg_dynamics_world_get_linear_velocity (self->dynamics, id, v, NULL))
 			continue;
 		memcpy (before, known->v, sizeof before);
@@ -354,7 +361,7 @@ lrg_contact_sounds_init (LrgContactSounds *self)
 	self->last = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 	self->pending = g_array_new (FALSE, FALSE, sizeof (Pending));
 	self->min_speed = 0.25;
-	self->max_per_step = 12;
+	self->max_per_step = 8;
 }
 
 LrgContactSounds *

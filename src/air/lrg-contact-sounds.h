@@ -102,7 +102,7 @@ void lrg_contact_sounds_set_time (LrgContactSounds *self,
  * lrg_contact_sounds_set_limits:
  * @self: an #LrgContactSounds
  * @min_speed: contacts slower than this make no sound (0.25 m/s at first)
- * @max_per_step: only the strongest so many of a step do (12 at first)
+ * @max_per_step: only the strongest so many of a step do (8 at first)
  *
  * Keeps piles of rubble cheap.
  *

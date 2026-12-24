@@ -7,8 +7,9 @@
  * Impact sounds from mechanics.
  *
  * - The force: a half sine to the power 1.5 (Hertz), as long as
- *   2.87 (m^2 / (R E*^2 v))^(1/5), or as pi sqrt (m / (2 pi R H)) where the
- *   softer side yields at its hardness H (Johnson, Contact Mechanics).
+ *   2.87 (m^2 / (R E*^2 v))^(1/5).  Where the softer side yields at its
+ *   hardness H it goes in for sqrt (pi m / (8 R H)) (Johnson, Contact
+ *   Mechanics, 11.47) and comes back as fast as an elastic one.
  * - A body that is stopped pushes air: the field of an accelerating rigid
  *   sphere of the same volume (Koss and Alfredson, J. Sound Vib. 27, 1973).
  * - The surface: a thin plate driven at a point radiates
@@ -46,17 +47,17 @@ typedef struct
  * stands for how they give way); "loss" to "chip_mass" are estimates. */
 static const Material materials[] = {
 	{ "plaster", "stucco", 5e9, 1300, 1.0e7, 0.03, 200, 0, 0.020, 1.0, 60, 2e-5 },
-	{ "tile", "ceramic porcelain marble", 6e10, 2300, 6.0e9, 0.004, 120, 0, 0.004, 1.0, 90, 6e-5 },
-	{ "concrete", "stone rock cement asphalt granite", 3e10, 2400, 4.0e8, 0.01, 460, 0, 0.012, 1.0, 50, 5e-5 },
+	{ "tile", "ceramic porcelain marble slate", 6e10, 2300, 6.0e9, 0.004, 120, 0, 0.004, 1.0, 90, 6e-5 },
+	{ "concrete", "stone rock cement asphalt granite road pavement", 3e10, 2400, 4.0e8, 0.01, 460, 0, 0.012, 1.0, 50, 5e-5 },
 	{ "brick", "masonry clay", 1.5e10, 1800, 1.0e8, 0.015, 240, 0, 0.020, 1.0, 50, 5e-5 },
-	{ "gypsum", "gypsum-board drywall plasterboard", 2.5e9, 800, 1.0e7, 0.03, 10, 70, 0.013, 0.05, 15, 2e-5 },
+	{ "gypsum", "drywall plasterboard acoustic", 2.5e9, 800, 1.0e7, 0.03, 10, 70, 0.013, 0.05, 15, 2e-5 },
 	{ "wood", "plank oak pine door crate furniture plywood", 1.0e10, 600, 3.0e7, 0.03, 12, 160, 0.10, 0.3, 12, 2e-5 },
 	{ "wood-floor", "parquet floorboard", 1.0e10, 600, 3.0e7, 0.04, 15, 110, 0.10, 0.3, 12, 2e-5 },
 	{ "metal", "steel iron grille aluminium", 2.0e11, 7850, 1.5e9, 0.002, 47, 180, 0.003, 1.0, 4, 1e-5 },
-	{ "glass", "plate-glass window pane ice", 7.0e10, 2500, 5.5e9, 0.003, 10, 60, 0.004, 0.08, 120, 1e-4 },
-	{ "soil", "grass dirt earth sand mud snow water ground", 5e7, 1600, 2.0e6, 0.3, 1000, 0, 0.30, 1.0, 25, 2e-5 },
-	{ "carpet", "rug curtain fabric cloth", 1e7, 200, 3.0e5, 0.4, 460, 0, 0.05, 1.0, 4, 1e-6 },
-	{ "linoleum", "vinyl plastic rubber", 1e9, 1200, 5.0e7, 0.1, 460, 0, 0.02, 1.0, 10, 2e-5 },
+	{ "glass", "window pane mirror bottle ice", 7.0e10, 2500, 5.5e9, 0.003, 10, 60, 0.004, 0.08, 120, 1e-4 },
+	{ "soil", "grass dirt earth sand gravel mud snow water ground", 5e7, 1600, 2.0e6, 0.3, 1000, 0, 0.30, 1.0, 25, 2e-5 },
+	{ "carpet", "rug curtain fabric cloth wool foam insulation", 1e7, 200, 3.0e5, 0.4, 460, 0, 0.05, 1.0, 4, 1e-6 },
+	{ "linoleum", "vinyl plastic rubber lino", 1e9, 1200, 5.0e7, 0.1, 460, 0, 0.02, 1.0, 10, 2e-5 },
 	{ "brass", "casing", 1.0e11, 8500, 1.2e9, 0.002, 40, 0, 0.003, 1.0, 0, 0 },
 	{ "lead", "bullet", 1.6e10, 11300, 5.0e7, 0.05, 100, 0, 0.01, 1.0, 0, 0 }
 };
@@ -177,31 +178,83 @@ lrg_impact_init (LrgImpact         *self,
 	}
 }
 
+/* Whether @token is @word, or that with an ending: tiles, wooden, brickwall.
+ * No other beginning counts: a panel is no pane, and there is no ice in an
+ * office. */
+static gboolean
+is_word (const gchar *token,
+         const gchar *word)
+{
+	static const gchar *const endings[] = { "", "s", "es", "en", "ed", "y", "n", "wall", "work", "floor", "board", "boards" };
+	gsize                     length = strlen (word);
+	guint                     i;
+
+	if (strncmp (token, word, length) != 0)
+		return FALSE;
+	for (i = 0; i < G_N_ELEMENTS (endings); i++)
+		if (g_str_equal (token + length, endings[i]))
+			return TRUE;
+	return FALSE;
+}
+
+/* Metal_Door02 is metal, door */
+static GStrv
+words_of (const gchar *name)
+{
+	g_autoptr(GString) out = g_string_new (NULL);
+	const gchar       *p;
+
+	for (p = name; *p != '\0'; p++)
+	{
+		if (!g_ascii_isalpha (*p))
+			g_string_append_c (out, ' ');
+		else
+		{
+			if (p != name && g_ascii_isupper (*p) && g_ascii_islower (p[-1]))
+				g_string_append_c (out, ' ');
+			g_string_append_c (out, g_ascii_tolower (*p));
+		}
+	}
+	return g_strsplit (out->str, " ", -1);
+}
+
 LrgImpactMaterial
 lrg_impact_material_from_name (const gchar *name)
 {
-	g_autofree gchar *lower = NULL;
-	guint             i;
+	g_auto(GStrv) tokens = NULL;
+	guint         pass;
+	guint         t;
+	guint         i;
 
 	if (name == NULL || *name == '\0')
 		return LRG_IMPACT_MATERIAL_CONCRETE;
-	lower = g_ascii_strdown (name, -1);
-	for (i = 0; i < G_N_ELEMENTS (materials); i++)
-		if (g_str_equal (materials[i].name, lower))
-			return (LrgImpactMaterial) i;
-	for (i = 0; i < G_N_ELEMENTS (materials); i++)
-	{
-		g_auto(GStrv) words = g_strsplit (materials[i].words, " ", -1);
-		guint         w;
+	tokens = words_of (name);
+	/* soft tiles and wool are named after what they are for */
+	for (t = 0; tokens[t] != NULL; t++)
+		if (g_str_equal (tokens[t], "acoustic"))
+			return LRG_IMPACT_MATERIAL_GYPSUM;
+	/* materials before things usually made of them: a glass door is glass */
+	for (pass = 0; pass < 2; pass++)
+		for (t = 0; tokens[t] != NULL; t++)
+			for (i = 0; i < G_N_ELEMENTS (materials); i++)
+			{
+				g_auto(GStrv) words = g_strsplit (pass == 0 ? materials[i].name : materials[i].words, " ", -1);
+				guint         w;
 
-		for (w = 0; words[w] != NULL; w++)
-			if (strstr (lower, words[w]) != NULL)
-				return (LrgImpactMaterial) i;
-	}
-	/* "wood-floor" before "wood" */
-	for (i = G_N_ELEMENTS (materials); i-- > 0;)
-		if (strstr (lower, materials[i].name) != NULL)
-			return (LrgImpactMaterial) i;
+				for (w = 0; words[w] != NULL; w++)
+				{
+					guint k;
+
+					if (!is_word (tokens[t], words[w]))
+						continue;
+					if (i != LRG_IMPACT_MATERIAL_WOOD)
+						return (LrgImpactMaterial) i;
+					for (k = 0; tokens[k] != NULL; k++)
+						if (g_str_has_suffix (tokens[k], "floor"))
+							return LRG_IMPACT_MATERIAL_WOOD_FLOOR;
+					return LRG_IMPACT_MATERIAL_WOOD;
+				}
+			}
 	return LRG_IMPACT_MATERIAL_CONCRETE;
 }
 
@@ -269,7 +322,7 @@ lrg_impact_get_contact_time (const LrgImpact *self)
 	stiff = 1.0 / (0.92 / a->e + 0.92 / b->e);
 	yield = MIN (a->hardness, b->hardness);
 	elastic = 2.87 * pow (mass * mass / (radius * stiff * stiff * v), 0.2);
-	plastic = G_PI * sqrt (mass / (2.0 * G_PI * radius * yield));
+	plastic = sqrt (G_PI * mass / (8.0 * radius * yield)) + 0.5 * elastic;
 	return MAX (elastic, plastic);
 }
 
@@ -315,7 +368,18 @@ cylinder_efficiency (guint   order,
 	return 2.0 / (G_PI * ka * (dj * dj + dy * dy));
 }
 
-/* One note driven by a force: adds @gain times its velocity. */
+/* The loss factor of a panel that is held: its own, a hundredth or more at
+ * its edges, and what it hands on to what holds it, m'' / (485 sqrt (f))
+ * (EN 12354-1, annex C). */
+static gdouble
+panel_loss (const Material *m,
+            gdouble         hz)
+{
+	return m->loss + 0.01 + m->sheet / (485.0 * sqrt (hz));
+}
+
+/* One note driven by a force: adds @gain times its velocity, until it is
+ * 80 dB below its strongest. */
 static void
 add_note (const gfloat *force,
           guint         n_force,
@@ -332,6 +396,7 @@ add_note (const gfloat *force,
 	gdouble ci = keep * sin (turn);
 	gdouble re = 0.0;
 	gdouble im = 0.0;
+	gdouble most = 0.0;
 	guint   i;
 
 	if (hz <= 0.0 || hz > 0.42 * LRG_SYNTH_RATE)
@@ -343,13 +408,18 @@ add_note (const gfloat *force,
 		im = re * ci + im * cr;
 		re = r;
 		if (i < n_force)
+		{
 			re += force[i] / (mass * LRG_SYNTH_RATE);
+			most = MAX (most, re * re + im * im);
+		}
+		else if ((i & 63u) == 0 && re * re + im * im <= 1e-8 * most)
+			return;
 		out[i] += (gfloat) (gain * re);
 	}
 }
 
 /* One contact beginning at sample @at of @out, with the impulse and time
- * given. */
+ * given.  Its force is added to @all, for what is hit. */
 static void
 add_contact (const LrgImpact *self,
              guint64         *rng,
@@ -357,6 +427,7 @@ add_contact (const LrgImpact *self,
              gdouble          touch,
              guint            at,
              gfloat          *out,
+             gfloat          *all,
              guint            n)
 {
 	const Material *a = material_of (self->material);
@@ -383,7 +454,11 @@ add_contact (const LrgImpact *self,
 	p = g_new0 (gdouble, n_fine);
 	slow = g_new0 (gfloat, n_out);
 	for (i = 0; i < n_touch; i++)
-		force[i] = peak * pow (sin (G_PI * (i + 0.5) / n_touch), 1.5);
+	{
+		gdouble x = sin (G_PI * (i + 0.5) / n_touch);
+
+		force[i] = peak * x * sqrt (x);
+	}
 
 	/* the body, as a sphere of its volume (a hollow one: of its outside) */
 	radius = self->body == LRG_IMPACT_BODY_CASING ? cbrt (3.0 / 16.0 * self->size * self->size * self->length)
@@ -422,7 +497,9 @@ add_contact (const LrgImpact *self,
 	for (i = 0; i < (n_fine - n_touch) / 2; i++)
 		p[n_fine - 1 - i] *= (gdouble) i / ((n_fine - n_touch) / 2);
 	lrg_synth_decimate (p, n_fine, out + at, n_out);
-	lrg_synth_decimate (force, n_fine, slow, n_out);
+	lrg_synth_decimate (force, n_touch, slow, n_out);
+	for (i = 0; i < n_out; i++)
+		all[at + i] += slow[i];
 
 	/* the notes of the body */
 	if (self->body == LRG_IMPACT_BODY_CASING)
@@ -465,25 +542,32 @@ add_contact (const LrgImpact *self,
 			          out + at, n - at);
 		}
 	}
+}
 
-	/* the notes of a panel between its supports: only the uneven ones move
-	 * air, Q' / (2 pi r) in front of it */
-	if (b->panel > 0.0)
+/* The notes of a panel between its supports, driven by all blows on it: only
+ * the uneven ones move air, Q' / (2 pi r) in front of it. */
+static void
+add_panel (const Material *b,
+           guint64        *rng,
+           const gfloat   *force,
+           gfloat         *out,
+           guint           n)
+{
+	const gdouble area = 0.8;
+	guint         n_force = n;
+	guint         k;
+
+	while (n_force > 0 && force[n_force - 1] == 0.0f)
+		n_force--;
+	for (k = 1; k <= 8; k++)
 	{
-		gdouble m1 = 1.0;
+		gdouble hz = b->panel * ((gdouble) k * k + 1.0) * 0.5 * (1.0 + 0.1 * lrg_dsp_rng_noise (rng));
+		gdouble moved = 1.62 / (G_PI * G_PI * k) * area;
 
-		for (k = 0; k < 8; k++)
-		{
-			gdouble hz = b->panel * (m1 * m1 + 1.0) * 0.5 * (1.0 + 0.1 * lrg_dsp_rng_noise (rng));
-			gdouble area = 0.8;
-			gdouble moved = 1.62 / (G_PI * G_PI * m1) * 4.0 / 4.0 * area;
-
-			/* pressure follows acceleration: velocity times 2 pi f, a quarter
-			 * turn on, which no ear can tell */
-			add_note (slow, n_out, hz, b->loss, 0.25 * b->sheet * area,
-			          LRG_AIR_RHO * moved * hz * lrg_dsp_rng_noise (rng), out + at, n - at);
-			m1 += 1.0;
-		}
+		/* pressure follows acceleration: velocity times 2 pi f, a quarter
+		 * turn on, which no ear can tell */
+		add_note (force, n_force, hz, panel_loss (b, hz), 0.25 * b->sheet * area,
+		          LRG_AIR_RHO * moved * hz * lrg_dsp_rng_noise (rng), out, n);
 	}
 }
 
@@ -500,9 +584,11 @@ lrg_impact_synthesize (const LrgImpact *self,
 	gdouble         ring = 0.02;
 	gdouble         f;
 	gfloat         *out;
+	g_autofree gfloat *all = NULL;
 	guint           n;
 	guint           k;
 	guint           again;
+	guint           fade;
 
 	g_return_val_if_fail (self != NULL && out_n_samples != NULL, NULL);
 	g_return_val_if_fail (self->mass > 0.0 && self->size > 0.0, NULL);
@@ -516,18 +602,19 @@ lrg_impact_synthesize (const LrgImpact *self,
 	if (f > 0.0)
 		ring = MAX (ring, 2.2 / (f * a->loss));
 	if (b->panel > 0.0)
-		ring = MAX (ring, 2.2 / (b->panel * b->loss));
+		ring = MAX (ring, 2.2 / (b->panel * panel_loss (b, b->panel)));
 	if (self->body == LRG_IMPACT_BODY_BULLET)
 		ring = MAX (ring, 0.35);
 	n = (guint) (MIN (touch + ring + 0.02, MAX_SECONDS) * LRG_SYNTH_RATE) + 4u * LRG_AIR_SOUND_LEAD;
 	out = g_new0 (gfloat, n);
+	all = g_new0 (gfloat, n);
 
 	/* what comes back less the more the contact yields */
 	bounce = self->body == LRG_IMPACT_BODY_BULLET || b->loss > 0.2 ? 0.05 : 0.4;
 	push = mass_at_end (self) * self->speed * (1.0 + bounce);
 	if (self->body == LRG_IMPACT_BODY_BULLET)
 		push *= b->takes;
-	add_contact (self, &rng, push, touch, 0, out, n);
+	add_contact (self, &rng, push, touch, 0, out, all, n);
 
 	/* long and flat things land on one end first and slap down with the
 	 * other */
@@ -542,7 +629,7 @@ lrg_impact_synthesize (const LrgImpact *self,
 		{
 			left *= 0.4 + 0.4 * lrg_dsp_rng_unit (&rng);
 			at += span / MAX (self->speed, 0.2) * (0.3 + 0.7 * lrg_dsp_rng_unit (&rng));
-			add_contact (self, &rng, push * left, touch, (guint) (at * LRG_SYNTH_RATE), out, n);
+			add_contact (self, &rng, push * left, touch, (guint) (at * LRG_SYNTH_RATE), out, all, n);
 		}
 	}
 
@@ -565,11 +652,15 @@ lrg_impact_synthesize (const LrgImpact *self,
 			chip.wall = 0.25 * chip.size;
 			chip.speed = 12.0 * exp (0.6 * lrg_synth_gauss (&rng)) * exp (-later / 0.03);
 			add_contact (&chip, &rng, 0.3 * chip.mass * chip.speed * 1.3, MAX (lrg_impact_get_contact_time (&chip), 6e-6),
-			             (guint) (later * LRG_SYNTH_RATE), out, n);
+			             (guint) (later * LRG_SYNTH_RATE), out, all, n);
 		}
 	}
-	for (k = 0; k < MIN (n, 480u); k++)
-		out[n - 1 - k] *= (gfloat) k / 480.0f;
+	if (b->panel > 0.0)
+		add_panel (b, &rng, all, out, n);
+	/* long notes that are cut off go out slowly */
+	fade = MAX (n / 6, 1u);
+	for (k = 0; k < fade; k++)
+		out[n - 1 - k] *= (gfloat) k / fade;
 	*out_n_samples = n;
 	return out;
 }

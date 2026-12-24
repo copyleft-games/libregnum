@@ -107,6 +107,23 @@ gboolean lrg_air_free_field_play (LrgAirFreeField *self,
                                   LrgAirSound     *sound);
 
 /**
+ * lrg_air_free_field_follow:
+ * @self: an #LrgAirFreeField
+ * @time: the level's time now, lrg_world3d_get_fixed_time()
+ *
+ * For a game that plays live, before each step: the audio device's clock is
+ * not that of the level, which begins at another moment, pauses and drifts.
+ * This says how far they are apart, and what is played from now on is heard
+ * at the right time after what caused it, 30 ms late.  Whoever processes the
+ * field a step at a time by itself, as for a film, does not need it.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_free_field_follow (LrgAirFreeField *self,
+                                gdouble          time);
+
+/**
  * lrg_air_free_field_get_time:
  * @self: an #LrgAirFreeField
  *
@@ -121,7 +138,8 @@ gdouble lrg_air_free_field_get_time (LrgAirFreeField *self);
  * lrg_air_free_field_receive:
  * @self: an #LrgAirFreeField
  * @sound: a sound
- * @out_delay: (out): seconds from its time until the first sample
+ * @out_delay: (out): seconds from its time until the first sample; that is
+ *   a third of a millisecond before the sound gets there, for the filters
  * @out_n_samples: (out): how many samples
  *
  * What the listener gets of one sound.

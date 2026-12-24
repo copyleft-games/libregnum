@@ -157,6 +157,31 @@ void lrg_air_sound_set_directivity (LrgAirSound  *self,
                                     const gfloat *gains);
 
 /**
+ * lrg_air_sound_set_grounded:
+ * @self: an #LrgAirSound that nobody else has yet
+ * @grounded: whether its samples have the bounce off the ground in them
+ *
+ * Says that the source lies on the ground and was measured there, as charges
+ * are: whatever carries the sound must not add the ground's mirror to it.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_sound_set_grounded (LrgAirSound *self,
+                                 gboolean     grounded);
+
+/**
+ * lrg_air_sound_get_grounded:
+ * @self: an #LrgAirSound
+ *
+ * Returns: whether its samples have the bounce off the ground in them
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_air_sound_get_grounded (LrgAirSound *self);
+
+/**
  * lrg_air_sound_get_kind:
  * @self: an #LrgAirSound
  *

@@ -344,9 +344,9 @@ gdouble lrg_blast_field_get_room_pressure (LrgBlastField *self,
  * @world: the bodies
  *
  * Pushes every dynamic body with lrg_blast_wave_get_impulse_on() of its
- * bounding box, away from where the wave came from.  The pushes are given at
- * once, as if all waves were there: right for charges within some tens of
- * metres of each other and the bodies.
+ * bounding box, away from the charge, or from the opening or corner the wave
+ * came round last.  The pushes are given at once, as if all waves were there;
+ * lrg_blast_field_advance() gives each when it arrives.
  *
  * Returns: how many bodies were pushed
  *
@@ -377,6 +377,45 @@ guint lrg_blast_field_damage (LrgBlastField       *self,
                               LrgDestructionWorld *world,
                               gdouble              energy_scale,
                               guint64              seed);
+
+/**
+ * lrg_blast_field_advance:
+ * @self: an #LrgBlastField
+ * @bodies: (nullable): the bodies to push
+ * @things: (nullable): the destructibles to damage
+ * @until: the end of the step, on the clock of the charges
+ * @energy_scale: as in lrg_blast_field_damage()
+ * @seed: as in lrg_blast_field_damage(), the same at each call
+ *
+ * Lets the waves run on: what they have reached before @until is pushed and
+ * damaged, each once for each charge.  Call it at each fixed step until it
+ * returns %FALSE.
+ *
+ * Returns: whether waves are still under way
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_blast_field_advance (LrgBlastField       *self,
+                                  LrgDynamicsWorld    *bodies,
+                                  LrgDestructionWorld *things,
+                                  gdouble              until,
+                                  gdouble              energy_scale,
+                                  guint64              seed);
+
+/**
+ * lrg_blast_field_ignore_body:
+ * @self: an #LrgBlastField
+ * @body: a body not to push, such as the shell of the charge; %G_MAXUINT for
+ *   none
+ *
+ * Leaves out one body.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_blast_field_ignore_body (LrgBlastField *self,
+                                  guint          body);
 
 /**
  * lrg_blast_field_make_sounds:

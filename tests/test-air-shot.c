@@ -332,8 +332,8 @@ static void
 test_impact_hertz (void)
 {
 	/* a steel ball on steel: t = 2.87 (m^2 / (R E*^2 v))^(1/5).  A ball of
-	 * 10 mm and 4.11 g at 0.1 m/s on a massive block: E* = 206 GPa / 1.82
-	 * gives 47 us by hand */
+	 * 10 mm and 4.11 g at 0.1 m/s on a massive block.  The formula is the one
+	 * the code has, so this checks units and exponents, no more */
 	LrgImpact blow;
 	gdouble   expected = 2.87 * pow (0.00411 * 0.00411 / (0.005 * pow (2.0e11 / 1.84, 2.0) * 0.1), 0.2);
 	gdouble   touch;
@@ -452,6 +452,53 @@ test_impact_materials (void)
 }
 
 static void
+test_impact_names (void)
+{
+	/* whole words, and materials before what is usually made of them */
+	static const struct { const gchar *name; LrgImpactMaterial material; } names[] = {
+		{ "Wood panel", LRG_IMPACT_MATERIAL_WOOD }, { "Police car", LRG_IMPACT_MATERIAL_CONCRETE },
+		{ "Office", LRG_IMPACT_MATERIAL_CONCRETE }, { "Metal door", LRG_IMPACT_MATERIAL_METAL },
+		{ "Glass door", LRG_IMPACT_MATERIAL_GLASS }, { "Door", LRG_IMPACT_MATERIAL_WOOD },
+		{ "wooden floor", LRG_IMPACT_MATERIAL_WOOD_FLOOR }, { "WoodFloor", LRG_IMPACT_MATERIAL_WOOD_FLOOR },
+		{ "BrickWall_02", LRG_IMPACT_MATERIAL_BRICK }, { "Tiles", LRG_IMPACT_MATERIAL_TILE },
+		{ "Steel plate", LRG_IMPACT_MATERIAL_METAL }, { "mineral-wool", LRG_IMPACT_MATERIAL_CARPET },
+		{ "ice", LRG_IMPACT_MATERIAL_GLASS }, { "plate-glass", LRG_IMPACT_MATERIAL_GLASS },
+		{ "Window pane", LRG_IMPACT_MATERIAL_GLASS }, { "dirt", LRG_IMPACT_MATERIAL_SOIL }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (names); i++)
+	{
+		g_test_message ("%s", names[i].name);
+		g_assert_cmpint (lrg_impact_material_from_name (names[i].name), ==, names[i].material);
+	}
+}
+
+static void
+test_impact_ends (void)
+{
+	/* panes and sheets ring for seconds: they must not be cut off */
+	static const LrgImpactMaterial sheets[] = { LRG_IMPACT_MATERIAL_GLASS, LRG_IMPACT_MATERIAL_METAL, LRG_IMPACT_MATERIAL_GYPSUM };
+	guint                          s;
+
+	for (s = 0; s < G_N_ELEMENTS (sheets); s++)
+	{
+		LrgImpact          blow;
+		guint              n;
+		g_autofree gfloat *p = NULL;
+		gdouble            before;
+		gdouble            all;
+
+		lrg_impact_init (&blow, LRG_IMPACT_BODY_BLOCK, LRG_IMPACT_MATERIAL_WOOD, sheets[s]);
+		p = lrg_impact_synthesize (&blow, &n);
+		all = peak_of (p + RATE / 50, n - RATE / 50);
+		before = peak_of (p + n - RATE / 50, RATE / 50);
+		g_test_message ("sheet %u: %.2f s, the last 20 ms %.0f dB under the ringing", s, (gdouble) n / RATE, db (all) - db (before));
+		g_assert_cmpfloat (db (all) - db (before), >, 40.0);
+	}
+}
+
+static void
 test_impact_ricochet (void)
 {
 	LrgImpact          blow;
@@ -563,6 +610,33 @@ test_blast_shape (void)
 	g_assert_true (isfinite (wave.peak) && wave.peak > 17.0e6);
 	g_assert_cmpfloat_with_epsilon (lrg_blast_get_equivalence ("c4"), 1.37, 1e-9);
 	g_assert_cmpfloat_with_epsilon (lrg_blast_get_equivalence ("custard"), 1.0, 1e-9);
+}
+
+static void
+test_blast_suction (void)
+{
+	/* Rigby et al. (2014), table 1: impulse below the air's pressure measured
+	 * on a wall 4, 6, 8 and 10 m from 0.25 kg of PE4 (0.3 kg of TNT) on the
+	 * ground, in Pa s.  Their fit to older data is 7 to 22 % above it.  In
+	 * the open it is half, as for sound. */
+	static const gdouble metres[] = { 4.0, 6.0, 8.0, 10.0 };
+	static const gdouble measured[] = { 52.8, 39.9, 31.1, 27.7 };
+	guint                i;
+
+	for (i = 0; i < G_N_ELEMENTS (metres); i++)
+	{
+		LrgBlastWave wave;
+		gdouble      sum = 0.0;
+		guint        k;
+
+		(void) lrg_blast_wave_init (&wave, 0.3, metres[i], LRG_BLAST_BURST_GROUND);
+		for (k = 0; k < 10000; k++)
+			sum -= lrg_blast_wave_get_pressure (&wave, wave.duration + (k + 0.5) * wave.negative_duration / 10000.0) *
+			       wave.negative_duration / 10000.0;
+		g_test_message ("%.0f m: %.1f Pa s below on a wall, measured %.1f", metres[i], 2.0 * sum, measured[i]);
+		g_assert_cmpfloat_with_epsilon (2.0 * sum / measured[i], 1.0, 0.25);
+		g_assert_cmpfloat (wave.negative, <, wave.peak);
+	}
 }
 
 static void
@@ -720,6 +794,148 @@ test_blast_rooms (void)
 	g_assert_cmpfloat (fabs (lrg_blast_field_get_pressure (inside, same, 5.0)), <, 1.0);
 }
 
+/* a wall across the middle of an open place, 3 m high, 30 m wide */
+static LrgAirSnapshot *
+one_wall (void)
+{
+	const gfloat              min[3] = { -16.0f, -1.0f, -16.0f };
+	const gfloat              size[3] = { 32.0f, 16.0f, 32.0f };
+	const gfloat              ground[3] = { 16.0f, 0.5f, 16.0f };
+	const gfloat              wall[3] = { 0.1f, 1.5f, 15.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.25f);
+	g_autoptr(LrgAirMaterial) hard = lrg_air_material_new_preset ("concrete");
+	guint                     material = lrg_air_grid_add_material (grid, hard);
+	gfloat                    matrix[16];
+
+	lrg_math3d_identity (matrix);
+	matrix[13] = -0.5f;
+	(void) lrg_air_grid_add_box (grid, ground, matrix, material);
+	matrix[13] = 1.5f;
+	(void) lrg_air_grid_add_box (grid, wall, matrix, material);
+	lrg_air_grid_update (grid);
+	return lrg_air_grid_ref_snapshot (grid);
+}
+
+static void
+test_blast_corner (void)
+{
+	/* over the top of a wall 3 m high, 4 m before and 5 m behind: the way is
+	 * known, and with it Kurze and Anderson's loss (Applied Acoustics 4, 1971):
+	 * 5 + 20 log (sqrt (2 pi N) / tanh (sqrt (2 pi N))) */
+	g_autoptr(LrgAirSnapshot)   place = one_wall ();
+	g_autoptr(LrgBlastField)    field = lrg_blast_field_new (place);
+	g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+	g_autoptr(LrgPhysicsShape)  box = lrg_physics_shape_new_box (0.25f, 0.25f, 0.25f);
+	const gfloat                charge[3] = { -4.0f, 1.0f, 0.0f };
+	const gfloat                behind[3] = { 5.0f, 1.0f, 0.0f };
+	const gdouble               way = 2.0 * 0.0 + sqrt (3.9 * 3.9 + 4.0) + 0.2 + sqrt (4.9 * 4.9 + 4.0);
+	g_autoptr(GPtrArray)        waves = NULL;
+	const LrgBlastWave         *wave;
+	LrgBlastWave                open;
+	gdouble                     x;
+	gdouble                     expected;
+	gfloat                      v[3];
+	guint                       id;
+
+	lrg_blast_field_add_charge (field, charge, 0.5, LRG_BLAST_BURST_GROUND, 0.0);
+	waves = lrg_blast_field_get_waves (field, behind);
+	g_assert_cmpuint (waves->len, >=, 1);
+	wave = g_ptr_array_index (waves, 0);
+	(void) lrg_blast_wave_init (&open, 0.5, way, LRG_BLAST_BURST_GROUND);
+	x = sqrt (2.0 * G_PI * 2.0 * (way - 9.0) / (343.2 * 2.0 * open.duration));
+	expected = open.peak * pow (10.0, -(5.0 + 20.0 * log10 (x / tanh (x))) / 20.0);
+	g_test_message ("over a wall: %.2f m and %.2f kPa, by hand %.2f m and %.2f kPa", wave->distance, wave->peak * 1e-3, way, expected * 1e-3);
+	g_assert_cmpfloat_with_epsilon (wave->distance, way, 0.15);
+	g_assert_cmpfloat_with_epsilon (wave->peak / expected, 1.0, 0.1);
+
+	/* it comes from the top of the wall and pushes down */
+	g_assert_true (lrg_dynamics_world_add_body (world, box, LRG_DYNAMICS_BODY_DYNAMIC, 20.0f, behind, NULL, &id, NULL));
+	g_assert_cmpuint (lrg_blast_field_push_bodies (field, world), ==, 1);
+	g_assert_true (lrg_dynamics_world_get_linear_velocity (world, id, v, NULL));
+	g_assert_cmpfloat (v[0], >, 0.0f);
+	g_assert_cmpfloat_with_epsilon (v[1] / v[0], -2.0 / 4.9, 0.15);
+
+	/* a crate that is part of the grid itself is pushed all the same */
+	{
+		const gfloat              min[3] = { -8.0f, -1.0f, -8.0f };
+		const gfloat              size[3] = { 16.0f, 8.0f, 16.0f };
+		const gfloat              half[3] = { 0.25f, 0.25f, 0.25f };
+		const gfloat              at[3] = { 3.0f, 0.5f, 0.0f };
+		const gfloat              here[3] = { 0.0f, 0.5f, 0.0f };
+		g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.25f);
+		g_autoptr(LrgAirSnapshot) snapshot = NULL;
+		g_autoptr(LrgAirMaterial) wood = lrg_air_material_new_preset ("wood");
+		g_autoptr(LrgBlastField)  drawn = NULL;
+		g_autoptr(LrgDynamicsWorld) other = lrg_dynamics_world_new ();
+		gfloat                    matrix[16];
+
+		lrg_math3d_identity (matrix);
+		matrix[12] = at[0];
+		matrix[13] = at[1];
+		(void) lrg_air_grid_add_box (grid, half, matrix, lrg_air_grid_add_material (grid, wood));
+		lrg_air_grid_update (grid);
+		snapshot = lrg_air_grid_ref_snapshot (grid);
+		drawn = lrg_blast_field_new (snapshot);
+		lrg_blast_field_add_charge (drawn, here, 0.5, LRG_BLAST_BURST_GROUND, 0.0);
+		g_assert_true (lrg_dynamics_world_add_body (other, box, LRG_DYNAMICS_BODY_DYNAMIC, 20.0f, at, NULL, &id, NULL));
+		g_assert_cmpuint (lrg_blast_field_push_bodies (drawn, other), ==, 1);
+	}
+}
+
+static void
+test_blast_advances (void)
+{
+	/* the wave gets to 5 m, 20 m and 60 m when the data say, and pushes once */
+	g_autoptr(LrgBlastField)    field = lrg_blast_field_new (NULL);
+	g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+	g_autoptr(LrgPhysicsShape)  box = lrg_physics_shape_new_box (0.25f, 0.25f, 0.25f);
+	const gfloat                charge[3] = { 0.0f, 0.25f, 0.0f };
+	static const gdouble        metres[] = { 5.0, 20.0, 60.0 };
+	guint                       id[4];
+	gdouble                     when[3] = { 0.0, 0.0, 0.0 };
+	gdouble                     speed[3] = { 0.0, 0.0, 0.0 };
+	guint                       step;
+	guint                       i;
+
+	for (i = 0; i < 4; i++)
+	{
+		gfloat at[3] = { i < 3 ? (gfloat) metres[i] + 0.25f : 1.0f, 0.25f, 0.0f };
+
+		g_assert_true (lrg_dynamics_world_add_body (world, box, LRG_DYNAMICS_BODY_DYNAMIC, 1.0f, at, NULL, &id[i], NULL));
+	}
+	lrg_blast_field_ignore_body (field, id[3]);
+	lrg_blast_field_add_charge (field, charge, 1.0, LRG_BLAST_BURST_GROUND, 0.1);
+	for (step = 1; lrg_blast_field_advance (field, world, NULL, step * 0.001, 1.0, 1) && step < 5000; step++)
+		for (i = 0; i < 3; i++)
+		{
+			gfloat v[3];
+
+			g_assert_true (lrg_dynamics_world_get_linear_velocity (world, id[i], v, NULL));
+			if (when[i] == 0.0 && v[0] != 0.0f)
+			{
+				when[i] = step * 0.001;
+				speed[i] = v[0];
+			}
+			if (when[i] > 0.0)
+				g_assert_cmpfloat (v[0], ==, speed[i]);
+		}
+	g_assert_cmpuint (step, <, 4000);
+	for (i = 0; i < 3; i++)
+	{
+		LrgBlastWave wave;
+
+		(void) lrg_blast_wave_init (&wave, 1.0, metres[i] - 0.05, LRG_BLAST_BURST_GROUND);
+		g_test_message ("%.0f m: pushed after %.0f ms, the wave is there after %.1f", metres[i], (when[i] - 0.1) * 1e3, wave.arrival * 1e3);
+		g_assert_cmpfloat_with_epsilon (when[i], 0.1 + wave.arrival, 0.0011);
+	}
+	{
+		gfloat v[3];
+
+		g_assert_true (lrg_dynamics_world_get_linear_velocity (world, id[3], v, NULL));
+		g_assert_cmpfloat (v[0], ==, 0.0f);
+	}
+}
+
 static void
 test_blast_several (void)
 {
@@ -771,7 +987,8 @@ test_blast_bodies (void)
 	g_assert_cmpuint (lrg_blast_field_push_bodies (field, world), ==, 2);
 	g_assert_true (lrg_dynamics_world_get_linear_velocity (world, a, v, NULL));
 	g_assert_true (lrg_dynamics_world_get_linear_velocity (world, b, u, NULL));
-	(void) lrg_blast_wave_init (&wave, 1.0, 3.0, LRG_BLAST_BURST_GROUND);
+	/* its near side is 2.75 m away */
+	(void) lrg_blast_wave_init (&wave, 1.0, 2.75, LRG_BLAST_BURST_GROUND);
 	expected = lrg_blast_wave_get_impulse_on (&wave, 0.5, 0.5, 0.5, FALSE) / 20.0;
 	g_test_message ("1 kg at 3 m throws a 20 kg box at %.2f m/s", v[0]);
 	g_assert_cmpfloat_with_epsilon (v[0], expected, 0.05 * expected);
@@ -811,13 +1028,261 @@ test_field_decay (void)
 
 			lrg_air_free_field_set_listener (field, ear);
 			p = lrg_air_free_field_receive (field, sound, &delay, &n);
-			g_assert_cmpfloat_with_epsilon (delay, ear[0] / 343.2, 1e-6);
+			g_assert_cmpfloat_with_epsilon (delay, ear[0] / 343.2 - 16.0 / RATE, 1e-6);
 			got[k] = db (at_frequency (p, n, iso[i].hz));
 		}
 		g_test_message ("%.0f Hz: air takes %.2f dB in 199 m, ISO 9613-1 %.2f", iso[i].hz, got[0] - got[1] - 20.0 * log10 (200.0),
 		                iso[i].loss * 0.199);
 		g_assert_cmpfloat_with_epsilon (got[0] - got[1] - 20.0 * log10 (200.0), iso[i].loss * 0.199, 0.05 * iso[i].loss * 0.199 + 0.05);
 	}
+}
+
+static void
+test_field_between_samples (void)
+{
+	/* A distance that is no whole number of samples must cost no high notes,
+	 * and get there at the right moment. */
+	g_autoptr(LrgAirFreeField) field = lrg_air_free_field_new ();
+	const gfloat               here[3] = { 0.0f, 0.0f, 0.0f };
+	const gdouble              hz = 15000.0;
+	gfloat                     tone[2400];
+	gdouble                    least = 1e9;
+	gdouble                    most = 0.0;
+	guint                      i;
+
+	for (i = 0; i < G_N_ELEMENTS (tone); i++)
+		tone[i] = (gfloat) (sin (2.0 * G_PI * hz * i / RATE) * pow (sin (G_PI * i / 2400.0), 2.0));
+	for (i = 0; i < 16; i++)
+	{
+		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, tone, G_N_ELEMENTS (tone), here, 0.0);
+		gfloat                 ear[3] = { 1.0f + 0.0011f * i, 0.0f, 0.0f };
+		g_autofree gfloat     *p = NULL;
+		gdouble                delay;
+		gdouble                level;
+		gdouble                early = 0.0;
+		gdouble                sum = 0.0;
+		guint                  n;
+		guint                  k;
+
+		lrg_air_free_field_set_listener (field, ear);
+		p = lrg_air_free_field_receive (field, sound, &delay, &n);
+		level = at_frequency (p, n, hz) * ear[0];
+		least = MIN (least, level);
+		most = MAX (most, level);
+		/* the middle of its energy is that of the tone, 25 ms in */
+		for (k = 0; k < n; k++)
+		{
+			early += (gdouble) p[k] * p[k] * k;
+			sum += (gdouble) p[k] * p[k];
+		}
+		/* to half a sample: the filter of the air itself has a delay */
+		g_assert_cmpfloat_with_epsilon (delay + early / sum / RATE, ear[0] / 343.2 + 0.025, 0.5 / RATE);
+	}
+	g_test_message ("15 kHz over sixteen parts of a sample: %.2f dB apart", 20.0 * log10 (most / least));
+	g_assert_cmpfloat (20.0 * log10 (most / least), <, 0.1);
+}
+
+static void
+test_field_ground (void)
+{
+	/* the data of a charge on the ground have the ground in them: 20 m from
+	 * 150 g it is Swisdak's peak, not twice that */
+	g_autoptr(LrgBlastField)   blast = lrg_blast_field_new (NULL);
+	g_autoptr(LrgAirFreeField) field = lrg_air_free_field_new ();
+	g_autoptr(LrgAirMaterial)  hard = lrg_air_material_new_preset ("concrete");
+	const gfloat               at[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               ear[3] = { 20.0f, 0.0f, 0.0f };
+	g_autoptr(GPtrArray)       sounds = NULL;
+	g_autofree gfloat         *p = NULL;
+	LrgBlastWave               wave;
+	gdouble                    delay;
+	guint                      n;
+
+	lrg_air_free_field_set_ground (field, 0.0f, hard);
+	lrg_air_free_field_set_listener (field, ear);
+	lrg_blast_field_add_charge (blast, at, 0.15, LRG_BLAST_BURST_GROUND, 0.0);
+	sounds = lrg_blast_field_make_sounds (blast, ear);
+	g_assert_true (lrg_air_sound_get_grounded (g_ptr_array_index (sounds, 0)));
+	p = lrg_air_free_field_receive (field, g_ptr_array_index (sounds, 0), &delay, &n);
+	(void) lrg_blast_wave_init (&wave, 0.15, 20.0, LRG_BLAST_BURST_GROUND);
+	g_test_message ("150 g on the ground, 20 m: %.1f dB, data %.1f dB", db (peak_of (p, n)), db (wave.peak));
+	g_assert_cmpfloat_with_epsilon (db (peak_of (p, n)), db (wave.peak), 1.0);
+}
+
+static void
+test_field_rates (void)
+{
+	/* a device with another rate: the same note, as loud, at the same time */
+	static const guint rates[] = { 22050, 44100, 48000, 96000 };
+	const gfloat       here[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat       ear[3] = { 3.432f, 0.0f, 0.0f };
+	gfloat             tone[4800];
+	guint              i;
+	guint              r;
+
+	for (i = 0; i < G_N_ELEMENTS (tone); i++)
+		tone[i] = (gfloat) sin (2.0 * G_PI * 2000.0 * i / RATE);
+	for (r = 0; r < G_N_ELEMENTS (rates); r++)
+	{
+		g_autoptr(LrgAirFreeField) field = lrg_air_free_field_new ();
+		g_autoptr(LrgAirSound)     sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, tone, G_N_ELEMENTS (tone), here, 0.05);
+		const guint                n = rates[r] / 5;
+		g_autofree gfloat         *p = g_new0 (gfloat, n);
+		gdouble                    re = 0.0;
+		gdouble                    im = 0.0;
+		guint                      begin;
+
+		lrg_air_free_field_set_listener (field, ear);
+		g_assert_true (lrg_air_free_field_play (field, sound));
+		for (i = 0; i < n; i += 100)
+			lrg_audio_effect_process (LRG_AUDIO_EFFECT (field), p + i, MIN (100, n - i), 1, rates[r]);
+		for (begin = 0; begin < n && fabsf (p[begin]) < 0.1f; begin++)
+			;
+		for (i = 0; i < n; i++)
+		{
+			re += p[i] * cos (2.0 * G_PI * 2000.0 * i / rates[r]);
+			im += p[i] * sin (2.0 * G_PI * 2000.0 * i / rates[r]);
+		}
+		g_test_message ("%u Hz: begins at %.2f ms, amplitude %.4f", rates[r], begin * 1e3 / rates[r], 2.0 * hypot (re, im) / (0.1 * rates[r]));
+		g_assert_cmpfloat_with_epsilon ((gdouble) begin / rates[r], 0.06, 0.0002);
+		g_assert_cmpfloat_with_epsilon (2.0 * hypot (re, im) / (0.1 * rates[r]) * 3.432, 1.0, 0.03);
+		g_assert_cmpfloat_with_epsilon (lrg_air_free_field_get_time (field), 0.2, 0.001);
+	}
+}
+
+static void
+test_field_follows (void)
+{
+	/* the device has run for 3 s when the level begins, and later the level
+	 * stands still for one: a sound from 34.32 m comes 0.1 s after it was
+	 * made, and 30 ms for safety, each time */
+	g_autoptr(LrgAirFreeField) field = lrg_air_free_field_new ();
+	const gfloat               here[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               ear[3] = { 34.32f, 0.0f, 0.0f };
+	const gfloat               click[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+	g_autofree gfloat         *p = g_new0 (gfloat, 6 * RATE);
+	guint                      frame;
+	gdouble                    level = 0.0;
+	guint                      heard = 0;
+	guint                      i;
+
+	lrg_air_free_field_set_listener (field, ear);
+	for (frame = 0; frame < 360; frame++)
+	{
+		gboolean stands = frame >= 240 && frame < 300;
+
+		if (frame >= 180 && !stands)
+		{
+			lrg_air_free_field_follow (field, level);
+			if (frame == 200 || frame == 310)
+			{
+				g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, click, 4, here, level);
+
+				g_assert_true (lrg_air_free_field_play (field, sound));
+			}
+			level += 1.0 / 60.0;
+		}
+		lrg_audio_effect_process (LRG_AUDIO_EFFECT (field), p + frame * RATE / 60, RATE / 60, 1, RATE);
+	}
+	for (i = 0; i < 6 * RATE; i++)
+	{
+		if (fabsf (p[i]) < 0.006f)
+			continue;
+		g_test_message ("heard at %.4f s", (gdouble) i / RATE);
+		g_assert_cmpfloat_with_epsilon ((gdouble) i / RATE, (heard == 0 ? 200.0 : 310.0) / 60.0 + 0.13, 0.002);
+		heard++;
+		i += RATE / 10;
+	}
+	g_assert_cmpuint (heard, ==, 2);
+}
+
+typedef struct
+{
+	LrgAirFreeField *field;
+	gint             stop;
+	gdouble          sum;
+	gboolean         finite;
+} Device;
+
+static gpointer
+device_thread (gpointer data)
+{
+	Device *device = data;
+	gfloat  p[256];
+	guint   i;
+
+	do
+	{
+		memset (p, 0, sizeof p);
+		lrg_audio_effect_process (LRG_AUDIO_EFFECT (device->field), p, G_N_ELEMENTS (p), 1, RATE);
+		for (i = 0; i < G_N_ELEMENTS (p); i++)
+		{
+			device->finite &= isfinite (p[i]);
+			device->sum += p[i];
+		}
+		g_thread_yield ();
+	}
+	while (!g_atomic_int_get (&device->stop));
+	/* what is still to come */
+	for (i = 0; i < RATE / 256; i++)
+	{
+		guint k;
+
+		memset (p, 0, sizeof p);
+		lrg_audio_effect_process (LRG_AUDIO_EFFECT (device->field), p, G_N_ELEMENTS (p), 1, RATE);
+		for (k = 0; k < G_N_ELEMENTS (p); k++)
+			device->sum += p[k];
+	}
+	return NULL;
+}
+
+static void
+test_field_threads (void)
+{
+	/* one thread plays, another processes: every sound is heard once */
+	g_autoptr(LrgAirFreeField) field = lrg_air_free_field_new ();
+	const gfloat               here[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               ear[3] = { 2.0f, 0.0f, 0.0f };
+	gfloat                     bump[64];
+	Device                     device = { NULL, 0, 0.0, TRUE };
+	GThread                   *thread;
+	guint                      played = 0;
+	guint                      refused = 0;
+	gdouble                    one = 0.0;
+	guint                      i;
+
+	for (i = 0; i < G_N_ELEMENTS (bump); i++)
+		bump[i] = (gfloat) pow (sin (G_PI * (i + 0.5) / G_N_ELEMENTS (bump)), 2.0);
+	lrg_air_free_field_set_listener (field, ear);
+	{
+		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, bump, G_N_ELEMENTS (bump), here, 0.0);
+		gdouble                delay;
+		guint                  n;
+		g_autofree gfloat     *p = lrg_air_free_field_receive (field, sound, &delay, &n);
+
+		for (i = 0; i < n; i++)
+			one += p[i];
+	}
+	device.field = field;
+	thread = g_thread_new ("device", device_thread, &device);
+	for (i = 0; i < 3000; i++)
+	{
+		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, bump, G_N_ELEMENTS (bump), here,
+		                                                  lrg_air_free_field_get_time (field) + 0.0003 * (i % 40));
+
+		if (lrg_air_free_field_play (field, sound))
+			played++;
+		else
+		{
+			refused++;
+			g_usleep (200);
+		}
+	}
+	g_atomic_int_set (&device.stop, 1);
+	g_thread_join (thread);
+	g_test_message ("%u played, %u refused, %.2f heard", played, refused, device.sum / one);
+	g_assert_true (device.finite);
+	g_assert_cmpfloat_with_epsilon (device.sum / one, played, 0.01 * played);
 }
 
 static void
@@ -1011,6 +1476,53 @@ test_microphone_recovers (void)
 	g_assert_cmpfloat (floor_level, >, 15.0);
 }
 
+/* IEC 61672-1, the A curve, as a gain */
+static gdouble
+a_weight (gdouble f)
+{
+	gdouble q = f * f;
+
+	return 1.2589 * 12194.0 * 12194.0 * q * q /
+	       ((q + 20.6 * 20.6) * sqrt ((q + 107.7 * 107.7) * (q + 737.9 * 737.9)) * (q + 12194.0 * 12194.0));
+}
+
+static void
+test_microphone_noise (void)
+{
+	/* "noise" is in dB(A), whatever the rate of the samples */
+	static const guint rates[] = { 44100, 48000, 96000 };
+	guint              r;
+
+	for (r = 0; r < G_N_ELEMENTS (rates); r++)
+	{
+		g_autoptr(LrgAirMicrophone) mic = lrg_air_microphone_new (LRG_AIR_MICROPHONE_MEASURING);
+		const guint                 n = 24000;
+		const gdouble               wide = 50.0;
+		g_autofree gfloat          *p = g_new0 (gfloat, n);
+		gdouble                     sum = 0.0;
+		gdouble                     f;
+
+		lrg_audio_effect_process (LRG_AUDIO_EFFECT (mic), p, n, 1, rates[r]);
+		/* 400 lines of the spectrum stand for those around them */
+		for (f = 0.5 * wide; f < 20000.0; f += wide)
+		{
+			gdouble re = 0.0;
+			gdouble im = 0.0;
+			gdouble turn = 2.0 * G_PI * f / rates[r];
+			guint   i;
+
+			for (i = 0; i < n; i++)
+			{
+				re += p[i] * cos (turn * i);
+				im += p[i] * sin (turn * i);
+			}
+			sum += 2.0 * (re * re + im * im) / ((gdouble) n * rates[r]) * pow (a_weight (f), 2.0) * wide;
+		}
+		g_test_message ("%u Hz: %.1f dB(A)", rates[r], db (sqrt (sum) * lrg_air_microphone_get_full_scale (mic)));
+		g_assert_cmpfloat_with_epsilon (db (sqrt (sum) * lrg_air_microphone_get_full_scale (mic)), 40.0, 1.0);
+	}
+}
+
 static void
 test_microphone_wind (void)
 {
@@ -1029,7 +1541,7 @@ test_microphone_wind (void)
 		level[i] = db (loudest (p + RATE, 7 * RATE, 6000.0) * lrg_air_microphone_get_full_scale (mic));
 	}
 	g_test_message ("bare microphone: %.0f dB still, %.0f dB at 5 m/s, %.0f dB at 10 m/s", level[0], level[1], level[2]);
-	g_assert_cmpfloat_with_epsilon (level[0], 40.0, 2.0);
+	g_assert_cmpfloat (level[0], <, level[1] - 20.0);
 	g_assert_cmpfloat (level[2] - level[1], >, 9.0);
 	g_assert_cmpfloat (level[2] - level[1], <, 16.0);
 }
@@ -1169,6 +1681,9 @@ test_values (void)
 	guint                       i;
 
 	g_assert_false (lrg_air_sound_get_direction (sound, p));
+	g_assert_false (lrg_air_sound_get_grounded (sound));
+	lrg_air_sound_set_grounded (sound, TRUE);
+	g_assert_true (lrg_air_sound_get_grounded (sound));
 	g_assert_cmpfloat (lrg_air_sound_get_gain (sound, 2.0f, 3), ==, 1.0f);
 	for (i = 0; i < G_N_ELEMENTS (gains); i++)
 		gains[i] = 1.0f - (gfloat) (i / LRG_AIR_N_BANDS) / 12.0f;
@@ -1222,18 +1737,29 @@ main (int    argc,
 	g_test_add_func ("/air/impact/hertz", test_impact_hertz);
 	g_test_add_func ("/air/impact/casings", test_impact_casings);
 	g_test_add_func ("/air/impact/materials", test_impact_materials);
+	g_test_add_func ("/air/impact/names", test_impact_names);
+	g_test_add_func ("/air/impact/ends", test_impact_ends);
 	g_test_add_func ("/air/impact/ricochet", test_impact_ricochet);
 	g_test_add_func ("/air/blast/table", test_blast_table);
 	g_test_add_func ("/air/blast/shape", test_blast_shape);
+	g_test_add_func ("/air/blast/suction", test_blast_suction);
 	g_test_add_func ("/air/blast/push", test_blast_push);
 	g_test_add_func ("/air/blast/windows", test_blast_windows);
 	g_test_add_func ("/air/blast/rooms", test_blast_rooms);
+	g_test_add_func ("/air/blast/corner", test_blast_corner);
+	g_test_add_func ("/air/blast/advances", test_blast_advances);
 	g_test_add_func ("/air/blast/several", test_blast_several);
 	g_test_add_func ("/air/blast/bodies", test_blast_bodies);
 	g_test_add_func ("/air/field/decay", test_field_decay);
+	g_test_add_func ("/air/field/between-samples", test_field_between_samples);
+	g_test_add_func ("/air/field/ground", test_field_ground);
+	g_test_add_func ("/air/field/rates", test_field_rates);
+	g_test_add_func ("/air/field/follows", test_field_follows);
+	g_test_add_func ("/air/field/threads", test_field_threads);
 	g_test_add_func ("/air/field/blocks", test_field_blocks);
 	g_test_add_func ("/air/microphone/measuring", test_microphone_measuring);
 	g_test_add_func ("/air/microphone/overload", test_microphone_overload);
+	g_test_add_func ("/air/microphone/noise", test_microphone_noise);
 	g_test_add_func ("/air/microphone/distance", test_microphone_distance);
 	g_test_add_func ("/air/microphone/recovers", test_microphone_recovers);
 	g_test_add_func ("/air/microphone/wind", test_microphone_wind);

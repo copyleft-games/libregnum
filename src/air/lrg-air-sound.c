@@ -21,6 +21,7 @@ struct _LrgAirSound
 	gfloat           position[3];
 	gfloat           direction[3];
 	gboolean         directional;
+	gboolean         grounded;
 	gdouble          time;
 	gfloat           gains[LRG_AIR_SOUND_ANGLES][LRG_AIR_N_BANDS];
 };
@@ -108,6 +109,21 @@ lrg_air_sound_set_directivity (LrgAirSound  *self,
 		self->direction[i] = direction[i] / length;
 	memcpy (self->gains, gains, sizeof self->gains);
 	self->directional = TRUE;
+}
+
+void
+lrg_air_sound_set_grounded (LrgAirSound *self,
+                            gboolean     grounded)
+{
+	g_return_if_fail (self != NULL);
+	self->grounded = grounded;
+}
+
+gboolean
+lrg_air_sound_get_grounded (LrgAirSound *self)
+{
+	g_return_val_if_fail (self != NULL, FALSE);
+	return self->grounded;
 }
 
 LrgAirSoundKind

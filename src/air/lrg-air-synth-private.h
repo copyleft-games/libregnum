@@ -92,17 +92,44 @@ lrg_synth_decimate (const gdouble *fine,
 	}
 }
 
-/* In-place FFT of 2^@log2n points; the inverse is not divided by n. */
+#define LRG_SYNTH_FFT_LOG2 (12)      /* the longest */
+
+/* cos and sin of 2 pi k / 4096 for half a turn */
+static inline const gdouble *
+lrg_synth_turns (void)
+{
+	static gdouble turns[1 << LRG_SYNTH_FFT_LOG2];
+	static gsize   made = 0;
+
+	if (g_once_init_enter (&made))
+	{
+		guint k;
+
+		for (k = 0; k < G_N_ELEMENTS (turns) / 2; k++)
+		{
+			gdouble a = 2.0 * G_PI * k / G_N_ELEMENTS (turns);
+
+			turns[2 * k] = cos (a);
+			turns[2 * k + 1] = sin (a);
+		}
+		g_once_init_leave (&made, 1);
+	}
+	return turns;
+}
+
+/* In-place FFT of 2^@log2n points, 4096 at most; the inverse is not divided
+ * by n. */
 static inline void
 lrg_synth_fft (gdouble  *re,
                gdouble  *im,
                guint     log2n,
                gboolean  inverse)
 {
-	guint n = 1u << log2n;
-	guint i;
-	guint j = 0;
-	guint len;
+	const gdouble *turns = lrg_synth_turns ();
+	guint          n = 1u << log2n;
+	guint          i;
+	guint          j = 0;
+	guint          len;
 
 	for (i = 1; i < n; i++)
 	{
@@ -119,26 +146,23 @@ lrg_synth_fft (gdouble  *re,
 	}
 	for (len = 2; len <= n; len <<= 1)
 	{
-		gdouble a = (inverse ? 2.0 : -2.0) * G_PI / len;
-		guint   half = len / 2;
-		guint   k;
+		guint half = len / 2;
+		guint apart = (1u << LRG_SYNTH_FFT_LOG2) / len;
+		guint k;
 
-		for (k = 0; k < half; k++)
-		{
-			gdouble wr = cos (a * k);
-			gdouble wi = sin (a * k);
-
-			for (i = k; i < n; i += len)
+		for (i = 0; i < n; i += len)
+			for (k = 0; k < half; k++)
 			{
-				gdouble xr = re[i + half] * wr - im[i + half] * wi;
-				gdouble xi = re[i + half] * wi + im[i + half] * wr;
+				gdouble wr = turns[2 * k * apart];
+				gdouble wi = inverse ? turns[2 * k * apart + 1] : -turns[2 * k * apart + 1];
+				gdouble xr = re[i + k + half] * wr - im[i + k + half] * wi;
+				gdouble xi = re[i + k + half] * wi + im[i + k + half] * wr;
 
-				re[i + half] = re[i] - xr;
-				im[i + half] = im[i] - xi;
-				re[i] += xr;
-				im[i] += xi;
+				re[i + k + half] = re[i + k] - xr;
+				im[i + k + half] = im[i + k] - xi;
+				re[i + k] += xr;
+				im[i + k] += xi;
 			}
-		}
 	}
 }
 
@@ -146,9 +170,12 @@ lrg_synth_fft (gdouble  *re,
 #define LRG_SYNTH_FIR      (1 << LRG_SYNTH_FIR_LOG2)
 
 /* The causal filter of least delay with the gains @mag at the frequencies
- * k * rate / LRG_SYNTH_FIR, k = 0 .. LRG_SYNTH_FIR / 2 (by the cepstrum). */
+ * k * rate / LRG_SYNTH_FIR, k = 0 .. LRG_SYNTH_FIR / 2 (by the cepstrum),
+ * then later by @late samples, which need not be whole.  Above 21 kHz it goes
+ * down to nothing, so that a part of a sample costs no high notes. */
 static inline void
 lrg_synth_minimum_phase (const gdouble *mag,
+                         gdouble        late,
                          gdouble       *out)
 {
 	const guint n = LRG_SYNTH_FIR;
@@ -174,10 +201,12 @@ lrg_synth_minimum_phase (const gdouble *mag,
 	lrg_synth_fft (re, im, LRG_SYNTH_FIR_LOG2, FALSE);
 	for (i = 0; i < n; i++)
 	{
-		gdouble m = exp (re[i]);
+		gdouble f = (gdouble) MIN (i, n - i) / n * LRG_SYNTH_RATE;
+		gdouble m = exp (re[i]) * (f <= 21000.0 ? 1.0 : 0.5 + 0.5 * cos (G_PI * (f - 21000.0) / (0.5 * LRG_SYNTH_RATE - 21000.0)));
+		gdouble turn = im[i] - 2.0 * G_PI * late * (i <= n / 2 ? (gdouble) i : (gdouble) i - n) / n;
 
-		re[i] = m * cos (im[i]);
-		im[i] = m * sin (im[i]);
+		re[i] = m * cos (turn);
+		im[i] = m * sin (turn);
 	}
 	lrg_synth_fft (re, im, LRG_SYNTH_FIR_LOG2, TRUE);
 	for (i = 0; i < n; i++)

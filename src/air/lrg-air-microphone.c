@@ -301,7 +301,9 @@ lrg_air_microphone_process (LrgAudioEffect *effect,
 	const gboolean    ear = self->kind == LRG_AIR_MICROPHONE_EAR;
 	const gdouble     end = end_of (&n);
 	const gdouble     full = full_scale_of (&n);
-	const gdouble     noise = pascal (n.noise) * sqrt (3.0);        /* even noise of that effective value */
+	/* even noise with that level behind an A filter, which lets as much
+	 * white noise through as a band of 12.9 kHz */
+	const gdouble     noise = pascal (n.noise) * sqrt (3.0 * 0.5 * sample_rate / 12900.0);
 	const guint       ahead = MIN ((guint) (n.look_ahead * 1e-3 * sample_rate), DELAY_FRAMES - 1);
 	const gdouble     down = GAIN_RANGE / MAX (n.attack * 1e-3 * sample_rate, 1.0) * CONTROL;
 	const gdouble     up = GAIN_RANGE / MAX (n.release * 1e-3 * sample_rate, 1.0) * CONTROL;
@@ -325,7 +327,7 @@ lrg_air_microphone_process (LrgAudioEffect *effect,
 		gdouble  outside = 0.0;
 
 		if (n.wind > 0.0f)
-			self->gust += (lrg_dsp_rng_noise (&self->rng) * 30.0 - self->gust) * (2.0 / sample_rate);
+			self->gust += (lrg_dsp_rng_noise (&self->rng) * 30.0 * sqrt (sample_rate / 48000.0) - self->gust) * (2.0 / sample_rate);
 		for (c = 0; c < channels; c++)
 		{
 			gdouble x = isfinite (frame[c]) ? frame[c] : 0.0;
