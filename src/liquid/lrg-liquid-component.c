@@ -1191,6 +1191,10 @@ lrg_liquid_component_dispose (GObject *object)
 static void
 lrg_liquid_component_finalize (GObject *object)
 {
+	guint k;
+
+	for (k = 0; k < LRG_LIQUID_FLOW_MAX_MATTERS; k++)
+		g_free (LRG_LIQUID_COMPONENT (object)->names[k]);
 	g_free (LRG_LIQUID_COMPONENT (object)->liquid);
 	g_free (LRG_LIQUID_COMPONENT (object)->saved);
 	g_free (LRG_LIQUID_COMPONENT (object)->save_id);

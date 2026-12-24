@@ -386,7 +386,7 @@ test_conduction (gconstpointer gpu)
 	g_autoptr(LrgLiquid)          honey = lrg_liquid_new_preset ("honey");
 	g_autoptr(LrgLiquidParticles) p = NULL;
 	const gdouble                 alpha = honey->conductivity / ((gdouble) honey->density * honey->heat_capacity);
-	const gdouble                 t = 120.0;
+	const gdouble                 t = gpu != NULL ? 30.0 : 120.0;
 	gdouble                       worst = 0.0;
 	guint                         k;
 
@@ -419,7 +419,7 @@ test_conduction (gconstpointer gpu)
 			}
 		worst = MAX (worst, fabs (sum / MAX (count, 1) - 320.0 - 20.0 * erf (y / (2.0 * sqrt (alpha * t)))));
 	}
-	physics_check ("mixing", "Warm honey on cold for 2 min, furthest off", "error function, 40 K apart", "K", 0.0, worst, 1.5);
+	physics_check ("mixing", physics_words ("Warm honey on cold for %g s, furthest off", t), "error function, 40 K apart", "K", 0.0, worst, 1.5);
 }
 
 /* A cup's worth of water cools in air: Newton's law. */

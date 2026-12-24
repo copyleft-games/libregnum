@@ -146,10 +146,10 @@ All of it is saved with the level, and falls that become particles have it with 
 | Check | Against | Processor | Card |
 |-------+---------+-----------+------|
 | Water and oil, petrol and mercury, shaken into each other: still mixed after 3 to 5 s | nothing | 0.2, 0.03 % | 0.3, 0.1 % |
-| Water and something 2 % lighter, after 12 s | nothing | 0.8 % | 0.7 % |
+| Water and something 2 % lighter, after 12 s | nothing | 0.8 % | 1.3 % |
 | Drop of petrol of 12 mm rises in water, ten cells across | Clift, Grace and Weber 1978: 0.150 m/s | | 0.148 |
 | A tenth of oil in drops of 3 mm creams | Richardson and Zaki: 5.1 cm/s | 4.1 | 4.1 |
-| Warm honey on cold for two minutes, 40 K apart | error function | 0.13 K off | 0.1 |
+| Warm honey on cold for two minutes, on the card half of one, 40 K apart | error function | 0.13 K off | 0.1 |
 | Water in air for a minute | Newton's law: 335.1 K | 335.6 | 335.6 |
 | Chocolate gives up what it takes to set | 290 K | 290.0 | 290.0 |
 | Silt of 60 µm, way of its middle in 8 s | Ferguson and Church: 19.9 mm | 18.7 | 18.7 |

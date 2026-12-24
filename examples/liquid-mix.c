@@ -597,7 +597,7 @@ trace (Stage *stage)
 	g_autoptr(GrlImage)      image = NULL;
 
 	lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (tracer), 960, 540);
-	g_object_set (lrg_path_tracer_get_settings (tracer), "samples", 128, NULL);
+	g_object_set (lrg_path_tracer_get_settings (tracer), "samples", 96, NULL);
 	lrg_path_tracer_set_base_dir (tracer, dir);
 	/* the level's liquids come with it */
 	lrg_path_tracer_add_world (tracer, stage->world);

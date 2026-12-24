@@ -130,11 +130,11 @@ test_books (void)
 static void
 test_fay (void)
 {
-	g_autoptr(LrgAirGrid)    grid = new_grid (64.0f, 4.0f, 64.0f, 0.5f, LRG_AIR_SIDE_Y_MAX);
+	g_autoptr(LrgAirGrid)    grid = new_grid (32.0f, 4.0f, 32.0f, 0.5f, LRG_AIR_SIDE_Y_MAX);
 	g_autoptr(LrgLiquid)     water = lrg_liquid_new_preset (NULL);
 	g_autoptr(LrgLiquid)     oil = lrg_liquid_new_preset ("oil");
 	g_autoptr(LrgLiquidFlow) flow = new_flow (NULL, grid);
-	const gfloat             middle[3] = { 32.0f, 1.0f, 32.0f };
+	const gfloat             middle[3] = { 16.0f, 1.0f, 16.0f };
 	const gdouble            volume = 0.1;
 	const gdouble            delta = 1.0 - oil->density / water->density;
 	const gdouble            nu = water->viscosity / water->density;
@@ -142,7 +142,7 @@ test_fay (void)
 	gdouble                  t = 0.0;
 	guint                    i;
 
-	lrg_liquid_flow_fill (flow, middle, 1.0f);
+	lrg_liquid_flow_fill (flow, middle, 0.5f);
 	g_assert_cmpfloat (lrg_liquid_flow_add_film (flow, water, middle, 1.0f, 0.1), ==, 0.0);
 	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_add_film (flow, oil, middle, 1.0f, volume), volume, 1e-12);
 	for (i = 0; i < G_N_ELEMENTS (times); i++)
@@ -156,15 +156,15 @@ test_fay (void)
 
 		run (flow, times[i] - t, 0.1);
 		t = times[i];
-		for (z = 0; z < 128; z++)
-			for (x = 0; x < 128; x++)
+		for (z = 0; z < 64; z++)
+			for (x = 0; x < 64; x++)
 			{
-				const gfloat  p[3] = { 0.5f * (gfloat) x + 0.25f, 0.5f, 0.5f * (gfloat) z + 0.25f };
+				const gfloat  p[3] = { 0.5f * (gfloat) x + 0.25f, 0.25f, 0.5f * (gfloat) z + 0.25f };
 				LrgLiquidLoad load;
 
 				g_assert_true (lrg_liquid_flow_get_load (flow, p, &load));
 				sum += load.film;
-				r2 += load.film * ((p[0] - 32.0) * (p[0] - 32.0) + (p[2] - 32.0) * (p[2] - 32.0));
+				r2 += load.film * ((p[0] - 16.0) * (p[0] - 16.0) + (p[2] - 16.0) * (p[2] - 16.0));
 			}
 		/* of the profile (1 - r2 / R2)^(1/2) the mean of r2 is 2/5 R2 */
 		r = sqrt (2.5 * r2 / sum);

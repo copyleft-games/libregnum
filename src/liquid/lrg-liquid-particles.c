@@ -4391,7 +4391,7 @@ create_mesh (LrgLiquidParticles *self,
 	if (mesh != NULL)
 	{
 		/* the grain of the particles goes, the volume stays */
-		(void) lrg_mesh_data_smooth_taubin (mesh, 8, 0.5f, 0.53f, NULL, NULL);
+		(void) lrg_mesh_data_smooth_taubin (mesh, 12, 0.5f, 0.53f, NULL, NULL);
 		lrg_mesh_data_set_smooth (mesh, TRUE);
 	}
 	return mesh;
@@ -4410,11 +4410,29 @@ LrgMeshData *
 _lrg_liquid_particles_create_body (LrgLiquidParticles *self,
                                    guint               liquid)
 {
-	guint which = 0;
-	guint i;
+	LrgMeshData  *mesh;
+	const gfloat *at;
+	gsize         n = 0;
+	guint         which = 0;
+	guint         i;
 
 	for (i = 0; i < self->n_liquids; i++)
 		if (lrg_liquid_mixes_with (self->liquids[i], self->liquids[liquid]))
 			which |= 1u << i;
-	return create_mesh (self, which);
+	mesh = create_mesh (self, which);
+	at = mesh != NULL ? lrg_mesh_data_get_positions (mesh, &n) : NULL;
+	/* what lies on the floor of the box goes a little into it: with air
+	 * between, the floor would be a mirror from inside */
+	if (at != NULL && !(self->open & LRG_AIR_SIDE_Y_MIN))
+	{
+		g_autofree gfloat *moved = g_memdup2 (at, n * sizeof (gfloat));
+		gsize              v;
+
+		for (v = 1; v < n; v += 3)
+			if (moved[v] < self->origin[1] + self->dx)
+				moved[v] = self->origin[1] - 0.05f * self->dx;
+		(void) lrg_mesh_data_set_positions (mesh, moved, n);
+		lrg_mesh_data_set_smooth (mesh, TRUE);
+	}
+	return mesh;
 }
