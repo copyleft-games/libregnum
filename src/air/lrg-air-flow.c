@@ -521,6 +521,52 @@ lrg_air_flow_get_velocity (const gfloat *point,
 	lrg_air_state_get_velocity (state, point, out_velocity);
 }
 
+gboolean
+lrg_air_flow_get_pressure_drop (LrgAirFlow   *self,
+                                const gfloat *point,
+                                const gfloat *normal,
+                                gfloat        half_depth,
+                                gdouble      *out_drop)
+{
+	g_autoptr(LrgAirState) state = NULL;
+	gfloat                 cell = 0.125f;
+	LrgAirSample           sample[2];
+	guint                  side;
+	guint                  k;
+
+	g_return_val_if_fail (LRG_IS_AIR_FLOW (self) && point != NULL && normal != NULL && out_drop != NULL, FALSE);
+
+	*out_drop = 0.0;
+	state = lrg_air_flow_ref_state (self);
+	if (self->grid != NULL)
+	{
+		g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (self->grid);
+
+		cell = lrg_air_snapshot_get_cell_size (snap, 0);
+	}
+	for (side = 0; side < 2; side++)
+	{
+		const gfloat way = side == 0 ? -1.0f : 1.0f;
+		gfloat       out[3];
+		gfloat       at[3];
+
+		/* out of the cells it is in */
+		for (k = 0; k < 3; k++)
+		{
+			out[k] = way * normal[k];
+			at[k] = point[k] + (half_depth + 1.8f * cell) * out[k];
+		}
+		if (!_lrg_air_state_sample (state, at, AIR_NO_MOVER, TRUE, &sample[side]))
+			return FALSE;
+		if (sample[side].outside)
+			sample[side].pressure += _lrg_air_flow_get_facade (self, point, out);
+	}
+	if (sample[0].room == sample[1].room || (sample[0].outside && sample[1].outside))
+		return FALSE;
+	*out_drop = sample[0].pressure - sample[1].pressure;
+	return TRUE;
+}
+
 static void
 aim (Jet          *jet,
      const gfloat *point,

@@ -292,6 +292,29 @@ void lrg_air_flow_remove_jet (LrgAirFlow *self,
                               guint       jet);
 
 /**
+ * lrg_air_flow_get_pressure_drop:
+ * @self: an #LrgAirFlow
+ * @point: (array fixed-size=3): the middle of a wall, a door or a pane
+ * @normal: (array fixed-size=3): the way through it, of length 1
+ * @half_depth: metres from its middle to its surfaces
+ * @out_drop: (out): Pa behind it less those before it, where @normal goes:
+ *   what pushes it along @normal
+ *
+ * The pressure on something flat that parts two rooms, or a room and the
+ * outside, there with the wind on the facade.
+ *
+ * Returns: %FALSE when it parts nothing: the same air is on both sides
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_air_flow_get_pressure_drop (LrgAirFlow   *self,
+                                         const gfloat *point,
+                                         const gfloat *normal,
+                                         gfloat        half_depth,
+                                         gdouble      *out_drop);
+
+/**
  * lrg_air_flow_puff:
  * @self: an #LrgAirFlow
  * @point: (array fixed-size=3): the middle

@@ -617,6 +617,7 @@ PUBLIC_HEADERS := \
 	src/air/lrg-air-smoke.h \
 	src/air/lrg-air-flow-component.h \
 	src/air/lrg-air-smoke-component.h \
+	src/air/lrg-air-pane-component.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1674,6 +1675,7 @@ SOURCES := \
 	src/air/lrg-air-smoke-draw.c \
 	src/air/lrg-air-flow-component.c \
 	src/air/lrg-air-smoke-component.c \
+	src/air/lrg-air-pane-component.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \

@@ -143,4 +143,32 @@ void lrg_air_drag_on_person (gfloat        density,
                              const gfloat *wind,
                              gfloat       *out_force);
 
+/**
+ * lrg_air_flow_push_person:
+ * @self: an #LrgAirFlow
+ * @point: (array fixed-size=3): the middle of the body
+ * @mass: kg, 75 or so
+ * @grip: how much of the weight shoes hold: 0.6 on a dry floor, 0.1 on ice, 0
+ *   for somebody who falls, jumps or floats
+ * @dt: seconds
+ * @velocity: (inout) (array fixed-size=3): of the person, m/s
+ *
+ * What the air does in a step to a person that a game moves by itself, with a
+ * character controller say: a wind that pushes, the pull of a hole that air
+ * leaves by.  Nothing happens while the shoes hold; what is more than that
+ * gets the person going.
+ *
+ * Returns: the force against what the shoes hold: from about 0.3 on a person
+ *   leans against it, from 1 on they slide.  %G_MAXDOUBLE without any grip
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_air_flow_push_person (LrgAirFlow   *self,
+                                  const gfloat *point,
+                                  gfloat        mass,
+                                  gfloat        grip,
+                                  gfloat        dt,
+                                  gfloat       *velocity);
+
 G_END_DECLS

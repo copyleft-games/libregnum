@@ -188,6 +188,12 @@ release (Draw *d)
 		if (d->volume != 0 && d->gl.DeleteTextures != NULL)
 			d->gl.DeleteTextures (1, &d->volume);
 	}
+	else if (d->ready)
+	{
+		/* the card's side went with the window */
+		MemFree (d->march.locs);
+		MemFree (d->blend.locs);
+	}
 	g_free (d);
 }
 

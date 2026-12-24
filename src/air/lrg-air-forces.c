@@ -629,6 +629,49 @@ lrg_air_drag_on_person (gfloat        density,
 		out_force[k] = 0.5f * density * 0.6f * speed * wind[k];
 }
 
+gdouble
+lrg_air_flow_push_person (LrgAirFlow   *self,
+                          const gfloat *point,
+                          gfloat        mass,
+                          gfloat        grip,
+                          gfloat        dt,
+                          gfloat       *velocity)
+{
+	LrgAirSample air;
+	gdouble      gravity = 9.81;
+	gfloat       wind[3];
+	gfloat       force[3];
+	gfloat       size;
+	gfloat       speed;
+	gfloat       hold;
+	gfloat       part;
+	guint        k;
+
+	g_return_val_if_fail (LRG_IS_AIR_FLOW (self) && point != NULL && velocity != NULL && mass > 0.0f && dt >= 0.0f, 0.0);
+
+	if (!lrg_air_flow_sample (self, point, &air))
+		return 0.0;
+	g_object_get (lrg_air_flow_get_gas (self), "gravity", &gravity, NULL);
+	hold = MAX (grip, 0.0f) * mass * (gfloat) gravity;
+	for (k = 0; k < 3; k++)
+		wind[k] = air.velocity[k] - velocity[k];
+	/* on a floor only what goes along it */
+	if (hold > 0.0f)
+		wind[1] = 0.0f;
+	lrg_air_drag_on_person (air.density, wind, force);
+	size = sqrtf (dot3 (force, force));
+	speed = sqrtf (dot3 (wind, wind));
+	if (size > hold && speed > 0.0f)
+	{
+		/* never faster than the air */
+		part = dt * (size - hold) / mass;
+		part = part / (speed + part);
+		for (k = 0; k < 3; k++)
+			velocity[k] += part * wind[k];
+	}
+	return hold > 0.0f ? (gdouble) (size / hold) : G_MAXDOUBLE;
+}
+
 /* ==========================================================================
  * Bodies in the air
  * ========================================================================== */
