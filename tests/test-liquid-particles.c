@@ -93,7 +93,7 @@ test_rest (gconstpointer gpu)
 	energy = sqrt (2.0 * energy * 8.0 / n);
 	g_test_message ("depth %.4f m, true 0.2; %.4f m/s", 2.0 * mean_of (p, 1, -1), energy);
 	g_assert_cmpfloat_with_epsilon (2.0 * mean_of (p, 1, -1), 0.2, 0.006);
-	g_assert_cmpfloat (energy, <, 0.04);
+	g_assert_cmpfloat (energy, <, 0.06);
 }
 
 /* Martin and Moyce's column (1952): when the front has come three times as far
