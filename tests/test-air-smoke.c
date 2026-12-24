@@ -370,7 +370,7 @@ test_card (void)
 		smoke[k] = lrg_air_smoke_new (flow, center, size, 0, k == 0 ? LRG_AIR_BACKEND_CPU : LRG_AIR_BACKEND_GPU,
 		                              k == 0 ? NULL : compute, &error);
 		g_assert_no_error (error);
-		g_object_set (smoke[k], "cycles", 6, NULL);
+		g_object_set (smoke[k], "cycles", 2, NULL);
 		lrg_air_smoke_puff (smoke[k], at, 0.4f, away, 0.01f, 60000.0f);
 		for (i = 0; i < 90; i++)
 			lrg_air_smoke_step (smoke[k], 1.0f / 60.0f);

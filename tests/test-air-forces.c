@@ -339,6 +339,7 @@ test_door (void)
 	g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
 	g_autoptr(LrgPhysicsShape) leaf = lrg_physics_shape_new_box (0.02f, 1.0f, 0.5f);
 	const gfloat               in_a[3] = { 2.0f, 1.5f, 0.6f };
+	const gfloat               in_b[3] = { 6.0f, 1.5f, 0.6f };
 	const gfloat               at[3] = { 4.125f, 1.0f, 2.0f };
 	LrgAirSample               air;
 	gfloat                     force[3];
@@ -359,6 +360,8 @@ test_door (void)
 		;
 	snap = lrg_air_grid_ref_snapshot (grid);
 	flow = lrg_air_flow_new (grid);
+	lrg_air_sample_init_standard (&air, 101325.0, 293.15, 0.5);
+	lrg_air_gas_fill (lrg_air_flow_get_gas (flow), lrg_air_snapshot_get_room_at (snap, in_b), &air);
 	lrg_air_sample_init_standard (&air, 101425.0, 293.15 * 101425.0 / 101325.0, 0.5);
 	g_assert_true (lrg_air_gas_fill (lrg_air_flow_get_gas (flow), lrg_air_snapshot_get_room_at (snap, in_a), &air));
 	g_object_set (lrg_air_flow_get_gas (flow), "wall-heat", FALSE, NULL);
@@ -383,6 +386,44 @@ test_person (void)
 
 	lrg_air_drag_on_person (1.2f, wind, force);
 	near ("newton on a person at 20 m/s", force[0], 0.5 * 1.2 * 0.6 * 400.0, 0.001);
+}
+
+/* A sheet of paper on a table: 0.3 of the pressure of the wind has to carry
+ * 80 g/m2, that is a wind of 2.1 m/s; a tile of 20 kg/m2 stays in a storm. */
+static void
+test_uplift (void)
+{
+	const gfloat speeds[2] = { 1.2f, 5.0f };
+	guint        turn;
+
+	for (turn = 0; turn < 3; turn++)
+	{
+		const gboolean             tile = turn == 2;
+		const gfloat               speed = tile ? 25.0f : speeds[turn];
+		Lab                        lab = make_lab (0.0f, 1.0f / 60.0f);
+		g_autoptr(LrgPhysicsShape) sheet = lrg_physics_shape_new_box (0.105f, 0.002f, 0.148f);
+		const gfloat               up[3] = { 0.0f, 1.0f, 0.0f };
+		const gfloat               at[3] = { 0.0f, 100.002f, 0.0f };
+		gfloat                     p[3];
+		guint                      ground;
+		guint                      id;
+		guint                      i;
+
+		lrg_air_wind_set_velocity (lrg_air_flow_get_wind (lab.flow), (gfloat) (speed * log (10.05 / 0.05) / log (100.0 / 0.05)), 0.0f);
+		lrg_dynamics_world_add_plane (lab.world, up, 100.0f, &ground, NULL);
+		lrg_dynamics_world_add_body (lab.world, sheet, LRG_DYNAMICS_BODY_DYNAMIC, tile ? 1.2f : 0.005f, at, NULL, &id, NULL);
+		lrg_dynamics_world_set_body_material (lab.world, id, 0.5f, 0.0f, NULL);
+		lrg_dynamics_world_set_body_material (lab.world, ground, 0.5f, 0.0f, NULL);
+		for (i = 0; i < 120; i++)
+			lab_step (&lab, 1.0f / 60.0f);
+		lrg_dynamics_world_get_position (lab.world, id, p, NULL);
+		g_test_message ("%s at %.1f m/s: went %.2f m in 2 s", tile ? "tile" : "sheet", (gdouble) speed, (gdouble) p[0]);
+		if (turn == 1)
+			g_assert_cmpfloat (p[0], >, 1.0f);
+		else
+			g_assert_cmpfloat (fabsf (p[0]), <, 0.05f);
+		clear_lab (&lab);
+	}
 }
 
 /* What lies still falls asleep in a breeze, and 300 bodies cost little. */
@@ -434,6 +475,7 @@ main (int   argc,
 	g_test_add_func ("/air-forces/tipping", test_tipping);
 	g_test_add_func ("/air-forces/door", test_door);
 	g_test_add_func ("/air-forces/person", test_person);
+	g_test_add_func ("/air-forces/uplift", test_uplift);
 	g_test_add_func ("/air-forces/many", test_many);
 	return g_test_run ();
 }

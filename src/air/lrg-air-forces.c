@@ -40,6 +40,11 @@
  * between the two where Belmonte, Eisenberg and Moses (1998) found it. */
 #define REACH       0.33f
 #define MUNK        0.1f
+/* A sheet that lies on something: the air goes faster over it, and that under
+ * it stands still.  0.3 of the dynamic pressure lifts it, more at the edge the
+ * wind meets.  (Loose roof tiles and pavers give 0.2 to 1: Kind and Wardlaw
+ * 1982; the middle of a sheet is not measured, this is a choice.) */
+#define UPLIFT      0.3f
 #define KNOWN_AIR   0.02f           /* of its weight: less does not move a body that rests */
 
 /* A part of a shape in the space of the body. */
@@ -635,8 +640,44 @@ typedef struct
 	const gfloat *place;           /* of the body */
 	const gfloat *turn;
 	gboolean     even;             /* small: one look is enough */
+	gfloat       across[3];        /* its thinnest way, in the world */
+	gfloat       step;             /* and how far along it is out of its own cells */
 	gfloat       middle[3];
 } RealAir;
+
+/* The air that comes at a body.  One as large as a door is a wall in the grid
+ * and in detailed air, where nothing moves: what counts is the wind of the
+ * room on both sides of it. */
+static gboolean
+look_at (const RealAir *air,
+         const gfloat  *at,
+         LrgAirSample  *out)
+{
+	LrgAirSample side;
+	gfloat       sum[3] = { 0.0f, 0.0f, 0.0f };
+	guint        n = 0;
+	guint        i;
+	guint        k;
+
+	if (_lrg_air_state_sample (air->state, at, air->id, !air->even, out))
+		return TRUE;
+	for (i = 0; i < 2; i++)
+	{
+		gfloat q[3];
+
+		for (k = 0; k < 3; k++)
+			q[k] = at[k] + (i == 0 ? -1.0f : 1.0f) * air->step * air->across[k];
+		if (!_lrg_air_state_sample (air->state, q, air->id, TRUE, &side))
+			continue;
+		*out = side;
+		for (k = 0; k < 3; k++)
+			sum[k] += side.velocity[k];
+		n++;
+	}
+	for (k = 0; k < 3; k++)
+		out->velocity[k] = n > 0 ? sum[k] / (gfloat) n : 0.0f;
+	return n > 0;
+}
 
 static void
 real_air (const gfloat *point,
@@ -656,7 +697,7 @@ real_air (const gfloat *point,
 	rotate (air->turn, point, at);
 	for (k = 0; k < 3; k++)
 		at[k] += air->place[k];
-	(void) _lrg_air_state_sample (air->state, at, air->id, FALSE, &sample);
+	(void) look_at (air, at, &sample);
 	unrotate (air->turn, sample.velocity, out);
 }
 
@@ -722,6 +763,104 @@ lrg_air_forces_get_body_force (LrgAirForces *self,
 	if (out_torque != NULL)
 		memcpy (out_torque, b->given_torque, sizeof b->given_torque);
 	return TRUE;
+}
+
+/* Which sides of the bodies something lies against: bits, 1 for below along the
+ * thin axis of a flat box, 2 for above. */
+static guint
+sides_covered (LrgDynamicsWorld *world,
+               guint             id,
+               const Part       *part,
+               const gfloat     *place,
+               const gfloat     *turn,
+               guint             thin)
+{
+	guint n = lrg_dynamics_world_get_contact_count (world);
+	guint covered = 0;
+	guint i;
+
+	for (i = 0; i < n && covered != 3u; i++)
+	{
+		LrgDynamicsContactKind kind;
+		guint                  a;
+		guint                  b;
+		gfloat                 at[3];
+		gfloat                 normal[3];
+		gfloat                 depth;
+		gfloat                 in[3];
+		gfloat                 across;
+
+		if (!lrg_dynamics_world_get_contact (world, i, &kind, &a, &b, at, normal, &depth, NULL) || (a != id && b != id))
+			continue;
+		unrotate (turn, normal, in);
+		if (fabsf (dot3 (in, part->axis[thin])) < 0.7f)
+			continue;
+		at[0] -= place[0];
+		at[1] -= place[1];
+		at[2] -= place[2];
+		unrotate (turn, at, in);
+		in[0] -= part->center[0];
+		in[1] -= part->center[1];
+		in[2] -= part->center[2];
+		across = dot3 (in, part->axis[thin]);
+		covered |= across < 0.0f ? 1u : 2u;
+	}
+	return covered;
+}
+
+/* The lift of a sheet that lies on something in the wind @v over it. */
+static void
+lift_sheet (LrgDynamicsWorld *world,
+            guint             id,
+            const Part       *part,
+            const gfloat     *place,
+            const gfloat     *turn,
+            const gfloat     *center,
+            const gfloat     *v,
+            gfloat            density,
+            gboolean          asleep,
+            Push             *push)
+{
+	guint  thin = 0;
+	guint  covered;
+	guint  k;
+	gfloat flat[3];
+	gfloat speed;
+	gfloat area;
+	gfloat force[3];
+	gfloat arm[3];
+	gfloat along;
+
+	for (k = 1; k < 3; k++)
+		if (part->half[k] < part->half[thin])
+			thin = k;
+	if (part->kind != PART_BOX || part->half[thin] > 0.1f * MIN (part->half[(thin + 1u) % 3u], part->half[(thin + 2u) % 3u]))
+		return;
+	for (k = 0; k < 3; k++)
+		flat[k] = v[k] - dot3 (v, part->axis[thin]) * part->axis[thin][k];
+	speed = sqrtf (dot3 (flat, flat));
+	if (speed < 0.5f)
+		return;
+	covered = sides_covered (world, id, part, place, turn, thin);
+	/* what sleeps has no contacts, but lies on something */
+	if (covered == 0 && asleep)
+	{
+		gfloat up[3];
+
+		rotate (turn, part->axis[thin], up);
+		covered = up[1] > 0.7f ? 1u : up[1] < -0.7f ? 2u : 0u;
+	}
+	if (covered != 1u && covered != 2u)
+		return;
+	area = 4.0f * part->half[(thin + 1u) % 3u] * part->half[(thin + 2u) % 3u];
+	along = 2.0f * (fabsf (dot3 (flat, part->axis[(thin + 1u) % 3u])) * part->half[(thin + 1u) % 3u]
+	                + fabsf (dot3 (flat, part->axis[(thin + 2u) % 3u])) * part->half[(thin + 2u) % 3u]) / speed;
+	for (k = 0; k < 3; k++)
+	{
+		force[k] = (covered == 1u ? 1.0f : -1.0f) * UPLIFT * 0.5f * density * speed * speed * area * part->axis[thin][k];
+		arm[k] = part->center[k] - center[k] - 0.25f * along * flat[k] / speed;
+	}
+	push_at (push, arm, force);
 }
 
 /* The pressure on the two sides of a flat thing that parts two rooms, or a
@@ -901,14 +1040,24 @@ lrg_air_forces_apply (LrgAirForces     *self,
 		air.id = id;
 		air.place = place;
 		air.turn = turn;
-		if (!_lrg_air_state_sample (state, mass_at, id, FALSE, &sample))
-			sample.velocity[0] = sample.velocity[1] = sample.velocity[2] = 0.0f;
-		unrotate (turn, sample.velocity, air.middle);
 		air.even = size < 1.0f;
+		{
+			const Part *part = &body->parts[0];
+			guint       thin = 0;
+
+			for (k = 1; k < 3; k++)
+				if (part->kind == PART_BOX && part->half[k] < part->half[thin])
+					thin = k;
+			rotate (turn, part->axis[thin], air.across);
+			air.step = part->half[thin] + 1.8f * cell;
+		}
+		(void) look_at (&air, mass_at, &sample);
+		unrotate (turn, sample.velocity, air.middle);
 		for (p = 0; p < body->n_parts; p++)
 		{
 			push_part (&body->parts[p], sample.density, body->roughness, real_air, &air, center, v, w, &push);
 			push_apart (self, state, &body->parts[p], place, turn, center, cell, &push);
+			lift_sheet (world, id, &body->parts[p], place, turn, center, air.middle, sample.density, asleep, &push);
 		}
 
 		/* the air it takes the place of */

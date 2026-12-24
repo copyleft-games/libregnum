@@ -639,6 +639,7 @@
 #include "air/lrg-air-follow.h"
 #include "air/lrg-air-smoke.h"
 #include "air/lrg-air-flow-component.h"
+#include "air/lrg-air-smoke-component.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"

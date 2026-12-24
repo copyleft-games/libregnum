@@ -1,0 +1,686 @@
+# storm.rlevel - examples/air-storm.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A study in a storm of 24 m/s.  Behind the door is a corridor whose window at
+# the far end stands open.  Something smoulders in the basket.
+type: level
+name: air-storm
+default_view: 3d
+environment:
+  sky: {source: gradient, zenith: [0.34, 0.38, 0.44], horizon: [0.62, 0.64, 0.66], ground: [0.25, 0.26, 0.24]}
+  ambient: {color: [0.50, 0.53, 0.58], intensity: 1.0}
+  fog: {enabled: true, type: exponential, color: [0.62, 0.65, 0.68, 0.96], density: 0.006, sky: 0.7}
+nodes:
+  - name: Sun
+    guid: a3000000-0000-4000-8000-00000000005f
+    transform: {rotation: [-0.52, -1.32, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Lamp
+    guid: a3000000-0000-4000-8000-000000000060
+    transform: {location: [3.2, 2.2, 1.6]}
+    visual: {kind: light, params: {light_type: point, intensity: 0.8, range: 8}}
+  - name: Camera
+    guid: a3000000-0000-4000-8000-000000000061
+    transform: {location: [4.75, 1.55, 0.3], rotation: [-0.1, 2.27, 0]}
+    visual: {kind: camera, params: {fov: 68}}
+  - name: Air
+    guid: a3000000-0000-4000-8000-000000000062
+    transform: {location: [3, -0.5, 3]}
+    components:
+      - {type: air-flow3d, props: {size-x: 24, size-y: 8, size-z: 24, cell: 0.125, wind-speed: 24, wind-heading: 0, roughness: 0.05,
+         temperature: 281, follow-all: true, smoke: true, smoke-size-x: 7, smoke-size-y: 3, smoke-size-z: 7}}
+  - name: Ground
+    guid: a3000000-0000-4000-8000-000000000001
+    transform: {location: [0, -0.56, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.22, 0.27, 0.15, 1]}, params: {size_x: 80, size_y: 0.88, size_z: 80}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [40, 0.44, 40]}]}
+    components:
+      - {type: air-surface3d, props: {material: grass}}
+  - name: Floor
+    guid: a3000000-0000-4000-8000-000000000002
+    transform: {location: [2.5, -0.06, 3.05]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.27, 0.16, 1]}, params: {size_x: 5.4, size_y: 0.12, size_z: 6.5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.7, 0.06, 3.25]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood-floor}}
+  - name: Ceiling
+    guid: a3000000-0000-4000-8000-000000000003
+    transform: {location: [2.5, 2.7, 3.05]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1]}, params: {size_x: 5.4, size_y: 0.2, size_z: 6.5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.7, 0.1, 3.25]}]}
+    components:
+      - {type: air-surface3d, props: {material: plaster}}
+  - name: West a
+    guid: a3000000-0000-4000-8000-000000000004
+    transform: {location: [-0.1, 1.3, 0.55]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 0.2, size_y: 2.6, size_z: 1.5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.3, 0.75]}]}
+    components:
+      - {type: air-surface3d, props: {material: brick}}
+  - name: West b
+    guid: a3000000-0000-4000-8000-000000000005
+    transform: {location: [-0.1, 1.3, 4.7]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 0.2, size_y: 2.6, size_z: 3.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.3, 1.6]}]}
+    components:
+      - {type: air-surface3d, props: {material: brick}}
+  - name: West sill
+    guid: a3000000-0000-4000-8000-000000000006
+    transform: {location: [-0.1, 0.4, 2.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 0.2, size_y: 0.8, size_z: 1.8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.4, 0.9]}]}
+    components:
+      - {type: air-surface3d, props: {material: brick}}
+  - name: West head
+    guid: a3000000-0000-4000-8000-000000000007
+    transform: {location: [-0.1, 2.4, 2.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 0.2, size_y: 0.4, size_z: 1.8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.2, 0.9]}]}
+    components:
+      - {type: air-surface3d, props: {material: brick}}
+  - name: North
+    guid: a3000000-0000-4000-8000-000000000008
+    transform: {location: [2.6, 1.3, -0.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 5.2, size_y: 2.6, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.6, 1.3, 0.1]}]}
+    components:
+      - {type: air-surface3d, props: {material: plaster}}
+  - name: East
+    guid: a3000000-0000-4000-8000-000000000009
+    transform: {location: [5.1, 1.3, 2.35]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 0.2, size_y: 2.6, size_z: 4.7}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.3, 2.35]}]}
+    components:
+      - {type: air-surface3d, props: {material: plaster}}
+  - name: Inner a
+    guid: a3000000-0000-4000-8000-00000000000a
+    transform: {location: [1.5, 1.3, 4.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 3, size_y: 2.6, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1.5, 1.3, 0.1]}]}
+    components:
+      - {type: air-surface3d, props: {material: plaster}}
+  - name: Inner b
+    guid: a3000000-0000-4000-8000-00000000000b
+    transform: {location: [4.45, 1.3, 4.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 1.1, size_y: 2.6, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.55, 1.3, 0.1]}]}
+    components:
+      - {type: air-surface3d, props: {material: plaster}}
+  - name: Inner head
+    guid: a3000000-0000-4000-8000-00000000000c
+    transform: {location: [3.45, 2.325, 4.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 0.9, size_y: 0.55, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.45, 0.275, 0.1]}]}
+    components:
+      - {type: air-surface3d, props: {material: plaster}}
+  - name: South
+    guid: a3000000-0000-4000-8000-00000000000d
+    transform: {location: [2.6, 1.3, 6.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 5.2, size_y: 2.6, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.6, 1.3, 0.1]}]}
+    components:
+      - {type: air-surface3d, props: {material: brick}}
+  - name: End sill
+    guid: a3000000-0000-4000-8000-00000000000e
+    transform: {location: [5.1, 0.4, 5.4]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 0.2, size_y: 0.8, size_z: 1.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.4, 0.7]}]}
+    components:
+      - {type: air-surface3d, props: {material: brick}}
+  - name: End head
+    guid: a3000000-0000-4000-8000-00000000000f
+    transform: {location: [5.1, 2.4, 5.4]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 0.2, size_y: 0.4, size_z: 1.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.2, 0.7]}]}
+    components:
+      - {type: air-surface3d, props: {material: brick}}
+  - name: End a
+    guid: a3000000-0000-4000-8000-000000000010
+    transform: {location: [5.1, 1.5, 4.8]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 0.2, size_y: 1.4, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.7, 0.1]}]}
+    components:
+      - {type: air-surface3d, props: {material: brick}}
+  - name: End b
+    guid: a3000000-0000-4000-8000-000000000011
+    transform: {location: [5.1, 1.5, 6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.76, 0.68, 1]}, params: {size_x: 0.2, size_y: 1.4, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.7, 0.1]}]}
+    components:
+      - {type: air-surface3d, props: {material: brick}}
+  - name: Frame low
+    guid: a3000000-0000-4000-8000-000000000012
+    transform: {location: [-0.1, 0.825, 2.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1]}, params: {size_x: 0.06, size_y: 0.05, size_z: 1.8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.03, 0.025, 0.9]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Frame high
+    guid: a3000000-0000-4000-8000-000000000013
+    transform: {location: [-0.1, 2.175, 2.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1]}, params: {size_x: 0.06, size_y: 0.05, size_z: 1.8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.03, 0.025, 0.9]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Frame left
+    guid: a3000000-0000-4000-8000-000000000014
+    transform: {location: [-0.1, 1.5, 1.325]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1]}, params: {size_x: 0.06, size_y: 1.4, size_z: 0.05}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.03, 0.7, 0.025]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Frame right
+    guid: a3000000-0000-4000-8000-000000000015
+    transform: {location: [-0.1, 1.5, 3.075]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1]}, params: {size_x: 0.06, size_y: 1.4, size_z: 0.05}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.03, 0.7, 0.025]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Frame middle
+    guid: a3000000-0000-4000-8000-000000000016
+    transform: {location: [-0.1, 1.5, 2.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1]}, params: {size_x: 0.06, size_y: 1.4, size_z: 0.05}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.03, 0.7, 0.025]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Pane 1
+    guid: a3000000-0000-4000-8000-000000000017
+    transform: {location: [-0.1, 1.5, 1.7625]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.85, 0.9, 0.18]}, params: {size_x: 0.012, size_y: 1.3, size_z: 0.825}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.006, 0.65, 0.4125]}]}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Pane 2
+    guid: a3000000-0000-4000-8000-000000000018
+    transform: {location: [-0.1, 1.5, 2.6375]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.85, 0.9, 0.18]}, params: {size_x: 0.012, size_y: 1.3, size_z: 0.825}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.006, 0.65, 0.4125]}]}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Sill
+    guid: a3000000-0000-4000-8000-000000000019
+    transform: {location: [0.09, 0.78, 2.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1]}, params: {size_x: 0.18, size_y: 0.04, size_z: 1.9}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.09, 0.02, 0.95]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Desk top
+    guid: a3000000-0000-4000-8000-00000000001a
+    transform: {location: [1.025, 0.76, 2.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.16, 0.1, 1]}, params: {size_x: 0.75, size_y: 0.04, size_z: 1.5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.375, 0.02, 0.75]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Desk leg 1
+    guid: a3000000-0000-4000-8000-00000000001b
+    transform: {location: [0.725, 0.37, 1.525]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.16, 0.1, 1]}, params: {size_x: 0.05, size_y: 0.74, size_z: 0.05}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.025, 0.37, 0.025]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Desk leg 2
+    guid: a3000000-0000-4000-8000-00000000001c
+    transform: {location: [1.325, 0.37, 1.525]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.16, 0.1, 1]}, params: {size_x: 0.05, size_y: 0.74, size_z: 0.05}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.025, 0.37, 0.025]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Desk leg 3
+    guid: a3000000-0000-4000-8000-00000000001d
+    transform: {location: [0.725, 0.37, 2.875]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.16, 0.1, 1]}, params: {size_x: 0.05, size_y: 0.74, size_z: 0.05}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.025, 0.37, 0.025]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Desk leg 4
+    guid: a3000000-0000-4000-8000-00000000001e
+    transform: {location: [1.325, 0.37, 2.875]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.16, 0.1, 1]}, params: {size_x: 0.05, size_y: 0.74, size_z: 0.05}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.025, 0.37, 0.025]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shelf
+    guid: a3000000-0000-4000-8000-00000000001f
+    transform: {location: [0.16, 0.75, 4]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.16, 0.1, 1]}, params: {size_x: 0.32, size_y: 1.5, size_z: 0.9}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.16, 0.75, 0.45]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Book 1
+    guid: a3000000-0000-4000-8000-000000000020
+    transform: {location: [0.15, 1.61, 3.6225]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.12, 0.1, 1]}, params: {size_x: 0.22, size_y: 0.22, size_z: 0.045}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.11, 0.11, 0.0225]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Book 2
+    guid: a3000000-0000-4000-8000-000000000021
+    transform: {location: [0.15, 1.685, 3.7185]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.12, 0.25, 0.4, 1]}, params: {size_x: 0.22, size_y: 0.37, size_z: 0.057}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.11, 0.185, 0.0285]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Book 3
+    guid: a3000000-0000-4000-8000-000000000022
+    transform: {location: [0.15, 1.66, 3.8145]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.2, 0.35, 0.2, 1]}, params: {size_x: 0.22, size_y: 0.32, size_z: 0.069}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.11, 0.16, 0.0345]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Book 4
+    guid: a3000000-0000-4000-8000-000000000023
+    transform: {location: [0.15, 1.635, 3.8925]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.5, 0.25, 1]}, params: {size_x: 0.22, size_y: 0.27, size_z: 0.045}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.11, 0.135, 0.0225]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Book 5
+    guid: a3000000-0000-4000-8000-000000000024
+    transform: {location: [0.15, 1.61, 3.9885]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.12, 0.1, 1]}, params: {size_x: 0.22, size_y: 0.22, size_z: 0.057}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.11, 0.11, 0.0285]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Book 6
+    guid: a3000000-0000-4000-8000-000000000025
+    transform: {location: [0.15, 1.685, 4.0845]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.12, 0.25, 0.4, 1]}, params: {size_x: 0.22, size_y: 0.37, size_z: 0.069}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.11, 0.185, 0.0345]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Book 7
+    guid: a3000000-0000-4000-8000-000000000026
+    transform: {location: [0.15, 1.66, 4.1625]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.2, 0.35, 0.2, 1]}, params: {size_x: 0.22, size_y: 0.32, size_z: 0.045}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.11, 0.16, 0.0225]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Book 8
+    guid: a3000000-0000-4000-8000-000000000027
+    transform: {location: [0.15, 1.635, 4.2585]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.5, 0.25, 1]}, params: {size_x: 0.22, size_y: 0.27, size_z: 0.057}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.11, 0.135, 0.0285]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Book 9
+    guid: a3000000-0000-4000-8000-000000000028
+    transform: {location: [0.15, 1.61, 4.3545]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.12, 0.1, 1]}, params: {size_x: 0.22, size_y: 0.22, size_z: 0.069}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.11, 0.11, 0.0345]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Rug
+    guid: a3000000-0000-4000-8000-000000000029
+    transform: {location: [3.2, 0.006, 2.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.1, 0.09, 1]}, params: {size_x: 2, size_y: 0.012, size_z: 2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1, 0.006, 1]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Basket
+    guid: a3000000-0000-4000-8000-00000000002a
+    transform: {location: [1.7, 0.17, 0.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.2, 0.2, 0.22, 1]}, params: {size_x: 0.3, size_y: 0.34, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.15, 0.17, 0.15]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Smoulder
+    guid: a3000000-0000-4000-8000-00000000002b
+    transform: {location: [1.7, 0.42, 0.5]}
+    components:
+      - {type: air-smoke3d, props: {soot: 0.02, watts: 900, radius: 0.13}}
+  - name: Rod
+    guid: a3000000-0000-4000-8000-00000000002c
+    transform: {location: [0.135, 2.375, 2.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.16, 0.1, 1]}, params: {size_x: 0.03, size_y: 0.03, size_z: 2.5}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Curtain left
+    guid: a3000000-0000-4000-8000-00000000002d
+    transform: {location: [0.135, 2.35, 1.0], rotation: [0, -1.57080, 0]}
+    components:
+      - {type: cloth3d, props: {width: 0.98, height: 1.75, columns: 15, rows: 25, density: 0.16, damping: 0.35, color-r: 0.62, color-g: 0.20, color-b: 0.17}}
+  - name: Curtain right
+    guid: a3000000-0000-4000-8000-00000000002e
+    transform: {location: [0.135, 2.35, 2.42], rotation: [0, -1.57080, 0]}
+    components:
+      - {type: cloth3d, props: {width: 0.98, height: 1.75, columns: 15, rows: 25, density: 0.16, damping: 0.35, color-r: 0.62, color-g: 0.20, color-b: 0.17}}
+  - name: Hinge
+    guid: a3000000-0000-4000-8000-00000000002f
+    transform: {location: [4.0, 1.0, 4.6]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.4, 0.02]}]}
+  - name: Door
+    guid: a3000000-0000-4000-8000-000000000030
+    transform: {location: [3.7601, 1.02, 4.1119], rotation: [0, -1.29154, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.83, 0.74, 1]}, params: {size_x: 0.87, size_y: 2.0, size_z: 0.04}}
+    physics:
+      body: dynamic
+      mass: 24
+      angular_damping: 0.3
+      shapes: [{kind: box, half_extents: [0.425, 0.98, 0.02]}]
+      joints: [{kind: hinge, target: a3000000-0000-4000-8000-00000000002f, anchor: [0.435, 0, 0], axis: [0, 1, 0], limits: [-1.2915, 0.5793]}]
+    components:
+      - {type: air-surface3d, props: {material: door}}
+  - name: Paper 1
+    guid: a3000000-0000-4000-8000-000000000031
+    transform: {location: [0.934, 0.7825, 1.726], rotation: [0, -0.083, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 2
+    guid: a3000000-0000-4000-8000-000000000032
+    transform: {location: [0.929, 0.7870, 1.724], rotation: [0, -0.079, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 3
+    guid: a3000000-0000-4000-8000-000000000033
+    transform: {location: [0.975, 0.7915, 1.768], rotation: [0, 0.212, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 4
+    guid: a3000000-0000-4000-8000-000000000034
+    transform: {location: [0.933, 0.7960, 1.752], rotation: [0, -0.179, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 5
+    guid: a3000000-0000-4000-8000-000000000035
+    transform: {location: [0.930, 0.8005, 1.726], rotation: [0, -0.228, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 6
+    guid: a3000000-0000-4000-8000-000000000036
+    transform: {location: [0.976, 0.8050, 1.770], rotation: [0, 0.245, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 7
+    guid: a3000000-0000-4000-8000-000000000037
+    transform: {location: [1.168, 0.7825, 2.182], rotation: [0, -0.152, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 8
+    guid: a3000000-0000-4000-8000-000000000038
+    transform: {location: [1.158, 0.7870, 2.214], rotation: [0, 0.284, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 9
+    guid: a3000000-0000-4000-8000-000000000039
+    transform: {location: [1.173, 0.7915, 2.175], rotation: [0, 0.085, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 10
+    guid: a3000000-0000-4000-8000-00000000003a
+    transform: {location: [1.160, 0.7960, 2.200], rotation: [0, -0.258, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 11
+    guid: a3000000-0000-4000-8000-00000000003b
+    transform: {location: [1.148, 0.8005, 2.175], rotation: [0, 0.348, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 12
+    guid: a3000000-0000-4000-8000-00000000003c
+    transform: {location: [1.172, 0.8050, 2.203], rotation: [0, -0.160, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 13
+    guid: a3000000-0000-4000-8000-00000000003d
+    transform: {location: [0.945, 0.7825, 2.624], rotation: [0, 0.306, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 14
+    guid: a3000000-0000-4000-8000-00000000003e
+    transform: {location: [0.941, 0.7870, 2.621], rotation: [0, -0.069, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 15
+    guid: a3000000-0000-4000-8000-00000000003f
+    transform: {location: [0.926, 0.7915, 2.616], rotation: [0, -0.271, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 16
+    guid: a3000000-0000-4000-8000-000000000040
+    transform: {location: [0.908, 0.7960, 2.639], rotation: [0, -0.365, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 17
+    guid: a3000000-0000-4000-8000-000000000041
+    transform: {location: [0.893, 0.8005, 2.628], rotation: [0, -0.176, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Paper 18
+    guid: a3000000-0000-4000-8000-000000000042
+    transform: {location: [0.922, 0.8050, 2.618], rotation: [0, -0.126, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.95, 0.94, 0.9, 1]}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.002, 0.148]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 1
+    guid: a3000000-0000-4000-8000-000000000043
+    transform: {location: [-0.09, 0.900, 1.420], rotation: [-0.14, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.240, size_z: 0.103}}
+    physics: {body: dynamic, mass: 0.2479, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.120, 0.052]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 2
+    guid: a3000000-0000-4000-8000-000000000044
+    transform: {location: [-0.09, 1.070, 1.520], rotation: [-0.36, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.128, size_z: 0.156}}
+    physics: {body: dynamic, mass: 0.2002, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.064, 0.078]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 3
+    guid: a3000000-0000-4000-8000-000000000045
+    transform: {location: [-0.09, 1.240, 1.420], rotation: [-0.29, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.150, size_z: 0.170}}
+    physics: {body: dynamic, mass: 0.2541, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.075, 0.085]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 4
+    guid: a3000000-0000-4000-8000-000000000046
+    transform: {location: [-0.09, 1.410, 1.520], rotation: [-0.64, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.178, size_z: 0.189}}
+    physics: {body: dynamic, mass: 0.3359, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.089, 0.094]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 5
+    guid: a3000000-0000-4000-8000-000000000047
+    transform: {location: [-0.09, 1.580, 1.420], rotation: [0.42, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.109, size_z: 0.107}}
+    physics: {body: dynamic, mass: 0.1167, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.054, 0.054]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 6
+    guid: a3000000-0000-4000-8000-000000000048
+    transform: {location: [-0.09, 1.750, 1.520], rotation: [-0.27, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.186, size_z: 0.108}}
+    physics: {body: dynamic, mass: 0.2020, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.093, 0.054]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 7
+    guid: a3000000-0000-4000-8000-000000000049
+    transform: {location: [-0.09, 1.920, 1.420], rotation: [-0.73, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.125, size_z: 0.135}}
+    physics: {body: dynamic, mass: 0.1687, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.062, 0.068]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 8
+    guid: a3000000-0000-4000-8000-00000000004a
+    transform: {location: [-0.09, 0.900, 1.940], rotation: [0.73, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.198, size_z: 0.188}}
+    physics: {body: dynamic, mass: 0.3706, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.099, 0.094]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 9
+    guid: a3000000-0000-4000-8000-00000000004b
+    transform: {location: [-0.09, 1.070, 1.840], rotation: [-0.77, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.203, size_z: 0.195}}
+    physics: {body: dynamic, mass: 0.3960, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.101, 0.098]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 10
+    guid: a3000000-0000-4000-8000-00000000004c
+    transform: {location: [-0.09, 1.240, 1.940], rotation: [0.44, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.140, size_z: 0.196}}
+    physics: {body: dynamic, mass: 0.2752, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.070, 0.098]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 11
+    guid: a3000000-0000-4000-8000-00000000004d
+    transform: {location: [-0.09, 1.410, 1.840], rotation: [0.19, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.157, size_z: 0.193}}
+    physics: {body: dynamic, mass: 0.3042, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.079, 0.097]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 12
+    guid: a3000000-0000-4000-8000-00000000004e
+    transform: {location: [-0.09, 1.580, 1.940], rotation: [-0.49, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.215, size_z: 0.115}}
+    physics: {body: dynamic, mass: 0.2471, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.107, 0.058]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 13
+    guid: a3000000-0000-4000-8000-00000000004f
+    transform: {location: [-0.09, 1.750, 1.840], rotation: [-0.19, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.162, size_z: 0.096}}
+    physics: {body: dynamic, mass: 0.1563, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.081, 0.048]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 14
+    guid: a3000000-0000-4000-8000-000000000050
+    transform: {location: [-0.09, 1.920, 1.940], rotation: [-0.78, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.235, size_z: 0.120}}
+    physics: {body: dynamic, mass: 0.2810, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.117, 0.060]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 15
+    guid: a3000000-0000-4000-8000-000000000051
+    transform: {location: [-0.09, 0.900, 2.260], rotation: [0.45, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.106, size_z: 0.100}}
+    physics: {body: dynamic, mass: 0.1066, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.053, 0.050]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 16
+    guid: a3000000-0000-4000-8000-000000000052
+    transform: {location: [-0.09, 1.070, 2.360], rotation: [-0.64, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.151, size_z: 0.115}}
+    physics: {body: dynamic, mass: 0.1732, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.075, 0.057]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 17
+    guid: a3000000-0000-4000-8000-000000000053
+    transform: {location: [-0.09, 1.240, 2.260], rotation: [-0.47, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.237, size_z: 0.131}}
+    physics: {body: dynamic, mass: 0.3108, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.119, 0.065]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 18
+    guid: a3000000-0000-4000-8000-000000000054
+    transform: {location: [-0.09, 1.410, 2.360], rotation: [-0.53, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.108, size_z: 0.087}}
+    physics: {body: dynamic, mass: 0.0938, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.054, 0.043]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 19
+    guid: a3000000-0000-4000-8000-000000000055
+    transform: {location: [-0.09, 1.580, 2.260], rotation: [-0.73, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.195, size_z: 0.098}}
+    physics: {body: dynamic, mass: 0.1908, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.097, 0.049]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 20
+    guid: a3000000-0000-4000-8000-000000000056
+    transform: {location: [-0.09, 1.750, 2.360], rotation: [0.80, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.169, size_z: 0.110}}
+    physics: {body: dynamic, mass: 0.1854, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.084, 0.055]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 21
+    guid: a3000000-0000-4000-8000-000000000057
+    transform: {location: [-0.09, 1.920, 2.260], rotation: [0.44, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.117, size_z: 0.144}}
+    physics: {body: dynamic, mass: 0.1681, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.059, 0.072]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 22
+    guid: a3000000-0000-4000-8000-000000000058
+    transform: {location: [-0.09, 0.900, 2.780], rotation: [-0.04, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.157, size_z: 0.199}}
+    physics: {body: dynamic, mass: 0.3123, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.079, 0.099]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 23
+    guid: a3000000-0000-4000-8000-000000000059
+    transform: {location: [-0.09, 1.070, 2.680], rotation: [-0.74, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.134, size_z: 0.129}}
+    physics: {body: dynamic, mass: 0.1730, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.067, 0.065]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 24
+    guid: a3000000-0000-4000-8000-00000000005a
+    transform: {location: [-0.09, 1.240, 2.780], rotation: [0.62, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.159, size_z: 0.110}}
+    physics: {body: dynamic, mass: 0.1746, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.079, 0.055]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 25
+    guid: a3000000-0000-4000-8000-00000000005b
+    transform: {location: [-0.09, 1.410, 2.680], rotation: [-0.75, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.216, size_z: 0.140}}
+    physics: {body: dynamic, mass: 0.3025, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.108, 0.070]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 26
+    guid: a3000000-0000-4000-8000-00000000005c
+    transform: {location: [-0.09, 1.580, 2.780], rotation: [-0.47, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.136, size_z: 0.109}}
+    physics: {body: dynamic, mass: 0.1479, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.068, 0.055]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 27
+    guid: a3000000-0000-4000-8000-00000000005d
+    transform: {location: [-0.09, 1.750, 2.680], rotation: [-0.57, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.132, size_z: 0.184}}
+    physics: {body: dynamic, mass: 0.2441, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.066, 0.092]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Shard 28
+    guid: a3000000-0000-4000-8000-00000000005e
+    transform: {location: [-0.09, 1.920, 2.780], rotation: [0.10, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.45]}, params: {size_x: 0.005, size_y: 0.107, size_z: 0.191}}
+    physics: {body: dynamic, mass: 0.2051, friction: 0.5, shapes: [{kind: box, half_extents: [0.004, 0.054, 0.096]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}

@@ -65,6 +65,7 @@
 #include "../graphics/lrg-shader-asset.h"
 #include "../lighting/lrg-reflection-probe.h"
 #include "../lighting/lrg-volumetric-fog.h"
+#include "../air/lrg-air-smoke.h"
 #include "../postprocess/lrg-post-effect.h"
 #include "../postprocess/effects/lrg-tonemap.h"
 #include "../graphics/lrg-light-set-private.h"
@@ -5350,6 +5351,7 @@ render_core (LrgWorld3DRenderer   *self,
 	gboolean          filled = FALSE;
 	gboolean          wire, lit_mode, lights_mode, perspective, shadows_ok = FALSE, batched = FALSE;
 	gboolean          want_ssao, want_volumetric = FALSE, prepass_ok = FALSE, ssao_ok = FALSE;
+	LrgAirSmoke      *smoke;
 	gboolean          overdraw, debug_view, hurry;
 	guint             outer = 0, target;
 	gint              iw, ih;
@@ -5476,7 +5478,10 @@ render_core (LrgWorld3DRenderer   *self,
 	lrg_depth_prepass_set_high_precision (self->prepass, self->rt.active && self->rt.prepass);
 	if (env != NULL && self->volumetric_enabled && lit_mode && perspective)
 		want_volumetric = lrg_volumetric_fog_set_from_environment (self->vfog, env);
-	if (want_ssao || want_volumetric || (self->rt.active && self->rt.prepass))
+	/* the smoke of the world's LrgAirFlowComponent */
+	smoke = self->gpu && lit_mode && perspective && self->frame_world != NULL
+	        ? g_object_get_data (G_OBJECT (self->frame_world), "lrg-air-smoke") : NULL;
+	if (want_ssao || want_volumetric || smoke != NULL || (self->rt.active && self->rt.prepass))
 	{
 		prof_begin ("world3d.prepass");
 		prepass_ok = render_prepass (self, list, &v, proj_m, want_ssao, outer, iw, ih, &ssao_ok);
@@ -5705,6 +5710,29 @@ render_core (LrgWorld3DRenderer   *self,
 			pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_VOLUMETRIC, t0);
 		}
 		prof_end ("world3d.volumetric");
+	}
+
+	if (smoke != NULL && prepass_ok)
+	{
+		g_autoptr(GError) error = NULL;
+		gfloat            around[3] = { 0.25f, 0.25f, 0.25f };
+		gfloat            much = 1.0f;
+		guint             k;
+
+		prof_begin ("world3d.smoke");
+		if (env != NULL)
+		{
+			lrg_environment_get_ambient (env, around, &much);
+			for (k = 0; k < 3; k++)
+				around[k] = powf (MAX (around[k], 0.0f), 2.2f) * much * exp2f (lrg_environment_get_exposure (env));
+		}
+		EndMode3D ();
+		if (!lrg_air_smoke_render (smoke, lrg_depth_prepass_get_depth_texture_id (self->prepass), iw, ih, self->cur_view, proj_m,
+		                           self->lights, around, &error))
+			g_log (RENDER_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE, "Smoke: %s", error->message);
+		enter_target (target, iw, ih);
+		begin_3d (proj_m, self->cur_view);
+		prof_end ("world3d.smoke");
 	}
 
 	/* Transparent: back to front, blended, without depth writes */

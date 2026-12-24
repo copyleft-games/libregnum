@@ -20,6 +20,7 @@
 #include "../world3d/lrg-world3d.h"
 #include "lrg-air-flow.h"
 #include "lrg-air-forces.h"
+#include "lrg-air-smoke.h"
 
 G_BEGIN_DECLS
 
@@ -84,5 +85,19 @@ LrgAirFlow * lrg_air_flow_component_get_flow (LrgAirFlowComponent *self);
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirForces * lrg_air_flow_component_get_forces (LrgAirFlowComponent *self);
+
+/**
+ * lrg_air_flow_component_get_smoke:
+ * @self: an #LrgAirFlowComponent
+ *
+ * The box of detailed air, where #LrgAirFlowComponent:smoke is on.  The
+ * renderer draws it.
+ *
+ * Returns: (transfer none) (nullable): the smoke
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgAirSmoke * lrg_air_flow_component_get_smoke (LrgAirFlowComponent *self);
 
 G_END_DECLS

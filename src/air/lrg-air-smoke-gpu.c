@@ -5,8 +5,9 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * LrgAirSmoke on the graphics card: the steps of lrg-air-smoke.c as compute
- * programs.  Pressure takes a fixed number of multigrid cycles from that of
- * the step before.
+ * programs.  Pressure takes a fixed number of conjugate gradient steps from
+ * that of the step before, each with a multigrid cycle; the sums they need are
+ * made on the card too.
  */
 
 #include "config.h"
@@ -31,6 +32,12 @@ typedef enum
 	P_SMOOTH,
 	P_RESTRICT,
 	P_PROLONG,
+	P_BEGIN,
+	P_SUM_RHO,
+	P_ADD_UP,
+	P_TURN,
+	P_APPLY,
+	P_ADVANCE,
 	P_CORRECT,
 	P_EXTEND,
 	P_FASTEST,
@@ -51,8 +58,13 @@ struct _SmokeGpu
 	LrgGpuBuffer    *r;
 	LrgGpuBuffer    *c;           /* faces and volume */
 	LrgGpuBuffer    *e;           /* what the outside says, 2 vec4 a cell */
-	LrgGpuBuffer    *p;           /* pressure of all levels */
-	LrgGpuBuffer    *b;           /* what flows out */
+	LrgGpuBuffer    *pressure;
+	LrgGpuBuffer    *p;           /* what a cycle finds, all levels */
+	LrgGpuBuffer    *b;           /* what is left over, all levels */
+	LrgGpuBuffer    *d;           /* the way of conjugate gradients */
+	LrgGpuBuffer    *q;           /* what flows out for it */
+	LrgGpuBuffer    *sums;        /* of groups of cells */
+	LrgGpuBuffer    *numbers;     /* rho, rho before, d q */
 	LrgGpuBuffer    *m;           /* faces and side of all levels */
 	LrgGpuBuffer    *patches;
 	LrgGpuBuffer    *balls;
@@ -145,9 +157,17 @@ static const gchar *emit_source =
 	"	a = mix (a, b, t.x);\n" \
 	"	return mix (mix (a.x, a.y, t.y), mix (a.z, a.w, t.y), t.z);\n" \
 	"}\n"
+/* here (): the flow at the face of cell i to the next one along k. */
 #define FOLLOW \
 	"vec3 flow (vec3 p) { float l, h; return vec3 (face (0, p, l, h), face (1, p, l, h), face (2, p, l, h)); }\n" \
-	"vec3 follow (vec3 p, float cells) { return p - cells * flow (p - 0.5 * cells * flow (p)); }\n"
+	"vec3 here (int i, int k) {\n" \
+	"	int s[3] = int[3] (1, u_n.x, u_n.x * u_n.y);\n" \
+	"	vec3 v;\n" \
+	"	for (int a = 0; a < 3; a++)\n" \
+	"		v[a] = a == k ? V[i][k] : 0.25 * (V[i][a] + V[i - s[a]][a] + V[i + s[k]][a] + V[i + s[k] - s[a]][a]);\n" \
+	"	return v;\n" \
+	"}\n" \
+	"vec3 follow (vec3 p, vec3 v, float cells) { return p - cells * flow (p - 0.5 * cells * v); }\n"
 
 static const gchar *carry_source =
 	HEAD V_IN W_OUT C_IN
@@ -162,7 +182,7 @@ static const gchar *carry_source =
 	"	for (int k = 0; k < 3; k++) {\n"
 	"		if (g[k] <= 0.0) { v[k] = V[i][k]; continue; }\n"
 	"		float l, h;\n"
-	"		v[k] = face (k, follow (vec3 (c) + 0.5 + 0.5 * vec3 (AX[k]), u_cells), l, h);\n"
+	"		v[k] = face (k, follow (vec3 (c) + 0.5 + 0.5 * vec3 (AX[k]), here (i, k), u_cells), l, h);\n"
 	"	}\n"
 	"	W[i] = v;\n"
 	"}\n";
@@ -181,8 +201,9 @@ static const gchar *carry_back_source =
 	"		if (g[k] <= 0.0) { v[k] = V[i][k]; continue; }\n"
 	"		vec3 p = vec3 (c) + 0.5 + 0.5 * vec3 (AX[k]);\n"
 	"		float l, h, a, b;\n"
-	"		float back = ahead (k, follow (p, -u_cells), a, b);\n"
-	"		a = face (k, follow (p, u_cells), l, h);\n"
+	"		vec3 v0 = here (i, k);\n"
+	"		float back = ahead (k, follow (p, v0, -u_cells), a, b);\n"
+	"		a = face (k, follow (p, v0, u_cells), l, h);\n"
 	"		v[k] = clamp (W[i][k] + 0.5 * (V[i][k] - back), l, h);\n"
 	"	}\n"
 	"	X[i] = v;\n"
@@ -332,6 +353,112 @@ static const gchar *prolong_source =
 	"	if (c.y > 0) d += M[i - u_n.x].y;\n"
 	"	if (c.z > 0) d += M[i - u_n.x * u_n.y].z;\n"
 	"	if (d > 1e-6) P[i] += P[u_to + q.x + u_next.x * (q.y + u_next.y * q.z)];\n"
+	"}\n";
+
+/* --- conjugate gradients: the pressure is X0, D the way it goes ----------- */
+
+#define X0_IO  "layout(std430, binding = 3) buffer BX0 { float X0[]; };\n"
+#define D_IO   "layout(std430, binding = 4) buffer BD { float D[]; };\n"
+#define Q_IO   "layout(std430, binding = 5) buffer BQ { float Q[]; };\n"
+#define SUMS   "layout(std430, binding = 6) buffer BSUM { float sums[]; };\n"
+#define KNOWN  "layout(std430, binding = 7) buffer BK { float rho, before, way; };\n"
+/* Around, for a field of level 0. */
+#define NEAR(field) \
+	"float near (ivec3 c, int i, out float d) {\n" \
+	"	vec4 m = M[i];\n" \
+	"	int y = u_n.x, z = u_n.x * u_n.y;\n" \
+	"	float s = 0.0;\n" \
+	"	d = m.w + m.x + m.y + m.z;\n" \
+	"	if (m.x > 0.0) s += m.x * " field "[i + 1];\n" \
+	"	if (m.y > 0.0) s += m.y * " field "[i + y];\n" \
+	"	if (m.z > 0.0) s += m.z * " field "[i + z];\n" \
+	"	if (c.x > 0) { float g = M[i - 1].x; d += g; s += g * " field "[i - 1]; }\n" \
+	"	if (c.y > 0) { float g = M[i - y].y; d += g; s += g * " field "[i - y]; }\n" \
+	"	if (c.z > 0) { float g = M[i - z].z; d += g; s += g * " field "[i - z]; }\n" \
+	"	return s;\n" \
+	"}\n"
+/* Adds up what 64 cells have. */
+#define GROUP_SUM \
+	"shared float part[64];\n" \
+	"void add_up () {\n" \
+	"	memoryBarrierShared (); barrier ();\n" \
+	"	if (gl_LocalInvocationIndex != 0u) return;\n" \
+	"	float s = 0.0;\n" \
+	"	for (int j = 0; j < 64; j++) s += part[j];\n" \
+	"	uvec3 w = gl_WorkGroupID, n = gl_NumWorkGroups;\n" \
+	"	sums[w.x + n.x * (w.y + n.y * w.z)] = s;\n" \
+	"}\n"
+
+static const gchar *begin_source =
+	HEAD P_IO B_IO M_IN X0_IO D_IO NEAR ("X0")
+	"void main () {\n"
+	"	ivec3 c = ivec3 (gl_GlobalInvocationID);\n"
+	"	if (any (greaterThanEqual (c, u_n))) return;\n"
+	"	int i = at (c);\n"
+	"	float d;\n"
+	"	float s = near (c, i, d);\n"
+	"	if (d <= 1e-6) X0[i] = 0.0;\n"
+	"	B[i] = d > 1e-6 ? B[i] + s - d * X0[i] : 0.0;\n"
+	"	D[i] = 0.0;\n"
+	"	P[i] = 0.0;\n"
+	"}\n";
+
+static const gchar *sum_rho_source =
+	HEAD P_IO B_IO SUMS GROUP_SUM
+	"void main () {\n"
+	"	ivec3 c = ivec3 (gl_GlobalInvocationID);\n"
+	"	part[gl_LocalInvocationIndex] = any (greaterThanEqual (c, u_n)) ? 0.0 : P[at (c)] * B[at (c)];\n"
+	"	add_up ();\n"
+	"}\n";
+
+static const gchar *add_up_source =
+	"layout(local_size_x = 1) in;\n"
+	SUMS KNOWN
+	"uniform int u_count;\n"
+	"uniform int u_what;\n"
+	"void main () {\n"
+	"	float s = 0.0;\n"
+	"	for (int j = 0; j < u_count; j++) s += sums[j];\n"
+	"	if (u_what == 0) { before = rho; rho = s; }\n"
+	"	else if (u_what == 1) { before = 0.0; rho = s; }\n"
+	"	else way = s;\n"
+	"}\n";
+
+static const gchar *turn_source =
+	HEAD P_IO D_IO KNOWN
+	"void main () {\n"
+	"	ivec3 c = ivec3 (gl_GlobalInvocationID);\n"
+	"	if (any (greaterThanEqual (c, u_n))) return;\n"
+	"	int i = at (c);\n"
+	"	D[i] = P[i] + (before > 0.0 ? rho / before : 0.0) * D[i];\n"
+	"	P[i] = 0.0;\n"
+	"}\n";
+
+static const gchar *apply_source =
+	HEAD M_IN D_IO Q_IO SUMS GROUP_SUM NEAR ("D")
+	"void main () {\n"
+	"	ivec3 c = ivec3 (gl_GlobalInvocationID);\n"
+	"	float v = 0.0;\n"
+	"	if (all (lessThan (c, u_n))) {\n"
+	"		int i = at (c);\n"
+	"		float d;\n"
+	"		float s = near (c, i, d);\n"
+	"		Q[i] = d > 1e-6 ? d * D[i] - s : 0.0;\n"
+	"		v = Q[i] * D[i];\n"
+	"	}\n"
+	"	part[gl_LocalInvocationIndex] = v;\n"
+	"	add_up ();\n"
+	"}\n";
+
+static const gchar *advance_source =
+	HEAD B_IO X0_IO D_IO Q_IO KNOWN
+	"void main () {\n"
+	"	ivec3 c = ivec3 (gl_GlobalInvocationID);\n"
+	"	if (any (greaterThanEqual (c, u_n))) return;\n"
+	"	int i = at (c);\n"
+	"	float a = way > 0.0 && rho > 0.0 ? rho / way : 0.0;\n"
+	"	X0[i] += a * D[i];\n"
+	"	B[i] -= a * Q[i];\n"
 	"}\n";
 
 static const gchar *correct_source =
@@ -497,7 +624,8 @@ _lrg_air_smoke_gpu_new (LrgAirSmoke    *self,
                         GError        **error)
 {
 	const gchar *source[N_PROGRAMS] = { patch_source, emit_source, carry_source, carry_back_source, curl_source, push_source,
-		                                outflow_source, smooth_source, restrict_source, prolong_source, correct_source,
+		                                outflow_source, smooth_source, restrict_source, prolong_source, begin_source, sum_rho_source,
+		                                add_up_source, turn_source, apply_source, advance_source, correct_source,
 		                                extend_source, fastest_source, pass_source, read_source, picture_source };
 	SmokeGpu    *g = g_new0 (SmokeGpu, 1);
 	const gsize  n = self->total;
@@ -518,7 +646,7 @@ _lrg_air_smoke_gpu_new (LrgAirSmoke    *self,
 		g->offset[i] = g->all;
 		g->all += (gsize) size[0] * (gsize) size[1] * (gsize) size[2];
 		g->n_levels++;
-		if (MAX (MAX (size[0], size[1]), size[2]) <= 4)
+		if (MAX (MAX (size[0], size[1]), size[2]) <= 6)
 			break;
 		for (k = 0; k < 3; k++)
 			size[k] = (size[k] + 1) / 2;
@@ -533,6 +661,11 @@ _lrg_air_smoke_gpu_new (LrgAirSmoke    *self,
 	BUFFER (r, 8u * n)
 	BUFFER (c, 16u * n)
 	BUFFER (e, 32u * n)
+	BUFFER (pressure, 4u * n)
+	BUFFER (d, 4u * n)
+	BUFFER (q, 4u * n)
+	BUFFER (sums, 4u * (n / 64u + 1u))
+	BUFFER (numbers, 16u)
 	BUFFER (p, 4u * g->all)
 	BUFFER (b, 4u * g->all)
 	BUFFER (m, 16u * g->all)
@@ -552,6 +685,7 @@ _lrg_air_smoke_gpu_new (LrgAirSmoke    *self,
 	lrg_gpu_buffer_clear (g->e);
 	lrg_gpu_buffer_clear (g->p);
 	lrg_gpu_buffer_clear (g->b);
+	lrg_gpu_buffer_clear (g->pressure);
 	g->last = g_new0 (gfloat, 5u * n);
 	return g;
 }
@@ -572,6 +706,11 @@ _lrg_air_smoke_gpu_free (SmokeGpu *g)
 	g_clear_object (&g->r);
 	g_clear_object (&g->c);
 	g_clear_object (&g->e);
+	g_clear_object (&g->pressure);
+	g_clear_object (&g->d);
+	g_clear_object (&g->q);
+	g_clear_object (&g->sums);
+	g_clear_object (&g->numbers);
 	g_clear_object (&g->p);
 	g_clear_object (&g->b);
 	g_clear_object (&g->m);
@@ -652,51 +791,88 @@ _lrg_air_smoke_gpu_place (LrgAirSmoke *self)
 }
 
 static void
+smooth (LrgAirSmoke *self,
+        guint        level,
+        gint         color)
+{
+	SmokeGpu *g = self->gpu;
+
+	lrg_gpu_program_set_int (g->program[P_SMOOTH], "u_from", (gint) g->offset[level]);
+	lrg_gpu_program_set_int (g->program[P_SMOOTH], "u_color", color);
+	dispatch (self, P_SMOOTH, g->size[level]);
+}
+
+/* One cycle for what is left over in b, from 0; the same forwards and back, as
+ * conjugate gradients need it. */
+static void
+cycle (LrgAirSmoke *self)
+{
+	SmokeGpu *g = self->gpu;
+	guint     l;
+	guint     i;
+
+	for (l = 0; l + 1u < g->n_levels; l++)
+	{
+		smooth (self, l, 0);
+		smooth (self, l, 1);
+		lrg_gpu_program_set_ints (g->program[P_RESTRICT], "u_n", g->size[l], 3);
+		lrg_gpu_program_set_ints (g->program[P_RESTRICT], "u_next", g->size[l + 1u], 3);
+		lrg_gpu_program_set_int (g->program[P_RESTRICT], "u_from", (gint) g->offset[l]);
+		lrg_gpu_program_set_int (g->program[P_RESTRICT], "u_to", (gint) g->offset[l + 1u]);
+		lrg_gpu_compute_dispatch (g->compute, g->program[P_RESTRICT], (guint) groups (g->size[l + 1u][0]),
+		                          (guint) groups (g->size[l + 1u][1]), (guint) groups (g->size[l + 1u][2]));
+		lrg_gpu_compute_barrier (g->compute, LRG_GPU_BARRIER_STORAGE);
+	}
+	for (i = 0; i < 8; i++)
+		smooth (self, l, i < 4 ? (gint) (i & 1u) : (gint) (~i & 1u));
+	for (; l > 0; l--)
+	{
+		lrg_gpu_program_set_ints (g->program[P_PROLONG], "u_next", g->size[l], 3);
+		lrg_gpu_program_set_int (g->program[P_PROLONG], "u_from", (gint) g->offset[l - 1u]);
+		lrg_gpu_program_set_int (g->program[P_PROLONG], "u_to", (gint) g->offset[l]);
+		dispatch (self, P_PROLONG, g->size[l - 1u]);
+		smooth (self, l - 1u, 1);
+		smooth (self, l - 1u, 0);
+	}
+}
+
+static void
+add_up (LrgAirSmoke *self,
+        gint         what)
+{
+	SmokeGpu *g = self->gpu;
+
+	lrg_gpu_program_set_int (g->program[P_ADD_UP], "u_count", groups (self->n[0]) * groups (self->n[1]) * groups (self->n[2]));
+	lrg_gpu_program_set_int (g->program[P_ADD_UP], "u_what", what);
+	lrg_gpu_compute_dispatch (g->compute, g->program[P_ADD_UP], 1, 1, 1);
+	lrg_gpu_compute_barrier (g->compute, LRG_GPU_BARRIER_STORAGE);
+}
+
+static void
 solve_pressure (LrgAirSmoke *self)
 {
 	SmokeGpu *g = self->gpu;
 	guint     turn;
-	guint     l;
-	guint     i;
 
 	lrg_gpu_buffer_bind (g->p, 0);
 	lrg_gpu_buffer_bind (g->b, 1);
 	lrg_gpu_buffer_bind (g->m, 2);
-#define SMOOTH(level, color) \
-	lrg_gpu_program_set_int (g->program[P_SMOOTH], "u_from", (gint) g->offset[level]); \
-	lrg_gpu_program_set_int (g->program[P_SMOOTH], "u_color", (color)); \
-	dispatch (self, P_SMOOTH, g->size[level]);
+	lrg_gpu_buffer_bind (g->pressure, 3);
+	lrg_gpu_buffer_bind (g->d, 4);
+	lrg_gpu_buffer_bind (g->q, 5);
+	lrg_gpu_buffer_bind (g->sums, 6);
+	lrg_gpu_buffer_bind (g->numbers, 7);
+	dispatch (self, P_BEGIN, self->n);
 	for (turn = 0; turn < self->cycles; turn++)
 	{
-		for (l = 0; l + 1u < g->n_levels; l++)
-		{
-			SMOOTH (l, 0)
-			SMOOTH (l, 1)
-			lrg_gpu_program_set_ints (g->program[P_RESTRICT], "u_n", g->size[l], 3);
-			lrg_gpu_program_set_ints (g->program[P_RESTRICT], "u_next", g->size[l + 1u], 3);
-			lrg_gpu_program_set_int (g->program[P_RESTRICT], "u_from", (gint) g->offset[l]);
-			lrg_gpu_program_set_int (g->program[P_RESTRICT], "u_to", (gint) g->offset[l + 1u]);
-			lrg_gpu_compute_dispatch (g->compute, g->program[P_RESTRICT], (guint) groups (g->size[l + 1u][0]),
-			                          (guint) groups (g->size[l + 1u][1]), (guint) groups (g->size[l + 1u][2]));
-			lrg_gpu_compute_barrier (g->compute, LRG_GPU_BARRIER_STORAGE);
-		}
-		for (i = 0; i < 4; i++)
-		{
-			SMOOTH (l, 0)
-			SMOOTH (l, 1)
-		}
-		for (; l > 0; l--)
-		{
-			lrg_gpu_program_set_ints (g->program[P_PROLONG], "u_next", g->size[l], 3);
-			lrg_gpu_program_set_int (g->program[P_PROLONG], "u_from", (gint) g->offset[l - 1u]);
-			lrg_gpu_program_set_int (g->program[P_PROLONG], "u_to", (gint) g->offset[l]);
-			dispatch (self, P_PROLONG, g->size[l - 1u]);
-			SMOOTH (l - 1u, 1)
-			SMOOTH (l - 1u, 0)
-			SMOOTH (l - 1u, 1)
-		}
+		cycle (self);
+		dispatch (self, P_SUM_RHO, self->n);
+		add_up (self, turn == 0 ? 1 : 0);
+		dispatch (self, P_TURN, self->n);
+		dispatch (self, P_APPLY, self->n);
+		add_up (self, 2);
+		dispatch (self, P_ADVANCE, self->n);
 	}
-#undef SMOOTH
 }
 
 void
@@ -765,7 +941,7 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 	dispatch (self, P_OUTFLOW, self->n);
 	solve_pressure (self);
 	BIND_ALL
-	lrg_gpu_buffer_bind (g->p, 1);
+	lrg_gpu_buffer_bind (g->pressure, 1);
 	dispatch (self, P_CORRECT, self->n);
 	dispatch (self, P_EXTEND, self->n);
 
@@ -862,7 +1038,7 @@ _lrg_air_smoke_gpu_write (LrgAirSmoke  *self,
 
 	lrg_gpu_buffer_write (g->v, 0, velocity, 16u * self->total);
 	lrg_gpu_buffer_write (g->s, 0, scalars, 8u * self->total);
-	lrg_gpu_buffer_clear (g->p);
+	lrg_gpu_buffer_clear (g->pressure);
 	lrg_gpu_buffer_clear (g->e);
 	g_clear_object (&g->out_later);
 }

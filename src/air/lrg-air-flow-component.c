@@ -16,6 +16,7 @@
 #include "lrg-air-flow-component.h"
 #include "lrg-air-flow-private.h"
 #include "lrg-air-follow.h"
+#include "lrg-air-smoke-component.h"
 #include "../world3d/lrg-entity3d.h"
 
 struct _LrgAirFlowComponent
@@ -35,10 +36,15 @@ struct _LrgAirFlowComponent
 	gboolean      push;
 	gboolean      follow_all;
 	gboolean      live;
+	gboolean      smoky;
+	gfloat        smoke_size[3];
+	guint         smoke_level;
 
 	LrgAirGrid   *grid;
 	LrgAirFlow   *flow;
 	LrgAirForces *forces;
+	LrgAirSmoke  *smoke;
+	LrgWorld3D   *shown_in;         /* not a reference */
 	GHashTable   *followers;
 	gboolean      wind_new;
 	gboolean      outside_new;
@@ -65,16 +71,32 @@ enum
 	PROP_PUSH_BODIES,
 	PROP_FOLLOW_ALL,
 	PROP_LIVE,
+	PROP_SMOKE,
+	PROP_SMOKE_SIZE_X,
+	PROP_SMOKE_SIZE_Y,
+	PROP_SMOKE_SIZE_Z,
+	PROP_SMOKE_LEVEL,
 	N_PROPS
 };
 
 static GParamSpec *properties[N_PROPS];
 
 static void
+drop_smoke (LrgAirFlowComponent *self)
+{
+	if (self->shown_in != NULL)
+		g_object_set_data (G_OBJECT (self->shown_in), "lrg-air-smoke", NULL);
+	self->shown_in = NULL;
+	g_clear_object (&self->smoke);
+}
+
+static void
 drop (LrgAirFlowComponent *self)
 {
 	GHashTableIter iter;
 	gpointer       object;
+
+	drop_smoke (self);
 
 	if (self->followers != NULL && self->flow != NULL)
 	{
@@ -153,6 +175,71 @@ lrg_air_flow_component_get_forces (LrgAirFlowComponent *self)
 	return lrg_air_flow_component_get_flow (self) != NULL ? self->forces : NULL;
 }
 
+LrgAirSmoke *
+lrg_air_flow_component_get_smoke (LrgAirFlowComponent *self)
+{
+	LrgWorld3D        *world;
+	g_autoptr(GError)  error = NULL;
+	gfloat             matrix[16];
+	gfloat             center[3];
+
+	g_return_val_if_fail (LRG_IS_AIR_FLOW_COMPONENT (self), NULL);
+
+	if (self->smoke != NULL || !self->smoky || lrg_air_flow_component_get_flow (self) == NULL)
+		return self->smoke;
+	world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	lrg_entity3d_get_world_matrix (lrg_component_get_entity (LRG_COMPONENT (self)), matrix);
+	center[0] = matrix[12];
+	center[1] = matrix[13] + 0.5f * self->smoke_size[1];
+	center[2] = matrix[14];
+	self->smoke = lrg_air_smoke_new (self->flow, center, self->smoke_size, self->smoke_level, LRG_AIR_BACKEND_AUTO, NULL, &error);
+	if (self->smoke == NULL)
+	{
+		g_warning ("LrgAirFlowComponent: no smoke: %s", error->message);
+		self->smoky = FALSE;
+		return NULL;
+	}
+	/* where the renderer looks for it */
+	self->shown_in = world;
+	g_object_set_data (G_OBJECT (world), "lrg-air-smoke", self->smoke);
+	return self->smoke;
+}
+
+/* The box stands round what smokes. */
+static void
+lead_smoke (LrgAirFlowComponent *self,
+            LrgWorld3D          *world)
+{
+	g_autoptr(GPtrArray) sources = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_SMOKE_COMPONENT);
+	gfloat               lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+	gfloat               hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+	gfloat               center[3];
+	guint                i;
+	guint                k;
+
+	for (i = 0; i < sources->len; i++)
+	{
+		LrgComponent *c = g_ptr_array_index (sources, i);
+		gfloat        m[16];
+
+		if (!lrg_component_get_enabled (c) || lrg_component_get_entity (c) == NULL)
+			continue;
+		lrg_entity3d_get_world_matrix (lrg_component_get_entity (c), m);
+		for (k = 0; k < 3; k++)
+		{
+			lo[k] = MIN (lo[k], m[12u + k]);
+			hi[k] = MAX (hi[k], m[12u + k]);
+		}
+	}
+	if (lo[0] > hi[0])
+		return;
+	for (k = 0; k < 3; k++)
+		center[k] = 0.5f * (lo[k] + hi[k]);
+	/* smoke rises: two thirds of the box lie over it */
+	center[1] += 0.17f * self->smoke_size[1];
+	lrg_air_smoke_set_center (self->smoke, center);
+}
+
 LrgAirFlowComponent *
 lrg_air_flow_component_find (LrgWorld3D *world)
 {
@@ -187,6 +274,12 @@ lrg_air_flow_component_fixed_update (LrgComponent *component,
 	if (self->turn++ % 30u == 0)
 		_lrg_air_follow_world (self->flow, lrg_world3d_get_root (world), self->follow_all, self->followers);
 	lrg_air_flow_step (self->flow, step);
+	if (lrg_air_flow_component_get_smoke (self) != NULL)
+	{
+		if (self->turn % 15u == 0)
+			lead_smoke (self, world);
+		lrg_air_smoke_step (self->smoke, step);
+	}
 	physics = lrg_world3d_get_physics (world);
 	if (self->push && physics != NULL)
 		(void) lrg_air_forces_apply (self->forces, physics, step);
@@ -231,6 +324,11 @@ lrg_air_flow_component_get_property (GObject    *object,
 	case PROP_PUSH_BODIES:  g_value_set_boolean (value, self->push); break;
 	case PROP_FOLLOW_ALL:   g_value_set_boolean (value, self->follow_all); break;
 	case PROP_LIVE:         g_value_set_boolean (value, self->live); break;
+	case PROP_SMOKE:        g_value_set_boolean (value, self->smoky); break;
+	case PROP_SMOKE_SIZE_X: g_value_set_float (value, self->smoke_size[0]); break;
+	case PROP_SMOKE_SIZE_Y: g_value_set_float (value, self->smoke_size[1]); break;
+	case PROP_SMOKE_SIZE_Z: g_value_set_float (value, self->smoke_size[2]); break;
+	case PROP_SMOKE_LEVEL:  g_value_set_uint (value, self->smoke_level); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -261,6 +359,11 @@ lrg_air_flow_component_set_property (GObject      *object,
 	case PROP_PUSH_BODIES:  self->push = g_value_get_boolean (value); break;
 	case PROP_FOLLOW_ALL:   self->follow_all = g_value_get_boolean (value); break;
 	case PROP_LIVE:         self->live = g_value_get_boolean (value); break;
+	case PROP_SMOKE:        self->smoky = g_value_get_boolean (value); drop_smoke (self); break;
+	case PROP_SMOKE_SIZE_X: self->smoke_size[0] = g_value_get_float (value); drop_smoke (self); break;
+	case PROP_SMOKE_SIZE_Y: self->smoke_size[1] = g_value_get_float (value); drop_smoke (self); break;
+	case PROP_SMOKE_SIZE_Z: self->smoke_size[2] = g_value_get_float (value); drop_smoke (self); break;
+	case PROP_SMOKE_LEVEL:  self->smoke_level = g_value_get_uint (value); drop_smoke (self); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -415,6 +518,53 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_LIVE] = g_param_spec_boolean ("live", NULL, "Follows doors and destruction", TRUE, flags);
+
+	/**
+	 * LrgAirFlowComponent:smoke:
+	 *
+	 * Whether there is a box of detailed air with smoke that can be seen
+	 * (#LrgAirSmoke).  It goes with the #LrgAirSmokeComponents of the level.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SMOKE] = g_param_spec_boolean ("smoke", NULL, "Air in detail near the action", FALSE, flags);
+
+	/**
+	 * LrgAirFlowComponent:smoke-size-x:
+	 *
+	 * Metres of that box along x.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SMOKE_SIZE_X] = g_param_spec_float ("smoke-size-x", NULL, "m along x", 1.0f, 256.0f, 6.0f, flags);
+
+	/**
+	 * LrgAirFlowComponent:smoke-size-y:
+	 *
+	 * Metres up.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SMOKE_SIZE_Y] = g_param_spec_float ("smoke-size-y", NULL, "m up", 1.0f, 256.0f, 4.0f, flags);
+
+	/**
+	 * LrgAirFlowComponent:smoke-size-z:
+	 *
+	 * Metres along z.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SMOKE_SIZE_Z] = g_param_spec_float ("smoke-size-z", NULL, "m along z", 1.0f, 256.0f, 6.0f, flags);
+
+	/**
+	 * LrgAirFlowComponent:smoke-level:
+	 *
+	 * How large its cells are: 0 for #LrgAirFlowComponent:cell, 1 for twice
+	 * and 2 for four times that.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SMOKE_LEVEL] = g_param_spec_uint ("smoke-level", NULL, "Level of the grid", 0, 2, 0, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -432,6 +582,8 @@ lrg_air_flow_component_init (LrgAirFlowComponent *self)
 	self->gravity = 9.81f;
 	self->push = TRUE;
 	self->live = TRUE;
+	self->smoke_size[0] = self->smoke_size[2] = 6.0f;
+	self->smoke_size[1] = 4.0f;
 }
 
 LrgAirFlowComponent *
