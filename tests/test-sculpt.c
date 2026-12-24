@@ -919,6 +919,20 @@ test_masks_and_sets (void)
 	assert_sound (sculpt);
 }
 
+/* A file of this test's own in the temporary folder: another run of the
+ * tests, or another user's, has its own. */
+static gchar *
+temp_file (const gchar *tmpl)
+{
+	g_autoptr(GError) error = NULL;
+	gchar            *path = NULL;
+	gint              fd = g_file_open_tmp (tmpl, &path, &error);
+
+	g_assert_no_error (error);
+	g_close (fd, NULL);
+	return path;
+}
+
 static void
 test_save (void)
 {
@@ -984,7 +998,7 @@ test_save (void)
 
 	/* a plain mesh file */
 	{
-		g_autofree gchar      *path = g_build_filename (g_get_tmp_dir (), "lrg-test-sculpt.rmesh", NULL);
+		g_autofree gchar      *path = temp_file ("lrg-test-sculpt-XXXXXX.rmesh");
 		g_autoptr(LrgMeshData) again = NULL;
 
 		{

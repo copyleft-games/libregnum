@@ -405,6 +405,20 @@ test_levels (void)
 	g_assert_cmpfloat (scale, ==, 1.0f);
 }
 
+/* A file of this test's own in the temporary folder: another run of the
+ * tests, or another user's, has its own. */
+static gchar *
+temp_file (const gchar *tmpl)
+{
+	g_autoptr(GError) error = NULL;
+	gchar            *path = NULL;
+	gint              fd = g_file_open_tmp (tmpl, &path, &error);
+
+	g_assert_no_error (error);
+	g_close (fd, NULL);
+	return path;
+}
+
 static void
 test_yaml (void)
 {
@@ -433,7 +447,7 @@ test_yaml (void)
 	g_assert_nonnull (strstr (text, "motion_blur: false"));
 	g_assert_nonnull (strstr (text, "tone_map: reinhard"));
 	g_assert_null (strstr (text, "bloom"));
-	path = g_build_filename (g_get_tmp_dir (), "lrg-test-quality.yaml", NULL);
+	path = temp_file ("lrg-test-quality-XXXXXX.yaml");
 	g_assert_true (lrg_render_quality_save_to_file (q, path, &error));
 	g_assert_no_error (error);
 	back = lrg_render_quality_new_from_file (path, &error);
@@ -2172,6 +2186,21 @@ test_gpu_replay (void)
 	g_assert_cmpint (most, <=, 1);
 }
 
+/* How many textures the driver holds. */
+static guint
+count_textures (void)
+{
+	typedef guchar (*IsTextureFn) (guint texture);
+	IsTextureFn is_texture = (IsTextureFn) rlGetProcAddress ("glIsTexture");
+	guint       n = 0;
+	guint       i;
+
+	g_assert_nonnull (is_texture);
+	for (i = 1; i < 8192; i++)
+		n += is_texture (i) != 0 ? 1 : 0;
+	return n;
+}
+
 /* A picture nothing draws any more gives its history back; drawing it
  * again starts it anew. */
 static void
@@ -2181,6 +2210,7 @@ test_gpu_forget (void)
 	g_autoptr(LrgWorld3DRenderer) r = NULL;
 	g_auto(Pic)                   a = { NULL, 0, 0 };
 	LrgWorld3DView                view;
+	guint                         alone;
 
 	NEED_GPU ();
 	world = plain_world (NULL);
@@ -2188,11 +2218,16 @@ test_gpu_forget (void)
 	view.width = 32.0f;
 	view.height = 18.0f;
 	r = renderer_with ("{temporal_antialiasing: true, shadows: false}");
-	lrg_world3d_renderer_set_history_id (r, 3);
 	a = shoot (r, world, &view, 2, NULL);
+	alone = count_textures ();
+	lrg_world3d_renderer_set_history_id (r, 3);
+	pic_clear (&a);
+	a = shoot (r, world, &view, 2, NULL);
+	g_assert_cmpuint (count_textures (), >, alone);
 	lrg_world3d_renderer_set_history_id (r, 0);
 	pic_clear (&a);
 	a = shoot (r, world, &view, 1400, NULL);
+	g_assert_cmpuint (count_textures (), ==, alone);
 	lrg_world3d_renderer_set_history_id (r, 3);
 	pic_clear (&a);
 	a = shoot (r, world, &view, 2, NULL);

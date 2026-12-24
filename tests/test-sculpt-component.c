@@ -213,6 +213,20 @@ test_cancel (void)
 	g_assert_true (lrg_sculpt_component_undo (clay));
 }
 
+/* A file of this test's own in the temporary folder: another run of the
+ * tests, or another user's, has its own. */
+static gchar *
+temp_file (const gchar *tmpl)
+{
+	g_autoptr(GError) error = NULL;
+	gchar            *path = NULL;
+	gint              fd = g_file_open_tmp (tmpl, &path, &error);
+
+	g_assert_no_error (error);
+	g_close (fd, NULL);
+	return path;
+}
+
 static void
 test_saved_game (void)
 {
@@ -224,7 +238,7 @@ test_saved_game (void)
 	g_autoptr(GBytes)     bytes = NULL;
 	g_autoptr(GBytes)     broken = g_bytes_new_static ("nonsense", 8);
 	g_autoptr(GError)     error = NULL;
-	g_autofree gchar     *path = g_build_filename (g_get_tmp_dir (), "lrg-test-clay.rmesh", NULL);
+	g_autofree gchar     *path = temp_file ("lrg-test-clay-XXXXXX.rmesh");
 	const gfloat          top[3] = { 0.0f, 0.5f, 0.0f };
 	const gfloat          down[3] = { 0.0f, -1.0f, 0.0f };
 

@@ -239,6 +239,14 @@ engine.shutdown()
 | Pathfinding | A* pathfinding on navigation grids                          |
 | Procgen     | Seeded dungeon, cave, WFC and noise map generation (YAML)    |
 | Voxel       | Streamed voxel worlds, greedy/smooth meshing, light, .vox/.qb models, rigged voxel characters, editor tools |
+| Modelling   | CPU meshes from distance fields, profiles and recipes; exact booleans; sculpting in games and editor |
+| Groom       | Hair, fur and feathers on any mesh, from =.rgroom= files     |
+| Person      | Skinned people with clothes and hair from text files         |
+| Landscape   | Land to the horizon: fields, roads, trees, grass, stones     |
+| Pixel Art   | Palettes, drawing tools, cleanup, sprite sheets baked from 3D models |
+| Cinematic   | Cutscenes in a running game, physical cameras, films         |
+| Path Tracer | Photoreal stills and films on the CPU                        |
+| Generate    | Assets from outside services, checked and with a provenance record |
 | Physics     | Rigid body physics                                           |
 | I18N        | Localization support                                         |
 | Net         | Client/server networking                                     |

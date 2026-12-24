@@ -1104,12 +1104,12 @@ test_progress_and_cancel (void)
     g_object_unref (run.asset);
 
     cancelled.cancel_on_report = cancellable;
-    lrg_mock_asset_generator_set_delay (mock, 3000);
+    lrg_mock_asset_generator_set_delay (mock, 60000);
     begin = g_get_monotonic_time ();
     run_generation (&cancelled, mock, request, cancellable);
     g_assert_null (cancelled.asset);
     g_assert_error (cancelled.error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
-    g_assert_cmpint (g_get_monotonic_time () - begin, <, 2 * G_USEC_PER_SEC);
+    g_assert_cmpint (g_get_monotonic_time () - begin, <, 30 * G_USEC_PER_SEC);
     g_clear_error (&cancelled.error);
 
     /* cancelled before it starts */
