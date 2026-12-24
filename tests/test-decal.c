@@ -874,6 +874,81 @@ test_decal_gpu_light_set (void)
 	gpu_clear (&g);
 }
 
+/* A program that puts @first in front of the hook's uniforms. */
+static Shader
+hook_program (const gchar *first)
+{
+	g_autofree gchar *fs = g_strconcat ("#version 330\nout vec4 finalColor;\n", first,
+	                                    "vec3 lrg_to_linear(vec3 c) { return c * c; }\n", lrg_decal_set_get_glsl (),
+	                                    "in vec3 at;\n"
+	                                    "void main() { vec4 c = vec4(1.0); vec3 n = vec3(0.0, 1.0, 0.0); "
+	                                    "float r = 1.0, m = 0.0; lrg_decals_apply(at, n, c, n, r, m); "
+	                                    "finalColor = c + vec4(n * r + m + float(mine), 0.0); }\n", NULL);
+	Shader            shader = LoadShaderFromMemory ("#version 330\nin vec3 vertexPosition;\nout vec3 at;\nuniform mat4 mvp;\n"
+	                                                 "void main() { at = vertexPosition; gl_Position = mvp * vec4(at, 1.0); }\n", fs);
+
+	g_assert_cmpuint (shader.id, !=, 0);
+	g_assert_cmpuint (shader.id, !=, rlGetShaderIdDefault ());
+	return shader;
+}
+
+/* OpenGL gives the id of a deleted program to the next one: the binder
+ * must not write to where the uniforms of the first were. */
+static void
+test_decal_reused_id (void)
+{
+	typedef void (*GetUniformivFn) (guint program, gint location, gint *out);
+	GetUniformivFn get;
+	Shader         a, b = { 0 };
+	Shader         others[8];
+	guint          id, n, i;
+	gint           value = 0, seven = 7;
+
+	if (!graphics_available)
+	{
+		g_test_skip ("No display available (headless environment)");
+		return;
+	}
+	get = (GetUniformivFn) rlGetProcAddress ("glGetUniformiv");
+	g_assert_nonnull (get);
+	a = hook_program ("const int mine = 0;\n");
+	id = a.id;
+	lrg_decal_set_bind_inactive (id);
+	rlDisableShader ();     /* one in use keeps its id */
+	UnloadShader (a);
+	/* those with another id stay, to use up the free ones */
+	for (n = 0; n < G_N_ELEMENTS (others); n++)
+	{
+		b = hook_program ("uniform int aa; uniform int ab; uniform int ac; uniform int ad;\n"
+		                  "#define mine (aa + ab + ac + ad)\n");
+		if (b.id == id)
+			break;
+		others[n] = b;
+	}
+	for (i = 0; i < n; i++)
+		UnloadShader (others[i]);
+	if (n == G_N_ELEMENTS (others))
+	{
+		g_test_skip ("this driver does not hand out the id again");
+		return;
+	}
+	rlEnableShader (b.id);
+	rlSetUniform (rlGetLocationUniform (b.id, "aa"), &seven, RL_SHADER_UNIFORM_INT, 1);
+	rlSetUniform (rlGetLocationUniform (b.id, "ab"), &seven, RL_SHADER_UNIFORM_INT, 1);
+	rlSetUniform (rlGetLocationUniform (b.id, "ac"), &seven, RL_SHADER_UNIFORM_INT, 1);
+	rlSetUniform (rlGetLocationUniform (b.id, "ad"), &seven, RL_SHADER_UNIFORM_INT, 1);
+	rlSetUniform (rlGetLocationUniform (b.id, "lrgDecalOn"), &seven, RL_SHADER_UNIFORM_INT, 1);
+	lrg_decal_set_bind_inactive (b.id);
+	get (b.id, rlGetLocationUniform (b.id, "lrgDecalOn"), &value);
+	g_assert_cmpint (value, ==, 0);
+	get (b.id, rlGetLocationUniform (b.id, "aa"), &value);
+	g_assert_cmpint (value, ==, 7);
+	get (b.id, rlGetLocationUniform (b.id, "ab"), &value);
+	g_assert_cmpint (value, ==, 7);
+	rlDisableShader ();
+	UnloadShader (b);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -892,6 +967,7 @@ main (int   argc,
 	g_test_add_func ("/decal/gpu-plain", test_decal_gpu_plain);
 	g_test_add_func ("/decal/gpu-grid", test_decal_gpu_grid);
 	g_test_add_func ("/decal/gpu-atlas", test_decal_gpu_atlas);
+	g_test_add_func ("/decal/reused-id", test_decal_reused_id);
 	g_test_add_func ("/decal/gpu-light-set", test_decal_gpu_light_set);
 
 	result = g_test_run ();

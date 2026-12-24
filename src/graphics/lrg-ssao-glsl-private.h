@@ -45,7 +45,7 @@ G_BEGIN_DECLS
  * @texture_unit: (inout): first free texture unit; advanced by the units
  *   bound (one when active, none when inactive)
  *
- * Looks up the hook's uniforms (cached per program id), binds the
+ * Looks up the hook's uniforms, binds the
  * result texture and sets the viewport and the on flag.  Makes
  * @shader_id the current program.
  */
