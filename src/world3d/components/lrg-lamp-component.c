@@ -7,7 +7,8 @@
  * What the lamp rules is found once, in the first update in a world, with the
  * brightness each light and material has by itself; from then on they get
  * that times the lamp's.  Materials are replaced by instances, so other
- * things that share them do not light up.
+ * things that share them do not light up.  When the lamp leaves its entity
+ * they get back what they had.
  */
 
 #include "config.h"
@@ -28,9 +29,13 @@
 
 typedef struct
 {
-	LrgLightComponent *light;       /* ref, or */
-	LrgMaterial       *material;    /* ref: an instance of ours */
-	gfloat             own;         /* intensity or emission strength */
+	LrgLightComponent        *light;       /* ref, or */
+	LrgMeshRendererComponent *mesh;        /* ref */
+	GObject                  *before;      /* ref: the material it was given, nullable */
+	LrgMaterial              *material;    /* ref: an instance of ours */
+	gfloat                    own;         /* intensity or emission strength */
+	gfloat                    color[3];    /* of the light by itself */
+	gboolean                  enabled;     /* so was the light */
 } Ruled;
 
 struct _LrgLampComponent
@@ -80,6 +85,8 @@ ruled_clear (gpointer data)
 	Ruled *r = (Ruled *) data;
 
 	g_clear_object (&r->light);
+	g_clear_object (&r->mesh);
+	g_clear_object (&r->before);
 	g_clear_object (&r->material);
 }
 
@@ -97,10 +104,12 @@ find_in (LrgLampComponent *self,
 		return;
 	if (light != NULL)
 	{
-		Ruled r = { NULL, NULL, 0.0f };
+		Ruled r = { 0 };
 
 		r.light = (LrgLightComponent *) g_object_ref (light);
 		r.own = lrg_light_component_get_intensity (r.light);
+		lrg_light_component_get_color (r.light, r.color);
+		r.enabled = lrg_component_get_enabled (light);
 		g_array_append_val (self->ruled, r);
 	}
 	if (mesh != NULL)
@@ -110,8 +119,12 @@ find_in (LrgLampComponent *self,
 		if (material != NULL && LRG_IS_MATERIAL (material) &&
 		    (own || lrg_material_get_emission_strength (LRG_MATERIAL (material)) > 0.0f))
 		{
-			Ruled r = { NULL, NULL, 0.0f };
+			Ruled r = { 0 };
 
+			r.mesh = (LrgMeshRendererComponent *) g_object_ref (mesh);
+			r.before = lrg_mesh_renderer_component_get_material (r.mesh);
+			if (r.before != NULL)
+				g_object_ref (r.before);
 			r.own = lrg_material_get_emission_strength (LRG_MATERIAL (material));
 			r.material = lrg_material_new_instance (LRG_MATERIAL (material));
 			/* a glow without a colour of its own is white */
@@ -125,6 +138,30 @@ find_in (LrgLampComponent *self,
 		find_in (self, lrg_entity3d_get_child (entity, i), FALSE);
 }
 
+/* Lights and meshes get back what they had before the lamp. */
+static void
+let_go (LrgLampComponent *self)
+{
+	guint i;
+
+	for (i = 0; i < self->ruled->len; i++)
+	{
+		Ruled *r = &g_array_index (self->ruled, Ruled, i);
+
+		if (r->light != NULL)
+		{
+			lrg_light_component_set_intensity (r->light, r->own);
+			lrg_light_component_set_color (r->light, r->color[0], r->color[1], r->color[2]);
+			lrg_component_set_enabled (LRG_COMPONENT (r->light), r->enabled);
+		}
+		/* unless somebody gave it another one since */
+		else if (lrg_mesh_renderer_component_get_material (r->mesh) == G_OBJECT (r->material))
+			lrg_mesh_renderer_component_set_material (r->mesh, r->before);
+	}
+	g_array_set_size (self->ruled, 0);
+	self->found = FALSE;
+}
+
 static void
 find (LrgLampComponent *self)
 {
@@ -133,7 +170,6 @@ find (LrgLampComponent *self)
 	if (self->found || entity == NULL)
 		return;
 	self->found = TRUE;
-	self->shown = -1.0f;
 	find_in (self, entity, TRUE);
 }
 
@@ -210,6 +246,17 @@ lrg_lamp_component_late_update (LrgComponent *component,
                                 gfloat        delta)
 {
 	step (LRG_LAMP_COMPONENT (component), delta);
+}
+
+static void
+lrg_lamp_component_detached_entity (LrgComponent *component,
+                                    LrgEntity3D  *entity)
+{
+	LrgLampComponent *self = LRG_LAMP_COMPONENT (component);
+
+	(void) entity;
+	let_go (self);
+	self->shown = -1.0f;
 }
 
 /* ==========================================================================
@@ -309,6 +356,7 @@ lrg_lamp_component_class_init (LrgLampComponentClass *klass)
 	object_class->get_property = lrg_lamp_component_get_property;
 	object_class->set_property = lrg_lamp_component_set_property;
 	component_class->late_update = lrg_lamp_component_late_update;
+	component_class->detached_entity = lrg_lamp_component_detached_entity;
 
 	/**
 	 * LrgLampComponent:on:
@@ -450,21 +498,11 @@ lrg_lamp_component_get_level (LrgLampComponent *self)
 void
 lrg_lamp_component_refresh (LrgLampComponent *self)
 {
-	guint i;
-
 	g_return_if_fail (LRG_IS_LAMP_COMPONENT (self));
 
-	/* what it had goes back to its own brightness first, to be found as it was */
-	for (i = 0; i < self->ruled->len; i++)
-	{
-		Ruled *r = &g_array_index (self->ruled, Ruled, i);
-
-		if (r->light != NULL)
-			lrg_light_component_set_intensity (r->light, r->own);
-		else
-			lrg_material_set_emission_strength (r->material, r->own);
-	}
-	g_array_set_size (self->ruled, 0);
-	self->found = FALSE;
+	/* to be found as it was; a fade goes on from where it is */
+	let_go (self);
+	if (self->shown >= 0.0f)
+		self->shown = 2.0f;
 	step (self, 0.0f);
 }
