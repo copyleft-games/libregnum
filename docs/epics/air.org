@@ -31,8 +31,23 @@ Air and liquids that behave: a shot in a small tiled room booms, runs down the c
 | 4 Shots, blasts, microphone | Muzzle blast, crack and mechanics apart; shockwaves from published data into the destruction system; a worn camera's microphone; ringing ears |
 | 5 Room gas | Pressure, temperature and mixture per room; flow through openings; forces; vents, tanks, leaks, decompression; oxygen, toxic and flammable gases; speed of sound |
 | 6 Smoke | 3D airflow near the action, heat and swirl, joined to =LrgFireSystem=, pushed by wind and bodies, lit live and path traced |
+| Wind (with 5 and 6) | One wind for the whole scene with real force on what stands in it; see below |
 | 7 Liquids | Buoyancy, drag and currents on bodies; moving water surfaces; splashes and pouring; bubbles, boiling, steam; underwater sound |
 | 8 Tools and proof | Editor panels, level files, scripting, quality levels, saving and network rules, physics test suite, showcase, documentation |
+
+* Wind
+Today cloth, grooms, grass, billboards, fire, rain, clouds and particles each have a wind of their own, and none of them knows of walls. The epic gives a scene one wind that all of them can follow.
+
+- *Three scales*: a cheap field over the whole level, bent around hills and buildings; flow through rooms, driven by the pressure differences between openings (phase 5); detailed airflow near the action (phase 6). A single query gives velocity, pressure, temperature and density of the air at a point.
+- *Shelter and channelling* from the shared grid: calm behind a wall, faster through a gap, a draft when two windows are open that stops when the door closes.
+- *Sources*: weather, fans and vents, pressure differences, heat, blasts, rotors, and the wake of moving bodies.
+- *Force on bodies*: drag, lift and torque on rigid bodies from shape, size and speed relative to the air, so that papers fly, bins roll, doors slam and tall things topple. Tested against terminal velocities and published drag coefficients.
+- *Everything soft follows*: cloth, grooms, foliage, billboards, rain, snow, particles, smoke, fire and water waves.
+- *Sound*: noise at the microphone, whistling gaps, sound that carries further downwind.
+- *Both ways*: bodies block and push the air.
+- The wind settings there are now keep working; following the shared wind is asked for per object or for the scene.
+
+Showcase: a window breaks in a storm. The curtains blow in, papers scatter, the smoke is drawn out and the outside is heard.
 
 * Status
 | Phase | State |
