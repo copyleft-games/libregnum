@@ -45,7 +45,7 @@ In a level:
 | =on-ground= | yes | |
 | =fuse= | -1 | s after the level begins; below 0 it waits for =lrg_air_charge_component_detonate()= |
 | =damage= | 1 | joules of damage for each joule of the wave |
-| =walls= | 16 | m around it in which walls count, by a grid of its own; 0 for open ground |
+| =walls= | 16 | m around it in which walls count, by a grid of its own; 0 for open ground. Above 32 its cells are 50 cm, not 25 |
 
 =lrg_air_charge_component_set_snapshot()= gives it the game's grid instead. =lrg_air_charge_component_get_field()= is the wave while it runs. Signal: =exploded=. Things pushed and broken in one step:
 
@@ -120,7 +120,7 @@ explode (LrgWorld3D     *world,
 :PROPERTIES:
 :CUSTOM_ID: air-blast-cost
 :END:
-A body in sight of the charge costs microseconds, one behind walls 0.6 ms on one core of an Intel Core Ultra X9 388H. =lrg_blast_field_advance()= looks at a few ahead of time. 200 loose bodies among 25 houses, nearly all hidden: 12 ms in the worst step, 128 ms over all of its 116; =lrg_blast_field_push_bodies()= takes 125 ms for them in one go. A charge in the level of =air-range= takes 6.3 ms in the step it goes off, with its grid and sound, and 3.5 ms at most after that.
+A body in sight of the charge costs microseconds, one behind walls up to a millisecond of one core, one round two corners more. Eight threads look, and corners that were found serve the neighbours. =lrg_blast_field_advance()= looks at a few ahead of time and at no more than 16 hidden ones a call, only one of them everywhere for a way round two corners; who is left is pushed a step or more later (150 crates in a town: the last after 0.15 s). 200 loose bodies among 25 houses: at worst 16 to 21 ms of the game's thread in a step on a machine that was busy with other programs, where it was 52 to 54 before: still more than a frame has; =lrg_blast_field_push_bodies()= does all at once. A charge in the level of =air-range= takes 6.3 ms in the step it goes off, with its grid and sound, and 3.5 ms at most after that.
 
 ** API
 :PROPERTIES:

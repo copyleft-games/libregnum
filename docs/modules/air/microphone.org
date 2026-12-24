@@ -22,7 +22,7 @@ main (void)
 }
 #+end_src
 
-It is an =LrgAudioEffect=, so it runs in blocks on the audio thread (no locks, no memory) as well as over a whole file, on up to 8 channels with one level control for all.
+It is an =LrgAudioEffect=, so it runs in blocks on the audio thread (no locks, no memory) as well as over a whole file, on up to 8 channels with one level control for all. Properties may be set while it runs: the audio thread sees all of a change or nothing.
 
 ** What it does
 :PROPERTIES:
