@@ -1105,6 +1105,99 @@ test_turned_house (void)
 }
 
 /* Empty space costs next to nothing. */
+/* Two rooms with a brick wall of 0.2 m between them, a closed door in it, and a
+ * table in the first. */
+static void
+test_walls (void)
+{
+	const gfloat              min[3] = { -2.0f, -2.0f, -2.0f };
+	const gfloat              size[3] = { 14.0f, 8.0f, 8.0f };
+	const gfloat              a[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              b[3] = { 4.0f, 3.0f, 3.5f };
+	const gfloat              c[3] = { 4.2f, 0.0f, 0.0f };
+	const gfloat              d[3] = { 8.0f, 3.0f, 3.5f };
+	const gfloat              in_a[3] = { 2.0f, 2.0f, 2.0f };
+	const gfloat              in_c[3] = { 6.0f, 2.0f, 2.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirMaterial) brick = lrg_air_material_new_preset ("brick");
+	g_autoptr(LrgAirMaterial) wood = lrg_air_material_new_preset ("door");
+	guint                     m_brick = lrg_air_grid_add_material (grid, brick);
+	guint                     m_door = lrg_air_grid_add_material (grid, wood);
+	guint                     door;
+	gfloat                    away[16];
+	guint                     turn;
+
+	/* all but the wall between, which has a hole of 0.9 x 2.0 m at z 1.0 */
+	box (grid, -0.2f, -0.2f, -0.2f, 0.0f, 3.2f, 3.7f, m_brick);
+	box (grid, 8.0f, -0.2f, -0.2f, 8.2f, 3.2f, 3.7f, m_brick);
+	box (grid, -0.2f, -0.2f, -0.2f, 8.2f, 0.0f, 3.7f, m_brick);
+	box (grid, -0.2f, 3.0f, -0.2f, 8.2f, 3.2f, 3.7f, m_brick);
+	box (grid, -0.2f, -0.2f, -0.2f, 8.2f, 3.2f, 0.0f, m_brick);
+	box (grid, -0.2f, -0.2f, 3.5f, 8.2f, 3.2f, 3.7f, m_brick);
+	box (grid, b[0], a[1], a[2], c[0], b[1], 1.0f, m_brick);
+	box (grid, b[0], a[1], 1.9f, c[0], b[1], d[2], m_brick);
+	box (grid, b[0], 2.0f, a[2], c[0], b[1], d[2], m_brick);
+	door = box (grid, 4.08f, 0.0f, 1.0f, 4.12f, 2.0f, 1.9f, m_door);
+	lrg_math3d_identity (away);
+	away[12] = 4.1f;
+	away[13] = 1.0f;
+	away[14] = 1.45f;
+	for (turn = 0; turn < 3; turn++)
+	{
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+		gfloat                    to_wall = 0.0f;
+		gfloat                    to_door = 0.0f;
+		gfloat                    leak = 0.0f;
+		gfloat                    outer = 0.0f;
+		guint                     first;
+		guint                     second;
+		guint                     i;
+
+		/* closed; open; closed again through the live path */
+		lrg_air_grid_set_shape_enabled (grid, door, turn != 1);
+		while (lrg_air_grid_update (grid))
+			;
+		snap = lrg_air_grid_ref_snapshot (grid);
+		first = lrg_air_snapshot_get_room_at (snap, in_a);
+		second = lrg_air_snapshot_get_room_at (snap, in_c);
+		g_assert_cmpuint (first, !=, 0);
+		g_assert_cmpuint (second, !=, 0);
+		g_assert_cmpuint (first, !=, second);
+		for (i = 0; i < lrg_air_snapshot_get_n_walls (snap); i++)
+		{
+			const LrgAirWall *w = lrg_air_snapshot_get_wall (snap, i);
+
+			g_assert_cmpfloat (w->area, >, 0.0f);
+			if (w->room_a == MIN (first, second) && w->room_b == MAX (first, second))
+			{
+				if (w->material_a == m_door && w->material_b == m_door)
+				{
+					to_door += w->area;
+					leak += w->leakage;
+					g_assert_cmpfloat_with_epsilon (w->thickness, 0.04f, 0.01f);
+				}
+				else if (w->material_a == m_brick && w->material_b == m_brick)
+				{
+					to_wall += w->area;
+					g_assert_cmpfloat (w->leakage, ==, 0.0f);
+					g_assert_cmpfloat_with_epsilon (w->thickness, 0.2f, 0.02f);
+					g_assert_cmpfloat_with_epsilon (w->normal[0], first < second ? 1.0f : -1.0f, 0.05f);
+				}
+			}
+			else if (w->room_a == first || w->room_b == first)
+				outer += w->area;
+		}
+		g_test_message ("%u: wall %.2f (8.70), door %.2f (1.80), cracks %.4f, to the outside %.2f (62.50)", turn,
+		                (gdouble) to_wall, (gdouble) to_door, (gdouble) leak, (gdouble) outer);
+		/* 3 x 3.5 less 0.9 x 2 */
+		g_assert_cmpfloat_with_epsilon (to_wall, 8.7f, 0.45f);
+		g_assert_cmpfloat_with_epsilon (to_door, turn == 1 ? 0.0f : 1.8f, 0.15f);
+		g_assert_cmpfloat_with_epsilon (leak, turn == 1 ? 0.0f : 0.0108f, 0.001f);
+		/* 2 x 4 x 3 + 2 x 4 x 3.5 + 3 x 3.5, less the wall between */
+		g_assert_cmpfloat_with_epsilon (outer, 62.5f, 3.0f);
+	}
+}
+
 static void
 test_memory (void)
 {
@@ -1142,6 +1235,7 @@ main (int   argc,
 	g_test_add_func ("/air-grid/the-rest", test_the_rest);
 	g_test_add_func ("/air-grid/turned-house", test_turned_house);
 	g_test_add_func ("/air-grid/threads", test_threads);
+	g_test_add_func ("/air-grid/walls", test_walls);
 	g_test_add_func ("/air-grid/memory", test_memory);
 	return g_test_run ();
 }

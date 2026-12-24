@@ -1651,6 +1651,7 @@ SOURCES := \
 	src/air/lrg-air-snapshot.c \
 	src/air/lrg-air-coarse.c \
 	src/air/lrg-air-rooms.c \
+	src/air/lrg-air-walls.c \
 	src/air/lrg-air-grid.c \
 	src/air/lrg-air-grid-world.c \
 	src/air/lrg-air-wave.c \

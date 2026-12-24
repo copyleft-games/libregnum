@@ -112,6 +112,7 @@ typedef struct
 	guint16  whole;            /* this in all of them; then there is no more */
 	GArray  *shares;           /* AirRoomShare */
 	GArray  *faces;            /* AirRoomFace */
+	GArray  *walls;            /* LrgAirWall, whose means are sums: lrg-air-walls.c */
 } AirRooms;
 
 static inline guint16
@@ -136,6 +137,7 @@ typedef struct
 	guint64    serial;                /* the snapshot it was made for: only that writes */
 	GArray    *shares;                /* AirRoomShare, of all its bricks */
 	GArray    *faces;                 /* AirRoomFace */
+	GArray    *walls;                 /* LrgAirWall */
 } AirPage;
 
 struct _LrgAirSnapshot
@@ -148,6 +150,7 @@ struct _LrgAirSnapshot
 	AirPage   **pages;
 	GArray     *room_table;           /* LrgAirRoom */
 	GArray     *openings;             /* LrgAirOpening */
+	GArray     *walls;                /* LrgAirWall */
 	GPtrArray  *materials;            /* number - 1 */
 };
 
@@ -241,6 +244,16 @@ G_GNUC_INTERNAL void             _lrg_air_rooms_update    (LrgAirSnapshot       
                                                            guint                 n_dirty,
                                                            gboolean              settle,
                                                            guint                *next_room);
+
+/* The walls between rooms, whose numbers are done: of a brick, of a page, and
+ * the table of all. */
+G_GNUC_INTERNAL void             _lrg_air_walls_count     (const LrgAirSnapshot *snap,
+                                                           AirRooms             *rooms,
+                                                           gint                  bx,
+                                                           gint                  by,
+                                                           gint                  bz);
+G_GNUC_INTERNAL void             _lrg_air_walls_sum       (AirPage        *page);
+G_GNUC_INTERNAL void             _lrg_air_walls_table     (LrgAirSnapshot *snap);
 
 /* A copy that shares every part; the tables are not copied. */
 G_GNUC_INTERNAL LrgAirSnapshot * _lrg_air_snapshot_fork   (const LrgAirSnapshot *from);

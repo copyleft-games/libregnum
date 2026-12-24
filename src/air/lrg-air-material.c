@@ -89,7 +89,11 @@ static const Preset presets[] = {
 	{ "soil", { 0.15f, 0.25f, 0.40f, 0.55f, 0.60f, 0.60f }, 0.40f, 1000.0f, 0.0f, { 1.5f, 1800.0f, 1000.0f },
 	  "dirt earth ground mud sand gravel terrain" },
 	{ "grille", { 0.0f, 0.0f, 0.0f, 0.0f, 0.01f, 0.02f }, 0.10f, 4.0f, 0.7f, { 50.0f, 7800.0f, 450.0f },
-	  "vent fence grate mesh" }
+	  "vent fence grate mesh" },
+	/* a leaf in its frame: 0.01 m2 of cracks round 0.8 x 2.0 m, EN 12101-6
+	 * table A.3.  "Oak door" stays wood; levels ask for this one by name. */
+	{ "door", { 0.28f, 0.22f, 0.17f, 0.09f, 0.10f, 0.11f }, 0.10f, 20.0f, 0.006f, { 0.13f, 500.0f, 1600.0f },
+	  "" }
 };
 
 gfloat
