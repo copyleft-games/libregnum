@@ -2295,12 +2295,6 @@ _lrg_liquid_particles_set_offline (LrgLiquidParticles *self,
 		self->strain = 0;
 }
 
-guint
-_lrg_liquid_particles_get_strain (LrgLiquidParticles *self)
-{
-	return self->strain;
-}
-
 void
 _lrg_liquid_particles_prepare (LrgLiquidParticles *self)
 {

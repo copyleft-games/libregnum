@@ -1001,15 +1001,20 @@ follow_jets (LrgLiquidParticlesComponent *self,
 
 		g_object_get (c, "jet", &jet, "rate", &rate, "radius", &radius, "velocity-x", &v[0], "velocity-y", &v[1], "velocity-z",
 		              &v[2], NULL);
-		if (!jet || entity == NULL)
+		if (entity == NULL)
 			continue;
+		number = GPOINTER_TO_UINT (g_hash_table_lookup (self->jets, c));
 		lrg_entity3d_get_world_position (entity, p);
-		if (p[0] < self->min[0] || p[1] < self->min[1] || p[2] < self->min[2] || p[0] > self->corner[0] ||
-		    p[1] > self->corner[1] || p[2] > self->corner[2])
+		if (!jet || !(p[0] >= self->min[0] && p[1] >= self->min[1] && p[2] >= self->min[2] && p[0] <= self->corner[0] &&
+		              p[1] <= self->corner[1] && p[2] <= self->corner[2]))
+		{
+			/* a hose that was carried out of the box gives its water elsewhere */
+			if (number != 0)
+				lrg_liquid_particles_set_jet (self->particles, number - 1, NULL, NULL);
 			continue;
+		}
 		if (!lrg_component_get_enabled (c) || !lrg_entity3d_is_active_in_hierarchy (entity))
 			rate = 0.0f;
-		number = GPOINTER_TO_UINT (g_hash_table_lookup (self->jets, c));
 		if (number == 0)
 		{
 			number = lrg_liquid_particles_add_jet (self->particles, 0, p, v, MAX (radius, 0.001f)) + 1;
