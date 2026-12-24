@@ -38,6 +38,7 @@ typedef struct
 	gfloat     size[3];
 	gfloat     cell;
 	gdouble    cost;             /* ms */
+	gboolean   told;             /* that its cells are larger than asked for */
 } Level;
 
 static void
@@ -68,6 +69,32 @@ level_of (LrgWorld3D *world,
 	return level;
 }
 
+/* Rooms are found by a flood of all cells of twice the size, 36 bytes each
+ * while it goes on: that is 600 MB and some 3 s for so many. */
+#define MOST_FLOODED (16777216.0)
+
+gfloat
+_lrg_air_share_fit_cell (const gfloat *size,
+                         gfloat        cell)
+{
+	gdouble fit = cell;
+
+	while (ceil (size[0] / (2.0 * fit)) * ceil (size[1] / (2.0 * fit)) * ceil (size[2] / (2.0 * fit)) > MOST_FLOODED)
+		fit *= 1.25;
+	return (gfloat) fit;
+}
+
+/* Every place of a box has to be a number, whatever moved its entity. */
+static void
+tame_place (const gfloat *min,
+            gfloat       *out)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+		out[k] = isfinite (min[k]) ? CLAMP (min[k], -1e6f, 1e6f) : 0.0f;
+}
+
 void
 _lrg_air_share_set_box (LrgWorld3D   *world,
                         const gfloat *min,
@@ -79,7 +106,7 @@ _lrg_air_share_set_box (LrgWorld3D   *world,
 	level->has_box = min != NULL;
 	if (min == NULL)
 		return;
-	memcpy (level->min, min, sizeof level->min);
+	tame_place (min, level->min);
 	memcpy (level->size, size, sizeof level->size);
 	level->cell = cell;
 }
@@ -94,9 +121,13 @@ _lrg_air_share_join (LrgWorld3D   *world,
 	Level    *level = level_of (world, TRUE);
 	gboolean  outside = FALSE;
 	AirShare *self;
+	gfloat    place[3];
+	gfloat    fit;
 	guint     i;
 	guint     k;
 
+	tame_place (min, place);
+	min = place;
 	/* a charge far from the box of the level needs a place of its own */
 	for (k = 0; k < 3 && level->has_box && finer; k++)
 		outside |= min[k] + 0.5f * size[k] < level->min[k] || min[k] + 0.5f * size[k] > level->min[k] + level->size[k];
@@ -106,6 +137,14 @@ _lrg_air_share_join (LrgWorld3D   *world,
 		size = level->size;
 		cell = level->cell;
 	}
+	fit = _lrg_air_share_fit_cell (size, cell);
+	if (fit > cell && !level->told)
+	{
+		level->told = TRUE;
+		g_message ("The air of %g x %g x %g m is kept in cells of %g m instead of %g: a smaller box can have finer ones",
+		           (gdouble) size[0], (gdouble) size[1], (gdouble) size[2], (gdouble) fit, (gdouble) cell);
+	}
+	cell = fit;
 	for (i = 0; i < level->shares->len; i++)
 	{
 		self = g_ptr_array_index (level->shares, i);
