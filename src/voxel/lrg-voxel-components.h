@@ -135,6 +135,24 @@ LrgVoxelStreamer *
 lrg_voxel_world_component_get_streamer (LrgVoxelWorldComponent *self);
 
 /**
+ * lrg_voxel_world_component_is_settled:
+ * @self: an #LrgVoxelWorldComponent
+ *
+ * Whether drawing the world again from the same place would look the same.
+ * Chunks load, light and mesh a few at a time, each time the component is
+ * drawn, so a view that is only drawn on demand (an editor's) must be drawn
+ * again until this is %TRUE.
+ *
+ * Returns: %TRUE when nothing is loading, being lit or being meshed; %FALSE
+ *   also for a streamed world that was never drawn
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_world_component_is_settled (LrgVoxelWorldComponent *self);
+
+/**
  * lrg_voxel_world_component_get_lighting:
  * @self: an #LrgVoxelWorldComponent
  *

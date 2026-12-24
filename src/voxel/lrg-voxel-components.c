@@ -644,6 +644,18 @@ lrg_voxel_world_component_get_streamer (LrgVoxelWorldComponent *self)
 	return self->streamer;
 }
 
+gboolean
+lrg_voxel_world_component_is_settled (LrgVoxelWorldComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD_COMPONENT (self), TRUE);
+	ensure_asset (self);
+	if (self->world == NULL)
+		return TRUE;
+	if (self->streamer != NULL && (!self->has_viewer || !lrg_voxel_streamer_is_idle (self->streamer)))
+		return FALSE;
+	return lrg_voxel_renderer_is_meshing_idle (self->renderer);
+}
+
 LrgVoxelLighting *
 lrg_voxel_world_component_get_lighting (LrgVoxelWorldComponent *self)
 {
