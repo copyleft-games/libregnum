@@ -27,7 +27,7 @@ nodes:
     transform: {location: [0, 0, 0]}
     components:
       - {type: ocean3d, props: {wind-speed: 7, wind-direction: 200, hours: 5, fetch: 30000, swell-height: 0.7, swell-period: 8, swell-direction: 170, depth: 12, algae: 0.25, near-cells: 128, near-cell: 0.35, seed: 3}}
-      - {type: air-sound3d, props: {}}
+      - {type: air-sound3d, props: {size-x: 20, size-y: 8, size-z: 20, cell: 0.5, live-cell: 0}}
   - name: Sand
     guid: c1000000-0000-4000-8000-000000000004
     transform: {location: [0, -12.5, 0]}
@@ -103,7 +103,7 @@ nodes:
     guid: c1000000-0000-4000-8000-000000000073
     transform: {location: [0, 0.15, 0]}
     components:
-      - {type: raft3d, props: {well-length: 4.4, well-width: 3.08, well-height: 0.17, well-floor: 0.37, scuppers: 0.012}}
+      - {type: raft3d, props: {well-length: 4.4, well-width: 3.08, well-height: 0.17, well-floor: 0.37, scuppers: 0.06}}
     children:
       - name: Barrel 1
         guid: c1000000-0000-4000-8000-000000000022
@@ -350,14 +350,14 @@ nodes:
     transform: {location: [1.6, 0.9, 0.9]}
     visual: {kind: primitive, primitive: cube, material: {color: [0.50, 0.38, 0.22, 1.0], roughness: 0.85}, params: {size_x: 0.6, size_y: 0.6, size_z: 0.6}}
     components:
-      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 240}}
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 200}}
       - {type: collider3d, props: {kind: box, half-extent-x: 0.3, half-extent-y: 0.3, half-extent-z: 0.3}}
   - name: Crate 2
     guid: c1000000-0000-4000-8000-000000000075
     transform: {location: [1.6, 0.9, -0.9]}
     visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.34, 0.20, 1.0], roughness: 0.85}, params: {size_x: 0.6, size_y: 0.6, size_z: 0.6}}
     components:
-      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 240}}
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 200}}
       - {type: collider3d, props: {kind: box, half-extent-x: 0.3, half-extent-y: 0.3, half-extent-z: 0.3}}
   - name: Crate 3
     guid: c1000000-0000-4000-8000-000000000076

@@ -422,7 +422,9 @@ make_foam (LrgOcean *self)
 			_lrg_sea_fold_row (self->sea, (gdouble) self->foam_corner[0] * FOAM_CELL, b, FOAM_CELL, FOAM_N, fold);
 			for (x = 0; x < FOAM_N; x++)
 			{
-				const gfloat s = CLAMP ((breaks + 0.03f - fold[x]) / 0.08f, 0.0f, 1.0f);
+				/* only what falls over just now, about a tenth of what is white
+				 * (Monahan and Lu 1990); the rest is what it leaves behind */
+				const gfloat s = CLAMP ((breaks - 0.03f - fold[x]) / 0.12f, 0.0f, 1.0f);
 
 				row[x] = MAX (row[x], s);
 			}

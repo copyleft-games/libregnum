@@ -166,7 +166,7 @@ direct (Story *story)
 	if (t > RISES && t < LEAPS)
 		g_object_set (story->ocean, "wind-speed", (gfloat) (7.0 + 12.0 * MIN ((t - RISES) / 8.0, 1.0)), "growth", 1500.0f, NULL);
 	else if (t >= LEAPS)
-		g_object_set (story->ocean, "wind-speed", 14.0f, "growth", 400.0f, NULL);
+		g_object_set (story->ocean, "wind-speed", 11.0f, "growth", 1500.0f, NULL);
 
 	if (t > LEAPS - 1.5 && t < DIVES && (t < LEAPS + 1.0 || lrg_swimmer_component_is_standing (story->swimmer)))
 	{

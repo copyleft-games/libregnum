@@ -345,7 +345,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Raft of 300 kg/m³, 0.4 m high, draft | Archimedes | 0.1202 | 0.1197 | -0.00054 | 0.001 | m |
 | Raft of 500 kg/m³, 0.4 m high, draft | Archimedes | 0.2004 | 0.2009 | +0.00055 | 0.001 | m |
 | Raft of 700 kg/m³, 0.4 m high, draft | Archimedes | 0.2805 | 0.2799 | -0.00061 | 0.001 | m |
-| Raft of 900 kg/m³, 0.4 m high, draft | Archimedes | 0.3606 | 0.3606 | +0 | 0.001 | m |
+| Raft of 900 kg/m³, 0.4 m high, draft | Archimedes | 0.3606 | 0.3598 | -0.00084 | 0.001 | m |
 | Ball of 20 mm, 2600 kg/m³, in water | standard drag curve | -1.032 | -1.031 | +0.00073 | 0.021 | m/s |
 | Ball of 4 mm, 2600 kg/m³, in water | standard drag curve | -0.4354 | -0.435 | +0.00033 | 0.0087 | m/s |
 | Ball of 100 mm, 7850 kg/m³, in water | standard drag curve | -8.486 | -8.481 | +0.0045 | 0.17 | m/s |
@@ -395,5 +395,80 @@ runs the tests that have some.  Do not edit between the two marks.
 | 100 ml of honey after 2 s, radius | Huppert 1982 | 66.38 | 70.79 | +4.4 | 8 | mm |
 | 100 ml of honey after 3 s, radius | Huppert 1982 | 69.83 | 73.4 | +3.6 | 8.4 | mm |
 | Drop of 13.4 mm without weight swings in | Rayleigh | 0.4019 | 0.3959 | -0.006 | 0.04 | s |
+
+** Ocean
+:PROPERTIES:
+:CUSTOM_ID: checks-ocean
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Speed of waves of 50 m over 1000 m | linear theory, (g/k tanh kh)^1/2 | 8.834 | 8.834 | -0.00015 | 0.044 | m/s |
+| Speed of waves of 6 m over 1000 m | linear theory, (g/k tanh kh)^1/2 | 3.06 | 3.06 | +0.00024 | 0.015 | m/s |
+| Speed of waves of 50 m over 5 m | linear theory, (g/k tanh kh)^1/2 | 6.592 | 6.592 | -9e-05 | 0.033 | m/s |
+| Speed of waves of 100 m over 2 m | linear theory, (g/k tanh kh)^1/2 | 4.417 | 4.417 | -0.00017 | 0.022 | m/s |
+| Speed of the water at 20 m under waves of 40 m, 0.2 m high | a w exp (-k d) | 10.73 | 10.73 | +0.0004 | 0.2 | mm/s |
+| The same at 5 m, up and down | a w exp (-k d) | 113.2 | 113.2 | +0.028 | 2 | mm/s |
+| Speed of the water at the ground, waves of 40 m, 5 cm high, over 4 m | a w / sinh kh | 69.07 | 69.47 | +0.4 | 1 | mm/s |
+| Pressure at the ground below them, crest to trough | rho g H / cosh kh | 83.06 | 83.06 | +0.0003 | 1 | mm of water |
+| Crest of a wave 2 m high and 40 m long | Stokes, a + k a2 / 2 | 1.079 | 1.079 | +0 | 0.01 | m |
+| Its trough | Stokes, -a + k a2 / 2 | -0.9215 | -0.9215 | -3e-06 | 0.01 | m |
+| Mean level of steep waves | the water that is there | 0 | 0.01421 | +0.014 | 3 | mm |
+| Drift of what is 2 m under waves of 1 m and 30 m | Stokes 1847, a2 w k exp (-2kd) | 32.47 | 31.75 | -0.72 | 1 | mm/s |
+| Significant height of a sea grown by 10 m/s | Pierson and Moskowitz 1964, 0.21 U2 / g | 2.254 | 2.245 | -0.0088 | 0.12 | m |
+| Its peak | 0.877 g / U at 19.5 m | 7.496 | 7.498 | +0.0023 | 0.1 | s |
+| From one rise through the mean to the next | 0.71 of the peak period | 5.324 | 5.364 | +0.041 | 0.35 | s |
+| Peak period 100 km off a coast, 15 m/s | JONSWAP 1973, U / (3.5 g) X^0.33 | 6.942 | 6.942 | +0 | 0.01 | s |
+| Significant height there | JONSWAP 1973, 0.0016 X^1/2 U2 / g | 2.424 | 2.71 | +0.29 | 0.35 | m |
+| What 5 m of depth leave of a spectrum at 0.11 Hz | Kitaigorodskii 1975 | 0.1216 | 0.1216 | +0 | 0.005 |  |
+| Of rings of 2 m, what the edge of 32 m of near water sends back | nothing | 0 | 0.5086 | +0.51 | 1.5 | % of the height |
+| Of rings of 4 m, what the edge of 32 m of near water sends back | nothing | 0 | 0.8004 | +0.8 | 1.5 | % of the height |
+| Of rings of 8 m, what the edge of 32 m of near water sends back | nothing | 0 | 4.911 | +4.9 | 6 | % of the height |
+| Energy of rings on the water after 6 s | the same | 100 | 97.69 | -2.3 | 3 | % |
+| Length of the waves behind a boat at 4 m/s | Kelvin 1887, 2 pi v2 / g | 10.25 | 10.27 | +0.015 | 0.4 | m |
+| Energy of a wake more than 22 degrees off its line | Kelvin 1887, none beyond 19.5 | 0 | 1.902 | +1.9 | 3 | % |
+| Work of a hull against its own wake, of the energy of the wake | energy | 100 | 101.6 | +1.6 | 10 | % |
+| Rings in a current of 1.5 m/s after 3 s | carried along | 4.5 | 4.498 | -0.0019 | 0.15 | m |
+| Still water round an island after 10 s | stays still | 0 | 0.003094 | +0.0031 | 1 | mm/s |
+| Depth where a dam of 2 m stood | Ritter 1892, 4/9 | 0.8889 | 0.9138 | +0.025 | 0.04 | m |
+| Speed there | Ritter 1892, 2/3 (g h)^1/2 | 2.952 | 2.87 | -0.083 | 0.1 | m/s |
+| Height behind the bore of a dam | Stoker 1957 | 1.016 | 1.016 | +0 | 0.02 | m |
+| Speed of the bore | Rankine-Hugoniot | 4.199 | 4.188 | -0.011 | 0.1 | m/s |
+| Run-up of a wave of 9 cm over 5 m on a beach of 1 in 20 | Synolakis 1987, 2.831 (cot b)^1/2 (H/d)^5/4 d | 43.03 | 40.55 | -2.5 | 5 | cm |
+| Water in a basin with walls after 30 s of waves | the same | 100 | 100 | +0 | 0.1 | % |
+| Waves of 45 m from the sea in the water of a beach, 0.1 m high | as high as outside | 0.1 | 0.09578 | -0.0042 | 0.008 | m |
+| What runs back from the far side | nothing | 0 | 2.637 | +2.6 | 4 | % of the height |
+| Circle of a ball as heavy as the water, 2 m under waves of 1 m | 2 a exp (-k d) | 0.7304 | 0.7423 | +0.012 | 0.04 | m |
+| Circle of a ball as heavy as the water, 6 m under waves of 1 m | 2 a exp (-k d) | 0.3897 | 0.3918 | +0.0021 | 0.04 | m |
+| Draft of a raft of 1500 kg on 12 m2 | Archimedes | 122 | 121.5 | -0.47 | 3 | mm |
+| A raft of 4 m on waves 2 m high and 60 m long, off the surface at most | goes with it | 0 | 2.552 | +2.6 | 5 | cm |
+| A crate of 0.6 m on waves 2 m high and 60 m long, off the surface at most | goes with it | 0 | 2.527 | +2.5 | 5 | cm |
+| How fast the crate drifts | Stokes 1847, a2 w k | 0.1061 | 0.1185 | +0.012 | 0.04 | m/s |
+| Mass of a raft of two logs, a barrel and planks | volume and density | 1653 | 1653 | +0 | 2 | kg |
+| Its draft | Archimedes, segments of circles | 34.96 | 34.94 | -0.018 | 0.5 | cm |
+| Its draft when it floats | the same | 34.96 | 34.92 | -0.037 | 0.8 | cm |
+| Water over the sides of a boat, 10 cm deep, 6 m wide, 0.1 s | broad weir, 1.705 b h^3/2 | 32.35 | 32.35 | +0 | 1 | l |
+| Where water goes in a boat that leans by 2.9 degrees | a wedge, s L2 / 12 h | -16.68 | -16.51 | +0.17 | 0.6 | cm |
+| Time until a boat with a hole of 100 cm2 is half as full as outside | Torricelli | 19.08 | 19.08 | -0.0017 | 0.5 | s |
+| How much deeper it lies with 250 l in it | Archimedes | 5.271 | 5.07 | -0.2 | 0.8 | cm |
+| Draft of an open boat of boards, 3 m by 1.5 m | Archimedes, all that is inside | 6.632 | 6.565 | -0.067 | 0.6 | cm |
+| Noise of the sea under water at 0.5 kHz, wind of 10 m/s | Coates 1990 after Knudsen | 69.53 | 69.02 | -0.51 | 4 | dB re 1 uPa2/Hz |
+| Noise of the sea under water at 1 kHz, wind of 10 m/s | Coates 1990 after Knudsen | 67.87 | 67.97 | +0.095 | 4 | dB re 1 uPa2/Hz |
+| Noise of the sea under water at 4 kHz, wind of 10 m/s | Coates 1990 after Knudsen | 60.02 | 63.81 | +3.8 | 4 | dB re 1 uPa2/Hz |
+
+** Swimmer
+:PROPERTIES:
+:CUSTOM_ID: checks-swimmer
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Where a man with full lungs neither rises nor sinks | Boyle, Siri 1956 | 14.45 | 13.88 | -0.57 | 1 | m |
+| Drag of a body towed at 2 m/s | five studies of passive drag | 112.8 | 112.6 | -0.11 | 12 | N |
+| Oxygen in the blood when a held breath is broken | Lin and others 1974, 62 mmHg | 91.2 | 95.43 | +4.2 | 5 | % |
+| How fast one cools in water of 5 degrees | Hayward and others 1975 | 3.69 | 3.495 | -0.2 | 0.45 | K an hour |
+| How fast one cools in water of 10 degrees | Hayward and others 1975 | 2.67 | 2.531 | -0.14 | 0.45 | K an hour |
+| How fast one cools in water of 15 degrees | Hayward and others 1975 | 1.65 | 1.567 | -0.083 | 0.45 | K an hour |
+| Nitrogen in a tissue after its half-time at 30 m | Haldane 1908, half way | 194.3 | 194.3 | +0 | 0.1 | kPa |
 
 # END physics

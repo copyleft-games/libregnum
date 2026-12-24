@@ -83,6 +83,9 @@ struct _LrgOceanComponent
 	LrgBuoyancy       *hears;
 	GPtrArray         *grounds;        /* what gives heights, looked up now and then */
 	guint              turn;
+	GHashTable        *tiles;          /* key -> Tile, the ground that was looked at */
+	gpointer           last_tile;
+	gint64             last_tile_key;
 	gfloat             focus[3];
 	gboolean           has_focus;
 	gfloat             wet;            /* of the lens */
@@ -151,11 +154,10 @@ static GParamSpec *props[N_PROPS];
 /* The ground under a point: terrain and landscapes know theirs; else it is the
  * lowest thing that does not move. */
 static gfloat
-ground_at (gfloat   x,
-           gfloat   z,
-           gpointer user_data)
+look_down (LrgOceanComponent *self,
+           gfloat             x,
+           gfloat             z)
 {
-	LrgOceanComponent *self = user_data;
 	const gfloat       level = lrg_ocean_get_level (self->ocean);
 	const gfloat       none = level - self->depth;
 	LrgDynamicsWorld  *physics;
@@ -196,6 +198,85 @@ ground_at (gfloat   x,
 		}
 	}
 	return best;
+}
+
+static void forget_ground (LrgOceanComponent *self);
+
+#define TILE      (32)          /* places a side */
+#define TILE_STEP (0.5f)        /* m between them */
+#define MOST_TILES (1024)
+
+/* Heights of a square of ground, each looked up when it is first asked for. */
+typedef struct
+{
+	guint  looked;               /* the turn it began in */
+	gfloat height[TILE * TILE];  /* NAN: not yet */
+} Tile;
+
+static gfloat
+height_of (LrgOceanComponent *self,
+           gint               x,
+           gint               z)
+{
+	const gint tx = x >> 5;
+	const gint tz = z >> 5;
+	gint64     key = ((gint64) tx << 32) | (guint32) tz;
+	Tile      *tile = self->last_tile_key == key ? self->last_tile : g_hash_table_lookup (self->tiles, &key);
+	gfloat    *y;
+	guint      i;
+
+	/* what is built or blown away is seen some seconds later */
+	if (tile == NULL || self->turn - tile->looked > 1200u)
+	{
+		if (tile == NULL)
+		{
+			if (g_hash_table_size (self->tiles) >= MOST_TILES)
+				forget_ground (self);
+			tile = g_new (Tile, 1);
+			g_hash_table_insert (self->tiles, g_memdup2 (&key, sizeof key), tile);
+		}
+		tile->looked = self->turn;
+		for (i = 0; i < TILE * TILE; i++)
+			tile->height[i] = NAN;
+	}
+	self->last_tile = tile;
+	self->last_tile_key = key;
+	y = &tile->height[(z & (TILE - 1)) * TILE + (x & (TILE - 1))];
+	if (isnan (*y))
+		*y = look_down (self, (gfloat) x * TILE_STEP, (gfloat) z * TILE_STEP);
+	return *y;
+}
+
+/* Between four places that were looked at: a ray for every question would cost
+ * more than all of the water. */
+static gfloat
+ground_at (gfloat   x,
+           gfloat   z,
+           gpointer user_data)
+{
+	LrgOceanComponent *self = user_data;
+	const gdouble      fx = (gdouble) x / TILE_STEP;
+	const gdouble      fz = (gdouble) z / TILE_STEP;
+	gint               ix, iz;
+	gfloat             u, v;
+
+	if (!(fabs (fx) < 1e9) || !(fabs (fz) < 1e9))
+		return lrg_ocean_get_level (self->ocean) - self->depth;
+	ix = (gint) floor (fx);
+	iz = (gint) floor (fz);
+	u = (gfloat) (fx - ix);
+	v = (gfloat) (fz - iz);
+	return (1.0f - v) * ((1.0f - u) * height_of (self, ix, iz) + u * height_of (self, ix + 1, iz)) +
+	       v * ((1.0f - u) * height_of (self, ix, iz + 1) + u * height_of (self, ix + 1, iz + 1));
+}
+
+static void
+forget_ground (LrgOceanComponent *self)
+{
+	if (self->tiles != NULL)
+		g_hash_table_remove_all (self->tiles);
+	self->last_tile = NULL;
+	self->last_tile_key = G_MININT64;
 }
 
 static gboolean
@@ -404,6 +485,7 @@ prepare (LrgOceanComponent *self,
 		g_set_weak_pointer (&self->home, world);
 		self->grounded = FALSE;
 		self->turn = 0;
+		forget_ground (self);
 	}
 	lrg_entity3d_get_world_position (entity, position);
 	if (isfinite (position[1]))
@@ -444,8 +526,10 @@ prepare (LrgOceanComponent *self,
 		(void) _lrg_ocean_from_text (self->ocean, self->saved);
 		g_clear_pointer (&self->saved, g_free);
 	}
-	if (self->ground != self->grounded)
+	/* a step or two later the things of the level are in its physics */
+	if (self->ground != self->grounded && (self->turn > 2u || !self->ground))
 	{
+		forget_ground (self);
 		lrg_ocean_move_to (self->ocean, self->focus[0], self->focus[2]);
 		lrg_ocean_set_ground (self->ocean, self->ground ? ground_at : NULL, self, NULL);
 		self->grounded = self->ground;
@@ -534,6 +618,7 @@ leave (LrgOceanComponent *self,
 	if (self->ocean != NULL && self->grounded)
 		lrg_ocean_set_ground (self->ocean, NULL, NULL, NULL);
 	self->grounded = FALSE;
+	forget_ground (self);
 	g_clear_pointer (&self->grounds, g_ptr_array_unref);
 	g_clear_weak_pointer (&self->home);
 	/* the next level has a sea of its own */
@@ -650,7 +735,7 @@ lrg_ocean_component_collect_render (LrgComponent  *component,
 	if (entity == NULL || self->ocean == NULL)
 		return;
 	/* the editor draws levels that do not run */
-	if (!self->begun && world != NULL)
+	if ((!self->begun || self->ground != self->grounded) && world != NULL)
 		prepare (self, world, entity, 1.0f / 60.0f);
 	lrg_render_list_get_eye (list, eye);
 	lrg_render_item_init_for_entity (&item, entity, component);
@@ -787,6 +872,7 @@ lrg_ocean_component_dispose (GObject *object)
 	leave (self, NULL);
 	g_clear_pointer (&self->air, _lrg_liquid_air_free);
 	g_clear_pointer (&self->dry, g_hash_table_unref);
+	g_clear_pointer (&self->tiles, g_hash_table_unref);
 	g_clear_pointer (&self->spray, _lrg_ocean_spray_free);
 	if (self->ocean != NULL)
 		lrg_ocean_set_dry_func (self->ocean, NULL, NULL, NULL);
@@ -1131,6 +1217,8 @@ lrg_ocean_component_init (LrgOceanComponent *self)
 	self->surface = lrg_water_surface_new ();
 	self->air = _lrg_liquid_air_new ();
 	self->spray = _lrg_ocean_spray_new ();
+	self->tiles = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
+	self->last_tile_key = G_MININT64;
 	self->dry = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 	_lrg_liquid_wind_init (&self->wind);
 	lrg_water_surface_set_environment_reflection (self->surface, 1.0f);
