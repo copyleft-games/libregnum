@@ -1020,6 +1020,100 @@ test_other_land (void)
 	g_rmdir (dir);
 }
 
+static void
+add_smoke (LrgWorld3D  *world,
+           const gchar *name,
+           gfloat       x,
+           gfloat       y,
+           gfloat       z)
+{
+	const gfloat                    at[3] = { x, y, z };
+	g_autoptr(LrgEntity3D)          entity = lrg_entity3d_new_with_name (name);
+	g_autoptr(LrgAirSmokeComponent) smoke = lrg_air_smoke_component_new ();
+
+	g_object_set (smoke, "soot", 0.05f, "watts", 2000.0f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (smoke));
+	lrg_entity3d_set_position (entity, at);
+	lrg_world3d_add_entity (world, entity);
+}
+
+/* A fire warms its room and fills it with soot also where nobody sees smoke: at
+ * low quality, and without it. */
+static void
+test_unseen_smoke (void)
+{
+	gdouble warm[3];
+	gdouble soot[3];
+	guint   i;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgWorld3D) world = make_room ();
+		LrgAirComponent      *air = add_air (world, "Air", small, i == 0 ? LRG_AIR_QUALITY_LOW : LRG_AIR_QUALITY_MEDIUM);
+		const gfloat          at[3] = { 1.0f, 1.2f, 3.0f };
+		LrgAirSample          sample;
+
+		g_object_set (air, "sound", FALSE, "smoke", i != 1, NULL);
+		/* in the floor, as the middle of a hearth is */
+		add_smoke (world, "Fire", 2.0f, -0.05f, 2.0f);
+		g_assert_true (lrg_air_component_prepare (air));
+		run (world, 300);
+		/* of the room, not of the box of smoke */
+		g_assert_true (lrg_air_gas_get_room (lrg_air_flow_get_gas (lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air))),
+		                                     lrg_air_snapshot_get_room_at (snapshot_of (air), at), &sample));
+		warm[i] = sample.temperature - 293.15;
+		soot[i] = sample.content[LRG_AIR_SOOT] * 40.0;
+		g_test_message ("%s: %.2f K warmer, %.4f g of soot", i == 0 ? "low" : i == 1 ? "no smoke" : "smoke", warm[i], soot[i] * 1e3);
+	}
+	/* 0.05 g a second for five; and 10 kJ in 48 kg of air of 718 J/(kg K), less what
+	 * the walls have by then */
+	for (i = 0; i < 3; i++)
+	{
+		g_assert_cmpfloat (fabs (soot[i] * 1e3 / 0.25 - 1.0), <, 0.1);
+		g_assert_cmpfloat (warm[i], <, 10000.0 / (48.0 * 718.0) + 0.01);
+		g_assert_cmpfloat (warm[i], >, 0.7 * 10000.0 / (48.0 * 718.0));
+		g_assert_cmpfloat (fabs (warm[i] / warm[0] - 1.0), <, 0.1);
+	}
+}
+
+/* Two fires that no box can hold together: the box is at the one that is nearer to
+ * the ears of the level, not between them. */
+static void
+test_two_fires (void)
+{
+	g_autoptr(LrgWorld3D)  world = lrg_world3d_new ();
+	const gfloat           size[3] = { 80.0f, 8.0f, 12.0f };
+	LrgAirComponent       *air = add_air (world, "Air", size, LRG_AIR_QUALITY_MEDIUM);
+	g_autoptr(LrgEntity3D) ears = lrg_entity3d_new_with_name ("Ears");
+	guint                  i;
+
+	add_box (world, -38.0f, -0.5f, -4.0f, 80.0f, 0.5f, 12.0f);
+	g_object_set (air, "sound", FALSE, NULL);
+	add_smoke (world, "West", -28.0f, 0.5f, 2.0f);
+	add_smoke (world, "East", 32.0f, 0.5f, 2.0f);
+	add_smoke (world, "East too", 33.0f, 0.5f, 2.0f);
+	lrg_world3d_add_entity (world, ears);
+	lrg_world3d_set_audio_listener (world, ears);
+	for (i = 0; i < 4; i++)
+	{
+		/* past the middle by a little it stays where it is */
+		static const gfloat x[4] = { -20.0f, 3.5f, 20.0f, 0.5f };
+		const gfloat        at[3] = { x[i], 1.7f, 2.0f };
+		const gfloat        fire = i < 2 ? -28.0f : 32.0f;
+		gfloat              min[3];
+		gfloat              max[3];
+
+		lrg_entity3d_set_position (ears, at);
+		if (i == 0)
+			g_assert_true (lrg_air_component_prepare (air));
+		run (world, 60);
+		lrg_air_smoke_get_box (lrg_air_flow_component_get_smoke (lrg_air_component_get_flow_component (air)), min, max, NULL);
+		g_test_message ("ears at %.1f: the box is from %.1f to %.1f", (gdouble) x[i], (gdouble) min[0], (gdouble) max[0]);
+		g_assert_cmpfloat (min[0] + 1.0f, <, fire);
+		g_assert_cmpfloat (max[0] - 0.9f, >, fire + (i < 2 ? 0.0f : 1.0f));
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1047,5 +1141,7 @@ main (int   argc,
 	g_test_add_func ("/air/level/load-without-smoke", test_load_without_smoke);
 	g_test_add_func ("/air/level/load-order", test_load_order);
 	g_test_add_func ("/air/level/other-land", test_other_land);
+	g_test_add_func ("/air/level/unseen-smoke", test_unseen_smoke);
+	g_test_add_func ("/air/level/two-fires", test_two_fires);
 	return g_test_run ();
 }
