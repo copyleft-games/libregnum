@@ -292,6 +292,14 @@ on_pre_substep (LrgDynamicsWorld   *physics,
 		lrg_sea_column_sample (hull->sea, MAX (state.surface - com[1], 0.0), &sea);
 		/* the sea of the level has one density; with its depth it gets heavier */
 		lift = (sea.density / hull->density - 1.0) * state.lift[1];
+		/* and is less where the hull is squeezed: the body keeps its shape */
+		{
+			const gdouble all_of_it = lrg_physics_shape_get_volume (lrg_dynamics_world_get_shape (physics, self->body));
+
+			if (all_of_it > 0.0 && state.lift[1] > 0.0f)
+				lift -= sea.density * hull->gravity * lrg_hull_get_squeeze (hull)
+				        * MIN (state.lift[1] / (hull->density * hull->gravity * all_of_it), 1.0);
+		}
 		sum[1] += lift;
 		density = sea.density;
 		self->heavy = -all * settings.gravity[1] - state.lift[1] - lift;

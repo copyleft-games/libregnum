@@ -54,50 +54,88 @@ pressure_of (const HullRoom *room,
 }
 
 /* The height up to which the water stands in the tilted room. */
+/* How much of a room is below one of its levels.  It is worked out when it is
+ * first asked for, and again when the room has turned by a tenth of a degree. */
+static const HullLevel *
+level_at (HullRoom *room,
+          guint     i)
+{
+	const gfloat       up[3] = { room->world[1], room->world[5], room->world[9] };
+	HullLevel         *at = &room->table[i];
+	LrgLiquidSubmerged wet;
+	guint              k;
+
+	if (fabsf (up[0] - room->up[0]) + fabsf (up[1] - room->up[1]) + fabsf (up[2] - room->up[2]) >= 0.002f)
+	{
+		memcpy (room->up, up, sizeof up);
+		room->turned++;
+	}
+	if (at->turned == room->turned && at->turned > 0)
+		return at;
+	if (!lrg_liquid_submerge_shape (room->shape, room->world, (gfloat) (room->bottom + (room->top - room->bottom) * i / HULL_LEVELS), &wet)
+	    || !(wet.total_volume > 0.0f))
+	{
+		memset (&wet, 0, sizeof wet);
+		wet.total_volume = 1.0f;
+		wet.volume = (gfloat) i / HULL_LEVELS;
+	}
+	at->turned = room->turned;
+	at->share = i == 0 ? 0.0 : i == HULL_LEVELS ? 1.0 : CLAMP (wet.volume / wet.total_volume, 0.0, 1.0);
+	at->plane = wet.waterplane;
+	for (k = 0; k < 3; k++)
+		at->center[k] = wet.volume > 0.0f ? wet.center[k] - room->world[12 + k] : (k == 1 ? room->bottom - room->world[13] : 0.0);
+	return at;
+}
+
 static void
 find_level (LrgHull  *self,
             HullRoom *room)
 {
-	const gdouble share = CLAMP (1.0 - room->space / room->volume, 0.0, 1.0);
-	gdouble       low = room->bottom;
-	gdouble       high = room->top;
-	gdouble       y = CLAMP (room->level, low, high);
-	guint         i;
+	const gdouble    share = CLAMP (1.0 - room->space / room->volume, 0.0, 1.0);
+	const gdouble    high = room->top - room->bottom;
+	const HullLevel *a;
+	const HullLevel *b;
+	gdouble          t;
+	guint            low = 0;
+	guint            top = HULL_LEVELS;
+	guint            k;
 
 	if (room->shape == NULL || share <= 1e-9)
 	{
 		room->level = room->bottom;
-		room->plane = room->shape != NULL ? room->volume / MAX (room->top - room->bottom, 1e-3) : 1.0;
+		room->plane = room->shape != NULL ? room->volume / MAX (high, 1e-3) : 1.0;
 		return;
 	}
-	if (y <= low || y >= high)
-		y = low + share * (high - low);
-	for (i = 0; i < 24; i++)
+	while (top - low > 1u)
 	{
-		LrgLiquidSubmerged wet;
-		gdouble            off;
+		const guint middle = (low + top) / 2u;
 
-		if (!lrg_liquid_submerge_shape (room->shape, room->world, (gfloat) y, &wet) || !(wet.total_volume > 0.0f))
-			break;
-		off = wet.volume / wet.total_volume - share;
-		room->plane = MAX ((gdouble) wet.waterplane, 1e-3 * room->volume / MAX (high - low, 1e-3));
-		if (wet.volume > 0.0f)
-		{
-			room->center[0] = wet.center[0];
-			room->center[1] = wet.center[1];
-			room->center[2] = wet.center[2];
-		}
-		if (fabs (off) < 1e-5)
-			break;
-		if (off > 0.0)
-			high = y;
+		if (level_at (room, middle)->share <= share)
+			low = middle;
 		else
-			low = y;
-		y -= off * wet.total_volume / room->plane;
-		if (!(y > low && y < high))
-			y = 0.5 * (low + high);
+			top = middle;
 	}
-	room->level = share > 1.0 - 1e-6 ? room->top : y;
+	a = level_at (room, low);
+	b = level_at (room, top);
+	/* between two levels the surface changes evenly from one to the other */
+	{
+		const gdouble step = high / HULL_LEVELS;
+		const gdouble want = share - a->share;
+		const gdouble all = MAX (b->share - a->share, 1e-15);
+		const gdouble sum = MAX (a->plane + b->plane, 1e-12);
+		const gdouble p = 2.0 * a->plane / sum;
+		const gdouble q = 1.0 - p;
+
+		/* p t + q t^2 = want / all */
+		t = fabs (q) < 1e-6 ? want / all : 2.0 * (want / all) / (p + sqrt (MAX (p * p + 4.0 * q * want / all, 0.0)) + 1e-15);
+		t = CLAMP (t, 0.0, 1.0);
+		room->level = room->bottom + step * (low + t);
+	}
+	room->plane = MAX (a->plane + t * (b->plane - a->plane), 1e-3 * room->volume / MAX (high, 1e-3));
+	for (k = 0; k < 3; k++)
+		room->center[k] = room->world[12 + k] + a->center[k] + t * (b->center[k] - a->center[k]);
+	if (share > 1.0 - 1e-6)
+		room->level = room->top;
 }
 
 void

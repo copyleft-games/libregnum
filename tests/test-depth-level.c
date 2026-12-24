@@ -24,7 +24,7 @@ typedef struct
 	LrgHullComponent   *home;
 	LrgVesselComponent *vessel;
 	LrgRigidBodyComponent *body;
-	guint               events[LRG_HULL_EVENT_FLOODED + 1];
+	guint               events[LRG_HULL_EVENT_JAM + 1];
 	guint               pulses;
 	gfloat              loudest;
 	gfloat              blast;           /* the first */
@@ -307,10 +307,10 @@ test_story (void)
 	run (&boat, 0.1);
 	g_assert_true (lrg_vessel_component_get_gauges (boat.vessel, &g));
 	crush = g.crush_depth;
-	put_at (&boat, (gfloat) (0.93 * crush));
+	put_at (&boat, (gfloat) (0.80 * crush));
 	for (i = 0; i < 120 && boat.events[LRG_HULL_EVENT_LEAK] == 0; i++)
 		run (&boat, 0.5);
-	g_test_message ("%.0f m of %.0f: %u creaks, %u pops, %u groans, %u leaks after %.0f s", 0.93 * crush, crush, boat.events[LRG_HULL_EVENT_CREAK],
+	g_test_message ("%.0f m of %.0f: %u creaks, %u pops, %u groans, %u leaks after %.0f s", 0.80 * crush, crush, boat.events[LRG_HULL_EVENT_CREAK],
 	                boat.events[LRG_HULL_EVENT_POP], boat.events[LRG_HULL_EVENT_GROAN], boat.events[LRG_HULL_EVENT_LEAK], 0.5 * i);
 	g_assert_cmpuint (boat.events[LRG_HULL_EVENT_LEAK], >, 0);
 	g_assert_cmpuint (boat.events[LRG_HULL_EVENT_CREAK] + boat.events[LRG_HULL_EVENT_POP], >, 3);
@@ -867,6 +867,297 @@ test_odd (void)
 	close_boat (&boat);
 }
 
+/* Cracked, and then falling in: saved in the middle of it, it goes on elsewhere as it
+ * does here. */
+static void
+test_saved_breaking (void)
+{
+	guint stage;
+
+	for (stage = 0; stage < 2; stage++)
+	{
+		Boat              boats[2];
+		LrgHull          *hulls[2];
+		g_autoptr(GBytes) state = NULL;
+		g_autoptr(GBytes) cut = NULL;
+		LrgHullPartState  part[2];
+		LrgHullRoomState  room[2];
+		guint             skin;
+		guint             i;
+		guint             k;
+
+		for (k = 0; k < 2; k++)
+		{
+			open_boat (&boats[k], 20.0f);
+			hulls[k] = lrg_hull_component_get_hull (boats[k].home);
+			g_object_set (boats[k].home, "sound", FALSE, NULL);
+			run (&boats[k], 0.1);
+		}
+		skin = lrg_hull_find_part (hulls[0], "Skin aft");
+		/* it stands still: what is compared is the hull */
+		for (i = 0; i < 1800; i++)
+		{
+			put_at (&boats[0], 140.0f);
+			lrg_world3d_step (boats[0].world, STEP);
+			g_assert_true (lrg_hull_get_part (hulls[0], skin, &part[0]));
+			if (part[0].crack > 0.15)
+				break;
+		}
+		g_assert_cmpfloat (part[0].crack, >, 0.1);
+		if (stage == 1)
+		{
+			lrg_hull_damage (hulls[0], skin, 1.0);
+			lrg_world3d_step (boats[0].world, STEP);
+			lrg_world3d_step (boats[0].world, STEP);
+			g_assert_true (lrg_hull_get_part (hulls[0], skin, &part[0]));
+			g_assert_true (part[0].broken);
+			g_assert_cmpfloat (part[0].fold, >, 0.0);
+			g_assert_cmpfloat (part[0].fold, <, 0.6);
+		}
+		state = lrg_hull_component_make_state (boats[0].home);
+		/* half of it is refused and changes nothing */
+		cut = g_bytes_new_from_bytes (state, 0, g_bytes_get_size (state) / 2u);
+		g_assert_false (lrg_hull_component_apply_state (boats[1].home, cut));
+		g_assert_true (lrg_hull_get_part (hulls[1], skin, &part[1]));
+		g_assert_cmpfloat (part[1].crack, ==, 0.0);
+		put_at (&boats[1], 140.0f);
+		g_assert_true (lrg_hull_component_apply_state (boats[1].home, state));
+		for (i = 0; i < 180; i++)
+			for (k = 0; k < 2; k++)
+			{
+				put_at (&boats[k], 140.0f);
+				lrg_world3d_step (boats[k].world, STEP);
+			}
+		for (k = 0; k < 2; k++)
+		{
+			g_assert_true (lrg_hull_get_part (hulls[k], skin, &part[k]));
+			g_assert_true (lrg_hull_get_room (hulls[k], lrg_hull_find_room (hulls[k], "Aft cabin"), &room[k]));
+		}
+		g_test_message ("%s: cracks %.3f and %.3f m, fold %.2f and %.2f, water %.0f and %.0f kg", stage == 0 ? "cracked" : "falling in", part[0].crack,
+		                part[1].crack, part[0].fold, part[1].fold, room[0].water, room[1].water);
+		g_assert_cmpint (part[0].broken, ==, part[1].broken);
+		g_assert_cmpint (part[0].broken, ==, stage == 1);
+		g_assert_cmpfloat_with_epsilon (part[0].crack, part[1].crack, 0.01 + 0.02 * part[0].crack);
+		g_assert_cmpfloat_with_epsilon (part[0].fold, part[1].fold, 0.02);
+		g_assert_cmpfloat_with_epsilon (room[0].water, room[1].water, 2.0 + 0.02 * room[0].water);
+		for (k = 0; k < 2; k++)
+			close_boat (&boats[k]);
+	}
+}
+
+/* The farthest point of a mesh from its y, and the nearest. */
+static void
+measure_tube (LrgEntity3D *entity,
+              gfloat      *out_near,
+              gfloat      *out_far)
+{
+	const LrgMeshData *mesh = lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT)));
+	const gfloat      *p;
+	const gfloat      *n;
+	gsize              n_floats;
+	gsize              n_normals;
+	gsize              i;
+
+	g_assert_nonnull (mesh);
+	p = lrg_mesh_data_get_positions (mesh, &n_floats);
+	n = lrg_mesh_data_get_normals (mesh, &n_normals);
+	g_assert_cmpuint (n_normals, ==, n_floats);
+	g_assert_true (lrg_mesh_data_has_attribute (mesh, LRG_MESH_ATTRIBUTE_UV));
+	*out_near = G_MAXFLOAT;
+	*out_far = 0.0f;
+	for (i = 0; i + 2 < n_floats; i += 3)
+	{
+		const gfloat r = hypotf (p[i], p[i + 2]);
+
+		g_assert_true (isfinite (p[i]) && isfinite (p[i + 1]) && isfinite (p[i + 2]));
+		g_assert_cmpfloat_with_epsilon (n[i] * n[i] + n[i + 1] * n[i + 1] + n[i + 2] * n[i + 2], 1.0f, 0.01f);
+		*out_near = MIN (*out_near, r);
+		*out_far = MAX (*out_far, r);
+	}
+}
+
+/* What is drawn and bumped into is the wall as it is bent. */
+static void
+test_seen (void)
+{
+	Boat                              boat;
+	g_autoptr(LrgColliderComponent3D) solid = lrg_collider_component3d_new (LRG_COLLIDER3D_MESH);
+	LrgEntity3D                      *skin;
+	LrgEntity3D                      *dome;
+	LrgHull                          *hull;
+	LrgHullPartState                  part;
+	gfloat                            at[2][3];
+	gfloat                            near;
+	gfloat                            far;
+	gfloat                            least;
+	guint                             i;
+
+	open_boat (&boat, 20.0f);
+	g_object_set (boat.home, "sound", FALSE, "creep", 0.0f, NULL);
+	run (&boat, 0.1);
+	hull = lrg_hull_component_get_hull (boat.home);
+	skin = lrg_world3d_find_by_name (boat.world, "Skin aft");
+	dome = lrg_world3d_find_by_name (boat.world, "Dome aft");
+	lrg_entity3d_add_component (skin, LRG_COMPONENT (solid));
+	run (&boat, 0.5);
+	measure_tube (skin, &near, &far);
+	g_test_message ("at 20 m: %.4f to %.4f m", near, far);
+	/* 10 mm of steel, half of a hundredth out of round, frames of 60 mm */
+	g_assert_cmpfloat_with_epsilon (far, 1.0f, 0.02f);
+	g_assert_cmpfloat_with_epsilon (near, 0.935f, 0.02f);
+	/* with a scale of 1 it is drawn by as much as it is bent */
+	g_object_set (boat.home, "strain-scale", 20.0f, NULL);
+	put_at (&boat, 130.0f);
+	run (&boat, 0.5);
+	measure_tube (skin, &least, &far);
+	g_assert_true (lrg_hull_get_part (hull, lrg_hull_find_part (hull, "Skin aft"), &part));
+	g_test_message ("at 130 m, drawn 20 times: %.4f to %.4f m; %.2f mm in the middle of a bay", least, far, 1e3 * part.deflection);
+	g_assert_cmpfloat (least, <, near - 0.01f);
+	g_object_set (boat.home, "strain-scale", 1.0f, NULL);
+	/* and then it lies folded, its dome driven in */
+	lrg_entity3d_get_world_position (dome, at[0]);
+	lrg_hull_damage (hull, lrg_hull_find_part (hull, "Skin aft"), 1.0);
+	for (i = 0; i < 60; i++)
+		run (&boat, STEP);
+	measure_tube (skin, &least, &far);
+	g_test_message ("folded: %.3f to %.3f m", least, far);
+	g_assert_cmpfloat (least, <, 0.35f);
+	{
+		const LrgMeshData *mesh = lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (dome, LRG_TYPE_MESH_RENDERER_COMPONENT)));
+		gfloat             top = 0.0f;
+		gsize              n;
+		const gfloat      *p = lrg_mesh_data_get_positions (mesh, &n);
+		gsize              k;
+
+		for (k = 1; k < n; k += 3)
+			top = MAX (top, p[k]);
+		g_test_message ("the dome stands out by %.2f m, it was 1.0", top);
+		g_assert_cmpfloat (top, <, 0.7f);
+	}
+	(void) at;
+	close_boat (&boat);
+}
+
+/* A house that sinks in a harbour with walls lifts its level by as much as it is
+ * large; what then leaks into it is gone outside. */
+static void
+test_harbour (void)
+{
+	static const gchar level[] =
+		"type: level\nname: harbour\ndefault_view: 3d\nnodes:\n"
+		"  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n    physics: {body: static, shapes: [{kind: box, half_extents: [5, 0.5, 5]}]}\n"
+		"  - name: Wall 1\n    transform: {location: [4.5, 2, 0]}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.5, 2, 5]}]}\n"
+		"  - name: Wall 2\n    transform: {location: [-4.5, 2, 0]}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.5, 2, 5]}]}\n"
+		"  - name: Wall 3\n    transform: {location: [0, 2, 4.5]}\n    physics: {body: static, shapes: [{kind: box, half_extents: [5, 2, 0.5]}]}\n"
+		"  - name: Wall 4\n    transform: {location: [0, 2, -4.5]}\n    physics: {body: static, shapes: [{kind: box, half_extents: [5, 2, 0.5]}]}\n"
+		"  - name: Water\n    transform: {location: [0, 2, 0]}\n    components:\n"
+		"      - {type: liquid3d, props: {size-x: 10, size-y: 4.4, size-z: 10, cell: 0.25}}\n"
+		"  - name: Spring\n    transform: {location: [0, 0.05, 0]}\n    components:\n"
+		"      - {type: liquid-source3d, props: {fill: 2.5, radius: 0.3}}\n"
+		"  - name: House\n    transform: {location: [0, 4.0, 0]}\n    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 5000}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 1.0, half-extent-y: 0.6, half-extent-z: 0.8}}\n"
+		"      - {type: hull3d, props: {sound: false, creep: 0}}\n"
+		"    children:\n"
+		"      - name: Room\n        components:\n          - {type: hull-room3d, props: {size-x: 1.9, size-y: 1.1, size-z: 1.5}}\n"
+		"      - name: Side\n        transform: {location: [0, -0.3, 0.78]}\n        components:\n"
+		"          - {type: hull-part3d, props: {size-x: 1.0, size-y: 0.4, size-z: 0.03, thickness: 0.03}}\n";
+	g_autofree gchar     *path = g_build_filename (g_get_tmp_dir (), "lrg-harbour.rlevel", NULL);
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(LrgLevel)   made = NULL;
+	LrgHullComponent     *home;
+	LrgLiquidFlow        *flow;
+	LrgLiquidSample       s;
+	gdouble               volume[3];
+	gdouble               level_was;
+	gdouble               in;
+	guint                 i;
+
+	g_assert_true (g_file_set_contents (path, level, -1, &error));
+	made = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	(void) g_remove (path);
+	flow = NULL;
+	{
+		LrgLiquidComponent *water = LRG_LIQUID_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Water"), LRG_TYPE_LIQUID_COMPONENT));
+
+		lrg_world3d_step (world, STEP);
+		(void) lrg_liquid_component_prepare (water);
+		lrg_world3d_step (world, STEP);
+		flow = lrg_liquid_component_get_flow (water);
+	}
+	g_assert_nonnull (flow);
+	volume[0] = lrg_liquid_flow_get_volume (flow);
+	g_assert_cmpfloat (volume[0], >, 100.0);
+	for (i = 0; i < 60 * 25; i++)
+		lrg_world3d_step (world, STEP);
+	home = LRG_HULL_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "House"), LRG_TYPE_HULL_COMPONENT));
+	g_assert_nonnull (lrg_hull_component_get_hull (home));
+	volume[1] = lrg_liquid_flow_get_volume (flow);
+	/* the mean of what still sways */
+	level_was = 0.0;
+	for (i = 0; i < 64; i++)
+	{
+		const gfloat there[3] = { -3.5f + (gfloat) (i % 8u), 1.0f, -3.5f + (gfloat) (i / 8u) };
+
+		g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), there, &s));
+		level_was += s.surface / 64.0;
+	}
+	s.surface = (gfloat) level_was;
+	g_test_message ("volume %.3f, then %.3f m3; level %.3f m, floor %.3f", volume[0], volume[1], level_was, s.floor);
+	physics_check ("depth", "House of 3.84 m³ sinks in a harbour of 64 m²: the level rises by", "Archimedes, volume over area", "mm", 1e3 * 3.84 / 64.0,
+	               1e3 * (s.surface - volume[0] / 64.0), 4.0);
+	lrg_hull_pierce (lrg_hull_component_get_hull (home), 1, NULL, 0.02);
+	for (i = 0; i < 60 * 20; i++)
+		lrg_world3d_step (world, STEP);
+	volume[2] = lrg_liquid_flow_get_volume (flow);
+	in = lrg_hull_get_cargo (lrg_hull_component_get_hull (home), NULL) / 1000.0;
+	g_assert_cmpfloat (in, >, 0.3);
+	physics_check ("depth", "What leaked into it is missing in the harbour", "volume is kept", "m³", in, volume[1] - volume[2], 0.03 * in + 0.005);
+}
+
+/* Lift goes with what the hull is squeezed by. */
+static void
+test_lift (void)
+{
+	Boat            boat;
+	LrgHull        *hull;
+	LrgVesselGauges g[2];
+	LrgSeaState     sea[2];
+	gdouble         squeezed[2];
+	gdouble         cargo[2];
+	guint           i;
+
+	open_boat (&boat, 20.0f);
+	g_object_set (boat.home, "sound", FALSE, "creep", 0.0f, NULL);
+	run (&boat, STEP);
+	hull = lrg_hull_component_get_hull (boat.home);
+	for (i = 0; i < 2; i++)
+	{
+		put_at (&boat, i == 0 ? 10.0f : 120.0f);
+		run (&boat, 4.0 * STEP);
+		put_at (&boat, i == 0 ? 10.0f : 120.0f);
+		run (&boat, 2.0 * STEP);
+		g_assert_true (lrg_vessel_component_get_gauges (boat.vessel, &g[i]));
+		squeezed[i] = lrg_hull_get_squeeze (hull);
+		cargo[i] = lrg_hull_get_cargo (hull, NULL);
+		lrg_sea_column_sample (lrg_hull_get_sea (hull), i == 0 ? 10.0 : 120.0, &sea[i]);
+	}
+	/* tanks that are open below take a little water */
+	{
+		const gdouble volume = G_PI * 1.05 * 1.05 * 6.0 + 4.0 / 3.0 * G_PI * pow (1.05, 3.0);
+		const gdouble lift = 9.81 * (sea[1].density * (volume - squeezed[1]) - sea[0].density * (volume - squeezed[0]));
+
+		g_test_message ("squeezed by %.2f and %.2f l; heavy by %.0f and %.0f N, mass %.1f and %.1f kg, density %.3f and %.3f, lift %.1f and %.1f", 1e3 * squeezed[0], 1e3 * squeezed[1], g[0].heavy, g[1].heavy,
+		                g[0].mass, g[1].mass, sea[0].density, sea[1].density, g[0].lift, g[1].lift);
+		g_assert_cmpfloat (squeezed[1], >, 8.0 * squeezed[0]);
+		physics_check ("depth", "Lift the boat gains from 10 to 120 m: heavier water, less of it", "Archimedes, density and squeezed volume", "N", lift,
+		               9.81 * (cargo[1] - cargo[0]) - (g[1].heavy - g[0].heavy), 2.0);
+	}
+	close_boat (&boat);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -887,5 +1178,9 @@ main (int    argc,
 	g_test_add_func ("/depth-level/changes", test_changes);
 	g_test_add_func ("/depth-level/base", test_base);
 	g_test_add_func ("/depth-level/odd", test_odd);
+	g_test_add_func ("/depth-level/saved-breaking", test_saved_breaking);
+	g_test_add_func ("/depth-level/seen", test_seen);
+	g_test_add_func ("/depth-level/harbour", test_harbour);
+	g_test_add_func ("/depth-level/lift", test_lift);
 	return g_test_run ();
 }

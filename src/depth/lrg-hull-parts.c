@@ -484,6 +484,7 @@ struct _LrgHullPartComponent
 	gfloat            spacing;
 	gfloat            rib[2];
 	gfloat            quality;
+	gfloat            out_of_round;
 	gfloat            holds;
 	gchar            *material;
 	gchar            *from;
@@ -496,7 +497,9 @@ struct _LrgHullPartComponent
 	LrgHullComponent *hull;             /* weak */
 	guint             number;
 	/* what is shown */
-	gfloat            shown;            /* m it has gone in, G_MAXFLOAT: nothing yet */
+	gfloat            shown;            /* m of all it is bent, G_MAXFLOAT: nothing yet */
+	gfloat            solid;            /* the same of its collider */
+	gfloat            cracks;
 	gboolean          hidden;
 };
 
@@ -524,6 +527,7 @@ enum
 	PART_RIB_THICKNESS,
 	PART_QUALITY,
 	PART_HOLDS,
+	PART_OUT_OF_ROUND,
 	PART_N
 };
 
@@ -603,6 +607,8 @@ _lrg_hull_part_component_plan (LrgHullPartComponent *self,
 	w->quality = self->quality;
 	w->clamped = self->clamped;
 	out->holds = self->holds;
+	out->half = self->half && self->shape == LRG_HULL_SPHERE;
+	w->out_of_round = self->out_of_round;
 	out->open = self->open;
 	out->broken = self->broken;
 	out->from = self->from != NULL && self->from[0] != '\0' ? self->from : NULL;
@@ -702,163 +708,104 @@ lrg_hull_part_component_get_state (LrgHullPartComponent *self,
 	return lrg_hull_get_part (hull, self->number, out);
 }
 
-#define ALONG 60u
-#define ROUND 48u
-
-/* The wall as it is bent, both sides of it: in the space of its entity, @in metres at the deepest.
- * Skins between frames go in between them, in lobes round about; flat walls in
- * their middle. */
+/* The wall as it is bent, in the space of its entity. */
 static LrgMeshData *
 make_bent (LrgHullPartComponent *self,
-           gfloat                in)
+           const HullBend       *bend,
+           const HullPart       *part,
+           const gfloat         *pose)
 {
-	LrgMeshData    *mesh;
-	HullPartPlan    plan;
-	gfloat          size[3];
-	gfloat          scale[3];
-	gfloat          m[16];
-	guint           thin;
-	const guint     nu = ALONG;
-	const guint     nv = self->shape == LRG_HULL_PLATE ? ALONG : ROUND;
-	guint           side;
-	guint           i;
-	guint           j;
-	guint           k;
+	const gfloat down[3] = { -pose[1], -pose[5], -pose[9] };
+	guint        axis[3] = { 0, 1, 2 };
+	gfloat       size[3];
+	gfloat       scale[3];
+	gfloat       m[16];
+	guint        thin;
+	guint        k;
 
-	if (!_lrg_hull_part_component_plan (self, &plan) || !measure (self, size, &thin))
+	if (!measure (self, size, &thin))
 		return NULL;
-	if (!plan.own_ribs && self->hull != NULL)
-		_lrg_hull_component_get_ribs (self->hull, &plan.wall);
 	lrg_entity3d_get_world_matrix (lrg_component_get_entity (LRG_COMPONENT (self)), m);
 	for (k = 0; k < 3; k++)
 		scale[k] = 1.0f / MAX (sqrtf (m[4 * k] * m[4 * k] + m[4 * k + 1] * m[4 * k + 1] + m[4 * k + 2] * m[4 * k + 2]), 1e-6f);
-	mesh = lrg_mesh_data_new ();
-	for (side = 0; side < 2u; side++)
+	if (self->shape == LRG_HULL_PLATE || self->shape == LRG_HULL_DISC)
 	{
-		const guint first = (guint) lrg_mesh_data_get_n_vertices (mesh);
-
-		for (i = 0; i <= nu; i++)
-			for (j = 0; j <= nv; j++)
-			{
-				const gfloat u = (gfloat) i / (gfloat) nu;
-				const gfloat v = (gfloat) j / (gfloat) nv;
-				const gfloat turn = 2.0f * (gfloat) G_PI * v;
-				gfloat       p[3] = { 0.0f, 0.0f, 0.0f };
-
-				if (self->shape == LRG_HULL_PLATE)
-				{
-					const gfloat bulge = sinf ((gfloat) G_PI * u) * sinf ((gfloat) G_PI * v);
-
-					p[(thin + 1u) % 3u] = (u - 0.5f) * size[(thin + 1u) % 3u];
-					p[(thin + 2u) % 3u] = (v - 0.5f) * size[(thin + 2u) % 3u];
-					p[thin] = (side == 0 ? 0.5f : -0.5f) * size[thin] + in * bulge * bulge;
-				}
-				else if (self->shape == LRG_HULL_DISC)
-				{
-					const gfloat bulge = 1.0f - u * u;
-
-					p[(thin + 1u) % 3u] = u * 0.5f * size[(thin + 1u) % 3u] * cosf (turn);
-					p[(thin + 2u) % 3u] = u * 0.5f * size[(thin + 2u) % 3u] * sinf (turn);
-					p[thin] = (side == 0 ? 0.5f : -0.5f) * size[thin] + in * bulge * bulge;
-				}
-				else if (self->shape == LRG_HULL_CYLINDER)
-				{
-					const gfloat bays = plan.wall.spacing > 0.0 ? (gfloat) MAX (floor (size[1] / plan.wall.spacing + 0.5), 1.0) : 1.0f;
-					const gfloat bay = fabsf (sinf ((gfloat) G_PI * bays * u));
-					const gfloat lobe = 0.5f + 0.5f * cosf (7.0f * turn + 2.1f * floorf (bays * MIN (u, 0.999f)));
-					gfloat       r = 0.5f * size[0] - in * bay * bay * lobe * lobe;
-
-					/* inside, with its frames */
-					if (side == 1)
-						r -= 0.01f + (plan.wall.spacing > 0.0 && bay < 0.25f && u > 0.01f && u < 0.99f ? 0.6f * (gfloat) plan.wall.rib_height : 0.0f);
-
-					p[0] = r * cosf (turn);
-					p[1] = (u - 0.5f) * size[1];
-					p[2] = r * sinf (turn);
-				}
-				else
-				{
-					const gfloat down = (self->half ? 0.5f : 1.0f) * (gfloat) G_PI * u;
-					const gfloat z = cosf (down);
-					const gfloat ring = sinf (down);
-					const gfloat lobe = powf (0.5f + 0.5f * ring * cosf (turn), 8.0f);
-					const gfloat r = 0.5f * size[0] - in * lobe - (side == 1 ? 0.01f : 0.0f);
-
-					p[0] = r * ring * cosf (turn);
-					p[1] = r * z;
-					p[2] = r * ring * sinf (turn);
-				}
-				(void) lrg_mesh_data_add_vertex (mesh, p[0] * scale[0], p[1] * scale[1], p[2] * scale[2]);
-			}
-		for (i = 0; i < nu; i++)
-			for (j = 0; j < nv; j++)
-			{
-				const guint a = first + i * (nv + 1u) + j;
-
-				if ((side == 0) != (self->shape == LRG_HULL_SPHERE))
-					lrg_mesh_data_add_quad (mesh, a, a + nv + 1u, a + nv + 2u, a + 1u);
-				else
-					lrg_mesh_data_add_quad (mesh, a, a + 1u, a + nv + 2u, a + nv + 1u);
-			}
+		for (k = 0; k < 3; k++)
+			axis[k] = (thin + 1u + k) % 3u;
+		return _lrg_hull_bend_make_mesh (bend, part, axis, scale, MAX (size[thin], 0.002f), down);
 	}
-	return mesh;
+	return _lrg_hull_bend_make_mesh (bend, part, axis, scale, MAX ((gfloat) bend->wall.thickness, 0.004f), down);
 }
 
-void
+gboolean
 _lrg_hull_part_component_show (LrgHullPartComponent *self,
                                LrgHull              *hull,
-                               gfloat                scale)
+                               gfloat                scale,
+                               gboolean              may)
 {
-	LrgEntity3D     *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	LrgComponent    *drawn;
-	LrgHullPartState s;
-	gfloat           in;
-	gboolean         gone;
+	LrgEntity3D    *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent   *drawn;
+	LrgComponent   *solid;
+	const HullPart *part = self->number > 0 && self->number <= hull->parts->len ? g_ptr_array_index (hull->parts, self->number - 1u) : NULL;
+	HullBend        bend;
+	LrgMeshData    *mesh;
+	gfloat          looks;
+	gfloat          cracks = 0.0f;
+	gboolean        gone;
+	guint           i;
 
-	if (entity == NULL || !lrg_hull_get_part (hull, self->number, &s))
-		return;
-	self->broken = s.broken;
-	self->open = (gfloat) s.open;
-	/* a flat wall that is torn open is not there any more; a shell lies folded */
-	gone = s.broken && (self->shape == LRG_HULL_PLATE || self->shape == LRG_HULL_DISC);
+	if (entity == NULL || part == NULL)
+		return FALSE;
+	self->broken = part->broken;
+	self->open = (gfloat) part->open;
+	/* what is brittle is not there any more once it is broken; metal hangs in rags */
+	gone = part->broken && part->wall.material.stretch <= 0.0 && !part->folding && (part->fold.x <= 0.0 || part->fold.x > 0.9);
+	gone = gone || (part->broken && part->holds > 0.0 && (self->shape == LRG_HULL_PLATE || self->shape == LRG_HULL_DISC));
 	if (gone != self->hidden)
 	{
 		self->hidden = gone;
 		lrg_entity3d_set_visible (entity, !gone);
 	}
-	if (!self->bends)
-		return;
+	if (!self->bends || gone)
+		return FALSE;
 	drawn = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
-	if (drawn == NULL)
-		return;
-	in = (gfloat) (s.deflection * scale + (s.pressure < 0.0 ? -s.dent : s.dent));
-	if (s.broken && self->shape == LRG_HULL_CYLINDER)
-	{
-		HullPartPlan plan;
-
-		if (_lrg_hull_part_component_plan (self, &plan))
-			in = (gfloat) (0.35 * plan.wall.radius);
-	}
-	else if (s.broken)
-	{
-		HullPartPlan plan;
-
-		if (_lrg_hull_part_component_plan (self, &plan))
-			in = (gfloat) (0.7 * plan.wall.radius);
-	}
-	/* a new shape for what can be seen: a millimetre, or a fiftieth of all */
-	if (self->shown != G_MAXFLOAT && fabsf (in - self->shown) < MAX (1e-3f, 0.02f * fabsf (self->shown)))
-		return;
-	{
-		LrgMeshData *mesh = make_bent (self, in);
-
-		if (mesh == NULL)
-			return;
-		lrg_mesh_data_compute_normals (mesh, 40.0f);
+	solid = lrg_entity3d_get_component (entity, LRG_TYPE_COLLIDER_COMPONENT3D);
+	if (solid != NULL && lrg_collider_component3d_get_kind (LRG_COLLIDER_COMPONENT3D (solid)) != LRG_COLLIDER3D_MESH)
+		solid = NULL;
+	if (drawn == NULL && solid == NULL)
+		return FALSE;
+	_lrg_hull_bend_init (&bend, part, scale, self->half);
+	looks = _lrg_hull_bend_measure (&bend);
+	for (i = 0; i < HULL_CRACKS && !part->broken; i++)
+		cracks += _lrg_hull_crack_leaks (part, &part->cracks[i]) ? 1.0f + 10.0f * (gfloat) _lrg_hull_crack_length (&part->cracks[i]) : 0.0f;
+	/* a new shape for what can be seen: half a millimetre, or a fiftieth of all; wet
+	 * steel each 5 cm of a crack */
+	if (self->shown != G_MAXFLOAT && fabsf (looks - self->shown) < MAX (5e-4f, 0.02f * self->shown) && fabsf (cracks - self->cracks) < 0.5f)
+		return FALSE;
+	/* one that falls in cannot wait, others can */
+	if (!may && !(part->fold.x > 0.0) && !(part->driven > 0.0) && self->shown != G_MAXFLOAT)
+		return FALSE;
+	mesh = make_bent (self, &bend, part, hull->pose);
+	if (mesh == NULL)
+		return FALSE;
+	if (drawn != NULL)
 		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (drawn), mesh);
-		lrg_mesh_data_free (mesh);
-		self->shown = in;
+	/* what one bumps into: a new tree of triangles for half a centimetre, and not
+	 * while it falls in */
+	if (solid != NULL && !part->folding && (self->solid == G_MAXFLOAT || fabsf (looks - self->solid) > 5e-3f))
+	{
+		gsize          n_floats;
+		gsize          n_indices;
+		const gfloat  *vertices = lrg_mesh_data_get_positions (mesh, &n_floats);
+		const guint32 *indices = lrg_mesh_data_get_indices (mesh, &n_indices);
+
+		lrg_collider_component3d_set_mesh_data (LRG_COLLIDER_COMPONENT3D (solid), vertices, n_floats, indices, n_indices);
+		self->solid = looks;
 	}
+	lrg_mesh_data_free (mesh);
+	self->shown = looks;
+	self->cracks = cracks;
+	return TRUE;
 }
 
 static void
@@ -894,6 +841,7 @@ lrg_hull_part_component_get_property (GObject    *object,
 	case PART_RIB_THICKNESS: g_value_set_float (value, self->rib[1]); break;
 	case PART_QUALITY: g_value_set_float (value, self->quality); break;
 	case PART_HOLDS: g_value_set_float (value, self->holds); break;
+	case PART_OUT_OF_ROUND: g_value_set_float (value, self->out_of_round); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -953,6 +901,7 @@ lrg_hull_part_component_set_property (GObject      *object,
 	case PART_RIB_THICKNESS: self->rib[1] = g_value_get_float (value); break;
 	case PART_QUALITY: self->quality = g_value_get_float (value); break;
 	case PART_HOLDS: self->holds = g_value_get_float (value); break;
+	case PART_OUT_OF_ROUND: self->out_of_round = g_value_get_float (value); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	if (self->hull != NULL)
@@ -1068,8 +1017,9 @@ lrg_hull_part_component_class_init (LrgHullPartComponentClass *klass)
 	/**
 	 * LrgHullPartComponent:bends:
 	 *
-	 * Whether the mesh of its entity is drawn as it is bent.  The mesh is then
-	 * one of its own shape and size.
+	 * Whether the mesh of its entity is drawn as it is bent, and a collider3d of
+	 * kind mesh on it follows.  The mesh is then one of its own shape and size,
+	 * with a metre of texture for each metre; frames of tubes stand on its inside.
 	 *
 	 * Since: 0.36
 	 */
@@ -1182,6 +1132,16 @@ lrg_hull_part_component_class_init (LrgHullPartComponentClass *klass)
 	 */
 	part_props[PART_HOLDS] = g_param_spec_float ("holds", NULL, "Pascal at which it fails when that is known", 0.0f, 1e10f, 0.0f, flags);
 
+	/**
+	 * LrgHullPartComponent:out-of-round:
+	 *
+	 * Metres by which a shell is out of round; 0 for half a hundredth of its
+	 * radius, over its #LrgHullPartComponent:quality.
+	 *
+	 * Since: 0.36
+	 */
+	part_props[PART_OUT_OF_ROUND] = g_param_spec_float ("out-of-round", NULL, "Metres a shell is out of round", 0.0f, 100.0f, 0.0f, flags);
+
 	g_object_class_install_properties (object_class, PART_N, part_props);
 }
 
@@ -1189,7 +1149,7 @@ static void
 lrg_hull_part_component_init (LrgHullPartComponent *self)
 {
 	self->shape = LRG_HULL_PLATE;
-	self->shown = G_MAXFLOAT;
+	self->shown = self->solid = G_MAXFLOAT;
 	self->clamped = TRUE;
 	self->bends = TRUE;
 	self->rib[0] = 0.1f;

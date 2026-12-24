@@ -377,6 +377,8 @@ put_event (GByteArray  *out,
 		put_double (out, e->hull.energy);
 		put_double (out, e->hull.volume);
 		put_double (out, e->hull.gas);
+		put_double (out, e->hull.duration);
+		put_double (out, e->hull.warning);
 		put_u64 (out, e->hull.seed);
 		break;
 	case EVENT_BLAST:
@@ -435,8 +437,10 @@ get_event (Reader *in)
 		e->hull.energy = get_double (in);
 		e->hull.volume = get_double (in);
 		e->hull.gas = get_double (in);
+		e->hull.duration = get_double (in);
+		e->hull.warning = get_double (in);
 		e->hull.seed = get_u64 (in);
-		in->bad = in->bad || e->hull.kind > LRG_HULL_EVENT_FLOODED;
+		in->bad = in->bad || e->hull.kind > LRG_HULL_EVENT_JAM;
 		break;
 	default:
 		in->bad = TRUE;

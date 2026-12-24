@@ -46,7 +46,8 @@ lrg_implosion_init (LrgImplosion *self,
 	self->gas = gas;
 	self->density = 1025.0;
 	self->sound_speed = 1500.0;
-	self->cushion = 0.03;
+	self->coherence = 0.64;
+	self->distance = 1.0;
 }
 
 /* How fast the wall gets faster.  @mach: one over the speed of sound. */
@@ -69,7 +70,6 @@ lrg_implosion_synthesize (LrgImplosion *self,
                           guint        *out_n_samples)
 {
 	GArray       *out;
-	const gdouble cushion = self != NULL ? CLAMP (self->cushion, 0.0, 0.9) : 0.0;
 	gdouble       gas;
 	gdouble       unit;
 	gdouble       mach;
@@ -81,7 +81,8 @@ lrg_implosion_synthesize (LrgImplosion *self,
 	gdouble       flow = 0.0;           /* r^2 v */
 	gdouble       next;
 	gdouble       last_flow = 0.0;      /* at the last sample */
-	gdouble       radiated = 0.0;
+	gdouble       suction = 0.0;        /* the sum of p^2 over time, before the peak */
+	gdouble       pulse = 0.0;          /* and of the peak */
 	gdouble       before = 0.0;
 	gdouble       end = G_MAXDOUBLE;
 	gboolean      back = FALSE;
@@ -93,9 +94,9 @@ lrg_implosion_synthesize (LrgImplosion *self,
 	self->collapse_time = self->smallest = self->peak = self->trough = self->energy = self->radiated = 0.0;
 	if (!(self->radius > 1e-6 && self->radius < 1e4 && self->pressure > 0.0 && self->pressure < 1e12 && self->gas >= 0.0
 	      && self->density > 0.0 && self->density < 1e6 && self->sound_speed > 0.0 && self->sound_speed < 1e6)
-	    || isnan (self->cushion))
+	    || !(self->coherence >= 0.0 && self->coherence <= 1.0) || !(self->distance > 0.0 && self->distance < 1e9))
 		return NULL;
-	gas = MAX (self->gas / self->pressure, cushion);
+	gas = self->gas / self->pressure;
 	/* it has to be emptier than the water around it by something */
 	if (gas > 0.95)
 		return NULL;
@@ -144,7 +145,10 @@ lrg_implosion_synthesize (LrgImplosion *self,
 		if (!back)
 			self->trough = MIN (self->trough, p);
 		self->peak = MAX (self->peak, p);
-		radiated += 0.5 * (p * p + before * before) * dt;
+		if (p > 0.0 && t > 0.6)
+			pulse += 0.5 * (p * p + before * before) * dt;
+		else
+			suction += 0.5 * (p * p + before * before) * dt;
 		before = p;
 		flow = r * r * v;
 		if (!back && v > 0.0 && t > 0.1)
@@ -168,9 +172,39 @@ lrg_implosion_synthesize (LrgImplosion *self,
 				break;
 		}
 	}
-	self->peak *= loud;
-	self->trough *= loud;
-	self->radiated = MIN (4.0 * G_PI * loud * loud * radiated * unit / (self->density * self->sound_speed), self->energy);
+	/* The peak runs faster than what is before it and becomes a front that turns
+	 * into heat: Rogers, J. Acoust. Soc. Am. 62 (1977), for a pulse that falls
+	 * off as exp (-t / length).  3.5 is the parameter of nonlinearity of water. */
+	{
+		const gdouble first = self->coherence * self->peak * self->pressure;        /* Pa at the first radius */
+		const gdouble length = self->peak > 0.0 ? 2.0 * pulse / (self->peak * self->peak) * unit : 0.0;
+		const gdouble way = self->density * pow (self->sound_speed, 3.0) * length / MAX (3.5 * first, 1e-30);
+		const gdouble gone = way > 0.0 ? self->radius / way * log (MAX (self->distance / self->radius, 1.0)) : 0.0;
+		const gdouble longer = sqrt (1.0 + 2.0 * gone);
+		const gdouble lower = gone > 1e-9 ? (longer - 1.0) / gone : 1.0;
+		const gdouble keep = exp (-1.0 / MAX (length * (longer - 1.0) * rate, 1e-3));
+		const gdouble scale = 4.0 * G_PI * loud * loud * unit / (self->density * self->sound_speed);
+		gdouble       held = 0.0;
+		guint         start = (guint) MIN (0.8 * self->collapse_time * rate, (gdouble) out->len);
+
+		for (i = start; i < out->len; i++)
+		{
+			gfloat *x = &g_array_index (out, gfloat, i);
+
+			if (*x > 0.0f || held > 0.0)
+			{
+				const gdouble in = *x > 0.0f ? *x * self->coherence : 0.0;
+
+				held = keep * held + (1.0 - keep) * in;
+				*x = (gfloat) (held + MIN (*x, 0.0f));
+				if (held < 1e-6 * loud)
+					held = 0.0;
+			}
+		}
+		self->peak *= loud * self->coherence * lower;
+		self->trough *= loud;
+		self->radiated = MIN (scale * (suction + pulse * self->coherence * self->coherence * lower * lower * longer), self->energy);
+	}
 	*out_n_samples = out->len;
 	return (gfloat *) (void *) g_array_free (out, out->len == 0);
 }

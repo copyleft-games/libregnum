@@ -28,17 +28,20 @@ typedef struct _LrgImplosion LrgImplosion;
  * @gas: of the air in the hollow, absolute, in pascal
  * @density: of the water, kg/m3
  * @sound_speed: in the water, m/s
- * @cushion: the least pressure in the hollow that counts, as a share of
- *   @pressure.  Pieces and jets break up a collapse that a perfect ball would
- *   carry on: 0.03, the default, gives the peak that was measured for glass
- *   balls (Turner 2007).  0 is the perfect ball
+ * @coherence: how much of the pressure of the peak is left because a real hollow is
+ *   no ball: jets and pieces meet one after the other, and what they had becomes
+ *   whirls and heat.  0.64, the default, gives the peak that was measured for
+ *   glass balls (Turner 2007); 1 is the perfect ball
+ * @distance: m from which it is heard, 1 by default.  @peak, @radiated and the
+ *   samples are for this distance, for the front of a strong wave turns into heat
+ *   on its way (Rogers 1977)
  * @collapse_time: set by lrg_implosion_synthesize(): s until it is smallest
  * @smallest: set: m, its radius then
- * @peak: set: pascal, the largest pressure of the wave 1 m away
- * @trough: set: pascal, the lowest before that, below 0
+ * @peak: set: pascal times metres, the largest pressure of the wave at @distance
+ *   times that distance: divide it by the distance
+ * @trough: set: the same of the lowest before that, below 0
  * @energy: set: joules that were in the hollow, pressure times volume
- * @radiated: set: joules that leave as sound; too many, for measured
- *   implosions kept 21 to 45 % of @energy as sound
+ * @radiated: set: joules of it that pass @distance as sound
  *
  * A hollow that collapses.
  *
@@ -51,7 +54,8 @@ struct _LrgImplosion
 	gdouble gas;
 	gdouble density;
 	gdouble sound_speed;
-	gdouble cushion;
+	gdouble coherence;
+	gdouble distance;
 	gdouble collapse_time;
 	gdouble smallest;
 	gdouble peak;
@@ -77,7 +81,7 @@ void lrg_implosion_free (LrgImplosion *self);
  * @pressure: of the water, absolute, in pascal
  * @gas: of the air in it, absolute, in pascal
  *
- * Sea water of 1025 kg/m3 and 1500 m/s, and the usual cushion.
+ * Sea water of 1025 kg/m3 and 1500 m/s, heard from 1 m.
  *
  * Since: 0.36
  */
@@ -96,10 +100,11 @@ void lrg_implosion_init (LrgImplosion *self,
  * Keller and Miksis' equation (1980) for a ball of gas in water that can be
  * pressed together, through the collapse and the first swing back.  Each sample
  * is the mean of the pressure over its time, so that the push of the wave is
- * right although its peak is shorter than a sample; @peak has the peak.
+ * right although its peak is shorter than a sample; @peak has the peak.  A strong
+ * front loses height and gets longer until it is at @distance.
  *
- * Returns: (transfer full) (array length=out_n_samples) (nullable): pascal 1 m
- *   away in the water; the pressure goes with one over the distance.  %NULL when
+ * Returns: (transfer full) (array length=out_n_samples) (nullable): pascal times
+ *   metres in the water; divide by the distance.  %NULL when
  *   nothing collapses
  *
  * Since: 0.36

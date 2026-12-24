@@ -4,9 +4,9 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * What is seen of the water in a hull: how it stands in tilted rooms, the jets
- * that shoot in and the drops that run and fall from seams.  Plain meshes in the
- * space of the hull.
+ * What is seen of the water in a hull: how it stands in tilted rooms and moves where
+ * jets beat it, and what runs down the walls below cracks.  Plain meshes in the
+ * space of the hull; what flies is in lrg-hull-spray.c.
  */
 
 #include "config.h"
@@ -14,7 +14,6 @@
 #include <math.h>
 #include <string.h>
 
-#include "../audio/lrg-audio-dsp-private.h"
 #include "../core/lrg-math3d.h"
 #include "lrg-hull-component-private.h"
 
@@ -130,17 +129,40 @@ cut (const HullRoom *room,
 	return n_out;
 }
 
+/* How high the water stands above its level: small waves that never repeat, and
+ * rings round where a jet goes in.  @beat: how high they are, m. */
+static gfloat
+wave_at (gfloat        x,
+         gfloat        z,
+         gfloat        time,
+         gfloat        beat,
+         const gfloat *hit)
+{
+	const gfloat dx = x - hit[0];
+	const gfloat dz = z - hit[2];
+	const gfloat r = sqrtf (dx * dx + dz * dz);
+	gfloat       y;
+
+	y = 0.30f * sinf (7.3f * x + 3.1f * z + 5.1f * time) + 0.26f * sinf (-4.7f * x + 9.1f * z + 6.3f * time)
+	    + 0.20f * sinf (14.9f * x - 11.3f * z + 9.7f * time) + 0.13f * sinf (23.0f * x + 19.0f * z - 12.9f * time);
+	return beat * (y + 0.9f * sinf (21.0f * r - 13.0f * time) * expf (-1.6f * r));
+}
+
 static void
 add_fan (LrgMeshData *mesh,
          LrgHull     *self,
          gfloat     (*p)[3],
-         guint        n)
+         guint        n,
+         gfloat       time,
+         gfloat       beat,
+         const gfloat *hit)
 {
 	gfloat  middle[3] = { 0.0f, 0.0f, 0.0f };
 	gfloat  angle[3 * ROUND];
-	gfloat  local[3];
 	guint   order[3 * ROUND];
-	guint   first;
+	guint   split = beat <= 0.0f ? 1u : n < 12u ? 8u : 3u;
+	guint   round = n * split;
+	guint   rings = beat > 0.0f ? 16u : 1u;
 	guint   i;
 	guint   j;
 	guint   k;
@@ -155,19 +177,32 @@ add_fan (LrgMeshData *mesh,
 			order[j] = order[j - 1];
 		order[j] = i;
 	}
-	_lrg_hull_to_local (self, middle, local);
-	first = lrg_mesh_data_add_vertex (mesh, local[0], local[1], local[2]);
-	for (i = 0; i < n; i++)
-	{
-		_lrg_hull_to_local (self, p[order[i]], local);
-		(void) lrg_mesh_data_add_vertex (mesh, local[0], local[1], local[2]);
-	}
-	for (i = 0; i < n; i++)
-		lrg_mesh_data_add_triangle (mesh, first, first + 1u + i, first + 1u + (i + 1u) % n);
+	for (j = 0; j <= rings; j++)
+		for (i = 0; i <= round; i++)
+		{
+			const guint   at = (i / split) % n;
+			const gfloat  part = (gfloat) (i % split) / (gfloat) split;
+			const gfloat *a = p[order[at]];
+			const gfloat *b = p[order[(at + 1u) % n]];
+			const gfloat  out = (gfloat) j / (gfloat) rings;
+			gfloat        world[3];
+			gfloat        local[3];
+			guint         index;
+
+			for (k = 0; k < 3; k++)
+				world[k] = middle[k] + out * (a[k] + part * (b[k] - a[k]) - middle[k]);
+			world[1] += wave_at (world[0] - middle[0], world[2] - middle[2], time, beat, hit);
+			_lrg_hull_to_local (self, world, local);
+			index = lrg_mesh_data_add_vertex (mesh, local[0], local[1], local[2]);
+			if (i > 0 && j > 0)
+				lrg_mesh_data_add_quad (mesh, index - round - 2u, index - 1u, index, index - round - 1u);
+		}
 }
 
 LrgMeshData *
-_lrg_hull_make_water (LrgHull *self)
+_lrg_hull_make_water (LrgHull   *self,
+                      HullSpray *spray,
+                      gdouble    time)
 {
 	LrgMeshData *mesh = lrg_mesh_data_new ();
 	guint        i;
@@ -176,163 +211,148 @@ _lrg_hull_make_water (LrgHull *self)
 	{
 		const HullRoom *room = g_ptr_array_index (self->rooms, i);
 		gfloat          p[3 * ROUND][3];
+		gfloat          hit[3] = { 0.0f, 0.0f, 0.0f };
+		gfloat          world[3];
+		gfloat          watts;
 		guint           n;
 
 		/* none at all, or none that has a surface */
 		if (room->shape == NULL || !(room->water > 0.5) || room->space < 1e-3 * room->volume)
 			continue;
 		n = cut (room, room->level, p);
-		if (n >= 3)
-			add_fan (mesh, self, p, n);
+		if (n < 3)
+			continue;
+		watts = spray != NULL ? _lrg_hull_spray_get_beat (spray, i + 1u, hit) : 0.0f;
+		_lrg_hull_to_world (self, hit, world);
+		{
+			gfloat middle[3] = { 0.0f, 0.0f, 0.0f };
+			guint  j;
+
+			for (j = 0; j < n; j++)
+			{
+				middle[0] += p[j][0] / (gfloat) n;
+				middle[2] += p[j][2] / (gfloat) n;
+			}
+			world[0] -= middle[0];
+			world[2] -= middle[2];
+		}
+		/* A share of what the jets bring stands in waves: g rho a^2 / 2 for each m2,
+		 * and they last for a second or two */
+		add_fan (mesh, self, p, n, (gfloat) fmod (time, 3600.0),
+		         watts <= 0.0f ? 0.0f : MIN (0.0008f + sqrtf (0.03f * watts / (gfloat) (MAX (room->plane, 0.1) * 0.5 * 1025.0 * 9.81)), 0.045f), world);
 	}
 	return mesh;
 }
 
-/* A thin tube from @a to @b that gets wider. */
+/* Water that runs down a wall from a crack: bands that wander and never lie still. */
 static void
-add_spray (LrgMeshData  *mesh,
-           LrgHull      *self,
-           const gfloat *a,
-           const gfloat *b,
-           gfloat        ra,
-           gfloat        rb)
+add_run (LrgMeshData    *mesh,
+         LrgHull        *self,
+         const HullPart *part,
+         const HullRoom *room,
+         const gfloat   *from,
+         gfloat          wide,
+         gfloat          seed,
+         gfloat          time)
 {
-	gfloat way[3];
-	gfloat side[3];
-	gfloat up[3];
-	gfloat length = 0.0f;
-	guint  first = 0;
-	guint  i;
-	guint  j;
-	guint  k;
+	const gfloat *m = self->pose;
+	const gfloat  down[3] = { -m[1], -m[5], -m[9] };
+	gfloat        p[3];
+	guint         i;
+	guint         k;
+	guint         last = 0;
 
-	for (k = 0; k < 3; k++)
+	memcpy (p, from, sizeof p);
+	for (i = 0; i < 64; i++)
 	{
-		way[k] = b[k] - a[k];
-		length += way[k] * way[k];
-	}
-	length = sqrtf (length);
-	if (!(length > 1e-5f))
-		return;
-	for (k = 0; k < 3; k++)
-		way[k] /= length;
-	side[0] = fabsf (way[1]) < 0.9f ? way[2] : 0.0f;
-	side[1] = fabsf (way[1]) < 0.9f ? 0.0f : -way[2];
-	side[2] = fabsf (way[1]) < 0.9f ? -way[0] : way[1];
-	length = MAX (sqrtf (side[0] * side[0] + side[1] * side[1] + side[2] * side[2]), 1e-6f);
-	for (k = 0; k < 3; k++)
-		side[k] /= length;
-	up[0] = way[1] * side[2] - way[2] * side[1];
-	up[1] = way[2] * side[0] - way[0] * side[2];
-	up[2] = way[0] * side[1] - way[1] * side[0];
-	for (i = 0; i < 2; i++)
-		for (j = 0; j < 6; j++)
-		{
-			const gfloat  angle = (gfloat) G_PI / 3.0f * (gfloat) j;
-			const gfloat  r = i == 0 ? ra : rb;
-			const gfloat *at = i == 0 ? a : b;
-			gfloat        p[3];
-			gfloat        local[3];
-			guint         index;
+		gfloat in[3];
+		gfloat way[3];
+		gfloat side[3];
+		gfloat world[3];
+		gfloat u;
+		gfloat v;
+		gfloat length = 0.0f;
+		gfloat through = 0.0f;
+		gfloat half;
+		guint  index;
 
+		(void) _lrg_hull_find_on (part, p, &u, &v);
+		if (u <= 0.002f || u >= 0.998f)
+			break;
+		_lrg_hull_point_on (part, u, v, p);
+		_lrg_hull_way_in (part, p, in);
+		if (part->pressure < 0.0)
 			for (k = 0; k < 3; k++)
-				p[k] = at[k] + r * (cosf (angle) * side[k] + sinf (angle) * up[k]);
-			_lrg_hull_to_local (self, p, local);
-			index = lrg_mesh_data_add_vertex (mesh, local[0], local[1], local[2]);
-			if (i == 0 && j == 0)
-				first = index;
+				in[k] = -in[k];
+		for (k = 0; k < 3; k++)
+			through += down[k] * in[k];
+		for (k = 0; k < 3; k++)
+		{
+			way[k] = down[k] - through * in[k];
+			length += way[k] * way[k];
 		}
-	for (j = 0; j < 6; j++)
-		lrg_mesh_data_add_quad (mesh, first + j, first + (j + 1u) % 6u, first + 6u + (j + 1u) % 6u, first + 6u + j);
+		length = sqrtf (length);
+		/* a ceiling lets it fall */
+		if (length < 0.08f || through > 0.75f)
+			break;
+		for (k = 0; k < 3; k++)
+			way[k] /= length;
+		side[0] = way[1] * in[2] - way[2] * in[1];
+		side[1] = way[2] * in[0] - way[0] * in[2];
+		side[2] = way[0] * in[1] - way[1] * in[0];
+		_lrg_hull_to_world (self, p, world);
+		if (world[1] < room->level - 0.02)
+			break;
+		half = 0.5f * wide * (0.7f + 0.3f * sinf (9.0f * (gfloat) i * 0.05f - 7.0f * time + seed)) * MIN (0.3f + 0.1f * (gfloat) i, 1.0f);
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat aside = (k == 0 ? -1.0f : k == 1 ? 0.0f : 1.0f) * half + 0.018f * sinf (0.35f * (gfloat) i + seed);
+			const gfloat off = 0.007f + (k == 1 ? 0.0035f + 0.0015f * sinf (0.9f * (gfloat) i - 23.0f * time + seed) : 0.0f);
+			const gfloat q[3] = { p[0] + aside * side[0] + off * in[0], p[1] + aside * side[1] + off * in[1], p[2] + aside * side[2] + off * in[2] };
+
+			index = lrg_mesh_data_add_vertex (mesh, q[0], q[1], q[2]);
+			if (i > 0 && k > 0)
+				lrg_mesh_data_add_quad (mesh, last + k - 1u, last + k, index, index - 1u);
+		}
+		last = index - 2u;
+		for (k = 0; k < 3; k++)
+			p[k] += 0.05f * way[k];
+	}
 }
 
 LrgMeshData *
-_lrg_hull_make_jets (LrgHull *self,
+_lrg_hull_make_runs (LrgHull *self,
                      gdouble  time)
 {
-	LrgMeshData      *mesh = lrg_mesh_data_new ();
-	g_autoptr(GArray) jets = lrg_hull_get_jets (self);
-	guint             i;
-	guint             k;
+	LrgMeshData *mesh = lrg_mesh_data_new ();
+	guint        i;
+	guint        c;
+	guint        n;
 
-	for (i = 0; i < jets->len && i < 64u; i++)
+	for (i = 0; i < self->parts->len; i++)
 	{
-		const LrgHullJet *jet = &g_array_index (jets, LrgHullJet, i);
-		const HullRoom   *room = jet->room > 0 && jet->room <= self->rooms->len ? g_ptr_array_index (self->rooms, jet->room - 1u) : NULL;
-		const gfloat      wide = MAX (sqrtf (jet->area / (gfloat) G_PI), 0.0015f);
-		guint64           rng = lrg_dsp_rng_seed (i * 977u + jet->part);
-		gfloat            p[3];
-		gfloat            v[3];
-		guint             drop;
+		const HullPart *part = g_ptr_array_index (self->parts, i);
+		const guint     into = part->pressure >= 0.0 ? part->to : part->from;
+		const HullRoom *room = into > 0 ? g_ptr_array_index (self->rooms, into - 1u) : NULL;
 
-		if (room == NULL || jet->under || room->shape == NULL)
+		if (room == NULL || room->shape == NULL || part->broken || part->patch > 0.0)
 			continue;
-		if (jet->rate > 0.02f)
+		for (c = 0; c < HULL_CRACKS; c++)
 		{
-			/* strands that fly as anything thrown, until they are in the water or out
-			 * of the room; others every thirtieth of a second */
-			const gfloat dt = MAX (0.25f / MAX (jet->speed, 0.5f), 0.004f);
-			const guint  strands = (guint) CLAMP (4.0f + 2.0f * jet->rate, 4.0f, 16.0f);
-			guint        strand;
+			const HullCrack *crack = &part->cracks[c];
+			const gdouble    length = _lrg_hull_crack_length (crack);
+			const guint      runs = (guint) CLAMP (length / 0.07, 2.0, 9.0);
 
-			rng = lrg_dsp_rng_seed (i * 977u + (guint64) (time * 30.0) * 65537u);
-			for (strand = 0; strand < strands; strand++)
+			if (!(length > 0.0) || !_lrg_hull_crack_leaks (part, crack))
+				continue;
+			for (n = 0; n < runs; n++)
 			{
-				/* a jet of water in air gets wider by a tenth or so of its way */
-				const gfloat wide_by = strand == 0 ? 0.0f : 0.07f;
-				gfloat       wider = strand == 0 ? wide : 0.4f * wide;
+				const gdouble place = (n + 0.5 + 0.35 * sin (3.0 * n + crack->way)) / runs;
+				gfloat        at[3];
 
-				memcpy (p, jet->position, sizeof p);
-				for (k = 0; k < 3; k++)
-					v[k] = jet->direction[k] * jet->speed + wide_by * jet->speed * (gfloat) lrg_dsp_rng_noise (&rng);
-				for (drop = 0; drop < 32; drop++)
-				{
-					gfloat   next[3];
-					gfloat   more;
-					gboolean torn;
-
-					for (k = 0; k < 3; k++)
-						next[k] = p[k] + v[k] * dt;
-					v[1] -= (gfloat) self->gravity * dt;
-					more = wider + (strand == 0 ? 0.006f : 0.002f) * jet->speed * dt;
-					/* it tears into pieces the further it is */
-					torn = lrg_dsp_rng_unit (&rng) < MIN (0.05 * drop, 0.6);
-					if (!torn)
-						add_spray (mesh, self, p, next, wider, more);
-					wider = more;
-					memcpy (p, next, sizeof p);
-					if (p[1] < room->level || (drop > 0 && lrg_hull_sample (self, p, NULL, NULL) != jet->room))
-						break;
-				}
-			}
-			continue;
-		}
-		/* beads that grow at the seam and fall one after the other: a tenth of a
-		 * millilitre each */
-		{
-			const gdouble each = 1e-4 / MAX (jet->rate, 1e-7f);
-			const gdouble phase = time / each + 0.37 * i;
-			const gfloat  grown = (gfloat) cbrt (phase - floor (phase)) * 0.003f;
-			const guint   falling = (guint) MIN (0.6 / each, 12.0);
-
-			for (k = 0; k < 3; k++)
-				p[k] = jet->position[k] + 0.01f * jet->direction[k];
-			memcpy (v, p, sizeof v);
-			v[1] -= 2.0f * grown;
-			add_spray (mesh, self, p, v, 0.6f * grown + 0.0005f, grown + 0.0005f);
-			for (drop = 0; drop <= falling; drop++)
-			{
-				const gdouble t = (phase - floor (phase) + drop) * each;
-				const gfloat  y = p[1] - (gfloat) (0.5 * self->gravity * t * t);
-
-				if (t > 1.0 || y < room->level || y < room->bottom)
-					break;
-				v[1] = y - 0.012f;
-				{
-					const gfloat from[3] = { p[0], y, p[2] };
-
-					add_spray (mesh, self, from, v, 0.0012f, 0.003f);
-				}
+				_lrg_hull_crack_at (part, crack, -crack->reach[0] + place * length, at);
+				add_run (mesh, self, part, room, at, 0.016f + 0.02f * (gfloat) fabs (sin (5.0 * n + crack->way)), (gfloat) (n * 2.1 + crack->way),
+				         (gfloat) fmod (time, 3600.0));
 			}
 		}
 	}

@@ -33,6 +33,13 @@ typedef struct _LrgHullMaterial LrgHullMaterial;
  * @stretch: strain at which a wall of it tears at its seams, 0 for what breaks
  *   without bending first: glass, acrylic
  * @damping: loss factor of its vibrations, with what is bolted to it
+ * @toughness: what a crack in it needs to run, K_c in Pa m^1/2 (Irwin 1957)
+ * @crack_exponent: how steeply a crack that does not run yet grows with its load:
+ *   the exponent of the power law
+ * @crack_creep: m/s of its tips by that law just before it runs
+ * @crack_speed: m/s of the tips of one that runs, at most
+ * @layers: how many layers are glued upon each other, 1 for none.  They can come
+ *   apart
  *
  * What a hull is made of.
  *
@@ -47,6 +54,11 @@ struct _LrgHullMaterial
 	gdouble ultimate;
 	gdouble stretch;
 	gdouble damping;
+	gdouble toughness;
+	gdouble crack_exponent;
+	gdouble crack_creep;
+	gdouble crack_speed;
+	guint   layers;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -63,8 +75,8 @@ void lrg_hull_material_free (LrgHullMaterial *self);
  * lrg_hull_material_init_preset:
  * @self: (out caller-allocates): the material to fill
  * @name: (nullable): "mild-steel", "high-tensile-steel", "hy-80", "hy-100",
- *   "titanium", "aluminium", "acrylic", "glass", "grp" or "oak"; %NULL is mild
- *   steel
+ *   "titanium", "aluminium", "acrylic", "glass", "grp", "oak" or
+ *   "carbon-fibre"; %NULL is mild steel
  *
  * Returns: %FALSE for a name that is none, with mild steel in @self
  *
@@ -125,6 +137,7 @@ typedef struct _LrgHullWall LrgHullWall;
  *   they lie on it, as doors and windows do
  * @quality: how well it was made: 1 is round to half a hundredth of the radius
  *   and sound; a thin sphere with flaws is some 0.3
+ * @out_of_round: m by which a shell is out of round, 0 for what @quality says
  * @material: what it is made of
  *
  * A wall between water and air.
@@ -143,6 +156,7 @@ struct _LrgHullWall
 	gdouble         rib_thickness;
 	gboolean        clamped;
 	gdouble         quality;
+	gdouble         out_of_round;
 	LrgHullMaterial material;
 };
 
@@ -187,6 +201,8 @@ typedef struct _LrgHullStrength LrgHullStrength;
  * @collapse: pascal from outside at which it fails
  * @burst: pascal from inside at which it fails; for flat walls the same
  * @opening: m2 of the hole it then has
+ * @lobes: into how many folds a shell that yields falls in, 2 to 4; 0 for flat
+ *   walls and for what shatters
  *
  * What an #LrgHullWall holds.
  *
@@ -200,6 +216,7 @@ struct _LrgHullStrength
 	gdouble collapse;
 	gdouble burst;
 	gdouble opening;
+	guint   lobes;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -285,5 +302,163 @@ gdouble lrg_hull_wall_get_frequency (const LrgHullWall *self,
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_hull_wall_get_cycles (const LrgHullWall *self,
                                   gdouble            pressure);
+
+/**
+ * lrg_hull_wall_get_squeeze:
+ * @self: an #LrgHullWall
+ * @pressure: pascal on it, above 0 from outside
+ * @out_radius: (out) (optional): m its radius is smaller by, frames counted
+ * @out_length: (out) (optional): m a tube is shorter by
+ *
+ * What pressure takes from a shell while it is elastic (Lame's thin tube with
+ * closed ends).  Flat walls bulge instead: lrg_hull_wall_get_deflection().
+ *
+ * Returns: m3 it takes up less, which is lift that it loses
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_hull_wall_get_squeeze (const LrgHullWall *self,
+                                   gdouble            pressure,
+                                   gdouble           *out_radius,
+                                   gdouble           *out_length);
+
+/**
+ * lrg_hull_wall_get_ovality:
+ * @self: an #LrgHullWall
+ * @pressure: pascal on it
+ *
+ * How far a shell is out of round under pressure: what it was, over one less
+ * the share of the pressure at which it buckles (Timoshenko).
+ *
+ * Returns: m, 0 for flat walls
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_hull_wall_get_ovality (const LrgHullWall *self,
+                                   gdouble            pressure);
+
+/**
+ * lrg_hull_wall_get_tension:
+ * @self: an #LrgHullWall
+ * @pressure: pascal on it
+ *
+ * The pull on its welds, where cracks open.  Of flat walls it is that of
+ * bending, up to where it yields.  A shell under water is pressed together; its
+ * welds are pulled where the skin bends over the frames, and as much as it
+ * yields when it collapses.  That it goes with the square of the load until then
+ * is an estimate.
+ *
+ * Returns: pascal
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_hull_wall_get_tension (const LrgHullWall *self,
+                                   gdouble            pressure);
+
+/**
+ * lrg_hull_wall_get_split_strength:
+ * @self: an #LrgHullWall of glued layers
+ * @splits: which joints have come apart: bit 0 is that between the first and the
+ *   second layer
+ * @share: how much of the wall is split so, 0 to 1
+ *
+ * Layers that are not glued together bend one by one, and resist with the cube of
+ * their thickness.
+ *
+ * Returns: pascal from outside at which it collapses then
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_hull_wall_get_split_strength (const LrgHullWall *self,
+                                          guint              splits,
+                                          gdouble            share);
+
+/**
+ * lrg_hull_wall_get_collapse_time:
+ * @self: an #LrgHullWall, a cylinder or a sphere
+ * @pressure: of the water, absolute, in pascal
+ * @gas: of the air in it, absolute, in pascal
+ * @density: of the water, kg/m3
+ * @out_seen: (out) (optional): s of it in which its walls are faster than 1 m/s
+ * @out_speed: (out) (optional): m/s, the fastest they get
+ *
+ * How long a shell takes from the moment it gives way until its walls meet.  The
+ * folds of steel grow against the mass of wall and water by what the shell still
+ * resists (Kyriakides' propagation pressure); what shatters falls in as
+ * Rayleigh's hollow does (1917), with the weight of the pieces.
+ *
+ * Returns: seconds; 0 for flat walls and where nothing collapses
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_hull_wall_get_collapse_time (const LrgHullWall *self,
+                                         gdouble            pressure,
+                                         gdouble            gas,
+                                         gdouble            density,
+                                         gdouble           *out_seen,
+                                         gdouble           *out_speed);
+
+/**
+ * lrg_hull_material_get_crack_size:
+ * @self: an #LrgHullMaterial
+ * @stress: pascal that pull across the crack
+ *
+ * Griffith and Irwin: a crack runs when it is longer than 2 (K_c / s)^2 / pi.
+ *
+ * Returns: that length in metres, %G_MAXDOUBLE without stress
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_hull_material_get_crack_size (const LrgHullMaterial *self,
+                                          gdouble                stress);
+
+/**
+ * lrg_hull_material_get_crack_gap:
+ * @self: an #LrgHullMaterial
+ * @stress: pascal that pull across the crack
+ * @length: m of a crack that goes through
+ *
+ * How far it gapes in its middle, 2 s l / E; its outline is an ellipse
+ * (Griffith).
+ *
+ * Returns: metres
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_hull_material_get_crack_gap (const LrgHullMaterial *self,
+                                         gdouble                stress,
+                                         gdouble                length);
+
+/**
+ * lrg_hull_material_grow_crack:
+ * @self: an #LrgHullMaterial
+ * @stress: pascal that pull across the crack, the same all the time
+ * @length: m of the crack
+ * @seconds: for how long
+ * @longest: m at which something stops it
+ * @out_runs: (out) (optional): whether it is one that runs by itself then
+ *
+ * Below its critical size a crack creeps by a power law, for which the sum over
+ * time is exact here at any length of the step; above it runs, the faster the
+ * longer it is (Mott 1948).
+ *
+ * Returns: its length then
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_hull_material_grow_crack (const LrgHullMaterial *self,
+                                      gdouble                stress,
+                                      gdouble                length,
+                                      gdouble                seconds,
+                                      gdouble                longest,
+                                      gboolean              *out_runs);
 
 G_END_DECLS

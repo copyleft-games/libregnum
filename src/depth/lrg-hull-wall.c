@@ -75,22 +75,25 @@ lrg_hull_strength_free (LrgHullStrength *self)
 }
 
 /* Handbook values.  How far a welded wall stretches before a seam tears, and the
- * damping of a wall with all that hangs on it, are estimates. */
+ * damping of a wall with all that hangs on it, are estimates.  So is how cracks in
+ * metal creep under a load that rests: real ones take years or a thousand dives,
+ * these a minute or less.  Glass: Wiederhorn 1967, in water; acrylic: Atkins. */
 static const LrgHullMaterial materials[] = {
-	{ 7850.0, 206e9, 0.30, 250e6, 400e6, 0.05, 0.010 },
-	{ 7850.0, 206e9, 0.30, 355e6, 490e6, 0.05, 0.010 },
-	{ 7850.0, 206e9, 0.30, 550e6, 690e6, 0.04, 0.010 },
-	{ 7850.0, 206e9, 0.30, 690e6, 790e6, 0.035, 0.010 },
-	{ 4430.0, 114e9, 0.34, 828e6, 895e6, 0.03, 0.008 },
-	{ 2660.0, 71e9, 0.33, 215e6, 305e6, 0.03, 0.010 },
-	{ 1190.0, 3.1e9, 0.37, 70e6, 70e6, 0.0, 0.060 },
-	{ 2500.0, 72e9, 0.22, 45e6, 45e6, 0.0, 0.008 },
-	{ 1800.0, 18e9, 0.30, 200e6, 200e6, 0.0, 0.030 },
-	{ 700.0, 11e9, 0.35, 50e6, 50e6, 0.0, 0.030 }
+	{ 7850.0, 206e9, 0.30, 250e6, 400e6, 0.05, 0.010, 140e6, 8.0, 0.06, 300.0, 1 },
+	{ 7850.0, 206e9, 0.30, 355e6, 490e6, 0.05, 0.010, 170e6, 8.0, 0.06, 300.0, 1 },
+	{ 7850.0, 206e9, 0.30, 550e6, 690e6, 0.04, 0.010, 250e6, 8.0, 0.06, 300.0, 1 },
+	{ 7850.0, 206e9, 0.30, 690e6, 790e6, 0.035, 0.010, 230e6, 8.0, 0.06, 300.0, 1 },
+	{ 4430.0, 114e9, 0.34, 828e6, 895e6, 0.03, 0.008, 80e6, 10.0, 0.03, 500.0, 1 },
+	{ 2660.0, 71e9, 0.33, 215e6, 305e6, 0.03, 0.010, 60e6, 8.0, 0.05, 300.0, 1 },
+	{ 1190.0, 3.1e9, 0.37, 70e6, 70e6, 0.0, 0.060, 1.6e6, 25.0, 0.1, 500.0, 1 },
+	{ 2500.0, 72e9, 0.22, 45e6, 45e6, 0.0, 0.008, 0.75e6, 16.0, 2.5e-3, 1500.0, 1 },
+	{ 1800.0, 18e9, 0.30, 200e6, 200e6, 0.0, 0.030, 25e6, 12.0, 0.1, 800.0, 1 },
+	{ 700.0, 11e9, 0.35, 50e6, 50e6, 0.0, 0.030, 2e6, 20.0, 0.01, 300.0, 1 },
+	{ 1580.0, 95e9, 0.28, 463e6, 463e6, 0.0, 0.020, 45e6, 20.0, 0.1, 1200.0, 5 }
 };
 
 static const gchar *const material_names[] = {
-	"mild-steel", "high-tensile-steel", "hy-80", "hy-100", "titanium", "aluminium", "acrylic", "glass", "grp", "oak", NULL
+	"mild-steel", "high-tensile-steel", "hy-80", "hy-100", "titanium", "aluminium", "acrylic", "glass", "grp", "oak", "carbon-fibre", NULL
 };
 
 gboolean
@@ -153,8 +156,11 @@ _lrg_hull_wall_is_right (const LrgHullWall *self)
 	return is_size (self->thickness) && (!round || is_size (self->radius))
 	       && (self->shape == LRG_HULL_DISC || self->shape == LRG_HULL_SPHERE || is_size (self->width))
 	       && (round || is_size (self->height)) && self->quality > 0.0 && self->quality <= 10.0
+	       && self->out_of_round >= 0.0 && self->out_of_round < 1e6
 	       && m->density > 0.0 && m->density < 1e6 && m->modulus > 0.0 && m->modulus < 1e15 && m->poisson >= 0.0 && m->poisson < 0.5
 	       && m->yield > 0.0 && m->ultimate >= m->yield && m->ultimate < 1e15 && m->stretch >= 0.0 && m->stretch < 10.0
+	       && m->toughness > 0.0 && m->toughness < 1e15 && m->crack_exponent > 2.0 && m->crack_exponent < 200.0 && m->crack_creep >= 0.0
+	       && m->crack_creep < 1e5 && m->crack_speed > 0.0 && m->crack_speed < 1e5 && m->layers >= 1 && m->layers <= 32
 	       && isfinite (self->spacing) && isfinite (self->rib_height) && isfinite (self->rib_thickness);
 }
 
@@ -300,6 +306,34 @@ collapse_curve (gdouble ratio)
 	return curve[i] + (at - i) * (curve[i + 1u] - curve[i]);
 }
 
+/* The pressure at which the outermost fibre of a ring that is @off metres out of
+ * round yields: Timoshenko and Gere, Theory of Elastic Stability, 7.5. */
+static gdouble
+round_yield (const LrgHullWall *self,
+             gdouble            buckling,
+             gdouble            yield,
+             gdouble            off)
+{
+	const gdouble sum = yield + (1.0 + 6.0 * off / self->thickness) * buckling;
+
+	return 0.5 * (sum - sqrt (MAX (sum * sum - 4.0 * yield * buckling, 0.0)));
+}
+
+/* What is left when it is further out of round than the half hundredth of its radius
+ * that is in the curve of the tests. */
+gdouble
+_lrg_hull_wall_get_round_share (const LrgHullWall     *self,
+                                const LrgHullStrength *strength,
+                                gdouble                off)
+{
+	const gdouble usual = 0.005 * self->radius;
+	const gdouble buckling = strength->overall > 0.0 ? MIN (strength->overall, strength->buckling) : strength->buckling;
+
+	if ((self->shape != LRG_HULL_CYLINDER && self->shape != LRG_HULL_SPHERE) || !(off > usual) || !(buckling > 0.0))
+		return 1.0;
+	return round_yield (self, buckling, strength->yield, off) / round_yield (self, buckling, strength->yield, usual);
+}
+
 static void
 cylinder_strength (const LrgHullWall *self,
                    LrgHullStrength   *out)
@@ -316,6 +350,25 @@ cylinder_strength (const LrgHullWall *self,
 	gdouble                n;
 	guint                  i;
 
+	/* once it goes, all of it goes, with the folds it would have without frames */
+	{
+		const gdouble all = G_PI * r / self->width;
+
+		for (n = 2.0; n <= 4.0; n += 1.0)
+		{
+			const gdouble n2 = n * n;
+			const gdouble p = m->modulus * t / r / (n2 - 1.0 + 0.5 * all * all)
+			                  * (1.0 / pow (n2 / (all * all) + 1.0, 2.0) + t * t / (12.0 * r * r * (1.0 - nu * nu)) * pow (n2 - 1.0 + all * all, 2.0));
+
+			if (p >= best)
+				break;
+			best = p;
+			out->lobes = (guint) n;
+		}
+		if (m->stretch <= 0.0)
+			out->lobes = 0;
+		best = G_MAXDOUBLE;
+	}
 	/* von Mises 1929, ends that are held round; far out the waves are looked at
 	 * in steps, for they may be thousands */
 	for (n = 2.0; n < 1e6; n = MAX (n + 1.0, floor (n * 1.01)))
@@ -369,6 +422,8 @@ cylinder_strength (const LrgHullWall *self,
 	out->yield = m->yield * t / (r * sqrt (hoop * hoop - 0.5 * hoop + 0.25));
 	best = framed ? MIN (out->buckling, out->overall) : out->buckling;
 	out->collapse = MIN (out->yield * collapse_curve (best / out->yield) * self->quality, best);
+	if (self->out_of_round > 0.0)
+		out->collapse *= _lrg_hull_wall_get_round_share (self, out, self->out_of_round);
 	out->burst = m->ultimate * t / (r * sqrt (0.75));
 	out->opening = framed && out->overall < out->buckling ? r * self->width : r * MIN (bay, 2.0 * r);
 }
@@ -522,4 +577,127 @@ lrg_hull_wall_get_cycles (const LrgHullWall *self,
 	/* welds of lighter metals take the less the softer they are */
 	stress *= 206e9 / MAX (self->material.modulus, 1e6);
 	return stress > 0.1 ? pow (10.0, 12.164) / pow (stress, 3.0) : 1e15;
+}
+
+/* What the frames take off the skin on average: their steel is spread out. */
+static gdouble
+framed_thickness (const LrgHullWall *self)
+{
+	if (self->shape == LRG_HULL_CYLINDER && self->spacing > 0.0 && self->spacing < self->width && self->rib_height > 0.0
+	    && self->rib_thickness > 0.0)
+		return self->thickness + self->rib_height * self->rib_thickness / self->spacing;
+	return self->thickness;
+}
+
+gdouble
+lrg_hull_wall_get_squeeze (const LrgHullWall *self,
+                           gdouble            pressure,
+                           gdouble           *out_radius,
+                           gdouble           *out_length)
+{
+	const LrgHullMaterial *m;
+	gdouble                radius = 0.0;
+	gdouble                length = 0.0;
+	gdouble                volume = 0.0;
+
+	g_return_val_if_fail (self != NULL, 0.0);
+	m = &self->material;
+	if (_lrg_hull_wall_is_right (self) && isfinite (pressure))
+	{
+		const gdouble r = self->radius;
+
+		if (self->shape == LRG_HULL_CYLINDER)
+		{
+			radius = pressure * r * r / m->modulus * (1.0 / framed_thickness (self) - 0.5 * m->poisson / self->thickness);
+			length = pressure * r * self->width / m->modulus * (0.5 / self->thickness - m->poisson / framed_thickness (self));
+			volume = G_PI * r * (2.0 * radius * self->width + r * length);
+		}
+		else if (self->shape == LRG_HULL_SPHERE)
+		{
+			radius = lrg_hull_wall_get_deflection (self, pressure);
+			volume = 4.0 * G_PI * r * r * radius;
+		}
+	}
+	if (out_radius != NULL)
+		*out_radius = radius;
+	if (out_length != NULL)
+		*out_length = length;
+	return volume;
+}
+
+gdouble
+lrg_hull_wall_get_ovality (const LrgHullWall *self,
+                           gdouble            pressure)
+{
+	LrgHullStrength s;
+	gdouble         buckling;
+	gdouble         share;
+
+	g_return_val_if_fail (self != NULL, 0.0);
+	if ((self->shape != LRG_HULL_CYLINDER && self->shape != LRG_HULL_SPHERE) || !lrg_hull_wall_get_strength (self, &s) || isnan (pressure))
+		return 0.0;
+	buckling = s.overall > 0.0 ? MIN (s.overall, s.buckling) : s.buckling;
+	share = CLAMP (pressure / buckling, -1.0, 0.98);
+	return (self->out_of_round > 0.0 ? self->out_of_round : 0.005 * self->radius / MAX (self->quality, 0.1)) / (1.0 - share);
+}
+
+gdouble
+_lrg_hull_wall_tension_for (const LrgHullWall     *self,
+                            const LrgHullStrength *strength,
+                            gdouble                pressure)
+{
+	const gdouble most = self->material.stretch > 0.0 ? self->material.yield : self->material.ultimate;
+	gdouble       load;
+
+	if (self->shape == LRG_HULL_PLATE || self->shape == LRG_HULL_DISC)
+		return MIN (_lrg_hull_wall_get_stress (self, pressure), most);
+	/* pressed from inside all of it is pulled */
+	if (pressure < 0.0)
+		return MIN (_lrg_hull_wall_get_stress (self, pressure), most);
+	load = MIN (pressure / strength->collapse, 1.0);
+	return most * load * load;
+}
+
+gdouble
+lrg_hull_wall_get_tension (const LrgHullWall *self,
+                           gdouble            pressure)
+{
+	LrgHullStrength s;
+
+	g_return_val_if_fail (self != NULL, 0.0);
+	if (!isfinite (pressure) || !lrg_hull_wall_get_strength (self, &s))
+		return 0.0;
+	return _lrg_hull_wall_tension_for (self, &s, pressure);
+}
+
+gdouble
+lrg_hull_wall_get_split_strength (const LrgHullWall *self,
+                                  guint              splits,
+                                  gdouble            share)
+{
+	LrgHullStrength s;
+	gdouble         sum = 0.0;
+	gdouble         pack = 0.0;
+	gdouble         buckling;
+	guint           layers;
+	guint           i;
+
+	g_return_val_if_fail (self != NULL, 0.0);
+	if (!lrg_hull_wall_get_strength (self, &s))
+		return 0.0;
+	layers = CLAMP (self->material.layers, 1u, 32u);
+	if (!(share > 0.0) || (self->shape != LRG_HULL_CYLINDER && self->shape != LRG_HULL_SPHERE))
+		return s.collapse;
+	for (i = 0; i < layers; i++)
+	{
+		pack += 1.0 / layers;
+		if (i + 1u == layers || (splits & (1u << i)) != 0)
+		{
+			sum += pack * pack * pack;
+			pack = 0.0;
+		}
+	}
+	/* as a tube or ball that buckles that much sooner */
+	buckling = (s.overall > 0.0 ? MIN (s.overall, s.buckling) : s.buckling) * (1.0 - MIN (share, 1.0) * (1.0 - sum));
+	return MIN (s.collapse, MIN (s.yield * collapse_curve (buckling / s.yield) * self->quality, buckling));
 }

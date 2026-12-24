@@ -1755,15 +1755,19 @@ SOURCES := \
 	src/depth/lrg-sea-column.c \
 	src/depth/lrg-depth-ears.c \
 	src/depth/lrg-hull-wall.c \
+	src/depth/lrg-hull-crack.c \
 	src/depth/lrg-implosion.c \
 	src/depth/lrg-hull.c \
+	src/depth/lrg-hull-break.c \
 	src/depth/lrg-hull-flow.c \
 	src/depth/lrg-hull-sound.c \
 	src/depth/lrg-sea-column-component.c \
 	src/depth/lrg-hull-component.c \
 	src/depth/lrg-vessel-component.c \
 	src/depth/lrg-hull-parts.c \
+	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
+	src/depth/lrg-hull-spray.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \

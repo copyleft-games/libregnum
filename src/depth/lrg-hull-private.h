@@ -15,10 +15,19 @@
 G_BEGIN_DECLS
 
 #define HULL_HOLES   8u
-#define HULL_SEAMS   3u
+#define HULL_CRACKS  5u
+#define HULL_LEVELS  32u
 #define HULL_ROOMS   64u
 #define HULL_SQUEEZE 1e9          /* Pa: how stiff water in a steel room is */
 #define HULL_AIR     101325.0
+
+typedef struct
+{
+	gdouble share;                     /* of the room that is below */
+	gdouble plane;                     /* m2 */
+	gdouble center[3];                 /* of what is below, from the place of the room */
+	guint   turned;                    /* when it was worked out, 0: never */
+} HullLevel;
 
 typedef struct
 {
@@ -45,6 +54,9 @@ typedef struct
 	gdouble          rate;             /* kg/s, over a second */
 	gdouble          rising;           /* Pa/s */
 	gboolean         flooded;
+	guint            turned;           /* how often it was */
+	gfloat           up[3];            /* in the room, as the table is for */
+	HullLevel        table[HULL_LEVELS + 1u];
 } HullRoom;
 
 typedef struct
@@ -55,11 +67,19 @@ typedef struct
 
 typedef struct
 {
-	gfloat  at[3];
-	gdouble from;                      /* load at which it opens */
-	gdouble length;                    /* m */
-	gdouble gap;                       /* m, 0: shut */
-} HullSeam;
+	/* its own from the beginning */
+	gdouble  u;                        /* where it begins, 0 to 1 along and across the wall */
+	gdouble  v;
+	gdouble  way;                      /* for how it wanders */
+	gdouble  from;                     /* load at which it begins, above 1.5: it is one with another */
+	gdouble  start;                    /* m of the flaw that opens */
+	gboolean round;                    /* whether it goes along v */
+	/* what is kept */
+	gdouble  reach[2];                 /* m to each side */
+	gdouble  widest;                   /* m it has gaped */
+	gboolean told;                     /* that it leaks */
+	gboolean ran;
+} HullCrack;
 
 typedef struct
 {
@@ -83,13 +103,26 @@ typedef struct
 	gdouble         swing[2];          /* Pa, lowest and highest of this dive */
 	guint           n_holes;
 	HullHole        holes[HULL_HOLES];
-	HullSeam        seams[HULL_SEAMS];
+	HullCrack       cracks[HULL_CRACKS];
+	guint           splits;            /* joints of its layers that have come apart, bits */
+	gdouble         split_share;       /* of the wall */
+	gdouble         split_from;        /* load at which the next one goes */
+	HullFold        fold;              /* a shell that falls in */
+	gboolean        folding;
+	gdouble         driven;            /* m the dome at the end of such a tube has gone */
+	gdouble         drive;             /* m/s */
+	gfloat          drive_way[3];
+	gdouble         share;             /* of a ball that is there: 0.5 for a dome */
 	/* what follows */
 	gdouble         pressure;
 	gdouble         load;
 	gdouble         hit;               /* Pa for one step */
 	gdouble         due;               /* sounds it owes */
 	gdouble         flow;              /* kg/s of water */
+	gdouble         tension;           /* Pa on its welds */
+	gdouble         oval;              /* m out of round now */
+	gdouble         squeezed;          /* m3 it takes up less, elastic */
+	gboolean        jammed;
 } HullPart;
 
 typedef struct
@@ -138,6 +171,7 @@ typedef struct
 	guint    opening;
 	gfloat   at[3];                    /* in the hull */
 	gdouble  speed;                    /* m/s of water */
+	guint    crack;                    /* 1 + its number */
 } HullLink;
 
 struct _LrgHull
@@ -162,6 +196,9 @@ struct _LrgHull
 	gboolean      fatigue;
 	gdouble       fatigue_rate;
 	guint         seed;
+	gdouble       clearance;
+	gdouble       warned;              /* s since the first sign, 0: none */
+	gdouble       calm;
 	gboolean      told;                /* somebody else decides what gives way */
 	/* the books */
 	gdouble       sea_water;           /* kg that came from the sea */
@@ -182,6 +219,44 @@ G_GNUC_INTERNAL gdouble  _lrg_hull_side_pressure (LrgHull       *self,
 /* Lets everything flow through self->links and the pumps for @dt. */
 G_GNUC_INTERNAL void     _lrg_hull_flow          (LrgHull       *self,
                                                   gdouble        dt);
+/* What the walls bear, and what gives. */
+G_GNUC_INTERNAL void     _lrg_hull_bear          (LrgHull       *self,
+                                                  gdouble        dt);
+G_GNUC_INTERNAL void     _lrg_hull_make_cracks   (HullPart      *part);
+G_GNUC_INTERNAL gdouble  _lrg_hull_holds_now     (const HullPart *part,
+                                                  gdouble        pressure);
+G_GNUC_INTERNAL LrgHullEvent *
+                         _lrg_hull_tell          (LrgHull       *self,
+                                                  LrgHullEventKind kind,
+                                                  HullPart      *part,
+                                                  guint          number,
+                                                  guint          room,
+                                                  const gfloat  *at,
+                                                  gdouble        energy);
+/* Places on a wall, in the hull: @u along, @v across or round about, 0 to 1. */
+G_GNUC_INTERNAL void     _lrg_hull_point_on      (const HullPart *part,
+                                                  gdouble        u,
+                                                  gdouble        v,
+                                                  gfloat        *out);
+G_GNUC_INTERNAL void     _lrg_hull_way_in        (const HullPart *part,
+                                                  const gfloat  *at,
+                                                  gfloat        *out);
+/* A crack: @s metres from where it began, from -reach[0] to reach[1]. */
+G_GNUC_INTERNAL void     _lrg_hull_crack_uv      (const HullPart *part,
+                                                  const HullCrack *crack,
+                                                  gdouble        s,
+                                                  gdouble       *out_u,
+                                                  gdouble       *out_v);
+G_GNUC_INTERNAL void     _lrg_hull_crack_at      (const HullPart *part,
+                                                  const HullCrack *crack,
+                                                  gdouble        s,
+                                                  gfloat        *out);
+G_GNUC_INTERNAL gdouble  _lrg_hull_crack_length  (const HullCrack *crack);
+G_GNUC_INTERNAL gboolean _lrg_hull_crack_leaks   (const HullPart *part,
+                                                  const HullCrack *crack);
+G_GNUC_INTERNAL gdouble  _lrg_hull_crack_gap     (const HullPart *part,
+                                                  const HullCrack *crack);
+
 G_GNUC_INTERNAL void     _lrg_hull_to_world      (LrgHull       *self,
                                                   const gfloat  *point,
                                                   gfloat        *out);

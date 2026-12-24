@@ -4,8 +4,8 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * LrgHull: its rooms and walls, what the walls bear and how they give way.
- * What flows is in lrg-hull-flow.c.
+ * LrgHull: its rooms and walls.  What the walls bear and how they give way is in
+ * lrg-hull-break.c, what flows in lrg-hull-flow.c.
  */
 
 #include "config.h"
@@ -20,8 +20,6 @@
 #include "lrg-hull-private.h"
 
 #define VISCOSITY   1.4e-3       /* Pa s, sea water of 10 degrees */
-#define FIRST_GAP   5e-6         /* m, of a seam that begins to weep */
-#define MOST_EVENTS 64u          /* in a step */
 
 G_DEFINE_FINAL_TYPE (LrgHull, lrg_hull, G_TYPE_OBJECT)
 
@@ -41,6 +39,7 @@ enum
 	PROP_FATIGUE,
 	PROP_FATIGUE_RATE,
 	PROP_SEED,
+	PROP_CLEARANCE,
 	N_PROPS
 };
 
@@ -62,6 +61,9 @@ lrg_hull_event_kind_get_type (void)
 			{ LRG_HULL_EVENT_BURST, "LRG_HULL_EVENT_BURST", "burst" },
 			{ LRG_HULL_EVENT_IMPLODE, "LRG_HULL_EVENT_IMPLODE", "implode" },
 			{ LRG_HULL_EVENT_FLOODED, "LRG_HULL_EVENT_FLOODED", "flooded" },
+			{ LRG_HULL_EVENT_CRACK, "LRG_HULL_EVENT_CRACK", "crack" },
+			{ LRG_HULL_EVENT_DELAMINATE, "LRG_HULL_EVENT_DELAMINATE", "delaminate" },
+			{ LRG_HULL_EVENT_JAM, "LRG_HULL_EVENT_JAM", "jam" },
 			{ 0, NULL, NULL }
 		};
 
@@ -371,69 +373,6 @@ lrg_hull_add_bottle (LrgHull            *self,
 	return self->rooms->len;
 }
 
-/* A point of a wall: @u along and @v across, 0 to 1. */
-static void
-point_on (const HullPart *part,
-          gdouble         u,
-          gdouble         v,
-          gfloat         *out)
-{
-	const LrgHullWall *w = &part->wall;
-	gfloat             p[3] = { 0.0f, 0.0f, 0.0f };
-
-	switch (w->shape)
-	{
-	case LRG_HULL_DISC:
-		p[0] = (gfloat) (w->radius * sqrt (u) * cos (2.0 * G_PI * v));
-		p[1] = (gfloat) (w->radius * sqrt (u) * sin (2.0 * G_PI * v));
-		break;
-	case LRG_HULL_CYLINDER:
-		p[0] = (gfloat) (w->radius * cos (2.0 * G_PI * v));
-		p[1] = (gfloat) (w->width * (u - 0.5));
-		p[2] = (gfloat) (w->radius * sin (2.0 * G_PI * v));
-		break;
-	case LRG_HULL_SPHERE:
-		{
-			const gdouble z = 2.0 * u - 1.0;
-			const gdouble ring = sqrt (MAX (1.0 - z * z, 0.0));
-
-			p[0] = (gfloat) (w->radius * ring * cos (2.0 * G_PI * v));
-			p[1] = (gfloat) (w->radius * z);
-			p[2] = (gfloat) (w->radius * ring * sin (2.0 * G_PI * v));
-		}
-		break;
-	default:
-		p[0] = (gfloat) (w->width * (u - 0.5));
-		p[1] = (gfloat) (w->height * (v - 0.5));
-		break;
-	}
-	lrg_math3d_transform_point (part->matrix, p, out);
-}
-
-/* The way in at a point of it. */
-static void
-way_in (const HullPart *part,
-        const gfloat   *at,
-        gfloat         *out)
-{
-	const gfloat *m = part->matrix;
-	gfloat        length;
-	guint         k;
-
-	for (k = 0; k < 3; k++)
-		out[k] = part->wall.shape == LRG_HULL_PLATE || part->wall.shape == LRG_HULL_DISC ? m[8 + k] : m[12 + k] - at[k];
-	if (part->wall.shape == LRG_HULL_CYLINDER)
-	{
-		const gfloat along = out[0] * m[4] + out[1] * m[5] + out[2] * m[6];
-
-		for (k = 0; k < 3; k++)
-			out[k] -= along * m[4 + k];
-	}
-	length = sqrtf (out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
-	for (k = 0; k < 3; k++)
-		out[k] = length > 1e-6f ? out[k] / length : (k == 1 ? -1.0f : 0.0f);
-}
-
 static void
 turn (LrgHull      *self,
       const gfloat *way,
@@ -444,41 +383,6 @@ turn (LrgHull      *self,
 
 	for (k = 0; k < 3; k++)
 		out[k] = m[k] * way[0] + m[4 + k] * way[1] + m[8 + k] * way[2];
-}
-
-/* The seams of a wall: where they are and when they open is its own. */
-static void
-make_seams (HullPart *part)
-{
-	guint i;
-
-	for (i = 0; i < HULL_SEAMS; i++)
-	{
-		HullSeam     *seam = &part->seams[i];
-		const gdouble along = lrg_dsp_rng_unit (&part->luck);
-		const gdouble side = lrg_dsp_rng_unit (&part->luck);
-		gdouble       u = 0.05 + 0.9 * along;
-		gdouble       v = side < 0.5 ? 0.02 : 0.98;
-
-		if (part->wall.shape == LRG_HULL_DISC)
-		{
-			u = 0.95;
-			v = along;
-		}
-		else if (part->wall.shape != LRG_HULL_PLATE)
-			v = side;
-		else if (lrg_dsp_rng_unit (&part->luck) < 0.5)
-		{
-			const gdouble t = u;
-
-			u = v;
-			v = t;
-		}
-		point_on (part, u, v, seam->at);
-		seam->from = 0.70 + 0.25 * lrg_dsp_rng_unit (&part->luck);
-		seam->length = 0.03 + 0.12 * lrg_dsp_rng_unit (&part->luck);
-		seam->gap = 0.0;
-	}
 }
 
 guint
@@ -508,7 +412,9 @@ lrg_hull_add_part (LrgHull           *self,
 	part->health = 1.0;
 	part->luck = lrg_dsp_rng_seed ((guint64) self->seed * 65537u + self->parts->len + 1u);
 	part->swing[0] = part->swing[1] = 0.0;
-	make_seams (part);
+	part->share = 1.0;
+	part->split_from = 0.55 + 0.25 * lrg_dsp_rng_unit (&part->luck);
+	_lrg_hull_make_cracks (part);
 	g_ptr_array_add (self->parts, part);
 	return self->parts->len;
 }
@@ -630,7 +536,8 @@ lrg_hull_set_door (LrgHull *self,
 
 	g_return_if_fail (LRG_IS_HULL (self));
 	p = part_at (self, part);
-	if (p != NULL && !isnan (open))
+	/* what is jammed stays as it is */
+	if (p != NULL && !isnan (open) && !p->jammed)
 		p->open = CLAMP (open, 0.0, 1.0);
 }
 
@@ -663,7 +570,7 @@ lrg_hull_pierce (LrgHull      *self,
 	if (position != NULL)
 		memcpy (hole->at, position, sizeof hole->at);
 	else
-		point_on (p, 0.5, 0.5, hole->at);
+		_lrg_hull_point_on (p, 0.5, 0.5, hole->at);
 }
 
 void
@@ -710,12 +617,22 @@ lrg_hull_patch (LrgHull *self,
 	if (p == NULL || isnan (holds))
 		return FALSE;
 	leaks = p->n_holes > 0;
-	for (i = 0; i < HULL_SEAMS; i++)
-		leaks = leaks || p->seams[i].gap > 0.0;
+	for (i = 0; i < HULL_CRACKS; i++)
+		leaks = leaks || _lrg_hull_crack_length (&p->cracks[i]) > 0.0;
 	if (holds > 0.0 && (p->broken || !leaks))
 		return FALSE;
 	p->patch = MAX (holds, 0.0);
 	return leaks;
+}
+
+static void
+close_crack (HullCrack *crack)
+{
+	crack->reach[0] = crack->reach[1] = crack->widest = 0.0;
+	crack->told = crack->ran = FALSE;
+	/* one that had become part of another can begin anew */
+	if (crack->from > 1.5)
+		crack->from = 0.9;
 }
 
 gdouble
@@ -741,8 +658,12 @@ lrg_hull_weld (LrgHull *self,
 		p->n_holes = 0;
 		p->health = 1.0;
 		p->repair = 0.0;
-		for (i = 0; i < HULL_SEAMS; i++)
-			p->seams[i].gap = 0.0;
+		p->dent = p->driven = p->drive = p->split_share = 0.0;
+		p->splits = 0;
+		p->folding = FALSE;
+		p->fold.x = p->fold.v = 0.0;
+		for (i = 0; i < HULL_CRACKS; i++)
+			close_crack (&p->cracks[i]);
 	}
 	/* a tenth of the work for each hole or seam */
 	while (p->repair >= 0.1 - 1e-9 && p->n_holes > 0)
@@ -750,14 +671,14 @@ lrg_hull_weld (LrgHull *self,
 		p->n_holes--;
 		p->repair -= 0.1;
 	}
-	for (i = 0; i < HULL_SEAMS && p->n_holes == 0; i++)
-		if (p->seams[i].gap > 0.0 && p->repair >= 0.1 - 1e-9)
+	for (i = 0; i < HULL_CRACKS && p->n_holes == 0; i++)
+		if (_lrg_hull_crack_length (&p->cracks[i]) > 0.0 && p->repair >= 0.1 - 1e-9)
 		{
-			p->seams[i].gap = 0.0;
+			close_crack (&p->cracks[i]);
 			p->repair -= 0.1;
 		}
-	for (i = 0; i < HULL_SEAMS; i++)
-		if (p->seams[i].gap > 0.0)
+	for (i = 0; i < HULL_CRACKS; i++)
+		if (_lrg_hull_crack_length (&p->cracks[i]) > 0.0)
 			return p->health;
 	if (p->n_holes == 0)
 	{
@@ -771,249 +692,6 @@ lrg_hull_weld (LrgHull *self,
 		/* it stays bent */
 	}
 	return p->health;
-}
-
-/* ==========================================================================
- * What the walls bear
- * ========================================================================== */
-
-static void
-tell (LrgHull          *self,
-      LrgHullEventKind  kind,
-      HullPart         *part,
-      guint             number,
-      guint             room,
-      const gfloat     *at,
-      gdouble           energy)
-{
-	LrgHullEvent e;
-
-	if (self->events->len >= MOST_EVENTS && kind < LRG_HULL_EVENT_LEAK)
-		return;
-	memset (&e, 0, sizeof e);
-	e.kind = kind;
-	e.part = number;
-	e.room = room;
-	if (at != NULL)
-		memcpy (e.position, at, sizeof e.position);
-	if (part != NULL)
-	{
-		e.pressure = part->pressure;
-		e.load = part->load;
-		e.seed = lrg_dsp_rng_next (&part->luck);
-	}
-	e.energy = energy;
-	g_array_append_val (self->events, e);
-}
-
-/* What it fails at now, pressed from its first side or its second. */
-static gdouble
-holds_now (const HullPart *part,
-           gdouble         pressure)
-{
-	const gdouble sound = part->holds > 0.0 ? part->holds : pressure >= 0.0 ? part->strength.collapse : part->strength.burst;
-
-	return MAX (sound * part->health, 1.0);
-}
-
-/* J that are in it because it is bent. */
-static gdouble
-strain_energy (const HullPart *part,
-               gdouble         pressure)
-{
-	const LrgHullWall *w = &part->wall;
-	const gdouble      way = fabs (lrg_hull_wall_get_deflection (w, pressure));
-	gdouble            area;
-
-	switch (w->shape)
-	{
-	case LRG_HULL_CYLINDER: area = 2.0 * G_PI * w->radius * w->width; break;
-	case LRG_HULL_SPHERE:   area = 4.0 * G_PI * w->radius * w->radius; break;
-	/* the bulge of a plate is a third as large as its middle is deep */
-	case LRG_HULL_DISC:     area = G_PI * w->radius * w->radius / 3.0; break;
-	default:                area = w->width * w->height * 0.3; break;
-	}
-	return 0.5 * fabs (pressure) * way * area;
-}
-
-/* It speaks where it is bent further than ever before (Kaiser 1950) and, near its
- * end, all the time.  How often, and how much is let go, are estimates: sizes
- * spread over decades, as those of all cracking do. */
-static void
-speak (LrgHull  *self,
-       HullPart *part,
-       guint     number,
-       gdouble   before,
-       gdouble   dt)
-{
-	const gdouble load = MIN (part->load, 1.0);
-	const gdouble change = load - before;
-	const gdouble fresh = MAX (load - MAX (part->heard, 0.3), 0.0);
-	const gdouble again = MAX (change - fresh, 0.0) + MAX (-change, 0.0);
-	guint         round;
-
-	if (load > 0.3 || before > 0.3)
-	{
-		part->due += self->noise * 120.0 * (load - 0.25) * (fresh + 0.1 * again);
-		if (load > 0.75)
-			part->due += self->noise * 2.0 * pow ((load - 0.75) / 0.25, 2.0) * dt;
-	}
-	part->heard = MAX (part->heard, load);
-	part->due = CLAMP (part->due, 0.0, 6.0);
-	for (round = 0; round < 6 && part->due > 0.0; round++)
-	{
-		/* one is due after a wait that is never the same */
-		const gdouble    wait = 0.2 - log (1.0 - 0.99 * lrg_dsp_rng_unit (&part->luck)) * 0.8;
-		LrgHullEventKind kind;
-		gfloat           at[3];
-		gdouble          luck;
-
-		if (part->due < wait)
-			break;
-		part->due -= wait;
-		luck = lrg_dsp_rng_unit (&part->luck);
-		kind = load > 0.7 && luck < 0.8 * (load - 0.7) ? LRG_HULL_EVENT_GROAN : luck < 0.55 ? LRG_HULL_EVENT_CREAK : LRG_HULL_EVENT_POP;
-		point_on (part, 0.1 + 0.8 * lrg_dsp_rng_unit (&part->luck), lrg_dsp_rng_unit (&part->luck), at);
-		tell (self, kind, part, number, part->pressure >= 0.0 ? part->to : part->from, at,
-		      strain_energy (part, part->pressure) * pow (10.0, -6.0 + 2.5 * pow (lrg_dsp_rng_unit (&part->luck), 4.0)));
-	}
-}
-
-/* Its end. */
-static void
-give_way (LrgHull  *self,
-          HullPart *part,
-          guint     number)
-{
-	const gboolean shell = part->wall.shape == LRG_HULL_CYLINDER || part->wall.shape == LRG_HULL_SPHERE;
-	const guint    into = part->pressure >= 0.0 ? part->to : part->from;
-	const guint    out_of = part->pressure >= 0.0 ? part->from : part->to;
-	HullRoom      *room = room_at (self, into);
-	gfloat         at[3];
-	gdouble        wet = 0.0;
-	gfloat         world[3];
-
-	point_on (part, 0.5, shell ? lrg_dsp_rng_unit (&part->luck) : 0.5, at);
-	_lrg_hull_to_world (self, at, world);
-	(void) _lrg_hull_side_pressure (self, (gint) out_of - 1, world[1], 0.1, &wet);
-	part->broken = TRUE;
-	part->health = 0.0;
-	part->patch = 0.0;
-	part->repair = 0.0;
-	part->n_holes = 1;
-	memcpy (part->holes[0].at, at, sizeof at);
-	/* what stretches tears along some of its edges; what is brittle is gone */
-	part->holes[0].area = part->strength.opening * (part->wall.material.stretch > 0.0 && part->holds <= 0.0 ? 0.5 : 1.0);
-	tell (self, shell && part->pressure >= 0.0 && wet > 0.5 ? LRG_HULL_EVENT_IMPLODE : LRG_HULL_EVENT_BURST, part, number, into, at,
-	      strain_energy (part, part->pressure));
-	if (room != NULL)
-	{
-		LrgHullEvent *e = &g_array_index (self->events, LrgHullEvent, self->events->len - 1u);
-
-		e->volume = room->space;
-		e->gas = room->pressure;
-	}
-}
-
-/* Dives add up: Miner's sum over the largest swing of the pressure since it was
- * last let go. */
-static void
-tire (LrgHull  *self,
-      HullPart *part)
-{
-	const gdouble p = part->pressure;
-
-	part->swing[0] = MIN (part->swing[0], p);
-	part->swing[1] = MAX (part->swing[1], p);
-	if (part->swing[1] - part->swing[0] > 1e4 && fabs (p) < 0.2 * MAX (part->swing[1], -part->swing[0]))
-	{
-		part->tired += self->fatigue_rate / lrg_hull_wall_get_cycles (&part->wall, part->swing[1] - part->swing[0]);
-		part->swing[0] = part->swing[1] = p;
-		if (part->tired >= 1.0)
-		{
-			/* the weld has cracked through */
-			part->health = MIN (part->health, 0.7);
-			if (part->seams[0].gap <= 0.0)
-				part->seams[0].gap = 1e-4;
-			part->tired = 0.0;
-		}
-	}
-}
-
-static void
-bear (LrgHull  *self,
-      HullPart *part,
-      guint     number,
-      gdouble   dt)
-{
-	const gdouble before = part->load;
-	gfloat        middle[3];
-	gdouble       p;
-	guint         i;
-
-	_lrg_hull_to_world (self, part->matrix + 12, middle);
-	part->pressure = _lrg_hull_side_pressure (self, (gint) part->from - 1, middle[1], 0.1, NULL)
-	                 - _lrg_hull_side_pressure (self, (gint) part->to - 1, middle[1], 0.1, NULL);
-	/* one that holds nothing any more is gone, whatever is on it */
-	if (!part->broken && part->health <= 0.0 && !self->told)
-	{
-		give_way (self, part, number);
-		return;
-	}
-	if (part->broken || part->open > 0.0)
-	{
-		part->load = 0.0;
-		part->hit = 0.0;
-		return;
-	}
-	p = part->pressure + (part->pressure >= 0.0 || part->from == LRG_HULL_SEA ? part->hit : -part->hit);
-	part->hit = 0.0;
-	part->load = fabs (p) / holds_now (part, p);
-	if (part->patch > 0.0 && fabs (p) > part->patch)
-	{
-		part->patch = 0.0;
-		tell (self, LRG_HULL_EVENT_LEAK, part, number, part->pressure >= 0.0 ? part->to : part->from,
-		      part->n_holes > 0 ? part->holes[0].at : part->seams[0].at, 0.0);
-	}
-	if (self->fatigue)
-		tire (self, part);
-	/* bent for good: what is more than elastic, up to where it tears */
-	if (part->wall.material.stretch > 0.0 && part->holds <= 0.0 && fabs (p) > part->strength.yield * part->health
-	    && (part->wall.shape == LRG_HULL_PLATE || part->wall.shape == LRG_HULL_DISC))
-	{
-		gdouble a;
-		gdouble b;
-		gdouble over;
-
-		_lrg_hull_wall_get_bay (&part->wall, &a, &b);
-		over = (fabs (p) / part->health - part->strength.yield) / MAX (part->strength.collapse - part->strength.yield, 1.0);
-		part->dent = MAX (part->dent, MIN (over, 1.0) * b * sqrt (0.375 * part->wall.material.stretch));
-	}
-	else if (part->load > 0.8)
-		part->dent = MAX (part->dent, 0.5 * part->wall.thickness * (MIN (part->load, 1.0) - 0.8) / 0.2);
-
-	speak (self, part, number, before, dt);
-	/* the host says what opens, and when it is over */
-	if (self->told)
-		return;
-	for (i = 0; i < HULL_SEAMS; i++)
-	{
-		HullSeam *seam = &part->seams[i];
-
-		if (part->load < seam->from)
-			continue;
-		if (seam->gap <= 0.0)
-		{
-			seam->gap = FIRST_GAP;
-			tell (self, LRG_HULL_EVENT_LEAK, part, number, part->pressure >= 0.0 ? part->to : part->from, seam->at, 0.0);
-		}
-		/* it opens with what is on it, and the water wears it out */
-		seam->gap = MIN (seam->gap + self->creep * dt * (4e-6 + 6e-5 * (part->load - seam->from) / 0.3), 0.02);
-	}
-	if (part->load > 0.8 && self->creep > 0.0)
-		part->health = MAX (part->health - self->creep * 0.003 * dt * pow ((MIN (part->load, 1.0) - 0.8) / 0.2, 2.0), 0.0);
-	if (part->load >= 1.0)
-		give_way (self, part, number);
 }
 
 /* ==========================================================================
@@ -1092,9 +770,10 @@ make_links (LrgHull *self)
 		gfloat          way[3];
 		gdouble         up;
 
-		if (p->from == p->to)
+		/* what falls in takes the place of the air itself */
+		if (p->from == p->to || p->folding)
 			continue;
-		way_in (p, p->matrix + 12, way);
+		_lrg_hull_way_in (p, p->matrix + 12, way);
 		up = flat ? upward (self, way) : 0.0;
 		if (p->open > 0.0 && !p->broken)
 		{
@@ -1120,23 +799,32 @@ make_links (LrgHull *self)
 			              p->holes[k].area > 0.01 && up == 0.0 ? sqrt (p->holes[k].area) : 0.0);
 			if (!flat)
 			{
-				way_in (p, p->holes[k].at, way);
+				_lrg_hull_way_in (p, p->holes[k].at, way);
 				up = upward (self, way);
 			}
 			l->up = up;
 			l->part = i + 1u;
 		}
-		for (k = 0; k < HULL_SEAMS && p->patch <= 0.0 && !p->broken; k++)
+		for (k = 0; k < HULL_CRACKS && p->patch <= 0.0 && !p->broken; k++)
 		{
-			const HullSeam *seam = &p->seams[k];
-			HullLink       *l;
+			const HullCrack *crack = &p->cracks[k];
+			const gdouble    length = _lrg_hull_crack_length (crack);
+			gfloat           at[3];
+			gdouble          gap;
+			HullLink        *l;
 
-			if (!(seam->gap > 0.0))
+			if (!(length > 0.0) || !_lrg_hull_crack_leaks (p, crack))
 				continue;
-			l = add_link (self, p->from, p->to, seam->at, seam->gap * seam->length, 0.0);
+			gap = _lrg_hull_crack_gap (p, crack);
+			if (!(gap > 1e-7))
+				continue;
+			_lrg_hull_crack_at (p, crack, 0.5 * (crack->reach[1] - crack->reach[0]), at);
+			/* an ellipse */
+			l = add_link (self, p->from, p->to, at, 0.25 * G_PI * gap * length, 0.0);
 			/* flat walls of a crack as deep as the plate is thick (Poiseuille) */
-			l->thick = 12.0 * VISCOSITY * p->wall.thickness / (seam->length * seam->gap * seam->gap * seam->gap);
+			l->thick = 12.0 * VISCOSITY * p->wall.thickness / (length * gap * gap * gap);
 			l->part = i + 1u;
+			l->crack = k + 1u;
 		}
 	}
 }
@@ -1183,7 +871,7 @@ lrg_hull_step (LrgHull *self,
 			{
 				room->flooded = TRUE;
 				if (room->water > was[2 * i])
-					tell (self, LRG_HULL_EVENT_FLOODED, NULL, 0, i + 1u, room->local + 12, 0.0);
+					(void) _lrg_hull_tell (self, LRG_HULL_EVENT_FLOODED, NULL, 0, i + 1u, room->local + 12, 0.0);
 			}
 			else if (room->flooded && room->space > 0.1 * room->volume)
 				room->flooded = FALSE;
@@ -1212,8 +900,7 @@ lrg_hull_step (LrgHull *self,
 			o->gas = sign * (l->gas[0] - l->gas[1]) / dt;
 		}
 	}
-	for (i = 0; i < self->parts->len; i++)
-		bear (self, g_ptr_array_index (self->parts, i), i + 1u, dt);
+	_lrg_hull_bear (self, dt);
 
 	if (self->events->len == 0)
 		return;
@@ -1320,6 +1007,12 @@ lrg_hull_get_room (LrgHull          *self,
 	return TRUE;
 }
 
+static gboolean
+is_flat (const HullPart *part)
+{
+	return part->wall.shape == LRG_HULL_PLATE || part->wall.shape == LRG_HULL_DISC;
+}
+
 gboolean
 lrg_hull_get_part (LrgHull          *self,
                    guint             part,
@@ -1334,7 +1027,7 @@ lrg_hull_get_part (LrgHull          *self,
 	if (p == NULL)
 		return FALSE;
 	out->pressure = p->pressure;
-	out->holds = p->broken ? 0.0 : holds_now (p, p->pressure);
+	out->holds = p->broken ? 0.0 : _lrg_hull_holds_now (p, p->pressure);
 	out->load = p->load;
 	out->health = p->health;
 	out->deflection = p->broken || p->open > 0.0 ? 0.0 : lrg_hull_wall_get_deflection (&p->wall, p->pressure);
@@ -1342,15 +1035,73 @@ lrg_hull_get_part (LrgHull          *self,
 	out->flow = p->flow;
 	out->broken = p->broken;
 	out->open = p->open;
-	for (i = 0; i < HULL_SEAMS && !p->broken; i++)
-		if (p->seams[i].gap > 0.0)
+	out->oval = p->oval;
+	out->tension = p->tension;
+	out->split = p->split_share;
+	out->fold = p->fold.x;
+	out->jammed = p->jammed;
+	if (is_flat (p))
+		out->squeeze = 0.0;
+	else
+		(void) lrg_hull_wall_get_squeeze (&p->wall, p->broken ? 0.0 : p->pressure, &out->squeeze, NULL);
+	for (i = 0; i < HULL_CRACKS && !p->broken; i++)
+	{
+		const gdouble length = _lrg_hull_crack_length (&p->cracks[i]);
+
+		if (!(length > 0.0))
+			continue;
+		out->crack += length;
+		if (_lrg_hull_crack_leaks (p, &p->cracks[i]))
 		{
 			out->leaks++;
-			out->hole += p->patch > 0.0 ? 0.0 : p->seams[i].gap * p->seams[i].length;
+			out->hole += p->patch > 0.0 ? 0.0 : 0.25 * G_PI * _lrg_hull_crack_gap (p, &p->cracks[i]) * length;
 		}
+	}
 	for (i = 0; i < p->n_holes && p->patch <= 0.0; i++)
 		out->hole += p->holes[i].area;
 	return TRUE;
+}
+
+static gdouble
+air_density (LrgHull *self,
+             gint     index)
+{
+	const HullRoom *room = index >= 0 ? g_ptr_array_index (self->rooms, index) : NULL;
+	gdouble         mass = 0.0;
+	guint           i;
+
+	if (room == NULL || !(room->space > 1e-9))
+		return 1.2;
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		mass += room->mass[i];
+	return mass / room->space;
+}
+
+void
+lrg_hull_jet_break_up (LrgHullJet *self,
+                       gdouble     air)
+{
+	const gdouble tension = 0.074;           /* N/m */
+	gdouble       wide;
+	gdouble       ratio;
+
+	g_return_if_fail (self != NULL);
+	self->breakup = self->drops = 0.0f;
+	if (!(self->speed > 0.0f) || !(self->width > 0.0f) || !(air > 0.0) || !isfinite (air) || !isfinite (self->speed))
+		return;
+	wide = self->width;
+	ratio = sqrt (1025.0 / air);
+	{
+		const gdouble weber = 1025.0 * wide * self->speed * self->speed / tension;
+		const gdouble slow = 13.0 * wide * sqrt (weber);
+		const gdouble fast = 7.0 * wide * ratio;
+
+		/* it falls into beads by itself or is torn up by the air, whichever comes
+		 * first */
+		self->breakup = (gfloat) MIN (slow, fast);
+		/* what air at that speed lets be: a Weber number of 12 */
+		self->drops = (gfloat) MIN (12.0 * tension / (air * self->speed * self->speed), 1.9 * wide);
+	}
 }
 
 GArray *
@@ -1379,7 +1130,7 @@ lrg_hull_get_jets (LrgHull *self)
 		jet.room = (guint) ((e == 0 ? l->b : l->a) + 1);
 		_lrg_hull_to_world (self, l->at, jet.position);
 		if (l->part > 0)
-			way_in (g_ptr_array_index (self->parts, l->part - 1u), l->at, way);
+			_lrg_hull_way_in (g_ptr_array_index (self->parts, l->part - 1u), l->at, way);
 		else
 			way[1] = l->up != 0.0 ? (gfloat) l->up : 1.0f;
 		for (k = 0; k < 3; k++)
@@ -1400,8 +1151,33 @@ lrg_hull_get_jets (LrgHull *self)
 			jet.rate = (gfloat) (q * self->density);
 		}
 		jet.area = (gfloat) l->area;
+		if (l->part > 0 && l->crack > 0)
+		{
+			const HullPart  *part = g_ptr_array_index (self->parts, l->part - 1u);
+			const HullCrack *crack = &part->cracks[l->crack - 1u];
+			gfloat           ends[2][3];
+			gfloat           from[3];
+
+			jet.length = (gfloat) _lrg_hull_crack_length (crack);
+			jet.width = (gfloat) (4.0 / G_PI * l->area / MAX (jet.length, 1e-6f));
+			jet.crack = l->crack;
+			_lrg_hull_crack_at (part, crack, -crack->reach[0], ends[0]);
+			_lrg_hull_crack_at (part, crack, crack->reach[1], ends[1]);
+			for (k = 0; k < 3; k++)
+				from[k] = ends[1][k] - ends[0][k];
+			turn (self, from, jet.along);
+			{
+				const gfloat long_by = MAX (sqrtf (jet.along[0] * jet.along[0] + jet.along[1] * jet.along[1] + jet.along[2] * jet.along[2]), 1e-6f);
+
+				for (k = 0; k < 3; k++)
+					jet.along[k] /= long_by;
+			}
+		}
+		else
+			jet.length = jet.width = 2.0f * sqrtf (jet.area / (gfloat) G_PI);
 		jet.force = jet.rate * jet.speed;
 		jet.under = wet > 0.5;
+		lrg_hull_jet_break_up (&jet, e == 0 ? air_density (self, l->b) : air_density (self, l->a));
 		g_array_append_val (out, jet);
 	}
 	return out;
@@ -1576,6 +1352,50 @@ lrg_hull_get_cargo (LrgHull *self,
 	return mass;
 }
 
+gdouble
+lrg_hull_get_squeeze (LrgHull *self)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	g_return_val_if_fail (LRG_IS_HULL (self), 0.0);
+	for (i = 0; i < self->parts->len; i++)
+		sum += ((HullPart *) g_ptr_array_index (self->parts, i))->squeezed;
+	return sum;
+}
+
+GArray *
+lrg_hull_get_crack (LrgHull *self,
+                    guint    part,
+                    guint    crack)
+{
+	const HullPart  *p;
+	const HullCrack *c;
+	GArray          *out;
+	gdouble          length;
+	guint            n;
+	guint            i;
+
+	g_return_val_if_fail (LRG_IS_HULL (self), NULL);
+	out = g_array_new (FALSE, TRUE, sizeof (gfloat));
+	p = part_at (self, part);
+	if (p == NULL || crack < 1 || crack > HULL_CRACKS)
+		return out;
+	c = &p->cracks[crack - 1u];
+	length = _lrg_hull_crack_length (c);
+	if (!(length > 0.0))
+		return out;
+	n = (guint) CLAMP (length / 0.01, 2.0, 200.0);
+	for (i = 0; i <= n; i++)
+	{
+		gfloat at[3];
+
+		_lrg_hull_crack_at (p, c, -c->reach[0] + length * i / n, at);
+		g_array_append_vals (out, at, 3);
+	}
+	return out;
+}
+
 void
 lrg_hull_get_total (LrgHull *self,
                     gdouble *out_water,
@@ -1627,7 +1447,7 @@ lrg_hull_get_crush_depth (LrgHull *self,
 		if ((p->from != LRG_HULL_SEA && p->to != LRG_HULL_SEA) || room == NULL || p->broken || p->open > 0.0)
 			continue;
 		_lrg_hull_to_world (self, p->matrix + 12, middle);
-		depth = lrg_sea_column_get_depth (self->sea, holds_now (p, p->from == LRG_HULL_SEA ? 1.0 : -1.0)
+		depth = lrg_sea_column_get_depth (self->sea, _lrg_hull_holds_now (p, p->from == LRG_HULL_SEA ? 1.0 : -1.0)
 		                                             + _lrg_hull_side_pressure (self, (gint) in - 1, middle[1], 0.1, NULL));
 		/* of the hull's middle, which may be above or below that of the wall */
 		depth += middle[1] - self->pose[13];
@@ -1646,9 +1466,11 @@ lrg_hull_get_crush_depth (LrgHull *self,
  * Saving
  * ========================================================================== */
 
-#define SAVED_MAGIC 0x314c5548u         /* HUL1, little endian */
+#define SAVED_MAGIC 0x324c5548u         /* HUL2, little endian */
 #define ROOM_NUMBERS (LRG_AIR_N_SPECIES + 2u)
-#define PART_NUMBERS (10u + 4u * HULL_HOLES + HULL_SEAMS)
+#define PART_START   (18u + 4u * HULL_HOLES)
+#define PART_NUMBERS (PART_START + 5u * HULL_CRACKS)
+#define HEAD         7u
 
 static void
 put (GByteArray *out,
@@ -1674,6 +1496,7 @@ _lrg_hull_save (LrgHull *self)
 	put (out, self->openings->len);
 	put (out, self->pumps->len);
 	put (out, self->density);
+	put (out, self->warned);
 	for (i = 0; i < self->rooms->len; i++)
 	{
 		const HullRoom *r = g_ptr_array_index (self->rooms, i);
@@ -1697,6 +1520,14 @@ _lrg_hull_save (LrgHull *self)
 		put (out, p->tired);
 		put (out, p->swing[1] > -p->swing[0] ? p->swing[1] : p->swing[0]);
 		put (out, p->n_holes);
+		put (out, p->splits);
+		put (out, p->split_share);
+		put (out, p->split_from);
+		put (out, p->fold.x);
+		put (out, p->fold.v);
+		put (out, p->folding ? 1.0 : 0.0);
+		put (out, p->driven);
+		put (out, p->jammed ? 1.0 : 0.0);
 		for (k = 0; k < HULL_HOLES; k++)
 		{
 			put (out, p->holes[k].at[0]);
@@ -1704,8 +1535,14 @@ _lrg_hull_save (LrgHull *self)
 			put (out, p->holes[k].at[2]);
 			put (out, p->holes[k].area);
 		}
-		for (k = 0; k < HULL_SEAMS; k++)
-			put (out, p->seams[k].gap);
+		for (k = 0; k < HULL_CRACKS; k++)
+		{
+			put (out, p->cracks[k].from);
+			put (out, p->cracks[k].reach[0]);
+			put (out, p->cracks[k].reach[1]);
+			put (out, p->cracks[k].widest);
+			put (out, (p->cracks[k].told ? 1.0 : 0.0) + (p->cracks[k].ran ? 2.0 : 0.0));
+		}
 	}
 	for (i = 0; i < self->openings->len; i++)
 		put (out, ((HullOpening *) g_ptr_array_index (self->openings, i))->open);
@@ -1718,7 +1555,7 @@ gboolean
 _lrg_hull_load (LrgHull *self,
                 GBytes  *state)
 {
-	const gsize         want = 6u + self->rooms->len * ROOM_NUMBERS + self->parts->len * PART_NUMBERS + self->openings->len + self->pumps->len;
+	const gsize         want = HEAD + self->rooms->len * ROOM_NUMBERS + self->parts->len * PART_NUMBERS + self->openings->len + self->pumps->len;
 	gsize               size;
 	const guint8       *data = g_bytes_get_data (state, &size);
 	g_autofree gdouble *v = NULL;
@@ -1741,10 +1578,10 @@ _lrg_hull_load (LrgHull *self,
 			return FALSE;
 	}
 	if (v[0] != SAVED_MAGIC || v[1] != self->rooms->len || v[2] != self->parts->len || v[3] != self->openings->len
-	    || v[4] != self->pumps->len || !(v[5] > 1.0))
+	    || v[4] != self->pumps->len || !(v[5] > 1.0) || v[6] < 0.0)
 		return FALSE;
 	/* looked through before anything changes */
-	at = v + 6;
+	at = v + HEAD;
 	for (i = 0; i < self->rooms->len; i++, at += ROOM_NUMBERS)
 	{
 		gdouble gas = 0.0;
@@ -1764,15 +1601,19 @@ _lrg_hull_load (LrgHull *self,
 				return FALSE;
 		if (at[6] < 0.0 || at[7] < 0.0 || at[9] < 0.0 || at[9] > HULL_HOLES)
 			return FALSE;
+		if (at[10] < 0.0 || at[10] > 4294967295.0 || at[11] < 0.0 || at[11] > 1.0 || at[12] < 0.0 || at[13] < 0.0 || at[13] > 1.0
+		    || at[14] < 0.0 || at[16] < 0.0)
+			return FALSE;
 		for (k = 0; k < HULL_HOLES; k++)
-			if (at[10 + 4 * k + 3] < 0.0)
+			if (at[18 + 4 * k + 3] < 0.0)
 				return FALSE;
-		for (k = 0; k < HULL_SEAMS; k++)
-			if (at[10 + 4 * HULL_HOLES + k] < 0.0 || at[10 + 4 * HULL_HOLES + k] > 1.0)
+		for (k = 0; k < 5u * HULL_CRACKS; k++)
+			if (at[PART_START + k] < 0.0 || (k % 5u == 4u && at[PART_START + k] > 3.0))
 				return FALSE;
 	}
+	self->warned = v[6];
 	scale = self->density / v[5];
-	at = v + 6;
+	at = v + HEAD;
 	for (i = 0; i < self->rooms->len; i++, at += ROOM_NUMBERS)
 	{
 		HullRoom *r = g_ptr_array_index (self->rooms, i);
@@ -1807,13 +1648,31 @@ _lrg_hull_load (LrgHull *self,
 		p->n_holes = (guint) at[9];
 		for (k = 0; k < HULL_HOLES; k++)
 		{
-			p->holes[k].at[0] = (gfloat) at[10 + 4 * k];
-			p->holes[k].at[1] = (gfloat) at[11 + 4 * k];
-			p->holes[k].at[2] = (gfloat) at[12 + 4 * k];
-			p->holes[k].area = MIN (at[13 + 4 * k], p->strength.opening);
+			p->holes[k].at[0] = (gfloat) at[18 + 4 * k];
+			p->holes[k].at[1] = (gfloat) at[19 + 4 * k];
+			p->holes[k].at[2] = (gfloat) at[20 + 4 * k];
+			p->holes[k].area = MIN (at[21 + 4 * k], p->strength.opening);
 		}
-		for (k = 0; k < HULL_SEAMS; k++)
-			p->seams[k].gap = at[10 + 4 * HULL_HOLES + k];
+		p->splits = (guint) at[10];
+		p->split_share = at[11];
+		p->split_from = at[12];
+		p->fold.x = at[13];
+		p->fold.v = at[14];
+		p->folding = at[15] > 0.5 && p->broken;
+		p->driven = MIN (at[16], 1e3);
+		p->jammed = at[17] > 0.5;
+		p->drive = 0.0;
+		for (k = 0; k < HULL_CRACKS; k++)
+		{
+			const gdouble *c = at + PART_START + 5u * k;
+
+			p->cracks[k].from = c[0];
+			p->cracks[k].reach[0] = MIN (c[1], 1e4);
+			p->cracks[k].reach[1] = MIN (c[2], 1e4);
+			p->cracks[k].widest = MIN (c[3], 1.0);
+			p->cracks[k].told = ((guint) c[4] & 1u) != 0;
+			p->cracks[k].ran = ((guint) c[4] & 2u) != 0;
+		}
 		p->load = p->hit = p->due = 0.0;
 	}
 	for (i = 0; i < self->openings->len; i++, at++)
@@ -1860,6 +1719,7 @@ lrg_hull_get_property (GObject    *object,
 	case PROP_FATIGUE:      g_value_set_boolean (value, self->fatigue); break;
 	case PROP_FATIGUE_RATE: g_value_set_double (value, self->fatigue_rate); break;
 	case PROP_SEED:         g_value_set_uint (value, self->seed); break;
+	case PROP_CLEARANCE:    g_value_set_double (value, self->clearance); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -1882,6 +1742,7 @@ lrg_hull_set_property (GObject      *object,
 	case PROP_FATIGUE:      self->fatigue = g_value_get_boolean (value); break;
 	case PROP_FATIGUE_RATE: self->fatigue_rate = g_value_get_double (value); break;
 	case PROP_SEED:         self->seed = g_value_get_uint (value); break;
+	case PROP_CLEARANCE:    self->clearance = g_value_get_double (value); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -1926,8 +1787,8 @@ lrg_hull_class_init (LrgHullClass *klass)
 	/**
 	 * LrgHull:creep:
 	 *
-	 * How fast seams open and walls lose strength while they bear more than
-	 * four fifths of what they hold.  1: a wall at nine tenths lasts for about
+	 * How fast cracks grow, layers peel and walls lose strength while they bear
+	 * more than four fifths of what they hold.  1: a wall at nine tenths lasts for about
 	 * a minute; 0: it holds for ever and goes at its limit.
 	 *
 	 * Since: 0.36
@@ -1965,12 +1826,22 @@ lrg_hull_class_init (LrgHullClass *klass)
 	/**
 	 * LrgHull:seed:
 	 *
-	 * Which seams open first and when it creaks.  For walls that are added
+	 * Which welds crack first and when it creaks.  For walls that are added
 	 * after it was set.
 	 *
 	 * Since: 0.36
 	 */
 	properties[PROP_SEED] = g_param_spec_uint ("seed", NULL, "For what is random", 0, G_MAXUINT, 1, flags);
+
+	/**
+	 * LrgHull:clearance:
+	 *
+	 * Metres that doors and hatches have round about: when the shell beside them
+	 * has moved further they are jammed, open or shut.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_CLEARANCE] = g_param_spec_double ("clearance", NULL, "Metres round doors", 0.0, 1e6, 0.006, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**
@@ -2007,5 +1878,6 @@ lrg_hull_init (LrgHull *self)
 	self->noise = 1.0;
 	self->fatigue_rate = 1.0;
 	self->seed = 1;
+	self->clearance = 0.006;
 	lrg_math3d_identity (self->pose);
 }

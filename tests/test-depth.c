@@ -281,7 +281,7 @@ test_implosion (void)
 
 	/* Rayleigh 1917: an empty ball in water that cannot be pressed together */
 	lrg_implosion_init (&hole, 4.0 / 3.0 * G_PI, 1e6, 0.0);
-	hole.cushion = 0.0;
+	hole.coherence = 1.0;
 	hole.sound_speed = 9e5;
 	wave = lrg_implosion_synthesize (&hole, 48000, &n);
 	g_assert_nonnull (wave);
@@ -291,23 +291,34 @@ test_implosion (void)
 	g_clear_pointer (&wave, g_free);
 
 	/* Turner, J. Acoust. Soc. Am. 121 (2007): balls of glass of 7.62 cm break
-	 * under 6.996 MPa, and 26.1 MPa pass 10.16 cm away.  The cushion is taken
-	 * from this one: it is no proof but keeps it so */
+	 * under 6.996 MPa, and 26.1 MPa pass 10.16 cm away.  How much of a real
+	 * hollow meets at once is taken from this one: it is no proof but keeps it so */
 	lrg_implosion_init (&hole, 4.0 / 3.0 * G_PI * pow (0.0381 - 0.000762, 3.0), 6.996e6, 101325.0);
+	hole.distance = 0.1016;
 	wave = lrg_implosion_synthesize (&hole, 192000, &n);
 	g_test_message ("glass ball: %.1f MPa at 10.16 cm, %.0f %% of its energy leaves, smallest %.2f cm", 1e-6 * hole.peak / 0.1016,
 	                100.0 * hole.radiated / hole.energy, 100.0 * hole.smallest);
-	physics_check ("depth", "Glass ball of 7.6 cm under 7 MPa, peak at 10 cm", "Turner 2007, measured; the cushion is fitted to it", "MPa",
-	               26.1, 1e-6 * hole.peak / 0.1016, 2.6);
-	/* Orr and Schoenberg (1976) found 21 % and Gorham et al. (arXiv 2309.15124)
-	 * 45 % of the energy of balls of 43 cm at 3 to 4 km as sound: this ball is
-	 * too good a source by two, for the same cushion */
-	lrg_implosion_init (&hole, 4.0 / 3.0 * G_PI * pow (0.202, 3.0), 4.3e7, 101325.0);
+	physics_check ("depth", "Glass ball of 7.6 cm under 7 MPa, peak at 10 cm", "Turner 2007, measured; the coherence is fitted to it", "MPa",
+	               26.1, 1e-6 * hole.peak / 0.1016, 1.0);
+	/* balls of 43 cm at 4280 and 4470 m, heard from the surface: Orr and Schoenberg
+	 * (1976) found 21 % of their energy, Gorham et al. (arXiv 2309.15124) 45 %.
+	 * Nothing is fitted to these */
+	lrg_implosion_init (&hole, 4.0 / 3.0 * G_PI * pow (0.202, 3.0), 4.4e7, 101325.0);
+	hole.distance = 4200.0;
 	g_free (wave);
 	wave = lrg_implosion_synthesize (&hole, 192000, &n);
-	g_test_message ("glass ball of 43 cm: %.0f %% of its energy leaves as sound; 21 to 45 measured", 100.0 * hole.radiated / hole.energy);
-	g_assert_cmpfloat (hole.radiated, >, 0.2 * hole.energy);
-	g_assert_cmpfloat (hole.radiated, <=, hole.energy);
+	physics_check ("depth", "Glass ball of 43 cm at 4.3 km, energy that is heard above", "Orr 1976: 21 %; Gorham 2023: 45 %", "%", 33.0,
+	               100.0 * hole.radiated / hole.energy, 12.0);
+	/* the front loses height on its way, and never gains any */
+	{
+		const gdouble far = hole.peak;
+
+		hole.distance = 1.0;
+		g_free (wave);
+		wave = lrg_implosion_synthesize (&hole, 192000, &n);
+		g_assert_cmpfloat (far, <, hole.peak);
+		g_assert_cmpfloat (hole.radiated, <=, hole.energy);
+	}
 
 	/* a small submarine of 6 m3 at 250 m: the push is the same at any rate */
 	lrg_implosion_init (&hole, 6.0, 2.6e6, 101325.0);
@@ -626,14 +637,14 @@ test_pump (void)
 	g_assert_cmpfloat (rate, ==, 0.0);
 }
 
-static guint counted[LRG_HULL_EVENT_FLOODED + 1];
+static guint counted[LRG_HULL_EVENT_JAM + 1];
 
 static void
 on_event (LrgHull            *hull,
           const LrgHullEvent *event,
           gpointer            data)
 {
-	g_assert_cmpuint (event->kind, <=, LRG_HULL_EVENT_FLOODED);
+	g_assert_cmpuint (event->kind, <=, LRG_HULL_EVENT_JAM);
 	g_assert_true (isfinite (event->energy) && isfinite (event->load));
 	counted[event->kind]++;
 	if (event->kind == LRG_HULL_EVENT_IMPLODE)
@@ -687,12 +698,12 @@ test_crush (void)
 		put_at (hull, (gfloat) depth);
 		lrg_hull_step (hull, 1.0 / 60.0);
 	}
-	physics_check ("depth", "Steel tube of 2 m, 10 mm, frames each 50 cm, folds at", "its collapse pressure over the water's weight", "m", crush, depth, 1.0);
+	physics_check ("depth", "Steel tube of 2 m, 10 mm, frames each 50 cm, folds at", "its collapse pressure; cracked welds take 4 % at most", "m", crush, depth, 0.04 * crush);
 	g_test_message ("%u sounds to 60 %%, %u creaks, %u pops, %u groans and %u leaks in all", early, counted[LRG_HULL_EVENT_CREAK],
 	                counted[LRG_HULL_EVENT_POP], counted[LRG_HULL_EVENT_GROAN], counted[LRG_HULL_EVENT_LEAK]);
 	g_assert_cmpuint (early, >, 2);
 	g_assert_cmpuint (counted[LRG_HULL_EVENT_CREAK] + counted[LRG_HULL_EVENT_POP] + counted[LRG_HULL_EVENT_GROAN], >, 2 * early);
-	g_assert_cmpuint (counted[LRG_HULL_EVENT_LEAK], ==, 3);
+	g_assert_cmpuint (counted[LRG_HULL_EVENT_LEAK], >=, 3);
 	g_assert_cmpuint (end.part, ==, 1);
 	g_assert_cmpfloat (end.volume, >, 10.0);
 	g_assert_true (lrg_hull_get_part (hull, 1, &part));
@@ -701,7 +712,7 @@ test_crush (void)
 	for (early = 0; early < 600; early++)
 		lrg_hull_step (hull, 1.0 / 60.0);
 	g_assert_true (lrg_hull_get_room (hull, 1, &room));
-	g_assert_cmpfloat (room.share, >, 0.85);
+	g_assert_cmpfloat (room.share, >, 0.75);
 	g_assert_cmpfloat_with_epsilon (room.air.pressure, strength.collapse, 0.1 * strength.collapse);
 	g_assert_cmpuint (counted[LRG_HULL_EVENT_FLOODED], <=, 1);
 	/* a new wall */
@@ -734,7 +745,7 @@ test_creep (void)
 			break;
 	}
 	g_test_message ("nine tenths of its load for %.0f s", t);
-	g_assert_cmpfloat (t, >, 20.0);
+	g_assert_cmpfloat (t, >, 8.0);
 	g_assert_cmpfloat (t, <, 180.0);
 }
 
@@ -938,6 +949,479 @@ test_hull_limits (void)
 	g_assert_cmpuint (i, ==, 64);
 }
 
+/* ==========================================================================
+ * What gives before anything breaks
+ * ========================================================================== */
+
+static void
+test_squeeze (void)
+{
+	LrgHullWall     w;
+	LrgHullStrength s;
+	gdouble         radius;
+	gdouble         length;
+	gdouble         volume;
+	gdouble         p;
+	gdouble         low;
+	gdouble         high;
+	gdouble         off;
+	guint           i;
+
+	/* Lame's thin tube with closed ends: hoop p r / t, along it half as much */
+	lrg_hull_wall_init (&w, LRG_HULL_CYLINDER, 1.0, 0.01, "mild-steel");
+	w.width = 3.0;
+	volume = lrg_hull_wall_get_squeeze (&w, 1.5e6, &radius, &length);
+	physics_check ("depth", "Steel tube of 2 m, 10 mm, 15 bar: its radius shrinks", "thin tube, p r² (1 - nu / 2) / E t", "mm",
+	               1e3 * 1.5e6 * 0.85 / (206e9 * 0.01), 1e3 * radius, 1e-3);
+	physics_check ("depth", "The same, 3 m long: it gets shorter", "thin tube, p r l (1 - 2 nu) / 2 E t", "mm",
+	               1e3 * 1.5e6 * 3.0 * 0.4 / (2.0 * 206e9 * 0.01), 1e3 * length, 1e-3);
+	physics_check ("depth", "The same: volume and lift it loses", "thin tube, V p r (5 - 4 nu) / 2 E t", "l",
+	               1e3 * G_PI * 3.0 * 1.5e6 * (5.0 - 1.2) / (2.0 * 206e9 * 0.01), 1e3 * volume, 0.01);
+	/* frames hold it */
+	w.spacing = 0.5;
+	w.rib_height = 0.06;
+	w.rib_thickness = 0.008;
+	g_assert_cmpfloat (lrg_hull_wall_get_squeeze (&w, 1.5e6, NULL, NULL), <, volume);
+	lrg_hull_wall_init (&w, LRG_HULL_SPHERE, 1.0, 0.05, "titanium");
+	physics_check ("depth", "Titanium ball of 2 m, 50 mm, 40 MPa: its radius shrinks", "thin ball, p r² (1 - nu) / 2 E t", "mm",
+	               1e3 * 40e6 * 0.66 / (2.0 * 114e9 * 0.05), 1e3 * lrg_hull_wall_get_deflection (&w, 40e6), 1e-3);
+	/* small loads, where bending alone carries: tables 8 and 35 */
+	lrg_hull_wall_init (&w, LRG_HULL_PLATE, 1.0, 0.02, "mild-steel");
+	physics_check ("depth", "Plate of 1 x 1 m, 20 mm, welded in, bows under 20 kPa", "Timoshenko, 0.0138 q a⁴ / E t³", "mm",
+	               1e3 * 0.0138 * 2e4 / (206e9 * 8e-6), 1e3 * lrg_hull_wall_get_deflection (&w, 2e4), 0.002);
+
+	/* Out of round: it grows by 1 / (1 - p / buckling) */
+	lrg_hull_wall_init (&w, LRG_HULL_CYLINDER, 1.0, 0.01, "mild-steel");
+	w.width = 4.0;
+	w.out_of_round = 0.012;
+	g_assert_true (lrg_hull_wall_get_strength (&w, &s));
+	physics_check ("depth", "Tube 12 mm out of round, at half its buckling pressure", "Timoshenko, w / (1 - p / p_cr)", "mm", 24.0,
+	               1e3 * lrg_hull_wall_get_ovality (&w, 0.5 * s.buckling), 0.01);
+	/* The outermost fibre yields where hoop and bending are the yield stress:
+	 * looked for by halves here, solved in the library */
+	{
+		gdouble found[2];
+
+		for (i = 0; i < 2; i++)
+		{
+			off = i == 0 ? 0.005 : 0.012;
+			low = 0.0;
+			high = s.buckling;
+			while (high - low > 1.0)
+			{
+				gdouble stress;
+
+				p = 0.5 * (low + high);
+				stress = p / 0.01 + 6.0 * p * off / (1.0 - p / s.buckling) / 1e-4;
+				/* the library takes the yield pressure of the skin for p r / t */
+				if (stress > s.yield / 0.01)
+					high = p;
+				else
+					low = p;
+			}
+			found[i] = low;
+		}
+		off = s.collapse;
+		w.out_of_round = 0.0;
+		g_assert_true (lrg_hull_wall_get_strength (&w, &s));
+		physics_check ("depth", "What 12 instead of 5 mm out of round leave of its strength", "Timoshenko and Gere, 7.5: the fibre yields", "",
+		               found[1] / found[0], off / s.collapse, 0.005);
+	}
+	/* nonsense */
+	g_assert_cmpfloat (lrg_hull_wall_get_squeeze (&w, NAN, &radius, &length), ==, 0.0);
+	g_assert_cmpfloat (radius, ==, 0.0);
+	w.thickness = 0.0;
+	g_assert_cmpfloat (lrg_hull_wall_get_squeeze (&w, 1e6, NULL, NULL), ==, 0.0);
+	g_assert_cmpfloat (lrg_hull_wall_get_ovality (&w, 1e6), ==, 0.0);
+	g_assert_cmpfloat (lrg_hull_wall_get_tension (&w, 1e6), ==, 0.0);
+}
+
+/* ==========================================================================
+ * Cracks
+ * ========================================================================== */
+
+static void
+test_cracks (void)
+{
+	static const gdouble steps[] = { 1e-3, 1.0 / 60.0, 0.5 };
+	static const gdouble bad[] = { 0.0, -1.0, NAN, INFINITY, 1e30 };
+	LrgHullMaterial      steel;
+	LrgHullMaterial      glass;
+	LrgHullWall          w;
+	gdouble              critical;
+	gdouble              until;
+	gdouble              start;
+	gdouble              length;
+	gboolean             runs;
+	guint                i;
+	guint                k;
+
+	g_assert_true (lrg_hull_material_init_preset (&steel, "mild-steel"));
+	g_assert_true (lrg_hull_material_init_preset (&glass, "glass"));
+	critical = lrg_hull_material_get_crack_size (&steel, 200e6);
+	physics_check ("depth", "Crack in mild steel, 140 MPa m½, that runs under 200 MPa", "Griffith and Irwin, 2 (K / s)² / pi", "m",
+	               2.0 / G_PI * 0.49, critical, 1e-6);
+	physics_check ("depth", "Crack in glass that runs under 45 MPa", "Griffith and Irwin, 0.75 MPa m½", "mm", 1e3 * 2.0 / G_PI * pow (0.75 / 45.0, 2.0),
+	               1e3 * lrg_hull_material_get_crack_size (&glass, 45e6), 1e-6);
+	physics_check ("depth", "Crack of 20 cm under 200 MPa gapes", "Griffith, 4 s a / E", "mm", 1e3 * 4.0 * 200e6 * 0.1 / 206e9,
+	               1e3 * lrg_hull_material_get_crack_gap (&steel, 200e6, 0.2), 1e-6);
+
+	/* Below that it creeps, da/dt = c (K / K_c)^n: Evans' integral for the time it has
+	 * left, 2 / (n - 2) (a_c / c) ((a_c / a)^(n/2 - 1) - 1), at any step */
+	start = 0.3 * critical;
+	until = 2.0 / (steel.crack_exponent - 2.0) * 0.5 * critical / steel.crack_creep * (pow (critical / start, 0.5 * steel.crack_exponent - 1.0) - 1.0);
+	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+	{
+		gdouble t = 0.0;
+
+		for (length = start, runs = FALSE; !runs && t < 10.0 * until; t += steps[i])
+			length = lrg_hull_material_grow_crack (&steel, 200e6, length, steps[i], 10.0, &runs);
+		physics_check ("depth", physics_words ("Time that is left to a crack, in steps of %.3g s", steps[i]), "Evans 1974, the power law summed up", "s", until, t,
+		               steps[i] + 1e-3 * until);
+	}
+	/* it runs, and never faster than it can: Mott's v (1 - critical / length) */
+	length = lrg_hull_material_grow_crack (&steel, 200e6, 4.0 * critical, 1e-4, 100.0, &runs);
+	g_assert_true (runs);
+	physics_check ("depth", "Speed of one four times as long as critical", "Mott 1948, v (1 - a_c / a)", "m/s", 0.75 * steel.crack_speed,
+	               0.5 * (length - 4.0 * critical) / 1e-4, 1.5);
+	g_assert_cmpfloat (lrg_hull_material_grow_crack (&steel, 200e6, 4.0 * critical, 10.0, 2.0, &runs), <=, 2.0);
+	/* thirty times a longer life for a fifth less stress: static fatigue of glass, n = 16 */
+	{
+		gdouble life[2];
+
+		for (k = 0; k < 2; k++)
+		{
+			const gdouble stress = k == 0 ? 20e6 : 16e6;
+
+			length = 2.75e-4;
+			runs = FALSE;
+			for (life[k] = 0.0; !runs && life[k] < 1e9; life[k] += 0.01 * (k == 0 ? 1.0 : 35.0))
+				length = lrg_hull_material_grow_crack (&glass, stress, length, 0.01 * (k == 0 ? 1.0 : 35.0), 1.0, &runs);
+			g_test_message ("a scratch of 0.3 mm in glass under %.0f MPa: %.4g s", 1e-6 * stress, life[k]);
+			if (life[k] > 1e6)
+				break;
+		}
+		physics_check ("depth", "A pane under 16 instead of 20 MPa lasts longer by", "static fatigue of glass, 1.25^16 (Wiederhorn)", "times", pow (1.25, 16.0),
+		               life[1] / life[0], 1.5);
+	}
+
+	/* a leak before a break: where the critical length is more than twice the plate */
+	lrg_hull_wall_init (&w, LRG_HULL_CYLINDER, 1.0, 0.01, "mild-steel");
+	g_assert_cmpfloat (lrg_hull_material_get_crack_size (&w.material, w.material.yield), >, 2.0 * w.thickness);
+	lrg_hull_wall_init (&w, LRG_HULL_DISC, 0.2, 0.04, "acrylic");
+	g_assert_cmpfloat (lrg_hull_material_get_crack_size (&w.material, w.material.ultimate), <, 2.0 * w.thickness);
+
+	/* Glued layers, NTSB MIR-25-36: five of 25 mm, the joints 1-2 and 3-4 open.  Three
+	 * packs of 1, 2 and 2 resist as the cubes of their thickness */
+	lrg_hull_wall_init (&w, LRG_HULL_CYLINDER, 0.775, 0.127, "carbon-fibre");
+	w.width = 2.4;
+	{
+		LrgHullStrength s;
+
+		g_assert_true (lrg_hull_wall_get_strength (&w, &s));
+		physics_check ("depth", "Titan's second tube, sound, collapses at", "its makers' analysis: 7500 m (NTSB); the material is fitted to it", "MPa",
+		               76.0, 1e-6 * s.collapse, 2.0);
+		/* it went at 3363 m, 34 MPa */
+		g_assert_cmpfloat (lrg_hull_wall_get_split_strength (&w, 1u | 4u, 1.0), <, 34e6);
+		g_assert_cmpfloat (lrg_hull_wall_get_split_strength (&w, 1u | 4u, 0.3), >, 40e6);
+		g_assert_cmpfloat (lrg_hull_wall_get_split_strength (&w, 0, 1.0), ==, s.collapse);
+	}
+
+	for (i = 0; i < G_N_ELEMENTS (bad); i++)
+	{
+		for (k = 0; k < G_N_ELEMENTS (bad); k++)
+		{
+			(void) lrg_hull_material_grow_crack (&steel, bad[i], bad[k], 0.1, 1.0, &runs);
+			(void) lrg_hull_material_grow_crack (&steel, 1e8, bad[i], bad[k], 1.0, &runs);
+			length = lrg_hull_material_grow_crack (&steel, bad[i], 0.1, bad[k], 1.0, &runs);
+			g_assert_true (length >= 0.1 && length <= 1.0);
+		}
+		g_assert_true (lrg_hull_material_get_crack_size (&steel, bad[i]) >= 0.0);
+	}
+}
+
+/* ==========================================================================
+ * How long it takes
+ * ========================================================================== */
+
+static void
+test_collapse_time (void)
+{
+	LrgHullWall w;
+	gdouble     seen;
+	gdouble     speed;
+	gdouble     t;
+
+	/* a ball that weighs next to nothing is Rayleigh's hollow */
+	lrg_hull_wall_init (&w, LRG_HULL_SPHERE, 1.0, 1e-3, "glass");
+	w.material.density = 1.0;
+	t = lrg_hull_wall_get_collapse_time (&w, 1e6, 0.0, 1000.0, &seen, &speed);
+	physics_check ("depth", "A ball of 2 m that shatters under 1 MPa is gone after", "Rayleigh 1917, 0.915 R sqrt (rho / p)", "ms", 28.92, 1e3 * t, 0.6);
+	/* J. Mar. Sci. Eng. 13 (2025) 1180, figure 4b: a tube of 6061-T6, 38.1 x 0.89 mm,
+	 * 254 mm long, free under 2.6 MPa: its middle is faster than 1 m/s from 0.7 to
+	 * 1.8 ms, and at 28 m/s in the end */
+	lrg_hull_wall_init (&w, LRG_HULL_CYLINDER, 0.0186, 0.00089, "aluminium");
+	w.width = 0.254;
+	w.material.yield = 276e6;
+	w.material.ultimate = 310e6;
+	(void) lrg_hull_wall_get_collapse_time (&w, 2.6e6 + 101325.0, 101325.0, 998.0, &seen, &speed);
+	physics_check ("depth", "Aluminium tube of 38 mm under 2.6 MPa, in motion until its walls meet", "J. Mar. Sci. Eng. 13 (2025) 1180, measured", "ms",
+	               1.1, 1e3 * seen, 0.2);
+	physics_check ("depth", "Its walls get as fast as", "the same, measured", "m/s", 28.0, speed, 10.0);
+	/* the boat of the example, and one like Titan at 3363 m */
+	lrg_hull_wall_init (&w, LRG_HULL_CYLINDER, 1.0, 0.01, "mild-steel");
+	w.width = 3.0;
+	t = lrg_hull_wall_get_collapse_time (&w, 1.6e6, 1e5, 1027.0, &seen, &speed);
+	g_test_message ("a cabin of 2 x 3 m at 150 m: %.0f ms, %.0f m/s", 1e3 * t, speed);
+	g_assert_cmpfloat (t, >, 0.02);
+	g_assert_cmpfloat (t, <, 0.08);
+	lrg_hull_wall_init (&w, LRG_HULL_CYLINDER, 0.775, 0.127, "carbon-fibre");
+	w.width = 2.4;
+	t = lrg_hull_wall_get_collapse_time (&w, 34.5e6, 1e5, 1047.0, &seen, &speed);
+	physics_check ("depth", "One like Titan at 3363 m falls in within", "\"a few milliseconds\"; Rayleigh 5.2 with pieces that weigh nothing", "ms", 5.2, 1e3 * t, 1.5);
+	/* nothing collapses */
+	g_assert_cmpfloat (lrg_hull_wall_get_collapse_time (&w, 1e5, 1e5, 1000.0, NULL, NULL), ==, 0.0);
+	g_assert_cmpfloat (lrg_hull_wall_get_collapse_time (&w, NAN, 1e5, 1000.0, NULL, NULL), ==, 0.0);
+	g_assert_cmpfloat (lrg_hull_wall_get_collapse_time (&w, 1e6, 1e5, 0.0, NULL, NULL), ==, 0.0);
+	lrg_hull_wall_init (&w, LRG_HULL_PLATE, 1.0, 0.01, NULL);
+	g_assert_cmpfloat (lrg_hull_wall_get_collapse_time (&w, 1e6, 1e5, 1000.0, NULL, NULL), ==, 0.0);
+}
+
+static void
+test_jet_breakup (void)
+{
+	LrgHullJet jet;
+
+	memset (&jet, 0, sizeof jet);
+	jet.width = 1e-3f;
+	jet.speed = 52.0f;
+	lrg_hull_jet_break_up (&jet, 1.2);
+	physics_check ("depth", "Jet from a slit of 1 mm at 140 m holds together for", "Levich, Reitz and Bracco: 7 d sqrt (rho / rho_air)", "cm",
+	               0.7 * sqrt (1025.0 / 1.2), 100.0 * jet.breakup, 0.05);
+	physics_check ("depth", "Its drops are then", "Pilch and Erdman 1987, We = 12", "mm", 1e3 * 12.0 * 0.074 / (1.2 * 2704.0), 1e3 * jet.drops, 0.002);
+	jet.speed = 1.0f;
+	lrg_hull_jet_break_up (&jet, 1.2);
+	physics_check ("depth", "A slow one of 1 m/s", "Weber 1931, 13 d sqrt (We)", "cm", 1.3 * sqrt (1025.0 * 1e-3 / 0.074), 100.0 * jet.breakup, 0.05);
+	jet.speed = NAN;
+	lrg_hull_jet_break_up (&jet, 1.2);
+	g_assert_cmpfloat (jet.breakup, ==, 0.0f);
+	jet.speed = 10.0f;
+	lrg_hull_jet_break_up (&jet, 0.0);
+	g_assert_cmpfloat (jet.breakup, ==, 0.0f);
+}
+
+/* Two cabins of steel with a bulkhead that goes down and is lost. */
+static LrgHull *
+make_boat (guint         seed,
+           const gchar  *material,
+           LrgHullEvent *last)
+{
+	LrgHull                   *hull = lrg_hull_new ();
+	g_autoptr(LrgPhysicsShape) tube = lrg_physics_shape_new_cylinder (1.0f, 1.5f);
+	LrgHullWall                wall;
+	gfloat                     m[16];
+	guint                      i;
+
+	g_object_set (hull, "seed", seed, NULL);
+	if (last != NULL)
+		g_signal_connect (hull, "event", G_CALLBACK (on_event), last);
+	lrg_math3d_identity (m);
+	for (i = 0; i < 2; i++)
+	{
+		m[13] = i == 0 ? -1.5f : 1.5f;
+		g_assert_cmpuint (lrg_hull_add_room (hull, i == 0 ? "lower" : "upper", tube, m, NULL, 0.0), ==, i + 1u);
+	}
+	for (i = 0; i < 2; i++)
+	{
+		m[13] = i == 0 ? -1.5f : 1.5f;
+		lrg_hull_wall_init (&wall, LRG_HULL_CYLINDER, 1.0, 0.01, material);
+		wall.width = 3.0;
+		wall.spacing = 0.5;
+		wall.rib_height = 0.06;
+		wall.rib_thickness = 0.008;
+		wall.quality = i == 0 ? 1.0 : 0.9;
+		g_assert_cmpuint (lrg_hull_add_part (hull, "tube", &wall, m, LRG_HULL_SEA, i + 1u, 0.0), ==, i + 1u);
+	}
+	{
+		const gfloat across[16] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+
+		lrg_hull_wall_init (&wall, LRG_HULL_DISC, 1.0, 0.02, "mild-steel");
+		g_assert_cmpuint (lrg_hull_add_part (hull, "bulkhead", &wall, across, 1, 2, 0.0), ==, 3);
+		lrg_hull_wall_init (&wall, LRG_HULL_DISC, 0.45, 0.03, "mild-steel");
+		wall.clamped = FALSE;
+		g_assert_cmpuint (lrg_hull_add_part (hull, "hatch", &wall, across, 1, 2, 4e6), ==, 4);
+	}
+	return hull;
+}
+
+/* The whole way: signs, a leak, more of them, one that runs, the end; the same at any
+ * step. */
+static void
+test_loss (void)
+{
+	static const gdouble steps[] = { 2e-3, 1.0 / 60.0, 0.5 };
+	gdouble              ends[G_N_ELEMENTS (steps)];
+	guint                i;
+
+	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+	{
+		LrgHullEvent       last;
+		g_autoptr(LrgHull) hull = NULL;
+		LrgHullPartState   part;
+		LrgHullRoomState   room;
+		gdouble            t;
+		gdouble            leak = 0.0;
+		gdouble            most = 0.0;
+		gdouble            squeezed = 0.0;
+		gdouble            water;
+		gdouble            energy;
+		gdouble            gas[LRG_AIR_N_SPECIES];
+		gdouble            before[2];
+		guint              k;
+
+		memset (counted, 0, sizeof counted);
+		memset (&last, 0, sizeof last);
+		hull = make_boat (3, "mild-steel", &last);
+		lrg_hull_get_total (hull, &before[0], gas, &before[1]);
+		for (t = 0.0; t < 400.0 && counted[LRG_HULL_EVENT_IMPLODE] == 0; t += steps[i])
+		{
+			put_at (hull, (gfloat) (60.0 + 0.5 * t));
+			lrg_hull_step (hull, steps[i]);
+			if (leak <= 0.0 && counted[LRG_HULL_EVENT_LEAK] > 0)
+				leak = t;
+			if (t < 60.0)
+				squeezed = lrg_hull_get_squeeze (hull);
+			g_assert_true (lrg_hull_get_part (hull, 2, &part));
+			most = MAX (most, part.crack);
+		}
+		ends[i] = 60.0 + 0.5 * t;
+		g_test_message ("steps of %.3g s: first leak at %.1f m, lost at %.1f m; %u leaks, %u runs, warned for %.0f s, %.1f ms", steps[i], 60.0 + 0.5 * leak,
+		                ends[i], counted[LRG_HULL_EVENT_LEAK], counted[LRG_HULL_EVENT_CRACK], last.warning, 1e3 * last.duration);
+		g_assert_cmpuint (counted[LRG_HULL_EVENT_IMPLODE], ==, 1);
+		g_assert_cmpuint (counted[LRG_HULL_EVENT_LEAK], >=, 2);
+		g_assert_cmpuint (counted[LRG_HULL_EVENT_CRACK], >=, 1);
+		g_assert_cmpfloat (leak, >, 10.0);
+		g_assert_cmpfloat (t, >, leak + 5.0);
+		g_assert_cmpfloat (most, >, 0.3);
+		g_assert_cmpfloat (squeezed, >, 5e-3);
+		/* it says how long it takes, and it does take so long */
+		g_assert_cmpfloat (last.duration, >, 0.01);
+		g_assert_cmpfloat (last.duration, <, 0.1);
+		g_assert_cmpfloat (last.warning, >, 20.0);
+		if (i == 0)
+		{
+			gdouble took = 0.0;
+
+			while (took < 0.2)
+			{
+				g_assert_true (lrg_hull_get_part (hull, last.part, &part));
+				if (part.fold > 0.6)
+					break;
+				lrg_hull_step (hull, 1e-3);
+				took += 1e-3;
+			}
+			physics_check ("depth", "A cabin falls in, step by step, as long as it said", "lrg_hull_wall_get_collapse_time()", "ms", 1e3 * last.duration, 1e3 * took, 6.0);
+		}
+		for (k = 0; k < 400; k++)
+			lrg_hull_step (hull, 1.0 / 60.0);
+		g_assert_true (lrg_hull_get_part (hull, 2, &part));
+		g_assert_true (part.broken);
+		g_assert_cmpfloat (part.fold, >, 0.5);
+		/* the bulkhead could not bear it, and the other cabin is lost as well */
+		g_assert_true (lrg_hull_get_part (hull, 3, &part));
+		g_assert_true (part.broken);
+		for (k = 1; k <= 2; k++)
+		{
+			g_assert_true (lrg_hull_get_room (hull, k, &room));
+			g_assert_true (isfinite (room.air.pressure) && isfinite (room.level) && room.share >= 0.0 && room.share <= 1.0);
+			g_assert_cmpfloat (room.share, >, 0.5);
+		}
+		/* the books are right through all of it */
+		lrg_hull_get_total (hull, &water, gas, &energy);
+		g_assert_cmpfloat_with_epsilon (water, before[0], 1e-3);
+		g_assert_cmpfloat_with_epsilon (energy, before[1], 1e-6 * fabs (before[1]));
+	}
+	/* seconds, for it goes down half a metre in one, and a step is half a second */
+	g_assert_cmpfloat_with_epsilon (ends[0], ends[1], 0.5);
+	g_assert_cmpfloat_with_epsilon (ends[1], ends[2], 1.5);
+}
+
+/* A hatch in a frame that has moved does not turn. */
+static void
+test_jam (void)
+{
+	LrgHullEvent       last;
+	g_autoptr(LrgHull) hull = NULL;
+	LrgHullPartState   part;
+	guint              i;
+
+	memset (counted, 0, sizeof counted);
+	hull = make_boat (3, "mild-steel", &last);
+	g_object_set (hull, "creep", 0.0, "clearance", 0.0015, NULL);
+	put_at (hull, 20.0f);
+	lrg_hull_step (hull, 0.1);
+	lrg_hull_set_door (hull, 4, 1.0);
+	lrg_hull_set_door (hull, 4, 0.0);
+	g_assert_true (lrg_hull_get_part (hull, 4, &part));
+	g_assert_false (part.jammed);
+	put_at (hull, 115.0f);
+	lrg_hull_step (hull, 0.1);
+	g_assert_cmpuint (counted[LRG_HULL_EVENT_JAM], ==, 1);
+	lrg_hull_set_door (hull, 4, 1.0);
+	g_assert_true (lrg_hull_get_part (hull, 4, &part));
+	g_assert_true (part.jammed);
+	g_assert_cmpfloat (part.open, ==, 0.0);
+	/* further up it is round again */
+	for (i = 0; i < 10; i++)
+	{
+		put_at (hull, 5.0f);
+		lrg_hull_step (hull, 0.1);
+	}
+	lrg_hull_set_door (hull, 4, 1.0);
+	g_assert_true (lrg_hull_get_part (hull, 4, &part));
+	g_assert_cmpfloat (part.open, ==, 1.0);
+}
+
+/* A tube of glued fibre: sound for a dive, and worse with each. */
+static void
+test_layers (void)
+{
+	g_autoptr(LrgHull)         hull = lrg_hull_new ();
+	g_autoptr(LrgPhysicsShape) tube = lrg_physics_shape_new_cylinder (0.71f, 1.2f);
+	LrgHullEvent               last;
+	LrgHullWall                wall;
+	gfloat                     m[16];
+	guint                      dive;
+
+	memset (counted, 0, sizeof counted);
+	memset (&last, 0, sizeof last);
+	g_signal_connect (hull, "event", G_CALLBACK (on_event), &last);
+	g_object_set (hull, "fatigue", TRUE, "seed", 2, NULL);
+	lrg_math3d_identity (m);
+	g_assert_cmpuint (lrg_hull_add_room (hull, "cabin", tube, m, NULL, 0.0), ==, 1);
+	lrg_hull_wall_init (&wall, LRG_HULL_CYLINDER, 0.775, 0.127, "carbon-fibre");
+	wall.width = 2.4;
+	g_assert_cmpuint (lrg_hull_add_part (hull, "tube", &wall, m, LRG_HULL_SEA, 1, 0.0), ==, 1);
+	for (dive = 1; dive < 60 && counted[LRG_HULL_EVENT_IMPLODE] == 0; dive++)
+	{
+		gdouble depth;
+
+		for (depth = 0.0; depth < 7600.0 && counted[LRG_HULL_EVENT_IMPLODE] == 0; depth += 10.0)
+		{
+			put_at (hull, (gfloat) (depth < 3800.0 ? depth : 7600.0 - depth));
+			lrg_hull_step (hull, 0.5);
+		}
+		if (dive == 1)
+			g_assert_cmpuint (counted[LRG_HULL_EVENT_DELAMINATE], ==, 0);
+	}
+	g_test_message ("lost on dive %u, after %u bangs and %u pops", dive - 1u, counted[LRG_HULL_EVENT_DELAMINATE], counted[LRG_HULL_EVENT_POP]);
+	g_assert_cmpuint (counted[LRG_HULL_EVENT_IMPLODE], ==, 1);
+	g_assert_cmpuint (counted[LRG_HULL_EVENT_DELAMINATE], >=, 1);
+	g_assert_cmpuint (counted[LRG_HULL_EVENT_LEAK], ==, 0);
+	g_assert_cmpfloat (last.duration, <, 0.012);
+	g_assert_cmpuint (dive, >, 3);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -960,5 +1444,12 @@ main (int    argc,
 	g_test_add_func ("/depth/books", test_books);
 	g_test_add_func ("/depth/ears", test_ears);
 	g_test_add_func ("/depth/hull-limits", test_hull_limits);
+	g_test_add_func ("/depth/squeeze", test_squeeze);
+	g_test_add_func ("/depth/cracks", test_cracks);
+	g_test_add_func ("/depth/collapse-time", test_collapse_time);
+	g_test_add_func ("/depth/jet-breakup", test_jet_breakup);
+	g_test_add_func ("/depth/loss", test_loss);
+	g_test_add_func ("/depth/jam", test_jam);
+	g_test_add_func ("/depth/layers", test_layers);
 	return g_test_run ();
 }

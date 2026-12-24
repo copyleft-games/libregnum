@@ -20,6 +20,8 @@
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-air-synth-private.h"
 #include "../core/lrg-math3d.h"
+#include "../liquid/lrg-liquid-component.h"
+#include "../liquid/lrg-liquid-flow.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
@@ -75,6 +77,21 @@ typedef struct
 	guint   part;                      /* whose own wall has gone, in this hull */
 } Wave;
 
+typedef struct
+{
+	guint   part;
+	gdouble when;
+} Cloud;
+
+enum
+{
+	LOOK_WATER,
+	LOOK_RUNS,
+	LOOK_CRACKS,
+	LOOK_PIECES,
+	N_LOOKS
+};
+
 struct _LrgHullComponent
 {
 	LrgComponent       parent_instance;
@@ -87,6 +104,7 @@ struct _LrgHullComponent
 	gfloat             rib_thickness;
 	gfloat             creep;
 	gfloat             noise;
+	gfloat             clearance;
 	gboolean           fatigue;
 	gfloat             fatigue_rate;
 	guint              seed;
@@ -106,9 +124,14 @@ struct _LrgHullComponent
 	gboolean           warned;
 	GBytes            *saved;
 
-	LrgEntity3D       *look[2];        /* what draws water and jets, no references kept by the level */
+	LrgEntity3D       *look[N_LOOKS];  /* what draws water, cracks and pieces, no references kept by the level */
+	HullSpray         *spray;
 	gdouble            drawn;          /* the levels that are drawn, added up */
-	gboolean           had_jets;
+	gfloat             cracked;        /* the same of cracks */
+	gboolean           had_runs;
+	guint              turn;           /* the wall that may be drawn anew first */
+	gdouble            taken;          /* kg from the sea that is outside */
+	GArray            *clouds;         /* Cloud: hollows whose walls have not met yet */
 
 	Shelf             *shelf;
 	guint              waiting;
@@ -149,6 +172,7 @@ enum
 	PROP_DRAW,
 	PROP_BACKGROUND,
 	PROP_STRAIN_SCALE,
+	PROP_CLEARANCE,
 	PROP_DEPTH,
 	PROP_LOAD,
 	N_PROPS
@@ -483,8 +507,14 @@ inherit (LrgHull *from,
 		now->tired = old->tired;
 		now->n_holes = old->n_holes;
 		memcpy (now->holes, old->holes, sizeof now->holes);
-		for (k = 0; k < HULL_SEAMS; k++)
-			now->seams[k].gap = old->seams[k].gap;
+		memcpy (now->cracks, old->cracks, sizeof now->cracks);
+		now->splits = old->splits;
+		now->split_share = old->split_share;
+		now->split_from = old->split_from;
+		now->fold = old->fold;
+		now->folding = old->folding;
+		now->driven = old->driven;
+		memcpy (now->drive_way, old->drive_way, sizeof now->drive_way);
 	}
 }
 
@@ -524,7 +554,7 @@ build (LrgHullComponent *self)
 		g_clear_signal_handler (&self->told, old);
 	self->hull = lrg_hull_new ();
 	g_object_set (self->hull, "creep", (gdouble) self->creep, "noise", (gdouble) self->noise, "fatigue", self->fatigue,
-	              "fatigue-rate", (gdouble) self->fatigue_rate, "seed", self->seed, NULL);
+	              "fatigue-rate", (gdouble) self->fatigue_rate, "seed", self->seed, "clearance", (gdouble) self->clearance, NULL);
 	if (old != NULL)
 		lrg_hull_set_sea (self->hull, lrg_hull_get_sea (old));
 	lrg_math3d_identity (home);
@@ -638,6 +668,7 @@ build (LrgHullComponent *self)
 			g_warning ("hull3d: \"%s\" is no wall", name_of (part));
 			continue;
 		}
+		((HullPart *) g_ptr_array_index (self->hull->parts, number - 1u))->share = plan.half ? 0.5 : 1.0;
 		lrg_hull_set_door (self->hull, number, plan.open);
 		if (plan.broken)
 			lrg_hull_damage (self->hull, number, 1.0);
@@ -648,6 +679,7 @@ build (LrgHullComponent *self)
 	g_ptr_array_unref (found.walls);
 	if (old != NULL)
 		inherit (old, self->hull);
+	self->taken = self->hull->sea_water;
 	self->told = g_signal_connect (self->hull, "event", G_CALLBACK (on_event), self);
 	_lrg_hull_set_told (self->hull, _lrg_air_net_is_guest (world));
 	if (self->saved != NULL)
@@ -1048,7 +1080,7 @@ sound_of (LrgHullComponent   *self,
 	job->wall = part->wall;
 	job->event = *event;
 	/* a wall that tears rings with a little of what was in it */
-	if (event->kind >= LRG_HULL_EVENT_BURST)
+	if (event->kind == LRG_HULL_EVENT_BURST || event->kind == LRG_HULL_EVENT_IMPLODE)
 		job->event.energy = 0.01 * event->energy;
 	job->loud = 1.0;
 	job->time = lrg_world3d_get_fixed_time (world);
@@ -1152,13 +1184,15 @@ _lrg_hull_component_blow (LrgHullComponent   *self,
 	lrg_implosion_init (&hollow, event->volume, sea.pressure, event->gas);
 	hollow.density = sea.density;
 	hollow.sound_speed = sea.sound_speed;
+	hollow.distance = MAX (2.0 * hollow.radius, 1.0);
 	/* 4 kHz are enough for how hard it pushes */
 	samples = lrg_implosion_synthesize (&hollow, 4000, &n);
 	if (samples == NULL)
 		return;
 	memset (&wave, 0, sizeof wave);
 	memcpy (wave.at, at, sizeof at);
-	wave.time = self->time + hollow.collapse_time;
+	/* it begins when the walls meet */
+	wave.time = self->time + (event->duration > 0.0 ? event->duration : hollow.collapse_time);
 	wave.peak = hollow.peak;
 	for (i = 0; i < n; i++)
 		wave.impulse += MAX (samples[i], 0.0f) / 4000.0;
@@ -1174,7 +1208,10 @@ _lrg_hull_component_blow (LrgHullComponent   *self,
 	job->what = 1;
 	job->hollow = hollow;
 	job->loud = 1.0;
-	job->time = lrg_world3d_get_fixed_time (world);
+	job->time = lrg_world3d_get_fixed_time (world) + MAX (event->duration - hollow.collapse_time, 0.0);
+	/* what is left of the front where it is heard */
+	job->hollow.distance = MAX (sqrt ((ears[0] - at[0]) * (ears[0] - at[0]) + (ears[1] - at[1]) * (ears[1] - at[1]) + (ears[2] - at[2]) * (ears[2] - at[2])),
+	                            hollow.radius);
 	job->event = *event;
 	memcpy (job->at, at, sizeof at);
 	{
@@ -1315,7 +1352,12 @@ on_event (LrgHull          *hull,
 	if (world == NULL)
 		return;
 	if (event->kind == LRG_HULL_EVENT_IMPLODE)
+	{
+		const Cloud cloud = { event->part, self->time + event->duration };
+
+		g_array_append_val (self->clouds, cloud);
 		_lrg_hull_component_blow (self, event);
+	}
 	sound_of (self, world, event);
 	if (event->kind >= LRG_HULL_EVENT_LEAK)
 	{
@@ -1360,14 +1402,26 @@ push_with_jets (LrgHullComponent *self,
 
 static LrgEntity3D *
 make_look (LrgEntity3D *home,
-           const gchar *name,
-           gfloat       alpha)
+           guint        which)
 {
-	g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new_with_name (name);
+	static const struct
+	{
+		const gchar *name;
+		gfloat       color[4];
+		gfloat       roughness;
+		gfloat       metallic;
+	} looks[N_LOOKS] = {
+		{ "Water in the hull", { 0.05f, 0.13f, 0.14f, 0.78f }, 0.05f, 0.0f },
+		{ "Water that runs down", { 0.42f, 0.52f, 0.55f, 0.30f }, 0.04f, 0.0f },
+		{ "Cracks", { 1.0f, 1.0f, 1.0f, 1.0f }, 0.45f, 0.0f },
+		{ "Pieces", { 1.0f, 1.0f, 1.0f, 1.0f }, 0.55f, 0.0f }
+	};
+	g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new_with_name (looks[which].name);
 	g_autoptr(LrgMeshRendererComponent) mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	const gfloat                       *c = looks[which].color;
 
-	g_object_set (mesh, "roughness", 0.06f, "double-sided", TRUE, "cast-shadows", FALSE, NULL);
-	lrg_mesh_renderer_component_set_color (mesh, alpha < 0.6f ? 0.75f : 0.10f, alpha < 0.6f ? 0.87f : 0.25f, alpha < 0.6f ? 0.92f : 0.28f, alpha);
+	g_object_set (mesh, "roughness", looks[which].roughness, "metallic", looks[which].metallic, "double-sided", TRUE, "cast-shadows", which == LOOK_PIECES, NULL);
+	lrg_mesh_renderer_component_set_color (mesh, c[0], c[1], c[2], c[3]);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (mesh));
 	lrg_entity3d_set_visible (entity, FALSE);
 	lrg_entity3d_add_child (home, entity);
@@ -1375,31 +1429,65 @@ make_look (LrgEntity3D *home,
 }
 
 static void
-show_mesh (LrgEntity3D *look,
-           LrgMeshData *mesh)
+show_mesh (LrgHullComponent *self,
+           guint             which,
+           LrgMeshData      *mesh,
+           gfloat            smooth)
 {
 	const gboolean some = !lrg_mesh_data_is_empty (mesh);
 
+	if (some && self->look[which] == NULL)
+		self->look[which] = make_look (lrg_component_get_entity (LRG_COMPONENT (self)), which);
 	if (some)
 	{
-		lrg_mesh_data_compute_normals (mesh, 30.0f);
-		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (look, LRG_TYPE_MESH_RENDERER_COMPONENT)), mesh);
+		if (smooth > 0.0f)
+			lrg_mesh_data_compute_normals (mesh, smooth);
+		else
+			_lrg_hull_smooth (mesh);
+		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (self->look[which], LRG_TYPE_MESH_RENDERER_COMPONENT)), mesh);
 	}
-	lrg_entity3d_set_visible (look, some);
+	if (self->look[which] != NULL)
+		lrg_entity3d_set_visible (self->look[which], some);
+	lrg_mesh_data_free (mesh);
 }
 
 static void
 show (LrgHullComponent *self)
 {
-	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	gdouble      sum = 0.0;
-	gdouble      flow = 0.0;
-	guint        i;
+	gdouble  sum = 0.0;
+	gfloat   cracks = 0.0f;
+	gboolean runs = FALSE;
+	gboolean may = TRUE;
+	guint    i;
+	guint    k;
 
+	/* one wall a step gets a new mesh, each in its turn */
 	for (i = 0; i < self->walls->len; i++)
-		_lrg_hull_part_component_show (g_ptr_array_index (self->walls, i), self->hull, self->strain_scale);
+	{
+		const guint which = (self->turn + i) % self->walls->len;
+
+		if (_lrg_hull_part_component_show (g_ptr_array_index (self->walls, which), self->hull, self->strain_scale, may) && may)
+		{
+			may = FALSE;
+			self->turn = which + 1u;
+		}
+	}
+	for (i = 0; i < self->clouds->len;)
+	{
+		const Cloud *cloud = &g_array_index (self->clouds, Cloud, i);
+
+		if (self->time < cloud->when)
+		{
+			i++;
+			continue;
+		}
+		if (self->draw && cloud->part > 0 && cloud->part <= self->hull->parts->len)
+			_lrg_hull_spray_implode (self->spray, self->hull, g_ptr_array_index (self->hull->parts, cloud->part - 1u));
+		g_array_remove_index_fast (self->clouds, i);
+	}
 	if (!self->draw)
 		return;
+	_lrg_hull_spray_step (self->spray, self->hull, (gfloat) self->step, TRUE);
 	for (i = 0; i < self->hull->rooms->len; i++)
 	{
 		const HullRoom *room = g_ptr_array_index (self->hull->rooms, i);
@@ -1408,30 +1496,71 @@ show (LrgHullComponent *self)
 			sum += (i + 1.0) * (room->level - self->hull->pose[13]) + self->hull->pose[1] * 7.0 + self->hull->pose[9] * 13.0 + 1.0;
 	}
 	for (i = 0; i < self->hull->parts->len; i++)
-		flow += fabs (((HullPart *) g_ptr_array_index (self->hull->parts, i))->flow);
-	if (self->look[0] == NULL && (sum != 0.0 || flow > 0.0))
 	{
-		self->look[0] = make_look (entity, "Water in the hull", 0.82f);
-		self->look[1] = make_look (entity, "Water that comes in", 0.5f);
-	}
-	if (self->look[0] == NULL)
-		return;
-	if (fabs (sum - self->drawn) > 5e-4)
-	{
-		LrgMeshData *mesh = _lrg_hull_make_water (self->hull);
+		const HullPart *part = g_ptr_array_index (self->hull->parts, i);
 
-		show_mesh (self->look[0], mesh);
-		lrg_mesh_data_free (mesh);
+		for (k = 0; k < HULL_CRACKS && !part->broken; k++)
+			if (_lrg_hull_crack_length (&part->cracks[k]) > 0.0)
+			{
+				cracks += 1.0f + (gfloat) (_lrg_hull_crack_length (&part->cracks[k]) + 300.0 * _lrg_hull_crack_gap (part, &part->cracks[k]));
+				runs = runs || _lrg_hull_crack_leaks (part, &part->cracks[k]);
+			}
+	}
+	/* water that is beaten moves all the time */
+	if (fabs (sum - self->drawn) > 5e-4 || (sum != 0.0 && runs))
+	{
+		show_mesh (self, LOOK_WATER, _lrg_hull_make_water (self->hull, self->spray, self->time), 0.0f);
 		self->drawn = sum;
 	}
-	if (flow > 0.0 || self->had_jets)
+	if (runs || self->had_runs)
+		show_mesh (self, LOOK_RUNS, _lrg_hull_make_runs (self->hull, self->time), 0.0f);
+	self->had_runs = runs;
+	if (fabsf (cracks - self->cracked) > 0.01f)
 	{
-		LrgMeshData *mesh = _lrg_hull_make_jets (self->hull, self->time);
-
-		show_mesh (self->look[1], mesh);
-		lrg_mesh_data_free (mesh);
-		self->had_jets = flow > 0.0;
+		show_mesh (self, LOOK_CRACKS, _lrg_hull_make_cracks_mesh (self->hull, self->strain_scale), 0.0f);
+		self->cracked = cracks;
 	}
+	if (_lrg_hull_spray_get_n_pieces (self->spray) > 0 || self->look[LOOK_PIECES] != NULL)
+		show_mesh (self, LOOK_PIECES, _lrg_hull_spray_make_pieces (self->spray, self->hull), 0.0f);
+}
+
+/* What came in is missing outside, where the outside has an end: a liquid3d that
+ * is no larger than a harbour or a tank. */
+static void
+take_from_sea (LrgHullComponent *self,
+               LrgWorld3D       *world)
+{
+	const gdouble        owed = self->hull->sea_water - self->taken;
+	g_autoptr(GPtrArray) all = NULL;
+	guint                i;
+
+	/* a litre at a time */
+	if (fabs (owed) < 1.0)
+		return;
+	self->taken = self->hull->sea_water;
+	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_COMPONENT);
+	for (i = 0; i < all->len; i++)
+	{
+		LrgLiquidFlow  *flow = lrg_liquid_component_get_flow (g_ptr_array_index (all, i));
+		LrgLiquidSample s;
+		gfloat          at[3] = { self->hull->pose[12], self->hull->pose[13], self->hull->pose[14] };
+
+		if (flow == NULL || !lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), at, &s) || s.surface <= s.floor)
+			continue;
+		at[1] = s.surface;
+		(void) lrg_liquid_flow_add_volume (flow, at, 1.0f, (gfloat) (-owed / s.density), NULL);
+		return;
+	}
+}
+
+static void
+lrg_hull_component_collect_render (LrgComponent  *component,
+                                   LrgRenderList *list)
+{
+	LrgHullComponent *self = LRG_HULL_COMPONENT (component);
+
+	if (self->hull != NULL && self->draw)
+		_lrg_hull_spray_collect (self->spray, component, self->hull, list);
 }
 
 static void
@@ -1502,6 +1631,7 @@ lrg_hull_component_fixed_update (LrgComponent *component,
 		push_with_jets (self, world, step);
 		take_sounds (self);
 		hiss (self, world);
+		take_from_sea (self, world);
 		show (self);
 		if (self->decided && !guest)
 		{
@@ -1539,13 +1669,14 @@ drop_looks (LrgHullComponent *self)
 {
 	guint i;
 
-	for (i = 0; i < 2; i++)
+	for (i = 0; i < N_LOOKS; i++)
 	{
 		if (self->look[i] != NULL && lrg_entity3d_get_parent (self->look[i]) != NULL)
 			lrg_entity3d_remove_child (lrg_entity3d_get_parent (self->look[i]), self->look[i]);
 		g_clear_object (&self->look[i]);
 	}
 	self->drawn = 0.0;
+	self->cracked = 0.0f;
 }
 
 static void
@@ -1673,6 +1804,8 @@ lrg_hull_component_finalize (GObject *object)
 	g_array_unref (self->valves);
 	g_array_unref (self->waves);
 	g_array_unref (self->news);
+	g_array_unref (self->clouds);
+	_lrg_hull_spray_free (self->spray);
 	g_free (self->material);
 	G_OBJECT_CLASS (lrg_hull_component_parent_class)->finalize (object);
 }
@@ -1703,6 +1836,7 @@ lrg_hull_component_get_property (GObject    *object,
 	case PROP_DRAW:          g_value_set_boolean (value, self->draw); break;
 	case PROP_BACKGROUND:    g_value_set_boolean (value, self->background); break;
 	case PROP_STRAIN_SCALE:  g_value_set_float (value, self->strain_scale); break;
+	case PROP_CLEARANCE:     g_value_set_float (value, self->clearance); break;
 	case PROP_DEPTH:
 		g_value_set_float (value, self->hull != NULL ? (gfloat) (self->surface - self->hull->pose[13]) : 0.0f);
 		break;
@@ -1743,6 +1877,11 @@ lrg_hull_component_set_property (GObject      *object,
 	case PROP_SOUND:         self->sound = g_value_get_boolean (value); return;
 	case PROP_BACKGROUND:    self->background = g_value_get_boolean (value); return;
 	case PROP_STRAIN_SCALE:  self->strain_scale = g_value_get_float (value); return;
+	case PROP_CLEARANCE:
+		self->clearance = g_value_get_float (value);
+		if (self->hull != NULL)
+			g_object_set (self->hull, "clearance", (gdouble) self->clearance, NULL);
+		return;
 	case PROP_DRAW:
 		self->draw = g_value_get_boolean (value);
 		if (!self->draw)
@@ -1765,6 +1904,7 @@ lrg_hull_component_class_init (LrgHullComponentClass *klass)
 	object_class->get_property = lrg_hull_component_get_property;
 	object_class->set_property = lrg_hull_component_set_property;
 	component_class->fixed_update = lrg_hull_component_fixed_update;
+	component_class->collect_render = lrg_hull_component_collect_render;
 	component_class->world_entered = lrg_hull_component_world_entered;
 	component_class->world_exited = lrg_hull_component_world_exited;
 
@@ -1852,7 +1992,7 @@ lrg_hull_component_class_init (LrgHullComponentClass *klass)
 	/**
 	 * LrgHullComponent:seed:
 	 *
-	 * Which seams open first, and when it creaks.
+	 * Which welds crack first, and when it creaks.
 	 *
 	 * Since: 0.36
 	 */
@@ -1870,7 +2010,8 @@ lrg_hull_component_class_init (LrgHullComponentClass *klass)
 	/**
 	 * LrgHullComponent:draw:
 	 *
-	 * Whether water in its rooms, drops and jets are drawn.
+	 * Whether water in its rooms, jets, mist, cracks, bubbles and pieces are
+	 * drawn.
 	 *
 	 * Since: 0.36
 	 */
@@ -1895,6 +2036,15 @@ lrg_hull_component_class_init (LrgHullComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_STRAIN_SCALE] = g_param_spec_float ("strain-scale", NULL, "Drawn strain over real strain", 0.0f, 1000.0f, 1.0f, flags);
+
+	/**
+	 * LrgHullComponent:clearance:
+	 *
+	 * Metres round doors and hatches before they jam, see #LrgHull:clearance.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_CLEARANCE] = g_param_spec_float ("clearance", NULL, "Metres round doors before they jam", 0.0f, 1e6f, 0.006f, flags);
 
 	/**
 	 * LrgHullComponent:depth:
@@ -1939,6 +2089,7 @@ lrg_hull_component_init (LrgHullComponent *self)
 	self->rib_height = 0.08f;
 	self->rib_thickness = 0.01f;
 	self->creep = self->noise = self->fatigue_rate = self->strain_scale = 1.0f;
+	self->clearance = 0.006f;
 	self->seed = 1;
 	self->sound = self->draw = self->background = self->stale = TRUE;
 	self->room_parts = g_ptr_array_new_with_free_func (g_object_unref);
@@ -1946,6 +2097,8 @@ lrg_hull_component_init (LrgHullComponent *self)
 	self->valves = g_array_new (FALSE, TRUE, sizeof (Valves));
 	self->waves = g_array_new (FALSE, TRUE, sizeof (Wave));
 	self->news = g_array_new (FALSE, TRUE, sizeof (LrgHullEvent));
+	self->clouds = g_array_new (FALSE, TRUE, sizeof (Cloud));
+	self->spray = _lrg_hull_spray_new ();
 	self->shelf = g_new0 (Shelf, 1);
 	self->shelf->refs = 1;
 	self->shelf->queue = g_async_queue_new ();

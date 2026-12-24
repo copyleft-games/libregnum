@@ -41,10 +41,14 @@ G_BEGIN_DECLS
  * @LRG_HULL_EVENT_CREAK: a wall gives a little and is heard
  * @LRG_HULL_EVENT_POP: a wall gives a little at once
  * @LRG_HULL_EVENT_GROAN: a wall that is near its end moves for seconds
- * @LRG_HULL_EVENT_LEAK: a seam has opened
+ * @LRG_HULL_EVENT_LEAK: a crack goes through and water comes in
  * @LRG_HULL_EVENT_BURST: a wall is torn open
- * @LRG_HULL_EVENT_IMPLODE: a shell has folded up and the water falls in
+ * @LRG_HULL_EVENT_IMPLODE: a shell gives way and falls in, which takes as long as
+ *   the event says
  * @LRG_HULL_EVENT_FLOODED: a room has no air left to speak of
+ * @LRG_HULL_EVENT_CRACK: a crack begins, runs by itself or meets another
+ * @LRG_HULL_EVENT_DELAMINATE: glued layers of a wall come apart with a bang
+ * @LRG_HULL_EVENT_JAM: a door or hatch cannot be turned any more
  *
  * What happens to an #LrgHull.
  *
@@ -58,7 +62,10 @@ typedef enum
 	LRG_HULL_EVENT_LEAK,
 	LRG_HULL_EVENT_BURST,
 	LRG_HULL_EVENT_IMPLODE,
-	LRG_HULL_EVENT_FLOODED
+	LRG_HULL_EVENT_FLOODED,
+	LRG_HULL_EVENT_CRACK,
+	LRG_HULL_EVENT_DELAMINATE,
+	LRG_HULL_EVENT_JAM
 } LrgHullEventKind;
 
 LRG_AVAILABLE_IN_ALL
@@ -78,6 +85,10 @@ typedef struct _LrgHullEvent LrgHullEvent;
  * @energy: joules that were let go
  * @volume: m3 of the hollow that collapsed
  * @gas: pascal in that hollow
+ * @duration: s from now until the walls of a shell that falls in meet: that is
+ *   when the wave begins
+ * @warning: s since the hull gave its first sign, a creak or a pop, for somebody
+ *   to hear
  * @seed: for what is random about its sound
  *
  * Something that happened.
@@ -95,6 +106,8 @@ struct _LrgHullEvent
 	gdouble          energy;
 	gdouble          volume;
 	gdouble          gas;
+	gdouble          duration;
+	gdouble          warning;
 	guint64          seed;
 };
 
@@ -158,9 +171,16 @@ typedef struct _LrgHullPartState LrgHullPartState;
  * @dent: m that stay when the load is gone
  * @hole: m2 of all holes in it, without what is patched
  * @flow: kg of water a second through them
- * @leaks: how many seams are open
+ * @leaks: how many cracks let water through
  * @broken: whether it is torn open
  * @open: how far a hatch is open, 0 to 1
+ * @squeeze: m the radius of a shell is smaller by, elastic
+ * @oval: m a shell is out of round
+ * @crack: m of all its cracks
+ * @tension: pascal that pull on its welds
+ * @split: how much of its glued layers has come apart, 0 to 1
+ * @fold: how far a shell has fallen in, 0 to 1
+ * @jammed: whether a door cannot be turned
  *
  * A wall of an #LrgHull.
  *
@@ -179,6 +199,13 @@ struct _LrgHullPartState
 	guint    leaks;
 	gboolean broken;
 	gdouble  open;
+	gdouble  squeeze;
+	gdouble  oval;
+	gdouble  crack;
+	gdouble  tension;
+	gdouble  split;
+	gdouble  fold;
+	gboolean jammed;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -204,6 +231,12 @@ typedef struct _LrgHullJet LrgHullJet;
  * @rate: kg of water a second
  * @force: N on what stands in it: rate times speed
  * @under: whether it comes out under the water of that room
+ * @crack: the number of the crack in that wall, 0 for another hole
+ * @length: m of the slit it comes out of
+ * @width: m the slit is wide on average
+ * @along: (array fixed-size=3): which way the slit runs, in the world
+ * @breakup: m on which it holds together in air
+ * @drops: m, how large the drops are then
  *
  * Water that shoots through a hole.
  *
@@ -220,6 +253,12 @@ struct _LrgHullJet
 	gfloat   rate;
 	gfloat   force;
 	gboolean under;
+	guint    crack;
+	gfloat   length;
+	gfloat   width;
+	gfloat   along[3];
+	gfloat   breakup;
+	gfloat   drops;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -231,6 +270,22 @@ LrgHullJet * lrg_hull_jet_copy (const LrgHullJet *self);
 
 LRG_AVAILABLE_IN_ALL
 void lrg_hull_jet_free (LrgHullJet *self);
+
+/**
+ * lrg_hull_jet_break_up:
+ * @self: an #LrgHullJet with its speed and width
+ * @air: kg/m3 of the air it flies through
+ *
+ * Fills in @breakup and @drops.  A slow jet falls into drops after 13 widths times
+ * the root of its Weber number (Rayleigh, Weber 1931), a fast one is torn up by
+ * the air after 7 widths times the root of the densities (Levich 1962, as Reitz
+ * and Bracco measured it).  Air leaves drops up to a Weber number of 12.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_hull_jet_break_up (LrgHullJet *self,
+                            gdouble     air);
 
 #define LRG_TYPE_HULL (lrg_hull_get_type ())
 
@@ -486,7 +541,8 @@ gdouble lrg_hull_get_pump (LrgHull *self,
  * @part: the number of a wall that is a hatch or a door
  * @open: 0 to 1
  *
- * Opens and shuts it.  What it weighs to push it open against a pressure is up
+ * Opens and shuts it, unless it is jammed.  What it weighs to push it open against
+ * a pressure is up
  * to a game (@pressure of #LrgHullPartState).
  *
  * Since: 0.36
@@ -794,6 +850,38 @@ void lrg_hull_get_total (LrgHull *self,
                          gdouble *out_water,
                          gdouble *out_gas,
                          gdouble *out_energy);
+
+/**
+ * lrg_hull_get_squeeze:
+ * @self: an #LrgHull
+ *
+ * What pressure takes from its volume while it is elastic: so much lift is gone.
+ * Water that is in it counts in lrg_hull_get_cargo().
+ *
+ * Returns: m3
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_hull_get_squeeze (LrgHull *self);
+
+/**
+ * lrg_hull_get_crack:
+ * @self: an #LrgHull
+ * @part: the number of a wall
+ * @crack: which of its cracks, 1 to 5
+ *
+ * The way of a crack, a point each centimetre or so, in the space of the hull.
+ *
+ * Returns: (transfer full) (element-type gfloat): x, y, z of its points, from end
+ *   to end; empty when there is none
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+GArray * lrg_hull_get_crack (LrgHull *self,
+                             guint    part,
+                             guint    crack);
 
 /**
  * lrg_hull_get_crush_depth:
