@@ -141,7 +141,7 @@ Undo keeps only what a stroke changed.
 :PROPERTIES:
 :CUSTOM_ID: sculpt-replay
 :END:
-=lrg_mesh_sculpt_get_last_stroke()= gives the stroke as an object, and =lrg_mesh_sculpt_apply_stroke()= does it to another sculpt. On the same mesh in the same state the result is the same to the last bit, with any number of threads. So a game with several players sends strokes, not meshes: =lrg_sculpt_stroke_to_bytes()= is about 40 bytes a dab, and =lrg_sculpt_stroke_new_from_bytes()= checks everything it reads. 
+=lrg_mesh_sculpt_get_last_stroke()= gives the stroke as an object, and =lrg_mesh_sculpt_apply_stroke()= does it to another sculpt. On the same mesh in the same state the result is the same to the last bit, with any number of threads. So a game with several players sends strokes, not meshes: =lrg_sculpt_stroke_to_bytes()= is about 40 bytes a dab, and =lrg_sculpt_stroke_new_from_bytes()= checks everything it reads. A stroke may change its brush any number of times.
 Reading a stroke does not make it cheap: one with a large radius, many mirrored sides and fine detail keeps a processor busy and fills memory. A game that takes strokes from strangers looks at =lrg_sculpt_stroke_get_bounds()=, =lrg_sculpt_stroke_get_n_dabs()= and the brushes (=lrg_sculpt_stroke_get_n_brushes()=, =lrg_sculpt_stroke_get_brush()=) before it does one, and sets =lrg_mesh_sculpt_set_max_vertices()=, which no brush gets past.
 
 An undo is not a stroke: tell the others to undo too, at the same place in the order.

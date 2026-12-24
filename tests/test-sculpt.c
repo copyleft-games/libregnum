@@ -1619,6 +1619,42 @@ test_strangers_stroke (void)
 	g_assert_cmpuint (lrg_mesh_data_get_n_vertices (lrg_mesh_sculpt_get_mesh (ours)), <=, 1001);
 }
 
+/* What is written can be read, however often the brush changed on the way. */
+static void
+test_long_stroke (void)
+{
+	enum { CHANGES = 5000 };
+	g_autoptr(LrgMeshData)     ball = new_ball (12, FALSE);
+	g_autoptr(LrgMeshSculpt)   theirs = lrg_mesh_sculpt_new (ball, NULL);
+	g_autoptr(LrgMeshSculpt)   ours = lrg_mesh_sculpt_new (ball, NULL);
+	g_autoptr(LrgSculptStroke) stroke = NULL;
+	g_autoptr(GBytes)          bytes = NULL;
+	g_autoptr(GError)          error = NULL;
+	LrgSculptSettings         *settings = lrg_mesh_sculpt_get_settings (theirs);
+	guint                      i;
+
+	lrg_mesh_sculpt_begin_stroke (theirs);
+	for (i = 0; i < CHANGES; i++)
+	{
+		const gfloat a = (gfloat) i * 0.01f;
+		const gfloat at[3] = { sinf (a), cosf (a), 0.0f };
+
+		g_object_set (settings, "radius", 0.1f + (gfloat) (i % 7) * 0.01f, "strength", 0.1f, NULL);
+		lrg_mesh_sculpt_apply (theirs, at, NULL);
+	}
+	lrg_mesh_sculpt_end_stroke (theirs);
+	g_assert_cmpuint (lrg_sculpt_stroke_get_n_brushes (lrg_mesh_sculpt_get_last_stroke (theirs)), ==, CHANGES);
+	bytes = lrg_sculpt_stroke_to_bytes (lrg_mesh_sculpt_get_last_stroke (theirs));
+	stroke = lrg_sculpt_stroke_new_from_bytes (bytes, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_sculpt_stroke_get_n_brushes (stroke), ==, CHANGES);
+	lrg_mesh_sculpt_apply_stroke (ours, stroke);
+	g_assert_cmpmem (lrg_mesh_data_get_positions (lrg_mesh_sculpt_get_mesh (theirs), NULL),
+	                 (gsize) lrg_mesh_data_get_n_vertices (ball) * 12,
+	                 lrg_mesh_data_get_positions (lrg_mesh_sculpt_get_mesh (ours), NULL),
+	                 (gsize) lrg_mesh_data_get_n_vertices (ball) * 12);
+}
+
 /* A difference is only read with the mesh it was taken from, uvs and all. */
 static void
 test_other_base (void)
@@ -1696,6 +1732,7 @@ main (int   argc,
 	g_test_add_func ("/sculpt/change-brush", test_change_brush);
 	g_test_add_func ("/sculpt/paint-after-detail", test_paint_after_detail);
 	g_test_add_func ("/sculpt/strangers-stroke", test_strangers_stroke);
+	g_test_add_func ("/sculpt/long-stroke", test_long_stroke);
 	g_test_add_func ("/sculpt/other-base", test_other_base);
 	g_test_add_func ("/sculpt/leaves-in-stroke", test_leaves_in_stroke);
 	g_test_add_func ("/sculpt/speed", test_speed);
