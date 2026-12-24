@@ -121,13 +121,13 @@ Parameter node parameters: =name= (uniform name, required), =type= (required), =
 | =dot= | =a: D [0]=, =b: D [0]= | =out: F= | =float sg = dot(a, b);= |
 | =cross= | =a: V3 [0]=, =b: V3 [0]= | =out: V3= | =cross(a, b)= |
 | =normalize= | =in: D [0]= | =out: D= | =normalize(in)= |
-| =pow= | =a: D [0]=, =b: D [1]= | =out: D= | =pow(a, b)= |
+| =pow= | =a: D [0]=, =b: D [1]= | =out: D= | =pow(max(a, 1e-10), b)= (GLSL leaves a base of zero or below undefined) |
 | =clamp= | =in: D [0]=, =min: D [0]=, =max: D [1]= | =out: D= | =clamp(in, min, max)= |
 | =saturate= | =in: D [0]= | =out: D= | =clamp(in, 0.0, 1.0)= |
 | =one_minus= | =in: D [0]= | =out: D= | =(1.0 - in)= |
-| =fresnel= | =normal: V3 [@normal]=, =view_dir: V3 [@view]=, =power: F [5]= | =out: F= | =pow(1.0 - clamp(dot(normalize(normal), normalize(view_dir)), 0.0, 1.0), power)= |
+| =fresnel= | =normal: V3 [@normal]=, =view_dir: V3 [@view]=, =power: F [5]= | =out: F= | =pow(max(1.0 - clamp(dot(normalize(normal), normalize(view_dir)), 0.0, 1.0), 1e-10), power)= |
 | =step= | =a: D [0.5]= (edge), =b: D [0]= (x) | =out: D= | =step(a, b)= |
-| =smoothstep= | =edge0: D [0]=, =edge1: D [1]=, =x: D [0]= | =out: D= | =smoothstep(edge0, edge1, x)= |
+| =smoothstep= | =edge0: D [0]=, =edge1: D [1]=, =x: D [0]= | =out: D= | =smoothstep(edge0, edge1, x)=, also with =edge0= above =edge1= (it falls) or equal to it (a step), which GLSL leaves undefined |
 | =sin= / =cos= | =in: D [0]= | =out: D= | =sin(in)= / =cos(in)= |
 | =abs= / =fract= / =floor= | =in: D [0]= | =out: D= | =abs(in)= / =fract(in)= / =floor(in)= |
 | =min= / =max= | =a: D [0]=, =b: D [0]= | =out: D= | =min(a, b)= / =max(a, b)= |

@@ -308,7 +308,7 @@ G_BEGIN_DECLS
 	"    float under = 1.0;\n" \
 	"    vec3 res = vec3(0.0);\n" \
 	"    if (s.coat > 0.0) {\n" \
-	"        float f = s.coat * (0.04 + 0.96 * pow(1.0 - max(dot(s.n, v), 0.0), 5.0));\n" \
+	"        float f = s.coat * (0.04 + 0.96 * pow(1.0 - clamp(dot(s.n, v), 0.0, 1.0), 5.0));\n" \
 	"        under = 1.0 - f;\n" \
 	"        if (shine) res += f * lrg_ray_sky(reflect(-v, s.n), s.coatRough);\n" \
 	"    }\n" \

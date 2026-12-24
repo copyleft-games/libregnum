@@ -177,6 +177,7 @@ typedef enum
 #define MAX_IN (9)
 #define MAX_OUT (7)
 #define FLAG_NOISE (1u << 0)
+#define FLAG_SMOOTHSTEP (1u << 1)
 
 typedef struct
 {
@@ -248,17 +249,18 @@ static const NodeDef node_defs[] = {
 	{ "cross", "Cross product", "math", K_GENERIC, TRUE, T_V3, "cross({0}, {1})", 0,
 	  { { "a", T_V3, "0" }, { "b", T_V3, "0" } }, { { "out", T_V3, "" } } },
 	UNARY ("normalize", "Normalize", "normalize({0})"),
-	BINARY ("pow", "Power", "pow({0}, {1})", "0", "1"),
+	BINARY ("pow", "Power", "pow(max({0}, 1e-10), {1})", "0", "1"),
 	{ "clamp", "Clamp", "math", K_GENERIC, TRUE, T_D, "clamp({0}, {1}, {2})", 0,
 	  { { "in", T_D, "0" }, { "min", T_D, "0" }, { "max", T_D, "1" } }, { { "out", T_D, "" } } },
 	UNARY ("saturate", "Saturate", "clamp({0}, 0.0, 1.0)"),
 	UNARY ("one_minus", "One minus", "(1.0 - {0})"),
 	{ "fresnel", "Fresnel", "math", K_GENERIC, TRUE, T_F,
-	  "pow(1.0 - clamp(dot(normalize({0}), normalize({1})), 0.0, 1.0), {2})", 0,
+	  "pow(max(1.0 - clamp(dot(normalize({0}), normalize({1})), 0.0, 1.0), 1e-10), {2})", 0,
 	  { { "normal", T_V3, "@normal" }, { "view_dir", T_V3, "@view" }, { "power", T_F, "5" } },
 	  { { "out", T_F, "" } } },
 	BINARY ("step", "Step", "step({0}, {1})", "0.5", "0"),
-	{ "smoothstep", "Smoothstep", "math", K_GENERIC, TRUE, T_D, "smoothstep({0}, {1}, {2})", 0,
+	{ "smoothstep", "Smoothstep", "math", K_GENERIC, TRUE, T_D, "lrg_sg_smoothstep({0}, {1}, {2})",
+	  FLAG_SMOOTHSTEP,
 	  { { "edge0", T_D, "0" }, { "edge1", T_D, "1" }, { "x", T_D, "0" } }, { { "out", T_D, "" } } },
 	UNARY ("sin", "Sine", "sin({0})"),
 	UNARY ("cos", "Cosine", "cos({0})"),
@@ -2012,6 +2014,29 @@ static const gchar noise_functions[] =
 	"}\n"
 	"\n";
 
+/* smoothstep() with edges in any order: GLSL leaves the built-in undefined
+ * unless edge0 < edge1, and a graph may link anything to them.  Turned
+ * around it falls, with equal edges it is a step. */
+static const gchar smoothstep_functions[] =
+	"float lrg_sg_smoothstep(float a, float b, float x)\n"
+	"{\n"
+	"    float t = a == b ? step(a, x) : clamp((x - a) / (b - a), 0.0, 1.0);\n"
+	"    return t * t * (3.0 - 2.0 * t);\n"
+	"}\n"
+	"vec2 lrg_sg_smoothstep(vec2 a, vec2 b, vec2 x)\n"
+	"{\n"
+	"    return vec2(lrg_sg_smoothstep(a.x, b.x, x.x), lrg_sg_smoothstep(a.y, b.y, x.y));\n"
+	"}\n"
+	"vec3 lrg_sg_smoothstep(vec3 a, vec3 b, vec3 x)\n"
+	"{\n"
+	"    return vec3(lrg_sg_smoothstep(a.xy, b.xy, x.xy), lrg_sg_smoothstep(a.z, b.z, x.z));\n"
+	"}\n"
+	"vec4 lrg_sg_smoothstep(vec4 a, vec4 b, vec4 x)\n"
+	"{\n"
+	"    return vec4(lrg_sg_smoothstep(a.xy, b.xy, x.xy), lrg_sg_smoothstep(a.zw, b.zw, x.zw));\n"
+	"}\n"
+	"\n";
+
 /* the output node of a validated graph */
 static Node *
 output_node (LrgShaderGraph *self)
@@ -2058,6 +2083,8 @@ generate (LrgShaderGraph  *self,
 	                        name);
 	if (state.flags & FLAG_NOISE)
 		g_string_append (text, noise_functions);
+	if (state.flags & FLAG_SMOOTHSTEP)
+		g_string_append (text, smoothstep_functions);
 	g_string_append (text, "void main()\n{\n");
 	g_string_append (text, state.body->str);
 	g_string_append (text, "}\n");

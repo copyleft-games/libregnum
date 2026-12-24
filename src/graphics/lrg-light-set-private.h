@@ -163,7 +163,7 @@ lrg_light_set_upload_fog (LrgLightSet                   *self,
     "    float f = 0.55 * wide * deep + 0.45 * hot;\n" \
     "    if (kind < 1.5) {\n" \
     "        float edge = clamp(h * 0.27, 0.0, 0.05);\n" \
-    "        f *= mix(0.12, 1.0, smoothstep(edge + 0.012, edge - 0.012, v));\n" \
+    "        f *= mix(0.12, 1.0, 1.0 - smoothstep(edge - 0.012, edge + 0.012, v));\n" \
     "    }\n" \
     "    return f * smoothstep(spot.w, spot.w + 0.15, ahead);\n" \
     "}\n" \

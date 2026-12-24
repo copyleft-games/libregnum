@@ -1180,6 +1180,20 @@ test_color_grade_lut_shader (void)
     g_assert_cmpuint (px.r, <=, 3);
 }
 
+/* The base of pow() may not be below 0, nor may smoothstep() run from a
+ * higher edge to a lower one: both are undefined in GLSL, and n . v is a
+ * little above 1 where a rounded normal looks straight at the camera. */
+static void
+test_library_defined (void)
+{
+    const gchar *library = lrg_light_set_get_glsl_library ();
+
+    g_assert_nonnull (strstr (library, "pow(max(1.0 - nv, 0.0), 5.0)"));
+    g_assert_null (strstr (library, "pow(1.0 - nv"));
+    g_assert_nonnull (strstr (library, "1.0 - smoothstep(edge - 0.012, edge + 0.012, v)"));
+    g_assert_null (strstr (library, "smoothstep(edge + "));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1206,6 +1220,7 @@ main (int   argc,
     g_test_add_func ("/light-set/shadow-priority", test_light_set_shadow_priority);
     g_test_add_func ("/light-set/air", test_light_set_air);
     g_test_add_func ("/light-set/shader-shadows", test_light_set_shader_shadows);
+    g_test_add_func ("/light-set/library-defined", test_library_defined);
     g_test_add_func ("/light-set/color-grade-lut-shader", test_color_grade_lut_shader);
 
     result = g_test_run ();

@@ -462,7 +462,7 @@ static const gchar light_vs[] =
     "    vec3 mn = layers != 0 ? lrg_layers_bent(n, v, rough) : n;\n" \
     "    if (lrg_env_active()) {\n" \
     "        lrg_env_set_point(p);\n" \
-    "        vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - nv, 5.0);\n" \
+    "        vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(max(1.0 - nv, 0.0), 5.0);\n" \
     "        irr = lrg_baked_active() ? lrg_baked_diffuse(p, n) : lrg_env_diffuse(n);\n" \
     "        matt = (1.0 - Fr) * (1.0 - metal) * alb;\n" \
     "        spec = lrg_env_specular(mn, v, rough) * svis;\n" \
@@ -559,7 +559,7 @@ static const gchar light_vs[] =
     "        float nv = max(dot(n, v), 1e-4);\n" \
     "        vec2 brdf = lrg_env_brdf(nv, rough);\n" \
     "        vec3 F0 = mix(vec3(0.04), alb, metal);\n" \
-    "        vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - nv, 5.0);\n" \
+    "        vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(max(1.0 - nv, 0.0), 5.0);\n" \
     "        vec3 kd = (1.0 - Fr) * (1.0 - metal);\n" \
     "        vec3 irr = lrg_baked_active() ? lrg_baked_diffuse(p, n) : lrg_env_diffuse(n);\n" \
     "        gLrgIrradiance += irr * occ;\n" \
