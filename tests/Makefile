@@ -168,6 +168,9 @@ TEST_SOURCES := \
 	test-groom.c \
 	test-asset-generation.c \
 	test-studio.c \
+	test-studio-api.c \
+	test-studio-api-cinematic.c \
+	test-studio-api-editor.c \
 	test-probe-grid.c \
 	test-gltf-animation.c \
 	test-anim-graph.c \
