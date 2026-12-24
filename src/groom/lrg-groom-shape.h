@@ -26,7 +26,8 @@ G_BEGIN_DECLS
  * @LRG_GROOM_SHAPE_SPHERE: a ball of the radius around `start`
  * @LRG_GROOM_SHAPE_CAPSULE: a rod of the radius from `start` to `end`
  * @LRG_GROOM_SHAPE_BOX: a box of `size` (full extents) centred on `start`,
- *   its edges rounded by the radius
+ *   its edges rounded by the radius, or by half its thinnest side when that
+ *   is less
  * @LRG_GROOM_SHAPE_PLANE: everything on the side of the plane through
  *   `start` that `end` (a direction, the plane's normal) points to
  *

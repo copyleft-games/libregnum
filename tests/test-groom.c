@@ -456,6 +456,18 @@ test_shapes (void)
 	g_assert_true (lrg_groom_shape_get_vector (rod, "end", v));
 	g_assert_cmpfloat (v[1], ==, 2.0f);
 	g_assert_false (lrg_groom_shape_set_vector (rod, "radius", 1.0f, 1.0f, 1.0f));
+
+	/* no rounding makes a box vanish: a thin one becomes a thin rod */
+	{
+		g_autoptr(LrgGroomShape) thin = (LrgGroomShape *) g_object_new (LRG_TYPE_GROOM_SHAPE, "kind", LRG_GROOM_SHAPE_BOX, NULL);
+		const gfloat             end[3] = { 0.49f, 0.0f, 0.0f };
+		const gfloat             above[3] = { 0.0f, 0.5f, 0.0f };
+
+		lrg_groom_shape_set_vector (thin, "size", 1.0f, 0.05f, 0.05f);
+		g_assert_cmpfloat_with_epsilon (lrg_groom_shape_get_distance (thin, a), -0.025f, 1e-5f);
+		g_assert_cmpfloat (lrg_groom_shape_get_distance (thin, end), <, 0.0f);
+		g_assert_cmpfloat_with_epsilon (lrg_groom_shape_get_distance (thin, above), 0.475f, 1e-5f);
+	}
 }
 
 /* ==========================================================================

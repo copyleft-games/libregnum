@@ -1207,7 +1207,7 @@ lrg_groom_sway_mesh (LrgMeshData       *mesh,
  * ========================================================================== */
 
 /* go up when the same groom grows, or is drawn, differently than before */
-#define COAT_VERSION (1)
+#define COAT_VERSION (2)
 #define CARDS_VERSION (2)
 
 /* the numbers of a layer that are no arrays, in this order */

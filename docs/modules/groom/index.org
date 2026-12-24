@@ -377,7 +377,7 @@ A solid that keeps an area free, cuts strands or attracts them: =lrg_groom_shape
 | =start=    | x y z                       | 0 0 0   | Centre (sphere, box), first end (capsule) or a point of the plane |
 | =end=      | x y z                       | 0 1 0   | Second end (capsule) or normal (plane)                            |
 | =size=     | x y z                       | 1 1 1   | Full extents of a box                                             |
-| =radius=   | 0 ..                        | 0.1     | Radius (sphere, capsule) or edge rounding (box)                   |
+| =radius=   | 0 ..                        | 0.1     | Radius (sphere, capsule) or edge rounding (box, at most half its thinnest side) |
 | =falloff=  | 0 ..                        | 0       | Width of the soft border outside the solid                        |
 | =strength= | -10 .. 10                   | 1       | How strongly it works; a negative attractor pushes away           |
 
