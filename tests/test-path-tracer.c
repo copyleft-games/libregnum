@@ -423,6 +423,64 @@ test_furnace (gconstpointer data)
 	assert_near (m[0], m[1], 1e-3);
 }
 
+/* One reflection from a sheet that absorbs nothing gives back exactly what
+ * comes in, from every side; the closed balls above would hide or multiply
+ * what is wrong. */
+static void
+test_furnace_sheet (void)
+{
+	static const struct { gfloat metallic, roughness, translucency, coat, sheen, anisotropy; } mats[] = {
+		{ 1.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f },  { 0.5f, 1.0f, 0.5f, 0.0f, 0.0f, 0.0f },
+		{ 0.5f, 0.5f, 0.5f, 1.0f, 1.0f, 0.0f },  { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f },
+		{ 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, -0.5f }, { 1.0f, 0.5f, 0.0f, 0.0f, 0.0f, 1.0f },
+		{ 1.0f, 0.3f, 0.0f, 0.0f, 0.0f, 0.95f }
+	};
+	static const gfloat cosines[3] = { 0.95f, 0.5f, 0.15f };
+	guint               i;
+	guint               a;
+	guint               c;
+
+	for (i = 0; i < G_N_ELEMENTS (mats); i++)
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (16, 256);
+		g_autoptr(LrgMeshData)   sheet = new_plane (100.0f, 100.0f);
+		g_autoptr(LrgMaterial)   mat = lrg_material_new ();
+		gdouble                  low = 2.0;
+		gdouble                  high = 0.0;
+
+		lrg_material_set_metallic (mat, mats[i].metallic);
+		lrg_material_set_roughness (mat, mats[i].roughness);
+		lrg_material_set_translucency (mat, mats[i].translucency);
+		lrg_material_set_clearcoat (mat, mats[i].coat);
+		lrg_material_set_clearcoat_roughness (mat, 0.5f);
+		lrg_material_set_sheen (mat, mats[i].sheen);
+		lrg_material_set_anisotropy (mat, mats[i].anisotropy);
+		lrg_material_set_double_sided (mat, TRUE);
+		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, sheet), G_OBJECT (mat), NULL, NULL);
+		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
+		if (memory_only (pt))
+			return;
+		for (c = 0; c < G_N_ELEMENTS (cosines); c++)
+		{
+			for (a = 0; a < 3; a++)
+			{
+				gfloat  s = 5.0f * sqrtf (1.0f - cosines[c] * cosines[c]);
+				gfloat  turn = (gfloat)a * PI_F / 4.0f;
+				gdouble m[4];
+
+				set_ortho (pt, s * cosf (turn), 5.0f * cosines[c], s * sinf (turn), 0.1f);
+				render (pt);
+				mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+				low = MIN (low, m[0]);
+				high = MAX (high, m[0]);
+			}
+		}
+		g_test_message ("sheet %u: %.4f to %.4f", i, low, high);
+		g_assert_cmpfloat (low, >, 0.975);
+		g_assert_cmpfloat (high, <, 1.01);
+	}
+}
+
 /* What is absorbed is right as well: a grey ball and closed grey room. */
 static void
 test_grey (void)
@@ -720,6 +778,219 @@ test_soft_shadow (void)
 /* ==========================================================================
  * Surfaces
  * ========================================================================== */
+
+/* The picture of a lamp of radius 0.5 a way of 2 under the camera, with a
+ * black wall @wall under the camera. */
+static void
+lamp_through (LrgPathTracer *pt,
+              gfloat         wall,
+              gdouble       *out)
+{
+	g_autoptr(LrgMeshData) plane = new_plane (50.0f, 50.0f);
+	g_autoptr(LrgMaterial) black = lrg_material_new ();
+	LrgLight3DDesc         d;
+	LrgWorld3DView         v;
+	gfloat                 at[16];
+
+	lrg_material_set_base_color (black, 0.0f, 0.0f, 0.0f, 1.0f);
+	lrg_material_set_shading_model (black, LRG_SHADING_MODEL_UNLIT);
+	translation (at, 0.0f, -wall, 0.0f);
+	lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, plane), G_OBJECT (black), at, NULL);
+	lrg_light3d_desc_init (&d);
+	d.kind = LRG_LIGHT3D_POINT;
+	d.position[0] = d.position[2] = 0.0f;
+	d.position[1] = -2.0f;
+	d.range = 1000.0f;
+	d.intensity = 0.1f;
+	lrg_path_tracer_add_light (pt, &d, 0.5f);
+	g_object_set (lrg_path_tracer_get_settings (pt), "visible-lights", TRUE, NULL);
+	lrg_world3d_view_init (&v, 16.0f, 16.0f);
+	v.position[0] = v.position[1] = v.position[2] = 0.0f;
+	v.target[0] = v.target[2] = 0.0f;
+	v.target[1] = -1.0f;
+	v.up[0] = v.up[1] = 0.0f;
+	v.up[2] = -1.0f;
+	v.orthographic = TRUE;
+	v.ortho_height = 0.1f;
+	lrg_path_tracer_set_view (pt, &v, NULL);
+	render (pt);
+	mean_of (pt, LRG_PATH_TRACER_OUTPUT_COLOR, out);
+}
+
+/* Water and fog dim a lamp by the way to it, wherever the wall behind is. */
+static void
+test_lamp_dimmed (void)
+{
+	const gfloat  walls[3] = { 3.0f, 10.0f, 40.0f };
+	const gfloat  half[3] = { 0.5f, 0.5f, 0.5f };
+	const gfloat  none[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	gdouble       bare[4];
+	guint         i;
+
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (4, 4);
+
+		lamp_through (pt, 3.0f, bare);
+		g_assert_cmpfloat (bare[0], >, 0.05);
+	}
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgPathTracer)      sea = new_exact (4, 4);
+		g_autoptr(LrgPathTracer)      fog = new_exact (4, 4);
+		g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (0.5f);
+		g_autoptr(LrgEnvironment)     env = lrg_environment_new ();
+		gdouble                       m[4];
+
+		/* this display colour is left of white light after a way of 1 */
+		lrg_path_tracer_water_set_color (water, half, 1.0f, NULL);
+		lrg_path_tracer_set_water (sea, water);
+		lamp_through (sea, walls[i], m);
+		g_test_message ("wall at %.0f: %.5f of the lamp through water", (gdouble)walls[i], m[0] / bare[0]);
+		assert_near (m[0] / bare[0], lin (0.5f) * lin (0.5f), 0.001);
+
+		/* the fog keeps exp (-0.2 * 2) of the display colour */
+		lrg_environment_set_fog (env, TRUE, LRG_FOG_TYPE_EXPONENTIAL, none, 0.2f, 0.0f, 100.0f);
+		lrg_path_tracer_set_atmosphere (fog, env);
+		lamp_through (fog, walls[i], m);
+		g_test_message ("wall at %.0f: %.5f of the lamp through fog", (gdouble)walls[i], m[0] / bare[0]);
+		assert_near (m[0] / bare[0], exp (-0.4 * 2.2), 0.005);
+	}
+}
+
+/* A floor close under a lamp, closer than the lamp's radius too, shows about
+ * the strength of the lamp there. */
+static void
+test_lamp_close (void)
+{
+	const gfloat heights[6] = { 0.001f, 0.01f, 0.03f, 0.049f, 0.051f, 0.1f };
+	guint        i;
+
+	for (i = 0; i < G_N_ELEMENTS (heights); i++)
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (4, 256);
+		g_autoptr(LrgMeshData)   plane = new_plane (50.0f, 50.0f);
+		g_autoptr(LrgMaterial)   matt = lrg_material_new ();
+		LrgLight3DDesc           d;
+		gdouble                  m[4];
+
+		lrg_material_set_roughness (matt, 1.0f);
+		lrg_material_set_ior (matt, 1.0f);
+		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, plane), G_OBJECT (matt), NULL, NULL);
+		lrg_light3d_desc_init (&d);
+		d.kind = LRG_LIGHT3D_POINT;
+		d.position[0] = d.position[2] = 0.0f;
+		d.position[1] = heights[i];
+		d.range = 100.0f;
+		lrg_path_tracer_add_light (pt, &d, 0.05f);
+		set_ortho (pt, 0.0f, 9.0f, 0.0f, 0.0005f);
+		if (memory_only (pt))
+			return;
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+		g_test_message ("floor %.3f under a lamp of radius 0.05: %.4f", (gdouble)heights[i], m[0]);
+		assert_near (m[0], 1.0, 0.03);
+	}
+}
+
+/* Frosted glass that has the index of what is around it bends nothing and
+ * takes nothing: in an even sky it cannot be seen, in air, in water and in
+ * other glass, and it casts no shadow. */
+static void
+test_index_matched (void)
+{
+	static const struct
+	{
+		gfloat ior;
+		gfloat around;      /* 1 = air, else water or glass */
+		gint   what;        /* 0 = air, 1 = water, 2 = glass */
+	} cases[] = {
+		{ 1.0f, 1.0f, 0 }, { 1.0001f, 1.0f, 0 }, { 1.333f, 1.333f, 1 }, { 1.34f, 1.333f, 1 }, { 1.5f, 1.5f, 2 }
+	};
+	g_autoptr(LrgMeshData) ball = new_sphere (1.0f, 64, 128);
+	guint                  i;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (16, 64);
+		g_autoptr(LrgMaterial)   ice = lrg_material_new ();
+		g_autoptr(LrgMaterial)   glass = lrg_material_new ();
+		gdouble                  m[4];
+
+		lrg_material_set_transmission (ice, 1.0f);
+		lrg_material_set_roughness (ice, 0.4f);
+		lrg_material_set_ior (ice, cases[i].ior);
+		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, ball), G_OBJECT (ice), NULL, NULL);
+		if (cases[i].what == 1)
+		{
+			g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (100.0f);
+			const gfloat                  white[3] = { 1.0f, 1.0f, 1.0f };
+
+			lrg_path_tracer_water_set_color (water, white, 0.0f, NULL);
+			lrg_path_tracer_set_water (pt, water);
+		}
+		else if (cases[i].what == 2)
+		{
+			g_autoptr(LrgMeshData) box = new_box ();
+			gfloat                 m4[16];
+
+			lrg_math3d_identity (m4);
+			m4[0] = m4[5] = m4[10] = 3.0f;
+			lrg_material_set_transmission (glass, 1.0f);
+			lrg_material_set_roughness (glass, 0.0f);
+			lrg_material_set_ior (glass, cases[i].around);
+			lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, box), G_OBJECT (glass), m4, NULL);
+		}
+		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
+		g_object_set (lrg_path_tracer_get_settings (pt), "caustics", TRUE, NULL);
+		set_ortho (pt, 0.0f, 0.0f, 5.0f, 1.38f);
+		if (memory_only (pt))
+			continue;
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+		g_test_message ("ior %.4f in %.3f: %.4f", (gdouble)cases[i].ior, (gdouble)cases[i].around, m[0]);
+		assert_near (m[0], 1.0, 0.02);
+	}
+	/* a lamp above the ball lights the floor under it as without the ball */
+	{
+		gdouble light[3];
+
+		for (i = 0; i < 3; i++)
+		{
+			g_autoptr(LrgPathTracer) pt = new_exact (8, 1024);
+			g_autoptr(LrgMeshData)   plane = new_plane (20.0f, 20.0f);
+			g_autoptr(LrgMaterial)   ice = lrg_material_new ();
+			LrgLight3DDesc           d;
+			gfloat                   at[16];
+			gdouble                  m[4];
+
+			lrg_material_set_transmission (ice, 1.0f);
+			lrg_material_set_roughness (ice, 0.4f);
+			lrg_material_set_ior (ice, 1.0f);
+			lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, plane), NULL, NULL, NULL);
+			translation (at, 0.0f, 2.0f, 0.0f);
+			if (i > 0)
+				lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, ball), G_OBJECT (ice), at, NULL);
+			lrg_light3d_desc_init (&d);
+			d.kind = LRG_LIGHT3D_POINT;
+			d.position[0] = d.position[2] = 0.0f;
+			d.position[1] = 5.0f;
+			d.range = 20.0f;
+			lrg_path_tracer_add_light (pt, &d, 0.3f);
+			g_object_set (lrg_path_tracer_get_settings (pt), "caustics", i == 2, "inverse-square", TRUE, NULL);
+			/* the camera is under the ball */
+			set_ortho (pt, 0.0f, 0.9f, 0.0f, 0.5f);
+			if (memory_only (pt))
+				return;
+			render (pt);
+			mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+			light[i] = m[0];
+		}
+		g_test_message ("floor: %.4f, under the ball %.4f, with caustics %.4f", light[0], light[1], light[2]);
+		g_assert_cmpfloat (light[0], >, 0.02);
+		assert_near (light[1] / light[0], 1.0, 0.02);
+		assert_near (light[2] / light[0], 1.0, 0.15);
+	}
+}
 
 /* A glass slab across the view: the series of inner reflections, with
  * absorption on each crossing. */
@@ -1496,6 +1767,123 @@ test_water_shape (void)
 	assert_near (h, 0.0, 1e-6);
 }
 
+/* Water too wide for a table of its short waves, and a swell longer than the
+ * tile of endless water: the waves are the ones that were given. */
+static void
+test_water_wide (void)
+{
+	const gfloat sizes[3] = { 50.0f, 500.0f, 4000.0f };
+	guint        i;
+	guint        k;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (0.0f);
+		LrgWaterWave                  w = { { 1.0f, 0.0f }, 0.1f, 2.0f, 1.0f, 0.0f };
+		gdouble                       off = 0.0;
+		gdouble                       lean = 0.0;
+
+		lrg_path_tracer_water_set_bounds (water, -0.5f * sizes[i], -0.5f * sizes[i], 0.5f * sizes[i], 0.5f * sizes[i]);
+		g_assert_true (lrg_path_tracer_water_add_wave (water, &w, 0.0f));
+		for (k = 0; k < 1000; k++)
+		{
+			gfloat x = -20.0f + 0.04f * (gfloat)k;
+			gfloat h;
+			gfloat n[3];
+
+			lrg_path_tracer_water_evaluate (water, x, 3.0f, &h, n);
+			off = MAX (off, fabs ((gdouble)h - 0.1 * sin (G_PI * (gdouble)x)));
+			lean = MAX (lean, fabs (-(gdouble)(n[0] / n[1]) - 0.1 * G_PI * cos (G_PI * (gdouble)x)));
+		}
+		g_test_message ("%.0f units wide: height off by %.5f, slope by %.4f", (gdouble)sizes[i], off, lean);
+		g_assert_cmpfloat (off, <, 0.002);
+		g_assert_cmpfloat (lean, <, 0.01);
+	}
+	{
+		g_autoptr(LrgPathTracerWater) sea = lrg_path_tracer_water_new (0.0f);
+		LrgWaterWave                  w = { { 1.0f, 0.0f }, 2.0f, 200.0f, 1.0f, 0.0f };
+		gdouble                       steepest = 0.0;
+
+		g_assert_true (lrg_path_tracer_water_add_wave (sea, &w, 0.0f));
+		for (k = 0; k < 2000; k++)
+		{
+			gfloat h;
+			gfloat n[3];
+
+			lrg_path_tracer_water_evaluate (sea, 0.1f * (gfloat)k, 0.0f, &h, n);
+			steepest = MAX (steepest, fabs ((gdouble)(n[0] / n[1])));
+		}
+		assert_near (steepest, 2.0 * 2.0 * G_PI / 200.0, 1e-3);
+	}
+	/* waves that pull sideways, against the surface of real time */
+	{
+		g_autoptr(LrgWaterSurface)    surface = lrg_water_surface_new ();
+		g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (0.0f);
+		LrgWaterWave                  w = { { 0.8f, 0.6f }, 0.1f, 2.0f, 1.3f, 0.9f };
+		gdouble                       off = 0.0;
+		gdouble                       lean = 0.0;
+
+		lrg_water_surface_set_wave (surface, 1, &w);
+		lrg_path_tracer_water_set_bounds (water, -1000.0f, -1000.0f, 1000.0f, 1000.0f);
+		lrg_path_tracer_water_add_surface_waves (water, surface);
+		g_object_set (water, "time", 1.7f, NULL);
+		for (k = 0; k < 400; k++)
+		{
+			gfloat x = (gfloat)(k % 20) * 0.45f - 4.0f;
+			gfloat z = (gfloat)(k / 20) * 0.45f - 4.0f;
+			gfloat o[3];
+			gfloat no[3];
+			gfloat n[3];
+			gfloat h;
+
+			lrg_water_surface_evaluate (surface, x, z, 1.7f, o, no);
+			lrg_path_tracer_water_evaluate (water, x + o[0], z + o[2], &h, n);
+			off = MAX (off, fabs ((gdouble)(h - o[1])));
+			lean = MAX (lean, fabs ((gdouble)(n[0] - no[0])) + fabs ((gdouble)(n[2] - no[2])));
+		}
+		g_test_message ("pulled waves: height off by %.5f, normal by %.4f", off, lean);
+		g_assert_cmpfloat (off, <, 0.001);
+		g_assert_cmpfloat (lean, <, 0.005);
+	}
+	/* and rays meet that surface where it is */
+	{
+		g_autoptr(LrgPathTracer)      pt = new_exact (32, 1);
+		g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (0.0f);
+		LrgWorld3DView                v;
+		gdouble                       off = 0.0;
+
+		lrg_path_tracer_water_set_bounds (water, -1000.0f, -1000.0f, 1000.0f, 1000.0f);
+		lrg_path_tracer_water_add_random_waves (water, 30, 0.4f, 40.0f, 0.05f, 20.0f, 60.0f, 3);
+		lrg_path_tracer_set_water (pt, water);
+		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
+		/* no spread: the ray of a pixel goes through its middle */
+		g_object_set (lrg_path_tracer_get_settings (pt), "filter-radius", 0.0f, NULL);
+		lrg_world3d_view_init (&v, 32.0f, 32.0f);
+		v.position[0] = v.position[2] = 0.0f;
+		v.position[1] = 30.0f;
+		v.target[0] = v.target[2] = 0.0f;
+		v.target[1] = 0.0f;
+		v.up[0] = v.up[1] = 0.0f;
+		v.up[2] = -1.0f;
+		v.orthographic = TRUE;
+		v.ortho_height = 64.0f;
+		lrg_path_tracer_set_view (pt, &v, NULL);
+		render (pt);
+		for (k = 0; k < 32 * 32; k++)
+		{
+			gfloat px[4];
+			gfloat h;
+
+			lrg_hdr_canvas_get_pixel (lrg_path_tracer_get_canvas (pt, LRG_PATH_TRACER_OUTPUT_DEPTH), k % 32, k / 32, px);
+			lrg_path_tracer_water_evaluate (water, ((gfloat)(k % 32) + 0.5f) * 2.0f - 32.0f,
+			                                ((gfloat)(k / 32) + 0.5f) * 2.0f - 32.0f, &h, NULL);
+			off = MAX (off, fabs ((gdouble)(30.0f - px[0] - h)));
+		}
+		g_test_message ("30 waves: depth off by %.5f", off);
+		g_assert_cmpfloat (off, <, 0.001);
+	}
+}
+
 /* Still water over a floor, looked at from straight above under an even
  * sky: reflection, then the floor through the water twice. */
 static void
@@ -1728,6 +2116,18 @@ test_progress_and_limits (void)
 	g_assert_cmpfloat (w.last, <, 1.0);
 	g_assert_false (lrg_path_tracer_is_running (pt));
 	g_signal_handler_disconnect (pt, id);
+
+	/* stopped before anything was drawn: the last picture stays */
+	{
+		g_autoptr(LrgHdrCanvas) shown = g_object_ref (lrg_path_tracer_get_canvas (pt, LRG_PATH_TRACER_OUTPUT_COLOR));
+		guint                   had = lrg_path_tracer_get_samples (pt);
+
+		g_clear_error (&error);
+		g_assert_false (lrg_path_tracer_render (pt, cancellable, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+		g_assert_true (lrg_path_tracer_get_canvas (pt, LRG_PATH_TRACER_OUTPUT_COLOR) == shown);
+		g_assert_cmpuint (lrg_path_tracer_get_samples (pt), ==, had);
+	}
 
 	/* a time limit is not an error, and even a short one gives a picture */
 	g_object_set (s, "time-limit", 0.3f, NULL);
@@ -2695,6 +3095,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/material-params", test_material_params);
 	g_test_add_func ("/path-tracer/subsurface", test_subsurface);
 	g_test_add_func ("/path-tracer/hdr-switch", test_hdr_switch);
+	g_test_add_func ("/path-tracer/furnace/sheet", test_furnace_sheet);
 	for (i = 0; i < G_N_ELEMENTS (furnaces); i++)
 	{
 		g_autofree gchar *path = g_strdup_printf ("/path-tracer/furnace/%s", furnaces[i].name);
@@ -2707,6 +3108,9 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/sun-and-sky", test_sun_and_sky_agree);
 	g_test_add_func ("/path-tracer/soft-shadow", test_soft_shadow);
 	g_test_add_func ("/path-tracer/glass-slab", test_glass_slab);
+	g_test_add_func ("/path-tracer/index-matched", test_index_matched);
+	g_test_add_func ("/path-tracer/lamp-dimmed", test_lamp_dimmed);
+	g_test_add_func ("/path-tracer/lamp-close", test_lamp_close);
 	g_test_add_func ("/path-tracer/clear-shadow", test_clear_shadow);
 	g_test_add_func ("/path-tracer/translucency", test_translucency);
 	g_test_add_func ("/path-tracer/alpha", test_alpha);
@@ -2718,6 +3122,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/motion", test_motion);
 	g_test_add_func ("/path-tracer/lens", test_lens);
 	g_test_add_func ("/path-tracer/water/shape", test_water_shape);
+	g_test_add_func ("/path-tracer/water/wide", test_water_wide);
 	g_test_add_func ("/path-tracer/water/look", test_water_look);
 	g_test_add_func ("/path-tracer/repeatable", test_repeatable);
 	g_test_add_func ("/path-tracer/progress-and-limits", test_progress_and_limits);

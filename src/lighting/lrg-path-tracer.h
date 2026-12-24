@@ -708,8 +708,9 @@ gchar ** lrg_path_tracer_get_left_out (LrgPathTracer *self);
  * For a game that takes pictures while it runs: read the world once behind
  * a loading screen and every later picture starts quickly.  Files, meshes
  * and terrain chunks that change are read again and replace the old ones;
- * what no scene has shown for 16 scenes is freed.  Off by default; turning
- * it off frees all of it.
+ * what no scene has shown for 16 scenes is freed, and the ground and grass
+ * of a landscape around the camera (over 100 MB) one scene after the camera
+ * went elsewhere.  Off by default; turning it off frees all of it.
  *
  * Since: 0.34
  */
@@ -816,7 +817,8 @@ guint lrg_path_tracer_get_n_decals (LrgPathTracer *self);
  *
  * Renders the picture and returns when it is done.  Emits
  * #LrgPathTracer::progress from this thread.  After cancellation the part
- * that was rendered is kept as the result.
+ * that was rendered is kept as the result, or the picture before when not
+ * every pixel had a sample yet.
  *
  * Returns: %TRUE on success; %FALSE with #G_IO_ERROR_CANCELLED,
  *   #G_IO_ERROR_PENDING (already running), #G_IO_ERROR_INVALID_ARGUMENT
