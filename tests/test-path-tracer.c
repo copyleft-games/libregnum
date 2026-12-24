@@ -721,6 +721,84 @@ test_soft_shadow (void)
  * Surfaces
  * ========================================================================== */
 
+/* The picture of a lamp of radius 0.5 a way of 2 under the camera, with a
+ * black wall @wall under the camera. */
+static void
+lamp_through (LrgPathTracer *pt,
+              gfloat         wall,
+              gdouble       *out)
+{
+	g_autoptr(LrgMeshData) plane = new_plane (50.0f, 50.0f);
+	g_autoptr(LrgMaterial) black = lrg_material_new ();
+	LrgLight3DDesc         d;
+	LrgWorld3DView         v;
+	gfloat                 at[16];
+
+	lrg_material_set_base_color (black, 0.0f, 0.0f, 0.0f, 1.0f);
+	lrg_material_set_shading_model (black, LRG_SHADING_MODEL_UNLIT);
+	translation (at, 0.0f, -wall, 0.0f);
+	lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, plane), G_OBJECT (black), at, NULL);
+	lrg_light3d_desc_init (&d);
+	d.kind = LRG_LIGHT3D_POINT;
+	d.position[0] = d.position[2] = 0.0f;
+	d.position[1] = -2.0f;
+	d.range = 1000.0f;
+	d.intensity = 0.1f;
+	lrg_path_tracer_add_light (pt, &d, 0.5f);
+	g_object_set (lrg_path_tracer_get_settings (pt), "visible-lights", TRUE, NULL);
+	lrg_world3d_view_init (&v, 16.0f, 16.0f);
+	v.position[0] = v.position[1] = v.position[2] = 0.0f;
+	v.target[0] = v.target[2] = 0.0f;
+	v.target[1] = -1.0f;
+	v.up[0] = v.up[1] = 0.0f;
+	v.up[2] = -1.0f;
+	v.orthographic = TRUE;
+	v.ortho_height = 0.1f;
+	lrg_path_tracer_set_view (pt, &v, NULL);
+	render (pt);
+	mean_of (pt, LRG_PATH_TRACER_OUTPUT_COLOR, out);
+}
+
+/* Water and fog dim a lamp by the way to it, wherever the wall behind is. */
+static void
+test_lamp_dimmed (void)
+{
+	const gfloat  walls[3] = { 3.0f, 10.0f, 40.0f };
+	const gfloat  half[3] = { 0.5f, 0.5f, 0.5f };
+	const gfloat  none[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	gdouble       bare[4];
+	guint         i;
+
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (4, 4);
+
+		lamp_through (pt, 3.0f, bare);
+		g_assert_cmpfloat (bare[0], >, 0.05);
+	}
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgPathTracer)      sea = new_exact (4, 4);
+		g_autoptr(LrgPathTracer)      fog = new_exact (4, 4);
+		g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (0.5f);
+		g_autoptr(LrgEnvironment)     env = lrg_environment_new ();
+		gdouble                       m[4];
+
+		/* this display colour is left of white light after a way of 1 */
+		lrg_path_tracer_water_set_color (water, half, 1.0f, NULL);
+		lrg_path_tracer_set_water (sea, water);
+		lamp_through (sea, walls[i], m);
+		g_test_message ("wall at %.0f: %.5f of the lamp through water", (gdouble)walls[i], m[0] / bare[0]);
+		assert_near (m[0] / bare[0], lin (0.5f) * lin (0.5f), 0.001);
+
+		/* the fog keeps exp (-0.2 * 2) of the display colour */
+		lrg_environment_set_fog (env, TRUE, LRG_FOG_TYPE_EXPONENTIAL, none, 0.2f, 0.0f, 100.0f);
+		lrg_path_tracer_set_atmosphere (fog, env);
+		lamp_through (fog, walls[i], m);
+		g_test_message ("wall at %.0f: %.5f of the lamp through fog", (gdouble)walls[i], m[0] / bare[0]);
+		assert_near (m[0] / bare[0], exp (-0.4 * 2.2), 0.005);
+	}
+}
+
 /* Frosted glass that has the index of what is around it bends nothing and
  * takes nothing: in an even sky it cannot be seen, in air, in water and in
  * other glass, and it casts no shadow. */
@@ -2808,6 +2886,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/soft-shadow", test_soft_shadow);
 	g_test_add_func ("/path-tracer/glass-slab", test_glass_slab);
 	g_test_add_func ("/path-tracer/index-matched", test_index_matched);
+	g_test_add_func ("/path-tracer/lamp-dimmed", test_lamp_dimmed);
 	g_test_add_func ("/path-tracer/clear-shadow", test_clear_shadow);
 	g_test_add_func ("/path-tracer/translucency", test_translucency);
 	g_test_add_func ("/path-tracer/alpha", test_alpha);
