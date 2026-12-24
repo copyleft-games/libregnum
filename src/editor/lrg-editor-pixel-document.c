@@ -1603,6 +1603,8 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 * LrgEditorPixelDocument:tool:
 	 *
 	 * What the pointer does.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TOOL] = g_param_spec_enum ("tool", NULL, "Tool", LRG_TYPE_EDITOR_PIXEL_TOOL,
 	                                           LRG_EDITOR_PIXEL_TOOL_PENCIL, rw);
@@ -1610,12 +1612,16 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 * LrgEditorPixelDocument:brush-size:
 	 *
 	 * Width of the brush in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BRUSH_SIZE] = g_param_spec_uint ("brush-size", NULL, "Brush size", 1, 256, 1, rw);
 	/**
 	 * LrgEditorPixelDocument:brush-shape:
 	 *
 	 * Shape of the brush.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BRUSH_SHAPE] = g_param_spec_enum ("brush-shape", NULL, "Brush shape", LRG_TYPE_PIXEL_BRUSH_SHAPE,
 	                                                  LRG_PIXEL_BRUSH_CIRCLE, rw);
@@ -1623,6 +1629,8 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 * LrgEditorPixelDocument:mirror:
 	 *
 	 * The axes strokes are repeated across.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MIRROR] = g_param_spec_flags ("mirror", NULL, "Mirror", LRG_TYPE_PIXEL_MIRROR,
 	                                              LRG_PIXEL_MIRROR_NONE, rw);
@@ -1630,24 +1638,32 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 * LrgEditorPixelDocument:pixel-perfect:
 	 *
 	 * Leave out the corners a freehand line of one pixel makes.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PIXEL_PERFECT] = g_param_spec_boolean ("pixel-perfect", NULL, "Pixel perfect", TRUE, rw);
 	/**
 	 * LrgEditorPixelDocument:tile-x:
 	 *
 	 * Strokes leave at one side and come back at the other.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TILE_X] = g_param_spec_boolean ("tile-x", NULL, "Repeat sideways", FALSE, rw);
 	/**
 	 * LrgEditorPixelDocument:tile-y:
 	 *
 	 * Strokes leave at the top or bottom and come back at the other end.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TILE_Y] = g_param_spec_boolean ("tile-y", NULL, "Repeat up and down", FALSE, rw);
 	/**
 	 * LrgEditorPixelDocument:filled:
 	 *
 	 * Rectangles and ellipses are filled.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_FILLED] = g_param_spec_boolean ("filled", NULL, "Filled shapes", FALSE, rw);
 	/**
@@ -1655,24 +1671,32 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 *
 	 * Fill and the wand take only what is connected, not every pixel of the
 	 * colour.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_CONTIGUOUS] = g_param_spec_boolean ("contiguous", NULL, "Connected only", TRUE, rw);
 	/**
 	 * LrgEditorPixelDocument:tolerance:
 	 *
 	 * How different a colour fill and the wand still take, 0 to 1.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TOLERANCE] = g_param_spec_float ("tolerance", NULL, "Tolerance", 0.0f, 1.0f, 0.0f, rw);
 	/**
 	 * LrgEditorPixelDocument:onion-before:
 	 *
 	 * Earlier frames that show through.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ONION_BEFORE] = g_param_spec_uint ("onion-before", NULL, "Onion skin before", 0, 8, 0, rw);
 	/**
 	 * LrgEditorPixelDocument:onion-after:
 	 *
 	 * Later frames that show through.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ONION_AFTER] = g_param_spec_uint ("onion-after", NULL, "Onion skin after", 0, 8, 0, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -1683,6 +1707,8 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 *
 	 * The picture, the selection, the shown frame, the active layer or the
 	 * file changed.
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_CHANGED] = g_signal_new ("changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                        G_TYPE_NONE, 0);
@@ -1692,6 +1718,8 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 * @self: the document
 	 *
 	 * The editor forgot the document (lrg_editor_pixel_document_close()).
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_CLOSED] = g_signal_new ("closed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                       G_TYPE_NONE, 0);

@@ -109,6 +109,8 @@ lrg_groom_class_init (LrgGroomClass *klass)
 	 * LrgGroom:name:
 	 *
 	 * The groom's name.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_NAME] = g_param_spec_string ("name", NULL, "Name", NULL, rw);
 
@@ -116,6 +118,8 @@ lrg_groom_class_init (LrgGroomClass *klass)
 	 * LrgGroom:seed:
 	 *
 	 * Random seed of the whole groom: another one gives another individual.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SEED] = g_param_spec_uint ("seed", NULL, "Random seed", 0, G_MAXUINT32, 0, rw);
 
@@ -123,6 +127,8 @@ lrg_groom_class_init (LrgGroomClass *klass)
 	 * LrgGroom:layers: (type GListModel)
 	 *
 	 * The layers, a list of #LrgGroomLayer.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_LAYERS] = g_param_spec_object ("layers", NULL, "Layers", G_TYPE_LIST_MODEL,
 	                                               G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);

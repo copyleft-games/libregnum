@@ -386,6 +386,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:view:
 	 *
 	 * How high the camera stands; sets #LrgSpriteBaker:pitch.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_VIEW] =
 		g_param_spec_enum ("view", "View", "How high the camera stands", LRG_TYPE_SPRITE_BAKER_VIEW,
@@ -396,6 +398,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * Degrees the camera looks down, 0 from the side, 90 from above.  Setting
 	 * it makes the view custom.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PITCH] =
 		g_param_spec_float ("pitch", "Pitch", "Degrees the camera looks down", -90.0f, 90.0f, 40.0f, flags);
@@ -404,6 +408,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:direction-offset:
 	 *
 	 * Degrees added to every direction.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_DIRECTION_OFFSET] =
 		g_param_spec_float ("direction-offset", "Direction offset", "Degrees added to every direction",
@@ -414,6 +420,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * Where the model's front is: 0 for +Z (glTF), 90 for +X, 180 for -Z (the
 	 * forward direction of #LrgEntity3D).
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_FRONT] =
 		g_param_spec_float ("front", "Front", "Yaw of the model's front, 0 is +Z", -360.0f, 360.0f, 0.0f, flags);
@@ -423,6 +431,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * Pixels; 0 finds the smallest that holds every frame, which needs
 	 * #LrgSpriteBaker:pixels-per-unit.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_FRAME_WIDTH] =
 		g_param_spec_uint ("frame-width", "Frame width", "Pixels, 0 to fit the model", 0,
@@ -432,6 +442,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:frame-height:
 	 *
 	 * Pixels; 0 finds the smallest that holds every frame.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_FRAME_HEIGHT] =
 		g_param_spec_uint ("frame-height", "Frame height", "Pixels, 0 to fit the model", 0,
@@ -442,6 +454,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * The scale; 0 fills the frame.  Give the same number to several models
 	 * to keep their sizes in proportion.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PIXELS_PER_UNIT] =
 		g_param_spec_float ("pixels-per-unit", "Pixels per unit", "Scale, 0 to fill the frame", 0.0f,
@@ -451,6 +465,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:margin:
 	 *
 	 * Empty pixels kept at every side of a frame, beside the outline.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MARGIN] =
 		g_param_spec_uint ("margin", "Margin", "Empty pixels around the model", 0, 256, 1, flags);
@@ -459,6 +475,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:supersample:
 	 *
 	 * Samples per pixel along each axis.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SUPERSAMPLE] =
 		g_param_spec_uint ("supersample", "Supersample", "Samples per pixel along each axis", 1, 8, 5, flags);
@@ -468,6 +486,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * How much of a pixel the model has to cover to fill it.  Lower values
 	 * keep thin parts and make shapes fatter.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_COVERAGE] =
 		g_param_spec_float ("coverage", "Coverage", "Part of a pixel the model must cover", 0.0f, 1.0f, 0.45f,
@@ -479,6 +499,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * Levels of light.  1 is flat colour, 2 adds shade, 3 a highlight, more
 	 * divide the shade; 0 shades smoothly and leaves the steps to the
 	 * palette.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BANDS] =
 		g_param_spec_uint ("bands", "Bands", "Levels of light, 0 for smooth", 0, 16, 3, flags);
@@ -487,6 +509,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:contrast:
 	 *
 	 * How much darker the darkest band is.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_CONTRAST] =
 		g_param_spec_float ("contrast", "Contrast", "How much darker the darkest band is", 0.0f, 1.0f, 0.34f,
@@ -496,6 +520,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:hue-shift:
 	 *
 	 * How far shade leans to blue-violet and light to yellow.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_HUE_SHIFT] =
 		g_param_spec_float ("hue-shift", "Hue shift", "Cold shade and warm light", 0.0f, 2.0f, 0.6f, flags);
@@ -504,6 +530,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:shadows:
 	 *
 	 * Whether the model casts shadows on itself.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SHADOWS] =
 		g_param_spec_boolean ("shadows", "Shadows", "The model casts shadows on itself", FALSE, flags);
@@ -513,6 +541,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * Width of the 4x4 ordered pattern between bands, in bands.  The pattern
 	 * moves with the body.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_DITHER] =
 		g_param_spec_float ("dither", "Dither", "Width of the pattern between bands", 0.0f, 1.0f, 0.0f, flags);
@@ -523,6 +553,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * Where the silhouette's line goes: around it or on its border pixels.
 	 * The selective kinds are lines in a dark shade of the colour beside
 	 * them, whatever #LrgSpriteBaker:outline-tint is.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_OUTLINE] =
 		g_param_spec_enum ("outline", "Outline", "Where the silhouette's line goes",
@@ -532,6 +564,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:outline-color:
 	 *
 	 * The colour of lines where #LrgSpriteBaker:outline-tint is 0.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_OUTLINE_COLOR] =
 		g_param_spec_boxed ("outline-color", "Outline color", "The colour of lines", GRL_TYPE_COLOR, flags);
@@ -541,6 +575,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * 0 draws lines in #LrgSpriteBaker:outline-color, 1 in a dark shade of
 	 * the colour next to them.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_OUTLINE_TINT] =
 		g_param_spec_float ("outline-tint", "Outline tint", "How much lines take the colour beside them", 0.0f,
@@ -551,6 +587,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * Draws a line where one part is in front of another by more than this
 	 * part of the model's size; 0 for none.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_DEPTH_EDGES] =
 		g_param_spec_float ("depth-edges", "Depth edges", "Depth step that gets a line, 0 for none", 0.0f, 1.0f,
@@ -561,6 +599,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * Draws a line where the surface turns by more than this many degrees
 	 * from one pixel to the next; 0 for none.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_NORMAL_EDGES] =
 		g_param_spec_float ("normal-edges", "Normal edges", "Degrees of a crease that gets a line, 0 for none",
@@ -570,6 +610,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:object-edges:
 	 *
 	 * Draws a line between submeshes (glTF: primitives, voxels: parts).
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_OBJECT_EDGES] =
 		g_param_spec_boolean ("object-edges", "Object edges", "Lines between submeshes", FALSE, flags);
@@ -581,6 +623,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * colour.  Colours that hardly differ share an entry, so that a texture's
 	 * gradients become clean areas; the palette can be smaller than this.
 	 * lrg_sprite_baker_set_palette() takes precedence.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PALETTE_SIZE] =
 		g_param_spec_uint ("palette-size", "Palette size", "Colours for all frames, 0 for no limit", 0, 256, 24,
@@ -591,6 +635,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * Moves each frame by less than a pixel so that the body travels in
 	 * whole pixels, which keeps its pixels the same while it moves.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PIXEL_LOCK] =
 		g_param_spec_boolean ("pixel-lock", "Pixel lock", "The body moves in whole pixels", TRUE, flags);
@@ -600,6 +646,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * Moves submeshes of only a few pixels, such as eyes, by up to half a
 	 * pixel so that they cover whole pixels and do not flicker.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SNAP_DETAILS] =
 		g_param_spec_boolean ("snap-details", "Snap details", "Small parts cover whole pixels", TRUE, flags);
@@ -608,6 +656,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:in-place:
 	 *
 	 * Takes the steady horizontal travel out of repeating clips.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_IN_PLACE] =
 		g_param_spec_boolean ("in-place", "In place", "Repeating clips do not travel", TRUE, flags);
@@ -616,6 +666,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:stabilize:
 	 *
 	 * Removes light bands that flip for a single frame.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_STABILIZE] =
 		g_param_spec_boolean ("stabilize", "Stabilize", "Remove bands that last one frame", TRUE, flags);
@@ -624,6 +676,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:cleanup:
 	 *
 	 * Removes specks: lone pixels, lone bands, lone similar colours.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_CLEANUP] =
 		g_param_spec_boolean ("cleanup", "Clean up", "Remove lone pixels", TRUE, flags);
@@ -632,6 +686,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:normal-map:
 	 *
 	 * Whether to make the sheet of normals.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_NORMAL_MAP] =
 		g_param_spec_boolean ("normal-map", "Normal map", "Make a sheet of normals", FALSE, flags);
@@ -640,6 +696,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:emissive-map:
 	 *
 	 * Whether to make the sheet of glowing pixels.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_EMISSIVE_MAP] =
 		g_param_spec_boolean ("emissive-map", "Emissive map", "Make a sheet of glowing pixels", FALSE, flags);
@@ -649,6 +707,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * Frames per row of the sheet; 0 for one animation per row when all have
 	 * the same length, square-ish otherwise.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_COLUMNS] =
 		g_param_spec_uint ("columns", "Columns", "Frames per row, 0 to choose", 0, 4096, 0, flags);
@@ -657,6 +717,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:padding:
 	 *
 	 * Empty pixels between frames.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PADDING] =
 		g_param_spec_uint ("padding", "Padding", "Empty pixels between frames", 0, 64, 1, flags);
@@ -665,6 +727,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 * LrgSpriteBaker:threads:
 	 *
 	 * Threads to render with, 0 for one per processor.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_THREADS] =
 		g_param_spec_uint ("threads", "Threads", "Threads, 0 for one per processor", 0, 256, 0, flags);
@@ -678,6 +742,8 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	 *
 	 * Emitted while lrg_sprite_baker_bake() measures, renders and colours the
 	 * frames; 1 comes last, with the sheet ready.
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_PROGRESS] =
 		g_signal_new ("progress", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,

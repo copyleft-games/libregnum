@@ -31,6 +31,8 @@ G_BEGIN_DECLS
  * LRG_EDITOR_PIXEL_EDITOR_PANEL_PREFIX:
  *
  * The start of the dock panel id of a drawing tab; the path follows.
+ *
+ * Since: 0.34
  */
 #define LRG_EDITOR_PIXEL_EDITOR_PANEL_PREFIX "pixel:"
 
@@ -49,6 +51,8 @@ G_DECLARE_FINAL_TYPE (LrgEditorPixelEditor, lrg_editor_pixel_editor, LRG, EDITOR
  * the front.
  *
  * Returns: (transfer none) (nullable): the tab's content, or %NULL
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorPixelEditor * lrg_editor_pixel_editor_open (LrgEditorApp  *app,
@@ -61,6 +65,8 @@ LrgEditorPixelEditor * lrg_editor_pixel_editor_open (LrgEditorApp  *app,
  * @path: (nullable): a file, or %NULL for the tab used last
  *
  * Returns: (transfer none) (nullable): the open tab
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorPixelEditor * lrg_editor_pixel_editor_find (LrgEditorApp *app,
@@ -72,6 +78,8 @@ LrgEditorPixelEditor * lrg_editor_pixel_editor_find (LrgEditorApp *app,
  *
  * Registers the pixel.* actions and the pixel.show IPC method.  The
  * application calls it once.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_pixel_editor_install (LrgEditorApp *app);
@@ -81,6 +89,8 @@ void lrg_editor_pixel_editor_install (LrgEditorApp *app);
  * @self: an #LrgEditorPixelEditor
  *
  * Returns: (transfer none): the picture
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorPixelDocument * lrg_editor_pixel_editor_get_document (LrgEditorPixelEditor *self);
@@ -94,6 +104,8 @@ LrgEditorPixelDocument * lrg_editor_pixel_editor_get_document (LrgEditorPixelEdi
  * changes asks first.
  *
  * Returns: %TRUE when it closed, %FALSE when it is asking
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_editor_close (LrgEditorPixelEditor *self,
@@ -108,6 +120,8 @@ gboolean lrg_editor_pixel_editor_close (LrgEditorPixelEditor *self,
  * @canvas_y: (out): and its height
  *
  * For tests and scripted pointers.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_pixel_editor_pixel_to_canvas (LrgEditorPixelEditor *self,
@@ -121,6 +135,8 @@ void lrg_editor_pixel_editor_pixel_to_canvas (LrgEditorPixelEditor *self,
  * @self: an #LrgEditorPixelEditor
  *
  * Returns: screen pixels per picture pixel
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_editor_pixel_editor_get_zoom (LrgEditorPixelEditor *self);
@@ -130,6 +146,8 @@ gfloat lrg_editor_pixel_editor_get_zoom (LrgEditorPixelEditor *self);
  * @self: an #LrgEditorPixelEditor
  * @zoom: screen pixels per picture pixel, 0.125 to 64, or 0 to fit the
  *   picture into the canvas
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_pixel_editor_set_zoom (LrgEditorPixelEditor *self,
@@ -140,6 +158,8 @@ void lrg_editor_pixel_editor_set_zoom (LrgEditorPixelEditor *self,
  * @self: an #LrgEditorPixelEditor
  *
  * Returns: whether lines separate the pixels when they are large enough
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_editor_get_show_grid (LrgEditorPixelEditor *self);
@@ -148,6 +168,8 @@ gboolean lrg_editor_pixel_editor_get_show_grid (LrgEditorPixelEditor *self);
  * lrg_editor_pixel_editor_set_show_grid:
  * @self: an #LrgEditorPixelEditor
  * @show_grid: whether to draw the pixel grid
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_pixel_editor_set_show_grid (LrgEditorPixelEditor *self,
@@ -158,6 +180,8 @@ void lrg_editor_pixel_editor_set_show_grid (LrgEditorPixelEditor *self,
  * @self: an #LrgEditorPixelEditor
  *
  * Returns: whether the preview plays
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_pixel_editor_get_playing (LrgEditorPixelEditor *self);
@@ -167,6 +191,8 @@ gboolean lrg_editor_pixel_editor_get_playing (LrgEditorPixelEditor *self);
  * @self: an #LrgEditorPixelEditor
  * @playing: play the frames (those of the current frame's tag, if it has
  *   one) in the preview
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_pixel_editor_set_playing (LrgEditorPixelEditor *self,

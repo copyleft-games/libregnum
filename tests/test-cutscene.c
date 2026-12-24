@@ -3952,6 +3952,32 @@ test_stop_while_saving (void)
 	}
 }
 
+/* While a save game is loaded nothing plays, however often it is begun. */
+static void
+test_load_pairs (void)
+{
+	Game                   g;
+	g_autoptr(LrgCutscene) c = make_scene ();
+
+	game_setup (&g);
+	lrg_cutscene_director_play (g.director, c);
+	frames (&g, 30);
+	lrg_cutscene_director_begin_load (g.director);
+	g_assert_false (lrg_cutscene_director_is_playing (g.director));
+	g_assert_true (lrg_component_get_enabled (component (g.player, LRG_TYPE_AI_COMPONENT)));
+	lrg_cutscene_director_begin_load (g.director);
+	g_assert_cmpuint (lrg_cutscene_director_play (g.director, c), ==, 0);
+	lrg_cutscene_director_end_load (g.director);
+	g_assert_cmpuint (lrg_cutscene_director_play (g.director, c), ==, 0);
+	lrg_cutscene_director_end_load (g.director);
+	/* one too many does no harm */
+	lrg_cutscene_director_end_load (g.director);
+	g_assert_false (lrg_cutscene_director_is_playing (g.director));
+	g_assert_cmpuint (lrg_cutscene_director_play (g.director, c), !=, 0);
+	g_assert_true (lrg_cutscene_director_is_playing (g.director));
+	game_teardown (&g);
+}
+
 /* ==========================================================================
  * Following another machine
  * ========================================================================== */
@@ -4474,6 +4500,7 @@ main (int   argc,
 	g_test_add_func ("/cutscene/world-gone-blending", test_world_gone_blending);
 	g_test_add_func ("/cutscene/load-over", test_load_over);
 	g_test_add_func ("/cutscene/load-alone", test_load_alone);
+	g_test_add_func ("/cutscene/load-pairs", test_load_pairs);
 	g_test_add_func ("/cutscene/save-stage", test_save_stage);
 	g_test_add_func ("/cutscene/save-moments", test_save_moments);
 	g_test_add_func ("/cutscene/save-before-choice", test_save_before_choice);

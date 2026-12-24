@@ -295,6 +295,8 @@ lrg_gltf_writer_class_init (LrgGltfWriterClass *klass)
 	 * LrgGltfWriter:max-vertices:
 	 *
 	 * Most vertices per primitive, 0 for no limit.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MAX_VERTICES] =
 		g_param_spec_uint ("max-vertices", "Max vertices", "Most vertices per primitive",
@@ -305,6 +307,8 @@ lrg_gltf_writer_class_init (LrgGltfWriterClass *klass)
 	 * LrgGltfWriter:export-layers:
 	 *
 	 * Whether named mesh layers are written as custom attributes.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_EXPORT_LAYERS] =
 		g_param_spec_boolean ("export-layers", "Export layers", "Write named mesh layers",
@@ -315,6 +319,8 @@ lrg_gltf_writer_class_init (LrgGltfWriterClass *klass)
 	 * LrgGltfWriter:nearest-filter:
 	 *
 	 * Whether textures are sampled without smoothing.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_NEAREST_FILTER] =
 		g_param_spec_boolean ("nearest-filter", "Nearest filter", "Sample textures without smoothing",

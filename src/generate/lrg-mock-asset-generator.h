@@ -38,6 +38,8 @@ G_DECLARE_FINAL_TYPE (LrgMockAssetGenerator, lrg_mock_asset_generator, LRG, MOCK
  * more: the licence note says "placeholder".
  *
  * Returns: (transfer full): a new #LrgMockAssetGenerator
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMockAssetGenerator *
@@ -49,6 +51,8 @@ lrg_mock_asset_generator_new (void);
  * @milliseconds: how long each generation takes (0 by default)
  *
  * Makes generations take time, to test progress bars and cancelling.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -62,6 +66,8 @@ lrg_mock_asset_generator_set_delay (LrgMockAssetGenerator *self,
  *
  * Makes every generation answer with @data, as if a service had sent it:
  * it is checked and cleaned like any other.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -74,6 +80,8 @@ lrg_mock_asset_generator_set_response (LrgMockAssetGenerator *self,
  * @failure: (nullable): the error, %NULL to succeed again
  *
  * Makes every generation fail with a copy of @failure, after the delay.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void

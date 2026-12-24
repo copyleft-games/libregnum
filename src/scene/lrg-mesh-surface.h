@@ -48,6 +48,8 @@ typedef struct _LrgMeshPoint LrgMeshPoint;
  * A point on a mesh surface.  Pass @triangle, @u and @v to
  * lrg_mesh_data_interpolate() and its siblings for uvs, colours, layers
  * and skins at the point.
+ *
+ * Since: 0.34
  */
 struct _LrgMeshPoint
 {
@@ -70,6 +72,8 @@ GType lrg_mesh_point_get_type (void) G_GNUC_CONST;
  * @point: an #LrgMeshPoint
  *
  * Returns: (transfer full): a heap copy of @point
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshPoint * lrg_mesh_point_copy (const LrgMeshPoint *point);
@@ -79,6 +83,8 @@ LrgMeshPoint * lrg_mesh_point_copy (const LrgMeshPoint *point);
  * @point: (nullable): a heap #LrgMeshPoint
  *
  * Frees a point made by lrg_mesh_point_copy().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_point_free (LrgMeshPoint *point);
@@ -106,6 +112,8 @@ G_DECLARE_FINAL_TYPE (LrgMeshSurface, lrg_mesh_surface, LRG, MESH_SURFACE, GObje
  *
  * Returns: (transfer full) (nullable): the surface, or %NULL when an
  *   index is out of range or there is no such 1-component layer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshSurface * lrg_mesh_surface_new (const LrgMeshData  *mesh,
@@ -118,6 +126,8 @@ LrgMeshSurface * lrg_mesh_surface_new (const LrgMeshData  *mesh,
  *
  * Returns: (transfer none): the mesh as it was when the surface was made;
  *   do not modify it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const LrgMeshData * lrg_mesh_surface_get_mesh (LrgMeshSurface *self);
@@ -128,6 +138,8 @@ const LrgMeshData * lrg_mesh_surface_get_mesh (LrgMeshSurface *self);
  *
  * Returns: (transfer none): the hierarchy over the triangles, for bulk
  *   ray work
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgBakeBvh * lrg_mesh_surface_get_bvh (LrgMeshSurface *self);
@@ -137,6 +149,8 @@ LrgBakeBvh * lrg_mesh_surface_get_bvh (LrgMeshSurface *self);
  * @self: an #LrgMeshSurface
  *
  * Returns: the surface area
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_mesh_surface_get_area (LrgMeshSurface *self);
@@ -150,6 +164,8 @@ gdouble lrg_mesh_surface_get_area (LrgMeshSurface *self);
  * how many points to sample.
  *
  * Returns: the integral
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_mesh_surface_get_weight (LrgMeshSurface *self);
@@ -163,6 +179,8 @@ gdouble lrg_mesh_surface_get_weight (LrgMeshSurface *self);
  * @out_point: (out caller-allocates): the point
  *
  * Evaluates the surface at known coordinates.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_surface_get_point (LrgMeshSurface *self,
@@ -184,6 +202,8 @@ void lrg_mesh_surface_get_point (LrgMeshSurface *self,
  *
  * Returns: %FALSE when there is no surface to sample (no area, or zero
  *   density everywhere)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_surface_sample (LrgMeshSurface *self,
@@ -204,6 +224,8 @@ gboolean lrg_mesh_surface_sample (LrgMeshSurface *self,
  *
  * Returns: (transfer full) (array length=out_n_points) (nullable): the
  *   points in one block, free with g_free()
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshPoint * lrg_mesh_surface_sample_points (LrgMeshSurface *self,
@@ -219,6 +241,8 @@ LrgMeshPoint * lrg_mesh_surface_sample_points (LrgMeshSurface *self,
  * @out_point: (out caller-allocates) (optional): the closest surface point
  *
  * Returns: %TRUE when there is surface within @max_distance
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_surface_closest_point (LrgMeshSurface *self,
@@ -238,6 +262,8 @@ gboolean lrg_mesh_surface_closest_point (LrgMeshSurface *self,
  * Finds the first triangle the ray hits, from either side.
  *
  * Returns: %TRUE on a hit
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_surface_ray_cast (LrgMeshSurface *self,

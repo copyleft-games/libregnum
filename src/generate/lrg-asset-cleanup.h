@@ -33,6 +33,8 @@ G_BEGIN_DECLS
  * @LRG_ASSET_KEY_MODE_COLOR: exactly #LrgAssetCleanup:key-color is removed
  *
  * How the background of an image becomes transparent.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -62,6 +64,8 @@ G_DECLARE_FINAL_TYPE (LrgAssetCleanup, lrg_asset_cleanup, LRG, ASSET_CLEANUP, GO
  *
  * Returns: (transfer full) (nullable): the image to go on with (it may be
  *   a new reference to @image), or %NULL with @error
+ *
+ * Since: 0.34
  */
 typedef GrlImage *(*LrgAssetPostProcessFunc) (GrlImage  *image,
                                               gpointer   user_data,
@@ -72,6 +76,8 @@ typedef GrlImage *(*LrgAssetPostProcessFunc) (GrlImage  *image,
  *
  * Returns: (transfer full): a clean-up that changes nothing until its
  *   properties are set
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetCleanup *
@@ -87,6 +93,8 @@ lrg_asset_cleanup_new (void);
  * to repeat (#LrgAssetCleanup:seamless). Concepts and models: nothing.
  *
  * Returns: (transfer full): a new #LrgAssetCleanup
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetCleanup *
@@ -97,6 +105,8 @@ lrg_asset_cleanup_new_for_kind (LrgAssetKind kind);
  * @self: an #LrgAssetCleanup
  *
  * Returns: (transfer full): a copy, which shares the post-process function
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetCleanup *
@@ -113,6 +123,8 @@ lrg_asset_cleanup_copy (LrgAssetCleanup *self);
  * Adds a step after keying and cropping and before scaling. An image that
  * comes back in the requested size is not scaled again, so a pixel art
  * step can do its own reduction. @destroy may run on a worker thread.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -129,6 +141,8 @@ lrg_asset_cleanup_set_post_process (LrgAssetCleanup         *self,
  *
  * Sets #LrgAssetCleanup:palette, so that every asset of a game shares its
  * colours. Used with #LrgAssetCleanup:pixel-art.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -140,6 +154,8 @@ lrg_asset_cleanup_set_palette (LrgAssetCleanup *self,
  * @self: an #LrgAssetCleanup
  *
  * Returns: how the background is removed
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetKeyMode
@@ -154,6 +170,8 @@ lrg_asset_cleanup_get_key_mode (LrgAssetCleanup *self);
  *
  * The background colour prompts ask for (magenta by default) and
  * %LRG_ASSET_KEY_MODE_COLOR removes.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -184,6 +202,8 @@ lrg_asset_cleanup_get_key_color (LrgAssetCleanup *self,
  *
  * Returns: (transfer full) (nullable): a new RGBA8 image, or %NULL with
  *   @error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage *

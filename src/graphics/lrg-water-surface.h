@@ -51,6 +51,8 @@ typedef struct _LrgEnvironment LrgEnvironment;
  * LRG_WATER_SURFACE_MAX_EXTRA_WAVES:
  *
  * The most waves lrg_water_surface_set_extra_waves() adds to them.
+ *
+ * Since: 0.34
  */
 #define LRG_WATER_SURFACE_MAX_EXTRA_WAVES (28)
 
@@ -68,6 +70,8 @@ typedef struct _LrgEnvironment LrgEnvironment;
  *   the frame mirrored at the sides instead of faded
  *
  * How a water surface reflects the captured frame.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -499,6 +503,8 @@ lrg_water_surface_release_gpu (LrgWaterSurface *self);
  * applies and the steepness is shared out over all of them. A wave
  * shorter than two grid cells moves no vertex correctly: keep those small
  * or leave them to lrg_water_surface_set_ripples().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -511,6 +517,8 @@ lrg_water_surface_set_extra_waves (LrgWaterSurface    *self,
  * @self: an #LrgWaterSurface
  *
  * Returns: the number of extra waves (0 by default)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint
@@ -523,6 +531,8 @@ lrg_water_surface_get_n_extra_waves (LrgWaterSurface *self);
  * @out_wave: (out caller-allocates): the wave
  *
  * Returns: %TRUE when @index is below the extra wave count
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
@@ -550,6 +560,8 @@ lrg_water_surface_get_extra_wave (LrgWaterSurface *self,
  * wind sea: wavelengths spread evenly over the octaves between the two
  * limits, amplitudes proportional to them, and each wave travelling at
  * its deep water speed, sqrt (g L / 2 pi) with one unit a metre.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -575,6 +587,8 @@ lrg_water_surface_generate_waves (LrgWaterSurface *self,
  * Picks what lrg_water_surface_set_environment_reflection() reflects.
  * It must be baked (lrg_environment_bake(); the renderer does it for its
  * own).
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -586,6 +600,8 @@ lrg_water_surface_set_environment (LrgWaterSurface *self,
  * @self: an #LrgWaterSurface
  *
  * Returns: (transfer none) (nullable): the surface's own environment
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEnvironment *
@@ -600,6 +616,8 @@ lrg_water_surface_get_environment (LrgWaterSurface *self);
  *
  * What the water reflects where the captured frame has nothing to show.
  * Without a baked environment the sky colours stay.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -611,6 +629,8 @@ lrg_water_surface_set_environment_reflection (LrgWaterSurface *self,
  * @self: an #LrgWaterSurface
  *
  * Returns: the share of the environment in the reflection
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat
@@ -623,6 +643,8 @@ lrg_water_surface_get_environment_reflection (LrgWaterSurface *self);
  *
  * Blurs the reflections and widens the sun's glint. Waves and ripples too
  * small to see add to it with distance, so far water does not sparkle.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -634,6 +656,8 @@ lrg_water_surface_set_roughness (LrgWaterSurface *self,
  * @self: an #LrgWaterSurface
  *
  * Returns: the roughness
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat
@@ -651,6 +675,8 @@ lrg_water_surface_get_roughness (LrgWaterSurface *self);
  * Small-scale ripples: two drifting layers of a generated slope texture
  * (lrg_water_surface_new_ripple_image()) tilt the normals per pixel. They
  * replace the regular fine ripple the surface has by default.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -665,6 +691,8 @@ lrg_water_surface_set_ripples (LrgWaterSurface *self,
  * @strength: (out) (optional): the slope
  * @size: (out) (optional): the repeat's world size
  * @speed: (out) (optional): the drift
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -685,6 +713,8 @@ lrg_water_surface_get_ripples (LrgWaterSurface *self,
  * averaged away is).
  *
  * Returns: (transfer full): a @size x @size RGBA8 image
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage *
@@ -705,6 +735,8 @@ lrg_water_surface_new_ripple_image (guint   size,
  * frame (lrg_water_surface_capture_scene()) and a readable depth buffer;
  * without either the shore factor decides as before. All 0 (default)
  * turns it off.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -719,6 +751,8 @@ lrg_water_surface_set_absorption (LrgWaterSurface *self,
  * @red: (out) (optional): red
  * @green: (out) (optional): green
  * @blue: (out) (optional): blue
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -731,6 +765,8 @@ lrg_water_surface_get_absorption (LrgWaterSurface *self,
  * lrg_water_surface_set_reflection:
  * @self: an #LrgWaterSurface
  * @reflection: how the captured frame is reflected
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -743,6 +779,8 @@ lrg_water_surface_set_reflection (LrgWaterSurface    *self,
  *
  * Returns: how the captured frame is reflected
  *   (%LRG_WATER_REFLECTION_SIMPLE by default)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgWaterReflection
@@ -757,6 +795,8 @@ lrg_water_surface_get_reflection (LrgWaterSurface *self);
  * fails on a multisampled window.
  *
  * Returns: %TRUE when the depth was captured
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
@@ -775,6 +815,8 @@ lrg_water_surface_has_scene_depth (LrgWaterSurface *self);
  * surface drawn by hand.
  *
  * Returns: %TRUE when the depth was drawn
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean

@@ -31,6 +31,8 @@ G_BEGIN_DECLS
  *
  * What is added to an asset's file name to name its provenance record:
  * "barrel.png" has "barrel.png.provenance.yaml".
+ *
+ * Since: 0.34
  */
 #define LRG_ASSET_PROVENANCE_SUFFIX ".provenance.yaml"
 
@@ -55,6 +57,8 @@ G_DECLARE_FINAL_TYPE (LrgGeneratedAsset, lrg_generated_asset, LRG, GENERATED_ASS
  * byte. Can take a while: call it on a worker thread.
  *
  * Returns: (transfer full) (nullable): the asset, or %NULL with @error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGeneratedAsset *
@@ -74,6 +78,8 @@ lrg_generated_asset_new (LrgAssetRequest       *request,
  * %LRG_ASSET_GENERATION_ERROR_INVALID_DATA when one is broken.
  *
  * Returns: (transfer full) (nullable): the asset, or %NULL with @error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGeneratedAsset *
@@ -94,6 +100,8 @@ lrg_generated_asset_new_from_file (const gchar  *path,
  *
  * Returns: (transfer full) (nullable) (type filename): the asset's path,
  *   or %NULL with %LRG_ASSET_GENERATION_ERROR_IO
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar *
@@ -114,6 +122,8 @@ lrg_generated_asset_save (LrgGeneratedAsset  *self,
  * in it.
  *
  * Returns: (transfer full): the YAML text
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar *
@@ -124,6 +134,8 @@ lrg_generated_asset_dup_provenance (LrgGeneratedAsset *self);
  * @self: an #LrgGeneratedAsset
  *
  * Returns: what it is
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetKind
@@ -134,6 +146,8 @@ lrg_generated_asset_get_kind (LrgGeneratedAsset *self);
  * @self: an #LrgGeneratedAsset
  *
  * Returns: (transfer none): the file: PNG for an image, GLB for a model
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GBytes *
@@ -144,6 +158,8 @@ lrg_generated_asset_get_data (LrgGeneratedAsset *self);
  * @self: an #LrgGeneratedAsset
  *
  * Returns: (transfer none): "image/png" or "model/gltf-binary"
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -154,6 +170,8 @@ lrg_generated_asset_get_mime_type (LrgGeneratedAsset *self);
  * @self: an #LrgGeneratedAsset
  *
  * Returns: (transfer none): ".png" or ".glb"
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -164,6 +182,8 @@ lrg_generated_asset_get_extension (LrgGeneratedAsset *self);
  * @self: an #LrgGeneratedAsset
  *
  * Returns: (transfer none) (nullable): the image, %NULL for a model
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage *
@@ -175,6 +195,8 @@ lrg_generated_asset_get_image (LrgGeneratedAsset *self);
  *
  * Returns: (transfer none) (nullable): the model as read, with its
  *   materials and images, %NULL for an image
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGltfGeometry *
@@ -193,6 +215,8 @@ lrg_generated_asset_get_geometry (LrgGeneratedAsset *self);
  *
  * Returns: (transfer full) (nullable): the mesh, or %NULL with @error
  *   (%LRG_ASSET_GENERATION_ERROR_UNSUPPORTED for an image)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData *
@@ -205,6 +229,8 @@ lrg_generated_asset_build_mesh (LrgGeneratedAsset  *self,
  *
  * Returns: whether the file read by lrg_generated_asset_new_from_file() is
  *   no longer the one that was generated (someone worked on it)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
@@ -215,6 +241,8 @@ lrg_generated_asset_is_modified (LrgGeneratedAsset *self);
  * @self: an #LrgGeneratedAsset
  *
  * Returns: (transfer none): the name of the generator
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -225,6 +253,8 @@ lrg_generated_asset_get_generator (LrgGeneratedAsset *self);
  * @self: an #LrgGeneratedAsset
  *
  * Returns: (transfer none) (nullable): the request's prompt
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -235,6 +265,8 @@ lrg_generated_asset_get_prompt (LrgGeneratedAsset *self);
  * @self: an #LrgGeneratedAsset
  *
  * Returns: (transfer none) (nullable): the prompt the model got
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -245,6 +277,8 @@ lrg_generated_asset_get_sent_prompt (LrgGeneratedAsset *self);
  * @self: an #LrgGeneratedAsset
  * @prompt: (nullable): the prompt the model got, when a generator or a
  *   service changed it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -256,6 +290,8 @@ lrg_generated_asset_set_sent_prompt (LrgGeneratedAsset *self,
  * @self: an #LrgGeneratedAsset
  *
  * Returns: (transfer none) (nullable): the model that made it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -265,6 +301,8 @@ lrg_generated_asset_get_model (LrgGeneratedAsset *self);
  * lrg_generated_asset_set_model:
  * @self: an #LrgGeneratedAsset
  * @model: (nullable): the model that made it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -276,6 +314,8 @@ lrg_generated_asset_set_model (LrgGeneratedAsset *self,
  * @self: an #LrgGeneratedAsset
  *
  * Returns: the seed that was used, -1 when it is not known
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gint64
@@ -285,6 +325,8 @@ lrg_generated_asset_get_seed (LrgGeneratedAsset *self);
  * lrg_generated_asset_set_seed:
  * @self: an #LrgGeneratedAsset
  * @seed: the seed that was used, -1 when it is not known
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -298,6 +340,8 @@ lrg_generated_asset_set_seed (LrgGeneratedAsset *self,
  * Returns: (transfer none): when it was made, ISO 8601 in UTC. The
  *   `SOURCE_DATE_EPOCH` environment variable replaces the clock, for
  *   builds that must be reproducible
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -309,6 +353,8 @@ lrg_generated_asset_get_date (LrgGeneratedAsset *self);
  *
  * Returns: (transfer none): the licence note; a reminder to look it up
  *   when neither the request nor the generator has one
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -320,6 +366,8 @@ lrg_generated_asset_get_licence (LrgGeneratedAsset *self);
  * @licence: (nullable): the generator's licence note
  *
  * For generators: records @licence unless the request had its own.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -332,6 +380,8 @@ lrg_generated_asset_set_default_licence (LrgGeneratedAsset *self,
  *
  * Returns: (transfer none): the SHA-256 of lrg_generated_asset_get_data(),
  *   in hexadecimal
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *

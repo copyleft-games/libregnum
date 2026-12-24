@@ -29,6 +29,8 @@ G_BEGIN_DECLS
  * LRG_SDF_SHAPE_FORMAT_VERSION:
  *
  * The version lrg_sdf_shape_to_data() writes.
+ *
+ * Since: 0.34
  */
 #define LRG_SDF_SHAPE_FORMAT_VERSION (1)
 
@@ -69,6 +71,8 @@ G_BEGIN_DECLS
  * lrg_sdf_shape_set_vector()).  A combination with "smooth" above 0 blends
  * over about that distance.  Deformations treat several children as their
  * union.  An axis is 0, 1 or 2 for X, Y or Z (x, y, z in YAML).
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -117,6 +121,8 @@ G_DECLARE_FINAL_TYPE (LrgSdfShape, lrg_sdf_shape, LRG, SDF_SHAPE, GObject)
  * to 1, deformations change nothing yet.
  *
  * Returns: (transfer full): a new #LrgSdfShape
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSdfShape * lrg_sdf_shape_new (LrgSdfShapeType type);
@@ -132,6 +138,8 @@ LrgSdfShape * lrg_sdf_shape_new (LrgSdfShapeType type);
  * Combines two shapes.
  *
  * Returns: (transfer full): a new #LrgSdfShape
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSdfShape * lrg_sdf_shape_new_combined (LrgSdfShapeType  type,
@@ -148,6 +156,8 @@ LrgSdfShape * lrg_sdf_shape_new_combined (LrgSdfShapeType  type,
  * colours and material slots are kept.
  *
  * Returns: (transfer full) (nullable): a new #LrgSdfShape, or %NULL
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSdfShape * lrg_sdf_shape_new_mesh (const LrgMeshData  *mesh,
@@ -166,6 +176,8 @@ LrgSdfShape * lrg_sdf_shape_new_mesh (const LrgMeshData  *mesh,
  * thread.
  *
  * Returns: (transfer full): a new #LrgSdfShape
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSdfShape * lrg_sdf_shape_new_function (LrgSdf3Func     func,
@@ -184,6 +196,8 @@ LrgSdfShape * lrg_sdf_shape_new_function (LrgSdf3Func     func,
  * (%LRG_MESH_DATA_ERROR_INVALID) that name the place.
  *
  * Returns: (transfer full) (nullable): the root shape, or %NULL on error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSdfShape * lrg_sdf_shape_new_from_data (const gchar  *data,
@@ -198,6 +212,8 @@ LrgSdfShape * lrg_sdf_shape_new_from_data (const gchar  *data,
  * Reads a shape graph from a file.
  *
  * Returns: (transfer full) (nullable): the root shape, or %NULL on error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSdfShape * lrg_sdf_shape_new_from_file (const gchar  *path,
@@ -213,6 +229,8 @@ LrgSdfShape * lrg_sdf_shape_new_from_file (const gchar  *path,
  * be written.  A child used twice is written twice.
  *
  * Returns: (transfer full) (nullable): the text, or %NULL on error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_sdf_shape_to_data (LrgSdfShape  *self,
@@ -228,6 +246,8 @@ gchar * lrg_sdf_shape_to_data (LrgSdfShape  *self,
  * Writes the graph to a YAML file.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_shape_save_to_file (LrgSdfShape  *self,
@@ -243,6 +263,8 @@ gboolean lrg_sdf_shape_save_to_file (LrgSdfShape  *self,
  * @self: an #LrgSdfShape
  *
  * Returns: what the shape is
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSdfShapeType lrg_sdf_shape_get_shape_type (LrgSdfShape *self);
@@ -253,6 +275,8 @@ LrgSdfShapeType lrg_sdf_shape_get_shape_type (LrgSdfShape *self);
  * @name: (nullable): a name
  *
  * Names the shape for lrg_sdf_shape_find().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_shape_set_name (LrgSdfShape *self,
@@ -263,6 +287,8 @@ void lrg_sdf_shape_set_name (LrgSdfShape *self,
  * @self: an #LrgSdfShape
  *
  * Returns: (nullable): the name
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_sdf_shape_get_name (LrgSdfShape *self);
@@ -275,6 +301,8 @@ const gchar * lrg_sdf_shape_get_name (LrgSdfShape *self);
  * Looks for a shape in the graph below and including @self.
  *
  * Returns: (transfer none) (nullable): the first one called @name
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSdfShape * lrg_sdf_shape_find (LrgSdfShape *self,
@@ -286,6 +314,8 @@ LrgSdfShape * lrg_sdf_shape_find (LrgSdfShape *self,
  *
  * Returns: (transfer full) (array zero-terminated=1): the parameters a
  *   shape of this type has
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_sdf_shape_get_param_names (LrgSdfShape *self);
@@ -300,6 +330,8 @@ gchar ** lrg_sdf_shape_get_param_names (LrgSdfShape *self);
  *
  * Returns: %FALSE (nothing changed) when this type of shape has no such
  *   parameter or @value is out of its range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_shape_set_param (LrgSdfShape *self,
@@ -312,6 +344,8 @@ gboolean lrg_sdf_shape_set_param (LrgSdfShape *self,
  * @name: a parameter with one value
  *
  * Returns: the value, or 0 when there is no such parameter
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_sdf_shape_get_param (LrgSdfShape *self,
@@ -329,6 +363,8 @@ gfloat lrg_sdf_shape_get_param (LrgSdfShape *self,
  *
  * Returns: %FALSE (nothing changed) when this type of shape has no such
  *   parameter or a value is out of its range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_shape_set_vector (LrgSdfShape *self,
@@ -344,6 +380,8 @@ gboolean lrg_sdf_shape_set_vector (LrgSdfShape *self,
  * @out: (out caller-allocates) (array fixed-size=3): the values
  *
  * Returns: %FALSE when there is no such parameter
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_shape_get_vector (LrgSdfShape *self,
@@ -359,6 +397,8 @@ gboolean lrg_sdf_shape_get_vector (LrgSdfShape *self,
  *
  * Returns: %FALSE when @self is a primitive or the graph would contain
  *   itself
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_shape_add_child (LrgSdfShape *self,
@@ -370,6 +410,8 @@ gboolean lrg_sdf_shape_add_child (LrgSdfShape *self,
  * @index: a child index
  *
  * Removes a child.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_shape_remove_child (LrgSdfShape *self,
@@ -380,6 +422,8 @@ void lrg_sdf_shape_remove_child (LrgSdfShape *self,
  * @self: an #LrgSdfShape
  *
  * Returns: the number of children
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_sdf_shape_get_n_children (LrgSdfShape *self);
@@ -390,6 +434,8 @@ guint lrg_sdf_shape_get_n_children (LrgSdfShape *self);
  * @index: a child index
  *
  * Returns: (transfer none) (nullable): the child, or %NULL
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSdfShape * lrg_sdf_shape_get_child (LrgSdfShape *self,
@@ -403,6 +449,8 @@ LrgSdfShape * lrg_sdf_shape_get_child (LrgSdfShape *self,
  * @z: Z
  *
  * Moves the shape (in its parent's space).
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_shape_set_location (LrgSdfShape *self,
@@ -419,6 +467,8 @@ void lrg_sdf_shape_set_location (LrgSdfShape *self,
  *
  * Turns the shape, first about X, then Y, then Z, as
  * lrg_math3d_compose() does.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_shape_set_rotation (LrgSdfShape *self,
@@ -437,6 +487,8 @@ void lrg_sdf_shape_set_rotation (LrgSdfShape *self,
  * estimates, which makes blends narrower along the stretched axis.
  *
  * Returns: %FALSE (nothing changed) for a factor of 0
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_shape_set_scale (LrgSdfShape *self,
@@ -455,6 +507,8 @@ gboolean lrg_sdf_shape_set_scale (LrgSdfShape *self,
  *   factors
  *
  * Gets the transform.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_shape_get_transform (LrgSdfShape *self,
@@ -473,6 +527,8 @@ void lrg_sdf_shape_get_transform (LrgSdfShape *self,
  * Sets the colour of the shape as seen on screen (like the base colour of
  * an #LrgMaterial).  Shapes below without a colour of their own take it.
  * Smooth combinations blend the colours, in linear light.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_shape_set_color (LrgSdfShape *self,
@@ -486,6 +542,8 @@ void lrg_sdf_shape_set_color (LrgSdfShape *self,
  * @self: an #LrgSdfShape
  *
  * Makes the shape take the colour of its parent again.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_shape_unset_color (LrgSdfShape *self);
@@ -496,6 +554,8 @@ void lrg_sdf_shape_unset_color (LrgSdfShape *self);
  * @out: (out caller-allocates) (array fixed-size=4): the colour
  *
  * Returns: %FALSE when the shape has no colour of its own
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_shape_get_color (LrgSdfShape *self,
@@ -508,6 +568,8 @@ gboolean lrg_sdf_shape_get_color (LrgSdfShape *self,
  *
  * Sets the material slot of the mesh triangles this shape makes.  Slots do
  * not blend: the nearest shape wins.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_shape_set_material_slot (LrgSdfShape *self,
@@ -518,6 +580,8 @@ void lrg_sdf_shape_set_material_slot (LrgSdfShape *self,
  * @self: an #LrgSdfShape
  *
  * Returns: the material slot, or -1 without one
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_sdf_shape_get_material_slot (LrgSdfShape *self);
@@ -536,6 +600,8 @@ gint lrg_sdf_shape_get_material_slot (LrgSdfShape *self);
  *
  * Returns: the signed distance to the shape, negative inside; an estimate
  *   where the graph blends, deforms or scales unevenly
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_sdf_shape_distance (LrgSdfShape  *self,
@@ -551,6 +617,8 @@ gfloat lrg_sdf_shape_distance (LrgSdfShape  *self,
  * An empty shape gives a box of size 0.
  *
  * Returns: %FALSE when the shape has no end (a plane)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sdf_shape_get_bounds (LrgSdfShape *self,
@@ -569,6 +637,8 @@ gboolean lrg_sdf_shape_get_bounds (LrgSdfShape *self,
  *
  * Returns: (transfer full) (nullable): a new mesh with normals (and colours
  *   and submeshes when the graph has them), or %NULL on error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_sdf_shape_to_mesh (LrgSdfShape  *self,

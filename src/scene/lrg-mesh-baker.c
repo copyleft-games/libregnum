@@ -252,6 +252,8 @@ lrg_mesh_baker_class_init (LrgMeshBakerClass *klass)
 	 * LrgMeshBaker:supersampling:
 	 *
 	 * Points per texel along each side.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SUPERSAMPLING] =
 		g_param_spec_uint ("supersampling", "Supersampling", "Points per texel along each side",
@@ -261,6 +263,8 @@ lrg_mesh_baker_class_init (LrgMeshBakerClass *klass)
 	 * LrgMeshBaker:padding:
 	 *
 	 * Texels filled around each chart.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PADDING] =
 		g_param_spec_uint ("padding", "Padding", "Texels filled around each chart",
@@ -270,6 +274,8 @@ lrg_mesh_baker_class_init (LrgMeshBakerClass *klass)
 	 * LrgMeshBaker:ray-distance:
 	 *
 	 * Reach of the rays; setting 0 picks one from the size of the mesh.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_RAY_DISTANCE] =
 		g_param_spec_float ("ray-distance", "Ray distance", "How far the high mesh is looked for",
@@ -279,6 +285,8 @@ lrg_mesh_baker_class_init (LrgMeshBakerClass *klass)
 	 * LrgMeshBaker:flip-green:
 	 *
 	 * Whether green of a normal map points to the bottom of the image.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_FLIP_GREEN] =
 		g_param_spec_boolean ("flip-green", "Flip green", "Green points to the bottom of the image",

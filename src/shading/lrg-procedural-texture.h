@@ -46,6 +46,8 @@ G_BEGIN_DECLS
  * LRG_PROCEDURAL_TEXTURE_MAX_NODES:
  *
  * Most nodes one graph may hold.
+ *
+ * Since: 0.34
  */
 #define LRG_PROCEDURAL_TEXTURE_MAX_NODES (256)
 
@@ -53,6 +55,8 @@ G_BEGIN_DECLS
  * LRG_PROCEDURAL_TEXTURE_MAX_STOPS:
  *
  * Most stops of one colour ramp.
+ *
+ * Since: 0.34
  */
 #define LRG_PROCEDURAL_TEXTURE_MAX_STOPS (32)
 
@@ -60,6 +64,8 @@ G_BEGIN_DECLS
  * LRG_PROCEDURAL_POINT_MAX_LAYERS:
  *
  * Most named layers one #LrgProceduralPoint carries.
+ *
+ * Since: 0.34
  */
 #define LRG_PROCEDURAL_POINT_MAX_LAYERS (8)
 
@@ -67,6 +73,8 @@ G_BEGIN_DECLS
  * LRG_PROCEDURAL_TEXTURE_ERROR:
  *
  * Error domain of #LrgProceduralTexture.
+ *
+ * Since: 0.34
  */
 #define LRG_PROCEDURAL_TEXTURE_ERROR (lrg_procedural_texture_error_quark ())
 
@@ -93,6 +101,8 @@ G_BEGIN_DECLS
  *   pixels
  *
  * Error codes of %LRG_PROCEDURAL_TEXTURE_ERROR.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -118,6 +128,8 @@ GType lrg_procedural_texture_error_get_type (void) G_GNUC_CONST;
  * lrg_procedural_texture_error_quark:
  *
  * Returns: the error domain of #LrgProceduralTexture
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GQuark lrg_procedural_texture_error_quark (void);
@@ -137,6 +149,8 @@ GQuark lrg_procedural_texture_error_quark (void);
  *   green and blue, the packing of %LRG_MATERIAL_SLOT_ORM
  *
  * What an image of a procedural texture shows.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -170,6 +184,8 @@ GType lrg_procedural_channel_get_type (void) G_GNUC_CONST;
  *
  * The graphs that come with the engine.  Their parameters are listed by
  * lrg_procedural_texture_list_parameters().
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -198,6 +214,8 @@ GType lrg_procedural_preset_get_type (void) G_GNUC_CONST;
  * @n_components: 1 to 4
  *
  * One named layer of an #LrgProceduralPoint.
+ *
+ * Since: 0.34
  */
 typedef struct
 {
@@ -233,6 +251,8 @@ typedef struct _LrgProceduralPoint LrgProceduralPoint;
  *
  * The surface point a texture is evaluated at.  Start from
  * lrg_procedural_point_init() and set what you know.
+ *
+ * Since: 0.34
  */
 struct _LrgProceduralPoint
 {
@@ -259,6 +279,8 @@ struct _LrgProceduralPoint
  * lrg_procedural_point_get_type:
  *
  * Returns: the #GType of #LrgProceduralPoint
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_procedural_point_get_type (void) G_GNUC_CONST;
@@ -269,6 +291,8 @@ GType lrg_procedural_point_get_type (void) G_GNUC_CONST;
  *
  * Sets @self to the origin with the normal +Y, a white colour, no layers
  * and no footprint.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_procedural_point_init (LrgProceduralPoint *self);
@@ -277,6 +301,8 @@ void lrg_procedural_point_init (LrgProceduralPoint *self);
  * lrg_procedural_point_new:
  *
  * Returns: (transfer full): a point set by lrg_procedural_point_init()
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgProceduralPoint * lrg_procedural_point_new (void);
@@ -286,6 +312,8 @@ LrgProceduralPoint * lrg_procedural_point_new (void);
  * @self: an #LrgProceduralPoint
  *
  * Returns: (transfer full): a copy
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgProceduralPoint * lrg_procedural_point_copy (const LrgProceduralPoint *self);
@@ -296,6 +324,8 @@ LrgProceduralPoint * lrg_procedural_point_copy (const LrgProceduralPoint *self);
  *
  * Frees a point made by lrg_procedural_point_new() or
  * lrg_procedural_point_copy().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_procedural_point_free (LrgProceduralPoint *self);
@@ -311,6 +341,8 @@ void lrg_procedural_point_free (LrgProceduralPoint *self);
  *
  * Returns: %FALSE when the point already carries
  *   %LRG_PROCEDURAL_POINT_MAX_LAYERS other layers
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_point_set_layer (LrgProceduralPoint *self,
@@ -334,6 +366,8 @@ gboolean lrg_procedural_point_set_layer (LrgProceduralPoint *self,
  *
  * Returns: %FALSE when @triangle does not exist or names a vertex the mesh
  *   does not have
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_point_set_from_mesh (LrgProceduralPoint *self,
@@ -365,6 +399,8 @@ typedef struct _LrgProceduralSample LrgProceduralSample;
  * @alpha_clip: the alpha below which the surface is cut away
  *
  * What a procedural texture gives at one point.
+ *
+ * Since: 0.34
  */
 struct _LrgProceduralSample
 {
@@ -384,6 +420,8 @@ struct _LrgProceduralSample
  * lrg_procedural_sample_get_type:
  *
  * Returns: the #GType of #LrgProceduralSample
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_procedural_sample_get_type (void) G_GNUC_CONST;
@@ -393,6 +431,8 @@ GType lrg_procedural_sample_get_type (void) G_GNUC_CONST;
  * @self: an #LrgProceduralSample
  *
  * Returns: (transfer full): a copy
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgProceduralSample * lrg_procedural_sample_copy (const LrgProceduralSample *self);
@@ -402,6 +442,8 @@ LrgProceduralSample * lrg_procedural_sample_copy (const LrgProceduralSample *sel
  * @self: (nullable): an #LrgProceduralSample
  *
  * Frees a copy.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_procedural_sample_free (LrgProceduralSample *self);
@@ -423,6 +465,8 @@ G_DECLARE_FINAL_TYPE (LrgProceduralTexture, lrg_procedural_texture, LRG, PROCEDU
  * lrg_procedural_texture_list_node_types:
  *
  * Returns: (transfer full) (array zero-terminated=1): every node type
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GStrv lrg_procedural_texture_list_node_types (void);
@@ -433,6 +477,8 @@ GStrv lrg_procedural_texture_list_node_types (void);
  *
  * Returns: (transfer full) (nullable) (array zero-terminated=1): the names
  *   of its inputs, or %NULL for an unknown type
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GStrv lrg_procedural_texture_node_type_get_inputs (const gchar *type);
@@ -443,6 +489,8 @@ GStrv lrg_procedural_texture_node_type_get_inputs (const gchar *type);
  *
  * Returns: (transfer full) (nullable) (array zero-terminated=1): the names
  *   of its outputs, or %NULL for an unknown type
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GStrv lrg_procedural_texture_node_type_get_outputs (const gchar *type);
@@ -453,6 +501,8 @@ GStrv lrg_procedural_texture_node_type_get_outputs (const gchar *type);
  *
  * Returns: (transfer full) (nullable) (array zero-terminated=1): the names
  *   of its parameters, or %NULL for an unknown type
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GStrv lrg_procedural_texture_node_type_get_params (const gchar *type);
@@ -463,6 +513,8 @@ GStrv lrg_procedural_texture_node_type_get_params (const gchar *type);
  * lrg_procedural_texture_new:
  *
  * Returns: (transfer full): an empty graph
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgProceduralTexture * lrg_procedural_texture_new (void);
@@ -472,6 +524,8 @@ LrgProceduralTexture * lrg_procedural_texture_new (void);
  * @preset: a built-in graph
  *
  * Returns: (transfer full): a new copy of the graph, free to change
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgProceduralTexture * lrg_procedural_texture_new_preset (LrgProceduralPreset preset);
@@ -482,6 +536,8 @@ LrgProceduralTexture * lrg_procedural_texture_new_preset (LrgProceduralPreset pr
  * @error: return location for a #GError
  *
  * Returns: (transfer full) (nullable): the graph, or %NULL
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgProceduralTexture * lrg_procedural_texture_new_from_file (const gchar  *path,
@@ -500,6 +556,8 @@ LrgProceduralTexture * lrg_procedural_texture_new_from_file (const gchar  *path,
  * mismatches are reported by lrg_procedural_texture_prepare().
  *
  * Returns: (transfer full) (nullable): the graph, or %NULL
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgProceduralTexture * lrg_procedural_texture_new_from_data (const gchar  *data,
@@ -511,6 +569,8 @@ LrgProceduralTexture * lrg_procedural_texture_new_from_data (const gchar  *data,
  * @self: an #LrgProceduralTexture
  *
  * Returns: (transfer full): the YAML text of the graph and its settings
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_procedural_texture_to_data (LrgProceduralTexture *self);
@@ -522,6 +582,8 @@ gchar * lrg_procedural_texture_to_data (LrgProceduralTexture *self);
  * @error: return location for a #GError
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_save_to_file (LrgProceduralTexture  *self,
@@ -535,6 +597,8 @@ gboolean lrg_procedural_texture_save_to_file (LrgProceduralTexture  *self,
  * @self: an #LrgProceduralTexture
  *
  * Returns: (transfer none): the name ("untitled" by default)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_procedural_texture_get_name (LrgProceduralTexture *self);
@@ -543,6 +607,8 @@ const gchar * lrg_procedural_texture_get_name (LrgProceduralTexture *self);
  * lrg_procedural_texture_set_name:
  * @self: an #LrgProceduralTexture
  * @name: the name
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_procedural_texture_set_name (LrgProceduralTexture *self,
@@ -553,6 +619,8 @@ void lrg_procedural_texture_set_name (LrgProceduralTexture *self,
  * @self: an #LrgProceduralTexture
  *
  * Returns: the seed mixed into every node's own seed (0)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_procedural_texture_get_seed (LrgProceduralTexture *self);
@@ -561,6 +629,8 @@ guint lrg_procedural_texture_get_seed (LrgProceduralTexture *self);
  * lrg_procedural_texture_set_seed:
  * @self: an #LrgProceduralTexture
  * @seed: any number; another seed gives another piece of the same material
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_procedural_texture_set_seed (LrgProceduralTexture *self,
@@ -571,6 +641,8 @@ void lrg_procedural_texture_set_seed (LrgProceduralTexture *self,
  * @self: an #LrgProceduralTexture
  *
  * Returns: the distance a height of 1 stands for (0.01)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_procedural_texture_get_height_scale (LrgProceduralTexture *self);
@@ -580,6 +652,8 @@ gfloat lrg_procedural_texture_get_height_scale (LrgProceduralTexture *self);
  * @self: an #LrgProceduralTexture
  * @height_scale: distance, in the units of positions, of a height of 1;
  *   used for normals and displacement
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_procedural_texture_set_height_scale (LrgProceduralTexture *self,
@@ -590,6 +664,8 @@ void lrg_procedural_texture_set_height_scale (LrgProceduralTexture *self,
  * @self: an #LrgProceduralTexture
  *
  * Returns: the edge length of the square an image covers (1)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_procedural_texture_get_plane_size (LrgProceduralTexture *self);
@@ -600,6 +676,8 @@ gfloat lrg_procedural_texture_get_plane_size (LrgProceduralTexture *self);
  * @plane_size: edge length, in the units of positions, of the square an
  *   image covers.  Images show the plane z = 0 seen from +Z: u runs along
  *   +X and v (down the image) along -Y
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_procedural_texture_set_plane_size (LrgProceduralTexture *self,
@@ -610,6 +688,8 @@ void lrg_procedural_texture_set_plane_size (LrgProceduralTexture *self,
  * @self: an #LrgProceduralTexture
  *
  * Returns: whether images repeat without a seam (%FALSE)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_get_tileable (LrgProceduralTexture *self);
@@ -623,6 +703,8 @@ gboolean lrg_procedural_texture_get_tileable (LrgProceduralTexture *self);
  * of the pattern that lies past the opposite edge.  Patterns that repeat
  * by themselves (bricks, stripes and weaves with whole counts) are not
  * changed by it.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_procedural_texture_set_tileable (LrgProceduralTexture *self,
@@ -633,6 +715,8 @@ void lrg_procedural_texture_set_tileable (LrgProceduralTexture *self,
  * @self: an #LrgProceduralTexture
  *
  * Returns: the samples per pixel along each axis of an image (1)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_procedural_texture_get_samples (LrgProceduralTexture *self);
@@ -642,6 +726,8 @@ guint lrg_procedural_texture_get_samples (LrgProceduralTexture *self);
  * @self: an #LrgProceduralTexture
  * @samples: 1 to 8; the footprint already filters most detail, so 1 or 2
  *   is enough
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_procedural_texture_set_samples (LrgProceduralTexture *self,
@@ -658,6 +744,8 @@ void lrg_procedural_texture_set_samples (LrgProceduralTexture *self,
  * @error: return location for a #GError
  *
  * Returns: (transfer none) (nullable): the id of the node, or %NULL
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_procedural_texture_add_node (LrgProceduralTexture  *self,
@@ -673,6 +761,8 @@ const gchar * lrg_procedural_texture_add_node (LrgProceduralTexture  *self,
  * Removes a node and its links.
  *
  * Returns: %FALSE when there is no such node
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_remove_node (LrgProceduralTexture *self,
@@ -684,6 +774,8 @@ gboolean lrg_procedural_texture_remove_node (LrgProceduralTexture *self,
  *
  * Returns: (transfer full) (array zero-terminated=1): the node ids, in the
  *   order they were added
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GStrv lrg_procedural_texture_get_node_ids (LrgProceduralTexture *self);
@@ -694,6 +786,8 @@ GStrv lrg_procedural_texture_get_node_ids (LrgProceduralTexture *self);
  * @id: a node id
  *
  * Returns: (transfer none) (nullable): the type of the node, or %NULL
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_procedural_texture_get_node_type (LrgProceduralTexture *self,
@@ -711,6 +805,8 @@ const gchar * lrg_procedural_texture_get_node_type (LrgProceduralTexture *self,
  * Links an output to an input, replacing the link the input had.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_connect (LrgProceduralTexture  *self,
@@ -727,6 +823,8 @@ gboolean lrg_procedural_texture_connect (LrgProceduralTexture  *self,
  * @to_port: an input of @to_node
  *
  * Returns: %TRUE when a link was removed
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_disconnect (LrgProceduralTexture *self,
@@ -744,6 +842,8 @@ gboolean lrg_procedural_texture_disconnect (LrgProceduralTexture *self,
  *   fills every component
  *
  * Returns: %FALSE when the node or the port does not exist
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_set_input_value (LrgProceduralTexture *self,
@@ -761,6 +861,8 @@ gboolean lrg_procedural_texture_set_input_value (LrgProceduralTexture *self,
  *
  * Returns: %FALSE when the node has no such text parameter, or @value is
  *   not one of its choices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_set_node_param (LrgProceduralTexture *self,
@@ -777,6 +879,8 @@ gboolean lrg_procedural_texture_set_node_param (LrgProceduralTexture *self,
  * @n_values: 1 to 4, or 0 for the default
  *
  * Returns: %FALSE when the node has no such numeric parameter
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_set_node_values (LrgProceduralTexture *self,
@@ -796,6 +900,8 @@ gboolean lrg_procedural_texture_set_node_values (LrgProceduralTexture *self,
  * Replaces the stops of a colour ramp.
  *
  * Returns: %FALSE when @id is no ramp or @n_stops is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_set_ramp (LrgProceduralTexture *self,
@@ -810,6 +916,8 @@ gboolean lrg_procedural_texture_set_ramp (LrgProceduralTexture *self,
  *
  * Returns: (transfer full) (array zero-terminated=1): the names of the
  *   graph's `parameter` nodes, each once
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GStrv lrg_procedural_texture_list_parameters (LrgProceduralTexture *self);
@@ -822,6 +930,8 @@ GStrv lrg_procedural_texture_list_parameters (LrgProceduralTexture *self);
  *   unused components 0
  *
  * Returns: the number of components, 0 for an unknown name
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_procedural_texture_get_parameter (LrgProceduralTexture *self,
@@ -839,6 +949,8 @@ guint lrg_procedural_texture_get_parameter (LrgProceduralTexture *self,
  * Changes a value the graph exposes by name.
  *
  * Returns: %FALSE for an unknown name or a wrong count
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_set_parameter (LrgProceduralTexture *self,
@@ -858,6 +970,8 @@ gboolean lrg_procedural_texture_set_parameter (LrgProceduralTexture *self,
  * any number of threads at once while nobody changes it.
  *
  * Returns: %FALSE when the graph has an error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_prepare (LrgProceduralTexture  *self,
@@ -869,6 +983,8 @@ gboolean lrg_procedural_texture_prepare (LrgProceduralTexture  *self,
  *
  * Returns: whether the output depends on the curvature of the point, so a
  *   caller can skip computing it (%FALSE for a graph with an error)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_uses_curvature (LrgProceduralTexture *self);
@@ -878,6 +994,8 @@ gboolean lrg_procedural_texture_uses_curvature (LrgProceduralTexture *self);
  * @self: an #LrgProceduralTexture
  *
  * Returns: whether the output node's `height` is linked
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_uses_height (LrgProceduralTexture *self);
@@ -888,6 +1006,8 @@ gboolean lrg_procedural_texture_uses_height (LrgProceduralTexture *self);
  *
  * Returns: (transfer full) (array zero-terminated=1): the names of the mesh
  *   layers the graph reads, each once
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GStrv lrg_procedural_texture_list_layers (LrgProceduralTexture *self);
@@ -900,6 +1020,8 @@ GStrv lrg_procedural_texture_list_layers (LrgProceduralTexture *self);
  * @error: return location for a #GError
  *
  * Returns: %FALSE when the graph has an error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_evaluate (LrgProceduralTexture      *self,
@@ -918,6 +1040,8 @@ gboolean lrg_procedural_texture_evaluate (LrgProceduralTexture      *self,
  * without a texture).  Costs three evaluations of the height.
  *
  * Returns: %FALSE when the graph has an error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_evaluate_normal (LrgProceduralTexture      *self,
@@ -939,6 +1063,8 @@ gboolean lrg_procedural_texture_evaluate_normal (LrgProceduralTexture      *self
  * texture whose uv run from 0 to 1.
  *
  * Returns: (transfer full) (nullable): an RGBA8 image, or %NULL
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_procedural_texture_render_image (LrgProceduralTexture  *self,
@@ -966,6 +1092,8 @@ GrlImage * lrg_procedural_texture_render_image (LrgProceduralTexture  *self,
  * unlit material with its colour in the albedo map and no other maps.
  *
  * Returns: (transfer full) (nullable): the material, or %NULL
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMaterial * lrg_procedural_texture_save_material (LrgProceduralTexture  *self,
@@ -992,6 +1120,8 @@ LrgMaterial * lrg_procedural_texture_save_material (LrgProceduralTexture  *self,
  *
  * Returns: %FALSE when the graph has an error or a triangle of @mesh names a
  *   vertex it does not have; @mesh is then unchanged
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_apply_to_mesh (LrgProceduralTexture  *self,
@@ -1020,6 +1150,8 @@ gboolean lrg_procedural_texture_apply_to_mesh (LrgProceduralTexture  *self,
  * Returns: (transfer full) (nullable): an RGBA8 image, transparent outside
  *   the charts and their padding, or %NULL when the graph has an error, the
  *   mesh no uvs or a triangle a vertex that does not exist
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_procedural_texture_render_mesh_image (LrgProceduralTexture  *self,
@@ -1045,6 +1177,8 @@ GrlImage * lrg_procedural_texture_render_mesh_image (LrgProceduralTexture  *self
  * Compute the normals again afterwards.
  *
  * Returns: %FALSE on an error; @mesh is then unchanged
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_displace_mesh (LrgProceduralTexture  *self,
@@ -1064,6 +1198,8 @@ gboolean lrg_procedural_texture_displace_mesh (LrgProceduralTexture  *self,
  *
  * Returns: %FALSE when the mesh has no triangles, or one that names a vertex
  *   it does not have
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_procedural_texture_compute_curvature (LrgMeshData *mesh,

@@ -1194,6 +1194,8 @@ lrg_path_tracer_water_class_init (LrgPathTracerWaterClass *klass)
 	 * LrgPathTracerWater:level:
 	 *
 	 * The height (world Y) of the still surface.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_LEVEL] = g_param_spec_float ("level", NULL, "Height of the still surface",
 	                                             -G_MAXFLOAT, G_MAXFLOAT, 0.0f, rw);
@@ -1202,6 +1204,8 @@ lrg_path_tracer_water_class_init (LrgPathTracerWaterClass *klass)
 	 * LrgPathTracerWater:ior:
 	 *
 	 * The index of refraction.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_IOR] = g_param_spec_float ("ior", NULL, "Index of refraction", 1.0f, 4.0f, 1.333f, rw);
 
@@ -1209,6 +1213,8 @@ lrg_path_tracer_water_class_init (LrgPathTracerWaterClass *klass)
 	 * LrgPathTracerWater:time:
 	 *
 	 * The moment the waves are shown at, in seconds.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TIME] = g_param_spec_float ("time", NULL, "Wave clock in seconds",
 	                                            -G_MAXFLOAT, G_MAXFLOAT, 0.0f, rw);
@@ -1220,6 +1226,8 @@ lrg_path_tracer_water_class_init (LrgPathTracerWaterClass *klass)
 	 * bent slightly to fit, less with a larger tile.  Waves longer than a
 	 * quarter of the tile stay as they are and do not repeat, and none does
 	 * when the shortest is less than a 200th of the tile.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TILE_SIZE] = g_param_spec_float ("tile-size", NULL, "Repeat length of endless water",
 	                                                 0.01f, 1e6f, 32.0f, rw);

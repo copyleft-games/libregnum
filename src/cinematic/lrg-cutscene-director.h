@@ -65,6 +65,8 @@ typedef enum
  * lrg_cutscene_state_get_type:
  *
  * Returns: the #GType of #LrgCutsceneState
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_cutscene_state_get_type (void) G_GNUC_CONST;
@@ -97,6 +99,8 @@ typedef enum
  * lrg_cutscene_end_get_type:
  *
  * Returns: the #GType of #LrgCutsceneEnd
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_cutscene_end_get_type (void) G_GNUC_CONST;
@@ -123,6 +127,8 @@ typedef enum /*< flags >*/
  * lrg_cutscene_control_get_type:
  *
  * Returns: the #GType of #LrgCutsceneControl
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_cutscene_control_get_type (void) G_GNUC_CONST;

@@ -275,6 +275,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:width:
 	 *
 	 * Picture width in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_WIDTH] =
 		g_param_spec_uint ("width", NULL, "Picture width", 1, LRG_HDR_CANVAS_MAX_SIZE, 640, SETTING_FLAGS);
@@ -283,6 +285,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:height:
 	 *
 	 * Picture height in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_HEIGHT] =
 		g_param_spec_uint ("height", NULL, "Picture height", 1, LRG_HDR_CANVAS_MAX_SIZE, 360, SETTING_FLAGS);
@@ -292,6 +296,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * Light paths per pixel.  Noise halves with four times as many; powers
 	 * of two are spread best.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_SAMPLES] =
 		g_param_spec_uint ("samples", NULL, "Paths per pixel", 1, 1u << 24, 64, SETTING_FLAGS);
@@ -302,6 +308,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * Seconds after which rendering stops with the samples it has (at
 	 * least one per pixel); 0 = no limit.  A picture cut by the limit is
 	 * not reproducible.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_TIME_LIMIT] =
 		g_param_spec_float ("time-limit", NULL, "Seconds, 0 = none", 0.0f, 1e9f, 0.0f, SETTING_FLAGS);
@@ -312,6 +320,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * How often a path may be scattered by rough surfaces; 1 = direct
 	 * light and light reflected once by other surfaces, 0 = only the light
 	 * that comes straight from lights, glowing surfaces and the sky.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_MAX_BOUNCES] =
 		g_param_spec_uint ("max-bounces", NULL, "Rough reflections", 0, 1024, 8, SETTING_FLAGS);
@@ -321,6 +331,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * How many clear glass and water surfaces a path may cross on top of
 	 * that.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_MAX_SPECULAR_BOUNCES] =
 		g_param_spec_uint ("max-specular-bounces", NULL, "Clear glass surfaces", 0, 1024, 24, SETTING_FLAGS);
@@ -329,6 +341,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:seed:
 	 *
 	 * The seed of the noise.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_SEED] =
 		g_param_spec_uint ("seed", NULL, "Random seed", 0, G_MAXUINT, 1, SETTING_FLAGS);
@@ -338,6 +352,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * Worker threads; 0 = one per processor.  The picture does not depend
 	 * on it.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_THREADS] =
 		g_param_spec_uint ("threads", NULL, "Worker threads, 0 = all", 0, 1024, 0, SETTING_FLAGS);
@@ -346,6 +362,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:tile-size:
 	 *
 	 * Side of the squares the threads share out, in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_TILE_SIZE] =
 		g_param_spec_uint ("tile-size", NULL, "Tile side in pixels", 4, 1024, 32, SETTING_FLAGS);
@@ -355,6 +373,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * How far, in pixels, a pixel gathers light from (a tent filter); 0
 	 * samples pixel centres only.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_FILTER_RADIUS] =
 		g_param_spec_float ("filter-radius", NULL, "Pixel filter radius", 0.0f, 8.0f, 0.9f, SETTING_FLAGS);
@@ -364,6 +384,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * The most light one sample may add at the first rough surface; 0 = no
 	 * limit.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_CLAMP_DIRECT] =
 		g_param_spec_float ("clamp-direct", NULL, "Direct sample limit, 0 = none", 0.0f, G_MAXFLOAT, 0.0f,
@@ -374,6 +396,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * The most light one sample may add later on its path; 0 = no limit.
 	 * It removes fireflies at the cost of a little light.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_CLAMP_INDIRECT] =
 		g_param_spec_float ("clamp-indirect", NULL, "Indirect sample limit, 0 = none", 0.0f, G_MAXFLOAT, 10.0f,
@@ -384,6 +408,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * The size of point and spot lights without their own, in world units;
 	 * 0 gives hard shadows.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_LIGHT_RADIUS] =
 		g_param_spec_float ("light-radius", NULL, "Default light radius", 0.0f, G_MAXFLOAT, 0.05f, SETTING_FLAGS);
@@ -393,6 +419,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * The angular radius in degrees of directional lights without their
 	 * own; the real sun has 0.27.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_SUN_ANGLE] =
 		g_param_spec_float ("sun-angle", NULL, "Default sun radius in degrees", 0.0f, 45.0f, 0.27f, SETTING_FLAGS);
@@ -402,6 +430,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * The width in texels the environment is sampled with; 0 = 1024, or
 	 * the width of a larger panorama up to 4096.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_ENVIRONMENT_SIZE] =
 		g_param_spec_uint ("environment-size", NULL, "Sky table width, 0 = automatic", 0, 8192, 0, SETTING_FLAGS);
@@ -410,6 +440,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:denoise:
 	 *
 	 * Whether the colour output is denoised.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_DENOISE] =
 		g_param_spec_boolean ("denoise", NULL, "Remove noise", TRUE, SETTING_FLAGS);
@@ -419,6 +451,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * How large a difference the denoiser takes for noise: 1 suits most
 	 * pictures, less keeps more detail and more noise.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_DENOISE_STRENGTH] =
 		g_param_spec_float ("denoise-strength", NULL, "Denoiser strength", 0.0f, 8.0f, 1.0f, SETTING_FLAGS);
@@ -439,6 +473,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * Whether the sky lights the scene but is left out of the picture,
 	 * whose alpha then tells what is covered.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_TRANSPARENT_BACKGROUND] =
 		g_param_spec_boolean ("transparent-background", NULL, "Leave out the sky", FALSE, SETTING_FLAGS);
@@ -448,6 +484,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * Whether the camera sees point and spot lights and the sun as bright
 	 * balls and discs.  Reflections always show them.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_VISIBLE_LIGHTS] =
 		g_param_spec_boolean ("visible-lights", NULL, "Show lights", FALSE, SETTING_FLAGS);
@@ -458,6 +496,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * Whether point and spot lights fall off with the square of the
 	 * distance, with their colour x intensity at distance 1 and no range,
 	 * instead of the engine's falloff.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_INVERSE_SQUARE] =
 		g_param_spec_boolean ("inverse-square", NULL, "Physical light falloff", FALSE, SETTING_FLAGS);
@@ -468,6 +508,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * Whether light bundled by clear glass and water is followed.  It is
 	 * exact but needs very many samples unless the lights are large.
 	 * Otherwise clear glass casts a light, tinted shadow.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_CAUSTICS] =
 		g_param_spec_boolean ("caustics", NULL, "Follow light through glass", FALSE, SETTING_FLAGS);
@@ -477,6 +519,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 *
 	 * Whether single-sided materials are invisible from behind, as in
 	 * real-time drawing.  Otherwise every surface is solid.
+	 *
+	 * Since: 0.34
 	 */
 	setting_props[SPROP_BACKFACE_CULLING] =
 		g_param_spec_boolean ("backface-culling", NULL, "Single-sided surfaces", FALSE, SETTING_FLAGS);
@@ -974,6 +1018,8 @@ lrg_path_tracer_class_init (LrgPathTracerClass *klass)
 	 * LrgPathTracer:settings:
 	 *
 	 * The settings the next render uses.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SETTINGS] =
 		g_param_spec_object ("settings", NULL, "Settings", LRG_TYPE_PATH_TRACER_SETTINGS,
@@ -983,6 +1029,8 @@ lrg_path_tracer_class_init (LrgPathTracerClass *klass)
 	 * LrgPathTracer:running:
 	 *
 	 * Whether a render is under way.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_RUNNING] =
 		g_param_spec_boolean ("running", NULL, "Rendering", FALSE,
@@ -1012,6 +1060,8 @@ lrg_path_tracer_class_init (LrgPathTracerClass *klass)
 	 * lrg_path_tracer_render() or the main context that called
 	 * lrg_path_tracer_render_async(), and with 1 when it is done.
 	 * lrg_path_tracer_get_canvas() gives the picture so far.
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_PROGRESS] =
 		g_signal_new ("progress", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,

@@ -203,6 +203,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:padding:
 	 *
 	 * Texels filled around each chart.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PADDING] =
 		g_param_spec_uint ("padding", "Padding", "Texels filled around each chart",
@@ -212,6 +214,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:brush-radius:
 	 *
 	 * Radius of the brush in the units of the mesh.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BRUSH_RADIUS] =
 		g_param_spec_float ("brush-radius", "Brush radius", "Radius in mesh units",
@@ -221,6 +225,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:brush-hardness:
 	 *
 	 * Part of the radius with full paint.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BRUSH_HARDNESS] =
 		g_param_spec_float ("brush-hardness", "Brush hardness", "Part of the radius with full paint",
@@ -230,6 +236,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:brush-spacing:
 	 *
 	 * Distance between dabs, in radii.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BRUSH_SPACING] =
 		g_param_spec_float ("brush-spacing", "Brush spacing", "Distance between dabs in radii",
@@ -239,6 +247,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:max-angle:
 	 *
 	 * Surface turned further away than this many degrees is not painted.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MAX_ANGLE] =
 		g_param_spec_float ("max-angle", "Max angle", "Largest angle to the brush in degrees",
@@ -248,6 +258,8 @@ lrg_mesh_painter_class_init (LrgMeshPainterClass *klass)
 	 * LrgMeshPainter:erase:
 	 *
 	 * Whether strokes remove paint.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ERASE] =
 		g_param_spec_boolean ("erase", "Erase", "Whether strokes remove paint", FALSE, flags);

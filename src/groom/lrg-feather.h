@@ -34,6 +34,8 @@ G_BEGIN_DECLS
  *   distance and for weak machines
  *
  * How finely a coat or a feather is modelled.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -55,6 +57,8 @@ GType lrg_groom_detail_get_type (void) G_GNUC_CONST;
  * @LRG_FEATHER_PRESET_TAIL: a long, symmetric tail feather
  *
  * Starting points for #LrgFeather.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -78,6 +82,8 @@ G_DECLARE_FINAL_TYPE (LrgFeather, lrg_feather, LRG, FEATHER, GObject)
  * lrg_feather_new:
  *
  * Returns: (transfer full): a contour feather with the default settings
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgFeather * lrg_feather_new (void);
@@ -87,6 +93,8 @@ LrgFeather * lrg_feather_new (void);
  * @preset: the kind of feather
  *
  * Returns: (transfer full): a feather with the settings of @preset
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgFeather * lrg_feather_new_preset (LrgFeatherPreset preset);
@@ -96,6 +104,8 @@ LrgFeather * lrg_feather_new_preset (LrgFeatherPreset preset);
  * @self: an #LrgFeather
  *
  * Returns: (transfer full): a feather with the same settings
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgFeather * lrg_feather_copy (LrgFeather *self);
@@ -110,6 +120,8 @@ LrgFeather * lrg_feather_copy (LrgFeather *self);
  * @z: blue
  *
  * Returns: %FALSE when there is no such property
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_feather_set_vector (LrgFeather  *self,
@@ -125,6 +137,8 @@ gboolean lrg_feather_set_vector (LrgFeather  *self,
  * @out: (out caller-allocates) (array fixed-size=3): its value
  *
  * Returns: %FALSE when there is no such property
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_feather_get_vector (LrgFeather  *self,
@@ -146,6 +160,8 @@ gboolean lrg_feather_get_vector (LrgFeather  *self,
  * along the shaft.
  *
  * Returns: (transfer full): the mesh
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_feather_build (LrgFeather     *self,
@@ -163,6 +179,8 @@ LrgMeshData * lrg_feather_build (LrgFeather     *self,
  * seed.  Works without a window.
  *
  * Returns: (transfer full) (nullable): the image
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_feather_bake_texture (LrgFeather *self,

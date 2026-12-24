@@ -1361,6 +1361,8 @@ LrgFrameCapture * lrg_world3d_renderer_get_frame_capture (LrgWorld3DRenderer *se
  * pass data) and then writes its depth and no colour.
  *
  * Returns: %TRUE inside that pass
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_world3d_renderer_is_depth_pass (LrgWorld3DRenderer *self);
@@ -1407,6 +1409,8 @@ gboolean lrg_world3d_renderer_is_depth_pass (LrgWorld3DRenderer *self);
  * Returns: (transfer full) (nullable): an RGBA8 image, opaque when the
  *   background colour is, or %NULL with @error set
  *   (%G_IO_ERROR_NOT_INITIALIZED without a window)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_world3d_renderer_capture_still (LrgWorld3DRenderer  *self,
@@ -1430,6 +1434,8 @@ GrlImage * lrg_world3d_renderer_capture_still (LrgWorld3DRenderer  *self,
  * lrg_world3d_renderer_capture_still() from a view instead of a camera.
  *
  * Returns: (transfer full) (nullable): the image, or %NULL with @error set
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_world3d_renderer_capture_still_view (LrgWorld3DRenderer    *self,

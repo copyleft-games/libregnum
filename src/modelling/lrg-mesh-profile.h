@@ -43,6 +43,8 @@ G_DECLARE_FINAL_TYPE (LrgMeshProfile, lrg_mesh_profile, LRG, MESH_PROFILE, GObje
  * Creates an empty profile.
  *
  * Returns: (transfer full): a new #LrgMeshProfile
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshProfile * lrg_mesh_profile_new (gboolean closed);
@@ -57,6 +59,8 @@ LrgMeshProfile * lrg_mesh_profile_new (gboolean closed);
  * Creates a rectangle around the origin.
  *
  * Returns: (transfer full): a new #LrgMeshProfile
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshProfile * lrg_mesh_profile_new_rectangle (gfloat width,
@@ -72,6 +76,8 @@ LrgMeshProfile * lrg_mesh_profile_new_rectangle (gfloat width,
  * Creates a circle around the origin that is shaded round.
  *
  * Returns: (transfer full): a new #LrgMeshProfile
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshProfile * lrg_mesh_profile_new_circle (gfloat radius,
@@ -87,6 +93,8 @@ LrgMeshProfile * lrg_mesh_profile_new_circle (gfloat radius,
  * Creates a regular polygon or a star with sharp corners, one of them up.
  *
  * Returns: (transfer full): a new #LrgMeshProfile
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshProfile * lrg_mesh_profile_new_polygon (gfloat radius,
@@ -103,6 +111,8 @@ LrgMeshProfile * lrg_mesh_profile_new_polygon (gfloat radius,
  * Adds a point.  A line next to a smooth point is drawn as a curve of
  * lrg_mesh_profile_set_segments() pieces and shaded round at the point.
  * Between two corners it stays straight.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_profile_add_point (LrgMeshProfile *self,
@@ -115,6 +125,8 @@ void lrg_mesh_profile_add_point (LrgMeshProfile *self,
  * @self: an #LrgMeshProfile
  *
  * Returns: the number of points
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_profile_get_n_points (LrgMeshProfile *self);
@@ -128,6 +140,8 @@ guint lrg_mesh_profile_get_n_points (LrgMeshProfile *self);
  * @smooth: (out) (optional): whether the outline curves through it
  *
  * Returns: %FALSE when there is no such point
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_profile_get_point (LrgMeshProfile *self,
@@ -143,6 +157,8 @@ gboolean lrg_mesh_profile_get_point (LrgMeshProfile *self,
  *
  * Sets how finely curves are drawn.  The default is 8; with 1 smooth
  * points only affect the shading.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_profile_set_segments (LrgMeshProfile *self,
@@ -153,6 +169,8 @@ void lrg_mesh_profile_set_segments (LrgMeshProfile *self,
  * @self: an #LrgMeshProfile
  *
  * Returns: pieces per curved line
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_profile_get_segments (LrgMeshProfile *self);
@@ -162,6 +180,8 @@ guint lrg_mesh_profile_get_segments (LrgMeshProfile *self);
  * @self: an #LrgMeshProfile
  *
  * Returns: %TRUE when the profile goes round an area
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_profile_get_closed (LrgMeshProfile *self);
@@ -175,6 +195,8 @@ gboolean lrg_mesh_profile_get_closed (LrgMeshProfile *self);
  * not support holes.  Holes must not touch the outline or each other.
  *
  * Returns: %FALSE when one of the two is not closed, or @hole has holes
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_profile_add_hole (LrgMeshProfile *self,
@@ -196,6 +218,8 @@ G_DECLARE_FINAL_TYPE (LrgMeshPath, lrg_mesh_path, LRG, MESH_PATH, GObject)
  * Creates an empty path.
  *
  * Returns: (transfer full): a new #LrgMeshPath
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshPath * lrg_mesh_path_new (gboolean closed);
@@ -209,6 +233,8 @@ LrgMeshPath * lrg_mesh_path_new (gboolean closed);
  * @smooth: %TRUE to curve through the point, %FALSE for a corner
  *
  * Adds a point with scale 1 and no roll.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_path_add_point (LrgMeshPath *self,
@@ -228,6 +254,8 @@ void lrg_mesh_path_add_point (LrgMeshPath *self,
  * @roll: angle of the profile about the path in radians
  *
  * Adds a point.  Scale and roll change evenly to those of the next point.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_path_add_point_full (LrgMeshPath *self,
@@ -243,6 +271,8 @@ void lrg_mesh_path_add_point_full (LrgMeshPath *self,
  * @self: an #LrgMeshPath
  *
  * Returns: the number of points
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_path_get_n_points (LrgMeshPath *self);
@@ -254,6 +284,8 @@ guint lrg_mesh_path_get_n_points (LrgMeshPath *self);
  *
  * Sets how finely curves, and lines along which the scale or roll changes,
  * are drawn.  The default is 8.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_path_set_segments (LrgMeshPath *self,
@@ -264,6 +296,8 @@ void lrg_mesh_path_set_segments (LrgMeshPath *self,
  * @self: an #LrgMeshPath
  *
  * Returns: pieces per curved line
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_path_get_segments (LrgMeshPath *self);
@@ -273,6 +307,8 @@ guint lrg_mesh_path_get_segments (LrgMeshPath *self);
  * @self: an #LrgMeshPath
  *
  * Returns: %TRUE when the path is a loop
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_path_get_closed (LrgMeshPath *self);
@@ -299,6 +335,8 @@ gboolean lrg_mesh_path_get_closed (LrgMeshPath *self);
  *
  * Returns: (transfer full) (nullable): a new mesh, or %NULL when the
  *   profile has too few points, holes, or points left of the axis
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_lathe (LrgMeshProfile  *profile,
@@ -324,6 +362,8 @@ LrgMeshData * lrg_mesh_data_new_lathe (LrgMeshProfile  *profile,
  *
  * Returns: (transfer full) (nullable): a new mesh, or %NULL when the
  *   profile has too few points or crosses itself
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_extrude (LrgMeshProfile  *profile,
@@ -346,6 +386,8 @@ LrgMeshData * lrg_mesh_data_new_extrude (LrgMeshProfile  *profile,
  *
  * Returns: (transfer full) (nullable): a new mesh, or %NULL when there are
  *   too few points
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_sweep (LrgMeshProfile  *profile,
@@ -372,6 +414,8 @@ LrgMeshData * lrg_mesh_data_new_sweep (LrgMeshProfile  *profile,
  *
  * Returns: (transfer full) (nullable): a new mesh, or %NULL when the
  *   sections do not fit together
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_loft (LrgMeshProfile *const  *profiles,

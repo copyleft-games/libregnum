@@ -28,6 +28,8 @@ G_BEGIN_DECLS
  * LRG_EDITOR_RENDER_PANEL_ID:
  *
  * The dock panel id of the Render panel ("render").
+ *
+ * Since: 0.34
  */
 #define LRG_EDITOR_RENDER_PANEL_ID "render"
 
@@ -45,6 +47,8 @@ G_DECLARE_FINAL_TYPE (LrgEditorRenderPanel, lrg_editor_render_panel, LRG, EDITOR
  * camera "viewport").
  *
  * Returns: (transfer full): a new #LrgEditorRenderPanel
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorRenderPanel * lrg_editor_render_panel_new (LrgEditorApp *app);
@@ -54,6 +58,8 @@ LrgEditorRenderPanel * lrg_editor_render_panel_new (LrgEditorApp *app);
  * @app: the editor application
  *
  * Returns: (transfer none) (nullable): the panel of @app
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorRenderPanel * lrg_editor_render_panel_find (LrgEditorApp *app);
@@ -63,6 +69,8 @@ LrgEditorRenderPanel * lrg_editor_render_panel_find (LrgEditorApp *app);
  * @self: an #LrgEditorRenderPanel
  *
  * Returns: whether the panel films a sequence, or makes a still
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_render_panel_get_film (LrgEditorRenderPanel *self);
@@ -71,6 +79,8 @@ gboolean lrg_editor_render_panel_get_film (LrgEditorRenderPanel *self);
  * lrg_editor_render_panel_set_film:
  * @self: an #LrgEditorRenderPanel
  * @film: film a sequence, or make a still
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_render_panel_set_film (LrgEditorRenderPanel *self,
@@ -84,6 +94,8 @@ void lrg_editor_render_panel_set_film (LrgEditorRenderPanel *self,
  * Renders with the panel's settings, as its button does.
  *
  * Returns: (transfer none) (nullable): the job
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorJob * lrg_editor_render_panel_start (LrgEditorRenderPanel  *self,

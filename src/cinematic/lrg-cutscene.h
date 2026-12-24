@@ -71,6 +71,8 @@ typedef enum
  * lrg_cutscene_handback_get_type:
  *
  * Returns: the #GType of #LrgCutsceneHandback
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_cutscene_handback_get_type (void) G_GNUC_CONST;
@@ -103,6 +105,8 @@ typedef enum
  * lrg_cutscene_mark_get_type:
  *
  * Returns: the #GType of #LrgCutsceneMark
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_cutscene_mark_get_type (void) G_GNUC_CONST;
@@ -138,6 +142,8 @@ typedef enum /*< flags >*/
  * lrg_cutscene_hold_get_type:
  *
  * Returns: the #GType of #LrgCutsceneHold
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_cutscene_hold_get_type (void) G_GNUC_CONST;

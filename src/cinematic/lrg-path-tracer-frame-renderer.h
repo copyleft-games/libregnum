@@ -44,6 +44,8 @@ G_DECLARE_FINAL_TYPE (LrgPathTracerFrameRenderer, lrg_path_tracer_frame_renderer
  * frames differ from run to run.
  *
  * Returns: (transfer full): a new #LrgPathTracerFrameRenderer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPathTracerFrameRenderer * lrg_path_tracer_frame_renderer_new (LrgPathTracerSettings *settings);
@@ -54,6 +56,8 @@ LrgPathTracerFrameRenderer * lrg_path_tracer_frame_renderer_new (LrgPathTracerSe
  *
  * Returns: (transfer none): the quality settings, free to change between
  *   frames
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPathTracerSettings * lrg_path_tracer_frame_renderer_get_settings (LrgPathTracerFrameRenderer *self);
@@ -67,6 +71,8 @@ LrgPathTracerSettings * lrg_path_tracer_frame_renderer_get_settings (LrgPathTrac
  * are replaced at every frame.
  *
  * Returns: (transfer none): the path tracer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPathTracer * lrg_path_tracer_frame_renderer_get_tracer (LrgPathTracerFrameRenderer *self);
@@ -76,6 +82,8 @@ LrgPathTracer * lrg_path_tracer_frame_renderer_get_tracer (LrgPathTracerFrameRen
  * @self: an #LrgPathTracerFrameRenderer
  *
  * Returns: (transfer none) (nullable): the sky of worlds without one
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEnvironment * lrg_path_tracer_frame_renderer_get_environment (LrgPathTracerFrameRenderer *self);
@@ -88,6 +96,8 @@ LrgEnvironment * lrg_path_tracer_frame_renderer_get_environment (LrgPathTracerFr
  *
  * At first it is the sky dome #LrgWorld3DRenderer draws behind such a
  * world.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_frame_renderer_set_environment (LrgPathTracerFrameRenderer *self,
@@ -98,6 +108,8 @@ void lrg_path_tracer_frame_renderer_set_environment (LrgPathTracerFrameRenderer 
  * @self: an #LrgPathTracerFrameRenderer
  *
  * Returns: the curve that fits the light into the picture
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgTonemapOperator lrg_path_tracer_frame_renderer_get_tonemap (LrgPathTracerFrameRenderer *self);
@@ -110,6 +122,8 @@ LrgTonemapOperator lrg_path_tracer_frame_renderer_get_tonemap (LrgPathTracerFram
  *
  * Sets the curve, applied after the shot's exposure
  * (%LRG_TONEMAP_OPERATOR_ACES at first).
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_frame_renderer_set_tonemap (LrgPathTracerFrameRenderer *self,

@@ -80,6 +80,8 @@ LrgMeshRendererComponent * lrg_mesh_renderer_component_new_mesh (const gchar *me
  * lrg_mesh_renderer_component_set_mesh_data().
  *
  * Returns: (transfer full): a new #LrgMeshRendererComponent
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshRendererComponent * lrg_mesh_renderer_component_new_mesh_data (const LrgMeshData *mesh);
@@ -171,6 +173,8 @@ void lrg_mesh_renderer_component_set_model (LrgMeshRendererComponent *self,
  * Vertex colours multiply the material's base colour, so give a painted
  * mesh a white one.  Materials per slot:
  * lrg_mesh_renderer_component_set_slot_material().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_renderer_component_set_mesh_data (LrgMeshRendererComponent *self,
@@ -184,6 +188,8 @@ void lrg_mesh_renderer_component_set_mesh_data (LrgMeshRendererComponent *self,
  * way for a CPU renderer or baker to reach the geometry without a window.
  *
  * Returns: (transfer none) (nullable): the mesh; do not modify it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const LrgMeshData * lrg_mesh_renderer_component_get_mesh_data (LrgMeshRendererComponent *self);
@@ -402,6 +408,8 @@ void lrg_mesh_renderer_component_clear_submesh_materials (LrgMeshRendererCompone
  * Gives every mesh of the model that uses @slot a material.  Unlike
  * lrg_mesh_renderer_component_set_submesh_material(), which wins over
  * this, it does not depend on how a large mesh was split for the GPU.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_renderer_component_set_slot_material (LrgMeshRendererComponent *self,
@@ -414,6 +422,8 @@ void lrg_mesh_renderer_component_set_slot_material (LrgMeshRendererComponent *se
  * @slot: a material slot
  *
  * Returns: (transfer none) (nullable): the material set for @slot
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMaterial * lrg_mesh_renderer_component_get_slot_material (LrgMeshRendererComponent *self,

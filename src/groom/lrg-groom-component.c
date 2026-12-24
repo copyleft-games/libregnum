@@ -846,6 +846,8 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 * LrgGroomComponent:coat:
 	 *
 	 * The coat drawn.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_COAT] = g_param_spec_object ("coat", NULL, "Coat", LRG_TYPE_GROOM_COAT, rw);
 
@@ -854,6 +856,8 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 *
 	 * The detail drawn up close.  Full strands are for close-ups: a coat of
 	 * them has millions of triangles.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_BEST_DETAIL] = g_param_spec_enum ("best-detail", NULL, "Detail up close", LRG_TYPE_GROOM_DETAIL,
 	                                                  LRG_GROOM_DETAIL_CARD, rw);
@@ -862,6 +866,8 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 * LrgGroomComponent:card-distance:
 	 *
 	 * Beyond this distance full strands become cards.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_CARD_DISTANCE] = g_param_spec_float ("card-distance", NULL, "Where full strands end", 0.0f,
 	                                                     G_MAXFLOAT, 4.0f, rw);
@@ -870,6 +876,8 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 * LrgGroomComponent:simple-distance:
 	 *
 	 * Beyond this distance everything is drawn in the simple form.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SIMPLE_DISTANCE] = g_param_spec_float ("simple-distance", NULL, "Where cards end", 0.0f,
 	                                                       G_MAXFLOAT, 25.0f, rw);
@@ -878,6 +886,8 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 * LrgGroomComponent:gusts:
 	 *
 	 * How unsteady the wind is.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_GUSTS] = g_param_spec_float ("gusts", NULL, "Unsteadiness of the wind", 0.0f, 1.0f, 0.5f, rw);
 
@@ -886,6 +896,8 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 *
 	 * How far the coat stays behind the moving entity: the sway per unit of
 	 * speed.  0 turns it off.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MOTION_RESPONSE] = g_param_spec_float ("motion-response", NULL, "Sway per unit of speed", 0.0f,
 	                                                       10.0f, 0.05f, rw);
@@ -894,6 +906,8 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 * LrgGroomComponent:cast-shadows:
 	 *
 	 * Whether the coat casts shadows.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_CAST_SHADOWS] = g_param_spec_boolean ("cast-shadows", NULL, "Cast shadows", TRUE, rw);
 
@@ -927,6 +941,8 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 * LrgGroomComponent:layer:
 	 *
 	 * Render layer override 0 .. 31, or -1 for the entity's layer.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_LAYER] = g_param_spec_int ("layer", NULL, "Render layer (-1 entity)", -1, 31, -1, rw);
 

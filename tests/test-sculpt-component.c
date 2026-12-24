@@ -174,6 +174,45 @@ test_strokes (void)
 	assert_same_shape (clay, other);
 }
 
+/* A stroke taken back leaves the shape, the undo list and the other machines
+ * as they were. */
+static void
+test_cancel (void)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(LrgWorld3D) other_world = lrg_world3d_new ();
+	g_autoptr(GPtrArray)  sent = g_ptr_array_new_with_free_func ((GDestroyNotify) g_bytes_unref);
+	LrgSculptComponent   *clay = add_clay (world, LRG_PRIMITIVE_UV_SPHERE, NULL, NULL);
+	LrgSculptComponent   *other = add_clay (other_world, LRG_PRIMITIVE_UV_SPHERE, NULL, NULL);
+	const gfloat          eye[3] = { 0.0f, 0.0f, 5.0f };
+	const gfloat          way[3] = { 0.0f, 0.0f, -1.0f };
+	LrgMeshPoint          before;
+	LrgMeshPoint          after;
+
+	g_signal_connect (clay, "stroke-finished", G_CALLBACK (on_stroke), sent);
+	g_object_set (lrg_sculpt_component_get_settings (clay), "strength", 1.0f, "radius", 0.15f, NULL);
+	g_assert_true (lrg_sculpt_component_pick (clay, eye, way, &before));
+	g_assert_true (lrg_sculpt_component_pick (other, eye, way, NULL));
+	/* no stroke, nothing to take back */
+	lrg_sculpt_component_cancel_stroke (clay);
+
+	g_assert_true (lrg_sculpt_component_begin_stroke (clay, eye, way, 1.0f));
+	lrg_sculpt_component_continue_stroke (clay, eye, way, 1.0f);
+	lrg_sculpt_component_pick (clay, eye, way, &after);
+	g_assert_cmpfloat (after.position[2], >, before.position[2] + 0.005f);
+	lrg_sculpt_component_cancel_stroke (clay);
+	lrg_sculpt_component_end_stroke (clay);
+	assert_same_shape (clay, other);
+	g_assert_cmpuint (sent->len, ==, 0);
+	g_assert_false (lrg_sculpt_component_undo (clay));
+
+	/* the next stroke is a stroke like any other */
+	g_assert_true (lrg_sculpt_component_begin_stroke (clay, eye, way, 1.0f));
+	lrg_sculpt_component_end_stroke (clay);
+	g_assert_cmpuint (sent->len, ==, 1);
+	g_assert_true (lrg_sculpt_component_undo (clay));
+}
+
 static void
 test_saved_game (void)
 {
@@ -642,6 +681,7 @@ main (int   argc,
 	gpu_ready = gpu_init ();
 
 	g_test_add_func ("/sculpt-component/strokes", test_strokes);
+	g_test_add_func ("/sculpt-component/cancel", test_cancel);
 	g_test_add_func ("/sculpt-component/saved-game", test_saved_game);
 	g_test_add_func ("/sculpt-component/late-model", test_late_model);
 	g_test_add_func ("/sculpt-component/collider", test_collider);

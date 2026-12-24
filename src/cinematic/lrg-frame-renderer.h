@@ -66,6 +66,8 @@ typedef struct _LrgFrameSample LrgFrameSample;
  *
  * Which part of a frame is being drawn.  With one sample the lens and
  * pixel positions are 0 (the centre).
+ *
+ * Since: 0.34
  */
 struct _LrgFrameSample
 {
@@ -93,6 +95,8 @@ struct _LrgFrameSample
  * Fills @sample, spreading the lens and pixel positions of a frame's
  * samples evenly (a fixed low-discrepancy sequence, the same in every
  * frame, so still parts of a picture do not shimmer).
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_frame_sample_init (LrgFrameSample *sample,
@@ -118,6 +122,8 @@ G_DECLARE_INTERFACE (LrgFrameRenderer, lrg_frame_renderer, LRG, FRAME_RENDERER, 
  *
  * What a frame renderer implements.  See the notes at the top of this
  * header for what render() must keep to.
+ *
+ * Since: 0.34
  */
 struct _LrgFrameRendererInterface
 {
@@ -149,6 +155,8 @@ struct _LrgFrameRendererInterface
  * Gets ready to draw pictures of a size.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_frame_renderer_begin (LrgFrameRenderer  *self,
@@ -168,6 +176,8 @@ gboolean lrg_frame_renderer_begin (LrgFrameRenderer  *self,
  * Draws one sample of a frame.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_frame_renderer_render (LrgFrameRenderer      *self,
@@ -182,6 +192,8 @@ gboolean lrg_frame_renderer_render (LrgFrameRenderer      *self,
  * @self: an #LrgFrameRenderer
  *
  * Ends a run started with lrg_frame_renderer_begin().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_frame_renderer_end (LrgFrameRenderer *self);

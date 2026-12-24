@@ -42,6 +42,8 @@ G_BEGIN_DECLS
  * @LRG_CAMERA_RIG_STAGE_NOISE: moves the finished shot
  *
  * When a rig runs.  Rigs of one stage run in the order they were added.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -55,6 +57,8 @@ typedef enum
  * lrg_camera_rig_stage_get_type:
  *
  * Returns: the #GType of #LrgCameraRigStage
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GType lrg_camera_rig_stage_get_type (void) G_GNUC_CONST;
@@ -72,6 +76,8 @@ typedef struct _LrgCameraRigPose LrgCameraRigPose;
  * @focus_distance: distance in focus, world units
  *
  * What the rigs of one entity hand from one to the next.
+ *
+ * Since: 0.34
  */
 struct _LrgCameraRigPose
 {
@@ -98,6 +104,8 @@ G_DECLARE_DERIVABLE_TYPE (LrgCameraRig, lrg_camera_rig, LRG, CAMERA_RIG, LrgComp
  *   distance travelled), so the next @apply goes straight to its goal
  *
  * The class structure of #LrgCameraRig.
+ *
+ * Since: 0.34
  */
 struct _LrgCameraRigClass
 {
@@ -120,6 +128,8 @@ struct _LrgCameraRigClass
  * @self: an #LrgCameraRig
  *
  * Returns: (nullable): the GUID or name of the entity the rig works on
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_camera_rig_get_target (LrgCameraRig *self);
@@ -134,6 +144,8 @@ const gchar * lrg_camera_rig_get_target (LrgCameraRig *self);
  * @z: the same for Z
  *
  * Sets #LrgCameraRig:target and #LrgCameraRig:target-x, -y and -z.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_rig_set_target (LrgCameraRig *self,
@@ -151,6 +163,8 @@ void lrg_camera_rig_set_target (LrgCameraRig *self,
  *
  * Returns: %FALSE when a target is named that the world does not have (a
  *   rig then leaves the camera alone)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_camera_rig_get_target_position (LrgCameraRig *self,
@@ -164,6 +178,8 @@ gboolean lrg_camera_rig_get_target_position (LrgCameraRig *self,
  * Looks an entity of the rig's world up, by GUID first.
  *
  * Returns: (transfer none) (nullable): the entity
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEntity3D * lrg_camera_rig_find_entity (LrgCameraRig *self,
@@ -174,6 +190,8 @@ LrgEntity3D * lrg_camera_rig_find_entity (LrgCameraRig *self,
  * @self: an #LrgCameraRig
  *
  * Returns: the damping time in seconds
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_camera_rig_get_damping (LrgCameraRig *self);
@@ -185,6 +203,8 @@ gfloat lrg_camera_rig_get_damping (LrgCameraRig *self);
  *   to a goal is covered, after three times this long 95 %
  *
  * Sets how lazily the rig follows.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_rig_set_damping (LrgCameraRig *self,
@@ -199,6 +219,8 @@ void lrg_camera_rig_set_damping (LrgCameraRig *self,
  * exp (-@delta / damping).  Two half steps cover what one whole step does.
  *
  * Returns: 0 .. 1, 1 without damping
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_camera_rig_get_damping_factor (LrgCameraRig *self,
@@ -209,6 +231,8 @@ gfloat lrg_camera_rig_get_damping_factor (LrgCameraRig *self,
  * @self: an #LrgCameraRig
  *
  * Returns: how much of the rig's result is used
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_camera_rig_get_weight (LrgCameraRig *self);
@@ -220,6 +244,8 @@ gfloat lrg_camera_rig_get_weight (LrgCameraRig *self);
  *
  * Sets the blend between the pose the rig was given and the one it made.
  * Key it in a sequence to ease a rig in or out.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_rig_set_weight (LrgCameraRig *self,
@@ -231,6 +257,8 @@ void lrg_camera_rig_set_weight (LrgCameraRig *self,
  *
  * Forgets damping and travelled distance: the next step snaps to the goal.
  * Call it after teleporting a target.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_rig_reset (LrgCameraRig *self);
@@ -243,6 +271,8 @@ void lrg_camera_rig_reset (LrgCameraRig *self);
  * Runs every enabled rig of @entity once, then moves the entity and
  * updates its #LrgPhysicalCamera and #LrgCameraComponent.  Late update
  * does this; call it only for an entity whose world is not stepped.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_rig_update_entity (LrgEntity3D *entity,
@@ -259,6 +289,8 @@ void lrg_camera_rig_update_entity (LrgEntity3D *entity,
  *
  * The level camera rotation (yaw, then pitch, no roll) that shows a target
  * at a given place in the picture.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_camera_rig_solve_aim (const gfloat *direction,

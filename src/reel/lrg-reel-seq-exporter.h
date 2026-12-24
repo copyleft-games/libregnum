@@ -76,6 +76,8 @@ lrg_reel_seq_exporter_get_frame_count (LrgReelSeqExporter *self);
  * of a sequence (a resumed or divided render).  Call it after
  * lrg_reel_exporter_begin(), which starts at 0.
  * lrg_reel_seq_exporter_get_frame_count() then returns the next number.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -89,6 +91,8 @@ lrg_reel_seq_exporter_set_index (LrgReelSeqExporter *self,
  *
  * Returns: (transfer full) (type filename): the file frame @index is
  *   written to
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar *

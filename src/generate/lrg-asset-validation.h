@@ -37,6 +37,8 @@ G_BEGIN_DECLS
  *
  * How large a generated asset may be. The values in brackets are those of
  * lrg_asset_limits_new().
+ *
+ * Since: 0.34
  */
 struct _LrgAssetLimits
 {
@@ -54,6 +56,8 @@ GType lrg_asset_limits_get_type (void) G_GNUC_CONST;
  * lrg_asset_limits_new:
  *
  * Returns: (transfer full): the default limits
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetLimits *
@@ -64,6 +68,8 @@ lrg_asset_limits_new (void);
  * @self: an #LrgAssetLimits
  *
  * Returns: (transfer full): a copy
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetLimits *
@@ -72,6 +78,8 @@ lrg_asset_limits_copy (const LrgAssetLimits *self);
 /**
  * lrg_asset_limits_free:
  * @self: (nullable): an #LrgAssetLimits
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -89,6 +97,8 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgAssetLimits, lrg_asset_limits_free)
  * Returns: (transfer none) (nullable): "image/png", "image/jpeg",
  *   "image/webp", "image/gif" or "model/gltf-binary", %NULL for anything
  *   else
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -108,6 +118,8 @@ lrg_asset_sniff_type (GBytes *data);
  * Returns: (transfer full) (nullable): the image, or %NULL with
  *   %LRG_ASSET_GENERATION_ERROR_INVALID_DATA or
  *   %LRG_ASSET_GENERATION_ERROR_TOO_LARGE
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage *
@@ -133,6 +145,8 @@ lrg_asset_validate_image (GBytes                *data,
  * Returns: (transfer full) (nullable): the geometry, or %NULL with
  *   %LRG_ASSET_GENERATION_ERROR_INVALID_DATA or
  *   %LRG_ASSET_GENERATION_ERROR_TOO_LARGE
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgGltfGeometry *

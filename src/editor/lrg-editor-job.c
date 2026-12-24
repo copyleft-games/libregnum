@@ -560,6 +560,8 @@ lrg_editor_job_class_init (LrgEditorJobClass *klass)
 	 *
 	 * The job is done, failed or was cancelled
 	 * (lrg_editor_job_get_state()).
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_FINISHED] = g_signal_new ("finished", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
 	                                         NULL, G_TYPE_NONE, 0);

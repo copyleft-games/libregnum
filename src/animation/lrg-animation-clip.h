@@ -542,6 +542,8 @@ gboolean                lrg_animation_clip_sample_weights   (LrgAnimationClip *s
  * arrays belong to the clip.
  *
  * Returns: %FALSE when @channel is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean                lrg_animation_clip_get_weights_channel_keys (LrgAnimationClip           *self,

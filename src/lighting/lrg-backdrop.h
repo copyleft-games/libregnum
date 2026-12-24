@@ -45,6 +45,8 @@ G_BEGIN_DECLS
  * @LRG_BACKDROP_SKY_SUNSET: a low evening sun under broken cloud
  *
  * The weather of an #LrgBackdrop.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -72,6 +74,8 @@ GType lrg_backdrop_sky_get_type (void) G_GNUC_CONST;
  *   and the time do not matter
  *
  * What stands around the viewer of an #LrgBackdrop.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -93,6 +97,8 @@ GType lrg_backdrop_scenery_get_type (void) G_GNUC_CONST;
  *
  * The value of #LrgBackdrop:time-of-day and #LrgBackdrop:cloud-cover that
  * leaves the choice to the sky.
+ *
+ * Since: 0.34
  */
 #define LRG_BACKDROP_AUTO (-1.0f)
 
@@ -107,6 +113,8 @@ G_DECLARE_FINAL_TYPE (LrgBackdrop, lrg_backdrop, LRG, BACKDROP, GObject)
  * @scenery: what stands around
  *
  * Returns: (transfer full): a new backdrop
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgBackdrop * lrg_backdrop_new (LrgBackdropSky     sky,
@@ -117,6 +125,8 @@ LrgBackdrop * lrg_backdrop_new (LrgBackdropSky     sky,
  * @self: an #LrgBackdrop
  *
  * Returns: the weather
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgBackdropSky lrg_backdrop_get_sky (LrgBackdrop *self);
@@ -125,6 +135,8 @@ LrgBackdropSky lrg_backdrop_get_sky (LrgBackdrop *self);
  * lrg_backdrop_set_sky:
  * @self: an #LrgBackdrop
  * @sky: the weather
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_sky (LrgBackdrop    *self,
@@ -135,6 +147,8 @@ void lrg_backdrop_set_sky (LrgBackdrop    *self,
  * @self: an #LrgBackdrop
  *
  * Returns: what stands around
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgBackdropScenery lrg_backdrop_get_scenery (LrgBackdrop *self);
@@ -143,6 +157,8 @@ LrgBackdropScenery lrg_backdrop_get_scenery (LrgBackdrop *self);
  * lrg_backdrop_set_scenery:
  * @self: an #LrgBackdrop
  * @scenery: what stands around
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_scenery (LrgBackdrop        *self,
@@ -153,6 +169,8 @@ void lrg_backdrop_set_scenery (LrgBackdrop        *self,
  * @self: an #LrgBackdrop
  *
  * Returns: the seed
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_backdrop_get_seed (LrgBackdrop *self);
@@ -161,6 +179,8 @@ guint lrg_backdrop_get_seed (LrgBackdrop *self);
  * lrg_backdrop_set_seed:
  * @self: an #LrgBackdrop
  * @seed: any number; it decides every cloud, tree and window
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_seed (LrgBackdrop *self,
@@ -171,6 +191,8 @@ void lrg_backdrop_set_seed (LrgBackdrop *self,
  * @self: an #LrgBackdrop
  *
  * Returns: the hour, or %LRG_BACKDROP_AUTO
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_backdrop_get_time_of_day (LrgBackdrop *self);
@@ -184,6 +206,8 @@ gfloat lrg_backdrop_get_time_of_day (LrgBackdrop *self);
  * Places the sun on the path of an early summer day at
  * #LrgBackdrop:latitude: it rises near +X, stands highest over +Z (behind
  * a camera that looks down -Z) and sets near -X.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_time_of_day (LrgBackdrop *self,
@@ -194,6 +218,8 @@ void lrg_backdrop_set_time_of_day (LrgBackdrop *self,
  * @self: an #LrgBackdrop
  *
  * Returns: the latitude in degrees (45)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_backdrop_get_latitude (LrgBackdrop *self);
@@ -202,6 +228,8 @@ gfloat lrg_backdrop_get_latitude (LrgBackdrop *self);
  * lrg_backdrop_set_latitude:
  * @self: an #LrgBackdrop
  * @degrees: -66 .. 66, north positive; the sun climbs higher near 0
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_latitude (LrgBackdrop *self,
@@ -212,6 +240,8 @@ void lrg_backdrop_set_latitude (LrgBackdrop *self,
  * @self: an #LrgBackdrop
  *
  * Returns: the turn of the sun's path in degrees (0)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_backdrop_get_sun_heading (LrgBackdrop *self);
@@ -222,6 +252,8 @@ gfloat lrg_backdrop_get_sun_heading (LrgBackdrop *self);
  * @degrees: turns the sun's path about +Y (counter-clockwise seen from
  *   above) without the scenery; in a studio it turns the softboxes.  To
  *   turn everything use lrg_environment_set_rotation()
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_sun_heading (LrgBackdrop *self,
@@ -232,6 +264,8 @@ void lrg_backdrop_set_sun_heading (LrgBackdrop *self,
  * @self: an #LrgBackdrop
  *
  * Returns: the share of the sky under cloud, or %LRG_BACKDROP_AUTO
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_backdrop_get_cloud_cover (LrgBackdrop *self);
@@ -241,6 +275,8 @@ gfloat lrg_backdrop_get_cloud_cover (LrgBackdrop *self);
  * @self: an #LrgBackdrop
  * @cover: 0 .. 1, or %LRG_BACKDROP_AUTO for what suits the sky.  An
  *   overcast sky is closed whatever this says
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_cloud_cover (LrgBackdrop *self,
@@ -251,6 +287,8 @@ void lrg_backdrop_set_cloud_cover (LrgBackdrop *self,
  * @self: an #LrgBackdrop
  *
  * Returns: the haze (0.3)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_backdrop_get_haze (LrgBackdrop *self);
@@ -260,6 +298,8 @@ gfloat lrg_backdrop_get_haze (LrgBackdrop *self);
  * @self: an #LrgBackdrop
  * @haze: 0 (mountain air) .. 1 (fog on the horizon): whitens the sky near
  *   the sun and the horizon and hides distant scenery
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_haze (LrgBackdrop *self,
@@ -270,6 +310,8 @@ void lrg_backdrop_set_haze (LrgBackdrop *self,
  * @self: an #LrgBackdrop
  *
  * Returns: the exposure compensation in stops (0)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_backdrop_get_exposure (LrgBackdrop *self);
@@ -278,6 +320,8 @@ gfloat lrg_backdrop_get_exposure (LrgBackdrop *self);
  * lrg_backdrop_set_exposure:
  * @self: an #LrgBackdrop
  * @ev: stops the image and the sun are brightened by
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_exposure (LrgBackdrop *self,
@@ -288,6 +332,8 @@ void lrg_backdrop_set_exposure (LrgBackdrop *self,
  * @self: an #LrgBackdrop
  *
  * Returns: whether the brightness is evened out over the day (%TRUE)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_backdrop_get_auto_exposure (LrgBackdrop *self);
@@ -298,6 +344,8 @@ gboolean lrg_backdrop_get_auto_exposure (LrgBackdrop *self);
  * @auto_exposure: whether to brighten dim hours most of the way back to
  *   the light of noon, as a camera would.  Off, a sunset is as much darker
  *   than noon as in nature, and a night is black
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_auto_exposure (LrgBackdrop *self,
@@ -308,6 +356,8 @@ void lrg_backdrop_set_auto_exposure (LrgBackdrop *self,
  * @self: an #LrgBackdrop
  *
  * Returns: whether the image holds the sun's full light (%FALSE)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_backdrop_get_include_sun (LrgBackdrop *self);
@@ -322,6 +372,8 @@ gboolean lrg_backdrop_get_include_sun (LrgBackdrop *self);
  * the right thing together with a directional light set up by
  * lrg_backdrop_get_sun_light(), which casts shadows.  %TRUE puts all the
  * light into the image, for a renderer that has only the image.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_include_sun (LrgBackdrop *self,
@@ -332,6 +384,8 @@ void lrg_backdrop_set_include_sun (LrgBackdrop *self,
  * @self: an #LrgBackdrop
  *
  * Returns: the samples of the scenery per pixel along each axis (2)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_backdrop_get_samples (LrgBackdrop *self);
@@ -340,6 +394,8 @@ guint lrg_backdrop_get_samples (LrgBackdrop *self);
  * lrg_backdrop_set_samples:
  * @self: an #LrgBackdrop
  * @samples: 1 .. 8: smoother edges for more time
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_set_samples (LrgBackdrop *self,
@@ -350,6 +406,8 @@ void lrg_backdrop_set_samples (LrgBackdrop *self,
  * @self: an #LrgBackdrop
  * @out_direction: (out caller-allocates) (array fixed-size=3): unit
  *   direction from the ground to the sun (to the key softbox of a studio)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_get_sun_direction (LrgBackdrop *self,
@@ -365,6 +423,8 @@ void lrg_backdrop_get_sun_direction (LrgBackdrop *self,
  * units of the image, which is what the engine's lit shader calls the
  * light's colour.  Zero under an overcast sky, in a studio and when the
  * sun is down.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_get_sun_color (LrgBackdrop *self,
@@ -379,6 +439,8 @@ void lrg_backdrop_get_sun_color (LrgBackdrop *self,
  * lrg_world3d_renderer_sync_lights() or lrg_light_set_add_light_desc().
  * @out_light is initialised first; it is disabled when there is no direct
  * sunlight.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_get_sun_light (LrgBackdrop    *self,
@@ -392,6 +454,8 @@ void lrg_backdrop_get_sun_light (LrgBackdrop    *self,
  * Makes @light a directional light with the sun's colour and intensity
  * (0 when there is no direct sunlight) and turns its entity, when it has
  * one, so that it shines from the sun.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_backdrop_apply_to_light (LrgBackdrop       *self,
@@ -407,6 +471,8 @@ void lrg_backdrop_apply_to_light (LrgBackdrop       *self,
  *
  * Returns: (transfer full) (nullable): the linear image, or %NULL when
  *   @width is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgHdrImage * lrg_backdrop_render (LrgBackdrop *self,
@@ -422,6 +488,8 @@ LrgHdrImage * lrg_backdrop_render (LrgBackdrop *self,
  *
  * Returns: (transfer full) (nullable): the environment, or %NULL when
  *   @width is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgEnvironment * lrg_backdrop_create_environment (LrgBackdrop *self,

@@ -38,6 +38,8 @@ G_BEGIN_DECLS
  * LRG_MESH_PAINTER_MAX_SIZE:
  *
  * Largest width and height of the texture of an #LrgMeshPainter.
+ *
+ * Since: 0.34
  */
 #define LRG_MESH_PAINTER_MAX_SIZE (16384)
 
@@ -63,6 +65,8 @@ G_DECLARE_FINAL_TYPE (LrgMeshPainter, lrg_mesh_painter, LRG, MESH_PAINTER, GObje
  * Returns: (transfer full) (nullable): the painter with one transparent
  *   layer, or %NULL without triangles or uvs, or when the uvs repeat the
  *   texture too often (%LRG_MESH_DATA_ERROR_LIMIT)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshPainter * lrg_mesh_painter_new (const LrgMeshData  *mesh,
@@ -78,6 +82,8 @@ LrgMeshPainter * lrg_mesh_painter_new (const LrgMeshData  *mesh,
  * to the active one.  Keep every layer as large as the document.
  *
  * Returns: (transfer none): the document
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgImageDocument * lrg_mesh_painter_get_document (LrgMeshPainter *self);
@@ -88,6 +94,8 @@ LrgImageDocument * lrg_mesh_painter_get_document (LrgMeshPainter *self);
  *
  * Returns: (transfer none): the surface, for picking what is under the
  *   mouse
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshSurface * lrg_mesh_painter_get_surface (LrgMeshPainter *self);
@@ -99,6 +107,8 @@ LrgMeshSurface * lrg_mesh_painter_get_surface (LrgMeshPainter *self);
  * Flattens the visible layers.
  *
  * Returns: (transfer none): the texture; it changes with the next call
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_mesh_painter_get_image (LrgMeshPainter *self);
@@ -108,6 +118,8 @@ GrlImage * lrg_mesh_painter_get_image (LrgMeshPainter *self);
  * @self: an #LrgMeshPainter
  *
  * Returns: the part of the texture the mesh uses, 0 .. 1
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_mesh_painter_get_coverage (LrgMeshPainter *self);
@@ -124,6 +136,8 @@ gdouble lrg_mesh_painter_get_coverage (LrgMeshPainter *self);
  * call, for a partial upload.
  *
  * Returns: %FALSE (outputs 0) when nothing changed
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_painter_take_dirty_rect (LrgMeshPainter *self,
@@ -143,6 +157,8 @@ gboolean lrg_mesh_painter_take_dirty_rect (LrgMeshPainter *self,
  *
  * Sets how far paint reaches past the edge of the charts.  Bilinear
  * filtering needs 1 texel, each mipmap level doubles that.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_painter_set_padding (LrgMeshPainter *self,
@@ -153,6 +169,8 @@ void lrg_mesh_painter_set_padding (LrgMeshPainter *self,
  * @self: an #LrgMeshPainter
  *
  * Returns: texels filled around each chart
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_painter_get_padding (LrgMeshPainter *self);
@@ -164,6 +182,8 @@ guint lrg_mesh_painter_get_padding (LrgMeshPainter *self);
  *
  * Sets the size of the brush.  The default is a tenth of the mesh's
  * largest side.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_painter_set_brush_radius (LrgMeshPainter *self,
@@ -174,6 +194,8 @@ void lrg_mesh_painter_set_brush_radius (LrgMeshPainter *self,
  * @self: an #LrgMeshPainter
  *
  * Returns: the radius of the brush
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_mesh_painter_get_brush_radius (LrgMeshPainter *self);
@@ -185,6 +207,8 @@ gfloat lrg_mesh_painter_get_brush_radius (LrgMeshPainter *self);
  *   1 has a hard edge (default 0.5)
  *
  * Sets how soft the edge of the brush is.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_painter_set_brush_hardness (LrgMeshPainter *self,
@@ -195,6 +219,8 @@ void lrg_mesh_painter_set_brush_hardness (LrgMeshPainter *self,
  * @self: an #LrgMeshPainter
  *
  * Returns: the hardness of the brush
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_mesh_painter_get_brush_hardness (LrgMeshPainter *self);
@@ -209,6 +235,8 @@ gfloat lrg_mesh_painter_get_brush_hardness (LrgMeshPainter *self);
  *   one stroke does not add up
  *
  * Sets the paint.  The default is opaque white.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_painter_set_brush_color (LrgMeshPainter *self,
@@ -225,6 +253,8 @@ void lrg_mesh_painter_set_brush_color (LrgMeshPainter *self,
  * Makes the brush stamp an image, tinted with the brush colour, on the
  * plane of the surface.  It is 2 x the radius wide and high and its top
  * points along the mesh's up axis.  Hardness is not used.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_painter_set_brush_image (LrgMeshPainter *self,
@@ -236,6 +266,8 @@ void lrg_mesh_painter_set_brush_image (LrgMeshPainter *self,
  * @spacing: distance between dabs along a stroke, in radii (default 0.25)
  *
  * Sets how dense the dabs of a stroke are.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_painter_set_brush_spacing (LrgMeshPainter *self,
@@ -246,6 +278,8 @@ void lrg_mesh_painter_set_brush_spacing (LrgMeshPainter *self,
  * @self: an #LrgMeshPainter
  *
  * Returns: the distance between dabs, in radii
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_mesh_painter_get_brush_spacing (LrgMeshPainter *self);
@@ -258,6 +292,8 @@ gfloat lrg_mesh_painter_get_brush_spacing (LrgMeshPainter *self);
  * Leaves out surface turned further than this from the surface under the
  * brush, or from the projector of an image: it keeps paint off the other
  * side of a thin part.  180 paints everything in reach.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_painter_set_max_angle (LrgMeshPainter *self,
@@ -268,6 +304,8 @@ void lrg_mesh_painter_set_max_angle (LrgMeshPainter *self,
  * @self: an #LrgMeshPainter
  *
  * Returns: the angle in degrees
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_mesh_painter_get_max_angle (LrgMeshPainter *self);
@@ -278,6 +316,8 @@ gfloat lrg_mesh_painter_get_max_angle (LrgMeshPainter *self);
  * @erase: whether strokes remove paint from the layer
  *
  * Turns the brush into an eraser.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_painter_set_erase (LrgMeshPainter *self,
@@ -288,6 +328,8 @@ void lrg_mesh_painter_set_erase (LrgMeshPainter *self,
  * @self: an #LrgMeshPainter
  *
  * Returns: whether strokes erase
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_painter_get_erase (LrgMeshPainter *self);
@@ -305,6 +347,8 @@ gboolean lrg_mesh_painter_get_erase (LrgMeshPainter *self);
  * still running is ended first.
  *
  * Returns: %FALSE when the active layer is locked, moved or has another size
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_painter_begin_stroke (LrgMeshPainter *self);
@@ -321,6 +365,8 @@ gboolean lrg_mesh_painter_begin_stroke (LrgMeshPainter *self);
  * at once.  Does nothing outside a stroke.
  *
  * Returns: whether any texel was in reach
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_painter_stroke_to (LrgMeshPainter *self,
@@ -339,6 +385,8 @@ gboolean lrg_mesh_painter_stroke_to (LrgMeshPainter *self,
  * line across the gap.
  *
  * Returns: whether the ray hit and any texel was in reach
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_painter_stroke_ray (LrgMeshPainter *self,
@@ -351,6 +399,8 @@ gboolean lrg_mesh_painter_stroke_ray (LrgMeshPainter *self,
  * @self: an #LrgMeshPainter
  *
  * Ends the stroke.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_painter_end_stroke (LrgMeshPainter *self);
@@ -369,6 +419,8 @@ void lrg_mesh_painter_end_stroke (LrgMeshPainter *self);
  * Paints the brush colour everywhere (or erases everywhere).
  *
  * Returns: %FALSE when the active layer cannot be painted
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_painter_fill (LrgMeshPainter *self,
@@ -382,6 +434,8 @@ gboolean lrg_mesh_painter_fill (LrgMeshPainter *self,
  *
  * Returns: %FALSE without vertex colours, or when the active layer cannot
  *   be painted
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_painter_paint_vertex_colors (LrgMeshPainter *self);
@@ -403,6 +457,8 @@ gboolean lrg_mesh_painter_paint_vertex_colors (LrgMeshPainter *self);
  *
  * Returns: %FALSE when the active layer cannot be painted or the matrix
  *   cannot be inverted
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_painter_project_image (LrgMeshPainter *self,
@@ -427,6 +483,8 @@ gboolean lrg_mesh_painter_project_image (LrgMeshPainter *self,
  *
  * Returns: %FALSE when the active layer cannot be painted or the
  *   placement has no size
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_painter_project_decal (LrgMeshPainter *self,

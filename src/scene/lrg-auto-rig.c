@@ -278,6 +278,8 @@ lrg_auto_rig_class_init (LrgAutoRigClass *klass)
 	 * LrgAutoRig:template:
 	 *
 	 * The skeleton to fit.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TEMPLATE] =
 		g_param_spec_enum ("template", "Template", "The skeleton to fit", LRG_TYPE_RIG_TEMPLATE,
@@ -288,6 +290,8 @@ lrg_auto_rig_class_init (LrgAutoRigClass *klass)
 	 * LrgAutoRig:symmetric:
 	 *
 	 * Whether a marker on one side also counts for the other.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SYMMETRIC] =
 		g_param_spec_boolean ("symmetric", "Symmetric", "Whether the sides share markers", TRUE, flags);
@@ -296,6 +300,8 @@ lrg_auto_rig_class_init (LrgAutoRigClass *klass)
 	 * LrgAutoRig:resolution:
 	 *
 	 * Cells along the mesh's largest side.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_RESOLUTION] =
 		g_param_spec_uint ("resolution", "Resolution", "Cells along the largest side",
@@ -305,6 +311,8 @@ lrg_auto_rig_class_init (LrgAutoRigClass *klass)
 	 * LrgAutoRig:smoothing:
 	 *
 	 * How often weights are averaged with their neighbours'.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SMOOTHING] =
 		g_param_spec_uint ("smoothing", "Smoothing", "Smoothing passes over the weights",

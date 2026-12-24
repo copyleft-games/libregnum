@@ -263,6 +263,8 @@ lrg_asset_request_class_init (LrgAssetRequestClass *klass)
      * LrgAssetRequest:kind:
      *
      * What to make.
+     *
+     * Since: 0.34
      */
     properties[PROP_KIND] =
         g_param_spec_enum ("kind", NULL, NULL, LRG_TYPE_ASSET_KIND, LRG_ASSET_KIND_SPRITE,
@@ -271,18 +273,24 @@ lrg_asset_request_class_init (LrgAssetRequestClass *klass)
      * LrgAssetRequest:prompt:
      *
      * What the asset shows.
+     *
+     * Since: 0.34
      */
     properties[PROP_PROMPT] = g_param_spec_string ("prompt", NULL, NULL, NULL, flags);
     /**
      * LrgAssetRequest:negative-prompt:
      *
      * What must not be in it.
+     *
+     * Since: 0.34
      */
     properties[PROP_NEGATIVE_PROMPT] = g_param_spec_string ("negative-prompt", NULL, NULL, NULL, flags);
     /**
      * LrgAssetRequest:style:
      *
      * The style, kept apart so that a game can use one for all its assets.
+     *
+     * Since: 0.34
      */
     properties[PROP_STYLE] = g_param_spec_string ("style", NULL, NULL, NULL, flags);
     /**
@@ -291,12 +299,16 @@ lrg_asset_request_class_init (LrgAssetRequestClass *klass)
      * How the prompt is put together (lrg_asset_request_build_prompt()),
      * %NULL for lrg_asset_request_get_default_template(). "${prompt}" sends
      * the prompt as it is.
+     *
+     * Since: 0.34
      */
     properties[PROP_TEMPLATE] = g_param_spec_string ("template", NULL, NULL, NULL, flags);
     /**
      * LrgAssetRequest:model:
      *
      * The generator's model, %NULL for its default.
+     *
+     * Since: 0.34
      */
     properties[PROP_MODEL] = g_param_spec_string ("model", NULL, NULL, NULL, flags);
     /**
@@ -304,12 +316,16 @@ lrg_asset_request_class_init (LrgAssetRequestClass *klass)
      *
      * The licence note to record with the asset, %NULL for the
      * generator's.
+     *
+     * Since: 0.34
      */
     properties[PROP_LICENCE] = g_param_spec_string ("licence", NULL, NULL, NULL, flags);
     /**
      * LrgAssetRequest:seed:
      *
      * The seed, -1 to let the generator choose.
+     *
+     * Since: 0.34
      */
     properties[PROP_SEED] = g_param_spec_int64 ("seed", NULL, NULL, -1, G_MAXINT64, -1, flags);
     /**
@@ -317,6 +333,8 @@ lrg_asset_request_class_init (LrgAssetRequestClass *klass)
      *
      * Width of the finished image, 0 for whatever comes out of the
      * clean-up.
+     *
+     * Since: 0.34
      */
     properties[PROP_WIDTH] = g_param_spec_uint ("width", NULL, NULL, 0, MAX_SIZE, 0, flags);
     /**
@@ -324,6 +342,8 @@ lrg_asset_request_class_init (LrgAssetRequestClass *klass)
      *
      * Height of the finished image, 0 for whatever comes out of the
      * clean-up.
+     *
+     * Since: 0.34
      */
     properties[PROP_HEIGHT] = g_param_spec_uint ("height", NULL, NULL, 0, MAX_SIZE, 0, flags);
     /**
@@ -331,6 +351,8 @@ lrg_asset_request_class_init (LrgAssetRequestClass *klass)
      *
      * Width to generate in. Image models have sizes they were trained on;
      * a 32 pixel sprite is painted large and scaled.
+     *
+     * Since: 0.34
      */
     properties[PROP_SOURCE_WIDTH] =
         g_param_spec_uint ("source-width", NULL, NULL, 16, MAX_SOURCE_SIZE, DEFAULT_SOURCE, flags);
@@ -338,6 +360,8 @@ lrg_asset_request_class_init (LrgAssetRequestClass *klass)
      * LrgAssetRequest:source-height:
      *
      * Height to generate in.
+     *
+     * Since: 0.34
      */
     properties[PROP_SOURCE_HEIGHT] =
         g_param_spec_uint ("source-height", NULL, NULL, 16, MAX_SOURCE_SIZE, DEFAULT_SOURCE, flags);
@@ -345,6 +369,8 @@ lrg_asset_request_class_init (LrgAssetRequestClass *klass)
      * LrgAssetRequest:cleanup:
      *
      * What is done to the image, %NULL to only scale it.
+     *
+     * Since: 0.34
      */
     properties[PROP_CLEANUP] =
         g_param_spec_object ("cleanup", NULL, NULL, LRG_TYPE_ASSET_CLEANUP, flags);

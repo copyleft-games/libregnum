@@ -40,6 +40,8 @@ G_DECLARE_FINAL_TYPE (LrgHttpAssetGenerator, lrg_http_asset_generator, LRG, HTTP
  *
  * Returns: (transfer full) (nullable): the generator, or %NULL with
  *   %LRG_ASSET_GENERATION_ERROR_CONFIG or %LRG_ASSET_GENERATION_ERROR_IO
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgHttpAssetGenerator *
@@ -57,6 +59,8 @@ lrg_http_asset_generator_new_from_file (const gchar  *path,
  *
  * Returns: (transfer full) (nullable): the generator, or %NULL with
  *   %LRG_ASSET_GENERATION_ERROR_CONFIG
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgHttpAssetGenerator *
@@ -70,6 +74,8 @@ lrg_http_asset_generator_new_from_data (const gchar  *yaml,
  * Returns: whether this libregnum can send requests (SOUP=1). Without, a
  *   description still loads but every generation fails with
  *   %LRG_ASSET_GENERATION_ERROR_UNSUPPORTED
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
@@ -81,6 +87,8 @@ lrg_http_asset_generator_is_built_in (void);
  *
  * Returns: (transfer none): the address requests go to, to show before the
  *   first one
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *

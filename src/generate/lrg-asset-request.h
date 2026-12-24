@@ -37,6 +37,8 @@ G_DECLARE_FINAL_TYPE (LrgAssetRequest, lrg_asset_request, LRG, ASSET_REQUEST, GO
  * lrg_asset_cleanup_new_for_kind().
  *
  * Returns: (transfer full): a new #LrgAssetRequest
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetRequest *
@@ -52,6 +54,8 @@ lrg_asset_request_new (LrgAssetKind  kind,
  *
  * Returns: (transfer full): a deep copy (reference images are shared, they
  *   never change)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetRequest *
@@ -66,6 +70,8 @@ lrg_asset_request_copy (LrgAssetRequest *self);
  * UTF-8 and that the template can be expanded. lrg_asset_generator_generate_async() does this first.
  *
  * Returns: %FALSE with %LRG_ASSET_GENERATION_ERROR_INVALID_REQUEST
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
@@ -79,6 +85,8 @@ lrg_asset_request_validate (LrgAssetRequest  *self,
  * The prompt template used when #LrgAssetRequest:template is %NULL.
  *
  * Returns: (transfer none): the template
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -100,6 +108,8 @@ lrg_asset_request_get_default_template (LrgAssetKind kind);
  * Returns: (transfer full) (nullable): the prompt, or %NULL with
  *   %LRG_ASSET_GENERATION_ERROR_INVALID_REQUEST for an unknown variable or
  *   an open bracket
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar *
@@ -111,6 +121,8 @@ lrg_asset_request_build_prompt (LrgAssetRequest  *self,
  * @self: an #LrgAssetRequest
  *
  * Returns: what to make
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetKind
@@ -121,6 +133,8 @@ lrg_asset_request_get_kind (LrgAssetRequest *self);
  * @self: an #LrgAssetRequest
  *
  * Returns: (transfer none) (nullable): what it shows, before the template
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -131,6 +145,8 @@ lrg_asset_request_get_prompt (LrgAssetRequest *self);
  * @self: an #LrgAssetRequest
  *
  * Returns: (transfer none) (nullable): what must not be in it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -141,6 +157,8 @@ lrg_asset_request_get_negative_prompt (LrgAssetRequest *self);
  * @self: an #LrgAssetRequest
  *
  * Returns: (transfer none) (nullable): the style ("16-bit pixel art")
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -152,6 +170,8 @@ lrg_asset_request_get_style (LrgAssetRequest *self);
  *
  * Returns: (transfer none) (nullable): the model to use, %NULL for the
  *   generator's default
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -162,6 +182,8 @@ lrg_asset_request_get_model (LrgAssetRequest *self);
  * @self: an #LrgAssetRequest
  *
  * Returns: the seed, -1 when the generator chooses
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gint64
@@ -174,6 +196,8 @@ lrg_asset_request_get_seed (LrgAssetRequest *self);
  * @height: (out) (optional): #LrgAssetRequest:height
  *
  * The size of the finished image.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -188,6 +212,8 @@ lrg_asset_request_get_size (LrgAssetRequest *self,
  * @height: (out) (optional): #LrgAssetRequest:source-height
  *
  * The size the image is generated in, before the clean-up scales it.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -201,6 +227,8 @@ lrg_asset_request_get_source_size (LrgAssetRequest *self,
  *
  * Returns: (transfer none) (nullable): the licence note to record, %NULL
  *   for the generator's
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -212,6 +240,8 @@ lrg_asset_request_get_licence (LrgAssetRequest *self);
  *
  * Returns: (transfer none) (nullable): what is done to the image, %NULL
  *   for nothing but scaling
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAssetCleanup *
@@ -222,6 +252,8 @@ lrg_asset_request_get_cleanup (LrgAssetRequest *self);
  * @self: an #LrgAssetRequest
  * @cleanup: (nullable) (transfer none): what to do to the image, %NULL to
  *   only scale it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -242,6 +274,8 @@ lrg_asset_request_set_cleanup (LrgAssetRequest *self,
  * model, or an example of the style.
  *
  * Returns: %FALSE with @error when it is not a sound PNG or JPEG
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
@@ -261,6 +295,8 @@ lrg_asset_request_add_reference (LrgAssetRequest  *self,
  * lrg_asset_request_add_reference() for a file. It is read now.
  *
  * Returns: %FALSE with @error
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
@@ -274,6 +310,8 @@ lrg_asset_request_add_reference_file (LrgAssetRequest  *self,
  * @self: an #LrgAssetRequest
  *
  * Returns: the number of reference images
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint
@@ -288,6 +326,8 @@ lrg_asset_request_get_n_references (LrgAssetRequest *self);
  * @name: (out) (optional) (transfer none) (nullable): its name
  *
  * Returns: (transfer none) (nullable): the file, %NULL out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GBytes *
@@ -306,6 +346,8 @@ lrg_asset_request_get_reference (LrgAssetRequest  *self,
  * Sets a value for one service: `${param.NAME}` in the description of an
  * #LrgHttpAssetGenerator. Not for secrets: parameters are written to the
  * provenance record.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -319,6 +361,8 @@ lrg_asset_request_set_parameter (LrgAssetRequest *self,
  * @name: a name
  *
  * Returns: (transfer none) (nullable): the value
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *
@@ -331,6 +375,8 @@ lrg_asset_request_get_parameter (LrgAssetRequest *self,
  *
  * Returns: (transfer full) (array zero-terminated=1): the parameters'
  *   names, sorted
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar **

@@ -6738,6 +6738,8 @@ lrg_world3d_renderer_class_init (LrgWorld3DRendererClass *klass)
 	 * #LrgWorld3DRenderer::draw-overlay without writing depth and that the
 	 * effect should take for a surface, for example with
 	 * lrg_water_surface_draw_depth().  GPU renders only.
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_DRAW_DEPTH] =
 		g_signal_new ("draw-depth", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,

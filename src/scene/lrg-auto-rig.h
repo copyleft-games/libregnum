@@ -45,6 +45,8 @@ G_BEGIN_DECLS
  *
  * The skeletons #LrgAutoRig can fit.  Bones on a side end in ".L" or
  * ".R", the figure's own left and right.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -69,6 +71,8 @@ G_DECLARE_FINAL_TYPE (LrgAutoRig, lrg_auto_rig, LRG, AUTO_RIG, GObject)
  * Creates a rigger for meshes that stand upright (+Y) and look along +Z.
  *
  * Returns: (transfer full): a new #LrgAutoRig
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgAutoRig * lrg_auto_rig_new (LrgRigTemplate rig_template);
@@ -78,6 +82,8 @@ LrgAutoRig * lrg_auto_rig_new (LrgRigTemplate rig_template);
  * @self: an #LrgAutoRig
  *
  * Returns: the template
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgRigTemplate lrg_auto_rig_get_template (LrgAutoRig *self);
@@ -91,6 +97,8 @@ LrgRigTemplate lrg_auto_rig_get_template (LrgAutoRig *self);
  * tips ("head_end", "hand_end.L").
  *
  * Returns: (transfer full) (array zero-terminated=1): the names
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_auto_rig_list_markers (LrgAutoRig *self);
@@ -107,6 +115,8 @@ gchar ** lrg_auto_rig_list_markers (LrgAutoRig *self);
  * the elbow goes between it and the shoulder.
  *
  * Returns: %FALSE when the template has no such name
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_auto_rig_set_marker (LrgAutoRig  *self,
@@ -122,6 +132,8 @@ gboolean lrg_auto_rig_set_marker (LrgAutoRig  *self,
  * @out_position: (out caller-allocates) (array fixed-size=3): its position
  *
  * Returns: %FALSE (zero) when the marker is not set
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_auto_rig_get_marker (LrgAutoRig  *self,
@@ -133,6 +145,8 @@ gboolean lrg_auto_rig_get_marker (LrgAutoRig  *self,
  * @self: an #LrgAutoRig
  *
  * Forgets every marker.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_auto_rig_clear_markers (LrgAutoRig *self);
@@ -144,6 +158,8 @@ void lrg_auto_rig_clear_markers (LrgAutoRig *self);
  *   other (the default) unless that has its own
  *
  * Sets whether the two sides share markers.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_auto_rig_set_symmetric (LrgAutoRig *self,
@@ -154,6 +170,8 @@ void lrg_auto_rig_set_symmetric (LrgAutoRig *self,
  * @self: an #LrgAutoRig
  *
  * Returns: whether the two sides share markers
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_auto_rig_get_symmetric (LrgAutoRig *self);
@@ -165,6 +183,8 @@ gboolean lrg_auto_rig_get_symmetric (LrgAutoRig *self);
  * @z: z of that direction
  *
  * Tells which way the mesh faces.  The default is (0, 1).
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_auto_rig_set_forward (LrgAutoRig *self,
@@ -179,6 +199,8 @@ void lrg_auto_rig_set_forward (LrgAutoRig *self,
  * Sets how finely the inside of the body is divided.  Gaps thinner than a
  * cell (fingers, legs that touch) close up; time and memory grow with the
  * cube.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_auto_rig_set_resolution (LrgAutoRig *self,
@@ -189,6 +211,8 @@ void lrg_auto_rig_set_resolution (LrgAutoRig *self,
  * @self: an #LrgAutoRig
  *
  * Returns: cells along the largest side
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_auto_rig_get_resolution (LrgAutoRig *self);
@@ -200,6 +224,8 @@ guint lrg_auto_rig_get_resolution (LrgAutoRig *self);
  *
  * Sets how often weights are averaged with their neighbours'.  More makes
  * wider, softer bends; dense meshes take more passes for the same effect.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_auto_rig_set_smoothing (LrgAutoRig *self,
@@ -210,6 +236,8 @@ void lrg_auto_rig_set_smoothing (LrgAutoRig *self,
  * @self: an #LrgAutoRig
  *
  * Returns: the number of smoothing passes
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_auto_rig_get_smoothing (LrgAutoRig *self);
@@ -227,6 +255,8 @@ guint lrg_auto_rig_get_smoothing (LrgAutoRig *self);
  * Returns: (transfer full) (nullable): the skeleton, or %NULL when the
  *   mesh has no triangles, is not sound, or is smaller than 1e-5 or too far
  *   from the origin for its size (%LRG_MESH_DATA_ERROR_LIMIT)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSkeleton * lrg_auto_rig_fit (LrgAutoRig         *self,
@@ -250,6 +280,8 @@ LrgSkeleton * lrg_auto_rig_fit (LrgAutoRig         *self,
  *
  * Returns: %TRUE on success; %FALSE also for a skeleton that lacks an
  *   index or has a bone at no place (%LRG_MESH_DATA_ERROR_INVALID)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_auto_rig_bind (LrgAutoRig   *self,
@@ -266,6 +298,8 @@ gboolean lrg_auto_rig_bind (LrgAutoRig   *self,
  * Fits a skeleton and binds the mesh to it.
  *
  * Returns: (transfer full) (nullable): the skeleton
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSkeleton * lrg_auto_rig_rig (LrgAutoRig   *self,
@@ -284,6 +318,8 @@ LrgSkeleton * lrg_auto_rig_rig (LrgAutoRig   *self,
  *
  * Returns: (transfer full) (nullable): the posed mesh, or %NULL without
  *   joints and weights or when a joint has no bone
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_posed (const LrgMeshData  *self,

@@ -49,6 +49,8 @@ G_BEGIN_DECLS
  * LRG_CINEMATIC_ERROR:
  *
  * Error domain of #LrgCinematicRenderer and the frame renderers.
+ *
+ * Since: 0.34
  */
 #define LRG_CINEMATIC_ERROR (lrg_cinematic_error_quark ())
 
@@ -56,6 +58,8 @@ G_BEGIN_DECLS
  * lrg_cinematic_error_quark:
  *
  * Returns: the #GQuark of the #LRG_CINEMATIC_ERROR domain
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GQuark lrg_cinematic_error_quark (void);
@@ -75,6 +79,8 @@ GQuark lrg_cinematic_error_quark (void);
  *
  * Error codes of the #LRG_CINEMATIC_ERROR domain.  Exporter failures keep
  * their own domain; a cancelled render is %G_IO_ERROR_CANCELLED.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -91,6 +97,8 @@ typedef enum
  *
  * The file lrg_cinematic_renderer_render_images() leaves beside the frames
  * to recognise the settings they were made with.
+ *
+ * Since: 0.34
  */
 #define LRG_CINEMATIC_STAMP_NAME "cinematic.ini"
 
@@ -109,6 +117,8 @@ G_DECLARE_FINAL_TYPE (LrgCinematicRenderer, lrg_cinematic_renderer, LRG, CINEMAT
  * rate, over its whole length, with one sample per frame.
  *
  * Returns: (transfer full): a new #LrgCinematicRenderer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgCinematicRenderer * lrg_cinematic_renderer_new (LrgWorld3D       *world,
@@ -124,6 +134,8 @@ LrgCinematicRenderer * lrg_cinematic_renderer_new (LrgWorld3D       *world,
  * its playhead alone.  It never starts sounds.
  *
  * Returns: (transfer none): the player
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgSequencePlayer * lrg_cinematic_renderer_get_player (LrgCinematicRenderer *self);
@@ -133,6 +145,8 @@ LrgSequencePlayer * lrg_cinematic_renderer_get_player (LrgCinematicRenderer *sel
  * @self: an #LrgCinematicRenderer
  *
  * Returns: (transfer none): what draws the pictures
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgFrameRenderer * lrg_cinematic_renderer_get_frame_renderer (LrgCinematicRenderer *self);
@@ -144,6 +158,8 @@ LrgFrameRenderer * lrg_cinematic_renderer_get_frame_renderer (LrgCinematicRender
  * @height: picture height in pixels (1 .. 16384)
  *
  * Sets the size of the pictures.  Most video encoders need even numbers.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cinematic_renderer_set_size (LrgCinematicRenderer *self,
@@ -157,6 +173,8 @@ void lrg_cinematic_renderer_set_size (LrgCinematicRenderer *self,
  * @out_height: (out) (optional): the height
  *
  * Gets the size of the pictures.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cinematic_renderer_get_size (LrgCinematicRenderer *self,
@@ -169,6 +187,8 @@ void lrg_cinematic_renderer_get_size (LrgCinematicRenderer *self,
  * @fps: frames per second, or 0 for the sequence's
  *
  * Sets the frame rate.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cinematic_renderer_set_fps (LrgCinematicRenderer *self,
@@ -179,6 +199,8 @@ void lrg_cinematic_renderer_set_fps (LrgCinematicRenderer *self,
  * @self: an #LrgCinematicRenderer
  *
  * Returns: the frame rate used
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_cinematic_renderer_get_fps (LrgCinematicRenderer *self);
@@ -191,6 +213,8 @@ gdouble lrg_cinematic_renderer_get_fps (LrgCinematicRenderer *self);
  *
  * Films a part.  Frame numbers and times stay those of the whole, so
  * parts rendered separately fit together.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cinematic_renderer_set_range (LrgCinematicRenderer *self,
@@ -203,6 +227,8 @@ void lrg_cinematic_renderer_set_range (LrgCinematicRenderer *self,
  * @out_first: (out) (optional): the number of the first frame of the range
  *
  * Returns: how many frames the range has
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_cinematic_renderer_get_frames (LrgCinematicRenderer *self,
@@ -219,6 +245,8 @@ guint lrg_cinematic_renderer_get_frames (LrgCinematicRenderer *self,
  * Sets the quality; a frame costs @motion x @lens pictures.  A shot whose
  * shutter angle is 0 takes one moment whatever @motion is.  Lens positions
  * differ in every picture, so motion samples smooth depth of field too.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cinematic_renderer_set_samples (LrgCinematicRenderer *self,
@@ -232,6 +260,8 @@ void lrg_cinematic_renderer_set_samples (LrgCinematicRenderer *self,
  *   camera
  *
  * Sets the camera for the times the sequence has no camera cut for.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cinematic_renderer_set_camera (LrgCinematicRenderer *self,
@@ -244,6 +274,8 @@ void lrg_cinematic_renderer_set_camera (LrgCinematicRenderer *self,
  *
  * Grades every picture with an #LrgPhotoLook: a preset, a lookup table,
  * vignette, and grain that differs from frame to frame.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cinematic_renderer_set_look (LrgCinematicRenderer *self,
@@ -254,6 +286,8 @@ void lrg_cinematic_renderer_set_look (LrgCinematicRenderer *self,
  * @self: an #LrgCinematicRenderer
  *
  * Returns: (transfer none) (nullable): the film look
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPhotoLook * lrg_cinematic_renderer_get_look (LrgCinematicRenderer *self);
@@ -265,6 +299,8 @@ LrgPhotoLook * lrg_cinematic_renderer_get_look (LrgCinematicRenderer *self);
  *
  * What #LrgCinematicRenderer:letterbox leaves open: the whole picture
  * without it, else the largest centred rectangle of that aspect.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cinematic_renderer_get_picture_rect (LrgCinematicRenderer *self,
@@ -285,6 +321,8 @@ void lrg_cinematic_renderer_get_picture_rect (LrgCinematicRenderer *self,
  * is a readable, shorter film.
  *
  * Returns: %TRUE when every frame was written
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cinematic_renderer_render (LrgCinematicRenderer  *self,
@@ -318,6 +356,8 @@ gboolean lrg_cinematic_renderer_render (LrgCinematicRenderer  *self,
  * world or its assets cannot be noticed.
  *
  * Returns: %TRUE when every frame of the range is there
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cinematic_renderer_render_images (LrgCinematicRenderer  *self,
@@ -339,6 +379,8 @@ gboolean lrg_cinematic_renderer_render_images (LrgCinematicRenderer  *self,
  * (H.264), .webm (VP9) or .mov (ProRes).  Video needs the ffmpeg program.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cinematic_renderer_render_file (LrgCinematicRenderer  *self,
@@ -357,6 +399,8 @@ gboolean lrg_cinematic_renderer_render_file (LrgCinematicRenderer  *self,
  * one is %LRG_CINEMATIC_ERROR_RANGE.
  *
  * Returns: (transfer full) (nullable): the picture
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlImage * lrg_cinematic_renderer_render_still (LrgCinematicRenderer  *self,
@@ -378,6 +422,8 @@ GrlImage * lrg_cinematic_renderer_render_still (LrgCinematicRenderer  *self,
  *
  * Returns: (transfer full) (nullable): the mix; %NULL without @error when
  *   the range has no sound
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgWaveData * lrg_cinematic_renderer_mix_audio (LrgCinematicRenderer  *self,
@@ -399,6 +445,8 @@ LrgWaveData * lrg_cinematic_renderer_mix_audio (LrgCinematicRenderer  *self,
  * fixed until lrg_cinematic_renderer_finish().
  *
  * Returns: %TRUE on success; on failure there is nothing to finish
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cinematic_renderer_begin (LrgCinematicRenderer  *self,
@@ -414,6 +462,8 @@ gboolean lrg_cinematic_renderer_begin (LrgCinematicRenderer  *self,
  *
  * Returns: %TRUE when there are more frames, %FALSE after the last one or,
  *   with @error set, on failure
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cinematic_renderer_step (LrgCinematicRenderer  *self,
@@ -429,6 +479,8 @@ gboolean lrg_cinematic_renderer_step (LrgCinematicRenderer  *self,
  * then fails with %G_IO_ERROR_CANCELLED.
  *
  * Returns: %FALSE when the exporter failed to finish
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cinematic_renderer_finish (LrgCinematicRenderer  *self,
@@ -443,6 +495,8 @@ gboolean lrg_cinematic_renderer_finish (LrgCinematicRenderer  *self,
  * for these settings' picture.
  *
  * Returns: %FALSE without a camera
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cinematic_renderer_get_shot (LrgCinematicRenderer *self,

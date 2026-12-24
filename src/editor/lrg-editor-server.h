@@ -176,6 +176,8 @@ const gchar * lrg_editor_server_get_project_dir (LrgEditorServer *self);
  * anywhere until the person at the editor chooses a generator.  The editor
  * application sets it from #LrgEditorSettings:asset-generator; there is no
  * IPC method for it.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_server_set_asset_generator (LrgEditorServer *self,
@@ -186,6 +188,8 @@ void lrg_editor_server_set_asset_generator (LrgEditorServer *self,
  * @self: an #LrgEditorServer
  *
  * Returns: (transfer none) (nullable): the generator, %NULL when it is off
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_editor_server_get_asset_generator (LrgEditorServer *self);

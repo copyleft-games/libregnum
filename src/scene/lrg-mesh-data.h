@@ -49,6 +49,8 @@ G_BEGIN_DECLS
  *
  * Most vertices one GPU mesh can address with 16-bit indices.  Larger
  * meshes are split (lrg_mesh_data_split_chunks()).
+ *
+ * Since: 0.34
  */
 #define LRG_MESH_DATA_MAX_CHUNK_VERTICES (65535)
 
@@ -63,6 +65,8 @@ G_BEGIN_DECLS
  * @LRG_MESH_DATA_ERROR_NO_GPU: no graphics context
  *
  * Errors of #LrgMeshData functions.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -81,6 +85,8 @@ GType lrg_mesh_data_error_get_type (void) G_GNUC_CONST;
  * LRG_MESH_DATA_ERROR:
  *
  * Error domain of #LrgMeshDataError.
+ *
+ * Since: 0.34
  */
 #define LRG_MESH_DATA_ERROR (lrg_mesh_data_error_quark ())
 
@@ -99,6 +105,8 @@ GQuark lrg_mesh_data_error_quark (void);
  * @LRG_MESH_ATTRIBUTE_WEIGHTS: 4 floats, the weight of each joint
  *
  * The built-in vertex attributes of an #LrgMeshData.
+ *
+ * Since: 0.34
  */
 typedef enum
 {
@@ -365,6 +373,8 @@ gboolean lrg_mesh_data_get_reverse_winding (const LrgMeshData *self);
  *
  * Returns: (transfer full) (nullable): the mesh, or %NULL when a count is
  *   not a multiple of 3 or an index is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_from_triangles (const gfloat   *positions,
@@ -379,6 +389,8 @@ LrgMeshData * lrg_mesh_data_new_from_triangles (const gfloat   *positions,
  *
  * Makes the mesh empty: no vertices, attributes, layers, triangles,
  * submeshes or material slots.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_clear (LrgMeshData *self);
@@ -389,6 +401,8 @@ void lrg_mesh_data_clear (LrgMeshData *self);
  * @attribute: the attribute
  *
  * Returns: %TRUE when the mesh has @attribute
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_has_attribute (const LrgMeshData *self,
@@ -400,6 +414,8 @@ gboolean lrg_mesh_data_has_attribute (const LrgMeshData *self,
  * @attribute: the attribute; positions cannot be removed
  *
  * Drops @attribute for every vertex.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_remove_attribute (LrgMeshData      *self,
@@ -411,6 +427,8 @@ void lrg_mesh_data_remove_attribute (LrgMeshData      *self,
  * @n_floats: (out) (optional): 3 x the vertex count, 0 when absent
  *
  * Returns: (transfer none) (array length=n_floats) (nullable): the positions
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_mesh_data_get_positions (const LrgMeshData *self,
@@ -427,6 +445,8 @@ const gfloat * lrg_mesh_data_get_positions (const LrgMeshData *self,
  * count drops the other attributes and the layers.
  *
  * Returns: %FALSE (nothing changed) when @n_floats is not a multiple of 3
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_set_positions (LrgMeshData  *self,
@@ -442,6 +462,8 @@ gboolean lrg_mesh_data_set_positions (LrgMeshData  *self,
  * added or removed.
  *
  * Returns: (transfer none) (nullable): the values, %NULL without vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_mesh_data_edit_positions (LrgMeshData *self);
@@ -452,6 +474,8 @@ gfloat * lrg_mesh_data_edit_positions (LrgMeshData *self);
  * @n_floats: (out) (optional): 3 x the vertex count, 0 when absent
  *
  * Returns: (transfer none) (array length=n_floats) (nullable): the normals
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_mesh_data_get_normals (const LrgMeshData *self,
@@ -467,6 +491,8 @@ const gfloat * lrg_mesh_data_get_normals (const LrgMeshData *self,
  * Sets the normals.
  *
  * Returns: %FALSE (nothing changed) when @n_floats does not match
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_set_normals (LrgMeshData  *self,
@@ -482,6 +508,8 @@ gboolean lrg_mesh_data_set_normals (LrgMeshData  *self,
  * added or removed.
  *
  * Returns: (transfer none) (nullable): the values, %NULL without vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_mesh_data_edit_normals (LrgMeshData *self);
@@ -492,6 +520,8 @@ gfloat * lrg_mesh_data_edit_normals (LrgMeshData *self);
  * @n_floats: (out) (optional): 2 x the vertex count, 0 when absent
  *
  * Returns: (transfer none) (array length=n_floats) (nullable): the first texture coordinates
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_mesh_data_get_uvs (const LrgMeshData *self,
@@ -507,6 +537,8 @@ const gfloat * lrg_mesh_data_get_uvs (const LrgMeshData *self,
  * Sets the first texture coordinates.
  *
  * Returns: %FALSE (nothing changed) when @n_floats does not match
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_set_uvs (LrgMeshData  *self,
@@ -522,6 +554,8 @@ gboolean lrg_mesh_data_set_uvs (LrgMeshData  *self,
  * added or removed.
  *
  * Returns: (transfer none) (nullable): the values, %NULL without vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_mesh_data_edit_uvs (LrgMeshData *self);
@@ -532,6 +566,8 @@ gfloat * lrg_mesh_data_edit_uvs (LrgMeshData *self);
  * @n_floats: (out) (optional): 2 x the vertex count, 0 when absent
  *
  * Returns: (transfer none) (array length=n_floats) (nullable): the second (lightmap) texture coordinates
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_mesh_data_get_uv2 (const LrgMeshData *self,
@@ -547,6 +583,8 @@ const gfloat * lrg_mesh_data_get_uv2 (const LrgMeshData *self,
  * Sets the second (lightmap) texture coordinates.
  *
  * Returns: %FALSE (nothing changed) when @n_floats does not match
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_set_uv2 (LrgMeshData  *self,
@@ -562,6 +600,8 @@ gboolean lrg_mesh_data_set_uv2 (LrgMeshData  *self,
  * added or removed.
  *
  * Returns: (transfer none) (nullable): the values, %NULL without vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_mesh_data_edit_uv2 (LrgMeshData *self);
@@ -572,6 +612,8 @@ gfloat * lrg_mesh_data_edit_uv2 (LrgMeshData *self);
  * @n_floats: (out) (optional): 4 x the vertex count, 0 when absent
  *
  * Returns: (transfer none) (array length=n_floats) (nullable): the linear RGBA colours
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_mesh_data_get_colors (const LrgMeshData *self,
@@ -587,6 +629,8 @@ const gfloat * lrg_mesh_data_get_colors (const LrgMeshData *self,
  * Sets the linear RGBA colours.
  *
  * Returns: %FALSE (nothing changed) when @n_floats does not match
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_set_colors (LrgMeshData  *self,
@@ -602,6 +646,8 @@ gboolean lrg_mesh_data_set_colors (LrgMeshData  *self,
  * added or removed.
  *
  * Returns: (transfer none) (nullable): the values, %NULL without vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_mesh_data_edit_colors (LrgMeshData *self);
@@ -612,6 +658,8 @@ gfloat * lrg_mesh_data_edit_colors (LrgMeshData *self);
  * @n_floats: (out) (optional): 4 x the vertex count, 0 when absent
  *
  * Returns: (transfer none) (array length=n_floats) (nullable): the tangents with bitangent sign
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_mesh_data_get_tangents (const LrgMeshData *self,
@@ -627,6 +675,8 @@ const gfloat * lrg_mesh_data_get_tangents (const LrgMeshData *self,
  * Sets the tangents with bitangent sign.
  *
  * Returns: %FALSE (nothing changed) when @n_floats does not match
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_set_tangents (LrgMeshData  *self,
@@ -642,6 +692,8 @@ gboolean lrg_mesh_data_set_tangents (LrgMeshData  *self,
  * added or removed.
  *
  * Returns: (transfer none) (nullable): the values, %NULL without vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_mesh_data_edit_tangents (LrgMeshData *self);
@@ -652,6 +704,8 @@ gfloat * lrg_mesh_data_edit_tangents (LrgMeshData *self);
  * @n_values: (out) (optional): 4 x the vertex count, 0 when absent
  *
  * Returns: (transfer none) (array length=n_values) (nullable): the skin joint indices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const guint16 * lrg_mesh_data_get_joints (const LrgMeshData *self,
@@ -667,6 +721,8 @@ const guint16 * lrg_mesh_data_get_joints (const LrgMeshData *self,
  * Sets the skin joint indices.
  *
  * Returns: %FALSE (nothing changed) when @n_values does not match
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_set_joints (LrgMeshData  *self,
@@ -682,6 +738,8 @@ gboolean lrg_mesh_data_set_joints (LrgMeshData  *self,
  * added or removed.
  *
  * Returns: (transfer none) (nullable): the values, %NULL without vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint16 * lrg_mesh_data_edit_joints (LrgMeshData *self);
@@ -692,6 +750,8 @@ guint16 * lrg_mesh_data_edit_joints (LrgMeshData *self);
  * @n_floats: (out) (optional): 4 x the vertex count, 0 when absent
  *
  * Returns: (transfer none) (array length=n_floats) (nullable): the skin weights
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_mesh_data_get_weights (const LrgMeshData *self,
@@ -707,6 +767,8 @@ const gfloat * lrg_mesh_data_get_weights (const LrgMeshData *self,
  * Sets the skin weights.
  *
  * Returns: %FALSE (nothing changed) when @n_floats does not match
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_set_weights (LrgMeshData  *self,
@@ -722,6 +784,8 @@ gboolean lrg_mesh_data_set_weights (LrgMeshData  *self,
  * added or removed.
  *
  * Returns: (transfer none) (nullable): the values, %NULL without vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_mesh_data_edit_weights (LrgMeshData *self);
@@ -735,6 +799,8 @@ gfloat * lrg_mesh_data_edit_weights (LrgMeshData *self);
  * Converts a colour picked on screen or from an 8-bit image to the linear
  * colour a mesh stores.  Uses the engine's transfer curve, a pure 2.2
  * power (lrg_to_linear() in the lighting shaders); alpha is unchanged.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_color_from_srgb (const gfloat *srgb,
@@ -747,6 +813,8 @@ void lrg_mesh_data_color_from_srgb (const gfloat *srgb,
  *   colour (may be @linear); values above 1 are not clamped
  *
  * The inverse of lrg_mesh_data_color_from_srgb().
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_color_to_srgb (const gfloat *linear,
@@ -761,6 +829,8 @@ void lrg_mesh_data_color_to_srgb (const gfloat *linear,
  * @a: alpha
  *
  * Gives every vertex one linear colour.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_fill_color (LrgMeshData *self,
@@ -778,6 +848,8 @@ void lrg_mesh_data_fill_color (LrgMeshData *self,
  * @self: an #LrgMeshData
  *
  * Returns: the number of triangles
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_get_n_triangles (const LrgMeshData *self);
@@ -789,6 +861,8 @@ guint lrg_mesh_data_get_n_triangles (const LrgMeshData *self);
  *
  * Returns: (transfer none) (array length=n_indices) (nullable): the
  *   triangle list, ordered by submesh
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const guint32 * lrg_mesh_data_get_indices (const LrgMeshData *self,
@@ -806,6 +880,8 @@ const guint32 * lrg_mesh_data_get_indices (const LrgMeshData *self,
  *
  * Returns: %FALSE (nothing changed) when @n_indices is not a multiple of
  *   3 or an index is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_set_indices (LrgMeshData   *self,
@@ -824,6 +900,8 @@ gboolean lrg_mesh_data_set_indices (LrgMeshData   *self,
  *
  * Allocates ahead of time.  Only an optimisation: every append grows the
  * arrays as needed.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_reserve (LrgMeshData *self,
@@ -842,6 +920,8 @@ void lrg_mesh_data_reserve (LrgMeshData *self,
  * and each layer's own default.
  *
  * Returns: the index of the new vertex
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_add_vertex (LrgMeshData *self,
@@ -858,6 +938,8 @@ guint lrg_mesh_data_add_vertex (LrgMeshData *self,
  * Appends vertices, like lrg_mesh_data_add_vertex() for each.
  *
  * Returns: the index of the first new vertex
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_add_vertices (LrgMeshData  *self,
@@ -873,6 +955,8 @@ guint lrg_mesh_data_add_vertices (LrgMeshData  *self,
  *
  * Sets one attribute of one vertex, creating the attribute (with defaults
  * for the other vertices) when the mesh does not have it.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_set_vertex (LrgMeshData      *self,
@@ -888,6 +972,8 @@ void lrg_mesh_data_set_vertex (LrgMeshData      *self,
  * @weights: (array fixed-size=4): their weights
  *
  * Sets the skin of one vertex, creating joints and weights when absent.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_set_vertex_skin (LrgMeshData   *self,
@@ -903,6 +989,8 @@ void lrg_mesh_data_set_vertex_skin (LrgMeshData   *self,
  * @c: third vertex, counter-clockwise seen from the front
  *
  * Appends a triangle to the last submesh.  The vertices must exist.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_add_triangle (LrgMeshData *self,
@@ -919,6 +1007,8 @@ void lrg_mesh_data_add_triangle (LrgMeshData *self,
  * @d: fourth vertex, counter-clockwise seen from the front
  *
  * Appends the triangles a b c and a c d.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_add_quad (LrgMeshData *self,
@@ -937,6 +1027,8 @@ void lrg_mesh_data_add_quad (LrgMeshData *self,
  *
  * Returns: %FALSE (nothing changed) when @n_indices is not a multiple of
  *   3 or an index is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_add_indices (LrgMeshData   *self,
@@ -964,6 +1056,8 @@ gboolean lrg_mesh_data_add_indices (LrgMeshData   *self,
  * are the same slot; new names are added.  A slot without a name keeps its
  * number, or goes to another slot without a name when its number has one in
  * @self.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_append (LrgMeshData       *self,
@@ -989,6 +1083,8 @@ void lrg_mesh_data_append (LrgMeshData       *self,
  * added before the first call form an unnamed submesh in slot 0.
  *
  * Returns: the index of the submesh
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_begin_submesh (LrgMeshData *self,
@@ -1000,6 +1096,8 @@ guint lrg_mesh_data_begin_submesh (LrgMeshData *self,
  * @self: an #LrgMeshData
  *
  * Returns: the number of submeshes (0 only without triangles)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_get_n_submeshes (const LrgMeshData *self);
@@ -1014,6 +1112,8 @@ guint lrg_mesh_data_get_n_submeshes (const LrgMeshData *self);
  * @n_indices: (out) (optional): its length in the triangle list
  *
  * Returns: %FALSE when there is no submesh @index
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_get_submesh (const LrgMeshData  *self,
@@ -1031,6 +1131,8 @@ gboolean lrg_mesh_data_get_submesh (const LrgMeshData  *self,
  * @material_slot: its new material slot
  *
  * Renames a submesh and gives it a material slot.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_set_submesh (LrgMeshData *self,
@@ -1044,6 +1146,8 @@ void lrg_mesh_data_set_submesh (LrgMeshData *self,
  * @name: a submesh name
  *
  * Returns: the first submesh called @name, or -1
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_mesh_data_find_submesh (const LrgMeshData *self,
@@ -1055,6 +1159,8 @@ gint lrg_mesh_data_find_submesh (const LrgMeshData *self,
  * @triangle: a triangle index
  *
  * Returns: the submesh @triangle belongs to
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_get_triangle_submesh (const LrgMeshData *self,
@@ -1072,6 +1178,8 @@ guint lrg_mesh_data_get_triangle_submesh (const LrgMeshData *self,
  *
  * Returns: %FALSE (nothing changed) when the length does not match or a
  *   submesh does not exist
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_assign_submeshes (LrgMeshData   *self,
@@ -1084,6 +1192,8 @@ gboolean lrg_mesh_data_assign_submeshes (LrgMeshData   *self,
  *
  * Joins all triangles into one unnamed submesh in slot 0 and forgets the
  * material slots.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_clear_submeshes (LrgMeshData *self);
@@ -1098,6 +1208,8 @@ void lrg_mesh_data_clear_submeshes (LrgMeshData *self);
  *
  * Returns: (transfer full) (nullable): the new mesh, or %NULL when there
  *   is no submesh @index or an index is out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_extract_submesh (const LrgMeshData *self,
@@ -1109,6 +1221,8 @@ LrgMeshData * lrg_mesh_data_extract_submesh (const LrgMeshData *self,
  *
  * Returns: the number of material slots, at least one more than the
  *   highest slot in use
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_get_n_material_slots (const LrgMeshData *self);
@@ -1119,6 +1233,8 @@ guint lrg_mesh_data_get_n_material_slots (const LrgMeshData *self);
  * @slot: a material slot
  *
  * Returns: (transfer none) (nullable): the name of the slot
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_mesh_data_get_material_slot_name (const LrgMeshData *self,
@@ -1131,6 +1247,8 @@ const gchar * lrg_mesh_data_get_material_slot_name (const LrgMeshData *self,
  * @name: (nullable): the name, unique by convention
  *
  * Names a material slot.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_set_material_slot_name (LrgMeshData *self,
@@ -1143,6 +1261,8 @@ void lrg_mesh_data_set_material_slot_name (LrgMeshData *self,
  * @name: a slot name
  *
  * Returns: the slot called @name, or -1
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_mesh_data_find_material_slot (const LrgMeshData *self,
@@ -1170,6 +1290,8 @@ gint lrg_mesh_data_find_material_slot (const LrgMeshData *self,
  *
  * Returns: %FALSE when a layer @name with another number of components
  *   exists
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_add_layer (LrgMeshData *self,
@@ -1188,6 +1310,8 @@ gboolean lrg_mesh_data_add_layer (LrgMeshData *self,
  * Creates or replaces a layer.  A new layer's default is 0.
  *
  * Returns: %FALSE (nothing changed) when @n_floats does not match
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_set_layer (LrgMeshData  *self,
@@ -1204,6 +1328,8 @@ gboolean lrg_mesh_data_set_layer (LrgMeshData  *self,
  * @n_floats: (out) (optional): number of floats, 0 when absent
  *
  * Returns: (transfer none) (array length=n_floats) (nullable): the values
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_mesh_data_get_layer (const LrgMeshData *self,
@@ -1219,6 +1345,8 @@ const gfloat * lrg_mesh_data_get_layer (const LrgMeshData *self,
  * Gives write access to a layer until vertices are added or removed.
  *
  * Returns: (transfer none) (nullable): the values, %NULL when absent
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_mesh_data_edit_layer (LrgMeshData *self,
@@ -1230,6 +1358,8 @@ gfloat * lrg_mesh_data_edit_layer (LrgMeshData *self,
  * @name: the layer name
  *
  * Returns: %TRUE when there was such a layer
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_remove_layer (LrgMeshData *self,
@@ -1240,6 +1370,8 @@ gboolean lrg_mesh_data_remove_layer (LrgMeshData *self,
  * @self: an #LrgMeshData
  *
  * Returns: the number of layers
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_get_n_layers (const LrgMeshData *self);
@@ -1250,6 +1382,8 @@ guint lrg_mesh_data_get_n_layers (const LrgMeshData *self);
  * @index: 0 .. lrg_mesh_data_get_n_layers() - 1
  *
  * Returns: (transfer none) (nullable): the name, in creation order
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_mesh_data_get_layer_name (const LrgMeshData *self,
@@ -1276,6 +1410,8 @@ const gchar * lrg_mesh_data_get_layer_name (const LrgMeshData *self,
  * Interpolates an attribute.  Normals and tangents come out unit length.
  *
  * Returns: %FALSE (@out zero) when the attribute is absent
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_interpolate (const LrgMeshData *self,
@@ -1296,6 +1432,8 @@ gboolean lrg_mesh_data_interpolate (const LrgMeshData *self,
  *   components are set to 0
  *
  * Returns: %FALSE (@out zero) when the layer is absent
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_interpolate_layer (const LrgMeshData *self,
@@ -1319,6 +1457,8 @@ gboolean lrg_mesh_data_interpolate_layer (const LrgMeshData *self,
  * joints: what a feather or a decal on a skinned mesh follows.
  *
  * Returns: %FALSE (joint 0, weight 1) when the mesh has no skin
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_interpolate_skin (const LrgMeshData *self,
@@ -1342,6 +1482,8 @@ gboolean lrg_mesh_data_interpolate_skin (const LrgMeshData *self,
  * ignored.
  *
  * Returns: %FALSE (outputs zero) without finite vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_get_bounds (const LrgMeshData *self,
@@ -1353,6 +1495,8 @@ gboolean lrg_mesh_data_get_bounds (const LrgMeshData *self,
  * @self: an #LrgMeshData
  *
  * Returns: the summed area of the (finite) triangles
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_mesh_data_get_surface_area (const LrgMeshData *self);
@@ -1363,6 +1507,8 @@ gdouble lrg_mesh_data_get_surface_area (const LrgMeshData *self);
  *
  * Returns: the enclosed volume; negative when a closed mesh is inside
  *   out, meaningless for an open one
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_mesh_data_get_volume (const LrgMeshData *self);
@@ -1377,6 +1523,8 @@ gdouble lrg_mesh_data_get_volume (const LrgMeshData *self);
  *
  * Returns: %TRUE when the mesh is sound; otherwise @error names the first
  *   problem
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_validate (const LrgMeshData  *self,
@@ -1399,6 +1547,8 @@ gboolean lrg_mesh_data_validate (const LrgMeshData  *self,
  * and sets other values that are not finite to their defaults.
  *
  * Returns: the number of triangles removed
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_clean (LrgMeshData *self);
@@ -1411,6 +1561,8 @@ guint lrg_mesh_data_clean (LrgMeshData *self);
  * Transforms positions, normals (by the inverse transpose) and tangents.
  * A mirroring matrix also turns the triangles around, so front faces
  * stay in front.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_transform (LrgMeshData  *self,
@@ -1422,6 +1574,8 @@ void lrg_mesh_data_transform (LrgMeshData  *self,
  *
  * Turns the mesh inside out: reverses every triangle and negates the
  * normals.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_flip (LrgMeshData *self);
@@ -1438,6 +1592,8 @@ void lrg_mesh_data_flip (LrgMeshData *self);
  * do not show.  Below 180 vertices on sharp edges are split; the copies
  * are appended with all their attributes and existing indices keep their
  * meaning.  Tangents are dropped: compute them afterwards.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_data_compute_normals (LrgMeshData *self,
@@ -1454,6 +1610,8 @@ void lrg_mesh_data_compute_normals (LrgMeshData *self,
  *
  * Returns: %FALSE without uvs (%LRG_MESH_DATA_ERROR_MISSING) or with an
  *   index out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_compute_tangents (LrgMeshData  *self,
@@ -1468,6 +1626,8 @@ gboolean lrg_mesh_data_compute_tangents (LrgMeshData  *self,
  * mesher that takes normals from a field gradient).
  *
  * Returns: the number of triangles reversed (0 without normals)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_orient_to_normals (LrgMeshData *self);
@@ -1482,6 +1642,8 @@ guint lrg_mesh_data_orient_to_normals (LrgMeshData *self);
  * compute them afterwards when anything was reversed.
  *
  * Returns: the number of triangles reversed
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_orient_outward (LrgMeshData *self);
@@ -1500,6 +1662,8 @@ guint lrg_mesh_data_orient_outward (LrgMeshData *self);
  * Vertices that are not finite are never merged.
  *
  * Returns: the number of vertices removed
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_weld (LrgMeshData *self,
@@ -1513,6 +1677,8 @@ guint lrg_mesh_data_weld (LrgMeshData *self,
  * Removes vertices no triangle uses.  The others keep their order.
  *
  * Returns: the number of vertices removed
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_remove_unused_vertices (LrgMeshData *self);
@@ -1528,6 +1694,8 @@ guint lrg_mesh_data_remove_unused_vertices (LrgMeshData *self);
  * vertices stay.
  *
  * Returns: the number of triangles removed
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_mesh_data_remove_triangles (LrgMeshData    *self,
@@ -1546,6 +1714,8 @@ guint lrg_mesh_data_remove_triangles (LrgMeshData    *self,
  * submeshes stay as they are.  Writing uv drops the tangents.
  *
  * Returns: %TRUE on success
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_unwrap (LrgMeshData       *self,
@@ -1567,6 +1737,8 @@ gboolean lrg_mesh_data_unwrap (LrgMeshData       *self,
  * Returns: (transfer full) (element-type LrgMeshData): the chunks (the
  *   array frees them); empty without triangles or with an index out of
  *   range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_mesh_data_split_chunks (const LrgMeshData *self,
@@ -1583,6 +1755,8 @@ GPtrArray * lrg_mesh_data_split_chunks (const LrgMeshData *self,
  * Copies positions, triangles, normals, uv and uv2.
  *
  * Returns: (transfer full): a new mesh
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_from_uv_mesh (LrgUvMesh *mesh);
@@ -1598,6 +1772,8 @@ LrgMeshData * lrg_mesh_data_new_from_uv_mesh (LrgUvMesh *mesh);
  *
  * Returns: (transfer full) (nullable): the mesh, or %NULL without
  *   triangles or with an index out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgUvMesh * lrg_mesh_data_to_uv_mesh (const LrgMeshData  *self,
@@ -1613,6 +1789,8 @@ LrgUvMesh * lrg_mesh_data_to_uv_mesh (const LrgMeshData  *self,
  *
  * Returns: (transfer full) (nullable): the mesh, or %NULL without CPU
  *   vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_from_raylib (gconstpointer   mesh,
@@ -1627,6 +1805,8 @@ LrgMeshData * lrg_mesh_data_new_from_raylib (gconstpointer   mesh,
  *
  * Returns: (transfer full) (nullable): the mesh, or %NULL without CPU
  *   vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_from_mesh (GrlMesh  *mesh,
@@ -1645,6 +1825,8 @@ LrgMeshData * lrg_mesh_data_new_from_mesh (GrlMesh  *mesh,
  *
  * Returns: (transfer full) (nullable): the mesh, or %NULL when no mesh of
  *   the model has CPU vertices
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_from_model (GrlModel  *model,
@@ -1664,6 +1846,8 @@ LrgMeshData * lrg_mesh_data_new_from_model (GrlModel  *model,
  *
  * Returns: %FALSE without triangles, with an index out of range, too many
  *   vertices or a joint above 255
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_to_raylib (const LrgMeshData  *self,
@@ -1685,6 +1869,8 @@ gboolean lrg_mesh_data_to_raylib (const LrgMeshData  *self,
  * lrg_mesh_renderer_component_set_mesh_data() instead.
  *
  * Returns: (transfer full) (nullable): the model
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 GrlModel * lrg_mesh_data_to_model (const LrgMeshData  *self,
@@ -1703,6 +1889,8 @@ GrlModel * lrg_mesh_data_to_model (const LrgMeshData  *self,
  *
  * Returns: (transfer full) (nullable): the hierarchy, or %NULL with an
  *   index out of range
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgBakeBvh * lrg_mesh_data_to_bvh (const LrgMeshData  *self,

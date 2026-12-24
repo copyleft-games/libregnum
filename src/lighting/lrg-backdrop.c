@@ -1000,6 +1000,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:sky:
 	 *
 	 * The weather.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SKY] = g_param_spec_enum ("sky", "Sky",
 		"The weather.",
@@ -1008,6 +1010,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:scenery:
 	 *
 	 * What stands around.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SCENERY] = g_param_spec_enum ("scenery", "Scenery",
 		"What stands around.",
@@ -1016,6 +1020,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:seed:
 	 *
 	 * Decides every cloud, tree and window.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SEED] = g_param_spec_uint ("seed", "Seed",
 		"Decides every cloud, tree and window.",
@@ -1024,6 +1030,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:time-of-day:
 	 *
 	 * The hour, or -1 for what suits the sky.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TIME_OF_DAY] = g_param_spec_float ("time-of-day", "Time of day",
 		"The hour, or -1 for what suits the sky.",
@@ -1032,6 +1040,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:latitude:
 	 *
 	 * Degrees north; how high the sun climbs.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_LATITUDE] = g_param_spec_float ("latitude", "Latitude",
 		"Degrees north; how high the sun climbs.",
@@ -1040,6 +1050,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:sun-heading:
 	 *
 	 * Turn of the path of the sun in degrees.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SUN_HEADING] = g_param_spec_float ("sun-heading", "Sun heading",
 		"Turn of the path of the sun in degrees.",
@@ -1048,6 +1060,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:cloud-cover:
 	 *
 	 * Share of the sky under cloud, or -1 for what suits the sky.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_CLOUD_COVER] = g_param_spec_float ("cloud-cover", "Cloud cover",
 		"Share of the sky under cloud, or -1 for what suits the sky.",
@@ -1067,6 +1081,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:haze:
 	 *
 	 * From mountain air (0) to fog (1).
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_HAZE] = g_param_spec_float ("haze", "Haze",
 		"From mountain air (0) to fog (1).",
@@ -1075,6 +1091,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:exposure:
 	 *
 	 * Exposure compensation in stops.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_EXPOSURE] = g_param_spec_float ("exposure", "Exposure",
 		"Exposure compensation in stops.",
@@ -1083,6 +1101,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:auto-exposure:
 	 *
 	 * Whether dim hours are brightened.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_AUTO_EXPOSURE] = g_param_spec_boolean ("auto-exposure", "Auto exposure",
 		"Whether dim hours are brightened.",
@@ -1091,6 +1111,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:include-sun:
 	 *
 	 * Whether the image holds the full light of the sun.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_INCLUDE_SUN] = g_param_spec_boolean ("include-sun", "Include sun",
 		"Whether the image holds the full light of the sun.",
@@ -1099,6 +1121,8 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	 * LrgBackdrop:samples:
 	 *
 	 * Samples of the scenery per pixel along each axis.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SAMPLES] = g_param_spec_uint ("samples", "Samples",
 		"Samples of the scenery per pixel along each axis.",

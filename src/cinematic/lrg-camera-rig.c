@@ -218,6 +218,8 @@ lrg_camera_rig_class_init (LrgCameraRigClass *klass)
 	 * LrgCameraRig:target:
 	 *
 	 * GUID or name of the entity the rig works on; unset for a point.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TARGET] =
 		g_param_spec_string ("target", NULL, "GUID or name of the target entity", NULL, rw);
@@ -226,6 +228,8 @@ lrg_camera_rig_class_init (LrgCameraRigClass *klass)
 	 * LrgCameraRig:target-x:
 	 *
 	 * World X added to the target, or the point's X without a target.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TARGET_X] =
 		g_param_spec_float ("target-x", NULL, "Target offset X", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, rw);
@@ -234,6 +238,8 @@ lrg_camera_rig_class_init (LrgCameraRigClass *klass)
 	 * LrgCameraRig:target-y:
 	 *
 	 * As #LrgCameraRig:target-x, for Y.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TARGET_Y] =
 		g_param_spec_float ("target-y", NULL, "Target offset Y", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, rw);
@@ -242,6 +248,8 @@ lrg_camera_rig_class_init (LrgCameraRigClass *klass)
 	 * LrgCameraRig:target-z:
 	 *
 	 * As #LrgCameraRig:target-x, for Z.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_TARGET_Z] =
 		g_param_spec_float ("target-z", NULL, "Target offset Z", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, rw);
@@ -250,6 +258,8 @@ lrg_camera_rig_class_init (LrgCameraRigClass *klass)
 	 * LrgCameraRig:damping:
 	 *
 	 * Time constant in seconds of the rig's lag, 0 for none.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_DAMPING] =
 		g_param_spec_float ("damping", NULL, "Lag in seconds", 0.0f, 60.0f, 0.0f, rw);
@@ -258,6 +268,8 @@ lrg_camera_rig_class_init (LrgCameraRigClass *klass)
 	 * LrgCameraRig:weight:
 	 *
 	 * How much of the rig's result is used, 0 .. 1.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_WEIGHT] =
 		g_param_spec_float ("weight", NULL, "Blend of the rig", 0.0f, 1.0f, 1.0f, rw);

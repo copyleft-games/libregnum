@@ -600,6 +600,33 @@ test_save_manager_hooks (SaveManagerFixture *fixture,
     fixture->object->calls = other->calls = NULL;
 }
 
+/* A game with a save format of its own makes the same calls itself; objects
+ * that do not care need not have the methods. */
+static void
+test_saveable_hooks (void)
+{
+    g_autoptr(TestSaveableObject) obj = test_saveable_object_new ();
+    g_autoptr(LrgAchievementManager) plain = lrg_achievement_manager_new ();
+    g_autoptr(GString) calls = g_string_new (NULL);
+    LrgSaveable *all[2];
+    guint i;
+
+    g_assert_true (LRG_IS_SAVEABLE (plain));
+    g_assert_null (LRG_SAVEABLE_GET_IFACE (LRG_SAVEABLE (plain))->begin_save);
+    obj->calls = calls;
+    all[0] = LRG_SAVEABLE (obj);
+    all[1] = LRG_SAVEABLE (plain);
+    for (i = 0; i < G_N_ELEMENTS (all); i++)
+    {
+        lrg_saveable_begin_save (all[i]);
+        lrg_saveable_end_save (all[i]);
+        lrg_saveable_begin_load (all[i]);
+        lrg_saveable_end_load (all[i]);
+    }
+    g_assert_cmpstr (calls->str, ==, "()[]");
+    obj->calls = NULL;
+}
+
 /* ==========================================================================
  * Main
  * ========================================================================== */
@@ -935,6 +962,7 @@ main (int   argc,
     g_test_add ("/save/manager/version-compatibility", SaveManagerFixture, NULL,
                 save_manager_fixture_setup, test_save_version_compatibility,
                 save_manager_fixture_teardown);
+    g_test_add_func ("/save/interface/hooks", test_saveable_hooks);
     g_test_add ("/save/manager/hooks", SaveManagerFixture, NULL,
                 save_manager_fixture_setup, test_save_manager_hooks,
                 save_manager_fixture_teardown);

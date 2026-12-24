@@ -314,6 +314,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:world:
 	 *
 	 * The world the sequence plays in.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_WORLD] =
 		g_param_spec_object ("world", NULL, "The world", LRG_TYPE_WORLD3D, once);
@@ -322,6 +324,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:sequence:
 	 *
 	 * The sequence that is filmed.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SEQUENCE] =
 		g_param_spec_object ("sequence", NULL, "The sequence", LRG_TYPE_SEQUENCE, once);
@@ -330,6 +334,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:frame-renderer:
 	 *
 	 * What draws the pictures.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_FRAME_RENDERER] =
 		g_param_spec_object ("frame-renderer", NULL, "What draws the pictures", LRG_TYPE_FRAME_RENDERER, once);
@@ -338,6 +344,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:width:
 	 *
 	 * Picture width in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_WIDTH] = g_param_spec_int ("width", NULL, "Picture width", 1, MAX_SIZE, 1280, rw);
 
@@ -345,6 +353,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:height:
 	 *
 	 * Picture height in pixels.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_HEIGHT] = g_param_spec_int ("height", NULL, "Picture height", 1, MAX_SIZE, 720, rw);
 
@@ -352,6 +362,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:fps:
 	 *
 	 * Frames per second, 0 for the sequence's.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_FPS] =
 		g_param_spec_double ("fps", NULL, "Frames per second, 0 for the sequence's", 0.0, 1000.0, 0.0, rw);
@@ -360,6 +372,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:motion-samples:
 	 *
 	 * Moments averaged while the shutter is open.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_MOTION_SAMPLES] =
 		g_param_spec_uint ("motion-samples", NULL, "Moments per frame", 1, MAX_SAMPLES, 1, rw);
@@ -368,6 +382,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:lens-samples:
 	 *
 	 * Pictures averaged per moment.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_LENS_SAMPLES] =
 		g_param_spec_uint ("lens-samples", NULL, "Pictures per moment", 1, MAX_SAMPLES, 1, rw);
@@ -377,6 +393,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Aspect (width over height) the picture is masked to with black bars,
 	 * such as 2.39; 0 for no bars.  The camera's view does not change.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_LETTERBOX] =
 		g_param_spec_float ("letterbox", NULL, "Aspect masked with black bars, 0 for none", 0.0f, 16.0f, 0.0f, rw);
@@ -386,6 +404,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Draws the action (93 %) and title (90 %) safe areas and the centre
 	 * into the pictures: for review copies only.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SAFE_AREAS] =
 		g_param_spec_boolean ("safe-areas", NULL, "Draw the safe areas", FALSE, rw);
@@ -395,6 +415,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Blends two cameras where their camera cut sections overlap
 	 * (lrg_sequence_player_get_camera_blend()); off, it cuts.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_CAMERA_BLENDS] =
 		g_param_spec_boolean ("camera-blends", NULL, "Blend overlapping camera cuts", TRUE, rw);
@@ -404,6 +426,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Whether the world runs (physics, component updates) or only its
 	 * late update, which moves cameras and rigs.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SIMULATE] =
 		g_param_spec_boolean ("simulate", NULL, "Step the world", TRUE, rw);
@@ -412,6 +436,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:look:
 	 *
 	 * The film look every picture is graded with.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_LOOK] =
 		g_param_spec_object ("look", NULL, "Film look", LRG_TYPE_PHOTO_LOOK, rw);
@@ -420,6 +446,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 * LrgCinematicRenderer:asset-dir:
 	 *
 	 * Where relative sound files are looked for first.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_ASSET_DIR] =
 		g_param_spec_string ("asset-dir", NULL, "Directory of relative sound files", NULL, rw);
@@ -434,6 +462,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Emitted for every picture before it is exported; handlers may draw
 	 * on it (burnt-in timecode).
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_FRAME_RENDERED] =
 		g_signal_new ("frame-rendered", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
@@ -447,6 +477,8 @@ lrg_cinematic_renderer_class_init (LrgCinematicRendererClass *klass)
 	 *
 	 * Emitted after every frame of the range, kept ones of a resumed
 	 * render included.
+	 *
+	 * Since: 0.34
 	 */
 	signals[SIGNAL_PROGRESS] =
 		g_signal_new ("progress", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,

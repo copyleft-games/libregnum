@@ -265,6 +265,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      * LrgAssetCleanup:key-mode:
      *
      * How the background becomes transparent.
+     *
+     * Since: 0.34
      */
     properties[PROP_KEY_MODE] =
         g_param_spec_enum ("key-mode", NULL, NULL, LRG_TYPE_ASSET_KEY_MODE, LRG_ASSET_KEY_MODE_NONE, flags);
@@ -273,6 +275,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      *
      * The background colour as 0xRRGGBB. Prompts ask for it whenever
      * #LrgAssetCleanup:key-mode is not "none"; "color" removes exactly it.
+     *
+     * Since: 0.34
      */
     properties[PROP_KEY_COLOR] =
         g_param_spec_uint ("key-color", NULL, NULL, 0, 0xffffff, 0xff00ff, flags);
@@ -281,6 +285,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      *
      * How far a pixel may be from the background colour and still be
      * background: 0 is equal, 1 the distance from black to white.
+     *
+     * Since: 0.34
      */
     properties[PROP_TOLERANCE] =
         g_param_spec_double ("tolerance", NULL, NULL, 0.0, 1.0, 0.12, flags);
@@ -291,6 +297,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      * them become partly transparent and take the subject's colour. This
      * is how far, in the units of #LrgAssetCleanup:tolerance, a pixel may
      * be from an exact mix; 0 leaves the edge as it is.
+     *
+     * Since: 0.34
      */
     properties[PROP_SOFTNESS] =
         g_param_spec_double ("softness", NULL, NULL, 0.0, 1.0, 0.08, flags);
@@ -299,6 +307,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      *
      * Loose groups of fewer pixels than this are dropped (0: none; the
      * largest group always stays).
+     *
+     * Since: 0.34
      */
     properties[PROP_MIN_ISLAND] =
         g_param_spec_uint ("min-island", NULL, NULL, 0, G_MAXINT, 0, flags);
@@ -308,6 +318,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      * Makes the image repeat without a visible edge: a band of
      * #LrgAssetCleanup:seam-width on one side is blended into the other,
      * which makes the image smaller by that band.
+     *
+     * Since: 0.34
      */
     properties[PROP_SEAMLESS] =
         g_param_spec_boolean ("seamless", NULL, NULL, FALSE, flags);
@@ -315,6 +327,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      * LrgAssetCleanup:seam-width:
      *
      * The blended band as a part of the width and of the height.
+     *
+     * Since: 0.34
      */
     properties[PROP_SEAM_WIDTH] =
         g_param_spec_double ("seam-width", NULL, NULL, 0.01, 0.5, 0.125, flags);
@@ -322,6 +336,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      * LrgAssetCleanup:trim:
      *
      * Crops the image to what is not transparent.
+     *
+     * Since: 0.34
      */
     properties[PROP_TRIM] =
         g_param_spec_boolean ("trim", NULL, NULL, FALSE, flags);
@@ -329,6 +345,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      * LrgAssetCleanup:padding:
      *
      * Transparent pixels left around a trimmed image, in the result.
+     *
+     * Since: 0.34
      */
     properties[PROP_PADDING] =
         g_param_spec_uint ("padding", NULL, NULL, 0, 1024, 0, flags);
@@ -337,6 +355,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      *
      * Makes alpha either 0 (below this part of full) or 255; 0 keeps soft
      * edges.
+     *
+     * Since: 0.34
      */
     properties[PROP_ALPHA_THRESHOLD] =
         g_param_spec_double ("alpha-threshold", NULL, NULL, 0.0, 1.0, 0.0, flags);
@@ -347,6 +367,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      * finds the grid an image model drew its large pixels on (or lays one
      * that gives the requested size) and takes one colour per cell, makes
      * alpha all or nothing, reduces the colours and removes stray pixels.
+     *
+     * Since: 0.34
      */
     properties[PROP_PIXEL_ART] =
         g_param_spec_boolean ("pixel-art", NULL, NULL, FALSE, flags);
@@ -355,6 +377,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      *
      * The most colours pixel art keeps, 0 for all. Not used with a
      * #LrgAssetCleanup:palette.
+     *
+     * Since: 0.34
      */
     properties[PROP_PIXEL_COLORS] =
         g_param_spec_uint ("pixel-colors", NULL, NULL, 0, 256, 32, flags);
@@ -362,6 +386,8 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      * LrgAssetCleanup:palette:
      *
      * The only colours pixel art may have.
+     *
+     * Since: 0.34
      */
     properties[PROP_PALETTE] =
         g_param_spec_object ("palette", NULL, NULL, LRG_TYPE_PALETTE, flags);

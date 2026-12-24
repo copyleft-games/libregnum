@@ -30,6 +30,8 @@ G_BEGIN_DECLS
  * LRG_PATH_TRACER_WATER_MAX_WAVES:
  *
  * Most waves one #LrgPathTracerWater sums.
+ *
+ * Since: 0.34
  */
 #define LRG_PATH_TRACER_WATER_MAX_WAVES (256)
 
@@ -45,6 +47,8 @@ G_DECLARE_FINAL_TYPE (LrgPathTracerWater, lrg_path_tracer_water, LRG, PATH_TRACE
  * Creates endless, clear, flat water without a floor.
  *
  * Returns: (transfer full): a new #LrgPathTracerWater
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgPathTracerWater * lrg_path_tracer_water_new (gfloat level);
@@ -54,6 +58,8 @@ LrgPathTracerWater * lrg_path_tracer_water_new (gfloat level);
  * @self: an #LrgPathTracerWater
  *
  * Returns: the height of the still surface
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_path_tracer_water_get_level (LrgPathTracerWater *self);
@@ -64,6 +70,8 @@ gfloat lrg_path_tracer_water_get_level (LrgPathTracerWater *self);
  * @level: the height (world Y) of the still surface
  *
  * Sets #LrgPathTracerWater:level.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_water_set_level (LrgPathTracerWater *self,
@@ -81,6 +89,8 @@ void lrg_path_tracer_water_set_level (LrgPathTracerWater *self,
  * should enclose: the sides are open and have no surface of their own.
  * Light passes them straight and is dimmed by the water between them.
  * An empty rectangle makes the water endless again.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_water_set_bounds (LrgPathTracerWater *self,
@@ -96,6 +106,8 @@ void lrg_path_tracer_water_set_bounds (LrgPathTracerWater *self,
  *   max x, max z (zeros for endless water)
  *
  * Returns: %TRUE when the water has bounds
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_path_tracer_water_get_bounds (LrgPathTracerWater *self,
@@ -113,6 +125,8 @@ gboolean lrg_path_tracer_water_get_bounds (LrgPathTracerWater *self,
  * Sets how the water absorbs and scatters light.  The scattered light is
  * an approximation: @deep times the light that arrives from above,
  * without shadows.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_water_set_color (LrgPathTracerWater *self,
@@ -129,6 +143,8 @@ void lrg_path_tracer_water_set_color (LrgPathTracerWater *self,
  *
  * Adds a matt floor as wide as the water.  Any geometry may lie in the
  * water as well.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_water_set_floor (LrgPathTracerWater *self,
@@ -146,6 +162,8 @@ void lrg_path_tracer_water_set_floor (LrgPathTracerWater *self,
  *
  * Returns: %FALSE when the wave is invalid or there are
  *   %LRG_PATH_TRACER_WATER_MAX_WAVES already
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_path_tracer_water_add_wave (LrgPathTracerWater *self,
@@ -169,6 +187,8 @@ gboolean lrg_path_tracer_water_add_wave (LrgPathTracerWater *self,
  * of deep water in metres and seconds.
  *
  * Returns: the number of waves added
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_water_add_random_waves (LrgPathTracerWater *self,
@@ -190,6 +210,8 @@ guint lrg_path_tracer_water_add_random_waves (LrgPathTracerWater *self,
  * lrg_water_surface_set_origin() is not taken over.
  *
  * Returns: the number of waves added
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_water_add_surface_waves (LrgPathTracerWater *self,
@@ -206,6 +228,8 @@ guint lrg_path_tracer_water_add_surface_waves (LrgPathTracerWater *self,
  * @fade: the distance over which the rings lose 63 % of their height
  *
  * Adds rings that spread from a floating or dipping object.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_water_add_ripple (LrgPathTracerWater *self,
@@ -221,6 +245,8 @@ void lrg_path_tracer_water_add_ripple (LrgPathTracerWater *self,
  * @self: an #LrgPathTracerWater
  *
  * Removes every wave and ripple.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_water_clear_waves (LrgPathTracerWater *self);
@@ -230,6 +256,8 @@ void lrg_path_tracer_water_clear_waves (LrgPathTracerWater *self);
  * @self: an #LrgPathTracerWater
  *
  * Returns: the number of waves (ripples not counted)
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_water_get_n_waves (LrgPathTracerWater *self);
@@ -245,6 +273,8 @@ guint lrg_path_tracer_water_get_n_waves (LrgPathTracerWater *self);
  *
  * Evaluates the rendered surface, to place floating things.  The first
  * call after a change prepares the wave table.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_water_evaluate (LrgPathTracerWater *self,

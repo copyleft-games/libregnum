@@ -437,6 +437,8 @@ gboolean        lrg_post_effect_apply_cpu       (LrgPostEffect  *self,
  * is enabled. Without a depth it passes the picture through.
  *
  * Returns: %TRUE when lrg_post_effect_set_scene_depth() matters to it
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean        lrg_post_effect_wants_depth     (LrgPostEffect  *self);
@@ -452,6 +454,8 @@ gboolean        lrg_post_effect_wants_depth     (LrgPostEffect  *self);
  *
  * Gives an effect the depth for its next lrg_post_effect_apply(). It does
  * nothing for effects that do not read it.
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void            lrg_post_effect_set_scene_depth (LrgPostEffect  *self,

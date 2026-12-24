@@ -155,6 +155,8 @@ lrg_asset_progress_class_init (LrgAssetProgressClass *klass)
      *
      * The generation moved on. Emitted on the main context the object was
      * created on.
+     *
+     * Since: 0.34
      */
     signals[SIGNAL_CHANGED] =
         g_signal_new ("changed", LRG_TYPE_ASSET_PROGRESS, G_SIGNAL_RUN_LAST, 0,

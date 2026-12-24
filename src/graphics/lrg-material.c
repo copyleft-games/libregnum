@@ -1411,6 +1411,8 @@ lrg_material_class_init (LrgMaterialClass *klass)
 	 *
 	 * Whether a transmissive surface is a thin sheet (a window pane, a
 	 * bubble) instead of the boundary of a solid body.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_THIN_WALLED] = g_param_spec_boolean ("thin-walled", NULL, "Thin walled",
 	                                                     FALSE, rw);

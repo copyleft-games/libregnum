@@ -224,6 +224,8 @@ gboolean lrg_bake_bvh_occluded (LrgBakeBvh   *self,
  * triangles are ignored.  Thread-safe.
  *
  * Returns: %TRUE when there is one within @max_distance
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_bake_bvh_closest_point (LrgBakeBvh   *self,

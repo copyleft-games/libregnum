@@ -48,6 +48,8 @@ G_BEGIN_DECLS
  *
  * Returns: %TRUE on success; otherwise @error is an #LrgMeshDataError or a
  *   #GFileError
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_save_obj (const LrgMeshData  *self,
@@ -71,6 +73,8 @@ gboolean lrg_mesh_data_save_obj (const LrgMeshData  *self,
  *
  * Returns: (transfer full) (nullable): the mesh, or %NULL with an
  *   #LrgMeshDataError or a #GFileError
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_data_new_from_obj (const gchar  *path,

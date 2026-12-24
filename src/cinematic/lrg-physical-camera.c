@@ -213,6 +213,8 @@ lrg_physical_camera_class_init (LrgPhysicalCameraClass *klass)
 	 * LrgPhysicalCamera:sensor-fit:
 	 *
 	 * How a picture of another shape is laid over the sensor.
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_SENSOR_FIT] =
 		g_param_spec_enum ("sensor-fit", NULL, "Picture on the sensor", LRG_TYPE_SENSOR_FIT,
@@ -223,6 +225,8 @@ lrg_physical_camera_class_init (LrgPhysicalCameraClass *klass)
 	 *
 	 * Whether aperture, shutter and ISO change the brightness (see
 	 * lrg_physical_camera_get_exposure()).
+	 *
+	 * Since: 0.34
 	 */
 	properties[PROP_PHYSICAL_EXPOSURE] =
 		g_param_spec_boolean ("physical-exposure", NULL, "Settings change the brightness", FALSE, rw);

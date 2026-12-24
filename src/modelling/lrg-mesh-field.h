@@ -41,6 +41,8 @@ G_DECLARE_FINAL_TYPE (LrgMeshField, lrg_mesh_field, LRG, MESH_FIELD, GObject)
  *
  * Returns: (transfer full) (nullable): a new #LrgMeshField, or %NULL when
  *   the mesh is empty or broken
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshField * lrg_mesh_field_new (const LrgMeshData  *mesh,
@@ -52,6 +54,8 @@ LrgMeshField * lrg_mesh_field_new (const LrgMeshData  *mesh,
  * @point: (array fixed-size=3): a point
  *
  * Returns: the distance from @point to the mesh, negative inside
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_mesh_field_distance (LrgMeshField *self,
@@ -67,6 +71,8 @@ gfloat lrg_mesh_field_distance (LrgMeshField *self,
  * hole.  A point counts as inside from one half, whatever the sign.
  *
  * Returns: the winding number
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_mesh_field_winding (LrgMeshField *self,
@@ -77,6 +83,8 @@ gfloat lrg_mesh_field_winding (LrgMeshField *self,
  * @self: an #LrgMeshField
  *
  * Returns: (transfer none): the snapshot, for closest points and rays
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshSurface * lrg_mesh_field_get_surface (LrgMeshField *self);
@@ -90,6 +98,8 @@ LrgMeshSurface * lrg_mesh_field_get_surface (LrgMeshField *self);
  * and the functions of lrg-sdf.h.
  *
  * Returns: the signed distance
+ *
+ * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_mesh_field_func (const gfloat p[3],
