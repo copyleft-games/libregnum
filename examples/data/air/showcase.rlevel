@@ -3,898 +3,1358 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# The furnished flat with all of the air in it: a tiled bathroom to shoot in, a
-# corridor that turns a corner, an old pane towards the storm, something that
+# A furnished flat with all of the air in it: a tiled bathroom to shoot in, a
+# corridor that turns a corner, an old pane towards the storm, a bin that
 # smoulders, papers, and a main that bursts. One air3d component switches it on.
+# Shapes, surfaces and people are made from the files in showcase/ while it loads.
 type: level
 name: air-showcase
 default_view: 3d
 environment:
-  sky: {source: gradient, zenith: [0.30, 0.34, 0.41], horizon: [0.56, 0.59, 0.62], ground: [0.2, 0.21, 0.2]}
-  ambient: {color: [0.42, 0.44, 0.48], intensity: 0.75}
-  render_quality: {level: high, exposure_compensation: 0.0}
+  sky: {source: equirect, path: showcase/storm.backdrop.yaml}
+  ibl: {enabled: true, resolution: 256}
+  ambient: {color: [0.30, 0.31, 0.33], intensity: 0.5}
+  # it rains in once the pane is gone
+  wet_weather: {rain: 0.0, wetness: 0.8, puddles: 0.3, wind_z: 9.0}
+  render_quality: {level: photoreal, exposure_compensation: 0.3}
 nodes:
+  # --- light, air and water
   - name: Sun
-    guid: a5000000-0000-4000-8000-000000000001
+    guid: a5000000-0000-4000-8000-000000000101
     transform: {rotation: [-0.62, 3.6, 0]}
-    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.7}}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.8}}
   - name: Air
-    guid: a5000000-0000-4000-8000-000000000002
+    guid: a5000000-0000-4000-8000-000000000102
     transform: {location: [8, -0.4, 3]}
     components:
-      - {type: air3d, props: {quality: ultra, size-x: 20, size-y: 6, size-z: 18, budget: 6, wind-speed: 3, wind-heading: 90, temperature: 283}}
+      - {type: air3d, props: {quality: ultra, size-x: 20, size-y: 6, size-z: 18, budget: 6, wind-speed: 3, wind-heading: 90, temperature: 283, seed: 8}}
+  - name: Water
+    guid: a5000000-0000-4000-8000-000000000103
+    transform: {location: [8, 1.2, 5.2]}
+    components:
+      - {type: liquid3d, props: {size-x: 12.6, size-y: 2.6, size-z: 9.2, cell: 0.25, roughness: 0.03}}
+  - name: Main
+    guid: a5000000-0000-4000-8000-000000000104
+    transform: {location: [13.2, 1.29, 1.13]}
+    components:
+      - {type: liquid-source3d, props: {jet: true, rate: 0, radius: 0.1, velocity-y: -7.4, velocity-z: 5.1}}
+  - name: Spray
+    guid: a5000000-0000-4000-8000-000000000105
+    transform: {location: [13.2, 1.22, 2.42]}
+    components:
+      - {type: liquid-particles3d, props: {size-x: 1.6, size-y: 2.4, size-z: 3.2, cell: 0.04, max-particles: 120000}}
   - name: Lamp bathroom
-    guid: a5000000-0000-4000-8000-000000000003
-    transform: {location: [3.2, 2.3, 6.5]}
-    visual: {kind: light, params: {light_type: point, color: [1.0, 0.87, 0.7], intensity: 0.9, range: 5}}
+    guid: a5000000-0000-4000-8000-000000000108
+    transform: {location: [3.2, 2.5, 6.45]}
+    visual: {kind: mesh_asset, asset: showcase/globe.mesh.yaml, material: showcase/globe.rmat}
+    components:
+      - {type: lamp3d, props: {color-r: 1.0, color-g: 0.80, color-b: 0.56}}
+      - {type: air-surface3d, props: {solid: false}}
+    children:
+      - name: Rose
+        guid: a5000000-0000-4000-8000-000000000106
+        visual: {kind: mesh_asset, asset: showcase/rose.mesh.yaml, material: showcase/brass.rmat}
+        components:
+          - {type: air-surface3d, props: {solid: false}}
+      - name: Light
+        guid: a5000000-0000-4000-8000-000000000107
+        transform: {location: [0, -0.3, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 1.5, range: 5, cast_shadows: true}}
   - name: Lamp corridor 1
-    guid: a5000000-0000-4000-8000-000000000004
-    transform: {location: [5.6, 2.3, 4.8]}
-    visual: {kind: light, params: {light_type: point, color: [1.0, 0.87, 0.7], intensity: 0.7, range: 6}}
+    guid: a5000000-0000-4000-8000-00000000010b
+    transform: {location: [5.6, 2.5, 4.8]}
+    visual: {kind: mesh_asset, asset: showcase/globe.mesh.yaml, material: showcase/globe.rmat}
+    components:
+      - {type: lamp3d, props: {color-r: 1.0, color-g: 0.80, color-b: 0.56}}
+      - {type: air-surface3d, props: {solid: false}}
+    children:
+      - name: Rose
+        guid: a5000000-0000-4000-8000-000000000109
+        visual: {kind: mesh_asset, asset: showcase/rose.mesh.yaml, material: showcase/brass.rmat}
+        components:
+          - {type: air-surface3d, props: {solid: false}}
+      - name: Light
+        guid: a5000000-0000-4000-8000-00000000010a
+        transform: {location: [0, -0.3, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 1.2, range: 6, cast_shadows: true}}
   - name: Lamp corridor 2
-    guid: a5000000-0000-4000-8000-000000000005
-    transform: {location: [11.6, 2.3, 4.8]}
-    visual: {kind: light, params: {light_type: point, color: [1.0, 0.87, 0.7], intensity: 0.7, range: 6}}
+    guid: a5000000-0000-4000-8000-00000000010e
+    transform: {location: [11.7, 2.5, 4.8]}
+    visual: {kind: mesh_asset, asset: showcase/globe.mesh.yaml, material: showcase/globe.rmat}
+    components:
+      - {type: lamp3d, props: {color-r: 1.0, color-g: 0.80, color-b: 0.56}}
+      - {type: air-surface3d, props: {solid: false}}
+    children:
+      - name: Rose
+        guid: a5000000-0000-4000-8000-00000000010c
+        visual: {kind: mesh_asset, asset: showcase/rose.mesh.yaml, material: showcase/brass.rmat}
+        components:
+          - {type: air-surface3d, props: {solid: false}}
+      - name: Light
+        guid: a5000000-0000-4000-8000-00000000010d
+        transform: {location: [0, -0.3, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 1.2, range: 6, cast_shadows: true}}
   - name: Lamp leg
-    guid: a5000000-0000-4000-8000-000000000006
-    transform: {location: [13.2, 2.3, 2.4]}
-    visual: {kind: light, params: {light_type: point, color: [1.0, 0.87, 0.7], intensity: 0.7, range: 5}}
-  - name: Lamp room
-    guid: a5000000-0000-4000-8000-000000000007
-    transform: {location: [6.6, 2.3, 7.6]}
-    visual: {kind: light, params: {light_type: point, color: [1.0, 0.87, 0.7], intensity: 0.5, range: 5}}
+    guid: a5000000-0000-4000-8000-000000000111
+    transform: {location: [13.2, 2.5, 2.5]}
+    visual: {kind: mesh_asset, asset: showcase/globe.mesh.yaml, material: showcase/globe.rmat}
+    components:
+      - {type: lamp3d, props: {color-r: 1.0, color-g: 0.80, color-b: 0.56}}
+      - {type: air-surface3d, props: {solid: false}}
+    children:
+      - name: Rose
+        guid: a5000000-0000-4000-8000-00000000010f
+        visual: {kind: mesh_asset, asset: showcase/rose.mesh.yaml, material: showcase/brass.rmat}
+        components:
+          - {type: air-surface3d, props: {solid: false}}
+      - name: Light
+        guid: a5000000-0000-4000-8000-000000000110
+        transform: {location: [0, -0.3, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 1.2, range: 5, cast_shadows: true}}
+  - name: Probe bathroom
+    guid: a5000000-0000-4000-8000-000000000112
+    transform: {location: [3.2, 1.3, 6.75]}
+    visual: {kind: reflection_probe, params: {extents_x: 1.2, extents_y: 1.25, extents_z: 1.05, resolution: 128, blend_distance: 0.3}}
+  - name: Probe corridor
+    guid: a5000000-0000-4000-8000-000000000113
+    transform: {location: [7.2, 1.3, 4.8]}
+    visual: {kind: reflection_probe, params: {extents_x: 5.2, extents_y: 1.25, extents_z: 0.8, resolution: 128, blend_distance: 0.3}}
+  - name: Probe corner
+    guid: a5000000-0000-4000-8000-000000000114
+    transform: {location: [13.2, 1.3, 3.2]}
+    visual: {kind: reflection_probe, params: {extents_x: 0.8, extents_y: 1.25, extents_z: 2.4, resolution: 128, blend_distance: 0.3}}
+  # --- what is solid: walls, floors and large things, as boxes; sound, wind and water go by them
   - name: Ground
     guid: a5000000-0000-4000-8000-000000000008
     transform: {location: [7, -0.3, 3]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.35, 0.4, 0.25, 1], roughness: 0.85, metallic: 0}, params: {size_x: 22, size_y: 0.6, size_z: 22}}
     physics: {body: static, shapes: [{kind: box, half_extents: [11, 0.3, 11]}]}
     components:
       - {type: air-surface3d, props: {material: soil}}
   - name: Corridor floor
     guid: a5000000-0000-4000-8000-000000000009
     transform: {location: [8, 0.01, 4.8]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.52, 0.46, 0.38, 1], roughness: 0.95, metallic: 0}, params: {size_x: 12, size_y: 0.02, size_z: 1.6}}
     physics: {body: static, shapes: [{kind: box, half_extents: [6, 0.01, 0.8]}]}
     components:
       - {type: air-surface3d, props: {material: carpet}}
   - name: Corridor leg floor
     guid: a5000000-0000-4000-8000-00000000000a
     transform: {location: [13.2, 0.01, 2.4]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.52, 0.46, 0.38, 1], roughness: 0.95, metallic: 0}, params: {size_x: 1.6, size_y: 0.02, size_z: 3.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.8, 0.01, 1.6]}]}
     components:
       - {type: air-surface3d, props: {material: carpet}}
   - name: Bathroom floor
     guid: a5000000-0000-4000-8000-00000000000b
     transform: {location: [3.2, 0.01, 6.76]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 2.4, size_y: 0.02, size_z: 2.08}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.2, 0.01, 1.04]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Room A floor
     guid: a5000000-0000-4000-8000-00000000000c
     transform: {location: [6.55, 0.01, 7.61]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.35, 0.3, 0.4, 1], roughness: 0.95, metallic: 0}, params: {size_x: 3.9, size_y: 0.02, size_z: 3.78}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.95, 0.01, 1.89]}]}
     components:
       - {type: air-surface3d, props: {material: carpet}}
   - name: Room B floor
     guid: a5000000-0000-4000-8000-00000000000d
     transform: {location: [11.35, 0.01, 7.61]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.38, 0.23, 1], roughness: 0.85, metallic: 0}, params: {size_x: 5.3, size_y: 0.02, size_z: 3.78}}
     physics: {body: static, shapes: [{kind: box, half_extents: [2.65, 0.01, 1.89]}]}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Ceiling
     guid: a5000000-0000-4000-8000-00000000000e
     transform: {location: [8, 2.6, 6.75]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 12.4, size_y: 0.2, size_z: 5.9}}
     physics: {body: static, shapes: [{kind: box, half_extents: [6.2, 0.1, 2.95]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Ceiling leg
     guid: a5000000-0000-4000-8000-00000000000f
     transform: {location: [13.2, 2.6, 2.2]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 2, size_y: 0.2, size_z: 3.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1, 0.1, 1.6]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Front wall 1
     guid: a5000000-0000-4000-8000-000000000010
     transform: {location: [5.4, 1.25, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.85, metallic: 0}, params: {size_x: 7.2, size_y: 2.5, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [3.6, 1.25, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Front wall 2
     guid: a5000000-0000-4000-8000-000000000011
     transform: {location: [9.7, 0.45, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.85, metallic: 0}, params: {size_x: 1.4, size_y: 0.9, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.7, 0.45, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Front wall 3
     guid: a5000000-0000-4000-8000-000000000012
     transform: {location: [9.7, 2.35, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.85, metallic: 0}, params: {size_x: 1.4, size_y: 0.3, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.7, 0.15, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Front wall 4
     guid: a5000000-0000-4000-8000-000000000013
     transform: {location: [11.4, 1.25, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.85, metallic: 0}, params: {size_x: 2, size_y: 2.5, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1, 1.25, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Left wall 1
     guid: a5000000-0000-4000-8000-000000000014
     transform: {location: [1.9, 1.25, 6.75]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.85, metallic: 0}, params: {size_x: 0.2, size_y: 2.5, size_z: 5.5}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 2.75]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Right wall 1
     guid: a5000000-0000-4000-8000-000000000015
     transform: {location: [14.1, 1.25, 5.05]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.85, metallic: 0}, params: {size_x: 0.2, size_y: 2.5, size_z: 8.9}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 4.45]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Leg wall 1
     guid: a5000000-0000-4000-8000-000000000016
     transform: {location: [12.3, 1.25, 2.2]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.85, metallic: 0}, params: {size_x: 0.2, size_y: 2.5, size_z: 3.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 1.6]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Leg end 1
     guid: a5000000-0000-4000-8000-000000000017
     transform: {location: [13.2, 1.25, 0.7]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.85, metallic: 0}, params: {size_x: 2, size_y: 2.5, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1, 1.25, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Corridor wall 1
     guid: a5000000-0000-4000-8000-000000000018
     transform: {location: [2.4, 1.25, 5.66]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 0.8, size_y: 2.5, size_z: 0.12}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 1.25, 0.06]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Corridor wall 2
     guid: a5000000-0000-4000-8000-000000000019
     transform: {location: [3.2, 2.275, 5.66]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 0.8, size_y: 0.45, size_z: 0.12}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 0.225, 0.06]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Corridor wall 3
     guid: a5000000-0000-4000-8000-00000000001a
     transform: {location: [4.8, 1.25, 5.66]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 2.4, size_y: 2.5, size_z: 0.12}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.2, 1.25, 0.06]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Corridor wall 4
     guid: a5000000-0000-4000-8000-00000000001b
     transform: {location: [6.45, 2.275, 5.66]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 0.9, size_y: 0.45, size_z: 0.12}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.45, 0.225, 0.06]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Corridor wall 5
     guid: a5000000-0000-4000-8000-00000000001c
     transform: {location: [8.7, 1.25, 5.66]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 3.6, size_y: 2.5, size_z: 0.12}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.8, 1.25, 0.06]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Corridor wall 6
     guid: a5000000-0000-4000-8000-00000000001d
     transform: {location: [10.95, 2.275, 5.66]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 0.9, size_y: 0.45, size_z: 0.12}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.45, 0.225, 0.06]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Corridor wall 7
     guid: a5000000-0000-4000-8000-00000000001e
     transform: {location: [12.7, 1.25, 5.66]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 2.6, size_y: 2.5, size_z: 0.12}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.3, 1.25, 0.06]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Wall bathroom A 1
     guid: a5000000-0000-4000-8000-00000000001f
     transform: {location: [4.5, 1.25, 7.61]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 0.2, size_y: 2.5, size_z: 3.78}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 1.89]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Wall A B 1
     guid: a5000000-0000-4000-8000-000000000020
     transform: {location: [8.6, 1.25, 7.61]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 0.2, size_y: 2.5, size_z: 3.78}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 1.89]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Wall behind the bathroom 1
     guid: a5000000-0000-4000-8000-000000000021
     transform: {location: [3.2, 1.25, 7.86]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1], roughness: 0.85, metallic: 0}, params: {size_x: 2.4, size_y: 2.5, size_z: 0.12}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.2, 1.25, 0.06]}]}
     components:
       - {type: air-surface3d, props: {material: plaster}}
   - name: Tiles front 1
     guid: a5000000-0000-4000-8000-000000000022
     transform: {location: [2.4, 1.26, 5.7275]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 0.8, size_y: 2.48, size_z: 0.015}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 1.24, 0.0075]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles front 2
     guid: a5000000-0000-4000-8000-000000000023
     transform: {location: [3.2, 2.275, 5.7275]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 0.8, size_y: 0.45, size_z: 0.015}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 0.225, 0.0075]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles front 3
     guid: a5000000-0000-4000-8000-000000000024
     transform: {location: [4, 1.26, 5.7275]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 0.8, size_y: 2.48, size_z: 0.015}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 1.24, 0.0075]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles left 1
     guid: a5000000-0000-4000-8000-000000000025
     transform: {location: [2.0075, 1.26, 6.76]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 0.015, size_y: 2.48, size_z: 2.08}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.0075, 1.24, 1.04]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles right 1
     guid: a5000000-0000-4000-8000-000000000026
     transform: {location: [4.3925, 1.26, 6.76]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 0.015, size_y: 2.48, size_z: 2.08}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.0075, 1.24, 1.04]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles ceiling
     guid: a5000000-0000-4000-8000-000000000027
     transform: {location: [3.2, 2.4925, 6.76]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 2.4, size_y: 0.015, size_z: 2.08}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.2, 0.0075, 1.04]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Bath tub
     guid: a5000000-0000-4000-8000-000000000028
     transform: {location: [2.87, 0.285, 7.39]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 1.7, size_y: 0.53, size_z: 0.78}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.85, 0.265, 0.39]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Wash basin
     guid: a5000000-0000-4000-8000-000000000029
     transform: {location: [4.19, 0.775, 6.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 0.38, size_y: 0.15, size_z: 0.6}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.19, 0.075, 0.3]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Door B
     guid: a5000000-0000-4000-8000-00000000002a
     transform: {location: [10.95, 1.03, 5.66]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.34, 0.2, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.9, size_y: 2.02, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.45, 1.01, 0.02]}]}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Bed
     guid: a5000000-0000-4000-8000-00000000002b
     transform: {location: [7.69, 0.26, 8.44]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.35, 0.3, 0.4, 1], roughness: 0.95, metallic: 0}, params: {size_x: 1.58, size_y: 0.48, size_z: 2.08}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.79, 0.24, 1.04]}]}
     components:
       - {type: air-surface3d, props: {material: carpet}}
   - name: Cupboard
     guid: a5000000-0000-4000-8000-00000000002c
     transform: {location: [4.91, 1.01, 8.84]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.34, 0.2, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.58, size_y: 1.98, size_z: 1.28}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.29, 0.99, 0.64]}]}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Table
     guid: a5000000-0000-4000-8000-00000000002d
     transform: {location: [12.3, 0.74, 7.65]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.34, 0.2, 1], roughness: 0.5, metallic: 0}, params: {size_x: 1.6, size_y: 0.04, size_z: 0.9}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.8, 0.02, 0.45]}]}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Back wall 1
     guid: a5000000-0000-4000-8000-00000000002e
     transform: {location: [3.9, 1.25, 9.6]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.8, metallic: 0}, params: {size_x: 4.2, size_y: 2.5, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [2.1, 1.25, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Back wall 2
     guid: a5000000-0000-4000-8000-00000000002f
     transform: {location: [10.6, 1.25, 9.6]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.8, metallic: 0}, params: {size_x: 7.2, size_y: 2.5, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [3.6, 1.25, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Back wall 3
     guid: a5000000-0000-4000-8000-000000000030
     transform: {location: [6.5, 0.5, 9.6]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.8, metallic: 0}, params: {size_x: 1, size_y: 1, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.5, 0.5, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Back wall 4
     guid: a5000000-0000-4000-8000-000000000031
     transform: {location: [6.5, 2.25, 9.6]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.74, 0.7, 0.62, 1], roughness: 0.8, metallic: 0}, params: {size_x: 1, size_y: 0.5, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.5, 0.25, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Tiles back below
     guid: a5000000-0000-4000-8000-000000000032
     transform: {location: [3.2, 0.49, 7.7925]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 2.4, size_y: 0.94, size_z: 0.015}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.2, 0.47, 0.0075]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles back above
     guid: a5000000-0000-4000-8000-000000000033
     transform: {location: [3.2, 2.325, 7.7925]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 2.4, size_y: 0.33, size_z: 0.015}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.2, 0.165, 0.0075]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles back left
     guid: a5000000-0000-4000-8000-000000000034
     transform: {location: [2.3, 1.56, 7.7925]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 0.6, size_y: 1.2, size_z: 0.015}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.3, 0.6, 0.0075]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles back right
     guid: a5000000-0000-4000-8000-000000000035
     transform: {location: [4.2, 1.56, 7.7925]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15, metallic: 0}, params: {size_x: 0.4, size_y: 1.2, size_z: 0.015}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.2, 0.6, 0.0075]}]}
     components:
       - {type: air-surface3d, props: {material: tile}}
-  - name: Tile 00
-    guid: a5000000-0000-4000-8000-000000000036
-    transform: {location: [2.7, 1.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 01
-    guid: a5000000-0000-4000-8000-000000000037
-    transform: {location: [2.9, 1.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 02
-    guid: a5000000-0000-4000-8000-000000000038
-    transform: {location: [3.1, 1.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 03
-    guid: a5000000-0000-4000-8000-000000000039
-    transform: {location: [3.3, 1.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 04
-    guid: a5000000-0000-4000-8000-00000000003a
-    transform: {location: [3.5, 1.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 05
-    guid: a5000000-0000-4000-8000-00000000003b
-    transform: {location: [3.7, 1.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 06
-    guid: a5000000-0000-4000-8000-00000000003c
-    transform: {location: [3.9, 1.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 10
-    guid: a5000000-0000-4000-8000-00000000003d
-    transform: {location: [2.7, 1.26, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 11
-    guid: a5000000-0000-4000-8000-00000000003e
-    transform: {location: [2.9, 1.26, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 12
-    guid: a5000000-0000-4000-8000-00000000003f
-    transform: {location: [3.1, 1.26, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 13
-    guid: a5000000-0000-4000-8000-000000000040
-    transform: {location: [3.3, 1.26, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 14
-    guid: a5000000-0000-4000-8000-000000000041
-    transform: {location: [3.5, 1.26, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 15
-    guid: a5000000-0000-4000-8000-000000000042
-    transform: {location: [3.7, 1.26, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 16
-    guid: a5000000-0000-4000-8000-000000000043
-    transform: {location: [3.9, 1.26, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 20
-    guid: a5000000-0000-4000-8000-000000000044
-    transform: {location: [2.7, 1.46, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 21
-    guid: a5000000-0000-4000-8000-000000000045
-    transform: {location: [2.9, 1.46, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 22
-    guid: a5000000-0000-4000-8000-000000000046
-    transform: {location: [3.1, 1.46, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 23
-    guid: a5000000-0000-4000-8000-000000000047
-    transform: {location: [3.3, 1.46, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 24
-    guid: a5000000-0000-4000-8000-000000000048
-    transform: {location: [3.5, 1.46, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 25
-    guid: a5000000-0000-4000-8000-000000000049
-    transform: {location: [3.7, 1.46, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 26
-    guid: a5000000-0000-4000-8000-00000000004a
-    transform: {location: [3.9, 1.46, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 30
-    guid: a5000000-0000-4000-8000-00000000004b
-    transform: {location: [2.7, 1.66, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 31
-    guid: a5000000-0000-4000-8000-00000000004c
-    transform: {location: [2.9, 1.66, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 32
-    guid: a5000000-0000-4000-8000-00000000004d
-    transform: {location: [3.1, 1.66, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 33
-    guid: a5000000-0000-4000-8000-00000000004e
-    transform: {location: [3.3, 1.66, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 34
-    guid: a5000000-0000-4000-8000-00000000004f
-    transform: {location: [3.5, 1.66, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 35
-    guid: a5000000-0000-4000-8000-000000000050
-    transform: {location: [3.7, 1.66, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 36
-    guid: a5000000-0000-4000-8000-000000000051
-    transform: {location: [3.9, 1.66, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 40
-    guid: a5000000-0000-4000-8000-000000000052
-    transform: {location: [2.7, 1.86, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 41
-    guid: a5000000-0000-4000-8000-000000000053
-    transform: {location: [2.9, 1.86, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 42
-    guid: a5000000-0000-4000-8000-000000000054
-    transform: {location: [3.1, 1.86, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 43
-    guid: a5000000-0000-4000-8000-000000000055
-    transform: {location: [3.3, 1.86, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 44
-    guid: a5000000-0000-4000-8000-000000000056
-    transform: {location: [3.5, 1.86, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 45
-    guid: a5000000-0000-4000-8000-000000000057
-    transform: {location: [3.7, 1.86, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 46
-    guid: a5000000-0000-4000-8000-000000000058
-    transform: {location: [3.9, 1.86, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 50
-    guid: a5000000-0000-4000-8000-000000000059
-    transform: {location: [2.7, 2.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 51
-    guid: a5000000-0000-4000-8000-00000000005a
-    transform: {location: [2.9, 2.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 52
-    guid: a5000000-0000-4000-8000-00000000005b
-    transform: {location: [3.1, 2.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 53
-    guid: a5000000-0000-4000-8000-00000000005c
-    transform: {location: [3.3, 2.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 54
-    guid: a5000000-0000-4000-8000-00000000005d
-    transform: {location: [3.5, 2.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 55
-    guid: a5000000-0000-4000-8000-00000000005e
-    transform: {location: [3.7, 2.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
-  - name: Tile 56
-    guid: a5000000-0000-4000-8000-00000000005f
-    transform: {location: [3.9, 2.06, 7.788], rotation: [0, 3.14159, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.7998, 0.837, 0.8556, 1], roughness: 0.15}, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
-    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
   - name: Shower curtain
     guid: a5000000-0000-4000-8000-000000000060
     transform: {location: [2.3, 1.3, 6.96]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.3, 0.42, 0.55, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.42, size_y: 1.9, size_z: 0.12}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.21, 0.95, 0.06]}]}
     components:
       - {type: air-surface3d, props: {material: curtain}}
   - name: Towels
     guid: a5000000-0000-4000-8000-000000000061
     transform: {location: [2.06, 1.35, 6.35]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.5, 0.42, 1], roughness: 0.95, metallic: 0}, params: {size_x: 0.07, size_y: 0.8, size_z: 0.5}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.035, 0.4, 0.25]}]}
     components:
       - {type: air-surface3d, props: {material: curtain}}
   - name: Coats
     guid: a5000000-0000-4000-8000-000000000062
     transform: {location: [5.3, 1.45, 4.1]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.3, 0.42, 0.33, 1], roughness: 0.95, metallic: 0}, params: {size_x: 1.3, size_y: 1.1, size_z: 0.18}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.65, 0.55, 0.09]}]}
     components:
       - {type: air-surface3d, props: {material: curtain}}
   - name: Bookshelf
     guid: a5000000-0000-4000-8000-000000000063
     transform: {location: [13.92, 1, 4.6]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.28, 0.18, 1], roughness: 0.7, metallic: 0}, params: {size_x: 0.2, size_y: 1.9, size_z: 1.4}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.95, 0.7]}]}
     components:
       - {type: air-surface3d, props: {material: carpet}}
   - name: Bathroom door
     guid: a5000000-0000-4000-8000-000000000064
     transform: {location: [2.78, 1.03, 5.21]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.34, 0.2, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.04, size_y: 2.02, size_z: 0.78}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 1.01, 0.39]}]}
     components:
       - {type: air-surface3d, props: {material: wood}}
-  - name: Gun
-    guid: a5000000-0000-4000-8000-000000000065
-    transform: {location: [3.35, 1.5, 6.35], rotation: [0, 3.1416, 0]}
-    components:
-      - {type: air-gun3d, props: {profile: pistol-9mm, damage: 1.0, spread: 2.4}}
-  - name: Slide
-    guid: a5000000-0000-4000-8000-000000000066
-    transform: {location: [3.35, 1.5, 6.24]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.055, 1], roughness: 0.35, metallic: 0.6}, params: {size_x: 0.026, size_y: 0.03, size_z: 0.19}}
-  - name: Frame
-    guid: a5000000-0000-4000-8000-000000000067
-    transform: {location: [3.35, 1.475, 6.23]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.1, 0.1, 0.1, 1], roughness: 0.6, metallic: 0}, params: {size_x: 0.024, size_y: 0.02, size_z: 0.16}}
-  - name: Grip
-    guid: a5000000-0000-4000-8000-000000000068
-    transform: {location: [3.35, 1.415, 6.175], rotation: [-0.25, 0, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.07, 0.07, 0.07, 1], roughness: 0.7, metallic: 0}, params: {size_x: 0.028, size_y: 0.115, size_z: 0.045}}
-  - name: Frame left
-    guid: a5000000-0000-4000-8000-000000000069
-    transform: {location: [9.03, 1.55, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.9, 0.89, 0.85, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.06, size_y: 1.3, size_z: 0.06}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [0.03, 0.65, 0.03]}]}
-    components:
-      - {type: air-surface3d, props: {material: wood}}
-  - name: Frame right
-    guid: a5000000-0000-4000-8000-00000000006a
-    transform: {location: [10.37, 1.55, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.9, 0.89, 0.85, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.06, size_y: 1.3, size_z: 0.06}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [0.03, 0.65, 0.03]}]}
-    components:
-      - {type: air-surface3d, props: {material: wood}}
-  - name: Frame middle
-    guid: a5000000-0000-4000-8000-00000000006b
-    transform: {location: [9.7, 1.55, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.9, 0.89, 0.85, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.05, size_y: 1.3, size_z: 0.06}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [0.025, 0.65, 0.03]}]}
-    components:
-      - {type: air-surface3d, props: {material: wood}}
-  - name: Frame top
-    guid: a5000000-0000-4000-8000-00000000006c
-    transform: {location: [9.7, 2.17, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.9, 0.89, 0.85, 1], roughness: 0.5, metallic: 0}, params: {size_x: 1.28, size_y: 0.06, size_z: 0.06}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [0.64, 0.03, 0.03]}]}
-    components:
-      - {type: air-surface3d, props: {material: wood}}
-  - name: Frame bottom
-    guid: a5000000-0000-4000-8000-00000000006d
-    transform: {location: [9.7, 0.93, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.9, 0.89, 0.85, 1], roughness: 0.5, metallic: 0}, params: {size_x: 1.28, size_y: 0.06, size_z: 0.06}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [0.64, 0.03, 0.03]}]}
-    components:
-      - {type: air-surface3d, props: {material: wood}}
-  - name: Pane 1
-    guid: a5000000-0000-4000-8000-00000000006e
-    transform: {location: [9.3675, 1.55, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.85, 0.9, 0.18], roughness: 0.05, metallic: 0}, params: {size_x: 0.615, size_y: 1.18, size_z: 0.012}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [0.3075, 0.59, 0.006]}]}
-    components:
-      - {type: air-surface3d, props: {material: glass}}
-      - {type: air-pane3d, props: {size-x: 0.615, size-y: 1.18, size-z: 0.012, thickness: 0.002, strength: 14, shards: 26}}
-  - name: Pane 2
-    guid: a5000000-0000-4000-8000-00000000006f
-    transform: {location: [10.0325, 1.55, 3.9]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.85, 0.9, 0.18], roughness: 0.05, metallic: 0}, params: {size_x: 0.615, size_y: 1.18, size_z: 0.012}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [0.3075, 0.59, 0.006]}]}
-    components:
-      - {type: air-surface3d, props: {material: glass}}
-      - {type: air-pane3d, props: {size-x: 0.615, size-y: 1.18, size-z: 0.012, thickness: 0.004, strength: 45, shards: 26}}
   - name: Sill
     guid: a5000000-0000-4000-8000-000000000070
     transform: {location: [9.7, 0.88, 4.08]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.9, 0.89, 0.85, 1], roughness: 0.5, metallic: 0}, params: {size_x: 1.5, size_y: 0.035, size_z: 0.18}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.75, 0.0175, 0.09]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
-  - name: Rod
-    guid: a5000000-0000-4000-8000-000000000071
-    transform: {location: [9.7, 2.36, 4.13]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.16, 0.1, 1], roughness: 0.5, metallic: 0}, params: {size_x: 2.5, size_y: 0.025, size_z: 0.025}}
-    components:
-      - {type: air-surface3d, props: {solid: false}}
-  - name: Curtain left
-    guid: a5000000-0000-4000-8000-000000000072
-    transform: {location: [8.62, 2.33, 4.13]}
-    components:
-      - {type: cloth3d, props: {width: 0.95, height: 1.75, columns: 15, rows: 25, density: 0.16, damping: 0.35, color-r: 0.55, color-g: 0.22, color-b: 0.17}}
-  - name: Curtain right
-    guid: a5000000-0000-4000-8000-000000000073
-    transform: {location: [9.84, 2.33, 4.13]}
-    components:
-      - {type: cloth3d, props: {width: 0.95, height: 1.75, columns: 15, rows: 25, density: 0.16, damping: 0.35, color-r: 0.55, color-g: 0.22, color-b: 0.17}}
   - name: Console top
     guid: a5000000-0000-4000-8000-000000000074
     transform: {location: [9.7, 0.74, 4.42]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.3, 0.19, 0.11, 1], roughness: 0.45, metallic: 0}, params: {size_x: 1.3, size_y: 0.03, size_z: 0.42}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.65, 0.015, 0.21]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Console leg 1
     guid: a5000000-0000-4000-8000-000000000075
     transform: {location: [9.1, 0.3725, 4.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.3, 0.19, 0.11, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.04, size_y: 0.705, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.3525, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Console leg 2
     guid: a5000000-0000-4000-8000-000000000076
     transform: {location: [10.3, 0.3725, 4.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.3, 0.19, 0.11, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.04, size_y: 0.705, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.3525, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Console leg 3
     guid: a5000000-0000-4000-8000-000000000077
     transform: {location: [9.1, 0.3725, 4.59]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.3, 0.19, 0.11, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.04, size_y: 0.705, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.3525, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Console leg 4
     guid: a5000000-0000-4000-8000-000000000078
     transform: {location: [10.3, 0.3725, 4.59]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.3, 0.19, 0.11, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.04, size_y: 0.705, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.3525, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
+  - name: Basket
+    guid: a5000000-0000-4000-8000-000000000089
+    transform: {location: [9.1, 0.19, 5.36]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.15, 0.17, 0.15]}]}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  # --- what is seen of the house
+  - name: Walls
+    guid: a5000000-0000-4000-8000-000000000115
+    visual: {kind: mesh_asset, asset: showcase/walls.mesh.yaml, material: showcase/plaster.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: White ceiling
+    guid: a5000000-0000-4000-8000-000000000116
+    visual: {kind: mesh_asset, asset: showcase/ceiling.mesh.yaml, material: showcase/whitewash.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Linoleum
+    guid: a5000000-0000-4000-8000-000000000117
+    visual: {kind: mesh_asset, asset: showcase/lino.mesh.yaml, material: showcase/lino.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Boards
+    guid: a5000000-0000-4000-8000-000000000118
+    visual: {kind: mesh_asset, asset: showcase/boards.mesh.yaml, material: showcase/boards.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Bathroom tiles
+    guid: a5000000-0000-4000-8000-000000000119
+    visual: {kind: mesh_asset, asset: showcase/bath-floor.mesh.yaml, material: showcase/dark-tiles.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Wall tiles
+    guid: a5000000-0000-4000-8000-00000000011a
+    visual: {kind: mesh_asset, asset: showcase/wall-tiles.mesh.yaml, material: showcase/white-tiles.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mortar
+    guid: a5000000-0000-4000-8000-00000000011b
+    visual: {kind: mesh_asset, asset: showcase/mortar.mesh.yaml, material: showcase/mortar.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Painted wood
+    guid: a5000000-0000-4000-8000-00000000011c
+    visual: {kind: mesh_asset, asset: showcase/trim.mesh.yaml, material: showcase/paint.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Leaf bathroom
+    guid: a5000000-0000-4000-8000-00000000011e
+    transform: {location: [2.78, 0.02, 5.6], rotation: [0, 1.5708, 0]}
+    visual: {kind: mesh_asset, asset: showcase/door.mesh.yaml, material: showcase/paint.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+    children:
+      - name: Handles
+        guid: a5000000-0000-4000-8000-00000000011d
+        visual: {kind: mesh_asset, asset: showcase/handle.mesh.yaml, material: showcase/brass.rmat}
+        components:
+          - {type: air-surface3d, props: {solid: false}}
+  - name: Leaf B
+    guid: a5000000-0000-4000-8000-000000000120
+    transform: {location: [10.52, 0.02, 5.66]}
+    visual: {kind: mesh_asset, asset: showcase/door.mesh.yaml, material: showcase/paint.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+    children:
+      - name: Handles
+        guid: a5000000-0000-4000-8000-00000000011f
+        visual: {kind: mesh_asset, asset: showcase/handle.mesh.yaml, material: showcase/brass.rmat}
+        components:
+          - {type: air-surface3d, props: {solid: false}}
+  # --- the bathroom
+  - name: Bath
+    guid: a5000000-0000-4000-8000-000000000121
+    visual: {kind: mesh_asset, asset: showcase/tub.mesh.yaml, material: showcase/ceramic.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Basin
+    guid: a5000000-0000-4000-8000-000000000122
+    visual: {kind: mesh_asset, asset: showcase/basin.mesh.yaml, material: showcase/ceramic.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Taps
+    guid: a5000000-0000-4000-8000-000000000123
+    visual: {kind: mesh_asset, asset: showcase/chrome.mesh.yaml, material: showcase/chrome.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mirror
+    guid: a5000000-0000-4000-8000-000000000124
+    visual: {kind: mesh_asset, asset: showcase/mirror.mesh.yaml, material: showcase/mirror.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Folds
+    guid: a5000000-0000-4000-8000-000000000125
+    visual: {kind: mesh_asset, asset: showcase/shower-curtain.mesh.yaml, material: showcase/wax-cloth.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Towels seen
+    guid: a5000000-0000-4000-8000-000000000126
+    visual: {kind: mesh_asset, asset: showcase/towels.mesh.yaml, material: showcase/fabric.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  # --- tiles that a bullet breaks
+  - name: Tile 00
+    guid: a5000000-0000-4000-8000-000000000036
+    transform: {location: [2.7, 1.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 01
+    guid: a5000000-0000-4000-8000-000000000037
+    transform: {location: [2.9, 1.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 02
+    guid: a5000000-0000-4000-8000-000000000038
+    transform: {location: [3.1, 1.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 03
+    guid: a5000000-0000-4000-8000-000000000039
+    transform: {location: [3.3, 1.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 04
+    guid: a5000000-0000-4000-8000-00000000003a
+    transform: {location: [3.5, 1.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 05
+    guid: a5000000-0000-4000-8000-00000000003b
+    transform: {location: [3.7, 1.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 06
+    guid: a5000000-0000-4000-8000-00000000003c
+    transform: {location: [3.9, 1.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 10
+    guid: a5000000-0000-4000-8000-00000000003d
+    transform: {location: [2.7, 1.3, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 11
+    guid: a5000000-0000-4000-8000-00000000003e
+    transform: {location: [2.9, 1.3, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 12
+    guid: a5000000-0000-4000-8000-00000000003f
+    transform: {location: [3.1, 1.3, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 13
+    guid: a5000000-0000-4000-8000-000000000040
+    transform: {location: [3.3, 1.3, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 14
+    guid: a5000000-0000-4000-8000-000000000041
+    transform: {location: [3.5, 1.3, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 15
+    guid: a5000000-0000-4000-8000-000000000042
+    transform: {location: [3.7, 1.3, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 16
+    guid: a5000000-0000-4000-8000-000000000043
+    transform: {location: [3.9, 1.3, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 20
+    guid: a5000000-0000-4000-8000-000000000044
+    transform: {location: [2.7, 1.5, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 21
+    guid: a5000000-0000-4000-8000-000000000045
+    transform: {location: [2.9, 1.5, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 22
+    guid: a5000000-0000-4000-8000-000000000046
+    transform: {location: [3.1, 1.5, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 23
+    guid: a5000000-0000-4000-8000-000000000047
+    transform: {location: [3.3, 1.5, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 24
+    guid: a5000000-0000-4000-8000-000000000048
+    transform: {location: [3.5, 1.5, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 25
+    guid: a5000000-0000-4000-8000-000000000049
+    transform: {location: [3.7, 1.5, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 26
+    guid: a5000000-0000-4000-8000-00000000004a
+    transform: {location: [3.9, 1.5, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 30
+    guid: a5000000-0000-4000-8000-00000000004b
+    transform: {location: [2.7, 1.7, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 31
+    guid: a5000000-0000-4000-8000-00000000004c
+    transform: {location: [2.9, 1.7, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 32
+    guid: a5000000-0000-4000-8000-00000000004d
+    transform: {location: [3.1, 1.7, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 33
+    guid: a5000000-0000-4000-8000-00000000004e
+    transform: {location: [3.3, 1.7, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 34
+    guid: a5000000-0000-4000-8000-00000000004f
+    transform: {location: [3.5, 1.7, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 35
+    guid: a5000000-0000-4000-8000-000000000050
+    transform: {location: [3.7, 1.7, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 36
+    guid: a5000000-0000-4000-8000-000000000051
+    transform: {location: [3.9, 1.7, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 40
+    guid: a5000000-0000-4000-8000-000000000052
+    transform: {location: [2.7, 1.9, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 41
+    guid: a5000000-0000-4000-8000-000000000053
+    transform: {location: [2.9, 1.9, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 42
+    guid: a5000000-0000-4000-8000-000000000054
+    transform: {location: [3.1, 1.9, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 43
+    guid: a5000000-0000-4000-8000-000000000055
+    transform: {location: [3.3, 1.9, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 44
+    guid: a5000000-0000-4000-8000-000000000056
+    transform: {location: [3.5, 1.9, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 45
+    guid: a5000000-0000-4000-8000-000000000057
+    transform: {location: [3.7, 1.9, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 46
+    guid: a5000000-0000-4000-8000-000000000058
+    transform: {location: [3.9, 1.9, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 50
+    guid: a5000000-0000-4000-8000-000000000059
+    transform: {location: [2.7, 2.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 51
+    guid: a5000000-0000-4000-8000-00000000005a
+    transform: {location: [2.9, 2.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 52
+    guid: a5000000-0000-4000-8000-00000000005b
+    transform: {location: [3.1, 2.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 53
+    guid: a5000000-0000-4000-8000-00000000005c
+    transform: {location: [3.3, 2.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 54
+    guid: a5000000-0000-4000-8000-00000000005d
+    transform: {location: [3.5, 2.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 55
+    guid: a5000000-0000-4000-8000-00000000005e
+    transform: {location: [3.7, 2.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Tile 56
+    guid: a5000000-0000-4000-8000-00000000005f
+    transform: {location: [3.9, 2.1, 7.788], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/old-tile.rmat, params: {size_x: 0.196, size_y: 0.196, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.04 -0.04 -0.02 0.04 0.04 0.0"}
+  - name: Glazed Tile 00
+    guid: a5000000-0000-4000-8000-000000000127
+    transform: {location: [2.7, 1.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 01
+    guid: a5000000-0000-4000-8000-000000000128
+    transform: {location: [2.9, 1.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 02
+    guid: a5000000-0000-4000-8000-000000000129
+    transform: {location: [3.1, 1.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 03
+    guid: a5000000-0000-4000-8000-00000000012a
+    transform: {location: [3.3, 1.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 04
+    guid: a5000000-0000-4000-8000-00000000012b
+    transform: {location: [3.5, 1.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 05
+    guid: a5000000-0000-4000-8000-00000000012c
+    transform: {location: [3.7, 1.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 06
+    guid: a5000000-0000-4000-8000-00000000012d
+    transform: {location: [3.9, 1.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 10
+    guid: a5000000-0000-4000-8000-00000000012e
+    transform: {location: [2.7, 1.3, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 11
+    guid: a5000000-0000-4000-8000-00000000012f
+    transform: {location: [2.9, 1.3, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 12
+    guid: a5000000-0000-4000-8000-000000000130
+    transform: {location: [3.1, 1.3, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 13
+    guid: a5000000-0000-4000-8000-000000000131
+    transform: {location: [3.3, 1.3, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 14
+    guid: a5000000-0000-4000-8000-000000000132
+    transform: {location: [3.5, 1.3, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 15
+    guid: a5000000-0000-4000-8000-000000000133
+    transform: {location: [3.7, 1.3, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 16
+    guid: a5000000-0000-4000-8000-000000000134
+    transform: {location: [3.9, 1.3, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 20
+    guid: a5000000-0000-4000-8000-000000000135
+    transform: {location: [2.7, 1.5, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 21
+    guid: a5000000-0000-4000-8000-000000000136
+    transform: {location: [2.9, 1.5, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 22
+    guid: a5000000-0000-4000-8000-000000000137
+    transform: {location: [3.1, 1.5, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 23
+    guid: a5000000-0000-4000-8000-000000000138
+    transform: {location: [3.3, 1.5, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 24
+    guid: a5000000-0000-4000-8000-000000000139
+    transform: {location: [3.5, 1.5, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 25
+    guid: a5000000-0000-4000-8000-00000000013a
+    transform: {location: [3.7, 1.5, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 26
+    guid: a5000000-0000-4000-8000-00000000013b
+    transform: {location: [3.9, 1.5, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 30
+    guid: a5000000-0000-4000-8000-00000000013c
+    transform: {location: [2.7, 1.7, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 31
+    guid: a5000000-0000-4000-8000-00000000013d
+    transform: {location: [2.9, 1.7, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 32
+    guid: a5000000-0000-4000-8000-00000000013e
+    transform: {location: [3.1, 1.7, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 33
+    guid: a5000000-0000-4000-8000-00000000013f
+    transform: {location: [3.3, 1.7, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 34
+    guid: a5000000-0000-4000-8000-000000000140
+    transform: {location: [3.5, 1.7, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 35
+    guid: a5000000-0000-4000-8000-000000000141
+    transform: {location: [3.7, 1.7, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 36
+    guid: a5000000-0000-4000-8000-000000000142
+    transform: {location: [3.9, 1.7, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 40
+    guid: a5000000-0000-4000-8000-000000000143
+    transform: {location: [2.7, 1.9, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 41
+    guid: a5000000-0000-4000-8000-000000000144
+    transform: {location: [2.9, 1.9, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 42
+    guid: a5000000-0000-4000-8000-000000000145
+    transform: {location: [3.1, 1.9, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 43
+    guid: a5000000-0000-4000-8000-000000000146
+    transform: {location: [3.3, 1.9, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 44
+    guid: a5000000-0000-4000-8000-000000000147
+    transform: {location: [3.5, 1.9, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 45
+    guid: a5000000-0000-4000-8000-000000000148
+    transform: {location: [3.7, 1.9, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 46
+    guid: a5000000-0000-4000-8000-000000000149
+    transform: {location: [3.9, 1.9, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 50
+    guid: a5000000-0000-4000-8000-00000000014a
+    transform: {location: [2.7, 2.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 51
+    guid: a5000000-0000-4000-8000-00000000014b
+    transform: {location: [2.9, 2.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 52
+    guid: a5000000-0000-4000-8000-00000000014c
+    transform: {location: [3.1, 2.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 53
+    guid: a5000000-0000-4000-8000-00000000014d
+    transform: {location: [3.3, 2.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 54
+    guid: a5000000-0000-4000-8000-00000000014e
+    transform: {location: [3.5, 2.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 55
+    guid: a5000000-0000-4000-8000-00000000014f
+    transform: {location: [3.7, 2.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glazed Tile 56
+    guid: a5000000-0000-4000-8000-000000000150
+    transform: {location: [3.9, 2.1, 7.7825]}
+    visual: {kind: mesh_asset, asset: showcase/tile.mesh.yaml, material: showcase/old-tile.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  # --- who shoots; the program puts the pistol into his hands
+  - name: Shooter
+    guid: a5000000-0000-4000-8000-000000000151
+    transform: {location: [3.42, 0.02, 6], rotation: [0, -1.5708, 0]}
+    components:
+      - {type: person3d, props: {person: showcase/shooter.person.yaml, look-weight: 0}}
+  - name: Gun
+    guid: a5000000-0000-4000-8000-000000000154
+    transform: {location: [3.42, 1.5, 6.65], rotation: [0, 3.1416, 0]}
+    components:
+      - {type: air-gun3d, props: {profile: pistol-9mm, damage: 1.0, spread: 2.4}}
+    children:
+      - name: Slide
+        guid: a5000000-0000-4000-8000-000000000152
+        visual: {kind: mesh_asset, asset: showcase/pistol-slide.mesh.yaml, material: showcase/steel.rmat}
+        components:
+          - {type: air-surface3d, props: {solid: false}}
+      - name: Frame
+        guid: a5000000-0000-4000-8000-000000000153
+        visual: {kind: mesh_asset, asset: showcase/pistol-frame.mesh.yaml, material: showcase/polymer.rmat}
+        components:
+          - {type: air-surface3d, props: {solid: false}}
+  - name: Alex
+    guid: a5000000-0000-4000-8000-000000000155
+    transform: {location: [12.95, 0.02, 4.75], rotation: [0, 2.6, 0]}
+    components:
+      - {type: person3d, props: {person: ../photoreal-game/people/alex.person.yaml, look-at: Startled, look-weight: 0.6}}
+  - name: Startled
+    guid: a5000000-0000-4000-8000-000000000156
+    transform: {location: [9, 1.5, 4.9]}
+  # --- the corridor
+  - name: Shelves
+    guid: a5000000-0000-4000-8000-000000000157
+    visual: {kind: mesh_asset, asset: showcase/shelf.mesh.yaml, material: showcase/colours.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Books
+    guid: a5000000-0000-4000-8000-000000000158
+    visual: {kind: mesh_asset, asset: showcase/books.mesh.yaml, material: showcase/colours.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Console
+    guid: a5000000-0000-4000-8000-000000000159
+    visual: {kind: mesh_asset, asset: showcase/console.mesh.yaml, material: showcase/walnut.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Brass
+    guid: a5000000-0000-4000-8000-00000000015a
+    visual: {kind: mesh_asset, asset: showcase/brass.mesh.yaml, material: showcase/brass.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Board for coats
+    guid: a5000000-0000-4000-8000-00000000015b
+    visual: {kind: mesh_asset, asset: showcase/hooks-board.mesh.yaml, material: showcase/walnut.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Hooks
+    guid: a5000000-0000-4000-8000-00000000015c
+    visual: {kind: mesh_asset, asset: showcase/hooks.mesh.yaml, material: showcase/brass.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Bin
+    guid: a5000000-0000-4000-8000-00000000015d
+    visual: {kind: mesh_asset, asset: showcase/bin.mesh.yaml, material: showcase/bin.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Ashes
+    guid: a5000000-0000-4000-8000-00000000015e
+    visual: {kind: mesh_asset, asset: showcase/ashes.mesh.yaml, material: showcase/ash.rmat}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Frames
+    guid: a5000000-0000-4000-8000-00000000015f
+    visual: {kind: mesh_asset, asset: showcase/frames.mesh.yaml, material: showcase/walnut.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Pipes
+    guid: a5000000-0000-4000-8000-000000000160
+    visual: {kind: mesh_asset, asset: showcase/pipes.mesh.yaml, material: showcase/iron.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Coat 1
+    guid: a5000000-0000-4000-8000-000000000161
+    transform: {location: [5, 0.43, 4.16], rotation: [0, -1.5708, 0]}
+    visual: {kind: mesh_asset, asset: ../photoreal-game/people/sam-coat.mesh.yaml, material: {color: [0.13, 0.17, 0.13, 1], roughness: 0.92}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Coat 2
+    guid: a5000000-0000-4000-8000-000000000162
+    transform: {location: [5.6, 0.43, 4.16], rotation: [0, -1.5708, 0]}
+    visual: {kind: mesh_asset, asset: ../photoreal-game/people/alex-coat.mesh.yaml, material: {color: [0.24, 0.13, 0.09, 1], roughness: 0.92}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Print 1
+    guid: a5000000-0000-4000-8000-000000000163
+    transform: {location: [7.75, 1.55, 5.592], rotation: [0, 3.1416, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/print-1.texture.yaml, params: {size_x: 0.44, size_y: 0.6, size_z: 0.006}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Print 2
+    guid: a5000000-0000-4000-8000-000000000164
+    transform: {location: [8.75, 1.55, 5.592], rotation: [0, 3.1416, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/print-2.texture.yaml, params: {size_x: 0.74, size_y: 0.5, size_z: 0.006}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Print 3
+    guid: a5000000-0000-4000-8000-000000000165
+    transform: {location: [12.6, 1.5, 5.592], rotation: [0, 3.1416, 0]}
+    visual: {kind: primitive, primitive: cube, material: showcase/print-3.texture.yaml, params: {size_x: 0.56, size_y: 0.44, size_z: 0.006}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Table lamp
+    guid: a5000000-0000-4000-8000-000000000169
+    transform: {location: [10.22, 0.745, 4.46]}
+    components:
+      - {type: lamp3d, props: {color-r: 1.0, color-g: 0.70, color-b: 0.42}}
+    children:
+      - name: Foot
+        guid: a5000000-0000-4000-8000-000000000166
+        visual: {kind: mesh_asset, asset: showcase/lamp-foot.mesh.yaml, material: showcase/brass.rmat}
+        components:
+          - {type: air-surface3d, props: {solid: false}}
+      - name: Shade
+        guid: a5000000-0000-4000-8000-000000000167
+        visual: {kind: mesh_asset, asset: showcase/shade.mesh.yaml, material: showcase/shade.rmat}
+        components:
+          - {type: air-surface3d, props: {solid: false}}
+      - name: Light
+        guid: a5000000-0000-4000-8000-000000000168
+        transform: {location: [0, 0.32, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 0.8, range: 3.2, cast_shadows: false}}
+  - name: Smoulder
+    guid: a5000000-0000-4000-8000-00000000016a
+    transform: {location: [9.1, 0.45, 5.36]}
+    components:
+      - {type: air-smoke3d, props: {soot: 0.16, watts: 1500, radius: 0.13}}
+  # --- the window: the left pane is old and thin
+  - name: Pane 1
+    guid: a5000000-0000-4000-8000-00000000006e
+    transform: {location: [9.3675, 1.55, 3.9]}
+    visual: {kind: primitive, primitive: cube, material: showcase/glass.rmat, params: {size_x: 0.615, size_y: 1.18, size_z: 0.012}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.3075, 0.59, 0.006]}]}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+      - {type: air-pane3d, props: {size-x: 0.615, size-y: 1.18, size-z: 0.012, thickness: 0.002, strength: 11, shards: 26}}
+  - name: Pane 2
+    guid: a5000000-0000-4000-8000-00000000006f
+    transform: {location: [10.0325, 1.55, 3.9]}
+    visual: {kind: primitive, primitive: cube, material: showcase/glass.rmat, params: {size_x: 0.615, size_y: 1.18, size_z: 0.012}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.3075, 0.59, 0.006]}]}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+      - {type: air-pane3d, props: {size-x: 0.615, size-y: 1.18, size-z: 0.012, thickness: 0.004, strength: 45, shards: 26}}
+  - name: Curtain left
+    guid: a5000000-0000-4000-8000-00000000016b
+    transform: {location: [8.42, 2.33, 4.2]}
+    components:
+      - {type: cloth3d, props: {width: 0.8, height: 1.5, columns: 15, rows: 25, density: 0.16, damping: 0.35, color-r: 0.50, color-g: 0.14, color-b: 0.10}}
+  - name: Curtain right
+    guid: a5000000-0000-4000-8000-00000000016c
+    transform: {location: [10.12, 2.33, 4.2]}
+    components:
+      - {type: cloth3d, props: {width: 0.8, height: 1.5, columns: 15, rows: 25, density: 0.16, damping: 0.35, color-r: 0.50, color-g: 0.14, color-b: 0.10}}
+  # --- papers on the table, and what floats
   - name: Paper 1
     guid: a5000000-0000-4000-8000-000000000079
     transform: {location: [9.3342, 0.7575, 4.3962], rotation: [0, -0.0416, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 2
     guid: a5000000-0000-4000-8000-00000000007a
     transform: {location: [9.3293, 0.762, 4.394], rotation: [0, -0.0394, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 3
     guid: a5000000-0000-4000-8000-00000000007b
     transform: {location: [9.3751, 0.7665, 4.438], rotation: [0, 0.1061, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 4
     guid: a5000000-0000-4000-8000-00000000007c
     transform: {location: [9.3333, 0.771, 4.4222], rotation: [0, -0.0893, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 5
     guid: a5000000-0000-4000-8000-00000000007d
     transform: {location: [9.3304, 0.7755, 4.3964], rotation: [0, -0.1142, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 6
     guid: a5000000-0000-4000-8000-00000000007e
     transform: {location: [9.3756, 0.78, 4.4397], rotation: [0, 0.1227, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 7
     guid: a5000000-0000-4000-8000-00000000007f
     transform: {location: [9.368, 0.7845, 4.4016], rotation: [0, -0.0761, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 8
     guid: a5000000-0000-4000-8000-000000000080
     transform: {location: [9.3576, 0.789, 4.4339], rotation: [0, 0.1419, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 9
     guid: a5000000-0000-4000-8000-000000000081
     transform: {location: [10.0228, 0.7575, 4.3952], rotation: [0, 0.0423, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 10
     guid: a5000000-0000-4000-8000-000000000082
     transform: {location: [10.0103, 0.762, 4.4204], rotation: [0, -0.1289, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 11
     guid: a5000000-0000-4000-8000-000000000083
     transform: {location: [9.9984, 0.7665, 4.3954], rotation: [0, 0.1738, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 12
     guid: a5000000-0000-4000-8000-000000000084
     transform: {location: [10.0219, 0.771, 4.4229], rotation: [0, -0.0799, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 13
     guid: a5000000-0000-4000-8000-000000000085
     transform: {location: [10.0245, 0.7755, 4.4243], rotation: [0, 0.1529, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 14
     guid: a5000000-0000-4000-8000-000000000086
     transform: {location: [10.0209, 0.78, 4.4205], rotation: [0, -0.0344, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 15
     guid: a5000000-0000-4000-8000-000000000087
     transform: {location: [10.0059, 0.7845, 4.4159], rotation: [0, -0.1355, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Paper 16
     guid: a5000000-0000-4000-8000-000000000088
     transform: {location: [9.9883, 0.789, 4.4388], rotation: [0, -0.1827, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.92, 0.88, 1], roughness: 0.9, metallic: 0}, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
+    visual: {kind: primitive, primitive: cube, material: showcase/paper.rmat, params: {size_x: 0.21, size_y: 0.003, size_z: 0.297}}
     physics: {body: dynamic, mass: 0.005, friction: 0.35, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.1485]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
-  - name: Basket
-    guid: a5000000-0000-4000-8000-000000000089
-    transform: {location: [9.1, 0.19, 5.36]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.16, 0.16, 0.18, 1], roughness: 0.5, metallic: 0}, params: {size_x: 0.3, size_y: 0.34, size_z: 0.3}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [0.15, 0.17, 0.15]}]}
-    components:
-      - {type: air-surface3d, props: {solid: false}}
-  - name: Smoulder
-    guid: a5000000-0000-4000-8000-00000000008a
-    transform: {location: [9.1, 0.45, 5.36]}
-    components:
-      - {type: air-smoke3d, props: {soot: 0.06, watts: 900, radius: 0.13}}
   - name: Crate 1
-    guid: a5000000-0000-4000-8000-00000000008b
-    transform: {location: [12.75, 0.21, 4.7], rotation: [0, 0.3, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.45, 0.27, 1], roughness: 0.7, metallic: 0}, params: {size_x: 0.36, size_y: 0.36, size_z: 0.36}}
+    guid: a5000000-0000-4000-8000-00000000016d
+    transform: {location: [12.75, 0.205, 4], rotation: [0, 0.3, 0]}
+    visual: {kind: mesh_asset, asset: showcase/crate.mesh.yaml, material: showcase/pine.texture.yaml}
     physics: {body: dynamic, mass: 9, shapes: [{kind: box, half_extents: [0.18, 0.18, 0.18]}]}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Crate 2
-    guid: a5000000-0000-4000-8000-00000000008c
-    transform: {location: [13.5, 0.18, 4], rotation: [0, 0.8, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.45, 0.27, 1], roughness: 0.7, metallic: 0}, params: {size_x: 0.3, size_y: 0.3, size_z: 0.3}}
+    guid: a5000000-0000-4000-8000-00000000016e
+    transform: {location: [13.45, 0.175, 3.45], rotation: [0, 0.8, 0]}
+    visual: {kind: mesh_asset, asset: showcase/crate-small.mesh.yaml, material: showcase/pine.texture.yaml}
     physics: {body: dynamic, mass: 5, shapes: [{kind: box, half_extents: [0.15, 0.15, 0.15]}]}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Crate 3
-    guid: a5000000-0000-4000-8000-00000000008d
-    transform: {location: [12.1, 0.16, 5.2], rotation: [0, -0.4, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.45, 0.27, 1], roughness: 0.7, metallic: 0}, params: {size_x: 0.26, size_y: 0.26, size_z: 0.26}}
-    physics: {body: dynamic, mass: 3.5, shapes: [{kind: box, half_extents: [0.13, 0.13, 0.13]}]}
+    guid: a5000000-0000-4000-8000-00000000016f
+    transform: {location: [11.9, 0.205, 4.3], rotation: [0, -0.2, 0]}
+    visual: {kind: mesh_asset, asset: showcase/crate.mesh.yaml, material: showcase/pine.texture.yaml}
+    physics: {body: dynamic, mass: 8, shapes: [{kind: box, half_extents: [0.18, 0.18, 0.18]}]}
     components:
       - {type: air-surface3d, props: {material: wood}}
-  - name: Cistern
-    guid: a5000000-0000-4000-8000-00000000008e
-    transform: {location: [13.2, 0.47, 1.2]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.5, 0.48, 1], roughness: 0.8, metallic: 0}, params: {size_x: 1.5, size_y: 0.9, size_z: 0.76}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [0.75, 0.45, 0.38]}]}
+  - name: Chair
+    guid: a5000000-0000-4000-8000-000000000170
+    transform: {location: [8.55, 0.475, 4.55], rotation: [0, 2.4, 0]}
+    visual: {kind: mesh_asset, asset: showcase/chair.mesh.yaml, material: showcase/beech.texture.yaml}
+    physics: {body: dynamic, mass: 4.2, shapes: [{kind: box, half_extents: [0.21, 0.02, 0.21]}, {kind: box, half_extents: [0.2, 0.22, 0.02], location: [0, 0.22, 0.225]}, {kind: box, half_extents: [0.015, 0.22, 0.015], location: [-0.185, -0.225, -0.19]}, {kind: box, half_extents: [0.015, 0.22, 0.015], location: [-0.185, -0.225, 0.2]}, {kind: box, half_extents: [0.015, 0.22, 0.015], location: [0.185, -0.225, -0.19]}, {kind: box, half_extents: [0.015, 0.22, 0.015], location: [0.185, -0.225, 0.2]}]}
     components:
-      - {type: air-surface3d, props: {material: concrete}}
-  - name: Water
-    guid: a5000000-0000-4000-8000-00000000008f
-    transform: {location: [8, 1.2, 5.2]}
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Football
+    guid: a5000000-0000-4000-8000-000000000171
+    transform: {location: [7.6, 0.13, 4.3]}
+    visual: {kind: mesh_asset, asset: showcase/ball.mesh.yaml, material: showcase/football.texture.yaml}
+    physics: {body: dynamic, mass: 0.43, shapes: [{kind: sphere, radius: 0.11}]}
     components:
-      - {type: liquid3d, props: {size-x: 12.6, size-y: 2.6, size-z: 9.2, cell: 0.25, roughness: 0.03}}
-  - name: Main
-    guid: a5000000-0000-4000-8000-000000000090
-    transform: {location: [13.2, 0.97, 1.3]}
+      - {type: air-surface3d, props: {material: rubber}}
+  # --- the rooms, through their doors
+  - name: Bed seen
+    guid: a5000000-0000-4000-8000-000000000172
+    visual: {kind: mesh_asset, asset: showcase/bed.mesh.yaml, material: showcase/fabric.rmat}
     components:
-      - {type: liquid-source3d, props: {rate: 0, radius: 0.35, velocity-z: 0.8}}
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Cupboard seen
+    guid: a5000000-0000-4000-8000-000000000173
+    visual: {kind: mesh_asset, asset: showcase/cupboard.mesh.yaml, material: showcase/walnut.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Table seen
+    guid: a5000000-0000-4000-8000-000000000174
+    visual: {kind: mesh_asset, asset: showcase/table.mesh.yaml, material: showcase/walnut.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}

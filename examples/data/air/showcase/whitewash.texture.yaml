@@ -1,0 +1,17 @@
+# whitewash.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A white ceiling.
+version: 1
+name: whitewash
+seed: 25
+plane_size: 1
+height_scale: 0.0016
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: here.position, scale: 30}}
+  - {id: tone, type: blend, inputs: {a: "#d6d2c6", b: "#dedbd0", t: fine.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: 0.9, height: fine.out}}

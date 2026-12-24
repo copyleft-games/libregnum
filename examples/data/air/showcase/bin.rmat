@@ -1,0 +1,11 @@
+# bin.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Dark enamelled sheet.
+version: 1
+name: bin
+base_color: [0.05, 0.075, 0.07, 1]
+metallic: 0
+roughness: 0.3

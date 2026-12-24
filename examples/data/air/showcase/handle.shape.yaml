@@ -1,0 +1,17 @@
+# handle.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its handles.
+version: 1
+shape:
+  type: union
+  smooth: 0.006
+  children:
+    - {type: box, size: [0.04, 0.2, 0.006], round: 0.003, location: [0.74, 1, -0.022]}
+    - {type: capsule, from: [0.74, 1.04, -0.02], to: [0.74, 1.04, -0.06], radius: 0.009}
+    - {type: capsule, from: [0.74, 1.04, -0.06], to: [0.62, 1.04, -0.062], radius: 0.009}
+    - {type: box, size: [0.04, 0.2, 0.006], round: 0.003, location: [0.74, 1, 0.022]}
+    - {type: capsule, from: [0.74, 1.04, 0.02], to: [0.74, 1.04, 0.06], radius: 0.009}
+    - {type: capsule, from: [0.74, 1.04, 0.06], to: [0.62, 1.04, 0.062], radius: 0.009}

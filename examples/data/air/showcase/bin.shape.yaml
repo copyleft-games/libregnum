@@ -1,0 +1,14 @@
+# bin.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A bin of sheet metal.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      children:
+        - {type: cone, radius: 0.115, radius2: 0.15, height: 0.34, round: 0.006, location: [9.1, 0.19, 5.36]}
+    - {type: cone, radius: 0.109, radius2: 0.146, height: 0.36, location: [9.1, 0.215, 5.36]}

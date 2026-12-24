@@ -1,0 +1,13 @@
+# paper.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Paper.
+version: 1
+name: paper
+base_color: [0.87, 0.86, 0.82, 1]
+metallic: 0
+roughness: 0.85
+double_sided: true
+translucency: 0.35

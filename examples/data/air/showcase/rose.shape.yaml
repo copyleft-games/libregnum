@@ -1,0 +1,14 @@
+# rose.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What it hangs from.
+version: 1
+shape:
+  type: union
+  smooth: 0.004
+  children:
+    - {type: cylinder, radius: 0.06, height: 0.02, round: 0.006, location: [0, -0.01, 0]}
+    - {type: capsule, from: [0, -0.02, 0], to: [0, -0.07, 0], radius: 0.012}
+    - {type: cylinder, radius: 0.05, height: 0.02, round: 0.005, location: [0, -0.075, 0]}

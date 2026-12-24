@@ -1,0 +1,9 @@
+# door.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A door with four panels, 0.8 x 2.02 m.
+shape: door.shape.yaml
+cell-size: 0.01
+simplify: 0.0003

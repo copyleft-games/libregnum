@@ -1,0 +1,24 @@
+# shooter.person.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Sam of photoreal-game, with other things to do.
+version: 1
+name: Sam
+rig: ../../photoreal-game/people/person.rig.yaml
+motion: shooter.ranim
+parts:
+  - {name: head, mesh: ../../photoreal-game/people/sam-head.mesh.yaml, material: ../../photoreal-game/people/skin.rmat, texture: ../../photoreal-game/people/skin.texture.yaml, texture_size: 1536, bones: neck head chest jaw lid* brow* corner* lip* cheek*}
+  - {name: eye left, mesh: ../../photoreal-game/people/eye.mesh.yaml, material: ../../photoreal-game/people/eye.rmat, texture: ../../photoreal-game/people/sam-eye.texture.yaml, texture_size: 512, at: [0.0745, 1.620, -0.0315], bones: eye.L, levels: [1, 0.3, 0]}
+  - {name: eye right, mesh: ../../photoreal-game/people/eye.mesh.yaml, material: ../../photoreal-game/people/eye.rmat, texture: ../../photoreal-game/people/sam-eye.texture.yaml, texture_size: 512, at: [0.0745, 1.620, 0.0315], bones: eye.R, levels: [1, 0.3, 0]}
+  - {name: teeth, mesh: ../../photoreal-game/people/teeth.mesh.yaml, material: ../../photoreal-game/people/teeth.rmat, bones: head jaw, levels: [1, 0, 0]}
+  - {name: hands, mesh: ../../photoreal-game/people/hand.mesh.yaml, material: ../../photoreal-game/people/skin.rmat, texture: ../../photoreal-game/people/skin.texture.yaml, texture_size: 1024, color: [0.92, 0.86, 0.82], at: [0.006, 0.985, -0.474], turn: [35, 0, 0], scale: [1.06, 1.0, 1.08], mirror: true, bones: hand.* lower_arm* thumb* index* middle* ring* pinky*}
+  - {name: jacket, mesh: ../../photoreal-game/people/sam-coat.mesh.yaml, material: ../../photoreal-game/people/canvas.rmat, texture: ../../photoreal-game/people/canvas.texture.yaml, texture_size: 1536, bones: hips spine chest clavicle.* upper_arm.* lower_arm*}
+  - {name: buttons, mesh: ../../photoreal-game/people/sam-buttons.mesh.yaml, material: ../../photoreal-game/people/horn.rmat, bones: hips spine chest clavicle.*, levels: [1, 0.2, 0]}
+  - {name: trousers, mesh: ../../photoreal-game/people/trousers.mesh.yaml, material: ../../photoreal-game/people/cloth.rmat, texture: ../../photoreal-game/people/denim.texture.yaml, texture_size: 1024, color: [0.95, 1.05, 1.30], bones: hips upper_leg.* lower_leg.*}
+  - {name: boots, mesh: ../../photoreal-game/people/boot.mesh.yaml, material: ../../photoreal-game/people/boots.rmat, texture: ../../photoreal-game/people/leather.texture.yaml, texture_size: 1024, color: [0.55, 0.62, 0.70], at: [0, 0, -0.106], turn: [0, 4, 0], mirror: true, bones: lower_leg.* foot.* toes.*}
+  - {name: jumper, mesh: ../../photoreal-game/people/jumper.mesh.yaml, material: ../../photoreal-game/people/wool.rmat, texture: ../../photoreal-game/people/scarf.texture.yaml, texture_size: 1024, bones: chest neck}
+  - {name: brows, groom: ../../photoreal-game/people/sam-brows.rgroom, on: head, material: ../../photoreal-game/people/hair.rmat, levels: [1, 0.4, 0]}
+  - {name: hair, groom: ../../photoreal-game/people/sam-hair.rgroom, on: head, material: ../../photoreal-game/people/hair.rmat, tint_skin: true, levels: [1, 0.4, 0.15]}
+  - {name: beard, groom: ../../photoreal-game/people/sam-beard.rgroom, on: head, material: ../../photoreal-game/people/hair.rmat, tint_skin: true, levels: [1, 0.4, 0.15]}

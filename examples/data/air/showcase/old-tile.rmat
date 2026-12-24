@@ -1,0 +1,11 @@
+# old-tile.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A white glazed tile.
+version: 1
+name: old-tile
+base_color: [0.915, 0.915, 0.885, 1]
+metallic: 0
+roughness: 0.1

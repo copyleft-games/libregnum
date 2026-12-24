@@ -1,0 +1,10 @@
+# towels.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Two towels on a rail.
+shape: towels.shape.yaml
+cell-size: 0.006
+simplify: 0.0004
+uv-size: 0.3

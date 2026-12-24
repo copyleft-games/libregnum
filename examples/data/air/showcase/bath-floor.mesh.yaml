@@ -1,0 +1,11 @@
+# bath-floor.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Small dark tiles.
+shape: bath-floor.shape.yaml
+cell-size: 0.04
+simplify: 0.0003
+uv-size: 0.8
+sharp: true

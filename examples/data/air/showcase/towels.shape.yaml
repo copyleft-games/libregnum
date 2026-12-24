@@ -1,0 +1,17 @@
+# towels.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Two towels on a rail.
+version: 1
+shape:
+  type: union
+  smooth: 0.004
+  children:
+    - {type: box, size: [0.024, 0.735, 0.24], round: 0.011, location: [2.04, 1.3675, 6.21], color: [0.56, 0.24, 0.17]}
+    - {type: box, size: [0.022, 0.615, 0.24], round: 0.01, location: [2.079, 1.4275, 6.21], color: [0.56, 0.24, 0.17]}
+    - {type: capsule, from: [2.058, 1.725, 6.1], to: [2.058, 1.725, 6.32], radius: 0.024, color: [0.56, 0.24, 0.17]}
+    - {type: box, size: [0.024, 0.555, 0.23], round: 0.011, location: [2.04, 1.4575, 6.485], color: [0.86, 0.84, 0.78]}
+    - {type: box, size: [0.022, 0.455, 0.23], round: 0.01, location: [2.079, 1.5075, 6.485], color: [0.86, 0.84, 0.78]}
+    - {type: capsule, from: [2.058, 1.725, 6.38], to: [2.058, 1.725, 6.59], radius: 0.024, color: [0.86, 0.84, 0.78]}

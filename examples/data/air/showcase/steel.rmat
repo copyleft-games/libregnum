@@ -1,0 +1,11 @@
+# steel.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Blued steel.
+version: 1
+name: steel
+base_color: [0.075, 0.078, 0.085, 1]
+metallic: 0.85
+roughness: 0.32

@@ -20,11 +20,14 @@
  * data/air/showcase.rlevel is a flat with one air3d component.  A magazine is
  * fired in its bathroom, heard there and round the corner; a storm presses an old
  * pane in, and curtains, papers and smoke follow the draught; then a main
- * bursts and the corridor floods.  This program only fires, turns the wind up
- * and opens the main: everything else is the level's.
+ * bursts and the corridor floods.  This program puts the pistol into the hands of
+ * the man who shoots, fires, turns the wind up and opens the main: everything
+ * else is the level's.
  *
- * The film is made in two passes, so that neither takes long: --sound needs no
- * window and no graphics card, --film draws in a window that is not shown.
+ * Picture and sound of the film are made by the same steps of the same level, so
+ * what is seen to hit is what is heard.  Shots have one gain, wherever they are
+ * heard; storm and water would hardly be heard with it and have one other, which
+ * the caption says.
  */
 
 #include <libregnum.h>
@@ -37,6 +40,15 @@
 
 #define RATE   48000u
 #define LENGTH 50.0
+#define STEP   (1.0 / 60.0)
+#define STORM  16.6
+
+/* A full sample, dB.  The loudest shot in the bathroom reaches 165.5. */
+#define LOUD  166.0
+#define QUIET 130.0
+/* What the mixer of a film is given: far from where anything is bent.  The gain
+ * comes after it. */
+#define WIDE  200.0
 
 static const gchar license_text[] =
 	"air-showcase - all of the air in one level\n"
@@ -54,34 +66,53 @@ typedef struct
 	gfloat       eye[2][3];         /* it glides from the first to the second */
 	gfloat       target[2][3];
 	gfloat       fov;
+	gdouble      full_scale;        /* dB */
 	const gchar *text;
+	const gchar *more;
 } Shot;
 
 static const Shot shots[] = {
-	{ 0.0, { { 3.72f, 1.78f, 5.92f }, { 3.74f, 1.74f, 5.95f } }, { { 3.05f, 1.3f, 7.7f }, { 3.05f, 1.25f, 7.7f } }, 76.0f,
-	  "In the bathroom" },
-	{ 8.0, { { 13.35f, 1.6f, 1.95f }, { 13.3f, 1.6f, 2.2f } }, { { 12.7f, 1.45f, 5.2f }, { 12.6f, 1.45f, 5.2f } }, 66.0f,
-	  "The same, round the corner" },
-	{ 16.0, { { 7.0f, 1.62f, 5.35f }, { 7.25f, 1.6f, 5.3f } }, { { 9.6f, 1.3f, 4.15f }, { 9.6f, 1.25f, 4.2f } }, 68.0f,
-	  "A storm of 24 m/s, and a pane of 2 mm" },
-	{ 33.0, { { 13.1f, 1.75f, 4.9f }, { 13.0f, 1.65f, 4.9f } }, { { 13.25f, 0.55f, 1.6f }, { 13.25f, 0.4f, 1.9f } }, 66.0f,
-	  "A main bursts" },
-	{ 41.0, { { 11.4f, 1.55f, 5.3f }, { 11.1f, 1.45f, 5.25f } }, { { 8.4f, 0.2f, 4.75f }, { 8.0f, 0.1f, 4.75f } }, 68.0f,
-	  "The water finds its way" }
+	{ 0.0, { { 4.22f, 1.78f, 5.86f }, { 4.12f, 1.74f, 5.90f } }, { { 3.05f, 1.26f, 7.35f }, { 3.05f, 1.28f, 7.45f } }, 62.0f, LOUD,
+	  "In the bathroom", "A 9 mm pistol between bare tiles" },
+	{ 8.0, { { 13.35f, 1.6f, 1.95f }, { 13.3f, 1.6f, 2.2f } }, { { 12.75f, 1.32f, 5.2f }, { 12.65f, 1.32f, 5.2f } }, 60.0f, LOUD,
+	  "The same, round the corner", "11 m further on, at the same volume: quieter, and duller" },
+	{ 16.0, { { 7.62f, 1.6f, 5.42f }, { 7.82f, 1.56f, 5.4f } }, { { 9.75f, 1.22f, 4.12f }, { 9.75f, 1.18f, 4.15f } }, 62.0f, QUIET,
+	  "A storm", "28 m/s against an old pane of 2 mm" },
+	{ 33.0, { { 12.66f, 1.3f, 5.4f }, { 12.72f, 1.02f, 5.34f } }, { { 13.25f, 0.72f, 1.6f }, { 13.3f, 0.5f, 1.9f } }, 58.0f, QUIET,
+	  "A main bursts", "280 litres a second" },
+	{ 41.0, { { 11.4f, 1.55f, 5.3f }, { 11.1f, 1.45f, 5.25f } }, { { 8.4f, 0.35f, 4.75f }, { 8.0f, 0.25f, 4.75f } }, 62.0f, QUIET,
+	  "The water finds its way", "What is light enough floats" }
 };
 
 typedef struct
 {
-	LrgWorld3D         *world;
-	LrgLevel           *level;
-	LrgAirComponent    *air;
-	LrgAirGunComponent *gun;
-	LrgEntity3D        *ear;
-	LrgAudioMixer      *mixer;      /* of the film; NULL live */
-	gdouble             time;
-	guint               next;       /* of what happens */
-	guint               pulses;
-	guint               panes;
+	LrgEntity3D         *seen;      /* the glazed tile, */
+	LrgComponent        *breaks;    /* and what is behind it */
+} Tile;
+
+typedef struct
+{
+	LrgWorld3D          *world;
+	LrgLevel            *level;
+	LrgAirComponent     *air;
+	LrgAirGunComponent  *gun;
+	LrgEntity3D         *pistol;
+	LrgEntity3D         *slide;
+	LrgEntity3D         *shooter;
+	LrgPersonComponent  *hands;
+	LrgEntity3D         *neighbour;
+	GArray              *tiles;     /* Tile */
+	LrgEntity3D         *ear;
+	LrgAudioMixer       *mixer;     /* of the film; NULL live */
+	gdouble              time;
+	gdouble              fired;     /* when the last shot was */
+	gdouble              loud;      /* what a full sample is, or 0 for that of the shot */
+	gboolean             recorded;  /* by a microphone with levels of its own */
+	gdouble              rumble[2][2][2];   /* a filter's: stages, channels */
+	guint                next;      /* of what happens */
+	guint                scene;
+	guint                pulses;
+	guint                panes;
 } Show;
 
 static void
@@ -104,11 +135,76 @@ on_broke (LrgAirPaneComponent *pane,
 	g_print ("%5.2f s: a pane breaks at %.0f Pa\n", show->time, fabs (pressure));
 }
 
+static void
+on_shot (LrgAirGunComponent *gun,
+         guint               number,
+         gdouble             time,
+         Show               *show)
+{
+	(void) gun;
+	(void) number;
+	(void) time;
+	show->fired = show->time;
+	(void) lrg_person_component_perform (show->hands, "kick");
+}
+
+/* The pistol is where the hands are: 62.5 cm in front of the man and 1.47 m up,
+ * his clip says so (showcase/shooter.motion.yaml).  He does not hit the same
+ * place twice, and every shot throws the muzzle up. */
+static void
+hold_pistol (Show *show)
+{
+	const gdouble since = show->time - show->fired;
+	const gfloat  kick = since < 0.0 || since > 0.4 ? 0.0f : (gfloat) ((since < 0.022 ? since / 0.022 : exp (-(since - 0.022) / 0.045)));
+	const gfloat  open = since < 0.0 || since > 0.06 ? 0.0f : sinf ((gfloat) (G_PI * since / 0.06));
+	const gfloat  yaw = 0.10f * sinf ((gfloat) show->time * 2.3f) + 0.05f * sinf ((gfloat) show->time * 5.1f);
+	const gfloat  pitch = 0.05f * sinf ((gfloat) show->time * 3.1f + 1.0f) - 0.05f;
+	const gfloat  held[4] = { 0.625f - 0.024f * kick, 1.473f + 0.02f * kick, 0.0f, 1.0f };
+	gfloat        turned[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat        m[16];
+	gfloat        at[3];
+	guint         k;
+
+	turned[1] = (gfloat) -G_PI_2 + yaw;
+	lrg_entity3d_set_rotation_euler (show->shooter, turned);
+	lrg_entity3d_get_world_matrix (show->shooter, m);
+	for (k = 0; k < 3; k++)
+		at[k] = m[k] * held[0] + m[4u + k] * held[1] + m[8u + k] * held[2] + m[12u + k];
+	lrg_entity3d_set_position (show->pistol, at);
+	/* a man looks along +X, a gun along -Z */
+	turned[1] = (gfloat) -G_PI + yaw;
+	turned[0] = pitch + 0.16f * kick;
+	lrg_entity3d_set_rotation_euler (show->pistol, turned);
+	at[0] = at[1] = 0.0f;
+	at[2] = 0.034f * open;
+	lrg_entity3d_set_position (show->slide, at);
+}
+
+/* A tile is one piece until it is hit: its pieces are behind it. */
+static void
+break_tiles (Show *show)
+{
+	guint i;
+
+	for (i = 0; i < show->tiles->len; i++)
+	{
+		const Tile          *tile = &g_array_index (show->tiles, Tile, i);
+		LrgDestructibleMesh *pieces = lrg_destructible_mesh_component_get_destructible (LRG_DESTRUCTIBLE_MESH_COMPONENT (tile->breaks));
+
+		if (pieces != NULL && lrg_entity3d_get_visible (tile->seen)
+		    && lrg_destructible_get_state (LRG_DESTRUCTIBLE (pieces)) != LRG_DESTRUCTIBLE_STATE_INTACT)
+		{
+			lrg_entity3d_set_visible (tile->seen, FALSE);
+			lrg_entity3d_set_visible (lrg_component_get_entity (tile->breaks), TRUE);
+		}
+	}
+}
+
 /* What happens, and when. */
 static void
 direct (Show *show)
 {
-	static const gdouble when[] = { 1.0, 2.2, 3.6, 8.6, 9.0, 10.2, 11.6, 16.5, 32.5 };
+	static const gdouble when[] = { 1.0, 2.2, 3.6, 7.98, 9.0, 10.2, 11.6, STORM, 33.6 };
 	LrgComponent        *main_pipe;
 
 	while (show->next < G_N_ELEMENTS (when) && show->time >= when[show->next])
@@ -131,14 +227,36 @@ direct (Show *show)
 			lrg_air_gun_component_reload (show->gun);
 			break;
 		case 7:
-			g_object_set (show->air, "wind-speed", 24.0f, NULL);
+		{
+			LrgWetWeather *weather = lrg_environment_get_wet_weather (lrg_world3d_get_environment (show->world));
+
+			if (weather != NULL)
+				lrg_wet_weather_set_rain (weather, 0.6f);
 			break;
+		}
 		default:
 			main_pipe = lrg_entity3d_get_component (lrg_world3d_find_by_name (show->world, "Main"), LRG_TYPE_LIQUID_SOURCE_COMPONENT);
 			g_object_set (main_pipe, "rate", 0.28f, NULL);
 			break;
 		}
 	}
+}
+
+/* The gain, and who has gone home. */
+static void
+enter_scene (Show  *show,
+             guint  scene)
+{
+	LrgAirSoundComponent *sound = lrg_air_component_get_sound_component (show->air);
+
+	show->scene = scene;
+	if (sound != NULL && show->loud <= 0.0 && show->mixer == NULL)
+		g_object_set (sound, "full-scale", (gfloat) shots[scene].full_scale, NULL);
+	if (scene == 1)
+		g_object_set (lrg_entity3d_get_component (show->neighbour, LRG_TYPE_PERSON_COMPONENT), "expression", LRG_PERSON_EXPRESSION_SURPRISE, NULL);
+	lrg_entity3d_set_active (show->neighbour, scene <= 1u);
+	lrg_entity3d_set_active (show->shooter, scene <= 1u);
+	lrg_entity3d_set_active (show->pistol, scene <= 1u);
 }
 
 static const Shot *
@@ -172,6 +290,8 @@ place_camera (Show   *show,
 		target[k] = shot->target[0][k] + t * (shot->target[1][k] - shot->target[0][k]);
 		z[k] = eye[k] - target[k];
 	}
+	if (shot != &shots[show->scene])
+		enter_scene (show, (guint) (shot - shots));
 	/* the ears are where the camera is and look where it looks */
 	length = sqrtf (z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
 	for (k = 0; k < 3; k++)
@@ -204,7 +324,7 @@ open_show (Show         *show,
            gboolean      sounds,
            GError      **error)
 {
-	LrgEntity3D         *gun;
+	g_autoptr(GPtrArray) breaks = NULL;
 	g_autoptr(GPtrArray) panes = NULL;
 	gfloat               eye[3];
 	gfloat               target[3];
@@ -215,13 +335,35 @@ open_show (Show         *show,
 	if (show->level == NULL)
 		return FALSE;
 	show->air = lrg_air_component_find (show->world);
-	gun = lrg_world3d_find_by_name (show->world, "Gun");
-	if (show->air == NULL || gun == NULL)
+	show->pistol = lrg_world3d_find_by_name (show->world, "Gun");
+	show->slide = lrg_world3d_find_by_name (show->world, "Slide");
+	show->shooter = lrg_world3d_find_by_name (show->world, "Shooter");
+	show->neighbour = lrg_world3d_find_by_name (show->world, "Alex");
+	if (show->air == NULL || show->pistol == NULL || show->slide == NULL || show->shooter == NULL || show->neighbour == NULL)
 	{
-		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "%s has no air3d or no Gun", path);
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "%s needs an air3d, a Gun with a Slide, a Shooter and an Alex", path);
 		return FALSE;
 	}
-	show->gun = LRG_AIR_GUN_COMPONENT (lrg_entity3d_get_component (gun, LRG_TYPE_AIR_GUN_COMPONENT));
+	show->gun = LRG_AIR_GUN_COMPONENT (lrg_entity3d_get_component (show->pistol, LRG_TYPE_AIR_GUN_COMPONENT));
+	show->hands = LRG_PERSON_COMPONENT (lrg_entity3d_get_component (show->shooter, LRG_TYPE_PERSON_COMPONENT));
+	show->fired = -1.0;
+	show->loud = full_scale;
+	g_signal_connect (show->gun, "shot", G_CALLBACK (on_shot), show);
+	show->tiles = g_array_new (FALSE, FALSE, sizeof (Tile));
+	breaks = lrg_world3d_get_components_of_type (show->world, LRG_TYPE_DESTRUCTIBLE_MESH_COMPONENT);
+	for (i = 0; i < breaks->len; i++)
+	{
+		Tile              tile;
+		g_autofree gchar *name = NULL;
+
+		tile.breaks = g_ptr_array_index (breaks, i);
+		name = g_strdup_printf ("Glazed %s", lrg_entity3d_get_name (lrg_component_get_entity (tile.breaks)));
+		tile.seen = lrg_world3d_find_by_name (show->world, name);
+		if (tile.seen == NULL)
+			continue;
+		lrg_entity3d_set_visible (lrg_component_get_entity (tile.breaks), FALSE);
+		g_array_append_val (show->tiles, tile);
+	}
 	show->ear = lrg_entity3d_new_with_name ("Ears");
 	lrg_world3d_add_entity (show->world, show->ear);
 	lrg_world3d_set_audio_listener (show->world, show->ear);
@@ -233,12 +375,15 @@ open_show (Show         *show,
 	{
 		LrgAirSoundComponent *sound = lrg_air_component_get_sound_component (show->air);
 
-		g_object_set (sound, "full-scale", (gfloat) full_scale, NULL);
+		g_object_set (sound, "full-scale", (gfloat) (full_scale > 0.0 ? full_scale : shots[0].full_scale), NULL);
 		if (offline)
 		{
 			/* nobody plays this one: it is rendered into a file */
 			show->mixer = lrg_audio_mixer_new (RATE, 2);
+			show->recorded = microphone != NULL;
 			lrg_air_sound_component_set_mixer (sound, show->mixer);
+			if (!show->recorded)
+				g_object_set (sound, "full-scale", (gfloat) WIDE, NULL);
 		}
 	}
 	g_signal_connect (lrg_air_sound_bus_get (show->world), "sound", G_CALLBACK (on_pulse), show);
@@ -251,6 +396,7 @@ open_show (Show         *show,
 static void
 close_show (Show *show)
 {
+	g_clear_pointer (&show->tiles, g_array_unref);
 	g_clear_object (&show->ear);
 	g_clear_object (&show->world);
 	g_clear_object (&show->level);
@@ -261,8 +407,15 @@ static void
 step (Show *show)
 {
 	direct (show);
-	lrg_world3d_step (show->world, 1.0f / 60.0f);
-	show->time += 1.0 / 60.0;
+	/* the storm comes up within some seconds */
+	if (show->time > STORM && show->time < STORM + 4.0)
+		g_object_set (show->air, "wind-speed", (gfloat) (3.0 + 25.0 * (show->time - STORM) / 4.0), NULL);
+	if (show->scene <= 1u)
+		hold_pistol (show);
+	lrg_world3d_step (show->world, (gfloat) STEP);
+	if (show->scene <= 1u)
+		break_tiles (show);
+	show->time += STEP;
 }
 
 /* The loudest 50 ms of a stretch, against a sample of 1. */
@@ -287,6 +440,91 @@ loudest (const gfloat *x,
 	return 10.0 * log10 (most);
 }
 
+/* Takes away what is below 30 Hz, 24 dB an octave (Butterworth): wind over an ear
+ * makes 110 dB there, which no loudspeaker gives back and nobody hears. */
+static gfloat
+without_rumble (Show    *show,
+                guint    channel,
+                gdouble  x)
+{
+	static const gdouble damping[2] = { 1.8477590650225735, 0.7653668647301796 };
+	const gdouble        w = tan (G_PI * 30.0 / RATE);
+	guint                i;
+
+	for (i = 0; i < 2; i++)
+	{
+		gdouble      *z = show->rumble[i][channel];
+		const gdouble a0 = 1.0 + damping[i] * w + w * w;
+		const gdouble y = x / a0 + z[0];
+
+		z[0] = -2.0 * x / a0 - 2.0 * (w * w - 1.0) / a0 * y + z[1];
+		z[1] = x / a0 - (1.0 - damping[i] * w + w * w) / a0 * y;
+		x = y;
+	}
+	return (gfloat) x;
+}
+
+/* The sound of what was just stepped, a frame of it at the end of @sound. */
+static void
+hear (Show   *show,
+      GArray *sound)
+{
+	gsize              n = 0;
+	g_autofree gfloat *part = lrg_audio_mixer_render (show->mixer, RATE / 60u, &n);
+	const guint        at = sound->len;
+	const gdouble      gain = pow (10.0, 0.05 * (WIDE - (show->loud > 0.0 ? show->loud : shots[show->scene].full_scale)));
+	guint              i;
+
+	g_array_set_size (sound, at + RATE / 60u * 2u);
+	for (i = 0; i < RATE / 60u * 2u && i < n; i++)
+		g_array_index (sound, gfloat, at + i) = show->recorded ? part[i] : without_rumble (show, i & 1u, gain * part[i]);
+}
+
+/* How loud each part is, and whether something was cut off. */
+static void
+tell_levels (const Show *show,
+             GArray     *sound)
+{
+	const gfloat *x = (const gfloat *) (gpointer) sound->data;
+	guint         i;
+
+	for (i = 0; i < G_N_ELEMENTS (shots); i++)
+	{
+		const gdouble scale = show->loud > 0.0 ? show->loud : shots[i].full_scale;
+		const gsize   first = (gsize) (shots[i].from * RATE) * 2u;
+		const gsize   last = MIN (i + 1u < G_N_ELEMENTS (shots) ? (gsize) (shots[i + 1u].from * RATE) * 2u : G_MAXSIZE, (gsize) sound->len);
+		gfloat        most = 0.0f;
+		guint         cut = 0;
+		gsize         k;
+
+		if (last < first + RATE / 5u)
+			break;
+		for (k = first; k < last; k++)
+		{
+			most = MAX (most, fabsf (x[k]));
+			/* a file and a loudspeaker end at 1 */
+			cut += fabsf (x[k]) >= 1.0f;
+		}
+		g_print ("%-30s full sample %.0f dB; peak %6.1f dB, loudest 50 ms %6.1f dB of it, %u samples cut off\n", shots[i].text, scale,
+		         20.0 * log10 (MAX (most, 1e-9f)), loudest (x, (gdouble) first / (2.0 * RATE), (gdouble) last / (2.0 * RATE)), cut);
+	}
+}
+
+static gboolean
+save_sound (const gchar  *path,
+            GArray       *sound,
+            GError      **error)
+{
+	g_autoptr(LrgWaveData) wave = lrg_wave_data_new_from_samples (RATE, 32, 2, (const guint8 *) sound->data, (gsize) sound->len * sizeof (gfloat));
+
+	if (wave == NULL)
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "No sound");
+		return FALSE;
+	}
+	return lrg_wave_data_export_wav (wave, path, error);
+}
+
 static int
 write_sound (const gchar  *path,
              const gchar  *level,
@@ -295,20 +533,17 @@ write_sound (const gchar  *path,
              gdouble       full_scale,
              gdouble       seconds)
 {
-	g_autoptr(GError)      error = NULL;
-	g_autoptr(LrgWaveData) wave = NULL;
-	g_autofree gfloat     *x = NULL;
-	Show                   show = { NULL };
-	const guint            frames = (guint) (seconds * 60.0 + 0.5);
-	const gint64           start = g_get_monotonic_time ();
-	guint                  i;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GArray) sound = g_array_new (FALSE, TRUE, sizeof (gfloat));
+	Show              show = { NULL };
+	const guint       frames = (guint) (seconds * 60.0 + 0.5);
+	guint             i;
 
 	if (!open_show (&show, level, quality, microphone, full_scale, TRUE, TRUE, &error))
 	{
 		g_printerr ("air-showcase: %s\n", error->message);
 		return 1;
 	}
-	x = g_new0 (gfloat, (gsize) frames * RATE / 60u * 2u);
 	for (i = 0; i < frames; i++)
 	{
 		gfloat eye[3];
@@ -316,35 +551,12 @@ write_sound (const gchar  *path,
 
 		(void) place_camera (&show, eye, target);
 		step (&show);
-		{
-			gsize              n = 0;
-			g_autofree gfloat *part = lrg_audio_mixer_render (show.mixer, RATE / 60u, &n);
-
-			memcpy (x + (gsize) i * RATE / 60u * 2u, part, MIN (n, RATE / 60u * 2u) * sizeof (gfloat));
-		}
-		if (i % 300u == 299u)
-		{
-			LrgAirFlow *flow = lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (show.air));
-			gfloat      v[3];
-
-			lrg_air_flow_get_velocity (eye, v, flow);
-			g_print ("%5.1f s of sound after %.0f s: %u sounds so far, %u at the moment, air of %.1f m/s at the ear\n", show.time,
-			         (gdouble) (g_get_monotonic_time () - start) * 1e-6, show.pulses,
-			         lrg_air_sound_get_n_playing (lrg_air_sound_component_get_sound (lrg_air_component_get_sound_component (show.air))),
-			         sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
-		}
+		hear (&show, sound);
 	}
-	for (i = 0; i < G_N_ELEMENTS (shots); i++)
+	tell_levels (&show, sound);
+	if (!save_sound (path, sound, &error))
 	{
-		const gdouble to = MIN (i + 1u < G_N_ELEMENTS (shots) ? shots[i + 1u].from : LENGTH, seconds);
-
-		if (to > shots[i].from)
-			g_print ("%-42s loudest 50 ms %6.1f dB of full scale\n", shots[i].text, loudest (x, shots[i].from, to));
-	}
-	wave = lrg_wave_data_new_from_samples (RATE, 32, 2, (const guint8 *) x, (gsize) frames * RATE / 60u * 2u * sizeof (gfloat));
-	if (wave == NULL || !lrg_wave_data_export_wav (wave, path, &error))
-	{
-		g_printerr ("air-showcase: cannot write %s: %s\n", path, error != NULL ? error->message : "no samples");
+		g_printerr ("air-showcase: cannot write %s: %s\n", path, error->message);
 		return 1;
 	}
 	close_show (&show);
@@ -370,14 +582,98 @@ make_camera (Show        *show,
 	return camera;
 }
 
+/* Letters large enough to read, from a file or from where systems have them. */
+static Font
+load_font (const gchar *path,
+           gint         size)
+{
+	static const gchar *const places[] = {
+		"/usr/share/fonts/rsms-inter-vf-fonts/InterVariable.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
+		"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
+	};
+	Font  font = GetFontDefault ();
+	guint i;
+
+	for (i = 0; path == NULL && i < G_N_ELEMENTS (places); i++)
+		if (g_file_test (places[i], G_FILE_TEST_EXISTS))
+			path = places[i];
+	if (path != NULL)
+		font = LoadFontEx (path, size, NULL, 0);
+	SetTextureFilter (font.texture, TEXTURE_FILTER_BILINEAR);
+	return font;
+}
+
+/* What is seen, and what a full sample is. */
+static void
+write_caption (const Show *show,
+               const Shot *shot,
+               Font        large,
+               Font        small,
+               const gchar *microphone,
+               gint        width,
+               gint        height)
+{
+	const gfloat  unit = (gfloat) height / 1080.0f;
+	const gfloat  since = (gfloat) (show->time - shot->from);
+	const guchar  seen = (guchar) (255.0f * CLAMP (since / 0.35f, 0.0f, 1.0f));
+	const Color   white = { 246, 243, 236, seen };
+	const Color   grey = { 208, 205, 198, seen };
+	const gfloat  left = 64.0f * unit;
+	g_autofree gchar *gain = NULL;
+	Vector2       size;
+
+	if (microphone != NULL)
+		gain = g_strdup_printf ("Heard by: %s", microphone);
+	else if (show->loud > 0.0 || shot->full_scale >= LOUD)
+		gain = g_strdup_printf ("Volume: %.0f dB is full scale", show->loud > 0.0 ? show->loud : shot->full_scale);
+	else
+		gain = g_strdup_printf ("Volume: %.0f dB is full scale, turned up by %.0f dB", shot->full_scale, LOUD - shot->full_scale);
+	DrawRectangleGradientV (0, height - (gint) (230.0f * unit), width, (gint) (230.0f * unit), (Color) { 0, 0, 0, 0 }, (Color) { 0, 0, 0, 185 });
+	DrawTextEx (large, shot->text, (Vector2) { left, (gfloat) height - 150.0f * unit }, 56.0f * unit, 0.0f, white);
+	DrawTextEx (small, shot->more, (Vector2) { left, (gfloat) height - 82.0f * unit }, 34.0f * unit, 0.0f, grey);
+	size = MeasureTextEx (small, gain, 34.0f * unit, 0.0f);
+	DrawTextEx (small, gain, (Vector2) { (gfloat) width - left - size.x, (gfloat) height - 82.0f * unit }, 34.0f * unit, 0.0f, grey);
+}
+
+static FILE *
+open_film (const gchar *path,
+           gint         width,
+           gint         height,
+           guint        rate)
+{
+	g_autofree gchar *quoted = g_shell_quote (path);
+	g_autofree gchar *command = g_strdup_printf ("ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s %dx%d -r %u -i - -vf vflip "
+	                                             "-c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p -movflags +faststart %s",
+	                                             width, height, rate, quoted);
+
+	return popen (command, "w");
+}
+
+/* Puts the sound beside the pictures; both are of the same steps. */
+static gboolean
+join_sound (const gchar *pictures,
+            const gchar *sound,
+            const gchar *film)
+{
+	const gchar *const argv[] = { "ffmpeg", "-loglevel", "error", "-y", "-i", pictures, "-i", sound, "-c:v", "copy", "-c:a", "aac",
+	                              "-b:a", "320k", "-movflags", "+faststart", film, NULL };
+	gint               status = 1;
+
+	return g_spawn_sync (NULL, (gchar **) argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL, &status, NULL)
+	       && g_spawn_check_wait_status (status, NULL);
+}
+
 static int
 show_pictures (const gchar  *film,
-               const gchar  *with_sound,
+               const gchar  *keep_sound,
                const gchar  *pictures,
+               const gchar  *font,
                const gchar  *level,
                LrgAirQuality quality,
                const gchar  *microphone,
                gdouble       full_scale,
+               gdouble       from,
                gdouble       seconds,
                gint          width,
                gint          height,
@@ -385,18 +681,25 @@ show_pictures (const gchar  *film,
 {
 	g_autoptr(GError)             error = NULL;
 	g_autoptr(GrlWindow)          window = NULL;
+	g_autoptr(GrlRenderTexture)   canvas = NULL;
 	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(GArray)             sound = g_array_new (FALSE, TRUE, sizeof (gfloat));
 	g_autofree gchar             *directory = g_path_get_dirname (level);
+	g_autofree gchar             *silent = film != NULL ? g_strconcat (film, ".pictures.mp4", NULL) : NULL;
+	g_autofree gchar             *heard = keep_sound != NULL ? g_strdup (keep_sound) : film != NULL ? g_strconcat (film, ".wav", NULL) : NULL;
 	const gboolean                live = film == NULL && pictures == NULL;
 	Show                          show = { NULL };
+	Font                          large;
+	Font                          small;
 	FILE                         *pipe = NULL;
 	gdouble                       spent[2] = { 0.0, 0.0 };
+	guint                         drawn = 0;
 	guint                         frame;
 
 	SetTraceLogLevel (LOG_WARNING);
 	if (!live)
 		SetConfigFlags (FLAG_WINDOW_HIDDEN);
-	window = grl_window_new (width, height, "air-showcase");
+	window = grl_window_new (live ? width : 640, live ? height : 360, "air-showcase");
 	if (!IsWindowReady ())
 	{
 		g_printerr ("air-showcase: no window\n");
@@ -404,15 +707,22 @@ show_pictures (const gchar  *film,
 	}
 	if (live)
 		grl_window_set_target_fps (window, 60);
-	if (!open_show (&show, level, quality, microphone, full_scale, !live, live, &error))
+	else
+		/* a window may be made smaller than asked for; this is not */
+		canvas = grl_render_texture_new (width, height);
+	if (!open_show (&show, level, quality, microphone, full_scale, !live, TRUE, &error))
 	{
 		g_printerr ("air-showcase: %s\n", error->message);
 		return 1;
 	}
+	large = load_font (font, height * 56 / 1080);
+	small = load_font (font, height * 34 / 1080);
 	renderer = lrg_world3d_renderer_new ();
 	lrg_world3d_renderer_set_base_dir (renderer, directory);
 	if (pictures != NULL)
 		g_mkdir_with_parents (pictures, 0755);
+	if (film != NULL)
+		pipe = open_film (silent, width, height, rate);
 	for (frame = 0; live ? !grl_window_should_close (window) && show.time < LENGTH : (gdouble) frame < seconds * 60.0; frame++)
 	{
 		const Shot            *shot;
@@ -421,38 +731,36 @@ show_pictures (const gchar  *film,
 		gint64                 start = g_get_monotonic_time ();
 
 		step (&show);
+		if (show.mixer != NULL)
+			hear (&show, sound);
 		spent[0] += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
-		if (!live && !keep)
+		/* what is drawn takes light and shadow from the frames before it */
+		if (!live && ((gdouble) frame < from * 60.0 - 20.0 || (!keep && frame % 60u < 10u)))
 			continue;
 		start = g_get_monotonic_time ();
 		grl_window_begin_drawing (window);
-		lrg_world3d_renderer_render (renderer, show.world, camera, NULL, 0, 0);
+		lrg_world3d_renderer_render (renderer, show.world, camera, canvas, 0, 0);
 		rlDrawRenderBatchActive ();
-		DrawRectangle (0, height - height / 14, width, height / 14, (Color) { 0, 0, 0, 120 });
-		DrawText (shot->text, width / 40, height - height / 14 + height / 50, height / 32, (Color) { 240, 238, 230, 255 });
+		if (canvas != NULL)
+			grl_render_texture_begin (canvas);
+		write_caption (&show, shot, large, small, microphone, width, height);
 		rlDrawRenderBatchActive ();
-		if (keep)
+		if (canvas != NULL)
+			grl_render_texture_end (canvas);
+		if (keep && (gdouble) frame >= from * 60.0)
 		{
-			Image image = LoadImageFromScreen ();
+			g_autoptr(GrlTexture) texture = grl_render_texture_get_texture (canvas);
+			Image                 image = LoadImageFromTexture (*(const Texture2D *) grl_texture_get_handle (texture));
 
-			ImageFormat (&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-			if (film != NULL && pipe == NULL)
-			{
-				g_autofree gchar *quoted = g_shell_quote (film);
-				g_autofree gchar *sound = with_sound != NULL ? g_shell_quote (with_sound) : NULL;
-				g_autofree gchar *input = sound != NULL ? g_strdup_printf ("-i %s -c:a aac -b:a 256k -shortest", sound) : g_strdup ("");
-				g_autofree gchar *command = g_strdup_printf ("ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s %dx%d -r %u -i - %s "
-				                                             "-vf 'crop=trunc(iw/2)*2:trunc(ih/2)*2' -c:v libx264 -preset veryfast "
-				                                             "-crf 19 -pix_fmt yuv420p %s", image.width, image.height, rate, input, quoted);
-
-				pipe = popen (command, "w");
-			}
+			drawn++;
 			if (pipe != NULL)
-				(void) fwrite (image.data, 4, (gsize) image.width * (gsize) image.height, pipe);
+				(void) fwrite (image.data, 4, (gsize) width * (gsize) height, pipe);
 			if (pictures != NULL)
 			{
 				g_autofree gchar *path = g_strdup_printf ("%s/show-%04.1f.png", pictures, show.time);
 
+				ImageFlipVertical (&image);
+				ImageFormat (&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
 				ExportImage (image, path);
 			}
 			UnloadImage (image);
@@ -460,12 +768,26 @@ show_pictures (const gchar  *film,
 		grl_window_end_drawing (window);
 		spent[1] += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 	}
+	g_print ("%u steps: %.2f ms a step of the level with its sound, %.2f ms of drawing for each of %u pictures; %u sounds, %u panes\n", frame,
+	         spent[0] / MAX (frame, 1u), spent[1] / MAX (drawn, 1u), drawn, show.pulses, show.panes);
+	if (sound->len > 0)
+	{
+		tell_levels (&show, sound);
+		if (heard != NULL && !save_sound (heard, sound, &error))
+			g_printerr ("air-showcase: cannot write %s: %s\n", heard, error->message);
+	}
 	if (pipe != NULL)
-		pclose (pipe);
-	g_print ("%u steps: %.2f ms a step of the level, %.2f ms of drawing for each; %u sounds, %u panes\n", frame, spent[0] / frame,
-	         spent[1] / frame, show.pulses, show.panes);
+	{
+		if (pclose (pipe) != 0 || from > 0.0 || !join_sound (silent, heard, film))
+			g_printerr ("air-showcase: the pictures are in %s and the sound in %s\n", silent, heard);
+		else
+		{
+			(void) remove (silent);
+			if (keep_sound == NULL)
+				(void) remove (heard);
+		}
+	}
 	lrg_world3d_renderer_release (renderer);
-	g_clear_object (&renderer);
 	close_show (&show);
 	return 0;
 }
@@ -559,7 +881,7 @@ measure (const gchar  *level,
 			if (i == 210)
 			{
 				show.time = 20.0;
-				g_object_set (show.air, "wind-speed", 24.0f, NULL);
+				g_object_set (show.air, "wind-speed", 28.0f, NULL);
 			}
 			if (i == 360)
 			{
@@ -636,7 +958,7 @@ main (int   argc,
 	g_autoptr(GError)         error = NULL;
 	g_autofree gchar         *film = NULL;
 	g_autofree gchar         *sound = NULL;
-	g_autofree gchar         *with_sound = NULL;
+	g_autofree gchar         *font = NULL;
 	g_autofree gchar         *pictures = NULL;
 	g_autofree gchar         *level = NULL;
 	g_autofree gchar         *quality = NULL;
@@ -644,26 +966,28 @@ main (int   argc,
 	g_autofree gchar         *render = NULL;
 	const GEnumValue         *chosen;
 	gdouble                   seconds = LENGTH;
-	gdouble                   full_scale = 150.0;
-	gint                      width = 1280;
-	gint                      height = 720;
-	gint                      rate = 30;
+	gdouble                   full_scale = 0.0;
+	gdouble                   from = 0.0;
+	gint                      width = 1920;
+	gint                      height = 1080;
+	gint                      rate = 60;
 	gboolean                  costs = FALSE;
 	gboolean                  license = FALSE;
 	const GOptionEntry        entries[] = {
-		{ "sound", 's', 0, G_OPTION_ARG_FILENAME, &sound, "Write the sound to FILE.wav; needs no window", "FILE" },
-		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film to FILE.mp4 (needs ffmpeg)", "FILE" },
-		{ "with-sound", 'w', 0, G_OPTION_ARG_FILENAME, &with_sound, "The file of --sound to put into --film", "FILE" },
+		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film with its sound to FILE.mp4 (needs ffmpeg)", "FILE" },
+		{ "sound", 's', 0, G_OPTION_ARG_FILENAME, &sound, "Write the sound to FILE.wav; without --film no window is needed", "FILE" },
 		{ "pictures", 'p', 0, G_OPTION_ARG_FILENAME, &pictures, "Write a picture a second to DIR", "DIR" },
 		{ "measure", 'm', 0, G_OPTION_ARG_NONE, &costs, "Show what frames cost with and without air", NULL },
 		{ "render", 'r', 0, G_OPTION_ARG_STRING, &render, "Render quality of --measure (photoreal)", "NAME" },
 		{ "quality", 'q', 0, G_OPTION_ARG_STRING, &quality, "Of the air: off, low, medium, high, ultra (high)", "NAME" },
 		{ "microphone", 0, 0, G_OPTION_ARG_STRING, &microphone, "body-camera, phone, measuring, ear (none: one plain gain)", "NAME" },
-		{ "full-scale", 0, 0, G_OPTION_ARG_DOUBLE, &full_scale, "dB of a full sample without a microphone (150)", "DB" },
+		{ "full-scale", 0, 0, G_OPTION_ARG_DOUBLE, &full_scale, "dB of a full sample in all parts, without a microphone", "DB" },
+		{ "from", 0, 0, G_OPTION_ARG_DOUBLE, &from, "Draw nothing before this time", "S" },
+		{ "font", 0, 0, G_OPTION_ARG_FILENAME, &font, "A .ttf file for the captions", "FILE" },
 		{ "seconds", 't', 0, G_OPTION_ARG_DOUBLE, &seconds, "How long (50)", "S" },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &width, "Of the picture", "PX" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &height, "Of the picture", "PX" },
-		{ "rate", 0, 0, G_OPTION_ARG_INT, &rate, "Pictures a second of the film: 60, 30 or 20", "N" },
+		{ "rate", 0, 0, G_OPTION_ARG_INT, &rate, "Pictures a second of the film: 60 (as is), 30 or 20", "N" },
 		{ "level", 'l', 0, G_OPTION_ARG_FILENAME, &level, "Another level", "FILE" },
 		{ "license", 0, 0, G_OPTION_ARG_NONE, &license, "Show the license", NULL },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
@@ -674,7 +998,8 @@ main (int   argc,
 		"Run it from the examples directory.\n\nExamples:\n"
 		"  air-showcase                                  # live, in a window\n"
 		"  air-showcase --sound /tmp/show.wav\n"
-		"  air-showcase --film /tmp/show.mp4 --with-sound /tmp/show.wav\n"
+		"  air-showcase --film /tmp/show.mp4\n"
+		"  air-showcase --film /tmp/worn.mp4 --microphone body-camera\n"
 		"  air-showcase --measure --width 1920 --height 1080\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
@@ -704,8 +1029,8 @@ main (int   argc,
 		                                                                               : "examples/data/air/showcase.rlevel");
 	if (costs)
 		return measure (level, width, height, render != NULL ? render : "photoreal");
-	if (sound != NULL)
+	if (sound != NULL && film == NULL && pictures == NULL)
 		return write_sound (sound, level, (LrgAirQuality) chosen->value, microphone, full_scale, seconds);
-	return show_pictures (film, with_sound, pictures, level, (LrgAirQuality) chosen->value, microphone, full_scale, seconds, width, height,
+	return show_pictures (film, sound, pictures, font, level, (LrgAirQuality) chosen->value, microphone, full_scale, from, seconds, width, height,
 	                      (guint) rate);
 }

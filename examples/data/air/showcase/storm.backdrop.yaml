@@ -1,0 +1,14 @@
+# storm.backdrop.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A grey evening; it also aims and tints the light of the sky.
+sky: overcast
+scenery: meadow
+time-of-day: 18.2
+sun-heading: 224.0
+seed: 4
+haze: 0.45
+image-width: 2048
+light: Sun

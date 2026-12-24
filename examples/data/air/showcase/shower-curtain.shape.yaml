@@ -1,0 +1,44 @@
+# shower-curtain.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A shower curtain, drawn aside.
+version: 1
+shape:
+  type: union
+  smooth: 0.012
+  children:
+    - {type: capsule, from: [2.09, 0.4, 6.915], to: [2.094, 2.22, 6.93], radius: 0.021}
+    - {type: capsule, from: [2.1025, 0.4, 6.9375], to: [2.1025, 2.22, 6.945], radius: 0.013}
+    - {type: capsule, from: [2.115, 0.4, 6.96], to: [2.115, 2.22, 6.96], radius: 0.013}
+    - {type: capsule, from: [2.1275, 0.4, 6.9825], to: [2.1275, 2.22, 6.975], radius: 0.013}
+    - {type: capsule, from: [2.14, 0.4, 7.005], to: [2.144, 2.22, 6.99], radius: 0.021}
+    - {type: capsule, from: [2.1525, 0.4, 6.9825], to: [2.1525, 2.22, 6.975], radius: 0.013}
+    - {type: capsule, from: [2.165, 0.4, 6.96], to: [2.165, 2.22, 6.96], radius: 0.013}
+    - {type: capsule, from: [2.1775, 0.4, 6.9375], to: [2.1775, 2.22, 6.945], radius: 0.013}
+    - {type: capsule, from: [2.19, 0.4, 6.915], to: [2.194, 2.22, 6.93], radius: 0.021}
+    - {type: capsule, from: [2.2025, 0.4, 6.9375], to: [2.2025, 2.22, 6.945], radius: 0.013}
+    - {type: capsule, from: [2.215, 0.4, 6.96], to: [2.215, 2.22, 6.96], radius: 0.013}
+    - {type: capsule, from: [2.2275, 0.4, 6.9825], to: [2.2275, 2.22, 6.975], radius: 0.013}
+    - {type: capsule, from: [2.24, 0.4, 7.005], to: [2.244, 2.22, 6.99], radius: 0.021}
+    - {type: capsule, from: [2.2525, 0.4, 6.9825], to: [2.2525, 2.22, 6.975], radius: 0.013}
+    - {type: capsule, from: [2.265, 0.4, 6.96], to: [2.265, 2.22, 6.96], radius: 0.013}
+    - {type: capsule, from: [2.2775, 0.4, 6.9375], to: [2.2775, 2.22, 6.945], radius: 0.013}
+    - {type: capsule, from: [2.29, 0.4, 6.915], to: [2.294, 2.22, 6.93], radius: 0.021}
+    - {type: capsule, from: [2.3025, 0.4, 6.9375], to: [2.3025, 2.22, 6.945], radius: 0.013}
+    - {type: capsule, from: [2.315, 0.4, 6.96], to: [2.315, 2.22, 6.96], radius: 0.013}
+    - {type: capsule, from: [2.3275, 0.4, 6.9825], to: [2.3275, 2.22, 6.975], radius: 0.013}
+    - {type: capsule, from: [2.34, 0.4, 7.005], to: [2.344, 2.22, 6.99], radius: 0.021}
+    - {type: capsule, from: [2.3525, 0.4, 6.9825], to: [2.3525, 2.22, 6.975], radius: 0.013}
+    - {type: capsule, from: [2.365, 0.4, 6.96], to: [2.365, 2.22, 6.96], radius: 0.013}
+    - {type: capsule, from: [2.3775, 0.4, 6.9375], to: [2.3775, 2.22, 6.945], radius: 0.013}
+    - {type: capsule, from: [2.39, 0.4, 6.915], to: [2.394, 2.22, 6.93], radius: 0.021}
+    - {type: capsule, from: [2.4025, 0.4, 6.9375], to: [2.4025, 2.22, 6.945], radius: 0.013}
+    - {type: capsule, from: [2.415, 0.4, 6.96], to: [2.415, 2.22, 6.96], radius: 0.013}
+    - {type: capsule, from: [2.4275, 0.4, 6.9825], to: [2.4275, 2.22, 6.975], radius: 0.013}
+    - {type: capsule, from: [2.44, 0.4, 7.005], to: [2.444, 2.22, 6.99], radius: 0.021}
+    - {type: capsule, from: [2.4525, 0.4, 6.9825], to: [2.4525, 2.22, 6.975], radius: 0.013}
+    - {type: capsule, from: [2.465, 0.4, 6.96], to: [2.465, 2.22, 6.96], radius: 0.013}
+    - {type: capsule, from: [2.4775, 0.4, 6.9375], to: [2.4775, 2.22, 6.945], radius: 0.013}
+    - {type: capsule, from: [2.49, 0.4, 6.915], to: [2.494, 2.22, 6.93], radius: 0.021}

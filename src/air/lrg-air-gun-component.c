@@ -568,6 +568,9 @@ show_flash (LrgAirGunComponent *self,
 		/* it shines by itself: no light falls on it */
 		lrg_material_set_shading_model (glow, LRG_SHADING_MODEL_UNLIT);
 		lrg_material_set_base_color (glow, 1.0f, 0.93f, 0.72f, 1.0f);
+		/* burning gas of some 2000 K: far brighter than what it lights */
+		lrg_material_set_emission_color (glow, 1.0f, 0.62f, 0.26f);
+		lrg_material_set_emission_strength (glow, 30.0f);
 		lrg_mesh_renderer_component_set_material (fire, G_OBJECT (glow));
 		/* nor is it a wall in front of the muzzle */
 		lrg_air_surface_component_set_solid (surface, FALSE);

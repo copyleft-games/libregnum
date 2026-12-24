@@ -1,0 +1,11 @@
+# paint.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# White gloss paint, a little yellow.
+version: 1
+name: paint
+base_color: [0.74, 0.725, 0.68, 1]
+metallic: 0
+roughness: 0.28
