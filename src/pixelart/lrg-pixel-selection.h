@@ -287,6 +287,8 @@ void lrg_pixel_selection_select_opaque (LrgPixelSelection     *self,
  * @dy: rows down
  *
  * Moves the selection (not the pixels); what leaves the canvas is dropped.
+ * One that leaves it altogether is not the same as none, see
+ * lrg_pixel_painter_move_selection().
  *
  * Since: 0.34
  */

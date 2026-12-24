@@ -52,7 +52,7 @@ lrg_pixel_painter_stroke_end (painter);              /* button up */
 - Ask: =lrg_pixel_selection_contains()=, =lrg_pixel_selection_get_bounds()=, =lrg_pixel_selection_get_n_pixels()=, =lrg_pixel_selection_get_width()=, =lrg_pixel_selection_get_height()=
 - On its own: =lrg_pixel_selection_new()=, =lrg_pixel_selection_copy()=, =lrg_pixel_selection_free()=
 
-The pixels: =lrg_pixel_painter_move_selection()=, =lrg_pixel_painter_flip_selection()=, =lrg_pixel_painter_rotate_selection()=, =lrg_pixel_painter_delete_selection()=, =lrg_pixel_painter_copy_selection()=, =lrg_pixel_painter_paste()=.  Without a selection they work on the whole layer.
+The pixels: =lrg_pixel_painter_move_selection()=, =lrg_pixel_painter_flip_selection()=, =lrg_pixel_painter_rotate_selection()=, =lrg_pixel_painter_delete_selection()=, =lrg_pixel_painter_copy_selection()=, =lrg_pixel_painter_paste()=.  Without a selection they work on the whole layer.  A selection moved off the canvas is not the same as none: they and the gradients then change nothing, and copying returns =NULL=, until the selection is cleared or changed.
 
 ** Scaling and rotating
 :PROPERTIES:

@@ -787,6 +787,110 @@ test_settings (void)
 	assert_picture (doc, "gg..\n");
 }
 
+/* a selection that was moved away is not the same as none */
+static void
+test_selection_gone (void)
+{
+	const gchar *const picture = "rg..\n#w..\n....\n...r\n";
+	g_autoptr(GrlImage) image = from_text (picture);
+	g_autoptr(LrgImageDocument) doc = lrg_image_document_new_from_image (image);
+	g_autoptr(LrgPixelPainter) p = lrg_pixel_painter_new (doc);
+	g_autoptr(LrgPalette) reds = lrg_palette_new ("reds");
+	LrgPixelSelection *s = lrg_pixel_painter_get_selection (p);
+
+	lrg_palette_add_color (reds, &RED, NULL);
+	lrg_pixel_selection_select_rectangle (s, 0, 0, 2, 2, LRG_PIXEL_SELECTION_REPLACE);
+	g_assert_true (lrg_pixel_painter_move_selection (p, 40, 0, TRUE));
+	assert_picture (doc, picture);
+	g_assert_cmpuint (lrg_pixel_selection_get_n_pixels (s), ==, 0);
+	g_assert_true (lrg_pixel_painter_delete_selection (p));
+	assert_picture (doc, picture);
+	lrg_pixel_painter_flip_selection (p, TRUE);
+	lrg_pixel_painter_rotate_selection (p, 90.0);
+	lrg_pixel_painter_move_selection (p, 1, 1, FALSE);
+	lrg_pixel_painter_draw_gradient (p, LRG_PIXEL_GRADIENT_LINEAR, reds, 0, 0, 3, 3, LRG_PIXEL_DITHER_NONE);
+	assert_picture (doc, picture);
+	g_assert_null (lrg_pixel_painter_copy_selection (p));
+
+	/* a copy of it says the same */
+	{
+		g_autoptr(LrgPixelSelection) copy = lrg_pixel_selection_copy (s);
+
+		lrg_pixel_painter_set_selection (p, copy);
+		s = lrg_pixel_painter_get_selection (p);
+		lrg_pixel_painter_delete_selection (p);
+		assert_picture (doc, picture);
+	}
+
+	/* as does one that was moved by itself */
+	lrg_pixel_selection_select_all (s);
+	lrg_pixel_selection_translate (s, 0, -4);
+	lrg_pixel_painter_delete_selection (p);
+	assert_picture (doc, picture);
+
+	/* until it is cleared: then it is everything again */
+	lrg_pixel_selection_clear (s);
+	lrg_pixel_selection_translate (s, 0, -4);
+	lrg_pixel_painter_delete_selection (p);
+	assert_picture (doc, "....\n....\n....\n....\n");
+}
+
+/* Filled shapes leave out what cannot show or would only repeat; compared
+ * with drawing them pixel by pixel. */
+static void
+test_filled_symmetry (void)
+{
+	GRand *rand = g_rand_new_with_seed (11);
+	guint i;
+
+	for (i = 0; i < 600; i++)
+	{
+		gint cw = g_rand_int_range (rand, 1, 9);
+		gint ch = g_rand_int_range (rand, 1, 9);
+		LrgPixelMirror mirror = (LrgPixelMirror) g_rand_int_range (rand, 0, 8);
+		gboolean tiled_x = g_rand_boolean (rand);
+		gboolean tiled_y = g_rand_boolean (rand);
+		gint x = g_rand_int_range (rand, -20, 20);
+		gint y = g_rand_int_range (rand, -20, 20);
+		gint w = g_rand_int_range (rand, 1, 30);
+		gint h = g_rand_int_range (rand, 1, 30);
+		g_autofree gchar *want = NULL;
+		guint pass;
+
+		for (pass = 0; pass < 2; pass++)
+		{
+			g_autoptr(LrgImageDocument) doc = lrg_image_document_new (cw, ch);
+			g_autoptr(LrgPixelPainter) p = lrg_pixel_painter_new (doc);
+			gint k;
+
+			lrg_pixel_painter_set_mirror (p, mirror);
+			lrg_pixel_painter_set_tiled (p, tiled_x, tiled_y);
+			if (pass == 0)
+			{
+				for (k = 0; k < h; k++)
+					lrg_pixel_painter_draw_line (p, x, y + k, x + w - 1, y + k);
+				want = as_text (lrg_image_document_flatten (doc));
+				continue;
+			}
+			lrg_pixel_painter_draw_rectangle (p, x, y, w, h, TRUE);
+			g_test_message ("%dx%d, mirror %d, tiled %d %d, %d %d %d %d", cw, ch, (gint) mirror, tiled_x, tiled_y,
+			                x, y, w, h);
+			assert_picture (doc, want);
+		}
+	}
+	g_rand_free (rand);
+	/* and a huge one takes no time: all of it would be 4 billion pixels */
+	{
+		g_autoptr(LrgImageDocument) doc = lrg_image_document_new (3, 2);
+		g_autoptr(LrgPixelPainter) p = lrg_pixel_painter_new (doc);
+
+		lrg_pixel_painter_set_mirror (p, LRG_PIXEL_MIRROR_DIAGONAL);
+		lrg_pixel_painter_set_tiled (p, TRUE, TRUE);
+		lrg_pixel_painter_draw_rectangle (p, -30000, -30000, 65536, 65536, TRUE);
+		assert_picture (doc, "###\n###\n");
+	}
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -813,6 +917,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/pixel-painter/rotate", test_rotate);
 	g_test_add_func ("/pixel-painter/selection-shapes", test_selection_shapes);
 	g_test_add_func ("/pixel-painter/settings", test_settings);
+	g_test_add_func ("/pixel-painter/selection-gone", test_selection_gone);
+	g_test_add_func ("/pixel-painter/filled-symmetry", test_filled_symmetry);
 
 	return g_test_run ();
 }
