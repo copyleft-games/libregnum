@@ -822,9 +822,13 @@ test_room_response (void)
 		}
 		else
 		{
-			g_test_message ("%.0f Hz: T60 %.2f s, Eyring %.2f; level %.1f dB, diffuse %.1f", f, found, eyring, level[b], all);
+			/* what is gone before the first arrival, 7.0 m, is not heard (Barron
+			 * and Lee, 1988) */
+			const gdouble heard = all - 60.0 * sqrt (5.1 * 5.1 + 2.1 * 2.1 + 3.6 * 3.6) / SPEED / eyring;
+
+			g_test_message ("%.0f Hz: T60 %.2f s, Eyring %.2f; level %.1f dB, diffuse %.1f", f, found, eyring, level[b], heard);
 			g_assert_cmpfloat (fabs (found / eyring - 1.0), <, 0.2);
-			g_assert_cmpfloat (fabs (level[b] - all), <, 3.0);
+			g_assert_cmpfloat (fabs (level[b] - heard), <, 2.0);
 		}
 	}
 	{
@@ -1159,7 +1163,7 @@ test_flat (void)
 	{
 		/* in the open it would be 0 dB at 1 m, in every octave */
 		for (b = 2; b < 7; b++)
-			g_assert_cmpfloat (level[s][0][b], >, 5.0);
+			g_assert_cmpfloat (level[s][0][b], >, 4.0);
 		for (i = 1; i < 4; i++)
 		{
 			g_assert_cmpfloat (loud[s][i], <, loud[s][i - 1u] - 1.0);
@@ -1194,6 +1198,88 @@ test_flat (void)
 	}
 	g_object_unref (stores[0]);
 	g_object_unref (stores[1]);
+}
+
+/* The octaves above the kept waves are a rule.  Here it is held against waves
+ * that go higher: the same shot in the same furnished flat, by LrgAirWave with
+ * cells of 6.25, 3.125 and 2 cm, once for each octave with walls that swallow in
+ * every octave what the table gives for that one (examples/air-sound --finer).
+ * Decibels of |H|^2, 0 for 1 m in the open; all at one gain. */
+static void
+test_finer_waves (void)
+{
+	static const struct
+	{
+		gfloat  at[3];
+		guint   where;                 /* bathroom, corridor, round its corner, the next room */
+		gdouble level[3];              /* 500 Hz, 1 and 2 kHz */
+	} ears[] = {
+		{ { 2.5f, 1.6f, 6.1f }, 0, { 8.1, 6.6, 7.5 } },
+		{ { 2.2f, 1.6f, 7.2f }, 0, { 3.8, 2.9, 2.7 } },
+		{ { 2.7f, 1.2f, 6.6f }, 0, { 8.6, 5.2, 8.1 } },
+		{ { 6.4f, 1.6f, 4.8f }, 1, { -2.1, -5.7, -8.0 } },
+		{ { 11.2f, 1.6f, 4.8f }, 1, { -7.8, -12.4, -16.0 } },
+		{ { 5.6f, 1.4f, 5.0f }, 1, { 0.7, -4.6, -6.0 } },
+		{ { 7.2f, 1.7f, 4.6f }, 1, { -1.7, -7.4, -9.5 } },
+		{ { 10.2f, 1.4f, 4.6f }, 1, { -4.8, -12.2, -14.9 } },
+		{ { 12.2f, 1.7f, 5.0f }, 1, { -6.5, -12.1, -16.0 } },
+		{ { 8.8f, 1.6f, 4.8f }, 1, { -4.7, -9.0, -10.6 } },
+		{ { 13.2f, 1.6f, 1.6f }, 2, { -10.5, -17.6, -22.4 } },
+		{ { 13.0f, 1.4f, 2.4f }, 2, { -8.8, -16.7, -20.3 } },
+		{ { 12.9f, 1.5f, 3.2f }, 2, { -8.9, -16.2, -21.3 } },
+		{ { 5.6f, 1.6f, 8.4f }, 3, { -10.4, -17.7, -22.3 } },
+		{ { 4.8f, 1.4f, 7.6f }, 3, { -9.8, -17.3, -21.8 } }
+	};
+	static const gchar *const  names[4] = { "bathroom", "corridor", "round the corner", "next room" };
+	g_autoptr(LrgWorld3D)      world = NULL;
+	g_autoptr(LrgAirGrid)      grid = furnished_flat (&world);
+	g_autoptr(LrgAirSnapshot)  snap = lrg_air_grid_ref_snapshot (grid);
+	guint                      s;
+
+	for (s = 0; s < 2; s++)
+	{
+		g_autoptr(LrgAirResponses) store = lrg_air_responses_new ();
+		gdouble                    sum[4] = { 0.0 };
+		gdouble                    count[4] = { 0.0 };
+		gdouble                    square = 0.0;
+		gdouble                    all = 0.0;
+		guint                      i;
+		guint                      b;
+
+		lrg_air_responses_add_place (store, shot_at);
+		for (i = 0; i < G_N_ELEMENTS (ears); i++)
+			lrg_air_responses_add_place (store, ears[i].at);
+		g_assert_true (lrg_air_responses_measure (store, snap, s, 0, 0.5f, 0.0f, LRG_AIR_BACKEND_CPU, NULL, NULL));
+		for (i = 0; i < G_N_ELEMENTS (ears); i++)
+		{
+			g_autoptr(LrgAirPaths) paths = lrg_air_paths_new (snap);
+			g_autofree gfloat     *x = NULL;
+			gdouble                level[LRG_AIR_N_BANDS];
+			guint                  n;
+
+			lrg_air_paths_set_listener (paths, ears[i].at, 60.0f);
+			x = lrg_air_responses_make_response (store, paths, shot_at, RATE, 0.5f, &n, NULL);
+			octaves (x, n, level);
+			for (b = 0; b < 3; b++)
+			{
+				const gdouble off = level[b + 3u] - ears[i].level[b];
+
+				sum[ears[i].where] += off;
+				count[ears[i].where] += 1.0;
+				square += off * off / (3 * G_N_ELEMENTS (ears));
+				all += off / (3 * G_N_ELEMENTS (ears));
+			}
+		}
+		for (i = 0; i < 4; i++)
+			g_test_message ("waves of %s cm and the rule above them, %s: %+.1f dB", s == 0 ? "12.5" : "25", names[i], sum[i] / count[i]);
+		g_test_message ("all: %+.1f dB, %.1f rms", all, sqrt (square));
+		g_assert_cmpfloat (fabs (all), <, 2.5);
+		g_assert_cmpfloat (sqrt (square), <, s == 0 ? 2.4 : 4.0);
+		/* a small hard room does not ring louder than it is, nor does a room
+		 * two doors away */
+		g_assert_cmpfloat (fabs (sum[0] / count[0]), <, 2.5);
+		g_assert_cmpfloat (sum[3] / count[3], <, 3.0);
+	}
 }
 
 /* What is played before there are waves, by the paths alone, against waves, over
@@ -2234,6 +2320,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/store", test_store);
 	g_test_add_func ("/air-sound/bake", test_bake);
 	g_test_add_func ("/air-sound/flat", test_flat);
+	g_test_add_func ("/air-sound/finer-waves", test_finer_waves);
 	g_test_add_func ("/air-sound/paths-alone", test_paths_alone);
 	g_test_add_func ("/air-sound/open-air", test_open_air);
 	g_test_add_func ("/air-sound/pitch", test_pitch);

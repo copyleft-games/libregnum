@@ -13,6 +13,8 @@
  *                                       the same for any level with air-sound3d
  *   air-sound --out DIR                 the scenes, as 48 kHz stereo files
  *   air-sound --compare                 live, fine and exact, octave by octave
+ *   air-sound --finer                   the waves its rule for high notes is held
+ *                                       against; minutes, on a graphics card
  *   air-sound --bench                   what it costs
  *
  * Clips whose names begin alike have one gain: how loud they are against each
@@ -992,6 +994,112 @@ compare (const gchar   *data,
 	return TRUE;
 }
 
+/* The octaves above the waves that are kept are a rule.  This is what it is
+ * held against: waves on cells fine enough for each of three of them, with walls
+ * that swallow in every octave what the table gives for that one, so that the
+ * one curve the solver has for a wall is right. */
+static gboolean
+finer (const gchar   *data,
+       LrgGpuCompute *compute)
+{
+	static const struct
+	{
+		guint  band;
+		gfloat cell;
+		gfloat seconds;
+	} runs[] = { { 3, 0.0625f, 0.4f }, { 4, 0.03125f, 0.4f }, { 5, 0.02f, 0.13f } };
+	static const gfloat ears[][3] = {
+		{ 2.5f, 1.6f, 6.1f }, { 2.2f, 1.6f, 7.2f }, { 2.7f, 1.2f, 6.6f }, { 6.4f, 1.6f, 4.8f }, { 11.2f, 1.6f, 4.8f },
+		{ 5.6f, 1.4f, 5.0f }, { 7.2f, 1.7f, 4.6f }, { 10.2f, 1.4f, 4.6f }, { 12.2f, 1.7f, 5.0f }, { 8.8f, 1.6f, 4.8f },
+		{ 13.2f, 1.6f, 1.6f }, { 13.0f, 1.4f, 2.4f }, { 12.9f, 1.5f, 3.2f }, { 5.6f, 1.6f, 8.4f }, { 4.8f, 1.4f, 7.6f }
+	};
+	/* the rooms of the flat and little else */
+	const Level inside = { flat.file, { 1.9f, -0.2f, -0.2f }, { 12.3f, 2.9f, 9.9f } };
+	guint       r;
+
+	for (r = 0; r < G_N_ELEMENTS (runs); r++)
+	{
+		g_autoptr(GError)     error = NULL;
+		g_autoptr(LrgAirWave) wave = NULL;
+		g_autofree gfloat    *click = NULL;
+		const gdouble         f = lrg_air_band_frequency (runs[r].band);
+		LrgAirMaterial       *material;
+		gdouble               fades;
+		gdouble               rate;
+		Place                 place;
+		gint                  listeners[G_N_ELEMENTS (ears)];
+		guint                 n_click;
+		guint                 delay;
+		guint                 i;
+		guint                 b;
+
+		if (!place_load (&place, data, &inside, runs[r].cell, &error))
+		{
+			g_printerr ("air-sound: %s\n", error->message);
+			return FALSE;
+		}
+		for (i = 1; (material = lrg_air_snapshot_get_material (place.snap, i)) != NULL; i++)
+		{
+			gfloat takes[LRG_AIR_N_BANDS];
+
+			for (b = 0; b < LRG_AIR_N_BANDS; b++)
+				takes[b] = lrg_air_material_get_absorption (material, runs[r].band);
+			lrg_air_material_set_absorption (material, takes);
+		}
+		wave = lrg_air_wave_new (place.snap, 0, NULL, NULL, 343.2f, LRG_AIR_BACKEND_AUTO, compute, &error);
+		if (wave == NULL)
+		{
+			g_printerr ("air-sound: %s\n", error->message);
+			place_clear (&place);
+			return FALSE;
+		}
+		rate = lrg_air_wave_get_rate (wave);
+		click = lrg_air_wave_make_impulse (wave, 1.6f * lrg_air_wave_get_max_frequency (wave), &n_click, &delay);
+		(void) lrg_air_wave_play (wave, bathroom, click, n_click);
+		for (i = 0; i < G_N_ELEMENTS (ears); i++)
+			listeners[i] = lrg_air_wave_add_listener (wave, ears[i]);
+		lrg_air_wave_run (wave, (guint) (runs[r].seconds * rate));
+		g_print ("%.0f Hz, cells of %.4g cm:", f, 100.0 * runs[r].cell);
+		/* the air is not in the waves */
+		fades = lrg_air_attenuation ((gfloat) f, 293.15f, 0.5f, 101325.0f) * 0.115129 * 343.2 / rate;
+		for (i = 0; i < G_N_ELEMENTS (ears); i++)
+		{
+			const guint   lines = 160;
+			const gfloat *x;
+			gdouble       sum = 0.0;
+			guint         n;
+			guint         l;
+			guint         k;
+
+			x = lrg_air_wave_get_recording (wave, (guint) listeners[i], TRUE, &n);
+			for (l = 0; l < lines && x != NULL; l++)
+			{
+				const gdouble w = 2.0 * G_PI * f * (0.70711 + (l + 0.5) / lines * 0.70711) / rate;
+				gdouble       heard[2] = { 0.0, 0.0 };
+				gdouble       given[2] = { 0.0, 0.0 };
+
+				for (k = 0; k < n; k++)
+				{
+					const gdouble v = x[k] * exp (-fades * (k > delay ? k - delay : 0));
+
+					heard[0] += v * cos (w * k);
+					heard[1] += v * sin (w * k);
+				}
+				for (k = 0; k < n_click; k++)
+				{
+					given[0] += click[k] * cos (w * k);
+					given[1] += click[k] * sin (w * k);
+				}
+				sum += (heard[0] * heard[0] + heard[1] * heard[1]) / (given[0] * given[0] + given[1] * given[1]) / lines;
+			}
+			g_print (" %.1f", 10.0 * log10 (sum + 1e-30));
+		}
+		g_print ("\n");
+		place_clear (&place);
+	}
+	return TRUE;
+}
+
 static gboolean
 bench (const gchar   *data,
        LrgGpuCompute *compute)
@@ -1086,6 +1194,7 @@ main (int   argc,
 	static gint               seconds = 0;
 	static gboolean           comparing = FALSE;
 	static gboolean           costs = FALSE;
+	static gboolean           fine_waves = FALSE;
 	static gboolean           cpu = FALSE;
 	static gboolean           license = FALSE;
 	const GOptionEntry        entries[] = {
@@ -1097,6 +1206,7 @@ main (int   argc,
 		{ "cell", 0, 0, G_OPTION_ARG_DOUBLE, &cell, "Cells of the bake in metres (0.125)", "M" },
 		{ "seconds", 0, 0, G_OPTION_ARG_INT, &seconds, "Stop the bake after that long", "S" },
 		{ "compare", 'c', 0, G_OPTION_ARG_NONE, &comparing, "Hold live responses against exact ones", NULL },
+		{ "finer", 'f', 0, G_OPTION_ARG_NONE, &fine_waves, "Work out what the rule above the waves is held against (minutes on a graphics card)", NULL },
 		{ "bench", 'b', 0, G_OPTION_ARG_NONE, &costs, "Measure what it costs", NULL },
 		{ "cpu", 0, 0, G_OPTION_ARG_NONE, &cpu, "Use the processor only", NULL },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "Directory of the levels", "DIR" },
@@ -1125,7 +1235,7 @@ main (int   argc,
 		g_print ("%s", license_text);
 		return 0;
 	}
-	if (out == NULL && file == NULL && !comparing && !costs)
+	if (out == NULL && file == NULL && !comparing && !costs && !fine_waves)
 	{
 		g_autofree gchar *help = g_option_context_get_help (context, TRUE, NULL);
 
@@ -1155,6 +1265,8 @@ main (int   argc,
 	}
 	if (comparing)
 		fine = compare (data, compute) && fine;
+	if (fine_waves)
+		fine = finer (data, compute) && fine;
 	if (costs)
 		fine = bench (data, compute) && fine;
 	return fine ? 0 : 1;

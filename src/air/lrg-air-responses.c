@@ -36,6 +36,13 @@
 #define NOISE        131072u      /* samples */
 #define LIVE_BYTES   (64u << 20)  /* of what was worked out while playing: some 400 places at 25 cm */
 #define BEND_TIME    0.012f       /* s: what comes later has gone many ways */
+#define BEND_FROM    354.0f       /* Hz: below, waves go round corners as if there were none */
+/* What a place has more or less in the highest octave of the waves than rooms
+ * and ways alone would give it is a matter of a few modes.  In the octaves above
+ * this much of it is left, in decibels: by waves worked out to 2.8 kHz between
+ * 60 pairs of places in the flat, furnished and bare (docs/modules/air/sound.org).
+ * Taking all of it made small rooms 4 dB too loud at 1 kHz. */
+#define CARRIED      0.35f
 
 /* ==========================================================================
  * Types
@@ -1939,7 +1946,6 @@ typedef struct
 	gfloat  tail[MAX_WAVE];                /* the same for each octave, 50 ms before the end */
 	guint   n_envelope;
 	guint   end;                           /* ms the samples last */
-	gfloat  lift;                          /* what the octaves above @envelope take of it */
 	gfloat  hidden;                        /* 0 .. 1: how much of it is out of sight */
 	gfloat  fresh;                         /* how much is for the doors as they are */
 } Waves;
@@ -2122,18 +2128,6 @@ find_waves (LrgAirResponses *store,
 		gain[b] = sqrtf (expf (sum) / MAX (choices[best].pair->octave[b], 1e-20f));
 		out->tail[b] = choices[best].pair->tail[b] * gain[b] * gain[b];
 	}
-	/* Two octaves of a room are a few modes, and a listener may stand where
-	 * the highest of them is silent: what is above then goes by both, each
-	 * against what the rooms and the ways alone would give. */
-	out->lift = 1.0f;
-	if (out->bands == 2)
-	{
-		gfloat apart[2];
-
-		for (b = 0; b < 2; b++)
-			apart[b] = logf (MAX (choices[best].pair->octave[b] * gain[b] * gain[b], 1e-20f) / MAX (model[b], 1e-20f));
-		out->lift = expf (CLAMP (0.5f * (apart[0] - apart[1]), -2.0f, 2.0f));
-	}
 	out->end = choices[best].pair->n_envelope;
 	out->envelope = g_new0 (gfloat, out->n_envelope + 1u);
 	for (k = 0; k < out->n_envelope; k++)
@@ -2315,6 +2309,34 @@ as_table (const gfloat *table,
 	return CLAMP ((table[bin] + rest[bin]) / MAX (solver[bin] + rest[bin], 1e-25f), 0.0f, 4.0f);
 }
 
+/* What the octaves above the waves are to be multiplied with, because only a
+ * part of what @found, the energy in the highest octave of the waves, is apart
+ * from the rooms (@solver, with its own walls, and @spread) and what comes first
+ * goes on in them. */
+static gfloat
+carried_on (const AirImpulse *impulse,
+            const Waves      *waves,
+            const gfloat     *solver,
+            gfloat            spread,
+            guint             n_bins)
+{
+	const guint t = waves->bands - 1u;
+	gdouble     found = 0.0;
+	gdouble     rooms = 0.0;
+	guint       i;
+
+	for (i = 0; i < n_bins; i++)
+	{
+		found += 1e-3 * (i < waves->n_envelope ? waves->envelope[i] : 0.0f);
+		rooms += 1e-3 * solver[i] * spread;
+	}
+	for (i = 0; i < impulse->n_echoes; i++)
+		rooms += pow (10.0, -0.1 * impulse->echoes[i].loss[t]) / ((gdouble) impulse->echoes[i].length * impulse->echoes[i].length);
+	if (!impulse->path.in_sight)
+		rooms += pow (10.0, -0.1 * impulse->path.loss[t]) / ((gdouble) impulse->path.length * impulse->path.length);
+	return (gfloat) pow (CLAMP (found / MAX (rooms, 1e-20), 0.05, 20.0), CARRIED - 1.0f);
+}
+
 /* Whether a place is outside, where no sound stays. */
 static gboolean
 is_outside (LrgAirSnapshot *snap,
@@ -2346,6 +2368,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	gfloat             model[LRG_AIR_N_BANDS] = { 0.0f };
 	gfloat             spread[LRG_AIR_N_BANDS];
 	gfloat             faster = 0.0f;
+	gfloat             carried = 1.0f;
 	Waves              waves;
 	guint              used = n_bins;
 	guint              lead;
@@ -2401,6 +2424,9 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 		impulse->n_echoes = lrg_air_paths_find_echoes (paths, source, impulse->echoes, AIR_MAX_ECHOES);
 
 	_lrg_air_paths_get_spread (paths, source, spread);
+	/* outside there are no rooms to hold it against */
+	if (waves.bands > 0 && !(is_outside (snap, source) && is_outside (snap, listener)))
+		carried = carried_on (impulse, &waves, solver + (gsize) (waves.bands - 1u) * n_bins, spread[waves.bands - 1u], n_bins);
 	for (b = 0; b < LRG_AIR_N_BANDS; b++)
 	{
 		gfloat *out = energy + (gsize) b * n_bins;
@@ -2437,7 +2463,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 				}
 				else
 				{
-					const gfloat s = MIN (0.7071f * impulse->top / lrg_air_band_frequency (b), 1.0f);
+					const gfloat s = MIN (0.7071f * MAX (impulse->top, BEND_FROM) / lrg_air_band_frequency (b), 1.0f);
 					const gfloat first = expf (-((gfloat) i + 0.5f) * 1e-3f / BEND_TIME);
 					const gfloat bend = s * first + (1.0f - first) * powf (s, 0.35f);
 
@@ -2448,7 +2474,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 						    / MAX (highest[i] + rest[i], 1e-25f);
 					else
 						v = waves.envelope[end] * mine[i] / MAX (highest[MIN (end, n_bins - 1u)], 1e-25f);
-					v *= waves.lift * expf (-faster * 1e-3f * (gfloat) MIN (i, end)) * (1.0f - waves.hidden + waves.hidden * bend);
+					v *= carried * expf (-faster * 1e-3f * (gfloat) MIN (i, end)) * (1.0f - waves.hidden + waves.hidden * bend);
 				}
 				out[i] = v;
 			}
