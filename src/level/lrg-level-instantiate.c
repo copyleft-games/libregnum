@@ -2182,7 +2182,13 @@ instantiate_level (LrgLevel              *level,
 
 	/* what takes time, on all processors; the nodes then find it made */
 	lrg_asset_cache_hold (cache);
-	_lrg_level_prepare (level, ctx.assets, base_dir, resolve_asset_ref, func, user_data);
+	if (!_lrg_level_prepare (level, ctx.assets, base_dir, resolve_asset_ref, func, user_data))
+	{
+		lrg_asset_cache_release (cache);
+		g_hash_table_unref (ctx.used_guids);
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Loading the level was cancelled");
+		return FALSE;
+	}
 
 	/* probe-volume nodes stand in for baked grids until the first bake */
 	{

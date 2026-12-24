@@ -712,7 +712,7 @@ paint (Mover       *who,
 
 /* Something to look at while the first start makes shapes, textures, grass and
  * the sky from their files.  Later starts read them back. */
-static void
+static gboolean
 draw_progress (gfloat       fraction,
                const gchar *what,
                gpointer     user_data)
@@ -727,6 +727,7 @@ draw_progress (gfloat       fraction,
 	if (what != NULL)
 		DrawText (what, 40, y + 14, 10, (Color) { 150, 152, 150, 255 });
 	EndDrawing ();
+	return !WindowShouldClose ();
 }
 
 static gboolean

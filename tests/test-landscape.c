@@ -931,7 +931,7 @@ test_made (Fixture       *f,
 	g_assert_true (LRG_IS_LANDSCAPE_COMPONENT (component));
 }
 
-static void
+static gboolean
 count_progress (gfloat       fraction,
                 const gchar *what,
                 gpointer     user_data)
@@ -941,6 +941,19 @@ count_progress (gfloat       fraction,
 	g_assert_cmpfloat (fraction, >=, *last);
 	g_assert_cmpfloat (fraction, <=, 1.0f);
 	*last = fraction;
+	return TRUE;
+}
+
+/* Gives up at the call whose number is in @user_data. */
+static gboolean
+stop_progress (gfloat       fraction,
+               const gchar *what,
+               gpointer     user_data)
+{
+	gint *left = (gint *) user_data;
+
+	g_assert_cmpint (*left, >, 0);
+	return --*left > 0;
 }
 
 /* It tells how far it is, and that it is done. */
@@ -958,6 +971,31 @@ test_progress (Fixture       *f,
 	g_assert_no_error (error);
 	g_assert_nonnull (level);
 	g_assert_cmpfloat (last, ==, 1.0f);
+}
+
+/* Giving up leaves the world alone and is not asked about again; the same
+ * world then takes the level. */
+static void
+test_progress_cancel (Fixture       *f,
+                      gconstpointer  data)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgLevel)   level = NULL;
+	gint                  left = 1;
+
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	level = lrg_level_load_world3d_with_progress (f->level, world, stop_progress, &left, &error);
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+	g_assert_null (level);
+	g_assert_cmpint (left, ==, 0);
+	g_assert_cmpuint (lrg_entity3d_get_n_children (lrg_world3d_get_root (world)), ==, 0);
+
+	g_clear_error (&error);
+	level = lrg_level_load_world3d_with_progress (f->level, world, NULL, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (level);
+	g_assert_cmpuint (lrg_entity3d_get_n_children (lrg_world3d_get_root (world)), >, 0);
 }
 
 int
@@ -994,6 +1032,7 @@ main (int   argc,
 	g_test_add ("/landscape/trace", Fixture, NULL, set_up, test_trace, tear_down);
 	g_test_add ("/landscape/made", Fixture, NULL, set_up, test_made, tear_down);
 	g_test_add ("/landscape/progress", Fixture, NULL, set_up, test_progress, tear_down);
+	g_test_add ("/landscape/progress/cancel", Fixture, NULL, set_up, test_progress_cancel, tear_down);
 	result = g_test_run ();
 	lrg_asset_cache_trim (lrg_asset_cache_get_default (), 0);
 	return result;

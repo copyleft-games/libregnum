@@ -303,13 +303,16 @@ LrgLevel * lrg_level_load_world3d (const gchar  *path,
  *
  * Draws a loading screen: called by the thread that loads, some 30 times a
  * second, while the shapes, textures, skies and grooms a level names are made
- * by the other processors.
+ * by the other processors.  Its last call has a @fraction of 1 and comes
+ * before the first node becomes an entity.
+ *
+ * Returns: %TRUE to go on, %FALSE to give up loading the level
  *
  * Since: 0.34
  */
-typedef void (*LrgLevelProgressFunc) (gfloat       fraction,
-                                      const gchar *what,
-                                      gpointer     user_data);
+typedef gboolean (*LrgLevelProgressFunc) (gfloat       fraction,
+                                          const gchar *what,
+                                          gpointer     user_data);
 
 /**
  * lrg_level_load_world3d_with_progress:
@@ -322,6 +325,10 @@ typedef void (*LrgLevelProgressFunc) (gfloat       fraction,
  * lrg_level_load_world3d() with something to look at.  The first start
  * makes what the level names; later ones read it from #LrgAssetCache and take
  * a moment.
+ *
+ * When @func returns %FALSE the error is %G_IO_ERROR_CANCELLED and @world is
+ * as it was.  What is being made at that moment is finished first; it stays
+ * in the cache, so the next start has less to do.
  *
  * Returns: (transfer full) (nullable): the loaded #LrgLevel, or %NULL on error
  *
