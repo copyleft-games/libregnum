@@ -27,7 +27,7 @@ displace: 0.5
 | =simplify= | 0 | how far the surface may move to save triangles; flat parts then have few. 0 keeps them all. Not for glass and polished metal, whose reflections show large triangles |
 | =sharp= | no | keep the hard edges of the shape |
 | =crease= | 0 | degrees between two triangles from which on their edge is a hard line in the shading; 0 keeps the normals of the shape. 30 gives panes and boxes flat reflections up to their rims |
-| =subdivide=, =smooth= | 0 | rounds of subdivision; smoothing passes |
+| =subdivide=, =smooth= | 0 | rounds of subdivision, each with four times the triangles; smoothing passes |
 | =texture=, =texture-random= | none, 0 | a texture for the vertices, and its random number |
 | =displace= | 0 | how much of the texture's height becomes shape |
 | =scale= | 1 | size of the whole |
@@ -72,4 +72,5 @@ A =mesh_asset= visual takes these files as its =asset:=, and =lrg_asset_manager_
 :CUSTOM_ID: recipe-limitations
 :END:
 - Making a fine shape takes seconds, once in every run of a game: levels that name a file many times and prefabs that are spawned again get copies, which up to 64 MiB of finished meshes are kept for. Turn what does not change any more into a =.rmesh= or =.glb= with =lrgeditorctl mesh export=.
+- =subdivide= makes at most 16.8 million triangles (2^24). A recipe that asks for more fails with =LRG_MESH_DATA_ERROR_LIMIT= and says how many it would have been.
 - A mesh made this way has uvs only when its source file has them.

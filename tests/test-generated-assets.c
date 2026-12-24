@@ -367,6 +367,21 @@ test_uv_size (Fixture       *fixture,
 	g_assert_cmpuint (flat * 10, >, n * 7);
 }
 
+/* A few words must not fill the memory. */
+static void
+test_subdivide_limit (Fixture       *fixture,
+                      gconstpointer  data)
+{
+	g_autoptr(GError)        error = NULL;
+	g_autoptr(LrgMeshRecipe) recipe = lrg_mesh_recipe_new_from_data ("shape: ball.shape.yaml\nsubdivide: 6\n", -1,
+	                                                                 fixture->directory, &error);
+
+	g_assert_no_error (error);
+	g_assert_null (lrg_mesh_recipe_build (recipe, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+	g_test_message ("%s", error->message);
+}
+
 static void
 test_backdrop (Fixture       *fixture,
                gconstpointer  data)
@@ -431,6 +446,7 @@ main (int   argc,
 	g_test_add ("/generated-assets/recipe", Fixture, NULL, set_up, test_recipe, tear_down);
 	g_test_add ("/generated-assets/simplify", Fixture, NULL, set_up, test_simplify, tear_down);
 	g_test_add ("/generated-assets/uv-size", Fixture, NULL, set_up, test_uv_size, tear_down);
+	g_test_add ("/generated-assets/subdivide-limit", Fixture, NULL, set_up, test_subdivide_limit, tear_down);
 	g_test_add ("/generated-assets/backdrop", Fixture, NULL, set_up, test_backdrop, tear_down);
 	g_test_add ("/generated-assets/model", Fixture, NULL, set_up, test_model, tear_down);
 
