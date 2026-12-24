@@ -30,4 +30,11 @@ G_GNUC_INTERNAL void _lrg_ocean_component_spray   (LrgWorld3D        *world,
                                                    gfloat             spread,
                                                    guint              n);
 
+/* What the ocean of @world shows and does where something of @mass falls in. */
+G_GNUC_INTERNAL void _lrg_ocean_component_splash  (LrgWorld3D        *world,
+                                                   const gfloat      *point,
+                                                   gfloat             radius,
+                                                   gfloat             mass,
+                                                   const gfloat      *velocity);
+
 G_END_DECLS

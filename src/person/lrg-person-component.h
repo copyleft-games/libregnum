@@ -175,6 +175,8 @@ gboolean lrg_person_component_get_bone_position (LrgPersonComponent *self,
  * @LRG_PERSON_SWIM_CRAWL: arm over arm, legs that beat
  * @LRG_PERSON_SWIM_DIVE: both arms at a time, as under water
  * @LRG_PERSON_SWIM_FLOAT: limbs that hang
+ * @LRG_PERSON_SWIM_CLIMB: out of the water: hands on an edge, and a knee over it;
+ *   the phase is how high the edge is above the feet, as a part of the height
  *
  * How arms and legs move in water.
  *
@@ -185,7 +187,8 @@ typedef enum
 	LRG_PERSON_SWIM_TREAD,
 	LRG_PERSON_SWIM_CRAWL,
 	LRG_PERSON_SWIM_DIVE,
-	LRG_PERSON_SWIM_FLOAT
+	LRG_PERSON_SWIM_FLOAT,
+	LRG_PERSON_SWIM_CLIMB
 } LrgPersonSwim;
 
 LRG_AVAILABLE_IN_ALL

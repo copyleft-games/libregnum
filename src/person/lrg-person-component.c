@@ -124,6 +124,9 @@ struct _LrgPersonComponent
 	LrgPersonSwim             swim;
 	gfloat                    swim_phase;
 	gfloat                    swim_share;
+	LrgPersonSwim             swam;          /* the style of the frame before */
+	gfloat                    swim_last[4][3];
+	gfloat                    swim_rest[4][3];  /* of the style before, that fades */
 
 	/* the seat */
 	gchar                    *seat;
@@ -1063,6 +1066,7 @@ lrg_person_swim_get_type (void)
 			{ LRG_PERSON_SWIM_CRAWL, "LRG_PERSON_SWIM_CRAWL", "crawl" },
 			{ LRG_PERSON_SWIM_DIVE, "LRG_PERSON_SWIM_DIVE", "dive" },
 			{ LRG_PERSON_SWIM_FLOAT, "LRG_PERSON_SWIM_FLOAT", "float" },
+			{ LRG_PERSON_SWIM_CLIMB, "LRG_PERSON_SWIM_CLIMB", "climb" },
 			{ 0, NULL, NULL }
 		};
 		GType id = g_enum_register_static (g_intern_static_string ("LrgPersonSwim"), values);
@@ -1107,6 +1111,26 @@ swim_place (LrgPersonSwim  style,
 		out[2] = 0.09f;
 		return;
 	}
+	if (style == LRG_PERSON_SWIM_CLIMB)
+	{
+		/* @phase is the height of the edge.  Hands hold on to it and press down
+		 * as long as they reach it; then the feet go up on it. */
+		if (foot)
+		{
+			const gfloat up = CLAMP ((0.62f - phase) / 0.25f, 0.0f, 1.0f);
+
+			out[0] = 0.02f + 0.16f * up;
+			out[1] = 0.03f + up * MAX (phase, 0.0f);
+			out[2] = 0.07f + 0.05f * up;
+		}
+		else
+		{
+			out[0] = 0.20f;
+			out[1] = CLAMP (phase, 0.42f, 1.15f);
+			out[2] = 0.13f;
+		}
+		return;
+	}
 	way = foot ? (style == LRG_PERSON_SWIM_TREAD ? egg : frog)
 	           : style == LRG_PERSON_SWIM_TREAD ? tread : style == LRG_PERSON_SWIM_CRAWL ? crawl : style == LRG_PERSON_SWIM_DIVE ? dive : hang;
 	phase = (phase - floorf (phase)) * 4.0f;
@@ -1122,7 +1146,8 @@ swim_place (LrgPersonSwim  style,
 }
 
 static void
-update_swim (LrgPersonComponent *self)
+update_swim (LrgPersonComponent *self,
+             gfloat              delta)
 {
 	static const gchar *const ends[4] = { "hand.L", "hand.R", "foot.L", "foot.R" };
 	const LrgRigBone         *bones;
@@ -1132,7 +1157,11 @@ update_swim (LrgPersonComponent *self)
 	gfloat                    height;
 
 	if (self->swim_share <= 0.0f || self->sits)
+	{
+		memset (self->swim_rest, 0, sizeof self->swim_rest);
+		self->swam = self->swim;
 		return;
+	}
 	bones = _lrg_rig_get_bones (self->rig, &n);
 	/* the joint of the head is at nine tenths of the height */
 	height = head >= 0 && bones[head].at[1] > 0.1f ? bones[head].at[1] / 0.9f : 1.75f;
@@ -1143,15 +1172,32 @@ update_swim (LrgPersonComponent *self)
 		/* arm after arm, but both at a time in a dive */
 		const gfloat other = i % 2 == 1 && self->swim != LRG_PERSON_SWIM_DIVE ? 0.5f : 0.0f;
 		gfloat       p[3];
+		guint        k;
 
 		if (limb < 0)
 			continue;
-		swim_place (self->swim, i >= 2, self->swim_phase + other, p);
+		/* one knee after the other */
+		if (self->swim == LRG_PERSON_SWIM_CLIMB)
+			swim_place (self->swim, i >= 2, self->swim_phase + (i == 3 ? 0.25f : 0.0f), p);
+		else
+			swim_place (self->swim, i >= 2, self->swim_phase + other, p);
+		if (i == 3 && self->swim == LRG_PERSON_SWIM_CLIMB && p[1] > self->swim_phase + 0.03f)
+			p[1] = self->swim_phase + 0.03f;
+		/* from one style into the next without a jerk */
+		for (k = 0; k < 3; k++)
+		{
+			if (self->swam != self->swim)
+				self->swim_rest[i][k] = self->swim_last[i][k] - p[k];
+			self->swim_rest[i][k] *= expf (-7.0f * MAX (delta, 0.0f));
+			p[k] += self->swim_rest[i][k];
+			self->swim_last[i][k] = p[k];
+		}
 		p[0] *= height;
 		p[1] *= height;
 		p[2] *= height * side;
 		_lrg_rig_reach (self->rig, (guint) limb, p, NULL, NULL, self->swim_share, self->local, self->world);
 	}
+	self->swam = self->swim;
 	/* who lies looks ahead */
 	if (self->swim == LRG_PERSON_SWIM_CRAWL || self->swim == LRG_PERSON_SWIM_DIVE)
 	{
@@ -1167,9 +1213,10 @@ lrg_person_component_set_swim (LrgPersonComponent *self,
                                gfloat              share)
 {
 	g_return_if_fail (LRG_IS_PERSON_COMPONENT (self));
-	g_return_if_fail ((guint) style <= LRG_PERSON_SWIM_FLOAT);
+	g_return_if_fail ((guint) style <= LRG_PERSON_SWIM_CLIMB);
 	self->swim = style;
-	self->swim_phase = isfinite (phase) ? phase - floorf (phase) : 0.0f;
+	/* a height does not start anew at 1, as strokes do */
+	self->swim_phase = !isfinite (phase) ? 0.0f : style == LRG_PERSON_SWIM_CLIMB ? CLAMP (phase, 0.0f, 1.2f) : phase - floorf (phase);
 	self->swim_share = isfinite (share) ? CLAMP (share, 0.0f, 1.0f) : 0.0f;
 }
 
@@ -1452,7 +1499,7 @@ lrg_person_component_update (LrgComponent *component,
 	update_face (self, delta);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_hands (self);
-	update_swim (self);
+	update_swim (self, delta);
 	_lrg_rig_twist (self->rig, self->local);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_chains (self, delta);

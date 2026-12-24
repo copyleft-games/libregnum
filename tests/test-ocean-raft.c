@@ -397,6 +397,116 @@ test_aboard (void)
 	stage_close (&stage);
 }
 
+/* Who comes up below a raft does not come up through its deck, however much he
+ * wants to; beside it he does get aboard, over its side. */
+static void
+test_below_deck (void)
+{
+	Stage        stage;
+	const gfloat stay[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat       p[3], q[3];
+	guint        i;
+	gboolean     inside = TRUE;
+	gdouble      outside = 0.0;
+
+	stage_open (&stage);
+	stage_man (&stage, 0.4f, -2.6f, 0.6f);
+	g_object_set (stage.man, "hold-breath", TRUE, NULL);
+	for (i = 0; i < 20 * 60; i++)
+	{
+		gfloat way[3];
+		guint  k;
+
+		lrg_entity3d_get_world_position (stage.person, p);
+		lrg_entity3d_get_world_position (stage.hull, q);
+		for (k = 0; k < 3; k++)
+			way[k] = q[k] - p[k];
+		/* after a while he swims out from below it */
+		if (i > 5 * 60 && outside == 0.0)
+		{
+			way[1] = p[1] > q[1] - 2.6f ? -3.0f : 0.0f;
+			way[2] = 3.0f;
+		}
+		/* up first, then towards it */
+		if (outside > 0.0)
+		{
+			LrgSwimmerState state;
+
+			lrg_swimmer_get_state (lrg_swimmer_component_get_swimmer (stage.man), &state);
+			way[0] = state.depth > 0.2f ? 0.0f : way[0];
+			way[1] = state.depth > 0.2f ? 1.0f : 0.0f;
+			way[2] = state.depth > 0.2f ? 0.3f : way[2];
+			g_object_set (stage.man, "hold-breath", FALSE, NULL);
+		}
+		lrg_swimmer_component_steer (stage.man, lrg_swimmer_component_is_climbing (stage.man) ? stay : way, 0.7f);
+		if (i > 8 * 60 || i < 5 * 60)
+			(void) lrg_swimmer_component_climb (stage.man);
+		stage_run (&stage, 1.01 / 60.0);
+		lrg_entity3d_get_world_position (stage.person, p);
+		if (p[2] - q[2] > 1.7f && outside == 0.0)
+			outside = i / 60.0;
+		inside = p[2] - q[2] < 1.45f;
+		/* the deck is at 0.3, and the middle of a body that is over it came from
+		 * outside */
+		if (outside == 0.0 && inside)
+		{
+			gfloat middle[3];
+
+			g_assert_true (lrg_dynamics_world_get_position (lrg_world3d_get_physics (stage.world), lrg_swimmer_component_get_body_id (stage.man),
+			                                                middle, NULL));
+			g_assert_cmpfloat (middle[1], <, q[1]);
+		}
+		if (lrg_swimmer_component_is_standing (stage.man))
+			break;
+	}
+	g_test_message ("out from below after %.1f s, aboard after %.1f s", outside, i / 60.0);
+	g_assert_cmpfloat (outside, >, 5.0);
+	g_assert_true (lrg_swimmer_component_is_standing (stage.man));
+	stage_close (&stage);
+}
+
+/* Somebody who jumps in leaves foam where he did, and rings that run away; and a
+ * bottle does not fill itself because the water gets colder. */
+static void
+test_falls_in (void)
+{
+	Stage           stage;
+	LrgOcean       *ocean;
+	LrgSwimmerState state;
+	gfloat          highest = 0.0f;
+	gfloat          left;
+	const gfloat   *heights;
+	gsize           n;
+	gsize           i;
+
+	stage_open (&stage);
+	stage_man (&stage, 8.0f, 1.5f, 0.0f);
+	g_object_set (stage.man, "bottle", 0.012, "bottle-pressure", 2e7, NULL);
+	stage_run (&stage, 1.2);
+	ocean = lrg_ocean_component_get_ocean (stage.ocean);
+	g_test_message ("foam %.2f", (gdouble) lrg_ocean_get_foam (ocean, 8.0f, 0.0f));
+	g_assert_cmpfloat (lrg_ocean_get_foam (ocean, 8.0f, 0.0f), >, 0.5f);
+	g_assert_cmpfloat (lrg_ocean_get_foam (ocean, 14.0f, 0.0f), <, 0.05f);
+	heights = lrg_sea_patch_get_heights (lrg_ocean_get_patch (ocean), &n);
+	for (i = 0; i < n; i++)
+		highest = MAX (highest, heights[i]);
+	g_test_message ("rings of %.1f cm", 100.0 * (gdouble) highest);
+	/* 75 kg at 5 m/s put some hundred joules into the water: more than a ripple,
+	 * less than what a raft makes */
+	g_assert_cmpfloat (highest, >, 0.02f);
+	g_assert_cmpfloat (highest, <, 0.5f);
+
+	stage_run (&stage, 20.0);
+	lrg_swimmer_get_state (lrg_swimmer_component_get_swimmer (stage.man), &state);
+	left = state.bottle;
+	g_assert_cmpfloat (left, <, 2e7f);
+	g_object_set (stage.man, "water-temperature", 285.0, NULL);
+	stage_run (&stage, 0.1);
+	lrg_swimmer_get_state (lrg_swimmer_component_get_swimmer (stage.man), &state);
+	g_assert_cmpfloat (state.bottle, <=, left);
+	stage_close (&stage);
+}
+
 /* A level that is dropped and loaded again, saved and read, with frames of all
  * lengths, while the sea is high. */
 static void
@@ -452,6 +562,8 @@ main (int    argc,
 	g_test_add_func ("/ocean/raft/swamped", test_swamped);
 	g_test_add_func ("/ocean/raft/open-boat", test_open_boat);
 	g_test_add_func ("/ocean/raft/aboard", test_aboard);
+	g_test_add_func ("/ocean/raft/below-deck", test_below_deck);
+	g_test_add_func ("/ocean/raft/falls-in", test_falls_in);
 	g_test_add_func ("/ocean/raft/life", test_life);
 	return g_test_run ();
 }

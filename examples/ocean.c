@@ -203,11 +203,20 @@ direct (Story *story)
 	}
 	else if (t >= RISEN)
 	{
+		/* up beside the raft, for there is no way through it, and then over its
+		 * side */
+		LrgSwimmerState state;
+		const gboolean  aboard = lrg_swimmer_component_is_standing (story->swimmer) || lrg_swimmer_component_is_climbing (story->swimmer);
+
+		lrg_swimmer_get_state (lrg_swimmer_component_get_swimmer (story->swimmer), &state);
 		for (k = 0; k < 3; k += 2)
 			way[k] = raft[k] - man[k];
 		effort = 0.8f;
-		if (t < RISEN + 1.5)
-			way[1] = 1.0f;
+		if (!aboard && state.depth > 0.3f)
+		{
+			way[2] -= 2.6f;
+			way[1] = 0.8f * hypotf (way[0], way[2]) + 0.5f;
+		}
 		if (t > BACK && !lrg_swimmer_component_is_standing (story->swimmer) && hypotf (way[0], way[2]) < 3.0f)
 			(void) lrg_swimmer_component_climb (story->swimmer);
 		if (lrg_swimmer_component_is_standing (story->swimmer) && hypotf (way[0], way[2]) < 1.0f)

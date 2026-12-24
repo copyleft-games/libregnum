@@ -51,6 +51,8 @@ struct _LrgSwimmerComponent
 
 	LrgSwimmer        *swimmer;
 	gboolean           changed;
+	gboolean           refilled;       /* the bottle is another one */
+	gboolean           dressed;        /* and so are the clothes */
 	LrgWorld3D        *home;           /* weak */
 	LrgDynamicsWorld  *physics;
 	LrgPhysicsShape   *shape;
@@ -68,6 +70,9 @@ struct _LrgSwimmerComponent
 	gboolean           climbs;
 	guint              ledge;          /* the body it belongs to */
 	gfloat             edge[3];        /* in the space of that body, or the world */
+	gfloat             outside[3];     /* where one hangs beside it, there too */
+	gfloat             above;          /* m that the feet are below it */
+	gfloat             clings;         /* 0 .. 1, how much of the climb is shown */
 	gfloat             climbed;        /* s */
 	gchar             *save_id;
 	gchar             *saved;
@@ -125,13 +130,16 @@ drop_body (LrgSwimmerComponent *self)
 static void
 apply (LrgSwimmerComponent *self)
 {
-	lrg_swimmer_set_clothes (self->swimmer, self->clothes, self->clothes_air, self->neoprene);
+	if (self->dressed)
+		lrg_swimmer_set_clothes (self->swimmer, self->clothes, self->clothes_air, self->neoprene);
 	lrg_swimmer_set_load (self->swimmer, self->load, self->load_volume);
-	lrg_swimmer_set_bottle (self->swimmer, self->bottle, self->bottle_pressure, 0.21f, 0.0f);
+	/* only what is new: a diver who turns to other water has breathed from it */
+	if (self->refilled)
+		lrg_swimmer_set_bottle (self->swimmer, self->bottle, self->bottle_pressure, 0.21f, 0.0f);
 	lrg_swimmer_set_fins (self->swimmer, self->fins);
 	lrg_swimmer_set_training (self->swimmer, self->training);
 	lrg_swimmer_set_surroundings (self->swimmer, 101325.0f, 0.2095f, self->water_temperature);
-	self->changed = FALSE;
+	self->changed = self->refilled = self->dressed = FALSE;
 }
 
 static gboolean
@@ -144,7 +152,7 @@ ensure_body (LrgSwimmerComponent *self,
 	if (self->swimmer == NULL)
 	{
 		self->swimmer = lrg_swimmer_new (self->mass, self->height, self->fat);
-		self->changed = TRUE;
+		self->changed = self->refilled = self->dressed = TRUE;
 	}
 	if (self->changed)
 		apply (self);
@@ -328,8 +336,29 @@ lrg_swimmer_component_climb (LrgSwimmerComponent *self)
 			    further.body == hit.body && further.normal[1] > 0.7f && fabsf (further.point[1] - hit.point[1]) < 0.3f)
 				hit = further;
 		}
+		/* Nobody comes up through a deck: over the head there has to be nothing up
+		 * to where one will crouch, and nothing over the edge either. */
+		{
+			const gfloat room = 0.75f * lrg_swimmer_get_height (self->swimmer);
+			const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+			const gfloat over[3] = { hit.point[0], hit.point[1] + 0.02f, hit.point[2] };
+			const gfloat far_up = hit.point[1] + room - self->center[1];
+			LrgRayHit    roof;
+
+			if (far_up > 0.0f && lrg_dynamics_world_raycast (self->physics, self->center, up, far_up, G_MAXUINT32, self->body, &roof))
+				return FALSE;
+			if (lrg_dynamics_world_raycast (self->physics, over, up, room, G_MAXUINT32, self->body, &roof))
+				continue;
+		}
 		self->ledge = hit.body;
 		into_body (self, hit.body, hit.point, self->edge);
+		/* and where to hang until the feet are nearly as high */
+		{
+			const gfloat back = MAX (RADIUS + 0.12f - far, 0.0f);
+			const gfloat out[3] = { self->center[0] - back * ahead[0], hit.point[1], self->center[2] - back * ahead[2] };
+
+			into_body (self, hit.body, out, self->outside);
+		}
 		self->climbed = 0.0f;
 		self->climbs = TRUE;
 		/* the knees go over the edge, not through the wood */
@@ -350,6 +379,7 @@ climb (LrgSwimmerComponent *self,
 	LrgSwimmerState     state;
 	LrgDynamicsBodyKind kind;
 	gfloat              edge[3];
+	gfloat              hangs[3];
 	gfloat              moves[3];
 	gfloat              want[3];
 	gfloat              force[3];
@@ -362,20 +392,23 @@ climb (LrgSwimmerComponent *self,
 	if (!state.conscious || self->climbed > 5.0f || (self->ledge != NOBODY && !lrg_dynamics_world_get_body_kind (self->physics, self->ledge, &kind, NULL)))
 		return FALSE;
 	from_body (self, self->ledge, self->edge, edge);
+	from_body (self, self->ledge, self->outside, hangs);
 	speed_of (self, self->ledge, edge, moves);
 	{
 		const gfloat above = edge[1] + 0.5f * h + 0.05f - self->center[1];
 		const gfloat dx = edge[0] - self->center[0];
 		const gfloat dz = edge[2] - self->center[2];
-		const gfloat over = CLAMP (1.0f - above / 0.5f, 0.0f, 1.0f);
+		/* nearly up before one goes over it; the way there is outside */
+		const gfloat over = CLAMP (1.0f - above / 0.35f, 0.0f, 1.0f);
 
 		if (hypotf (dx, dz) > 1.5f)
 			return FALSE;
 		if (above < 0.12f && hypotf (dx, dz) < 0.12f)
 			return FALSE;
-		want[0] = 3.5f * dx * over;
+		self->above = above;
+		want[0] = 3.5f * (dx * over + (hangs[0] - self->center[0]) * (1.0f - over));
 		want[1] = CLAMP (3.0f * above, -1.0f, 1.0f);
-		want[2] = 3.5f * dz * over;
+		want[2] = 3.5f * (dz * over + (hangs[2] - self->center[2]) * (1.0f - over));
 	}
 	for (k = 0; k < 3; k++)
 		force[k] = mass * (want[k] + moves[k] - velocity[k]) / 0.12f;
@@ -448,6 +481,8 @@ show (LrgSwimmerComponent *self,
 	guint               k;
 
 	lrg_swimmer_get_state (self->swimmer, &state);
+	/* arms on the edge, bent over it while it is between knees and chest */
+	self->clings += ((self->climbs ? 1.0f : 0.0f) - self->clings) * (1.0f - expf (-(self->climbs ? 8.0f : 5.0f) * step));
 	self->swim += ((state.stroke != LRG_SWIMMER_STROKE_DRY && !self->standing && !self->climbs ? 1.0f : 0.0f) - self->swim) * (1.0f - expf (-5.0f * step));
 	_lrg_swimmer_get_axis (self->swimmer, up);
 	if (self->way[0] != 0.0f || self->way[2] != 0.0f)
@@ -458,7 +493,7 @@ show (LrgSwimmerComponent *self,
 		self->heading = remainderf (self->heading, 2.0f * (gfloat) G_PI);
 	}
 	/* turned by the heading about y, then laid forwards about z */
-	lean = (0.5f * (gfloat) G_PI - state.pitch) * self->swim;
+	lean = (0.5f * (gfloat) G_PI - state.pitch) * self->swim + 0.65f * self->clings * CLAMP (4.0f * self->above / h * (1.0f - self->above / h), 0.0f, 1.0f);
 	c = cosf (0.5f * self->heading);
 	s = sinf (0.5f * self->heading);
 	{
@@ -484,7 +519,9 @@ show (LrgSwimmerComponent *self,
 		foot[k] = self->center[k] - 0.5f * h * up[k];
 	lrg_entity3d_set_world_position (entity, foot);
 	lrg_entity3d_set_world_rotation (entity, self->lie);
-	if (person != NULL)
+	if (person != NULL && self->clings > (self->climbs ? 0.0f : 0.02f))
+		lrg_person_component_set_swim (person, LRG_PERSON_SWIM_CLIMB, self->above / h, MAX (self->clings, self->swim));
+	else if (person != NULL)
 		lrg_person_component_set_swim (person,
 		                               state.stroke == LRG_SWIMMER_STROKE_CRAWL  ? LRG_PERSON_SWIM_CRAWL
 		                               : state.stroke == LRG_SWIMMER_STROKE_DIVE ? LRG_PERSON_SWIM_DIVE
@@ -520,10 +557,8 @@ show_breath (LrgSwimmerComponent   *self,
 	if (s->submerged > 0.35f && self->was_under <= 0.35f && velocity[1] < -1.0f)
 	{
 		const gfloat at[3] = { self->center[0], surface, self->center[2] };
-		const gfloat v[3] = { 0.2f * velocity[0], -0.6f * velocity[1], 0.2f * velocity[2] };
 
-		_lrg_ocean_component_spray (world, FALSE, at, 0.35f, v, -0.35f * velocity[1], 120);
-		_lrg_ocean_component_spray (world, TRUE, self->center, 0.35f, velocity, 0.6f, 160);
+		_lrg_ocean_component_splash (world, at, 0.35f, lrg_swimmer_get_mass (self->swimmer), velocity);
 	}
 	self->was_under = s->submerged;
 	/* a bubble of a centimetre and a half has 2 ml */
@@ -667,6 +702,8 @@ lrg_swimmer_component_set_property (GObject      *object,
 	if (prop_id == PROP_HOLD_BREATH || prop_id == PROP_WALK_SPEED)
 		return;
 	self->changed = TRUE;
+	self->refilled = self->refilled || prop_id == PROP_BOTTLE || prop_id == PROP_BOTTLE_PRESSURE;
+	self->dressed = self->dressed || prop_id == PROP_CLOTHES || prop_id == PROP_CLOTHES_AIR || prop_id == PROP_NEOPRENE;
 	/* another body */
 	if (prop_id == PROP_MASS || prop_id == PROP_HEIGHT || prop_id == PROP_FAT)
 	{

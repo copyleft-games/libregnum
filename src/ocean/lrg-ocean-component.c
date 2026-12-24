@@ -346,25 +346,46 @@ is_there (gpointer data)
 }
 
 static void
+splash_at (LrgOceanComponent *self,
+           const gfloat      *p,
+           gfloat             radius,
+           gfloat             mass,
+           const gfloat      *velocity)
+{
+	const gfloat    speed = -velocity[1];
+	LrgLiquidSample s;
+
+	if (self->ocean == NULL || !lrg_liquid_field_sample (LRG_LIQUID_FIELD (self->ocean), p, &s) || fabsf (s.surface - p[1]) > 1.0f + radius)
+		return;
+	{
+		const gfloat at[3] = { p[0], s.surface, p[2] };
+
+		lrg_ocean_add_foam (self->ocean, p[0], p[2], 1.5f * radius + 0.1f * MAX (speed, 0.0f), CLAMP (0.25f * speed, 0.0f, 1.0f));
+		_lrg_ocean_spray_splash (self->spray, at, radius, speed, velocity);
+	}
+	_lrg_ocean_strike (self->ocean, p, radius, 0.5f * mass * speed);
+}
+
+void
+_lrg_ocean_component_splash (LrgWorld3D   *world,
+                             const gfloat *point,
+                             gfloat        radius,
+                             gfloat        mass,
+                             const gfloat *velocity)
+{
+	LrgOceanComponent *self = lrg_ocean_component_find (world);
+
+	if (self != NULL && self->spray != NULL)
+		splash_at (self, point, radius, mass, velocity);
+}
+
+static void
 on_splash (LrgBuoyancy       *buoyancy,
            LrgLiquidSplash   *splash,
            LrgOceanComponent *self)
 {
-	const gfloat   *p = splash->position;
-	const gfloat    speed = -splash->velocity[1];
-	LrgLiquidSample s;
-
 	(void) buoyancy;
-	if (self->ocean == NULL || !lrg_liquid_field_sample (LRG_LIQUID_FIELD (self->ocean), p, &s) || fabsf (s.surface - p[1]) > 1.0f + splash->radius)
-		return;
-	lrg_ocean_add_foam (self->ocean, p[0], p[2], 1.5f * splash->radius, CLAMP (0.25f * speed, 0.0f, 1.0f));
-	if (speed > 1.0f)
-	{
-		const gfloat up[3] = { 0.3f * splash->velocity[0], 0.45f * speed, 0.3f * splash->velocity[2] };
-
-		_lrg_ocean_spray_add (self->spray, FALSE, p, splash->radius, up, 0.35f * speed, (guint) MIN (60.0f * splash->radius * speed * speed, 300.0f));
-	}
-	_lrg_ocean_strike (self->ocean, p, splash->radius, 0.5f * splash->mass * speed);
+	splash_at (self, splash->position, splash->radius, splash->mass, splash->velocity);
 }
 
 static void

@@ -30,6 +30,13 @@ G_GNUC_INTERNAL void         _lrg_ocean_spray_add     (OceanSpray   *self,
                                                        const gfloat *velocity,
                                                        gfloat        spread,
                                                        guint         n);
+/* Something @radius large hits the water with @speed: a crown of drops and white
+ * water that flies up around it, and the air it takes down with it. */
+G_GNUC_INTERNAL void         _lrg_ocean_spray_splash  (OceanSpray   *self,
+                                                       const gfloat *point,
+                                                       gfloat        radius,
+                                                       gfloat        speed,
+                                                       const gfloat *along);
 G_GNUC_INTERNAL void         _lrg_ocean_spray_advance (OceanSpray   *self,
                                                        LrgOcean     *ocean,
                                                        const gfloat *wind,
