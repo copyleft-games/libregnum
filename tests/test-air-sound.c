@@ -1307,6 +1307,189 @@ test_pitch (void)
 	}
 }
 
+/* How far the loudest line beside a tone is below it, in decibels, looking 20 to
+ * 300 Hz to both sides of it. */
+static gdouble
+beside_tone (const gfloat *x,
+             guint         n,
+             gdouble       f)
+{
+	gdouble tone = 0.0;
+	gdouble most = 0.0;
+	gint    k;
+
+	for (k = -150; k <= 150; k++)
+	{
+		const gdouble w = 2.0 * G_PI * (f + 2.0 * k) / RATE;
+		gdouble       re = 0.0;
+		gdouble       im = 0.0;
+		gdouble       e;
+		guint         i;
+
+		for (i = 0; i < n; i++)
+		{
+			/* Blackman and Harris: what leaks is below -92 dB */
+			const gdouble p = 2.0 * G_PI * i / n;
+			const gdouble v = x[i] * (0.35875 - 0.48829 * cos (p) + 0.14128 * cos (2.0 * p) - 0.01168 * cos (3.0 * p));
+
+			re += v * cos (w * i);
+			im += v * sin (w * i);
+		}
+		e = re * re + im * im;
+		if (ABS (k) <= 8)
+			tone = MAX (tone, e);
+		else if (ABS (k) >= 10)
+			most = MAX (most, e);
+	}
+	return 10.0 * log10 (most / tone);
+}
+
+typedef struct
+{
+	LrgAirSound *sound;
+	gfloat      *out;
+	guint        n;
+	gint         done;
+} Device;
+
+/* What an audio device does: 1024 samples at once, 47 times a second. */
+static gpointer
+play_device (gpointer data)
+{
+	Device      *device = data;
+	const gint64 begin = g_get_monotonic_time ();
+	guint        at;
+
+	for (at = 0; at + 1024u <= device->n; at += 1024u)
+	{
+		const gint64 due = begin + (gint64) at * 1000000 / (gint64) RATE;
+		const gint64 now = g_get_monotonic_time ();
+
+		if (due > now)
+			g_usleep ((gulong) (due - now));
+		lrg_air_sound_render_pressure (device->sound, device->out + at, 1024, 1);
+	}
+	g_atomic_int_set (&device->done, 1);
+	return NULL;
+}
+
+/* What comes at 20 m/s is one tone, not one that warbles with the frames of the
+ * game: with 60 frames a second, with frames of uneven length, and live with a
+ * device that takes 21 ms at once.  The right mean pitch does not show that. */
+static void
+test_steady_pitch (void)
+{
+	const gfloat           listener[3] = { 0.0f, 1.6f, 0.0f };
+	const guint            n = 2u * RATE;
+	const gdouble          pitch = 1000.0 / (1.0 - 20.0 / SPEED);
+	gfloat                 tone[48];
+	guint                  way;
+	guint                  i;
+
+	for (i = 0; i < 48; i++)
+		tone[i] = (gfloat) sin (2.0 * G_PI * i / 48.0);
+	for (way = 0; way < 3; way++)
+	{
+		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (RATE, 4);
+		g_autoptr(GRand)       rand = g_rand_new_with_seed (3);
+		g_autofree gfloat     *out = g_new0 (gfloat, n);
+		gfloat                 at[3] = { 0.0f, 1.6f, -60.0f };
+		gdouble                found;
+		guint                  id;
+
+		if (way == 2 && g_getenv ("LRG_TEST_MEMCHECK") != NULL)
+			break;
+		lrg_air_sound_set_offline (sound, way < 2);
+		lrg_air_sound_set_live (sound, 0.0f, 0.5f, 12.0f, NULL);
+		lrg_air_sound_set_ears (sound, LRG_AIR_EARS_POINT);
+		lrg_air_sound_set_listener (sound, listener, NULL, NULL);
+		id = lrg_air_sound_play (sound, tone, 48, TRUE, at);
+		lrg_air_sound_update (sound);
+		if (way < 2)
+		{
+			guint done = 0;
+
+			while (done < n)
+			{
+				const guint frame = MIN (way == 0 ? 800u : (guint) g_rand_int_range (rand, 300, 1700), n - done);
+
+				at[2] = -60.0f + 20.0f * (gfloat) done / (gfloat) RATE;
+				lrg_air_sound_move (sound, id, at, NULL);
+				lrg_air_sound_update (sound);
+				lrg_air_sound_render_pressure (sound, out + done, frame, 1);
+				done += frame;
+			}
+		}
+		else
+		{
+			Device       device = { sound, out, n, 0 };
+			GThread     *thread = g_thread_new ("device", play_device, &device);
+			const gint64 begin = g_get_monotonic_time ();
+
+			while (!g_atomic_int_get (&device.done))
+			{
+				at[2] = -60.0f + 20.0f * (gfloat) (g_get_monotonic_time () - begin) * 1e-6f;
+				lrg_air_sound_move (sound, id, at, NULL);
+				lrg_air_sound_update (sound);
+				g_usleep (16600);
+			}
+			g_thread_join (thread);
+		}
+		found = beside_tone (out + RATE, 24000, pitch);
+		g_test_message ("%s: loudest line beside the tone %.1f dB", way == 0 ? "60 frames a second" : way == 1 ? "uneven frames" : "live",
+		                found);
+		g_assert_cmpfloat (found, <, way < 2 ? -40.0 : -30.0);
+	}
+}
+
+/* Out in the open behind a house: there is a way over its roof, however far off
+ * the source is, and at most 25 dB are lost at its two edges (ISO 9613-2). */
+static void
+test_far_ways (void)
+{
+	const gfloat              min[3] = { 0.0f, -1.0f, 0.0f };
+	const gfloat              size[3] = { 128.0f, 32.0f, 128.0f };
+	const gfloat              listener[3] = { 64.0f, 1.6f, 20.0f };
+	const gfloat              shut_in[3] = { 20.0f, 1.6f, 100.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.25f);
+	const guint               wall = flat_material (grid, 0.05f, 240.0f);
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	g_autoptr(LrgAirPaths)    paths = NULL;
+	LrgAirPath                path;
+	guint                     i;
+
+	box (grid, 0.0f, -1.0f, 0.0f, 128.0f, 0.0f, 128.0f, wall);
+	box (grid, 34.0f, 0.0f, 24.0f, 94.0f, 6.0f, 30.0f, wall);
+	{
+		const gfloat a[3] = { 18.0f, 0.25f, 98.0f };
+		const gfloat b[3] = { 22.0f, 3.0f, 102.0f };
+
+		room (grid, a, b, 0.25f, wall);
+	}
+	lrg_air_grid_update (grid);
+	lrg_air_grid_update (grid);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	paths = lrg_air_paths_new (snap);
+	lrg_air_paths_set_listener (paths, listener, 200.0f);
+	for (i = 0; i < 12; i++)
+	{
+		const gfloat  source[3] = { 64.0f, 1.6f, 34.0f + 8.0f * (gfloat) i };
+		const gdouble law = hypot (4.0, 4.4) + 6.0 + hypot (source[2] - 30.0, 4.4);
+		guint         b;
+
+		g_assert_true (lrg_air_paths_find (paths, source, &path));
+		g_assert_false (path.in_sight);
+		g_test_message ("%.0f m away: way %.2f m, by hand %.2f; %.1f dB at 1 kHz", (gdouble) (source[2] - listener[2]), (gdouble) path.length,
+		                law, (gdouble) path.loss[4]);
+		g_assert_cmpfloat (fabs (path.length - law), <, 0.02 * law);
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			g_assert_cmpfloat (path.loss[b] - lrg_air_attenuation (lrg_air_band_frequency (b), 293.15f, 0.5f, 101325.0f) * path.length, <,
+			                   25.01f);
+	}
+	/* nothing gets out of a closed room */
+	g_assert_false (lrg_air_paths_find (paths, shut_in, &path));
+}
+
 /* Ears: later by Woodworth's way round the head, duller by its shadow, and
  * the same in front. */
 static void
@@ -1878,6 +2061,8 @@ main (int   argc,
 	g_test_add_func ("/air-sound/flat", test_flat);
 	g_test_add_func ("/air-sound/open-air", test_open_air);
 	g_test_add_func ("/air-sound/pitch", test_pitch);
+	g_test_add_func ("/air-sound/steady-pitch", test_steady_pitch);
+	g_test_add_func ("/air-sound/far-ways", test_far_ways);
 	g_test_add_func ("/air-sound/ears", test_ears);
 	g_test_add_func ("/air-sound/no-clicks", test_no_clicks);
 	g_test_add_func ("/air-sound/many", test_many);
