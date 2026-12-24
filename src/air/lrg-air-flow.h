@@ -323,6 +323,8 @@ gboolean lrg_air_flow_get_pressure_drop (LrgAirFlow   *self,
  * @duration: seconds until it is gone
  *
  * Air that is pushed away from a point for a moment: the wind behind a blast.
+ * Each state has the mean over its step, so the push is the same at every frame
+ * rate.
  *
  * Since: 0.34
  */

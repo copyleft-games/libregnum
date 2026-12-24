@@ -467,6 +467,36 @@ test_weightless (void)
 	}
 }
 
+/* What a puff pushes in all, the integral of its speed, is the same at every
+ * frame rate: speed x duration / 2, also when it is over before a frame is. */
+static void
+test_puff_push (void)
+{
+	const gdouble steps[] = { 0.001, 1.0 / 144.0, 1.0 / 60.0, 1.0 / 30.0, 0.1, 0.5 };
+	const gfloat  middle[3] = { 0.0f, 10.0f, 0.0f };
+	const gfloat  edge[3] = { 2.0f, 10.0f, 0.0f };
+	guint         i;
+
+	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+	{
+		g_autoptr(LrgAirFlow) flow = lrg_air_flow_new (NULL);
+		gdouble               push = 0.0;
+		gdouble               t;
+
+		lrg_air_flow_puff (flow, middle, 2.0f, 30.0f, 0.02f);
+		for (t = 0.0; t < 0.1 + 2.0 * steps[i]; t += steps[i])
+		{
+			gfloat v[3];
+
+			lrg_air_flow_step (flow, steps[i]);
+			lrg_air_flow_get_velocity (edge, v, flow);
+			push += v[0] * steps[i];
+		}
+		g_test_message ("steps of %.4f s: %.4f m", steps[i], push);
+		g_assert_cmpfloat_with_epsilon (push, 0.5 * 30.0 * 0.02, 0.003);
+	}
+}
+
 /* A rotor, a blast and a ball that flies, in calm air. */
 static void
 test_jets (void)
@@ -515,6 +545,10 @@ test_jets (void)
 	lrg_air_flow_step (flow, 0.0);
 	lrg_air_flow_get_velocity (far, v, flow);
 	g_assert_cmpfloat_with_epsilon (v[0], 30.0f * 4.0f / 100.0f, 0.01f);
+	/* the mean over a step that is longer than it, and then it is gone */
+	lrg_air_flow_step (flow, 0.6);
+	lrg_air_flow_get_velocity (far, v, flow);
+	g_assert_cmpfloat_with_epsilon (v[0], 30.0f * 4.0f / 100.0f * 0.5f * 0.5f / 0.6f, 0.01f);
 	lrg_air_flow_step (flow, 0.6);
 	lrg_air_flow_get_velocity (far, v, flow);
 	g_assert_cmpfloat (v[0], ==, 0.0f);
@@ -681,6 +715,7 @@ main (int   argc,
 	g_test_add_func ("/air-flow/follow-gone", test_follow_gone);
 	g_test_add_func ("/air-flow/weightless", test_weightless);
 	g_test_add_func ("/air-flow/jets", test_jets);
+	g_test_add_func ("/air-flow/puff-push", test_puff_push);
 	g_test_add_func ("/air-flow/components", test_components);
 	g_test_add_func ("/air-flow/fire", test_fire);
 	return g_test_run ();

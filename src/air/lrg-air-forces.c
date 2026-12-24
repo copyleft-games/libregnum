@@ -1051,6 +1051,9 @@ lrg_air_forces_apply (LrgAirForces     *self,
 		    || !lrg_dynamics_world_get_angular_velocity (world, id, spin, NULL)
 		    || !lrg_dynamics_world_get_center_of_mass (world, id, mass_at, NULL))
 			continue;
+		/* a body that the physics lost has no place in the air */
+		if (!isfinite (dot3 (mass_at, mass_at) + dot3 (velocity, velocity) + dot3 (spin, spin)))
+			continue;
 		if (body->shape != shape)
 		{
 			g_autoptr(GArray) parts = g_array_new (FALSE, FALSE, sizeof (Part));

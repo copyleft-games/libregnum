@@ -29,7 +29,7 @@ main (void)
 
 Properties: =speed= (m/s at 10 m), =heading= (degrees from x to z), =roughness= (0.05 m for fields, 1 for cities), =turbulence= (1 for what the roughness gives), =density=, =seed=. =lrg_air_wind_get_velocity()= reads the first two.
 
-=lrg_air_wind_set_snapshot()= gives it a place. The flow is worked out on another thread, 0.05 to 0.15 s for each of the two directions next to the heading, and taken over when it is there; =lrg_air_wind_finish()= waits for it.
+=lrg_air_wind_set_snapshot()= gives it a place. The flow is worked out on another thread, 0.05 to 0.15 s for each of the two directions next to the heading, and taken over when it is there; =lrg_air_wind_finish()= waits for it. Another =roughness= or =seed= while it blows is worked out there too, some 0.1 s with the gusts of before.
 
 ** How
 :PROPERTIES:
