@@ -38,7 +38,7 @@ G_BEGIN_DECLS
  *
  * What something is made of, for how it sounds when it is hit.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum
 {
@@ -71,7 +71,7 @@ GType lrg_impact_material_get_type (void) G_GNUC_CONST;
  *
  * The shape of what hits.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum
 {
@@ -101,7 +101,7 @@ GType lrg_impact_body_get_type (void) G_GNUC_CONST;
  *
  * One blow.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef struct
 {
@@ -126,7 +126,7 @@ GType lrg_impact_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgImpact * lrg_impact_copy (const LrgImpact *self);
@@ -137,7 +137,7 @@ LrgImpact * lrg_impact_copy (const LrgImpact *self);
  *
  * Frees a copy.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_impact_free (LrgImpact *self);
@@ -154,7 +154,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgImpact, lrg_impact_free)
  * Fills in something of the usual size: a 3 cm lump, a 4 cm shard, a 9 mm
  * casing or bullet, at 3 m/s (a bullet at 360 m/s).
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_impact_init (LrgImpact         *self,
@@ -169,7 +169,7 @@ void lrg_impact_init (LrgImpact         *self,
  *
  * Returns: the nearest material; concrete when nothing fits
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgImpactMaterial lrg_impact_material_from_name (const gchar *name);
@@ -184,7 +184,7 @@ LrgImpactMaterial lrg_impact_material_from_name (const gchar *name);
  *
  * Returns: seconds
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_impact_get_contact_time (const LrgImpact *self);
@@ -197,7 +197,7 @@ gdouble lrg_impact_get_contact_time (const LrgImpact *self);
  *
  * Returns: Hz; 0 for a lump, which has none below 20 kHz
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_impact_get_ring_frequency (const LrgImpact *self);
@@ -215,7 +215,7 @@ gdouble lrg_impact_get_ring_frequency (const LrgImpact *self);
  * Returns: (transfer full) (array length=out_n_samples): pascal 1 m away at
  *   %LRG_AIR_PULSE_RATE, beginning at %LRG_AIR_PULSE_LEAD
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_impact_synthesize (const LrgImpact *self,
@@ -233,7 +233,7 @@ gfloat * lrg_impact_synthesize (const LrgImpact *self,
  *
  * Returns: m/s; 0 when it stays in
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_impact_get_speed_through (const LrgImpact *self,
@@ -248,7 +248,7 @@ gdouble lrg_impact_get_speed_through (const LrgImpact *self,
  *
  * Returns: metres
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_impact_get_depth (const LrgImpact *self);
@@ -263,7 +263,7 @@ gdouble lrg_impact_get_depth (const LrgImpact *self);
  *
  * Returns: %TRUE when it flies on
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_impact_can_ricochet (const LrgImpact *self,
@@ -281,7 +281,7 @@ gboolean lrg_impact_can_ricochet (const LrgImpact *self,
  * Returns: (transfer full) (array length=out_n_samples): pascal 1 m from the
  *   bullet at %LRG_AIR_PULSE_RATE
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_impact_make_ricochet (const LrgImpact *self,

@@ -43,7 +43,7 @@ G_BEGIN_DECLS
  *
  * What the air can hold.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum
 {
@@ -66,7 +66,7 @@ typedef enum
  *
  * How many #LrgAirSpecies there are.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 #define LRG_AIR_N_SPECIES (12)
 
@@ -88,7 +88,7 @@ typedef struct _LrgAirSample LrgAirSample;
  *
  * The air at a point, or in a room.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 struct _LrgAirSample
 {
@@ -120,7 +120,7 @@ void lrg_air_sample_free (LrgAirSample *sample);
  *
  * Ordinary air at rest.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sample_init_standard (LrgAirSample *sample,
@@ -138,7 +138,7 @@ void lrg_air_sample_init_standard (LrgAirSample *sample,
  *
  * Returns: 0 .. 1
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_sample_get_fraction (const LrgAirSample *sample,
@@ -150,7 +150,7 @@ gdouble lrg_air_sample_get_fraction (const LrgAirSample *sample,
  *
  * Returns: m/s, from temperature and mixture; 0 in a vacuum
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_sample_get_speed_of_sound (const LrgAirSample *sample);
@@ -166,7 +166,7 @@ gdouble lrg_air_sample_get_speed_of_sound (const LrgAirSample *sample);
  * Returns: 1 at the lower limit, more above it, 0 without anything that burns
  *   or with too little oxygen
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_sample_get_flammability (const LrgAirSample *sample,
@@ -187,7 +187,7 @@ G_DECLARE_FINAL_TYPE (LrgAirGas, lrg_air_gas, LRG, AIR_GAS, GObject)
  *
  * Returns: pascal
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef gdouble (*LrgAirPressureFunc) (const gfloat *point,
                                        const gfloat *normal,
@@ -202,7 +202,7 @@ typedef gdouble (*LrgAirPressureFunc) (const gfloat *point,
  *
  * Returns: (transfer full): a new #LrgAirGas
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirGas * lrg_air_gas_new (LrgAirSnapshot *snapshot);
@@ -215,7 +215,7 @@ LrgAirGas * lrg_air_gas_new (LrgAirSnapshot *snapshot);
  * Takes over a change of the place.  Rooms keep their air; one that was parted
  * or joined gets the air that was where it is now.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gas_set_snapshot (LrgAirGas      *self,
@@ -230,7 +230,7 @@ void lrg_air_gas_set_snapshot (LrgAirGas      *self,
  * Sets what is beyond the grid and in the rooms that go on there.  The rooms
  * keep what they have (lrg_air_gas_fill()).
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gas_set_outside (LrgAirGas          *self,
@@ -243,7 +243,7 @@ void lrg_air_gas_set_outside (LrgAirGas          *self,
  *
  * Reads lrg_air_gas_set_outside().
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gas_get_outside (LrgAirGas    *self,
@@ -260,7 +260,7 @@ void lrg_air_gas_get_outside (LrgAirGas    *self,
  * Lets wind press on openings to the outside.  @func is called for each of
  * them once a step.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gas_set_wind_func (LrgAirGas          *self,
@@ -279,7 +279,7 @@ void lrg_air_gas_set_wind_func (LrgAirGas          *self,
  *
  * Returns: %FALSE when there is no such room, or it is outside
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_gas_fill (LrgAirGas          *self,
@@ -297,7 +297,7 @@ gboolean lrg_air_gas_fill (LrgAirGas          *self,
  *
  * Returns: %FALSE when there is no such room
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_gas_get_room (LrgAirGas    *self,
@@ -316,7 +316,7 @@ gboolean lrg_air_gas_get_room (LrgAirGas    *self,
  *
  * Returns: the kg that came in
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_gas_release (LrgAirGas     *self,
@@ -333,7 +333,7 @@ gdouble lrg_air_gas_release (LrgAirGas     *self,
  *
  * Warms the air of a room.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gas_heat (LrgAirGas *self,
@@ -354,7 +354,7 @@ void lrg_air_gas_heat (LrgAirGas *self,
  *
  * Returns: the joules there was oxygen for
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_gas_burn (LrgAirGas *self,
@@ -372,7 +372,7 @@ gdouble lrg_air_gas_burn (LrgAirGas *self,
  *
  * Returns: whether it caught
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_gas_ignite (LrgAirGas *self,
@@ -392,7 +392,7 @@ gboolean lrg_air_gas_ignite (LrgAirGas *self,
  *
  * Returns: its id
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_gas_add_source (LrgAirGas     *self,
@@ -416,7 +416,7 @@ guint lrg_air_gas_add_source (LrgAirGas     *self,
  *
  * Returns: its id
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_gas_add_fan (LrgAirGas    *self,
@@ -436,7 +436,7 @@ guint lrg_air_gas_add_fan (LrgAirGas    *self,
  *
  * Returns: its id
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_gas_add_tank (LrgAirGas          *self,
@@ -452,7 +452,7 @@ guint lrg_air_gas_add_tank (LrgAirGas          *self,
  *
  * Opens a tank into the room it stands in.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gas_set_hole (LrgAirGas *self,
@@ -470,7 +470,7 @@ void lrg_air_gas_set_hole (LrgAirGas *self,
  *
  * Returns: %FALSE when there is no such tank
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_gas_get_tank (LrgAirGas    *self,
@@ -485,7 +485,7 @@ gboolean lrg_air_gas_get_tank (LrgAirGas    *self,
  *
  * Takes it away.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gas_remove (LrgAirGas *self,
@@ -499,7 +499,7 @@ void lrg_air_gas_remove (LrgAirGas *self,
  * Goes on in time.  Any @dt is stable: long ones, and those in which a room
  * would lose much of its air, are cut in parts, up to some 1200.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gas_step (LrgAirGas *self,
@@ -516,7 +516,7 @@ void lrg_air_gas_step (LrgAirGas *self,
  *
  * Returns: %FALSE when there is no such opening
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_gas_get_flow (LrgAirGas *self,
@@ -535,7 +535,7 @@ gboolean lrg_air_gas_get_flow (LrgAirGas *self,
  *
  * Returns: %FALSE outside and in walls (@out is 0)
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_gas_get_velocity (LrgAirGas    *self,
@@ -551,7 +551,7 @@ gboolean lrg_air_gas_get_velocity (LrgAirGas    *self,
  *
  * What must stay the same, but for sources, fires and lrg_air_gas_fill().
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gas_get_total (LrgAirGas *self,

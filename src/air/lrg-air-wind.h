@@ -37,7 +37,7 @@ G_DECLARE_FINAL_TYPE (LrgAirWind, lrg_air_wind, LRG, AIR_WIND, GObject)
  *
  * Returns: (transfer full): a new #LrgAirWind
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirWind * lrg_air_wind_new (void);
@@ -50,7 +50,7 @@ LrgAirWind * lrg_air_wind_new (void);
  *
  * Sets #LrgAirWind:speed and #LrgAirWind:heading together.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wind_set_velocity (LrgAirWind *self,
@@ -65,7 +65,7 @@ void lrg_air_wind_set_velocity (LrgAirWind *self,
  *
  * The mean wind over open land.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wind_get_velocity (LrgAirWind *self,
@@ -80,7 +80,7 @@ void lrg_air_wind_get_velocity (LrgAirWind *self,
  * Gives it the buildings and hills to go round.  The flow is worked out on
  * another thread and takes the place of the one before when it is done.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wind_set_snapshot (LrgAirWind     *self,
@@ -93,7 +93,7 @@ void lrg_air_wind_set_snapshot (LrgAirWind     *self,
  *
  * Goes on in time: gusts move on, and flows that are ready are taken over.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wind_step (LrgAirWind *self,
@@ -106,7 +106,7 @@ void lrg_air_wind_step (LrgAirWind *self,
  * Waits until the flow for the place and the heading there are now is worked
  * out: for tests and for renders that have to come out the same every time.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wind_finish (LrgAirWind *self);
@@ -119,7 +119,7 @@ void lrg_air_wind_finish (LrgAirWind *self);
  *
  * The wind at a point, with the gust that is there now.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wind_sample (LrgAirWind   *self,
@@ -134,7 +134,7 @@ void lrg_air_wind_sample (LrgAirWind   *self,
  *
  * The wind at a point without its gusts.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wind_sample_mean (LrgAirWind   *self,
@@ -154,7 +154,7 @@ void lrg_air_wind_sample_mean (LrgAirWind   *self,
  *
  * Returns: pascal
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_wind_get_pressure (LrgAirWind   *self,
@@ -171,7 +171,7 @@ gdouble lrg_air_wind_get_pressure (LrgAirWind   *self,
  *
  * Returns: the pressure in units of half density times speed squared
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_wind_get_pressure_coefficient (gdouble degrees,

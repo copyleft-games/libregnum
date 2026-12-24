@@ -35,6 +35,13 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Liquids* ([[file:modules/liquid/index.org][module]]): floods over every storey of a level (=liquid3d=), splashes and jets in three dimensions (=liquid-particles3d=), bodies that float and sink by their shape, pours and splashes that are heard. 3D water feels the wind, pushes bodies with its jets and leaves its box; bubbles and steam are drawn (=liquid-bubbles3d=); under water is heard as under water; floods are read in the background and saved without what bodies displace.
 - *Compute shaders* ([[file:modules/graphics/gpu-compute.org][page]]): =LrgGpuCompute= runs programs in the ordinary window where the driver gives OpenGL 4.3 or ES 3.1, and without a window through EGL. The engine still asks for OpenGL 3.3.
 
+** 0.35.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-35-0
+:END:
+- *Connecting voxel blocks*: =connects: [networks]= and =reaches: true= in a block registry (=lrg_voxel_block_registry_set_connects()=) draw a box block with an arm to every neighbour on the same network: pipes, cables, fences ([[file:modules/voxel/box-shapes.org][Box shapes]]).
+- *Pictures on voxel sides are no longer mirrored* on +X and -Z faces, which included the front of every facing box block. Textures with writing or a clear left and right now read the same from every side.
+
 ** 0.34.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-34-0

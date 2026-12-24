@@ -37,7 +37,7 @@ G_BEGIN_DECLS
  *
  * What hears.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum
 {
@@ -55,7 +55,7 @@ GType lrg_air_ears_get_type (void) G_GNUC_CONST;
  *
  * Angles in a table of directivity: 0, 30, 60 .. 180 degrees off the front.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 #define LRG_AIR_N_ANGLES (7)
 
@@ -71,7 +71,7 @@ GType lrg_air_ears_get_type (void) G_GNUC_CONST;
  * An ear or a microphone: what turns pressure into samples.  It is called on
  * the audio thread and must not block.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef void (*LrgAirEarFunc) (gfloat   *samples,
                                guint     frames,
@@ -94,7 +94,7 @@ G_DECLARE_FINAL_TYPE (LrgAirSound, lrg_air_sound, LRG, AIR_SOUND, GObject)
  *
  * Returns: (transfer full): a new #LrgAirSound
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSound * lrg_air_sound_new (guint rate,
@@ -108,7 +108,7 @@ LrgAirSound * lrg_air_sound_new (guint rate,
  *
  * The place sounds are in.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_grid (LrgAirSound *self,
@@ -121,7 +121,7 @@ void lrg_air_sound_set_grid (LrgAirSound *self,
  *
  * Where responses are looked up and those made while playing are kept.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_responses (LrgAirSound     *self,
@@ -133,7 +133,7 @@ void lrg_air_sound_set_responses (LrgAirSound     *self,
  *
  * Returns: (transfer none): the store in use
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirResponses * lrg_air_sound_get_responses (LrgAirSound *self);
@@ -153,7 +153,7 @@ LrgAirResponses * lrg_air_sound_get_responses (LrgAirSound *self);
  * How the waves around the listener are worked out where nothing is known
  * yet, or a door has moved.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_live (LrgAirSound   *self,
@@ -171,7 +171,7 @@ void lrg_air_sound_set_live (LrgAirSound   *self,
  * and returns when nothing is left to do, so the result does not depend on
  * how fast the machine is.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_offline (LrgAirSound *self,
@@ -186,7 +186,7 @@ void lrg_air_sound_set_offline (LrgAirSound *self,
  * when there are more places than that, the quieter ones go to the nearest.
  * Each costs the audio thread the same, whatever plays in it.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_max_responses (LrgAirSound *self,
@@ -201,7 +201,7 @@ void lrg_air_sound_set_max_responses (LrgAirSound *self,
  *
  * Moves the listener.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_listener (LrgAirSound  *self,
@@ -216,7 +216,7 @@ void lrg_air_sound_set_listener (LrgAirSound  *self,
  *
  * Headphones at first.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_ears (LrgAirSound *self,
@@ -231,7 +231,7 @@ void lrg_air_sound_set_ears (LrgAirSound *self,
  * How loud the built-in ear plays: straight up to half of that, bent softly
  * above, so that a shot nearby does not clip.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_full_scale (LrgAirSound *self,
@@ -251,7 +251,7 @@ void lrg_air_sound_set_full_scale (LrgAirSound *self,
  * or the microphone, and glides within 30 ms.  Leave the listener at the place
  * on the surface where the sound comes in.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_immersion (LrgAirSound  *self,
@@ -268,7 +268,7 @@ void lrg_air_sound_set_immersion (LrgAirSound  *self,
  *
  * Another ear or microphone.  Set it before the sound is played.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_ear_func (LrgAirSound    *self,
@@ -289,7 +289,7 @@ void lrg_air_sound_set_ear_func (LrgAirSound    *self,
  *
  * Returns: its number, 0 when too many are playing
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_sound_play (LrgAirSound  *self,
@@ -309,7 +309,7 @@ guint lrg_air_sound_play (LrgAirSound  *self,
  *
  * Returns: its number, 0 when too many are playing
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_sound_play_pulse (LrgAirSound *self,
@@ -325,7 +325,7 @@ guint lrg_air_sound_play_pulse (LrgAirSound *self,
  * by another clock, pulses are heard 30 ms late so that they keep their distance
  * from each other; offline (lrg_air_sound_set_offline()) all by the same 256 samples.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_follow (LrgAirSound *self,
@@ -341,7 +341,7 @@ void lrg_air_sound_follow (LrgAirSound *self,
  * higher when they are warm, as the waves in them are faster.  Set it as often
  * as it changes.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_state (LrgAirSound *self,
@@ -360,7 +360,7 @@ void lrg_air_sound_set_state (LrgAirSound *self,
  *
  * Returns: its number, 0 when it cannot be played
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_sound_play_wave (LrgAirSound  *self,
@@ -381,7 +381,7 @@ guint lrg_air_sound_play_wave (LrgAirSound  *self,
  *
  * Returns: its number, 0 when too many are playing
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_sound_play_source (LrgAirSound    *self,
@@ -398,7 +398,7 @@ guint lrg_air_sound_play_source (LrgAirSound    *self,
  *
  * Moves a sound.  Its pitch changes with how fast it comes nearer.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_move (LrgAirSound  *self,
@@ -414,7 +414,7 @@ void lrg_air_sound_move (LrgAirSound  *self,
  *
  * Makes a sound louder or quieter, over some milliseconds.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_gain (LrgAirSound *self,
@@ -431,7 +431,7 @@ void lrg_air_sound_set_gain (LrgAirSound *self,
  *
  * How much a sound goes where: a mouth, a muzzle, a loudspeaker.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_directivity (LrgAirSound  *self,
@@ -445,7 +445,7 @@ void lrg_air_sound_set_directivity (LrgAirSound  *self,
  *
  * Ends a sound; its echoes ring out.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_stop (LrgAirSound *self,
@@ -458,7 +458,7 @@ void lrg_air_sound_stop (LrgAirSound *self,
  *
  * Returns: whether it still makes sound, or its last is on the way
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_sound_is_playing (LrgAirSound *self,
@@ -470,7 +470,7 @@ gboolean lrg_air_sound_is_playing (LrgAirSound *self,
  *
  * Returns: how many sounds play
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_sound_get_n_playing (LrgAirSound *self);
@@ -487,7 +487,7 @@ guint lrg_air_sound_get_n_playing (LrgAirSound *self);
  * Returns: 0 the paths alone, 1 waves for the doors as they are; between them
  *   waves for other doors, corrected by the paths
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_sound_get_quality (LrgAirSound *self,
@@ -501,7 +501,7 @@ gfloat lrg_air_sound_get_quality (LrgAirSound *self,
  * Hands the new places over to the threads, once a frame, and does a little
  * of the waves when they run on the graphics card.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_update (LrgAirSound *self);
@@ -517,7 +517,7 @@ void lrg_air_sound_update (LrgAirSound *self);
  * One thread at a time: this or the mixer.  Neither waits, locks nor
  * allocates.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_render_pressure (LrgAirSound *self,
@@ -534,7 +534,7 @@ void lrg_air_sound_render_pressure (LrgAirSound *self,
  *
  * What it costs.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_get_load (LrgAirSound *self,

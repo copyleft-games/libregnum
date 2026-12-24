@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Graphics]]* > GPU compute
 #+end_quote
 
-Compute shaders for whatever has much to work out: programs, storage buffers, 3D textures, dispatch, barriers, results that come back without making the frame wait, and times. Since 0.35. Header =graphics/lrg-gpu-compute.h=.
+Compute shaders for whatever has much to work out: programs, storage buffers, 3D textures, dispatch, barriers, results that come back without making the frame wait, and times. Since 0.36. Header =graphics/lrg-gpu-compute.h=.
 
 ** Where it works
 :PROPERTIES:

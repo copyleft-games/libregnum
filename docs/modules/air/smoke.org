@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Smoke
 #+end_quote
 
-Air in detail, in a box that goes with the action: smoke that rises, lies under the ceiling, swirls round a corner and is drawn out through a window. It runs on the graphics card ([[file:../graphics/gpu-compute.org][LrgGpuCompute]]) or on worker threads, with the same results. Since 0.35.
+Air in detail, in a box that goes with the action: smoke that rises, lies under the ceiling, swirls round a corner and is drawn out through a window. It runs on the graphics card ([[file:../graphics/gpu-compute.org][LrgGpuCompute]]) or on worker threads, with the same results. Since 0.36.
 
 ** In a level
 :PROPERTIES:

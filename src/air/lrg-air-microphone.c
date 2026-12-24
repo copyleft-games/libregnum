@@ -579,7 +579,7 @@ lrg_air_microphone_class_init (LrgAirMicrophoneClass *klass)
 	 *
 	 * What listens.  Setting it sets every number.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	g_object_class_install_property (object_class, PROP_KIND,
 		g_param_spec_enum ("kind", NULL, "What listens", LRG_TYPE_AIR_MICROPHONE_KIND, LRG_AIR_MICROPHONE_MEASURING,

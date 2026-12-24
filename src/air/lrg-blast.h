@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  *
  * Where a charge goes off.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum
 {
@@ -63,7 +63,7 @@ GType lrg_blast_burst_get_type (void) G_GNUC_CONST;
  *
  * One blast wave at one place.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef struct
 {
@@ -92,7 +92,7 @@ GType lrg_blast_wave_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgBlastWave * lrg_blast_wave_copy (const LrgBlastWave *self);
@@ -103,7 +103,7 @@ LrgBlastWave * lrg_blast_wave_copy (const LrgBlastWave *self);
  *
  * Frees a copy.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blast_wave_free (LrgBlastWave *self);
@@ -123,7 +123,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgBlastWave, lrg_blast_wave_free)
  *
  * Returns: whether that is within the data (@valid)
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_blast_wave_init (LrgBlastWave  *self,
@@ -141,7 +141,7 @@ gboolean lrg_blast_wave_init (LrgBlastWave  *self,
  *
  * Returns: overpressure in Pa
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_blast_wave_get_pressure (const LrgBlastWave *self,
@@ -162,7 +162,7 @@ gdouble lrg_blast_wave_get_pressure (const LrgBlastWave *self,
  *
  * Returns: momentum in N s
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_blast_wave_get_impulse_on (const LrgBlastWave *self,
@@ -178,7 +178,7 @@ gdouble lrg_blast_wave_get_impulse_on (const LrgBlastWave *self,
  * Returns: kg of TNT with the same peak pressure as 1 kg of it; 1 for a name
  *   that is none of these
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_blast_get_equivalence (const gchar *explosive);
@@ -194,7 +194,7 @@ gdouble lrg_blast_get_equivalence (const gchar *explosive);
  *
  * Returns: 0 .. 1
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_blast_get_window_probability (gdouble peak,
@@ -208,7 +208,7 @@ gdouble lrg_blast_get_window_probability (gdouble peak,
  *
  * One published threshold.  Data only: nothing in the engine acts on it.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef struct
 {
@@ -226,7 +226,7 @@ typedef struct
  *
  * Returns: (transfer none) (array length=out_n): the table
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 const LrgBlastEffect * lrg_blast_list_effects (guint *out_n);
@@ -237,7 +237,7 @@ const LrgBlastEffect * lrg_blast_list_effects (guint *out_n);
  *
  * Returns: its overpressure in Pa, 0 for a name that is none
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_blast_get_effect_pressure (const gchar *name);
@@ -251,7 +251,7 @@ gdouble lrg_blast_get_effect_pressure (const gchar *name);
  * them, waves come through openings and round corners, bounce off walls, and
  * a closed room keeps its pressure up.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgBlastField, lrg_blast_field, LRG, BLAST_FIELD, GObject)
@@ -262,7 +262,7 @@ G_DECLARE_FINAL_TYPE (LrgBlastField, lrg_blast_field, LRG, BLAST_FIELD, GObject)
  *
  * Returns: (transfer full): a field without charges
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgBlastField * lrg_blast_field_new (LrgAirSnapshot *snapshot);
@@ -277,7 +277,7 @@ LrgBlastField * lrg_blast_field_new (LrgAirSnapshot *snapshot);
  *
  * Adds a charge.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blast_field_add_charge (LrgBlastField *self,
@@ -297,7 +297,7 @@ void lrg_blast_field_add_charge (LrgBlastField *self,
  * Returns: (transfer full) (element-type LrgBlastWave): the waves, first to
  *   arrive first
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_blast_field_get_waves (LrgBlastField *self,
@@ -314,7 +314,7 @@ GPtrArray * lrg_blast_field_get_waves (LrgBlastField *self,
  *
  * Returns: overpressure in Pa
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_blast_field_get_pressure (LrgBlastField *self,
@@ -332,7 +332,7 @@ gdouble lrg_blast_field_get_pressure (LrgBlastField *self,
  *
  * Returns: overpressure in Pa, 0 outdoors
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_blast_field_get_room_pressure (LrgBlastField *self,
@@ -350,7 +350,7 @@ gdouble lrg_blast_field_get_room_pressure (LrgBlastField *self,
  *
  * Returns: how many bodies were pushed
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_blast_field_push_bodies (LrgBlastField    *self,
@@ -370,7 +370,7 @@ guint lrg_blast_field_push_bodies (LrgBlastField    *self,
  *
  * Returns: how many destructibles were hit
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_blast_field_damage (LrgBlastField       *self,
@@ -393,7 +393,7 @@ guint lrg_blast_field_damage (LrgBlastField       *self,
  *
  * Returns: whether waves are still under way
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_blast_field_advance (LrgBlastField       *self,
@@ -411,7 +411,7 @@ gboolean lrg_blast_field_advance (LrgBlastField       *self,
  *
  * Leaves out one body.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blast_field_ignore_body (LrgBlastField *self,
@@ -428,7 +428,7 @@ void lrg_blast_field_ignore_body (LrgBlastField *self,
  *
  * Returns: (transfer full) (element-type LrgAirPulse): one sound a charge
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_blast_field_make_sounds (LrgBlastField *self,

@@ -743,7 +743,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 *
 	 * The space around the entity that carries sound, in metres along x.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "Metres along x around the entity", 1.0f, 4096.0f, 48.0f, rw);
 
@@ -752,7 +752,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 *
 	 * The same along y.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SIZE_Y] = g_param_spec_float ("size-y", NULL, "Metres along y around the entity", 1.0f, 1024.0f, 16.0f, rw);
 
@@ -761,7 +761,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 *
 	 * The same along z.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "Metres along z around the entity", 1.0f, 4096.0f, 48.0f, rw);
 
@@ -771,7 +771,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 * The finest cells of the grid in metres: 0.125 for buildings, 0.25 for
 	 * large levels.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Cells of the grid in metres", 0.02f, 1.0f, 0.125f, rw);
 
@@ -781,7 +781,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 * Cells of the waves worked out while playing, where the baked responses
 	 * have nothing or a door has moved; 0 for none.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_LIVE_CELL] = g_param_spec_float ("live-cell", NULL, "Cells of live waves in metres, 0 for none", 0.0f, 2.0f, 0.25f, rw);
 
@@ -790,7 +790,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 *
 	 * How far around the listener live waves go, in metres.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_REACH] = g_param_spec_float ("reach", NULL, "Metres live waves go", 3.0f, 100.0f, 12.0f, rw);
 
@@ -799,7 +799,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 *
 	 * A file of lrg_air_responses_save(), baked for the level.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_RESPONSES] = g_param_spec_string ("responses", NULL, "Baked responses (.rair)", NULL, rw);
 
@@ -808,7 +808,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 *
 	 * The bus of the mixer it plays into, else master.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_BUS] = g_param_spec_string ("bus", NULL, "Bus of the mixer", NULL, rw);
 
@@ -817,7 +817,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 *
 	 * lrg_air_sound_set_max_responses().
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_MAX_RESPONSES] = g_param_spec_uint ("max-responses", NULL, "Responses that play at a time", 1, 32, 8, rw);
 
@@ -826,7 +826,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 *
 	 * lrg_air_sound_set_full_scale().
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_FULL_SCALE] = g_param_spec_float ("full-scale", NULL, "Decibels of a full sample", 40.0f, 200.0f, 120.0f, rw);
 
@@ -835,7 +835,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 *
 	 * What hears: headphones, speakers or a point.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_EARS] = g_param_spec_enum ("ears", NULL, "What hears", LRG_TYPE_AIR_EARS, LRG_AIR_EARS_HEADPHONES, rw);
 
@@ -846,7 +846,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 * or "ear": the level is heard as that has it, overload and all.  %NULL
 	 * for #LrgAirSoundComponent:full-scale alone.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_MICROPHONE] = g_param_spec_string ("microphone", NULL, "What records", NULL, rw);
 
@@ -857,7 +857,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 * them to the rest.  A magazine emptied into a wall in a small room has
 	 * some 60.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_MAX_SOURCES] = g_param_spec_uint ("max-sources", NULL, "Sounds at a time", 1, MOST_SOURCES, 48, rw);
 
@@ -867,7 +867,7 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 * How many openings are heard that air rushes through, the loudest first: a
 	 * broken window in a storm.  It needs an #LrgAirFlowComponent.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_DRAUGHTS] = g_param_spec_uint ("draughts", NULL, "Openings that rush", 0, MOST_DRAUGHTS, 4, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * #LrgAudioSourceComponent:air-level play through.  The listener is the
  * world's (lrg_world3d_get_audio_listener()), else its active camera.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirSoundComponent, lrg_air_sound_component, LRG, AIR_SOUND_COMPONENT, LrgComponent)
@@ -45,7 +45,7 @@ G_DECLARE_FINAL_TYPE (LrgAirSoundComponent, lrg_air_sound_component, LRG, AIR_SO
  *
  * Returns: (transfer full): a new #LrgAirSoundComponent
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSoundComponent * lrg_air_sound_component_new (void);
@@ -57,7 +57,7 @@ LrgAirSoundComponent * lrg_air_sound_component_new (void);
  * Returns: (transfer none) (nullable): the component that carries the sound of
  *   @world, %NULL without one
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSoundComponent * lrg_air_sound_component_find (LrgWorld3D *world);
@@ -71,7 +71,7 @@ LrgAirSoundComponent * lrg_air_sound_component_find (LrgWorld3D *world);
  *
  * Returns: (transfer none): the system that plays, for sounds from code
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSound * lrg_air_sound_component_get_sound (LrgAirSoundComponent *self);
@@ -84,7 +84,7 @@ LrgAirSound * lrg_air_sound_component_get_sound (LrgAirSoundComponent *self);
  *   in a world and lrg_air_sound_component_sync() was called or a frame has
  *   passed
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirGrid * lrg_air_sound_component_get_grid (LrgAirSoundComponent *self);
@@ -96,7 +96,7 @@ LrgAirGrid * lrg_air_sound_component_get_grid (LrgAirSoundComponent *self);
  * Brings grid, listener and sounds up to date with the world, as every late
  * update does.  The first call makes the grid: call it while a level loads.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_component_sync (LrgAirSoundComponent *self);
@@ -111,7 +111,7 @@ void lrg_air_sound_component_sync (LrgAirSoundComponent *self);
  * Sets where the sound goes.  When its rate is not 48000 the sound is converted
  * to it.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_component_set_mixer (LrgAirSoundComponent *self,
@@ -139,7 +139,7 @@ void lrg_air_sound_component_set_mixer (LrgAirSoundComponent *self,
  *
  * Returns: whether all of it is done and saved
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_sound_component_bake (LrgAirSoundComponent  *self,

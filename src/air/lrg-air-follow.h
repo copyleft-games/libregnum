@@ -46,7 +46,7 @@ G_BEGIN_DECLS
  *
  * Returns: %FALSE for something that has no wind
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_flow_lead (LrgAirFlow   *self,
@@ -61,7 +61,7 @@ gboolean lrg_air_flow_lead (LrgAirFlow   *self,
  *
  * Lets a thing go: it has the wind again that it had before.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_flow_release (LrgAirFlow *self,
@@ -80,7 +80,7 @@ void lrg_air_flow_release (LrgAirFlow *self,
  * heat, smoke and carbon dioxide, dies down when there is too little oxygen,
  * lights gas that can burn, and leans with the wind.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_flow_add_fire (LrgAirFlow    *self,
@@ -103,7 +103,7 @@ G_DECLARE_FINAL_TYPE (LrgAirParticleForce, lrg_air_particle_force, LRG, AIR_PART
  *
  * Returns: (transfer full): a new #LrgAirParticleForce
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirParticleForce * lrg_air_particle_force_new (LrgAirFlow *flow,
@@ -119,7 +119,7 @@ LrgAirParticleForce * lrg_air_particle_force_new (LrgAirFlow *flow,
  * #LrgAirFlowComponent.  With `follow` off it stays out of the way where the
  * whole level follows.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirFollowComponent, lrg_air_follow_component, LRG, AIR_FOLLOW_COMPONENT, LrgComponent)
@@ -129,7 +129,7 @@ G_DECLARE_FINAL_TYPE (LrgAirFollowComponent, lrg_air_follow_component, LRG, AIR_
  *
  * Returns: (transfer full): a new #LrgAirFollowComponent
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirFollowComponent * lrg_air_follow_component_new (void);

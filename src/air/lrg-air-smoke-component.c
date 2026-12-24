@@ -132,7 +132,7 @@ lrg_air_smoke_component_class_init (LrgAirSmokeComponentClass *klass)
 	 * Grams of soot a second: 0.01 for a cigarette, 2 for a smoke grenade or a
 	 * burning armchair.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SOOT] = g_param_spec_float ("soot", NULL, "g/s", 0.0f, 10000.0f, 0.5f, flags);
 
@@ -141,7 +141,7 @@ lrg_air_smoke_component_class_init (LrgAirSmokeComponentClass *klass)
 	 *
 	 * Heat that goes into the air.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_WATTS] = g_param_spec_float ("watts", NULL, "W", 0.0f, 1e8f, 500.0f, flags);
 
@@ -150,7 +150,7 @@ lrg_air_smoke_component_class_init (LrgAirSmokeComponentClass *klass)
 	 *
 	 * Metres.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_RADIUS] = g_param_spec_float ("radius", NULL, "m", 0.01f, 10.0f, 0.2f, flags);
 
@@ -159,7 +159,7 @@ lrg_air_smoke_component_class_init (LrgAirSmokeComponentClass *klass)
 	 *
 	 * m/s that it blows with along the y of its entity, 0 to let go only.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SPEED] = g_param_spec_float ("speed", NULL, "m/s", 0.0f, 300.0f, 0.0f, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

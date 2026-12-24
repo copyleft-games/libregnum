@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > All of it
 #+end_quote
 
-One component, =air3d= (=LrgAirComponent=), switches the air of a level on: sound that travels, wind, gas in rooms, smoke, on one grid. It is off until a level or a game sets its =quality=. Since 0.35.
+One component, =air3d= (=LrgAirComponent=), switches the air of a level on: sound that travels, wind, gas in rooms, smoke, on one grid. It is off until a level or a game sets its =quality=. Since 0.36.
 
 ** In a level
 :PROPERTIES:

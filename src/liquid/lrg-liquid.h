@@ -43,7 +43,7 @@ typedef struct _LrgLiquid LrgLiquid;
  * liquid takes a copy, in which a number no liquid can have (none at all, a
  * density of 0) is that of water, with a warning.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 struct _LrgLiquid
 {
@@ -74,7 +74,7 @@ GType lrg_liquid_get_type (void) G_GNUC_CONST;
  * Returns: (transfer full) (nullable): the liquid at 20 °C (lava at 1175 °C),
  *   %NULL for a name that is none
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquid * lrg_liquid_new_preset (const gchar *name);
@@ -85,7 +85,7 @@ LrgLiquid * lrg_liquid_new_preset (const gchar *name);
  * Returns: (transfer none) (array zero-terminated=1): the names
  *   lrg_liquid_new_preset() knows
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * const * lrg_liquid_list_presets (void);
@@ -108,7 +108,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgLiquid, lrg_liquid_free)
  *
  * Returns: the coefficient, on the area of its shadow
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_sphere_drag (gfloat reynolds);
@@ -122,7 +122,7 @@ gfloat lrg_liquid_sphere_drag (gfloat reynolds);
  *
  * Returns: how fast it sinks in the end; negative when it rises
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_settling_speed (const LrgLiquid *self,
@@ -143,7 +143,7 @@ gfloat lrg_liquid_settling_speed (const LrgLiquid *self,
  *
  * Returns: m/s
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_bubble_rise_speed (const LrgLiquid *self,
@@ -161,7 +161,7 @@ gfloat lrg_liquid_bubble_rise_speed (const LrgLiquid *self,
  *
  * Returns: Hz
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_bubble_frequency (const LrgLiquid *self,
@@ -180,7 +180,7 @@ gfloat lrg_liquid_bubble_frequency (const LrgLiquid *self,
  *
  * Returns: 1/s
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_bubble_damping (const LrgLiquid *self,
@@ -201,7 +201,7 @@ gfloat lrg_liquid_bubble_damping (const LrgLiquid *self,
  *
  * Returns: kg of vapour made
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_boil_rate (const LrgLiquid *self,
@@ -221,7 +221,7 @@ gfloat lrg_liquid_boil_rate (const LrgLiquid *self,
  *
  * Returns: W/m2
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_critical_heat_flux (const LrgLiquid *self,
@@ -243,7 +243,7 @@ typedef struct _LrgLiquidHearing LrgLiquidHearing;
  *
  * Hearing in a liquid, for whatever plays the sound.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 struct _LrgLiquidHearing
 {
@@ -274,7 +274,7 @@ void lrg_liquid_hearing_free (LrgLiquidHearing *self);
  *
  * What the surface and the ear do to a sound.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_get_hearing (const LrgLiquid  *self,

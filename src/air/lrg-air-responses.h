@@ -41,7 +41,7 @@ G_DECLARE_FINAL_TYPE (LrgAirResponses, lrg_air_responses, LRG, AIR_RESPONSES, GO
  *
  * Returns: %FALSE to stop; what is done so far is kept
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef gboolean (*LrgAirBakeProgress) (guint    done,
                                         guint    total,
@@ -54,7 +54,7 @@ typedef gboolean (*LrgAirBakeProgress) (guint    done,
  *
  * Returns: (transfer full): a new #LrgAirResponses
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirResponses * lrg_air_responses_new (void);
@@ -69,7 +69,7 @@ LrgAirResponses * lrg_air_responses_new (void);
  *
  * Returns: its number, %G_MAXUINT for a point that is not finite
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_responses_add_place (LrgAirResponses *self,
@@ -91,7 +91,7 @@ guint lrg_air_responses_add_place (LrgAirResponses *self,
  *
  * Returns: how many were added
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_responses_add_places (LrgAirResponses *self,
@@ -106,7 +106,7 @@ guint lrg_air_responses_add_places (LrgAirResponses *self,
  *
  * Returns: how many places there are
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_responses_get_n_places (LrgAirResponses *self);
@@ -121,7 +121,7 @@ guint lrg_air_responses_get_n_places (LrgAirResponses *self);
  *
  * Returns: %FALSE when there is none with that number
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_responses_get_place (LrgAirResponses *self,
@@ -134,7 +134,7 @@ gboolean lrg_air_responses_get_place (LrgAirResponses *self,
  *
  * Returns: how many responses it keeps, each good both ways
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_responses_get_n_pairs (LrgAirResponses *self);
@@ -145,7 +145,7 @@ guint lrg_air_responses_get_n_pairs (LrgAirResponses *self);
  *
  * Returns: the bytes the responses take, about one for each sample
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gsize lrg_air_responses_get_memory (LrgAirResponses *self);
@@ -158,7 +158,7 @@ gsize lrg_air_responses_get_memory (LrgAirResponses *self);
  * How much of what an #LrgAirSound works out while it plays is kept.  Above
  * that what is furthest away is forgotten, and made again when it is needed.  What was baked, measured or loaded always stays.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_responses_set_live_memory (LrgAirResponses *self,
@@ -184,7 +184,7 @@ void lrg_air_responses_set_live_memory (LrgAirResponses *self,
  * Returns: %FALSE when the place is not in open space, or the backend is not
  *   there
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_responses_measure (LrgAirResponses  *self,
@@ -209,7 +209,7 @@ gboolean lrg_air_responses_measure (LrgAirResponses  *self,
  *
  * Returns: %TRUE when nothing is to be done
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_responses_is_known (LrgAirResponses *self,
@@ -237,7 +237,7 @@ gboolean lrg_air_responses_is_known (LrgAirResponses *self,
  *
  * Returns: %FALSE when it was stopped or failed
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_responses_bake (LrgAirResponses     *self,
@@ -261,7 +261,7 @@ gboolean lrg_air_responses_bake (LrgAirResponses     *self,
  *
  * Returns: whether it worked
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_responses_save (LrgAirResponses  *self,
@@ -277,7 +277,7 @@ gboolean lrg_air_responses_save (LrgAirResponses  *self,
  *
  * Returns: (transfer full) (nullable): the store
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirResponses * lrg_air_responses_load (const gchar  *path,
@@ -303,7 +303,7 @@ LrgAirResponses * lrg_air_responses_load (const gchar  *path,
  *
  * Returns: (transfer full) (array length=out_n): the samples
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_air_responses_make_response (LrgAirResponses *self,

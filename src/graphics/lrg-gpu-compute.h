@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  *
  * Error domain of the compute layer; codes are #LrgGpuComputeError.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 #define LRG_GPU_COMPUTE_ERROR (lrg_gpu_compute_error_quark ())
 
@@ -53,7 +53,7 @@ GQuark lrg_gpu_compute_error_quark (void);
  *
  * What went wrong.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum
 {
@@ -80,7 +80,7 @@ GType lrg_gpu_compute_error_get_type (void) G_GNUC_CONST;
  *
  * What must be finished before what follows.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum /*< flags >*/
 {
@@ -107,7 +107,7 @@ GType lrg_gpu_barrier_get_type (void) G_GNUC_CONST;
  * `image3D` has in the program.  All of them can be written by programs in
  * OpenGL and OpenGL ES alike.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum
 {
@@ -157,7 +157,7 @@ G_DECLARE_FINAL_TYPE (LrgGpuReadback, lrg_gpu_readback, LRG, GPU_READBACK, GObje
  * Returns: (transfer full) (nullable): a new #LrgGpuCompute, or %NULL with
  *   the reason in @error
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgGpuCompute * lrg_gpu_compute_new (GError **error);
@@ -174,7 +174,7 @@ LrgGpuCompute * lrg_gpu_compute_new (GError **error);
  * Returns: (transfer full) (nullable): a new #LrgGpuCompute, or %NULL with
  *   the reason in @error
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgGpuCompute * lrg_gpu_compute_new_windowless (GError **error);
@@ -188,7 +188,7 @@ LrgGpuCompute * lrg_gpu_compute_new_windowless (GError **error);
  *
  * Returns: %TRUE when the window's context can compute
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_gpu_compute_is_available (gchar **out_reason);
@@ -199,7 +199,7 @@ gboolean lrg_gpu_compute_is_available (gchar **out_reason);
  *
  * Returns: (transfer none): the driver's name of the graphics card
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_gpu_compute_get_renderer (LrgGpuCompute *self);
@@ -212,7 +212,7 @@ const gchar * lrg_gpu_compute_get_renderer (LrgGpuCompute *self);
  *
  * Returns: %TRUE for OpenGL ES, %FALSE for desktop OpenGL
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_gpu_compute_get_version (LrgGpuCompute *self,
@@ -228,7 +228,7 @@ gboolean lrg_gpu_compute_get_version (LrgGpuCompute *self,
  *
  * Returns: %TRUE for a software renderer
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_gpu_compute_is_software (LrgGpuCompute *self);
@@ -239,7 +239,7 @@ gboolean lrg_gpu_compute_is_software (LrgGpuCompute *self);
  *
  * Returns: the largest storage buffer a program can see, in bytes
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gsize lrg_gpu_compute_get_max_buffer_size (LrgGpuCompute *self);
@@ -251,7 +251,7 @@ gsize lrg_gpu_compute_get_max_buffer_size (LrgGpuCompute *self);
  * Returns: how many storage buffers one program can use, bound at 0 and up: 8
  *   at least with desktop OpenGL, 4 with OpenGL ES
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_gpu_compute_get_max_buffers (LrgGpuCompute *self);
@@ -265,7 +265,7 @@ guint lrg_gpu_compute_get_max_buffers (LrgGpuCompute *self);
  *
  * Returns: %TRUE when its context is current
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_gpu_compute_make_current (LrgGpuCompute *self);
@@ -281,7 +281,7 @@ gboolean lrg_gpu_compute_make_current (LrgGpuCompute *self);
  * Runs @program with the uniforms, buffers and images it was given.  Returns
  * at once: the graphics card works on while the program goes on.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_compute_dispatch (LrgGpuCompute *self,
@@ -299,7 +299,7 @@ void lrg_gpu_compute_dispatch (LrgGpuCompute *self,
  *
  * lrg_gpu_compute_dispatch() with counts another program wrote.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_compute_dispatch_indirect (LrgGpuCompute *self,
@@ -315,7 +315,7 @@ void lrg_gpu_compute_dispatch_indirect (LrgGpuCompute *self,
  * Orders the work: what later commands of the kinds in @what read is what
  * earlier programs wrote.  Without one, programs may overlap.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_compute_barrier (LrgGpuCompute *self,
@@ -327,7 +327,7 @@ void lrg_gpu_compute_barrier (LrgGpuCompute *self,
  *
  * Hands everything asked for so far to the graphics card.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_compute_flush (LrgGpuCompute *self);
@@ -338,7 +338,7 @@ void lrg_gpu_compute_flush (LrgGpuCompute *self);
  *
  * Waits until everything asked for is done.  For tests and offline work.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_compute_finish (LrgGpuCompute *self);
@@ -352,7 +352,7 @@ void lrg_gpu_compute_finish (LrgGpuCompute *self);
  * waits for the work before it and lets nothing overlap its end, which costs
  * some hundredths of a millisecond.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_compute_set_timing (LrgGpuCompute *self,
@@ -367,7 +367,7 @@ void lrg_gpu_compute_set_timing (LrgGpuCompute *self,
  * lrg_gpu_compute_set_timing() asked for it.  Buffer binding 0 is another one
  * afterwards.  Each name is one section.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_compute_begin_timer (LrgGpuCompute *self,
@@ -381,7 +381,7 @@ void lrg_gpu_compute_begin_timer (LrgGpuCompute *self,
  * Ends the section.  Its time is known some frames later.  Buffer binding 0
  * is another one afterwards.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_compute_end_timer (LrgGpuCompute *self,
@@ -398,7 +398,7 @@ void lrg_gpu_compute_end_timer (LrgGpuCompute *self,
  * Returns: milliseconds, or -1 while none is known (or the context cannot
  *   tell)
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_gpu_compute_get_time (LrgGpuCompute *self,
@@ -424,7 +424,7 @@ gdouble lrg_gpu_compute_get_time (LrgGpuCompute *self,
  * Returns: (transfer full) (nullable): the program, or %NULL with the
  *   driver's log in @error
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgGpuProgram * lrg_gpu_program_new (LrgGpuCompute       *compute,
@@ -441,7 +441,7 @@ LrgGpuProgram * lrg_gpu_program_new (LrgGpuCompute       *compute,
  *
  * Sets a uniform; a name the program does not use is ignored.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_program_set_int (LrgGpuProgram *self,
@@ -457,7 +457,7 @@ void lrg_gpu_program_set_int (LrgGpuProgram *self,
  *
  * Sets an integer vector.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_program_set_ints (LrgGpuProgram *self,
@@ -473,7 +473,7 @@ void lrg_gpu_program_set_ints (LrgGpuProgram *self,
  *
  * Sets a uniform; a name the program does not use is ignored.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_program_set_float (LrgGpuProgram *self,
@@ -489,7 +489,7 @@ void lrg_gpu_program_set_float (LrgGpuProgram *self,
  *
  * Sets a vector.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_program_set_floats (LrgGpuProgram *self,
@@ -513,7 +513,7 @@ void lrg_gpu_program_set_floats (LrgGpuProgram *self,
  *
  * Returns: (transfer full) (nullable): the buffer
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgGpuBuffer * lrg_gpu_buffer_new (LrgGpuCompute  *compute,
@@ -527,7 +527,7 @@ LrgGpuBuffer * lrg_gpu_buffer_new (LrgGpuCompute  *compute,
  *
  * Returns: its size in bytes
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gsize lrg_gpu_buffer_get_size (LrgGpuBuffer *self);
@@ -538,7 +538,7 @@ gsize lrg_gpu_buffer_get_size (LrgGpuBuffer *self);
  *
  * Returns: the GL name, to use it as a vertex buffer in drawing code
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_gpu_buffer_get_gl_id (LrgGpuBuffer *self);
@@ -550,7 +550,7 @@ guint lrg_gpu_buffer_get_gl_id (LrgGpuBuffer *self);
  *
  * Shows the buffer to the programs that run from now on.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_buffer_bind (LrgGpuBuffer *self,
@@ -565,7 +565,7 @@ void lrg_gpu_buffer_bind (LrgGpuBuffer *self,
  *
  * Changes a part of the buffer.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_buffer_write (LrgGpuBuffer  *self,
@@ -579,7 +579,7 @@ void lrg_gpu_buffer_write (LrgGpuBuffer  *self,
  *
  * Fills it with zeros.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_buffer_clear (LrgGpuBuffer *self);
@@ -597,7 +597,7 @@ void lrg_gpu_buffer_clear (LrgGpuBuffer *self);
  *
  * Returns: %FALSE when the range is outside the buffer or the driver refused
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_gpu_buffer_read (LrgGpuBuffer *self,
@@ -617,7 +617,7 @@ gboolean lrg_gpu_buffer_read (LrgGpuBuffer *self,
  * Returns: (transfer full) (nullable): the copy to come, %NULL when the range
  *   is outside the buffer
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgGpuReadback * lrg_gpu_buffer_read_later (LrgGpuBuffer *self,
@@ -634,7 +634,7 @@ LrgGpuReadback * lrg_gpu_buffer_read_later (LrgGpuBuffer *self,
  *
  * Returns: %TRUE when lrg_gpu_readback_get_bytes() does not have to wait
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_gpu_readback_is_ready (LrgGpuReadback *self);
@@ -648,7 +648,7 @@ gboolean lrg_gpu_readback_is_ready (LrgGpuReadback *self);
  * Returns: (transfer none) (nullable): the bytes, %NULL when the driver
  *   refused
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_gpu_readback_get_bytes (LrgGpuReadback *self);
@@ -671,7 +671,7 @@ GBytes * lrg_gpu_readback_get_bytes (LrgGpuReadback *self);
  *
  * Returns: (transfer full) (nullable): the texture
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgGpuTexture3D * lrg_gpu_texture3d_new (LrgGpuCompute      *compute,
@@ -687,7 +687,7 @@ LrgGpuTexture3D * lrg_gpu_texture3d_new (LrgGpuCompute      *compute,
  *
  * Returns: the GL name, for drawing code
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_gpu_texture3d_get_gl_id (LrgGpuTexture3D *self);
@@ -702,7 +702,7 @@ guint lrg_gpu_texture3d_get_gl_id (LrgGpuTexture3D *self);
  *
  * Replaces the whole texture.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_texture3d_write (LrgGpuTexture3D *self,
@@ -718,7 +718,7 @@ void lrg_gpu_texture3d_write (LrgGpuTexture3D *self,
  *
  * Shows the texture to programs as an image.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_texture3d_bind_image (LrgGpuTexture3D *self,
@@ -732,7 +732,7 @@ void lrg_gpu_texture3d_bind_image (LrgGpuTexture3D *self,
  *
  * Shows the texture to programs that sample it.  Unit 0 is left active.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gpu_texture3d_bind_sampler (LrgGpuTexture3D *self,

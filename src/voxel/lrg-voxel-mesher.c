@@ -79,7 +79,7 @@ static const LrgVoxelBlockEntry unknown_block = {
 	{ LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE,
 	  LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE },
 	0, 15, TRUE, FALSE, 0.9f, 0.0f, FALSE, 0, LRG_VOXEL_SHAPE_CUBE,
-	FALSE, { 0.0, 0.0, 0, 0, 0.0, 0, 0.0 }, 0, 0, 0, 0, NULL, NULL, 0
+	FALSE, { 0.0, 0.0, 0, 0, 0.0, 0, 0.0 }, 0, 0, 0, 0, NULL, NULL, 0, 0, FALSE
 };
 
 /* ambient occlusion levels 0 (fully occluded) .. 3 (open) */
@@ -499,6 +499,18 @@ face_shade (const Ctx *c,
 	return (d == 0) ? 0.8f : 0.9f;
 }
 
+/* side_mirrored:
+ * Whether the axis a side face takes its texture's U from runs from right
+ * to left for someone looking at that face: on +X (U follows Z) and on -Z
+ * (U follows X). Those faces count U the other way, so that a picture on a
+ * block's side (a sign, a machine's front) reads the same from every side. */
+static inline gboolean
+side_mirrored (gint d,
+               gint s)
+{
+	return (d == 0 && s > 0) || (d == 2 && s < 0);
+}
+
 /* tile_uv:
  * Atlas UV of tile @tile at fractions (@fx, @fy_up). */
 static void
@@ -604,6 +616,8 @@ emit_quad (const Ctx                *c,
 					fy = (gfloat) (cv * h);
 					span = (gfloat) h;
 				}
+				if (side_mirrored (d, s))
+					fx = (gfloat) ((d == 0) ? h : w) - fx;
 				tu = fx;
 				tv = span - fy;
 				layer = (gfloat) tile;
@@ -628,6 +642,8 @@ emit_quad (const Ctx                *c,
 				fx = (gfloat) cu;
 				fy = (gfloat) cv;
 			}
+			if (side_mirrored (d, s))
+				fx = 1.0f - fx;
 			tile_uv (c, tile, fx, fy, &tu, &tv);
 		}
 		else if (c->atlas)
@@ -1105,6 +1121,8 @@ emit_box (const Ctx                *c,
 				fx = p[0];
 				fy = p[1];
 			}
+			if (side_mirrored (d, s))
+				fx = 1.0f - fx;
 			turn_point (facing, p);
 			p[0] += (gfloat) x;
 			p[1] += (gfloat) y;
@@ -1182,6 +1200,29 @@ mesh_boxes (const Ctx        *c,
 				      ? transparent : opaque;
 				if (out == NULL)
 					continue;
+				/* 0.35: a pipe reaches for the neighbours it joins */
+				if (e->reaches && e->n_boxes > 0)
+				{
+					LrgVoxelBox joined[LRG_VOXEL_BOX_MAX];
+					guint16     near[6];
+					guint       n;
+					gint        f;
+
+					for (f = 0; f < 6; f++)
+					{
+						gint q[3];
+
+						q[0] = x;
+						q[1] = y;
+						q[2] = z;
+						q[f / 2] += (f % 2 == 0) ? 1 : -1;
+						near[f] = c->ids[pidx3 (c, q)];
+					}
+					n = lrg_voxel_block_entry_connected_boxes (c->blocks, c->n_blocks, e, near, joined);
+					for (b = 0; b < n; b++)
+						emit_box (c, out, look, &joined[b], 0, x, y, z, light_at (c, i3));
+					continue;
+				}
 				facing = (c->facing != NULL) ? c->facing[i3] : 0;
 				for (b = 0; b < e->n_boxes; b++)
 					emit_box (c, out, look, &e->boxes[b], facing, x, y, z, light_at (c, i3));

@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * Resolutions of a grid.  Level 0 is the finest; the cells of each next one
  * are twice as large.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 #define LRG_AIR_N_LEVELS (3)
 
@@ -45,7 +45,7 @@ G_BEGIN_DECLS
  * Cells of level 0 along an edge of a brick, the piece in which memory is
  * used and changes are counted.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 #define LRG_AIR_BRICK (16)
 
@@ -54,7 +54,7 @@ G_BEGIN_DECLS
  *
  * The id of no shape.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 #define LRG_AIR_NO_SHAPE (0)
 
@@ -71,7 +71,7 @@ G_BEGIN_DECLS
  *
  * Where the space goes on beyond the grid.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum /*< flags >*/
 {
@@ -97,7 +97,7 @@ GType lrg_air_sides_get_type (void) G_GNUC_CONST;
  *
  * What lrg_air_grid_debug_draw() shows.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum /*< flags >*/
 {
@@ -137,7 +137,7 @@ typedef struct _LrgAirHit     LrgAirHit;
  * One cell.  Two sides of a wall are never joined: when there is a way of
  * open faces from one cell to another, there is one through the air.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 struct _LrgAirCell
 {
@@ -174,7 +174,7 @@ void lrg_air_cell_free (LrgAirCell *cell);
  *
  * A room: air that is only joined to the rest through something narrower.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 struct _LrgAirRoom
 {
@@ -211,7 +211,7 @@ void lrg_air_room_free (LrgAirRoom *room);
  * Where two rooms join: a door, a window, a hole.  Everything two rooms
  * share within half a metre is one opening.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 struct _LrgAirOpening
 {
@@ -254,7 +254,7 @@ void lrg_air_opening_free (LrgAirOpening *opening);
  * What is closed between two rooms: all of it that has the same material on
  * each side is one.  A closed door in a wall is therefore a wall of its own.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 struct _LrgAirWall
 {
@@ -290,7 +290,7 @@ void lrg_air_wall_free (LrgAirWall *wall);
  *
  * What a ray met.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 struct _LrgAirHit
 {
@@ -321,7 +321,7 @@ void lrg_air_hit_free (LrgAirHit *hit);
  * change with the snapshots before and after it; every call is safe from any
  * thread.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef struct _LrgAirSnapshot LrgAirSnapshot;
 
@@ -335,7 +335,7 @@ GType lrg_air_snapshot_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): @self
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSnapshot * lrg_air_snapshot_ref (LrgAirSnapshot *self);
@@ -346,7 +346,7 @@ LrgAirSnapshot * lrg_air_snapshot_ref (LrgAirSnapshot *self);
  *
  * Gives a reference back.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_snapshot_unref (LrgAirSnapshot *self);
@@ -359,7 +359,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgAirSnapshot, lrg_air_snapshot_unref)
  *
  * Returns: the number of the change it was made after; it only goes up
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint64 lrg_air_snapshot_get_serial (LrgAirSnapshot *self);
@@ -376,7 +376,7 @@ guint64 lrg_air_snapshot_get_serial (LrgAirSnapshot *self);
  *
  * Returns: %FALSE when nothing changed (the box is empty)
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_snapshot_get_changed_box (LrgAirSnapshot *self,
@@ -392,7 +392,7 @@ gboolean lrg_air_snapshot_get_changed_box (LrgAirSnapshot *self,
  *
  * Where cell 0, 0, 0 begins, on every level.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_snapshot_get_origin (LrgAirSnapshot *self,
@@ -405,7 +405,7 @@ void lrg_air_snapshot_get_origin (LrgAirSnapshot *self,
  *
  * Returns: the edge of a cell in metres
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_snapshot_get_cell_size (LrgAirSnapshot *self,
@@ -419,7 +419,7 @@ gfloat lrg_air_snapshot_get_cell_size (LrgAirSnapshot *self,
  *
  * How large a level is.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_snapshot_get_n_cells (LrgAirSnapshot *self,
@@ -432,7 +432,7 @@ void lrg_air_snapshot_get_n_cells (LrgAirSnapshot *self,
  *
  * Returns: where the space goes on beyond the grid
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSides lrg_air_snapshot_get_open_sides (LrgAirSnapshot *self);
@@ -450,7 +450,7 @@ LrgAirSides lrg_air_snapshot_get_open_sides (LrgAirSnapshot *self);
  *
  * Returns: %FALSE outside the grid (@out is solid)
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_snapshot_get_cell (LrgAirSnapshot *self,
@@ -468,7 +468,7 @@ gboolean lrg_air_snapshot_get_cell (LrgAirSnapshot *self,
  * Returns: the number of the room @point is in, 0 in a wall or outside the
  *   grid
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_snapshot_get_room_at (LrgAirSnapshot *self,
@@ -480,7 +480,7 @@ guint lrg_air_snapshot_get_room_at (LrgAirSnapshot *self,
  *
  * Returns: how many rooms there are, those outside too
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_snapshot_get_n_rooms (LrgAirSnapshot *self);
@@ -492,7 +492,7 @@ guint lrg_air_snapshot_get_n_rooms (LrgAirSnapshot *self);
  *
  * Returns: (transfer none) (nullable): the room
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 const LrgAirRoom * lrg_air_snapshot_get_room (LrgAirSnapshot *self,
@@ -506,7 +506,7 @@ const LrgAirRoom * lrg_air_snapshot_get_room (LrgAirSnapshot *self,
  * Returns: (transfer none) (nullable): the room, %NULL when there is none
  *   with that number (any more)
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 const LrgAirRoom * lrg_air_snapshot_find_room (LrgAirSnapshot *self,
@@ -518,7 +518,7 @@ const LrgAirRoom * lrg_air_snapshot_find_room (LrgAirSnapshot *self,
  *
  * Returns: how many openings join rooms
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_snapshot_get_n_openings (LrgAirSnapshot *self);
@@ -530,7 +530,7 @@ guint lrg_air_snapshot_get_n_openings (LrgAirSnapshot *self);
  *
  * Returns: (transfer none) (nullable): the opening
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 const LrgAirOpening * lrg_air_snapshot_get_opening (LrgAirSnapshot *self,
@@ -542,7 +542,7 @@ const LrgAirOpening * lrg_air_snapshot_get_opening (LrgAirSnapshot *self,
  *
  * Returns: how many walls close rooms
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_snapshot_get_n_walls (LrgAirSnapshot *self);
@@ -554,7 +554,7 @@ guint lrg_air_snapshot_get_n_walls (LrgAirSnapshot *self);
  *
  * Returns: (transfer none) (nullable): the wall
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 const LrgAirWall * lrg_air_snapshot_get_wall (LrgAirSnapshot *self,
@@ -567,7 +567,7 @@ const LrgAirWall * lrg_air_snapshot_get_wall (LrgAirSnapshot *self,
  *
  * Returns: (transfer none) (nullable): the material, %NULL for 0
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirMaterial * lrg_air_snapshot_get_material (LrgAirSnapshot *self,
@@ -587,7 +587,7 @@ LrgAirMaterial * lrg_air_snapshot_get_material (LrgAirSnapshot *self,
  *
  * Returns: %TRUE when it met a surface
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_snapshot_trace (LrgAirSnapshot *self,
@@ -602,7 +602,7 @@ gboolean lrg_air_snapshot_trace (LrgAirSnapshot *self,
  *
  * Returns: the bytes its cells take, shared ones counted once
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gsize lrg_air_snapshot_get_memory (LrgAirSnapshot *self);
@@ -631,7 +631,7 @@ G_DECLARE_FINAL_TYPE (LrgAirGrid, lrg_air_grid, LRG, AIR_GRID, GObject)
  *
  * Returns: (transfer full): a new #LrgAirGrid
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirGrid * lrg_air_grid_new (const gfloat *min,
@@ -645,7 +645,7 @@ LrgAirGrid * lrg_air_grid_new (const gfloat *min,
  *
  * Which sides of the grid are open.  Takes effect with the next update.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_grid_set_open_sides (LrgAirGrid  *self,
@@ -661,7 +661,7 @@ void lrg_air_grid_set_open_sides (LrgAirGrid  *self,
  *
  * Returns: its number, 1 to 255; 1 (plaster) when there are too many
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_grid_add_material (LrgAirGrid     *self,
@@ -689,7 +689,7 @@ guint lrg_air_grid_add_material (LrgAirGrid     *self,
  * Returns: the id of the shape, %LRG_AIR_NO_SHAPE for no triangles or a matrix
  *   that is not finite
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_grid_add_mesh (LrgAirGrid    *self,
@@ -713,7 +713,7 @@ guint lrg_air_grid_add_mesh (LrgAirGrid    *self,
  *
  * Returns: the id of the shape
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_grid_add_box (LrgAirGrid   *self,
@@ -733,7 +733,7 @@ guint lrg_air_grid_add_box (LrgAirGrid   *self,
  *
  * Returns: the id of the shape
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_grid_add_voxels (LrgAirGrid    *self,
@@ -748,7 +748,7 @@ guint lrg_air_grid_add_voxels (LrgAirGrid    *self,
  * Moves a shape: a door that turns.  Counts with the next update.  A matrix
  * that is not finite leaves it where it is.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_grid_set_shape_matrix (LrgAirGrid   *self,
@@ -764,7 +764,7 @@ void lrg_air_grid_set_shape_matrix (LrgAirGrid   *self,
  * Takes a shape away for a while: a pane that broke.  Counts with the next
  * update.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_grid_set_shape_enabled (LrgAirGrid *self,
@@ -778,7 +778,7 @@ void lrg_air_grid_set_shape_enabled (LrgAirGrid *self,
  *
  * Takes a shape away for good.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_grid_remove_shape (LrgAirGrid *self,
@@ -798,7 +798,7 @@ void lrg_air_grid_remove_shape (LrgAirGrid *self,
  *
  * Returns: how many shapes changed
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_grid_sync_world (LrgAirGrid *self,
@@ -815,7 +815,7 @@ guint lrg_air_grid_sync_world (LrgAirGrid *self,
  * casing on its way down would be a change of the level.  What hangs on a joint
  * stays in: a door.  Off at first; set it before the first sync.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_grid_set_skip_movers (LrgAirGrid *self,
@@ -832,7 +832,7 @@ void lrg_air_grid_set_skip_movers (LrgAirGrid *self,
  *
  * Returns: %TRUE when there is a new snapshot
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_grid_update (LrgAirGrid *self);
@@ -855,7 +855,7 @@ gboolean lrg_air_grid_update (LrgAirGrid *self);
  *
  * Returns: %TRUE when a new snapshot has come since the last call of either
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_grid_update_in_background (LrgAirGrid *self,
@@ -868,7 +868,7 @@ gboolean lrg_air_grid_update_in_background (LrgAirGrid *self,
  * Returns: whether an update of lrg_air_grid_update_in_background() is under
  *   way
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_grid_is_updating (LrgAirGrid *self);
@@ -882,7 +882,7 @@ gboolean lrg_air_grid_is_updating (LrgAirGrid *self);
  *
  * Returns: (transfer full): the snapshot
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSnapshot * lrg_air_grid_ref_snapshot (LrgAirGrid *self);
@@ -897,7 +897,7 @@ LrgAirSnapshot * lrg_air_grid_ref_snapshot (LrgAirGrid *self);
  *
  * Draws what the grid sees.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_grid_debug_draw (LrgAirGrid   *self,

@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Liquid
 #+end_quote
 
-Liquids that behave: things float, sink and roll upright, floors flood through whatever is open, a glass fills and falls over, and all of it sounds. It is phase 7 of [[file:../../epics/air.org][the Air epic]] and works on the [[file:../air/grid.org][grid]] that sound and gas use. Since 0.35. Nothing runs unless a level or a game asks for it.
+Liquids that behave: things float, sink and roll upright, floors flood through whatever is open, a glass fills and falls over, and all of it sounds. It is phase 7 of [[file:../../epics/air.org][the Air epic]] and works on the [[file:../air/grid.org][grid]] that sound and gas use. Since 0.36. Nothing runs unless a level or a game asks for it.
 
 - [[file:bodies.org][Bodies in liquid]]: =LrgBuoyancy=, =LrgLiquidField=, =LrgLiquidBasin=
 - [[file:flow.org][Floods]]: =LrgLiquidFlow=, on every storey, through doors, holes, windows, down stairs

@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  * 40 lg V - 6.67 lg (f D / V) - 10 lg (1 + (3 f D / V)^2) + 42 dB, V the wind
  * and D the size of what stands in it.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirWindNoise, lrg_air_wind_noise, LRG, AIR_WIND_NOISE, LrgAudioEffect)
@@ -44,7 +44,7 @@ G_DECLARE_FINAL_TYPE (LrgAirWindNoise, lrg_air_wind_noise, LRG, AIR_WIND_NOISE, 
  *
  * Returns: (transfer full): a new #LrgAirWindNoise in the calm
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirWindNoise * lrg_air_wind_noise_new (gfloat diameter);
@@ -56,7 +56,7 @@ LrgAirWindNoise * lrg_air_wind_noise_new (gfloat diameter);
  *
  * The wind, from any thread and as often as it changes.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wind_noise_set_speed (LrgAirWindNoise *self,
@@ -69,7 +69,7 @@ void lrg_air_wind_noise_set_speed (LrgAirWindNoise *self,
  *
  * What stands in the wind, from any thread.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wind_noise_set_diameter (LrgAirWindNoise *self,
@@ -83,7 +83,7 @@ void lrg_air_wind_noise_set_diameter (LrgAirWindNoise *self,
  *
  * Returns: the sound pressure level in it, in dB
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_wind_noise_get_level (gdouble speed,

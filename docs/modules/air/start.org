@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > From zero
 #+end_quote
 
-A room with a sound in it, then a gun, wind, smoke and water, one step at a time. Nothing here needs to be known before; everything is either a few lines of a level file or a click in the editor. Since 0.35.
+A room with a sound in it, then a gun, wind, smoke and water, one step at a time. Nothing here needs to be known before; everything is either a few lines of a level file or a click in the editor. Since 0.36.
 
 Lengths are metres, pressures pascal, temperatures kelvin (293.15 is 20 °C), angles in level files radians. Guns, vents and cameras look along their *-Z*.
 

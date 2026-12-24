@@ -556,7 +556,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 * of them the wind blows over open land.  Changing it, one of the other two
 	 * or the cell while the level runs begins with new air in all rooms.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "m along x", 1.0f, 4096.0f, 64.0f, flags);
 
@@ -565,7 +565,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Metres up from the entity.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SIZE_Y] = g_param_spec_float ("size-y", NULL, "m up", 1.0f, 1024.0f, 16.0f, flags);
 
@@ -574,7 +574,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Metres along z.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "m along z", 1.0f, 4096.0f, 64.0f, flags);
 
@@ -583,7 +583,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * The edge of the finest cell in metres (lrg_air_grid_new()).
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Finest cell in m", 0.02f, 4.0f, 0.125f, flags);
 
@@ -592,7 +592,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * #LrgAirWind:speed.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_WIND_SPEED] = g_param_spec_float ("wind-speed", NULL, "m/s at 10 m", 0.0f, 150.0f, 0.0f, flags);
 
@@ -601,7 +601,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * #LrgAirWind:heading.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_WIND_HEADING] = g_param_spec_float ("wind-heading", NULL, "Degrees from x to z", -36000.0f, 36000.0f, 0.0f, flags);
 
@@ -610,7 +610,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * #LrgAirWind:roughness.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_ROUGHNESS] = g_param_spec_float ("roughness", NULL, "Roughness of the land in m", 0.0003f, 3.0f, 0.05f, flags);
 
@@ -619,7 +619,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * #LrgAirWind:turbulence.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_TURBULENCE] = g_param_spec_float ("turbulence", NULL, "Strength of gusts", 0.0f, 3.0f, 1.0f, flags);
 
@@ -628,7 +628,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Of the gusts: the same seed blows the same gusts everywhere.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SEED] = g_param_spec_uint ("seed", NULL, "Of the gusts", 0, G_MAXUINT, 1, flags);
 
@@ -637,7 +637,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Pascal outside; 0 is space.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_PRESSURE] = g_param_spec_float ("pressure", NULL, "Pa outside", 0.0f, 1e8f, 101325.0f, flags);
 
@@ -646,7 +646,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Kelvin outside.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "K outside", 50.0f, 2000.0f, 293.15f, flags);
 
@@ -655,7 +655,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Relative humidity outside.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_HUMIDITY] = g_param_spec_float ("humidity", NULL, "Relative humidity", 0.0f, 1.0f, 0.5f, flags);
 
@@ -664,7 +664,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * #LrgAirGas:gravity.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_GRAVITY] = g_param_spec_float ("gravity", NULL, "m/s2", 0.0f, 1000.0f, 9.81f, flags);
 
@@ -673,7 +673,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Whether the air moves the bodies of the level's physics.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_PUSH_BODIES] = g_param_spec_boolean ("push-bodies", NULL, "Forces on rigid bodies", TRUE, flags);
 
@@ -683,7 +683,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 * Whether all cloth, grooms, landscapes and particles of the level follow
 	 * the air, not only those with an #LrgAirFollowComponent.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_FOLLOW_ALL] = g_param_spec_boolean ("follow-all", NULL, "Everything soft follows", FALSE, flags);
 
@@ -692,7 +692,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Whether it looks every step for what moved and broke.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_LIVE] = g_param_spec_boolean ("live", NULL, "Follows doors and destruction", TRUE, flags);
 
@@ -702,7 +702,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 * Whether there is a box of detailed air with smoke that can be seen
 	 * (#LrgAirSmoke).  It goes with the #LrgAirSmokeComponents of the level.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SMOKE] = g_param_spec_boolean ("smoke", NULL, "Air in detail near the action", FALSE, flags);
 
@@ -711,7 +711,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Metres of that box along x.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SMOKE_SIZE_X] = g_param_spec_float ("smoke-size-x", NULL, "m along x", 1.0f, 256.0f, 6.0f, flags);
 
@@ -720,7 +720,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Metres up.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SMOKE_SIZE_Y] = g_param_spec_float ("smoke-size-y", NULL, "m up", 1.0f, 256.0f, 4.0f, flags);
 
@@ -729,7 +729,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 *
 	 * Metres along z.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SMOKE_SIZE_Z] = g_param_spec_float ("smoke-size-z", NULL, "m along z", 1.0f, 256.0f, 6.0f, flags);
 
@@ -739,7 +739,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	 * How large its cells are: 0 for #LrgAirFlowComponent:cell, 1 for twice
 	 * and 2 for four times that.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SMOKE_LEVEL] = g_param_spec_uint ("smoke-level", NULL, "Level of the grid", 0, 2, 0, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

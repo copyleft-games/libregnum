@@ -1155,7 +1155,7 @@ lrg_air_net_class_init (LrgAirNetClass *klass)
 	 * Seconds a guest waits with what happened, so that shots keep their distance
 	 * from each other although messages take now more, now less time.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_DELAY] = g_param_spec_double ("delay", NULL, "Seconds a guest waits", 0.0, 10.0, 0.05, rw);
 
@@ -1165,7 +1165,7 @@ lrg_air_net_class_init (LrgAirNetClass *klass)
 	 * For games that step all machines by one clock: things then happen at the fixed
 	 * time they had on the host, whatever #LrgAirNet:delay is.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SHARED_CLOCK] = g_param_spec_boolean ("shared-clock", NULL, "One fixed clock for all", FALSE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

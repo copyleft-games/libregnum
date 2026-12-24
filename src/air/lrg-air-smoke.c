@@ -2308,7 +2308,7 @@ lrg_air_smoke_class_init (LrgAirSmokeClass *klass)
 	 * How much of the small swirls that cells lose is put back: 0 is what the
 	 * equations give, 0.3 is lively.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_SWIRL] = g_param_spec_float ("swirl", NULL, "Vorticity confinement", 0.0f, 2.0f, 0.15f, flags);
 
@@ -2318,7 +2318,7 @@ lrg_air_smoke_class_init (LrgAirSmokeClass *klass)
 	 * Smagorinsky's constant: how much eddies that are smaller than a cell
 	 * mix; 0.2 is usual for smoke of fires.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_MIXING] = g_param_spec_float ("mixing", NULL, "Smagorinsky's constant", 0.0f, 1.0f, 0.2f, flags);
 
@@ -2328,7 +2328,7 @@ lrg_air_smoke_class_init (LrgAirSmokeClass *klass)
 	 * The share of its warmth that smoke of 700 K shines away in a second;
 	 * less when it is colder.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_COOLING] = g_param_spec_float ("cooling", NULL, "Heat lost, 1/s", 0.0f, 10.0f, 0.3f, flags);
 
@@ -2338,7 +2338,7 @@ lrg_air_smoke_class_init (LrgAirSmokeClass *klass)
 	 * The share of the smoke that is gone in a second, for games that want to
 	 * see again.  Real soot stays: 0.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_FADING] = g_param_spec_float ("fading", NULL, "Smoke lost, 1/s", 0.0f, 10.0f, 0.0f, flags);
 
@@ -2349,7 +2349,7 @@ lrg_air_smoke_class_init (LrgAirSmokeClass *klass)
 	 * 2 % elsewhere after 1.5 s than with the right one, with 2 0.2 %.  The processor
 	 * goes on until it is right to a thousandth.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_CYCLES] = g_param_spec_uint ("cycles", NULL, "Pressure cycles", 1, 20, 1, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

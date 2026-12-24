@@ -205,7 +205,7 @@ lrg_water_surface_set_wave_scale (LrgWaterSurface *self,
  *
  * Returns: what lrg_water_surface_set_wave_scale() set, 1 at first
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat
@@ -852,7 +852,7 @@ lrg_water_surface_draw_depth (LrgWaterSurface *self,
  * and like them.  Each call replaces the mesh of the last one.  The numbers
  * are copied; the graphics card gets them at the next draw.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void

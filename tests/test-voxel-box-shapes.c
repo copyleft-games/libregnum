@@ -431,6 +431,177 @@ quad_extent (LrgVoxelMeshData *m,
 	}
 }
 
+/* sides_read_right:
+ * Every side face of @m has its texture's U growing towards the right of
+ * someone looking at it (right = normal x up reversed: (nz, 0, -nx)). */
+static guint
+sides_read_right (LrgVoxelMeshData *m)
+{
+	const gfloat *pos = lrg_voxel_mesh_data_get_positions (m, NULL);
+	const gfloat *nrm = lrg_voxel_mesh_data_get_normals (m, NULL);
+	const gfloat *uv = lrg_voxel_mesh_data_get_texcoords (m, NULL);
+	guint n = lrg_voxel_mesh_data_get_vertex_count (m);
+	guint sides = 0;
+	guint q;
+
+	for (q = 0; q < n; q += 4)
+	{
+		gfloat right[2] = { nrm[q * 3 + 2], -nrm[q * 3] };
+		guint  a;
+		guint  b;
+
+		if (fabsf (nrm[q * 3 + 1]) > 0.5f)
+			continue;
+		sides++;
+		for (a = q; a < q + 4; a++)
+			for (b = q; b < q + 4; b++)
+			{
+				gfloat along = (pos[b * 3] - pos[a * 3]) * right[0] +
+				               (pos[b * 3 + 2] - pos[a * 3 + 2]) * right[1];
+
+				if (along > 0.01f)
+					g_assert_cmpfloat (uv[b * 2], >, uv[a * 2]);
+			}
+	}
+	return sides;
+}
+
+/* test_mesh_not_mirrored:
+ * A picture on a block's side is never mirrored: cubes and boxes, at every
+ * facing, with an atlas and with a texture array. */
+static void
+test_mesh_not_mirrored (void)
+{
+	g_autoptr(LrgVoxelWorld)    world = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (world);
+	LrgVoxelBox box;
+	guint16     ids[2];
+	guint       i;
+	guint       facing;
+	guint       array;
+
+	lrg_voxel_block_registry_set_atlas (reg, "blocks.png", 4, 2);
+	ids[0] = lrg_voxel_block_registry_add (reg, "cube", NULL);
+	ids[1] = lrg_voxel_block_registry_add (reg, "machine", NULL);
+	box16 (&box, 1, 0, 2, 15, 16, 14);
+	lrg_voxel_block_registry_set_boxes (reg, ids[1], &box, 1);
+	for (i = 0; i < 2; i++)
+	{
+		lrg_voxel_block_registry_set_tile (reg, ids[i], LRG_VOXEL_FACE_NONE, 5);
+		lrg_voxel_block_registry_set_facing (reg, ids[i], TRUE, 8);
+	}
+	mesher = lrg_voxel_mesher_new (reg);
+	for (array = 0; array < 2; array++)
+		for (i = 0; i < 2; i++)
+			for (facing = 0; facing < 4; facing++)
+			{
+				lrg_voxel_world_set_voxel (world, 5, 5, 5, ids[i]);
+				lrg_voxel_world_set_state (world, 5, 5, 5, (guint16) (facing << 8));
+				lrg_voxel_mesher_set_texture_array (mesher, array == 1);
+				lrg_voxel_mesh_data_clear (m);
+				lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, m, NULL);
+				g_assert_cmpuint (sides_read_right (m), ==, 4);
+			}
+}
+
+/* test_connects:
+ * A pipe reaches for what shares a network with it and for nothing else;
+ * rays hit its arms; the YAML form reads the same. */
+static void
+test_connects (void)
+{
+	g_autoptr(LrgVoxelWorld)         world = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMesher)        mesher = NULL;
+	g_autoptr(LrgVoxelMeshData)      m = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelBlockRegistry) read = lrg_voxel_block_registry_new ();
+	g_autoptr(LrgVoxelBlockRegistry) back = lrg_voxel_block_registry_new ();
+	g_autofree gchar                *text = NULL;
+	LrgVoxelRayHit                   hit;
+	g_autoptr(GError)                error = NULL;
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (world);
+	LrgVoxelBox   box;
+	const gfloat *p;
+	guint16       pipe;
+	guint16       machine;
+	guint16       other;
+	gfloat        lo[3] = { 99.0f, 99.0f, 99.0f };
+	gfloat        hi[3] = { -99.0f, -99.0f, -99.0f };
+	guint         i;
+
+	pipe = lrg_voxel_block_registry_add (reg, "pipe", NULL);
+	machine = lrg_voxel_block_registry_add (reg, "machine", NULL);
+	other = lrg_voxel_block_registry_add (reg, "other", NULL);
+	box16 (&box, 6, 6, 6, 10, 10, 10);
+	lrg_voxel_block_registry_set_boxes (reg, pipe, &box, 1);
+	lrg_voxel_block_registry_set_connects (reg, pipe, 1u << 3, TRUE);
+	lrg_voxel_block_registry_set_connects (reg, machine, (1u << 3) | 1u, FALSE);
+	lrg_voxel_block_registry_set_connects (reg, other, 1u, FALSE);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_connects (reg, pipe), ==, 8);
+	mesher = lrg_voxel_mesher_new (reg);
+
+	/* alone: its core, six faces */
+	lrg_voxel_world_set_voxel (world, 5, 5, 5, pipe);
+	lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, m, NULL);
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (m), ==, 24);
+
+	/* pipes east and north of it, a stranger to its west */
+	lrg_voxel_world_set_voxel (world, 6, 5, 5, pipe);
+	lrg_voxel_world_set_voxel (world, 5, 5, 4, pipe);
+	lrg_voxel_world_set_voxel (world, 4, 5, 5, other);
+	lrg_voxel_mesh_data_clear (m);
+	lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, m, NULL);
+	p = lrg_voxel_mesh_data_get_positions (m, NULL);
+	for (i = 0; i < lrg_voxel_mesh_data_get_vertex_count (m); i++)
+	{
+		guint a;
+
+		/* skip the stranger's own cube */
+		if (p[i * 3] < 5.0f || (p[i * 3] == 5.0f))
+			continue;
+		for (a = 0; a < 3; a++)
+		{
+			lo[a] = MIN (lo[a], p[i * 3 + a]);
+			hi[a] = MAX (hi[a], p[i * 3 + a]);
+		}
+	}
+	/* no arm to the west, none past the ends */
+	g_assert_cmpfloat_with_epsilon (lo[0], 5.0f + 6.0f / 16.0f, 1e-6);
+	g_assert_cmpfloat_with_epsilon (hi[0], 6.0f + 10.0f / 16.0f, 1e-6);
+	g_assert_cmpfloat_with_epsilon (lo[2], 4.0f + 6.0f / 16.0f, 1e-6);
+	g_assert_cmpfloat_with_epsilon (hi[2], 5.0f + 10.0f / 16.0f, 1e-6);
+
+	/* a machine with shapes of its own keeps all of them, joined or not */
+	{
+		LrgVoxelBox parts[3];
+
+		box16 (&parts[0], 0, 0, 0, 16, 4, 16);
+		box16 (&parts[1], 0, 4, 0, 4, 12, 4);
+		box16 (&parts[2], 12, 4, 0, 16, 12, 4);
+		lrg_voxel_block_registry_set_boxes (reg, machine, parts, 3);
+		lrg_voxel_world_set_voxel (world, 20, 20, 20, machine);
+		lrg_voxel_world_set_voxel (world, 6, 5, 5, pipe);
+		lrg_voxel_mesh_data_clear (m);
+		lrg_voxel_mesher_mesh_region (mesher, LRG_VOXEL_SOURCE (world), 20, 20, 20, 1, 1, 1, m, NULL);
+		g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (m), ==, 72);
+	}
+
+	/* a ray meets the arm between two cores */
+	g_assert_true (lrg_voxel_world_raycast (world, LRG_VOXEL_RAY_VISIBLE, 5.95, 8.0, 5.5, 0.0, -1.0, 0.0, 10.0, &hit));
+	g_assert_cmpint (hit.y, ==, 5);
+	g_assert_cmpuint (hit.id, ==, pipe);
+
+	g_assert_true (lrg_voxel_block_registry_load_from_data (read,
+		"blocks:\n  - name: pipe\n    boxes: [[6, 6, 6, 10, 10, 10]]\n    connects: [3, 0]\n    reaches: true\n", -1, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_connects (read, 1), ==, 9);
+	text = lrg_voxel_block_registry_to_data (read);
+	g_assert_true (lrg_voxel_block_registry_load_from_data (back, text, -1, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_voxel_block_registry_checksum (back), ==, lrg_voxel_block_registry_checksum (read));
+}
+
 static void
 test_mesh_post (void)
 {
@@ -960,6 +1131,8 @@ main (gint   argc,
 	g_test_add_func ("/voxel/box-shapes/mesh-facing", test_mesh_facing);
 	g_test_add_func ("/voxel/box-shapes/move-aabb", test_move_aabb);
 	g_test_add_func ("/voxel/box-shapes/collision-triangles", test_collision_triangles);
+	g_test_add_func ("/voxel/box-shapes/not-mirrored", test_mesh_not_mirrored);
+	g_test_add_func ("/voxel/box-shapes/connects", test_connects);
 	g_test_add_func ("/voxel/box-shapes/raycast", test_raycast);
 	g_test_add_func ("/voxel/box-shapes/light", test_light);
 

@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  * A component (`air-flow3d` in levels).  Its entity stands in the middle of
  * the bottom of the place that is looked at in cells.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirFlowComponent, lrg_air_flow_component, LRG, AIR_FLOW_COMPONENT, LrgComponent)
@@ -42,7 +42,7 @@ G_DECLARE_FINAL_TYPE (LrgAirFlowComponent, lrg_air_flow_component, LRG, AIR_FLOW
  *
  * Returns: (transfer full): a new #LrgAirFlowComponent
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirFlowComponent * lrg_air_flow_component_new (void);
@@ -54,7 +54,7 @@ LrgAirFlowComponent * lrg_air_flow_component_new (void);
  * Returns: (transfer none) (nullable): the first one in the world that is
  *   enabled
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirFlowComponent * lrg_air_flow_component_find (LrgWorld3D *world);
@@ -70,7 +70,7 @@ LrgAirFlowComponent * lrg_air_flow_component_find (LrgWorld3D *world);
  *   in no world, or while another thread still makes the grid of a large one
  *   (#LrgAirComponent:background)
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirFlow * lrg_air_flow_component_get_flow (LrgAirFlowComponent *self);
@@ -82,7 +82,7 @@ LrgAirFlow * lrg_air_flow_component_get_flow (LrgAirFlowComponent *self);
  * Returns: (transfer none) (nullable): what pushes the bodies, %NULL while the
  *   component is in no world
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirForces * lrg_air_flow_component_get_forces (LrgAirFlowComponent *self);
@@ -96,7 +96,7 @@ LrgAirForces * lrg_air_flow_component_get_forces (LrgAirFlowComponent *self);
  *
  * Returns: (transfer none) (nullable): the smoke
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSmoke * lrg_air_flow_component_get_smoke (LrgAirFlowComponent *self);

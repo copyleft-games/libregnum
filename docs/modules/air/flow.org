@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Flow
 #+end_quote
 
-One question for everything: *what is the air like here?* =LrgAirFlow= joins the [[file:wind.org][wind]] outside, the [[file:gas.org][gas]] in rooms and the [[file:smoke.org][smoke]] near the action, and answers with an =LrgAirSample=. Since 0.35.
+One question for everything: *what is the air like here?* =LrgAirFlow= joins the [[file:wind.org][wind]] outside, the [[file:gas.org][gas]] in rooms and the [[file:smoke.org][smoke]] near the action, and answers with an =LrgAirSample=. Since 0.36.
 
 [[file:images/storm.png]]
 

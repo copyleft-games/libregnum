@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  * The entity is hidden when it goes off.  Remove it, if at all, when
  * lrg_air_charge_component_get_field() is %NULL again: the wave runs with it.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirChargeComponent, lrg_air_charge_component, LRG, AIR_CHARGE_COMPONENT, LrgComponent)
@@ -47,7 +47,7 @@ G_DECLARE_FINAL_TYPE (LrgAirChargeComponent, lrg_air_charge_component, LRG, AIR_
  *
  * Returns: (transfer full): a new #LrgAirChargeComponent without a fuse
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirChargeComponent * lrg_air_charge_component_new (gdouble      mass,
@@ -62,7 +62,7 @@ LrgAirChargeComponent * lrg_air_charge_component_new (gdouble      mass,
  *
  * Returns: %FALSE when it has gone off already
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_charge_component_detonate (LrgAirChargeComponent *self,
@@ -76,7 +76,7 @@ gboolean lrg_air_charge_component_detonate (LrgAirChargeComponent *self,
  * Uses the game's own picture of what is solid.  Without one the component
  * makes a grid of what is within #LrgAirChargeComponent:walls metres.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_charge_component_set_snapshot (LrgAirChargeComponent *self,
@@ -90,7 +90,7 @@ void lrg_air_charge_component_set_snapshot (LrgAirChargeComponent *self,
  *
  * Returns: (transfer none) (nullable): the wave while it runs, or %NULL
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgBlastField * lrg_air_charge_component_get_field (LrgAirChargeComponent *self);

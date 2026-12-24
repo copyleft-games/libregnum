@@ -4079,7 +4079,7 @@ static const M67Verb m67_render_verbs[] = {
 	{ "show", "render.show", { "mode", NULL }, NULL, { NULL }, FALSE },
 };
 
-/* air info|materials|material|breathe|items|create|presets|preset|sounds|bake|show|slice (0.35; the air.* methods
+/* air info|materials|material|breathe|items|create|presets|preset|sounds|bake|show|slice (0.36; the air.* methods
  * of lrg-editor-server-air.c and the Air panel) */
 static const M67Verb m67_air_verbs[] = {
 	{ "info", "air.info", { NULL }, NULL, { NULL }, FALSE },

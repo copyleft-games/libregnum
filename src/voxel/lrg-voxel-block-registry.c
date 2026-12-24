@@ -955,6 +955,92 @@ lrg_voxel_block_registry_get_boxes (LrgVoxelBlockRegistry *self,
 	return e->boxes;
 }
 
+guint
+lrg_voxel_block_entry_connected_boxes (const LrgVoxelBlockEntry *entries,
+                                       guint                     n_entries,
+                                       const LrgVoxelBlockEntry *e,
+                                       const guint16            *near,
+                                       LrgVoxelBox              *out)
+{
+	const LrgVoxelBox *core = &e->boxes[0];
+	gboolean           joined[6];
+	gint               through = -1;
+	guint              n = 0;
+	gint               f;
+
+	for (f = 0; f < 6; f++)
+	{
+		joined[f] = near[f] < n_entries && (entries[near[f]].connects & e->connects) != 0;
+		/* the core belongs to the first axis with an arm; the others start
+		 * at its sides, so no two faces lie in one plane */
+		if (joined[f] && through < 0)
+			through = f / 2;
+	}
+	out[n] = *core;
+	if (through >= 0)
+	{
+		if (joined[through * 2])
+			out[n].max[through] = 1.0f;
+		if (joined[through * 2 + 1])
+			out[n].min[through] = 0.0f;
+	}
+	n++;
+	for (f = 0; f < 6; f++)
+	{
+		gint d = f / 2;
+
+		if (!joined[f] || d == through)
+			continue;
+		if ((f % 2 == 0) ? core->max[d] >= 1.0f : core->min[d] <= 0.0f)
+			continue;
+		out[n] = *core;
+		if (f % 2 == 0)
+		{
+			out[n].min[d] = core->max[d];
+			out[n].max[d] = 1.0f;
+		}
+		else
+		{
+			out[n].min[d] = 0.0f;
+			out[n].max[d] = core->min[d];
+		}
+		n++;
+	}
+	return n;
+}
+
+void
+lrg_voxel_block_registry_set_connects (LrgVoxelBlockRegistry *self,
+                                       guint16                id,
+                                       guint32                networks,
+                                       gboolean               reaches)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (id != LRG_VOXEL_AIR && id < self->entries->len);
+
+	e = &g_array_index (self->entries, LrgVoxelBlockEntry, id);
+	reaches = reaches != FALSE && networks != 0;
+	if (e->connects == networks && e->reaches == reaches)
+		return;
+	e->connects = networks;
+	e->reaches = reaches;
+	self->revision++;
+}
+
+guint32
+lrg_voxel_block_registry_get_connects (LrgVoxelBlockRegistry *self,
+                                       guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), 0);
+
+	e = get_entry (self, id);
+	return (e != NULL) ? e->connects : 0;
+}
+
 void
 lrg_voxel_block_registry_set_collision_boxes (LrgVoxelBlockRegistry *self,
                                               guint16                id,
@@ -1587,7 +1673,7 @@ parse_block (YamlMapping         *m,
 	static const gchar *const keys[] = {
 		"name", "color", "mode", "tile", "tiles", "emission", "light-opacity",
 		"collidable", "smooth", "roughness", "metallic", "variants", "facing", "facing-shift", "shape",
-		"fluid", "emission-state", "boxes", "collision-boxes", "fluid-passable", NULL
+		"fluid", "emission-state", "boxes", "collision-boxes", "fluid-passable", "connects", "reaches", NULL
 	};
 	const gchar *name;
 
@@ -1715,6 +1801,36 @@ parse_block (YamlMapping         *m,
 		                            0.0, 1.0, &v, error))
 			return FALSE;
 		e->metallic = (gfloat) v;
+	}
+	/* 0.35: connects: [0, 3], the networks (0..31) a pipe or machine joins */
+	if (yaml_mapping_has_member (m, "connects"))
+	{
+		YamlSequence *seq = lrg_voxel_yaml_sequence (yaml_mapping_get_member (m, "connects"),
+		                                             "blocks[].connects", error);
+		guint i;
+
+		if (seq == NULL)
+			return FALSE;
+		for (i = 0; i < yaml_sequence_get_length (seq); i++)
+		{
+			guint64 v;
+
+			if (!lrg_voxel_yaml_uint (yaml_sequence_get_element (seq, i), "blocks[].connects[]", 31, &v, error))
+				return FALSE;
+			e->connects |= 1u << (guint) v;
+		}
+	}
+	/* 0.35: reaches: true, a pipe or cable, drawn with arms to its network */
+	if (yaml_mapping_has_member (m, "reaches"))
+	{
+		if (!lrg_voxel_yaml_bool (yaml_mapping_get_member (m, "reaches"), "blocks[].reaches", &e->reaches, error))
+			return FALSE;
+		if (e->reaches && (e->connects == 0 || !yaml_mapping_has_member (m, "boxes")))
+		{
+			g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			                     "blocks[].reaches: needs connects: and boxes:");
+			return FALSE;
+		}
 	}
 	/* 0.20: facing: none | horizontal, facing-shift: the state bits */
 	if (yaml_mapping_has_member (m, "facing"))
@@ -2102,6 +2218,22 @@ lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self)
 		if (e->facing)
 			g_string_append_printf (out, "    facing: horizontal\n    facing-shift: %u\n",
 			                        (guint) e->facing_shift);
+		if (e->connects != 0)
+		{
+			const gchar *sep = "";
+			guint        bit;
+
+			g_string_append (out, "    connects: [");
+			for (bit = 0; bit < 32; bit++)
+				if ((e->connects & (1u << bit)) != 0)
+				{
+					g_string_append_printf (out, "%s%u", sep, bit);
+					sep = ", ";
+				}
+			g_string_append (out, "]\n");
+			if (e->reaches)
+				g_string_append (out, "    reaches: true\n");
+		}
 		if (e->shape == LRG_VOXEL_SHAPE_CROSS)
 			g_string_append (out, "    shape: cross\n");
 		if (e->shape == LRG_VOXEL_SHAPE_BOXES)
@@ -2223,6 +2355,25 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 			b[1] = (guint8) (i >> 8);
 			b[2] = 2;
 			b[3] = (guint8) e->shape;
+			h = lrg_voxel_fnv64 (h, b, sizeof (b));
+		}
+	}
+	/* connecting blocks only when there are any (0.35) */
+	for (i = 0; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);
+
+		if (e->connects != 0)
+		{
+			guint8 b[8];
+			guint  k;
+
+			b[0] = (guint8) (i & 0xff);
+			b[1] = (guint8) (i >> 8);
+			b[2] = 34;
+			b[3] = (guint8) (e->reaches ? 1 : 0);
+			for (k = 0; k < 4; k++)
+				b[4 + k] = (guint8) (e->connects >> (k * 8));
 			h = lrg_voxel_fnv64 (h, b, sizeof (b));
 		}
 	}

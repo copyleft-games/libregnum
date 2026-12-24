@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  *
  * Most sources and most listeners of one #LrgAirWave.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 #define LRG_AIR_WAVE_MAX_POINTS (64)
 
@@ -44,7 +44,7 @@ G_BEGIN_DECLS
  *
  * Where an air system runs.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 typedef enum
 {
@@ -63,7 +63,7 @@ GType lrg_air_backend_get_type (void) G_GNUC_CONST;
  *
  * Returns: metres a second in dry air: 343.2 at 20 degrees Celsius
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_speed_of_sound (gfloat kelvin);
@@ -78,7 +78,7 @@ gfloat lrg_air_speed_of_sound (gfloat kelvin);
  *
  * Returns: 0 .. 0.638
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_wall_admittance (gfloat absorption);
@@ -109,7 +109,7 @@ G_DECLARE_FINAL_TYPE (LrgAirWave, lrg_air_wave, LRG, AIR_WAVE, GObject)
  * Returns: (transfer full) (nullable): a new #LrgAirWave; %NULL for too many
  *   cells, or with %LRG_AIR_BACKEND_GPU when that is not to be had
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirWave * lrg_air_wave_new (LrgAirSnapshot  *snapshot,
@@ -127,7 +127,7 @@ LrgAirWave * lrg_air_wave_new (LrgAirSnapshot  *snapshot,
  *
  * Returns: where it runs: the processor or the graphics card
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirBackend lrg_air_wave_get_backend (LrgAirWave *self);
@@ -138,7 +138,7 @@ LrgAirBackend lrg_air_wave_get_backend (LrgAirWave *self);
  *
  * Returns: steps for a second of sound, the sample rate of all its signals
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_wave_get_rate (LrgAirWave *self);
@@ -150,7 +150,7 @@ gdouble lrg_air_wave_get_rate (LrgAirWave *self);
  * Returns: the highest frequency it is good for, in Hz: six cells a wave,
  *   where waves along the axes are 3 % late
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_wave_get_max_frequency (LrgAirWave *self);
@@ -165,7 +165,7 @@ gfloat lrg_air_wave_get_max_frequency (LrgAirWave *self);
  *
  * Returns: how many cells there are
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_wave_get_n_cells (LrgAirWave *self,
@@ -181,7 +181,7 @@ guint lrg_air_wave_get_n_cells (LrgAirWave *self,
  *
  * Returns: the edge of a cell in metres
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_wave_get_origin (LrgAirWave *self,
@@ -194,7 +194,7 @@ gfloat lrg_air_wave_get_origin (LrgAirWave *self,
  *
  * Goes on in a place that changed: a door that turned, a wall that broke.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wave_set_snapshot (LrgAirWave     *self,
@@ -216,7 +216,7 @@ void lrg_air_wave_set_snapshot (LrgAirWave     *self,
  * Returns: %FALSE when there is no open space at @point or there are too many
  *   sounds
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_wave_play (LrgAirWave   *self,
@@ -239,7 +239,7 @@ gboolean lrg_air_wave_play (LrgAirWave   *self,
  *
  * Returns: (transfer full) (array length=out_n): the samples
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_air_wave_make_impulse (LrgAirWave *self,
@@ -257,7 +257,7 @@ gfloat * lrg_air_wave_make_impulse (LrgAirWave *self,
  * Returns: the number of the listener, from 0; -1 when there is no open space
  *   at @point or there are too many
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_air_wave_add_listener (LrgAirWave   *self,
@@ -271,7 +271,7 @@ gint lrg_air_wave_add_listener (LrgAirWave   *self,
  * Lets time go on.  On the graphics card this returns before the work is
  * done.  Only the part of the place that sound can have reached is worked on.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wave_run (LrgAirWave *self,
@@ -283,7 +283,7 @@ void lrg_air_wave_run (LrgAirWave *self,
  *
  * Returns: the steps asked for since the field was still
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint64 lrg_air_wave_get_step (LrgAirWave *self);
@@ -301,7 +301,7 @@ guint64 lrg_air_wave_get_step (LrgAirWave *self);
  * Returns: (transfer none) (array length=out_n) (nullable): the samples, valid
  *   until the field changes
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_air_wave_get_recording (LrgAirWave *self,
@@ -316,7 +316,7 @@ const gfloat * lrg_air_wave_get_recording (LrgAirWave *self,
  *
  * The whole field, in pascal; waits for the graphics card.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wave_read_pressure (LrgAirWave *self,
@@ -333,7 +333,7 @@ void lrg_air_wave_read_pressure (LrgAirWave *self,
  *
  * Returns: 0 or more
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_wave_get_energy (LrgAirWave *self);
@@ -345,7 +345,7 @@ gdouble lrg_air_wave_get_energy (LrgAirWave *self);
  * Makes the field still again and forgets sounds and recordings; listeners
  * stay.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wave_reset (LrgAirWave *self);

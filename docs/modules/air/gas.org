@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Gas in rooms
 #+end_quote
 
-The air in the rooms of an [[file:grid.org][LrgAirSnapshot]]: each room has one pressure, temperature and mixture. Gas flows through openings, cracks, fans and holes in tanks by the pressure and the weight of the air on both sides, and trades heat with the walls. Since 0.35. In a level =LrgAirFlowComponent= does it ([[file:flow.org][flow.org]]); this is what it is made of.
+The air in the rooms of an [[file:grid.org][LrgAirSnapshot]]: each room has one pressure, temperature and mixture. Gas flows through openings, cracks, fans and holes in tanks by the pressure and the weight of the air on both sides, and trades heat with the walls. Since 0.36. In a level =LrgAirFlowComponent= does it ([[file:flow.org][flow.org]]); this is what it is made of.
 
 ** Example
 :PROPERTIES:

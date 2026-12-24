@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > From code
 #+end_quote
 
-What a game does with the air, in C, Python, JavaScript and Lua. Every piece of code on this page is compiled or run by the tests: C by =make -C tests check-doc-snippets=, the scripts by =tests/test-scripting-air.c=, whose whole scripts are =tests/fixtures/air.py=, =air.js= and =air.lua=. They all use =examples/data/air/start.rlevel=, the two rooms of [[file:start.org][Air from zero]]. Since 0.35.
+What a game does with the air, in C, Python, JavaScript and Lua. Every piece of code on this page is compiled or run by the tests: C by =make -C tests check-doc-snippets=, the scripts by =tests/test-scripting-air.c=, whose whole scripts are =tests/fixtures/air.py=, =air.js= and =air.lua=. They all use =examples/data/air/start.rlevel=, the two rooms of [[file:start.org][Air from zero]]. Since 0.36.
 
 ** A whole program in C
 :PROPERTIES:

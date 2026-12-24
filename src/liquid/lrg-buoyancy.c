@@ -1474,7 +1474,7 @@ lrg_buoyancy_class_init (LrgBuoyancyClass *klass)
 	 * A body fell into liquid faster than 0.25 m/s.  Emitted during the
 	 * physics step.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	signals[SIGNAL_SPLASH] = g_signal_new ("splash", LRG_TYPE_BUOYANCY, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                       G_TYPE_NONE, 1, LRG_TYPE_LIQUID_SPLASH | G_SIGNAL_TYPE_STATIC_SCOPE);

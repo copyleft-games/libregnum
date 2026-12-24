@@ -1147,7 +1147,7 @@ lrg_audio_source_component_class_init (LrgAudioSourceComponentClass *klass)
 	 * and doppler of this component do not count, and its pitch is the one it
 	 * has when it begins.  0, the default: not.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_AIR_LEVEL] =
 		g_param_spec_float ("air-level", NULL, "Decibels at 1 m, through the air of the level", 0.0f, 200.0f, 0.0f, rw);

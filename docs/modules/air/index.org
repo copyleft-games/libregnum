@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Air
 #+end_quote
 
-One grid of solid and open space, shared by everything that moves through air. The plan is [[file:../../epics/air.org][the Air epic]]; there are the grid, a solver for low-frequency sound on it, sound that travels through levels, shots and blasts, and the air itself: gas in rooms, wind, smoke, and what they do to bodies and cloth. Since 0.35.
+One grid of solid and open space, shared by everything that moves through air. The plan is [[file:../../epics/air.org][the Air epic]]; there are the grid, a solver for low-frequency sound on it, sound that travels through levels, shots and blasts, and the air itself: gas in rooms, wind, smoke, and what they do to bodies and cloth. Since 0.36.
 
 - [[file:start.org][Air from zero]]: a room with a sound in it, then a gun, wind, smoke and water, step by step; what it costs; what it cannot do. *Begin here*
 - [[file:scripting.org][From code]]: whole programs in C, Python, JavaScript and Lua; fans, bottles and leaks; slices and reports

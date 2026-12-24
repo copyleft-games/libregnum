@@ -662,7 +662,7 @@ void lrg_path_tracer_set_atmosphere (LrgPathTracer  *self,
  * lrg_path_tracer_add_world() takes over the smoke of the world's
  * #LrgAirFlowComponent.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_smoke (LrgPathTracer *self,

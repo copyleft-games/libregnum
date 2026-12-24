@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Windows that break
 #+end_quote
 
-A pane of glass that looks at the air on both sides and gives way when that presses harder than it holds: a gust, an explosion in the room, a cabin in space. Since 0.35.
+A pane of glass that looks at the air on both sides and gives way when that presses harder than it holds: a gust, an explosion in the room, a cabin in space. Since 0.36.
 
 #+begin_src yaml
 - name: Pane

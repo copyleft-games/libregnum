@@ -1431,7 +1431,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 *
 	 * A preset of #LrgLiquid.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_LIQUID] = g_param_spec_string ("liquid", NULL, "What it is", "water", rw);
 
@@ -1442,7 +1442,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * update, and again, with nothing in it but #LrgLiquidParticlesComponent:fill,
 	 * when this, the liquid or the cell is changed.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "Size of the box", 0.0f, 1024.0f, 0.0f, rw);
 
@@ -1451,7 +1451,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 *
 	 * Its height.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_SIZE_Y] = g_param_spec_float ("size-y", NULL, "Height of the box", 0.0f, 1024.0f, 0.0f, rw);
 
@@ -1460,7 +1460,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 *
 	 * Its depth.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "Depth of the box", 0.0f, 1024.0f, 0.0f, rw);
 
@@ -1469,7 +1469,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 *
 	 * Edge of a cell in metres.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_CELL] = g_param_spec_float ("cell", NULL, "Edge of a cell", 0.001f, 1.0f, 0.04f, rw);
 
@@ -1478,7 +1478,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 *
 	 * The most there will be.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_MAX] = g_param_spec_uint ("max-particles", NULL, "Most particles", 1, 16777216, 65536, rw);
 
@@ -1488,7 +1488,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * Falls of the flowing liquid at least this high, in metres, become
 	 * particles.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_MIN_FALL] = g_param_spec_float ("min-fall", NULL, "Least height of falls taken", 0.05f, 1000.0f, 0.3f, rw);
 
@@ -1498,7 +1498,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * Whether moving bodies of the physics push it, and float, drift and sink
 	 * in it.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_BODIES] = g_param_spec_boolean ("bodies", NULL, "Bodies push it and float", TRUE, rw);
 
@@ -1507,7 +1507,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 *
 	 * lrg_liquid_renderer_set_smoothing().
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_SMOOTHING] = g_param_spec_float ("smoothing", NULL, "Cells the surface is smoothed over", 0.0f, 20.0f, 2.0f, rw);
 
@@ -1516,7 +1516,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 *
 	 * lrg_liquid_renderer_set_foam().
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_FOAM] = g_param_spec_float ("foam", NULL, "How white spray is", 0.0f, 1.0f, 0.5f, rw);
 
@@ -1526,7 +1526,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * How high the box is full when the level begins, in metres from its
 	 * bottom.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_FILL] = g_param_spec_float ("fill", NULL, "Depth of liquid at the start", 0.0f, 1024.0f, 0.0f, rw);
 
@@ -1537,7 +1537,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * tank.  In the box of an #LrgLiquidComponent it does not count: there the
 	 * sides are always open, and what leaves goes on over the floors.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_OPEN] = g_param_spec_boolean ("open", NULL, "No walls at the sides of the box", FALSE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, props);

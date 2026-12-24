@@ -432,7 +432,7 @@ static const gchar quad_fs[] =
 	"    if (r2 > 1.0) discard;\n"
 	"    vec3 n = vec3(corner, sqrt(1.0 - r2));\n"
 	"    vec3 wn = normalize(mat3(toWorld) * n);\n"
-	"    vec3 light = mix(vec3(0.35, 0.38, 0.42), vec3(0.75, 0.80, 0.85), wn.y * 0.5 + 0.5);\n"
+	"    vec3 light = mix(vec3(0.36, 0.38, 0.42), vec3(0.75, 0.80, 0.85), wn.y * 0.5 + 0.5);\n"
 	"    if (lrg_env_active()) {\n"
 	"        lrg_env_set_point((toWorld * vec4(middle, 1.0)).xyz);\n"
 	"        light = lrg_env_diffuse(wn) + 0.05;\n"
@@ -841,7 +841,7 @@ lrg_liquid_bubbles_component_class_init (LrgLiquidBubblesComponentClass *klass)
 	 *
 	 * A preset of #LrgLiquid: how fast they rise and at what heat it boils.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_LIQUID] = g_param_spec_string ("liquid", NULL, "What they rise in", "water", rw);
 
@@ -851,7 +851,7 @@ lrg_liquid_bubbles_component_class_init (LrgLiquidBubblesComponentClass *klass)
 	 * Air that comes out at the entity, m3/s: a diver 0.0003, an aquarium pump
 	 * 0.00005.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_RATE] = g_param_spec_float ("rate", NULL, "Cubic metres of air a second", 0.0f, 100.0f, 0.0f, rw);
 
@@ -860,7 +860,7 @@ lrg_liquid_bubbles_component_class_init (LrgLiquidBubblesComponentClass *klass)
 	 *
 	 * Of the bubbles of air as they come out, m.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_DIAMETER] = g_param_spec_float ("diameter", NULL, "Of a bubble", 1e-4f, 1.0f, 0.005f, rw);
 
@@ -869,7 +869,7 @@ lrg_liquid_bubbles_component_class_init (LrgLiquidBubblesComponentClass *klass)
 	 *
 	 * Of the place they come from, m.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_RADIUS] = g_param_spec_float ("radius", NULL, "Of the place", 0.0f, 100.0f, 0.05f, rw);
 
@@ -878,7 +878,7 @@ lrg_liquid_bubbles_component_class_init (LrgLiquidBubblesComponentClass *klass)
 	 *
 	 * What heats the liquid from below, in watts; a kitchen's stove 2000.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_POWER] = g_param_spec_float ("power", NULL, "Watts", 0.0f, 1e9f, 0.0f, rw);
 
@@ -888,7 +888,7 @@ lrg_liquid_bubbles_component_class_init (LrgLiquidBubblesComponentClass *klass)
 	 * How much liquid it heats, kg.  What boils away is taken from this, not
 	 * from the flood.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_MASS] = g_param_spec_float ("mass", NULL, "Kilograms over the fire", 0.0f, 1e9f, 1.0f, rw);
 
@@ -898,7 +898,7 @@ lrg_liquid_bubbles_component_class_init (LrgLiquidBubblesComponentClass *klass)
 	 * Of the liquid over the fire, in kelvin: set, how it begins; read, how
 	 * warm it is.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "Kelvin", 1.0f, 5000.0f, 293.15f, rw);
 
@@ -907,7 +907,7 @@ lrg_liquid_bubbles_component_class_init (LrgLiquidBubblesComponentClass *klass)
 	 *
 	 * The most there are at a time.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_MAX] = g_param_spec_uint ("max-bubbles", NULL, "Most bubbles", 1, 100000, 2000, rw);
 	g_object_class_install_properties (object_class, N_PROPS, props);

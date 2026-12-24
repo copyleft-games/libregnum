@@ -761,7 +761,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.31 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.33 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.34 $(CURDIR)/..
-	@bash $(CURDIR)/test-api-coverage.sh --since 0.35 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.36 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \

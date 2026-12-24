@@ -724,7 +724,7 @@ void lrg_foliage_release_gpu (LrgFoliage *self);
  *
  * Bends trees and grass with a wind.  Without it they only sway a little.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_foliage_set_wind (LrgFoliage *self,
@@ -739,7 +739,7 @@ void lrg_foliage_set_wind (LrgFoliage *self,
  *
  * What lrg_foliage_set_wind() set.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_foliage_get_wind (LrgFoliage *self,

@@ -28,7 +28,7 @@ G_BEGIN_DECLS
  * A component (`air-smoke3d` in levels): a source of smoke, heat and wind at
  * its entity.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirSmokeComponent, lrg_air_smoke_component, LRG, AIR_SMOKE_COMPONENT, LrgComponent)
@@ -38,7 +38,7 @@ G_DECLARE_FINAL_TYPE (LrgAirSmokeComponent, lrg_air_smoke_component, LRG, AIR_SM
  *
  * Returns: (transfer full): a new #LrgAirSmokeComponent
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSmokeComponent * lrg_air_smoke_component_new (void);

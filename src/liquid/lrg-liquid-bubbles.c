@@ -311,8 +311,8 @@ lrg_liquid_bubbles_advance (LrgLiquidBubbles *self,
 		b->phase += (gfloat) (2.0 * G_PI * 6.0 * dt);
 		if (d > 1.5e-3 && d < 8e-3 && self->liquid->viscosity < 0.01f)
 		{
-			b->p[0] += (gfloat) (0.35 * u * cos (b->phase) * dt);
-			b->p[2] += (gfloat) (0.35 * u * sin (b->phase) * dt);
+			b->p[0] += (gfloat) (0.36 * u * cos (b->phase) * dt);
+			b->p[2] += (gfloat) (0.36 * u * sin (b->phase) * dt);
 		}
 		b->p[0] += s.velocity[0] * dt;
 		b->p[1] += (gfloat) ((u + s.velocity[1]) * dt);

@@ -488,7 +488,7 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 *
 	 * Of the explosive, in kg.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_MASS] = g_param_spec_double ("mass", NULL, "Mass of the explosive, in kg", 1e-6, 1e6, 0.15,
 	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -498,7 +498,7 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 *
 	 * What it is: a name of lrg_blast_get_equivalence().
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_EXPLOSIVE] = g_param_spec_string ("explosive", NULL, "What it is", "tnt",
 	                                                  G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -508,7 +508,7 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 *
 	 * Whether it lies on the ground, which sends its wave back up at once.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_ON_GROUND] = g_param_spec_boolean ("on-ground", NULL, "Whether it lies on the ground", TRUE,
 	                                                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -519,7 +519,7 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 * Seconds after the level begins until it goes off; below 0 it waits for
 	 * lrg_air_charge_component_detonate().
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_FUSE] = g_param_spec_double ("fuse", NULL, "Seconds until it goes off; below 0 it waits", -1.0, 1e9, -1.0,
 	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -530,7 +530,7 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 * Joules of damage for each joule that meets a destructible.  Panes break
 	 * by pressure whatever it is.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_DAMAGE] = g_param_spec_double ("damage", NULL, "Damage for the energy of the wave", 0.0, 1e6, 1.0,
 	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -542,7 +542,7 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 * wave goes on as in the open.  Above 32 m they are seen in cells of
 	 * 50 cm instead of 25.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_WALLS] = g_param_spec_double ("walls", NULL, "How far around it walls count, in m", 0.0, 100.0, 16.0,
 	                                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -553,7 +553,7 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 * Whether it is about to go off or has.  Setting it lights the fuse, one of 0 s
 	 * when #LrgAirChargeComponent:fuse is less; taking it back puts it out.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	properties[PROP_LIT] = g_param_spec_boolean ("lit", NULL, "Whether its fuse burns", FALSE,
 	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -567,7 +567,7 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 *
 	 * It has gone off: smoke, shaking cameras, score.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	signals[SIGNAL_EXPLODED] = g_signal_new ("exploded", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                         G_TYPE_NONE, 2, G_TYPE_DOUBLE, G_TYPE_DOUBLE);

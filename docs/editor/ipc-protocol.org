@@ -1368,7 +1368,7 @@ Registered by =lrg_editor_water_editor_install()= (=src/editor/ui/data/lrg-edito
 :PROPERTIES:
 :CUSTOM_ID: ipc-air
 :END:
-The air of the open level ([[file:air.org][Air]]). Registered by the server itself (=src/editor/lrg-editor-server-air.c=), so they work headless; =air.show= and =air.slice= by the application. What they say comes from a world made from a copy of the level without its scripts, which is kept until the level changes. Changes are one undo step each. Since 0.35.
+The air of the open level ([[file:air.org][Air]]). Registered by the server itself (=src/editor/lrg-editor-server-air.c=), so they work headless; =air.show= and =air.slice= by the application. What they say comes from a world made from a copy of the level without its scripts, which is kept until the level changes. Changes are one undo step each. Since 0.36.
 
 | Method | Params | Result |
 |--------+--------+--------|

@@ -36,7 +36,7 @@ G_DECLARE_FINAL_TYPE (LrgAirForces, lrg_air_forces, LRG, AIR_FORCES, GObject)
  *
  * Returns: (transfer full): a new #LrgAirForces
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirForces * lrg_air_forces_new (LrgAirFlow *flow);
@@ -53,7 +53,7 @@ LrgAirForces * lrg_air_forces_new (LrgAirFlow *flow);
  *
  * Returns: how many bodies the air moved
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_forces_apply (LrgAirForces     *self,
@@ -71,7 +71,7 @@ guint lrg_air_forces_apply (LrgAirForces     *self,
  *
  * Sets what is special about a body.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_forces_set_body (LrgAirForces *self,
@@ -91,7 +91,7 @@ void lrg_air_forces_set_body (LrgAirForces *self,
  *
  * Returns: %FALSE when it was left alone
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_forces_get_body_force (LrgAirForces *self,
@@ -114,7 +114,7 @@ gboolean lrg_air_forces_get_body_force (LrgAirForces *self,
  *
  * The force of an even wind on a shape.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_drag_on_shape (LrgPhysicsShape *shape,
@@ -136,7 +136,7 @@ void lrg_air_drag_on_shape (LrgPhysicsShape *shape,
  * controllers, which are no bodies: divide by 75 kg, and compare with the 0.6
  * or so of their weight that shoes hold.
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_drag_on_person (gfloat        density,
@@ -161,7 +161,7 @@ void lrg_air_drag_on_person (gfloat        density,
  * Returns: the force against what the shoes hold: from about 0.3 on a person
  *   leans against it, from 1 on they slide.  %G_MAXDOUBLE without any grip
  *
- * Since: 0.35
+ * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_flow_push_person (LrgAirFlow   *self,

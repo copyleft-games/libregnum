@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Wind
 #+end_quote
 
-One wind for a level. It bends round buildings and over hills, is calm behind them, comes in gusts, and presses on facades. Since 0.35. In a level =LrgAirFlowComponent= makes it ([[file:flow.org][flow.org]]).
+One wind for a level. It bends round buildings and over hills, is calm behind them, comes in gusts, and presses on facades. Since 0.36. In a level =LrgAirFlowComponent= makes it ([[file:flow.org][flow.org]]).
 
 #+begin_src c :snippet run
 int

@@ -128,7 +128,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 *
 	 * What comes in, m3/s; negative for a drain.  Change it to open or close.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	source_props[SOURCE_RATE] = g_param_spec_float ("rate", NULL, "Cubic metres a second", -1000.0f, 1000.0f, 0.0f, rw);
 
@@ -137,7 +137,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 *
 	 * How wide it is, in metres.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	source_props[SOURCE_RADIUS] = g_param_spec_float ("radius", NULL, "Metres", 0.0f, 1000.0f, 0.2f, rw);
 
@@ -146,7 +146,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 *
 	 * Velocity it comes in with.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	source_props[SOURCE_VELOCITY_X] = g_param_spec_float ("velocity-x", NULL, "m/s", -100.0f, 100.0f, 0.0f, rw);
 
@@ -155,7 +155,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 *
 	 * Velocity it comes in with, upward.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	source_props[SOURCE_VELOCITY_Y] = g_param_spec_float ("velocity-y", NULL, "m/s", -100.0f, 100.0f, 0.0f, rw);
 
@@ -164,7 +164,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 *
 	 * Velocity it comes in with.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	source_props[SOURCE_VELOCITY_Z] = g_param_spec_float ("velocity-z", NULL, "m/s", -100.0f, 100.0f, 0.0f, rw);
 
@@ -173,7 +173,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 *
 	 * m3 that are there at once when the level begins.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	source_props[SOURCE_VOLUME] = g_param_spec_float ("volume", NULL, "Cubic metres at the start", 0.0f, 1e9f, 0.0f, rw);
 
@@ -184,7 +184,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 * height above the entity, in metres: a pool, a bath, a flooded cellar.
 	 * 0 for nothing.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	source_props[SOURCE_FILL] = g_param_spec_float ("fill", NULL, "Height of the surface at the start", 0.0f, 1e4f, 0.0f, rw);
 
@@ -194,7 +194,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 * Whether it is a jet of the #LrgLiquidParticlesComponent whose box it is
 	 * in, with its radius and velocity; a rate of 0 closes it.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	source_props[SOURCE_JET] = g_param_spec_boolean ("jet", NULL, "Comes out as particles", FALSE,
 	                                                 G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -1027,7 +1027,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 *
 	 * A preset of #LrgLiquid.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_LIQUID] = g_param_spec_string ("liquid", NULL, "What flows", "water", rw);
 
@@ -1037,7 +1037,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 * Size of the box around the entity in which liquid flows, m.  0 for
 	 * none: bodies still float in drawn water.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "Size of the box", 0.0f, 4096.0f, 0.0f, rw);
 
@@ -1046,7 +1046,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 *
 	 * Its height.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_SIZE_Y] = g_param_spec_float ("size-y", NULL, "Height of the box", 0.0f, 4096.0f, 0.0f, rw);
 
@@ -1055,7 +1055,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 *
 	 * Its depth.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "Depth of the box", 0.0f, 4096.0f, 0.0f, rw);
 
@@ -1064,7 +1064,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 *
 	 * Edge of a cell in metres.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_CELL] = g_param_spec_float ("cell", NULL, "Edge of a cell", 0.02f, 8.0f, 0.25f, rw);
 
@@ -1073,7 +1073,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 *
 	 * Whether doors and destruction change where the liquid goes.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_FOLLOW] = g_param_spec_boolean ("follow", NULL, "Follow changes of the level", TRUE, rw);
 
@@ -1082,7 +1082,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 *
 	 * Whether liquid acts on the bodies of the world.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_FLOATING] = g_param_spec_boolean ("floating", NULL, "Bodies float", TRUE, rw);
 
@@ -1091,7 +1091,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 *
 	 * How deep the water of #LrgWaterComponent is, m, for the bodies in it.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_WATER_DEPTH] = g_param_spec_float ("water-depth", NULL, "Depth of drawn water", 0.0f, 1e5f, 50.0f, rw);
 
@@ -1100,7 +1100,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 *
 	 * Manning's n of the floors (lrg_liquid_flow_set_roughness()).
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_MANNING] = g_param_spec_float ("roughness", NULL, "Manning's n of the floors", 0.0f, 1.0f, 0.012f, rw);
 
@@ -1109,7 +1109,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 *
 	 * Rain on every floor under the open sky, mm an hour.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_RAIN] = g_param_spec_float ("rain", NULL, "Rain in mm an hour", 0.0f, 1e5f, 0.0f, rw);
 
@@ -1119,7 +1119,7 @@ lrg_liquid_component_class_init (LrgLiquidComponentClass *klass)
 	 * Whether the frame is copied, for reflection and to look through the
 	 * surface.
 	 *
-	 * Since: 0.35
+	 * Since: 0.36
 	 */
 	props[PROP_CAPTURE] = g_param_spec_boolean ("capture", NULL, "See through the surface", TRUE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, props);
