@@ -35,6 +35,23 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Liquids* ([[file:modules/liquid/index.org][module]]): floods over every storey of a level (=liquid3d=), splashes and jets in three dimensions (=liquid-particles3d=), bodies that float and sink by their shape, pours and splashes that are heard. 3D water feels the wind, pushes bodies with its jets and leaves its box; bubbles and steam are drawn (=liquid-bubbles3d=); under water is heard as under water; floods are read in the background and saved without what bodies displace.
 - *Compute shaders* ([[file:modules/graphics/gpu-compute.org][page]]): =LrgGpuCompute= runs programs in the ordinary window where the driver gives OpenGL 4.3 or ES 3.1, and without a window through EGL. The engine still asks for OpenGL 3.3.
 
+** 0.35.2
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-35-2
+:END:
+- *Passwords leave nothing behind*: an =LrgTextInput= in password mode overwrites every text it held before freeing it. Each key made a new string, and the old ones stayed readable in the heap.
+- =lrg_text_layout_link_at()= does not find a link under a covered spoiler.
+
+** 0.35.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-35-1
+:END:
+- *Text written by somebody else* ([[file:modules/ui/widgets/text-layout.org][page]]): =LrgTextLayout= wraps, styles, hit-tests and selects proportional text by byte ranges and never parses it. =LrgTextArea= ([[file:modules/ui/widgets/text-area.org][page]]) is the entry and reader on top of it.
+- *Lists with rows of any height* ([[file:modules/ui/widgets/flow-list.org][page]]): =LrgFlowList= is virtualised, keeps its place by item and can follow its end, for chats and feeds.
+- *Particles in a user interface* ([[file:modules/particles/system.org::#particle-system-paint][page]]): =lrg_particle_system_paint()= draws a system into a paint list with one of six =LrgParticleGlyph= looks.
+- *Effects from files* ([[file:modules/paint/index.org::#paint-effect-snippets][page]]): =lrg_paint_effect_update()= replaces a user effect's source, =lrg_paint_renderer_check_effect()= says whether a snippet compiles before it can spoil the others.
+- =lrg_paint_font_new_for_family()= finds a style of a family: ="Inter:bold"=. It refused the match before.
+
 ** 0.35.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-35-0

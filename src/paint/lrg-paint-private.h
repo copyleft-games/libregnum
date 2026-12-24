@@ -128,6 +128,7 @@ guint _lrg_paint_effect_get_serial (void);
  *   and `vec4 lrg_user_effect (int id, LrgEffect fx)`, or %NULL when no
  *   user effect is registered
  */
-gchar * _lrg_paint_effect_build_user_source (void);
+gchar * _lrg_paint_effect_build_user_source (const gchar *candidate,
+                                             gint         replace_id);
 
 G_END_DECLS

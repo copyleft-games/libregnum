@@ -316,4 +316,29 @@ gint lrg_paint_effect_register (const gchar  *name,
                                 const gchar  *glsl_snippet,
                                 GError      **error);
 
+/**
+ * lrg_paint_effect_update:
+ * @effect_id: id of a user effect, from lrg_paint_effect_register()
+ * @glsl_snippet: its new source, as for lrg_paint_effect_register()
+ * @error: return location for a #GError
+ *
+ * Replaces the source of a user effect. Everything drawn with @effect_id
+ * changes from the next frame on. This is how a shader that is being
+ * written is tried again and again: registering each version would run out
+ * of ids, and their helper functions would clash.
+ *
+ * All user effects are compiled as one program, so one that does not
+ * compile spoils them all: ask lrg_paint_renderer_check_effect() first
+ * about source that is not your own.
+ *
+ * Returns: %FALSE with %G_IO_ERROR_INVALID_ARGUMENT for a bad snippet or
+ *   %G_IO_ERROR_NOT_FOUND for an id that is no user effect
+ *
+ * Since: 0.35.1
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_paint_effect_update (gint          effect_id,
+                                  const gchar  *glsl_snippet,
+                                  GError      **error);
+
 G_END_DECLS

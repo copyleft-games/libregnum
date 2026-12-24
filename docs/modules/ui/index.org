@@ -79,6 +79,9 @@ Related:
 | =LrgOverlay= | [[file:widgets/overlay.org][overlay]] | container |
 | =LrgDialog= | [[file:widgets/dialog.org][dialog]] | popup container |
 | =LrgListView= | [[file:widgets/list-view.org][list-view]] | container |
+| =LrgFlowList= | [[file:widgets/flow-list.org][flow-list]] | container |
+| =LrgTextArea= | [[file:widgets/text-area.org][text-area]] | widget |
+| =LrgTextLayout= | [[file:widgets/text-layout.org][text-layout]] | object |
 | =LrgTabView= | [[file:tab-view.org][tab-view]] | container |
 | =LrgButton= | [[file:widgets/button.org][button]] | control |
 | =LrgLabel= | [[file:widgets/label.org][label]] | display |
@@ -255,7 +258,7 @@ Widgets report preferred sizes (=measure=) and declare margin, alignment, fill w
 | =lrg-ui-event.h= | =LrgUIEvent= |
 | =lrg-theme.h= | =LrgTheme= |
 | =lrg-style.h= | =LrgPartLook=, =LrgStyleRule=, =lrg_color_parse()= |
-| =lrg-vbox.h=, =lrg-hbox.h=, =lrg-grid.h=, =lrg-panel.h=, =lrg-scroll-box.h=, =lrg-overlay.h=, =lrg-list-view.h=, =lrg-tab-view.h=, =lrg-dialog.h= | containers |
+| =lrg-vbox.h=, =lrg-hbox.h=, =lrg-grid.h=, =lrg-panel.h=, =lrg-scroll-box.h=, =lrg-overlay.h=, =lrg-list-view.h=, =lrg-flow-list.h=, =lrg-tab-view.h=, =lrg-dialog.h= | containers |
 | =lrg-button.h=, =lrg-label.h=, =lrg-checkbox.h=, =lrg-slider.h=, =lrg-spin-box.h=, =lrg-combo-box.h=, =lrg-text-input.h=, =lrg-progress-bar.h=, =lrg-image.h=, =lrg-separator.h= | widgets |
 | =lrg-toast.h=, =lrg-toast-queue.h=, =lrg-tooltip.h=, =lrg-tooltip-layout.h= | notifications and tooltips |
 | =lrg-drag.h=, =lrg-drop-target.h= | drag and drop (0.8.1) |

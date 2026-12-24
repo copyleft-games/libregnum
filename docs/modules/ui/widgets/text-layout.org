@@ -1,0 +1,72 @@
+#+title: Text Layout
+#+description: LrgTextLayout: styled, wrapped, proportional text with hit testing
+#+authors: Zach Podbielniak
+#+categories: libregnum ui widgets
+#+created: 2026-12-24T14:40:00-05:00
+#+updated: 2026-12-24T14:40:00-05:00
+#+version: 0.1
+
+* Text Layout
+:PROPERTIES:
+:CUSTOM_ID: text-layout
+:END:
+=LrgTextLayout= wraps proportional text to a width and draws it, with styling given as byte ranges. It is an object, not a widget: a widget of yours owns one (or several, as a chat message does) and paints them where it likes. [[file:text-area.org][LrgTextArea]] is the ready-made widget on top of it.
+
+It never parses its text. =[b]=, =**bold**= or =[link](url)= in the string are drawn as typed, which makes it the one to use for text somebody else wrote. Text with markup of your own belongs in [[file:markdown-label.org][LrgMarkdownLabel]].
+
+** Spans
+:PROPERTIES:
+:CUSTOM_ID: text-layout-spans
+:END:
+#+begin_src C
+g_autoptr(LrgTextLayout) layout = lrg_text_layout_new ("see the docs");
+GrlColor                 blue = { 137, 180, 250, 255 };
+
+lrg_text_layout_set_width (layout, 320.0f);
+lrg_text_layout_add_span (layout, 8, 12, LRG_TEXT_LAYOUT_STYLE_UNDERLINE, &blue, NULL, 1.0f, "https://example.org");
+lrg_text_layout_paint (layout, list, x, y, &white);
+#+end_src
+
+- Overlapping spans combine: styles add up, scales multiply, and the span added last gives colour, background and link.
+- Ranges past the end are clamped, empty ones ignored, and an index inside a character moves back to its start.
+- =lrg_text_layout_add_object()= shows a picture in place of a range, a custom emoji for its =:shortcode:=. Pass no texture while it loads: the room is kept.
+- =LRG_TEXT_LAYOUT_STYLE_CONCEAL= covers a spoiler until =lrg_text_layout_set_reveal()=. A link under it is not found by =lrg_text_layout_link_at()= while it is covered.
+- =lrg_text_layout_set_text()= drops all spans; =lrg_text_layout_clear_spans()= keeps the text. =lrg_text_layout_get_n_spans()= counts them.
+
+** Fonts and size
+:PROPERTIES:
+:CUSTOM_ID: text-layout-fonts
+:END:
+=lrg_text_layout_set_fonts()= takes a regular, bold, italic and monospace =LrgPaintFont=. Each may be =NULL=: the default font stands in for the regular one, bold is thickened, italic and monospace fall back to regular. =lrg_paint_font_new_for_family ("Inter:bold", ...)= finds a bold file. =lrg_text_layout_set_font_size()= and =lrg_text_layout_set_line_height()= (a factor, 1.4 by default) set the rest.
+
+** Lines
+:PROPERTIES:
+:CUSTOM_ID: text-layout-lines
+:END:
+- =lrg_text_layout_set_width()=: where lines wrap; 0 never wraps. Lines break after spaces, hyphens and slashes, around characters of scripts written without spaces, and inside a word only when it is longer than a whole line.
+- =lrg_text_layout_set_max_lines()=: more text ends in an ellipsis (=lrg_text_layout_is_ellipsized()=).
+- =lrg_text_layout_get_size()=, =lrg_text_layout_get_n_lines()=, =lrg_text_layout_get_line()=: empty text and text ending in a newline have a last, empty line for a caret.
+
+** Points and carets
+:PROPERTIES:
+:CUSTOM_ID: text-layout-points
+:END:
+- =lrg_text_layout_index_at()= turns a point into a byte index, always between graphemes; =lrg_text_layout_get_cursor()= is the way back.
+- =lrg_text_layout_link_at()= gives the link under a point, =lrg_text_layout_get_line_at()= the line of an index.
+- =lrg_text_layout_foreach_rect()= gives the rectangles of a range, for a selection. =lrg_text_layout_paint_range()= draws only a range.
+- =lrg_text_next_grapheme()=, =lrg_text_previous_grapheme()= and =lrg_text_word_bounds()= step through text as a reader sees it: a letter with its accents, a flag or an emoji family is one step.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: text-layout-pitfalls
+:END:
+- Control characters and bidi controls (=U+202E= and kin) take no room and draw nothing, so a name cannot turn the text around it backwards.
+- A paragraph's direction follows its first strong letter; right-to-left paragraphs align right when a width is set. Mixed directions inside one stretch of the same style are drawn correctly, but a caret inside the smaller part is only approximate.
+- Shaping is that of [[file:../../paint/text.org][painted text]]: no Indic scripts.
+- =lrg_text_layout_paint()= skips lines outside the paint list's clip, so a very long text is cheap to scroll.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: text-layout-see-also
+:END:
+- [[file:text-area.org][Text area]], [[file:markdown-label.org][Markdown label]], [[file:flow-list.org][Flow list]]

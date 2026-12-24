@@ -373,6 +373,24 @@ move_to (LrgTextInput *self,
 }
 
 /*
+ * free_text:
+ *
+ * Frees a text of the entry. A password's is overwritten first: every key
+ * makes a new string, and the old ones would stay readable in the heap.
+ */
+static void
+free_text (LrgTextInput *self,
+           gchar        *text)
+{
+    volatile gchar *p = text;
+
+    if (self->password_mode)
+        while (p != NULL && *p != '\0')
+            *p++ = '\0';
+    g_free (text);
+}
+
+/*
  * replace_range:
  * @start: first character to replace
  * @end: one past the last character to replace
@@ -389,7 +407,8 @@ replace_range (LrgTextInput *self,
                gint          end,
                const gchar  *insert)
 {
-    g_autoptr(GString) clean = g_string_new (NULL);
+    /* sized once: a string that grows leaves its old self behind */
+    GString           *clean = g_string_sized_new (insert != NULL ? strlen (insert) + 1 : 1);
     GString           *result;
     const gchar       *base = self->text != NULL ? self->text : "";
     const gchar       *p0;
@@ -418,16 +437,21 @@ replace_range (LrgTextInput *self,
     }
 
     if (start == end && added == 0)
+    {
+        free_text (self, g_string_free (clean, FALSE));
         return;
+    }
 
     /* 2. Splice */
     p0 = g_utf8_offset_to_pointer (base, start);
     p1 = g_utf8_offset_to_pointer (base, end);
-    result = g_string_new_len (base, p0 - base);
+    result = g_string_sized_new (strlen (base) + clean->len + 1);
+    g_string_append_len (result, base, p0 - base);
     g_string_append_len (result, clean->str, (gssize) clean->len);
     g_string_append (result, p1);
 
-    g_free (self->text);
+    free_text (self, g_string_free (clean, FALSE));
+    free_text (self, self->text);
     self->text = g_string_free (result, FALSE);
 
     /* 3. Cursor after the insertion, nothing selected */
@@ -1103,7 +1127,7 @@ lrg_text_input_finalize (GObject *object)
 {
     LrgTextInput *self = LRG_TEXT_INPUT (object);
 
-    g_free (self->text);
+    free_text (self, self->text);
     g_free (self->placeholder);
 
     G_OBJECT_CLASS (lrg_text_input_parent_class)->finalize (object);
@@ -1523,7 +1547,7 @@ lrg_text_input_set_text (LrgTextInput *self,
     if (g_strcmp0 (self->text, text) == 0)
         return;
 
-    g_free (self->text);
+    free_text (self, self->text);
     self->text = g_strdup (text);
 
     /* Keep the cursor and anchor inside the new text */

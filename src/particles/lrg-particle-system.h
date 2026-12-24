@@ -18,6 +18,7 @@
 #include "../lrg-enums.h"
 #include "../graphics/lrg-drawable.h"
 #include "lrg-particle.h"
+#include "../paint/lrg-paint-list.h"
 #include "lrg-particle-pool.h"
 #include "lrg-particle-emitter.h"
 #include "lrg-particle-force.h"
@@ -1295,5 +1296,35 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_particle_system_get_bounds (LrgParticleSystem *self,
                                          gfloat            *out_min,
                                          gfloat            *out_max);
+
+/**
+ * LrgParticleGlyph:
+ * @LRG_PARTICLE_GLYPH_DOT: a filled circle
+ * @LRG_PARTICLE_GLYPH_GLOW: a circle in a soft halo
+ * @LRG_PARTICLE_GLYPH_RING: an outlined circle with a highlight (bubbles)
+ * @LRG_PARTICLE_GLYPH_STREAK: a line along the velocity (comets, rain)
+ * @LRG_PARTICLE_GLYPH_SPARK: a four-pointed twinkle
+ * @LRG_PARTICLE_GLYPH_SHARD: a turning triangle
+ *
+ * How lrg_particle_system_paint() draws a particle.
+ */
+typedef enum
+{
+	LRG_PARTICLE_GLYPH_DOT,
+	LRG_PARTICLE_GLYPH_GLOW,
+	LRG_PARTICLE_GLYPH_RING,
+	LRG_PARTICLE_GLYPH_STREAK,
+	LRG_PARTICLE_GLYPH_SPARK,
+	LRG_PARTICLE_GLYPH_SHARD
+} LrgParticleGlyph;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_particle_glyph_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_PARTICLE_GLYPH (lrg_particle_glyph_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+void lrg_particle_system_paint (LrgParticleSystem *self,
+                                LrgPaintList      *list,
+                                LrgParticleGlyph   glyph);
 
 G_END_DECLS

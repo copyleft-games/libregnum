@@ -313,6 +313,28 @@ valid_name (const gchar *name)
 	return (p - name) <= 48;
 }
 
+/* valid_snippet: the parts of the contract that show without a compiler */
+static gboolean
+valid_snippet (const gchar  *name,
+               const gchar  *glsl_snippet,
+               GError      **error)
+{
+	if (glsl_snippet == NULL || strstr (glsl_snippet, "lrg_effect") == NULL)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+		             "effect '%s': the snippet must define vec4 lrg_effect (LrgEffect fx)",
+		             name);
+		return FALSE;
+	}
+	if (strstr (glsl_snippet, "#version") != NULL || strstr (glsl_snippet, "void main") != NULL)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+		             "effect '%s': the snippet must not contain #version or main()", name);
+		return FALSE;
+	}
+	return TRUE;
+}
+
 gint
 lrg_paint_effect_register (const gchar  *name,
                            const gchar  *glsl_snippet,
@@ -332,19 +354,8 @@ lrg_paint_effect_register (const gchar  *name,
 		             name != NULL ? name : "(null)");
 		return -1;
 	}
-	if (glsl_snippet == NULL || strstr (glsl_snippet, "lrg_effect") == NULL)
-	{
-		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
-		             "effect '%s': the snippet must define vec4 lrg_effect (LrgEffect fx)",
-		             name);
+	if (!valid_snippet (name, glsl_snippet, error))
 		return -1;
-	}
-	if (strstr (glsl_snippet, "#version") != NULL || strstr (glsl_snippet, "void main") != NULL)
-	{
-		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
-		             "effect '%s': the snippet must not contain #version or main()", name);
-		return -1;
-	}
 	if (builtin_id (name) >= 0)
 	{
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS,
@@ -386,6 +397,39 @@ lrg_paint_effect_register (const gchar  *name,
 	return id;
 }
 
+gboolean
+lrg_paint_effect_update (gint          effect_id,
+                         const gchar  *glsl_snippet,
+                         GError      **error)
+{
+	guint      index = (guint) (effect_id - LRG_PAINT_EFFECT_FIRST_USER);
+	gboolean   found = FALSE;
+
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (!valid_snippet ("update", glsl_snippet, error))
+		return FALSE;
+
+	G_LOCK (registry);
+	if (effect_id >= LRG_PAINT_EFFECT_FIRST_USER && user_effects != NULL && index < user_effects->len)
+	{
+		UserEffect *fx = g_ptr_array_index (user_effects, index);
+
+		found = TRUE;
+		if (strcmp (fx->glsl, glsl_snippet) != 0)
+		{
+			g_free (fx->glsl);
+			fx->glsl = g_strdup (glsl_snippet);
+			registry_serial++;
+		}
+	}
+	G_UNLOCK (registry);
+
+	if (!found)
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "%d is not a user effect", effect_id);
+	return found;
+}
+
 guint
 _lrg_paint_effect_get_serial (void)
 {
@@ -410,34 +454,44 @@ _lrg_paint_effect_get_serial (void)
  *   ...
  *   vec4 lrg_user_effect (int id, LrgEffect fx) { ... }
  *
- * Returns NULL when no user effect is registered.
+ * With @candidate, that snippet stands in for the effect @replace_id, or
+ * comes after the others when that is none: what the program would be.
+ *
+ * Returns NULL when there is no user effect at all.
  */
 gchar *
-_lrg_paint_effect_build_user_source (void)
+_lrg_paint_effect_build_user_source (const gchar *candidate,
+                                     gint         replace_id)
 {
 	GString *src;
+	guint    replaced = (guint) (replace_id - LRG_PAINT_EFFECT_FIRST_USER);
+	guint    n;
 	guint    i;
 
 	G_LOCK (registry);
 
-	if (user_effects == NULL || user_effects->len == 0)
+	n = user_effects != NULL ? user_effects->len : 0;
+	if (candidate != NULL && (replace_id < LRG_PAINT_EFFECT_FIRST_USER || replaced >= n))
+		replaced = n++;
+	if (n == 0)
 	{
 		G_UNLOCK (registry);
 		return NULL;
 	}
 
 	src = g_string_new (NULL);
-	for (i = 0; i < user_effects->len; i++)
+	for (i = 0; i < n; i++)
 	{
-		UserEffect *fx = g_ptr_array_index (user_effects, i);
+		const gchar *glsl = candidate != NULL && i == replaced ? candidate
+		                    : ((UserEffect *) g_ptr_array_index (user_effects, i))->glsl;
 
 		g_string_append_printf (src, "#define lrg_effect lrg_user_effect_%u\n", i);
-		g_string_append (src, fx->glsl);
+		g_string_append (src, glsl);
 		g_string_append (src, "\n#undef lrg_effect\n");
 	}
 
 	g_string_append (src, "vec4 lrg_user_effect (int id, LrgEffect fx)\n{\n");
-	for (i = 0; i < user_effects->len; i++)
+	for (i = 0; i < n; i++)
 		g_string_append_printf (src, "    if (id == %u) return lrg_user_effect_%u (fx);\n",
 		                        (guint) LRG_PAINT_EFFECT_FIRST_USER + i, i);
 	g_string_append (src, "    return fx.color1;\n}\n");

@@ -280,6 +280,38 @@ test_effect_register (void)
 	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS);
 }
 
+/* A user effect gets new source under the id it has */
+static void
+test_effect_update (void)
+{
+	g_autoptr(GError)           error = NULL;
+	g_autoptr(LrgPaintRenderer) renderer = lrg_paint_renderer_new ();
+	gint                        id = green_effect_id ();
+
+	g_assert_true (lrg_paint_effect_update (id, "vec4 lrg_effect (LrgEffect fx) { return fx.color2; }", &error));
+	g_assert_no_error (error);
+	g_assert_cmpint (lrg_paint_effect_lookup ("test-green"), ==, id);
+	g_assert_true (lrg_paint_effect_update (id, green_effect, &error));
+	g_assert_no_error (error);
+
+	g_assert_false (lrg_paint_effect_update (id, "nothing", &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+	g_clear_error (&error);
+	g_assert_false (lrg_paint_effect_update (LRG_PAINT_EFFECT_FIRST_USER + LRG_PAINT_EFFECT_MAX_USER, green_effect, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+	g_clear_error (&error);
+	g_assert_false (lrg_paint_effect_update (lrg_paint_effect_lookup ("aurora"), green_effect, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+	g_clear_error (&error);
+
+	/* compiling needs a window */
+	if (!lrg_paint_renderer_is_available ())
+	{
+		g_assert_false (lrg_paint_renderer_check_effect (renderer, green_effect, -1, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_INITIALIZED);
+	}
+}
+
 static void
 test_effect_recording (void)
 {
@@ -1052,6 +1084,48 @@ test_gpu_user_effect (void)
 	UnloadImage (img);
 }
 
+/* A snippet that does not compile is found before it spoils the others,
+ * and a new version of an effect may use its helpers' names again */
+static void
+test_gpu_check_effect (void)
+{
+	static const gchar *helper = "vec4 chk_c (float g) { return vec4 (0.0, g, 0.0, 1.0); }\n"
+	                             "vec4 lrg_effect (LrgEffect fx) { return chk_c (1.0); }\n";
+	static const gchar *broken = "vec4 lrg_effect (LrgEffect fx) { return no_such_thing; }\n";
+	g_autoptr(LrgPaintList)     list = NULL;
+	g_autoptr(GError)           error = NULL;
+	LrgPaintRenderer           *renderer;
+	LrgPaintEffectParams        params;
+	Image                       img;
+	gint                        id = green_effect_id ();
+
+	SKIP_WITHOUT_GL ();
+	renderer = lrg_paint_renderer_get_default ();
+	g_assert_true (lrg_paint_renderer_check_effect (renderer, helper, id, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_paint_effect_update (id, helper, &error));
+	g_assert_no_error (error);
+	/* beside itself its helper would be there twice; in its place it is not */
+	g_assert_true (lrg_paint_renderer_check_effect (renderer, helper, id, &error));
+	g_assert_no_error (error);
+	g_assert_false (lrg_paint_renderer_check_effect (renderer, helper, -1, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+	g_assert_false (lrg_paint_renderer_check_effect (renderer, broken, -1, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+
+	/* the refused ones left nothing behind */
+	list = lrg_paint_list_new ();
+	lrg_paint_effect_params_init_default (&params);
+	params.color1 = C_WHITE;
+	lrg_paint_list_effect (list, 0.0f, 0.0f, (gfloat) TARGET_W, (gfloat) TARGET_H, NULL, id, &params);
+	img = render_list (list);
+	g_assert_cmpuint (pixel (&img, 64, 64).g, >=, 250);
+	g_assert_cmpuint (pixel (&img, 64, 64).r, <=, 5);
+	UnloadImage (img);
+	g_assert_true (lrg_paint_effect_update (id, green_effect, NULL));
+}
+
 /* ==========================================================================
  * GPU: curves
  * ========================================================================== */
@@ -1325,6 +1399,7 @@ main (int   argc,
 	g_test_add_func ("/paint-fx/glass/lerp", test_glass_lerp);
 	g_test_add_func ("/paint-fx/effect/registry", test_effect_registry);
 	g_test_add_func ("/paint-fx/effect/register", test_effect_register);
+	g_test_add_func ("/paint-fx/effect/update", test_effect_update);
 	g_test_add_func ("/paint-fx/effect/recording", test_effect_recording);
 	g_test_add_func ("/paint-fx/effect/time-and-pointer", test_time_and_pointer);
 	g_test_add_func ("/paint-fx/curve/recording", test_curve_recording);
@@ -1345,6 +1420,7 @@ main (int   argc,
 	g_test_add_func ("/paint-fx/gpu/spotlight-follows-pointer", test_gpu_spotlight_follows_pointer);
 	g_test_add_func ("/paint-fx/gpu/ripple-press", test_gpu_ripple_stronger_on_press);
 	g_test_add_func ("/paint-fx/gpu/user-effect", test_gpu_user_effect);
+	g_test_add_func ("/paint-fx/gpu/check-effect", test_gpu_check_effect);
 	g_test_add_func ("/paint-fx/gpu/curve-follows-path", test_gpu_curve_follows_path);
 	g_test_add_func ("/paint-fx/gpu/curve-glow-and-pulses", test_gpu_curve_glow_and_pulses);
 	g_test_add_func ("/paint-fx/gpu/icons", test_gpu_icons_render);
