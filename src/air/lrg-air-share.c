@@ -194,6 +194,14 @@ _lrg_air_share_set_patient (LrgWorld3D *world,
 	level_of (world, TRUE)->patient = patient;
 }
 
+gboolean
+_lrg_air_share_is_patient (LrgWorld3D *world)
+{
+	Level *level = level_of (world, FALSE);
+
+	return level != NULL && level->patient;
+}
+
 gdouble
 _lrg_air_share_get_last (AirShare *self)
 {

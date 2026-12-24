@@ -31,7 +31,7 @@ Air in detail, in a box that goes with the action: smoke that rises, lies under 
 |------+-|
 | =lrg_air_smoke_new()= | for an =LrgAirFlow= with a grid; cells of level 0 to 2 of that |
 | =lrg_air_smoke_step()= | after =lrg_air_flow_step()= |
-| =lrg_air_smoke_set_center()=, =lrg_air_smoke_get_box()= | the box moves in steps of 8 cells and keeps what is in both places; that step takes some 5 ms more of the calling thread |
+| =lrg_air_smoke_set_center()=, =lrg_air_smoke_get_box()= | the box moves in steps of 8 cells and keeps what is in both places; from code that step takes some 9 ms more of the calling thread |
 | =lrg_air_smoke_add_source()=, =lrg_air_smoke_set_source()=, =lrg_air_smoke_remove_source()= | chimneys, vents, burning things |
 | =lrg_air_smoke_puff()= | a muzzle, a blast. Several from the same place before a step are one |
 | =lrg_air_smoke_set_fire()= | every cell of an =LrgFireSystem= that burns |
@@ -81,10 +81,12 @@ Incompressible flow with the lift of warm air, on cells whose volumes and open f
 :END:
 | Cells | | Arc B390, 1 cycle | 2 cycles | calling thread |
 |-------+-+-------------------+----------+----------------|
-| 48 x 32 x 48 | 6 x 4 x 6 m at 12.5 cm | 2.1 ms | 2.9 ms | 1.2 to 1.5 ms |
-| 64 x 40 x 64 | 8 x 5 x 8 m | 3.7 ms | | 2.4 ms |
+| 48 x 32 x 48 | 6 x 4 x 6 m at 12.5 cm | 2.1 ms | 2.9 ms | 1.0 ms, 2.3 in every fourth step |
+| 64 x 40 x 64 | 8 x 5 x 8 m | 3.7 ms | | |
 
-Measured beside other work on the machine. The processor took 40 ms for the smaller box on a machine that was busy with other work: it wants cells twice as large (=smoke-level: 1=).
+Measured beside other work on the machine. On the processor the smaller box takes 25 ms and one of 24 x 16 x 24 cells 4 to 7 (=smoke-level: 1=), with three times as many threads waiting as there are processors.
+
+A box that moves in a level costs the game's thread 1 to 3 ms: another thread looks at the new place, and it is there three steps later. Smoke of a shot waits for it.
 
 ** Where it stops being right
 :PROPERTIES:

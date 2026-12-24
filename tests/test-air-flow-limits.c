@@ -20,7 +20,8 @@
 #endif
 
 #define STEP    (1.0f / 60.0f)
-#define TIMEOUT (60 * G_USEC_PER_SEC)
+/* tools that look at memory make it all some twenty times slower */
+#define TIMEOUT ((g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 900 : 60) * G_USEC_PER_SEC)
 
 /* TRUE in the child, which goes on with the test: with 3 GB at most, and with
  * complaints that do not end it. */
@@ -750,6 +751,71 @@ test_smoke_sources (void)
 	}
 }
 
+static gint stop_now = 0;
+
+static gpointer
+be_busy (gpointer data)
+{
+	volatile guint x;
+
+	while (!g_atomic_int_get (&stop_now))
+		x = GPOINTER_TO_UINT (data);
+	(void) x;
+	return data;
+}
+
+static gint
+compare_times (gconstpointer a,
+               gconstpointer b)
+{
+	const gdouble x = *(const gdouble *) a;
+	const gdouble y = *(const gdouble *) b;
+
+	return x < y ? -1 : x > y;
+}
+
+/* Smoke on a processor that has other things to do: a step waits for its work,
+ * not for every one of its threads to get a turn in each of some 200 rounds,
+ * which took 240 ms here where it takes 10 to 20 now. */
+static void
+test_smoke_busy (void)
+{
+	const guint            n_busy = 2u * g_get_num_processors ();
+	g_autofree GThread   **busy = g_new0 (GThread *, n_busy);
+	House                  h;
+	g_autoptr(LrgAirFlow)  flow = NULL;
+	g_autoptr(LrgAirSmoke) smoke = NULL;
+	gdouble                took[40];
+	guint                  i;
+
+	if (g_getenv ("LRG_TEST_MEMCHECK") != NULL)
+	{
+		g_test_skip ("measures time");
+		return;
+	}
+	make_house (&h);
+	flow = lrg_air_flow_new (h.grid);
+	smoke = smoke_in (flow, 1);
+	(void) lrg_air_smoke_add_source (smoke, in_room[0], 0.3f, NULL, 0.001f, 1000.0f);
+	g_atomic_int_set (&stop_now, 0);
+	for (i = 0; i < n_busy; i++)
+		busy[i] = g_thread_new ("busy", be_busy, NULL);
+	for (i = 0; i < G_N_ELEMENTS (took); i++)
+	{
+		const gint64 start = g_get_monotonic_time ();
+
+		lrg_air_smoke_step (smoke, STEP);
+		took[i] = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+	}
+	g_atomic_int_set (&stop_now, 1);
+	for (i = 0; i < n_busy; i++)
+		g_thread_join (busy[i]);
+	qsort (took, G_N_ELEMENTS (took), sizeof *took, compare_times);
+	g_test_message ("9216 cells: %.1f ms, at best %.1f", took[G_N_ELEMENTS (took) / 2u], took[0]);
+	g_assert_cmpfloat (took[G_N_ELEMENTS (took) / 4u], <, 60.0);
+	g_object_unref (h.grid);
+}
+
 /* ==========================================================================
  * Levels
  * ========================================================================== */
@@ -860,6 +926,44 @@ test_pane_forms (void)
 			g_assert_cmpuint (n, >=, 10);
 		lrg_world3d_fixed_update (world, STEP);
 	}
+}
+
+/* In a level the box goes to a shot within some steps, because another thread
+ * looks at the new place; the smoke of the shot waits for it, and what was in
+ * both places stays. */
+static void
+test_smoke_moves (void)
+{
+	g_autoptr(LrgWorld3D) world = make_level (", smoke: true, smoke-level: 2");
+	const gfloat          here[3] = { 5.0f, 2.0f, 2.0f };
+	const gfloat          there[3] = { 6.6f, 0.5f, 2.0f };
+	LrgAirSmoke          *smoke;
+	gfloat                min[3];
+	gfloat                max[3];
+	guint                 i;
+
+	lrg_component_set_enabled (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Basket"), LRG_TYPE_AIR_SMOKE_COMPONENT), FALSE);
+	for (i = 0; i < 3; i++)
+		lrg_world3d_step (world, STEP);
+	smoke = lrg_air_flow_component_get_smoke (lrg_air_flow_component_find (world));
+	g_assert_nonnull (smoke);
+	/* in the open, in the calm */
+	lrg_air_smoke_puff (smoke, here, 0.4f, NULL, 0.01f, 0.0f);
+	lrg_world3d_step (world, STEP);
+	g_assert_cmpfloat (fabs (soot_of (smoke) / 0.01 - 1.0), <, 0.01);
+	lrg_air_smoke_get_box (smoke, min, max, NULL);
+	g_assert_cmpfloat (max[0], <, there[0]);
+	lrg_air_smoke_set_center (smoke, there);
+	lrg_air_smoke_puff (smoke, there, 0.4f, NULL, 0.02f, 0.0f);
+	for (i = 0; i < 6; i++)
+		lrg_world3d_step (world, STEP);
+	lrg_air_smoke_get_box (smoke, min, max, NULL);
+	g_assert_cmpfloat (max[0], >, there[0]);
+	g_assert_cmpfloat (fabs (soot_of (smoke) / 0.03 - 1.0), <, 0.01);
+	/* and it can end on its way */
+	min[0] = min[1] = min[2] = 0.0f;
+	lrg_air_smoke_set_center (smoke, min);
+	lrg_world3d_step (world, STEP);
 }
 
 /* Sizes, smoke and the component itself go on and off in every order while the
@@ -1076,7 +1180,9 @@ main (int   argc,
 	g_test_add_func ("/air-flow-limits/roughness", test_roughness);
 	g_test_add_func ("/air-flow-limits/sway", test_sway);
 	g_test_add_func ("/air-flow-limits/smoke-sources", test_smoke_sources);
+	g_test_add_func ("/air-flow-limits/smoke-busy", test_smoke_busy);
 	g_test_add_func ("/air-flow-limits/pane-forms", test_pane_forms);
+	g_test_add_func ("/air-flow-limits/smoke-moves", test_smoke_moves);
 	g_test_add_func ("/air-flow-limits/component-changes", test_component_changes);
 	g_test_add_func ("/air-flow-limits/let-go", test_let_go);
 #ifdef __linux__

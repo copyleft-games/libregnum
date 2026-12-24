@@ -44,6 +44,7 @@ G_GNUC_INTERNAL void         _lrg_air_share_sync     (AirShare     *self,
  * later because another thread works it out. */
 G_GNUC_INTERNAL void         _lrg_air_share_set_patient (LrgWorld3D *world,
                                                          gboolean    patient);
+G_GNUC_INTERNAL gboolean     _lrg_air_share_is_patient (LrgWorld3D  *world);
 
 /* What the last call took, ms: 0 when it did nothing. */
 G_GNUC_INTERNAL gdouble      _lrg_air_share_get_last (AirShare     *self);

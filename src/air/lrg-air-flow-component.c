@@ -19,6 +19,7 @@
 #include "lrg-air-share-private.h"
 #include "lrg-air-smoke-component.h"
 #include "../world3d/lrg-entity3d.h"
+#include "lrg-air-smoke-private.h"
 
 struct _LrgAirFlowComponent
 {
@@ -400,6 +401,7 @@ lrg_air_flow_component_fixed_update (LrgComponent *component,
 			lead_smoke (self, world);
 		if (++self->waited >= self->pace)
 		{
+			_lrg_air_smoke_set_live (self->smoke, !_lrg_air_share_is_patient (world));
 			lrg_air_smoke_step (self->smoke, MIN (step * (gfloat) self->waited, 0.1f));
 			self->waited = 0;
 		}
