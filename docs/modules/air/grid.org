@@ -86,7 +86,8 @@ follow_the_world (LrgAirGrid      *grid,
 6. *Surfaces.* =LrgAirCell.wall_area= with up to two materials and their =share=; a wall can have another material on each side. Material numbers belong to the grid and never change meaning; =lrg_air_snapshot_get_material()= gives the =LrgAirMaterial=.
 7. *Rooms* are found, not authored: =LrgAirRoom= has volume, surface, box and Sabine's absorption area in each octave; =outside= says that it goes on beyond the grid. Numbers stay through changes. 0 is no room.
 8. *Openings* (=LrgAirOpening=) join two rooms, with area, middle, normal and box: the narrowest place between them. Two rooms can share several.
-9. *Rays* (=lrg_air_snapshot_trace()=) go through the finest level and answer with the plane of the surface, not with the side of a cell.
+9. *Walls* (=LrgAirWall=, =lrg_air_snapshot_get_n_walls()=, =lrg_air_snapshot_get_wall()=) are what is closed between two rooms, up to 0.75 m thick: area, thickness, the material on each side and =leakage=, the open area of cracks. A closed door in a wall is a wall of its own. =room_b= is 0 where there is nothing behind it, and =room_a= again for a thing that stands in the room.
+10. *Rays* (=lrg_air_snapshot_trace()=) go through the finest level and answer with the plane of the surface, not with the side of a cell.
 
 What each system needs of it:
 
@@ -120,6 +121,7 @@ From =tests/test-air-grid.c= and the prototype, cells of 12.5 cm:
 | Gate 2.8 x 2.57 m | 7.21 m^{2} | 7.20 |
 | Window 2 x 2 m | 4.00 m^{2} | 4.00 |
 | Door 0.9 x 2.0 m, open 40 degrees | 0.92 m^{2} | 1.23 |
+| Wall of 8.7 m^{2} with a door in it; the door; what is outside | 8.75, 1.75, 62.5 m^{2} | 8.70, 1.80, 62.5 |
 | 400 rays on a slanted pane, worst distance | 0.9 mm off | |
 
 A door that is half open is therefore up to a quarter too narrow.
@@ -145,5 +147,5 @@ Open air costs next to nothing: 0.7 MiB for 33.5 million cells. Large levels wan
 :END:
 - =lrg_air_grid_new()=, =lrg_air_grid_add_material()=, =lrg_air_grid_update()=
 - =lrg_air_snapshot_get_cell()=, =lrg_air_snapshot_get_room_at()=, =lrg_air_snapshot_get_n_rooms()=, =lrg_air_snapshot_get_room()=, =lrg_air_snapshot_find_room()=, =lrg_air_snapshot_get_n_openings()=, =lrg_air_snapshot_get_opening()=
-- Values: =LrgAirCell= (=lrg_air_cell_copy()=, =lrg_air_cell_free()=), =LrgAirRoom= (=lrg_air_room_copy()=, =lrg_air_room_free()=), =LrgAirOpening= (=lrg_air_opening_copy()=, =lrg_air_opening_free()=), =LrgAirHit= (=lrg_air_hit_copy()=, =lrg_air_hit_free()=)
-- GTypes: =lrg_air_sides_get_type()=, =lrg_air_debug_get_type()=, =lrg_air_cell_get_type()=, =lrg_air_room_get_type()=, =lrg_air_opening_get_type()=, =lrg_air_hit_get_type()=, =lrg_air_snapshot_get_type()=
+- Values: =LrgAirCell= (=lrg_air_cell_copy()=, =lrg_air_cell_free()=), =LrgAirRoom= (=lrg_air_room_copy()=, =lrg_air_room_free()=), =LrgAirOpening= (=lrg_air_opening_copy()=, =lrg_air_opening_free()=), =LrgAirWall= (=lrg_air_wall_copy()=, =lrg_air_wall_free()=), =LrgAirHit= (=lrg_air_hit_copy()=, =lrg_air_hit_free()=)
+- GTypes: =lrg_air_sides_get_type()=, =lrg_air_debug_get_type()=, =lrg_air_cell_get_type()=, =lrg_air_room_get_type()=, =lrg_air_opening_get_type()=, =lrg_air_wall_get_type()=, =lrg_air_hit_get_type()=, =lrg_air_snapshot_get_type()=

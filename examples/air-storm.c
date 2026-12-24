@@ -289,6 +289,7 @@ main (int   argc,
 	static gchar                 *film = NULL;
 	static gchar                 *pictures = NULL;
 	static gchar                 *level_path = NULL;
+	static gchar                 *still = NULL;
 	static gdouble                seconds = 9.0;
 	static gint                   width = 1280;
 	static gint                   height = 720;
@@ -298,6 +299,7 @@ main (int   argc,
 	const GOptionEntry            entries[] = {
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film to PATH.mp4 (needs ffmpeg)", "PATH" },
 		{ "pictures", 'p', 0, G_OPTION_ARG_FILENAME, &pictures, "Write a picture a second to DIR", "DIR" },
+		{ "still", 0, 0, G_OPTION_ARG_FILENAME, &still, "Path trace the last moment to PATH.png", "PATH" },
 		{ "seconds", 's', 0, G_OPTION_ARG_DOUBLE, &seconds, "How long (default 9)", "S" },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &width, "Of the image", "PX" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &height, "Of the image", "PX" },
@@ -341,7 +343,7 @@ main (int   argc,
 		return leaking_tank ();
 	if (space)
 		return lost_air ();
-	live = film == NULL && pictures == NULL;
+	live = film == NULL && pictures == NULL && still == NULL;
 
 	SetTraceLogLevel (LOG_WARNING);
 	lrg_engine_startup (lrg_engine_get_default (), NULL);
@@ -425,6 +427,27 @@ main (int   argc,
 	}
 	if (pipe != NULL)
 		pclose (pipe);
+	if (still != NULL)
+	{
+		g_autoptr(LrgPathTracer) tracer = lrg_path_tracer_new ();
+		LrgPathTracerSettings   *settings = lrg_path_tracer_get_settings (tracer);
+
+		lrg_path_tracer_set_base_dir (tracer, directory);
+		lrg_path_tracer_settings_set_size (settings, 960, 540);
+		g_object_set (settings, "samples", 96u, NULL);
+		(void) lrg_path_tracer_add_world (tracer, world);
+		if (!lrg_path_tracer_render (tracer, NULL, &error))
+		{
+			g_printerr ("air-storm: %s\n", error->message);
+			return 1;
+		}
+		{
+			g_autoptr(GrlImage) image = lrg_path_tracer_develop (tracer);
+
+			if (image == NULL || !grl_image_export (image, still))
+				g_printerr ("air-storm: cannot write %s\n", still);
+		}
+	}
 	if (frame > 0)
 		g_print ("%u frames: world %.2f ms, drawing %.2f ms\n", frame, spent[0] / frame, spent[1] / frame);
 	lrg_world3d_renderer_release (renderer);

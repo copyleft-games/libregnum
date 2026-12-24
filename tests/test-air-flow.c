@@ -390,6 +390,119 @@ test_follow_component (void)
 	g_assert_cmpfloat (fabsf (v[0][0] - v[1][0]) + fabsf (v[0][1] - v[1][1]) + fabsf (v[0][2] + 3.0f - v[1][2]), >, 0.2f);
 }
 
+/* A rotor, a blast and a ball that flies, in calm air. */
+static void
+test_jets (void)
+{
+	g_autoptr(LrgAirFlow)   flow = lrg_air_flow_new (NULL);
+	g_autoptr(LrgAirForces) forces = lrg_air_forces_new (flow);
+	g_autoptr(LrgAirState)  state = NULL;
+	LrgAirState            *more;
+	const gfloat            from[3] = { 0.0f, 10.0f, 0.0f };
+	const gfloat            way[3] = { 2.0f, 0.0f, 0.0f };
+	const gfloat            back[3] = { -1.0f, 0.0f, 0.0f };
+	const gfloat            near_it[3] = { 0.5f, 10.0f, 0.0f };
+	const gfloat            far[3] = { 10.0f, 10.0f, 0.0f };
+	const gfloat            aside[3] = { 10.0f, 14.0f, 0.0f };
+	const gfloat            ball[3] = { 0.0f, 20.0f, 0.0f };
+	const gfloat            over[3] = { 0.0f, 21.001f, 0.0f };
+	const gfloat            before[3] = { 1.001f, 20.0f, 0.0f };
+	const gfloat            speed[3] = { 8.0f, 0.0f, 0.0f };
+	gfloat                  v[3];
+	guint                   jet;
+
+	g_assert_null (lrg_air_flow_get_grid (flow));
+	jet = lrg_air_flow_add_jet (flow, from, way, 0.25f, 12.0f);
+	lrg_air_flow_step (flow, 0.01);
+	state = lrg_air_flow_ref_state (flow);
+	more = lrg_air_state_ref (state);
+	lrg_air_state_get_velocity (more, near_it, v);
+	g_assert_cmpfloat_with_epsilon (v[0], 12.0f, 0.1f);
+	lrg_air_state_get_velocity (more, far, v);
+	/* Um / U0 = 6.06 d / x (Pope, 5.1), d of a round opening of that area */
+	g_assert_cmpfloat_with_epsilon (v[0], 12.0f * 6.06f * 2.0f * sqrtf (0.25f / (gfloat) G_PI) / 10.0f, 0.05f);
+	lrg_air_state_get_velocity (more, aside, v);
+	g_assert_cmpfloat (fabsf (v[0]), <, 0.01f);
+	lrg_air_state_unref (more);
+
+	/* turned round, and away; the old state does not change */
+	lrg_air_flow_set_jet (flow, jet, from, back, 12.0f);
+	lrg_air_flow_step (flow, 0.01);
+	lrg_air_flow_get_velocity (far, v, flow);
+	g_assert_cmpfloat (fabsf (v[0]), <, 0.1f);
+	lrg_air_state_get_velocity (state, far, v);
+	g_assert_cmpfloat (v[0], >, 3.0f);
+	lrg_air_flow_remove_jet (flow, jet);
+
+	lrg_air_flow_puff (flow, from, 2.0f, 30.0f, 0.5f);
+	lrg_air_flow_step (flow, 0.0);
+	lrg_air_flow_get_velocity (far, v, flow);
+	g_assert_cmpfloat_with_epsilon (v[0], 30.0f * 4.0f / 100.0f, 0.01f);
+	lrg_air_flow_step (flow, 0.6);
+	lrg_air_flow_get_velocity (far, v, flow);
+	g_assert_cmpfloat (v[0], ==, 0.0f);
+
+	/* potential flow round a ball: as fast as it before it, half as fast
+	 * backwards beside it */
+	lrg_air_flow_set_mover (flow, 7, ball, 1.0f, speed);
+	lrg_air_flow_step (flow, 0.0);
+	lrg_air_flow_get_velocity (before, v, flow);
+	g_assert_cmpfloat_with_epsilon (v[0], 8.0f, 0.05f);
+	lrg_air_flow_get_velocity (over, v, flow);
+	g_assert_cmpfloat_with_epsilon (v[0], -4.0f, 0.05f);
+	lrg_air_flow_step (flow, 0.0);
+	lrg_air_flow_get_velocity (before, v, flow);
+	g_assert_cmpfloat (v[0], ==, 0.0f);
+
+	/* a body that is told not to feel the air */
+	{
+		g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+		g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_sphere (0.5f);
+		gfloat                      x;
+		gfloat                      z;
+		guint                       id;
+
+		lrg_air_wind_set_velocity (lrg_air_flow_get_wind (flow), 6.0f, 8.0f);
+		lrg_air_wind_get_velocity (lrg_air_flow_get_wind (flow), &x, &z);
+		g_assert_cmpfloat_with_epsilon (x, 6.0f, 0.01f);
+		g_assert_cmpfloat_with_epsilon (z, 8.0f, 0.01f);
+		lrg_air_flow_step (flow, 0.01);
+		lrg_dynamics_world_add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0.5f, from, NULL, &id, NULL);
+		lrg_air_forces_set_body (forces, id, 0.0f, 0.005f);
+		g_assert_cmpuint (lrg_air_forces_apply (forces, world, 0.01f), ==, 0);
+		lrg_air_forces_set_body (forces, id, 1.0f, 0.005f);
+		g_assert_cmpuint (lrg_air_forces_apply (forces, world, 0.01f), ==, 1);
+	}
+}
+
+/* The components from code. */
+static void
+test_components (void)
+{
+	g_autoptr(LrgWorld3D)            world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)           entity = lrg_entity3d_new ();
+	g_autoptr(LrgAirFlowComponent)   air = lrg_air_flow_component_new ();
+	g_autoptr(LrgAirFollowComponent) follow = lrg_air_follow_component_new ();
+
+	g_assert_null (lrg_air_flow_component_get_flow (air));
+	g_assert_null (lrg_air_flow_component_get_forces (air));
+	g_object_set (air, "size-x", 8.0f, "size-y", 4.0f, "size-z", 8.0f, "cell", 0.25f, "pressure", 0.0f, "gravity", 0.0f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (air));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (follow));
+	lrg_world3d_add_entity (world, entity);
+	lrg_world3d_fixed_update (world, 1.0f / 60.0f);
+	g_assert_true (lrg_air_flow_component_find (world) == air);
+	g_assert_nonnull (lrg_air_flow_component_get_forces (air));
+	{
+		const gfloat p[3] = { 1.0f, 2.0f, 1.0f };
+		LrgAirSample sample;
+
+		g_assert_true (lrg_air_flow_sample (lrg_air_flow_component_get_flow (air), p, &sample));
+		g_assert_cmpfloat (sample.pressure, ==, 0.0);
+		g_assert_cmpfloat (lrg_air_sample_get_speed_of_sound (&sample), ==, 0.0);
+	}
+}
+
 static gboolean
 all_wood (LrgFireSystem *self,
           const gdouble *min,
@@ -488,6 +601,8 @@ main (int   argc,
 	g_test_add_func ("/air-flow/door", test_door);
 	g_test_add_func ("/air-flow/followers", test_followers);
 	g_test_add_func ("/air-flow/follow-component", test_follow_component);
+	g_test_add_func ("/air-flow/jets", test_jets);
+	g_test_add_func ("/air-flow/components", test_components);
 	g_test_add_func ("/air-flow/fire", test_fire);
 	return g_test_run ();
 }

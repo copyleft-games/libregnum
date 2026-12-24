@@ -1266,6 +1266,8 @@ g_object_unref (flag);
 :END:
 Registry name =air-surface3d=, since 0.34. What an entity and everything below it is made of for sound, heat and air (=material=), and whether air stops at it at all (=solid=). It does nothing by itself: an =LrgAirGrid= reads it. See [[file:../air/materials.org::#air-surface-component][Air materials]].
 
+=air-flow3d=, =air-follow3d= and =air-smoke3d= give a level wind, air in its rooms, forces on its bodies, and smoke: [[file:../air/flow.org::#air-flow-component][The air of a level]], [[file:../air/smoke.org::#air-smoke-level][Smoke]].
+
 ** LrgLampComponent
 :PROPERTIES:
 :CUSTOM_ID: lamp-component

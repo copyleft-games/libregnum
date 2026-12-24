@@ -14,6 +14,8 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include <raylib.h>
+#include <rlgl.h>
 
 static guint
 box (LrgAirGrid *grid,
@@ -394,6 +396,129 @@ test_card (void)
 	}
 }
 
+static gboolean
+one_cell (LrgFireSystem *self,
+          const gdouble *min,
+          const gdouble *max,
+          const gchar  **material,
+          gdouble       *fraction,
+          const gchar  **owner_id,
+          gpointer       user_data)
+{
+	if (min[0] < 0.9 || max[0] > 2.1 || min[2] < 0.9 || max[2] > 2.1 || min[1] < -0.01 || max[1] > 1.01)
+		return FALSE;
+	*material = "wood";
+	*fraction = 1.0;
+	*owner_id = NULL;
+	return TRUE;
+}
+
+/* Smoke of a level, from its component, from a fire, and in the picture. */
+static void
+test_level (void)
+{
+	g_autoptr(LrgWorld3D)           world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)          entity = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)          chimney = lrg_entity3d_new ();
+	g_autoptr(LrgAirFlowComponent)  air = lrg_air_flow_component_new ();
+	g_autoptr(LrgAirSmokeComponent) source = lrg_air_smoke_component_new ();
+	g_autoptr(LrgDestructionWorld)  destruction = lrg_destruction_world_new ();
+	g_autoptr(LrgFireSystem)        fire = lrg_fire_system_new (destruction);
+	const gfloat                    at[3] = { 0.5f, 1.0f, 0.5f };
+	const gdouble                   spark[3] = { 1.5, 0.5, 1.5 };
+	LrgAirSmoke                    *smoke;
+	gdouble                         kg;
+	guint                           id;
+	guint                           i;
+
+	g_object_set (air, "size-x", 12.0f, "size-y", 8.0f, "size-z", 12.0f, "cell", 0.25f, "smoke", TRUE, "smoke-size-x", 4.0f,
+	              "smoke-size-y", 4.0f, "smoke-size-z", 4.0f, NULL);
+	g_object_set (source, "soot", 2.0f, "watts", 3000.0f, "radius", 0.4f, "speed", 2.0f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (air));
+	lrg_entity3d_add_component (chimney, LRG_COMPONENT (source));
+	lrg_entity3d_set_position_xyz (entity, 0.0f, -1.0f, 0.0f);
+	lrg_entity3d_set_position_xyz (chimney, 0.0f, 0.2f, 0.0f);
+	lrg_world3d_add_entity (world, entity);
+	lrg_world3d_add_entity (world, chimney);
+	for (i = 0; i < 40; i++)
+		lrg_world3d_fixed_update (world, 1.0f / 60.0f);
+	smoke = lrg_air_flow_component_get_smoke (air);
+	g_assert_nonnull (smoke);
+	kg = total (smoke, NULL);
+	g_test_message ("%.5f kg after 0.67 s of 2 g/s", kg);
+	g_assert_cmpfloat (kg, >, 0.0010);
+	g_assert_cmpfloat (kg, <, 0.00135);
+	g_assert_cmpfloat (lrg_air_smoke_get_time (smoke), >=, 0.0);
+
+	if (g_getenv ("DISPLAY") != NULL)
+	{
+		g_autoptr(GrlWindow)          window = grl_window_new (320, 200, "smoke");
+		g_autoptr(LrgWorld3DRenderer) renderer = lrg_world3d_renderer_new ();
+		gdouble                       seen[2] = { 0.0, 0.0 };
+		LrgWorld3DView                view;
+		guint                         k;
+
+		if (IsWindowReady ())
+		{
+			lrg_world3d_view_init (&view, 320.0f, 200.0f);
+			view.position[0] = 0.0f;
+			view.position[1] = 1.2f;
+			view.position[2] = 5.0f;
+			view.target[0] = view.target[2] = 0.0f;
+			view.target[1] = 1.2f;
+			lrg_air_smoke_set_look (smoke, 0.0f, 0.0f, 0.0f, 48);
+			for (k = 0; k < 2; k++)
+			{
+				Image shot;
+
+				if (k == 1)
+					g_object_set_data (G_OBJECT (world), "lrg-air-smoke", NULL);
+				BeginDrawing ();
+				ClearBackground (WHITE);
+				lrg_world3d_renderer_render_view (renderer, world, &view);
+				rlDrawRenderBatchActive ();
+				shot = LoadImageFromScreen ();
+				for (i = 0; i < 400; i++)
+				{
+					Color c = GetImageColor (shot, shot.width / 2 - 10 + (gint) (i % 20u), shot.height / 2 - 10 + (gint) (i / 20u));
+
+					seen[k] += (c.r + c.g + c.b) / 1200.0;
+				}
+				UnloadImage (shot);
+				EndDrawing ();
+			}
+			g_test_message ("black smoke before the sky: %.1f, without it %.1f", seen[0], seen[1]);
+			g_assert_cmpfloat (seen[0], <, 0.8 * seen[1]);
+			lrg_world3d_renderer_release (renderer);
+		}
+	}
+
+	/* no more of it */
+	lrg_component_set_enabled (LRG_COMPONENT (source), FALSE);
+	lrg_world3d_fixed_update (world, 1.0f / 60.0f);
+	kg = total (smoke, NULL);
+	id = lrg_air_smoke_add_source (smoke, at, 0.4f, NULL, 0.0f, 0.0f);
+	lrg_air_smoke_step (smoke, 0.1f);
+	g_assert_cmpfloat (total (smoke, NULL), <, kg + 1e-6);
+	lrg_air_smoke_set_source (smoke, id, at, 0.01f, 0.0f);
+	lrg_air_smoke_step (smoke, 0.1f);
+	g_assert_cmpfloat (total (smoke, NULL), >, kg + 0.0005);
+	lrg_air_smoke_remove_source (smoke, id);
+	lrg_air_smoke_finish (smoke);
+
+	/* fire makes some */
+	kg = total (smoke, NULL);
+	lrg_fire_system_set_fuel_func (fire, one_cell, NULL, NULL);
+	lrg_fire_system_set_air_func (fire, NULL, NULL, NULL);
+	g_assert_cmpuint (lrg_fire_system_ignite (fire, spark, 0.6, 1100.0), >, 0);
+	lrg_fire_system_step (fire, 1.0 / 60.0);
+	g_assert_cmpuint (lrg_fire_system_get_burning_count (fire), >, 0);
+	lrg_air_smoke_set_fire (smoke, fire, 1000.0f, 0.01f);
+	lrg_air_smoke_step (smoke, 0.05f);
+	g_assert_cmpfloat (total (smoke, NULL), >, kg);
+	lrg_air_smoke_set_fire (smoke, NULL, 0.0f, 0.0f);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -403,6 +528,7 @@ main (int   argc,
 	g_test_add_func ("/air-smoke/front", test_front);
 	g_test_add_func ("/air-smoke/plume", test_plume);
 	g_test_add_func ("/air-smoke/draft", test_draft);
+	g_test_add_func ("/air-smoke/level", test_level);
 	g_test_add_func ("/air-smoke/card", test_card);
 	return g_test_run ();
 }

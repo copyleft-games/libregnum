@@ -9,8 +9,6 @@
 
 #include "config.h"
 
-#include <string.h>
-
 #include "lrg-air-flow-component.h"
 #include "lrg-air-smoke-component.h"
 #include "../world3d/lrg-entity3d.h"
@@ -24,9 +22,6 @@ struct _LrgAirSmokeComponent
 	gfloat        watts;
 	gfloat        radius;
 	gfloat        speed;
-
-	LrgAirSmoke  *smoke;            /* that @source is of */
-	guint         source;
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirSmokeComponent, lrg_air_smoke_component, LRG_TYPE_COMPONENT)
@@ -43,15 +38,8 @@ enum
 
 static GParamSpec *properties[N_PROPS];
 
-static void
-stop (LrgAirSmokeComponent *self)
-{
-	if (self->smoke != NULL)
-		lrg_air_smoke_remove_source (self->smoke, self->source);
-	g_clear_object (&self->smoke);
-	self->source = 0;
-}
-
+/* What it gives in this step.  An entity that is switched off gives nothing
+ * because it is not asked. */
 static void
 lrg_air_smoke_component_fixed_update (LrgComponent *component,
                                       gfloat        step)
@@ -61,37 +49,17 @@ lrg_air_smoke_component_fixed_update (LrgComponent *component,
 	LrgAirFlowComponent  *air = world != NULL ? lrg_air_flow_component_find (world) : NULL;
 	LrgAirSmoke          *smoke = air != NULL ? lrg_air_flow_component_get_smoke (air) : NULL;
 	gfloat                m[16];
+	gfloat                velocity[3];
+	guint                 k;
 
-	if (smoke != self->smoke || !lrg_component_get_enabled (component))
-		stop (self);
 	if (smoke == NULL || !lrg_component_get_enabled (component) || lrg_component_get_entity (component) == NULL)
 		return;
 	lrg_entity3d_get_world_matrix (lrg_component_get_entity (component), m);
-	if (self->smoke == NULL)
-	{
-		/* along its own up */
-		const gfloat velocity[3] = { m[4] * self->speed, m[5] * self->speed, m[6] * self->speed };
-
-		self->smoke = g_object_ref (smoke);
-		self->source = lrg_air_smoke_add_source (smoke, m + 12, self->radius, self->speed > 0.0f ? velocity : NULL,
-		                                         self->soot * 1e-3f, self->watts);
-	}
-	else
-		lrg_air_smoke_set_source (smoke, self->source, m + 12, self->soot * 1e-3f, self->watts);
-}
-
-static void
-lrg_air_smoke_component_world_exited (LrgComponent *component,
-                                      LrgWorld3D   *world)
-{
-	stop (LRG_AIR_SMOKE_COMPONENT (component));
-}
-
-static void
-lrg_air_smoke_component_finalize (GObject *object)
-{
-	stop (LRG_AIR_SMOKE_COMPONENT (object));
-	G_OBJECT_CLASS (lrg_air_smoke_component_parent_class)->finalize (object);
+	/* along its own up */
+	for (k = 0; k < 3; k++)
+		velocity[k] = m[4u + k] * self->speed;
+	lrg_air_smoke_puff (smoke, m + 12, self->radius, self->speed > 0.0f ? velocity : NULL, self->soot * 1e-3f * step,
+	                    self->watts * step);
 }
 
 static void
@@ -125,8 +93,8 @@ lrg_air_smoke_component_set_property (GObject      *object,
 	{
 	case PROP_SOOT:   self->soot = g_value_get_float (value); break;
 	case PROP_WATTS:  self->watts = g_value_get_float (value); break;
-	case PROP_RADIUS: self->radius = g_value_get_float (value); stop (self); break;
-	case PROP_SPEED:  self->speed = g_value_get_float (value); stop (self); break;
+	case PROP_RADIUS: self->radius = g_value_get_float (value); break;
+	case PROP_SPEED:  self->speed = g_value_get_float (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -139,11 +107,9 @@ lrg_air_smoke_component_class_init (LrgAirSmokeComponentClass *klass)
 	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
 	const GParamFlags  flags = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
 
-	object_class->finalize = lrg_air_smoke_component_finalize;
 	object_class->get_property = lrg_air_smoke_component_get_property;
 	object_class->set_property = lrg_air_smoke_component_set_property;
 	component_class->fixed_update = lrg_air_smoke_component_fixed_update;
-	component_class->world_exited = lrg_air_smoke_component_world_exited;
 
 	/**
 	 * LrgAirSmokeComponent:soot:

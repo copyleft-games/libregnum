@@ -807,12 +807,12 @@ turbulence_new (gdouble length,
 
 	for (box = 0; box < 2; box++)
 	{
-		const gdouble      h = turb_cell[box];
-		const gdouble      dk = 2.0 * G_PI / (TURB_N * h);
-		g_autofree gfloat *wave[3] = { NULL, NULL, NULL };
-		gint               m[3];
-		gsize              i = 0;
-		guint              k;
+		const gdouble h = turb_cell[box];
+		const gdouble dk = 2.0 * G_PI / (TURB_N * h);
+		gfloat       *wave[3];
+		gint          m[3];
+		gsize         i = 0;
+		guint         k;
 
 		for (k = 0; k < 3; k++)
 			wave[k] = g_new0 (gfloat, 2u * total);
@@ -870,6 +870,7 @@ turbulence_new (gdouble length,
 					transform (wave[k] + 2u * (b + TURB_N * a), TURB_N, TURB_N * TURB_N);
 			for (i = 0; i < total; i++)
 				t->v[box][3u * i + k] = wave[k][2u * i];
+			g_free (wave[k]);
 		}
 	}
 	return t;
