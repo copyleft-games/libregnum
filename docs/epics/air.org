@@ -54,7 +54,7 @@ Showcase: a window breaks in a storm. The curtains blow in, papers scatter, the 
 |-------+-------|
 | 0 Prototype | Done: *go*, with conditions (below). =examples/air-prototype=, [[file:../modules/air/wave.org][wave.org]] |
 | 1 Shared grid | Done. The contract is [[file:../modules/air/grid.org][grid.org]]; compute is [[file:../modules/graphics/gpu-compute.org][gpu-compute.org]] |
-| 2 to 8 | Not begun |
+| 2 to 8 | Not begun; what phase 2 has to do is under [[#air-sound-travels][How sound has to travel]] |
 
 ** Go or no-go
 The physics holds: modes, speed, decay with distance and in time, walls, reciprocity and energy agree with known results ([[file:../modules/air/wave.org::#air-wave-checks][the table]]). A town of 64 x 32 x 64 m at 0.5 m takes 1.0 s of an Intel Arc B390 for a second of sound, a flat 0.07 s. Beside photoreal frames of 15 ms the flat runs in real time without making them longer; the town adds 2 ms at a quarter of real time. So phase 3 is worth building if it
@@ -64,3 +64,26 @@ The physics holds: modes, speed, decay with distance and in time, walls, recipro
 - leaves the first arrival to the paths of phase 2.
 
 A shot in a place nobody has listened in before is a frame or two late in its low part, and a whole town cannot be live.
+
+** How sound has to travel
+:PROPERTIES:
+:CUSTOM_ID: air-sound-travels
+:END:
+Listening to the prototype showed that its upper band is wrong. Above 170 Hz it is noise shaped by rays, which do not bend: a shot round the corner lost 8 dB at 250 Hz and 8 dB at 2 kHz, so it was quieter but not muffled. The rays also gave up to 20 dB more or less when only the cells of the grid changed (12.5 or 6.25 cm), and about 10 dB too little inside the bathroom. The waves agree between 25, 12.5 and 6.25 cm within about 2 dB at 125 Hz.
+
+An experiment (not in the tree) ran the flat with waves to 916 Hz (cells of 6.25 cm, 46 s of the B390 for 1 s of sound) and let everything above follow the envelope of the waves, losing what materials and air take in each octave and 3 dB an octave for what bends first. Loss against the bathroom in a furnished flat:
+
+| Listener | 500 Hz | 2 kHz | 8 kHz | Loudest 50 ms |
+|-------------------------+--------+-------+-------+---------------|
+| Corridor, 3.6 m | -13 dB | -23 dB | -23 dB | -13 dB |
+| Corridor, 8 m | -18 dB | -31 dB | -32 dB | -17 dB |
+| Round the corner, 11 m | -23 dB | -37 dB | -39 dB | -21 dB |
+| Outside | -37 dB | -50 dB | -51 dB | -39 dB |
+
+So phase 2:
+
+- takes level, delay and decay from the waves, kept as responses for places; paths deliver only what is in sight and the first arrival,
+- finds out why the rays lose energy before anything uses them again,
+- needs soft things in levels: an empty flat of brick and tile hardly muffles, and does not in life either.
+
+A test holds it to this at one volume: in a small room loud and dense; further away and round corners quieter at every step, and duller at every step in a furnished place.
