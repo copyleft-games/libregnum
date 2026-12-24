@@ -169,6 +169,7 @@ TEST_SOURCES := \
 	test-gpu-compute.c \
 	test-air-grid.c \
 	test-air-wave.c \
+	test-air-gas.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-probe-grid.c \
