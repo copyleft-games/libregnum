@@ -120,6 +120,11 @@ struct _LrgPersonComponent
 	gfloat                    speed, turning;
 	LrgBonePose               root;          /* in the world */
 
+	/* in the water */
+	LrgPersonSwim             swim;
+	gfloat                    swim_phase;
+	gfloat                    swim_share;
+
 	/* the seat */
 	gchar                    *seat;
 	gchar                    *wheel;
@@ -1043,6 +1048,132 @@ update_hands (LrgPersonComponent *self)
 }
 
 /* ==========================================================================
+ * Swimming
+ * ========================================================================== */
+
+GType
+lrg_person_swim_get_type (void)
+{
+	static gsize type_id = 0;
+
+	if (g_once_init_enter (&type_id))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_PERSON_SWIM_TREAD, "LRG_PERSON_SWIM_TREAD", "tread" },
+			{ LRG_PERSON_SWIM_CRAWL, "LRG_PERSON_SWIM_CRAWL", "crawl" },
+			{ LRG_PERSON_SWIM_DIVE, "LRG_PERSON_SWIM_DIVE", "dive" },
+			{ LRG_PERSON_SWIM_FLOAT, "LRG_PERSON_SWIM_FLOAT", "float" },
+			{ 0, NULL, NULL }
+		};
+		GType id = g_enum_register_static (g_intern_static_string ("LrgPersonSwim"), values);
+
+		g_once_init_leave (&type_id, id);
+	}
+	return (GType) type_id;
+}
+
+/* Where hand and foot of a side are in a stroke, as parts of the height: ahead of
+ * the chest, up, and away from the middle.  Four places that are gone through
+ * smoothly, one after the other. */
+static void
+swim_place (LrgPersonSwim  style,
+            gboolean       foot,
+            gfloat         phase,
+            gfloat        *out)
+{
+	static const gfloat tread[4][3] = { { 0.20f, 0.66f, 0.16f }, { 0.22f, 0.64f, 0.30f }, { 0.18f, 0.62f, 0.36f }, { 0.20f, 0.68f, 0.26f } };
+	static const gfloat crawl[4][3] = { { 0.06f, 1.18f, 0.08f }, { 0.26f, 0.86f, 0.10f }, { 0.08f, 0.52f, 0.14f }, { -0.14f, 0.92f, 0.26f } };
+	static const gfloat dive[4][3] = { { 0.03f, 1.20f, 0.05f }, { 0.08f, 1.00f, 0.38f }, { 0.20f, 0.74f, 0.14f }, { 0.14f, 0.92f, 0.05f } };
+	static const gfloat hang[4][3] = { { 0.16f, 0.62f, 0.24f }, { 0.17f, 0.62f, 0.25f }, { 0.18f, 0.61f, 0.26f }, { 0.17f, 0.62f, 0.25f } };
+	static const gfloat egg[4][3] = { { 0.16f, 0.14f, 0.08f }, { 0.10f, 0.06f, 0.20f }, { -0.02f, 0.02f, 0.12f }, { 0.04f, 0.10f, 0.06f } };
+	static const gfloat frog[4][3] = { { 0.00f, -0.01f, 0.05f }, { 0.10f, 0.22f, 0.12f }, { 0.02f, 0.18f, 0.27f }, { -0.02f, 0.03f, 0.16f } };
+	const gfloat      (*way)[3];
+	guint               a;
+	guint               k;
+	gfloat              u;
+
+	if (foot && style == LRG_PERSON_SWIM_CRAWL)
+	{
+		/* six beats to a stroke */
+		out[0] = 0.055f * sinf (6.0f * (gfloat) G_PI * phase);
+		out[1] = 0.02f;
+		out[2] = 0.05f;
+		return;
+	}
+	if (foot && style == LRG_PERSON_SWIM_FLOAT)
+	{
+		out[0] = 0.05f;
+		out[1] = 0.04f;
+		out[2] = 0.09f;
+		return;
+	}
+	way = foot ? (style == LRG_PERSON_SWIM_TREAD ? egg : frog)
+	           : style == LRG_PERSON_SWIM_TREAD ? tread : style == LRG_PERSON_SWIM_CRAWL ? crawl : style == LRG_PERSON_SWIM_DIVE ? dive : hang;
+	phase = (phase - floorf (phase)) * 4.0f;
+	a = MIN ((guint) phase, 3u);
+	u = phase - (gfloat) a;
+	/* Catmull and Rom: through the four places without corners */
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat p0 = way[(a + 3) % 4][k], p1 = way[a][k], p2 = way[(a + 1) % 4][k], p3 = way[(a + 2) % 4][k];
+
+		out[k] = p1 + 0.5f * u * (p2 - p0 + u * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + u * (3.0f * (p1 - p2) + p3 - p0)));
+	}
+}
+
+static void
+update_swim (LrgPersonComponent *self)
+{
+	static const gchar *const ends[4] = { "hand.L", "hand.R", "foot.L", "foot.R" };
+	const LrgRigBone         *bones;
+	guint                     n;
+	guint                     i;
+	gint                      head = self->bone[BONE_HEAD];
+	gfloat                    height;
+
+	if (self->swim_share <= 0.0f || self->sits)
+		return;
+	bones = _lrg_rig_get_bones (self->rig, &n);
+	/* the joint of the head is at nine tenths of the height */
+	height = head >= 0 && bones[head].at[1] > 0.1f ? bones[head].at[1] / 0.9f : 1.75f;
+	for (i = 0; i < 4; i++)
+	{
+		const gint   limb = _lrg_rig_find_limb (self->rig, ends[i]);
+		const gfloat side = i % 2 == 0 ? -1.0f : 1.0f;
+		/* arm after arm, but both at a time in a dive */
+		const gfloat other = i % 2 == 1 && self->swim != LRG_PERSON_SWIM_DIVE ? 0.5f : 0.0f;
+		gfloat       p[3];
+
+		if (limb < 0)
+			continue;
+		swim_place (self->swim, i >= 2, self->swim_phase + other, p);
+		p[0] *= height;
+		p[1] *= height;
+		p[2] *= height * side;
+		_lrg_rig_reach (self->rig, (guint) limb, p, NULL, NULL, self->swim_share, self->local, self->world);
+	}
+	/* who lies looks ahead */
+	if (self->swim == LRG_PERSON_SWIM_CRAWL || self->swim == LRG_PERSON_SWIM_DIVE)
+	{
+		turn_bone (self, self->bone[BONE_NECK], 0.0f, 0.0f, 22.0f * self->swim_share);
+		turn_bone (self, self->bone[BONE_HEAD], 0.0f, 0.0f, 25.0f * self->swim_share);
+	}
+}
+
+void
+lrg_person_component_set_swim (LrgPersonComponent *self,
+                               LrgPersonSwim       style,
+                               gfloat              phase,
+                               gfloat              share)
+{
+	g_return_if_fail (LRG_IS_PERSON_COMPONENT (self));
+	g_return_if_fail ((guint) style <= LRG_PERSON_SWIM_FLOAT);
+	self->swim = style;
+	self->swim_phase = isfinite (phase) ? phase - floorf (phase) : 0.0f;
+	self->swim_share = isfinite (share) ? CLAMP (share, 0.0f, 1.0f) : 0.0f;
+}
+
+/* ==========================================================================
  * Chains
  * ========================================================================== */
 
@@ -1302,7 +1433,7 @@ lrg_person_component_update (LrgComponent *component,
 				lrg_anim_graph_update (self->graph, 0.1f);
 		}
 		if (self->has_speed)
-			lrg_anim_graph_set_float (self->graph, "speed", self->speed);
+			lrg_anim_graph_set_float (self->graph, "speed", self->speed * (1.0f - self->swim_share));
 		if (self->has_turn)
 			lrg_anim_graph_set_float (self->graph, "turn", self->turning);
 		if (self->has_seated)
@@ -1321,6 +1452,7 @@ lrg_person_component_update (LrgComponent *component,
 	update_face (self, delta);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_hands (self);
+	update_swim (self);
 	_lrg_rig_twist (self->rig, self->local);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_chains (self, delta);

@@ -680,6 +680,7 @@
 #include "ocean/lrg-swimmer.h"
 #include "ocean/lrg-ocean.h"
 #include "ocean/lrg-ocean-component.h"
+#include "ocean/lrg-swimmer-component.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"

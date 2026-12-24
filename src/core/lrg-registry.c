@@ -87,6 +87,7 @@
 #include "../liquid/lrg-liquid-renderer.h"
 #include "../liquid/lrg-liquid-bubbles-component.h"
 #include "../ocean/lrg-ocean-component.h"
+#include "../ocean/lrg-swimmer-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
@@ -593,6 +594,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "liquid-particles3d",        lrg_liquid_particles_component_get_type },
     { "liquid-bubbles3d",          lrg_liquid_bubbles_component_get_type },
     { "ocean3d",                   lrg_ocean_component_get_type },
+    { "swimmer3d",                 lrg_swimmer_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },

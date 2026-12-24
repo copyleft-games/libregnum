@@ -655,6 +655,7 @@ PUBLIC_HEADERS := \
 	src/ocean/lrg-swimmer.h \
 	src/ocean/lrg-ocean.h \
 	src/ocean/lrg-ocean-component.h \
+	src/ocean/lrg-swimmer-component.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1758,6 +1759,7 @@ SOURCES := \
 	src/ocean/lrg-swimmer.c \
 	src/ocean/lrg-ocean.c \
 	src/ocean/lrg-ocean-component.c \
+	src/ocean/lrg-swimmer-component.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \

@@ -169,4 +169,46 @@ gboolean lrg_person_component_get_bone_position (LrgPersonComponent *self,
                                                  const gchar        *bone,
                                                  gfloat             *out_position);
 
+/**
+ * LrgPersonSwim:
+ * @LRG_PERSON_SWIM_TREAD: upright, hands and feet hold one up
+ * @LRG_PERSON_SWIM_CRAWL: arm over arm, legs that beat
+ * @LRG_PERSON_SWIM_DIVE: both arms at a time, as under water
+ * @LRG_PERSON_SWIM_FLOAT: limbs that hang
+ *
+ * How arms and legs move in water.
+ *
+ * Since: 0.36
+ */
+typedef enum
+{
+	LRG_PERSON_SWIM_TREAD,
+	LRG_PERSON_SWIM_CRAWL,
+	LRG_PERSON_SWIM_DIVE,
+	LRG_PERSON_SWIM_FLOAT
+} LrgPersonSwim;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_person_swim_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_PERSON_SWIM (lrg_person_swim_get_type ())
+
+/**
+ * lrg_person_component_set_swim:
+ * @self: an #LrgPersonComponent
+ * @style: how
+ * @phase: where in the stroke, 0 to 1
+ * @share: 0 on land, 1 swimming, between them on the way
+ *
+ * Arms and legs swim instead of what the animation has for them.  How the body
+ * lies is the entity's turn: up is where the head points, x where the chest
+ * looks.  #LrgSwimmerComponent beside it does all of this.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_person_component_set_swim (LrgPersonComponent *self,
+                                    LrgPersonSwim       style,
+                                    gfloat              phase,
+                                    gfloat              share);
+
 G_END_DECLS
