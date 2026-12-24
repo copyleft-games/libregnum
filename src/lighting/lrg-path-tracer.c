@@ -657,6 +657,14 @@ typedef struct
 	GPtrArray *materials;       /* GObject or NULL, by slot */
 } MeshEntry;
 
+/* The component some instances came from.  Weak: an address alone may belong
+ * to another component by the time the end of the frame is read. */
+typedef struct
+{
+	gconstpointer address;
+	GWeakRef      object;
+} Source;
+
 typedef struct
 {
 	guint    mesh;
@@ -669,7 +677,7 @@ typedef struct
 	guint    layer;             /* G_MAXUINT = every layer */
 	gboolean light;             /* an area light */
 	gfloat   radiance[3];
-	gpointer tag;               /* where it came from; compared only */
+	Source  *source;            /* where it came from, or NULL; in @sources */
 	guint    part;              /* and which part of that */
 } Instance;
 
@@ -725,6 +733,8 @@ struct _LrgPathTracer
 	LrgPathTracerSettings *settings;
 	GPtrArray             *meshes;       /* MeshEntry */
 	GArray                *instances;    /* Instance */
+	GPtrArray             *sources;      /* Source */
+	Source                *reading;      /* the one of the last instance, while a world is read */
 	GArray                *lights;       /* PtLight */
 	GHashTable            *images;       /* LrgMaterial -> ImageEntry */
 	LrgEnvironment        *environment;
@@ -739,6 +749,7 @@ struct _LrgPathTracer
 	GHashTable            *files;        /* path -> KeptFile */
 	GHashTable            *numbers;      /* NumberedKey, by its number */
 	GHashTable            *read;         /* texture -> PtTexture, while one world is read */
+	GPtrArray             *held;         /* objects known by their address while a world is read */
 	guint                  scene;        /* counts them */
 	gchar                 *sky_name;     /* what the kept sky was sampled from */
 	GPtrArray             *sky_images;   /* its pictures: kept, so that their addresses stay theirs */
@@ -815,6 +826,13 @@ instance_clear (gpointer data)
 }
 
 static void
+source_free (gpointer data)
+{
+	g_weak_ref_clear (&((Source *)data)->object);
+	g_free (data);
+}
+
+static void
 image_entry_free (gpointer data)
 {
 	ImageEntry *e = data;
@@ -875,6 +893,7 @@ lrg_path_tracer_finalize (GObject *object)
 	g_clear_pointer (&self->kept, g_hash_table_unref);
 	g_free (self->base_dir);
 	g_array_unref (self->instances);
+	g_ptr_array_unref (self->sources);
 	g_clear_weak_pointer (&self->follows);
 	g_array_unref (self->lights);
 	g_hash_table_unref (self->images);
@@ -886,6 +905,7 @@ lrg_path_tracer_finalize (GObject *object)
 	g_hash_table_unref (self->files);
 	g_hash_table_unref (self->numbers);
 	g_hash_table_unref (self->read);
+	g_ptr_array_unref (self->held);
 	g_clear_pointer (&self->sky_images, g_ptr_array_unref);
 	g_free (self->sky_name);
 	g_free (self->sky_kept);
@@ -1003,6 +1023,7 @@ lrg_path_tracer_init (LrgPathTracer *self)
 	self->meshes = g_ptr_array_new_with_free_func (mesh_entry_free);
 	self->instances = g_array_new (FALSE, TRUE, sizeof (Instance));
 	g_array_set_clear_func (self->instances, instance_clear);
+	self->sources = g_ptr_array_new_with_free_func (source_free);
 	self->lights = g_array_new (FALSE, FALSE, sizeof (PtLight));
 	self->images = g_hash_table_new_full (NULL, NULL, NULL, image_entry_free);
 	self->waters = g_ptr_array_new_with_free_func (g_object_unref);
@@ -1013,6 +1034,7 @@ lrg_path_tracer_init (LrgPathTracer *self)
 	self->files = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, kept_file_free);
 	self->numbers = g_hash_table_new_full (g_int64_hash, g_int64_equal, NULL, numbered_key_free);
 	self->read = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, _lrg_pt_texture_unref);
+	self->held = g_ptr_array_new_with_free_func (g_object_unref);
 	self->lens.sensor_height = 0.024f;
 	self->lens.focus = 5.0f;
 	self->lens.squeeze = 1.0f;
@@ -1075,8 +1097,9 @@ lrg_path_tracer_clear (LrgPathTracer *self)
 
 	self->scene++;
 	drop_old_assets (self);
-	g_hash_table_remove_all (self->read);
+	_lrg_path_tracer_forget_read (self);
 	g_array_set_size (self->instances, 0);
+	g_ptr_array_set_size (self->sources, 0);
 	if (self->kept != NULL)
 	{
 		guint i;
@@ -1937,12 +1960,20 @@ lrg_path_tracer_get_base_dir (LrgPathTracer *self)
 void
 _lrg_path_tracer_tag_instance (LrgPathTracer *self,
                                guint          instance,
-                               gpointer       source,
+                               LrgComponent  *component,
                                guint          layer)
 {
 	Instance *in = &g_array_index (self->instances, Instance, instance);
 
-	in->tag = source;
+	/* the instances of one component follow each other */
+	if (self->reading == NULL || self->reading->address != component)
+	{
+		self->reading = g_new0 (Source, 1);
+		self->reading->address = component;
+		g_weak_ref_init (&self->reading->object, component);
+		g_ptr_array_add (self->sources, self->reading);
+	}
+	in->source = self->reading;
 	in->layer = layer;
 }
 
@@ -1993,11 +2024,13 @@ _lrg_path_tracer_get_mesh_material (LrgPathTracer *self,
 	return slot < m->len ? g_ptr_array_index (m, slot) : NULL;
 }
 
-gpointer
+LrgComponent *
 _lrg_path_tracer_get_tag (LrgPathTracer *self,
                           guint          instance)
 {
-	return g_array_index (self->instances, Instance, instance).tag;
+	Source *source = g_array_index (self->instances, Instance, instance).source;
+
+	return source != NULL ? (LrgComponent *)g_weak_ref_get (&source->object) : NULL;
 }
 
 gboolean
@@ -2305,6 +2338,15 @@ void
 _lrg_path_tracer_forget_read (LrgPathTracer *self)
 {
 	g_hash_table_remove_all (self->read);
+	g_ptr_array_set_size (self->held, 0);
+	self->reading = NULL;
+}
+
+void
+_lrg_path_tracer_hold (LrgPathTracer *self,
+                       gpointer       object)
+{
+	g_ptr_array_add (self->held, g_object_ref (object));
 }
 
 PtTexture *

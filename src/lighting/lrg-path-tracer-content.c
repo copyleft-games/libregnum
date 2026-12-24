@@ -2986,7 +2986,7 @@ _lrg_pt_end_content (LrgPathTracer *self,
 	}
 	for (i = 0; i < lrg_path_tracer_get_n_instances (self); i++)
 	{
-		gpointer tag = _lrg_path_tracer_get_tag (self, i);
+		g_autoptr(LrgComponent) tag = _lrg_path_tracer_get_tag (self, i);
 
 		if (tag != NULL && g_hash_table_contains (alive, tag) && end_instance (self, i, tag))
 			moved++;

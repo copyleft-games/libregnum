@@ -544,7 +544,7 @@ G_GNUC_INTERNAL void _lrg_pt_denoise_fine (gfloat       *rgb,
 
 G_GNUC_INTERNAL void _lrg_path_tracer_tag_instance (LrgPathTracer *self,
                                                     guint          instance,
-                                                    gpointer       source,
+                                                    LrgComponent  *component,
                                                     guint          layer);
 
 /* Calls set_instance_matrix() with only the end; returns whether it moved. */
@@ -552,8 +552,9 @@ G_GNUC_INTERNAL gboolean _lrg_path_tracer_end_instance (LrgPathTracer *self,
                                                         guint          instance,
                                                         const gfloat  *end_matrix);
 
-G_GNUC_INTERNAL gpointer _lrg_path_tracer_get_tag (LrgPathTracer *self,
-                                                   guint          instance);
+/* The component of an instance (a new reference), or NULL when it is gone. */
+G_GNUC_INTERNAL LrgComponent * _lrg_path_tracer_get_tag (LrgPathTracer *self,
+                                                         guint          instance);
 
 G_GNUC_INTERNAL gboolean _lrg_path_tracer_has_view (LrgPathTracer *self);
 
@@ -635,6 +636,11 @@ G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_raw     (LrgPathTracer *self,
 
 /* Forgets what was read: the pictures may change from now on. */
 G_GNUC_INTERNAL void     _lrg_path_tracer_forget_read (LrgPathTracer *self);
+
+/* Keeps @object until forget_read(): what is remembered under its address
+ * must not be found by another object there. */
+G_GNUC_INTERNAL void     _lrg_path_tracer_hold (LrgPathTracer *self,
+                                                gpointer       object);
 
 G_GNUC_INTERNAL void     _lrg_path_tracer_set_texture (LrgPathTracer   *self,
                                                        LrgMaterial     *material,

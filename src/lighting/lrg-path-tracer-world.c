@@ -601,7 +601,11 @@ component_mesh (LrgPathTracer            *self,
 	if (from_file && name != NULL)
 		_lrg_path_tracer_name_mesh (self, id, name, stamp);
 	if (!custom && key != NULL)
+	{
+		if (model != NULL)
+			_lrg_path_tracer_hold (self, grl);
 		g_hash_table_insert (shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
+	}
 	return id;
 }
 
@@ -683,6 +687,7 @@ _lrg_pt_model_mesh (PtReader *r,
 	if (mesh != NULL)
 		mesh = take_part (g_steal_pointer (&mesh), only);
 	id = mesh != NULL ? add_parts (r->tracer, mesh, NULL, raw, only) : LRG_PATH_TRACER_INVALID_ID;
+	_lrg_path_tracer_hold (r->tracer, model);
 	g_hash_table_insert (r->shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
 	return id;
 }
@@ -791,7 +796,7 @@ add_grooms (LrgPathTracer *self,
 			if (!shadows)
 				lrg_path_tracer_set_instance_visibility (self, id,
 					LRG_PATH_TRACER_VISIBLE_CAMERA | LRG_PATH_TRACER_VISIBLE_INDIRECT);
-			_lrg_path_tracer_tag_instance (self, id, groom,
+			_lrg_path_tracer_tag_instance (self, id, LRG_COMPONENT (groom),
 			                               layer >= 0 ? (guint)layer : lrg_entity3d_get_layer (entity));
 			added++;
 		}
@@ -879,7 +884,8 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 			lrg_path_tracer_set_instance_visibility (self, id,
 				LRG_PATH_TRACER_VISIBLE_CAMERA | LRG_PATH_TRACER_VISIBLE_INDIRECT);
 		layer = lrg_mesh_renderer_component_get_layer (mr);
-		_lrg_path_tracer_tag_instance (self, id, mr, layer >= 0 ? (guint)layer : lrg_entity3d_get_layer (entity));
+		_lrg_path_tracer_tag_instance (self, id, LRG_COMPONENT (mr),
+		                               layer >= 0 ? (guint)layer : lrg_entity3d_get_layer (entity));
 		added++;
 	}
 
@@ -928,7 +934,7 @@ lrg_path_tracer_set_world_end (LrgPathTracer *self,
 	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0);
 	g_return_val_if_fail (LRG_IS_WORLD3D (world), 0);
 
-	/* components may be gone by now: only look up the ones that exist */
+	/* components may have left the world by now */
 	comps = lrg_world3d_get_components_of_type (world, LRG_TYPE_MESH_RENDERER_COMPONENT);
 	alive = g_hash_table_new (NULL, NULL);
 	for (i = 0; i < comps->len; i++)
@@ -940,13 +946,13 @@ lrg_path_tracer_set_world_end (LrgPathTracer *self,
 	moved = _lrg_pt_end_content (self, world);
 	for (i = 0; i < lrg_path_tracer_get_n_instances (self); i++)
 	{
-		gpointer     tag = _lrg_path_tracer_get_tag (self, i);
-		LrgEntity3D *entity;
-		gfloat       matrix[16];
+		g_autoptr(LrgComponent) tag = _lrg_path_tracer_get_tag (self, i);
+		LrgEntity3D            *entity;
+		gfloat                  matrix[16];
 
 		if (tag == NULL || !g_hash_table_contains (alive, tag))
 			continue;
-		entity = lrg_component_get_entity (LRG_COMPONENT (tag));
+		entity = lrg_component_get_entity (tag);
 		if (entity == NULL)
 			continue;
 		lrg_entity3d_get_world_matrix (entity, matrix);

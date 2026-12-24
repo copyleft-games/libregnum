@@ -798,6 +798,32 @@ test_pieces (void)
 	}
 }
 
+/* A new thing where a destroyed one was in memory has no motion of its own
+ * to show: it was not there when the frame began. */
+static void
+test_replaced (void)
+{
+	guint n;
+
+	for (n = 0; n < 50; n++)
+	{
+		g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+		g_autoptr(LrgPathTracer) pt = new_tracer (8, 8, 1);
+		LrgEntity3D             *stays;
+		LrgEntity3D             *gone;
+
+		gone = add (world, lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE), 0.0f, 0.0f, 0.0f);
+		stays = add (world, lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE), 5.0f, 0.0f, 0.0f);
+		look (pt, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f, 0.0f, 4.0f);
+		g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, 2);
+		lrg_world3d_remove_entity (world, gone);
+		add (world, lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE), 100.0f, 0.0f, 0.0f);
+		g_assert_cmpuint (lrg_path_tracer_set_world_end (pt, world), ==, 0);
+		lrg_entity3d_set_position_xyz (stays, 6.0f, 0.0f, 0.0f);
+		g_assert_cmpuint (lrg_path_tracer_set_world_end (pt, world), ==, 1);
+	}
+}
+
 /* A car body with a dent, in the shape it has now. */
 static void
 test_bent (void)
@@ -2573,6 +2599,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer-world/dark-and-trailing", test_dark_and_trailing);
 	g_test_add_func ("/path-tracer-world/pieces", test_pieces);
 	g_test_add_func ("/path-tracer-world/rubble", test_rubble);
+	g_test_add_func ("/path-tracer-world/replaced", test_replaced);
 	g_test_add_func ("/path-tracer-world/bent", test_bent);
 	g_test_add_func ("/path-tracer-world/voxels", test_voxels);
 	g_test_add_func ("/path-tracer-world/voxel-model", test_voxel_model);
