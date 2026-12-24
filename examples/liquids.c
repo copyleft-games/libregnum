@@ -9,7 +9,10 @@
  * a stone thrown into a pool.
  *
  *   liquids --flat --film flat.mp4        a film of it; also --glass, --pool
+ *   liquids --pool --sound pool.wav       and what is heard
  *   liquids --glass --liquid honey        another liquid
+ *   liquids --still glass.png             a traced photograph of the glass
+ *   liquids --bench [--cpu]               what it costs
  *   liquids --flat --picture 3 flat.png   one moment
  *   liquids --flat                        in a window
  */
@@ -24,6 +27,11 @@
 #define WIDTH  (1280)
 #define HEIGHT (720)
 
+/* All sound files have this one scale: a full sample is 2 Pa, 100 dB, at 1 m
+ * from what sounds. */
+#define RATE        (48000)
+#define FULL_PASCAL (2.0f)
+
 typedef struct
 {
 	GrlWindow          *window;
@@ -34,7 +42,68 @@ typedef struct
 	const gchar        *picture;
 	gdouble             moment;
 	gboolean            window_only;
+	const gchar        *wav;
+	GArray             *heard;     /* pascal */
+	GArray             *scratch;
 } Stage;
+
+/* A sixtieth of a second of what @sound gives, added at sample @at. */
+static void
+stage_hear (Stage          *stage,
+            LrgLiquidSound *sound,
+            guint           frame)
+{
+	const guint n = RATE / 60;
+	guint       i;
+
+	if (stage->heard == NULL)
+	{
+		stage->heard = g_array_new (FALSE, TRUE, sizeof (gfloat));
+		stage->scratch = g_array_sized_new (FALSE, TRUE, sizeof (gfloat), n);
+		g_array_set_size (stage->scratch, n);
+	}
+	if (stage->heard->len < (frame + 1) * n)
+		g_array_set_size (stage->heard, (frame + 1) * n);
+	lrg_liquid_sound_render (sound, FALSE, (gfloat *) (gpointer) stage->scratch->data, n);
+	for (i = 0; i < n; i++)
+		g_array_index (stage->heard, gfloat, frame * n + i) += g_array_index (stage->scratch, gfloat, i);
+}
+
+static void
+stage_write_sound (Stage *stage)
+{
+	g_autofree gint16 *pcm = NULL;
+	Wave               wave;
+	gfloat             peak = 0.0f;
+	gdouble            sum = 0.0;
+	guint              i;
+
+	if (stage->heard == NULL)
+		return;
+	pcm = g_new (gint16, stage->heard->len);
+	for (i = 0; i < stage->heard->len; i++)
+	{
+		const gfloat x = g_array_index (stage->heard, gfloat, i);
+
+		peak = MAX (peak, fabsf (x));
+		sum += x * x;
+		pcm[i] = (gint16) CLAMP (x / FULL_PASCAL * 32767.0f, -32767.0f, 32767.0f);
+	}
+	g_print ("sound at 1 m: peak %.3f Pa (%.1f dB), mean %.1f dB%s\n", (gdouble) peak, 20.0 * log10 (MAX (peak, 1e-9f) / 2e-5),
+	         10.0 * log10 (MAX (sum / stage->heard->len, 1e-20) / 4e-10), peak > FULL_PASCAL ? ", clipped" : "");
+	if (stage->wav != NULL)
+	{
+		wave.frameCount = stage->heard->len;
+		wave.sampleRate = RATE;
+		wave.sampleSize = 16;
+		wave.channels = 1;
+		wave.data = pcm;
+		ExportWave (wave, stage->wav);
+	}
+	g_array_unref (stage->heard);
+	g_array_unref (stage->scratch);
+	stage->heard = stage->scratch = NULL;
+}
 
 static gboolean
 stage_open (Stage       *stage,
@@ -110,12 +179,22 @@ stage_show (Stage       *stage,
 static void
 stage_close (Stage *stage)
 {
+	stage_write_sound (stage);
 	if (stage->pipe != NULL)
 		pclose (stage->pipe);
 	lrg_world3d_renderer_release (stage->renderer);
 	g_clear_object (&stage->renderer);
 	g_clear_object (&stage->target);
 	g_clear_object (&stage->window);
+}
+
+static void
+on_splash (LrgBuoyancy     *buoyancy,
+           LrgLiquidSplash *splash,
+           LrgLiquidSound  *sound)
+{
+	(void) buoyancy;
+	lrg_liquid_sound_add_splash (sound, splash, 0.0f);
 }
 
 /* ==========================================================================
@@ -133,8 +212,11 @@ run_flat (Stage       *stage,
 	g_autoptr(LrgLevel)       level = NULL;
 	g_autoptr(GError)         error = NULL;
 	g_autoptr(GPtrArray)      found = NULL;
+	g_autoptr(LrgLiquidSound) sound = lrg_liquid_sound_new (NULL, RATE, 11);
+	const gfloat              middle[3] = { 0.0f, 0.5f, 3.5f };
 	LrgLiquidComponent       *liquid;
 	LrgDestructibleComponent *wall;
+	gboolean                  joined = FALSE;
 	gdouble                   spent = 0.0;
 	gdouble                   worst = 0.0;
 	guint                     frame;
@@ -180,6 +262,13 @@ run_flat (Stage       *stage,
 		ms = (gdouble) (g_get_monotonic_time () - start) / 1000.0;
 		spent += frame > 1 ? ms : 0.0;
 		worst = MAX (worst, frame > 1 ? ms : 0.0);
+		if (!joined && lrg_liquid_component_get_buoyancy (liquid) != NULL)
+		{
+			g_signal_connect (lrg_liquid_component_get_buoyancy (liquid), "splash", G_CALLBACK (on_splash), sound);
+			joined = TRUE;
+		}
+		lrg_liquid_sound_listen_to_flow (sound, lrg_liquid_component_get_flow (liquid), middle, 30.0f, NULL);
+		stage_hear (stage, sound, frame);
 		if (!stage_show (stage, world, frame / 60.0))
 			break;
 	}
@@ -260,6 +349,7 @@ run_glass (Stage       *stage,
 	g_autoptr(LrgLiquidParticlesComponent)   component = NULL;
 	g_autoptr(LrgMaterial)                   clear = lrg_material_new ();
 	gfloat                                   m[16];
+	g_autoptr(LrgLiquidSound)                sound = NULL;
 	guint                                    collider;
 	guint                                    jet;
 	guint                                    frame;
@@ -282,6 +372,7 @@ run_glass (Stage       *stage,
 	lrg_math3d_identity (m);
 	m[13] = -0.02f;
 	lrg_liquid_particles_add_collider (particles, table, m);
+	sound = lrg_liquid_sound_new (liquid, RATE, 11);
 	place_glass (0.0, m);
 	collider = lrg_liquid_particles_add_collider (particles, cup, m);
 	jet = lrg_liquid_particles_add_jet (particles, 0, mouth, down, 0.0085f);
@@ -305,6 +396,21 @@ run_glass (Stage       *stage,
 		/* 0.125 l/s for two and a half seconds */
 		if (frame == 150)
 			lrg_liquid_particles_set_jet (particles, jet, mouth, NULL);
+		{
+			/* how high it stands follows from how much is in it */
+			const gdouble deep = lrg_liquid_particles_get_count (particles) *
+			                     lrg_liquid_particles_get_particle_volume (particles) / (G_PI * GLASS_RADIUS * GLASS_RADIUS);
+			const gdouble fall = mouth[1] - MIN (deep, GLASS_HEIGHT);
+			const gdouble speed = sqrt (0.55 * 0.55 + 2.0 * 9.81 * fall);
+
+			if (frame < 150 && deep > 0.004)
+				lrg_liquid_sound_set_pour (sound, (gfloat) (G_PI * 0.0085 * 0.0085 * 0.55), (gfloat) speed,
+				                           (gfloat) (0.017 * sqrt (0.55 / speed)), (gfloat) fall);
+			else
+				lrg_liquid_sound_set_pour (sound, 0.0f, 0.0f, 0.0f, 0.0f);
+			lrg_liquid_sound_set_vessel (sound, GLASS_RADIUS, (gfloat) MAX (GLASS_HEIGHT - deep, 0.0));
+			stage_hear (stage, sound, frame);
+		}
 		place_glass (time, m);
 		lrg_liquid_particles_move_collider (particles, collider, m);
 		lrg_entity3d_set_local_matrix (glass, m);
@@ -388,6 +494,7 @@ run_pool (Stage       *stage,
 	g_autoptr(LrgBuoyancy)       buoyancy = NULL;
 	g_autoptr(LrgEntity3D)       crate = NULL;
 	g_autoptr(LrgEntity3D)       stone = NULL;
+	g_autoptr(LrgLiquidSound)    sound = lrg_liquid_sound_new (NULL, RATE, 11);
 	guint                        frame;
 
 	if (!stage_open (stage, "liquids: a pool"))
@@ -400,6 +507,7 @@ run_pool (Stage       *stage,
 	}
 	buoyancy = lrg_buoyancy_new (lrg_world3d_ensure_physics (world));
 	lrg_buoyancy_add_field (buoyancy, LRG_LIQUID_FIELD (basin));
+	g_signal_connect (buoyancy, "splash", G_CALLBACK (on_splash), sound);
 	for (frame = 0; frame < 60 * 7; frame++)
 	{
 		if (frame == 30)
@@ -407,11 +515,259 @@ run_pool (Stage       *stage,
 		if (frame == 150)
 			stone = throw_in (world, stone_at, stone_speed, stone_half, 8.0f, stone_color);
 		lrg_world3d_step (world, 1.0f / 60.0f);
+		stage_hear (stage, sound, frame);
 		if (!stage_show (stage, world, frame / 60.0))
 			break;
 	}
 	g_clear_object (&world);
 	stage_close (stage);
+	return 0;
+}
+
+/* ==========================================================================
+ * A photograph
+ * ========================================================================== */
+
+/* The glass while it fills, traced: its liquid is a mesh of clear water. */
+static int
+run_still (const gchar *data,
+           const gchar *what,
+           const gchar *out)
+{
+	const gfloat                  min[3] = { -0.12f, -0.012f, -0.08f };
+	const gfloat                  size[3] = { 0.14f, 0.26f, 0.16f };
+	const gfloat                  mouth[3] = { -0.056f, 0.235f, 0.004f };
+	const gfloat                  down[3] = { 0.0f, -0.55f, 0.0f };
+	g_autofree gchar             *path = g_build_filename (data, "liquid", "kitchen.rlevel", NULL);
+	g_autofree gchar             *dir = g_path_get_dirname (path);
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgLevel)           level = NULL;
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgLiquid)          liquid = lrg_liquid_new_preset (what);
+	g_autoptr(LrgLiquidParticles) particles = NULL;
+	g_autoptr(LrgPhysicsShape)    cup = lrg_liquid_cup_shape_new (GLASS_RADIUS, GLASS_HEIGHT, GLASS_WALL);
+	g_autoptr(LrgPathTracer)      tracer = lrg_path_tracer_new ();
+	g_autoptr(LrgCamera3D)        camera = lrg_camera3d_new ();
+	g_autoptr(LrgMeshData)        glass = new_glass_mesh ();
+	g_autoptr(LrgMeshData)        body = NULL;
+	g_autoptr(LrgMaterial)        clear = lrg_material_new ();
+	g_autoptr(LrgMaterial)        water = lrg_material_new ();
+	g_autoptr(GrlImage)           image = NULL;
+	gfloat                        m[16];
+	guint                         i;
+
+	level = lrg_level_load_world3d (path, world, &error);
+	particles = level != NULL && liquid != NULL
+	                ? lrg_liquid_particles_new (liquid, min, size, 0.003f, 200000, LRG_AIR_BACKEND_CPU, NULL, &error)
+	                : NULL;
+	if (particles == NULL)
+	{
+		g_printerr ("liquids: %s\n", error != NULL ? error->message : "no such liquid");
+		return 1;
+	}
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	place_glass (0.0, m);
+	lrg_liquid_particles_add_collider (particles, cup, m);
+	lrg_liquid_particles_add_jet (particles, 0, mouth, down, 0.0085f);
+	for (i = 0; i < 100; i++)
+		lrg_liquid_particles_advance (particles, 1.0f / 60.0f);
+	body = lrg_liquid_particles_create_mesh (particles, -1);
+	lrg_material_set_base_color (clear, 1.0f, 1.0f, 1.0f, 1.0f);
+	lrg_material_set_roughness (clear, 0.0f);
+	lrg_material_set_transmission (clear, 1.0f);
+	lrg_material_set_ior (clear, 1.5f);
+	lrg_material_set_base_color (water, 1.0f, 1.0f, 1.0f, 1.0f);
+	lrg_material_set_roughness (water, 0.0f);
+	lrg_material_set_transmission (water, 1.0f);
+	lrg_material_set_ior (water, liquid->refraction);
+	lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (tracer), 960, 720);
+	g_object_set (lrg_path_tracer_get_settings (tracer), "samples", 256, NULL);
+	lrg_path_tracer_set_base_dir (tracer, dir);
+	lrg_path_tracer_add_world (tracer, world);
+	lrg_path_tracer_add_instance (tracer, lrg_path_tracer_add_mesh (tracer, glass), G_OBJECT (clear), m, NULL);
+	lrg_path_tracer_add_instance (tracer, lrg_path_tracer_add_mesh (tracer, body), G_OBJECT (water), NULL, NULL);
+	lrg_camera3d_set_position_xyz (camera, -0.02f, 0.17f, 0.30f);
+	lrg_camera3d_set_target_xyz (camera, -0.05f, 0.07f, 0.0f);
+	lrg_camera3d_set_fovy (camera, 40.0f);
+	lrg_path_tracer_set_camera (tracer, camera, NULL);
+	if (!lrg_path_tracer_render (tracer, NULL, &error))
+	{
+		g_printerr ("liquids: %s\n", error->message);
+		return 1;
+	}
+	image = lrg_path_tracer_develop (tracer);
+	if (!grl_image_export (image, out))
+		return 1;
+	g_print ("%u particles, a mesh of %u triangles\n", lrg_liquid_particles_get_count (particles),
+	         lrg_mesh_data_get_n_triangles (body));
+	return 0;
+}
+
+/* ==========================================================================
+ * What it costs
+ * ========================================================================== */
+
+static guint
+add_wall (LrgAirGrid *grid,
+          gfloat      x0,
+          gfloat      y0,
+          gfloat      z0,
+          gfloat      x1,
+          gfloat      y1,
+          gfloat      z1)
+{
+	const gfloat half[3] = { 0.5f * (x1 - x0), 0.5f * (y1 - y0), 0.5f * (z1 - z0) };
+	gfloat       m[16];
+
+	lrg_math3d_identity (m);
+	m[12] = x0 + half[0];
+	m[13] = y0 + half[1];
+	m[14] = z0 + half[2];
+	return lrg_air_grid_add_box (grid, half, m, 1);
+}
+
+static void
+bench_flow (void)
+{
+	/* a house of three storeys, 20 x 15 m, with rooms of 5 m, doors, and a
+	 * stairwell; a burst main upstairs */
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 24.0f, 10.0f, 16.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirSnapshot) snapshot = NULL;
+	g_autoptr(LrgLiquidFlow)  flow = NULL;
+	gdouble                   worst = 0.0;
+	gint64                    start;
+	guint                     storey;
+	guint                     door = 0;
+	guint                     cells;
+	guint                     i;
+	guint                     k;
+
+	for (storey = 0; storey < 3; storey++)
+	{
+		const gfloat y = 3.0f * (gfloat) storey;
+
+		if (storey > 0)
+		{
+			/* the floor, with a hole for the stairs at 10 to 12, 6 to 9 */
+			add_wall (grid, 0.0f, y - 0.25f, 0.0f, 20.0f, y, 6.0f);
+			add_wall (grid, 0.0f, y - 0.25f, 9.0f, 20.0f, y, 15.0f);
+			add_wall (grid, 0.0f, y - 0.25f, 6.0f, 10.0f, y, 9.0f);
+			add_wall (grid, 12.0f, y - 0.25f, 6.0f, 20.0f, y, 9.0f);
+		}
+		add_wall (grid, 0.0f, y, 0.0f, 0.25f, y + 2.75f, 15.0f);
+		add_wall (grid, 0.0f, y, 0.0f, 20.0f, y + 2.75f, 0.25f);
+		add_wall (grid, 0.0f, y, 14.75f, 20.0f, y + 2.75f, 15.0f);
+		add_wall (grid, 19.75f, y, 0.0f, 20.0f, y + 2.75f, 7.0f);
+		add_wall (grid, 19.75f, y, 8.0f, 20.0f, y + 2.75f, 15.0f);
+		if (storey == 0)
+			door = add_wall (grid, 19.75f, y, 7.0f, 20.0f, y + 2.0f, 8.0f);
+		else
+			add_wall (grid, 19.75f, y, 7.0f, 20.0f, y + 2.75f, 8.0f);
+		for (i = 1; i < 4; i++)
+			for (k = 0; k < 3; k++)
+			{
+				/* walls with doors of a metre */
+				const gfloat x = 5.0f * (gfloat) i;
+				const gfloat z = 5.0f * (gfloat) k;
+
+				add_wall (grid, x, y, z, x + 0.125f, y + 2.75f, z + 2.0f);
+				add_wall (grid, x, y, z + 3.0f, x + 0.125f, y + 2.75f, z + 5.0f);
+			}
+	}
+	add_wall (grid, 0.0f, 8.75f, 0.0f, 20.0f, 9.0f, 15.0f);
+	start = g_get_monotonic_time ();
+	lrg_air_grid_update (grid);
+	snapshot = lrg_air_grid_ref_snapshot (grid);
+	g_print ("house: grid %.0f ms, ", (g_get_monotonic_time () - start) / 1000.0);
+	start = g_get_monotonic_time ();
+	flow = lrg_liquid_flow_new (NULL, snapshot, 1, NULL, NULL);
+	g_print ("floors %.0f ms\n", (g_get_monotonic_time () - start) / 1000.0);
+	lrg_liquid_flow_add_source (flow, (const gfloat[3]) { 2.5f, 6.5f, 2.5f }, 0.5f, 0.3f, NULL);
+	for (i = 0; i < 6; i++)
+	{
+		guint wet;
+
+		start = g_get_monotonic_time ();
+		worst = 0.0;
+		if (i == 5)
+		{
+			g_autoptr(LrgAirSnapshot) open = NULL;
+
+			lrg_air_grid_set_shape_enabled (grid, door, FALSE);
+			lrg_air_grid_update (grid);
+			open = lrg_air_grid_ref_snapshot (grid);
+			start = g_get_monotonic_time ();
+			lrg_liquid_flow_set_snapshot (flow, open);
+			g_print ("  the front door breaks: %.2f ms to look again\n", (g_get_monotonic_time () - start) / 1000.0);
+			start = g_get_monotonic_time ();
+		}
+		for (k = 0; k < 1200; k++)
+		{
+			gint64 one = g_get_monotonic_time ();
+
+			lrg_liquid_flow_advance (flow, 1.0f / 60.0f);
+			worst = MAX (worst, (g_get_monotonic_time () - one) / 1000.0);
+		}
+		wet = lrg_liquid_flow_get_n_wet (flow, &cells);
+		g_print ("  after %3u s: %5u of %u floor cells wet, %6.1f m3, %.3f ms a frame, %.2f at worst\n", (i + 1) * 20, wet, cells,
+		         lrg_liquid_flow_get_volume (flow), (g_get_monotonic_time () - start) / 1000.0 / 1200.0, worst);
+	}
+}
+
+/* A column of water that falls over in a box, @n particles. */
+static int
+bench_particles (LrgAirBackend backend,
+                 guint         n,
+                 guint         most_steps)
+{
+	g_autoptr(LrgGpuCompute)      compute = NULL;
+	g_autoptr(LrgLiquidParticles) p = NULL;
+	g_autoptr(GError)             error = NULL;
+	const gfloat                  cell = 0.03f;
+	const gfloat                  min[3] = { 0.0f, 0.0f, 0.0f };
+	/* a third of the box is full */
+	const gfloat                  width = cbrtf ((gfloat) n / 8.0f * 3.0f / 2.0f) * cell;
+	const gfloat                  size[3] = { 2.0f * width, width, width };
+	const gfloat                  top[3] = { 0.667f * width, width, width };
+	guint                         steps = 0;
+	guint                         i;
+	gint64                        start = 0;
+	gdouble                       wall;
+
+	if (backend == LRG_AIR_BACKEND_GPU)
+	{
+		compute = lrg_gpu_compute_new_windowless (&error);
+		if (compute == NULL)
+		{
+			g_printerr ("liquids: %s\n", error->message);
+			return 1;
+		}
+	}
+	p = lrg_liquid_particles_new (NULL, min, size, cell, n + n / 4, backend, compute, &error);
+	if (p == NULL)
+	{
+		g_printerr ("liquids: %s\n", error->message);
+		return 1;
+	}
+	lrg_liquid_particles_set_quality (p, 24, most_steps);
+	lrg_liquid_particles_add_box (p, 0, min, top, NULL);
+	for (i = 0; i < 150; i++)
+	{
+		guint k;
+
+		if (i == 30)
+			start = g_get_monotonic_time ();
+		k = lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+		/* each frame waited for: what the card and the calls to it take */
+		if (compute != NULL)
+			lrg_gpu_compute_finish (compute);
+		steps += i >= 30 ? k : 0;
+	}
+	wall = (g_get_monotonic_time () - start) / 1000.0 / 120.0;
+	g_print ("%7u particles of %.0f cm cells on %s: %.2f ms a frame, %.1f steps\n", lrg_liquid_particles_get_count (p), cell * 100.0,
+	         compute != NULL ? lrg_gpu_compute_get_renderer (compute) : "the processor", wall, steps / 120.0);
 	return 0;
 }
 
@@ -425,12 +781,20 @@ main (int   argc,
 	static gboolean    flat = FALSE;
 	static gboolean    glass = FALSE;
 	static gboolean    pool = FALSE;
+	static gboolean    still = FALSE;
+	static gboolean    costs = FALSE;
+	static gboolean    slow = FALSE;
+	static gchar      *wav = NULL;
 	static gdouble     moment = -1.0;
 	static gchar     **rest = NULL;
 	const GOptionEntry entries[] = {
 		{ "flat", 0, 0, G_OPTION_ARG_NONE, &flat, "A flat floods through a broken wall", NULL },
 		{ "glass", 0, 0, G_OPTION_ARG_NONE, &glass, "A glass is filled and knocked over", NULL },
 		{ "pool", 0, 0, G_OPTION_ARG_NONE, &pool, "A crate and a stone fall into a pool", NULL },
+		{ "still", 0, 0, G_OPTION_ARG_NONE, &still, "The glass as a traced photograph, to the file named last", NULL },
+		{ "bench", 0, 0, G_OPTION_ARG_NONE, &costs, "Say what flowing liquid and particles cost", NULL },
+		{ "cpu", 0, 0, G_OPTION_ARG_NONE, &slow, "Measure particles on the processor", NULL },
+		{ "sound", 's', 0, G_OPTION_ARG_FILENAME, &wav, "Write what is heard at 1 m to FILE; 2 Pa are full scale", "FILE" },
 		{ "liquid", 'l', 0, G_OPTION_ARG_STRING, &liquid, "What is poured into the glass (water)", "NAME" },
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film to FILE (needs ffmpeg)", "FILE" },
 		{ "picture", 'p', 0, G_OPTION_ARG_DOUBLE, &moment, "Write the picture after SECONDS to the file named last", "SECONDS" },
@@ -467,6 +831,23 @@ main (int   argc,
 		return 1;
 	}
 	(void) flat;
+	stage.wav = wav;
+	if (costs)
+	{
+		const guint counts[] = { 25000, 50000, 100000, 200000 };
+		guint       i;
+		int         status = 0;
+
+		if (slow)
+			bench_flow ();
+		for (i = 0; i < 2 * G_N_ELEMENTS (counts) && status == 0; i++)
+			status = bench_particles (slow ? LRG_AIR_BACKEND_CPU : LRG_AIR_BACKEND_GPU, counts[i % G_N_ELEMENTS (counts)],
+			                          i / G_N_ELEMENTS (counts) + 1);
+		return status;
+	}
+	if (still)
+		return run_still (data != NULL ? data : "data", liquid != NULL ? liquid : "water",
+		                  rest != NULL && rest[0] != NULL ? rest[0] : "glass.png");
 	if (glass)
 		return run_glass (&stage, data != NULL ? data : "data", liquid != NULL ? liquid : "water");
 	if (pool)

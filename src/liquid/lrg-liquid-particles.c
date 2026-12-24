@@ -129,7 +129,7 @@ struct _LrgLiquidParticles
 	/* graphics card */
 	LrgGpuCompute  *compute;
 	LrgGpuProgram  *programs[12];
-	LrgGpuBuffer   *buffers[10];
+	LrgGpuBuffer   *buffers[12];
 	LrgGpuBuffer   *news;
 	GArray         *fresh;
 	GQueue          reports;       /* LrgGpuReadback */
@@ -146,6 +146,7 @@ enum
 	PROGRAM_TYPES,
 	PROGRAM_BLUR,
 	PROGRAM_SOURCE,
+	PROGRAM_PREPARE,
 	PROGRAM_PRESSURE,
 	PROGRAM_PROJECT,
 	PROGRAM_SPREAD,
@@ -166,6 +167,8 @@ enum
 	BUFFER_SPARE,
 	BUFFER_GONE,
 	BUFFER_GROUND,
+	BUFFER_FACTS,
+	BUFFER_PRESSURE,
 	N_BUFFERS
 };
 
@@ -1522,14 +1525,15 @@ make_gpu (LrgLiquidParticles  *self,
 	const struct { const gchar *name; const gchar *source; } sources[N_PROGRAMS] = {
 		{ "liquid emit", emit_glsl }, { "liquid scatter", scatter_glsl }, { "liquid faces", faces_glsl },
 		{ "liquid types", types_glsl }, { "liquid blur", blur_glsl }, { "liquid source", source_glsl },
-		{ "liquid pressure", pressure_glsl }, { "liquid project", project_glsl }, { "liquid spread", spread_glsl },
+		{ "liquid prepare", prepare_glsl }, { "liquid pressure", pressure_glsl }, { "liquid project", project_glsl }, { "liquid spread", spread_glsl },
 		{ "liquid thick", thick_glsl }, { "liquid gather", gather_glsl }
 	};
 	const gsize  nodes = (gsize) self->nodes;
 	const gsize  sizes[N_BUFFERS] = {
 		sizeof (Particle) * self->max, sizeof (gint32) * 9 * nodes, sizeof (gfloat) * 4 * nodes, sizeof (gfloat) * 4 * nodes,
 		(nodes + 3) / 4 * 4, sizeof (Part) * MAX_PARTS, sizeof (gfloat) * 4 * nodes, sizeof (gfloat) * 4 * nodes,
-		16 + 32 * GONE_ROOM, sizeof (gfloat) * 4 * (gsize) (self->n[0] * self->n[2])
+		16 + 32 * GONE_ROOM, sizeof (gfloat) * 4 * (gsize) (self->n[0] * self->n[2]),
+		sizeof (gfloat) * 4 * nodes, sizeof (gfloat) * 2 * nodes
 	};
 	guint        i;
 
@@ -1610,12 +1614,19 @@ solve_gpu (LrgLiquidParticles *self,
 	guint          i;
 	gint           color;
 
+	lrg_gpu_buffer_bind (self->buffers[BUFFER_FACTS], 0);
+	lrg_gpu_buffer_bind (self->buffers[BUFFER_PRESSURE], 1);
+	lrg_gpu_program_set_int (self->programs[PROGRAM_PREPARE], "second", second);
+	run_grid (self, PROGRAM_PREPARE, FALSE);
 	lrg_gpu_program_set_int (p, "second", second);
+	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
 	for (i = 0; i < iterations; i++)
 		for (color = 0; color < 2; color++)
 		{
 			lrg_gpu_program_set_int (p, "color", color);
-			run_grid (self, PROGRAM_PRESSURE, TRUE);
+			lrg_gpu_compute_dispatch (self->compute, p, (guint) (self->n[0] + 16) / 16, (guint) (self->n[1] + 3) / 4,
+			                          (guint) (self->n[2] + 3) / 4);
+			lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
 		}
 	lrg_gpu_program_set_int (self->programs[PROGRAM_PROJECT], "second", second);
 	run_grid (self, PROGRAM_PROJECT, FALSE);
@@ -1640,12 +1651,15 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_int (p, "slots", (gint) self->slots);
 	lrg_gpu_program_set_floats (p, "weight", job.weight, 4);
 	lrg_gpu_program_set_floats (p, "thick", job.thick, 4);
+	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
 	lrg_gpu_compute_dispatch (self->compute, p, (self->slots + 63) / 64, 1, 1);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
 
 	p = self->programs[PROGRAM_FACES];
 	lrg_gpu_program_set_float (p, "dt", dt);
 	lrg_gpu_program_set_floats (p, "gravity", self->gravity, 3);
+	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
+	lrg_gpu_program_set_float (p, "thick", job.thick[0]);
 	lrg_gpu_program_set_int (p, "parts", (gint) self->n_parts);
 	lrg_gpu_program_set_ints (p, "reach0", self->reach, 3);
 	lrg_gpu_program_set_ints (p, "reach1", &self->reach[3], 3);
@@ -1685,6 +1699,7 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_int (self->programs[PROGRAM_SOURCE], "second", 1);
 	run_grid (self, PROGRAM_SOURCE, FALSE);
 	solve_gpu (self, (self->iterations + 1) / 2, 1);
+	lrg_gpu_buffer_bind (self->buffers[BUFFER_PARTICLES], 0);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_SPARE], 6);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_GROUND], 1);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_GONE], 7);

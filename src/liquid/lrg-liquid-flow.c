@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "lrg-liquid-flow.h"
+#include "../core/lrg-worker-team-private.h"
 
 G_DEFINE_BOXED_TYPE (LrgLiquidFall, lrg_liquid_fall, lrg_liquid_fall_copy, lrg_liquid_fall_free)
 
@@ -30,8 +31,9 @@ G_DEFINE_BOXED_TYPE (LrgLiquidFall, lrg_liquid_fall, lrg_liquid_fall_copy, lrg_l
 #define WEIR       (0.544)  /* critical flow, (2/3)^1.5 */
 #define OPEN_MIN   (0.02f)
 #define FLOOR_OPEN (0.3f)   /* a hole in a floor smaller than this is none */
-#define COURANT    (0.45)
+#define COURANT    (0.48)
 #define MAX_STEPS  (400)
+#define GRAIN      (512)    /* spans or links a worker takes at once */
 
 typedef struct
 {
@@ -54,7 +56,8 @@ typedef struct
 	guint32 b;
 	guint8  dir;         /* 0 along x, 1 along z */
 	guint8  narrow;      /* a sill, a gap: hydraulics decide */
-	guint8  live;        /* has a flux to be counted in this step */
+	guint8  taken;       /* somebody else took what falls */
+	guint32 when;        /* the step its flux is of */
 	gfloat  sill;
 	gfloat  top;
 	gfloat  width;       /* in cells */
@@ -94,10 +97,16 @@ struct _LrgLiquidFlow
 	gdouble           *mx;             /* m2/s */
 	gdouble           *mz;
 	gdouble           *old_h;
+	gdouble           *next_h;
 	gdouble           *slope;          /* 6: eta, u, w along x, then z */
 	gdouble           *sum;            /* 4: out, h, mx, mz */
 	guint8            *active;
 	GArray            *wet;            /* guint32: spans to look at */
+	GArray            *busy;           /* guint32: links with a wet end */
+	guint32            now;            /* number of the step */
+	LrgWorkerTeam     *team;
+	gdouble            dt;             /* of the step, for the workers */
+	gdouble            fastest[64];
 
 	gdouble            gravity;
 	gdouble            manning;
@@ -441,6 +450,7 @@ resize_state (LrgLiquidFlow *self)
 	g_free (self->mx);
 	g_free (self->mz);
 	g_free (self->old_h);
+	g_free (self->next_h);
 	g_free (self->slope);
 	g_free (self->sum);
 	g_free (self->active);
@@ -448,6 +458,7 @@ resize_state (LrgLiquidFlow *self)
 	self->mx = g_new0 (gdouble, n);
 	self->mz = g_new0 (gdouble, n);
 	self->old_h = g_new0 (gdouble, n);
+	self->next_h = g_new0 (gdouble, n);
 	self->slope = g_new0 (gdouble, n * 6);
 	self->sum = g_new0 (gdouble, n * 4);
 	self->active = g_new0 (guint8, n);
@@ -784,11 +795,15 @@ hydraulic (gdouble g,
 }
 
 static void
-find_slopes (LrgLiquidFlow *self)
+find_slopes (guint    first,
+             guint    last,
+             guint    worker,
+             gpointer data)
 {
-	guint k;
+	LrgLiquidFlow *self = data;
+	guint          k;
 
-	for (k = 0; k < self->wet->len; k++)
+	for (k = first; k < last; k++)
 	{
 		const guint32 i = g_array_index (self->wet, guint32, k);
 		const Span   *s = SPAN (self, i);
@@ -1023,7 +1038,10 @@ outer_flux (LrgLiquidFlow *self,
 		v = h > DRY ? (dir == 0 ? self->mz[i] : self->mx[i]) / h : 0.0;
 		riemann (self->gravity, MIN (h, (gdouble) s->room), u, v, other, 0.0, 0.0, f);
 		if (f[0] > 0.0)
+		{
 			self->left += f[0] * dt * self->dx;
+			sum[0] += f[0];
+		}
 		else
 			self->added -= f[0] * dt * self->dx;
 		sum[1] -= f[0];
@@ -1032,153 +1050,180 @@ outer_flux (LrgLiquidFlow *self,
 	}
 }
 
-static gdouble
-step (LrgLiquidFlow *self,
-      gdouble        dt)
+/* Runs a pass over spans or links, on several threads when it is worth it. */
+static void
+run_pass (LrgLiquidFlow *self,
+          guint          n,
+          LrgWorkerFunc  func)
 {
-	const gdouble k = dt / self->dx;
-	const gdouble cell = self->dx * self->dx;
-	const gdouble g = self->gravity;
-	const gdouble slow = 3.0 * self->liquid->viscosity / self->liquid->density;
-	gdouble       fastest = 0.0;
-	guint         n = self->wet->len;
-	guint         j;
+	if (n < 4 * GRAIN)
+	{
+		func (0, n, 0, self);
+		return;
+	}
+	if (self->team == NULL)
+		self->team = _lrg_worker_team_new (MIN (g_get_num_processors (), 8));
+	_lrg_worker_team_run (self->team, n, GRAIN, func, self);
+}
 
-	find_slopes (self);
-	for (j = 0; j < n; j++)
-		memset (&self->sum[g_array_index (self->wet, guint32, j) * 4], 0, 4 * sizeof (gdouble));
+static void
+flux_pass (guint    first,
+           guint    last,
+           guint    worker,
+           gpointer data)
+{
+	LrgLiquidFlow *self = data;
+	guint          i;
 
-	/* Fluxes, and what each span would lose. */
-	for (j = 0; j < n; j++)
+	for (i = first; i < last; i++)
+	{
+		Link *l = LINK (self, g_array_index (self->busy, guint32, i));
+
+		link_flux (self, l, self->dt);
+		l->when = self->now;
+		l->taken = 0;
+	}
+}
+
+/* The share of what wants to leave each span that there is; and what its open
+ * sides do, which outer_flux() left in the sums. */
+static void
+share_pass (guint    first,
+            guint    last,
+            guint    worker,
+            gpointer data)
+{
+	LrgLiquidFlow *self = data;
+	const gdouble  k = self->dt / self->dx;
+	guint          j;
+
+	for (j = first; j < last; j++)
 	{
 		const guint32 s = g_array_index (self->wet, guint32, j);
+		gdouble       out = self->sum[s * 4];
+		gdouble       have = self->h[s] * SPAN (self, s)->area;
 		guint32       e;
 
 		for (e = self->first_link[s]; e < self->first_link[s + 1]; e++)
 		{
-			Link   *l = LINK (self, self->link_of[e]);
-			guint32 other = l->a == s ? l->b : l->a;
+			const Link *l = LINK (self, self->link_of[e]);
 
-			if (l->a != s && self->active[other] == 1)
-				continue;
-			if (self->active[other] != 1)
-			{
-				/* wakes when something comes */
-				if (self->h[s] <= DRY)
-					continue;
-				link_flux (self, l, dt);
-				if (l->q == 0.0)
-				{
-					/* a wall to it, still */
-					guint     side = l->dir * 2u + (l->a == s ? 1u : 0u);
-					gdouble   p = l->a == s ? l->momentum[0] : l->momentum[1];
-
-					self->sum[s * 4 + 2 + l->dir] -= (side & 1 ? 1.0 : -1.0) * p;
-					continue;
-				}
-				if (!self->active[other])
-				{
-					activate (self, other);
-					memset (&self->sum[other * 4], 0, 4 * sizeof (gdouble));
-					memset (&self->slope[other * 6], 0, 6 * sizeof (gdouble));
-					self->active[other] = 2;
-				}
-			}
-			else
-				link_flux (self, l, dt);
-			l->live = 1;
-			if (l->q > 0.0)
-				self->sum[l->a * 4] += l->q;
-			else
-				self->sum[l->b * 4] -= l->q;
+			if (l->when == self->now)
+				out += MAX (l->a == s ? l->q : -l->q, 0.0);
 		}
-		if (SPAN (self, s)->outside)
-			outer_flux (self, s, dt);
+		self->sum[s * 4] = out * k > have ? have / (out * k) : 1.0;
 	}
-	/* new neighbours have links of their own to look at next time */
-	for (j = 0; j < n; j++)
-	{
-		const guint32 s = g_array_index (self->wet, guint32, j);
-		gdouble      *sum = &self->sum[s * 4];
-		const gdouble have = self->h[s] * SPAN (self, s)->area;
+}
 
-		/* the share of what wants to leave that there is */
-		sum[0] = sum[0] * k > have ? have / (sum[0] * k) : 1.0;
+static void
+fall_pass (guint    first,
+           guint    last,
+           guint    worker,
+           gpointer data)
+{
+	LrgLiquidFlow *self = data;
+	guint          i;
+
+	for (i = first; i < last; i++)
+	{
+		Link         *l = LINK (self, g_array_index (self->busy, guint32, i));
+		const guint32 to = l->q > 0.0 ? l->b : l->a;
+		const gdouble share = self->sum[(l->q > 0.0 ? l->a : l->b) * 4];
+
+		if (l->q == 0.0)
+			continue;
+		l->q *= share;
+		l->momentum[2] *= share;
+		if (l->sill - head_of (SPAN (self, to), self->h[to]) > 0.1)
+			l->fallen += l->q * self->dt * self->dx;
 	}
-	for (j = 0; j < n; j++)
+}
+
+/* Offers what falls to the one who asked for it. */
+static void
+offer_falls (LrgLiquidFlow *self)
+{
+	guint i;
+
+	for (i = 0; i < self->busy->len; i++)
+	{
+		Link          *l = LINK (self, g_array_index (self->busy, guint32, i));
+		const gdouble  q = l->q;
+		const guint32  to = q > 0.0 ? l->b : l->a;
+		const Span    *from = SPAN (self, q > 0.0 ? l->a : l->b);
+		const gdouble  drop = l->sill - head_of (SPAN (self, to), self->h[to]);
+		const gdouble  volume = fabs (q) * self->dx * self->dt;
+		gdouble        crest;
+		LrgLiquidFall  fall;
+
+		if (q == 0.0 || drop <= self->spill_height)
+			continue;
+		crest = cbrt (q * q / (self->gravity * l->width * l->width));
+		memset (&fall, 0, sizeof fall);
+		fall.position[0] = (gfloat) (self->origin[0] + (from->x + 0.5) * self->dx);
+		fall.position[1] = (gfloat) (l->sill + 0.5 * crest);
+		fall.position[2] = (gfloat) (self->origin[2] + (from->z + 0.5) * self->dx);
+		fall.position[l->dir * 2] += (gfloat) (q > 0.0 ? 0.5 * self->dx : -0.5 * self->dx);
+		/* the sheet at a free edge is 0.715 of the critical depth */
+		fall.velocity[l->dir * 2] = (gfloat) (q / l->width / MAX (0.715 * crest, 1e-3));
+		fall.width = (gfloat) (l->width * self->dx);
+		fall.height = (gfloat) drop;
+		fall.rate = (gfloat) (fabs (q) * self->dx);
+		if (fall.rate > 0.0f && self->spill (&fall, (gfloat) volume, self->spill_data))
+		{
+			self->spilled += volume;
+			l->taken = 1;
+		}
+	}
+}
+
+/* New states: what came and went over all sides, walls, friction, wind. */
+static void
+state_pass (guint    first,
+            guint    last,
+            guint    worker,
+            gpointer data)
+{
+	LrgLiquidFlow *self = data;
+	const gdouble  dt = self->dt;
+	const gdouble  k = dt / self->dx;
+	const gdouble  g = self->gravity;
+	const gdouble  slow = 3.0 * self->liquid->viscosity / self->liquid->density;
+	gdouble        fastest = self->fastest[worker];
+	guint          j;
+
+	for (j = first; j < last; j++)
 	{
 		const guint32 s = g_array_index (self->wet, guint32, j);
 		const Span   *sp = SPAN (self, s);
-		const gdouble h = self->h[s];
+		const gdouble before = self->h[s];
 		gdouble      *sum = &self->sum[s * 4];
+		gdouble       through[2] = { 0.0, 0.0 };
+		gdouble       h;
+		gdouble       speed;
 		guint32       e;
 		guint         side;
 
 		for (e = self->first_link[s]; e < self->first_link[s + 1]; e++)
 		{
-			Link    *l = LINK (self, self->link_of[e]);
-			gdouble  share;
-			gdouble  q;
-			gdouble *a = &self->sum[l->a * 4];
-			gdouble *b = &self->sum[l->b * 4];
-			gdouble  drop;
+			const Link   *l = LINK (self, self->link_of[e]);
+			const gboolean mine = l->a == s;
+			const gdouble  sign = mine ? -1.0 : 1.0;
 
-			if (!l->live)
+			if (l->when != self->now)
 				continue;
-			l->live = 0;
-			share = l->q > 0.0 ? (self->active[l->a] == 1 ? a[0] : 1.0) : (self->active[l->b] == 1 ? b[0] : 1.0);
-			q = l->q * share;
-			l->q = q;
-			a[1] -= q;
-			a[2 + l->dir] -= l->momentum[0];
-			a[3 - l->dir] -= l->momentum[2] * share;
-			drop = 0.0;
-			if (q > 0.0)
-				drop = l->sill - head_of (SPAN (self, l->b), self->h[l->b]);
-			else if (q < 0.0)
-				drop = l->sill - head_of (SPAN (self, l->a), self->h[l->a]);
-			if (drop > 0.1)
-				l->fallen += q * dt * self->dx;
-			if (drop > self->spill_height && self->spill != NULL)
-			{
-				const Span   *from = SPAN (self, q > 0.0 ? l->a : l->b);
-				gdouble       crest = cbrt (q * q / (g * l->width * l->width));
-				LrgLiquidFall fall;
-
-				memset (&fall, 0, sizeof fall);
-				fall.position[0] = (gfloat) (self->origin[0] + (from->x + 0.5) * self->dx);
-				fall.position[1] = (gfloat) (l->sill + 0.5 * crest);
-				fall.position[2] = (gfloat) (self->origin[2] + (from->z + 0.5) * self->dx);
-				fall.position[l->dir * 2] += (gfloat) (q > 0.0 ? 0.5 * self->dx : -0.5 * self->dx);
-				/* the sheet at a free edge is 0.715 of the critical depth */
-				fall.velocity[l->dir * 2] = (gfloat) (q / l->width / MAX (0.715 * crest, 1e-3));
-				fall.width = (gfloat) (l->width * self->dx);
-				fall.height = (gfloat) drop;
-				fall.rate = (gfloat) (fabs (q) * self->dx);
-				if (fall.rate > 0.0f && self->spill (&fall, (gfloat) (fabs (q) * self->dx * dt), self->spill_data))
-				{
-					self->spilled += fabs (q) * self->dx * dt;
-					if (q < 0.0)
-					{
-						/* a would have got it */
-						a[1] += q;
-						b[1] += q;
-						b[2 + l->dir] += l->momentum[1];
-						b[3 - l->dir] += l->momentum[2] * share;
-						continue;
-					}
-					b[2 + l->dir] += l->momentum[1];
-					continue;
-				}
-			}
-			b[1] += q;
-			b[2 + l->dir] += l->momentum[1];
-			b[3 - l->dir] += l->momentum[2] * share;
+			through[l->dir] += 0.5 * l->q;
+			sum[2 + l->dir] += sign * l->momentum[mine ? 0 : 1];
+			/* what somebody else took does not arrive */
+			if (l->taken && (l->q > 0.0) != mine)
+				continue;
+			sum[1] += sign * l->q;
+			sum[3 - l->dir] += sign * l->momentum[2];
 		}
 		/* its walls send the liquid back */
-		if (h > DRY)
+		if (before > DRY)
 		{
-			const gdouble c = sqrt (g * h);
+			const gdouble c = sqrt (g * before);
 
 			for (side = 0; side < 4; side++)
 			{
@@ -1187,30 +1232,12 @@ step (LrgLiquidFlow *self,
 
 				if (sp->wall[side] <= 0.0f || (sp->outside & (1u << side)))
 					continue;
-				sum[2 + side / 2] -= sign * sp->wall[side] * (0.5 * g * h * h + (m > 0.0 ? m * (2.0 * m / h + c) : 0.0));
+				sum[2 + side / 2] -= sign * sp->wall[side] *
+				                     (0.5 * g * before * before + (m > 0.0 ? m * (2.0 * m / before + c) : 0.0));
 			}
 		}
-	}
-
-	/* New states. */
-	n = self->wet->len;
-	for (j = 0; j < n; j++)
-	{
-		const guint32 s = g_array_index (self->wet, guint32, j);
-		const Span   *sp = SPAN (self, s);
-		gdouble      *sum = &self->sum[s * 4];
-		gdouble       h;
-		gdouble       speed;
-
-		self->active[s] = 1;
-		h = self->h[s] + k * sum[1] / sp->area;
-		if (h < 0.0)
-		{
-			/* rounding, or an open side that asked for too much */
-			self->left += h * sp->area * cell;
-			h = 0.0;
-		}
-		self->h[s] = h;
+		h = before + k * sum[1] / sp->area;
+		self->next_h[s] = h;
 		if (h < DRY * 10.0)
 		{
 			self->mx[s] = self->mz[s] = 0.0;
@@ -1221,17 +1248,8 @@ step (LrgLiquidFlow *self,
 		if (h > 0.95 * sp->room || creeps (self, h))
 		{
 			/* a full pipe, a film: it moves as its links do */
-			guint32 e;
-			gdouble q[2] = { 0.0, 0.0 };
-
-			for (e = self->first_link[s]; e < self->first_link[s + 1]; e++)
-			{
-				const Link *l = LINK (self, self->link_of[e]);
-
-				q[l->dir] += 0.5 * l->q;
-			}
-			self->mx[s] = q[0];
-			self->mz[s] = q[1];
+			self->mx[s] = through[0];
+			self->mz[s] = through[1];
 		}
 		speed = hypot (self->mx[s], self->mz[s]) / h;
 		if (!creeps (self, h))
@@ -1264,6 +1282,81 @@ step (LrgLiquidFlow *self,
 		}
 		fastest = MAX (fastest, speed);
 	}
+	self->fastest[worker] = fastest;
+}
+
+static gdouble
+step (LrgLiquidFlow *self,
+      gdouble        dt)
+{
+	const gdouble cell = self->dx * self->dx;
+	gdouble       fastest = 0.0;
+	guint         n = self->wet->len;
+	guint         i;
+	guint         j;
+
+	self->dt = dt;
+	self->now++;
+	/* the links that can carry something, each once */
+	g_array_set_size (self->busy, 0);
+	for (j = 0; j < n; j++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, j);
+		guint32       e;
+
+		memset (&self->sum[s * 4], 0, 4 * sizeof (gdouble));
+		for (e = self->first_link[s]; e < self->first_link[s + 1]; e++)
+		{
+			const guint32 number = self->link_of[e];
+			const Link   *l = LINK (self, number);
+
+			if (l->a == s || !self->active[l->a])
+				g_array_append_val (self->busy, number);
+		}
+		if (SPAN (self, s)->outside)
+			outer_flux (self, s, dt);
+	}
+	run_pass (self, n, find_slopes);
+	run_pass (self, self->busy->len, flux_pass);
+	/* spans that become wet */
+	for (i = 0; i < self->busy->len; i++)
+	{
+		const Link *l = LINK (self, g_array_index (self->busy, guint32, i));
+		const guint32 to = l->q > 0.0 ? l->b : l->a;
+
+		if (l->q != 0.0 && !self->active[to])
+		{
+			activate (self, to);
+			memset (&self->sum[to * 4], 0, 4 * sizeof (gdouble));
+			memset (&self->slope[to * 6], 0, 6 * sizeof (gdouble));
+		}
+	}
+	n = self->wet->len;
+	run_pass (self, n, share_pass);
+	run_pass (self, self->busy->len, fall_pass);
+	if (self->spill != NULL)
+		offer_falls (self);
+	for (i = 0; i < G_N_ELEMENTS (self->fastest); i++)
+		self->fastest[i] = 0.0;
+	run_pass (self, self->wind != NULL ? MIN (n, 4 * GRAIN - 1) : n, state_pass);
+	if (self->wind != NULL && n >= 4 * GRAIN)
+		/* the wind is asked for on this thread only */
+		state_pass (4 * GRAIN - 1, n, 0, self);
+	for (i = 0; i < G_N_ELEMENTS (self->fastest); i++)
+		fastest = MAX (fastest, self->fastest[i]);
+	for (j = 0; j < n; j++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, j);
+		gdouble       h = self->next_h[s];
+
+		if (h < 0.0)
+		{
+			/* rounding, or an open side that asked for too much */
+			self->left += h * SPAN (self, s)->area * cell;
+			h = 0.0;
+		}
+		self->h[s] = h;
+	}
 	return fastest;
 }
 
@@ -1286,7 +1379,8 @@ find_step (LrgLiquidFlow *self)
 		if (h > sp->room)
 			c = sqrt (self->gravity * sp->room / SLOT) / sqrt (MIN (sp->area, 1.0f));
 		else
-			c = (MAX (fabs (self->mx[s]), fabs (self->mz[s])) / h + sqrt (self->gravity * h)) / MIN (sp->area, 1.0f);
+			c = (MAX (fabs (self->mx[s]), fabs (self->mz[s])) / h + sqrt (self->gravity * h)) /
+			    CLAMP (sp->area, 0.8f, 1.0f);
 		most = MAX (most, c);
 	}
 	return COURANT * self->dx / most;
@@ -1564,6 +1658,8 @@ lrg_liquid_flow_finalize (GObject *object)
 	g_clear_pointer (&self->spans, g_array_unref);
 	g_clear_pointer (&self->links, g_array_unref);
 	g_array_unref (self->wet);
+	g_array_unref (self->busy);
+	g_clear_pointer (&self->team, _lrg_worker_team_free);
 	g_array_unref (self->sources);
 	g_array_unref (self->falls);
 	g_free (self->column);
@@ -1573,6 +1669,7 @@ lrg_liquid_flow_finalize (GObject *object)
 	g_free (self->mx);
 	g_free (self->mz);
 	g_free (self->old_h);
+	g_free (self->next_h);
 	g_free (self->slope);
 	g_free (self->sum);
 	g_free (self->active);
@@ -1589,6 +1686,7 @@ static void
 lrg_liquid_flow_init (LrgLiquidFlow *self)
 {
 	self->wet = g_array_new (FALSE, FALSE, sizeof (guint32));
+	self->busy = g_array_new (FALSE, FALSE, sizeof (guint32));
 	self->sources = g_array_new (FALSE, FALSE, sizeof (Source));
 	self->falls = g_array_new (FALSE, FALSE, sizeof (LrgLiquidFall));
 	self->gravity = 9.81;
