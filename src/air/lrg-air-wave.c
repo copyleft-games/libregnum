@@ -47,6 +47,7 @@
 #define RECORD_STEPS 1024            /* steps of recordings on the graphics card */
 #define N_BINDINGS   13u             /* storage buffers bound at once */
 #define MAX_INJECT   512             /* cells that sounds enter at */
+#define AT_ONCE      400000000u      /* cells times steps sent off in one go */
 
 /* The layer, from the inside out: how much longer than a cell each is, how
  * much longer the way through the face before it, and what the middle and that
@@ -1825,6 +1826,13 @@ lrg_air_wave_run (LrgAirWave *self,
 	while (steps > 0)
 	{
 		guint n = MIN (steps, RECORD_STEPS);
+
+		/* Work that takes the graphics card longer than some seconds is taken
+		 * for a hang: the kernel throws it away, nobody is told, and the
+		 * field stands still for so many steps.  So large ones go in parts of
+		 * some tenths of a second. */
+		if (self->backend == LRG_AIR_BACKEND_GPU)
+			n = MIN (n, MAX (AT_ONCE / self->total, 1u));
 
 		if (self->backend == LRG_AIR_BACKEND_GPU)
 			run_gpu (self, n);
