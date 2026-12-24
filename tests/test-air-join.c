@@ -177,6 +177,8 @@ test_one_grid (void)
 	LrgAirGrid           *grid;
 	guint                 i;
 
+	/* a slow machine has the grid of another thread later than after some steps */
+	g_object_set (air, "background", FALSE, NULL);
 	for (i = 0; i < 5; i++)
 		lrg_world3d_step (world, STEP);
 	g_assert_false (lrg_air_component_prepare (air));

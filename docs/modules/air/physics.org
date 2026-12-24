@@ -61,8 +61,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | Hot room in brick, warmer after 10 min by | a wall of 400 layers | 6.938 | 6.577 | -0.36 | 0.69 | K |
 | Methane of 9.5 % in a closed room, pressure up by | NFPA 68 (molecules split: 8.9) | 8.9 | 9.589 | +0.69 | 0.9 | x |
 | Before the grille of 0.3 m³/s through 0.126 m² | flow over area | 2.387 | 2.386 | -0.0016 | 0.05 | m/s |
-| Fan into a tight house: over the outside | its stall pressure | 60 | 59.14 | -0.86 | 1 | Pa |
-| The same fan the other way | its stall pressure | -60 | -60.1 | -0.1 | 1 | Pa |
+| Fan into a tight house: over the outside | its stall pressure | 60 | 60 | -0.0038 | 1 | Pa |
+| The same fan the other way | its stall pressure | -60 | -60 | +0.0013 | 1 | Pa |
 | Helium in 5 l at 200 bar and 20 °C | ideal gas | 0.1642 | 0.1642 | -1.3e-05 | 0.0002 | kg |
 | What left the bottle is in the two rooms | mass is kept | 0.1569 | 0.1569 | -1.8e-05 | 0.001 | kg |
 | Carbon dioxide of ten people in 15 min | 0.1 g/s, mass is kept | 90 | 89.91 | -0.089 | 1 | g |
@@ -125,20 +125,20 @@ runs the tests that have some.  Do not edit between the two marks.
 | Next room through an open door | S / (A + S) | -7.764 | -8.147 | -0.38 | 1 | dB |
 | Bare room of 81 m³, reverberation, 63 Hz | sum of its modes | 1.047 | 1.083 | +0.036 | 0.26 | s |
 | The same, level, 63 Hz | sum of its modes | 17.13 | 17.48 | +0.35 | 3 | dB |
-| Bare room of 81 m³, reverberation, 125 Hz | sum of its modes | 0.909 | 0.9216 | +0.013 | 0.23 | s |
+| Bare room of 81 m³, reverberation, 125 Hz | sum of its modes | 0.909 | 0.9214 | +0.012 | 0.23 | s |
 | The same, level, 125 Hz | sum of its modes | 10.76 | 11.85 | +1.1 | 3 | dB |
-| Bare room of 81 m³, reverberation, 250 Hz | sum of its modes | 0.948 | 0.9639 | +0.016 | 0.24 | s |
-| The same, level, 250 Hz | sum of its modes | 3.066 | 1.954 | -1.1 | 3 | dB |
-| Bare room of 81 m³, reverberation, 500 Hz | Eyring | 0.8603 | 0.9497 | +0.089 | 0.17 | s |
-| The same, level, 500 Hz | 16 pi / A | 5.206 | 3.895 | -1.3 | 3 | dB |
-| Bare room of 81 m³, reverberation, 1000 Hz | Eyring | 0.8522 | 0.9246 | +0.072 | 0.17 | s |
-| The same, level, 1000 Hz | 16 pi / A | 5.165 | 5.088 | -0.077 | 3 | dB |
-| Bare room of 81 m³, reverberation, 2000 Hz | Eyring | 0.831 | 0.8121 | -0.019 | 0.17 | s |
-| The same, level, 2000 Hz | 16 pi / A | 5.055 | 4.191 | -0.86 | 3 | dB |
-| Bare room of 81 m³, reverberation, 4000 Hz | Eyring | 0.7596 | 0.6764 | -0.083 | 0.15 | s |
-| The same, level, 4000 Hz | 16 pi / A | 4.665 | 3.351 | -1.3 | 3 | dB |
-| Bare room of 81 m³, reverberation, 8000 Hz | Eyring | 0.5717 | 0.5892 | +0.017 | 0.11 | s |
-| The same, level, 8000 Hz | 16 pi / A | 3.431 | 0.6148 | -2.8 | 3 | dB |
+| Bare room of 81 m³, reverberation, 250 Hz | sum of its modes | 0.948 | 0.9641 | +0.016 | 0.24 | s |
+| The same, level, 250 Hz | sum of its modes | 3.066 | 1.93 | -1.1 | 3 | dB |
+| Bare room of 81 m³, reverberation, 500 Hz | Eyring | 0.8603 | 0.9493 | +0.089 | 0.17 | s |
+| The same, level, 500 Hz | 16 pi / A, Barron and Lee | 3.867 | 3.73 | -0.14 | 2 | dB |
+| Bare room of 81 m³, reverberation, 1000 Hz | Eyring | 0.8522 | 0.9247 | +0.073 | 0.17 | s |
+| The same, level, 1000 Hz | 16 pi / A, Barron and Lee | 3.813 | 4.816 | +1 | 2 | dB |
+| Bare room of 81 m³, reverberation, 2000 Hz | Eyring | 0.831 | 0.8119 | -0.019 | 0.17 | s |
+| The same, level, 2000 Hz | 16 pi / A, Barron and Lee | 3.67 | 3.914 | +0.24 | 2 | dB |
+| Bare room of 81 m³, reverberation, 4000 Hz | Eyring | 0.7596 | 0.6766 | -0.083 | 0.15 | s |
+| The same, level, 4000 Hz | 16 pi / A, Barron and Lee | 3.149 | 3.078 | -0.071 | 2 | dB |
+| Bare room of 81 m³, reverberation, 8000 Hz | Eyring | 0.5717 | 0.5898 | +0.018 | 0.11 | s |
+| The same, level, 8000 Hz | 16 pi / A, Barron and Lee | 1.417 | 0.3546 | -1.1 | 2 | dB |
 | 1 kHz from a source at +20 m/s | Doppler | 1062 | 1062 | +0.13 | 1 | Hz |
 | 1 kHz from a source at -20 m/s | Doppler | 944.9 | 944.8 | -0.12 | 1 | Hz |
 | Way over a house, 14 m apart | geometry | 17.89 | 17.91 | +0.021 | 0.36 | m |
@@ -336,7 +336,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Dam of 1 m onto dry ground, 4 s, off on average | Ritter 1892 | 0 | 1.433 | +1.4 | 10 | mm |
 | Dam of 1 m onto 0.1 m of water, 4 s, off on average | Stoker 1957 | 0 | 1.647 | +1.6 | 10 | mm |
 | Longest wave of a basin of 16 m | 2 L / sqrt (g h) | 10.22 | 10.21 | -0.0035 | 0.1 | s |
-| Weir of 4 m, 1 m³/s, head | critical flow | 0.2781 | 0.2837 | +0.0057 | 0.02 | m |
+| Weir of 4 m, 1 m³/s, head | critical flow | 0.2781 | 0.277 | -0.001 | 0.02 | m |
 | Tank empties through 0.25 m² in | 0.61 A sqrt (2 g h) | 66.33 | 70.5 | +4.2 | 8 | s |
 | Honey on a slope of 1 in 10, depth | Nusselt's film | 37.76 | 37.93 | +0.17 | 3.8 | mm |
 | Crate in a closed pool, draft | Archimedes | 0.4007 | 0.4005 | -0.00024 | 0.01 | m |
@@ -375,7 +375,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Note of a bubble of 20 mm | Minnaert | 164.2 | 164.2 | +0 | 2 | Hz |
 | Weir, power of a metre of it | measured, 74 to 78 | 76 | 76.39 | +0.39 | 2 | dB |
 | A litre of air let out 10 m down | Boyle | 1.966 | 1.966 | +0 | 0.02 | l |
-| Steam of 2 kW | latent heat | 0.886 | 0.8947 | +0.0087 | 0.01 | g/s |
+| Steam of 2 kW | latent heat | 0.886 | 0.8861 | +0.00013 | 0.01 | g/s |
 
 ** Particles
 :PROPERTIES:
@@ -394,6 +394,6 @@ runs the tests that have some.  Do not edit between the two marks.
 | 100 ml of honey after 1 s, radius | Huppert 1982 | 60.87 | 66.56 | +5.7 | 7.3 | mm |
 | 100 ml of honey after 2 s, radius | Huppert 1982 | 66.38 | 70.79 | +4.4 | 8 | mm |
 | 100 ml of honey after 3 s, radius | Huppert 1982 | 69.83 | 73.4 | +3.6 | 8.4 | mm |
-| Drop of 13.4 mm without weight swings in | Rayleigh | 0.4019 | 0.4087 | +0.0068 | 0.04 | s |
+| Drop of 13.4 mm without weight swings in | Rayleigh | 0.4019 | 0.3959 | -0.006 | 0.04 | s |
 
 # END physics
