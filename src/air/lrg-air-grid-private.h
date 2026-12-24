@@ -285,6 +285,9 @@ G_GNUC_INTERNAL void             _lrg_air_world_part_free (gpointer part);
 G_GNUC_INTERNAL void             _lrg_air_grid_set_ground (LrgAirGrid *self,
                                                            guint       shape);
 
+/* For a grid that only liquid uses: what changes does not look for rooms, walls
+ * and openings again, which is most of the work. */
+G_GNUC_INTERNAL void             _lrg_air_grid_set_only_cells (LrgAirGrid *self);
 G_GNUC_INTERNAL gboolean _lrg_air_grid_get_skip_movers (LrgAirGrid *self);
 
 G_END_DECLS

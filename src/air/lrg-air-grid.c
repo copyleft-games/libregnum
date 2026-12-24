@@ -100,6 +100,7 @@ struct _LrgAirGrid
 	GMutex          lock;           /* for the pointer to the snapshot */
 	LrgAirSnapshot *snapshot;
 	gboolean           skip_movers;  /* dynamic bodies are no walls */
+	gboolean           only_cells;   /* nobody asks for rooms: those of the first look stay */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirGrid, lrg_air_grid, G_TYPE_OBJECT)
@@ -1399,9 +1400,10 @@ lrg_air_grid_update (LrgAirGrid *self)
 	anew = before->serial == 0 || sides;
 	for (i = 0; !anew && i < n_around; i++)
 		g_hash_table_add (self->unsettled, GUINT_TO_POINTER (around[i]));
-	if (anew)
+	if (anew || self->only_cells)
 		g_hash_table_remove_all (self->unsettled);
-	_lrg_air_rooms_update (snap, anew ? NULL : before, around, n_around, FALSE, &self->next_room);
+	if (anew || !self->only_cells)
+		_lrg_air_rooms_update (snap, anew ? NULL : before, around, n_around, FALSE, &self->next_room);
 	publish (self, snap);
 	return TRUE;
 }
@@ -1703,6 +1705,12 @@ lrg_air_grid_set_skip_movers (LrgAirGrid *self,
 {
 	g_return_if_fail (LRG_IS_AIR_GRID (self));
 	self->skip_movers = skip;
+}
+
+void
+_lrg_air_grid_set_only_cells (LrgAirGrid *self)
+{
+	self->only_cells = TRUE;
 }
 
 gboolean

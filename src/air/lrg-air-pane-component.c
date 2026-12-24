@@ -156,45 +156,85 @@ _lrg_air_pane_component_describe (LrgAirPaneComponent *self,
 	return TRUE;
 }
 
+#define CRACK 48000u          /* samples */
+
 /* The crack: pieces that part and knock together within a tenth of a second.
  * How many and how fast are estimates; what falls is heard when it lands. */
-static void
-sound_of_breaking (LrgAirPaneComponent *self,
-                   LrgWorld3D          *world,
-                   const gfloat        *at,
-                   gdouble              area,
-                   guint64             *rng)
+static gfloat *
+make_crack (gdouble area,
+            gdouble thickness,
+            guint64 seed)
 {
-	const guint            n = 48000u;
-	const gdouble          mass = 2500.0 * area * self->thickness;
-	const guint            blows = 16;
-	g_autofree gfloat     *all = g_new0 (gfloat, n);
-	g_autoptr(LrgAirPulse) pulse = NULL;
-	guint                  i;
-	guint                  k;
+	guint64       rng = lrg_dsp_rng_seed (seed);
+	const gdouble mass = 2500.0 * area * thickness;
+	const guint   blows = 16;
+	gfloat       *all = g_new0 (gfloat, CRACK);
+	guint         i;
+	guint         k;
 
 	for (i = 0; i < blows; i++)
 	{
-		const guint        from = (guint) (-0.03 * log (1.0 - 0.95 * lrg_dsp_rng_unit (rng)) * LRG_AIR_PULSE_RATE);
+		const guint        from = i == 0 ? 0u : (guint) (-0.03 * log (1.0 - 0.95 * lrg_dsp_rng_unit (&rng)) * LRG_AIR_PULSE_RATE);
 		LrgImpact          blow;
 		g_autofree gfloat *one = NULL;
 		guint              m;
 
 		lrg_impact_init (&blow, LRG_IMPACT_BODY_SHARD, LRG_IMPACT_MATERIAL_GLASS, LRG_IMPACT_MATERIAL_GLASS);
-		blow.mass = mass / blows * exp (0.8 * lrg_synth_gauss (rng));
-		blow.wall = self->thickness;
-		blow.size = sqrt (blow.mass / (2500.0 * self->thickness));
-		blow.speed = 1.5 * exp (0.5 * lrg_synth_gauss (rng));
-		blow.seed = lrg_dsp_rng_next (rng);
+		blow.mass = mass / blows * exp (0.8 * lrg_synth_gauss (&rng));
+		blow.wall = thickness;
+		blow.size = sqrt (blow.mass / (2500.0 * thickness));
+		blow.speed = 1.5 * exp (0.5 * lrg_synth_gauss (&rng));
+		blow.seed = lrg_dsp_rng_next (&rng);
 		one = lrg_impact_synthesize (&blow, &m);
-		for (k = 0; one != NULL && k < m && (i == 0 ? 0u : from) + k < n; k++)
-			all[(i == 0 ? 0u : from) + k] += one[k];
+		for (k = 0; one != NULL && k < m && from + k < CRACK; k++)
+			all[from + k] += one[k];
 	}
 	/* what rings on after a second goes out softly */
 	for (k = 0; k < 4800; k++)
-		all[n - 1u - k] *= (gfloat) k / 4800.0f;
-	pulse = lrg_air_pulse_new (LRG_AIR_PULSE_HIT, all, n, at,
-	                           lrg_world3d_get_fixed_time (world) - (gdouble) LRG_AIR_PULSE_LEAD / LRG_AIR_PULSE_RATE);
+		all[CRACK - 1u - k] *= (gfloat) k / 4800.0f;
+	return all;
+}
+
+/* The crack of a pane, one of four for its size, in steps of half as much
+ * again.  Making it takes tens of milliseconds, so panes ask for theirs when
+ * a level begins, and they are kept. */
+static const gfloat *
+crack_of (LrgAirPaneComponent *self,
+          gdouble              area)
+{
+	static GMutex       lock;
+	static GHashTable  *all = NULL;
+	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	const gchar        *guid = entity != NULL ? lrg_entity3d_get_guid (entity) : NULL;
+	const gint          large = (gint) floor (log (MAX (area, 1e-4)) / log (1.5) + 0.5);
+	const gint          thick = (gint) floor (log (self->thickness) / log (1.5) + 0.5);
+	const guint         which = (guid != NULL ? g_str_hash (guid) : 0u) & 3u;
+	const guint         key = ((guint) (large + 64) & 0xffu) << 16 | ((guint) (thick + 64) & 0xffu) << 8 | which;
+	gfloat             *crack;
+
+	g_mutex_lock (&lock);
+	if (all == NULL)
+		all = g_hash_table_new (NULL, NULL);
+	crack = g_hash_table_lookup (all, GUINT_TO_POINTER (key));
+	if (crack == NULL)
+	{
+		crack = make_crack (pow (1.5, large), pow (1.5, thick), 0x676c6173u + key);
+		g_hash_table_insert (all, GUINT_TO_POINTER (key), crack);
+	}
+	g_mutex_unlock (&lock);
+	return crack;
+}
+
+static void
+sound_of_breaking (LrgAirPaneComponent *self,
+                   LrgWorld3D          *world,
+                   const gfloat        *at,
+                   gdouble              area)
+{
+	g_autoptr(LrgAirPulse) pulse = lrg_air_pulse_new (LRG_AIR_PULSE_HIT, crack_of (self, area), CRACK, at,
+	                                                  lrg_world3d_get_fixed_time (world)
+	                                                  - (gdouble) LRG_AIR_PULSE_LEAD / LRG_AIR_PULSE_RATE);
+
 	lrg_air_sound_bus_emit (lrg_air_sound_bus_get (world), pulse);
 }
 
@@ -340,7 +380,7 @@ _lrg_air_pane_component_shatter (LrgAirPaneComponent *self,
 	{
 		guint64 rng = lrg_dsp_rng_seed ((guint64) (lrg_world3d_get_fixed_time (world) * 1000.0) + g_str_hash (lrg_entity3d_get_guid (entity)));
 
-		sound_of_breaking (self, world, m + 12, (gdouble) size[(thin + 1u) % 3u] * size[(thin + 2u) % 3u], &rng);
+		sound_of_breaking (self, world, m + 12, (gdouble) size[(thin + 1u) % 3u] * size[(thin + 2u) % 3u]);
 		if (self->shards > 0)
 			make_shards (self, world, m, size, thin, velocity, &rng);
 	}
@@ -371,7 +411,10 @@ lrg_air_pane_component_fixed_update (LrgComponent *component,
 	if (!measure (self, m, size, &thin))
 		return;
 	if (self->holds < 0.0)
+	{
+		(void) crack_of (self, (gdouble) size[(thin + 1u) % 3u] * size[(thin + 2u) % 3u]);
 		self->holds = lrg_air_pane_get_strength (size[(thin + 1u) % 3u], size[(thin + 2u) % 3u], self->thickness, 1e6 * self->strength);
+	}
 	if (!lrg_air_flow_get_pressure_drop (flow, m + 12, m + 4u * thin, 0.5f * size[thin], &drop))
 	{
 		self->load = 0.0;

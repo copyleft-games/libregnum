@@ -17,6 +17,7 @@
 #include "lrg-liquid-component-private.h"
 #include "lrg-liquid-air-private.h"
 #include "lrg-liquid-flow-private.h"
+#include "../air/lrg-air-grid-private.h"
 #include "../graphics/lrg-light-set.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
@@ -353,6 +354,7 @@ ensure_flow (LrgLiquidComponent *self,
 		self->grid = lrg_air_grid_new (self->min, self->size, 0.5f * self->cell);
 		self->level = 1;
 		lrg_air_grid_set_skip_movers (self->grid, TRUE);
+		_lrg_air_grid_set_only_cells (self->grid);
 		lrg_air_grid_sync_world (self->grid, world);
 		lrg_air_grid_update (self->grid);
 	}
