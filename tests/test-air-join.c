@@ -732,6 +732,49 @@ test_under_water (void)
 	g_assert_cmpfloat_with_epsilon (after - before, 0.0, 1.5);
 }
 
+/* Jets fly as particles and are no falls of the flood: they are heard where they
+ * land.  0.031 m3/s at 4 m/s, 10 cm wide, 1.9 m down, arrives as if it had fallen
+ * 2.7 m; by Hathway, Kang and Johnson (2014) 76 dB of sound power a metre and the
+ * square of the drop that is 75 dB.  72 m2 of bare concrete that take a fiftieth
+ * make 4 / 1.44 as much of it, 79 dB. */
+static void
+test_jet (void)
+{
+	const gchar          *water = "  - name: Water\n    transform: {location: [4.1, 1.25, 2.0]}\n    components:\n"
+	                              "      - {type: liquid3d, props: {size-x: 9, size-y: 2.6, size-z: 5, cell: 0.25}}\n"
+	                              "  - name: Spray\n    transform: {location: [2.0, 1.1, 2.0]}\n    components:\n"
+	                              "      - {type: liquid-particles3d, props: {size-x: 1, size-y: 2, size-z: 1, cell: 0.05, max-particles: 20000}}\n"
+	                              "  - name: Pipe\n    transform: {location: [2.0, 2.0, 2.0]}\n    components:\n"
+	                              "      - {type: liquid-source3d, props: {jet: true, rate: 0, radius: 0.05, velocity-y: -4}}\n";
+	g_autoptr(LrgWorld3D) world = make_level ("quality: medium", water);
+	LrgAirComponent      *air = air_of (world);
+	LrgComponent         *pipe = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Pipe"), LRG_TYPE_LIQUID_SOURCE_COMPONENT);
+	g_autofree gfloat    *out = g_new (gfloat, 2 * 800);
+	gdouble               level[3];
+	guint                 turn;
+	guint                 i;
+
+	listen_at (world, 1.0f, 1.6f, 3.0f);
+	for (turn = 0; turn < 3; turn++)
+	{
+		gdouble sum = 0.0;
+
+		g_object_set (pipe, "rate", turn == 1 ? 0.031f : 0.0f, NULL);
+		for (i = 0; i < 60; i++)
+		{
+			frame (world, air, out);
+			/* what the room has of the last turn is gone by then */
+			if (i >= 45)
+				sum += power_of (out, 1600);
+		}
+		level[turn] = 10.0 * log10 (MAX (sum / (15.0 * 1600.0), 1e-20) / 4e-10);
+	}
+	g_test_message ("before %.1f dB, a jet %.1f, shut off %.1f", level[0], level[1], level[2]);
+	g_assert_cmpfloat_with_epsilon (level[1], 79.0, 6.0);
+	g_assert_cmpfloat (level[0], <, level[1] - 30.0);
+	g_assert_cmpfloat (level[2], <, level[1] - 12.0);
+}
+
 /* The rumble of wind has the levels of van den Berg's formula in thirds of an
  * octave, and a microphone in a gale gets it. */
 static void
@@ -1101,6 +1144,7 @@ main (int   argc,
 	g_test_add_func ("/air/join/deep-water", test_deep_water);
 	g_test_add_func ("/air/join/splash", test_splash);
 	g_test_add_func ("/air/join/under-water", test_under_water);
+	g_test_add_func ("/air/join/jet", test_jet);
 	g_test_add_func ("/air/join/wind-noise", test_wind_noise);
 	g_test_add_func ("/air/join/budget", test_budget);
 	g_test_add_func ("/air/join/save", test_save);

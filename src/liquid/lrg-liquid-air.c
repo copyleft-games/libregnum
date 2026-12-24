@@ -20,7 +20,9 @@
 #include "lrg-liquid-air-private.h"
 #include "lrg-liquid-component-private.h"
 #include "../air/lrg-air-sound-private.h"
+#include "lrg-liquid-component.h"
 #include "lrg-liquid-flow-private.h"
+#include "lrg-liquid-renderer.h"
 #include "lrg-liquid-sound.h"
 
 #define PLACES      4u          /* that pour at a time, each a sound of its own */
@@ -47,6 +49,8 @@ struct _LiquidAir
 	LrgWorld3D    *world;        /* while it hears */
 	LrgAirSound   *plays_in;     /* ref */
 	Pour           pours[PLACES];
+	Pour           jets[PLACES];
+	gconstpointer  mouths[PLACES];   /* LrgLiquidSourceComponent, only compared */
 	guint          n_splashes;   /* in this step */
 	guint32        count;
 	guint          turn;
@@ -63,16 +67,25 @@ _lrg_liquid_air_new (void)
 }
 
 static void
+stop_pour (LiquidAir *self,
+           Pour      *pour)
+{
+	if (pour->id != 0)
+		lrg_air_sound_stop (self->plays_in, pour->id);
+	g_clear_object (&pour->sound);
+	pour->id = 0;
+}
+
+static void
 stop_pours (LiquidAir *self)
 {
 	guint i;
 
 	for (i = 0; i < PLACES; i++)
 	{
-		if (self->pours[i].id != 0)
-			lrg_air_sound_stop (self->plays_in, self->pours[i].id);
-		g_clear_object (&self->pours[i].sound);
-		self->pours[i].id = 0;
+		stop_pour (self, &self->pours[i]);
+		stop_pour (self, &self->jets[i]);
+		self->mouths[i] = NULL;
 	}
 	g_clear_object (&self->plays_in);
 }
@@ -313,6 +326,144 @@ hear_falls (LiquidAir     *self,
 	}
 }
 
+/* Whether jets that begin at @point come out as particles: a box of them is there. */
+static gboolean
+is_sprayed (LrgWorld3D   *world,
+            const gfloat *point)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_PARTICLES_COMPONENT);
+	guint                i;
+	guint                k;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgComponent *c = g_ptr_array_index (all, i);
+		gfloat        size[3];
+		gfloat        at[3];
+
+		if (!lrg_component_get_enabled (c) || lrg_component_get_entity (c) == NULL
+		    || !lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (c)))
+			continue;
+		g_object_get (c, "size-x", &size[0], "size-y", &size[1], "size-z", &size[2], NULL);
+		lrg_entity3d_get_world_position (lrg_component_get_entity (c), at);
+		for (k = 0; k < 3 && fabsf (point[k] - at[k]) <= 0.5f * size[k]; k++)
+			;
+		if (k == 3)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* Where a jet from @at with @v meets something, and as how much it does: it falls
+ * as a stone does.  FALSE when it goes on for more than 3 s. */
+static gboolean
+throw_jet (LrgAirSnapshot *snap,
+           gfloat         *at,
+           gfloat         *v)
+{
+	const gfloat dt = 0.02f;
+	guint        i;
+	guint        k;
+
+	for (i = 0; i < 150; i++)
+	{
+		LrgAirHit hit;
+		gfloat    way[3];
+		gfloat    speed;
+
+		v[1] -= 9.81f * dt;
+		speed = sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+		if (!(speed > 1e-3f))
+			continue;
+		for (k = 0; k < 3; k++)
+			way[k] = v[k] / speed;
+		if (lrg_air_snapshot_trace (snap, at, way, speed * dt, &hit))
+		{
+			/* in the air before it, not in the wall */
+			for (k = 0; k < 3; k++)
+				at[k] = hit.position[k] - 0.1f * way[k];
+			return TRUE;
+		}
+		for (k = 0; k < 3; k++)
+			at[k] += v[k] * dt;
+	}
+	return FALSE;
+}
+
+/* Jets that fly as particles are no falls of the flood: each is heard where it
+ * lands. */
+static void
+hear_jets (LiquidAir     *self,
+           LrgWorld3D    *world,
+           LrgLiquidFlow *flow)
+{
+	g_autoptr(GPtrArray) all = NULL;
+	gboolean             heard[PLACES] = { FALSE };
+	guint                i;
+	guint                k;
+
+	if (self->plays_in == NULL)
+		return;
+	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_SOURCE_COMPONENT);
+	for (i = 0; i < all->len; i++)
+	{
+		LrgComponent *c = g_ptr_array_index (all, i);
+		LrgEntity3D  *entity = lrg_component_get_entity (c);
+		Pour         *pour;
+		gboolean      jet;
+		gfloat        rate;
+		gfloat        radius;
+		gfloat        at[3];
+		gfloat        v[3];
+		gfloat        from;
+		gfloat        mouth;
+
+		g_object_get (c, "jet", &jet, "rate", &rate, "radius", &radius, "velocity-x", &v[0], "velocity-y", &v[1], "velocity-z", &v[2], NULL);
+		if (!jet || !(rate > 0.0f) || entity == NULL || !lrg_component_get_enabled (c) || !lrg_entity3d_is_active_in_hierarchy (entity))
+			continue;
+		lrg_entity3d_get_world_position (entity, at);
+		mouth = sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+		from = at[1];
+		if (!(mouth > 0.0f) || !is_sprayed (world, at) || !throw_jet (lrg_liquid_flow_get_snapshot (flow), at, v))
+			continue;
+		for (k = 0; k < PLACES && self->mouths[k] != c; k++)
+			;
+		if (k == PLACES)
+			for (k = 0; k < PLACES && self->mouths[k] != NULL; k++)
+				;
+		if (k == PLACES)
+			break;
+		pour = &self->jets[k];
+		if (pour->sound != NULL && !lrg_air_sound_is_playing (self->plays_in, pour->id))
+			stop_pour (self, pour);
+		if (pour->sound == NULL)
+			pour->sound = lrg_liquid_sound_new (lrg_liquid_flow_get_liquid (flow), LRG_AIR_PULSE_RATE, 101u + self->count++);
+		/* it is as much as its mouth lets out, as with the particles */
+		lrg_liquid_sound_set_pour (pour->sound, (gfloat) G_PI * radius * radius * mouth, sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]),
+		                           2.0f * radius, MAX (from - at[1], 0.0f));
+		lrg_liquid_sound_set_below (pour->sound, self->below);
+		memcpy (pour->at, at, sizeof pour->at);
+		if (pour->id == 0)
+			pour->id = lrg_air_sound_play_source (self->plays_in, LRG_AUDIO_SOURCE (pour->sound), ONE_PASCAL, at);
+		else
+			lrg_air_sound_move (self->plays_in, pour->id, at, NULL);
+		if (pour->id == 0)
+		{
+			g_clear_object (&pour->sound);
+			break;
+		}
+		lrg_air_sound_set_gain (self->plays_in, pour->id, self->below ? 0.5f : 1.0f);
+		self->mouths[k] = c;
+		heard[k] = TRUE;
+	}
+	for (k = 0; k < PLACES; k++)
+		if (!heard[k] && self->mouths[k] != NULL)
+		{
+			stop_pour (self, &self->jets[k]);
+			self->mouths[k] = NULL;
+		}
+}
+
 /* Whether the listener's head is under, and what is heard there. */
 static void
 sink_listener (LiquidAir     *self,
@@ -375,7 +526,10 @@ _lrg_liquid_air_step (LiquidAir     *self,
 		return;
 	take_wind (self, world, flow);
 	if (self->turn % 3u == 0)
+	{
 		hear_falls (self, world, flow, 3.0f * dt);
+		hear_jets (self, world, flow);
+	}
 	if (self->turn % 30u == 0)
 	{
 		g_autoptr(GArray) pools = g_array_new (FALSE, TRUE, sizeof (AirPool));
