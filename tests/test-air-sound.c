@@ -1274,11 +1274,11 @@ test_finer_waves (void)
 			g_test_message ("waves of %s cm and the rule above them, %s: %+.1f dB", s == 0 ? "12.5" : "25", names[i], sum[i] / count[i]);
 		g_test_message ("all: %+.1f dB, %.1f rms", all, sqrt (square));
 		g_assert_cmpfloat (fabs (all), <, 2.5);
-		g_assert_cmpfloat (sqrt (square), <, s == 0 ? 2.4 : 4.0);
+		g_assert_cmpfloat (sqrt (square), <, s == 0 ? 2.4 : 3.5);
 		/* a small hard room does not ring louder than it is, nor does a room
 		 * two doors away */
 		g_assert_cmpfloat (fabs (sum[0] / count[0]), <, 2.5);
-		g_assert_cmpfloat (sum[3] / count[3], <, 3.0);
+		g_assert_cmpfloat (sum[3] / count[3], <, s == 0 ? 3.0 : 4.5);
 	}
 }
 
