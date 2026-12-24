@@ -16,6 +16,26 @@
 
 G_BEGIN_DECLS
 
+/* The wind of a level, for whoever asks for the velocity of the air. */
+typedef struct
+{
+	GWeakRef     air;
+	guint        wait;
+	LrgAirState *state;        /* of this step, or NULL */
+} LiquidWind;
+
+G_GNUC_INTERNAL void _lrg_liquid_wind_init  (LiquidWind   *self);
+G_GNUC_INTERNAL void _lrg_liquid_wind_clear (LiquidWind   *self);
+/* Takes the state of now.  FALSE when the level has no moving air; @out_speed
+ * is that of the weather. */
+G_GNUC_INTERNAL gboolean _lrg_liquid_wind_take (LiquidWind   *self,
+                                                LrgWorld3D   *world,
+                                                gfloat       *out_speed);
+/* An LrgAirVelocityFunc for a LiquidWind. */
+G_GNUC_INTERNAL void _lrg_liquid_wind_at    (const gfloat *point,
+                                             gfloat       *out_velocity,
+                                             gpointer      user_data);
+
 typedef struct _LiquidAir LiquidAir;
 
 G_GNUC_INTERNAL LiquidAir * _lrg_liquid_air_new   (void);

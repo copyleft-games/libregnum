@@ -10,6 +10,7 @@
 #pragma once
 
 #include "lrg-buoyancy.h"
+#include "lrg-liquid-particles.h"
 
 G_BEGIN_DECLS
 
@@ -25,6 +26,12 @@ typedef struct
 
 G_GNUC_INTERNAL LrgLiquidFloating * _lrg_liquid_floating_join  (LrgDynamicsWorld  *physics);
 G_GNUC_INTERNAL void                _lrg_liquid_floating_leave (LrgLiquidFloating *self);
+
+/* lrg_liquid_particles_set_snapshot() for what changed between two corners. */
+G_GNUC_INTERNAL void                _lrg_liquid_particles_change_walls (LrgLiquidParticles *self,
+                                                                        LrgAirSnapshot     *snapshot,
+                                                                        const gfloat       *min,
+                                                                        const gfloat       *max);
 
 /* Lets @buoyancy leave a field out, and let go of the bodies in it, while @func
  * says FALSE. */

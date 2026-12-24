@@ -38,10 +38,8 @@ typedef struct
 
 struct _LiquidAir
 {
-	GWeakRef       air;
-	guint          wait;
+	LiquidWind     wind;
 	LrgLiquidFlow *blown;        /* the flow that has the wind, not a reference */
-	LrgAirState   *state;        /* the wind of this step */
 	LrgBuoyancy   *hears;        /* ref: whose splashes it plays */
 	gulong         splash;
 	LrgWorld3D    *world;        /* while it hears */
@@ -57,7 +55,7 @@ _lrg_liquid_air_new (void)
 {
 	LiquidAir *self = g_new0 (LiquidAir, 1);
 
-	g_weak_ref_init (&self->air, NULL);
+	_lrg_liquid_wind_init (&self->wind);
 	return self;
 }
 
@@ -95,7 +93,7 @@ _lrg_liquid_air_leave (LiquidAir  *self,
 	stop_hearing (self);
 	if (world != NULL)
 		(void) _lrg_air_share_set_pools (world, NULL, self, NULL, 0);
-	g_clear_pointer (&self->state, lrg_air_state_unref);
+	g_clear_pointer (&self->wind.state, lrg_air_state_unref);
 	if (self->blown != NULL)
 		lrg_liquid_flow_set_wind (self->blown, NULL, NULL, NULL);
 	self->blown = NULL;
@@ -106,7 +104,7 @@ void
 _lrg_liquid_air_free (LiquidAir *self)
 {
 	_lrg_liquid_air_leave (self, NULL);
-	g_weak_ref_clear (&self->air);
+	_lrg_liquid_wind_clear (&self->wind);
 	g_free (self);
 }
 
@@ -114,12 +112,44 @@ _lrg_liquid_air_free (LiquidAir *self)
  * Wind
  * ========================================================================== */
 
-static void
-wind_at (const gfloat *point,
-         gfloat       *out_velocity,
-         gpointer      user_data)
+void
+_lrg_liquid_wind_init (LiquidWind *self)
 {
-	LiquidAir *self = user_data;
+	g_weak_ref_init (&self->air, NULL);
+	self->wait = 0;
+	self->state = NULL;
+}
+
+void
+_lrg_liquid_wind_clear (LiquidWind *self)
+{
+	g_clear_pointer (&self->state, lrg_air_state_unref);
+	g_weak_ref_clear (&self->air);
+}
+
+gboolean
+_lrg_liquid_wind_take (LiquidWind *self,
+                       LrgWorld3D *world,
+                       gfloat     *out_speed)
+{
+	LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->air, &self->wait, world);
+	LrgAirFlow          *moves = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+
+	*out_speed = 0.0f;
+	g_clear_pointer (&self->state, lrg_air_state_unref);
+	if (moves == NULL)
+		return FALSE;
+	g_object_get (lrg_air_flow_get_wind (moves), "speed", out_speed, NULL);
+	self->state = lrg_air_flow_ref_state (moves);
+	return self->state != NULL;
+}
+
+void
+_lrg_liquid_wind_at (const gfloat *point,
+                     gfloat       *out_velocity,
+                     gpointer      user_data)
+{
+	LiquidWind *self = user_data;
 
 	if (self->state != NULL)
 		lrg_air_state_get_velocity (self->state, point, out_velocity);
@@ -130,24 +160,18 @@ take_wind (LiquidAir     *self,
            LrgWorld3D    *world,
            LrgLiquidFlow *flow)
 {
-	LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->air, &self->wait, world);
-	LrgAirFlow          *moves = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
-	gfloat               speed = 0.0f;
+	gfloat speed;
 
-	g_clear_pointer (&self->state, lrg_air_state_unref);
-	if (moves != NULL)
-		g_object_get (lrg_air_flow_get_wind (moves), "speed", &speed, NULL);
 	/* in the calm liquid can come to rest, and then costs nothing */
-	if (speed < 0.5f)
+	if (!_lrg_liquid_wind_take (&self->wind, world, &speed) || speed < 0.5f)
 	{
 		if (self->blown == flow)
 			lrg_liquid_flow_set_wind (flow, NULL, NULL, NULL);
 		self->blown = NULL;
 		return;
 	}
-	self->state = lrg_air_flow_ref_state (moves);
 	if (self->blown != flow)
-		lrg_liquid_flow_set_wind (flow, wind_at, self, NULL);
+		lrg_liquid_flow_set_wind (flow, _lrg_liquid_wind_at, &self->wind, NULL);
 	self->blown = flow;
 }
 

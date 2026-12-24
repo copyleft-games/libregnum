@@ -24,6 +24,10 @@ G_GNUC_INTERNAL void _lrg_liquid_flow_add_taker    (LrgLiquidFlow      *self,
 G_GNUC_INTERNAL void _lrg_liquid_flow_remove_taker (LrgLiquidFlow      *self,
                                                     gpointer            user_data);
 
+/* How many times it was advanced: whoever takes what falls can tell that it was
+ * forgotten itself. */
+G_GNUC_INTERNAL guint32 _lrg_liquid_flow_get_round (LrgLiquidFlow *self);
+
 /* A source that is wider or points elsewhere, and one that is gone: its number
  * goes to the next that is added. */
 G_GNUC_INTERNAL void _lrg_liquid_flow_shape_source (LrgLiquidFlow *self,

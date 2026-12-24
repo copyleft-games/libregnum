@@ -563,6 +563,128 @@ test_hour (void)
 	}
 }
 
+/* A box of 3D water: a jet pushes a crate along, a wall that goes lets the water
+ * through, and what is switched off takes nothing from the flood. */
+static void
+test_particles (void)
+{
+	g_autoptr(LrgWorld3D)                  world = pool_new (0.25f);
+	g_autoptr(LrgEntity3D)                 zone = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)                 hose = lrg_entity3d_new ();
+	g_autoptr(LrgLiquidSourceComponent)    jet = lrg_liquid_source_component_new (1.0f, 0.05f);
+	g_autoptr(LrgLiquidParticlesComponent) water = NULL;
+	const gfloat                           at[3] = { -0.4f, 0.3f, 0.2f };
+	const gfloat                           middle[3] = { 0.4f, 0.75f, 0.2f };
+	gfloat                                 p[3];
+	guint                                  i;
+
+	/* no water in the pool: the crate lies on the floor */
+	lrg_entity3d_set_active (find (world, "Bath"), FALSE);
+	run (world, 2.0);
+	g_assert_cmpfloat_with_epsilon (crate_height (world), 0.25, 0.03);
+	water = g_object_new (LRG_TYPE_LIQUID_PARTICLES_COMPONENT, "size-x", 2.4f, "size-y", 1.5f, "size-z", 1.2f, "cell", 0.05f,
+	                      "max-particles", 30000, NULL);
+	lrg_entity3d_set_name (zone, "Zone");
+	lrg_entity3d_set_position (zone, middle);
+	lrg_entity3d_add_component (zone, LRG_COMPONENT (water));
+	lrg_world3d_add_entity (world, zone);
+	g_object_set (jet, "jet", TRUE, "velocity-x", 12.0f, NULL);
+	lrg_entity3d_set_position (hose, at);
+	lrg_entity3d_add_component (hose, LRG_COMPONENT (jet));
+	lrg_world3d_add_entity (world, hose);
+	run (world, 1.0);
+	lrg_entity3d_get_world_position (find (world, "Crate"), p);
+	/* 1130 N on 60 kg, less what it rubs */
+	g_test_message ("the jet has pushed the crate from 0.5 to %.2f m", p[0]);
+	g_assert_cmpfloat (p[0], >, 0.8f);
+	g_assert_cmpfloat (p[1], <, 0.6f);
+
+	/* what lands is in the flood, and nothing comes from a box that is off */
+	lrg_entity3d_remove_component (hose, LRG_COMPONENT (jet));
+	run (world, 2.0);
+	{
+		LrgLiquidFlow *flow = lrg_liquid_component_get_flow (liquid_of (world));
+		const gfloat   high[3] = { 0.4f, 1.0f, 0.2f };
+		gdouble        spilled;
+		gdouble        before;
+
+		g_assert_cmpfloat (lrg_liquid_flow_get_volume (flow), >, 0.05);
+		g_assert_cmpuint (lrg_liquid_particles_get_count (lrg_liquid_particles_component_get_particles (water)), <, 200);
+		lrg_component_set_enabled (LRG_COMPONENT (water), FALSE);
+		lrg_liquid_flow_get_passed_volume (flow, NULL, NULL, &before);
+		(void) lrg_liquid_flow_add_volume (flow, high, 0.3f, 0.2f, NULL);
+		run (world, 1.0);
+		lrg_liquid_flow_get_passed_volume (flow, NULL, NULL, &spilled);
+		g_assert_cmpfloat (spilled, ==, before);
+		lrg_component_set_enabled (LRG_COMPONENT (water), TRUE);
+	}
+
+	/* settings again and again, and the box taken out and put back */
+	for (i = 0; i < 40; i++)
+	{
+		g_object_set (water, "cell", i % 2 ? 0.05f : 0.08f, "fill", 0.2f, NULL);
+		run (world, 0.05);
+		if (i % 5 == 0)
+		{
+			lrg_entity3d_remove_component (zone, LRG_COMPONENT (water));
+			run (world, 0.05);
+			lrg_entity3d_add_component (zone, LRG_COMPONENT (water));
+		}
+	}
+	g_assert_nonnull (lrg_liquid_particles_component_get_particles (water));
+}
+
+/* A dam between tanks of particles goes. */
+static void
+test_dam (void)
+{
+	g_autoptr(LrgWorld3D)                  world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)                 zone = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)                 floors = lrg_entity3d_new ();
+	g_autoptr(LrgLiquidComponent)          liquid = lrg_liquid_component_new (NULL, 4.0f, 2.0f, 2.0f);
+	g_autoptr(LrgLiquidParticlesComponent) water = NULL;
+	const gfloat                           middle[3] = { 0.0f, 0.75f, 0.0f };
+	const gfloat                           lo[3] = { -0.9f, 0.5f, -0.4f };
+	const gfloat                           hi[3] = { -0.4f, 1.1f, 0.4f };
+	LrgLiquidParticles                    *p;
+	const gfloat                          *q;
+	guint                                  n;
+	guint                                  i;
+	gfloat                                 far;
+
+	add_wall (world, "Floor", -2.0f, -0.5f, -1.0f, 2.0f, 0.0f, 1.0f);
+	add_wall (world, "Dam", -0.25f, 0.0f, -1.0f, 0.0f, 1.5f, 1.0f);
+	g_object_set (liquid, "cell", 0.25f, NULL);
+	lrg_entity3d_set_position (floors, middle);
+	lrg_entity3d_add_component (floors, LRG_COMPONENT (liquid));
+	lrg_world3d_add_entity (world, floors);
+	water = g_object_new (LRG_TYPE_LIQUID_PARTICLES_COMPONENT, "size-x", 2.0f, "size-y", 1.4f, "size-z", 1.0f, "cell", 0.05f,
+	                      "max-particles", 30000, NULL);
+	lrg_entity3d_set_position (zone, middle);
+	lrg_entity3d_add_component (zone, LRG_COMPONENT (water));
+	lrg_world3d_add_entity (world, zone);
+	run (world, 0.1);
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat fast[3] = { 5.0f, 0.0f, 0.0f };
+		guint        k;
+
+		p = lrg_liquid_particles_component_get_particles (water);
+		g_assert_cmpuint (lrg_liquid_particles_add_box (p, 0, lo, hi, fast), >, 1000);
+		run (world, 0.15);
+		q = lrg_liquid_particles_read (p, &n);
+		for (k = 0, far = -9.0f; k < n; k += 8)
+			far = MAX (far, q[k]);
+		g_test_message ("%s the dam it comes to %.2f m", i == 0 ? "with" : "without", far);
+		if (i == 0)
+			g_assert_cmpfloat (far, <, -0.2f);
+		else
+			g_assert_cmpfloat (far, >, 0.1f);
+		lrg_entity3d_set_active (find (world, "Dam"), FALSE);
+		run (world, 1.5);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -581,5 +703,7 @@ main (int   argc,
 	g_test_add_func ("/liquid/life/damaged", test_damaged);
 	g_test_add_func ("/liquid/life/taps", test_taps);
 	g_test_add_func ("/liquid/life/hour", test_hour);
+	g_test_add_func ("/liquid/life/particles", test_particles);
+	g_test_add_func ("/liquid/life/dam", test_dam);
 	return g_test_run ();
 }

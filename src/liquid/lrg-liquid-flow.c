@@ -2290,6 +2290,12 @@ lrg_liquid_flow_set_source_point (LrgLiquidFlow *self,
 	memcpy (g_array_index (self->sources, Source, source).point, point, 3 * sizeof (gfloat));
 }
 
+guint32
+_lrg_liquid_flow_get_round (LrgLiquidFlow *self)
+{
+	return self->round;
+}
+
 void
 _lrg_liquid_flow_shape_source (LrgLiquidFlow *self,
                                guint          source,
