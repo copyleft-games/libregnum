@@ -1252,6 +1252,27 @@ lrg_air_paths_find (LrgAirPaths  *self,
 	return known->found;
 }
 
+/* The room of a place, or of one close by: a cell that a wall cuts may have no
+ * number.  What the place sees comes first, or it could be the other side. */
+static guint
+room_of (LrgAirSnapshot *snap,
+         const gfloat   *point)
+{
+	guint room = lrg_air_snapshot_get_room_at (snap, point);
+	guint i;
+
+	for (i = 0; i < 36 && room == 0; i++)
+	{
+		const gfloat step = i % 18u < 6 ? 0.15f : i % 18u < 12 ? 0.3f : 0.6f;
+		gfloat       q[3] = { point[0], point[1], point[2] };
+
+		q[i % 6u / 2u] += i & 1u ? step : -step;
+		if (i >= 18 || sees (snap, point, q))
+			room = lrg_air_snapshot_get_room_at (snap, q);
+	}
+	return room;
+}
+
 /* ==========================================================================
  * Along a room
  * ========================================================================== */
@@ -1293,7 +1314,9 @@ along_room (LrgAirPaths *self,
 		const gfloat d = sqrtf (spread / MAX (rate, 1e-3f));
 		const gfloat l = MIN (length / d, 30.0f);
 
-		out[b] *= l * coshf (l * (1.0f - x / length)) / sinhf (l);
+		/* nearer than the mean free path it says too much: what is louder
+		 * there comes first, and is counted by itself */
+		out[b] *= MIN (l * coshf (l * (1.0f - x / length)) / sinhf (l), 1.0f);
 	}
 }
 
@@ -1304,8 +1327,9 @@ _lrg_air_paths_get_spread (LrgAirPaths  *self,
 {
 	const Known *known = NULL;
 	LrgAirPath   path;
-	guint        room = 0;
-	gfloat       x = 0.0f;
+	guint        rooms[MAX_POINTS];
+	gfloat       far[MAX_POINTS];
+	guint        n = 0;
 	guint        i;
 	guint        b;
 
@@ -1328,18 +1352,25 @@ _lrg_air_paths_get_spread (LrgAirPaths  *self,
 		{
 			const gfloat t = ((gfloat) s + 0.5f) / (gfloat) steps;
 			const gfloat p[3] = { a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t };
-			const guint  here = lrg_air_snapshot_get_room_at (self->snapshot, p);
+			const guint  here = room_of (self->snapshot, p);
+			guint        r;
 
-			if (here != 0 && here != room)
+			/* all that lies in a room together: a way along a door frame
+			 * goes in and out, and from the other end it is the same */
+			for (r = 0; r < n && rooms[r] != here; r++)
+				;
+			if (here == 0 || r == MAX_POINTS)
+				continue;
+			if (r == n)
 			{
-				along_room (self, room, x, out);
-				room = here;
-				x = 0.0f;
+				rooms[n] = here;
+				far[n++] = 0.0f;
 			}
-			x += length / (gfloat) steps;
+			far[r] += length / (gfloat) steps;
 		}
 	}
-	along_room (self, room, x, out);
+	for (i = 0; i < n; i++)
+		along_room (self, rooms[i], far[i], out);
 }
 
 /* ==========================================================================
@@ -1559,30 +1590,12 @@ is_near_enough (LrgAirPaths         *self,
 	return r == NULL || !r->outside || distance3 (o->center, source) < NEAR_DOORS || distance3 (o->center, self->listener) < NEAR_DOORS;
 }
 
-/* The room of a place, or of one close by. */
-static guint
-room_of (LrgAirSnapshot *snap,
-         const gfloat   *point)
-{
-	guint room = lrg_air_snapshot_get_room_at (snap, point);
-	guint i;
-
-	for (i = 0; i < 18 && room == 0; i++)
-	{
-		const gfloat step = i < 6 ? 0.15f : i < 12 ? 0.3f : 0.6f;
-		gfloat       q[3] = { point[0], point[1], point[2] };
-
-		q[i % 6u / 2u] += i & 1u ? step : -step;
-		room = lrg_air_snapshot_get_room_at (snap, q);
-	}
-	return room;
-}
-
 typedef struct
 {
-	guint  a;
-	guint  b;
-	gfloat area[LRG_AIR_N_BANDS];
+	guint    a;
+	guint    b;
+	gboolean wall;          /* @a is the room it was found from */
+	gfloat   area[LRG_AIR_N_BANDS];
 } Flow;
 
 static guint
@@ -1640,6 +1653,53 @@ find_solver_walls (LrgAirPaths *self)
 	}
 }
 
+/* How much of what a place gives off goes straight through an opening of its
+ * room, and, which is the same, how much of the sound behind it a place gets
+ * straight from there: the opening as a lamp, area cos / (4 pi d^2).  From
+ * @outside, where nothing else is left of it, also round a corner: 13 dB less,
+ * as over an edge with a Fresnel number of 1. */
+static gfloat
+through_opening (LrgAirSnapshot      *snap,
+                 const LrgAirOpening *o,
+                 const gfloat        *point,
+                 gboolean             outside)
+{
+	const gfloat d = MAX (distance3 (o->center, point), 0.3f);
+	gfloat       facing = 0.0f;
+	gfloat       hidden = 1.0f;
+	gfloat       q[3];
+	guint        k;
+
+	for (k = 0; k < 3; k++)
+	{
+		facing += o->normal[k] * (point[k] - o->center[k]) / d;
+		q[k] = o->center[k] + (point[k] - o->center[k]) * MIN (0.15f / d, 0.5f);
+	}
+	if (!sees (snap, q, point))
+		hidden = outside ? 0.05f : 0.0f;
+	return hidden * MIN (o->area * MAX (fabsf (facing), 0.15f) / (4.0f * (gfloat) G_PI * d * d), 0.5f);
+}
+
+/* What a square metre of a room's walls gets of what is given off at a place
+ * outside, 1 / (4 pi d^2); half the walls face it, and those at a slant. */
+static gfloat
+from_room (LrgAirSnapshot *snap,
+           guint           id,
+           const gfloat   *point)
+{
+	const LrgAirRoom *room = lrg_air_snapshot_find_room (snap, id);
+	gfloat            d2 = 0.0f;
+	guint             k;
+
+	for (k = 0; k < 3 && room != NULL; k++)
+	{
+		const gfloat d = MAX (MAX (room->min[k] - point[k], point[k] - room->max[k]), 0.0f);
+
+		d2 += d * d;
+	}
+	return 0.25f / (4.0f * (gfloat) G_PI * MAX (d2, 1.0f));
+}
+
 /* Bands @first to @last; @waves: with the walls the solver has. */
 static void
 work_out_decay (LrgAirPaths  *self,
@@ -1658,11 +1718,15 @@ work_out_decay (LrgAirPaths  *self,
 	guint             rooms[MAX_ROOMS];
 	gfloat            loss[MAX_ROOMS][LRG_AIR_N_BANDS];     /* m2 */
 	gfloat            volume[MAX_ROOMS];
+	gboolean          open_air[MAX_ROOMS];                  /* sound there goes away: nothing stays */
 	gfloat            energy[MAX_ROOMS];
 	gfloat            into[MAX_ROOMS];
 	gfloat            leaves[MAX_ROOMS];
+	gfloat            light[MAX_ROOMS];                     /* @shine, and what comes through walls */
 	gfloat            shine[MAX_ROOMS];                     /* of each room, through an opening, at the listener */
+	gfloat            given[MAX_ROOMS];                     /* what the source gives each straight, of 1 */
 	gfloat            delay;
+	gfloat            all_given = 0.0f;
 	guint             n = 0;
 	guint             from;
 	guint             to;
@@ -1730,13 +1794,16 @@ work_out_decay (LrgAirPaths  *self,
 			loss[i][b] = -surface * logf (1.0f - share) + open
 			             + (waves ? 0.0f : 4.0f * self->air[b] * 0.23026f * volume[i]);
 		}
+		open_air[i] = room != NULL && room->outside;
 		shine[i] = 0.0f;
+		given[i] = 0.0f;
 	}
 	for (i = 0; i < lrg_air_snapshot_get_n_openings (snap); i++)
 	{
 		const LrgAirOpening *o = lrg_air_snapshot_get_opening (snap, i);
 		Flow                 flow;
 
+		flow.wall = FALSE;
 		flow.a = number_of (rooms, n, o->room_a);
 		flow.b = number_of (rooms, n, o->room_b);
 		if (flow.a == G_MAXUINT || flow.b == G_MAXUINT)
@@ -1745,20 +1812,9 @@ work_out_decay (LrgAirPaths  *self,
 			flow.area[b] = o->area;
 		g_array_append_val (flows, flow);
 		if (o->room_a == to || o->room_b == to)
-		{
-			/* the opening as a lamp that shines into the listener's room */
-			const gfloat d = MAX (distance3 (o->center, self->listener), 0.3f);
-			gfloat       facing = 0.0f;
-			gfloat       q[3];
-
-			for (k = 0; k < 3; k++)
-				facing += o->normal[k] * (self->listener[k] - o->center[k]) / d;
-			facing = fabsf (facing);
-			for (k = 0; k < 3; k++)
-				q[k] = o->center[k] + (self->listener[k] - o->center[k]) * MIN (0.15f / d, 0.5f);
-			if (sees (snap, q, self->listener))
-				shine[o->room_a == to ? flow.b : flow.a] += MIN (o->area * MAX (facing, 0.15f) / (4.0f * (gfloat) G_PI * d * d), 0.5f);
-		}
+			shine[o->room_a == to ? flow.b : flow.a] += through_opening (snap, o, self->listener, open_air[number_of (rooms, n, to)]);
+		if (o->room_a == from || o->room_b == from)
+			given[o->room_a == from ? flow.b : flow.a] += through_opening (snap, o, source, open_air[0]);
 	}
 	for (k = 0; k < n && through_walls; k++)
 	{
@@ -1770,6 +1826,7 @@ work_out_decay (LrgAirPaths  *self,
 			const LrgAirRoom *other = lrg_air_snapshot_find_room (snap, j->b);
 			Flow              flow;
 
+			flow.wall = TRUE;
 			flow.a = k;
 			flow.b = number_of (rooms, n, j->b);
 			if (flow.b == G_MAXUINT)
@@ -1781,6 +1838,11 @@ work_out_decay (LrgAirPaths  *self,
 		}
 	}
 
+	for (k = 1; k < n; k++)
+		all_given += given[k];
+	for (k = 1; k < n && all_given > 0.8f; k++)
+		given[k] *= 0.8f / all_given;
+	all_given = MIN (all_given, 0.8f);
 	here = number_of (rooms, n, to);
 	delay = lrg_air_paths_find (self, source, &path) ? path.length / SPEED : distance3 (source, self->listener) / SPEED;
 	steps = MAX ((guint) ceilf (bin / 0.001f), 1u);
@@ -1790,9 +1852,24 @@ work_out_decay (LrgAirPaths  *self,
 		const gfloat rate = SPEED / 4.0f;
 		gfloat       t = 0.0f;
 
-		memset (energy, 0, sizeof energy);
 		/* |H|^2 of a click: 16 pi / A in all, falling at c A / 4 V */
-		energy[0] = 4.0f * (gfloat) G_PI * SPEED / volume[0];
+		for (k = 0; k < n; k++)
+			energy[k] = open_air[k] ? 0.0f : (k == 0 ? 1.0f - all_given : given[k]) * 4.0f * (gfloat) G_PI * SPEED / volume[k];
+		/* through walls to and from the open: each as an opening as large as
+		 * what it lets through */
+		for (k = 0; k < n; k++)
+			light[k] = shine[k];
+		for (i = 0; i < flows->len; i++)
+		{
+			const Flow *flow = &g_array_index (flows, Flow, i);
+
+			if (!flow->wall || !open_air[flow->b] || open_air[flow->a])
+				continue;
+			if (flow->b == 0)
+				energy[flow->a] += from_room (snap, rooms[flow->a], source) * flow->area[b] * 4.0f * (gfloat) G_PI * SPEED / volume[flow->a];
+			if (flow->b == here)
+				light[flow->a] += from_room (snap, rooms[flow->a], self->listener) * flow->area[b];
+		}
 		for (k = 0; k < n; k++)
 			leaves[k] = loss[k][b];
 		for (i = 0; i < flows->len; i++)
@@ -1809,7 +1886,7 @@ work_out_decay (LrgAirPaths  *self,
 			guint   f;
 
 			for (k = 0; k < n; k++)
-				sum += shine[k] * energy[k];
+				sum += light[k] * energy[k];
 			if (t >= delay)
 			{
 				out[(gsize) (b - first) * n_bins + i / steps] += sum / (gfloat) steps;
@@ -1831,7 +1908,7 @@ work_out_decay (LrgAirPaths  *self,
 				const gfloat q = part * rate / volume[k];
 
 				/* implicit in what leaves, so that a cupboard is stable */
-				energy[k] = (energy[k] + q * into[k]) / (1.0f + q * leaves[k]);
+				energy[k] = open_air[k] ? 0.0f : (energy[k] + q * into[k]) / (1.0f + q * leaves[k]);
 			}
 			t += part;
 		}

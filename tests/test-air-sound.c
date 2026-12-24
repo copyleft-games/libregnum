@@ -1196,6 +1196,85 @@ test_flat (void)
 	g_object_unref (stores[1]);
 }
 
+/* What is played before there are waves, by the paths alone, against waves, over
+ * many pairs of places in and around the flat: not louder or quieter on the
+ * whole.  And the same there and back. */
+static void
+test_paths_alone (void)
+{
+	g_autoptr(LrgWorld3D)      world = NULL;
+	g_autoptr(LrgAirGrid)      grid = furnished_flat (&world);
+	g_autoptr(LrgAirSnapshot)  snap = lrg_air_grid_ref_snapshot (grid);
+	g_autoptr(LrgAirResponses) store = lrg_air_responses_new ();
+	const guint                n = lrg_air_responses_add_places (store, snap, NULL, 0.0f, 0.0f);
+	gdouble                    sum[2] = { 0.0, 0.0 };
+	gdouble                    square[2] = { 0.0, 0.0 };
+	guint                      pairs[2] = { 0, 0 };
+	gdouble                    turned = 0.0;
+	guint                      n_turned = 0;
+	guint                      i;
+	guint                      k;
+
+	for (i = 0; i < n; i += 4)
+	{
+		g_autoptr(LrgAirPaths) paths = lrg_air_paths_new (snap);
+		gfloat                 here[3];
+
+		lrg_air_responses_get_place (store, i, here);
+		g_assert_true (lrg_air_responses_measure (store, snap, 1, i, 0.4f, 0.0f, LRG_AIR_BACKEND_CPU, NULL, NULL));
+		lrg_air_paths_set_listener (paths, here, 60.0f);
+		for (k = 0; k < n; k++)
+		{
+			g_autofree gfloat *waves = NULL;
+			g_autofree gfloat *alone = NULL;
+			gfloat             there[3];
+			gdouble            a[LRG_AIR_N_BANDS];
+			gdouble            b[LRG_AIR_N_BANDS];
+			LrgAirPath         path;
+			guint              length;
+			guint              hidden;
+
+			lrg_air_responses_get_place (store, k, there);
+			if (k == i || !lrg_air_paths_find (paths, there, &path))
+				continue;
+			waves = lrg_air_responses_make_response (store, paths, there, RATE, 0.6f, &length, NULL);
+			octaves (waves, length, a);
+			alone = lrg_air_responses_make_response (NULL, paths, there, RATE, 0.6f, &length, NULL);
+			octaves (alone, length, b);
+			hidden = path.in_sight ? 0 : 1;
+			/* the octave of 125 Hz is in the waves and is no guess in the
+			 * tables, as that of 63 is */
+			sum[hidden] += b[1] - a[1];
+			square[hidden] += (b[1] - a[1]) * (b[1] - a[1]);
+			pairs[hidden]++;
+			if (k % 5 == 0)
+			{
+				g_autoptr(LrgAirPaths) back = lrg_air_paths_new (snap);
+				g_autofree gfloat     *other = NULL;
+
+				lrg_air_paths_set_listener (back, there, 60.0f);
+				other = lrg_air_responses_make_response (NULL, back, here, RATE, 0.6f, &length, NULL);
+				octaves (other, length, a);
+				turned += fabs (a[1] - b[1]);
+				n_turned++;
+			}
+		}
+	}
+	for (i = 0; i < 2; i++)
+	{
+		g_test_message ("%s, %u pairs, 125 Hz: paths alone %+.1f dB of the waves on average, off by %.1f (rms)", i == 0 ? "in sight" : "hidden",
+		                pairs[i], sum[i] / pairs[i], sqrt (square[i] / pairs[i]));
+		g_assert_cmpuint (pairs[i], >, 10);
+		g_assert_cmpfloat (fabs (sum[i] / pairs[i]), <, 4.0);
+		g_assert_cmpfloat (sqrt (square[i] / pairs[i]), <, 7.0);
+	}
+	/* each is another piece of noise, 88 Hz wide and a tenth of a second long
+	 * or so, which alone makes some 2 dB between two of them */
+	g_test_message ("there and back: %.1f dB apart on average, %u pairs", turned / n_turned, n_turned);
+	g_assert_cmpuint (n_turned, >, 10);
+	g_assert_cmpfloat (turned / n_turned, <, 2.0);
+}
+
 /* ==========================================================================
  * Playing
  * ========================================================================== */
@@ -2100,6 +2179,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/store", test_store);
 	g_test_add_func ("/air-sound/bake", test_bake);
 	g_test_add_func ("/air-sound/flat", test_flat);
+	g_test_add_func ("/air-sound/paths-alone", test_paths_alone);
 	g_test_add_func ("/air-sound/open-air", test_open_air);
 	g_test_add_func ("/air-sound/pitch", test_pitch);
 	g_test_add_func ("/air-sound/steady-pitch", test_steady_pitch);

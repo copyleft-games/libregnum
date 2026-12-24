@@ -907,6 +907,57 @@ by_length (gconstpointer a,
 	return (x->length > y->length) - (x->length < y->length);
 }
 
+/* All the energy between @at and the listener that is kept in responses, as the
+ * paths know it: what the rooms hold, in the same time whoever asks, and what
+ * comes first, which is louder close by.  In sight those are the echoes, as the
+ * direct sound is not kept, else the way round the corner.  @decay: what the
+ * rooms hold in @n ms, when it is known already. */
+static void
+sum_model (LrgAirPaths  *paths,
+           const gfloat *at,
+           const gfloat *decay,
+           guint         n,
+           gfloat       *out)
+{
+	enum { STEPS = 64, STEP = 20 };         /* ms */
+	gfloat     coarse[LRG_AIR_N_BANDS * STEPS];
+	gfloat     spread[LRG_AIR_N_BANDS];
+	LrgAirPath path;
+	LrgAirEcho echoes[AIR_MAX_ECHOES];
+	guint      n_echoes;
+	guint      b;
+	guint      i;
+
+	memset (out, 0, LRG_AIR_N_BANDS * sizeof (gfloat));
+	if (decay != NULL && n >= STEPS * STEP)
+	{
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			for (i = 0; i < STEPS * STEP; i++)
+				out[b] += decay[(gsize) b * n + i] * 1e-3f;
+	}
+	else
+	{
+		lrg_air_paths_get_decay (paths, at, FALSE, 1e-3f * STEP, STEPS, coarse);
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			for (i = 0; i < STEPS; i++)
+				out[b] += coarse[b * STEPS + i] * 1e-3f * STEP;
+	}
+	/* long rooms are quieter further in */
+	_lrg_air_paths_get_spread (paths, at, spread);
+	for (b = 0; b < LRG_AIR_N_BANDS; b++)
+		out[b] *= spread[b];
+	if (!lrg_air_paths_find (paths, at, &path))
+		return;
+	n_echoes = path.in_sight ? lrg_air_paths_find_echoes (paths, at, echoes, AIR_MAX_ECHOES) : 0;
+	for (b = 0; b < LRG_AIR_N_BANDS; b++)
+	{
+		for (i = 0; i < n_echoes; i++)
+			out[b] += powf (10.0f, -0.1f * echoes[i].loss[b]) / (echoes[i].length * echoes[i].length);
+		if (!path.in_sight)
+			out[b] += powf (10.0f, -0.1f * path.loss[b]) / (path.length * path.length);
+	}
+}
+
 /* A place that may listen, and how far it is in a straight line. */
 typedef struct
 {
@@ -1051,13 +1102,8 @@ _lrg_air_run_prepare (LrgAirResponses  *store,
 	for (i = 0; i < run->targets->len; i++)
 	{
 		Target *target = &g_array_index (run->targets, Target, i);
-		gfloat  decay[LRG_AIR_N_BANDS * 64];
-		guint   b;
 
-		lrg_air_paths_get_decay (paths, target->at, FALSE, 0.02f, 64, decay);
-		for (b = 0; b < LRG_AIR_N_BANDS; b++)
-			for (k = 0; k < 64; k++)
-				target->model[b] += decay[b * 64u + k] * 0.02f;
+		sum_model (paths, target->at, NULL, 0, target->model);
 		if (!target->in_sight)
 			continue;
 		run->farthest = MAX (run->farthest, target->length);
@@ -1440,7 +1486,7 @@ lrg_air_responses_bake (LrgAirResponses     *self,
  * Files
  * ========================================================================== */
 
-#define MAGIC "LRGAIRS1"
+#define MAGIC "LRGAIRS2"
 
 static void
 put_u32 (GByteArray *out,
@@ -1914,10 +1960,10 @@ as_here (const Choice *choice,
          const gfloat *model,
          guint         band)
 {
-	const gfloat ratio = model[band] / MAX (choice->pair->model[band], 1e-20f);
+	const gfloat ratio = (model[band] + 1e-9f) / (choice->pair->model[band] + 1e-9f);
 
 	if (choice->valid)
-		return choice->other ? CLAMP (ratio, 0.05f, 4.0f) : 1.0f;
+		return CLAMP (ratio, 0.05f, choice->other ? 4.0f : 2.0f);
 	return CLAMP (ratio, 1e-12f, 4.0f);
 }
 
@@ -2078,7 +2124,7 @@ find_waves (LrgAirResponses *store,
 	}
 	/* Two octaves of a room are a few modes, and a listener may stand where
 	 * the highest of them is silent: what is above then goes by both, each
-	 * against what the rooms alone would give. */
+	 * against what the rooms and the ways alone would give. */
 	out->lift = 1.0f;
 	if (out->bands == 2)
 	{
@@ -2258,13 +2304,25 @@ fall_of (const gfloat *energy,
 }
 
 /* What the energy of the waves in an octave, @bin ms after the first arrival, is
- * to be multiplied with: the walls of the table against those of the solver. */
+ * to be multiplied with: the walls of the table against those of the solver.
+ * @rest: what is there and was in no room, which walls do not take from. */
 static gfloat
 as_table (const gfloat *table,
           const gfloat *solver,
+          const gfloat *rest,
           guint         bin)
 {
-	return CLAMP (table[bin] / MAX (solver[bin], 1e-25f), 0.0f, 4.0f);
+	return CLAMP ((table[bin] + rest[bin]) / MAX (solver[bin] + rest[bin], 1e-25f), 0.0f, 4.0f);
+}
+
+/* Whether a place is outside, where no sound stays. */
+static gboolean
+is_outside (LrgAirSnapshot *snap,
+            const gfloat   *point)
+{
+	const LrgAirRoom *room = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, point));
+
+	return room != NULL && room->outside;
 }
 
 AirImpulse *
@@ -2283,6 +2341,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	g_autofree gfloat *all = g_new (gfloat, (gsize) LRG_AIR_N_BANDS * n_bins);
 	g_autofree gfloat *energy = g_new0 (gfloat, (gsize) LRG_AIR_N_BANDS * n_bins);
 	g_autofree gfloat *solver = NULL;      /* of the octaves of the waves */
+	g_autofree gfloat *rest = g_new0 (gfloat, n_bins);
 	gfloat            *mono[2];
 	gfloat             model[LRG_AIR_N_BANDS] = { 0.0f };
 	gfloat             spread[LRG_AIR_N_BANDS];
@@ -2305,9 +2364,8 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	else
 		memset (open, 0, (gsize) LRG_AIR_N_BANDS * n_bins * sizeof (gfloat));
 	lrg_air_paths_get_decay (paths, source, TRUE, 1e-3f, n_bins, all);
-	for (b = 0; b < LRG_AIR_N_BANDS; b++)
-		for (i = 0; i < n_bins; i++)
-			model[b] += open[b * n_bins + i] * 1e-3f;
+	if (impulse->has_path)
+		sum_model (paths, source, open, n_bins, model);
 	memset (&waves, 0, sizeof waves);
 	if (impulse->has_path)
 		find_waves (store, paths, source, listener, impulse->path.in_sight, model, &waves);
@@ -2319,6 +2377,9 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 		solver = g_new (gfloat, (gsize) waves.bands * n_bins);
 		_lrg_air_paths_get_decay_of_waves (paths, source, waves.bands, 1e-3f, n_bins, solver);
 		highest = solver + (gsize) (waves.bands - 1u) * n_bins;
+		if (is_outside (snap, source) && is_outside (snap, listener))
+			for (i = 0; i < waves.n_envelope && i < n_bins; i++)
+				rest[i] = MAX (waves.envelope[i] - highest[i], 0.0f);
 		/* Low modes along one axis ring longer than sound from everywhere
 		 * would.  High notes are scattered by whatever is in a room, so
 		 * above the waves it falls as fast as the rooms say. */
@@ -2354,8 +2415,11 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 			const gfloat *highest = solver + (gsize) t * n_bins;
 			const guint   end = waves.n_envelope > 0 ? waves.n_envelope - 1u : 0;
 			const guint   fade = 30;
+			/* dB a metre that air takes more of this octave */
+			const gfloat  thinner = MAX (lrg_air_attenuation (lrg_air_band_frequency (b), 293.15f, 0.5f, 101325.0f)
+			                             - lrg_air_attenuation (lrg_air_band_frequency (t), 293.15f, 0.5f, 101325.0f), 0.0f);
 			const guint   from = MIN (waves.end > 50u ? waves.end - 50u : 0, n_bins - 1u);
-			const gfloat  tail = b <= t ? waves.tail[b] * (b >= TRUSTED ? as_table (mine, solver + (gsize) b * n_bins, from) : 1.0f) : 0.0f;
+			const gfloat  tail = b <= t ? waves.tail[b] * (b >= TRUSTED ? as_table (mine, solver + (gsize) b * n_bins, rest, from) : 1.0f) : 0.0f;
 
 			for (i = 0; i < n_bins; i++)
 			{
@@ -2378,7 +2442,10 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 					const gfloat bend = s * first + (1.0f - first) * powf (s, 0.35f);
 
 					if (i <= end)
-						v = waves.envelope[i] * mine[i] / MAX (highest[i], 1e-25f);
+						/* what is in no room only loses to the air */
+						v = waves.envelope[i]
+						    * (mine[i] + rest[i] * powf (10.0f, -0.1f * thinner * (impulse->path.length + 1e-3f * SPEED * (gfloat) i)))
+						    / MAX (highest[i] + rest[i], 1e-25f);
 					else
 						v = waves.envelope[end] * mine[i] / MAX (highest[MIN (end, n_bins - 1u)], 1e-25f);
 					v *= waves.lift * expf (-faster * 1e-3f * (gfloat) MIN (i, end)) * (1.0f - waves.hidden + waves.hidden * bend);
@@ -2446,7 +2513,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 				const gint  at = (gint) (((gfloat) i / low_rate - lead_of (waves.bands)) * 1000.0f);
 				const guint bin = (guint) CLAMP (at, 0, (gint) n_bins - 1);
 
-				waves.low[i] += waves.upper[b][i] * sqrtf (as_table (open + (gsize) b * n_bins, solver + (gsize) b * n_bins, bin));
+				waves.low[i] += waves.upper[b][i] * sqrtf (as_table (open + (gsize) b * n_bins, solver + (gsize) b * n_bins, rest, bin));
 			}
 		if (skip < waves.n_low)
 			interpolate (waves.low + skip, waves.n_low - skip, (gdouble) low_rate / rate, low_rate / (gfloat) rate, mono[0], n);
