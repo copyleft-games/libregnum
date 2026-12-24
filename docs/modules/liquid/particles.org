@@ -49,12 +49,14 @@ main (void)
 :PROPERTIES:
 :CUSTOM_ID: liquid-particles-api
 :END:
-- =lrg_liquid_particles_new()=: box, cell, most particles, and where to work (=lrg_liquid_particles_get_backend()=, =lrg_liquid_particles_get_cell_size()=). The box is closed all round. =LRG_LIQUID_PARTICLES_PER_CELL= (8) particles fill a cell.
+- =lrg_liquid_particles_new()=: box, cell, most particles, and where to work (=lrg_liquid_particles_get_backend()=, =lrg_liquid_particles_get_cell_size()=). A box has at most 1023 cells a side and 16 million in all; =liquid-particles3d= takes larger cells for one that is larger. It is closed all round, until =lrg_liquid_particles_set_open_sides()=: what comes to an open side goes to the floor of the flood there, or is gone. =LRG_LIQUID_PARTICLES_PER_CELL= (8) particles fill a cell.
 - Liquids: =lrg_liquid_particles_add_liquid()= (=LRG_LIQUID_PARTICLES_MAX_LIQUIDS=, 4), =lrg_liquid_particles_get_liquid()=.
 - Liquid: =lrg_liquid_particles_add_box()=, =lrg_liquid_particles_add_ball()=, =lrg_liquid_particles_add_jet()=, =lrg_liquid_particles_set_jet()=.
 - Walls: =lrg_liquid_particles_set_snapshot()= takes them from the grid, with cells as small as wanted. Things that move: =lrg_liquid_particles_add_collider()=, =lrg_liquid_particles_move_collider()=, =lrg_liquid_particles_remove_collider()=; spheres, capsules, cylinders, boxes and compounds of them, 64 parts in all. =lrg_physics_shape_new_cup()= makes a cup. Walls of a cup should be a cell thick.
 - =lrg_liquid_particles_set_flow()= joins it to a [[file:flow.org][flood]]: falls come out of it as particles, and what lands goes back. The volume stays the same.
 - It is an [[file:bodies.org::#liquid-field][LrgLiquidField]]: surface, flow and density over every column of cells, from the first time it is asked. Give it to an =LrgBuoyancy= and add the bodies as colliders, and both push each other; =liquid-particles3d= does that by itself.
+- =lrg_liquid_particles_set_wind()=: drops that fly on their own have the drag of a ball as large as drops get, 6 mm for water and less in a gale (Pilch and Erdman 1987), and wind drags at the surface (Large and Pond). Without it liquid flies as in a vacuum.
+- =lrg_liquid_particles_take_push()=: momentum and spin that the liquid gave a collider, by pressure and by what stops at it. Only from liquid above the level around it, as =LrgBuoyancy= does the rest.
 - =lrg_liquid_particles_set_gravity()=, =lrg_liquid_particles_set_quality()= (sweeps of the pressure solver, most steps a frame), =lrg_liquid_particles_advance()=.
 - Out: =lrg_liquid_particles_read()= (waits for the card), =lrg_liquid_particles_get_buffer()= (on the card), =lrg_liquid_particles_get_count()=, =lrg_liquid_particles_get_particle_volume()=, and =lrg_liquid_particles_create_mesh()=, a closed mesh for the path tracer.
 
@@ -70,8 +72,11 @@ main (void)
 | =cell=, =max-particles= | 0.04, 65536 | |
 | =fill= | 0 | metres from the bottom of the box that are full at the start |
 | =min-fall= | 0.3 | falls at least this high become particles |
-| =bodies= | yes | bodies of the physics push it, float, drift and sink in it |
+| =bodies= | yes | bodies of the physics push it, float, drift and sink in it, and are pushed by jets and waves |
+| =open= | no | what comes to a side is gone; in the box of a =liquid3d= the sides are open anyway |
 | =smoothing=, =foam= | 2, 0.5 | see below |
+
+It takes the wind of an =air-flow3d=.
 
 =LrgLiquidRenderer= (=lrg_liquid_renderer_new()=, =lrg_liquid_renderer_draw()=, =lrg_liquid_renderer_release_gpu()=) draws particles as one surface: balls into a depth buffer, the depth smoothed over =lrg_liquid_renderer_set_smoothing()= cells within a narrow range, then one draw that bends what is behind by the index of refraction, colours it by the amount of liquid on the way, and reflects the environment. =lrg_liquid_renderer_set_foam()= whitens fast spray; =lrg_liquid_renderer_set_sun()= says where the glint is. It needs only OpenGL 3.3.
 
@@ -105,6 +110,9 @@ Particles keep velocity and its gradient (APIC, Jiang and others 2015). Each ste
 | Swing of a drop of 13.4 mm without weight | Rayleigh, 0.402 s | 0.409 | 0.409 |
 | Falls out of a flood and back | the volume | nothing lost | nothing lost |
 | Crate of 200 and 600 kg/m^{3}, 0.24 m high: draft | Archimedes: 48, 144 mm | 51, 144 | 51, 145 |
+| A jet of 11 cm at 6 m/s on a plate, 10 cm beside its middle | \rho Q v = 406 N, 40.6 Nm | 405, 40.4 | 394, 39.1 |
+| Speed of large drops that fall | 9.17 m/s (Gunn and Kinzer 1949) | 8.98 | 8.98 |
+| Wind of 40 m/s over a pool | 2.50 Pa | 2.49 | 2.51 |
 
 Petrol under water comes up, but a mixed layer remains between them. The columns' clock is set at Z = 1.44, as in the paper.
 
@@ -132,7 +140,8 @@ The processor needs 4 ms for 24000 and 23 ms for 202000 particles at one step, t
 :CUSTOM_ID: liquid-particles-limits
 :END:
 - Sheets and jets thinner than a cell fall as loose drops, without pressure among them.
-- Bodies feel the level and the mean flow of the columns around them, three frames late at most, not the pressure on each side: a jet that hits a thing from the side in the air does not move it, and very light things wander at some 0.1 m/s.
+- Under the surface bodies feel the level and the mean flow of the columns around them, three frames late at most, not the pressure on each side; very light things wander at some 0.1 m/s.
+- Hulls and meshes are no colliders: they float, but the liquid does not go round them, nor push them.
 - Surface tension is that of the first liquid, and only in cells smaller than 2 cm; liquids do not wet walls or hang from them.
 - No viscosity at a free surface: thick liquid does not coil.
-- The box does not move, and its sides are walls: what is spilled piles up there.
+- The box does not move.

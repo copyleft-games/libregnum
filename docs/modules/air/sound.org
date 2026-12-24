@@ -112,6 +112,7 @@ and once a frame =lrg_air_sound_set_listener()=, =lrg_air_sound_move()= for what
 | =lrg_air_sound_set_live()= | cells, length and reach of live waves, on some threads or the graphics card |
 | =lrg_air_sound_set_max_responses()= | how many rooms sound at a time |
 | =lrg_air_sound_set_full_scale()=, =lrg_air_sound_set_ear_func()= | the built-in ear, straight to half of full scale and bent above; or another (=LrgAirEarFunc=) |
+| =lrg_air_sound_set_immersion()= | the head under water: a gain for each octave, both ears the same, before the ear |
 | =lrg_air_sound_render_pressure()= | the pressure itself, for microphones and files |
 | =lrg_air_sound_get_load()= | what a block costs the audio thread |
 

@@ -128,7 +128,6 @@ The worst step is the one in which the pane breaks.
 - The rush through openings has the level of a rule for ducts and a spectrum that is an estimate; nothing whistles. Wind in trees and on roofs is silent.
 - A pulse leaves its source as from a point: the crack of a bullet in a small room too.
 - Wind changes how long sound takes, not where it bends to: nothing is heard further downwind.
-- Wind does not reach =liquid-particles3d=, and nobody hears under water as under water.
 - A blast's wind blows from the charge, also round corners.
 - Drawn water gets higher and lower with the wind; its waves keep their direction and length.
 

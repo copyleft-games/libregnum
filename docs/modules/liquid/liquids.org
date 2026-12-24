@@ -68,4 +68,6 @@ They do not change with temperature by themselves.
 :END:
 =lrg_liquid_get_hearing()= fills an =LrgLiquidHearing= (=lrg_liquid_hearing_copy()=, =lrg_liquid_hearing_free()=, =lrg_liquid_hearing_get_type()=) for whatever plays the sound: speed of sound, what the surface does to a pressure that arrives straight (nearly 2 from air into water, 0.0006 out of it), the angle beyond which nothing comes through (13.4 degrees), the largest delay between the ears, and what the ear hears less in each octave.
 
+=liquid3d= does this in a level with an =air-sound3d=: when the listener's head goes under, the sound that comes in over it is louder by the surface and quieter by the ear, the same on both sides, and splashes and falls have their pressure in the liquid (=lrg_air_sound_set_immersion()=). A hum of 500 Hz in the room is 33 dB quieter then. The eight gains are met within 2 dB, at 4 kHz within 4. Delays stay those of air.
+
 The last is =approximate=: 40 dB between 500 Hz and 1 kHz follow from hearing thresholds measured under water; the other octaves are estimated.

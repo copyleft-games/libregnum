@@ -67,7 +67,7 @@ main (void)
 - Sills, gaps, steps that liquid climbs, and openings under water follow the laws of weirs and orifices.
 - Films that friction stops, honey nearly always, follow lubrication theory. Manning's formula slows the rest (=lrg_liquid_flow_set_roughness()=), and surface tension holds the edge of a puddle.
 - A room that is full pushes with the height of what stands above.
-- A step takes what each floor can give, never more: added - left - spilled is what is there, to the last bit (=lrg_liquid_flow_get_passed_volume()=).
+- A step takes what each floor can give, never more: added - left - spilled is what is there, but for rounding (=lrg_liquid_flow_get_passed_volume()=).
 
 ** What comes and goes
 :PROPERTIES:
@@ -87,7 +87,7 @@ main (void)
 
 Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the level by what they displace, make waves and are carried along.
 
-=lrg_liquid_flow_advance()= does nothing once =lrg_liquid_flow_is_still()=. =lrg_liquid_flow_get_falls()= lists where it falls (=LrgLiquidFall=, =lrg_liquid_fall_copy()=, =lrg_liquid_fall_free()=, =lrg_liquid_fall_get_type()=); =lrg_liquid_flow_get_volume()=, =lrg_liquid_flow_get_n_wet()=, =lrg_liquid_flow_get_liquid()=, =lrg_liquid_flow_get_snapshot()= tell the rest.
+=lrg_liquid_flow_advance()= does nothing once =lrg_liquid_flow_is_still()=; in a wind it never is. =lrg_liquid_flow_get_falls()= lists where it falls (=LrgLiquidFall=, =lrg_liquid_fall_copy()=, =lrg_liquid_fall_free()=, =lrg_liquid_fall_get_type()=); =lrg_liquid_flow_get_volume()=, =lrg_liquid_flow_get_n_wet()=, =lrg_liquid_flow_get_liquid()=, =lrg_liquid_flow_get_snapshot()= tell the rest.
 
 ** Seeing it
 :PROPERTIES:
@@ -107,7 +107,8 @@ Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the leve
 | The same onto 0.1 m of water | Stoker 1957 | 1.6 mm on average; the bore is one cell wide |
 | Longest wave of a basin of 16 m | 2 L / \radic(g h) | period -0.04 %, 99 % of its height left after 6 periods |
 | Water at rest over steps, sills, walls off the lattice | rest | nothing moves |
-| Weir, 1 m^{3}/s over 4 m | critical flow | head 0.284 m, true 0.278 |
+| Weir, 1 m^{3}/s over 4 m | critical flow | head 0.277 m, true 0.278 |
+| Slit of 9 cm in a wall, cells of 25 cm, steps of 2.5 to 33 ms | critical flow | -2 % |
 | Tank that empties through a hole of 0.5 x 0.5 m | 0.61 A \radic(2 g h) | 6 % too slow |
 | Honey on a slope of 1 in 10 | Nusselt's film | 37.9 mm, true 37.8 |
 | Wind of 20 m/s on a pool | stress / (\rho g h) | tilt -0.7 % |
@@ -127,7 +128,17 @@ Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the leve
 | 6625 | 0.78 ms |
 | 8449 | 0.96 ms |
 
-Making the floors takes 11 ms. When something changes only its columns are read again: a door that turns costs 0.8 ms a frame in levels of 32, 64 and 128 m alike, with 2.2 ms for the grid. Places where nothing is wet cost nothing. Rooms under pressure need two or three steps a frame.
+Large floods, 25 cm cells, the least of 600 frames beside other programs:
+
+| Wet cells | A frame of 1/60 s | Drawn surface |
+|-----------+-------------------+---------------|
+| 15000 | 1.8 ms | 1.2 ms |
+| 60000 | 9 ms | 4.6 ms |
+| 60000, rooms under pressure, 3.5 steps | 33 ms | 3.2 ms |
+
+Several threads share a pass of more than 8000 cells or openings; smaller ones are done sooner alone. Floors that are never wet take some 160 bytes a column.
+
+Making the floors of the house takes 11 ms. When something changes only its columns are read again: a door that turns costs 0.8 ms a frame in levels of 32, 64 and 128 m alike, with 2.2 ms for the grid. Places where nothing is wet cost nothing. Rooms under pressure need two or three steps a frame.
 
 ** Limits
 :PROPERTIES:
@@ -139,3 +150,4 @@ Making the floors takes 11 ms. When something changes only its columns are read 
 - No air is trapped under ceilings, and no pressure of the gas acts on the surface.
 - Floors are level within a cell; holes in floors smaller than a third of a cell are closed.
 - One liquid in one flow.
+- Waves in a basin go on for minutes, as they do in life: a flood with things afloat in it rarely comes to rest.

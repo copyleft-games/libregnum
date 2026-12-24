@@ -40,6 +40,7 @@ main (void)
 - =lrg_liquid_sound_add_splash()=: an =LrgLiquidSplash= from =LrgBuoyancy::splash=. The blow, the cavity that closes after 2.285 \radic(r/g) (Glasheen and McMahon 1996) and leaves a large bubble, and a cloud of small ones with Deane and Stokes' sizes (2002).
 - =lrg_liquid_sound_set_pour()=: liquid that keeps falling; the air it takes along after Bin (1993). =lrg_liquid_sound_listen_to_flow()= sets it from the falls of an [[file:flow.org][LrgLiquidFlow]] and says where they are.
 - =lrg_liquid_sound_add_bubble()=: one bubble.
+- =lrg_liquid_sound_set_below()=: as an =LrgAudioSource= it gives the pressure in the liquid, not that in the air.
 - =lrg_liquid_sound_set_vessel()=: the air in a glass, whose note rises while it fills, c / 4 (air + 0.6 radius).
 
 =lrg_liquid_sound_render()= gives pressure in pascal at 1 m, in the air or in the liquid. One thread may send events while another renders: it takes no lock and no memory. =lrg_liquid_sound_get_n_bubbles()= says how many sound now, 512 at most; when more would, fewer are louder.
@@ -54,7 +55,22 @@ A bubble under the surface moves the surface by its own change of volume, so in 
 :PROPERTIES:
 :CUSTOM_ID: liquid-bubbles
 :END:
-=LrgLiquidBubbles= (=lrg_liquid_bubbles_new()=) lets gas into any =LrgLiquidField= (=lrg_liquid_bubbles_add()=). Bubbles rise at the speed of their size, grow as the pressure falls and drift with the current. =lrg_liquid_bubbles_set_boiling()= heats liquid from below: it warms to the boiling point (=lrg_liquid_bubbles_get_temperature()=), and what more heat comes makes vapour in bubbles of Fritz's size (1935). =lrg_liquid_bubbles_advance()= says how much gas and how many kilograms of steam came out at the top; =lrg_liquid_bubbles_get()= lists them to be drawn; =lrg_liquid_bubbles_set_sound()= makes them heard.
+=LrgLiquidBubbles= (=lrg_liquid_bubbles_new()=) lets gas into any =LrgLiquidField= (=lrg_liquid_bubbles_add()=). Bubbles rise at the speed of their size, grow as the pressure falls and drift with the current. =lrg_liquid_bubbles_set_boiling()= heats liquid from below: it warms to the boiling point (=lrg_liquid_bubbles_get_temperature()=), and what more heat comes makes vapour in bubbles of Fritz's size (1935). =lrg_liquid_bubbles_advance()= says how much gas and how many kilograms of steam came out at the top; =lrg_liquid_bubbles_get()= lists them; =lrg_liquid_bubbles_set_sound()= makes them heard.
+
+In a level =liquid-bubbles3d= (=LrgLiquidBubblesComponent=, =lrg_liquid_bubbles_component_new()=, =lrg_liquid_bubbles_component_get_bubbles()=, =lrg_liquid_bubbles_component_get_steam()=) does all of it in every liquid that bodies float in; it needs a physics world.
+
+#+begin_src yaml
+- name: Stove                                 # under a pot of 2 kg
+  transform: {location: [0, 0.9, 0]}
+  components:
+    - {type: liquid-bubbles3d, props: {power: 2000, mass: 2, radius: 0.1}}
+- name: Diver
+  transform: {location: [4, -3, 0]}
+  components:
+    - {type: liquid-bubbles3d, props: {rate: 0.0003, diameter: 0.01, radius: 0.05}}
+#+end_src
+
+Bubbles are drawn as balls that are mirrors at the rim. Steam rises as a plume does, is seen until the air has taken its droplets up, blows with the wind, and goes into the gas of the room. What boils away is taken from =mass=, not from the flood.
 
 ** Checks
 :PROPERTIES:
@@ -68,7 +84,7 @@ A bubble under the surface moves the surface by its own change of volume, so in 
 | Their decay | the damping | within 1 % |
 | Their first swing | \rho V'' / (2 \pi r) | -2 to -4 %, as the damping has it |
 | A litre of air let out 10 m down, in bubbles of 5 mm | Boyle: 1.966 l; Clift, Grace and Weber: 0.235 m/s | 1.966 l; 0.236 m/s |
-| Steam of 2 kW | power / latent heat, 0.886 g/s | 0.895 |
+| Steam of 2 kW | power / latent heat, 0.886 g/s | 0.886 |
 | A tap of 0.2 l/s | none found | 47 dB, in blocks of any length |
 | A weir 5 m wide, 1 m^{3}/s, drop 0.9 m | 74 to 78 dB of power a metre, put in | 76.4 |
 | A stone of 18 cm at 6 m/s | none found | peak 0.87 Pa, 93 dB |
