@@ -27,7 +27,7 @@ G_GNUC_INTERNAL void         _lrg_air_poisson_free     (AirPoisson       *self);
 /* The open share of the faces to the next cell along x, y and z (n[0] n[1]
  * n[2] numbers each, cell x + n[0] (y + n[1] z)), and of those of the six
  * sides, behind which x is 0: one bit of @open_sides each (as LrgAirSides),
- * open where the cell beside it is not in @solid. */
+ * open where the cell beside it is not in @solid.  In @solid cells x is 0. */
 G_GNUC_INTERNAL void         _lrg_air_poisson_set_faces (AirPoisson      *self,
                                                          const gfloat *const *g,
                                                          guint            open_sides,

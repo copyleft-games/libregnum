@@ -38,7 +38,7 @@ G_BEGIN_DECLS
  * @LRG_AIR_HYDROGEN_SULPHIDE: hydrogen sulphide: toxic, burns
  * @LRG_AIR_CHLORINE: chlorine: toxic, heavy
  * @LRG_AIR_HELIUM: helium
- * @LRG_AIR_SMOKE: soot, solid particles that float
+ * @LRG_AIR_SOOT: soot, solid particles that float
  * @LRG_AIR_TRACER: whatever a game wants to follow, a scent say
  *
  * What the air can hold.
@@ -57,7 +57,7 @@ typedef enum
 	LRG_AIR_HYDROGEN_SULPHIDE,
 	LRG_AIR_CHLORINE,
 	LRG_AIR_HELIUM,
-	LRG_AIR_SMOKE,
+	LRG_AIR_SOOT,
 	LRG_AIR_TRACER
 } LrgAirSpecies;
 
@@ -134,7 +134,7 @@ void lrg_air_sample_init_standard (LrgAirSample *sample,
  * @species: one of its gases
  *
  * The share of the molecules, which is also that of the volume and of the
- * pressure.  0 for %LRG_AIR_SMOKE and %LRG_AIR_TRACER, which are no gases.
+ * pressure.  0 for %LRG_AIR_SOOT and %LRG_AIR_TRACER, which are no gases.
  *
  * Returns: 0 .. 1
  *

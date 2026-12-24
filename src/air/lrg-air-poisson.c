@@ -531,6 +531,25 @@ _lrg_air_poisson_set_faces (AirPoisson           *self,
 						l->side[i] += 1.0f;
 				}
 			}
+	/* x is 0 in solid cells that have open faces: they lie outside */
+	if (solid != NULL)
+	{
+		const gsize stride[3] = { 1u, (gsize) l->n[0], (gsize) l->n[0] * (gsize) l->n[1] };
+
+		for (i = 0; i < l->total; i++)
+			for (k = 0; k < 3; k++)
+			{
+				gfloat open = l->g[k][i];
+
+				if (open <= 0.0f || !(solid[i] || solid[i + stride[k]]))
+					continue;
+				l->g[k][i] = 0.0f;
+				if (solid[i] && solid[i + stride[k]])
+					continue;
+				l->side[solid[i] ? i + stride[k] : i] += open;
+				self->floating = FALSE;
+			}
+	}
 	close_level (l);
 	for (number = 1; number < self->n_levels; number++)
 	{

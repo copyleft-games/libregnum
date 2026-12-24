@@ -197,7 +197,7 @@ test_conservation (void)
 	lrg_air_sample_init_standard (&air, 104000.0, 350.0, 0.2);
 	g_assert_true (lrg_air_gas_fill (gas, h.room[0], &air));
 	lrg_air_gas_release (gas, h.room[0], LRG_AIR_PROPANE, 1.0, 280.0);
-	lrg_air_gas_release (gas, h.room[1], LRG_AIR_SMOKE, 0.01, 280.0);
+	lrg_air_gas_release (gas, h.room[1], LRG_AIR_SOOT, 0.01, 280.0);
 	lrg_air_gas_get_total (gas, before, &energy);
 
 	lrg_air_grid_set_shape_enabled (h.grid, h.door, FALSE);

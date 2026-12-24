@@ -1,0 +1,1701 @@
+/* lrg-air-smoke.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgAirSmoke: the box, and the solver on the processor.
+ *
+ * Incompressible flow with the lift of warm air (Boussinesq), on cells whose
+ * volumes and open faces are those of the shared grid.  In a step:
+ *
+ *   velocity goes with the flow (MacCormack, held between its neighbours),
+ *   what is smaller than a cell mixes (Smagorinsky 1963),
+ *   weight, sources, the wind at the sides, and swirl that the cells lose is
+ *   put back (vorticity confinement, Fedkiw 2001),
+ *   pressure makes it keep its volume again (multigrid),
+ *   warmth and smoke go through the faces: what leaves one cell comes into
+ *   the next, limited after van Leer, so none is lost or made.
+ *
+ * The outer ring of cells belongs to the air outside of the box: pressure 0,
+ * and velocity, warmth and smoke from LrgAirFlow.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-air-smoke-private.h"
+#include "lrg-air-gas-private.h"
+
+#define GRAVITY   9.81f
+#define SHARE_OUT 0.5f        /* of a cell that may leave it in one go */
+#define MOST_GOES 8u
+
+G_DEFINE_FINAL_TYPE (LrgAirSmoke, lrg_air_smoke, G_TYPE_OBJECT)
+
+enum
+{
+	PROP_0,
+	PROP_SWIRL,
+	PROP_MIXING,
+	PROP_COOLING,
+	PROP_FADING,
+	PROP_CYCLES,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
+typedef struct
+{
+	LrgAirSmoke     *self;
+	gfloat           dt;
+	const SmokeBall *balls;
+	guint            n_balls;
+	guint            pass;
+	gfloat           most[64];
+} Job;
+
+static inline gsize
+cell_of (const LrgAirSmoke *self,
+         gint               x,
+         gint               y,
+         gint               z)
+{
+	return (gsize) x + (gsize) self->n[0] * ((gsize) y + (gsize) self->n[1] * (gsize) z);
+}
+
+/* ==========================================================================
+ * The place
+ * ========================================================================== */
+
+/* Reads cells @lo to @hi (exclusive) of the box from the grid. */
+static void
+read_place (LrgAirSmoke *self,
+            const gint  *lo,
+            const gint  *hi)
+{
+	const LrgAirSides sides = lrg_air_snapshot_get_open_sides (self->snap);
+	guint             size[3];
+	gint              c[3];
+	guint             k;
+
+	lrg_air_snapshot_get_n_cells (self->snap, self->level, size);
+	for (c[2] = lo[2]; c[2] < hi[2]; c[2]++)
+		for (c[1] = lo[1]; c[1] < hi[1]; c[1]++)
+			for (c[0] = lo[0]; c[0] < hi[0]; c[0]++)
+			{
+				gsize      i = cell_of (self, c[0], c[1], c[2]);
+				LrgAirCell cell;
+				gboolean   ring = FALSE;
+				gint       at[3];
+
+				for (k = 0; k < 3; k++)
+				{
+					at[k] = c[k] + self->first[k];
+					ring = ring || c[k] == 0 || c[k] == self->n[k] - 1;
+				}
+				if (!lrg_air_snapshot_get_cell (self->snap, self->level, at[0], at[1], at[2], &cell))
+				{
+					/* beyond the grid it goes on where that is open */
+					gboolean open = TRUE;
+
+					for (k = 0; k < 3; k++)
+					{
+						if (at[k] < 0 && !(sides & (LRG_AIR_SIDE_X_MIN << (2u * k))))
+							open = FALSE;
+						if (at[k] >= (gint) size[k] && !(sides & (LRG_AIR_SIDE_X_MAX << (2u * k))))
+							open = FALSE;
+					}
+					memset (&cell, 0, sizeof cell);
+					cell.volume = open ? 1.0f : 0.0f;
+					cell.face[0] = cell.face[1] = cell.face[2] = cell.volume;
+				}
+				self->volume[i] = cell.volume <= 0.05f ? 0.0f : ring ? -1.0f : CLAMP (cell.volume, 0.5f, 2.0f);
+				for (k = 0; k < 3; k++)
+					self->g[k][i] = c[k] == self->n[k] - 1 || self->volume[i] == 0.0f ? 0.0f : cell.face[k];
+			}
+}
+
+/* No way into something solid, and none along the ring. */
+static void
+close_place (LrgAirSmoke *self)
+{
+	const gsize   stride[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+	guint8       *fixed = g_new0 (guint8, self->total);
+	gsize         i;
+	guint         k;
+
+	for (i = 0; i < self->total; i++)
+	{
+		fixed[i] = self->volume[i] <= 0.0f;
+		for (k = 0; k < 3; k++)
+			if (self->g[k][i] > 0.0f && (self->volume[i + stride[k]] == 0.0f
+			                             || (self->volume[i] < 0.0f && self->volume[i + stride[k]] < 0.0f)))
+				self->g[k][i] = 0.0f;
+	}
+	if (self->poisson != NULL)
+		_lrg_air_poisson_set_faces (self->poisson, (const gfloat *const *) self->g, 0, fixed);
+	g_free (fixed);
+	self->place_new = TRUE;
+}
+
+static void
+look_at_place (LrgAirSmoke *self,
+               gboolean     all)
+{
+	g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (self->flow));
+	gint                      lo[3] = { 0, 0, 0 };
+	gint                      hi[3] = { self->n[0], self->n[1], self->n[2] };
+	gfloat                    origin[3];
+	gfloat                    min[3];
+	gfloat                    max[3];
+	guint                     k;
+
+	if (!all && lrg_air_snapshot_get_serial (snap) == self->serial)
+		return;
+	if (!all)
+	{
+		gboolean any = lrg_air_snapshot_get_changed_box (snap, self->serial, min, max);
+
+		lrg_air_snapshot_get_origin (snap, origin);
+		for (k = 0; k < 3 && any; k++)
+		{
+			lo[k] = MAX ((gint) floorf ((min[k] - origin[k]) / self->h) - self->first[k] - 1, 0);
+			hi[k] = MIN ((gint) ceilf ((max[k] - origin[k]) / self->h) - self->first[k] + 1, self->n[k]);
+			any = lo[k] < hi[k];
+		}
+		if (!any)
+			lo[0] = hi[0] = 0;
+	}
+	self->serial = lrg_air_snapshot_get_serial (snap);
+	g_clear_pointer (&self->snap, lrg_air_snapshot_unref);
+	self->snap = g_steal_pointer (&snap);
+	if (lo[0] >= hi[0])
+		return;
+	read_place (self, lo, hi);
+	close_place (self);
+}
+
+/* ==========================================================================
+ * The air outside of the box
+ * ========================================================================== */
+
+static void
+middle_of (const LrgAirSmoke *self,
+           const gint        *c,
+           gfloat            *out)
+{
+	guint k;
+
+	lrg_air_snapshot_get_origin (self->snap, out);
+	for (k = 0; k < 3; k++)
+		out[k] += self->h * ((gfloat) (c[k] + self->first[k]) + 0.5f);
+}
+
+static void
+add_patch (LrgAirSmoke        *self,
+           gsize               cell,
+           const LrgAirSample *air,
+           gfloat              weight)
+{
+	SmokeEdge patch;
+
+	patch.cell = (guint32) cell;
+	patch.weight = weight;
+	patch.heat = air->temperature - SMOKE_REFERENCE;
+	patch.smoke = air->content[LRG_AIR_SOOT];
+	memcpy (patch.velocity, air->velocity, sizeof air->velocity);
+	patch.velocity[3] = 0.0f;
+	g_array_append_val (self->patches, patch);
+}
+
+/* Asks the flow about every sixteenth cell of the ring (all with @all), and
+ * about the openings between rooms: through them goes what pressure drives. */
+static void
+look_around (LrgAirSmoke *self,
+             LrgAirState *state,
+             gboolean     all)
+{
+	const guint stride = all ? 1u : 16u;
+	guint       count = self->turn;
+	gint        c[3];
+	guint       i;
+	guint       k;
+
+	g_array_set_size (self->patches, 0);
+	for (c[2] = 0; c[2] < self->n[2]; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+		{
+			gboolean side = c[2] == 0 || c[2] == self->n[2] - 1 || c[1] == 0 || c[1] == self->n[1] - 1;
+			gint     step = side ? 1 : self->n[0] - 1;
+
+			for (c[0] = 0; c[0] < self->n[0]; c[0] += step)
+			{
+				LrgAirSample air;
+				gfloat       at[3];
+				gsize        cell = cell_of (self, c[0], c[1], c[2]);
+
+				if (++count % stride != 0 || self->volume[cell] == 0.0f)
+					continue;
+				middle_of (self, c, at);
+				if (_lrg_air_state_sample (state, at, AIR_NO_MOVER, TRUE, &air))
+					add_patch (self, cell, &air, 0.3f);
+			}
+		}
+
+	/* what the openings said before does not hold any more */
+	for (i = 0; i < self->openings->len; i++)
+	{
+		SmokeEdge none;
+
+		memset (&none, 0, sizeof none);
+		none.cell = g_array_index (self->openings, guint32, i);
+		if (self->volume[none.cell] > 0.0f)
+			g_array_append_val (self->patches, none);
+	}
+	g_array_set_size (self->openings, 0);
+	for (i = 0; i < lrg_air_snapshot_get_n_openings (self->snap); i++)
+	{
+		const LrgAirOpening *o = lrg_air_snapshot_get_opening (self->snap, i);
+		gfloat               origin[3];
+		gint                 lo[3];
+		gint                 hi[3];
+		gboolean             in = TRUE;
+		guint                axis = 0;
+
+		if (fabsf (o->normal[1]) > fabsf (o->normal[axis]))
+			axis = 1;
+		if (fabsf (o->normal[2]) > fabsf (o->normal[axis]))
+			axis = 2;
+		lrg_air_snapshot_get_origin (self->snap, origin);
+		for (k = 0; k < 3; k++)
+		{
+			lo[k] = (gint) floorf ((o->min[k] - origin[k]) / self->h + (k == axis ? -0.5f : 0.01f)) - self->first[k];
+			hi[k] = (gint) ceilf ((o->max[k] - origin[k]) / self->h + (k == axis ? 0.5f : -0.01f)) - self->first[k];
+			lo[k] = MAX (lo[k], 1);
+			hi[k] = MIN (hi[k], self->n[k] - 1);
+			in = in && lo[k] < hi[k];
+		}
+		if (!in || self->openings->len > 4000u)
+			continue;
+		for (c[2] = lo[2]; c[2] < hi[2]; c[2]++)
+			for (c[1] = lo[1]; c[1] < hi[1]; c[1]++)
+				for (c[0] = lo[0]; c[0] < hi[0]; c[0]++)
+				{
+					LrgAirSample air;
+					gfloat       at[3];
+					gsize        cell = cell_of (self, c[0], c[1], c[2]);
+					guint32      number = (guint32) cell;
+					gfloat       speed;
+
+					if (self->volume[cell] <= 0.0f)
+						continue;
+					middle_of (self, c, at);
+					if (!_lrg_air_state_sample (state, at, AIR_NO_MOVER, TRUE, &air) || air.outside)
+						continue;
+					speed = air.velocity[axis];
+					/* a breath that warmth makes the box finds by itself */
+					if (fabsf (speed) < 0.3f)
+						continue;
+					air.velocity[0] = air.velocity[1] = air.velocity[2] = 0.0f;
+					air.velocity[axis] = speed;
+					add_patch (self, cell, &air, 0.15f);
+					g_array_append_val (self->openings, number);
+				}
+	}
+}
+
+/* ==========================================================================
+ * Steps on the processor
+ * ========================================================================== */
+
+static void
+run (LrgAirSmoke   *self,
+     LrgWorkerFunc  func,
+     Job           *job)
+{
+	_lrg_worker_team_run (self->team, (guint) self->n[2], 1, func, job);
+}
+
+/* A component of the velocity (its numbers lie on the faces to the next cell
+ * along @k) at @at, in cells from the corner of the box. */
+static inline gfloat
+sample_face (const LrgAirSmoke *self,
+             const gfloat      *field,
+             guint              k,
+             const gfloat      *at,
+             gfloat            *out_lo,
+             gfloat            *out_hi)
+{
+	const gsize sy = (gsize) self->n[0];
+	const gsize sz = sy * (gsize) self->n[1];
+	gint        c[3];
+	gfloat      t[3];
+	gfloat      v[8];
+	gsize       i;
+	guint       j;
+
+	for (j = 0; j < 3; j++)
+	{
+		gfloat q = at[j] - (j == k ? 1.0f : 0.5f);
+
+		q = CLAMP (q, 0.0f, (gfloat) (self->n[j] - 1) - 1e-3f);
+		c[j] = (gint) q;
+		t[j] = q - (gfloat) c[j];
+	}
+	i = cell_of (self, c[0], c[1], c[2]);
+	v[0] = field[i];
+	v[1] = field[i + 1u];
+	v[2] = field[i + sy];
+	v[3] = field[i + sy + 1u];
+	v[4] = field[i + sz];
+	v[5] = field[i + sz + 1u];
+	v[6] = field[i + sz + sy];
+	v[7] = field[i + sz + sy + 1u];
+	if (out_lo != NULL)
+	{
+		*out_lo = *out_hi = v[0];
+		for (j = 1; j < 8; j++)
+		{
+			*out_lo = MIN (*out_lo, v[j]);
+			*out_hi = MAX (*out_hi, v[j]);
+		}
+	}
+	v[0] += t[0] * (v[1] - v[0]);
+	v[2] += t[0] * (v[3] - v[2]);
+	v[4] += t[0] * (v[5] - v[4]);
+	v[6] += t[0] * (v[7] - v[6]);
+	v[0] += t[1] * (v[2] - v[0]);
+	v[4] += t[1] * (v[6] - v[4]);
+	return v[0] + t[2] * (v[4] - v[0]);
+}
+
+/* Where the air at @at was @cells ago (dt / h), by the middle of the way. */
+static inline void
+follow (const LrgAirSmoke *self,
+        const gfloat      *at,
+        gfloat             cells,
+        gfloat            *out)
+{
+	gfloat half[3];
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+		half[k] = at[k] - 0.5f * cells * sample_face (self, self->u[k], k, at, NULL, NULL);
+	for (k = 0; k < 3; k++)
+		out[k] = at[k] - cells * sample_face (self, self->u[k], k, half, NULL, NULL);
+}
+
+/* Pass 0: u to w along the flow.  Pass 1: back again, and half of the
+ * difference taken off, held between the numbers it came from: w to x. */
+static void
+carry_rows (guint    first,
+            guint    last,
+            guint    worker,
+            gpointer data)
+{
+	Job         *job = data;
+	LrgAirSmoke *self = job->self;
+	const gfloat cells = job->dt / self->h;
+	gint         c[3];
+	guint        k;
+
+	for (c[2] = (gint) first; c[2] < (gint) last; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
+			{
+				gsize i = cell_of (self, c[0], c[1], c[2]);
+
+				for (k = 0; k < 3; k++)
+				{
+					gfloat at[3] = { (gfloat) c[0] + 0.5f, (gfloat) c[1] + 0.5f, (gfloat) c[2] + 0.5f };
+					gfloat from[3];
+					gfloat lo;
+					gfloat hi;
+
+					if (self->g[k][i] <= 0.0f)
+					{
+						/* along the ring it stays what the outside said, and in
+						 * walls what it is beside them */
+						(job->pass == 0 ? self->w : self->x)[k][i] = self->u[k][i];
+						continue;
+					}
+					at[k] += 0.5f;
+					follow (self, at, cells, from);
+					if (job->pass == 0)
+						self->w[k][i] = sample_face (self, self->u[k], k, from, NULL, NULL);
+					else
+					{
+						gfloat to[3];
+						gfloat back;
+
+						follow (self, at, -cells, to);
+						back = sample_face (self, self->w[k], k, to, NULL, NULL);
+						(void) sample_face (self, self->u[k], k, from, &lo, &hi);
+						back = self->w[k][i] + 0.5f * (self->u[k][i] - back);
+						self->x[k][i] = CLAMP (back, lo, hi);
+					}
+				}
+			}
+}
+
+/* The curl at the middle of each cell into w. */
+static void
+curl_rows (guint    first,
+           guint    last,
+           guint    worker,
+           gpointer data)
+{
+	Job         *job = data;
+	LrgAirSmoke *self = job->self;
+	const gsize  s[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+	const gfloat scale = 0.25f / self->h;
+	gint         c[3];
+	guint        k;
+
+	for (c[2] = (gint) first; c[2] < (gint) last; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
+			{
+				gsize i = cell_of (self, c[0], c[1], c[2]);
+
+				for (k = 0; k < 3; k++)
+				{
+					const guint   a = (k + 1u) % 3u;
+					const guint   b = (k + 2u) % 3u;
+					const gfloat *ua = self->x[a];
+					const gfloat *ub = self->x[b];
+
+					self->w[k][i] = self->volume[i] <= 0.0f ? 0.0f
+					                : scale * ((ub[i + s[a]] + ub[i + s[a] - s[b]] - ub[i - s[a]] - ub[i - s[a] - s[b]])
+					                           - (ua[i + s[b]] + ua[i + s[b] - s[a]] - ua[i - s[b]] - ua[i - s[b] - s[a]]));
+				}
+			}
+}
+
+static inline gfloat
+size_of_curl (const LrgAirSmoke *self,
+              gsize              i)
+{
+	return sqrtf (self->w[0][i] * self->w[0][i] + self->w[1][i] * self->w[1][i] + self->w[2][i] * self->w[2][i]);
+}
+
+/* What puts swirl back at the middle of cell @i. */
+static inline void
+push_of_curl (const LrgAirSmoke *self,
+              gsize              i,
+              gfloat            *out)
+{
+	const gsize s[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+	gfloat      n[3];
+	gfloat      length = 1e-6f;
+	guint       k;
+
+	out[0] = out[1] = out[2] = 0.0f;
+	if (self->volume[i] <= 0.0f)
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		n[k] = size_of_curl (self, i + s[k]) - size_of_curl (self, i - s[k]);
+		length += n[k] * n[k];
+	}
+	length = self->swirl * self->h / sqrtf (length);
+	out[0] = length * (n[1] * self->w[2][i] - n[2] * self->w[1][i]);
+	out[1] = length * (n[2] * self->w[0][i] - n[0] * self->w[2][i]);
+	out[2] = length * (n[0] * self->w[1][i] - n[1] * self->w[0][i]);
+}
+
+/* How far cell middle @at is in a ball: 1 in the middle, 0 at its edge. */
+static inline gfloat
+in_ball (const SmokeBall *ball,
+         gfloat           x,
+         gfloat           y,
+         gfloat           z)
+{
+	gfloat d[3] = { x - ball->center[0], y - ball->center[1], z - ball->center[2] };
+	gfloat r = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (ball->radius * ball->radius);
+
+	return r < 1.0f ? (1.0f - r) * (1.0f - r) : 0.0f;
+}
+
+/* Heat and smoke of sources, and those of the air outside into the ring. */
+static void
+emit_rows (guint    first,
+           guint    last,
+           guint    worker,
+           gpointer data)
+{
+	Job         *job = data;
+	LrgAirSmoke *self = job->self;
+	gint         c[3];
+	guint        b;
+
+	for (c[2] = (gint) first; c[2] < (gint) last; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
+			{
+				gsize i = cell_of (self, c[0], c[1], c[2]);
+
+				if (self->volume[i] < 0.0f)
+				{
+					self->heat[i] = self->edge[i].heat;
+					self->smoke[i] = self->edge[i].smoke;
+				}
+				if (self->volume[i] <= 0.0f)
+					continue;
+				for (b = 0; b < job->n_balls; b++)
+				{
+					gfloat in = in_ball (&job->balls[b], (gfloat) c[0] + 0.5f, (gfloat) c[1] + 0.5f, (gfloat) c[2] + 0.5f);
+
+					self->heat[i] += in * job->balls[b].heat;
+					self->smoke[i] += in * job->balls[b].smoke;
+				}
+			}
+}
+
+/* x to u with everything that pushes. */
+static void
+push_rows (guint    first,
+           guint    last,
+           guint    worker,
+           gpointer data)
+{
+	Job         *job = data;
+	LrgAirSmoke *self = job->self;
+	const gsize  s[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+	gint         c[3];
+	guint        k;
+	guint        b;
+
+	for (c[2] = (gint) first; c[2] < (gint) last; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
+			{
+				gsize  i = cell_of (self, c[0], c[1], c[2]);
+				gfloat here[3] = { 0.0f, 0.0f, 0.0f };
+
+				if (self->swirl > 0.0f)
+					push_of_curl (self, i, here);
+				for (k = 0; k < 3; k++)
+				{
+					gfloat v = self->x[k][i];
+					gsize  j = i + s[k];
+
+					if (self->volume[i] < 0.0f && self->g[k][i] <= 0.0f)
+					{
+						v += self->edge[i].weight * (self->edge[i].velocity[k] - v);
+						self->u[k][i] = v;
+						continue;
+					}
+					if (self->g[k][i] <= 0.0f)
+					{
+						self->u[k][i] = 0.0f;
+						continue;
+					}
+					if (self->mixing > 0.0f)
+					{
+						/* eddies smaller than a cell drag at each other:
+						 * (C h)^2 |S|, with the curl for the strain */
+						gfloat sum = -6.0f * v;
+						guint  a;
+
+						for (a = 0; a < 3; a++)
+							sum += self->x[k][i - (c[a] > 0 ? s[a] : 0u)] + self->x[k][i + (c[a] < self->n[a] - 1 ? s[a] : 0u)];
+						v += MIN (job->dt * self->mixing * self->mixing * 0.5f * (size_of_curl (self, i) + size_of_curl (self, j)), 0.15f)
+						     * sum;
+					}
+					if (self->swirl > 0.0f)
+					{
+						gfloat there[3];
+
+						push_of_curl (self, j, there);
+						v += job->dt * 0.5f * (here[k] + there[k]);
+					}
+					if (k == 1)
+					{
+						/* a kilogram of soot in a cubic metre weighs as much
+						 * as air that is 250 K colder */
+						gfloat warm = 0.5f * (self->heat[i] + self->heat[j]);
+						gfloat soot = 0.5f * (self->smoke[i] + self->smoke[j]);
+
+						v += job->dt * GRAVITY * (warm / (SMOKE_REFERENCE + warm) - soot / 1.2f);
+					}
+					for (b = 0; b < job->n_balls; b++)
+						if (job->balls[b].blend > 0.0f)
+						{
+							gfloat at[3] = { (gfloat) c[0] + 0.5f, (gfloat) c[1] + 0.5f, (gfloat) c[2] + 0.5f };
+
+							at[k] += 0.5f;
+							v += job->balls[b].blend * MIN (4.0f * in_ball (&job->balls[b], at[0], at[1], at[2]), 1.0f)
+							     * (job->balls[b].velocity[k] - v);
+						}
+					v += self->edge[i].weight * (self->edge[i].velocity[k] - v);
+					if (self->volume[j] < 0.0f)
+						v += self->edge[j].weight * (self->edge[j].velocity[k] - v);
+					self->u[k][i] = v;
+				}
+			}
+}
+
+static void
+outflow_rows (guint    first,
+              guint    last,
+              guint    worker,
+              gpointer data)
+{
+	Job         *job = data;
+	LrgAirSmoke *self = job->self;
+	const gsize  s[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+	gint         c[3];
+	guint        k;
+
+	for (c[2] = (gint) first; c[2] < (gint) last; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
+			{
+				gsize  i = cell_of (self, c[0], c[1], c[2]);
+				gfloat sum = 0.0f;
+
+				for (k = 0; k < 3; k++)
+				{
+					sum += self->g[k][i] * self->u[k][i];
+					if (c[k] > 0)
+						sum -= self->g[k][i - s[k]] * self->u[k][i - s[k]];
+				}
+				self->rhs[i] = self->volume[i] > 0.0f ? sum : 0.0f;
+			}
+}
+
+/* What the pressure does to the velocity; and how fast air leaves a cell. */
+static void
+correct_rows (guint    first,
+              guint    last,
+              guint    worker,
+              gpointer data)
+{
+	Job         *job = data;
+	LrgAirSmoke *self = job->self;
+	const gsize  s[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+	gint         c[3];
+	guint        k;
+
+	for (c[2] = (gint) first; c[2] < (gint) last; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
+			{
+				gsize i = cell_of (self, c[0], c[1], c[2]);
+
+				for (k = 0; k < 3; k++)
+					if (self->g[k][i] > 0.0f)
+						self->u[k][i] += self->pressure[i + s[k]] - self->pressure[i];
+			}
+}
+
+/* Air slides along walls: their layer of slow air is far thinner than a cell.
+ * So what is read inside of a wall is the velocity beside it. */
+static void
+extend_rows (guint    first,
+             guint    last,
+             guint    worker,
+             gpointer data)
+{
+	Job         *job = data;
+	LrgAirSmoke *self = job->self;
+	const gsize  s[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+	gint         c[3];
+	guint        k;
+	guint        j;
+
+	for (c[2] = (gint) first; c[2] < (gint) last; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
+			{
+				gsize i = cell_of (self, c[0], c[1], c[2]);
+
+				if (self->volume[i] != 0.0f)
+					continue;
+				for (k = 0; k < 3; k++)
+				{
+					gfloat sum = 0.0f;
+					gfloat all = 0.0f;
+
+					if (c[k] == self->n[k] - 1 || self->volume[i + s[k]] != 0.0f)
+						continue;
+					for (j = 1; j < 3; j++)
+					{
+						const guint a = (k + j) % 3u;
+
+						if (c[a] > 0 && self->g[k][i - s[a]] > 0.0f)
+						{
+							sum += self->u[k][i - s[a]];
+							all += 1.0f;
+						}
+						if (c[a] < self->n[a] - 1 && self->g[k][i + s[a]] > 0.0f)
+						{
+							sum += self->u[k][i + s[a]];
+							all += 1.0f;
+						}
+					}
+					self->u[k][i] = all > 0.0f ? sum / all : 0.0f;
+				}
+			}
+}
+
+static void
+fastest_rows (guint    first,
+              guint    last,
+              guint    worker,
+              gpointer data)
+{
+	Job         *job = data;
+	LrgAirSmoke *self = job->self;
+	const gsize  s[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+	gint         c[3];
+	guint        k;
+
+	for (c[2] = (gint) first; c[2] < (gint) last; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
+			{
+				gsize  i = cell_of (self, c[0], c[1], c[2]);
+				gfloat out = 0.0f;
+
+				if (self->volume[i] <= 0.0f)
+					continue;
+				for (k = 0; k < 3; k++)
+					out += MAX (self->g[k][i] * self->u[k][i], 0.0f) + MAX (-self->g[k][i - s[k]] * self->u[k][i - s[k]], 0.0f);
+				job->most[worker] = MAX (job->most[worker], out / self->volume[i]);
+			}
+}
+
+/* What goes through the face from cell @i to the next along a stride @s, in
+ * units of a full cell. */
+static inline gfloat
+through (const LrgAirSmoke *self,
+         const gfloat      *field,
+         const gfloat      *g,
+         const gfloat      *u,
+         gsize              i,
+         gsize              s,
+         gboolean           has_before,
+         gboolean           has_after,
+         gfloat             cells,
+         gfloat             mix)
+{
+	gfloat c = u[i] * cells;
+	gfloat ahead;
+	gfloat behind;
+	gfloat value;
+
+	if (g[i] <= 0.0f)
+		return 0.0f;
+	ahead = field[i + s] - field[i];
+	if (c >= 0.0f)
+	{
+		value = field[i];
+		behind = has_before && g[i - s] > 0.0f ? field[i] - field[i - s] : 0.0f;
+		if (ahead * behind > 0.0f)
+			value += (1.0f - c) * ahead * behind / (ahead + behind);
+	}
+	else
+	{
+		value = field[i + s];
+		behind = has_after && g[i + s] > 0.0f ? field[i + 2u * s] - field[i + s] : 0.0f;
+		if (ahead * behind > 0.0f)
+			value -= (1.0f + c) * ahead * behind / (ahead + behind);
+	}
+	return g[i] * (c * value - mix * ahead);
+}
+
+static void
+pass_rows (guint    first,
+           guint    last,
+           guint    worker,
+           gpointer data)
+{
+	Job         *job = data;
+	LrgAirSmoke *self = job->self;
+	const gsize  s[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+	const gfloat cells = job->dt / self->h;
+	const gfloat keep = expf (-self->fading * job->dt);
+	const gfloat cool = 1.0f - expf (-self->cooling * job->dt);
+	gint         c[3];
+	guint        k;
+
+	for (c[2] = (gint) first; c[2] < (gint) last; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
+			{
+				gsize  i = cell_of (self, c[0], c[1], c[2]);
+				gfloat heat = 0.0f;
+				gfloat smoke = 0.0f;
+
+				if (self->volume[i] <= 0.0f)
+				{
+					self->heat2[i] = self->heat[i];
+					self->smoke2[i] = self->smoke[i];
+					continue;
+				}
+				/* every cell with volume is one in from the sides */
+				for (k = 0; k < 3; k++)
+				{
+					const gboolean before = c[k] > 1;
+					const gboolean after = c[k] + 2 < self->n[k];
+					/* warmth and smoke mix twice as fast as velocity does */
+					const gfloat   eddies = job->dt * self->mixing * self->mixing * size_of_curl (self, i);
+					const gfloat   low = MIN (eddies + job->dt * self->mixing * self->mixing * size_of_curl (self, i - s[k]), 0.1f);
+					const gfloat   high = MIN (eddies + job->dt * self->mixing * self->mixing * size_of_curl (self, i + s[k]), 0.1f);
+
+					heat += through (self, self->heat, self->g[k], self->u[k], i - s[k], s[k], before, TRUE, cells, low)
+					        - through (self, self->heat, self->g[k], self->u[k], i, s[k], TRUE, after, cells, high);
+					smoke += through (self, self->smoke, self->g[k], self->u[k], i - s[k], s[k], before, TRUE, cells, low)
+					         - through (self, self->smoke, self->g[k], self->u[k], i, s[k], TRUE, after, cells, high);
+				}
+				heat = self->heat[i] + heat / self->volume[i];
+				/* hot smoke shines its heat away */
+				if (heat > 0.0f)
+					heat -= cool * heat * MIN (heat / 400.0f, 1.0f);
+				self->heat2[i] = heat;
+				self->smoke2[i] = MAX ((self->smoke[i] + smoke / self->volume[i]) * keep, 0.0f);
+			}
+}
+
+static void
+swap_pointers (gfloat **a,
+               gfloat **b)
+{
+	gfloat *t = *a;
+
+	*a = *b;
+	*b = t;
+}
+
+static void
+step_on_processor (LrgAirSmoke     *self,
+                   gfloat           dt,
+                   const SmokeBall *balls,
+                   guint            n_balls)
+{
+	Job   job;
+	guint goes;
+	guint i;
+
+	memset (&job, 0, sizeof job);
+	job.self = self;
+	job.dt = dt;
+	job.balls = balls;
+	job.n_balls = n_balls;
+	for (i = 0; i < self->patches->len; i++)
+	{
+		const SmokeEdge *patch = &g_array_index (self->patches, SmokeEdge, i);
+
+		self->edge[patch->cell] = *patch;
+	}
+	run (self, emit_rows, &job);
+	run (self, carry_rows, &job);
+	job.pass = 1;
+	run (self, carry_rows, &job);
+	run (self, curl_rows, &job);
+	run (self, push_rows, &job);
+	run (self, outflow_rows, &job);
+	(void) _lrg_air_poisson_solve (self->poisson, self->rhs, self->pressure, 1e-3, 30, NULL);
+	run (self, correct_rows, &job);
+	run (self, extend_rows, &job);
+	run (self, fastest_rows, &job);
+	self->fastest = 0.0f;
+	for (i = 0; i < 64; i++)
+		self->fastest = MAX (self->fastest, job.most[i]);
+	goes = CLAMP ((guint) ceilf (self->fastest * dt / self->h / SHARE_OUT), 1u, 4u * MOST_GOES);
+	job.dt = dt / (gfloat) goes;
+	for (i = 0; i < goes; i++)
+	{
+		run (self, pass_rows, &job);
+		swap_pointers (&self->heat, &self->heat2);
+		swap_pointers (&self->smoke, &self->smoke2);
+	}
+}
+
+/* ==========================================================================
+ * LrgAirSmoke
+ * ========================================================================== */
+
+/* Heat and smoke as it is all round, in every cell of @from on. */
+static void
+fill (LrgAirSmoke *self,
+      LrgAirState *state,
+      const gint  *lo,
+      const gint  *hi,
+      gfloat      *heat,
+      gfloat      *smoke)
+{
+	gint c[3];
+	gint d[3];
+
+	/* rooms are even inside: a look for each 2 x 2 x 2 will do */
+	for (c[2] = lo[2] & ~1; c[2] < hi[2]; c[2] += 2)
+		for (c[1] = lo[1] & ~1; c[1] < hi[1]; c[1] += 2)
+			for (c[0] = lo[0] & ~1; c[0] < hi[0]; c[0] += 2)
+			{
+				LrgAirSample air;
+				gboolean     known = FALSE;
+
+				for (d[2] = c[2]; d[2] < MIN (c[2] + 2, hi[2]); d[2]++)
+					for (d[1] = c[1]; d[1] < MIN (c[1] + 2, hi[1]); d[1]++)
+						for (d[0] = c[0]; d[0] < MIN (c[0] + 2, hi[0]); d[0]++)
+						{
+							gsize  i;
+							gfloat at[3];
+
+							if (d[0] < lo[0] || d[1] < lo[1] || d[2] < lo[2])
+								continue;
+							i = cell_of (self, d[0], d[1], d[2]);
+							if (self->volume[i] == 0.0f)
+								continue;
+							if (!known)
+							{
+								middle_of (self, d, at);
+								known = _lrg_air_state_sample (state, at, AIR_NO_MOVER, TRUE, &air);
+							}
+							if (!known)
+								continue;
+							heat[i] = air.temperature - SMOKE_REFERENCE;
+							smoke[i] = air.content[LRG_AIR_SOOT];
+						}
+			}
+}
+
+static void
+tell_flow (LrgAirSmoke *self,
+           gboolean     now)
+{
+	AirDetail *detail = g_atomic_rc_box_new0 (AirDetail);
+	gfloat     origin[3];
+	guint      k;
+	gsize      i;
+
+	lrg_air_snapshot_get_origin (self->snap, origin);
+	for (k = 0; k < 3; k++)
+	{
+		detail->origin[k] = origin[k] + self->h * (gfloat) self->first[k];
+		detail->n[k] = self->n[k];
+	}
+	detail->h = self->h;
+	detail->data = g_new (gfloat, 5u * self->total);
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+		_lrg_air_smoke_gpu_read (self, now, detail->data);
+	else
+	{
+		const gsize s[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+		gint        c[3];
+
+		for (i = 0, c[2] = 0; c[2] < self->n[2]; c[2]++)
+			for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+				for (c[0] = 0; c[0] < self->n[0]; c[0]++, i++)
+				{
+					for (k = 0; k < 3; k++)
+						detail->data[5u * i + k] = c[k] > 0 ? 0.5f * (self->u[k][i] + self->u[k][i - s[k]]) : self->u[k][i];
+					detail->data[5u * i + 3u] = self->heat[i];
+					detail->data[5u * i + 4u] = self->smoke[i];
+				}
+	}
+	for (i = 0; i < self->total; i++)
+		detail->data[5u * i + 3u] = self->volume[i] != 0.0f ? detail->data[5u * i + 3u] + SMOKE_REFERENCE : 0.0f;
+	_lrg_air_flow_set_detail (self->flow, self, detail);
+}
+
+/* Moves the numbers of a field by @by cells; what was not in the box is 0. */
+static gfloat *
+moved (const LrgAirSmoke *self,
+       const gfloat      *field,
+       guint              width,
+       const gint        *by)
+{
+	gfloat *out = g_new0 (gfloat, width * self->total);
+	gint    c[3];
+
+	for (c[2] = 0; c[2] < self->n[2]; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+		{
+			gint lo = MAX (0, -by[0]);
+			gint hi = MIN (self->n[0], self->n[0] - by[0]);
+
+			if (c[2] + by[2] < 0 || c[2] + by[2] >= self->n[2] || c[1] + by[1] < 0 || c[1] + by[1] >= self->n[1] || lo >= hi)
+				continue;
+			memcpy (out + width * cell_of (self, lo, c[1], c[2]),
+			        field + width * cell_of (self, lo + by[0], c[1] + by[1], c[2] + by[2]),
+			        width * (gsize) (hi - lo) * sizeof *out);
+		}
+	return out;
+}
+
+static void
+move_box (LrgAirSmoke *self,
+          LrgAirState *state)
+{
+	gint   by[3] = { self->shift[0], self->shift[1], self->shift[2] };
+	gfloat *heat;
+	gfloat *smoke;
+	gfloat *velocity = NULL;
+	gfloat *scalars = NULL;
+	gint    zero[3] = { 0, 0, 0 };
+	gint    c[3];
+	gsize   i;
+	guint   k;
+
+	if (by[0] == 0 && by[1] == 0 && by[2] == 0)
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		self->first[k] += by[k];
+		self->shift[k] = 0;
+	}
+	look_at_place (self, TRUE);
+	g_array_set_size (self->openings, 0);
+	memset (self->edge, 0, self->total * sizeof *self->edge);
+	heat = g_new0 (gfloat, self->total);
+	smoke = g_new0 (gfloat, self->total);
+	fill (self, state, zero, self->n, heat, smoke);
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+	{
+		gfloat *was = g_new (gfloat, 4u * self->total);
+		gfloat *had = g_new (gfloat, 2u * self->total);
+
+		_lrg_air_smoke_gpu_raw (self, was, had);
+		velocity = moved (self, was, 4, by);
+		scalars = moved (self, had, 2, by);
+		g_free (was);
+		g_free (had);
+	}
+	for (i = 0, c[2] = 0; c[2] < self->n[2]; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++, i++)
+			{
+				gboolean known = TRUE;
+
+				/* the ring of before was the air outside */
+				for (k = 0; k < 3; k++)
+					known = known && c[k] + by[k] > 0 && c[k] + by[k] < self->n[k] - 1;
+				if (!known)
+					continue;
+				if (scalars != NULL)
+				{
+					heat[i] = scalars[2u * i];
+					smoke[i] = scalars[2u * i + 1u];
+				}
+				else
+				{
+					gsize from = cell_of (self, c[0] + by[0], c[1] + by[1], c[2] + by[2]);
+
+					heat[i] = self->heat[from];
+					smoke[i] = self->smoke[from];
+				}
+			}
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+	{
+		for (i = 0; i < self->total; i++)
+		{
+			scalars[2u * i] = heat[i];
+			scalars[2u * i + 1u] = smoke[i];
+			for (k = 0; k < 3; k++)
+				if (self->g[k][i] <= 0.0f)
+					velocity[4u * i + k] = 0.0f;
+		}
+		_lrg_air_smoke_gpu_write (self, velocity, scalars);
+		g_free (heat);
+		g_free (smoke);
+		g_free (velocity);
+		g_free (scalars);
+		return;
+	}
+	g_free (self->heat);
+	g_free (self->smoke);
+	self->heat = heat;
+	self->smoke = smoke;
+	for (k = 0; k < 3; k++)
+	{
+		gfloat *u = moved (self, self->u[k], 1, by);
+
+		g_free (self->u[k]);
+		self->u[k] = u;
+		for (i = 0; i < self->total; i++)
+			if (self->g[k][i] <= 0.0f)
+				u[i] = 0.0f;
+	}
+	heat = moved (self, self->pressure, 1, by);
+	g_free (self->pressure);
+	self->pressure = heat;
+}
+
+void
+lrg_air_smoke_set_center (LrgAirSmoke  *self,
+                          const gfloat *center)
+{
+	gfloat origin[3];
+	guint  k;
+
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self) && center != NULL);
+
+	lrg_air_snapshot_get_origin (self->snap, origin);
+	for (k = 0; k < 3; k++)
+	{
+		gint at = (gint) floorf ((center[k] - origin[k]) / self->h) - self->n[k] / 2 - self->first[k];
+
+		self->shift[k] = ABS (at) > SMOKE_BLOCK ? at / SMOKE_BLOCK * SMOKE_BLOCK : 0;
+	}
+}
+
+/* Sources as balls in cells, with what they give in this step. */
+static void
+add_ball (LrgAirSmoke *self,
+          GArray      *balls,
+          const gfloat *point,
+          gfloat       radius,
+          const gfloat *velocity,
+          gfloat       blend,
+          gfloat       smoke,
+          gfloat       joules)
+{
+	SmokeBall ball;
+	gfloat    origin[3];
+	gfloat    sum = 0.0f;
+	gint      lo[3];
+	gint      hi[3];
+	gint      c[3];
+	guint     k;
+
+	if (balls->len >= SMOKE_SOURCES)
+		return;
+	memset (&ball, 0, sizeof ball);
+	lrg_air_snapshot_get_origin (self->snap, origin);
+	ball.radius = MAX (radius / self->h, 1.0f);
+	for (k = 0; k < 3; k++)
+	{
+		ball.center[k] = (point[k] - origin[k]) / self->h - (gfloat) self->first[k];
+		ball.velocity[k] = velocity != NULL ? velocity[k] : 0.0f;
+		lo[k] = MAX ((gint) floorf (ball.center[k] - ball.radius), 1);
+		hi[k] = MIN ((gint) ceilf (ball.center[k] + ball.radius), self->n[k] - 1);
+	}
+	ball.blend = blend;
+	/* the same mass and energy wherever its middle lies between the cells */
+	for (c[2] = lo[2]; c[2] < hi[2]; c[2]++)
+		for (c[1] = lo[1]; c[1] < hi[1]; c[1]++)
+			for (c[0] = lo[0]; c[0] < hi[0]; c[0]++)
+			{
+				gfloat volume = self->volume[cell_of (self, c[0], c[1], c[2])];
+
+				if (volume > 0.0f)
+					sum += volume * in_ball (&ball, (gfloat) c[0] + 0.5f, (gfloat) c[1] + 0.5f, (gfloat) c[2] + 0.5f);
+			}
+	if (sum <= 0.0f)
+		return;
+	sum *= self->h * self->h * self->h;
+	ball.smoke = smoke / sum;
+	ball.heat = joules / (1.2f * 1005.0f * sum);
+	g_array_append_val (balls, ball);
+}
+
+typedef struct
+{
+	LrgAirSmoke *self;
+	GArray      *balls;
+	gfloat       dt;
+} FireJob;
+
+static void
+burn_cell (const gdouble *position,
+           gdouble        temperature,
+           gdouble        fuel_fraction,
+           gboolean       burning,
+           gpointer       user_data)
+{
+	FireJob     *job = user_data;
+	const gfloat at[3] = { (gfloat) position[0], (gfloat) position[1] + 0.25f, (gfloat) position[2] };
+
+	if (burning)
+		add_ball (job->self, job->balls, at, 0.45f, NULL, 0.0f, job->self->fire_smoke * job->dt, job->self->fire_watts * job->dt);
+}
+
+void
+lrg_air_smoke_step (LrgAirSmoke *self,
+                    gfloat       dt)
+{
+	g_autoptr(LrgAirState) state = NULL;
+	g_autoptr(GArray)      balls = g_array_new (FALSE, FALSE, sizeof (SmokeBall));
+	gint64                 start = g_get_monotonic_time ();
+	guint                  i;
+
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self));
+	if (!(dt > 0.0f))
+		return;
+	dt = MIN (dt, 0.1f);
+
+	state = lrg_air_flow_ref_state (self->flow);
+	look_at_place (self, FALSE);
+	move_box (self, state);
+	look_around (self, state, self->turn == 0);
+	for (i = self->sources->len; i > 0; i--)
+	{
+		SmokeSource *source = &g_array_index (self->sources, SmokeSource, i - 1u);
+		gfloat       share = source->id == 0 ? 1.0f : dt;
+		LrgAirSample air;
+
+		add_ball (self, balls, source->point, source->radius, source->velocity, source->blows ? 1.0f : 0.0f,
+		          share * source->smoke, share * source->watts);
+		/* the room gets it too */
+		if (lrg_air_state_sample (state, source->point, &air) && !air.outside)
+		{
+			LrgAirGas *gas = lrg_air_flow_get_gas (self->flow);
+
+			if (source->smoke != 0.0f)
+				(void) lrg_air_gas_release (gas, air.room, LRG_AIR_SOOT, share * source->smoke, air.temperature);
+			if (source->watts != 0.0f)
+				lrg_air_gas_heat (gas, air.room, share * source->watts);
+		}
+		if (source->id == 0)
+			g_array_remove_index (self->sources, i - 1u);
+	}
+	if (self->fire != NULL)
+	{
+		FireJob job = { self, balls, dt };
+
+		lrg_fire_system_foreach_cell (self->fire, burn_cell, &job);
+	}
+	/* things that move push the air along */
+	for (i = 0; i < _lrg_air_state_get_n_movers (state); i++)
+	{
+		gfloat center[3];
+		gfloat velocity[3];
+		gfloat radius = _lrg_air_state_get_mover (state, i, center, velocity);
+
+		if (radius > 0.5f * self->h)
+			add_ball (self, balls, center, radius, velocity, 1.0f, 0.0f, 0.0f);
+	}
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+		_lrg_air_smoke_gpu_step (self, dt, (const SmokeBall *) (gpointer) balls->data, balls->len);
+	else
+		step_on_processor (self, dt, (const SmokeBall *) (gpointer) balls->data, balls->len);
+	self->place_new = FALSE;
+	self->turn++;
+	self->version++;
+	/* the card gives its numbers some steps later */
+	if (self->backend == LRG_AIR_BACKEND_CPU || self->turn % 4u == 1u)
+		tell_flow (self, FALSE);
+	if (self->backend == LRG_AIR_BACKEND_CPU)
+		self->ms = 0.9 * self->ms + 0.1 * (gdouble) (g_get_monotonic_time () - start) / 1000.0;
+}
+
+gfloat *
+lrg_air_smoke_read (LrgAirSmoke *self,
+                    guint       *n_cells)
+{
+	gfloat *out;
+	gsize   i;
+	guint   k;
+
+	g_return_val_if_fail (LRG_IS_AIR_SMOKE (self) && n_cells != NULL, NULL);
+
+	lrg_air_smoke_finish (self);
+	tell_flow (self, TRUE);
+	for (k = 0; k < 3; k++)
+		n_cells[k] = (guint) self->n[k];
+	out = _lrg_air_flow_copy_detail (self->flow, self);
+	for (i = 0; i < self->total; i++)
+		if (self->volume[i] == 0.0f)
+			out[5u * i + 3u] = out[5u * i + 4u] = 0.0f;
+	return out;
+}
+
+void
+lrg_air_smoke_finish (LrgAirSmoke *self)
+{
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self));
+	if (self->gpu != NULL)
+		lrg_gpu_compute_finish (_lrg_air_smoke_gpu_compute (self->gpu));
+}
+
+LrgAirBackend
+lrg_air_smoke_get_backend (LrgAirSmoke *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_SMOKE (self), LRG_AIR_BACKEND_CPU);
+	return self->backend;
+}
+
+gdouble
+lrg_air_smoke_get_time (LrgAirSmoke *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_SMOKE (self), 0.0);
+	return self->gpu != NULL ? lrg_gpu_compute_get_time (_lrg_air_smoke_gpu_compute (self->gpu), "air.smoke") * 1.0 : self->ms;
+}
+
+void
+lrg_air_smoke_get_box (LrgAirSmoke *self,
+                       gfloat      *out_min,
+                       gfloat      *out_max,
+                       gfloat      *out_cell)
+{
+	guint k;
+
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self) && out_min != NULL && out_max != NULL);
+
+	lrg_air_snapshot_get_origin (self->snap, out_min);
+	for (k = 0; k < 3; k++)
+	{
+		out_min[k] += self->h * (gfloat) self->first[k];
+		out_max[k] = out_min[k] + self->h * (gfloat) self->n[k];
+	}
+	if (out_cell != NULL)
+		*out_cell = self->h;
+}
+
+guint
+lrg_air_smoke_add_source (LrgAirSmoke  *self,
+                          const gfloat *point,
+                          gfloat        radius,
+                          const gfloat *velocity,
+                          gfloat        smoke,
+                          gfloat        watts)
+{
+	SmokeSource source;
+
+	g_return_val_if_fail (LRG_IS_AIR_SMOKE (self) && point != NULL, 0);
+
+	memset (&source, 0, sizeof source);
+	source.id = ++self->next_id;
+	memcpy (source.point, point, sizeof source.point);
+	source.radius = radius;
+	source.blows = velocity != NULL;
+	if (velocity != NULL)
+		memcpy (source.velocity, velocity, sizeof source.velocity);
+	source.smoke = smoke;
+	source.watts = watts;
+	g_array_append_val (self->sources, source);
+	return source.id;
+}
+
+void
+lrg_air_smoke_set_source (LrgAirSmoke  *self,
+                          guint         source,
+                          const gfloat *point,
+                          gfloat        smoke,
+                          gfloat        watts)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self) && point != NULL && source != 0);
+	for (i = 0; i < self->sources->len; i++)
+	{
+		SmokeSource *s = &g_array_index (self->sources, SmokeSource, i);
+
+		if (s->id != source)
+			continue;
+		memcpy (s->point, point, sizeof s->point);
+		s->smoke = smoke;
+		s->watts = watts;
+	}
+}
+
+void
+lrg_air_smoke_remove_source (LrgAirSmoke *self,
+                             guint        source)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self) && source != 0);
+	for (i = self->sources->len; i > 0; i--)
+		if (g_array_index (self->sources, SmokeSource, i - 1u).id == source)
+			g_array_remove_index (self->sources, i - 1u);
+}
+
+void
+lrg_air_smoke_puff (LrgAirSmoke  *self,
+                    const gfloat *point,
+                    gfloat        radius,
+                    const gfloat *velocity,
+                    gfloat        smoke,
+                    gfloat        joules)
+{
+	guint id;
+
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self) && point != NULL);
+	id = lrg_air_smoke_add_source (self, point, radius, velocity, smoke, joules);
+	g_array_index (self->sources, SmokeSource, self->sources->len - 1u).id = 0;
+	(void) id;
+}
+
+void
+lrg_air_smoke_set_fire (LrgAirSmoke   *self,
+                        LrgFireSystem *fire,
+                        gfloat         watts,
+                        gfloat         smoke)
+{
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self) && (fire == NULL || LRG_IS_FIRE_SYSTEM (fire)));
+	g_set_object (&self->fire, fire);
+	self->fire_watts = watts;
+	self->fire_smoke = smoke;
+}
+
+void
+lrg_air_smoke_set_look (LrgAirSmoke *self,
+                        gfloat       r,
+                        gfloat       g,
+                        gfloat       b,
+                        guint        steps)
+{
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self));
+	self->color[0] = CLAMP (r, 0.0f, 1.0f);
+	self->color[1] = CLAMP (g, 0.0f, 1.0f);
+	self->color[2] = CLAMP (b, 0.0f, 1.0f);
+	self->steps = CLAMP (steps, 16u, 128u);
+}
+
+LrgAirSmoke *
+lrg_air_smoke_new (LrgAirFlow     *flow,
+                   const gfloat   *center,
+                   const gfloat   *size,
+                   guint           level,
+                   LrgAirBackend   backend,
+                   LrgGpuCompute  *compute,
+                   GError        **error)
+{
+	LrgAirSmoke           *self;
+	g_autoptr(LrgAirState) state = NULL;
+	gfloat                 origin[3];
+	gint                   zero[3] = { 0, 0, 0 };
+	guint                  k;
+	gsize                  i;
+
+	g_return_val_if_fail (LRG_IS_AIR_FLOW (flow) && center != NULL && size != NULL && level < LRG_AIR_N_LEVELS, NULL);
+
+	if (lrg_air_flow_get_grid (flow) == NULL)
+	{
+		g_set_error (error, LRG_GPU_COMPUTE_ERROR, LRG_GPU_COMPUTE_ERROR_UNSUPPORTED, "Smoke needs a flow with a grid");
+		return NULL;
+	}
+	self = g_object_new (LRG_TYPE_AIR_SMOKE, NULL);
+	self->flow = g_object_ref (flow);
+	self->level = level;
+	self->snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
+	self->serial = lrg_air_snapshot_get_serial (self->snap);
+	self->h = lrg_air_snapshot_get_cell_size (self->snap, level);
+	lrg_air_snapshot_get_origin (self->snap, origin);
+	self->total = 1;
+	for (k = 0; k < 3; k++)
+	{
+		self->n[k] = CLAMP ((gint) ceilf (size[k] / self->h / 8.0f - 1e-3f), 1, 32) * 8;
+		self->first[k] = (gint) floorf ((center[k] - origin[k]) / self->h + 0.5f) - self->n[k] / 2;
+		self->total *= (gsize) self->n[k];
+	}
+	self->backend = LRG_AIR_BACKEND_CPU;
+	if (backend != LRG_AIR_BACKEND_CPU)
+	{
+		g_autoptr(GError)        problem = NULL;
+		g_autoptr(LrgGpuCompute) card = compute != NULL ? g_object_ref (compute) : lrg_gpu_compute_new (&problem);
+
+		if (card != NULL && (backend == LRG_AIR_BACKEND_GPU || !lrg_gpu_compute_is_software (card)))
+		{
+			self->gpu = _lrg_air_smoke_gpu_new (self, card, &problem);
+			if (self->gpu != NULL)
+				self->backend = LRG_AIR_BACKEND_GPU;
+		}
+		if (self->gpu == NULL && backend == LRG_AIR_BACKEND_GPU)
+		{
+			g_propagate_error (error, g_steal_pointer (&problem));
+			g_object_unref (self);
+			return NULL;
+		}
+	}
+	for (k = 0; k < 3; k++)
+		self->g[k] = g_new0 (gfloat, self->total);
+	self->volume = g_new0 (gfloat, self->total);
+	self->edge = g_new0 (SmokeEdge, self->total);
+	self->heat = g_new0 (gfloat, self->total);
+	self->smoke = g_new0 (gfloat, self->total);
+	if (self->backend == LRG_AIR_BACKEND_CPU)
+	{
+		self->team = _lrg_worker_team_new (0);
+		self->poisson = _lrg_air_poisson_new (self->n, self->team);
+		for (k = 0; k < 3; k++)
+		{
+			self->u[k] = g_new0 (gfloat, self->total);
+			self->w[k] = g_new0 (gfloat, self->total);
+			self->x[k] = g_new0 (gfloat, self->total);
+		}
+		self->heat2 = g_new0 (gfloat, self->total);
+		self->smoke2 = g_new0 (gfloat, self->total);
+		self->pressure = g_new0 (gfloat, self->total);
+		self->rhs = g_new0 (gfloat, self->total);
+	}
+	look_at_place (self, TRUE);
+	state = lrg_air_flow_ref_state (flow);
+	fill (self, state, zero, self->n, self->heat, self->smoke);
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+	{
+		g_autofree gfloat *velocity = g_new0 (gfloat, 4u * self->total);
+		g_autofree gfloat *scalars = g_new0 (gfloat, 2u * self->total);
+
+		for (i = 0; i < self->total; i++)
+		{
+			scalars[2u * i] = self->heat[i];
+			scalars[2u * i + 1u] = self->smoke[i];
+		}
+		_lrg_air_smoke_gpu_write (self, velocity, scalars);
+		g_clear_pointer (&self->heat, g_free);
+		g_clear_pointer (&self->smoke, g_free);
+	}
+	return self;
+}
+
+static void
+lrg_air_smoke_finalize (GObject *object)
+{
+	LrgAirSmoke *self = LRG_AIR_SMOKE (object);
+	guint        k;
+
+	if (self->flow != NULL)
+		_lrg_air_flow_set_detail (self->flow, self, NULL);
+	_lrg_air_smoke_draw_free (self);
+	g_clear_pointer (&self->gpu, _lrg_air_smoke_gpu_free);
+	g_clear_pointer (&self->poisson, _lrg_air_poisson_free);
+	g_clear_pointer (&self->team, _lrg_worker_team_free);
+	g_clear_pointer (&self->snap, lrg_air_snapshot_unref);
+	g_clear_object (&self->flow);
+	g_clear_object (&self->fire);
+	for (k = 0; k < 3; k++)
+	{
+		g_free (self->g[k]);
+		g_free (self->u[k]);
+		g_free (self->w[k]);
+		g_free (self->x[k]);
+	}
+	g_free (self->volume);
+	g_free (self->edge);
+	g_free (self->heat);
+	g_free (self->smoke);
+	g_free (self->heat2);
+	g_free (self->smoke2);
+	g_free (self->pressure);
+	g_free (self->rhs);
+	g_array_unref (self->patches);
+	g_array_unref (self->openings);
+	g_array_unref (self->sources);
+	G_OBJECT_CLASS (lrg_air_smoke_parent_class)->finalize (object);
+}
+
+static void
+lrg_air_smoke_get_property (GObject    *object,
+                            guint       prop_id,
+                            GValue     *value,
+                            GParamSpec *pspec)
+{
+	LrgAirSmoke *self = LRG_AIR_SMOKE (object);
+
+	switch (prop_id)
+	{
+	case PROP_SWIRL:   g_value_set_float (value, self->swirl); break;
+	case PROP_MIXING:  g_value_set_float (value, self->mixing); break;
+	case PROP_COOLING: g_value_set_float (value, self->cooling); break;
+	case PROP_FADING:  g_value_set_float (value, self->fading); break;
+	case PROP_CYCLES:  g_value_set_uint (value, self->cycles); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_air_smoke_set_property (GObject      *object,
+                            guint         prop_id,
+                            const GValue *value,
+                            GParamSpec   *pspec)
+{
+	LrgAirSmoke *self = LRG_AIR_SMOKE (object);
+
+	switch (prop_id)
+	{
+	case PROP_SWIRL:   self->swirl = g_value_get_float (value); break;
+	case PROP_MIXING:  self->mixing = g_value_get_float (value); break;
+	case PROP_COOLING: self->cooling = g_value_get_float (value); break;
+	case PROP_FADING:  self->fading = g_value_get_float (value); break;
+	case PROP_CYCLES:  self->cycles = g_value_get_uint (value); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_air_smoke_class_init (LrgAirSmokeClass *klass)
+{
+	GObjectClass     *object_class = G_OBJECT_CLASS (klass);
+	const GParamFlags flags = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
+
+	object_class->finalize = lrg_air_smoke_finalize;
+	object_class->get_property = lrg_air_smoke_get_property;
+	object_class->set_property = lrg_air_smoke_set_property;
+
+	/**
+	 * LrgAirSmoke:swirl:
+	 *
+	 * How much of the small swirls that cells lose is put back: 0 is what the
+	 * equations give, 0.3 is lively.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SWIRL] = g_param_spec_float ("swirl", NULL, "Vorticity confinement", 0.0f, 2.0f, 0.15f, flags);
+
+	/**
+	 * LrgAirSmoke:mixing:
+	 *
+	 * Smagorinsky's constant: how much eddies that are smaller than a cell
+	 * mix; 0.2 is usual for smoke of fires.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_MIXING] = g_param_spec_float ("mixing", NULL, "Smagorinsky's constant", 0.0f, 1.0f, 0.2f, flags);
+
+	/**
+	 * LrgAirSmoke:cooling:
+	 *
+	 * The share of its warmth that smoke of 700 K shines away in a second;
+	 * less when it is colder.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_COOLING] = g_param_spec_float ("cooling", NULL, "Heat lost, 1/s", 0.0f, 10.0f, 0.3f, flags);
+
+	/**
+	 * LrgAirSmoke:fading:
+	 *
+	 * The share of the smoke that is gone in a second, for games that want to
+	 * see again.  Real soot stays: 0.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_FADING] = g_param_spec_float ("fading", NULL, "Smoke lost, 1/s", 0.0f, 10.0f, 0.0f, flags);
+
+	/**
+	 * LrgAirSmoke:cycles:
+	 *
+	 * Rounds of the pressure on the graphics card in a step.  The processor
+	 * goes on until it is right to a thousandth.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_CYCLES] = g_param_spec_uint ("cycles", NULL, "Pressure cycles", 1, 20, 2, flags);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+}
+
+static void
+lrg_air_smoke_init (LrgAirSmoke *self)
+{
+	self->patches = g_array_new (FALSE, FALSE, sizeof (SmokeEdge));
+	self->openings = g_array_new (FALSE, FALSE, sizeof (guint32));
+	self->sources = g_array_new (FALSE, FALSE, sizeof (SmokeSource));
+	self->swirl = 0.15f;
+	self->mixing = 0.2f;
+	self->cooling = 0.3f;
+	self->cycles = 2;
+	self->color[0] = self->color[1] = self->color[2] = 0.75f;
+	self->steps = 48;
+}

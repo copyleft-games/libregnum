@@ -212,7 +212,7 @@ lrg_air_species_get_type (void)
 			{ LRG_AIR_HYDROGEN_SULPHIDE, "LRG_AIR_HYDROGEN_SULPHIDE", "hydrogen-sulphide" },
 			{ LRG_AIR_CHLORINE, "LRG_AIR_CHLORINE", "chlorine" },
 			{ LRG_AIR_HELIUM, "LRG_AIR_HELIUM", "helium" },
-			{ LRG_AIR_SMOKE, "LRG_AIR_SMOKE", "smoke" },
+			{ LRG_AIR_SOOT, "LRG_AIR_SOOT", "soot" },
 			{ LRG_AIR_TRACER, "LRG_AIR_TRACER", "tracer" },
 			{ 0, NULL, NULL }
 		};
@@ -1963,11 +1963,11 @@ lrg_air_gas_burn (LrgAirGas *self,
 	z->mass[LRG_AIR_CARBON_DIOXIDE] += kg * 1.30;
 	z->mass[LRG_AIR_WATER_VAPOUR] += kg * 0.45;
 	z->mass[LRG_AIR_CARBON_MONOXIDE] += kg * 0.1 * poor;
-	z->mass[LRG_AIR_SMOKE] += kg * MAX (soot, 0.0);
+	z->mass[LRG_AIR_SOOT] += kg * MAX (soot, 0.0);
 	/* what the fuel brings comes at 298 K */
 	z->energy += joules + kg * (1.30 * energy_of (LRG_AIR_CARBON_DIOXIDE, 298.15) + 0.45 * energy_of (LRG_AIR_WATER_VAPOUR, 298.15)
 	                            + 0.1 * poor * energy_of (LRG_AIR_CARBON_MONOXIDE, 298.15)
-	                            + MAX (soot, 0.0) * energy_of (LRG_AIR_SMOKE, 298.15)
+	                            + MAX (soot, 0.0) * energy_of (LRG_AIR_SOOT, 298.15)
 	                            - energy_of (LRG_AIR_OXYGEN, 298.15));
 	settle (z);
 	return joules;

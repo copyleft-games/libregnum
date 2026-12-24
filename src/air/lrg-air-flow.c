@@ -252,6 +252,7 @@ add_detail (const AirDetail *detail,
 	gfloat t[3];
 	gfloat sum[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 	gfloat share = 1.0f;
+	gfloat warm = 0.0f;
 	guint  i;
 	guint  k;
 
@@ -276,21 +277,28 @@ add_detail (const AirDetail *detail,
 		     * ((gsize) (c[1] + (gint) (i >> 1 & 1u)) + (gsize) detail->n[1] * (gsize) (c[2] + (gint) (i >> 2)));
 		for (k = 0; k < 5; k++)
 			sum[k] += w * detail->data[5u * at + k];
+		if (detail->data[5u * at + 3u] > 0.0f)
+			warm += w;
 	}
 	for (k = 0; k < 3; k++)
 		out->velocity[k] += share * (sum[k] - out->velocity[k]);
-	if (sum[3] != 0.0f && out->temperature > 0.0f)
+	/* beside a wall there is less than a whole cell to read from */
+	if (warm > 0.5f && out->temperature > 0.0f)
 	{
 		/* warmer and lighter at the same pressure */
-		gfloat scale = out->temperature / MAX (out->temperature + share * sum[3], 1.0f);
+		gfloat now = out->temperature + share * (sum[3] / warm - out->temperature);
+		gfloat scale = out->temperature / MAX (now, 1.0f);
 
-		out->temperature /= scale;
-		out->density *= scale;
+		out->temperature = now;
+		out->density = 0.0f;
 		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
-			out->content[k] *= scale;
+		{
+			out->content[k] *= k == LRG_AIR_SOOT ? 1.0f - share : scale;
+			if (k == LRG_AIR_SOOT)
+				out->content[k] += share * sum[4] / warm;
+			out->density += out->content[k];
+		}
 	}
-	out->content[LRG_AIR_SMOKE] += share * sum[4];
-	out->density += share * sum[4];
 }
 
 gboolean
@@ -338,6 +346,23 @@ lrg_air_state_get_velocity (LrgAirState  *self,
 	g_return_if_fail (self != NULL && point != NULL && out_velocity != NULL);
 	(void) _lrg_air_state_sample (self, point, AIR_NO_MOVER, FALSE, &sample);
 	memcpy (out_velocity, sample.velocity, sizeof sample.velocity);
+}
+
+guint
+_lrg_air_state_get_n_movers (LrgAirState *self)
+{
+	return self->n_movers;
+}
+
+gfloat
+_lrg_air_state_get_mover (LrgAirState *self,
+                          guint        index,
+                          gfloat      *out_center,
+                          gfloat      *out_velocity)
+{
+	memcpy (out_center, self->movers[index].center, 3 * sizeof (gfloat));
+	memcpy (out_velocity, self->movers[index].velocity, 3 * sizeof (gfloat));
+	return self->movers[index].radius;
 }
 
 static gpointer
@@ -611,6 +636,23 @@ _lrg_air_flow_set_detail (LrgAirFlow    *self,
 	fresh.owner = owner;
 	fresh.detail = detail;
 	g_array_append_val (self->details, fresh);
+}
+
+gfloat *
+_lrg_air_flow_copy_detail (LrgAirFlow    *self,
+                           gconstpointer  owner)
+{
+	guint i;
+
+	for (i = 0; i < self->details->len; i++)
+	{
+		const OwnedDetail *d = &g_array_index (self->details, OwnedDetail, i);
+
+		if (d->owner == owner)
+			return g_memdup2 (d->detail->data, 5u * sizeof (gfloat) * (gsize) d->detail->n[0] * (gsize) d->detail->n[1]
+			                                   * (gsize) d->detail->n[2]);
+	}
+	return NULL;
 }
 
 LrgAirGrid *

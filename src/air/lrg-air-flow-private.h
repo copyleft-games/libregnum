@@ -24,7 +24,7 @@ typedef struct
 	gfloat  origin[3];
 	gfloat  h;
 	gint    n[3];
-	gfloat *data;              /* 5 a cell: velocity, kelvin above the room, smoke kg/m3 */
+	gfloat *data;              /* 5 a cell: velocity, kelvin (0: solid), smoke kg/m3 */
 } AirDetail;
 
 G_GNUC_INTERNAL void     _lrg_air_detail_unref    (AirDetail    *self);
@@ -33,6 +33,17 @@ G_GNUC_INTERNAL void     _lrg_air_detail_unref    (AirDetail    *self);
 G_GNUC_INTERNAL void     _lrg_air_flow_set_detail (LrgAirFlow   *self,
                                                    gconstpointer owner,
                                                    AirDetail    *detail);
+
+/* A copy of the numbers that @owner gave, or NULL. */
+G_GNUC_INTERNAL gfloat * _lrg_air_flow_copy_detail (LrgAirFlow   *self,
+                                                    gconstpointer owner);
+
+/* Things that move: returns the radius. */
+G_GNUC_INTERNAL guint    _lrg_air_state_get_n_movers (LrgAirState *self);
+G_GNUC_INTERNAL gfloat   _lrg_air_state_get_mover (LrgAirState  *self,
+                                                   guint         index,
+                                                   gfloat       *out_center,
+                                                   gfloat       *out_velocity);
 
 /* As lrg_air_state_sample() without mover @skip; with @coarse without
  * details either, which is what surrounds them. */

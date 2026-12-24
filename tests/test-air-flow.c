@@ -464,7 +464,7 @@ test_fire (void)
 		lrg_fire_system_foreach_cell (fire, add_fuel, &wood[turn]);
 		g_test_message ("%s: %u cells burnt at once, %.2f cells of wood left; %.0f K at the most, now %.1f %% oxygen, %.2f g/m3 smoke, "
 		                "%.0f ppm carbon monoxide", turn == 0 ? "closed" : "open", most, wood[turn], (gdouble) hottest,
-		                100.0 * lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN), 1000.0 * air.content[LRG_AIR_SMOKE],
+		                100.0 * lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN), 1000.0 * air.content[LRG_AIR_SOOT],
 		                1e6 * lrg_air_sample_get_fraction (&air, LRG_AIR_CARBON_MONOXIDE));
 		g_assert_cmpuint (most, >, 0);
 		g_assert_cmpfloat (hottest, >, 330.0f);
@@ -472,7 +472,7 @@ test_fire (void)
 		{
 			/* flames get weak from 17 % down */
 			g_assert_cmpfloat (lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN), <, 0.175);
-			g_assert_cmpfloat (air.content[LRG_AIR_SMOKE], >, 1e-4f);
+			g_assert_cmpfloat (air.content[LRG_AIR_SOOT], >, 1e-4f);
 		}
 	}
 	/* shut in it goes out before its wood is gone */
