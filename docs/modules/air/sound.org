@@ -26,7 +26,7 @@ Sources are given in *pascal, 1 m away in open air, in front*; what comes out is
 - name: Air
   transform: {location: [7, 2.5, 3]}
   components:
-    - {type: air-sound3d, props: {size-x: 20, size-y: 6, size-z: 18, responses: flat.rair}}
+    - {type: air-sound3d, props: {size-x: 20, size-y: 6, size-z: 18, responses-path: flat.rair}}
 - name: Radio
   transform: {location: [5.4, 1, 8.3]}
   components:
@@ -37,7 +37,7 @@ Sources are given in *pascal, 1 m away in open air, in front*; what comes out is
 |----------+---------+-|
 | =size-x=, =size-y=, =size-z= | 48, 16, 48 | metres around the entity that carry sound |
 | =cell= | 0.125 | cells of the grid |
-| =responses= | none | a baked file; relative to the level |
+| =responses-path= | none | a baked file; relative to the level |
 | =live-cell= | 0.25 | cells of the waves worked out while playing; 0 for none |
 | =reach= | 12 | how far around the listener those go |
 | =max-responses= | 8 | rooms that sound at a time |

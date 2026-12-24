@@ -58,8 +58,8 @@ GType lrg_air_guess_kind_get_type (void) G_GNUC_CONST;
  * @LRG_AIR_FINDING_TOO_LARGE: the box is more than the graphics card or a bake
  *   can hold
  * @LRG_AIR_FINDING_SILENT: a sound does not go through the air
- * @LRG_AIR_FINDING_NOT_CLOSED: a pane parts nothing: the same air is on both
- *   sides
+ * @LRG_AIR_FINDING_NOT_CLOSED: a pane parts nothing, for the same air is on both
+ *   sides, or there is a gap beside it
  *
  * What an #LrgAirReport finds.
  *
@@ -110,9 +110,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_finding_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_FINDING (lrg_air_finding_get_type ())
 
+/**
+ * lrg_air_finding_copy:
+ * @finding: an #LrgAirFinding
+ *
+ * Returns: (transfer full): a copy, for lrg_air_finding_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirFinding * lrg_air_finding_copy (const LrgAirFinding *finding);
 
+/**
+ * lrg_air_finding_free:
+ * @finding: (transfer full) (nullable): an #LrgAirFinding
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_finding_free (LrgAirFinding *finding);
 
@@ -139,9 +155,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_guess_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_GUESS (lrg_air_guess_get_type ())
 
+/**
+ * lrg_air_guess_copy:
+ * @guess: an #LrgAirGuess
+ *
+ * Returns: (transfer full): a copy, for lrg_air_guess_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirGuess * lrg_air_guess_copy (const LrgAirGuess *guess);
 
+/**
+ * lrg_air_guess_free:
+ * @guess: (transfer full) (nullable): an #LrgAirGuess
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_guess_free (LrgAirGuess *guess);
 

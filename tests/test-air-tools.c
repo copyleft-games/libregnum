@@ -318,7 +318,10 @@ test_first_level (void)
 			g_object_set (lrg_entity3d_get_component (floor, LRG_TYPE_AIR_SURFACE_COMPONENT), "material", "carpet", NULL);
 			g_object_set (lrg_entity3d_get_component (wall, LRG_TYPE_AIR_SURFACE_COMPONENT), "material", soft == 1 ? "curtain" : "unobtainium", NULL);
 		}
+		if (soft == 2)
+			g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*Wall N*unobtainium*no material*");
 		report = lrg_air_report_new (world, NULL);
+		g_test_assert_expected_messages ();
 		for (i = 0; i < lrg_air_report_get_n_findings (report); i++)
 		{
 			bare += lrg_air_report_get_finding (report, i)->kind == LRG_AIR_FINDING_BARE;
@@ -568,6 +571,63 @@ test_report (void)
 	g_assert_cmpfloat (fabsf (min[0] + 1.2f) + fabsf (min[1] + 1.2f) + fabsf (max[0] - 9.4f) + fabsf (max[1] - 3.7f), <, 0.01f);
 	g_assert_null (lrg_air_component_find (bare));
 	g_assert_null (lrg_air_flow_component_find (bare));
+}
+
+/* What is only drawn, and people, take long to make and are no walls. */
+static void
+leave_out_looks (LrgNode *node)
+{
+	GPtrArray *components = lrg_node_get_components (node);
+	GPtrArray *children = lrg_node_get_children (node);
+	guint      i;
+
+	if (lrg_node_get_visual (node) != NULL && lrg_node_visual_get_kind (lrg_node_get_visual (node)) == LRG_NODE_VISUAL_MESH_ASSET)
+		lrg_node_set_visual (node, NULL);
+	for (i = components != NULL ? components->len : 0; i > 0; i--)
+	{
+		const gchar *type = lrg_component_desc_get_type_name (g_ptr_array_index (components, i - 1u));
+
+		if (g_str_equal (type, "person3d") || g_str_equal (type, "destructible-mesh3d"))
+			lrg_node_remove_component_at (node, i - 1u);
+	}
+	for (i = 0; children != NULL && i < children->len; i++)
+		leave_out_looks (g_ptr_array_index (children, i));
+}
+
+/* A window is closed until its pane breaks: a frame that is only drawn is a gap
+ * that wind blows through, and the panes beside it never bear the storm. */
+static void
+test_example_windows (gconstpointer data)
+{
+	const gchar             *file = data;
+	g_autofree gchar        *path = g_strdup_printf ("../examples/data/air/%s.rlevel", file);
+	g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+	g_autoptr(GError)        error = NULL;
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)      level = lrg_level_serializer_load_from_file (serializer, path, &error);
+	g_autoptr(GPtrArray)     panes = NULL;
+	g_autoptr(LrgAirReport)  report = NULL;
+	g_autoptr(LrgAirReport)  open = NULL;
+	const LrgAirFinding     *f;
+	LrgEntity3D             *pane;
+	const gfloat             narrow[3] = { 0.85f, 0.85f, 0.85f };
+
+	g_assert_no_error (error);
+	leave_out_looks (lrg_level_get_root (level));
+	g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, "../examples/data/air", &error));
+	g_assert_no_error (error);
+	panes = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_PANE_COMPONENT);
+	g_assert_cmpuint (panes->len, >, 0);
+	report = lrg_air_report_new (world, NULL);
+	f = find_finding (report, LRG_AIR_FINDING_NOT_CLOSED, NULL);
+	if (f != NULL)
+		g_error ("%s: %s", file, f->text);
+
+	/* a pane that is too small for its hole is found out */
+	pane = lrg_component_get_entity (g_ptr_array_index (panes, 0));
+	lrg_entity3d_set_scale (pane, narrow);
+	open = lrg_air_report_new (world, NULL);
+	g_assert_nonnull (find_finding (open, LRG_AIR_FINDING_NOT_CLOSED, lrg_entity3d_get_name (pane)));
 }
 
 /* A pane with a gap beside it, a second air, and a box no card takes. */
@@ -1054,6 +1114,33 @@ test_jitter (void)
 		g_ptr_array_unref (way[i]);
 }
 
+/* Nothing happens in a steady wind, and nothing is sent. */
+static void
+test_silence (void)
+{
+	g_autoptr(LrgWorld3D) host = make_level ("quality: low, smoke: false, wind-speed: 9", shared_level);
+	g_autoptr(LrgAirNet)  from = lrg_air_net_new (host, TRUE);
+	guint                 i;
+
+	(void) flow_of (host);
+	for (i = 0; i < 60; i++)
+	{
+		g_autoptr(GBytes) message = NULL;
+
+		run (host, 1);
+		message = lrg_air_net_take_events (from);
+		if (i > 0)
+			g_assert_null (message);
+	}
+	g_object_set (lrg_air_component_find (host), "wind-speed", 12.0f, NULL);
+	run (host, 1);
+	{
+		g_autoptr(GBytes) message = lrg_air_net_take_events (from);
+
+		g_assert_nonnull (message);
+	}
+}
+
 /* Anything may come over a wire.  Every message that is cut short is refused, and
  * thousands with a byte changed do no harm. */
 static void
@@ -1267,6 +1354,9 @@ main (int   argc,
 	g_test_add_func ("/air-tools/slice", test_slice);
 	g_test_add_func ("/air-tools/report", test_report);
 	g_test_add_func ("/air-tools/report-more", test_report_more);
+	g_test_add_data_func ("/air-tools/example-windows/start", "start", test_example_windows);
+	g_test_add_data_func ("/air-tools/example-windows/storm", "storm", test_example_windows);
+	g_test_add_data_func ("/air-tools/example-windows/showcase", "showcase", test_example_windows);
 	g_test_add_func ("/air-tools/pane-in-code", test_pane_in_code);
 	g_test_add_func ("/air-tools/made-in-code", test_made_in_code);
 	g_test_add_func ("/air-tools/properties", test_properties);
@@ -1274,6 +1364,7 @@ main (int   argc,
 	g_test_add_func ("/air-tools/saved-otherwise", test_saved_otherwise);
 	g_test_add_func ("/air-tools/two-worlds", test_two_worlds);
 	g_test_add_func ("/air-tools/jitter", test_jitter);
+	g_test_add_func ("/air-tools/silence", test_silence);
 	g_test_add_func ("/air-tools/hostile", test_hostile);
 	return g_test_run ();
 }

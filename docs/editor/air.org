@@ -37,7 +37,7 @@ It then shows the *Materials* page: each thing, what it counts as, and who said 
 :PROPERTIES:
 :CUSTOM_ID: editor-air-panel
 :END:
-On the right, a tab beside Terrain. *View > Panels > Air*, or =lrgeditorctl air show PAGE=.
+On the right, a tab beside Terrain. *View > Panels > Air*, or =lrgeditorctl air show PAGE= with one of the pages below in small letters (=lrgeditorctl air show check=).
 
 | Page | |
 |------+-|
@@ -46,7 +46,7 @@ On the right, a tab beside Terrain. *View > Panels > Air*, or =lrgeditorctl air 
 | Materials | the material of the selected thing and of all others |
 | Sounds | each source: how far it is to the listener by the shortest way, round how many corners, and what it loses at 500 Hz and 4 kHz. Echoes are not in it |
 | Slice | while playing: a plane through the air, see [[#editor-air-slice][below]] |
-| Bake | works out ahead what the rooms do to sound, with progress and *Cancel*; one that was stopped goes on where it was. The file goes beside the level and =air3d= is told of it |
+| Bake | works out ahead what the rooms do to sound, with progress and *Cancel*; one that was stopped goes on where it was. The file goes beside the level; name it as the =responses-path= of =air3d= |
 | Check | what is wrong or odd, and *Look Again* |
 
 The chips under the pages draw into the viewport: *Parts* (what each air node does), *Rooms*, *Openings*, *Walls* (the cells that are solid), *Ways* (the ways of sounds).
@@ -117,7 +117,7 @@ What *Check* finds stands on the component it concerns too:
 | =unknown= | nothing says what some things are made of, or in a word that is no material |
 | =too-large= | more cells than a bake has memory for: a smaller box or larger cells |
 | =silent= | a source has no =air-level= |
-| =not-closed= | the same air is on both sides of a pane, so nothing can press on it |
+| =not-closed= | the same air is on both sides of a pane, so nothing can press on it, or there is a gap beside it: a frame that is only drawn, say. Fill it with something solid |
 
 ** Handles
 :PROPERTIES:

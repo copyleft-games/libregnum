@@ -874,6 +874,8 @@ ensure_particles (LrgLiquidParticlesComponent *self,
 	if (self->particles != NULL || self->failed || !(self->size[0] > 0.0f && self->size[1] > 0.0f && self->size[2] > 0.0f))
 		return;
 	liquid = lrg_liquid_new_preset (self->liquid);
+	if (liquid == NULL)
+		g_warning ("LrgLiquidParticlesComponent: there is no liquid '%s', it is water", self->liquid);
 	lrg_entity3d_get_world_position (entity, p);
 	for (k = 0; k < 3; k++)
 	{
@@ -999,15 +1001,20 @@ follow_jets (LrgLiquidParticlesComponent *self,
 
 		g_object_get (c, "jet", &jet, "rate", &rate, "radius", &radius, "velocity-x", &v[0], "velocity-y", &v[1], "velocity-z",
 		              &v[2], NULL);
-		if (!jet || entity == NULL)
+		if (entity == NULL)
 			continue;
+		number = GPOINTER_TO_UINT (g_hash_table_lookup (self->jets, c));
 		lrg_entity3d_get_world_position (entity, p);
-		if (p[0] < self->min[0] || p[1] < self->min[1] || p[2] < self->min[2] || p[0] > self->corner[0] ||
-		    p[1] > self->corner[1] || p[2] > self->corner[2])
+		if (!jet || !(p[0] >= self->min[0] && p[1] >= self->min[1] && p[2] >= self->min[2] && p[0] <= self->corner[0] &&
+		              p[1] <= self->corner[1] && p[2] <= self->corner[2]))
+		{
+			/* a hose that was carried out of the box gives its water elsewhere */
+			if (number != 0)
+				lrg_liquid_particles_set_jet (self->particles, number - 1, NULL, NULL);
 			continue;
+		}
 		if (!lrg_component_get_enabled (c) || !lrg_entity3d_is_active_in_hierarchy (entity))
 			rate = 0.0f;
-		number = GPOINTER_TO_UINT (g_hash_table_lookup (self->jets, c));
 		if (number == 0)
 		{
 			number = lrg_liquid_particles_add_jet (self->particles, 0, p, v, MAX (radius, 0.001f)) + 1;
@@ -1189,6 +1196,25 @@ push_bodies (LrgLiquidParticlesComponent *self)
 		(void) lrg_dynamics_world_apply_impulse (physics, id, j, view.com, NULL);
 		(void) lrg_dynamics_world_apply_angular_impulse (physics, id, t, NULL);
 	}
+}
+
+void
+_lrg_liquid_particles_component_prepare (LrgLiquidParticlesComponent *self)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D  *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	if (entity == NULL || world == NULL)
+		return;
+	if (self->home != world)
+	{
+		if (self->home != NULL)
+			drop_particles (self);
+		g_set_weak_pointer (&self->home, world);
+	}
+	ensure_particles (self, entity);
+	if (self->particles != NULL && !self->given)
+		_lrg_liquid_particles_prepare (self->particles);
 }
 
 static void

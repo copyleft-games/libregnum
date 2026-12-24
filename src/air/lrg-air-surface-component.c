@@ -20,6 +20,7 @@ struct _LrgAirSurfaceComponent
 	LrgAirMaterial *custom;
 	gboolean        solid;
 	guint           version;       /* counts changes of the material */
+	guint           told;            /* the version that was found to be no material */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirSurfaceComponent, lrg_air_surface_component, LRG_TYPE_COMPONENT)
@@ -161,8 +162,19 @@ lrg_air_surface_component_ref_material (LrgAirSurfaceComponent *self)
 	if (self->material == NULL || *self->material == '\0')
 		return NULL;
 	preset = lrg_air_material_new_preset (self->material);
+	if (preset != NULL)
+		return preset;
 	/* a word that is no preset can still be a synonym of one */
-	return preset != NULL ? preset : lrg_air_material_new_guess (self->material);
+	if (!_lrg_air_surface_component_is_known (self) && self->told != self->version + 1u)
+	{
+		LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+		const gchar *name = entity != NULL ? lrg_entity3d_get_name (entity) : NULL;
+
+		self->told = self->version + 1u;
+		g_warning ("LrgAirSurfaceComponent: \"%s\" is of \"%s\", which is no material: it counts as plaster", name != NULL ? name : "",
+		           self->material);
+	}
+	return lrg_air_material_new_guess (self->material);
 }
 
 gboolean

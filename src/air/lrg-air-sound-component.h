@@ -121,7 +121,7 @@ void lrg_air_sound_component_set_mixer (LrgAirSoundComponent *self,
  * lrg_air_sound_component_bake:
  * @self: an #LrgAirSoundComponent in a world
  * @path: (nullable) (type filename): the file, %NULL for
- *   #LrgAirSoundComponent:responses
+ *   #LrgAirSoundComponent:responses-path
  * @level: of the grid: 0 for cells of #LrgAirSoundComponent:cell, 1 for
  *   twice as large ones
  * @seconds: length of the responses; 0.8 is right for a flat

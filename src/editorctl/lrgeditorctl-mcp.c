@@ -1874,7 +1874,7 @@ static const ToolSpec tools[] = {
 	  "How each sound, gun and charge reaches the listener: metres of its shortest way, corners, delay, and the decibels it loses at 250 Hz and 4 kHz by distance, corners and air (without echoes).",
 	  "\"listener\":" VEC3 ("Where to listen; the level's listener when not given"), NULL },
 	{ "air_bake", "air.bake", TOOL_PASS, FALSE, FALSE,
-	  "Work out ahead what the rooms do to sound, into a .rair file beside the level (name it in air3d's responses). A bake that was stopped goes on. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "Work out ahead what the rooms do to sound, into a .rair file beside the level (name it in air3d's responses-path). A bake that was stopped goes on. Starts a job: ask job_status with the returned job until state is done, then read result.",
 	  "\"output\":{\"type\":\"string\"},\"level\":{\"type\":\"integer\",\"description\":\"0: cells of the level, slow; 1: twice as large (default); 2: four times\"}"
 	  ",\"seconds\":{\"type\":\"number\",\"description\":\"Length of the responses, 0.8\"}", NULL },
 	{ "air_show", "air.show", TOOL_PASS, FALSE, FALSE,

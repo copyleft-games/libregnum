@@ -16,6 +16,8 @@
 #include <string.h>
 
 #include "../liquid/lrg-liquid-component.h"
+#include "../liquid/lrg-liquid-component-private.h"
+#include "../liquid/lrg-liquid-renderer.h"
 #include "../liquid/lrg-liquid-flow-private.h"
 #include "../save/lrg-saveable.h"
 #include "../save/lrg-save-context.h"
@@ -76,6 +78,7 @@ struct _LrgAirComponent
 	guint                 loading;         /* begin_load() calls */
 	LrgSaveContext       *loaded;          /* to be read when all else is */
 	gchar                *loaded_id;       /* its section there */
+	GArray               *kept;            /* the air of the rooms, for another quality */
 
 	LrgWorld3D           *world;           /* while it is in it */
 	LrgAirSoundComponent *sound;           /* ref; */
@@ -253,7 +256,7 @@ ensure (LrgAirComponent *self)
 		{
 			self->sound = lrg_air_sound_component_new ();
 			g_object_set (self->sound, "live-cell", s->live_cell, "reach", s->reach, "max-responses", s->responses,
-			              "responses", self->responses, NULL);
+			              "responses-path", self->responses, NULL);
 			lrg_entity3d_add_component (entity, LRG_COMPONENT (self->sound));
 		}
 		else
@@ -282,6 +285,17 @@ fit_smoke (LrgAirComponent *self)
 	self->smoke_level = level;
 	g_object_set (self->flow, "smoke-level", level, NULL);
 	(void) lrg_air_flow_component_get_smoke (self->flow);
+}
+
+/* What was in the rooms before another quality was chosen. */
+static void
+give_back (LrgAirComponent *self)
+{
+	if (self->kept == NULL || self->flow == NULL || lrg_air_flow_component_get_flow (self->flow) == NULL)
+		return;
+	_lrg_air_flow_write_rooms (lrg_air_flow_component_get_flow (self->flow), (const gfloat *) (gpointer) self->kept->data,
+	                           self->kept->len / AIR_ROOM_FLOATS);
+	g_clear_pointer (&self->kept, g_array_unref);
 }
 
 gboolean
@@ -317,7 +331,19 @@ lrg_air_component_prepare (LrgAirComponent *self)
 		    && lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (liquid)))
 			(void) lrg_liquid_component_prepare (LRG_LIQUID_COMPONENT (liquid));
 	}
+	g_clear_pointer (&liquids, g_ptr_array_unref);
+	/* a third of a second of shaders */
+	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_PARTICLES_COMPONENT);
+	for (i = 0; i < liquids->len; i++)
+	{
+		LrgComponent *liquid = g_ptr_array_index (liquids, i);
+
+		if (lrg_component_get_enabled (liquid) && lrg_component_get_entity (liquid) != NULL
+		    && lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (liquid)))
+			_lrg_liquid_particles_component_prepare (LRG_LIQUID_PARTICLES_COMPONENT (liquid));
+	}
 	_lrg_air_share_set_live (self->world, self->background && !self->offline);
+	give_back (self);
 	return TRUE;
 }
 
@@ -389,6 +415,7 @@ lrg_air_component_fixed_update (LrgComponent *component,
 	if (!ensure (self))
 		return;
 	fit_smoke (self);
+	give_back (self);
 	if (!self->offline || self->flow == NULL)
 		return;
 	/* the wind of the last step, before it is used again */
@@ -397,6 +424,16 @@ lrg_air_component_fixed_update (LrgComponent *component,
 		lrg_air_flow_finish (flow);
 	if (lrg_air_flow_component_get_smoke (self->flow) != NULL)
 		lrg_air_smoke_finish (lrg_air_flow_component_get_smoke (self->flow));
+}
+
+/* The first frames of a fast screen have no fixed step yet, and what begins to
+ * sound in them has to find the air of the level. */
+static void
+lrg_air_component_update (LrgComponent *component,
+                          gfloat        delta)
+{
+	(void) delta;
+	(void) ensure (LRG_AIR_COMPONENT (component));
 }
 
 static void
@@ -435,6 +472,7 @@ lrg_air_component_world_exited (LrgComponent *component,
 	LrgAirComponent *self = LRG_AIR_COMPONENT (component);
 
 	drop (self);
+	g_clear_pointer (&self->kept, g_array_unref);
 	self->told = FALSE;
 	self->world = NULL;
 	if (lrg_air_component_find (world) == self)
@@ -823,7 +861,8 @@ lrg_air_component_save (LrgSaveable     *saveable,
 	if (self->world == NULL)
 		return TRUE;
 	names = _lrg_air_names_new (self->world);
-	rooms = _lrg_air_flow_read_rooms (flow);
+	/* between two qualities the air is not in the rooms */
+	rooms = self->kept != NULL ? g_array_ref (self->kept) : _lrg_air_flow_read_rooms (flow);
 	for (i = 0; i < rooms->len / AIR_ROOM_FLOATS; i++)
 	{
 		g_autofree gchar *key = g_strdup_printf ("room-%u", i);
@@ -895,6 +934,7 @@ load_now (LrgAirComponent *self,
 		}
 		_lrg_air_flow_write_rooms (flow, (const gfloat *) (gpointer) rooms->data, rooms->len / AIR_ROOM_FLOATS);
 	}
+	g_clear_pointer (&self->kept, g_array_unref);
 	load_things (self, context, flow, names);
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
@@ -979,6 +1019,7 @@ lrg_air_component_finalize (GObject *object)
 	g_clear_object (&self->flow);
 	g_clear_object (&self->loaded);
 	g_free (self->loaded_id);
+	g_clear_pointer (&self->kept, g_array_unref);
 	g_free (self->microphone);
 	g_free (self->responses);
 	g_free (self->save_id);
@@ -1032,6 +1073,10 @@ lrg_air_component_set_property (GObject      *object,
 	case PROP_QUALITY:
 		if (self->quality == (LrgAirQuality) g_value_get_enum (value))
 			break;
+		/* what is in the rooms is the game's, whatever a player chooses; and what is
+		 * still kept from the last change has not been in this air yet */
+		if (self->kept == NULL && self->flow != NULL && self->own_flow && lrg_air_flow_component_get_flow (self->flow) != NULL)
+			self->kept = _lrg_air_flow_read_rooms (lrg_air_flow_component_get_flow (self->flow));
 		self->quality = (LrgAirQuality) g_value_get_enum (value);
 		drop (self);
 		break;
@@ -1117,6 +1162,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	object_class->finalize = lrg_air_component_finalize;
 	object_class->get_property = lrg_air_component_get_property;
 	object_class->set_property = lrg_air_component_set_property;
+	component_class->update = lrg_air_component_update;
 	component_class->fixed_update = lrg_air_component_fixed_update;
 	component_class->late_update = lrg_air_component_late_update;
 	component_class->world_entered = lrg_air_component_world_entered;
@@ -1125,7 +1171,9 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	/**
 	 * LrgAirComponent:quality:
 	 *
-	 * How much is worked out; off at first.
+	 * How much is worked out; off at first.  Another one, for a player who
+	 * chooses it, makes the grid, the waves and the smoke anew.  What is in the
+	 * air of the rooms stays; switched off in between it stands still.
 	 *
 	 * Since: 0.36
 	 */
@@ -1273,13 +1321,13 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	properties[PROP_MICROPHONE] = g_param_spec_string ("microphone", NULL, "What records", NULL, rw);
 
 	/**
-	 * LrgAirComponent:responses:
+	 * LrgAirComponent:responses-path:
 	 *
-	 * A file of baked responses (#LrgAirSoundComponent:responses).
+	 * A file of baked responses (#LrgAirSoundComponent:responses-path).
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_RESPONSES] = g_param_spec_string ("responses", NULL, "Baked responses (.rair)", NULL, rw);
+	properties[PROP_RESPONSES] = g_param_spec_string ("responses-path", NULL, "Baked responses (.rair)", NULL, rw);
 
 	/**
 	 * LrgAirComponent:background:

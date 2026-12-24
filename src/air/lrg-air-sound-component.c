@@ -477,8 +477,14 @@ load_responses (LrgAirSoundComponent *self)
 	g_autoptr(LrgAirResponses) responses = NULL;
 	g_autoptr(GError)          error = NULL;
 
-	if (self->responses == NULL || !g_file_test (self->responses, G_FILE_TEST_IS_REGULAR))
+	if (self->responses == NULL)
 		return;
+	if (!g_file_test (self->responses, G_FILE_TEST_IS_REGULAR))
+	{
+		/* it may be named before it is baked */
+		g_message ("LrgAirSoundComponent: there is no %s yet: what the rooms do to sound is worked out while the level runs", self->responses);
+		return;
+	}
 	responses = lrg_air_responses_load (self->responses, &error);
 	if (responses == NULL)
 		g_warning ("LrgAirSoundComponent: %s", error->message);
@@ -795,13 +801,13 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	properties[PROP_REACH] = g_param_spec_float ("reach", NULL, "Metres live waves go", 3.0f, 100.0f, 12.0f, rw);
 
 	/**
-	 * LrgAirSoundComponent:responses:
+	 * LrgAirSoundComponent:responses-path:
 	 *
 	 * A file of lrg_air_responses_save(), baked for the level.
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_RESPONSES] = g_param_spec_string ("responses", NULL, "Baked responses (.rair)", NULL, rw);
+	properties[PROP_RESPONSES] = g_param_spec_string ("responses-path", NULL, "Baked responses (.rair)", NULL, rw);
 
 	/**
 	 * LrgAirSoundComponent:bus:

@@ -361,6 +361,7 @@ struct _LrgGpuCompute
 	guint        mark_program;
 	guint        marks[2];
 	GHashTable  *timers;    /* name -> Timer */
+	GQueue       asked;     /* LrgGpuReadback, not owned, without a fence yet */
 	/* without a window */
 	gpointer     display;
 	gpointer     context;
@@ -383,13 +384,20 @@ struct _LrgGpuBuffer
 	gsize          size;
 };
 
+/* One for all copies that were asked for before it. */
+typedef struct
+{
+	guint    refs;
+	gpointer sync;          /* NULL once the card has been there */
+} Fence;
+
 struct _LrgGpuReadback
 {
 	GObject        parent_instance;
 	LrgGpuCompute *compute;
 	guint          id;          /* memory the processor sees */
 	gsize          size;
-	gpointer       fence;
+	Fence         *fence;
 	GBytes        *bytes;
 	gboolean       failed;
 };
@@ -1367,9 +1375,10 @@ lrg_gpu_buffer_read_later (LrgGpuBuffer *self,
 	gl->CopyBufferSubData (GL_COPY_READ_BUFFER_, GL_COPY_WRITE_BUFFER_, (gssize) offset, 0, (gssize) size);
 	gl->BindBuffer (GL_COPY_READ_BUFFER_, 0);
 	gl->BindBuffer (GL_COPY_WRITE_BUFFER_, 0);
-	copy->fence = gl->FenceSync (GL_SYNC_GPU_COMMANDS_COMPLETE_, 0);
-	/* without this the fence could stay in a queue nobody sends off */
-	gl->Flush ();
+	/* The fence comes with the first question whether it is there: a driver that
+	 * works on a thread of its own first finishes what it was given when a fence is
+	 * made, and just now that is a lot. */
+	g_queue_push_tail (&self->compute->asked, copy);
 	return copy;
 }
 
@@ -1381,15 +1390,39 @@ lrg_gpu_buffer_read_later (LrgGpuBuffer *self,
 static void
 readback_release (LrgGpuReadback *self)
 {
-	if (self->compute != NULL && usable (self->compute))
+	const gboolean can = self->compute != NULL && usable (self->compute);
+
+	if (self->fence == NULL && self->compute != NULL)
+		(void) g_queue_remove (&self->compute->asked, self);
+	else if (self->fence != NULL && --self->fence->refs == 0)
 	{
-		if (self->fence != NULL)
-			self->compute->gl.DeleteSync (self->fence);
-		if (self->id != 0)
-			self->compute->gl.DeleteBuffers (1, &self->id);
+		if (self->fence->sync != NULL && can)
+			self->compute->gl.DeleteSync (self->fence->sync);
+		g_free (self->fence);
 	}
+	if (self->id != 0 && can)
+		self->compute->gl.DeleteBuffers (1, &self->id);
 	self->fence = NULL;
 	self->id = 0;
+}
+
+/* A fence behind all that was asked for until now.  With one for each copy, made
+ * when that one is asked about, whoever looks at a queue of them from its head
+ * would get one a frame at most, and never catch up. */
+static void
+make_fence (LrgGpuCompute *compute)
+{
+	Fence          *fence = g_new0 (Fence, 1);
+	LrgGpuReadback *copy;
+
+	fence->sync = compute->gl.FenceSync (GL_SYNC_GPU_COMMANDS_COMPLETE_, 0);
+	/* without this the fence could stay in a queue nobody sends off */
+	compute->gl.Flush ();
+	while ((copy = g_queue_pop_head (&compute->asked)) != NULL)
+	{
+		copy->fence = fence;
+		fence->refs++;
+	}
 }
 
 static void
@@ -1422,14 +1455,16 @@ readback_wait (LrgGpuReadback *self,
 	guint state;
 
 	if (self->fence == NULL)
+		make_fence (self->compute);
+	if (self->fence->sync == NULL)
 		return TRUE;
-	state = self->compute->gl.ClientWaitSync (self->fence, timeout_ns > 0 ? GL_SYNC_FLUSH_COMMANDS_BIT_ : 0, timeout_ns);
+	state = self->compute->gl.ClientWaitSync (self->fence->sync, timeout_ns > 0 ? GL_SYNC_FLUSH_COMMANDS_BIT_ : 0, timeout_ns);
 	if (state == GL_WAIT_FAILED_)
 		self->failed = TRUE;
 	else if (state != GL_ALREADY_SIGNALED_ && state != GL_CONDITION_SATISFIED_)
 		return FALSE;
-	self->compute->gl.DeleteSync (self->fence);
-	self->fence = NULL;
+	self->compute->gl.DeleteSync (self->fence->sync);
+	self->fence->sync = NULL;
 	return TRUE;
 }
 
@@ -1460,7 +1495,7 @@ lrg_gpu_readback_get_bytes (LrgGpuReadback *self)
 	/* a graphics card that is gone never gets there */
 	for (tries = 0; tries < 30 && !readback_wait (self, G_GUINT64_CONSTANT (1000000000)); tries++)
 		;
-	self->failed = self->failed || self->fence != NULL;
+	self->failed = self->failed || tries == 30;
 	if (self->failed)
 	{
 		readback_release (self);

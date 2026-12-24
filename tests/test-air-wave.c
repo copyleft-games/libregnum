@@ -654,98 +654,93 @@ sum_of_modes (const gdouble *l,
  * Eyring, whose even field there is not at such low notes: he is only a
  * guide.  A longer run must not change either. */
 static void
-test_reverberation (void)
+test_reverberation (gconstpointer data)
 {
 	static const gdouble absorption[] = { 0.05, 0.1, 0.2 };
-	guint                a;
-	guint                full;
+	const guint          a = GPOINTER_TO_UINT (data) % 3u;
+	const guint          full = GPOINTER_TO_UINT (data) / 3u;
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 14.0f, 10.0f, 12.0f };
+	const gdouble             l[3] = { 12.1, 7.3, 9.7 };
+	const gdouble             y = lrg_air_wall_admittance ((gfloat) absorption[a]);
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirMaterial) material = lrg_air_material_new ("even");
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	g_autoptr(LrgAirWave)     wave = NULL;
+	gfloat                    bands[LRG_AIR_N_BANDS];
+	g_autofree gfloat        *tap = NULL;
+	static const gfloat       from[3] = { 2.3f, 1.9f, 2.1f };
+	static const gfloat       points[4][3] = { { 11.0f, 6.9f, 9.3f }, { 9.4f, 3.1f, 4.2f }, { 4.1f, 6.2f, 8.8f }, { 7.0f, 2.4f, 9.9f } };
+	const LrgAirRoom         *room;
+	gdouble                   rate;
+	gdouble                   eyring;
+	gdouble                   found = 0.0;
+	gdouble                   half = 0.0;
+	gdouble                   theory = 0.0;
+	guint                     number;
+	guint                     n_tap;
+	guint                     n;
+	guint                     delay;
+	guint                     i;
+	guint                     steps;
 
-	for (full = 0; full < 2; full++)
-		for (a = 0; a < G_N_ELEMENTS (absorption); a++)
+	for (i = 0; i < LRG_AIR_N_BANDS; i++)
+		bands[i] = (gfloat) absorption[a];
+	lrg_air_material_set_absorption (material, bands);
+	number = lrg_air_grid_add_material (grid, material);
+	box (grid, -1.0f, -1.0f, -1.0f, 15.0f, 1.0f, 13.0f, number);
+	box (grid, -1.0f, 8.3f, -1.0f, 15.0f, 11.0f, 13.0f, number);
+	box (grid, -1.0f, -1.0f, -1.0f, 1.0f, 11.0f, 13.0f, number);
+	box (grid, 13.1f, -1.0f, -1.0f, 15.0f, 11.0f, 13.0f, number);
+	box (grid, -1.0f, -1.0f, -1.0f, 15.0f, 11.0f, 1.0f, number);
+	box (grid, -1.0f, -1.0f, 10.7f, 15.0f, 11.0f, 13.0f, number);
+	if (full)
+	{
+		box (grid, 5.0f, 1.0f, 3.0f, 6.2f, 5.2f, 4.7f, number);
+		box (grid, 9.0f, 5.2f, 6.4f, 11.1f, 8.3f, 7.7f, number);
+		box (grid, 2.5f, 1.0f, 7.0f, 3.9f, 3.6f, 10.0f, number);
+	}
+	lrg_air_grid_update (grid);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	wave = wave_on (snap, 1);
+	rate = lrg_air_wave_get_rate (wave);
+	room = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, from));
+	g_assert_nonnull (room);
+	eyring = 24.0 * log (10.0) / C * room->volume / (-room->surface * log (1.0 - absorption[a]));
+	tap = make_tap (wave, 40.0f, 120.0f, &n_tap, &delay);
+	g_assert_true (lrg_air_wave_play (wave, from, tap, n_tap));
+	for (i = 0; i < 4; i++)
+		g_assert_cmpint (lrg_air_wave_add_listener (wave, points[i]), ==, (gint) i);
+	steps = (guint) (rate * eyring * 1.6);
+	lrg_air_wave_run (wave, steps);
+	for (i = 0; i < 4; i++)
+	{
+		const gfloat *heard = lrg_air_wave_get_recording (wave, i, TRUE, &n);
+
+		/* without the tap itself, which the modes are not */
+		found += 0.25 * decay_time (heard + n_tap, n - n_tap, rate);
+		half += 0.25 * decay_time (heard + n_tap, (n - n_tap) * 5u / 8u, rate);
+		if (!full)
 		{
-			const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
-			const gfloat              size[3] = { 14.0f, 10.0f, 12.0f };
-			const gdouble             l[3] = { 12.1, 7.3, 9.7 };
-			const gdouble             y = lrg_air_wall_admittance ((gfloat) absorption[a]);
-			g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
-			g_autoptr(LrgAirMaterial) material = lrg_air_material_new ("even");
-			g_autoptr(LrgAirSnapshot) snap = NULL;
-			g_autoptr(LrgAirWave)     wave = NULL;
-			gfloat                    bands[LRG_AIR_N_BANDS];
-			g_autofree gfloat        *tap = NULL;
-			static const gfloat       from[3] = { 2.3f, 1.9f, 2.1f };
-			static const gfloat       points[4][3] = { { 11.0f, 6.9f, 9.3f }, { 9.4f, 3.1f, 4.2f }, { 4.1f, 6.2f, 8.8f }, { 7.0f, 2.4f, 9.9f } };
-			const LrgAirRoom         *room;
-			gdouble                   rate;
-			gdouble                   eyring;
-			gdouble                   found = 0.0;
-			gdouble                   half = 0.0;
-			gdouble                   theory = 0.0;
-			guint                     number;
-			guint                     n_tap;
-			guint                     n;
-			guint                     delay;
-			guint                     i;
-			guint                     steps;
+			const gdouble      x[3] = { from[0] - 1.0, from[1] - 1.0, from[2] - 1.0 };
+			const gdouble      z[3] = { points[i][0] - 1.0, points[i][1] - 1.0, points[i][2] - 1.0 };
+			g_autofree gfloat *want = sum_of_modes (l, y, x, z, tap, n_tap, rate, n);
 
-			for (i = 0; i < LRG_AIR_N_BANDS; i++)
-				bands[i] = (gfloat) absorption[a];
-			lrg_air_material_set_absorption (material, bands);
-			number = lrg_air_grid_add_material (grid, material);
-			box (grid, -1.0f, -1.0f, -1.0f, 15.0f, 1.0f, 13.0f, number);
-			box (grid, -1.0f, 8.3f, -1.0f, 15.0f, 11.0f, 13.0f, number);
-			box (grid, -1.0f, -1.0f, -1.0f, 1.0f, 11.0f, 13.0f, number);
-			box (grid, 13.1f, -1.0f, -1.0f, 15.0f, 11.0f, 13.0f, number);
-			box (grid, -1.0f, -1.0f, -1.0f, 15.0f, 11.0f, 1.0f, number);
-			box (grid, -1.0f, -1.0f, 10.7f, 15.0f, 11.0f, 13.0f, number);
-			if (full)
-			{
-				box (grid, 5.0f, 1.0f, 3.0f, 6.2f, 5.2f, 4.7f, number);
-				box (grid, 9.0f, 5.2f, 6.4f, 11.1f, 8.3f, 7.7f, number);
-				box (grid, 2.5f, 1.0f, 7.0f, 3.9f, 3.6f, 10.0f, number);
-			}
-			lrg_air_grid_update (grid);
-			snap = lrg_air_grid_ref_snapshot (grid);
-			wave = wave_on (snap, 1);
-			rate = lrg_air_wave_get_rate (wave);
-			room = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, from));
-			g_assert_nonnull (room);
-			eyring = 24.0 * log (10.0) / C * room->volume / (-room->surface * log (1.0 - absorption[a]));
-			tap = make_tap (wave, 40.0f, 120.0f, &n_tap, &delay);
-			g_assert_true (lrg_air_wave_play (wave, from, tap, n_tap));
-			for (i = 0; i < 4; i++)
-				g_assert_cmpint (lrg_air_wave_add_listener (wave, points[i]), ==, (gint) i);
-			steps = (guint) (rate * eyring * 1.6);
-			lrg_air_wave_run (wave, steps);
-			for (i = 0; i < 4; i++)
-			{
-				const gfloat *heard = lrg_air_wave_get_recording (wave, i, TRUE, &n);
-
-				/* without the tap itself, which the modes are not */
-				found += 0.25 * decay_time (heard + n_tap, n - n_tap, rate);
-				half += 0.25 * decay_time (heard + n_tap, (n - n_tap) * 5u / 8u, rate);
-				if (!full)
-				{
-					const gdouble      x[3] = { from[0] - 1.0, from[1] - 1.0, from[2] - 1.0 };
-					const gdouble      z[3] = { points[i][0] - 1.0, points[i][1] - 1.0, points[i][2] - 1.0 };
-					g_autofree gfloat *want = sum_of_modes (l, y, x, z, tap, n_tap, rate, n);
-
-					theory += 0.25 * decay_time (want + n_tap, n - n_tap, rate);
-				}
-			}
-			if (full)
-				theory = eyring;
-			g_test_message ("%s, absorption %.2f: T60 %.2f s, %s %.2f s (%+.0f %%)", full ? "things in it" : "bare", absorption[a],
-			                found, full ? "Eyring" : "sum of modes", theory, 100.0 * (found / theory - 1.0));
-			g_assert_cmpfloat (fabs (half / found - 1.0), <, 0.05);
-			if (full)
-				physics_check ("waves", physics_words ("Reverberation with things in the room, absorption %.2f", absorption[a]), "Eyring", "s", theory,
-				               found, 0.25 * theory);
-			else
-				physics_check ("waves", physics_words ("Reverberation of the bare room, absorption %.2f", absorption[a]), "sum of its modes", "s", theory,
-				               found, 0.1 * theory);
-			g_assert_cmpfloat (fabs (found / theory - 1.0), <, full ? 0.25 : 0.1);
+			theory += 0.25 * decay_time (want + n_tap, n - n_tap, rate);
 		}
+	}
+	if (full)
+		theory = eyring;
+	g_test_message ("%s, absorption %.2f: T60 %.2f s, %s %.2f s (%+.0f %%)", full ? "things in it" : "bare", absorption[a],
+	                found, full ? "Eyring" : "sum of modes", theory, 100.0 * (found / theory - 1.0));
+	g_assert_cmpfloat (fabs (half / found - 1.0), <, 0.05);
+	if (full)
+		physics_check ("waves", physics_words ("Reverberation with things in the room, absorption %.2f", absorption[a]), "Eyring", "s", theory,
+		               found, 0.25 * theory);
+	else
+		physics_check ("waves", physics_words ("Reverberation of the bare room, absorption %.2f", absorption[a]), "sum of its modes", "s", theory,
+		               found, 0.1 * theory);
+	g_assert_cmpfloat (fabs (found / theory - 1.0), <, full ? 0.25 : 0.1);
 }
 
 /* What A hears of B is what B hears of A. */
@@ -857,70 +852,66 @@ test_energy (void)
  * with a source and a mirror behind it on one side the pressure on the other
  * is p = P K / (2 pi r), P the pressure at the closed wall. */
 static void
-test_aperture (void)
+test_aperture (gconstpointer data)
 {
 	static const gfloat wide[] = { 0.5f, 1.0f, 1.5f };
-	guint               w;
+	const guint         w = GPOINTER_TO_UINT (data);
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 20.0f, 16.0f, 16.0f };
+	g_autoptr(LrgAirMaterial) hard = lrg_air_material_new ("hard");
+	const gfloat              none[LRG_AIR_N_BANDS] = { 0.0f, };
+	const gfloat              s = 0.5f * wide[w];
+	const gfloat              from[3] = { 6.0f, 8.0f, 8.0f };
+	const gfloat              at_wall[3] = { 9.9f, 8.0f, 8.0f };
+	const gfloat              behind[3] = { 13.0f, 8.0f, 8.0f };
+	const gdouble             k = 2.0 * sqrt (wide[w] * wide[w] / G_PI);
+	gfloat                   *heard[2] = { NULL, NULL };
+	gdouble                   rate = 0.0;
+	gdouble                   passed;
+	gdouble                   want;
+	guint                     i;
+	guint                     n;
 
-	for (w = 0; w < G_N_ELEMENTS (wide); w++)
+	lrg_air_material_set_absorption (hard, none);
+	for (i = 0; i < 2; i++)
 	{
-		const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
-		const gfloat              size[3] = { 20.0f, 16.0f, 16.0f };
-		g_autoptr(LrgAirMaterial) hard = lrg_air_material_new ("hard");
-		const gfloat              none[LRG_AIR_N_BANDS] = { 0.0f, };
-		const gfloat              s = 0.5f * wide[w];
-		const gfloat              from[3] = { 6.0f, 8.0f, 8.0f };
-		const gfloat              at_wall[3] = { 9.9f, 8.0f, 8.0f };
-		const gfloat              behind[3] = { 13.0f, 8.0f, 8.0f };
-		const gdouble             k = 2.0 * sqrt (wide[w] * wide[w] / G_PI);
-		gfloat                   *heard[2] = { NULL, NULL };
-		gdouble                   rate = 0.0;
-		gdouble                   passed;
-		gdouble                   want;
-		guint                     i;
-		guint                     n;
+		g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+		g_autoptr(LrgAirWave)     wave = NULL;
+		g_autofree gfloat        *click = NULL;
+		guint                     m = lrg_air_grid_add_material (grid, hard);
+		guint                     delay;
 
-		lrg_air_material_set_absorption (hard, none);
-		for (i = 0; i < 2; i++)
+		lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_ALL);
+		if (i == 0)
+			box (grid, 9.98f, -9.0f, -9.0f, 10.0f, 30.0f, 30.0f, m);
+		else
 		{
-			g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
-			g_autoptr(LrgAirSnapshot) snap = NULL;
-			g_autoptr(LrgAirWave)     wave = NULL;
-			g_autofree gfloat        *click = NULL;
-			guint                     m = lrg_air_grid_add_material (grid, hard);
-			guint                     delay;
-
-			lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_ALL);
-			if (i == 0)
-				box (grid, 9.98f, -9.0f, -9.0f, 10.0f, 30.0f, 30.0f, m);
-			else
-			{
-				box (grid, 9.98f, -9.0f, -9.0f, 10.0f, 30.0f, 8.0f - s, m);
-				box (grid, 9.98f, -9.0f, 8.0f + s, 10.0f, 30.0f, 30.0f, m);
-				box (grid, 9.98f, -9.0f, 8.0f - s, 10.0f, 8.0f - s, 8.0f + s, m);
-				box (grid, 9.98f, 8.0f + s, 8.0f - s, 10.0f, 30.0f, 8.0f + s, m);
-			}
-			lrg_air_grid_update (grid);
-			snap = lrg_air_grid_ref_snapshot (grid);
-			wave = wave_on (snap, 1);
-			rate = lrg_air_wave_get_rate (wave);
-			click = lrg_air_wave_make_impulse (wave, 100.0f, &n, &delay);
-			lrg_air_wave_play (wave, from, click, n);
-			lrg_air_wave_add_listener (wave, i == 0 ? at_wall : behind);
-			lrg_air_wave_run (wave, 1000);
-			heard[i] = g_memdup2 (lrg_air_wave_get_recording (wave, 0, TRUE, &n), 1000 * sizeof (gfloat));
+			box (grid, 9.98f, -9.0f, -9.0f, 10.0f, 30.0f, 8.0f - s, m);
+			box (grid, 9.98f, -9.0f, 8.0f + s, 10.0f, 30.0f, 30.0f, m);
+			box (grid, 9.98f, -9.0f, 8.0f - s, 10.0f, 8.0f - s, 8.0f + s, m);
+			box (grid, 9.98f, 8.0f + s, 8.0f - s, 10.0f, 30.0f, 8.0f + s, m);
 		}
-		/* the click is 28 ms long and 4 or 7 m on its way; the sides, 8 m off,
-		 * answer 30 ms later at the soonest */
-		passed = tone (heard[1], (guint) (rate * (7.0 / C + 0.030)), 20.0, rate, NULL);
-		want = tone (heard[0], (guint) (rate * (4.0 / C + 0.030)), 20.0, rate, NULL) * k / (2.0 * G_PI * 3.0);
-		g_test_message ("hole %.1f m wide at 20 Hz: %+.1f dB of Rayleigh's conductivity", wide[w], 20.0 * log10 (passed / want));
-		physics_check ("waves", physics_words ("Hole %.1f m wide in a thin wall, 20 Hz", wide[w]), "Rayleigh, 2 sqrt (S / pi)", "dB", 0.0,
-		               20.0 * log10 (passed / want), 3.0);
-		g_assert_cmpfloat (fabs (20.0 * log10 (passed / want)), <, 3.0);
-		g_free (heard[0]);
-		g_free (heard[1]);
+		lrg_air_grid_update (grid);
+		snap = lrg_air_grid_ref_snapshot (grid);
+		wave = wave_on (snap, 1);
+		rate = lrg_air_wave_get_rate (wave);
+		click = lrg_air_wave_make_impulse (wave, 100.0f, &n, &delay);
+		lrg_air_wave_play (wave, from, click, n);
+		lrg_air_wave_add_listener (wave, i == 0 ? at_wall : behind);
+		lrg_air_wave_run (wave, 1000);
+		heard[i] = g_memdup2 (lrg_air_wave_get_recording (wave, 0, TRUE, &n), 1000 * sizeof (gfloat));
 	}
+	/* the click is 28 ms long and 4 or 7 m on its way; the sides, 8 m off,
+	 * answer 30 ms later at the soonest */
+	passed = tone (heard[1], (guint) (rate * (7.0 / C + 0.030)), 20.0, rate, NULL);
+	want = tone (heard[0], (guint) (rate * (4.0 / C + 0.030)), 20.0, rate, NULL) * k / (2.0 * G_PI * 3.0);
+	g_test_message ("hole %.1f m wide at 20 Hz: %+.1f dB of Rayleigh's conductivity", wide[w], 20.0 * log10 (passed / want));
+	physics_check ("waves", physics_words ("Hole %.1f m wide in a thin wall, 20 Hz", wide[w]), "Rayleigh, 2 sqrt (S / pi)", "dB", 0.0,
+	               20.0 * log10 (passed / want), 3.0);
+	g_assert_cmpfloat (fabs (20.0 * log10 (passed / want)), <, 3.0);
+	g_free (heard[0]);
+	g_free (heard[1]);
 }
 
 /* ==========================================================================
@@ -1146,6 +1137,8 @@ int
 main (int   argc,
       char *argv[])
 {
+	guint i;
+
 	if (g_getenv ("LRG_TEST_REAL_GPU") == NULL)
 		g_setenv ("LIBGL_ALWAYS_SOFTWARE", "1", TRUE);
 	g_test_init (&argc, &argv, NULL);
@@ -1156,10 +1149,20 @@ main (int   argc,
 	g_test_add_func ("/air-wave/open-sides", test_open_sides);
 	g_test_add_func ("/air-wave/walls-in-open-sides", test_walls_in_open_sides);
 	g_test_add_func ("/air-wave/wall", test_wall);
-	g_test_add_func ("/air-wave/reverberation", test_reverberation);
+	for (i = 0; i < 6; i++)
+	{
+		g_autofree gchar *path = g_strdup_printf ("/air-wave/reverberation/%s-%s", i < 3 ? "bare" : "things", i % 3u == 0 ? "5" : i % 3u == 1 ? "10" : "20");
+
+		g_test_add_data_func (path, GUINT_TO_POINTER (i), test_reverberation);
+	}
 	g_test_add_func ("/air-wave/reciprocity", test_reciprocity);
 	g_test_add_func ("/air-wave/energy", test_energy);
-	g_test_add_func ("/air-wave/aperture", test_aperture);
+	for (i = 0; i < 3; i++)
+	{
+		g_autofree gchar *path = g_strdup_printf ("/air-wave/aperture/%u", i);
+
+		g_test_add_data_func (path, GUINT_TO_POINTER (i), test_aperture);
+	}
 	g_test_add_func ("/air-wave/change", test_change);
 	g_test_add_func ("/air-wave/fill", test_fill);
 	g_test_add_func ("/air-wave/backends", test_backends);

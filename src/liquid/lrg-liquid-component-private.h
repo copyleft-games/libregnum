@@ -11,6 +11,7 @@
 
 #include "lrg-buoyancy.h"
 #include "lrg-liquid-particles.h"
+#include "lrg-liquid-renderer.h"
 
 G_BEGIN_DECLS
 
@@ -27,9 +28,12 @@ typedef struct
 G_GNUC_INTERNAL LrgLiquidFloating * _lrg_liquid_floating_join  (LrgDynamicsWorld  *physics);
 G_GNUC_INTERNAL void                _lrg_liquid_floating_leave (LrgLiquidFloating *self);
 
-/* lrg_liquid_particles_set_snapshot() for what changed between two corners. */
+/* Also makes the particles and shaders of a component, behind a loading screen. */
+G_GNUC_INTERNAL void                _lrg_liquid_particles_component_prepare (LrgLiquidParticlesComponent *self);
+G_GNUC_INTERNAL void                _lrg_liquid_particles_prepare     (LrgLiquidParticles *self);
 G_GNUC_INTERNAL void                _lrg_liquid_particles_set_offline (LrgLiquidParticles *self,
                                                                        gboolean            offline);
+/* lrg_liquid_particles_set_snapshot() for what changed between two corners. */
 G_GNUC_INTERNAL void                _lrg_liquid_particles_change_walls (LrgLiquidParticles *self,
                                                                         LrgAirSnapshot     *snapshot,
                                                                         const gfloat       *min,

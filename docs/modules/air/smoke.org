@@ -21,7 +21,7 @@ Air in detail, in a box that goes with the action: smoke that rises, lies under 
     - {type: air-smoke3d, props: {soot: 0.02, watts: 900, radius: 0.13}}
 #+end_src
 
-=air-smoke3d= (=LrgAirSmokeComponent=, =lrg_air_smoke_component_new()=): =soot= in grams a second (0.01 a cigarette, 2 a smoke grenade), =watts=, =radius=, and =speed= along its own up for a vent. The box stands round the sources. The renderer draws it after what is solid; the path tracer takes it over (=lrg_path_tracer_set_smoke()=).
+=air-smoke3d= (=LrgAirSmokeComponent=, =lrg_air_smoke_component_new()=): =soot= in grams a second (0.03 a bin that smoulders, 0.5 a smoke machine, 2 a smoke grenade; what burns gives a hundredth to a fifth of its mass as smoke), =watts=, =radius=, and =speed= along its own up for a vent. The box stands round the sources; when they are too far apart for one box, round the one that is nearest to the ears of the level and what fits in with it. All of them warm their rooms and fill them with soot, in the box or not, and also where there is no box: at =low= quality or without =smoke=. The renderer draws it after what is solid; the path tracer takes it over (=lrg_path_tracer_set_smoke()=).
 
 ** From code
 :PROPERTIES:

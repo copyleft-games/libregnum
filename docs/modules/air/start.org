@@ -21,7 +21,7 @@ lrgeditor ./my-room
 :PROPERTIES:
 :CUSTOM_ID: air-start-room
 :END:
-Six boxes, a camera that listens, a radio that plays (a file of your own beside the level), and =air3d=, which is the one component that switches the air on:
+Six boxes, a lamp, a camera that listens, a radio that plays (a file of your own beside the level), and =air3d=, which is the one component that switches the air on:
 
 #+begin_src yaml
 type: level
@@ -38,6 +38,9 @@ nodes:
     transform: {location: [4, 1.6, 3], rotation: [0, 0.8, 0]}
     visual: {kind: camera}
     components: [{type: audio-listener}]
+  - name: Lamp
+    transform: {location: [2.5, 2.2, 2]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.2, range: 8}}
   - name: Floor
     transform: {location: [2.5, -0.1, 2]}
     visual: {kind: primitive, primitive: cube, params: {size_x: 5.4, size_y: 0.2, size_z: 4.4}}
@@ -153,7 +156,7 @@ A window that can break is a pane of its own that fills its hole; a storm, a bla
     components: [{type: air-smoke3d, props: {soot: 0.5, watts: 500}}]
 #+end_src
 
-Half a gram of soot a second, warm enough to rise. It gathers under the ceiling, leaves through the door, and hides what is behind it. A fan, a vent and a bottle work on the same air:
+Half a gram of soot a second, which is a smoke machine (a bin that smoulders gives 0.03), warm enough to rise. It gathers under the ceiling, leaves through the door, and hides what is behind it. A fan, a vent and a bottle work on the same air:
 
 #+begin_src yaml
   - name: Exhaust

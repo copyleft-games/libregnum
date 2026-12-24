@@ -138,6 +138,35 @@ check_all (LrgGpuCompute *c)
 		g_assert_cmpfloat (lrg_gpu_compute_get_time (c, "square"), >, 0.0);
 	lrg_gpu_buffer_bind (in, 0);
 
+	/* Copies that are waited for together come together: whoever asks from the
+	 * oldest on, once a frame, would never catch up when each only began to be
+	 * watched with the first question about it. */
+	{
+		LrgGpuReadback *line[4];
+
+		for (i = 0; i < G_N_ELEMENTS (line); i++)
+			line[i] = lrg_gpu_buffer_read_later (out, 0, n * sizeof (gfloat));
+		for (polls = 0; !lrg_gpu_readback_is_ready (line[0]); polls++)
+		{
+			g_usleep (100);
+			g_assert_cmpuint (polls, <, 100000);
+		}
+		/* there is work for the card behind them, so a question that only now
+		 * began would find it busy */
+		for (i = 0; i < 200; i++)
+			lrg_gpu_compute_dispatch (c, square, groups[0], 1, 1);
+		for (i = 1; i < G_N_ELEMENTS (line); i++)
+			g_assert_true (lrg_gpu_readback_is_ready (line[i]));
+		/* let go in any order, one that nobody ever asked about too */
+		g_object_unref (lrg_gpu_buffer_read_later (out, 0, 64));
+		g_object_unref (line[2]);
+		copy = g_bytes_get_data (lrg_gpu_readback_get_bytes (line[3]), NULL);
+		g_assert_cmpfloat_with_epsilon (copy[7], a[7] * a[7] * 3.0f + 0.75f, 1e-4f);
+		g_object_unref (line[0]);
+		g_object_unref (line[1]);
+		g_object_unref (line[3]);
+	}
+
 	/* the same with counts from a buffer, over changed input */
 	lrg_gpu_buffer_write (in, 40, &two[0], sizeof (gfloat));
 	lrg_gpu_buffer_clear (out);

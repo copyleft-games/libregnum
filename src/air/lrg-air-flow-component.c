@@ -265,6 +265,49 @@ smoke_has (LrgAirFlowComponent *self,
 	return TRUE;
 }
 
+/* Which of @places (3 numbers each) is nearest to who listens, else to the box.
+ * Another one has to be nearer by a quarter than the one the box is at. */
+static void
+nearest_place (LrgAirFlowComponent *self,
+               LrgWorld3D          *world,
+               const GArray        *places,
+               gfloat              *out)
+{
+	LrgEntity3D *ears = lrg_world3d_get_audio_listener (world);
+	gfloat       min[3];
+	gfloat       max[3];
+	gfloat       from[3];
+	gfloat       best = G_MAXFLOAT;
+	guint        i;
+	guint        k;
+
+	lrg_air_smoke_get_box (self->smoke, min, max, NULL);
+	for (k = 0; k < 3; k++)
+		from[k] = 0.5f * (min[k] + max[k]);
+	if (ears != NULL)
+	{
+		gfloat at[3];
+
+		lrg_entity3d_get_world_position (ears, at);
+		if (isfinite (at[0]) && isfinite (at[1]) && isfinite (at[2]))
+			memcpy (from, at, sizeof from);
+	}
+	memcpy (out, &g_array_index (places, gfloat, 0), 3 * sizeof (gfloat));
+	for (i = 0; i < places->len; i++)
+	{
+		const gfloat *p = &g_array_index (places, gfloat, 3u * i);
+		gfloat        far = hypotf (hypotf (p[0] - from[0], p[1] - from[1]), p[2] - from[2]);
+
+		if (smoke_has (self, p))
+			far *= 0.75f;
+		if (far < best)
+		{
+			best = far;
+			memcpy (out, p, 3 * sizeof (gfloat));
+		}
+	}
+}
+
 /* The box stands round what smokes, or where something just went off. */
 static void
 lead_smoke (LrgAirFlowComponent *self,
@@ -274,6 +317,8 @@ lead_smoke (LrgAirFlowComponent *self,
 	gfloat               lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
 	gfloat               hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
 	gfloat               center[3];
+	gfloat               near[3];
+	g_autoptr(GArray)    places = NULL;
 	guint                i;
 	guint                k;
 
@@ -283,24 +328,43 @@ lead_smoke (LrgAirFlowComponent *self,
 			lrg_air_smoke_set_center (self->smoke, self->action);
 		return;
 	}
+	places = g_array_new (FALSE, FALSE, 3 * sizeof (gfloat));
 	for (i = 0; i < sources->len; i++)
 	{
 		LrgComponent *c = g_ptr_array_index (sources, i);
 		gfloat        m[16];
 
-		if (!lrg_component_get_enabled (c) || lrg_component_get_entity (c) == NULL)
+		if (!lrg_component_get_enabled (c) || lrg_component_get_entity (c) == NULL
+		    || !lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (c)))
 			continue;
 		lrg_entity3d_get_world_matrix (lrg_component_get_entity (c), m);
-		if (!isfinite (m[12]) || !isfinite (m[13]) || !isfinite (m[14]))
-			continue;
+		if (isfinite (m[12]) && isfinite (m[13]) && isfinite (m[14]))
+			g_array_append_vals (places, m + 12, 1);
+	}
+	if (places->len == 0)
+		return;
+	/* A box in the middle of two fires far apart would have neither: it is for the
+	 * one that is nearest to the ears of the level, or to where it is, and for what
+	 * fits in with that. */
+	nearest_place (self, world, places, near);
+	for (i = 0; i < places->len; i++)
+	{
+		const gfloat *p = &g_array_index (places, gfloat, 3u * i);
+		gboolean      fits = TRUE;
+
 		for (k = 0; k < 3; k++)
+			fits = fits && MAX (MAX (hi[k], p[k]), near[k]) - MIN (MIN (lo[k], p[k]), near[k]) <= 0.7f * self->smoke_size[k];
+		for (k = 0; k < 3 && fits; k++)
 		{
-			lo[k] = MIN (lo[k], m[12u + k]);
-			hi[k] = MAX (hi[k], m[12u + k]);
+			lo[k] = MIN (lo[k], p[k]);
+			hi[k] = MAX (hi[k], p[k]);
 		}
 	}
-	if (lo[0] > hi[0])
-		return;
+	for (k = 0; k < 3; k++)
+	{
+		lo[k] = MIN (lo[k], near[k]);
+		hi[k] = MAX (hi[k], near[k]);
+	}
 	for (k = 0; k < 3; k++)
 		center[k] = 0.5f * (lo[k] + hi[k]);
 	/* smoke rises: two thirds of the box lie over it */
@@ -353,6 +417,7 @@ _lrg_air_flow_component_burst (LrgAirFlowComponent *self,
 {
 	LrgAirFlow  *flow = lrg_air_flow_component_get_flow (self);
 	LrgAirSample air;
+	guint        i;
 
 	if (flow == NULL || !isfinite (point[0]) || !isfinite (point[1]) || !isfinite (point[2]) || !isfinite (soot) || !isfinite (joules))
 		return;
@@ -365,7 +430,15 @@ _lrg_air_flow_component_burst (LrgAirFlowComponent *self,
 		lrg_air_smoke_puff (self->smoke, point, radius, velocity, soot, joules);
 		return;
 	}
-	if (!lrg_air_flow_sample (flow, point, &air) || air.outside)
+	/* what stands on a floor may have its middle in it */
+	for (i = 0; i < 4; i++)
+	{
+		const gfloat at[3] = { point[0], point[1] + 0.15f * (gfloat) i, point[2] };
+
+		if (lrg_air_flow_sample (flow, at, &air))
+			break;
+	}
+	if (i == 4 || air.outside)
 		return;
 	lrg_air_gas_heat (lrg_air_flow_get_gas (flow), air.room, joules);
 	(void) lrg_air_gas_release (lrg_air_flow_get_gas (flow), air.room, LRG_AIR_SOOT, soot, air.temperature);

@@ -133,6 +133,8 @@ So 3 ms are 100000 particles at one step. A step is right up to a cell and a hal
 
 Drawing them at 1280 x 720 takes 2.3 ms for 104000 and 3.5 ms for 204000 particles, telling bodies about the surface 0.3 ms: with everything 104000 particles take 7.6 ms a frame of the card, waiting included.
 
+*In a game* =liquid-particles3d= never waits for the card. When the card is three frames behind, or its calls take the thread of the game more than 2 ms, the component takes half the sweeps and at most half the steps, up to three times, down to 10 sweeps and 2 steps; it takes them up again after four seconds with time to spare. Still water stands as high with 10 sweeps as with 40 (0.301 m for 0.3). A card that is still behind gets nothing more in that frame: the liquid makes up for 0.05 s and is slower than the rest of the world beyond that, and a jet then gives less than its =rate=. No particle is lost by it. Films (=lrg_air_component_set_offline()=) and programs that call =lrg_liquid_particles_advance()= themselves wait as before, and get what they asked for; so does a world that is stepped again within 3 ms, to be some seconds further when a level begins. The main of [[file:../air/level.org::#air-showcase][the showcase]], 280 litres a second in 192000 cells, took 25 ms of the thread before and 1.0 after.
+
 The processor needs 4 ms for 24000 and 23 ms for 202000 particles at one step, twice that at two: it is for offline work and small amounts.
 
 ** Limits

@@ -90,9 +90,25 @@ LrgLiquid * lrg_liquid_new_preset (const gchar *name);
 LRG_AVAILABLE_IN_ALL
 const gchar * const * lrg_liquid_list_presets (void);
 
+/**
+ * lrg_liquid_copy:
+ * @self: (nullable): a #LrgLiquid
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquid * lrg_liquid_copy (const LrgLiquid *self);
 
+/**
+ * lrg_liquid_free:
+ * @self: (transfer full) (nullable): a #LrgLiquid
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_free (LrgLiquid *self);
 
@@ -259,9 +275,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_liquid_hearing_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_LIQUID_HEARING (lrg_liquid_hearing_get_type ())
 
+/**
+ * lrg_liquid_hearing_copy:
+ * @self: (nullable): a #LrgLiquidHearing
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_hearing_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidHearing * lrg_liquid_hearing_copy (const LrgLiquidHearing *self);
 
+/**
+ * lrg_liquid_hearing_free:
+ * @self: (transfer full) (nullable): a #LrgLiquidHearing
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_hearing_free (LrgLiquidHearing *self);
 

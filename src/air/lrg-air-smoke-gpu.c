@@ -1065,7 +1065,9 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 		g->r = t;
 	}
 	lrg_gpu_compute_end_timer (g->compute, "air.smoke");
-	lrg_gpu_compute_flush (g->compute);
+	/* in a game the end of the frame does it, and does not hold up this thread */
+	if (self->offline || !self->live)
+		lrg_gpu_compute_flush (g->compute);
 }
 
 static void

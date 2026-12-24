@@ -55,9 +55,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_liquid_fall_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_LIQUID_FALL (lrg_liquid_fall_get_type ())
 
+/**
+ * lrg_liquid_fall_copy:
+ * @self: (nullable): a #LrgLiquidFall
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_fall_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidFall * lrg_liquid_fall_copy (const LrgLiquidFall *self);
 
+/**
+ * lrg_liquid_fall_free:
+ * @self: (transfer full) (nullable): a #LrgLiquidFall
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_fall_free (LrgLiquidFall *self);
 

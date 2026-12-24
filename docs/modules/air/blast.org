@@ -128,3 +128,4 @@ A body in sight of the charge costs microseconds, one behind walls up to a milli
 :END:
 - =LrgBlastWave=: =lrg_blast_wave_copy()=, =lrg_blast_wave_free()=; =LrgBlastBurst=
 - =lrg_blast_field_add_charge()=
+- GTypes: =lrg_blast_wave_get_type()=, =lrg_blast_burst_get_type()=

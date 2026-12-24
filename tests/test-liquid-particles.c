@@ -85,6 +85,14 @@ speed_of (LrgLiquidParticles *p)
 	return sqrt (sum * 8.0 / n);
 }
 
+/* Under a sanitizer or valgrind each way through the code is taken, but not for
+ * as long as numbers need to settle. */
+static gboolean
+is_watched (void)
+{
+	return g_getenv ("LRG_TEST_MEMCHECK") != NULL;
+}
+
 /* Water at rest keeps its depth and stays at rest: for half a minute, and with
  * frames of 1 to 50 ms as they come. */
 static void
@@ -105,7 +113,7 @@ test_rest (gconstpointer gpu)
 
 		n = lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
 		g_assert_cmpfloat_with_epsilon (n * lrg_liquid_particles_get_particle_volume (p), 0.032, 1e-6);
-		while (t < 30.0)
+		while (t < (is_watched () ? 1.0 : 30.0))
 		{
 			const gdouble dt = odd ? g_rand_double_range (rand, 0.001, 0.05) : 1.0 / 60.0;
 
@@ -119,6 +127,8 @@ test_rest (gconstpointer gpu)
 		}
 		g_test_message ("depth %.4f m, true 0.2; at most %.4f m/s", 2.0 * mean_of (p, 1, -1), worst);
 		g_assert_cmpuint (lrg_liquid_particles_get_count (p), ==, n);
+		if (is_watched ())
+			continue;
 		g_assert_cmpfloat_with_epsilon (2.0 * mean_of (p, 1, -1), 0.2, 0.004);
 		g_assert_cmpfloat (worst, <, 0.01);
 	}
@@ -136,14 +146,17 @@ test_wave (gconstpointer gpu)
 	guint                         i;
 
 	lrg_liquid_particles_add_box (p, 0, lo, hi, push);
-	run (p, 2.0, 1.0 / 60.0);
-	for (i = 0; i < 4; i++)
+	run (p, is_watched () ? 0.2 : 2.0, 1.0 / 60.0);
+	for (i = 0; i < 4 && !is_watched (); i++)
 	{
 		/* above the still water's */
 		energy[i] = 0.5 * speed_of (p) * speed_of (p) + G * (mean_of (p, 1, -1) - 0.0993);
 		g_test_message ("after %u s %.4f J/kg", 2 + 12 * i, energy[i]);
-		run (p, 12.0, 1.0 / 60.0);
+		if (i < 3)
+			run (p, 12.0, 1.0 / 60.0);
 	}
+	if (is_watched ())
+		return;
 	g_assert_cmpfloat (energy[1], <, 1.05 * energy[0]);
 	g_assert_cmpfloat (energy[2], <, 1.05 * energy[1]);
 	g_assert_cmpfloat (energy[3], <, 0.9 * energy[0]);
@@ -317,8 +330,10 @@ test_cup (gconstpointer gpu)
 	id = lrg_liquid_particles_add_collider (p, cup, m);
 	g_assert_cmpuint (id, ==, 0);
 	jet = lrg_liquid_particles_add_jet (p, 0, mouth, down, 0.01f);
-	run (p, 1.5, 1.0 / 60.0);
+	run (p, is_watched () ? 0.3 : 1.5, 1.0 / 60.0);
 	lrg_liquid_particles_set_jet (p, jet, mouth, NULL);
+	if (is_watched ())
+		return;
 	run (p, 1.5, 1.0 / 60.0);
 	volume = lrg_liquid_particles_get_count (p) * lrg_liquid_particles_get_particle_volume (p);
 	g_assert_cmpfloat_with_epsilon (volume, G_PI * 1e-4 * 0.8 * 1.5, 0.01 * volume);
@@ -519,79 +534,94 @@ test_handover (gconstpointer gpu)
 /* Things thrown into a tank of particles are lifted and slowed by them: they
  * float after Archimedes, raise the level by what they displace, or sink. */
 static void
-test_crate (gconstpointer gpu)
+float_crate (gconstpointer gpu,
+             gdouble       density)
 {
-	static const gdouble density[3] = { 200.0, 600.0, 1500.0 };
 	const gfloat         down[3] = { 0.0f, (gfloat) -G, 0.0f };
 	const gfloat         none[3] = { 0.0f, 0.0f, 0.0f };
 	const gfloat         full[3] = { 1.2f, 0.5f, 1.2f };
 	const gfloat         above[3] = { 0.6f, 0.8f, 0.6f };
 	const gfloat         corner[3] = { 0.15f, 0.3f, 0.15f };
-	guint                i;
+	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 1.2f, 0.9f, 1.2f, 0.04f, 120000, gpu);
+	g_autoptr(LrgDynamicsWorld)   world = lrg_dynamics_world_new ();
+	g_autoptr(LrgBuoyancy)        buoyancy = lrg_buoyancy_new (world);
+	g_autoptr(LrgPhysicsShape)    crate = lrg_physics_shape_new_box (0.2f, 0.12f, 0.2f);
+	g_autoptr(LrgPhysicsShape)    ground = lrg_physics_shape_new_plane ((const gfloat[3]) { 0, 1, 0 }, 0.0f);
+	g_autoptr(LrgPhysicsShape)    side = lrg_physics_shape_new_box (0.1f, 2.0f, 2.0f);
+	const gdouble                 volume = 0.4 * 0.24 * 0.4;
+	const gdouble                 under = MIN (1.0, density / 998.2);
+	LrgLiquidSample               s;
+	gdouble                       y = 0.0;
+	gdouble                       level = 0.0;
+	gfloat                        x[3];
+	gfloat                        m[16];
+	guint                         body;
+	guint                         other;
+	guint                         number;
+	guint                         k;
 
-	for (i = 0; i < 3; i++)
+	lrg_dynamics_world_set_gravity (world, down, NULL);
+	lrg_dynamics_world_add_body (world, ground, LRG_DYNAMICS_BODY_STATIC, 0.0f, none, NULL, &other, NULL);
+	for (k = 0; k < 4; k++)
 	{
-		g_autoptr(LrgLiquidParticles) p = new_box (NULL, 1.2f, 0.9f, 1.2f, 0.04f, 120000, gpu);
-		g_autoptr(LrgDynamicsWorld)   world = lrg_dynamics_world_new ();
-		g_autoptr(LrgBuoyancy)        buoyancy = lrg_buoyancy_new (world);
-		g_autoptr(LrgPhysicsShape)    crate = lrg_physics_shape_new_box (0.2f, 0.12f, 0.2f);
-		g_autoptr(LrgPhysicsShape)    ground = lrg_physics_shape_new_plane ((const gfloat[3]) { 0, 1, 0 }, 0.0f);
-		g_autoptr(LrgPhysicsShape)    side = lrg_physics_shape_new_box (0.1f, 2.0f, 2.0f);
-		const gdouble                 volume = 0.4 * 0.24 * 0.4;
-		const gdouble                 under = MIN (1.0, density[i] / 998.2);
-		LrgLiquidSample               s;
-		gdouble                       y = 0.0;
-		gdouble                       level = 0.0;
-		gfloat                        x[3];
-		gfloat                        m[16];
-		guint                         body;
-		guint                         other;
-		guint                         number;
-		guint                         k;
+		const gfloat at[3] = { k == 0 ? -0.1f : k == 1 ? 1.3f : 0.6f, 0.0f, k == 2 ? -0.1f : k == 3 ? 1.3f : 0.6f };
+		gfloat       q[4];
 
-		lrg_dynamics_world_set_gravity (world, down, NULL);
-		lrg_dynamics_world_add_body (world, ground, LRG_DYNAMICS_BODY_STATIC, 0.0f, none, NULL, &other, NULL);
-		for (k = 0; k < 4; k++)
-		{
-			const gfloat at[3] = { k == 0 ? -0.1f : k == 1 ? 1.3f : 0.6f, 0.0f, k == 2 ? -0.1f : k == 3 ? 1.3f : 0.6f };
-			gfloat       q[4];
-
-			lrg_math3d_quat_from_axis_angle ((const gfloat[3]) { 0, 1, 0 }, k < 2 ? 0.0f : (gfloat) G_PI_2, q);
-			lrg_dynamics_world_add_body (world, side, LRG_DYNAMICS_BODY_STATIC, 0.0f, at, q, &other, NULL);
-		}
-		lrg_dynamics_world_add_body (world, crate, LRG_DYNAMICS_BODY_DYNAMIC, (gfloat) (density[i] * volume), above, NULL, &body,
-		                             NULL);
-		lrg_buoyancy_add_field (buoyancy, LRG_LIQUID_FIELD (p));
-		g_assert_false (lrg_liquid_field_sample (LRG_LIQUID_FIELD (p), corner, &s));
-		lrg_liquid_particles_add_box (p, 0, none, full, NULL);
-		lrg_dynamics_world_get_transform (world, body, m, NULL);
-		number = lrg_liquid_particles_add_collider (p, crate, m);
-		for (k = 1; k <= 60 * 15; k++)
-		{
-			lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
-			lrg_dynamics_world_get_transform (world, body, m, NULL);
-			lrg_liquid_particles_move_collider (p, number, m);
-			lrg_liquid_particles_advance (p, 1.0f / 60.0f);
-			lrg_dynamics_world_get_position (world, body, x, NULL);
-			g_assert_cmpfloat (x[1], <, 0.9f);
-			if (k > 60 * 10)
-			{
-				g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (p), corner, &s));
-				y += x[1] / 300.0;
-				level += s.surface / 300.0;
-			}
-		}
-		g_test_message ("%.0f kg/m3: level %.3f m, true %.3f; %.3f m under it, true %.3f", density[i], level,
-		                0.5 + under * volume / 1.44, level - y + 0.12, under * 0.24);
-		/* half a cell */
-		g_assert_cmpfloat_with_epsilon (level, 0.5 + under * volume / 1.44, 0.02);
-		if (under < 1.0)
-			g_assert_cmpfloat_with_epsilon (level - y + 0.12, under * 0.24, 0.02);
-		else
-			g_assert_cmpfloat_with_epsilon (y, 0.12, 0.01);
-		g_assert_cmpfloat_with_epsilon (s.density, 998.2f, 0.1f);
-		g_assert_cmpfloat (s.viscosity, <, 0.002f);
+		lrg_math3d_quat_from_axis_angle ((const gfloat[3]) { 0, 1, 0 }, k < 2 ? 0.0f : (gfloat) G_PI_2, q);
+		lrg_dynamics_world_add_body (world, side, LRG_DYNAMICS_BODY_STATIC, 0.0f, at, q, &other, NULL);
 	}
+	lrg_dynamics_world_add_body (world, crate, LRG_DYNAMICS_BODY_DYNAMIC, (gfloat) (density * volume), above, NULL, &body,
+	                             NULL);
+	lrg_buoyancy_add_field (buoyancy, LRG_LIQUID_FIELD (p));
+	g_assert_false (lrg_liquid_field_sample (LRG_LIQUID_FIELD (p), corner, &s));
+	lrg_liquid_particles_add_box (p, 0, none, full, NULL);
+	lrg_dynamics_world_get_transform (world, body, m, NULL);
+	number = lrg_liquid_particles_add_collider (p, crate, m);
+	for (k = 1; k <= (is_watched () ? 60u : 60u * 15u); k++)
+	{
+		lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+		lrg_dynamics_world_get_transform (world, body, m, NULL);
+		lrg_liquid_particles_move_collider (p, number, m);
+		lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+		lrg_dynamics_world_get_position (world, body, x, NULL);
+		g_assert_cmpfloat (x[1], <, 0.9f);
+		if (k > 60 * 10)
+		{
+			g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (p), corner, &s));
+			y += x[1] / 300.0;
+			level += s.surface / 300.0;
+		}
+	}
+	if (is_watched ())
+		return;
+	g_test_message ("%.0f kg/m3: level %.3f m, true %.3f; %.3f m under it, true %.3f", density, level,
+	                0.5 + under * volume / 1.44, level - y + 0.12, under * 0.24);
+	/* half a cell */
+	g_assert_cmpfloat_with_epsilon (level, 0.5 + under * volume / 1.44, 0.02);
+	if (under < 1.0)
+		g_assert_cmpfloat_with_epsilon (level - y + 0.12, under * 0.24, 0.02);
+	else
+		g_assert_cmpfloat_with_epsilon (y, 0.12, 0.01);
+	g_assert_cmpfloat_with_epsilon (s.density, 998.2f, 0.1f);
+	g_assert_cmpfloat (s.viscosity, <, 0.002f);
+}
+
+static void
+test_crate_light (gconstpointer gpu)
+{
+	float_crate (gpu, 200.0);
+}
+
+static void
+test_crate_wood (gconstpointer gpu)
+{
+	float_crate (gpu, 600.0);
+}
+
+static void
+test_crate_stone (gconstpointer gpu)
+{
+	float_crate (gpu, 1500.0);
 }
 
 static void
@@ -806,7 +836,8 @@ main (int   argc,
 {
 	static const struct { const gchar *name; GTestDataFunc func; } both[] = {
 		{ "rest", test_rest }, { "column", test_column }, { "wave", test_wave }, { "slide", test_slide }, { "thrown", test_thrown }, { "cup", test_cup }, { "honey", test_honey }, { "oil", test_oil },
-		{ "drop", test_drop }, { "handover", test_handover }, { "crate", test_crate },
+		{ "drop", test_drop }, { "handover", test_handover }, 
+		{ "crate/light", test_crate_light }, { "crate/wood", test_crate_wood }, { "crate/stone", test_crate_stone },
 		{ "push", test_push }, { "wind", test_wind }, { "open", test_open }
 	};
 	guint i;

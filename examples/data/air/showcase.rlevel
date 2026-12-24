@@ -1166,8 +1166,39 @@ nodes:
     guid: a5000000-0000-4000-8000-00000000016a
     transform: {location: [9.1, 0.45, 5.36]}
     components:
-      - {type: air-smoke3d, props: {soot: 0.16, watts: 1500, radius: 0.13}}
+      - {type: air-smoke3d, props: {soot: 0.03, watts: 1500, radius: 0.13}}
   # --- the window: the left pane is old and thin
+  # what the trim shows of its frame, for the air: without it the window is a hole
+  - name: Window frame left
+    guid: a5000000-0000-4000-8000-0000000001a0
+    transform: {location: [9.031, 1.55, 3.9]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.031, 0.65, 0.035]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Window frame middle
+    guid: a5000000-0000-4000-8000-0000000001a1
+    transform: {location: [9.7, 1.55, 3.9]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.027, 0.65, 0.035]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Window frame right
+    guid: a5000000-0000-4000-8000-0000000001a2
+    transform: {location: [10.369, 1.55, 3.9]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.031, 0.65, 0.035]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Window frame below
+    guid: a5000000-0000-4000-8000-0000000001a3
+    transform: {location: [9.7, 0.931, 3.9]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.7, 0.031, 0.035]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Window frame above
+    guid: a5000000-0000-4000-8000-0000000001a4
+    transform: {location: [9.7, 2.169, 3.9]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.7, 0.031, 0.035]}]}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
   - name: Pane 1
     guid: a5000000-0000-4000-8000-00000000006e
     transform: {location: [9.3675, 1.55, 3.9]}

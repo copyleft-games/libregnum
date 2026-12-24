@@ -57,7 +57,7 @@ lrg_air_smoke_component_fixed_update (LrgComponent *component,
 	gfloat                velocity[3];
 	guint                 k;
 
-	if (smoke == NULL || !lrg_component_get_enabled (component) || lrg_component_get_entity (component) == NULL)
+	if (air == NULL || !lrg_component_get_enabled (component) || lrg_component_get_entity (component) == NULL)
 		return;
 	lrg_entity3d_get_world_matrix (lrg_component_get_entity (component), m);
 	if (!isfinite (m[12]) || !isfinite (m[13]) || !isfinite (m[14]) || !isfinite (m[4]) || !isfinite (m[5]) || !isfinite (m[6]))
@@ -65,6 +65,12 @@ lrg_air_smoke_component_fixed_update (LrgComponent *component,
 	/* along its own up */
 	for (k = 0; k < 3; k++)
 		velocity[k] = m[4u + k] * self->speed;
+	if (smoke == NULL)
+	{
+		/* nothing is seen of it, but its room gets as warm and as sooty */
+		_lrg_air_flow_component_burst (air, m + 12, self->radius, NULL, self->soot * 1e-3f * step, self->watts * step);
+		return;
+	}
 	lrg_air_smoke_puff (smoke, m + 12, self->radius, self->speed > 0.0f ? velocity : NULL, self->soot * 1e-3f * step,
 	                    self->watts * step);
 }
@@ -129,8 +135,10 @@ lrg_air_smoke_component_class_init (LrgAirSmokeComponentClass *klass)
 	/**
 	 * LrgAirSmokeComponent:soot:
 	 *
-	 * Grams of soot a second: 0.01 for a cigarette, 2 for a smoke grenade or a
-	 * burning armchair.
+	 * Grams of smoke a second: 0.03 for a bin that smoulders, 0.5 for a smoke
+	 * machine, 2 for a smoke grenade, 5 for a burning armchair.  What burns gives
+	 * a hundredth to a fifth of its mass as smoke, so 1500 W of it are at most
+	 * 0.03 g.  A cigarette gives 0.00003, too little to be seen in cells of 12 cm.
 	 *
 	 * Since: 0.36
 	 */

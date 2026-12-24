@@ -150,6 +150,14 @@ test_level (void)
 	run (world, 10.0);
 	g_object_set (tap, "rate", 0.0f, NULL);
 	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), before + 1.0, 0.02);
+	/* a jet where nothing in the level has particles: pi r2 v on the floor */
+	before = lrg_liquid_flow_get_volume (flow);
+	g_object_set (tap, "jet", TRUE, "radius", 0.05f, "velocity-y", -4.0f, "rate", 1.0f, NULL);
+	run (world, 10.0);
+	g_object_set (tap, "rate", 0.0f, NULL);
+	g_test_message ("a jet without particles gave %.4f m3", lrg_liquid_flow_get_volume (flow) - before);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow) - before, G_PI * 0.0025 * 4.0 * 10.0, 0.01);
+	before = lrg_liquid_flow_get_volume (flow) - 1.0;
 	g_object_set (liquid, "rain", 3600.0f, NULL);
 	run (world, 10.0);
 	g_test_message ("rain gave %.3f m3", lrg_liquid_flow_get_volume (flow) - before - 1.0);
@@ -250,9 +258,11 @@ test_tank (void)
 	g_autoptr(LrgLiquidParticlesComponent) component = NULL;
 	const gfloat                           above[3] = { 0.0f, 0.3f, 0.0f };
 	const gfloat                           beside[3] = { 0.35f, 0.3f, 0.35f };
+	const gfloat                           outside[3] = { 2.0f, 0.3f, 0.35f };
 	LrgLiquidParticles                    *p;
 	gfloat                                 x[3];
 	guint                                  n;
+	guint                                  i;
 
 	component = g_object_new (LRG_TYPE_LIQUID_PARTICLES_COMPONENT, "size-x", 1.0f, "size-y", 1.0f, "size-z", 1.0f, "cell", 0.05f,
 	                          "fill", 0.5f, "max-particles", 60000, NULL);
@@ -276,6 +286,23 @@ test_tank (void)
 	g_assert_true (lrg_liquid_particles_component_get_buoyancy (component) == lrg_liquid_component_get_buoyancy (liquid));
 	n = lrg_liquid_particles_get_count (p);
 	g_assert_cmpuint (n, >, 32000);
+	/* a hose that is carried out of the box gives nothing in it, nor does one that
+	 * is a spring from now on */
+	for (i = 0; i < 2; i++)
+	{
+		if (i == 0)
+			lrg_entity3d_set_position (tap, outside);
+		else
+			g_object_set (jet, "jet", FALSE, NULL);
+		run (world, 0.05);
+		n = lrg_liquid_particles_get_count (p);
+		run (world, 0.3);
+		g_assert_cmpuint (lrg_liquid_particles_get_count (p), ==, n);
+		lrg_entity3d_set_position (tap, beside);
+		g_object_set (jet, "jet", TRUE, NULL);
+		run (world, 0.3);
+		g_assert_cmpuint (lrg_liquid_particles_get_count (p), >, n);
+	}
 	lrg_entity3d_remove_component (tap, LRG_COMPONENT (jet));
 	run (world, 0.1);
 	n = lrg_liquid_particles_get_count (p);
