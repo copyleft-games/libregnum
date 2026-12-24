@@ -151,6 +151,20 @@ LRG_AVAILABLE_IN_ALL
 gsize lrg_air_responses_get_memory (LrgAirResponses *self);
 
 /**
+ * lrg_air_responses_set_live_memory:
+ * @self: an #LrgAirResponses
+ * @bytes: how much, 64 MiB at first
+ *
+ * How much of what an #LrgAirSound works out while it plays is kept.  Above
+ * that what is furthest away is forgotten, and made again when it is needed.  What was baked, measured or loaded always stays.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_responses_set_live_memory (LrgAirResponses *self,
+                                        gsize            bytes);
+
+/**
  * lrg_air_responses_measure:
  * @self: an #LrgAirResponses
  * @snapshot: the level

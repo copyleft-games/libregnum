@@ -34,6 +34,8 @@ G_GNUC_INTERNAL gboolean   _lrg_air_run_begin (AirRun           *run,
                                                LrgGpuCompute    *compute,
                                                guint             threads,
                                                GError          **error);
+/* It is made while playing and can be forgotten. */
+G_GNUC_INTERNAL void       _lrg_air_run_set_live (AirRun        *run);
 /* Goes on for some steps.  Returns TRUE when all is recorded.  Without @wait
  * the end can take some calls longer. */
 G_GNUC_INTERNAL gboolean   _lrg_air_run_step  (AirRun           *run,
@@ -43,6 +45,12 @@ G_GNUC_INTERNAL gboolean   _lrg_air_run_is_recorded (AirRun     *run);
 /* Puts the responses into the store. */
 G_GNUC_INTERNAL void       _lrg_air_run_finish (AirRun          *run);
 G_GNUC_INTERNAL void       _lrg_air_run_free  (AirRun           *run);
+
+/* Whether what is worked out ahead around a point has room beside what is there,
+ * or would only drive out what is as near. */
+G_GNUC_INTERNAL gboolean   _lrg_air_responses_has_room (LrgAirResponses *self,
+                                                        const gfloat    *point,
+                                                        gfloat           radius);
 
 /* The nearest place within @radius that @point sees, or -1. */
 G_GNUC_INTERNAL gint       _lrg_air_responses_find_place (LrgAirResponses *self,

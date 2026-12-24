@@ -2072,7 +2072,7 @@ next_run (LrgAirSound *self,
 			const guint n = lrg_air_responses_get_n_places (store);
 			gfloat      least = MIN (0.7f * reach, 9.0f);
 
-			for (i = 0; i < n; i++)
+			for (i = 0; i < n && (i > 0 || _lrg_air_responses_has_room (store, listener, least)); i++)
 			{
 				gfloat at[3];
 				gfloat far;
@@ -2088,7 +2088,13 @@ next_run (LrgAirSound *self,
 			}
 		}
 		if (place >= 0)
-			return _lrg_air_run_prepare (store, snap, levels[l], (guint) place, seconds, reach, NULL);
+		{
+			AirRun *run = _lrg_air_run_prepare (store, snap, levels[l], (guint) place, seconds, reach, NULL);
+
+			if (run != NULL)
+				_lrg_air_run_set_live (run);
+			return run;
+		}
 	}
 	return NULL;
 }

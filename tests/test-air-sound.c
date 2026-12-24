@@ -1945,7 +1945,28 @@ test_live (void)
 	g_assert_cmpfloat (10.0 * log10 (power[1] / power[0]), <, -10.0);
 	g_assert_cmpfloat (10.0 * log10 (power[1] / power[0]), >, -45.0);
 	g_assert_cmpfloat (fabs (10.0 * log10 (power[2] / power[0])), <, 1.5);
-	g_assert_cmpuint (lrg_air_responses_get_n_pairs (lrg_air_sound_get_responses (sound)), >, 0);
+	{
+		LrgAirResponses *store = lrg_air_sound_get_responses (sound);
+		const gint64     begin = g_get_monotonic_time ();
+		const gfloat     elsewhere[3] = { 1.6f, 1.6f, 4.3f };
+
+		/* what is made while playing does not grow for ever: with room for
+		 * nothing only the last run stays, good for one pair to each place */
+		g_assert_cmpuint (lrg_air_responses_get_n_pairs (store), >, lrg_air_responses_get_n_places (store));
+		lrg_air_responses_set_live_memory (store, 1);
+		lrg_air_grid_set_shape_enabled (grid, door, TRUE);
+		lrg_air_grid_update (grid);
+		lrg_air_grid_update (grid);
+		lrg_air_sound_set_listener (sound, elsewhere, NULL, NULL);
+		while (lrg_air_responses_get_n_pairs (store) > lrg_air_responses_get_n_places (store)
+		       && g_get_monotonic_time () - begin < 60 * G_USEC_PER_SEC)
+		{
+			lrg_air_sound_update (sound);
+			g_usleep (5000);
+		}
+		g_assert_cmpuint (lrg_air_responses_get_n_pairs (store), <=, lrg_air_responses_get_n_places (store));
+		g_assert_cmpuint (lrg_air_responses_get_n_pairs (store), >, 0);
+	}
 }
 
 /* From a level file: air, a source that goes through it, and the mixer. */
@@ -2028,6 +2049,26 @@ test_level (void)
 	g_assert_cmpfloat (right, >, 1.5f * left);
 	lrg_audio_source_component_stop (source);
 	g_assert_false (lrg_audio_source_component_is_playing (source));
+	/* its pitch counts: an octave down is half as many waves */
+	{
+		g_autofree gfloat *low = NULL;
+		guint              crossings = 0;
+
+		g_object_set (source, "pitch", 0.5f, NULL);
+		g_assert_cmpuint (lrg_audio_source_component_play (source), >, 0);
+		lrg_world3d_late_update (world, 1.0f / 60.0f);
+		low = lrg_audio_mixer_render (mixer, 48000, &n);
+		for (i = 24001; i < 48000; i++)
+			crossings += low[2u * i - 1u] < 0.0f && low[2u * i + 1u] >= 0.0f;
+		g_test_message ("%u waves in half a second at half the pitch", crossings);
+		g_assert_cmpfloat (fabs ((gdouble) crossings - 750.0), <, 8.0);
+		lrg_audio_source_component_stop (source);
+	}
+	/* another size takes another grid */
+	g_object_set (air, "size-x", 10.0f, NULL);
+	g_assert_null (lrg_air_sound_component_get_grid (air));
+	lrg_air_sound_component_sync (air);
+	g_assert_nonnull (lrg_air_sound_component_get_grid (air));
 	{
 		g_autoptr(LrgAirSoundComponent) alone = lrg_air_sound_component_new ();
 

@@ -34,6 +34,7 @@
 #define MAX_STATES   6u           /* sets of doors kept for a place */
 #define MAX_HOLES    64u
 #define NOISE        131072u      /* samples */
+#define LIVE_BYTES   (64u << 20)  /* of what was worked out while playing: some 400 places at 25 cm */
 #define BEND_TIME    0.012f       /* s: what comes later has gone many ways */
 
 /* ==========================================================================
@@ -59,6 +60,8 @@ typedef struct
 	guint64  serial;          /* of the snapshot @valid was found with */
 	gboolean valid;
 	guint64  used;
+	gboolean live;            /* made while playing: goes when there are too many */
+	gsize    bytes;           /* what its responses take when they are in use */
 } Run;
 
 typedef struct
@@ -88,6 +91,7 @@ struct _LrgAirResponses
 	guint       next_run;
 	guint64     stamp;
 	guint64     uses;
+	gsize       live_bytes;   /* the most that is kept of what was made live */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirResponses, lrg_air_responses, G_TYPE_OBJECT)
@@ -200,6 +204,7 @@ lrg_air_responses_init (LrgAirResponses *self)
 	self->pairs = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, pairs_free);
 	self->next_run = 1;
 	self->stamp = 1;
+	self->live_bytes = LIVE_BYTES;
 }
 
 LrgAirResponses *
@@ -644,6 +649,16 @@ lrg_air_responses_get_memory (LrgAirResponses *self)
 	return total;
 }
 
+void
+lrg_air_responses_set_live_memory (LrgAirResponses *self,
+                                   gsize            bytes)
+{
+	g_return_if_fail (LRG_IS_AIR_RESPONSES (self));
+	g_mutex_lock (&self->lock);
+	self->live_bytes = bytes;
+	g_mutex_unlock (&self->lock);
+}
+
 /* With the lock: takes a run and what it found away. */
 static void
 drop_run (LrgAirResponses *self,
@@ -670,6 +685,67 @@ drop_run (LrgAirResponses *self,
 			g_ptr_array_remove_index (self->runs, i);
 			break;
 		}
+}
+
+/* With the lock: what was made while playing takes, and the run of it that is
+ * furthest from @point, but for the one with the number @but. */
+static gsize
+live_bytes (LrgAirResponses *self,
+            const gfloat    *point,
+            guint            but,
+            const Run      **out_run,
+            gfloat          *out_far)
+{
+	gsize total = 0;
+	guint i;
+
+	*out_run = NULL;
+	*out_far = -1.0f;
+	for (i = 0; i < self->runs->len; i++)
+	{
+		const Run *run = g_ptr_array_index (self->runs, i);
+		gfloat     far;
+
+		if (!run->live)
+			continue;
+		total += run->bytes;
+		far = distance3 (place_at (self, run->place), point);
+		if (run->id != but && far > *out_far)
+		{
+			*out_far = far;
+			*out_run = run;
+		}
+	}
+	return total;
+}
+
+/* With the lock: somebody who runs through a town all day must not fill the
+ * memory.  Of what was made while playing, not of what was baked, the runs
+ * furthest from the new one go; they are made again when they are needed. */
+static void
+forget_live (LrgAirResponses *self,
+             const Run       *made)
+{
+	const Run *run;
+	gfloat     far;
+
+	while (made->live && live_bytes (self, place_at (self, made->place), made->id, &run, &far) > self->live_bytes && run != NULL)
+		drop_run (self, run->id);
+}
+
+gboolean
+_lrg_air_responses_has_room (LrgAirResponses *self,
+                             const gfloat    *point,
+                             gfloat           radius)
+{
+	const Run *run;
+	gfloat     far;
+	gboolean   room;
+
+	g_mutex_lock (&self->lock);
+	room = live_bytes (self, point, 0, &run, &far) < self->live_bytes / 10u * 9u || far > radius;
+	g_mutex_unlock (&self->lock);
+	return room;
 }
 
 static void
@@ -1215,6 +1291,12 @@ _lrg_air_run_step (AirRun   *run,
 	return TRUE;
 }
 
+void
+_lrg_air_run_set_live (AirRun *run)
+{
+	run->run->live = TRUE;
+}
+
 gboolean
 _lrg_air_run_is_recorded (AirRun *run)
 {
@@ -1226,6 +1308,7 @@ _lrg_air_run_finish (AirRun *run)
 {
 	LrgAirResponses     *store = run->store;
 	g_autoptr(GPtrArray) made = g_ptr_array_new ();
+	Run                 *made_run;
 	guint                i;
 
 	for (i = 0; i < run->targets->len; i++)
@@ -1281,9 +1364,12 @@ _lrg_air_run_finish (AirRun *run)
 		if (pair == NULL)
 			continue;
 		pair->run = run->run->id;
+		run->run->bytes += sizeof *pair + packed_size (pair->n) + (pair->n + pair->n) * sizeof (gfloat);
 		add_pair (store, run->run->place, target->place, pair);
 	}
-	g_ptr_array_add (store->runs, g_steal_pointer (&run->run));
+	made_run = g_steal_pointer (&run->run);
+	g_ptr_array_add (store->runs, made_run);
+	forget_live (store, made_run);
 	store->stamp++;
 	g_mutex_unlock (&store->lock);
 }

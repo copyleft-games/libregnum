@@ -531,6 +531,26 @@ push_air (LrgAudioSourceComponent *self)
 	lrg_air_sound_set_gain (self->air, self->air_sound, self->volume);
 }
 
+/* @wave faster or slower: the same samples at another rate. */
+static LrgWaveData *
+at_pitch (LrgWaveData *wave,
+          gfloat       pitch)
+{
+	g_autoptr(LrgWaveData) mono = NULL;
+	g_autofree gfloat     *samples = NULL;
+	gsize                  n = 0;
+	const guint            rate = lrg_wave_data_get_sample_rate (wave);
+
+	if (fabsf (pitch - 1.0f) < 1e-4f)
+		return g_object_ref (wave);
+	mono = lrg_wave_data_convert (wave, rate, 32, 1);
+	samples = mono != NULL ? lrg_wave_data_get_samples (mono, &n) : NULL;
+	if (samples == NULL || n == 0)
+		return NULL;
+	return lrg_wave_data_new_from_samples (MAX ((guint) roundf ((gfloat) rate * pitch), 1u), 32, 1, (const guint8 *) samples,
+	                                       n * sizeof (gfloat));
+}
+
 /* pushes the evaluated spatialisation to the live voice; @ramp is the
  * mixer ramp length (seconds) */
 static void
@@ -1124,7 +1144,8 @@ lrg_audio_source_component_class_init (LrgAudioSourceComponentClass *klass)
 	 * for a pistol).  Above 0 the sound travels through the air of the level
 	 * when the world has an #LrgAirSoundComponent: walls, rooms, distance and
 	 * the pitch of what moves come from there, and rolloff, cone, occlusion
-	 * and doppler of this component do not count.  0, the default: not.
+	 * and doppler of this component do not count, and its pitch is the one it
+	 * has when it begins.  0, the default: not.
 	 *
 	 * Since: 0.34
 	 */
@@ -1283,7 +1304,9 @@ lrg_audio_source_component_play (LrgAudioSourceComponent *self)
 
 		if (wave != NULL)
 		{
-			self->air_sound = lrg_air_sound_play_wave (lrg_air_sound_component_get_sound (air), wave, self->air_level, self->loop, pos);
+			g_autoptr(LrgWaveData) tuned = at_pitch (wave, self->pitch);
+
+			self->air_sound = tuned == NULL ? 0 : lrg_air_sound_play_wave (lrg_air_sound_component_get_sound (air), tuned, self->air_level, self->loop, pos);
 			if (self->air_sound != 0)
 			{
 				self->air = g_object_ref (lrg_air_sound_component_get_sound (air));

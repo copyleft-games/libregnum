@@ -38,6 +38,7 @@ struct _LrgAirSoundComponent
 	LrgAudioMixer *mixer;          /* set by the game */
 	LrgAudioMixer *playing_in;
 	guint64        voice;
+	gboolean       warned;         /* of a mixer at another rate */
 	LrgWorld3D    *world;          /* weak: while it is in it */
 };
 
@@ -73,6 +74,16 @@ stop (LrgAirSoundComponent *self)
 	self->voice = 0;
 }
 
+/* It is made anew, as large as is asked for now, by the next sync. */
+static void
+drop_grid (LrgAirSoundComponent *self)
+{
+	if (self->grid == NULL)
+		return;
+	lrg_air_sound_set_grid (self->sound, NULL);
+	g_clear_object (&self->grid);
+}
+
 /* Plays into the mixer there is now. */
 static void
 follow_mixer (LrgAirSoundComponent *self)
@@ -84,6 +95,12 @@ follow_mixer (LrgAirSoundComponent *self)
 	stop (self);
 	if (mixer == NULL)
 		return;
+	if (lrg_audio_mixer_get_sample_rate (mixer) != RATE && !self->warned)
+	{
+		self->warned = TRUE;
+		g_warning ("LrgAirSoundComponent: the mixer has %u samples a second, not %u: nothing will be heard",
+		           lrg_audio_mixer_get_sample_rate (mixer), RATE);
+	}
 	self->voice = lrg_audio_mixer_play_source (mixer, LRG_AUDIO_SOURCE (self->sound),
 	                                           self->bus != NULL && lrg_audio_mixer_has_bus (mixer, self->bus) ? self->bus : "master", 1.0);
 	if (self->voice != 0)
@@ -260,9 +277,11 @@ lrg_air_sound_component_set_property (GObject      *object,
 	case PROP_SIZE_Y:
 	case PROP_SIZE_Z:
 		self->size[prop_id - PROP_SIZE_X] = g_value_get_float (value);
+		drop_grid (self);
 		break;
 	case PROP_CELL:
 		self->cell = g_value_get_float (value);
+		drop_grid (self);
 		break;
 	case PROP_LIVE_CELL:
 		self->live_cell = g_value_get_float (value);
