@@ -92,6 +92,8 @@ A brush is a ball in the space of the mesh. What lies inside is painted, whereve
 
 - Colours are display colours (sRGB), and layers blend in display space, as in an image editor.
 - Opacity is that of the whole stroke: going over a place twice does not darken it. A second stroke does.
+- A stroke becomes one step of undo with its first paint; one that never meets the mesh is no step.
+- A layer that is locked, has another size or was moved (=lrg_image_layer_set_offset()=) cannot be painted.
 - Undo keeps a copy of the layer per stroke: 64 up to 1024 x 1024, above that what fits in 512 MiB (8 at 4096 x 4096, never less than 2). =lrg_image_document_set_undo_limit()= changes it.
 - A stroke belongs to the layer it began on; once another layer is active it paints nothing.
 - Several places may share texels (mirrored uvs, uvs that repeat). Painting one paints all.

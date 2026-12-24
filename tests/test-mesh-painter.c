@@ -316,6 +316,52 @@ test_layers (void)
 	g_assert_false (lrg_mesh_painter_begin_stroke (painter));
 	g_assert_false (lrg_mesh_painter_stroke_to (painter, middle, 1.0f));
 	g_assert_false (lrg_mesh_painter_fill (painter, -1));
+
+	/* a moved layer is not over the texels any more */
+	lrg_image_layer_set_locked (lrg_image_document_get_active_layer (document), FALSE);
+	lrg_image_layer_set_offset (lrg_image_document_get_active_layer (document), 16, 0);
+	g_assert_false (lrg_mesh_painter_begin_stroke (painter));
+	g_assert_false (lrg_mesh_painter_fill (painter, -1));
+	lrg_image_layer_set_offset (lrg_image_document_get_active_layer (document), 0, 0);
+	g_assert_true (lrg_mesh_painter_fill (painter, -1));
+}
+
+/* A stroke that never meets the mesh is no step of undo, and keeps what can
+ * be done again. */
+static void
+test_stroke_without_paint (void)
+{
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new ();
+	g_autoptr(LrgMeshPainter) painter = NULL;
+	LrgImageDocument         *document;
+	const gfloat              beside[3] = { 5.0f, 5.0f, 1.0f };
+	const gfloat              above[3] = { 0.5f, 0.5f, 1.0f };
+	const gfloat              down[3] = { 0.0f, 0.0f, -1.0f };
+
+	add_card (mesh, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, TRUE, whole);
+	painter = lrg_mesh_painter_new (mesh, 32, 32, NULL);
+	document = lrg_mesh_painter_get_document (painter);
+	lrg_mesh_painter_set_brush_radius (painter, 0.2f);
+	g_assert_true (lrg_mesh_painter_begin_stroke (painter));
+	g_assert_false (lrg_mesh_painter_stroke_ray (painter, beside, down, 1.0f));
+	lrg_mesh_painter_end_stroke (painter);
+	g_assert_false (lrg_image_document_can_undo (document));
+
+	/* two dabs are one step */
+	g_assert_true (lrg_mesh_painter_begin_stroke (painter));
+	g_assert_true (lrg_mesh_painter_stroke_ray (painter, above, down, 1.0f));
+	g_assert_true (lrg_mesh_painter_stroke_ray (painter, above, down, 1.0f));
+	lrg_mesh_painter_end_stroke (painter);
+	g_assert_cmpuint (alpha_at (active_image (painter), 16, 16), ==, 255);
+	g_assert_true (lrg_image_document_undo (document));
+	g_assert_cmpuint (alpha_at (active_image (painter), 16, 16), ==, 0);
+	g_assert_false (lrg_image_document_can_undo (document));
+
+	lrg_mesh_painter_begin_stroke (painter);
+	lrg_mesh_painter_stroke_ray (painter, beside, down, 1.0f);
+	lrg_mesh_painter_end_stroke (painter);
+	g_assert_true (lrg_image_document_redo (document));
+	g_assert_cmpuint (alpha_at (active_image (painter), 16, 16), ==, 255);
 }
 
 /* Paint stays off the back of a thin sheet, and reaches shared texels. */
@@ -764,6 +810,7 @@ main (int   argc,
 	g_test_add_func ("/mesh-painter/stroke-over-seam", test_stroke_over_seam);
 	g_test_add_func ("/mesh-painter/opacity-erase-undo", test_opacity_erase_undo);
 	g_test_add_func ("/mesh-painter/layers", test_layers);
+	g_test_add_func ("/mesh-painter/stroke-without-paint", test_stroke_without_paint);
 	g_test_add_func ("/mesh-painter/thin-and-mirrored", test_thin_and_mirrored);
 	g_test_add_func ("/mesh-painter/padding", test_padding);
 	g_test_add_func ("/mesh-painter/stamp-and-decal", test_stamp_and_decal);
