@@ -66,6 +66,7 @@ typedef struct
 	LrgVoxelBox        *boxes;          /* 0.31: owned, n_boxes, authored facing north */
 	LrgVoxelBox        *collision_boxes; /* 0.31: owned, or NULL */
 	guint8              fluid_passable;  /* 0.32: 0 automatic, 1 holds fluid, 2 stays dry */
+	guint32             connects;        /* 0.34: the networks it joins (pipes, cables), 0: none */
 } LrgVoxelBlockEntry;
 
 /* fluid_passable values */
@@ -124,6 +125,18 @@ lrg_voxel_block_entry_boxes (const LrgVoxelBlockEntry *e,
                              guint                     facing,
                              gboolean                  collision,
                              LrgVoxelBox              *out);
+
+/* The boxes of the connecting box block @e (0.34) between the neighbours
+ * @near (ids, by LrgVoxelFace), into @out (room for LRG_VOXEL_BOX_MAX):
+ * its first box, reaching to the cell's face wherever the neighbour
+ * shares a network with it. The boxes never overlap. Returns the count. */
+G_GNUC_INTERNAL
+guint
+lrg_voxel_block_entry_connected_boxes (const LrgVoxelBlockEntry *entries,
+                                       guint                     n_entries,
+                                       const LrgVoxelBlockEntry *e,
+                                       const guint16            *near,
+                                       LrgVoxelBox              *out);
 
 /* The block light an entry emits in @state: its emission, or 0 when it
  * has a state condition the state does not meet. */

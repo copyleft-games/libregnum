@@ -96,6 +96,7 @@ blocks:
 | =facing-shift= | 0..14: where the two facing bits sit in the state (0.20) | 0 |
 | =shape= | =cube=, =cross=: two crossed double-sided quads for plants ([[#voxel-blocks-cross][cross blocks]], 0.23), or =boxes= ([[file:box-shapes.org][box shapes]], 0.31) | =cube= |
 | =boxes= | 1..16 items =[x0, y0, z0, x1, y1, z1(, tile)]= in sixteenths of a block ([[file:box-shapes.org::#voxel-box-shapes-yaml][box shapes]], 0.31) | none |
+| =connects= | networks (0..31) a pipe, cable or machine joins: box blocks reach for neighbours on the same one (0.34) | none |
 | =collision-boxes= | the same without tiles: what a box block collides with (0.31) | the =boxes= |
 | =emission-state= | mapping: =mask= (required) and =value= (default: the mask), each 0..65535 in decimal or =0x= hex; =value= may only use bits of =mask= ([[#voxel-blocks-emission-state][emission condition]], 0.29) | none |
 

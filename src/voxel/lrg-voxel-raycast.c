@@ -84,6 +84,8 @@ stops (LrgVoxelBlockRegistry *registry,
  * is inside the box at @t_in). */
 static gboolean
 ray_boxes (LrgVoxelSource           *source,
+           const LrgVoxelBlockEntry *entries,
+           guint                     n_entries,
            const LrgVoxelBlockEntry *e,
            gboolean                  collision,
            const gint               *cell,
@@ -106,7 +108,23 @@ ray_boxes (LrgVoxelSource           *source,
 	if (e->facing && LRG_IS_VOXEL_WORLD (source))
 		facing = lrg_voxel_block_entry_facing (e, lrg_voxel_world_get_state (LRG_VOXEL_WORLD (source),
 		                                                                     cell[0], cell[1], cell[2]));
-	n = lrg_voxel_block_entry_boxes (e, facing, collision, bx);
+	if (e->connects != 0 && e->n_boxes > 0 && !collision)
+	{
+		/* 0.34: a pipe is hit wherever it is drawn, its arms too */
+		guint16 near[6];
+		gint    f;
+
+		for (f = 0; f < 6; f++)
+		{
+			gint nn[3];
+
+			lrg_voxel_face_get_normal ((LrgVoxelFace) f, &nn[0], &nn[1], &nn[2]);
+			near[f] = lrg_voxel_source_get_voxel (source, cell[0] + nn[0], cell[1] + nn[1], cell[2] + nn[2]);
+		}
+		n = lrg_voxel_block_entry_connected_boxes (entries, n_entries, e, near, bx);
+	}
+	else
+		n = lrg_voxel_block_entry_boxes (e, facing, collision, bx);
 	for (k = 0; k < n; k++)
 	{
 		gdouble      lo = t_in;
@@ -252,7 +270,7 @@ lrg_voxel_raycast (LrgVoxelSource        *source,
 
 			entries = lrg_voxel_block_registry_peek_entries (registry, &n_entries);
 			if (id < n_entries &&
-			    ray_boxes (source, &entries[id], filter == LRG_VOXEL_RAY_COLLIDABLE, cell, o, d, t,
+			    ray_boxes (source, entries, n_entries, &entries[id], filter == LRG_VOXEL_RAY_COLLIDABLE, cell, o, d, t,
 			               MIN (t_out, max_distance), &th, &fh))
 			{
 				gint n[3];

@@ -962,6 +962,41 @@ lrg_voxel_block_registry_get_boxes (LrgVoxelBlockRegistry *self,
                                     guint                 *out_n_boxes);
 
 /**
+ * lrg_voxel_block_registry_set_connects:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @networks: a bit for every network the block joins, 0 for none
+ *
+ * Makes a block part of up to 32 networks. A box block that joins one is
+ * drawn as its first box with an arm to every neighbour sharing a network
+ * with it: pipes and cables that run into each other and into machines. A
+ * cube that joins one is only reached for. The arms are drawn and stop
+ * rays; collisions keep to the block's own boxes. A connecting block does
+ * not turn with its facing. Bumps the revision.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_connects (LrgVoxelBlockRegistry *self,
+                                       guint16                id,
+                                       guint32                networks);
+
+/**
+ * lrg_voxel_block_registry_get_connects:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: a bit for every network the block joins, 0 for none
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint32
+lrg_voxel_block_registry_get_connects (LrgVoxelBlockRegistry *self,
+                                       guint16                id);
+
+/**
  * lrg_voxel_block_registry_set_collision_boxes:
  * @self: an #LrgVoxelBlockRegistry
  * @id: a box block (one with lrg_voxel_block_registry_set_boxes())

@@ -25,6 +25,8 @@ typedef struct
 } LrgVoxelBox;
 #+end_src
 
+*Connecting blocks* (0.34): =connects: [0, 3]= (or =lrg_voxel_block_registry_set_connects()=) puts a block on up to 32 numbered networks. A box block that joins one is drawn as its first box with an arm to every neighbour sharing a network with it, so pipes and cables run into each other and into machines; a cube that joins one is only reached for. The arms stop rays (one can aim at them); collisions keep to the block's own boxes, and a connecting block does not turn with its facing.
+
 A picture on a side face is never mirrored: its U grows towards the right of whoever looks at that face, on boxes and cubes, at every facing (until this fix it was mirrored on the +X and -Z faces, and so on the front of every facing box block).
 
 A box lies inside its cell: =0 <= min < max <= 1= on every axis. A block holds 1 to =LRG_VOXEL_BOX_MAX= (16) boxes. =tile= lets one block be two materials (a metal lamp base under a glowing shade, wooden legs under a cloth seat): a box with a tile shows that tile on all six of its faces, a box without one (=LRG_VOXEL_BOX_NO_TILE=) shows the block's own per-face tiles. =lrg_voxel_box_copy()= and =lrg_voxel_box_free()= copy and free one for bindings.
