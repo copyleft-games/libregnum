@@ -68,7 +68,8 @@ G_DECLARE_FINAL_TYPE (LrgLiquidParticles, lrg_liquid_particles, LRG, LIQUID_PART
  * Creates an empty box.  All its sides are walls.
  *
  * Returns: (transfer full) (nullable): a new #LrgLiquidParticles, %NULL when
- *   %LRG_AIR_BACKEND_GPU was asked for and is not there
+ *   %LRG_AIR_BACKEND_GPU was asked for and is not there, and when the box has
+ *   more than 1023 cells on a side or 16 million in all
  *
  * Since: 0.34
  */

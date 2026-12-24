@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "lrg-buoyancy.h"
+#include "lrg-liquid-private.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../core/lrg-math3d.h"
 
@@ -412,6 +413,13 @@ hull_new (LrgPhysicsShape *shape)
 		return NULL;
 	}
 	hull->volume = hull_volume (hull, 0);
+	/* one without a volume displaces nothing, and all is divided by it; float
+	 * keeps no smaller lengths beside a metre than a tenth of a micrometre */
+	if (!(hull->volume > 1e-21 && hull->volume < 1e21))
+	{
+		hull_free (hull);
+		return NULL;
+	}
 	hull->diameter = cbrt (6.0 * hull->volume / G_PI);
 	hull->sphere = lrg_physics_shape_get_kind (shape) == LRG_PHYSICS_SHAPE_KIND_SPHERE;
 	lrg_physics_shape_get_local_bounds (shape, lo, hi);
@@ -990,6 +998,7 @@ step_body (LrgBuoyancy *self,
 	Body            *body;
 	Patch            patch;
 	Wet              wet;
+	g_autoptr(LrgLiquidField) held = NULL;     /* while others hear of it */
 	LrgLiquidField  *field = NULL;
 	gboolean         valid[9];
 	guint            n_valid = 0;
@@ -1031,6 +1040,13 @@ step_body (LrgBuoyancy *self,
 	shape = lrg_dynamics_world_get_shape (self->world, id);
 	if (shape == NULL || !lrg_dynamics_world_get_body_aabb (self->world, id, lo, hi, NULL))
 		return;
+	if (!liquid_is_finite3 (view.com) || !liquid_is_finite3 (view.velocity) || !liquid_is_finite3 (view.spin) ||
+	    !liquid_is_finite3 (lo) || !liquid_is_finite3 (hi) || !(view.mass > 0.0f))
+	{
+		if (body != NULL && body->wet)
+			body_dry (body);
+		return;
+	}
 
 	if (view.sleeping)
 	{
@@ -1196,10 +1212,17 @@ step_body (LrgBuoyancy *self,
 			splash.position[2] = view.com[2];
 			for (k = 0; k < 3; k++)
 				splash.velocity[k] = (gfloat) rel[k];
+			held = field != NULL ? g_object_ref (field) : NULL;
 			g_signal_emit (self, signals[SIGNAL_SPLASH], 0, &splash);
 			/* it may have been taken away in answer */
 			if (self->world == NULL || body->disabled || !lrg_dyn_world_view_body (self->world, id, &view))
 				return;
+			/* and so may the liquid */
+			if (field != NULL && !g_ptr_array_find (self->fields, field, NULL))
+			{
+				body_dry (body);
+				return;
+			}
 		}
 	}
 
@@ -1264,6 +1287,8 @@ step_body (LrgBuoyancy *self,
 				                      arm[k]);
 		}
 	}
+	if (!liquid_is_finite3 (force) || !liquid_is_finite3 (torque))
+		return;
 	lrg_dyn_world_add_quiet_force (self->world, id, force, torque);
 	/* at the top of its swing it is slow, but not at rest */
 	if (still > 0.01 || speed > 0.02)

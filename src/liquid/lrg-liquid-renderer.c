@@ -18,6 +18,7 @@
 #include <rlgl.h>
 
 #include "lrg-liquid-renderer.h"
+#include "lrg-liquid-private.h"
 #include "lrg-liquid-component.h"
 #include "lrg-liquid-component-private.h"
 #include "../core/lrg-math3d.h"
@@ -785,6 +786,7 @@ struct _LrgLiquidParticlesComponent
 	gfloat              fill;
 	gboolean            filled;
 	gboolean            given;
+	gboolean            failed;     /* to make particles, with these settings */
 	LrgLiquidParticles *particles;
 	LrgLiquidRenderer  *renderer;
 	LrgLiquidFlow      *flow;
@@ -822,10 +824,12 @@ ensure_particles (LrgLiquidParticlesComponent *self,
                   LrgEntity3D                 *entity)
 {
 	g_autoptr(LrgLiquid) liquid = NULL;
+	g_autoptr(GError)    error = NULL;
+	gfloat               cell;
 	gfloat               p[3];
 	guint                k;
 
-	if (self->particles != NULL || !(self->size[0] > 0.0f && self->size[1] > 0.0f && self->size[2] > 0.0f))
+	if (self->particles != NULL || self->failed || !(self->size[0] > 0.0f && self->size[1] > 0.0f && self->size[2] > 0.0f))
 		return;
 	liquid = lrg_liquid_new_preset (self->liquid);
 	lrg_entity3d_get_world_position (entity, p);
@@ -834,8 +838,17 @@ ensure_particles (LrgLiquidParticlesComponent *self,
 		self->min[k] = p[k] - 0.5f * self->size[k];
 		self->corner[k] = p[k] + 0.5f * self->size[k];
 	}
-	self->particles = lrg_liquid_particles_new (liquid, self->min, self->size, self->cell, self->max, LRG_AIR_BACKEND_AUTO,
-	                                            NULL, NULL);
+	cell = _lrg_liquid_particles_fit_cell (self->size, self->cell);
+	if (cell > self->cell * 1.001f)
+		g_warning ("LrgLiquidParticlesComponent: a box of %g x %g x %g m is worked on in cells of %g m, not %g", self->size[0],
+		           self->size[1], self->size[2], cell, self->cell);
+	self->particles = lrg_liquid_particles_new (liquid, self->min, self->size, cell, self->max, LRG_AIR_BACKEND_AUTO, NULL, &error);
+	if (self->particles == NULL)
+	{
+		g_warning ("LrgLiquidParticlesComponent: %s", error->message);
+		/* and not again in every frame */
+		self->failed = TRUE;
+	}
 }
 
 /* The walls and floors, and falls, of the liquid component around it. */

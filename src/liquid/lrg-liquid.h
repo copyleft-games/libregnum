@@ -39,7 +39,9 @@ typedef struct _LrgLiquid LrgLiquid;
  * @absorption: (array fixed-size=3): red, green and blue light lost, 1/m
  * @color: (array fixed-size=3): the display colour of a deep pool of it
  *
- * The properties of a liquid.  All of them can be written.
+ * The properties of a liquid.  All of them can be written.  What works with a
+ * liquid takes a copy, in which a number no liquid can have (none at all, a
+ * density of 0) is that of water, with a warning.
  *
  * Since: 0.34
  */

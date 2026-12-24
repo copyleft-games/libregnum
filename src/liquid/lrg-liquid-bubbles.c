@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-liquid-bubbles.h"
+#include "lrg-liquid-private.h"
 
 #define G_EARTH (9.81)
 
@@ -46,7 +47,7 @@ struct _LrgLiquidBubbles
 	gfloat          fire[3];
 	gfloat          fire_radius;
 	gdouble         mass;
-	gfloat          temperature;
+	gdouble         temperature;
 	gdouble         power;
 	gdouble         owed;         /* m3 of vapour less than a bubble */
 };
@@ -92,7 +93,7 @@ lrg_liquid_bubbles_new (const LrgLiquid *liquid,
 
 	g_return_val_if_fail (LRG_IS_LIQUID_FIELD (field), NULL);
 	self = g_object_new (LRG_TYPE_LIQUID_BUBBLES, NULL);
-	self->liquid = liquid != NULL ? lrg_liquid_copy (liquid) : lrg_liquid_new_preset (NULL);
+	self->liquid = _lrg_liquid_copy_checked (liquid);
 	self->temperature = self->liquid->temperature;
 	self->field = g_object_ref (field);
 	self->max = max_bubbles;
@@ -133,13 +134,13 @@ add_bubbles (LrgLiquidBubbles *self,
              gdouble           diameter,
              gboolean          vapour)
 {
-	const gdouble   one = G_PI / 6.0 * diameter * diameter * diameter;
+	const gdouble   one = MAX (G_PI / 6.0 * diameter * diameter * diameter, 1e-18);
 	const guint     n = (guint) MIN (volume / one + 0.5, (gdouble) (self->max - MIN (self->bubbles->len, self->max)));
 	LrgLiquidSample sample;
 	gdouble         pressure;
 	guint           i;
 
-	if (n == 0 || !pressure_at (self, point, &pressure, &sample))
+	if (n == 0 || !(spread >= 0.0f && spread < 1e6f) || !pressure_at (self, point, &pressure, &sample))
 		return 0;
 	for (i = 0; i < n; i++)
 	{
@@ -150,8 +151,9 @@ add_bubbles (LrgLiquidBubbles *self,
 		b.p[0] = point[0] + (gfloat) (r * cos (a));
 		b.p[1] = point[1];
 		b.p[2] = point[2] + (gfloat) (r * sin (a));
-		/* all of the gas, whatever the number of bubbles */
-		b.amount = (gfloat) (volume / n * pressure);
+		/* all of the gas, whatever the number of bubbles; of vapour the volume
+		 * is the one it has at the top */
+		b.amount = (gfloat) (volume / n * (vapour ? (gdouble) self->pressure : pressure));
 		b.phase = (gfloat) (2.0 * G_PI * g_rand_double (self->rand));
 		b.vapour = vapour;
 		g_array_append_val (self->bubbles, b);
@@ -169,6 +171,10 @@ lrg_liquid_bubbles_add (LrgLiquidBubbles *self,
 	g_return_val_if_fail (LRG_IS_LIQUID_BUBBLES (self), 0);
 	g_return_val_if_fail (point != NULL, 0);
 	g_return_val_if_fail (volume > 0.0f && diameter > 0.0f, 0);
+	/* no more than a cube of 100 m */
+	if (volume > 1e6f)
+		return 0;
+	diameter = MIN (diameter, 100.0f);
 	return add_bubbles (self, point, spread, volume, diameter, FALSE);
 }
 
@@ -182,8 +188,11 @@ lrg_liquid_bubbles_set_boiling (LrgLiquidBubbles *self,
 {
 	g_return_if_fail (LRG_IS_LIQUID_BUBBLES (self));
 	g_return_if_fail (point != NULL);
+	if (!liquid_is_finite3 (point) || !(fabsf (radius) < 1e6f) || !isfinite (mass) || !isfinite (power) ||
+	    !(temperature > 0.0f && temperature < 1e5f))
+		return;
 	memcpy (self->fire, point, sizeof self->fire);
-	self->fire_radius = radius;
+	self->fire_radius = MAX (radius, 0.0f);
 	self->mass = MAX (mass, 0.0f);
 	self->temperature = temperature;
 	self->power = MAX (power, 0.0f);
@@ -193,7 +202,7 @@ gfloat
 lrg_liquid_bubbles_get_temperature (LrgLiquidBubbles *self)
 {
 	g_return_val_if_fail (LRG_IS_LIQUID_BUBBLES (self), 0.0f);
-	return self->temperature;
+	return (gfloat) self->temperature;
 }
 
 void
@@ -218,11 +227,18 @@ lrg_liquid_bubbles_advance (LrgLiquidBubbles *self,
 
 	g_return_if_fail (LRG_IS_LIQUID_BUBBLES (self));
 	g_return_if_fail (pressure > 0.0f);
+	if (out_gas != NULL)
+		*out_gas = 0.0;
+	if (out_steam != NULL)
+		*out_steam = 0.0;
+	if (!isfinite (dt) || dt < 0.0f)
+		return;
+	/* from a good vacuum to the bottom of the sea */
+	pressure = CLAMP (pressure, 1.0f, 2e8f);
 	self->pressure = pressure;
 	if (self->power > 0.0 && self->mass > 0.0 && dt > 0.0f)
 	{
-		gdouble made = lrg_liquid_boil_rate (self->liquid, (gfloat) self->mass, &self->temperature, (gfloat) self->power,
-		                                     pressure, dt);
+		gdouble made = _lrg_liquid_boil (self->liquid, self->mass, &self->temperature, self->power, pressure, dt);
 		/* Fritz (1935): 0.0208 times the angle of contact in degrees, here
 		 * 50, times the capillary length */
 		gdouble d = 0.0208 * 50.0 * sqrt (0.81 * self->liquid->surface_tension / (self->liquid->density * G_EARTH));
@@ -233,12 +249,20 @@ lrg_liquid_bubbles_advance (LrgLiquidBubbles *self,
 		if (self->owed > one)
 		{
 			/* more than can be shown rises as larger bubbles */
+			LrgLiquidSample s;
+			gdouble p;
 			gdouble room = MAX ((gdouble) (self->max - MIN (self->bubbles->len, self->max)) / 8.0, 1.0);
 			guint   n;
 
 			if (self->owed / one > room)
 				d *= cbrt (self->owed / one / room);
 			n = add_bubbles (self, self->fire, self->fire_radius, self->owed, d, TRUE);
+			if (n == 0 && (self->max == 0 || !pressure_at (self, self->fire, &p, &s)))
+			{
+				/* nobody to show it, or no liquid over the fire: it is out */
+				steam += self->owed * self->liquid->vapour_density * pressure / 101325.0;
+				n = 1;
+			}
 			if (n > 0)
 				self->owed = 0.0;
 		}

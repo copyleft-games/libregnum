@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "lrg-liquid.h"
+#include "lrg-liquid-private.h"
 
 #define ATMOSPHERE  (101325.0)
 #define GAS         (8.314462618)
@@ -84,6 +85,50 @@ void
 lrg_liquid_free (LrgLiquid *self)
 {
 	g_free (self);
+}
+
+LrgLiquid *
+_lrg_liquid_copy_checked (const LrgLiquid *liquid)
+{
+	/* from liquid helium to molten platinum, and pitch */
+	static const struct
+	{
+		const gchar *name;
+		gsize        offset;
+		gfloat       least;
+		gfloat       most;
+	} limits[] = {
+		{ "density", G_STRUCT_OFFSET (LrgLiquid, density), 10.0f, 5e4f },
+		{ "viscosity", G_STRUCT_OFFSET (LrgLiquid, viscosity), 0.0f, 1e10f },
+		{ "surface_tension", G_STRUCT_OFFSET (LrgLiquid, surface_tension), 0.0f, 10.0f },
+		{ "sound_speed", G_STRUCT_OFFSET (LrgLiquid, sound_speed), 50.0f, 2e4f },
+		{ "temperature", G_STRUCT_OFFSET (LrgLiquid, temperature), 0.1f, 1e5f },
+		{ "boiling_point", G_STRUCT_OFFSET (LrgLiquid, boiling_point), 1.0f, 1e5f },
+		{ "heat_capacity", G_STRUCT_OFFSET (LrgLiquid, heat_capacity), 1.0f, 1e6f },
+		{ "latent_heat", G_STRUCT_OFFSET (LrgLiquid, latent_heat), 1.0f, 1e9f },
+		{ "vapour_density", G_STRUCT_OFFSET (LrgLiquid, vapour_density), 1e-4f, 1e3f },
+		{ "refraction", G_STRUCT_OFFSET (LrgLiquid, refraction), 1.0f, 10.0f },
+	};
+	LrgLiquid *self = lrg_liquid_copy (liquid != NULL ? liquid : &presets[0]);
+	guint      i;
+
+	for (i = 0; i < G_N_ELEMENTS (limits); i++)
+	{
+		gfloat *value = (gfloat *) G_STRUCT_MEMBER_P (self, limits[i].offset);
+
+		if (*value >= limits[i].least && *value <= limits[i].most)
+			continue;
+		g_warning ("LrgLiquid: a %s of %g is none; water's is taken", limits[i].name, *value);
+		*value = G_STRUCT_MEMBER (gfloat, &presets[0], limits[i].offset);
+	}
+	for (i = 0; i < 3; i++)
+	{
+		if (!(self->absorption[i] >= 0.0f && self->absorption[i] <= 1e9f))
+			self->absorption[i] = presets[0].absorption[i];
+		if (!isfinite (self->color[i]))
+			self->color[i] = presets[0].color[i];
+	}
+	return self;
 }
 
 LrgLiquidHearing *
@@ -184,6 +229,39 @@ lrg_liquid_bubble_damping (const LrgLiquid *self,
 	return (gfloat) (0.5 * w * delta);
 }
 
+gdouble
+_lrg_liquid_boil (const LrgLiquid *self,
+                  gdouble          mass,
+                  gdouble         *temperature,
+                  gdouble          power,
+                  gdouble          pressure,
+                  gdouble          dt)
+{
+	gdouble boil;
+	gdouble heat;
+	gdouble need;
+	gdouble molar;
+
+	if (!(mass > 0.0) || !(dt > 0.0) || !(pressure > 0.0) || !isfinite (mass) || !isfinite (dt) || !isfinite (pressure) ||
+	    !isfinite (power) || !isfinite (*temperature))
+		return 0.0;
+	/* the molar mass that makes the vapour as dense as it is */
+	molar = self->vapour_density * GAS * self->boiling_point / ATMOSPHERE;
+	/* near its critical point, some 1.7 times as hot (Guldberg), there is no
+	 * boiling any more, and the law would go through infinity */
+	boil = 1.0 / self->boiling_point - GAS / (molar * self->latent_heat) * log (pressure / ATMOSPHERE);
+	boil = boil > 1.0 / (1.7 * self->boiling_point) ? 1.0 / boil : 1.7 * self->boiling_point;
+	heat = power * dt;
+	need = mass * self->heat_capacity * (boil - *temperature);
+	if (heat <= need)
+	{
+		*temperature += heat / (mass * self->heat_capacity);
+		return 0.0;
+	}
+	*temperature = boil;
+	return MIN ((heat - need) / self->latent_heat, mass);
+}
+
 gfloat
 lrg_liquid_boil_rate (const LrgLiquid *self,
                       gfloat           mass,
@@ -192,26 +270,14 @@ lrg_liquid_boil_rate (const LrgLiquid *self,
                       gfloat           pressure,
                       gfloat           dt)
 {
-	gdouble boil;
-	gdouble heat;
-	gdouble need;
-	gdouble molar;
+	gdouble t;
+	gdouble made;
 
 	g_return_val_if_fail (self != NULL && temperature != NULL, 0.0f);
-	if (!(mass > 0.0f) || !(dt > 0.0f) || !(pressure > 0.0f))
-		return 0.0f;
-	/* the molar mass that makes the vapour as dense as it is */
-	molar = self->vapour_density * GAS * self->boiling_point / ATMOSPHERE;
-	boil = 1.0 / (1.0 / self->boiling_point - GAS / (molar * self->latent_heat) * log (pressure / ATMOSPHERE));
-	heat = (gdouble) power * dt;
-	need = mass * self->heat_capacity * (boil - *temperature);
-	if (heat <= need)
-	{
-		*temperature += (gfloat) (heat / (mass * self->heat_capacity));
-		return 0.0f;
-	}
-	*temperature = (gfloat) boil;
-	return (gfloat) MIN ((heat - need) / self->latent_heat, (gdouble) mass);
+	t = *temperature;
+	made = _lrg_liquid_boil (self, mass, &t, power, pressure, dt);
+	*temperature = (gfloat) t;
+	return (gfloat) made;
 }
 
 gfloat

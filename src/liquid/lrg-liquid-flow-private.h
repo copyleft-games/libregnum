@@ -24,6 +24,15 @@ G_GNUC_INTERNAL void _lrg_liquid_flow_add_taker    (LrgLiquidFlow      *self,
 G_GNUC_INTERNAL void _lrg_liquid_flow_remove_taker (LrgLiquidFlow      *self,
                                                     gpointer            user_data);
 
+/* A source that is wider or points elsewhere, and one that is gone: its number
+ * goes to the next that is added. */
+G_GNUC_INTERNAL void _lrg_liquid_flow_shape_source (LrgLiquidFlow *self,
+                                                    guint          source,
+                                                    gfloat         radius,
+                                                    const gfloat  *velocity);
+G_GNUC_INTERNAL void _lrg_liquid_flow_drop_source  (LrgLiquidFlow *self,
+                                                    guint          source);
+
 /* Fills @out with AirPool: boxes of what is at least @least metres deep, its
  * surface in steps of @step, so that it changes seldom. */
 G_GNUC_INTERNAL void _lrg_liquid_flow_find_pools   (LrgLiquidFlow      *self,
