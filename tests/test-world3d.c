@@ -1723,6 +1723,170 @@ test_world3d_2d_component_regression (void)
 	}
 }
 
+/* A component that changes the level while entities enter and leave it. */
+typedef struct
+{
+	LrgComponent parent_instance;
+	LrgEntity3D *takes_along;      /* removed from the world when it leaves */
+	LrgComponent *part;            /* removed from its own entity then */
+	gboolean     adds_child;       /* when it enters */
+	gint         entered;
+} TestMeddler;
+
+typedef struct
+{
+	LrgComponentClass parent_class;
+} TestMeddlerClass;
+
+GType test_meddler_get_type (void);
+G_DEFINE_TYPE (TestMeddler, test_meddler, LRG_TYPE_COMPONENT)
+
+static void
+meddler_entered (LrgComponent *c,
+                 LrgWorld3D   *world)
+{
+	TestMeddler *self = (TestMeddler *)c;
+
+	self->entered++;
+	if (self->adds_child)
+	{
+		g_autoptr(LrgEntity3D) child = lrg_entity3d_new_with_name ("made");
+		TestMeddler           *inner = g_object_new (test_meddler_get_type (), NULL);
+
+		self->adds_child = FALSE;
+		lrg_entity3d_add_component (child, LRG_COMPONENT (inner));
+		lrg_entity3d_add_child (lrg_component_get_entity (c), child);
+		g_object_unref (inner);
+	}
+}
+
+static void
+meddler_exited (LrgComponent *c,
+                LrgWorld3D   *world)
+{
+	TestMeddler *self = (TestMeddler *)c;
+
+	self->entered--;
+	if (self->takes_along != NULL)
+		(void)lrg_world3d_remove_entity (world, self->takes_along);
+	self->takes_along = NULL;
+	if (self->part != NULL)
+		(void)lrg_entity3d_remove_component (lrg_component_get_entity (c), self->part);
+	self->part = NULL;
+}
+
+static void
+test_meddler_class_init (TestMeddlerClass *klass)
+{
+	LRG_COMPONENT_CLASS (klass)->world_entered = meddler_entered;
+	LRG_COMPONENT_CLASS (klass)->world_exited = meddler_exited;
+}
+
+static void
+test_meddler_init (TestMeddler *self)
+{
+}
+
+static TestMeddler *
+add_meddler (LrgEntity3D *entity)
+{
+	TestMeddler *self = g_object_new (test_meddler_get_type (), NULL);
+
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (self));
+	g_object_unref (self);
+	return self;
+}
+
+/* Hooks that take others out, or put some in, while a tree enters or leaves:
+ * every entity enters once and leaves once, whatever its place. */
+static void
+test_world3d_hooks_change_tree (void)
+{
+	guint turn;
+
+	/* the one that is taken along stands before, or after, who takes it */
+	for (turn = 0; turn < 2; turn++)
+	{
+		LrgWorld3D            *world = lrg_world3d_new ();
+		g_autoptr(LrgEntity3D) top = lrg_entity3d_new_with_name ("top");
+		g_autoptr(LrgEntity3D) one = lrg_entity3d_new_with_name ("one");
+		g_autoptr(LrgEntity3D) two = lrg_entity3d_new_with_name ("two");
+		g_autoptr(LrgEntity3D) three = lrg_entity3d_new_with_name ("three");
+		LrgEntity3D           *all[3];
+		TestMeddler           *m[3];
+		guint                  i;
+
+		all[0] = one;
+		all[1] = two;
+		all[2] = three;
+		for (i = 0; i < 3; i++)
+		{
+			m[i] = add_meddler (all[i]);
+			lrg_entity3d_add_child (top, all[i]);
+		}
+		m[1]->adds_child = TRUE;
+		m[1]->takes_along = turn == 0 ? one : three;
+		lrg_world3d_add_entity (world, top);
+		g_assert_cmpuint (lrg_world3d_get_entity_count (world), ==, 5);
+		for (i = 0; i < 3; i++)
+			g_assert_cmpint (m[i]->entered, ==, 1);
+		g_assert_cmpint (((TestMeddler *)lrg_entity3d_get_component (lrg_entity3d_get_child (two, 0), test_meddler_get_type ()))->entered,
+		                 ==, 1);
+
+		g_assert_true (lrg_world3d_remove_entity (world, top));
+		g_assert_cmpuint (lrg_world3d_get_entity_count (world), ==, 0);
+		for (i = 0; i < 3; i++)
+		{
+			g_assert_cmpint (m[i]->entered, ==, 0);
+			g_assert_null (lrg_entity3d_get_world (all[i]));
+		}
+		g_object_unref (world);
+	}
+}
+
+/* A component that takes a part of itself out of the entity when it goes. */
+static void
+test_world3d_component_takes_part (void)
+{
+	g_autoptr(LrgWorld3D)  world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D) entity = lrg_entity3d_new_with_name ("e");
+	TestMeddler           *part = add_meddler (entity);
+	TestMeddler           *owner = add_meddler (entity);
+	TestMeddler           *other = add_meddler (entity);
+
+	g_object_add_weak_pointer (G_OBJECT (part), (gpointer *)&part);
+	g_object_add_weak_pointer (G_OBJECT (owner), (gpointer *)&owner);
+	owner->part = LRG_COMPONENT (part);
+	lrg_world3d_add_entity (world, entity);
+	g_assert_true (lrg_entity3d_remove_component (entity, LRG_COMPONENT (owner)));
+	g_assert_null (part);
+	g_assert_null (owner);
+	g_assert_cmpuint (lrg_entity3d_get_n_components (entity), ==, 1);
+	g_assert_true (lrg_component_get_entity (LRG_COMPONENT (other)) == entity);
+}
+
+/* One frame time that is no number must not stop the clock for good. */
+static void
+test_world3d_bad_frame_times (void)
+{
+	static const gfloat   bad[] = { NAN, INFINITY, -INFINITY, -3600.0f, 1e30f, 0.0f, -0.0f };
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	guint                 i;
+
+	for (i = 0; i < G_N_ELEMENTS (bad); i++)
+	{
+		gdouble before;
+
+		lrg_world3d_step (world, bad[i]);
+		(void)lrg_world3d_fixed_update (world, bad[i]);
+		before = lrg_world3d_get_fixed_time (world);
+		lrg_world3d_step (world, 0.05f);
+		g_assert_cmpfloat (lrg_world3d_get_fixed_time (world), >, before);
+		g_assert_true (isfinite (lrg_world3d_get_time (world)));
+		g_assert_true (isfinite (lrg_world3d_get_fixed_alpha (world)));
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1776,6 +1940,9 @@ main (int   argc,
     g_test_add_func ("/world3d/world/guid-map", test_world3d_guid_map);
     g_test_add_func ("/world3d/world/queries-tags-components", test_world3d_queries_tags_components);
     g_test_add_func ("/world3d/world/component-world-hooks", test_world3d_component_world_hooks);
+    g_test_add_func ("/world3d/world/hooks-change-tree", test_world3d_hooks_change_tree);
+    g_test_add_func ("/world3d/world/component-takes-part", test_world3d_component_takes_part);
+    g_test_add_func ("/world3d/world/bad-frame-times", test_world3d_bad_frame_times);
     g_test_add_func ("/world3d/world/phase-order", test_world3d_phase_order);
     g_test_add_func ("/world3d/world/fixed-accumulator", test_world3d_fixed_accumulator);
     g_test_add_func ("/world3d/world/transform-coalesced", test_world3d_transform_coalesced);
