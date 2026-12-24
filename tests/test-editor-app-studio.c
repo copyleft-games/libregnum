@@ -311,6 +311,30 @@ test_autosave (EditorAppFixture *f,
 	g_assert_false (is_set (tab, 4, 4));
 }
 
+/* The film comes from the file: not when the panel shows something newer. */
+static void
+test_render_dirty (EditorAppFixture *f,
+                   gconstpointer     data)
+{
+	LrgEditorRenderPanel    *panel = lrg_editor_render_panel_find (f->app);
+	LrgEditorSequencerPanel *sequencer = lrg_editor_sequencer_panel_find (f->app);
+	g_autofree gchar        *path = NULL;
+	g_autoptr(GError)        error = NULL;
+
+	g_assert_true (lrg_editor_app_new_project (f->app, f->project, "Studio", &error));
+	path = g_build_filename (f->project, "intro.cutscene.yaml", NULL);
+	g_assert_true (g_file_set_contents (path, "name: intro\nduration: 2\ntracks: []\n", -1, NULL));
+	efx_ipc_ok (f, "{'id':1,'method':'sequence.open','params':{'path':'intro.cutscene.yaml'}}");
+	efx_ipc_ok (f, "{'id':2,'method':'sequence.add_track','params':{'kind':'event'}}");
+	efx_frames (f, 2);
+	g_assert_true (lrg_editor_sequencer_panel_get_dirty (sequencer));
+	lrg_editor_render_panel_set_film (panel, TRUE);
+	g_assert_null (lrg_editor_render_panel_start (panel, &error));
+	g_assert_nonnull (error);
+	g_assert_nonnull (strstr (error->message, "unsaved"));
+	g_assert_null (lrg_editor_job_find_running (f->editor, "render."));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -323,6 +347,7 @@ main (int   argc,
 	g_test_add ("/editor-app-studio/close", EditorAppFixture, NULL, efx_setup, test_close, efx_teardown);
 	g_test_add ("/editor-app-studio/render-panel", EditorAppFixture, NULL, efx_setup, test_render_panel, efx_teardown);
 	g_test_add ("/editor-app-studio/autosave", EditorAppFixture, NULL, efx_setup, test_autosave, efx_teardown);
+	g_test_add ("/editor-app-studio/render-dirty", EditorAppFixture, NULL, efx_setup, test_render_dirty, efx_teardown);
 
 	return g_test_run ();
 }

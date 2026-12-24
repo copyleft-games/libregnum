@@ -117,7 +117,7 @@ The tab: =lrg_editor_pixel_editor_open()=, =lrg_editor_pixel_editor_find()=, =lr
 [[file:images/render-panel.png]]
 
 - *Path Trace* photographs the level from the viewport or one of its cameras with the [[file:../modules/lighting/path-tracer.org][path tracer]]. A camera's lens (=physical-camera=) and rigs count.
-- *Film* renders a =.rseq= to =.mp4=, =.webm=, =.mov= (these need =ffmpeg=), =.gif=, or numbered images when the output has no extension. The GPU draws it, one frame per frame of the editor; with "Path Tracer" it is as good as a still and takes as long for every frame.
+- *Film* renders a =.rseq= to =.mp4=, =.webm=, =.mov= (these need =ffmpeg=), =.gif=, or numbered images when the output has no extension. The GPU draws it, one frame per frame of the editor; with "Path Tracer" it is as good as a still and takes as long for every frame. The film is made from the file, so a sequence with unsaved changes in the Sequencer has to be saved first.
 
 The picture appears while it renders. The button cancels. The panel never replaces a file: =still.png= is followed by =still-2.png=. The methods do write over =output=.
 

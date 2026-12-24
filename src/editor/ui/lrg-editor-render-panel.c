@@ -409,7 +409,20 @@ lrg_editor_render_panel_start (LrgEditorRenderPanel  *self,
 		if ((text == NULL || *text == '\0') && sequencer != NULL)
 			text = lrg_editor_sequencer_panel_get_path (sequencer);
 		if (text != NULL && *text != '\0')
+		{
+			const gchar      *open = sequencer != NULL ? lrg_editor_sequencer_panel_get_path (sequencer) : NULL;
+			g_autofree gchar *wanted = editor_app_project_path (self->app, text);
+			g_autofree gchar *shown = editor_app_project_path (self->app, open);
+
+			/* the film is made from the file, not from what the panel shows */
+			if (g_strcmp0 (wanted, shown) == 0 && lrg_editor_sequencer_panel_get_dirty (sequencer))
+			{
+				g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+				             "%s has unsaved changes: save the sequence before you render it", text);
+				return NULL;
+			}
 			json_object_set_string_member (params, "sequence", text);
+		}
 		if (lrg_spin_box_get_value (self->fps) > 0.0)
 			json_object_set_double_member (params, "fps", lrg_spin_box_get_value (self->fps));
 		json_object_set_int_member (params, "motion_samples", (gint64) lrg_spin_box_get_value (self->motion));
