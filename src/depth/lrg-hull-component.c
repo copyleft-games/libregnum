@@ -33,11 +33,18 @@
 #define HISS         0.5           /* s of a piece of the rush of a jet */
 #define MOST_HISSES  4u
 
+/* Where threads put what they have made.  It outlives the hull when one of them
+ * is still at work. */
+typedef struct
+{
+	gint         refs;
+	gint         gone;                 /* nobody takes anything any more */
+	GAsyncQueue *queue;                /* SoundJob */
+} Shelf;
+
 /* A sound that a thread makes. */
 typedef struct
 {
-	gint            refs;
-	gint            dropped;
 	LrgHullWall     wall;
 	LrgHullEvent    event;
 	LrgImplosion    hollow;
@@ -52,7 +59,7 @@ typedef struct
 	gdouble         time;
 	gfloat         *samples;
 	guint           n;
-	GAsyncQueue    *done;
+	Shelf          *shelf;
 } SoundJob;
 
 /* A wave on its way through the water. */
@@ -103,7 +110,7 @@ struct _LrgHullComponent
 	gdouble            drawn;          /* the levels that are drawn, added up */
 	gboolean           had_jets;
 
-	GAsyncQueue       *made;           /* SoundJob */
+	Shelf             *shelf;
 	guint              waiting;
 	gdouble            hissed;
 	GArray            *waves;          /* Wave */
@@ -661,14 +668,29 @@ build (LrgHullComponent *self)
  * ========================================================================== */
 
 static void
+shelf_unref (Shelf *shelf)
+{
+	if (!g_atomic_int_dec_and_test (&shelf->refs))
+		return;
+	g_async_queue_unref (shelf->queue);
+	g_free (shelf);
+}
+
+static void
 job_free (SoundJob *job)
 {
-	if (!g_atomic_int_dec_and_test (&job->refs))
-		return;
 	g_free (job->samples);
-	if (job->done != NULL)
-		g_async_queue_unref (job->done);
+	shelf_unref (job->shelf);
 	g_free (job);
+}
+
+static void
+clear_shelf (Shelf *shelf)
+{
+	SoundJob *job;
+
+	while ((job = g_async_queue_try_pop (shelf->queue)) != NULL)
+		job_free (job);
 }
 
 /* Passes samples through octave gains; it gets as much longer as the filter is. */
@@ -714,9 +736,11 @@ make_sound (gpointer data,
             gpointer unused)
 {
 	SoundJob *job = data;
+	Shelf    *shelf = job->shelf;
 	guint     i;
 
-	if (!g_atomic_int_get (&job->dropped))
+	g_atomic_int_inc (&shelf->refs);
+	if (!g_atomic_int_get (&shelf->gone))
 	{
 		if (job->what == 0)
 			job->samples = lrg_hull_wall_make_sound (&job->wall, job->event.kind, job->event.energy, job->event.load, job->density,
@@ -744,7 +768,11 @@ make_sound (gpointer data,
 		for (i = 0; i < job->n && job->loud != 1.0; i++)
 			job->samples[i] = (gfloat) (job->samples[i] * job->loud);
 	}
-	g_async_queue_push (job->done, job);
+	/* whoever sees that the hull is gone after this takes it away again */
+	g_async_queue_push (shelf->queue, job);
+	if (g_atomic_int_get (&shelf->gone))
+		clear_shelf (shelf);
+	shelf_unref (shelf);
 }
 
 static void
@@ -768,7 +796,7 @@ take_sounds (LrgHullComponent *self)
 {
 	SoundJob *job;
 
-	while ((job = g_async_queue_try_pop (self->made)) != NULL)
+	while ((job = g_async_queue_try_pop (self->shelf->queue)) != NULL)
 	{
 		self->waiting--;
 		emit_job (self, job);
@@ -959,8 +987,8 @@ start_job (LrgHullComponent *self,
 	static GMutex       lock;
 	static GThreadPool *pool = NULL;
 
-	job->refs = 1;
-	job->done = g_async_queue_ref (self->made);
+	job->shelf = self->shelf;
+	g_atomic_int_inc (&self->shelf->refs);
 	if (self->waiting >= MOST_JOBS)
 	{
 		job_free (job);
@@ -1637,8 +1665,9 @@ lrg_hull_component_finalize (GObject *object)
 {
 	LrgHullComponent *self = LRG_HULL_COMPONENT (object);
 
-	/* threads that still work give their sounds to the queue, which frees them */
-	g_async_queue_unref (self->made);
+	g_atomic_int_set (&self->shelf->gone, 1);
+	clear_shelf (self->shelf);
+	shelf_unref (self->shelf);
 	g_ptr_array_unref (self->room_parts);
 	g_ptr_array_unref (self->walls);
 	g_array_unref (self->valves);
@@ -1917,5 +1946,7 @@ lrg_hull_component_init (LrgHullComponent *self)
 	self->valves = g_array_new (FALSE, TRUE, sizeof (Valves));
 	self->waves = g_array_new (FALSE, TRUE, sizeof (Wave));
 	self->news = g_array_new (FALSE, TRUE, sizeof (LrgHullEvent));
-	self->made = g_async_queue_new_full ((GDestroyNotify) job_free);
+	self->shelf = g_new0 (Shelf, 1);
+	self->shelf->refs = 1;
+	self->shelf->queue = g_async_queue_new ();
 }

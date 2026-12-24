@@ -30,7 +30,7 @@ The level is =data/depth/submarine.rlevel=. The program turns valves; that the s
 |----------+---------+-|
 | =throttle=, =rudder=, =planes= | 0 | -1 to 1: full ahead, to starboard, bow up |
 | =ballast= | 0 | above 0 the vents of all tanks are open, below 0 compressed air blows them |
-| =hold-depth=, =target-depth= | off, 0 | the pumps of its tanks keep it there |
+| =hold-depth=, =target-depth= | off, 0 | the pumps of its tanks keep it there, and its planes while it goes ahead |
 | =mass= | 1000 | kg without water in it; takes the place of that of the body |
 | =center-x=, =center-y=, =center-z= | 0, -0.1, 0 | where that weight is; below the middle it stands upright |
 | =propeller=, =turns= | 0.5, 8 | m across, turns a second at full speed |

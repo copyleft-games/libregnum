@@ -48,6 +48,7 @@ struct _LrgVesselComponent
 	gdouble           power;
 	gdouble           heavy;              /* N */
 	gdouble           pumping;            /* -1 to 1, what the depth keeper asks for */
+	gdouble           keeping;            /* the same of the planes */
 	gdouble           set_ballast;        /* as the tanks were last told */
 	gdouble           set_pump;
 	LrgDynamicsWorld *physics;            /* weak */
@@ -339,7 +340,7 @@ on_pre_substep (LrgDynamicsWorld   *physics,
 				flow[k] += turning[k];
 			/* bow up with planes above 0: the stern is pressed down; to starboard with
 			 * the rudder above 0: the stern goes to port */
-			add_fin (self, axis[2], axis[1], at, flow, density, -self->planes * self->angle * RADIAN, sum, torque);
+			add_fin (self, axis[2], axis[1], at, flow, density, -CLAMP (self->planes + self->keeping, -1.0, 1.0) * self->angle * RADIAN, sum, torque);
 			add_fin (self, axis[2], axis[0], at, flow, density, -self->rudder * self->angle * RADIAN, sum, torque);
 		}
 	}
@@ -424,15 +425,23 @@ lrg_vessel_component_fixed_update (LrgComponent *component,
 	{
 		/* How fast it should go down for what is missing, how heavy it has to be for
 		 * that, and the pumps get it there: never further from its balance than they
-		 * can take back in a quarter of a minute. */
+		 * can take back in some forty seconds. */
 		const gdouble can = _lrg_hull_component_get_pump_rate (home) * hull->density * hull->gravity;
-		const gdouble down = CLAMP (0.05 * (self->target - now.depth), -0.6, 0.6);
-		const gdouble want = CLAMP (0.3 * now.mass * (down + now.climb), -15.0 * can, 15.0 * can);
+		const gdouble down = CLAMP (0.03 * (self->target - now.depth), -0.6, 0.6);
+		const gdouble want = CLAMP (0.3 * now.mass * (down + now.climb), -40.0 * can, 40.0 * can);
 
+		/* under way the planes do it faster: the bow goes where it has to */
+		self->keeping = 0.0;
+		if (now.speed > 0.4)
+		{
+			const gdouble bow = CLAMP (-down / now.speed, -0.35, 0.35) / RADIAN;
+
+			self->keeping = CLAMP (0.06 * (bow - now.pitch), -1.0, 1.0);
+		}
 		self->pumping = can > 0.0 ? CLAMP ((want - now.heavy) / (1.5 * can), -1.0, 1.0) : 0.0;
 	}
 	else if (!self->hold)
-		self->pumping = 0.0;
+		self->pumping = self->keeping = 0.0;
 	if (!_lrg_air_net_is_guest (world))
 		work_tanks (self);
 	(void) step;
