@@ -29,7 +29,7 @@ The [[file:../lighting/lightmap-baker.org][lightmap baker]] unwraps every lightm
 
 1. *Weld*: positions are quantized (a millionth of the mesh's extent) so triangles that share a corner position share an id even where the mesh split the vertex for hard normals or uv seams.
 2. *Adjacency*: an edge of exactly two triangles links them; edges of one triangle are borders, edges of three or more are cut for all.
-3. *Charts*: unassigned triangles seed charts in decreasing area (ties by index). A breadth-first flood across linked edges adds a neighbour when its normal is within =max-chart-angle= of the *seed's* normal and its projection onto the seed's plane does not overlap the chart (a separating-axis test against the chart's triangles found through a 2D grid). The fixed seed plane keeps every chart triangle front-facing in projection (counter-clockwise stays counter-clockwise); refused triangles seed later charts. Degenerate triangles join any neighbour.
+3. *Charts*: unassigned triangles seed charts in decreasing area (ties by index). A breadth-first flood across linked edges adds a neighbour when its normal is within =max-chart-angle= of the *seed's* normal and its projection onto the seed's plane does not overlap the chart (a separating-axis test against the chart's triangles found through a 2D grid). The fixed seed plane keeps every chart triangle front-facing in projection (counter-clockwise stays counter-clockwise); refused triangles seed later charts. Zero-area triangles join any neighbour and never block another triangle, because they cover no texels; those with no neighbour get charts of their own.
 4. *Rotate*: each chart turns to its minimum-area bounding rectangle (rotating calipers over its convex hull), wide side along u.
 5. *Pack*: a bisection (24 steps) finds the largest uniform scale, in texels per world unit, at which every chart rectangle plus =padding= texels on each side fits a =resolution= x =resolution= map with =lrg_uv_unwrap_pack_rects()=. All charts share the scale, so texel density is uniform across the mesh.
 6. *Output*: one vertex per (chart, input vertex) pair in first-use order; normals and uvs are copied, uv2 = (rectangle corner + padding + rotated position x scale) / resolution.
@@ -97,7 +97,7 @@ For a model without =TEXCOORD_1= the baker's =lrg_lightmap_baker_get_object_mesh
 | Code | When |
 |-+-|
 | =LRG_UV_UNWRAP_ERROR_EMPTY= | the mesh has no triangle |
-| =LRG_UV_UNWRAP_ERROR_INVALID= | a position is not finite |
+| =LRG_UV_UNWRAP_ERROR_INVALID= | a position is not finite, or the mesh is so large that its extent or the area of a triangle is not a finite float |
 | =LRG_UV_UNWRAP_ERROR_NO_FIT= | even at the smallest scale the charts (each at least 1 + 2 x padding texels) do not fit the map: raise =resolution=, lower =padding= or =max-chart-angle= produced too many charts |
 
 ** API
