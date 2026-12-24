@@ -32,7 +32,8 @@ struct _LrgWorkerTeam
 	guint         size;
 	guint         grain;
 	gint          next;
-	gint          working;      /* threads that are not done with the round */
+	gint          open;         /* whether there is still something to take */
+	gint          inside;       /* threads that may be at it */
 };
 
 typedef struct
@@ -89,11 +90,15 @@ member_main (gpointer data)
 			g_atomic_int_add (&team->sleeping, -1);
 			g_mutex_unlock (&team->lock);
 		}
-		seen++;
+		seen = g_atomic_int_get (&team->round);
 		if (g_atomic_int_get (&team->quit))
 			return NULL;
-		work (team, number);
-		g_atomic_int_add (&team->working, -1);
+		/* In first, then look: whoever closes the round looks at the same two the
+		 * other way round.  A thread that comes when all is done does nothing. */
+		g_atomic_int_inc (&team->inside);
+		if (g_atomic_int_get (&team->open))
+			work (team, number);
+		g_atomic_int_add (&team->inside, -1);
 	}
 }
 
@@ -187,10 +192,13 @@ _lrg_worker_team_run (LrgWorkerTeam *team,
 	team->size = n;
 	team->grain = grain;
 	g_atomic_int_set (&team->next, 0);
-	g_atomic_int_set (&team->working, (gint) team->n - 1);
+	g_atomic_int_set (&team->open, 1);
 	call (team);
 	work (team, 0);
-	while (g_atomic_int_get (&team->working) > 0)
+	/* Everything is taken.  Only those that took some are waited for, not one
+	 * that has no processor to wake up on because other programs run. */
+	g_atomic_int_set (&team->open, 0);
+	while (g_atomic_int_get (&team->inside) > 0)
 	{
 		/* another program may have our processors: let it finish */
 		if (++spins > 20000u)
