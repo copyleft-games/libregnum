@@ -225,7 +225,7 @@ Endless water repeats after =tile-size= (32 units) and bends waves slightly to f
 :PROPERTIES:
 :CUSTOM_ID: path-tracer-rendering
 :END:
-=lrg_path_tracer_render()= blocks; =lrg_path_tracer_render_async()= works on a copy of the scene in worker threads and reports in the caller's main context. Passes of 1, 1, 2, 4, 8, 16, 16 ... samples run over the tiles. After a pass (at most twice a second) =progress= comes with a new picture in =lrg_path_tracer_get_canvas()=. A cancelled render fails with =G_IO_ERROR_CANCELLED= and keeps what it had; =time-limit= ends one successfully with fewer samples (=lrg_path_tracer_get_samples()=).
+=lrg_path_tracer_render()= blocks; =lrg_path_tracer_render_async()= works on a copy of the scene in worker threads and reports in the caller's main context. Passes of 1, 1, 2, 4, 8, 16, 16 ... samples run over the tiles. After a pass (at most twice a second) =progress= comes with a new picture in =lrg_path_tracer_get_canvas()=. A cancelled render fails with =G_IO_ERROR_CANCELLED= and keeps what it had, or the picture before when it was stopped before every pixel had a sample; =time-limit= ends one successfully with fewer samples (=lrg_path_tracer_get_samples()=).
 
 The picture depends on the scene, the settings and the =seed=, not on =threads=. Only a time limit or cancellation makes it depend on the machine.
 

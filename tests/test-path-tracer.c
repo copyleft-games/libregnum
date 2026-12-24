@@ -2059,6 +2059,18 @@ test_progress_and_limits (void)
 	g_assert_false (lrg_path_tracer_is_running (pt));
 	g_signal_handler_disconnect (pt, id);
 
+	/* stopped before anything was drawn: the last picture stays */
+	{
+		g_autoptr(LrgHdrCanvas) shown = g_object_ref (lrg_path_tracer_get_canvas (pt, LRG_PATH_TRACER_OUTPUT_COLOR));
+		guint                   had = lrg_path_tracer_get_samples (pt);
+
+		g_clear_error (&error);
+		g_assert_false (lrg_path_tracer_render (pt, cancellable, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+		g_assert_true (lrg_path_tracer_get_canvas (pt, LRG_PATH_TRACER_OUTPUT_COLOR) == shown);
+		g_assert_cmpuint (lrg_path_tracer_get_samples (pt), ==, had);
+	}
+
 	/* a time limit is not an error, and even a short one gives a picture */
 	g_object_set (s, "time-limit", 0.3f, NULL);
 	render (pt);

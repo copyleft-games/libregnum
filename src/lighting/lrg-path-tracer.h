@@ -816,7 +816,8 @@ guint lrg_path_tracer_get_n_decals (LrgPathTracer *self);
  *
  * Renders the picture and returns when it is done.  Emits
  * #LrgPathTracer::progress from this thread.  After cancellation the part
- * that was rendered is kept as the result.
+ * that was rendered is kept as the result, or the picture before when not
+ * every pixel had a sample yet.
  *
  * Returns: %TRUE on success; %FALSE with #G_IO_ERROR_CANCELLED,
  *   #G_IO_ERROR_PENDING (already running), #G_IO_ERROR_INVALID_ARGUMENT

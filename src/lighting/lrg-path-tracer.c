@@ -3860,6 +3860,9 @@ run_job (Job     *job,
 			shown = g_get_monotonic_time ();
 		}
 	}
+	/* stopped before every pixel had a sample: the picture before is better */
+	if (job->samples == 0)
+		return !g_cancellable_set_error_if_cancelled (job->cancellable, error);
 	finish_outputs (job);
 	job->seconds = (gdouble)(g_get_monotonic_time () - job->start) / (gdouble)G_TIME_SPAN_SECOND;
 	return !g_cancellable_set_error_if_cancelled (job->cancellable, error);
