@@ -437,6 +437,27 @@ test_folder (Fixture       *f,
 	g_assert_true (g_file_set_contents (file, "hellO", -1, NULL));
 	g_assert_null (lrg_asset_cache_find_folder (f->cache, key));
 	g_assert_false (g_file_test (kept, G_FILE_TEST_EXISTS));
+
+	/* one larger than the cache may be is still there for who made it, and the
+	 * first to go when the next one comes */
+	g_object_set (f->cache, "max-size", (guint64) 10, NULL);
+	{
+		g_autoptr(LrgAssetKey) later = lrg_asset_key_new ("maps", 2);
+		g_autofree gchar      *large = lrg_asset_cache_begin_folder (f->cache, key, NULL);
+		g_autofree gchar      *next = lrg_asset_cache_begin_folder (f->cache, later, NULL);
+		g_autofree gchar      *large_file = g_build_filename (large, "a.txt", NULL);
+		g_autofree gchar      *next_file = g_build_filename (next, "a.txt", NULL);
+		g_autofree gchar      *large_kept = NULL;
+		g_autofree gchar      *next_kept = NULL;
+
+		g_assert_true (g_file_set_contents (large_file, "larger than ten bytes", -1, NULL));
+		g_assert_true (g_file_set_contents (next_file, "larger than ten bytes", -1, NULL));
+		large_kept = lrg_asset_cache_finish_folder (f->cache, key, large);
+		g_assert_true (g_file_test (large_kept, G_FILE_TEST_IS_DIR));
+		next_kept = lrg_asset_cache_finish_folder (f->cache, later, next);
+		g_assert_true (g_file_test (next_kept, G_FILE_TEST_IS_DIR));
+		g_assert_false (g_file_test (large_kept, G_FILE_TEST_EXISTS));
+	}
 }
 
 /* ==========================================================================
