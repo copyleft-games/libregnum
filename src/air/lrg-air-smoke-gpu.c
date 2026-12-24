@@ -18,7 +18,8 @@
 #include "lrg-air-smoke-private.h"
 
 #define MOST_LEVELS 8
-#define MOST_PASSES 6u          /* of heat and smoke in a step */
+#define NEW_CYCLES  5u          /* of the pressure when the place is new */
+#define MOST_PASSES 8u          /* of heat and smoke in a step */
 
 typedef enum
 {
@@ -44,6 +45,7 @@ typedef enum
 	P_PASS,
 	P_READ,
 	P_PICTURE,
+	P_MOVE,
 	N_PROGRAMS
 } Program;
 
@@ -79,6 +81,7 @@ struct _SmokeGpu
 	gsize            offset[MOST_LEVELS];
 	gsize            all;
 	guint            most_patches;
+	gboolean         more;        /* the pressure has to be found anew */
 };
 
 #define HEAD \
@@ -233,6 +236,13 @@ static const gchar *push_source =
 	"uniform float u_dt;\n"
 	"uniform float u_swirl;\n"      /* times the edge of a cell */
 	"uniform float u_mix;\n"
+	"uniform float u_cells;\n"
+	/* see from_outside () in lrg-air-smoke.c */
+	"float share (float weight, float v, float there, float way) {\n"
+	"	float pull = 0.5 * u_cells * (v * v - there * there);\n"
+	"	if (v * way <= 0.0 || weight <= 0.0 || pull <= 0.0) return weight;\n"
+	"	return max (weight, min (pull, abs (v)) / max (abs (v - there), 1e-3));\n"
+	"}\n"
 	"vec3 swirl (int i) {\n"
 	"	if (C[i].w <= 0.0) return vec3 (0.0);\n"
 	"	int y = u_n.x, z = u_n.x * u_n.y;\n"
@@ -260,13 +270,13 @@ static const gchar *push_source =
 	"		if (u_swirl > 0.0) v[k] += u_dt * 0.5 * (here[k] + swirl (j)[k]);\n"
 	"		if (k == 1) {\n"
 	"			vec2 m = 0.5 * (S[i] + S[j]);\n"
-	"			v[k] += u_dt * 9.81 * (m.x / (293.15 + m.x) - m.y / 1.2);\n"
+	"			v[k] += u_dt * 9.81 * (m.x / max (293.15 + m.x, 50.0) - m.y / 1.2);\n"
 	"		}\n"
 	"		for (int b = 0; b < u_balls; b++)\n"
 	"			if (balls[b].v.w > 0.0)\n"
 	"				v[k] += balls[b].v.w * min (4.0 * in_ball (b, vec3 (c) + 0.5 + 0.5 * vec3 (AX[k])), 1.0) * (balls[b].v[k] - v[k]);\n"
-	"		v[k] = mix (v[k], e[k], e.w);\n"
-	"		if (C[j].w < 0.0) v[k] = mix (v[k], E[2 * j][k], E[2 * j].w);\n"
+	"		v[k] = mix (v[k], e[k], g.w < 0.0 ? share (e.w, v[k], e[k], 1.0) : e.w);\n"
+	"		if (C[j].w < 0.0) v[k] = mix (v[k], E[2 * j][k], share (E[2 * j].w, v[k], E[2 * j][k], -1.0));\n"
 	"	}\n"
 	"	V[i] = v;\n"
 	"}\n";
@@ -496,23 +506,31 @@ static const gchar *extend_source =
 	"	V[i] = v;\n"
 	"}\n";
 
+/* What leaves each cell, as a speed, into V.w; and the most of all. */
 static const gchar *fastest_source =
-	HEAD V_IN C_IN
+	HEAD V_IO C_IN
 	"layout(std430, binding = 1) buffer BF { uint most; };\n"
 	"void main () {\n"
 	"	ivec3 c = ivec3 (gl_GlobalInvocationID);\n"
 	"	if (any (greaterThanEqual (c, u_n))) return;\n"
 	"	int i = at (c);\n"
+	"	V[i].w = 0.0;\n"
 	"	if (C[i].w <= 0.0) return;\n"
 	"	int s[3] = int[3] (1, u_n.x, u_n.x * u_n.y);\n"
 	"	float sum = 0.0;\n"
 	"	for (int k = 0; k < 3; k++)\n"
 	"		sum += max (C[i][k] * V[i][k], 0.0) + max (-C[i - s[k]][k] * V[i - s[k]][k], 0.0);\n"
+	"	V[i].w = sum / C[i].w;\n"
 	"	atomicMax (most, floatBitsToUint (sum / C[i].w));\n"
 	"}\n";
 
+/* The fastest cell gives away no more than 0.6 of what it has in one go: when
+ * there are too few goes for that, heat and smoke go slower than the air does,
+ * all by the same share, so that nothing piles up.  corr () holds the sharper
+ * value to what the cell can give. */
 static const gchar *pass_source =
 	HEAD V_IN W_IN S_IN R_OUT C_IN
+	"layout(std430, binding = 7) readonly buffer BF { uint most; };\n"
 	"uniform float u_mix;\n"
 	"uniform float u_cells;\n"
 	"uniform float u_keep;\n"
@@ -521,20 +539,27 @@ static const gchar *pass_source =
 	"	vec2 m = a * b;\n"
 	"	return vec2 (m.x > 0.0 ? m.x / (a.x + b.x) : 0.0, m.y > 0.0 ? m.y / (a.y + b.y) : 0.0);\n"
 	"}\n"
+	"float cells = 0.0;\n"
+	"float corr (int from, float c) {\n"
+	"	float out_of = V[from].w * cells;\n"
+	"	return min (1.0 - abs (c), (1.0 - out_of) / max (out_of, 1e-6));\n"
+	"}\n"
 	"vec2 through (int i, int s, int k, bool before, bool after) {\n"
 	"	float g = C[i][k];\n"
 	"	if (g <= 0.0) return vec2 (0.0);\n"
-	"	float c = clamp (V[i][k] * u_cells, -0.9, 0.9);\n"
+	"	float c = clamp (V[i][k] * cells, -0.9, 0.9);\n"
 	"	vec2 a = S[i], b = S[i + s];\n"
+	/* no more than a tenth of the smaller cell; the ring has -1 */
+	"	float room = 0.1 * min (min (abs (C[i].w), abs (C[i + s].w)), 1.0);\n"
 	"	vec2 ahead = b - a, behind, value;\n"
 	"	if (c >= 0.0) {\n"
 	"		behind = before && C[i - s][k] > 0.0 ? a - S[i - s] : vec2 (0.0);\n"
-	"		value = a + (1.0 - c) * limited (ahead, behind);\n"
+	"		value = a + corr (i, c) * limited (ahead, behind);\n"
 	"	} else {\n"
 	"		behind = after && C[i + s][k] > 0.0 ? S[i + 2 * s] - b : vec2 (0.0);\n"
-	"		value = b - (1.0 + c) * limited (ahead, behind);\n"
+	"		value = b - corr (i + s, c) * limited (ahead, behind);\n"
 	"	}\n"
-	"	return g * (c * value - min (u_mix * (W[i].w + W[i + s].w), 0.1) * ahead);\n"
+	"	return g * (c * value - min (u_mix * (W[i].w + W[i + s].w), room) * ahead);\n"
 	"}\n"
 	"void main () {\n"
 	"	ivec3 c = ivec3 (gl_GlobalInvocationID);\n"
@@ -542,11 +567,17 @@ static const gchar *pass_source =
 	"	int i = at (c);\n"
 	"	float volume = C[i].w;\n"
 	"	vec2 m = S[i];\n"
+	"	cells = u_cells * min (1.0, 0.6 / max (uintBitsToFloat (most) * u_cells, 1e-6));\n"
 	"	if (volume > 0.0) {\n"
 	"		int s[3] = int[3] (1, u_n.x, u_n.x * u_n.y);\n"
 	"		vec2 sum = vec2 (0.0);\n"
-	"		for (int k = 0; k < 3; k++)\n"
+	"		float net = 0.0;\n"
+	"		for (int k = 0; k < 3; k++) {\n"
 	"			sum += through (i - s[k], s[k], k, c[k] > 1, true) - through (i, s[k], k, true, c[k] + 2 < u_n[k]);\n"
+	"			net += C[i - s[k]][k] * V[i - s[k]][k] - C[i][k] * V[i][k];\n"
+	"		}\n"
+	/* what flows in and not out, see pass_rows () */
+	"		sum.x -= net * cells * m.x;\n"
 	"		m += sum / volume;\n"
 	"		if (m.x > 0.0) m.x -= u_cool * m.x * min (m.x / 400.0, 1.0);\n"
 	"		m.y = max (m.y * u_keep, 0.0);\n"
@@ -599,6 +630,32 @@ static const gchar *picture_source =
 	"	imageStore (u_picture, c, vec4 (8700.0 * s.y, s.x, left (p, u_sun), left (p, vec3 (0.0, 1.0, 0.0))));\n"
 	"}\n";
 
+/* The box went by u_by cells: what was in it goes the other way, the rest comes
+ * from O, 5 numbers a cell. */
+static const gchar *move_source =
+	HEAD V_IN W_OUT S_IN R_OUT C_IN
+	"layout(std430, binding = 2) readonly buffer BP { float P[]; };\n"
+	"layout(std430, binding = 6) readonly buffer BO { float O[]; };\n"
+	"layout(std430, binding = 7) writeonly buffer BD { float D[]; };\n"
+	"uniform ivec3 u_by;\n"
+	"void main () {\n"
+	"	ivec3 c = ivec3 (gl_GlobalInvocationID);\n"
+	"	if (any (greaterThanEqual (c, u_n))) return;\n"
+	"	int i = at (c);\n"
+	"	ivec3 f = c + u_by;\n"
+	"	vec4 v = vec4 (O[5 * i], O[5 * i + 1], O[5 * i + 2], 0.0);\n"
+	"	vec2 s = vec2 (O[5 * i + 3], O[5 * i + 4]);\n"
+	"	float p = 0.0;\n"
+	"	if (all (greaterThan (f, ivec3 (0))) && all (lessThan (f, u_n - 1))) {\n"
+	"		v = V[at (f)];\n"
+	"		s = S[at (f)];\n"
+	"		p = P[at (f)];\n"
+	"	}\n"
+	"	W[i] = vec4 (mix (vec3 (0.0), v.xyz, greaterThan (C[i].xyz, vec3 (0.0))), 0.0);\n"
+	"	R[i] = s;\n"
+	"	D[i] = p;\n"
+	"}\n";
+
 static gint
 groups (gint cells)
 {
@@ -626,7 +683,7 @@ _lrg_air_smoke_gpu_new (LrgAirSmoke    *self,
 	const gchar *source[N_PROGRAMS] = { patch_source, emit_source, carry_source, carry_back_source, curl_source, push_source,
 		                                outflow_source, smooth_source, restrict_source, prolong_source, begin_source, sum_rho_source,
 		                                add_up_source, turn_source, apply_source, advance_source, correct_source,
-		                                extend_source, fastest_source, pass_source, read_source, picture_source };
+		                                extend_source, fastest_source, pass_source, read_source, picture_source, move_source };
 	SmokeGpu    *g = g_new0 (SmokeGpu, 1);
 	const gsize  n = self->total;
 	gint         size[3] = { self->n[0], self->n[1], self->n[2] };
@@ -853,7 +910,9 @@ solve_pressure (LrgAirSmoke *self)
 {
 	SmokeGpu *g = self->gpu;
 	guint     turn;
+	guint     cycles = g->more ? MAX (self->cycles, NEW_CYCLES) : self->cycles;
 
+	g->more = FALSE;
 	lrg_gpu_buffer_bind (g->p, 0);
 	lrg_gpu_buffer_bind (g->b, 1);
 	lrg_gpu_buffer_bind (g->m, 2);
@@ -863,7 +922,7 @@ solve_pressure (LrgAirSmoke *self)
 	lrg_gpu_buffer_bind (g->sums, 6);
 	lrg_gpu_buffer_bind (g->numbers, 7);
 	dispatch (self, P_BEGIN, self->n);
-	for (turn = 0; turn < self->cycles; turn++)
+	for (turn = 0; turn < cycles; turn++)
 	{
 		cycle (self);
 		dispatch (self, P_SUM_RHO, self->n);
@@ -890,7 +949,10 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 
 	lrg_gpu_compute_begin_timer (g->compute, "air.smoke");
 	if (self->place_new)
+	{
 		_lrg_air_smoke_gpu_place (self);
+		g->more = TRUE;
+	}
 	if (n_patches > 0)
 	{
 		lrg_gpu_buffer_write (g->patches, 0, self->patches->data, n_patches * sizeof (SmokeEdge));
@@ -900,6 +962,10 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 		lrg_gpu_compute_dispatch (g->compute, g->program[P_PATCH], (n_patches + 63u) / 64u, 1, 1);
 		lrg_gpu_compute_barrier (g->compute, LRG_GPU_BARRIER_STORAGE);
 	}
+	/* a blast that goes through more than two cells in a step */
+	for (i = 0; i < n_balls; i++)
+		if (balls[i].blend > 0.0f && cells * (fabsf (balls[i].velocity[0]) + fabsf (balls[i].velocity[1]) + fabsf (balls[i].velocity[2])) > 2.0f)
+			g->more = TRUE;
 	if (n_balls > 0)
 	{
 		gfloat packed[SMOKE_SOURCES][12];
@@ -933,6 +999,7 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 	lrg_gpu_program_set_float (g->program[P_CURL], "u_h", self->h);
 	dispatch (self, P_CURL, self->n);
 	lrg_gpu_program_set_float (g->program[P_PUSH], "u_dt", dt);
+	lrg_gpu_program_set_float (g->program[P_PUSH], "u_cells", cells);
 	lrg_gpu_program_set_float (g->program[P_PUSH], "u_swirl", self->swirl * self->h);
 	lrg_gpu_program_set_float (g->program[P_PUSH], "u_mix", self->mixing * self->mixing);
 	lrg_gpu_program_set_int (g->program[P_PUSH], "u_balls", (gint) n_balls);
@@ -945,7 +1012,8 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 	dispatch (self, P_CORRECT, self->n);
 	dispatch (self, P_EXTEND, self->n);
 
-	/* how many goes heat and smoke need: from some steps ago, with a reserve */
+	/* how many goes heat and smoke need: from some steps ago, with a reserve.
+	 * The card itself holds them to what this step allows. */
 	if (g->fastest_later != NULL && lrg_gpu_readback_is_ready (g->fastest_later))
 	{
 		GBytes *bytes = lrg_gpu_readback_get_bytes (g->fastest_later);
@@ -954,11 +1022,11 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 			memcpy (&self->fastest, g_bytes_get_data (bytes, NULL), sizeof self->fastest);
 		g_clear_object (&g->fastest_later);
 	}
+	lrg_gpu_buffer_write (g->fastest, 0, none, sizeof none);
+	lrg_gpu_buffer_bind (g->fastest, 1);
+	dispatch (self, P_FASTEST, self->n);
 	if (g->fastest_later == NULL)
 	{
-		lrg_gpu_buffer_write (g->fastest, 0, none, sizeof none);
-		lrg_gpu_buffer_bind (g->fastest, 1);
-		dispatch (self, P_FASTEST, self->n);
 		lrg_gpu_compute_barrier (g->compute, LRG_GPU_BARRIER_TRANSFER);
 		g->fastest_later = lrg_gpu_buffer_read_later (g->fastest, 0, 4);
 	}
@@ -967,6 +1035,7 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 			self->fastest = MAX (self->fastest, fabsf (balls[i].velocity[0]) + fabsf (balls[i].velocity[1]) + fabsf (balls[i].velocity[2]));
 	goes = CLAMP ((guint) ceilf (1.2f * self->fastest * cells / 0.6f), 1u, MOST_PASSES);
 	lrg_gpu_buffer_bind (g->w, 1);
+	lrg_gpu_buffer_bind (g->fastest, 7);
 	lrg_gpu_program_set_float (g->program[P_PASS], "u_mix", self->mixing * self->mixing * dt / (gfloat) goes);
 	lrg_gpu_program_set_float (g->program[P_PASS], "u_cells", cells / (gfloat) goes);
 	lrg_gpu_program_set_float (g->program[P_PASS], "u_keep", expf (-self->fading * dt / (gfloat) goes));
@@ -1030,28 +1099,66 @@ _lrg_air_smoke_gpu_read (LrgAirSmoke *self,
 }
 
 void
-_lrg_air_smoke_gpu_write (LrgAirSmoke  *self,
-                          const gfloat *velocity,
-                          const gfloat *scalars)
+_lrg_air_smoke_gpu_fill (LrgAirSmoke  *self,
+                         const gfloat *fresh)
 {
-	SmokeGpu *g = self->gpu;
-
-	lrg_gpu_buffer_write (g->v, 0, velocity, 16u * self->total);
-	lrg_gpu_buffer_write (g->s, 0, scalars, 8u * self->total);
-	lrg_gpu_buffer_clear (g->pressure);
-	lrg_gpu_buffer_clear (g->e);
-	g_clear_object (&g->out_later);
+	/* nothing was in a box that comes from that far */
+	_lrg_air_smoke_gpu_move (self, self->n, fresh);
 }
 
 void
-_lrg_air_smoke_gpu_raw (LrgAirSmoke *self,
-                        gfloat      *velocity,
-                        gfloat      *scalars)
+_lrg_air_smoke_gpu_move (LrgAirSmoke  *self,
+                         const gint   *by,
+                         const gfloat *fresh)
 {
-	SmokeGpu *g = self->gpu;
+	SmokeGpu     *g = self->gpu;
+	const gsize   size = 5u * self->total;
+	gfloat       *last = g_memdup2 (fresh, size * sizeof *fresh);
+	LrgGpuBuffer *t;
+	gint          c[3];
+	gsize         i = 0;
 
-	(void) lrg_gpu_buffer_read (g->v, 0, 16u * self->total, velocity);
-	(void) lrg_gpu_buffer_read (g->s, 0, 8u * self->total, scalars);
+	/* the numbers other systems read go along, those of some steps ago: the
+	 * card is not waited for */
+	for (c[2] = 0; c[2] < self->n[2]; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++, i++)
+			{
+				gint     f[3] = { c[0] + by[0], c[1] + by[1], c[2] + by[2] };
+				gboolean in = TRUE;
+				guint    k;
+
+				for (k = 0; k < 3; k++)
+					in = in && f[k] > 0 && f[k] < self->n[k] - 1;
+				if (in)
+					memcpy (last + 5u * i, g->last + 5u * ((gsize) f[0] + (gsize) self->n[0] * ((gsize) f[1] + (gsize) self->n[1] * (gsize) f[2])),
+					        5u * sizeof *last);
+			}
+	g_free (g->last);
+	g->last = last;
+	g_clear_object (&g->out_later);
+
+	_lrg_air_smoke_gpu_place (self);
+	self->place_new = FALSE;
+	lrg_gpu_buffer_write (g->out, 0, fresh, size * sizeof *fresh);
+	lrg_gpu_buffer_clear (g->e);
+	lrg_gpu_buffer_bind (g->v, 0);
+	lrg_gpu_buffer_bind (g->w, 1);
+	lrg_gpu_buffer_bind (g->pressure, 2);
+	lrg_gpu_buffer_bind (g->s, 3);
+	lrg_gpu_buffer_bind (g->r, 4);
+	lrg_gpu_buffer_bind (g->c, 5);
+	lrg_gpu_buffer_bind (g->out, 6);
+	lrg_gpu_buffer_bind (g->d, 7);
+	lrg_gpu_program_set_ints (g->program[P_MOVE], "u_by", by, 3);
+	dispatch (self, P_MOVE, self->n);
+#define SWAP(a, b) t = g->a, g->a = g->b, g->b = t
+	SWAP (v, w);
+	SWAP (s, r);
+	SWAP (pressure, d);
+#undef SWAP
+	/* the new part has no pressure yet */
+	g->more = TRUE;
 }
 
 guint

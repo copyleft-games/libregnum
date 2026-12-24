@@ -131,13 +131,13 @@ G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_step  (LrgAirSmoke     *self,
 G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_read  (LrgAirSmoke     *self,
                                                      gboolean         now,
                                                      gfloat          *out);
-G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_write (LrgAirSmoke     *self,
-                                                     const gfloat    *velocity,
-                                                     const gfloat    *scalars);
-/* The faces' velocities (4 a cell) and heat and smoke (2 a cell). */
-G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_raw   (LrgAirSmoke     *self,
-                                                     gfloat          *velocity,
-                                                     gfloat          *scalars);
+/* Velocity, heat and smoke, 5 numbers a cell, into all cells; or into those that
+ * were not in the box before it went by @by cells, the others keep theirs. */
+G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_fill  (LrgAirSmoke     *self,
+                                                     const gfloat    *fresh);
+G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_move  (LrgAirSmoke     *self,
+                                                     const gint      *by,
+                                                     const gfloat    *fresh);
 /* Makes the picture of it for drawing: a 3D texture, GL id. */
 G_GNUC_INTERNAL guint      _lrg_air_smoke_gpu_texture (LrgAirSmoke   *self,
                                                        const gfloat  *to_sun);
