@@ -606,7 +606,8 @@ test_patches (void)
 			const gfloat y = (gfloat) g_rand_double_range (rand, 0.0, 5.9);
 			const gfloat z = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
 
-			g_assert_cmpfloat_with_epsilon (depth_at (flow, x, y, z, NULL), depth_at (fresh, x, y, z, NULL), 1e-4);
+			/* the links are in another order, and in five seconds rounding becomes more */
+			g_assert_cmpfloat_with_epsilon (depth_at (flow, x, y, z, NULL), depth_at (fresh, x, y, z, NULL), 1e-3);
 		}
 		check_books (flow);
 	}

@@ -940,7 +940,11 @@ sample_fields (LrgBuoyancy     *self,
 
 		if (self->gates->len > 0 && is_shut (self, f))
 			continue;
-		if (lrg_liquid_field_sample (f, point, &s) && s.surface > s.floor + 1e-4f &&
+		if (!lrg_liquid_field_sample (f, point, &s))
+			continue;
+		if (LRG_IS_LIQUID_FLOW (f))
+			(void) _lrg_liquid_flow_is_full (LRG_LIQUID_FLOW (f), point, &s.surface);
+		if (s.surface > s.floor + 1e-4f &&
 		    (!found || s.surface > out->surface))
 		{
 			*out = s;

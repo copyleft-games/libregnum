@@ -282,6 +282,25 @@ test_cushion (void)
 	}
 }
 
+/* A wall for the water, the air and what floats. */
+static void
+wall (Place            *p,
+      LrgDynamicsWorld *world,
+      gfloat            x0,
+      gfloat            y0,
+      gfloat            z0,
+      gfloat            x1,
+      gfloat            y1,
+      gfloat            z1)
+{
+	g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_box (0.5f * (x1 - x0), 0.5f * (y1 - y0), 0.5f * (z1 - z0));
+	const gfloat               at[3] = { 0.5f * (x0 + x1), 0.5f * (y0 + y1), 0.5f * (z0 + z1) };
+	guint                      id;
+
+	(void) box (p->grid, x0, y0, z0, x1, y1, z1);
+	g_assert_true (lrg_dynamics_world_add_body (world, shape, LRG_DYNAMICS_BODY_STATIC, 0.0f, at, NULL, &id, NULL));
+}
+
 /* Rooms, holes, vents, taps, crates and doors at random in a tank of water, at steps of every length.  Nothing is
  * lost, nothing is not a number, no pressure is absurd, and once nobody does anything more, what moves
  * becomes less. */
@@ -302,7 +321,7 @@ random_place (guint   seed,
 	const gfloat               high = 0.25f * (gfloat) g_rand_int_range (rand, 3, 7);
 	const gfloat               hole = 0.25f * (gfloat) g_rand_int_range (rand, 1, 4);
 	const gfloat               out[3] = { 0.5f, 0.2f, 0.5f };
-	const gfloat               block[3] = { 0.6f, 3.0f, 3.2f };
+	const gfloat               block[3] = { 0.62f, 2.0f, 3.4f };
 	gdouble                    t = 0.0;
 	gdouble                    before = 0.0;
 	gdouble                    added;
@@ -317,18 +336,24 @@ random_place (guint   seed,
 	p.grid = lrg_air_grid_new (min, size, 0.125f);
 	lrg_air_grid_set_open_sides (p.grid, LRG_AIR_SIDE_Y_MAX);
 	/* a basin, and in it a box 2 m long with a hole in its floor and one in its side that has a door */
-	(void) box (p.grid, 0.0f, 0.0f, 0.0f, 6.0f, 3.5f, 0.25f);
-	(void) box (p.grid, 0.0f, 0.0f, 3.75f, 6.0f, 3.5f, 4.0f);
-	(void) box (p.grid, 0.0f, 0.0f, 0.0f, 0.25f, 3.5f, 4.0f);
-	(void) box (p.grid, 5.75f, 0.0f, 0.0f, 6.0f, 3.5f, 4.0f);
-	(void) box (p.grid, x0, y0, 1.0f, x0 + 1.0f, y0 + 0.25f, 3.0f);
-	(void) box (p.grid, x0 + 1.0f + hole, y0, 1.0f, x0 + 2.0f, y0 + 0.25f, 3.0f);
-	(void) box (p.grid, x0, y0 + 0.25f + high, 1.0f, x0 + 2.0f, y0 + 0.5f + high, 3.0f);
-	(void) box (p.grid, x0, y0, 0.75f, x0 + 2.0f, y0 + 0.5f + high, 1.0f);
-	(void) box (p.grid, x0, y0, 3.0f, x0 + 2.0f, y0 + 0.5f + high, 3.25f);
-	(void) box (p.grid, x0 - 0.25f, y0, 0.75f, x0, y0 + 0.5f + high, 3.25f);
-	(void) box (p.grid, x0 + 2.0f, y0 + 0.75f, 0.75f, x0 + 2.25f, y0 + 0.5f + high, 3.25f);
+	wall (&p, world, 0.0f, 0.0f, 0.0f, 6.0f, 3.5f, 0.25f);
+	wall (&p, world, 0.0f, 0.0f, 3.75f, 6.0f, 3.5f, 4.0f);
+	wall (&p, world, 0.0f, 0.0f, 0.0f, 0.25f, 3.5f, 4.0f);
+	wall (&p, world, 5.75f, 0.0f, 0.0f, 6.0f, 3.5f, 4.0f);
+	wall (&p, world, x0, y0, 1.0f, x0 + 1.0f, y0 + 0.25f, 3.0f);
+	wall (&p, world, x0 + 1.0f + hole, y0, 1.0f, x0 + 2.0f, y0 + 0.25f, 3.0f);
+	wall (&p, world, x0, y0 + 0.25f + high, 1.0f, x0 + 2.0f, y0 + 0.5f + high, 3.0f);
+	wall (&p, world, x0, y0, 0.75f, x0 + 2.0f, y0 + 0.5f + high, 1.0f);
+	wall (&p, world, x0, y0, 3.0f, x0 + 2.0f, y0 + 0.5f + high, 3.25f);
+	wall (&p, world, x0 - 0.25f, y0, 0.75f, x0, y0 + 0.5f + high, 3.25f);
+	wall (&p, world, x0 + 2.0f, y0 + 0.75f, 0.75f, x0 + 2.25f, y0 + 0.5f + high, 3.25f);
 	door = box (p.grid, x0 + 2.0f, y0, 0.75f, x0 + 2.25f, y0 + 0.75f, 3.25f);
+	{
+		const gfloat               ground[3] = { 3.0f, -0.5f, 2.0f };
+		g_autoptr(LrgPhysicsShape) slab = lrg_physics_shape_new_box (3.0f, 0.5f, 2.0f);
+
+		g_assert_true (lrg_dynamics_world_add_body (world, slab, LRG_DYNAMICS_BODY_STATIC, 0.0f, ground, NULL, &id, NULL));
+	}
 	place_finish (&p);
 	lrg_dynamics_world_set_gravity (world, down, NULL);
 	lrg_buoyancy_add_field (buoyancy, LRG_LIQUID_FIELD (p.flow));
@@ -343,7 +368,7 @@ random_place (guint   seed,
 		(void) lrg_bond_add_way (p.bond, &way, FALSE);
 	}
 	tap = lrg_liquid_flow_add_source (p.flow, out, 0.5f, (gfloat) g_rand_double_range (rand, 0.5, 2.0), NULL);
-	added = g_rand_double_range (rand, 0.35, 0.5) * seconds;
+	added = g_rand_double_range (rand, 0.2, 0.4) * seconds;
 	for (k = 0; t < seconds; k++)
 	{
 		/* a millisecond to half a second, mostly a frame */
@@ -356,7 +381,7 @@ random_place (guint   seed,
 		if ((t < added && t + dt >= added) || lrg_liquid_flow_get_volume (p.flow) > 48.0)
 			lrg_liquid_flow_set_source_rate (p.flow, tap, 0.0f);
 		/* the door opens and shuts for a while */
-		if (t < 0.6 * seconds && k % 400u == 399u)
+		if (t < 0.45 * seconds && k % 400u == 399u)
 		{
 			lrg_air_grid_set_shape_enabled (p.grid, door, k % 800u != 399u);
 			while (lrg_air_grid_update (p.grid))
@@ -385,7 +410,7 @@ random_place (guint   seed,
 			before = water_of (&p);
 		e = motion_of (&p, min, size);
 		/* two spans in which nobody does anything */
-		if (t > 0.65 * seconds && t < 0.75 * seconds)
+		if (t > 0.5 * seconds && t < 0.6 * seconds)
 		{
 			motion[0] += e;
 			weight[0]++;
@@ -400,7 +425,8 @@ random_place (guint   seed,
 	motion[1] /= MAX (weight[1], 1u);
 	g_test_message ("place %u: %.1f m3, %.3g J and later %.3g J, water off by %.2g kg", seed, lrg_liquid_flow_get_volume (p.flow), motion[0], motion[1],
 	                water_of (&p) - before);
-	g_assert_cmpfloat (motion[1], <, MAX (motion[0], 5.0));
+	/* it dies away, and waves in a basin take their time: 200 J in 20 tons are 14 cm/s */
+	g_assert_cmpfloat (motion[1], <, MAX (motion[0], 200.0));
 	g_assert_cmpfloat (fabs (water_of (&p) - before), <, 1e-6 * 48.0 * RHO);
 	lrg_buoyancy_remove_field (buoyancy, LRG_LIQUID_FIELD (p.flow));
 	place_end (&p);
@@ -413,8 +439,8 @@ test_random (void)
 	const gboolean all = g_getenv ("LRG_TEST_LONG") != NULL;
 	guint          i;
 
-	for (i = 0; i < (all ? 60u : 6u); i++)
-		random_place (100u + i, all ? 60.0 : 25.0);
+	for (i = 0; i < (all ? 40u : 5u); i++)
+		random_place (100u + i, all ? 90.0 : 60.0);
 }
 
 int

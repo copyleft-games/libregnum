@@ -64,6 +64,29 @@ main (void)
 
 All of it goes into an implicit solution for the acceleration, so light things are calm at 60 steps a second and final speeds do not depend on the step. A body that comes to rest goes to sleep; it wakes when the surface moves by 2 mm. The world's own damping of a body, which stands for air, does not count while it is in liquid.
 
+** Who takes room
+:PROPERTIES:
+:CUSTOM_ID: liquid-displacement
+:END:
+What goes into liquid pushes as much of it aside, and what leaves lets it back. In a closed place the level rises by the volume over the area; in an open one it runs away or over the rim.
+
+| What | |
+|------+-|
+| dynamic bodies | always, with their real shape |
+| kinematic bodies: a lift, a block on a crane, a person's capsule | always, and they drag liquid along |
+| static bodies | after =lrg_buoyancy_set_body_displaces()=: mostly they are the ground |
+| walls in the grid of an =LrgLiquidFlow=: doors, pistons, what breaks | by themselves, to a cell; a body in the same place is not counted again |
+| vessels of an =LrgBond=: bells, tanks | by themselves, unless =lrg_bond_set_vessel_displaces()= says no |
+
+| In | |
+|----+-|
+| =LrgLiquidFlow= | makes a wave as high as volume and speed give, and runs over rims |
+| =LrgLiquidBasin= | rises once =lrg_liquid_basin_set_closed()= has given it a rim; =lrg_liquid_basin_get_overflow()= is what ran over |
+| =LrgBond= | =lrg_bond_get_vessels()= is the liquid in all tanks as a field: give it to the =LrgBuoyancy=; =bond3d= does |
+| =LrgLiquidParticles= | by its solver, once the body is a collider |
+
+What a body displaces is spread over two and a half times its shadow at least, so that it does not lift itself, and moves along with it.
+
 =lrg_buoyancy_get_state()= tells what happened in the last substep (=LrgBuoyancyState=, =lrg_buoyancy_state_copy()=, =lrg_buoyancy_state_free()=, =lrg_buoyancy_state_get_type()=). The signal =splash= comes with an =LrgLiquidSplash= (=lrg_liquid_splash_copy()=, =lrg_liquid_splash_free()=, =lrg_liquid_splash_get_type()=) when something falls in faster than 0.25 m/s; =lrg_liquid_sound_add_splash()= takes it.
 
 ** Checks
@@ -83,10 +106,23 @@ All of it goes into an implicit solution for the acceleration, so light things a
 | 300 boxes that go under, in flat and choppy water | turn no faster than they fell | yes |
 | Largest blow on a ball at entry | von Karman, 4/\pi at 0.29 r | 1.287 at 0.31 r |
 
+=tests/test-liquid-displace.c=, a closed pool of 9 m^{2}, 1 m deep, and others:
+
+| Check | Against | Result |
+|-------+---------+--------|
+| A crate of 250 kg let go in it | Archimedes, +27.83 mm | +27.88, at rest in 20 s |
+| A block of 0.5 m^{3} let down by the game, put there, as a wall of the grid | Archimedes, +55.56 mm | +55.53 to 55.56 |
+| An empty tank under water, a diving bell | the volume of the air | within 0.3 mm |
+| A block 1 m long that sinks at 0.1, 0.3, 0.6 m/s: its wave | long waves (Stoker 1957): 15.8, 46.3, 89.8 mm | 16.3, 48.4, 86.6 |
+| 100 l into a tank that is full to its lip | what runs over | 100.0 l |
+| 4 l into a box of particles | Archimedes, 25 mm | 25.0 |
+
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: liquid-bodies-limits
 :END:
+- The water of an =LrgWaterComponent= (a lake, a sea, a =water3d= pool) does not rise.
+- A solitary wave needs dispersion, which long waves do not have: tall ones break into a bore instead.
 - A boat needs a hull that is closed as a whole: the inside of an open mesh counts as wet.
 - The surface is sampled at nine points over the shadow of a body: waves shorter than that pass through it.
 - No cavity behind fast bodies, no lift of wings and sails, no planing.

@@ -127,7 +127,17 @@ test-bond-rooms /bond/rooms/cabin
 test-bond-rooms /bond/rooms/push
 test-bond-rooms /bond/rooms/vented
 test-bond-level /bond/level/plays
-test-bond-level /bond/level/bell"
+test-bond-level /bond/level/bell
+test-bond-full /bond/full/vent
+test-liquid-displace /liquid/displace/floats
+test-liquid-displace /liquid/displace/moved
+test-liquid-displace /liquid/displace/placed
+test-liquid-displace /liquid/displace/walls
+test-liquid-displace /liquid/displace/bell
+test-liquid-displace /liquid/displace/wave
+test-liquid-displace /liquid/displace/basin
+test-liquid-displace /liquid/displace/tank
+test-liquid-displace /liquid/displace/particles"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

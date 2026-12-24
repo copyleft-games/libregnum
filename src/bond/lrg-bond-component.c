@@ -20,6 +20,7 @@
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-air-sound-private.h"
 #include "../graphics/lrg-material.h"
+#include "../graphics/lrg-water-surface-private.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-component-private.h"
 #include "../liquid/lrg-liquid-private.h"
@@ -2179,18 +2180,24 @@ shape_vessels (LrgBondComponent *self,
 	g_autoptr(GArray)    body = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	gfloat               holes[LRG_WATER_SURFACE_MAX_HOLES][5];
 	guint                n_holes = 0;
+	guint                loose = 0;
 	guint                i;
 	guint                k;
 
-	for (i = 0; i < vessels->len; i++)
+	/* bells last: the surface in them is not the top of a body of their own */
+	for (i = 0; i < 2u * vessels->len; i++)
 	{
-		LrgVesselComponent *v = g_ptr_array_index (vessels, i);
+		LrgVesselComponent *v = g_ptr_array_index (vessels, i % vessels->len);
 		const guint         n = MAX (v->round, 3u);
 		LrgBondVessel       state;
 		const guint32       first = corners->len / 3;
 		gfloat              radius;
 		gfloat              top;
 
+		if (i == vessels->len)
+			loose = faces->len;
+		if (v->open_bottom != (i >= vessels->len))
+			continue;
 		if (v->round == 0 || v->bond != self->bond || !lrg_bond_get_vessel (self->bond, v->id, &state))
 			continue;
 		/* a body of that many sides has the area of the vessel */
@@ -2226,7 +2233,6 @@ shape_vessels (LrgBondComponent *self,
 			const gfloat  b[3] = { state.position[0] + radius * sinf (next), top, state.position[2] + radius * cosf (next) };
 			const gfloat  c[3] = { b[0], low, b[2] };
 			const gfloat  d[3] = { a[0], low, a[2] };
-			const gfloat  up[3] = { state.position[0], top, state.position[2] };
 			const gfloat  down[3] = { state.position[0], low, state.position[2] };
 			const guint32 face[3] = { first, first + k, first + k + 1u };
 
@@ -2235,9 +2241,6 @@ shape_vessels (LrgBondComponent *self,
 				g_array_append_vals (faces, face, 3);
 			if (v->open_bottom)
 				continue;
-			g_array_append_vals (body, up, 3);
-			g_array_append_vals (body, a, 3);
-			g_array_append_vals (body, b, 3);
 			g_array_append_vals (body, down, 3);
 			g_array_append_vals (body, c, 3);
 			g_array_append_vals (body, d, 3);
@@ -2259,6 +2262,7 @@ shape_vessels (LrgBondComponent *self,
 		lrg_liquid_setup_surface (self->bond->liquids[0].liquid, self->look);
 		lrg_water_surface_set_ripples (self->look, 0.02f, 0.8f, 0.05f);
 	}
+	_lrg_water_surface_set_loose (self->look, loose);
 	lrg_water_surface_set_moving_mesh (self->look, (const gfloat *) (gpointer) corners->data, corners->len, NULL, NULL,
 	                                   (const guint32 *) (gpointer) faces->data, faces->len);
 	lrg_water_surface_set_body (self->look, (const gfloat *) (gpointer) body->data, body->len);

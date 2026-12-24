@@ -35,7 +35,7 @@ One =bond3d= anywhere joins what the level has: the rooms of its =air-flow3d= (o
 | Component | |
 |-----------+-|
 | =bond3d= (=LrgBondComponent=, =lrg_bond_component_new()=, =lrg_bond_component_find()=, =lrg_bond_component_get_bond()=) | =push-bodies=: liquid presses on hatches, vessels carry their bodies; =sounds=: bubbles that burst and gas that rushes from pipes are heard. An =LrgSaveable=; =air3d= saves it too |
-| =vessel3d= (=LrgVesselComponent=, =lrg_vessel_component_new()=, =lrg_vessel_component_get_state()=) | its entity is the middle of its bottom. =area=, =height=, =open-top=, =open-bottom=; at the start =liquid=, =fill=, =temperature=, =gas=, =pressure= (-1: the air around); =watts=, =wall=. On a dynamic body its content weighs, and the air of a bell lifts (=carries=). =shows= names an entity 1 m high that is stretched to the liquid |
+| =vessel3d= (=LrgVesselComponent=, =lrg_vessel_component_new()=, =lrg_vessel_component_get_state()=) | its entity is the middle of its bottom. =area=, =height=, =open-top=, =open-bottom=; at the start =liquid=, =fill=, =temperature=, =gas=, =pressure= (-1: the air around); =watts=, =wall=. On a dynamic body its content weighs, and the air of a bell lifts (=carries=). =sides= draws the liquid in it as an upright body, 4 for a box and 32 for a round one, and leaves the air of a bell out of the water around it; =shows= names an entity 1 m high that is stretched to the liquid. =displaces=: the water around it rises. Bodies of the level float in it |
 | =pipe3d= (=LrgPipeComponent=, =lrg_pipe_component_new()=, =lrg_pipe_component_get_flow()=) | from its entity to =to-x=, =to-y=, =to-z= beside it. =from= and =to= name entities with vessels; empty is whatever is there. =diameter=, =length= (0: straight; ends less than 10 cm apart are a hole), =tall=, =roughness=, =loss=, =crest=, =primed=, =open=, =check=, =pump-pressure=, =pump-flow= |
 | =hatch3d= (=LrgHatchComponent=, =lrg_hatch_component_new()=, =lrg_hatch_component_get_load()=) | =size-x=, =size-y=, =size-z= of a door whose entity is the middle of the leaf. The force acts on its body, and =get_load= says it, with what a hand at the edge would need |
 | =dew3d= (=LrgDewComponent=, =lrg_dew_component_new()=, =lrg_dew_component_get_fog()=) | a pane whose +z side looks into the room. The colour and roughness of its mesh follow (=show=): give it a material of its own |
@@ -62,7 +62,7 @@ build/release/examples/air-water --film /tmp/works.mp4     # with its sound
 build/release/examples/air-water --numbers                 # what the gauges say
 #+end_src
 
-=data/bond/works.rlevel=, an ordinary level. The program opens taps and valves, lets the bell down and moves the camera.
+=data/bond/works.rlevel=, an ordinary level, and =brim.rlevel=, a tank that is full to its lip. The program opens taps and valves, lets a bell and a block down and moves the camera.
 
 [[file:images/cabin.png]]
 

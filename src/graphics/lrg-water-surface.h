@@ -847,16 +847,18 @@ lrg_water_surface_draw_depth (LrgWaterSurface *self,
 /**
  * lrg_water_surface_set_body:
  * @self: an #LrgWaterSurface
- * @triangles: (array length=n_floats) (nullable): x, y, z of the corners of
- *   closed bodies, counter-clockwise from outside; %NULL for none
+ * @triangles: (array length=n_floats) (nullable): x, y, z of the corners,
+ *   counter-clockwise from outside; %NULL for none
  * @n_floats: nine for each triangle
  *
- * Tells where the liquid under the surface is, so that it is seen from all
- * sides: through a glass wall, from below, with air in it.  What lies behind
- * it is absorbed (lrg_water_surface_set_absorption()) by as many metres of
- * liquid as there are before it, instead of all from the surface to the
- * ground.  Only with lrg_water_surface_capture_scene().  The body itself is not drawn;
- * its surface is a moving mesh or a patch.
+ * Makes a body of the liquid under the moving mesh
+ * (lrg_water_surface_set_moving_mesh(), which is its top): these are its sides
+ * and where it touches a ceiling.  What rests on something opaque may be left
+ * out.  Then it is seen from all sides, through a glass wall, from below, with
+ * air in it: what lies behind is absorbed
+ * (lrg_water_surface_set_absorption()) by as many metres of liquid as there are
+ * before it, instead of all from the surface to the ground.  Only with
+ * lrg_water_surface_capture_scene().
  *
  * Since: 0.36
  */

@@ -23,6 +23,7 @@
 #include "lrg-liquid-flow.h"
 #include "lrg-liquid-private.h"
 #include "lrg-liquid-flow-private.h"
+#include "../graphics/lrg-water-surface-private.h"
 #include "../core/lrg-worker-team-private.h"
 
 G_DEFINE_BOXED_TYPE (LrgLiquidFall, lrg_liquid_fall, lrg_liquid_fall_copy, lrg_liquid_fall_free)
@@ -38,6 +39,7 @@ G_DEFINE_BOXED_TYPE (LrgLiquidFall, lrg_liquid_fall, lrg_liquid_fall_copy, lrg_l
 #define MAX_STEPS  (400)
 #define GRAIN      (512)    /* spans or links a worker takes at once */
 #define FASTEST    (25.0)   /* m/s: nothing on a floor flows faster */
+#define THIN       (0.003)  /* m under a ceiling: less is no surface but a film of air */
 #define HATCH      (256u)   /* spans: what is larger is no hatch */
 #define MOST       (1e9)    /* m3 at once: more is a mistake */
 #define SOUND      (1480.0) /* m/s in the liquid, for a room that is full of it */
@@ -229,6 +231,7 @@ struct _LrgLiquidFlow
 	gboolean           surface_dirty;
 	struct _Skin      *skin;           /* while it is made: for the workers */
 	guint32           *seen;
+	gfloat            *crown;          /* 4 per span: the heights of its corners */
 	gint32            *near;           /* 4 per span: who has the same surface at its sides, */
 	guint              near_room;      /* and for how many spans that is */
 	LrgWaterSurface   *shown;          /* weak: who got the mesh */
@@ -1415,7 +1418,6 @@ static void remember_pass (guint first, guint last, guint worker, gpointer data)
 static void moved_pass    (guint first, guint last, guint worker, gpointer data);
 static void commit_pass   (guint first, guint last, guint worker, gpointer data);
 static void wave_pass     (guint first, guint last, guint worker, gpointer data);
-static void near_pass     (guint first, guint last, guint worker, gpointer data);
 
 /* Runs a pass over spans or links, on several threads when it is worth it: that
  * is, when it takes a third of a millisecond at least.  Threads have to be
@@ -1426,7 +1428,7 @@ run_pass (LrgLiquidFlow *self,
           guint          n,
           LrgWorkerFunc  func)
 {
-	const gboolean light = func == remember_pass || func == commit_pass || func == moved_pass || func == wave_pass || func == near_pass;
+	const gboolean light = func == remember_pass || func == commit_pass || func == moved_pass || func == wave_pass;
 
 	if (n < (light ? 65536u : 8192u))
 	{
@@ -1453,6 +1455,9 @@ flux_pass (guint    first,
 		Flux         *flux = FLUX (self, number);
 
 		link_flux (self, LINK (self, number), flux, self->dt);
+		/* what has run dry gives nothing, however fast it was */
+		if (flux->q != 0.0 && !self->active[flux->q > 0.0 ? LINK (self, number)->a : LINK (self, number)->b])
+			flux->q = flux->momentum[2] = 0.0;
 		flux->when = self->now;
 		flux->taken = 0;
 	}
@@ -1922,7 +1927,8 @@ find_throat (LrgLiquidFlow *self,
 		{
 			Link *k = LINK (self, LINK_OF (self, e));
 
-			if (k->sill >= top - 0.02f || k->top > top + 0.02f)
+			/* another ceiling makes another hole of it */
+			if (k->sill >= top - 0.02f || k->top != top)
 				continue;
 			k->throat = throat;
 			k->rise = rise;
@@ -1942,6 +1948,7 @@ make_gate (LrgLiquidFlow *self,
 	const gdouble nu = self->liquid->viscosity / self->liquid->density;
 	const gdouble middle = 0.5 * (l->sill + l->top);
 	gdouble       eta[2];
+	gdouble       speed[2];          /* squared */
 	gdouble       length;
 	Gate          gate;
 	guint         k;
@@ -1957,6 +1964,8 @@ make_gate (LrgLiquidFlow *self,
 		const guint pocket = pocket_over (self, at[k]);
 
 		eta[k] = head_of (self, at[k]);
+		speed[k] = self->h[at[k]] > 0.01 ? (self->mx[at[k]] * self->mx[at[k]] + self->mz[at[k]] * self->mz[at[k]]) / (self->h[at[k]] * self->h[at[k]])
+		                                 : 0.0;
 		gate.end[k] = self->brim_of[at[k]] != 0 ? (gint32) self->brim_of[at[k]] - 1
 		              : pocket != 0 ? (gint32) (self->brims->len + pocket - 1u) : -1;
 		if (self->brim_of[at[k]] == 0)
@@ -1979,6 +1988,11 @@ make_gate (LrgLiquidFlow *self,
 		/* it shoots out against the air when the liquid behind is low */
 		if (self->brim_of[at[1u - k]] == 0)
 			gate.held[k] = MAX (middle - eta[1u - k], 0.0);
+		/* What is faster behind has got that from its pressure, and what is slower does not give
+		 * it all back: else a passage under water would pump, round and round.  The loss of a
+		 * sharp opening has it in it. */
+		if (self->brim_of[at[1u - k]] != 0 && gate.loss[k] < 0.5 * self->dt / (2.0 * depth * length))
+			gate.held[k] += MAX (speed[1u - k] - speed[k], 0.0) / (2.0 * g);
 		/* what flows through a full span is not taken from what is in it */
 		if (self->brim_of[at[k]] == 0)
 			gate.most[k] = 0.9 * self->h[at[k]] * s->area * self->dx / (self->dt * l->width);
@@ -2491,6 +2505,7 @@ spans_around (LrgLiquidFlow *self,
 	const gdouble reach = MAX (radius / self->dx, 1.5);
 	const gint    middle = span_near (self, point);
 	guint32       first = (guint32) middle;
+	gboolean      free;
 	guint         k;
 
 	g_array_set_size (out, 0);
@@ -2503,6 +2518,7 @@ spans_around (LrgLiquidFlow *self,
 		self->look = 1;
 	}
 	self->looked[first] = self->look;
+	free = self->h[first] < SPAN (self, first)->room - THIN;
 	g_array_append_val (out, first);
 	for (k = 0; k < out->len; k++)
 	{
@@ -2520,8 +2536,10 @@ spans_around (LrgLiquidFlow *self,
 			const Link   *l = LINK (self, LINK_OF (self, e));
 			const guint32 t = l->a == s ? l->b : l->a;
 
-			/* not behind a wall, nor what is under another roof */
-			if (self->looked[t] == self->look || !(l->sill < head_of (self, s)))
+			/* Not behind a wall; and where there is a surface it takes what comes, not a
+			 * place beside it that is full: that would be a blow. */
+			if (self->looked[t] == self->look || !(l->sill < head_of (self, s))
+			    || (free && self->h[t] >= SPAN (self, t)->room - THIN))
 				continue;
 			self->looked[t] = self->look;
 			g_array_append_val (out, t);
@@ -2848,6 +2866,7 @@ lrg_liquid_flow_finalize (GObject *object)
 	g_free (self->over);
 	g_free (self->brim_of);
 	g_free (self->near);
+	g_free (self->crown);
 	g_free (self->unknown);
 	g_free (self->pocket_had);
 	g_array_unref (self->gates);
@@ -3377,6 +3396,29 @@ _lrg_liquid_flow_get_head (LrgLiquidFlow *self,
 }
 
 gboolean
+_lrg_liquid_flow_is_full (LrgLiquidFlow *self,
+                          const gfloat  *point,
+                          gfloat        *out_head)
+{
+	const gint s = liquid_is_finite3 (point) ? span_near (self, point) : -1;
+	guint      pocket;
+	gdouble    head;
+
+	if (s < 0 || self->h[s] < SPAN (self, s)->room - THIN)
+		return FALSE;
+	head = head_of (self, (guint32) s);
+	pocket = self->pockets->len > 0 && self->pocket_round[s] == self->round ? self->pocket[s] : 0;
+	if (pocket != 0 && pocket <= self->pockets->len)
+	{
+		const LiquidPocket *p = &g_array_index (self->pockets, LiquidPocket, pocket - 1u);
+
+		head += (p->excess + (p->now > 0.0 ? p->now - p->pressure : 0.0)) / (self->liquid->density * self->gravity);
+	}
+	*out_head = (gfloat) MAX (head, (gdouble) SPAN (self, s)->floor + SPAN (self, s)->room);
+	return TRUE;
+}
+
+gboolean
 _lrg_liquid_flow_is_solid (LrgLiquidFlow *self,
                            const gfloat  *point)
 {
@@ -3697,7 +3739,8 @@ typedef struct _Skin
 	GArray *slopes;
 	GArray *foam;
 	GArray *indices;
-	GArray *body;          /* gfloat: triangles all round the liquid, or NULL */
+	GArray *body;          /* gfloat: triangles that close it */
+	guint   loose;         /* the indices from here on are sheets that fall */
 } Skin;
 
 static guint32
@@ -3744,8 +3787,6 @@ skin_quad (Skin   *skin,
 	t[5] = d;
 	g_array_append_vals (skin->indices, t, 6);
 }
-
-#define THIN (0.003)     /* m under a ceiling: less is no surface but a film of air */
 
 /* Whether a span has a surface that can be seen. */
 static inline gboolean
@@ -3922,7 +3963,7 @@ skin_pass (guint    first,
 
 			corner (self, i, (gint) (k & 1), (gint) (k >> 1), &y, &sx, &sz, &foam);
 			p[k * 3] = (gfloat) (self->origin[0] + (s->x + (gint) (k & 1)) * self->dx);
-			p[k * 3 + 1] = (gfloat) y;
+			p[k * 3 + 1] = self->crown[i * 4 + k] = (gfloat) y;
 			p[k * 3 + 2] = (gfloat) (self->origin[2] + (s->z + (gint) (k >> 1)) * self->dx);
 			t[k * 2] = (gfloat) sx;
 			t[k * 2 + 1] = (gfloat) sz;
@@ -3950,32 +3991,22 @@ body_quad (GArray       *out,
 }
 
 /* The heights of the liquid in a span at its four corners. */
-static void
+static inline void
 crown (LrgLiquidFlow *self,
        guint32        i,
        gfloat        *out)
 {
-	guint k;
-
-	for (k = 0; k < 4; k++)
-	{
-		gdouble y;
-		gdouble unused;
-
-		if (!has_surface (self, i))
-		{
-			out[k] = SPAN (self, i)->floor + MIN ((gfloat) self->h[i], SPAN (self, i)->room);
-			continue;
-		}
-		corner (self, i, (gint) (k & 1u), (gint) (k >> 1), &y, &unused, &unused, &unused);
-		out[k] = (gfloat) y;
-	}
+	if (has_surface (self, i))
+		memcpy (out, &self->crown[i * 4], 4 * sizeof *out);
+	else
+		out[0] = out[1] = out[2] = out[3] = SPAN (self, i)->floor + MIN ((gfloat) self->h[i], SPAN (self, i)->room);
 }
 
-/* Closed bodies of all that is wet: surface, ground, and sides where no liquid is
- * beside it. */
+/* What closes the surface round all that is wet: sides where no liquid is beside it, and
+ * ceilings.  With @closed the surface and the ground too. */
 static void
 build_body (LrgLiquidFlow *self,
+            gboolean       closed,
             GArray        *out)
 {
 	/* corners of the sides at -x, +x, -z, +z, so that they face outward */
@@ -3984,15 +4015,23 @@ build_body (LrgLiquidFlow *self,
 
 	for (j = 0; j < self->wet->len; j++)
 	{
-		const guint32 i = g_array_index (self->wet, guint32, j);
-		const Span   *s = SPAN (self, i);
-		gfloat        top[4];
-		gfloat        p[4][3];
-		gfloat        q[4][3];
-		guint         side;
-		guint         k;
+		const guint32  i = g_array_index (self->wet, guint32, j);
+		const Span    *s = SPAN (self, i);
+		const gint32  *near = &self->near[i * 4];
+		const gboolean open = has_surface (self, i);
+		gfloat         top[4];
+		gfloat         p[4][3];
+		gfloat         q[4][3];
+		guint8         sides = 0;
+		guint          side;
+		guint          k;
 
 		if (self->h[i] < 2e-4)
+			continue;
+		for (side = 0; side < 4; side++)
+			if (!open || near[side] < 0 || self->h[near[side]] < 2e-4 || fabsf (SPAN (self, near[side])->floor - s->floor) > 1e-4f)
+				sides |= (guint8) (1u << side);
+		if (sides == 0 && !closed)
 			continue;
 		crown (self, i, top);
 		for (k = 0; k < 4; k++)
@@ -4002,8 +4041,10 @@ build_body (LrgLiquidFlow *self,
 			p[k][1] = top[k];
 			q[k][1] = s->floor;
 		}
-		body_quad (out, p[0], p[2], p[3], p[1]);
-		body_quad (out, q[0], q[1], q[3], q[2]);
+		if (closed || !open)
+			body_quad (out, p[0], p[2], p[3], p[1]);
+		if (closed)
+			body_quad (out, q[0], q[1], q[3], q[2]);
 		for (side = 0; side < 4; side++)
 		{
 			const guint a = edge[side][0];
@@ -4015,7 +4056,7 @@ build_body (LrgLiquidFlow *self,
 			guint       turn;
 
 			/* what is beside it, from below */
-			for (turn = 0; turn < 8; turn++)
+			for (turn = 0; turn < 8 && (sides & 1u << side) != 0; turn++)
 			{
 				gfloat  low[2] = { top[a], top[b] };
 				gfloat  high[2] = { top[a], top[b] };
@@ -4081,10 +4122,11 @@ build_skin (LrgLiquidFlow *self,
 	{
 		g_free (self->near);
 		self->near = g_new (gint32, (gsize) self->room * 4);
+		g_free (self->crown);
+		self->crown = g_new (gfloat, (gsize) self->room * 4);
 		self->near_room = self->room;
 	}
 	run_pass (self, self->wet->len, near_pass);
-	if (!closed)
 	{
 		guint n = 0;
 
@@ -4106,7 +4148,8 @@ build_skin (LrgLiquidFlow *self,
 		self->skin = NULL;
 	}
 	if (skin->body != NULL)
-		build_body (self, skin->body);
+		build_body (self, closed, skin->body);
+	skin->loose = skin->indices->len;
 	if (closed)
 		return;
 	/* sheets that fall over edges, as free fall shapes them */
@@ -4176,10 +4219,11 @@ lrg_liquid_flow_update_surface (LrgLiquidFlow   *self,
 	skin.slopes = g_array_sized_new (FALSE, FALSE, sizeof (gfloat), self->wet->len * 8);
 	skin.foam = g_array_sized_new (FALSE, FALSE, sizeof (gfloat), self->wet->len * 4);
 	skin.indices = g_array_sized_new (FALSE, FALSE, sizeof (guint32), self->wet->len * 6);
-	skin.body = g_array_sized_new (FALSE, FALSE, sizeof (gfloat), self->wet->len * 40);
+	skin.body = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	build_skin (self, &skin, FALSE);
 	lrg_water_surface_set_body (surface, (const gfloat *) (gpointer) skin.body->data, skin.body->len);
 	g_array_unref (skin.body);
+	_lrg_water_surface_set_loose (surface, skin.loose);
 	lrg_water_surface_set_moving_mesh (surface, (const gfloat *) (gpointer) skin.positions->data, skin.positions->len,
 	                                   (const gfloat *) (gpointer) skin.slopes->data,
 	                                   (const gfloat *) (gpointer) skin.foam->data,
@@ -4197,9 +4241,13 @@ LrgMeshData *
 lrg_liquid_flow_create_mesh (LrgLiquidFlow *self)
 {
 	LrgMeshData *mesh = NULL;
-	Skin         skin = { NULL, NULL, NULL, NULL, NULL };
+	Skin         skin;
 
 	g_return_val_if_fail (LRG_IS_LIQUID_FLOW (self), NULL);
+	skin.positions = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	skin.slopes = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	skin.foam = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	skin.indices = g_array_new (FALSE, FALSE, sizeof (guint32));
 	skin.body = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	build_skin (self, &skin, TRUE);
 	if (skin.body->len > 0)
@@ -4211,6 +4259,10 @@ lrg_liquid_flow_create_mesh (LrgLiquidFlow *self)
 			indices[i] = i;
 		mesh = lrg_mesh_data_new_from_triangles ((const gfloat *) (gpointer) skin.body->data, skin.body->len, indices, skin.body->len / 3, NULL);
 	}
+	g_array_unref (skin.positions);
+	g_array_unref (skin.slopes);
+	g_array_unref (skin.foam);
+	g_array_unref (skin.indices);
 	g_array_unref (skin.body);
 	return mesh;
 }

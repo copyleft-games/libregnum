@@ -29,6 +29,7 @@
 #define LIBREGNUM_COMPILATION
 #endif
 #include "graphics/lrg-water-surface.h"
+#include "lrg-water-surface-private.h"
 #include "graphics/lrg-depth-prepass-private.h"
 #include "graphics/lrg-light-set-private.h"
 #include "graphics/lrg-hash-noise-private.h"
@@ -428,7 +429,8 @@ static const gchar water_ex_fs[] =
  * How much liquid lies before each pixel, whatever way it is seen: every face
  * of the closed mesh round it adds its distance where the line of sight leaves
  * the liquid and takes it away where it enters, never further than what is
- * seen there.  The sum does not depend on the order.
+ * seen there.  The sum does not depend on the order.  Where it lies on the
+ * ground no face is needed: the ground is seen.
  */
 static const gchar water_thick_vs[] =
     LRG_GLSL_HEADER
@@ -452,7 +454,8 @@ static const gchar water_thick_fs[] =
     "    vec2 uv = gl_FragCoord.xy / screenSize;\n"
     "    vec4 bed = invViewProj * vec4(vec3(uv, textureLod(depthTex, uv, 0.0).r) * 2.0 - 1.0, 1.0);\n"
     "    float d = min(distance(at, viewPos), distance(bed.xyz / bed.w, viewPos));\n"
-    "    finalColor = vec4(gl_FrontFacing ? -d : d, 0.0, 0.0, 1.0);\n"
+    /* and how often it went in and did not come out: into the ground */
+    "    finalColor = gl_FrontFacing ? vec4(-d, 1.0, 0.0, 1.0) : vec4(d, -1.0, 0.0, 1.0);\n"
     "}\n";
 
 /* The liquid itself over the whole picture: what is behind it is absorbed by
@@ -481,6 +484,7 @@ static const gchar water_fill_fs[] =
     "uniform sampler2D rippleTex;\n"     /* the lengths */
     "uniform vec3 absorption;\n"
     "uniform int outputLinear;\n"
+    "uniform int under;\n"
     "uniform int holeCount;\n"
     "uniform vec4 holeA[8];\n"           /* x, z, radius */
     "uniform vec4 holeB[8];\n"           /* bottom, top */
@@ -490,12 +494,13 @@ static const gchar water_fill_fs[] =
     "vec3 lrg_to_display(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }\n"
     "void main() {\n"
     "    vec2 uv = gl_FragCoord.xy / screenSize;\n"
-    "    float len = textureLod(rippleTex, uv, 0.0).r;\n"
-    "    if (len <= 1e-4) discard;\n"
+    "    vec2 sum = textureLod(rippleTex, uv, 0.0).rg;\n"
     "    vec4 bed = invViewProj * vec4(vec3(uv, textureLod(depthTex, uv, 0.0).r) * 2.0 - 1.0, 1.0);\n"
     "    vec3 to = bed.xyz / bed.w - viewPos;\n"
     "    float far = length(to);\n"
     "    vec3 dir = to / max(far, 1e-6);\n"
+    "    float len = sum.x + (sum.y + float(under)) * far;\n"
+    "    if (len <= 1e-4) discard;\n"
     "    for (int i = 0; i < 8; i++) {\n"
     "        if (i >= holeCount) break;\n"
     "        vec2 o = viewPos.xz - holeA[i].xy;\n"
@@ -549,6 +554,7 @@ typedef struct
     gint          loc_hole_a;
     gint          loc_hole_b;
     gint          loc_body_at;
+    gint          loc_under;
     gint          loc_view;
     gint          loc_shallow;
     gint          loc_deep;
@@ -600,6 +606,7 @@ typedef struct
     Mesh     mesh;
     guint    room[2];     /* vertices and indices the buffers hold */
     gboolean dirty;
+    gsize      tops;        /* indices that are the top of the body */
 } Moving;
 
 struct _LrgWaterSurface
@@ -629,6 +636,8 @@ struct _LrgWaterSurface
     gint          body_room;   /* vertices */
     gfloat        holes[LRG_WATER_SURFACE_MAX_HOLES][5];
     guint         n_holes;
+    gsize         loose;       /* indices of the next moving mesh that are its top */
+    gboolean      under;       /* the eye is in it */
 
     /* the realistic group, all off by default */
     LrgWaterWave   extra[LRG_WATER_SURFACE_MAX_EXTRA_WAVES];
@@ -810,6 +819,7 @@ lrg_water_surface_init (LrgWaterSurface *self)
     self->patches = g_ptr_array_new_with_free_func (patch_free);
     self->moving = g_ptr_array_new_with_free_func (moving_free);
     self->body = g_array_new (FALSE, FALSE, sizeof (gfloat));
+    self->loose = G_MAXSIZE;
     rgb_set (self->shallow, 0.22f, 0.42f, 0.40f);
     rgb_set (self->deep, 0.05f, 0.16f, 0.22f);
     rgb_set (self->foam, 0.92f, 0.95f, 0.96f);
@@ -1391,6 +1401,7 @@ program_load (Program     *p,
     p->loc_hole_count = GetShaderLocation (p->shader, "holeCount");
     p->loc_hole_a = GetShaderLocation (p->shader, "holeA");
     p->loc_hole_b = GetShaderLocation (p->shader, "holeB");
+    p->loc_under = GetShaderLocation (p->shader, "under");
     p->loc_body_at = GetShaderLocation (p->shader, "bodyAt");
     p->loc_view = GetShaderLocation (p->shader, "viewPos");
     p->loc_shallow = GetShaderLocation (p->shader, "shallowColor");
@@ -1790,6 +1801,39 @@ set_waves (LrgWaterSurface *self,
 /* draw_patches: the patches in the frustum.  The waves move a vertex at
  * most the sum of the amplitudes up or down (@pad_y) and the sum of
  * Q x amplitude sideways (@pad_xz), so the boxes grow by that much. */
+/* moving_send: a part's buffers as large and as new as its numbers */
+static void
+moving_send (Moving *m)
+{
+    guint n = m->positions->len / 3;
+
+    if (m->room[0] < n || m->room[1] < m->indices->len)
+    {
+        guint verts = MIN (n + n / 2 + 64, 65535u);
+        guint numbers = (m->indices->len + m->indices->len / 2 + 192) / 3 * 3;
+
+        moving_release (m);
+        m->mesh.vertexCount = (gint)verts;
+        m->mesh.triangleCount = (gint)(numbers / 3);
+        m->mesh.vertices = MemAlloc (sizeof (gfloat) * 3 * verts);
+        m->mesh.texcoords = MemAlloc (sizeof (gfloat) * 2 * verts);
+        m->mesh.colors = MemAlloc (4 * verts);
+        m->mesh.indices = MemAlloc (sizeof (gushort) * numbers);
+        UploadMesh (&m->mesh, TRUE);
+        m->room[0] = verts;
+        m->room[1] = numbers;
+    }
+    if (m->dirty)
+    {
+        UpdateMeshBuffer (m->mesh, 0, m->positions->data, (gint)(n * 3 * sizeof (gfloat)), 0);
+        UpdateMeshBuffer (m->mesh, 1, m->slopes->data, (gint)(n * 2 * sizeof (gfloat)), 0);
+        UpdateMeshBuffer (m->mesh, 3, m->colors->data, (gint)(n * 4), 0);
+        rlUpdateVertexBufferElements (m->mesh.vboId[6], m->indices->data,
+                                      (gint)(m->indices->len * sizeof (gushort)), 0);
+        m->dirty = FALSE;
+    }
+}
+
 /* draw_moving: the mesh that changes, sent when it did */
 static void
 draw_moving (LrgWaterSurface *self,
@@ -1824,31 +1868,7 @@ draw_moving (LrgWaterSurface *self,
             if (!lrg_draw_cull_frustum_box_visible (&frustum, lo, hi))
                 continue;
         }
-        if (m->room[0] < n || m->room[1] < m->indices->len)
-        {
-            guint verts = MIN (n + n / 2 + 64, 65535u);
-            guint numbers = (m->indices->len + m->indices->len / 2 + 192) / 3 * 3;
-
-            moving_release (m);
-            m->mesh.vertexCount = (gint)verts;
-            m->mesh.triangleCount = (gint)(numbers / 3);
-            m->mesh.vertices = MemAlloc (sizeof (gfloat) * 3 * verts);
-            m->mesh.texcoords = MemAlloc (sizeof (gfloat) * 2 * verts);
-            m->mesh.colors = MemAlloc (4 * verts);
-            m->mesh.indices = MemAlloc (sizeof (gushort) * numbers);
-            UploadMesh (&m->mesh, TRUE);
-            m->room[0] = verts;
-            m->room[1] = numbers;
-        }
-        if (m->dirty)
-        {
-            UpdateMeshBuffer (m->mesh, 0, m->positions->data, (gint)(n * 3 * sizeof (gfloat)), 0);
-            UpdateMeshBuffer (m->mesh, 1, m->slopes->data, (gint)(n * 2 * sizeof (gfloat)), 0);
-            UpdateMeshBuffer (m->mesh, 3, m->colors->data, (gint)(n * 4), 0);
-            rlUpdateVertexBufferElements (m->mesh.vboId[6], m->indices->data,
-                                          (gint)(m->indices->len * sizeof (gushort)), 0);
-            m->dirty = FALSE;
-        }
+        moving_send (m);
         m->mesh.triangleCount = (gint)(m->indices->len / 3);
         DrawMesh (m->mesh, program->material, mat_identity ());
         m->mesh.triangleCount = (gint)(m->room[1] / 3);
@@ -2022,11 +2042,13 @@ fill_body (LrgWaterSurface *self,
     gfloat inv[16];
     gfloat screen[2] = { (gfloat)w, (gfloat)h };
     Matrix inverse;
+    const gint under = self->under ? 1 : 0;
     gint linear;
     gint lit;
     gint n = (gint)(self->body->len / 3);
+    guint i;
 
-    if (n == 0 || !self->scene_valid || !self->scene_depth_valid)
+    if (self->body->len == 0 || !self->scene_valid || !self->scene_depth_valid)
         return FALSE;
     if (!program_load (&self->thick, water_thick_vs, water_thick_fs) || !program_load (&self->fill, water_fill_vs, water_fill_fs))
         return FALSE;
@@ -2046,7 +2068,7 @@ fill_body (LrgWaterSurface *self,
     {
         /* ES adds into half floats only */
         self->lengths = LoadRenderTextureEx (w, h, rlGetVersion () >= RL_OPENGL_ES_20 ? PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
-                                                                                      : PIXELFORMAT_UNCOMPRESSED_R32);
+                                                                                      : PIXELFORMAT_UNCOMPRESSED_R32G32B32A32);
         rlBindFramebuffer (GL_FRAMEBUFFER_BIND, source);
         if (self->lengths.id == 0)
             return FALSE;
@@ -2098,6 +2120,17 @@ fill_body (LrgWaterSurface *self,
     self->body_mesh.triangleCount = n / 3;
     DrawMesh (self->body_mesh, self->thick.material, mat_identity ());
     self->body_mesh.vertexCount = self->body_room;
+    for (i = 0; i < self->moving->len; i++)
+    {
+        Moving *m = g_ptr_array_index (self->moving, i);
+
+        if (m->tops == 0)
+            continue;
+        moving_send (m);
+        m->mesh.triangleCount = (gint)(m->tops / 3);
+        DrawMesh (m->mesh, self->thick.material, mat_identity ());
+        m->mesh.triangleCount = (gint)(m->room[1] / 3);
+    }
     self->thick.material.maps[DEPTH_MAP].texture = (Texture2D){ 0 };
 
     /* the liquid */
@@ -2112,6 +2145,7 @@ fill_body (LrgWaterSurface *self,
     SetShaderValue (self->fill.shader, self->fill.loc_absorption, self->absorption, SHADER_UNIFORM_VEC3);
     SetShaderValue (self->fill.shader, self->fill.loc_body_at, self->body_at, SHADER_UNIFORM_VEC3);
     SetShaderValue (self->fill.shader, self->fill.loc_output_linear, &linear, SHADER_UNIFORM_INT);
+    SetShaderValue (self->fill.shader, self->fill.loc_under, &under, SHADER_UNIFORM_INT);
     rlSetUniformMatrix (self->fill.loc_inv_view_proj, inverse);
     set_holes (self, &self->fill);
     lit = lrg_light_set_upload_sample (lights, self->fill.shader, &self->fill.light_locs) ? 1 : 0;
@@ -2741,6 +2775,7 @@ lrg_water_surface_set_moving_mesh (LrgWaterSurface *self,
                 m->max[k] = -G_MAXFLOAT;
             }
             m->dirty = TRUE;
+            m->tops = 0;
         }
         for (k = 0; k < 3; k++)
         {
@@ -2768,8 +2803,25 @@ lrg_water_surface_set_moving_mesh (LrgWaterSurface *self,
             }
             to_index[drawn++] = (gushort)(where[v] - base - 1);
         }
+        if (t < self->loose)
+            m->tops = drawn;
     }
     if (m != NULL)
         moving_trim (m, used, drawn);
     g_ptr_array_set_size (self->moving, (gint)part);
+    self->loose = G_MAXSIZE;
+}
+
+void
+_lrg_water_surface_set_loose (LrgWaterSurface *self,
+                              gsize            first)
+{
+    self->loose = first;
+}
+
+void
+_lrg_water_surface_set_under (LrgWaterSurface *self,
+                              gboolean         under)
+{
+    self->under = under;
 }

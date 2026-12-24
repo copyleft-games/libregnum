@@ -80,7 +80,7 @@ static const Shot shots[] = {
 	{ 9.0, { -1.6f, 3.3f, 7.4f }, { -1.0f, 1.75f, 0.0f }, 42.0f, 3, 0, "A closed cabin is flooded from below" },
 	{ 20.0, { -2.3f, 3.2f, 5.6f }, { -1.9f, 1.95f, 0.0f }, 42.0f, 1, 70, "A valve in its roof is opened" },
 	{ 43.0, { 2.6f, 3.5f, 7.2f }, { 1.9f, 2.0f, 0.0f }, 44.0f, 1, 0, "A bell is let down: its air is pressed together" },
-	{ 55.0, { 0.75f, 1.80f, 2.6f }, { 0.12f, 1.27f, 0.0f }, 42.0f, 2, 35, "What goes into water pushes as much of it aside" },
+	{ 55.0, { 0.62f, 1.80f, 2.75f }, { 0.12f, 1.23f, 0.0f }, 42.0f, 2, 35, "What goes into water pushes as much of it aside" },
 	{ 84.0, { 7.2f, 2.3f, 5.6f }, { 7.0f, 0.9f, -0.2f }, 44.0f, 1, 0, "Crude oil burns on water: a millimetre thin it would go out" },
 	{ 95.0, { 16.3f, 1.55f, 3.6f }, { 16.5f, 1.3f, 0.0f }, 44.0f, 20, 0, "A kettle on a cold day" }
 };
@@ -738,7 +738,7 @@ run_pictures (const gchar *data,
 			continue;
 		{
 			g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
-			const gfloat           drift = 0.02f * (gfloat) gone;
+			const gfloat           drift = 0.008f * (gfloat) gone;
 			const Camera3D         lens = { { shot->eye[0] + drift, shot->eye[1], shot->eye[2] - drift },
 				                            { shot->target[0], shot->target[1], shot->target[2] }, { 0.0f, 1.0f, 0.0f }, shot->fov, CAMERA_PERSPECTIVE };
 			gchar                  text[256];

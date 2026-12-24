@@ -15,6 +15,7 @@
 
 #include "lrg-liquid-component.h"
 #include "lrg-liquid-component-private.h"
+#include "../graphics/lrg-water-surface-private.h"
 #include "lrg-liquid-air-private.h"
 #include "lrg-liquid-flow-private.h"
 #include "lrg-liquid-private.h"
@@ -912,6 +913,14 @@ lrg_liquid_component_collect_render (LrgComponent  *component,
 	lrg_render_item_set_local_bounds (&item, &local);
 	if (!lrg_render_list_accepts (list, &item))
 		return;
+	{
+		gfloat          eye[3];
+		LrgLiquidSample s;
+
+		lrg_render_list_get_eye (list, eye);
+		_lrg_water_surface_set_under (self->surface, lrg_liquid_field_sample (LRG_LIQUID_FIELD (self->flow), eye, &s) && eye[1] < s.surface
+		                                             && eye[1] > s.floor);
+	}
 	collect (&item, self->surface, (gfloat) self->time, self->capture, list);
 }
 

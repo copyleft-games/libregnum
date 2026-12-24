@@ -8,4 +8,4 @@ version: 1
 shape:
   type: union
   children:
-    - {type: box, size: [10, 3.7, 0.1], location: [0, 3.15, -2.25]}
+    - {type: box, size: [17, 3.7, 0.1], location: [-0.5, 3.15, -2.25]}
