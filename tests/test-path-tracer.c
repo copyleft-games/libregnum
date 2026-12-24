@@ -799,6 +799,41 @@ test_lamp_dimmed (void)
 	}
 }
 
+/* A floor close under a lamp, closer than the lamp's radius too, shows about
+ * the strength of the lamp there. */
+static void
+test_lamp_close (void)
+{
+	const gfloat heights[6] = { 0.001f, 0.01f, 0.03f, 0.049f, 0.051f, 0.1f };
+	guint        i;
+
+	for (i = 0; i < G_N_ELEMENTS (heights); i++)
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (4, 256);
+		g_autoptr(LrgMeshData)   plane = new_plane (50.0f, 50.0f);
+		g_autoptr(LrgMaterial)   matt = lrg_material_new ();
+		LrgLight3DDesc           d;
+		gdouble                  m[4];
+
+		lrg_material_set_roughness (matt, 1.0f);
+		lrg_material_set_ior (matt, 1.0f);
+		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, plane), G_OBJECT (matt), NULL, NULL);
+		lrg_light3d_desc_init (&d);
+		d.kind = LRG_LIGHT3D_POINT;
+		d.position[0] = d.position[2] = 0.0f;
+		d.position[1] = heights[i];
+		d.range = 100.0f;
+		lrg_path_tracer_add_light (pt, &d, 0.05f);
+		set_ortho (pt, 0.0f, 9.0f, 0.0f, 0.0005f);
+		if (memory_only (pt))
+			return;
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+		g_test_message ("floor %.3f under a lamp of radius 0.05: %.4f", (gdouble)heights[i], m[0]);
+		assert_near (m[0], 1.0, 0.03);
+	}
+}
+
 /* Frosted glass that has the index of what is around it bends nothing and
  * takes nothing: in an even sky it cannot be seen, in air, in water and in
  * other glass, and it casts no shadow. */
@@ -2887,6 +2922,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/glass-slab", test_glass_slab);
 	g_test_add_func ("/path-tracer/index-matched", test_index_matched);
 	g_test_add_func ("/path-tracer/lamp-dimmed", test_lamp_dimmed);
+	g_test_add_func ("/path-tracer/lamp-close", test_lamp_close);
 	g_test_add_func ("/path-tracer/clear-shadow", test_clear_shadow);
 	g_test_add_func ("/path-tracer/translucency", test_translucency);
 	g_test_add_func ("/path-tracer/alpha", test_alpha);

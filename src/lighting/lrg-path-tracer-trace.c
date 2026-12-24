@@ -2399,7 +2399,10 @@ light_strength (const PtScene *s,
 }
 
 /* The cone in which light @l is seen from @p: its axis, 1 - cos and the
- * squared sine of its half angle, and the distance.  FALSE inside it. */
+ * squared sine of its half angle, and the distance.  At a lamp's surface
+ * that is half of all directions, and it stays so inside: something that
+ * reaches into a lamp is lit like something that touches it.  FALSE at a
+ * lamp without a size. */
 static gboolean
 light_cone (const PtLight *l,
             const gfloat  *p,
@@ -2422,7 +2425,17 @@ light_cone (const PtLight *l,
 	for (k = 0; k < 3; k++)
 		axis[k] = l->pos[k] - p[k];
 	*dist = normalize3 (axis);
-	if (*dist <= l->radius || *dist < 1e-6f)
+	if (*dist <= l->radius && l->radius > 0.0f)
+	{
+		if (*dist < 1e-6f)
+		{
+			axis[0] = axis[2] = 0.0f;
+			axis[1] = 1.0f;
+		}
+		*sin2 = *one_minus_cos = 1.0f;
+		return TRUE;
+	}
+	if (*dist < 1e-6f)
 		return FALSE;
 	*sin2 = l->radius * l->radius / (*dist * *dist);
 	*one_minus_cos = *sin2 / (1.0f + sqrtf (1.0f - *sin2));
@@ -3654,6 +3667,9 @@ path_meet_lights (Path           *p,
 		if (p->crossed || p->mirrored)
 			from = p->ray.o;
 		if (!light_cone (l, from, axis, &omc, &sin2, &dist))
+			continue;
+		/* a camera in a lamp looks out of it */
+		if (p->depth == 0 && dist <= l->radius)
 			continue;
 		light_strength (s, l, from, strength);
 		for (k = 0; k < 3; k++)
