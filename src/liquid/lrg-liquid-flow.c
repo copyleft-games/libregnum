@@ -136,12 +136,19 @@ struct _LrgLiquidFlow
 	gfloat            *gust;           /* 2: what the wind pulls, m2/s2 */
 	guint32           *gust_round;     /* the advance that is of */
 	GArray            *wet;            /* guint32: spans to look at */
-	GArray            *busy;           /* guint32: links with a wet end */
+	GArray            *busy;           /* guint32: links with a wet end, */
+	GArray            *front;          /* those that had one end dry when they came to it, */
+	GArray            *rim;            /* and wet spans at an open side */
+	gboolean           stale;          /* the three are to be made anew */
+	guint32           *fell;           /* links that something fell over in this advance */
+	gint               n_fell;
+	guint32            gusts;          /* the advance the wind was asked in */
 	guint32            now;            /* number of the step */
 	guint32            round;          /* and of the advance */
 	LrgWorkerTeam     *team;
 	gdouble            dt;             /* of the step, for the workers */
 	gdouble            fastest[64];
+	gdouble            lost[64];       /* m3 */
 
 	gdouble            gravity;
 	gdouble            manning;
@@ -166,6 +173,8 @@ struct _LrgLiquidFlow
 	gboolean           still;
 	guint              calm;           /* advances without movement */
 	gboolean           surface_dirty;
+	struct _Skin      *skin;           /* while it is made: for the workers */
+	guint32           *seen;
 	LrgWaterSurface   *shown;          /* weak: who got the mesh */
 };
 
@@ -213,11 +222,58 @@ static void
 activate (LrgLiquidFlow *self,
           guint32        i)
 {
-	if (!self->active[i])
+	guint32 e;
+
+	if (self->active[i])
+		return;
+	self->active[i] = 1;
+	g_array_append_val (self->wet, i);
+	if (self->stale)
+		return;
+	/* its links, but for those another wet end has brought already */
+	for (e = self->first_link[i]; e < LAST_LINK (self, i); e++)
 	{
-		self->active[i] = 1;
-		g_array_append_val (self->wet, i);
+		const guint32 number = LINK_OF (self, e);
+		const Link   *l = LINK (self, number);
+
+		if (self->active[l->a == i ? l->b : l->a])
+			continue;
+		g_array_append_val (self->busy, number);
+		g_array_append_val (self->front, number);
 	}
+	if (SPAN (self, i)->outside)
+		g_array_append_val (self->rim, i);
+}
+
+/* All links with a wet end, each once. */
+static void
+find_busy_links (LrgLiquidFlow *self)
+{
+	guint j;
+
+	g_array_set_size (self->busy, 0);
+	g_array_set_size (self->front, 0);
+	g_array_set_size (self->rim, 0);
+	for (j = 0; j < self->wet->len; j++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, j);
+		guint32       e;
+
+		for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
+		{
+			const guint32 number = LINK_OF (self, e);
+			const Link   *l = LINK (self, number);
+
+			if (l->a != s && self->active[l->a])
+				continue;
+			g_array_append_val (self->busy, number);
+			if (!self->active[l->a] || !self->active[l->b])
+				g_array_append_val (self->front, number);
+		}
+		if (SPAN (self, s)->outside)
+			g_array_append_val (self->rim, s);
+	}
+	self->stale = FALSE;
 }
 
 /* ==========================================================================
@@ -616,6 +672,9 @@ sort_in_links (LrgLiquidFlow *self,
 		const guint room = kept + kept / 8 + 64;
 
 		self->flux = more_of (self->flux, sizeof (Flux), self->flux_room, room);
+		g_free (self->fell);
+		self->fell = g_new (guint32, room);
+		self->n_fell = 0;
 		self->flux_room = room;
 	}
 }
@@ -671,6 +730,7 @@ rebuild (LrgLiquidFlow *self,
 	guint32           e;
 	guint             k;
 
+	self->stale = TRUE;
 	/* what was there goes */
 	for (z = lo[1]; z <= hi[1]; z++)
 		for (x = lo[0]; x <= hi[0]; x++)
@@ -806,6 +866,7 @@ rebuild (LrgLiquidFlow *self,
 		self->pushed[to] += was->pushed;
 		activate (self, (guint32) to);
 	}
+	self->stale = TRUE;
 	disturb (self);
 }
 
@@ -970,6 +1031,7 @@ find_slopes (guint    first,
 		guint         d;
 
 		memset (out, 0, 6 * sizeof (gdouble));
+		memset (&self->sum[i * 4], 0, 4 * sizeof (gdouble));
 		if (h < 0.002 || h > s->room)
 			continue;
 		for (d = 0; d < 2; d++)
@@ -1220,13 +1282,23 @@ outer_flux (LrgLiquidFlow *self,
 	}
 }
 
-/* Runs a pass over spans or links, on several threads when it is worth it. */
+static void remember_pass (guint first, guint last, guint worker, gpointer data);
+static void moved_pass    (guint first, guint last, guint worker, gpointer data);
+static void commit_pass   (guint first, guint last, guint worker, gpointer data);
+static void wave_pass     (guint first, guint last, guint worker, gpointer data);
+
+/* Runs a pass over spans or links, on several threads when it is worth it: that
+ * is, when it takes a third of a millisecond at least.  Threads have to be
+ * waited for, and on a busy machine one that has begun with a piece may be
+ * stopped for some milliseconds before it is done with it. */
 static void
 run_pass (LrgLiquidFlow *self,
           guint          n,
           LrgWorkerFunc  func)
 {
-	if (n < 4 * GRAIN)
+	const gboolean light = func == remember_pass || func == commit_pass || func == moved_pass || func == wave_pass;
+
+	if (n < (light ? 65536u : 8192u))
 	{
 		func (0, n, 0, self);
 		return;
@@ -1313,6 +1385,7 @@ fall_pass (guint    first,
 			{
 				flux->fell = self->round;
 				flux->fallen = 0.0;
+				self->fell[g_atomic_int_add (&self->n_fell, 1)] = g_array_index (self->busy, guint32, i);
 			}
 			flux->fallen += flux->q * self->dt * self->dx;
 		}
@@ -1442,11 +1515,11 @@ state_pass (guint    first,
 			self->mx[s] = through[0];
 			self->mz[s] = through[1];
 		}
-		speed = hypot (self->mx[s], self->mz[s]) / h;
+		speed = sqrt (self->mx[s] * self->mx[s] + self->mz[s] * self->mz[s]) / h;
 		if (!creeps (self, h))
 		{
 			/* Manning's friction in turbulent flow, a film's in laminar */
-			gdouble brake = slow / (h * h) + g * self->manning * self->manning * speed / (h * cbrt (h));
+			gdouble brake = slow / (h * h) + g * self->manning * self->manning * speed / (h * cbrtf ((gfloat) h));
 			gdouble keep = 1.0 / (1.0 + dt * brake);
 
 			if (self->wind != NULL)
@@ -1492,46 +1565,94 @@ feel_wind (LrgLiquidFlow *self,
 	self->gust[s * 2 + 1] = (gfloat) (pull * v[2]);
 }
 
+static void
+commit_pass (guint    first,
+             guint    last,
+             guint    worker,
+             gpointer data)
+{
+	LrgLiquidFlow *self = data;
+	guint          j;
+
+	for (j = first; j < last; j++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, j);
+		const gdouble h = self->next_h[s];
+
+		/* below 0 by rounding, or an open side that asked for too much */
+		if (h < 0.0)
+			self->lost[worker] += h * SPAN (self, s)->area * self->dx * self->dx;
+		self->h[s] = MAX (h, 0.0);
+	}
+}
+
+/* At the start of an advance, and how far the surface has moved at its end. */
+static void
+remember_pass (guint    first,
+               guint    last,
+               guint    worker,
+               gpointer data)
+{
+	LrgLiquidFlow *self = data;
+	guint          j;
+
+	for (j = first; j < last; j++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, j);
+
+		self->old_h[s] = self->h[s];
+	}
+}
+
+static void
+moved_pass (guint    first,
+            guint    last,
+            guint    worker,
+            gpointer data)
+{
+	LrgLiquidFlow *self = data;
+	gdouble        most = self->fastest[worker];
+	guint          j;
+
+	for (j = first; j < last; j++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, j);
+
+		most = MAX (most, fabs (self->h[s] - self->old_h[s]));
+	}
+	self->fastest[worker] = most;
+}
+
 static gdouble
 step (LrgLiquidFlow *self,
       gdouble        dt)
 {
-	const gdouble cell = self->dx * self->dx;
-	gdouble       fastest = 0.0;
-	guint         n = self->wet->len;
-	guint         i;
-	guint         j;
+	gdouble fastest = 0.0;
+	guint   n = self->wet->len;
+	guint   fronts;
+	guint   i;
 
 	self->dt = dt;
 	self->now++;
-	/* the links that can carry something, each once */
-	g_array_set_size (self->busy, 0);
-	for (j = 0; j < n; j++)
+	if (self->stale)
+		find_busy_links (self);
+	if (self->wind != NULL && self->gusts != self->round)
 	{
-		const guint32 s = g_array_index (self->wet, guint32, j);
-		guint32       e;
-
-		memset (&self->sum[s * 4], 0, 4 * sizeof (gdouble));
-		if (self->wind != NULL && self->gust_round[s] != self->round)
-			feel_wind (self, s);
-		for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
-		{
-			const guint32 number = LINK_OF (self, e);
-			const Link   *l = LINK (self, number);
-
-			if (l->a == s || !self->active[l->a])
-				g_array_append_val (self->busy, number);
-		}
-		if (SPAN (self, s)->outside)
-			outer_flux (self, s, dt);
+		self->gusts = self->round;
+		for (i = 0; i < n; i++)
+			feel_wind (self, g_array_index (self->wet, guint32, i));
 	}
 	run_pass (self, n, find_slopes);
+	for (i = 0; i < self->rim->len; i++)
+		outer_flux (self, g_array_index (self->rim, guint32, i), dt);
+	/* what becomes wet in this step has links of its own from the next on */
+	fronts = self->front->len;
 	run_pass (self, self->busy->len, flux_pass);
 	/* spans that become wet */
-	for (i = 0; i < self->busy->len; i++)
+	for (i = 0; i < fronts; i++)
 	{
-		const Link *l = LINK (self, g_array_index (self->busy, guint32, i));
-		const Flux *flux = FLUX (self, g_array_index (self->busy, guint32, i));
+		const Link *l = LINK (self, g_array_index (self->front, guint32, i));
+		const Flux *flux = FLUX (self, g_array_index (self->front, guint32, i));
 		const guint32 to = flux->q > 0.0 ? l->b : l->a;
 
 		if (flux->q != 0.0 && !self->active[to])
@@ -1553,30 +1674,27 @@ step (LrgLiquidFlow *self,
 	run_pass (self, n, state_pass);
 	for (i = 0; i < G_N_ELEMENTS (self->fastest); i++)
 		fastest = MAX (fastest, self->fastest[i]);
-	for (j = 0; j < n; j++)
+	run_pass (self, n, commit_pass);
+	for (i = 0; i < G_N_ELEMENTS (self->lost); i++)
 	{
-		const guint32 s = g_array_index (self->wet, guint32, j);
-		gdouble       h = self->next_h[s];
-
-		if (h < 0.0)
-		{
-			/* rounding, or an open side that asked for too much */
-			self->left += h * SPAN (self, s)->area * cell;
-			h = 0.0;
-		}
-		self->h[s] = h;
+		self->left += self->lost[i];
+		self->lost[i] = 0.0;
 	}
 	return fastest;
 }
 
-/* The longest step the waves allow. */
-static gdouble
-find_step (LrgLiquidFlow *self)
+/* The fastest wave. */
+static void
+wave_pass (guint    first,
+           guint    last,
+           guint    worker,
+           gpointer data)
 {
-	gdouble most = 1e-6;
-	guint   j;
+	LrgLiquidFlow *self = data;
+	gdouble        most = self->fastest[worker];
+	guint          j;
 
-	for (j = 0; j < self->wet->len; j++)
+	for (j = first; j < last; j++)
 	{
 		const guint32 s = g_array_index (self->wet, guint32, j);
 		const Span   *sp = SPAN (self, s);
@@ -1592,6 +1710,20 @@ find_step (LrgLiquidFlow *self)
 			    CLAMP (sp->area, 0.8f, 1.0f);
 		most = MAX (most, c);
 	}
+	self->fastest[worker] = most;
+}
+
+/* The longest step the waves allow. */
+static gdouble
+find_step (LrgLiquidFlow *self)
+{
+	gdouble most = 1e-6;
+	guint   i;
+
+	memset (self->fastest, 0, sizeof self->fastest);
+	run_pass (self, self->wet->len, wave_pass);
+	for (i = 0; i < G_N_ELEMENTS (self->fastest); i++)
+		most = MAX (most, self->fastest[i]);
 	return COURANT * self->dx / most;
 }
 
@@ -1614,6 +1746,8 @@ drop_dry (LrgLiquidFlow *self)
 			self->mx[s] = self->mz[s] = 0.0;
 		}
 	}
+	if (n < self->wet->len)
+		self->stale = TRUE;
 	g_array_set_size (self->wet, n);
 }
 
@@ -1900,6 +2034,8 @@ lrg_liquid_flow_finalize (GObject *object)
 	g_clear_pointer (&self->links, g_array_unref);
 	g_array_unref (self->wet);
 	g_array_unref (self->busy);
+	g_array_unref (self->front);
+	g_array_unref (self->rim);
 	g_clear_pointer (&self->team, _lrg_worker_team_free);
 	g_array_unref (self->sources);
 	g_array_unref (self->falls);
@@ -1921,6 +2057,7 @@ lrg_liquid_flow_finalize (GObject *object)
 	g_free (self->active);
 	g_free (self->gust);
 	g_free (self->flux);
+	g_free (self->fell);
 	g_free (self->pushed);
 	g_free (self->gust_round);
 	G_OBJECT_CLASS (lrg_liquid_flow_parent_class)->finalize (object);
@@ -1937,6 +2074,9 @@ lrg_liquid_flow_init (LrgLiquidFlow *self)
 {
 	self->wet = g_array_new (FALSE, FALSE, sizeof (guint32));
 	self->busy = g_array_new (FALSE, FALSE, sizeof (guint32));
+	self->front = g_array_new (FALSE, FALSE, sizeof (guint32));
+	self->rim = g_array_new (FALSE, FALSE, sizeof (guint32));
+	self->stale = TRUE;
 	self->sources = g_array_new (FALSE, FALSE, sizeof (Source));
 	self->falls = g_array_new (FALSE, FALSE, sizeof (LrgLiquidFall));
 	self->takers = g_array_new (FALSE, FALSE, sizeof (Taker));
@@ -2358,6 +2498,16 @@ pour (LrgLiquidFlow *self,
 	}
 }
 
+static int
+compare_numbers (const void *a,
+                 const void *b)
+{
+	const guint32 x = *(const guint32 *) a;
+	const guint32 y = *(const guint32 *) b;
+
+	return x < y ? -1 : x > y;
+}
+
 guint
 lrg_liquid_flow_advance (LrgLiquidFlow *self,
                          gfloat         dt)
@@ -2382,12 +2532,8 @@ lrg_liquid_flow_advance (LrgLiquidFlow *self,
 		return 0;
 	}
 	self->round++;
-	for (i = 0; i < self->wet->len; i++)
-	{
-		guint32 s = g_array_index (self->wet, guint32, i);
-
-		self->old_h[s] = self->h[s];
-	}
+	self->n_fell = 0;
+	run_pass (self, self->wet->len, remember_pass);
 	while (left > 1e-9 && steps < MAX_STEPS)
 	{
 		gdouble now = MIN (left, find_step (self));
@@ -2406,12 +2552,10 @@ lrg_liquid_flow_advance (LrgLiquidFlow *self,
 		steps++;
 	}
 	drop_dry (self);
-	for (i = 0; i < self->wet->len; i++)
-	{
-		guint32 s = g_array_index (self->wet, guint32, i);
-
-		moved = MAX (moved, fabs (self->h[s] - self->old_h[s]));
-	}
+	memset (self->fastest, 0, sizeof self->fastest);
+	run_pass (self, self->wet->len, moved_pass);
+	for (i = 0; i < G_N_ELEMENTS (self->fastest); i++)
+		moved = MAX (moved, self->fastest[i]);
 	self->surface_dirty = TRUE;
 	/* at rest: slower than 2 mm/s and no level moves 0.05 mm a second */
 	if (!pouring && fastest < 0.002 && moved < 5e-5 * dt + 1e-9)
@@ -2432,25 +2576,23 @@ lrg_liquid_flow_advance (LrgLiquidFlow *self,
 
 	/* where it fell */
 	g_array_set_size (self->falls, 0);
-	for (i = 0; i < self->wet->len; i++)
+	/* threads found them in any order */
+	qsort (self->fell, (gsize) self->n_fell, sizeof (guint32), compare_numbers);
 	{
-		const guint32 s = g_array_index (self->wet, guint32, i);
-		guint32       e;
+		gint k;
 
-		for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
+		for (k = 0; k < self->n_fell; k++)
 		{
-			const Link   *l = LINK (self, LINK_OF (self, e));
-			const Flux   *flux = FLUX (self, LINK_OF (self, e));
-			const Span   *from;
-			guint32       to;
+			const Link   *l = LINK (self, self->fell[k]);
+			const Flux   *flux = FLUX (self, self->fell[k]);
+			const Span   *from = SPAN (self, flux->fallen > 0.0 ? l->a : l->b);
+			const guint32 to = flux->fallen > 0.0 ? l->b : l->a;
 			LrgLiquidFall fall;
 			gdouble       q;
 			gdouble       crest;
 
-			if (flux->fell != self->round || fabs (flux->fallen) < 1e-7 * dt || (flux->fallen > 0.0 ? l->a : l->b) != s)
+			if (fabs (flux->fallen) < 1e-7 * dt)
 				continue;
-			from = SPAN (self, s);
-			to = flux->fallen > 0.0 ? l->b : l->a;
 			memset (&fall, 0, sizeof fall);
 			q = flux->fallen / (dt * self->dx * l->width);
 			crest = cbrt (q * q / self->gravity);
@@ -2533,7 +2675,7 @@ lrg_liquid_flow_get_falls (LrgLiquidFlow *self)
  * What it looks like
  * ========================================================================== */
 
-typedef struct
+typedef struct _Skin
 {
 	GArray *positions;
 	GArray *slopes;
@@ -2653,6 +2795,66 @@ foam_of (LrgLiquidFlow *self,
 }
 
 static void
+foam_pass (guint    first,
+           guint    last,
+           guint    worker,
+           gpointer data)
+{
+	LrgLiquidFlow *self = data;
+	guint          j;
+
+	for (j = first; j < last; j++)
+	{
+		const guint32 i = g_array_index (self->wet, guint32, j);
+
+		self->old_h[i] = foam_of (self, i);
+	}
+}
+
+/* The open surface of the spans in self->seen: four corners and two triangles
+ * each, at a place of their own in the arrays. */
+static void
+skin_pass (guint    first,
+           guint    last,
+           guint    worker,
+           gpointer data)
+{
+	LrgLiquidFlow *self = data;
+	Skin          *skin = self->skin;
+	guint          j;
+
+	for (j = first; j < last; j++)
+	{
+		static const guint8 order[6] = { 0, 2, 3, 0, 3, 1 };
+		const guint32 i = self->seen[j];
+		const Span   *s = SPAN (self, i);
+		gfloat       *p = &g_array_index (skin->positions, gfloat, j * 12);
+		gfloat       *t = &g_array_index (skin->slopes, gfloat, j * 8);
+		gfloat       *f = &g_array_index (skin->foam, gfloat, j * 4);
+		guint32      *n = &g_array_index (skin->indices, guint32, j * 6);
+		guint         k;
+
+		for (k = 0; k < 4; k++)
+		{
+			gdouble y;
+			gdouble sx;
+			gdouble sz;
+			gdouble foam;
+
+			corner (self, i, (gint) (k & 1), (gint) (k >> 1), &y, &sx, &sz, &foam);
+			p[k * 3] = (gfloat) (self->origin[0] + (s->x + (gint) (k & 1)) * self->dx);
+			p[k * 3 + 1] = (gfloat) y;
+			p[k * 3 + 2] = (gfloat) (self->origin[2] + (s->z + (gint) (k >> 1)) * self->dx);
+			t[k * 2] = (gfloat) sx;
+			t[k * 2 + 1] = (gfloat) sz;
+			f[k] = (gfloat) foam;
+		}
+		for (k = 0; k < 6; k++)
+			n[k] = j * 4u + order[k];
+	}
+}
+
+static void
 build_skin (LrgLiquidFlow *self,
             Skin          *skin,
             gboolean       closed)
@@ -2660,13 +2862,29 @@ build_skin (LrgLiquidFlow *self,
 	guint j;
 
 	/* the depths of the last step are not needed any more */
-	for (j = 0; j < self->wet->len; j++)
+	run_pass (self, self->wet->len, foam_pass);
+	if (!closed)
 	{
-		const guint32 i = g_array_index (self->wet, guint32, j);
+		guint n = 0;
 
-		self->old_h[i] = foam_of (self, i);
+		self->skin = skin;
+		self->seen = g_new (guint32, MAX (self->wet->len, 1u));
+		for (j = 0; j < self->wet->len; j++)
+		{
+			const guint32 i = g_array_index (self->wet, guint32, j);
+
+			if (self->h[i] >= 2e-4)
+				self->seen[n++] = i;
+		}
+		g_array_set_size (skin->positions, n * 12);
+		g_array_set_size (skin->slopes, n * 8);
+		g_array_set_size (skin->foam, n * 4);
+		g_array_set_size (skin->indices, n * 6);
+		run_pass (self, n, skin_pass);
+		g_clear_pointer (&self->seen, g_free);
+		self->skin = NULL;
 	}
-	for (j = 0; j < self->wet->len; j++)
+	for (j = 0; closed && j < self->wet->len; j++)
 	{
 		const guint32 i = g_array_index (self->wet, guint32, j);
 		const Span   *s = SPAN (self, i);
@@ -2688,7 +2906,6 @@ build_skin (LrgLiquidFlow *self,
 			v[k] = skin_vertex (skin, x + (k & 1) * self->dx, y[k], z + (k >> 1) * self->dx, sx, sz, foam);
 		}
 		skin_quad (skin, v[0], v[2], v[3], v[1]);
-		if (closed)
 		{
 			static const guint8 edge[4][2] = { { 2, 0 }, { 1, 3 }, { 0, 1 }, { 3, 2 } };
 			guint32             b[4];
@@ -2866,22 +3083,26 @@ lrg_liquid_wind_waves (LrgWaterSurface *surface,
  * What the air takes for a floor
  * ========================================================================== */
 
+/* A span of a pool in a column, with its floor at the same height to the
+ * centimetre, that is in no box yet; -1 for none. */
 static gint
-compare_keys (gconstpointer a,
-              gconstpointer b)
+find_deep (LrgLiquidFlow *self,
+           const guint32 *pool_of,
+           gint           x,
+           gint           z,
+           guint32        pool,
+           gint           ground)
 {
-	const guint64 x = *(const guint64 *) a;
-	const guint64 y = *(const guint64 *) b;
+	guint32 c;
+	guint32 i;
 
-	return x < y ? -1 : x > y;
-}
-
-static guint64
-deep_key (gint   x,
-          gint   z,
-          gint32 floor)
-{
-	return ((guint64) (guint16) x << 48) | ((guint64) (guint16) z << 32) | (guint32) floor;
+	if (x < 0 || z < 0 || x >= self->n[0] || z >= self->n[2])
+		return -1;
+	c = (guint32) (x + self->n[0] * z);
+	for (i = self->column[c]; i < LAST_SPAN (self, c); i++)
+		if (pool_of[i] == pool && (gint) floorf (SPAN (self, i)->floor * 100.0f + 0.5f) == ground)
+			return (gint) i;
+	return -1;
 }
 
 void
@@ -2890,116 +3111,112 @@ _lrg_liquid_flow_find_pools (LrgLiquidFlow *self,
                              gdouble        step,
                              GArray        *out)
 {
-	g_autofree guint8   *seen = NULL;
-	g_autoptr(GArray)    queue = g_array_new (FALSE, FALSE, sizeof (guint32));
-	guint                w;
+	g_autofree guint32 *pool_of = NULL;     /* 0: in none, or taken */
+	g_autoptr(GArray)   levels = NULL;
+	g_autoptr(GArray)   queue = NULL;
+	gint                box[4] = { G_MAXINT, G_MAXINT, G_MININT, G_MININT };
+	guint               w;
+	gint                x0;
+	gint                z0;
 
 	g_array_set_size (out, 0);
-	if (self->spans->len == 0)
-		return;
-	seen = g_malloc0 (self->spans->len);
 	for (w = 0; w < self->wet->len; w++)
+		if (self->h[g_array_index (self->wet, guint32, w)] >= least)
+			break;
+	if (w == self->wet->len)
+		return;
+	pool_of = g_new0 (guint32, self->spans->len);
+	levels = g_array_new (FALSE, FALSE, sizeof (gdouble));
+	queue = g_array_new (FALSE, FALSE, sizeof (guint32));
+	for (; w < self->wet->len; w++)
 	{
-		const guint32          first = g_array_index (self->wet, guint32, w);
-		g_autoptr(GHashTable)  cells = NULL;
-		g_autoptr(GArray)      deep = NULL;
-		gdouble                sum = 0.0;
-		gdouble                area = 0.0;
-		gdouble                level;
-		guint                  i;
+		const guint32 first = g_array_index (self->wet, guint32, w);
+		const guint32 number = levels->len + 1u;
+		gdouble       sum = 0.0;
+		gdouble       area = 0.0;
+		gdouble       level;
+		guint         i;
 
-		if (seen[first] || self->h[first] < least)
+		if (pool_of[first] != 0 || self->h[first] < least)
 			continue;
 		/* all that stands at one height, waves aside */
 		g_array_set_size (queue, 0);
 		g_array_append_val (queue, first);
-		seen[first] = 1;
+		pool_of[first] = number;
 		for (i = 0; i < queue->len; i++)
 		{
 			const guint32 s = g_array_index (queue, guint32, i);
-			const gdouble eta = SPAN (self, s)->floor + self->h[s];
+			const Span   *sp = SPAN (self, s);
+			const gdouble eta = sp->floor + self->h[s];
 			guint32       e;
 
-			sum += eta * SPAN (self, s)->area;
-			area += SPAN (self, s)->area;
+			sum += eta * sp->area;
+			area += sp->area;
+			box[0] = MIN (box[0], sp->x);
+			box[1] = MIN (box[1], sp->z);
+			box[2] = MAX (box[2], sp->x);
+			box[3] = MAX (box[3], sp->z);
 			for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
 			{
 				const Link   *l = LINK (self, LINK_OF (self, e));
 				const guint32 t = l->a == s ? l->b : l->a;
 
-				if (seen[t] || self->h[t] < least || fabs (SPAN (self, t)->floor + self->h[t] - eta) > 0.1)
+				if (pool_of[t] != 0 || self->h[t] < least || fabs (SPAN (self, t)->floor + self->h[t] - eta) > 0.1)
 					continue;
-				seen[t] = 1;
+				pool_of[t] = number;
 				g_array_append_val (queue, t);
 			}
 		}
 		level = floor (sum / MAX (area, 1e-6) / step + 0.1) * step;
-		/* its columns as few boxes, over floors of one height */
-		cells = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
-		deep = g_array_sized_new (FALSE, FALSE, sizeof (guint64), queue->len);
-		for (i = 0; i < queue->len; i++)
-		{
-			const Span *sp = SPAN (self, g_array_index (queue, guint32, i));
-			guint64     key = deep_key (sp->x, sp->z, (gint32) floor (sp->floor * 100.0 + 0.5));
-
-			g_hash_table_insert (cells, g_memdup2 (&key, sizeof key), GUINT_TO_POINTER (g_array_index (queue, guint32, i) + 1u));
-			g_array_append_val (deep, key);
-		}
-		g_array_sort (deep, compare_keys);
-		for (i = 0; i < deep->len; i++)
-		{
-			const guint64 key = g_array_index (deep, guint64, i);
-			const guint   found = GPOINTER_TO_UINT (g_hash_table_lookup (cells, &key));
-			const Span   *sp;
-			AirPool       pool;
-			gint32        ground;
-			gint          nx;
-			gint          nz;
-			gint          x;
-			gint          z;
-			gboolean      whole = TRUE;
-
-			if (found == 0)
-				continue;
-			sp = SPAN (self, found - 1u);
-			ground = (gint32) floor (sp->floor * 100.0 + 0.5);
-			for (nz = 1;; nz++)
-			{
-				const guint64 next = deep_key (sp->x, sp->z + nz, ground);
-
-				if (!g_hash_table_contains (cells, &next))
-					break;
-			}
-			for (nx = 1;; nx++)
-			{
-				for (z = 0; z < nz && whole; z++)
-				{
-					const guint64 next = deep_key (sp->x + nx, sp->z + z, ground);
-
-					whole = g_hash_table_contains (cells, &next);
-				}
-				if (!whole)
-					break;
-			}
-			for (x = 0; x < nx; x++)
-				for (z = 0; z < nz; z++)
-				{
-					const guint64 taken = deep_key (sp->x + x, sp->z + z, ground);
-
-					g_hash_table_remove (cells, &taken);
-				}
-			/* full to the ceiling */
-			pool.max[1] = (gfloat) (level > sp->floor + 0.95 * sp->room ? sp->floor + sp->room : level);
-			pool.min[1] = sp->floor;
-			if (pool.max[1] - pool.min[1] < 0.5 * least)
-				continue;
-			pool.min[0] = (gfloat) (self->origin[0] + sp->x * self->dx);
-			pool.max[0] = (gfloat) (self->origin[0] + (sp->x + nx) * self->dx);
-			pool.min[2] = (gfloat) (self->origin[2] + sp->z * self->dx);
-			pool.max[2] = (gfloat) (self->origin[2] + (sp->z + nz) * self->dx);
-			g_array_append_val (out, pool);
-		}
+		g_array_append_val (levels, level);
 	}
+	/* their columns as few boxes, over floors of one height */
+	for (x0 = box[0]; x0 <= box[2]; x0++)
+		for (z0 = box[1]; z0 <= box[3]; z0++)
+		{
+			const guint32 c = (guint32) (x0 + self->n[0] * z0);
+			guint32       i;
+
+			for (i = self->column[c]; i < LAST_SPAN (self, c); i++)
+			{
+				const guint32 number = pool_of[i];
+				const Span   *sp = SPAN (self, i);
+				const gint    ground = (gint) floorf (sp->floor * 100.0f + 0.5f);
+				gdouble       level;
+				gboolean      whole = TRUE;
+				AirPool       pool;
+				gint          nx;
+				gint          nz;
+				gint          x;
+				gint          z;
+
+				if (number == 0)
+					continue;
+				level = g_array_index (levels, gdouble, number - 1u);
+				for (nz = 1; find_deep (self, pool_of, x0, z0 + nz, number, ground) >= 0; nz++)
+					;
+				for (nx = 1;; nx++)
+				{
+					for (z = 0; z < nz && whole; z++)
+						whole = find_deep (self, pool_of, x0 + nx, z0 + z, number, ground) >= 0;
+					if (!whole)
+						break;
+				}
+				for (z = 0; z < nz; z++)
+					for (x = 0; x < nx; x++)
+						pool_of[find_deep (self, pool_of, x0 + x, z0 + z, number, ground)] = 0;
+				/* full to the ceiling */
+				pool.max[1] = (gfloat) (level > sp->floor + 0.95 * sp->room ? sp->floor + sp->room : level);
+				pool.min[1] = sp->floor;
+				if (pool.max[1] - pool.min[1] < 0.5 * least)
+					continue;
+				pool.min[0] = (gfloat) (self->origin[0] + x0 * self->dx);
+				pool.max[0] = (gfloat) (self->origin[0] + (x0 + nx) * self->dx);
+				pool.min[2] = (gfloat) (self->origin[2] + z0 * self->dx);
+				pool.max[2] = (gfloat) (self->origin[2] + (z0 + nz) * self->dx);
+				g_array_append_val (out, pool);
+			}
+		}
 }
 
 /* ==========================================================================
