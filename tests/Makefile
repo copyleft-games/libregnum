@@ -178,6 +178,7 @@ TEST_SOURCES := \
 	test-air-flow.c \
 	test-air-smoke.c \
 	test-air-pane.c \
+	test-air-join.c \
 	test-liquid-body.c \
 	test-liquid-flow.c \
 	test-liquid-level.c \

@@ -67,7 +67,7 @@ All =liquid3d= and =liquid-particles3d= of a world share one =LrgBuoyancy=, so n
 :PROPERTIES:
 :CUSTOM_ID: liquid-meets
 :END:
-- Wind comes in as =LrgLiquidWindFunc=, the velocity of the air at a point: =lrg_liquid_flow_set_wind()=.
+- Wind comes in as =LrgAirVelocityFunc=, the velocity of the air at a point: =lrg_liquid_flow_set_wind()=.
 - =lrg_liquid_field_sample()= gives surface, floor, velocity, density and viscosity at a point. Call it on the thread that moves the liquid.
 - =lrg_liquid_bubbles_advance()= says how much gas and steam came out, for whatever moves the air.
 - =lrg_liquid_sound_render()= gives pascal at 1 m without waiting or allocating, for whatever carries sound.

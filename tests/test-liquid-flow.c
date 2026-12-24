@@ -609,14 +609,13 @@ take (const LrgLiquidFall *fall,
 	return TRUE;
 }
 
-static gboolean
+static void
 gale (const gfloat *point,
       gfloat       *out,
       gpointer      user_data)
 {
 	out[0] = 20.0f;
 	out[1] = out[2] = 0.0f;
-	return TRUE;
 }
 
 /* Bodies: a crate raises the level by what it displaces, floats at its draft,

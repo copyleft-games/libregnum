@@ -2033,6 +2033,17 @@ test_live (void)
 		 * nothing only the last run stays, good for one pair to each place */
 		g_assert_cmpuint (lrg_air_responses_get_n_pairs (store), >, lrg_air_responses_get_n_places (store));
 		lrg_air_responses_set_live_memory (store, 1);
+		/* half open: a state nothing is known of, or there may be nothing to
+		 * work out any more on a fast machine */
+		{
+			gfloat matrix[16];
+
+			lrg_math3d_identity (matrix);
+			matrix[12] = 5.9f;
+			matrix[13] = 1.5f;
+			matrix[14] = 1.45f;
+			lrg_air_grid_set_shape_matrix (grid, door, matrix);
+		}
 		lrg_air_grid_set_shape_enabled (grid, door, TRUE);
 		lrg_air_grid_update (grid);
 		lrg_air_grid_update (grid);
