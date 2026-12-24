@@ -39,7 +39,7 @@
 #define MOST_PARTS    200u                   /* of those in which much air leaves a room, in one call */
 #define HOTTEST       20000.0                /* K: beyond it nothing here means anything */
 #define DENSEST       1000.0                 /* kg/m3 that can be put into a room */
-#define LEAST_AIR     1e-3                   /* of a room that liquid fills up to the ceiling */
+#define LEAST_AIR     1e-9                   /* of a room that liquid fills up to the ceiling */
 
 typedef struct
 {

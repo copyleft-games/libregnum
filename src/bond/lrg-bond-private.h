@@ -21,6 +21,7 @@ G_BEGIN_DECLS
 #define BOND_DRY        (-1e9)      /* the surface where there is no liquid */
 #define BOND_COLD       293.15      /* K: what is dissolved, dew and drops count with their heat at that */
 #define BOND_LEAST_GAS  1e-4        /* of a vessel that is full */
+#define BOND_FILM       1e-6        /* of a room that is full: a film that clings to its ceiling */
 
 typedef struct
 {
@@ -128,6 +129,22 @@ typedef struct
 	gdouble most;
 } BondRoom;
 
+/* What is known of a room from one step to the next, while it has liquid in it. */
+typedef struct
+{
+	gdouble space;                  /* m3 as the floors count them, 0: not counted */
+	gdouble vacancy;                /* m3 that the liquid leaves, as they count them: may be less than 0 */
+	gdouble give;                   /* m3/s of liquid that come to it for each Pa less */
+	gboolean known;
+} BondTie;
+
+/* Where a column goes through several rooms, one over the other. */
+typedef struct
+{
+	gfloat  top;                    /* m */
+	guint32 room;
+} BondStorey;
+
 /* Drops that float, by room. */
 typedef struct
 {
@@ -164,10 +181,13 @@ struct _LrgBond
 	guint           next_id;
 	GArray         *rooms;          /* BondRoom */
 	GHashTable     *room_index;     /* room -> index + 1 */
+	GHashTable     *ties;           /* room -> BondTie */
+	GArray         *storeys;        /* BondStorey; the last of a column has G_MAXFLOAT */
 	GHashTable     *fog;            /* room -> BondFog */
 	LrgAirSnapshot *place;          /* of the gas, in this step */
 	gconstpointer   marked_flow;    /* whose columns know their rooms, only compared */
 	guint64         marked_place;   /* the serial of the snapshot those are of */
+	gboolean        counted;        /* whether the ties know how large their rooms are */
 	gdouble         flow_temperature;
 	gdouble         flow_solved[BOND_N];
 	gdouble         flow_mixed[BOND_K];    /* kg of other liquids in the flow */
@@ -200,6 +220,7 @@ typedef struct
 	AirMix   mix;                   /* of the gas over it */
 	gdouble  middle;                /* the height that pressure is of */
 	gboolean finite;                /* whether it changes by what goes in */
+	gdouble  give;                  /* m3/s of liquid that come to it for each Pa less */
 	/* the liquid */
 	gint     liquid;                /* which, or -1; for vessels its layers count */
 	gdouble  surface;               /* BOND_DRY: none */
@@ -232,6 +253,14 @@ G_GNUC_INTERNAL void     _lrg_bond_give_liquid  (LrgBond       *self,
                                                  gdouble        temperature,
                                                  gdouble        radius,
                                                  const gfloat  *velocity);
+/* Tells the air of a room that liquid came to it (m3), or that it went. */
+G_GNUC_INTERNAL void     _lrg_bond_flood_room   (LrgBond       *self,
+                                                 guint          room,
+                                                 gdouble        volume);
+/* The room of a column at a height, by its mark. */
+G_GNUC_INTERNAL guint    _lrg_bond_storey_at    (LrgBond       *self,
+                                                 guint32        mark,
+                                                 gfloat         y);
 G_GNUC_INTERNAL void     _lrg_bond_settle       (LrgBond       *self,
                                                  BondVessel    *vessel);
 G_GNUC_INTERNAL gdouble  _lrg_bond_enthalpy     (LrgBond       *self,

@@ -1215,7 +1215,7 @@ dry_column (const LiquidColumn *c,
 
 	if (c->full || self->place == NULL)
 		return 0.0;
-	room = *c->mark != 0 && *c->mark != G_MAXUINT32 ? *c->mark : lrg_air_snapshot_get_room_at (self->place, p);
+	room = *c->mark != 0 ? _lrg_bond_storey_at (self, *c->mark, p[1]) : lrg_air_snapshot_get_room_at (self->place, p);
 	at = room != 0 ? GPOINTER_TO_UINT (g_hash_table_lookup (self->room_index, GUINT_TO_POINTER (room))) : 0;
 	if (at == 0)
 		return 0.0;
@@ -1308,7 +1308,7 @@ live_floors (LrgBond *self,
 		self->flow_given -= r->most;
 		gas[vapour] = kg;
 		(void) _lrg_air_gas_exchange (self->gas, r->room, gas, kg * with);
-		self->work += _lrg_air_gas_set_liquid (self->gas, r->room, MAX (mix.liquid - r->most, 0.0));
+		_lrg_bond_flood_room (self, r->room, -r->most);
 		self->liquid_made[k] -= kg;
 		self->gas_made[vapour] += kg;
 		capacity = _lrg_bond_flow_mass (self) * self->liquids[k].vol->heat_capacity;

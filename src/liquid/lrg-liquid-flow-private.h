@@ -45,18 +45,22 @@ G_GNUC_INTERNAL void _lrg_liquid_flow_find_pools   (LrgLiquidFlow      *self,
                                                     GArray             *out);
 
 /* Air over the liquid that cannot get out as it likes: a room, a bell.  For
- * LrgBond. */
+ * LrgBond.  Its pressure is found together with what flows, for the end of each step:
+ * the less air there is the stiffer it is, and without any the liquid is held by the
+ * walls. */
 typedef struct
 {
 	gdouble excess;      /* Pa more than the air outside has at that height */
 	gdouble pressure;    /* of it, absolute */
-	gdouble volume;      /* m3 of air */
+	gdouble volume;      /* m3 it takes at that */
+	gdouble vacancy;     /* m3 that the liquid leaves it: about the same, and 0 or a little below
+	                      * when the room is full */
 	gdouble gamma;
-	/* while it flows */
-	gdouble gained;      /* m3 that liquid has taken of it since */
-	gdouble now;         /* the excess of now, */
-	gdouble stiff;       /* Pa for a m3, */
-	gdouble reach;       /* and m of openings under it that liquid goes through */
+	/* at the end of an advance */
+	gdouble now;         /* the pressure, absolute */
+	gdouble gained;      /* m3 of liquid that came to it */
+	gdouble give;        /* m3/s that come in for each Pa less */
+	gdouble left;        /* m3 of air at that pressure */
 } LiquidPocket;
 
 /* The number of the pocket the air at @point is in, from 1 on; 0 for the open. */
@@ -64,10 +68,16 @@ typedef guint (*LiquidPocketFunc) (const gfloat *point,
                                    guint32       mark,          /* of its column, see LiquidColumn */
                                    gpointer      data);
 
-/* From now on; 0 of them for none.  Pressure drives the liquid where it is another
- * on two sides of an opening, and follows what flows (adiabatic). */
+/* Hears what became of them, after every advance in which something flowed. */
+typedef void (*LiquidPressedFunc) (const LiquidPocket *pockets,
+                                   guint               n,
+                                   gpointer            data);
+
+/* For the next advance; 0 of them for none.  Pressure drives the liquid through
+ * openings that are under it and have another pressure on their other side. */
 G_GNUC_INTERNAL void _lrg_liquid_flow_set_pockets  (LrgLiquidFlow      *self,
                                                     LiquidPocketFunc    func,
+                                                    LiquidPressedFunc   pressed,
                                                     gpointer            data,
                                                     const LiquidPocket *pockets,
                                                     guint               n);
@@ -90,6 +100,11 @@ typedef gdouble (*LiquidVisitFunc) (const LiquidColumn *column,
 
 /* All that is wet; in the order it became so. */
 G_GNUC_INTERNAL void _lrg_liquid_flow_visit        (LrgLiquidFlow      *self,
+                                                    LiquidVisitFunc     func,
+                                                    gpointer            data);
+
+/* Every floor there is, wet or not, as if it were full. */
+G_GNUC_INTERNAL void _lrg_liquid_flow_visit_floors (LrgLiquidFlow      *self,
                                                     LiquidVisitFunc     func,
                                                     gpointer            data);
 

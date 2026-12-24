@@ -381,6 +381,12 @@ gas_at (LrgBond      *self,
 	out->finite = _lrg_air_gas_get_mix (self->gas, out->room, &out->mix);
 	if (!out->finite)
 		out->room = 0;
+	else
+	{
+		const BondTie *tie = g_hash_table_lookup (self->ties, GUINT_TO_POINTER (out->room));
+
+		out->give = tie != NULL ? tie->give : 0.0;
+	}
 	out->middle = out->finite ? out->mix.height : 0.0;
 }
 
@@ -566,16 +572,20 @@ leave (LrgBond       *self,
 }
 
 /* Tells the air of a room that liquid came to it. */
-static void
-flood_room (LrgBond *self,
-            guint    room,
-            gdouble  volume)
+void
+_lrg_bond_flood_room (LrgBond *self,
+                      guint    room,
+                      gdouble  volume)
 {
 	AirMix mix;
 
 	if (self->gas != NULL && room != 0 && _lrg_air_gas_get_mix (self->gas, room, &mix))
 	{
+		BondTie *tie = g_hash_table_lookup (self->ties, GUINT_TO_POINTER (room));
+
 		self->work += _lrg_air_gas_set_liquid (self->gas, room, mix.liquid + volume);
+		if (tie != NULL)
+			tie->vacancy -= volume;
 	}
 }
 
@@ -642,7 +652,7 @@ _lrg_bond_give_liquid (LrgBond       *self,
 					                            - _lrg_bond_enthalpy (self, k, temperature));
 				}
 				warm_flow (self, done * rho, temperature);
-				flood_room (self, end->room, done);
+				_lrg_bond_flood_room (self, end->room, done);
 				continue;
 			}
 		}
@@ -709,7 +719,7 @@ take_liquid (LrgBond       *self,
 		self->flow_given -= done;
 		out_mass[end->liquid] = done * end->rho;
 		*out_temperature = self->flow_temperature;
-		flood_room (self, end->room, -done);
+		_lrg_bond_flood_room (self, end->room, -done);
 		return out_mass[end->liquid];
 	}
 }
@@ -1158,6 +1168,16 @@ add_streams (LrgBond *self,
 	}
 }
 
+/* The volume of gas that would be as soft as a place is: in a room over water that is
+ * joined to other water, that rises into it as its air goes, so that what is left of the
+ * air does not stand alone against what flows. */
+static inline gdouble
+yields (const BondEnd *end,
+        gdouble        dt)
+{
+	return end->mix.volume + end->give * dt * end->mix.gamma * MAX (end->mix.pressure, 1.0);
+}
+
 /* Pa that a kg of stream @of more in the place at its side adds to the pressure
  * at the side of stream @on that is in the same place. */
 static gdouble
@@ -1166,9 +1186,10 @@ press (LrgBond       *self,
        const Stream  *of,
        const Stream  *on,
        guint          on_side,
-       gboolean       same_pool)
+       gboolean       same_pool,
+       gdouble        dt)
 {
-	const gdouble gas = end->finite && end->mix.volume > 0.0 ? end->mix.gamma * MAX (end->mix.pressure, 1.0) / end->mix.volume : 0.0;
+	const gdouble gas = end->finite && end->mix.volume > 0.0 ? end->mix.gamma * MAX (end->mix.pressure, 1.0) / yields (end, dt) : 0.0;
 	gdouble       sum = gas / of->rho;
 
 	if (!of->gas && on->under[on_side] && same_pool && end->area > 0.0)
@@ -1277,7 +1298,7 @@ solve_group (LrgBond *self,
 					if (s[i]->space[p] < 0 && s[i]->end[p] != s[j]->end[q])
 						continue;
 					m[i * n + j] += (p == q ? 1.0 : -1.0)
-					                * press (self, here, s[j], s[i], p, here->vessel >= 0 || s[i]->end[p] == s[j]->end[q]);
+					                * press (self, here, s[j], s[i], p, here->vessel >= 0 || s[i]->end[p] == s[j]->end[q], dt);
 					(void) there;
 				}
 		for (j = 0; j < n; j++)
@@ -1393,11 +1414,12 @@ limit_step (LrgBond *self,
 			if (at < 0)
 				continue;
 			whole = e->mix.volume + (e->vessel >= 0 ? bond_vessel (self, e->vessel)->wet : 0.0);
-			if (gas[at] < 0.0 && e->mix.pressure > 10.0)
+			/* the last trace of a room's air counts for nothing */
+			if (gas[at] < 0.0 && e->mix.pressure > 10.0 && (e->vessel >= 0 || e->mix.volume > 1e-3 * e->mix.liquid))
 				part = MIN (part, 0.3 * e->mix.total / -gas[at]);
 			/* the last of the gas is pressed together in steps */
 			if (liquid[at] > 0.0 && e->mix.volume > 3.0 * BOND_LEAST_GAS * whole)
-				part = MIN (part, MAX (0.4 * e->mix.volume, BOND_LEAST_GAS * whole) / liquid[at]);
+				part = MIN (part, MAX (0.4 * yields (e, dt), BOND_LEAST_GAS * whole) / liquid[at]);
 		}
 	}
 	return part;
@@ -1491,6 +1513,8 @@ carry (LrgBond *self,
 		part = kg / mix.total;
 		if (a->finite)
 			part = MIN (part, 0.6);
+		if (a->vessel < 0 && a->finite && mix.volume < BOND_FILM * mix.liquid)
+			return;
 		for (k = 0; k < BOND_N; k++)
 		{
 			mass[k] = part * mix.mass[k];
@@ -1630,6 +1654,52 @@ gurgle (LrgBond        *self,
 	}
 }
 
+/* Water follows the air that has left a room, or gives way to what came, as far as it can
+ * in @dt: LrgLiquidFlow does it, this is what the ways of the next part feel of it.  It
+ * changes neither the entropy of the air nor how much water there is, and by those alone
+ * the floors find the pressure. */
+static void
+ease_rooms (LrgBond *self,
+            GArray  *ends,
+            GArray  *streams,
+            gdouble  dt)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; i < streams->len; i++)
+		for (k = 0; k < 2; k++)
+		{
+			const Stream  *s = &g_array_index (streams, Stream, i);
+			BondEnd       *e = &g_array_index (ends, BondEnd, s->end[k]);
+			AirMix         mix;
+			gdouble        v;
+			guint          turn;
+
+			if (e->vessel >= 0 || !e->finite || e->give <= 0.0 || self->gas == NULL)
+				continue;
+			(void) _lrg_air_gas_get_mix (self->gas, e->room, &mix);
+			if (!(mix.pressure > 1.0) || !(mix.volume > 0.0))
+				continue;
+			/* v + give dt (p0 - p (v)) = what it had: Newton, from below */
+			v = mix.volume;
+			for (turn = 0; turn < 30; turn++)
+			{
+				const gdouble p = mix.pressure * pow (mix.volume / v, mix.gamma);
+				const gdouble miss = v - mix.volume - e->give * dt * (p - e->mix.pressure);
+				const gdouble step = miss / (1.0 + e->give * dt * mix.gamma * p / v);
+
+				v = MAX (v - step, 0.2 * v);
+				if (fabs (step) < 1e-9 * v)
+					break;
+			}
+			self->work += _lrg_air_gas_set_liquid (self->gas, e->room, mix.liquid + mix.volume - v);
+			/* once */
+			e->give = 0.0;
+		}
+	(void) ends;
+}
+
 /* Lets everything flow for up to @dt; returns for how long. */
 static gdouble
 flow_all (LrgBond *self,
@@ -1736,6 +1806,7 @@ flow_all (LrgBond *self,
 		carry (self, ends, s, dt);
 		gurgle (self, ends, &g_array_index (self->pipes, BondPipe, s->way), s, dt);
 	}
+	ease_rooms (self, ends, streams, dt);
 	return dt;
 }
 
@@ -1759,10 +1830,11 @@ room_of (LrgBond *self,
 	return &g_array_index (self->rooms, BondRoom, self->rooms->len - 1u);
 }
 
-#define MIXED G_MAXUINT32
+/* The mark of a column is the number of its room, or with this bit the first of its
+ * storeys. */
+#define STOREYS 0x80000000u
 
-/* The room a whole column is in from floor to ceiling, which is nearly always one; or
- * MIXED. */
+/* Which rooms a column goes through.  Nearly always it is one. */
 static guint32
 mark_column (LrgBond            *self,
              const LiquidColumn *c)
@@ -1777,19 +1849,66 @@ mark_column (LrgBond            *self,
 		const gfloat p[3] = { c->point[0], at[i], c->point[2] };
 		const guint  here = room_at (self, p);
 
-		if (here == 0 || (i > 0 && here != room))
-			return MIXED;
+		if (here == 0 || here >= STOREYS || (i > 0 && here != room))
+			break;
 		room = here;
 	}
 	/* what goes on further up than was looked */
-	if (c->room > 4.0f)
+	if (i == 3 && c->room > 4.0f)
 	{
 		const LrgAirRoom *r = lrg_air_snapshot_find_room (self->place, room);
 
 		if (r == NULL || !r->outside)
-			return MIXED;
+			i = 0;
 	}
-	return room;
+	if (i == 3)
+		return room;
+	{
+		/* cell by cell: a room begins and ends with one */
+		const guint   first = self->storeys->len;
+		const gfloat  cell = lrg_air_snapshot_get_cell_size (self->place, 0);
+		gfloat        origin[3];
+		guint         n[3];
+		gfloat        top;
+		gint          y;
+		BondStorey    one = { G_MAXFLOAT, 0 };
+
+		lrg_air_snapshot_get_origin (self->place, origin);
+		lrg_air_snapshot_get_n_cells (self->place, 0, n);
+		top = MIN (c->floor + c->room, origin[1] + (gfloat) n[1] * cell);
+		for (y = (gint) floorf ((c->floor - origin[1]) / cell + 0.01f); origin[1] + (gfloat) y * cell < top - 0.01f * cell; y++)
+		{
+			const gfloat p[3] = { c->point[0], origin[1] + ((gfloat) y + 0.5f) * cell, c->point[2] };
+			const guint  here = room_at (self, p);
+
+			if (here == 0 || here == one.room)
+				continue;
+			if (one.room != 0)
+			{
+				one.top = origin[1] + (gfloat) y * cell;
+				g_array_append_val (self->storeys, one);
+			}
+			one.room = here;
+		}
+		one.top = G_MAXFLOAT;
+		g_array_append_val (self->storeys, one);
+		return STOREYS | first;
+	}
+}
+
+/* The room of a column at a height. */
+guint
+_lrg_bond_storey_at (LrgBond *self,
+                     guint32  mark,
+                     gfloat   y)
+{
+	const BondStorey *s;
+
+	if ((mark & STOREYS) == 0)
+		return mark;
+	for (s = &g_array_index (self->storeys, BondStorey, mark & ~STOREYS); y > s->top; s++)
+		;
+	return s->room;
 }
 
 static void
@@ -1813,13 +1932,11 @@ count_column (const LiquidColumn *c,
               gpointer            data)
 {
 	LrgBond *self = data;
-	gfloat   p[3] = { c->point[0], c->point[1] + 0.05f, c->point[2] };
 	guint    over;
-	guint    under;
 
 	if (*c->mark == 0)
 		*c->mark = mark_column (self, c);
-	if (*c->mark != MIXED)
+	if ((*c->mark & STOREYS) == 0)
 	{
 		BondRoom *r = room_of (self, *c->mark);
 
@@ -1827,33 +1944,25 @@ count_column (const LiquidColumn *c,
 		count_surface (r, c);
 		return 0.0;
 	}
-	over = under = c->full ? 0 : room_at (self, p);
-	if (c->full || c->point[1] - c->floor > 0.3f)
-	{
-		p[1] = c->floor + 0.1f;
-		under = room_at (self, p);
-	}
-	if (over == 0)
-		over = under;
+	over = _lrg_bond_storey_at (self, *c->mark, c->point[1]);
 	if (over == 0)
 		return 0.0;
 	count_surface (room_of (self, over), c);
-	if (under == over || under == 0)
-		room_of (self, over)->liquid += c->volume;
-	else
+	/* through a hatch: each has what is in it, and the one on top what is too much */
 	{
-		/* through a hatch: each has what is in it */
-		const guint n = (guint) CLAMP (ceil ((c->point[1] - c->floor) / 0.125), 1.0, 256.0);
-		guint       i;
+		const BondStorey *s = &g_array_index (self->storeys, BondStorey, *c->mark & ~STOREYS);
+		gdouble           left = c->volume;
+		gfloat            from = c->floor;
 
-		for (i = 0; i < n; i++)
+		for (; s->top < c->point[1]; s++)
 		{
-			guint room;
+			const gdouble has = c->area * MAX (s->top - from, 0.0f);
 
-			p[1] = c->floor + (c->point[1] - c->floor) * ((gfloat) i + 0.5f) / (gfloat) n;
-			room = room_at (self, p);
-			room_of (self, room != 0 ? room : over)->liquid += c->volume / n;
+			room_of (self, s->room)->liquid += has;
+			left -= has;
+			from = s->top;
 		}
+		room_of (self, s->room)->liquid += left;
 	}
 	return 0.0;
 }
@@ -1864,10 +1973,100 @@ pocket_at (const gfloat *point,
            gpointer      data)
 {
 	LrgBond    *self = data;
-	const guint room = mark != 0 && mark != MIXED ? mark : room_at (self, point);
+	const guint room = mark != 0 ? _lrg_bond_storey_at (self, mark, point[1]) : room_at (self, point);
 	const guint at = room != 0 ? GPOINTER_TO_UINT (g_hash_table_lookup (self->room_index, GUINT_TO_POINTER (room))) : 0;
 
 	return at != 0 ? g_array_index (self->rooms, BondRoom, at - 1u).pocket : 0;
+}
+
+static BondTie *
+tie_of (LrgBond *self,
+        guint    room)
+{
+	BondTie *tie = g_hash_table_lookup (self->ties, GUINT_TO_POINTER (room));
+
+	if (tie == NULL)
+	{
+		tie = g_new0 (BondTie, 1);
+		g_hash_table_insert (self->ties, GUINT_TO_POINTER (room), tie);
+	}
+	return tie;
+}
+
+/* The floors have flowed: the air is as they left it. */
+static void
+floors_pressed (const LiquidPocket *pockets,
+                guint               n,
+                gpointer            data)
+{
+	LrgBond *self = data;
+	guint    i;
+
+	for (i = 0; i < self->rooms->len && self->gas != NULL; i++)
+	{
+		const BondRoom *r = &g_array_index (self->rooms, BondRoom, i);
+		BondTie        *tie;
+		AirMix          mix;
+
+		if (r->pocket == 0 || r->pocket > n || !_lrg_air_gas_get_mix (self->gas, r->room, &mix))
+			continue;
+		tie = tie_of (self, r->room);
+		tie->give = pockets[r->pocket - 1u].give;
+		tie->vacancy = pockets[r->pocket - 1u].vacancy - pockets[r->pocket - 1u].gained;
+		tie->known = TRUE;
+		self->work += _lrg_air_gas_set_liquid (self->gas, r->room, mix.liquid + mix.volume - pockets[r->pocket - 1u].left);
+	}
+}
+
+/* What rooms hold, by the floors in them. */
+static gdouble
+count_space (const LiquidColumn *c,
+             gpointer            data)
+{
+	LrgBond          *self = data;
+	const BondStorey *s;
+	gfloat            from = c->floor;
+
+	if (*c->mark == 0)
+		*c->mark = mark_column (self, c);
+	if ((*c->mark & STOREYS) == 0)
+	{
+		tie_of (self, *c->mark)->space += c->volume;
+		return 0.0;
+	}
+	for (s = &g_array_index (self->storeys, BondStorey, *c->mark & ~STOREYS); from < c->point[1]; s++)
+	{
+		const gfloat top = MIN (s->top, c->point[1]);
+
+		if (s->room != 0)
+			tie_of (self, s->room)->space += c->area * MAX (top - from, 0.0f);
+		from = MAX (from, top);
+		if (s->top >= c->point[1])
+			break;
+	}
+	return 0.0;
+}
+
+/* m3 that a room has beside its liquid.  The grid of the air and the floors count
+ * walls that are off the lattice each in its way: that matters once it is nearly full. */
+static gdouble
+vacancy_of (LrgBond      *self,
+            guint         room,
+            const AirMix *mix,
+            gdouble       liquid)
+{
+	const gdouble  whole = mix->volume + mix->liquid;
+	const BondTie *tie;
+
+	if (whole - liquid > 0.1 * whole)
+		return whole - liquid;
+	if (!self->counted)
+	{
+		self->counted = TRUE;
+		_lrg_liquid_flow_visit_floors (self->flow, count_space, self);
+	}
+	tie = tie_of (self, room);
+	return fabs (tie->space - whole) < 0.1 * whole ? tie->space - liquid : whole - liquid;
 }
 
 static gdouble
@@ -1932,42 +2131,74 @@ strayed (LrgBond *self)
 	return (left + spilled - added + self->flow_given) * bond_density (self, (guint) self->flow_liquid);
 }
 
-/* What the liquid on the floors takes of the rooms, and how their air presses. */
+/* What the liquid on the floors takes of the rooms. */
 static void
 join_floors (LrgBond *self)
 {
-	g_autoptr(GArray) pockets = NULL;
-	guint             i;
+	guint i;
 
 	g_array_set_size (self->rooms, 0);
 	g_hash_table_remove_all (self->room_index);
 	if (self->flow == NULL || self->gas == NULL || self->place == NULL)
-	{
-		if (self->flow != NULL)
-			_lrg_liquid_flow_set_pockets (self->flow, NULL, NULL, NULL, 0);
 		return;
-	}
 	if (self->marked_flow != self->flow || self->marked_place != lrg_air_snapshot_get_serial (self->place))
 	{
 		_lrg_liquid_flow_clear_marks (self->flow);
+		g_array_set_size (self->storeys, 0);
+		g_hash_table_remove_all (self->ties);
+		self->counted = FALSE;
 		self->marked_flow = self->flow;
 		self->marked_place = lrg_air_snapshot_get_serial (self->place);
 	}
 	_lrg_liquid_flow_visit (self->flow, count_column, self);
-	/* rooms that ran dry */
+	/* rooms that ran dry too */
 	for (i = 0; i < lrg_air_snapshot_get_n_rooms (self->place); i++)
 	{
 		const LrgAirRoom *room = lrg_air_snapshot_get_room (self->place, i);
 		const guint       at = GPOINTER_TO_UINT (g_hash_table_lookup (self->room_index, GUINT_TO_POINTER (room->id)));
+		const gdouble     liquid = at != 0 ? g_array_index (self->rooms, BondRoom, at - 1u).liquid : 0.0;
+		BondTie          *tie;
+		AirMix            mix;
+		gdouble           vacancy;
 
-		if (!room->outside)
-			self->work += _lrg_air_gas_set_liquid (self->gas, room->id, at != 0 ? g_array_index (self->rooms, BondRoom, at - 1u).liquid : 0.0);
+		if (room->outside || !_lrg_air_gas_get_mix (self->gas, room->id, &mix))
+			continue;
+		tie = g_hash_table_lookup (self->ties, GUINT_TO_POINTER (room->id));
+		if (at == 0 && tie == NULL)
+		{
+			self->work += _lrg_air_gas_set_liquid (self->gas, room->id, 0.0);
+			continue;
+		}
+		vacancy = vacancy_of (self, room->id, &mix, liquid);
+		tie = tie_of (self, room->id);
+		/* what came and went since, taps and rain; how much air there is is known */
+		self->work += _lrg_air_gas_set_liquid (self->gas, room->id, mix.liquid + mix.volume
+		                                       - (tie->known ? MAX (mix.volume + vacancy - tie->vacancy, 1e-3 * mix.volume) : vacancy));
+		tie->vacancy = vacancy;
+		tie->known = TRUE;
 	}
-	/* the closed ones press; a room that nothing flows in yet will when it does */
+}
+
+/* The closed rooms press on the floors; one that nothing flows in yet will when it
+ * does. */
+static void
+press_floors (LrgBond *self)
+{
+	g_autoptr(GArray) pockets = NULL;
+	guint             i;
+
+	if (self->flow == NULL)
+		return;
+	if (self->gas == NULL || self->place == NULL)
+	{
+		_lrg_liquid_flow_set_pockets (self->flow, NULL, NULL, NULL, NULL, 0);
+		return;
+	}
 	pockets = g_array_new (FALSE, TRUE, sizeof (LiquidPocket));
 	for (i = 0; i < lrg_air_snapshot_get_n_rooms (self->place) && lrg_liquid_flow_get_n_wet (self->flow, NULL) > 0; i++)
 	{
 		const LrgAirRoom *room = lrg_air_snapshot_get_room (self->place, i);
+		const BondTie    *tie;
 		LiquidPocket      p;
 		AirMix            mix;
 		AirMix            out;
@@ -1976,14 +2207,17 @@ join_floors (LrgBond *self)
 			continue;
 		(void) _lrg_air_gas_get_mix (self->gas, 0, &out);
 		memset (&p, 0, sizeof p);
-		p.pressure = mix.pressure;
-		p.excess = mix.pressure - (out.pressure - out.density * self->gravity * mix.height);
+		/* where it is empty its walls hold it, and no air */
+		p.pressure = MAX (mix.pressure, 1.0);
+		p.excess = p.pressure - (out.pressure - out.density * self->gravity * mix.height);
 		p.volume = mix.volume;
 		p.gamma = mix.gamma;
+		tie = g_hash_table_lookup (self->ties, GUINT_TO_POINTER (room->id));
+		p.vacancy = tie != NULL && tie->known ? tie->vacancy : mix.volume;
 		g_array_append_val (pockets, p);
 		room_of (self, room->id)->pocket = pockets->len;
 	}
-	_lrg_liquid_flow_set_pockets (self->flow, pocket_at, self, (const LiquidPocket *) (gpointer) pockets->data, pockets->len);
+	_lrg_liquid_flow_set_pockets (self->flow, pocket_at, floors_pressed, self, (const LiquidPocket *) (gpointer) pockets->data, pockets->len);
 }
 
 void
@@ -2036,6 +2270,7 @@ lrg_bond_step (LrgBond *self,
 		               ? MIN (volume_of (self, p->content) / (p->w.length * p->w.area), 1.0) : p->liquid != 0.0;
 	}
 	_lrg_bond_live (self, dt);
+	press_floors (self);
 	if (self->gas != NULL)
 		_lrg_air_gas_flood (self->gas, self->flow != NULL || self->waters->len > 0 ? flood_at : NULL, self);
 }
@@ -2075,7 +2310,7 @@ lrg_bond_set_flow (LrgBond       *self,
 	if (flow == self->flow && number == self->flow_liquid)
 		return;
 	if (self->flow != NULL)
-		_lrg_liquid_flow_set_pockets (self->flow, NULL, NULL, NULL, 0);
+		_lrg_liquid_flow_set_pockets (self->flow, NULL, NULL, NULL, NULL, 0);
 	g_set_object (&self->flow, flow);
 	self->flow_liquid = number;
 	self->flow_temperature = self->liquids[number].liquid->temperature;
@@ -2998,7 +3233,7 @@ lrg_bond_finalize (GObject *object)
 	if (self->gas != NULL)
 		_lrg_air_gas_flood (self->gas, NULL, NULL);
 	if (self->flow != NULL)
-		_lrg_liquid_flow_set_pockets (self->flow, NULL, NULL, NULL, 0);
+		_lrg_liquid_flow_set_pockets (self->flow, NULL, NULL, NULL, NULL, 0);
 	g_clear_object (&self->gas);
 	g_clear_object (&self->flow);
 	g_clear_pointer (&self->place, lrg_air_snapshot_unref);
@@ -3014,6 +3249,8 @@ lrg_bond_finalize (GObject *object)
 	g_array_unref (self->bursts);
 	g_array_unref (self->listed);
 	g_hash_table_unref (self->room_index);
+	g_hash_table_unref (self->ties);
+	g_array_unref (self->storeys);
 	g_hash_table_unref (self->fog);
 	for (k = 0; k < self->n_liquids; k++)
 	{
@@ -3095,6 +3332,8 @@ lrg_bond_init (LrgBond *self)
 	self->shown = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	self->listed = g_array_new (FALSE, FALSE, sizeof (LrgBondSlick));
 	self->room_index = g_hash_table_new (NULL, NULL);
+	self->ties = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+	self->storeys = g_array_new (FALSE, FALSE, sizeof (BondStorey));
 	self->fog = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 	self->gravity = 9.81;
 	self->flow_temperature = 293.15;
