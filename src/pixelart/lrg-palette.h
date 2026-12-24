@@ -74,7 +74,7 @@ GType lrg_palette_error_get_type (void) G_GNUC_CONST;
  * @LRG_PALETTE_FORMAT_JASC: Paint Shop Pro text .pal
  * @LRG_PALETTE_FORMAT_RIFF: Microsoft RIFF .pal
  * @LRG_PALETTE_FORMAT_HEX: one RRGGBB per line
- * @LRG_PALETTE_FORMAT_ACT: Adobe Color Table (at most 256 colours)
+ * @LRG_PALETTE_FORMAT_ACT: Adobe Color Table (1 to 256 colours)
  *
  * Palette file formats.
  *
