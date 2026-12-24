@@ -827,6 +827,39 @@ fresnel_dielectric (gfloat  cos_i,
 	return 0.5f * (rs * rs + rp * rp);
 }
 
+/* Whether light goes straight through the surface of glass in a medium of
+ * index @outside.  Frosting spreads it by about its width times the step of
+ * the index: in water a rough ball of ice cannot be told from a clear one,
+ * and with no step at all glass_eval() has no direction to give. */
+static inline gboolean
+glass_is_clear (const PtMat *mat,
+                gfloat       alpha,
+                gfloat       outside)
+{
+	return mat->thin || alpha < ALPHA_CLEAR || alpha * fabsf (mat->ior / outside - 1.0f) < 0.5f * ALPHA_CLEAR;
+}
+
+/* The index of the water around the point @t along @ray, or 1. */
+static gfloat
+index_around (const PtScene *s,
+              const PtRay   *ray,
+              gfloat         t)
+{
+	guint i;
+
+	for (i = 0; i < s->n_waters; i++)
+	{
+		gfloat at[3];
+		gint   k;
+
+		for (k = 0; k < 3; k++)
+			at[k] = ray->o[k] + ray->d[k] * t;
+		if (_lrg_pt_water_below (s->waters[i], at))
+			return s->waters[i]->ior;
+	}
+	return 1.0f;
+}
+
 /* What a shadow ray gathers in one scene. */
 typedef struct
 {
@@ -874,9 +907,10 @@ shade_hit (const LrgBakeHit *h,
 		gfloat base[3];
 		gfloat metallic;
 		gfloat roughness;
+		gfloat outside = mat->thin ? 1.0f : index_around (sh->s, sh->ray, h->t);
 
 		surface_base (in, mat, h->triangle, h->u, h->v, base, &metallic, &roughness);
-		clear = metallic < 1.0f && (mat->thin || roughness * roughness < ALPHA_CLEAR);
+		clear = metallic < 1.0f && glass_is_clear (mat, roughness * roughness, outside);
 		if (clear)
 		{
 			const guint32 *ix = in->mesh->idx + (gsize)h->triangle * 3u;
@@ -900,7 +934,7 @@ shade_hit (const LrgBakeHit *h,
 			cross3 (e1, e2, ng);
 			xform_normal (sh->inv, ng, ng);
 			normalize3 (ng);
-			f = fresnel_dielectric (MIN (fabsf (dot3 (ng, sh->ray->d)), 1.0f), mat->ior, &ct);
+			f = fresnel_dielectric (MIN (fabsf (dot3 (ng, sh->ray->d)), 1.0f), mat->ior / outside, &ct);
 			if (mat->thin)
 				f = 2.0f * f / (1.0f + f);
 			for (k = 0; k < 3; k++)
@@ -2503,6 +2537,7 @@ typedef struct
 	guint32        layer_bit;
 	gboolean       crossed;       /* went through clear glass or water */
 	gboolean       mirrored;      /* was reflected by it */
+	gboolean       unaimed;       /* went through some that shadow rays end at */
 
 	/* the air in front of the camera, and past mirrors and glass */
 	gfloat         air_o[3];      /* where this stretch of it begins */
@@ -2590,7 +2625,7 @@ path_share (const Path *p,
 	if (p->mirrored)
 		return 1.0f;
 	if (p->crossed)
-		return p->s->v.caustics ? 1.0f : 0.0f;
+		return p->s->v.caustics || p->unaimed ? 1.0f : 0.0f;
 	return power_weight (p->pdf, aimed);
 }
 
@@ -3172,6 +3207,7 @@ path_mark_rough (Path       *p,
 	p->rough = TRUE;
 	p->crossed = FALSE;
 	p->mirrored = FALSE;
+	p->unaimed = FALSE;
 	p->layer_bit = f->layer_bit;
 	memcpy (p->at, f->p, sizeof p->at);
 }
@@ -3820,10 +3856,15 @@ path_trace (Path  *p,
 		sc.glass = q > 0.0f && (q >= 1.0f || sample1 (&p->smp) < q);
 		if (sc.glass)
 		{
+			gfloat   outside = media_outside (p, hit.inst);
 			gboolean clear;
 
 			f.alpha = f.roughness * f.roughness;
-			clear = f.mat->thin || f.alpha < ALPHA_CLEAR;
+			clear = glass_is_clear (f.mat, f.alpha, outside);
+			/* a shadow ray knows the water around the glass, not a river or
+			 * another glass */
+			if (clear && !f.mat->thin && f.alpha >= ALPHA_CLEAR && !p->unaimed)
+				p->unaimed = !glass_is_clear (f.mat, f.alpha, index_around (s, &p->ray, t));
 			for (k = 0; k < 3; k++)
 				sc.tint[k] = f.mat->thin ? f.base[k] : sqrtf (f.base[k]);
 			if (clear)
@@ -3845,8 +3886,7 @@ path_trace (Path  *p,
 			}
 			if (last)
 				break;
-			sc.eta = media_outside (p, hit.inst);
-			sc.eta = f.front ? f.mat->ior / sc.eta : sc.eta / f.mat->ior;
+			sc.eta = f.front ? f.mat->ior / outside : outside / f.mat->ior;
 			sc.boost = glass_boost (f.mat, f.front, f.roughness, dot3 (f.n, wo));
 		}
 		else if (last)

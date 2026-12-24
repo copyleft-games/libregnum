@@ -721,6 +721,106 @@ test_soft_shadow (void)
  * Surfaces
  * ========================================================================== */
 
+/* Frosted glass that has the index of what is around it bends nothing and
+ * takes nothing: in an even sky it cannot be seen, in air, in water and in
+ * other glass, and it casts no shadow. */
+static void
+test_index_matched (void)
+{
+	static const struct
+	{
+		gfloat ior;
+		gfloat around;      /* 1 = air, else water or glass */
+		gint   what;        /* 0 = air, 1 = water, 2 = glass */
+	} cases[] = {
+		{ 1.0f, 1.0f, 0 }, { 1.0001f, 1.0f, 0 }, { 1.333f, 1.333f, 1 }, { 1.34f, 1.333f, 1 }, { 1.5f, 1.5f, 2 }
+	};
+	g_autoptr(LrgMeshData) ball = new_sphere (1.0f, 64, 128);
+	guint                  i;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (16, 64);
+		g_autoptr(LrgMaterial)   ice = lrg_material_new ();
+		g_autoptr(LrgMaterial)   glass = lrg_material_new ();
+		gdouble                  m[4];
+
+		lrg_material_set_transmission (ice, 1.0f);
+		lrg_material_set_roughness (ice, 0.4f);
+		lrg_material_set_ior (ice, cases[i].ior);
+		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, ball), G_OBJECT (ice), NULL, NULL);
+		if (cases[i].what == 1)
+		{
+			g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (100.0f);
+			const gfloat                  white[3] = { 1.0f, 1.0f, 1.0f };
+
+			lrg_path_tracer_water_set_color (water, white, 0.0f, NULL);
+			lrg_path_tracer_set_water (pt, water);
+		}
+		else if (cases[i].what == 2)
+		{
+			g_autoptr(LrgMeshData) box = new_box ();
+			gfloat                 m4[16];
+
+			lrg_math3d_identity (m4);
+			m4[0] = m4[5] = m4[10] = 3.0f;
+			lrg_material_set_transmission (glass, 1.0f);
+			lrg_material_set_roughness (glass, 0.0f);
+			lrg_material_set_ior (glass, cases[i].around);
+			lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, box), G_OBJECT (glass), m4, NULL);
+		}
+		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
+		g_object_set (lrg_path_tracer_get_settings (pt), "caustics", TRUE, NULL);
+		set_ortho (pt, 0.0f, 0.0f, 5.0f, 1.38f);
+		if (memory_only (pt))
+			continue;
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+		g_test_message ("ior %.4f in %.3f: %.4f", (gdouble)cases[i].ior, (gdouble)cases[i].around, m[0]);
+		assert_near (m[0], 1.0, 0.02);
+	}
+	/* a lamp above the ball lights the floor under it as without the ball */
+	{
+		gdouble light[3];
+
+		for (i = 0; i < 3; i++)
+		{
+			g_autoptr(LrgPathTracer) pt = new_exact (8, 1024);
+			g_autoptr(LrgMeshData)   plane = new_plane (20.0f, 20.0f);
+			g_autoptr(LrgMaterial)   ice = lrg_material_new ();
+			LrgLight3DDesc           d;
+			gfloat                   at[16];
+			gdouble                  m[4];
+
+			lrg_material_set_transmission (ice, 1.0f);
+			lrg_material_set_roughness (ice, 0.4f);
+			lrg_material_set_ior (ice, 1.0f);
+			lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, plane), NULL, NULL, NULL);
+			translation (at, 0.0f, 2.0f, 0.0f);
+			if (i > 0)
+				lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, ball), G_OBJECT (ice), at, NULL);
+			lrg_light3d_desc_init (&d);
+			d.kind = LRG_LIGHT3D_POINT;
+			d.position[0] = d.position[2] = 0.0f;
+			d.position[1] = 5.0f;
+			d.range = 20.0f;
+			lrg_path_tracer_add_light (pt, &d, 0.3f);
+			g_object_set (lrg_path_tracer_get_settings (pt), "caustics", i == 2, "inverse-square", TRUE, NULL);
+			/* the camera is under the ball */
+			set_ortho (pt, 0.0f, 0.9f, 0.0f, 0.5f);
+			if (memory_only (pt))
+				return;
+			render (pt);
+			mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+			light[i] = m[0];
+		}
+		g_test_message ("floor: %.4f, under the ball %.4f, with caustics %.4f", light[0], light[1], light[2]);
+		g_assert_cmpfloat (light[0], >, 0.02);
+		assert_near (light[1] / light[0], 1.0, 0.02);
+		assert_near (light[2] / light[0], 1.0, 0.15);
+	}
+}
+
 /* A glass slab across the view: the series of inner reflections, with
  * absorption on each crossing. */
 static void
@@ -2707,6 +2807,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/sun-and-sky", test_sun_and_sky_agree);
 	g_test_add_func ("/path-tracer/soft-shadow", test_soft_shadow);
 	g_test_add_func ("/path-tracer/glass-slab", test_glass_slab);
+	g_test_add_func ("/path-tracer/index-matched", test_index_matched);
 	g_test_add_func ("/path-tracer/clear-shadow", test_clear_shadow);
 	g_test_add_func ("/path-tracer/translucency", test_translucency);
 	g_test_add_func ("/path-tracer/alpha", test_alpha);

@@ -135,7 +135,7 @@ What differs on purpose: light bounces, everything casts shadows (foliage too, w
 | =translucency=, =translucency_color= | part of the diffuse light goes through: feathers, leaves, paper |
 | =transmission= | glass; =roughness= frosts it, the base colour tints it. The mesh must be closed |
 | =ior= | index of refraction; also sets the reflectance of plastics and stone |
-| =thin_walled= | a pane or bubble: light crosses without bending, the mesh may be open. Thin panes are always clear |
+| =thin_walled= | a pane or bubble: light crosses without bending, the mesh may be open. Thin panes are always clear, and so is a frosted body with the index of what is around it (ice in water) |
 | =attenuation_color=, =attenuation_distance= | absorption inside glass |
 | =clearcoat=, =clearcoat_roughness= | varnish over the surface, following the mesh normal |
 | =sheen=, =sheen_color=, =sheen_roughness= | the light rim of cloth and down |
