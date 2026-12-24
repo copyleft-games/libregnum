@@ -155,7 +155,7 @@ With =layers= on, every answer of =lrg_air_flow_sample()= and =lrg_air_state_sam
 :END:
 [[file:images/layers.png]]
 
-=examples/air-layers=: a bottle of propane leaks at 1.1 m on the ground floor of a house with a cellar. The gas pools on the floor, runs down the stairwell and fills the cellar from its floor up, until it reaches the pilot light of the boiler down there and goes off. The picture is a cut through the house with the gas in colour, made on the processor alone: no window and no graphics card.
+=examples/air-layers=: a bottle of propane leaks at 1.1 m on the ground floor of a house with a cellar. The gas sinks to the floor as a plume, pools there, runs down the stairwell and fills the cellar from its floor up, until it reaches the pilot light of the boiler down there and goes off. The picture is a cut through the house with the gas in colour, the metres up the side, the leak and both flames marked and the share at which flames begin marked on the bar of colours; it is made on the processor alone, with no window and no graphics card.
 
 #+begin_src bash
 cd examples
@@ -167,7 +167,7 @@ build/release/examples/air-layers --pictures /tmp/pictures --seconds 300
 
 [[file:images/layers-methane.png]]
 
-With =--gas methane= everything is the other way round: it gathers under the ceiling of the ground floor, the cellar stays clean, and it is the lamp over the door that lights it. The propane reaches the pilot light after 240 s of 20 g/s, the methane the lamp after 132 s.
+With =--gas methane= everything is the other way round: it climbs to the ceiling of the ground floor and builds a layer there that grows downward, the cellar stays clean, and it is the lamp over the door that lights it. At 20 g/s the propane reaches the pilot light after 138 s and the methane the lamp after 25 s - 0.5 kg of methane is all it takes to fill the top 0.6 m of that room to 5 %. A smaller leak makes a longer film: =--gas methane --rate 5= takes 100 s.
 
 ** Breathing
 :PROPERTIES:

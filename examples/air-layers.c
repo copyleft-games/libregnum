@@ -39,7 +39,8 @@
 #define EVERY      6u                  /* steps between pictures: the film runs six times as fast */
 #define SCALE      10                  /* pixels of a point of the cut */
 #define MARGIN     16
-#define LEGEND     96
+#define LEFT       52                  /* room for the scale of metres */
+#define LEGEND     120
 
 static const gchar license_text[] =
 	"air-layers - gas that has weight\n"
@@ -120,20 +121,35 @@ color_of (gfloat r,
 	                      (guint8) CLAMP (255.0f * b, 0.0f, 255.0f), 255);
 }
 
-/* The cut as a picture: the gas in colour, what is solid in grey, a bar that
- * says what the colours mean, and what is going on in words. */
+/* Something to point at in the cut: where it is and what it is called. */
+typedef struct
+{
+	gfloat       at[3];
+	const gchar *name;
+	gboolean     lit;             /* it is a flame that has found the gas */
+	gboolean     plain;           /* the name of a room: no ring, no pointer */
+} Mark;
+
+/* The cut as a picture: the gas in colour, what is solid in grey, the metres up
+ * the side, the bottle and the two flames marked, a bar that says what the
+ * colours mean and where flames begin, and what is going on in words. */
 static GrlImage *
 draw_cut (LrgAirSlice  *slice,
           const gchar  *caption,
           const gchar  *under,
+          const gchar  *under_too,
           gfloat        burning_low,
           gfloat        burning_high,
           const gfloat *min,
-          gfloat        cell)
+          gfloat        cell,
+          const Mark   *marks,
+          guint         n_marks,
+          gfloat        limit)         /* the share at which flames begin, in the unit of the bar */
 {
 	g_autoptr(GrlColor) back = grl_color_new (18, 20, 24, 255);
 	g_autoptr(GrlColor) wall = grl_color_new (62, 66, 72, 255);
 	g_autoptr(GrlColor) white = grl_color_new (235, 238, 242, 255);
+	g_autoptr(GrlColor) grey = grl_color_new (150, 156, 164, 255);
 	g_autoptr(GrlColor) flame = grl_color_new (255, 190, 60, 255);
 	g_autoptr(GrlImage) small = NULL;
 	GrlImage           *out;
@@ -141,6 +157,9 @@ draw_cut (LrgAirSlice  *slice,
 	guint               h;
 	gfloat              low;
 	gfloat              high;
+	gfloat              metre;
+	gint                step;
+	gint                m;
 	guint               x;
 	guint               y;
 	guint               i;
@@ -167,29 +186,65 @@ draw_cut (LrgAirSlice  *slice,
 		}
 	out = grl_image_scaled_nearest (small, (gint) w * SCALE, (gint) h * SCALE);
 	{
-		g_autoptr(GrlImage) framed = grl_image_new_color ((gint) w * SCALE + 2 * MARGIN,
+		g_autoptr(GrlImage) framed = grl_image_new_color ((gint) w * SCALE + LEFT + MARGIN,
 		                                                  (gint) h * SCALE + 2 * MARGIN + LEGEND, back);
 		g_autoptr(GrlRectangle) from = grl_rectangle_new (0.0f, 0.0f, (gfloat) (w * SCALE), (gfloat) (h * SCALE));
-		g_autoptr(GrlRectangle) to = grl_rectangle_new ((gfloat) MARGIN, (gfloat) (MARGIN + LEGEND), (gfloat) (w * SCALE),
+		g_autoptr(GrlRectangle) to = grl_rectangle_new ((gfloat) LEFT, (gfloat) (MARGIN + LEGEND), (gfloat) (w * SCALE),
 		                                                (gfloat) (h * SCALE));
 
 		grl_image_draw_image (framed, out, from, to, NULL);
 		g_clear_object (&out);
 		out = g_object_ref (framed);
 	}
+#define TO_X(wx) ((gfloat) LEFT + ((wx) - min[0]) / cell * (gfloat) SCALE)
+#define TO_Y(wy) ((gfloat) (MARGIN + LEGEND) + ((gfloat) h - ((wy) - min[1]) / cell) * (gfloat) SCALE)
+	/* the metres up the side, 0 where the ground floor is */
+	metre = 1.0f / cell * (gfloat) SCALE;
+	step = metre < 24.0f ? 2 : 1;
+	for (m = (gint) ceilf (min[1]); (gfloat) m < min[1] + (gfloat) h * cell; m++)
+	{
+		g_autofree gchar       *text = NULL;
+		g_autoptr(GrlVector2)   from = grl_vector2_new ((gfloat) LEFT - 6.0f, TO_Y ((gfloat) m));
+		g_autoptr(GrlVector2)   to = grl_vector2_new ((gfloat) LEFT, TO_Y ((gfloat) m));
+
+		if (m % step != 0)
+			continue;
+		grl_image_draw_line_ex (out, from, to, 1, grey);
+		text = g_strdup_printf ("%d m", m);
+		grl_image_draw_text_bitmap (out, text, 4, (gint) TO_Y ((gfloat) m) - 5, 12, grey);
+	}
 	/* what burns, as a band across the cut */
 	if (burning_high > burning_low)
 	{
-		const gfloat top = (gfloat) (MARGIN + LEGEND) + ((gfloat) h - (burning_high - min[1]) / cell) * (gfloat) SCALE;
-		const gfloat bottom = (gfloat) (MARGIN + LEGEND) + ((gfloat) h - (burning_low - min[1]) / cell) * (gfloat) SCALE;
-		g_autoptr(GrlRectangle) band = grl_rectangle_new ((gfloat) MARGIN, top, (gfloat) (w * SCALE), MAX (bottom - top, 2.0f));
+		const gfloat top = TO_Y (burning_high);
+		const gfloat bottom = TO_Y (burning_low);
+		g_autoptr(GrlRectangle) band = grl_rectangle_new ((gfloat) LEFT, top, (gfloat) (w * SCALE), MAX (bottom - top, 2.0f));
 
 		grl_image_draw_rectangle_lines (out, band, 3, flame);
 	}
-	/* the bar of colours */
+	/* the bottle and the flames that wait for it */
+	for (i = 0; i < n_marks; i++)
+	{
+		const GrlColor *ink = marks[i].lit ? flame : white;
+		const gint      x0 = (gint) TO_X (marks[i].at[0]);
+		const gint      y0 = (gint) TO_Y (marks[i].at[1]);
+		g_autoptr(GrlVector2) size = grl_image_measure_text_bitmap (marks[i].name, 12);
+		/* the name goes on the side where there is room for it */
+		const gboolean  left = x0 > (gint) (LEFT + w * SCALE / 2u);
+		const gint      text = left ? x0 - 11 - (gint) grl_vector2_get_x (size) : x0 + 11;
+
+		if (marks[i].plain)
+		{
+			grl_image_draw_text_bitmap (out, marks[i].name, x0, y0 - 5, 12, grey);
+			continue;
+		}
+		grl_image_draw_circle_lines (out, x0, y0, 7, 2, ink);
+		grl_image_draw_text_bitmap (out, marks[i].name, text, y0 - 5, 12, ink);
+	}
+	/* the bar of colours, with the mark where flames begin */
 	for (i = 0; i < 128; i++)
 	{
-		g_autoptr(GrlRectangle) bit = grl_rectangle_new ((gfloat) MARGIN + 2.0f * (gfloat) i, 44.0f, 2.0f, 14.0f);
+		g_autoptr(GrlRectangle) bit = grl_rectangle_new ((gfloat) LEFT + 2.0f * (gfloat) i, 44.0f, 2.0f, 15.0f);
 		g_autoptr(GrlColor)     c = NULL;
 		gfloat                  rgb[3];
 
@@ -197,13 +252,27 @@ draw_cut (LrgAirSlice  *slice,
 		c = color_of (rgb[0], rgb[1], rgb[2]);
 		grl_image_draw_rectangle (out, bit, c);
 	}
+	if (limit > low && limit < high)
 	{
-		g_autofree gchar *scale_text = g_strdup_printf ("0 to %.1f %s", (gdouble) high, lrg_air_slice_get_unit (slice));
+		const gfloat          where = (gfloat) LEFT + 256.0f * (limit - low) / (high - low);
+		g_autoptr(GrlVector2) from = grl_vector2_new (where, 40.0f);
+		g_autoptr(GrlVector2) to = grl_vector2_new (where, 62.0f);
+		g_autofree gchar     *text = g_strdup_printf ("flames from %.1f %%", (gdouble) limit);
 
-		grl_image_draw_text_bitmap (out, caption, MARGIN, 10, 20, white);
-		grl_image_draw_text_bitmap (out, scale_text, MARGIN + 270, 44, 14, white);
-		grl_image_draw_text_bitmap (out, under, MARGIN, 62, 14, white);
+		grl_image_draw_line_ex (out, from, to, 2, flame);
+		grl_image_draw_text_bitmap (out, text, (gint) where + 6, 64, 12, flame);
 	}
+	{
+		g_autofree gchar *scale_text = g_strdup_printf ("0 to %.1f %s of gas in the air", (gdouble) high,
+		                                                lrg_air_slice_get_unit (slice));
+
+		grl_image_draw_text_bitmap (out, caption, LEFT, 8, 20, white);
+		grl_image_draw_text_bitmap (out, scale_text, LEFT + 266, 44, 13, white);
+		grl_image_draw_text_bitmap (out, under, LEFT, 84, 13, white);
+		grl_image_draw_text_bitmap (out, under_too, LEFT, 102, 13, white);
+	}
+#undef TO_X
+#undef TO_Y
 	return out;
 }
 
@@ -322,6 +391,7 @@ main (int   argc,
 			g_autoptr(GrlImage)    picture = NULL;
 			g_autofree gchar      *caption = NULL;
 			g_autofree gchar      *under = NULL;
+			g_autofree gchar      *under_too = NULL;
 			gdouble                down = 0.0;
 			gdouble                up = 0.0;
 
@@ -340,9 +410,23 @@ main (int   argc,
 			lrg_air_slice_set_range (slice, 0.0f, species == LRG_AIR_PROPANE ? 4.2f : 10.0f);
 			caption = g_strdup_printf ("%s, %.3g g/s at %.1f m%s   %3.0f s", species == LRG_AIR_PROPANE ? "Propane" : "Methane",
 			                           rate, (gdouble) bottle[1], went_off >= 0.0 ? "   IT WENT OFF" : "", time);
-			under = g_strdup_printf ("cellar floor %.2f %%   under the ceiling %.2f %%   pilot light %.2f of the limit   %.0f C",
-			                         down, up, limit[0], hot);
-			picture = draw_cut (slice, caption, under, lit_low, lit_high, min, 0.125f);
+			under = g_strdup_printf ("%s in the air: %.2f %% on the cellar floor, %.2f %% under the ceiling upstairs",
+			                         species == LRG_AIR_PROPANE ? "Propane" : "Methane", down, up);
+			under_too = g_strdup_printf ("the pilot light in the cellar has %.2f of what it needs to catch;"
+			                             " the air is %.0f C", limit[0], hot);
+			{
+				const Mark marks[] = {
+					{ { bottle[0], bottle[1], bottle[2] }, species == LRG_AIR_PROPANE ? "the bottle leaks here"
+					                                                                    : "the pipe leaks here", FALSE, FALSE },
+					{ { pilot[0], pilot[1], pilot[2] }, "boiler's pilot light", limit[0] >= 1.0, FALSE },
+					{ { over_door[0], over_door[1], over_door[2] }, "lamp over the door", limit[1] >= 1.0, FALSE },
+					{ { 0.2f, 2.65f, 2.0f }, "GROUND FLOOR", FALSE, TRUE },
+					{ { 0.2f, -0.45f, 2.0f }, "CELLAR", FALSE, TRUE }
+				};
+
+				picture = draw_cut (slice, caption, under, under_too, lit_low, lit_high, min, 0.125f, marks, G_N_ELEMENTS (marks),
+				                    species == LRG_AIR_PROPANE ? 2.1f : 5.0f);
+			}
 			if (film != NULL && pipe == NULL)
 			{
 				g_autofree gchar *quoted = g_shell_quote (film);
