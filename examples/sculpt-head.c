@@ -468,6 +468,11 @@ main (int   argc,
 	gboolean                      ok = TRUE;
 
 	g_option_context_add_main_entries (context, entries, NULL);
+	g_option_context_set_description (context,
+	                                  "Examples:\n"
+	                                  "  sculpt-head\n"
+	                                  "  sculpt-head --out head.png\n"
+	                                  "  sculpt-head --out stages.png --steps\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
 		g_printerr ("sculpt-head: %s\n", error->message);

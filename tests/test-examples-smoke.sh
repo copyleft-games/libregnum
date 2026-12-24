@@ -21,7 +21,11 @@
 # Each case runs one example that renders without a display into a fresh
 # temp directory (small size, no video), then checks every file it must
 # write exists and is not empty.  DISPLAY and WAYLAND_DISPLAY are unset so
-# nothing can open on the developer's desktop.  Prints TAP.
+# nothing can open on the developer's desktop.  The examples that need a
+# window get one on the private X server of build-aux/xrun.sh, and are
+# skipped where it finds none.  Prints TAP.
+#
+# photoreal-game is not here: on a processor its first frame takes minutes.
 
 set -o nounset
 set -o pipefail
@@ -52,17 +56,28 @@ CASES=(
 	'destruction-ai|--self-test|'
 )
 
+# the same, with a window
+WINDOW_CASES=(
+	'cutscene-demo|--shots OUT/shots --frames 31 --every 30|shots/cutscene-0000.png shots/cutscene-0030.png'
+	'realtime-showcase|--frames 2 --size 90 --out OUT|frame-0001.png frame-0002.png'
+	'sculpt-head|--out OUT/head.png|head.png'
+	'procedural-gallery|--out OUT --size 48 --engine|engine.png'
+)
+
+XRUN="$(dirname -- "${BASH_SOURCE[0]}")/../build-aux/xrun.sh"
+
 run_case () {
-	if [[ $# -ne 3 ]]
+	if [[ $# -lt 3 ]]
 	then
 		echo "run_case() requires 3 positional arguments"
-		echo 'run_case <bin-dir> <index> <case>'
+		echo 'run_case <bin-dir> <index> <case> [wrapper...]'
 		exit 1
 	fi
 
 	local bin_dir="${1}"
 	local index="${2}"
 	local spec="${3}"
+	local -a wrapper=("${@:4}")
 	local name
 	local args
 	local files
@@ -84,7 +99,7 @@ run_case () {
 
 	read -r -a argv <<< "${args//OUT/${out}}"
 	if ! env -u DISPLAY -u WAYLAND_DISPLAY LRG_EXTERNAL_EDITOR=none \
-		"${bin_dir}/${name}" "${argv[@]}" > "${log}" 2>&1
+		"${wrapper[@]}" "${bin_dir}/${name}" "${argv[@]}" > "${log}" 2>&1
 	then
 		echo "not ok ${index} ${name} - exited non-zero"
 		sed 's/^/# /' "${log}"
@@ -119,10 +134,26 @@ main () {
 	local failed=0
 	local i
 
-	echo "1..${#CASES[@]}"
+	local n="${#CASES[@]}"
+	local display=0
+
+	if "${XRUN}" true > /dev/null 2>&1
+	then
+		display=1
+	fi
+	echo "1..$((n + ${#WINDOW_CASES[@]}))"
 	for i in "${!CASES[@]}"
 	do
 		run_case "${bin_dir}" "$((i + 1))" "${CASES[${i}]}" || failed=1
+	done
+	for i in "${!WINDOW_CASES[@]}"
+	do
+		if [[ ${display} -eq 0 ]]
+		then
+			echo "ok $((n + i + 1)) ${WINDOW_CASES[${i}]%%|*} # SKIP no private X server"
+			continue
+		fi
+		run_case "${bin_dir}" "$((n + i + 1))" "${WINDOW_CASES[${i}]}" "${XRUN}" || failed=1
 	done
 	exit "${failed}"
 }
