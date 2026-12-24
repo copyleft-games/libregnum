@@ -1876,12 +1876,13 @@ m_editor_quit (LrgEditorServer  *server,
                gpointer          user_data,
                GError          **error)
 {
-	LrgEditorApp *self = APP (user_data);
+	LrgEditorApp     *self = APP (user_data);
+	g_autofree gchar *unsaved = editor_app_describe_unsaved (self, TRUE);
 
-	if (lrg_editor_is_dirty (self->editor) && !p_bool (params, "force", FALSE))
+	if (unsaved != NULL && !p_bool (params, "force", FALSE))
 	{
-		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
-		                     "Unsaved changes; pass \"force\": true to quit anyway");
+		g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+		             "Unsaved changes in %s; pass \"force\": true to quit anyway", unsaved);
 		return NULL;
 	}
 	self->quit_now = TRUE;
@@ -2167,6 +2168,7 @@ m_level_save_app (LrgEditorServer  *server,
 	}
 	else
 		ok = lrg_editor_save (self->editor, error);
+	editor_app_level_written (self);
 	return ok ? str_node (lrg_editor_get_path (self->editor)) : NULL;
 }
 

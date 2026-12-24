@@ -12,6 +12,7 @@
 
 #include "editor-app-fixture.h"
 #include <math.h>
+#include <utime.h>
 
 static LrgEditorPixelEditor *
 open_picture (EditorAppFixture *f)
@@ -264,6 +265,52 @@ test_render_panel (EditorAppFixture *f,
 	g_assert_nonnull (strstr (error->message, "sequence"));
 }
 
+/* A picture that was not saved comes back after a crash, as a step. */
+static void
+test_autosave (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	LrgEditorPixelEditor   *tab = open_picture (f);
+	LrgEditorPixelDocument *doc = lrg_editor_pixel_editor_get_document (tab);
+	g_autofree gchar       *path = g_strdup (lrg_editor_pixel_document_get_path (doc));
+	g_autofree gchar       *before = NULL;
+	g_autofree gchar       *after = NULL;
+	g_autoptr(GError)       error = NULL;
+	struct utimbuf          old = { 1000000000, 1000000000 };
+	gsize                   n = 0;
+	gsize                   m = 0;
+
+	g_assert_cmpint (g_utime (path, &old), ==, 0);
+	g_assert_true (g_file_get_contents (path, &before, &n, NULL));
+	g_object_set (lrg_editor_app_get_settings (f->app), "autosave-interval", 1, NULL);
+	efx_ipc_ok (f, "{'id':2,'method':'pixel.draw','params':{'op':'pixels','points':[[4,4]],'color':'#ffffff'}}");
+	efx_frames (f, 90);
+	g_assert_true (g_file_get_contents (path, &after, &m, NULL));
+	g_assert_cmpmem (before, n, after, m);
+
+	/* another editor on the same project finds it */
+	g_clear_object (&f->app);
+	g_clear_object (&f->editor);
+	f->editor = lrg_editor_new ();
+	f->app = lrg_editor_app_new (f->editor);
+	g_assert_true (lrg_editor_app_open_project (f->app, f->project, &error));
+	g_assert_no_error (error);
+	tab = lrg_editor_pixel_editor_open (f->app, "art/hero.aseprite", &error);
+	g_assert_no_error (error);
+	doc = lrg_editor_pixel_editor_get_document (tab);
+	g_assert_true (is_set (tab, 4, 4));
+	g_assert_true (lrg_editor_pixel_document_get_dirty (doc));
+	lrg_editor_pixel_document_undo (doc);
+	g_assert_false (is_set (tab, 4, 4));
+
+	/* thrown away on purpose: gone for good */
+	lrg_editor_pixel_document_redo (doc);
+	g_assert_true (lrg_editor_pixel_editor_close (tab, TRUE));
+	tab = lrg_editor_pixel_editor_open (f->app, "art/hero.aseprite", &error);
+	g_assert_no_error (error);
+	g_assert_false (is_set (tab, 4, 4));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -275,6 +322,7 @@ main (int   argc,
 	            efx_teardown);
 	g_test_add ("/editor-app-studio/close", EditorAppFixture, NULL, efx_setup, test_close, efx_teardown);
 	g_test_add ("/editor-app-studio/render-panel", EditorAppFixture, NULL, efx_setup, test_render_panel, efx_teardown);
+	g_test_add ("/editor-app-studio/autosave", EditorAppFixture, NULL, efx_setup, test_autosave, efx_teardown);
 
 	return g_test_run ();
 }

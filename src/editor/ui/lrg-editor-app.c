@@ -37,6 +37,8 @@
 #include "lrg-editor-sculpt-panel.h"
 #include "lrg-editor-render-panel.h"
 #include "data/lrg-editor-pixel-editor.h"
+#include "../lrg-editor-pixel-document-private.h"
+#include "../lrg-editor-sculptor-private.h"
 #include "../lrg-editor-server-params-private.h"
 #include "lrg-editor-destruction-panel.h"
 #include "../lrg-editor-destruction.h"
@@ -368,7 +370,8 @@ editor_app_reset_layout (LrgEditorApp *self)
 	static const gchar *order[] = {
 		"viewport", "hierarchy", "inspector", "assets", "console", "problems", "history",
 		"timeline", "sequencer", "profiler", "frame", "code", "debug", "memory", "network",
-		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "destruction", "render", "sources",
+		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "voxels", "sculpt", "destruction", "render",
+		"sources",
 		"inspector-2", "vcs", "game-view", "scenes", NULL
 	};
 	LrgDockArea   *dock = lrg_editor_window_get_dock (self->window);
@@ -1331,6 +1334,164 @@ file_mtime (const gchar *path)
 	return g_date_time_to_unix_usec (when);
 }
 
+/* ==========================================================================
+ * Autosaves
+ * ========================================================================== */
+
+/* EditorAutosaveName */
+static gchar *
+autosave_name (const gchar *path,
+               gpointer     user_data)
+{
+	return autosave_path_for (LRG_EDITOR_APP (user_data), path);
+}
+
+/* Untitled levels autosave into the project (or the working dir). */
+static gchar *
+level_autosave_path (LrgEditorApp *self)
+{
+	g_autofree gchar *base = NULL;
+	g_autofree gchar *fake = NULL;
+
+	if (lrg_editor_get_path (self->editor) != NULL)
+		return autosave_path_for (self, lrg_editor_get_path (self->editor));
+	base = (self->project_dir != NULL) ? g_strdup (self->project_dir) : g_get_current_dir ();
+	fake = g_build_filename (base, "untitled.rlevel", NULL);
+	return autosave_path_for (self, fake);
+}
+
+/* Not one that is offered: nobody has decided about it yet. */
+static void
+drop_level_autosave (LrgEditorApp *self)
+{
+	g_autofree gchar *path = level_autosave_path (self);
+
+	if (g_strcmp0 (path, self->recovery_file) != 0)
+		g_unlink (path);
+}
+
+/* Removes the autosaves of what is saved: they are out of date, and must not
+ * be offered after an undo. */
+static void
+tidy_autosaves (LrgEditorApp *self)
+{
+	if (!self->autosaved)
+		return;
+	if (!lrg_editor_is_dirty (self->editor))
+		drop_level_autosave (self);
+	editor_sculptor_autosave (self->editor, EDITOR_AUTOSAVE_TIDY, autosave_name, self, NULL);
+	editor_pixel_documents_autosave (self->editor, EDITOR_AUTOSAVE_TIDY, autosave_name, self, NULL);
+}
+
+/* The user threw the changes away: nothing to offer the next time. */
+static void
+drop_autosaves (LrgEditorApp *self,
+                gboolean      pictures)
+{
+	if (lrg_editor_is_dirty (self->editor))
+		drop_level_autosave (self);
+	editor_sculptor_autosave (self->editor, EDITOR_AUTOSAVE_DROP, autosave_name, self, NULL);
+	if (pictures)
+		editor_pixel_documents_autosave (self->editor, EDITOR_AUTOSAVE_DROP, autosave_name, self, NULL);
+}
+
+void
+editor_app_drop_autosave (LrgEditorApp *self,
+                          const gchar  *path)
+{
+	g_autofree gchar *autosave = autosave_path_for (self, path);
+
+	if (autosave != NULL)
+		g_unlink (autosave);
+}
+
+gchar *
+editor_app_newer_autosave (LrgEditorApp *self,
+                           const gchar  *path)
+{
+	g_autofree gchar *autosave = autosave_path_for (self, path);
+
+	return autosave != NULL && file_mtime (autosave) > file_mtime (path) ? g_steal_pointer (&autosave) : NULL;
+}
+
+typedef struct
+{
+	LrgEditorApp *self;
+	gboolean      restore;      /* or drop */
+	guint         n_failed;
+} SculptRecovery;
+
+static gboolean
+recover_sculpt (LrgNode  *node,
+                gpointer  user_data)
+{
+	SculptRecovery    *work = (SculptRecovery *) user_data;
+	g_autofree gchar  *path = editor_sculptor_get_path (work->self->editor, node);
+	g_autofree gchar  *autosave = path != NULL ? editor_app_newer_autosave (work->self, path) : NULL;
+	g_autoptr(GError)  error = NULL;
+
+	if (autosave == NULL)
+		return TRUE;
+	if (!work->restore)
+		g_unlink (autosave);
+	else if (!editor_sculptor_restore (work->self->editor, node, autosave, &error))
+	{
+		work->n_failed++;
+		editor_app_notify (work->self, EDITOR_NOTIFY_ERROR, "Could not restore %s: %s", path, error->message);
+	}
+	return TRUE;
+}
+
+/* The sculpts of the level that is open. */
+static guint
+recover_sculpts (LrgEditorApp *self,
+                 gboolean      restore)
+{
+	SculptRecovery work = { self, restore, 0 };
+
+	lrg_editor_sculptor_set_base_dir (self->editor, editor_app_base_dir (self));
+	lrg_node_foreach (lrg_level_get_root (lrg_editor_get_level (self->editor)), recover_sculpt, &work);
+	return work.n_failed;
+}
+
+gboolean
+lrg_editor_app_restore_autosave (LrgEditorApp  *self,
+                                 GError       **error)
+{
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *orig = NULL;
+
+	g_return_val_if_fail (LRG_IS_EDITOR_APP (self), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	path = g_steal_pointer (&self->recovery_file);
+	if (path == NULL)
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "There is no autosave newer than the level");
+		return FALSE;
+	}
+	/* load the autosave but keep the document's real path */
+	orig = g_strdup (lrg_editor_get_path (self->editor));
+	if (!lrg_editor_load_level (self->editor, path, error))
+	{
+		self->recovery_file = g_steal_pointer (&path);
+		return FALSE;
+	}
+	lrg_editor_set_path (self->editor, orig);
+	lrg_editor_mark_modified (self->editor);
+	self->autosaved = TRUE;
+	if (recover_sculpts (self, TRUE) == 0)
+		editor_app_notify (self, EDITOR_NOTIFY_SUCCESS, "Restored the autosave; save to keep it");
+	return TRUE;
+}
+
+/* The autosave of the level is the caller's to remove. */
+void
+editor_app_drop_recovery (LrgEditorApp *self)
+{
+	recover_sculpts (self, FALSE);
+}
+
 gboolean
 lrg_editor_app_open_level (LrgEditorApp  *self,
                            const gchar   *path,
@@ -1374,11 +1535,18 @@ lrg_editor_app_open_level (LrgEditorApp  *self,
 	return TRUE;
 }
 
+/* Our own write must not trigger the "changed on disk" prompt. */
+void
+editor_app_level_written (LrgEditorApp *self)
+{
+	self->level_saved_mtime = file_mtime (lrg_editor_get_path (self->editor));
+	self->level_changed_on_disk = FALSE;
+}
+
 gboolean
 editor_app_save (LrgEditorApp *self)
 {
 	g_autoptr(GError) error = NULL;
-	g_autofree gchar *autosave = NULL;
 
 	/* A timeline preview poses nodes outside the history: never save it */
 	editor_timeline_end_preview (self);
@@ -1391,16 +1559,15 @@ editor_app_save (LrgEditorApp *self)
 
 	if (!lrg_editor_save (self->editor, &error))
 	{
+		/* the level itself may have been written */
+		editor_app_level_written (self);
 		editor_app_notify (self, EDITOR_NOTIFY_ERROR, "Save failed: %s", error->message);
 		return FALSE;
 	}
 
-	/* Our own write must not trigger the "changed on disk" prompt */
-	self->level_saved_mtime = file_mtime (lrg_editor_get_path (self->editor));
-	self->level_changed_on_disk = FALSE;
-	autosave = autosave_path_for (self, lrg_editor_get_path (self->editor));
-	if (autosave != NULL)
-		g_unlink (autosave);
+	editor_app_level_written (self);
+	editor_app_drop_autosave (self, lrg_editor_get_path (self->editor));
+	tidy_autosaves (self);
 
 	editor_app_notify (self, EDITOR_NOTIFY_SUCCESS, "Saved %s", lrg_editor_get_path (self->editor));
 	return TRUE;
@@ -1513,30 +1680,57 @@ save_pictures (LrgEditorApp *self)
 	return TRUE;
 }
 
+static void
+add_unsaved (LrgEditorApp *self,
+             GString      *names,
+             const gchar  *path)
+{
+	g_autofree gchar *name = path != NULL ? editor_app_relative_path (self, path) : g_strdup ("untitled");
+
+	g_string_append_printf (names, "%s%s", names->len > 0 ? ", " : "", name);
+}
+
+gchar *
+editor_app_describe_unsaved (LrgEditorApp *self,
+                             gboolean      pictures)
+{
+	g_autoptr(GString) names = g_string_new (NULL);
+	g_autoptr(GList)   docs = pictures ? lrg_editor_pixel_document_list (self->editor) : NULL;
+	GList             *l;
+	guint              i;
+
+	if (lrg_editor_is_dirty (self->editor))
+	{
+		g_autoptr(GPtrArray) sculpts = editor_sculptor_list_unsaved (self->editor);
+
+		add_unsaved (self, names, lrg_editor_get_path (self->editor));
+		for (i = 0; i < sculpts->len; i++)
+			add_unsaved (self, names, (const gchar *) g_ptr_array_index (sculpts, i));
+	}
+	for (l = docs; l != NULL; l = l->next)
+		if (lrg_editor_pixel_document_get_dirty (l->data))
+			add_unsaved (self, names, lrg_editor_pixel_document_get_path (l->data));
+	return names->len > 0 ? g_strdup (names->str) : NULL;
+}
+
 void
 editor_app_request (LrgEditorApp  *self,
                     EditorPending  what,
                     const gchar   *path)
 {
-	gboolean confirm = TRUE;
+	gboolean          confirm = TRUE;
+	g_autofree gchar *unsaved = editor_app_describe_unsaved (self, what == EDITOR_PENDING_QUIT);
 
 	g_object_get (self->settings, "confirm-on-close", &confirm, NULL);
 
 	/* Ask before throwing away unsaved work (not possible headless) */
-	if ((lrg_editor_is_dirty (self->editor) || (what == EDITOR_PENDING_QUIT && dirty_pictures (self) > 0)) && confirm &&
-	    !editor_app_is_headless (self))
+	if (unsaved != NULL && confirm && !editor_app_is_headless (self))
 	{
-		g_autofree gchar *message = NULL;
+		g_autofree gchar *message = g_strdup_printf ("There are unsaved changes in %s.", unsaved);
 
 		self->pending = what;
 		g_free (self->pending_path);
 		self->pending_path = g_strdup (path);
-		if (lrg_editor_is_dirty (self->editor))
-			message = g_strdup_printf ("\"%s\" has unsaved changes.",
-			                           lrg_editor_get_path (self->editor) != NULL
-			                           ? lrg_editor_get_path (self->editor) : "untitled");
-		else
-			message = g_strdup_printf ("%u picture(s) have unsaved changes.", dirty_pictures (self));
 		editor_dialog_confirm (self, message);
 		return;
 	}
@@ -1575,6 +1769,8 @@ editor_app_confirm_choice (LrgEditorApp *self,
 		self->quit_requested = FALSE;
 		return;
 	}
+	if (choice == 1)
+		drop_autosaves (self, what == EDITOR_PENDING_QUIT);
 	if (choice == 0 && what == EDITOR_PENDING_QUIT && !save_pictures (self))
 	{
 		self->quit_requested = FALSE;
@@ -2132,12 +2328,18 @@ static void
 autosave_tick (LrgEditorApp *self)
 {
 	guint             interval = 0;
-	g_autofree gchar *path = NULL;
-	g_autofree gchar *dir = NULL;
-	g_autofree gchar *data = NULL;
+	gboolean          level = lrg_editor_is_dirty (self->editor);
+	g_autoptr(GError) error = NULL;
 
+	if (!level && dirty_pictures (self) == 0)
+	{
+		self->last_autosave = self->time;
+		tidy_autosaves (self);
+		self->autosaved = FALSE;
+		return;
+	}
 	g_object_get (self->settings, "autosave-interval", &interval, NULL);
-	if (interval == 0 || !lrg_editor_is_dirty (self->editor) || editor_play_is_playing (self))
+	if (interval == 0 || editor_play_is_playing (self))
 	{
 		self->last_autosave = self->time;
 		return;
@@ -2146,23 +2348,22 @@ autosave_tick (LrgEditorApp *self)
 		return;
 	self->last_autosave = self->time;
 
-	/* Untitled levels autosave into the project (or the working dir). */
-	if (lrg_editor_get_path (self->editor) != NULL)
-		path = autosave_path_for (self, lrg_editor_get_path (self->editor));
-	else
+	self->autosaved = TRUE;
+	if (level)
 	{
-		g_autofree gchar *base = (self->project_dir != NULL) ? g_strdup (self->project_dir)
-		                                                     : g_get_current_dir ();
-		g_autofree gchar *fake = g_build_filename (base, "untitled.rlevel", NULL);
+		g_autofree gchar *path = level_autosave_path (self);
+		g_autofree gchar *dir = g_path_get_dirname (path);
+		g_autofree gchar *data = lrg_editor_serialize (self->editor);
 
-		path = autosave_path_for (self, fake);
+		if (g_mkdir_with_parents (dir, 0755) == 0 && data != NULL &&
+		    g_file_set_contents (path, data, -1, NULL))
+			editor_app_set_status (self, "Autosaved to %s", path);
 	}
 
-	dir = g_path_get_dirname (path);
-	data = lrg_editor_serialize (self->editor);
-	if (g_mkdir_with_parents (dir, 0755) == 0 && data != NULL &&
-	    g_file_set_contents (path, data, -1, NULL))
-		editor_app_set_status (self, "Autosaved to %s", path);
+	/* what the level does not hold itself */
+	if (!editor_sculptor_autosave (self->editor, EDITOR_AUTOSAVE_WRITE, autosave_name, self, &error) ||
+	    !editor_pixel_documents_autosave (self->editor, EDITOR_AUTOSAVE_WRITE, autosave_name, self, &error))
+		editor_app_set_status (self, "Autosave: %s", error->message);
 }
 
 /* ==========================================================================

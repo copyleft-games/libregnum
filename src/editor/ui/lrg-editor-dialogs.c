@@ -671,22 +671,14 @@ recover_done (LrgEditorApp *self,
 		return;   /* Later: keep the autosave and the offer */
 	if (response == RESPONSE_PRIMARY)
 	{
-		/* Restore: load the autosave but keep the document's real path */
-		g_autofree gchar *orig = g_strdup (lrg_editor_get_path (self->editor));
-
-		if (!lrg_editor_load_level (self->editor, path, &error))
+		if (!lrg_editor_app_restore_autosave (self, &error))
 			editor_app_notify (self, EDITOR_NOTIFY_ERROR, "Could not restore: %s", error->message);
-		else
-		{
-			lrg_editor_set_path (self->editor, orig);
-			lrg_editor_mark_modified (self->editor);
-			editor_app_notify (self, EDITOR_NOTIFY_SUCCESS, "Restored the autosave; save to keep it");
-		}
 	}
 	else if (response == RESPONSE_SECONDARY)
 	{
 		g_autoptr(GFile) file = g_file_new_for_path (path);
 
+		editor_app_drop_recovery (self);
 		if (!g_file_trash (file, NULL, &error))
 			editor_app_notify (self, EDITOR_NOTIFY_WARNING, "Could not move the autosave to the trash: %s",
 			                   error->message);

@@ -20,6 +20,7 @@
 #define LRG_EDITOR_PANEL_INTERNAL
 #include "lrg-editor-pixel-editor.h"
 #include "../lrg-editor-app-private.h"
+#include "../../lrg-editor-pixel-document-private.h"
 #include "../lrg-editor-console-panel.h"
 #include "../../../ui/lrg-color-picker.h"
 #include "../../../ui/lrg-custom-widget.h"
@@ -1670,6 +1671,8 @@ on_close_response (LrgDialog *dialog,
 	}
 	if (response == RESPONSE_DISCARD || (response == RESPONSE_SAVE && save (self)))
 		really_close (self);
+	/* saved, or thrown away on purpose */
+	editor_app_drop_autosave (self->app, lrg_editor_pixel_document_get_path (self->document));
 }
 
 gboolean
@@ -2238,6 +2241,23 @@ lrg_editor_pixel_editor_open (LrgEditorApp  *app,
 		lrg_dock_panel_set_closable (panel, TRUE);
 		lrg_dock_panel_set_child (panel, LRG_WIDGET (self));
 		g_object_unref (self);
+/* What a crash left behind comes back as a step: Undo shows the file. */
+static void
+restore_autosave (LrgEditorApp           *app,
+                  LrgEditorPixelDocument *document,
+                  const gchar            *path)
+{
+	g_autofree gchar  *autosave = editor_app_newer_autosave (app, path);
+	g_autoptr(GError)  error = NULL;
+
+	if (autosave == NULL)
+		return;
+	if (editor_pixel_document_restore (document, autosave, &error))
+		editor_app_notify (app, EDITOR_NOTIFY_WARNING, "Restored the autosave of %s; Undo shows the file, Save keeps it", path);
+	else
+		editor_app_notify (app, EDITOR_NOTIFY_ERROR, "Could not restore the autosave of %s: %s", path, error->message);
+}
+
 		g_ptr_array_add (editors (app), self);
 		lrg_editor_app_add_panel (app, panel, where);
 		sync_title (self);
@@ -2260,11 +2280,15 @@ lrg_editor_pixel_editor_get_document (LrgEditorPixelEditor *self)
 gfloat
 lrg_editor_pixel_editor_get_zoom (LrgEditorPixelEditor *self)
 {
+		gboolean          fresh;
 	g_return_val_if_fail (LRG_IS_EDITOR_PIXEL_EDITOR (self), 1.0f);
 	return self->zoom > 0.0f ? self->zoom : fit_zoom (self);
+		fresh = lrg_editor_pixel_document_find (app->editor, full) == NULL;
 }
 
 void
+		if (fresh)
+			restore_autosave (app, document, full);
 lrg_editor_pixel_editor_set_zoom (LrgEditorPixelEditor *self,
                                   gfloat                zoom)
 {

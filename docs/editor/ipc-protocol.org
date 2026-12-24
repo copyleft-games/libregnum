@@ -878,7 +878,7 @@ Available when the server belongs to =lrgeditor= / =LrgEditorApp=:
 | =level.import=    | =path= (Blender scene YAML)                         | =true=                                              |
 | =ui.notify=       | =message=, =level= (the string =info= (default), =success=, =warning= or =error=, any case; for 0.8.0 clients a number =0=-=3= selects the same levels, larger numbers clamp to =error=; anything else is =info=) | =true=; shows a toast |
 | =ui.state=        |                                                     | see [[#ui-state][ui.state]] |
-| =editor.quit=     | =force= (discard unsaved changes)                   | =true=                                              |
+| =editor.quit=     | =force= (discard unsaved levels, sculpts and pictures; without it the error names them) | =true=                                              |
 | =tilemap.tool=    | any of =tool= (=brush eraser rect fill pick=), =tile=, =layer=, =brush=, =mode= (paint mode on/off) | =tool mode tile layer brush target hover= (=[x, y]= cell under the pointer or null) |
 | =timeline.play=   | =name= (else the panel's timeline), =from=, =playing= (default true) | =name time playing previewing=        |
 | =timeline.seek=   | =time=, =name=                                      | timeline state; the nodes show the pose (preview)   |

@@ -817,6 +817,89 @@ test_escape (EditorAppFixture *f,
 	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), ==, top);
 }
 
+/* The date of a file, long ago: the autosave is newer whatever the clock's
+ * steps are. */
+static void
+make_old (const gchar *path)
+{
+	struct utimbuf old = { 1000000000, 1000000000 };
+
+	g_assert_cmpint (g_utime (path, &old), ==, 0);
+}
+
+/* What is autosaved of a sculpt, and that it comes back; the file itself
+ * waits for Save. */
+static void
+test_autosave (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	LrgNode           *ball = ball_level (f);
+	g_autofree gchar  *level = NULL;
+	g_autofree gchar  *file = NULL;
+	g_autofree gchar  *before = NULL;
+	g_autofree gchar  *after = NULL;
+	g_autofree gchar  *dir = NULL;
+	g_autoptr(GDir)    list = NULL;
+	g_autoptr(GError)  error = NULL;
+	const gchar       *name;
+	gfloat             top;
+	guint              n = 0;
+
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.open'}");
+	level = save_level (f);
+	file = g_build_filename (f->project, "sculpts", "ball.rmesh", NULL);
+	make_old (level);
+	make_old (file);
+	before = content_of (f, "sculpts/ball.rmesh");
+	g_object_set (lrg_editor_app_get_settings (f->app), "autosave-interval", 1, NULL);
+	raise_top (f);
+	top = top_of (sculpt_of (f, ball));
+	efx_frames (f, 90);
+	after = content_of (f, "sculpts/ball.rmesh");
+	g_assert_cmpstr (before, ==, after);
+
+	/* as after a crash: the level again, from its file */
+	g_assert_true (lrg_editor_app_open_level (f->app, level, &error));
+	efx_frames (f, 90);
+	g_assert_false (lrg_editor_is_dirty (f->editor));
+	g_assert_true (lrg_editor_app_restore_autosave (f->app, &error));
+	g_assert_no_error (error);
+	ball = lrg_editor_find_node (f->editor, "Ball");
+	g_assert_nonnull (ball);
+	g_assert_nonnull (sculpt_of (f, ball));
+	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), ==, top);
+	g_assert_true (lrg_editor_sculptor_is_dirty (f->editor));
+	g_assert_false (lrg_editor_app_restore_autosave (f->app, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+
+	/* saved: nothing to offer the next time */
+	efx_ipc_ok (f, "{'id':1,'method':'level.save'}");
+	g_assert_cmpfloat (top_on_disk (f, "ball.rmesh"), ==, top);
+	efx_frames (f, 90);
+	dir = g_build_filename (f->project, ".lrg-editor", "autosave", NULL);
+	list = g_dir_open (dir, 0, NULL);
+	while (list != NULL && (name = g_dir_read_name (list)) != NULL)
+		n++;
+	g_assert_cmpuint (n, ==, 0);
+}
+
+/* Quitting names what is not saved, and waits for force. */
+static void
+test_quit (EditorAppFixture *f,
+           gconstpointer     data)
+{
+	ball_level (f);
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.open'}");
+	g_free (save_level (f));
+	raise_top (f);
+	assert_refused (f, "{'id':1,'method':'editor.quit'}", "sculpts/ball.rmesh");
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.save'}");
+	efx_ipc_ok (f, "{'id':1,'method':'pixel.new','params':{'path':'art/hero.aseprite','width':16}}");
+	efx_ipc_ok (f, "{'id':1,'method':'pixel.draw','params':{'op':'pixels','points':[[4,4]],'color':'#ffffff'}}");
+	assert_refused (f, "{'id':1,'method':'editor.quit'}", "art/hero.aseprite");
+	efx_ipc_ok (f, "{'id':1,'method':'editor.quit','params':{'force':true}}");
+}
+
 int
 main (int    argc,
       char **argv)
@@ -834,6 +917,8 @@ main (int    argc,
 	g_test_add ("/editor-app/sculpt/playing", EditorAppFixture, NULL, efx_setup, test_playing, efx_teardown);
 	g_test_add ("/editor-app/sculpt/click-beside", EditorAppFixture, NULL, efx_setup, test_click_beside, efx_teardown);
 	g_test_add ("/editor-app/sculpt/escape", EditorAppFixture, NULL, efx_setup, test_escape, efx_teardown);
+	g_test_add ("/editor-app/sculpt/autosave", EditorAppFixture, NULL, efx_setup, test_autosave, efx_teardown);
+	g_test_add ("/editor-app/sculpt/quit", EditorAppFixture, NULL, efx_setup, test_quit, efx_teardown);
 
 	return g_test_run ();
 }

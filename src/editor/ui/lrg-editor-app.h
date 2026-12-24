@@ -483,6 +483,24 @@ gboolean lrg_editor_app_open_level (LrgEditorApp  *self,
                                     GError       **error);
 
 /**
+ * lrg_editor_app_restore_autosave:
+ * @self: an #LrgEditorApp
+ * @error: (nullable): return location for a #GError
+ *
+ * Puts the autosave that lrg_editor_app_open_level() found in place of the
+ * level, with the sculpts that were not saved.  Nothing is written: the level
+ * and the sculpts are dirty until they are saved.  The dialog of the editor
+ * calls this; a headless one only says that there is an autosave.
+ *
+ * Returns: %TRUE when the level was restored
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_editor_app_restore_autosave (LrgEditorApp  *self,
+                                          GError       **error);
+
+/**
  * lrg_editor_app_start_server:
  * @self: an #LrgEditorApp
  * @socket_path: (nullable): socket path, or %NULL for the settings/default
