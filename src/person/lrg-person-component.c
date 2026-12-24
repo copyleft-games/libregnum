@@ -26,6 +26,10 @@
 #include "../world3d/components/lrg-skinned-model-component.h"
 #include "../world3d/lrg-world3d-renderer-private.h"
 #include "../graphics/lrg-model-animator.h"
+#include "../groom/lrg-groom-private.h"
+
+/* what a unit a second of wind adds to the speed of a chain every second */
+#define WIND_PUSH (0.5f)
 
 /* The bones the face and the gaze are made of.  A rig may lack any. */
 enum
@@ -165,7 +169,7 @@ G_DEFINE_FINAL_TYPE (LrgPersonComponent, lrg_person_component, LRG_TYPE_COMPONEN
 enum
 {
 	PROP_0,
-	PROP_PERSON,
+	PROP_PERSON_PATH,
 	PROP_SEAT,
 	PROP_WHEEL,
 	PROP_WHEEL_RADIUS,
@@ -1167,7 +1171,7 @@ update_chains (LrgPersonComponent *self,
 
 				for (k = 0; k < 3; k++)
 				{
-					v[k] += (chain->stiffness * (home[k] - p[k]) + chain->gravity * down[k] + wind[k] * gust * 2.0f +
+					v[k] += (chain->stiffness * (home[k] - p[k]) + chain->gravity * down[k] + wind[k] * gust * WIND_PUSH +
 					         chain->damping * air[k]) * step;
 					v[k] /= 1.0f + chain->damping * step;
 					p[k] += v[k] * step;
@@ -1419,7 +1423,7 @@ lrg_person_component_get_property (GObject    *object,
 
 	switch (id)
 	{
-	case PROP_PERSON:            g_value_set_string (value, self->file); break;
+	case PROP_PERSON_PATH:            g_value_set_string (value, self->file); break;
 	case PROP_SEAT:              g_value_set_string (value, self->seat); break;
 	case PROP_WHEEL:             g_value_set_string (value, self->wheel); break;
 	case PROP_WHEEL_RADIUS:      g_value_set_float (value, self->wheel_radius); break;
@@ -1431,14 +1435,7 @@ lrg_person_component_get_property (GObject    *object,
 	case PROP_EXPRESSION:        g_value_set_enum (value, (gint) self->expression); break;
 	case PROP_EXPRESSION_WEIGHT: g_value_set_float (value, self->expression_weight); break;
 	case PROP_SWING:             g_value_set_boolean (value, self->swing); break;
-	case PROP_WIND:
-	{
-		g_autofree gchar *text = g_strdup_printf ("%g %g %g", (gdouble) self->wind[0], (gdouble) self->wind[1],
-		                                          (gdouble) self->wind[2]);
-
-		g_value_set_string (value, text);
-		break;
-	}
+	case PROP_WIND:              g_value_take_string (value, _lrg_groom_numbers_to_text (self->wind, 3)); break;
 	case PROP_MIDDLE_DISTANCE:   g_value_set_float (value, self->middle_distance); break;
 	case PROP_FAR_DISTANCE:      g_value_set_float (value, self->far_distance); break;
 	case PROP_LID_ANGLE:         g_value_set_float (value, self->lid_closed); break;
@@ -1459,7 +1456,7 @@ lrg_person_component_set_property (GObject      *object,
 
 	switch (id)
 	{
-	case PROP_PERSON:
+	case PROP_PERSON_PATH:
 		if (!g_set_str (&self->file, g_value_get_string (value)))
 			return;
 		drop_body (self);
@@ -1482,27 +1479,16 @@ lrg_person_component_set_property (GObject      *object,
 		break;
 	case PROP_WIND:
 	{
-		gfloat wind[3] = { 0.0f, 0.0f, 0.0f };
+		g_autoptr(GArray) numbers = g_array_new (FALSE, TRUE, sizeof (gfloat));
 
-		if (g_value_get_string (value) != NULL)
+		if (g_value_get_string (value) != NULL &&
+		    (!_lrg_groom_numbers_from_text (g_value_get_string (value), numbers) || numbers->len != 3))
 		{
-			const gchar *text = g_value_get_string (value);
-			guint        k;
-
-			for (k = 0; k < 3; k++)
-			{
-				gchar *end = NULL;
-
-				wind[k] = (gfloat) g_ascii_strtod (text, &end);
-				if (end == text || !isfinite (wind[k]))
-				{
-					g_warning ("person: wind is three numbers, not \"%s\"", g_value_get_string (value));
-					return;
-				}
-				text = end;
-			}
+			g_warning ("person3d: wind is three numbers, \"x y z\", not \"%s\"", g_value_get_string (value));
+			return;
 		}
-		memcpy (self->wind, wind, sizeof wind);
+		g_array_set_size (numbers, 3);
+		memcpy (self->wind, numbers->data, sizeof self->wind);
 		break;
 	}
 	case PROP_MIDDLE_DISTANCE:   self->middle_distance = g_value_get_float (value); break;
@@ -1536,13 +1522,13 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	component_class->collect_render = lrg_person_component_collect_render;
 
 	/**
-	 * LrgPersonComponent:person:
+	 * LrgPersonComponent:person-path:
 	 *
 	 * The `.person.yaml` file.
 	 *
 	 * Since: 0.34
 	 */
-	properties[PROP_PERSON] = g_param_spec_string ("person", NULL, "Person file", NULL, rw);
+	properties[PROP_PERSON_PATH] = g_param_spec_string ("person-path", NULL, "Person file", NULL, rw);
 
 	/**
 	 * LrgPersonComponent:seat:
@@ -1654,11 +1640,13 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	/**
 	 * LrgPersonComponent:wind:
 	 *
-	 * The wind on the chains, three numbers in the world.
+	 * The velocity of the wind on the chains in the world as "x y z", in units
+	 * (metres) a second as for #LrgLandscapeComponent:wind and
+	 * lrg_cloth_set_wind(); some 9 is a fresh breeze.  %NULL for none.
 	 *
 	 * Since: 0.34
 	 */
-	properties[PROP_WIND] = g_param_spec_string ("wind", NULL, "Wind on the chains (x y z)", "0 0 0", rw);
+	properties[PROP_WIND] = g_param_spec_string ("wind", NULL, "Wind on the chains in units a second (x y z)", "0 0 0", rw);
 
 	/**
 	 * LrgPersonComponent:middle-distance:
@@ -1757,9 +1745,9 @@ lrg_person_component_init (LrgPersonComponent *self)
  * ========================================================================== */
 
 LrgPersonComponent *
-lrg_person_component_new (const gchar *person)
+lrg_person_component_new (const gchar *path)
 {
-	return (LrgPersonComponent *) g_object_new (LRG_TYPE_PERSON_COMPONENT, "person", person, NULL);
+	return (LrgPersonComponent *) g_object_new (LRG_TYPE_PERSON_COMPONENT, "person-path", path, NULL);
 }
 
 LrgPerson *

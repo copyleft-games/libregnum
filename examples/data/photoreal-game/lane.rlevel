@@ -28,7 +28,7 @@ nodes:
   - name: Land
     guid: 9e000000-0000-4000-8000-000000000003
     components:
-      - {type: landscape3d, props: {landscape: lane.landscape.yaml, cloud-cover: 0.5, cloud-shadow: 0.42}}
+      - {type: landscape3d, props: {landscape-path: lane.landscape.yaml, cloud-cover: 0.5, cloud-shadow: 0.42}}
   - name: Ground
     guid: 9e000000-0000-4000-8000-000000000004
     transform: {location: [0, -0.5, 0]}
@@ -212,12 +212,12 @@ nodes:
     guid: 9e000000-0000-4000-8000-000000000050
     transform: {location: [-26.6, 0, 1.35], rotation: [0, 0, 0]}
     components:
-      - {type: person3d, props: {person: people/alex.person.yaml, expression: smile, expression-weight: 0.15, wind: "0.9 0 0.5"}}
+      - {type: person3d, props: {person-path: people/alex.person.yaml, expression: smile, expression-weight: 0.15, wind: "3.6 0 2"}}
   - name: Sam
     guid: 9e000000-0000-4000-8000-000000000051
     transform: {location: [10.2, 0, 9.5], rotation: [0, 2.48, 0]}
     components:
-      - {type: person3d, props: {person: people/sam.person.yaml, expression: smile, expression-weight: 0.2, look-at: Alex, wind: "0.9 0 0.5"}}
+      - {type: person3d, props: {person-path: people/sam.person.yaml, expression: smile, expression-weight: 0.2, look-at: Alex, wind: "3.6 0 2"}}
   - name: Car
     guid: 9e000000-0000-4000-8000-000000000052
     transform: {location: [-22, 0, 2.6], rotation: [0, 0, 0]}

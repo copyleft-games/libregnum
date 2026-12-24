@@ -145,8 +145,8 @@ add_node (Prepare *p,
 	for (i = 0; list != NULL && i < list->len; i++)
 	{
 		LrgComponentDesc *desc = (LrgComponentDesc *) g_ptr_array_index (list, i);
-		const GValue     *land = lrg_component_desc_get_value (desc, "landscape");
-		const GValue     *person = lrg_component_desc_get_value (desc, "person");
+		const GValue     *land = lrg_component_desc_get_value (desc, "landscape-path");
+		const GValue     *person = lrg_component_desc_get_value (desc, "person-path");
 
 		if (g_strcmp0 (lrg_component_desc_get_type_name (desc), "landscape3d") == 0 && land != NULL &&
 		    G_VALUE_HOLDS_STRING (land))

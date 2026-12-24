@@ -968,6 +968,64 @@ test_swing (void)
 
 /* In a car at a steady speed the ends hang as in a parked one, and do not
  * tremble with the frames, whatever their number. */
+/* The wind is where it blows to in the world, whichever way the body looks,
+ * and the same text as for a landscape. */
+static void
+test_wind (void)
+{
+	static const gchar * const       winds[] = { "9 0 0", "-9 0 0", "0 9 0" };
+	g_autoptr(LrgLandscapeComponent) land = lrg_landscape_component_new (NULL);
+	Stage                            s;
+	gfloat                           still, nod[2][3];
+	guint                            i, turned;
+
+	stage_begin (&s);
+	run (&s, 2.0f, 0.0f);
+	still = nod_of (&s, "hem", "hips");
+	for (turned = 0; turned < 2; turned++)
+	{
+		const gfloat around[3] = { 0.0f, turned ? 180.0f : 0.0f, 0.0f };
+
+		lrg_entity3d_set_rotation_euler (s.entity, around);
+		for (i = 0; i < G_N_ELEMENTS (winds); i++)
+		{
+			g_autofree gchar *a = NULL, *b = NULL;
+
+			g_object_set (s.person, "wind", winds[i], NULL);
+			g_object_set (land, "wind", winds[i], NULL);
+			g_object_get (s.person, "wind", &a, NULL);
+			g_object_get (land, "wind", &b, NULL);
+			g_assert_cmpstr (a, ==, winds[i]);
+			g_assert_cmpstr (b, ==, winds[i]);
+			run (&s, 3.0f, 0.0f);
+			nod[turned][i] = nod_of (&s, "hem", "hips");
+		}
+	}
+	g_test_message ("still %.1f, wind %.1f %.1f %.1f, turned %.1f %.1f", still, nod[0][0], nod[0][1], nod[0][2], nod[1][0], nod[1][1]);
+	/* forward is a turn to +z; seen from the body it is the other way when
+	 * that has turned round */
+	g_assert_cmpfloat (nod[0][0], >, still + 1.0f);
+	g_assert_cmpfloat (nod[0][1], <, still - 1.0f);
+	g_assert_cmpfloat (nod[1][0], <, still - 1.0f);
+	g_assert_cmpfloat (nod[1][1], >, still + 1.0f);
+	g_assert_cmpfloat_with_epsilon (nod[0][2], still, 0.5f);
+	/* none, and what is no wind changes nothing */
+	g_object_set (s.person, "wind", NULL, NULL);
+	g_object_set (land, "wind", NULL, NULL);
+	for (i = 0; i < 2; i++)
+	{
+		GObject          *object = i == 0 ? G_OBJECT (s.person) : G_OBJECT (land);
+		g_autofree gchar *text = NULL;
+
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*wind is three numbers, \"x y z\", not \"1 2\"*");
+		g_object_set (object, "wind", "1 2", NULL);
+		g_test_assert_expected_messages ();
+		g_object_get (object, "wind", &text, NULL);
+		g_assert_cmpstr (text, ==, "0 0 0");
+	}
+	stage_end (&s);
+}
+
 static void
 test_ride (void)
 {
@@ -1018,7 +1076,7 @@ test_no_wait (void)
 	guint                         i, frames = 0;
 
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (person));
-	g_object_set (person, "wait", FALSE, "person", path, NULL);
+	g_object_set (person, "wait", FALSE, "person-path", path, NULL);
 	for (i = 0; i < 20000 && lrg_person_component_get_person (person) == NULL; i++)
 	{
 		lrg_world3d_step (world, 1.0f / 60.0f);
@@ -1175,13 +1233,13 @@ test_dropped (void)
 	world = lrg_world3d_new ();
 	person = lrg_person_component_new (NULL);
 	lrg_entity3d_add_component (add_entity (world, "Doll", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (person));
-	g_object_set (person, "wait", FALSE, "person", path, NULL);
+	g_object_set (person, "wait", FALSE, "person-path", path, NULL);
 	lrg_world3d_step (world, 1.0f / 60.0f);
 	/* returns once the thread reads it */
 	fd = open (mesh, O_WRONLY | O_CLOEXEC);
 	g_assert_cmpint (fd, >=, 0);
 	g_assert_null (lrg_person_component_get_person (person));
-	g_object_set (person, "person", NULL, NULL);
+	g_object_set (person, "person-path", NULL, NULL);
 	g_clear_object (&world);
 	g_clear_object (&person);
 	g_assert_cmpint (write (fd, "nonsense", 8), ==, 8);
@@ -1201,7 +1259,7 @@ test_left (void)
 	run (&s, 0.1f, 0.0f);
 	model = LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (s.entity, LRG_TYPE_SKINNED_MODEL_COMPONENT));
 	g_assert_nonnull (lrg_skinned_model_component_get_skeleton (model));
-	g_object_set (s.person, "person", NULL, NULL);
+	g_object_set (s.person, "person-path", NULL, NULL);
 	run (&s, 0.1f, 0.0f);
 	g_assert_null (lrg_person_component_get_person (s.person));
 	g_assert_null (lrg_skinned_model_component_get_animator (model));
@@ -1415,7 +1473,7 @@ test_drawing (void)
 		{
 			g_autofree guchar *left = NULL;
 
-			g_object_set (doll, "person", NULL, NULL);
+			g_object_set (doll, "person-path", NULL, NULL);
 			left = picture (renderer, still, camera, target);
 			g_assert_true (memcmp (left, empty, SIZE * SIZE * 4) == 0);
 		}
@@ -1583,6 +1641,7 @@ main (int   argc,
 	g_test_add_func ("/person/face", test_face);
 	g_test_add_func ("/person/gaze", test_gaze);
 	g_test_add_func ("/person/swing", test_swing);
+	g_test_add_func ("/person/wind", test_wind);
 	g_test_add_func ("/person/ride", test_ride);
 	g_test_add_func ("/person/no-wait", test_no_wait);
 	g_test_add_func ("/person/hair-material", test_hair_material);

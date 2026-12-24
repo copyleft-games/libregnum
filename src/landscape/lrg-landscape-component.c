@@ -58,7 +58,8 @@
  * the slowest wave, sin (0.1 t), and four periods of the noise in a brook, so
  * nothing jumps when time starts again. */
 #define TIME_PERIOD (11372.5654f)
-#define CLOUD_SPEED (25.0f)    /* they are faster than what blows through the grass */
+#define CLOUD_SPEED (2.5f)     /* they are faster than what blows through the grass */
+#define WIND_LEAN (0.1f)       /* how far a unit of wind leans grass and leaves */
 
 #define FADE_BAND (0.12f)      /* of a distance, where two details mix */
 
@@ -400,7 +401,8 @@ struct _LrgLandscapeComponent
 	gfloat         grass_density;
 	gfloat         grass_distance;
 	gfloat         detail_distance;
-	gfloat         wind[3];          /* x, z, unsteadiness */
+	gfloat         wind[3];          /* units a second */
+	gfloat         flutter;
 	gboolean       cast_shadows;
 	gfloat         cloud_cover;
 	gfloat         cloud_shadow;
@@ -466,11 +468,12 @@ G_DEFINE_FINAL_TYPE (LrgLandscapeComponent, lrg_landscape_component, LRG_TYPE_CO
 enum
 {
 	PROP_0,
-	PROP_LANDSCAPE,
+	PROP_LANDSCAPE_PATH,
 	PROP_GRASS_DENSITY,
 	PROP_GRASS_DISTANCE,
 	PROP_DETAIL_DISTANCE,
 	PROP_WIND,
+	PROP_FLUTTER,
 	PROP_CAST_SHADOWS,
 	PROP_CLOUD_COVER,
 	PROP_CLOUD_SHADOW,
@@ -1860,6 +1863,7 @@ draw_grass (const LrgRenderItem *item,
 	const Program         *p;
 	const gfloat           far = self->grass_distance * self->quality_distance;
 	const gfloat           thin[4] = { 0.80f, 0.95f, 0.45f, 0.35f };
+	const gfloat           lean[3] = { WIND_LEAN * self->wind[0], WIND_LEAN * self->wind[2], self->flutter };
 	gfloat                 face[4];
 	guint                  i, ring = G_MAXUINT;
 
@@ -1870,7 +1874,7 @@ draw_grass (const LrgRenderItem *item,
 	    (p = begin (self, LRG_WORLD3D_RENDERER (pass_data), KIND_GRASS, face)) == NULL)
 		return;
 	bind_land (self);
-	set_vector (p, U_GRASS_WIND, self->wind, 3);
+	set_vector (p, U_GRASS_WIND, lean, 3);
 	set_vector (p, U_GRASS_COLOR, self->grass_color, 3);
 	set_vector (p, U_THIN, thin, 4);
 	rlDisableBackfaceCulling ();
@@ -1913,6 +1917,7 @@ draw_plants (const LrgRenderItem *item,
 	const gboolean         shadow = item->params[0] > 0.5f;
 	const gfloat           none[4] = { 1.0f, 1.0f, 1.0f, 0.0f };
 	const gfloat           still[2] = { 0.0f, 0.0f };
+	const gfloat           lean[3] = { WIND_LEAN * self->wind[0], WIND_LEAN * self->wind[2], self->flutter };
 	const Program         *p;
 	gfloat                 face[4];
 	guint                  i, v, d;
@@ -1920,7 +1925,7 @@ draw_plants (const LrgRenderItem *item,
 	if (!self->gpu || !LRG_IS_WORLD3D_RENDERER (pass_data) ||
 	    (p = begin (self, LRG_WORLD3D_RENDERER (pass_data), KIND_PLANT, face)) == NULL)
 		return;
-	set_vector (p, U_PLANT_WIND, self->wind, 3);
+	set_vector (p, U_PLANT_WIND, lean, 3);
 	for (i = 0; i < self->n_trees; i++)
 	{
 		const Tree  *tree = &self->trees[i];
@@ -2094,7 +2099,7 @@ lrg_landscape_component_update (LrgComponent *component,
 	self->time = fmodf (self->time + delta, TIME_PERIOD);
 	if (self->clouds != NULL)
 	{
-		lrg_cloud_layer_set_wind (self->clouds, (gdouble) (self->wind[0] * CLOUD_SPEED), (gdouble) (self->wind[1] * CLOUD_SPEED));
+		lrg_cloud_layer_set_wind (self->clouds, (gdouble) (self->wind[0] * CLOUD_SPEED), (gdouble) (self->wind[2] * CLOUD_SPEED));
 		lrg_cloud_layer_advance (self->clouds, (gdouble) delta);
 	}
 }
@@ -2231,11 +2236,12 @@ lrg_landscape_component_get_property (GObject    *object,
 
 	switch (prop_id)
 	{
-	case PROP_LANDSCAPE:       g_value_set_string (value, self->path); break;
+	case PROP_LANDSCAPE_PATH:  g_value_set_string (value, self->path); break;
 	case PROP_GRASS_DENSITY:   g_value_set_float (value, self->grass_density); break;
 	case PROP_GRASS_DISTANCE:  g_value_set_float (value, self->grass_distance); break;
 	case PROP_DETAIL_DISTANCE: g_value_set_float (value, self->detail_distance); break;
 	case PROP_WIND:            g_value_take_string (value, _lrg_groom_numbers_to_text (self->wind, 3)); break;
+	case PROP_FLUTTER:         g_value_set_float (value, self->flutter); break;
 	case PROP_CAST_SHADOWS:    g_value_set_boolean (value, self->cast_shadows); break;
 	case PROP_CLOUD_COVER:     g_value_set_float (value, self->cloud_cover); break;
 	case PROP_CLOUD_SHADOW:    g_value_set_float (value, self->cloud_shadow); break;
@@ -2256,7 +2262,7 @@ lrg_landscape_component_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
-	case PROP_LANDSCAPE:
+	case PROP_LANDSCAPE_PATH:
 		if (!g_set_str (&self->path, g_value_get_string (value)))
 			return;
 		drop_land (self);
@@ -2266,17 +2272,19 @@ lrg_landscape_component_set_property (GObject      *object,
 	case PROP_DETAIL_DISTANCE: self->detail_distance = g_value_get_float (value); break;
 	case PROP_WIND:
 	{
-		g_autoptr(GArray) numbers = g_array_new (FALSE, FALSE, sizeof (gfloat));
+		g_autoptr(GArray) numbers = g_array_new (FALSE, TRUE, sizeof (gfloat));
 
-		if (g_value_get_string (value) == NULL || !_lrg_groom_numbers_from_text (g_value_get_string (value), numbers) ||
-		    numbers->len != 3)
+		if (g_value_get_string (value) != NULL &&
+		    (!_lrg_groom_numbers_from_text (g_value_get_string (value), numbers) || numbers->len != 3))
 		{
-			g_warning ("landscape3d: wind: expected \"x z unsteadiness\"");
+			g_warning ("landscape3d: wind is three numbers, \"x y z\", not \"%s\"", g_value_get_string (value));
 			return;
 		}
+		g_array_set_size (numbers, 3);
 		memcpy (self->wind, numbers->data, sizeof self->wind);
 		break;
 	}
+	case PROP_FLUTTER:         self->flutter = g_value_get_float (value); break;
 	case PROP_CAST_SHADOWS:    self->cast_shadows = g_value_get_boolean (value); break;
 	case PROP_CLOUD_COVER:     self->cloud_cover = g_value_get_float (value); break;
 	case PROP_CLOUD_SHADOW:    self->cloud_shadow = g_value_get_float (value); break;
@@ -2306,13 +2314,13 @@ lrg_landscape_component_class_init (LrgLandscapeComponentClass *klass)
 	component_class->attached_entity = lrg_landscape_component_attached;
 
 	/**
-	 * LrgLandscapeComponent:landscape:
+	 * LrgLandscapeComponent:landscape-path:
 	 *
 	 * The `.landscape.yaml` file, read when the component joins an entity.
 	 *
 	 * Since: 0.34
 	 */
-	properties[PROP_LANDSCAPE] = g_param_spec_string ("landscape", NULL, "Landscape file", NULL, rw);
+	properties[PROP_LANDSCAPE_PATH] = g_param_spec_string ("landscape-path", NULL, "Landscape file", NULL, rw);
 
 	/**
 	 * LrgLandscapeComponent:grass-density:
@@ -2349,12 +2357,23 @@ lrg_landscape_component_class_init (LrgLandscapeComponentClass *klass)
 	/**
 	 * LrgLandscapeComponent:wind:
 	 *
-	 * The wind as "x z unsteadiness": its direction and strength, 1 for a
-	 * fresh breeze, and how much leaves tremble.
+	 * The velocity of the wind in the world as "x y z", in units (metres) a
+	 * second as for #LrgPersonComponent:wind and lrg_cloth_set_wind(); some 9
+	 * is a fresh breeze.  Grass and leaves lean that way and clouds drift with
+	 * it, both along the ground: y does nothing here.  %NULL for none.
 	 *
 	 * Since: 0.34
 	 */
-	properties[PROP_WIND] = g_param_spec_string ("wind", NULL, "Wind", NULL, rw);
+	properties[PROP_WIND] = g_param_spec_string ("wind", NULL, "Wind in units a second (x y z)", "3.5 0 1.5", rw);
+
+	/**
+	 * LrgLandscapeComponent:flutter:
+	 *
+	 * How much blades and leaves tremble, whatever the wind; 0 for not at all.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_FLUTTER] = g_param_spec_float ("flutter", NULL, "How much leaves tremble", 0.0f, 10.0f, 0.5f, rw);
 
 	/**
 	 * LrgLandscapeComponent:cast-shadows:
@@ -2404,9 +2423,9 @@ lrg_landscape_component_init (LrgLandscapeComponent *self)
 	self->detail_distance = 1.0f;
 	self->quality_density = 1.0f;
 	self->quality_distance = 1.0f;
-	self->wind[0] = 0.35f;
-	self->wind[1] = 0.15f;
-	self->wind[2] = 0.5f;
+	self->wind[0] = 3.5f;
+	self->wind[2] = 1.5f;
+	self->flutter = 0.5f;
 	self->cast_shadows = TRUE;
 	self->cloud_shadow = 0.45f;
 	self->layer = -1;
@@ -2421,7 +2440,7 @@ lrg_landscape_component_init (LrgLandscapeComponent *self)
 LrgLandscapeComponent *
 lrg_landscape_component_new (const gchar *path)
 {
-	return (LrgLandscapeComponent *) g_object_new (LRG_TYPE_LANDSCAPE_COMPONENT, "landscape", path, NULL);
+	return (LrgLandscapeComponent *) g_object_new (LRG_TYPE_LANDSCAPE_COMPONENT, "landscape-path", path, NULL);
 }
 
 gboolean
