@@ -80,7 +80,7 @@ main (void)
 | =lrg_air_layers_step()= | after =lrg_air_gas_step()=, with the same step |
 | =lrg_air_layers_get_n_layers()=, =lrg_air_layers_get_layer()= | a room layer by layer, with its heights and the volume the room has there |
 | =lrg_air_layers_get_at()=, =lrg_air_layers_sample()= | the air at a height, between the middles of the layers above and below it |
-| =lrg_air_layers_release()= | something at a height: a bottle on the floor, a flare at the ceiling |
+| =lrg_air_layers_release()= | something at a height: a bottle on the floor, a flare at the ceiling. It rises or sinks from there to where it belongs; a negative mass takes it away again |
 | =lrg_air_layers_stir()= | people, fans and fights mix the layers of a room for a second |
 | =lrg_air_layers_heat()=, =lrg_air_layers_burn()= | heat at a height, and a fire of solid things that takes the oxygen of the layer it stands in |
 | =lrg_air_layers_ignite()=, =lrg_air_layers_get_burning()= | a pilot light at a height: the flame runs through the layers that can burn and leaves the rest |
@@ -106,8 +106,9 @@ A layer is masses m_{i} and an energy U in the volume that the room has at that 
 4. What comes into a room settles where it belongs: it sinks as long as what is under it is lighter and climbs as long as what is over it is heavier (a plume that reaches its neutral level), so gas that pours in at the ceiling of a cellar lies on its floor.
 5. The column is brought back into hydrostatic balance, \( p_i - p_{i+1} = g \bar\rho \Delta y \), which moves mass between layers and carries what they hold with it. Below 0.02 Pa it is left alone, so a room that stands still is not stirred by the arithmetic.
 6. Two layers that lie the wrong way round (the heavier one above) exchange equal volumes at the speed of a gravity current, \( 0.5 \sqrt{g' h} \) (Benjamin 1968, Turner 1979). Whatever is still the wrong way round goes on with the next pair in the next step, so gas let out high sinks from layer to layer and takes air with it on the way.
-7. Neighbouring layers mix: molecular diffusion, 2.1 \times 10^{-5} m^{2}/s, which spreads an interface \( \sqrt{2 D t} \) = 0.39 m in an hour and no more, plus =mixing= and whatever =lrg_air_layers_stir()= says.
-8. A flame of =lrg_air_layers_ignite()= grows as a ball at 7.5 times the laminar flame speed of the mixture it is in (as =LrgAirGas= has it) through the layers that can burn, and the heat of it stays in the layer where the fuel was.
+7. What a vent, a script or =lrg_air_gas_release()= takes *out* of a room is taken at the height it was asked at and, where there is not enough of it there, from the layers next to it: a vent under the ceiling draws a pool off the floor once it has taken the little that is up there. A room has one pressure, so what leaves it is what it holds.
+8. Neighbouring layers mix: molecular diffusion, 2.1 \times 10^{-5} m^{2}/s, which spreads an interface \( \sqrt{2 D t} \) = 0.39 m in an hour and no more, plus =mixing= and whatever =lrg_air_layers_stir()= says.
+9. A flame of =lrg_air_layers_ignite()= grows as a ball at 7.5 times the laminar flame speed of the mixture it is in (as =LrgAirGas= has it) through the layers that can burn, and the heat of it stays in the layer where the fuel was.
 
 Every mass that goes from one layer to another carries its *enthalpy*, not only its inner energy: a layer is a volume that does not change, so what comes in does the work of its own pressure on what is there. With the inner energy alone, air going round a room in a circle would cool the layer it leaves and heat the one it comes into without end (that bug was worth 90 K in a quarter of an hour).
 

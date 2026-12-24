@@ -562,6 +562,49 @@ test_plume (void)
 	clear_house (&h);
 }
 
+/* A vent that takes gas out of a room takes it where there is some.  One at
+ * the ceiling draws a pool off the floor once it has taken the little that is
+ * up there: a room has one pressure, so what leaves it is what it holds, not
+ * what happens to be at the height of the vent. */
+static void
+test_extractor (void)
+{
+	const gfloat vent[3] = { 3.0f, 2.8f, 2.0f };
+	House        h;
+	gdouble      mass[LRG_AIR_N_SPECIES];
+	gdouble      energy;
+	gdouble      before;
+	gdouble      after;
+	gdouble      floor_before;
+	guint        i;
+
+	make_house (&h, FALSE);
+	lrg_air_grid_set_shape_enabled (h.grid, h.door, TRUE);
+	look (&h);
+	start_air (&h);
+	/* two kilograms of carbon dioxide, lying on the floor */
+	g_assert_cmpfloat (lrg_air_layers_release (h.layers, h.room[0], 0.2, LRG_AIR_CARBON_DIOXIDE, 2.0, 293.15), >, 1.9);
+	for (i = 0; i < 600; i++)
+		step_house (&h, 0.1);
+	floor_before = at_height (&h, h.room[0], 0.3, LRG_AIR_CARBON_DIOXIDE);
+	lrg_air_layers_get_total (h.layers, mass, &energy);
+	before = mass[LRG_AIR_CARBON_DIOXIDE];
+	g_assert_cmpfloat (at_height (&h, h.room[0], 2.8, LRG_AIR_CARBON_DIOXIDE), <, 0.01 * floor_before);
+
+	/* a vent under the ceiling takes 10 g/s of it for a hundred seconds */
+	g_assert_cmpuint (lrg_air_gas_add_source (h.gas, vent, LRG_AIR_CARBON_DIOXIDE, -0.01, 293.15, 0.0), !=, 0);
+	for (i = 0; i < 1000; i++)
+		step_house (&h, 0.1);
+	lrg_air_layers_get_total (h.layers, mass, &energy);
+	after = mass[LRG_AIR_CARBON_DIOXIDE];
+	g_test_message ("the vent asked for 1 kg and took %.4f kg; the floor %.5f -> %.5f kg/m3", before - after, floor_before,
+	                at_height (&h, h.room[0], 0.3, LRG_AIR_CARBON_DIOXIDE));
+	/* all of what it asked for, and it came off the floor */
+	near_share ("what the vent took", before - after, 1.0, 0.02);
+	g_assert_cmpfloat (at_height (&h, h.room[0], 0.3, LRG_AIR_CARBON_DIOXIDE), <, 0.7 * floor_before);
+	clear_house (&h);
+}
+
 /* Diffusion is as slow as it is: without wind or anybody stirring, a layer of
  * carbon dioxide on the floor is still there after an hour.  Molecular
  * diffusion spreads it sqrt (2 D t) = 0.39 m in an hour. */
@@ -1177,6 +1220,7 @@ main (int   argc,
 	g_test_add_func ("/air-layers/creep", test_creep);
 	g_test_add_func ("/air-layers/cellar", test_cellar);
 	g_test_add_func ("/air-layers/plume", test_plume);
+	g_test_add_func ("/air-layers/extractor", test_extractor);
 	g_test_add_func ("/air-layers/slow", test_slow);
 	g_test_add_func ("/air-layers/ignite", test_ignite);
 	g_test_add_func ("/air-layers/fire", test_fire);

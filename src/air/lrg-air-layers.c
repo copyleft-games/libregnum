@@ -754,9 +754,48 @@ plume (LrgAirLayers *self,
 	return layer_of (self, room, to);
 }
 
+/* Takes @kg of a species out of a room, from the layer @at first and from the
+ * ones next to it where that one has not enough: a vent at the ceiling draws
+ * the pool off the floor once it has taken the little that is up there, as a
+ * room with one pressure must.  Without it what the gas took out of the room
+ * would stay in the layers and the two would disagree for ever.  Returns the kg
+ * it could not find. */
+static gdouble
+take_out (LrgAirLayers *self,
+          Room         *room,
+          guint         species,
+          guint         at,
+          gdouble       kg)
+{
+	guint step;
+
+	for (step = 0; kg > 0.0 && step < 2u * room->n; step++)
+	{
+		/* at, at - 1, at + 1, at - 2 ... */
+		const guint half = (step + 1u) / 2u;
+		gint        k = (gint) at + (step & 1u ? -(gint) half : (gint) half);
+		Layer      *layer;
+		gdouble     take;
+
+		if (k < 0 || (guint) k >= room->n)
+		{
+			/* the other side only, once one end is reached */
+			k = (gint) at + (step & 1u ? (gint) half : -(gint) half);
+			if (k < 0 || (guint) k >= room->n)
+				continue;
+		}
+		layer = layer_of (self, room, (guint) k);
+		take = MIN (kg, MAX (layer->mass[species], 0.0));
+		layer->mass[species] -= take;
+		kg -= take;
+	}
+	return kg;
+}
+
 /* Sources, fires and what a game put into the room: to the height it came in
  * at and from there to the height where it belongs, or spread by volume where
- * nobody knows where it came in. */
+ * nobody knows where it came in.  What is taken away is taken at that height
+ * and, where there is not enough of it there, from the layers next to it. */
 static void
 take_given (LrgAirLayers *self,
             Room         *room,
@@ -801,14 +840,23 @@ take_given (LrgAirLayers *self,
 				layer->energy = MAX (layer->energy + part, 0.0);
 				energy -= part;
 			}
-			layer->mass[s] = MAX (layer->mass[s] + mass[s], 0.0);
+			if (mass[s] > 0.0)
+				layer->mass[s] += mass[s];
+			else
+				(void) take_out (self, room, s, (guint) (layer - &g_array_index (self->layers, Layer, room->first)), -mass[s]);
+			continue;
+		}
+		if (mass[s] < 0.0)
+		{
+			/* nobody knows where: from the middle of the room outward */
+			(void) take_out (self, room, s, room->n / 2u, -mass[s]);
 			continue;
 		}
 		for (i = 0; i < room->n; i++)
 		{
 			Layer *layer = layer_of (self, room, i);
 
-			layer->mass[s] = MAX (layer->mass[s] + mass[s] * (volume > 0.0 ? layer->volume / volume : 1.0 / room->n), 0.0);
+			layer->mass[s] += mass[s] * (volume > 0.0 ? layer->volume / volume : 1.0 / room->n);
 		}
 	}
 	if (energy != 0.0)
