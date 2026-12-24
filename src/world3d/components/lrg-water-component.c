@@ -37,7 +37,7 @@ struct _LrgWaterComponent
 	gboolean         dirty;
 	gfloat           built_at[3];
 	gboolean         built_ok;
-	gfloat           time;
+	gdouble          time;         /* a float stands still after some days */
 	gboolean         capture;
 	gint             layer;
 };
@@ -220,7 +220,7 @@ lrg_water_component_collect_render (LrgComponent  *component,
 	wd = g_new0 (WaterDraw, 1);
 	wd->self = g_object_ref (self);
 	lrg_render_list_get_eye (list, wd->eye);
-	wd->time = self->time;
+	wd->time = (gfloat)self->time;
 	item.draw_func = draw_water;
 	item.user_data = wd;
 	item.user_data_destroy = water_draw_free;
@@ -345,7 +345,7 @@ lrg_water_component_get_property (GObject    *object,
 		g_value_set_string (value, self->body_path);
 		break;
 	case PROP_TIME:
-		g_value_set_float (value, self->time);
+		g_value_set_float (value, (gfloat)self->time);
 		break;
 	case PROP_CAPTURE:
 		g_value_set_boolean (value, self->capture);
@@ -640,7 +640,7 @@ gfloat
 lrg_water_component_get_time (LrgWaterComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_WATER_COMPONENT (self), 0.0f);
-	return self->time;
+	return (gfloat)self->time;
 }
 
 void
@@ -648,7 +648,7 @@ lrg_water_component_set_time (LrgWaterComponent *self,
                               gfloat             time)
 {
 	g_return_if_fail (LRG_IS_WATER_COMPONENT (self));
-	if (!isfinite (time) || time < 0.0f || self->time == time)
+	if (!isfinite (time) || time < 0.0f || self->time == (gdouble)time)
 		return;
 	self->time = time;
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_TIME]);
@@ -689,7 +689,7 @@ lrg_water_component_level_at (LrgWaterComponent *self,
 	if (!lrg_water_body_contains (ensure_body (self), x - pos[0], z - pos[2], &level))
 		return FALSE;
 	ensure_surface (self, pos);
-	lrg_water_surface_evaluate (self->surface, x, z, self->time, offset, NULL);
+	lrg_water_surface_evaluate (self->surface, x, z, (gfloat)self->time, offset, NULL);
 	if (out_height != NULL)
 		*out_height = pos[1] + level + offset[1];
 	return TRUE;

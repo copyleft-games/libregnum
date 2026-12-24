@@ -67,7 +67,7 @@ struct _LrgTerrainComponent
 	gboolean          body_dirty;
 	guint64           synced_version;
 
-	gfloat            time;
+	gdouble           time;        /* a float stands still after some days */
 };
 
 G_DEFINE_FINAL_TYPE (LrgTerrainComponent, lrg_terrain_component, LRG_TYPE_COMPONENT)
@@ -444,7 +444,7 @@ lrg_terrain_component_collect_render (LrgComponent  *component,
 
 	if (self->foliage)
 		_lrg_foliage_collect_render (lrg_terrain_asset_get_foliage (self->asset), self->asset, list, entity,
-		                             component, self->layer, self->time);
+		                             component, self->layer, (gfloat)self->time);
 }
 
 static void
@@ -1003,5 +1003,5 @@ lrg_terrain_component_release_gpu (LrgTerrainComponent *self)
 gfloat
 _lrg_terrain_component_get_time (LrgComponent *component)
 {
-	return LRG_TERRAIN_COMPONENT (component)->time;
+	return (gfloat)LRG_TERRAIN_COMPONENT (component)->time;
 }

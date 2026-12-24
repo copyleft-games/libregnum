@@ -1865,6 +1865,31 @@ test_world3d_component_takes_part (void)
 	g_assert_true (lrg_component_get_entity (LRG_COMPONENT (other)) == entity);
 }
 
+/* Waves go on after a week, and as fast as before: a clock kept as a float
+ * was 6 % slow after 36 hours, nearly twice as fast after 73 and stood still
+ * after 146. */
+static void
+test_world3d_long_clocks (void)
+{
+	static const gfloat          hours[] = { 1.0f, 40.0f, 200.0f };
+	g_autoptr(LrgWorld3D)        world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)       entity = lrg_entity3d_new_with_name ("sea");
+	g_autoptr(LrgWaterComponent) water = lrg_water_component_new ();
+	guint                        i, k;
+
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (water));
+	lrg_world3d_add_entity (world, entity);
+	for (i = 0; i < G_N_ELEMENTS (hours); i++)
+	{
+		const gfloat from = hours[i] * 3600.0f;
+
+		lrg_water_component_set_time (water, from);
+		for (k = 0; k < 1200; k++)
+			lrg_world3d_step (world, 1.0f / 60.0f);
+		g_assert_cmpfloat_with_epsilon (lrg_water_component_get_time (water) - from, 20.0f, 0.07f);
+	}
+}
+
 /* One frame time that is no number must not stop the clock for good. */
 static void
 test_world3d_bad_frame_times (void)
@@ -1943,6 +1968,7 @@ main (int   argc,
     g_test_add_func ("/world3d/world/hooks-change-tree", test_world3d_hooks_change_tree);
     g_test_add_func ("/world3d/world/component-takes-part", test_world3d_component_takes_part);
     g_test_add_func ("/world3d/world/bad-frame-times", test_world3d_bad_frame_times);
+    g_test_add_func ("/world3d/world/long-clocks", test_world3d_long_clocks);
     g_test_add_func ("/world3d/world/phase-order", test_world3d_phase_order);
     g_test_add_func ("/world3d/world/fixed-accumulator", test_world3d_fixed_accumulator);
     g_test_add_func ("/world3d/world/transform-coalesced", test_world3d_transform_coalesced);

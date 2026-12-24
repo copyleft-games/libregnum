@@ -24,7 +24,7 @@ struct _LrgFoliageComponent
 	LrgFoliage      *foliage;
 	LrgTerrainAsset *terrain;
 	gint             layer;
-	gfloat           time;
+	gdouble          time;        /* a float stands still after some days */
 };
 
 G_DEFINE_FINAL_TYPE (LrgFoliageComponent, lrg_foliage_component, LRG_TYPE_COMPONENT)
@@ -49,7 +49,7 @@ lrg_foliage_component_collect_render (LrgComponent  *component,
 
 	if (entity == NULL || self->foliage == NULL)
 		return;
-	_lrg_foliage_collect_render (self->foliage, self->terrain, list, entity, component, self->layer, self->time);
+	_lrg_foliage_collect_render (self->foliage, self->terrain, list, entity, component, self->layer, (gfloat)self->time);
 }
 
 static void
@@ -227,5 +227,5 @@ lrg_foliage_component_set_terrain (LrgFoliageComponent *self,
 gfloat
 _lrg_foliage_component_get_time (LrgComponent *component)
 {
-	return LRG_FOLIAGE_COMPONENT (component)->time;
+	return (gfloat)LRG_FOLIAGE_COMPONENT (component)->time;
 }
