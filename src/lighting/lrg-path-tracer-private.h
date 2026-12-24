@@ -91,6 +91,26 @@ G_GNUC_INTERNAL void _lrg_pt_detail_init   (PtDetail        *d,
                                             LrgWaterSurface *surface,
                                             gfloat           time);
 
+/* Four numbers the processor works on at once (a vector of the compiler). */
+typedef gfloat PtFour  __attribute__ ((vector_size (16)));
+typedef gint32 PtFourI __attribute__ ((vector_size (16)));
+
+/* Four waves side by side, in turns (1 = a wavelength) instead of radians. */
+typedef struct
+{
+	PtFour x;             /* turns per unit along X and Z, and at 0 */
+	PtFour z;
+	PtFour p;
+	PtFour height;
+	PtFour slope_x;
+	PtFour slope_z;
+	PtFour pull_x;        /* the way a point swings sideways */
+	PtFour pull_z;
+	PtFour bend_xx;       /* and how that changes from point to point */
+	PtFour bend_xz;
+	PtFour bend_zz;
+} PtWaveRun;
+
 typedef struct
 {
 	gint      ref_count;
@@ -109,6 +129,10 @@ typedef struct
 	gint      nz;
 	gfloat    origin[2];
 	gfloat    scale[2];      /* cells per unit */
+	PtWaveRun *runs;         /* the waves that a table could not hold */
+	guint     n_runs;
+	gboolean  pulled;        /* some of them pull sideways */
+	gfloat    near;          /* and how exactly the place is found then */
 	PtRipple *ripples;
 	guint     n_ripples;
 	gfloat    amplitude;     /* bounds of the height and the slope */

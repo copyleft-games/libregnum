@@ -14,7 +14,10 @@
  * whole number of times.  Gerstner waves also move points sideways: they
  * are summed over the undisplaced grid first and the height above a place
  * is then found by a few fixed-point steps.  Ripples do not repeat and are
- * added when the table is read.
+ * added when the table is read.  So are the waves of endless water that are
+ * too long for its tile, and all waves of water so wide that a table has no
+ * room for the shortest: they are summed at every step after all, four at a
+ * time.
  *
  * A ray meets the height field by sphere tracing: the steepest slope
  * bounds how fast the gap to the surface can close.  Once the slope at
@@ -33,6 +36,7 @@
 #define WATER_TWO_PI     (6.28318530717958647692)
 #define WATER_MIN_CELLS  (32u)
 #define WATER_MAX_CELLS  (2048u)
+#define WATER_WAVE_CELLS (10.0f)     /* the least for a wave to look right */
 
 typedef struct
 {
@@ -96,6 +100,7 @@ _lrg_pt_water_unref (PtWater *w)
 	if (w == NULL || !g_atomic_int_dec_and_test (&w->ref_count))
 		return;
 	g_free (w->table);
+	g_free (w->runs);
 	g_free (w->ripples);
 	_lrg_pt_texture_unref (w->detail.map);
 	g_free (w);
@@ -310,6 +315,137 @@ table_lookup (const gfloat *table,
 	}
 }
 
+/* What the waves of a surface add up to at one undisplaced point: height,
+ * slopes, pull, and the change of the pull (xx, xz, zz). */
+enum
+{
+	SUM_HEIGHT,
+	SUM_SLOPE_X,
+	SUM_SLOPE_Z,
+	SUM_PULL_X,
+	SUM_PULL_Z,
+	SUM_BEND_XX,
+	SUM_BEND_XZ,
+	SUM_BEND_ZZ,
+	N_SUMS
+};
+
+/* sin (2 pi @t) for @t from -1/4 to 1/4 */
+static inline PtFour
+sine_turn (PtFour t)
+{
+	PtFour q = t * t;
+
+	return t * (6.28318531f + q * (-41.3417023f + q * (81.6052493f + q * (-76.7058598f
+	       + q * (42.0586940f - q * 15.0946426f)))));
+}
+
+static inline PtFour
+whole (PtFour t)
+{
+	return __builtin_convertvector (__builtin_convertvector (t, PtFourI), PtFour);
+}
+
+static inline gfloat
+sum4 (PtFour v)
+{
+	return (v[0] + v[1]) + (v[2] + v[3]);
+}
+
+/* Sums the waves of @w's runs at (@x, @z). */
+static void
+sum_runs (const PtWater *w,
+          gfloat         x,
+          gfloat         z,
+          gfloat        *out)
+{
+	const PtFourI size_bits = { 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x7fffffff };
+	PtFour        part[N_SUMS];
+	guint         r;
+	gint          k;
+
+	memset (part, 0, sizeof part);
+	for (r = 0; r < w->n_runs; r++)
+	{
+		const PtWaveRun *run = &w->runs[r];
+		PtFour           t = run->x * x + run->z * z + run->p;
+		PtFour           a;
+		PtFour           s;
+		PtFour           c;
+
+		/* the turn from -1/2 to 1/2 */
+		t -= whole (t);
+		t -= whole (t * 2.0f);
+		/* folded where the sine turns back; it has the sign of the turn */
+		a = 0.25f - (PtFour)((PtFourI)t & size_bits);
+		s = sine_turn (0.25f - (PtFour)((PtFourI)a & size_bits));
+		s = (PtFour)((PtFourI)s ^ ((PtFourI)t & ~size_bits));
+		c = sine_turn (a);
+		part[SUM_HEIGHT] += run->height * s;
+		part[SUM_SLOPE_X] += run->slope_x * c;
+		part[SUM_SLOPE_Z] += run->slope_z * c;
+		if (!w->pulled)
+			continue;
+		part[SUM_PULL_X] += run->pull_x * c;
+		part[SUM_PULL_Z] += run->pull_z * c;
+		part[SUM_BEND_XX] -= run->bend_xx * s;
+		part[SUM_BEND_XZ] -= run->bend_xz * s;
+		part[SUM_BEND_ZZ] -= run->bend_zz * s;
+	}
+	for (k = 0; k < N_SUMS; k++)
+		out[k] = sum4 (part[k]);
+}
+
+/* Height and slopes of the summed waves above the place (@x, @z), and in
+ * @from the point that they pull there. */
+static void
+exact_height (const PtWater *w,
+              gfloat         x,
+              gfloat         z,
+              gfloat        *out,
+              gfloat        *from)
+{
+	gfloat sum[N_SUMS];
+	gfloat at_x = x;
+	gfloat at_z = z;
+	gfloat ny = 1.0f;
+	gint   i;
+
+	sum_runs (w, x, z, sum);
+	/* the point that is pulled to this place (Newton) */
+	for (i = 0; i < 8 && w->pulled; i++)
+	{
+		gfloat fx = at_x + sum[SUM_PULL_X] - x;
+		gfloat fz = at_z + sum[SUM_PULL_Z] - z;
+		gfloat a = 1.0f + sum[SUM_BEND_XX];
+		gfloat b = sum[SUM_BEND_XZ];
+		gfloat c = 1.0f + sum[SUM_BEND_ZZ];
+		gfloat det = a * c - b * b;
+
+		if (fabsf (fx) + fabsf (fz) <= w->near)
+			break;
+		/* where waves nearly roll over, a plain step */
+		if (det < 0.1f)
+		{
+			at_x -= 0.5f * fx;
+			at_z -= 0.5f * fz;
+		}
+		else
+		{
+			at_x -= (c * fx - b * fz) / det;
+			at_z -= (a * fz - b * fx) / det;
+		}
+		sum_runs (w, at_x, at_z, sum);
+	}
+	if (w->pulled)
+		ny = MAX (1.0f + sum[SUM_BEND_XX] + sum[SUM_BEND_ZZ], 0.05f);
+	out[0] = sum[SUM_HEIGHT];
+	out[1] = sum[SUM_SLOPE_X] / ny;
+	out[2] = sum[SUM_SLOPE_Z] / ny;
+	from[0] = at_x;
+	from[1] = at_z;
+}
+
 /* Height above the level and its slopes along X and Z. */
 static inline void
 water_height (const PtWater *w,
@@ -320,7 +456,24 @@ water_height (const PtWater *w,
 	guint i;
 
 	out[0] = out[1] = out[2] = 0.0f;
-	if (w->table != NULL)
+	if (w->n_runs > 0)
+	{
+		gfloat from[2];
+
+		exact_height (w, x, z, out, from);
+		/* a swell carries the short waves of the table along */
+		if (w->table != NULL)
+		{
+			gfloat fine[3];
+
+			table_lookup (w->table, w->nx, w->nz, !w->bounded, 3, (from[0] - w->origin[0]) * w->scale[0],
+			              (from[1] - w->origin[1]) * w->scale[1], fine);
+			out[0] += fine[0];
+			out[1] += fine[1];
+			out[2] += fine[2];
+		}
+	}
+	else if (w->table != NULL)
 		table_lookup (w->table, w->nx, w->nz, !w->bounded, 3, (x - w->origin[0]) * w->scale[0],
 		              (z - w->origin[1]) * w->scale[1], out);
 	for (i = 0; i < w->n_ripples; i++)
@@ -354,6 +507,70 @@ water_height (const PtWater *w,
 	}
 }
 
+/* The waves longer than @above themselves, for exact_height(). */
+static void
+build_runs (LrgPathTracerWater *self,
+            PtWater            *w,
+            gfloat              above,
+            gfloat              shortest,
+            gfloat              longest)
+{
+	enum { PROBES = 4096 };
+	gfloat high = 0.0f;
+	gfloat steep = 0.0f;
+	guint  n = 0;
+	guint  k;
+
+	w->runs = g_new0 (PtWaveRun, self->waves->len / 4u + 1u);
+	for (k = 0; k < self->waves->len; k++)
+	{
+		const WaterWave *ww = &g_array_index (self->waves, WaterWave, k);
+		PtWaveRun       *run = &w->runs[n / 4u];
+		guint            i = n % 4u;
+		gdouble          kk;
+		gdouble          turns;
+		gfloat           qa;
+
+		if (ww->w.amplitude <= 0.0f || ww->w.wavelength <= above)
+			continue;
+		kk = WATER_TWO_PI / (gdouble)ww->w.wavelength;
+		turns = ((gdouble)ww->phase - (gdouble)ww->w.speed * kk * (gdouble)self->time) / WATER_TWO_PI;
+		qa = ww->w.steepness / (gfloat)(kk * (gdouble)self->waves->len);
+		run->x[i] = ww->w.direction[0] / ww->w.wavelength;
+		run->z[i] = ww->w.direction[1] / ww->w.wavelength;
+		run->p[i] = (gfloat)(turns - floor (turns));
+		run->height[i] = ww->w.amplitude;
+		run->slope_x[i] = ww->w.direction[0] * (gfloat)kk * ww->w.amplitude;
+		run->slope_z[i] = ww->w.direction[1] * (gfloat)kk * ww->w.amplitude;
+		run->pull_x[i] = qa * ww->w.direction[0];
+		run->pull_z[i] = qa * ww->w.direction[1];
+		run->bend_xx[i] = run->pull_x[i] * ww->w.direction[0] * (gfloat)kk;
+		run->bend_xz[i] = run->pull_x[i] * ww->w.direction[1] * (gfloat)kk;
+		run->bend_zz[i] = run->pull_z[i] * ww->w.direction[1] * (gfloat)kk;
+		w->pulled |= qa > 0.0f;
+		w->amplitude += ww->w.amplitude;
+		n++;
+	}
+	w->n_runs = (n + 3u) / 4u;
+	w->near = 1e-4f * shortest;
+
+	/* many waves are never all at their crests in one place: probes spread
+	 * over many of the longest tell how high and steep it gets */
+	for (k = 0; k < PROBES; k++)
+	{
+		gfloat  h[3];
+		gfloat  from[2];
+		gdouble u = (gdouble)k * 0.7548776662466927;
+		gdouble v = (gdouble)k * 0.5698402909980532;
+
+		exact_height (w, (gfloat)(u - floor (u)) * 64.0f * longest, (gfloat)(v - floor (v)) * 64.0f * longest, h, from);
+		high = MAX (high, fabsf (h[0]));
+		steep = MAX (steep, sqrtf (h[1] * h[1] + h[2] * h[2]));
+	}
+	w->amplitude = MIN (w->amplitude, high * 1.3f);
+	w->slope = steep * 1.3f;
+}
+
 /* The table of the waves (nx * nz entries of height, slope x, slope z). */
 static void
 build_table (LrgPathTracerWater *self,
@@ -362,6 +579,10 @@ build_table (LrgPathTracerWater *self,
 	g_autofree gfloat *sums = NULL;
 	g_autofree gfloat *px = NULL;
 	gfloat   shortest = G_MAXFLOAT;
+	gfloat   longest = 0.0f;
+	gfloat   above = G_MAXFLOAT;     /* longer waves are not in the table */
+	gfloat   high = 0.0f;
+	gfloat   lean = 0.0f;
 	gfloat   pull = 0.0f;
 	gboolean steep = FALSE;
 	gfloat   size[2];
@@ -379,6 +600,7 @@ build_table (LrgPathTracerWater *self,
 		if (ww->w.amplitude <= 0.0f)
 			continue;
 		shortest = MIN (shortest, ww->w.wavelength);
+		longest = MAX (longest, ww->w.wavelength);
 		if (ww->w.steepness > 0.0f)
 		{
 			steep = TRUE;
@@ -407,6 +629,16 @@ build_table (LrgPathTracerWater *self,
 		size[0] = size[1] = self->tile_size;
 	}
 	cell = shortest / 32.0f;
+	/* a table with too few cells for the shortest wave would show waves that
+	 * are not there, and a tile makes something else of a wave of its size */
+	if (MAX (size[0], size[1]) / (gfloat)WATER_MAX_CELLS > shortest / WATER_WAVE_CELLS)
+		above = 0.0f;
+	else if (!w->bounded)
+		above = 0.25f * self->tile_size;
+	if (longest > above)
+		build_runs (self, w, above, shortest, longest);
+	if (shortest > above)
+		return;
 	w->nx = (gint)CLAMP ((gdouble)size[0] / cell + 1.0, WATER_MIN_CELLS, WATER_MAX_CELLS);
 	w->nz = (gint)CLAMP ((gdouble)size[1] / cell + 1.0, WATER_MIN_CELLS, WATER_MAX_CELLS);
 	/* a tile's last cell joins its first, a rectangle's last one is its edge */
@@ -428,7 +660,7 @@ build_table (LrgPathTracerWater *self,
 		gfloat           qa;
 		gfloat           dir[2];
 
-		if (amp <= 0.0f)
+		if (amp <= 0.0f || ww->w.wavelength > above)
 			continue;
 		kk = WATER_TWO_PI / (gdouble)ww->w.wavelength;
 		kx = kk * (gdouble)ww->w.direction[0];
@@ -440,14 +672,6 @@ build_table (LrgPathTracerWater *self,
 			gdouble ix = floor (kx / unit + 0.5);
 			gdouble iz = floor (kz / unit + 0.5);
 
-			/* longer than the tile: the longest wave it can hold */
-			if (ix == 0.0 && iz == 0.0)
-			{
-				if (fabs (kx) >= fabs (kz))
-					ix = kx < 0.0 ? -1.0 : 1.0;
-				else
-					iz = kz < 0.0 ? -1.0 : 1.0;
-			}
 			kx = ix * unit;
 			kz = iz * unit;
 			kk = sqrt (kx * kx + kz * kz);
@@ -515,9 +739,11 @@ build_table (LrgPathTracerWater *self,
 	{
 		const gfloat *o = w->table + i * 3u;
 
-		w->amplitude = MAX (w->amplitude, fabsf (o[0]));
-		w->slope = MAX (w->slope, sqrtf (o[1] * o[1] + o[2] * o[2]));
+		high = MAX (high, fabsf (o[0]));
+		lean = MAX (lean, sqrtf (o[1] * o[1] + o[2] * o[2]));
 	}
+	w->amplitude += high;
+	w->slope += lean;
 }
 
 PtWater *
@@ -590,7 +816,7 @@ _lrg_pt_water_foam (const PtWater *w,
 
 		shore = 1.0f - CLAMP (edge / w->detail.foam_width, 0.0f, 1.0f);
 	}
-	if (w->table != NULL && w->amplitude > 1e-3f)
+	if ((w->table != NULL || w->n_runs > 0) && w->amplitude > 1e-3f)
 	{
 		gfloat h[3];
 
@@ -973,8 +1199,9 @@ lrg_path_tracer_water_class_init (LrgPathTracerWaterClass *klass)
 	 * LrgPathTracerWater:tile-size:
 	 *
 	 * The size after which the waves of endless water repeat.  Waves are
-	 * bent slightly to fit, less with a larger tile; the smallest waves
-	 * blur when a tile is more than 200 of them wide.
+	 * bent slightly to fit, less with a larger tile.  Waves longer than a
+	 * quarter of the tile stay as they are and do not repeat, and none does
+	 * when the shortest is less than a 200th of the tile.
 	 */
 	properties[PROP_TILE_SIZE] = g_param_spec_float ("tile-size", NULL, "Repeat length of endless water",
 	                                                 0.01f, 1e6f, 32.0f, rw);

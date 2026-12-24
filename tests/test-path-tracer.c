@@ -1709,6 +1709,123 @@ test_water_shape (void)
 	assert_near (h, 0.0, 1e-6);
 }
 
+/* Water too wide for a table of its short waves, and a swell longer than the
+ * tile of endless water: the waves are the ones that were given. */
+static void
+test_water_wide (void)
+{
+	const gfloat sizes[3] = { 50.0f, 500.0f, 4000.0f };
+	guint        i;
+	guint        k;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (0.0f);
+		LrgWaterWave                  w = { { 1.0f, 0.0f }, 0.1f, 2.0f, 1.0f, 0.0f };
+		gdouble                       off = 0.0;
+		gdouble                       lean = 0.0;
+
+		lrg_path_tracer_water_set_bounds (water, -0.5f * sizes[i], -0.5f * sizes[i], 0.5f * sizes[i], 0.5f * sizes[i]);
+		g_assert_true (lrg_path_tracer_water_add_wave (water, &w, 0.0f));
+		for (k = 0; k < 1000; k++)
+		{
+			gfloat x = -20.0f + 0.04f * (gfloat)k;
+			gfloat h;
+			gfloat n[3];
+
+			lrg_path_tracer_water_evaluate (water, x, 3.0f, &h, n);
+			off = MAX (off, fabs ((gdouble)h - 0.1 * sin (G_PI * (gdouble)x)));
+			lean = MAX (lean, fabs (-(gdouble)(n[0] / n[1]) - 0.1 * G_PI * cos (G_PI * (gdouble)x)));
+		}
+		g_test_message ("%.0f units wide: height off by %.5f, slope by %.4f", (gdouble)sizes[i], off, lean);
+		g_assert_cmpfloat (off, <, 0.002);
+		g_assert_cmpfloat (lean, <, 0.01);
+	}
+	{
+		g_autoptr(LrgPathTracerWater) sea = lrg_path_tracer_water_new (0.0f);
+		LrgWaterWave                  w = { { 1.0f, 0.0f }, 2.0f, 200.0f, 1.0f, 0.0f };
+		gdouble                       steepest = 0.0;
+
+		g_assert_true (lrg_path_tracer_water_add_wave (sea, &w, 0.0f));
+		for (k = 0; k < 2000; k++)
+		{
+			gfloat h;
+			gfloat n[3];
+
+			lrg_path_tracer_water_evaluate (sea, 0.1f * (gfloat)k, 0.0f, &h, n);
+			steepest = MAX (steepest, fabs ((gdouble)(n[0] / n[1])));
+		}
+		assert_near (steepest, 2.0 * 2.0 * G_PI / 200.0, 1e-3);
+	}
+	/* waves that pull sideways, against the surface of real time */
+	{
+		g_autoptr(LrgWaterSurface)    surface = lrg_water_surface_new ();
+		g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (0.0f);
+		LrgWaterWave                  w = { { 0.8f, 0.6f }, 0.1f, 2.0f, 1.3f, 0.9f };
+		gdouble                       off = 0.0;
+		gdouble                       lean = 0.0;
+
+		lrg_water_surface_set_wave (surface, 1, &w);
+		lrg_path_tracer_water_set_bounds (water, -1000.0f, -1000.0f, 1000.0f, 1000.0f);
+		lrg_path_tracer_water_add_surface_waves (water, surface);
+		g_object_set (water, "time", 1.7f, NULL);
+		for (k = 0; k < 400; k++)
+		{
+			gfloat x = (gfloat)(k % 20) * 0.45f - 4.0f;
+			gfloat z = (gfloat)(k / 20) * 0.45f - 4.0f;
+			gfloat o[3];
+			gfloat no[3];
+			gfloat n[3];
+			gfloat h;
+
+			lrg_water_surface_evaluate (surface, x, z, 1.7f, o, no);
+			lrg_path_tracer_water_evaluate (water, x + o[0], z + o[2], &h, n);
+			off = MAX (off, fabs ((gdouble)(h - o[1])));
+			lean = MAX (lean, fabs ((gdouble)(n[0] - no[0])) + fabs ((gdouble)(n[2] - no[2])));
+		}
+		g_test_message ("pulled waves: height off by %.5f, normal by %.4f", off, lean);
+		g_assert_cmpfloat (off, <, 0.001);
+		g_assert_cmpfloat (lean, <, 0.005);
+	}
+	/* and rays meet that surface where it is */
+	{
+		g_autoptr(LrgPathTracer)      pt = new_exact (32, 1);
+		g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (0.0f);
+		LrgWorld3DView                v;
+		gdouble                       off = 0.0;
+
+		lrg_path_tracer_water_set_bounds (water, -1000.0f, -1000.0f, 1000.0f, 1000.0f);
+		lrg_path_tracer_water_add_random_waves (water, 30, 0.4f, 40.0f, 0.05f, 20.0f, 60.0f, 3);
+		lrg_path_tracer_set_water (pt, water);
+		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
+		/* no spread: the ray of a pixel goes through its middle */
+		g_object_set (lrg_path_tracer_get_settings (pt), "filter-radius", 0.0f, NULL);
+		lrg_world3d_view_init (&v, 32.0f, 32.0f);
+		v.position[0] = v.position[2] = 0.0f;
+		v.position[1] = 30.0f;
+		v.target[0] = v.target[2] = 0.0f;
+		v.target[1] = 0.0f;
+		v.up[0] = v.up[1] = 0.0f;
+		v.up[2] = -1.0f;
+		v.orthographic = TRUE;
+		v.ortho_height = 64.0f;
+		lrg_path_tracer_set_view (pt, &v, NULL);
+		render (pt);
+		for (k = 0; k < 32 * 32; k++)
+		{
+			gfloat px[4];
+			gfloat h;
+
+			lrg_hdr_canvas_get_pixel (lrg_path_tracer_get_canvas (pt, LRG_PATH_TRACER_OUTPUT_DEPTH), k % 32, k / 32, px);
+			lrg_path_tracer_water_evaluate (water, ((gfloat)(k % 32) + 0.5f) * 2.0f - 32.0f,
+			                                ((gfloat)(k / 32) + 0.5f) * 2.0f - 32.0f, &h, NULL);
+			off = MAX (off, fabs ((gdouble)(30.0f - px[0] - h)));
+		}
+		g_test_message ("30 waves: depth off by %.5f", off);
+		g_assert_cmpfloat (off, <, 0.001);
+	}
+}
+
 /* Still water over a floor, looked at from straight above under an even
  * sky: reflection, then the floor through the water twice. */
 static void
@@ -2934,6 +3051,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/motion", test_motion);
 	g_test_add_func ("/path-tracer/lens", test_lens);
 	g_test_add_func ("/path-tracer/water/shape", test_water_shape);
+	g_test_add_func ("/path-tracer/water/wide", test_water_wide);
 	g_test_add_func ("/path-tracer/water/look", test_water_look);
 	g_test_add_func ("/path-tracer/repeatable", test_repeatable);
 	g_test_add_func ("/path-tracer/progress-and-limits", test_progress_and_limits);
