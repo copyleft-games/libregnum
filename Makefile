@@ -651,6 +651,7 @@ PUBLIC_HEADERS := \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
+	src/ocean/lrg-ocean.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1749,6 +1750,7 @@ SOURCES := \
 	src/ocean/lrg-sea.c \
 	src/ocean/lrg-sea-patch.c \
 	src/ocean/lrg-surf.c \
+	src/ocean/lrg-ocean.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \

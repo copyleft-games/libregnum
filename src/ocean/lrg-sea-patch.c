@@ -46,6 +46,7 @@ typedef struct
 	gfloat  half[2];
 	gfloat  way[2];
 	gfloat  volume;
+	gfloat  slant[2];     /* m2 a metre: waterplane times what the deck falls */
 } Held;
 
 struct _LrgSeaPatch
@@ -324,65 +325,92 @@ find_decay (LrgSeaPatch *self)
  * Bodies
  * ========================================================================== */
 
-/* Adds something of @volume over an outline to @field, in metres of water.  An
- * outline smaller than the cells can tell is made as large as they can. */
-static void
-stamp (LrgSeaPatch  *self,
-       gfloat       *field,
-       const Held   *h,
-       gdouble       scale)
+/* The cells under an outline.  One that is smaller than the cells can tell is made
+ * as large as they can. */
+typedef struct
 {
-	const gfloat  half[2] = { MAX (h->half[0], 1.5f * self->cell), MAX (h->half[1], 1.5f * self->cell) };
-	const gdouble cx = h->at[0] / self->cell - (gdouble) self->corner[0];
-	const gdouble cz = h->at[1] / self->cell - (gdouble) self->corner[1];
-	const gdouble reach[2] = { (fabs (h->way[0]) * half[0] + fabs (h->way[1]) * half[1]) / self->cell,
-	                           (fabs (h->way[1]) * half[0] + fabs (h->way[0]) * half[1]) / self->cell };
-	gdouble       sum = 0.0;
-	gint          x0, x1, z0, z1;
-	gint          x, z;
-	guint         round;
-	gboolean      cut;
+	gfloat  half[2];
+	gfloat  way[2];
+	gdouble middle[2];     /* in cells */
+	gfloat  cell;
+	gint    lo[2];
+	gint    hi[2];
+	gdouble sum;           /* of the weights, times the area of a cell */
+} Outline;
 
-	if (!(cx > -1e6 && cx < 1e6 && cz > -1e6 && cz < 1e6) || !(reach[0] < 1e5 && reach[1] < 1e5))
-		return;
-	x0 = MAX ((gint) ceil (cx - reach[0]), 0);
-	x1 = MIN ((gint) floor (cx + reach[0]), (gint) self->n - 1);
-	z0 = MAX ((gint) ceil (cz - reach[1]), 0);
-	z1 = MIN ((gint) floor (cz + reach[1]), (gint) self->n - 1);
-	cut = cx - reach[0] < 0.0 || cz - reach[1] < 0.0 || cx + reach[0] > self->n - 1.0 || cz + reach[1] > self->n - 1.0;
-	/* once to count, so that the cells hold just the volume, once to write */
-	for (round = 0; round < 2; round++)
+static inline gfloat
+weight_at (const Outline *o,
+           gint           x,
+           gint           z)
+{
+	const gfloat ox = (gfloat) (x - o->middle[0]) * o->cell;
+	const gfloat oz = (gfloat) (z - o->middle[1]) * o->cell;
+	const gfloat u = (ox * o->way[0] + oz * o->way[1]) / o->half[0];
+	const gfloat v = (oz * o->way[0] - ox * o->way[1]) / o->half[1];
+
+	return u * u >= 1.0f || v * v >= 1.0f ? 0.0f : (1.0f - u * u * u * u) * (1.0f - v * v * v * v);
+}
+
+static gboolean
+find_outline (LrgSeaPatch *self,
+              const Held  *h,
+              Outline     *o)
+{
+	gboolean cut = FALSE;
+	guint    k;
+	gint     x, z;
+
+	o->cell = self->cell;
+	for (k = 0; k < 2; k++)
 	{
-		for (z = z0; z <= z1; z++)
-		{
-			for (x = x0; x <= x1; x++)
-			{
-				const gfloat ox = (gfloat) (x - cx) * self->cell;
-				const gfloat oz = (gfloat) (z - cz) * self->cell;
-				const gfloat u = (ox * h->way[0] + oz * h->way[1]) / half[0];
-				const gfloat v = (oz * h->way[0] - ox * h->way[1]) / half[1];
-				gfloat       f;
-
-				if (u * u >= 1.0f || v * v >= 1.0f)
-					continue;
-				f = (1.0f - u * u * u * u) * (1.0f - v * v * v * v);
-				if (round == 0)
-					sum += f;
-				else
-					field[(gsize) z * self->n + (gsize) x] += (gfloat) (f * scale / sum);
-			}
-		}
-		if (!(sum > 1e-3))
-			return;
-		if (round == 0)
-		{
-			/* over the edge of the square only the part inside counts; the mean of
-			 * 1 - u^4 is 0.8 */
-			if (cut)
-				sum = MAX (sum, 0.64 * 4.0 * half[0] * half[1] / ((gdouble) self->cell * self->cell));
-			sum *= (gdouble) self->cell * self->cell;
-		}
+		o->half[k] = MAX (h->half[k], 1.5f * self->cell);
+		o->way[k] = h->way[k];
+		o->middle[k] = h->at[k] / self->cell - (gdouble) self->corner[k];
 	}
+	for (k = 0; k < 2; k++)
+	{
+		const gdouble reach = (fabs (o->way[k]) * o->half[0] + fabs (o->way[1 - k]) * o->half[1]) / self->cell;
+
+		if (!(fabs (o->middle[k]) < 1e6) || !(reach < 1e5))
+			return FALSE;
+		o->lo[k] = MAX ((gint) ceil (o->middle[k] - reach), 0);
+		o->hi[k] = MIN ((gint) floor (o->middle[k] + reach), (gint) self->n - 1);
+		cut = cut || o->middle[k] - reach < 0.0 || o->middle[k] + reach > self->n - 1.0;
+	}
+	o->sum = 0.0;
+	for (z = o->lo[1]; z <= o->hi[1]; z++)
+		for (x = o->lo[0]; x <= o->hi[0]; x++)
+			o->sum += weight_at (o, x, z);
+	o->sum *= (gdouble) self->cell * self->cell;
+	if (!(o->sum > 1e-3 * self->cell * self->cell))
+		return FALSE;
+	/* over the edge of the square only the part inside counts; the mean of
+	 * 1 - u^4 is 0.8 */
+	if (cut)
+		o->sum = MAX (o->sum, 0.64 * 4.0 * o->half[0] * o->half[1]);
+	return TRUE;
+}
+
+/* Adds something of @volume over an outline to @field, in metres of water. */
+static void
+stamp (LrgSeaPatch *self,
+       gfloat      *field,
+       const Held  *h,
+       gdouble      volume)
+{
+	Outline o;
+	gint    x, z;
+
+	if (!find_outline (self, h, &o))
+		return;
+	for (z = o.lo[1]; z <= o.hi[1]; z++)
+		for (x = o.lo[0]; x <= o.hi[0]; x++)
+		{
+			const gdouble rx = (x - o.middle[0]) * self->cell;
+			const gdouble rz = (z - o.middle[1]) * self->cell;
+
+			field[(gsize) z * self->n + (gsize) x] += (gfloat) (weight_at (&o, x, z) * (volume + h->slant[0] * rx + h->slant[1] * rz) / o.sum);
+		}
 }
 
 static void
@@ -911,6 +939,7 @@ lrg_sea_patch_push (LrgSeaPatch *self,
 	h.way[0] = 1.0f;
 	h.way[1] = 0.0f;
 	h.volume = 0.0f;
+	h.slant[0] = h.slant[1] = 0.0f;
 	wake (self);
 	{
 		/* linear waves know no hole deeper than wide */
@@ -1088,6 +1117,93 @@ lrg_sea_patch_is_calm (LrgSeaPatch *self)
 {
 	g_return_val_if_fail (LRG_IS_SEA_PATCH (self), TRUE);
 	return self->calm;
+}
+
+void
+_lrg_sea_patch_tilt (LrgSeaPatch  *self,
+                     guint64       key,
+                     const gfloat *tilt,
+                     gfloat        waterplane)
+{
+	Held *h = g_hash_table_lookup (self->held, &key);
+	guint k;
+
+	if (h == NULL || !isfinite (tilt[0]) || !isfinite (tilt[1]) || !isfinite (waterplane))
+		return;
+	for (k = 0; k < 2; k++)
+	{
+		const gfloat slant = -CLAMP (tilt[k], -1.0f, 1.0f) * waterplane;
+
+		if (fabsf (slant - h->slant[k]) > 1e-3f)
+			wake (self);
+		h->slant[k] = slant;
+	}
+}
+
+gboolean
+_lrg_sea_patch_holds (LrgSeaPatch *self,
+                      guint64      key)
+{
+	return g_hash_table_lookup (self->held, &key) != NULL;
+}
+
+gboolean
+_lrg_sea_patch_answer (LrgSeaPatch            *self,
+                       guint64                 key,
+                       const LrgLiquidFloater *floater,
+                       gfloat                 *out_force,
+                       gfloat                 *out_torque)
+{
+	const Held   *h = g_hash_table_lookup (self->held, &key);
+	const gdouble weight = GRAVITY * self->density;
+	const gfloat  waterplane = floater->waterplane;
+	const gsize   n = self->n;
+	Outline       o;
+	gdouble       more;
+	gdouble       slant[2];
+	gdouble       mean = 0.0;
+	gdouble       tilt[2] = { 0.0, 0.0 };
+	gdouble       lever[2] = { 0.0, 0.0 };
+	gdouble       area;
+	guint         k;
+	gint          x, z;
+
+	memset (out_force, 0, 3 * sizeof (gfloat));
+	memset (out_torque, 0, 3 * sizeof (gfloat));
+	if (h == NULL)
+		return FALSE;
+	if (self->calm || !find_outline (self, h, &o))
+		return TRUE;
+	/* what it presses now more than it did during the step */
+	more = floater->volume - h->volume;
+	for (k = 0; k < 2; k++)
+		slant[k] = -CLAMP (floater->tilt[k], -1.0f, 1.0f) * waterplane - h->slant[k];
+	for (z = MAX (o.lo[1], 1); z <= MIN (o.hi[1], (gint) n - 2); z++)
+		for (x = MAX (o.lo[0], 1); x <= MIN (o.hi[0], (gint) n - 2); x++)
+		{
+			const gsize   at = (gsize) z * n + (gsize) x;
+			const gfloat *a = self->height + at;
+			const gfloat *b = self->before + at;
+			const gfloat *p = self->press + at;
+			const gdouble w = weight_at (&o, x, z);
+			const gdouble rx = (x - o.middle[0]) * self->cell;
+			const gdouble rz = (z - o.middle[1]) * self->cell;
+			const gdouble y = 0.5 * ((gdouble) a[0] + b[0]) + p[0] + w * (more + slant[0] * rx + slant[1] * rz) / o.sum;
+
+			mean += w * y;
+			tilt[0] += w * (0.5 * ((gdouble) a[1] + b[1] - a[-1] - b[-1]) + p[1] - p[-1]);
+			tilt[1] += w * (0.5 * ((gdouble) a[n] + b[n] - a[-(gssize) n] - b[-(gssize) n]) + p[n] - p[-(gssize) n]);
+			lever[0] += w * y * rx;
+			lever[1] += w * y * rz;
+		}
+	area = (gdouble) self->cell * self->cell / o.sum;
+	out_force[0] = (gfloat) (-weight * h->volume * tilt[0] * area * 0.5 / self->cell);
+	out_force[1] = (gfloat) (weight * waterplane * mean * area);
+	out_force[2] = (gfloat) (-weight * h->volume * tilt[1] * area * 0.5 / self->cell);
+	/* a surface that slants under it turns it */
+	out_torque[0] = (gfloat) (-weight * waterplane * lever[1] * area);
+	out_torque[2] = (gfloat) (weight * waterplane * lever[0] * area);
+	return TRUE;
 }
 
 const gfloat *

@@ -72,7 +72,11 @@ LrgSea * lrg_ocean_get_sea (LrgOcean *self);
  * lrg_ocean_get_patch:
  * @self: an #LrgOcean
  *
- * Returns: (transfer none) (nullable): the water that moves with the player
+ * The water around the player.  Its places are those where the water was at rest:
+ * the ocean's waves and currents carry it about, and what drifts along stays
+ * where it is in it.
+ *
+ * Returns: (transfer none) (nullable): the #LrgSeaPatch
  *
  * Since: 0.36
  */

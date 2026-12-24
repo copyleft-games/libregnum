@@ -18,6 +18,7 @@
 #include "../world3d/lrg-entity3d.h"
 
 G_DEFINE_BOXED_TYPE (LrgLiquidSample, lrg_liquid_sample, lrg_liquid_sample_copy, lrg_liquid_sample_free)
+G_DEFINE_BOXED_TYPE (LrgLiquidFloater, lrg_liquid_floater, lrg_liquid_floater_copy, lrg_liquid_floater_free)
 
 G_DEFINE_INTERFACE (LrgLiquidField, lrg_liquid_field, G_TYPE_OBJECT)
 
@@ -84,20 +85,51 @@ lrg_liquid_field_push (LrgLiquidField *self,
 		iface->push (self, point, radius, impulse, volume);
 }
 
+LrgLiquidFloater *
+lrg_liquid_floater_copy (const LrgLiquidFloater *self)
+{
+	return g_memdup2 (self, sizeof *self);
+}
+
+void
+lrg_liquid_floater_free (LrgLiquidFloater *self)
+{
+	g_free (self);
+}
+
 gboolean
-lrg_liquid_field_hold (LrgLiquidField *self,
-                       guint64         key,
-                       const gfloat   *point,
-                       const gfloat   *half,
-                       gfloat          heading,
-                       gfloat          volume)
+lrg_liquid_field_hold (LrgLiquidField         *self,
+                       guint64                 key,
+                       const LrgLiquidFloater *floater,
+                       gfloat                 *out_force,
+                       gfloat                 *out_torque)
 {
 	LrgLiquidFieldInterface *iface;
 
 	g_return_val_if_fail (LRG_IS_LIQUID_FIELD (self), FALSE);
-	g_return_val_if_fail (point != NULL && half != NULL, FALSE);
+	g_return_val_if_fail (out_force != NULL && out_torque != NULL, FALSE);
+	memset (out_force, 0, 3 * sizeof (gfloat));
+	memset (out_torque, 0, 3 * sizeof (gfloat));
 	iface = LRG_LIQUID_FIELD_GET_IFACE (self);
-	return iface->hold != NULL && iface->hold (self, key, point, half, heading, volume);
+	return iface->hold != NULL && iface->hold (self, key, floater, out_force, out_torque);
+}
+
+gboolean
+lrg_liquid_field_sample_for (LrgLiquidField  *self,
+                             guint64          key,
+                             const gfloat    *point,
+                             LrgLiquidSample *out)
+{
+	LrgLiquidFieldInterface *iface;
+
+	g_return_val_if_fail (LRG_IS_LIQUID_FIELD (self), FALSE);
+	g_return_val_if_fail (point != NULL && out != NULL, FALSE);
+	iface = LRG_LIQUID_FIELD_GET_IFACE (self);
+	if (iface->sample_for == NULL)
+		return lrg_liquid_field_sample (self, point, out);
+	out->excess = 0.0f;
+	memset (out->acceleration, 0, sizeof out->acceleration);
+	return iface->sample_for (self, key, point, out);
 }
 
 /* ==========================================================================
