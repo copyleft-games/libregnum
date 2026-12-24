@@ -58,7 +58,10 @@ struct _LrgSkinnedModelComponent
 	gboolean           gpu_skinning;
 	LrgGpuSkin        *gpu_skin;        /* nullable */
 	GrlModel          *gpu_model;       /* the model it belongs to, or that cannot (a reference) */
-	LrgBoundingBox3D   rest_bounds;     /* of that model at rest */
+
+	/* the part of the resting body each bone moves, for the bounds of a pose */
+	GrlModel          *boxed_model;     /* the model they belong to (a reference) */
+	BoundingBox       *bone_boxes;      /* N_BOXES; min above max: moves nothing */
 
 	/* simpler, for ray traced reflections */
 	GrlModel          *stand_in;        /* nullable */
@@ -67,6 +70,9 @@ struct _LrgSkinnedModelComponent
 	/* posed vertices and normals of meshes without buffers of their own for them */
 	GArray            *posed[2];        /* of gfloat, nullable */
 };
+
+/* a mesh names its bones with a byte; one more for meshes without bones */
+#define N_BOXES (257)
 
 G_DEFINE_FINAL_TYPE (LrgSkinnedModelComponent, lrg_skinned_model_component, LRG_TYPE_COMPONENT)
 
@@ -187,6 +193,124 @@ drop_gpu_skin (LrgSkinnedModelComponent *self)
 	g_clear_object (&self->gpu_model);
 }
 
+static void
+box_add (BoundingBox *box,
+         Vector3      at)
+{
+	box->min.x = MIN (box->min.x, at.x);
+	box->min.y = MIN (box->min.y, at.y);
+	box->min.z = MIN (box->min.z, at.z);
+	box->max.x = MAX (box->max.x, at.x);
+	box->max.y = MAX (box->max.y, at.y);
+	box->max.z = MAX (box->max.z, at.z);
+}
+
+static Vector3
+transformed (const Matrix *m,
+             Vector3       at)
+{
+	Vector3 out;
+
+	out.x = m->m0 * at.x + m->m4 * at.y + m->m8 * at.z + m->m12;
+	out.y = m->m1 * at.x + m->m5 * at.y + m->m9 * at.z + m->m13;
+	out.z = m->m2 * at.x + m->m6 * at.y + m->m10 * at.z + m->m14;
+	return out;
+}
+
+/* Finds what each bone of @model moves. */
+static void
+measure_bones (LrgSkinnedModelComponent *self,
+               GrlModel                 *grl,
+               const Model              *model)
+{
+	gint i, v, k;
+
+	g_set_object (&self->boxed_model, grl);
+	if (self->bone_boxes == NULL)
+		self->bone_boxes = g_new (BoundingBox, N_BOXES);
+	for (i = 0; i < N_BOXES; i++)
+	{
+		self->bone_boxes[i].min.x = self->bone_boxes[i].min.y = self->bone_boxes[i].min.z = G_MAXFLOAT;
+		self->bone_boxes[i].max.x = self->bone_boxes[i].max.y = self->bone_boxes[i].max.z = -G_MAXFLOAT;
+	}
+	for (i = 0; i < model->meshCount; i++)
+	{
+		const Mesh *mesh = &model->meshes[i];
+		gboolean    boned = mesh->boneIndices != NULL && mesh->boneWeights != NULL;
+
+		for (v = 0; mesh->vertices != NULL && v < mesh->vertexCount; v++)
+		{
+			const Vector3 at = { mesh->vertices[3 * v], mesh->vertices[3 * v + 1], mesh->vertices[3 * v + 2] };
+			gfloat        sum = 0.0f;
+
+			for (k = 0; boned && k < 4; k++)
+			{
+				if (mesh->boneWeights[4 * v + k] <= 0.0f)
+					continue;
+				sum += mesh->boneWeights[4 * v + k];
+				box_add (&self->bone_boxes[mesh->boneIndices[4 * v + k]], at);
+			}
+			if (!boned)
+				box_add (&self->bone_boxes[N_BOXES - 1], at);
+			else if (sum <= 0.0f)
+				box_add (&self->bone_boxes[mesh->boneIndices[4 * v]], at);
+		}
+	}
+}
+
+/* A box around the pose of the palette.  A vertex lies between the places its
+ * bones take it to, so the moved boxes of all bones hold the whole body,
+ * whichever bone carries it away. */
+static gboolean
+pose_bounds (LrgSkinnedModelComponent *self,
+             GrlModel                 *grl,
+             LrgBoundingBox3D         *out)
+{
+	const Model  *model = (const Model *) grl_model_get_handle (grl);
+	const gfloat *palette = (const gfloat *) (gpointer) self->palette->data;
+	const guint   n_bones = self->palette->len / 16;
+	BoundingBox   all = { { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT }, { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT } };
+	guint         i, corner;
+
+	if (model == NULL)
+		return FALSE;
+	if (self->boxed_model != grl)
+		measure_bones (self, grl, model);
+	for (i = 0; i < N_BOXES; i++)
+	{
+		const BoundingBox *box = &self->bone_boxes[i];
+		const gfloat      *m = i < n_bones && i < N_BOXES - 1 ? palette + 16 * i : NULL;
+
+		if (box->min.x > box->max.x)
+			continue;
+		for (corner = 0; corner < 8; corner++)
+		{
+			const gfloat x = (corner & 1) != 0 ? box->max.x : box->min.x;
+			const gfloat y = (corner & 2) != 0 ? box->max.y : box->min.y;
+			const gfloat z = (corner & 4) != 0 ? box->max.z : box->min.z;
+			Vector3      at = { x, y, z };
+
+			/* a joint without a bone stays where it is */
+			if (m != NULL)
+			{
+				at.x = m[0] * x + m[4] * y + m[8] * z + m[12];
+				at.y = m[1] * x + m[5] * y + m[9] * z + m[13];
+				at.z = m[2] * x + m[6] * y + m[10] * z + m[14];
+			}
+			box_add (&all, transformed (&model->transform, at));
+		}
+	}
+	if (all.min.x > all.max.x)
+		return FALSE;
+	out->min.x = all.min.x;
+	out->min.y = all.min.y;
+	out->min.z = all.min.z;
+	out->max.x = all.max.x;
+	out->max.y = all.max.y;
+	out->max.z = all.max.z;
+	return TRUE;
+}
+
 static gboolean
 lrg_skinned_model_component_get_bounds (LrgComponent     *component,
                                         LrgBoundingBox3D *out_local)
@@ -197,28 +321,8 @@ lrg_skinned_model_component_get_bounds (LrgComponent     *component,
 
 	if (model == NULL)
 		return FALSE;
-	if (self->gpu_skin != NULL && self->gpu_model == model && self->palette->len > 0)
-	{
-		/* nobody read the pose back: a cube about the middle of the body,
-		 * wherever its first bone took that, with room for limbs */
-		const LrgBoundingBox3D *rest = &self->rest_bounds;
-		const gfloat           *m = (const gfloat *) (gpointer) self->palette->data;
-		const gfloat            x = 0.5f * (rest->min.x + rest->max.x);
-		const gfloat            y = 0.5f * (rest->min.y + rest->max.y);
-		const gfloat            z = 0.5f * (rest->min.z + rest->max.z);
-		const gfloat            half = 0.7f * MAX (rest->max.x - rest->min.x,
-		                                           MAX (rest->max.y - rest->min.y, rest->max.z - rest->min.z));
-		const gfloat            at[3] = { m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13],
-		                                  m[2] * x + m[6] * y + m[10] * z + m[14] };
-
-		out_local->min.x = at[0] - half;
-		out_local->min.y = at[1] - half;
-		out_local->min.z = at[2] - half;
-		out_local->max.x = at[0] + half;
-		out_local->max.y = at[1] + half;
-		out_local->max.z = at[2] + half;
+	if (self->palette->len > 0 && pose_bounds (self, model, out_local))
 		return TRUE;
-	}
 	box = grl_model_get_bounding_box (model);
 	if (box == NULL)
 		return FALSE;
@@ -461,17 +565,9 @@ skin_model_with_palette (LrgSkinnedModelComponent *self,
 	{
 		if (self->gpu_model != grl)
 		{
-			GrlBoundingBox *box = grl_model_get_bounding_box (grl);
-
 			drop_gpu_skin (self);
 			self->gpu_model = g_object_ref (grl);
-			if (box != NULL)
-			{
-				self->rest_bounds.min = box->min;
-				self->rest_bounds.max = box->max;
-				self->gpu_skin = _lrg_gpu_skin_new (model);
-				grl_bounding_box_free (box);
-			}
+			self->gpu_skin = _lrg_gpu_skin_new (model);
 		}
 		if (self->gpu_skin != NULL)
 		{
@@ -618,6 +714,8 @@ lrg_skinned_model_component_dispose (GObject *object)
 	LrgSkinnedModelComponent *self = LRG_SKINNED_MODEL_COMPONENT (object);
 
 	drop_gpu_skin (self);
+	g_clear_object (&self->boxed_model);
+	g_clear_pointer (&self->bone_boxes, g_free);
 	_lrg_skinned_model_component_set_stand_in (self, NULL, NULL);
 	g_clear_object (&self->animator);
 	g_clear_object (&self->skeleton);

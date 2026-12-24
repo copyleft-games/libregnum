@@ -1037,11 +1037,34 @@ test_drawing (void)
 		lrg_person_component_get_bone_position (s.person, "hips", hips);
 		g_assert_cmpfloat (hips[0], >, 3.9f);
 		g_assert_true (lrg_component_get_bounds (LRG_COMPONENT (model), &box));
-		g_assert_cmpfloat (box.min.x, <, hips[0] - 0.4f);
-		g_assert_cmpfloat (box.max.x, >, hips[0] + 0.4f);
-		g_assert_cmpfloat (box.min.z, <, hips[2] - 0.4f);
-		g_assert_cmpfloat (box.max.z, >, hips[2] + 0.4f);
+		g_assert_cmpfloat (box.min.x, <, hips[0] - 0.1f);
+		g_assert_cmpfloat (box.max.x, >, hips[0] + 0.1f);
+		g_assert_cmpfloat (box.min.z, <, hips[2] - 0.1f);
+		g_assert_cmpfloat (box.max.z, >, hips[2] + 0.1f);
 		g_assert_cmpfloat (box.max.y, >, hips[1] + 0.8f);
+		/* and no larger than a body */
+		g_assert_cmpfloat (box.max.x - box.min.x, <, 2.5f);
+
+		/* whichever bones carry it there: the first one often stays behind */
+		for (i = 0; i < 2; i++)
+		{
+			guint              n = 0, bone;
+			const gfloat      *pose = lrg_skinned_model_component_get_palette (model, &n);
+			g_autofree gfloat *moved = g_memdup2 (pose, (gsize) n * 16 * sizeof (gfloat));
+			LrgBoundingBox3D   away;
+
+			g_assert_cmpuint (n, >, 1);
+			g_object_set (model, "gpu-skinning", i == 0, NULL);
+			g_assert_true (lrg_component_get_bounds (LRG_COMPONENT (model), &box));
+			for (bone = 1; bone < n; bone++)
+				moved[16 * bone + 12] += 10.0f;
+			lrg_skinned_model_component_set_palette (model, moved, n);
+			g_assert_true (lrg_component_get_bounds (LRG_COMPONENT (model), &away));
+			g_assert_cmpfloat (away.max.x, >, box.max.x + 9.0f);
+			for (bone = 1; bone < n; bone++)
+				moved[16 * bone + 12] -= 10.0f;
+			lrg_skinned_model_component_set_palette (model, moved, n);
+		}
 	}
 	/* a world that nobody steps shows its people too */
 	{
