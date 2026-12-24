@@ -209,7 +209,7 @@ With layers the air of the head is not the mean of the room: in the test a child
 | Carbon monoxide of 2000 ppm, a dose in | 13.1 min | 13.7 | Purser, SFPE Handbook |
 | How much harder one breathes at 5 % of carbon dioxide | 2.697 x | 2.696 | Purser, SFPE Handbook |
 
-61 rooms with 160 openings and 5 layers each take 0.33 to 0.38 ms a frame beside the 0.15 ms of the gas itself, on a quiet core of a Framework 13 Pro. Beside other programs both grow together, so the test holds the two against each other instead: with layers a step is 2.6 to 2.8 times the gas's own. Of what they add the ways take 51 microseconds, the balance of the columns 45 and the mixing 16; the rest is what the gas does more because its rooms are no longer even.
+61 rooms with 160 openings and 5 layers each take 0.26 to 0.40 ms a frame beside the 0.13 to 0.20 ms of the gas itself, on a quiet core of a Framework 13 Pro. Beside other programs both grow together, so the test holds the two against each other instead: with layers a step is about three times the gas's own. Of what they add the ways take 51 microseconds, the balance of the columns 45 and the mixing 16; the rest is what the gas does more because its rooms are no longer even.
 
 ** Where it stops being right
 :PROPERTIES:
