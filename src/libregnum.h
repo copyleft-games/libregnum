@@ -671,6 +671,10 @@
 #include "liquid/lrg-liquid-sound.h"
 #include "liquid/lrg-liquid-bubbles.h"
 #include "liquid/lrg-liquid-bubbles-component.h"
+
+/* Ocean: open water and people in it */
+#include "ocean/lrg-sea.h"
+#include "ocean/lrg-sea-patch.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"
