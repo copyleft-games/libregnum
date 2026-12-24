@@ -29,6 +29,7 @@
 #define LIBREGNUM_COMPILATION
 #endif
 #include "graphics/lrg-water-surface.h"
+#include "graphics/lrg-depth-prepass-private.h"
 #include "graphics/lrg-light-set-private.h"
 #include "graphics/lrg-hash-noise-private.h"
 #include "lighting/lrg-environment-glsl-private.h"
@@ -493,6 +494,9 @@ struct _LrgWaterSurface
     gboolean        scene_half;    /* the copy is half float (extended) */
     gint            scene_mips;    /* mipmap levels of the copy, 1: none */
     Texture2D       scene_depth;   /* the frame's depth, extended only */
+    guint           scene_depth_fbo;    /* scene_depth alone */
+    guint           scene_depth_format; /* 0: the driver's choice */
+    gboolean        depth_told;    /* logged that there is no depth */
     gboolean        scene_depth_valid;
 };
 
@@ -1368,9 +1372,58 @@ typedef void (*CopyTexSubImage2DFn) (guint target,
                                      gint  height);
 typedef guint (*GetErrorFn) (void);
 
-/* capture_depth: copies @source's depth buffer into the depth texture
- * (glCopyTexSubImage2D converts any depth format, a blit does not);
- * FALSE when the driver refuses, as it does for a multisampled one */
+/* drop_scene_depth: frees the copy of the depth and its framebuffer */
+static void
+drop_scene_depth (LrgWaterSurface *self)
+{
+    /* takes the attached texture with it */
+    if (self->scene_depth_fbo != 0)
+        rlUnloadFramebuffer (self->scene_depth_fbo);
+    else if (self->scene_depth.id != 0)
+        rlUnloadTexture (self->scene_depth.id);
+    self->scene_depth_fbo = 0;
+    memset (&self->scene_depth, 0, sizeof (self->scene_depth));
+}
+
+/* make_scene_depth: a depth texture of @format and a framebuffer of it
+ * alone, which has no colour to draw or read */
+static gboolean
+make_scene_depth (LrgWaterSurface *self,
+                  guint            format,
+                  gint             w,
+                  gint             h)
+{
+    typedef void (*DrawBuffersFn) (gint n, const guint *buffers);
+    typedef void (*ReadBufferFn) (guint buffer);
+    DrawBuffersFn draw_buffers = (DrawBuffersFn)rlGetProcAddress ("glDrawBuffers");
+    ReadBufferFn read_buffer = (ReadBufferFn)rlGetProcAddress ("glReadBuffer");
+    const guint none = 0;
+
+    self->scene_depth.id = _lrg_depth_texture_new (format, w, h);
+    if (self->scene_depth.id == 0)
+        return FALSE;
+    self->scene_depth.width = w;
+    self->scene_depth.height = h;
+    self->scene_depth.mipmaps = 1;
+    self->scene_depth.format = PIXELFORMAT_UNCOMPRESSED_R32;
+    self->scene_depth_format = format;
+    if (draw_buffers == NULL || read_buffer == NULL)
+        return TRUE;
+    self->scene_depth_fbo = rlLoadFramebuffer ();
+    if (self->scene_depth_fbo == 0)
+        return TRUE;
+    rlFramebufferAttach (self->scene_depth_fbo, self->scene_depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+    rlBindFramebuffer (GL_FRAMEBUFFER_BIND, self->scene_depth_fbo);
+    draw_buffers (1, &none);
+    read_buffer (none);
+    return TRUE;
+}
+
+/* capture_depth: copies @source's depth buffer into the depth texture.
+ * OpenGL ES can only blit it, into the same format, so the texture is made
+ * in the format of the source.  What cannot be blitted or named a desktop
+ * driver may still convert (glCopyTexSubImage2D).  FALSE when both fail, as
+ * for a multisampled buffer: the water then goes without. */
 static gboolean
 capture_depth (LrgWaterSurface *self,
                guint            source,
@@ -1379,38 +1432,36 @@ capture_depth (LrgWaterSurface *self,
 {
     CopyTexSubImage2DFn copy = (CopyTexSubImage2DFn)rlGetProcAddress ("glCopyTexSubImage2D");
     GetErrorFn get_error = (GetErrorFn)rlGetProcAddress ("glGetError");
+    guint format = _lrg_depth_format_of (source);
+    gboolean done = FALSE;
     guint i;
 
-    if (copy == NULL || get_error == NULL)
+    if (self->scene_depth.id != 0 && (self->scene_depth.width != w || self->scene_depth.height != h ||
+                                      self->scene_depth_format != format))
+        drop_scene_depth (self);
+    if (self->scene_depth.id == 0 && !make_scene_depth (self, format, w, h))
         return FALSE;
-    if (self->scene_depth.id != 0 && (self->scene_depth.width != w || self->scene_depth.height != h))
+    if (format != 0 && self->scene_depth_fbo != 0)
+        done = _lrg_depth_blit (source, self->scene_depth_fbo, w, h);
+    if (!done && copy != NULL && get_error != NULL)
     {
-        rlUnloadTexture (self->scene_depth.id);
-        memset (&self->scene_depth, 0, sizeof (self->scene_depth));
+        /* errors of earlier calls are not this one's */
+        for (i = 0; i < 16 && get_error () != 0; i++)
+            ;
+        rlBindFramebuffer (RL_READ_FRAMEBUFFER, source);
+        rlActiveTextureSlot (0);
+        rlEnableTexture (self->scene_depth.id);
+        copy (GL_TEXTURE_2D_ENUM, 0, 0, 0, 0, 0, w, h);
+        rlDisableTexture ();
+        done = get_error () == 0;
     }
-    if (self->scene_depth.id == 0)
+    if (!done && !self->depth_told)
     {
-        self->scene_depth.id = rlLoadTextureDepth (w, h, FALSE);
-        if (self->scene_depth.id == 0)
-            return FALSE;
-        self->scene_depth.width = w;
-        self->scene_depth.height = h;
-        self->scene_depth.mipmaps = 1;
-        self->scene_depth.format = PIXELFORMAT_UNCOMPRESSED_R32;
-        rlTextureParameters (self->scene_depth.id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
-        rlTextureParameters (self->scene_depth.id, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
-        rlTextureParameters (self->scene_depth.id, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
-        rlTextureParameters (self->scene_depth.id, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+        self->depth_told = TRUE;
+        g_message ("LrgWaterSurface: this driver does not copy the depth of the picture (format 0x%x): "
+                   "the water goes without absorption and marched reflections", format);
     }
-    /* errors of earlier calls are not this one's */
-    for (i = 0; i < 16 && get_error () != 0; i++)
-        ;
-    rlBindFramebuffer (RL_READ_FRAMEBUFFER, source);
-    rlActiveTextureSlot (0);
-    rlEnableTexture (self->scene_depth.id);
-    copy (GL_TEXTURE_2D_ENUM, 0, 0, 0, 0, 0, w, h);
-    rlDisableTexture ();
-    return get_error () == 0;
+    return done;
 }
 
 gboolean
@@ -1781,9 +1832,7 @@ lrg_water_surface_release_gpu (LrgWaterSurface *self)
     if (self->scene.id != 0)
         UnloadRenderTexture (self->scene);
     memset (&self->scene, 0, sizeof (self->scene));
-    if (self->scene_depth.id != 0)
-        rlUnloadTexture (self->scene_depth.id);
-    memset (&self->scene_depth, 0, sizeof (self->scene_depth));
+    drop_scene_depth (self);
     self->scene_valid = FALSE;
     self->scene_depth_valid = FALSE;
     self->scene_mips = 0;

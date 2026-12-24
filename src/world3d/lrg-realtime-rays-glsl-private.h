@@ -256,7 +256,7 @@ static const gchar rays_trace_main[] =
 	"            bool more = shiny && float(b + 1) < limits.w && rough < 0.2;\n"
 	"            light += through * lrg_ray_fog(lrg_ray_light(f, -d, lrg_ray_sun(f, limits.z), !more), d, h.t);\n"
 	"            if (!more) break;\n"
-	"            float g = pow(1.0 - max(dot(f.n, -d), 0.0), 5.0);\n"
+	"            float g = pow(1.0 - clamp(dot(f.n, -d), 0.0, 1.0), 5.0);\n"
 	"            vec3 f0 = f.coat > 0.0 ? vec3(0.04) : mix(vec3(0.04), f.albedo, f.metal);\n"
 	"            through *= (f0 + (1.0 - f0) * g) * (f.coat > 0.0 ? f.coat : 1.0);\n"
 	"            from = f.p + f.ng * (0.002 + f.slack);\n"

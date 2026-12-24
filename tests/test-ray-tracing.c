@@ -28,6 +28,7 @@
 #include "../src/graphics/lrg-ray-scene-private.h"
 #include "../src/world3d/lrg-world3d-renderer-private.h"
 #include "../src/graphics/lrg-terrain-asset-private.h"
+#include "../src/graphics/lrg-depth-prepass-private.h"
 
 #define W (240)
 #define H (136)
@@ -876,6 +877,170 @@ blue_in (const Pic *p)
 }
 
 static void
+draw_a_box (LrgDepthPrepass *prepass,
+            GrlShader       *shader,
+            gpointer         user_data)
+{
+	(void) prepass;
+	(void) shader;
+	(void) user_data;
+	DrawCube ((Vector3) { 0.0f, 0.0f, 0.0f }, 1.0f, 1.0f, 1.0f, WHITE);
+}
+
+/* The depth of the prepass gets into a scene image: from the second frame,
+ * when both have the same format.  A blit, the only way of OpenGL ES, then
+ * works between any two of them. */
+static void
+test_gpu_depth_copy (void)
+{
+	typedef void (*ReadPixelsFn) (gint x, gint y, gint w, gint h, guint format, guint type, gpointer pixels);
+	ReadPixelsFn               read;
+	g_autoptr(LrgDepthPrepass) prepass = NULL;
+	g_autoptr(LrgCamera3D)     camera = NULL;
+	RenderTexture2D            scene;
+	gfloat                     depth = -1.0f, copied = -2.0f;
+	guint                      fbo, tex, format, i;
+	gboolean                   done = FALSE;
+
+	NEED_GPU ();
+	read = (ReadPixelsFn) rlGetProcAddress ("glReadPixels");
+	g_assert_nonnull (read);
+	prepass = lrg_depth_prepass_new (64, 64);
+	camera = lrg_camera3d_new ();
+	lrg_camera3d_set_position_xyz (camera, 0.0f, 0.0f, 3.0f);
+	lrg_camera3d_set_target_xyz (camera, 0.0f, 0.0f, 0.0f);
+	scene = LoadRenderTexture (64, 64);
+	for (i = 0; i < 2; i++)
+	{
+		BeginTextureMode (scene);
+		ClearBackground (BLACK);
+		EndTextureMode ();
+		g_assert_true (lrg_depth_prepass_record (prepass, LRG_CAMERA (camera), draw_a_box, NULL));
+		done = _lrg_depth_prepass_copy_depth (prepass, scene.id, 64, 64);
+	}
+	g_assert_true (done);
+	format = _lrg_depth_format_of (scene.id);
+	g_assert_cmpuint (format, !=, 0);
+	g_assert_cmpuint (_lrg_depth_prepass_get_format (prepass), ==, format);
+	rlBindFramebuffer (RL_READ_FRAMEBUFFER, scene.id);
+	read (32, 32, 1, 1, 0x1902, 0x1406, &depth);      /* GL_DEPTH_COMPONENT, GL_FLOAT */
+	g_assert_cmpfloat (depth, >, 0.1f);
+	g_assert_cmpfloat (depth, <, 0.9999f);
+
+	/* and on into a texture, as the water does */
+	fbo = rlLoadFramebuffer ();
+	tex = _lrg_depth_texture_new (format, 64, 64);
+	rlFramebufferAttach (fbo, tex, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+	g_assert_cmpuint (_lrg_depth_format_of (fbo), ==, format);
+	g_assert_true (_lrg_depth_blit (scene.id, fbo, 64, 64));
+	rlBindFramebuffer (RL_READ_FRAMEBUFFER, fbo);
+	read (32, 32, 1, 1, 0x1902, 0x1406, &copied);
+	g_assert_cmpfloat (copied, ==, depth);
+	rlDisableFramebuffer ();
+	rlUnloadFramebuffer (fbo);
+	UnloadRenderTexture (scene);
+	lrg_depth_prepass_release (prepass);
+}
+
+/* The mean colour of the first layer of textures. */
+static void
+first_layer (LrgRayScene *scene,
+             guint8      *out)
+{
+	typedef void (*GetTexImageFn) (guint target, gint level, guint format, guint type, gpointer pixels);
+	GetTexImageFn     get = (GetTexImageFn) rlGetProcAddress ("glGetTexImage");
+	g_autofree guint8 *all = g_malloc0 (64 * 4);
+
+	g_assert_nonnull (get);
+	rlEnableShader (rlGetShaderIdDefault ());
+	_lrg_ray_scene_bind (scene, rlGetShaderIdDefault (), 4);
+	rlActiveTextureSlot (4 + LRG_RAY_SCENE_N_UNITS - 1);
+	get (0x8C1A, 8, 0x1908, 0x1401, all);      /* 2D_ARRAY, the level of one texel, RGBA, UNSIGNED_BYTE */
+	rlActiveTextureSlot (0);
+	_lrg_ray_scene_unbind (scene, 4);
+	rlDisableShader ();
+	memcpy (out, all, 4);
+}
+
+static guint
+plain_texture (guint8 r,
+               guint8 g,
+               guint8 b)
+{
+	guint8 px[4 * 4 * 4];
+	guint  i;
+
+	for (i = 0; i < 16; i++)
+	{
+		px[i * 4] = r;
+		px[i * 4 + 1] = g;
+		px[i * 4 + 2] = b;
+		px[i * 4 + 3] = 255;
+	}
+	return rlLoadTexture (px, 4, 4, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+}
+
+/* A new texture under the id of a deleted one shows in the next frame. */
+static void
+test_gpu_reused_texture (void)
+{
+	static const gfloat corners[9] = { -1.0f, 0.0f, -3.0f, 1.0f, 0.0f, -3.0f, 0.0f, 1.0f, -3.0f };
+	static const gfloat uvs[6] = { 0.0f, 0.0f, 1.0f, 0.0f, 0.5f, 1.0f };
+	static const gfloat here[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+	LrgRayScene        *scene;
+	LrgRayThing         thing;
+	guint8              c[4];
+	guint               red, green, i;
+
+	NEED_GPU ();
+	scene = _lrg_ray_scene_new ();
+	if (_lrg_ray_scene_unsupported (scene) != NULL)
+	{
+		g_test_skip (_lrg_ray_scene_unsupported (scene));
+		_lrg_ray_scene_free (scene);
+		return;
+	}
+	red = plain_texture (255, 0, 0);
+	memset (&thing, 0, sizeof thing);
+	thing.shape_key = thing.thing_key = 1;
+	thing.revision = 1;
+	thing.shape.positions = corners;
+	thing.shape.texcoords = uvs;
+	thing.shape.n_vertices = 3;
+	memcpy (thing.world, here, sizeof here);
+	thing.material.color[0] = thing.material.color[1] = thing.material.color[2] = 1.0f;
+	thing.material.roughness = 1.0f;
+	thing.material.albedo = red;
+	for (i = 0; i < 3; i++)
+	{
+		_lrg_ray_scene_begin (scene, eye, 100.0f, 1000, TRUE);
+		(void) _lrg_ray_scene_add (scene, &thing);
+		_lrg_ray_scene_end (scene);
+		g_assert_true (_lrg_ray_scene_wait (scene, 30000));
+	}
+	first_layer (scene, c);
+	g_assert_cmpuint (c[0], >, 250);
+	g_assert_cmpuint (c[1], <, 5);
+
+	rlUnloadTexture (red);
+	green = plain_texture (0, 255, 0);
+	if (green != red)
+		g_test_skip ("this driver does not hand out the id again");
+	else
+	{
+		_lrg_ray_scene_begin (scene, eye, 100.0f, 1000, FALSE);
+		g_assert_true (_lrg_ray_scene_add (scene, &thing));
+		_lrg_ray_scene_end (scene);
+		first_layer (scene, c);
+		g_assert_cmpuint (c[0], <, 5);
+		g_assert_cmpuint (c[1], >, 250);
+	}
+	rlUnloadTexture (green);
+	_lrg_ray_scene_release (scene, TRUE);
+	_lrg_ray_scene_free (scene);
+}
+
+static void
 test_gpu_ball (void)
 {
 	g_autoptr(LrgEntity3D)        none = NULL;
@@ -1342,6 +1507,8 @@ main (int   argc,
 	g_test_add_func ("/ray-tracing/turns", test_turns);
 	g_test_add_func ("/ray-tracing/quality", test_quality);
 	g_test_add_func ("/ray-tracing/keep", test_keep);
+	g_test_add_func ("/ray-tracing/gpu/depth-copy", test_gpu_depth_copy);
+	g_test_add_func ("/ray-tracing/gpu/reused-texture", test_gpu_reused_texture);
 	g_test_add_func ("/ray-tracing/gpu/ball", test_gpu_ball);
 	g_test_add_func ("/ray-tracing/gpu/moving", test_gpu_moving);
 	g_test_add_func ("/ray-tracing/gpu/still", test_gpu_still);

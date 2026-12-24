@@ -551,6 +551,76 @@ test_ssao_hook (void)
 	scene_clear (&scene);
 }
 
+/* A program that puts @first in front of the hook's uniforms. */
+static Shader
+hook_program (const gchar *first)
+{
+	g_autofree gchar *fs = g_strconcat ("#version 330\nout vec4 finalColor;\n", first, lrg_ssao_get_glsl (),
+	                                    "void main() { finalColor = vec4(lrg_ssao() + float(mine)); }\n", NULL);
+	Shader            shader = LoadShaderFromMemory (hook_vs, fs);
+
+	g_assert_cmpuint (shader.id, !=, 0);
+	g_assert_cmpuint (shader.id, !=, rlGetShaderIdDefault ());
+	return shader;
+}
+
+/* OpenGL gives the id of a deleted program to the next one: the binder
+ * must not write to where the uniforms of the first were. */
+static void
+test_ssao_reused_id (void)
+{
+	typedef void (*GetUniformivFn) (guint program, gint location, gint *out);
+	GetUniformivFn get;
+	Shader         a, b = { 0 };
+	Shader         others[8];
+	guint          id, n, i;
+	gint           value = 0, seven = 7;
+
+	if (!graphics_available)
+	{
+		g_test_skip ("No display available (headless environment)");
+		return;
+	}
+	get = (GetUniformivFn) rlGetProcAddress ("glGetUniformiv");
+	g_assert_nonnull (get);
+	a = hook_program ("const int mine = 0;\n");
+	id = a.id;
+	lrg_ssao_bind_inactive (id);
+	rlDisableShader ();     /* one in use keeps its id */
+	UnloadShader (a);
+	/* those with another id stay, to use up the free ones */
+	for (n = 0; n < G_N_ELEMENTS (others); n++)
+	{
+		b = hook_program ("uniform int aa; uniform int ab; uniform int ac; uniform int ad;\n"
+		                  "#define mine (aa + ab + ac + ad)\n");
+		if (b.id == id)
+			break;
+		others[n] = b;
+	}
+	for (i = 0; i < n; i++)
+		UnloadShader (others[i]);
+	if (n == G_N_ELEMENTS (others))
+	{
+		g_test_skip ("this driver does not hand out the id again");
+		return;
+	}
+	rlEnableShader (b.id);
+	rlSetUniform (rlGetLocationUniform (b.id, "aa"), &seven, RL_SHADER_UNIFORM_INT, 1);
+	rlSetUniform (rlGetLocationUniform (b.id, "ab"), &seven, RL_SHADER_UNIFORM_INT, 1);
+	rlSetUniform (rlGetLocationUniform (b.id, "ac"), &seven, RL_SHADER_UNIFORM_INT, 1);
+	rlSetUniform (rlGetLocationUniform (b.id, "ad"), &seven, RL_SHADER_UNIFORM_INT, 1);
+	rlSetUniform (rlGetLocationUniform (b.id, "lrgSsaoOn"), &seven, RL_SHADER_UNIFORM_INT, 1);
+	lrg_ssao_bind_inactive (b.id);
+	get (b.id, rlGetLocationUniform (b.id, "lrgSsaoOn"), &value);
+	g_assert_cmpint (value, ==, 0);
+	get (b.id, rlGetLocationUniform (b.id, "aa"), &value);
+	g_assert_cmpint (value, ==, 7);
+	get (b.id, rlGetLocationUniform (b.id, "ab"), &value);
+	g_assert_cmpint (value, ==, 7);
+	rlDisableShader ();
+	UnloadShader (b);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -568,6 +638,7 @@ main (int   argc,
 	g_test_add_func ("/ssao/crease-depth-normals", test_ssao_crease_depth_normals);
 	g_test_add_func ("/ssao/crease-half-blur", test_ssao_crease_half_blur);
 	g_test_add_func ("/ssao/hook", test_ssao_hook);
+	g_test_add_func ("/ssao/reused-id", test_ssao_reused_id);
 
 	result = g_test_run ();
 	g_clear_object (&test_window);

@@ -60,7 +60,12 @@ struct _LrgDepthPrepass
 	/* the camera between begin() and end() (borrowed) */
 	LrgCamera *recording;
 	gboolean   valid;
-	gboolean   copy_refused;   /* the driver cannot copy the depth */
+
+	/* sized formats: of depth_tex, the one the next is made in (0: the
+	 * driver's choice), one the driver would not copy to all the same */
+	guint      depth_format;
+	guint      want_format;
+	guint      refused_format;
 
 	/* matrices of the last recording, column-major */
 	gfloat     projection[16];
@@ -143,6 +148,102 @@ prepass_fs_with_lod (const gchar *fs)
  * GPU objects
  * ========================================================================== */
 
+/* A sized depth format and what glTexImage2D() wants beside it. */
+static const struct
+{
+	guint sized;
+	gint  bits;
+	gint  stencil;
+	guint component;    /* GL_FLOAT, or GL_UNSIGNED_NORMALIZED */
+	guint format;
+	guint type;
+} depth_formats[] = {
+	{ 0x81A5, 16, 0, 0x8C17, 0x1902, 0x1403 },    /* DEPTH_COMPONENT16, UNSIGNED_SHORT */
+	{ 0x81A6, 24, 0, 0x8C17, 0x1902, 0x1405 },    /* DEPTH_COMPONENT24, UNSIGNED_INT */
+	{ 0x81A7, 32, 0, 0x8C17, 0x1902, 0x1405 },    /* DEPTH_COMPONENT32 */
+	{ 0x8CAC, 32, 0, 0x1406, 0x1902, 0x1406 },    /* DEPTH_COMPONENT32F, FLOAT */
+	{ 0x88F0, 24, 8, 0x8C17, 0x84F9, 0x84FA },    /* DEPTH24_STENCIL8, UNSIGNED_INT_24_8 */
+	{ 0x8CAD, 32, 8, 0x1406, 0x84F9, 0x8DAD }     /* DEPTH32F_STENCIL8, FLOAT_32_UNSIGNED_INT_24_8_REV */
+};
+
+guint
+_lrg_depth_format_of (guint fbo)
+{
+	typedef void (*GetAttachmentFn) (guint target, guint attachment, guint name, gint *out);
+	GetAttachmentFn get = (GetAttachmentFn) rlGetProcAddress ("glGetFramebufferAttachmentParameteriv");
+	const guint     depth = fbo == 0 ? 0x1801 : 0x8D00;      /* GL_DEPTH, GL_DEPTH_ATTACHMENT */
+	const guint     stencil = fbo == 0 ? 0x1802 : 0x8D20;    /* GL_STENCIL, GL_STENCIL_ATTACHMENT */
+	gint            type = 0, bits = 0, stencil_bits = 0, component = 0;
+	guint           i;
+
+	if (get == NULL)
+		return 0;
+	rlBindFramebuffer (RL_READ_FRAMEBUFFER, fbo);
+	get (RL_READ_FRAMEBUFFER, depth, 0x8CD0, &type);              /* OBJECT_TYPE */
+	if (type == 0)
+		return 0;
+	get (RL_READ_FRAMEBUFFER, depth, 0x8216, &bits);              /* DEPTH_SIZE */
+	get (RL_READ_FRAMEBUFFER, depth, 0x8211, &component);         /* COMPONENT_TYPE */
+	type = 0;
+	get (RL_READ_FRAMEBUFFER, stencil, 0x8CD0, &type);
+	if (type != 0)
+		get (RL_READ_FRAMEBUFFER, stencil, 0x8217, &stencil_bits);    /* STENCIL_SIZE */
+	for (i = 0; i < G_N_ELEMENTS (depth_formats); i++)
+		if (depth_formats[i].bits == bits && depth_formats[i].stencil == stencil_bits &&
+		    (depth_formats[i].component == 0x1406) == (component == 0x1406))
+			return depth_formats[i].sized;
+	return 0;
+}
+
+guint
+_lrg_depth_texture_new (guint format,
+                        gint  width,
+                        gint  height)
+{
+	typedef void (*TexImage2DFn) (guint target, gint level, gint internal, gint width, gint height, gint border,
+	                              guint format, guint type, gconstpointer data);
+	TexImage2DFn tex_image = (TexImage2DFn) rlGetProcAddress ("glTexImage2D");
+	guint        id = rlLoadTextureDepth (width, height, false);
+	guint        i;
+
+	if (id == 0)
+		return 0;
+	/* raylib leaves the format to the driver; say which one */
+	for (i = 0; tex_image != NULL && i < G_N_ELEMENTS (depth_formats); i++)
+		if (depth_formats[i].sized == format)
+		{
+			rlEnableTexture (id);
+			tex_image (0x0DE1, 0, (gint) format, width, height, 0, depth_formats[i].format, depth_formats[i].type, NULL);
+			rlDisableTexture ();
+		}
+	rlTextureParameters (id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
+	rlTextureParameters (id, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
+	rlTextureParameters (id, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
+	rlTextureParameters (id, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+	return id;
+}
+
+gboolean
+_lrg_depth_blit (guint from,
+                 guint to,
+                 gint  width,
+                 gint  height)
+{
+	typedef guint (*GetErrorFn) (void);
+	GetErrorFn get_error = (GetErrorFn) rlGetProcAddress ("glGetError");
+	guint      i;
+
+	if (get_error == NULL)
+		return FALSE;
+	/* errors of earlier calls are not this one's */
+	for (i = 0; i < 16 && get_error () != 0; i++)
+		;
+	rlBindFramebuffer (RL_READ_FRAMEBUFFER, from);
+	rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, to);
+	rlBlitFramebuffer (0, 0, width, height, 0, 0, width, height, 0x0100);    /* GL_DEPTH_BUFFER_BIT */
+	return get_error () == 0;
+}
+
 /* free_targets:
  * Drops the framebuffer and its textures (only with a live context; the
  * driver frees them with the context otherwise). */
@@ -172,7 +273,7 @@ static gboolean
 ensure_targets (LrgDepthPrepass *self)
 {
 	if (self->fbo != 0 && self->gpu_width == self->width && self->gpu_height == self->height &&
-	    self->gpu_precise == self->precise)
+	    self->gpu_precise == self->precise && (self->want_format == 0 || self->want_format == self->depth_format))
 		return TRUE;
 	free_targets (self);
 
@@ -182,7 +283,7 @@ ensure_targets (LrgDepthPrepass *self)
 	self->color_tex = rlLoadTexture (NULL, self->width, self->height,
 	                                 self->precise ? RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
 	                                               : RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
-	self->depth_tex = rlLoadTextureDepth (self->width, self->height, false);
+	self->depth_tex = _lrg_depth_texture_new (self->want_format, self->width, self->height);
 	if (self->color_tex == 0 || self->depth_tex == 0)
 	{
 		free_targets (self);
@@ -192,16 +293,21 @@ ensure_targets (LrgDepthPrepass *self)
 	rlTextureParameters (self->color_tex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
 	rlTextureParameters (self->color_tex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
 	rlTextureParameters (self->color_tex, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
-	rlTextureParameters (self->depth_tex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
-	rlTextureParameters (self->depth_tex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
-	rlTextureParameters (self->depth_tex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
-	rlTextureParameters (self->depth_tex, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
 	rlFramebufferAttach (self->fbo, self->color_tex, RL_ATTACHMENT_COLOR_CHANNEL0,
 	                     RL_ATTACHMENT_TEXTURE2D, 0);
 	rlFramebufferAttach (self->fbo, self->depth_tex, RL_ATTACHMENT_DEPTH,
 	                     RL_ATTACHMENT_TEXTURE2D, 0);
 	if (!rlFramebufferComplete (self->fbo))
 	{
+		if (self->want_format != 0)
+		{
+			/* not a format to draw to: back to the driver's choice */
+			rlDisableFramebuffer ();
+			free_targets (self);
+			self->refused_format = self->want_format;
+			self->want_format = 0;
+			return ensure_targets (self);
+		}
 		if (self->precise)
 		{
 			/* no half-float targets here: the normals keep 8 bits */
@@ -216,6 +322,10 @@ ensure_targets (LrgDepthPrepass *self)
 		free_targets (self);
 		return FALSE;
 	}
+	self->depth_format = _lrg_depth_format_of (self->fbo);
+	/* a driver that calls it something else is not asked every frame */
+	if (self->want_format != 0)
+		self->want_format = self->depth_format;
 	rlDisableFramebuffer ();
 	self->gpu_width = self->width;
 	self->gpu_height = self->height;
@@ -761,29 +871,37 @@ lrg_depth_prepass_release (LrgDepthPrepass *self)
 	self->valid = FALSE;
 }
 
-/* Private (lrg-depth-prepass-private.h): copies the depth into @fbo. */
+/* Private (lrg-depth-prepass-private.h): copies the depth into @fbo.  The
+ * scene images are raylib's, whose format the driver chose. */
 gboolean
 _lrg_depth_prepass_copy_depth (LrgDepthPrepass *self,
                                guint            fbo,
                                gint             width,
                                gint             height)
 {
-	typedef guint (*GetErrorFn) (void);
-	static GetErrorFn get_error = NULL;
+	guint format;
 
-	if (!self->valid || self->fbo == 0 || self->gpu_width != width || self->gpu_height != height ||
-	    self->copy_refused)
+	if (!self->valid || self->fbo == 0 || self->gpu_width != width || self->gpu_height != height)
 		return FALSE;
-	if (get_error == NULL)
-		get_error = (GetErrorFn) rlGetProcAddress ("glGetError");
-	if (get_error == NULL)
+	format = _lrg_depth_format_of (fbo);
+	if (format != 0 && format == self->refused_format)
 		return FALSE;
-	while (get_error () != 0)
-		;
-	rlBindFramebuffer (RL_READ_FRAMEBUFFER, self->fbo);
-	rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, fbo);
-	rlBlitFramebuffer (0, 0, width, height, 0, 0, width, height, 0x0100);    /* GL_DEPTH_BUFFER_BIT */
-	/* only depth of the same format can be copied; asked once */
-	self->copy_refused = get_error () != 0;
-	return !self->copy_refused;
+	if (format != self->depth_format)
+	{
+		/* record in that one from now on, but not in 16 bits: the ambient
+		 * occlusion and the fog read this depth too */
+		if (format != 0 && format != 0x81A5)
+			self->want_format = format;
+		return FALSE;
+	}
+	if (_lrg_depth_blit (self->fbo, fbo, width, height))
+		return TRUE;
+	self->refused_format = format;
+	return FALSE;
+}
+
+guint
+_lrg_depth_prepass_get_format (LrgDepthPrepass *self)
+{
+	return self->fbo != 0 ? self->depth_format : 0;
 }

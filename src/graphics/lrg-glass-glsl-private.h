@@ -77,7 +77,7 @@
 	"    float nv = max(dot(n, v), 1e-3);\n" \
 	"    float f0 = (lrgGlass.y - 1.0) / (lrgGlass.y + 1.0);\n" \
 	"    f0 *= f0;\n" \
-	"    float F = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);\n" \
+	"    float F = f0 + (1.0 - f0) * pow(max(1.0 - nv, 0.0), 5.0);\n" \
 	"    float sides = thin ? 2.0 / (1.0 + F) : 1.0;\n" \
 	"    vec3 body = s.albedo.rgb * (1.0 - open);\n" \
 	"    vec3 lit = lrg_light_pbr_ex(p, ng, n, v, vec4(body, 1.0), s.metallic, s.roughness, s.occlusion);\n" \

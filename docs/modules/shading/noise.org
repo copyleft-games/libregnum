@@ -39,7 +39,7 @@ All four have mean 0. The simplex outputs are scaled so the extremes reach about
 :PROPERTIES:
 :CUSTOM_ID: noise-band-limiting
 :END:
-=lrg_noise_fbm2 (x, y, octaves, lacunarity, gain, footprint, seed)= (and =lrg_noise_fbm3= with a z) sums octaves of simplex noise: octave i has frequency lacunarity^i, amplitude gain^i, its own seed and a random coordinate offset (so the octaves do not all vanish at the origin). The sum is divided by the sum of all amplitudes, so the result stays in [-1, 1].
+=lrg_noise_fbm2 (x, y, octaves, lacunarity, gain, footprint, seed)= (and =lrg_noise_fbm3= with a z) sums octaves of simplex noise: octave i has frequency lacunarity^i, amplitude gain^i, its own seed and a random coordinate offset (so the octaves do not all vanish at the origin). The sum is divided by the sum of all amplitudes, so the result stays in [-1, 1]. Frequency and offset are applied in double precision, so slopes stay smooth at any resolution the float coordinates themselves can tell apart.
 
 A pixel of size =footprint= can only show wavelengths of at least 2 x =footprint= (the Nyquist limit); anything finer, sampled once per pixel, shows up as a false coarser pattern (moire) or as noise that crawls when the camera moves. So each octave is weighted by
 
