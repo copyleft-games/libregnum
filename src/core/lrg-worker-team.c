@@ -4,8 +4,14 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * LrgWorkerTeam: a round begins when the counter of rounds goes up.  Threads
- * look at it for some microseconds, then sleep until they are called.
+ * LrgWorkerTeam: a round begins when its number goes up.  Threads look at it
+ * for some microseconds, then sleep until they are called.
+ *
+ * A round is over when all of its work is done, not when every thread has been
+ * there: on a machine that has other things to do some of them are not running,
+ * and the caller would wait for each of them in each round.  So one may come
+ * late, when the next round is on its way.  What is given out and the number of
+ * the round are therefore one atomic number: who has an old one gets nothing.
  */
 
 #include "config.h"
@@ -24,16 +30,20 @@ struct _LrgWorkerTeam
 	GMutex        lock;
 	GCond         wake;
 	gint          sleeping;     /* threads in g_cond_wait() */
-	gint          round;
 	gint          quit;
+	guint64       ticket;       /* atomic: number of the round, and the next piece in the low 32 bits */
 
 	LrgWorkerFunc func;
 	gpointer      user_data;
 	guint         size;
 	guint         grain;
-	gint          next;
-	gint          working;      /* threads that are not done with the round */
+	gint          done;         /* of size */
 };
+
+#define ROUND(ticket)   ((guint32) ((ticket) >> 32))
+#define NEXT(ticket)    ((guint32) (ticket))
+#define TICKET(round)   ((guint64) (round) << 32)
+#define NOTHING         G_MAXUINT32       /* of that round is given out */
 
 typedef struct
 {
@@ -49,17 +59,45 @@ relax (void)
 #endif
 }
 
+static inline guint64
+read_ticket (LrgWorkerTeam *team)
+{
+	return __atomic_load_n (&team->ticket, __ATOMIC_SEQ_CST);
+}
+
+/* Takes pieces of the round @number until there are none. */
 static void
 work (LrgWorkerTeam *team,
+      guint32        round,
       guint          number)
 {
+	guint64 ticket = read_ticket (team);
+
 	for (;;)
 	{
-		guint first = (guint) g_atomic_int_add (&team->next, (gint) team->grain);
+		LrgWorkerFunc func;
+		gpointer      user_data;
+		guint         size;
+		guint         grain;
+		guint32       first = NEXT (ticket);
 
-		if (first >= team->size)
+		if (ROUND (ticket) != round || first == NOTHING)
 			return;
-		team->func (first, MIN (first + team->grain, team->size), number, team->user_data);
+		/* these are of this round if the ticket still is afterwards: they are
+		 * only written while there is none to be had */
+		func = __atomic_load_n (&team->func, __ATOMIC_RELAXED);
+		user_data = __atomic_load_n (&team->user_data, __ATOMIC_RELAXED);
+		size = __atomic_load_n (&team->size, __ATOMIC_RELAXED);
+		grain = __atomic_load_n (&team->grain, __ATOMIC_RELAXED);
+		__atomic_thread_fence (__ATOMIC_ACQUIRE);
+		if (first >= size)
+			return;
+		if (!__atomic_compare_exchange_n (&team->ticket, &ticket, ticket + MIN (grain, size - first), FALSE, __ATOMIC_SEQ_CST,
+		                                  __ATOMIC_SEQ_CST))
+			continue;
+		func (first, first + MIN (grain, size - first), number, user_data);
+		g_atomic_int_add (&team->done, (gint) MIN (grain, size - first));
+		ticket = read_ticket (team);
 	}
 }
 
@@ -69,7 +107,7 @@ member_main (gpointer data)
 	Member        *member = data;
 	LrgWorkerTeam *team = member->team;
 	guint          number = member->number;
-	gint           seen = 0;
+	guint32        seen = 0;
 
 	g_free (member);
 	/* the main thread may be kept on a few cores; these are not it */
@@ -78,30 +116,28 @@ member_main (gpointer data)
 	{
 		guint i;
 
-		for (i = 0; i < SPINS && g_atomic_int_get (&team->round) == seen; i++)
+		for (i = 0; i < SPINS && ROUND (read_ticket (team)) == seen; i++)
 			relax ();
-		if (g_atomic_int_get (&team->round) == seen)
+		if (ROUND (read_ticket (team)) == seen)
 		{
 			g_mutex_lock (&team->lock);
 			g_atomic_int_inc (&team->sleeping);
-			while (g_atomic_int_get (&team->round) == seen)
+			while (ROUND (read_ticket (team)) == seen)
 				g_cond_wait (&team->wake, &team->lock);
 			g_atomic_int_add (&team->sleeping, -1);
 			g_mutex_unlock (&team->lock);
 		}
-		seen++;
+		seen = ROUND (read_ticket (team));
 		if (g_atomic_int_get (&team->quit))
 			return NULL;
-		work (team, number);
-		g_atomic_int_add (&team->working, -1);
+		work (team, seen, number);
 	}
 }
 
-/* Begins a round. */
+/* Wakes those that sleep. */
 static void
 call (LrgWorkerTeam *team)
 {
-	g_atomic_int_inc (&team->round);
 	/* a thread that is about to sleep holds the lock and looks again */
 	if (g_atomic_int_get (&team->sleeping) > 0)
 	{
@@ -149,7 +185,7 @@ _lrg_worker_team_free (LrgWorkerTeam *team)
 		return;
 	g_atomic_int_set (&team->quit, 1);
 	g_mutex_lock (&team->lock);
-	g_atomic_int_inc (&team->round);
+	__atomic_store_n (&team->ticket, TICKET (ROUND (read_ticket (team)) + 1u) | NOTHING, __ATOMIC_SEQ_CST);
 	g_cond_broadcast (&team->wake);
 	g_mutex_unlock (&team->lock);
 	for (i = 1; i < team->n; i++)
@@ -172,7 +208,8 @@ _lrg_worker_team_run (LrgWorkerTeam *team,
                       LrgWorkerFunc  func,
                       gpointer       user_data)
 {
-	guint spins = 0;
+	guint32 round;
+	guint   spins = 0;
 
 	if (n == 0)
 		return;
@@ -182,15 +219,20 @@ _lrg_worker_team_run (LrgWorkerTeam *team,
 		func (0, n, 0, user_data);
 		return;
 	}
-	team->func = func;
-	team->user_data = user_data;
-	team->size = n;
-	team->grain = grain;
-	g_atomic_int_set (&team->next, 0);
-	g_atomic_int_set (&team->working, (gint) team->n - 1);
+	/* a late one of the round before gets nothing while this is written */
+	round = ROUND (read_ticket (team)) + 1u;
+	__atomic_store_n (&team->ticket, TICKET (round) | NOTHING, __ATOMIC_SEQ_CST);
+	__atomic_thread_fence (__ATOMIC_SEQ_CST);
+	__atomic_store_n (&team->func, func, __ATOMIC_RELAXED);
+	__atomic_store_n (&team->user_data, user_data, __ATOMIC_RELAXED);
+	__atomic_store_n (&team->size, n, __ATOMIC_RELAXED);
+	__atomic_store_n (&team->grain, grain, __ATOMIC_RELAXED);
+	g_atomic_int_set (&team->done, 0);
+	round++;
+	__atomic_store_n (&team->ticket, TICKET (round), __ATOMIC_SEQ_CST);
 	call (team);
-	work (team, 0);
-	while (g_atomic_int_get (&team->working) > 0)
+	work (team, round, 0);
+	while ((guint) g_atomic_int_get (&team->done) < n)
 	{
 		/* another program may have our processors: let it finish */
 		if (++spins > 20000u)
