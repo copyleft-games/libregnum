@@ -43,6 +43,7 @@ struct _LrgSculptComponent
 	LrgComponent              parent_instance;
 
 	gchar                    *file;
+	gboolean                  waiting;        /* for the model of the entity */
 	gfloat                    collider_interval;
 	gboolean                  collider_thread;
 
@@ -307,7 +308,8 @@ get_base (LrgSculptComponent  *self,
 		return lrg_mesh_data_new_from_model (model, error);
 	if (lrg_mesh_renderer_component_get_mesh_asset (renderer) != NULL)
 	{
-		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING,
+		/* not one of the mesh errors: whoever starts it may try again */
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_INITIALIZED,
 		             "the model %s is not loaded (yet)", lrg_mesh_renderer_component_get_mesh_asset (renderer));
 		return NULL;
 	}
@@ -581,15 +583,13 @@ lrg_sculpt_component_end_stroke (LrgSculptComponent *self)
 	if (!self->stroking)
 		return;
 	self->stroking = FALSE;
-	lrg_mesh_sculpt_end_stroke (self->sculpt);
-	announce (self);
 	/* somebody else who has the sculpt may have ended it */
 	if (!self->sculpt->in_stroke)
 		return;
+	lrg_mesh_sculpt_end_stroke (self->sculpt);
+	announce (self);
 }
 
-gboolean
-lrg_sculpt_component_dent (LrgSculptComponent *self,
 void
 lrg_sculpt_component_cancel_stroke (LrgSculptComponent *self)
 {
@@ -602,6 +602,8 @@ lrg_sculpt_component_cancel_stroke (LrgSculptComponent *self)
 		lrg_mesh_sculpt_cancel_stroke (self->sculpt);
 }
 
+gboolean
+lrg_sculpt_component_dent (LrgSculptComponent *self,
                            const gfloat       *point,
                            const gfloat       *direction,
                            gfloat              radius,
@@ -865,6 +867,20 @@ finish_job (LrgSculptComponent *self)
 	drop_job (self);
 }
 
+/* Whether the renderer of the entity has loaded what it shows. */
+static gboolean
+has_mesh (LrgSculptComponent *self)
+{
+	LrgEntity3D              *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgMeshRendererComponent *renderer = NULL;
+
+	if (entity != NULL)
+		renderer = (LrgMeshRendererComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	return renderer == NULL || lrg_mesh_renderer_component_get_mesh_data (renderer) != NULL ||
+	       lrg_mesh_renderer_component_get_model (renderer) != NULL ||
+	       lrg_mesh_renderer_component_get_mesh_asset (renderer) == NULL;
+}
+
 static void
 lrg_sculpt_component_fixed_update (LrgComponent *component,
                                    gfloat        delta)
@@ -872,8 +888,16 @@ lrg_sculpt_component_fixed_update (LrgComponent *component,
 	LrgSculptComponent *self = LRG_SCULPT_COMPONENT (component);
 	g_autoptr(GError)   error = NULL;
 
+	/* without reading the file again at every step */
+	if (self->sculpt == NULL && self->waiting && !has_mesh (self))
+		return;
+	self->waiting = FALSE;
 	if (self->sculpt == NULL && self->file != NULL && !lrg_sculpt_component_start (self, &error))
 	{
+		/* the mesh of the entity is still on its way */
+		self->waiting = g_error_matches (error, G_IO_ERROR, G_IO_ERROR_NOT_INITIALIZED);
+		if (self->waiting)
+			return;
 		/* once: it will not get better by itself */
 		g_warning ("sculpt3d: %s", error->message);
 		g_clear_pointer (&self->file, g_free);

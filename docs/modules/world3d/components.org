@@ -1297,7 +1297,7 @@ Registry name =sculpt3d=, since 0.34. Lets a running game change the mesh of its
 
 | Property | Default | Meaning |
 |----------+---------+---------|
-| =file= | none | a saved sculpt to start with |
+| =file= | none | a saved sculpt to start with, as soon as the entity has loaded its mesh |
 | =collider-interval= | 0.25 | seconds between updates of the entity's mesh colliders while the shape changes; 0 for every step, -1 for never |
 | =collider-thread= | no | make them on another thread: no hitch, but not at the same moment in every run |
 

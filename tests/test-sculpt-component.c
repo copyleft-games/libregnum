@@ -222,6 +222,44 @@ test_saved_game (void)
 	g_unlink (path);
 }
 
+/* The sculpt of a model that loads later waits for it. */
+static void
+test_late_model (void)
+{
+	g_autoptr(LrgWorld3D)               world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new ();
+	g_autoptr(LrgMeshRendererComponent) renderer = lrg_mesh_renderer_component_new_mesh ("models/late.glb");
+	g_autoptr(LrgSculptComponent)       sculpt = lrg_sculpt_component_new ();
+	LrgSculptComponent                 *clay = add_clay (world, LRG_PRIMITIVE_CUBE, NULL, NULL);
+	g_autoptr(LrgMeshData)              cube = NULL;
+	g_autoptr(GBytes)                   bytes = NULL;
+	g_autofree gchar                   *dir = g_dir_make_tmp ("lrg-clay-XXXXXX", NULL);
+	g_autofree gchar                   *path = g_build_filename (dir, "clay.rmesh", NULL);
+	const gfloat                        top[3] = { 0.0f, 0.5f, 0.0f };
+	const gfloat                        down[3] = { 0.0f, -1.0f, 0.0f };
+	guint                               i;
+
+	g_assert_true (lrg_sculpt_component_start (clay, NULL));
+	cube = lrg_mesh_data_copy (lrg_mesh_sculpt_get_mesh (lrg_sculpt_component_get_sculpt (clay)));
+	g_assert_true (lrg_sculpt_component_dent (clay, top, down, 0.2f, 0.1f));
+	bytes = lrg_sculpt_component_save (clay);
+	g_assert_true (g_file_set_contents (path, g_bytes_get_data (bytes, NULL), (gssize) g_bytes_get_size (bytes), NULL));
+
+	g_object_set (sculpt, "file", path, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (renderer));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (sculpt));
+	lrg_world3d_add_entity (world, entity);
+	for (i = 0; i < 3; i++)
+		lrg_world3d_step (world, 0.05f);
+	g_assert_null (lrg_sculpt_component_get_sculpt (sculpt));
+	lrg_mesh_renderer_component_set_mesh_data (renderer, cube);
+	lrg_world3d_step (world, 0.05f);
+	g_assert_nonnull (lrg_sculpt_component_get_sculpt (sculpt));
+	assert_same_shape (clay, sculpt);
+	g_unlink (path);
+	g_rmdir (dir);
+}
+
 /* A ball lies on a plate; when the plate is dented under it, it goes
  * down. */
 static void
@@ -605,6 +643,7 @@ main (int   argc,
 
 	g_test_add_func ("/sculpt-component/strokes", test_strokes);
 	g_test_add_func ("/sculpt-component/saved-game", test_saved_game);
+	g_test_add_func ("/sculpt-component/late-model", test_late_model);
 	g_test_add_func ("/sculpt-component/collider", test_collider);
 	g_test_add_func ("/sculpt-component/collider-loaded", test_collider_loaded);
 	g_test_add_func ("/sculpt-component/collider-primitive", test_collider_primitive);
