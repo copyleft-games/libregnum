@@ -253,6 +253,41 @@ test_drawn (void)
 	g_assert_cmpfloat (window_light[2], >, 1.3 * far[2]);
 }
 
+/* What is built on the ground is ground some seconds later, also where the surf
+ * keeps what it saw; and it is there where one comes to. */
+static void
+test_built (void)
+{
+	g_autoptr(LrgWorld3D)      world = NULL;
+	g_autoptr(LrgLevel)        level = load (&world);
+	g_autoptr(LrgPhysicsShape) block = lrg_physics_shape_new_box (3.0f, 1.0f, 3.0f);
+	LrgOceanComponent         *ocean = lrg_ocean_component_find (world);
+	LrgOcean                  *sea;
+	const gfloat               here[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat               there[3] = { 60.0f, 1.0f, 0.0f };
+	const gfloat               at[2][3] = { { 0.0f, -3.5f, 6.0f }, { 60.0f, -3.5f, 6.0f } };
+	guint                      id;
+	guint                      i;
+
+	g_object_set (ocean, "surf-cells", 32u, NULL);
+	lrg_ocean_component_set_focus (ocean, here);
+	run (world, 60);
+	sea = lrg_ocean_component_get_ocean (ocean);
+	g_assert_cmpfloat_with_epsilon (lrg_ocean_get_ground (sea, 0.0f, 6.0f), -4.5f, 0.01f);
+	for (i = 0; i < 2; i++)
+		g_assert_true (lrg_dynamics_world_add_body (lrg_world3d_get_physics (world), block, LRG_DYNAMICS_BODY_STATIC, 0.0f, at[i], NULL, &id, NULL));
+	run (world, 1150);
+	/* on what lies on the ground one does not stand: the lowest counts, as under
+	 * a pier; so take the sand away */
+	lrg_world3d_remove_entity (world, lrg_world3d_find_by_name (world, "Sand"));
+	run (world, 1150);
+	g_assert_cmpfloat_with_epsilon (lrg_ocean_get_ground (sea, 0.0f, 6.0f), -2.5f, 0.01f);
+	lrg_ocean_component_set_focus (ocean, there);
+	run (world, 5);
+	g_assert_cmpfloat_with_epsilon (lrg_ocean_get_ground (sea, 60.0f, 6.0f), -2.5f, 0.01f);
+	g_assert_cmpfloat_with_epsilon (lrg_ocean_get_ground (sea, 60.0f, 20.0f), -4.0f, 0.01f);
+}
+
 /* The surface goes to the card, away with the window's things, and back. */
 static void
 test_release (void)
@@ -316,6 +351,7 @@ main (int    argc,
 	g_test_add_func ("/ocean/level/file", test_file);
 	g_test_add_func ("/ocean/level/save", test_save);
 	g_test_add_func ("/ocean/level/drawn", test_drawn);
+	g_test_add_func ("/ocean/level/built", test_built);
 	g_test_add_func ("/ocean/level/release", test_release);
 	g_test_add_func ("/ocean/level/sight", test_sight);
 	{

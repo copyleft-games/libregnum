@@ -86,6 +86,7 @@ struct _LrgOceanComponent
 	GHashTable        *tiles;          /* key -> Tile, the ground that was looked at */
 	gpointer           last_tile;
 	gint64             last_tile_key;
+	guint              ahead;          /* the next place around the surf to look at */
 	gfloat             focus[3];
 	gboolean           has_focus;
 	gfloat             wet;            /* of the lens */
@@ -213,16 +214,15 @@ typedef struct
 	gfloat height[TILE * TILE];  /* NAN: not yet */
 } Tile;
 
-static gfloat
-height_of (LrgOceanComponent *self,
-           gint               x,
-           gint               z)
+static gfloat *
+place_of (LrgOceanComponent *self,
+          gint               x,
+          gint               z)
 {
 	const gint tx = x >> 5;
 	const gint tz = z >> 5;
 	gint64     key = ((gint64) tx << 32) | (guint32) tz;
 	Tile      *tile = self->last_tile_key == key ? self->last_tile : g_hash_table_lookup (self->tiles, &key);
-	gfloat    *y;
 	guint      i;
 
 	/* what is built or blown away is seen some seconds later */
@@ -241,10 +241,59 @@ height_of (LrgOceanComponent *self,
 	}
 	self->last_tile = tile;
 	self->last_tile_key = key;
-	y = &tile->height[(z & (TILE - 1)) * TILE + (x & (TILE - 1))];
+	return &tile->height[(z & (TILE - 1)) * TILE + (x & (TILE - 1))];
+}
+
+static gfloat
+height_of (LrgOceanComponent *self,
+           gint               x,
+           gint               z)
+{
+	gfloat *y = place_of (self, x, z);
+
 	if (isnan (*y))
 		*y = look_down (self, (gfloat) x * TILE_STEP, (gfloat) z * TILE_STEP);
 	return *y;
+}
+
+#define AHEAD       (9.0f)     /* m around the surf */
+#define AHEAD_SCAN  (1500)     /* places a step, most of which are known */
+#define AHEAD_LOOKS (60)       /* and those that are looked at */
+
+/* The surf's square goes with the player, eight cells at a time.  All the ground
+ * of such a strip in one step would be thousands of rays: some are looked at in
+ * every step before it comes there, and what is known already is looked at anew,
+ * in turns. */
+static void
+look_ahead (LrgOceanComponent *self)
+{
+	LrgSurf      *surf = lrg_ocean_get_surf (self->ocean);
+	const gfloat  half = surf != NULL ? 0.5f * lrg_surf_get_n_cells (surf) * lrg_surf_get_cell_size (surf) : 0.0f;
+	const guint   side = (guint) (2.0f * (half + AHEAD) / TILE_STEP) + 1;
+	guint         looks = 0;
+	guint         i;
+	gint          x0, z0;
+
+	/* coarse and wide squares are not kept in tiles: there are too few */
+	if (surf == NULL || half > 100.0f || !(fabsf (self->focus[0]) < 1e8f) || !(fabsf (self->focus[2]) < 1e8f))
+		return;
+	x0 = (gint) floorf (self->focus[0] / TILE_STEP) - (gint) (side / 2);
+	z0 = (gint) floorf (self->focus[2] / TILE_STEP) - (gint) (side / 2);
+	for (i = 0; i < AHEAD_SCAN && looks < AHEAD_LOOKS; i++)
+	{
+		const gint x = x0 + (gint) (self->ahead % side);
+		const gint z = z0 + (gint) (self->ahead / side % side);
+		gfloat    *y = place_of (self, x, z);
+
+		((Tile *) self->last_tile)->looked = self->turn;
+		/* of those that are known a 25th: all of them in some 15 seconds */
+		if (isnan (*y) || (self->ahead + self->turn) % 25u == 0)
+		{
+			*y = look_down (self, (gfloat) x * TILE_STEP, (gfloat) z * TILE_STEP);
+			looks++;
+		}
+		self->ahead = (self->ahead + 1) % (side * side);
+	}
 }
 
 /* Between four places that were looked at: a ray for every question would cost
@@ -615,6 +664,8 @@ lrg_ocean_component_fixed_update (LrgComponent *component,
 	if (entity == NULL || world == NULL || self->ocean == NULL || !(step > 0.0f) || !isfinite (step))
 		return;
 	prepare (self, world, entity, step);
+	if (self->grounded)
+		look_ahead (self);
 	lrg_ocean_move_to (self->ocean, self->focus[0], self->focus[2]);
 	lrg_ocean_advance (self->ocean, step);
 	{

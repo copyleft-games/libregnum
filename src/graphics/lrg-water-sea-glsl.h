@@ -596,8 +596,8 @@ static const gchar lens_fs[] =
 	"}\n"
 	"void main() {\n"
 	"    vec2 p = vec2(uv.x * screenSize.x / screenSize.y, uv.y);\n"
-	"    vec3 a = drops(p, 0.045, lens.y * 0.6, 0.5 * lens.x);\n"
-	"    vec3 b = drops(p + 0.37, 0.11, lens.y * 2.0, 0.55 * lens.x * lens.x);\n"
+	"    vec3 a = drops(p, 0.045, lens.y * 0.6, 0.3 * lens.x);\n"
+	"    vec3 b = drops(p + 0.37, 0.11, lens.y * 2.0, 0.35 * lens.x * lens.x);\n"
 	/* a film that drains, right after coming up */
 	"    float film = max(lens.x - 0.75, 0.0) * 4.0;\n"
 	"    vec2 wave = film * 0.02 * vec2(sin(p.y * 23.0 + lens.y * 9.0 + 4.0 * sin(p.x * 11.0)), 0.6 * sin(p.x * 17.0 + p.y * 9.0 - lens.y * 11.0));\n"
@@ -605,7 +605,7 @@ static const gchar lens_fs[] =
 	"    if (a.z + b.z + film <= 0.0) discard;\n"
 	"    vec3 c = textureLod(sceneTex, clamp(uv + bend, vec2(0.002), vec2(0.998)), 0.0).rgb;\n"
 	"    float rim = max(a.z * dot(a.xy, a.xy), b.z * dot(b.xy, b.xy));\n"
-	"    c *= 1.0 - 0.35 * rim;\n"
+	"    c *= 1.0 - 0.12 * rim;\n"
 	"    finalColor = vec4(c, 1.0);\n"
 	"}\n";
 

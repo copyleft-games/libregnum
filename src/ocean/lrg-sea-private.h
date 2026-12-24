@@ -45,14 +45,6 @@ G_GNUC_INTERNAL void    _lrg_sea_find_rest   (LrgSea  *self,
                                               gdouble *out_a,
                                               gdouble *out_b);
 
-/* The waves that feel a ground @depth below the level: how high the surface is
- * over it (without crests sharpened), and how much water they carry, m2/s. */
-G_GNUC_INTERNAL gfloat  _lrg_sea_long_waves  (LrgSea  *self,
-                                              gdouble  x,
-                                              gdouble  z,
-                                              gfloat   depth,
-                                              gfloat  *out_flow);
-
 /* The mean period of the energy that is there, s; 0 for a flat sea. */
 G_GNUC_INTERNAL gfloat  _lrg_sea_get_period  (LrgSea  *self);
 
@@ -76,5 +68,18 @@ G_GNUC_INTERNAL gfloat  _lrg_sea_get_highest (LrgSea *self);
 G_GNUC_INTERNAL gchar * _lrg_sea_to_text     (LrgSea      *self);
 G_GNUC_INTERNAL gboolean _lrg_sea_from_text  (LrgSea      *self,
                                               const gchar *text);
+
+/* The waves that feel a ground, at @n places in a row along x, @step apart, each
+ * with its depth below the level (0: nobody asks): how high the surface is there
+ * (without crests sharpened), and how much water they carry, m2/s. */
+G_GNUC_INTERNAL void     _lrg_sea_long_row       (LrgSea       *self,
+                                                  gdouble       x,
+                                                  gdouble       z,
+                                                  gdouble       step,
+                                                  guint         n,
+                                                  const gfloat *depths,
+                                                  gfloat       *height,
+                                                  gfloat       *flow_x,
+                                                  gfloat       *flow_z);
 
 G_END_DECLS

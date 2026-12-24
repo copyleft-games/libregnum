@@ -407,7 +407,8 @@ climb (LrgSwimmerComponent *self,
 			return FALSE;
 		self->above = above;
 		want[0] = 3.5f * (dx * over + (hangs[0] - self->center[0]) * (1.0f - over));
-		want[1] = CLAMP (3.0f * above, -1.0f, 1.0f);
+		/* a pull-up and a knee over the edge take two seconds */
+		want[1] = CLAMP (3.0f * above, -1.0f, 0.6f);
 		want[2] = 3.5f * (dz * over + (hangs[2] - self->center[2]) * (1.0f - over));
 	}
 	for (k = 0; k < 3; k++)

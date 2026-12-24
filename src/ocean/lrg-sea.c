@@ -1373,35 +1373,90 @@ _lrg_sea_find_rest (LrgSea  *self,
 		(void) find_surface (self, x, z, out_a, out_b);
 }
 
-gfloat
-_lrg_sea_long_waves (LrgSea  *self,
-                     gdouble  x,
-                     gdouble  z,
-                     gfloat   depth,
-                     gfloat  *out_flow)
-{
-	gdouble height = 0.0;
-	guint   i;
+#define ROOTS     (128)
+#define ROOTS_TOP (2.5)
 
-	out_flow[0] = out_flow[1] = 0.0f;
+/* (y / tanh y)^1/2 for y from 0 to ROOTS_TOP: k h over y^1/2, and so smooth that
+ * lines between its places are right to 2e-5. */
+static const gdouble *
+get_roots (void)
+{
+	static gdouble roots[ROOTS + 2];
+	static gsize   ready = 0;
+
+	if (g_once_init_enter (&ready))
+	{
+		guint i;
+
+		for (i = 0; i < ROOTS + 2; i++)
+		{
+			const gdouble y = ROOTS_TOP * i / ROOTS;
+
+			roots[i] = i == 0 ? 1.0 : sqrt (y / tanh (y));
+		}
+		g_once_init_leave (&ready, 1);
+	}
+	return roots;
+}
+
+void
+_lrg_sea_long_row (LrgSea       *self,
+                   gdouble       x,
+                   gdouble       z,
+                   gdouble       step,
+                   guint         n,
+                   const gfloat *depths,
+                   gfloat       *height,
+                   gfloat       *flow_x,
+                   gfloat       *flow_z)
+{
+	const gdouble *roots = get_roots ();
+	gfloat         least = G_MAXFLOAT;
+	guint          i;
+	guint          p;
+
+	memset (height, 0, n * sizeof *height);
+	memset (flow_x, 0, n * sizeof *flow_x);
+	memset (flow_z, 0, n * sizeof *flow_z);
+	for (p = 0; p < n; p++)
+		if (depths[p] > 0.0f)
+			least = MIN (least, depths[p]);
 	for (i = 0; i < self->n_live; i++)
 	{
-		/* Eckart's k h for the depth there is */
-		const gdouble y = (gdouble) self->w[i] * self->w[i] * depth / GRAVITY;
-		const gdouble kh = y / sqrt (tanh (MAX (y, 1e-9)));
-		const gdouble share = CLAMP (2.5 - kh, 0.0, 1.0);
-		gdouble       h;
-		gdouble       q;
+		const gdouble per = (gdouble) self->w[i] * self->w[i] / GRAVITY;
+		const gdouble first = TAU * (self->kx[i] * x + self->kz[i] * z + self->ph[i]);
+		const gdouble turn = TAU * self->kx[i] * step;
+		const gdouble tc = cos (turn);
+		const gdouble ts = sin (turn);
+		gdouble       c = cos (first);
+		gdouble       s = sin (first);
 
-		if (share <= 0.0)
+		if (per * least >= ROOTS_TOP)
 			continue;
-		h = share * self->amp[i] * sin (TAU * (self->kx[i] * x + self->kz[i] * z + self->ph[i]));
-		q = h * self->w[i] * depth / MAX (kh, 1e-6);
-		height += h;
-		out_flow[0] += (gfloat) (q * self->dx[i]);
-		out_flow[1] += (gfloat) (q * self->dz[i]);
+		for (p = 0; p < n; p++)
+		{
+			const gdouble y = per * depths[p];
+			const gdouble was = c;
+
+			if (depths[p] > 0.0f && y < ROOTS_TOP)
+			{
+				const gdouble at = y * (ROOTS / ROOTS_TOP);
+				const guint   j = (guint) at;
+				const gdouble kh = sqrt (y) * (roots[j] + (at - j) * (roots[j + 1] - roots[j]));
+				/* shallow water is right for long waves only */
+				const gdouble share = CLAMP (2.5 - kh, 0.0, 1.0);
+				const gdouble h = share * self->amp[i] * s;
+				const gdouble q = h * self->w[i] * depths[p] / MAX (kh, 1e-6);
+
+				height[p] += (gfloat) h;
+				flow_x[p] += (gfloat) (q * self->dx[i]);
+				flow_z[p] += (gfloat) (q * self->dz[i]);
+			}
+			/* from one place to the next each wave turns by the same angle */
+			c = c * tc - s * ts;
+			s = s * tc + was * ts;
+		}
 	}
-	return (gfloat) height;
 }
 
 gfloat

@@ -34,6 +34,7 @@
 #define GRAVITY   (9.80665f)
 #define FILM      (0.003f)      /* m: less water than this does not run */
 #define MOST_STEPS (16)
+#define MOST_CELLS (512)
 #define TARGET    (4)           /* cells between two places the sea is asked at */
 
 /* One state: surface, and water carried along x and z. */
@@ -440,28 +441,42 @@ ask_ground (LrgSurf *self,
 	return isfinite (y) ? CLAMP (y, -1e4f, 1e4f) : -1e4f;
 }
 
-/* What the sea has over the place of cell (@x, @z): surface and flow. */
+/* What the sea has over @n places from cell (@x, @z) on, @every cells apart, on
+ * their ground: surface and flow.  Where @grounds is NAN nobody asks. */
 static void
-ask_sea (LrgSurf *self,
-         gdouble  x,
-         gdouble  z,
-         gfloat   ground,
-         gfloat  *out)
+ask_sea (LrgSurf      *self,
+         gint64        x,
+         gint64        z,
+         guint         every,
+         guint         n,
+         const gfloat *grounds,
+         gfloat       *w,
+         gfloat       *hu,
+         gfloat       *hv)
 {
 	const gfloat level = sea_level (self);
-	const gfloat depth = level - ground;
+	const gfloat high = self->sea != NULL ? lrg_sea_get_significant_height (self->sea) : 0.0f;
+	gfloat       depths[MOST_CELLS + 8];
+	gboolean     any = FALSE;
+	guint        i;
 
-	out[0] = level;
-	out[1] = out[2] = 0.0f;
-	if (self->sea == NULL || depth <= 0.02f)
-		return;
+	for (i = 0; i < n; i++)
 	{
-		const gfloat share = _lrg_surf_share (depth, lrg_sea_get_significant_height (self->sea));
+		const gfloat depth = level - grounds[i];
 
-		out[0] += share * _lrg_sea_long_waves (self->sea, x - self->shift[0], z - self->shift[1], depth, out + 1);
-		out[1] *= share;
-		out[2] *= share;
-		out[0] = MAX (out[0], ground);
+		depths[i] = self->sea != NULL && depth > 0.02f ? depth : 0.0f;
+		any = any || depths[i] > 0.0f;
+	}
+	if (any)
+		_lrg_sea_long_row (self->sea, (gdouble) x * self->cell - self->shift[0], (gdouble) z * self->cell - self->shift[1],
+		                   (gdouble) every * self->cell, n, depths, w, hu, hv);
+	for (i = 0; i < n; i++)
+	{
+		const gfloat share = depths[i] > 0.0f ? _lrg_surf_share (depths[i], high) : 0.0f;
+
+		w[i] = share > 0.0f ? MAX (level + share * w[i], grounds[i]) : level;
+		hu[i] = share > 0.0f ? share * hu[i] : 0.0f;
+		hv[i] = share > 0.0f ? share * hv[i] : 0.0f;
 	}
 }
 
@@ -502,15 +517,16 @@ static void
 read_target (LrgSurf *self)
 {
 	const guint m = self->n_target;
+	gfloat      grounds[MOST_CELLS / TARGET + 2];
 	guint       x;
 	guint       z;
 
 	for (z = 0; z < m; z++)
+	{
 		for (x = 0; x < m; x++)
 		{
 			const guint cx = MIN (x * TARGET, self->n - 1);
 			const guint cz = MIN (z * TARGET, self->n - 1);
-			gfloat      out[3];
 			gboolean    used = FALSE;
 			gint        i;
 			gint        j;
@@ -524,14 +540,12 @@ read_target (LrgSurf *self)
 
 					used = self->draw[(gsize) az * self->n + (gsize) ax] > 0.0f;
 				}
-			if (!used)
-				continue;
-			ask_sea (self, (gdouble) (self->corner[0] + (gint64) cx) * self->cell, (gdouble) (self->corner[1] + (gint64) cz) * self->cell,
-			         self->mid[(gsize) cz * self->n + cx], out);
-			self->target[0][z * m + x] = out[0];
-			self->target[1][z * m + x] = out[1];
-			self->target[2][z * m + x] = out[2];
+			grounds[x] = used ? self->mid[(gsize) cz * self->n + cx] : NAN;
 		}
+		/* the last place is one past the cells, over the ground of the last */
+		ask_sea (self, self->corner[0], self->corner[1] + (gint64) (z * TARGET), TARGET, m, grounds, &self->target[0][z * m], &self->target[1][z * m],
+		         &self->target[2][z * m]);
+	}
 }
 
 /* Draws the water towards what the sea has. */
@@ -593,18 +607,21 @@ read_ground (LrgSurf *self,
 	gint        z;
 
 	for (z = z0; z < z1; z++)
+	{
+		const gsize at = (gsize) z * n + (gsize) x0;
+
+		for (x = x0; x < x1; x++)
+			self->mid[(gsize) z * n + (gsize) x] = ask_ground (self, self->corner[0] + x, self->corner[1] + z);
+		ask_sea (self, self->corner[0] + x0, self->corner[1] + z, 1, (guint) (x1 - x0), &self->mid[at], &self->now.w[at], &self->now.hu[at],
+		         &self->now.hv[at]);
 		for (x = x0; x < x1; x++)
 		{
-			const gsize   at = (gsize) z * n + (gsize) x;
-			gfloat        out[3];
+			const gsize c = (gsize) z * n + (gsize) x;
 
-			self->mid[at] = ask_ground (self, self->corner[0] + x, self->corner[1] + z);
-			ask_sea (self, (gdouble) (self->corner[0] + x) * self->cell, (gdouble) (self->corner[1] + z) * self->cell, self->mid[at], out);
-			self->now.w[at] = MAX (out[0], self->mid[at]);
-			self->now.hu[at] = out[1];
-			self->now.hv[at] = out[2];
-			self->breaking[at] = 0.0f;
+			self->now.w[c] = MAX (self->now.w[c], self->mid[c]);
+			self->breaking[c] = 0.0f;
 		}
+	}
 }
 
 /* ==========================================================================
@@ -696,7 +713,7 @@ lrg_surf_new (guint  n_cells,
 	gsize    all;
 	guint    k;
 
-	self->n = (CLAMP (n_cells, 32u, 512u) + 7u) / 8u * 8u;
+	self->n = (CLAMP (n_cells, 32u, (guint) MOST_CELLS) + 7u) / 8u * 8u;
 	self->cell = isfinite (cell) ? CLAMP (cell, 0.02f, 32.0f) : 0.75f;
 	all = (gsize) self->n * self->n;
 	self->mid = g_new0 (gfloat, all);
