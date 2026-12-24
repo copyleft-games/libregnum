@@ -11,7 +11,7 @@ Liquids that behave: things float, sink and roll upright, floors flood through w
 - [[file:bodies.org][Bodies in liquid]]: =LrgBuoyancy=, =LrgLiquidField=, =LrgLiquidBasin=
 - [[file:flow.org][Floods]]: =LrgLiquidFlow=, on every storey, through doors, holes, windows, down stairs
 - [[file:particles.org][Splashes, jets, glasses]]: =LrgLiquidParticles= and =LrgLiquidRenderer=
-- [[file:sound.org][Sound, bubbles, heat, hearing under water]]: =LrgLiquidSound=, =LrgLiquidBubbles=
+- [[file:sound.org][Sound, bubbles, heat, hearing under water]]: =LrgLiquidSound=, =LrgLiquidBubbles=, =LrgLiquidBubblesComponent=
 - [[file:liquids.org][Which liquids there are]]: =LrgLiquid= and the laws that follow from it
 
 *Headers* - =liquid/*.h= (through =<libregnum.h>=)
@@ -61,7 +61,11 @@ All =liquid3d= and =liquid-particles3d= of a world share one =LrgBuoyancy=, so n
 
 =liquid-source3d= (=LrgLiquidSourceComponent=, =lrg_liquid_source_component_new()=): =rate= (m^{3}/s, below 0 a drain, may change at any time), =radius=, =velocity-x=, =velocity-y=, =velocity-z=; =volume= and =fill= are there when the level begins; =jet= makes it a jet of the =liquid-particles3d= it is in.
 
-=liquid-particles3d= is described with the [[file:particles.org::#liquid-particles-level][particles]].
+Floors are read when the level begins: at once in boxes of less than 131000 cells, by a thread in larger ones, and then liquid comes when they are there. =lrg_liquid_component_prepare()= waits, for loading screens, films and whatever has to come out the same every time. Levels with voxels are always read at once. A box may have 17 million cells and 4 million columns; a larger one gets larger cells, with a warning.
+
+=LrgLiquidComponent= is an =LrgSaveable=: depth and flow of every column, without what bodies displace, for they do so again. =air3d= saves it too. What is in a =liquid-particles3d= is not saved.
+
+=liquid-bubbles3d= is described with the [[file:sound.org::#liquid-bubbles][bubbles]], =liquid-particles3d= with the [[file:particles.org::#liquid-particles-level][particles]].
 
 ** Wind, gas and sound
 :PROPERTIES:

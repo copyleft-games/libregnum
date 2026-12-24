@@ -377,6 +377,61 @@ test_rising (void)
 	g_assert_cmpfloat (decibel (sqrt (loud)), <, 80.0);
 }
 
+/* Ears that go under: each octave has the gain that was asked for, both ears the
+ * same, it clicks neither way, and what never went under is not touched. */
+static void
+test_immersion (void)
+{
+	const guint                n = 48000;
+	const gfloat               at[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               beside[3] = { 1.0f, 0.0f, 0.0f };
+	g_autoptr(LrgLiquid)       water = lrg_liquid_new_preset (NULL);
+	LrgLiquidHearing           hearing;
+	guint                      b;
+	guint                      i;
+
+	lrg_liquid_get_hearing (water, FALSE, TRUE, &hearing);
+	g_assert_cmpfloat_with_epsilon (hearing.surface_gain, 2.0f, 0.01f);
+	for (b = 0; b < 8; b++)
+	{
+		const gdouble          f = 62.5 * (1u << b);
+		g_autoptr(LrgAirSound) sound = lrg_air_sound_new (48000, 4);
+		g_autofree gfloat     *hum = g_new (gfloat, n);
+		g_autofree gfloat     *out = g_new0 (gfloat, 2 * n);
+		gdouble                dry = 0.0;
+		gdouble                wet = 0.0;
+		gdouble                step = 0.0;
+
+		for (i = 0; i < n; i++)
+			hum[i] = (gfloat) sin (2.0 * G_PI * f * i / n);
+		lrg_air_sound_set_offline (sound, TRUE);
+		lrg_air_sound_set_ears (sound, LRG_AIR_EARS_POINT);
+		lrg_air_sound_set_listener (sound, at, NULL, NULL);
+		g_assert_cmpuint (lrg_air_sound_play (sound, hum, n, TRUE, beside), !=, 0);
+		for (i = 0; i < n; i += 800)
+		{
+			if (i == 24000)
+				lrg_air_sound_set_immersion (sound, 1.0f, hearing.ear_gain);
+			lrg_air_sound_update (sound);
+			g_assert_true (lrg_audio_source_render (LRG_AUDIO_SOURCE (sound), out + 2 * i, 800, 2, 48000));
+		}
+		for (i = 9600; i < 24000; i++)
+			dry += out[2 * i] * out[2 * i];
+		for (i = 33600; i < 48000; i++)
+		{
+			wet += out[2 * i] * out[2 * i];
+			g_assert_cmpfloat (out[2 * i], ==, out[2 * i + 1]);
+		}
+		for (i = 23000; i < 30000; i++)
+			step = MAX (step, fabs ((gdouble) out[2 * i + 2] - out[2 * i]));
+		g_test_message ("%5.0f Hz: %.1f dB, asked %.1f", f, 10.0 * log10 (wet / dry), 20.0 * log10 (hearing.ear_gain[b]));
+		/* the notch at 4 kHz is narrower than its shelves can make it */
+		g_assert_cmpfloat_with_epsilon (10.0 * log10 (wet / dry), 20.0 * log10 (hearing.ear_gain[b]), b == 6 ? 5.0 : 2.5);
+		/* no step higher than the hum itself makes */
+		g_assert_cmpfloat (step, <, 1.05 * sqrt (2.0 * dry / 14400.0) * 2.0 * sin (G_PI * f / n) + 1e-6);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -390,5 +445,6 @@ main (int   argc,
 	g_test_add_func ("/liquid/sound/splash", test_splash);
 	g_test_add_func ("/liquid/sound/flow", test_flow);
 	g_test_add_func ("/liquid/bubbles/rising", test_rising);
+	g_test_add_func ("/liquid/sound/immersion", test_immersion);
 	return g_test_run ();
 }

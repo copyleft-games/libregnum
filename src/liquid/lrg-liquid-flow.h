@@ -208,7 +208,8 @@ void lrg_liquid_flow_set_rain (LrgLiquidFlow *self,
  * @destroy: (nullable): frees @user_data
  *
  * Lets the wind drag the surface along: lrg_air_flow_get_velocity() with an
- * #LrgAirFlow for one.  It is called from several threads at a time.
+ * #LrgAirFlow for one.  It is called on the thread of
+ * lrg_liquid_flow_advance(), once for each wet cell and advance.
  *
  * Since: 0.34
  */

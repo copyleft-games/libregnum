@@ -10,6 +10,7 @@
 #pragma once
 
 #include "lrg-buoyancy.h"
+#include "lrg-liquid-particles.h"
 
 G_BEGIN_DECLS
 
@@ -25,5 +26,24 @@ typedef struct
 
 G_GNUC_INTERNAL LrgLiquidFloating * _lrg_liquid_floating_join  (LrgDynamicsWorld  *physics);
 G_GNUC_INTERNAL void                _lrg_liquid_floating_leave (LrgLiquidFloating *self);
+
+/* lrg_liquid_particles_set_snapshot() for what changed between two corners. */
+G_GNUC_INTERNAL void                _lrg_liquid_particles_change_walls (LrgLiquidParticles *self,
+                                                                        LrgAirSnapshot     *snapshot,
+                                                                        const gfloat       *min,
+                                                                        const gfloat       *max);
+
+/* Lets @buoyancy leave a field out, and let go of the bodies in it, while @func
+ * says FALSE. */
+G_GNUC_INTERNAL void                _lrg_buoyancy_ask_field    (LrgBuoyancy    *buoyancy,
+                                                                LrgLiquidField *field,
+                                                                GSourceFunc     func,
+                                                                gpointer        user_data);
+/* The highest liquid at a point, of all fields that are there. */
+G_GNUC_INTERNAL gboolean            _lrg_buoyancy_sample       (LrgBuoyancy     *buoyancy,
+                                                                const gfloat    *point,
+                                                                LrgLiquidSample *out);
+G_GNUC_INTERNAL void                _lrg_liquid_basin_set_depth (LrgLiquidBasin *basin,
+                                                                 gfloat          depth);
 
 G_END_DECLS

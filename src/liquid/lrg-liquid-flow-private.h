@@ -24,6 +24,19 @@ G_GNUC_INTERNAL void _lrg_liquid_flow_add_taker    (LrgLiquidFlow      *self,
 G_GNUC_INTERNAL void _lrg_liquid_flow_remove_taker (LrgLiquidFlow      *self,
                                                     gpointer            user_data);
 
+/* How many times it was advanced: whoever takes what falls can tell that it was
+ * forgotten itself. */
+G_GNUC_INTERNAL guint32 _lrg_liquid_flow_get_round (LrgLiquidFlow *self);
+
+/* A source that is wider or points elsewhere, and one that is gone: its number
+ * goes to the next that is added. */
+G_GNUC_INTERNAL void _lrg_liquid_flow_shape_source (LrgLiquidFlow *self,
+                                                    guint          source,
+                                                    gfloat         radius,
+                                                    const gfloat  *velocity);
+G_GNUC_INTERNAL void _lrg_liquid_flow_drop_source  (LrgLiquidFlow *self,
+                                                    guint          source);
+
 /* Fills @out with AirPool: boxes of what is at least @least metres deep, its
  * surface in steps of @step, so that it changes seldom. */
 G_GNUC_INTERNAL void _lrg_liquid_flow_find_pools   (LrgLiquidFlow      *self,
@@ -39,10 +52,8 @@ G_GNUC_INTERNAL gboolean _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
 
 /* lrg-liquid-component.c: likewise, when the component has a flow or gets
  * one. */
+G_GNUC_INTERNAL gchar *  _lrg_liquid_component_save    (gpointer     component);
 G_GNUC_INTERNAL void     _lrg_liquid_component_restore (gpointer     component,
                                                         const gchar *text);
-
-/* Reads the level now and not in its first step. */
-G_GNUC_INTERNAL void     _lrg_liquid_component_prepare (gpointer     component);
 
 G_END_DECLS

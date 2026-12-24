@@ -666,6 +666,7 @@
 #include "liquid/lrg-liquid-renderer.h"
 #include "liquid/lrg-liquid-sound.h"
 #include "liquid/lrg-liquid-bubbles.h"
+#include "liquid/lrg-liquid-bubbles-component.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"

@@ -18,6 +18,8 @@
 #include <string.h>
 
 #include "lrg-buoyancy.h"
+#include "lrg-liquid-private.h"
+#include "lrg-liquid-component-private.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../core/lrg-math3d.h"
 
@@ -412,6 +414,13 @@ hull_new (LrgPhysicsShape *shape)
 		return NULL;
 	}
 	hull->volume = hull_volume (hull, 0);
+	/* one without a volume displaces nothing, and all is divided by it; float
+	 * keeps no smaller lengths beside a metre than a tenth of a micrometre */
+	if (!(hull->volume > 1e-21 && hull->volume < 1e21))
+	{
+		hull_free (hull);
+		return NULL;
+	}
 	hull->diameter = cbrt (6.0 * hull->volume / G_PI);
 	hull->sphere = lrg_physics_shape_get_kind (shape) == LRG_PHYSICS_SHAPE_KIND_SPHERE;
 	lrg_physics_shape_get_local_bounds (shape, lo, hi);
@@ -827,6 +836,15 @@ typedef struct
 	LrgBuoyancyState state;
 } Body;
 
+/* A field that may be there or not. */
+typedef struct
+{
+	LrgLiquidField *field;
+	GSourceFunc     func;
+	gpointer        data;
+	gboolean        shut;
+} Gate;
+
 struct _LrgBuoyancy
 {
 	GObject           parent_instance;
@@ -834,6 +852,7 @@ struct _LrgBuoyancy
 	LrgDynamicsWorld *world;
 	gulong            handler;
 	GPtrArray        *fields;
+	GArray           *gates;      /* Gate */
 	GHashTable       *hulls;      /* LrgPhysicsShape -> Hull or a dummy */
 	GHashTable       *bodies;     /* id -> Body */
 	gdouble          *scratch;
@@ -887,6 +906,18 @@ get_body (LrgBuoyancy *self,
 }
 
 static gboolean
+is_shut (LrgBuoyancy    *self,
+         LrgLiquidField *field)
+{
+	guint i;
+
+	for (i = 0; i < self->gates->len; i++)
+		if (g_array_index (self->gates, Gate, i).field == field)
+			return g_array_index (self->gates, Gate, i).shut;
+	return FALSE;
+}
+
+static gboolean
 sample_fields (LrgBuoyancy     *self,
                const gfloat    *point,
                LrgLiquidSample *out,
@@ -900,6 +931,8 @@ sample_fields (LrgBuoyancy     *self,
 		LrgLiquidField *f = g_ptr_array_index (self->fields, i);
 		LrgLiquidSample s;
 
+		if (self->gates->len > 0 && is_shut (self, f))
+			continue;
 		if (lrg_liquid_field_sample (f, point, &s) && s.surface > s.floor + 1e-4f &&
 		    (!found || s.surface > out->surface))
 		{
@@ -910,6 +943,14 @@ sample_fields (LrgBuoyancy     *self,
 		}
 	}
 	return found;
+}
+
+gboolean
+_lrg_buoyancy_sample (LrgBuoyancy     *self,
+                      const gfloat    *point,
+                      LrgLiquidSample *out)
+{
+	return self->world != NULL && sample_fields (self, point, out, NULL);
 }
 
 /* The body has left the liquid it was in. */
@@ -990,6 +1031,7 @@ step_body (LrgBuoyancy *self,
 	Body            *body;
 	Patch            patch;
 	Wet              wet;
+	g_autoptr(LrgLiquidField) held = NULL;     /* while others hear of it */
 	LrgLiquidField  *field = NULL;
 	gboolean         valid[9];
 	guint            n_valid = 0;
@@ -1031,6 +1073,13 @@ step_body (LrgBuoyancy *self,
 	shape = lrg_dynamics_world_get_shape (self->world, id);
 	if (shape == NULL || !lrg_dynamics_world_get_body_aabb (self->world, id, lo, hi, NULL))
 		return;
+	if (!liquid_is_finite3 (view.com) || !liquid_is_finite3 (view.velocity) || !liquid_is_finite3 (view.spin) ||
+	    !liquid_is_finite3 (lo) || !liquid_is_finite3 (hi) || !(view.mass > 0.0f))
+	{
+		if (body != NULL && body->wet)
+			body_dry (body);
+		return;
+	}
 
 	if (view.sleeping)
 	{
@@ -1196,10 +1245,17 @@ step_body (LrgBuoyancy *self,
 			splash.position[2] = view.com[2];
 			for (k = 0; k < 3; k++)
 				splash.velocity[k] = (gfloat) rel[k];
+			held = field != NULL ? g_object_ref (field) : NULL;
 			g_signal_emit (self, signals[SIGNAL_SPLASH], 0, &splash);
 			/* it may have been taken away in answer */
 			if (self->world == NULL || body->disabled || !lrg_dyn_world_view_body (self->world, id, &view))
 				return;
+			/* and so may the liquid */
+			if (field != NULL && !g_ptr_array_find (self->fields, field, NULL))
+			{
+				body_dry (body);
+				return;
+			}
 		}
 	}
 
@@ -1264,6 +1320,8 @@ step_body (LrgBuoyancy *self,
 				                      arm[k]);
 		}
 	}
+	if (!liquid_is_finite3 (force) || !liquid_is_finite3 (torque))
+		return;
 	lrg_dyn_world_add_quiet_force (self->world, id, force, torque);
 	/* at the top of its swing it is slow, but not at rest */
 	if (still > 0.01 || speed > 0.02)
@@ -1308,6 +1366,23 @@ step_body (LrgBuoyancy *self,
 	}
 }
 
+/* Bodies in a field are in none. */
+static void
+release_field (LrgBuoyancy    *self,
+               LrgLiquidField *field)
+{
+	GHashTableIter iter;
+	gpointer       key;
+	gpointer       value;
+
+	g_hash_table_iter_init (&iter, self->bodies);
+	while (g_hash_table_iter_next (&iter, &key, &value))
+	{
+		if (((Body *) value)->field == field)
+			release_body (self, GPOINTER_TO_UINT (key), value);
+	}
+}
+
 static gboolean
 body_is_gone (gpointer key,
               gpointer value,
@@ -1346,6 +1421,15 @@ on_pre_substep (LrgDynamicsWorld *world,
 	}
 	if (self->fields->len == 0 || !(dt > 0.0f))
 		return;
+	for (i = 0; i < self->gates->len; i++)
+	{
+		Gate          *gate = &g_array_index (self->gates, Gate, i);
+		const gboolean shut = !gate->func (gate->data);
+
+		if (shut && !gate->shut)
+			release_field (self, gate->field);
+		gate->shut = shut;
+	}
 	ids = lrg_dynamics_world_get_body_ids (world);
 	for (i = 0; i < ids->len && self->world != NULL; i++)
 		step_body (self, g_array_index (ids, guint, i), dt);
@@ -1372,6 +1456,7 @@ lrg_buoyancy_dispose (GObject *object)
 	g_clear_pointer (&self->bodies, g_hash_table_unref);
 	g_clear_pointer (&self->hulls, g_hash_table_unref);
 	g_clear_pointer (&self->fields, g_ptr_array_unref);
+	g_clear_pointer (&self->gates, g_array_unref);
 	g_clear_pointer (&self->scratch, g_free);
 	G_OBJECT_CLASS (lrg_buoyancy_parent_class)->dispose (object);
 }
@@ -1399,6 +1484,7 @@ static void
 lrg_buoyancy_init (LrgBuoyancy *self)
 {
 	self->fields = g_ptr_array_new_with_free_func (g_object_unref);
+	self->gates = g_array_new (FALSE, FALSE, sizeof (Gate));
 	self->hulls = g_hash_table_new_full (NULL, NULL, g_object_unref, hull_free0);
 	self->bodies = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 }
@@ -1426,23 +1512,33 @@ lrg_buoyancy_add_field (LrgBuoyancy    *self,
 }
 
 void
+_lrg_buoyancy_ask_field (LrgBuoyancy    *self,
+                         LrgLiquidField *field,
+                         GSourceFunc     func,
+                         gpointer        user_data)
+{
+	const Gate gate = { field, func, user_data, FALSE };
+
+	g_array_append_val (self->gates, gate);
+}
+
+void
 lrg_buoyancy_remove_field (LrgBuoyancy    *self,
                            LrgLiquidField *field)
 {
-	GHashTableIter iter;
-	gpointer       key;
-	gpointer       value;
+	guint i;
 
 	g_return_if_fail (LRG_IS_BUOYANCY (self));
 	g_return_if_fail (LRG_IS_LIQUID_FIELD (field));
 	if (self->world == NULL)
 		return;
-	g_hash_table_iter_init (&iter, self->bodies);
-	while (g_hash_table_iter_next (&iter, &key, &value))
-	{
-		if (((Body *) value)->field == field)
-			release_body (self, GPOINTER_TO_UINT (key), value);
-	}
+	release_field (self, field);
+	for (i = 0; i < self->gates->len; i++)
+		if (g_array_index (self->gates, Gate, i).field == field)
+		{
+			g_array_remove_index (self->gates, i);
+			break;
+		}
 	g_ptr_array_remove (self->fields, field);
 }
 

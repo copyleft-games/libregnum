@@ -296,7 +296,13 @@ lrg_air_component_prepare (LrgAirComponent *self)
 		_lrg_air_pane_component_prepare (g_ptr_array_index (panes, i));
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
-		_lrg_liquid_component_prepare (g_ptr_array_index (liquids, i));
+	{
+		LrgComponent *liquid = g_ptr_array_index (liquids, i);
+
+		if (lrg_component_get_enabled (liquid) && lrg_component_get_entity (liquid) != NULL
+		    && lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (liquid)))
+			(void) lrg_liquid_component_prepare (LRG_LIQUID_COMPONENT (liquid));
+	}
 	_lrg_air_share_set_live (self->world, self->background && !self->offline);
 	return TRUE;
 }
@@ -578,9 +584,8 @@ lrg_air_component_save (LrgSaveable     *saveable,
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
 	{
-		LrgLiquidFlow    *liquid = lrg_liquid_component_get_flow (g_ptr_array_index (liquids, i));
 		g_autofree gchar *key = g_strdup_printf ("liquid-%u", i);
-		g_autofree gchar *text = liquid != NULL ? _lrg_liquid_flow_to_text (liquid) : NULL;
+		g_autofree gchar *text = _lrg_liquid_component_save (g_ptr_array_index (liquids, i));
 
 		if (text != NULL)
 			lrg_save_context_write_string (context, key, text);

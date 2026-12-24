@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "lrg-liquid-sound.h"
+#include "lrg-liquid-private.h"
 
 #define N_EVENTS    (1024)          /* a power of two */
 #define N_VOICES    (512)
@@ -22,6 +23,7 @@
 #define AIR_DENSITY (1.204)
 #define AIR_SPEED   (343.2)
 #define G_EARTH     (9.81)
+#define LARGEST     (20.0f)         /* m: a radius beyond that is a mistake */
 #define MOST_RATE   (3000.0)        /* bubbles a second that are made one by one */
 
 typedef struct
@@ -63,6 +65,7 @@ struct _LrgLiquidSound
 	gint       pour_gain;           /* millionths */
 	gint       pour_most;           /* micrometres */
 	gint       vessel_tone;         /* tenths of a hertz */
+	gint       below;               /* as a source it is heard in the liquid */
 
 	/* of the thread that renders */
 	Voice      voices[N_VOICES];
@@ -165,7 +168,7 @@ lrg_liquid_sound_new (const LrgLiquid *liquid,
 
 	g_return_val_if_fail (rate >= 1000, NULL);
 	self = g_object_new (LRG_TYPE_LIQUID_SOUND, NULL);
-	self->liquid = liquid != NULL ? lrg_liquid_copy (liquid) : lrg_liquid_new_preset (NULL);
+	self->liquid = _lrg_liquid_copy_checked (liquid);
 	self->rate = rate;
 	self->random = seed * 2654435761u + 1u;
 	if (self->random == 0)
@@ -186,6 +189,13 @@ push_event (LrgLiquidSound *self,
 	return TRUE;
 }
 
+/* seconds, an hour at most */
+static gfloat
+checked_delay (gfloat delay)
+{
+	return delay > 0.0f ? MIN (delay, 3600.0f) : 0.0f;
+}
+
 gboolean
 lrg_liquid_sound_add_bubble (LrgLiquidSound *self,
                              gfloat          radius,
@@ -196,7 +206,10 @@ lrg_liquid_sound_add_bubble (LrgLiquidSound *self,
 
 	g_return_val_if_fail (LRG_IS_LIQUID_SOUND (self), FALSE);
 	g_return_val_if_fail (radius > 0.0f, FALSE);
-	event.wait = MAX (delay, 0.0f);
+	/* one number that is none would be heard for ever */
+	if (radius > LARGEST || !(fabsf (amplitude) <= 1.0f))
+		return FALSE;
+	event.wait = checked_delay (delay);
 	event.radius = radius;
 	event.amplitude = amplitude;
 	return push_event (self, &event);
@@ -219,8 +232,11 @@ lrg_liquid_sound_add_splash (LrgLiquidSound        *self,
 
 	g_return_val_if_fail (LRG_IS_LIQUID_SOUND (self), FALSE);
 	g_return_val_if_fail (splash != NULL, FALSE);
-	r = MAX (splash->radius, 1e-4f);
-	v = fabs (splash->velocity[1]);
+	if (!isfinite (splash->radius) || !isfinite (splash->mass) || !isfinite (splash->velocity[1]) ||
+	    !(splash->density >= 0.0f && splash->density < 1e5f))
+		return FALSE;
+	r = CLAMP (splash->radius, 1e-4f, LARGEST);
+	v = MIN (fabs (splash->velocity[1]), 1000.0);
 	froude = v * v / (G_EARTH * r);
 	body = 4.0 / 3.0 * G_PI * r * r * r;
 
@@ -228,7 +244,7 @@ lrg_liquid_sound_add_splash (LrgLiquidSound        *self,
 	 * half times the air it displaces, times its acceleration, by the time of
 	 * the blow (von Karman's peak, a third of a radius deep). */
 	force = 1.27 * 0.5 * splash->density * G_PI * r * r * v * v;
-	blow.wait = MAX (delay, 0.0f);
+	blow.wait = checked_delay (delay);
 	blow.radius = (gfloat) -(0.3 * r / MAX (v, 0.1));
 	blow.amplitude = (gfloat) (1.5 * AIR_DENSITY * body * force / MAX (splash->mass, 1e-4f) / -blow.radius /
 	                           (4.0 * G_PI * AIR_SPEED));
@@ -313,6 +329,11 @@ lrg_liquid_sound_set_pour (LrgLiquidSound *self,
 		g_atomic_int_set (&self->pour_count, 0);
 		return;
 	}
+	/* the largest falls there are: Inga, 40000 m3/s; Angel, 979 m */
+	rate = MIN (rate, 1e5f);
+	speed = MIN (speed, 200.0f);
+	diameter = CLAMP (diameter, 1e-4f, 100.0f);
+	length = length > 0.0f ? MIN (length, 1000.0f) : 0.0f;
 	share = 0.04 * pow (speed * speed / (G_EARTH * diameter), 0.28) * pow (MAX (length, diameter) / diameter, 0.4);
 	most = MIN (0.5 * diameter, 5e-3);
 	count = rate * MIN (share, 3.0) / mean_volume (most);
@@ -392,8 +413,17 @@ lrg_liquid_sound_set_vessel (LrgLiquidSound *self,
                              gfloat          air)
 {
 	g_return_if_fail (LRG_IS_LIQUID_SOUND (self));
+	/* a tone that can be heard, whatever the numbers: 4 Hz to 17 kHz */
 	g_atomic_int_set (&self->vessel_tone,
-	                  radius > 0.0f ? (gint) (10.0 * AIR_SPEED / (4.0 * (MAX (air, 0.0f) + 0.6 * radius))) : 0);
+	                  radius > 0.0f ? (gint) (10.0 * AIR_SPEED / (4.0 * CLAMP ((air > 0.0f ? air : 0.0f) + 0.6 * radius, 0.005, 20.0))) : 0);
+}
+
+void
+lrg_liquid_sound_set_below (LrgLiquidSound *self,
+                            gboolean        below)
+{
+	g_return_if_fail (LRG_IS_LIQUID_SOUND (self));
+	g_atomic_int_set (&self->below, below ? 1 : 0);
 }
 
 static void
@@ -483,7 +513,7 @@ render_stretch (LrgLiquidSound *self,
 	take_events (self);
 	count = g_atomic_int_get (&self->pour_count);
 	gain = g_atomic_int_get (&self->pour_gain) * 1e-6;
-	tone = g_atomic_int_get (&self->vessel_tone) / 10.0;
+	tone = MIN (g_atomic_int_get (&self->vessel_tone) / 10.0, 0.45 * self->rate);
 	memset (out, 0, n * sizeof *out);
 
 	/* the bubbles of the pour in this stretch, at chance moments */
@@ -595,7 +625,7 @@ lrg_liquid_sound_source_render (LrgAudioSource *source,
 		guint       i;
 		guint       c;
 
-		lrg_liquid_sound_render (self, FALSE, part, n);
+		lrg_liquid_sound_render (self, g_atomic_int_get (&self->below), part, n);
 		for (i = 0; i < n; i++)
 			for (c = 0; c < channels; c++)
 				out[i * channels + c] += part[i];

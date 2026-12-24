@@ -238,6 +238,27 @@ void lrg_air_sound_set_full_scale (LrgAirSound *self,
                                    gfloat       decibels);
 
 /**
+ * lrg_air_sound_set_immersion:
+ * @self: an #LrgAirSound
+ * @share: how much of the head is in liquid, 0 to 1; 0 at first
+ * @gains: (array fixed-size=8) (nullable): what is left there of the pressure
+ *   in the octaves from 63 Hz to 8 kHz, such as
+ *   #LrgLiquidHearing.ear_gain times #LrgLiquidHearing.surface_gain; %NULL for
+ *   those of before
+ *
+ * Takes the ears under: each octave gets quieter by its gain, and both ears hear
+ * the same, for sound passes a head in water at once.  It is done before the ear
+ * or the microphone, and glides within 30 ms.  Leave the listener at the place
+ * on the surface where the sound comes in.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_sound_set_immersion (LrgAirSound  *self,
+                                  gfloat        share,
+                                  const gfloat *gains);
+
+/**
  * lrg_air_sound_set_ear_func:
  * @self: an #LrgAirSound
  * @func: (nullable) (scope notified): turns pascal into samples, %NULL for the

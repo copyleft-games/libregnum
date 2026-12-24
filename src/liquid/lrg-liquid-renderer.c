@@ -18,8 +18,11 @@
 #include <rlgl.h>
 
 #include "lrg-liquid-renderer.h"
+#include "lrg-liquid-private.h"
 #include "lrg-liquid-component.h"
 #include "lrg-liquid-component-private.h"
+#include "lrg-liquid-air-private.h"
+#include "../physics/lrg-dynamics-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-glsl-private.h"
 #include "../graphics/lrg-light-set-private.h"
@@ -785,6 +788,7 @@ struct _LrgLiquidParticlesComponent
 	gfloat              fill;
 	gboolean            filled;
 	gboolean            given;
+	gboolean            failed;     /* to make particles, with these settings */
 	LrgLiquidParticles *particles;
 	LrgLiquidRenderer  *renderer;
 	LrgLiquidFlow      *flow;
@@ -793,6 +797,10 @@ struct _LrgLiquidParticlesComponent
 	gfloat              corner[3];
 	GHashTable         *jets;       /* LrgLiquidSourceComponent -> number + 1 */
 	GHashTable         *colliders;  /* body id -> number + 1 */
+	LiquidWind          wind;
+	gboolean            blown;
+	gboolean            open;
+	LrgWorld3D         *home;       /* weak: the level the box is in */
 	LrgLiquidFloating  *floats;     /* the bodies it carries */
 };
 
@@ -812,6 +820,7 @@ enum
 	PROP_SMOOTHING,
 	PROP_FOAM,
 	PROP_FILL,
+	PROP_OPEN,
 	N_PROPS
 };
 
@@ -822,10 +831,12 @@ ensure_particles (LrgLiquidParticlesComponent *self,
                   LrgEntity3D                 *entity)
 {
 	g_autoptr(LrgLiquid) liquid = NULL;
+	g_autoptr(GError)    error = NULL;
+	gfloat               cell;
 	gfloat               p[3];
 	guint                k;
 
-	if (self->particles != NULL || !(self->size[0] > 0.0f && self->size[1] > 0.0f && self->size[2] > 0.0f))
+	if (self->particles != NULL || self->failed || !(self->size[0] > 0.0f && self->size[1] > 0.0f && self->size[2] > 0.0f))
 		return;
 	liquid = lrg_liquid_new_preset (self->liquid);
 	lrg_entity3d_get_world_position (entity, p);
@@ -834,14 +845,24 @@ ensure_particles (LrgLiquidParticlesComponent *self,
 		self->min[k] = p[k] - 0.5f * self->size[k];
 		self->corner[k] = p[k] + 0.5f * self->size[k];
 	}
-	self->particles = lrg_liquid_particles_new (liquid, self->min, self->size, self->cell, self->max, LRG_AIR_BACKEND_AUTO,
-	                                            NULL, NULL);
+	cell = _lrg_liquid_particles_fit_cell (self->size, self->cell);
+	if (cell > self->cell * 1.001f)
+		g_warning ("LrgLiquidParticlesComponent: a box of %g x %g x %g m is worked on in cells of %g m, not %g", self->size[0],
+		           self->size[1], self->size[2], cell, self->cell);
+	self->particles = lrg_liquid_particles_new (liquid, self->min, self->size, cell, self->max, LRG_AIR_BACKEND_AUTO, NULL, &error);
+	if (self->particles == NULL)
+	{
+		g_warning ("LrgLiquidParticlesComponent: %s", error->message);
+		/* and not again in every frame */
+		self->failed = TRUE;
+	}
 }
 
 /* The walls and floors, and falls, of the liquid component around it. */
 static void
 follow_flow (LrgLiquidParticlesComponent *self,
-             LrgWorld3D                  *world)
+             LrgWorld3D                  *world,
+             gboolean                    *out_wait)
 {
 	g_autoptr(GPtrArray) all = NULL;
 	LrgAirSnapshot      *snapshot = NULL;
@@ -862,8 +883,16 @@ follow_flow (LrgLiquidParticlesComponent *self,
 		gfloat         away = 0.0f;
 		guint          k;
 
-		if (f == NULL || entity == NULL)
+		if (entity == NULL)
 			continue;
+		if (f == NULL)
+		{
+			/* its floors are still being read */
+			g_object_get (g_ptr_array_index (all, i), "size-x", &size[0], NULL);
+			*out_wait |= size[0] > 0.0f && lrg_component_get_enabled (g_ptr_array_index (all, i)) &&
+			             lrg_entity3d_is_active_in_hierarchy (entity);
+			continue;
+		}
 		g_object_get (g_ptr_array_index (all, i), "size-x", &size[0], "size-y", &size[1], "size-z", &size[2], NULL);
 		lrg_entity3d_get_world_position (entity, p);
 		for (k = 0; k < 3; k++)
@@ -880,6 +909,9 @@ follow_flow (LrgLiquidParticlesComponent *self,
 		lrg_liquid_particles_set_flow (self->particles, flow, self->min_fall);
 		self->serial = 0;
 	}
+	/* the sides are only the end of what is looked at, unless it is a tank */
+	lrg_liquid_particles_set_open_sides (self->particles, flow != NULL ? LRG_AIR_SIDE_ALL & ~LRG_AIR_SIDE_Y_MIN
+	                                                      : self->open ? LRG_AIR_SIDE_ALL : LRG_AIR_SIDE_NONE);
 	if (flow == NULL)
 		return;
 	snapshot = lrg_liquid_flow_get_snapshot (flow);
@@ -888,11 +920,13 @@ follow_flow (LrgLiquidParticlesComponent *self,
 		gfloat lo[3];
 		gfloat hi[3];
 
-		/* only when it changed near the box */
-		if (self->serial == 0 || (lrg_air_snapshot_get_changed_box (snapshot, self->serial, lo, hi) && lo[0] < self->corner[0] &&
-		                          hi[0] > self->min[0] && lo[1] < self->corner[1] && hi[1] > self->min[1] &&
-		                          lo[2] < self->corner[2] && hi[2] > self->min[2]))
+		if (self->serial == 0)
 			lrg_liquid_particles_set_snapshot (self->particles, snapshot);
+		/* only what changed, when that is near the box */
+		else if (lrg_air_snapshot_get_changed_box (snapshot, self->serial, lo, hi) && lo[0] < self->corner[0] &&
+		         hi[0] > self->min[0] && lo[1] < self->corner[1] && hi[1] > self->min[1] && lo[2] < self->corner[2] &&
+		         hi[2] > self->min[2])
+			_lrg_liquid_particles_change_walls (self->particles, snapshot, lo, hi);
 		self->serial = lrg_air_snapshot_get_serial (snapshot);
 	}
 }
@@ -958,18 +992,52 @@ stop_floating (LrgLiquidParticlesComponent *self)
 	g_clear_pointer (&self->floats, _lrg_liquid_floating_leave);
 }
 
+/* What does not move takes nothing from the flood. */
+static void
+let_go (LrgLiquidParticlesComponent *self)
+{
+	stop_floating (self);
+	if (self->flow == NULL || self->particles == NULL)
+		return;
+	lrg_liquid_particles_set_flow (self->particles, NULL, 0.0f);
+	g_clear_object (&self->flow);
+}
+
+/* Settings that make another box: the next update does. */
+static void
+drop_particles (LrgLiquidParticlesComponent *self)
+{
+	self->failed = FALSE;
+	if (self->given || self->particles == NULL)
+		return;
+	let_go (self);
+	g_clear_object (&self->particles);
+	g_hash_table_remove_all (self->jets);
+	g_hash_table_remove_all (self->colliders);
+	self->blown = FALSE;
+	self->filled = FALSE;
+}
+
 static void
 on_enabled (LrgLiquidParticlesComponent *self)
 {
 	if (!lrg_component_get_enabled (LRG_COMPONENT (self)))
-		stop_floating (self);
+		let_go (self);
+}
+
+static gboolean
+is_there (gpointer data)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (data);
+
+	return entity != NULL && lrg_component_get_enabled (data) && lrg_entity3d_is_active_in_hierarchy (entity);
 }
 
 static void
 lrg_liquid_particles_component_world_exited (LrgComponent *component,
                                              LrgWorld3D   *world)
 {
-	stop_floating (LRG_LIQUID_PARTICLES_COMPONENT (component));
+	let_go (LRG_LIQUID_PARTICLES_COMPONENT (component));
 }
 
 /* The bodies of the physics that are in the box push the liquid, and it lifts
@@ -993,6 +1061,7 @@ follow_bodies (LrgLiquidParticlesComponent *self,
 	{
 		self->floats = _lrg_liquid_floating_join (physics);
 		lrg_buoyancy_add_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->particles));
+		_lrg_buoyancy_ask_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->particles), is_there, self);
 	}
 	ids = lrg_dynamics_world_get_body_ids (physics);
 	for (i = 0; i < ids->len; i++)
@@ -1039,6 +1108,54 @@ follow_bodies (LrgLiquidParticlesComponent *self,
 	}
 }
 
+/* What jets and waves gave the bodies: buoyancy knows only of liquid that
+ * stands. */
+static void
+push_bodies (LrgLiquidParticlesComponent *self)
+{
+	GHashTableIter iter;
+	gpointer       key;
+	gpointer       value;
+
+	if (self->floats == NULL)
+		return;
+	g_hash_table_iter_init (&iter, self->colliders);
+	while (g_hash_table_iter_next (&iter, &key, &value))
+	{
+		LrgDynamicsWorld *physics = self->floats->physics;
+		const guint       id = GPOINTER_TO_UINT (key);
+		LrgDynBodyView    view;
+		gfloat            m[16];
+		gfloat            j[3];
+		gfloat            t[3];
+		gfloat            r[3];
+		gfloat            size;
+		guint             k;
+
+		if (GPOINTER_TO_UINT (value) == G_MAXUINT || !lrg_liquid_particles_take_push (self->particles, GPOINTER_TO_UINT (value) - 1, j, t) ||
+		    !lrg_dyn_world_view_body (physics, id, &view) || !lrg_dynamics_world_get_transform (physics, id, m, NULL))
+			continue;
+		size = sqrtf (j[0] * j[0] + j[1] * j[1] + j[2] * j[2]);
+		/* hail on something that sleeps does not wake it */
+		if (view.sleeping && size < 0.05f * view.mass)
+			continue;
+		for (k = 0; k < 3; k++)
+			r[k] = view.com[k] - m[12 + k];
+		t[0] -= r[1] * j[2] - r[2] * j[1];
+		t[1] -= r[2] * j[0] - r[0] * j[2];
+		t[2] -= r[0] * j[1] - r[1] * j[0];
+		/* the news are some frames old: nothing gets faster than what hit it */
+		if (size > 10.0f * view.mass)
+			for (k = 0; k < 3; k++)
+			{
+				j[k] *= 10.0f * view.mass / size;
+				t[k] *= 10.0f * view.mass / size;
+			}
+		(void) lrg_dynamics_world_apply_impulse (physics, id, j, view.com, NULL);
+		(void) lrg_dynamics_world_apply_angular_impulse (physics, id, t, NULL);
+	}
+}
+
 static void
 lrg_liquid_particles_component_late_update (LrgComponent *component,
                                             gfloat        delta)
@@ -1047,14 +1164,25 @@ lrg_liquid_particles_component_late_update (LrgComponent *component,
 	LrgEntity3D                 *entity = lrg_component_get_entity (component);
 	LrgWorld3D                  *world = lrg_component_get_world3d (component);
 
+	gboolean                     wait = FALSE;
+	gfloat                       speed;
+
 	if (entity == NULL || world == NULL || !(delta > 0.0f))
 		return;
+	if (self->home != world)
+	{
+		if (self->home != NULL)
+			drop_particles (self);
+		g_set_weak_pointer (&self->home, world);
+	}
 	ensure_particles (self, entity);
 	if (self->particles == NULL)
 		return;
 	if (!self->given)
 	{
-		follow_flow (self, world);
+		follow_flow (self, world, &wait);
+		if (wait && !self->filled)
+			return;
 		follow_jets (self, world);
 		follow_bodies (self, world);
 		if (!self->filled && self->fill > 0.0f)
@@ -1065,7 +1193,13 @@ lrg_liquid_particles_component_late_update (LrgComponent *component,
 		}
 		self->filled = TRUE;
 	}
+	if (_lrg_liquid_wind_take (&self->wind, world, &speed) != self->blown)
+	{
+		self->blown = !self->blown;
+		lrg_liquid_particles_set_wind (self->particles, self->blown ? _lrg_liquid_wind_at : NULL, &self->wind, NULL);
+	}
 	lrg_liquid_particles_advance (self->particles, MIN (delta, 0.05f));
+	push_bodies (self);
 }
 
 typedef struct
@@ -1173,6 +1307,7 @@ lrg_liquid_particles_component_get_property (GObject    *object,
 	case PROP_SMOOTHING: g_value_set_float (value, self->renderer->smoothing); break;
 	case PROP_FOAM: g_value_set_float (value, self->renderer->foam); break;
 	case PROP_FILL: g_value_set_float (value, self->fill); break;
+	case PROP_OPEN: g_value_set_boolean (value, self->open); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -1190,17 +1325,34 @@ lrg_liquid_particles_component_set_property (GObject      *object,
 	case PROP_LIQUID:
 		g_free (self->liquid);
 		self->liquid = g_value_dup_string (value);
+		drop_particles (self);
 		break;
 	case PROP_SIZE_X:
 	case PROP_SIZE_Y:
-	case PROP_SIZE_Z: self->size[prop_id - PROP_SIZE_X] = g_value_get_float (value); break;
-	case PROP_CELL: self->cell = g_value_get_float (value); break;
-	case PROP_MAX: self->max = g_value_get_uint (value); break;
+	case PROP_SIZE_Z:
+		if (self->size[prop_id - PROP_SIZE_X] == g_value_get_float (value))
+			break;
+		self->size[prop_id - PROP_SIZE_X] = g_value_get_float (value);
+		drop_particles (self);
+		break;
+	case PROP_CELL:
+		if (self->cell == g_value_get_float (value))
+			break;
+		self->cell = g_value_get_float (value);
+		drop_particles (self);
+		break;
+	case PROP_MAX:
+		if (self->max == g_value_get_uint (value))
+			break;
+		self->max = g_value_get_uint (value);
+		drop_particles (self);
+		break;
 	case PROP_MIN_FALL: self->min_fall = g_value_get_float (value); break;
 	case PROP_BODIES: self->bodies = g_value_get_boolean (value); break;
 	case PROP_SMOOTHING: lrg_liquid_renderer_set_smoothing (self->renderer, g_value_get_float (value)); break;
 	case PROP_FOAM: lrg_liquid_renderer_set_foam (self->renderer, g_value_get_float (value)); break;
 	case PROP_FILL: self->fill = g_value_get_float (value); break;
+	case PROP_OPEN: self->open = g_value_get_boolean (value); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -1211,6 +1363,10 @@ lrg_liquid_particles_component_finalize (GObject *object)
 	LrgLiquidParticlesComponent *self = LRG_LIQUID_PARTICLES_COMPONENT (object);
 
 	stop_floating (self);
+	g_clear_weak_pointer (&self->home);
+	if (self->blown)
+		lrg_liquid_particles_set_wind (self->particles, NULL, NULL, NULL);
+	_lrg_liquid_wind_clear (&self->wind);
 	g_free (self->liquid);
 	g_clear_object (&self->particles);
 	g_clear_object (&self->flow);
@@ -1247,7 +1403,8 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * LrgLiquidParticlesComponent:size-x:
 	 *
 	 * Size of the box around the entity, m.  The box is made at the first
-	 * update.
+	 * update, and again, with nothing in it but #LrgLiquidParticlesComponent:fill,
+	 * when this, the liquid or the cell is changed.
 	 *
 	 * Since: 0.34
 	 */
@@ -1336,12 +1493,24 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * Since: 0.34
 	 */
 	props[PROP_FILL] = g_param_spec_float ("fill", NULL, "Depth of liquid at the start", 0.0f, 1024.0f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidParticlesComponent:open:
+	 *
+	 * Whether what comes to a side of the box is gone.  Without it the box is a
+	 * tank.  In the box of an #LrgLiquidComponent it does not count: there the
+	 * sides are always open, and what leaves goes on over the floors.
+	 *
+	 * Since: 0.34
+	 */
+	props[PROP_OPEN] = g_param_spec_boolean ("open", NULL, "No walls at the sides of the box", FALSE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, props);
 }
 
 static void
 lrg_liquid_particles_component_init (LrgLiquidParticlesComponent *self)
 {
+	_lrg_liquid_wind_init (&self->wind);
 	self->liquid = g_strdup ("water");
 	self->cell = 0.04f;
 	self->max = 65536;

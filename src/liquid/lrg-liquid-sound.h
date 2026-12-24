@@ -133,6 +133,20 @@ gfloat lrg_liquid_sound_listen_to_flow (LrgLiquidSound *self,
                                         gfloat         *out_position);
 
 /**
+ * lrg_liquid_sound_set_below:
+ * @self: an #LrgLiquidSound
+ * @below: whether it is heard in the liquid
+ *
+ * Which pressure it has as an #LrgAudioSource: that in the air above, or the
+ * some 400 times higher one in the liquid.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_sound_set_below (LrgLiquidSound *self,
+                                 gboolean        below);
+
+/**
  * lrg_liquid_sound_set_vessel:
  * @self: an #LrgLiquidSound
  * @radius: of a glass, bottle or bath, in metres; 0 for the open

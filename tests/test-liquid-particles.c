@@ -612,13 +612,191 @@ test_mesh (void)
 	g_assert_cmpfloat_with_epsilon (hi[1] - lo[1], 0.1, 0.012);
 }
 
+/* A jet pushes a plate with rho Q v, around the point it hits, and pushes down
+ * what it falls on; what flies by lifts nothing, and what is in a cup does. */
+static void
+test_push (gconstpointer gpu)
+{
+	const gfloat                  none[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                  from[3] = { 0.15f, 0.6f, 0.7f };
+	const gfloat                  along[3] = { 6.0f, 0.0f, 0.0f };
+	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 1.6f, 1.2f, 1.2f, 0.035f, 80000, gpu);
+	g_autoptr(LrgPhysicsShape)    plate = lrg_physics_shape_new_box (0.05f, 0.35f, 0.35f);
+	gfloat                        m[16];
+	gfloat                        j[3];
+	gfloat                        t[3];
+	gdouble                       force;
+	guint                         c;
+	guint                         i;
+
+	/* 0.1 m beside the middle of the plate, without weight */
+	lrg_liquid_particles_set_gravity (p, none);
+	lrg_liquid_particles_set_open_sides (p, LRG_AIR_SIDE_ALL);
+	lrg_math3d_identity (m);
+	m[12] = 1.1f;
+	m[13] = 0.6f;
+	m[14] = 0.6f;
+	c = lrg_liquid_particles_add_collider (p, plate, m);
+	(void) lrg_liquid_particles_add_jet (p, 0, from, along, 0.06f);
+	(void) lrg_liquid_particles_take_push (p, c, j, t);
+	run (p, 0.5, 1.0 / 60.0);
+	(void) lrg_liquid_particles_take_push (p, c, j, t);
+	run (p, 1.0, 1.0 / 60.0);
+	g_assert_true (lrg_liquid_particles_take_push (p, c, j, t));
+	force = 998.2 * G_PI * 0.0036 * 36.0;
+	g_test_message ("a jet pushes with %.0f N, true %.0f; aside %.0f %.0f; around y with %.1f Nm, true %.1f", j[0], force, j[1], j[2],
+	                t[1], 0.1 * force);
+	g_assert_cmpfloat_with_epsilon (j[0], force, 0.1 * force);
+	g_assert_cmpfloat (fabsf (j[1]) + fabsf (j[2]), <, 0.05 * force);
+	g_assert_cmpfloat_with_epsilon (t[1], 0.1 * force, 0.02 * force);
+
+	/* over the floor, a crate under a jet that falls 0.5 m at 3 m/s */
+	{
+		g_autoptr(LrgLiquidParticles) q = new_box (NULL, 1.2f, 1.2f, 1.2f, 0.03f, 80000, gpu);
+		g_autoptr(LrgPhysicsShape)    crate = lrg_physics_shape_new_box (0.2f, 0.2f, 0.2f);
+		const gfloat                  nozzle[3] = { 0.6f, 1.0f, 0.6f };
+		const gfloat                  down[3] = { 0.0f, -3.0f, 0.0f };
+		const gfloat                  middle[3] = { 0.6f, 0.2f, 0.6f };
+		const gdouble                 speed = sqrt (9.0 + 2.0 * G * 0.55);
+		LrgLiquidSample               s;
+		gdouble                       sum = 0.0;
+
+		lrg_liquid_particles_set_open_sides (q, LRG_AIR_SIDE_X_MIN | LRG_AIR_SIDE_X_MAX | LRG_AIR_SIDE_Z_MIN | LRG_AIR_SIDE_Z_MAX);
+		m[12] = m[14] = 0.6f;
+		m[13] = 0.2f;
+		c = lrg_liquid_particles_add_collider (q, crate, m);
+		(void) lrg_liquid_particles_add_jet (q, 0, nozzle, down, 0.05f);
+		(void) lrg_liquid_particles_take_push (q, c, NULL, NULL);
+		for (i = 0; i < 90; i++)
+		{
+			lrg_liquid_particles_advance (q, 1.0f / 60.0f);
+			(void) lrg_liquid_particles_take_push (q, c, j, NULL);
+			if (i >= 30)
+				sum += j[1];
+			/* 0.1 m of water there would lift 157 N */
+			if (lrg_liquid_field_sample (LRG_LIQUID_FIELD (q), middle, &s))
+				g_assert_cmpfloat (s.surface, <, 0.1f);
+		}
+		force = 998.2 * G_PI * 0.0025 * 3.0 * speed;
+		g_test_message ("one that falls on a crate with %.0f N, true %.0f and what lies on it", -sum, force);
+		g_assert_cmpfloat (-sum, >, 0.85 * force);
+		g_assert_cmpfloat (-sum, <, 1.35 * force);
+	}
+	/* a jet over a place is no water in it */
+	{
+		const gfloat    under[3] = { 0.6f, 0.2f, 0.7f };
+		LrgLiquidSample s;
+
+		(void) lrg_liquid_field_sample (LRG_LIQUID_FIELD (p), under, &s);
+		run (p, 0.2, 1.0 / 60.0);
+		g_assert_false (lrg_liquid_field_sample (LRG_LIQUID_FIELD (p), under, &s));
+	}
+	{
+		g_autoptr(LrgLiquidParticles) q = new_box (NULL, 0.24f, 0.24f, 0.24f, 0.01f, 20000, gpu);
+		g_autoptr(LrgPhysicsShape)    cup = lrg_physics_shape_new_cup (0.07f, 0.14f, 0.012f);
+		const gfloat                  middle[3] = { 0.12f, 0.12f, 0.12f };
+		LrgLiquidSample               s;
+
+		lrg_math3d_identity (m);
+		m[12] = m[14] = 0.12f;
+		m[13] = 0.06f;
+		(void) lrg_liquid_particles_add_collider (q, cup, m);
+		(void) lrg_liquid_particles_add_ball (q, 0, middle, 0.05f, NULL);
+		(void) lrg_liquid_field_sample (LRG_LIQUID_FIELD (q), middle, &s);
+		run (q, 2.0, 1.0 / 60.0);
+		g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (q), middle, &s));
+		g_test_message ("water in a cup stands at %.3f m, true %.3f", s.surface, 0.06 + 5.236e-4 / (G_PI * 0.0049));
+		g_assert_cmpfloat_with_epsilon (s.surface, 0.06 + 5.236e-4 / (G_PI * 0.0049), 0.012);
+	}
+}
+
+static void
+blow (const gfloat *point,
+      gfloat       *out,
+      gpointer      data)
+{
+	memcpy (out, data, 3 * sizeof (gfloat));
+}
+
+/* Large drops fall no faster than 9.2 m/s (Gunn and Kinzer 1949, 5.8 mm), and
+ * drift with the wind. */
+static void
+test_wind (gconstpointer gpu)
+{
+	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 20.0f, 20.0f, 1.0f, 0.1f, 1000, gpu);
+	gfloat                        wind[3] = { 6.0f, 0.0f, 0.0f };
+	guint                         i;
+
+	lrg_liquid_particles_set_wind (p, blow, wind, NULL);
+	for (i = 0; i < 5; i++)
+	{
+		/* one eighth of a cell: one drop */
+		const gfloat lo[3] = { 1.0f + (gfloat) i, 19.0f, 0.5f };
+		const gfloat hi[3] = { 1.05f + (gfloat) i, 19.05f, 0.55f };
+
+		g_assert_cmpuint (lrg_liquid_particles_add_box (p, 0, lo, hi, NULL), ==, 1);
+	}
+	run (p, 2.2, 1.0 / 60.0);
+	g_test_message ("drops fall at %.2f m/s, true 9.17, and drift at %.2f in a wind of 6", -mean_of (p, 5, -1), mean_of (p, 4, -1));
+	g_assert_cmpfloat_with_epsilon (-mean_of (p, 5, -1), 9.17, 0.6);
+	/* it takes up the wind within v / g */
+	g_assert_cmpfloat_with_epsilon (mean_of (p, 4, -1), 6.0 * (1.0 - exp (-2.2 * G / 9.17)), 0.6);
+
+	/* a pool in the wind: what the air gives is tau A t, by Large and Pond */
+	{
+		g_autoptr(LrgLiquidParticles) q = new_box (NULL, 0.8f, 0.4f, 0.4f, 0.025f, 60000, gpu);
+		g_autoptr(LrgLiquidParticles) calm = new_box (NULL, 0.8f, 0.4f, 0.4f, 0.025f, 60000, gpu);
+		const gfloat                  lo[3] = { 0.0f, 0.0f, 0.0f };
+		const gfloat                  hi[3] = { 0.8f, 0.2f, 0.4f };
+		gdouble                       gained;
+
+		wind[0] = 40.0f;
+		lrg_liquid_particles_set_wind (q, blow, wind, NULL);
+		(void) lrg_liquid_particles_add_box (q, 0, lo, hi, NULL);
+		(void) lrg_liquid_particles_add_box (calm, 0, lo, hi, NULL);
+		run (q, 0.1, 1.0 / 120.0);
+		run (calm, 0.1, 1.0 / 120.0);
+		gained = (mean_of (q, 4, -1) - mean_of (calm, 4, -1)) * 0.2 * 998.2 / 0.1;
+		g_test_message ("wind of 40 m/s drags with %.2f Pa, true %.2f", gained, 1.2 * 0.0013 * 1600.0);
+		g_assert_cmpfloat (gained, >, 0.0);
+	}
+}
+
+/* What comes to an open side is gone, or on the floor there. */
+static void
+test_open (gconstpointer gpu)
+{
+	const gfloat middle[3] = { 0.5f, 0.5f, 0.5f };
+	guint        open;
+
+	for (open = 0; open < 2; open++)
+	{
+		g_autoptr(LrgLiquidParticles) p = new_box (NULL, 1.0f, 1.0f, 1.0f, 0.04f, 50000, gpu);
+		guint                         n;
+		guint                         left;
+
+		if (open)
+			lrg_liquid_particles_set_open_sides (p, LRG_AIR_SIDE_ALL & ~LRG_AIR_SIDE_Y_MIN);
+		n = lrg_liquid_particles_add_ball (p, 0, middle, 0.25f, NULL);
+		run (p, 5.0, 1.0 / 60.0);
+		(void) lrg_liquid_particles_read (p, &left);
+		g_test_message ("of %u particles %u stayed", n, left / 8);
+		g_assert_cmpuint (left / 8, ==, lrg_liquid_particles_get_count (p));
+		if (open)
+			g_assert_cmpuint (left / 8, <, n / 10);
+		else
+			g_assert_cmpuint (left / 8, ==, n);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
 {
 	static const struct { const gchar *name; GTestDataFunc func; } both[] = {
 		{ "rest", test_rest }, { "column", test_column }, { "wave", test_wave }, { "slide", test_slide }, { "thrown", test_thrown }, { "cup", test_cup }, { "honey", test_honey }, { "oil", test_oil },
-		{ "drop", test_drop }, { "handover", test_handover }, { "crate", test_crate }
+		{ "drop", test_drop }, { "handover", test_handover }, { "crate", test_crate },
+		{ "push", test_push }, { "wind", test_wind }, { "open", test_open }
 	};
 	guint i;
 
@@ -638,7 +816,7 @@ main (int   argc,
 	{
 		g_autofree gchar *path = g_strdup_printf ("/liquid/particles/card/%s", both[i].name);
 
-		if (!lrg_gpu_compute_is_software (card) || both[i].func == test_handover || both[i].func == test_slide)
+		if (!lrg_gpu_compute_is_software (card) || both[i].func == test_handover || both[i].func == test_slide || both[i].func == test_open)
 			g_test_add_data_func (path, GINT_TO_POINTER (1), both[i].func);
 	}
 	i = (guint) g_test_run ();

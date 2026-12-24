@@ -73,6 +73,30 @@
 	"}\n" \
 	"vec3 part_velocity(int i, vec3 x) { return part[i].v.xyz + cross(part[i].w.xyz, x - part[i].o.xyz); }\n"
 
+/* What the card tells: the fastest particle, how many left, how much each part
+ * was pushed (twice: along, and round its point of motion, in cells), and who
+ * left.  In 1/256 of a particle at 1 m/s. */
+#define TOLD(at) \
+	"layout(std430, binding = " at ") buffer Gone { int fastest; int gone; int pad[2]; ivec4 push[128]; vec4 list[]; };\n"
+
+/* A part feels only what is above the liquid that stands around it, or lies on
+ * it: for the rest there is LrgBuoyancy. */
+#define PUSHED(told, floors) \
+	TOLD (told) \
+	"layout(std430, binding = " floors ") readonly buffer Floors { vec4 ground[]; };\n" \
+	"uniform int watch;\n" \
+	"bool above(vec3 x, int k) {\n" \
+	"	ivec3 c = clamp(ivec3((x - origin) / dx), ivec3(0), n - 1);\n" \
+	"	vec4 g = ground[c.x + n.x * c.z];\n" \
+	"	return part[k].c.y < g.w - 1.5 * dx || x.y > g.z + 0.5 * dx;\n" \
+	"}\n" \
+	"void shove(int k, vec3 x, vec3 j) {\n" \
+	"	ivec3 a = ivec3(round(j * 256.0));\n" \
+	"	ivec3 b = ivec3(round(cross((x - part[k].o.xyz) / dx, j) * 256.0));\n" \
+	"	atomicAdd(push[k * 2].x, a.x); atomicAdd(push[k * 2].y, a.y); atomicAdd(push[k * 2].z, a.z);\n" \
+	"	atomicAdd(push[k * 2 + 1].x, b.x); atomicAdd(push[k * 2 + 1].y, b.y); atomicAdd(push[k * 2 + 1].z, b.z);\n" \
+	"}\n"
+
 /* New particles go to their slots. */
 static const gchar emit_glsl[] =
 	"layout(local_size_x = 64) in;\n" COMMON PARTICLES ("writeonly")
@@ -138,6 +162,7 @@ static const gchar faces_glsl[] =
 	"layout(std430, binding = 3) writeonly buffer Cells { vec4 cell[]; };\n"
 	"layout(std430, binding = 4) readonly buffer Solids { uint solid[]; };\n"
 	"layout(std430, binding = 6) writeonly buffer Mix { vec4 blend[]; };\n"
+	PUSHED ("7", "0")
 	"uniform vec3 gravity;\n"
 	"uniform int single;\n"
 	"uniform float thick;\n"
@@ -177,7 +202,16 @@ static const gchar faces_glsl[] =
 	"			x[a] += 0.5;\n"
 	"			x = origin + x * dx;\n"
 	"			if (k < 0) k = part_in(x);\n"
-	"			if (k >= 0) { shut = true; vs = part_velocity(k, x)[a]; }\n"
+	"			if (k >= 0) {\n"
+	"				shut = true;\n"
+	"				vs = part_velocity(k, x)[a];\n"
+	/* what flew at it stops there */
+	"				if (watch == 1 && !deep && m > 80.0 && above(x, k)) {\n"
+	"					vec3 j = vec3(0.0);\n"
+	"					j[a] = m / 16384.0 * (v[a] - vs);\n"
+	"					shove(k, x, j);\n"
+	"				}\n"
+	"			}\n"
 	"		}\n"
 	"		if (shut) { v[a] = vs; bits |= (deep ? 73 : 9) << a; }\n"
 	"	}\n"
@@ -368,7 +402,8 @@ static const gchar pressure_glsl[] =
 	"}\n";
 
 static const gchar project_glsl[] =
-	"layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;\n" COMMON CELLS PRESSURE
+	"layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;\n" COMMON CELLS PRESSURE PARTS
+	PUSHED ("4", "0")
 	"layout(std430, binding = 1) readonly buffer Pressures { float p[]; };\n"
 	"void main() {\n"
 	"	ivec3 c = ivec3(gl_GlobalInvocationID);\n"
@@ -380,6 +415,20 @@ static const gchar project_glsl[] =
 	"	q.x = p[base + i];\n"
 	"	if (second == 1) q.y = 0.0;\n"
 	"	for (int a = 0; a < 3; a++) {\n"
+	"		if (watch == 1 && second == 0 && inside(c) && c[a] > 0 && shut(i, a) && is_near(c)) {\n"
+	/* and what comes after it leans on that: 8 particles fill a cell */
+	"			int j = at(c - axis[a]);\n"
+	"			bool up = q.z == 2.0 && cell[j].z == 0.0;\n"
+	"			bool down = q.z == 0.0 && cell[j].z == 2.0;\n"
+	"			if (up || down) {\n"
+	"				vec3 x = origin + (vec3(c) + 0.5) * dx;\n"
+	"				vec3 y = x - vec3(axis[a]) * dx;\n"
+	"				vec3 m = 0.5 * (x + y);\n"
+	"				int k = part_in(up ? y : x);\n"
+	"				if (k < 0) k = part_in(m);\n"
+	"				if (k >= 0 && above(m, k)) shove(k, m, vec3(axis[a]) * (up ? -8.0 * q.x : 8.0 * p[base + j]));\n"
+	"			}\n"
+	"		}\n"
 	"		if (shut(i, a) || !inside(c) || c[a] == 0) continue;\n"
 	"		int j = at(c - axis[a]);\n"
 	"		vec4 o = cell[j];\n"
@@ -471,13 +520,56 @@ static const gchar gather_glsl[] =
 	"layout(std430, binding = 2) readonly buffer Speeds { vec4 u[]; };\n"
 	"layout(std430, binding = 3) readonly buffer Cells { vec4 cell[]; };\n"
 	"layout(std430, binding = 4) readonly buffer Solids { uint solid[]; };\n"
-	"layout(std430, binding = 1) readonly buffer Floors { vec4 ground[]; };\n"
-	"layout(std430, binding = 7) buffer Gone { int fastest; int gone; int pad[2]; vec4 list[]; };\n"
+	PUSHED ("7", "1")
 	"layout(std430, binding = 6) readonly buffer Ways { vec4 way[]; };\n"
 	"uniform int columns;\n"      /* 1: there is liquid on the floors */
 	"uniform int room;\n"         /* of the list */
 	"uniform float keep;\n"       /* of whirls within a cell */
-	"vec3 sampled(vec3 x) {\n"
+	"uniform int open;\n"         /* sides without a wall, as LrgAirSides */
+	"uniform vec4 weight;\n"
+	"uniform int windy;\n"
+	"uniform vec4 drops[4];\n" /* of each liquid: density, tension, largest drop */
+	/* the wind, from 4 x 4 x 4 places behind the floors */
+	"vec3 wind_at(vec3 x) {\n"
+	"	vec3 g = clamp(x / vec3(n) * 4.0 - 0.5, vec3(0.0), vec3(2.999));\n"
+	"	ivec3 b = ivec3(g);\n"
+	"	vec3 f = g - vec3(b);\n"
+	"	vec3 v = vec3(0.0);\n"
+	"	for (int k = 0; k < 8; k++) {\n"
+	"		ivec3 o = ivec3(k & 1, (k >> 1) & 1, k >> 2);\n"
+	"		vec3 t = mix(vec3(1.0) - f, f, vec3(o));\n"
+	"		ivec3 c = b + o;\n"
+	"		v += t.x * t.y * t.z * ground[n.x * n.z + c.x + 4 * (c.y + 4 * c.z)].xyz;\n"
+	"	}\n"
+	"	return v;\n"
+	"}\n"
+	/* feel_air() of the processor */
+	"vec3 feel_air(vec3 v, vec3 x, ivec3 h, int kind) {\n"
+	"	float sum = 0.0;\n"
+	"	for (int k = 0; k < 7; k++) {\n"
+	"		ivec3 d = ivec3(0);\n"
+	"		if (k > 0) d[(k - 1) >> 1] = (k & 1) == 1 ? 1 : -1;\n"
+	"		sum += min(cell[at(clamp(h + d, ivec3(0), n - 1))].w, 1.0);\n"
+	"	}\n"
+	"	float alone = 1.0 - smoothstep(0.08, 0.3, sum / 7.0);\n"
+	"	vec4 l = drops[kind];\n"
+	"	vec3 w = wind_at(x);\n"
+	"	float s = length(v - w);\n"
+	"	if (alone > 0.0 && s > 0.01) {\n"
+	"		float d = min(min(0.62 * dx, l.z), 12.0 * l.y / (1.2 * s * s));\n"
+	"		d = max(d, 1e-4);\n"
+	"		float re = s * d / 1.5e-5;\n"
+	"		float c = 24.0 / re + 6.0 / (1.0 + sqrt(re)) + 0.4 + 0.25 * pow(d / l.z, 4.0);\n"
+	"		float k = 0.75 * c * 1.2 / l.x * s / d;\n"
+	"		v += alone * (w - v) * (k * dt / (1.0 + k * dt));\n"
+	"	}\n"
+	"	if (alone < 1.0 && (h.y + 1 >= n.y || cell[at(h + ivec3(0, 1, 0))].z == 1.0) && (int(u[at(h + ivec3(0, 1, 0))].w) & 16) == 0) {\n"
+	"		vec2 r = w.xz - v.xz;\n"
+	"		float full = max(min(cell[at(h)].w, 1.0), 0.3);\n"
+	"		v.xz += (1.0 - alone) * r * (dt * 1.2 * 0.0013 * length(r) / (l.x * dx * full));\n"
+	"	}\n"
+	"	return v;\n"
+	"}\n"	"vec3 sampled(vec3 x) {\n"
 	"	vec3 v = vec3(0.0);\n"
 	"	for (int a = 0; a < 3; a++) {\n"
 	"		vec3 off = vec3(0.5);\n"
@@ -517,8 +609,9 @@ static const gchar gather_glsl[] =
 	"		}\n"
 	"		q.c[a] = vec4(grad / dx * keep, 0.0);\n"
 	"	}\n"
-	"	vec3 move = sampled(x + 0.5 * dt / dx * v) * (dt / dx);\n"
 	"	ivec3 h = clamp(ivec3(x), ivec3(0), n - 1);\n"
+	"	vec3 move = sampled(x + 0.5 * dt / dx * v) * (dt / dx);\n"
+	"	if (windy == 1) v = feel_air(v, x, h, int(q.a.w));\n"
 	"	vec4 full = cell[at(h)];\n"
 	"	if (full.w >= 1.5 && full.z == 2.0) {\n"
 	"		for (int a = 0; a < 3; a++) {\n"
@@ -556,7 +649,10 @@ static const gchar gather_glsl[] =
 	"			w += m * (0.1 * dx - d);\n"
 	"			vec3 vs = part_velocity(k, w);\n"
 	"			float into = dot(v - vs, m);\n"
-	"			if (into < 0.0) v -= m * into;\n"
+	"			if (into < 0.0) {\n"
+	"				if (watch == 1 && above(w, k)) shove(k, w, m * into * weight[int(q.a.w)]);\n"
+	"				v -= m * into;\n"
+	"			}\n"
 	"		}\n"
 	"	}\n"
 	"	w = clamp(w, origin + 0.01 * dx, origin + (vec3(n) - 0.01) * dx);\n"
@@ -564,9 +660,12 @@ static const gchar gather_glsl[] =
 	"	q.a.xyz = w;\n"
 	"	q.b = vec4(v, min(cell[at(c)].w, 4.0));\n"
 	"	atomicMax(fastest, int(length(v) * 1000.0));\n"
-	"	if (columns == 1) {\n"
+	"	if (columns == 1 || open != 0) {\n"
 	"		vec4 g = ground[c.x + n.x * c.z];\n"
-	"		if (g.y > 0.0 && w.y < g.x) {\n"
+	"		bool out_ = false;\n"
+	"		for (int a = 0; a < 3; a++)\n"
+	"			out_ = out_ || (c[a] == 0 && (open & (1 << (2 * a))) != 0) || (c[a] == n[a] - 1 && (open & (2 << (2 * a))) != 0);\n"
+	"		if (out_ || (columns == 1 && g.y > 0.0 && w.y < g.x)) {\n"
 	"			int k = atomicAdd(gone, 1);\n"
 	"			if (k < room) {\n"
 	"				list[k * 2] = vec4(w, float(i));\n"
@@ -599,11 +698,14 @@ static const gchar look_glsl[] =
 	"	int start = -1;\n"
 	"	int top = -1;\n"
 	"	bool part = false;\n"
+	"	int under = 0;\n"         /* 0 the floor, 1 liquid, 2 a thing */
+	"	int gap = 0;\n"           /* cells of air above that */
+	"	bool stands = false;\n"
 	"	for (int y = 0; y <= n.y; y++) {\n"
 	"		int i = at(ivec3(p.x, y, p.y));\n"
 	"		int type = y == n.y ? 1 : int(cell[i].z);\n"
 	"		if (type == 2) {\n"
-	"			if (start < 0) { start = y; run = Column(vec4(0.0), vec4(0.0)); }\n"
+	"			if (start < 0) { start = y; run = Column(vec4(0.0), vec4(0.0)); stands = gap <= 2; }\n"
 	"			top = y;\n"
 	"			run.a.y += 0.5 * (u[i].x + u[at(ivec3(p.x + 1, y, p.y))].x);\n"
 	"			run.a.z += 0.5 * (u[i].y + u[at(ivec3(p.x, y + 1, p.y))].y);\n"
@@ -613,8 +715,17 @@ static const gchar look_glsl[] =
 	"			run.b.w = 1.0;\n"
 	"			continue;\n"
 	"		}\n"
-	"		if (type == 0 && ((solid[i >> 2] >> uint((i & 3) * 8)) & 1u) == 0u) { part = true; run.b.w = 2.0; continue; }\n"
-	"		if (start >= 0 && run.b.z > best.b.z) {\n"
+	"		if (type == 0 && ((solid[i >> 2] >> uint((i & 3) * 8)) & 1u) == 0u) {\n"
+	"			part = true;\n"
+	"			if (start < 0) { under = 2; gap = 0; } else run.b.w = 2.0;\n"
+	"			continue;\n"
+	"		}\n"
+	/* on a thing it is what lies there, if it does not fall on it */
+	"		if (start >= 0 && under == 2) {\n"
+	"			run.b.w = 2.0;\n"
+	"			if (abs(run.a.z / run.b.z) > 1.0) stands = false;\n"
+	"		}\n"
+	"		if (start >= 0 && stands && run.b.z > best.b.z) {\n"
 	"			int low = max(start, top - 2);\n"
 	"			float sum = 0.0;\n"
 	"			for (int k = low; k <= min(top + 2, n.y - 1); k++) sum += blend[at(ivec3(p.x, k, p.y))].z;\n"
@@ -624,7 +735,9 @@ static const gchar look_glsl[] =
 	"			best.b.x = origin.y + float(start) * dx;\n"
 	"			best.a.x = origin.y + (float(low) + sum) * dx;\n"
 	"		}\n"
+	"		if (start >= 0) { under = 1; gap = 0; }\n"
 	"		start = -1;\n"
+	"		if (type == 0) { under = 0; gap = 0; } else gap++;\n"
 	"	}\n"
 	"	if (part && best.b.z == 0.0) best.b.w = 2.0;\n"
 	"	seen[p.x + n.x * p.y] = best;\n"

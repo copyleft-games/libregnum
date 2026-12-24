@@ -13,6 +13,8 @@
 #include <string.h>
 
 #include "lrg-liquid-field.h"
+#include "lrg-liquid-private.h"
+#include "lrg-liquid-component-private.h"
 #include "../world3d/lrg-entity3d.h"
 
 G_DEFINE_BOXED_TYPE (LrgLiquidSample, lrg_liquid_sample, lrg_liquid_sample_copy, lrg_liquid_sample_free)
@@ -150,7 +152,7 @@ lrg_liquid_basin_sample (LrgLiquidField  *field,
 		gfloat                       time;
 		const gfloat                 dt = 1.0f / 256.0f;
 
-		if (water == NULL || !lrg_water_component_level_at (water, point[0], point[2], &out->surface))
+		if (water == NULL || !liquid_is_finite3 (point) || !lrg_water_component_level_at (water, point[0], point[2], &out->surface))
 			return FALSE;
 		time = lrg_water_component_get_time (water);
 		surface = lrg_water_component_get_surface (water);
@@ -179,8 +181,9 @@ lrg_liquid_basin_sample (LrgLiquidField  *field,
 		out->velocity[2] += (b[2] - a[2]) / dt;
 		return TRUE;
 	}
-	if (point[0] < self->min[0] || point[0] > self->max[0] || point[2] < self->min[2] || point[2] > self->max[2] ||
-	    point[1] < self->min[1] - 0.5f)
+	/* so that a point that is none is outside */
+	if (!(point[0] >= self->min[0] && point[0] <= self->max[0] && point[2] >= self->min[2] && point[2] <= self->max[2] &&
+	      point[1] >= self->min[1] - 0.5f))
 		return FALSE;
 	out->surface = self->max[1];
 	out->floor = self->min[1];
@@ -224,7 +227,7 @@ lrg_liquid_basin_new (const LrgLiquid *liquid,
 
 	g_return_val_if_fail (min != NULL && max != NULL, NULL);
 	self = g_object_new (LRG_TYPE_LIQUID_BASIN, NULL);
-	self->liquid = liquid != NULL ? lrg_liquid_copy (liquid) : lrg_liquid_new_preset (NULL);
+	self->liquid = _lrg_liquid_copy_checked (liquid);
 	memcpy (self->min, min, sizeof self->min);
 	memcpy (self->max, max, sizeof self->max);
 	return self;
@@ -239,11 +242,18 @@ lrg_liquid_basin_new_from_water (const LrgLiquid   *liquid,
 
 	g_return_val_if_fail (LRG_IS_WATER_COMPONENT (water), NULL);
 	self = g_object_new (LRG_TYPE_LIQUID_BASIN, NULL);
-	self->liquid = liquid != NULL ? lrg_liquid_copy (liquid) : lrg_liquid_new_preset (NULL);
+	self->liquid = _lrg_liquid_copy_checked (liquid);
 	self->from_water = TRUE;
-	self->depth = MAX (depth, 0.0f);
+	_lrg_liquid_basin_set_depth (self, depth);
 	g_weak_ref_set (&self->water, water);
 	return self;
+}
+
+void
+_lrg_liquid_basin_set_depth (LrgLiquidBasin *self,
+                             gfloat          depth)
+{
+	self->depth = depth > 0.0f ? depth : 0.0f;
 }
 
 void
@@ -252,7 +262,8 @@ lrg_liquid_basin_set_current (LrgLiquidBasin *self,
 {
 	g_return_if_fail (LRG_IS_LIQUID_BASIN (self));
 	g_return_if_fail (velocity != NULL);
-	memcpy (self->current, velocity, sizeof self->current);
+	if (liquid_is_finite3 (velocity))
+		memcpy (self->current, velocity, sizeof self->current);
 }
 
 const LrgLiquid *

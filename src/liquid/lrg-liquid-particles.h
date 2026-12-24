@@ -65,10 +65,12 @@ G_DECLARE_FINAL_TYPE (LrgLiquidParticles, lrg_liquid_particles, LRG, LIQUID_PART
  * @compute: (nullable): the graphics card, %NULL for the one of the window
  * @error: return location for a #GError
  *
- * Creates an empty box.  All its sides are walls.
+ * Creates an empty box.  All its sides are walls, until
+ * lrg_liquid_particles_set_open_sides().
  *
  * Returns: (transfer full) (nullable): a new #LrgLiquidParticles, %NULL when
- *   %LRG_AIR_BACKEND_GPU was asked for and is not there
+ *   %LRG_AIR_BACKEND_GPU was asked for and is not there, and when the box has
+ *   more than 1023 cells on a side or 16 million in all
  *
  * Since: 0.34
  */
@@ -326,6 +328,65 @@ LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_set_flow (LrgLiquidParticles *self,
                                     LrgLiquidFlow      *flow,
                                     gfloat              min_fall);
+
+/**
+ * lrg_liquid_particles_take_push:
+ * @self: an #LrgLiquidParticles
+ * @collider: the number of a collider
+ * @out_impulse: (out caller-allocates) (array fixed-size=3) (nullable): Ns
+ * @out_torque: (out caller-allocates) (array fixed-size=3) (nullable): Nms
+ *   around the origin of the collider
+ *
+ * What the liquid gave a thing since this was last asked, by its pressure and
+ * by what stopped at it: the blow of a jet, a wave that breaks over it.  Only
+ * from liquid above the level lrg_liquid_field_sample() tells, as #LrgBuoyancy
+ * does the rest.  It is counted from the first call on, and on the graphics
+ * card up to three advances late.
+ *
+ * Returns: %TRUE when there was any
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_liquid_particles_take_push (LrgLiquidParticles *self,
+                                         guint               collider,
+                                         gfloat             *out_impulse,
+                                         gfloat             *out_torque);
+
+/**
+ * lrg_liquid_particles_set_open_sides:
+ * @self: an #LrgLiquidParticles
+ * @sides: those without a wall; %LRG_AIR_SIDE_NONE at first
+ *
+ * What comes to an open side leaves: it goes to the floor there when there is a
+ * flow (lrg_liquid_particles_set_flow()), and is gone when there is none.  Walls
+ * of the snapshot that stand in a side stay.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_open_sides (LrgLiquidParticles *self,
+                                          LrgAirSides         sides);
+
+/**
+ * lrg_liquid_particles_set_wind:
+ * @self: an #LrgLiquidParticles
+ * @func: (scope notified) (closure user_data) (destroy destroy) (nullable):
+ *   velocity of the air at a point, or %NULL for a vacuum
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * Lets the air slow drops down, blow them away, and drag at the surface.  It
+ * is called for 64 places of the box in each lrg_liquid_particles_advance(), on
+ * the thread of that.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_wind (LrgLiquidParticles *self,
+                                    LrgAirVelocityFunc  func,
+                                    gpointer            user_data,
+                                    GDestroyNotify      destroy);
 
 /**
  * lrg_liquid_particles_advance:

@@ -18,6 +18,8 @@
 #include "../air/lrg-air-sound-bus.h"
 #include "../air/lrg-air-sound-component.h"
 #include "lrg-liquid-air-private.h"
+#include "lrg-liquid-component-private.h"
+#include "../air/lrg-air-sound-private.h"
 #include "lrg-liquid-flow-private.h"
 #include "lrg-liquid-sound.h"
 
@@ -38,10 +40,8 @@ typedef struct
 
 struct _LiquidAir
 {
-	GWeakRef       air;
-	guint          wait;
+	LiquidWind     wind;
 	LrgLiquidFlow *blown;        /* the flow that has the wind, not a reference */
-	LrgAirState   *state;        /* the wind of this step */
 	LrgBuoyancy   *hears;        /* ref: whose splashes it plays */
 	gulong         splash;
 	LrgWorld3D    *world;        /* while it hears */
@@ -50,6 +50,7 @@ struct _LiquidAir
 	guint          n_splashes;   /* in this step */
 	guint32        count;
 	guint          turn;
+	gboolean       below;        /* the listener is */
 };
 
 LiquidAir *
@@ -57,7 +58,7 @@ _lrg_liquid_air_new (void)
 {
 	LiquidAir *self = g_new0 (LiquidAir, 1);
 
-	g_weak_ref_init (&self->air, NULL);
+	_lrg_liquid_wind_init (&self->wind);
 	return self;
 }
 
@@ -95,7 +96,7 @@ _lrg_liquid_air_leave (LiquidAir  *self,
 	stop_hearing (self);
 	if (world != NULL)
 		(void) _lrg_air_share_set_pools (world, NULL, self, NULL, 0);
-	g_clear_pointer (&self->state, lrg_air_state_unref);
+	g_clear_pointer (&self->wind.state, lrg_air_state_unref);
 	if (self->blown != NULL)
 		lrg_liquid_flow_set_wind (self->blown, NULL, NULL, NULL);
 	self->blown = NULL;
@@ -106,7 +107,7 @@ void
 _lrg_liquid_air_free (LiquidAir *self)
 {
 	_lrg_liquid_air_leave (self, NULL);
-	g_weak_ref_clear (&self->air);
+	_lrg_liquid_wind_clear (&self->wind);
 	g_free (self);
 }
 
@@ -114,12 +115,44 @@ _lrg_liquid_air_free (LiquidAir *self)
  * Wind
  * ========================================================================== */
 
-static void
-wind_at (const gfloat *point,
-         gfloat       *out_velocity,
-         gpointer      user_data)
+void
+_lrg_liquid_wind_init (LiquidWind *self)
 {
-	LiquidAir *self = user_data;
+	g_weak_ref_init (&self->air, NULL);
+	self->wait = 0;
+	self->state = NULL;
+}
+
+void
+_lrg_liquid_wind_clear (LiquidWind *self)
+{
+	g_clear_pointer (&self->state, lrg_air_state_unref);
+	g_weak_ref_clear (&self->air);
+}
+
+gboolean
+_lrg_liquid_wind_take (LiquidWind *self,
+                       LrgWorld3D *world,
+                       gfloat     *out_speed)
+{
+	LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->air, &self->wait, world);
+	LrgAirFlow          *moves = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+
+	*out_speed = 0.0f;
+	g_clear_pointer (&self->state, lrg_air_state_unref);
+	if (moves == NULL)
+		return FALSE;
+	g_object_get (lrg_air_flow_get_wind (moves), "speed", out_speed, NULL);
+	self->state = lrg_air_flow_ref_state (moves);
+	return self->state != NULL;
+}
+
+void
+_lrg_liquid_wind_at (const gfloat *point,
+                     gfloat       *out_velocity,
+                     gpointer      user_data)
+{
+	LiquidWind *self = user_data;
 
 	if (self->state != NULL)
 		lrg_air_state_get_velocity (self->state, point, out_velocity);
@@ -130,24 +163,18 @@ take_wind (LiquidAir     *self,
            LrgWorld3D    *world,
            LrgLiquidFlow *flow)
 {
-	LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->air, &self->wait, world);
-	LrgAirFlow          *moves = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
-	gfloat               speed = 0.0f;
+	gfloat speed;
 
-	g_clear_pointer (&self->state, lrg_air_state_unref);
-	if (moves != NULL)
-		g_object_get (lrg_air_flow_get_wind (moves), "speed", &speed, NULL);
 	/* in the calm liquid can come to rest, and then costs nothing */
-	if (speed < 0.5f)
+	if (!_lrg_liquid_wind_take (&self->wind, world, &speed) || speed < 0.5f)
 	{
 		if (self->blown == flow)
 			lrg_liquid_flow_set_wind (flow, NULL, NULL, NULL);
 		self->blown = NULL;
 		return;
 	}
-	self->state = lrg_air_flow_ref_state (moves);
 	if (self->blown != flow)
-		lrg_liquid_flow_set_wind (flow, wind_at, self, NULL);
+		lrg_liquid_flow_set_wind (flow, _lrg_liquid_wind_at, &self->wind, NULL);
 	self->blown = flow;
 }
 
@@ -176,7 +203,11 @@ on_splash (LrgBuoyancy     *buoyancy,
 	if (!lrg_liquid_sound_add_splash (sound, splash, 0.0f))
 		return;
 	samples = g_new0 (gfloat, most);
-	lrg_liquid_sound_render (sound, FALSE, samples, most);
+	lrg_liquid_sound_render (sound, self->below, samples, most);
+	/* the ear under water takes all for what came through the surface, which
+	 * doubles it */
+	for (i = 0; i < most && self->below; i++)
+		samples[i] *= 0.5f;
 	for (i = 0; i < most; i++)
 		peak = MAX (peak, fabsf (samples[i]));
 	while (n > 0 && fabsf (samples[n - 1u]) < 1e-3f * peak)
@@ -230,6 +261,8 @@ hear_falls (LiquidAir     *self,
 		{
 			pour->dry = 0.0f;
 			lrg_air_sound_move (system, pour->id, pour->at, NULL);
+			lrg_liquid_sound_set_below (pour->sound, self->below);
+			lrg_air_sound_set_gain (system, pour->id, self->below ? 0.5f : 1.0f);
 		}
 		else
 			pour->dry += dt;
@@ -280,6 +313,42 @@ hear_falls (LiquidAir     *self,
 	}
 }
 
+/* Whether the listener's head is under, and what is heard there. */
+static void
+sink_listener (LiquidAir     *self,
+               LrgWorld3D    *world,
+               LrgLiquidFlow *flow,
+               LrgBuoyancy   *buoyancy)
+{
+	LrgAirSoundComponent *listens = lrg_air_sound_component_find (world);
+	g_autoptr(LrgLiquid)  water = NULL;
+	LrgLiquidHearing      hearing;
+	LrgLiquidSample       s;
+	gfloat                head[3];
+	gfloat                share = 0.0f;
+	guint                 i;
+
+	self->below = FALSE;
+	if (listens == NULL || !_lrg_air_sound_component_get_head (listens, head))
+		return;
+	s.surface = 0.0f;
+	if (buoyancy != NULL ? _lrg_buoyancy_sample (buoyancy, head, &s)
+	                     : flow != NULL && lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), head, &s))
+		/* within 10 cm, and not on the storey below */
+		share = head[1] > s.floor - 0.1f ? CLAMP ((s.surface - head[1] + 0.05f) / 0.1f, 0.0f, 1.0f) : 0.0f;
+	if (share <= 0.0f)
+	{
+		_lrg_air_sound_component_immerse (listens, self, 0.0f, 0.0f, NULL);
+		return;
+	}
+	water = lrg_liquid_new_preset (NULL);
+	lrg_liquid_get_hearing (flow != NULL ? lrg_liquid_flow_get_liquid (flow) : water, FALSE, TRUE, &hearing);
+	for (i = 0; i < 8; i++)
+		hearing.ear_gain[i] *= hearing.surface_gain;
+	_lrg_air_sound_component_immerse (listens, self, share, s.surface, hearing.ear_gain);
+	self->below = share > 0.5f;
+}
+
 void
 _lrg_liquid_air_step (LiquidAir     *self,
                       LrgWorld3D    *world,
@@ -301,6 +370,7 @@ _lrg_liquid_air_step (LiquidAir     *self,
 			self->splash = g_signal_connect (buoyancy, "splash", G_CALLBACK (on_splash), self);
 		}
 	}
+	sink_listener (self, world, flow, buoyancy);
 	if (flow == NULL)
 		return;
 	take_wind (self, world, flow);

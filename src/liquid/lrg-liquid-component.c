@@ -17,12 +17,16 @@
 #include "lrg-liquid-component-private.h"
 #include "lrg-liquid-air-private.h"
 #include "lrg-liquid-flow-private.h"
+#include "lrg-liquid-private.h"
 #include "../air/lrg-air-grid-private.h"
 #include "../graphics/lrg-light-set.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "../world3d/components/lrg-water-component.h"
+#include "../voxel/lrg-voxel-components.h"
+#include "../save/lrg-saveable.h"
+#include "../save/lrg-save-context.h"
 
 /* ==========================================================================
  * LrgLiquidSourceComponent
@@ -214,6 +218,23 @@ lrg_liquid_source_component_new (gfloat rate,
  * LrgLiquidComponent
  * ========================================================================== */
 
+/* The floors of a large level take seconds to read, so a thread does it.  What
+ * is in here is the thread's alone until @done. */
+typedef struct
+{
+	gint            refs;
+	gint            done;
+	gint            dropped;     /* nobody waits for it any more */
+	gboolean        queued;
+	LrgAirGrid     *grid;        /* whose cells are to be read, or NULL */
+	LrgAirSnapshot *snapshot;
+	guint           level;
+	LrgLiquid      *liquid;
+	gfloat         min[3];
+	gfloat         max[3];
+	LrgLiquidFlow *flow;
+} Making;
+
 struct _LrgLiquidComponent
 {
 	LrgComponent     parent_instance;
@@ -228,6 +249,9 @@ struct _LrgLiquidComponent
 	gfloat           rain;
 	gboolean         capture;
 
+	Making          *making;        /* a flow that a thread works on */
+	LrgWorld3D      *home;          /* weak: the level the flow is of */
+	gchar           *save_id;
 	LrgAirGrid      *grid;
 	gboolean         shared;
 	guint            level;
@@ -240,10 +264,13 @@ struct _LrgLiquidComponent
 	LrgWaterSurface *surface;
 	gfloat           min[3];
 	gfloat           max[3];
-	gdouble          time;        /* a float stands still after some days */
+	gdouble          time;          /* single precision stands still after hours */
 };
 
-G_DEFINE_FINAL_TYPE (LrgLiquidComponent, lrg_liquid_component, LRG_TYPE_COMPONENT)
+static void lrg_liquid_component_saveable_init (LrgSaveableInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgLiquidComponent, lrg_liquid_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_liquid_component_saveable_init))
 
 enum
 {
@@ -294,6 +321,22 @@ _lrg_liquid_floating_leave (LrgLiquidFloating *self)
 	g_free (self);
 }
 
+/* Buoyancy hears the physics and not the entity, so it has to ask. */
+static gboolean
+is_there (gpointer data)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (data);
+
+	return entity != NULL && lrg_component_get_enabled (data) && lrg_entity3d_is_active_in_hierarchy (entity);
+}
+
+static void
+join_floating (LrgLiquidComponent *self)
+{
+	lrg_buoyancy_add_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->flow));
+	_lrg_buoyancy_ask_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->flow), is_there, self);
+}
+
 static void
 stop_floating (LrgLiquidComponent *self)
 {
@@ -305,8 +348,79 @@ stop_floating (LrgLiquidComponent *self)
 }
 
 static void
+making_unref (Making *m)
+{
+	if (!g_atomic_int_dec_and_test (&m->refs))
+		return;
+	g_clear_object (&m->grid);
+	g_clear_pointer (&m->snapshot, lrg_air_snapshot_unref);
+	g_clear_object (&m->flow);
+	lrg_liquid_free (m->liquid);
+	g_free (m);
+}
+
+/* Reads the cells, unless the grid is somebody else's, and then the floors. */
+static void
+make (Making *m)
+{
+	if (m->grid != NULL)
+	{
+		if (g_atomic_int_get (&m->dropped))
+			return;
+		lrg_air_grid_update (m->grid);
+		m->snapshot = lrg_air_grid_ref_snapshot (m->grid);
+	}
+	if (g_atomic_int_get (&m->dropped))
+		return;
+	m->flow = lrg_liquid_flow_new (m->liquid, m->snapshot, m->level, m->min, m->max);
+	g_atomic_int_set (&m->done, 1);
+}
+
+/* One at a time for the whole program: each has a team of its own, and levels
+ * that are dropped and loaded again would pile up. */
+static GMutex making_lock;
+static GCond  making_done;
+
+static void
+make_queued (gpointer data,
+             gpointer user_data)
+{
+	Making *m = data;
+
+	make (m);
+	g_mutex_lock (&making_lock);
+	g_cond_broadcast (&making_done);
+	g_mutex_unlock (&making_lock);
+	making_unref (m);
+}
+
+static GThreadPool *
+making_pool (void)
+{
+	static gsize pool = 0;
+
+	if (g_once_init_enter (&pool))
+		g_once_init_leave (&pool, (gsize) g_thread_pool_new (make_queued, NULL, 1, FALSE, NULL));
+	return (GThreadPool *) pool;
+}
+
+/* A thread that still works stops at the next moment it can, and frees what it
+ * made: whoever drops a level does not wait. */
+static void
+forget_making (LrgLiquidComponent *self)
+{
+	if (self->making == NULL)
+		return;
+	g_atomic_int_set (&self->making->dropped, 1);
+	g_clear_pointer (&self->making, making_unref);
+}
+
+static void
 reset (LrgLiquidComponent *self)
 {
+	forget_making (self);
+	if (self->sources == NULL)
+		return;         /* disposed of */
 	if (self->floats != NULL && self->flow != NULL)
 		lrg_buoyancy_remove_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->flow));
 	_lrg_liquid_air_leave (self->air, lrg_component_get_world3d (LRG_COMPONENT (self)));
@@ -331,44 +445,130 @@ get_liquid (LrgLiquidComponent *self)
 	return liquid;
 }
 
-static void
-ensure_flow (LrgLiquidComponent *self,
-             LrgWorld3D         *world,
-             LrgEntity3D        *entity)
-{
-	g_autoptr(LrgAirSnapshot) snapshot = NULL;
-	g_autoptr(LrgLiquid)      liquid = NULL;
-	gfloat                    position[3];
-	guint                     k;
+/* Cells in the box: so many take 0.7 GB and some seconds. */
+#define MOST_CELLS   (16777216.0)
+#define MOST_COLUMNS (4194304.0)
+/* and so many no longer than a frame may: they are read at once, so that what
+ * is played again is the same again */
+#define AT_ONCE      (131072.0)
 
-	if (self->flow != NULL || !(self->size[0] > 0.0f && self->size[1] > 0.0f && self->size[2] > 0.0f))
-		return;
+static gdouble
+count_cells (const gfloat *size,
+             gdouble       cell)
+{
+	return ceil (size[0] / cell) * ceil (size[1] / cell) * ceil (size[2] / cell);
+}
+
+static gfloat
+fit_cell (const gfloat *size,
+          gfloat        cell)
+{
+	gdouble c = cell;
+
+	/* a grid has 1024 bricks of 8 cells a side, and its cells are half as large */
+	while (count_cells (size, c) > MOST_CELLS || ceil (size[0] / c) * ceil (size[2] / c) > MOST_COLUMNS ||
+	       MAX (MAX (size[0], size[1]), size[2]) / (4.0 * c) > 1023.0)
+		c *= 1.1;
+	return (gfloat) c;
+}
+
+/* Begins with the floors; with @now they are there afterwards. */
+static void
+begin_making (LrgLiquidComponent *self,
+              LrgWorld3D         *world,
+              LrgEntity3D        *entity,
+              gboolean            now)
+{
+	Making *m;
+	gfloat  position[3];
+	guint   k;
+
 	lrg_entity3d_get_world_position (entity, position);
+	if (!liquid_is_finite3 (position) || fabsf (position[0]) + fabsf (position[1]) + fabsf (position[2]) > 1e6f)
+		return;
 	for (k = 0; k < 3; k++)
 	{
 		self->min[k] = position[k] - 0.5f * self->size[k];
 		self->max[k] = position[k] + 0.5f * self->size[k];
 	}
+	m = g_new0 (Making, 1);
+	m->refs = 1;
+	m->liquid = get_liquid (self);
+	memcpy (m->min, self->min, sizeof m->min);
+	memcpy (m->max, self->max, sizeof m->max);
 	if (self->grid == NULL)
 	{
-		self->grid = lrg_air_grid_new (self->min, self->size, 0.5f * self->cell);
+		const gfloat          cell = fit_cell (self->size, self->cell);
+		g_autoptr(GPtrArray)  voxels = lrg_world3d_get_components_of_type (world, LRG_TYPE_VOXEL_WORLD_COMPONENT);
+
+		if (cell > self->cell * 1.001f)
+			g_warning ("LrgLiquidComponent: a box of %g x %g x %g m is worked on in cells of %g m, not %g", self->size[0],
+			           self->size[1], self->size[2], cell, self->cell);
+		self->grid = lrg_air_grid_new (self->min, self->size, 0.5f * cell);
 		self->level = 1;
 		lrg_air_grid_set_skip_movers (self->grid, TRUE);
 		_lrg_air_grid_set_only_cells (self->grid);
 		lrg_air_grid_sync_world (self->grid, world);
-		lrg_air_grid_update (self->grid);
+		m->grid = g_object_ref (self->grid);
+		/* blocks are read where the game changes them */
+		now |= voxels->len > 0 || count_cells (self->size, cell) < AT_ONCE;
 	}
-	snapshot = lrg_air_grid_ref_snapshot (self->grid);
-	if (snapshot == NULL)
+	else
+	{
+		m->snapshot = lrg_air_grid_ref_snapshot (self->grid);
+		now |= count_cells (self->size, lrg_air_snapshot_get_cell_size (m->snapshot, self->level)) < AT_ONCE;
+	}
+	m->level = self->level;
+	self->making = m;
+	if (now)
+	{
+		make (m);
 		return;
-	self->serial = lrg_air_snapshot_get_serial (snapshot);
-	liquid = get_liquid (self);
-	self->flow = lrg_liquid_flow_new (liquid, snapshot, self->level, self->min, self->max);
+	}
+	g_atomic_int_inc (&m->refs);
+	m->queued = TRUE;
+	(void) g_thread_pool_push (making_pool (), m, NULL);
+}
+
+static void
+ensure_flow (LrgLiquidComponent *self,
+             LrgWorld3D         *world,
+             LrgEntity3D        *entity,
+             gboolean            now)
+{
+	Making *m;
+
+	/* what flowed in another level is not in this one */
+	if (self->home != world)
+	{
+		if (self->home != NULL || self->flow != NULL || self->making != NULL)
+			reset (self);
+		g_set_weak_pointer (&self->home, world);
+	}
+	if (self->flow != NULL || !(self->size[0] > 0.0f && self->size[1] > 0.0f && self->size[2] > 0.0f))
+		return;
+	if (self->making == NULL)
+		begin_making (self, world, entity, now);
+	m = self->making;
+	if (m == NULL)
+		return;
+	if (now && m->queued)
+	{
+		g_mutex_lock (&making_lock);
+		while (!g_atomic_int_get (&m->done))
+			g_cond_wait (&making_done, &making_lock);
+		g_mutex_unlock (&making_lock);
+	}
+	if (!g_atomic_int_get (&m->done))
+		return;
+	self->flow = g_steal_pointer (&m->flow);
+	forget_making (self);
+	self->serial = lrg_air_snapshot_get_serial (lrg_liquid_flow_get_snapshot (self->flow));
 	lrg_liquid_flow_set_roughness (self->flow, self->manning);
 	lrg_liquid_flow_set_rain (self->flow, self->rain);
-	lrg_liquid_setup_surface (liquid, self->surface);
+	lrg_liquid_setup_surface (lrg_liquid_flow_get_liquid (self->flow), self->surface);
 	if (self->floats != NULL)
-		lrg_buoyancy_add_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->flow));
+		join_floating (self);
 }
 
 /* Springs, baths and drains in the box. */
@@ -388,7 +588,7 @@ ensure_sources (LrgLiquidComponent *self,
 	{
 		if (g_ptr_array_find (all, key, NULL))
 			continue;
-		lrg_liquid_flow_set_source_rate (self->flow, GPOINTER_TO_UINT (value) - 1, 0.0f);
+		_lrg_liquid_flow_drop_source (self->flow, GPOINTER_TO_UINT (value) - 1);
 		g_hash_table_iter_remove (&iter);
 	}
 
@@ -408,6 +608,9 @@ ensure_sources (LrgLiquidComponent *self,
 			continue;
 		rate = lrg_component_get_enabled (LRG_COMPONENT (s)) && lrg_entity3d_is_active_in_hierarchy (entity) ? s->rate : 0.0f;
 		number = GPOINTER_TO_UINT (g_hash_table_lookup (self->sources, s));
+		/* a bath that is not there yet is not full either */
+		if (number == 0 && !(lrg_component_get_enabled (LRG_COMPONENT (s)) && lrg_entity3d_is_active_in_hierarchy (entity)))
+			continue;
 		if (number == 0)
 		{
 			gfloat *last = g_new (gfloat, 1);
@@ -426,6 +629,7 @@ ensure_sources (LrgLiquidComponent *self,
 			gfloat *last = g_object_get_data (G_OBJECT (s), "lrg-liquid-rate");
 
 			lrg_liquid_flow_set_source_point (self->flow, number - 1, p);
+			_lrg_liquid_flow_shape_source (self->flow, number - 1, s->radius, s->velocity);
 
 			if (last != NULL && *last != rate)
 			{
@@ -466,7 +670,7 @@ ensure_buoyancy (LrgLiquidComponent *self,
 	{
 		self->floats = _lrg_liquid_floating_join (physics);
 		if (self->flow != NULL)
-			lrg_buoyancy_add_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->flow));
+			join_floating (self);
 	}
 	waters = lrg_world3d_get_components_of_type (world, LRG_TYPE_WATER_COMPONENT);
 	what[0] = waters;
@@ -506,6 +710,27 @@ lrg_liquid_component_world_exited (LrgComponent *component,
 	stop_floating (LRG_LIQUID_COMPONENT (component));
 }
 
+/* Doors, holes, and what else changed since. */
+static void
+look_at_level (LrgLiquidComponent *self,
+               LrgWorld3D         *world)
+{
+	g_autoptr(LrgAirSnapshot) snapshot = NULL;
+
+	if (self->follow && !self->shared)
+	{
+		lrg_air_grid_sync_world (self->grid, world);
+		lrg_air_grid_update (self->grid);
+	}
+	if (!self->follow && !self->shared)
+		return;
+	snapshot = lrg_air_grid_ref_snapshot (self->grid);
+	if (snapshot == NULL || lrg_air_snapshot_get_serial (snapshot) == self->serial)
+		return;
+	self->serial = lrg_air_snapshot_get_serial (snapshot);
+	lrg_liquid_flow_set_snapshot (self->flow, snapshot);
+}
+
 static void
 lrg_liquid_component_fixed_update (LrgComponent *component,
                                    gfloat        step)
@@ -516,7 +741,7 @@ lrg_liquid_component_fixed_update (LrgComponent *component,
 
 	if (entity == NULL || world == NULL)
 		return;
-	ensure_flow (self, world, entity);
+	ensure_flow (self, world, entity, FALSE);
 	ensure_buoyancy (self, world);
 	_lrg_liquid_air_step (self->air, world, self->flow, self->floats != NULL ? self->floats->buoyancy : NULL, self->grid, step);
 	if (self->flow == NULL)
@@ -525,6 +750,10 @@ lrg_liquid_component_fixed_update (LrgComponent *component,
 	/* after what a level begins with */
 	if (self->saved != NULL)
 	{
+		/* onto the floors as they are by now: the game may have broken a wall
+		 * while it was loaded */
+		if (!self->shared && self->follow)
+			look_at_level (self, world);
 		(void) _lrg_liquid_flow_from_text (self->flow, self->saved);
 		g_clear_pointer (&self->saved, g_free);
 	}
@@ -542,21 +771,7 @@ lrg_liquid_component_update (LrgComponent *component,
 		self->time += delta;
 	if (self->flow == NULL || world == NULL)
 		return;
-	if (self->follow && !self->shared)
-	{
-		lrg_air_grid_sync_world (self->grid, world);
-		lrg_air_grid_update (self->grid);
-	}
-	if (self->follow || self->shared)
-	{
-		g_autoptr(LrgAirSnapshot) snapshot = lrg_air_grid_ref_snapshot (self->grid);
-
-		if (lrg_air_snapshot_get_serial (snapshot) != self->serial)
-		{
-			self->serial = lrg_air_snapshot_get_serial (snapshot);
-			lrg_liquid_flow_set_snapshot (self->flow, snapshot);
-		}
-	}
+	look_at_level (self, world);
 }
 
 /* What the draw callback needs (the list owns it). */
@@ -707,6 +922,9 @@ lrg_liquid_component_set_property (GObject      *object,
 	switch (prop_id)
 	{
 	case PROP_LIQUID:
+		/* what is as it was keeps its water */
+		if (g_strcmp0 (self->liquid, g_value_get_string (value)) == 0)
+			break;
 		g_free (self->liquid);
 		self->liquid = g_value_dup_string (value);
 		reset (self);
@@ -714,16 +932,31 @@ lrg_liquid_component_set_property (GObject      *object,
 	case PROP_SIZE_X:
 	case PROP_SIZE_Y:
 	case PROP_SIZE_Z:
+		if (self->size[prop_id - PROP_SIZE_X] == g_value_get_float (value))
+			break;
 		self->size[prop_id - PROP_SIZE_X] = g_value_get_float (value);
 		reset (self);
 		break;
 	case PROP_CELL:
+		if (self->cell == g_value_get_float (value) || !isfinite (g_value_get_float (value)))
+			break;
 		self->cell = g_value_get_float (value);
 		reset (self);
 		break;
 	case PROP_FOLLOW: self->follow = g_value_get_boolean (value); break;
 	case PROP_FLOATING: self->floating = g_value_get_boolean (value); break;
-	case PROP_WATER_DEPTH: self->water_depth = g_value_get_float (value); break;
+	case PROP_WATER_DEPTH:
+		self->water_depth = g_value_get_float (value);
+		if (self->floats != NULL)
+		{
+			GHashTableIter iter;
+			gpointer       basin;
+
+			g_hash_table_iter_init (&iter, self->floats->basins);
+			while (g_hash_table_iter_next (&iter, NULL, &basin))
+				_lrg_liquid_basin_set_depth (basin, self->water_depth);
+		}
+		break;
 	case PROP_MANNING:
 		self->manning = g_value_get_float (value);
 		if (self->flow != NULL)
@@ -744,6 +977,8 @@ lrg_liquid_component_dispose (GObject *object)
 {
 	LrgLiquidComponent *self = LRG_LIQUID_COMPONENT (object);
 
+	forget_making (self);
+	g_clear_weak_pointer (&self->home);
 	g_clear_pointer (&self->air, _lrg_liquid_air_free);
 	stop_floating (self);
 	g_clear_object (&self->flow);
@@ -758,6 +993,7 @@ lrg_liquid_component_finalize (GObject *object)
 {
 	g_free (LRG_LIQUID_COMPONENT (object)->liquid);
 	g_free (LRG_LIQUID_COMPONENT (object)->saved);
+	g_free (LRG_LIQUID_COMPONENT (object)->save_id);
 	G_OBJECT_CLASS (lrg_liquid_component_parent_class)->finalize (object);
 }
 
@@ -932,15 +1168,84 @@ _lrg_liquid_component_restore (gpointer     component,
 	self->saved = g_strdup (text);
 }
 
-void
-_lrg_liquid_component_prepare (gpointer component)
+gchar *
+_lrg_liquid_component_save (gpointer component)
 {
 	LrgLiquidComponent *self = LRG_LIQUID_COMPONENT (component);
-	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	LrgWorld3D         *world = lrg_component_get_world3d (LRG_COMPONENT (self));
 
-	if (entity != NULL && world != NULL && lrg_component_get_enabled (LRG_COMPONENT (self)) && lrg_entity3d_is_active_in_hierarchy (entity))
-		ensure_flow (self, world, entity);
+	/* what was loaded and has not reached the floors yet is still it */
+	if (self->saved != NULL)
+		return g_strdup (self->saved);
+	return self->flow != NULL ? _lrg_liquid_flow_to_text (self->flow) : NULL;
+}
+
+/* ==========================================================================
+ * LrgSaveable
+ * ========================================================================== */
+
+static const gchar *
+lrg_liquid_component_get_save_id (LrgSaveable *saveable)
+{
+	LrgLiquidComponent *self = LRG_LIQUID_COMPONENT (saveable);
+	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
+
+	if (entity == NULL)
+		return "liquid";
+	g_free (self->save_id);
+	self->save_id = g_strconcat ("liquid-", lrg_entity3d_ensure_guid (entity), NULL);
+	return self->save_id;
+}
+
+static gboolean
+lrg_liquid_component_save (LrgSaveable     *saveable,
+                           LrgSaveContext  *context,
+                           GError         **error)
+{
+	g_autofree gchar *text = _lrg_liquid_component_save (saveable);
+
+	(void) error;
+	if (text != NULL)
+		lrg_save_context_write_string (context, "floors", text);
+	return TRUE;
+}
+
+static gboolean
+lrg_liquid_component_load (LrgSaveable     *saveable,
+                           LrgSaveContext  *context,
+                           GError         **error)
+{
+	const gchar *text = lrg_save_context_read_string (context, "floors", NULL);
+
+	(void) error;
+	if (text != NULL)
+		_lrg_liquid_component_restore (saveable, text);
+	return TRUE;
+}
+
+static void
+lrg_liquid_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_liquid_component_get_save_id;
+	iface->save = lrg_liquid_component_save;
+	iface->load = lrg_liquid_component_load;
+}
+
+gboolean
+lrg_liquid_component_prepare (LrgLiquidComponent *self)
+{
+	LrgEntity3D *entity;
+	LrgWorld3D  *world;
+
+	g_return_val_if_fail (LRG_IS_LIQUID_COMPONENT (self), FALSE);
+	entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	if (entity == NULL || world == NULL)
+		return FALSE;
+	ensure_flow (self, world, entity, TRUE);
+	if (self->flow == NULL)
+		return FALSE;
+	ensure_sources (self, world);
+	return TRUE;
 }
 
 LrgLiquidFlow *

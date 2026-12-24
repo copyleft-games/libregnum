@@ -752,6 +752,57 @@ test_mesh (void)
 	lrg_water_surface_set_moving_mesh (surface, NULL, 0, NULL, NULL, NULL, 0);
 }
 
+/* A slit in a wall, a third of a cell wide, passes what a weir of its width
+ * does, at any step: critical flow, q = (2/3)^1.5 sqrt(g) h^1.5. */
+static void
+test_slit (void)
+{
+	const gdouble times[] = { 1.0 / 30.0, 1.0 / 60.0, 1.0 / 400.0 };
+	const gfloat  left[3] = { 1.0f, 0.2f, 2.0f };
+	guint         t;
+
+	for (t = 0; t < G_N_ELEMENTS (times); t++)
+	{
+		g_autoptr(LrgAirGrid)    grid = new_grid (8.0f, 2.0f, 4.0f, 0.125f);
+		g_autoptr(LrgLiquidFlow) flow = NULL;
+		const gdouble            width = 0.09;
+		gdouble                  h = 0.5;
+		gdouble                  out = 0.0;
+		gdouble                  here = 0.0;
+		g_autoptr(LrgAirSnapshot) open = NULL;
+		guint                    plug;
+		guint                    i;
+
+		add_box (grid, 4.0f, 0.0f, 0.0f, 4.25f, 2.0f, 2.05f);
+		add_box (grid, 4.0f, 0.0f, (gfloat) (2.05 + width), 4.25f, 2.0f, 4.0f);
+		plug = add_box (grid, 4.0f, 0.0f, 2.0f, 4.25f, 2.0f, 2.2f);
+		flow = new_flow (grid, 1);
+		lrg_liquid_flow_fill (flow, left, 0.5f);
+		lrg_air_grid_set_shape_enabled (grid, plug, FALSE);
+		lrg_air_grid_update (grid);
+		open = lrg_air_grid_ref_snapshot (grid);
+		lrg_liquid_flow_set_snapshot (flow, open);
+		for (i = 0; i < (guint) (10.0 / times[t]); i++)
+		{
+			const gdouble q = pow (2.0 / 3.0, 1.5) * sqrt (G) * h * sqrt (h) * width;
+
+			lrg_liquid_flow_advance (flow, (gfloat) times[t]);
+			out += q * times[t];
+			h = 0.5 - out / 16.0;
+		}
+		for (i = 0; i < 16 * 16; i++)
+		{
+			const gfloat    p[3] = { 4.5f + 0.25f * (gfloat) (i % 14), 0.05f, 0.125f + 0.25f * (gfloat) (i / 16) };
+			LrgLiquidSample s;
+
+			if (i % 16 < 14 && lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), p, &s))
+				here += (s.surface - s.floor) * 0.0625;
+		}
+		g_test_message ("steps of %.2f ms: %.3f m3 went through, %.3f by the weir's law", 1000.0 * times[t], here, out);
+		g_assert_cmpfloat_with_epsilon (here, out, 0.12 * out);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -770,5 +821,6 @@ main (int   argc,
 	g_test_add_func ("/liquid/flow/patches", test_patches);
 	g_test_add_func ("/liquid/flow/both-ways", test_both_ways);
 	g_test_add_func ("/liquid/flow/mesh", test_mesh);
+	g_test_add_func ("/liquid/flow/slit", test_slit);
 	return g_test_run ();
 }

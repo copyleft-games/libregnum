@@ -2259,6 +2259,18 @@ moving_new (void)
     return m;
 }
 
+/* What a part of the moving mesh holds in the end. */
+static void
+moving_trim (Moving  *m,
+             guint32  vertices,
+             gsize    indices)
+{
+    g_array_set_size (m->positions, vertices * 3);
+    g_array_set_size (m->slopes, vertices * 2);
+    g_array_set_size (m->colors, vertices * 4);
+    g_array_set_size (m->indices, (guint)indices);
+}
+
 void
 lrg_water_surface_set_moving_mesh (LrgWaterSurface *self,
                                    const gfloat    *positions,
@@ -2272,6 +2284,12 @@ lrg_water_surface_set_moving_mesh (LrgWaterSurface *self,
     Moving *m = NULL;
     guint part = 0;
     guint32 base = 0;     /* 1 + what a vertex's entry is above in this part */
+    guint32 used = 0;     /* vertices and indices of this part so far */
+    gsize drawn = 0;
+    gfloat *to_position = NULL;
+    gfloat *to_slope = NULL;
+    guint8 *to_color = NULL;
+    gushort *to_index = NULL;
     gsize n;
     gsize t;
     guint k;
@@ -2288,17 +2306,30 @@ lrg_water_surface_set_moving_mesh (LrgWaterSurface *self,
     {
         if (indices[t] >= n || indices[t + 1] >= n || indices[t + 2] >= n)
             continue;
-        if (m == NULL || m->positions->len / 3 + 3 > 65535)
+        if (m == NULL || used + 3 > 65535)
         {
+            const guint most = (guint)MIN (n, 65535);
+
             if (m != NULL)
-                base += m->positions->len / 3;
+            {
+                base += used;
+                moving_trim (m, used, drawn);
+            }
             if (part == self->moving->len)
                 g_ptr_array_add (self->moving, moving_new ());
             m = g_ptr_array_index (self->moving, part++);
-            g_array_set_size (m->positions, 0);
-            g_array_set_size (m->slopes, 0);
-            g_array_set_size (m->colors, 0);
-            g_array_set_size (m->indices, 0);
+            /* room for all there can be, given back at the end: this runs for a
+             * quarter of a million vertices a frame */
+            g_array_set_size (m->positions, most * 3);
+            g_array_set_size (m->slopes, most * 2);
+            g_array_set_size (m->colors, most * 4);
+            g_array_set_size (m->indices, (guint)MIN (n_indices - t, G_MAXUINT / 4));
+            to_position = (gfloat *)(gpointer)m->positions->data;
+            to_slope = (gfloat *)(gpointer)m->slopes->data;
+            to_color = (guint8 *)m->colors->data;
+            to_index = (gushort *)(gpointer)m->indices->data;
+            used = 0;
+            drawn = 0;
             for (k = 0; k < 3; k++)
             {
                 m->min[k] = G_MAXFLOAT;
@@ -2309,32 +2340,31 @@ lrg_water_surface_set_moving_mesh (LrgWaterSurface *self,
         for (k = 0; k < 3; k++)
         {
             guint32 v = indices[t + k];
-            gushort index;
 
             if (where[v] <= base)
             {
                 const gfloat *p = &positions[(gsize)v * 3];
-                gfloat tilt[2] = { 0.0f, 0.0f };
-                guint8 color[4] = { 0, 0, 0, 255 };
+                guint8 *color = &to_color[used * 4];
                 guint a;
 
-                if (slopes != NULL)
-                    memcpy (tilt, &slopes[(gsize)v * 2], sizeof (tilt));
-                if (foam != NULL)
-                    color[0] = (guint8)(CLAMP (foam[v], 0.0f, 1.0f) * 255.0f + 0.5f);
-                where[v] = base + m->positions->len / 3 + 1;
-                g_array_append_vals (m->positions, p, 3);
-                g_array_append_vals (m->slopes, tilt, 2);
-                g_array_append_vals (m->colors, color, 4);
+                to_slope[used * 2] = slopes != NULL ? slopes[(gsize)v * 2] : 0.0f;
+                to_slope[used * 2 + 1] = slopes != NULL ? slopes[(gsize)v * 2 + 1] : 0.0f;
+                color[0] = foam != NULL ? (guint8)(CLAMP (foam[v], 0.0f, 1.0f) * 255.0f + 0.5f) : 0;
+                color[1] = 0;
+                color[2] = 0;
+                color[3] = 255;
                 for (a = 0; a < 3; a++)
                 {
+                    to_position[used * 3 + a] = p[a];
                     m->min[a] = MIN (m->min[a], p[a]);
                     m->max[a] = MAX (m->max[a], p[a]);
                 }
+                where[v] = base + ++used;
             }
-            index = (gushort)(where[v] - base - 1);
-            g_array_append_val (m->indices, index);
+            to_index[drawn++] = (gushort)(where[v] - base - 1);
         }
     }
+    if (m != NULL)
+        moving_trim (m, used, drawn);
     g_ptr_array_set_size (self->moving, (gint)part);
 }

@@ -189,6 +189,8 @@ TEST_SOURCES := \
 	test-liquid-particles.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
+	test-liquid-extreme.c \
+	test-liquid-life.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-probe-grid.c \
