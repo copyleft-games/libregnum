@@ -290,4 +290,9 @@ G_GNUC_INTERNAL void             _lrg_air_grid_set_ground (LrgAirGrid *self,
 G_GNUC_INTERNAL void             _lrg_air_grid_set_only_cells (LrgAirGrid *self);
 G_GNUC_INTERNAL gboolean _lrg_air_grid_get_skip_movers (LrgAirGrid *self);
 
+/* lrg_air_grid_update() for a game that runs: what takes long is done on another
+ * thread and is there two calls later.  TRUE when there is a new snapshot.
+ * lrg_air_grid_update() has it at once. */
+G_GNUC_INTERNAL gboolean _lrg_air_grid_update_live (LrgAirGrid *self);
+
 G_END_DECLS

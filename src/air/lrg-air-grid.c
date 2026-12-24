@@ -101,6 +101,14 @@ struct _LrgAirGrid
 	LrgAirSnapshot *snapshot;
 	gboolean           skip_movers;  /* dynamic bodies are no walls */
 	gboolean           only_cells;   /* nobody asks for rooms: those of the first look stay */
+
+	/* what another thread makes of the last change, for games that run */
+	GThreadPool    *pool;
+	GMutex          made_lock;
+	GCond           made;
+	struct _Build  *build;          /* that thread's, until @built */
+	gboolean        built;
+	guint           age;            /* calls since it was handed out */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirGrid, lrg_air_grid, G_TYPE_OBJECT)
@@ -1080,7 +1088,8 @@ run (gsize        n,
 	LrgAirGrid *self = job->self;
 	TeamJob     team;
 
-	if (n <= alone)
+	/* the other thread leaves the team to the caller of the grid */
+	if (n <= alone || self == NULL)
 	{
 		func (0, n, job);
 		return;
@@ -1275,52 +1284,147 @@ mark_changed (LrgAirSnapshot *snap,
 	page->changed[brick % AIR_PAGE] = page->newest = snap->serial;
 }
 
-/* Finds the rooms again where things have come to rest. */
-static gboolean
-settle (LrgAirGrid *self)
-{
-	g_autofree guint *bricks = NULL;
-	LrgAirSnapshot   *snap;
-	guint             n = 0;
-	guint             i;
+/* Calls until what another thread works out is taken over: in a game it has
+ * 33 ms for that, and is waited for if it takes longer. */
+#define LATER 2u
 
-	if (g_hash_table_size (self->unsettled) == 0)
-		return FALSE;
-	bricks = keys_of (self->unsettled, &n);
-	g_hash_table_remove_all (self->unsettled);
-	snap = next_snapshot (self);
-	for (i = 0; i < n; i++)
-		mark_changed (snap, bricks[i]);
-	_lrg_air_rooms_update (snap, self->snapshot, bricks, n, TRUE, &self->next_room);
-	publish (self, snap);
-	return TRUE;
+/* All that a new snapshot is made of.  Nothing of the grid itself is in it, so
+ * any thread can do it. */
+typedef struct _Build
+{
+	LrgAirSnapshot *before;
+	LrgAirSnapshot *snap;            /* a fork of it */
+	LrgAirGrid     *self;            /* for its team, or NULL */
+	gboolean        settle;          /* finds the rooms again where things have come to rest */
+	gboolean        sides;
+	gboolean        only_cells;
+	guint           next_room;
+	guint          *bricks;          /* that changed, with settle since the last one */
+	gpointer       *made;            /* AirFine: their points now */
+	guint           n;
+	guint          *around;          /* bricks whose coarse cells changed */
+	guint           n_around;
+} Build;
+
+static void
+build_free (Build *build)
+{
+	g_clear_pointer (&build->before, lrg_air_snapshot_unref);
+	g_clear_pointer (&build->snap, lrg_air_snapshot_unref);
+	g_free (build->bricks);
+	g_free (build->made);
+	g_free (build->around);
+	g_free (build);
 }
 
-gboolean
-lrg_air_grid_update (LrgAirGrid *self)
+/* The coarse levels and the rooms of the new snapshot. */
+static void
+do_build (Build *build)
 {
-	LrgAirSnapshot        *before;
-	LrgAirSnapshot        *snap;
+	LrgAirSnapshot        *snap = build->snap;
 	g_autoptr(GHashTable)  wide = NULL;
-	g_autofree guint      *bricks = NULL;
-	g_autofree guint      *around = NULL;
 	g_autofree gpointer   *made = NULL;
-	guint                  n = 0;
-	guint                  n_changed = 0;
-	guint                  n_around = 0;
-	gboolean               sides;
-	gboolean               anew;
 	Job                    job;
 	guint                  i;
 
-	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
+	if (build->settle)
+	{
+		for (i = 0; i < build->n; i++)
+			mark_changed (snap, build->bricks[i]);
+		_lrg_air_rooms_update (snap, build->before, build->bricks, build->n, TRUE, &build->next_room);
+		return;
+	}
+	/* a coarse cell looks two cells far */
+	wide = g_hash_table_new (NULL, NULL);
+	for (i = 0; i < build->n; i++)
+	{
+		AirPage *page;
+		gint     b[3];
+		gint     lo[3];
+		gint     hi[3];
+		gint     x;
+		gint     y;
+		gint     z;
 
-	before = self->snapshot;
+		change_reach (air_fine (snap, build->bricks[i]), build->made[i], lo, hi);
+		page = _lrg_air_page_edit (snap, build->bricks[i]);
+		g_atomic_rc_box_release (page->fine[build->bricks[i] % AIR_PAGE]);
+		page->fine[build->bricks[i] % AIR_PAGE] = build->made[i];
+		brick_position (snap->n, build->bricks[i], b);
+		for (z = MAX (b[2] + lo[2], 0); z <= MIN (b[2] + hi[2], snap->n[2] - 1); z++)
+			for (y = MAX (b[1] + lo[1], 0); y <= MIN (b[1] + hi[1], snap->n[1] - 1); y++)
+				for (x = MAX (b[0] + lo[0], 0); x <= MIN (b[0] + hi[0], snap->n[0] - 1); x++)
+					g_hash_table_add (wide, GSIZE_TO_POINTER (air_brick_index (snap->n, x, y, z)));
+	}
+	build->around = keys_of (wide, &build->n_around);
+	made = g_new0 (gpointer, MAX (build->n_around, 1u));
+	memset (&job, 0, sizeof job);
+	job.self = build->self;
+	job.snap = snap;
+	job.bricks = build->around;
+	job.made = made;
+	run (build->n_around, 4, 4, coarse_range, &job);
+	for (i = 0; i < build->n_around; i++)
+	{
+		AirPage *page = _lrg_air_page_edit (snap, build->around[i]);
+
+		g_atomic_rc_box_release (page->coarse[build->around[i] % AIR_PAGE]);
+		page->coarse[build->around[i] % AIR_PAGE] = made[i];
+	}
+	run (build->n_around, 4, 8, finish_range, &job);
+	if (build->sides)
+	{
+		/* rooms at the border may be outside now */
+		gsize all = air_n_bricks (snap->n);
+		gsize k;
+
+		g_free (build->around);
+		build->around = g_new (guint, all);
+		build->n_around = (guint) all;
+		for (k = 0; k < all; k++)
+			build->around[k] = (guint) k;
+	}
+	for (i = 0; i < build->n_around; i++)
+		mark_changed (snap, build->around[i]);
+	if (build->before->serial == 0 || build->sides)
+		_lrg_air_rooms_update (snap, NULL, build->around, build->n_around, FALSE, &build->next_room);
+	else if (!build->only_cells)
+		_lrg_air_rooms_update (snap, build->before, build->around, build->n_around, FALSE, &build->next_room);
+}
+
+/* Everybody gets what was built. */
+static void
+take_build (LrgAirGrid *self,
+            Build      *build)
+{
+	guint i;
+
+	self->next_room = build->next_room;
+	if (!build->settle && (build->before->serial == 0 || build->sides || build->only_cells))
+		g_hash_table_remove_all (self->unsettled);
+	else
+		for (i = 0; !build->settle && i < build->n_around; i++)
+			g_hash_table_add (self->unsettled, GUINT_TO_POINTER (build->around[i]));
+	publish (self, g_steal_pointer (&build->snap));
+	build_free (build);
+}
+
+/* What there is to build now, or NULL. */
+static Build *
+next_build (LrgAirGrid *self)
+{
+	LrgAirSnapshot      *before = self->snapshot;
+	g_autofree guint    *bricks = NULL;
+	g_autofree gpointer *made = NULL;
+	Build               *build;
+	guint                n = 0;
+	guint                n_changed = 0;
+	gboolean             sides;
+	Job                  job;
+	guint                i;
+
 	refresh_shapes (self);
 	sides = self->sides != before->sides;
-	if (g_hash_table_size (self->dirty) == 0 && !sides && !self->materials_new && before->serial > 0)
-		return settle (self);
-
 	/* the points */
 	bricks = keys_of (self->dirty, &n);
 	g_hash_table_remove_all (self->dirty);
@@ -1330,7 +1434,8 @@ lrg_air_grid_update (LrgAirGrid *self)
 	job.snap = before;
 	job.bricks = bricks;
 	job.made = made;
-	run (n, 8, 16, combine_range, &job);
+	if (n > 0)
+		run (n, 8, 16, combine_range, &job);
 	for (i = 0; i < n; i++)
 	{
 		if (fine_equal (made[i], air_fine (before, bricks[i])))
@@ -1341,71 +1446,102 @@ lrg_air_grid_update (LrgAirGrid *self)
 		made[n_changed] = made[i];
 		bricks[n_changed++] = bricks[i];
 	}
+	build = g_new0 (Build, 1);
 	if (n_changed == 0 && !sides && !self->materials_new && before->serial > 0)
-		return settle (self);
-	self->materials_new = FALSE;
-	snap = next_snapshot (self);
-
-	/* a coarse cell looks two cells far */
-	wide = g_hash_table_new (NULL, NULL);
-	for (i = 0; i < n_changed; i++)
 	{
-		AirPage *page;
-		gint     b[3];
-		gint     lo[3];
-		gint     hi[3];
-		gint     x;
-		gint     y;
-		gint     z;
-
-		change_reach (air_fine (snap, bricks[i]), made[i], lo, hi);
-		page = _lrg_air_page_edit (snap, bricks[i]);
-		g_atomic_rc_box_release (page->fine[bricks[i] % AIR_PAGE]);
-		page->fine[bricks[i] % AIR_PAGE] = made[i];
-		brick_position (snap->n, bricks[i], b);
-		for (z = MAX (b[2] + lo[2], 0); z <= MIN (b[2] + hi[2], snap->n[2] - 1); z++)
-			for (y = MAX (b[1] + lo[1], 0); y <= MIN (b[1] + hi[1], snap->n[1] - 1); y++)
-				for (x = MAX (b[0] + lo[0], 0); x <= MIN (b[0] + hi[0], snap->n[0] - 1); x++)
-					g_hash_table_add (wide, GSIZE_TO_POINTER (air_brick_index (snap->n, x, y, z)));
-	}
-	around = keys_of (wide, &n_around);
-	g_free (made);
-	made = g_new0 (gpointer, MAX (n_around, 1u));
-	job.snap = snap;
-	job.bricks = around;
-	job.made = made;
-	run (n_around, 4, 4, coarse_range, &job);
-	for (i = 0; i < n_around; i++)
-	{
-		AirPage *page = _lrg_air_page_edit (snap, around[i]);
-
-		g_atomic_rc_box_release (page->coarse[around[i] % AIR_PAGE]);
-		page->coarse[around[i] % AIR_PAGE] = made[i];
-	}
-	run (n_around, 4, 8, finish_range, &job);
-	if (sides)
-	{
-		/* rooms at the border may be outside now */
-		gsize all = air_n_bricks (snap->n);
-		gsize k;
-
-		g_free (around);
-		around = g_new (guint, all);
-		n_around = (guint) all;
-		for (k = 0; k < all; k++)
-			around[k] = (guint) k;
-	}
-	for (i = 0; i < n_around; i++)
-		mark_changed (snap, around[i]);
-	anew = before->serial == 0 || sides;
-	for (i = 0; !anew && i < n_around; i++)
-		g_hash_table_add (self->unsettled, GUINT_TO_POINTER (around[i]));
-	if (anew || self->only_cells)
+		if (g_hash_table_size (self->unsettled) == 0)
+		{
+			g_free (build);
+			return NULL;
+		}
+		build->settle = TRUE;
+		build->bricks = keys_of (self->unsettled, &build->n);
 		g_hash_table_remove_all (self->unsettled);
-	if (anew || !self->only_cells)
-		_lrg_air_rooms_update (snap, anew ? NULL : before, around, n_around, FALSE, &self->next_room);
-	publish (self, snap);
+	}
+	else
+	{
+		build->bricks = g_steal_pointer (&bricks);
+		build->made = g_steal_pointer (&made);
+		build->n = n_changed;
+		self->materials_new = FALSE;
+	}
+	build->sides = sides;
+	build->only_cells = self->only_cells;
+	build->next_room = self->next_room;
+	build->self = self;
+	build->before = lrg_air_snapshot_ref (before);
+	build->snap = next_snapshot (self);
+	return build;
+}
+
+static void
+build_there (gpointer data,
+             gpointer user_data)
+{
+	LrgAirGrid *self = user_data;
+
+	do_build (data);
+	g_mutex_lock (&self->made_lock);
+	self->built = TRUE;
+	g_cond_broadcast (&self->made);
+	g_mutex_unlock (&self->made_lock);
+}
+
+/* Takes what the other thread has made. */
+static gboolean
+collect (LrgAirGrid *self)
+{
+	if (self->build == NULL)
+		return FALSE;
+	g_mutex_lock (&self->made_lock);
+	while (!self->built)
+		g_cond_wait (&self->made, &self->made_lock);
+	self->built = FALSE;
+	g_mutex_unlock (&self->made_lock);
+	take_build (self, g_steal_pointer (&self->build));
 	return TRUE;
+}
+
+gboolean
+lrg_air_grid_update (LrgAirGrid *self)
+{
+	Build    *build;
+	gboolean  any;
+
+	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
+
+	any = collect (self);
+	build = next_build (self);
+	if (build == NULL)
+		return any;
+	do_build (build);
+	take_build (self, build);
+	return TRUE;
+}
+
+gboolean
+_lrg_air_grid_update_live (LrgAirGrid *self)
+{
+	gboolean any;
+
+	/* nothing to go on from yet */
+	if (self->snapshot->serial == 0)
+		return lrg_air_grid_update (self);
+	/* always so many calls later, not when it happens to be ready: a level goes
+	 * the same way on every machine */
+	if (self->build != NULL && ++self->age < LATER)
+		return FALSE;
+	any = collect (self);
+	self->build = next_build (self);
+	if (self->build == NULL)
+		return any;
+	self->age = 0;
+	self->build->self = NULL;
+	if (self->pool == NULL)
+		self->pool = g_thread_pool_new (build_there, self, 1, FALSE, NULL);
+	/* without a new thread it waits in the queue for one */
+	(void) g_thread_pool_push (self->pool, self->build, NULL);
+	return any;
 }
 
 LrgAirSnapshot *
@@ -1430,6 +1566,9 @@ lrg_air_grid_finalize (GObject *object)
 {
 	LrgAirGrid *self = LRG_AIR_GRID (object);
 
+	if (self->pool != NULL)
+		g_thread_pool_free (self->pool, FALSE, TRUE);
+	g_clear_pointer (&self->build, build_free);
 	g_clear_pointer (&self->known, g_hash_table_unref);
 	g_clear_pointer (&self->team, _lrg_worker_team_free);
 	g_hash_table_unref (self->shapes);
@@ -1448,6 +1587,8 @@ lrg_air_grid_finalize (GObject *object)
 	g_hash_table_unref (self->unsettled);
 	g_ptr_array_unref (self->materials);
 	g_mutex_clear (&self->lock);
+	g_mutex_clear (&self->made_lock);
+	g_cond_clear (&self->made);
 	G_OBJECT_CLASS (lrg_air_grid_parent_class)->finalize (object);
 }
 
@@ -1463,6 +1604,8 @@ lrg_air_grid_init (LrgAirGrid *self)
 	g_autoptr(LrgAirMaterial) plaster = lrg_air_material_new_preset ("plaster");
 
 	g_mutex_init (&self->lock);
+	g_mutex_init (&self->made_lock);
+	g_cond_init (&self->made);
 	self->shapes = g_hash_table_new_full (NULL, NULL, NULL, shape_free);
 	self->dirty = g_hash_table_new (NULL, NULL);
 	self->unsettled = g_hash_table_new (NULL, NULL);

@@ -183,6 +183,7 @@ ensure (LrgAirComponent *self)
 	min[0] -= 0.5f * self->size[0];
 	min[2] -= 0.5f * self->size[2];
 	_lrg_air_share_set_box (self->world, min, self->size, self->cell > 0.0f ? self->cell : s->cell);
+	_lrg_air_share_set_patient (self->world, self->offline);
 	if (self->with_flow)
 	{
 		self->flow = lrg_air_flow_component_find (self->world);
@@ -868,6 +869,8 @@ lrg_air_component_set_offline (LrgAirComponent *self,
 	g_return_if_fail (LRG_IS_AIR_COMPONENT (self));
 
 	self->offline = offline;
+	if (self->world != NULL)
+		_lrg_air_share_set_patient (self->world, offline);
 	if (self->sound != NULL)
 		lrg_air_sound_set_offline (lrg_air_sound_component_get_sound (self->sound), offline);
 	if (offline)

@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "lrg-air-share-private.h"
+#include "lrg-air-grid-private.h"
 
 struct _AirShare
 {
@@ -38,6 +39,7 @@ typedef struct
 	gfloat     size[3];
 	gfloat     cell;
 	gdouble    cost;             /* ms */
+	gboolean   patient;          /* every step waits for what changed: films */
 } Level;
 
 static void
@@ -173,11 +175,23 @@ _lrg_air_share_sync (AirShare *self,
 	start = g_get_monotonic_time ();
 	(void) lrg_air_grid_sync_world (self->grid, self->world);
 	/* rooms that a wall parts are found one call later */
-	while (lrg_air_grid_update (self->grid) && first)
-		;
+	if (first)
+		while (lrg_air_grid_update (self->grid))
+			;
+	else if (now || level_of (self->world, TRUE)->patient)
+		(void) lrg_air_grid_update (self->grid);
+	else
+		(void) _lrg_air_grid_update_live (self->grid);
 	self->last = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 	if (!first)
 		level_of (self->world, TRUE)->cost += self->last;
+}
+
+void
+_lrg_air_share_set_patient (LrgWorld3D *world,
+                            gboolean    patient)
+{
+	level_of (world, TRUE)->patient = patient;
 }
 
 gdouble

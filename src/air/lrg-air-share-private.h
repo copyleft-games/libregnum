@@ -40,6 +40,11 @@ G_GNUC_INTERNAL LrgAirGrid * _lrg_air_share_get_grid (AirShare     *self);
 G_GNUC_INTERNAL void         _lrg_air_share_sync     (AirShare     *self,
                                                       gboolean      now);
 
+/* Whether steps wait for what changed (films), or have it two steps
+ * later because another thread works it out. */
+G_GNUC_INTERNAL void         _lrg_air_share_set_patient (LrgWorld3D *world,
+                                                         gboolean    patient);
+
 /* What the last call took, ms: 0 when it did nothing. */
 G_GNUC_INTERNAL gdouble      _lrg_air_share_get_last (AirShare     *self);
 
