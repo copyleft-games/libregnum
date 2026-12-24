@@ -26,6 +26,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-light-component.h"
 #include "../world3d/components/lrg-camera-component.h"
 #include "../world3d/components/lrg-audio-source-component.h"
@@ -1256,9 +1257,15 @@ make_mesh (LrgNodeVisual   *visual,
 	g_autoptr(LrgMeshData)  mesh = NULL;
 	g_autoptr(GError)       error = NULL;
 
-	if (!LRG_IS_MESH_RENDERER_COMPONENT (comp) || !lrg_mesh_recipe_is_mesh_file (asset))
+	if (!LRG_IS_MESH_RENDERER_COMPONENT (comp))
 		return;
 	path = resolve_asset_ref (manager, base_dir, asset);
+	if (!lrg_mesh_recipe_is_mesh_file (asset))
+	{
+		/* the renderer loads a model; the grid of the air reads its file */
+		_lrg_mesh_renderer_component_set_mesh_file (LRG_MESH_RENDERER_COMPONENT (comp), path);
+		return;
+	}
 	if (path != NULL)
 		mesh = lrg_mesh_recipe_load_mesh (path, &error);
 	if (mesh != NULL)

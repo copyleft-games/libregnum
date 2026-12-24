@@ -960,6 +960,64 @@ test_load_order (void)
 	run (world, 2);
 }
 
+/* Another file for a landscape is another ground for the air. */
+static void
+test_other_land (void)
+{
+	static const gchar *const texts[2] = {
+		"type: landscape\nseed: 5\ncells: 256\ncell-size: 2\nhills: 0\nrim: 0\n",
+		"type: landscape\nseed: 9\ncells: 256\ncell-size: 2\nhills: 30\nhill-size: 60\ncalm: 0\ncalm-border: 1\nrim: 0\n"
+	};
+	const gfloat              min[3] = { -16.0f, -40.0f, -16.0f };
+	const gfloat              size[3] = { 32.0f, 80.0f, 32.0f };
+	const gfloat              down[3] = { 0.0f, -1.0f, 0.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.5f);
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)    entity = lrg_entity3d_new_with_name ("Land");
+	g_autoptr(LrgComponent)   land = NULL;
+	g_autofree gchar         *dir = g_dir_make_tmp ("air-XXXXXX", NULL);
+	gfloat                    y[2];
+	guint                     i;
+
+	lrg_world3d_add_entity (world, entity);
+	for (i = 0; i < 2; i++)
+	{
+		g_autofree gchar         *path = g_strdup_printf ("%s/%u.landscape.yaml", dir, i);
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+		gfloat                    above[3] = { 0.5f, 0.0f, 0.5f };
+		LrgAirHit                 hit;
+		guint                     k;
+
+		g_assert_true (g_file_set_contents (path, texts[i], -1, NULL));
+		if (i == 0)
+		{
+			land = LRG_COMPONENT (lrg_landscape_component_new (path));
+			lrg_entity3d_add_component (entity, land);
+		}
+		else
+			g_object_set (land, "landscape-path", path, NULL);
+		/* somewhere else than before */
+		for (k = 0; k < 28; k++)
+		{
+			above[0] = -14.5f + (gfloat) k;
+			g_assert_true (lrg_landscape_component_height_at (LRG_LANDSCAPE_COMPONENT (land), above[0], above[2], &y[i]));
+			if (i == 0 || (fabsf (y[1] - y[0]) > 3.0f && fabsf (y[1]) < 35.0f))
+				break;
+		}
+		g_assert_cmpuint (k, <, 28);
+		(void) lrg_air_grid_sync_world (grid, world);
+		while (lrg_air_grid_update (grid))
+			;
+		snap = lrg_air_grid_ref_snapshot (grid);
+		above[1] = y[i] + 4.0f;
+		g_test_message ("ground at %.2f", (gdouble) y[i]);
+		g_assert_true (lrg_air_snapshot_trace (snap, above, down, 60.0f, &hit));
+		g_assert_cmpfloat (fabsf (hit.position[1] - y[i]), <, 1.0f);
+		g_unlink (path);
+	}
+	g_rmdir (dir);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -986,5 +1044,6 @@ main (int   argc,
 	g_test_add_func ("/air/level/save-damaged", test_save_damaged);
 	g_test_add_func ("/air/level/load-without-smoke", test_load_without_smoke);
 	g_test_add_func ("/air/level/load-order", test_load_order);
+	g_test_add_func ("/air/level/other-land", test_other_land);
 	return g_test_run ();
 }

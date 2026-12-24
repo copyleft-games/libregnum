@@ -327,6 +327,29 @@ surface_mark (LrgEntity3D *entity)
 	return g_strdup (material != NULL ? lrg_air_material_get_name (material) : "?");
 }
 
+/* A number that is @object's alone.  Its address is that of another one once it
+ * is gone.  0 for none. */
+static guint64
+number_of (gpointer object)
+{
+	static GQuark  quark = 0;
+	static guint64 last = 0;
+	guint64       *number;
+
+	if (object == NULL)
+		return 0;
+	if (quark == 0)
+		quark = g_quark_from_static_string ("lrg-air-number");
+	number = g_object_get_qdata (G_OBJECT (object), quark);
+	if (number == NULL)
+	{
+		number = g_new (guint64, 1);
+		*number = ++last;
+		g_object_set_qdata_full (G_OBJECT (object), quark, number, g_free);
+	}
+	return *number;
+}
+
 /* ==========================================================================
  * Kinds of components
  * ========================================================================== */
@@ -340,6 +363,9 @@ find_file (LrgMeshRendererComponent *mr)
 
 	if (asset == NULL || *asset == '\0')
 		return NULL;
+	/* the level looked beside itself and in its project */
+	if (_lrg_mesh_renderer_component_get_mesh_file (mr) != NULL)
+		return g_strdup (_lrg_mesh_renderer_component_get_mesh_file (mr));
 	if (manager != NULL)
 		path = lrg_asset_manager_resolve_reference (manager, asset);
 	return path != NULL ? path : g_file_test (asset, G_FILE_TEST_IS_REGULAR) ? g_strdup (asset) : NULL;
@@ -427,9 +453,9 @@ sync_renderer (Sync         *sync,
 	surface = surface_mark (entity);
 	hint = _lrg_air_name_of_material (mr);
 	part = part_of (sync, component,
-	                g_strdup_printf ("%" G_GUINT64_FORMAT ":%s:%p:%d:%g:%g:%g:%s:%s",
+	                g_strdup_printf ("%" G_GUINT64_FORMAT ":%s:%" G_GUINT64_FORMAT ":%d:%g:%g:%g:%s:%s",
 	                                 data != NULL ? _lrg_mesh_renderer_component_get_mesh_data_serial (mr) : 0,
-	                                 asset != NULL ? asset : "", data == NULL && asset == NULL ? (gpointer) model : NULL,
+	                                 asset != NULL ? asset : "", data == NULL && asset == NULL ? number_of (model) : 0,
 	                                 (gint) primitive, (gdouble) params[0], (gdouble) params[1], (gdouble) params[2], surface,
 	                                 hint != NULL ? hint : ""),
 	                &fresh);
@@ -775,6 +801,7 @@ sync_landscape (Sync         *sync,
 	g_autoptr(LrgAirSnapshot) snap = NULL;
 	g_autoptr(LrgMeshData)    mesh = NULL;
 	g_autofree gchar         *surface = NULL;
+	g_autofree gchar         *path = NULL;
 	g_autofree gfloat        *heights = NULL;
 	gfloat                    origin[3];
 	guint                     cells[3];
@@ -790,8 +817,12 @@ sync_landscape (Sync         *sync,
 	if (!is_shown (sync, component, TRUE))
 		return;
 	surface = surface_mark (entity);
+	/* another file is another ground */
+	g_object_get (land, "landscape-path", &path, NULL);
 	part = part_of (sync, component,
-	                g_strdup_printf ("land:%" G_GUINT64_FORMAT ":%s", lrg_entity3d_get_world_version (entity), surface), &fresh);
+	                g_strdup_printf ("land:%" G_GUINT64_FORMAT ":%s:%s", lrg_entity3d_get_world_version (entity), surface,
+	                                 path != NULL ? path : ""),
+	                &fresh);
 	if (!fresh)
 		return;
 	snap = lrg_air_grid_ref_snapshot (sync->grid);

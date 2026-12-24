@@ -83,6 +83,45 @@ is_found (JsonObject  *info,
 	return FALSE;
 }
 
+/* The air sees a mesh whose file lies beside the level, as the level does when it
+ * is played, and one that is named from the project: it shuts the doorway. */
+static void
+test_files (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	static const gchar door[] =
+		"v 3.9 -0.1 1.4\nv 4.1 -0.1 1.4\nv 4.1 2.1 1.4\nv 3.9 2.1 1.4\nv 3.9 -0.1 2.6\nv 4.1 -0.1 2.6\nv 4.1 2.1 2.6\nv 3.9 2.1 2.6\n"
+		"f 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 4 8 7 3\nf 1 5 8 4\nf 2 3 7 6\n";
+	static const gchar *const names[3] = { NULL, "door.obj", "models/door.obj" };
+	guint                     i;
+
+	open_house (f);
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(JsonNode)  keep = NULL;
+		g_autoptr(GError)    error = NULL;
+		g_autofree gchar    *dir = g_build_filename (f->project, i == 1 ? "levels" : "models", NULL);
+		g_autofree gchar    *mesh = g_build_filename (dir, "door.obj", NULL);
+		g_autofree gchar    *path = g_strdup_printf ("%s/levels/shut%u.rlevel", f->project, i);
+		g_autofree gchar    *open = g_strdup_printf ("{'id':1,'method':'level.open','params':{'path':'levels/shut%u.rlevel','force':true}}", i);
+		g_autofree gchar    *text = i == 0 ? g_strdup (house) :
+		                            g_strdup_printf ("%s  - {name: Wooden door, visual: {kind: mesh_asset, asset: %s}}\n", house, names[i]);
+		JsonObject          *info;
+		guint                n;
+
+		g_assert_cmpint (g_mkdir_with_parents (dir, 0755), ==, 0);
+		if (i > 0)
+			g_assert_true (g_file_set_contents (mesh, door, -1, &error));
+		g_assert_true (g_file_set_contents (path, text, -1, &error));
+		efx_ipc_ok (f, open);
+		efx_frames (f, 2);
+		info = ask (f, "{'id':2,'method':'air.info'}", &keep);
+		n = json_array_get_length (json_object_get_array_member (info, "openings"));
+		g_test_message ("%s: %u openings", names[i] != NULL ? names[i] : "no door", n);
+		g_assert_cmpuint (n, ==, i == 0 ? 1 : 0);
+	}
+}
+
 /* What is there before and after the one click, and one undo takes it all back. */
 static void
 test_breathe (EditorAppFixture *f,
@@ -659,6 +698,7 @@ main (int   argc,
 	g_test_add ("/editor-app-air/create", EditorAppFixture, NULL, efx_setup, test_create, efx_teardown);
 	g_test_add ("/editor-app-air/inspector", EditorAppFixture, NULL, efx_setup, test_inspector, efx_teardown);
 	g_test_add ("/editor-app-air/handles", EditorAppFixture, NULL, efx_setup, test_handles, efx_teardown);
+	g_test_add ("/editor-app-air/files", EditorAppFixture, NULL, efx_setup, test_files, efx_teardown);
 	g_test_add ("/editor-app-air/bake", EditorAppFixture, NULL, efx_setup, test_bake, efx_teardown);
 	g_test_add ("/editor-app-air/sounds", EditorAppFixture, NULL, efx_setup, test_sounds, efx_teardown);
 	g_test_add ("/editor-app-air/play", EditorAppFixture, NULL, efx_setup, test_play, efx_teardown);

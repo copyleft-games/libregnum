@@ -700,10 +700,11 @@ editor_air_make_world (LrgEditor    *editor,
 
 	if (type_of ("air3d") == G_TYPE_INVALID && !lrg_engine_startup (lrg_engine_get_default (), error))
 		return NULL;
-	if (project_dir != NULL)
-		dir = g_strdup (project_dir);
-	else if (lrg_editor_get_path (editor) != NULL)
+	/* as when it is played: beside the level, then in the project it is in */
+	if (lrg_editor_get_path (editor) != NULL)
 		dir = g_path_get_dirname (lrg_editor_get_path (editor));
+	else if (project_dir != NULL)
+		dir = g_strdup (project_dir);
 	else
 		dir = g_get_current_dir ();
 	lrg_level_serializer_set_project_root (serializer, project_dir);
