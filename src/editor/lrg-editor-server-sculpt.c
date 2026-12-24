@@ -17,6 +17,7 @@
 #include "lrg-editor-server-private.h"
 #include "lrg-editor.h"
 #include "lrg-editor-sculptor.h"
+#include "lrg-editor-sculptor-private.h"
 #include "lrg-editor-selection.h"
 #include "../animation/lrg-bone.h"
 #include "../animation/lrg-skeleton.h"
@@ -342,11 +343,24 @@ get_sculpt (LrgEditorServer  *server,
 {
 	LrgEditor          *editor = lrg_editor_server_get_editor (server);
 	const gchar        *ref;
+/* A sculpt is not part of what Stop brings back, so nobody touches it while
+ * the level plays. */
+static gboolean
+check_not_playing (LrgEditorServer  *server,
+                   GError          **error)
+{
+	if (!editor_sculptor_get_locked (lrg_editor_server_get_editor (server)))
+		return TRUE;
+	g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+	                     "The level is playing: stop it before you sculpt or save a sculpt");
+	return FALSE;
+}
+
 	LrgNode            *node;
 	LrgSculptComponent *comp;
 	g_autoptr(GError)   local = NULL;
 
-	if (!sp_str (params, "node", FALSE, &ref, error))
+	if (!check_not_playing (server, error) || !sp_str (params, "node", FALSE, &ref, error))
 		return NULL;
 	node = ref != NULL ? lrg_editor_find_node (editor, ref)
 	                   : lrg_editor_selection_get_primary (lrg_editor_get_selection (editor));
@@ -501,8 +515,8 @@ m_sculpt_stroke (LrgEditorServer  *server,
 {
 	LrgEditor          *editor = lrg_editor_server_get_editor (server);
 	LrgNode            *node;
-	LrgSculptComponent *comp = get_sculpt (server, params, &node, error);
-	Stroke             *stroke;
+	LrgSculptComponent *comp;
+	Stroke             *stroke = read_stroke (server, params, lrg_editor_sculptor_get_settings (editor), error);
 	JsonNode           *reply;
 	gboolean            changed;
 
@@ -517,6 +531,12 @@ m_sculpt_stroke (LrgEditorServer  *server,
 		lrg_editor_sculptor_commit (editor, node, "Sculpt");
 	reply = sculpt_json (server, node, comp);
 	json_object_set_boolean_member (json_node_get_object (reply), "changed", changed);
+	comp = get_sculpt (server, params, &node, error);
+	if (comp == NULL)
+	{
+		stroke_free (stroke);
+		return NULL;
+	}
 	return reply;
 }
 
@@ -634,6 +654,8 @@ m_sculpt_save (LrgEditorServer  *server,
 	json_object_set_boolean_member (o, "saved", TRUE);
 	return sp_node (o);
 }
+	if (!check_not_playing (server, error))
+		return NULL;
 
 /* ==========================================================================
  * Files: what the mesh.* jobs share

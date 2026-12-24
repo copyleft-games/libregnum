@@ -24,6 +24,7 @@
 
 #include "lrg-editor-play-session.h"
 #include "lrg-editor.h"
+#include "lrg-editor-sculptor-private.h"
 #include "lrg-project.h"
 #include "lrg-level.h"
 #include "lrg-node.h"
@@ -932,6 +933,7 @@ lrg_editor_play_session_start (LrgEditorPlaySession  *self,
 		return FALSE;
 	}
 
+	editor_sculptor_set_locked (self->editor, TRUE);
 	self->step_once = FALSE;
 	self->time = 0.0;
 	g_object_freeze_notify (G_OBJECT (self));
@@ -1009,6 +1011,8 @@ lrg_editor_play_session_stop (LrgEditorPlaySession *self)
 	g_clear_object (&self->director);
 	g_clear_object (&self->world3d);
 	lrg_editor_play_session_sync_objects (self);
+
+	editor_sculptor_set_locked (self->editor, FALSE);
 
 	/* Undo what was edited during play (it remains redoable), then put
 	 * back the transforms the simulation wrote outside the history. */

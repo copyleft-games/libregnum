@@ -54,7 +54,7 @@ static const gchar * const menu_titles[] = {
 static const gchar * const panel_entries[][2] = {
 	{ "hierarchy", "Hierarchy" }, { "inspector", "Inspector" }, { "viewport", "Viewport" },
 	{ "assets", "Assets" }, { "console", "Console" }, { "history", "History" },
-	{ "problems", "Problems" }, { "tiles", "Tiles" }, { "environment", "Environment" }, { "bake", "Lighting" }, { "render", "Render" }, { "physics", "Physics" }, { "terrain", "Terrain" }, { "navigation", "Navigation" }, { "ai", "AI" }, { "mixer", "Mixer" }, { "timeline", "Timeline" }, { "sequencer", "Sequencer" },
+	{ "problems", "Problems" }, { "tiles", "Tiles" }, { "environment", "Environment" }, { "bake", "Lighting" }, { "render", "Render" }, { "physics", "Physics" }, { "terrain", "Terrain" }, { "sculpt", "Sculpt" }, { "navigation", "Navigation" }, { "ai", "AI" }, { "mixer", "Mixer" }, { "timeline", "Timeline" }, { "sequencer", "Sequencer" },
 	{ "profiler", "Profiler" }, { "frame", "Frame Debugger" }, { "code", "Code" },
 	{ "debug", "Debug" }, { "memory", "Memory" }, { "network", "Network" }, { "sources", "Sources" }
 };

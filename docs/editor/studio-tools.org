@@ -180,7 +180,7 @@ lrgeditorctl mesh bake models/low.glb models/high.glb textures 'maps=["normal","
 #+caption: The Sculpt panel, with the ring of the brush on the surface (catppuccin-mocha)
 [[file:images/sculpt-panel.png]]
 
-Select a primitive or a mesh and press "Sculpt" in the panel. A mesh that is not a =.rmesh= yet is copied to =sculpts/NAME.rmesh=, which the node then shows; this is one step of undo.
+Select a primitive or a mesh and press "Sculpt" in the panel. A mesh that is not a =.rmesh= yet is copied to =sculpts/NAME.rmesh=, which the node then shows; this is one step of undo. The folder is made in the project, or beside the level when there is no project; an untitled level without a project has to be saved first. A click beside the shape copies nothing.
 
 | Input in the viewport | Does |
 |-----------------------+------|
@@ -192,6 +192,8 @@ Select a primitive or a mesh and press "Sculpt" in the panel. A mesh that is not
 | Alt | leaves the button to the camera |
 
 The outer ring is the radius, the inner one the strength. The panel has the [[file:../modules/modelling/sculpt.org::#sculpt-brushes][brushes]], mirror planes, mask buttons and all [[file:../modules/modelling/sculpt.org::#sculpt-settings][settings]]. Set /Detail/ above 0 to let brushes add triangles. Each stroke is one step in the editor's history. Saving the level, or Save in the panel, writes the shapes; playing the level and path tracing it use the saved files.
+
+A sculpt belongs to its file. Nodes that show the same =.rmesh= show and change the same sculpt, and showing another file for a while, or deleting the node, does not drop what is not saved. Saving tries every sculpt; when one cannot be written the save fails with its name and the level stays unsaved. While the level plays, sculpts can be neither changed nor saved, because Stop does not bring them back.
 
 #+begin_src sh
 lrgeditorctl sculpt open --node Head

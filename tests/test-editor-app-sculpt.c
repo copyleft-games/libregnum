@@ -12,6 +12,7 @@
 
 #include "editor-app-fixture.h"
 #include <math.h>
+#include <utime.h>
 
 /* The shell's viewport split, or one of the test's own: headless shells have
  * none. */
@@ -524,6 +525,298 @@ test_direct (EditorAppFixture *f,
 	g_assert_false (lrg_editor_sculptor_is_dirty (f->editor));
 }
 
+/* ==========================================================================
+ * Work that is not saved
+ * ========================================================================== */
+
+static gchar *
+save_level (EditorAppFixture *f)
+{
+	gchar             *path = g_build_filename (f->project, "a.rlevel", NULL);
+	g_autoptr(GError)  error = NULL;
+
+	g_assert_true (lrg_editor_save_level (f->editor, path, &error));
+	g_assert_no_error (error);
+	return path;
+}
+
+static gfloat
+top_on_disk (EditorAppFixture *f,
+             const gchar      *name)
+{
+	g_autofree gchar       *path = g_build_filename (f->project, "sculpts", name, NULL);
+	g_autoptr(LrgMeshData)  mesh = lrg_mesh_data_new_from_file (path, NULL);
+	gfloat                  min[3];
+	gfloat                  max[3];
+
+	g_assert_nonnull (mesh);
+	lrg_mesh_data_get_bounds (mesh, min, max);
+	return max[1];
+}
+
+/* A second node named @name that shows @asset. */
+static LrgNode *
+add_mesh_node (EditorAppFixture *f,
+               const gchar      *name,
+               const gchar      *asset)
+{
+	g_autoptr(LrgNode)       node = lrg_node_new (name);
+	g_autoptr(LrgNodeVisual) visual = lrg_node_visual_new (LRG_NODE_VISUAL_MESH_ASSET);
+
+	lrg_node_visual_set_asset (visual, asset);
+	lrg_node_set_visual (node, visual);
+	lrg_editor_add_node (f->editor, node, NULL);
+	return node;
+}
+
+static void
+assert_refused (EditorAppFixture *f,
+                const gchar      *request,
+                const gchar      *why)
+{
+	g_autofree gchar *reply = efx_ipc (f, request);
+
+	g_assert_nonnull (strstr (reply, "\"error\""));
+	if (strstr (reply, why) == NULL)
+		g_error ("%s -> %s", request, reply);
+}
+
+/* A sculpt that cannot be written: the caller hears of it, the others are
+ * written, and nothing counts as saved. */
+static void
+test_save_fails (EditorAppFixture *f,
+                 gconstpointer     data)
+{
+	LrgNode           *ball = ball_level (f);
+	LrgNode           *other;
+	g_autofree gchar  *level = NULL;
+	g_autofree gchar  *first = NULL;
+	g_autofree gchar  *second = NULL;
+	g_autofree gchar  *bytes = NULL;
+	g_autoptr(GError)  error = NULL;
+	gsize              length = 0;
+
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.open'}");
+	first = g_build_filename (f->project, "sculpts", "ball.rmesh", NULL);
+	second = g_build_filename (f->project, "sculpts", "other.rmesh", NULL);
+	g_assert_true (g_file_get_contents (first, &bytes, &length, NULL));
+	g_assert_true (g_file_set_contents (second, bytes, (gssize) length, NULL));
+	level = save_level (f);
+	g_assert_false (lrg_editor_is_dirty (f->editor));
+	raise_top (f);
+	/* a sculpt alone makes the document dirty */
+	g_assert_true (lrg_editor_is_dirty (f->editor));
+	other = add_mesh_node (f, "Other", "sculpts/other.rmesh");
+	lrg_editor_select (f->editor, other, FALSE);
+	raise_top (f);
+
+	/* a folder is in the way, even for root */
+	g_assert_cmpint (g_unlink (first), ==, 0);
+	g_assert_cmpint (g_mkdir (first, 0755), ==, 0);
+	g_assert_false (lrg_editor_save_level (f->editor, level, &error));
+	g_assert_nonnull (error);
+	g_assert_nonnull (strstr (error->message, "ball.rmesh"));
+	g_assert_true (lrg_editor_is_dirty (f->editor));
+	g_assert_cmpfloat (top_on_disk (f, "other.rmesh"), ==, top_of (sculpt_of (f, other)));
+
+	g_assert_cmpint (g_rmdir (first), ==, 0);
+	g_free (save_level (f));
+	g_assert_false (lrg_editor_is_dirty (f->editor));
+	g_assert_cmpfloat (top_on_disk (f, "ball.rmesh"), ==, top_of (sculpt_of (f, ball)));
+
+	/* back at what is on disk is clean again */
+	raise_top (f);
+	g_assert_true (lrg_editor_is_dirty (f->editor));
+	lrg_editor_undo (f->editor);
+	g_assert_false (lrg_editor_is_dirty (f->editor));
+}
+
+/* The work belongs to the file: showing another one for a while keeps it,
+ * and two nodes with one file share it. */
+static void
+test_by_file (EditorAppFixture *f,
+              gconstpointer     data)
+{
+	LrgNode                  *ball = ball_level (f);
+	LrgNode                  *twin;
+	g_autoptr(LrgNodeVisual)  visual = NULL;
+	g_autofree gchar         *first = NULL;
+	g_autofree gchar         *second = NULL;
+	g_autofree gchar         *bytes = NULL;
+	gsize                     length = 0;
+	gfloat                    top;
+
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.open'}");
+	first = g_build_filename (f->project, "sculpts", "ball.rmesh", NULL);
+	second = g_build_filename (f->project, "sculpts", "other.rmesh", NULL);
+	g_assert_true (g_file_get_contents (first, &bytes, &length, NULL));
+	g_assert_true (g_file_set_contents (second, bytes, (gssize) length, NULL));
+	raise_top (f);
+	top = top_of (sculpt_of (f, ball));
+
+	visual = lrg_node_visual_copy (lrg_node_get_visual (ball));
+	lrg_node_visual_set_asset (visual, "sculpts/other.rmesh");
+	lrg_editor_set_visual (f->editor, ball, visual);
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.open'}");
+	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), <, top);
+	g_assert_true (lrg_editor_sculptor_is_dirty (f->editor));
+	lrg_editor_undo (f->editor);
+	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), ==, top);
+
+	/* another spelling of the same file */
+	twin = add_mesh_node (f, "Twin", "levels/../sculpts/ball.rmesh");
+	g_assert_true (sculpt_of (f, twin) == sculpt_of (f, ball));
+	lrg_editor_select (f->editor, twin, FALSE);
+	raise_top (f);
+	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), >, top);
+
+	/* the nodes go, the work stays until it is saved */
+	top = top_of (sculpt_of (f, ball));
+	lrg_editor_delete_node (f->editor, twin);
+	lrg_editor_delete_node (f->editor, ball);
+	g_free (save_level (f));
+	g_assert_cmpfloat (top_on_disk (f, "ball.rmesh"), ==, top);
+
+	lrg_editor_new_level (f->editor, "next");
+	g_assert_false (lrg_editor_sculptor_is_dirty (f->editor));
+}
+
+/* Without a place for the file nothing is made. */
+static void
+test_no_place (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	g_autoptr(LrgNode)        node = lrg_node_new ("Loose");
+	g_autoptr(LrgNodeVisual)  visual = lrg_node_visual_new (LRG_NODE_VISUAL_PRIMITIVE);
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *path = NULL;
+	guint                     undo;
+
+	lrg_node_visual_set_primitive (visual, LRG_PRIMITIVE_CUBE);
+	lrg_node_set_visual (node, visual);
+	lrg_editor_new_level (f->editor, "untitled");
+	lrg_editor_add_node (f->editor, node, NULL);
+	undo = lrg_editor_get_undo_count (f->editor);
+	g_assert_null (lrg_editor_sculptor_open (f->editor, node, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_FILENAME);
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undo);
+	g_assert_false (g_file_test ("sculpts", G_FILE_TEST_EXISTS));
+	g_clear_error (&error);
+
+	/* beside a level without a project */
+	path = g_build_filename (f->dir, "loose.rlevel", NULL);
+	g_assert_true (lrg_editor_save_level (f->editor, path, &error));
+	g_assert_nonnull (lrg_editor_sculptor_open (f->editor, node, &error));
+	g_assert_no_error (error);
+	g_assert_cmpstr (lrg_node_visual_get_asset (lrg_node_get_visual (node)), ==, "sculpts/loose.rmesh");
+	g_clear_pointer (&path, g_free);
+	path = g_build_filename (f->dir, "sculpts", "loose.rmesh", NULL);
+	g_assert_true (g_file_test (path, G_FILE_TEST_IS_REGULAR));
+}
+
+/* Stop would not bring a sculpt back: hands off while the level plays. */
+static void
+test_playing (EditorAppFixture *f,
+              gconstpointer     data)
+{
+	LrgNode              *ball = ball_level (f);
+	LrgEditorSculptPanel *panel = present (f);
+	g_autofree gchar     *before = NULL;
+	g_autofree gchar     *after = NULL;
+	gfloat                top;
+
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.open'}");
+	g_free (save_level (f));
+	raise_top (f);
+	top = top_of (sculpt_of (f, ball));
+	before = content_of (f, "sculpts/ball.rmesh");
+	efx_ipc_ok (f, "{'id':1,'method':'play.start'}");
+	efx_frames (f, 3);
+	assert_refused (f, "{'id':1,'method':'sculpt.stroke','params':{'brush':'inflate','points':[[0,0.5,0]]}}", "playing");
+	assert_refused (f, "{'id':1,'method':'sculpt.save'}", "playing");
+	click_named (f, "sculpt-mask-fill");
+	efx_click_widget (f, efx_find (f, "sculpt-save"));
+	lrg_editor_sculpt_panel_set_active (panel, TRUE);
+	g_assert_false (lrg_editor_sculpt_panel_get_active (panel));
+	after = content_of (f, "sculpts/ball.rmesh");
+	g_assert_cmpstr (before, ==, after);
+	efx_ipc_ok (f, "{'id':1,'method':'play.stop'}");
+	efx_frames (f, 3);
+	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), ==, top);
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.save'}");
+	g_assert_false (lrg_editor_sculptor_is_dirty (f->editor));
+}
+
+/* A click beside a primitive leaves it one. */
+static void
+test_click_beside (EditorAppFixture *f,
+                   gconstpointer     data)
+{
+	LrgEditorSculptPanel     *panel;
+	g_autoptr(LrgNode)        box = lrg_node_new ("Crate");
+	g_autoptr(LrgNodeVisual)  visual = lrg_node_visual_new (LRG_NODE_VISUAL_PRIMITIVE);
+	g_autofree gchar         *path = NULL;
+	guint                     undo;
+	gfloat                    x;
+	gfloat                    y;
+
+	ball_level (f);
+	panel = present (f);
+	make_split (f);
+	camera_front (f);
+	lrg_editor_sculpt_panel_set_active (panel, TRUE);
+	lrg_node_visual_set_primitive (visual, LRG_PRIMITIVE_CUBE);
+	lrg_node_set_visual (box, visual);
+	lrg_editor_add_node (f->editor, box, NULL);
+	lrg_editor_select (f->editor, box, FALSE);
+	efx_frames (f, 3);
+	path = g_build_filename (f->project, "sculpts", "crate.rmesh", NULL);
+
+	undo = lrg_editor_get_undo_count (f->editor);
+	to_canvas (f, 1.1f, 0.9f, 0.0f, &x, &y);
+	efx_click (f, x, y);
+	efx_frames (f, 2);
+	g_assert_cmpint (lrg_node_visual_get_kind (lrg_node_get_visual (box)), ==, LRG_NODE_VISUAL_PRIMITIVE);
+	g_assert_false (g_file_test (path, G_FILE_TEST_EXISTS));
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undo);
+
+	/* and one on it starts */
+	lrg_editor_select (f->editor, box, FALSE);
+	to_canvas (f, 0.05f, 0.05f, 0.5f, &x, &y);
+	efx_click (f, x, y);
+	efx_frames (f, 2);
+	g_assert_cmpint (lrg_node_visual_get_kind (lrg_node_get_visual (box)), ==, LRG_NODE_VISUAL_MESH_ASSET);
+	g_assert_true (g_file_test (path, G_FILE_TEST_EXISTS));
+}
+
+/* Escape during a stroke is not an edit: what was undone can be redone. */
+static void
+test_escape (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	LrgNode              *ball = ball_level (f);
+	LrgEditorSculptPanel *panel = present (f);
+	LrgEditorView         view;
+	gfloat                flat;
+	gfloat                top;
+
+	camera_front (f);
+	lrg_editor_sculpt_panel_set_active (panel, TRUE);
+	flat = top_of (sculpt_of (f, ball));
+	raise_top (f);
+	top = top_of (sculpt_of (f, ball));
+	lrg_editor_undo (f->editor);
+	lrg_editor_view_state_get_view (lrg_editor_app_get_view_state (f->app), 0, &view);
+	view.width = 640;
+	view.height = 480;
+	g_assert_true (lrg_editor_sculpt_panel_viewport_press (panel, &view, 320.0f, 240.0f, 1.0f, 0));
+	g_assert_true (lrg_editor_sculpt_panel_viewport_key (panel, GRL_KEY_ESCAPE, 0));
+	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), ==, flat);
+	g_assert_true (lrg_editor_can_redo (f->editor));
+	lrg_editor_redo (f->editor);
+	g_assert_cmpfloat (top_of (sculpt_of (f, ball)), ==, top);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -535,6 +828,12 @@ main (int    argc,
 	g_test_add ("/editor-app/sculpt/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	g_test_add ("/editor-app/sculpt/direct", EditorAppFixture, NULL, efx_setup, test_direct, efx_teardown);
 	g_test_add ("/editor-app/sculpt/viewport", EditorAppFixture, NULL, efx_setup, test_viewport, efx_teardown);
+	g_test_add ("/editor-app/sculpt/save-fails", EditorAppFixture, NULL, efx_setup, test_save_fails, efx_teardown);
+	g_test_add ("/editor-app/sculpt/by-file", EditorAppFixture, NULL, efx_setup, test_by_file, efx_teardown);
+	g_test_add ("/editor-app/sculpt/no-place", EditorAppFixture, NULL, efx_setup, test_no_place, efx_teardown);
+	g_test_add ("/editor-app/sculpt/playing", EditorAppFixture, NULL, efx_setup, test_playing, efx_teardown);
+	g_test_add ("/editor-app/sculpt/click-beside", EditorAppFixture, NULL, efx_setup, test_click_beside, efx_teardown);
+	g_test_add ("/editor-app/sculpt/escape", EditorAppFixture, NULL, efx_setup, test_escape, efx_teardown);
 
 	return g_test_run ();
 }
