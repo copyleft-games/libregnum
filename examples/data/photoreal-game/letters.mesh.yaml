@@ -1,0 +1,9 @@
+# letters.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The name on the board.
+shape: letters.shape.yaml
+cell-size: 0.011
+simplify: 0.0008

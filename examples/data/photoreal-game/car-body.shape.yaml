@@ -1,0 +1,69 @@
+# car-body.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A small old car, 3.8 m long, facing +X: its painted body, a shell with room
+# for people and openings for windows. car-window-*.shape.yaml, the nodes of the
+# flat panes in car.rprefab and car-lining.shape.yaml share its planes.
+version: 1
+shape:
+  type: subtract
+  smooth: 0.012
+  children:
+    - type: union
+      smooth: 0.07
+      children:
+        - {type: box, name: hull, size: [3.72, 0.52, 1.58], round: 0.2, location: [0, 0.60, 0]}
+        - {type: box, name: hood, size: [1.45, 0.34, 1.38], round: 0.15, location: [1.02, 0.80, 0], rotation: [0, 0, -0.06]}
+        - type: intersect
+          smooth: 0.09
+          children:
+            - {type: box, name: roof, size: [3.4, 1.06, 1.56], location: [-0.4, 1.03, 0]}
+            - {type: plane, normal: [0.735, 0.678, 0], offset: 1.224}
+            - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.883}
+            - {type: plane, normal: [0, 0.251, 0.968], offset: 0.957}
+            - {type: plane, normal: [0, 0.251, -0.968], offset: 0.957}
+        - type: mirror
+          axis: z
+          children:
+            - {type: ellipsoid, name: front wing, radii: [0.62, 0.40, 0.17], location: [1.18, 0.56, 0.71]}
+            - {type: ellipsoid, name: rear wing, radii: [0.66, 0.42, 0.17], location: [-1.18, 0.56, 0.71]}
+            - {type: cylinder, name: headlight pod, radius: 0.135, height: 0.40, round: 0.02, location: [1.655, 0.73, 0.55], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, name: rear light pod, radius: 0.105, height: 0.30, round: 0.02, location: [-1.71, 0.72, 0.58], rotation: [0, 0, 1.5708]}
+            - {type: ellipsoid, name: mirror, radii: [0.065, 0.075, 0.105], location: [0.495, 1.06, 0.87]}
+            - {type: capsule, name: mirror arm, from: [0.55, 1.00, 0.70], to: [0.525, 1.045, 0.84], radius: 0.022}
+    - type: union
+      children:
+        - type: mirror
+          axis: z
+          children:
+            - {type: cylinder, name: front arch, radius: 0.385, height: 0.52, location: [1.18, 0.33, 0.82], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, name: rear arch, radius: 0.385, height: 0.52, location: [-1.18, 0.33, 0.82], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, name: headlight bowl, radius: 0.110, height: 0.24, location: [1.80, 0.73, 0.55], rotation: [0, 0, 1.5708]}
+            - {type: box, name: back of the mirror, size: [0.10, 0.2, 0.20], location: [0.432, 1.06, 0.88]}
+        # the inside
+        - type: intersect
+          smooth: 0.05
+          children:
+            - {type: box, name: room under the roof, size: [3.4, 0.635, 1.56], location: [-0.4, 1.1975, 0]}
+            - {type: plane, normal: [0.735, 0.678, 0], offset: 1.179}
+            - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.838}
+            - {type: plane, normal: [0, 0.251, 0.968], offset: 0.912}
+            - {type: plane, normal: [0, 0.251, -0.968], offset: 0.912}
+        - {type: box, name: room between the doors, size: [1.54, 0.56, 1.40], round: 0.05, location: [0.01, 0.64, 0]}
+        - {type: box, name: footwell, size: [0.6, 0.42, 0.98], round: 0.05, location: [0.68, 0.57, 0]}
+        - {type: box, name: room for the back seat, size: [0.9, 0.62, 1.00], round: 0.05, location: [-1.05, 0.71, 0]}
+        # the openings: windscreen, rear window, a door and a rear side window on both sides
+        - {type: box, name: windscreen, size: [0.36, 0.5, 1.12], round: 0.06, location: [0.521, 1.24, 0], rotation: [0, 0, 0.7451]}
+        - {type: box, name: rear window, size: [0.36, 0.4, 1.02], round: 0.06, location: [-1.447, 1.24, 0], rotation: [0, 0, 2.5902]}
+        - type: intersect
+          smooth: 0.03
+          children:
+            - {type: box, name: door windows, size: [1.6, 0.42, 3.0], location: [0.34, 1.235, 0]}
+            - {type: plane, normal: [0.735, 0.678, 0], offset: 1.105}
+        - type: intersect
+          smooth: 0.03
+          children:
+            - {type: box, name: rear side windows, size: [1.6, 0.42, 3.0], location: [-1.36, 1.235, 0]}
+            - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.765}

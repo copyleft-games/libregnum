@@ -1,0 +1,43 @@
+#+title: Path Tracer Showcase
+#+description: Walkthrough of examples/path-tracer-showcase.c: a still life on a lake rendered with LrgPathTracer, with instanced translucent feathers, glass, lacquer, copper, velvet, a backlit plant, a spinning coin, an area light, water and a painted sky
+#+authors: Ben Doty
+#+categories: libregnum examples lighting rendering
+#+created: 2026-12-22T23:30:00-05:00
+
+* Path Tracer Showcase
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-showcase
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Examples > Path Tracer Showcase
+#+end_quote
+
+=examples/path-tracer-showcase.c= describes a stone in a lake at sunset and lets [[file:../modules/lighting/path-tracer.org][LrgPathTracer]] photograph it. It is headless and uses no asset files.
+
+[[file:images/path-tracer-showcase.png]]
+
+| In the picture | How |
+|----------------+-----|
+| Ball of feathers | one feather mesh with a shaft and a vane slot, 2600 instances with a colour each; =translucency= lets the sun through |
+| Green glass | =transmission=, =attenuation_color= / =attenuation_distance=; its tinted shadow is the default without caustics |
+| Red ball | metallic red under =clearcoat= |
+| Copper, velvet | =metallic= with =roughness= 0.32; =sheen= |
+| Plant | vertex colours, =translucency= with a yellow tint, the sun behind it |
+| Coin | a start and an end transform and an open shutter |
+| Lamp | =lrg_path_tracer_add_area_light()= with a sphere |
+| Lake | =LrgPathTracerWater= with 48 random waves and one ring |
+| Sky and hills | an =LrgHdrImage= painted with =lrg_noise_fbm3()=, as the environment |
+| Blurred distance | =lrg_path_tracer_set_lens()=, f/2 with seven blades |
+
+** Building and running
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-showcase-run
+:END:
+#+begin_src sh
+make -j8 && make -C examples build/release/examples/path-tracer-showcase
+./examples/build/release/examples/path-tracer-showcase                      # 640x360, 64 samples
+./examples/build/release/examples/path-tracer-showcase --samples 512 --size 1920x1080 --out shots
+./examples/build/release/examples/path-tracer-showcase --extra              # also noisy, albedo, normal
+#+end_src
+
+=--time-limit= stops after some seconds with the samples it has, =--threads= leaves processors free.

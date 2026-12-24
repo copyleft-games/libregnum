@@ -101,6 +101,7 @@ TEST_SOURCES := \
 	test-world3d-components.c \
 	test-level-instantiate-3d.c \
 	test-material.c \
+	test-look.c \
 	test-shader-asset.c \
 	test-shader-graph.c \
 	test-pbr.c \
@@ -113,6 +114,12 @@ TEST_SOURCES := \
 	test-post-stack.c \
 	test-post-cpu.c \
 	test-render-pipeline.c \
+	test-render-quality.c \
+	test-ray-tracing.c \
+	test-photoreal.c \
+	test-glass.c \
+	test-wet-weather.c \
+	test-lamps.c \
 	test-level-look.c \
 	test-shape.c \
 	test-broadphase.c \
@@ -142,12 +149,34 @@ TEST_SOURCES := \
 	test-screenshot-frames.c \
 	test-world-adapter.c \
 	test-sprite-sheet-builder.c \
+	test-sprite-baker.c \
 	test-sprite-animation.c \
 	test-lightmap-bake.c \
+	test-mesh-data.c \
+	test-modelling.c \
+	test-sculpt.c \
+	test-sculpt-component.c \
+	test-person.c \
+	test-generated-assets.c \
+	test-mesh-boolean.c \
+	test-path-tracer.c \
+	test-path-tracer-world.c \
+	test-gltf-writer.c \
+	test-mesh-painter.c \
+	test-mesh-baker.c \
+	test-auto-rig.c \
+	test-groom.c \
+	test-asset-generation.c \
+	test-studio.c \
+	test-studio-api.c \
+	test-studio-api-cinematic.c \
+	test-studio-api-editor.c \
 	test-probe-grid.c \
 	test-gltf-animation.c \
 	test-anim-graph.c \
 	test-sequence.c \
+	test-cinematic.c \
+	test-cutscene.c \
 	test-skeleton2d.c \
 	test-lip-sync.c \
 	test-skeleton2d-character.c \
@@ -376,7 +405,9 @@ TEST_SOURCES := \
 	test-editor-app-vfx.c \
 	test-editor-app-terrain.c \
 	test-editor-app-voxel.c \
+	test-editor-app-sculpt.c \
 	test-editor-app-destruction.c \
+	test-editor-app-studio.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \
@@ -419,6 +450,10 @@ TEST_SOURCES := \
 	test-image-canvas.c \
 	test-sdf.c \
 	test-noise.c \
+	test-procedural-texture.c \
+	test-backdrop.c \
+	test-asset-cache.c \
+	test-landscape.c \
 	test-destruction-material.c \
 	test-damage-event.c \
 	test-destructible.c \
@@ -441,6 +476,7 @@ TEST_SOURCES := \
 	test-destruction-2d.c \
 	test-voxel-destructible.c \
 	test-editor-destruction.c \
+	test-editor-studio.c \
 	test-destruction-golden.c \
 	test-detmath.c \
 	test-physics2d-contacts.c \
@@ -474,6 +510,11 @@ TEST_SOURCES := \
 	test-image-raster.c \
 	test-cookbook.c \
 	test-image-document.c \
+	test-palette.c \
+	test-pixel-painter.c \
+	test-pixel-cleanup.c \
+	test-pixel-animation.c \
+	test-tile-generator.c \
 	test-vector-image.c \
 	test-reel.c \
 	test-term.c \
@@ -670,7 +711,7 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 check-api-coverage:
@@ -689,6 +730,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.28 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.31 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.33 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.34 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
@@ -836,8 +878,9 @@ $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDD
 # The contact-state test calls G_GNUC_INTERNAL functions of lrg-dynamics.c
 # (lrg_dyn_save/check/load_contact_state), which the shared library hides:
 # it links the static library instead, and never the shared one, so the
-# process holds one copy of every GType.
-$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT): test-dynamics-contact-state.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
+# process holds one copy of every GType.  So does the test of the ray traced
+# reflections (LrgRayScene is internal).
+$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_GUARD_OBJ) -Wl,--allow-multiple-definition $(LIBREGNUM_STATIC) $(DEP_LIBS) $(PLATFORM_LIBS) $(filter-out -l$(LIB_NAME),$(TEST_LIBS))
 

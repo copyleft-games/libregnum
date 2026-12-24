@@ -125,6 +125,8 @@ static const PrefEntry server_entries[] = {
 	{ "server-enabled", "Start the server", "IPC server", NULL,
 	  "Emacs, lrgeditorctl and MCP clients connect through it" },
 	{ "server-socket", "Socket path", "IPC server", NULL, "Empty: $XDG_RUNTIME_DIR/libregnum/editor-PID.sock" },
+	{ "asset-generator", "Asset generator", "Asset generation", NULL,
+	  "Empty: off. ai:openai, ai:gemini, ai:grok, ai:openai-compatible, the YAML description of a service, or mock" },
 };
 
 typedef struct

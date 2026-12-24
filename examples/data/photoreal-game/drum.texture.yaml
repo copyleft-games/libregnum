@@ -1,0 +1,26 @@
+# drum.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Blue paint over rust.
+version: 1
+name: drum
+seed: 14
+plane_size: 1
+height_scale: 0.003
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: rust, type: fbm, params: {octaves: 6, seed: 2}, inputs: {position: here.position, scale: 4}}
+  - {id: fine, type: fbm, params: {octaves: 5, seed: 3}, inputs: {position: here.position, scale: 22}}
+  - {id: mix, type: lerp, inputs: {a: rust.out, b: fine.out, t: 0.3}}
+  - {id: bare, type: smoothstep, inputs: {edge0: 0.54, edge1: 0.58, x: mix.out}}
+  - id: iron
+    type: ramp
+    params: {stops: [{at: 0.2, color: "#4a2a1a"}, {at: 0.6, color: "#7a4526"}, {at: 0.9, color: "#94603a"}]}
+    inputs: {t: fine.out}
+  - {id: skin, type: blend, inputs: {a: "#2f4a5c", b: iron.rgb, t: bare.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.42, b: 0.9, t: bare.out}}
+  - {id: high, type: lerp, inputs: {a: 0.6, b: fine.out, t: bare.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: high.out}}

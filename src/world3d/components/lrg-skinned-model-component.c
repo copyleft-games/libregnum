@@ -16,6 +16,8 @@
 #include <rlgl.h>
 
 #include "lrg-skinned-model-component.h"
+#include "../lrg-world3d-renderer-private.h"
+#include "../../graphics/lrg-gpu-skin-private.h"
 #include "../lrg-entity3d.h"
 #include "../../core/lrg-asset-manager.h"
 
@@ -51,7 +53,26 @@ struct _LrgSkinnedModelComponent
 	guint              palette_serial;
 	guint              skinned_serial;  /* palette the model was last skinned with */
 	GrlModel          *skinned_model;   /* the model that serial belongs to */
+
+	/* 0.34: posed on the graphics card */
+	gboolean           gpu_skinning;
+	LrgGpuSkin        *gpu_skin;        /* nullable */
+	GrlModel          *gpu_model;       /* the model it belongs to, or that cannot (a reference) */
+
+	/* the part of the resting body each bone moves, for the bounds of a pose */
+	GrlModel          *boxed_model;     /* the model they belong to (a reference) */
+	BoundingBox       *bone_boxes;      /* N_BOXES; min above max: moves nothing */
+
+	/* simpler, for ray traced reflections */
+	GrlModel          *stand_in;        /* nullable */
+	GPtrArray         *stand_in_materials;
+
+	/* posed vertices and normals of meshes without buffers of their own for them */
+	GArray            *posed[2];        /* of gfloat, nullable */
 };
+
+/* a mesh names its bones with a byte; one more for meshes without bones */
+#define N_BOXES (257)
 
 G_DEFINE_FINAL_TYPE (LrgSkinnedModelComponent, lrg_skinned_model_component, LRG_TYPE_COMPONENT)
 
@@ -76,6 +97,7 @@ enum
 	PROP_MATERIAL,
 	PROP_SKELETON,
 	PROP_SKINNED_MESH,
+	PROP_GPU_SKINNING,
 	N_PROPS
 };
 
@@ -164,15 +186,143 @@ lrg_skinned_model_component_update (LrgComponent *component,
 	lrg_model_animator_advance (self->animator, &self->state, (gdouble) delta);
 }
 
+static void
+drop_gpu_skin (LrgSkinnedModelComponent *self)
+{
+	g_clear_pointer (&self->gpu_skin, _lrg_gpu_skin_free);
+	g_clear_object (&self->gpu_model);
+}
+
+static void
+box_add (BoundingBox *box,
+         Vector3      at)
+{
+	box->min.x = MIN (box->min.x, at.x);
+	box->min.y = MIN (box->min.y, at.y);
+	box->min.z = MIN (box->min.z, at.z);
+	box->max.x = MAX (box->max.x, at.x);
+	box->max.y = MAX (box->max.y, at.y);
+	box->max.z = MAX (box->max.z, at.z);
+}
+
+static Vector3
+transformed (const Matrix *m,
+             Vector3       at)
+{
+	Vector3 out;
+
+	out.x = m->m0 * at.x + m->m4 * at.y + m->m8 * at.z + m->m12;
+	out.y = m->m1 * at.x + m->m5 * at.y + m->m9 * at.z + m->m13;
+	out.z = m->m2 * at.x + m->m6 * at.y + m->m10 * at.z + m->m14;
+	return out;
+}
+
+/* Finds what each bone of @model moves. */
+static void
+measure_bones (LrgSkinnedModelComponent *self,
+               GrlModel                 *grl,
+               const Model              *model)
+{
+	gint i, v, k;
+
+	g_set_object (&self->boxed_model, grl);
+	if (self->bone_boxes == NULL)
+		self->bone_boxes = g_new (BoundingBox, N_BOXES);
+	for (i = 0; i < N_BOXES; i++)
+	{
+		self->bone_boxes[i].min.x = self->bone_boxes[i].min.y = self->bone_boxes[i].min.z = G_MAXFLOAT;
+		self->bone_boxes[i].max.x = self->bone_boxes[i].max.y = self->bone_boxes[i].max.z = -G_MAXFLOAT;
+	}
+	for (i = 0; i < model->meshCount; i++)
+	{
+		const Mesh *mesh = &model->meshes[i];
+		gboolean    boned = mesh->boneIndices != NULL && mesh->boneWeights != NULL;
+
+		for (v = 0; mesh->vertices != NULL && v < mesh->vertexCount; v++)
+		{
+			const Vector3 at = { mesh->vertices[3 * v], mesh->vertices[3 * v + 1], mesh->vertices[3 * v + 2] };
+			gfloat        sum = 0.0f;
+
+			for (k = 0; boned && k < 4; k++)
+			{
+				if (mesh->boneWeights[4 * v + k] <= 0.0f)
+					continue;
+				sum += mesh->boneWeights[4 * v + k];
+				box_add (&self->bone_boxes[mesh->boneIndices[4 * v + k]], at);
+			}
+			if (!boned)
+				box_add (&self->bone_boxes[N_BOXES - 1], at);
+			else if (sum <= 0.0f)
+				box_add (&self->bone_boxes[mesh->boneIndices[4 * v]], at);
+		}
+	}
+}
+
+/* A box around the pose of the palette.  A vertex lies between the places its
+ * bones take it to, so the moved boxes of all bones hold the whole body,
+ * whichever bone carries it away. */
+static gboolean
+pose_bounds (LrgSkinnedModelComponent *self,
+             GrlModel                 *grl,
+             LrgBoundingBox3D         *out)
+{
+	const Model  *model = (const Model *) grl_model_get_handle (grl);
+	const gfloat *palette = (const gfloat *) (gpointer) self->palette->data;
+	const guint   n_bones = self->palette->len / 16;
+	BoundingBox   all = { { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT }, { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT } };
+	guint         i, corner;
+
+	if (model == NULL)
+		return FALSE;
+	if (self->boxed_model != grl)
+		measure_bones (self, grl, model);
+	for (i = 0; i < N_BOXES; i++)
+	{
+		const BoundingBox *box = &self->bone_boxes[i];
+		const gfloat      *m = i < n_bones && i < N_BOXES - 1 ? palette + 16 * i : NULL;
+
+		if (box->min.x > box->max.x)
+			continue;
+		for (corner = 0; corner < 8; corner++)
+		{
+			const gfloat x = (corner & 1) != 0 ? box->max.x : box->min.x;
+			const gfloat y = (corner & 2) != 0 ? box->max.y : box->min.y;
+			const gfloat z = (corner & 4) != 0 ? box->max.z : box->min.z;
+			Vector3      at = { x, y, z };
+
+			/* a joint without a bone stays where it is */
+			if (m != NULL)
+			{
+				at.x = m[0] * x + m[4] * y + m[8] * z + m[12];
+				at.y = m[1] * x + m[5] * y + m[9] * z + m[13];
+				at.z = m[2] * x + m[6] * y + m[10] * z + m[14];
+			}
+			box_add (&all, transformed (&model->transform, at));
+		}
+	}
+	if (all.min.x > all.max.x)
+		return FALSE;
+	out->min.x = all.min.x;
+	out->min.y = all.min.y;
+	out->min.z = all.min.z;
+	out->max.x = all.max.x;
+	out->max.y = all.max.y;
+	out->max.z = all.max.z;
+	return TRUE;
+}
+
 static gboolean
 lrg_skinned_model_component_get_bounds (LrgComponent     *component,
                                         LrgBoundingBox3D *out_local)
 {
-	GrlModel       *model = lrg_skinned_model_component_get_model (LRG_SKINNED_MODEL_COMPONENT (component));
-	GrlBoundingBox *box;
+	LrgSkinnedModelComponent *self = LRG_SKINNED_MODEL_COMPONENT (component);
+	GrlModel                 *model = lrg_skinned_model_component_get_model (self);
+	GrlBoundingBox           *box;
 
 	if (model == NULL)
 		return FALSE;
+	if (self->palette->len > 0 && pose_bounds (self, model, out_local))
+		return TRUE;
 	box = grl_model_get_bounding_box (model);
 	if (box == NULL)
 		return FALSE;
@@ -239,6 +389,14 @@ item_set_material (LrgSkinnedModelComponent *self,
 	item->flags = (LrgRenderItemFlags) flags;
 }
 
+void
+_lrg_skinned_model_component_pose_mesh (LrgSkinnedModelComponent *self)
+{
+	if (self->skinned_mesh != NULL && self->palette->len > 0 &&
+	    self->palette->len >= 16 * lrg_skinned_mesh_get_bone_count (self->skinned_mesh))
+		lrg_skinned_mesh_set_palette (self->skinned_mesh, (const gfloat *) (gpointer) self->palette->data);
+}
+
 /* Draws the skinned mesh of a CUSTOM item with the component's palette. */
 static void
 draw_skinned_mesh (const LrgRenderItem *item,
@@ -251,9 +409,7 @@ draw_skinned_mesh (const LrgRenderItem *item,
 
 	if (self->skinned_mesh == NULL)
 		return;
-	if (self->palette->len >= 16 * lrg_skinned_mesh_get_bone_count (self->skinned_mesh) &&
-	    self->palette->len > 0)
-		lrg_skinned_mesh_set_palette (self->skinned_mesh, (const gfloat *) (gpointer) self->palette->data);
+	_lrg_skinned_model_component_pose_mesh (self);
 	lrg_skinned_mesh_set_tint (self->skinned_mesh,
 	                           (guint8) (CLAMP (item->color[0], 0.0f, 1.0f) * 255.0f),
 	                           (guint8) (CLAMP (item->color[1], 0.0f, 1.0f) * 255.0f),
@@ -308,9 +464,90 @@ collect_skinned_mesh (LrgSkinnedModelComponent *self,
 		lrg_render_list_add (list, &item);
 }
 
-/* CPU-skins every skinned mesh of @model with the palette (the same math
- * as raylib's CPU skinning, from our palette instead of a clip) and
- * re-uploads the position and normal buffers. */
+static gfloat *
+posed_buffer (LrgSkinnedModelComponent *self,
+              guint                     which,
+              gint                      n_vertices)
+{
+	if (self->posed[which] == NULL)
+		self->posed[which] = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_array_set_size (self->posed[which], (guint) n_vertices * 3);
+	return (gfloat *) (gpointer) self->posed[which]->data;
+}
+
+/* The vertices and normals of @mesh in the pose of @pal: the same math as
+ * raylib's CPU skinning, from our palette instead of a clip. */
+static void
+pose_vertices (const Mesh   *mesh,
+               const gfloat *pal,
+               guint         n_bones,
+               gfloat       *posed,
+               gfloat       *posed_normals)
+{
+	gint v, k;
+
+	for (v = 0; v < mesh->vertexCount; v++)
+	{
+		const gfloat *p = &mesh->vertices[3 * v];
+		const gfloat *nrm = mesh->normals != NULL ? &mesh->normals[3 * v] : NULL;
+		gfloat        op[3] = { 0.0f, 0.0f, 0.0f }, on[3] = { 0.0f, 0.0f, 0.0f };
+		gfloat        total = 0.0f;
+
+		for (k = 0; k < 4; k++)
+		{
+			gfloat        w = mesh->boneWeights[4 * v + k];
+			guint         b = mesh->boneIndices[4 * v + k];
+			const gfloat *m;
+
+			if (w <= 0.0f || b >= n_bones)
+				continue;
+			m = pal + 16 * b;
+			op[0] += w * (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]);
+			op[1] += w * (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]);
+			op[2] += w * (m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]);
+			if (nrm != NULL)
+			{
+				/* rigid bones: the upper 3x3 is a rotation (scale is renormalised) */
+				on[0] += w * (m[0] * nrm[0] + m[4] * nrm[1] + m[8] * nrm[2]);
+				on[1] += w * (m[1] * nrm[0] + m[5] * nrm[1] + m[9] * nrm[2]);
+				on[2] += w * (m[2] * nrm[0] + m[6] * nrm[1] + m[10] * nrm[2]);
+			}
+			total += w;
+		}
+		if (total <= 0.0f)
+		{
+			op[0] = p[0];
+			op[1] = p[1];
+			op[2] = p[2];
+			if (nrm != NULL)
+			{
+				on[0] = nrm[0];
+				on[1] = nrm[1];
+				on[2] = nrm[2];
+			}
+		}
+		posed[3 * v] = op[0];
+		posed[3 * v + 1] = op[1];
+		posed[3 * v + 2] = op[2];
+		if (nrm != NULL)
+		{
+			gfloat l = sqrtf (on[0] * on[0] + on[1] * on[1] + on[2] * on[2]);
+
+			if (l > 1e-8f)
+			{
+				on[0] /= l;
+				on[1] /= l;
+				on[2] /= l;
+			}
+			posed_normals[3 * v] = on[0];
+			posed_normals[3 * v + 1] = on[1];
+			posed_normals[3 * v + 2] = on[2];
+		}
+	}
+}
+
+/* CPU-skins every skinned mesh of @model with the palette and re-uploads the
+ * position and normal buffers. */
 static gboolean
 skin_model_with_palette (LrgSkinnedModelComponent *self,
                          GrlModel                 *grl)
@@ -324,88 +561,81 @@ skin_model_with_palette (LrgSkinnedModelComponent *self,
 		return FALSE;
 	if (self->skinned_model == grl && self->skinned_serial == self->palette_serial)
 		return FALSE;
+	if (self->gpu_skinning && n_bones <= LRG_GPU_SKIN_MAX_BONES)
+	{
+		if (self->gpu_model != grl)
+		{
+			drop_gpu_skin (self);
+			self->gpu_model = g_object_ref (grl);
+			self->gpu_skin = _lrg_gpu_skin_new (model);
+		}
+		if (self->gpu_skin != NULL)
+		{
+			_lrg_gpu_skin_run (self->gpu_skin, pal, n_bones);
+			self->skinned_model = grl;
+			self->skinned_serial = self->palette_serial;
+			return TRUE;
+		}
+	}
 
 	for (mi = 0; mi < model->meshCount; mi++)
 	{
-		Mesh *mesh = &model->meshes[mi];
-		gint  v, k;
+		Mesh   *mesh = &model->meshes[mi];
+		gfloat *posed, *posed_normals;
 
 		if (mesh->boneIndices == NULL || mesh->boneWeights == NULL || mesh->vertices == NULL)
 			continue;
-		if (mesh->animVertices == NULL)
-			mesh->animVertices = (float *) RL_CALLOC (mesh->vertexCount * 3, sizeof (float));
-		if (mesh->normals != NULL && mesh->animNormals == NULL)
-			mesh->animNormals = (float *) RL_CALLOC (mesh->vertexCount * 3, sizeof (float));
-
-		for (v = 0; v < mesh->vertexCount; v++)
-		{
-			const gfloat *p = &mesh->vertices[3 * v];
-			const gfloat *nrm = mesh->normals != NULL ? &mesh->normals[3 * v] : NULL;
-			gfloat        op[3] = { 0.0f, 0.0f, 0.0f }, on[3] = { 0.0f, 0.0f, 0.0f };
-			gfloat        total = 0.0f;
-
-			for (k = 0; k < 4; k++)
-			{
-				gfloat        w = mesh->boneWeights[4 * v + k];
-				guint         b = mesh->boneIndices[4 * v + k];
-				const gfloat *m;
-
-				if (w <= 0.0f || b >= n_bones)
-					continue;
-				m = pal + 16 * b;
-				op[0] += w * (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]);
-				op[1] += w * (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]);
-				op[2] += w * (m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]);
-				if (nrm != NULL)
-				{
-					/* rigid bones: the upper 3x3 is a rotation (scale is renormalised) */
-					on[0] += w * (m[0] * nrm[0] + m[4] * nrm[1] + m[8] * nrm[2]);
-					on[1] += w * (m[1] * nrm[0] + m[5] * nrm[1] + m[9] * nrm[2]);
-					on[2] += w * (m[2] * nrm[0] + m[6] * nrm[1] + m[10] * nrm[2]);
-				}
-				total += w;
-			}
-			if (total <= 0.0f)
-			{
-				op[0] = p[0];
-				op[1] = p[1];
-				op[2] = p[2];
-				if (nrm != NULL)
-				{
-					on[0] = nrm[0];
-					on[1] = nrm[1];
-					on[2] = nrm[2];
-				}
-			}
-			mesh->animVertices[3 * v] = op[0];
-			mesh->animVertices[3 * v + 1] = op[1];
-			mesh->animVertices[3 * v + 2] = op[2];
-			if (nrm != NULL)
-			{
-				gfloat l = sqrtf (on[0] * on[0] + on[1] * on[1] + on[2] * on[2]);
-
-				if (l > 1e-8f)
-				{
-					on[0] /= l;
-					on[1] /= l;
-					on[2] /= l;
-				}
-				mesh->animNormals[3 * v] = on[0];
-				mesh->animNormals[3 * v + 1] = on[1];
-				mesh->animNormals[3 * v + 2] = on[2];
-			}
-		}
+		/* not put into the mesh: a model made of borrowed meshes would never
+		 * free them */
+		posed = mesh->animVertices != NULL ? mesh->animVertices : posed_buffer (self, 0, mesh->vertexCount);
+		posed_normals = mesh->animNormals != NULL ? mesh->animNormals : posed_buffer (self, 1, mesh->vertexCount);
+		pose_vertices (mesh, pal, n_bones, posed, posed_normals);
 		if (mesh->vboId != NULL && mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION] != 0)
 		{
-			rlUpdateVertexBuffer (mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION], mesh->animVertices,
+			rlUpdateVertexBuffer (mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION], posed,
 			                      mesh->vertexCount * 3 * (gint) sizeof (float), 0);
 			if (mesh->normals != NULL && mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL] != 0)
-				rlUpdateVertexBuffer (mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL], mesh->animNormals,
+				rlUpdateVertexBuffer (mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL], posed_normals,
 				                      mesh->vertexCount * 3 * (gint) sizeof (float), 0);
 		}
 	}
 	self->skinned_model = grl;
 	self->skinned_serial = self->palette_serial;
+	return TRUE;
+}
+
+void
+_lrg_skinned_model_component_set_stand_in (LrgSkinnedModelComponent *self,
+                                           GrlModel                 *model,
+                                           GPtrArray                *materials)
+{
+	g_set_object (&self->stand_in, model);
+	g_clear_pointer (&self->stand_in_materials, g_ptr_array_unref);
+	if (materials != NULL)
+		self->stand_in_materials = g_ptr_array_ref (materials);
+}
+
+GrlModel *
+_lrg_skinned_model_component_get_stand_in (LrgSkinnedModelComponent  *self,
+                                           GPtrArray                **out_materials)
+{
+	*out_materials = self->stand_in_materials;
+	return self->stand_in;
+}
+
+gboolean
+_lrg_skinned_model_component_pose_on_cpu (LrgSkinnedModelComponent *self,
+                                          gconstpointer             mesh_data,
+                                          gfloat                   *positions,
+                                          gfloat                   *normals)
+{
+	const Mesh *mesh = (const Mesh *) mesh_data;
+
+	/* what is posed on the processor has its pose already */
+	if (self->gpu_skin == NULL || self->palette->len == 0 || mesh->boneIndices == NULL || mesh->boneWeights == NULL ||
+	    mesh->vertices == NULL)
+		return FALSE;
+	pose_vertices (mesh, (const gfloat *) (gpointer) self->palette->data, self->palette->len / 16, positions, normals);
 	return TRUE;
 }
 
@@ -483,6 +713,10 @@ lrg_skinned_model_component_dispose (GObject *object)
 {
 	LrgSkinnedModelComponent *self = LRG_SKINNED_MODEL_COMPONENT (object);
 
+	drop_gpu_skin (self);
+	g_clear_object (&self->boxed_model);
+	g_clear_pointer (&self->bone_boxes, g_free);
+	_lrg_skinned_model_component_set_stand_in (self, NULL, NULL);
 	g_clear_object (&self->animator);
 	g_clear_object (&self->skeleton);
 	g_clear_object (&self->skinned_mesh);
@@ -501,6 +735,8 @@ lrg_skinned_model_component_finalize (GObject *object)
 	g_free (self->model_path);
 	g_free (self->clip);
 	g_array_unref (self->palette);
+	g_clear_pointer (&self->posed[0], g_array_unref);
+	g_clear_pointer (&self->posed[1], g_array_unref);
 
 	G_OBJECT_CLASS (lrg_skinned_model_component_parent_class)->finalize (object);
 }
@@ -561,6 +797,7 @@ lrg_skinned_model_component_get_property (GObject    *object,
 	case PROP_MATERIAL:        g_value_set_object (value, self->material); break;
 	case PROP_SKELETON:        g_value_set_object (value, self->skeleton); break;
 	case PROP_SKINNED_MESH:    g_value_set_object (value, self->skinned_mesh); break;
+	case PROP_GPU_SKINNING:    g_value_set_boolean (value, self->gpu_skinning); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -627,6 +864,13 @@ lrg_skinned_model_component_set_property (GObject      *object,
 		break;
 	case PROP_SKINNED_MESH:
 		lrg_skinned_model_component_set_skinned_mesh (self, g_value_get_object (value));
+		break;
+	case PROP_GPU_SKINNING:
+		if (set_bool (self, &self->gpu_skinning, g_value_get_boolean (value), prop_id))
+		{
+			drop_gpu_skin (self);
+			self->skinned_model = NULL;
+		}
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -786,6 +1030,20 @@ lrg_skinned_model_component_class_init (LrgSkinnedModelComponentClass *klass)
 	properties[PROP_SKINNED_MESH] =
 		g_param_spec_object ("skinned-mesh", NULL, "Skinned mesh", LRG_TYPE_SKINNED_MESH, rw);
 
+	/**
+	 * LrgSkinnedModelComponent:gpu-skinning:
+	 *
+	 * Bends a model that is posed by a palette (an #LrgAnimatorComponent3D)
+	 * on the graphics card, once a frame, into the buffers every pass draws
+	 * from.  Needs transform feedback and at most 256 bones; otherwise, and
+	 * by default, the processor does it.  The model must not be shared with
+	 * other components.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_GPU_SKINNING] =
+		g_param_spec_boolean ("gpu-skinning", NULL, "Pose on the graphics card", FALSE, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -931,6 +1189,18 @@ lrg_skinned_model_component_get_state (LrgSkinnedModelComponent *self)
 	g_return_val_if_fail (LRG_IS_SKINNED_MODEL_COMPONENT (self), NULL);
 
 	return &self->state;
+}
+
+void
+lrg_skinned_model_component_set_state (LrgSkinnedModelComponent *self,
+                                       const LrgModelAnimState  *state)
+{
+	g_return_if_fail (LRG_IS_SKINNED_MODEL_COMPONENT (self));
+	g_return_if_fail (state != NULL);
+
+	ensure_animator (self);
+	self->state = *state;
+	self->clip_dirty = FALSE;
 }
 
 const gchar *

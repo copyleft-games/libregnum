@@ -1200,7 +1200,7 @@ mesh_boxes (const Ctx        *c,
 				      ? transparent : opaque;
 				if (out == NULL)
 					continue;
-				/* 0.34: a pipe reaches for the neighbours it joins */
+				/* 0.35: a pipe reaches for the neighbours it joins */
 				if (e->reaches && e->n_boxes > 0)
 				{
 					LrgVoxelBox joined[LRG_VOXEL_BOX_MAX];

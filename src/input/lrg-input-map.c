@@ -25,7 +25,17 @@ typedef struct
     GHashTable *actions;  /* name -> LrgInputAction* (owned) */
     GPtrArray  *order;    /* action names, in the order added */
     YamlNode   *source;   /* root of the last loaded document: unknown keys */
+    gboolean    disabled; /* every action reads as untouched */
 } LrgInputMapPrivate;
+
+enum
+{
+    PROP_0,
+    PROP_ENABLED,
+    N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
 
 G_DEFINE_TYPE_WITH_PRIVATE (LrgInputMap, lrg_input_map, G_TYPE_OBJECT)
 
@@ -539,11 +549,77 @@ lrg_input_map_finalize (GObject *object)
 }
 
 static void
+lrg_input_map_get_property (GObject    *object,
+                            guint       prop_id,
+                            GValue     *value,
+                            GParamSpec *pspec)
+{
+    if (prop_id == PROP_ENABLED)
+        g_value_set_boolean (value, lrg_input_map_get_enabled (LRG_INPUT_MAP (object)));
+    else
+        G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+lrg_input_map_set_property (GObject      *object,
+                            guint         prop_id,
+                            const GValue *value,
+                            GParamSpec   *pspec)
+{
+    if (prop_id == PROP_ENABLED)
+        lrg_input_map_set_enabled (LRG_INPUT_MAP (object), g_value_get_boolean (value));
+    else
+        G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+gboolean
+lrg_input_map_get_enabled (LrgInputMap *self)
+{
+    LrgInputMapPrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_INPUT_MAP (self), FALSE);
+
+    priv = lrg_input_map_get_instance_private (self);
+    return !priv->disabled;
+}
+
+void
+lrg_input_map_set_enabled (LrgInputMap *self,
+                           gboolean     enabled)
+{
+    LrgInputMapPrivate *priv;
+
+    g_return_if_fail (LRG_IS_INPUT_MAP (self));
+
+    priv = lrg_input_map_get_instance_private (self);
+    if (priv->disabled == !enabled)
+        return;
+    priv->disabled = !enabled;
+    g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ENABLED]);
+}
+
+static void
 lrg_input_map_class_init (LrgInputMapClass *klass)
 {
     GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
     object_class->finalize = lrg_input_map_finalize;
+    object_class->get_property = lrg_input_map_get_property;
+    object_class->set_property = lrg_input_map_set_property;
+
+    /**
+     * LrgInputMap:enabled:
+     *
+     * Whether the map's actions answer.  Off, every action reads as
+     * untouched, for a player who has no control for a while.
+     *
+     * Since: 0.34
+     */
+    properties[PROP_ENABLED] =
+        g_param_spec_boolean ("enabled", "Enabled", "Whether the actions answer", TRUE,
+                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
+    g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
 static void
@@ -802,7 +878,7 @@ lrg_input_map_is_pressed (LrgInputMap *self,
 
     action = lrg_input_map_get_action (self, action_name);
 
-    if (action == NULL)
+    if (action == NULL || !lrg_input_map_get_enabled (self))
     {
         return FALSE;
     }
@@ -830,7 +906,7 @@ lrg_input_map_is_down (LrgInputMap *self,
 
     action = lrg_input_map_get_action (self, action_name);
 
-    if (action == NULL)
+    if (action == NULL || !lrg_input_map_get_enabled (self))
     {
         return FALSE;
     }
@@ -858,7 +934,7 @@ lrg_input_map_is_released (LrgInputMap *self,
 
     action = lrg_input_map_get_action (self, action_name);
 
-    if (action == NULL)
+    if (action == NULL || !lrg_input_map_get_enabled (self))
     {
         return FALSE;
     }
@@ -886,7 +962,7 @@ lrg_input_map_get_value (LrgInputMap *self,
 
     action = lrg_input_map_get_action (self, action_name);
 
-    if (action == NULL)
+    if (action == NULL || !lrg_input_map_get_enabled (self))
     {
         return 0.0f;
     }
@@ -904,7 +980,7 @@ lrg_input_map_get_axis (LrgInputMap *self,
     g_return_val_if_fail (action_name != NULL, 0.0f);
 
     action = lrg_input_map_get_action (self, action_name);
-    if (action == NULL)
+    if (action == NULL || !lrg_input_map_get_enabled (self))
     {
         return 0.0f;
     }

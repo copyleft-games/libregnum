@@ -1,0 +1,257 @@
+#+title: Studio Tools: Pixel Art, Rendering, Models and Generated Assets in the Editor
+#+description: Making assets in lrgeditor and from the command line without writing C: the pixel art drawing tab, the Render panel (path traced stills, films), and the job.*, mesh.*, groom.*, render.*, texture.*, backdrop.*, sprite.bake, pixel.* and generate.* methods with their lrgeditorctl verbs and MCP tools
+#+authors: Ben Doty
+#+categories: libregnum editor pixelart rendering modelling ipc mcp
+#+created: 2026-12-23T01:30:00-05:00
+
+* Studio Tools
+:PROPERTIES:
+:CUSTOM_ID: studio-tools
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor Module]]* > Studio Tools
+#+end_quote
+
+| Tool | Where | Makes |
+|------+-------+-------|
+| [[#studio-pixel-tab][Drawing tab]] | double-click an =.aseprite=, "Edit Pixels" on a =.png=, Tools > New Pixel Art, =pixel.show= | pixel art, animations, sprite sheets |
+| [[#studio-render-panel][Render panel]] | a dock tab beside Terrain; Tools > Render Panel, =render.show= | photoreal stills, films |
+| [[#studio-models][Models]] | =mesh.*=, =groom.*= | =.glb=, =.gltf=, =.obj=, =.rmesh= |
+| [[#studio-sculpt][Sculpting]] | a dock tab beside Terrain; =sculpt.show=, =sculpt.*= | =.rmesh= |
+| [[#studio-bakes][Bakes]] | =texture.bake=, =backdrop.bake=, =sprite.bake= | material maps, skies, sprite sheets of 3D models |
+| [[#studio-generate][Generation]] | =generate.*=, off by default | sprites, tiles, textures, models from a prompt |
+
+Everything but the two windows' own drawing also works in =lrgeditor --headless=. The parameters of every method are in the [[file:ipc-protocol.org::#ipc-studio][IPC protocol]], the verbs in [[file:lrgeditorctl.org::#verbs-studio][lrgeditorctl]]. MCP tools have the methods' names with =_= for the dot (=mesh_build=).
+
+** Jobs
+:PROPERTIES:
+:CUSTOM_ID: studio-jobs
+:END:
+What takes long runs beside the editor as a job (=LrgEditorJob=, =src/editor/lrg-editor-job.h=). Its method answers at once with the job's number; =job.status= gives the state (=running=, =done=, =failed=, =cancelled=), the progress and, once it is done, the =result=.
+
+#+begin_src sh
+lrgeditorctl mesh build shapes/duck.yaml models/duck.glb --wait     # waits, prints the result, exit 1 on failure
+lrgeditorctl render still shots/duck.png samples=256                # answers "job: 7"
+lrgeditorctl job status 7
+lrgeditorctl job cancel                                             # the newest
+#+end_src
+
+Four jobs run at a time, one of them a render. The last 32 finished ones are kept. Closing the editor cancels what runs.
+
+In C, =lrg_editor_job_start()= runs an =LrgEditorJobFunc= on a thread and =lrg_editor_job_begin()= registers work done some other way, which =lrg_editor_job_finish()= ends. =lrg_editor_job_report()=, =lrg_editor_job_set_result()= and =lrg_editor_job_set_preview()= may be called from the thread; =lrg_editor_job_get_id()=, =lrg_editor_job_get_kind()=, =lrg_editor_job_get_label()=, =lrg_editor_job_get_state()= (=LrgEditorJobState=, =lrg_editor_job_state_get_type()=), =lrg_editor_job_get_error()=, =lrg_editor_job_get_elapsed()=, =lrg_editor_job_get_progress()=, =lrg_editor_job_dup_stage()=, =lrg_editor_job_dup_result()=, =lrg_editor_job_dup_preview()= and =lrg_editor_job_get_preview_serial()= read it. =lrg_editor_job_list()=, =lrg_editor_job_find()= and =lrg_editor_job_find_running()= look jobs up; =lrg_editor_job_cancel()= cancels the =GCancellable= of =lrg_editor_job_get_cancellable()=. =LrgEditorJob::finished= comes on the main thread. A job's thread may not use the GPU: engine objects behave there as if no window were open.
+
+** The drawing tab
+:PROPERTIES:
+:CUSTOM_ID: studio-pixel-tab
+:END:
+#+caption: The drawing tab with onion skin, and the Render panel filming a sequence (catppuccin-mocha)
+[[file:images/pixel-editor.png]]
+
+=LrgEditorPixelEditor= (=src/editor/ui/data/lrg-editor-pixel-editor.{h,c}=, dock id =pixel:PATH=) draws one =.aseprite=, =.ase= or =.png= file.
+
+| Part | What it does |
+|------+--------------|
+| Left | tools, brush, options (filled shapes, connected fill, mirror, tiling, smooth line, tolerance), flip, turn and outline of the selection or the layer |
+| Middle | the canvas: the wheel zooms at the pointer, the middle button moves the view, the left button draws with the first colour and the right one with the second; pressing the other button or Escape during a stroke takes it back |
+| Right | the two colours, the palette (left or right click), the layers (eye, lock, name, opacity; the top row is the top layer) |
+| Below | the frames, their duration, tags as coloured lines, onion skin (one frame before in red, one after in blue), and a preview that plays the tag of the current frame, or everything |
+
+| Key | Tool | Key | |
+|-----+------+-----+--|
+| B, E | pencil, eraser | X | swap the colours |
+| L, U, O | line, box, ellipse | [ ] | smaller, larger brush |
+| G, D | fill, blend (a dithered gradient) | , . | previous, next frame |
+| H | shade: left lightens, right darkens along the palette's ramp | - = 0 | zoom out, in, fit |
+| I | pick a colour | Ctrl+A, Ctrl+D | select all, nothing |
+| M, W, V | select a box, by colour, move | Delete | clear the selection |
+
+Ctrl+Z, Ctrl+Shift+Z, Ctrl+S and Ctrl+W act on the picture, not on the level. One undo list covers drawing, layers, frames, tags and the palette. Closing a tab or quitting with unsaved changes asks first. Exporting a sprite sheet again replaces the sheet from before; a picture of the same name that is not a sheet is left alone, and the sheet gets =-sheet= in its name.
+
+A =.png= holds one layer and one frame, so a picture with more is not saved as one: save it as =.aseprite=, or export. "Sprite Sheet" writes =NAME.rsprite= and =NAME.png= beside the picture (=NAME-sheet= when there is a =NAME.png= already), with a clip per tag, for the [[file:2d-tools.org][sprite editor]] and the game.
+
+*** From scripts and agents
+:PROPERTIES:
+:CUSTOM_ID: studio-pixel-scripts
+:END:
+The tab and =pixel.*= work on the same document, so what a script draws shows at once and can be undone in the window.
+
+#+begin_src sh
+lrgeditorctl pixel new art/heart.aseprite 9 8
+lrgeditorctl pixel draw rows 'at=[1,1]' 'legend={"r":"#e03048","w":"#ffd0d8"}' \
+    'rows=[".rr.rr.","rwrrrrr","rrrrrrr",".rrrrr.","..rrr..","...r..."]'
+lrgeditorctl pixel fix outline color='#401020'
+lrgeditorctl pixel get                                    # the picture as text, for reading back
+lrgeditorctl pixel frame duplicate
+lrgeditorctl pixel transform move 'by=[0,1]'
+lrgeditorctl pixel tag add beat
+lrgeditorctl pixel save
+lrgeditorctl pixel export sprites/heart.rsprite
+
+lrgeditorctl pixel convert hero.aseprite hero.rsprite          # without opening it
+lrgeditorctl pixel convert hero.png hero.rsprite frame_size=32,32   # writes hero-sheet.png: hero.png is the source
+lrgeditorctl pixel convert sheet.png walk.aseprite frame_size=32,32
+lrgeditorctl pixel cleanup generated.png art/barrel.aseprite colors=16 --wait
+#+end_src
+
+=pixel.draw= does one operation, or several in =ops=, as one undo step; when one of them is wrong, none happens. =pixel.cleanup= is for pictures of pixel art: it finds the grid of the large pixels, takes one colour per cell, drops the background and reduces the colours ([[file:../modules/pixelart/cleanup.org][clean-up]]).
+
+*** The document in C
+:PROPERTIES:
+:CUSTOM_ID: studio-pixel-document
+:END:
+=LrgEditorPixelDocument= (=src/editor/lrg-editor-pixel-document.h=) needs no window.
+
+- *Files*: =lrg_editor_pixel_document_new()=, =lrg_editor_pixel_document_new_from_file()=, =lrg_editor_pixel_document_can_open()=, =lrg_editor_pixel_document_save()=, =lrg_editor_pixel_document_export()=, =lrg_editor_pixel_document_get_path()=, =lrg_editor_pixel_document_get_dirty()=
+- *Of an editor*: =lrg_editor_pixel_document_open()=, =lrg_editor_pixel_document_find()=, =lrg_editor_pixel_document_list()=, =lrg_editor_pixel_document_close()=
+- *The pointer*: =lrg_editor_pixel_document_press()=, =lrg_editor_pixel_document_drag()=, =lrg_editor_pixel_document_release()=, =lrg_editor_pixel_document_is_drawing()=, with the =tool= (=LrgEditorPixelTool=, =lrg_editor_pixel_tool_get_type()=), =brush-size=, =brush-shape=, =mirror=, =pixel-perfect=, =tile-x=, =tile-y=, =filled=, =contiguous=, =tolerance= properties and =lrg_editor_pixel_document_set_color()=, =lrg_editor_pixel_document_get_color()=
+- *Changes*: =lrg_editor_pixel_document_begin()= and =lrg_editor_pixel_document_end()= around anything done to =lrg_editor_pixel_document_get_animation()=, =lrg_editor_pixel_document_get_image_document()=, =lrg_editor_pixel_document_get_painter()= or =lrg_editor_pixel_document_get_palette()= make it one undo step; =lrg_editor_pixel_document_undo()=, =lrg_editor_pixel_document_redo()=, =lrg_editor_pixel_document_get_undo_label()=
+- *Layers and frames*, each one step: =lrg_editor_pixel_document_add_layer()=, =lrg_editor_pixel_document_duplicate_layer()=, =lrg_editor_pixel_document_remove_layer()=, =lrg_editor_pixel_document_move_layer()=, =lrg_editor_pixel_document_set_active_layer()=, =lrg_editor_pixel_document_add_frame()=, =lrg_editor_pixel_document_remove_frame()=, =lrg_editor_pixel_document_move_frame()=, =lrg_editor_pixel_document_set_frame()=
+- *Showing it*: =lrg_editor_pixel_document_render()=, =lrg_editor_pixel_document_get_serial()=, =onion-before=, =onion-after=, the signals =changed= and =closed=
+
+The tab: =lrg_editor_pixel_editor_open()=, =lrg_editor_pixel_editor_find()=, =lrg_editor_pixel_editor_close()=, =lrg_editor_pixel_editor_install()=, =lrg_editor_pixel_editor_get_document()=, =lrg_editor_pixel_editor_get_zoom()=, =lrg_editor_pixel_editor_set_zoom()=, =lrg_editor_pixel_editor_get_show_grid()=, =lrg_editor_pixel_editor_set_show_grid()=, =lrg_editor_pixel_editor_get_playing()=, =lrg_editor_pixel_editor_set_playing()=, =lrg_editor_pixel_editor_pixel_to_canvas()=. Actions: =pixel.new=, =pixel.grid=, =pixel.onion=, =pixel.play=, =pixel.outline=, =pixel.export-sheet=.
+
+** The Render panel
+:PROPERTIES:
+:CUSTOM_ID: studio-render-panel
+:END:
+#+caption: A path traced still in the Render panel (catppuccin-latte)
+[[file:images/render-panel.png]]
+
+- *Path Trace* photographs the level from the viewport or one of its cameras with the [[file:../modules/lighting/path-tracer.org][path tracer]]. A camera's lens (=physical-camera=) and rigs count.
+- *Film* renders a =.rseq= to =.mp4=, =.webm=, =.mov= (these need =ffmpeg=), =.gif=, or numbered images when the output has no extension. The GPU draws it, one frame per frame of the editor; with "Path Tracer" it is as good as a still and takes as long for every frame. The film is made from the file, so a sequence with unsaved changes in the Sequencer has to be saved first.
+
+The picture appears while it renders. The button cancels. The panel never replaces a file: =still.png= is followed by =still-2.png=. The methods do write over =output=.
+
+A render works on a copy of the level as it is in the editor, saved or not. Scripts do not run in it and sound sources are silent; the sequence's own sound is in the film. A path traced film can only stop between two pictures. A still takes about 250 bytes of memory per pixel, and at most 16 million pixels.
+
+=LrgEditorRenderPanel= (=src/editor/ui/lrg-editor-render-panel.{h,c}=, dock id =render=): =lrg_editor_render_panel_new()=, =lrg_editor_render_panel_find()=, =lrg_editor_render_panel_get_film()=, =lrg_editor_render_panel_set_film()=, =lrg_editor_render_panel_start()=. Actions: =render.show=, =render.start=, =render.cancel=.
+
+#+begin_src sh
+lrgeditorctl render still shots/hall.png camera=viewport width=1920 height=1080 samples=256 --wait
+lrgeditorctl render still shots/duck.png 'position=[2,1.2,3]' 'target=[0,0.6,0]' fov=35 f_number=2.8 focus_distance=3 --wait
+lrgeditorctl render sequence seq/intro.rseq intro.mp4 fps=24 motion_samples=8 lens_samples=4 --wait
+lrgeditorctl render sequence seq/intro.rseq frames path_traced=128 resume=true --wait     # also headless
+#+end_src
+
+** Models
+:PROPERTIES:
+:CUSTOM_ID: studio-models
+:END:
+#+begin_src sh
+lrgeditorctl mesh build shapes/duck.yaml models/duck.glb resolution=128 unwrap=true --wait
+lrgeditorctl mesh profile lathe models/hat.glb 'points=[[0.8,0.05,true],[0.6,0,true],[0.45,0.02],[0.42,0.4,true],[0.48,0.8],[0,0.8]]'
+lrgeditorctl mesh profile extrude models/star.glb outline=polygon radius=1 inner_radius=0.4 sides=5 depth=0.3 bevel=0.05
+lrgeditorctl mesh profile sweep models/horn.glb outline=circle radius=0.1 'path=[[0,0,0,true],[0.3,0.5,0,true,0.7],[0.2,1,0,true,0.1]]'
+lrgeditorctl mesh export models/old.obj models/new.glb material=materials/steel.rmat
+lrgeditorctl groom apply grooms/down.rgroom models/duck-feathered.glb mesh=models/duck.glb --wait
+lrgeditorctl groom apply grooms/fur.rgroom models/furry.glb --node Fox --wait      # and the node shows it
+#+end_src
+
+=mesh.build= reads a [[file:../modules/modelling/sdf-shape.org][shape graph]], =mesh.profile= an [[file:../modules/modelling/profiles.org][outline]] whose points are =[x, y]= for corners and =[x, y, true]= for curves. Both can smooth, subdivide, colour, paint with a procedural =texture=, unwrap and give a =material=.
+
+=groom.apply= grows a [[file:../modules/groom/index.org][.rgroom]] on a model and writes both as one file, in =card= detail (strips with a baked texture, for games), =full= or =simple=. The file holds the finished coat, without wind. A level can also grow it while loading, with wind: add a =groom3d= component with the =groom= property to the node (generated assets, [[file:../modules/level/index.org::#level-generated][levels]]).
+
+*** From model to model
+:PROPERTIES:
+:CUSTOM_ID: studio-mesh-work
+:END:
+Jobs that read model files and write one. They read =.glb=, =.gltf=, =.obj=, =.rmesh=, =.mesh.yaml= and shape files.
+
+#+begin_src sh
+lrgeditorctl mesh boolean models/wall.glb models/door.glb models/house.glb operation=subtract 'location=[1,0,0]' --wait
+lrgeditorctl mesh remesh models/scan.obj models/clean.glb size=0.02 --wait
+lrgeditorctl mesh sculpt models/ball.glb models/head.rmesh \
+    'strokes=[{"brush":"snake-hook","radius":0.3,"symmetry":"x","detail":0.03,"points":[[0.5,0.85,0]],"by":[0.4,0.6,0]}]' --wait
+lrgeditorctl mesh rig models/man.glb models/man-rigged.glb skeleton=biped --wait
+lrgeditorctl mesh paint models/man.glb models/man-painted.glb size=1024 \
+    'strokes=[{"radius":0.05,"strength":1,"color_r":0.8,"color_g":0,"color_b":0,"view":"front","points":[[0,1.6]]}]' --wait
+lrgeditorctl mesh bake models/low.glb models/high.glb textures 'maps=["normal","occlusion","height"]' size=2048 --wait
+#+end_src
+
+- =mesh boolean= is [[file:../modules/modelling/modify.org::#modify-exact][exact]] and needs closed meshes; =exact=false= goes through voxels and takes anything.
+- =mesh remesh= keeps the surface (=mode=even=) or builds a new skin (=mode=voxel=).
+- =mesh rig= is [[file:../modules/animation/auto-rig.org][LrgAutoRig]]: a standing body that looks along +Z. =markers= puts joints where the guess is wrong.
+- =mesh paint= starts from the vertex colours, or a =texture=, and makes uvs when there are none.
+- Points of strokes are =[x, y, z]= in the space of the mesh, or =[a, b]= on what is seen with =view= (=front=, =back=, =left=, =right=, =top=, =bottom=). A further number is the pressure.
+
+** Sculpting
+:PROPERTIES:
+:CUSTOM_ID: studio-sculpt
+:END:
+#+caption: The Sculpt panel, with the ring of the brush on the surface (catppuccin-mocha)
+[[file:images/sculpt-panel.png]]
+
+Select a primitive or a mesh and press "Sculpt" in the panel. A mesh that is not a =.rmesh= yet is copied to =sculpts/NAME.rmesh=, which the node then shows; this is one step of undo. The folder is made in the project, or beside the level when there is no project; an untitled level without a project has to be saved first. A click beside the shape copies nothing.
+
+| Input in the viewport | Does |
+|-----------------------+------|
+| left button | sculpts; beside the shape it selects as usual |
+| Ctrl | turns the brush around |
+| Shift | smooths |
+| =[= and =]= | smaller, larger; with Shift weaker, stronger |
+| Escape, another button | takes the running stroke back |
+| Alt | leaves the button to the camera |
+
+The outer ring is the radius, the inner one the strength. The panel has the [[file:../modules/modelling/sculpt.org::#sculpt-brushes][brushes]], mirror planes, mask buttons and all [[file:../modules/modelling/sculpt.org::#sculpt-settings][settings]]. Set /Detail/ above 0 to let brushes add triangles. Each stroke is one step in the editor's history. Saving the level, or Save in the panel, writes the shapes; playing the level and path tracing it use the saved files. A game finds them as [[file:../modules/level/index.org][levels]] find other files of the project.
+
+A sculpt belongs to its file. Nodes that show the same =.rmesh= show and change the same sculpt, and showing another file for a while, or deleting the node, does not drop what is not saved. Saving tries every sculpt; when one cannot be written the save fails with its name and the level stays unsaved. While the level plays, sculpts can be neither changed nor saved, because Stop does not bring them back.
+
+#+begin_src sh
+lrgeditorctl sculpt open --node Head
+lrgeditorctl sculpt refine 0.02 --node Head
+lrgeditorctl sculpt brush clay radius=0.12 symmetry=x detail=0.015
+lrgeditorctl sculpt stroke view=front 'points=[[0.1,0.1],[0.2,0.12],[0.25,0.05]]' --node Head
+lrgeditorctl sculpt stroke brush=grab view=front 'points=[[0,-0.1]]' 'by=[0,0,0.1]' --node Head
+lrgeditorctl sculpt mask fill --node Head
+lrgeditorctl sculpt save
+#+end_src
+
+- A radius is in the units of the mesh: a node with scale 2 shows the ring twice as large.
+- The new mesh has one material, that of the node. Materials inside a model file are not taken over.
+- The engine has no input for pen tablets, so the pressure is always 1 there. =lrg_editor_sculpt_panel_viewport_press()= takes one, for a host that has it.
+
+=LrgEditorSculptPanel= (=src/editor/ui/lrg-editor-sculpt-panel.{h,c}=, dock id =sculpt=): =lrg_editor_sculpt_panel_new()=, =lrg_editor_sculpt_panel_find()=, =lrg_editor_sculpt_panel_get_active()=, =lrg_editor_sculpt_panel_set_active()=, =lrg_editor_sculpt_panel_viewport_press()=, =lrg_editor_sculpt_panel_viewport_move()=, =lrg_editor_sculpt_panel_viewport_release()=, =lrg_editor_sculpt_panel_viewport_leave()=, =lrg_editor_sculpt_panel_viewport_key()=, =lrg_editor_sculpt_panel_paint_overlay()=. Actions: =sculpt.show=, =sculpt.toggle=, =sculpt.save=.
+
+The sculpts of an editor (=src/editor/lrg-editor-sculptor.h=): =lrg_editor_sculptor_set_base_dir()=, =lrg_editor_sculptor_can_open()=, =lrg_editor_sculptor_open()=, =lrg_editor_sculptor_get_component()=, =lrg_editor_sculptor_get_settings()=, =lrg_editor_sculptor_commit()=, =lrg_editor_sculptor_is_dirty()=, =lrg_editor_sculptor_save_all()=.
+
+** Bakes
+:PROPERTIES:
+:CUSTOM_ID: studio-bakes
+:END:
+#+begin_src sh
+lrgeditorctl texture presets
+lrgeditorctl texture bake wood textures name=oak size=1024 'parameters={"light":"#c0a070","rings":9}' --wait
+lrgeditorctl texture bake looks/rust.yaml textures mesh=models/tank.glb --wait          # onto its uvs
+lrgeditorctl backdrop bake sky/dusk.hdr sky=sunset scenery=waterside preview=sky/dusk.png --wait
+lrgeditorctl sprite bake models/hero.glb sprites/hero.rsprite directions=8 frame_width=48 frame_height=48 palette=studio32 --wait
+#+end_src
+
+- =texture.bake= writes the maps and =NAME.rmat=, which refers to them by file name.
+- =backdrop.bake= writes an =.hdr= for =environment.set= (=sky.source=); set a directional light from the =sun_direction= and =sun_color= of the result.
+- =sprite.bake= takes the numbers, switches and choices of [[file:../modules/atlas/sprite-baker.org][LrgSpriteBaker]] with =_= for =-=. The =image= of the result is the picture it wrote: =NAME.png=, or =NAME-sheet.png= when =NAME.png= is not the sheet's own, such as the model's texture. Baking again replaces the sheet's pictures and nothing else. =warnings= lists the textures that could not be read.
+
+** Asset generation
+:PROPERTIES:
+:CUSTOM_ID: studio-generate
+:END:
+Off until the person at the editor turns it on, and there is no IPC method that does. Preferences > Server > Asset generator, or =asset-generator= in =editor.yaml=:
+
+| Value | Uses |
+|-------+------|
+| empty | nothing: =generate.start= fails and says why |
+| =ai:openai=, =ai:gemini=, =ai:grok=, =ai:openai-compatible= | an image model through ai-glib (a build with =AI=1=); its key comes from the environment |
+| the path of a YAML file | a [[file:../modules/generate/http.org][service you describe]], for example an image-to-3D server on your machine |
+| =mock= | placeholders made here, to try things out |
+
+#+begin_src sh
+lrgeditorctl generate status
+lrgeditorctl generate start sprite "a wooden barrel with iron hoops" output=art name=barrel width=32 height=32 palette=studio32 --wait
+#+end_src
+
+A prompt and its reference pictures go to that service, with any client connected to the editor able to send them while it is on. The file is checked, cleaned up and saved with a record of its origin ([[file:../modules/generate/index.org][asset generation]]); an existing file is never replaced. In C, =lrg_editor_server_set_asset_generator()= and =lrg_editor_server_get_asset_generator()= are the same switch.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: studio-tests
+:END:
+=tests/test-editor-studio.c= (jobs, the document, every method, without a window), =tests/test-editor-app-studio.c= (the tab and the panel, frame by frame), =tests/test-editor-app-sculpt.c= (sculpting), and the studio part of =make test-editorctl=.

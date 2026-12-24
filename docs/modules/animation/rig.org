@@ -1,0 +1,70 @@
+#+title: LrgRig - hand-made skeletons
+#+description: A skeleton as a text file: bones with the flesh around them, skin weights, limbs that reach, areas of the skin, chains that swing
+#+authors: Zach Podbielniak
+#+categories: libregnum animation
+#+created: 2026-12-23T15:50:00-05:00
+
+* LrgRig - Hand-made Skeletons
+:PROPERTIES:
+:CUSTOM_ID: lrgrig
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Animation]]* > Rig
+#+end_quote
+
+=LrgRig= reads a =.rig.yaml= file. Where [[file:auto-rig.org][LrgAutoRig]] finds a skeleton in a mesh, a rig is written once and fits everything made around it: a body, coats, boots, a cap.
+
+- *Type* - =LrgRig= (=LRG_TYPE_RIG=)
+- *Header* - =animation/lrg-rig.h=
+- *Errors* - =LRG_MESH_DATA_ERROR=
+
+#+begin_src yaml
+version: 1
+name: person
+mirror: true              # every ".L" gets a ".R" on the other side of z = 0
+bones:                    # parents first; places in the space of the body
+  - {name: hips, at: [0, 0.96, 0], to: [0, 1.06, 0], radius: 0.12}
+  - {name: upper_leg.L, parent: hips, at: [0, 0.915, -0.09], to: [0, 0.52, -0.1], radius: 0.078}
+  - {name: lower_leg.L, parent: upper_leg.L, at: [0, 0.5, -0.1], to: [-0.02, 0.14, -0.1], radius: 0.052}
+  - {name: foot.L, parent: lower_leg.L, at: [-0.03, 0.085, -0.1], to: [0.07, 0.035, -0.11], radius: 0.036}
+limbs:
+  - {name: foot.L, bones: [upper_leg.L, lower_leg.L, foot.L], pole: [1, 0, 0], heel: [-0.07, 0, -0.1], ball: [0.1, 0, -0.11]}
+#+end_src
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_rig_new_from_file()=, =lrg_rig_new_from_data()= | reads version =LRG_RIG_FORMAT_VERSION= |
+| =lrg_rig_get_name()=, =lrg_rig_get_n_bones()=, =lrg_rig_get_bone_name()=, =lrg_rig_find_bone()= | what is in it |
+| =lrg_rig_create_skeleton()= | the =LrgSkeleton=, whose bones have no turn at rest |
+| =lrg_rig_bind()= | joints and weights for a mesh, for all bones or some (=hand.* index*=) |
+
+** Bones
+:PROPERTIES:
+:CUSTOM_ID: rig-bones
+:END:
+| Key | Meaning |
+|-----+---------|
+| =name=, =parent=, =at= | the joint |
+| =to= | the far end; by default the next bone, or half as far again |
+| =radius= | the flesh around the bone. A vertex follows the bone it is nearest to, counted from this distance, and near joints its kin. 0 (the default) moves no skin |
+| =areas= | see below |
+| =twist_of=, =twist_share= | takes a share of the turn of that bone about the limb: for the skin of a forearm, which turns with the hand |
+| =follows=, =follow_share= | turns with a share of the turn of that bone: a coat over a thigh |
+
+*** Areas
+:PROPERTIES:
+:CUSTOM_ID: rig-areas
+:END:
+Lids and lips are small places on a large body. An area is an ellipsoid (=at=, =radii=) whose skin follows the bone: with =weight= in the middle, falling off over the outer part =soft= (0 .. 1) of it, and only on one =side= (a direction) of =at=, which it reaches over =edge=. So the upper and the lower lip part where they meet.
+
+** Limbs
+:PROPERTIES:
+:CUSTOM_ID: rig-limbs
+:END:
+An upper, a lower and an end bone that can reach for a place, with the direction (=pole=) the elbow or knee points to. Each hangs on the one before it, directly or by bones in between. A foot also has the points it rolls over (=heel= and =ball=, always both) and =toes= that stay on the ground. [[file:motion.org][Motion files]] and people's hands on a wheel use them.
+
+** Chains
+:PROPERTIES:
+:CUSTOM_ID: rig-chains
+:END:
+Bones that swing by themselves, from the first to the last: =bones=, =stiffness= (60) back to the shape, =damping= (6), =gravity= (4), =radius= (0.01) kept from the flesh of the =colliders=, and =limit= (60) degrees. [[file:../person/index.org][People]] move them, in the world, so that walking, turning and driving off are felt.

@@ -29,6 +29,9 @@ G_BEGIN_DECLS
  *   normalised so the white point W maps to 1; a toe and a long shoulder
  * @LRG_TONEMAP_OPERATOR_ACES: Krzysztof Narkowicz's fit of the ACES
  *   reference rendering transform; contrasty and saturated
+ * @LRG_TONEMAP_OPERATOR_AGX: the AgX film curve: softer than ACES, very
+ *   bright colours fade to white instead of clipping to a primary
+ *   (Since: 0.34)
  *
  * The curve #LrgTonemap maps scene values with.
  */
@@ -37,7 +40,8 @@ typedef enum
 	LRG_TONEMAP_OPERATOR_NONE,
 	LRG_TONEMAP_OPERATOR_REINHARD,
 	LRG_TONEMAP_OPERATOR_FILMIC,
-	LRG_TONEMAP_OPERATOR_ACES
+	LRG_TONEMAP_OPERATOR_ACES,
+	LRG_TONEMAP_OPERATOR_AGX
 } LrgTonemapOperator;
 
 /**

@@ -1,0 +1,8 @@
+# body.mesh.yaml - examples/data/studio-duck/studio-duck.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: body.shape.yaml
+texture: body.texture.yaml
+cell-size: 0.022
+# no displace: the height in the texture is the length of the feathers

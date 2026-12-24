@@ -1,0 +1,12 @@
+# horn.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: horn
+metallic: 0.0
+roughness: 0.35
+clearcoat: 0.4
+clearcoat_roughness: 0.2
+porosity: 0.0

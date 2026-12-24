@@ -85,7 +85,7 @@ G_BEGIN_DECLS
 	"    if ((mask & lrgDecalReceiver) == 0) return;\n" \
 	"    vec3 up = normalize(r1.xyz);\n" \
 	"    float a = pm.x * smoothstep(pm.z - 1e-4, pm.y, dot(ng, up));\n" \
-	"    if (lm.z > 0.0) a *= 1.0 - smoothstep(1.0 - lm.z, 1.0, abs(l.y) * 2.0);\n" \
+	"    if (lm.z > 0.0) a *= 1.0 - smoothstep(1.0 - max(lm.z, 1e-4), 1.0, abs(l.y) * 2.0);\n" \
 	"    if (a <= 0.0) return;\n" \
 	"    int flags = int(pm.w + 0.5);\n" \
 	"    if (lrgDecalTextures == 0) flags &= ~7;\n" \
@@ -149,7 +149,7 @@ G_BEGIN_DECLS
  *   lrg_light_set_hook_unit_usable() refuses the units)
  *
  * Uploads the selection if it changed (lrg_decal_set_upload()), looks
- * up the hook's uniforms (cached per program id) and binds the textures
+ * up the hook's uniforms and binds the textures
  * and uniforms.  Makes @shader_id the current program.
  */
 void lrg_decal_set_bind_private (LrgDecalSet *decals,

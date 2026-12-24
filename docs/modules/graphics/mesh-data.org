@@ -1,0 +1,313 @@
+* LrgMeshData and LrgMeshSurface - The CPU Mesh
+:PROPERTIES:
+:CUSTOM_ID: lrgmeshdata
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Graphics]]* > Mesh data
+#+end_quote
+
+=LrgMeshData= is a triangle mesh in memory: the form in which modelling, grooming, baking, path tracing and export code hand geometry to each other. Nothing here needs a window except =lrg_mesh_data_to_model()=. =LrgMeshSurface= answers questions about such a mesh: random points on it, the closest point, what a ray hits.
+
+- *Types* - =LrgMeshData= (boxed, =LRG_TYPE_MESH_DATA=), =LrgMeshSurface= (final GObject, =LRG_TYPE_MESH_SURFACE=), =LrgMeshPoint= (boxed, =LRG_TYPE_MESH_POINT=)
+- *Enums* - =LrgMeshAttribute= (=LRG_TYPE_MESH_ATTRIBUTE=), =LrgMeshDataError= (=LRG_TYPE_MESH_DATA_ERROR=, domain =LRG_MESH_DATA_ERROR=)
+- *GTypes* - =lrg_mesh_attribute_get_type()=, =lrg_mesh_data_error_get_type()=, =lrg_mesh_data_error_quark()=, =lrg_mesh_point_get_type()=
+- *Headers* - =scene/lrg-mesh-data.h=, =scene/lrg-mesh-surface.h=
+
+=LrgMeshData= is also the mesh of a custom scene primitive (=lrg_scene_object_get_mesh_data()=). See [[#mesh-data-polygons][Polygons]].
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgMeshData)              mesh = lrg_mesh_data_new ();
+	g_autoptr(LrgMeshSurface)           surface = NULL;
+	g_autoptr(LrgMeshRendererComponent) component = NULL;
+	g_autoptr(GError)                   error = NULL;
+	const gfloat                        green[4] = { 0.4f, 0.6f, 0.2f, 1.0f };
+	gfloat                              linear[4];
+	LrgMeshPoint                        point;
+	guint                               x;
+	guint                               z;
+
+	/* a 21 x 21 hill */
+	for (z = 0; z <= 20; z++)
+		for (x = 0; x <= 20; x++)
+			lrg_mesh_data_add_vertex (mesh, x * 0.1f - 1.0f,
+			                          0.3f * sinf (x * 0.15f) * sinf (z * 0.15f),
+			                          z * 0.1f - 1.0f);
+	lrg_mesh_data_begin_submesh (mesh, "ground", 0);
+	for (z = 0; z < 20; z++)
+		for (x = 0; x < 20; x++)
+			lrg_mesh_data_add_quad (mesh, z * 21 + x, (z + 1) * 21 + x,
+			                        (z + 1) * 21 + x + 1, z * 21 + x + 1);
+
+	/* a colour picked on screen, made linear */
+	lrg_mesh_data_color_from_srgb (green, linear);
+	lrg_mesh_data_fill_color (mesh, linear[0], linear[1], linear[2], linear[3]);
+	lrg_mesh_data_compute_normals (mesh, 180.0f);
+
+	/* a mask, and a random point that follows it */
+	lrg_mesh_data_add_layer (mesh, "density", 1, 0.0f);
+	lrg_mesh_data_edit_layer (mesh, "density")[220] = 1.0f;
+	surface = lrg_mesh_surface_new (mesh, "density", &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_mesh_surface_sample (surface, 0.3, 0.6, 0.1, &point));
+	g_assert_cmpfloat (point.normal[1], >, 0.5f);
+
+	/* ready for an LrgEntity3D */
+	component = lrg_mesh_renderer_component_new_mesh_data (mesh);
+	return 0;
+}
+#+end_src
+
+** Conventions
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-conventions
+:END:
+Every producer keeps to these and every consumer may rely on them.
+
+| Subject        | Convention                                                                                                                                                                     |
+|----------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Space          | right-handed, Y up                                                                                                                                                             |
+| Front face     | counter-clockwise; =cross (b - a, c - a)= points outward and agrees with the normals                                                                                            |
+| Normals        | unit length                                                                                                                                                                    |
+| uv, uv2        | =v = 0= is the first row of the image (glTF, raylib)                                                                                                                           |
+| Tangents       | xyz along increasing u, w = 1 or -1; =cross (normal, tangent) * w= is the glTF bitangent, toward the top of the image, *against* increasing v                                     |
+| Colours        | *linear* RGBA floats, straight alpha                                                                                                                                           |
+| Skin           | 4 joints (=guint16=) and 4 weights per vertex, weights sum to 1                                                                                                                |
+| Matrices       | 16 floats, column-major ([[file:../core/math3d.org][lrg-math3d.h]])                                                                                                              |
+| Weights u, v   | in a triangle: of its second and third vertex, as in =LrgBakeHit=                                                                                                              |
+
+*** Colours
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-colors
+:END:
+The mesh stores light, so blending and path tracing can use the numbers as they are. A colour chosen on screen, or read from a PNG, is not linear: pass it through =lrg_mesh_data_color_from_srgb()=. The engine's transfer curve is a pure 2.2 power (=lrg_to_linear()= in the lighting shaders), not the piecewise sRGB one, and these functions match the engine.
+
+GPU vertex colours are 8-bit display values, which the shaders make linear. Conversion to and from raylib does that change, clamps to 0 .. 1 and rounds. Values above 1 survive only on the CPU.
+
+A glTF file's =COLOR_0= is linear. The GPU loader passes it through unchanged, so the renderer shows such a model darker than its author meant; a mesh made from a loaded =GrlModel= matches what the renderer shows, not the file.
+
+** Attributes
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-attributes
+:END:
+An attribute is absent, or has a value for every vertex. Never partial.
+
+| Attribute (=LRG_MESH_ATTRIBUTE_=) | Values      | Get, set, edit (=lrg_mesh_data_=)                 | Default  |
+|-----------------------------------+-------------+---------------------------------------------------+----------|
+| =POSITION=                        | 3 float     | =get_positions=, =set_positions=, =edit_positions= |          |
+| =NORMAL=                          | 3 float     | =get_normals=, =set_normals=, =edit_normals=       | 0 0 0    |
+| =UV=                              | 2 float     | =get_uvs=, =set_uvs=, =edit_uvs=                   | 0 0      |
+| =UV2=                             | 2 float     | =get_uv2=, =set_uv2=, =edit_uv2=                   | 0 0      |
+| =COLOR=                           | 4 float     | =get_colors=, =set_colors=, =edit_colors=          | white    |
+| =TANGENT=                         | 4 float     | =get_tangents=, =set_tangents=, =edit_tangents=    | 0 0 0 0  |
+| =JOINTS=                          | 4 =guint16= | =get_joints=, =set_joints=, =edit_joints=          | 0 0 0 0  |
+| =WEIGHTS=                         | 4 float     | =get_weights=, =set_weights=, =edit_weights=       | 1 0 0 0  |
+
+In full: =lrg_mesh_data_get_positions()=, =lrg_mesh_data_set_positions()=, =lrg_mesh_data_edit_positions()=, =lrg_mesh_data_get_normals()=, =lrg_mesh_data_set_normals()=, =lrg_mesh_data_edit_normals()=, =lrg_mesh_data_get_uvs()=, =lrg_mesh_data_set_uvs()=, =lrg_mesh_data_edit_uvs()=, =lrg_mesh_data_get_uv2()=, =lrg_mesh_data_set_uv2()=, =lrg_mesh_data_edit_uv2()=, =lrg_mesh_data_get_colors()=, =lrg_mesh_data_set_colors()=, =lrg_mesh_data_edit_colors()=, =lrg_mesh_data_get_tangents()=, =lrg_mesh_data_set_tangents()=, =lrg_mesh_data_edit_tangents()=, =lrg_mesh_data_get_joints()=, =lrg_mesh_data_set_joints()=, =lrg_mesh_data_edit_joints()=, =lrg_mesh_data_get_weights()=, =lrg_mesh_data_set_weights()=, =lrg_mesh_data_edit_weights()=.
+
+- *get* returns the array and its length in values, or =NULL= and 0.
+- *set* copies an array of exactly the right length, returns =FALSE= otherwise, and drops the attribute for =NULL=.
+- *edit* returns a pointer to write through (C only) and creates the attribute with its default. It is valid until vertices are added or removed.
+- =lrg_mesh_data_has_attribute()=, =lrg_mesh_data_remove_attribute()= work on any of them.
+- =lrg_mesh_data_set_positions()= with the current vertex count moves the vertices and keeps everything. Another count drops the other attributes and the layers.
+
+*** Layers
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-layers
+:END:
+A layer is 1 to 4 floats per vertex under a name: a mask such as hair density, a comb direction, a wetness map. Layers follow their vertices through every operation (splits, welds, chunks, append). They are plain numbers: =lrg_mesh_data_transform()= does not rotate a direction in one.
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_data_add_layer()= | create with a default value, which new vertices also get |
+| =lrg_mesh_data_set_layer()= / =lrg_mesh_data_get_layer()= / =lrg_mesh_data_edit_layer()= | bulk access |
+| =lrg_mesh_data_remove_layer()= | drop |
+| =lrg_mesh_data_get_n_layers()= / =lrg_mesh_data_get_layer_name()= | enumerate |
+
+** Building
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-building
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_data_new()=, =lrg_mesh_data_copy()=, =lrg_mesh_data_free()=, =lrg_mesh_data_clear()= | life cycle |
+| =lrg_mesh_data_new_from_triangles()= | from arrays, checked |
+| =lrg_mesh_data_reserve()= | allocate ahead (optional) |
+| =lrg_mesh_data_add_vertex()=, =lrg_mesh_data_add_vertices()= | append vertices, returning the first index |
+| =lrg_mesh_data_set_vertex()=, =lrg_mesh_data_set_vertex_skin()= | one vertex, creating the attribute when needed |
+| =lrg_mesh_data_add_triangle()=, =lrg_mesh_data_add_quad()=, =lrg_mesh_data_add_indices()= | append to the last submesh |
+| =lrg_mesh_data_get_n_vertices()=, =lrg_mesh_data_get_n_triangles()=, =lrg_mesh_data_is_empty()= | sizes |
+| =lrg_mesh_data_get_indices()=, =lrg_mesh_data_set_indices()= | the 32-bit triangle list |
+| =lrg_mesh_data_fill_color()= | one colour for all |
+| =lrg_mesh_data_color_from_srgb()=, =lrg_mesh_data_color_to_srgb()= | display to linear and back |
+| =lrg_mesh_data_append()= | add another mesh, with a transform |
+
+=lrg_mesh_data_append()= gives the result every attribute and layer either side has. Missing values get the defaults, with two exceptions: missing normals are computed smooth, and tangents are dropped unless both have them.
+
+** Submeshes and material slots
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-submeshes
+:END:
+Submeshes cut the triangle list into consecutive runs that together cover all of it. Each has an optional name and a material slot; several may share a slot. A mesh nobody divided reports one unnamed submesh in slot 0, so this loop always works:
+
+#+begin_src c
+static void
+print_submeshes (const LrgMeshData *mesh)
+{
+	guint i;
+
+	for (i = 0; i < lrg_mesh_data_get_n_submeshes (mesh); i++)
+	{
+		const gchar *name;
+		guint        slot;
+		gsize        first;
+		gsize        count;
+
+		lrg_mesh_data_get_submesh (mesh, i, &name, &slot, &first, &count);
+		g_print ("%s: slot %u, %" G_GSIZE_FORMAT " triangles\n",
+		         name != NULL ? name : "(unnamed)", slot, count / 3);
+	}
+}
+#+end_src
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_data_begin_submesh()= | what is added next belongs to a new submesh |
+| =lrg_mesh_data_get_n_submeshes()=, =lrg_mesh_data_get_submesh()=, =lrg_mesh_data_set_submesh()=, =lrg_mesh_data_find_submesh()= | read, rename, look up |
+| =lrg_mesh_data_get_triangle_submesh()= | the submesh of a triangle (binary search) |
+| =lrg_mesh_data_assign_submeshes()= | regroup, given a submesh per triangle; reorders the triangles |
+| =lrg_mesh_data_extract_submesh()= | copy one out |
+| =lrg_mesh_data_clear_submeshes()= | join them |
+| =lrg_mesh_data_get_n_material_slots()=, =lrg_mesh_data_get_material_slot_name()=, =lrg_mesh_data_set_material_slot_name()=, =lrg_mesh_data_find_material_slot()= | slots; appending matches them by name, unnamed ones stay apart from named ones |
+
+** Geometry
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-geometry
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_data_compute_normals()= | angle-weighted normals; edges at or over the crease angle stay sharp |
+| =lrg_mesh_data_compute_tangents()= | from uvs and normals; splits vertices shared by mirrored uvs |
+| =lrg_mesh_data_orient_to_normals()= | turn triangles that face against their normals |
+| =lrg_mesh_data_orient_outward()= | make winding consistent and outward from the shape alone |
+| =lrg_mesh_data_flip()= | inside out |
+| =lrg_mesh_data_transform()= | positions, normals and tangents; a mirror also turns the triangles |
+| =lrg_mesh_data_weld()= | merge close vertices, comparing the other attributes or not |
+| =lrg_mesh_data_unwrap()= | non-overlapping uv or uv2 through =LrgUvUnwrap=, keeping everything else |
+| =lrg_mesh_data_remove_triangles()=, =lrg_mesh_data_remove_unused_vertices()= | delete |
+| =lrg_mesh_data_get_bounds()=, =lrg_mesh_data_get_surface_area()=, =lrg_mesh_data_get_volume()= | measure |
+| =lrg_mesh_data_interpolate()=, =lrg_mesh_data_interpolate_layer()=, =lrg_mesh_data_interpolate_skin()= | values inside a triangle |
+
+- Topology is found through positions. Vertices split along a uv seam still smooth together, and =orient_outward= crosses the seam.
+- A crease angle below 180 may split vertices. Copies go to the end of the arrays, so existing vertex indices keep their meaning.
+- The two sides of a thin leaf at the same place would cancel out. =compute_normals= notices and gives each side its own normal.
+- A mesher that has the normals (from a field gradient) but emits mixed winding calls =orient_to_normals= once. Mixed winding shows as wrong lighting and dark specks in shadows.
+
+*** Broken input
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-broken
+:END:
+=lrg_mesh_data_validate()= names the first index out of range or value that is not finite. =lrg_mesh_data_clean()= repairs all of that: it removes bad and degenerate triangles and unused vertices, and resets other bad values. Bounds, area, sampling, closest point and rays skip triangles that are not finite. Triangle setters refuse an index out of range; only =lrg_mesh_data_set_faces()=, and setting fewer positions, can leave one, and geometry functions then warn and do nothing.
+
+** Conversion
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-conversion
+:END:
+| Function | Window | Carries |
+|----------+--------+---------|
+| =lrg_mesh_data_new_from_uv_mesh()= / =lrg_mesh_data_to_uv_mesh()= | no | positions, triangles, normals, uv, uv2 |
+| =lrg_mesh_data_new_from_raylib()= / =lrg_mesh_data_to_raylib()= | no | every attribute, up to 65535 vertices and 256 joints |
+| =lrg_mesh_data_new_from_mesh()=, =lrg_mesh_data_new_from_model()= | no | every attribute; submesh i is mesh i |
+| =lrg_mesh_data_to_model()= | yes | every attribute, any size |
+| =lrg_mesh_data_split_chunks()= | no | everything, in pieces |
+| =lrg_mesh_data_to_bvh()= | no | triangles, in the same numbering |
+| =lrg_mesh_data_save_to_file()= / =lrg_mesh_data_new_from_file()= | no | everything, as =.rmesh= |
+| =lrg_mesh_data_to_bytes()= / =lrg_mesh_data_new_from_bytes()= | no | the same in memory |
+
+=.rmesh= is the engine's own format: compressed, exact to the bit, checked when read. A file whose arrays unpack to far more than its vertices and triangles need is refused before the memory is used. Use glTF for other programs.
+
+*** Large meshes
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-large
+:END:
+GPU indices are 16-bit, so one GPU mesh holds at most =LRG_MESH_DATA_MAX_CHUNK_VERTICES= (65535) vertices. =lrg_mesh_data_to_model()= makes one model mesh per submesh, and more when a submesh is too large. The number of model meshes therefore says nothing about the number of submeshes: address materials by slot. Edge vertices of a chunk are copied with their normals, so there is no visible seam.
+
+A mesh without normals gets flat ones, or smooth ones after =lrg_mesh_data_set_smooth()=. Layers are not uploaded. The model has skin attributes but no skeleton.
+
+** Showing a mesh
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-showing
+:END:
+#+begin_src c
+static LrgEntity3D *
+add_mesh (LrgWorld3D        *world,
+          const LrgMeshData *mesh,
+          LrgMaterial       *felt)
+{
+	g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new ();
+	g_autoptr(LrgMeshRendererComponent) component = lrg_mesh_renderer_component_new_mesh_data (mesh);
+
+	lrg_mesh_renderer_component_set_slot_material (component, 1, felt);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
+	lrg_world3d_add_entity (world, entity);
+	return entity;   /* the world keeps it */
+}
+#+end_src
+
+The component copies the mesh and uploads it when it is first drawn, so this works before there is a window. After changing the mesh, call =lrg_mesh_renderer_component_set_mesh_data()= again. Vertex colours multiply the material's base colour: leave that white for a painted mesh. The lightmap baker, the navigation baker and mesh colliders read the mesh directly, also without a window. CPU renderers get it from =lrg_mesh_renderer_component_get_mesh_data()=.
+
+** LrgMeshSurface
+:PROPERTIES:
+:CUSTOM_ID: lrgmeshsurface
+:END:
+A snapshot of a mesh with a ray tracing hierarchy ([[file:../lighting/lightmap-baker.org][LrgBakeBvh]]). It never changes, so any number of threads may query it. Make a new one after editing the mesh.
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_surface_new()= | build; optionally with a density layer |
+| =lrg_mesh_surface_sample()= | three random numbers to a point |
+| =lrg_mesh_surface_sample_points()= | many points from a seed (C only) |
+| =lrg_mesh_surface_closest_point()= | nearest surface point within a distance |
+| =lrg_mesh_surface_ray_cast()= | first hit, from either side |
+| =lrg_mesh_surface_get_point()= | the point at known triangle coordinates |
+| =lrg_mesh_surface_get_area()=, =lrg_mesh_surface_get_weight()= | area, and density summed over it |
+| =lrg_mesh_surface_get_mesh()=, =lrg_mesh_surface_get_bvh()= | the parts |
+
+Each answer is an =LrgMeshPoint= (copy with =lrg_mesh_point_copy()=, free with =lrg_mesh_point_free()=): triangle, u, v, position, smooth and flat normal, distance, and whether the query came from behind. Give triangle, u and v to the interpolate functions for uvs, colours, layers and the skin at that point.
+
+Points are independent: even on average, but with gaps and clumps. A density layer is followed exactly, also inside large triangles. For hair at 50 per unit of area where the density is 1, sample =50 * lrg_mesh_surface_get_weight()= points.
+
+** Polygons
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-polygons
+:END:
+Scene files hold polygons. =lrg_mesh_data_set_faces()= keeps them as given for =lrg_mesh_data_get_faces()= and derives the triangle list as fans, so every function on this page works on such a mesh. The first edit of the triangles drops the polygons, and =get_faces= then returns the triangles as faces.
+
+=lrg_mesh_data_set_reverse_winding()= describes the polygons. The triangle list already has it applied: do not apply it again.
+
+The polygon functions (=lrg_mesh_data_set_vertices()=, =lrg_mesh_data_get_vertices()=, =lrg_mesh_data_get_n_faces()=, =lrg_mesh_data_get_smooth()=, =lrg_mesh_data_get_reverse_winding()=) are described in the [[file:../../scene/api-reference.org][scene API reference]].
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-limitations
+:END:
+- Polygons become fans: concave ones come out wrong.
+- Tangents are averaged per vertex and are not bit-identical to MikkTSpace. The engine's shaders derive their own from the uvs and do not read vertex tangents.
+- =lrg_mesh_data_weld()= is greedy: each vertex joins the first kept one within the distance.
+- An =LrgMeshData= is not thread-safe while something writes to it. Reading from several threads is fine, except =lrg_mesh_data_get_faces()=, which may build its list on demand.
+- =lrg_mesh_data_orient_outward()= calls a part closed when every edge has exactly two triangles. Other parts are only made consistent.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: mesh-data-see-also
+:END:
+- [[file:../modelling/index.org][Modelling]]: make and change meshes
+- [[file:uv-unwrap.org][LrgUvUnwrap and LrgUvMesh]]
+- [[file:mesh-simplify.org][LrgMeshSimplify]]
+- [[file:../world3d/components.org][World components]]

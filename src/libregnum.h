@@ -76,6 +76,7 @@
 #include "core/lrg-args-file.h"
 #include "core/lrg-prewarmable.h"
 #include "core/lrg-prewarm.h"
+#include "core/lrg-asset-cache.h"
 #include "core/lrg-timer-manager.h"
 
 /* Graphics module */
@@ -176,6 +177,16 @@
 #include "voxel/lrg-voxel-components.h"
 #include "imageedit/lrg-image-layer.h"
 #include "imageedit/lrg-image-document.h"
+
+/* Pixel art module */
+#include "pixelart/lrg-palette.h"
+#include "pixelart/lrg-pixel-selection.h"
+#include "pixelart/lrg-pixel-scale.h"
+#include "pixelart/lrg-pixel-painter.h"
+#include "pixelart/lrg-pixel-cleanup.h"
+#include "pixelart/lrg-pixel-animation.h"
+#include "pixelart/lrg-aseprite.h"
+#include "pixelart/lrg-tile-generator.h"
 
 /* ECS module */
 #include "ecs/lrg-component.h"
@@ -546,6 +557,7 @@
 #include "world3d/lrg-entity3d.h"
 #include "world3d/lrg-world3d.h"
 #include "world3d/lrg-world3d-renderer.h"
+#include "world3d/lrg-render-quality.h"
 #include "world3d/components/lrg-mesh-renderer-component.h"
 #include "world3d/components/lrg-light-component.h"
 #include "world3d/components/lrg-camera-component.h"
@@ -567,6 +579,8 @@
 #include "world3d/components/lrg-destructible-component.h"
 #include "world3d/components/lrg-destructible-mesh-component.h"
 #include "world3d/components/lrg-deformable-component.h"
+#include "world3d/components/lrg-sculpt-component.h"
+#include "world3d/components/lrg-lamp-component.h"
 #include "world3d/components/lrg-destructible-terrain-component.h"
 
 /* Destructible environments (0.16) */
@@ -602,6 +616,36 @@
 
 /* Scene module */
 #include "scene/lrg-mesh-data.h"
+#include "scene/lrg-mesh-surface.h"
+#include "shading/lrg-procedural-texture.h"
+#include "scene/lrg-gltf-writer.h"
+#include "scene/lrg-obj-writer.h"
+#include "scene/lrg-mesh-painter.h"
+#include "scene/lrg-mesh-baker.h"
+#include "scene/lrg-auto-rig.h"
+#include "animation/lrg-rig.h"
+#include "animation/lrg-motion.h"
+#include "person/lrg-person.h"
+#include "person/lrg-person-component.h"
+#include "groom/lrg-groom-shape.h"
+#include "groom/lrg-instance-set.h"
+#include "groom/lrg-scatter.h"
+#include "groom/lrg-feather.h"
+#include "groom/lrg-groom-layer.h"
+#include "groom/lrg-groom-coat.h"
+#include "groom/lrg-groom.h"
+#include "groom/lrg-groom-component.h"
+
+/* Asset generation */
+#include "generate/lrg-asset-generation.h"
+#include "generate/lrg-asset-validation.h"
+#include "generate/lrg-asset-cleanup.h"
+#include "generate/lrg-asset-request.h"
+#include "generate/lrg-generated-asset.h"
+#include "generate/lrg-asset-generator.h"
+#include "generate/lrg-mock-asset-generator.h"
+#include "generate/lrg-http-asset-generator.h"
+#include "generate/lrg-ai-asset-generator.h"
 #include "scene/lrg-material3d.h"
 #include "scene/lrg-scene-object.h"
 #include "scene/lrg-scene-entity.h"
@@ -609,6 +653,20 @@
 #include "scene/lrg-scene-serializer.h"
 #include "scene/lrg-scene-serializer-yaml.h"
 #include "scene/lrg-scene-serializer-blender.h"
+
+/* Modelling module */
+#include "modelling/lrg-sdf-mesher.h"
+#include "modelling/lrg-sdf-shape.h"
+#include "modelling/lrg-mesh-field.h"
+#include "modelling/lrg-mesh-profile.h"
+#include "modelling/lrg-mesh-modify.h"
+#include "modelling/lrg-mesh-sculpt.h"
+#include "modelling/lrg-sculpt-settings.h"
+#include "modelling/lrg-mesh-recipe.h"
+#include "landscape/lrg-tree.h"
+#include "landscape/lrg-landscape.h"
+#include "landscape/lrg-landscape-component.h"
+#include "modelling/lrg-mesh-multires.h"
 
 /* Immediate-mode GUI toolkit */
 #include "gui/lrg-gui-types.h"
@@ -641,7 +699,10 @@
 #include "editor/lrg-editor-tile-painter.h"
 #include "editor/lrg-editor-voxel-brush.h"
 #include "editor/lrg-editor-voxel-store.h"
+#include "editor/lrg-editor-sculptor.h"
 #include "editor/lrg-editor-destruction.h"
+#include "editor/lrg-editor-job.h"
+#include "editor/lrg-editor-pixel-document.h"
 #include "editor/lrg-editor-timeline.h"
 #include "editor/lrg-thumbnail-cache.h"
 #include "editor/lrg-editor-host.h"
@@ -712,7 +773,10 @@
 #include "editor/ui/lrg-editor-ai-debug-panel.h"
 #include "editor/ui/lrg-editor-terrain-panel.h"
 #include "editor/ui/lrg-editor-voxel-panel.h"
+#include "editor/ui/lrg-editor-sculpt-panel.h"
 #include "editor/ui/lrg-editor-destruction-panel.h"
+#include "editor/ui/lrg-editor-render-panel.h"
+#include "editor/ui/data/lrg-editor-pixel-editor.h"
 #include "editor/ui/lrg-editor-mixer-panel.h"
 #include "editor/ui/lrg-editor-debug-panel.h"
 #include "editor/ui/lrg-editor-frame-debugger.h"
@@ -921,6 +985,7 @@
 #include "postprocess/lrg-post-stack.h"
 #include "postprocess/effects/lrg-vignette.h"
 #include "postprocess/effects/lrg-heat-haze.h"
+#include "postprocess/effects/lrg-depth-of-field.h"
 #include "postprocess/effects/lrg-bloom.h"
 #include "postprocess/effects/lrg-film-grain.h"
 #include "postprocess/effects/lrg-screen-shake.h"
@@ -1008,6 +1073,7 @@
 #include "atlas/lrg-nine-slice.h"
 #include "atlas/lrg-atlas-packer.h"
 #include "atlas/lrg-sprite-sheet-builder.h"
+#include "atlas/lrg-sprite-baker.h"
 
 /* Tutorial module (Phase 4) */
 #include "tutorial/lrg-tutorial-step.h"
@@ -1031,6 +1097,7 @@
 #include "weather/lrg-cloud-layer.h"
 #include "weather/lrg-snow-cover.h"
 #include "weather/lrg-weather-field.h"
+#include "weather/lrg-wet-weather.h"
 #include "weather/lrg-ground-overlay.h"
 
 /* Lighting module (Phase 4) */
@@ -1045,7 +1112,10 @@
 #include "lighting/lrg-probe-grid.h"
 #include "lighting/lrg-lightmap-baker.h"
 #include "lighting/lrg-bake-bvh.h"
+#include "lighting/lrg-path-tracer-water.h"
+#include "lighting/lrg-path-tracer.h"
 #include "lighting/lrg-environment.h"
+#include "lighting/lrg-backdrop.h"
 #include "lighting/lrg-reflection-probe.h"
 #include "lighting/lrg-volumetric-fog.h"
 #include "lighting/lrg-lightmap.h"
@@ -1125,6 +1195,20 @@
 #include "reel/lrg-reel-loader.h"
 #include "reel/lrg-reel-gpu-renderer.h"
 #include "reel/lrg-reel-path.h"
+
+/* Cinematics */
+#include "cinematic/lrg-physical-camera.h"
+#include "cinematic/lrg-camera-shot.h"
+#include "cinematic/lrg-camera-path.h"
+#include "cinematic/lrg-camera-rig.h"
+#include "cinematic/lrg-camera-rigs.h"
+#include "cinematic/lrg-frame-renderer.h"
+#include "cinematic/lrg-world3d-frame-renderer.h"
+#include "cinematic/lrg-path-tracer-frame-renderer.h"
+#include "cinematic/lrg-cinematic-renderer.h"
+#include "cinematic/lrg-cutscene.h"
+#include "cinematic/lrg-cutscene-director.h"
+#include "cinematic/lrg-cutscene-component.h"
 
 /* Demo module (Phase 5) */
 #include "demo/lrg-demo-gatable.h"

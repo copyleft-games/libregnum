@@ -27,6 +27,8 @@ Constants: =LRG_SHADOW_MAX_CASCADES= (4), =LRG_SHADOW_MAX_POINT_LIGHTS= (8), =LR
 | =set_spots (res, max_lights, max_distance)= / =get_spots()= | spot map side (32 .. 4096, default 512) and the budget of shadowed spot lights (0 .. 4, default 0) |
 | =set_bias (depth, normal_offset)= | depth bias in world units, normal offset in texels; a light's own bias (=lrg_light_set_set_light_shadow_bias()=) wins for its cube or spot map |
 | =set_filter (radius)= | percentage-closer filter: 0 (1 tap) .. 2 (5 x 5) |
+| =get_filter()=, =get_sun_split()= | what =set_filter()= and =set_sun()= set |
+| =set_sun_softness (angle, widest, taps)= / =get_sun_softness()= | above 0 degrees the sun's shadow hardens at the contact: =widest= is the largest penumbra in world units, =taps= the samples of each of two lookups |
 | =set_strength()= / =get_strength()= | how much light a shadow removes |
 | =update (lights, camera, forward, up, fovy, aspect, near)= | plans the frame (headless); returns the pass count |
 | =get_cascade_count()=, =get_cascade (i, &near, &far, matrix)= | the planned cascades (draw space) |
@@ -157,6 +159,8 @@ Accessors and helpers not covered above (the header holds the full GIR documenta
 - =lrg_shadow_renderer_release_gpu()= - Frees the atlases and the caster shader (call before the window closes); they are made again on the next pass.
 - =lrg_shadow_renderer_set_bias()= - depth bias and normal offset (in shadow texels) against shadow acne
 - =lrg_shadow_renderer_set_filter()= - percentage-closer filter radius in texels, 0 (one tap) .. 2 (5 x 5 taps)
+- =lrg_shadow_renderer_set_sun_softness()=, =lrg_shadow_renderer_get_sun_softness()= - soft shadows with contact hardening for code that reads them through the lit shader library (=lrg_light_set_get_glsl_library()=); billboards and fog keep the plain lookup
+- =lrg_shadow_renderer_get_filter()=, =lrg_shadow_renderer_get_sun_split()= - read back
 - =lrg_shadow_renderer_set_strength()= - how much light a shadow removes, 0 .. 1
 - =lrg_shadow_renderer_set_spots()= / =lrg_shadow_renderer_get_spots()= - spot map side and budget (0.9.0)
 - =lrg_shadow_renderer_get_spot_count()= - Returns: spot lights with a map after the last update

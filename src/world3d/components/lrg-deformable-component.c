@@ -105,6 +105,7 @@ lrg_deformable_component_join (LrgDeformableComponent  *self,
 	}
 	cube = (LrgMeshRendererComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
 	if (cube == NULL || lrg_mesh_renderer_component_get_mesh_asset (cube) != NULL ||
+	    lrg_mesh_renderer_component_get_mesh_data (cube) != NULL ||
 	    lrg_mesh_renderer_component_get_primitive (cube) != LRG_PRIMITIVE_CUBE)
 	{
 		g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT,

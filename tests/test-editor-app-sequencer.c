@@ -677,17 +677,89 @@ test_timeline_panel (EditorAppFixture *f,
 	                                                                                             "location.x")));
 }
 
+/* ==========================================================================
+ * Live: the edited sequence in the game that runs in the editor
+ * ========================================================================== */
+
+static void
+test_live (EditorAppFixture *f,
+           gconstpointer     user_data)
+{
+	g_autofree gchar        *hero = NULL;
+	g_autofree gchar        *cam = NULL;
+	g_autofree gchar        *path = NULL;
+	LrgEditorSequencerPanel *panel = setup_sequence (f, &hero, &cam, &path);
+	LrgEditorPlaySession    *session = lrg_editor_app_get_play_session (f->app);
+	LrgCutsceneDirector     *director;
+	LrgEntity3D             *live;
+	JsonNode                *r;
+	gfloat                   p[3], before;
+
+	(void) user_data;
+	before = node_x (f, hero);
+	g_assert_null (lrg_editor_play_session_get_cutscene_director (session));
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.start"));
+	efx_frames (f, 2);
+	director = lrg_editor_play_session_get_cutscene_director (session);
+	g_assert_nonnull (director);
+	live = LRG_ENTITY3D (lrg_editor_play_session_get_live_for_guid (session, hero));
+
+	/* Play is a performance in the running game */
+	r = call (f, "{'id':1,'method':'sequence.play','params':{'mode':'once'}}");
+	g_assert_true (json_object_get_boolean_member (json_node_get_object (r), "playing"));
+	g_assert_true (json_object_get_boolean_member (json_node_get_object (r), "live"));
+	json_node_unref (r);
+	g_assert_true (lrg_cutscene_director_is_playing (director));
+	g_assert_true (lrg_cutscene_director_is_actor (director, live));
+	efx_frames (f, 10);
+	g_assert_cmpfloat (lrg_editor_sequencer_panel_get_time (panel), >, 0.05f);
+	g_assert_cmpfloat_with_epsilon (lrg_editor_sequencer_panel_get_time (panel),
+	                                (gfloat) lrg_cutscene_director_get_time (director), 0.05f);
+	lrg_entity3d_get_position (live, p);
+	g_assert_cmpfloat (p[0], >, 0.1f);
+
+	/* Pause holds it, Play goes on, Stop ends it */
+	efx_click_widget (f, find (f, "sequencer-play"));
+	g_assert_true (lrg_cutscene_director_get_paused (director));
+	g_assert_false (lrg_editor_sequencer_panel_get_playing (panel));
+	efx_click_widget (f, find (f, "sequencer-play"));
+	g_assert_false (lrg_cutscene_director_get_paused (director));
+	r = call (f, "{'id':1,'method':'sequence.play','params':{'stop':true}}");
+	g_assert_false (json_object_get_boolean_member (json_node_get_object (r), "live"));
+	json_node_unref (r);
+	g_assert_false (lrg_cutscene_director_is_playing (director));
+
+	/* It ends by itself, and with the game */
+	json_node_unref (call (f, "{'id':1,'method':'sequence.play','params':{}}"));
+	efx_frames (f, 250);
+	g_assert_false (lrg_cutscene_director_is_playing (director));
+	g_assert_false (lrg_editor_sequencer_panel_get_playing (panel));
+	json_node_unref (call (f, "{'id':1,'method':'sequence.play','params':{}}"));
+	efx_frames (f, 3);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.stop"));
+	efx_frames (f, 3);
+	g_assert_false (lrg_editor_sequencer_panel_get_playing (panel));
+	g_assert_null (lrg_editor_play_session_get_cutscene_director (session));
+
+	/* The level is as it was, and the preview works again */
+	g_assert_cmpfloat (node_x (f, hero), ==, before);
+	json_node_unref (call (f, "{'id':1,'method':'sequence.scrub','params':{'time':0.5}}"));
+	g_assert_cmpfloat (node_x (f, hero), >, before);
+}
+
 int
 main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
 
+
 #define ADD(path, fn) g_test_add (path, EditorAppFixture, NULL, efx_setup, fn, efx_teardown)
 	ADD ("/editor-app/sequencer/ipc", test_ipc);
 	ADD ("/editor-app/sequencer/canvas", test_canvas);
 	ADD ("/editor-app/sequencer/files", test_files);
 	ADD ("/editor-app/sequencer/timeline-panel", test_timeline_panel);
+	ADD ("/editor-app/sequencer/live", test_live);
 #undef ADD
 
 	return g_test_run ();

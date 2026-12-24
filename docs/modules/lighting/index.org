@@ -26,6 +26,7 @@ For 3D, [[file:shadow-renderer.org][LrgShadowRenderer]] renders cascaded sun sha
 The 3D scene's indirect light (0.9.0):
 
 - [[file:environment.org][LrgEnvironment]] - sky source (colour, gradient, sky dome, cubemap, equirect HDR), image-based lighting (L2 irradiance harmonics, GGX-prefiltered specular cubemap, BRDF table), ambient fallback, fog, volumetric parameters and the level's =environment:= block
+- [[file:backdrop.org][LrgBackdrop]] - procedural HDR surroundings for =LrgEnvironment=: skies at a time of day over forest, meadow, mountains, city, pond or studio, with the matching sun light
 - [[file:reflection-probe.org][LrgReflectionProbe]] - box-projected local reflection cubemaps blended into the environment's specular light
 - [[file:volumetric-fog.org][LrgVolumetricFog]] - screen-space ray-marched height fog with sun shafts, half-resolution with a bilateral upsample
 
@@ -430,3 +431,4 @@ on_time_changed (LrgDayNightCycle   *cycle,
 | =src/lighting/lrg-light-probe.h=         | Light probe       |
 | =src/lighting/lrg-lighting-manager.h=    | Manager           |
 - [[file:lightmap-baker.org][LrgLightmapBaker]] - CPU path-traced lightmaps and SH probe grids (multithreaded, async with progress/cancel); LrgBakeBvh ray-tracing BVH
+- [[file:path-tracer.org][LrgPathTracer]] - photoreal stills of a world on the CPU: instances, glass, translucency, area lights, lens and motion blur, water, denoiser

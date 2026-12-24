@@ -1,0 +1,8 @@
+# lid.shape.yaml - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The skin around the eye.
+version: 1
+shape: {type: torus, name: lid, radius: 0.083, radius2: 0.010, location: [0, 0, 0.012], rotation: [1.5707963, 0, 0]}

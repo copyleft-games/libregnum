@@ -2332,6 +2332,20 @@ gather_mesh_renderer (Gather                   *g,
 		return;
 	}
 
+	/* a mesh made in code that was not uploaded yet */
+	if (lrg_mesh_renderer_component_get_mesh_data (mr) != NULL)
+	{
+		const LrgMeshData *data = lrg_mesh_renderer_component_get_mesh_data (mr);
+		const guint32     *idx;
+		gsize              ni = 0;
+
+		idx = lrg_mesh_data_get_indices (data, &ni);
+		if (idx != NULL && lrg_mesh_data_validate (data, NULL))
+			gather_indexed (g, lrg_mesh_data_get_positions (data, NULL),
+			                lrg_mesh_data_get_n_vertices (data), idx, (guint) ni, world);
+		return;
+	}
+
 	/* a mesh asset readable without a window */
 	if (asset != NULL && *asset != '\0')
 	{

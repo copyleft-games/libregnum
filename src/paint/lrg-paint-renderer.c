@@ -276,7 +276,7 @@ static const gchar *fragment_effects =
 	"    float x = fx.uv.x + fx.uv.y * 0.35;\n"
 	"    float pos = fract (fx.time * 0.4) * 2.2 - 0.6;\n"
 	"    float w = 0.12 / fx.scale;\n"
-	"    float band = exp (-pow ((x - pos) / w, 2.0)) * fx.intensity * (0.6 + 0.4 * fx.hover);\n"
+	"    float band = exp (-(x - pos) * (x - pos) / (w * w)) * fx.intensity * (0.6 + 0.4 * fx.hover);\n"
 	"    band = clamp (band, 0.0, 1.0) * fx.color3.a;\n"
 	"    return vec4 (mix (base.rgb, fx.color3.rgb, band), max (base.a, band));\n"
 	"}\n"

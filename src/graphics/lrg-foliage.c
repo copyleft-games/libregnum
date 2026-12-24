@@ -44,6 +44,7 @@
 #include "lrg-foliage.h"
 #include "lrg-terrain-asset.h"
 #include "lrg-terrain-asset-private.h"
+#include "../core/lrg-math3d.h"
 #include "lrg-tree-mesh.h"
 #include "lrg-grass-field.h"
 #include "lrg-light-set.h"
@@ -2220,6 +2221,107 @@ draw_layer (const LrgRenderItem *item,
 	rlDisableDepthMask ();
 }
 
+#define PLANT_RINGS (256)
+
+/* The square of how far a plant is from the eye. */
+static gfloat
+plant_distance (const LayerDraw          *ld,
+                const LrgFoliageInstance *in)
+{
+	const gfloat *m = ld->world, *p = in->position;
+	gfloat        d2 = 0.0f;
+	guint         k;
+
+	for (k = 0; k < 3; k++)
+	{
+		gfloat d = m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k] - ld->eye[k];
+
+		d2 += d * d;
+	}
+	return d2;
+}
+
+gboolean
+_lrg_foliage_foreach_plant (const LrgRenderItem *item,
+                            gpointer             renderer,
+                            gfloat               distance,
+                            guint                most,
+                            LrgFoliagePlantFunc  func,
+                            gpointer             data)
+{
+	const LayerDraw *ld = (const LayerDraw *) item->user_data;
+	LrgFoliageLayer *layer;
+	const LayerMesh *lm;
+	gfloat           color[4];
+	guint            rings[PLANT_RINGS] = { 0 };
+	guint            p, i, n = 0;
+
+	if (item->draw_func != draw_layer)
+		return FALSE;
+	layer = lrg_foliage_get_layer (ld->foliage, ld->layer);
+	if (layer == NULL || layer->kind == LRG_FOLIAGE_KIND_GRASS)
+		return TRUE;
+	if (!layer->meshes_tried)
+	{
+		ensure_lod_mesh (ld->foliage, layer, renderer, 0);
+		ensure_lod_mesh (ld->foliage, layer, renderer, 1);
+		layer->meshes_tried = TRUE;
+	}
+	if (layer->n_meshes[0] == 0)
+		return TRUE;
+	/* a coarser mesh is as good here */
+	lm = &layer->meshes[layer->n_meshes[1] > 0 ? 1 : 0];
+	lrg_foliage_layer_get_color (layer, color);
+	color[0] *= (gfloat) lm->color.r / 255.0f;
+	color[1] *= (gfloat) lm->color.g / 255.0f;
+	color[2] *= (gfloat) lm->color.b / 255.0f;
+	distance = MIN (distance, layer->fade[1]);
+	/* how many stand in rings of the same area: where the nearest end */
+	for (p = 0; p < layer->n_patches; p++)
+		for (i = 0; i < layer->patches[p].instances->len; i++)
+		{
+			gfloat d2 = plant_distance (ld, &g_array_index (layer->patches[p].instances, LrgFoliageInstance, i));
+
+			if (d2 < distance * distance)
+				rings[MIN ((guint) (d2 / (distance * distance) * PLANT_RINGS), PLANT_RINGS - 1)]++;
+		}
+	for (i = 0; i < PLANT_RINGS && n + rings[i] <= most; i++)
+		n += rings[i];
+	distance *= sqrtf ((gfloat) MAX (i, 1) / PLANT_RINGS);
+	n = 0;
+	for (p = 0; p < layer->n_patches; p++)
+		for (i = 0; i < layer->patches[p].instances->len; i++)
+		{
+			const LrgFoliageInstance *in = &g_array_index (layer->patches[p].instances, LrgFoliageInstance, i);
+			gfloat                    local[16], world[16];
+
+			if (plant_distance (ld, in) >= distance * distance || n++ >= most)
+				continue;
+			lrg_foliage_instance_get_matrix (in, local);
+			lrg_math3d_multiply (ld->world, local, world);
+			func (&lm->mesh, lm->texture, color, world, data);
+		}
+	return TRUE;
+}
+
+void
+_lrg_foliage_refresh (LrgFoliage      *self,
+                      LrgTerrainAsset *terrain)
+{
+	if (terrain == NULL || lrg_foliage_get_dirty_patches (self) == 0)
+		return;
+	if (self->base_dir == NULL && lrg_terrain_asset_get_base_dir (terrain) != NULL)
+		self->base_dir = g_strdup (lrg_terrain_asset_get_base_dir (terrain));
+	_lrg_foliage_scatter (self, terrain);
+}
+
+gchar *
+_lrg_foliage_resolve (LrgFoliage  *self,
+                      const gchar *ref)
+{
+	return resolve_ref (self, ref);
+}
+
 void
 _lrg_foliage_collect_render (LrgFoliage      *self,
                              LrgTerrainAsset *terrain,
@@ -2234,12 +2336,7 @@ _lrg_foliage_collect_render (LrgFoliage      *self,
 
 	if (self->layers->len == 0)
 		return;
-	if (terrain != NULL && lrg_foliage_get_dirty_patches (self) > 0)
-	{
-		if (self->base_dir == NULL && lrg_terrain_asset_get_base_dir (terrain) != NULL)
-			self->base_dir = g_strdup (lrg_terrain_asset_get_base_dir (terrain));
-		_lrg_foliage_scatter (self, terrain);
-	}
+	_lrg_foliage_refresh (self, terrain);
 	lrg_render_list_get_eye (list, eye);
 
 	for (i = 0; i < self->layers->len; i++)

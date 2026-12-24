@@ -110,7 +110,7 @@ ray_boxes (LrgVoxelSource           *source,
 		                                                                     cell[0], cell[1], cell[2]));
 	if (e->reaches && e->n_boxes > 0 && !collision)
 	{
-		/* 0.34: a pipe is hit wherever it is drawn, its arms too */
+		/* 0.35: a pipe is hit wherever it is drawn, its arms too */
 		guint16 near[6];
 		gint    f;
 

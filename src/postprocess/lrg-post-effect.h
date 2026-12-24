@@ -67,6 +67,8 @@ G_DECLARE_DERIVABLE_TYPE (LrgPostEffect, lrg_post_effect, LRG, POST_EFFECT, GObj
  * @apply_cpu: Virtual method to apply the effect to a float image in
  *   memory, without a GL context (%NULL: the effect has no CPU path).
  *   Since: 0.14
+ * @set_scene_depth: Virtual method that takes the depth of the picture
+ *   (%NULL: the effect does not read it)
  *
  * The class structure for #LrgPostEffect.
  */
@@ -177,8 +179,28 @@ struct _LrgPostEffectClass
                                  guint           height,
                                  gfloat          time);
 
+    /**
+     * LrgPostEffectClass::set_scene_depth:
+     * @self: A #LrgPostEffect
+     * @depth_texture_id: OpenGL ID of the picture's depth texture (window
+     *   depth 0 .. 1, the size and the orientation of the picture), or 0
+     *   when there is none any more
+     * @projection: (nullable): the 16 floats of the column-major
+     *   projection of the whole picture
+     * @frame_height: the whole picture's height in pixels; the pass is
+     *   smaller when the picture is rendered in tiles
+     *
+     * Hands over what lrg_post_effect_set_scene_depth() got. The effect
+     * keeps it for its next apply. Implementing it makes
+     * lrg_post_effect_wants_depth() %TRUE.
+     */
+    void        (*set_scene_depth) (LrgPostEffect  *self,
+                                    guint           depth_texture_id,
+                                    const gfloat   *projection,
+                                    guint           frame_height);
+
     /*< private >*/
-    gpointer _reserved[7];
+    gpointer _reserved[6];
 };
 
 /**
@@ -406,6 +428,40 @@ gboolean        lrg_post_effect_apply_cpu       (LrgPostEffect  *self,
                                                  guint           width,
                                                  guint           height,
                                                  gfloat          time);
+
+/**
+ * lrg_post_effect_wants_depth:
+ * @self: A #LrgPostEffect
+ *
+ * Whether the effect reads the depth of the picture (depth of field) and
+ * is enabled. Without a depth it passes the picture through.
+ *
+ * Returns: %TRUE when lrg_post_effect_set_scene_depth() matters to it
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean        lrg_post_effect_wants_depth     (LrgPostEffect  *self);
+
+/**
+ * lrg_post_effect_set_scene_depth:
+ * @self: A #LrgPostEffect
+ * @depth_texture_id: OpenGL ID of the picture's depth texture, or 0 to
+ *   take it back
+ * @projection: (nullable) (array fixed-size=16): the column-major
+ *   projection matrix the picture was rendered with
+ * @frame_height: the picture's height in pixels
+ *
+ * Gives an effect the depth for its next lrg_post_effect_apply(). It does
+ * nothing for effects that do not read it.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void            lrg_post_effect_set_scene_depth (LrgPostEffect  *self,
+                                                 guint           depth_texture_id,
+                                                 const gfloat   *projection,
+                                                 guint           frame_height);
 
 /**
  * lrg_post_effect_compile_shader:

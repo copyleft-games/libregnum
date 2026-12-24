@@ -1,0 +1,70 @@
+# letters.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# LANE END GARAGE, painted with a broad brush.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: union
+      children:
+        - {type: capsule, from: [0.67, 3.46, -3.09], to: [0.67, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [0.67, 3.12, -3.09], to: [0.5, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [0.4184, 3.12, -3.09], to: [0.3164, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [0.3164, 3.46, -3.09], to: [0.2144, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [0.3776, 3.249, -3.09], to: [0.2552, 3.249, -3.09], radius: 0.028}
+        - {type: capsule, from: [0.1328, 3.12, -3.09], to: [0.1328, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [0.1328, 3.46, -3.09], to: [-0.0542, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.0542, 3.12, -3.09], to: [-0.0542, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.1358, 3.12, -3.09], to: [-0.1358, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.1358, 3.46, -3.09], to: [-0.3058, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.1358, 3.297, -3.09], to: [-0.2718, 3.297, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.1358, 3.12, -3.09], to: [-0.3058, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.5574, 3.12, -3.09], to: [-0.5574, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.5574, 3.46, -3.09], to: [-0.7274, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.5574, 3.297, -3.09], to: [-0.6934, 3.297, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.5574, 3.12, -3.09], to: [-0.7274, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.809, 3.12, -3.09], to: [-0.809, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.809, 3.46, -3.09], to: [-0.996, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [-0.996, 3.12, -3.09], to: [-0.996, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.078, 3.12, -3.09], to: [-1.078, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.078, 3.46, -3.09], to: [-1.18, 3.446, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.18, 3.446, -3.09], to: [-1.265, 3.341, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.265, 3.341, -3.09], to: [-1.265, 3.239, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.265, 3.239, -3.09], to: [-1.18, 3.134, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.18, 3.134, -3.09], to: [-1.078, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.703, 3.409, -3.09], to: [-1.618, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.618, 3.46, -3.09], to: [-1.533, 3.392, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.533, 3.392, -3.09], to: [-1.516, 3.29, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.516, 3.29, -3.09], to: [-1.533, 3.188, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.533, 3.188, -3.09], to: [-1.618, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.618, 3.12, -3.09], to: [-1.707, 3.161, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.707, 3.161, -3.09], to: [-1.707, 3.273, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.707, 3.273, -3.09], to: [-1.632, 3.273, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.788, 3.12, -3.09], to: [-1.89, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.89, 3.46, -3.09], to: [-1.992, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [-1.829, 3.249, -3.09], to: [-1.951, 3.249, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.074, 3.12, -3.09], to: [-2.074, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.074, 3.46, -3.09], to: [-2.21, 3.446, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.21, 3.446, -3.09], to: [-2.244, 3.375, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.244, 3.375, -3.09], to: [-2.21, 3.297, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.21, 3.297, -3.09], to: [-2.074, 3.283, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.159, 3.283, -3.09], to: [-2.261, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.342, 3.12, -3.09], to: [-2.444, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.444, 3.46, -3.09], to: [-2.546, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.383, 3.249, -3.09], to: [-2.506, 3.249, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.815, 3.409, -3.09], to: [-2.73, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.73, 3.46, -3.09], to: [-2.645, 3.392, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.645, 3.392, -3.09], to: [-2.628, 3.29, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.628, 3.29, -3.09], to: [-2.645, 3.188, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.645, 3.188, -3.09], to: [-2.73, 3.12, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.73, 3.12, -3.09], to: [-2.818, 3.161, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.818, 3.161, -3.09], to: [-2.818, 3.273, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.818, 3.273, -3.09], to: [-2.744, 3.273, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.9, 3.12, -3.09], to: [-2.9, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.9, 3.46, -3.09], to: [-3.07, 3.46, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.9, 3.297, -3.09], to: [-3.036, 3.297, -3.09], radius: 0.028}
+        - {type: capsule, from: [-2.9, 3.12, -3.09], to: [-3.07, 3.12, -3.09], radius: 0.028}
+    - {type: box, size: [6, 1, 0.024], location: [-1.2, 3.3, -3.092]}

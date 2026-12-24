@@ -1,0 +1,10 @@
+# bench.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A bench.
+shape: bench.shape.yaml
+cell-size: 0.018
+simplify: 0.0008
+uv-size: 1.2

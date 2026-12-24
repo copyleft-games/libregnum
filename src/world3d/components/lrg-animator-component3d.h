@@ -421,6 +421,22 @@ gboolean lrg_animator_component3d_evaluate (LrgAnimatorComponent3D *self,
                                             gfloat                  delta_time);
 
 /**
+ * lrg_animator_component3d_refresh_palette:
+ * @self: an #LrgAnimatorComponent3D
+ *
+ * Shows the pose the skeleton has now, without the graph: rebuilds the
+ * bone palette from the skeleton's world poses and gives it to the skinned
+ * model.  For code that poses the skeleton itself while the component is
+ * disabled.
+ *
+ * Returns: %FALSE without a skeleton
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_animator_component3d_refresh_palette (LrgAnimatorComponent3D *self);
+
+/**
  * lrg_animator_component3d_get_palette:
  * @self: an #LrgAnimatorComponent3D
  * @out_n_bones: (out) (optional): number of matrices

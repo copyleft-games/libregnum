@@ -1,0 +1,17 @@
+# car-trim.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Bumpers, grille, sills and number plates.
+version: 1
+shape:
+  type: union
+  color: [0.10, 0.10, 0.11]
+  children:
+    - {type: box, name: front bumper, size: [0.16, 0.13, 1.52], round: 0.05, location: [1.86, 0.42, 0]}
+    - {type: box, name: rear bumper, size: [0.16, 0.13, 1.52], round: 0.05, location: [-1.86, 0.42, 0]}
+    - {type: box, name: grille, size: [0.10, 0.15, 0.74], round: 0.04, location: [1.835, 0.66, 0]}
+    - {type: box, name: floor, size: [2.9, 0.14, 1.36], round: 0.04, location: [0, 0.31, 0]}
+    - {type: box, name: front plate, size: [0.03, 0.10, 0.46], round: 0.008, location: [1.945, 0.42, 0], color: [0.86, 0.86, 0.80]}
+    - {type: box, name: rear plate, size: [0.03, 0.10, 0.46], round: 0.008, location: [-1.945, 0.42, 0], color: [0.85, 0.72, 0.12]}

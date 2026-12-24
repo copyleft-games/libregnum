@@ -98,9 +98,9 @@ G_BEGIN_DECLS
  * LRG_SHADER_ASSET_FIRST_TEXTURE_UNIT (units 0 .. 6 are the material
  * maps). The budget: unlit programs use 7 .. GL_MAX_TEXTURE_IMAGE_UNITS -
  * 1 (at most 31); lit programs (declaring the light set's uniforms) use
- * 7 .. 10 on a driver with more than 16 units (11 .. 15 are the light
+ * 7 .. 10 on a driver with at least 28 units (11 .. 15 are the light
  * set's shadow and grid units, 16 and up the environment/SSAO/decal
- * hooks) and nothing on a 16-unit driver (the hooks take 7 .. 10 there).
+ * hooks) and nothing on a smaller one (the hooks take 7 .. 10 there).
  * A sampler the program already points at an allowed unit (a shader
  * asset's own allocation) keeps that unit.
  */
@@ -193,9 +193,54 @@ G_BEGIN_DECLS
  */
 #define LRG_MATERIAL_DEFAULT_HEIGHT_SCALE (0.05f)
 
+/**
+ * LRG_MATERIAL_DEFAULT_IOR:
+ *
+ * The index of refraction of a material without its own.
+ *
+ * Since: 0.34
+ */
+#define LRG_MATERIAL_DEFAULT_IOR (1.5f)
+
+/**
+ * LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS:
+ *
+ * The clear coat roughness of a material without its own.
+ *
+ * Since: 0.34
+ */
+#define LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS (0.03f)
+
+/**
+ * LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS:
+ *
+ * The sheen roughness of a material without its own.
+ *
+ * Since: 0.34
+ */
+#define LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS (0.5f)
+
+/**
+ * LRG_MATERIAL_DEFAULT_SUBSURFACE_RADIUS:
+ *
+ * The subsurface radius of a material without its own, in world units.
+ *
+ * Since: 0.34
+ */
+#define LRG_MATERIAL_DEFAULT_SUBSURFACE_RADIUS (0.05f)
+
 /* ==========================================================================
  * Enumerations
  * ========================================================================== */
+
+/**
+ * LRG_MATERIAL_DEFAULT_POROSITY:
+ *
+ * The porosity of a material that does not say: earth, plaster, stone.
+ *
+ * Since: 0.34
+ */
+#define LRG_MATERIAL_DEFAULT_POROSITY (0.5f)
 
 /**
  * LrgShadingModel:
@@ -703,7 +748,8 @@ gboolean lrg_material_set_parent_ref (LrgMaterial  *self,
  * @self: an #LrgMaterial
  * @name: a value key: a `.rmat` key (`base_color`, `metallic`,
  *   `roughness`, `occlusion_strength`, `normal_scale`, `emission_color`,
- *   `emission_strength`, `alpha_cutoff`, `height_scale`, `shading_model`,
+ *   `emission_strength`, `alpha_cutoff`, `height_scale`, `translucency`,
+ *   `translucency_color`, `shading_model`,
  *   `shader`, `blend`, `cull`, `depth_test`, `depth_write`, `double_sided`,
  *   `render_queue`), `textures.<slot>` or `uniforms.<name>`
  *
@@ -986,6 +1032,585 @@ gfloat lrg_material_get_height_scale (LrgMaterial *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_material_set_height_scale (LrgMaterial *self,
                                     gfloat       scale);
+
+/* ==========================================================================
+ * Light transport
+ * ========================================================================== */
+
+/**
+ * lrg_material_get_translucency:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective share of the diffuse light that passes through
+ *   the surface, 0 (opaque) .. 1
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_translucency (LrgMaterial *self);
+
+/**
+ * lrg_material_set_translucency:
+ * @self: an #LrgMaterial
+ * @translucency: 0 (opaque, the default) .. 1
+ *
+ * Sets #LrgMaterial:translucency (`lrgTranslucency.w`): the model of a
+ * thin sheet. Of the diffuse light that falls on one side, 1 -
+ * @translucency is reflected there and @translucency leaves on the other
+ * side, tinted with the translucency colour. Sun, point and spot
+ * lights and the indirect light all pass; shadows are looked up from the
+ * side the light comes from, so a solid body still blocks it. The sheet
+ * is lit for the side the camera sees, whichever way its normals point,
+ * so use one layer of polygons with #LrgMaterial:double-sided. Metals
+ * let nothing through. Real-time drawing and #LrgPathTracer both use it.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_translucency (LrgMaterial *self,
+                                    gfloat       translucency);
+
+/**
+ * lrg_material_get_translucency_color:
+ * @self: an #LrgMaterial
+ * @out: (out caller-allocates) (array fixed-size=3): red, green, blue
+ *
+ * The effective tint of the light that passes through (sRGB, 0 .. 1).
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_get_translucency_color (LrgMaterial *self,
+                                          gfloat      *out);
+
+/**
+ * lrg_material_set_translucency_color:
+ * @self: an #LrgMaterial
+ * @r: red, 0 .. 1
+ * @g: green
+ * @b: blue
+ *
+ * Sets the translucency colour (#LrgMaterial:translucency-color-r and its
+ * -g and -b, sRGB), which multiplies the base
+ * colour for the light that passes through.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_translucency_color (LrgMaterial *self,
+                                          gfloat       r,
+                                          gfloat       g,
+                                          gfloat       b);
+
+/**
+ * lrg_material_get_transmission:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:transmission
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_transmission (LrgMaterial *self);
+
+/**
+ * lrg_material_set_transmission:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: the fraction of the light that refracts through the
+ *   surface
+ *
+ * Glass and liquids. The base colour tints the light that crosses and the
+ * roughness frosts it. The mesh must be closed unless the material is
+ * thin walled. Read by #LrgPathTracer, and by real-time drawing while a
+ * render quality has #LrgRenderQuality:glass on; without one the surface is
+ * a solid of its base colour.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_transmission (LrgMaterial *self,
+                                   gfloat       value);
+
+/**
+ * lrg_material_get_ior:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:ior
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_ior (LrgMaterial *self);
+
+/**
+ * lrg_material_set_ior:
+ * @self: an #LrgMaterial
+ * @value: 1 .. 4: the index of refraction (glass 1.5, water 1.33,
+ *   diamond 2.4)
+ *
+ * It bends transmitted light and sets how reflective a dielectric is; the
+ * default 1.5 is the 4 % reflectance real-time drawing uses. Read by
+ * #LrgPathTracer.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_ior (LrgMaterial *self,
+                          gfloat       value);
+
+/**
+ * lrg_material_get_thin_walled:
+ * @self: an #LrgMaterial
+ *
+ * Returns: whether a transmissive surface is a thin sheet
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_material_get_thin_walled (LrgMaterial *self);
+
+/**
+ * lrg_material_set_thin_walled:
+ * @self: an #LrgMaterial
+ * @thin_walled: %TRUE for a pane or a bubble, %FALSE for the boundary of a
+ *   solid body
+ *
+ * Light crosses a thin-walled transmissive surface without bending, and
+ * the mesh need not be closed. Read by #LrgPathTracer and, as the
+ * transmission, by real-time drawing.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_thin_walled (LrgMaterial *self,
+                                   gboolean     thin_walled);
+
+/**
+ * lrg_material_get_attenuation_color:
+ * @self: an #LrgMaterial
+ * @out: (out caller-allocates) (array fixed-size=3): the effective colour
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_get_attenuation_color (LrgMaterial *self,
+                                         gfloat      *out);
+
+/**
+ * lrg_material_set_attenuation_color:
+ * @self: an #LrgMaterial
+ * @r: red, 0 .. 1
+ * @g: green
+ * @b: blue
+ *
+ * The colour (display) white light has left after
+ * #LrgMaterial:attenuation-distance inside the body.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_attenuation_color (LrgMaterial *self,
+                                         gfloat       r,
+                                         gfloat       g,
+                                         gfloat       b);
+
+/**
+ * lrg_material_get_attenuation_distance:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:attenuation-distance
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_attenuation_distance (LrgMaterial *self);
+
+/**
+ * lrg_material_set_attenuation_distance:
+ * @self: an #LrgMaterial
+ * @value: world units: the distance over which light takes the
+ *   attenuation colour; 0 = perfectly clear
+ *
+ * Absorption inside a transmissive body. Read by #LrgPathTracer; real-time
+ * drawing takes the thickness of the body from its bounds.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_attenuation_distance (LrgMaterial *self,
+                                           gfloat       value);
+
+/**
+ * lrg_material_get_clearcoat:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:clearcoat
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_clearcoat (LrgMaterial *self);
+
+/**
+ * lrg_material_set_clearcoat:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: the strength of a clear varnish over the surface
+ *
+ * Car paint, lacquer, a wet eye. The coat follows the mesh normal, not
+ * the normal map. Read by #LrgPathTracer, and by real-time drawing while
+ * layered shading is on (lrg_light_set_set_shading(), #LrgRenderQuality).
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_clearcoat (LrgMaterial *self,
+                                gfloat       value);
+
+/**
+ * lrg_material_get_clearcoat_roughness:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:clearcoat-roughness
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_clearcoat_roughness (LrgMaterial *self);
+
+/**
+ * lrg_material_set_clearcoat_roughness:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: the roughness of the varnish
+ *
+ * See lrg_material_set_clearcoat().
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_clearcoat_roughness (LrgMaterial *self,
+                                          gfloat       value);
+
+/**
+ * lrg_material_get_sheen:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:sheen
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_sheen (LrgMaterial *self);
+
+/**
+ * lrg_material_set_sheen:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: the strength of the soft rim of light of fibres
+ *
+ * Velvet, felt, down. Read by #LrgPathTracer, and by real-time drawing
+ * while layered shading is on (lrg_light_set_set_shading(),
+ * #LrgRenderQuality).
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_sheen (LrgMaterial *self,
+                            gfloat       value);
+
+/**
+ * lrg_material_get_sheen_color:
+ * @self: an #LrgMaterial
+ * @out: (out caller-allocates) (array fixed-size=3): the effective colour
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_get_sheen_color (LrgMaterial *self,
+                                   gfloat      *out);
+
+/**
+ * lrg_material_set_sheen_color:
+ * @self: an #LrgMaterial
+ * @r: red, 0 .. 1
+ * @g: green
+ * @b: blue
+ *
+ * The colour (display) of the sheen.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_sheen_color (LrgMaterial *self,
+                                   gfloat       r,
+                                   gfloat       g,
+                                   gfloat       b);
+
+/**
+ * lrg_material_get_sheen_roughness:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:sheen-roughness
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_sheen_roughness (LrgMaterial *self);
+
+/**
+ * lrg_material_set_sheen_roughness:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: how wide the rim of light is
+ *
+ * See lrg_material_set_sheen().
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_sheen_roughness (LrgMaterial *self,
+                                      gfloat       value);
+
+/**
+ * lrg_material_get_anisotropy:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:anisotropy
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_anisotropy (LrgMaterial *self);
+
+/**
+ * lrg_material_set_anisotropy:
+ * @self: an #LrgMaterial
+ * @value: -1 .. 1
+ *
+ * Brushed metal, hair, satin: stretches the highlight along the direction
+ * the texture coordinate u grows in (above 0) or across it (below 0).
+ * Drawn in real time while layered shading is on
+ * (lrg_light_set_set_shading(), #LrgRenderQuality); #LrgPathTracer
+ * stretches it always.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_anisotropy (LrgMaterial *self,
+                                  gfloat       value);
+
+/**
+ * lrg_material_get_anisotropy_rotation:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:anisotropy-rotation
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_anisotropy_rotation (LrgMaterial *self);
+
+/**
+ * lrg_material_set_anisotropy_rotation:
+ * @self: an #LrgMaterial
+ * @value: degrees, -360 .. 360
+ *
+ * Turns the direction of lrg_material_set_anisotropy() on the surface.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_anisotropy_rotation (LrgMaterial *self,
+                                           gfloat       value);
+
+/**
+ * lrg_material_get_subsurface:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:subsurface
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_subsurface (LrgMaterial *self);
+
+/**
+ * lrg_material_set_subsurface:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: the share of the light that scatters inside
+ *
+ * Skin, wax, marble, leaves of a cactus: a thick body light enters and
+ * leaves somewhere else. The shaded side softens in the subsurface colour,
+ * and sunlight shines through parts thinner than a few times the
+ * subsurface radius (the shadow map tells how thick the body is; without
+ * sun shadows only the softening is drawn). Drawn in real time while
+ * layered shading is on (lrg_light_set_set_shading(), #LrgRenderQuality).
+ * #LrgPathTracer follows the light through the body instead, which has to be
+ * closed. For sheets without a thickness use lrg_material_set_translucency().
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_subsurface (LrgMaterial *self,
+                                  gfloat       value);
+
+/**
+ * lrg_material_get_subsurface_color:
+ * @self: an #LrgMaterial
+ * @out: (out caller-allocates) (array fixed-size=3): the effective colour
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_get_subsurface_color (LrgMaterial *self,
+                                        gfloat      *out);
+
+/**
+ * lrg_material_set_subsurface_color:
+ * @self: an #LrgMaterial
+ * @r: red, 0 .. 1
+ * @g: green
+ * @b: blue
+ *
+ * How far each colour travels inside the body: 1 is the whole subsurface
+ * radius. Skin lets red pass furthest (the default).
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_subsurface_color (LrgMaterial *self,
+                                        gfloat       r,
+                                        gfloat       g,
+                                        gfloat       b);
+
+/**
+ * lrg_material_get_hair:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:hair
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_hair (LrgMaterial *self);
+
+/**
+ * lrg_material_set_hair:
+ * @self: an #LrgMaterial
+ * @hair: 0 for a surface .. 1 for strands
+ *
+ * Hair and fur whose strands run along u of the texture, as the cards of an
+ * #LrgGroomCoat do.  A strand shines twice: a white highlight towards its
+ * root and one in the colour of the hair towards its tip, both across the
+ * strands and as wide as #LrgMaterial:roughness says; light from behind
+ * comes through.  Shown while layered shading is on
+ * (lrg_light_set_set_shading()), and then instead of the subsurface.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_hair (LrgMaterial *self,
+                            gfloat       hair);
+
+/**
+ * lrg_material_get_subsurface_radius:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:subsurface-radius
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_subsurface_radius (LrgMaterial *self);
+
+/**
+ * lrg_material_set_subsurface_radius:
+ * @self: an #LrgMaterial
+ * @value: world units, 0 .. 1000
+ *
+ * How deep light goes before little of it is left.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_subsurface_radius (LrgMaterial *self,
+                                         gfloat       value);
+
+/**
+ * lrg_material_get_porosity:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:porosity
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_porosity (LrgMaterial *self);
+
+/**
+ * lrg_material_set_porosity:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1
+ *
+ * How much water the surface takes in under an #LrgWetWeather: 0 for
+ * paint, glass, metal and everything that stays dry (the seats of a car),
+ * 1 for earth and brick. Wet, it gets darker and smoother. Drawn in real
+ * time while a render quality has #LrgRenderQuality:wet-surfaces on.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_porosity (LrgMaterial *self,
+                                gfloat       value);
+
+/**
+ * lrg_material_get_puddles:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:puddles
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_puddles (LrgMaterial *self);
+
+/**
+ * lrg_material_set_puddles:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1
+ *
+ * Where the surface lies flat, water stands on it as high as
+ * #LrgWetWeather:puddles says times this value, first where a slow noise and
+ * the height map are low.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_puddles (LrgMaterial *self,
+                               gfloat       value);
+
+/**
+ * lrg_material_get_rain_drops:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:rain-drops
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_rain_drops (LrgMaterial *self);
+
+/**
+ * lrg_material_set_rain_drops:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1
+ *
+ * Drops of rain sit on the surface and run down its sides: paint, glass,
+ * plastic. They bend what it mirrors and what is seen through it. They keep
+ * their place on a thing that moves, and are too small to show from afar.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_rain_drops (LrgMaterial *self,
+                                  gfloat       value);
 
 /* ==========================================================================
  * Render state
@@ -1358,6 +1983,9 @@ void lrg_material_get_emission_own (LrgMaterial *self,
  *   the light set's global tint, is not touched)
  * - `alphaCutoff` float: the cutoff for cutout materials, else 0
  * - `heightScale` float: the height scale
+ * - `lrgTranslucency` vec4: the translucency colour, the translucency
+ * - `lrgLayers` int and `lrgCoat`, `lrgSheen`, `lrgAniso`,
+ *   `lrgSubsurface` vec4: the layers read by layered shading
  * - the custom uniforms (lrg_material_apply_custom_uniforms())
  *
  * Uniforms the program lacks are skipped. Locations are looked up by name

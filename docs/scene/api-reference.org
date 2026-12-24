@@ -474,7 +474,7 @@ The mesh data is copied when set and owned by the scene object.
 :PROPERTIES:
 :CUSTOM_ID: lrgmeshdata
 :END:
-GBoxed type for storing custom mesh geometry (vertices, faces, smooth shading).
+GBoxed type for mesh geometry. This section covers the polygon side a scene uses (vertices, faces, smooth shading). The same type is the engine's general CPU mesh, with triangles, attributes, submeshes and conversions: see [[file:../modules/graphics/mesh-data.org][LrgMeshData in the graphics module]].
 
 *** Type Information
 :PROPERTIES:

@@ -878,7 +878,7 @@ Available when the server belongs to =lrgeditor= / =LrgEditorApp=:
 | =level.import=    | =path= (Blender scene YAML)                         | =true=                                              |
 | =ui.notify=       | =message=, =level= (the string =info= (default), =success=, =warning= or =error=, any case; for 0.8.0 clients a number =0=-=3= selects the same levels, larger numbers clamp to =error=; anything else is =info=) | =true=; shows a toast |
 | =ui.state=        |                                                     | see [[#ui-state][ui.state]] |
-| =editor.quit=     | =force= (discard unsaved changes)                   | =true=                                              |
+| =editor.quit=     | =force= (discard unsaved levels, sculpts and pictures; without it the error names them) | =true=                                              |
 | =tilemap.tool=    | any of =tool= (=brush eraser rect fill pick=), =tile=, =layer=, =brush=, =mode= (paint mode on/off) | =tool mode tile layer brush target hover= (=[x, y]= cell under the pointer or null) |
 | =timeline.play=   | =name= (else the panel's timeline), =from=, =playing= (default true) | =name time playing previewing=        |
 | =timeline.seek=   | =time=, =name=                                      | timeline state; the nodes show the pose (preview)   |
@@ -1021,7 +1021,7 @@ Since 0.9.0. The =material.*= and =shadergraph.*= methods are registered when th
 | =material.open= | =path= | ={path, panel}= |
 | =material.create= | =path=, =parent?= (reference), =shading_model?= (=lit unlit custom=) | ={path}=; an existing file is =failed= |
 | =material.create_variant= | =path=, =dest?= | ={path}= of the new instance (=<stem>_variant.rmat= by default) |
-| =material.get= | =path= | effective values ={path, name, parent, shading_model, shader, base_color, metallic, roughness, occlusion_strength, normal_scale, emission_color, emission_strength, alpha_cutoff, height_scale, blend_mode, cull_mode, depth_test, depth_write, double_sided, render_queue, textures: {slot: ref}, uniforms: {name: value}, overrides: [key]}= |
+| =material.get= | =path= | effective values ={path, name, parent, shading_model, shader, base_color, metallic, roughness, occlusion_strength, normal_scale, emission_color, emission_strength, alpha_cutoff, height_scale, translucency, translucency_color, blend_mode, cull_mode, depth_test, depth_write, double_sided, render_queue, textures: {slot: ref}, uniforms: {name: value}, overrides: [key]}= |
 | =material.set= | =path=, =key= (dotted =.rmat= key, e.g. =metallic=, =base_color=, =textures.albedo=, =render_state.blend= or =blend=, =uniforms.tint=), =value= (JSON; written as YAML, numbers short) | ={path, key, dirty}= |
 | =material.revert= | =path=, =key= | ={path, key, reverted}=; the key is removed (an instance inherits it again) |
 | =material.save= | =path= | ={path}= |
@@ -1363,6 +1363,82 @@ Registered by =lrg_editor_water_editor_install()= (=src/editor/ui/data/lrg-edito
 | =water.set_point= | =path?=, =node?=, =index=, =x?=, =y?=, =z?=, =width?= | ={index}= |
 | =water.remove_point= | =path?=, =node?=, =index= | ={removed}= |
 | =water.save= | =path?=, =node?= | ={path}= |
+
+** Studio methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-studio
+:END:
+What makes assets ([[file:studio-tools.org][Studio Tools]]). Registered by the server itself (=src/editor/lrg-editor-server-studio.c=, =lrg-editor-server-render.c=, =lrg-editor-server-pixel.c=, =lrg-editor-server-sculpt.c=), so they work headless; the =show= methods by the application. File parameters are project-relative or absolute; folders of an =output= are made, and an existing =output= is replaced (not by =generate.start= and =pixel.new=). A parameter of the wrong type or out of range is =invalid-params= with its name; an absent one keeps its default.
+
+JOB methods answer at once; ask =job.status= for the =result=. FINISH stands for =smooth?=, =subdivide?=, =unwrap?=, =color?=, =texture?= (with =parameters?=) and =material?=; MESH for ={output, vertices, triangles, submeshes: [{name, slot, triangles}], min, max, uvs, colors}=. Colours are =#rrggbb=, =#rrggbbaa= or =[r, g, b, a]= from 0 to 255.
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =job.list= |  | ={jobs: [JOB]}=, oldest first |
+| =job.status= | =job?= (default the newest) | JOB: ={job, kind, label, state, progress, stage?, elapsed, error?, result?}=, =state= is =running=, =done=, =failed= or =cancelled= |
+| =job.cancel= | =job?= | JOB; it stops as soon as its work notices |
+| =mesh.build= | =path= (shape YAML), =output=, =resolution?= (96), =cell_size?=, =sharp?=, =crease_angle?=, =capped?=, FINISH | JOB; result MESH |
+| =mesh.profile= | =kind= (=lathe=, =extrude=, =sweep=), =output=, =points= or =outline= (=circle=, =rectangle=, =polygon= with =radius?=, =inner_radius?=, =sides?=, =size?=), =closed?=, =segments?=, =holes?=; lathe: =around?=, =turn?= (degrees); extrude: =depth?=, =bevel?=, =bevel_segments?=; sweep: =path= (=[x, y, z, smooth?, scale?, roll?]=), =path_closed?=; =capped?=, FINISH | MESH |
+| =mesh.export= | =path= or =node=, =output=, =material?=, =nearest?= | MESH |
+| =mesh.info= | =path= | MESH with =materials= |
+| =mesh.sculpt= | =path=, =output=, =strokes= ([STROKE]) | JOB; result MESH with =strokes=, how many changed something |
+| =mesh.boolean= | =path=, =with=, =output=, =operation?= (=union=, =subtract=, =intersect=), =location?=, =rotation?= (degrees), =scale?= of the second, =exact?= (true); with =exact: false= =cell_size?=, =smooth?= | JOB; result MESH |
+| =mesh.remesh= | =path=, =output=, =mode?= (=even=, =voxel=), =size?= (edge or cell; 0 chooses), even: =crease_angle?= (40), =iterations?= (10); voxel: =sharp?= | JOB; result MESH |
+| =mesh.rig= | =path=, =output= (=.glb=, =.gltf=), =skeleton?= (=biped=, =quadruped=, =bird=), =symmetric?= (true), =resolution?=, =markers?= (={name: [x, y, z]}=) | JOB; result MESH with =bones= |
+| =mesh.paint= | =path=, =output= (=.glb=, =.gltf=), =texture?= (file), =colors?= (true), =size?= (1024) or =width?=, =height?=, =strokes?= ([STROKE]; =radius=, =strength=, the colour, =points=, =view= count) | JOB; result MESH with =coverage= |
+| =mesh.bake= | =path= (with uvs), =from= (the detailed model), =output= (directory), =name?=, =maps?= (=normal=, =occlusion=, =color=, =curvature=, =height=; the first two), =size?= or =width?=, =height?=, =samples?= (2), =distance?= | JOB; result MESH with =maps= ({map: path}) and =missed= (0 .. 1) |
+| =sculpt.open= | =node?= (the selected one) | SCULPT: MESH with =node=, =asset=, =undo_bytes=, =dirty=, =brush=; the node shows =sculpts/NAME.rmesh= from now on (undoable); fails in an untitled level without a project |
+| =sculpt.brush= | =preset?= (=.yaml=), =save?=, any BRUSH setting | the settings |
+| =sculpt.stroke= | =node?=, STROKE | SCULPT with =changed=; one undo step |
+| =sculpt.mask= | =node?=, =op= (=fill= with =value?=, =clear=, =invert=, =blur=, =grow=, =shrink= with =steps?=, =from-face-set=, =to-face-set= with =face_set?=, =extract= with =output=, =thickness?=) | SCULPT; =extract=: MESH |
+| =sculpt.refine= | =node?=, =detail=, =mode?= (=both=, =refine=, =coarsen=) | SCULPT |
+| =sculpt.save= |  | ={saved}=; an error names the first sculpt that could not be written, the others are |
+| =sculpt.show= | =active?= (hand the viewport's left button to the brush) | ={panel, shown, active, node?}= (application) |
+| =groom.apply= | =path= (=.rgroom=), =mesh= or =node=, =output=, =detail?= (=card=, =full=, =simple=), =scale?=, =body?=, =tint?= | JOB; result MESH with =layers: [{name, kind, strands}]=; a =node= then shows =output= (undoable) |
+| =groom.info= | =path= | ={path, name, layers: [{name, kind, enabled}]}= |
+| =render.still= | =output= (=.png=, =.hdr=), =camera?= (a node, or =viewport= in the application), or =position= with =target?=, =up?=, =fov?= or =ortho_height?=; =width?= (640), =height?= (360), =samples?= (64), =time_limit?=, =f_number?=, =focus_distance?=, =exposure?= (stops), =tonemap?=, =denoise?=, =transparent?=, =max_bounces?=, =seed?=, =level?= | JOB; result ={output, width, height, samples, triangles, lights, seconds}= |
+| =render.sequence= | =sequence=, =output= (=.mp4=, =.webm=, =.mov=, =.gif=, or a directory), =width?= (1280), =height?= (720), =fps?=, =from?=, =to?= (seconds), =motion_samples?=, =lens_samples?=, =path_traced?= (paths per pixel; needed without a window), =supersampling?=, =look?=, =letterbox?=, =safe_areas?=, =post?=, =resume?= (path traced images), =level?= | JOB; result ={output, frames, fps, width, height, seconds}= |
+| =render.show= | =mode?= (=still=, =film=) | ={mode, rendering}= (application) |
+| =texture.presets= |  | ={presets: [{name, parameters}]}= |
+| =texture.bake= | =texture= (preset or file), =output= (directory), =name?=, =size?= (1024) or =width?=, =height?=, =parameters?=, =seed?=, =samples?=, =tileable?=, =mesh?= | JOB; result ={output (.rmat), albedo?, normal?, orm?, emission?, width, height}= |
+| =backdrop.bake= | =output= (=.hdr=), =preview?= (=.png=), =sky?=, =scenery?=, =width?= (2048), =time_of_day?=, =seed?=, =latitude?=, =sun_heading?=, =cloud_cover?=, =haze?=, =exposure?=, =auto_exposure?=, =include_sun?=, =samples?= | JOB; result ={output, preview?, width, height, sun_direction, sun_color}= |
+| =sprite.bake= | =path= (a model), =output= (=.rsprite=), =directions?= (8) or =angles?=, =clips?= (names or ={name, source, frames, fps, loop}=), =palette?=, =light?=, =pivot?=, and the =LrgSpriteBaker= properties with =_= (=frame_width=, =view=, =bands=, =outline= ...) | JOB; result ={output, image, normal_image?, emissive_image?, frames, frame_width, frame_height, directions, pixels_per_unit, colors, animations, warnings?}=. =image= is =NAME.png= beside the output, or =NAME-sheet.png=, =NAME-sheet-2.png= ... when a picture the bake did not make has that name; =warnings= lists textures that could not be read |
+| =generate.status= |  | ={enabled, generator?, endpoint?, kinds, reason?}= |
+| =generate.start= | =kind?= (=sprite=, =tile=, =texture=, =concept=, =model=), =prompt=, =output= (directory), =name?=, =negative_prompt?=, =style?=, =template?=, =model?=, =seed?=, =width?=, =height?=, =source_width?=, =source_height?=, =reference?=, =licence?=, =palette?=, =pixel_art?=, =pixel_colors?=, =seamless?=, =trim?=, =padding?= | JOB; result ={output, provenance, kind, licence, width?, height?}=; =failed= while generation is off |
+
+=alpha= of a BRUSH is a picture in the project; one that cannot be read is an error. While the level plays =sculpt.open=, =sculpt.stroke=, =sculpt.mask=, =sculpt.refine= and =sculpt.save= are refused. The materials of the second mesh of =mesh.boolean= stay apart from those of the first, unless both have the same name.
+
+STROKE is =points= ([[x, y, z, pressure?], ...] in the space of the mesh, or [[a, b, pressure?], ...] with =view=: =front=, =back=, =left=, =right=, =top=, =bottom=), =by?= ([x, y, z], drags the last point on), =preset?=, and BRUSH: the properties of [[file:../modules/modelling/sculpt.org::#sculpt-settings][LrgSculptSettings]] with =_= for =-= (=brush=, =radius=, =strength=, =symmetry= such as =x+z=, =detail=, ...). In =sculpt.stroke= what is not given is as in =sculpt.brush=; in =mesh.sculpt= as the brush has it by default.
+
+*** Pixel art methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-pixel
+:END:
+Every method takes =path?=: the picture, opened when needed; without it the one used last. Positions are =[column, row]= from the top left, frames and layers count from 0, layer 0 is the bottom.
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =pixel.new= | =path=, =width?= (32), =height?= (as wide), =palette?= | INFO; the file must not exist |
+| =pixel.open=, =pixel.info= | =path?= | INFO: ={path, dirty, width, height, frame, frame_durations, layer, layers: [{name, visible, locked, opacity, blend}], tags: [{name, from, to, direction, repeat}], colors, selected_pixels, undo, redo}= |
+| =pixel.list= |  | ={documents: [{path, dirty}]}= |
+| =pixel.get= | =at?=, =size?= (at most 128 x 128), =frame?=, =layer?= | ={x, y, frame, rows: ["..ab"], legend: {a: "#rrggbb"}}=, =.= is transparent |
+| =pixel.draw= | one operation, or =ops: [...]=: =op= with =color?= (="none"= erases), =color2?=, =brush?=, =brush_shape?=, =mirror?= (=x=, =y=, =xy=), =pixel_perfect?= and: =pixels= / =stroke= =points=; =line= =from=, =to=; =rectangle= / =ellipse= =at=, =size=, =filled?=; =fill= =at=, =tolerance?=, =contiguous?=; =gradient= =from=, =to=, =dither?=, =radial?=; =rows= =rows=, =legend=, =at?=; =image= =image=, =at?= | ={path, changed}=; all in one undo step, or none |
+| =pixel.select= | =op= (=all=, =none=, =invert=, =opaque=, =rectangle= =at= =size=, =wand= =at=), =mode?=, =tolerance?=, =contiguous?= | ={selected_pixels}= |
+| =pixel.transform= | =op= (=move= =by=, =flip-x=, =flip-y=, =rotate= =degrees?=, =delete=), =copy?= | ={changed}= |
+| =pixel.layer= | =op= (=add=, =remove=, =duplicate=, =move= =to=, =select=, =set=), =layer?= (default the active one), =name?=, =visible?=, =locked?=, =opacity?=, =blend?= | INFO |
+| =pixel.frame= | =op= (=add=, =duplicate=, =remove=, =move= =to=, =select=, =set= =duration=), =frame?= | INFO |
+| =pixel.tag= | =op= (=add=, =remove=), =name=, =from?=, =to?=, =direction?=, =repeat?= | INFO |
+| =pixel.resize= | =width?=, =height?=, =offset?= | INFO; does not scale |
+| =pixel.palette= | =op?= (=get=, =builtin= =name?=, =load= =file=, =extract= =colors?=, =ramp= =color=, =add= =color=, =set= =index= =color=, =remove= =index=, =sort= =sort?=, =remap=, =save= =file=), =remap?=, =dither?=, =strength?= | ={name, colors}=; =builtin= without a name ={palettes}= |
+| =pixel.fix= | =op= (=orphans=, =jaggies=, =alpha=, =background=, =thin-lines=, =outline= =kind?=), =color?=, =corners?=, =size?=, =width?=, =tolerance?= | ={changed, pixels}=; the active layer in the current frame |
+| =pixel.cleanup= | =path=, =output=, =colors?= (16), =palette?=, =grid?= (0 finds it), =vote?=, =background?=, =alpha?=, =orphans?=, =jaggies?=, =outline?=, =outline_color?=, =dither?= | JOB; result ={output, width, height, grid, colors}= |
+| =pixel.undo=, =pixel.redo= |  | ={changed, undo, redo}= |
+| =pixel.tool= | =tool?=, =color?=, =color2?=, =brush_size?=, =brush_shape?=, =mirror?=, =filled?=, =contiguous?=, =pixel_perfect?=, =tile_x?=, =tile_y?=, =tolerance?=, =onion_before?=, =onion_after?= | the same, as set; not an edit |
+| =pixel.save= | =as?= | INFO |
+| =pixel.export= | =output= (=.png=, =.gif=, =.rsprite=, =.aseprite=), =scale?= | ={output, frames, image?}=; =image= is the picture of a =.rsprite=, named as for =sprite.bake= |
+| =pixel.convert= | =path=, =output=, =scale?=, =frame_size?= (cuts a sheet into frames) | as =pixel.export=; opens nothing, and never replaces =path= with the sheet's picture |
+| =pixel.close= | =force?= | ={closed}=; =failed= with unsaved changes and no =force= |
+| =pixel.show= | =zoom?= (0 fits), =grid?=, =play?= | ={path, panel, zoom, grid, playing}= (application) |
 
 ** Voxel methods
 :PROPERTIES:
@@ -1809,7 +1885,7 @@ Since 0.9.0. Registered by the Sequencer panel ([[file:sequencer.org][Sequencer]
 | =sequence.add_section= | =path?=, =track= (camera cut, audio, event, animation or sub-sequence), =start=, =name= (camera: a node name / GUID becomes its GUID and a binding; sound; event name; clip; sequence name or path), =duration?=, =payload?= (events), =offset?=, =rate?=, =loop?=, =weight?= or =volume?= | ={index}= |
 | =sequence.remove= | =path?=, =track= alone (the track), or =track= + =section= (index), or =track= + =channel?= + =key= / =at= (a key), or =track= + =channel= (that channel's curve), or =binding= alone (a binding) | ={removed}= |
 | =sequence.bind= | =path?=, =node= (GUID, name path or override name), =name?= (display name), =track?= (also rebinds that track) | ={guid, name}= |
-| =sequence.play= | =path?=, =playing?= (default true; false pauses), =stop?= (true: stop, rewind and restore the level), =mode?= (=once loop ping-pong=, the preview mode), =pilot?= | ={time, frame, playing, mode, camera, events}= |
+| =sequence.play= | =path?=, =playing?= (default true; false pauses), =stop?= (true: stop, rewind and restore the level), =mode?= (=once loop ping-pong=, the preview mode), =pilot?=. While play mode runs a 3D level: the sequence plays live in it, as a cutscene | ={time, frame, playing, live, mode, camera, events}= |
 | =sequence.scrub= | =path?=, =time= or =frame= | ={time, frame, playing, mode, camera (binding of the cut at the playhead, or null), events: [{name, payload, time, reverse}]}= (events crossed; the level's bound nodes are posed; sounds stay silent) |
 | =sequence.save= | =path?=, =save_as?= | ={path}= |
 | =sequence.undo= | =redo?= (true redoes) | ={ok, dirty}= |

@@ -14,6 +14,7 @@
 #include "lrg-voxel-types.h"
 #include "lrg-voxel-chunk.h"
 #include "lrg-voxel-block-registry.h"
+#include "../lrg-types.h"
 
 G_BEGIN_DECLS
 
@@ -66,8 +67,8 @@ typedef struct
 	LrgVoxelBox        *boxes;          /* 0.31: owned, n_boxes, authored facing north */
 	LrgVoxelBox        *collision_boxes; /* 0.31: owned, or NULL */
 	guint8              fluid_passable;  /* 0.32: 0 automatic, 1 holds fluid, 2 stays dry */
-	guint32             connects;        /* 0.34: the networks it joins (pipes, machines), 0: none */
-	gboolean            reaches;         /* 0.34: a pipe or cable: drawn with arms to its network */
+	guint32             connects;        /* 0.35: the networks it joins (pipes, machines), 0: none */
+	gboolean            reaches;         /* 0.35: a pipe or cable: drawn with arms to its network */
 } LrgVoxelBlockEntry;
 
 /* fluid_passable values */
@@ -127,7 +128,7 @@ lrg_voxel_block_entry_boxes (const LrgVoxelBlockEntry *e,
                              gboolean                  collision,
                              LrgVoxelBox              *out);
 
-/* The boxes of the connecting box block @e (0.34) between the neighbours
+/* The boxes of the connecting box block @e (0.35) between the neighbours
  * @near (ids, by LrgVoxelFace), into @out (room for LRG_VOXEL_BOX_MAX):
  * its first box, reaching to the cell's face wherever the neighbour
  * shares a network with it. The boxes never overlap. Returns the count. */
@@ -390,5 +391,10 @@ lrg_voxel_get_bytes (LrgVoxelReader *r,
 	r->pos += n;
 	return p;
 }
+
+/* The mesh of a rigged LrgVoxelModelComponent, or NULL. */
+G_GNUC_INTERNAL
+LrgSkinnedMesh *
+_lrg_voxel_model_component_get_skinned (LrgVoxelModelComponent *self);
 
 G_END_DECLS

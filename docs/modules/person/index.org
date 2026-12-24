@@ -1,0 +1,145 @@
+#+title: Person Module
+#+description: People from text files: LrgPerson makes a skinned body with clothes and hair, LrgPersonComponent lets it walk, sit, drive, look, blink and speak in a world
+#+authors: Zach Podbielniak
+#+categories: libregnum character animation
+#+created: 2026-12-23T15:50:00-05:00
+
+* Person Module
+:PROPERTIES:
+:CUSTOM_ID: person-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Person
+#+end_quote
+
+A person is a file that names the parts of a body and of its clothes, a skeleton and an animation graph. =LrgPerson= makes the meshes from it, =LrgPersonComponent= puts somebody into a world. Nothing in it is about humans in particular: any body with a rig works, and what the rig lacks (a jaw, a scarf) is left out.
+
+- *Types* - =LrgPerson= (=LRG_TYPE_PERSON=), =LrgPersonComponent= (=LRG_TYPE_PERSON_COMPONENT=, in levels =person3d=), =LrgPersonExpression= (=LRG_TYPE_PERSON_EXPRESSION=, =lrg_person_expression_get_type()=)
+- *Headers* - =person/lrg-person.h=, =person/lrg-person-component.h=
+- *Beside it* - [[file:../animation/rig.org][rigs]], [[file:../animation/motion.org][motion files]], [[file:../animation/anim-graph.org][animation graphs]], [[file:../modelling/recipe.org][mesh files]], [[file:../groom/index.org][grooms]]
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: person-level
+:END:
+#+begin_src yaml
+- name: Sam
+  transform: {location: [10, 0, 9]}
+  components:
+    - {type: person3d, props: {person-path: people/sam.person.yaml, look-at: Alex, wind: "3.6 0 2"}}
+#+end_src
+
+Move the entity, by hand, with a controller or in a [[file:../../guides/cutscenes.org][cutscene]]: the legs follow from the way it goes.
+
+** The file
+:PROPERTIES:
+:CUSTOM_ID: person-file
+:END:
+#+begin_src yaml
+version: 1
+name: Alex
+rig: person.rig.yaml
+motion: person.ranim
+parts:
+  - name: head
+    mesh: alex-head.mesh.yaml
+    material: skin.rmat
+    texture: skin.texture.yaml      # baked for this mesh: colour, relief, roughness
+    texture_size: 1536
+    bones: neck head jaw lid* brow*
+  - {name: hands, mesh: hand.mesh.yaml, material: skin.rmat, at: [0.006, 0.985, -0.474], turn: [35, 0, 0], mirror: true, bones: "hand.* index*"}
+  - {name: hair, groom: hair.rgroom, on: head, material: hair.rmat, tint_skin: true, levels: [1, 0.4, 0.15]}
+#+end_src
+
+| Key of a part | Default | Meaning |
+|---------------+---------+---------|
+| =name= | | needed |
+| =mesh= | | a [[file:../modelling/recipe.org][mesh file]] in the pose the rig rests in |
+| =material= | plain | an [[file:../graphics/material.org][.rmat]] file |
+| =texture=, =texture_size= | none, 1024 | a [[file:../shading/procedural-texture.org][procedural texture]] baked into pictures for the mesh. =vertex_color= in it is the colour of the shape. The mesh is unwrapped when it has no uvs |
+| =sculpt= | none | a finer mesh of the same thing, whose shape goes into the normal map |
+| =at=, =turn=, =scale= | | where the mesh belongs; =turn= as in [[file:../animation/motion.org][motion files]] |
+| =mirror= | false | the same once more on the other side of z = 0 |
+| =color= | 1 1 1 | multiplies the colours of the shape: one coat, many colours |
+| =bones= | all | which bones it may follow, with =*= and =?= |
+| =levels= | 1 0.35 0.1 | the share of the triangles in each level of detail; 0 leaves the part out |
+| =groom=, =on= | | instead of =mesh=: an [[file:../groom/index.org][.rgroom]] file that grows on that part, as cards |
+| =tint_skin= | false | colours the skin like the roots of the hair |
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_person_new_from_file()=, =lrg_person_new_from_data()= | reads; unknown keys are errors that name their place |
+| =lrg_person_build()= | makes everything, once, on all processors, without a window |
+| =lrg_person_get_name()=, =lrg_person_get_rig()=, =lrg_person_get_motion_path()= | what the file says |
+| =lrg_person_get_n_parts()=, =lrg_person_get_part_name()=, =lrg_person_get_part_mesh()=, =lrg_person_get_part_material()=, =lrg_person_get_n_triangles()= | the result |
+| =lrg_person_create_model()= | one level (=LRG_PERSON_LEVELS=) as a model; =lrg_person_get_part_material()= for each of its meshes |
+
+** The component
+:PROPERTIES:
+:CUSTOM_ID: person-component
+:END:
+It adds an =LrgSkinnedModelComponent= beside itself, which draws the body, casts its shadow and gives it velocity for temporal antialiasing and motion blur. A world that is drawn without being stepped, as in an editor, shows people at rest as soon as they are made. The pose is made once a frame on the graphics card (=gpu-skinning=). [[file:../lighting/path-tracer.org][Path traced]] photos show it too.
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =person-path= | | the file; =lrg_person_component_get_person()= |
+| =seat=, =seat-time= | none, 1.6 s | the entity to sit on (=Car/Seat= is the Seat of the Car): the hips go to its origin, the body looks along its x axis. Clear it to stand up where the entity is by then. =lrg_person_component_is_seated()= |
+| =wheel=, =wheel-radius= | none, 0.18 | a steering wheel to hold while sitting; its y axis is the column and points to the driver |
+| =steering= | 0 | degrees the wheel is turned; the entity of the wheel turns and the hands go along |
+| =look-at=, =look-height=, =look-weight= | none, 0, 1 | the entity to look at: the face of another person, or this far above the origin of anything else |
+| =expression=, =expression-weight= | neutral, 1 | =smile=, =concern=, =surprise=, =frown= |
+| =wait= | true | whether the first update waits until the body is made (as part of loading); false lets the person appear when it is ready |
+| =swing=, =wind= | true, 0 0 0 | whether the [[file:../animation/rig.org::#rig-chains][chains]] of the rig move, and the velocity of the wind on them, "x y z" in the world in units a second: the same text as for a [[file:../world3d/landscape.org::#component][landscape]] |
+| =middle-distance=, =far-distance= | 9, 28 | where the second and the third level of detail begin |
+| =lid-angle=, =jaw-angle=, =jaw-rest= | 34, 9, 0 | degrees the lids turn to close, the jaw to open wide, and the jaw to close a mouth that is modelled open |
+
+Making a body takes seconds when it is not in the [[file:../core/asset-cache.org][asset cache]] yet. It happens in the background, but with =wait= the first update of the world stands still until it is done. To avoid that, load the level with =lrg_level_load_world3d_with_progress()=, which makes the people it names beforehand and can draw a loading screen, or clear =wait= for somebody who is added while the game runs.
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_person_component_new()= | with the path of a file |
+| =lrg_person_component_perform()= | raises a trigger of the graph: a wave, a nod |
+| =lrg_person_component_speak()=, =lrg_person_component_is_speaking()= | moves the mouth to a text for so many seconds; there is no sound |
+| =lrg_person_component_get_graph()= | the running graph |
+| =lrg_person_component_get_bone_position()= | where a joint is in the world, to hold or to look at |
+
+*** What the graph is told
+:PROPERTIES:
+:CUSTOM_ID: person-graph
+:END:
+Parameters with these names are set each frame when the graph has them: =speed= (float, metres a second forwards), =turn= (float, radians a second), =seated= and =speaking= (bool). A layer over the first fades out while its state is called =none=, and in with any other.
+
+*** Faces
+:PROPERTIES:
+:CUSTOM_ID: person-faces
+:END:
+The face is made of small bones with [[file:../animation/rig.org::#rig-areas][areas]] of skin: =eye.L=, =lid_up.L=, =lid_low.L=, =brow_in.L=, =brow_out.L=, =cheek.L=, =corner.L= (of the mouth) and their right sides, =jaw=, =lip_up=, =lip_low=, besides =neck=, =head= and =hips=. The jaw opens for vowels, lips go round for o and u and close for m, b and p; lids follow the eyes.
+
+*** In cutscenes
+:PROPERTIES:
+:CUSTOM_ID: person-cutscenes
+:END:
+Whoever has the name of a subtitle's speaker moves the mouth to it. =cutscene.perform= with =Sam|wave= calls =lrg_person_component_perform()=. All properties can be keyed.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: person-cost
+:END:
+The people of [[file:../../examples/photoreal-game.org][photoreal-game]] have about 40000 triangles near by, 14000 from 9 m on and 4000 from 28 m on, in up to 17 meshes. In a close shot at 2133x1200 on an Arc B390, drawing both of them in full instead of in their coarsest level takes about 1.5 ms more. Making one takes about 5 seconds on 16 cores; the [[file:../core/asset-cache.org][asset cache]] keeps the parts, and later starts read them in a few hundredths of a second. People of the same file share meshes and pictures.
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: person-limitations
+:END:
+- Clothes do not know the body: chains stay out of a few capsules, cloth does not slide over cloth, and a thin body part can poke through a coat in extreme poses.
+- Feet are planted by the clips, for flat ground and the speeds in the graph. On slopes and stairs they float.
+- Volume is lost in strongly bent joints, as with all skinning by matrices.
+- The scale of the entity is not known to seats, wheels and feet: make a taller person in the file.
+- Hair is cards that follow the head. It does not swing.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: person-see-also
+:END:
+- [[file:../../examples/photoreal-game.org][Photoreal Game]]
+- [[file:../world3d/components.org][Components]]

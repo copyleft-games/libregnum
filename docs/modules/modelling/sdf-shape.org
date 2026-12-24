@@ -1,0 +1,140 @@
+* LrgSdfShape - Shape Graphs
+:PROPERTIES:
+:CUSTOM_ID: lrgsdfshape
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Modelling]]* > Shapes
+#+end_quote
+
+A shape is a primitive, a combination of shapes or a deformation of them. Shapes form a graph that is built in code or read from YAML, and meshed as a whole.
+
+- *Types* - =LrgSdfShape= (final GObject, =LRG_TYPE_SDF_SHAPE=), =LrgSdfShapeType= (=LRG_TYPE_SDF_SHAPE_TYPE=, =lrg_sdf_shape_type_get_type()=)
+- *Header* - =modelling/lrg-sdf-shape.h=
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: sdf-shape-example
+:END:
+#+begin_src yaml
+version: 1
+shape:
+  type: union
+  smooth: 0.25                      # blend over a quarter of a unit
+  color: [0.95, 0.8, 0.2]
+  children:
+    - { type: ellipsoid, name: body, radii: [0.6, 0.5, 0.9] }
+    - { type: sphere, name: head, radius: 0.42, location: [0, 0.85, 0.6] }
+    - { type: round-cone, name: tail, from: [0, 0, -0.6], to: [0, 0.45, -1.1], radius: 0.3, radius2: 0.05 }
+    - { type: ellipsoid, name: beak, radii: [0.18, 0.07, 0.25], location: [0, 0.8, 1.05], color: [0.95, 0.45, 0.1] }
+    - type: mirror
+      axis: x
+      children:
+        - { type: sphere, name: eye, radius: 0.07, location: [0.25, 0.98, 0.9], color: [0.05, 0.05, 0.05] }
+#+end_src
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgSdfShape) body = lrg_sdf_shape_new (LRG_SDF_SHAPE_BOX);
+	g_autoptr(LrgSdfShape) bore = lrg_sdf_shape_new (LRG_SDF_SHAPE_CYLINDER);
+	g_autoptr(LrgSdfShape) nut = NULL;
+	g_autoptr(LrgSdfMesher) mesher = lrg_sdf_mesher_new ();
+	g_autoptr(LrgMeshData) mesh = NULL;
+	g_autoptr(GError)      error = NULL;
+
+	lrg_sdf_shape_set_vector (body, "size", 2.0f, 1.0f, 2.0f);
+	lrg_sdf_shape_set_param (body, "round", 0.1f);
+	lrg_sdf_shape_set_param (bore, "radius", 0.5f);
+	lrg_sdf_shape_set_material_slot (bore, 1);          /* the inside of the bore */
+	nut = lrg_sdf_shape_new_combined (LRG_SDF_SHAPE_SUBTRACT, body, bore, 0.0f);
+
+	lrg_sdf_mesher_set_sharp (mesher, TRUE);
+	mesh = lrg_sdf_mesher_build_shape (mesher, nut, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_mesh_data_get_n_submeshes (mesh), ==, 2);
+	return 0;
+}
+#+end_src
+
+=lrg_sdf_shape_to_mesh()= is the short way: a resolution, all processors, rounded edges.
+
+** Types and parameters
+:PROPERTIES:
+:CUSTOM_ID: sdf-shape-types
+:END:
+The YAML name of a type is the last part of its =LRG_SDF_SHAPE_= constant in small letters, with =-= for =_=. Primitives fit the box from -1 to 1 until told otherwise.
+
+| Type (=LRG_SDF_SHAPE_=) | Parameters |
+|-------------------------+------------|
+| =SPHERE= | =radius= |
+| =ELLIPSOID= | =radii= (3) |
+| =BOX= | =size= (3, the full size), =round= |
+| =CAPSULE= | =from= (3), =to= (3), =radius= |
+| =ROUND_CONE= | =from= (3), =to= (3), =radius= (at from), =radius2= (at to) |
+| =CYLINDER= | along Y: =radius=, =height=, =round= |
+| =CONE= | along Y: =radius= (bottom), =radius2= (top), =height=, =round= |
+| =TORUS= | around Y: =radius= (ring), =radius2= (tube) |
+| =PLANE= | everything below: =normal= (3), =offset= |
+| =MESH= | =lrg_sdf_shape_new_mesh()=, code only |
+| =FUNCTION= | =lrg_sdf_shape_new_function()=, code only |
+| =UNION= | =smooth= |
+| =SUBTRACT= | =smooth=; the first child without the others |
+| =INTERSECT= | =smooth= |
+| =ROUND= | =distance= to grow, or shrink when negative |
+| =SHELL= | =thickness=, centred on the surface |
+| =MIRROR= | =axis=, =offset= (of the mirror along it), =smooth=; keeps the original |
+| =TWIST= | =axis=, =angle= (radians per unit) |
+| =BEND= | =axis= (what bends), =toward= (where to), =angle= (radians per unit), =from=, =to= |
+| =TAPER= | =axis=, =from=, =to=, =scale_from=, =scale_to= |
+| =DISPLACE= | =amplitude=, =frequency=, =octaves=, =seed= |
+
+- =round= is cut from the shape: its outer size stays.
+- A deformation takes any number of children and treats them as their union.
+- =BEND= curves the axis into a circle of radius 1 / =angle=. The point 0 stays in place. With =from= and =to= only that part bends and the rest stays straight. Keep the whole turn under a full circle, and the shape thinner than the radius.
+- =TAPER= scales across the axis and leaves the length alone.
+
+** Every shape
+:PROPERTIES:
+:CUSTOM_ID: sdf-shape-node
+:END:
+| YAML key | Functions | Meaning |
+|----------+-----------+---------|
+| =name= | =lrg_sdf_shape_set_name()=, =lrg_sdf_shape_get_name()=, =lrg_sdf_shape_find()= | for looking it up |
+| =location= | =lrg_sdf_shape_set_location()= | in the space of the parent |
+| =rotation= | =lrg_sdf_shape_set_rotation()= | Euler radians, as in level files |
+| =scale= | =lrg_sdf_shape_set_scale()= | one number or three |
+| =color= | =lrg_sdf_shape_set_color()=, =lrg_sdf_shape_unset_color()=, =lrg_sdf_shape_get_color()= | as seen on screen, 3 or 4 numbers |
+| =material_slot= | =lrg_sdf_shape_set_material_slot()=, =lrg_sdf_shape_get_material_slot()= | slot of the mesh triangles |
+| =children= | =lrg_sdf_shape_add_child()=, =lrg_sdf_shape_remove_child()=, =lrg_sdf_shape_get_n_children()=, =lrg_sdf_shape_get_child()= | not for primitives |
+
+=lrg_sdf_shape_get_transform()= reads the three transform values back. =lrg_sdf_shape_get_shape_type()= tells the type. Parameters go through =lrg_sdf_shape_set_param()= and =lrg_sdf_shape_get_param()= (one value), =lrg_sdf_shape_set_vector()= and =lrg_sdf_shape_get_vector()= (three); =lrg_sdf_shape_get_param_names()= lists them. A setter returns =FALSE= for an unknown name or a value out of range.
+
+A child may have several parents. A graph that would contain itself is refused.
+
+*** Colours and slots
+:PROPERTIES:
+:CUSTOM_ID: sdf-shape-colors
+:END:
+A shape without a colour shows that of its parent. Smooth combinations blend colours over the same distance as the surfaces; slots do not blend. A cut shows the colour of the cutter if it has one, and otherwise that of what is cut. The mesh gets colours only when some shape has one, and submeshes only when some slot is above 0.
+
+** Files
+:PROPERTIES:
+:CUSTOM_ID: sdf-shape-files
+:END:
+=lrg_sdf_shape_new_from_file()= and =lrg_sdf_shape_new_from_data()= read, =lrg_sdf_shape_save_to_file()= and =lrg_sdf_shape_to_data()= write version =LRG_SDF_SHAPE_FORMAT_VERSION=. Reading is strict: unknown keys, missing types and values out of range are errors that name the place, such as =/shape/children[2]/radius=. Files are at most 64 levels deep, and refused when one distance has to visit more than 65536 shapes, counting those in mirrors twice and those in bends three times. A graph over these limits is not written either.
+
+** Evaluation
+:PROPERTIES:
+:CUSTOM_ID: sdf-shape-evaluation
+:END:
+=lrg_sdf_shape_distance()= evaluates one point, for picking or ray marching. =lrg_sdf_shape_get_bounds()= gives a box around the shape, which may be much larger than the shape after deformations. The mesher shrinks it to the shape before it lays its grid, except where strong bends or twists inside each other leave the slope of the distance uncertain: there, set a cell size instead of a resolution. A plane has no box, and then the bounds of the mesher count.
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: sdf-shape-limitations
+:END:
+- Uneven scale, ellipsoids and deformations make the distance an estimate. The surface is right, but blends and shells next to it are thinner or thicker than asked.
+- More than two children blend in order: where three meet, the order shows a little.
+- Changing a graph while another thread evaluates it is not safe.
+- A shape made from a mesh keeps colours and slots, not uvs, layers or slot names. Use =lrg_mesh_data_boolean()= for those.

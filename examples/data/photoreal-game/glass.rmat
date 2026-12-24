@@ -1,0 +1,16 @@
+# glass.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Window glass: a thin green pane.
+version: 1
+name: glass
+base_color: [0.90, 0.95, 0.92, 1.0]
+metallic: 0.0
+roughness: 0.02
+transmission: 1.0
+ior: 1.52
+thin_walled: true
+porosity: 0.0
+rain_drops: 1.0

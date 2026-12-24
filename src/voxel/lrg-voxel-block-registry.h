@@ -975,7 +975,7 @@ lrg_voxel_block_registry_get_boxes (LrgVoxelBlockRegistry *self,
  * drawn and stop rays; collisions keep to the block's own boxes. A block
  * that reaches does not turn with its facing. Bumps the revision.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -991,7 +991,7 @@ lrg_voxel_block_registry_set_connects (LrgVoxelBlockRegistry *self,
  *
  * Returns: a bit for every network the block joins, 0 for none
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint32

@@ -79,6 +79,7 @@ G_BEGIN_DECLS
 #define LRG_LOG_DOMAIN_ANIMATION  "Libregnum-Animation"
 #define LRG_LOG_DOMAIN_VOXEL      "Libregnum-Voxel"
 #define LRG_LOG_DOMAIN_DESTRUCTION "Libregnum-Destruction"
+#define LRG_LOG_DOMAIN_GENERATE   "Libregnum-Generate"
 
 /* ==========================================================================
  * Logging Macros

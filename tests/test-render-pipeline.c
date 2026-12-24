@@ -326,8 +326,10 @@ test_modes (void)
 	g_assert_nonnull (g_enum_get_value_by_nick (klass, "prepass"));
 	g_assert_nonnull (g_enum_get_value_by_nick (klass, "ssao"));
 	g_assert_nonnull (g_enum_get_value_by_nick (klass, "volumetric"));
+	g_assert_nonnull (g_enum_get_value_by_nick (klass, "velocity"));
+	g_assert_nonnull (g_enum_get_value_by_nick (klass, "lens"));
 	g_type_class_unref (klass);
-	g_assert_cmpint (LRG_WORLD3D_RENDER_PASS_COUNT, ==, LRG_WORLD3D_RENDER_PASS_VOLUMETRIC + 1);
+	g_assert_cmpint (LRG_WORLD3D_RENDER_PASS_COUNT, ==, LRG_WORLD3D_RENDER_PASS_WEATHER + 1);
 }
 
 /* ==========================================================================

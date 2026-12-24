@@ -1016,26 +1016,15 @@ typedef struct
 	gint viewport;
 } HookLocations;
 
-/* program id -> HookLocations; drawing is single threaded */
-static GHashTable *hook_cache = NULL;
-
-static const HookLocations *
-hook_locations (guint shader_id)
+/* Looked up at every bind and not kept by program id: OpenGL gives the id
+ * of a deleted program to the next one, whose uniforms lie elsewhere. */
+static void
+hook_locations (guint          shader_id,
+                HookLocations *locs)
 {
-	HookLocations *locs;
-
-	if (hook_cache == NULL)
-		hook_cache = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
-	locs = g_hash_table_lookup (hook_cache, GUINT_TO_POINTER (shader_id));
-	if (locs == NULL)
-	{
-		locs = g_new (HookLocations, 1);
-		locs->on = rlGetLocationUniform (shader_id, "lrgSsaoOn");
-		locs->texture = rlGetLocationUniform (shader_id, "lrgSsaoTexture");
-		locs->viewport = rlGetLocationUniform (shader_id, "lrgSsaoViewport");
-		g_hash_table_insert (hook_cache, GUINT_TO_POINTER (shader_id), locs);
-	}
-	return locs;
+	locs->on = rlGetLocationUniform (shader_id, "lrgSsaoOn");
+	locs->texture = rlGetLocationUniform (shader_id, "lrgSsaoTexture");
+	locs->viewport = rlGetLocationUniform (shader_id, "lrgSsaoViewport");
 }
 
 void
@@ -1043,31 +1032,31 @@ lrg_ssao_bind_private (LrgSsao *ssao,
                        guint    shader_id,
                        gint    *texture_unit)
 {
-	const HookLocations *locs;
-	gint                 on = 0;
-	gint                 unit;
-	gfloat               vp[4];
-	guint                tex;
+	HookLocations locs;
+	gint          on = 0;
+	gint          unit;
+	gfloat        vp[4];
+	guint         tex;
 
 	g_return_if_fail (ssao == NULL || LRG_IS_SSAO (ssao));
 	g_return_if_fail (texture_unit != NULL);
 
 	if (shader_id == 0)
 		return;
-	locs = hook_locations (shader_id);
-	if (locs->on < 0)
+	hook_locations (shader_id, &locs);
+	if (locs.on < 0)
 		return;     /* the program has no (live) hook */
 	rlEnableShader (shader_id);
 
 	/* inactive: no result, no sampler, or no hook unit left; the sampler
 	 * then points at unit 0 (texture0, also a sampler2D) */
 	tex = (ssao != NULL) ? lrg_ssao_get_texture_id (ssao) : 0;
-	if (tex == 0 || locs->texture < 0 || !lrg_light_set_hook_unit_usable (*texture_unit))
+	if (tex == 0 || locs.texture < 0 || !lrg_light_set_hook_unit_usable (*texture_unit))
 	{
 		unit = 0;
-		if (locs->texture >= 0)
-			rlSetUniform (locs->texture, &unit, RL_SHADER_UNIFORM_INT, 1);
-		rlSetUniform (locs->on, &on, RL_SHADER_UNIFORM_INT, 1);
+		if (locs.texture >= 0)
+			rlSetUniform (locs.texture, &unit, RL_SHADER_UNIFORM_INT, 1);
+		rlSetUniform (locs.on, &on, RL_SHADER_UNIFORM_INT, 1);
 		return;
 	}
 
@@ -1076,7 +1065,7 @@ lrg_ssao_bind_private (LrgSsao *ssao,
 	rlActiveTextureSlot (unit);
 	rlEnableTexture (tex);
 	rlActiveTextureSlot (0);
-	rlSetUniform (locs->texture, &unit, RL_SHADER_UNIFORM_INT, 1);
+	rlSetUniform (locs.texture, &unit, RL_SHADER_UNIFORM_INT, 1);
 	*texture_unit = unit + 1;
 
 	/* the lit pass's viewport, explicit or the prepass size */
@@ -1094,10 +1083,10 @@ lrg_ssao_bind_private (LrgSsao *ssao,
 		vp[2] = (gfloat) ssao->auto_viewport[2];
 		vp[3] = (gfloat) ssao->auto_viewport[3];
 	}
-	if (locs->viewport >= 0)
-		rlSetUniform (locs->viewport, vp, RL_SHADER_UNIFORM_VEC4, 1);
+	if (locs.viewport >= 0)
+		rlSetUniform (locs.viewport, vp, RL_SHADER_UNIFORM_VEC4, 1);
 	on = 1;
-	rlSetUniform (locs->on, &on, RL_SHADER_UNIFORM_INT, 1);
+	rlSetUniform (locs.on, &on, RL_SHADER_UNIFORM_INT, 1);
 }
 
 gint

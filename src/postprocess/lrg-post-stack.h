@@ -101,7 +101,7 @@ G_DECLARE_FINAL_TYPE (LrgPostStack, lrg_post_stack, LRG, POST_STACK, GObject)
  *
  * Registers an effect type under @name. The built-in effects are
  * pre-registered under their effect names (bloom, color-grade,
- * colorblind-filter, film-grain, fxaa, heat-haze, palettize,
+ * colorblind-filter, depth-of-field, film-grain, fxaa, heat-haze, palettize,
  * screen-shake, sharpen, tonemap, vignette); registering one of those
  * names again replaces it. Thread-safe.
  */

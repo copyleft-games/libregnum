@@ -21,22 +21,12 @@
 #include <math.h>
 #include <string.h>
 
-#include "lrg-bake-bvh.h"
+#include "lrg-bake-bvh-private.h"
 
 /* bins per axis of the SAH sweep */
 #define BVH_BINS       (16)
-/* traversal stack; a SAH tree over 2^32 triangles stays far below */
-#define BVH_STACK      (96)
 /* relative cost of a node visit against a triangle test */
 #define BVH_TRAVERSAL_COST (1.0f)
-
-typedef struct
-{
-	gfloat bmin[3];
-	gint32 first;        /* first child (interior) or first triangle (leaf) */
-	gfloat bmax[3];
-	gint32 count;        /* 0 = interior */
-} BvhNode;
 
 struct _LrgBakeBvh
 {
@@ -351,6 +341,22 @@ build_node (BuildCtx *ctx,
 	build_node (ctx, left + 1u, mid, end, depth + 1u);
 }
 
+/* The whole tree over @n records; at most 2n - 1 nodes. */
+static void
+build_tree (BuildCtx       *ctx,
+            const BuildTri *recs,
+            guint          *order,
+            gsize           n)
+{
+	memset (ctx, 0, sizeof *ctx);
+	ctx->recs = recs;
+	ctx->order = order;
+	ctx->cap_nodes = (guint)MIN (n * 2u, (gsize)G_MAXUINT / 2u);
+	ctx->nodes = g_new (BvhNode, ctx->cap_nodes);
+	(void)alloc_node (ctx);
+	build_node (ctx, 0, 0, (guint)n, 0);
+}
+
 gboolean
 lrg_bake_bvh_build (LrgBakeBvh    *self,
                     const gfloat  *positions,
@@ -418,14 +424,7 @@ lrg_bake_bvh_build (LrgBakeBvh    *self,
 		order[t] = (guint)t;
 	}
 
-	/* the tree; at most 2n - 1 nodes */
-	memset (&ctx, 0, sizeof ctx);
-	ctx.recs = recs;
-	ctx.order = order;
-	ctx.cap_nodes = (guint)MIN (n_tris * 2u, (gsize)G_MAXUINT / 2u);
-	ctx.nodes = g_new (BvhNode, ctx.cap_nodes);
-	(void)alloc_node (&ctx);
-	build_node (&ctx, 0, 0, (guint)n_tris, 0);
+	build_tree (&ctx, recs, order, n_tris);
 
 	/* triangles in leaf order, pre-transformed for the hit test */
 	self->tris = g_new (gfloat, n_tris * 9u);
@@ -458,6 +457,36 @@ lrg_bake_bvh_build (LrgBakeBvh    *self,
 	self->n_nodes = ctx.n_nodes;
 	self->n_tris = (guint)n_tris;
 	return TRUE;
+}
+
+BvhNode *
+_lrg_bake_bvh_build_boxes (const gfloat  *boxes,
+                           guint          n,
+                           guint        **out_order)
+{
+	g_autofree BuildTri *recs = g_new (BuildTri, MAX (n, 1u));
+	guint               *order = g_new (guint, MAX (n, 1u));
+	BuildCtx             ctx;
+	guint                i;
+	gint                 k;
+
+	for (i = 0; i < n; i++)
+	{
+		const gfloat *b = boxes + (gsize)i * 6u;
+
+		for (k = 0; k < 3; k++)
+		{
+			recs[i].bmin[k] = b[k];
+			recs[i].bmax[k] = b[3 + k];
+			recs[i].c[k] = (b[k] + b[3 + k]) * 0.5f;
+		}
+		order[i] = i;
+	}
+	*out_order = order;
+	if (n == 0)
+		return NULL;
+	build_tree (&ctx, recs, order, n);
+	return ctx.nodes;
 }
 
 guint
@@ -497,59 +526,12 @@ lrg_bake_bvh_get_bounds (LrgBakeBvh *self,
  * Traversal
  * ========================================================================== */
 
-/* A ray prepared for slab tests. */
-typedef struct
-{
-	gfloat o[3];
-	gfloat d[3];
-	gfloat inv[3];
-} Ray;
-
-static void
-ray_init (Ray          *r,
-          const gfloat *origin,
-          const gfloat *direction)
-{
-	gint k;
-
-	for (k = 0; k < 3; k++)
-	{
-		gfloat d = direction[k];
-
-		r->o[k] = origin[k];
-		r->d[k] = d;
-		/* a zero component gets a huge finite inverse: no 0 * inf NaN */
-		if (fabsf (d) < 1e-20f)
-			d = d < 0.0f ? -1e-20f : 1e-20f;
-		r->inv[k] = 1.0f / d;
-	}
-}
-
-/* Entry distance into a node's box within (t_min, t_max), or +inf. */
-static inline gfloat
-slab (const Ray     *r,
-      const BvhNode *n,
-      gfloat         t_min,
-      gfloat         t_max)
-{
-	gfloat tx1 = (n->bmin[0] - r->o[0]) * r->inv[0];
-	gfloat tx2 = (n->bmax[0] - r->o[0]) * r->inv[0];
-	gfloat ty1 = (n->bmin[1] - r->o[1]) * r->inv[1];
-	gfloat ty2 = (n->bmax[1] - r->o[1]) * r->inv[1];
-	gfloat tz1 = (n->bmin[2] - r->o[2]) * r->inv[2];
-	gfloat tz2 = (n->bmax[2] - r->o[2]) * r->inv[2];
-	gfloat tn = MAX (MAX (MIN (tx1, tx2), MIN (ty1, ty2)), MAX (MIN (tz1, tz2), t_min));
-	gfloat tf = MIN (MIN (MAX (tx1, tx2), MAX (ty1, ty2)), MIN (MAX (tz1, tz2), t_max));
-
-	return tn <= tf ? tn : G_MAXFLOAT;
-}
-
 /*
  * Moller-Trumbore on a pre-transformed triangle.  Returns TRUE with
  * t / u / v / det when the ray crosses it inside (t_min, t_max).
  */
 static inline gboolean
-hit_tri (const Ray    *r,
+hit_tri (const BvhRay *r,
          const gfloat *tri,
          gfloat        t_min,
          gfloat        t_max,
@@ -609,9 +591,11 @@ traverse (LrgBakeBvh   *self,
           gfloat        t_min,
           gfloat        t_max,
           gboolean      any,
+          BvhPassFunc   pass,
+          gpointer      pass_data,
           LrgBakeHit   *out_hit)
 {
-	Ray     r;
+	BvhRay  r;
 	guint   stack[BVH_STACK];
 	guint   sp = 0;
 	guint   ni = 0;
@@ -645,6 +629,18 @@ traverse (LrgBakeBvh   *self,
 
 				if (hit_tri (&r, self->tris + (gsize)ti * 9u, t_min, best, &t, &u, &v, &det))
 				{
+					if (pass != NULL)
+					{
+						LrgBakeHit h;
+
+						h.t = t;
+						h.triangle = self->ids[ti];
+						h.u = u;
+						h.v = v;
+						h.backface = det < 0.0f;
+						if (pass (&h, pass_data))
+							continue;
+					}
 					best = t;
 					best_tri = ti;
 					best_u = u;
@@ -706,6 +702,20 @@ done:
 }
 
 gboolean
+_lrg_bake_bvh_trace (LrgBakeBvh   *self,
+                     const gfloat *origin,
+                     const gfloat *direction,
+                     gfloat        t_min,
+                     gfloat        t_max,
+                     gboolean      any,
+                     BvhPassFunc   pass,
+                     gpointer      pass_data,
+                     LrgBakeHit   *out_hit)
+{
+	return traverse (self, origin, direction, t_min, t_max, any, pass, pass_data, out_hit);
+}
+
+gboolean
 lrg_bake_bvh_intersect (LrgBakeBvh   *self,
                         const gfloat *origin,
                         const gfloat *direction,
@@ -716,7 +726,7 @@ lrg_bake_bvh_intersect (LrgBakeBvh   *self,
 	g_return_val_if_fail (LRG_IS_BAKE_BVH (self), FALSE);
 	g_return_val_if_fail (origin != NULL && direction != NULL, FALSE);
 
-	return traverse (self, origin, direction, t_min, t_max, FALSE, out_hit);
+	return traverse (self, origin, direction, t_min, t_max, FALSE, NULL, NULL, out_hit);
 }
 
 gboolean
@@ -729,5 +739,223 @@ lrg_bake_bvh_occluded (LrgBakeBvh   *self,
 	g_return_val_if_fail (LRG_IS_BAKE_BVH (self), FALSE);
 	g_return_val_if_fail (origin != NULL && direction != NULL, FALSE);
 
-	return traverse (self, origin, direction, t_min, t_max, TRUE, NULL);
+	return traverse (self, origin, direction, t_min, t_max, TRUE, NULL, NULL, NULL);
+}
+
+/* ==========================================================================
+ * Closest point
+ * ========================================================================== */
+
+/* Squared distance from @p to a node's box, 0 inside. */
+static gdouble
+box_distance2 (const BvhNode *n,
+               const gfloat  *p)
+{
+	gdouble sum = 0.0;
+	gint    k;
+
+	for (k = 0; k < 3; k++)
+	{
+		gdouble d = 0.0;
+
+		if (p[k] < n->bmin[k])
+			d = (gdouble)n->bmin[k] - p[k];
+		else if (p[k] > n->bmax[k])
+			d = (gdouble)p[k] - n->bmax[k];
+		sum += d * d;
+	}
+	return sum;
+}
+
+/*
+ * The closest point of a triangle to @p, as weights @out_u / @out_v of its
+ * second and third vertex, by the region @p projects into (Ericson,
+ * Real-Time Collision Detection, 5.1.5).  Returns the squared distance,
+ * or -1 for a degenerate triangle.
+ */
+static gdouble
+closest_on_tri (const gfloat *tri,
+                const gfloat *p,
+                gdouble      *out_u,
+                gdouble      *out_v,
+                gboolean     *out_behind)
+{
+	gdouble ab[3];
+	gdouble ac[3];
+	gdouble ap[3];
+	gdouble n[3];
+	gdouble d1;
+	gdouble d2;
+	gdouble d3;
+	gdouble d4;
+	gdouble d5;
+	gdouble d6;
+	gdouble ab_ab = 0.0;
+	gdouble ab_ac = 0.0;
+	gdouble ac_ac = 0.0;
+	gdouble va;
+	gdouble vb;
+	gdouble vc;
+	gdouble u;
+	gdouble v;
+	gdouble sum = 0.0;
+	gint    k;
+
+	d1 = d2 = 0.0;
+	for (k = 0; k < 3; k++)
+	{
+		ab[k] = tri[3 + k];
+		ac[k] = tri[6 + k];
+		ap[k] = (gdouble)p[k] - tri[k];
+		d1 += ab[k] * ap[k];
+		d2 += ac[k] * ap[k];
+		ab_ab += ab[k] * ab[k];
+		ab_ac += ab[k] * ac[k];
+		ac_ac += ac[k] * ac[k];
+	}
+	n[0] = ab[1] * ac[2] - ab[2] * ac[1];
+	n[1] = ab[2] * ac[0] - ab[0] * ac[2];
+	n[2] = ab[0] * ac[1] - ab[1] * ac[0];
+	if (!(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] > 0.0))
+		return -1.0;
+
+	/* the same products from b and c */
+	d3 = d1 - ab_ab;
+	d4 = d2 - ab_ac;
+	d5 = d1 - ab_ac;
+	d6 = d2 - ac_ac;
+	vc = d1 * d4 - d3 * d2;
+	vb = d5 * d2 - d1 * d6;
+	va = d3 * d6 - d5 * d4;
+	if (d1 <= 0.0 && d2 <= 0.0)
+	{
+		u = 0.0;
+		v = 0.0;
+	}
+	else if (d3 >= 0.0 && d4 <= d3)
+	{
+		u = 1.0;
+		v = 0.0;
+	}
+	else if (d6 >= 0.0 && d5 <= d6)
+	{
+		u = 0.0;
+		v = 1.0;
+	}
+	else if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0)
+	{
+		u = d1 / (d1 - d3);
+		v = 0.0;
+	}
+	else if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0)
+	{
+		u = 0.0;
+		v = d2 / (d2 - d6);
+	}
+	else if (va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0)
+	{
+		v = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+		u = 1.0 - v;
+	}
+	else
+	{
+		gdouble denom = 1.0 / (va + vb + vc);
+
+		u = vb * denom;
+		v = vc * denom;
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		gdouble d = ap[k] - ab[k] * u - ac[k] * v;
+
+		sum += d * d;
+	}
+	*out_u = u;
+	*out_v = v;
+	*out_behind = ap[0] * n[0] + ap[1] * n[1] + ap[2] * n[2] < 0.0;
+	return sum;
+}
+
+gboolean
+lrg_bake_bvh_closest_point (LrgBakeBvh   *self,
+                            const gfloat *point,
+                            gfloat        max_distance,
+                            LrgBakeHit   *out_hit)
+{
+	guint    stack[BVH_STACK];
+	guint    sp = 0;
+	gdouble  best;
+	gint     best_tri = -1;
+	gdouble  best_u = 0.0;
+	gdouble  best_v = 0.0;
+	gboolean best_behind = FALSE;
+
+	g_return_val_if_fail (LRG_IS_BAKE_BVH (self), FALSE);
+	g_return_val_if_fail (point != NULL, FALSE);
+
+	if (self->n_nodes == 0 || !(max_distance >= 0.0f) ||
+	    !isfinite (point[0]) || !isfinite (point[1]) || !isfinite (point[2]))
+		return FALSE;
+
+	best = (gdouble)max_distance * max_distance;
+	stack[sp++] = 0;
+	while (sp > 0)
+	{
+		const BvhNode *n = &self->nodes[stack[--sp]];
+
+		/* the bound may have shrunk since the node was pushed */
+		if (box_distance2 (n, point) > best)
+			continue;
+		if (n->count > 0)
+		{
+			gint i;
+
+			for (i = 0; i < n->count; i++)
+			{
+				gint     ti = n->first + i;
+				gdouble  u;
+				gdouble  v;
+				gboolean behind;
+				gdouble  d = closest_on_tri (self->tris + (gsize)ti * 9u, point, &u, &v, &behind);
+
+				if (d < 0.0 || d > best || (d == best && best_tri >= 0))
+					continue;
+				best = d;
+				best_tri = ti;
+				best_u = u;
+				best_v = v;
+				best_behind = behind;
+			}
+		}
+		else
+		{
+			guint c0 = (guint)n->first;
+			guint c1 = c0 + 1u;
+
+			/* the nearer child is visited first */
+			if (box_distance2 (&self->nodes[c1], point) < box_distance2 (&self->nodes[c0], point))
+			{
+				c0 = c1;
+				c1 = (guint)n->first;
+			}
+			if (sp + 2u <= BVH_STACK)
+			{
+				stack[sp++] = c1;
+				stack[sp++] = c0;
+			}
+		}
+	}
+
+	if (best_tri < 0)
+		return FALSE;
+	if (out_hit != NULL)
+	{
+		out_hit->t = (gfloat)sqrt (best);
+		out_hit->triangle = self->ids[best_tri];
+		out_hit->u = (gfloat)best_u;
+		out_hit->v = (gfloat)best_v;
+		out_hit->backface = best_behind;
+	}
+	return TRUE;
 }

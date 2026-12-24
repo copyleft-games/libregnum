@@ -23,6 +23,7 @@
 #include "../../ecs/lrg-component.h"
 #include "../lrg-world3d.h"
 #include "../../graphics/lrg-material.h"
+#include "../../scene/lrg-mesh-data.h"
 
 G_BEGIN_DECLS
 
@@ -70,6 +71,20 @@ LrgMeshRendererComponent * lrg_mesh_renderer_component_new_primitive (LrgPrimiti
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshRendererComponent * lrg_mesh_renderer_component_new_mesh (const gchar *mesh_asset);
+
+/**
+ * lrg_mesh_renderer_component_new_mesh_data:
+ * @mesh: a mesh (copied)
+ *
+ * Creates a mesh renderer drawing a mesh made in code, see
+ * lrg_mesh_renderer_component_set_mesh_data().
+ *
+ * Returns: (transfer full): a new #LrgMeshRendererComponent
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshRendererComponent * lrg_mesh_renderer_component_new_mesh_data (const LrgMeshData *mesh);
 
 /* ==========================================================================
  * Geometry
@@ -140,6 +155,44 @@ GrlModel * lrg_mesh_renderer_component_get_model (LrgMeshRendererComponent *self
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_renderer_component_set_model (LrgMeshRendererComponent *self,
                                             GrlModel                 *model);
+
+/**
+ * lrg_mesh_renderer_component_set_mesh_data:
+ * @self: an #LrgMeshRendererComponent
+ * @mesh: (nullable): a mesh of any size (copied), %NULL to go back to the
+ *   mesh asset or the primitive
+ *
+ * Draws a mesh made in code.  It wins over the mesh asset and the
+ * primitive, and replaces a model set with
+ * lrg_mesh_renderer_component_set_model() (which in turn replaces it).
+ *
+ * The upload (lrg_mesh_data_to_model()) happens the first time the
+ * component is drawn, so this can be called without a window.  Call it
+ * again after changing the mesh.  An empty mesh draws nothing.
+ *
+ * Vertex colours multiply the material's base colour, so give a painted
+ * mesh a white one.  Materials per slot:
+ * lrg_mesh_renderer_component_set_slot_material().
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_mesh_renderer_component_set_mesh_data (LrgMeshRendererComponent *self,
+                                                const LrgMeshData        *mesh);
+
+/**
+ * lrg_mesh_renderer_component_get_mesh_data:
+ * @self: an #LrgMeshRendererComponent
+ *
+ * Gets the mesh set with lrg_mesh_renderer_component_set_mesh_data(): the
+ * way for a CPU renderer or baker to reach the geometry without a window.
+ *
+ * Returns: (transfer none) (nullable): the mesh; do not modify it
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const LrgMeshData * lrg_mesh_renderer_component_get_mesh_data (LrgMeshRendererComponent *self);
 
 /**
  * lrg_mesh_renderer_component_get_asset_manager:
@@ -343,6 +396,38 @@ guint lrg_mesh_renderer_component_get_n_submesh_materials (LrgMeshRendererCompon
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_renderer_component_clear_submesh_materials (LrgMeshRendererComponent *self);
+
+/**
+ * lrg_mesh_renderer_component_set_slot_material:
+ * @self: an #LrgMeshRendererComponent
+ * @slot: a material slot: that of an #LrgMeshData submesh, or a model's
+ *   material index; 0 .. 65535
+ * @material: (nullable): its material, %NULL to fall back to the material
+ *   of the component
+ *
+ * Gives every mesh of the model that uses @slot a material.  Unlike
+ * lrg_mesh_renderer_component_set_submesh_material(), which wins over
+ * this, it does not depend on how a large mesh was split for the GPU.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_mesh_renderer_component_set_slot_material (LrgMeshRendererComponent *self,
+                                                    guint                     slot,
+                                                    LrgMaterial              *material);
+
+/**
+ * lrg_mesh_renderer_component_get_slot_material:
+ * @self: an #LrgMeshRendererComponent
+ * @slot: a material slot
+ *
+ * Returns: (transfer none) (nullable): the material set for @slot
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMaterial * lrg_mesh_renderer_component_get_slot_material (LrgMeshRendererComponent *self,
+                                                             guint                     slot);
 
 /* ==========================================================================
  * Render state

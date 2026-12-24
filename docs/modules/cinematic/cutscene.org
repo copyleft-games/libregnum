@@ -1,0 +1,277 @@
+#+title: LrgCutscene and LrgCutsceneDirector
+#+description: Reference of live cutscenes: LrgCutscene (settings, roles, choices, the .rcutscene format), LrgCutsceneDirector (states, signals, view, handback, save and sync) and LrgCutsceneComponent
+#+authors: Ben Doty
+#+categories: libregnum cinematic cutscene sequence
+#+created: 2026-12-23T09:00:00-05:00
+
+* LrgCutscene and LrgCutsceneDirector
+:PROPERTIES:
+:CUSTOM_ID: cutscene
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:index.org][Cinematic Module]]* > Cutscenes
+#+end_quote
+
+Plays an =LrgSequence= in a running game. Start with the [[file:../../guides/cutscenes.org][guide]]; this page is the reference. Since 0.34.
+
+| Type | Header |
+|------+--------|
+| =LrgCutscene=, =LrgCutsceneHandback=, =LrgCutsceneMark=, =LrgCutsceneHold= | =cinematic/lrg-cutscene.h= |
+| =LrgCutsceneDirector=, =LrgCutsceneState=, =LrgCutsceneEnd=, =LrgCutsceneControl= | =cinematic/lrg-cutscene-director.h= |
+| =LrgCutsceneComponent= (registry name =cutscene=) | =cinematic/lrg-cutscene-component.h= |
+
+** Settings
+:PROPERTIES:
+:CUSTOM_ID: cutscene-settings
+:END:
+GObject properties of =LrgCutscene=; in a =.rcutscene= file the same with underscores. Only what differs from the default is written.
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =name= | the file | what it is registered, saved and sent by |
+| =sequence-path= | | the =.rseq=, relative to the file |
+| =anchor= | | query of the entity it plays relative to (position and heading) |
+| =priority= | 0 | higher ones interrupt lower ones |
+| =queue= | yes | wait for a running one instead of being refused |
+| =blend-in=, =blend-out= | 0 | seconds from and to the gameplay camera |
+| =camera-blends= | yes | overlapping camera cuts blend |
+| =handback= | =leave= | =leave= or =restore= |
+| =mark=, =mark-time= | =warp=, 0.5 | =warp=, =blend=, =walk=, =hidden= |
+| =walk-speed=, =walk-timeout= | 1.5, 5 | for =walk=, and for clearing the area |
+| =pose-blend-in=, =pose-blend-out= | 0 | seconds between gameplay and cutscene animation |
+| =time-scale= | 1 | speed of the world meanwhile |
+| =block-input=, =hide-hud= | yes | for what was given to =add_input()= and =add_hud()= |
+| =skippable=, =skip-after=, =skip-fade= | yes, 0, 0 | |
+| =letterbox=, =letterbox-time= | 0, 0.4 | aspect of the picture between the bars, 0 for none |
+| =fade-in=, =fade-out= | 0 | from black at the start; to black at the end, and the game opens again |
+| =duck-buses=, =duck-gain=, =duck-time= | , 1, 0.3 | mixer buses, by name |
+| =freeze-tags= | | groups whose AI and navigation stop |
+| =protect-actors=, =protect-tags= | yes, | what =is_protected()= answers for |
+| =clear-tag=, =clear-radius= | , 0 | who is kept out of the area, and how far |
+| =camera-hears= | no | positional sound is heard from the cutscene's camera instead of the game's listener |
+| =preload-lead= | 2 | seconds =preload-hint= comes before a cut |
+
+** The file
+:PROPERTIES:
+:CUSTOM_ID: cutscene-file
+:END:
+#+begin_src yaml
+type: cutscene
+version: 1
+name: arrival
+sequence_path: arrival.rseq
+blend_in: 0.8
+roles:
+  # binding: GUID or display name in the sequence
+  - {binding: player, is: "role:player", required: true, hold: "ai,physics", handback: restore, mark: walk}
+choices:
+  - id: ride
+    prompt: Get in?       # a localization key or the words
+    seconds: 6            # none: no limit
+    hold: true            # false: a quick-time event
+    default: 1            # option taken when the time is up; none: just go on
+    options:
+      - {text: Sure., action: confirm}
+      - {text: No., action: cancel, target: other.rseq}
+#+end_src
+
+=lrg_cutscene_new_from_file()= also takes an =.rseq=. Errors are =LRG_SEQUENCE_ERROR=. An unknown key is ignored, a bad value keeps the default.
+
+** The director
+:PROPERTIES:
+:CUSTOM_ID: cutscene-director
+:END:
+| State | |
+|-------+-|
+| =IDLE= | nothing plays; the world's active camera is the game's |
+| =GATHERING= | actors walk to their marks; still the gameplay view |
+| =PLAYING= | |
+| =RETURNING= | the game has everything back, the view blends to its camera |
+
+| Signal | Arguments | |
+|--------+-----------+-|
+| =started= | cutscene, id | its actors are taken |
+| =event= (detail: name) | name, payload, time | an event of the game |
+| =finished= | cutscene, id, =LrgCutsceneEnd= | everything is given back |
+| =resolve-binding= | cutscene, GUID, name | return an entity to cast it |
+| =actor-taken=, =actor-released= | entity | |
+| =choice-opened=, =choice-made= | id; id and option | |
+| =preload-hint= | camera, seconds, x, y, z | |
+| =lip-sync= | entity, sound, time | |
+
+Handlers may play, skip, stop or drop the director; a cutscene started by one is not touched by what is left of the one before. The exception is =resolve-binding=, which is asked in the middle of a start: a =stop()= there takes effect right after it, a =play()= is queued, and the world cannot be changed. Events are emitted after the sequence has moved everything, and those that were passed in one frame all arrive, even if a handler stops the cutscene at the first of them.
+
+The end reasons =FINISHED= and =SKIPPED= mean that every event was emitted; after =STOPPED=, =INTERRUPTED= and =LOST= the later ones were not.
+
+A sequence whose play mode is =loop= or =ping-pong= goes on until it is skipped or stopped. The first director of a world is the one =lrg_cutscene_director_get_for_world()= returns; there should be one.
+
+** The component
+:PROPERTIES:
+:CUSTOM_ID: cutscene-component
+:END:
+| Property | Default | |
+|----------+---------+-|
+| =cutscene-path= | | a file (relative to the level), or a registered name |
+| =autoplay= | no | start with the level, once there is a director |
+| =once= | yes | the trigger starts it the first time only |
+| =anchored= | no | play relative to this entity |
+| =visitor-role= | | role given to whoever entered, such as =player= |
+| =played= | no | keep it in save games |
+
+A mistake costs that one setting, which keeps its default, and is told with a warning that names the file and the key: a key that does not exist, a word that is none of the choices, a number that is none. =yes=, =no=, =on=, =off=, =true= and =false= are all fine; =hold= may also be a list, =[ai, physics]=. A =version= that is no number or a newer one is an error.
+
+A relative =sequence_path= starts at the directory of the file. Setting =sequence-path= to another file loads that one instead. A cutscene that was made in memory needs one (and its sequence saved there) before it is written: the =.rcutscene= names the sequence and does not contain it, and says so with a message.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: cutscene-api
+:END:
+*** LrgCutscene
+| Function | |
+|----------+-|
+| =lrg_cutscene_new()= | a new =LrgCutscene= |
+| =lrg_cutscene_new_from_file()= | loads a cutscene and its sequence |
+| =lrg_cutscene_new_from_data()= | reads a =.rcutscene= from memory |
+| =lrg_cutscene_to_data()= | the cutscene as the text of a =.rcutscene= file |
+| =lrg_cutscene_save_to_file()= | writes the =.rcutscene= |
+| =lrg_cutscene_get_name()= | the name it is registered and sent by |
+| =lrg_cutscene_get_sequence()= | the sequence, loaded from =LrgCutscene:sequence-path= on first use (a failure is logged once) |
+| =lrg_cutscene_set_sequence()= | sets the sequence |
+| =lrg_cutscene_bind()= | says which live entity a binding means when the cutscene starts |
+| =lrg_cutscene_set_role_hold()= | what the sequence takes from the game for a role |
+| =lrg_cutscene_set_role_handback()= | =handback= of one role |
+| =lrg_cutscene_set_role_mark()= | =mark= of one role |
+| =lrg_cutscene_set_role_required()= | a cutscene needs this role to start and to go on |
+| =lrg_cutscene_add_choice()= | adds (or replaces) a choice |
+| =lrg_cutscene_add_option()= | adds an option to a choice |
+| =lrg_cutscene_set_choice_default()= | the option taken when the time is up |
+
+*** LrgCutsceneDirector
+| Function | |
+|----------+-|
+| =lrg_cutscene_director_new()= | makes the director of a world |
+| =lrg_cutscene_director_get_for_world()= | the world's director, for components and scripts that only know the world |
+| =lrg_cutscene_director_get_world()= | the world |
+| =lrg_cutscene_director_set_world()= | for a level change that makes a new world |
+| =lrg_cutscene_director_get_player()= | the sequence player, to register clips and sub-sequences with, or to hear of its sounds |
+| =lrg_cutscene_director_set_view_size()= | the size shots are made for (1280 x 720 until set) |
+| =lrg_cutscene_director_set_gameplay_camera()= | what cutscenes blend from and back to |
+| =lrg_cutscene_director_set_gameplay_camera_func()= | for a game whose camera is not an =LrgCamera3D= |
+| =lrg_cutscene_director_set_role()= | who has a role at the moment |
+| =lrg_cutscene_director_get_role()= | who has it |
+| =lrg_cutscene_director_add_input()= | what cutscenes switch off |
+| =lrg_cutscene_director_remove_input()= | forgets an input |
+| =lrg_cutscene_director_is_input_blocked()= | whether the player has no control now, for a game that reads the devices itself |
+| =lrg_cutscene_director_add_hud()= | what cutscenes hide |
+| =lrg_cutscene_director_remove_hud()= | forgets a widget |
+| =lrg_cutscene_director_is_hud_hidden()= | whether the HUD should not be drawn now |
+| =lrg_cutscene_director_set_mixer()= | the mixer whose buses are ducked |
+| =lrg_cutscene_director_set_accessibility()= | whether subtitles are shown, and how |
+| =lrg_cutscene_director_add_controller_type()= | component types of the game that are disabled on actors |
+| =lrg_cutscene_director_remove_controller_type()= | leaves them alone from the next cutscene on |
+| =lrg_cutscene_director_play()= | starts it now |
+| =lrg_cutscene_director_play_at()= | plays it at a position and heading |
+| =lrg_cutscene_director_play_name()= | plays a registered cutscene or a file |
+| =lrg_cutscene_director_register()= | makes a cutscene known to choices, dialogs, quests, scripts and other machines by name |
+| =lrg_cutscene_director_unregister()= | forgets the name |
+| =lrg_cutscene_director_lookup()= | the cutscene registered by it |
+| =lrg_cutscene_director_prepare()= | loads its sub-sequences now and emits =LrgCutsceneDirector::preload-hint= for every shot, so that the game can load what they show |
+| =lrg_cutscene_director_update_stream()= | which cells of an =LrgLevelStream= to load and drop, with the shots to come |
+| =lrg_cutscene_director_update()= | moves the cutscene on |
+| =lrg_cutscene_director_skip()= | jumps to the end (or to the next choice, which the player still has to make) |
+| =lrg_cutscene_director_stop()= | ends the cutscene where it is and gives everything back |
+| =lrg_cutscene_director_get_paused()= | whether the cutscene stands still |
+| =lrg_cutscene_director_set_paused()= | pauses the cutscene only, not the world |
+| =lrg_cutscene_director_get_state()= | what it is doing |
+| =lrg_cutscene_director_is_playing()= | whether a cutscene has started and not ended |
+| =lrg_cutscene_director_get_cutscene()= | the one that plays |
+| =lrg_cutscene_director_get_time()= | seconds into the sequence |
+| =lrg_cutscene_director_get_shot()= | the camera to draw this frame with |
+| =lrg_cutscene_director_get_cut()= | whether this frame's view does not continue the last one's, so that motion blur, temporal filters and interpolation have to start anew |
+| =lrg_cutscene_director_set_renderer()= | the =LrgWorld3DRenderer= that gets the shot of every frame and hears of cuts |
+| =lrg_cutscene_director_get_renderer()= | that renderer |
+| =lrg_cutscene_director_get_actor()= | who plays it now |
+| =lrg_cutscene_director_is_actor()= | whether the cutscene holds =entity= |
+| =lrg_cutscene_director_is_protected()= | for the game's damage code |
+| =lrg_cutscene_director_release_actor()= | gives an actor back early, where it is |
+| =lrg_cutscene_director_get_control()= | what the player may do in the running cutscene |
+| =lrg_cutscene_director_set_control()= | starts or ends a part in which the player looks round or walks |
+| =lrg_cutscene_director_get_choice()= | the id of the open choice, or =NULL= |
+| =lrg_cutscene_director_get_n_options()= | how many options the open choice has |
+| =lrg_cutscene_director_get_option()= | its words, translated |
+| =lrg_cutscene_director_choose()= | takes an option of the open choice |
+| =lrg_cutscene_director_handle_action()= | takes the option of the open choice that names =action= |
+| =lrg_cutscene_director_get_subtitle()= | the line to show now, translated by the default =LrgLocalization= |
+| =lrg_cutscene_director_get_bars()= | the letterbox now, while it opens and closes too |
+| =lrg_cutscene_director_get_fade()= | how much of the picture the fade covers, and its colour |
+| =lrg_cutscene_director_draw()= | draws bars, fade, subtitle and choice over the finished picture, in 2D and in that order |
+| =lrg_cutscene_director_watch_dialog()= | plays the cutscene named by the metadata "cutscene" of every dialog node the runner enters |
+| =lrg_cutscene_director_unwatch_dialog()= | leaves the runner alone again |
+| =lrg_cutscene_director_watch_quests()= | plays registered cutscenes as quests move on |
+| =lrg_cutscene_director_unwatch_quests()= | leaves the quest log alone again |
+| =lrg_cutscene_director_begin_save()= | puts everything it holds back for a moment, for a save game |
+| =lrg_cutscene_director_end_save()= | takes everything again |
+| =lrg_cutscene_director_begin_load()= | ends what plays and waits, before a save game is loaded |
+| =lrg_cutscene_director_end_load()= | goes on with the cutscene of the save game |
+| =lrg_cutscene_director_get_sync()= | the running cutscene as plain data |
+| =lrg_cutscene_director_apply_sync()= | follows another machine's cutscene, if it is registered here |
+
+The sequence player emits its signals while the director moves the actors. A handler of them, or of what the actors emit, may stop the cutscene, skip it, play a more important one or drop the director: it happens when that step is done. Handlers of the director's own signals have no such limits.
+
+*** LrgCutsceneComponent
+| Function | |
+|----------+-|
+| =lrg_cutscene_component_new()= | creates a component without a cutscene that plays once, when its entity's trigger is entered |
+| =lrg_cutscene_component_get_cutscene()= | the cutscene, loaded from =LrgCutsceneComponent:cutscene-path= when needed |
+| =lrg_cutscene_component_set_cutscene()= | sets the cutscene |
+| =lrg_cutscene_component_play()= | plays the cutscene now, whether it was played before or not |
+
+The enumerations are registered types with nicks as in the tables above: =lrg_cutscene_handback_get_type()=, =lrg_cutscene_mark_get_type()=, =lrg_cutscene_hold_get_type()=, =lrg_cutscene_state_get_type()=, =lrg_cutscene_end_get_type()=, =lrg_cutscene_control_get_type()=.
+
+** Save games and other machines
+:PROPERTIES:
+:CUSTOM_ID: cutscene-state
+:END:
+Both are an =a{sv}= dictionary: =lrg_cutscene_director_get_sync()= returns it, and a save game has it, printed, as the string =cutscene= in the section =cutscene-director=. Without a key =cutscene= nothing plays.
+
+| Key | Type | | Sync | Save |
+|-----+------+-+------+------|
+| =version= | =u= | version of this format, 1; a newer one is refused | yes | yes |
+| =cutscene= | =s= | sync: the registered name, or the word of the option that led to a =.rseq=; save: the registered name or the file of the cutscene that was started | yes | yes |
+| =id= | =u= | id of the performance on the machine that sent it | yes | |
+| =branches= | =as= | targets of the options that were taken since, in order | | when any |
+| =time= | =d= | seconds into the sequence | yes | yes |
+| =gathering= | =b= | actors are on the way to their marks | yes | yes |
+| =gathered= | =d= | seconds they have been | yes | yes |
+| =paused= | =b= | | yes | yes |
+| =anchor= | =(ddddddd)= | position and quaternion | when it has one | the same |
+| =choice= | =s= | id of the open choice | when one is | the same |
+| =choice-left= | =d= | seconds to answer, -1 for no limit | with =choice= | the same |
+| =cast= | =a{sv}= | binding -> GUID of who plays it | yes | yes |
+| =stage= | =a{sv}= | see below | yes | yes |
+| =queue= | =aa{sv}= | =cutscene= and =anchor= of those that wait | | yes |
+
+| Key of =stage= | Type | |
+|----------------+------+-|
+| =control=, =control-left= | =u=, =d= | =LrgCutsceneControl= and the seconds it lasts, -1 for no limit |
+| =hud= | =b= | the HUD is shown |
+| =fade= | =(dddddd)= | now, target, speed, colour |
+| =bars= | =(dddd)= | now, target, speed, aspect |
+| =time-scale= | =d= | speed of the world, when the cutscene sets one |
+
+Only =cutscene= and =time= have to be there. Values that make no sense are refused (sync) or read as nothing playing (save).
+
+- A *save game* continues: no event before or at the saved time is emitted again. Loading ends what plays without moving anybody away from where the save game put them. A cutscene that is not registered any more and whose file is gone does not play; the save game loads all the same.
+- A *sync* corrects a running cutscene that is more than 0.1 s off. Forward, events on the way are emitted; back, none is emitted a second time, and a question that is not asked yet over there closes until its time comes. While the other side gathers, this one waits at the first picture, as long as =walk-timeout= at most. =stage= is only taken over when a machine starts the cutscene late; after that its own events keep it right. Those that wait are not sent.
+
+** What it uses elsewhere
+:PROPERTIES:
+:CUSTOM_ID: cutscene-hooks
+:END:
+These are of use without cutscenes, too:
+
+- =LrgSequencePlayer=: =advance_to()=, =set_anchor()=, =set_binding_enabled()=, =set_drives_camera()=, =get_camera_cuts()=.
+- =LrgWorld3D=: the =time-scale= property, and the =late-updated= signal, when everything is where it will be drawn.
+- =LrgInputMap:enabled=, =lrg_skinned_model_component_set_state()=, =lrg_animator_component3d_refresh_palette()=.
+
+Tests: =tests/test-cutscene.c=.

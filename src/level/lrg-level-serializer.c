@@ -2807,23 +2807,120 @@ lrg_level_serializer_new (void)
 	return g_object_new (LRG_TYPE_LEVEL_SERIALIZER, NULL);
 }
 
-LrgLevel *
-lrg_level_serializer_load_from_file (LrgLevelSerializer  *self,
-                                     const gchar         *path,
-                                     GError             **error)
+/* ==========================================================================
+ * Levels based on another level (`base:`)
+ * ========================================================================== */
+
+static YamlNode *merge_nodes (YamlNode    *under,
+                              YamlNode    *over,
+                              const gchar *key);
+
+static gboolean
+same_scalar (YamlMapping *a,
+             YamlMapping *b,
+             const gchar *key)
 {
-	g_autoptr(YamlParser) parser = NULL;
-	YamlNode             *root;
-	ParseCtx              ctx;
-	LrgLevel             *level;
+	const gchar *x = yaml_mapping_has_member (a, key) ? yaml_mapping_get_string_member (a, key) : NULL;
+	const gchar *y = yaml_mapping_has_member (b, key) ? yaml_mapping_get_string_member (b, key) : NULL;
 
-	g_return_val_if_fail (LRG_IS_LEVEL_SERIALIZER (self), NULL);
-	g_return_val_if_fail (path != NULL, NULL);
+	return x != NULL && g_strcmp0 (x, y) == 0;
+}
 
-	parser = yaml_parser_new ();
+/* Lists of nodes go together entry by entry: one with the guid of another,
+ * or without a guid with its name, changes it (`remove: true` takes it
+ * out); the rest are new. */
+static YamlNode *
+merge_lists (YamlSequence *under,
+             YamlSequence *over)
+{
+	g_autoptr(YamlSequence) out = yaml_sequence_new ();
+	const guint             n = yaml_sequence_get_length (under), m = yaml_sequence_get_length (over);
+	g_autofree gboolean    *used = g_new0 (gboolean, m + 1);
+	guint                   i, j;
+
+	for (i = 0; i < n; i++)
+	{
+		YamlNode    *a = yaml_sequence_get_element (under, i);
+		YamlMapping *x = yaml_node_get_node_type (a) == YAML_NODE_MAPPING ? yaml_node_get_mapping (a) : NULL;
+
+		for (j = 0; x != NULL && j < m; j++)
+		{
+			YamlNode    *b = yaml_sequence_get_element (over, j);
+			YamlMapping *y = yaml_node_get_node_type (b) == YAML_NODE_MAPPING ? yaml_node_get_mapping (b) : NULL;
+
+			if (y == NULL || used[j] ||
+			    !(yaml_mapping_has_member (y, "guid") ? same_scalar (x, y, "guid") : same_scalar (x, y, "name")))
+				continue;
+			used[j] = TRUE;
+			if (!yaml_mapping_has_member (y, "remove") || !yaml_mapping_get_boolean_member (y, "remove"))
+			{
+				g_autoptr(YamlNode) both = merge_nodes (a, b, NULL);
+
+				yaml_sequence_add_element (out, both);
+			}
+			break;
+		}
+		if (x == NULL || j == m)
+			yaml_sequence_add_element (out, a);
+	}
+	for (j = 0; j < m; j++)
+		if (!used[j])
+			yaml_sequence_add_element (out, yaml_sequence_get_element (over, j));
+	return yaml_node_new_sequence (out);
+}
+
+/* @over laid over @under: mappings member by member, nodes as above, all
+ * else replaced.  (transfer full) */
+static YamlNode *
+merge_nodes (YamlNode    *under,
+             YamlNode    *over,
+             const gchar *key)
+{
+	const YamlNodeType a = yaml_node_get_node_type (under), b = yaml_node_get_node_type (over);
+
+	if (a == YAML_NODE_MAPPING && b == YAML_NODE_MAPPING)
+	{
+		g_autoptr(YamlMapping) out = yaml_mapping_new ();
+		YamlMapping           *x = yaml_node_get_mapping (under), *y = yaml_node_get_mapping (over);
+		guint                  i;
+
+		for (i = 0; i < yaml_mapping_get_size (x); i++)
+			yaml_mapping_set_member (out, yaml_mapping_get_key (x, i), yaml_mapping_get_value (x, i));
+		for (i = 0; i < yaml_mapping_get_size (y); i++)
+		{
+			const gchar *name = yaml_mapping_get_key (y, i);
+
+			if (yaml_mapping_has_member (x, name))
+			{
+				g_autoptr(YamlNode) both = merge_nodes (yaml_mapping_get_member (x, name), yaml_mapping_get_value (y, i), name);
+
+				yaml_mapping_set_member (out, name, both);
+			}
+			else
+				yaml_mapping_set_member (out, name, yaml_mapping_get_value (y, i));
+		}
+		return yaml_node_new_mapping (out);
+	}
+	if (a == YAML_NODE_SEQUENCE && b == YAML_NODE_SEQUENCE &&
+	    (g_strcmp0 (key, "nodes") == 0 || g_strcmp0 (key, "children") == 0))
+		return merge_lists (yaml_node_get_sequence (under), yaml_node_get_sequence (over));
+	return yaml_node_ref (over);
+}
+
+/* The document of @path with everything it is based on under it. */
+static YamlNode *
+load_document (const gchar  *path,
+               guint         depth,
+               GError      **error)
+{
+	g_autoptr(YamlParser) parser = yaml_parser_new ();
+	g_autoptr(YamlNode)   under = NULL;
+	g_autofree gchar     *dir = NULL, *file = NULL;
+	const gchar          *base;
+	YamlNode             *root, *both;
+
 	if (!yaml_parser_load_from_file (parser, path, error))
 		return NULL;
-
 	root = yaml_parser_get_root (parser);
 	if (root == NULL)
 	{
@@ -2831,6 +2928,44 @@ lrg_level_serializer_load_from_file (LrgLevelSerializer  *self,
 		             "No YAML document found in file");
 		return NULL;
 	}
+	if (yaml_node_get_node_type (root) != YAML_NODE_MAPPING ||
+	    !yaml_mapping_has_member (yaml_node_get_mapping (root), "base"))
+		return yaml_node_ref (root);
+	base = yaml_mapping_get_string_member (yaml_node_get_mapping (root), "base");
+	if (base == NULL || *base == '\0' || depth >= 8)
+	{
+		g_set_error (error, LRG_LEVEL_ERROR, LRG_LEVEL_ERROR_PARSE, "%s: %s", path,
+		             depth >= 8 ? "levels that are based on each other" : "base: must name a level");
+		return NULL;
+	}
+	dir = g_path_get_dirname (path);
+	file = g_path_is_absolute (base) ? g_strdup (base) : g_build_filename (dir, base, NULL);
+	under = load_document (file, depth + 1, error);
+	if (under == NULL)
+	{
+		g_prefix_error (error, "base of %s: ", path);
+		return NULL;
+	}
+	both = merge_nodes (under, root, NULL);
+	yaml_mapping_remove_member (yaml_node_get_mapping (both), "base");
+	return both;
+}
+
+LrgLevel *
+lrg_level_serializer_load_from_file (LrgLevelSerializer  *self,
+                                     const gchar         *path,
+                                     GError             **error)
+{
+	g_autoptr(YamlNode) root = NULL;
+	ParseCtx            ctx;
+	LrgLevel           *level;
+
+	g_return_val_if_fail (LRG_IS_LEVEL_SERIALIZER (self), NULL);
+	g_return_val_if_fail (path != NULL, NULL);
+
+	root = load_document (path, 0, error);
+	if (root == NULL)
+		return NULL;
 
 	parse_ctx_init (&ctx, self, path);
 	level = parse_level_from_root (root, &ctx, error);
@@ -2861,6 +2996,13 @@ lrg_level_serializer_load_from_data (LrgLevelSerializer  *self,
 	{
 		g_set_error (error, LRG_LEVEL_ERROR, LRG_LEVEL_ERROR_PARSE,
 		             "No YAML document found in data");
+		return NULL;
+	}
+
+	if (yaml_node_get_node_type (root) == YAML_NODE_MAPPING &&
+	    yaml_mapping_has_member (yaml_node_get_mapping (root), "base"))
+	{
+		g_set_error (error, LRG_LEVEL_ERROR, LRG_LEVEL_ERROR_PARSE, "base: works only in a file");
 		return NULL;
 	}
 

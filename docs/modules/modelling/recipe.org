@@ -1,0 +1,83 @@
+* LrgMeshRecipe - Meshes as Files
+:PROPERTIES:
+:CUSTOM_ID: lrgmeshrecipe
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Modelling]]* > Mesh files
+#+end_quote
+
+A =.mesh.yaml= file says how to make a mesh: which [[file:sdf-shape.org][shape]], how fine, with which [[file:../shading/procedural-texture.org][procedural texture]]. A level names it like a model, and the game makes it while loading.
+
+- *Type* - =LrgMeshRecipe= (=LRG_TYPE_MESH_RECIPE=)
+- *Header* - =modelling/lrg-mesh-recipe.h=
+
+#+begin_src yaml
+# hat.mesh.yaml
+shape: hat.shape.yaml       # or mesh: hat.rmesh, or another recipe
+texture: felt.texture.yaml  # becomes vertex colours, and relief with displace
+cell-size: 0.008
+displace: 1                 # the relief as deep as the texture says
+#+end_src
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =shape= or =mesh= | | the file to start from, relative to this one |
+| =cell-size= | 0 | size of the triangles of a shape; 0 is a 96th of its longest side |
+| =uv-size= | 0 | texture coordinates for a picture that repeats every so many units, laid on from the six sides of a box: bricks on a wall made as a shape. Materials, colours and layers stay. 0 leaves the coordinates alone |
+| =simplify= | 0 | how far the surface may move to save triangles; flat parts then have few. 0 keeps them all. Not for glass and polished metal, whose reflections show large triangles |
+| =sharp= | no | keep the hard edges of the shape |
+| =crease= | 0 | degrees between two triangles from which on their edge is a hard line in the shading; 0 keeps the normals of the shape. 30 gives panes and boxes flat reflections up to their rims |
+| =subdivide=, =smooth= | 0 | rounds of subdivision, each with four times the triangles; smoothing passes |
+| =texture=, =texture-random= | none, 0 | a texture for the vertices, and its random number |
+| =displace= | 0 | strength of the relief: 1 is as deep as the texture's =height_scale= says, 2 twice as deep, a negative number turns hills into pits |
+| =displace-midlevel= | 0.5 | the height in the texture that does not move: what is above comes out, what is below goes in. With 0 the relief only adds to the shape |
+| =scale= | 1 | size of the whole |
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_recipe_new()=, =lrg_mesh_recipe_new_from_data()=, =lrg_mesh_recipe_new_from_file()= | a recipe |
+| =lrg_mesh_recipe_save_to_file()= | writes it |
+| =lrg_mesh_recipe_build()= | makes the mesh; needs no window |
+| =lrg_mesh_recipe_load_mesh()= | the mesh of a =.mesh.yaml=, =.shape.yaml= or =.rmesh= file |
+| =lrg_mesh_recipe_forget_meshes()= | frees the meshes =lrg_mesh_recipe_load_mesh()= remembers |
+| =lrg_mesh_recipe_is_mesh_file()= | whether a name ends that way |
+| =lrg_mesh_recipe_set_quality()=, =lrg_mesh_recipe_get_quality()= | finer or coarser cells for all shapes, for a quality setting |
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gchar *text = "version: 1\nshape: { type: sphere, radius: 1 }\n";
+	g_autoptr(GError)      error = NULL;
+	g_autofree gchar      *dir = g_dir_make_tmp ("recipe-XXXXXX", NULL);
+	g_autofree gchar      *path = g_build_filename (dir, "ball.shape.yaml", NULL);
+	g_autoptr(LrgMeshData) mesh = NULL;
+
+	g_file_set_contents (path, text, -1, &error);
+	g_assert_no_error (error);
+	mesh = lrg_mesh_recipe_load_mesh (path, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (mesh), >, 1000);
+	return 0;
+}
+#+end_src
+
+** In levels and components
+:PROPERTIES:
+:CUSTOM_ID: recipe-levels
+:END:
+A =mesh_asset= visual takes these files as its =asset:=, and =lrg_asset_manager_load_model()= as a path. The [[file:../level/index.org::#level-generated][level page]] lists all files of this kind.
+
+** Relief
+:PROPERTIES:
+:CUSTOM_ID: recipe-relief
+:END:
+A point moves along its normal by =displace= x =height_scale= x (height - =displace-midlevel=), where the height, usually 0 to 1, and =height_scale= come from the texture. The normals then follow the new shape, and edges that were hard stay hard. The relief shows no more detail than there are triangles: choose =cell-size= or =subdivide= for it.
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: recipe-limitations
+:END:
+- Making a fine shape takes seconds, once in every run of a game: levels that name a file many times and prefabs that are spawned again get copies, which up to 64 MiB of finished meshes are kept for. Turn what does not change any more into a =.rmesh= or =.glb= with =lrgeditorctl mesh export=.
+- =subdivide= makes at most 16.8 million triangles (2^24). A recipe that asks for more fails with =LRG_MESH_DATA_ERROR_LIMIT= and says how many it would have been.
+- A mesh made this way has uvs only when its source file has them.

@@ -476,6 +476,29 @@ lrg_post_effect_get_name (LrgPostEffect *self)
     return "Unknown Effect";
 }
 
+gboolean
+lrg_post_effect_wants_depth (LrgPostEffect *self)
+{
+    g_return_val_if_fail (LRG_IS_POST_EFFECT (self), FALSE);
+
+    return LRG_POST_EFFECT_GET_CLASS (self)->set_scene_depth != NULL && lrg_post_effect_is_enabled (self);
+}
+
+void
+lrg_post_effect_set_scene_depth (LrgPostEffect *self,
+                                 guint          depth_texture_id,
+                                 const gfloat  *projection,
+                                 guint          frame_height)
+{
+    LrgPostEffectClass *klass;
+
+    g_return_if_fail (LRG_IS_POST_EFFECT (self));
+
+    klass = LRG_POST_EFFECT_GET_CLASS (self);
+    if (klass->set_scene_depth != NULL)
+        klass->set_scene_depth (self, depth_texture_id, projection, frame_height);
+}
+
 /*
  * lrg_post_effect_is_enabled:
  * @self: A #LrgPostEffect

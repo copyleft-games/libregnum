@@ -1802,7 +1802,7 @@ parse_block (YamlMapping         *m,
 			return FALSE;
 		e->metallic = (gfloat) v;
 	}
-	/* 0.34: connects: [0, 3], the networks (0..31) a pipe or machine joins */
+	/* 0.35: connects: [0, 3], the networks (0..31) a pipe or machine joins */
 	if (yaml_mapping_has_member (m, "connects"))
 	{
 		YamlSequence *seq = lrg_voxel_yaml_sequence (yaml_mapping_get_member (m, "connects"),
@@ -1820,7 +1820,7 @@ parse_block (YamlMapping         *m,
 			e->connects |= 1u << (guint) v;
 		}
 	}
-	/* 0.34: reaches: true, a pipe or cable, drawn with arms to its network */
+	/* 0.35: reaches: true, a pipe or cable, drawn with arms to its network */
 	if (yaml_mapping_has_member (m, "reaches"))
 	{
 		if (!lrg_voxel_yaml_bool (yaml_mapping_get_member (m, "reaches"), "blocks[].reaches", &e->reaches, error))
@@ -2358,7 +2358,7 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 			h = lrg_voxel_fnv64 (h, b, sizeof (b));
 		}
 	}
-	/* connecting blocks only when there are any (0.34) */
+	/* connecting blocks only when there are any (0.35) */
 	for (i = 0; i < self->entries->len; i++)
 	{
 		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);

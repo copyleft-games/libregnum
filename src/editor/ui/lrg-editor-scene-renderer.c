@@ -57,6 +57,7 @@
 #include "../../postprocess/lrg-post-stack.h"
 #include "lrg-editor-terrain-panel.h"
 #include "../lrg-editor-voxel-store.h"
+#include "../lrg-editor-sculptor-private.h"
 #include "../../graphics/lrg-glsl-private.h"
 #include "../../world3d/components/lrg-terrain-component.h"
 #include "../lrg-editor-destruction.h"
@@ -903,6 +904,35 @@ self_of (NodeWalk *walk)
 	return walk->self;
 }
 
+static LrgMeshRendererComponent *
+node_sculpt (LrgEditorSceneRenderer *self,
+             LrgNode                *node)
+{
+	return self->editor != NULL ? editor_sculptor_get_renderer (self->editor, node) : NULL;
+}
+
+/* The shape being sculpted, with the material of its node. */
+static void
+collect_sculpt (LrgEditorSceneRenderer *self,
+                LrgNode                *node,
+                LrgNodeVisual          *visual,
+                const gfloat           *rgba,
+                LrgRenderList          *list)
+{
+	LrgMeshRendererComponent *renderer = node_sculpt (self, node);
+	LrgMaterial3D            *plain = lrg_node_visual_get_material (visual);
+	const gchar              *ref = lrg_node_visual_get_material_ref (visual);
+	LrgMaterial              *material = ref != NULL ? lrg_world3d_renderer_get_material (self->runtime, ref) : NULL;
+
+	lrg_mesh_renderer_component_set_color (renderer, rgba[0], rgba[1], rgba[2], rgba[3]);
+	if (plain != NULL)
+		g_object_set (renderer, "roughness", lrg_material3d_get_roughness (plain), "metallic",
+		              lrg_material3d_get_metallic (plain), NULL);
+	if (lrg_mesh_renderer_component_get_material (renderer) != (GObject *) material)
+		lrg_mesh_renderer_component_set_material (renderer, (GObject *) material);
+	lrg_component_collect_render (LRG_COMPONENT (renderer), list);
+}
+
 static void
 add_node_item (NodeWalk      *walk,
                LrgNode       *node,
@@ -937,6 +967,12 @@ add_node_item (NodeWalk      *walk,
 			GrlModel    *model = (asset != NULL) ? lrg_world3d_renderer_get_model (self->runtime, asset) : NULL;
 			LrgLodGroup *lod;
 
+			/* a mesh being sculpted draws itself, as it is now */
+			if (node_sculpt (self, node) != NULL)
+			{
+				collect_sculpt (self, node, visual, rgba, walk->list);
+				return;
+			}
 			if (model == NULL)
 				return;   /* the overlay draws a magenta placeholder */
 			item.kind = LRG_RENDER_ITEM_MODEL;
@@ -1763,6 +1799,7 @@ view_label (const LrgEditorViewCamera *cam,
 		case LRG_WORLD3D_RENDER_MODE_LIGHT_COMPLEXITY: suffix = " | Light count"; break;
 		case LRG_WORLD3D_RENDER_MODE_AO:               suffix = " | AO";          break;
 		case LRG_WORLD3D_RENDER_MODE_REFLECTIONS:      suffix = " | Reflections"; break;
+		case LRG_WORLD3D_RENDER_MODE_RAYS:             suffix = " | Rays";        break;
 		default:                                       suffix = "";               break;
 		}
 		break;
@@ -1829,7 +1866,8 @@ draw_node_overlay (LrgEditorSceneRenderer *self,
 		{
 		case LRG_NODE_VISUAL_MESH_ASSET:
 			/* Missing asset: a magenta placeholder the size of the bounds */
-			if (asset == NULL || lrg_world3d_renderer_get_model (self->runtime, asset) == NULL)
+			if (node_sculpt (self, node) == NULL &&
+			    (asset == NULL || lrg_world3d_renderer_get_model (self->runtime, asset) == NULL))
 			{
 				push_local (entry->world);
 				draw_unit_wire_box (0.5f, 0.5f, 0.5f, MAGENTA);
@@ -1956,9 +1994,16 @@ draw_node_overlay (LrgEditorSceneRenderer *self,
 	 * shows them faintly for every node. */
 	if (entry->selected || self->cur_bounds)
 	{
-		gfloat min[3], max[3];
+		gfloat           min[3], max[3];
+		LrgBoundingBox3D box;
 
 		lrg_editor_node_get_local_bounds (node, min, max);
+		if (node_sculpt (self, node) != NULL &&
+		    lrg_mesh_renderer_component_get_local_bounds (node_sculpt (self, node), &box))
+		{
+			min[0] = box.min.x, min[1] = box.min.y, min[2] = box.min.z;
+			max[0] = box.max.x, max[1] = box.max.y, max[2] = box.max.z;
+		}
 		push_local (entry->world);
 		DrawCubeWires ((Vector3) { (min[0] + max[0]) * 0.5f, (min[1] + max[1]) * 0.5f, (min[2] + max[2]) * 0.5f },
 		               (max[0] - min[0]) * 1.02f, (max[1] - min[1]) * 1.02f, (max[2] - min[2]) * 1.02f,
@@ -2324,6 +2369,24 @@ lrg_editor_scene_renderer_has_scene_sun (LrgEditorSceneRenderer *self)
 	return lrg_world3d_renderer_has_scene_sun (self->runtime);
 }
 
+/* The editor's own camera, for cutscenes to come from and go back to. */
+static gboolean
+viewport_shot (LrgCutsceneDirector *director,
+               gint                 width,
+               gint                 height,
+               LrgCameraShot       *out,
+               gpointer             user_data)
+{
+	const LrgWorld3DView *view = user_data;
+
+	(void) director;
+	out->view = *view;
+	out->view.width = (gfloat) width;
+	out->view.height = (gfloat) height;
+	out->focal_length = out->picture_height * 0.5f / tanf (view->fovy * (gfloat) G_PI / 360.0f);
+	return TRUE;
+}
+
 /*
  * The whole render: the authoring nodes (or the play world) through the
  * runtime renderer, then the legacy 2D overlays.
@@ -2347,6 +2410,7 @@ render_core (LrgEditorSceneRenderer    *self,
 	LrgLevel              *level;
 	LrgWorld3D            *world = NULL;
 	LrgWorld3DRenderFlags  flags = LRG_WORLD3D_RENDER_FLAG_CLEAR;
+	LrgCutsceneDirector   *director = NULL;
 	LrgEditorSelection    *selection;
 	GrlColor               bg;
 	gboolean               perspective;
@@ -2376,6 +2440,33 @@ render_core (LrgEditorSceneRenderer    *self,
 	rv.near_plane = v.near_plane;
 	rv.far_plane = v.far_plane;
 	rv.cull_mask = (slot < N_POST_SLOTS) ? self->cull_mask[slot] : LRG_RENDER_LAYERS_MASK_ALL;
+
+	/* While a cutscene plays, the active viewport is the game's screen */
+	if (world != NULL && active && perspective)
+		director = lrg_editor_play_session_get_cutscene_director (self->play);
+	if (director != NULL && lrg_cutscene_director_get_state (director) != LRG_CUTSCENE_STATE_IDLE)
+	{
+		LrgCameraShot shot;
+
+		lrg_cutscene_director_set_view_size (director, (gint) v.width, (gint) v.height);
+		if (lrg_cutscene_director_get_shot (director, &shot))
+		{
+			shot.view.width = rv.width;
+			shot.view.height = rv.height;
+			rv = shot.view;
+			memcpy (v.position, rv.position, sizeof v.position);
+			memcpy (v.target, rv.target, sizeof v.target);
+			memcpy (v.up, rv.up, sizeof v.up);
+			v.fovy = rv.fovy;
+			v.orthographic = rv.orthographic;
+			v.ortho_height = rv.ortho_height;
+		}
+	}
+	else if (director != NULL)
+	{
+		/* Coming and going: the editor's camera is the gameplay camera */
+		lrg_cutscene_director_set_gameplay_camera_func (director, viewport_shot, g_memdup2 (&rv, sizeof rv), g_free);
+	}
 
 	/* --- Viewport overlays -> render settings ---------------------------- */
 	if ((overlays & LRG_EDITOR_VIEW_OVERLAY_SHADOWS) && perspective)
@@ -2461,6 +2552,8 @@ render_core (LrgEditorSceneRenderer    *self,
 		probes_detach (self);
 	}
 	self->drawn = lrg_world3d_renderer_get_drawn (self->runtime) + self->tile_draws;
+	if (director != NULL)
+		lrg_cutscene_director_draw (director, (gint) v.width, (gint) v.height);
 
 	/* --- Legacy 2D pass, viewport-local pixels ---------------------------- */
 	if (self->draw_overlays && self->editor != NULL)

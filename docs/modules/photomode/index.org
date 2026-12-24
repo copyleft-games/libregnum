@@ -574,6 +574,29 @@ lrg_photo_mode_enter (mode, game_camera, &error);
  * lrg_photo_mode_get_look () and get_dof (), overlays last */
 #+end_src
 
+** Photoreal shots
+:PROPERTIES:
+:CUSTOM_ID: photoreal
+:END:
+=lrg_photo_mode_capture_photoreal_async()= takes the photo again with the [[file:../lighting/path-tracer.org::#path-tracer-capture][path tracer]]: the photo camera, the depth of field as a real lens, then the look and the frame, saved with the usual entries plus =Photo.Renderer= and =Photo.Samples=. The world, the look, the frame and all entries of the file are taken during the call, so the player may change them, leave photo mode and play on.
+
+#+begin_src C
+/* once, behind a loading screen (optional: the first shot starts faster) */
+lrg_path_tracer_prepare_world (lrg_photo_mode_get_path_tracer (mode), world);
+
+/* the quality */
+g_object_set (lrg_path_tracer_get_settings (lrg_photo_mode_get_path_tracer (mode)), "samples", 128u, NULL);
+
+/* the button */
+g_signal_connect (mode, "photoreal-progress", G_CALLBACK (move_bar), menu);
+lrg_photo_mode_capture_photoreal_async (mode, world, 1920, 1080, LRG_TONEMAP_OPERATOR_NONE, NULL, on_saved, menu);
+
+/* the other button */
+lrg_photo_mode_cancel_photoreal (mode);
+#+end_src
+
+=lrg_photo_mode_capture_photoreal_finish()= returns the path; =photo-saved= is emitted too. The picture so far is in =lrg_path_tracer_get_canvas()= of the mode's tracer. Its settings start with the =fine= denoiser. A photo with a side above =max-capture-side= is made smaller in proportion. A second shot while one is made fails with =LRG_PHOTO_MODE_ERROR_BUSY=. The game must run its main context, see there.
+
 ** Tests
 :PROPERTIES:
 :CUSTOM_ID: v2-tests

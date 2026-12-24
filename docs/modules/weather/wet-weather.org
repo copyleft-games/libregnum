@@ -1,0 +1,116 @@
+#+title: LrgWetWeather
+#+description: Rain on a lit 3D world: surfaces that get wet by material, exposure and wind, puddles that fill and ripple, drops on paint and glass, falling rain that stops at roofs and splashes where it lands; one block in a level file
+#+authors: Zach Podbielniak
+#+categories: libregnum modules weather rendering
+#+created: 2026-12-23T16:00:00-05:00
+#+version: 0.1
+
+* LrgWetWeather
+:PROPERTIES:
+:CUSTOM_ID: wet-weather
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:index.org][Weather]]* > LrgWetWeather
+#+end_quote
+
+** Overview
+:PROPERTIES:
+:CUSTOM_ID: wet-weather-overview
+:END:
+=LrgWetWeather= (=src/weather/lrg-wet-weather.{h,c}=) says how hard it rains on a 3D world and how wet the world is. An [[file:../lighting/environment.org][LrgEnvironment]] holds it, [[file:../world3d/renderer.org][LrgWorld3DRenderer]] draws it, and =lrg_world3d_step()= lets its time go on. A level needs one line:
+
+#+begin_src yaml
+environment:
+  wet_weather: {rain: 0.45, wetness: 0.9, puddles: 0.5, wind-x: 0.7, wind-z: 0.4}
+#+end_src
+
+The same in code:
+
+#+begin_src c
+g_autoptr(LrgWetWeather) weather = lrg_wet_weather_new ();
+
+g_object_set (weather, "rain", 0.6f, "automatic", TRUE, NULL);
+lrg_environment_set_wet_weather (lrg_world3d_get_environment (world), weather);
+#+end_src
+
+It is another thing than [[file:index.org][LrgRain]], the particle effect a game draws itself in 2D or over a 3D scene: this one belongs to the world, knows its roofs and changes its surfaces.
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: wet-weather-properties
+:END:
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =rain= | 0 | how hard it rains, 0 .. 1: the share of the drops, splashes and rings |
+| =wetness= | 0 | how wet what stands in the open is, 0 .. 1 |
+| =puddles= | 0 | how full the puddles are, 0 .. 1: about the share of flat ground under water |
+| =wind-x=, =wind-z= | 0 | how fast the wind carries drops, units per second. Walls that face it get wet, those behind stay dry |
+| =automatic= | no | =wetness= and =puddles= follow the rain: =soak-time= (25 s of full rain), =fill-time= (240 s), =dry-time= (300 s) |
+| =drop-speed=, =drop-width= | 9, 0.0022 | how drops fall and how thick they are |
+| =exposure-time= | 0.025 | seconds a drop is seen as one streak |
+| =drops=, =splashes= | 16000, 5000 | at full rain |
+| =area= | 28 | side of the square around the camera it rains in |
+| =puddle-size= | 2.5 | the usual distance between two puddles |
+
+** Materials
+:PROPERTIES:
+:CUSTOM_ID: wet-weather-materials
+:END:
+Three values of an [[file:../graphics/material.org][LrgMaterial]] say how a surface takes water:
+
+| Value | Default | For |
+|-------+---------+-----|
+| =porosity= | 0.5 | how much gets into it. Wet earth, brick and cloth are darker and smoother. 0 for paint, glass, metal, and for what is always dry, like the seats of a car |
+| =puddles= | 0 | flat parts hold puddles: roads, yards. The low places of the height map fill first |
+| =rain_drops= | 0 | drops sit on it and run down its sides: paint, glass. They bend what it mirrors and, on [[file:../world3d/render-quality.org::#glass][glass]], what is behind it. They ride along with a thing that moves |
+
+#+begin_src yaml
+# road.rmat: a procedural texture that takes water
+version: 1
+name: road
+parent: road.texture.yaml
+porosity: 0.9
+puddles: 1.0
+#+end_src
+
+** What is drawn
+:PROPERTIES:
+:CUSTOM_ID: wet-weather-drawing
+:END:
+- /Shelter/: the scene seen along the falling rain, solid things and glass, says what stands under a roof (=rain-cover-resolution=, redrawn every =rain-cover-interval= frames). Rain, splashes, rings and drops stop under anything. The ground gets dry only under what is some 2 m above it: a car that passes leaves no dry track.
+- /Surfaces/: water darkens and smooths them by their porosity. Puddles are smooth, flat and mirror; rings spread on them while it rains.
+- /Rain/: every drop and splash is placed by the vertex shader from its number and the time. Nothing is simulated or sent to the graphics card. Drops never get thinner than a pixel, only fainter. The sky and the lamps of the world light them.
+
+The [[file:../world3d/render-quality.org][render quality]] switches the parts: =wet-surfaces=, =rain-ripples=, =rain-beads=, =rain-amount=. Without a quality it rains and splashes, but nothing gets wet. All of it together takes about 1 ms at 1280x720 on an Intel Arc B390.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: wet-weather-limits
+:END:
+- Grass, hair and leaves neither get wet nor stop rain.
+- A car that moves carries its shelter along in steps of =rain-cover-interval= frames.
+- Drops on a surface follow the axes of the thing they sit on: on a slope they run along it, but not around corners. There are no wipers.
+- [[file:../lighting/path-tracer.org][LrgPathTracer]] knows none of it: a photo shows the world dry.
+- A driver with only 16 texture units shows the rain, not the wetness (=LRG_RENDER_FEATURE_WET_SURFACES=).
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: wet-weather-api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_wet_weather_new ()= | dry weather |
+| =lrg_wet_weather_get_rain (self)= / =lrg_wet_weather_set_rain (self, rain)= | how hard it rains |
+| =lrg_wet_weather_get_wetness (self)= / =lrg_wet_weather_set_wetness (self, wetness)= | how wet things are |
+| =lrg_wet_weather_get_puddles (self)= / =lrg_wet_weather_set_puddles (self, puddles)= | how full the puddles are |
+| =lrg_wet_weather_get_direction (self, out)= | the way the rain falls |
+| =lrg_wet_weather_get_time (self)= | seconds so far |
+| =lrg_wet_weather_advance (self, delta)= | lets time go on; =lrg_world3d_step()= does it |
+| =lrg_environment_set_wet_weather (env, weather)= / =lrg_environment_get_wet_weather (env)= | where it belongs |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:../world3d/render-quality.org][LrgRenderQuality]], [[file:../lighting/environment.org][LrgEnvironment]], [[file:../graphics/material.org][LrgMaterial]]
+- =tests/test-wet-weather.c=, =examples/photoreal-game.c=

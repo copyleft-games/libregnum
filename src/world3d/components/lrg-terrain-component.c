@@ -29,6 +29,7 @@
 #include "../lrg-world3d-physics-private.h"
 #include "../../graphics/lrg-terrain-asset-private.h"
 #include "../../physics/lrg-physics-shape.h"
+#include "../../graphics/lrg-gpu-thread-private.h"
 
 /* One chunk's GPU-side cache. */
 typedef struct
@@ -997,4 +998,10 @@ lrg_terrain_component_release_gpu (LrgTerrainComponent *self)
 	}
 	if (self->asset != NULL)
 		lrg_foliage_release_gpu (lrg_terrain_asset_get_foliage (self->asset));
+}
+
+gfloat
+_lrg_terrain_component_get_time (LrgComponent *component)
+{
+	return LRG_TERRAIN_COMPONENT (component)->time;
 }

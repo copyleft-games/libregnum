@@ -132,6 +132,12 @@ Every channel's value from before the preview is kept in the same rest table the
 - *Preview mode* is a panel setting; the sequence's own default play mode is set with =sequence.set {play_mode}= (and starts the preview mode when a file opens).
 - *Snap* (on by default): keys, sections, events and the playhead snap to the sequence's frames (=1 / fps=); off, they keep milliseconds. The view's grid snapping follows.
 
+** Live, in play mode
+:PROPERTIES:
+:CUSTOM_ID: sequencer-live
+:END:
+While the level is being played (F5), Play in the panel starts the sequence, as it is edited at that moment, as a [[file:../guides/cutscenes.org][cutscene]] in the running game: the live entities move, physics and AI go on, and the active viewport is the game's screen, with camera blends. It comes from the viewport's camera and returns to it. Play again pauses, Stop ends it; the playhead follows, and events are logged. Parts are cast as in a game, so a binding that is no node of the level can be a tag such as =player=. Cutscenes the level starts itself (=cutscene= components) play there as well. 3D levels only.
+
 ** Actions
 :PROPERTIES:
 :CUSTOM_ID: sequencer-actions

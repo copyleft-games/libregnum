@@ -4,7 +4,7 @@
 :END:
 Every built-in effect is an [[file:post-effect.org][LrgPostEffect]] that runs as a real shader pass in an [[file:post-processor.org][LrgPostProcessor]] chain, compiles its GLSL 330 shader lazily on its first pass (or in a prewarm: they all implement =LrgPrewarmable=), and mixes its result with its input by the base intensity (=lrg_post_effect_set_intensity()=, a stack's =weight=). Every tunable is a GObject property, so a [[file:post-stack.org][.rpost]] stack sets it by name under the effect's type name (the =get_name()= value below). Without a window they are pure CPU objects. Every effect but screen shake and heat haze also runs on an image in memory, with the same arithmetic and no GL context ([[file:cpu.org][cpu.org]]).
 
-Recommended order: =screen-shake=, =heat-haze= (distortions on the scene), =bloom= (needs HDR values), =tonemap=, =blur=, =color-grade=, =colorblind-filter=, =sharpen=, =fxaa=, =palettize=, =film-grain=, =vignette=.
+Recommended order: =screen-shake=, =heat-haze= (distortions on the scene), =depth-of-field=, =bloom= (needs HDR values), =tonemap=, =blur=, =color-grade=, =colorblind-filter=, =sharpen=, =fxaa=, =palettize=, =film-grain=, =vignette=.
 
 | Effect | Type name | Passes | Page |
 |--------+-----------+--------+------|
@@ -20,6 +20,7 @@ Recommended order: =screen-shake=, =heat-haze= (distortions on the scene), =bloo
 | =LrgSharpen= | =sharpen= | 1 | [[file:sharpen.org][sharpen.org]] |
 | =LrgPalettize= | =palettize= | 1 | [[file:palettize.org][palettize.org]] |
 | =LrgBlur= | =blur= | 2 | [[file:blur.org][blur.org]] |
+| =LrgDepthOfField= | =depth-of-field= | 6 | [[file:depth-of-field.org][depth-of-field.org]] |
 
 ** LrgBloom
 :PROPERTIES:
@@ -67,6 +68,7 @@ The number of levels is =iterations= capped by the quality tier (low 3, medium 4
 |----------+-------+---------+------|
 | =threshold= | 0..10 | 0.8 | Brightness where the glow starts (0 blooms everything) |
 | =soft-knee= | 0..1 | 0.5 | 0 = hard cut at the threshold, 1 = gradual |
+| =streaks= | 0..10 | 0 | horizontal streaks of lights brighter than the threshold (0.34; =lrg_bloom_set_streaks()=, =lrg_bloom_get_streaks()=; not on the CPU path) |
 | =intensity= | 0..5 | 1 | Glow strength |
 | =blur-size= | 1..20 | 4 | Tap spread of the upsample (4 = one texel) |
 | =iterations= | 1..8 | 3 | Mip levels (capped by the tier) |

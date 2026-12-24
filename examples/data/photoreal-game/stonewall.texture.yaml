@@ -1,0 +1,31 @@
+# stonewall.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A dry stone wall, 4 x 1.1 m a piece.
+version: 1
+name: stone wall
+seed: 21
+plane_size: 1
+height_scale: 0.03
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [9, 5.5, 1]}}
+  - {id: bent, type: warp, inputs: {position: long.out, amount: 0.35, scale: 0.8}}
+  - {id: stones, type: cellular, params: {seed: 4}, inputs: {position: bent.out, scale: 1, jitter: 0.75}}
+  - {id: grain, type: fbm, params: {octaves: 7, seed: 5}, inputs: {position: long.out, scale: 2.5}}
+  - {id: moss, type: fbm, params: {octaves: 5, seed: 6}, inputs: {position: here.position, scale: 2.2}}
+  - {id: gap, type: smoothstep, inputs: {edge0: 0.0, edge1: 0.13, x: stones.edge}}
+  - id: tone
+    type: ramp
+    params: {stops: [{at: 0, color: "#6f695f"}, {at: 0.35, color: "#8a8478"}, {at: 0.7, color: "#a19a8b"}, {at: 1, color: "#7b7467"}]}
+    inputs: {t: stones.id}
+  - {id: rock, type: blend, params: {mode: overlay}, inputs: {a: tone.rgb, b: grain.out, t: 0.6}}
+  - {id: joint, type: lerp, inputs: {a: 0.3, b: 1.0, t: gap.out}}
+  - {id: cut, type: mul, inputs: {a: rock.out, b: joint.out}}
+  - {id: green, type: smoothstep, inputs: {edge0: 0.58, edge1: 0.74, x: moss.out}}
+  - {id: skin, type: blend, inputs: {a: cut.out, b: "#4d5a2c", t: green.out}}
+  - {id: bump, type: lerp, inputs: {a: gap.out, b: grain.out, t: 0.35}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.92, height: bump.out}}

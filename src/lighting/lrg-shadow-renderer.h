@@ -281,8 +281,8 @@ lrg_shadow_spot_matrices (const gfloat *light,
  * lrg_shadow_renderer_new:
  *
  * Creates a renderer with one 2048-texel cascade reaching 80 units, no
- * point shadows, a depth bias of 0.0015, a normal offset of 1.5 texels
- * and a 3 x 3 filter.
+ * point shadows, a depth bias of 0.05 world units, a normal offset of
+ * 1.5 texels and a 3 x 3 filter.
  *
  * Returns: (transfer full): a new #LrgShadowRenderer
  */
@@ -419,9 +419,10 @@ lrg_shadow_renderer_get_spot_slot (LrgShadowRenderer *self,
 /**
  * lrg_shadow_renderer_set_bias:
  * @self: an #LrgShadowRenderer
- * @depth_bias: subtracted from a fragment's depth before the test (in
- *   0 .. 1 depth for cascades, in world units for point and spot lights;
- *   a light's own bias, lrg_light_set_set_light_shadow_bias(), wins)
+ * @depth_bias: subtracted from a fragment's distance to the light before
+ *   the test, in world units for the cascades, the cubes and the spot maps
+ *   alike (the shader converts it to each cascade's 0 .. 1 depth); a point
+ *   or spot light's own bias, lrg_light_set_set_light_shadow_bias(), wins
  * @normal_offset: how far a fragment is pushed along its normal before
  *   the lookup, in shadow texels (against acne on slopes)
  */
@@ -805,5 +806,70 @@ guint
 lrg_shadow_renderer_invalidate_box (LrgShadowRenderer *self,
                                     const gfloat      *min,
                                     const gfloat      *max);
+
+/**
+ * lrg_shadow_renderer_set_sun_softness:
+ * @self: an #LrgShadowRenderer
+ * @angle: the angle in degrees the sun is seen under; 0 (the default)
+ *   filters every shadow alike (lrg_shadow_renderer_set_filter()). The real
+ *   sun has 0.53, a hazy one several degrees
+ * @widest: the widest penumbra in world units (radius)
+ * @taps: samples per lookup and pixel, 4 .. 64
+ *
+ * Contact hardening: the sun's shadow is sharp where the caster touches
+ * the ground and softens with the distance between them. It costs two
+ * times @taps texture reads instead of the filter's 1, 9 or 25, and few
+ * taps show as fine grain that temporal antialiasing removes.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_shadow_renderer_set_sun_softness (LrgShadowRenderer *self,
+                                      gfloat             angle,
+                                      gfloat             widest,
+                                      guint              taps);
+
+/**
+ * lrg_shadow_renderer_get_sun_softness:
+ * @self: an #LrgShadowRenderer
+ * @angle: (out) (optional): the sun's angle in degrees
+ * @widest: (out) (optional): the widest penumbra
+ * @taps: (out) (optional): samples per lookup
+ *
+ * Gets what lrg_shadow_renderer_set_sun_softness() set.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_shadow_renderer_get_sun_softness (LrgShadowRenderer *self,
+                                      gfloat            *angle,
+                                      gfloat            *widest,
+                                      guint             *taps);
+
+/**
+ * lrg_shadow_renderer_get_sun_split:
+ * @self: an #LrgShadowRenderer
+ *
+ * Returns: the split of the cascades lrg_shadow_renderer_set_sun() set
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat
+lrg_shadow_renderer_get_sun_split (LrgShadowRenderer *self);
+
+/**
+ * lrg_shadow_renderer_get_filter:
+ * @self: an #LrgShadowRenderer
+ *
+ * Returns: what lrg_shadow_renderer_set_filter() set
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_shadow_renderer_get_filter (LrgShadowRenderer *self);
 
 G_END_DECLS

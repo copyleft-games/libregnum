@@ -1,0 +1,33 @@
+#+title: Procedural Gallery
+#+description: Walkthrough of examples/procedural-gallery.c: the LrgProceduralTexture presets on balls and the LrgBackdrop panoramas with balls lit by them, on the CPU and with LrgWorld3DRenderer
+#+authors: Ben Doty
+#+categories: libregnum examples shading lighting
+#+created: 2026-12-22T22:00:00-05:00
+
+* Procedural Gallery
+:PROPERTIES:
+:CUSTOM_ID: procedural-gallery
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Examples > Procedural Gallery
+#+end_quote
+
+=examples/procedural-gallery.c= shows [[file:../modules/shading/procedural-texture.org][LrgProceduralTexture]] and [[file:../modules/lighting/backdrop.org][LrgBackdrop]] without any art file.
+
+#+begin_src bash
+./examples/build/release/examples/procedural-gallery --out shots
+build-aux/xrun.sh ./examples/build/release/examples/procedural-gallery --engine --out shots
+build-aux/xrun.sh ./examples/build/release/examples/procedural-gallery --engine --sky sunset --scenery waterside --out shots
+#+end_src
+
+Without =--engine= it needs no display and writes two sheets in about half a minute. =textures.png= has the eight presets in the studio backdrop: felt, ribbon, bill, feather; skin, metal, stone, wood.
+
+[[file:images/procedural-gallery-textures.jpg]]
+
+=backdrops.png= has the panoramas. The three balls are lit by nothing but the panorama and its sun: a matte one, a glossy one and a mirror.
+
+[[file:images/procedural-gallery-backdrops.jpg]]
+
+With =--engine= the balls are meshes in an =LrgWorld3D=. Their materials come from =lrg_procedural_texture_save_material()=, the floor is a grid painted by =lrg_procedural_texture_apply_to_mesh()= and shaped by =lrg_procedural_texture_displace_mesh()=, the backdrop is the environment, and =lrg_backdrop_apply_to_light()= sets the sun that casts the shadows.
+
+[[file:images/procedural-gallery-engine.jpg]]

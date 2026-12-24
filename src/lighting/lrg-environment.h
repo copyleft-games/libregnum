@@ -49,6 +49,7 @@
 #include "../graphics/lrg-sky-dome.h"
 #include "../graphics/lrg-light-set.h"
 #include "lrg-reflection-probe.h"
+#include "../weather/lrg-wet-weather.h"
 
 G_BEGIN_DECLS
 
@@ -743,6 +744,36 @@ lrg_environment_get_fog_height (LrgEnvironment *self,
                                 gfloat         *out_falloff);
 
 /**
+ * lrg_environment_set_fog_sky:
+ * @self: an #LrgEnvironment
+ * @share: 0 .. 1
+ *
+ * How much of the fog's colour is the baked sky's in the direction of what it
+ * hides, instead of the colour of lrg_environment_set_fog().  With 1 far
+ * hills fade into the sky behind them, bright toward the sun and blue away
+ * from it, which is what air does.  Needs a sky and image-based light;
+ * `sky:` in a level's `fog:` block.  0 by default.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_environment_set_fog_sky (LrgEnvironment *self,
+                             gfloat          share);
+
+/**
+ * lrg_environment_get_fog_sky:
+ * @self: an #LrgEnvironment
+ *
+ * Returns: the sky's share of the fog's colour
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat
+lrg_environment_get_fog_sky (LrgEnvironment *self);
+
+/**
  * lrg_environment_set_volumetric:
  * @self: an #LrgEnvironment
  * @enabled: whether the scene wants the volumetric fog pass
@@ -804,6 +835,65 @@ lrg_environment_set_post_stack (LrgEnvironment *self,
 LRG_AVAILABLE_IN_ALL
 const gchar *
 lrg_environment_get_post_stack (LrgEnvironment *self);
+
+/**
+ * lrg_environment_set_render_quality:
+ * @self: an #LrgEnvironment
+ * @quality: (nullable): how good a frame in this environment looks
+ *
+ * The `render_quality:` of a level's `environment:` block: a level's name
+ * (`render_quality: high`) or a mapping with `level` and the settings that
+ * differ from it. #LrgWorld3DRenderer uses it unless a quality was given to
+ * the renderer itself (lrg_world3d_renderer_set_quality()), which is where
+ * a game's settings menu puts the player's choice.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_environment_set_render_quality (LrgEnvironment   *self,
+                                    LrgRenderQuality *quality);
+
+/**
+ * lrg_environment_get_render_quality:
+ * @self: an #LrgEnvironment
+ *
+ * Returns: (transfer none) (nullable): what
+ *   lrg_environment_set_render_quality() or the YAML set
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgRenderQuality *
+lrg_environment_get_render_quality (LrgEnvironment *self);
+
+/**
+ * lrg_environment_set_wet_weather:
+ * @self: an #LrgEnvironment
+ * @weather: (nullable): the rain and how wet things are, %NULL for a dry world
+ *
+ * The `wet_weather:` block of a level's `environment:` block, a mapping of
+ * the properties of #LrgWetWeather. lrg_world3d_step() lets its time go on
+ * and #LrgWorld3DRenderer draws it.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_environment_set_wet_weather (LrgEnvironment *self,
+                                 LrgWetWeather  *weather);
+
+/**
+ * lrg_environment_get_wet_weather:
+ * @self: an #LrgEnvironment
+ *
+ * Returns: (transfer none) (nullable): the weather, %NULL when it is dry
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgWetWeather *
+lrg_environment_get_wet_weather (LrgEnvironment *self);
 
 /**
  * lrg_environment_apply_to_light_set:

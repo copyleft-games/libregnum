@@ -1,0 +1,12 @@
+# eye.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+shape:
+  type: union
+  smooth: 0.0012
+  children:
+    - {type: sphere, name: ball, radius: 0.01190}
+    - {type: sphere, name: cornea, radius: 0.0079, location: [0.0046, 0, 0]}

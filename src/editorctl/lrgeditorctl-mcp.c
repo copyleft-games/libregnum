@@ -372,7 +372,7 @@ static const ToolSpec tools[] = {
 	  "Create a material instance whose parent is path (unset parameters fall through to it), at dest or next to it. Returns {path}.",
 	  MAT_PATH_ARG ",\"dest\":{\"type\":\"string\"}", "[\"path\"]" },
 	{ "material_get", "material.get", TOOL_PASS, TRUE, FALSE,
-	  "Everything about a material: name, parent, shading_model, shader, base_color [r,g,b,a], metallic, roughness, occlusion_strength, normal_scale, emission_color, emission_strength, alpha_cutoff, height_scale, blend_mode, cull_mode, depth_test, depth_write, double_sided, render_queue, textures {albedo, normal, orm, emission, height, metallic_gloss}, uniforms, overrides (keys set on an instance).",
+	  "Everything about a material: name, parent, shading_model, shader, base_color [r,g,b,a], metallic, roughness, occlusion_strength, normal_scale, emission_color, emission_strength, alpha_cutoff, height_scale, translucency, translucency_color [r,g,b], blend_mode, cull_mode, depth_test, depth_write, double_sided, render_queue, textures {albedo, normal, orm, emission, height, metallic_gloss}, uniforms, overrides (keys set on an instance).",
 	  MAT_PATH_ARG, "[\"path\"]" },
 	{ "material_set", "material.set", TOOL_PASS, FALSE, FALSE,
 	  "Set one .rmat key (undoable in the material editor): e.g. metallic, roughness, base_color [r,g,b,a], blend_mode, textures.albedo (a texture path or guid:), uniforms.tint. Returns {path, key, dirty}; call material_save to write the file.",
@@ -569,7 +569,7 @@ static const ToolSpec tools[] = {
 	  "Bind a level node (GUID or name path) to the sequence, optionally under a name and onto a track. Returns {guid, name}.",
 	  "\"path\":{\"type\":\"string\",\"description\":\"The .rseq, absolute or relative to the project; omit for the sequence open in the sequencer\"},\"node\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"track\":{\"type\":\"integer\"}", "[\"node\"]" },
 	{ "sequence_play", "sequence.play", TOOL_PASS, FALSE, FALSE,
-	  "Preview playback: playing (false pauses), stop (stop and rewind), mode once / loop / ping-pong. Returns {time, playing, mode}.",
+	  "Preview playback: playing (false pauses), stop (stop and rewind), mode once / loop / ping-pong. While play mode runs a 3D level it plays live, as a cutscene in the running game. Returns {time, playing, live, mode}.",
 	  "\"path\":{\"type\":\"string\",\"description\":\"The .rseq, absolute or relative to the project; omit for the sequence open in the sequencer\"},\"playing\":{\"type\":\"boolean\"},\"stop\":{\"type\":\"boolean\"},\"mode\":{\"type\":\"string\"}", NULL },
 	{ "sequence_scrub", "sequence.scrub", TOOL_PASS, FALSE, FALSE,
 	  "Scrub the preview to time (seconds) or frame. Returns {time, frame, events [{name, payload, time}]} (the events crossed).",
@@ -1719,6 +1719,331 @@ static const ToolSpec tools[] = {
 	{ "sprite_save", "sprite.save", TOOL_PASS, FALSE, FALSE,
 	  "Save the .rsprite.",
 	  MAT_PATH_ARG, NULL },
+	/* studio: jobs, meshes, grooms, renders, textures, sprites, pixel art, generation */
+	{ "job_list", "job.list", TOOL_PASS, TRUE, FALSE,
+	  "Long work of the editor (renders, bakes, builds, generations): the running and the latest finished jobs.",
+	  "", NULL },
+	{ "job_status", "job.status", TOOL_PASS, TRUE, FALSE,
+	  "One job (default the newest): state (running, done, failed, cancelled), progress 0..1, stage, elapsed seconds, error, and result once done. Poll it after a tool that starts a job.",
+	  "\"job\":{\"type\":\"integer\"}", NULL },
+	{ "job_cancel", "job.cancel", TOOL_PASS, FALSE, TRUE,
+	  "Stop a running job (default the newest).",
+	  "\"job\":{\"type\":\"integer\"}", NULL },
+	{ "mesh_build", "mesh.build", TOOL_PASS, FALSE, FALSE,
+	  "Build a model from a shape YAML (version: 1, shape: {type: union, smooth, children: [{type: sphere|ellipsoid|box|capsule|round-cone|cylinder|cone|torus|..., location, rotation, scale, color}]}). Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"The shape .yaml\"}"
+	  ",\"resolution\":{\"type\":\"integer\",\"description\":\"Cells along the longest side, 4..1024 (96)\"}"
+	  ",\"cell_size\":{\"type\":\"number\"},\"sharp\":{\"type\":\"boolean\",\"description\":\"Keep hard edges\"}"
+	  ",\"crease_angle\":{\"type\":\"number\"},\"capped\":{\"type\":\"boolean\"}"
+	  ",\"smooth\":{\"type\":\"integer\",\"description\":\"Taubin smoothing passes\"},\"subdivide\":{\"type\":\"integer\"}"
+	  ",\"unwrap\":{\"type\":\"boolean\",\"description\":\"Make uvs for texture maps\"}"
+	  ",\"color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"}"
+	  ",\"texture\":{\"type\":\"string\",\"description\":\"Preset or graph file painted onto the vertex colours\"}"
+	  ",\"parameters\":{\"type\":\"object\",\"description\":\"Values for the parameters of texture\"}"
+	  ",\"material\":{\"type\":\"string\",\"description\":\".rmat for slot 0\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}", "[\"path\",\"output\"]" },
+	{ "mesh_profile", "mesh.profile", TOOL_PASS, FALSE, FALSE,
+	  "Make a model from an outline: lathe turns it around Y (x is the radius), extrude gives it depth along Z, sweep moves it along path. The outline is points [[x,y] or [x,y,smooth],...] or outline circle|rectangle|polygon.",
+	  "\"kind\":{\"type\":\"string\",\"enum\":[\"lathe\",\"extrude\",\"sweep\"]},\"points\":{\"type\":\"array\"}"
+	  ",\"outline\":{\"type\":\"string\",\"enum\":[\"circle\",\"rectangle\",\"polygon\"]},\"radius\":{\"type\":\"number\"}"
+	  ",\"inner_radius\":{\"type\":\"number\"},\"sides\":{\"type\":\"integer\"}"
+	  ",\"size\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2},\"closed\":{\"type\":\"boolean\"}"
+	  ",\"segments\":{\"type\":\"integer\",\"description\":\"Pieces per curved line\"},\"holes\":{\"type\":\"array\"}"
+	  ",\"around\":{\"type\":\"integer\",\"description\":\"Lathe: steps around\"}"
+	  ",\"turn\":{\"type\":\"number\",\"description\":\"Lathe: degrees\"},\"depth\":{\"type\":\"number\"},\"bevel\":{\"type\":\"number\"}"
+	  ",\"bevel_segments\":{\"type\":\"integer\"}"
+	  ",\"path\":{\"type\":\"array\",\"description\":\"Sweep: [x,y,z(,smooth,scale,roll degrees)] points\"}"
+	  ",\"path_closed\":{\"type\":\"boolean\"},\"capped\":{\"type\":\"boolean\"}"
+	  ",\"smooth\":{\"type\":\"integer\",\"description\":\"Taubin smoothing passes\"},\"subdivide\":{\"type\":\"integer\"}"
+	  ",\"unwrap\":{\"type\":\"boolean\",\"description\":\"Make uvs for texture maps\"}"
+	  ",\"color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"}"
+	  ",\"texture\":{\"type\":\"string\",\"description\":\"Preset or graph file painted onto the vertex colours\"}"
+	  ",\"parameters\":{\"type\":\"object\",\"description\":\"Values for the parameters of texture\"}"
+	  ",\"material\":{\"type\":\"string\",\"description\":\".rmat for slot 0\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}", "[\"kind\",\"output\"]" },
+	{ "mesh_export", "mesh.export", TOOL_PASS, FALSE, FALSE,
+	  "Convert a model file (.glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml), or the one a mesh-asset node shows, to .glb, .gltf, .obj or .rmesh with its materials and textures.",
+	  "\"path\":{\"type\":\"string\"},\"node\":{\"type\":\"string\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}"
+	  ",\"material\":{\"type\":\"string\",\"description\":\"Use this .rmat instead\"}"
+	  ",\"nearest\":{\"type\":\"boolean\",\"description\":\"Unfiltered textures, for pixel art\"}", "[\"output\"]" },
+	{ "mesh_info", "mesh.info", TOOL_PASS, TRUE, FALSE,
+	  "What a model file holds: vertices, triangles, submeshes, bounds, uvs, colours, materials.",
+	  "\"path\":{\"type\":\"string\"}", "[\"path\"]" },
+	{ "mesh_sculpt", "mesh.sculpt", TOOL_PASS, FALSE, FALSE,
+	  "Sculpt a model file with a list of strokes and write the result. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"Model: .glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml\"}"
+	  ",\"strokes\":{\"type\":\"array\",\"description\":\"[{brush, radius, strength, falloff, symmetry (x, x+z ...), detail (edge length, adds triangles), points: [[x,y,z],...] or with view front|back|left|right|top|bottom [[a,b],...], by: [x,y,z] (drags the last point further, for grab), ...}]\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}", "[\"path\",\"strokes\",\"output\"]" },
+	{ "mesh_boolean", "mesh.boolean", TOOL_PASS, FALSE, FALSE,
+	  "Join two models, cut one out of the other, or keep what both have. Exact: untouched triangles, uvs and materials stay, thin parts too; both must be closed. exact=false works on a grid of cell_size and can blend the seam with smooth. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"Model: .glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml\"}"
+	  ",\"with\":{\"type\":\"string\",\"description\":\"The second model\"}"
+	  ",\"operation\":{\"type\":\"string\",\"enum\":[\"union\",\"subtract\",\"intersect\"]}"
+	  ",\"location\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"description\":\"Where the second one goes\"}"
+	  ",\"rotation\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"description\":\"Degrees\"}"
+	  ",\"scale\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}"
+	  ",\"exact\":{\"type\":\"boolean\"},\"cell_size\":{\"type\":\"number\"},\"smooth\":{\"type\":\"number\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}", "[\"path\",\"with\",\"output\"]" },
+	{ "mesh_remesh", "mesh.remesh", TOOL_PASS, FALSE, FALSE,
+	  "New triangles for a model: mode even keeps the surface and makes edges about size long (sharp edges above crease_angle stay), voxel makes one closed skin of cells of size. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"Model: .glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml\"}"
+	  ",\"mode\":{\"type\":\"string\",\"enum\":[\"even\",\"voxel\"]},\"size\":{\"type\":\"number\",\"description\":\"Edge or cell length, 0 = chosen\"},\"crease_angle\":{\"type\":\"number\"},\"iterations\":{\"type\":\"integer\"},\"sharp\":{\"type\":\"boolean\",\"description\":\"voxel: keep hard edges\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}", "[\"path\",\"output\"]" },
+	{ "mesh_rig", "mesh.rig", TOOL_PASS, FALSE, FALSE,
+	  "Fit a skeleton into a standing model that looks along +Z and bind it, ready for animations. markers put joints by name where the guess is wrong. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"Model: .glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml\"}"
+	  ",\"skeleton\":{\"type\":\"string\",\"enum\":[\"biped\",\"quadruped\",\"bird\"]},\"symmetric\":{\"type\":\"boolean\"},\"resolution\":{\"type\":\"integer\"},\"markers\":{\"type\":\"object\",\"description\":\"{name: [x,y,z]}\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb or .gltf, project-relative or absolute\"}", "[\"path\",\"output\"]" },
+	{ "mesh_paint", "mesh.paint", TOOL_PASS, FALSE, FALSE,
+	  "Give a model a texture: its vertex colours or a procedural texture as the ground, then strokes with radius, strength and color_r/g/b on top. Makes uvs when there are none. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"Model: .glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml\"}"
+	  ",\"texture\":{\"type\":\"string\",\"description\":\"A procedural texture .yaml\"},\"colors\":{\"type\":\"boolean\",\"description\":\"Start from the vertex colours (true)\"},\"size\":{\"type\":\"integer\",\"description\":\"Pixels (1024)\"},\"width\":{\"type\":\"integer\"},\"height\":{\"type\":\"integer\"}"
+	  ",\"strokes\":{\"type\":\"array\",\"description\":\"[{brush, radius, strength, falloff, symmetry (x, x+z ...), detail (edge length, adds triangles), points: [[x,y,z],...] or with view front|back|left|right|top|bottom [[a,b],...], by: [x,y,z] (drags the last point further, for grab), ...}]\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb or .gltf, project-relative or absolute\"}", "[\"path\",\"output\"]" },
+	{ "mesh_bake", "mesh.bake", TOOL_PASS, FALSE, FALSE,
+	  "Bake the detail of a fine model onto the uvs of a simple one as images. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"The simple model, with uvs\"},\"from\":{\"type\":\"string\",\"description\":\"The detailed model\"}"
+	  ",\"maps\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"normal\",\"occlusion\",\"color\",\"curvature\",\"height\"]},\"description\":\"Default normal and occlusion\"},\"size\":{\"type\":\"integer\"},\"width\":{\"type\":\"integer\"},\"height\":{\"type\":\"integer\"},\"samples\":{\"type\":\"integer\"},\"distance\":{\"type\":\"number\",\"description\":\"How far apart the two may be\"},\"name\":{\"type\":\"string\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Directory\"}", "[\"path\",\"from\",\"output\"]" },
+	{ "sculpt_open", "sculpt.open", TOOL_PASS, FALSE, FALSE,
+	  "Make a node with a primitive or mesh ready to sculpt: its mesh becomes sculpts/NAME.rmesh (undoable). Returns size, bounds and the brush. The other sculpt tools do this by themselves.",
+	  "\"node\":{\"type\":\"string\",\"description\":\"Default: the selected one\"}", NULL },
+	{ "sculpt_brush", "sculpt.brush", TOOL_PASS, FALSE, FALSE,
+	  "Read or change the brush shared with the Sculpt panel. save writes it as a preset .yaml.",
+	  "\"brush\":{\"type\":\"string\",\"enum\":[\"draw\",\"inflate\",\"smooth\",\"flatten\",\"crease\",\"grab\",\"mask\",\"clay\",\"clay-strips\",\"layer\",\"blob\",\"pinch\",\"elastic-grab\",\"snake-hook\",\"thumb\",\"twist\",\"scrape\",\"fill\",\"surface-smooth\",\"face-set\",\"paint\"]},\"preset\":{\"type\":\"string\",\"description\":\"A brush .yaml\"},\"radius\":{\"type\":\"number\"},\"strength\":{\"type\":\"number\",\"description\":\"-1..1, below 0 the other way\"},\"falloff\":{\"type\":\"string\"},\"symmetry\":{\"type\":\"string\",\"description\":\"none, x, x+z ...\"},\"radial_count\":{\"type\":\"integer\"},\"auto_smooth\":{\"type\":\"number\"},\"spacing\":{\"type\":\"number\"},\"detail\":{\"type\":\"number\",\"description\":\"Edge length the brush adds or takes away triangles for, 0 = off\"},\"front_only\":{\"type\":\"boolean\"},\"color_r\":{\"type\":\"number\"},\"color_g\":{\"type\":\"number\"},\"color_b\":{\"type\":\"number\"},\"alpha\":{\"type\":\"string\",\"description\":\"A .png\"}"
+	  ",\"save\":{\"type\":\"string\"}", NULL },
+	{ "sculpt_stroke", "sculpt.stroke", TOOL_PASS, FALSE, FALSE,
+	  "One stroke on a node's mesh, one undo step. points are in the space of the mesh: [[x,y,z(,pressure)],...], or [[a,b],...] on what is seen with view. Settings given here count for this stroke only.",
+	  "\"node\":{\"type\":\"string\"}"
+	  ",\"points\":{\"type\":\"array\"},\"view\":{\"type\":\"string\",\"enum\":[\"front\",\"back\",\"left\",\"right\",\"top\",\"bottom\"]},\"by\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"description\":\"Drag the last point by this, for grab\"}"
+	  ",\"brush\":{\"type\":\"string\",\"enum\":[\"draw\",\"inflate\",\"smooth\",\"flatten\",\"crease\",\"grab\",\"mask\",\"clay\",\"clay-strips\",\"layer\",\"blob\",\"pinch\",\"elastic-grab\",\"snake-hook\",\"thumb\",\"twist\",\"scrape\",\"fill\",\"surface-smooth\",\"face-set\",\"paint\"]},\"preset\":{\"type\":\"string\",\"description\":\"A brush .yaml\"},\"radius\":{\"type\":\"number\"},\"strength\":{\"type\":\"number\",\"description\":\"-1..1, below 0 the other way\"},\"falloff\":{\"type\":\"string\"},\"symmetry\":{\"type\":\"string\",\"description\":\"none, x, x+z ...\"},\"radial_count\":{\"type\":\"integer\"},\"auto_smooth\":{\"type\":\"number\"},\"spacing\":{\"type\":\"number\"},\"detail\":{\"type\":\"number\",\"description\":\"Edge length the brush adds or takes away triangles for, 0 = off\"},\"front_only\":{\"type\":\"boolean\"},\"color_r\":{\"type\":\"number\"},\"color_g\":{\"type\":\"number\"},\"color_b\":{\"type\":\"number\"},\"alpha\":{\"type\":\"string\",\"description\":\"A .png\"}", "[\"points\"]" },
+	{ "sculpt_mask", "sculpt.mask", TOOL_PASS, FALSE, FALSE,
+	  "The mask protects from brushes. op fill (value), clear, invert, blur and grow and shrink (steps), from-face-set and to-face-set (face_set), extract (the masked part as a model of its own: output, thickness).",
+	  "\"node\":{\"type\":\"string\"}"
+	  ",\"op\":{\"type\":\"string\",\"enum\":[\"fill\",\"clear\",\"invert\",\"blur\",\"grow\",\"shrink\",\"from-face-set\",\"to-face-set\",\"extract\"]}"
+	  ",\"value\":{\"type\":\"number\"},\"steps\":{\"type\":\"integer\"},\"face_set\":{\"type\":\"integer\"},\"output\":{\"type\":\"string\"},\"thickness\":{\"type\":\"number\"}", "[\"op\"]" },
+	{ "sculpt_refine", "sculpt.refine", TOOL_PASS, FALSE, FALSE,
+	  "Bring all edges of a node's mesh to about the length detail (one undo step): mode refine, coarsen or both.",
+	  "\"node\":{\"type\":\"string\"}"
+	  ",\"detail\":{\"type\":\"number\"},\"mode\":{\"type\":\"string\",\"enum\":[\"both\",\"refine\",\"coarsen\"]}", "[\"detail\"]" },
+	{ "sculpt_save", "sculpt.save", TOOL_PASS, FALSE, FALSE,
+	  "Write the changed sculpts to their files (saving the level does it too).",
+	  "", NULL },
+	{ "sculpt_show", "sculpt.show", TOOL_PASS, FALSE, FALSE,
+	  "Show the Sculpt panel; active true hands the left button of the viewport to the brush.",
+	  "\"active\":{\"type\":\"boolean\"}", NULL },
+	{ "groom_apply", "groom.apply", TOOL_PASS, FALSE, FALSE,
+	  "Grow the hair, fur or feathers of a .rgroom on a model and write both as one GLB. With node, the node's model is used and then replaced by the result (undoable). Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"The .rgroom\"},\"mesh\":{\"type\":\"string\",\"description\":\"The bare model\"}"
+	  ",\"node\":{\"type\":\"string\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb or .gltf, project-relative or absolute\"}"
+	  ",\"detail\":{\"type\":\"string\",\"enum\":[\"card\",\"full\",\"simple\"]}"
+	  ",\"scale\":{\"type\":\"number\",\"description\":\"Size of the body the groom's lengths are for, 1 = about 1 unit in radius\"}"
+	  ",\"body\":{\"type\":\"boolean\",\"description\":\"Include the bare model (true)\"}"
+	  ",\"tint\":{\"type\":\"boolean\",\"description\":\"Colour the skin like the coat (true)\"}", "[\"path\",\"output\"]" },
+	{ "groom_info", "groom.info", TOOL_PASS, TRUE, FALSE,
+	  "The layers of a .rgroom file.",
+	  "\"path\":{\"type\":\"string\"}", "[\"path\"]" },
+	{ "render_still", "render.still", TOOL_PASS, FALSE, FALSE,
+	  "Path trace a photoreal picture of the open level (or of level) to a .png or .hdr, from a camera node, \"viewport\" (windowed editor), or position and target. Default: the level's active camera. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"output\":{\"type\":\"string\"},\"camera\":{\"type\":\"string\"}"
+	  ",\"position\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":3,\"maxItems\":3}"
+	  ",\"target\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":3,\"maxItems\":3}"
+	  ",\"up\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":3,\"maxItems\":3}"
+	  ",\"fov\":{\"type\":\"number\",\"description\":\"Vertical degrees\"},\"ortho_height\":{\"type\":\"number\"}"
+	  ",\"width\":{\"type\":\"integer\"},\"height\":{\"type\":\"integer\"}"
+	  ",\"samples\":{\"type\":\"integer\",\"description\":\"Paths per pixel (64); 4 times as many halve the noise\"}"
+	  ",\"time_limit\":{\"type\":\"number\",\"description\":\"Seconds\"},\"f_number\":{\"type\":\"number\"}"
+	  ",\"focus_distance\":{\"type\":\"number\"},\"exposure\":{\"type\":\"number\",\"description\":\"Stops\"}"
+	  ",\"tonemap\":{\"type\":\"string\",\"enum\":[\"none\",\"reinhard\",\"filmic\",\"aces\"]},\"denoise\":{\"type\":\"boolean\"}"
+	  ",\"transparent\":{\"type\":\"boolean\"},\"max_bounces\":{\"type\":\"integer\"},\"seed\":{\"type\":\"integer\"}"
+	  ",\"level\":{\"type\":\"string\",\"description\":\"Another .rlevel\"}", "[\"output\"]" },
+	{ "render_sequence", "render.sequence", TOOL_PASS, FALSE, FALSE,
+	  "Film a .rseq sequence in the open level to .mp4, .webm, .mov (ffmpeg), .gif, or a directory of PNGs (a name without extension). path_traced N uses the path tracer with N paths per pixel (needed without a window); otherwise the GPU draws it. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"sequence\":{\"type\":\"string\"},\"output\":{\"type\":\"string\"},\"width\":{\"type\":\"integer\"},\"height\":{\"type\":\"integer\"}"
+	  ",\"fps\":{\"type\":\"number\"},\"from\":{\"type\":\"number\",\"description\":\"Seconds\"}"
+	  ",\"to\":{\"type\":\"number\",\"description\":\"Seconds\"}"
+	  ",\"motion_samples\":{\"type\":\"integer\",\"description\":\"Moments per frame, motion blur\"}"
+	  ",\"lens_samples\":{\"type\":\"integer\",\"description\":\"Pictures per moment, depth of field\"}"
+	  ",\"path_traced\":{\"type\":\"integer\"},\"supersampling\":{\"type\":\"integer\"}"
+	  ",\"look\":{\"type\":\"string\",\"description\":\"Photo preset such as noir\"}"
+	  ",\"letterbox\":{\"type\":\"number\",\"description\":\"Aspect such as 2.39\"},\"safe_areas\":{\"type\":\"boolean\"}"
+	  ",\"post\":{\"type\":\"boolean\",\"description\":\"Run the level's post stack\"}"
+	  ",\"resume\":{\"type\":\"boolean\",\"description\":\"Path traced images: keep finished frames\"}"
+	  ",\"level\":{\"type\":\"string\"}", "[\"sequence\",\"output\"]" },
+	{ "render_show", "render.show", TOOL_PASS, FALSE, FALSE,
+	  "Show the Render panel.",
+	  "\"mode\":{\"type\":\"string\",\"enum\":[\"still\",\"film\"]}", NULL },
+	{ "texture_presets", "texture.presets", TOOL_PASS, TRUE, FALSE,
+	  "The procedural texture presets (felt, ribbon, bill, feather, skin, metal, stone, wood) and their parameters.",
+	  "", NULL },
+	{ "texture_bake", "texture.bake", TOOL_PASS, FALSE, FALSE,
+	  "Bake a procedural texture (a preset or a graph .yaml) to material maps and a .rmat in the directory output; with mesh onto that model's uvs. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"texture\":{\"type\":\"string\"},\"output\":{\"type\":\"string\",\"description\":\"Directory\"},\"name\":{\"type\":\"string\"}"
+	  ",\"size\":{\"type\":\"integer\"},\"width\":{\"type\":\"integer\"},\"height\":{\"type\":\"integer\"}"
+	  ",\"parameters\":{\"type\":\"object\",\"description\":\"Preset parameters by name: numbers, or colours\"}"
+	  ",\"seed\":{\"type\":\"integer\"},\"samples\":{\"type\":\"integer\"},\"tileable\":{\"type\":\"boolean\"}"
+	  ",\"mesh\":{\"type\":\"string\",\"description\":\"Model with uvs\"}", "[\"texture\",\"output\"]" },
+	{ "backdrop_bake", "backdrop.bake", TOOL_PASS, FALSE, FALSE,
+	  "Draw a sky with scenery as an equirectangular .hdr for the environment; the result gives the direction and colour of its sun. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"output\":{\"type\":\"string\",\"description\":\".hdr\"},\"preview\":{\"type\":\"string\",\"description\":\"Also this .png\"}"
+	  ",\"sky\":{\"type\":\"string\",\"enum\":[\"clear\",\"cloudy\",\"overcast\",\"sunset\"]}"
+	  ",\"scenery\":{\"type\":\"string\",\"enum\":[\"none\",\"forest\",\"meadow\",\"mountains\",\"city\",\"waterside\",\"studio\"]}"
+	  ",\"width\":{\"type\":\"integer\"},\"time_of_day\":{\"type\":\"number\"},\"seed\":{\"type\":\"integer\"}"
+	  ",\"latitude\":{\"type\":\"number\"},\"sun_heading\":{\"type\":\"number\"},\"cloud_cover\":{\"type\":\"number\"}"
+	  ",\"haze\":{\"type\":\"number\"},\"exposure\":{\"type\":\"number\"},\"auto_exposure\":{\"type\":\"boolean\"}"
+	  ",\"include_sun\":{\"type\":\"boolean\"},\"samples\":{\"type\":\"integer\"}", "[\"output\"]" },
+	{ "sprite_bake", "sprite.bake", TOOL_PASS, FALSE, FALSE,
+	  "Render a 3D model (.glb, .gltf, .obj, .vox, .qb, .rvoxel) and its animations as a pixel art sprite sheet (.rsprite and .png) from several directions. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\"},\"output\":{\"type\":\"string\",\"description\":\".rsprite\"},\"directions\":{\"type\":\"integer\"}"
+	  ",\"angles\":{\"type\":\"array\"},\"frame_width\":{\"type\":\"integer\"},\"frame_height\":{\"type\":\"integer\"}"
+	  ",\"view\":{\"type\":\"string\",\"enum\":[\"side\",\"three-quarter\",\"isometric\",\"top-down\",\"custom\"]}"
+	  ",\"pitch\":{\"type\":\"number\"},\"front\":{\"type\":\"number\"}"
+	  ",\"clips\":{\"type\":\"array\",\"description\":\"Names, or {name, source, frames, fps, loop}; default every clip with 8 frames\"}"
+	  ",\"palette\":{\"type\":\"string\",\"description\":\"Built-in name or file\"},\"palette_size\":{\"type\":\"integer\"}"
+	  ",\"bands\":{\"type\":\"integer\"},\"dither\":{\"type\":\"number\"},\"shadows\":{\"type\":\"boolean\"}"
+	  ",\"outline\":{\"type\":\"string\",\"enum\":[\"none\",\"outer\",\"inner\",\"selective-outer\",\"selective-inner\"]}"
+	  ",\"outline_color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"},\"pixels_per_unit\":{\"type\":\"number\"}"
+	  ",\"light\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":3,\"maxItems\":3}"
+	  ",\"pivot\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":3,\"maxItems\":3},\"normal_map\":{\"type\":\"boolean\"}"
+	  ",\"emissive_map\":{\"type\":\"boolean\"}", "[\"path\",\"output\"]" },
+	{ "generate_status", "generate.status", TOOL_PASS, TRUE, FALSE,
+	  "Whether asset generation is on, with which generator, and what it makes. The user turns it on in the editor's preferences (asset-generator); it is off by default.",
+	  "", NULL },
+	{ "generate_start", "generate.start", TOOL_PASS, FALSE, FALSE,
+	  "Generate a sprite, tile, texture, concept image or 3D model from a prompt with the configured generator, and save it with a provenance record in the directory output. Fails when generation is off. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"kind\":{\"type\":\"string\",\"enum\":[\"sprite\",\"tile\",\"texture\",\"concept\",\"model\"]},\"prompt\":{\"type\":\"string\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Directory\"},\"name\":{\"type\":\"string\"}"
+	  ",\"negative_prompt\":{\"type\":\"string\"},\"style\":{\"type\":\"string\"},\"width\":{\"type\":\"integer\"}"
+	  ",\"height\":{\"type\":\"integer\"},\"source_width\":{\"type\":\"integer\"},\"source_height\":{\"type\":\"integer\"}"
+	  ",\"seed\":{\"type\":\"integer\"},\"model\":{\"type\":\"string\"},\"reference\":{\"type\":\"string\",\"description\":\"Image file\"}"
+	  ",\"pixel_art\":{\"type\":\"boolean\"},\"pixel_colors\":{\"type\":\"integer\"},\"palette\":{\"type\":\"string\"}"
+	  ",\"seamless\":{\"type\":\"boolean\"},\"trim\":{\"type\":\"boolean\"},\"licence\":{\"type\":\"string\"}", "[\"output\"]" },
+	{ "pixel_new", "pixel.new", TOOL_PASS, FALSE, FALSE,
+	  "Make a new pixel art file (.aseprite or .png) and open it. Refuses an existing file.",
+	  "\"path\":{\"type\":\"string\"},\"width\":{\"type\":\"integer\"},\"height\":{\"type\":\"integer\"}"
+	  ",\"palette\":{\"type\":\"string\",\"description\":\"Built-in palette name\"}", "[\"path\"]" },
+	{ "pixel_open", "pixel.open", TOOL_PASS, FALSE, FALSE,
+	  "Open pixel art (.aseprite, .ase, .png); returns size, frames, layers, tags.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file\"}", "[\"path\"]" },
+	{ "pixel_show", "pixel.show", TOOL_PASS, FALSE, FALSE,
+	  "Show the drawing tab of a picture.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"zoom\":{\"type\":\"number\",\"description\":\"Screen pixels per pixel, 0 fits\"},\"grid\":{\"type\":\"boolean\"}"
+	  ",\"play\":{\"type\":\"boolean\"}", NULL },
+	{ "pixel_info", "pixel.info", TOOL_PASS, TRUE, FALSE,
+	  "A picture's size, frame durations, layers, tags, unsaved state and undo step.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}", NULL },
+	{ "pixel_list", "pixel.list", TOOL_PASS, TRUE, FALSE,
+	  "The open pictures.",
+	  "", NULL },
+	{ "pixel_get", "pixel.get", TOOL_PASS, TRUE, FALSE,
+	  "Read pixels as text: rows of characters and a legend from character to colour ('.' is transparent). At most 128 x 128 at a time.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"at\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}"
+	  ",\"size\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2},\"frame\":{\"type\":\"integer\"}"
+	  ",\"layer\":{\"type\":\"integer\",\"description\":\"Only this layer\"}", NULL },
+	{ "pixel_draw", "pixel.draw", TOOL_PASS, FALSE, FALSE,
+	  "Draw on the active layer in one undo step: one operation, or several in ops. op rows {at, rows: ['..ab'], legend: {a: '#f00000'}} paints text ('.' leaves, '_' clears) and is the quickest way to draw a sprite; pixels {points}, stroke {points}, line {from, to}, rectangle and ellipse {at, size, filled}, fill {at, tolerance, contiguous}, gradient {from, to, color, color2, dither, radial}, image {image, at}. color 'none' erases.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"ops\":{\"type\":\"array\"},\"op\":{\"type\":\"string\"}"
+	  ",\"color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"}"
+	  ",\"color2\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"}"
+	  ",\"brush\":{\"type\":\"integer\",\"description\":\"Width in pixels\"}"
+	  ",\"brush_shape\":{\"type\":\"string\",\"enum\":[\"square\",\"round\"]}"
+	  ",\"pixel_perfect\":{\"type\":\"boolean\",\"description\":\"No corners in one pixel wide strokes\"}"
+	  ",\"mirror\":{\"type\":\"string\",\"description\":\"x, y or xy\"},\"points\":{\"type\":\"array\"}"
+	  ",\"from\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}"
+	  ",\"to\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}"
+	  ",\"at\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}"
+	  ",\"size\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2},\"filled\":{\"type\":\"boolean\"}"
+	  ",\"rows\":{\"type\":\"array\"},\"legend\":{\"type\":\"object\"},\"image\":{\"type\":\"string\"},\"tolerance\":{\"type\":\"number\"}"
+	  ",\"contiguous\":{\"type\":\"boolean\"},\"dither\":{\"type\":\"string\"},\"radial\":{\"type\":\"boolean\"}", NULL },
+	{ "pixel_select", "pixel.select", TOOL_PASS, FALSE, FALSE,
+	  "Limit drawing and transforms to a selection: op all, none, invert, opaque, rectangle {at, size} or wand {at}; mode replace, add, subtract, intersect.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"op\":{\"type\":\"string\"},\"at\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}"
+	  ",\"size\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2},\"mode\":{\"type\":\"string\"}"
+	  ",\"tolerance\":{\"type\":\"number\"},\"contiguous\":{\"type\":\"boolean\"}", "[\"op\"]" },
+	{ "pixel_transform", "pixel.transform", TOOL_PASS, FALSE, FALSE,
+	  "Move {by: [dx,dy], copy}, flip-x, flip-y, rotate {degrees} or delete the selected pixels, or the whole layer without a selection.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"op\":{\"type\":\"string\"},\"by\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}"
+	  ",\"degrees\":{\"type\":\"number\"},\"copy\":{\"type\":\"boolean\"}", "[\"op\"]" },
+	{ "pixel_layer", "pixel.layer", TOOL_PASS, FALSE, FALSE,
+	  "Layers (0 is the bottom, default the active one): op add {name}, remove, duplicate, move {to}, select, or set {name, visible, locked, opacity, blend}.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"op\":{\"type\":\"string\"},\"layer\":{\"type\":\"integer\"},\"to\":{\"type\":\"integer\"},\"name\":{\"type\":\"string\"}"
+	  ",\"visible\":{\"type\":\"boolean\"},\"locked\":{\"type\":\"boolean\"},\"opacity\":{\"type\":\"number\"}"
+	  ",\"blend\":{\"type\":\"string\"}", "[\"op\"]" },
+	{ "pixel_frame", "pixel.frame", TOOL_PASS, FALSE, FALSE,
+	  "Frames (from 0, default the current one): op add, duplicate, remove, move {to}, select, or set {duration in ms}.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"op\":{\"type\":\"string\"},\"frame\":{\"type\":\"integer\"},\"to\":{\"type\":\"integer\"},\"duration\":{\"type\":\"integer\"}", "[\"op\"]" },
+	{ "pixel_tag", "pixel.tag", TOOL_PASS, FALSE, FALSE,
+	  "Name a run of frames, which becomes a clip of the sprite sheet: op add {name, from, to, direction forward|reverse|ping-pong|ping-pong-reverse, repeat} or remove.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"op\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"from\":{\"type\":\"integer\"},\"to\":{\"type\":\"integer\"}"
+	  ",\"direction\":{\"type\":\"string\"},\"repeat\":{\"type\":\"integer\"}", "[\"op\",\"name\"]" },
+	{ "pixel_resize", "pixel.resize", TOOL_PASS, FALSE, FALSE,
+	  "Change the canvas size of every frame without scaling; offset moves the contents.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"width\":{\"type\":\"integer\"},\"height\":{\"type\":\"integer\"}"
+	  ",\"offset\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}", NULL },
+	{ "pixel_palette", "pixel.palette", TOOL_PASS, FALSE, FALSE,
+	  "The palette: op get, builtin {name; none lists them}, load {file}, extract {colors}, ramp {color, colors}, add {color}, set {index, color}, remove {index}, sort {sort}, remap {dither, strength} (the picture to the palette) or save {file}. remap true with a new palette also recolours the picture.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"op\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"},\"colors\":{\"type\":\"integer\"}"
+	  ",\"color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"},\"index\":{\"type\":\"integer\"}"
+	  ",\"sort\":{\"type\":\"string\"},\"dither\":{\"type\":\"string\"},\"strength\":{\"type\":\"number\"},\"contrast\":{\"type\":\"number\"}"
+	  ",\"hue_shift\":{\"type\":\"number\"},\"remap\":{\"type\":\"boolean\"}", NULL },
+	{ "pixel_fix", "pixel.fix", TOOL_PASS, FALSE, FALSE,
+	  "Repair the active layer in the current frame: op orphans, jaggies, alpha, background, thin-lines, or outline {kind outer|inner|selective-outer|selective-inner, color, corners}.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"op\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"}"
+	  ",\"color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"},\"corners\":{\"type\":\"boolean\"}"
+	  ",\"size\":{\"type\":\"integer\"},\"width\":{\"type\":\"integer\"},\"tolerance\":{\"type\":\"number\"}", "[\"op\"]" },
+	{ "pixel_cleanup", "pixel.cleanup", TOOL_PASS, FALSE, FALSE,
+	  "Turn a generated or enlarged picture of pixel art into real pixels: finds the grid, takes one colour per cell, removes the background, reduces the colours. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\"},\"output\":{\"type\":\"string\",\"description\":\".aseprite or .png\"}"
+	  ",\"colors\":{\"type\":\"integer\"},\"palette\":{\"type\":\"string\"}"
+	  ",\"grid\":{\"type\":\"number\",\"description\":\"Size of a pixel, 0 finds it\"}"
+	  ",\"vote\":{\"type\":\"string\",\"enum\":[\"majority\",\"median\",\"center\"]},\"background\":{\"type\":\"boolean\"}"
+	  ",\"alpha\":{\"type\":\"boolean\"},\"orphans\":{\"type\":\"boolean\"},\"jaggies\":{\"type\":\"boolean\"}"
+	  ",\"outline\":{\"type\":\"string\"},\"outline_color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"}"
+	  ",\"dither\":{\"type\":\"string\"}", "[\"path\",\"output\"]" },
+	{ "pixel_undo", "pixel.undo", TOOL_PASS, FALSE, FALSE,
+	  "Undo the last change of a picture (not the level's undo).",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}", NULL },
+	{ "pixel_redo", "pixel.redo", TOOL_PASS, FALSE, FALSE,
+	  "Redo a picture's undone change.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}", NULL },
+	{ "pixel_tool", "pixel.tool", TOOL_PASS, FALSE, FALSE,
+	  "Read or set the drawing tab's tool and its options (not an edit).",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"tool\":{\"type\":\"string\"},\"color\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"}"
+	  ",\"color2\":{\"description\":\"#rrggbb, #rrggbbaa or [r,g,b,a] 0..255\"},\"brush_size\":{\"type\":\"integer\"}"
+	  ",\"brush_shape\":{\"type\":\"string\"},\"mirror\":{\"type\":\"string\"},\"filled\":{\"type\":\"boolean\"}"
+	  ",\"contiguous\":{\"type\":\"boolean\"},\"pixel_perfect\":{\"type\":\"boolean\"},\"tile_x\":{\"type\":\"boolean\"}"
+	  ",\"tile_y\":{\"type\":\"boolean\"},\"tolerance\":{\"type\":\"number\"},\"onion_before\":{\"type\":\"integer\"}"
+	  ",\"onion_after\":{\"type\":\"integer\"}", NULL },
+	{ "pixel_save", "pixel.save", TOOL_PASS, FALSE, FALSE,
+	  "Save a picture, or save it as another .aseprite or .png. A PNG holds one layer and one frame.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"as\":{\"type\":\"string\"}", NULL },
+	{ "pixel_export", "pixel.export", TOOL_PASS, FALSE, FALSE,
+	  "Write a copy: the frame as .png, the animation as .gif, a sprite sheet with a clip per tag as .rsprite (and .png), or .aseprite.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"output\":{\"type\":\"string\"},\"scale\":{\"type\":\"integer\"}", "[\"output\"]" },
+	{ "pixel_convert", "pixel.convert", TOOL_PASS, FALSE, FALSE,
+	  "Convert between files without opening them: .aseprite to .rsprite, .gif or .png, or a sprite sheet .png with frame_size [w,h] to an animated .aseprite.",
+	  "\"path\":{\"type\":\"string\"},\"output\":{\"type\":\"string\"}"
+	  ",\"frame_size\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2},\"scale\":{\"type\":\"integer\"}", "[\"path\",\"output\"]" },
+	{ "pixel_close", "pixel.close", TOOL_PASS, FALSE, FALSE,
+	  "Close a picture; force discards unsaved changes.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"An .aseprite, .ase or .png file (opened when needed); omit for the picture used last\"}"
+	  ",\"force\":{\"type\":\"boolean\"}", NULL },
 	/* 0.9.0 M6/M7 assetnew: asset creation */
 	{ "asset_new", "asset.new", TOOL_PASS, FALSE, FALSE,
 	  "Create a new asset file: kind is a document format nick (bt, fsm, particles, weather, mixer, tileset, sprite, water, nav-settings, material, ...) or terrain. path (project relative or absolute) or, without it, a free <name>.<ext> in the assets panel's folder. kind sprite with image writes an auto-sliced .rsprite of that image.",

@@ -1,0 +1,53 @@
+# sam-buttons.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# On the front of a coat, where sam-coat.shape.yaml has it.
+version: 1
+shape:
+  type: union
+  color: [0.55, 0.42, 0.22]
+  children:
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1629, 1.360, 0.012]
+      rotation: [0, 0, -1.541]
+      children:
+        - {type: cylinder, radius: 0.0095, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0065, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1662, 1.250, 0.012]
+      rotation: [0, 0, -1.541]
+      children:
+        - {type: cylinder, radius: 0.0095, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0065, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1695, 1.140, 0.012]
+      rotation: [0, 0, -1.541]
+      children:
+        - {type: cylinder, radius: 0.0095, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0065, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1728, 1.030, 0.012]
+      rotation: [0, 0, -1.541]
+      children:
+        - {type: cylinder, radius: 0.0095, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0065, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1761, 0.920, 0.012]
+      rotation: [0, 0, -1.541]
+      children:
+        - {type: cylinder, radius: 0.0095, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0065, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1789, 0.830, 0.012]
+      rotation: [0, 0, -1.541]
+      children:
+        - {type: cylinder, radius: 0.0095, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0065, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}

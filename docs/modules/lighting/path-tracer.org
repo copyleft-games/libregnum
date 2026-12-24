@@ -1,0 +1,438 @@
+#+title: LrgPathTracer
+#+description: Photoreal still images on the CPU: scenes from an LrgWorld3D or from instanced meshes, LrgMaterial surfaces with glass, translucency, clear coat and sheen, area and environment light, lens and motion blur, water, denoising
+#+authors: Ben Doty
+#+categories: libregnum lighting rendering
+#+created: 2026-12-22T23:30:00-05:00
+
+* LrgPathTracer - Photoreal Stills on the CPU
+:PROPERTIES:
+:CUSTOM_ID: lrgpathtracer
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Lighting]]* > Path tracer
+#+end_quote
+
+=LrgPathTracer= renders one picture as well as it can instead of sixty per second: it follows the paths of light through a scene and returns linear HDR colour. Use it for key art, store pages, thumbnails, reference pictures for a real-time look, or the frames of a film. It needs no window and no GPU.
+
+- *Types* - =LrgPathTracer=, =LrgPathTracerSettings=, =LrgPathTracerWater= (final GObjects; GIR =Libregnum.PathTracer= ...)
+- *Enums* - =LrgPathTracerOutput= (=lrg_path_tracer_output_get_type()=), =LrgPathTracerDenoiser= (=lrg_path_tracer_denoiser_get_type()=), =LrgPathTracerVisibility= (flags, =lrg_path_tracer_visibility_get_type()=), =LrgPathTracerAreaShape= (=lrg_path_tracer_area_shape_get_type()=)
+- *Headers* - =lighting/lrg-path-tracer.h=, =lighting/lrg-path-tracer-water.h=
+- *Properties* - =settings=, =keep-assets= (read-write), =running= (read-only)
+- *Signal* - =progress= (=gdouble fraction=, =guint samples=)
+- *Example* - [[file:../../examples/path-tracer-showcase.org][path-tracer-showcase]]
+
+[[file:../../examples/images/path-tracer-showcase.png]]
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-quick-start
+:END:
+A world as the game has it:
+
+#+begin_src C
+g_autoptr(LrgPathTracer) tracer = lrg_path_tracer_new ();
+g_autoptr(GrlImage)      image = NULL;
+
+lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (tracer), 1920, 1080);
+lrg_path_tracer_add_world (tracer, world);      /* meshes, materials, lights, sky, water */
+lrg_path_tracer_set_camera (tracer, camera, NULL);
+lrg_path_tracer_set_lens (tracer, 0.024f, 2.8f, 4.0f, 7, 0.0f);
+
+if (lrg_path_tracer_render (tracer, NULL, &error))
+{
+    image = lrg_path_tracer_to_image (tracer, LRG_TONEMAP_OPERATOR_ACES, 0.0f);
+    grl_image_export (image, "photo.png");
+}
+#+end_src
+
+Or a scene built from meshes. A mesh is stored once and placed any number of times:
+
+#+begin_src C
+guint mesh = lrg_path_tracer_add_mesh (tracer, feather);
+
+lrg_path_tracer_set_mesh_material (tracer, mesh, 0, G_OBJECT (shaft));
+lrg_path_tracer_set_mesh_material (tracer, mesh, 1, G_OBJECT (vane));
+lrg_path_tracer_add_instances (tracer, mesh, NULL, matrices, 16 * n, colors, 3 * n);
+#+end_src
+
+** Scenes
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-scenes
+:END:
+*** Meshes and instances
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-instances
+:END:
+=lrg_path_tracer_add_mesh()= copies an [[file:../graphics/mesh-data.org][LrgMeshData]]. It returns =LRG_PATH_TRACER_INVALID_ID= for a mesh without triangles, with a bad index or with a number that is not finite (=G_MESSAGES_DEBUG= says which). A mesh without normals is shaded smooth or flat as =lrg_mesh_data_get_smooth()= says.
+
+=lrg_path_tracer_add_instance()= places it with a column-major matrix; stretching and mirroring are fine, flattening to nothing is refused. =lrg_path_tracer_add_instances()= does it in bulk with a colour each. An instance's material covers the whole mesh; without one the mesh's materials apply slot by slot (=lrg_path_tracer_set_mesh_material()=). =lrg_path_tracer_add_instance_set()= takes a whole [[file:../groom/scatter.org][LrgInstanceSet]]: scattered stones, or the feathers of a coat.
+
+Every mesh has its own [[file:lightmap-baker.org::#lrgbakebvh][LrgBakeBvh]], built once by the first render and kept, and a small tree over the instances' boxes sits on top. Memory and set-up grow with the meshes, not with the triangles seen; the picture itself needs about 250 bytes per pixel while it renders. For an animation keep the tracer and move the instances with =lrg_path_tracer_set_instance_matrix()=.
+
+=lrg_path_tracer_set_instance_visibility()= hides an instance from the camera, from shadow rays or from everything else (reflections, glass, bounced light).
+
+*** Worlds
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-worlds
+:END:
+=lrg_path_tracer_add_world()= takes from an =LrgWorld3D=, as it is at this moment:
+
+| Part | How |
+|------+-----|
+| =LrgMeshRendererComponent= | built-in shapes (spheres finer than real time), meshes made in code, glTF files with their materials and images (read from the file, no window needed), OBJ files (the shape; the component gives the colour), other loaded models from their CPU arrays. Relative paths resolve against =lrg_path_tracer_set_base_dir()=. Components with the same shape, file or equal mesh share one mesh. Component, submesh and slot materials apply as when drawing. |
+| =LrgGroomComponent= | every strand of every layer (the full detail), bent as the wind and the motion of its entity bend it now, in the layer's material |
+| =LrgTerrainComponent= | every chunk at full detail, holes included, in the painted layers (the same bake as in real time: raise the asset's bake resolution for close-ups); its foliage |
+| =LrgFoliageComponent= | an instance for every plant of a mesh or billboard layer, whatever its distance; grass as far as its fade reaches, at most 400000 blades of a layer; leaning in the wind of now |
+| =LrgSkinnedModelComponent= | skinned on the CPU in the pose of now, from the playing clip, an external palette or an =LrgSkinnedMesh= with its morph targets. Materials come from the model's file when it is found, else from the loaded model |
+| =LrgLodComponent= | the finest level, or the forced one |
+| =LrgBillboardComponent= | a quad turned to the camera, in its own colours whatever the light, as in real time |
+| =LrgParticleComponent= | billboards and ribbons as layers the ray goes through: alpha covers, additive adds light, multiply darkens. They have no noise and, as in real time, light nothing and cast no shadow. Mesh particles are solid things |
+| =LrgClothComponent=, =LrgDeformableComponent= | the simulated shape |
+| =LrgDestructibleComponent=, =LrgDestructibleMeshComponent= | the pieces where physics has them, and their shards |
+| =LrgVoxelWorldComponent=, =LrgVoxelModelComponent= | the meshed chunks (a world that streams in is shown as far as it has come), models, flipbooks and rigged models. The vertex colours keep the block light and corner shading of the mesher |
+| =LrgTilemapComponent= | the cells with the tileset's texture |
+| =LrgDecalComponent=, the world's =LrgDecalSet= | painted on every surface in their box: colour, normal, roughness and metal, with angle and depth fade, order and layers |
+| =LrgWaterComponent= | every body, see [[#path-tracer-water][water]] |
+| Components of the game | what their =collect_render()= submits: shapes, meshes, models and billboards |
+| Lights | every enabled light, see [[#path-tracer-lights][lights]] |
+| Environment | the world's =LrgEnvironment=, its fog and its light shafts, see [[#path-tracer-air][air]] |
+| Camera | the active camera, unless one is set; an =LrgPhysicalCamera= beside it brings its lens and shutter |
+| Layers | entity layers against the camera's cull mask, and lights' layer masks |
+
+Set another camera /before/ adding the world: sprites turn to it. Hidden and inactive entities are left out.
+
+=lrg_path_tracer_get_left_out()= lists what the picture will not show, one line for each kind of thing and why: a component that draws with GPU code of its own, a model without geometry in CPU memory, a texture that cannot be read. An empty list means that nothing is missing.
+
+*** Next to the real-time picture
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-match
+:END:
+The same world, camera and environment give the same brightness: on plain lit ground the two agree within 4 % (=/path-tracer-world/gpu/brightness=; the path tracer is 2 to 4 % brighter). Use =LRG_TONEMAP_OPERATOR_NONE= to compare with a renderer that has no post chain.
+
+The rule both follow: a white matt surface that faces a light shows the /display/ value colour x intensity, whose linear light is that to the power of 2.2. The path tracer applies it without an upper limit, so a sun of intensity 1.5 gives 2.44 times the light of one of 1. The real-time light set stores the sun in 8 bits and cuts it at 1: up to there the pictures match, above it the path traced one is brighter, unless the renderer has a [[file:../world3d/render-quality.org][quality]] with =hdr-lighting=, or the tracer's =hdr-lighting= is off.
+
+=lrg_path_tracer_follow_renderer()= settles this for a game: every capture takes over the renderer's =hdr-lighting=, the size of its sun and the shot of a running cutscene, and =lrg_path_tracer_develop()= makes the image with its tone map and the exposure it had at that moment, the automatic part included.
+
+#+begin_src C
+lrg_path_tracer_follow_renderer (tracer, renderer);           /* once */
+lrg_path_tracer_capture_async (tracer, world, NULL, NULL, on_picture, game);
+/* in on_picture, after capture_finish () */
+image = lrg_path_tracer_develop (tracer);
+#+end_src
+
+Reading the exposure waits for the graphics card once per capture. Bloom, sharpening and the effects of a post stack are not taken over.
+
+What differs on purpose: light bounces, everything casts shadows (foliage too, which has none in real time), shadows are soft, water refracts and reflects what is there.
+
+*** Materials
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-materials
+:END:
+[[file:../graphics/material.org][LrgMaterial]] (or the plain =LrgMaterial3D=) is read when a render starts. Base colour, metallic, roughness, normal, ORM, metallic-gloss and emission maps, vertex colours, cutout and alpha blending mean what they mean on screen; the height map and the occlusion channel are ignored (occlusion is computed). These values only the path tracer uses, except where noted in the material's page:
+
+| Key | Meaning |
+|-----+---------|
+| =translucency=, =translucency_color= | part of the diffuse light goes through: feathers, leaves, paper |
+| =transmission= | glass; =roughness= frosts it, the base colour tints it. The mesh must be closed |
+| =ior= | index of refraction; also sets the reflectance of plastics and stone |
+| =thin_walled= | a pane or bubble: light crosses without bending, the mesh may be open. Thin panes are always clear, and so is a frosted body with the index of what is around it (ice in water) |
+| =attenuation_color=, =attenuation_distance= | absorption inside glass |
+| =clearcoat=, =clearcoat_roughness= | varnish over the surface, following the mesh normal |
+| =sheen=, =sheen_color=, =sheen_roughness= | the light rim of cloth and down |
+| =anisotropy=, =anisotropy_rotation= | brushed metal: the highlight is stretched along the direction the texture's u grows in |
+| =subsurface=, =subsurface_color=, =subsurface_radius= | skin, wax, marble: that share of the matt light enters, wanders about and comes out elsewhere. The radius is the way red, green and blue get when the colour is 1. The mesh must be closed; on a sheet the light comes out where it went in |
+
+Images made in code go in with =lrg_path_tracer_set_material_image()=; texture references are loaded from files, also without a window. A texture that exists only on the GPU is read back when the window that owns it is open.
+
+Surfaces are solid from both sides. Set =backface-culling= for rooms that are built to be looked into from outside.
+
+** Light
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-light
+:END:
+*** Lights
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-lights
+:END:
+=lrg_path_tracer_add_light()= takes an =LrgLight3DDesc= in the units of real-time drawing: a white matt surface facing the light shows colour x intensity, converted to linear light, with the engine's falloff. Two differences are deliberate: a directional light may be brighter than 1, and every light casts shadows. Each light has a size, its own or the settings' =light-radius= and =sun-angle=: larger is softer. =inverse-square= switches point and spot lights to the physical falloff.
+
+=lrg_path_tracer_add_area_light()= adds a glowing rectangle, disk or ellipsoid with a linear radiance. Any mesh with an emissive material is a light too. =lrg_path_tracer_set_environment()= lights the scene with a sky; =lrg_path_tracer_set_sky_color()= is the even sky without one.
+
+*** Air
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-air
+:END:
+=lrg_path_tracer_set_atmosphere()= takes the fog and the volumetric settings of an =LrgEnvironment=; =lrg_path_tracer_add_world()= calls it, =lrg_path_tracer_set_environment()= alone leaves the air clear. Fog has the four types of the lit shader, covers surfaces and not the sky, and is mixed with the display colour as there. Light shafts follow =LrgVolumetricFog=: the directional lights scatter on the way to the camera wherever nothing shades them, over the environment's ambient light. Mirrors and glass show both; bounced light does not meet them.
+
+*** Glass, water and caustics
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-caustics
+:END:
+Light bundled by a glass or by waves is very hard to find for a path tracer. By default shadow rays go straight through clear glass and water, dimmed and tinted: glass casts a light shadow and the bottom of a pond is lit, without the bright lines. =caustics= follows the real paths instead; plan for thousands of samples and large lights.
+
+*** How exact it is
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-exactness
+:END:
+Direct light is estimated by aiming at sources and by following reflections, combined with the power heuristic. In an even white sky a white surface of any roughness, metal, coat, sheen or translucency returns the sky's brightness within 1 %, frosted glass within 2 %. =clamp-indirect= (10) cuts single samples that are too bright; set it to 0 for measurements. Bounces are limited by =max-bounces= and =max-specular-bounces=.
+
+** Camera
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-camera
+:END:
+=lrg_path_tracer_set_camera()= or =lrg_path_tracer_set_view()= give the pose and field of view, perspective or orthographic. =lrg_path_tracer_set_lens()= adds depth of field: the sensor height in world units (0.024 when a unit is a metre), the f-number (0 = everything sharp), the focus distance along the view axis, and the aperture blades. =lrg_path_tracer_get_lens_radius()= tells the resulting aperture.
+
+=lrg_path_tracer_set_shot()= takes all of it from an [[file:../cinematic/index.org::#cinematic-shot][LrgCameraShot]], as =LrgPhysicalCamera= describes it: pose, lens, focus, anamorphic squeeze and shutter. Give its =exposure= to =lrg_path_tracer_to_image()=. To film a sequence use [[file:../cinematic/index.org::#cinematic-path-tracer-frame-renderer][LrgPathTracerFrameRenderer]].
+
+*** Motion blur
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-motion
+:END:
+Instances and the camera have a transform at the start and one at the end of the frame, and =lrg_path_tracer_set_shutter()= says which part of the frame is exposed (default 0 .. 0.5, a 180 degree shutter). Rotations turn, they do not shear. For a world:
+
+#+begin_src C
+lrg_path_tracer_add_world (tracer, world);
+lrg_world3d_step (world, 1.0f / 24.0f);
+lrg_path_tracer_set_world_end (tracer, world);
+#+end_src
+
+Characters, cloth and bent things also change their shape during the exposure: the vertices move from the first shape to the last. Particles and water stand still.
+
+** Water
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-water
+:END:
+=LrgPathTracerWater= is a level surface, endless or bounded (=lrg_path_tracer_water_set_bounds()=), given to =lrg_path_tracer_set_water()=:
+
+#+begin_src C
+const gfloat color[3] = { 0.45f, 0.75f, 0.72f };   /* white light after 1.2 units */
+const gfloat deep[3] = { 0.10f, 0.24f, 0.26f };    /* where no floor is seen */
+g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (0.0f);
+
+lrg_path_tracer_water_set_color (water, color, 1.2f, deep);
+lrg_path_tracer_water_add_random_waves (water, 48, 0.22f, 5.0f, 0.03f, 35.0f, 38.0f, 12);
+lrg_path_tracer_water_add_ripple (water, 1.9f, 1.75f, 0.05f, 0.012f, 0.16f, 0.5f);
+lrg_path_tracer_set_water (tracer, water);
+#+end_src
+
+Waves are added one by one (=lrg_path_tracer_water_add_wave()=), at random, or copied from the real-time water (=lrg_path_tracer_water_add_surface_waves()=, without its floating origin); the =time= property moves them. =lrg_path_tracer_water_evaluate()= gives the height and normal to place floating things. =lrg_path_tracer_water_set_floor()= adds a matt floor; any geometry may stand in the water. The sides of bounded water are open: light goes straight through them and is only dimmed by the water on its way, so enclose it.
+
+=lrg_path_tracer_add_water()= adds more bodies: pools at several heights, a lake beside the sea. They should not overlap. A world brings all of its =LrgWaterComponent= bodies, with the waves (the extra ones too), the fine ripples, the foam and the time of the real-time surface: a plane becomes an =LrgPathTracerWater= (left out when the camera does not see its render layer), a river or a lake with an outline a mesh of clear water in cells of an eighth of the shortest wave. That mesh has no floor: the terrain closes it. =absorption= of the component, when set, replaces the colour white light has after 2 units.
+
+Endless water repeats after =tile-size= (32 units) and bends waves slightly to fit. Waves longer than a quarter of the tile are left as they are. They are summed where a ray needs them instead of read from a table, and so are all waves of a body more than 200 of its shortest waves wide, which takes longer the more waves there are. The colour of deep water is an approximation: it is lit by the sky and the sun without shadows. The water does not move during the exposure.
+
+** Rendering
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-rendering
+:END:
+=lrg_path_tracer_render()= blocks; =lrg_path_tracer_render_async()= works on a copy of the scene in worker threads and reports in the caller's main context. Passes of 1, 1, 2, 4, 8, 16, 16 ... samples run over the tiles. After a pass (at most twice a second) =progress= comes with a new picture in =lrg_path_tracer_get_canvas()=. A cancelled render fails with =G_IO_ERROR_CANCELLED= and keeps what it had, or the picture before when it was stopped before every pixel had a sample; =time-limit= ends one successfully with fewer samples (=lrg_path_tracer_get_samples()=).
+
+The picture depends on the scene, the settings and the =seed=, not on =threads=. Only a time limit or cancellation makes it depend on the machine.
+
+=LrgPathTracerOutput= lists the pictures: the denoised colour, the raw colour, albedo, normal and depth.
+
+*** The denoiser
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-denoiser
+:END:
+The surface colour is divided out first, so textures stay as they are; the light on them is filtered. =LrgPathTracerSettings:denoiser= chooses how:
+
+- =fast= (the default) is an edge-avoiding wavelet filter made for few samples. It softens fine detail, and with many samples it can be further from the truth than the noise it removes.
+- =fine= compares neighbourhoods of 7 x 7 pixels, less the noise two halves of the samples show, and averages alike ones, area by area as boldly as its own estimate of the error allows. It keeps waves, bumps and glints, and clears far water.
+
+| Error against 2048 samples (480 x 270) | noisy | fast | fine |
+|----------------------------------------+-------+------+------|
+| far water, 8 samples | 0.032 | 0.024 | 0.018 |
+| far water, 32 | 0.014 | 0.018 | 0.010 |
+| far water, 128 | 0.0070 | 0.0126 | 0.0061 |
+| bumps and glossy boxes, 8 | 0.038 | 0.033 | 0.035 |
+| bumps and glossy boxes, 32 | 0.017 | 0.022 | 0.017 |
+| bumps and glossy boxes, 128 | 0.0074 | 0.0131 | 0.0072 |
+
+=denoise-strength= below 1 keeps more of the raw picture in both. The fog in front of the camera and sprites have no noise and are laid over the filtered picture.
+
+*** Pictures of a running game
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-capture
+:END:
+=lrg_path_tracer_capture_async()= takes a picture of a game that goes on. The call copies the world on the thread of the game; after it the world may move, change or be freed. Half of the cores make the picture, behind the game's threads.
+
+#+begin_src C
+/* behind the loading screen: files, terrain and search trees */
+lrg_path_tracer_prepare_world (tracer, world);
+
+/* in the game, at any moment */
+lrg_path_tracer_capture_async (tracer, world, NULL, cancellable, on_picture, game);
+
+static void
+on_picture (GObject *source, GAsyncResult *result, gpointer game)
+{
+    g_autoptr(GError) error = NULL;
+
+    if (lrg_path_tracer_capture_finish (LRG_PATH_TRACER (source), result, &error))
+        show_photo (game, lrg_path_tracer_to_image (LRG_PATH_TRACER (source), LRG_TONEMAP_OPERATOR_NONE, 0.0f));
+}
+#+end_src
+
+The main context of the calling thread must run: a game loop without GLib calls =while (g_main_context_iteration (NULL, FALSE));= once a frame. =lrg_path_tracer_get_snapshot_time()= tells how long the copy took: 5 ms for the valley of the tests (nine terrain chunks, 1000 plants, a river, a character) on 16 cores, 31 ms when nothing was prepared. What keeps it short is =lrg_path_tracer_set_keep_assets()=, which both calls turn on: model files, texture files, terrain chunks and meshes made in code stay in memory with their trees. A change of one replaces it alone; what no picture has shown for 16 pictures is freed, the ground and grass of a landscape around the camera (over 100 MB a place) one picture after the camera went elsewhere, and all of it when the setting is turned off. Textures that exist only on the GPU are read back each time, once each, which waits for the graphics card.
+
+| What the call does (32 x 32 picture, 16 cores, without a window) | first | later |
+|------------------------------------------------------------------+-------+-------|
+| a terrain of 256 chunks of 64 x 64 cells                         | 570 ms | 0.6 ms |
+| the same after one dig                                           |       | 3 ms |
+| four sculpted meshes of 760000 triangles in code                 | 135 ms | 0.1 ms |
+| 30000 solid particles                                            |       | 6 to 10 ms |
+| 20000 entities with a cube each                                  | 60 ms | 60 ms |
+
+Every entity costs about 3 microseconds: draw thousands of small things as foliage or particles. Characters are skinned and cloth is copied at every picture. The lens and shutter of the world's camera are used for its picture only; =lrg_path_tracer_set_lens()= is the lens of other cameras. A capture shows one instant, without motion blur.
+
+[[file:../photomode/index.org::#photoreal][Photo mode]] offers the same with its camera, lens, look and file.
+
+*** Settings
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-settings
+:END:
+Properties of =LrgPathTracerSettings=:
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =width=, =height= | 640, 360 | picture size (=lrg_path_tracer_settings_set_size()=) |
+| =samples= | 64 | paths per pixel; four times as many halve the noise |
+| =time-limit= | 0 | seconds, 0 = none |
+| =max-bounces= | 8 | reflections of light between rough surfaces; 0 = only light straight from a source |
+| =max-specular-bounces= | 24 | clear glass and water surfaces |
+| =seed= | 1 | |
+| =threads= | 0 | 0 = all processors |
+| =tile-size= | 32 | pixels |
+| =filter-radius= | 0.9 | pixels a pixel gathers from |
+| =clamp-direct=, =clamp-indirect= | 0, 10 | limit of one sample, 0 = none |
+| =light-radius= | 0.05 | size of point and spot lights without their own |
+| =sun-angle= | 0.27 | angular radius of directional lights, degrees |
+| =environment-size= | 0 | sky table width; 0 = 1024, up to 4096 for large panoramas |
+| =denoise=, =denoise-strength= | true, 1 | |
+| =denoiser= | fast | =fast= or =fine=, see [[#path-tracer-denoiser][the denoiser]] |
+| =transparent-background= | false | leave the sky out, alpha = coverage |
+| =visible-lights= | false | show lights with a size to the camera |
+| =inverse-square= | false | physical falloff |
+| =caustics= | false | |
+| =backface-culling= | false | |
+| =hdr-lighting= | true | false cuts suns off at white, as the renderer does without a quality |
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-api
+:END:
+#+begin_src C
+/* settings */
+LrgPathTracerSettings * lrg_path_tracer_settings_new      (void);
+LrgPathTracerSettings * lrg_path_tracer_settings_copy     (LrgPathTracerSettings *self);
+void                    lrg_path_tracer_settings_set_size (LrgPathTracerSettings *self, guint width, guint height);
+
+/* tracer */
+LrgPathTracer *         lrg_path_tracer_new          (void);
+LrgPathTracerSettings * lrg_path_tracer_get_settings (LrgPathTracer *self);
+void                    lrg_path_tracer_set_settings (LrgPathTracer *self, LrgPathTracerSettings *settings);
+void                    lrg_path_tracer_clear        (LrgPathTracer *self);
+
+/* camera */
+void   lrg_path_tracer_set_camera      (LrgPathTracer *self, LrgCamera3D *camera, LrgCamera3D *end);
+void   lrg_path_tracer_set_view        (LrgPathTracer *self, const LrgWorld3DView *view, const LrgWorld3DView *end);
+void   lrg_path_tracer_set_lens        (LrgPathTracer *self, gfloat sensor_height, gfloat f_number,
+                                        gfloat focus_distance, guint blades, gfloat blade_rotation);
+gfloat lrg_path_tracer_get_lens_radius (LrgPathTracer *self);
+void   lrg_path_tracer_set_shutter     (LrgPathTracer *self, gfloat open, gfloat close);
+void   lrg_path_tracer_set_shot        (LrgPathTracer *self, const LrgCameraShot *shot, const LrgCameraShot *end);
+
+/* geometry */
+guint    lrg_path_tracer_add_mesh                (LrgPathTracer *self, const LrgMeshData *mesh);
+void     lrg_path_tracer_set_mesh_material       (LrgPathTracer *self, guint mesh, guint slot, GObject *material);
+guint    lrg_path_tracer_add_instance            (LrgPathTracer *self, guint mesh, GObject *material,
+                                                  const gfloat *matrix, const gfloat *end_matrix);
+guint    lrg_path_tracer_add_instances           (LrgPathTracer *self, guint mesh, GObject *material,
+                                                  const gfloat *matrices, gsize n_floats,
+                                                  const gfloat *colors, gsize n_colors);
+guint    lrg_path_tracer_add_instance_set        (LrgPathTracer *self, LrgInstanceSet *set, GObject *material,
+                                                  const gfloat *matrix);
+gboolean lrg_path_tracer_set_instance_matrix     (LrgPathTracer *self, guint instance,
+                                                  const gfloat *matrix, const gfloat *end_matrix);
+void     lrg_path_tracer_set_instance_color      (LrgPathTracer *self, guint instance, gfloat r, gfloat g, gfloat b);
+void     lrg_path_tracer_set_instance_visibility (LrgPathTracer *self, guint instance, LrgPathTracerVisibility visibility);
+void     lrg_path_tracer_set_material_image      (LrgPathTracer *self, LrgMaterial *material, LrgMaterialSlot slot,
+                                                  GrlImage *image);
+
+/* light, water, worlds */
+gboolean lrg_path_tracer_add_light       (LrgPathTracer *self, const LrgLight3DDesc *desc, gfloat radius);
+guint    lrg_path_tracer_add_area_light  (LrgPathTracer *self, LrgPathTracerAreaShape shape, const gfloat *matrix,
+                                          gfloat width, gfloat depth, const gfloat *radiance);
+void     lrg_path_tracer_set_environment (LrgPathTracer *self, LrgEnvironment *environment);
+void     lrg_path_tracer_set_sky_color   (LrgPathTracer *self, gfloat r, gfloat g, gfloat b);
+void     lrg_path_tracer_set_atmosphere  (LrgPathTracer *self, LrgEnvironment *environment);
+void     lrg_path_tracer_set_water       (LrgPathTracer *self, LrgPathTracerWater *water);
+void     lrg_path_tracer_add_water       (LrgPathTracer *self, LrgPathTracerWater *water);
+void          lrg_path_tracer_set_base_dir (LrgPathTracer *self, const gchar *dir);
+const gchar * lrg_path_tracer_get_base_dir (LrgPathTracer *self);
+guint    lrg_path_tracer_add_world       (LrgPathTracer *self, LrgWorld3D *world);
+guint    lrg_path_tracer_set_world_end   (LrgPathTracer *self, LrgWorld3D *world);
+gchar ** lrg_path_tracer_get_left_out    (LrgPathTracer *self);
+void     lrg_path_tracer_set_keep_assets (LrgPathTracer *self, gboolean keep);
+gboolean lrg_path_tracer_get_keep_assets (LrgPathTracer *self);
+
+/* counts */
+guint    lrg_path_tracer_get_n_meshes    (LrgPathTracer *self);
+guint    lrg_path_tracer_get_n_instances (LrgPathTracer *self);
+guint64  lrg_path_tracer_get_n_triangles (LrgPathTracer *self);
+guint    lrg_path_tracer_get_n_lights    (LrgPathTracer *self);
+guint    lrg_path_tracer_get_n_waters    (LrgPathTracer *self);
+guint    lrg_path_tracer_get_n_decals    (LrgPathTracer *self);
+
+/* rendering */
+gboolean       lrg_path_tracer_render          (LrgPathTracer *self, GCancellable *cancellable, GError **error);
+void           lrg_path_tracer_render_async    (LrgPathTracer *self, GCancellable *cancellable,
+                                                GAsyncReadyCallback callback, gpointer user_data);
+gboolean       lrg_path_tracer_render_finish   (LrgPathTracer *self, GAsyncResult *result, GError **error);
+gboolean       lrg_path_tracer_is_running      (LrgPathTracer *self);
+void           lrg_path_tracer_prepare_world   (LrgPathTracer *self, LrgWorld3D *world);
+void           lrg_path_tracer_capture_async   (LrgPathTracer *self, LrgWorld3D *world, LrgCamera3D *camera,
+                                                GCancellable *cancellable, GAsyncReadyCallback callback,
+                                                gpointer user_data);
+gboolean       lrg_path_tracer_capture_finish  (LrgPathTracer *self, GAsyncResult *result, GError **error);
+gdouble        lrg_path_tracer_get_snapshot_time (LrgPathTracer *self);
+LrgHdrCanvas * lrg_path_tracer_get_canvas      (LrgPathTracer *self, LrgPathTracerOutput output);
+GrlImage *     lrg_path_tracer_to_image        (LrgPathTracer *self, LrgTonemapOperator op, gfloat exposure);
+/* pictures that belong to a renderer's */
+void                 lrg_path_tracer_follow_renderer       (LrgPathTracer *self, LrgWorld3DRenderer *renderer);
+LrgWorld3DRenderer * lrg_path_tracer_get_followed_renderer (LrgPathTracer *self);
+GrlImage *           lrg_path_tracer_develop               (LrgPathTracer *self);
+guint          lrg_path_tracer_get_samples     (LrgPathTracer *self);
+gdouble        lrg_path_tracer_get_render_time (LrgPathTracer *self);
+
+/* water */
+LrgPathTracerWater * lrg_path_tracer_water_new          (gfloat level);
+gfloat   lrg_path_tracer_water_get_level                (LrgPathTracerWater *self);
+void     lrg_path_tracer_water_set_level                (LrgPathTracerWater *self, gfloat level);
+void     lrg_path_tracer_water_set_bounds               (LrgPathTracerWater *self, gfloat min_x, gfloat min_z,
+                                                         gfloat max_x, gfloat max_z);
+gboolean lrg_path_tracer_water_get_bounds               (LrgPathTracerWater *self, gfloat *out_bounds /* [4] */);
+void     lrg_path_tracer_water_set_color                (LrgPathTracerWater *self, const gfloat *color,
+                                                         gfloat distance, const gfloat *deep);
+void     lrg_path_tracer_water_set_floor                (LrgPathTracerWater *self, gfloat depth, const gfloat *color);
+gboolean lrg_path_tracer_water_add_wave                 (LrgPathTracerWater *self, const LrgWaterWave *wave, gfloat phase);
+guint    lrg_path_tracer_water_add_random_waves         (LrgPathTracerWater *self, guint count, gfloat min_wavelength,
+                                                         gfloat max_wavelength, gfloat height, gfloat direction,
+                                                         gfloat spread, guint seed);
+guint    lrg_path_tracer_water_add_surface_waves        (LrgPathTracerWater *self, LrgWaterSurface *surface);
+void     lrg_path_tracer_water_add_ripple               (LrgPathTracerWater *self, gfloat x, gfloat z, gfloat radius,
+                                                         gfloat amplitude, gfloat wavelength, gfloat fade);
+void     lrg_path_tracer_water_clear_waves              (LrgPathTracerWater *self);
+guint    lrg_path_tracer_water_get_n_waves              (LrgPathTracerWater *self);
+void     lrg_path_tracer_water_evaluate                 (LrgPathTracerWater *self, gfloat x, gfloat z,
+                                                         gfloat *out_height, gfloat *out_normal /* [3] */);
+#+end_src
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: path-tracer-tests
+:END:
+=tests/test-path-tracer.c= runs without a display: furnace tests for 16 surfaces, exact answers for each kind of light and of glowing surface, the glass slab, stained and blended glass, a pool seen from above and from the side, coverage of blended and moving shapes, the blur circle of the lens, water against =LrgWaterSurface=, worlds with glTF files, and byte-equal pictures with 1, 3 and 8 threads. =LRG_TEST_PATH_TRACER_SHOT=DIR= keeps pictures.
+
+=tests/test-path-tracer-world.c= has a test for every kind of component above (glTF clips and tile sets need the display), for what is kept between pictures, for fog against =lrg_light_set_sample_fog()=, light shafts against =lrg_volumetric_fog_sample()=, river waves against =lrg_water_surface_evaluate()=, capture, cancelling and photo mode. Under =build-aux/xrun.sh= it also draws the same worlds with =LrgWorld3DRenderer=: brightness on plain ground, and a valley of which =LRG_TEST_PATH_TRACER_SHOT= keeps both pictures.

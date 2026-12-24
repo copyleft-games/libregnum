@@ -1,6 +1,6 @@
 # Libregnum Roadmap
 
-Last updated: 2026-12-13
+Last updated: 2026-12-24
 
 ## In Progress: v0.10.1
 
@@ -9,6 +9,16 @@ Last updated: 2026-12-13
 - **Skill**: the libregnum agent skill brought up to date with 0.9.x and 0.10.0.
 
 ## Recently Shipped
+
+### v0.34.0: the Studio epic
+
+Finished art made inside libregnum; `docs/epics/studio.org` lists every promised item, its state and how it was checked.
+
+- **Models**: `LrgMeshData`, distance fields, exact booleans and sculpting (`src/modelling/`), hair, fur and feathers (`src/groom/`), people (`src/person/`), landscapes (`src/landscape/`), glTF and OBJ writers.
+- **Pictures**: `LrgPathTracer`, `LrgRenderQuality` from low to photoreal with reflections, glass and wet surfaces in real time, procedural textures and skies.
+- **Films and cutscenes**: physical cameras, `LrgCutsceneDirector` in a running game with saves and network sync, sequences to video.
+- **Pixel art**: drawing tools, palettes, cleanup, sprite sheets baked from 3D models.
+- **Remaining**: speed on graphics cards other than one Intel Arc and on drivers with 16 texture units is not measured; `lrg_backdrop_render()` and the first build of very large landscapes block their caller; exact booleans with thousands of holes are slow and cannot be cancelled; no moon in skies.
 
 ### v0.25.1: destruction replication, the limits of 0.24.1
 

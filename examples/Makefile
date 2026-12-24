@@ -148,8 +148,13 @@ EXAMPLES += game-chair-simulator
 EXAMPLES += reel-hello reel-showcase reel-captions-demo
 EXAMPLES += skeleton2d-talking-head skeleton2d-shape-sheet
 EXAMPLES += cookbook image-quality-showcase sdf-portrait frame-layout-poster
+EXAMPLES += path-tracer-showcase
+EXAMPLES += procedural-gallery
+EXAMPLES += sprite-bake
+EXAMPLES += studio-duck
+EXAMPLES += sculpt-head
 EXAMPLES += synthwave-song song-render song-import
-EXAMPLES += ui-showcase game-ui-menu ui-theme-editor ui-studio ui-dnd ui-property-grid level-3d-runtime pbr-showcase physics-sandbox game-showcase-3d
+EXAMPLES += ui-showcase game-ui-menu ui-theme-editor ui-studio ui-dnd ui-property-grid level-3d-runtime pbr-showcase realtime-showcase physics-sandbox game-showcase-3d
 EXAMPLES += game-voxel-world
 EXAMPLES += voxel-model-viewer
 EXAMPLES += game-destruction
@@ -160,6 +165,8 @@ EXAMPLES += destruction-procgen
 EXAMPLES += destruction-replication
 EXAMPLES += destruction-fire
 EXAMPLES += destruction-ai
+EXAMPLES += cinematic-render
+EXAMPLES += cutscene-demo photoreal-game
 
 # Editor standalone (only built when BUILD_EDITOR_UI=1)
 ifeq ($(BUILD_EDITOR_UI),1)
@@ -280,7 +287,23 @@ $(EXAMPLES_BUILDDIR)/level-3d-runtime$(EXE_EXT): level-3d-runtime.c | $(EXAMPLES
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
+$(EXAMPLES_BUILDDIR)/cinematic-render$(EXE_EXT): cinematic-render.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/cutscene-demo$(EXE_EXT): cutscene-demo.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/photoreal-game$(EXE_EXT): photoreal-game.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
 $(EXAMPLES_BUILDDIR)/pbr-showcase$(EXE_EXT): pbr-showcase.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/realtime-showcase$(EXE_EXT): realtime-showcase.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
@@ -433,6 +456,24 @@ $(EXAMPLES_BUILDDIR)/image-quality-showcase$(EXE_EXT): image-quality-showcase.c 
 	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/sdf-portrait$(EXE_EXT): sdf-portrait.c | $(EXAMPLES_BUILDDIR)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/path-tracer-showcase$(EXE_EXT): path-tracer-showcase.c | $(EXAMPLES_BUILDDIR)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/procedural-gallery$(EXE_EXT): procedural-gallery.c | $(EXAMPLES_BUILDDIR)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+# The duck in the top hat: one scene, every output of the studio modules
+$(EXAMPLES_BUILDDIR)/studio-duck$(EXE_EXT): studio-duck.c | $(EXAMPLES_BUILDDIR)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+# A head sculpted from a ball in the loop of a game
+$(EXAMPLES_BUILDDIR)/sculpt-head$(EXE_EXT): sculpt-head.c | $(EXAMPLES_BUILDDIR)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+# 3D models to pixel art sprite sheets (headless; docs/modules/atlas/sprite-baker.org)
+$(EXAMPLES_BUILDDIR)/sprite-bake$(EXE_EXT): sprite-bake.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/frame-layout-poster$(EXE_EXT): frame-layout-poster.c | $(EXAMPLES_BUILDDIR)

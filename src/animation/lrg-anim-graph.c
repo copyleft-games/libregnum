@@ -27,6 +27,7 @@
 
 #include "lrg-anim-graph.h"
 #include "lrg-gltf-animation.h"
+#include "lrg-motion.h"
 #include "lrg-skeleton-private.h"
 
 /* ==========================================================================
@@ -3157,7 +3158,7 @@ lrg_anim_graph_resolve_clips (LrgAnimGraph  *self,
 		}
 		else
 		{
-			/* the default: every clip of a glTF file, loaded once */
+			/* the default: every clip of a glTF or motion file, loaded once */
 			g_autofree gchar *path = (self->base_dir != NULL && !g_path_is_absolute (c->source))
 			                         ? g_build_filename (self->base_dir, c->source, NULL)
 			                         : g_strdup (c->source);
@@ -3166,7 +3167,8 @@ lrg_anim_graph_resolve_clips (LrgAnimGraph  *self,
 
 			if (clips == NULL)
 			{
-				clips = lrg_gltf_load_clips (path, &local);
+				clips = lrg_motion_is_motion_file (path) ? lrg_motion_load_clips (path, &local)
+				                                         : lrg_gltf_load_clips (path, &local);
 				if (clips != NULL)
 					g_hash_table_insert (files, g_strdup (path), clips);
 			}

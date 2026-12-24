@@ -1,0 +1,27 @@
+# body.shape.yaml - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The duck under its feathers, facing +Z: trunk, raised tail, neck, head and
+# two folded wings that lean back. The groom (duck.rgroom) grows on this.
+version: 1
+shape:
+  type: union
+  name: body
+  smooth: 0.07
+  children:
+    - type: union
+      smooth: 0.12
+      children:
+        - type: union
+          smooth: 0.24
+          children:
+            - {type: ellipsoid, name: trunk, radii: [0.93, 0.70, 1.2], location: [0, -0.02, 0]}
+            - {type: round-cone, name: tail, from: [0, 0.10, -0.55], to: [0, 0.66, -1.22], radius: 0.50, radius2: 0.09}
+            - {type: capsule, name: neck, from: [0, 0.25, 0.56], to: [0, 0.95, 0.68], radius: 0.44}
+        - {type: ellipsoid, name: head, radii: [0.62, 0.62, 0.64], location: [0, 1.28, 0.72]}
+    - type: mirror
+      axis: x
+      children:
+        - {type: ellipsoid, name: wing, radii: [0.17, 0.36, 0.60], location: [0.81, 0.17, -0.08], rotation: [0.3, -0.12, 0]}

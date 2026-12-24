@@ -1301,6 +1301,34 @@ lrg_animation_clip_get_weights_channel_width (LrgAnimationClip *self,
 }
 
 gboolean
+lrg_animation_clip_get_weights_channel_keys (LrgAnimationClip           *self,
+                                             guint                       channel,
+                                             LrgAnimationInterpolation  *out_interpolation,
+                                             guint                      *out_n_keys,
+                                             const gfloat              **out_times,
+                                             const gfloat              **out_values)
+{
+    LrgAnimationClipPrivate *priv;
+    LrgAnimationChannel     *weights;
+
+    g_return_val_if_fail (LRG_IS_ANIMATION_CLIP (self), FALSE);
+
+    priv = lrg_animation_clip_get_instance_private (self);
+    if (channel >= priv->weights->len)
+        return FALSE;
+    weights = g_ptr_array_index (priv->weights, channel);
+    if (out_interpolation != NULL)
+        *out_interpolation = weights->interpolation;
+    if (out_n_keys != NULL)
+        *out_n_keys = weights->n_keys;
+    if (out_times != NULL)
+        *out_times = weights->times;
+    if (out_values != NULL)
+        *out_values = weights->values;
+    return TRUE;
+}
+
+gboolean
 lrg_animation_clip_sample_weights (LrgAnimationClip *self,
                                    guint             channel,
                                    gfloat            time,

@@ -1,0 +1,21 @@
+# bill.texture.yaml - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Keratin: cloudy orange, faint growth lines, darker in the nostrils.
+version: 1
+name: bill
+height_scale: 0.0022
+nodes:
+  - {id: here, type: position}
+  - {id: cloud, type: fbm, params: {octaves: 5, seed: 1}, inputs: {position: here.position, scale: 6}}
+  - {id: pigment, type: remap, inputs: {in: cloud.out, in_min: 0.25, in_max: 0.75}}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [1, 1, 0.4]}}
+  - {id: lines, type: fbm, params: {octaves: 3, seed: 2}, inputs: {position: long.out, scale: 34}}
+  - {id: fold, type: curvature, inputs: {scale: 0.05}}
+  - {id: base, type: blend, inputs: {a: "#d8640c", b: "#ee8a16", t: pigment.out}}
+  - {id: grain, type: remap, inputs: {in: lines.out, in_min: 0.2, in_max: 0.8, out_min: 0.95, out_max: 1.05}}
+  - {id: grained, type: mul, inputs: {a: base.out, b: grain.out}}
+  - {id: albedo, type: blend, inputs: {a: grained.out, b: "#7a2c06", t: fold.concave}}
+  - {id: out, type: pbr_output, inputs: {albedo: albedo.out, height: lines.out}}

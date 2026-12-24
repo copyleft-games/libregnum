@@ -340,7 +340,8 @@ if (!lrg_reel_audio_exporter_export (ae, mix, &error))
   =lrg_reel_exporter_begin()= (or before =render_to_exporter()=, which calls
   =begin()= internally).  Calling it after the first frame is written has no
   effect.
-- =lrg_reel_video_exporter_set_audio()= must also be called before =begin()=.
+- =lrg_reel_video_exporter_set_audio()= must also be called before =begin()=; =lrg_reel_video_exporter_get_audio()= returns what was set.
+- =lrg_reel_seq_exporter_set_index()= after =begin()= numbers the next image, for a run that writes only some frames; =lrg_reel_seq_exporter_get_frame_path()= is the file of a frame.
   Setting it after =begin()= is called will not mux audio into the current run.
 - The video exporter spawns an ffmpeg subprocess and pipes frames via stdin.
   If the ffmpeg process exits unexpectedly, subsequent =add_frame()= calls will

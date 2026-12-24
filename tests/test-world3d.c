@@ -1299,6 +1299,7 @@ test_world3d_render_categories (void)
 	LrgEntity3D *glass_far;
 	LrgEntity3D *hidden;
 	LrgEntity3D *ui;
+	LrgEntity3D *stand_in;
 	guint replayed = 0;
 	guint destroyed = 0;
 	TestW3Component *dc = NULL;
@@ -1325,6 +1326,17 @@ test_world3d_render_categories (void)
 	g_assert_cmpuint (lrg_render_list_get_n_items (list, LRG_RENDER_CATEGORY_SHADOW_CASTER), ==, 1);
 	g_assert_false (w3_list_has (list, LRG_RENDER_CATEGORY_OPAQUE, hidden));
 	g_assert_true (w3_list_has (list, LRG_RENDER_CATEGORY_OPAQUE, ui));
+
+	/* A stand-in for shadows is a caster and nothing else. */
+	stand_in = w3_spawn_drawable (w, "stand_in", 5, 0,
+	                              LRG_RENDER_ITEM_FLAG_CAST_SHADOW | LRG_RENDER_ITEM_FLAG_SHADOW_ONLY, 0);
+	lrg_world3d_collect_render (w, NULL, list);
+	g_assert_true (w3_list_has (list, LRG_RENDER_CATEGORY_SHADOW_CASTER, stand_in));
+	g_assert_false (w3_list_has (list, LRG_RENDER_CATEGORY_OPAQUE, stand_in));
+	lrg_entity3d_set_visible (stand_in, FALSE);
+	destroyed = 0;
+	lrg_world3d_collect_render (w, NULL, list);
+	destroyed = 0;
 
 	/* Transparent sorted back to front from the eye (origin). */
 	g_assert_true (lrg_render_list_get_item (list, LRG_RENDER_CATEGORY_TRANSPARENT, 0)->entity == glass_far);

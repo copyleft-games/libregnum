@@ -1,0 +1,44 @@
+* Generating Tilesets
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-tiles
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Pixel Art]]* > Tilesets
+#+end_quote
+
+=LrgTileGenerator= draws a complete autotile set, 16 tiles (edges) or 47 (the blob set, with inner corners), in the order [[file:../tilemap/rule-tile.org][LrgRuleTile]] expects.
+
+** From materials
+:PROPERTIES:
+:CUSTOM_ID: tiles-materials
+:END:
+#+begin_src C
+g_autoptr(LrgTileGenerator) gen = lrg_tile_generator_new (16, 16);
+
+lrg_tile_generator_set_materials (gen, earth, water);       /* water: or NULL */
+lrg_tile_generator_set_rim (gen, grass, 3, 1, 0, 1);        /* grass on top */
+lrg_tile_generator_set_outline (gen, &dark, 1);
+lrg_tile_generator_set_shape (gen, 3.0f, 3.0f, 1.5f, 42);   /* inset, radius, roughness, seed */
+lrg_tile_generator_save (gen, LRG_TILE_SET_LAYOUT_BLOB47, "island",
+                         "tiles/island.png", "tiles/island.rtileset", &error);
+#+end_src
+
+All tiles of a set share the same edge curves, and those repeat with the tile, so any two tiles that may lie side by side match, outline and rim included.  Textures must divide the tile size evenly and should be seamless.
+
+** From drawn tiles
+:PROPERTIES:
+:CUSTOM_ID: tiles-pieces
+:END:
+=lrg_tile_generator_set_pieces()= takes five drawn tiles (alone, in a column, in a row, with only its inner corners, surrounded) and puts the other 42 together from their quarters.
+
+** Results
+:PROPERTIES:
+:CUSTOM_ID: tiles-results
+:END:
+=lrg_tile_generator_render_tile()= draws the tile for one neighbour mask, =lrg_tile_generator_render_sheet()= the set (=LrgTileSetLayout=), =lrg_tile_generator_build_tileset()= an =LrgTileset= with its rule tile and the image, =lrg_tile_generator_save()= both files, the image named relative to the tileset's folder.  The 16-tile set cannot tell corners apart, so inner corners are left filled.
+
+** Seamless textures
+:PROPERTIES:
+:CUSTOM_ID: tiles-seamless
+:END:
+=lrg_pixel_make_seamless()= lays opposite sides of a texture over each other and joins them along the line where they differ least.  Nothing is blended, so pixel art keeps its colours; the result is smaller by the overlap.  =lrg_pixel_measure_seams()= says how visible the seams of a texture are: about 1 is as smooth as the inside.  To draw on a tile across its edges use =lrg_pixel_painter_set_tiled()=.

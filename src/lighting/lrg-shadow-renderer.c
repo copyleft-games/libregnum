@@ -90,6 +90,10 @@ struct _LrgShadowRenderer
     gfloat   view_proj[LRG_SHADOW_MAX_CASCADES][16];
     gfloat   texel_world[LRG_SHADOW_MAX_CASCADES];
     gfloat   depth_per_world[LRG_SHADOW_MAX_CASCADES];
+    gfloat   sun_angle;      /* degrees the sun is seen under, 0: plain filter */
+    gfloat   sun_widest;
+    guint    sun_taps;
+    guint    noise_frame;    /* turns the taps, 0 while nothing averages frames */
     guint    n_points;
     guint    point_ids[LRG_SHADOW_MAX_POINT_LIGHTS];
     gfloat   point_pos[LRG_SHADOW_MAX_POINT_LIGHTS][3];
@@ -105,6 +109,16 @@ struct _LrgShadowRenderer
     guint64  rendered;      /* bit per pass rendered since the update */
 
     /* the pass cache: what each pass's tile holds and how old it is */
+    /* the far cascades between two drawings (see _set_far_interval_private) */
+    guint    far_interval;
+    guint    far_frame;
+    guint64  held;          /* bit per cascade that keeps its tile */
+    gfloat   far_centre[LRG_SHADOW_MAX_CASCADES][3];
+    gdouble  far_origin[LRG_SHADOW_MAX_CASCADES][3];
+    gfloat   far_light[LRG_SHADOW_MAX_CASCADES][3];
+    gfloat   far_radius[LRG_SHADOW_MAX_CASCADES];
+    guint    far_layout[LRG_SHADOW_MAX_CASCADES][2];
+
     guint    refresh;       /* 0: render every pass every frame */
     guint64  current;       /* bit per pass whose tile is still good */
     gboolean cache_valid[MAX_PASSES];
@@ -532,6 +546,8 @@ lrg_shadow_renderer_class_init (LrgShadowRendererClass *klass)
 static void
 lrg_shadow_renderer_init (LrgShadowRenderer *self)
 {
+    self->sun_widest = 1.0f;
+    self->sun_taps = 16;
     self->sun_resolution = 2048;
     self->cascades = 1;
     self->distance = 80.0f;
@@ -691,6 +707,9 @@ lrg_shadow_renderer_get_strength (LrgShadowRenderer *self)
 /* Planning                                                                 */
 /* ------------------------------------------------------------------------ */
 
+/* the cascades near the eye are always drawn */
+#define FIRST_FAR_CASCADE (2)
+
 /*
  * fit_cascade:
  * The orthographic light camera of the view slice @near .. @far: the
@@ -710,7 +729,8 @@ fit_cascade (LrgShadowRenderer *self,
              gfloat             aspect,
              gfloat             near,
              gfloat             far,
-             const gfloat      *light_dir)
+             const gfloat      *light_dir,
+             const gdouble     *origin_world)
 {
     gfloat corners[8][3];
     gfloat centre[3] = { 0.0f, 0.0f, 0.0f };
@@ -748,6 +768,34 @@ fit_cascade (LrgShadowRenderer *self,
     }
     radius = ceilf (radius * 16.0f) / 16.0f;
     radius = MAX (radius, 0.5f);
+
+    if (self->far_interval > 1 && index >= FIRST_FAR_CASCADE)
+    {
+        gfloat d[3];
+
+        /* the tile of an earlier frame does while the slice is inside it */
+        vec_sub (centre, self->far_centre[index], d);
+        if ((self->far_frame + index) % self->far_interval != 0 && self->cache_valid[index]
+            && self->far_layout[index][0] == self->sun_resolution
+            && self->far_layout[index][1] == self->cascades
+            && memcmp (self->far_origin[index], origin_world, 3 * sizeof (gdouble)) == 0
+            && memcmp (self->far_light[index], light_dir, 3 * sizeof (gfloat)) == 0
+            && sqrtf (vec_dot (d, d)) + radius <= self->far_radius[index])
+        {
+            self->split_near[index] = near;
+            self->split_far[index] = far;
+            self->held |= G_GUINT64_CONSTANT (1) << index;
+            return;
+        }
+        /* room to move and turn until the next one */
+        radius = ceilf (radius * 1.12f * 16.0f) / 16.0f;
+        memcpy (self->far_centre[index], centre, sizeof centre);
+        memcpy (self->far_origin[index], origin_world, 3 * sizeof (gdouble));
+        memcpy (self->far_light[index], light_dir, 3 * sizeof (gfloat));
+        self->far_radius[index] = radius;
+        self->far_layout[index][0] = self->sun_resolution;
+        self->far_layout[index][1] = self->cascades;
+    }
 
     /* the light camera: behind the sphere, looking along the light */
     reach = MAX (radius * CASTER_REACH_FACTOR, CASTER_REACH_MIN);
@@ -844,6 +892,8 @@ lrg_shadow_renderer_update (LrgShadowRenderer *self,
     self->n_spots = 0;
     self->rendered = 0;
     self->current = 0;
+    self->held = 0;
+    self->far_frame++;
 
     lrg_light_set_get_origin (lights, &origin[0], &origin[1], &origin[2]);
     for (k = 0; k < 3; k++)
@@ -879,7 +929,7 @@ lrg_shadow_renderer_update (LrgShadowRenderer *self,
             for (i = 0; i < self->cascades; i++)
             {
                 fit_cascade (self, i, cam, fwd, right, cup, tan_half, aspect, slice_near,
-                             splits[i], light_dir);
+                             splits[i], light_dir, origin);
                 slice_near = splits[i];
             }
             self->n_cascades = self->cascades;
@@ -974,6 +1024,7 @@ lrg_shadow_renderer_update (LrgShadowRenderer *self,
         for (k = budget; k < n_due; k++)
             self->current |= G_GUINT64_CONSTANT (1) << due[k];
     }
+    self->current |= self->held;
     return lrg_shadow_renderer_get_pass_count (self);
 }
 
@@ -1679,6 +1730,7 @@ lrg_shadow_locations (Shader              shader,
     out_locs->spot_info = GetShaderLocation (shader, "spotShadowInfo");
     out_locs->spot_params = GetShaderLocation (shader, "spotShadowParams");
     out_locs->spot_map = GetShaderLocation (shader, "spotShadowMap");
+    out_locs->soft = GetShaderLocation (shader, "shadowSoft");
 
     unit = LRG_SHADOW_SUN_UNIT;
     SetShaderValue (shader, out_locs->sun_map, &unit, SHADER_UNIFORM_INT);
@@ -1710,6 +1762,16 @@ lrg_shadow_renderer_upload (LrgShadowRenderer        *self,
     filter = (gint)self->filter;
     SetShaderValue (shader, locs->filter, &filter, SHADER_UNIFORM_INT);
     SetShaderValue (shader, locs->strength, &self->strength, SHADER_UNIFORM_FLOAT);
+    if (locs->soft >= 0)
+    {
+        gfloat soft[4];
+
+        soft[0] = tanf (self->sun_angle * 0.5f * (gfloat)G_PI / 180.0f);
+        soft[1] = self->sun_widest;
+        soft[2] = (gfloat)self->sun_taps;
+        soft[3] = (gfloat)self->noise_frame;
+        SetShaderValue (shader, locs->soft, soft, SHADER_UNIFORM_VEC4);
+    }
 
     if (self->n_cascades > 0 && self->sun.color != 0)
     {
@@ -1849,4 +1911,77 @@ static void
 lrg_shadow_renderer_prewarmable_init (LrgPrewarmableInterface *iface)
 {
     iface->prewarm = lrg_shadow_renderer_prewarm;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Soft shadows                                                             */
+/* ------------------------------------------------------------------------ */
+
+void
+lrg_shadow_renderer_set_sun_softness (LrgShadowRenderer *self,
+                                      gfloat             angle,
+                                      gfloat             widest,
+                                      guint              taps)
+{
+    g_return_if_fail (LRG_IS_SHADOW_RENDERER (self));
+    g_return_if_fail (isfinite (angle) && isfinite (widest));
+
+    self->sun_angle = CLAMP (angle, 0.0f, 90.0f);
+    self->sun_widest = MAX (widest, 0.001f);
+    self->sun_taps = CLAMP (taps, 4, 64);
+}
+
+void
+lrg_shadow_renderer_get_sun_softness (LrgShadowRenderer *self,
+                                      gfloat            *angle,
+                                      gfloat            *widest,
+                                      guint             *taps)
+{
+    g_return_if_fail (LRG_IS_SHADOW_RENDERER (self));
+
+    if (angle != NULL)
+        *angle = self->sun_angle;
+    if (widest != NULL)
+        *widest = self->sun_widest;
+    if (taps != NULL)
+        *taps = self->sun_taps;
+}
+
+gfloat
+lrg_shadow_renderer_get_sun_split (LrgShadowRenderer *self)
+{
+    g_return_val_if_fail (LRG_IS_SHADOW_RENDERER (self), 0.6f);
+
+    return self->lambda;
+}
+
+guint
+lrg_shadow_renderer_get_filter (LrgShadowRenderer *self)
+{
+    g_return_val_if_fail (LRG_IS_SHADOW_RENDERER (self), 0);
+
+    return self->filter;
+}
+
+void
+lrg_shadow_renderer_set_noise_frame_private (LrgShadowRenderer *self,
+                                             guint              frame)
+{
+    self->noise_frame = frame;
+}
+
+void
+lrg_shadow_renderer_set_far_interval_private (LrgShadowRenderer *self,
+                                              guint              frames)
+{
+    g_return_if_fail (LRG_IS_SHADOW_RENDERER (self));
+
+    self->far_interval = frames;
+}
+
+gboolean
+lrg_shadow_renderer_is_held_private (LrgShadowRenderer *self,
+                                     guint              pass)
+{
+    return pass < self->n_cascades && (self->held & (G_GUINT64_CONSTANT (1) << pass)) != 0;
 }

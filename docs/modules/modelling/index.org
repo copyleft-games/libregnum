@@ -1,0 +1,131 @@
+* Modelling
+:PROPERTIES:
+:CUSTOM_ID: modelling
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Modelling
+#+end_quote
+
+Makes and changes meshes in memory: from shapes described in a file, from distance functions, from outlines, and by hand with sculpt brushes. Every function takes or returns an [[file:../graphics/mesh-data.org][LrgMeshData]]; nothing here needs a window.
+
+| Page | What |
+|------+------|
+| this page | =LrgSdfMesher=: distance field to mesh; =LrgMeshField=: mesh to distance field |
+| [[file:sdf-shape.org][Shapes]] | =LrgSdfShape=: primitives, blends, bends and twists in a graph, also as YAML |
+| [[file:profiles.org][Profiles]] | lathe, extrude with bevels, sweep along a path, loft |
+| [[file:modify.org][Changing a mesh]] | smooth, subdivide, displace, remesh, exact and voxel booleans, attribute transfer |
+| [[file:sculpt.org][Sculpting]] | =LrgMeshSculpt=: 21 brushes, dynamic detail, symmetry, masks, undo, replay |
+| [[file:multires.org][Multiresolution]] | =LrgMeshMultires=: levels of detail to sculpt on, and baking them |
+| [[file:recipe.org][Mesh files]] | =LrgMeshRecipe=: =.mesh.yaml=, meshes a level names and the game makes |
+
+- *Headers* - =modelling/lrg-sdf-mesher.h=, =modelling/lrg-mesh-field.h= and those of the other pages, all through =<libregnum.h>=
+- *Errors* - =LRG_MESH_DATA_ERROR= (reading a file also =G_FILE_ERROR=)
+
+** Which one
+:PROPERTIES:
+:CUSTOM_ID: modelling-which
+:END:
+| To make | Use |
+|---------+-----|
+| a creature, a rock, anything round and joined | =LrgSdfShape= with =smooth= |
+| a cup, a hat, a wheel | lathe |
+| letters, plates, signs | extrude |
+| ropes, rails, horns, frames | sweep |
+| hulls, wings, bottles | loft |
+| a hole in something | =lrg_mesh_data_boolean_exact()=, or =subtract= in a shape graph |
+| finer triangles | =lrg_mesh_data_subdivide()=, =lrg_mesh_data_remesh_even()= |
+
+** Distance field to mesh
+:PROPERTIES:
+:CUSTOM_ID: lrgsdfmesher
+:END:
+=LrgSdfMesher= searches a box for the surface where an =LrgSdf3Func= ([[file:../shading/sdf.org][distance functions]]) is 0.
+
+#+begin_src c :snippet run
+static gfloat
+two_balls (const gfloat p[3],
+           gpointer     user_data)
+{
+	gfloat q[3] = { p[0] - 0.6f, p[1], p[2] };
+
+	return lrg_sdf_smooth_union (lrg_sdf3_sphere (p, 0.5f), lrg_sdf3_sphere (q, 0.35f), 0.2f);
+}
+
+static guint
+paint (const gfloat *point,
+       const gfloat *normal,
+       gfloat       *color,
+       gpointer      user_data)
+{
+	color[0] = point[0] > 0.35f ? 0.8f : 0.2f;   /* linear red */
+	return 0;                                    /* the material slot */
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgSdfMesher) mesher = lrg_sdf_mesher_new ();
+	g_autoptr(LrgMeshData)  mesh = NULL;
+	g_autoptr(GError)       error = NULL;
+	const gfloat            min[3] = { -0.7f, -0.7f, -0.7f };
+	const gfloat            max[3] = { 1.2f, 0.7f, 0.7f };
+
+	lrg_sdf_mesher_set_bounds (mesher, min, max);
+	lrg_sdf_mesher_set_resolution (mesher, 96);
+	lrg_sdf_mesher_set_threads (mesher, 0);          /* two_balls() is pure */
+	lrg_sdf_mesher_set_lipschitz (mesher, 1.1f);     /* and a true distance */
+	lrg_sdf_mesher_set_material_func (mesher, paint, NULL, NULL);
+	mesh = lrg_sdf_mesher_build (mesher, two_balls, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (mesh), >, 1000);
+	return 0;
+}
+#+end_src
+
+| Setting (=lrg_sdf_mesher_=) | Property | Default | Meaning |
+|-----------------------------+----------+---------+---------|
+| =set_bounds=, =get_bounds= | | -1 .. 1 | the box that is searched |
+| =set_resolution=, =get_resolution= | =resolution= | 64 | cells along its longest side, up to =LRG_SDF_MESHER_MAX_RESOLUTION= |
+| =set_cell_size=, =get_cell_size= | =cell-size= | 0 | the size of a cell instead |
+| =set_threads=, =get_threads= | =threads= | 1 | 0 for one per processor |
+| =set_lipschitz=, =get_lipschitz= | =lipschitz= | 0 | allows skipping empty space |
+| =set_capped=, =get_capped= | =capped= | yes | close the mesh where the box cuts the shape |
+| =set_sharp=, =get_sharp= | =sharp= | no | reproduce edges and corners |
+| =set_crease_angle=, =get_crease_angle= | =crease-angle= | 30 | with sharp: from which angle an edge is shaded hard |
+| =set_max_memory=, =get_max_memory= | =max-memory= | 256 MiB | most memory for the grid |
+| =set_material_func= | | none | an =LrgSdfMaterialFunc=: colour and material slot of a point |
+
+In full: =lrg_sdf_mesher_new()=, =lrg_sdf_mesher_set_bounds()=, =lrg_sdf_mesher_get_bounds()=, =lrg_sdf_mesher_set_resolution()=, =lrg_sdf_mesher_get_resolution()=, =lrg_sdf_mesher_set_cell_size()=, =lrg_sdf_mesher_get_cell_size()=, =lrg_sdf_mesher_set_threads()=, =lrg_sdf_mesher_get_threads()=, =lrg_sdf_mesher_set_lipschitz()=, =lrg_sdf_mesher_get_lipschitz()=, =lrg_sdf_mesher_set_capped()=, =lrg_sdf_mesher_get_capped()=, =lrg_sdf_mesher_set_sharp()=, =lrg_sdf_mesher_get_sharp()=, =lrg_sdf_mesher_set_crease_angle()=, =lrg_sdf_mesher_get_crease_angle()=, =lrg_sdf_mesher_set_max_memory()=, =lrg_sdf_mesher_get_max_memory()=, =lrg_sdf_mesher_set_material_func()=, =lrg_sdf_mesher_build()= for a function and =lrg_sdf_mesher_build_shape()= for an [[file:sdf-shape.org][LrgSdfShape]].
+
+- *Result.* Triangles face outward, normals are the gradient of the field, and no edge is open except at the bounds with =capped= off. There are no uvs: call =lrg_mesh_data_unwrap()=.
+- *Method.* Dual marching cubes: a cell gets one vertex for each sheet of surface in it, moved onto the surface.
+- *Edges.* Normally they are shaded round, over about a cell. With =sharp= the normals are split there, and vertices are put on every edge and corner (dual contouring).
+- *Threads.* The result is the same with any number. With more than one, the function and the material function must be safe to call at once.
+- *Lipschitz* says how many times too large the reported distance may be: 1 for a true distance, larger for estimates. Too small a number makes holes. With 0 every grid point is evaluated.
+- *Memory.* The grid is worked off in slabs, so memory grows with its area, not its volume. If one layer of cells does not fit, the build fails with =LRG_MESH_DATA_ERROR_LIMIT=.
+- *Size.* Any number of vertices; =lrg_mesh_data_to_model()= splits the mesh for the GPU.
+
+** Mesh to distance field
+:PROPERTIES:
+:CUSTOM_ID: lrgmeshfield
+:END:
+=LrgMeshField= gives the distance to a mesh, negative inside. It is what booleans and remeshing work with.
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_field_new()= | takes a snapshot |
+| =lrg_mesh_field_distance()= | exact distance, signed |
+| =lrg_mesh_field_winding()= | how many times the mesh goes round a point |
+| =lrg_mesh_field_get_surface()= | the =LrgMeshSurface=, for closest points and rays |
+| =lrg_mesh_field_func()= | the distance as an =LrgSdf3Func= (C only) |
+
+A point is inside when the winding number is over one half, whatever its sign. That still works with missing triangles, overlapping parts and inside-out meshes. A sheet with no volume has no inside.
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: modelling-limitations
+:END:
+- Anything thinner than a cell can vanish or break into pieces, also the thin rim where two surfaces meet at a shallow angle.
+- All cells have the same size. Flat areas get as many triangles as detailed ones; =LrgMeshSimplify= reduces them.
+- Where two ambiguous cells of a coarse grid touch, four triangles may share an edge. The mesh is still closed.
+- Material slots change at triangle borders, so a border inside a smooth surface is stepped at the size of a cell. At a hard edge with =sharp= it is exact.

@@ -1,0 +1,25 @@
+# rim.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Eight spokes on both sides.
+version: 1
+shape:
+  type: mirror
+  axis: z
+  children:
+    - type: union
+      smooth: 0.02
+      location: [0, 0, 0.068]
+      children:
+        - {type: torus, name: lip, radius: 0.207, radius2: 0.016, rotation: [1.5708, 0, 0]}
+        - {type: cylinder, name: hub, radius: 0.055, height: 0.05, round: 0.015, rotation: [1.5708, 0, 0]}
+        - {type: capsule, from: [0, 0, 0], to: [0.2050, 0.0000, 0], radius: 0.022}
+        - {type: capsule, from: [0, 0, 0], to: [0.1450, 0.1450, 0], radius: 0.022}
+        - {type: capsule, from: [0, 0, 0], to: [0.0000, 0.2050, 0], radius: 0.022}
+        - {type: capsule, from: [0, 0, 0], to: [-0.1450, 0.1450, 0], radius: 0.022}
+        - {type: capsule, from: [0, 0, 0], to: [-0.2050, 0.0000, 0], radius: 0.022}
+        - {type: capsule, from: [0, 0, 0], to: [-0.1450, -0.1450, 0], radius: 0.022}
+        - {type: capsule, from: [0, 0, 0], to: [-0.0000, -0.2050, 0], radius: 0.022}
+        - {type: capsule, from: [0, 0, 0], to: [0.1450, -0.1450, 0], radius: 0.022}

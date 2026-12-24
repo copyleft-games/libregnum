@@ -25,7 +25,7 @@ typedef struct
 } LrgVoxelBox;
 #+end_src
 
-*Connecting blocks* (0.34): =connects: [0, 3]= (or =lrg_voxel_block_registry_set_connects()=) puts a block on up to 32 numbered networks. A box block that also has =reaches: true= (a pipe, a cable) is drawn as its first box with an arm to every neighbour sharing a network with it; every other block on the network keeps its own shape and is only reached for. The arms stop rays (one can aim at them); collisions keep to the block's own boxes, and a block that reaches does not turn with its facing.
+*Connecting blocks* (0.35): =connects: [0, 3]= (or =lrg_voxel_block_registry_set_connects()=) puts a block on up to 32 numbered networks. A box block that also has =reaches: true= (a pipe, a cable) is drawn as its first box with an arm to every neighbour sharing a network with it; every other block on the network keeps its own shape and is only reached for. The arms stop rays (one can aim at them); collisions keep to the block's own boxes, and a block that reaches does not turn with its facing.
 
 A picture on a side face is never mirrored: its U grows towards the right of whoever looks at that face, on boxes and cubes, at every facing (until this fix it was mirrored on the +X and -Z faces, and so on the front of every facing box block).
 

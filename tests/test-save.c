@@ -26,6 +26,8 @@ struct _TestSaveableObject
     gint     score;
     gdouble  health;
     gboolean alive;
+    const gchar *id;        /* nullable: another save id */
+    GString     *calls;     /* nullable: every call, for all objects */
 };
 
 static void test_saveable_iface_init (LrgSaveableInterface *iface);
@@ -61,10 +63,22 @@ test_saveable_object_init (TestSaveableObject *self)
     self->alive = TRUE;
 }
 
+static void
+test_saveable_note (LrgSaveable *saveable,
+                    const gchar *what)
+{
+    TestSaveableObject *self = TEST_SAVEABLE_OBJECT (saveable);
+
+    if (self->calls != NULL)
+        g_string_append (self->calls, what);
+}
+
 static const gchar *
 test_saveable_get_save_id (LrgSaveable *saveable)
 {
-    return "test-object";
+    TestSaveableObject *self = TEST_SAVEABLE_OBJECT (saveable);
+
+    return self->id != NULL ? self->id : "test-object";
 }
 
 static gboolean
@@ -74,6 +88,7 @@ test_saveable_save (LrgSaveable     *saveable,
 {
     TestSaveableObject *self = TEST_SAVEABLE_OBJECT (saveable);
 
+    test_saveable_note (saveable, "s");
     lrg_save_context_write_string (context, "name", self->name);
     lrg_save_context_write_int (context, "score", self->score);
     lrg_save_context_write_double (context, "health", self->health);
@@ -90,6 +105,7 @@ test_saveable_load (LrgSaveable     *saveable,
     TestSaveableObject *self = TEST_SAVEABLE_OBJECT (saveable);
     const gchar        *name;
 
+    test_saveable_note (saveable, "l");
     name = lrg_save_context_read_string (context, "name", "Unknown");
     g_free (self->name);
     self->name = g_strdup (name);
@@ -102,11 +118,39 @@ test_saveable_load (LrgSaveable     *saveable,
 }
 
 static void
+test_saveable_begin_save (LrgSaveable *saveable)
+{
+    test_saveable_note (saveable, "(");
+}
+
+static void
+test_saveable_end_save (LrgSaveable *saveable)
+{
+    test_saveable_note (saveable, ")");
+}
+
+static void
+test_saveable_begin_load (LrgSaveable *saveable)
+{
+    test_saveable_note (saveable, "[");
+}
+
+static void
+test_saveable_end_load (LrgSaveable *saveable)
+{
+    test_saveable_note (saveable, "]");
+}
+
+static void
 test_saveable_iface_init (LrgSaveableInterface *iface)
 {
     iface->get_save_id = test_saveable_get_save_id;
     iface->save = test_saveable_save;
     iface->load = test_saveable_load;
+    iface->begin_save = test_saveable_begin_save;
+    iface->end_save = test_saveable_end_save;
+    iface->begin_load = test_saveable_begin_load;
+    iface->end_load = test_saveable_end_load;
 }
 
 static TestSaveableObject *
@@ -535,6 +579,54 @@ test_saveable_interface (void)
     g_assert_cmpstr (lrg_saveable_get_save_id (LRG_SAVEABLE (obj)), ==, "test-object");
 }
 
+/* Objects that depend on others hear before the first and after the last
+ * one is saved or loaded. */
+static void
+test_save_manager_hooks (SaveManagerFixture *fixture,
+                         gconstpointer       user_data)
+{
+    g_autoptr(TestSaveableObject) other = test_saveable_object_new ();
+    g_autoptr(GString) calls = g_string_new (NULL);
+
+    fixture->object->calls = other->calls = calls;
+    other->id = "other-object";
+    lrg_save_manager_register (fixture->manager, LRG_SAVEABLE (fixture->object));
+    lrg_save_manager_register (fixture->manager, LRG_SAVEABLE (other));
+    g_assert_true (lrg_save_manager_save (fixture->manager, "slot", NULL));
+    g_assert_cmpstr (calls->str, ==, "((ss))");
+    g_string_truncate (calls, 0);
+    g_assert_true (lrg_save_manager_load (fixture->manager, "slot", NULL));
+    g_assert_cmpstr (calls->str, ==, "[[ll]]");
+    fixture->object->calls = other->calls = NULL;
+}
+
+/* A game with a save format of its own makes the same calls itself; objects
+ * that do not care need not have the methods. */
+static void
+test_saveable_hooks (void)
+{
+    g_autoptr(TestSaveableObject) obj = test_saveable_object_new ();
+    g_autoptr(LrgAchievementManager) plain = lrg_achievement_manager_new ();
+    g_autoptr(GString) calls = g_string_new (NULL);
+    LrgSaveable *all[2];
+    guint i;
+
+    g_assert_true (LRG_IS_SAVEABLE (plain));
+    g_assert_null (LRG_SAVEABLE_GET_IFACE (LRG_SAVEABLE (plain))->begin_save);
+    obj->calls = calls;
+    all[0] = LRG_SAVEABLE (obj);
+    all[1] = LRG_SAVEABLE (plain);
+    for (i = 0; i < G_N_ELEMENTS (all); i++)
+    {
+        lrg_saveable_begin_save (all[i]);
+        lrg_saveable_end_save (all[i]);
+        lrg_saveable_begin_load (all[i]);
+        lrg_saveable_end_load (all[i]);
+    }
+    g_assert_cmpstr (calls->str, ==, "()[]");
+    obj->calls = NULL;
+}
+
 /* ==========================================================================
  * Main
  * ========================================================================== */
@@ -870,5 +962,10 @@ main (int   argc,
     g_test_add ("/save/manager/version-compatibility", SaveManagerFixture, NULL,
                 save_manager_fixture_setup, test_save_version_compatibility,
                 save_manager_fixture_teardown);
+    g_test_add_func ("/save/interface/hooks", test_saveable_hooks);
+    g_test_add ("/save/manager/hooks", SaveManagerFixture, NULL,
+                save_manager_fixture_setup, test_save_manager_hooks,
+                save_manager_fixture_teardown);
+
     return g_test_run ();
 }

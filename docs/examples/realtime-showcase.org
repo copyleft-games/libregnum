@@ -1,0 +1,71 @@
+#+title: Realtime Showcase Example
+#+description: Walkthrough of examples/realtime-showcase.c: photoreal rendering in an ordinary game loop with LrgRenderQuality, a camera with a real lens, and a cutscene that takes over the running game
+#+authors: Zach Podbielniak
+#+categories: libregnum examples rendering camera cinematic world3d
+#+created: 2026-12-23T09:00:00-05:00
+#+version: 1.0
+
+* Realtime Showcase Example
+:PROPERTIES:
+:CUSTOM_ID: realtime-showcase
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Examples > Realtime Showcase
+#+end_quote
+
+=examples/realtime-showcase.c= is a small courtyard built in code and drawn in a plain game loop. Above, the renderer as it is; below, the same frame at the =photoreal= level through the camera's lens:
+
+[[file:images/realtime-showcase.png]]
+
+** What to look at
+:PROPERTIES:
+:CUSTOM_ID: realtime-showcase-look
+:END:
+| Where | What |
+|-------+------|
+| The left half of the floor | polished: it reflects what is on the screen |
+| The balls | chrome, gold, lacquer (clear coat), velvet (sheen), brushed steel (anisotropy), wax (subsurface scattering) |
+| The walls and plinths | corners darken, the red wall colours what is beside it |
+| The railing's shadow | sharp at the foot of the posts, softer at the rail |
+| The crate and the rotor | motion blur, and no ghosts behind them |
+
+** The part that matters
+:PROPERTIES:
+:CUSTOM_ID: realtime-showcase-code
+:END:
+#+begin_src c
+renderer = lrg_world3d_renderer_new ();
+lrg_world3d_renderer_set_quality (renderer, quality);
+#+end_src
+
+The camera entity has an =LrgCameraComponent= and an =LrgPhysicalCamera=; =lrg_world3d_renderer_render (renderer, world, NULL, NULL, 0, 0)= draws through both. The cutscene (=direct()=) gives the renderer a camera shot each frame, says when there was a cut, and ends with =NULL=. The crate goes on sliding all the while.
+
+** Running it
+:PROPERTIES:
+:CUSTOM_ID: realtime-showcase-run
+:END:
+#+begin_src sh
+cd examples && make
+./build/release/examples/realtime-showcase
+./build/release/examples/realtime-showcase -q photoreal --cutscene
+./build/release/examples/realtime-showcase -q "{level: high, render_scale: 0.5}" -n 30 -e 30 -o /tmp/frames --features
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =-q=, =--quality= | a level's name or a quality as YAML (default =high=) |
+| =-s=, =--size= | lines of the picture (720) |
+| =-n=, =--frames= | stop after that many frames, in fixed steps of 1/60 s |
+| =-o=, =--out= and =-e=, =--every= | save every Nth frame as a PNG |
+| =-t=, =--time=, =--orbit= | where the clock and the camera start |
+| =-c=, =--cutscene= | begin with the cutscene |
+| =--no-lens= | ignore the lens and the shutter |
+| =--timing=, =--features= | print the time of each pass; what ran and why the rest did not |
+
+Keys: 1 to 6 quality, M motion blur, F depth of field, R half resolution, C cutscene, Esc quit.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:../modules/world3d/render-quality.org][LrgRenderQuality]], [[file:../guides/rendering-pipeline.org::#photoreal][Photoreal frames]], [[file:pbr-showcase.org][PBR Showcase]]

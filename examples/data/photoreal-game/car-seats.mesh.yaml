@@ -1,0 +1,10 @@
+# car-seats.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Seen through glass.
+shape: car-seats.shape.yaml
+cell-size: 0.014
+smooth: 1
+simplify: 0.0015

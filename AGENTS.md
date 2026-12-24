@@ -65,7 +65,7 @@ libregnum/
 │   │ # Visual Effects
 │   ├── particles/            # ParticleEmitter, Particle, ParticleSystem, ParticleForce
 │   ├── postprocess/          # PostProcessor, PostEffect, PostStack (.rpost), Bloom, Tonemap, ColorGrade, FXAA, ...
-│   ├── lighting/             # Light2D, PointLight2D, SpotLight2D, DirectionalLight2D, ShadowMap
+│   ├── lighting/             # Light2D, PointLight2D, SpotLight2D, DirectionalLight2D, ShadowMap, PathTracer (photoreal stills), Backdrop
 │   ├── weather/              # Rain, Snow, Fog, Lightning, Weather, DayNightCycle
 │   │
 │   │ # Animation & Transitions
@@ -76,7 +76,8 @@ libregnum/
 │   │ # Content & UI
 │   ├── text/                 # RichText, TextSpan, TextEffect, FontManager
 │   ├── video/                # VideoPlayer, VideoTexture, VideoSubtitles
-│   ├── atlas/                # AtlasRegion, TextureAtlas, SpriteSheet, NineSlice, AtlasPacker
+│   ├── atlas/                # AtlasRegion, TextureAtlas, SpriteSheet, NineSlice, AtlasPacker, SpriteBaker (3D to pixel art)
+│   ├── pixelart/             # Palette, PixelPainter, PixelAnimation, Aseprite files, pixel cleanup, TileGenerator
 │   ├── tutorial/             # TutorialStep, Tutorial, TutorialManager, Highlight, InputPrompt
 │   ├── trigger2d/            # TriggerRect, TriggerCircle, TriggerPolygon, TriggerManager
 │   │
@@ -85,6 +86,10 @@ libregnum/
 │   ├── net/                  # NetMessage, NetPeer, NetServer, NetClient
 │   ├── replay/               # Simulation, SimStateful, StateBuffer, InputSnapshot, Replay, RollbackSession, loopback/UDP transports
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
+│   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
+│   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak)
+│   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet
+│   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
 │   ├── scene/                # Scene, SceneObject, SceneSerializer interface
 │   ├── mod/                  # ModManifest, Mod, ModLoader, Modable interface, Providers
 │   ├── debug/                # Profiler, DebugConsole, DebugOverlay, Inspector
@@ -103,6 +108,8 @@ libregnum/
 │   ├── analytics/            # Analytics, AnalyticsEvent, Consent, AnalyticsBackend
 │   ├── achievement/          # Achievement, AchievementProgress, AchievementManager, Notification
 │   ├── photomode/            # Screenshot, PhotoCameraController, PhotoMode
+│   ├── cinematic/            # PhysicalCamera, camera rigs, CameraShot, FrameRenderer interface (real time, path traced), CinematicRenderer (sequence to film)
+│   │                         # CutsceneDirector (sequences live in a running game), Cutscene, CutsceneComponent
 │   ├── demo/                 # DemoGatable interface, DemoManager
 │   ├── vr/                   # VRService interface, VRStub, VRComfort
 │   │
@@ -809,6 +816,8 @@ Six pieces built on the destruction module; 0.18.0 added three optional `LrgDest
 - `lrgeditorctl` (`src/editorctl/`) is the kubectl-like CLI over the IPC socket and the MCP bridge (`lrgeditorctl mcp`); `lrgeditor --mcp` serves the same tool table in-process (it reserves stdout: never print to fd 1 on paths that run under it). Add MCP tools as rows in `src/editorctl/lrgeditorctl-mcp.c`. `make test-editorctl` exercises every verb and both MCP servers. The agent skill lives in `skills/skill-libregnum/` (`make install-skills`); keep it in sync with the CLI and tools.
 - The Emacs package is `editors/emacs/libregnum.el` (+ `libregnum-tests.el`); `make test-emacs` byte-compiles with warnings as errors and runs ERT, including a headless editor end to end.
 - Editor tools (`docs/editor/editor-tools.org`): tile painting (`LrgNodeTilemap` on the tilemap visual + `LrgEditorTilePainter`; strokes are one undo group), timelines (`LrgTimeline` in the level, edited only through `lrg_editor_timeline_*()`), thumbnails (`LrgThumbnailCache`: CPU kinds on a worker, models through a main-thread renderer, `process()` once per frame). Headless IPC methods for tools live in `lrg-editor-server-tools.c` (registered via `lrg-editor-server-private.h`). A timeline preview poses nodes outside the history; anything that writes the level must call `editor_timeline_end_preview()` first (the app overrides `level.save` for that). Alt+letter opens menus, so do not give actions Alt+letter shortcuts.
+- Long work is an `LrgEditorJob` (`editor/lrg-editor-job.h`): a method starts it and answers with its number, `job.status` tells the rest, `lrgeditorctl ... --wait` waits. A job's thread owns what it uses and never touches the editor, its level or the GPU: `job_thread()` calls `_lrg_gpu_forbid_thread()`, and files that include `graphics/lrg-gpu-thread-private.h` see `IsWindowReady()` as false there. Include it in new code that loads GPU resources lazily and may run in a job. Films drawn by the GPU advance one frame per editor frame in `editor_render_pump()`.
+- Studio methods (`lrg-editor-server-studio.c`, `-render.c`, `-pixel.c`) read parameters with the `sp_*()` helpers of `lrg-editor-server-params-private.h`: absent keeps the default, wrong is an error that names the parameter. Pixel art is edited through `LrgEditorPixelDocument` only (`begin` / `end` around every change), which the tab and IPC share. Docs: `docs/editor/studio-tools.org`.
 - Docs: `docs/editor/editor-app.org`, `external-editor.org`, `emacs.org`, `ipc-protocol.org`, `docs/modules/gui/index.org`.
 
 ### GPU-Resource Prewarm (`core/lrg-prewarm.h`, `core/lrg-prewarmable.h`)
@@ -1434,6 +1443,8 @@ int main (int argc, char *argv[])
 Run with: `make test`
 
 ### Headless Environment Testing
+
+`tests/lrg-test-guard.c` is linked into every test and runs before `main()`. On a live session (`WAYLAND_DISPLAY` is set) it unsets both display variables, so a test started by hand skips its window cases instead of opening on somebody's desktop, and it turns the user's asset cache off. Run window cases through `build-aux/xrun.sh`, which provides a private X server and a throwaway cache. Never work around the guard.
 
 For tests that require display or audio (graphics, procedural audio), use skip macros:
 

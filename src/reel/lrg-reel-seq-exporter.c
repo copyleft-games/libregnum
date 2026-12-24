@@ -57,31 +57,8 @@ lrg_reel_seq_exporter_add_frame (LrgReelExporter *base,
                                   GError         **error)
 {
     LrgReelSeqExporter *self = LRG_REEL_SEQ_EXPORTER (base);
-    const gchar *ext;
-    g_autofree gchar *base_name = NULL;
-    g_autofree gchar *filename = NULL;
-    g_autofree gchar *path = NULL;
+    g_autofree gchar *path = lrg_reel_seq_exporter_get_frame_path (self, (guint) self->frame_index);
     gboolean ok;
-
-    switch (self->format)
-    {
-    case LRG_REEL_IMAGE_FORMAT_JPEG:
-        ext = "jpg";
-        break;
-    case LRG_REEL_IMAGE_FORMAT_PNG:
-    default:
-        ext = "png";
-        break;
-    }
-
-    /* The caller supplies the numeric pattern (e.g. "frame_%05d"); using it as
-     * a printf format is intentional, so silence -Wformat-nonliteral here. */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wformat-nonliteral"
-    base_name = g_strdup_printf (self->pattern, self->frame_index);
-#pragma GCC diagnostic pop
-    filename  = g_strdup_printf ("%s.%s", base_name, ext);
-    path      = g_build_filename (self->dir, filename, NULL);
 
     ok = grl_image_export (frame, path);
     if (!ok)
@@ -200,4 +177,45 @@ lrg_reel_seq_exporter_get_frame_count (LrgReelSeqExporter *self)
     g_return_val_if_fail (LRG_IS_REEL_SEQ_EXPORTER (self), 0);
 
     return (guint) self->frame_index;
+}
+
+void
+lrg_reel_seq_exporter_set_index (LrgReelSeqExporter *self,
+                                 guint               index)
+{
+    g_return_if_fail (LRG_IS_REEL_SEQ_EXPORTER (self));
+    g_return_if_fail (index <= G_MAXINT);
+
+    self->frame_index = (gint) index;
+}
+
+gchar *
+lrg_reel_seq_exporter_get_frame_path (LrgReelSeqExporter *self,
+                                      guint               index)
+{
+    g_autofree gchar *base_name = NULL;
+    g_autofree gchar *filename = NULL;
+    const gchar *ext;
+
+    g_return_val_if_fail (LRG_IS_REEL_SEQ_EXPORTER (self), NULL);
+
+    switch (self->format)
+    {
+    case LRG_REEL_IMAGE_FORMAT_JPEG:
+        ext = "jpg";
+        break;
+    case LRG_REEL_IMAGE_FORMAT_PNG:
+    default:
+        ext = "png";
+        break;
+    }
+
+    /* The caller supplies the numeric pattern (e.g. "frame_%05d"); using it as
+     * a printf format is intentional, so silence -Wformat-nonliteral here. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+    base_name = g_strdup_printf (self->pattern, (gint) index);
+#pragma GCC diagnostic pop
+    filename = g_strdup_printf ("%s.%s", base_name, ext);
+    return g_build_filename (self->dir, filename, NULL);
 }

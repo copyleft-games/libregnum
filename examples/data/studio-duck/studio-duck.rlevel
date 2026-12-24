@@ -1,0 +1,73 @@
+# studio-duck.rlevel - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The pond, the duck, the sky with its sun and the camera. The parts of the
+# duck are made from shapes and textures when the level is loaded; no program
+# has to do anything for them.
+type: level
+name: studio-duck
+default_view: 3d
+environment:
+  sky: {source: equirect, path: forest.backdrop.yaml}
+  ibl: {enabled: true, resolution: 1024}
+  ambient: {color: [0.396, 0.415, 0.387], intensity: 1.0}
+  post_stack: pond.rpost
+nodes:
+  - name: Sun
+    guid: 7d000000-0000-4000-8000-000000000001
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true}}
+  - name: Pond
+    guid: 7d000000-0000-4000-8000-000000000002
+    visual:
+      kind: water
+      asset: pond.rwater
+      params: {environment_reflection: 1.0, marched_reflection: true, ripple_strength: 0.05, ripple_size: 3.0, ripple_speed: 0.06, absorption_r: 0.75, absorption_g: 0.34, absorption_b: 0.42}
+  - name: Duck
+    guid: 7d000000-0000-4000-8000-000000000003
+    children:
+      - name: Body
+        guid: 7d000000-0000-4000-8000-000000000010
+        visual: {kind: mesh_asset, asset: body.mesh.yaml, material: body.rmat}
+        components:
+          - type: groom3d
+            props: {groom-path: duck.rgroom, tint-skin: true}
+      - name: Bill
+        guid: 7d000000-0000-4000-8000-000000000011
+        visual: {kind: mesh_asset, asset: bill.mesh.yaml, material: bill.rmat}
+      - name: Left eye
+        guid: 7d000000-0000-4000-8000-000000000012
+        transform: {location: [0.369, 1.438, 1.208], rotation: [-0.2527, 0.6478, 0.0]}
+        visual: {kind: mesh_asset, asset: eye.mesh.yaml, material: eye.rmat}
+        children:
+          - name: Left lid
+            guid: 7d000000-0000-4000-8000-000000000013
+            visual: {kind: mesh_asset, asset: lid.mesh.yaml, material: lid.rmat}
+      - name: Right eye
+        guid: 7d000000-0000-4000-8000-000000000014
+        transform: {location: [-0.369, 1.438, 1.208], rotation: [-0.2527, -0.6478, 0.0]}
+        visual: {kind: mesh_asset, asset: eye.mesh.yaml, material: eye.rmat}
+        children:
+          - name: Right lid
+            guid: 7d000000-0000-4000-8000-000000000015
+            visual: {kind: mesh_asset, asset: lid.mesh.yaml, material: lid.rmat}
+      - name: Hat
+        guid: 7d000000-0000-4000-8000-000000000016
+        transform: {location: [-0.083, 1.802, 0.637], rotation: [-0.157, 0.0, 0.157]}
+        visual: {kind: mesh_asset, asset: hat.mesh.yaml, material: hat.rmat}
+        children:
+          - name: Ribbon
+            guid: 7d000000-0000-4000-8000-000000000017
+            visual: {kind: mesh_asset, asset: ribbon.mesh.yaml, material: ribbon.rmat}
+  # A 60 mm lens on a pond where a unit is 15 cm: the duck is as long as a real one
+  - name: Camera
+    guid: 7d000000-0000-4000-8000-000000000020
+    visual: {kind: camera, params: {near: 0.4, far: 400.0}}
+    components:
+      - type: physical-camera
+        props: {focal-length: 60.0, f-number: 2.4, meters-per-unit: 0.15, shutter-angle: 180.0, exposure-compensation: 0.3}
+      - type: orbit-rig
+        props: {target: Duck, target-y: 0.98, target-z: 0.12, distance: 9.03, yaw: -46.4, pitch: 6.5}
+      - type: focus-rig
+        props: {target: Right eye}

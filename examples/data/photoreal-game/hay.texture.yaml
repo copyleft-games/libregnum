@@ -1,0 +1,23 @@
+# hay.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Stubble and dry grass.
+version: 1
+name: hay
+seed: 43
+plane_size: 3
+height_scale: 0.02
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [34, 5, 1]}}
+  - {id: straw, type: fbm, params: {octaves: 5, seed: 5}, inputs: {position: long.out, scale: 1}}
+  - {id: cross, type: fbm, params: {octaves: 5, seed: 7}, inputs: {position: here.position, scale: 18}}
+  - {id: mix, type: lerp, inputs: {a: straw.out, b: cross.out, t: 0.45}}
+  - id: tone
+    type: ramp
+    params: {stops: [{at: 0.2, color: "#6a5c34"}, {at: 0.45, color: "#94834e"}, {at: 0.65, color: "#ad9b62"}, {at: 0.9, color: "#c4b47c"}]}
+    inputs: {t: mix.out}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.rgb, roughness: 0.9, height: mix.out}}

@@ -1,0 +1,11 @@
+# car-seals.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See car-seals.shape.yaml.
+shape: car-seals.shape.yaml
+cell-size: 0.009
+sharp: true
+simplify: 0.0005
+crease: 50

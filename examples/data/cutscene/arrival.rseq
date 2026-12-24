@@ -1,0 +1,114 @@
+# arrival.rseq - eight seconds at the kerb
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The cameras are not in any level: the director makes them, with the
+# components the property tracks name.
+type: sequence
+version: 1
+name: arrival
+length: 8
+fps: 30
+bindings:
+  - {guid: hero, name: player}
+  - {guid: car, name: vehicle}
+  - {guid: cam-road, name: Road}
+  - {guid: cam-kerb, name: Kerb}
+tracks:
+  - kind: camera-cut
+    name: Cuts
+    sections:
+      # the two overlap for 0.8 s: a blend
+      - {start: 0, duration: 3.6, camera: cam-road}
+      - {start: 2.8, camera: cam-kerb}
+  - kind: transform
+    name: The taxi arrives
+    binding: car
+    channels:
+      location.x:
+        - {time: 0, value: -26, tangent: user, in_tangent: 11, out_tangent: 11}
+        - {time: 3.4, value: -1.2, tangent: user, in_tangent: 0, out_tangent: 0}
+        - {time: 6.6, value: -1.2, tangent: user, in_tangent: 0, out_tangent: 0}
+        - {time: 8, value: 5, tangent: user, in_tangent: 8, out_tangent: 8}
+      location.y:
+        - {time: 0, value: 0.75}
+      location.z:
+        - {time: 0, value: 0}
+      rotation.x:
+        - {time: 0, value: 0}
+      rotation.y:
+        - {time: 0, value: 0}
+      rotation.z:
+        - {time: 0, value: 0}
+  - kind: transform
+    name: The hero waits, then steps up
+    binding: hero
+    channels:
+      location.x:
+        - {time: 0, value: 0.5}
+        - {time: 3.8, value: 0.5}
+        - {time: 5, value: -0.4}
+      location.y:
+        - {time: 0, value: 0.9}
+      location.z:
+        - {time: 0, value: 3.6}
+        - {time: 3.8, value: 3.6}
+        - {time: 5, value: 2.2}
+      rotation.x:
+        - {time: 0, value: 0}
+      rotation.y:
+        - {time: 0, value: 3.1416}
+      rotation.z:
+        - {time: 0, value: 0}
+  - kind: transform
+    name: Road
+    binding: cam-road
+    channels:
+      location.x:
+        - {time: 0, value: 6.5}
+        - {time: 3.6, value: 5.2}
+      location.y:
+        - {time: 0, value: 0.9}
+      location.z:
+        - {time: 0, value: 3.2}
+      rotation.y:
+        - {time: 0, value: 1.35}
+  - kind: transform
+    name: Kerb
+    binding: cam-kerb
+    channels:
+      location.x:
+        - {time: 0, value: 4.2}
+        - {time: 8, value: 3.4}
+      location.y:
+        - {time: 0, value: 2.1}
+      location.z:
+        - {time: 0, value: 8.4}
+      rotation.x:
+        - {time: 0, value: -0.12}
+      rotation.y:
+        - {time: 0, value: 0.62}
+  - kind: property
+    name: Road lens
+    binding: cam-road
+    component: LrgPhysicalCamera
+    property: focal-length
+    keys:
+      - {time: 0, value: 40}
+      - {time: 3.6, value: 32}
+  - kind: property
+    name: Kerb lens
+    binding: cam-kerb
+    component: LrgPhysicalCamera
+    property: focal-length
+    keys:
+      - {time: 0, value: 30}
+  - kind: event
+    name: Cues
+    events:
+      - {time: 0.4, name: cutscene.subtitle, payload: "2.2|Dispatcher|Your cab is round the corner."}
+      - {time: 4, name: cutscene.subtitle, payload: "1.8|Driver|You called?"}
+      - {time: 5.2, name: cutscene.choice, payload: ride}
+      - {time: 6, name: door, payload: open}
+      - {time: 7.9, name: fare, payload: "12"}

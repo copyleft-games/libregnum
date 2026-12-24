@@ -1,0 +1,31 @@
+# arrival.rcutscene - the taxi comes, live, in whatever the game is doing
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: cutscene
+version: 1
+name: arrival
+sequence_path: arrival.rseq
+# from the gameplay camera into the first shot, and back
+blend_in: 0.8
+blend_out: 1.2
+letterbox: 2.39
+# whoever the player is walks to the kerb first
+mark: walk
+walk_speed: 3
+walk_timeout: 6
+# people stay off the road meanwhile
+clear_tag: pedestrian
+clear_radius: 5
+skip_fade: 0.3
+roles:
+  - {binding: hero, is: "role:player", required: true}
+  - {binding: car, is: "role:vehicle", required: true}
+choices:
+  - id: ride
+    prompt: Get in?
+    seconds: 6
+    default: 1
+    options:
+      - {text: "Sure.", action: "1"}
+      - {text: "I'd rather walk.", action: "2", target: arrival-leave.rseq}

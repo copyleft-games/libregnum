@@ -1,0 +1,9 @@
+# car-wheel.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See car-wheel.shape.yaml.
+shape: car-wheel.shape.yaml
+cell-size: 0.007
+simplify: 0.0005
