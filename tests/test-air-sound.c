@@ -2126,6 +2126,9 @@ test_level (void)
 	/* 1 Pa at 1 m is half full scale; it is 2.2 m to the right */
 	g_assert_cmpfloat (right, >, 0.1f);
 	g_assert_cmpfloat (right, >, 1.5f * left);
+	/* in the shadow of the head 0.09 of the direct sound and 0.05 of the
+	 * floor's echo are left, and nothing rings in the open */
+	g_assert_cmpfloat (left, <, 0.15f);
 	lrg_audio_source_component_stop (source);
 	g_assert_false (lrg_audio_source_component_is_playing (source));
 	/* its pitch counts: an octave down is half as many waves */
@@ -2148,6 +2151,47 @@ test_level (void)
 	g_assert_null (lrg_air_sound_component_get_grid (air));
 	lrg_air_sound_component_sync (air);
 	g_assert_nonnull (lrg_air_sound_component_get_grid (air));
+	/* baked into a file, and loaded by the level the next time */
+	{
+		g_autofree gchar *baked = g_build_filename (directory, "air.rair", NULL);
+		g_autofree gchar *text2 = NULL;
+		g_auto(GStrv)     parts = g_strsplit (text, "live-cell: 0,", 2);
+		guint             runs[2] = { 0, 0 };
+		guint             places;
+
+		g_assert_false (lrg_air_sound_component_bake (air, NULL, 1, 0.1f, LRG_AIR_BACKEND_CPU, NULL, NULL, NULL, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+		g_clear_error (&error);
+		/* a floor in the open has no openings: one place is given by hand */
+		{
+			g_autoptr(LrgAirResponses) begun = lrg_air_responses_new ();
+			const gfloat               at[2][3] = { { 0.0f, 1.6f, 0.0f }, { 2.0f, 1.0f, 0.5f } };
+
+			lrg_air_responses_add_place (begun, at[0]);
+			lrg_air_responses_add_place (begun, at[1]);
+			g_assert_true (lrg_air_responses_save (begun, baked, NULL));
+		}
+		/* count_runs stops it at the second place; what was done is kept */
+		(void) lrg_air_sound_component_bake (air, baked, 1, 0.1f, LRG_AIR_BACKEND_CPU, NULL, count_runs, runs, NULL);
+		g_assert_true (lrg_air_sound_component_bake (air, baked, 1, 0.1f, LRG_AIR_BACKEND_CPU, NULL, count_runs, runs, &error));
+		g_assert_no_error (error);
+		places = lrg_air_responses_get_n_places (lrg_air_sound_get_responses (lrg_air_sound_component_get_sound (air)));
+		g_assert_cmpuint (places, >=, 2);
+		text2 = g_strconcat (parts[0], "live-cell: 0, responses: air.rair,", parts[1], NULL);
+		g_assert_true (g_file_set_contents (file, text2, -1, NULL));
+		{
+			g_autoptr(LrgWorld3D) again = lrg_world3d_new ();
+			g_autoptr(LrgLevel)   other = lrg_level_load_world3d (file, again, &error);
+			LrgAirResponses      *loaded;
+
+			g_assert_no_error (error);
+			g_assert_nonnull (other);
+			loaded = lrg_air_sound_get_responses (lrg_air_sound_component_get_sound (lrg_air_sound_component_find (again)));
+			g_assert_cmpuint (lrg_air_responses_get_n_places (loaded), ==, places);
+			g_assert_cmpuint (lrg_air_responses_get_n_pairs (loaded), >, 0);
+		}
+		(void) g_unlink (baked);
+	}
 	{
 		g_autoptr(LrgAirSoundComponent) alone = lrg_air_sound_component_new ();
 

@@ -105,12 +105,47 @@ void lrg_air_sound_component_sync (LrgAirSoundComponent *self);
  *   #LrgAirSoundComponent:bus; %NULL for the one of the default
  *   #LrgAudioManager
  *
- * Sets where the sound goes.  Its rate has to be #LrgAirSoundComponent:rate.
+ * Sets where the sound goes.  Its rate has to be 48000.
  *
  * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_component_set_mixer (LrgAirSoundComponent *self,
                                         LrgAudioMixer        *mixer);
+
+/**
+ * lrg_air_sound_component_bake:
+ * @self: an #LrgAirSoundComponent in a world
+ * @path: (nullable) (type filename): the file, %NULL for
+ *   #LrgAirSoundComponent:responses
+ * @level: of the grid: 0 for cells of #LrgAirSoundComponent:cell, 1 for
+ *   twice as large ones
+ * @seconds: length of the responses; 0.8 is right for a flat
+ * @backend: where to run the waves
+ * @compute: (nullable): the graphics card to use
+ * @progress: (scope call) (nullable): told after each place, and can stop it
+ * @user_data: for @progress
+ * @error: return location for a #GError
+ *
+ * Bakes the level as it is now: places in every room and at every opening, the
+ * responses between them, all into the file the level names, and plays with
+ * them from now on.  When the file is there already what it knows is not done
+ * again, so a bake that was stopped goes on, and one with the doors shut adds
+ * to one with them open.  What was done is saved also when it is stopped.
+ *
+ * Returns: whether all of it is done and saved
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_air_sound_component_bake (LrgAirSoundComponent  *self,
+                                       const gchar           *path,
+                                       guint                  level,
+                                       gfloat                 seconds,
+                                       LrgAirBackend          backend,
+                                       LrgGpuCompute         *compute,
+                                       LrgAirBakeProgress     progress,
+                                       gpointer               user_data,
+                                       GError               **error);
 
 G_END_DECLS

@@ -503,3 +503,50 @@ lrg_air_sound_component_set_mixer (LrgAirSoundComponent *self,
 	if (g_set_object (&self->mixer, mixer))
 		stop (self);
 }
+
+gboolean
+lrg_air_sound_component_bake (LrgAirSoundComponent  *self,
+                              const gchar           *path,
+                              guint                  level,
+                              gfloat                 seconds,
+                              LrgAirBackend          backend,
+                              LrgGpuCompute         *compute,
+                              LrgAirBakeProgress     progress,
+                              gpointer               user_data,
+                              GError               **error)
+{
+	g_autoptr(LrgAirResponses) responses = NULL;
+	g_autoptr(LrgAirSnapshot)  snapshot = NULL;
+	gboolean                   done;
+
+	g_return_val_if_fail (LRG_IS_AIR_SOUND_COMPONENT (self), FALSE);
+	g_return_val_if_fail (self->world != NULL && level < LRG_AIR_N_LEVELS && seconds > 0.0f, FALSE);
+
+	if (path == NULL)
+		path = self->responses;
+	if (path == NULL)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "The component names no file for its responses");
+		return FALSE;
+	}
+	if (g_file_test (path, G_FILE_TEST_EXISTS))
+		responses = lrg_air_responses_load (path, error);
+	else
+		responses = lrg_air_responses_new ();
+	if (responses == NULL)
+		return FALSE;
+	if (self->grid == NULL)
+		make_grid (self);
+	(void) lrg_air_grid_sync_world (self->grid, self->world);
+	(void) lrg_air_grid_update (self->grid);
+	/* rooms that a wall parts are found one call later */
+	(void) lrg_air_grid_update (self->grid);
+	snapshot = lrg_air_grid_ref_snapshot (self->grid);
+	(void) lrg_air_responses_add_places (responses, snapshot, NULL, 0.0f, 0.0f);
+	done = lrg_air_responses_bake (responses, snapshot, level, seconds, 0.0f, backend, compute, progress, user_data, error);
+	/* the first error counts */
+	if (!lrg_air_responses_save (responses, path, done ? error : NULL))
+		done = FALSE;
+	lrg_air_sound_set_responses (self->sound, responses);
+	return done;
+}

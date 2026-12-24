@@ -9,6 +9,8 @@
  * that shuts: rendered to files by the same LrgAirSound a game plays live.
  *
  *   air-sound --bake FILE.rair          work out and keep the responses
+ *   air-sound --bake FILE.rair --level LEVEL.rlevel
+ *                                       the same for any level with air-sound3d
  *   air-sound --out DIR                 the scenes, as 48 kHz stereo files
  *   air-sound --compare                 live, fine and exact, octave by octave
  *   air-sound --bench                   what it costs
@@ -746,6 +748,44 @@ bake (const gchar   *data,
 	return done;
 }
 
+/* Any level that has an air-sound3d component. */
+static gboolean
+bake_level (const gchar   *path,
+            const gchar   *file,
+            gint           seconds,
+            LrgGpuCompute *compute)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgLevel)   level = lrg_level_load_world3d (path, world, &error);
+	gint64                until = seconds > 0 ? g_get_monotonic_time () + (gint64) seconds * G_USEC_PER_SEC : 0;
+	LrgAirSoundComponent *air;
+	LrgAirResponses      *responses;
+
+	if (level == NULL)
+	{
+		g_printerr ("air-sound: %s\n", error->message);
+		return FALSE;
+	}
+	air = lrg_air_sound_component_find (world);
+	if (air == NULL)
+	{
+		g_printerr ("air-sound: %s has no air-sound3d component\n", path);
+		return FALSE;
+	}
+	/* it is not played meanwhile */
+	g_object_set (air, "live-cell", 0.0f, NULL);
+	if (!lrg_air_sound_component_bake (air, file, 0, 0.8f, LRG_AIR_BACKEND_AUTO, compute, tell, &until, &error))
+	{
+		g_print ("\n%s\n", error->message);
+		return FALSE;
+	}
+	responses = lrg_air_sound_get_responses (lrg_air_sound_component_get_sound (air));
+	g_print ("%u places, %u responses, %.1f MiB: %s\n", lrg_air_responses_get_n_places (responses), lrg_air_responses_get_n_pairs (responses),
+	         (gdouble) lrg_air_responses_get_memory (responses) / 1048576.0, file);
+	return TRUE;
+}
+
 /* The shots: one run from the pistol gives every listener. */
 static gboolean
 shots (const gchar   *data,
@@ -1040,6 +1080,7 @@ main (int   argc,
 	static gchar             *data = NULL;
 	static gchar             *file = NULL;
 	static gchar             *baked = NULL;
+	static gchar             *level = NULL;
 	static gchar             *only = NULL;
 	static gdouble            cell = 0.125;
 	static gint               seconds = 0;
@@ -1052,6 +1093,7 @@ main (int   argc,
 		{ "only", 0, 0, G_OPTION_ARG_STRING, &only, "Only the scenes \"shot\" or \"home\"", "SCENES" },
 		{ "responses", 'r', 0, G_OPTION_ARG_FILENAME, &baked, "Use baked responses for \"home\"", "FILE" },
 		{ "bake", 'k', 0, G_OPTION_ARG_FILENAME, &file, "Work out the responses of the furnished flat; goes on with FILE", "FILE" },
+		{ "level", 'l', 0, G_OPTION_ARG_FILENAME, &level, "Bake this level, which has an air-sound3d component", "LEVEL" },
 		{ "cell", 0, 0, G_OPTION_ARG_DOUBLE, &cell, "Cells of the bake in metres (0.125)", "M" },
 		{ "seconds", 0, 0, G_OPTION_ARG_INT, &seconds, "Stop the bake after that long", "S" },
 		{ "compare", 'c', 0, G_OPTION_ARG_NONE, &comparing, "Hold live responses against exact ones", NULL },
@@ -1070,6 +1112,7 @@ main (int   argc,
 	g_option_context_set_description (context,
 		"Examples:\n"
 		"  air-sound --bake /tmp/flat.rair --seconds 50\n"
+		"  air-sound --level my.rlevel --bake my.rair\n"
 		"  air-sound --out /tmp/sounds --responses /tmp/flat.rair\n"
 		"  air-sound --compare\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
@@ -1101,7 +1144,7 @@ main (int   argc,
 			g_clear_object (&compute);
 	}
 	if (file != NULL)
-		fine = bake (data, file, (gfloat) cell, seconds, compute);
+		fine = level != NULL ? bake_level (level, file, seconds, compute) : bake (data, file, (gfloat) cell, seconds, compute);
 	if (out != NULL)
 	{
 		g_mkdir_with_parents (out, 0755);
