@@ -633,6 +633,7 @@
 #include "air/lrg-air-grid.h"
 #include "air/lrg-air-wave.h"
 #include "air/lrg-air-gas.h"
+#include "air/lrg-air-wind.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"
