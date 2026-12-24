@@ -14,6 +14,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define C 343.2
 
@@ -240,6 +241,8 @@ test_box_modes (void)
 		g_test_message ("mode %d %d %d: %.2f Hz, theory %.2f Hz, %+.2f %%", modes[i][0], modes[i][1], modes[i][2], at, f0,
 		                100.0 * (at / f0 - 1.0));
 		/* the scheme's own error at 6 cells a wave is 3 %, far less here */
+		physics_check ("waves", physics_words ("Mode %d %d %d of a box of 8 x 4 x 6 m", modes[i][0], modes[i][1], modes[i][2]), "c/2 sqrt (sum (n/L)²)", "Hz", f0,
+		               at, 0.008 * f0);
 		g_assert_cmpfloat (fabs (at / f0 - 1.0), <, 0.008);
 	}
 }
@@ -299,6 +302,8 @@ test_modes_off_lattice (void)
 		}
 		g_test_message ("level %u: %.2f Hz between walls %.2f m apart, theory %.2f Hz, %+.2f %%", level, at, length, f0,
 		                100.0 * (at / f0 - 1.0));
+		physics_check ("waves", physics_words ("Mode between walls %.2f m apart, off the lattice, level %u", length, level), "c / 2 L", "Hz", f0,
+		               at, (level == 1 ? 0.01 : 0.02) * f0);
 		g_assert_cmpfloat (fabs (at / f0 - 1.0), <, level == 1 ? 0.01 : 0.02);
 	}
 }
@@ -352,6 +357,9 @@ test_open_space (void)
 
 			g_test_message ("%4.1f m %s, %3.0f Hz: %+.2f dB of 1 / r, %.1f m/s", far, i < 4 ? "along x" : "slanted", tones[k], db,
 			                speed);
+			if (i == 3)
+				physics_check ("waves", physics_words ("%.0f m from a source in the open, %.0f Hz", far, tones[k]), "1 / r", "dB", 0.0,
+				               db, 0.5);
 			g_assert_cmpfloat (fabs (db), <, 0.5);
 			/* the phase of a wave along an axis: 3 % late at six cells, here at
 			 * least 13.7 */
@@ -552,6 +560,8 @@ test_wall (void)
 
 			g_test_message ("%s, %.0f Hz: admittance %.4f, from its absorption %.4f (%+.0f %%)", names[m], tones[k], y, want,
 			                100.0 * (y / want - 1.0));
+			physics_check ("waves", physics_words ("Admittance of %s at %.0f Hz", names[m], tones[k]), "Paris", "", want,
+			               y, allowed[m] * want);
 			g_assert_cmpfloat (fabs (y / want - 1.0), <, allowed[m]);
 		}
 		g_free (heard[0]);
@@ -728,6 +738,12 @@ test_reverberation (void)
 			g_test_message ("%s, absorption %.2f: T60 %.2f s, %s %.2f s (%+.0f %%)", full ? "things in it" : "bare", absorption[a],
 			                found, full ? "Eyring" : "sum of modes", theory, 100.0 * (found / theory - 1.0));
 			g_assert_cmpfloat (fabs (half / found - 1.0), <, 0.05);
+			if (full)
+				physics_check ("waves", physics_words ("Reverberation with things in the room, absorption %.2f", absorption[a]), "Eyring", "s", theory,
+				               found, 0.25 * theory);
+			else
+				physics_check ("waves", physics_words ("Reverberation of the bare room, absorption %.2f", absorption[a]), "sum of its modes", "s", theory,
+				               found, 0.1 * theory);
 			g_assert_cmpfloat (fabs (found / theory - 1.0), <, full ? 0.25 : 0.1);
 		}
 }
@@ -899,6 +915,8 @@ test_aperture (void)
 		passed = tone (heard[1], (guint) (rate * (7.0 / C + 0.030)), 20.0, rate, NULL);
 		want = tone (heard[0], (guint) (rate * (4.0 / C + 0.030)), 20.0, rate, NULL) * k / (2.0 * G_PI * 3.0);
 		g_test_message ("hole %.1f m wide at 20 Hz: %+.1f dB of Rayleigh's conductivity", wide[w], 20.0 * log10 (passed / want));
+		physics_check ("waves", physics_words ("Hole %.1f m wide in a thin wall, 20 Hz", wide[w]), "Rayleigh, 2 sqrt (S / pi)", "dB", 0.0,
+		               20.0 * log10 (passed / want), 3.0);
 		g_assert_cmpfloat (fabs (20.0 * log10 (passed / want)), <, 3.0);
 		g_free (heard[0]);
 		g_free (heard[1]);

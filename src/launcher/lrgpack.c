@@ -27,7 +27,7 @@ print_help (void)
 		"Usage:\n"
 		"  lrgpack pack --project DIR --output FILE.rres\n"
 		"  lrgpack export --project DIR --profile PROFILE --output PATH\n"
-		"  lrgpack template --id empty|mod --dest DIR [--name NAME]\n"
+		"  lrgpack template --id empty|mod|air --dest DIR [--name NAME]\n"
 		"  lrgpack refs --project DIR --path REL\n"
 		"  lrgpack rename --project DIR --from OLD --to NEW\n"
 		"  lrgpack --help\n"
@@ -109,7 +109,7 @@ cmd_template (int    argc,
 	gchar *dest = NULL;
 	gchar *name = NULL;
 	GOptionEntry entries[] = {
-		{ "id", 'i', 0, G_OPTION_ARG_STRING, &id, "Template id (empty or mod)", "ID" },
+		{ "id", 'i', 0, G_OPTION_ARG_STRING, &id, "Template id (empty, mod or air)", "ID" },
 		{ "dest", 'd', 0, G_OPTION_ARG_FILENAME, &dest, "Destination directory", "DIR" },
 		{ "name", 'n', 0, G_OPTION_ARG_STRING, &name, "Project name", "NAME" },
 		{ NULL }

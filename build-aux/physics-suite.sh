@@ -1,0 +1,189 @@
+#!/bin/bash
+# physics-suite.sh - every number of the air and liquid modules that a formula or
+# a paper knows, in one table
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+#   build-aux/physics-suite.sh BINDIR          print the table
+#   build-aux/physics-suite.sh BINDIR --write  also put it into the documentation
+#   build-aux/physics-suite.sh BINDIR --check  also say where the documentation is stale
+#
+# The checks are asserts of the ordinary tests (tests/lrg-physics-check.h), so
+# the table cannot say something that is not tested.  It runs in tests/; "make
+# physics" does that.  PHYSICS_JOBS tests run at a time (default 4).
+
+set -u
+# on the processor, and no window on anybody's desktop
+unset DISPLAY WAYLAND_DISPLAY
+bin=${1:?the directory of the test binaries}
+mode=${2:-}
+page=../docs/modules/air/physics.org
+# the tests that have such checks, in the order of the table; the long ones run
+# beside the others
+tests="test-air-gas /air-gas/air
+test-air-gas /air-gas/doorway
+test-air-gas /air-gas/hatch
+test-air-gas /air-gas/tank
+test-air-gas /air-gas/ventilation
+test-air-gas /air-gas/decompression
+test-air-gas /air-gas/walls
+test-air-gas /air-gas/flames
+test-air-tools /air-tools/vent
+test-air-tools /air-tools/tank
+test-air-tools /air-tools/source
+test-air-tools /air-tools/report-more
+test-air-wind /air-wind/profile
+test-air-wind /air-wind/hill
+test-air-wind /air-wind/cube
+test-air-wind /air-wind/gap
+test-air-wind /air-wind/gusts
+test-air-forces /air-forces/coefficients
+test-air-forces /air-forces/terminal
+test-air-forces /air-forces/tipping
+test-air-forces /air-forces/door
+test-air-forces /air-forces/person
+test-air-pane /air-pane/strength
+test-air-pane /air-pane/person
+test-air-smoke /air-smoke/kept
+test-air-smoke /air-smoke/front
+test-air-smoke /air-smoke/plume
+test-air-wave /air-wave/box-modes
+test-air-wave /air-wave/modes-off-lattice
+test-air-wave /air-wave/open-space
+test-air-wave /air-wave/wall
+test-air-wave /air-wave/reverberation
+test-air-wave /air-wave/aperture
+test-air-sound /air-sound/air
+test-air-sound /air-sound/mass-law
+test-air-sound /air-sound/closed-door
+test-air-sound /air-sound/way
+test-air-sound /air-sound/rooms
+test-air-sound /air-sound/room-response
+test-air-sound /air-sound/pitch
+test-air-sound /air-sound/far-ways
+test-air-sound /air-sound/ears
+test-air-join /air/join/wind-noise
+test-air-shot /air/shot/muzzle-level
+test-air-shot /air/shot/muzzle-direction
+test-air-shot /air/shot/suppressor
+test-air-shot /air/shot/crack-times
+test-air-shot /air/shot/crack-shape
+test-air-shot /air/impact/hertz
+test-air-shot /air/impact/casings
+test-air-shot /air/blast/table
+test-air-shot /air/blast/shape
+test-air-shot /air/blast/suction
+test-air-shot /air/blast/rooms
+test-air-shot /air/blast/corner
+test-air-shot /air/blast/advances
+test-air-shot /air/field/decay
+test-air-shot /air/field/ground
+test-air-shot /air/microphone/overload
+test-liquid-flow /liquid/flow/dam-dry
+test-liquid-flow /liquid/flow/dam-wet
+test-liquid-flow /liquid/flow/seiche
+test-liquid-flow /liquid/flow/weir
+test-liquid-flow /liquid/flow/orifice
+test-liquid-flow /liquid/flow/film
+test-liquid-flow /liquid/flow/both-ways
+test-liquid-body /liquid/laws
+test-liquid-body /liquid/body/draft
+test-liquid-body /liquid/body/terminal
+test-liquid-body /liquid/body/added-mass
+test-liquid-body /liquid/body/slam
+test-liquid-sound /liquid/sound/bubble
+test-liquid-sound /liquid/sound/pour
+test-liquid-sound /liquid/bubbles/rising
+test-liquid-particles /liquid/particles/column
+test-liquid-particles /liquid/particles/cup
+test-liquid-particles /liquid/particles/honey
+test-liquid-particles /liquid/particles/drop"
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+# shellcheck disable=SC2329  # xargs calls it
+one () {
+	LRG_PHYSICS_TABLE="$tmp/$1.tsv" G_MESSAGES_DEBUG='' "$bin/$2" -p "$3" >"$tmp/$1.log" 2>&1 || echo "$1 $2 $3" >>"$tmp/failed"
+	# a test that makes no number is one that was renamed
+	[ -s "$tmp/$1.tsv" ] || echo "$1 $2 $3" >>"$tmp/failed"
+}
+export -f one
+export bin tmp
+echo "$tests" | awk '{ printf "%03d %s %s\n", NR, $1, $2 }' | xargs -P "${PHYSICS_JOBS:-4}" -L1 bash -c 'one "$@"' _
+cat "$tmp"/*.tsv >"$tmp/all"
+
+LC_ALL=C.UTF-8 awk -F'\t' '
+{
+	wrong += ($8 != "ok")
+	if (length ($2) > w) w = length ($2)
+	if (length ($3) > s) s = length ($3)
+	line[NR] = $0
+}
+END {
+	form = "%-9s %-" w "s  %-" s "s  %12s %12s %10s %10s  %s\n"
+	printf form, "", "what", "source", "expected", "measured", "error", "allowed", "unit"
+	for (i = 1; i <= NR; i++) {
+		split (line[i], f, "\t")
+		printf form, f[1], f[2], f[3], sprintf ("%.4g", f[5]), sprintf ("%.4g", f[6]), sprintf ("%+.2g", f[6] - f[5]), sprintf ("%.2g", f[7]), f[4] (f[8] == "ok" ? "" : "  WRONG")
+	}
+	printf "%d checks, %d wrong\n", NR, wrong
+}' "$tmp/all"
+
+status=0
+if [ -s "$tmp/failed" ]; then
+	while read -r n t path; do
+		echo "FAILED: $t -p $path"
+		grep -m 3 -E "^not ok|ERROR" "$tmp/$n.log"
+	done <"$tmp/failed"
+	status=1
+fi
+
+# the table for the page: one heading for each area, in the order they come
+org () {
+	LC_ALL=C.UTF-8 awk -F'\t' '
+	!($1 in rows) { area[++n] = $1 }
+	{ rows[$1] = rows[$1] sprintf ("| %s | %s | %.4g | %.4g | %+.2g | %.2g | %s |\n", $2, $3, $5, $6, $6 - $5, $7, $4) }
+	END {
+		for (i = 1; i <= n; i++) {
+			id = area[i]; gsub (/ /, "-", id)
+			printf "** %s%s\n:PROPERTIES:\n:CUSTOM_ID: checks-%s\n:END:\n\n", toupper (substr (area[i], 1, 1)), substr (area[i], 2), id
+			printf "| What | Source | Expected | Measured | Error | Allowed | Unit |\n|-+-+-+-+-+-+-|\n%s\n", rows[area[i]]
+		}
+	}' "$tmp/all"
+}
+
+case $mode in
+--write)
+	[ $status = 0 ] || exit 1
+	org >"$tmp/org"
+	sed -i -e "/^# BEGIN physics/r $tmp/org" -e '/^# BEGIN physics/,/^# END physics/{/^# \(BEGIN\|END\) physics/!d}' "$page" || exit 1
+	echo "wrote $page"
+	;;
+--check)
+	org >"$tmp/org"
+	# the last digits differ between compilers and machines: a measured number
+	# may be off the page by a tenth of what is allowed
+	LC_ALL=C.UTF-8 awk -F' *[|] *' '
+	/^[|]/ && $2 != "What" && NF >= 8 {
+		key = $2 "|" $3 "|" $4 "|" $7 "|" $8
+		if (FNR == NR) { page[key] = page[key] " " $5; next }
+		count[key]++
+		split (page[key], was, " ")
+		k = count[key]
+		if (!(key in page) || !(k in was)) { print "not on the page: " $2; bad++ }
+		else {
+			d = was[k] - $5; if (d < 0) d = -d
+			if (d > 0.1 * $7 + 0.0006 * ($5 < 0 ? -$5 : $5)) { print "stale: " $2 ": the page has " was[k] ", now " $5; bad++ }
+		}
+		seen++
+	}
+	FNR == NR { next }
+	END {
+		for (key in page) { have = split (page[key], was, " "); if (have > count[key]) { split (key, f, "|"); print "no longer checked: " f[1]; bad++ } }
+		printf "%d numbers compared with the page, %d differ\n", seen, bad
+		exit bad > 0
+	}' <(sed -n '/^# BEGIN physics/,/^# END physics/p' "$page") "$tmp/org" || status=1
+	;;
+esac
+exit $status

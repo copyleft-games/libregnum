@@ -177,19 +177,20 @@ lrg_air_material_new_preset (const gchar *preset)
 	return NULL;
 }
 
-LrgAirMaterial *
-lrg_air_material_new_guess (const gchar *hint)
+/* The preset the longest word in @hint stands for: "gypsum-board" over
+ * "board". */
+static const Preset *
+find_preset (const gchar *hint)
 {
-	const Preset     *best = &presets[0];
+	const Preset     *best = NULL;
 	gsize             length = 0;
 	g_autofree gchar *low = NULL;
 	guint             i;
 	guint             k;
 
 	if (hint == NULL)
-		return from_preset (best);
+		return NULL;
 	low = g_ascii_strdown (hint, -1);
-	/* the longest word that occurs wins: "gypsum-board" over "board" */
 	for (i = 0; i < G_N_ELEMENTS (presets); i++)
 	{
 		g_auto(GStrv) words = g_strsplit (presets[i].synonyms, " ", -1);
@@ -206,7 +207,23 @@ lrg_air_material_new_guess (const gchar *hint)
 				length = strlen (words[k]);
 			}
 	}
-	return from_preset (best);
+	return best;
+}
+
+const gchar *
+lrg_air_material_find_preset (const gchar *hint)
+{
+	const Preset *found = find_preset (hint);
+
+	return found != NULL ? found->name : NULL;
+}
+
+LrgAirMaterial *
+lrg_air_material_new_guess (const gchar *hint)
+{
+	const Preset *found = find_preset (hint);
+
+	return from_preset (found != NULL ? found : &presets[0]);
 }
 
 const gchar * const *

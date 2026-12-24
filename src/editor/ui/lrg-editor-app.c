@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include "lrg-editor-app-private.h"
+#include "../lrg-editor-air-private.h"
 #include "../lrg-editor-export.h"
 #include "../lrg-editor-plugin.h"
 #include "lrg-editor-hierarchy-panel.h"
@@ -28,6 +29,7 @@
 #include "lrg-editor-console-panel.h"
 #include "lrg-editor-tiles-panel.h"
 #include "lrg-editor-environment-panel.h"
+#include "lrg-editor-air-panel.h"
 #include "lrg-editor-bake-panel.h"
 #include "lrg-editor-physics-panel.h"
 #include "lrg-editor-mixer-panel.h"
@@ -256,6 +258,7 @@ create_panels (LrgEditorApp *self)
 	make_panel (self, LRG_EDITOR_DESTRUCTION_PANEL_ID, "Destruction", "warning",
 	            LRG_WIDGET (lrg_editor_destruction_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_RENDER_PANEL_ID, "Render", "eye", LRG_WIDGET (lrg_editor_render_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_AIR_PANEL_ID, "Air", "volume", LRG_WIDGET (lrg_editor_air_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_BAKE_PANEL_ID, "Lighting", "refresh", LRG_WIDGET (lrg_editor_bake_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_NAV_PANEL_ID, "Navigation", "arrow-right", LRG_WIDGET (lrg_editor_nav_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_PHYSICS_PANEL_ID, "Physics", "download", LRG_WIDGET (lrg_editor_physics_panel_new (self)), TRUE);
@@ -330,6 +333,7 @@ dock_default (LrgEditorApp *self,
 		{ "sculpt", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "destruction", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "render", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "air", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "sources", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "inspector-2", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "vcs", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
@@ -368,7 +372,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 	static const gchar *order[] = {
 		"viewport", "hierarchy", "inspector", "assets", "console", "problems", "history",
 		"timeline", "sequencer", "profiler", "frame", "code", "debug", "memory", "network",
-		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "destruction", "render", "sources",
+		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "destruction", "render", "air", "sources",
 		"inspector-2", "vcs", "game-view", "scenes", NULL
 	};
 	LrgDockArea   *dock = lrg_editor_window_get_dock (self->window);
@@ -1725,6 +1729,37 @@ editor_create_items (guint *n_items)
 	return items;
 }
 
+/* The parts of the air (lrg-editor-air.c) as a submenu: with the others the
+ * Create menu would not fit a screen. */
+void
+editor_append_air_menu (GMenu       *section,
+                        const gchar *action)
+{
+	g_autoptr(GMenu)     menu = g_menu_new ();
+	g_autoptr(GMenu)     group = g_menu_new ();
+	const EditorAirItem *items;
+	guint                n;
+	guint                i;
+
+	items = editor_air_items (&n);
+	for (i = 0; i <= n; i++)
+	{
+		g_autoptr(GMenuItem) item = NULL;
+
+		if (i == n || items[i].label == NULL)
+		{
+			g_menu_append_section (menu, NULL, G_MENU_MODEL (group));
+			g_clear_object (&group);
+			group = g_menu_new ();
+			continue;
+		}
+		item = g_menu_item_new (items[i].label, NULL);
+		g_menu_item_set_action_and_target_value (item, action, g_variant_new_string (items[i].id));
+		g_menu_append_item (group, item);
+	}
+	g_menu_append_submenu (section, "Air and Liquids", G_MENU_MODEL (menu));
+}
+
 LrgNode *
 editor_app_create_node (LrgEditorApp      *self,
                         const gchar       *name,
@@ -1780,6 +1815,16 @@ editor_app_create_node_kind (LrgEditorApp *self,
 	const EditorCreateItem *items;
 	guint                   n, i;
 
+	if (editor_air_has_item (kind))
+	{
+		/* where the camera looks, like the others */
+		const LrgEditorView *view = &lrg_editor_view_state_get_camera (self->view, -1)->view;
+		const gfloat         at[3] = { parent == NULL ? roundf (view->target[0]) : 0.0f, 0.0f,
+			                           parent == NULL ? roundf (view->target[2]) : 0.0f };
+
+		return editor_air_create (self->editor, kind, at, parent);
+	}
+
 	items = editor_create_items (&n);
 	for (i = 0; i < n; i++)
 	{
@@ -1789,7 +1834,6 @@ editor_app_create_node_kind (LrgEditorApp *self,
 
 		if (items[i].name == NULL || g_strcmp0 (items[i].id, kind) != 0)
 			continue;
-
 		node = editor_app_create_node (self, items[i].name, items[i].kind, items[i].primitive, parent);
 		visual = (node != NULL) ? lrg_node_get_visual (node) : NULL;
 
@@ -2227,6 +2271,7 @@ tick_timers (LrgEditorApp *self,
 	editor_thumbnails_pump (self);
 	/* a film drawn on the GPU: one frame of it per frame of ours */
 	editor_render_pump (self->editor);
+	editor_air_panel_tick (self);
 	autosave_tick (self);
 	if (self->problems_dirty && self->time - self->problems_time > PROBLEMS_DEBOUNCE)
 		editor_app_validate_now (self);

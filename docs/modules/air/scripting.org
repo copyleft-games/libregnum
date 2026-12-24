@@ -1,0 +1,431 @@
+* The air from code
+:PROPERTIES:
+:CUSTOM_ID: air-scripting
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > From code
+#+end_quote
+
+What a game does with the air, in C, Python, JavaScript and Lua. Every piece of code on this page is compiled or run by the tests: C by =make -C tests check-doc-snippets=, the scripts by =tests/test-scripting-air.c=, whose whole scripts are =tests/fixtures/air.py=, =air.js= and =air.lua=. They all use =examples/data/air/start.rlevel=, the two rooms of [[file:start.org][Air from zero]]. Since 0.34.
+
+** A whole program in C
+:PROPERTIES:
+:CUSTOM_ID: air-scripting-c
+:END:
+It loads the level, fires a gun in the next room, opens a bottle, asks how the air is, and writes what a phone in the room records to a file, without a window and without a sound card.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+#include <glib/gstdio.h>
+
+#define RATE  48000
+#define BLOCK (RATE / 60)
+
+static gpointer
+part (LrgWorld3D *world, const gchar *name, GType type)
+{
+	return lrg_entity3d_get_component (lrg_world3d_find_by_name (world, name), type);
+}
+
+int
+main (int argc, char *argv[])
+{
+	const gchar             *path = argc > 1 ? argv[1] : "../examples/data/air/start.rlevel";
+	const gfloat             ear[3] = { 2.0f, 1.6f, 2.0f };
+	const gfloat             ahead[3] = { 1.0f, 0.0f, 0.0f };
+	const gfloat             up[3] = { 0.0f, 1.0f, 0.0f };
+	g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+	g_autoptr(LrgAudioEffect) phone = LRG_AUDIO_EFFECT (lrg_air_microphone_new (LRG_AIR_MICROPHONE_PHONE));
+	g_autoptr(LrgLevel)      level = NULL;
+	g_autoptr(GError)        error = NULL;
+	g_autoptr(LrgWaveData)   wave = NULL;
+	g_autofree gfloat       *samples = g_new0 (gfloat, 2 * RATE * 2);
+	g_autofree gchar        *file = NULL;
+	LrgAirComponent         *air;
+	LrgAirSound             *sound;
+	LrgAirSample             sample;
+	gfloat                   loudest = 0.0f;
+	guint                    i;
+
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+
+	/* a level can have the component already, as this one does */
+	air = lrg_air_component_find (world);
+	g_assert_nonnull (air);
+	g_object_set (air, "smoke", FALSE, "wind-speed", 6.0f, NULL);
+	/* only for files: wait for everything instead of keeping up with a clock */
+	lrg_air_component_set_offline (air, TRUE);
+	g_assert_true (lrg_air_component_prepare (air));
+	sound = lrg_air_sound_component_get_sound (lrg_air_component_get_sound_component (air));
+
+	g_object_set (part (world, "Bottle", LRG_TYPE_AIR_TANK_COMPONENT), "open", TRUE, NULL);
+	for (i = 0; i < 120; i++)
+	{
+		if (i == 30)
+			g_assert_true (lrg_air_gun_component_fire (part (world, "Gun", LRG_TYPE_AIR_GUN_COMPONENT), 3, 0.2));
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		lrg_air_sound_set_listener (sound, ear, ahead, up);
+		lrg_air_sound_update (sound);
+		/* pascal; a game leaves this and the microphone to the component */
+		lrg_air_sound_render_pressure (sound, samples + (gsize) i * 2u * BLOCK, BLOCK, 2);
+	}
+	lrg_audio_effect_process (phone, samples, 120u * BLOCK, 2, RATE);
+
+	g_assert_true (lrg_air_flow_sample (lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air)), ear, &sample));
+	g_print ("%.1f degrees, %.2f %% of carbon dioxide, %.0f Pa against the outside\n", (gdouble) sample.temperature - 273.15,
+	         100.0 * lrg_air_sample_get_fraction (&sample, LRG_AIR_CARBON_DIOXIDE), sample.pressure - 101325.0);
+
+	for (i = 0; i < 2u * 120u * BLOCK; i++)
+		loudest = MAX (loudest, fabsf (samples[i]));
+	g_assert_cmpfloat (loudest, >, 0.1f);
+	g_assert_cmpfloat (loudest, <=, 1.0f);
+	wave = lrg_wave_data_new_from_samples (RATE, 32, 2, (const guint8 *) samples, (gsize) 120u * BLOCK * 2u * sizeof (gfloat));
+	file = argc > 2 ? g_strdup (argv[2]) : g_strdup_printf ("%s/air-%u.wav", g_get_tmp_dir (), g_random_int ());
+	g_assert_true (lrg_wave_data_export_wav (wave, file, &error));
+	if (argc <= 2)
+		(void) g_unlink (file);
+	return 0;
+}
+#+end_src
+
+A game with a window needs less: load the level, =lrg_air_component_prepare()= behind the loading screen, =lrg_world3d_step()= each frame. The sound goes to the mixer by itself. The rest of the loop is [[file:../../guides/load-a-level-in-your-game.org][Load a level in your game]].
+
+** Without a level file
+:PROPERTIES:
+:CUSTOM_ID: air-scripting-made
+:END:
+Everything is a component and can be put on an entity:
+
+#+begin_src c
+void furnish (LrgWorld3D *world);
+
+static void
+put (LrgWorld3D   *world,
+     const gchar  *name,
+     LrgComponent *component,
+     gfloat        x,
+     gfloat        y,
+     gfloat        z)
+{
+	g_autoptr(LrgEntity3D)  entity = lrg_entity3d_new_with_name (name);
+	g_autoptr(LrgComponent) owned = component;
+
+	/* both take a reference of their own */
+	lrg_entity3d_set_position_xyz (entity, x, y, z);
+	lrg_entity3d_add_component (entity, owned);
+	lrg_world3d_add_entity (world, entity);
+}
+
+void
+furnish (LrgWorld3D *world)
+{
+	put (world, "Air", LRG_COMPONENT (lrg_air_component_new (LRG_AIR_QUALITY_MEDIUM)), 0.0f, -0.5f, 0.0f);
+	/* half a cubic metre a second along its -Z */
+	put (world, "Fan", LRG_COMPONENT (lrg_air_vent_component_new (LRG_AIR_VENT_FAN, 0.5f)), 2.0f, 1.0f, 2.0f);
+	/* 1 g of methane a second, no heat */
+	put (world, "Leak", LRG_COMPONENT (lrg_air_source_component_new (LRG_AIR_METHANE, 1.0f, 0.0f)), 3.0f, 0.5f, 1.0f);
+	/* 12 litres of helium at 200 bar */
+	put (world, "Bottle", LRG_COMPONENT (lrg_air_tank_component_new ("helium", 0.012f, 2.0e7f)), 1.0f, 0.4f, 1.0f);
+}
+#+end_src
+
+| Component | Properties | From code |
+|-----------+------------+-----------|
+| =air-vent3d=, =LrgAirVentComponent= | =kind= (=fan=, =supply=, =exhaust=, =through=; =LrgAirVentKind=), =flow= m^{3}/s, =pressure= Pa at which it stalls, =radius= of the grille, =depth= to the air behind it, =running= | =lrg_air_vent_component_new()= |
+| =air-tank3d=, =LrgAirTankComponent= | =gas=, =volume= m^{3}, =pressure= Pa absolute, =temperature=, =hole= m across, =open= | =lrg_air_tank_component_new()=; =lrg_air_tank_component_get_content()= is what is left in it, and kg/s that leave |
+| =air-source3d=, =LrgAirSourceComponent= | =species=, =rate= g/s, =watts= (below 0 it cools), =temperature=, =running= | =lrg_air_source_component_new()= |
+| =air-gun3d= | =firing= is the trigger; =rounds= what is left, to read | =lrg_air_gun_component_fire()= |
+| =air-charge3d= | =lit=: its fuse burns, for =fuse= seconds | =lrg_air_charge_component_detonate()= |
+| =air-pane3d= | =broken= | =lrg_air_pane_component_break()= |
+
+A supply or an exhaust joins its room with the outside however far that is, as its duct would. A =through= joins the air before it with that =depth= metres behind it.
+
+** Looking at it
+:PROPERTIES:
+:CUSTOM_ID: air-scripting-look
+:END:
+A slice is a plane through the air with a number in each place: what the editor draws, and what a game's own map or instrument can:
+
+#+begin_src c
+void draw_wind (LrgWorld3D *world, LrgDebugDraw *draw);
+
+void
+draw_wind (LrgWorld3D   *world,
+           LrgDebugDraw *draw)
+{
+	const gfloat           lo[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat           hi[3] = { 8.2f, 2.5f, 4.0f };
+	LrgAirFlow            *flow = lrg_air_flow_component_get_flow (lrg_air_flow_component_find (world));
+	g_autoptr(LrgAirState) state = lrg_air_flow_ref_state (flow);
+	/* across y at 1.2 m, a value every 25 cm */
+	g_autoptr(LrgAirSlice) slice = lrg_air_slice_new (state, LRG_AIR_QUANTITY_WIND, LRG_AIR_OXYGEN, lo, hi, 1, 1.2f, 0.25f);
+	gfloat                 low;
+	gfloat                 high;
+	gfloat                 value;
+	guint                  width;
+	guint                  height;
+
+	lrg_air_slice_get_size (slice, &width, &height);
+	lrg_air_slice_get_range (slice, &low, &high);
+	/* the same colours from one frame to the next */
+	lrg_air_slice_set_range (slice, 0.0f, 3.0f);
+	if (lrg_air_slice_get_value (slice, width / 2, height / 2, &value))
+	{
+		gfloat color[4];
+
+		lrg_air_slice_get_color (slice, value, color);
+		g_debug ("%.2f %s in the middle, up to %.2f", (gdouble) value, lrg_air_slice_get_unit (slice), (gdouble) high);
+	}
+	lrg_air_slice_debug_draw (slice, draw, 0.6f, TRUE);
+}
+#+end_src
+
+=LrgAirQuantity= is pressure, wind, temperature, smoke or the share of one gas (=LrgAirSpecies=). In walls there is no value.
+
+What is wrong with a level, and what the grid takes things to be, is an =LrgAirReport=. The Air panel, =lrgeditorctl air info= and a test of your own ask the same one:
+
+#+begin_src c
+guint check_level (LrgWorld3D *world);
+
+guint
+check_level (LrgWorld3D *world)
+{
+	g_autoptr(LrgAirReport)   report = lrg_air_report_new (world, NULL);
+	g_autoptr(LrgAirSnapshot) cells = lrg_air_report_ref_snapshot (report);
+	guint                     i;
+
+	for (i = 0; i < lrg_air_report_get_n_findings (report); i++)
+	{
+		const LrgAirFinding *finding = lrg_air_report_get_finding (report, i);
+
+		g_print ("%s\n", finding->text);
+	}
+	for (i = 0; i < lrg_air_report_get_n_guesses (report); i++)
+	{
+		const LrgAirGuess *guess = lrg_air_report_get_guess (report, i);
+
+		if (guess->kind == LRG_AIR_GUESS_NOTHING)
+			g_print ("%s counts as %s\n", guess->name, guess->material);
+	}
+	for (i = 0; cells != NULL && i < lrg_air_snapshot_get_n_rooms (cells); i++)
+	{
+		const LrgAirRoom *room = lrg_air_snapshot_get_room (cells, i);
+
+		if (!room->outside)
+			g_print ("%.0f cubic metres, %.2f s at 1 kHz\n", (gdouble) room->volume, (gdouble) lrg_air_room_get_reverberation (room, 4));
+	}
+	return lrg_air_report_get_n_findings (report);
+}
+#+end_src
+
+A room is =LRG_AIR_FINDING_BARE= when it rings more than 2.5 times as long as DIN 18041 has for rooms to talk in, 0.32 lg V - 0.17 s; the 2.5 is a choice. =lrg_air_report_get_box()= is a box that would hold the level.
+
+** Python
+:PROPERTIES:
+:CUSTOM_ID: air-scripting-python
+:END:
+Everything above by GObject introspection. =GI_TYPELIB_PATH= names the directory of =Libregnum-1.typelib= and =LD_LIBRARY_PATH= that of the library when they are not installed; inside the engine =LrgScriptingPyGObject= runs the same scripts.
+
+#+begin_src python
+import gi
+gi.require_version("Libregnum", "1")
+from gi.repository import GLib, Libregnum as Lrg
+
+STEP = 1.0 / 60.0
+
+
+def load(path):
+    world = Lrg.World3D.new()
+    Lrg.Level.load_world3d(path, world)
+    air = Lrg.AirComponent.find(world)
+    air.props.smoke = False
+    air.props.sound = False                 # a test is not heard; a game leaves this out
+    assert air.prepare()
+    return world, air
+
+
+def part(world, name, kind):
+    return world.find_by_name(name).get_component(kind.__gtype__)
+
+
+def run(world, seconds):
+    for _ in range(round(seconds / STEP)):
+        world.fixed_update(STEP)
+#+end_src
+
+#+begin_src python
+# -- what the air is like somewhere
+found, here = flow.sample([2.0, 1.2, 2.0])
+assert found and not here.outside
+assert abs(here.temperature - 293.15) < 2.0
+assert 0.2 < here.get_fraction(Lrg.AirSpecies.OXYGEN) < 0.21
+
+# -- a fan that is switched on, a bottle that is opened
+part(world, "Vent", Lrg.AirVentComponent).props.running = True
+bottle = part(world, "Bottle", Lrg.AirTankComponent)
+bottle.props.open = True
+run(world, 2.0)
+rate, inside = bottle.get_content()
+assert rate > 0.0 and inside.pressure < 5.0e6
+found, after = flow.sample([2.0, 1.2, 2.0])
+assert after.get_fraction(Lrg.AirSpecies.CARBON_DIOXIDE) > 2.0 * here.get_fraction(Lrg.AirSpecies.CARBON_DIOXIDE)
+
+# -- a gun, and what it does to the window behind the door
+shots = []
+gun = part(world, "Gun", Lrg.AirGunComponent)
+gun.connect("shot", lambda gun, number, time: shots.append((number, time)))
+broken = []
+window = part(world, "Window", Lrg.AirPaneComponent)
+window.connect("broke", lambda pane, pressure: broken.append(pressure))
+assert gun.fire(3, 0.2)
+run(world, 1.0)
+assert [n for n, _ in shots] == [0, 1, 2]
+assert abs(shots[2][1] - shots[0][1] - 0.4) < 1e-6
+assert broken == [0.0] and window.props.broken
+#+end_src
+
+Saving, and a second world that is kept as this one is ([[file:multiplayer.org][multiplayer]]):
+
+#+begin_src python
+# -- saved and loaded
+save = Lrg.SaveContext.new_for_save()
+assert air.save(save)
+text = save.to_string()
+world2, air2 = load(level_path)
+assert air2.load(Lrg.SaveContext.new_for_load(text))
+assert part(world2, "Window", Lrg.AirPaneComponent).props.broken
+assert part(world2, "Gun", Lrg.AirGunComponent).props.rounds == gun.props.rounds
+
+# -- the same level on another machine
+world3, _ = load(level_path)
+host = Lrg.AirNet.new(world, True)
+guest = Lrg.AirNet.new(world3, False)
+assert guest.apply(host.make_state(True))
+assert part(world3, "Window", Lrg.AirPaneComponent).props.broken
+#+end_src
+
+** JavaScript
+:PROPERTIES:
+:CUSTOM_ID: air-scripting-javascript
+:END:
+=gjs=, or =LrgScriptingGjs= in the engine:
+
+#+begin_src js
+const { GLib, Libregnum: Lrg } = imports.gi;
+
+const STEP = 1 / 60;
+
+function check(what, words) {
+    if (!what)
+        throw new Error(words);
+}
+
+function part(world, name, kind) {
+    return world.find_by_name(name).get_component(kind.$gtype);
+}
+
+function run(world, seconds) {
+    for (let i = 0; i < Math.round(seconds / STEP); i++)
+        world.fixed_update(STEP);
+}
+#+end_src
+
+#+begin_src js
+// -- what the air is like somewhere
+let [found, here] = flow.sample([2, 1.2, 2]);
+check(found && Math.abs(here.temperature - 293.15) < 2, `temperature ${here.temperature}`);
+check(Math.abs(here.get_fraction(Lrg.AirSpecies.OXYGEN) - 0.207) < 0.003, 'oxygen');
+
+// -- a fan, a bottle, a tap
+part(world, 'Vent', Lrg.AirVentComponent).running = true;
+const bottle = part(world, 'Bottle', Lrg.AirTankComponent);
+bottle.open = true;
+part(world, 'Tap', Lrg.LiquidSourceComponent).rate = 0.05;
+run(world, 2);
+const [rate, inside] = bottle.get_content();
+check(rate > 0 && inside.pressure < 5e6, `bottle ${rate} ${inside.pressure}`);
+const water = part(world, 'Water', Lrg.LiquidComponent).get_flow();
+check(water.get_volume() > 0.05, `water ${water.get_volume()}`);
+
+// -- a gun and the window
+const shots = [];
+const gun = part(world, 'Gun', Lrg.AirGunComponent);
+gun.connect('shot', (_gun, number, _time) => shots.push(number));
+let broke = 0;
+const pane = part(world, 'Window', Lrg.AirPaneComponent);
+pane.connect('broke', () => broke++);
+check(gun.fire(2, 0.2), 'the gun does not fire');
+run(world, 0.5);
+check(shots.join() === '0,1', `shots ${shots}`);
+check(broke === 1 && pane.broken, 'the window holds');
+#+end_src
+
+** Lua
+:PROPERTIES:
+:CUSTOM_ID: air-scripting-lua
+:END:
+=LrgScriptingLua= knows objects and their properties, no methods. That is why guns, panes and charges have =firing=, =broken= and =lit=. The game hands the parts over by name:
+
+#+begin_src c
+void give_to_lua (LrgScripting *lua, LrgWorld3D *world, const gchar *entity, GType type, const gchar *name);
+
+void
+give_to_lua (LrgScripting *lua,
+             LrgWorld3D   *world,
+             const gchar  *entity,
+             GType         type,
+             const gchar  *name)
+{
+	g_auto(GValue) value = G_VALUE_INIT;
+
+	g_value_init (&value, G_TYPE_OBJECT);
+	g_value_set_object (&value, lrg_entity3d_get_component (lrg_world3d_find_by_name (world, entity), type));
+	lrg_scripting_set_global (lua, name, &value, NULL);
+}
+#+end_src
+
+#+begin_src lua
+local time = 0
+
+function storm()
+  air["wind-speed"] = 20
+  air["wind-heading"] = 0
+end
+
+function update(delta)
+  local before = time
+  time = time + delta
+  local function at(when) return before < when and time >= when end
+
+  if at(0.1) then vent.running = true end
+  if at(0.2) then bottle.open = true end
+  if at(0.3) then tap.rate = 0.05 end
+  if at(0.5) then gun.firing = true end        -- the trigger is pulled
+  if at(1.0) then gun.firing = false end       -- and let go
+  if at(1.2) then storm() end
+  if window.broken and not noticed then
+    noticed = time
+    Log.info("the window broke after " .. time .. " s")
+  end
+end
+#+end_src
+
+What a slice, a sample or a report says is not a property, so a script in Lua gets it from the game in C.
+
+** From the shell, and for agents
+:PROPERTIES:
+:CUSTOM_ID: air-scripting-shell
+:END:
+=lrgeditorctl air ...= ([[file:../../editor/lrgeditorctl.org::#verbs-air][verbs]]) and the MCP tools =air_*= do what the editor's Air panel does, also without a window.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: air-scripting-api
+:END:
+- =lrg_air_vent_kind_get_type()=, =lrg_air_quantity_get_type()=
+- =lrg_air_finding_get_type()=, =lrg_air_finding_copy()=, =lrg_air_finding_free()=, =lrg_air_finding_kind_get_type()=; =lrg_air_guess_get_type()=, =lrg_air_guess_copy()=, =lrg_air_guess_free()=, =lrg_air_guess_kind_get_type()=: a finding or a guess is part of its report until it is copied
+- =lrg_air_material_find_preset()=: the material that a word stands for, =NULL= for none
+- =lrg_air_paths_get_way()=: the points of the way that =lrg_air_paths_find()= found, to draw it

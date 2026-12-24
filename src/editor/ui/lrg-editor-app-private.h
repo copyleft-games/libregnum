@@ -240,6 +240,8 @@ typedef struct
 } EditorCreateItem;
 
 G_GNUC_INTERNAL const EditorCreateItem * editor_create_items (guint *n_items);
+/* "Air and Liquids" below a Create menu; @action takes the kind id. */
+G_GNUC_INTERNAL void     editor_append_air_menu     (GMenu *section, const gchar *action);
 
 /* --- lrg-editor-dialogs.c --- */
 typedef void (*EditorFolderFunc) (LrgEditorApp *self, const gchar *folder, gpointer data);
@@ -295,6 +297,13 @@ G_GNUC_INTERNAL void     editor_thumbnails_clear    (LrgEditorApp *self);
 G_GNUC_INTERNAL void     editor_sources_init        (LrgEditorApp *self);
 G_GNUC_INTERNAL void     editor_sources_dispose     (LrgEditorApp *self);
 G_GNUC_INTERNAL const gchar * editor_entry_type_name (LrgAssetType type, gboolean is_folder);
+
+/* --- lrg-editor-air-panel.c --- */
+G_GNUC_INTERNAL void     editor_air_panel_tick      (LrgEditorApp *app);
+G_GNUC_INTERNAL gchar *  editor_air_panel_warnings  (LrgEditorApp *app, LrgNode *node, gboolean *out_new);
+/* What is wrong with the selected node, under its component of @type; it follows
+ * the look at the level by itself and takes no place without a word. */
+G_GNUC_INTERNAL LrgWidget * editor_air_warning_new  (LrgEditorApp *app, const gchar *type);
 
 /* --- lrg-editor-legacy-input.c --- */
 typedef struct _EditorLegacyInput EditorLegacyInput;

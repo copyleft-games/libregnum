@@ -1374,6 +1374,7 @@ create_submenu (const gchar *action)
 		g_menu_item_set_action_and_target_value (item, action, g_variant_new_string (kinds[i].id));
 		g_menu_append_item (section, item);
 	}
+	editor_append_air_menu (section, action);
 	g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
 	return G_MENU_MODEL (menu);
 }

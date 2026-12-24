@@ -51,6 +51,14 @@ G_GNUC_INTERNAL gboolean      _lrg_air_gas_state_sample (const AirGasState *self
                                                          const gfloat      *point,
                                                          LrgAirSample      *out);
 
+/* Where the air of a fan is seen to come from or to go, instead of a grille with 5
+ * m/s where it takes it: the middle, the way it blows, and m2. */
+G_GNUC_INTERNAL void          _lrg_air_gas_set_grille   (LrgAirGas         *self,
+                                                         guint              fan,
+                                                         const gfloat      *middle,
+                                                         const gfloat      *ahead,
+                                                         gdouble            area);
+
 /* cp - cv and cv (300 K) of what is in @content: J/(m3 K). */
 G_GNUC_INTERNAL void          _lrg_air_heat_capacity    (const gfloat      *content,
                                                          gdouble            temperature,

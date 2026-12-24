@@ -12,6 +12,7 @@
 #include "config.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "../liquid/lrg-liquid-component.h"
@@ -19,9 +20,12 @@
 #include "../save/lrg-saveable.h"
 #include "../save/lrg-save-context.h"
 #include "../world3d/lrg-entity3d.h"
-#include "lrg-air-component.h"
+#include "lrg-air-component-private.h"
+#include "lrg-air-devices-private.h"
 #include "lrg-air-flow-component-private.h"
+#include "lrg-air-names-private.h"
 #include "lrg-air-pane-component-private.h"
+#include "lrg-air-save-private.h"
 #include "lrg-air-share-private.h"
 #include "lrg-air-sound-private.h"
 
@@ -64,8 +68,10 @@ struct _LrgAirComponent
 	gfloat                wind_heading;
 	gfloat                temperature;
 	gfloat                humidity;
+	guint                 seed;            /* of the gusts */
 	gchar                *microphone;
 	gchar                *responses;
+	gchar                *save_id;
 
 	LrgWorld3D           *world;           /* while it is in it */
 	LrgAirSoundComponent *sound;           /* ref; */
@@ -106,6 +112,7 @@ enum
 	PROP_WIND_HEADING,
 	PROP_TEMPERATURE,
 	PROP_HUMIDITY,
+	PROP_SEED,
 	PROP_MICROPHONE,
 	PROP_RESPONSES,
 	PROP_BACKGROUND,
@@ -147,7 +154,7 @@ apply (LrgAirComponent *self)
 
 	if (self->own_flow)
 		g_object_set (self->flow, "wind-speed", self->wind_speed, "wind-heading", self->wind_heading, "temperature", self->temperature,
-		              "humidity", self->humidity, "follow-all", self->follow_all, NULL);
+		              "humidity", self->humidity, "seed", self->seed, "follow-all", self->follow_all, NULL);
 	if (self->own_sound)
 		g_object_set (self->sound, "microphone", self->microphone, "max-sources", s->sources, NULL);
 }
@@ -445,11 +452,13 @@ static const gchar *
 lrg_air_component_get_save_id (LrgSaveable *saveable)
 {
 	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
+	gchar       *id = entity != NULL ? lrg_entity3d_get_path (entity) : NULL;
 
-	/* a new one for an entity without would not be found again */
-	const gchar *guid = entity != NULL ? lrg_entity3d_get_guid (entity) : NULL;
-
-	return guid != NULL ? guid : "air";
+	/* not its GUID: a level written by hand gets another one with each load */
+	g_free (LRG_AIR_COMPONENT (saveable)->save_id);
+	LRG_AIR_COMPONENT (saveable)->save_id = g_strconcat ("air:", id, NULL);
+	g_free (id);
+	return LRG_AIR_COMPONENT (saveable)->save_id;
 }
 
 static void
@@ -521,16 +530,270 @@ find_inside (LrgAirSnapshot   *snap,
 	return lrg_air_snapshot_get_room_at (snap, out) == room->id;
 }
 
-/* What a pane is called in a saved game: the GUID that its level gave it, or
- * the place in the level of one that has none. */
-static gchar *
-name_of_pane (GPtrArray *panes,
-              guint      i)
+GArray *
+_lrg_air_flow_read_rooms (LrgAirFlow *flow)
 {
-	LrgEntity3D *entity = lrg_component_get_entity (g_ptr_array_index (panes, i));
-	const gchar *guid = entity != NULL ? lrg_entity3d_get_guid (entity) : NULL;
+	GArray                   *out = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	guint                     i;
+	guint                     k;
 
-	return guid != NULL ? g_strdup (guid) : g_strdup_printf ("#%u", i);
+	if (flow == NULL || lrg_air_flow_get_grid (flow) == NULL)
+		return out;
+	snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
+	for (i = 0; i < lrg_air_snapshot_get_n_rooms (snap); i++)
+	{
+		const LrgAirRoom *room = lrg_air_snapshot_get_room (snap, i);
+		LrgAirSample      air;
+		gfloat            v[AIR_ROOM_FLOATS];
+
+		if (room->outside || !find_inside (snap, room, v) || !lrg_air_gas_get_room (lrg_air_flow_get_gas (flow), room->id, &air))
+			continue;
+		v[3] = (gfloat) air.pressure;
+		v[4] = air.temperature;
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+			v[5u + k] = air.content[k];
+		g_array_append_vals (out, v, AIR_ROOM_FLOATS);
+	}
+	return out;
+}
+
+void
+_lrg_air_flow_write_rooms (LrgAirFlow   *flow,
+                           const gfloat *numbers,
+                           guint         n_rooms)
+{
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	guint                     i;
+	guint                     k;
+
+	if (lrg_air_flow_get_grid (flow) == NULL)
+		return;
+	snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
+	for (i = 0; i < n_rooms; i++)
+	{
+		const gfloat *v = numbers + i * AIR_ROOM_FLOATS;
+		LrgAirSample  air;
+		guint         room;
+
+		/* a file or a host may be damaged: no room holds more than a gun does */
+		if (!(v[3] >= 0.0f && v[3] <= 1e9f && v[4] >= 1.0f && v[4] <= 1e5f))
+			continue;
+		room = lrg_air_snapshot_get_room_at (snap, v);
+		if (room == 0)
+			continue;
+		memset (&air, 0, sizeof air);
+		air.pressure = v[3];
+		air.temperature = v[4];
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+		{
+			air.content[k] = MAX (v[5u + k], 0.0f);
+			air.density += air.content[k];
+		}
+		(void) lrg_air_gas_fill (lrg_air_flow_get_gas (flow), room, &air);
+	}
+	lrg_air_flow_step (flow, 0.0);
+}
+
+/* The key of something of a thing of the level.  When it is read there may be no
+ * such GUID in the saved game: then the thing had the same name (@ids, NULL to
+ * write). */
+static gchar *
+key_of (const gchar    *what,
+        LrgComponent   *component,
+        LrgSaveContext *context,
+        AirNames       *names)
+{
+	LrgEntity3D      *entity = lrg_component_get_entity (component);
+	gchar            *key = g_strdup_printf ("%s-%s", what, lrg_entity3d_ensure_guid (entity));
+	const gchar      *name = _lrg_air_names_get (names, entity);
+	g_autofree gchar *called = g_strdup_printf ("id-%s", name != NULL ? name : "");
+	const gchar      *guid;
+
+	if (context == NULL || lrg_save_context_has_key (context, key))
+		return key;
+	guid = lrg_save_context_read_string (context, called, NULL);
+	if (guid == NULL)
+		return key;
+	g_free (key);
+	return g_strdup_printf ("%s-%s", what, guid);
+}
+
+/* Gusts, smoke, shards, and what tanks, charges and guns are at. */
+static void
+save_things (LrgAirComponent *self,
+             LrgSaveContext  *context,
+             LrgAirFlow      *flow,
+             AirNames        *names)
+{
+	static const struct { const gchar *key; GType (*type) (void); } kinds[] = {
+		{ "shards", lrg_air_pane_component_get_type }, { "tank", lrg_air_tank_component_get_type },
+		{ "charge", lrg_air_charge_component_get_type }, { "gun", lrg_air_gun_component_get_type }
+	};
+	GHashTableIter iter;
+	gpointer       entity;
+	gpointer       name;
+	guint          i;
+	guint          k;
+
+	g_hash_table_iter_init (&iter, names->by_entity);
+	while (g_hash_table_iter_next (&iter, &entity, &name))
+	{
+		g_autofree gchar *key = g_strdup_printf ("id-%s", (const gchar *) name);
+
+		lrg_save_context_write_string (context, key, lrg_entity3d_ensure_guid (entity));
+	}
+	if (flow != NULL)
+	{
+		gdouble drift[3];
+
+		_lrg_air_wind_get_drift (lrg_air_flow_get_wind (flow), drift);
+		lrg_save_context_write_double (context, "gusts-x", drift[0]);
+		lrg_save_context_write_double (context, "gusts-y", drift[1]);
+		lrg_save_context_write_double (context, "gusts-z", drift[2]);
+		if (lrg_air_flow_component_get_smoke (self->flow) != NULL)
+		{
+			g_autofree gchar *text = _lrg_air_smoke_to_text (lrg_air_flow_component_get_smoke (self->flow));
+
+			if (text != NULL)
+				lrg_save_context_write_string (context, "smoke", text);
+		}
+	}
+	for (k = 0; k < G_N_ELEMENTS (kinds); k++)
+	{
+		g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (self->world, kinds[k].type ());
+
+		for (i = 0; i < all->len; i++)
+		{
+			LrgComponent     *c = g_ptr_array_index (all, i);
+			g_autofree gchar *key = key_of (kinds[k].key, c, NULL, names);
+
+			if (k == 0)
+			{
+				g_autoptr(GArray) shards = _lrg_air_pane_component_get_shards (LRG_AIR_PANE_COMPONENT (c));
+
+				if (shards->len > 0)
+					write_floats (context, key, (const gfloat *) (gpointer) shards->data, shards->len);
+			}
+			else if (k == 1)
+			{
+				LrgAirSample air;
+				gfloat       v[2 + LRG_AIR_N_SPECIES];
+
+				(void) lrg_air_tank_component_get_content (LRG_AIR_TANK_COMPONENT (c), &air);
+				v[0] = (gfloat) air.pressure;
+				v[1] = air.temperature;
+				memcpy (v + 2, air.content, sizeof air.content);
+				write_floats (context, key, v, G_N_ELEMENTS (v));
+			}
+			else if (k == 2)
+			{
+				gboolean gone;
+				gdouble  left;
+				gfloat   v[2];
+
+				_lrg_air_charge_component_get_state (LRG_AIR_CHARGE_COMPONENT (c), &gone, &left);
+				v[0] = gone ? 1.0f : 0.0f;
+				v[1] = (gfloat) left;
+				write_floats (context, key, v, 2);
+			}
+			else
+			{
+				AirGunState       gun;
+				g_autofree gchar *text = NULL;
+
+				_lrg_air_gun_component_get_state (LRG_AIR_GUN_COMPONENT (c), &gun);
+				text = g_strdup_printf ("%u %u %u %" G_GUINT64_FORMAT, gun.rounds, gun.count, gun.first, gun.luck);
+				lrg_save_context_write_string (context, key, text);
+			}
+		}
+	}
+}
+
+static void
+load_things (LrgAirComponent *self,
+             LrgSaveContext  *context,
+             LrgAirFlow      *flow,
+             AirNames        *names)
+{
+	g_autoptr(GPtrArray) panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
+	g_autoptr(GPtrArray) tanks = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_TANK_COMPONENT);
+	g_autoptr(GPtrArray) charges = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_CHARGE_COMPONENT);
+	g_autoptr(GPtrArray) guns = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_GUN_COMPONENT);
+	guint                i;
+	guint                k;
+
+	if (flow != NULL && lrg_save_context_has_key (context, "gusts-x"))
+	{
+		gdouble drift[3];
+
+		drift[0] = lrg_save_context_read_double (context, "gusts-x", 0.0);
+		drift[1] = lrg_save_context_read_double (context, "gusts-y", 0.0);
+		drift[2] = lrg_save_context_read_double (context, "gusts-z", 0.0);
+		if (isfinite (drift[0]) && isfinite (drift[1]) && isfinite (drift[2]))
+			_lrg_air_wind_set_drift (lrg_air_flow_get_wind (flow), drift);
+	}
+	if (flow != NULL)
+	{
+		const gchar *text = lrg_save_context_read_string (context, "smoke", NULL);
+		LrgAirSmoke *smoke = text != NULL ? lrg_air_flow_component_get_smoke (self->flow) : NULL;
+
+		if (smoke != NULL && !_lrg_air_smoke_from_text (smoke, text))
+			g_warning ("LrgAirComponent: the smoke of a saved game cannot be read");
+	}
+	for (i = 0; i < panes->len; i++)
+	{
+		LrgAirPaneComponent *pane = g_ptr_array_index (panes, i);
+		g_autofree gchar    *key = key_of ("shards", LRG_COMPONENT (pane), context, names);
+		const gchar         *text = lrg_save_context_read_string (context, key, NULL);
+		g_autofree gfloat   *v = NULL;
+		guint                n = 1;
+		guint                j;
+
+		for (j = 0; text != NULL && text[j] != '\0'; j++)
+			n += text[j] == ' ';
+		if (text == NULL || n % AIR_SHARD_FLOATS != 0)
+			n = 0;
+		v = g_new0 (gfloat, n + 1u);
+		if (n > 0 && !read_floats (context, key, v, n))
+			n = 0;
+		_lrg_air_pane_component_set_shards (pane, v, n / AIR_SHARD_FLOATS);
+	}
+	for (i = 0; i < tanks->len; i++)
+	{
+		g_autofree gchar *key = key_of ("tank", g_ptr_array_index (tanks, i), context, names);
+		gfloat            v[2 + LRG_AIR_N_SPECIES];
+		LrgAirSample      air;
+
+		if (!read_floats (context, key, v, G_N_ELEMENTS (v)) || v[0] < 0.0f || v[1] < 1.0f)
+			continue;
+		memset (&air, 0, sizeof air);
+		air.pressure = v[0];
+		air.temperature = v[1];
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+		{
+			air.content[k] = MAX (v[2u + k], 0.0f);
+			air.density += air.content[k];
+		}
+		_lrg_air_tank_component_set_content (g_ptr_array_index (tanks, i), &air);
+	}
+	for (i = 0; i < charges->len; i++)
+	{
+		g_autofree gchar *key = key_of ("charge", g_ptr_array_index (charges, i), context, names);
+		gfloat            v[2];
+
+		if (read_floats (context, key, v, 2))
+			_lrg_air_charge_component_set_state (g_ptr_array_index (charges, i), v[0] > 0.5f, v[1]);
+	}
+	for (i = 0; i < guns->len; i++)
+	{
+		g_autofree gchar *key = key_of ("gun", g_ptr_array_index (guns, i), context, names);
+		const gchar      *text = lrg_save_context_read_string (context, key, NULL);
+		AirGunState       gun;
+
+		if (text != NULL && sscanf (text, "%u %u %u %" G_GUINT64_FORMAT, &gun.rounds, &gun.count, &gun.first, &gun.luck) == 4)
+			_lrg_air_gun_component_set_state (g_ptr_array_index (guns, i), &gun);
+	}
 }
 
 static gboolean
@@ -541,46 +804,31 @@ lrg_air_component_save (LrgSaveable     *saveable,
 	LrgAirComponent     *self = LRG_AIR_COMPONENT (saveable);
 	g_autoptr(GPtrArray) panes = NULL;
 	g_autoptr(GPtrArray) liquids = NULL;
-	g_autoptr(GString)   broken = g_string_new (NULL);
+	g_autoptr(AirNames)  names = NULL;
+	g_autoptr(GArray)    rooms = NULL;
 	LrgAirFlow          *flow = self->flow != NULL ? lrg_air_flow_component_get_flow (self->flow) : NULL;
-	guint                n = 0;
 	guint                i;
 
 	(void) error;
 	if (self->world == NULL)
 		return TRUE;
-	if (flow != NULL && lrg_air_flow_get_grid (flow) != NULL)
+	names = _lrg_air_names_new (self->world);
+	rooms = _lrg_air_flow_read_rooms (flow);
+	for (i = 0; i < rooms->len / AIR_ROOM_FLOATS; i++)
 	{
-		g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
+		g_autofree gchar *key = g_strdup_printf ("room-%u", i);
 
-		for (i = 0; i < lrg_air_snapshot_get_n_rooms (snap); i++)
-		{
-			const LrgAirRoom *room = lrg_air_snapshot_get_room (snap, i);
-			LrgAirSample      air;
-			gfloat            v[5 + LRG_AIR_N_SPECIES];
-			g_autofree gchar *key = NULL;
-			guint             k;
-
-			if (room->outside || !find_inside (snap, room, v) || !lrg_air_gas_get_room (lrg_air_flow_get_gas (flow), room->id, &air))
-				continue;
-			v[3] = (gfloat) air.pressure;
-			v[4] = air.temperature;
-			for (k = 0; k < LRG_AIR_N_SPECIES; k++)
-				v[5u + k] = air.content[k];
-			key = g_strdup_printf ("room-%u", n++);
-			write_floats (context, key, v, G_N_ELEMENTS (v));
-		}
+		write_floats (context, key, &g_array_index (rooms, gfloat, i * AIR_ROOM_FLOATS), AIR_ROOM_FLOATS);
 	}
-	lrg_save_context_write_uint (context, "rooms", n);
+	lrg_save_context_write_uint (context, "rooms", rooms->len / AIR_ROOM_FLOATS);
 	panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
 	for (i = 0; i < panes->len; i++)
-		if (_lrg_air_pane_component_is_broken (g_ptr_array_index (panes, i)))
-		{
-			g_autofree gchar *name = name_of_pane (panes, i);
+	{
+		g_autofree gchar *key = key_of ("broken", g_ptr_array_index (panes, i), NULL, names);
 
-			g_string_append_printf (broken, "%s%s", broken->len > 0 ? " " : "", name);
-		}
-	lrg_save_context_write_string (context, "broken-panes", broken->str);
+		lrg_save_context_write_boolean (context, key, _lrg_air_pane_component_is_broken (g_ptr_array_index (panes, i)));
+	}
+	save_things (self, context, flow, names);
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
 	{
@@ -602,62 +850,45 @@ lrg_air_component_load (LrgSaveable     *saveable,
 	const gchar         *text;
 	g_autoptr(GPtrArray) panes = NULL;
 	g_autoptr(GPtrArray) liquids = NULL;
-	g_auto(GStrv)        names = NULL;
+	g_autoptr(AirNames)  names = NULL;
 	LrgAirFlow          *flow;
 	guint                n = MIN ((guint) lrg_save_context_read_uint (context, "rooms", 0), 65535u);
 	guint                i;
-	guint                k;
 
 	(void) error;
 	if (self->world == NULL)
 		return TRUE;
+	names = _lrg_air_names_new (self->world);
 	/* holes first: they make other rooms */
-	text = lrg_save_context_read_string (context, "broken-panes", "");
 	panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
-	names = g_strsplit (text, " ", -1);
 	for (i = 0; i < panes->len; i++)
 	{
-		g_autofree gchar *name = name_of_pane (panes, i);
+		g_autofree gchar *key = key_of ("broken", g_ptr_array_index (panes, i), context, names);
 
-		_lrg_air_pane_component_set_broken (g_ptr_array_index (panes, i), g_strv_contains ((const gchar *const *) names, name));
+		_lrg_air_pane_component_set_broken (g_ptr_array_index (panes, i), lrg_save_context_read_boolean (context, key, FALSE));
 	}
 	(void) lrg_air_component_prepare (self);
 	flow = self->flow != NULL ? lrg_air_flow_component_get_flow (self->flow) : NULL;
 	if (flow != NULL && lrg_air_flow_get_grid (flow) != NULL)
 	{
-		g_autoptr(LrgAirSnapshot) snap = NULL;
+		g_autoptr(GArray) rooms = g_array_new (FALSE, FALSE, sizeof (gfloat));
 
 		(void) lrg_air_grid_sync_world (lrg_air_flow_get_grid (flow), self->world);
 		while (lrg_air_grid_update (lrg_air_flow_get_grid (flow)))
 			;
-		snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
 		/* it takes the new rooms */
 		lrg_air_flow_step (flow, 0.0);
 		for (i = 0; i < n; i++)
 		{
 			g_autofree gchar *key = g_strdup_printf ("room-%u", i);
-			gfloat            v[5 + LRG_AIR_N_SPECIES];
-			LrgAirSample      air;
-			guint             room;
+			gfloat            v[AIR_ROOM_FLOATS];
 
-			/* a file may be damaged: no room holds more than a gun does */
-			if (!read_floats (context, key, v, G_N_ELEMENTS (v)) || v[3] < 0.0f || v[3] > 1e9f || v[4] < 1.0f || v[4] > 1e5f)
-				continue;
-			room = lrg_air_snapshot_get_room_at (snap, v);
-			if (room == 0)
-				continue;
-			memset (&air, 0, sizeof air);
-			air.pressure = v[3];
-			air.temperature = v[4];
-			for (k = 0; k < LRG_AIR_N_SPECIES; k++)
-			{
-				air.content[k] = MAX (v[5u + k], 0.0f);
-				air.density += air.content[k];
-			}
-			(void) lrg_air_gas_fill (lrg_air_flow_get_gas (flow), room, &air);
+			if (read_floats (context, key, v, G_N_ELEMENTS (v)))
+				g_array_append_vals (rooms, v, G_N_ELEMENTS (v));
 		}
-		lrg_air_flow_step (flow, 0.0);
+		_lrg_air_flow_write_rooms (flow, (const gfloat *) (gpointer) rooms->data, rooms->len / AIR_ROOM_FLOATS);
 	}
+	load_things (self, context, flow, names);
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
 	{
@@ -691,6 +922,7 @@ lrg_air_component_finalize (GObject *object)
 	g_clear_object (&self->flow);
 	g_free (self->microphone);
 	g_free (self->responses);
+	g_free (self->save_id);
 	G_OBJECT_CLASS (lrg_air_component_parent_class)->finalize (object);
 }
 
@@ -718,6 +950,7 @@ lrg_air_component_get_property (GObject    *object,
 	case PROP_WIND_HEADING: g_value_set_float (value, self->wind_heading); break;
 	case PROP_TEMPERATURE:  g_value_set_float (value, self->temperature); break;
 	case PROP_HUMIDITY:     g_value_set_float (value, self->humidity); break;
+	case PROP_SEED:         g_value_set_uint (value, self->seed); break;
 	case PROP_MICROPHONE:   g_value_set_string (value, self->microphone); break;
 	case PROP_RESPONSES:    g_value_set_string (value, self->responses); break;
 	case PROP_BACKGROUND:   g_value_set_boolean (value, self->background); break;
@@ -804,6 +1037,7 @@ lrg_air_component_set_property (GObject      *object,
 	case PROP_WIND_HEADING: self->wind_heading = g_value_get_float (value); apply (self); break;
 	case PROP_TEMPERATURE:  self->temperature = g_value_get_float (value); apply (self); break;
 	case PROP_HUMIDITY:     self->humidity = g_value_get_float (value); apply (self); break;
+	case PROP_SEED:         self->seed = g_value_get_uint (value); apply (self); break;
 	case PROP_MICROPHONE:
 		g_free (self->microphone);
 		self->microphone = g_value_dup_string (value);
@@ -961,6 +1195,16 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	properties[PROP_HUMIDITY] = g_param_spec_float ("humidity", NULL, "Relative humidity", 0.0f, 1.0f, 0.5f, rw);
 
 	/**
+	 * LrgAirComponent:seed:
+	 *
+	 * Of the gusts.  The same seed blows the same gusts on every machine and every
+	 * time, a different one others.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SEED] = g_param_spec_uint ("seed", NULL, "Of the gusts", 0, G_MAXUINT, 1, rw);
+
+	/**
 	 * LrgAirComponent:microphone:
 	 *
 	 * #LrgAirSoundComponent:microphone.
@@ -1003,6 +1247,7 @@ lrg_air_component_init (LrgAirComponent *self)
 	self->with_sound = self->with_flow = self->with_smoke = self->follow_all = TRUE;
 	self->temperature = 293.15f;
 	self->humidity = 0.5f;
+	self->seed = 1;
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 }
 

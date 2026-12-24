@@ -183,6 +183,7 @@ TEST_SOURCES := \
 	test-air-flow-limits.c \
 	test-air-join.c \
 	test-air-level.c \
+	test-air-tools.c \
 	test-liquid-body.c \
 	test-liquid-flow.c \
 	test-liquid-level.c \
@@ -430,6 +431,7 @@ TEST_SOURCES := \
 	test-editor-app-sculpt.c \
 	test-editor-app-destruction.c \
 	test-editor-app-studio.c \
+	test-editor-app-air.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \
@@ -541,6 +543,9 @@ TEST_SOURCES := \
 	test-reel.c \
 	test-term.c \
 	test-scripting-native.c
+
+# Each of its scripts runs where its language is built in
+TEST_SOURCES += test-scripting-air.c
 
 # Match the optional scripting sources selected by the library build.
 ifeq ($(HAS_LUAJIT),1)
@@ -678,7 +683,7 @@ LRG_TEST_ARGS := $(foreach path,$(LRG_TEST_SKIP_PATHS) $(LRG_TEST_KNOWN_FAILURES
 # Targets
 # =============================================================================
 
-.PHONY: all run run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-doc-snippets check-sanitize-exit clean
+.PHONY: all run physics physics-write physics-check run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-doc-snippets check-sanitize-exit clean
 
 all: $(TEST_BINARIES)
 
@@ -778,6 +783,17 @@ MCP_LD_PATH := $(MCP_GLIB_DIR)/build:
 else
 MCP_LD_PATH :=
 endif
+
+# Every number of the air and liquid modules that a formula or a paper knows:
+# print the table; put it into docs/modules/air/physics.org; say what is stale
+# there.
+PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-tools air-wind air-forces air-pane air-smoke air-sound \
+	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles),$(TEST_BINARIES))
+
+physics physics-write physics-check: $(PHYSICS_BINARIES)
+	@LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" G_TEST_SRCDIR="$(CURDIR)" \
+		bash ../build-aux/physics-suite.sh "$(CURDIR)/$(patsubst %/,%,$(dir $(firstword $(PHYSICS_BINARIES))))" \
+		$(patsubst physics%,-%,$(filter-out physics,$@))
 
 # The build-system checks describe the host's make, and the API coverage
 # check the source tree (it needs perl, which cross containers lack), not

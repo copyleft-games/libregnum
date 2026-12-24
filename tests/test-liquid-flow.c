@@ -11,6 +11,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define G (9.81)
 
@@ -158,6 +159,12 @@ test_dam (gconstpointer data)
 	}
 	g_test_message ("mean error %.4f m of a dam of 1 m, worst %.3f; at the dam %.4f, true %.4f", sum / n, worst,
 	                depth_at (flow, 32.0f, 0.2f, 2.0f, NULL), 4.0 / 9.0);
+	if (wet)
+		physics_check ("water", "Dam of 1 m onto 0.1 m of water, 4 s, off on average", "Stoker 1957", "mm", 0.0,
+		               1e3 * sum / n, 10.0);
+	else
+		physics_check ("water", "Dam of 1 m onto dry ground, 4 s, off on average", "Ritter 1892", "mm", 0.0,
+		               1e3 * sum / n, 10.0);
 	g_assert_cmpfloat (sum / n, <, 0.01);
 	/* the even stretch behind the bore, from 0.11 to 0.99 c t */
 	if (wet)
@@ -267,6 +274,8 @@ test_seiche (void)
 	}
 	g_test_message ("period %.3f s, true %.3f; after %.1f periods %.0f %% of the height", (last_zero - first_zero) / zeros,
 	                period, 60.0 / period, 100.0 * top[1] / top[0]);
+	physics_check ("water", "Longest wave of a basin of 16 m", "2 L / sqrt (g h)", "s", period,
+	               (last_zero - first_zero) / zeros, 0.01 * period);
 	g_assert_cmpfloat_with_epsilon ((last_zero - first_zero) / zeros, period, 0.01 * period);
 	g_assert_cmpfloat (top[1] / top[0], >, 0.8);
 	check_books (flow);
@@ -324,6 +333,8 @@ test_weir (void)
 	run (flow, 120.0);
 	head = depth_at (flow, 6.0f, 0.5f, 2.0f, NULL) - 1.0;
 	g_test_message ("1 m3/s over 4 m: head %.4f m, true %.4f", head, pow (0.25 / (0.5443 * sqrt (G)), 2.0 / 3.0));
+	physics_check ("water", "Weir of 4 m, 1 m³/s, head", "critical flow", "m", pow (0.25 / (0.5443 * sqrt (G)), 2.0 / 3.0),
+	               head, 0.02);
 	g_assert_cmpfloat_with_epsilon (head, pow (0.25 / (0.5443 * sqrt (G)), 2.0 / 3.0), 0.02);
 	check_books (flow);
 	{
@@ -373,6 +384,8 @@ test_orifice (void)
 	/* the head counts from the middle of the hole */
 	want = 64.0 / (0.61 * 0.25 * sqrt (2.0 * G)) * 2.0 * (sqrt (h0 - 0.25) - sqrt (h1 - 0.25));
 	g_test_message ("from %.2f to %.2f m in %.1f s, true %.1f", h0, h1, t, want);
+	physics_check ("water", "Tank empties through 0.25 m² in", "0.61 A sqrt (2 g h)", "s", want,
+	               t, 0.12 * want);
 	g_assert_cmpfloat_with_epsilon (t, want, 0.12 * want);
 	check_books (flow);
 }
@@ -412,6 +425,8 @@ test_film (void)
 	h = depth_at (flow, 14.0f, 3.0f, 2.0f, NULL);
 	want = cbrt (3.0 * (10.0 / 1420.0) * (rate / 4.0) / (G * 0.1));
 	g_test_message ("film of honey %.4f m, true %.4f", h, want);
+	physics_check ("water", "Honey on a slope of 1 in 10, depth", "Nusselt's film", "mm", want * 1e3,
+	               h * 1e3, 100.0 * want);
 	g_assert_cmpfloat_with_epsilon (h, want, 0.1 * want);
 	check_books (flow);
 }
@@ -652,6 +667,8 @@ test_both_ways (void)
 	                depth_at (pool, 1.0f, 1.0f, 1.0f, NULL), 1.5 + 0.4 / 0.9982 / 64.0, high,
 	                depth_at (pool, 1.0f, 1.0f, 1.0f, NULL) - p[1] + 0.4, 0.4 / 0.9982);
 	g_assert_cmpfloat_with_epsilon (depth_at (pool, 1.0f, 1.0f, 1.0f, NULL), 1.5 + 0.4 / 0.9982 / 64.0, 0.002);
+	physics_check ("water", "Crate in a closed pool, draft", "Archimedes", "m", 0.4 / 0.9982,
+	               depth_at (pool, 1.0f, 1.0f, 1.0f, NULL) - p[1] + 0.4, 0.01);
 	g_assert_cmpfloat_with_epsilon (depth_at (pool, 1.0f, 1.0f, 1.0f, NULL) - p[1] + 0.4, 0.4 / 0.9982, 0.01);
 	g_assert_cmpfloat (high, >, 1.52);
 	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (pool), volume, 0.001 * volume);
@@ -676,6 +693,8 @@ test_both_ways (void)
 			slope += (depth_at (pool, 7.5f, 1.0f, 4.0f, NULL) - depth_at (pool, 0.5f, 1.0f, 4.0f, NULL)) / 7.0 / 2502.0;
 		}
 		g_test_message ("wind of 20 m/s tilts it by %.3g, true %.3g", slope, want);
+		physics_check ("water", "Wind of 20 m/s tilts a pool by", "stress / (rho g h)", "mm/m", want * 1e3,
+		               slope * 1e3, 100.0 * want);
 		g_assert_cmpfloat_with_epsilon (slope, want, 0.1 * want);
 		lrg_liquid_flow_set_wind (pool, NULL, NULL, NULL);
 	}

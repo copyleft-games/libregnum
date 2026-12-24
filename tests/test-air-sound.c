@@ -16,6 +16,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define RATE  48000u
 #define SPEED 343.2
@@ -398,6 +399,8 @@ test_air (void)
 
 			g_test_message ("%.0f C, %.0f %%, %.0f Hz: %.2f dB/km, table %.1f", (gdouble) table[i].celsius,
 			                100.0 * (gdouble) table[i].humidity, (gdouble) f, (gdouble) found, (gdouble) table[i].loss[b]);
+			physics_check ("sound", physics_words ("Loss in air of %.0f °C, %.0f %%, %.0f Hz", (gdouble) table[i].celsius, 100.0 * (gdouble) table[i].humidity, floor ((gdouble) lrg_air_band_frequency (b) + 0.5)), "ISO 9613-2, table 2", "dB/km", table[i].loss[b],
+			               found, 0.051 + 0.005 * table[i].loss[b]);
 			g_assert_cmpfloat (fabsf (found - table[i].loss[b]), <, 0.051f + 0.005f * table[i].loss[b]);
 		}
 }
@@ -446,6 +449,8 @@ test_mass_law (void)
 
 		g_test_message ("door of 12 kg/m2, %.0f Hz: %.1f dB, mass law %.1f", (gdouble) lrg_air_band_frequency (b), (gdouble) loss[b],
 		                (gdouble) law);
+		physics_check ("sound", physics_words ("Door of 12 kg/m², %.0f Hz", floor ((gdouble) lrg_air_band_frequency (b) + 0.5)), "mass law, 20 lg (m f) - 47", "dB", law,
+		               loss[b], 0.02);
 		g_assert_cmpfloat_with_epsilon (loss[b], law, 0.02f);
 	}
 	g_assert_cmpuint (lrg_air_snapshot_get_wall_loss (shut, left_wall, outside, loss), ==, 2);
@@ -503,6 +508,8 @@ test_closed_door (void)
 		}
 		g_test_message ("%.0f Hz: next room %.1f dB, balance %.1f", f, 10.0 * log10 (c / a), law);
 		/* the share of the door is found by 400 rays */
+		physics_check ("sound", physics_words ("Next room through a shut door, %.0f Hz", f), "energy balance", "dB", law,
+		               10.0 * log10 (c / a), 1.5);
 		g_assert_cmpfloat (fabs (10.0 * log10 (c / a) - law), <, 1.5);
 	}
 }
@@ -540,6 +547,8 @@ test_way (void)
 	g_test_message ("way %.3f m, by hand %.3f, %u bends; from %.2f %.2f %.2f", (gdouble) path.length, length, path.n_bends,
 	                (gdouble) path.toward[0], (gdouble) path.toward[1], (gdouble) path.toward[2]);
 	g_assert_false (path.in_sight);
+	physics_check ("sound", "Way round a wall", "geometry", "m", length,
+	               path.length, 0.06);
 	g_assert_cmpfloat (fabs (path.length - length), <, 0.06);
 	/* through the door, not through the wall */
 	g_assert_cmpfloat_with_epsilon (path.toward[0], (gfloat) (-3.0 / hypot (3.0, 2.15)), 0.03f);
@@ -651,6 +660,8 @@ test_rooms (void)
 		rate = log ((gdouble) decay[2u * bins + 50u] / decay[2u * bins + 550u]) / 0.5;
 		g_test_message ("one room: %.2f dB, 16 pi / A is %.2f less what is gone before the first arrival; T60 %.3f s, Eyring %.3f",
 		                10.0 * log10 (sum), 10.0 * log10 (16.0 * G_PI / absorbs), 13.816 / rate, 55.26 * volume / (SPEED * absorbs));
+		physics_check ("sound", "Reverberation of an even room, 250 Hz", "Eyring", "s", 55.26 * volume / (SPEED * absorbs),
+		               13.816 / rate, 0.02 * 55.26 * volume / (SPEED * absorbs));
 		g_assert_cmpfloat (fabs (13.816 / rate / (55.26 * volume / (SPEED * absorbs)) - 1.0), <, 0.02);
 		g_assert_cmpfloat (fabs (sum / (16.0 * G_PI / absorbs * exp (-SPEED * absorbs / (4.0 * volume) * 4.06 / SPEED)) - 1.0), <, 0.05);
 	}
@@ -677,6 +688,8 @@ test_rooms (void)
 			c += there[2u * bins + i];
 		}
 		g_test_message ("two rooms: %.2f dB, balance %.2f", 10.0 * log10 (c / a), law);
+		physics_check ("sound", "Next room through an open door", "S / (A + S)", "dB", law,
+		               10.0 * log10 (c / a), 1.0);
 		g_assert_cmpfloat (fabs (10.0 * log10 (c / a) - law), <, 1.0);
 	}
 }
@@ -817,6 +830,10 @@ test_room_response (void)
 			time = echogram_time (modes, 3000);
 			g_test_message ("%.0f Hz: T60 %.2f s, modes %.2f (Eyring %.2f); level %.1f dB, modes %.1f", f, found, time, eyring,
 			                level[b], sum);
+			physics_check ("sound", physics_words ("Bare room of 81 m³, reverberation, %.0f Hz", floor (f + 0.5)), "sum of its modes", "s", time,
+			               found, 0.25 * time);
+			physics_check ("sound", physics_words ("The same, level, %.0f Hz", floor (f + 0.5)), "sum of its modes", "dB", sum,
+			               level[b], 3.0);
 			g_assert_cmpfloat (fabs (found / time - 1.0), <, 0.25);
 			g_assert_cmpfloat (fabs (level[b] - sum), <, 3.0);
 		}
@@ -827,6 +844,10 @@ test_room_response (void)
 			const gdouble heard = all - 60.0 * sqrt (5.1 * 5.1 + 2.1 * 2.1 + 3.6 * 3.6) / SPEED / eyring;
 
 			g_test_message ("%.0f Hz: T60 %.2f s, Eyring %.2f; level %.1f dB, diffuse %.1f", f, found, eyring, level[b], heard);
+			physics_check ("sound", physics_words ("Bare room of 81 m³, reverberation, %.0f Hz", floor (f + 0.5)), "Eyring", "s", eyring,
+			               found, 0.2 * eyring);
+			physics_check ("sound", physics_words ("The same, level, %.0f Hz", floor (f + 0.5)), "16 pi / A, Barron and Lee", "dB", heard,
+			               level[b], 2.0);
 			g_assert_cmpfloat (fabs (found / eyring - 1.0), <, 0.2);
 			g_assert_cmpfloat (fabs (level[b] - heard), <, 2.0);
 		}
@@ -1465,6 +1486,8 @@ test_pitch (void)
 			const gdouble law = 1000.0 / (1.0 - speed / SPEED);
 
 			g_test_message ("%+.0f m/s: %.2f Hz, Doppler %.2f", speed, found, law);
+			physics_check ("sound", physics_words ("1 kHz from a source at %+.0f m/s", speed), "Doppler", "Hz", law,
+			               found, 1.0);
 			g_assert_cmpfloat (fabs (found - law), <, 1.0);
 		}
 		lrg_air_sound_stop (sound, id);
@@ -1646,6 +1669,8 @@ test_far_ways (void)
 		g_assert_false (path.in_sight);
 		g_test_message ("%.0f m away: way %.2f m, by hand %.2f; %.1f dB at 1 kHz", (gdouble) (source[2] - listener[2]), (gdouble) path.length,
 		                law, (gdouble) path.loss[4]);
+		physics_check ("sound", physics_words ("Way over a house, %.0f m apart", (gdouble) (source[2] - listener[2])), "geometry", "m", law,
+		               path.length, 0.02 * law);
 		g_assert_cmpfloat (fabs (path.length - law), <, 0.02 * law);
 		for (b = 0; b < LRG_AIR_N_BANDS; b++)
 			g_assert_cmpfloat (path.loss[b] - lrg_air_attenuation (lrg_air_band_frequency (b), 293.15f, 0.5f, 101325.0f) * path.length, <,
@@ -1709,6 +1734,8 @@ test_ears (void)
 		}
 		g_test_message ("%.0f degrees: %.0f us between the ears, Woodworth %.0f; 63 Hz %+.1f dB, 4 kHz %+.1f dB", (gdouble) degrees[a],
 		                (when[0] - when[1]) / RATE * 1e6, law, in_right[0] - in_left[0], in_right[6] - in_left[6]);
+		physics_check ("sound", physics_words ("Between the ears, %.0f degrees to the side", (gdouble) degrees[a]), "Woodworth", "us", law,
+		               (when[0] - when[1]) / RATE * 1e6, 25.0);
 		g_assert_cmpfloat (fabs ((when[0] - when[1]) / RATE * 1e6 - law), <, 25.0);
 		if (a == 0)
 			g_assert_cmpfloat (fabs (in_right[6] - in_left[6]), <, 0.1);

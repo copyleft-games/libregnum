@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 static guint
 box (LrgAirGrid *grid,
@@ -65,10 +66,14 @@ test_profile (void)
 	lrg_air_wind_set_velocity (wind, 0.0f, -10.0f);
 	g_object_set (wind, "roughness", 0.05f, "turbulence", 0.0f, NULL);
 	lrg_air_wind_sample (wind, low, v);
-	near ("m/s at 2 m", -v[2], 10.0 * log (2.0 / 0.05) / log (10.0 / 0.05), 0.01);
+	physics_check ("wind", "Wind at 2 m, 10 m/s at 10 m", "EN 1991-1-4, log profile", "m/s",
+	               10.0 * log (2.0 / 0.05) / log (10.0 / 0.05),
+	               -v[2], 0.01 * fabs (10.0 * log (2.0 / 0.05) / log (10.0 / 0.05)));
 	g_assert_cmpfloat (fabsf (v[0]), <, 1e-3f);
 	lrg_air_wind_sample (wind, high, v);
-	near ("m/s at 50 m", -v[2], 10.0 * log (50.0 / 0.05) / log (10.0 / 0.05), 0.01);
+	physics_check ("wind", "Wind at 50 m, 10 m/s at 10 m", "EN 1991-1-4, log profile", "m/s",
+	               10.0 * log (50.0 / 0.05) / log (10.0 / 0.05),
+	               -v[2], 0.01 * fabs (10.0 * log (50.0 / 0.05) / log (10.0 / 0.05)));
 }
 
 /* A round hill, 12 m high, 30 m from the top to where it is half as high.
@@ -148,6 +153,8 @@ test_hill (void)
 		more = v[0] / open - 1.0;
 		g_test_message ("%.0f m above the top: faster by %.3f, Taylor and Lee %.3f", (gdouble) up, more,
 		                1.6 * 12.0 / 30.0 * exp (-4.0 * up / 30.0));
+		physics_check ("wind", physics_words ("%.0f m over a hill of 12 m, faster by", (gdouble) up), "Taylor and Lee 1984", "", 1.6 * 12.0 / 30.0 * exp (-4.0 * up / 30.0),
+		               more, 0.13);
 		g_assert_cmpfloat (fabs (more - 1.6 * 12.0 / 30.0 * exp (-4.0 * up / 30.0)), <, 0.13);
 		g_assert_cmpfloat (more, >, 0.0);
 	}
@@ -209,9 +216,13 @@ test_cube (void)
 
 	/* a house three times as wide: Fackrell 1984, 1.8 W / (1 + 0.24 W / H) =
 	 * 3.14 heights */
-	near ("heights to where the air no longer turns back, wide house", dead_air (12.0f, &wind), 3.14, 0.2);
+	physics_check ("wind", "Dead air behind a house three times as wide", "Fackrell 1984", "heights",
+	               3.14,
+	               dead_air (12.0f, &wind), 0.2 * fabs (3.14));
 	g_clear_object (&wind);
-	near ("the same behind a cube", dead_air (4.0f, &wind), 1.5, 0.15);
+	physics_check ("wind", "Dead air behind a cube", "Castro and Robins 1977; Martinuzzi and Tropea 1993", "heights",
+	               1.5,
+	               dead_air (4.0f, &wind), 0.15 * fabs (1.5));
 	lrg_air_wind_sample (wind, p, v);
 	g_test_message ("5 sides behind: %.1f m/s at 1 m", (gdouble) v[0]);
 	g_assert_cmpfloat (v[0], >, 3.0f);
@@ -269,7 +280,9 @@ test_gap (void)
 
 	/* the walls */
 	free_push = 0.5 * 1.2 * pow (10.0 * log (8.05 / 0.05) / log (10.05 / 0.05), 2.0);
-	near ("Pa on the front", lrg_air_wind_get_pressure (wind, front, west), 0.603 * free_push, 0.02);
+	physics_check ("wind", "Push on the front of a house", "Swami and Chandra 1988", "Pa",
+	               0.603 * free_push,
+	               lrg_air_wind_get_pressure (wind, front, west), 0.02 * fabs (0.603 * free_push));
 	g_assert_cmpfloat (lrg_air_wind_get_pressure (wind, wall, east), <, -0.2 * free_push);
 	g_test_message ("on a house in the lee: %.1f Pa", lrg_air_wind_get_pressure (wind, third, west));
 	g_assert_cmpfloat (lrg_air_wind_get_pressure (wind, third, west), <, 0.15 * free_push);
@@ -372,6 +385,8 @@ test_gusts (void)
 			}
 		}
 		g_test_message ("%.2f to %.2f Hz: %.4f m2/s, von Karman %.4f", bands[b][0], bands[b][1], got, want);
+		physics_check ("wind", physics_words ("Gusts of %.2g to %.2g Hz, against the spectrum", bands[b][0], bands[b][1]), "von Karman", "x", 1.0,
+		               got / want, got > want ? 0.5 : 0.35);
 		g_assert_cmpfloat (got / want, >, 0.65);
 		g_assert_cmpfloat (got / want, <, 1.5);
 	}

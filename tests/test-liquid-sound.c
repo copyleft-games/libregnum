@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define RATE (48000)
 
@@ -103,6 +104,8 @@ test_bubble (void)
 		fall = rms (&x[600 + n], 2 * n) / rms (&x[600], 2 * n);
 		g_test_message ("bubble %.0f mm: %.0f Hz, true %.0f; %.4f Pa at first, true %.4f; falls to %.3f, true %.3f", r * 1000.0, at, f,
 		                peak, 1.204 * volume / (2.0 * G_PI), fall, exp (-0.5));
+		physics_check ("bubbles", physics_words ("Note of a bubble of %.0f mm", r * 1000.0), "Minnaert", "Hz", f,
+		               at, 0.012 * f);
 		g_assert_cmpfloat_with_epsilon (at, f, 0.012 * f);
 		g_assert_cmpfloat (peak, <, 1.01 * 1.204 * volume / (2.0 * G_PI));
 		g_assert_cmpfloat (peak, >, 0.75 * 1.204 * volume / (2.0 * G_PI));
@@ -157,6 +160,8 @@ test_pour (void)
 		lrg_liquid_sound_render (weir, FALSE, x, RATE * 2);
 		got = decibel (rms (x, RATE * 2)) + 11.0 - 10.0 * log10 (5.1);
 		g_test_message ("weir: %.1f dB of power a metre, measured 74 to 78", got);
+		physics_check ("bubbles", "Weir, power of a metre of it", "measured, 74 to 78", "dB", 76.0,
+		               got, 2.0);
 		g_assert_cmpfloat (got, >, 74.0);
 		g_assert_cmpfloat (got, <, 78.0);
 	}
@@ -354,6 +359,8 @@ test_rising (void)
 	g_test_message ("%.3f l after %.1f s, true %.3f l", out * 1000.0, when, 1.0 + 998.2 * 9.81 * 10.0 / 101325.0);
 	g_assert_cmpfloat_with_epsilon (out, (1.0 + 998.2 * 9.81 * 10.0 / 101325.0) * 1e-3, 2e-5);
 	/* 0.235 m/s after Clift, Grace and Weber */
+	physics_check ("bubbles", "A litre of air let out 10 m down", "Boyle", "l", 1.0 + 998.2 * 9.81 * 10.0 / 101325.0,
+	               out * 1e3, 0.02);
 	g_assert_cmpfloat_with_epsilon (10.0 / when, 0.235, 0.02);
 
 	lrg_liquid_bubbles_set_sound (pot, sound);
@@ -371,6 +378,8 @@ test_rising (void)
 	}
 	g_test_message ("%.3f g/s of steam at %.2f K, true 0.886; %.1f dB at 1 m", steam * 100.0,
 	                lrg_liquid_bubbles_get_temperature (pot), decibel (sqrt (loud)));
+	physics_check ("bubbles", "Steam of 2 kW", "latent heat", "g/s", 0.886,
+	               steam * 100.0, 0.01);
 	g_assert_cmpfloat_with_epsilon (steam * 100.0, 0.886, 0.01);
 	g_assert_cmpfloat_with_epsilon (lrg_liquid_bubbles_get_temperature (pot), 373.15, 0.01);
 	g_assert_cmpfloat (decibel (sqrt (loud)), >, 35.0);

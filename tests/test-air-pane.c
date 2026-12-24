@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 static void
 near (const gchar *what,
@@ -30,8 +31,12 @@ near (const gchar *what,
 static void
 test_strength (void)
 {
-	near ("Pa that break 4 mm, 1 x 1 m", lrg_air_pane_get_strength (1.0, 1.0, 0.004, 45e6), 45e6 * 1.6e-5 / (6.0 * 0.04495), 0.005);
-	near ("1 x 2 m", lrg_air_pane_get_strength (1.0, 2.0, 0.004, 45e6), 45e6 * 1.6e-5 / (6.0 * 0.1003), 0.005);
+	physics_check ("glass", "Pressure that breaks a pane of 1 x 1 m, 4 mm, 45 MPa", "Timoshenko, plate", "Pa",
+	               45e6 * 1.6e-5 / (6.0 * 0.04495),
+	               lrg_air_pane_get_strength (1.0, 1.0, 0.004, 45e6), 0.005 * fabs (45e6 * 1.6e-5 / (6.0 * 0.04495)));
+	physics_check ("glass", "The same, 1 x 2 m", "Timoshenko, plate", "Pa",
+	               45e6 * 1.6e-5 / (6.0 * 0.1003),
+	               lrg_air_pane_get_strength (1.0, 2.0, 0.004, 45e6), 0.005 * fabs (45e6 * 1.6e-5 / (6.0 * 0.1003)));
 	near ("2 x 1 m, 8 mm", lrg_air_pane_get_strength (2.0, 1.0, 0.008, 45e6), 4.0 * 45e6 * 1.6e-5 / (6.0 * 0.1003), 0.005);
 	near ("a strip", lrg_air_pane_get_strength (10.0, 0.5, 0.004, 45e6), 45e6 * 1.6e-5 / (0.75 * 0.25), 0.005);
 }
@@ -231,7 +236,9 @@ test_person (void)
 		if (turn == 0)
 			g_assert_cmpfloat (v[0], ==, 0.0f);
 		if (turn == 1)
-			near ("the wind that is left holds the shoes", 37.0 - v[0], 35.0, 0.03);
+			physics_check ("glass", "Wind that carries a person off, less their speed", "friction against drag", "m/s",
+			               35.0,
+			               37.0 - v[0], 0.03 * fabs (35.0));
 		if (turn == 2)
 			near ("speed in the end: 1 / (1 / U + k t)", 20.0 - v[0], 1.0 / (1.0 / 20.0 + 0.5 * 1.2 * 0.6 / 75.0 * 60.0), 0.03);
 		g_assert_cmpfloat (v[0], <, speeds[turn]);

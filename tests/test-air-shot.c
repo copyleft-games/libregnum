@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 #include <glib/gstdio.h>
+#include "lrg-physics-check.h"
 
 #define RATE LRG_AIR_PULSE_RATE
 
@@ -127,6 +128,8 @@ test_muzzle_level (void)
 		}
 		level = sum / 10.0;
 		g_test_message ("%s: %.1f dB, published %.1f", guns[g].name, level, guns[g].level);
+		physics_check ("shots", physics_words ("%s, 3 m ahead, over 10 ms", guns[g].name), "Maher 2025", "dB", guns[g].level,
+		               level, guns[g].within);
 		g_assert_cmpfloat_with_epsilon (level, guns[g].level, guns[g].within);
 	}
 }
@@ -194,6 +197,8 @@ test_muzzle_direction (void)
 			last = level;
 		}
 		g_test_message ("%s: %.1f dB less behind, published %.0f", guns[g].name, front - level, guns[g].loss);
+		physics_check ("shots", physics_words ("%s, less behind", guns[g].name), "Maher 2025", "dB", guns[g].loss,
+		               front - level, 1.5);
 		g_assert_cmpfloat_with_epsilon (front - level, guns[g].loss, 1.5);
 
 		/* the same as octave gains: high notes bend less */
@@ -241,6 +246,8 @@ test_suppressor (void)
 	gdouble                   less = db (peak_of (a, n)) - db (peak_of (b, m));
 
 	g_test_message ("suppressor: %.1f dB", less);
+	physics_check ("shots", "Suppressor, peak at the side", "Murphy et al. 2018, 17 to 24", "dB", 20.5,
+	               less, 4.5);
 	g_assert_cmpfloat (less, >, 16.0);
 	g_assert_cmpfloat (less, <, 25.0);
 }
@@ -270,6 +277,10 @@ test_crack_times (void)
 	g_test_message ("crack from %.2f m after %.2f ms, %.2f ms before the blast", crack.position[0], crack.arrival * 1e3,
 	                (blast - crack.arrival) * 1e3);
 	g_assert_cmpfloat_with_epsilon (crack.position[0], 4.75, 0.05);
+	physics_check ("shots", ".308 past a microphone, crack after the shot", "Maher 2006", "ms", 18.0,
+	               crack.arrival * 1e3, 0.1);
+	physics_check ("shots", "The same, crack before the blast", "Maher 2006, measured", "ms", 4.39,
+	               (blast - crack.arrival) * 1e3, 0.1);
 	g_assert_cmpfloat_with_epsilon (crack.arrival, 0.0180, 0.0001);
 	g_assert_cmpfloat_with_epsilon (blast - crack.arrival, 0.00439, 0.0001);
 
@@ -305,6 +316,10 @@ test_crack_shape (void)
 	                near_by.duration * 1e6, off.peak, off.duration * 1e6);
 	/* DuMond et al. (JASA 18, 1946) measured: pressure falls as the distance
 	 * to the power 3/4, duration grows as its fourth root; 16 m: 1/8 and 2 */
+	physics_check ("shots", "Crack at 16 m, pressure against 1 m", "DuMond et al. 1946, r^(-3/4)", "x", 0.125,
+	               off.peak / near_by.peak, 0.004);
+	physics_check ("shots", "The same, how long", "DuMond et al. 1946, r^(1/4)", "x", 2.0,
+	               off.duration / near_by.duration, 0.03);
 	g_assert_cmpfloat_with_epsilon (off.peak / near_by.peak, 0.125, 0.004);
 	g_assert_cmpfloat_with_epsilon (off.duration / near_by.duration, 2.0, 0.05);
 	/* less than 200 us near a rifle bullet: Maher (2006) */
@@ -344,6 +359,8 @@ test_impact_hertz (void)
 	blow.speed = 0.1;
 	touch = lrg_impact_get_contact_time (&blow);
 	g_test_message ("steel on steel: %.1f us, Hertz %.1f", touch * 1e6, expected * 1e6);
+	physics_check ("shots", "Steel on steel, contact", "Hertz", "us", expected * 1e6,
+	               touch * 1e6, 0.01 * expected * 1e6);
 	g_assert_cmpfloat_with_epsilon (touch, expected, 0.01 * expected);
 }
 
@@ -399,6 +416,8 @@ test_impact_casings (void)
 	}
 	g_test_message ("9 mm: %.0f Hz by the formula, %.0f Hz in the sound; tile %.1f dB peak at 1 m, wood %.1f, carpet %.1f",
 	                f, note, db (peak_of (tile, n)), db (peak_of (wood, k)), db (peak_of (carpet, m)));
+	physics_check ("shots", "Note of a 9 mm casing", "Rayleigh's ring", "Hz", f,
+	               note, 0.06 * f);
 	g_assert_cmpfloat_with_epsilon (note, f, 0.06 * f);
 
 	/* larger calibre, lower note */
@@ -565,6 +584,8 @@ test_blast_table (void)
 			sum += lrg_blast_wave_get_pressure (&wave, (k + 0.5) * wave.duration / 10000.0) * wave.duration / 10000.0;
 		g_assert_cmpfloat_with_epsilon (sum / wave.impulse, 1.0, 0.002);
 	}
+	physics_check ("blast", "42 numbers of the table, the worst is off by", "Swisdak 1994", "%", 0.0,
+	               worst * 100.0, 1.0);
 	g_test_message ("worst difference from the table: %.2f %%", worst * 100.0);
 }
 
@@ -598,6 +619,8 @@ test_blast_shape (void)
 		(void) lrg_blast_wave_init (&ground, 1.0, 5.0, LRG_BLAST_BURST_GROUND);
 		g_test_message ("in the air at 5 m/kg^1/3: %.1f kPa, MCEER %.1f", wave.peak * 1e-3, pow (10.0, y));
 		g_assert_cmpfloat (wave.peak, <, ground.peak);
+		physics_check ("blast", "In the air, 5 m/kg^(1/3)", "MCEER-14-0006, computed", "kPa", pow (10.0, y),
+		               wave.peak * 1e-3, 0.2 * pow (10.0, y));
 		g_assert_cmpfloat_with_epsilon (wave.peak * 1e-3 / pow (10.0, y), 1.0, 0.2);
 	}
 
@@ -634,6 +657,8 @@ test_blast_suction (void)
 			sum -= lrg_blast_wave_get_pressure (&wave, wave.duration + (k + 0.5) * wave.negative_duration / 10000.0) *
 			       wave.negative_duration / 10000.0;
 		g_test_message ("%.0f m: %.1f Pa s below on a wall, measured %.1f", metres[i], 2.0 * sum, measured[i]);
+		physics_check ("blast", physics_words ("0.3 kg, pull on a wall %.0f m off", metres[i]), "Rigby et al. 2014, measured", "Pa s", measured[i],
+		               2.0 * sum, 0.25 * measured[i]);
 		g_assert_cmpfloat_with_epsilon (2.0 * sum / measured[i], 1.0, 0.25);
 		g_assert_cmpfloat (wave.negative, <, wave.peak);
 	}
@@ -788,6 +813,8 @@ test_blast_rooms (void)
 	/* Weibull (1968): 2.25 MPa (0.1 / 108)^0.72 = 14.8 kPa */
 	stays = lrg_blast_field_get_room_pressure (inside, same);
 	g_test_message ("the room keeps %.1f kPa", stays * 1e-3);
+	physics_check ("blast", "0.1 kg in a room of 108 m³ leaves", "Weibull 1968", "kPa", 2250.0 * pow (0.1 / 108.0, 0.72),
+	               stays * 1e-3, 0.7);
 	g_assert_cmpfloat_with_epsilon (stays, 2.25e6 * pow (0.1 / 108.0, 0.72), 700.0);
 	g_assert_cmpfloat (lrg_blast_field_get_room_pressure (inside, next_door), ==, 0.0);
 	g_assert_cmpfloat (lrg_blast_field_get_pressure (inside, same, 0.05), >, lrg_blast_field_get_pressure (open, same, 0.05));
@@ -845,6 +872,10 @@ test_blast_corner (void)
 	x = sqrt (2.0 * G_PI * 2.0 * (way - 9.0) / (343.2 * 2.0 * open.duration));
 	expected = open.peak * pow (10.0, -(5.0 + 20.0 * log10 (x / tanh (x))) / 20.0);
 	g_test_message ("over a wall: %.2f m and %.2f kPa, by hand %.2f m and %.2f kPa", wave->distance, wave->peak * 1e-3, way, expected * 1e-3);
+	physics_check ("blast", "0.5 kg behind a wall of 3 m, the way", "geometry", "m", way,
+	               wave->distance, 0.15);
+	physics_check ("blast", "The same, peak", "Kurze and Anderson 1971", "kPa", expected * 1e-3,
+	               wave->peak * 1e-3, 0.1 * expected * 1e-3);
 	g_assert_cmpfloat_with_epsilon (wave->distance, way, 0.15);
 	g_assert_cmpfloat_with_epsilon (wave->peak / expected, 1.0, 0.1);
 
@@ -926,6 +957,8 @@ test_blast_advances (void)
 
 		(void) lrg_blast_wave_init (&wave, 1.0, metres[i] - 0.05, LRG_BLAST_BURST_GROUND);
 		g_test_message ("%.0f m: pushed after %.0f ms, the wave is there after %.1f", metres[i], (when[i] - 0.1) * 1e3, wave.arrival * 1e3);
+		physics_check ("blast", physics_words ("Crate %.0f m from 1 kg is pushed after", metres[i]), "Swisdak 1994", "ms", wave.arrival * 1e3,
+		               (when[i] - 0.1) * 1e3, 1.1);
 		g_assert_cmpfloat_with_epsilon (when[i], 0.1 + wave.arrival, 0.0011);
 	}
 	{
@@ -1033,6 +1066,8 @@ test_field_decay (void)
 		}
 		g_test_message ("%.0f Hz: air takes %.2f dB in 199 m, ISO 9613-1 %.2f", iso[i].hz, got[0] - got[1] - 20.0 * log10 (200.0),
 		                iso[i].loss * 0.199);
+		physics_check ("shots", physics_words ("Air over 199 m, %.0f Hz", iso[i].hz), "ISO 9613-1", "dB", iso[i].loss * 0.199,
+		               got[0] - got[1] - 20.0 * log10 (200.0), 0.05 * iso[i].loss * 0.199 + 0.05);
 		g_assert_cmpfloat_with_epsilon (got[0] - got[1] - 20.0 * log10 (200.0), iso[i].loss * 0.199, 0.05 * iso[i].loss * 0.199 + 0.05);
 	}
 }
@@ -1106,6 +1141,8 @@ test_field_ground (void)
 	p = lrg_air_free_field_receive (field, g_ptr_array_index (sounds, 0), &delay, &n);
 	(void) lrg_blast_wave_init (&wave, 0.15, 20.0, LRG_BLAST_BURST_GROUND);
 	g_test_message ("150 g on the ground, 20 m: %.1f dB, data %.1f dB", db (peak_of (p, n)), db (wave.peak));
+	physics_check ("blast", "150 g on the ground, 20 m, as sound", "Swisdak 1994", "dB", db (wave.peak),
+	               db (peak_of (p, n)), 1.0);
 	g_assert_cmpfloat_with_epsilon (db (peak_of (p, n)), db (wave.peak), 1.0);
 }
 
@@ -1416,6 +1453,8 @@ test_microphone_overload (void)
 	for (i = 2; i < 12; i++)
 		rest += pow (at_frequency (p + RATE / 2, RATE / 2, 1000.0 * i), 2.0);
 	g_test_message ("distortion at 135 dB: %.1f %%", 100.0 * sqrt (rest) / first);
+	physics_check ("shots", "Microphone at its overload, distortion", "what its maker promises", "%", 10.0,
+	               100.0 * sqrt (rest) / first, 1.5);
 	g_assert_cmpfloat_with_epsilon (sqrt (rest) / first, 0.10, 0.015);
 }
 

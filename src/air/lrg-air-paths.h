@@ -238,6 +238,25 @@ gboolean lrg_air_paths_find (LrgAirPaths  *self,
                              LrgAirPath   *out);
 
 /**
+ * lrg_air_paths_get_way:
+ * @self: an #LrgAirPaths
+ * @source: (array fixed-size=3): where the sound is
+ * @out_n: (out): floats in the result, three a point
+ *
+ * The way lrg_air_paths_find() found, to draw it: the source, each corner and the
+ * listener.
+ *
+ * Returns: (transfer full) (nullable) (array length=out_n): the points, %NULL
+ *   when there is no way
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat * lrg_air_paths_get_way (LrgAirPaths  *self,
+                                const gfloat *source,
+                                guint        *out_n);
+
+/**
  * lrg_air_paths_find_echoes:
  * @self: an #LrgAirPaths
  * @source: (array fixed-size=3): where the sound is

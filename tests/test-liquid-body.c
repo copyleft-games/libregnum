@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define G (9.81)
 #define RHO (998.2)
@@ -156,6 +157,8 @@ test_draft (void)
 		lrg_dynamics_world_get_position (world, the_body, p, NULL);
 		draft = 0.2 - p[1];
 		g_test_message ("raft of %.0f kg/m3: draft %.4f m, true %.4f", density[i], draft, 0.4 * density[i] / RHO);
+		physics_check ("water", physics_words ("Raft of %.0f kg/m³, 0.4 m high, draft", density[i]), "Archimedes", "m", 0.4 * density[i] / RHO,
+		               draft, 0.001);
 		g_assert_cmpfloat_with_epsilon (draft, 0.4 * density[i] / RHO, 0.001);
 	}
 }
@@ -186,6 +189,8 @@ test_terminal (void)
 		lrg_dynamics_world_get_linear_velocity (world, the_body, v, NULL);
 		g_test_message ("ball of %.0f mm and %.0f kg/m3 in %s: %.4f m/s, true %.4f", 2000.0 * balls[i].radius,
 		                balls[i].density, balls[i].liquid, v[1], want);
+		physics_check ("water", physics_words ("Ball of %.0f mm, %.0f kg/m³, in %s", 2000.0 * balls[i].radius, (gdouble) balls[i].density, balls[i].liquid), "standard drag curve", "m/s", want,
+		               v[1], 0.02 * fabs (want));
 		g_assert_cmpfloat_with_epsilon (v[1], want, 0.02 * fabs (want));
 	}
 	{
@@ -206,6 +211,8 @@ test_terminal (void)
 		run (world, 5.0, 1.0f / 240.0f);
 		lrg_dynamics_world_get_linear_velocity (world, the_body, v, NULL);
 		g_test_message ("cube: %.3f m/s, true %.3f", -v[1], want);
+		physics_check ("water", "Cube sinks at", "Hoerner", "m/s", want,
+		               -v[1], 0.03 * want);
 		g_assert_cmpfloat_with_epsilon (-v[1], want, 0.03 * want);
 	}
 }
@@ -225,6 +232,8 @@ test_added_mass (void)
 	run (world, 0.01, 1.0f / 1000.0f);
 	lrg_dynamics_world_get_linear_velocity (world, the_body, v, NULL);
 	g_test_message ("start %.2f m/s2, true %.2f", v[1] / 0.01, want);
+	physics_check ("water", "Light ball let go under water, start", "added mass of half its volume", "m/s²", want,
+	               v[1] / 0.01, 0.03 * want);
 	g_assert_cmpfloat_with_epsilon (v[1] / 0.01, want, 0.03 * want);
 }
 
@@ -302,6 +311,8 @@ test_slam (void)
 	}
 	peak /= 0.5 * RHO * G_PI * 0.04 * 100.0;
 	g_test_message ("slam coefficient %.3f at %.2f r, true 1.273 at 0.29", peak, at);
+	physics_check ("water", "Ball that hits the water, slam coefficient", "von Karman 1929, 4 / pi", "", 4.0 / G_PI,
+	               peak, 0.08);
 	g_assert_cmpfloat_with_epsilon (peak, 4.0 / G_PI, 0.08);
 	g_assert_cmpfloat_with_epsilon (at, 1.0 - sqrt (0.5), 0.08);
 }
@@ -563,6 +574,8 @@ test_liquid (void)
 		gdouble u = lrg_liquid_bubble_rise_speed (water, 0.001f * i, (gfloat) G);
 
 		g_test_message ("bubble of %u mm rises %.3f m/s", i, u);
+		physics_check ("bubbles", physics_words ("Bubble of %u mm rises", i), "Clift, Grace and Weber 1978", "m/s", 0.235,
+		               u, 0.025);
 		g_assert_cmpfloat_with_epsilon (u, 0.235, 0.025);
 	}
 	g_assert_cmpfloat_with_epsilon (lrg_liquid_bubble_rise_speed (water, 0.05f, (gfloat) G), 0.711 * sqrt (G * 0.05), 0.01);
@@ -574,6 +587,8 @@ test_liquid (void)
 		seconds += 1.0;
 	}
 	g_test_message ("boils after %.0f s", seconds);
+	physics_check ("bubbles", "A litre at 2 kW boils after", "heat of water", "s", 4184.0 * 80.0 / 2000.0,
+	               seconds, 2.0);
 	g_assert_cmpfloat_with_epsilon (seconds, 4184.0 * 80.0 / 2000.0, 2.0);
 	g_assert_cmpfloat_with_epsilon (vapour, 0.0, 1e-3);
 	lrg_liquid_boil_rate (water, 1.0f, &t, 2000.0f, 101325.0f, 1.0f);
@@ -581,6 +596,8 @@ test_liquid (void)
 	/* 70.1 kPa, 3000 m up: 90 degrees */
 	lrg_liquid_boil_rate (water, 1.0f, &t, 1.0f, 70100.0f, 1.0f);
 	g_test_message ("boils at %.1f C on a mountain", t - 273.15f);
+	physics_check ("bubbles", "Water at 70.1 kPa boils at", "steam tables", "°C", 90.0,
+	               t - 273.15, 0.7);
 	g_assert_cmpfloat_with_epsilon (t - 273.15f, 90.0, 0.7);
 	g_assert_cmpfloat_with_epsilon (lrg_liquid_critical_heat_flux (water, (gfloat) G), 1.1e6, 0.1e6);
 

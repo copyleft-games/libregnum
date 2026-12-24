@@ -24,6 +24,8 @@
 #include "../world3d/components/lrg-light-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
+#include "lrg-air-net-private.h"
+#include "lrg-air-save-private.h"
 
 #define CELL (0.25f)       /* m, of its own grid */
 #define WIDE (32.0f)       /* m: from here on of twice that, or it takes seconds */
@@ -72,6 +74,7 @@ enum
 	PROP_FUSE,
 	PROP_DAMAGE,
 	PROP_WALLS,
+	PROP_LIT,
 	N_PROPS
 };
 
@@ -307,7 +310,10 @@ explode (LrgAirChargeComponent *self,
 	for (i = 0; i < sounds->len; i++)
 		lrg_air_sound_bus_emit (bus, g_ptr_array_index (sounds, i));
 	show_flash (self, world, at, tnt);
-	doom_panes (self, world, at, tnt);
+	_lrg_air_net_tell_blast (world, entity, self->when);
+	/* the host says which panes go */
+	if (!_lrg_air_net_is_guest (world))
+		doom_panes (self, world, at, tnt);
 	stir (self, world, at, tnt);
 	g_signal_emit (self, signals[SIGNAL_EXPLODED], 0, tnt, self->when);
 }
@@ -340,13 +346,15 @@ lrg_air_charge_component_fixed_update (LrgComponent *component,
 		self->started = TRUE;
 		lrg_entity3d_get_world_position (entity, at);
 		look_around (self, world, at);
-		if (self->fuse >= 0.0 && !self->armed)
+		if (self->fuse >= 0.0 && !self->armed && !self->gone)
 		{
 			self->armed = TRUE;
 			self->delay = self->fuse;
 		}
 	}
-	if (self->armed && self->delay >= 0.0)
+	if (_lrg_air_net_is_guest (world))
+		self->armed = !self->gone && _lrg_air_net_next_blast (world, entity, time + step, &self->when);
+	else if (self->armed && self->delay >= 0.0)
 	{
 		self->when = time + self->delay;
 		self->delay = -1.0;
@@ -375,7 +383,8 @@ lrg_air_charge_component_fixed_update (LrgComponent *component,
 	}
 	if (self->field != NULL &&
 	    !lrg_blast_field_advance (self->field, lrg_world3d_ensure_physics (world),
-	                              lrg_world3d_has_destruction (world) ? lrg_world3d_get_destruction (world) : NULL,
+	                              lrg_world3d_has_destruction (world) && !_lrg_air_net_is_guest (world)
+	                              ? lrg_world3d_get_destruction (world) : NULL,
 	                              time + step, self->damage, (guint64) (self->when * 48000.0)))
 	{
 		g_clear_object (&self->field);
@@ -426,6 +435,7 @@ lrg_air_charge_component_get_property (GObject    *object,
 	case PROP_FUSE:      g_value_set_double (value, self->fuse); break;
 	case PROP_DAMAGE:    g_value_set_double (value, self->damage); break;
 	case PROP_WALLS:     g_value_set_double (value, self->walls); break;
+	case PROP_LIT:       g_value_set_boolean (value, self->armed || self->gone); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -450,6 +460,12 @@ lrg_air_charge_component_set_property (GObject      *object,
 	case PROP_FUSE:      self->fuse = g_value_get_double (value); break;
 	case PROP_DAMAGE:    self->damage = g_value_get_double (value); break;
 	case PROP_WALLS:     self->walls = g_value_get_double (value); break;
+	case PROP_LIT:
+		if (g_value_get_boolean (value) && !self->armed)
+			(void) lrg_air_charge_component_detonate (self, MAX (self->fuse, 0.0));
+		else if (!g_value_get_boolean (value))
+			self->armed = FALSE;
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -530,6 +546,17 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 */
 	properties[PROP_WALLS] = g_param_spec_double ("walls", NULL, "How far around it walls count, in m", 0.0, 100.0, 16.0,
 	                                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:lit:
+	 *
+	 * Whether it is about to go off or has.  Setting it lights the fuse, one of 0 s
+	 * when #LrgAirChargeComponent:fuse is less; taking it back puts it out.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_LIT] = g_param_spec_boolean ("lit", NULL, "Whether its fuse burns", FALSE,
+	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**
@@ -572,11 +599,48 @@ lrg_air_charge_component_detonate (LrgAirChargeComponent *self,
 {
 	g_return_val_if_fail (LRG_IS_AIR_CHARGE_COMPONENT (self), FALSE);
 
-	if (self->gone)
+	if (self->gone || _lrg_air_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))))
 		return FALSE;
 	self->armed = TRUE;
 	self->delay = MAX (delay, 0.0);
 	return TRUE;
+}
+
+void
+_lrg_air_charge_component_get_state (LrgAirChargeComponent *self,
+                                     gboolean              *out_gone,
+                                     gdouble               *out_left)
+{
+	LrgWorld3D *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	*out_gone = self->gone;
+	*out_left = -1.0;
+	if (self->armed)
+		*out_left = self->delay >= 0.0 ? self->delay : MAX (self->when - (world != NULL ? lrg_world3d_get_fixed_time (world) : 0.0), 0.0);
+	/* a fuse that begins with the level */
+	else if (!self->gone && !self->started)
+		*out_left = self->fuse;
+}
+
+void
+_lrg_air_charge_component_set_state (LrgAirChargeComponent *self,
+                                     gboolean               gone,
+                                     gdouble                left)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D  *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	/* a wave that is on its way in the game that is left */
+	g_clear_object (&self->field);
+	g_clear_pointer (&self->panes, g_array_unref);
+	if (world != NULL)
+		end_flash (self, world);
+	if (entity != NULL && self->gone != gone)
+		lrg_entity3d_set_visible (entity, !gone);
+	self->gone = gone;
+	self->armed = !gone && left >= 0.0;
+	self->delay = left;
+	self->started = self->started || gone;
 }
 
 void

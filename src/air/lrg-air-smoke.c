@@ -28,6 +28,7 @@
 
 #include "lrg-air-smoke-private.h"
 #include "lrg-air-gas-private.h"
+#include "lrg-air-save-private.h"
 
 #define GRAVITY   9.81f
 #define SHARE_OUT 0.5f        /* of a cell that may leave it in one go */
@@ -1924,6 +1925,267 @@ lrg_air_smoke_new (LrgAirFlow     *flow,
 			self->smoke[i] = fresh[5u * i + 4u];
 		}
 	return self;
+}
+
+/* ==========================================================================
+ * Saved games
+ * ========================================================================== */
+
+/* Packed: this head, then 5 half floats a cell: velocity in m/s, kelvin over the
+ * reference, smoke in g/m3. */
+typedef struct
+{
+	guint32 magic;
+	gint32  n[3];
+	gfloat  h;
+	gfloat  origin[3];
+} SmokeHead;
+
+#define SMOKE_MAGIC 0x314b4d53u        /* SMK1 */
+
+static guint16
+to_half (gfloat v)
+{
+	union { gfloat f; guint32 u; } in;
+	guint32 sign;
+	gint    e;
+	guint32 m;
+
+	in.f = isfinite (v) ? CLAMP (v, -65504.0f, 65504.0f) : 0.0f;
+	sign = in.u >> 16 & 0x8000u;
+	e = (gint) (in.u >> 23 & 0xffu) - 112;
+	m = in.u & 0x7fffffu;
+	if (e <= 0)
+	{
+		if (e < -10)
+			return (guint16) sign;
+		m |= 0x800000u;
+		return (guint16) (sign | (m + (1u << (13 - e))) >> (14 - e));
+	}
+	return (guint16) (sign | MIN (((guint32) e << 10) + ((m + 0x1000u) >> 13), 0x7bffu));
+}
+
+static gfloat
+from_half (guint16 h)
+{
+	const gint   e = h >> 10 & 31;
+	const gfloat m = (gfloat) (h & 0x3ffu) / 1024.0f;
+	const gfloat v = e == 0 ? ldexpf (m, -14) : e == 31 ? 0.0f : ldexpf (1.0f + m, e - 15);
+
+	return h & 0x8000u ? -v : v;
+}
+
+static GBytes *
+convert (GConverter    *converter,
+         gconstpointer  data,
+         gsize          size,
+         gsize          most)
+{
+	g_autoptr(GInputStream) raw = g_memory_input_stream_new_from_data (data, (gssize) size, NULL);
+	g_autoptr(GInputStream) in = g_converter_input_stream_new (raw, converter);
+	g_autoptr(GByteArray)   out = g_byte_array_new ();
+	guint8                  part[16384];
+	gssize                  n;
+
+	while ((n = g_input_stream_read (in, part, sizeof part, NULL, NULL)) > 0 && out->len + (gsize) n <= most)
+		g_byte_array_append (out, part, (guint) n);
+	return n == 0 ? g_byte_array_free_to_bytes (g_steal_pointer (&out)) : NULL;
+}
+
+gchar *
+_lrg_air_smoke_to_text (LrgAirSmoke *self)
+{
+	guint                      n[3];
+	g_autofree gfloat         *air = lrg_air_smoke_read (self, n);
+	const gsize                size = sizeof (SmokeHead) + 5u * sizeof (guint16) * self->total;
+	g_autofree guint8         *data = NULL;
+	g_autoptr(GZlibCompressor) zip = NULL;
+	g_autoptr(GBytes)          bytes = NULL;
+	SmokeHead                 *head;
+	guint16                   *out;
+	gfloat                     max[3];
+	gfloat                     most = 0.0f;
+	gfloat                     low = G_MAXFLOAT;
+	gfloat                     high = 0.0f;
+	gsize                      i;
+	guint                      k;
+
+	for (i = 0; i < self->total; i++)
+	{
+		if (air[5u * i + 3u] <= 0.0f)
+			continue;
+		most = MAX (most, air[5u * i + 4u]);
+		low = MIN (low, air[5u * i + 3u]);
+		high = MAX (high, air[5u * i + 3u]);
+	}
+	/* a microgram in a cubic metre and a degree are not worth it: the rooms know */
+	if (most < 1e-9f && high - low < 1.0f)
+		return NULL;
+	data = g_malloc0 (size);
+	head = (SmokeHead *) (gpointer) data;
+	out = (guint16 *) (gpointer) (data + sizeof *head);
+	head->magic = GUINT32_TO_LE (SMOKE_MAGIC);
+	for (k = 0; k < 3; k++)
+		head->n[k] = self->n[k];
+	lrg_air_smoke_get_box (self, head->origin, max, &head->h);
+	for (i = 0; i < self->total; i++)
+	{
+		const gfloat *c = air + 5u * i;
+		const gboolean solid = c[3] <= 0.0f;
+
+		for (k = 0; k < 3; k++)
+			out[5u * i + k] = GUINT16_TO_LE (to_half (solid ? 0.0f : c[k]));
+		/* what is solid has no air: said by a heat nothing has */
+		out[5u * i + 3u] = GUINT16_TO_LE (to_half (solid ? -65504.0f : c[3] - SMOKE_REFERENCE));
+		out[5u * i + 4u] = GUINT16_TO_LE (to_half (solid ? 0.0f : 1000.0f * c[4]));
+	}
+	zip = g_zlib_compressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB, 1);
+	bytes = convert (G_CONVERTER (zip), data, size, 2u * size + 1024u);
+	if (bytes == NULL)
+		return NULL;
+	return g_base64_encode (g_bytes_get_data (bytes, NULL), g_bytes_get_size (bytes));
+}
+
+gboolean
+_lrg_air_smoke_from_text (LrgAirSmoke *self,
+                          const gchar *text)
+{
+	const gsize                  most = sizeof (SmokeHead) + 5u * sizeof (guint16) * 256u * 256u * 256u;
+	g_autoptr(GZlibDecompressor) zip = g_zlib_decompressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB);
+	gsize                        packed = 0;
+	g_autofree guchar           *raw = g_base64_decode (text, &packed);
+	g_autoptr(GBytes)            bytes = convert (G_CONVERTER (zip), raw, packed, most);
+	g_autoptr(LrgAirState)       state = NULL;
+	g_autofree gfloat           *fresh = NULL;
+	g_autofree gfloat           *middle = NULL;
+	SmokeHead                    head;
+	const guint8                *in;
+	gfloat                       center[3];
+	gfloat                       origin[3];
+	gsize                        total = 1;
+	gsize                        i;
+	gint                         c[3];
+	guint                        k;
+
+	if (bytes == NULL || g_bytes_get_size (bytes) < sizeof head)
+		return FALSE;
+	in = g_bytes_get_data (bytes, NULL);
+	memcpy (&head, in, sizeof head);
+	in += sizeof head;
+	if (GUINT32_FROM_LE (head.magic) != SMOKE_MAGIC || !(head.h > 0.001f && head.h < 100.0f))
+		return FALSE;
+	for (k = 0; k < 3; k++)
+	{
+		if (head.n[k] < 1 || head.n[k] > 256 || !(fabsf (head.origin[k]) < 1e7f))
+			return FALSE;
+		total *= (gsize) head.n[k];
+		center[k] = head.origin[k] + 0.5f * head.h * (gfloat) head.n[k];
+	}
+	if (g_bytes_get_size (bytes) != sizeof head + 5u * sizeof (guint16) * total)
+		return FALSE;
+
+	/* the box stands where it stood, at once */
+	lrg_air_snapshot_get_origin (self->snap, origin);
+	for (k = 0; k < 3; k++)
+	{
+		self->first[k] = (gint) floorf ((center[k] - origin[k]) / self->h + 0.5f) - self->n[k] / 2;
+		self->shift[k] = 0;
+	}
+	/* wherever it was going */
+	g_clear_pointer (&self->moving, end_move);
+	self->has_wish = FALSE;
+	look_at_place (self, TRUE);
+	g_array_set_size (self->openings, 0);
+	memset (self->edge, 0, self->total * sizeof *self->edge);
+	state = lrg_air_flow_ref_state (self->flow);
+	fresh = air_around (self, state, NULL);
+	middle = g_new0 (gfloat, 5u * self->total);
+	for (i = 0, c[2] = 0; c[2] < self->n[2]; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++, i++)
+			{
+				gfloat at[3];
+				gfloat sum = 0.0f;
+				gint   base[3];
+				gfloat part[3];
+				guint  corner;
+
+				middle_of (self, c, at);
+				for (k = 0; k < 3; k++)
+				{
+					at[k] = (at[k] - head.origin[k]) / head.h - 0.5f;
+					base[k] = (gint) floorf (at[k] + 1e-3f);
+					part[k] = CLAMP (at[k] - (gfloat) base[k], 0.0f, 1.0f);
+					/* the same cells give the same numbers */
+					if (part[k] < 2e-3f)
+						part[k] = 0.0f;
+				}
+				/* another quality has other cells: between those around */
+				for (corner = 0; corner < 8; corner++)
+				{
+					gfloat  weight = 1.0f;
+					gsize   from = 0;
+					gint    f[3];
+					guint16 h[5];
+
+					for (k = 0; k < 3; k++)
+					{
+						f[k] = base[k] + (gint) (corner >> k & 1u);
+						weight *= corner >> k & 1u ? part[k] : 1.0f - part[k];
+						if (f[k] < 0 || f[k] >= head.n[k])
+							weight = 0.0f;
+					}
+					if (weight <= 0.0f)
+						continue;
+					from = (gsize) f[0] + (gsize) head.n[0] * ((gsize) f[1] + (gsize) head.n[1] * (gsize) f[2]);
+					memcpy (h, in + 5u * sizeof (guint16) * from, sizeof h);
+					if (from_half (GUINT16_FROM_LE (h[3])) < -60000.0f)
+						continue;
+					sum += weight;
+					for (k = 0; k < 5; k++)
+						middle[5u * i + k] += weight * from_half (GUINT16_FROM_LE (h[k])) * (k == 4 ? 1e-3f : 1.0f);
+				}
+				if (sum <= 0.01f || self->volume[i] == 0.0f)
+				{
+					memcpy (middle + 5u * i, fresh + 5u * i, 5u * sizeof (gfloat));
+					continue;
+				}
+				for (k = 0; k < 5; k++)
+					middle[5u * i + k] /= sum;
+				middle[5u * i + 4u] = MAX (middle[5u * i + 4u], 0.0f);
+			}
+	/* what was said of the middles goes to the faces */
+	for (i = 0, c[2] = 0; c[2] < self->n[2]; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++, i++)
+			{
+				const gsize s[3] = { 1u, (gsize) self->n[0], (gsize) self->n[0] * (gsize) self->n[1] };
+
+				for (k = 0; k < 3; k++)
+					fresh[5u * i + k] = self->g[k][i] > 0.0f && c[k] + 1 < self->n[k]
+					                    ? 0.5f * (middle[5u * i + k] + middle[5u * (i + s[k]) + k]) : 0.0f;
+				fresh[5u * i + 3u] = middle[5u * i + 3u];
+				fresh[5u * i + 4u] = middle[5u * i + 4u];
+			}
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+		_lrg_air_smoke_gpu_fill (self, fresh);
+	else
+		for (i = 0; i < self->total; i++)
+		{
+			for (k = 0; k < 3; k++)
+				self->u[k][i] = fresh[5u * i + k];
+			self->heat[i] = fresh[5u * i + 3u];
+			self->smoke[i] = fresh[5u * i + 4u];
+			self->pressure[i] = 0.0f;
+		}
+	/* puffs of the moments before; what a game keeps smoking goes on */
+	for (i = self->sources->len; i > 0; i--)
+		if (g_array_index (self->sources, SmokeSource, i - 1u).id == 0)
+			g_array_remove_index (self->sources, (guint) i - 1u);
+	self->turn = 0;
+	self->version++;
+	tell_flow (self, TRUE);
+	return TRUE;
 }
 
 static void

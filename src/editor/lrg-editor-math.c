@@ -298,9 +298,28 @@ lrg_editor_node_get_local_bounds (LrgNode *node,
 	switch (lrg_node_visual_get_kind (visual))
 	{
 	case LRG_NODE_VISUAL_PRIMITIVE:
+		/* the sizes it is drawn with (LrgMeshRendererComponent) */
 		switch (lrg_node_visual_get_primitive (visual))
 		{
+		case LRG_PRIMITIVE_CUBE:
+			hx = 0.5f * (gfloat) lrg_node_visual_get_param_double (visual, "size_x", 1.0);
+			hy = 0.5f * (gfloat) lrg_node_visual_get_param_double (visual, "size_y", 1.0);
+			hz = 0.5f * (gfloat) lrg_node_visual_get_param_double (visual, "size_z", 1.0);
+			break;
+		case LRG_PRIMITIVE_UV_SPHERE:
+		case LRG_PRIMITIVE_ICO_SPHERE:
+			hx = hy = hz = (gfloat) lrg_node_visual_get_param_double (visual, "radius", 0.5);
+			break;
+		case LRG_PRIMITIVE_CYLINDER:
+		case LRG_PRIMITIVE_CONE:
+			hx = hz = (gfloat) lrg_node_visual_get_param_double (visual, "radius", 0.5);
+			hy = 0.5f * (gfloat) lrg_node_visual_get_param_double (visual, "height", 1.0);
+			break;
 		case LRG_PRIMITIVE_PLANE:
+			hx = 0.5f * (gfloat) lrg_node_visual_get_param_double (visual, "size_x", 1.0);
+			hz = 0.5f * (gfloat) lrg_node_visual_get_param_double (visual, "size_z", 1.0);
+			hy = THIN_HALF_EXTENT;
+			break;
 		case LRG_PRIMITIVE_CIRCLE:
 		case LRG_PRIMITIVE_GRID:
 			hy = THIN_HALF_EXTENT;

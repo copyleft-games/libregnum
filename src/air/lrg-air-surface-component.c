@@ -9,6 +9,7 @@
 
 #include "config.h"
 
+#include "lrg-air-report-private.h"
 #include "lrg-air-surface-component-private.h"
 
 struct _LrgAirSurfaceComponent
@@ -162,6 +163,12 @@ lrg_air_surface_component_ref_material (LrgAirSurfaceComponent *self)
 	preset = lrg_air_material_new_preset (self->material);
 	/* a word that is no preset can still be a synonym of one */
 	return preset != NULL ? preset : lrg_air_material_new_guess (self->material);
+}
+
+gboolean
+_lrg_air_surface_component_is_known (LrgAirSurfaceComponent *self)
+{
+	return self->custom != NULL || lrg_air_material_find_preset (self->material) != NULL;
 }
 
 gboolean

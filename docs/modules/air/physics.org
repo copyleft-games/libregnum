@@ -1,0 +1,399 @@
+#+TITLE: The physics against formulas and papers
+
+Every number of the air and of liquids that a formula or a paper knows, as the
+tests measure it.  One command makes the table and prints it:
+
+#+begin_src sh
+make physics          # print it; some minutes
+make physics-check    # and say what on this page is stale
+make physics-write    # and write this page
+#+end_src
+
+- *Expected* is what the source says, *measured* what the engine does, *allowed*
+  how far apart the test lets them be.  A test fails beyond that.
+- An allowance is part of the claim.  Where it is wide, as for the reverberation of a
+  bare room or for gusts, the model is rough there, and the pages of the modules
+  say why: [[file:gas.org][gases]], [[file:wind.org][wind]], [[file:forces.org][forces]],
+  [[file:smoke.org][smoke]], [[file:sound.org][sound]], [[file:wave.org][waves]],
+  [[file:shots.org][shots]], [[file:blast.org][blasts]], [[file:../liquid/index.org][liquids]].
+- Everything here runs on the processor.  That a graphics card does the same is
+  tested apart: =test-air-wave=, =test-air-smoke= and =test-liquid-particles=
+  compare the two where there is a card.
+- "Geometry", "mass is kept" and the like are worked out in the test and prove
+  only that the engine agrees with itself and with a formula.  "Measured" means an
+  experiment.
+
+The checks are asserts in =tests/test-air-*.c= and =tests/test-liquid-*.c=
+(=physics_check()= of =tests/lrg-physics-check.h=); =build-aux/physics-suite.sh=
+runs the tests that have some.  Do not edit between the two marks.
+
+* Table
+:PROPERTIES:
+:CUSTOM_ID: table
+:END:
+
+# BEGIN physics
+** Gas
+:PROPERTIES:
+:CUSTOM_ID: checks-gas
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Density of dry air, 15 °C | ISO 2533 | 1.225 | 1.225 | +4e-05 | 0.0012 | kg/m³ |
+| Speed of sound in air, 15 °C | ISO 2533 | 340.3 | 340.4 | +0.11 | 0.68 | m/s |
+| Speed of sound in air, 0 °C | tables | 331.3 | 331.6 | +0.28 | 0.66 | m/s |
+| Water that air of 20 °C can hold | steam tables | 0.0173 | 0.01725 | -5.3e-05 | 0.00017 | kg/m³ |
+| Speed of sound in helium, 20 °C | tables | 1007 | 1007 | +0.44 | 2 | m/s |
+| Speed of sound in carbon dioxide, 20 °C | tables | 267 | 267.1 | +0.13 | 2.7 | m/s |
+| Doorway of 1 x 2 m, 5 K apart, each way | Brown and Solvason 1962 | 0.2355 | 0.2355 | +2.2e-05 | 0.0047 | m³/s |
+| Doorway of 1 x 2 m, 20 K apart, each way | Brown and Solvason 1962 | 0.4651 | 0.4653 | +0.00021 | 0.0093 | m³/s |
+| Doorway of 1 x 2 m, 130 K apart, each way | Brown and Solvason 1962 | 1.09 | 1.099 | +0.0093 | 0.022 | m³/s |
+| Hatch in a floor, cold above warm, each way | Epstein 1988 | 0.04293 | 0.04351 | +0.00057 | 0.0026 | m³/s |
+| Bottle of 200 bar through 1 cm², after 1 s | isentropic flow | 143.6 | 143.6 | +0.012 | 2.9 | bar |
+| Bottle of 200 bar through 1 cm², after 2 s | isentropic flow | 104.6 | 104.6 | -0.042 | 2.1 | bar |
+| Bottle of 200 bar through 1 cm², after 3 s | isentropic flow | 77.32 | 77.22 | -0.097 | 1.5 | bar |
+| Bottle of 200 bar through 1 cm², after 4 s | isentropic flow | 57.84 | 57.71 | -0.14 | 1.2 | bar |
+| Bottle of 200 bar through 1 cm², after 5 s | isentropic flow | 43.78 | 43.62 | -0.16 | 0.88 | bar |
+| Wind of 50 Pa through two windows and a door | orifices in a row | 3.714 | 3.714 | -0.00016 | 0.074 | m³/s |
+| Tracer left after 240 s of a fan | exp (-Q t / V) | 0.0003698 | 0.0003701 | +2.7e-07 | 7.4e-06 | kg |
+| Room that opens to a vacuum, after 0.5 s | isentropic flow | 210.6 | 214.4 | +3.8 | 5.1 | hPa |
+| Hot room in brick, warmer after 10 min by | a wall of 400 layers | 6.938 | 6.577 | -0.36 | 0.69 | K |
+| Methane of 9.5 % in a closed room, pressure up by | NFPA 68 (molecules split: 8.9) | 8.9 | 9.589 | +0.69 | 0.9 | x |
+| Before the grille of 0.3 m³/s through 0.126 m² | flow over area | 2.387 | 2.386 | -0.0016 | 0.05 | m/s |
+| Fan into a tight house: over the outside | its stall pressure | 60 | 59.14 | -0.86 | 1 | Pa |
+| The same fan the other way | its stall pressure | -60 | -60.1 | -0.1 | 1 | Pa |
+| Helium in 5 l at 200 bar and 20 °C | ideal gas | 0.1642 | 0.1642 | -1.3e-05 | 0.0002 | kg |
+| What left the bottle is in the two rooms | mass is kept | 0.1569 | 0.1569 | -1.8e-05 | 0.001 | kg |
+| Carbon dioxide of ten people in 15 min | 0.1 g/s, mass is kept | 90 | 89.91 | -0.089 | 1 | g |
+
+** Sound
+:PROPERTIES:
+:CUSTOM_ID: checks-sound
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Reverberation of 100 m³ with 16.1 m² of absorption | Sabine | 1 | 1 | +0 | 0.0001 | s |
+| Loss in air of 10 °C, 70 %, 63 Hz | ISO 9613-2, table 2 | 0.1 | 0.1217 | +0.022 | 0.051 | dB/km |
+| Loss in air of 10 °C, 70 %, 125 Hz | ISO 9613-2, table 2 | 0.4 | 0.4109 | +0.011 | 0.053 | dB/km |
+| Loss in air of 10 °C, 70 %, 250 Hz | ISO 9613-2, table 2 | 1 | 1.043 | +0.043 | 0.056 | dB/km |
+| Loss in air of 10 °C, 70 %, 500 Hz | ISO 9613-2, table 2 | 1.9 | 1.928 | +0.028 | 0.06 | dB/km |
+| Loss in air of 10 °C, 70 %, 1000 Hz | ISO 9613-2, table 2 | 3.7 | 3.658 | -0.042 | 0.07 | dB/km |
+| Loss in air of 10 °C, 70 %, 2000 Hz | ISO 9613-2, table 2 | 9.7 | 9.664 | -0.036 | 0.1 | dB/km |
+| Loss in air of 10 °C, 70 %, 4000 Hz | ISO 9613-2, table 2 | 32.8 | 32.77 | -0.03 | 0.21 | dB/km |
+| Loss in air of 10 °C, 70 %, 8000 Hz | ISO 9613-2, table 2 | 117 | 116.9 | -0.12 | 0.64 | dB/km |
+| Loss in air of 20 °C, 70 %, 63 Hz | ISO 9613-2, table 2 | 0.1 | 0.08969 | -0.01 | 0.051 | dB/km |
+| Loss in air of 20 °C, 70 %, 125 Hz | ISO 9613-2, table 2 | 0.3 | 0.3395 | +0.039 | 0.052 | dB/km |
+| Loss in air of 20 °C, 70 %, 250 Hz | ISO 9613-2, table 2 | 1.1 | 1.132 | +0.032 | 0.057 | dB/km |
+| Loss in air of 20 °C, 70 %, 500 Hz | ISO 9613-2, table 2 | 2.8 | 2.798 | -0.0021 | 0.065 | dB/km |
+| Loss in air of 20 °C, 70 %, 1000 Hz | ISO 9613-2, table 2 | 5 | 4.978 | -0.022 | 0.076 | dB/km |
+| Loss in air of 20 °C, 70 %, 2000 Hz | ISO 9613-2, table 2 | 9 | 9.016 | +0.016 | 0.096 | dB/km |
+| Loss in air of 20 °C, 70 %, 4000 Hz | ISO 9613-2, table 2 | 22.9 | 22.91 | +0.011 | 0.17 | dB/km |
+| Loss in air of 20 °C, 70 %, 8000 Hz | ISO 9613-2, table 2 | 76.6 | 76.62 | +0.021 | 0.43 | dB/km |
+| Loss in air of 30 °C, 70 %, 63 Hz | ISO 9613-2, table 2 | 0.1 | 0.06542 | -0.035 | 0.051 | dB/km |
+| Loss in air of 30 °C, 70 %, 125 Hz | ISO 9613-2, table 2 | 0.3 | 0.2565 | -0.044 | 0.052 | dB/km |
+| Loss in air of 30 °C, 70 %, 250 Hz | ISO 9613-2, table 2 | 1 | 0.9631 | -0.037 | 0.056 | dB/km |
+| Loss in air of 30 °C, 70 %, 500 Hz | ISO 9613-2, table 2 | 3.1 | 3.135 | +0.035 | 0.067 | dB/km |
+| Loss in air of 30 °C, 70 %, 1000 Hz | ISO 9613-2, table 2 | 7.4 | 7.407 | +0.007 | 0.088 | dB/km |
+| Loss in air of 30 °C, 70 %, 2000 Hz | ISO 9613-2, table 2 | 12.7 | 12.75 | +0.046 | 0.11 | dB/km |
+| Loss in air of 30 °C, 70 %, 4000 Hz | ISO 9613-2, table 2 | 23.1 | 23.06 | -0.042 | 0.17 | dB/km |
+| Loss in air of 30 °C, 70 %, 8000 Hz | ISO 9613-2, table 2 | 59.3 | 59.26 | -0.039 | 0.35 | dB/km |
+| Loss in air of 15 °C, 50 %, 63 Hz | ISO 9613-2, table 2 | 0.1 | 0.1416 | +0.042 | 0.051 | dB/km |
+| Loss in air of 15 °C, 50 %, 125 Hz | ISO 9613-2, table 2 | 0.5 | 0.4789 | -0.021 | 0.053 | dB/km |
+| Loss in air of 15 °C, 50 %, 250 Hz | ISO 9613-2, table 2 | 1.2 | 1.217 | +0.017 | 0.057 | dB/km |
+| Loss in air of 15 °C, 50 %, 500 Hz | ISO 9613-2, table 2 | 2.2 | 2.236 | +0.036 | 0.062 | dB/km |
+| Loss in air of 15 °C, 50 %, 1000 Hz | ISO 9613-2, table 2 | 4.2 | 4.164 | -0.036 | 0.072 | dB/km |
+| Loss in air of 15 °C, 50 %, 2000 Hz | ISO 9613-2, table 2 | 10.8 | 10.79 | -0.014 | 0.1 | dB/km |
+| Loss in air of 15 °C, 50 %, 4000 Hz | ISO 9613-2, table 2 | 36.2 | 36.22 | +0.02 | 0.23 | dB/km |
+| Loss in air of 15 °C, 50 %, 8000 Hz | ISO 9613-2, table 2 | 129 | 128.6 | -0.43 | 0.7 | dB/km |
+| Door of 12 kg/m², 63 Hz | mass law, 20 lg (m f) - 47 | 10.5 | 10.5 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 125 Hz | mass law, 20 lg (m f) - 47 | 16.52 | 16.52 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 250 Hz | mass law, 20 lg (m f) - 47 | 22.54 | 22.54 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 500 Hz | mass law, 20 lg (m f) - 47 | 28.56 | 28.56 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 1000 Hz | mass law, 20 lg (m f) - 47 | 34.58 | 34.58 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 2000 Hz | mass law, 20 lg (m f) - 47 | 40.6 | 40.6 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 4000 Hz | mass law, 20 lg (m f) - 47 | 46.62 | 46.62 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 8000 Hz | mass law, 20 lg (m f) - 47 | 52.65 | 52.65 | +0 | 0.02 | dB |
+| Next room through a shut door, 125 Hz | energy balance | -23.46 | -24.52 | -1.1 | 1.5 | dB |
+| Next room through a shut door, 250 Hz | energy balance | -29.47 | -30.54 | -1.1 | 1.5 | dB |
+| Next room through a shut door, 500 Hz | energy balance | -35.48 | -36.59 | -1.1 | 1.5 | dB |
+| Next room through a shut door, 1000 Hz | energy balance | -41.5 | -42.66 | -1.2 | 1.5 | dB |
+| Next room through a shut door, 2000 Hz | energy balance | -47.52 | -48.8 | -1.3 | 1.5 | dB |
+| Way round a wall | geometry | 7.421 | 7.44 | +0.018 | 0.06 | m |
+| Reverberation of an even room, 250 Hz | Eyring | 0.6859 | 0.6893 | +0.0034 | 0.014 | s |
+| Next room through an open door | S / (A + S) | -7.764 | -8.147 | -0.38 | 1 | dB |
+| Bare room of 81 m³, reverberation, 63 Hz | sum of its modes | 1.047 | 1.083 | +0.036 | 0.26 | s |
+| The same, level, 63 Hz | sum of its modes | 17.13 | 17.48 | +0.35 | 3 | dB |
+| Bare room of 81 m³, reverberation, 125 Hz | sum of its modes | 0.909 | 0.9216 | +0.013 | 0.23 | s |
+| The same, level, 125 Hz | sum of its modes | 10.76 | 11.85 | +1.1 | 3 | dB |
+| Bare room of 81 m³, reverberation, 250 Hz | sum of its modes | 0.948 | 0.9639 | +0.016 | 0.24 | s |
+| The same, level, 250 Hz | sum of its modes | 3.066 | 1.954 | -1.1 | 3 | dB |
+| Bare room of 81 m³, reverberation, 500 Hz | Eyring | 0.8603 | 0.9497 | +0.089 | 0.17 | s |
+| The same, level, 500 Hz | 16 pi / A | 5.206 | 3.895 | -1.3 | 3 | dB |
+| Bare room of 81 m³, reverberation, 1000 Hz | Eyring | 0.8522 | 0.9246 | +0.072 | 0.17 | s |
+| The same, level, 1000 Hz | 16 pi / A | 5.165 | 5.088 | -0.077 | 3 | dB |
+| Bare room of 81 m³, reverberation, 2000 Hz | Eyring | 0.831 | 0.8121 | -0.019 | 0.17 | s |
+| The same, level, 2000 Hz | 16 pi / A | 5.055 | 4.191 | -0.86 | 3 | dB |
+| Bare room of 81 m³, reverberation, 4000 Hz | Eyring | 0.7596 | 0.6764 | -0.083 | 0.15 | s |
+| The same, level, 4000 Hz | 16 pi / A | 4.665 | 3.351 | -1.3 | 3 | dB |
+| Bare room of 81 m³, reverberation, 8000 Hz | Eyring | 0.5717 | 0.5892 | +0.017 | 0.11 | s |
+| The same, level, 8000 Hz | 16 pi / A | 3.431 | 0.6148 | -2.8 | 3 | dB |
+| 1 kHz from a source at +20 m/s | Doppler | 1062 | 1062 | +0.13 | 1 | Hz |
+| 1 kHz from a source at -20 m/s | Doppler | 944.9 | 944.8 | -0.12 | 1 | Hz |
+| Way over a house, 14 m apart | geometry | 17.89 | 17.91 | +0.021 | 0.36 | m |
+| Way over a house, 22 m apart | geometry | 24.73 | 24.77 | +0.04 | 0.49 | m |
+| Way over a house, 30 m apart | geometry | 32.42 | 32.45 | +0.023 | 0.65 | m |
+| Way over a house, 38 m apart | geometry | 40.29 | 40.31 | +0.02 | 0.81 | m |
+| Way over a house, 46 m apart | geometry | 48.21 | 48.24 | +0.027 | 0.96 | m |
+| Way over a house, 54 m apart | geometry | 56.17 | 56.19 | +0.02 | 1.1 | m |
+| Way over a house, 62 m apart | geometry | 64.13 | 64.15 | +0.022 | 1.3 | m |
+| Way over a house, 70 m apart | geometry | 72.11 | 72.14 | +0.037 | 1.4 | m |
+| Way over a house, 78 m apart | geometry | 80.09 | 80.13 | +0.046 | 1.6 | m |
+| Way over a house, 86 m apart | geometry | 88.07 | 88.1 | +0.031 | 1.8 | m |
+| Way over a house, 94 m apart | geometry | 96.06 | 96.1 | +0.041 | 1.9 | m |
+| Way over a house, 102 m apart | geometry | 104.1 | 104.1 | +0.034 | 2.1 | m |
+| Between the ears, 0 degrees to the side | Woodworth | 0 | 0 | +0 | 25 | us |
+| Between the ears, 30 degrees to the side | Woodworth | 261 | 255.5 | -5.5 | 25 | us |
+| Between the ears, 60 degrees to the side | Woodworth | 487.8 | 494.7 | +6.9 | 25 | us |
+| Between the ears, 90 degrees to the side | Woodworth | 655.4 | 664.9 | +9.5 | 25 | us |
+| Rumble of 5 m/s in a microphone, 20 Hz | van den Berg 2006 | 69.56 | 69.71 | +0.15 | 2 | dB |
+| Rumble of 5 m/s in a microphone, 63 Hz | van den Berg 2006 | 58.6 | 58.11 | -0.49 | 2 | dB |
+| Rumble of 5 m/s in a microphone, 200 Hz | van den Berg 2006 | 45.54 | 45.87 | +0.33 | 2 | dB |
+| Rumble of 5 m/s in a microphone, 630 Hz | van den Berg 2006 | 32.29 | 32.65 | +0.37 | 2 | dB |
+| Rumble of 15 m/s in a microphone, 20 Hz | van den Berg 2006 | 94.66 | 94.76 | +0.1 | 2 | dB |
+| Rumble of 15 m/s in a microphone, 63 Hz | van den Berg 2006 | 88.27 | 87.78 | -0.49 | 2 | dB |
+| Rumble of 15 m/s in a microphone, 200 Hz | van den Berg 2006 | 77.07 | 77.38 | +0.32 | 2 | dB |
+| Rumble of 15 m/s in a microphone, 630 Hz | van den Berg 2006 | 64.07 | 64.43 | +0.37 | 2 | dB |
+
+** Wind
+:PROPERTIES:
+:CUSTOM_ID: checks-wind
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Wind at 2 m, 10 m/s at 10 m | EN 1991-1-4, log profile | 6.962 | 7.002 | +0.04 | 0.07 | m/s |
+| Wind at 50 m, 10 m/s at 10 m | EN 1991-1-4, log profile | 13.04 | 13.03 | -0.01 | 0.13 | m/s |
+| 4 m over a hill of 12 m, faster by | Taylor and Lee 1984 | 0.3755 | 0.2639 | -0.11 | 0.13 |  |
+| 15 m over a hill of 12 m, faster by | Taylor and Lee 1984 | 0.08661 | 0.1213 | +0.035 | 0.13 |  |
+| Dead air behind a house three times as wide | Fackrell 1984 | 3.14 | 3.25 | +0.11 | 0.63 | heights |
+| Dead air behind a cube | Castro and Robins 1977; Martinuzzi and Tropea 1993 | 1.5 | 1.375 | -0.12 | 0.23 | heights |
+| Push on the front of a house | Swami and Chandra 1988 | 33.22 | 33.24 | +0.025 | 0.66 | Pa |
+| Gusts of 0.06 to 0.12 Hz, against the spectrum | von Karman | 1 | 0.9428 | -0.057 | 0.35 | x |
+| Gusts of 0.12 to 0.3 Hz, against the spectrum | von Karman | 1 | 0.8427 | -0.16 | 0.35 | x |
+| Gusts of 0.3 to 0.7 Hz, against the spectrum | von Karman | 1 | 0.9871 | -0.013 | 0.35 | x |
+| Gusts of 0.8 to 1.6 Hz, against the spectrum | von Karman | 1 | 0.8953 | -0.1 | 0.35 | x |
+| Gusts of 1.6 to 2.6 Hz, against the spectrum | von Karman | 1 | 0.7179 | -0.28 | 0.35 | x |
+
+** Forces
+:PROPERTIES:
+:CUSTOM_ID: checks-forces
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Drag coefficient of a cube, a face ahead | Hoerner | 1.05 | 1.049 | -0.00051 | 0.021 |  |
+| The same, an edge ahead | Hoerner | 0.8 | 0.8519 | +0.052 | 0.064 |  |
+| Drag coefficient of a square plate | Hoerner | 1.17 | 1.17 | -0.00024 | 0.023 |  |
+| Plate ten times as long as wide | Hoerner | 1.3 | 1.332 | +0.032 | 0.052 |  |
+| Rod ten times as long as thick | Hoerner | 0.82 | 0.8363 | +0.016 | 0.049 |  |
+| Ball at a Reynolds number of 1e+02 | Clift, Grace and Weber 1978 | 1.087 | 1.094 | +0.0068 | 0.087 |  |
+| Ball at a Reynolds number of 1e+03 | Clift, Grace and Weber 1978 | 0.471 | 0.4662 | -0.0048 | 0.038 |  |
+| Ball at a Reynolds number of 1e+04 | Clift, Grace and Weber 1978 | 0.402 | 0.4167 | +0.015 | 0.032 |  |
+| Ball at a Reynolds number of 1e+05 | Clift, Grace and Weber 1978 | 0.492 | 0.4918 | -0.00025 | 0.039 |  |
+| Drop of rain, 2 mm, falls at | Gunn and Kinzer 1949 | 6.49 | 6.733 | +0.24 | 0.39 | m/s |
+| Table tennis ball falls at | standard drag curve | 8.81 | 8.653 | -0.16 | 0.44 | m/s |
+| Balloon with helium rises at | lift against drag | 1.275 | 1.212 | -0.063 | 0.077 | m/s |
+| Wind that tips a box | moments | 9.363 | 9.363 | +0 | 0.66 | m/s |
+| Door of 2 m² with 100 Pa on it | pressure times area | 200 | 200 | +0.013 | 4 | N |
+| Person in 20 m/s, 0.6 m² of drag | 0.5 rho Cd A v² | 144 | 144 | +0 | 0.14 | N |
+
+** Glass
+:PROPERTIES:
+:CUSTOM_ID: checks-glass
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Pressure that breaks a pane of 1 x 1 m, 4 mm, 45 MPa | Timoshenko, plate | 2670 | 2670 | +0.63 | 13 | Pa |
+| The same, 1 x 2 m | Timoshenko, plate | 1196 | 1197 | +0.12 | 6 | Pa |
+| Wind that carries a person off, less their speed | friction against drag | 35 | 35.03 | +0.034 | 1.1 | m/s |
+
+** Smoke
+:PROPERTIES:
+:CUSTOM_ID: checks-smoke
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Smoke in a closed room after 4 s | mass is kept | 14 | 14 | +0.0047 | 0.014 | g |
+| Heat in it | energy is kept | 56.38 | 56.41 | +0.022 | 0.056 | K m³ |
+| Cold air runs under warm air, 1 m deep | Benjamin 1968 | 0.3958 | 0.375 | -0.021 | 0.059 | m/s |
+| 2.5 m over a fire of 20 kW, upwards | McCaffrey 1979 | 2.2 | 2.538 | +0.34 | 0.66 | m/s |
+| The same, warmer by | McCaffrey 1979 | 35.69 | 41.56 | +5.9 | 16 | K |
+
+** Waves
+:PROPERTIES:
+:CUSTOM_ID: checks-waves
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Mode 1 0 0 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 21.45 | 21.45 | +0 | 0.17 | Hz |
+| Mode 0 0 1 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 28.6 | 28.58 | -0.02 | 0.23 | Hz |
+| Mode 0 1 0 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 42.9 | 42.86 | -0.04 | 0.34 | Hz |
+| Mode 1 0 1 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 35.75 | 35.75 | +0 | 0.29 | Hz |
+| Mode 1 1 0 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 47.96 | 47.92 | -0.04 | 0.38 | Hz |
+| Mode 2 0 0 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 42.9 | 42.86 | -0.04 | 0.34 | Hz |
+| Mode 1 1 1 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 55.84 | 55.82 | -0.02 | 0.45 | Hz |
+| Mode between walls 5.27 m apart, off the lattice, level 1 | c / 2 L | 32.56 | 32.48 | -0.08 | 0.33 | Hz |
+| Mode between walls 5.27 m apart, off the lattice, level 2 | c / 2 L | 32.56 | 32.48 | -0.08 | 0.65 | Hz |
+| 16 m from a source in the open, 20 Hz | 1 / r | 0 | -0.01803 | -0.018 | 0.5 | dB |
+| 16 m from a source in the open, 40 Hz | 1 / r | 0 | -0.07081 | -0.071 | 0.5 | dB |
+| 16 m from a source in the open, 63 Hz | 1 / r | 0 | -0.1827 | -0.18 | 0.5 | dB |
+| 16 m from a source in the open, 100 Hz | 1 / r | 0 | -0.462 | -0.46 | 0.5 | dB |
+| Admittance of tile at 63 Hz | Paris | 0.00127 | 0.001253 | -1.7e-05 | 0.00025 |  |
+| Admittance of tile at 125 Hz | Paris | 0.00127 | 0.001206 | -6.4e-05 | 0.00025 |  |
+| Admittance of wood at 63 Hz | Paris | 0.04633 | 0.048 | +0.0017 | 0.0093 |  |
+| Admittance of wood at 125 Hz | Paris | 0.04633 | 0.04009 | -0.0062 | 0.0093 |  |
+| Admittance of glass at 63 Hz | Paris | 0.06194 | 0.0654 | +0.0035 | 0.012 |  |
+| Admittance of glass at 125 Hz | Paris | 0.06194 | 0.05157 | -0.01 | 0.012 |  |
+| Admittance of concrete-block at 63 Hz | Paris | 0.06434 | 0.06045 | -0.0039 | 0.013 |  |
+| Admittance of concrete-block at 125 Hz | Paris | 0.06434 | 0.06648 | +0.0021 | 0.013 |  |
+| Admittance of gypsum-board at 63 Hz | Paris | 0.04844 | 0.05479 | +0.0064 | 0.017 |  |
+| Admittance of gypsum-board at 125 Hz | Paris | 0.04844 | 0.03344 | -0.015 | 0.017 |  |
+| Admittance of mineral-wool at 63 Hz | Paris | 0.03442 | 0.03059 | -0.0038 | 0.017 |  |
+| Admittance of mineral-wool at 125 Hz | Paris | 0.03442 | 0.03902 | +0.0046 | 0.017 |  |
+| Reverberation of the bare room, absorption 0.05 | sum of its modes | 5.722 | 5.689 | -0.032 | 0.57 | s |
+| Reverberation of the bare room, absorption 0.10 | sum of its modes | 2.81 | 2.771 | -0.04 | 0.28 | s |
+| Reverberation of the bare room, absorption 0.20 | sum of its modes | 1.261 | 1.281 | +0.021 | 0.13 | s |
+| Reverberation with things in the room, absorption 0.05 | Eyring | 4.176 | 5.072 | +0.9 | 1 | s |
+| Reverberation with things in the room, absorption 0.10 | Eyring | 2.033 | 2.439 | +0.41 | 0.51 | s |
+| Reverberation with things in the room, absorption 0.20 | Eyring | 0.9599 | 1.154 | +0.19 | 0.24 | s |
+| Hole 0.5 m wide in a thin wall, 20 Hz | Rayleigh, 2 sqrt (S / pi) | 0 | -2.835 | -2.8 | 3 | dB |
+| Hole 1.0 m wide in a thin wall, 20 Hz | Rayleigh, 2 sqrt (S / pi) | 0 | -1.416 | -1.4 | 3 | dB |
+| Hole 1.5 m wide in a thin wall, 20 Hz | Rayleigh, 2 sqrt (S / pi) | 0 | -1.045 | -1 | 3 | dB |
+
+** Shots
+:PROPERTIES:
+:CUSTOM_ID: checks-shots
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| rifle-556, 3 m ahead, over 10 ms | Maher 2025 | 149.5 | 149.8 | +0.28 | 1 | dB |
+| rifle-308, 3 m ahead, over 10 ms | Maher 2025 | 150 | 150.7 | +0.68 | 1.5 | dB |
+| shotgun-12, 3 m ahead, over 10 ms | Maher 2025 | 150 | 150.4 | +0.42 | 1.5 | dB |
+| pistol-9mm, 3 m ahead, over 10 ms | Maher 2025 | 143 | 143.2 | +0.2 | 2 | dB |
+| pistol-45, 3 m ahead, over 10 ms | Maher 2025 | 144 | 145.3 | +1.3 | 2 | dB |
+| revolver-357, 3 m ahead, over 10 ms | Maher 2025 | 148 | 149.2 | +1.2 | 2 | dB |
+| rifle-556, less behind | Maher 2025 | 20 | 20.13 | +0.13 | 1.5 | dB |
+| rifle-308, less behind | Maher 2025 | 20 | 20.15 | +0.15 | 1.5 | dB |
+| shotgun-12, less behind | Maher 2025 | 7 | 7.141 | +0.14 | 1.5 | dB |
+| pistol-9mm, less behind | Maher 2025 | 15 | 15.36 | +0.36 | 1.5 | dB |
+| pistol-45, less behind | Maher 2025 | 12 | 12.31 | +0.31 | 1.5 | dB |
+| Suppressor, peak at the side | Murphy et al. 2018, 17 to 24 | 20.5 | 18.21 | -2.3 | 4.5 | dB |
+| .308 past a microphone, crack after the shot | Maher 2006 | 18 | 17.95 | -0.047 | 0.1 | ms |
+| The same, crack before the blast | Maher 2006, measured | 4.39 | 4.322 | -0.068 | 0.1 | ms |
+| Crack at 16 m, pressure against 1 m | DuMond et al. 1946, r^(-3/4) | 0.125 | 0.1243 | -0.00067 | 0.004 | x |
+| The same, how long | DuMond et al. 1946, r^(1/4) | 2 | 1.998 | -0.0019 | 0.03 | x |
+| Steel on steel, contact | Hertz | 56.12 | 56.12 | +0 | 0.56 | us |
+| Note of a 9 mm casing | Rayleigh's ring | 6919 | 7120 | +2e+02 | 4.2e+02 | Hz |
+| Air over 199 m, 1000 Hz | ISO 9613-1 | 0.9273 | 0.9282 | +0.00084 | 0.096 | dB |
+| Air over 199 m, 4000 Hz | ISO 9613-1 | 5.851 | 5.903 | +0.052 | 0.34 | dB |
+| Air over 199 m, 8000 Hz | ISO 9613-1 | 20.7 | 20.95 | +0.26 | 1.1 | dB |
+| Microphone at its overload, distortion | what its maker promises | 10 | 9.475 | -0.52 | 1.5 | % |
+
+** Blast
+:PROPERTIES:
+:CUSTOM_ID: checks-blast
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| 42 numbers of the table, the worst is off by | Swisdak 1994 | 0 | 0.1688 | +0.17 | 1 | % |
+| In the air, 5 m/kg^(1/3) | MCEER-14-0006, computed | 32.13 | 31.12 | -1 | 6.4 | kPa |
+| 0.3 kg, pull on a wall 4 m off | Rigby et al. 2014, measured | 52.8 | 64.49 | +12 | 13 | Pa s |
+| 0.3 kg, pull on a wall 6 m off | Rigby et al. 2014, measured | 39.9 | 45.84 | +5.9 | 10 | Pa s |
+| 0.3 kg, pull on a wall 8 m off | Rigby et al. 2014, measured | 31.1 | 35.98 | +4.9 | 7.8 | Pa s |
+| 0.3 kg, pull on a wall 10 m off | Rigby et al. 2014, measured | 27.7 | 29.82 | +2.1 | 6.9 | Pa s |
+| 0.1 kg in a room of 108 m³ leaves | Weibull 1968 | 14.73 | 14.68 | -0.049 | 0.7 | kPa |
+| 0.5 kg behind a wall of 3 m, the way | geometry | 9.875 | 9.939 | +0.064 | 0.15 | m |
+| The same, peak | Kurze and Anderson 1971 | 3.038 | 2.926 | -0.11 | 0.3 | kPa |
+| Crate 5 m from 1 kg is pushed after | Swisdak 1994 | 8.116 | 9 | +0.88 | 1.1 | ms |
+| Crate 20 m from 1 kg is pushed after | Swisdak 1994 | 49.79 | 50 | +0.21 | 1.1 | ms |
+| Crate 60 m from 1 kg is pushed after | Swisdak 1994 | 165.9 | 166 | +0.089 | 1.1 | ms |
+| 150 g on the ground, 20 m, as sound | Swisdak 1994 | 162.2 | 162 | -0.24 | 1 | dB |
+
+** Water
+:PROPERTIES:
+:CUSTOM_ID: checks-water
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Dam of 1 m onto dry ground, 4 s, off on average | Ritter 1892 | 0 | 1.433 | +1.4 | 10 | mm |
+| Dam of 1 m onto 0.1 m of water, 4 s, off on average | Stoker 1957 | 0 | 1.647 | +1.6 | 10 | mm |
+| Longest wave of a basin of 16 m | 2 L / sqrt (g h) | 10.22 | 10.21 | -0.0035 | 0.1 | s |
+| Weir of 4 m, 1 m³/s, head | critical flow | 0.2781 | 0.2837 | +0.0057 | 0.02 | m |
+| Tank empties through 0.25 m² in | 0.61 A sqrt (2 g h) | 66.33 | 70.5 | +4.2 | 8 | s |
+| Honey on a slope of 1 in 10, depth | Nusselt's film | 37.76 | 37.93 | +0.17 | 3.8 | mm |
+| Crate in a closed pool, draft | Archimedes | 0.4007 | 0.4005 | -0.00024 | 0.01 | m |
+| Wind of 20 m/s tilts a pool by | stress / (rho g h) | 0.04248 | 0.0422 | -0.00028 | 0.0042 | mm/m |
+| Raft of 100 kg/m³, 0.4 m high, draft | Archimedes | 0.04007 | 0.03955 | -0.00052 | 0.001 | m |
+| Raft of 300 kg/m³, 0.4 m high, draft | Archimedes | 0.1202 | 0.1197 | -0.00054 | 0.001 | m |
+| Raft of 500 kg/m³, 0.4 m high, draft | Archimedes | 0.2004 | 0.2009 | +0.00055 | 0.001 | m |
+| Raft of 700 kg/m³, 0.4 m high, draft | Archimedes | 0.2805 | 0.2799 | -0.00061 | 0.001 | m |
+| Raft of 900 kg/m³, 0.4 m high, draft | Archimedes | 0.3606 | 0.3606 | +0 | 0.001 | m |
+| Ball of 20 mm, 2600 kg/m³, in water | standard drag curve | -1.032 | -1.031 | +0.00073 | 0.021 | m/s |
+| Ball of 4 mm, 2600 kg/m³, in water | standard drag curve | -0.4354 | -0.435 | +0.00033 | 0.0087 | m/s |
+| Ball of 100 mm, 7850 kg/m³, in water | standard drag curve | -8.486 | -8.481 | +0.0045 | 0.17 | m/s |
+| Ball of 100 mm, 100 kg/m³, in water | standard drag curve | 1.646 | 1.644 | -0.0012 | 0.033 | m/s |
+| Ball of 20 mm, 7850 kg/m³, in honey | standard drag curve | -0.1393 | -0.1391 | +0.0002 | 0.0028 | m/s |
+| Ball of 10 mm, 2600 kg/m³, in oil | standard drag curve | -0.3831 | -0.3828 | +0.00038 | 0.0077 | m/s |
+| Cube sinks at | Hoerner | 1.918 | 1.901 | -0.017 | 0.058 | m/s |
+| Light ball let go under water, start | added mass of half its volume | 14.71 | 14.69 | -0.02 | 0.44 | m/s² |
+| Ball that hits the water, slam coefficient | von Karman 1929, 4 / pi | 1.273 | 1.288 | +0.014 | 0.08 |  |
+
+** Bubbles
+:PROPERTIES:
+:CUSTOM_ID: checks-bubbles
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Bubble of 4 mm rises | Clift, Grace and Weber 1978 | 0.235 | 0.2426 | +0.0076 | 0.025 | m/s |
+| Bubble of 5 mm rises | Clift, Grace and Weber 1978 | 0.235 | 0.2366 | +0.0016 | 0.025 | m/s |
+| Bubble of 6 mm rises | Clift, Grace and Weber 1978 | 0.235 | 0.2361 | +0.0011 | 0.025 | m/s |
+| Bubble of 7 mm rises | Clift, Grace and Weber 1978 | 0.235 | 0.2387 | +0.0037 | 0.025 | m/s |
+| Bubble of 8 mm rises | Clift, Grace and Weber 1978 | 0.235 | 0.2432 | +0.0082 | 0.025 | m/s |
+| A litre at 2 kW boils after | heat of water | 167.4 | 168 | +0.64 | 2 | s |
+| Water at 70.1 kPa boils at | steam tables | 90 | 89.96 | -0.043 | 0.7 | °C |
+| Note of a bubble of 1 mm | Minnaert | 3283 | 3283 | +0 | 39 | Hz |
+| Note of a bubble of 3 mm | Minnaert | 1094 | 1094 | +0 | 13 | Hz |
+| Note of a bubble of 20 mm | Minnaert | 164.2 | 164.2 | +0 | 2 | Hz |
+| Weir, power of a metre of it | measured, 74 to 78 | 76 | 76.39 | +0.39 | 2 | dB |
+| A litre of air let out 10 m down | Boyle | 1.966 | 1.966 | +0 | 0.02 | l |
+| Steam of 2 kW | latent heat | 0.886 | 0.8947 | +0.0087 | 0.01 | g/s |
+
+** Particles
+:PROPERTIES:
+:CUSTOM_ID: checks-particles
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Square column falls, front at 1.89, time | Martin and Moyce 1952, measured | 1.14 | 1.126 | -0.014 | 0.11 |  |
+| Square column falls, front at 3.00, time | Martin and Moyce 1952, measured | 1.93 | 1.835 | -0.095 | 0.19 |  |
+| Square column falls, front at 4.11, time | Martin and Moyce 1952, measured | 2.71 | 2.48 | -0.23 | 0.27 |  |
+| High column falls, front at 1.89, time | Martin and Moyce 1952, measured | 1.61 | 1.642 | +0.032 | 0.16 |  |
+| High column falls, front at 3.00, time | Martin and Moyce 1952, measured | 2.53 | 2.531 | +0.0012 | 0.25 |  |
+| High column falls, front at 4.11, time | Martin and Moyce 1952, measured | 3.32 | 3.311 | -0.009 | 0.33 |  |
+| 377 ml in a cup, depth | volume over area | 75 | 73.51 | -1.5 | 6 | mm |
+| 100 ml of honey after 1 s, radius | Huppert 1982 | 60.87 | 66.56 | +5.7 | 7.3 | mm |
+| 100 ml of honey after 2 s, radius | Huppert 1982 | 66.38 | 70.79 | +4.4 | 8 | mm |
+| 100 ml of honey after 3 s, radius | Huppert 1982 | 69.83 | 73.4 | +3.6 | 8.4 | mm |
+| Drop of 13.4 mm without weight swings in | Rayleigh | 0.4019 | 0.4087 | +0.0068 | 0.04 | s |
+
+# END physics

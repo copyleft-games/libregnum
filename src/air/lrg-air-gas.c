@@ -156,6 +156,9 @@ typedef struct
 	gdouble       hole;
 	gint          zone;            /* a tank's own, where a source is */
 	gboolean      told;            /* that there is no air where it is */
+	gdouble       grille;          /* m2 of a fan, 0: not known */
+	gfloat        middle[3];       /* of that */
+	gfloat        ahead[3];        /* where it blows there */
 } Thing;
 
 struct _LrgAirGas
@@ -862,6 +865,12 @@ place_things (LrgAirGas *self)
 			link.stop = thing->temperature;
 			/* a grille with 5 m/s */
 			link.area = MAX (thing->rate / 5.0, 1e-4);
+			if (thing->grille > 0.0)
+			{
+				link.area = thing->grille;
+				memcpy (link.center, thing->middle, sizeof link.center);
+				memcpy (link.normal, thing->ahead, sizeof link.normal);
+			}
 			break;
 		}
 		case THING_SOURCE:
@@ -2256,6 +2265,23 @@ lrg_air_gas_add_fan (LrgAirGas    *self,
 	thing.rate = flow;
 	thing.temperature = pressure;
 	return add_thing (self, &thing);
+}
+
+void
+_lrg_air_gas_set_grille (LrgAirGas    *self,
+                         guint         fan,
+                         const gfloat *middle,
+                         const gfloat *ahead,
+                         gdouble       area)
+{
+	Thing *thing = find_thing (self, fan);
+
+	if (thing == NULL || thing->kind != THING_FAN)
+		return;
+	thing->grille = area;
+	memcpy (thing->middle, middle, sizeof thing->middle);
+	memcpy (thing->ahead, ahead, sizeof thing->ahead);
+	place_things (self);
 }
 
 guint

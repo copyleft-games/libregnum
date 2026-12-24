@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 static guint
 box (LrgAirGrid *grid,
@@ -148,19 +149,31 @@ test_air (void)
 	guint        i;
 
 	lrg_air_sample_init_standard (&air, 101325.0, 288.15, 0.0);
-	NEAR ("density at 15 C (ISO 2533: 1.225)", air.density, 1.225, 0.001);
-	NEAR ("speed of sound at 15 C (ISO 2533: 340.29)", lrg_air_sample_get_speed_of_sound (&air), 340.29, 0.002);
+	physics_check ("gas", "Density of dry air, 15 °C", "ISO 2533", "kg/m³",
+	               1.225,
+	               air.density, 0.001 * fabs (1.225));
+	physics_check ("gas", "Speed of sound in air, 15 °C", "ISO 2533", "m/s",
+	               340.29,
+	               lrg_air_sample_get_speed_of_sound (&air), 0.002 * fabs (340.29));
 	lrg_air_sample_init_standard (&air, 101325.0, 273.15, 0.0);
-	NEAR ("speed of sound at 0 C (331.3)", lrg_air_sample_get_speed_of_sound (&air), 331.3, 0.002);
+	physics_check ("gas", "Speed of sound in air, 0 °C", "tables", "m/s",
+	               331.3,
+	               lrg_air_sample_get_speed_of_sound (&air), 0.002 * fabs (331.3));
 	NEAR ("oxygen", lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN), 0.2095, 0.001);
 	lrg_air_sample_init_standard (&air, 101325.0, 293.15, 1.0);
-	NEAR ("water in air of 20 C, all it can hold (17.3 g/m3)", air.content[LRG_AIR_WATER_VAPOUR], 0.0173, 0.01);
+	physics_check ("gas", "Water that air of 20 °C can hold", "steam tables", "kg/m³",
+	               0.0173,
+	               air.content[LRG_AIR_WATER_VAPOUR], 0.01 * fabs (0.0173));
 	memset (air.content, 0, sizeof air.content);
 	air.content[LRG_AIR_HELIUM] = air.density = 0.1664f;
-	NEAR ("speed of sound in helium at 20 C (1007)", lrg_air_sample_get_speed_of_sound (&air), 1007.0, 0.002);
+	physics_check ("gas", "Speed of sound in helium, 20 °C", "tables", "m/s",
+	               1007.0,
+	               lrg_air_sample_get_speed_of_sound (&air), 0.002 * fabs (1007.0));
 	memset (air.content, 0, sizeof air.content);
 	air.content[LRG_AIR_CARBON_DIOXIDE] = air.density = 1.84f;
-	NEAR ("speed of sound in carbon dioxide at 20 C (267)", lrg_air_sample_get_speed_of_sound (&air), 267.0, 0.01);
+	physics_check ("gas", "Speed of sound in carbon dioxide, 20 °C", "tables", "m/s",
+	               267.0,
+	               lrg_air_sample_get_speed_of_sound (&air), 0.01 * fabs (267.0));
 
 	/* Zabetakis' limits, and Le Chatelier's rule for a mixture of half and
 	 * half methane and propane: 1 / (0.5 / 5 + 0.5 / 2.1) = 2.96 % */
@@ -308,7 +321,9 @@ test_doorway (void)
 		lrg_air_gas_step (gas, 0.01);
 		g_assert_true (lrg_air_gas_get_flow (gas, door, &ab, &ba));
 		want = 0.61 / 3.0 * 1.0 * pow (2.0, 1.5) * sqrt (9.81 * (cold.density - warm.density) / (0.5 * (cold.density + warm.density)));
-		NEAR ("m3/s each way through a doorway", 0.5 * (ab + ba) / (0.5 * (cold.density + warm.density)), want, 0.02);
+		physics_check ("gas", physics_words ("Doorway of 1 x 2 m, %.0f K apart, each way", t[i] - 290.0), "Brown and Solvason 1962", "m³/s",
+		               want,
+		               0.5 * (ab + ba) / (0.5 * (cold.density + warm.density)), 0.02 * fabs (want));
 	}
 	clear_house (&h);
 }
@@ -360,8 +375,9 @@ test_hatch (void)
 		lrg_air_gas_step (gas, 0.01);
 	lrg_air_gas_get_flow (gas, 0, &ab, &ba);
 	d = 2.0 * sqrt (lrg_air_snapshot_get_opening (snap, 0)->area / G_PI);
-	NEAR ("m3/s each way through a hatch", 0.5 * (ab + ba) / 1.195,
-	      0.055 * sqrt (9.81 * pow (d, 5.0) * (cold.density - warm.density) / 1.195), 0.06);
+	physics_check ("gas", "Hatch in a floor, cold above warm, each way", "Epstein 1988", "m³/s",
+	               0.055 * sqrt (9.81 * pow (d, 5.0) * (cold.density - warm.density) / 1.195),
+	               0.5 * (ab + ba) / 1.195, 0.06 * fabs (0.055 * sqrt (9.81 * pow (d, 5.0) * (cold.density - warm.density) / 1.195)));
 	/* warm above cold: nothing moves */
 	lrg_air_gas_fill (gas, room[1], &warm);
 	lrg_air_gas_fill (gas, room[0], &cold);
@@ -415,8 +431,9 @@ test_tank (void)
 		if (i % 60 == 0)
 		{
 			lrg_air_gas_get_tank (gas, tank, &air, &rate);
-			NEAR ("bar left in the tank", air.pressure / 1e5,
-			      200.0 * pow (1.0 + 0.5 * (g - 1.0) * (i / 60.0) / tau, -2.0 * g / (g - 1.0)), 0.02);
+			physics_check ("gas", physics_words ("Bottle of 200 bar through 1 cm², after %u s", i / 60u), "isentropic flow", "bar",
+			               200.0 * pow (1.0 + 0.5 * (g - 1.0) * (i / 60.0) / tau, -2.0 * g / (g - 1.0)),
+			               air.pressure / 1e5, 0.02 * fabs (200.0 * pow (1.0 + 0.5 * (g - 1.0) * (i / 60.0) / tau, -2.0 * g / (g - 1.0))));
 			g_assert_cmpfloat (rate, >, 0.0);
 		}
 	}
@@ -468,8 +485,9 @@ test_ventilation (void)
 	}
 	lrg_air_gas_get_outside (gas, &air);
 	lrg_air_gas_get_flow (gas, window, &ab, &ba);
-	NEAR ("m3/s that wind drives through a house", fabs (ab - ba) / air.density,
-	      0.61 / sqrt (sum) * sqrt (2.0 * 50.0 / air.density), 0.02);
+	physics_check ("gas", "Wind of 50 Pa through two windows and a door", "orifices in a row", "m³/s",
+	               0.61 / sqrt (sum) * sqrt (2.0 * 50.0 / air.density),
+	               fabs (ab - ba) / air.density, 0.02 * fabs (0.61 / sqrt (sum) * sqrt (2.0 * 50.0 / air.density)));
 	/* it comes in as a jet, and goes to the door */
 	{
 		const gfloat behind[3] = { 0.5f, 1.5f, 2.0f };
@@ -492,8 +510,9 @@ test_ventilation (void)
 	for (i = 0; i < 240 * 60; i++)
 		lrg_air_gas_step (gas, 1.0 / 60.0);
 	lrg_air_gas_get_room (gas, h.room[0], &air);
-	NEAR ("tracer after 240 s of 0.2 m3/s", air.content[LRG_AIR_TRACER] * lrg_air_snapshot_find_room (h.snap, h.room[0])->volume,
-	      kg * exp (-0.2 * 240.0 / lrg_air_snapshot_find_room (h.snap, h.room[0])->volume), 0.02);
+	physics_check ("gas", "Tracer left after 240 s of a fan", "exp (-Q t / V)", "kg",
+	               kg * exp (-0.2 * 240.0 / lrg_air_snapshot_find_room (h.snap, h.room[0])->volume),
+	               air.content[LRG_AIR_TRACER] * lrg_air_snapshot_find_room (h.snap, h.room[0])->volume, 0.02 * fabs (kg * exp (-0.2 * 240.0 / lrg_air_snapshot_find_room (h.snap, h.room[0])->volume)));
 	clear_house (&h);
 }
 
@@ -538,6 +557,9 @@ test_decompression (void)
 			gdouble want = 101325.0 * pow (1.0 + 0.5 * (g - 1.0) * (i / 60.0) / tau, -2.0 * g / (g - 1.0));
 
 			g_test_message ("%.1f s: %.1f hPa left, expected %.1f", i / 60.0, air.pressure / 100.0, want / 100.0);
+			if (i == 30)
+				physics_check ("gas", "Room that opens to a vacuum, after 0.5 s", "isentropic flow", "hPa", want / 100.0,
+			               air.pressure / 100.0, 5.07);
 			g_assert_cmpfloat (fabs (air.pressure - want), <, 0.005 * 101325.0);
 		}
 		if (i == 30)
@@ -623,7 +645,9 @@ test_walls (void)
 	for (step = 0; step < 6000; step++)
 		lrg_air_gas_step (gas, 0.1);
 	lrg_air_gas_get_room (gas, h.room[0], &air);
-	NEAR ("kelvin above the start after ten minutes", air.temperature - 293.15, gas_t - 293.15, 0.10);
+	physics_check ("gas", "Hot room in brick, warmer after 10 min by", "a wall of 400 layers", "K",
+	               gas_t - 293.15,
+	               air.temperature - 293.15, 0.10 * fabs (gas_t - 293.15));
 	clear_house (&h);
 }
 
@@ -664,6 +688,8 @@ test_flames (void)
 		most = MAX (most, air.pressure);
 	}
 	g_test_message ("%.2f times the pressure after %.2f s, %.0f K", most / start, time, (gdouble) air.temperature);
+	physics_check ("gas", "Methane of 9.5 % in a closed room, pressure up by", "NFPA 68 (molecules split: 8.9)", "x", 8.9,
+	               most / start, 0.9);
 	g_assert_cmpfloat (most / start, >, 8.0);
 	g_assert_cmpfloat (most / start, <, 9.7);
 	/* no oxygen and no methane is left */

@@ -93,6 +93,21 @@ LRG_AVAILABLE_IN_ALL
 LrgAirMaterial * lrg_air_material_new_guess (const gchar *hint);
 
 /**
+ * lrg_air_material_find_preset:
+ * @hint: (nullable): a name
+ *
+ * Which preset a word in a name means: "Oak door" is `wood`, "bricks_02" is
+ * `brick`.  lrg_air_material_new_guess() takes plaster where this finds nothing.
+ *
+ * Returns: (transfer none) (nullable): the name of a preset, %NULL when no word
+ *   of @hint says anything
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_air_material_find_preset (const gchar *hint);
+
+/**
  * lrg_air_material_list_presets:
  *
  * Returns: (transfer none) (array zero-terminated=1): the names of the

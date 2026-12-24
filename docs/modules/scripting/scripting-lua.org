@@ -227,10 +227,10 @@ Gets the current engine, or NULL if not set.
 :CUSTOM_ID: log
 :END:
 #+begin_src lua
-Log:debug(message)   -- Debug level logging
-Log:info(message)    -- Info level logging
-Log:warning(message) -- Warning level logging
-Log:error(message)   -- Error level logging
+Log.debug(message)   -- Debug level logging
+Log.info(message)    -- Info level logging
+Log.warning(message) -- Warning level logging
+Log.error(message)   -- Error level logging
 #+end_src
 
 *** Registry

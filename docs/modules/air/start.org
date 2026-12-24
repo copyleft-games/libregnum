@@ -1,0 +1,254 @@
+* Air from zero
+:PROPERTIES:
+:CUSTOM_ID: air-start
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > From zero
+#+end_quote
+
+A room with a sound in it, then a gun, wind, smoke and water, one step at a time. Nothing here needs to be known before; everything is either a few lines of a level file or a click in the editor. Since 0.34.
+
+Lengths are metres, pressures pascal, temperatures kelvin (293.15 is 20 °C), angles in level files radians. Guns, vents and cameras look along their *-Z*.
+
+The quickest start is a project that has all of it, a furnished room with a gun, an ashtray and a vent, open in the editor:
+
+#+begin_src sh
+lrgpack template --id air --dest ./my-room --name "My Room"
+lrgeditor ./my-room
+#+end_src
+
+** 1. A room with a sound in it
+:PROPERTIES:
+:CUSTOM_ID: air-start-room
+:END:
+Six boxes, a camera that listens, a radio that plays (a file of your own beside the level), and =air3d=, which is the one component that switches the air on:
+
+#+begin_src yaml
+type: level
+name: first
+default_view: 3d
+nodes:
+  - name: Air
+    transform: {location: [2.5, -0.5, 2]}
+    components: [{type: air3d, props: {quality: medium, size-x: 8, size-y: 4, size-z: 7, microphone: phone}}]
+  - name: Radio
+    transform: {location: [1, 1.5, 1]}
+    components: [{type: audio-source, props: {sound-path: sounds/radio.wav, air-level: 75, loop: true, autoplay: true}}]
+  - name: Camera
+    transform: {location: [4, 1.6, 3], rotation: [0, 0.8, 0]}
+    visual: {kind: camera}
+    components: [{type: audio-listener}]
+  - name: Floor
+    transform: {location: [2.5, -0.1, 2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 5.4, size_y: 0.2, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.7, 0.1, 2.2]}]}
+    components: [{type: air-surface3d, props: {material: wood-floor}}]
+  - name: Ceiling
+    transform: {location: [2.5, 2.6, 2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 5.4, size_y: 0.2, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.7, 0.1, 2.2]}]}
+    components: [{type: air-surface3d, props: {material: plaster}}]
+  - name: Wall W
+    transform: {location: [-0.1, 1.25, 2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 2.5, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 2.2]}]}
+    components: [{type: air-surface3d, props: {material: brick}}]
+  - name: Wall E
+    transform: {location: [5.1, 1.25, 2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 2.5, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 2.2]}]}
+    components: [{type: air-surface3d, props: {material: brick}}]
+  - name: Wall N
+    transform: {location: [2.5, 1.25, -0.1]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 5, size_y: 2.5, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.5, 1.25, 0.1]}]}
+    components: [{type: air-surface3d, props: {material: brick}}]
+  - name: Wall S
+    transform: {location: [2.5, 1.25, 4.1]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 5, size_y: 2.5, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.5, 1.25, 0.1]}]}
+    components: [{type: air-surface3d, props: {material: brick}}]
+#+end_src
+
+- =air3d= stands in the middle of the *bottom* of its box, and the box holds the level with a little room around it. Its =quality= is =low=, =medium=, =high= or =ultra=; =off= is the default, so a level without this line sounds as before.
+- =air-level= is what makes a source sound through the air: how loud its loudest sample is 1 m away, in dB. A clock ticks at about 40 to 55, speech is 60 to 70, a vacuum cleaner 75 to 80, a pistol 157. Without =air-level= the source plays as it always did.
+- =microphone: phone= records the place as a telephone would, which turns quiet things up and loud things down. Without it nothing is changed: 120 dB is as loud as a sample can be, and a radio at 75 dB is as faint beside a shot as it really is.
+- =air-surface3d= says what a thing is made of. Without it the material of the picture is taken, then the name of the thing: a wall called "Brick wall" is brick by itself. What nothing says is plaster.
+
+*In the editor*: *Create > Air and Liquids > Air (whole level)*, then *Sound in the Air* and *Listener*. For a level that exists already, the Air panel's *Make This Level Breathe* does the first step, guesses the materials, and lists what it guessed. See [[file:../../editor/air.org][Air in the editor]].
+
+*What you hear*: this room is brick and plaster with nothing soft in it, and it rings like an empty flat. That is right. Add what people have in rooms, and it gets quiet:
+
+#+begin_src yaml
+  - name: Carpet
+    transform: {location: [2.5, 0.01, 2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 4, size_y: 0.02, size_z: 3}}
+    components: [{type: air-surface3d, props: {material: carpet}}]
+#+end_src
+
+This room rings for 2.1 s at 1 kHz; with that carpet for 1.1 s, and with a curtain of 3.6 x 2.3 m as well for 0.5 s. The Air panel's *Rooms* page shows the time of each room, and *Check* says which are bare.
+
+A door that is another thing in the level (with a joint, or moved by a script) is a door to the sound too: closed it lets through what its material lets through, open it is a hole. There is nothing to set up.
+
+** 2. A gun
+:PROPERTIES:
+:CUSTOM_ID: air-start-gun
+:END:
+#+begin_src yaml
+  - name: Gun
+    transform: {location: [4, 1.5, 2], rotation: [0, 1.5708, 0]}
+    components: [{type: air-gun3d, props: {profile: pistol-9mm}}]
+#+end_src
+
+#+begin_src c
+void pull_trigger (LrgWorld3D *world);
+
+void
+pull_trigger (LrgWorld3D *world)
+{
+	LrgEntity3D *gun = lrg_world3d_find_by_name (world, "Gun");
+
+	/* one shot now; (gun, 3, 0.1) would be three, a tenth of a second apart */
+	(void) lrg_air_gun_component_fire (LRG_AIR_GUN_COMPONENT (lrg_entity3d_get_component (gun, LRG_TYPE_AIR_GUN_COMPONENT)), 1, 0.0);
+}
+#+end_src
+
+That one call makes the muzzle's blast, the crack of the bullet if it is faster than sound, the hole it makes in a window, its impact by what it hits, the casing that falls and rolls, the heat and the soot. All of it goes through the rooms by itself. The profiles are listed in [[file:shots.org][Shots]].
+
+A real shot is 157 dB at 1 m and a voice 65. If both should be heard, something has to turn the level down as an ear or a recorder does: =microphone: body-camera= on =air3d= ([[file:microphone.org][microphones]]).
+
+** 3. Wind
+:PROPERTIES:
+:CUSTOM_ID: air-start-wind
+:END:
+Two values of =air3d=, and they may change while the game runs:
+
+#+begin_src yaml
+    components: [{type: air3d, props: {quality: medium, size-x: 8, size-y: 4, size-z: 7, wind-speed: 8, wind-heading: 90}}]
+#+end_src
+
+=wind-speed= is m/s ten metres up: 3 moves leaves, 8 moves branches, 20 is a gale. =wind-heading= is where it blows *to*, in degrees from +x towards +z. It goes round the walls, through open windows and doors, and moves cloth, hair, grass, water, smoke and light things that have a body.
+
+A window that can break is a pane of its own that fills its hole; a storm, a blast or a bullet breaks it:
+
+#+begin_src yaml
+  - name: Window
+    transform: {location: [5.1, 1.5, 2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.87, 0.92, 0.35]}, params: {size_x: 0.02, size_y: 1, size_z: 1}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.01, 0.5, 0.5]}]}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+      - {type: air-pane3d, props: {size-x: 0.02, size-y: 1, size-z: 1}}
+#+end_src
+
+(The wall round it has to be built of four boxes that leave the hole.) If the pane never feels a load, *Check* says that it is =not-closed=: there is a gap beside it.
+
+** 4. Smoke and gas
+:PROPERTIES:
+:CUSTOM_ID: air-start-smoke
+:END:
+#+begin_src yaml
+  - name: Fire
+    transform: {location: [1.5, 0.2, 3]}
+    components: [{type: air-smoke3d, props: {soot: 0.5, watts: 500}}]
+#+end_src
+
+Half a gram of soot a second, warm enough to rise. It gathers under the ceiling, leaves through the door, and hides what is behind it. A fan, a vent and a bottle work on the same air:
+
+#+begin_src yaml
+  - name: Exhaust
+    transform: {location: [0.1, 2.2, 2], rotation: [0, -1.5708, 0]}
+    components: [{type: air-vent3d, props: {kind: exhaust, flow: 0.05, pressure: 100, radius: 0.1}}]
+  - name: Bottle
+    transform: {location: [0.5, 0.4, 3.5]}
+    components: [{type: air-tank3d, props: {gas: carbon-dioxide, volume: 0.0067, pressure: 5.0e+6, hole: 0.006, open: true}}]
+#+end_src
+
+- =air-vent3d=: =fan= stirs one room, =supply= and =exhaust= join it to the outside, =through= joins the rooms before and behind it.
+- =air-tank3d=: gas under pressure that leaves through its =hole= while it is =open=.
+- =air-source3d=: a leak, a breath or a heater: grams a second of one gas, and watts.
+
+What is in the air somewhere is one question, for a gas alarm, a character who has to breathe, or a flame that needs oxygen:
+
+#+begin_src c
+gboolean can_breathe (LrgWorld3D *world, const gfloat at[3]);
+
+gboolean
+can_breathe (LrgWorld3D   *world,
+             const gfloat  at[3])
+{
+	LrgAirFlowComponent *flow = lrg_air_flow_component_find (world);
+	LrgAirSample         air;
+
+	if (flow == NULL || !lrg_air_flow_sample (lrg_air_flow_component_get_flow (flow), at, &air))
+		return TRUE;
+	return lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN) > 0.16 && lrg_air_sample_get_fraction (&air, LRG_AIR_CARBON_DIOXIDE) < 0.05;
+}
+#+end_src
+
+** 5. Water
+:PROPERTIES:
+:CUSTOM_ID: air-start-water
+:END:
+#+begin_src yaml
+  - name: Water                  # the middle of the box in which water may flow
+    transform: {location: [2.5, 1.2, 2]}
+    components: [{type: liquid3d, props: {liquid: water, size-x: 5, size-y: 2.6, size-z: 4, cell: 0.25}}]
+  - name: Tap
+    transform: {location: [1, 1, 3]}
+    components: [{type: liquid-source3d, props: {rate: 0.0002, radius: 0.01}}]
+#+end_src
+
+0.0002 m^{3}/s is 0.2 litres a second, a tap that is wide open; a burst main is 0.05. The floor floods, water goes under and over what is there, light things float, and it is heard. A pour or a splash that has to look like one, near the camera, is =liquid-particles3d= ([[file:../liquid/particles.org][particles]]).
+
+The whole of it, with two rooms and one of each of these things, is =examples/data/air/start.rlevel=.
+
+** If you hear nothing
+:PROPERTIES:
+:CUSTOM_ID: air-start-silence
+:END:
+Ask first: =lrgeditorctl air info=, or the panel's *Check*. In the order in which it usually is:
+
+1. The source has no =air-level=, or there is no =air3d= (or its =quality= is =off=).
+2. The source or the listener stands in a wall (=inside-solid=) or outside the box (=outside-box=).
+3. No =audio-listener= in the level.
+4. It is as quiet as it would be. Without a =microphone= a full sample is 120 dB, so speech at 65 dB is hardly there. Give =air3d= a =microphone=, or put an =air-sound3d= of your own beside it with a smaller =full-scale=.
+
+** What it costs, and how to keep it low
+:PROPERTIES:
+:CUSTOM_ID: air-start-performance
+:END:
+The table of frames is in [[file:level.org::#air-showcase][the showcase]]: on a laptop with an Intel Arc B390 all of the air at =medium= adds about 2.5 ms to a frame of 1920 x 1080. =lrg_air_component_get_cost()= and the panel's *Level* page show it for your level, part by part.
+
+- *Start with =medium=.* =low= has no visible smoke and is right for weak machines and large places; =high= doubles the smoke's detail.
+- *Make the box fit.* Cells are 12.5 cm: twice the box in each direction is eight times the memory and as much longer to load. For a town, put =air3d= on =low=, or set =cell: 0.25=.
+- *=budget=* (4 ms by default) is what the game's thread may spend a frame. Above it the smoke takes longer steps, then fewer places get a response of their own.
+- *Leave out what a level does not use*: =smoke: false=, =flow: false=.
+- *Bake* a level whose walls stay (=air bake=, or the panel). The first shot in each place is then as good as the tenth, and the worker threads rest.
+- *Smoke* runs on the graphics card by itself where it can compute (OpenGL 4.3), else on the processor.
+- =lrg_air_component_prepare()= behind the loading screen reads the level there and not in the first frame.
+- Many boxes that move every frame are what costs the grid most. Loose bodies are left out; a hundred doors that swing at once are not.
+
+** What it cannot do
+:PROPERTIES:
+:CUSTOM_ID: air-start-limits
+:END:
+It is a game that runs at 60 frames a second, and these are the places where that shows:
+
+- *Things smaller than a cell* (12.5 cm) are not walls: a grille, a railing, a keyhole. Thin walls and doors are kept as such.
+- *Sound* is worked out as waves only up to 88 Hz (=low= and =medium=) or 177 Hz (=high=, =ultra=) near the listener, higher in a bake, and as rays, ways round corners and noise with the right energy above. Rooms that people know from measurements come out within a few dB, not better ([[file:physics.org][the numbers]]).
+- *Gas* in a room is one mixture for the whole room; only the box of smoke knows more. Layers of cold and warm air exist inside that box and nowhere else.
+- *Wind* round buildings is the average flow with gusts laid on it. It does not follow each eddy.
+- *Loose furniture* does not stop sound or wind.
+- *Blasts* are from measured curves and go round corners by a rule for walls. A long tunnel is not in them.
+- *Water* on floors has one height in each place: no waves that break. Particles have them, a few litres at a time.
+- *Nothing here is for safety work.* The numbers are checked against papers, and they are a game's.
+
+** Next
+:PROPERTIES:
+:CUSTOM_ID: air-start-next
+:END:
+- [[file:scripting.org][From C, Python, JavaScript and Lua]], with whole programs
+- [[file:multiplayer.org][Multiplayer and saved games]]
+- [[file:level.org][How the parts work together]], [[file:physics.org][The physics in numbers]]
+- [[file:../../editor/air.org][Air in the editor]]

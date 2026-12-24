@@ -11,6 +11,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define G (9.81)
 
@@ -273,6 +274,10 @@ test_column (gconstpointer gpu)
 					start = t - when[high][0];
 				g_test_message ("%s column, Z %.2f: T %.2f, measured %.2f", high ? "high" : "square", where[next], t - start,
 				                when[high][next]);
+				/* the first is where the clock starts */
+				if (next > 0)
+					physics_check ("particles", physics_words ("%s column falls, front at %.2f, time", high ? "High" : "Square", where[next]), "Martin and Moyce 1952, measured", "", when[high][next],
+					               t - start, 0.10 * when[high][next]);
 				g_assert_cmpfloat_with_epsilon (t - start, when[high][next], 0.10 * when[high][next]);
 				next++;
 			}
@@ -324,6 +329,8 @@ test_cup (gconstpointer gpu)
 	g_test_message ("%.0f ml, %.1f %% in the cup, %.4f m deep, true %.4f", volume * 1e6, 800.0 * in / n, deep,
 	                volume / (G_PI * 0.0016));
 	g_assert_cmpfloat (8.0 * in / n, >, 0.97);
+	physics_check ("particles", "377 ml in a cup, depth", "volume over area", "mm", 1e3 * volume / (G_PI * 0.0016),
+	               deep * 1e3, 6.0);
 	g_assert_cmpfloat_with_epsilon (deep, volume / (G_PI * 0.0016), 0.006);
 
 	/* over in half a second */
@@ -378,6 +385,8 @@ test_honey (gconstpointer gpu)
 		r = sqrt (r / (n / 8.0) * 7.0 / 3.0);
 		want = 0.894 * pow (G * volume * volume * volume / (3.0 * nu), 0.125) * pow (second, 0.125);
 		g_test_message ("honey after %u s: %.4f m, true %.4f", second, r, want);
+		physics_check ("particles", physics_words ("100 ml of honey after %u s, radius", second), "Huppert 1982", "mm", want * 1e3,
+		               r * 1e3, 120.0 * want);
 		g_assert_cmpfloat_with_epsilon (r, want, 0.12 * want);
 	}
 }
@@ -442,6 +451,8 @@ test_drop (gconstpointer gpu)
 	}
 	g_assert_cmpuint (found, ==, 2);
 	g_test_message ("drop of %.1f mm swings in %.3f s, true %.3f", r * 1000.0, 2.0 * (cross[1] - cross[0]), want);
+	physics_check ("particles", "Drop of 13.4 mm without weight swings in", "Rayleigh", "s", want,
+	               2.0 * (cross[1] - cross[0]), 0.10 * want);
 	g_assert_cmpfloat_with_epsilon (2.0 * (cross[1] - cross[0]), want, 0.10 * want);
 }
 

@@ -634,6 +634,10 @@ PUBLIC_HEADERS := \
 	src/air/lrg-air-flow-component.h \
 	src/air/lrg-air-smoke-component.h \
 	src/air/lrg-air-pane-component.h \
+	src/air/lrg-air-devices.h \
+	src/air/lrg-air-slice.h \
+	src/air/lrg-air-report.h \
+	src/air/lrg-air-net.h \
 	src/liquid/lrg-liquid.h \
 	src/liquid/lrg-liquid-field.h \
 	src/liquid/lrg-buoyancy.h \
@@ -1722,6 +1726,11 @@ SOURCES := \
 	src/air/lrg-air-flow-component.c \
 	src/air/lrg-air-smoke-component.c \
 	src/air/lrg-air-pane-component.c \
+	src/air/lrg-air-devices.c \
+	src/air/lrg-air-slice.c \
+	src/air/lrg-air-report.c \
+	src/air/lrg-air-names.c \
+	src/air/lrg-air-net.c \
 	src/liquid/lrg-liquid.c \
 	src/liquid/lrg-liquid-field.c \
 	src/liquid/lrg-buoyancy.c \
@@ -2424,6 +2433,8 @@ SOURCES += \
 	src/editor/lrg-editor-voxel-store.c \
 	src/editor/lrg-editor-server-voxel.c \
 	src/editor/lrg-editor-destruction.c \
+	src/editor/lrg-editor-air.c \
+	src/editor/lrg-editor-server-air.c \
 	src/editor/lrg-editor-server-destruction.c \
 	src/editor/lrg-editor-job.c \
 	src/editor/lrg-editor-pixel-document.c \
@@ -2506,6 +2517,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-voxel-panel.h \
 	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
+	src/editor/ui/lrg-editor-air-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -2572,6 +2584,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-voxel-panel.c \
 	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
+	src/editor/ui/lrg-editor-air-panel.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
@@ -3256,6 +3269,13 @@ update-native-golden:
 .PHONY: test-shaders
 test-shaders: generate
 	@CC="$(CC)" LRG_SHADER_CFLAGS="$(LIB_CFLAGS)" bash tests/test-shader-glsl.sh
+
+# The numbers of the air and of liquids against formulas and papers, in a table.
+# physics-write puts it into docs/modules/air/physics.org, physics-check says
+# what is stale there.
+.PHONY: physics physics-write physics-check
+physics physics-write physics-check: lib
+	@$(MAKE) --no-print-directory -C tests $@
 
 # Every build-system test: target resolution, directories, clean goals,
 # container dispatch, ShellCheck, plus the native no-regression gate above
