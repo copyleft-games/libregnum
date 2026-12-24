@@ -125,6 +125,7 @@ struct _LiquidViscous
 	const gfloat  *fill;
 	const gfloat  *from;
 	gfloat        *to;
+	gfloat         give;
 	gfloat        *x;
 	gfloat         alpha;
 	gfloat         beta;
@@ -257,8 +258,9 @@ hold_cells (guint    first,
 			 * a particle less would count as thinner, stretch more and tear */
 			full = self->cell[i + 3] > 0.0f ? MIN (MAX (self->cell[i + 3], self->fill[i]), 1.0f) : 0.0f;
 		/* What melts lets go of the pressure that friction alone made in it;
-		 * it would shoot apart. */
-		if (full * thick < 0.3f * self->hold[i])
+		 * it would shoot apart.  A cell that no particle is in for a step keeps
+		 * its pressure, which holds its neighbours. */
+		if (full > 0.0f && full * thick < 0.3f * self->hold[i])
 			self->cell[i] *= full * thick / self->hold[i];
 		self->hold[i] = full * thick;
 		/* its mass, for the faces */
@@ -462,7 +464,7 @@ press_at (const LiquidViscous *self,
           gint                 i)
 {
 	const gfloat *b = &self->ways[i * 4];
-	gfloat        sum = b[3] * v[i * 4 + 3];
+	gfloat        sum = b[3] * self->give * v[i * 4 + 3];
 	gint          a;
 
 	for (a = 0; a < 3; a++)
@@ -823,13 +825,13 @@ open_ways (guint    first,
 							b[a] = w;
 					}
 					else if (self->cell[j * 4 + 2] == 1.0f)
+					{
+						sum[0] += 1.0;
 						b[3] += 1.0f / (self->blend[i * 4 + 1] * _lrg_liquid_share_of (self->blend[i * 4 + 2], self->blend[j * 4 + 2]));
+					}
 				}
 				if (b[3] <= 0.0f)
 					continue;
-				/* a box that is full and closed has no pressure of its own: a
-				 * trace of give ends the climbing */
-				b[3] *= 1.000002f;
 				self->r[i * 4 + 3] = self->cell[i * 4 + 1];
 				sum[3] += 1.0;
 				sum[1] += (gdouble) self->cell[i * 4 + 1] * self->cell[i * 4 + 1];
@@ -863,6 +865,9 @@ _lrg_liquid_viscous_press (LiquidViscous *self,
 	add_layers (self, sum);
 	if (sum[3] <= 0.0)
 		return 0;
+	/* a box that is full and closed has no pressure of its own: a trace of give
+	 * ends the climbing.  With a surface it would let deep liquid sag. */
+	self->give = sum[0] > 0.0 ? 1.0f : 1.000002f;
 	/* what runs together or apart, against how fast it is */
 	enough = MAX (self->tolerance * self->tolerance * MAX (sum[2] / 3.0, 1e-14 * sum[3]), (gdouble) loose * loose * sum[1]);
 	i = go_down (self, team, enough);

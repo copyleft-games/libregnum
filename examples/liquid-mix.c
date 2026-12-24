@@ -77,6 +77,8 @@ stage_open (Stage       *stage,
 			return FALSE;
 		}
 	}
+	if (lrg_world3d_get_environment (stage->world) != NULL)
+		lrg_environment_set_exposure (lrg_world3d_get_environment (stage->world), 1.0f);
 	{
 		/* a light card behind, as liquids are photographed */
 		g_autoptr(LrgMeshRendererComponent) drawn = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
@@ -88,7 +90,7 @@ stage_open (Stage       *stage,
 		lrg_material_set_base_color (white, 0.9f, 0.9f, 0.88f, 1.0f);
 		lrg_material_set_roughness (white, 0.95f);
 		lrg_material_set_emission_color (white, 0.80f, 0.82f, 0.84f);
-		lrg_material_set_emission_strength (white, 0.8f);
+		lrg_material_set_emission_strength (white, 1.4f);
 		lrg_mesh_renderer_component_set_material (drawn, G_OBJECT (white));
 		lrg_entity3d_add_component (card, LRG_COMPONENT (drawn));
 		lrg_entity3d_set_position (card, at);

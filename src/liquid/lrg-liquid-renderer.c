@@ -287,17 +287,21 @@ static const gchar shade_fs[] =
 	"void main() {\n"
 	"    float z = texture(depths, uv).r;\n"
 	"    if (z <= 0.0) discard;\n"
+	"    vec4 amount = texture(amounts, uv);\n"
+	/* the smoothed skin of a puddle dips into what it lies on, where there are
+	 * particles in front of that */
+	"    float floor_ = view_dist(texture(sceneDepth, uv).r);\n"
+	"    if (floor_ < z && z < floor_ + radius && amount.a > 0.25 * radius) z = floor_ * 0.9995;\n"
 	"    vec3 here = eye(uv, z);\n"
 	"    vec4 c = projection * vec4(here, 1.0);\n"
 	"    gl_FragDepth = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);\n"
-	"    if (view_dist(texture(sceneDepth, uv).r) < z) discard;\n"
+	"    if (floor_ < z) discard;\n"
 	"    if (optics.w > 0.5) { finalColor = vec4(0.0); return; }\n"
 	/* over a part of a ball: what is flat has not the grain of its particles */
 	"    vec2 wide = pixel * clamp(0.25 * radius * projection[1][1] / (lin.z > 0.5 ? 1.0 : z) / pixel.y, 1.0, 6.0);\n"
 	"    vec3 n = normalize(cross(side(here, vec2(wide.x, 0.0)), side(here, vec2(0.0, wide.y))));\n"
 	"    vec3 v = normalize(lin.z > 0.5 ? vec3(0.0, 0.0, 1.0) : -here);\n"
 	"    if (dot(n, v) < 0.0) n = -n;\n"
-	"    vec4 amount = texture(amounts, uv);\n"
 	"    vec4 thrown = texture(sprays, uv);\n"
 	"    float spray = thrown.g / (2.0 * radius);\n"
 	"    float metal = clamp(thrown.b / max(thrown.r, 1e-6), 0.0, 1.0);\n"
