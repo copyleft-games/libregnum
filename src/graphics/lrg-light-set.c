@@ -736,6 +736,60 @@ light_fs_with_lod (const gchar *fs)
                             lrg_lod_get_glsl (), main_start + strlen ("void main() {\n"));
 }
 
+/* what a driver with too few texture units goes without: the sampler, and
+ * one of the same type that is there anyway */
+static const struct
+{
+    const gchar *type;
+    const gchar *name;
+    const gchar *instead;
+} spare_samplers[] = {
+    { "sampler2D", "lrgEnvBrdfLut", "texture0" },
+    { "samplerCube", "lrgEnvProbeMap0", "lrgEnvSpecularMap" },
+    { "samplerCube", "lrgEnvProbeMap1", "lrgEnvSpecularMap" },
+    { "sampler2D", "lrgDecalData", "texture0" },
+    { "sampler2D", "lrgDecalAtlas", "texture0" },
+    { "sampler2D", "lrgScreenAux", "texture0" },
+    { "sampler2D", "lrgScreenIndirect", "texture0" },
+    { "sampler2D", "lrgScreenColor", "texture0" },
+    { "sampler2D", "lrgWetNoise", "texture0" },
+    { "sampler2D", "lrgWetRipple", "texture0" },
+    { "sampler2D", "lrgWetCover", "texture0" }
+};
+
+/*
+ * light_fs_for_units:
+ * @fs: (transfer full): a text with LIGHT_LIBRARY in it
+ *
+ * The library declares 27 samplers and the linker counts them all, used or
+ * not, while GL 3.3 and ES 3.0 promise 16.  On a driver without room the
+ * declarations in spare_samplers become macros for a sampler that stays:
+ * 16 are left.  The features behind them are off there (their binders find
+ * no uniform or no unit), so nothing ever reads the wrong texture.  Lines
+ * keep their numbers.
+ *
+ * Returns: (transfer full): the text for this driver
+ */
+static gchar *
+light_fs_for_units (gchar *fs)
+{
+    g_autoptr(GString) text = NULL;
+    guint              i;
+
+    if (lrg_light_set_has_all_units_private ())
+        return fs;
+    text = g_string_new (fs);
+    g_free (fs);
+    for (i = 0; i < G_N_ELEMENTS (spare_samplers); i++)
+    {
+        g_autofree gchar *from = g_strdup_printf ("uniform %s %s;\n", spare_samplers[i].type, spare_samplers[i].name);
+        g_autofree gchar *to = g_strdup_printf ("#define %s %s\n", spare_samplers[i].name, spare_samplers[i].instead);
+
+        g_string_replace (text, from, to, 0);
+    }
+    return g_string_free (g_steal_pointer (&text), FALSE);
+}
+
 /* ------------------------------------------------------------------------ */
 /* Lifecycle                                                                */
 /* ------------------------------------------------------------------------ */
@@ -1671,7 +1725,7 @@ lrg_light_set_get_shader (LrgLightSet *self)
 
     /* On a compile failure raylib hands back its default shader. */
     {
-        g_autofree gchar *fs = light_fs_with_lod (light_fs);
+        g_autofree gchar *fs = light_fs_for_units (light_fs_with_lod (light_fs));
 
         self->shader = lrg_glsl_shader_new_from_memory (light_vs, fs, &error);
     }
@@ -1982,14 +2036,20 @@ typedef void (*GetIntegervFn) (guint pname, gint *data);
 /* GL_MAX_TEXTURE_IMAGE_UNITS */
 #define GL_MAX_TEXTURE_IMAGE_UNITS_ENUM (0x8872)
 
+/* the samplers of the lit programs: 27 of LIGHT_LIBRARY and the glass's */
+#define ALL_SAMPLERS (28)
+
 /* hook_window:
- * Queries the driver's fragment texture units once: more than 16 gives
- * the hooks LRG_LIGHT_SET_HOOK_UNIT .. MIN (units, 32); the 16 GL 3.3
- * guarantees give them raylib's unused material slots 7 .. 10. */
+ * Queries the driver's fragment texture units once: room for every sampler
+ * gives the hooks LRG_LIGHT_SET_HOOK_UNIT .. MIN (units, 32); less (GL 3.3
+ * and ES 3.0 guarantee 16) gives them raylib's unused material slots
+ * 7 .. 10 and the lit programs fewer samplers (light_fs_for_units()).
+ * LRG_GPU_TEXTURE_UNITS in the environment stands for a smaller driver. */
 static void
 hook_window (void)
 {
     GetIntegervFn get_integerv;
+    const gchar  *pretend = g_getenv ("LRG_GPU_TEXTURE_UNITS");
     gint          units = 16;
 
     if (hook_first >= 0 || !IsWindowReady ())
@@ -1997,7 +2057,9 @@ hook_window (void)
     get_integerv = (GetIntegervFn)rlGetProcAddress ("glGetIntegerv");
     if (get_integerv != NULL)
         get_integerv (GL_MAX_TEXTURE_IMAGE_UNITS_ENUM, &units);
-    if (units > LRG_LIGHT_SET_HOOK_UNIT)
+    if (pretend != NULL)
+        units = (gint)CLAMP (g_ascii_strtoll (pretend, NULL, 10), 16, (gint64)MAX (units, 16));
+    if (units >= ALL_SAMPLERS)
     {
         hook_first = LRG_LIGHT_SET_HOOK_UNIT;
         hook_end = MIN (units, 32);
@@ -2006,7 +2068,17 @@ hook_window (void)
     {
         hook_first = 7;
         hook_end = LRG_SHADOW_SPOT_UNIT;
+        g_message ("This driver has %d texture units for a fragment shader, not %d: lit surfaces go without decals, "
+                   "reflection probes, light from the screen, wetness and see-through glass",
+                   units, ALL_SAMPLERS);
     }
+}
+
+gboolean
+lrg_light_set_has_all_units_private (void)
+{
+    hook_window ();
+    return hook_first < 0 || hook_first == LRG_LIGHT_SET_HOOK_UNIT;
 }
 
 gboolean
@@ -3020,7 +3092,13 @@ lrg_light_set_prewarmable_init (LrgPrewarmableInterface *iface)
 const gchar *
 lrg_light_set_get_glsl_library (void)
 {
-    return light_library;
+    static gsize  few = 0;
+
+    if (lrg_light_set_has_all_units_private ())
+        return light_library;
+    if (g_once_init_enter (&few))
+        g_once_init_leave (&few, (gsize)light_fs_for_units (g_strdup (light_library)));
+    return (const gchar *)few;
 }
 
 const gchar *
@@ -3639,7 +3717,9 @@ lrg_light_set_get_shading (LrgLightSet *self)
 GrlShader *
 lrg_light_set_get_glass_shader_private (LrgLightSet *self)
 {
-    if (!self->glass_tried && IsWindowReady ())
+    /* one sampler more than the lit shader: on a driver without room glass
+     * is drawn solid */
+    if (!self->glass_tried && IsWindowReady () && lrg_light_set_has_all_units_private ())
     {
         g_autoptr(GError) error = NULL;
         g_autofree gchar *fs = light_fs_with_lod (glass_fs);

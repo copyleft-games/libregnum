@@ -98,9 +98,9 @@ G_BEGIN_DECLS
  * LRG_SHADER_ASSET_FIRST_TEXTURE_UNIT (units 0 .. 6 are the material
  * maps). The budget: unlit programs use 7 .. GL_MAX_TEXTURE_IMAGE_UNITS -
  * 1 (at most 31); lit programs (declaring the light set's uniforms) use
- * 7 .. 10 on a driver with more than 16 units (11 .. 15 are the light
+ * 7 .. 10 on a driver with at least 28 units (11 .. 15 are the light
  * set's shadow and grid units, 16 and up the environment/SSAO/decal
- * hooks) and nothing on a 16-unit driver (the hooks take 7 .. 10 there).
+ * hooks) and nothing on a smaller one (the hooks take 7 .. 10 there).
  * A sampler the program already points at an allowed unit (a shader
  * asset's own allocation) keeps that unit.
  */

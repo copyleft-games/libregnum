@@ -433,8 +433,8 @@ lrg_light_set_pick_shadow_lights (LrgLightSet                *self,
  * (lrg_environment_bind_private(), lrg_ssao_bind_private(),
  * lrg_decal_set_bind_private()).  The hooks get the units from
  * LRG_LIGHT_SET_HOOK_UNIT (16) up to GL_MAX_TEXTURE_IMAGE_UNITS (at most
- * 32) when the driver has more than 16; on a driver with only the 16
- * units GL 3.3 guarantees they get raylib's unused material slots 7 .. 10
+ * 32) when the driver has room for all samplers of the lit programs (28);
+ * with less (GL 3.3 guarantees 16) they get raylib's unused slots 7 .. 10
  * instead (lrg_light_set_hook_unit_first()).  A binder whose next unit
  * is not usable binds its inactive state (uniform flags off) and does
  * not advance the unit.  Needs a GL context (FALSE without one).
@@ -446,11 +446,21 @@ lrg_light_set_hook_unit_usable (gint unit);
 /*
  * lrg_light_set_hook_unit_first:
  * The first texture unit lrg_light_set_apply() hands the hook binders:
- * LRG_LIGHT_SET_HOOK_UNIT, or 7 on a 16-unit driver (see above).
+ * LRG_LIGHT_SET_HOOK_UNIT, or 7 on a driver with few units (see above).
  */
 G_GNUC_INTERNAL
 gint
 lrg_light_set_hook_unit_first (void);
+
+/*
+ * lrg_light_set_has_all_units_private:
+ * Whether the driver has a texture unit for each of the samplers of the lit
+ * programs.  Without, they are built with 16 of them.  TRUE without a
+ * context.
+ */
+G_GNUC_INTERNAL
+gboolean
+lrg_light_set_has_all_units_private (void);
 
 /*
  * lrg_light_set_beam_factor_private:
@@ -467,7 +477,8 @@ lrg_light_set_beam_factor_private (LrgLightBeam  beam,
 /*
  * lrg_light_set_get_glass_shader_private:
  * The lit program for materials with a transmission (lrg-glass-glsl-private.h),
- * compiled on first use; NULL without a context or when it does not compile.
+ * compiled on first use; NULL without a context, when it does not compile or
+ * when the driver has too few texture units for it.
  */
 G_GNUC_INTERNAL
 GrlShader *

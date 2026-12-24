@@ -1194,6 +1194,105 @@ test_library_defined (void)
     g_assert_null (strstr (library, "smoothstep(edge + "));
 }
 
+typedef void (*GetProgramivFn) (guint program, guint pname, gint *out);
+typedef void (*GetActiveUniformFn) (guint program, guint index, gint size, gint *length, gint *count,
+                                    guint *type, gchar *name);
+
+/* How many texture units the samplers of a linked program take. */
+static guint
+count_samplers (guint program)
+{
+    GetProgramivFn     get_program = (GetProgramivFn)rlGetProcAddress ("glGetProgramiv");
+    GetActiveUniformFn get_uniform = (GetActiveUniformFn)rlGetProcAddress ("glGetActiveUniform");
+    guint              samplers = 0;
+    gint               n = 0;
+    gint               i;
+
+    g_assert_nonnull (get_program);
+    g_assert_nonnull (get_uniform);
+    get_program (program, 0x8B86, &n);     /* GL_ACTIVE_UNIFORMS */
+    g_assert_cmpint (n, >, 0);
+    for (i = 0; i < n; i++)
+    {
+        gchar name[128];
+        gint  count = 0;
+        guint type = 0;
+
+        get_uniform (program, (guint)i, sizeof name, NULL, &count, &type, name);
+        if ((type >= 0x8B5D && type <= 0x8B62)          /* 1D, 2D, 3D, cube, shadow */
+            || (type >= 0x8DC0 && type <= 0x8DC5)       /* arrays, cube shadow */
+            || (type >= 0x8DC9 && type <= 0x8DD7))      /* integer samplers */
+            samplers += (guint)count;
+    }
+    return samplers;
+}
+
+static guint
+library_samplers (const gchar *dialect_name)
+{
+    g_autofree gchar *body = g_strconcat ("#version 330\n"
+                                          "in vec3 fragPosition;\nin vec2 fragTexCoord;\nin vec4 fragColor;\n"
+                                          "in vec3 fragNormal;\nout vec4 finalColor;\n",
+                                          lrg_light_set_get_glsl_library (),
+                                          "void main() { finalColor = lrg_light_shade(fragPosition, "
+                                          "normalize(fragNormal), fragTexCoord, fragColor); }\n", NULL);
+    g_autofree gchar *vs = lrg_glsl_prepare_source (lrg_light_set_get_vertex_source (), NULL);
+    g_autofree gchar *fs = lrg_glsl_prepare_source (body, NULL);
+    Shader            shader = LoadShaderFromMemory (vs, fs);
+    guint             n;
+
+    g_assert_cmpuint (shader.id, !=, 0);
+    g_assert_cmpuint (shader.id, !=, rlGetShaderIdDefault ());
+    n = count_samplers (shader.id);
+    g_test_message ("%s: %u samplers", dialect_name, n);
+    UnloadShader (shader);
+    return n;
+}
+
+/* A driver with the 16 units GL 3.3 promises: the lit programs declare no
+ * more, in both dialects, and still light. */
+static void
+test_few_units_subprocess (void)
+{
+    g_autoptr(LrgLightSet) lights = lrg_light_set_new ();
+    GrlShader             *shader;
+
+    g_setenv ("LRG_GPU_TEXTURE_UNITS", "16", TRUE);
+    shader = lrg_light_set_get_shader (lights);
+    g_assert_nonnull (shader);
+    g_assert_cmpuint (count_samplers (((Shader *)grl_shader_get_handle (shader))->id), ==, 16);
+    g_assert_cmpuint (library_samplers ("desktop"), ==, 16);
+    lrg_glsl_set_dialect (LRG_GLSL_DIALECT_GLSL_ES_300);
+    g_assert_cmpuint (library_samplers ("ES"), ==, 16);
+    lrg_glsl_set_dialect (LRG_GLSL_DIALECT_AUTO);
+    test_light_set_shader_static_batch ();
+    test_light_set_shader_shadows ();
+}
+
+static void
+test_few_units (void)
+{
+    g_autoptr(LrgLightSet) lights = NULL;
+
+    if (!graphics_available)
+    {
+        g_test_skip ("No display available (headless environment)");
+        return;
+    }
+    lights = lrg_light_set_new ();
+    if (lrg_light_set_get_shader (lights) == NULL)
+    {
+        g_test_skip ("GLSL 330 unavailable");
+        return;
+    }
+    /* the whole program; a sampler more needs lrg-light-set.c's ALL_SAMPLERS
+     * (this and one for glass) raised and an entry in its spare_samplers */
+    g_assert_cmpuint (count_samplers (((Shader *)grl_shader_get_handle (lrg_light_set_get_shader (lights)))->id),
+                      ==, 27);
+    g_test_trap_subprocess ("/light-set/few-units/subprocess", 0, G_TEST_SUBPROCESS_DEFAULT);
+    g_test_trap_assert_passed ();
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1221,6 +1320,8 @@ main (int   argc,
     g_test_add_func ("/light-set/air", test_light_set_air);
     g_test_add_func ("/light-set/shader-shadows", test_light_set_shader_shadows);
     g_test_add_func ("/light-set/library-defined", test_library_defined);
+    g_test_add_func ("/light-set/few-units", test_few_units);
+    g_test_add_func ("/light-set/few-units/subprocess", test_few_units_subprocess);
     g_test_add_func ("/light-set/color-grade-lut-shader", test_color_grade_lut_shader);
 
     result = g_test_run ();

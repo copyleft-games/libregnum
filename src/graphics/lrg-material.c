@@ -24,6 +24,7 @@
 
 #include "lrg-material.h"
 #include "lrg-screen-light-private.h"
+#include "lrg-light-set-private.h"
 #include "../core/lrg-asset-manager.h"
 #include "lrg-texture-upload.h"
 #include "lrg-gpu-thread-private.h"
@@ -2651,9 +2652,9 @@ program_is_lit (guint shader_id)
  * - unlit programs: 7 .. GL_MAX_TEXTURE_IMAGE_UNITS - 1 (at most 31);
  * - lit programs: 11 .. 15 are the light set's shadow atlas, shadow maps
  *   and light grid, and the hooks (environment, SSAO, decals) take 16 and
- *   up on a driver with more than 16 units, or 7 .. 10 on a 16-unit one;
- *   so custom textures get 7 .. 10 when the driver has more than 16
- *   units, and none on a 16-unit driver.
+ *   up on a driver with room for all of its samplers (28 units), else
+ *   7 .. 10; so custom textures get 7 .. 10 when the driver has that many
+ *   units, and none on a smaller one.
  */
 static gboolean
 custom_unit_allowed (guint shader_id,
@@ -2666,7 +2667,7 @@ custom_unit_allowed (guint shader_id,
 		return FALSE;
 	if (!lit)
 		return TRUE;
-	return units > 16 && unit < LIGHT_SET_RESERVED_FIRST;
+	return lrg_light_set_has_all_units_private () && unit < LIGHT_SET_RESERVED_FIRST;
 }
 
 /*

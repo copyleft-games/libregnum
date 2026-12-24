@@ -220,11 +220,12 @@ typedef struct _LrgLight3DDesc LrgLight3DDesc;
  * LRG_LIGHT_SET_HOOK_UNIT:
  *
  * The first texture unit lrg_light_set_apply() hands the environment,
- * SSAO and decal binders on a driver with more than 16 fragment texture
- * units (they take consecutive units up to the driver's limit, at most
- * 32).  On a driver with only the 16 units OpenGL 3.3 guarantees they get
- * the unused material slots 7 .. 10 instead, and a binder that finds no
- * unit left binds its inactive state.
+ * SSAO and decal binders on a driver with a fragment texture unit for each
+ * sampler of the lit programs (28; they take consecutive units up to the
+ * driver's limit, at most 32).  On a smaller driver (OpenGL 3.3 guarantees
+ * 16) they get the unused material slots 7 .. 10 instead, the programs are
+ * built with 16 samplers, and a binder that finds no unit left binds its
+ * inactive state.
  */
 #define LRG_LIGHT_SET_HOOK_UNIT (16)
 
@@ -1166,7 +1167,8 @@ lrg_light_set_get_ground_overlay (LrgLightSet *self);
  * light set binds: do not declare them again.  The uniforms are only
  * set by lrg_light_set_apply() for the light set's own shader; a user
  * program gets them from lrg_light_set_bind_shader().  See the
- * light-set docs page for the full contract.
+ * light-set docs page for the full contract.  With a window on a driver
+ * with fewer than 28 texture units it declares 16 samplers, not 27.
  *
  * Returns: (transfer none): the GLSL library source
  */
