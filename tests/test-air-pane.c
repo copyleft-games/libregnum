@@ -238,6 +238,60 @@ test_person (void)
 	}
 }
 
+/* The components of the air go through a level file and back. */
+static void
+test_level_file (void)
+{
+	static const gchar *text =
+		"type: level\nname: air\ndefault_view: 3d\nnodes:\n  - name: Air\n    components:\n"
+		"      - {type: air-flow3d, props: {size-x: 9, size-y: 5, size-z: 7, cell: 0.25, wind-speed: 7, wind-heading: -90, pressure: 90000, smoke: true, smoke-level: 1}}\n"
+		"      - {type: air-smoke3d, props: {soot: 1.5, watts: 80, radius: 0.3, speed: 4}}\n"
+		"      - {type: air-follow3d, props: {follow: false, strength: 0.25}}\n"
+		"      - {type: air-pane3d, props: {size-x: 0.75, thickness: 0.006, strength: 120}}\n";
+	static const gchar *numbers[][3] = {
+		{ "air-flow3d", "size-x", "9" }, { "air-flow3d", "cell", "0.25" }, { "air-flow3d", "wind-heading", "-90" },
+		{ "air-flow3d", "pressure", "90000" }, { "air-smoke3d", "soot", "1.5" }, { "air-smoke3d", "speed", "4" },
+		{ "air-follow3d", "strength", "0.25" }, { "air-pane3d", "size-x", "0.75" }, { "air-pane3d", "thickness", "0.006" },
+		{ "air-pane3d", "strength", "120" }
+	};
+	g_autoptr(LrgLevelSerializer)  serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgAirPaneComponent) pane = lrg_air_pane_component_new ();
+	g_autofree gchar              *dir = g_dir_make_tmp ("air-XXXXXX", NULL);
+	g_autofree gchar              *path = g_build_filename (dir, "air.rlevel", NULL);
+	guint                          turn;
+	guint                          i;
+
+	g_assert_cmpfloat (lrg_air_pane_component_get_load (pane), ==, 0.0);
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+	for (turn = 0; turn < 2; turn++)
+	{
+		g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+		g_autoptr(LrgLevel)   level = NULL;
+		g_autoptr(GError)     error = NULL;
+		LrgEntity3D          *entity;
+
+		level = lrg_level_load_world3d (path, world, &error);
+		g_assert_no_error (error);
+		entity = lrg_world3d_find_by_name (world, "Air");
+		for (i = 0; i < G_N_ELEMENTS (numbers); i++)
+		{
+			GType         type = lrg_registry_lookup (lrg_engine_get_registry (lrg_engine_get_default ()), numbers[i][0]);
+			LrgComponent *c = lrg_entity3d_get_component (entity, type);
+			gfloat        value = 0.0f;
+
+			g_assert_nonnull (c);
+			g_object_get (c, numbers[i][1], &value, NULL);
+			g_assert_cmpfloat_with_epsilon (value, (gfloat) g_ascii_strtod (numbers[i][2], NULL), 1e-4f);
+		}
+		g_assert_true (lrg_level_serializer_save_to_file (serializer, level, path, &error));
+		g_assert_no_error (error);
+	}
+	g_remove (path);
+	g_rmdir (dir);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -247,5 +301,6 @@ main (int   argc,
 	g_test_add_func ("/air-pane/load", test_load);
 	g_test_add_func ("/air-pane/explosion", test_explosion);
 	g_test_add_func ("/air-pane/person", test_person);
+	g_test_add_func ("/air-pane/level-file", test_level_file);
 	return g_test_run ();
 }
