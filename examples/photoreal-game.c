@@ -498,7 +498,9 @@ read_controls (Game     *game,
 
 		if (!IsKeyPressed (KEY_ONE + key))
 			continue;
-		quality = lrg_render_quality_new ((LrgRenderQualityLevel) key);
+		/* what the level asks for besides, the exposure of the dusk, stays */
+		quality = lrg_render_quality_copy (lrg_environment_get_render_quality (lrg_world3d_get_environment (game->world)));
+		lrg_render_quality_set_level (quality, (LrgRenderQualityLevel) key);
 		/* fewer pixels where the graphics card cannot keep up */
 		g_object_set (quality, "dynamic-resolution", key >= LRG_RENDER_QUALITY_LEVEL_MEDIUM, "min-render-scale", 0.5f, NULL);
 		lrg_world3d_renderer_set_quality (game->renderer, quality);   /* over the level's */
