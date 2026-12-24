@@ -603,6 +603,23 @@ guint lrg_liquid_particles_advance (LrgLiquidParticles *self,
                                     gfloat              dt);
 
 /**
+ * lrg_liquid_particles_get_pressure:
+ * @self: an #LrgLiquidParticles
+ * @point: (array fixed-size=3): where, in the world
+ *
+ * The pressure in the cell around a point after the last step, against that of
+ * the air: weight, impact and the pull of the surface, 2 sigma / r in a drop.
+ * With particles on the graphics card this waits for it.
+ *
+ * Returns: Pa; 0 where there is no liquid
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_liquid_particles_get_pressure (LrgLiquidParticles *self,
+                                          const gfloat       *point);
+
+/**
  * lrg_liquid_particles_get_count:
  * @self: an #LrgLiquidParticles
  *

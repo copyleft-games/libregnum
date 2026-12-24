@@ -38,6 +38,10 @@
 #define VALID(a)    (1 << (a))
 #define DEEP(a)     (64 << (a))   /* between two closed cells */
 #define EDDIES      (8.0f)         /* 1/s: whirls smaller than a cell die away */
+#define WET         (0.5f)         /* how full walls count for the pull of the liquid: they neither draw nor repel it */
+#define LEAST_SHEAR (1e-2f)        /* 1/s: what does not flow is as thick as at this */
+#define RIPPLES     (0.5f)         /* and those that ripples make, by how fast the shortest swing */
+#define SWING       (0.8f)         /* of a ripple, omega dt, in a step; 2 is where they grow */
 #define MOST_NODES  (1 << 24)      /* of the grid: 1.7 GB on the processor */
 #define TOP_SPEED   (1000.0f)      /* m/s, a jet that cuts steel */
 #define TOP_SHOVE   (100.0f)       /* m/s: a thing that was further away has jumped */
@@ -193,7 +197,7 @@ struct _LrgLiquidParticles
 
 	/* graphics card */
 	LrgGpuCompute  *compute;
-	LrgGpuProgram  *programs[12];
+	LrgGpuProgram  *programs[13];
 	LrgGpuBuffer   *buffers[12];
 	LrgGpuBuffer   *news;
 	GArray         *fresh;
@@ -237,6 +241,7 @@ enum
 	PROGRAM_FACES,
 	PROGRAM_TYPES,
 	PROGRAM_BLUR,
+	PROGRAM_COHERE,
 	PROGRAM_SOURCE,
 	PROGRAM_PREPARE,
 	PROGRAM_PRESSURE,
@@ -624,7 +629,9 @@ typedef struct
 	gfloat              dt;
 	gfloat              weight[LRG_LIQUID_PARTICLES_MAX_LIQUIDS];
 	gfloat              thick[LRG_LIQUID_PARTICLES_MAX_LIQUIDS];     /* logarithm of viscosity dt / (density of the first dx2) */
+	gfloat              yield[LRG_LIQUID_PARTICLES_MAX_LIQUIDS];     /* like @thick, but of the yield stress, and not its logarithm */
 	gfloat              tension;
+	gfloat              eddies;       /* 1/s: how fast whirls within a cell die away */
 	gfloat              grain;        /* of the card's whole numbers for momentum */
 	gfloat              again;        /* this step by the last: so much more must pressure push */
 	gfloat              most;         /* pressure to begin with */
@@ -635,6 +642,7 @@ typedef struct
 	gboolean            loaded;       /* particles have numbers of their own */
 	const gfloat       *drift;        /* of those that part */
 	const gfloat       *skin;         /* tension at each node, else that of the first liquid */
+	guint               along;        /* the axis cohere() goes along */
 	gfloat              thick_from;   /* added to a particle's own */
 	gint                color;
 	gfloat             *from;
@@ -646,6 +654,22 @@ typedef struct
 	gboolean            early;        /* ... and before it */
 } Job;
 
+/* Casson: the roots of viscosity and of yield stress over shear add up.  @c: the
+ * gradient of the velocity, of which @kept is left.  All as logarithms. */
+static inline gfloat
+thicken (gfloat       thick,
+         gfloat       yield,
+         gfloat       kept,
+         const gfloat (*c)[4])
+{
+	const gfloat xy = c[0][1] + c[1][0];
+	const gfloat xz = c[0][2] + c[2][0];
+	const gfloat yz = c[1][2] + c[2][1];
+	const gfloat shear = sqrtf (2.0f * (c[0][0] * c[0][0] + c[1][1] * c[1][1] + c[2][2] * c[2][2]) + xy * xy + xz * xz + yz * yz);
+
+	return MIN (2.0f * logf (expf (0.5f * thick) + sqrtf (yield / (shear / kept + LEAST_SHEAR))), LIQUID_LOG_HARD);
+}
+
 static void
 scatter_layers (guint    first,
                 guint    last,
@@ -655,6 +679,7 @@ scatter_layers (guint    first,
 	Job                *job = data;
 	LrgLiquidParticles *self = job->self;
 	const gfloat        inv = 1.0f / self->dx;
+	const gfloat        kept = expf (-job->eddies * job->dt);
 	guint               g;
 
 	/* groups of four layers, every second one at a time */
@@ -671,7 +696,8 @@ scatter_layers (guint    first,
 			const Particle *q = &self->p[self->order[i]];
 			const gint      kind = (gint) q->a[3];
 			const gfloat    weight = job->loaded ? q->c[0][3] : job->weight[kind];
-			const gfloat    thick = job->loaded ? q->c[1][3] + job->thick_from : job->thick[kind];
+			const gfloat    thick = job->loaded ? q->c[1][3] + job->thick_from : job->yield[kind] > 0.0f ?
+			                        thicken (job->thick[kind], job->yield[kind], kept, q->c) : job->thick[kind];
 			gfloat          x[3];
 			gint            a;
 			guint           k;
@@ -724,6 +750,23 @@ scatter_layers (guint    first,
 		}
 	}
 }
+
+/* The bell of cohere(), binomial: a variance of 2 cells squared. */
+#define REACH (4)
+static const gfloat bell[REACH + 1] = { 70.0f / 256.0f, 56.0f / 256.0f, 28.0f / 256.0f, 8.0f / 256.0f, 1.0f / 256.0f };
+
+/* Whether a place is inside, by its blurred filling: a cell that a flat surface
+ * goes through, by how much of it is.  1 however crowded it is within, or liquid
+ * would run to where there is more of it. */
+#define EDGE (2.05f)
+
+/* A dx / sigma: root (2 pi) by the width of the bell and that edge, and 3 %
+ * for what particles in a ball lose to it. */
+#define PULL (1.79f)
+
+/* Particles in cells emptier than this are not held by the pressure of the
+ * liquid beside them, and are drawn to it. */
+#define LOOSE (0.3f)
 
 /* Only the part of the grid with liquid, now or a step ago, is looked at. */
 #define NODE_LOOP(limit_x, limit_y) \
@@ -936,36 +979,78 @@ settle (guint    first,
 
 		self->blend[i * 4 + 2] = self->spare[i * 4];
 		if (c[2] > 0.5f)
-			c[2] = MAX (self->spare[i * 4], 0.9f * c[3]) >= 0.5f ? 2.0f : 1.0f;
+			c[2] = MAX (self->spare[i * 4], job->tension > 0.0f ? 0.0f : 0.9f * c[3]) >= 0.5f ? 2.0f : 1.0f;
 		c[0] = c[2] == 2.0f ? CLAMP (c[0] * job->again, -job->most, job->most) : 0.0f;
 	}
 }
 
-/* The outward direction of the surface near a cell, against @axis. */
-static gfloat
-slope_part (const LrgLiquidParticles *self,
-            const gint               *c,
-            gint                      axis)
+/* Liquid pulls at liquid.  The energy of a surface is what its two sides miss
+ * of each other: sigma times the area is A times the sum of (1 - f) G * f, where
+ * f is 1 inside and G a bell some cells wide (Esedoglu and Otto 2015).  What a
+ * piece of liquid gains or loses in it by moving is A (1 - 2 G * f).  On the
+ * surface that is sigma times the curvature, without a derivative taken of the
+ * count of particles, and beside it a slope that draws in what is loose.  Three
+ * runs along the axes, over the second and third number of @spare into the first
+ * of @blend, there as the speed it gives in a step. */
+static void
+cohere (guint    first,
+        guint    last,
+        guint    worker,
+        gpointer data)
 {
-	gfloat g[3];
-	gfloat l;
-	gint   a;
+	Job                *job = data;
+	LrgLiquidParticles *self = job->self;
+	const gint          step[3] = { 1, self->n[0] + 1, (self->n[0] + 1) * (self->n[1] + 1) };
+	const gint          a = (gint) job->along;
+	gint                x;
+	gint                y;
+	gint                z;
 
-	for (a = 0; a < 3; a++)
+	last = MIN (last, (guint) MAX (self->n[2] - self->busy[2], 0));
+	NODE_LOOP (self->n[0], self->n[1])
 	{
-		gint p[3];
-		gint q[3];
-		gint k;
+		const gint i = at (self, x, y, z);
+		const gint pos[3] = { x, y, z };
+		gfloat     s = 0.0f;
+		gint       k;
 
-		for (k = 0; k < 3; k++)
+		for (k = -REACH; k <= REACH; k++)
 		{
-			p[k] = CLAMP (c[k] + (k == a ? 1 : 0), 0, self->n[k] - 1);
-			q[k] = CLAMP (c[k] - (k == a ? 1 : 0), 0, self->n[k] - 1);
+			const gfloat w = bell[ABS (k)];
+			const gint   j = (i + k * step[a]) * 4;
+
+			if (pos[a] + k < 0 || pos[a] + k >= self->n[a])
+				s += w * WET;
+			else if (pos[a] + k < self->busy[a] || pos[a] + k >= self->busy[3 + a])
+				continue;
+			else if (a > 0)
+				s += w * self->spare[j + a];
+			else
+				s += w * (self->cell[j + 2] < 0.5f ? WET : CLAMP (0.5f + EDGE * (self->spare[j] - 0.5f), 0.0f, 1.0f));
 		}
-		g[a] = self->spare[at (self, p[0], p[1], p[2]) * 4] - self->spare[at (self, q[0], q[1], q[2]) * 4];
+		if (a < 2)
+			self->spare[i * 4 + a + 1] = s;
+		else
+		{
+			/* where there is nothing yet there is no tension of its own */
+			const gfloat own = job->skin != NULL && job->skin[i] > 0.0f ? job->skin[i] : self->liquids[0]->surface_tension;
+
+			self->blend[i * 4] = job->tension * own * PULL / self->dx * (1.0f - 2.0f * s);
+		}
 	}
-	l = sqrtf (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
-	return l > 1e-4f ? g[axis] / l : 0.0f;
+}
+
+/* The pressure on the surface between a cell of liquid and one of air. */
+static inline gfloat
+skin_at (const LrgLiquidParticles *self,
+         gint                      i,
+         gint                      j)
+{
+	const gfloat here = self->blend[i * 4 + 2] - 0.5f;
+	const gfloat drop = self->blend[i * 4 + 2] - self->blend[j * 4 + 2];
+	const gfloat share = drop > 1e-3f ? CLAMP (here / drop, 0.0f, 1.0f) : 1.0f;
+
+	return self->blend[i * 4] + share * (self->blend[j * 4] - self->blend[i * 4]);
 }
 
 static void
@@ -995,31 +1080,7 @@ source (guint    first,
 		if (c[2] < 0.5f)
 			continue;
 		if (c[2] < 1.5f)
-		{
-			if (job->second)
-				continue;
-			if (job->rest)
-			{
-				c[1] = 0.0f;
-				continue;
-			}
-			if (job->tension > 0.0f && self->spare[i * 4] > 0.02f)
-			{
-				gfloat k = 0.0f;
-
-				for (a = 0; a < 3; a++)
-				{
-					gint p[3] = { x, y, z };
-
-					p[a] += 1;
-					k -= 0.5f * slope_part (self, p, a) / self->dx;
-					p[a] -= 2;
-					k += 0.5f * slope_part (self, p, a) / self->dx;
-				}
-				c[1] = job->tension * (job->skin != NULL ? job->skin[i] : self->liquids[0]->surface_tension) * CLAMP (k, -1.0f / self->dx, 1.0f / self->dx);
-			}
 			continue;
-		}
 		for (a = 0; a < 3; a++)
 		{
 			const gint j = i + step[a];
@@ -1092,7 +1153,8 @@ pressure (guint    first,
 					else if (o[2] == 1.0f)
 					{
 						b = 1.0f / (rho * _lrg_liquid_share_of (self->blend[i * 4 + 2], self->blend[j * 4 + 2]));
-						sum += apart ? 0.0f : b * o[1];
+						if (!apart && job->tension > 0.0f)
+							sum += b * skin_at (self, i, j);
 						diag += b;
 					}
 				}
@@ -1142,6 +1204,7 @@ project (guint    first,
 	Job                *job = data;
 	LrgLiquidParticles *self = job->self;
 	const gboolean      apart = job->second || job->rest;
+	const gboolean      pull = !apart && job->tension > 0.0f;
 	const gint          step[3] = { 1, self->n[0] + 1, (self->n[0] + 1) * (self->n[1] + 1) };
 	gint                x;
 	gint                y;
@@ -1170,22 +1233,19 @@ project (guint    first,
 			if (pos[a] == 0 || shut (self, i, a))
 				continue;
 			o = &self->cell[j * 4];
-			if (apart)
-			{
-				here = c[2] == 2.0f ? self->blend[i * 4 + 3] : 0.0f;
-				there = o[2] == 2.0f ? self->blend[j * 4 + 3] : 0.0f;
-			}
-			else
-			{
-				here = c[2] == 2.0f ? c[0] : c[1];
-				there = o[2] == 2.0f ? o[0] : o[1];
-			}
+			here = c[2] != 2.0f ? 0.0f : apart ? self->blend[i * 4 + 3] : c[0];
+			there = o[2] != 2.0f ? 0.0f : apart ? self->blend[j * 4 + 3] : o[0];
 			if (c[2] == 2.0f && o[2] == 2.0f)
 				v[a] -= 2.0f / (self->blend[i * 4 + 1] + self->blend[j * 4 + 1]) * (here - there);
 			else if (c[2] == 2.0f && o[2] == 1.0f)
-				v[a] -= (here - there) / (self->blend[i * 4 + 1] * _lrg_liquid_share_of (self->blend[i * 4 + 2], self->blend[j * 4 + 2]));
+				v[a] -= (here - (pull ? skin_at (self, i, j) : 0.0f)) /
+				        (self->blend[i * 4 + 1] * _lrg_liquid_share_of (self->blend[i * 4 + 2], self->blend[j * 4 + 2]));
 			else if (c[2] == 1.0f && o[2] == 2.0f)
-				v[a] -= (here - there) / (self->blend[j * 4 + 1] * _lrg_liquid_share_of (self->blend[j * 4 + 2], self->blend[i * 4 + 2]));
+				v[a] -= ((pull ? skin_at (self, j, i) : 0.0f) - there) /
+				        (self->blend[j * 4 + 1] * _lrg_liquid_share_of (self->blend[j * 4 + 2], self->blend[i * 4 + 2]));
+			else if (pull && c[2] == 1.0f && o[2] == 1.0f && ((gint) v[3] & VALID (a)))
+				v[a] -= MAX (1.0f - 0.5f * (self->blend[i * 4 + 2] + self->blend[j * 4 + 2]) / LOOSE, 0.0f) * 2.0f /
+				        (self->blend[i * 4 + 1] + self->blend[j * 4 + 1]) * (self->blend[i * 4] - self->blend[j * 4]);
 		}
 	}
 }
@@ -1442,8 +1502,7 @@ gather (guint    first,
 	Job                *job = data;
 	LrgLiquidParticles *self = job->self;
 	const gfloat        inv = 1.0f / self->dx;
-	/* thick liquid has friction enough of its own */
-	const gfloat        keep = job->slip ? expf (-EDDIES * job->dt) : 1.0f;
+	const gfloat        keep = expf (-job->eddies * job->dt);
 	gfloat              fastest = job->fastest[worker];
 	guint               i;
 
@@ -1591,6 +1650,31 @@ sort_layers (LrgLiquidParticles *self)
 	}
 }
 
+/* The longest step that surface tension stands.  The bell takes the edge off
+ * the shortest ripples: none swings faster than omega2 = 0.55 sigma / (rho dx3),
+ * where the curvature of the grid itself has 31 (Brackbill and others 1992), and
+ * thick liquid slows them. */
+static gfloat
+most_dt (const LrgLiquidParticles *self,
+         gfloat                    swing)
+{
+	gdouble most = G_MAXFLOAT;
+	guint   i;
+
+	for (i = 0; i < self->n_liquids && self->dx < 0.02f; i++)
+	{
+		const LrgLiquid *l = self->liquids[i];
+		const gdouble    w2 = 0.55 * l->surface_tension / (l->density * pow (self->dx, 3.0));
+		const gdouble    rub = G_PI * G_PI * l->viscosity / (l->density * self->dx * self->dx);
+		const gdouble    c = swing * swing;
+
+		/* w2 dt2 = c (1 + rub dt) */
+		if (w2 > 0.0)
+			most = MIN (most, (c * rub + sqrt (c * c * rub * rub + 4.0 * w2 * c)) / (2.0 * w2));
+	}
+	return (gfloat) most;
+}
+
 static void
 set_job (LrgLiquidParticles *self,
          Job                *job,
@@ -1620,9 +1704,15 @@ set_job (LrgLiquidParticles *self,
 		job->weight[i] = self->liquids[i]->density / self->liquids[0]->density;
 		job->thick[i] = logf (MAX (self->liquids[i]->viscosity * dt / (self->liquids[0]->density * self->dx * self->dx), 1e-12f));
 		heaviest = MAX (heaviest, job->weight[i]);
-		/* thick liquid needs the solution for viscosity, and sticks */
-		if (self->liquids[i]->viscosity * dt / (self->liquids[i]->density * self->dx * self->dx) > 0.02f)
-			job->slip = FALSE;
+		/* thick liquid needs the solution for viscosity, and sticks; one that
+		 * yields is as thick as it is where it hardly flows, at 0.1/s */
+		job->yield[i] = self->liquids[i]->yield_stress * dt / (self->liquids[0]->density * self->dx * self->dx);
+		{
+			const gfloat root = sqrtf (self->liquids[i]->viscosity) + sqrtf (self->liquids[i]->yield_stress / 0.1f);
+
+			if (root * root * dt / (self->liquids[i]->density * self->dx * self->dx) > 0.02f)
+				job->slip = FALSE;
+		}
 	}
 	job->thick_from = logf (dt / (self->liquids[0]->density * self->dx * self->dx));
 	if (self->mix != NULL)
@@ -1635,6 +1725,9 @@ set_job (LrgLiquidParticles *self,
 	}
 	job->exact |= !job->slip;
 	self->thick = !job->slip;
+	/* thick liquid has friction enough of its own, but none against the ripples
+	 * that particles make */
+	job->eddies = job->slip ? EDDIES : 0.0f;
 	/* Cells fill unevenly because liquid moves.  Thick liquid that creeps would
 	 * be pushed about more by making room at once than by its weight. */
 	job->hurry = job->slip ? 1.0f : CLAMP (4.0f * self->fastest * dt / self->dx, 0.005f, 1.0f);
@@ -1646,7 +1739,16 @@ set_job (LrgLiquidParticles *self,
 	job->grain = 64.0f / MAX (heaviest, 1.0f);
 	/* above two centimetres a cell does not see the curves that matter */
 	if (self->dx < 0.02f)
+	{
+		/* with fewer steps than it takes, the pull is as weak as they stand:
+		 * drops are as round, and swing more slowly */
+		const gfloat most = most_dt (self, 1.5f * SWING);
+
 		job->tension = dt / (self->liquids[0]->density * self->dx);
+		job->eddies = MAX (job->eddies, RIPPLES * sqrtf (self->liquids[0]->surface_tension / (self->liquids[0]->density * self->dx * self->dx * self->dx)));
+		if (dt > most)
+			job->tension *= most / dt * (most / dt);
+	}
 }
 
 static void
@@ -1730,12 +1832,24 @@ rub_cpu (LrgLiquidParticles *self,
 	/* The pressure of a step ago is nearly right, and what friction and
 	 * volume still ask of it is made up for a little each step.  Where there
 	 * is none, begin with that of liquid without friction, or the weight of a
-	 * deep pool would take seconds to be carried. */
-	for (k = self->unpressed ? 0 : 1; k < 2; k++)
+	 * deep pool would take seconds to be carried.  And where the surface pulls:
+	 * the last pressure lags behind a drop that flies, which would push it back,
+	 * and once friction has spread that over the drop no volume tells of it. */
+	for (k = self->unpressed || job->tension > 0.0f ? 0 : 1; k < 2; k++)
 	{
 		job->early = k == 0 || job->slip;
 		if (k == 1 && !job->slip)
+		{
+			/* the faces outside, which friction ties to the liquid, go with
+			 * it: at rest they would hold back whatever flies */
+			_lrg_worker_team_run (self->team, layers, grain, spread, job);
+			job->from = self->u;
+			job->to = self->spare;
+			_lrg_worker_team_run (self->team, layers, grain, spread, job);
+			job->from = self->spare;
+			job->to = self->u;
 			_lrg_liquid_viscous_solve (self->viscous, self->team, self->spare, job->push);
+		}
 		_lrg_worker_team_run (self->team, layers, grain, copy_nodes, job);
 		_lrg_worker_team_run (self->team, layers, grain, source, job);
 		_lrg_liquid_viscous_press (self->viscous, self->team, self->busy, self->u, self->cell, self->blend, 0.0f);
@@ -1781,6 +1895,8 @@ step_cpu (LrgLiquidParticles *self,
 		_lrg_liquid_viscous_prepare (self->viscous, self->team, self->busy, self->u, self->cell, self->blend);
 	_lrg_worker_team_run (self->team, layers, grain, blur, &job);
 	_lrg_worker_team_run (self->team, layers, grain, settle, &job);
+	for (job.along = 0; job.along < 3 && job.tension > 0.0f; job.along++)
+		_lrg_worker_team_run (self->team, layers, grain, cohere, &job);
 	_lrg_worker_team_run (self->team, layers, grain, source, &job);
 	for (i = 0; i < self->iterations && !job.exact; i++)
 		for (job.color = 0; job.color < 2; job.color++)
@@ -1846,7 +1962,8 @@ make_gpu (LrgLiquidParticles  *self,
 {
 	const struct { const gchar *name; const gchar *source; } sources[N_PROGRAMS] = {
 		{ "liquid emit", emit_glsl }, { "liquid scatter", scatter_glsl }, { "liquid faces", faces_glsl },
-		{ "liquid types", types_glsl }, { "liquid blur", blur_glsl }, { "liquid source", source_glsl },
+		{ "liquid types", types_glsl }, { "liquid blur", blur_glsl },
+		{ "liquid cohere", cohere_glsl }, { "liquid source", source_glsl },
 		{ "liquid prepare", prepare_glsl }, { "liquid pressure", pressure_glsl }, { "liquid project", project_glsl }, { "liquid spread", spread_glsl },
 		{ "liquid thick", thick_glsl }, { "liquid gather", gather_glsl }
 	};
@@ -1991,10 +2108,18 @@ rub_gpu (LrgLiquidParticles *self,
 	guint i;
 
 	_lrg_liquid_viscous_set_quality (self->viscous, self->tolerance, self->offline ? 2000 : 5 * self->iterations);
-	for (k = self->unpressed ? 0 : 1; k < 2; k++)
+	for (k = self->unpressed || job->tension > 0.0f ? 0 : 1; k < 2; k++)
 	{
 		if (k == 1)
+		{
+			for (i = 0; i < 2; i++)
+			{
+				lrg_gpu_buffer_bind (self->buffers[i == 0 ? BUFFER_U : BUFFER_SPARE], 2);
+				lrg_gpu_buffer_bind (self->buffers[i == 0 ? BUFFER_SPARE : BUFFER_U], 7);
+				run_grid (self, PROGRAM_SPREAD, FALSE);
+			}
 			_lrg_liquid_viscous_solve_gpu (self->viscous, self->buffers[BUFFER_SPARE], job->push);
+		}
 		for (i = 0; i < 8; i++)
 			lrg_gpu_buffer_bind (self->buffers[i], i);
 		lrg_gpu_program_set_int (self->programs[PROGRAM_THICK], "keep", 1);
@@ -2020,6 +2145,7 @@ step_gpu (LrgLiquidParticles *self,
 {
 	LrgGpuProgram *p;
 	Job            job;
+	gboolean       yields = FALSE;     /* some liquid is as thick as it flows */
 	guint          i;
 
 	set_job (self, &job, dt);
@@ -2046,15 +2172,19 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_int (p, "slots", (gint) self->slots);
 	lrg_gpu_program_set_floats (p, "weight", job.weight, 4);
 	lrg_gpu_program_set_floats (p, "thick", job.thick, 4);
+	lrg_gpu_program_set_floats (p, "yields", job.yield, 4);
+	lrg_gpu_program_set_float (p, "kept", expf (-job.eddies * dt));
+	for (i = 0; i < self->n_liquids; i++)
+		yields |= job.yield[i] > 0.0f && !job.slip;
 	lrg_gpu_program_set_float (p, "grain", job.grain);
-	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
+	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 && !yields ? 1 : 0);
 	lrg_gpu_compute_dispatch (self->compute, p, (self->slots + 63) / 64, 1, 1);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
 
 	p = self->programs[PROGRAM_FACES];
 	lrg_gpu_program_set_float (p, "dt", dt);
 	lrg_gpu_program_set_floats (p, "gravity", self->gravity, 3);
-	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
+	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 && !yields ? 1 : 0);
 	lrg_gpu_program_set_float (p, "thick", job.slip ? 0.0f : expf (job.thick[0]));
 	lrg_gpu_program_set_float (p, "grain", job.grain);
 	lrg_gpu_program_set_int (p, "slip", job.slip ? 1 : 0);
@@ -2070,11 +2200,21 @@ step_gpu (LrgLiquidParticles *self,
 		lrg_gpu_buffer_bind (self->buffers[i], i);
 	run_grid (self, PROGRAM_BLUR, FALSE);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_TYPES], "late", 1);
+	lrg_gpu_program_set_float (self->programs[PROGRAM_TYPES], "raw", job.tension > 0.0f ? 0.0f : 0.9f);
 	run_grid (self, PROGRAM_TYPES, FALSE);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_TYPES], "late", 0);
+	p = self->programs[PROGRAM_COHERE];
+	lrg_gpu_program_set_float (p, "tension", job.tension * self->liquids[0]->surface_tension * PULL / self->dx);
+	lrg_gpu_program_set_float (p, "wet", WET);
+	for (job.along = 0; job.along < 3 && job.tension > 0.0f; job.along++)
+	{
+		lrg_gpu_program_set_int (p, "along", (gint) job.along);
+		run_grid (self, PROGRAM_COHERE, FALSE);
+	}
+	lrg_gpu_program_set_int (self->programs[PROGRAM_PREPARE], "pull", job.tension > 0.0f ? 1 : 0);
+	lrg_gpu_program_set_int (self->programs[PROGRAM_PROJECT], "pull", job.tension > 0.0f ? 1 : 0);
 	p = self->programs[PROGRAM_SOURCE];
 	lrg_gpu_program_set_float (p, "dt", dt);
-	lrg_gpu_program_set_float (p, "tension", job.tension);
 	lrg_gpu_program_set_int (p, "second", 0);
 	run_grid (self, PROGRAM_SOURCE, FALSE);
 	lrg_gpu_program_set_float (p, "hurry", job.hurry);
@@ -2107,7 +2247,7 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_GONE], 7);
 	p = self->programs[PROGRAM_GATHER];
 	lrg_gpu_program_set_float (p, "dt", dt);
-	lrg_gpu_program_set_float (p, "keep", job.slip ? expf (-EDDIES * dt) : 1.0f);
+	lrg_gpu_program_set_float (p, "keep", expf (-job.eddies * dt));
 	lrg_gpu_program_set_float (p, "crowd", MIN (8.0f * dt, 0.06f) * job.hurry);
 	lrg_gpu_program_set_int (p, "slots", (gint) self->slots);
 	set_parts (self, p);
@@ -3921,6 +4061,14 @@ lrg_liquid_particles_advance (LrgLiquidParticles *self,
 	}
 	self->speed = speed;
 	steps = (guint) CLAMP (ceil (speed * dt / (courant * self->dx)), 1.0, (gdouble) self->max_steps);
+	{
+		/* where ripples keep up with it, liquid must not run over most of a
+		 * cell in a step, or drops that drift shake and lose their speed */
+		const gfloat ripple = self->dx < 0.02f ? sqrtf (self->liquids[0]->surface_tension / (self->liquids[0]->density * self->dx)) : 0.0f;
+		const gfloat need = MAX (dt / most_dt (self, SWING), MIN (speed, ripple) * dt / (0.6f * self->dx));
+
+		steps = CLAMP (steps, (guint) MIN (ceilf (need), (gfloat) self->max_steps), self->max_steps);
+	}
 	if (self->mix != NULL)
 		steps = CLAMP (steps, (guint) MIN (ceilf (dt / _lrg_liquid_mix_get_most_dt (self->mix)), (gfloat) self->max_steps), self->max_steps);
 	if (self->flow != NULL)
@@ -3992,6 +4140,40 @@ lrg_liquid_particles_advance (LrgLiquidParticles *self,
 	}
 	place_parts (self, 1.0f, dt);
 	return steps;
+}
+
+gfloat
+lrg_liquid_particles_get_pressure (LrgLiquidParticles *self,
+                                   const gfloat       *point)
+{
+	gfloat p = 0.0f;
+	gint   c[3];
+	gint   i;
+	guint  k;
+
+	g_return_val_if_fail (LRG_IS_LIQUID_PARTICLES (self), 0.0f);
+	g_return_val_if_fail (point != NULL, 0.0f);
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat x = (point[k] - self->origin[k]) / self->dx;
+
+		if (!(x >= 0.0f && x < (gfloat) self->n[k]))
+			return 0.0f;
+		c[k] = (gint) x;
+	}
+	if (self->slots == 0 || self->last_dt <= 0.0f)
+		return 0.0f;
+	i = at (self, c[0], c[1], c[2]);
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+	{
+		lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_TRANSFER);
+		if (!lrg_gpu_buffer_read (self->buffers[BUFFER_PRESSURE], sizeof (gfloat) * (gsize) i, sizeof p, &p))
+			return 0.0f;
+	}
+	else if (self->cell[i * 4 + 2] == 2.0f)
+		p = self->cell[i * 4];
+	/* kept as the speed it gives over a cell in a step */
+	return p * self->liquids[0]->density * self->dx / self->last_dt;
 }
 
 guint

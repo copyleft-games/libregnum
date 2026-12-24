@@ -42,7 +42,7 @@ main (void)
 | =petrol= | 745 | 0.6 | 22 | |
 | =ethanol= | 789 | 1.2 | 22 | |
 | =milk= | 1030 | 2.0 | 47 | |
-| =blood= | 1060 | 4.0 | 55 | |
+| =blood= | 1060 | 4.0 at 37 °C, thicker the slower it flows | 55 | yields at 4 mPa (Casson) |
 | =mercury= | 13534 | 1.5 | 487 | |
 | =lava= | 2650 | 100000 | 350 | basalt |
 
