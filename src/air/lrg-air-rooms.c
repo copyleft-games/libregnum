@@ -14,9 +14,10 @@
  * that place gets wider on both sides it is an opening between two rooms;
  * where it does not, as anywhere along a corridor, the two are one.
  *
- * After a change only the rooms it touches are flooded again.  Space that
- * goes on beyond the grid is too large for that and keeps its shape; what
- * opens in its walls joins it or the room behind.
+ * While something moves only the borders near it are looked for again: that is
+ * quick, and right for a door.  When it has come to rest the rooms it touched
+ * are flooded again.  Space that goes on beyond
+ * the grid is too large for that and keeps its shape.
  */
 
 #include "config.h"
@@ -723,9 +724,11 @@ share_of_layers (Area         *area,
 }
 
 /* Moves the border between basins @a and @b (roots) to the smallest cut.
- * Returns whether the two are one room. */
+ * With @join it returns whether the two are one room, and then moves
+ * nothing. */
 static gboolean
 cut_border (Area    *area,
+            gboolean join,
             GArray  *basins,
             GArray  *cells,
             guint32  a,
@@ -790,7 +793,7 @@ cut_border (Area    *area,
 	if (border->len >= CUT_MOST)
 	{
 		g_hash_table_unref (flow.numbers);
-		return TRUE;
+		return join;
 	}
 
 	/* 2. the flow: from the farthest cells of one to those of the other */
@@ -855,7 +858,7 @@ cut_border (Area    *area,
 				if (source[i] && to != G_MAXUINT32 && !source[to])
 					cut += 0.5f * (gfloat) (flow.room[i * 6u + k] + flow.room[to * 6u + (k ^ 1u)]) / AIR_UNIT;
 			}
-		one = MAX (share_of_layers (area, &flow, source, 1, cut), share_of_layers (area, &flow, source, 0, cut)) > NARROW;
+		one = join && MAX (share_of_layers (area, &flow, source, 1, cut), share_of_layers (area, &flow, source, 0, cut)) > NARROW;
 		for (i = 0; !one && i < border->len; i++)
 		{
 			gsize   at = g_array_index (border, gsize, i);
@@ -905,10 +908,11 @@ compare_border (gconstpointer x,
 	return a->cell < b->cell ? -1 : a->cell > b->cell ? 1 : 0;
 }
 
-/* Moves every border of flooded cells and joins the basins that are one room.
- * Returns whether some were. */
+/* Moves every border of flooded cells and, with @join, joins the basins that
+ * are one room.  Returns whether some were. */
 static gboolean
 narrow (Area   *area,
+        gboolean join,
         GArray *cells,
         GArray *basins)
 {
@@ -973,7 +977,7 @@ narrow (Area   *area,
 		    || (g_array_index (basins, Basin, a).fixed && g_array_index (basins, Basin, b).fixed))
 			continue;
 		/* a border as large as that is open country */
-		if (border->len >= CUT_MOST / 8u || cut_border (area, basins, cells, a, b, border))
+		if (border->len >= CUT_MOST / 8u ? join : cut_border (area, join, basins, cells, a, b, border))
 		{
 			unite (basins, a, b);
 			joined = TRUE;
@@ -1493,11 +1497,81 @@ spread (LrgAirSnapshot *snap,
 	}
 }
 
+/* Looks for the borders near cells @lo to @hi again, between the rooms there
+ * are. */
+static void
+move_borders (LrgAirSnapshot *snap,
+              const gint     *lo,
+              const gint     *hi,
+              GHashTable     *edited)
+{
+	g_autoptr(GArray)     basins = g_array_new (FALSE, TRUE, sizeof (Basin));
+	g_autoptr(GArray)     cells = g_array_new (FALSE, FALSE, sizeof (gsize));
+	g_autoptr(GHashTable) numbers = g_hash_table_new (NULL, NULL);
+	Area                  area;
+	gint                  c[3];
+	gsize                 at;
+	guint                 i;
+	guint                 k;
+
+	memset (&area, 0, sizeof area);
+	area.snap = snap;
+	area.n = 1;
+	for (k = 0; k < 3; k++)
+	{
+		area.first[k] = MAX (lo[k] - (gint) CUT_REACH - 1, 0);
+		area.size[k] = MIN (hi[k] + (gint) CUT_REACH + 1, snap->n[k] * AIR_L1 - 1) - area.first[k] + 1;
+		area.stride[k] = area.n;
+		area.n *= (gsize) area.size[k];
+	}
+	area.basin = g_new0 (guint32, area.n);
+	g_array_set_size (basins, 1);
+	for (at = 0; at < area.n; at++)
+	{
+		guint16 id;
+		guint   number;
+
+		area_position (&area, at, c);
+		id = label_at (snap, c);
+		if (id == AIR_NO_ROOM || cell_at (snap, c)->volume == 0)
+			continue;
+		number = GPOINTER_TO_UINT (g_hash_table_lookup (numbers, GUINT_TO_POINTER ((guint) id)));
+		if (number == 0)
+		{
+			Basin b;
+
+			memset (&b, 0, sizeof b);
+			b.parent = number = basins->len;
+			b.id = id;
+			g_array_append_val (basins, b);
+			g_hash_table_insert (numbers, GUINT_TO_POINTER ((guint) id), GUINT_TO_POINTER (number));
+		}
+		area.basin[at] = number;
+		g_array_append_val (cells, at);
+	}
+	if (basins->len > 2)
+	{
+		(void) narrow (&area, FALSE, cells, basins);
+		for (i = 0; i < cells->len; i++)
+		{
+			guint16 id;
+
+			at = g_array_index (cells, gsize, i);
+			id = (guint16) g_array_index (basins, Basin, area.basin[at]).id;
+			area_position (&area, at, c);
+			if (label_at (snap, c) != id)
+				set_label (snap, c, id, edited);
+		}
+	}
+	g_free (area.basin);
+}
+
 void
 _lrg_air_rooms_update (LrgAirSnapshot       *snap,
                        const LrgAirSnapshot *before,
                        const guint          *dirty,
                        guint                 n_dirty,
+                       gboolean              settle,
                        guint                *next_room)
 {
 	g_autoptr(GHashTable) edited = g_hash_table_new (NULL, NULL);
@@ -1515,6 +1589,8 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 	gpointer              key;
 	gint                  lo[3];
 	gint                  hi[3];
+	gint                  near_lo[3] = { G_MAXINT, G_MAXINT, G_MAXINT };
+	gint                  near_hi[3] = { -1, -1, -1 };
 	gint                  c[3];
 	gsize                 at;
 	guint                 n_list = 0;
@@ -1535,8 +1611,8 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 			                (gint) (dirty[i] / (guint) snap->n[0] % (guint) snap->n[1]) * AIR_L1,
 			                (gint) (dirty[i] / (guint) snap->n[0] / (guint) snap->n[1]) * AIR_L1 };
 
-		if (snap->coarse[dirty[i]] == before->coarse[dirty[i]]
-		    || memcmp (snap->coarse[dirty[i]], before->coarse[dirty[i]], AIR_N1 * sizeof (AirCoarseCell)) == 0)
+		if (!settle && (snap->coarse[dirty[i]] == before->coarse[dirty[i]]
+		    || memcmp (snap->coarse[dirty[i]], before->coarse[dirty[i]], AIR_N1 * sizeof (AirCoarseCell)) == 0))
 			continue;
 		for (c[2] = b[2]; c[2] < b[2] + AIR_L1; c[2]++)
 			for (c[1] = b[1]; c[1] < b[1] + AIR_L1; c[1]++)
@@ -1545,6 +1621,12 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 					guint16           old = label_at (snap, c);
 					const LrgAirRoom *room;
 
+					if (!settle && memcmp (cell_at (snap, c), cell_at (before, c), sizeof (AirCoarseCell)) != 0)
+						for (k = 0; k < 3; k++)
+						{
+							near_lo[k] = MIN (near_lo[k], c[k]);
+							near_hi[k] = MAX (near_hi[k], c[k]);
+						}
 					if (cell_at (snap, c)->volume == 0)
 					{
 						if (old != AIR_NO_ROOM)
@@ -1552,8 +1634,7 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 					}
 					else if (old == AIR_NO_ROOM)
 						g_array_append_vals (orphans, c, 3);
-					/* a room far larger than a building is treated as outside */
-					if (old == AIR_NO_ROOM || g_hash_table_contains (touched, GUINT_TO_POINTER ((guint) old)))
+					if (!settle || old == AIR_NO_ROOM || g_hash_table_contains (touched, GUINT_TO_POINTER ((guint) old)))
 						continue;
 					room = lrg_air_snapshot_find_room ((LrgAirSnapshot *) before, old);
 					if (room == NULL || room->outside)
@@ -1569,9 +1650,9 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 	}
 	if (before != NULL && g_hash_table_size (touched) == 0)
 	{
-		/* only space that goes on beyond the grid; a room that closed itself
-		 * off from it is found by nobody until something in it changes */
 		spread (snap, orphans, edited);
+		if (near_hi[0] >= 0 && near_hi[0] - near_lo[0] + near_hi[1] - near_lo[1] + near_hi[2] - near_lo[2] < 120)
+			move_borders (snap, near_lo, near_hi, edited);
 	}
 	else
 	{
@@ -1639,7 +1720,7 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 		find_distances (&area);
 		flood (&area, cells, basins);
 		tidy (&area, cells, basins);
-		for (i = 0; i < 12 && narrow (&area, cells, basins); i++)
+		for (i = 0; i < 12 && narrow (&area, TRUE, cells, basins); i++)
 			;
 		name_basins (&area, cells, basins, before, used, next_room);
 		for (i = 0; i < cells->len; i++)

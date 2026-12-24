@@ -1,0 +1,34 @@
+* Air Module
+:PROPERTIES:
+:CUSTOM_ID: air-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Air
+#+end_quote
+
+One grid of solid and open space, shared by everything that moves through air. The plan is [[file:../../epics/air.org][the Air epic]]; so far there are the grid and a solver for low-frequency sound on it. Since 0.34.
+
+- [[file:grid.org][LrgAirGrid]]: a level as cells with materials, rooms and openings; live changes; snapshots for any thread. *The contract every later system builds on.*
+- [[file:materials.org][LrgAirMaterial]]: what surfaces absorb, scatter, let through and leak, and =LrgAirSurfaceComponent=, which names them in levels
+- [[file:wave.org][LrgAirWave]]: the wave equation on the grid, its checks against known results, and what it costs
+- [[file:../graphics/gpu-compute.org][LrgGpuCompute]]: the graphics card, with or without a window
+
+*Headers* - =air/*.h= (through =<libregnum.h>=)
+
+[[file:images/pressure.png]]
+
+A shot beside a window, 81 ms later: pressure below 229 Hz in a flat, seen from above (=examples/air-prototype=). Room B, at the lower right, has a closed door.
+
+** Hear it
+:PROPERTIES:
+:CUSTOM_ID: air-prototype
+:END:
+#+begin_src bash
+make -C examples build/release/examples/air-prototype && cd examples
+build/release/examples/air-prototype --out /tmp/shots --film   # WAV files and films
+build/release/examples/air-prototype --bench                   # what it costs
+#+end_src
+
+Each listener gets =SHOT__LISTENER.wav= at its own best level, =__true-level.wav= with one gain for all listeners of the shot, and =__dry.wav=, the same shot at that distance without walls. Below 170 Hz it is the solver, above it rays through the same grid that give the energy of each octave in each millisecond, filled with noise. That upper part is a stand-in for phase 2: it has no bending round corners and no separate early echoes.
+
+The places are =data/air/flat.rlevel= and =data/air/hall.rlevel=, ordinary levels.

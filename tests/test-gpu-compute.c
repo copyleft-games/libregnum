@@ -32,11 +32,12 @@ static const gchar *square_source =
 	"uniform int u_n;\n"
 	"uniform float u_add;\n"
 	"uniform vec2 u_two;\n"
+	"uniform ivec2 u_none;\n"
 	"void main ()\n"
 	"{\n"
 	"	uint i = gl_GlobalInvocationID.x;\n"
 	"	if (int (i) < u_n)\n"
-	"		b[i] = a[i] * a[i] * float (FACTOR) + u_add + u_two.y;\n"
+	"		b[i] = a[i] * a[i] * float (FACTOR) + u_add + u_two.y + float (u_none.x - u_none.y);\n"
 	"}\n";
 
 static const gchar *image_source =
@@ -57,6 +58,7 @@ check_all (LrgGpuCompute *c)
 {
 	const gchar * const          defines[] = { "FACTOR 3", NULL };
 	const gfloat                 two[2] = { 100.0f, 0.25f };
+	const gint                   sevens[2] = { 7, 7 };
 	const guint                  n = 100000;
 	g_autoptr(GError)            error = NULL;
 	g_autoptr(LrgGpuProgram)     square = NULL;
@@ -101,11 +103,17 @@ check_all (LrgGpuCompute *c)
 	g_assert_true (lrg_gpu_buffer_read (out, 0, n * sizeof (gfloat), b));
 	for (i = 0; i < n; i++)
 		g_assert_cmpfloat (b[i], ==, 0.0f);
+	g_assert_cmpuint (lrg_gpu_buffer_get_size (out), ==, n * sizeof (gfloat));
+	g_assert_cmpuint (lrg_gpu_buffer_get_gl_id (out), !=, lrg_gpu_buffer_get_gl_id (in));
+	g_assert_cmpuint (lrg_gpu_compute_get_max_buffers (c), >=, 4);
+	g_assert_true (lrg_gpu_compute_make_current (c));
+	lrg_gpu_compute_flush (c);
 	g_assert_false (lrg_gpu_buffer_read (out, n * sizeof (gfloat) - 4u, 8, b));
 
 	lrg_gpu_program_set_int (square, "u_n", (gint) n);
 	lrg_gpu_program_set_float (square, "u_add", 0.5f);
 	lrg_gpu_program_set_floats (square, "u_two", two, 2);
+	lrg_gpu_program_set_ints (square, "u_none", sevens, 2);
 	lrg_gpu_program_set_float (square, "u_not_there", 1.0f);
 	g_assert_cmpfloat (lrg_gpu_compute_get_time (c, "square"), ==, -1.0);
 	lrg_gpu_compute_set_timing (c, TRUE);

@@ -174,11 +174,13 @@ G_GNUC_INTERNAL void             _lrg_air_coarse_finish   (const LrgAirSnapshot 
                                                            AirCoarse            *out);
 
 /* Gives rooms to @snap, whose points and coarse levels are done.  @before is
- * the snapshot before it, or NULL; @dirty the bricks that differ. */
+ * the snapshot before it, or NULL to begin anew; @dirty the bricks that
+ * differ, or with @settle those that did since the rooms were last found. */
 G_GNUC_INTERNAL void             _lrg_air_rooms_update    (LrgAirSnapshot       *snap,
                                                            const LrgAirSnapshot *before,
                                                            const guint          *dirty,
                                                            guint                 n_dirty,
+                                                           gboolean              settle,
                                                            guint                *next_room);
 
 /* A copy that shares every part; the tables are not copied. */

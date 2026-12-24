@@ -771,6 +771,15 @@ test_change (void)
 	x = lrg_air_wave_get_recording (moved, 0, TRUE, &n);
 	y = lrg_air_wave_get_recording (from_start, 0, TRUE, &n);
 	g_assert_cmpmem (x, 400 * sizeof (gfloat), y, 400 * sizeof (gfloat));
+	{
+		gfloat corner[3];
+
+		g_assert_cmpuint (lrg_air_wave_get_step (moved), ==, 400);
+		g_assert_cmpfloat_with_epsilon (lrg_air_wave_get_max_frequency (moved), C / 1.5, 0.1);
+		/* one closed cell around a place with closed sides */
+		g_assert_cmpfloat (lrg_air_wave_get_origin (moved, corner), ==, 0.25f);
+		g_assert_cmpfloat (corner[0], ==, -0.25f);
+	}
 	/* nothing passes the shut door, much does once it opens */
 	x = lrg_air_wave_get_recording (moved, 1, TRUE, &n);
 	for (i = 0; i < n; i++)

@@ -21,6 +21,7 @@
 
 #include "lrg-air-grid-private.h"
 #include "../core/lrg-math3d.h"
+#include "../core/lrg-worker-team-private.h"
 #include "../scene/lrg-texel-map-private.h"
 #include "../voxel/lrg-voxel-block-registry.h"
 #include "../voxel/lrg-voxel-chunk.h"
@@ -89,10 +90,12 @@ struct _LrgAirGrid
 	guint           next_room;
 	GPtrArray     **lists;          /* brick -> Shape that have a part there */
 	GHashTable     *dirty;          /* bricks */
+	GHashTable     *unsettled;      /* bricks that changed since the rooms were found */
 	GPtrArray      *materials;
 	gboolean        materials_new;
 	LrgAirSides     sides;
 	GHashTable     *known;          /* what the world consists of */
+	LrgWorkerTeam  *team;
 
 	GMutex          lock;           /* for the pointer to the snapshot */
 	LrgAirSnapshot *snapshot;
@@ -911,6 +914,8 @@ combine (LrgAirGrid *self,
 					flags[i] |= (guint8) AIR_BLOCKED (k);
 					if (solid && next)
 						continue;
+					/* links are compared as bytes */
+					memset (&link, 0, sizeof link);
 					link.point = (guint16) i;
 					link.axis = (guint8) k;
 					if (at >= 0)
@@ -1045,7 +1050,24 @@ finish_range (gsize    first,
 	}
 }
 
-/* Threads take longer to start than a door takes. */
+typedef struct
+{
+	LrgRangeFunc func;
+	Job         *job;
+} TeamJob;
+
+static void
+team_range (guint    first,
+            guint    last,
+            guint    worker,
+            gpointer data)
+{
+	const TeamJob *team = data;
+
+	team->func (first, last, team->job);
+}
+
+/* On threads that stay: a door has no time to start new ones. */
 static void
 run (gsize        n,
      gsize        grain,
@@ -1053,10 +1075,72 @@ run (gsize        n,
      LrgRangeFunc func,
      Job         *job)
 {
+	LrgAirGrid *self = job->self;
+	TeamJob     team;
+
 	if (n <= alone)
+	{
 		func (0, n, job);
-	else
-		_lrg_parallel_for (n, grain, 0, func, job);
+		return;
+	}
+	if (self->team == NULL)
+		self->team = _lrg_worker_team_new (0);
+	team.func = func;
+	team.job = job;
+	_lrg_worker_team_run (self->team, (guint) n, (guint) grain, team_range, &team);
+}
+
+/* Whether a change of the points of a brick from @before to @after can be felt
+ * in the coarse cells of each neighbour: they look twelve points far. */
+static void
+change_reach (const AirFine *before,
+              const AirFine *after,
+              gint          *lo,
+              gint          *hi)
+{
+	gint  first[3] = { AIR_B, AIR_B, AIR_B };
+	gint  last[3] = { -1, -1, -1 };
+	guint row;
+	guint k;
+
+	for (row = 0; row < AIR_B * AIR_B; row++)
+	{
+		const guint n = (guint) after->row[row + 1u] - after->row[row];
+		gint        c[3] = { 0, (gint) (row % AIR_B), (gint) (row / AIR_B) };
+		gint        x;
+
+		if (memcmp (&before->flags[row * AIR_B], &after->flags[row * AIR_B], AIR_B) == 0
+		    && n == (guint) before->row[row + 1u] - before->row[row]
+		    && memcmp (&before->links[before->row[row]], &after->links[after->row[row]], n * sizeof (AirLink)) == 0)
+			continue;
+		for (k = 1; k < 3; k++)
+		{
+			first[k] = MIN (first[k], c[k]);
+			last[k] = MAX (last[k], c[k] + 1);
+		}
+		for (x = 0; x < AIR_B; x++)
+		{
+			const guint point = row * AIR_B + (guint) x;
+			gboolean    same = before->flags[point] == after->flags[point];
+
+			for (k = 0; k < 3 && same; k++)
+			{
+				const AirLink *a = _lrg_air_fine_find (before, point, k);
+				const AirLink *b = _lrg_air_fine_find (after, point, k);
+
+				same = (a == NULL) == (b == NULL) && (a == NULL || memcmp (a, b, sizeof *a) == 0);
+			}
+			if (same)
+				continue;
+			first[0] = MIN (first[0], x);
+			last[0] = MAX (last[0], x + 1);
+		}
+	}
+	for (k = 0; k < 3; k++)
+	{
+		lo[k] = first[k] < 12 ? -1 : 0;
+		hi[k] = last[k] >= AIR_B - 12 ? 1 : 0;
+	}
 }
 
 static guint *
@@ -1154,6 +1238,53 @@ refresh_shapes (LrgAirGrid *self)
 		enter_all (self, g_ptr_array_index (stale, i));
 }
 
+static void
+publish (LrgAirGrid     *self,
+         LrgAirSnapshot *snap)
+{
+	LrgAirSnapshot *before = self->snapshot;
+
+	g_mutex_lock (&self->lock);
+	self->snapshot = snap;
+	g_mutex_unlock (&self->lock);
+	lrg_air_snapshot_unref (before);
+}
+
+static LrgAirSnapshot *
+next_snapshot (LrgAirGrid *self)
+{
+	LrgAirSnapshot *snap = _lrg_air_snapshot_fork (self->snapshot);
+	guint           i;
+
+	snap->serial = self->snapshot->serial + 1u;
+	snap->sides = self->sides;
+	snap->materials = g_ptr_array_new_with_free_func (g_object_unref);
+	for (i = 0; i < self->materials->len; i++)
+		g_ptr_array_add (snap->materials, g_object_ref (g_ptr_array_index (self->materials, i)));
+	return snap;
+}
+
+/* Finds the rooms again where things have come to rest. */
+static gboolean
+settle (LrgAirGrid *self)
+{
+	g_autofree guint *bricks = NULL;
+	LrgAirSnapshot   *snap;
+	guint             n = 0;
+	guint             i;
+
+	if (g_hash_table_size (self->unsettled) == 0)
+		return FALSE;
+	bricks = keys_of (self->unsettled, &n);
+	g_hash_table_remove_all (self->unsettled);
+	snap = next_snapshot (self);
+	for (i = 0; i < n; i++)
+		snap->changed[bricks[i]] = snap->serial;
+	_lrg_air_rooms_update (snap, self->snapshot, bricks, n, TRUE, &self->next_room);
+	publish (self, snap);
+	return TRUE;
+}
+
 gboolean
 lrg_air_grid_update (LrgAirGrid *self)
 {
@@ -1167,6 +1298,7 @@ lrg_air_grid_update (LrgAirGrid *self)
 	guint                  n_changed = 0;
 	guint                  n_around = 0;
 	gboolean               sides;
+	gboolean               anew;
 	Job                    job;
 	guint                  i;
 
@@ -1176,7 +1308,7 @@ lrg_air_grid_update (LrgAirGrid *self)
 	refresh_shapes (self);
 	sides = self->sides != before->sides;
 	if (g_hash_table_size (self->dirty) == 0 && !sides && !self->materials_new && before->serial > 0)
-		return FALSE;
+		return settle (self);
 
 	/* the points */
 	bricks = keys_of (self->dirty, &n);
@@ -1199,30 +1331,28 @@ lrg_air_grid_update (LrgAirGrid *self)
 		bricks[n_changed++] = bricks[i];
 	}
 	if (n_changed == 0 && !sides && !self->materials_new && before->serial > 0)
-		return FALSE;
+		return settle (self);
 	self->materials_new = FALSE;
-	snap = _lrg_air_snapshot_fork (before);
-	snap->serial = before->serial + 1u;
-	snap->sides = self->sides;
-	snap->materials = g_ptr_array_new_with_free_func (g_object_unref);
-	for (i = 0; i < self->materials->len; i++)
-		g_ptr_array_add (snap->materials, g_object_ref (g_ptr_array_index (self->materials, i)));
+	snap = next_snapshot (self);
 
 	/* a coarse cell looks two cells far */
 	wide = g_hash_table_new (NULL, NULL);
 	for (i = 0; i < n_changed; i++)
 	{
 		gint b[3];
+		gint lo[3];
+		gint hi[3];
 		gint x;
 		gint y;
 		gint z;
 
+		change_reach (snap->fine[bricks[i]], made[i], lo, hi);
 		g_atomic_rc_box_release (snap->fine[bricks[i]]);
 		snap->fine[bricks[i]] = made[i];
 		brick_position (snap->n, bricks[i], b);
-		for (z = MAX (b[2] - 1, 0); z <= MIN (b[2] + 1, snap->n[2] - 1); z++)
-			for (y = MAX (b[1] - 1, 0); y <= MIN (b[1] + 1, snap->n[1] - 1); y++)
-				for (x = MAX (b[0] - 1, 0); x <= MIN (b[0] + 1, snap->n[0] - 1); x++)
+		for (z = MAX (b[2] + lo[2], 0); z <= MIN (b[2] + hi[2], snap->n[2] - 1); z++)
+			for (y = MAX (b[1] + lo[1], 0); y <= MIN (b[1] + hi[1], snap->n[1] - 1); y++)
+				for (x = MAX (b[0] + lo[0], 0); x <= MIN (b[0] + hi[0], snap->n[0] - 1); x++)
 					g_hash_table_add (wide, GSIZE_TO_POINTER (air_brick_index (snap->n, x, y, z)));
 	}
 	around = keys_of (wide, &n_around);
@@ -1252,12 +1382,13 @@ lrg_air_grid_update (LrgAirGrid *self)
 	}
 	for (i = 0; i < n_around; i++)
 		snap->changed[around[i]] = snap->serial;
-	_lrg_air_rooms_update (snap, before->serial > 0 && !sides ? before : NULL, around, n_around, &self->next_room);
-
-	g_mutex_lock (&self->lock);
-	self->snapshot = snap;
-	g_mutex_unlock (&self->lock);
-	lrg_air_snapshot_unref (before);
+	anew = before->serial == 0 || sides;
+	for (i = 0; !anew && i < n_around; i++)
+		g_hash_table_add (self->unsettled, GUINT_TO_POINTER (around[i]));
+	if (anew)
+		g_hash_table_remove_all (self->unsettled);
+	_lrg_air_rooms_update (snap, anew ? NULL : before, around, n_around, FALSE, &self->next_room);
+	publish (self, snap);
 	return TRUE;
 }
 
@@ -1284,6 +1415,7 @@ lrg_air_grid_finalize (GObject *object)
 	LrgAirGrid *self = LRG_AIR_GRID (object);
 
 	g_clear_pointer (&self->known, g_hash_table_unref);
+	g_clear_pointer (&self->team, _lrg_worker_team_free);
 	g_hash_table_unref (self->shapes);
 	if (self->snapshot != NULL)
 	{
@@ -1297,6 +1429,7 @@ lrg_air_grid_finalize (GObject *object)
 	}
 	g_free (self->lists);
 	g_hash_table_unref (self->dirty);
+	g_hash_table_unref (self->unsettled);
 	g_ptr_array_unref (self->materials);
 	g_mutex_clear (&self->lock);
 	G_OBJECT_CLASS (lrg_air_grid_parent_class)->finalize (object);
@@ -1316,6 +1449,7 @@ lrg_air_grid_init (LrgAirGrid *self)
 	g_mutex_init (&self->lock);
 	self->shapes = g_hash_table_new_full (NULL, NULL, NULL, shape_free);
 	self->dirty = g_hash_table_new (NULL, NULL);
+	self->unsettled = g_hash_table_new (NULL, NULL);
 	self->known = g_hash_table_new_full (NULL, NULL, NULL, _lrg_air_world_part_free);
 	self->materials = g_ptr_array_new_with_free_func (g_object_unref);
 	self->next_shape = 1;

@@ -179,6 +179,25 @@ test_materials (void)
 	/* mass law: 20 kg/m2 at 500 Hz lose 20 log10 (10000) - 47 = 33 dB */
 	g_assert_cmpfloat_with_epsilon (-10.0f * log10f (lrg_air_material_get_transmission (board, 3)), 33.0f, 0.01f);
 	g_assert_null (lrg_air_material_new_preset ("unobtainium"));
+	g_assert_cmpfloat (lrg_air_band_frequency (4), ==, 1000.0f);
+	{
+		gfloat conductivity;
+		gfloat density;
+		gfloat capacity;
+		gfloat bands[LRG_AIR_N_BANDS] = { 2.0f, 0.5f, -1.0f, };
+
+		g_assert_cmpfloat (lrg_air_material_get_leakage (copy), ==, 0.01f);
+		lrg_air_material_set_wall_mass (copy, 200.0f);
+		g_assert_cmpfloat (lrg_air_material_get_wall_mass (copy), ==, 200.0f);
+		/* what leaks passes whatever the mass */
+		g_assert_cmpfloat (lrg_air_material_get_transmission (copy, 7), >=, 0.01f);
+		lrg_air_material_set_scattering (copy, bands);
+		g_assert_cmpfloat (lrg_air_material_get_scattering (copy, 0), ==, 1.0f);
+		g_assert_cmpfloat (lrg_air_material_get_scattering (copy, 2), ==, 0.0f);
+		lrg_air_material_set_thermal (copy, 1.0f, 2.0f, 3.0f);
+		lrg_air_material_get_thermal (copy, &conductivity, &density, &capacity);
+		g_assert_cmpfloat (conductivity * 100.0f + density * 10.0f + capacity, ==, 123.0f);
+	}
 	for (i = 0; names[i] != NULL; i++)
 	{
 		g_autoptr(LrgAirMaterial) m = lrg_air_material_new_preset (names[i]);
@@ -462,8 +481,10 @@ test_rooms (void)
 	g_assert_cmpfloat_with_epsilon (o->area, 1.8f, 0.3f);
 	o = between (half, in_a, in_hall);
 	g_assert_nonnull (o);
-	g_test_message ("door at 40 degrees: %.2f m2", o->area);
-	g_assert_cmpfloat (o->area, <, 1.8f);
+	/* from the edge of the leaf to the frame it shuts against: 0.62 m; cells
+	 * of 25 cm see that within a third */
+	g_test_message ("door at 40 degrees: %.2f m2 of %.2f", o->area, 2.0 * 2.0 * 0.9 * sin (G_PI / 9.0));
+	g_assert_cmpfloat_with_epsilon (o->area, 1.23f, 0.41f);
 	/* what a system must look at again is near the door, and the old picture
 	 * is what it was */
 	g_assert_true (lrg_air_snapshot_get_changed_box (open, lrg_air_snapshot_get_serial (half), lo, hi));
@@ -765,6 +786,180 @@ test_world (void)
 	g_assert_false (lrg_air_snapshot_trace (snap, before, ahead, 10.0f, &hit));
 }
 
+/* The mean height of the ground under a snapshot by rays from above. */
+static gfloat
+ground_at (LrgAirSnapshot *snap,
+           gfloat          x,
+           gfloat          z)
+{
+	const gfloat from[3] = { x, 7.0f, z };
+	const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	LrgAirHit    hit;
+
+	return lrg_air_snapshot_trace (snap, from, down, 50.0f, &hit) ? hit.position[1] : -100.0f;
+}
+
+static LrgAirSnapshot *
+look_again (LrgAirGrid *grid,
+            LrgWorld3D *world)
+{
+	lrg_air_grid_sync_world (grid, world);
+	lrg_air_grid_update (grid);
+	return lrg_air_grid_ref_snapshot (grid);
+}
+
+/* Terrain is solid below its surface; a changed height and a hole count. */
+static void
+test_terrain (void)
+{
+	const gfloat                   min[3] = { -8.0f, -4.0f, -8.0f };
+	const gfloat                   size[3] = { 16.0f, 12.0f, 16.0f };
+	g_autoptr(LrgAirGrid)          grid = lrg_air_grid_new (min, size, 0.25f);
+	g_autoptr(LrgWorld3D)          world = lrg_world3d_new ();
+	g_autoptr(LrgTerrainAsset)     asset = lrg_terrain_asset_new (16, 16.0f, 1, 1);
+	g_autoptr(LrgTerrainComponent) terrain = lrg_terrain_component_new_with_asset (asset);
+	g_autoptr(LrgEntity3D)         entity = lrg_entity3d_new_with_name ("Hill");
+	g_autoptr(LrgAirSnapshot)      flat = NULL;
+	g_autoptr(LrgAirSnapshot)      hill = NULL;
+	LrgAirCell                     cell;
+	guint                          x;
+	guint                          z;
+	gfloat                         h = -100.0f;
+	gfloat                         px = 0.0f;
+	gfloat                         pz = 0.0f;
+
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (terrain));
+	lrg_world3d_add_entity (world, entity);
+	flat = look_again (grid, world);
+	/* wherever its corner is, some of it is under the grid */
+	for (x = 0; x < 14 && h < -50.0f; x++)
+		for (z = 0; z < 14 && h < -50.0f; z++)
+		{
+			px = -6.9f + (gfloat) x;
+			pz = -6.9f + (gfloat) z;
+			h = ground_at (flat, px, pz);
+			if (h < -3.9f)
+				h = -100.0f;
+		}
+	g_assert_cmpfloat_with_epsilon (h, 0.0f, 0.01f);
+	lrg_air_snapshot_get_cell (flat, 0, (gint) ((px + 8.0f) * 4.0f), 6, (gint) ((pz + 8.0f) * 4.0f), &cell);
+	g_assert_cmpfloat (cell.volume, ==, 0.0f);
+	/* nothing changed, nothing to do */
+	g_assert_cmpuint (lrg_air_grid_sync_world (grid, world), ==, 0);
+	for (z = 0; z <= 16; z++)
+		for (x = 0; x <= 16; x++)
+			lrg_terrain_asset_set_height (asset, x, z, 2.0f);
+	hill = look_again (grid, world);
+	g_assert_cmpfloat_with_epsilon (ground_at (hill, px, pz), 2.0f, 0.02f);
+}
+
+/* A wall that breaks lets through where its pieces have gone. */
+static void
+test_broken (void)
+{
+	const gfloat              min[3] = { -4.0f, -4.0f, -4.0f };
+	const gfloat              size[3] = { 8.0f, 8.0f, 8.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)    wall = lrg_entity3d_new_with_name ("Wall");
+	LrgMeshRendererComponent *cube = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	LrgDestructibleComponent *dc = lrg_destructible_component_new ();
+	const gfloat              here[3] = { 0.0f, 0.0f, 0.1f };
+	const gfloat              from[3] = { 0.2f, 0.1f, 3.0f };
+	const gfloat              ahead[3] = { 0.0f, 0.0f, -1.0f };
+	g_autoptr(LrgAirSnapshot) whole = NULL;
+	g_autoptr(LrgAirSnapshot) cracked = NULL;
+	g_autoptr(LrgAirSnapshot) fallen = NULL;
+	LrgAirHit                 hit;
+	guint                     i;
+
+	lrg_world3d_ensure_physics (world);
+	lrg_mesh_renderer_component_set_size (cube, 2.0f, 2.0f, 0.2f);
+	g_object_set (dc, "chunk-count", 6, "auto-break", FALSE, NULL);
+	lrg_entity3d_add_component (wall, LRG_COMPONENT (cube));
+	lrg_entity3d_add_component (wall, LRG_COMPONENT (dc));
+	g_object_unref (cube);
+	g_object_unref (dc);
+	lrg_world3d_add_entity (world, wall);
+	whole = look_again (grid, world);
+	g_assert_true (lrg_air_snapshot_trace (whole, from, ahead, 6.0f, &hit));
+	g_assert_cmpfloat_with_epsilon (hit.distance, 2.9f, 0.01f);
+	g_assert_true (lrg_destructible_component_fracture (dc, here, NULL, NULL));
+	cracked = look_again (grid, world);
+	/* the pieces stand where the wall stood */
+	g_assert_true (lrg_air_snapshot_trace (cracked, from, ahead, 6.0f, &hit));
+	g_assert_cmpfloat_with_epsilon (hit.distance, 2.9f, 0.05f);
+	for (i = 0; i < 180; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	fallen = look_again (grid, world);
+	g_assert_false (lrg_air_snapshot_trace (fallen, from, ahead, 6.0f, &hit));
+}
+
+/* Components, sides, shapes that go, and what is drawn of it all. */
+static void
+test_the_rest (void)
+{
+	const gfloat                      min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                      size[3] = { 4.0f, 4.0f, 4.0f };
+	const gfloat                      a[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat                      b[3] = { 3.0f, 3.0f, 3.0f };
+	const gfloat                      middle[3] = { 2.0f, 2.0f, 2.0f };
+	g_autoptr(LrgAirGrid)             grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirSnapshot)         snap = NULL;
+	g_autoptr(LrgAirSnapshot)         same = NULL;
+	g_autoptr(LrgAirSurfaceComponent) surface = lrg_air_surface_component_new ("carpet");
+	g_autoptr(LrgAirMaterial)         own = lrg_air_material_new ("moon dust");
+	g_autoptr(LrgAirMaterial)         got = NULL;
+	g_autoptr(LrgDebugDraw)           draw = lrg_debug_draw_new ();
+	gfloat                            corner[3];
+	guint                             n[3];
+	guint                             lid;
+
+	got = lrg_air_surface_component_ref_material (surface);
+	g_assert_cmpstr (lrg_air_material_get_name (got), ==, "carpet");
+	g_clear_object (&got);
+	lrg_air_surface_component_set_custom (surface, own);
+	got = lrg_air_surface_component_ref_material (surface);
+	g_assert_true (got == own);
+	lrg_air_surface_component_set_solid (surface, FALSE);
+	g_assert_false (lrg_air_surface_component_get_solid (surface));
+
+	lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_ALL);
+	room (grid, a, b, 0.1f, 1);
+	lid = box (grid, 0.5f, 3.05f, 0.5f, 3.5f, 3.2f, 3.5f, 1);
+	lrg_air_grid_update (grid);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	same = lrg_air_snapshot_ref (snap);
+	g_assert_true (same == snap);
+	g_assert_cmpuint (lrg_air_snapshot_get_open_sides (snap), ==, LRG_AIR_SIDE_ALL);
+	lrg_air_snapshot_get_origin (snap, corner);
+	lrg_air_snapshot_get_n_cells (snap, 1, n);
+	g_assert_cmpfloat (corner[1], ==, 0.0f);
+	g_assert_cmpuint (n[0], ==, 16);
+	g_assert_cmpfloat (lrg_air_snapshot_get_cell_size (snap, 2), ==, 0.5f);
+	g_assert_cmpfloat_with_epsilon (lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, middle))->volume, 8.0f,
+	                                0.1f);
+	lrg_debug_draw_set_enabled (draw, TRUE);
+	lrg_air_grid_debug_draw (grid, draw, LRG_AIR_DEBUG_ROOMS, NULL, 0.0f);
+	/* the twelve edges of the one room that is not outside */
+	g_assert_cmpuint (lrg_debug_draw_get_line_count (draw, TRUE) + lrg_debug_draw_get_line_count (draw, FALSE), ==, 12);
+	lrg_air_grid_debug_draw (grid, draw, LRG_AIR_DEBUG_WALLS | LRG_AIR_DEBUG_OPENINGS, middle, 1.2f);
+	g_assert_cmpuint (lrg_debug_draw_get_line_count (draw, TRUE) + lrg_debug_draw_get_line_count (draw, FALSE), >, 500);
+
+	/* the lid lies on the roof: without it the roof is still there */
+	lrg_air_grid_remove_shape (grid, lid);
+	g_assert_true (lrg_air_grid_update (grid));
+	lrg_air_snapshot_unref (snap);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	{
+		const gfloat over[3] = { 2.0f, 3.15f, 2.0f };
+
+		g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, middle), !=, 0);
+		g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, over), !=, 0);
+		g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, over), !=, lrg_air_snapshot_get_room_at (snap, middle));
+	}
+}
+
 /* ==========================================================================
  * Threads, memory, speed
  * ========================================================================== */
@@ -853,6 +1048,9 @@ main (int   argc,
 	g_test_add_func ("/air-grid/rays", test_rays);
 	g_test_add_func ("/air-grid/voxels", test_voxels);
 	g_test_add_func ("/air-grid/world", test_world);
+	g_test_add_func ("/air-grid/terrain", test_terrain);
+	g_test_add_func ("/air-grid/broken", test_broken);
+	g_test_add_func ("/air-grid/the-rest", test_the_rest);
 	g_test_add_func ("/air-grid/threads", test_threads);
 	g_test_add_func ("/air-grid/memory", test_memory);
 	return g_test_run ();

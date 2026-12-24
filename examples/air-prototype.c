@@ -562,7 +562,7 @@ put (guint8 *image,
 	p[3] = 255;
 }
 
-/* A slice of the pressure from above, slowed down 75 times, with what each
+/* A slice of the pressure from above, slowed down about 80 times, with what each
  * listener hears below. */
 static gboolean
 make_film (const Place    *place,

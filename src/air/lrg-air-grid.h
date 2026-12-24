@@ -731,8 +731,9 @@ guint lrg_air_grid_sync_world (LrgAirGrid *self,
  * @self: an #LrgAirGrid
  *
  * Works out what changed since the last call and makes a new snapshot when
- * something did.  Uses all processors for a whole level and the calling
- * thread for a door.
+ * something did.  While things move, the borders between rooms stay where they
+ * are and only what opened or closed there is counted; the first call after
+ * they have come to rest looks for new rooms and makes one more snapshot.
  *
  * Returns: %TRUE when there is a new snapshot
  *

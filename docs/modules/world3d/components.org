@@ -1260,6 +1260,12 @@ g_object_unref (flag);
 
 *Pitfalls:* the grid hangs from the entity origin (put the entity at the top of the pole, not its base); teleporting the entity drags the cloth along through its pins, call =lrg_cloth_component_reset()= to snap it; physics collision is one way (bodies do not feel the cloth).
 
+** LrgAirSurfaceComponent
+:PROPERTIES:
+:CUSTOM_ID: air-surface-component
+:END:
+Registry name =air-surface3d=, since 0.34. What an entity and everything below it is made of for sound, heat and air (=material=), and whether air stops at it at all (=solid=). It does nothing by itself: an =LrgAirGrid= reads it. See [[file:../air/materials.org::#air-surface-component][Air materials]].
+
 ** LrgLampComponent
 :PROPERTIES:
 :CUSTOM_ID: lamp-component

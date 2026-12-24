@@ -1,0 +1,147 @@
+* LrgAirGrid
+:PROPERTIES:
+:CUSTOM_ID: air-grid
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Grid
+#+end_quote
+
+=LrgAirGrid= takes shapes and gives =LrgAirSnapshot= objects: immutable pictures of solid and open space that any thread can read. This page is the contract for systems that use them.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: air-grid-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 8.0f, 4.0f, 8.0f };
+	const gfloat              wall[3] = { 0.05f, 2.0f, 4.0f };
+	const gfloat              here[3] = { 1.0f, 1.5f, 4.0f };
+	const gfloat              ahead[3] = { 1.0f, 0.0f, 0.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirMaterial) brick = lrg_air_material_new_preset ("brick");
+	g_autoptr(LrgAirSnapshot) snapshot = NULL;
+	gfloat                    matrix[16];
+	LrgAirHit                 hit;
+
+	lrg_math3d_identity (matrix);
+	matrix[12] = 4.0f;
+	matrix[13] = 2.0f;
+	matrix[14] = 4.0f;
+	lrg_air_grid_add_box (grid, wall, matrix, lrg_air_grid_add_material (grid, brick));
+	lrg_air_grid_update (grid);
+
+	snapshot = lrg_air_grid_ref_snapshot (grid);
+	g_assert_true (lrg_air_snapshot_trace (snapshot, here, ahead, 10.0f, &hit));
+	g_assert_cmpfloat_with_epsilon (hit.distance, 2.95f, 0.01f);
+	return 0;
+}
+#+end_src
+
+In a game it follows the world, every frame:
+
+#+begin_src c
+void follow_the_world (LrgAirGrid *grid, LrgWorld3D *world, LrgAirSnapshot **snapshot);
+
+void
+follow_the_world (LrgAirGrid      *grid,
+                  LrgWorld3D      *world,
+                  LrgAirSnapshot **snapshot)
+{
+	lrg_air_grid_sync_world (grid, world);     /* what moved, came, went, broke */
+	if (!lrg_air_grid_update (grid))
+		return;
+	g_clear_pointer (snapshot, lrg_air_snapshot_unref);
+	*snapshot = lrg_air_grid_ref_snapshot (grid);
+}
+#+end_src
+
+** What goes in
+:PROPERTIES:
+:CUSTOM_ID: air-grid-shapes
+:END:
+| Call | |
+|------+-|
+| =lrg_air_grid_add_mesh()= | triangles. Inside a closed mesh that faces outward is solid; open meshes, and rooms modelled from inside, are walls without thickness |
+| =lrg_air_grid_add_box()= | a solid box |
+| =lrg_air_grid_add_voxels()= | an =LrgVoxelWorld=, followed through its signals; materials from the names of the blocks, collision boxes for half blocks |
+| =lrg_air_grid_sync_world()= | an =LrgWorld3D=: mesh renderers (shapes, meshes, glTF, OBJ, models), terrain, landscapes, voxel worlds, the pieces of broken things, and the box, sphere, capsule, cylinder and plane colliders of entities that draw nothing |
+| =lrg_air_grid_set_shape_matrix()=, =lrg_air_grid_set_shape_enabled()=, =lrg_air_grid_remove_shape()= | a door that turns, a pane that breaks |
+| =lrg_air_grid_set_open_sides()= | =LrgAirSides=: where space goes on beyond the grid. All but the bottom at first |
+
+=lrg_air_grid_new()= rounds the size up to bricks of =LRG_AIR_BRICK= (16) cells. A cell of 0.125 m is right for buildings, 0.25 m for large levels. =LRG_AIR_NO_SHAPE= is no shape's id. Not read: skinned characters, foliage, particles, cloth, tile maps, dynamic bodies that draw nothing, mesh and convex colliders of entities that draw nothing.
+
+** The contract
+:PROPERTIES:
+:CUSTOM_ID: air-grid-contract
+:END:
+1. *A snapshot never changes.* =lrg_air_grid_ref_snapshot()= may be called from any thread while another updates the grid; every =lrg_air_snapshot_*= call is safe anywhere. Snapshots share what did not change, so keeping an old one is cheap (=lrg_air_snapshot_ref()=, =lrg_air_snapshot_unref()=).
+2. *Serial.* =lrg_air_snapshot_get_serial()= only goes up. =lrg_air_snapshot_get_changed_box()= tells a system that worked with an older snapshot where to look again. It is made of whole bricks, a little larger than the change.
+3. *Levels.* =LRG_AIR_N_LEVELS= (3) resolutions of the same place, each cell twice as large as the last. =lrg_air_snapshot_get_origin()=, =lrg_air_snapshot_get_cell_size()= and =lrg_air_snapshot_get_n_cells()= say where they are, =lrg_air_snapshot_get_open_sides()= where space goes on.
+4. *No leaks, on any level.* When there is a way of open faces from one cell to another, there is one through the air. Walls may be thinner than a cell, slanted, or have no thickness at all.
+5. *True sizes.* =LrgAirCell.volume= and =LrgAirCell.face= are in cells and cell faces, and add up to the volume of the rooms: walls need not lie on the cells. Air that a wall cuts off from its cell belongs to the neighbour on its side, so a cell beside a wall can hold more than 1. A solver uses =volume= as its capacity and =face= as the open area to the next cell, and everything passes doors as it should.
+6. *Surfaces.* =LrgAirCell.wall_area= with up to two materials and their =share=; a wall can have another material on each side. Material numbers belong to the grid and never change meaning; =lrg_air_snapshot_get_material()= gives the =LrgAirMaterial=.
+7. *Rooms* are found, not authored: =LrgAirRoom= has volume, surface, box and Sabine's absorption area in each octave; =outside= says that it goes on beyond the grid. Numbers stay through changes. 0 is no room.
+8. *Openings* (=LrgAirOpening=) join two rooms, with area, middle, normal and box: the narrowest place between them. Two rooms can share several.
+9. *Rays* (=lrg_air_snapshot_trace()=) go through the finest level and answer with the plane of the surface, not with the side of a cell.
+
+What each system needs of it:
+
+| System | Uses |
+|--------+------|
+| Sound paths | rays, rooms, openings, absorption, scattering, transmission |
+| Wave solver | =volume=, =face=, =wall_area= of level 1 or 2, the changed box |
+| Room gas | rooms as volumes, openings as flows, leakage and heat of materials |
+| Smoke, liquids | cells of level 0 to 2 near the action, the changed box |
+
+** While things move
+:PROPERTIES:
+:CUSTOM_ID: air-grid-changes
+:END:
+Each shape is kept as what it does to each brick, so a door that turns only rasterises itself again. While something moves, =lrg_air_grid_update()= looks again for the borders between rooms near it; the first call after it has come to rest searches the rooms it touched anew and makes one more snapshot. A wall that parts a room therefore makes two rooms of it one call later.
+
+Rooms come from flooding a landscape of distances to the walls. Borders then move to the smallest cut of a flow from one basin to the next, which is the plane of the door; where the space behind it does not widen on both sides, as along a corridor, the basins are one room.
+
+** How good it is
+:PROPERTIES:
+:CUSTOM_ID: air-grid-accuracy
+:END:
+From =tests/test-air-grid.c= and the prototype, cells of 12.5 cm:
+
+| | Found | True |
+|-+-------+------|
+| Volume of a room whose walls lie off the lattice, on all levels | 34.55 m^{3} | 34.53 |
+| Its surface | 65.3 m^{2} | 65.0 |
+| Door 0.9 x 2.0 m | 1.78 m^{2} | 1.80 |
+| Window 1.2 x 1.2 m | 1.50 m^{2} | 1.44 |
+| Gate 2.8 x 2.57 m | 7.21 m^{2} | 7.20 |
+| Window 2 x 2 m | 4.00 m^{2} | 4.00 |
+| Door 0.9 x 2.0 m, open 40 degrees | 0.92 m^{2} | 1.23 |
+| 400 rays on a slanted pane, worst distance | 0.9 mm off | |
+
+A door that is half open is therefore up to a quarter too narrow.
+
+| Place | Making it | Memory | A door that turns |
+|-------+-----------+--------+-------------------|
+| Flat, 20 x 6 x 18 m | 0.07 s | 3 MiB | |
+| Town, 64 x 32 x 64 m, 16 houses | 2.0 s | 82 MiB | 3.8 ms an update |
+
+Of the 3.8 ms about half is for the tables of 16384 bricks. A game can update the grid on a thread of its own.
+
+** Looking at it
+:PROPERTIES:
+:CUSTOM_ID: air-grid-debug
+:END:
+=lrg_air_grid_debug_draw()= puts surfaces, rooms and openings (=LrgAirDebug=) into an =LrgDebugDraw=. =lrg_air_snapshot_get_memory()= is what the cells take.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: air-grid-api
+:END:
+- =lrg_air_grid_new()=, =lrg_air_grid_add_material()=, =lrg_air_grid_update()=
+- =lrg_air_snapshot_get_cell()=, =lrg_air_snapshot_get_room_at()=, =lrg_air_snapshot_get_n_rooms()=, =lrg_air_snapshot_get_room()=, =lrg_air_snapshot_find_room()=, =lrg_air_snapshot_get_n_openings()=, =lrg_air_snapshot_get_opening()=
+- Values: =LrgAirCell= (=lrg_air_cell_copy()=, =lrg_air_cell_free()=), =LrgAirRoom= (=lrg_air_room_copy()=, =lrg_air_room_free()=), =LrgAirOpening= (=lrg_air_opening_copy()=, =lrg_air_opening_free()=), =LrgAirHit= (=lrg_air_hit_copy()=, =lrg_air_hit_free()=)
+- GTypes: =lrg_air_sides_get_type()=, =lrg_air_debug_get_type()=, =lrg_air_cell_get_type()=, =lrg_air_room_get_type()=, =lrg_air_opening_get_type()=, =lrg_air_hit_get_type()=, =lrg_air_snapshot_get_type()=

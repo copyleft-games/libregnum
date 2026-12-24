@@ -1,0 +1,75 @@
+* LrgAirMaterial and LrgAirSurfaceComponent
+:PROPERTIES:
+:CUSTOM_ID: air-materials
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Materials
+#+end_quote
+
+What a surface does to the air beside it, in =LRG_AIR_N_BANDS= (8) octave bands from 63 Hz to 8 kHz (=lrg_air_band_frequency()=).
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: air-surface-component
+:END:
+=air-surface3d= (=LrgAirSurfaceComponent=, =lrg_air_surface_component_new()=) names the material of an entity and of everything below it, until another one there says otherwise.
+
+#+begin_src yaml
+- name: Bathroom wall
+  visual: {kind: primitive, primitive: cube, params: {size_x: 2.4, size_y: 2.5, size_z: 0.02}}
+  components:
+    - {type: air-surface3d, props: {material: tile}}
+- name: Banner
+  visual: {kind: mesh_asset, asset: banner.glb}
+  components:
+    - {type: air-surface3d, props: {solid: false}}
+#+end_src
+
+| Property | Default | |
+|----------+---------+-|
+| =material= | none | a preset below, or a word that means one. Without it the names of the entity, its materials and mesh parts decide: "Oak door" is wood, "bricks_02" is brick, anything else is plaster |
+| =solid= | yes | whether air stops at it (=lrg_air_surface_component_set_solid()=, =lrg_air_surface_component_get_solid()=) |
+
+=lrg_air_surface_component_set_custom()= gives it a material of the game's own; =lrg_air_surface_component_ref_material()= is what it stands for.
+
+** The table
+:PROPERTIES:
+:CUSTOM_ID: air-material-table
+:END:
+=lrg_air_material_new_preset()=, =lrg_air_material_list_presets()=, =lrg_air_material_new_guess()=. Absorption for sound from all directions:
+
+| Preset | 125 | 250 | 500 | 1k | 2k | 4k | kg/m^{2} |
+|--------+-----+-----+-----+----+----+----+------|
+| =plaster= | 0.013 | 0.015 | 0.02 | 0.03 | 0.04 | 0.05 | 250 |
+| =tile= | 0.01 | 0.01 | 0.01 | 0.01 | 0.02 | 0.02 | 250 |
+| =concrete= | 0.01 | 0.01 | 0.015 | 0.02 | 0.02 | 0.02 | 460 |
+| =concrete-block= | 0.36 | 0.44 | 0.31 | 0.29 | 0.39 | 0.25 | 200 |
+| =brick= | 0.03 | 0.03 | 0.03 | 0.04 | 0.05 | 0.07 | 240 |
+| =gypsum-board= | 0.29 | 0.10 | 0.05 | 0.04 | 0.07 | 0.09 | 20 |
+| =wood= | 0.28 | 0.22 | 0.17 | 0.09 | 0.10 | 0.11 | 20 |
+| =wood-floor= | 0.15 | 0.11 | 0.10 | 0.07 | 0.06 | 0.07 | 60 |
+| =linoleum= | 0.02 | 0.03 | 0.03 | 0.03 | 0.03 | 0.02 | 460 |
+| =carpet= | 0.02 | 0.06 | 0.14 | 0.37 | 0.60 | 0.65 | 460 |
+| =curtain= | 0.07 | 0.31 | 0.49 | 0.75 | 0.70 | 0.60 | 0.5 |
+| =glass= | 0.35 | 0.25 | 0.18 | 0.12 | 0.07 | 0.04 | 10 |
+| =plate-glass= | 0.18 | 0.06 | 0.04 | 0.03 | 0.02 | 0.02 | 15 |
+| =acoustic-tile= | 0.70 | 0.66 | 0.72 | 0.92 | 0.88 | 0.75 | 5 |
+| =mineral-wool= | 0.22 | 0.82 | 0.99 | 0.99 | 0.99 | 0.99 | 2.5 |
+| =metal= | 0.01 | 0.01 | 0.01 | 0.02 | 0.02 | 0.02 | 12 |
+| =water= | 0.008 | 0.008 | 0.013 | 0.015 | 0.02 | 0.025 | 1000 |
+| =grass= | 0.11 | 0.26 | 0.60 | 0.69 | 0.92 | 0.99 | 1000 |
+| =soil= | 0.15 | 0.25 | 0.40 | 0.55 | 0.60 | 0.60 | 1000 |
+| =grille= | 0 | 0 | 0 | 0 | 0.01 | 0.02 | 4 |
+
+Where the numbers come from:
+
+- *Absorption*: [[https://sengpielaudio.com/calculator-RT60Coeff.htm][Sengpiel, RT60 coefficients]], the table most books print. =grass= and =soil= are the outdoor rows of the same family of tables, entered from memory and not checked against a source; =metal= and =grille= are estimates. 63 Hz and 8 kHz are not in such tables and repeat their neighbours, so *what a room does below 90 Hz rests on a guess*.
+- *Scattering* (=lrg_air_material_get_scattering()=, ISO 17497-1) is an estimate from how rough the surface is at 1 kHz, less at lower notes. Measured values belong there.
+- *Transmission* (=lrg_air_material_get_transmission()=) follows from the mass of a usual wall by the field-incidence mass law, 20 log_{10} (m f) - 47 dB. Double walls, the dip at the critical frequency and the edges of doors are not in it.
+- *Leakage* (=lrg_air_material_get_leakage()=) is the open share of the area, for gas and pressure; *heat* (=lrg_air_material_get_thermal()=) the usual values of building physics.
+
+** Your own
+:PROPERTIES:
+:CUSTOM_ID: air-material-own
+:END:
+=lrg_air_material_new()= begins hard and tight. =lrg_air_material_set_absorption()=, =lrg_air_material_set_scattering()=, =lrg_air_material_set_wall_mass()= (=lrg_air_material_get_wall_mass()=), =lrg_air_material_set_leakage()= and =lrg_air_material_set_thermal()= change it; =lrg_air_material_get_absorption()=, =lrg_air_material_get_reflection()= and =lrg_air_material_get_name()= read it; =lrg_air_material_copy()= and =lrg_air_material_equal()= do what they say. A grid keeps a copy, so change it before =lrg_air_grid_add_material()=.

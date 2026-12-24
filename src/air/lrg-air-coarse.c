@@ -286,6 +286,21 @@ join (Window               *w,
 					child[i] = base + (gint) (i & 1u) + (gint) (i >> 1 & 1u) * stride[1] + (gint) (i >> 2) * stride[2];
 					label[i] = (guint8) i;
 				}
+				/* most cells are one part */
+				for (i = 0; i < 8 && again; i++)
+					again = w->volume[child[i]] > 0.0f && (i & 1u || w->face[0][child[i]] > 0.0f)
+					        && (i & 2u || w->face[1][child[i]] > 0.0f) && (i & 4u || w->face[2][child[i]] > 0.0f);
+				if (again)
+				{
+					w->main[cell] = 0;
+					for (i = 0; i < 8; i++)
+					{
+						w->part[child[i]] = 0;
+						w->owner[child[i]] = cell;
+					}
+					continue;
+				}
+				again = TRUE;
 				while (again)
 				{
 					again = FALSE;
@@ -324,6 +339,14 @@ join (Window               *w,
 				guint  i;
 				guint  j;
 
+				for (i = 0, j = 0; i < 8; i++)
+				{
+					gint at = base + (gint) (i & 1u) + (gint) (i >> 1 & 1u) * stride[1] + (gint) (i >> 2) * stride[2];
+
+					j += w->volume[at] > 0.0f && w->part[at] != w->main[cell] ? 1u : 0u;
+				}
+				if (j == 0)
+					continue;
 				memset (toward, 0, sizeof toward);
 				for (i = 0; i < 8; i++)
 				{
