@@ -1,0 +1,222 @@
+/* test-liquid-level.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Liquid in level files: LrgLiquidComponent and LrgLiquidSourceComponent.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <glib/gstdio.h>
+#include <libregnum.h>
+
+static const gchar level_text[] =
+	"type: level\n"
+	"name: liquid-test\n"
+	"default_view: 3d\n"
+	"nodes:\n"
+	"  - name: Flood\n"
+	"    transform: {location: [0, 1.5, 0]}\n"
+	"    components:\n"
+	"      - {type: liquid3d, props: {liquid: sea-water, size-x: 8, size-y: 4, size-z: 4, cell: 0.25}}\n"
+	"  - name: Floor\n"
+	"    transform: {location: [0, -0.125, 0]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 0.25, size_z: 4}}\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 4, half-extent-y: 0.125, half-extent-z: 2}}\n"
+	"  - name: Wall N\n"
+	"    transform: {location: [0, 1, -1.875]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 2, size_z: 0.25}}\n"
+	"  - name: Wall S\n"
+	"    transform: {location: [0, 1, 1.875]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 2, size_z: 0.25}}\n"
+	"  - name: Wall W\n"
+	"    transform: {location: [-3.875, 1, 0]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 0.25, size_y: 2, size_z: 3.5}}\n"
+	"  - name: Wall E\n"
+	"    transform: {location: [3.875, 1, 0]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 0.25, size_y: 2, size_z: 3.5}}\n"
+	"  - name: Dam\n"
+	"    transform: {location: [0.125, 1, 0]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 0.25, size_y: 2, size_z: 3.5}}\n"
+	"  - name: Crate\n"
+	"    transform: {location: [-2, 1.4, 0]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 0.5, size_y: 0.5, size_z: 0.5}}\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 60}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.25, half-extent-z: 0.25}}\n"
+	"  - name: Pool\n"
+	"    transform: {location: [-2, 0.05, 0.5]}\n"
+	"    components:\n"
+	"      - {type: liquid-source3d, props: {fill: 0.95}}\n"
+	"  - name: Tap\n"
+	"    transform: {location: [-3, 0.5, 1]}\n"
+	"    components:\n"
+	"      - {type: liquid-source3d, props: {rate: 0, radius: 0.3}}\n";
+
+static LrgEntity3D *
+find (LrgWorld3D  *world,
+      const gchar *name)
+{
+	g_autoptr(GPtrArray) all = lrg_entity3d_get_children (lrg_world3d_get_root (world));
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+		if (g_strcmp0 (lrg_entity3d_get_name (g_ptr_array_index (all, i)), name) == 0)
+			return g_ptr_array_index (all, i);
+	g_assert_not_reached ();
+	return NULL;
+}
+
+static LrgWorld3D *
+load (void)
+{
+	g_autofree gchar    *path = g_build_filename (g_get_tmp_dir (), "lrg-test-liquid-XXXXXX.rlevel", NULL);
+	g_autoptr(LrgLevel)  level = NULL;
+	g_autoptr(GError)    error = NULL;
+	LrgWorld3D          *world = lrg_world3d_new ();
+	gint                 fd = g_mkstemp (path);
+
+	g_assert_cmpint (fd, >=, 0);
+	g_close (fd, NULL);
+	g_assert_true (g_file_set_contents (path, level_text, -1, NULL));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (level);
+	g_unlink (path);
+	lrg_world3d_ensure_physics (world);
+	return world;
+}
+
+static void
+run (LrgWorld3D *world,
+     gdouble     seconds)
+{
+	guint n = (guint) (seconds * 60.0);
+
+	while (n-- > 0)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+}
+
+static gdouble
+level_at (LrgLiquidFlow *flow,
+          gfloat         x)
+{
+	const gfloat    p[3] = { x, 0.5f, 0.6f };
+	LrgLiquidSample s;
+
+	return lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), p, &s) ? s.surface : 0.0;
+}
+
+static void
+test_level (void)
+{
+	g_autoptr(LrgWorld3D) world = load ();
+	LrgLiquidComponent   *liquid = LRG_LIQUID_COMPONENT (lrg_entity3d_get_component (find (world, "Flood"), LRG_TYPE_LIQUID_COMPONENT));
+	LrgComponent         *tap = lrg_entity3d_get_component (find (world, "Tap"), LRG_TYPE_LIQUID_SOURCE_COMPONENT);
+	LrgLiquidFlow        *flow;
+	gdouble               before;
+	gfloat                p[3];
+
+	g_assert_null (lrg_liquid_component_get_flow (liquid));
+	run (world, 30.0);
+	flow = lrg_liquid_component_get_flow (liquid);
+	g_assert_nonnull (flow);
+	g_assert_nonnull (lrg_liquid_component_get_buoyancy (liquid));
+	g_assert_nonnull (lrg_liquid_component_get_surface (liquid));
+	/* 3.75 x 3.5 m, 1 m deep, and what 60 kg displace */
+	g_test_message ("%.3f m3, level %.4f", lrg_liquid_flow_get_volume (flow), level_at (flow, -3.0f));
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), 13.125, 0.15);
+	g_assert_cmpfloat_with_epsilon (level_at (flow, -3.0f), 1.0 + 60.0 / 1024.8 / 13.125, 0.01);
+	g_assert_cmpfloat (level_at (flow, 2.0f), ==, 0.0);
+	/* the crate floats and is no wall to the water */
+	lrg_entity3d_get_world_position (find (world, "Crate"), p);
+	g_test_message ("crate at %.3f", p[1]);
+	g_assert_cmpfloat_with_epsilon (p[1], 1.0 + 0.25 - 60.0 / 1024.8 / 0.25, 0.02);
+
+	/* the dam goes */
+	lrg_entity3d_set_active (find (world, "Dam"), FALSE);
+	before = lrg_liquid_flow_get_volume (flow);
+	run (world, 60.0);
+	g_test_message ("after the dam %.3f and %.3f m", level_at (flow, -3.0f), level_at (flow, 3.0f));
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), before, 0.001);
+	g_assert_cmpfloat_with_epsilon (level_at (flow, 3.0f), (13.125 + 0.0585) / 26.25, 0.02);
+
+	/* taps and rain */
+	g_object_set (tap, "rate", 0.1f, NULL);
+	run (world, 10.0);
+	g_object_set (tap, "rate", 0.0f, NULL);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), before + 1.0, 0.02);
+	g_object_set (liquid, "rain", 3600.0f, NULL);
+	run (world, 10.0);
+	g_test_message ("rain gave %.3f m3", lrg_liquid_flow_get_volume (flow) - before - 1.0);
+	/* a millimetre a second on 7.5 x 3.5 m and what runs off the walls */
+	g_assert_cmpfloat (lrg_liquid_flow_get_volume (flow) - before - 1.0, >, 0.25);
+	g_assert_cmpfloat (lrg_liquid_flow_get_volume (flow) - before - 1.0, <, 0.34);
+}
+
+/* Only floating, in drawn water; and a grid of somebody else. */
+static void
+test_floating (void)
+{
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)        lake = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)        ball = lrg_entity3d_new ();
+	g_autoptr(LrgWaterComponent)  water = lrg_water_component_new ();
+	g_autoptr(LrgLiquidComponent) liquid = lrg_liquid_component_new (NULL, 0.0f, 0.0f, 0.0f);
+	g_autoptr(LrgLiquidSourceComponent) spring = lrg_liquid_source_component_new (0.5f, 0.2f);
+	g_autoptr(LrgRigidBodyComponent)  body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+	g_autoptr(LrgColliderComponent3D) shape = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "kind", LRG_COLLIDER3D_SPHERE, "radius", 0.3f, NULL);
+	const gfloat                  min[3] = { -2.0f, 0.0f, -2.0f };
+	const gfloat                  size[3] = { 4.0f, 2.0f, 4.0f };
+	const gfloat                  at[3] = { 0.0f, 1.0f, 0.0f };
+	g_autoptr(LrgAirGrid)         grid = lrg_air_grid_new (min, size, 0.125f);
+	gfloat                        p[3];
+
+	lrg_water_body_set_wave_count (lrg_water_component_get_body (water), 0);
+	lrg_rigid_body_component_set_mass (body, 0.5f * 998.2f * 4.18879f * 0.027f);
+	lrg_entity3d_add_component (lake, LRG_COMPONENT (water));
+	lrg_entity3d_add_component (lake, LRG_COMPONENT (liquid));
+	lrg_entity3d_add_component (ball, LRG_COMPONENT (body));
+	lrg_entity3d_add_component (ball, LRG_COMPONENT (shape));
+	lrg_entity3d_set_position (ball, at);
+	lrg_world3d_add_entity (world, lake);
+	lrg_world3d_add_entity (world, ball);
+	lrg_world3d_ensure_physics (world);
+	run (world, 40.0);
+	g_assert_null (lrg_liquid_component_get_flow (liquid));
+	lrg_entity3d_get_world_position (ball, p);
+	g_test_message ("ball of half the weight at %.4f", p[1]);
+	g_assert_cmpfloat_with_epsilon (p[1], lrg_water_body_get_level (lrg_water_component_get_body (water)), 0.01);
+
+	/* it is told where the floors are */
+	lrg_air_grid_update (grid);
+	lrg_liquid_component_set_grid (liquid, grid, 1);
+	g_object_set (liquid, "size-x", 4.0f, "size-y", 4.0f, "size-z", 4.0f, "floating", FALSE, NULL);
+	lrg_entity3d_add_component (lake, LRG_COMPONENT (spring));
+	run (world, 1.0);
+	g_assert_nonnull (lrg_liquid_component_get_flow (liquid));
+	g_assert_null (lrg_liquid_component_get_buoyancy (liquid));
+	{
+		gdouble in;
+
+		lrg_liquid_flow_get_passed_volume (lrg_liquid_component_get_flow (liquid), &in, NULL, NULL);
+		g_assert_cmpfloat_with_epsilon (in, 0.5, 0.01);
+	}
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_autoptr(GError) error = NULL;
+
+	g_test_init (&argc, &argv, NULL);
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), &error));
+	g_test_add_func ("/liquid/level/file", test_level);
+	g_test_add_func ("/liquid/level/floating", test_floating);
+	return g_test_run ();
+}

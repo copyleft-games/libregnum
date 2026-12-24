@@ -2132,7 +2132,8 @@ corner (LrgLiquidFlow *self,
         gint           cz,
         gdouble       *y,
         gdouble       *sx,
-        gdouble       *sz)
+        gdouble       *sz,
+        gdouble       *foam)
 {
 	const Span *s = SPAN (self, i);
 	gdouble     own = s->floor + MIN (self->h[i], (gdouble) s->room);
@@ -2140,6 +2141,7 @@ corner (LrgLiquidFlow *self,
 	gint32      n[2];
 	guint       k;
 
+	*foam = 0.25 * self->old_h[i];
 	n[0] = s->next[cx];
 	n[1] = s->next[2 + cz];
 	for (k = 0; k < 3; k++)
@@ -2161,6 +2163,7 @@ corner (LrgLiquidFlow *self,
 			const Span *o = SPAN (self, t);
 			gdouble     eta = o->floor + MIN (self->h[t], (gdouble) o->room);
 
+			*foam += self->h[t] > DRY ? 0.25 * self->old_h[t] : 0.0;
 			/* over an edge it falls, against a step it stops */
 			if (eta > s->floor - 0.02 && o->floor < own + 0.001)
 				e[k] = eta;
@@ -2183,7 +2186,7 @@ foam_of (LrgLiquidFlow *self,
 	gdouble froude = u / sqrt (self->gravity * MAX (h, 0.002));
 
 	/* white where it shoots and is deep enough to break */
-	return CLAMP ((froude - 0.8) * 0.5, 0.0, 0.6) * CLAMP ((h - 0.01) / 0.05, 0.0, 1.0) * CLAMP (u / 1.5, 0.0, 1.0);
+	return CLAMP ((froude - 1.0) * 0.35, 0.0, 0.42) * CLAMP ((h - 0.02) / 0.10, 0.0, 1.0) * CLAMP (u / 2.5, 0.0, 1.0);
 }
 
 static void
@@ -2193,6 +2196,13 @@ build_skin (LrgLiquidFlow *self,
 {
 	guint j;
 
+	/* the depths of the last step are not needed any more */
+	for (j = 0; j < self->wet->len; j++)
+	{
+		const guint32 i = g_array_index (self->wet, guint32, j);
+
+		self->old_h[i] = foam_of (self, i);
+	}
 	for (j = 0; j < self->wet->len; j++)
 	{
 		const guint32 i = g_array_index (self->wet, guint32, j);
@@ -2206,13 +2216,12 @@ build_skin (LrgLiquidFlow *self,
 
 		if (self->h[i] < 2e-4)
 			continue;
-		foam = foam_of (self, i);
 		for (k = 0; k < 4; k++)
 		{
 			gdouble sx;
 			gdouble sz;
 
-			corner (self, i, (gint) (k & 1), (gint) (k >> 1), &y[k], &sx, &sz);
+			corner (self, i, (gint) (k & 1), (gint) (k >> 1), &y[k], &sx, &sz, &foam);
 			v[k] = skin_vertex (skin, x + (k & 1) * self->dx, y[k], z + (k >> 1) * self->dx, sx, sz, foam);
 		}
 		skin_quad (skin, v[0], v[2], v[3], v[1]);

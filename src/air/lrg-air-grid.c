@@ -99,6 +99,7 @@ struct _LrgAirGrid
 
 	GMutex          lock;           /* for the pointer to the snapshot */
 	LrgAirSnapshot *snapshot;
+	gboolean           skip_movers;  /* dynamic bodies are no walls */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirGrid, lrg_air_grid, G_TYPE_OBJECT)
@@ -1694,6 +1695,20 @@ _lrg_air_grid_set_ground (LrgAirGrid *self,
 
 	if (s != NULL)
 		s->ground = TRUE;
+}
+
+void
+lrg_air_grid_set_skip_movers (LrgAirGrid *self,
+                              gboolean    skip)
+{
+	g_return_if_fail (LRG_IS_AIR_GRID (self));
+	self->skip_movers = skip;
+}
+
+gboolean
+_lrg_air_grid_get_skip_movers (LrgAirGrid *self)
+{
+	return self->skip_movers;
 }
 
 guint
