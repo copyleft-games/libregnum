@@ -88,6 +88,7 @@ lrgeditorctl pixel save
 lrgeditorctl pixel export sprites/heart.rsprite
 
 lrgeditorctl pixel convert hero.aseprite hero.rsprite          # without opening it
+lrgeditorctl pixel convert hero.png hero.rsprite frame_size=32,32   # writes hero-sheet.png: hero.png is the source
 lrgeditorctl pixel convert sheet.png walk.aseprite frame_size=32,32
 lrgeditorctl pixel cleanup generated.png art/barrel.aseprite colors=16 --wait
 #+end_src
@@ -225,7 +226,7 @@ lrgeditorctl sprite bake models/hero.glb sprites/hero.rsprite directions=8 frame
 
 - =texture.bake= writes the maps and =NAME.rmat=, which refers to them by file name.
 - =backdrop.bake= writes an =.hdr= for =environment.set= (=sky.source=); set a directional light from the =sun_direction= and =sun_color= of the result.
-- =sprite.bake= takes the numbers, switches and choices of [[file:../modules/atlas/sprite-baker.org][LrgSpriteBaker]] with =_= for =-=.
+- =sprite.bake= takes the numbers, switches and choices of [[file:../modules/atlas/sprite-baker.org][LrgSpriteBaker]] with =_= for =-=. The =image= of the result is the picture it wrote: =NAME.png=, or =NAME-sheet.png= when =NAME.png= is not the sheet's own, such as the model's texture. Baking again replaces the sheet's pictures and nothing else. =warnings= lists the textures that could not be read.
 
 ** Asset generation
 :PROPERTIES:

@@ -18,10 +18,10 @@
 
 #include "lrg-sprite-baker.h"
 #include "lrg-sprite-baker-private.h"
+#include "lrg-sheet-file-private.h"
 #include "lrg-sprite-animation.h"
 #include "lrg-sprite-sheet-builder.h"
 #include "../scene/lrg-obj-writer.h"
-#include "../photomode/lrg-screenshot.h"
 #include "../lrg-log.h"
 
 /* the rate of a clip that names neither frames nor a rate */
@@ -96,6 +96,12 @@ struct _LrgSpriteBaker
 	gint          pivot_x;
 	gint          pivot_y;
 	gfloat        scale;
+	GPtrArray    *warnings;      /* of strings, ends with NULL */
+
+	/* where it was saved */
+	gchar        *image_path;
+	gchar        *normal_path;
+	gchar        *emissive_path;
 };
 
 enum
@@ -211,8 +217,19 @@ slot_free (gpointer data)
 }
 
 static void
+forget_paths (LrgSpriteBaker *self)
+{
+	g_clear_pointer (&self->image_path, g_free);
+	g_clear_pointer (&self->normal_path, g_free);
+	g_clear_pointer (&self->emissive_path, g_free);
+}
+
+static void
 forget_results (LrgSpriteBaker *self)
 {
+	forget_paths (self);
+	g_ptr_array_set_size (self->warnings, 0);
+	g_ptr_array_add (self->warnings, NULL);
 	g_clear_object (&self->image);
 	g_clear_object (&self->normal_image);
 	g_clear_object (&self->emissive_image);
@@ -227,6 +244,7 @@ lrg_sprite_baker_finalize (GObject *object)
 	LrgSpriteBaker *self = LRG_SPRITE_BAKER (object);
 
 	forget_results (self);
+	g_ptr_array_unref (self->warnings);
 	g_clear_pointer (&self->source, _lrg_baker_source_free);
 	g_ptr_array_unref (self->clips);
 	g_hash_table_unref (self->slots);
@@ -671,6 +689,8 @@ lrg_sprite_baker_init (LrgSpriteBaker *self)
 {
 	BakerOptions *o = &self->options;
 
+	self->warnings = g_ptr_array_new_with_free_func (g_free);
+	g_ptr_array_add (self->warnings, NULL);
 	o->view = LRG_SPRITE_BAKER_VIEW_THREE_QUARTER;
 	o->pitch = 40.0f;
 	o->frame_width = o->frame_height = 64;
@@ -1220,6 +1240,22 @@ bake_clear (Bake *bake)
 
 G_DEFINE_AUTO_CLEANUP_CLEAR_FUNC (Bake, bake_clear)
 
+/* says once what is missing from the materials of a bake */
+static void
+warn_about (LrgSpriteBaker *self,
+            const gchar    *problem)
+{
+	guint i;
+
+	if (problem == NULL)
+		return;
+	for (i = 0; i + 1 < self->warnings->len; i++)
+		if (strcmp (g_ptr_array_index (self->warnings, i), problem) == 0)
+			return;
+	g_ptr_array_insert (self->warnings, (gint) self->warnings->len - 1, g_strdup (problem));
+	lrg_warning (LRG_LOG_DOMAIN, "LrgSpriteBaker: %s", problem);
+}
+
 /* the source's materials with what set_slot_*() asked for */
 static GArray *
 make_materials (LrgSpriteBaker *self)
@@ -1249,6 +1285,8 @@ make_materials (LrgSpriteBaker *self)
 				_lrg_baker_texture_ref (m.albedo);
 			if (m.glow != NULL)
 				_lrg_baker_texture_ref (m.glow);
+			m.no_albedo = g_strdup (m.no_albedo);
+			m.no_glow = g_strdup (m.no_glow);
 		}
 		else
 			_lrg_baker_material_init (&m);
@@ -1265,9 +1303,15 @@ make_materials (LrgSpriteBaker *self)
 		if (slot->texture != NULL)
 		{
 			g_clear_pointer (&m->albedo, _lrg_baker_texture_unref);
+			g_clear_pointer (&m->no_albedo, g_free);
 			m->albedo = _lrg_baker_texture_ref (slot->texture);
 		}
 		m->priority = slot->priority;
+	}
+	for (i = 0; i < out->len; i++)
+	{
+		warn_about (self, g_array_index (out, BakerMaterial, i).no_albedo);
+		warn_about (self, g_array_index (out, BakerMaterial, i).no_glow);
 	}
 	return out;
 }
@@ -2285,42 +2329,48 @@ lrg_sprite_baker_get_layout (LrgSpriteBaker *self,
 	return self->scale;
 }
 
+/* the pictures of the model and of the materials given for its slots */
 static gboolean
-write_image (GrlImage     *image,
-             const gchar  *path,
-             GError      **error)
+uses_file (const gchar *path,
+           gpointer     user_data)
 {
-	gint width = grl_image_get_width (image);
+	LrgSpriteBaker   *self = user_data;
+	g_autofree gchar *full = g_canonicalize_filename (path, NULL);
+	GHashTableIter    iter;
+	gpointer          value;
 
-	return lrg_screenshot_write_png (path, grl_image_get_pixels (image, NULL), width,
-	                                 grl_image_get_height (image), width * 4, error);
+	if (self->source != NULL && _lrg_baker_source_uses_file (self->source, full))
+		return TRUE;
+	g_hash_table_iter_init (&iter, self->slots);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		if (((const Slot *) value)->material != NULL
+		    && _lrg_baker_material_uses_file (((const Slot *) value)->material, full))
+			return TRUE;
+	return FALSE;
 }
 
-/* @path as seen from the folder @dir, which is where readers start */
-static gchar *
-relative_path (const gchar *path,
-               const gchar *dir)
+/* Whether an image of a bake may be written to @path.  Only a name the caller
+ * gave (@asked) may replace a file that is not ours. */
+static gboolean
+check_image_path (LrgSpriteBaker  *self,
+                  const gchar     *path,
+                  gboolean         asked,
+                  GError         **error)
 {
-	g_autofree gchar *to = g_canonicalize_filename (path, NULL);
-	g_autofree gchar *from = g_canonicalize_filename (dir, NULL);
-	g_auto(GStrv)     a = g_strsplit (to, G_DIR_SEPARATOR_S, -1);
-	g_auto(GStrv)     b = g_strsplit (from, G_DIR_SEPARATOR_S, -1);
-	GString          *out = NULL;
-	guint             same = 0;
-	guint             i;
-
-	while (a[same] != NULL && b[same] != NULL && strcmp (a[same], b[same]) == 0)
-		same++;
-	/* another drive */
-	if (same == 0)
-		return g_steal_pointer (&to);
-	out = g_string_new (NULL);
-	for (i = same; b[i] != NULL; i++)
-		if (*b[i] != '\0')
-			g_string_append (out, "../");
-	for (i = same; a[i] != NULL; i++)
-		g_string_append_printf (out, "%s%s", i > same ? "/" : "", a[i]);
-	return g_string_free (out, FALSE);
+	if (!g_file_test (path, G_FILE_TEST_EXISTS))
+		return TRUE;
+	if (uses_file (path, self))
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS, "The model uses the picture '%s': choose another name", path);
+		return FALSE;
+	}
+	if (!asked && !_lrg_sheet_is_generated (path))
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS,
+		             "'%s' exists and was not made by a bake: choose another name", path);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 gboolean
@@ -2330,47 +2380,100 @@ lrg_sprite_baker_save (LrgSpriteBaker  *self,
                        const gchar     *sheet_path,
                        GError         **error)
 {
+	const gchar      *endings[4] = { ".png", NULL, NULL, NULL };
 	g_autofree gchar *stem = NULL;
+	g_autofree gchar *image = NULL;
+	g_autofree gchar *normal = NULL;
+	g_autofree gchar *emissive = NULL;
 	g_autofree gchar *sheet_dir = NULL;
 	g_autofree gchar *texture = NULL;
+	guint             n = 1;
 
 	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), FALSE);
 	g_return_val_if_fail (LRG_IS_SPRITE_SHEET (sheet), FALSE);
-	g_return_val_if_fail (png_path != NULL, FALSE);
+	g_return_val_if_fail (png_path != NULL || sheet_path != NULL, FALSE);
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 
+	forget_paths (self);
 	if (self->image == NULL)
 	{
 		g_set_error_literal (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_EMPTY,
 		                     "There is no bake to save");
 		return FALSE;
 	}
-	stem = g_strndup (png_path, strlen (png_path) - (g_str_has_suffix (png_path, ".png") ? 4 : 0));
-	if (!write_image (self->image, png_path, error))
-		return FALSE;
 	if (self->normal_image != NULL)
-	{
-		g_autofree gchar *path = g_strconcat (stem, "-normal.png", NULL);
-
-		if (!write_image (self->normal_image, path, error))
-			return FALSE;
-	}
+		endings[n++] = "-normal.png";
 	if (self->emissive_image != NULL)
-	{
-		g_autofree gchar *path = g_strconcat (stem, "-emissive.png", NULL);
+		endings[n++] = "-emissive.png";
 
-		if (!write_image (self->emissive_image, path, error))
+	/* every name is settled before anything is written */
+	if (png_path != NULL)
+	{
+		stem = g_strndup (png_path, strlen (png_path) - (g_str_has_suffix (png_path, ".png") ? 4 : 0));
+		image = g_strdup (png_path);
+	}
+	else
+	{
+		stem = _lrg_sheet_pick_stem (sheet_path, endings, uses_file, self);
+		image = g_strconcat (stem, ".png", NULL);
+	}
+	normal = self->normal_image != NULL ? g_strconcat (stem, "-normal.png", NULL) : NULL;
+	emissive = self->emissive_image != NULL ? g_strconcat (stem, "-emissive.png", NULL) : NULL;
+	if (!check_image_path (self, image, TRUE, error)
+	    || (normal != NULL && !check_image_path (self, normal, FALSE, error))
+	    || (emissive != NULL && !check_image_path (self, emissive, FALSE, error)))
+		return FALSE;
+
+	if (!_lrg_sheet_write_image (self->image, image, error)
+	    || (normal != NULL && !_lrg_sheet_write_image (self->normal_image, normal, error))
+	    || (emissive != NULL && !_lrg_sheet_write_image (self->emissive_image, emissive, error)))
+		return FALSE;
+	if (sheet_path == NULL)
+		lrg_sprite_sheet_set_texture_path (sheet, image);
+	else
+	{
+		sheet_dir = g_path_get_dirname (sheet_path);
+		texture = _lrg_sheet_relative_path (image, sheet_dir);
+		lrg_sprite_sheet_set_texture_path (sheet, texture);
+		if (!(g_str_has_suffix (sheet_path, ".rsprite")
+		      ? lrg_sprite_sheet_save_rsprite_to_file (sheet, sheet_path, error)
+		      : lrg_sprite_sheet_save_to_file (sheet, sheet_path, error)))
 			return FALSE;
 	}
-	if (sheet_path == NULL)
-	{
-		lrg_sprite_sheet_set_texture_path (sheet, png_path);
-		return TRUE;
-	}
-	sheet_dir = g_path_get_dirname (sheet_path);
-	texture = relative_path (png_path, sheet_dir);
-	lrg_sprite_sheet_set_texture_path (sheet, texture);
-	if (g_str_has_suffix (sheet_path, ".rsprite"))
-		return lrg_sprite_sheet_save_rsprite_to_file (sheet, sheet_path, error);
-	return lrg_sprite_sheet_save_to_file (sheet, sheet_path, error);
+	self->image_path = g_steal_pointer (&image);
+	self->normal_path = g_steal_pointer (&normal);
+	self->emissive_path = g_steal_pointer (&emissive);
+	return TRUE;
+}
+
+const gchar *
+lrg_sprite_baker_get_image_path (LrgSpriteBaker *self)
+{
+	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), NULL);
+
+	return self->image_path;
+}
+
+const gchar *
+lrg_sprite_baker_get_normal_image_path (LrgSpriteBaker *self)
+{
+	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), NULL);
+
+	return self->normal_path;
+}
+
+const gchar *
+lrg_sprite_baker_get_emissive_image_path (LrgSpriteBaker *self)
+{
+	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), NULL);
+
+	return self->emissive_path;
+}
+
+const gchar * const *
+lrg_sprite_baker_get_warnings (LrgSpriteBaker *self)
+{
+	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), NULL);
+
+	return (const gchar * const *) self->warnings->pdata;
 }

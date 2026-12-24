@@ -1789,6 +1789,164 @@ test_save_elsewhere (void)
 	g_rmdir (dir);
 }
 
+/* a wall two units wide with a texture in hero.png beside the file */
+static const gchar hero_gltf[] =
+	"{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],"
+	"\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},\"indices\":2,\"material\":0}]}],"
+	"\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],"
+	"\"textures\":[{\"source\":0}],\"images\":[{\"uri\":\"hero.png\"}],"
+	"\"buffers\":[{\"byteLength\":92,\"uri\":\"data:application/octet-stream;base64,"
+	"AACAvwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAEAAAAAAAACAvwAAAEAAAAAAAAAAAAAAgD8AAIA/"
+	"AACAPwAAgD8AAAAAAAAAAAAAAAAAAAEAAgAAAAIAAwA=\"}],"
+	"\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":48},"
+	"{\"buffer\":0,\"byteOffset\":48,\"byteLength\":32},{\"buffer\":0,\"byteOffset\":80,\"byteLength\":12}],"
+	"\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\",\"min\":[-1,0,0],\"max\":[1,2,0]},"
+	"{\"bufferView\":1,\"componentType\":5126,\"count\":4,\"type\":\"VEC2\"},"
+	"{\"bufferView\":2,\"componentType\":5123,\"count\":6,\"type\":\"SCALAR\"}]}";
+
+static gchar *
+contents (const gchar *path)
+{
+	gchar             *data = NULL;
+	gsize              size = 0;
+	g_autoptr(GError)  error = NULL;
+	gchar             *sum;
+
+	g_file_get_contents (path, &data, &size, &error);
+	g_assert_no_error (error);
+	sum = g_compute_checksum_for_data (G_CHECKSUM_SHA256, (const guchar *) data, size);
+	g_free (data);
+	return sum;
+}
+
+/* hero.gltf reads hero.png: baked to hero.rsprite, the sheet must go to
+ * another file, the same one each time */
+static void
+test_keeps_texture (void)
+{
+	static const gchar *const files[] = {
+		"hero.gltf", "hero.png", "hero.rsprite", "hero-sheet.png", "hero-sheet-2.png", "hero-sheet-2-normal.png",
+		"hero-sheet-normal.png"
+	};
+	const GrlColor            red = { 255, 0, 0, 255 };
+	const GrlColor            green = { 0, 255, 0, 255 };
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	g_autoptr(GrlImage)       texture = grl_image_new_color (8, 8, &red);
+	g_autoptr(GrlImage)       other = grl_image_new_color (4, 4, &green);
+	g_autoptr(LrgSpriteSheet) loaded = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *dir = g_dir_make_tmp ("lrg-sprite-baker-XXXXXX", NULL);
+	g_autofree gchar         *model = g_build_filename (dir, files[0], NULL);
+	g_autofree gchar         *png = g_build_filename (dir, files[1], NULL);
+	g_autofree gchar         *rsprite = g_build_filename (dir, files[2], NULL);
+	g_autofree gchar         *sheet_png = g_build_filename (dir, files[3], NULL);
+	g_autofree gchar         *second_png = g_build_filename (dir, files[4], NULL);
+	g_autofree gchar         *normal = g_build_filename (dir, files[6], NULL);
+	g_autofree gchar         *before = NULL;
+	g_autofree gchar         *foreign = NULL;
+	guint                     round;
+	guint                     i;
+
+	g_assert_true (g_file_set_contents (model, hero_gltf, -1, NULL));
+	g_assert_true (grl_image_export (texture, png));
+	before = contents (png);
+	lrg_sprite_baker_set_directions (baker, 1);
+	for (round = 0; round < 3; round++)
+	{
+		g_autoptr(LrgSpriteSheet) sheet = NULL;
+		g_autofree gchar         *after = NULL;
+		const guint8             *p;
+
+		g_assert_true (lrg_sprite_baker_set_model_file (baker, model, &error));
+		g_assert_no_error (error);
+		sheet = lrg_sprite_baker_bake (baker, "hero", NULL, &error);
+		g_assert_no_error (error);
+		g_assert_null (lrg_sprite_baker_get_warnings (baker)[0]);
+		p = frame_pixel (lrg_sprite_baker_get_image (baker), sheet, 0, 16, 16);
+		g_assert_cmpint (p[0], >, p[1] + 60);
+
+		/* asked for by name it is refused, with nothing written */
+		g_assert_false (lrg_sprite_baker_save (baker, sheet, png, rsprite, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS);
+		g_clear_error (&error);
+		g_assert_null (lrg_sprite_baker_get_image_path (baker));
+
+		g_assert_true (lrg_sprite_baker_save (baker, sheet, NULL, rsprite, &error));
+		g_assert_no_error (error);
+		g_assert_cmpstr (lrg_sprite_baker_get_image_path (baker), ==, sheet_png);
+		after = contents (png);
+		g_assert_cmpstr (after, ==, before);
+		g_assert_false (g_file_test (second_png, G_FILE_TEST_EXISTS));
+	}
+	loaded = lrg_sprite_sheet_new_from_rsprite_file (rsprite, &error);
+	g_assert_no_error (error);
+	g_assert_cmpstr (lrg_sprite_sheet_get_texture_path (loaded), ==, "hero-sheet.png");
+
+	/* somebody's hero-sheet-normal.png is in the way of the normals */
+	g_assert_true (grl_image_export (other, normal));
+	foreign = contents (normal);
+	g_object_set (baker, "normal-map", TRUE, NULL);
+	{
+		g_autoptr(LrgSpriteSheet) sheet = lrg_sprite_baker_bake (baker, "hero", NULL, &error);
+		g_autofree gchar         *after = NULL;
+
+		g_assert_no_error (error);
+		g_assert_false (lrg_sprite_baker_save (baker, sheet, sheet_png, rsprite, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS);
+		g_clear_error (&error);
+		g_assert_true (lrg_sprite_baker_save (baker, sheet, NULL, rsprite, &error));
+		g_assert_no_error (error);
+		g_assert_cmpstr (lrg_sprite_baker_get_image_path (baker), ==, second_png);
+		g_assert_nonnull (lrg_sprite_baker_get_normal_image_path (baker));
+		g_assert_null (lrg_sprite_baker_get_emissive_image_path (baker));
+		after = contents (normal);
+		g_assert_cmpstr (after, ==, foreign);
+	}
+
+	for (i = 0; i < G_N_ELEMENTS (files); i++)
+	{
+		g_autofree gchar *path = g_build_filename (dir, files[i], NULL);
+
+		g_unlink (path);
+	}
+	g_assert_cmpint (g_rmdir (dir), ==, 0);
+}
+
+/* a texture that is not there does not go unnoticed */
+static void
+test_missing_texture (void)
+{
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	g_autoptr(LrgSpriteSheet) sheet = NULL;
+	g_autoptr(LrgMeshData)    mesh = rainbow_box ();
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *dir = g_dir_make_tmp ("lrg-sprite-baker-XXXXXX", NULL);
+	g_autofree gchar         *model = g_build_filename (dir, "hero.gltf", NULL);
+	const gchar *const       *warnings;
+
+	g_assert_true (g_file_set_contents (model, hero_gltf, -1, NULL));
+	g_assert_true (lrg_sprite_baker_set_model_file (baker, model, &error));
+	g_assert_no_error (error);
+	g_assert_null (lrg_sprite_baker_get_warnings (baker)[0]);
+	g_test_expect_message ("Libregnum-Atlas", G_LOG_LEVEL_WARNING, "*texture*hero.png*");
+	sheet = lrg_sprite_baker_bake (baker, "hero", NULL, &error);
+	g_test_assert_expected_messages ();
+	g_assert_no_error (error);
+	g_assert_nonnull (sheet);
+	warnings = lrg_sprite_baker_get_warnings (baker);
+	g_assert_cmpuint (g_strv_length ((gchar **) warnings), ==, 1);
+	g_assert_nonnull (strstr (warnings[0], "hero.png"));
+
+	/* a model that has all it needs says nothing */
+	lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
+	g_clear_object (&sheet);
+	sheet = lrg_sprite_baker_bake (baker, "box", NULL, &error);
+	g_assert_no_error (error);
+	g_assert_null (lrg_sprite_baker_get_warnings (baker)[0]);
+	g_unlink (model);
+	g_rmdir (dir);
+}
+
 /* A speck between three equal pixels goes, on whichever side the fourth,
  * different one lies. */
 static void
@@ -1935,6 +2093,8 @@ main (int    argc,
 	g_test_add_func ("/sprite-baker/reentrancy", test_reentrancy);
 	g_test_add_func ("/sprite-baker/cutout-material", test_cutout_material);
 	g_test_add_func ("/sprite-baker/save-elsewhere", test_save_elsewhere);
+	g_test_add_func ("/sprite-baker/keeps-texture", test_keeps_texture);
+	g_test_add_func ("/sprite-baker/missing-texture", test_missing_texture);
 	g_test_add_func ("/sprite-baker/clean-colors", test_clean_colors);
 	g_test_add_func ("/sprite-baker/cancel", test_cancel);
 	return g_test_run ();

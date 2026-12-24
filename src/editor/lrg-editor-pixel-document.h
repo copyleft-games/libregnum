@@ -531,8 +531,9 @@ gboolean lrg_editor_pixel_document_save (LrgEditorPixelDocument  *self,
  * @error: return location for a #GError
  *
  * Writes a copy for others: the current frame (.png), the animation (.gif),
- * a sprite sheet with a clip per tag (.rsprite, with a .png of the same name
- * beside it) or an Aseprite file.  The document keeps its own file.
+ * a sprite sheet with a clip per tag (.rsprite, see
+ * lrg_editor_pixel_document_export_sheet()) or an Aseprite file.  The document
+ * keeps its own file.
  *
  * Returns: %TRUE on success
  */
@@ -541,5 +542,32 @@ gboolean lrg_editor_pixel_document_export (LrgEditorPixelDocument  *self,
                                            const gchar             *path,
                                            guint                    scale,
                                            GError                 **error);
+
+/**
+ * lrg_editor_pixel_document_export_sheet:
+ * @self: an #LrgEditorPixelDocument
+ * @path: (type filename): a .rsprite file
+ * @source: (type filename) (nullable): a file the pixels come from, which is
+ *   not to be replaced
+ * @out_image: (out) (optional) (transfer full) (type filename): the image
+ *   that was written
+ * @error: return location for a #GError
+ *
+ * Writes a sprite sheet with a clip per tag, and its image beside it.  The
+ * image of "hero.rsprite" is "hero.png", or "hero-sheet.png",
+ * "hero-sheet-2.png" and so on when a file of that name exists that is not
+ * the earlier output of the same sheet.  Exporting again replaces that
+ * output.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_editor_pixel_document_export_sheet (LrgEditorPixelDocument  *self,
+                                                 const gchar             *path,
+                                                 const gchar             *source,
+                                                 gchar                  **out_image,
+                                                 GError                 **error);
 
 G_END_DECLS

@@ -23,6 +23,7 @@
 #include "../atlas/lrg-sprite-animation.h"
 #include "../atlas/lrg-sprite-sheet.h"
 #include "../atlas/lrg-sprite-sheet-builder.h"
+#include "../atlas/lrg-sheet-file-private.h"
 #include "../pixelart/lrg-aseprite.h"
 
 #define DOCUMENTS_KEY    "lrg-editor-pixel-documents"
@@ -1162,29 +1163,70 @@ write_gif (LrgEditorPixelDocument  *self,
 	return grl_gif_writer_close (writer, error);
 }
 
-static gboolean
-write_sheet (LrgEditorPixelDocument  *self,
-             const gchar             *path,
-             GError                 **error)
+/* what a sheet is made from: the document's own file, the file it was read
+ * from */
+typedef struct
 {
-	g_autoptr(LrgSpriteSheetBuilder) builder = lrg_sprite_sheet_builder_new ();
-	g_autoptr(LrgSpriteSheet)        sheet = NULL;
-	g_autofree gchar                *stem = g_strndup (path, strlen (path) - strlen (".rsprite"));
-	g_autofree gchar                *png = g_strconcat (stem, ".png", NULL);
-	g_autofree gchar                *name = g_path_get_basename (stem);
-	g_autofree gchar                *texture = g_path_get_basename (png);
+	const gchar *own;
+	const gchar *source;
+} SheetSource;
 
-	/* the picture this came from must not become its own sheet */
-	if (g_strcmp0 (self->path, png) == 0)
+static gboolean
+uses_file (const gchar *path,
+           gpointer     user_data)
+{
+	const SheetSource *from = user_data;
+	g_autofree gchar  *source = from->source != NULL ? g_canonicalize_filename (from->source, NULL) : NULL;
+
+	return g_strcmp0 (path, from->own) == 0 || g_strcmp0 (path, source) == 0;
+}
+
+gboolean
+lrg_editor_pixel_document_export_sheet (LrgEditorPixelDocument  *self,
+                                        const gchar             *path,
+                                        const gchar             *source,
+                                        gchar                  **out_image,
+                                        GError                 **error)
+{
+	static const gchar *const         endings[] = { ".png", NULL };
+	g_autoptr(LrgSpriteSheetBuilder)  builder = NULL;
+	g_autoptr(LrgSpriteSheet)         sheet = NULL;
+	g_autofree gchar                 *name = NULL;
+	g_autofree gchar                 *stem = NULL;
+	g_autofree gchar                 *png = NULL;
+	g_autofree gchar                 *texture = NULL;
+	SheetSource                       from;
+
+	g_return_val_if_fail (LRG_IS_EDITOR_PIXEL_DOCUMENT (self), FALSE);
+	g_return_val_if_fail (path != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (!has_ext (path, ".rsprite"))
 	{
-		g_set_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS, "The sheet's image would replace %s: choose another name", png);
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "%s: a sprite sheet is a .rsprite file", path);
 		return FALSE;
 	}
+	builder = lrg_sprite_sheet_builder_new ();
+	name = g_path_get_basename (path);
+	name[strlen (name) - strlen (".rsprite")] = '\0';
 	sheet = lrg_pixel_animation_build_sprite_sheet (self->animation, builder, name, error);
-	if (sheet == NULL || !write_png (lrg_sprite_sheet_builder_get_image (builder), png, 1, error))
+	if (sheet == NULL)
 		return FALSE;
+
+	/* nobody named the image, so it must not replace somebody's picture */
+	from.own = self->path;
+	from.source = source;
+	stem = _lrg_sheet_pick_stem (path, endings, uses_file, &from);
+	png = g_strconcat (stem, ".png", NULL);
+	if (!_lrg_sheet_write_image (lrg_sprite_sheet_builder_get_image (builder), png, error))
+		return FALSE;
+	texture = g_path_get_basename (png);
 	lrg_sprite_sheet_set_texture_path (sheet, texture);
-	return lrg_sprite_sheet_save_rsprite_to_file (sheet, path, error);
+	if (!lrg_sprite_sheet_save_rsprite_to_file (sheet, path, error))
+		return FALSE;
+	if (out_image != NULL)
+		*out_image = g_steal_pointer (&png);
+	return TRUE;
 }
 
 gboolean
@@ -1261,7 +1303,7 @@ lrg_editor_pixel_document_export (LrgEditorPixelDocument  *self,
 	if (has_ext (path, ".gif"))
 		return write_gif (self, path, scale, error);
 	if (has_ext (path, ".rsprite"))
-		return write_sheet (self, path, error);
+		return lrg_editor_pixel_document_export_sheet (self, path, NULL, NULL, error);
 	if (has_ext (path, ".png"))
 	{
 		g_autoptr(GrlImage) image = lrg_pixel_animation_flatten_frame (

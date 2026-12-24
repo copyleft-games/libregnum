@@ -38,7 +38,7 @@ g_object_set (baker, "frame-width", 48u, "frame-height", 48u,
               "palette-size", 16u, "normal-map", TRUE, NULL);
 
 sheet = lrg_sprite_baker_bake (baker, "hero", NULL, &error);
-lrg_sprite_baker_save (baker, sheet, "hero.png", "hero.rsprite", &error);
+lrg_sprite_baker_save (baker, sheet, NULL, "hero.rsprite", &error);   /* and hero.png beside it */
 /* animations: walk-s, walk-se, walk-e, ... hit-sw */
 #+end_src
 
@@ -126,7 +126,11 @@ Parts that turn still change shape by a pixel here and there. Expect to retouch 
 :END:
 =lrg_sprite_baker_bake()= returns the sheet; =lrg_sprite_baker_get_image()= is its image. With =normal-map= set =lrg_sprite_baker_get_normal_image()= has the normals in the same layout (red right, green up, blue to the viewer, the outline turned outward), with =emissive-map= =lrg_sprite_baker_get_emissive_image()= the glowing pixels. =lrg_sprite_baker_save()= writes =NAME.png=, =NAME-normal.png=, =NAME-emissive.png= and the sheet. Save as =.rsprite= to keep the pivots; the YAML of =lrg_sprite_sheet_save_to_file()= has none. =columns= and =padding= lay the sheet out, by default with one animation per row when they all have the same length and the sheet stays within 8192 pixels each way. The sheet names its image relative to its own folder.
 
-The =progress= signal and a =GCancellable= follow a long bake. =threads= limits the threads; the pixels do not depend on it. 64 frames of 64x64 of a 20 part model take about 0.3 s on four threads.
+Without an image path =lrg_sprite_baker_save()= chooses the name and never replaces a picture it did not write: =hero.rsprite= gets =hero.png=, or =hero-sheet.png=, =hero-sheet-2.png= and so on when a file of that name is in the way, such as the texture =hero.gltf= reads. Saving again replaces the sheet's own earlier images, which carry a mark in the file; one that was edited since counts as a picture of yours. =lrg_sprite_baker_get_image_path()=, =lrg_sprite_baker_get_normal_image_path()= and =lrg_sprite_baker_get_emissive_image_path()= return what was written. A path you give is written over, but a texture of the model is refused (=G_IO_ERROR_EXISTS=), and so is a =NAME-normal.png= or =NAME-emissive.png= that no bake made.
+
+A texture that cannot be read does not stop the bake: the material keeps its plain colour, or does not glow. =lrg_sprite_baker_get_warnings()= says which, and they are logged.
+
+The =progress= signal and a =GCancellable= follow a long bake, from measuring the model to the finished sheet. =threads= limits the threads; the pixels do not depend on it. 64 frames of 64x64 of a 20 part model take about 0.3 s on four threads.
 
 | Error | When |
 |-------+------|

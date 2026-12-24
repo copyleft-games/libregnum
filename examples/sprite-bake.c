@@ -517,7 +517,6 @@ main (int    argc,
 	g_autoptr(LrgPalette)      palette = NULL;
 	g_autoptr(GError)          error = NULL;
 	g_autofree gchar          *name = NULL;
-	g_autofree gchar          *png = NULL;
 	g_autofree gchar          *rsprite = NULL;
 	g_auto(GStrv)              clips = NULL;
 	gint                       width;
@@ -602,9 +601,8 @@ main (int    argc,
 
 	if (opt_out != NULL)
 		g_mkdir_with_parents (opt_out, 0755);
-	png = g_strdup_printf ("%s%s%s.png", opt_out != NULL ? opt_out : ".", G_DIR_SEPARATOR_S, name);
 	rsprite = g_strdup_printf ("%s%s%s.rsprite", opt_out != NULL ? opt_out : ".", G_DIR_SEPARATOR_S, name);
-	if (!lrg_sprite_baker_save (baker, sheet, png, rsprite, &error))
+	if (!lrg_sprite_baker_save (baker, sheet, NULL, rsprite, &error))
 		return fail (error);
 	if (opt_zoom > 0)
 	{
@@ -617,7 +615,7 @@ main (int    argc,
 
 	scale = lrg_sprite_baker_get_layout (baker, &width, &height, &pivot_x, &pivot_y);
 	palette = lrg_sprite_baker_get_palette (baker);
-	g_print ("%s: %u frames of %dx%d, pivot %d,%d, %.2f pixels per unit, %u colours, %.1f s\n", png,
+	g_print ("%s: %u frames of %dx%d, pivot %d,%d, %.2f pixels per unit, %u colours, %.1f s\n", lrg_sprite_baker_get_image_path (baker),
 	         lrg_sprite_sheet_get_frame_count (sheet), width, height, pivot_x, pivot_y, (gdouble) scale,
 	         palette != NULL ? lrg_palette_get_n_colors (palette) : 0,
 	         (gdouble) (g_get_monotonic_time () - start) / G_USEC_PER_SEC);
