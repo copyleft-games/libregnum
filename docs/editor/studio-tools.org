@@ -65,7 +65,7 @@ In C, =lrg_editor_job_start()= runs an =LrgEditorJobFunc= on a thread and =lrg_e
 | I | pick a colour | Ctrl+A, Ctrl+D | select all, nothing |
 | M, W, V | select a box, by colour, move | Delete | clear the selection |
 
-Ctrl+Z, Ctrl+Shift+Z, Ctrl+S and Ctrl+W act on the picture, not on the level. One undo list covers drawing, layers, frames, tags and the palette. Closing a tab or quitting with unsaved changes asks first.
+Ctrl+Z, Ctrl+Shift+Z, Ctrl+S and Ctrl+W act on the picture, not on the level. One undo list covers drawing, layers, frames, tags and the palette. Closing a tab or quitting with unsaved changes asks first. Exporting a sprite sheet again replaces the sheet from before; a picture of the same name that is not a sheet is left alone, and the sheet gets =-sheet= in its name.
 
 A =.png= holds one layer and one frame, so a picture with more is not saved as one: save it as =.aseprite=, or export. "Sprite Sheet" writes =NAME.rsprite= and =NAME.png= beside the picture (=NAME-sheet= when there is a =NAME.png= already), with a clip per tag, for the [[file:2d-tools.org][sprite editor]] and the game.
 

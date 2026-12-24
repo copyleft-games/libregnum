@@ -22,6 +22,8 @@
 #include "../lrg-editor-app-private.h"
 #include "../../lrg-editor-pixel-document-private.h"
 #include "../lrg-editor-console-panel.h"
+#include "../../../atlas/lrg-sprite-sheet.h"
+#include "../../../atlas/lrg-sprite-animation.h"
 #include "../../../ui/lrg-color-picker.h"
 #include "../../../ui/lrg-custom-widget.h"
 #include "../../../ui/lrg-dialog.h"
@@ -130,6 +132,8 @@ struct _LrgEditorPixelEditor
 	LrgWidget              *layers;
 	LrgTextInput           *layer_name;
 	LrgSlider              *layer_opacity;
+	guint                   opacity_serial;    /* of the document after a change by this drag, 0 for none */
+	guint                   opacity_layer;
 	LrgWidget              *strip;
 	LrgWidget              *preview;
 	LrgWidget              *play_chip;
@@ -1167,7 +1171,12 @@ painter_step (LrgEditorPixelEditor *self,
 		ok = lrg_pixel_painter_flip_selection (painter, command == COMMAND_FLIP_X);
 	lrg_editor_pixel_document_end (self->document, ok);
 	if (!ok)
-		notify (self, EDITOR_NOTIFY_WARNING, "The layer is locked");
+	{
+		LrgImageLayer *layer = lrg_image_document_get_active_layer (layers_of (self));
+
+		notify (self, EDITOR_NOTIFY_WARNING, layer != NULL && lrg_image_layer_get_locked (layer)
+			? "The layer is locked" : "There is nothing to change here");
+	}
 }
 
 static void
@@ -1225,24 +1234,47 @@ change_palette (LrgEditorPixelEditor *self,
 	lrg_editor_pixel_document_end (self->document, TRUE);
 }
 
+/* Whether STEM.rsprite and STEM.png can be written: neither is there, or
+ * they are a sheet and its image. */
+static gboolean
+is_sheet_target (LrgEditorPixelEditor *self,
+                 const gchar          *stem)
+{
+	g_autofree gchar          *png = g_strconcat (stem, ".png", NULL);
+	g_autofree gchar          *rsprite = g_strconcat (stem, ".rsprite", NULL);
+	g_autofree gchar          *name = g_path_get_basename (png);
+	g_autoptr(LrgSpriteSheet)  sheet = NULL;
+
+	if (g_strcmp0 (png, lrg_editor_pixel_document_get_path (self->document)) == 0)
+		return FALSE;
+	if (!g_file_test (rsprite, G_FILE_TEST_EXISTS))
+		return !g_file_test (png, G_FILE_TEST_EXISTS);
+	sheet = lrg_sprite_sheet_new_from_rsprite_file (rsprite, NULL);
+	return sheet != NULL && g_strcmp0 (lrg_sprite_sheet_get_texture_path (sheet), name) == 0;
+}
+
 /* The sprite sheet beside the picture: hero.aseprite to hero.rsprite, or
- * hero-sheet.rsprite when hero.png is the picture itself. */
+ * hero-sheet.rsprite when hero.png is the picture itself or of somebody
+ * else.  A sheet from before is replaced. */
 static void
 export_sheet (LrgEditorPixelEditor *self)
 {
 	const gchar       *path = lrg_editor_pixel_document_get_path (self->document);
 	const gchar       *dot = strrchr (path, '.');
 	g_autofree gchar  *stem = g_strndup (path, (gsize) (dot - path));
-	g_autofree gchar  *png = g_strconcat (stem, ".png", NULL);
+	g_autofree gchar  *target = g_strdup (stem);
 	g_autofree gchar  *output = NULL;
 	g_autoptr(GError)  error = NULL;
 	g_autofree gchar  *text = NULL;
+	guint              i;
 
 	/* never over a picture somebody else made */
-	if (g_file_test (png, G_FILE_TEST_EXISTS))
-		output = g_strconcat (stem, "-sheet.rsprite", NULL);
-	else
-		output = g_strconcat (stem, ".rsprite", NULL);
+	for (i = 1; !is_sheet_target (self, target); i++)
+	{
+		g_free (target);
+		target = i == 1 ? g_strconcat (stem, "-sheet", NULL) : g_strdup_printf ("%s-sheet-%u", stem, i);
+	}
+	output = g_strconcat (target, ".rsprite", NULL);
 	if (!lrg_editor_pixel_document_export (self->document, output, 1, &error))
 	{
 		notify (self, EDITOR_NOTIFY_ERROR, error->message);
@@ -1523,13 +1555,14 @@ on_layer_opacity (LrgSlider *slider,
 	LrgEditorPixelEditor *self = LRG_EDITOR_PIXEL_EDITOR (user_data);
 	LrgImageLayer        *layer = lrg_image_document_get_active_layer (layers_of (self));
 	gfloat                value = (gfloat) lrg_slider_get_value (slider);
-	const gchar          *last = lrg_editor_pixel_document_get_undo_label (self->document, FALSE);
+	guint                 index = lrg_image_document_get_active_index (layers_of (self));
 
 	if (self->syncing || layer == NULL || fabsf (value - lrg_image_layer_get_opacity (layer)) < 0.001f)
 		return;
 	/* a drag of the slider is one step: the step before the first change
-	 * stays, later ones replace it */
-	if (g_strcmp0 (last, "Layer Opacity") == 0)
+	 * stays, later ones replace it; not one of another layer or drag */
+	if (self->opacity_serial != 0 && self->opacity_serial == lrg_editor_pixel_document_get_serial (self->document) &&
+	    self->opacity_layer == index)
 		lrg_editor_pixel_document_undo (self->document);
 	layer = lrg_image_document_get_active_layer (layers_of (self));
 	if (layer == NULL || !lrg_editor_pixel_document_begin (self->document, "Layer Opacity", TRUE, NULL))
@@ -1537,6 +1570,11 @@ on_layer_opacity (LrgSlider *slider,
 	lrg_image_layer_set_opacity (layer, value);
 	lrg_image_document_mark_dirty (layers_of (self));
 	lrg_editor_pixel_document_end (self->document, TRUE);
+	if (lrg_widget_get_state_flags (LRG_WIDGET (slider)) & LRG_WIDGET_STATE_PRESSED)
+	{
+		self->opacity_serial = lrg_editor_pixel_document_get_serial (self->document);
+		self->opacity_layer = index;
+	}
 }
 
 static void
@@ -1633,6 +1671,8 @@ really_close (LrgEditorPixelEditor *self)
 	if (self->closing || self->app == NULL)
 		return;
 	self->closing = TRUE;
+	/* saved, or thrown away on purpose */
+	editor_app_drop_autosave (self->app, lrg_editor_pixel_document_get_path (self->document));
 	g_ptr_array_remove (editors (self->app), self);
 	lrg_editor_pixel_document_close (self->app->editor, self->document);
 	if (panel != NULL)
@@ -1671,8 +1711,6 @@ on_close_response (LrgDialog *dialog,
 	}
 	if (response == RESPONSE_DISCARD || (response == RESPONSE_SAVE && save (self)))
 		really_close (self);
-	/* saved, or thrown away on purpose */
-	editor_app_drop_autosave (self->app, lrg_editor_pixel_document_get_path (self->document));
 }
 
 gboolean
@@ -1836,6 +1874,9 @@ lrg_editor_pixel_editor_step (LrgWidget *widget,
 	LrgWidgetClass       *parent = LRG_WIDGET_CLASS (lrg_editor_pixel_editor_parent_class);
 	gboolean              busy = parent->step != NULL && parent->step (widget, delta_time);
 
+	/* let go: the next drag is another step */
+	if (!(lrg_widget_get_state_flags (LRG_WIDGET (self->layer_opacity)) & LRG_WIDGET_STATE_PRESSED))
+		self->opacity_serial = 0;
 	/* IPC may have changed anything */
 	sync_widgets (self);
 	if (self->thumbs_serial != lrg_editor_pixel_document_get_serial (self->document) || self->thumb_width == 0)
@@ -2200,6 +2241,23 @@ dock_target (LrgEditorApp *app)
 	return g_strdup ("center");
 }
 
+/* What a crash left behind comes back as a step: Undo shows the file. */
+static void
+restore_autosave (LrgEditorApp           *app,
+                  LrgEditorPixelDocument *document,
+                  const gchar            *path)
+{
+	g_autofree gchar  *autosave = editor_app_newer_autosave (app, path);
+	g_autoptr(GError)  error = NULL;
+
+	if (autosave == NULL)
+		return;
+	if (editor_pixel_document_restore (document, autosave, &error))
+		editor_app_notify (app, EDITOR_NOTIFY_WARNING, "Restored the autosave of %s; Undo shows the file, Save keeps it", path);
+	else
+		editor_app_notify (app, EDITOR_NOTIFY_ERROR, "Could not restore the autosave of %s: %s", path, error->message);
+}
+
 LrgEditorPixelEditor *
 lrg_editor_pixel_editor_open (LrgEditorApp  *app,
                               const gchar   *path,
@@ -2222,11 +2280,15 @@ lrg_editor_pixel_editor_open (LrgEditorApp  *app,
 	if (self == NULL)
 	{
 		g_autofree gchar *name = NULL;
+		gboolean          fresh;
 
 		full = editor_app_project_path (app, path);
+		fresh = lrg_editor_pixel_document_find (app->editor, full) == NULL;
 		document = lrg_editor_pixel_document_open (app->editor, full, error);
 		if (document == NULL)
 			return NULL;
+		if (fresh)
+			restore_autosave (app, document, full);
 		self = g_object_new (LRG_TYPE_EDITOR_PIXEL_EDITOR, NULL);
 		g_set_weak_pointer (&self->app, app);
 		self->document = g_object_ref (document);
@@ -2241,23 +2303,6 @@ lrg_editor_pixel_editor_open (LrgEditorApp  *app,
 		lrg_dock_panel_set_closable (panel, TRUE);
 		lrg_dock_panel_set_child (panel, LRG_WIDGET (self));
 		g_object_unref (self);
-/* What a crash left behind comes back as a step: Undo shows the file. */
-static void
-restore_autosave (LrgEditorApp           *app,
-                  LrgEditorPixelDocument *document,
-                  const gchar            *path)
-{
-	g_autofree gchar  *autosave = editor_app_newer_autosave (app, path);
-	g_autoptr(GError)  error = NULL;
-
-	if (autosave == NULL)
-		return;
-	if (editor_pixel_document_restore (document, autosave, &error))
-		editor_app_notify (app, EDITOR_NOTIFY_WARNING, "Restored the autosave of %s; Undo shows the file, Save keeps it", path);
-	else
-		editor_app_notify (app, EDITOR_NOTIFY_ERROR, "Could not restore the autosave of %s: %s", path, error->message);
-}
-
 		g_ptr_array_add (editors (app), self);
 		lrg_editor_app_add_panel (app, panel, where);
 		sync_title (self);
@@ -2280,15 +2325,11 @@ lrg_editor_pixel_editor_get_document (LrgEditorPixelEditor *self)
 gfloat
 lrg_editor_pixel_editor_get_zoom (LrgEditorPixelEditor *self)
 {
-		gboolean          fresh;
 	g_return_val_if_fail (LRG_IS_EDITOR_PIXEL_EDITOR (self), 1.0f);
 	return self->zoom > 0.0f ? self->zoom : fit_zoom (self);
-		fresh = lrg_editor_pixel_document_find (app->editor, full) == NULL;
 }
 
 void
-		if (fresh)
-			restore_autosave (app, document, full);
 lrg_editor_pixel_editor_set_zoom (LrgEditorPixelEditor *self,
                                   gfloat                zoom)
 {

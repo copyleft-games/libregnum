@@ -265,6 +265,87 @@ test_render_panel (EditorAppFixture *f,
 	g_assert_nonnull (strstr (error->message, "sequence"));
 }
 
+/* One undo step for each drag of the opacity slider, never one that belongs to
+ * another layer. */
+static void
+test_opacity (EditorAppFixture *f,
+              gconstpointer     data)
+{
+	LrgEditorPixelEditor   *tab = open_picture (f);
+	LrgEditorPixelDocument *doc = lrg_editor_pixel_editor_get_document (tab);
+	LrgImageDocument       *layers;
+	LrgWidget              *slider;
+	gfloat                  x;
+	gfloat                  y;
+	gfloat                  w;
+	gfloat                  h;
+	gfloat                  first;
+
+	efx_click_widget (f, efx_find (f, "pixel-layer-add"));
+	efx_frames (f, 3);
+	slider = efx_find (f, "pixel-layer-opacity");
+	g_assert_nonnull (slider);
+	efx_rect_of (slider, &x, &y, &w, &h);
+	efx_drag (f, GRL_MOUSE_BUTTON_LEFT, x + w * 0.9f, y + h * 0.5f, x + w * 0.5f, y + h * 0.5f, 5);
+	efx_frames (f, 2);
+	layers = lrg_editor_pixel_document_get_image_document (doc);
+	first = lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 1));
+	g_assert_cmpfloat (first, <, 0.7f);
+
+	/* the other layer: the first one keeps what it got, up to the 255 steps
+	 * of an undone picture */
+	lrg_editor_pixel_document_set_active_layer (doc, 0);
+	efx_frames (f, 3);
+	efx_drag (f, GRL_MOUSE_BUTTON_LEFT, x + w * 0.9f, y + h * 0.5f, x + w * 0.3f, y + h * 0.5f, 5);
+	efx_frames (f, 2);
+	layers = lrg_editor_pixel_document_get_image_document (doc);
+	g_assert_cmpfloat_with_epsilon (lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 1)), first, 0.005f);
+	g_assert_cmpfloat (lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 0)), <, 0.5f);
+
+	/* a drag is one step, two are two */
+	efx_drag (f, GRL_MOUSE_BUTTON_LEFT, x + w * 0.3f, y + h * 0.5f, x + w * 0.8f, y + h * 0.5f, 5);
+	efx_frames (f, 2);
+	lrg_editor_pixel_document_undo (doc);
+	layers = lrg_editor_pixel_document_get_image_document (doc);
+	g_assert_cmpfloat (lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 0)), <, 0.5f);
+	lrg_editor_pixel_document_undo (doc);
+	layers = lrg_editor_pixel_document_get_image_document (doc);
+	g_assert_cmpfloat_with_epsilon (lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 0)), 1.0f, 0.005f);
+	g_assert_cmpfloat_with_epsilon (lrg_image_layer_get_opacity (lrg_image_document_get_layer (layers, 1)), first, 0.005f);
+}
+
+/* The sheet of a picture is written again, the picture of somebody else is
+ * not. */
+static void
+test_export (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	g_autofree gchar *sheet = NULL;
+	g_autofree gchar *second = NULL;
+	g_autofree gchar *third = NULL;
+	g_autofree gchar *image = NULL;
+	g_autofree gchar *text = NULL;
+
+	open_picture (f);
+	sheet = g_build_filename (f->project, "art", "hero.rsprite", NULL);
+	image = g_build_filename (f->project, "art", "hero-sheet.png", NULL);
+	second = g_build_filename (f->project, "art", "hero-sheet.rsprite", NULL);
+	third = g_build_filename (f->project, "art", "hero-sheet-2.rsprite", NULL);
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	g_assert_true (g_file_test (sheet, G_FILE_TEST_EXISTS));
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	g_assert_false (g_file_test (second, G_FILE_TEST_EXISTS));
+
+	/* hero.png and hero-sheet.png of somebody else */
+	g_assert_cmpint (g_unlink (sheet), ==, 0);
+	g_assert_true (g_file_set_contents (image, "mine", -1, NULL));
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	g_assert_true (g_file_get_contents (image, &text, NULL, NULL));
+	g_assert_cmpstr (text, ==, "mine");
+	g_assert_false (g_file_test (second, G_FILE_TEST_EXISTS));
+	g_assert_true (g_file_test (third, G_FILE_TEST_EXISTS));
+}
+
 /* A picture that was not saved comes back after a crash, as a step. */
 static void
 test_autosave (EditorAppFixture *f,
@@ -346,6 +427,8 @@ main (int   argc,
 	            efx_teardown);
 	g_test_add ("/editor-app-studio/close", EditorAppFixture, NULL, efx_setup, test_close, efx_teardown);
 	g_test_add ("/editor-app-studio/render-panel", EditorAppFixture, NULL, efx_setup, test_render_panel, efx_teardown);
+	g_test_add ("/editor-app-studio/opacity", EditorAppFixture, NULL, efx_setup, test_opacity, efx_teardown);
+	g_test_add ("/editor-app-studio/export", EditorAppFixture, NULL, efx_setup, test_export, efx_teardown);
 	g_test_add ("/editor-app-studio/autosave", EditorAppFixture, NULL, efx_setup, test_autosave, efx_teardown);
 	g_test_add ("/editor-app-studio/render-dirty", EditorAppFixture, NULL, efx_setup, test_render_dirty, efx_teardown);
 
