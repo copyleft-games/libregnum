@@ -11,255 +11,255 @@ default_view: 3d
 nodes:
   - name: Sun
     guid: a1000000-0000-4000-8000-00000000ff01
-    transform: {rotation: [-50, 30, 0]}
+    transform: {rotation: [-0.9, 3.7, 0]}
     visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
   - name: Camera
     guid: a1000000-0000-4000-8000-00000000ff02
-    transform: {location: [7.5, 9.0, -6.0], rotation: [-40, 180, 0]}
+    transform: {location: [7.5, 9.0, -6.0], rotation: [-0.75, 3.1416, 0]}
     visual: {kind: camera, params: {fov: 60}}
   - name: Ground
     guid: a1000000-0000-4000-8000-000000000001
     transform: {location: [7.0, -0.3, 3.0]}
-    visual: {kind: primitive, primitive: cube, color: [0.35, 0.4, 0.25, 1.0], params: {size_x: 22, size_y: 0.6, size_z: 22}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.35, 0.4, 0.25, 1.0]}, params: {size_x: 22, size_y: 0.6, size_z: 22}}
     components:
       - {type: air-surface3d, props: {material: soil}}
   - name: Corridor floor
     guid: a1000000-0000-4000-8000-000000000002
     transform: {location: [8.0, 0.01, 4.8]}
-    visual: {kind: primitive, primitive: cube, color: [0.5, 0.55, 0.5, 1.0], params: {size_x: 12, size_y: 0.02, size_z: 1.6}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.55, 0.5, 1.0]}, params: {size_x: 12, size_y: 0.02, size_z: 1.6}}
     components:
       - {type: air-surface3d, props: {material: linoleum}}
   - name: Corridor leg floor
     guid: a1000000-0000-4000-8000-000000000003
     transform: {location: [13.2, 0.01, 2.4]}
-    visual: {kind: primitive, primitive: cube, color: [0.5, 0.55, 0.5, 1.0], params: {size_x: 1.6, size_y: 0.02, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.55, 0.5, 1.0]}, params: {size_x: 1.6, size_y: 0.02, size_z: 3.2}}
     components:
       - {type: air-surface3d, props: {material: linoleum}}
   - name: Bathroom floor
     guid: a1000000-0000-4000-8000-000000000004
     transform: {location: [3.2, 0.01, 6.76]}
-    visual: {kind: primitive, primitive: cube, color: [0.86, 0.9, 0.92, 1.0], params: {size_x: 2.4, size_y: 0.02, size_z: 2.08}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1.0]}, params: {size_x: 2.4, size_y: 0.02, size_z: 2.08}}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Room A floor
     guid: a1000000-0000-4000-8000-000000000005
     transform: {location: [6.55, 0.01, 7.61]}
-    visual: {kind: primitive, primitive: cube, color: [0.35, 0.3, 0.4, 1.0], params: {size_x: 3.9, size_y: 0.02, size_z: 3.78}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.35, 0.3, 0.4, 1.0]}, params: {size_x: 3.9, size_y: 0.02, size_z: 3.78}}
     components:
       - {type: air-surface3d, props: {material: carpet}}
   - name: Room B floor
     guid: a1000000-0000-4000-8000-000000000006
     transform: {location: [11.35, 0.01, 7.61]}
-    visual: {kind: primitive, primitive: cube, color: [0.55, 0.38, 0.23, 1.0], params: {size_x: 5.3, size_y: 0.02, size_z: 3.78}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.38, 0.23, 1.0]}, params: {size_x: 5.3, size_y: 0.02, size_z: 3.78}}
     components:
       - {type: air-surface3d, props: {material: wood-floor}}
   - name: Ceiling
     guid: a1000000-0000-4000-8000-000000000007
     transform: {location: [8.0, 2.6, 6.75]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 12.4, size_y: 0.2, size_z: 5.9}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 12.4, size_y: 0.2, size_z: 5.9}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Ceiling leg
     guid: a1000000-0000-4000-8000-000000000008
     transform: {location: [13.2, 2.6, 2.2]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 2.0, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 2.0, size_y: 0.2, size_z: 3.2}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Front wall 1
     guid: a1000000-0000-4000-8000-000000000009
     transform: {location: [5.4, 1.25, 3.9]}
-    visual: {kind: primitive, primitive: cube, color: [0.6, 0.32, 0.25, 1.0], params: {size_x: 7.2, size_y: 2.5, size_z: 0.2}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.32, 0.25, 1.0]}, params: {size_x: 7.2, size_y: 2.5, size_z: 0.2}}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Front wall 2
     guid: a1000000-0000-4000-8000-00000000000a
     transform: {location: [9.7, 0.45, 3.9]}
-    visual: {kind: primitive, primitive: cube, color: [0.6, 0.32, 0.25, 1.0], params: {size_x: 1.4, size_y: 0.9, size_z: 0.2}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.32, 0.25, 1.0]}, params: {size_x: 1.4, size_y: 0.9, size_z: 0.2}}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Front wall 3
     guid: a1000000-0000-4000-8000-00000000000b
     transform: {location: [9.7, 2.35, 3.9]}
-    visual: {kind: primitive, primitive: cube, color: [0.6, 0.32, 0.25, 1.0], params: {size_x: 1.4, size_y: 0.3, size_z: 0.2}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.32, 0.25, 1.0]}, params: {size_x: 1.4, size_y: 0.3, size_z: 0.2}}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Front wall 4
     guid: a1000000-0000-4000-8000-00000000000c
     transform: {location: [11.4, 1.25, 3.9]}
-    visual: {kind: primitive, primitive: cube, color: [0.6, 0.32, 0.25, 1.0], params: {size_x: 2.0, size_y: 2.5, size_z: 0.2}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.32, 0.25, 1.0]}, params: {size_x: 2.0, size_y: 2.5, size_z: 0.2}}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Back wall 1
     guid: a1000000-0000-4000-8000-00000000000d
     transform: {location: [8.0, 1.25, 9.6]}
-    visual: {kind: primitive, primitive: cube, color: [0.6, 0.32, 0.25, 1.0], params: {size_x: 12.4, size_y: 2.5, size_z: 0.2}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.32, 0.25, 1.0]}, params: {size_x: 12.4, size_y: 2.5, size_z: 0.2}}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Left wall 1
     guid: a1000000-0000-4000-8000-00000000000e
     transform: {location: [1.9, 1.25, 6.75]}
-    visual: {kind: primitive, primitive: cube, color: [0.6, 0.32, 0.25, 1.0], params: {size_x: 0.2, size_y: 2.5, size_z: 5.5}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.32, 0.25, 1.0]}, params: {size_x: 0.2, size_y: 2.5, size_z: 5.5}}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Right wall 1
     guid: a1000000-0000-4000-8000-00000000000f
     transform: {location: [14.1, 1.25, 5.05]}
-    visual: {kind: primitive, primitive: cube, color: [0.6, 0.32, 0.25, 1.0], params: {size_x: 0.2, size_y: 2.5, size_z: 8.9}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.32, 0.25, 1.0]}, params: {size_x: 0.2, size_y: 2.5, size_z: 8.9}}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Leg wall 1
     guid: a1000000-0000-4000-8000-000000000010
     transform: {location: [12.3, 1.25, 2.2]}
-    visual: {kind: primitive, primitive: cube, color: [0.6, 0.32, 0.25, 1.0], params: {size_x: 0.2, size_y: 2.5, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.32, 0.25, 1.0]}, params: {size_x: 0.2, size_y: 2.5, size_z: 3.2}}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Leg end 1
     guid: a1000000-0000-4000-8000-000000000011
     transform: {location: [13.2, 1.25, 0.7]}
-    visual: {kind: primitive, primitive: cube, color: [0.6, 0.32, 0.25, 1.0], params: {size_x: 2.0, size_y: 2.5, size_z: 0.2}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.32, 0.25, 1.0]}, params: {size_x: 2.0, size_y: 2.5, size_z: 0.2}}
     components:
       - {type: air-surface3d, props: {material: brick}}
   - name: Corridor wall 1
     guid: a1000000-0000-4000-8000-000000000012
     transform: {location: [2.4, 1.25, 5.66]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 0.8, size_y: 2.5, size_z: 0.12}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 0.8, size_y: 2.5, size_z: 0.12}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Corridor wall 2
     guid: a1000000-0000-4000-8000-000000000013
     transform: {location: [3.2, 2.275, 5.66]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 0.8, size_y: 0.45, size_z: 0.12}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 0.8, size_y: 0.45, size_z: 0.12}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Corridor wall 3
     guid: a1000000-0000-4000-8000-000000000014
     transform: {location: [4.8, 1.25, 5.66]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 2.4, size_y: 2.5, size_z: 0.12}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 2.4, size_y: 2.5, size_z: 0.12}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Corridor wall 4
     guid: a1000000-0000-4000-8000-000000000015
     transform: {location: [6.45, 2.275, 5.66]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 0.9, size_y: 0.45, size_z: 0.12}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 0.9, size_y: 0.45, size_z: 0.12}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Corridor wall 5
     guid: a1000000-0000-4000-8000-000000000016
     transform: {location: [8.7, 1.25, 5.66]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 3.6, size_y: 2.5, size_z: 0.12}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 3.6, size_y: 2.5, size_z: 0.12}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Corridor wall 6
     guid: a1000000-0000-4000-8000-000000000017
     transform: {location: [10.95, 2.275, 5.66]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 0.9, size_y: 0.45, size_z: 0.12}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 0.9, size_y: 0.45, size_z: 0.12}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Corridor wall 7
     guid: a1000000-0000-4000-8000-000000000018
     transform: {location: [12.7, 1.25, 5.66]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 2.6, size_y: 2.5, size_z: 0.12}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 2.6, size_y: 2.5, size_z: 0.12}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Wall bathroom A 1
     guid: a1000000-0000-4000-8000-000000000019
     transform: {location: [4.5, 1.25, 7.61]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 0.2, size_y: 2.5, size_z: 3.78}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 0.2, size_y: 2.5, size_z: 3.78}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Wall A B 1
     guid: a1000000-0000-4000-8000-00000000001a
     transform: {location: [8.6, 1.25, 7.61]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 0.2, size_y: 2.5, size_z: 3.78}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 0.2, size_y: 2.5, size_z: 3.78}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Wall behind the bathroom 1
     guid: a1000000-0000-4000-8000-00000000001b
     transform: {location: [3.2, 1.25, 7.86]}
-    visual: {kind: primitive, primitive: cube, color: [0.82, 0.8, 0.76, 1.0], params: {size_x: 2.4, size_y: 2.5, size_z: 0.12}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.82, 0.8, 0.76, 1.0]}, params: {size_x: 2.4, size_y: 2.5, size_z: 0.12}}
     components:
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Tiles front 1
     guid: a1000000-0000-4000-8000-00000000001c
     transform: {location: [2.4, 1.26, 5.7275]}
-    visual: {kind: primitive, primitive: cube, color: [0.86, 0.9, 0.92, 1.0], params: {size_x: 0.8, size_y: 2.48, size_z: 0.015}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1.0]}, params: {size_x: 0.8, size_y: 2.48, size_z: 0.015}}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles front 2
     guid: a1000000-0000-4000-8000-00000000001d
     transform: {location: [3.2, 2.275, 5.7275]}
-    visual: {kind: primitive, primitive: cube, color: [0.86, 0.9, 0.92, 1.0], params: {size_x: 0.8, size_y: 0.45, size_z: 0.015}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1.0]}, params: {size_x: 0.8, size_y: 0.45, size_z: 0.015}}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles front 3
     guid: a1000000-0000-4000-8000-00000000001e
     transform: {location: [4.0, 1.26, 5.7275]}
-    visual: {kind: primitive, primitive: cube, color: [0.86, 0.9, 0.92, 1.0], params: {size_x: 0.8, size_y: 2.48, size_z: 0.015}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1.0]}, params: {size_x: 0.8, size_y: 2.48, size_z: 0.015}}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles back 1
     guid: a1000000-0000-4000-8000-00000000001f
     transform: {location: [3.2, 1.26, 7.7925]}
-    visual: {kind: primitive, primitive: cube, color: [0.86, 0.9, 0.92, 1.0], params: {size_x: 2.4, size_y: 2.48, size_z: 0.015}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1.0]}, params: {size_x: 2.4, size_y: 2.48, size_z: 0.015}}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles left 1
     guid: a1000000-0000-4000-8000-000000000020
     transform: {location: [2.0075, 1.26, 6.76]}
-    visual: {kind: primitive, primitive: cube, color: [0.86, 0.9, 0.92, 1.0], params: {size_x: 0.015, size_y: 2.48, size_z: 2.08}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1.0]}, params: {size_x: 0.015, size_y: 2.48, size_z: 2.08}}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles right 1
     guid: a1000000-0000-4000-8000-000000000021
     transform: {location: [4.3925, 1.26, 6.76]}
-    visual: {kind: primitive, primitive: cube, color: [0.86, 0.9, 0.92, 1.0], params: {size_x: 0.015, size_y: 2.48, size_z: 2.08}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1.0]}, params: {size_x: 0.015, size_y: 2.48, size_z: 2.08}}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Tiles ceiling
     guid: a1000000-0000-4000-8000-000000000022
     transform: {location: [3.2, 2.4925, 6.76]}
-    visual: {kind: primitive, primitive: cube, color: [0.86, 0.9, 0.92, 1.0], params: {size_x: 2.4, size_y: 0.015, size_z: 2.08}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1.0]}, params: {size_x: 2.4, size_y: 0.015, size_z: 2.08}}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Bath tub
     guid: a1000000-0000-4000-8000-000000000023
     transform: {location: [2.87, 0.285, 7.39]}
-    visual: {kind: primitive, primitive: cube, color: [0.86, 0.9, 0.92, 1.0], params: {size_x: 1.7, size_y: 0.53, size_z: 0.78}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1.0]}, params: {size_x: 1.7, size_y: 0.53, size_z: 0.78}}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Wash basin
     guid: a1000000-0000-4000-8000-000000000024
     transform: {location: [4.19, 0.775, 6.5]}
-    visual: {kind: primitive, primitive: cube, color: [0.86, 0.9, 0.92, 1.0], params: {size_x: 0.38, size_y: 0.15, size_z: 0.6}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.9, 0.92, 1.0]}, params: {size_x: 0.38, size_y: 0.15, size_z: 0.6}}
     components:
       - {type: air-surface3d, props: {material: tile}}
   - name: Bathroom door
     guid: a1000000-0000-4000-8000-000000000025
     transform: {location: [2.78, 1.03, 5.21]}
-    visual: {kind: primitive, primitive: cube, color: [0.5, 0.34, 0.2, 1.0], params: {size_x: 0.04, size_y: 2.02, size_z: 0.78}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.34, 0.2, 1.0]}, params: {size_x: 0.04, size_y: 2.02, size_z: 0.78}}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Door B
     guid: a1000000-0000-4000-8000-000000000026
     transform: {location: [10.95, 1.03, 5.66]}
-    visual: {kind: primitive, primitive: cube, color: [0.5, 0.34, 0.2, 1.0], params: {size_x: 0.9, size_y: 2.02, size_z: 0.04}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.34, 0.2, 1.0]}, params: {size_x: 0.9, size_y: 2.02, size_z: 0.04}}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Bed
     guid: a1000000-0000-4000-8000-000000000027
     transform: {location: [7.69, 0.26, 8.44]}
-    visual: {kind: primitive, primitive: cube, color: [0.35, 0.3, 0.4, 1.0], params: {size_x: 1.58, size_y: 0.48, size_z: 2.08}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.35, 0.3, 0.4, 1.0]}, params: {size_x: 1.58, size_y: 0.48, size_z: 2.08}}
     components:
       - {type: air-surface3d, props: {material: carpet}}
   - name: Cupboard
     guid: a1000000-0000-4000-8000-000000000028
     transform: {location: [4.91, 1.01, 8.84]}
-    visual: {kind: primitive, primitive: cube, color: [0.5, 0.34, 0.2, 1.0], params: {size_x: 0.58, size_y: 1.98, size_z: 1.28}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.34, 0.2, 1.0]}, params: {size_x: 0.58, size_y: 1.98, size_z: 1.28}}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Table
     guid: a1000000-0000-4000-8000-000000000029
     transform: {location: [12.3, 0.74, 7.65]}
-    visual: {kind: primitive, primitive: cube, color: [0.5, 0.34, 0.2, 1.0], params: {size_x: 1.6, size_y: 0.04, size_z: 0.9}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.34, 0.2, 1.0]}, params: {size_x: 1.6, size_y: 0.04, size_z: 0.9}}
     components:
       - {type: air-surface3d, props: {material: wood}}
