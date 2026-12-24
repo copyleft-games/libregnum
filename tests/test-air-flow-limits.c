@@ -621,13 +621,14 @@ test_roughness (void)
 	gfloat                v[3];
 	gfloat                w[3];
 	gint64                best = G_MAXINT64;
+	gint64                longest = 0;
 	guint                 i;
 
 	lrg_air_wind_set_velocity (wind, 10.0f, 0.0f);
 	lrg_air_wind_sample (wind, at, v);
 	for (i = 0; i < 8; i++)
 	{
-		const gint64 start = g_get_monotonic_time ();
+		gint64 start = g_get_monotonic_time ();
 
 		g_object_set (wind, "roughness", 0.1f + 0.1f * (gfloat) i, NULL);
 		lrg_air_wind_step (wind, 0.0);
@@ -635,10 +636,13 @@ test_roughness (void)
 		best = MIN (best, g_get_monotonic_time () - start);
 		/* the mean wind at 12 m is some 10 m/s */
 		g_assert_cmpfloat (fabsf (v[0] - 10.0f), >, 1e-3f);
+		start = g_get_monotonic_time ();
 		lrg_air_wind_finish (wind);
+		longest = MAX (longest, g_get_monotonic_time () - start);
 	}
-	g_test_message ("%" G_GINT64_FORMAT " us", best);
-	g_assert_cmpint (best, <, 4000);
+	/* what takes long is left to another thread */
+	g_test_message ("%" G_GINT64_FORMAT " us, and %" G_GINT64_FORMAT " beside it", best, longest);
+	g_assert_cmpint (4 * best, <, longest);
 	g_object_set (other, "roughness", 0.8f, NULL);
 	lrg_air_wind_set_velocity (other, 10.0f, 0.0f);
 	lrg_air_wind_sample (wind, at, v);
@@ -789,6 +793,7 @@ test_smoke_busy (void)
 	g_autoptr(LrgAirFlow)  flow = NULL;
 	g_autoptr(LrgAirSmoke) smoke = NULL;
 	gdouble                took[40];
+	gdouble                alone;
 	guint                  i;
 
 	if (g_getenv ("LRG_TEST_MEMCHECK") != NULL)
@@ -800,6 +805,15 @@ test_smoke_busy (void)
 	flow = lrg_air_flow_new (h.grid);
 	smoke = smoke_in (flow, 1);
 	(void) lrg_air_smoke_add_source (smoke, in_room[0], 0.3f, NULL, 0.001f, 1000.0f);
+	for (i = 0; i < G_N_ELEMENTS (took); i++)
+	{
+		const gint64 start = g_get_monotonic_time ();
+
+		lrg_air_smoke_step (smoke, STEP);
+		took[i] = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+	}
+	qsort (took, G_N_ELEMENTS (took), sizeof *took, compare_times);
+	alone = took[G_N_ELEMENTS (took) / 4u];
 	g_atomic_int_set (&stop_now, 0);
 	for (i = 0; i < n_busy; i++)
 		busy[i] = g_thread_new ("busy", be_busy, NULL);
@@ -814,8 +828,9 @@ test_smoke_busy (void)
 	for (i = 0; i < n_busy; i++)
 		g_thread_join (busy[i]);
 	qsort (took, G_N_ELEMENTS (took), sizeof *took, compare_times);
-	g_test_message ("9216 cells: %.1f ms, at best %.1f", took[G_N_ELEMENTS (took) / 2u], took[0]);
-	g_assert_cmpfloat (took[G_N_ELEMENTS (took) / 4u], <, 60.0);
+	g_test_message ("9216 cells: %.1f ms, at best %.1f; %.1f without the others", took[G_N_ELEMENTS (took) / 2u], took[0], alone);
+	/* a turn of the scheduler is 3 to 10 ms, whatever the machine */
+	g_assert_cmpfloat (took[G_N_ELEMENTS (took) / 4u], <, 12.0 * alone + 40.0);
 	g_object_unref (h.grid);
 }
 
