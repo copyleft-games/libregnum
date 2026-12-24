@@ -55,7 +55,8 @@ typedef struct
 	gdouble  amplitude;
 	gdouble  target;
 	gfloat   place;          /* where in the spread of directions, 0 to 1 */
-	gboolean stale;          /* it belongs to another wind and dies away */
+	gboolean stale;          /* it belongs to another wind and will be another one */
+	gboolean leaving;        /* now: it dies away first */
 } Wave;
 
 struct _LrgSea
@@ -338,7 +339,7 @@ draw_wave (LrgSea *self,
 	w->direction[1] = sin (angle);
 	w->phase = draw (self);
 	w->amplitude = w->target = 0.0;
-	w->stale = FALSE;
+	w->stale = w->leaving = FALSE;
 }
 
 static void
@@ -370,8 +371,10 @@ draw_swell (LrgSea *self)
 static void
 aim (LrgSea *self)
 {
-	guint i;
-	guint j;
+	gdouble  sum = 0.0;
+	gboolean mixed = FALSE;
+	guint    i;
+	guint    j;
 
 	if (self->own)
 		return;
@@ -380,11 +383,31 @@ aim (LrgSea *self)
 		Wave   *w = &self->waves[i];
 		gdouble energy = 0.0;
 
-		if (w->stale)
+		mixed = mixed || w->stale;
+		if (w->leaving)
+		{
+			w->target = 0.0;
 			continue;
+		}
 		for (j = 0; j < 4; j++)
 			energy += 0.25 * (w->high - w->low) * lrg_sea_get_spectrum_at (self, w->low + (w->high - w->low) * (0.125 + 0.25 * j));
 		w->target = sqrt (2.0 * MAX (energy, 0.0));
+		sum += energy;
+	}
+	if (mixed && sum > 0.0)
+	{
+		/* while waves of two plans are there some of the spectrum has two of
+		 * them and some none: all together they have its energy */
+		const gdouble step = pow (self->plan_high / self->plan_low, 1.0 / 64.0);
+		gdouble       all = 0.0;
+		gdouble       f = self->plan_low;
+		gdouble       scale;
+
+		for (i = 0; i < 64; i++, f *= step)
+			all += f * (step - 1.0) * lrg_sea_get_spectrum_at (self, f * sqrt (step));
+		scale = sqrt (CLAMP (all / sum, 0.1, 3.0));
+		for (i = 0; i < self->n_wind; i++)
+			self->waves[i].target *= scale;
 	}
 }
 
@@ -550,10 +573,7 @@ lrg_sea_set_wind (LrgSea *self,
 		}
 	}
 	for (i = 0; i < self->n_wind; i++)
-	{
 		self->waves[i].stale = TRUE;
-		self->waves[i].target = 0.0;
-	}
 }
 
 void
@@ -746,6 +766,19 @@ lrg_sea_advance (LrgSea  *self,
 
 			self->grown = MIN (pow (t / 68.8, 1.5) / all, self->fetch);
 		}
+		/* a few at a time become waves of the new wind, the long ones first */
+		{
+			guint leaving = 0;
+
+			for (i = 0; i < self->n_wind; i++)
+				leaving += self->waves[i].leaving ? 1 : 0;
+			for (i = 0; i < self->n_wind && leaving < MAX (self->n_wind / 8, 1u); i++)
+				if (self->waves[i].stale && !self->waves[i].leaving)
+				{
+					self->waves[i].leaving = TRUE;
+					leaving++;
+				}
+		}
 		aim (self);
 		for (i = 0; i < self->n_wind; i++)
 		{
@@ -754,8 +787,9 @@ lrg_sea_advance (LrgSea  *self,
 			 * ones first; how fast is an estimate. */
 			const gdouble slow = w->target > w->amplitude ? 20.0 : CLAMP (6.0 / (w->frequency * w->frequency), 5.0, 600.0);
 
-			w->amplitude += (w->target - w->amplitude) * (1.0 - exp (-time / slow));
-			if (w->stale && w->amplitude < 1e-3)
+			/* however fast it all goes, no wave stands up at once */
+			w->amplitude += (w->target - w->amplitude) * (1.0 - exp (-MIN (time / slow, dt / 8.0)));
+			if (w->leaving && w->amplitude < 1e-3)
 				draw_wave (self, i);
 		}
 	}

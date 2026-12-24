@@ -306,6 +306,55 @@ test_swamped (void)
 	stage_close (&stage);
 }
 
+/* An open boat of thin boards: the boards are heavier than what they displace
+ * together, and it floats as deep as all of it weighs. */
+static void
+test_open_boat (void)
+{
+	Stage         stage;
+	gfloat        p[3];
+	const gdouble mass = 900.0 * (3.0 * 1.5 * 0.04 + 2.0 * 3.0 * 0.6 * 0.03 + 2.0 * 1.44 * 0.6 * 0.03);
+
+	memset (&stage, 0, sizeof stage);
+	stage_open (&stage);
+	lrg_world3d_remove_entity (stage.world, stage.hull);
+	g_clear_object (&stage.hull);
+	stage.hull = lrg_entity3d_new ();
+	{
+		g_autoptr(LrgRaftComponent) boat = lrg_raft_component_new ();
+
+		stage.raft = boat;
+		g_object_set (boat, "well-length", 2.94, "well-width", 1.44, "well-height", 0.6, "well-floor", 0.02, NULL);
+		lrg_entity3d_add_component (stage.hull, LRG_COMPONENT (boat));
+	}
+	add_part (&stage, "plank", 0.0f, 0.0f, 0.0f, 3.0f, 0.04f, 1.5f);
+	add_part (&stage, "plank", 0.0f, 0.32f, 0.735f, 3.0f, 0.6f, 0.03f);
+	add_part (&stage, "plank", 0.0f, 0.32f, -0.735f, 3.0f, 0.6f, 0.03f);
+	add_part (&stage, "plank", 1.485f, 0.32f, 0.0f, 0.03f, 0.6f, 1.44f);
+	add_part (&stage, "plank", -1.485f, 0.32f, 0.0f, 0.03f, 0.6f, 1.44f);
+	{
+		guint i;
+
+		for (i = 0; i < lrg_entity3d_get_children (stage.hull)->len; i++)
+			g_object_set (lrg_entity3d_get_component (g_ptr_array_index (lrg_entity3d_get_children (stage.hull), i), LRG_TYPE_RAFT_PART_COMPONENT), "density", 900.0,
+			              NULL);
+	}
+	lrg_world3d_add_entity (stage.world, stage.hull);
+	stage_run (&stage, 30.0);
+	lrg_entity3d_get_world_position (stage.hull, p);
+	physics_check ("ocean", "Draft of an open boat of boards, 3 m by 1.5 m", "Archimedes, all that is inside", "cm", 100.0 * mass / 1024.8 / 4.5, 100.0 * (0.02 - p[1]),
+	               0.6);
+	g_assert_cmpfloat (lrg_deck_water_get_volume (lrg_raft_component_get_water (stage.raft)), <, 1e-6);
+	/* full to the brim it is as heavy as its boards */
+	lrg_deck_water_add (lrg_raft_component_get_water (stage.raft), 5.0);
+	stage_run (&stage, 20.0);
+	lrg_entity3d_get_world_position (stage.hull, p);
+	g_test_message ("swamped at %.2f m", (gdouble) p[1]);
+	g_assert_cmpfloat (p[1], >, -2.0f);
+	g_assert_cmpfloat (p[1], <, -0.4f);
+	stage_close (&stage);
+}
+
 /* Somebody swims to the raft, climbs on, stands there, walks and falls in. */
 static void
 test_aboard (void)
@@ -401,6 +450,7 @@ main (int    argc,
 	g_test_add_func ("/ocean/raft/roll", test_roll);
 	g_test_add_func ("/ocean/raft/deck-water", test_deck_water);
 	g_test_add_func ("/ocean/raft/swamped", test_swamped);
+	g_test_add_func ("/ocean/raft/open-boat", test_open_boat);
 	g_test_add_func ("/ocean/raft/aboard", test_aboard);
 	g_test_add_func ("/ocean/raft/life", test_life);
 	return g_test_run ();

@@ -8,6 +8,7 @@
  *   ocean --film raft.mp4                  the story with its sound (needs ffmpeg)
  *   ocean --film a.mp4 --from 0 --to 20    a part of it
  *   ocean --picture 12.5 shot.png          one moment
+ *   ocean --tell                           what happens, second by second, unseen
  *   ocean --measure                        what a frame costs the card
  *
  * The water is one LrgOcean: what is drawn is what the raft floats in.  Nothing in
@@ -46,6 +47,7 @@ typedef struct
 	gboolean             placed;
 	gdouble              time;
 	gfloat               most_water;
+	gdouble              leapt;       /* when he jumped last */
 } Story;
 
 /* What happens when. */
@@ -162,25 +164,25 @@ direct (Story *story)
 
 	/* half a day of wind in twenty seconds */
 	if (t > RISES && t < LEAPS)
-		g_object_set (story->ocean, "wind-speed", (gfloat) (7.0 + 8.0 * (t - RISES) / (LEAPS - RISES)), "growth", 1500.0f, NULL);
+		g_object_set (story->ocean, "wind-speed", (gfloat) (7.0 + 12.0 * MIN ((t - RISES) / 8.0, 1.0)), "growth", 1500.0f, NULL);
 	else if (t >= LEAPS)
-		g_object_set (story->ocean, "wind-speed", 11.0f, "growth", 400.0f, NULL);
+		g_object_set (story->ocean, "wind-speed", 14.0f, "growth", 400.0f, NULL);
 
-	if (t > LEAPS - 1.5 && t < LEAPS + 2.0)
+	if (t > LEAPS - 1.5 && t < DIVES && (t < LEAPS + 1.0 || lrg_swimmer_component_is_standing (story->swimmer)))
 	{
-		/* over the rail */
+		/* over the rail, and once more from it */
 		way[2] = 1.0f;
 		effort = 1.0f;
-		if (t > LEAPS - 0.6 && !lrg_swimmer_component_is_climbing (story->swimmer) && lrg_swimmer_component_is_standing (story->swimmer) &&
-		    fabsf (man[2] - raft[2]) < 1.5f)
+		if (t > LEAPS - 0.6 && t > story->leapt + 0.8 && lrg_swimmer_component_is_standing (story->swimmer))
 		{
 			LrgDynamicsWorld *physics = lrg_world3d_get_physics (story->world);
-			const gfloat      up[3] = { 0.0f, 300.0f, 130.0f };
+			const gfloat      up[3] = { 0.0f, 300.0f, 200.0f };
 
 			lrg_dynamics_world_apply_impulse (physics, lrg_swimmer_component_get_body_id (story->swimmer), up, NULL, NULL);
+			story->leapt = t;
 		}
 	}
-	else if (t >= LEAPS + 2.0 && t < DIVES)
+	else if (t >= LEAPS && t < DIVES)
 	{
 		for (k = 0; k < 3; k += 2)
 			way[k] = raft[k] - man[k];
@@ -418,6 +420,34 @@ run_picture (Story              *story,
 	return 0;
 }
 
+static int
+run_tell (Story *story)
+{
+	guint i = 0;
+
+	while (story->time < ENDS)
+	{
+		LrgSwimmerState s;
+		gfloat          raft[3];
+		gfloat          man[3];
+
+		step (story);
+		if (++i % 60 != 0)
+			continue;
+		lrg_swimmer_get_state (lrg_swimmer_component_get_swimmer (story->swimmer), &s);
+		lrg_entity3d_get_world_position (story->hull, raft);
+		lrg_entity3d_get_world_position (story->person, man);
+		g_print ("%4.0f s  waves %.2f m  raft %6.2f %5.2f %6.2f with %3.0f l  feet %6.2f %5.2f %6.2f  stroke %u  oxygen %.2f  urge %.2f  %s\n", story->time,
+		         (gdouble) lrg_sea_get_significant_height (lrg_ocean_get_sea (lrg_ocean_component_get_ocean (story->ocean))), (gdouble) raft[0],
+		         (gdouble) raft[1], (gdouble) raft[2], 1e3 * lrg_deck_water_get_volume (lrg_raft_component_get_water (story->raft)), (gdouble) man[0],
+		         (gdouble) man[1], (gdouble) man[2], s.stroke, (gdouble) s.oxygen, (gdouble) s.urge,
+		         lrg_swimmer_component_is_climbing (story->swimmer)    ? "climbs"
+		         : lrg_swimmer_component_is_standing (story->swimmer) ? "stands"
+		                                                               : "");
+	}
+	return 0;
+}
+
 /* The same frames with and without the ocean: what is left is the ocean's. */
 static int
 run_measure (Story              *story,
@@ -544,6 +574,7 @@ main (int    argc,
 	static gint                   width = 1280;
 	static gint                   height = 720;
 	static gboolean               measure = FALSE;
+	static gboolean               tell = FALSE;
 	static gchar                **rest = NULL;
 	const GOptionEntry            entries[] = {
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film to FILE (needs ffmpeg)", "FILE" },
@@ -551,6 +582,7 @@ main (int    argc,
 		{ "to", 0, 0, G_OPTION_ARG_DOUBLE, &to, "Where it ends", "SECONDS" },
 		{ "picture", 'p', 0, G_OPTION_ARG_DOUBLE, &moment, "Write the picture of a moment to a file", "SECONDS" },
 		{ "measure", 'm', 0, G_OPTION_ARG_NONE, &measure, "Print what a frame costs", NULL },
+		{ "tell", 't', 0, G_OPTION_ARG_NONE, &tell, "Print what happens and draw nothing", NULL },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &width, "Of films and pictures", "PIXELS" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &height, "Of films and pictures", "PIXELS" },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "The examples' data", "DIR" },
@@ -573,7 +605,7 @@ main (int    argc,
 	width = CLAMP (width, 64, 7680) & ~1;
 	height = CLAMP (height, 64, 4320) & ~1;
 	SetTraceLogLevel (LOG_WARNING);
-	if (film != NULL || moment >= 0.0 || measure)
+	if (film != NULL || moment >= 0.0 || measure || tell)
 		SetConfigFlags (FLAG_WINDOW_HIDDEN);
 	window = grl_window_new (width, height, "ocean");
 	if (!IsWindowReady ())
@@ -582,7 +614,7 @@ main (int    argc,
 		return 1;
 	}
 	SetTargetFPS (0);
-	if (!open_story (&story, data != NULL ? data : "data", film != NULL || moment >= 0.0 || measure, &error))
+	if (!open_story (&story, data != NULL ? data : "data", film != NULL || moment >= 0.0 || measure || tell, &error))
 	{
 		g_printerr ("ocean: %s\n", error->message);
 		return 1;
@@ -592,6 +624,8 @@ main (int    argc,
 		status = run_film (&story, renderer, film, from, to, width, height);
 	else if (moment >= 0.0)
 		status = run_picture (&story, renderer, rest != NULL && rest[0] != NULL ? rest[0] : "ocean.png", moment, width, height);
+	else if (tell)
+		status = run_tell (&story);
 	else if (measure)
 		status = run_measure (&story, renderer, width, height);
 	else

@@ -162,6 +162,25 @@ gboolean lrg_deck_water_get_center (LrgDeckWater *self,
                                     gfloat       *out);
 
 /**
+ * lrg_deck_water_get_kept_out:
+ * @self: an #LrgDeckWater
+ * @out: (out caller-allocates) (array fixed-size=3): its middle, in the boat's
+ *   frame
+ *
+ * How much of the water outside the sides and the floor keep out: what stood in
+ * the well if it stood there as high as beside it.  Its weight is what carries an
+ * open boat, whose planks alone would sink; what is in the boat weighs against
+ * it.
+ *
+ * Returns: m3
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_deck_water_get_kept_out (LrgDeckWater *self,
+                                     gfloat       *out);
+
+/**
  * lrg_deck_water_get_level:
  * @self: an #LrgDeckWater
  * @x: in the boat's frame

@@ -38,6 +38,9 @@ struct _LrgDeckWater
 	gdouble off;
 	gdouble inflow;
 	gdouble place[3];
+	gdouble beside[4];    /* the level outside each side, in the boat's frame */
+	gboolean afloat;      /* there is water at some side */
+	gboolean under;       /* and over all of the rim */
 };
 
 G_DEFINE_FINAL_TYPE (LrgDeckWater, lrg_deck_water, G_TYPE_OBJECT)
@@ -191,6 +194,8 @@ lrg_deck_water_advance (LrgDeckWater     *self,
 	gdouble       out = 0.0;
 	gdouble       outside = 0.0;
 	guint         n_outside = 0;
+	guint         wet_sides = 0;
+	guint         n_under = 0;
 	guint         k, i, side;
 
 	g_return_if_fail (LRG_IS_DECK_WATER (self));
@@ -237,6 +242,8 @@ lrg_deck_water_advance (LrgDeckWater     *self,
 		const guint   along = 2 - across;
 		const gdouble sign = side % 2 ? 1.0 : -1.0;
 		const gdouble width = size_of (self, along) / SIDES;
+		gdouble       level = 0.0;
+		guint         n = 0;
 
 		for (i = 0; i < SIDES; i++)
 		{
@@ -248,7 +255,8 @@ lrg_deck_water_advance (LrgDeckWater     *self,
 			gdouble y;
 
 			local[1] = self->max[1];
-			local[across] = side % 2 ? self->max[across] : self->min[across];
+			/* just outside */
+			local[across] = side % 2 ? self->max[across] + 0.02 : self->min[across] - 0.02;
 			local[along] = self->min[along] + (i + 0.5) * width;
 			for (k = 0; k < 3; k++)
 				world[k] = (gfloat) (m[k] * local[0] + m[4 + k] * local[1] + m[8 + k] * local[2] + m[12 + k]);
@@ -261,6 +269,10 @@ lrg_deck_water_advance (LrgDeckWater     *self,
 
 				outside += y;
 				n_outside++;
+				n_under += y > world[1] ? 1 : 0;
+				/* straight up in the boat, as far as it is not on its side */
+				level += self->max[1] + CLAMP ((y - world[1]) / MAX (m[5], 0.3f), -1e4, 1e4);
+				n++;
 				/* water that runs at the side climbs it by v2 / 2g */
 				for (k = 0; k < 3; k++)
 					run += -sign * m[across * 4 + k] * ((isfinite (v[k]) ? v[k] : 0.0f) - (isfinite (velocity[k]) ? velocity[k] : 0.0f));
@@ -278,7 +290,15 @@ lrg_deck_water_advance (LrgDeckWater     *self,
 			else
 				out += weir (inside) * width;
 		}
+		self->beside[side] = n > 0 ? level / n : self->min[1] - 1.0;
+		wet_sides += n > 0 ? 1 : 0;
 	}
+	/* A boat on its side keeps nothing out, and nothing in.  Under water it does
+	 * not matter how it lies: what is in it weighs nothing there. */
+	self->under = n_under == 4 * SIDES;
+	self->afloat = wet_sides > 0 && m[5] > 0.2f;
+	if (!self->under && m[5] <= 0.2f)
+		out += self->volume / 0.5;
 	if (in > 0.0)
 		for (k = 0; k < 3; k++)
 			self->place[k] /= in;
@@ -360,6 +380,47 @@ lrg_deck_water_get_center (LrgDeckWater *self,
 	for (k = 0; k < 3; k++)
 		out[k] = (gfloat) self->center[k];
 	return self->volume > 0.0;
+}
+
+gdouble
+lrg_deck_water_get_kept_out (LrgDeckWater *self,
+                             gfloat       *out)
+{
+	const gdouble part = LRG_IS_DECK_WATER (self) ? size_of (self, 0) * size_of (self, 2) / (COLUMNS * COLUMNS) : 0.0;
+	gdouble       sum = 0.0;
+	gdouble       c[3] = { 0.0, 0.0, 0.0 };
+	guint         i, j, k;
+
+	g_return_val_if_fail (LRG_IS_DECK_WATER (self), 0.0);
+	g_return_val_if_fail (out != NULL, 0.0);
+	out[0] = out[1] = out[2] = 0.0f;
+	if (self->under)
+	{
+		for (k = 0; k < 3; k++)
+			out[k] = (gfloat) (0.5 * (self->min[k] + self->max[k]));
+		return room (self);
+	}
+	if (!self->afloat)
+		return 0.0;
+	for (j = 0; j < COLUMNS; j++)
+		for (i = 0; i < COLUMNS; i++)
+		{
+			const gdouble u = (i + 0.5) / COLUMNS;
+			const gdouble v = (j + 0.5) / COLUMNS;
+			const gdouble mean = 0.25 * (self->beside[0] + self->beside[1] + self->beside[2] + self->beside[3]);
+			const gdouble level = mean + (self->beside[1] - self->beside[0]) * (u - 0.5) + (self->beside[3] - self->beside[2]) * (v - 0.5);
+			const gdouble d = CLAMP (level - self->min[1], 0.0, size_of (self, 1));
+
+			sum += d;
+			c[0] += d * (self->min[0] + u * size_of (self, 0));
+			c[1] += d * (self->min[1] + 0.5 * d);
+			c[2] += d * (self->min[2] + v * size_of (self, 2));
+		}
+	if (!(sum > 0.0))
+		return 0.0;
+	for (k = 0; k < 3; k++)
+		out[k] = (gfloat) (c[k] / sum);
+	return sum * part;
 }
 
 gfloat

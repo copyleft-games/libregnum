@@ -1,0 +1,92 @@
+* Ocean Module
+:PROPERTIES:
+:CUSTOM_ID: ocean-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Ocean
+#+end_quote
+
+Open water and people in it. A sea grows with the wind by measured spectra; whatever floats, swims, sounds or is drawn asks the same waves. Things make wakes, waves break on beaches and come over the side of a boat, where the water stays and weighs. People float by their lungs, swim, dive, get short of breath and cold. Since 0.36, part of [[file:../../epics/air.org][the Air epic]]. Nothing runs unless a level or a game asks for it.
+
+- [[file:sea.org][The sea]]: =LrgSea=, =LrgSeaPatch=, =LrgSurf= and =LrgOcean=, which joins them
+- [[file:look.org][How it looks and sounds]]: from above, from below, murk, caustics; =LrgOceanSound=
+- [[file:raft.org][Rafts and boats]]: =LrgRaftComponent=, =LrgRaftPartComponent=, =LrgDeckWater=
+- [[file:swimmer.org][Swimmers]]: =LrgSwimmer=, =LrgSwimmerComponent=, =LrgDecompression=
+
+*Headers* - =ocean/*.h= (through =<libregnum.h>=)
+
+[[file:images/raft.png]]
+
+A raft of barrels and planks in a growing sea (=examples/ocean=).
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: ocean-level
+:END:
+#+begin_src yaml
+- name: Ocean                          # its height is the still water's
+  transform: {location: [0, 0, 0]}
+  components:
+    - {type: ocean3d, props: {wind-speed: 9, wind-direction: 25, swell-height: 0.8, depth: 40}}
+- name: Raft
+  transform: {location: [0, 0.2, 0]}
+  components:
+    - {type: raft3d, props: {well-length: 3.8, well-width: 2.8, well-height: 0.3, well-floor: 0.35}}
+  children:
+    - name: Barrel
+      transform: {location: [0, 0, 1.1]}
+      components: [{type: raft-part3d, props: {kind: barrel, size-x: 0.9, size-y: 0.58}}]
+- name: Player
+  transform: {location: [0, 0.6, 0]}
+  components:
+    - {type: swimmer3d, props: {training: 0.4}}
+    - {type: person3d, props: {person-path: people/alex.person.yaml}}
+#+end_src
+
+Any body of the level's physics floats in the ocean, together with those in a =liquid3d=.
+
+=ocean3d= (=LrgOceanComponent=, =lrg_ocean_component_new()=, =lrg_ocean_component_find()=):
+
+| Property | Default | |
+|----------+---------+-|
+| =wind-speed=, =wind-direction= | 7, 0 | m/s at 10 m; degrees, 0 along x, 90 along z |
+| =follow-wind= | yes | takes the wind of an =air-flow3d= instead |
+| =fetch=, =hours= | 1e6 m, -1 | open water upwind, and how long the wind has blown at the start; below 0 as long as it takes |
+| =growth= | 1 | how much faster than in nature the sea follows another wind; a gale needs half a day |
+| =spectrum=, =peakedness=, =seed= | jonswap, 3.3, 1 | |
+| =swell-height=, =swell-period=, =swell-direction= | 0.5 m, 10 s, 30 | |
+| =depth= | 50 m | for the waves, and where the level has no ground |
+| =current-x=, =current-z= | 0 | m/s |
+| =tide-range=, =tide-period=, =tide-phase=, =tide-current-x=, =tide-current-z= | 0, 44714 s, 0.25 | phase 0 is high water |
+| =ground= | yes | terrain, landscapes and static bodies are the ground |
+| =near-cells=, =near-cell= | 128, 0.5 m | the water in which things make waves; 0 for none |
+| =surf-cells=, =surf-cell= | 128, 0.75 m | the water that breaks on beaches; 0 for none |
+| =algae=, =sediment= | 0.1 mg/m^{3}, 0 g/m^{3} | what makes it murky |
+| =quality= | 0.6 | how fine the surface is drawn; below 0.4 it does not reflect what stands on it |
+| =floating=, =lens-drops= | yes | |
+
+Wakes, surf and foam are worked out around the camera, or where =lrg_ocean_component_set_focus()= says. =lrg_ocean_component_get_ocean()=, =lrg_ocean_component_get_surface()= and =lrg_ocean_component_get_buoyancy()= give what it is made of. Waves, tide and time are saved with a game (=LrgSaveable=).
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: ocean-cost
+:END:
+See [[file:look.org::#ocean-look-cost][the drawing]]. On the processor, one step of 1/60 s, one thread, an x86-64 machine with AVX2 that others used too:
+
+| Part | ms |
+|------+----|
+| Near water, 128 x 128 cells | 0.18 |
+| Near water, 256 x 256 | 0.85 |
+| Surf, 128 x 128 cells of 0.75 m, breaking | 1.8 |
+| The level =ocean/raft.rlevel= without people | see =ocean --measure= |
+
+Water that is calm costs nothing, nor does surf far from a shore.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: ocean-limits
+:END:
+- One ocean a level, at one height; one square of near water.
+- The water does not know of =LrgLiquidParticles=: what comes over the side is a layer in the boat and drops that are seen, not 3D water.
+- It is always air that is breathed above the water: the gas of a room is not asked for yet (=lrg_swimmer_set_surroundings()= is where it would come in).
+- Oil on the sea, ice, and boats that plane are not there.

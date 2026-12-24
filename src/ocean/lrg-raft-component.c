@@ -478,7 +478,7 @@ is_in_well (const gfloat *point,
 
 	for (k = 0; k < 3; k++)
 		p[k] = m[k * 4] * d[0] + m[k * 4 + 1] * d[1] + m[k * 4 + 2] * d[2];
-	return fabsf (p[0]) < 0.5f * self->well[0] && fabsf (p[2]) < 0.5f * self->well[2] && p[1] > self->well_floor - 0.02f &&
+	return fabsf (p[0]) < 0.5f * self->well[0] - 0.005f && fabsf (p[2]) < 0.5f * self->well[2] - 0.005f && p[1] > self->well_floor - 0.02f &&
 	       p[1] < self->well_floor + self->well[1];
 }
 
@@ -714,6 +714,20 @@ lrg_raft_component_fixed_update (LrgComponent *component,
 			a[k] = (v[k] - self->before[k]) / step;
 		lrg_deck_water_advance (self->water, self->now, v, a, 9.81f, water_beside, self, step);
 		weigh (self, FALSE);
+		{
+			/* what the sides keep out carries */
+			const gfloat *m = self->now;
+			gfloat        at[3];
+			gfloat        p[3];
+			const gfloat  lift[3] = { 0.0f, (gfloat) (lrg_deck_water_get_kept_out (self->water, at) * 1025.0 * 9.81), 0.0f };
+
+			if (lift[1] > 0.0f)
+			{
+				for (k = 0; k < 3; k++)
+					p[k] = m[k] * at[0] + m[4 + k] * at[1] + m[8 + k] * at[2] + m[12 + k];
+				lrg_dynamics_world_apply_force_at_point (self->physics, self->body, lift, p, NULL);
+			}
+		}
 	}
 	else
 		forget_ocean (self);
