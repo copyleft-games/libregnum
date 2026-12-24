@@ -389,7 +389,7 @@ climb (LrgSwimmerComponent *self,
 
 	lrg_swimmer_get_state (self->swimmer, &state);
 	self->climbed += step;
-	if (!state.conscious || self->climbed > 5.0f || (self->ledge != NOBODY && !lrg_dynamics_world_get_body_kind (self->physics, self->ledge, &kind, NULL)))
+	if (!state.conscious || self->climbed > 20.0f || (self->ledge != NOBODY && !lrg_dynamics_world_get_body_kind (self->physics, self->ledge, &kind, NULL)))
 		return FALSE;
 	from_body (self, self->ledge, self->edge, edge);
 	from_body (self, self->ledge, self->outside, hangs);
@@ -417,10 +417,16 @@ climb (LrgSwimmerComponent *self,
 	/* what arms can do: a pull-up and a little more, less when cold or spent,
 	 * and wet clothes hang on them as well */
 	most = 1.5f * 9.81f * self->mass * MAX (state.strength, 0.0f);
-	len = sqrtf (force[0] * force[0] + force[1] * force[1] + force[2] * force[2]);
-	if (len > most)
-		for (k = 0; k < 3; k++)
-			force[k] *= most / len;
+	/* first to hold on, then to pull: who is spent hangs on the edge, half
+	 * carried by the water, until there is breath for more */
+	len = hypotf (force[0], force[2]);
+	if (len > 0.6f * most)
+	{
+		force[0] *= 0.6f * most / len;
+		force[2] *= 0.6f * most / len;
+		len = 0.6f * most;
+	}
+	force[1] = CLAMP (force[1], -sqrtf (most * most - len * len), sqrtf (most * most - len * len));
 	push (self, force, self->ledge, edge);
 	return TRUE;
 }

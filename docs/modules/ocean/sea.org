@@ -47,7 +47,7 @@ Up to =LRG_SEA_MAX_WAVES= (128) waves, each with its own length, way and speed, 
 - Directions spread about the wind as Mitsuyasu and others (1975) measured.
 - Swell comes on top (=lrg_sea_set_swell()=).
 
-A new =lrg_sea_set_wind()= makes waves grow or die from then on, at nature's pace or faster (=lrg_sea_set_growth()=); =lrg_sea_settle()= gives at once what some hours make. =lrg_sea_set_waves()= takes waves of your own, for a tank. =lrg_sea_set_n_waves()= is the quality. The rest: =lrg_sea_new()=, =lrg_sea_advance()=, =lrg_sea_set_depth()=, =lrg_sea_get_depth()=, =lrg_sea_set_level()=, =lrg_sea_get_level()=, =lrg_sea_set_seed()=, =lrg_sea_get_wind()=, =lrg_sea_get_peak_period()=, =lrg_sea_get_whitecaps()=, =lrg_sea_get_mean_square_slope()=, =lrg_sea_get_n_waves()=, =lrg_sea_get_wave()=, =lrg_sea_wave_number()=.
+A new =lrg_sea_set_wind()= makes waves grow or die from then on, at nature's pace or faster (=lrg_sea_set_growth()=): the energy that is there stays, so a gust or a lull of seconds changes nothing; =lrg_sea_settle()= gives at once what some hours make. =lrg_sea_set_waves()= takes waves of your own, for a tank. =lrg_sea_set_n_waves()= is the quality. The rest: =lrg_sea_new()=, =lrg_sea_advance()=, =lrg_sea_set_depth()=, =lrg_sea_get_depth()=, =lrg_sea_set_level()=, =lrg_sea_get_level()=, =lrg_sea_set_seed()=, =lrg_sea_get_wind()=, =lrg_sea_get_peak_period()=, =lrg_sea_get_whitecaps()=, =lrg_sea_get_mean_square_slope()=, =lrg_sea_get_n_waves()=, =lrg_sea_get_wave()=, =lrg_sea_wave_number()=.
 
 =lrg_sea_sample()= fills an =LrgSeaPoint= (=lrg_sea_point_copy()=, =lrg_sea_point_free()=, =lrg_sea_point_get_type()=): surface, pressure, velocity and acceleration of the water at any depth; =lrg_sea_get_height()= only the surface. It is linear theory told by where water was at rest, so crests are sharp and troughs flat by just what Stokes' second order gives, the drawn surface and the one that bodies feel are the same, and what floats along drifts as Stokes (1847) says.
 
@@ -57,7 +57,7 @@ A new =lrg_sea_set_wind()= makes waves grow or die from then on, at nature's pac
 :END:
 The waves that things make themselves, in a square around the player (=lrg_sea_patch_new()=). They are added to the sea's, which pass through it, so there is no edge where near water begins. They are solved wave by wave with a Fourier transform: a step is right for any length and any time. A fifth of the square at each side takes them out again.
 
-A body that floats is a pressure as high as the water it displaces (=lrg_sea_patch_hold()=); when it moves or bobs, that makes waves, and what they do to its hull is what making them costs. =lrg_sea_patch_push()= is a blow. Steep waves break and give foam. In an ocean this happens by itself, for bodies at least two cells wide; smaller ones only feel the waves of others. Its places are where the water was at rest: what drifts with sea and current makes no wake.
+A body that floats is a pressure as high as the water it displaces (=lrg_sea_patch_hold()=); when it moves or bobs, that makes waves, and what they do to its hull is what making them costs. =lrg_sea_patch_push()= is a blow. Steep waves break and give foam. In an ocean this happens by itself, for bodies at least two cells wide; smaller ones only feel the waves of others. Its places are where the water was at rest: what drifts with sea and current makes no wake. What moves through the water faster than a metre a second takes air in (Chanson 1996) and leaves it white, four times as fast all white; how white between them is an estimate.
 
 =lrg_sea_patch_set_water()=, =lrg_sea_patch_set_current()=, =lrg_sea_patch_move_to()=, =lrg_sea_patch_advance()=, =lrg_sea_patch_sample()=, =lrg_sea_patch_get_heights()=, =lrg_sea_patch_get_corner()=, =lrg_sea_patch_get_n_cells()=, =lrg_sea_patch_get_cell_size()=, =lrg_sea_patch_get_energy()=, =lrg_sea_patch_is_calm()=.
 
@@ -104,7 +104,8 @@ All numbers are in [[file:../air/physics.org][the table of physics]], area "ocea
 :CUSTOM_ID: ocean-sea-limits
 :END:
 - The waves do not know of each other: no four-wave exchange, and none is bent or stopped by islands and boats. A raft lies in the same waves on its lee side.
-- Near a shore the sea's waves are only made lower; bending towards the beach and the swash are the surf's, in its square, and at that square's sides in shallow water one can see where they meet.
+- Near a shore the sea's waves are only made lower; bending towards the beach and the swash are the surf's, in its square, and at that square's sides in shallow water one can see where they meet; further off a beach has a white edge that does not run up and down.
+- A ship longer than about a third of the near water has a wake that is cut off by its sides: take larger cells (=near-cell=).
 - Surf has no dispersion: short waves steepen too soon. Breakers do not curl over; they are steps of white water.
 - The near water is linear and as deep everywhere as in its middle.
 - A gale's growth is right with time or fetch, not both at once with a wind that changes; how fast waves die away is an estimate.

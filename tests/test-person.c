@@ -817,7 +817,7 @@ static void
 test_swim (void)
 {
 	Stage  s;
-	gfloat before[3], p[3], q[3];
+	gfloat before[3], p[3], q[3], foot[3];
 	gfloat highest = -10.0f;
 	guint  i;
 
@@ -837,6 +837,18 @@ test_swim (void)
 	run (&s, 0.1f, 0.0f);
 	lrg_person_component_get_bone_position (s.person, "hand.R", p);
 	g_assert_true (isfinite (p[0]) && isfinite (p[1]) && isfinite (p[2]));
+	/* out of the water: hands on an edge that is as high as the hips, a foot
+	 * upon it when it is as high as the shins */
+	lrg_person_component_get_bone_position (s.person, "head", q);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_CLIMB, 0.60f, 1.0f);
+	run (&s, 1.5f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", p);
+	lrg_person_component_get_bone_position (s.person, "foot.L", foot);
+	g_assert_cmpfloat_with_epsilon ((p[1] - foot[1]) / (q[1] - foot[1]), 0.60f / 0.9f, 0.08f);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_CLIMB, 0.25f, 1.0f);
+	run (&s, 0.5f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "foot.L", p);
+	g_assert_cmpfloat (p[1], >, foot[1] + 0.25f);
 	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_TREAD, 0.0f, 0.0f);
 	run (&s, 1.0f, 0.0f);
 	lrg_person_component_get_bone_position (s.person, "hand.R", p);

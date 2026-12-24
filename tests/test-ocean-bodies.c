@@ -123,7 +123,7 @@ test_white_wake (void)
 		stage_close (&stage);
 	}
 	g_assert_cmpfloat (behind[0], <, 0.05f);
-	g_assert_cmpfloat (behind[1], >, 0.5f);
+	g_assert_cmpfloat (behind[1], >, 0.4f);
 	g_assert_cmpfloat (behind[2], <, 0.05f);
 }
 

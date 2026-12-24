@@ -27,7 +27,7 @@ Rings of cells around the camera, each twice as coarse as the one inside, out to
 :END:
 =lrg_ocean_set_murk()= says what is in it: algae and sediment. From that follow absorption and scattering at three wavelengths (=lrg_ocean_get_optics()=) and how far one sees (=lrg_ocean_get_sight()=): 80 m where nothing is in it, an arm in a river. Red goes first with depth, blue last. Under water everything fades into that colour with distance; the sun's pattern on the ground is drawn by sending light through the ripples, so that its mean stays 1, and it stands in the water as beams.
 
-When the camera comes up, water runs off the lens for six seconds (=lens-drops=). Spray flies where waves come over a side, where things fall in and where hands strike; breath rises as bubbles.
+When the camera comes up, water runs off the lens for six seconds (=lens-drops=). Spray flies where waves come over a side, where things fall in and where hands strike: a crown of drops and torn white water, foam and rings around it, and clouds of air that go down and rise again; breath rises as bubbles. How much of it there is goes with the size and the square of the speed, and is an estimate.
 
 ** LrgOceanSound
 :PROPERTIES:

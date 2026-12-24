@@ -303,7 +303,7 @@ stamp_foam (LrgOcean *self,
 }
 
 /* Water that runs along something faster than about a metre a second takes air
- * in (Chanson 1996); three times as fast it is white.  @at is where the body is in
+ * in (Chanson 1996); four times as fast it is white.  @at is where the body is in
  * the water at rest, @last where it was: so what drifts along has no such wake. */
 static void
 churn (LrgOcean               *self,
@@ -314,7 +314,7 @@ churn (LrgOcean               *self,
 	const gdouble way[2] = { at[0] - last[0], at[1] - last[1] };
 	const gdouble far = hypot (way[0], way[1]);
 	const gdouble speed = self->step > 0.0 ? far / self->step : 0.0;
-	const gfloat  white = (gfloat) CLAMP ((speed - CHURNS) / (2.0 * CHURNS), 0.0, 1.0);
+	const gfloat  white = (gfloat) CLAMP ((speed - CHURNS) / (3.0 * CHURNS), 0.0, 1.0);
 	gfloat        length;
 	gfloat        width;
 	gfloat        along;

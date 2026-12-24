@@ -77,10 +77,12 @@ See [[file:look.org::#ocean-look-cost][the drawing]]. On the processor, one step
 |------+----|
 | Near water, 128 x 128 cells | 0.18 |
 | Near water, 256 x 256 | 0.85 |
-| Surf, 128 x 128 cells of 0.75 m, breaking | 1.8 |
+| Surf, 128 x 128 cells of 0.75 m, breaking | 1.7 |
 | A step of the level =ocean/raft.rlevel=: raft, cargo, person, water, sound | 3 to 9 |
 
 Water that is calm costs nothing, nor does surf far from a shore.
+
+Static bodies as a ground are looked at with rays. The first step of a level looks at all that is near, tens of milliseconds; after that it is some dozens a step, ahead of the player, and what is built or blown away is seen some fifteen seconds later. A player who is put down elsewhere pays for a first step again. Terrain and landscapes answer without rays. Near water of 256 x 256 cells works out its waves anew when the depth below it changes by a twentieth, about 5 ms; 128 x 128 takes a quarter of that.
 
 ** Limits
 :PROPERTIES:

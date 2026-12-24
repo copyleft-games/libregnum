@@ -69,7 +69,8 @@ void lrg_swimmer_component_steer (LrgSwimmerComponent *self,
  * @self: an #LrgSwimmerComponent
  *
  * Climbs onto what is right ahead: a raft, a quay, a rock.  It has to be within
- * reach and the arms have to have the strength; a raft is pushed down by it.
+ * reach, with room over it and nothing over the head, and the arms have to have
+ * the strength; a raft is pushed down by it.
  *
  * Returns: %TRUE when there is something to climb
  *

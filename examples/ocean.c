@@ -55,7 +55,7 @@ typedef struct
 #define LEAPS  (24.0)      /* over the side */
 #define DIVES  (28.0)
 #define CROSS  (31.0)      /* under the raft */
-#define RISEN  (38.0)
+#define RISEN  (36.5)
 #define BACK   (42.0)
 #define ENDS   (56.0)
 
@@ -176,7 +176,7 @@ direct (Story *story)
 		if (t > LEAPS - 0.6 && t > story->leapt + 0.8 && lrg_swimmer_component_is_standing (story->swimmer))
 		{
 			LrgDynamicsWorld *physics = lrg_world3d_get_physics (story->world);
-			const gfloat      up[3] = { 0.0f, 300.0f, 200.0f };
+			const gfloat      up[3] = { 0.0f, 225.0f, 210.0f };
 
 			lrg_dynamics_world_apply_impulse (physics, lrg_swimmer_component_get_body_id (story->swimmer), up, NULL, NULL);
 			story->leapt = t;
