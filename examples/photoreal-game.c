@@ -788,13 +788,19 @@ start (Game         *game,
 
 static void
 save_frame (const gchar *directory,
-            guint        number)
+            guint        number,
+            gint         width,
+            gint         height)
 {
 	g_autofree gchar *path = g_strdup_printf ("%s/frame-%04u.png", directory, number);
 	Image             picture;
 
 	rlDrawRenderBatchActive ();
-	picture = LoadImageFromScreen ();
+	picture.width = width;
+	picture.height = height;
+	picture.mipmaps = 1;
+	picture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+	picture.data = rlReadScreenPixels (width, height);
 	if (!ExportImage (picture, path))
 		g_printerr ("photoreal-game: cannot write %s\n", path);
 	UnloadImage (picture);
@@ -840,6 +846,26 @@ draw_world (Game *game,
 	grl_draw_texture_pro (texture, &from, &to, &corner, 0.0f, &white);
 	rlDrawRenderBatchActive ();
 	rlEnableColorBlend ();
+}
+
+/* A frame of the demonstration as large as asked for: a window is no larger
+ * than its screen. */
+static void
+draw_demo (Game        *game,
+           gint         height,
+           const gchar *directory,
+           guint        number)
+{
+	const gint width = height * 16 / 9;
+
+	if (game->picture == NULL)
+		game->picture = grl_render_texture_new (width, height);
+	lrg_world3d_renderer_render (game->renderer, game->world, NULL, game->picture, width, height);
+	grl_render_texture_begin (game->picture);
+	lrg_cutscene_director_draw (game->director, width, height);
+	if (directory != NULL)
+		save_frame (directory, number, width, height);
+	grl_render_texture_end (game->picture);
 }
 
 /* Pictures of the world as it stands, one after the other as in a game;
@@ -1113,7 +1139,8 @@ main (int   argc,
 			play_demo (&game, &in);
 			in.photo = photo_at >= 0.0 && (gdouble) game.time < photo_at + 0.5 / 30.0 &&
 			           (gdouble) game.time >= photo_at - 0.5 / 30.0;
-			lrg_world3d_renderer_set_frame_time (game.renderer, 1000.0f * delta);
+			/* saving takes longer than drawing: do not measure it */
+			lrg_world3d_renderer_set_frame_time (game.renderer, 1000.0f / 60.0f);
 		}
 		else
 			read_controls (&game, &in);
@@ -1132,13 +1159,16 @@ main (int   argc,
 
 		BeginDrawing ();
 		ClearBackground (BLACK);
-		draw_world (&game, demo != NULL ? 0 : lines);
-		draw_hud (&game);
+		if (demo != NULL)
+			draw_demo (&game, height, frame % (guint) every == 0 ? demo : NULL, frame);
+		else
+		{
+			draw_world (&game, lines);
+			draw_hud (&game);
+			lrg_cutscene_director_draw (game.director, GetScreenWidth (), GetScreenHeight ());
+		}
 		if (frame == 1)
 			g_print ("ready after %.1f s\n", GetTime ());
-		lrg_cutscene_director_draw (game.director, GetScreenWidth (), GetScreenHeight ());
-		if (demo != NULL && frame % (guint) every == 0)
-			save_frame (demo, frame);
 		EndDrawing ();
 	}
 	while (lrg_path_tracer_is_running (game.tracer))

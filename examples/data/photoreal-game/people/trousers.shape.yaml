@@ -12,7 +12,7 @@ shape:
     - type: union
       smooth: 0.030
       children:
-        - {type: ellipsoid, name: seat, radii: [0.088, 0.095, 0.130], location: [0.002, 0.945, 0]}
+        - {type: ellipsoid, name: seat, radii: [0.080, 0.095, 0.124], location: [0.008, 0.945, 0]}
         - type: mirror
           axis: z
           smooth: 0.015
@@ -20,7 +20,7 @@ shape:
             - type: union
               smooth: 0.022
               children:
-                - {type: round-cone, name: thigh, from: [0.002, 0.840, 0.088], to: [0.000, 0.520, 0.100], radius: 0.086, radius2: 0.072}
+                - {type: round-cone, name: thigh, from: [0.010, 0.840, 0.086], to: [0.000, 0.520, 0.100], radius: 0.068, radius2: 0.071}
                 - {type: round-cone, name: shin, from: [0.000, 0.520, 0.100], to: [-0.022, 0.130, 0.103], radius: 0.070, radius2: 0.066}
                 - {type: torus, name: knee 1, radius: 0.052, radius2: 0.021, location: [-0.004, 0.545, 0.100], rotation: [0.10, 0, 0.24]}
                 - {type: torus, name: knee 2, radius: 0.050, radius2: 0.021, location: [-0.006, 0.488, 0.100], rotation: [-0.10, 0, -0.26]}

@@ -46,7 +46,7 @@ bones:
   - {name: skirt_front_low.L, parent: skirt_front.L, at: [0.143, 0.765, -0.095], to: [0.160, 0.610, -0.102], radius: 0.09}
   - {name: skirt_side.L, parent: hips, at: [0.000, 0.960, -0.165], to: [0.000, 0.765, -0.200], radius: 0.09, follows: upper_leg.L, follow_share: 0.40}
   - {name: skirt_side_low.L, parent: skirt_side.L, at: [0.000, 0.765, -0.200], to: [0.000, 0.610, -0.225], radius: 0.09}
-  - {name: skirt_back.L, parent: hips, at: [-0.128, 0.960, -0.075], to: [-0.153, 0.765, -0.090], radius: 0.09, follows: upper_leg.L, follow_share: 0.25}
+  - {name: skirt_back.L, parent: hips, at: [-0.128, 0.960, -0.075], to: [-0.153, 0.765, -0.090], radius: 0.09, follows: upper_leg.L, follow_share: 0.38}
   - {name: skirt_back_low.L, parent: skirt_back.L, at: [-0.153, 0.765, -0.090], to: [-0.168, 0.610, -0.100], radius: 0.09}
   - {name: scarf1, parent: chest, at: [0.115, 1.410, -0.030], to: [0.126, 1.320, -0.035], radius: 0.03}
   - {name: scarf2, parent: scarf1, at: [0.126, 1.320, -0.035], to: [0.128, 1.225, -0.040], radius: 0.03}
