@@ -110,12 +110,12 @@ variants: 2           # individuals, at most 4
 :END:
 | | |
 |-+-|
-| Ground | A quadtree of squares with one mesh of 32 x 32 cells, from 25 cm to 64 m a cell. A square turns into the coarser one before it is replaced, so nothing pops and there are no cracks. Heights are a texture, finer within 128 units of the middle |
+| Ground | A quadtree of squares with one mesh of 32 x 32 cells, from 25 cm to 64 m a cell, and larger ones as far as the land goes. A square turns into the coarser one before it is replaced, so nothing pops and there are no cracks. Heights are a texture, finer within 128 units of the middle |
 | Grass | Made by the vertex shader in three rings around the eye, denser near it; low on verges, high in meadows, with flowers in company |
 | Trees near | Meshes; the leaves of one detail shrink and grow into those of the next. Leaves let light through and move in the wind |
 | Trees far | Impostors: eight pictures around each individual, taken when the land is loaded, with normals, so they are lit like the meshes. One turns into the next as the eye goes around. All of them are one draw |
 | Shadows | Plants within 85 units cast shadows with their coarsest mesh |
-| Clouds | =cloud-cover= above 0 lets the shadows of clouds drift over everything the renderer lights ([[file:../weather/index.org][LrgGroundOverlay]]) |
+| Clouds | =cloud-cover= above 0 lets the shadows of clouds drift over everything the renderer lights, as long as the component is enabled and in its world ([[file:../weather/index.org][LrgGroundOverlay]]) |
 
 All of it takes part in the depth prepass, ambient occlusion, soft shadows, reflections on puddles and temporal antialiasing of an [[file:render-quality.org][LrgRenderQuality]]. Far hills fade into the sky behind them with =sky: 0.9= in the level's =fog:= block ([[file:../lighting/environment.org][lrg_environment_set_fog_sky()]]). With an [[file:../weather/wet-weather.org][LrgWetWeather]] in the environment the weather says how much water stands on roads and yards; the ground gets damp, and drops draw rings on it. [[file:ray-tracing.org][Ray traced reflections]] show the ground and the nearer plants. [[file:../lighting/path-tracer.org][LrgPathTracer]] traces the land too, with as many puddles, with its grass near the eye and trees up to 1100 units away.
 

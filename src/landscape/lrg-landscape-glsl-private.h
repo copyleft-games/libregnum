@@ -64,7 +64,23 @@
     "uniform sampler2D landTint;\n" \
     "uniform sampler2D landRoad;\n" \
     "uniform vec4 landLines;\n"       /* half a road, its shoulder, half a stream, a path */ \
-    "vec2 land_uv(vec2 w) { return ((w + landGrid.x) / landGrid.y + 0.5) / landGrid.z; }\n"
+    "vec2 land_uv(vec2 w) { return ((w + landGrid.x) / landGrid.y + 0.5) / landGrid.z; }\n" \
+    /* A signed distance from a line in a channel of @map, @zero there and
+     * @scale units to 1.  Beyond the end of a line, or half way to another, the
+     * sign flips between samples that are far from any: only where two of them
+     * are no further apart than they say has the line come through.  Elsewhere
+     * the distance has no sign.  Keep in step with lrg-landscape-trace.c. */ \
+    "float land_side(sampler2D map, vec2 uv, int channel, float zero, float scale) {\n" \
+    "    vec2 at = uv * landGrid.z - 0.5, f = fract(at);\n" \
+    "    ivec2 c = ivec2(floor(at)), most = ivec2(int(landGrid.z) - 1);\n" \
+    "    vec4 r;\n" \
+    "    for (int i = 0; i < 4; i++)\n" \
+    "        r[i] = (texelFetch(map, clamp(c + ivec2(i & 1, i >> 1), ivec2(0), most), 0)[channel] - zero) * scale;\n" \
+    "    vec4 a = r.xzxy, b = r.ywzw;\n" \
+    "    vec4 wrong = vec4(lessThan(a * b, vec4(0.0))) * step(vec4(1.05 * landGrid.y + 0.3), abs(a) + abs(b));\n" \
+    "    if (dot(wrong, wrong) > 0.0) r = abs(r);\n" \
+    "    return mix(mix(r.x, r.y, f.x), mix(r.z, r.w, f.x), f.y);\n" \
+    "}\n"
 
 #define LAND_NORMAL_GLSL \
     "vec3 land_normal(vec2 w, vec4 map, float away) {\n" \
@@ -133,16 +149,7 @@ static const gchar land_ground_fragment[] =
     "            else if (d < second) second = d;\n"
     "        }\n"
     "    float e = sqrt(second) - sqrt(best);\n"
-    "    return smoothstep(0.014 + px, 0.002, e) * min(0.016 / (0.008 + px), 1.0);\n"
-    "}\n"
-    /* Whether a signed distance near 0 is a line: beyond its end, or far from
-     * it, the sign flips too, but between samples that are far away. */
-    "bool land_line(sampler2D map, vec2 uv, int channel) {\n"
-    "    ivec2 c = ivec2(floor(uv * landGrid.z - 0.5)), most = ivec2(int(landGrid.z) - 1);\n"
-    "    float a = 0.0;\n"
-    "    for (int i = 0; i < 4; i++)\n"
-    "        a = max(a, abs(texelFetch(map, clamp(c + ivec2(i & 1, i >> 1), ivec2(0), most), 0)[channel] - 0.5));\n"
-    "    return a * 32.0 < 2.6 * landGrid.y;\n"
+    "    return (1.0 - smoothstep(0.002, 0.014 + px, e)) * min(0.016 / (0.008 + px), 1.0);\n"
     "}\n"
     "void main() {\n"
     "    vec3 p = fragPosition;\n"
@@ -153,6 +160,7 @@ static const gchar land_ground_fragment[] =
     "    vec4 splat = texture(landSplat, uv);\n"
     "    vec4 tint = texture(landTint, uv);\n"
     "    vec2 road = texture(landRoad, uv).rg;\n"
+    "    if (abs(road.x) < landLines.x + 4.0) road.x = land_side(landRoad, uv, 0, 0.0, 1.0);\n"
     "    float away = distance(mapCamera, p);\n"
     "    float near = 1.0 - smoothstep(35.0, 90.0, away);\n"
     "    vec3 ng = land_normal(w, map, away);\n"
@@ -161,13 +169,14 @@ static const gchar land_ground_fragment[] =
     "    float k[5];\n"
     "    k[1] = splat.r; k[2] = splat.g; k[3] = splat.b; k[4] = splat.a;\n"
     "    float path = (tint.a - 0.5) * 32.0;\n"
-    "    if (abs(path) < 2.5 && splat.b < 0.5 && land_line(landTint, uv, 3)) {\n"
+    "    if (abs(path) < 2.5 && splat.b < 0.5) {\n"
+    "        path = land_side(landTint, uv, 3, 0.5, 32.0);\n"
     "        float track = (abs(path) - 0.27 * landLines.w) / (0.17 * landLines.w);\n"
     "        k[2] = max(k[2], 1.25 * exp(-track * track) + 0.4 * rough);\n"
     "    }\n"
     "    float stream = (map.b - 0.5) * 32.0;\n"
     "    float bank = abs(stream) - landLines.z;\n"
-    "    if (bank < 2.5 && !land_line(landMap, uv, 2)) bank = 9.0;\n"
+    "    if (bank < 2.5) bank = abs(land_side(landMap, uv, 2, 0.5, 32.0)) - landLines.z;\n"
     "    if (bank < 2.5) k[2] = max(k[2], 1.0 - smoothstep(0.2, 1.2, bank + rough));\n"
     "    float side = abs(road.x);\n"
     "    float verge = side - landLines.x;\n"
@@ -220,7 +229,7 @@ static const gchar land_ground_fragment[] =
     "    if (verge < 0.9) {\n"
     "        float s = road.x < 0.0 ? 17.0 : 53.0;\n"
     "        float worn = noise(vec2(road.y * 0.8, s)) * 0.30 + noise(vec2(road.y * 4.1, s)) * 0.13 + noise(w * 11.0) * 0.05;\n"
-    "        float paved = smoothstep(0.03, -0.03, verge + worn - 0.14);\n"
+    "        float paved = 1.0 - smoothstep(-0.03, 0.03, verge + worn - 0.14);\n"
     "        vec4 t, td;\n"
     "        land_layer(5, w, dx, dy, patch0, t, td);\n"
     "        vec3 tar = t.rgb;\n"
@@ -228,8 +237,9 @@ static const gchar land_ground_fragment[] =
     "        vec2 tb = td.xy * 2.0 - 1.0;\n"
     /* tyres polish two tracks a lane */
     "        float lane = abs(abs(road.x) - landLines.x * 0.5);\n"
-    "        float tyre = exp(-pow((lane - 0.75) / 0.28, 2.0));\n"
-    "        tar *= 1.0 + 0.10 * tyre - 0.07 * exp(-pow(lane / 0.35, 2.0));\n"
+    "        float beside = (lane - 0.75) / 0.28, between = lane / 0.35;\n"
+    "        float tyre = exp(-beside * beside);\n"
+    "        tar *= 1.0 + 0.10 * tyre - 0.07 * exp(-between * between);\n"
     "        tr -= 0.10 * tyre;\n"
     "        tar *= 0.84 + 0.32 * noise(w * 0.23) + 0.10 * (n2 - 0.5);\n"
     /* mended places */
@@ -240,9 +250,9 @@ static const gchar land_ground_fragment[] =
     "            float x0 = landLines.x * (0.35 + 0.3 * lrg_cloud_value(ivec2(cell) + ivec2(8, 60)));\n"
     "            vec2 q = abs(vec2(road.y - c0, side - x0)) - vec2(0.7 + 1.6 * chance, 0.45 + 0.35 * lrg_cloud_value(ivec2(cell)));\n"
     "            float edge = max(q.x, q.y) + 0.04 * (n1 - 0.5);\n"
-    "            float inside = smoothstep(0.015, -0.015, edge);\n"
+    "            float inside = 1.0 - smoothstep(-0.015, 0.015, edge);\n"
     "            tar = mix(tar, vec3(0.255, 0.255, 0.262) * (0.75 + 0.5 * t.a / 0.36), inside * 0.8);\n"
-    "            tar *= 1.0 - 0.5 * smoothstep(0.05, 0.0, abs(edge)) * near;\n"
+    "            tar *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.05, abs(edge))) * near;\n"
     "        }\n"
     /* cracks where it is old */
     "        float old = smoothstep(0.74, 0.92, noise(w * 0.17 + 9.0) + 0.18 * smoothstep(0.5, 1.0, side / landLines.x));\n"
@@ -256,8 +266,8 @@ static const gchar land_ground_fragment[] =
     "        }\n"
     /* paint: lines at the edges and dashes in the middle, half gone */
     "        float px = max(fwidth(road.x), 0.002);\n"
-    "        float line = smoothstep(0.05 + px, 0.05 - px, abs(side - (landLines.x - 0.38)));\n"
-    "        float dash = smoothstep(0.055 + px, 0.055 - px, side) * smoothstep(0.02, 0.0, abs(fract(road.y / 6.0) - 0.25) - 0.24);\n"
+    "        float line = 1.0 - smoothstep(0.05 - px, 0.05 + px, abs(side - (landLines.x - 0.38)));\n"
+    "        float dash = (1.0 - smoothstep(0.055 - px, 0.055 + px, side)) * (1.0 - smoothstep(0.0, 0.02, abs(fract(road.y / 6.0) - 0.25) - 0.24));\n"
     "        float gone = smoothstep(0.30, 0.62, noise(w * 7.0) * 0.45 + n1 * 0.25 + noise(w * 0.7 + 30.0) * 0.45);\n"
     "        float paint = max(line, dash) * (1.0 - 0.85 * gone);\n"
     "        tar = mix(tar, vec3(0.70, 0.69, 0.64) * (0.85 + 0.3 * t.a), paint);\n"
@@ -271,8 +281,8 @@ static const gchar land_ground_fragment[] =
     "            vec2 q = vec2(road.y, road.x) - at;\n"
     "            float r = length(q * vec2(0.8, 1.0)) + 0.14 * (n1 - 0.5) + 0.06 * (noise(w * 9.0) - 0.5);\n"
     "            float size = 0.16 + 2.0 * (ha - 0.86);\n"
-    "            hole = smoothstep(size, size - 0.05, r);\n"
-    "            float rim = smoothstep(0.07, 0.0, abs(r - size + 0.02));\n"
+    "            hole = 1.0 - smoothstep(size - 0.05, size, r);\n"
+    "            float rim = 1.0 - smoothstep(0.0, 0.07, abs(r - size + 0.02));\n"
     "            tb += normalize(q + 1e-4) * rim * 1.1 * near;\n"
     "            tar *= 1.0 - 0.45 * rim;\n"
     "        }\n"
@@ -290,7 +300,7 @@ static const gchar land_ground_fragment[] =
     "        low += 0.10 * smoothstep(landLines.x * 0.62, landLines.x, side) + 0.05 * tyre + 0.55 * hole;\n"
     "        water = smoothstep(0.0, 0.03, low - (1.0 - 0.72 * full));\n"
     "        wet = smoothstep(-0.20, 0.0, low - (1.0 - 0.72 * full));\n"
-    "        water *= smoothstep(0.45, 0.2, verge + 0.9 * rough);\n"
+    "        water *= 1.0 - smoothstep(0.2, 0.45, verge + 0.9 * rough);\n"
     "    } else if (k[3] > 0.4) {\n"
     "        float low = noise(w * 0.21 + 7.0) * 0.55 + noise(w * 0.61 + 21.0) * 0.35 + 0.12 * (1.0 - c.a);\n"
     "        float on = smoothstep(0.4, 0.8, k[3]);\n"
@@ -315,13 +325,15 @@ static const gchar land_ground_fragment[] =
 
     /* the brook */
     "    if (bank < 0.4) {\n"
-    "        float in0 = smoothstep(0.14, -0.1, bank + 0.35 * rough);\n"
+    "        float in0 = 1.0 - smoothstep(-0.1, 0.14, bank + 0.35 * rough);\n"
     "        vec2 q = w * 2.3 + vec2(0.0, 0.0);\n"
-    "        float t = landTime * 0.9;\n"
+    /* folded into the period of noise(), where time starts again too */
+    "        float t = landTime * 0.9004125;\n"
+    "        vec2 run = mod(t * vec2(1.0, 0.3), 256.0), over = mod(t * vec2(0.4, 1.0), 256.0);\n"
     "        float e = 0.08;\n"
-    "        float h0 = noise(q + vec2(t, 0.3 * t)) + 0.5 * noise(q * 2.7 - vec2(0.4 * t, t));\n"
-    "        float hx = noise(q + vec2(t + e, 0.3 * t)) + 0.5 * noise((q + vec2(e, 0.0)) * 2.7 - vec2(0.4 * t, t));\n"
-    "        float hy = noise(q + vec2(t, 0.3 * t + e)) + 0.5 * noise((q + vec2(0.0, e)) * 2.7 - vec2(0.4 * t, t));\n"
+    "        float h0 = noise(q + run) + 0.5 * noise(q * 2.7 - over);\n"
+    "        float hx = noise(q + run + vec2(e, 0.0)) + 0.5 * noise((q + vec2(e, 0.0)) * 2.7 - over);\n"
+    "        float hy = noise(q + run + vec2(0.0, e)) + 0.5 * noise((q + vec2(0.0, e)) * 2.7 - over);\n"
     "        color = mix(color, vec3(0.20, 0.21, 0.15), in0);\n"
     "        bump = mix(bump, vec2(h0 - hx, h0 - hy) * 1.1, in0);\n"
     "        shine = mix(shine, 0.05, in0);\n"
@@ -371,14 +383,19 @@ static const gchar land_ground_fragment[] =
     "    vec4 map = textureLod(landMap, m, 0.0);\n" \
     "    vec4 splat = textureLod(landSplat, m, 0.0);\n" \
     "    vec4 tint = textureLod(landTint, m, 0.0);\n" \
-    "    float road = abs(textureLod(landRoad, m, 0.0).r) - landLines.x;\n" \
+    "    float road = textureLod(landRoad, m, 0.0).r;\n" \
+    "    if (abs(road) < landLines.x + 3.4) road = land_side(landRoad, m, 0, 0.0, 1.0);\n" \
+    "    road = abs(road) - landLines.x;\n" \
     "    float bank = abs(map.b - 0.5) * 32.0 - landLines.z;\n" \
-    "    float path = abs(abs(tint.a - 0.5) * 32.0 - 0.27 * landLines.w);\n" \
+    "    if (bank < 0.7) bank = abs(land_side(landMap, m, 2, 0.5, 32.0)) - landLines.z;\n" \
+    "    float path = abs(tint.a - 0.5) * 32.0;\n" \
+    "    if (path < landLines.w) path = abs(land_side(landTint, m, 3, 0.5, 32.0));\n" \
+    "    path = abs(path - 0.27 * landLines.w);\n" \
     "    float away = distance(c + landOrigin.xz, landEye.xz);\n" \
     "    float tall = map.a / 0.7;\n" \
     /* mown beside the road, high behind the ditch */ \
     "    tall = mix(0.42, tall, smoothstep(0.8, 3.4, road));\n" \
-    "    float grown = smoothstep(landLines.y * 0.55, landLines.y * 1.6, road + 0.7 * (r.w - 0.5));\n" \
+    "    float grown = smoothstep(landLines.y * 0.55, landLines.y * 1.6 + 0.01, road + 0.7 * (r.w - 0.5));\n" \
     "    grown *= smoothstep(0.15, 0.7, bank) * smoothstep(0.12, 0.42, path / max(landLines.w, 0.01) + 0.1 * r.z);\n" \
     "    grown *= (1.0 - smoothstep(0.35, 0.75, splat.g)) * (1.0 - smoothstep(0.2, 0.5, splat.b)) * (1.0 - smoothstep(0.3, 0.6, splat.a));\n" \
     "    grown *= smoothstep(grassRing.x, grassRing.y, away) * (1.0 - smoothstep(grassRing.z, grassRing.w, away));\n" \

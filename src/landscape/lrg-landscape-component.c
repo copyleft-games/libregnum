@@ -44,7 +44,7 @@
 
 /* the ground */
 #define NODE_CELLS (32)
-#define NODE_LEVELS (10)
+#define NODE_LEVELS (10)       /* at least; larger lands have more */
 #define NODE_SMALLEST (NODE_CELLS * LAND_NEAR_CELL)
 #define NODE_RANGE (2.7f)      /* a square is as fine as itself up to so many of its sizes */
 
@@ -53,6 +53,12 @@
 
 #define MAX_LAYERS (32)        /* impostors: every individual of every tree */
 #define FRAME_SIZE (256)       /* of one of its pictures */
+
+/* Seconds after which everything that moves is where it started: 1810 turns of
+ * the slowest wave, sin (0.1 t), and four periods of the noise in a brook, so
+ * nothing jumps when time starts again. */
+#define TIME_PERIOD (11372.5654f)
+#define CLOUD_SPEED (25.0f)    /* they are faster than what blows through the grass */
 
 #define FADE_BAND (0.12f)      /* of a distance, where two details mix */
 
@@ -425,6 +431,7 @@ struct _LrgLandscapeComponent
 	gfloat         grass_color[3];
 	guint          node_vao, node_vertices, node_indices;
 	guint          node_n;
+	gint           levels;           /* of squares; the largest covers the land */
 	guint          tuft_vao[N_RINGS], tuft_vertices[N_RINGS], tuft_indices[N_RINGS];
 	guint          tuft_n[N_RINGS];
 	guint          quad_vao, quad_vertices, quad_indices;
@@ -434,6 +441,8 @@ struct _LrgLandscapeComponent
 	Plant         *plants;           /* as in the land */
 	guint          n_layers;
 	gfloat         forms[MAX_LAYERS][4];
+	gfloat         largest;          /* tree */
+	gfloat         tallest;          /* plant, as it stands there */
 	guint          impostor_colors, impostor_normals;
 
 	/* what this frame draws */
@@ -915,6 +924,7 @@ load_trees (LrgLandscapeComponent *self)
 			self->n_layers++;
 			tree->size = MAX (tree->size, MAX (high[1] - low[1], 2.0f * wide));
 		}
+		self->largest = MAX (self->largest, tree->size);
 	}
 	for (i = 0; i < n; i++)
 	{
@@ -935,6 +945,7 @@ load_trees (LrgLandscapeComponent *self)
 
 			one->code = (gfloat) (tree->layer + (guint) one->code % tree->n_variants) +
 			            (one->code - floorf (one->code));
+			self->tallest = MAX (self->tallest, tree->size * one->scale);
 		}
 	}
 	self->buckets = g_new0 (GArray *, MAX (N_BUCKETS (self), 1));
@@ -1060,6 +1071,9 @@ ensure_gpu (LrgLandscapeComponent *self)
 	self->rays = _lrg_land_rays_new (land, grounds);
 	_lrg_land_grounds_free (grounds);
 
+	/* the largest square reaches over the edge on all sides */
+	for (self->levels = NODE_LEVELS; 0.5f * NODE_SMALLEST * (gfloat) (1 << (self->levels - 1)) < land->half; )
+		self->levels++;
 	upload_node (self);
 	for (i = 0; i < N_RINGS; i++)
 		upload_tuft (self, (guint) i);
@@ -1133,6 +1147,7 @@ release_gpu (LrgLandscapeComponent *self)
 	g_clear_pointer (&self->plants, g_free);
 	memset (self->programs, 0, sizeof self->programs);
 	self->n_trees = self->n_layers = 0;
+	self->largest = self->tallest = 0.0f;
 	self->heights = self->fine = self->map = self->splat = self->tint = self->road = self->colors = self->details = 0;
 	self->impostor_colors = self->impostor_normals = 0;
 	self->node_vao = self->node_vertices = self->node_indices = 0;
@@ -1183,9 +1198,10 @@ square_distance (const Choice *c,
 }
 
 static gfloat
-range_of (gint level)
+range_of (const LrgLandscapeComponent *self,
+          gint                         level)
 {
-	return level >= NODE_LEVELS - 1 ? G_MAXFLOAT : NODE_SMALLEST * (gfloat) (1 << level) * NODE_RANGE;
+	return level >= self->levels - 1 ? G_MAXFLOAT : NODE_SMALLEST * (gfloat) (1 << level) * NODE_RANGE;
 }
 
 static void
@@ -1205,8 +1221,8 @@ add_node (Choice *c,
 	node.corner[1] = z;
 	node.size = size;
 	node.coarse = coarse;
-	node.morph[1] = level >= NODE_LEVELS - 1 ? 1e9f : range_of (level);
-	node.morph[0] = level >= NODE_LEVELS - 1 ? 5e8f : 0.8f * node.morph[1];
+	node.morph[1] = level >= c->self->levels - 1 ? 1e9f : range_of (c->self, level);
+	node.morph[0] = level >= c->self->levels - 1 ? 5e8f : 0.8f * node.morph[1];
 	node.morph[2] = node.morph[3] = 0.0f;
 	g_array_append_val (c->self->nodes, node);
 }
@@ -1223,9 +1239,9 @@ choose_nodes (Choice *c,
 	const gfloat away = square_distance (c, x, z, size);
 	guint        i;
 
-	if (away > range_of (level))
+	if (away > range_of (c->self, level))
 		return FALSE;
-	if (level == 0 || away > range_of (level - 1))
+	if (level == 0 || away > range_of (c->self, level - 1))
 	{
 		add_node (c, x, z, size, level, 0.0f);
 		return TRUE;
@@ -1340,22 +1356,48 @@ detail_ends (const LrgLandscapeComponent *self,
 	}
 }
 
+/* The squares of plants within @reach of @x, @z: from out[0] up to out[1]
+ * along X, from out[2] up to out[3] along Z. */
+static void
+squares_near (const LandData *land,
+              gfloat          x,
+              gfloat          z,
+              gfloat          reach,
+              guint          *out)
+{
+	const gfloat most = (gfloat) land->squares;
+
+	out[0] = (guint) CLAMP (floorf ((x - reach + land->half) / LAND_SQUARE), 0.0f, most);
+	out[1] = (guint) CLAMP (floorf ((x + reach + land->half) / LAND_SQUARE) + 1.0f, 0.0f, most);
+	out[2] = (guint) CLAMP (floorf ((z - reach + land->half) / LAND_SQUARE), 0.0f, most);
+	out[3] = (guint) CLAMP (floorf ((z + reach + land->half) / LAND_SQUARE) + 1.0f, 0.0f, most);
+}
+
+/* a plant this many of its sizes away is less than a pixel or two */
+#define PLANT_REACH (700.0f)
+
 static void
 choose_plants (Choice *c)
 {
 	LrgLandscapeComponent *self = c->self;
 	const LandData        *land = self->land;
 	const gfloat           shadows = self->cast_shadows ? 85.0f : 0.0f;
-	guint                  s, k, i;
+	/* how far a plant reaches out of its square */
+	const gfloat           wide = 0.5f * self->tallest + 1.0f;
+	guint                  near_squares[4], across, q, s, k, i;
 
-	for (s = 0; s < land->squares * land->squares; s++)
+	squares_near (land, c->eye[0], c->eye[1], PLANT_REACH * self->largest, near_squares);
+	across = near_squares[1] - near_squares[0];
+	for (q = 0; q < across * (near_squares[3] - near_squares[2]); q++)
 	{
-		const gfloat   x = (gfloat) (s % land->squares) * LAND_SQUARE - land->half;
-		const gfloat   z = (gfloat) (s / land->squares) * LAND_SQUARE - land->half;
+		const guint    ix = near_squares[0] + q % across, iz = near_squares[2] + q / across;
+		const gfloat   x = (gfloat) ix * LAND_SQUARE - land->half;
+		const gfloat   z = (gfloat) iz * LAND_SQUARE - land->half;
 		const gfloat   away = square_distance (c, x, z, LAND_SQUARE);
-		const gboolean seen = is_seen (c, x - 12.0f, z - 12.0f, x + LAND_SQUARE + 12.0f, z + LAND_SQUARE + 12.0f, land->low - 2.0f,
-		                               land->high + 30.0f);
+		const gboolean seen = is_seen (c, x - wide, z - wide, x + LAND_SQUARE + wide, z + LAND_SQUARE + wide, land->low - 2.0f,
+		                               land->high + self->tallest);
 
+		s = iz * land->squares + ix;
 		if (!seen && away > shadows)
 			continue;
 		for (k = 0; k < land->n_plants; k++)
@@ -1370,8 +1412,7 @@ choose_plants (Choice *c)
 			if (n == 0 || plant->tree == G_MAXUINT)
 				continue;
 			tree = &self->trees[plant->tree];
-			/* less than a pixel or two */
-			if (away > 700.0f * tree->size)
+			if (away > PLANT_REACH * tree->size)
 				continue;
 			from = plant->instances + first[s];
 			detail_ends (self, tree, plant->row, ends);
@@ -1391,7 +1432,7 @@ choose_plants (Choice *c)
 				one.fade = 0.0f;
 				if (d < shadows + r && plant->shadows)
 					g_array_append_val (self->buckets[BUCKET (plant->tree, variant, LRG_TREE_N_DETAILS)], one);
-				if (!seen || d > 700.0f * r)
+				if (!seen || d > PLANT_REACH * r)
 					continue;
 				if (d >= ends[2])
 				{
@@ -1421,6 +1462,24 @@ choose_plants (Choice *c)
 #define RAY_BUSHES (60.0f)
 #define RAY_PLANTS (640)
 
+/* A plant that rays may meet. */
+typedef struct
+{
+	gfloat away;
+	guint  plant, i;
+} RayPlant;
+
+static gint
+compare_ray_plants (gconstpointer a,
+                    gconstpointer b)
+{
+	const RayPlant *p = (const RayPlant *) a, *q = (const RayPlant *) b;
+
+	if (p->away != q->away)
+		return p->away < q->away ? -1 : 1;
+	return p->plant != q->plant ? (p->plant < q->plant ? -1 : 1) : (p->i > q->i) - (p->i < q->i);
+}
+
 void
 _lrg_landscape_component_add_to_rays (LrgLandscapeComponent *self,
                                       LrgRayScene           *rays,
@@ -1429,19 +1488,18 @@ _lrg_landscape_component_add_to_rays (LrgLandscapeComponent *self,
 {
 	const LandData *land = self->land;
 	const gfloat    at[2] = { eye[0] - self->origin[0], eye[2] - self->origin[2] };
-	guint           s, k, i, n = 0;
+	g_autoptr(GArray) found = NULL;
+	guint           near_squares[4], across, q, s, k, i;
 
 	if (!self->gpu)
 		return;
 	_lrg_land_rays_add_ground (self->rays, rays, self->origin, eye, distance);
-	for (s = 0; s < land->squares * land->squares; s++)
+	found = g_array_new (FALSE, FALSE, sizeof (RayPlant));
+	squares_near (land, at[0], at[1], MIN (RAY_TREES, distance), near_squares);
+	across = near_squares[1] - near_squares[0];
+	for (q = 0; q < across * (near_squares[3] - near_squares[2]); q++)
 	{
-		const gfloat x = (gfloat) (s % land->squares) * LAND_SQUARE - land->half;
-		const gfloat z = (gfloat) (s / land->squares) * LAND_SQUARE - land->half;
-
-		if (hypotf (MAX (MAX (x - at[0], at[0] - x - LAND_SQUARE), 0.0f), MAX (MAX (z - at[1], at[1] - z - LAND_SQUARE), 0.0f)) >
-		    MIN (RAY_TREES, distance))
-			continue;
+		s = (near_squares[2] + q / across) * land->squares + near_squares[0] + q % across;
 		for (k = 0; k < land->n_plants; k++)
 		{
 			const guint32 *first = land->plants[k].first;
@@ -1452,18 +1510,30 @@ _lrg_landscape_component_add_to_rays (LrgLandscapeComponent *self,
 				continue;
 			tree = &self->trees[self->plants[k].tree];
 			most = MIN (tree->size > 6.0f ? RAY_TREES : RAY_BUSHES, distance);
-			for (i = first[s]; i < first[s + 1] && n < RAY_PLANTS; i++)
+			for (i = first[s]; i < first[s + 1]; i++)
 			{
 				const LandInstance *one = &self->plants[k].instances[i];
-				const guint         variant = (guint) one->code - tree->layer;
+				const RayPlant      candidate = { hypotf (one->x - at[0], one->z - at[1]), k, i };
 
-				if (hypotf (one->x - at[0], one->z - at[1]) > most || variant >= tree->n_variants)
-					continue;
-				_lrg_land_rays_add_plant (self->rays, rays, tree->model->mesh[variant][LRG_TREE_N_DETAILS - 1], tree->color,
-				                          one, self->origin);
-				n++;
+				if (candidate.away <= most && (guint) one->code - tree->layer < tree->n_variants)
+					g_array_append_val (found, candidate);
 			}
 		}
+	}
+	/* in a wood there are more than that: the nearest, all around */
+	if (found->len > RAY_PLANTS)
+	{
+		g_array_sort (found, compare_ray_plants);
+		g_array_set_size (found, RAY_PLANTS);
+	}
+	for (i = 0; i < found->len; i++)
+	{
+		const RayPlant     *from = &g_array_index (found, RayPlant, i);
+		const LandInstance *one = &self->plants[from->plant].instances[from->i];
+		const Tree         *tree = &self->trees[self->plants[from->plant].tree];
+
+		_lrg_land_rays_add_plant (self->rays, rays, tree->model->mesh[(guint) one->code - tree->layer][LRG_TREE_N_DETAILS - 1],
+		                          tree->color, one, self->origin);
 	}
 }
 
@@ -1953,7 +2023,7 @@ lrg_landscape_component_collect_render (LrgComponent  *component,
 	};
 	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (component);
 	LrgEntity3D           *entity = lrg_component_get_entity (component);
-	const gfloat           root = NODE_SMALLEST * (gfloat) (1 << (NODE_LEVELS - 1));
+	gfloat                 root;
 	LrgRenderItem          base;
 	LrgBoundingBox3D       local;
 	Choice                 c;
@@ -1961,6 +2031,7 @@ lrg_landscape_component_collect_render (LrgComponent  *component,
 
 	if (entity == NULL || get_land (self) == NULL || !ensure_gpu (self))
 		return;
+	root = NODE_SMALLEST * (gfloat) (1 << (self->levels - 1));
 	lrg_render_item_init_for_entity (&base, entity, component);
 	if (self->layer >= 0)
 		base.layer = (guint) self->layer;
@@ -1980,7 +2051,7 @@ lrg_landscape_component_collect_render (LrgComponent  *component,
 	g_array_set_size (self->far, 0);
 	for (i = 0; i < N_BUCKETS (self); i++)
 		g_array_set_size (self->buckets[i], 0);
-	(void) choose_nodes (&c, -0.5f * root, -0.5f * root, root, NODE_LEVELS - 1);
+	(void) choose_nodes (&c, -0.5f * root, -0.5f * root, root, self->levels - 1);
 	choose_grass (&c);
 	choose_plants (&c);
 	gather (self);
@@ -1989,7 +2060,7 @@ lrg_landscape_component_collect_render (LrgComponent  *component,
 	local.min.x = local.min.z = -0.5f * root;
 	local.max.x = local.max.z = 0.5f * root;
 	local.min.y = self->land->low - 5.0f;
-	local.max.y = self->land->high + 60.0f;
+	local.max.y = self->land->high + MAX (self->tallest, 5.0f);
 	base.bounds.min.x = local.min.x + self->origin[0];
 	base.bounds.min.y = local.min.y + self->origin[1];
 	base.bounds.min.z = local.min.z + self->origin[2];
@@ -2018,8 +2089,14 @@ lrg_landscape_component_update (LrgComponent *component,
 {
 	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (component);
 
-	if (isfinite (delta) && delta > 0.0f)
-		self->time = fmodf (self->time + delta, 3600.0f);
+	if (!isfinite (delta) || delta <= 0.0f)
+		return;
+	self->time = fmodf (self->time + delta, TIME_PERIOD);
+	if (self->clouds != NULL)
+	{
+		lrg_cloud_layer_set_wind (self->clouds, (gdouble) (self->wind[0] * CLOUD_SPEED), (gdouble) (self->wind[1] * CLOUD_SPEED));
+		lrg_cloud_layer_advance (self->clouds, (gdouble) delta);
+	}
 }
 
 static void
@@ -2034,8 +2111,16 @@ lrg_landscape_component_attached (LrgComponent *component,
 }
 
 static void
+shade (LrgLandscapeComponent *self,
+       LrgLightSet           *lights);
+
+static void
 drop_land (LrgLandscapeComponent *self)
 {
+	/* the clouds are those of the document's seed */
+	shade (self, NULL);
+	g_clear_object (&self->overlay);
+	g_clear_object (&self->clouds);
 	release_gpu (self);
 	g_clear_object (&self->document);
 	g_clear_pointer (&self->land, _lrg_land_data_unref);
@@ -2063,6 +2148,28 @@ shade (LrgLandscapeComponent *self,
 	}
 }
 
+/* What does not draw any more gives no shadow either. */
+static void
+lrg_landscape_component_detached (LrgComponent *component,
+                                  LrgEntity3D  *entity)
+{
+	shade (LRG_LANDSCAPE_COMPONENT (component), NULL);
+}
+
+static void
+lrg_landscape_component_world_exited (LrgComponent *component,
+                                      LrgWorld3D   *world)
+{
+	shade (LRG_LANDSCAPE_COMPONENT (component), NULL);
+}
+
+static void
+enabled_changed (LrgLandscapeComponent *self)
+{
+	if (!lrg_component_get_enabled (LRG_COMPONENT (self)))
+		shade (self, NULL);
+}
+
 static void
 update_clouds (LrgLandscapeComponent *self,
                LrgWorld3DRenderer    *renderer)
@@ -2080,12 +2187,11 @@ update_clouds (LrgLandscapeComponent *self,
 		self->overlay = lrg_ground_overlay_new ();
 		lrg_cloud_layer_set_altitude (self->clouds, 900.0f, 1300.0f);
 		lrg_cloud_layer_set_scale (self->clouds, 420.0f);
+		lrg_cloud_layer_set_offset (self->clouds, 0.0, 0.0);
 		lrg_ground_overlay_set_cloud_layer (self->overlay, self->clouds);
 	}
 	lrg_cloud_layer_set_coverage (self->clouds, self->cloud_cover);
 	lrg_cloud_layer_set_shadow_strength (self->clouds, self->cloud_shadow);
-	/* clouds are faster than what blows through the grass */
-	lrg_cloud_layer_set_offset (self->clouds, (gdouble) (self->wind[0] * 25.0f * self->time), (gdouble) (self->wind[1] * 25.0f * self->time));
 	lrg_world3d_renderer_get_sun_direction (renderer, way);
 	way[0] = -way[0];
 	way[1] = -way[1];
@@ -2097,9 +2203,6 @@ update_clouds (LrgLandscapeComponent *self,
 static void
 lrg_landscape_component_dispose (GObject *object)
 {
-	shade (LRG_LANDSCAPE_COMPONENT (object), NULL);
-	g_clear_object (&LRG_LANDSCAPE_COMPONENT (object)->overlay);
-	g_clear_object (&LRG_LANDSCAPE_COMPONENT (object)->clouds);
 	drop_land (LRG_LANDSCAPE_COMPONENT (object));
 	G_OBJECT_CLASS (lrg_landscape_component_parent_class)->dispose (object);
 }
@@ -2198,6 +2301,8 @@ lrg_landscape_component_class_init (LrgLandscapeComponentClass *klass)
 	object_class->set_property = lrg_landscape_component_set_property;
 	component_class->collect_render = lrg_landscape_component_collect_render;
 	component_class->update = lrg_landscape_component_update;
+	component_class->detached_entity = lrg_landscape_component_detached;
+	component_class->world_exited = lrg_landscape_component_world_exited;
 	component_class->attached_entity = lrg_landscape_component_attached;
 
 	/**
@@ -2305,6 +2410,7 @@ lrg_landscape_component_init (LrgLandscapeComponent *self)
 	self->cast_shadows = TRUE;
 	self->cloud_shadow = 0.45f;
 	self->layer = -1;
+	g_signal_connect (self, "notify::enabled", G_CALLBACK (enabled_changed), NULL);
 	self->instances = g_array_new (FALSE, FALSE, sizeof (LandInstance));
 	self->nodes = g_array_new (FALSE, FALSE, sizeof (Node));
 	self->touched = g_array_new (FALSE, TRUE, sizeof (guint8));
