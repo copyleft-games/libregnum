@@ -392,6 +392,49 @@ test_autosave (EditorAppFixture *f,
 	g_assert_false (is_set (tab, 4, 4));
 }
 
+/* One that is opened over IPC without a tab brings the old work back too, and
+ * the next autosave has both. */
+static void
+test_autosave_ipc (EditorAppFixture *f,
+                   gconstpointer     data)
+{
+	LrgEditorPixelEditor   *tab = open_picture (f);
+	LrgEditorPixelDocument *doc = lrg_editor_pixel_editor_get_document (tab);
+	g_autofree gchar       *path = g_strdup (lrg_editor_pixel_document_get_path (doc));
+	g_autoptr(GError)       error = NULL;
+	struct utimbuf          old = { 1000000000, 1000000000 };
+	gint                    i;
+
+	g_assert_cmpint (g_utime (path, &old), ==, 0);
+	g_object_set (lrg_editor_app_get_settings (f->app), "autosave-interval", 1, NULL);
+	efx_ipc_ok (f, "{'id':1,'method':'pixel.draw','params':{'op':'pixels','points':[[4,4]],'color':'#ffffff'}}");
+	efx_frames (f, 90);
+	for (i = 0; i < 2; i++)
+	{
+		g_autofree gchar *settings = g_build_filename (f->dir, "second.yaml", NULL);
+
+		/* as after a crash */
+		g_clear_object (&f->app);
+		g_clear_object (&f->editor);
+		f->editor = lrg_editor_new ();
+		f->app = lrg_editor_app_new (f->editor);
+		g_assert_true (lrg_editor_app_load_settings (f->app, settings, &error));
+		g_assert_true (lrg_editor_app_open_project (f->app, f->project, &error));
+		g_assert_no_error (error);
+		g_object_set (lrg_editor_app_get_settings (f->app), "autosave-interval", 1, NULL);
+		if (i == 0)
+			efx_ipc_ok (f, "{'id':2,'method':'pixel.draw','params':{'path':'art/hero.aseprite','op':'pixels',"
+			               "'points':[[9,9]],'color':'#ffffff'}}");
+		efx_frames (f, 90);
+	}
+	tab = lrg_editor_pixel_editor_open (f->app, "art/hero.aseprite", &error);
+	g_assert_no_error (error);
+	g_assert_true (is_set (tab, 4, 4));
+	g_assert_true (is_set (tab, 9, 9));
+	lrg_editor_pixel_document_undo (lrg_editor_pixel_editor_get_document (tab));
+	g_assert_false (is_set (tab, 4, 4));
+}
+
 /* The film comes from the file: not when the panel shows something newer. */
 static void
 test_render_dirty (EditorAppFixture *f,
@@ -430,6 +473,7 @@ main (int   argc,
 	g_test_add ("/editor-app-studio/opacity", EditorAppFixture, NULL, efx_setup, test_opacity, efx_teardown);
 	g_test_add ("/editor-app-studio/export", EditorAppFixture, NULL, efx_setup, test_export, efx_teardown);
 	g_test_add ("/editor-app-studio/autosave", EditorAppFixture, NULL, efx_setup, test_autosave, efx_teardown);
+	g_test_add ("/editor-app-studio/autosave-ipc", EditorAppFixture, NULL, efx_setup, test_autosave_ipc, efx_teardown);
 	g_test_add ("/editor-app-studio/render-dirty", EditorAppFixture, NULL, efx_setup, test_render_dirty, efx_teardown);
 
 	return g_test_run ();

@@ -22,6 +22,16 @@ G_GNUC_INTERNAL gboolean editor_pixel_documents_autosave (LrgEditor           *e
                                                           gpointer             user_data,
                                                           GError             **error);
 
+/* Called for every document that is read from its file, by a tab or over IPC,
+ * before anybody can change it. */
+typedef void (*EditorPixelOpened) (LrgEditorPixelDocument *document,
+                                   gpointer                user_data);
+
+/* One per editor; NULL for none. */
+G_GNUC_INTERNAL void editor_pixel_documents_set_opened_func (LrgEditor         *editor,
+                                                             EditorPixelOpened  func,
+                                                             gpointer           user_data);
+
 /* Puts the picture of an autosave into @self as one step, so that Undo shows
  * the file again. */
 G_GNUC_INTERNAL gboolean editor_pixel_document_restore (LrgEditorPixelDocument  *self,

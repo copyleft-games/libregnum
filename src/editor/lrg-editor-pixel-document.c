@@ -27,6 +27,7 @@
 #include "../pixelart/lrg-aseprite.h"
 
 #define DOCUMENTS_KEY    "lrg-editor-pixel-documents"
+#define OPENED_KEY       "lrg-editor-pixel-opened"
 #define MAX_STEPS        (200)
 #define MAX_STEP_BYTES   ((gsize) 256 * 1024 * 1024)
 #define IMAGE_COLORS     (64)
@@ -1320,12 +1321,35 @@ lrg_editor_pixel_document_find (LrgEditor   *editor,
 	return NULL;
 }
 
+typedef struct
+{
+	EditorPixelOpened func;
+	gpointer          user_data;
+} OpenedHook;
+
+void
+editor_pixel_documents_set_opened_func (LrgEditor         *editor,
+                                        EditorPixelOpened  func,
+                                        gpointer           user_data)
+{
+	OpenedHook *hook = NULL;
+
+	if (func != NULL)
+	{
+		hook = g_new0 (OpenedHook, 1);
+		hook->func = func;
+		hook->user_data = user_data;
+	}
+	g_object_set_data_full (G_OBJECT (editor), OPENED_KEY, hook, g_free);
+}
+
 LrgEditorPixelDocument *
 lrg_editor_pixel_document_open (LrgEditor    *editor,
                                 const gchar  *path,
                                 GError      **error)
 {
 	LrgEditorPixelDocument *doc;
+	const OpenedHook       *hook;
 
 	g_return_val_if_fail (LRG_IS_EDITOR (editor), NULL);
 	g_return_val_if_fail (path != NULL, NULL);
@@ -1335,8 +1359,12 @@ lrg_editor_pixel_document_open (LrgEditor    *editor,
 	if (doc != NULL)
 		return doc;
 	doc = lrg_editor_pixel_document_new_from_file (path, error);
-	if (doc != NULL)
-		g_ptr_array_add (documents (editor), doc);
+	if (doc == NULL)
+		return NULL;
+	g_ptr_array_add (documents (editor), doc);
+	hook = (const OpenedHook *) g_object_get_data (G_OBJECT (editor), OPENED_KEY);
+	if (hook != NULL)
+		hook->func (doc, hook->user_data);
 	return doc;
 }
 

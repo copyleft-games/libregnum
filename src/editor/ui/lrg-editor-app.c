@@ -76,6 +76,7 @@ G_DEFINE_FINAL_TYPE (LrgEditorApp, lrg_editor_app, G_TYPE_OBJECT)
 
 static void on_editor_changed (LrgEditor *editor, gpointer user_data);
 static void on_level_replaced (LrgEditor *editor, LrgLevel *level, gpointer user_data);
+static void on_picture_opened (LrgEditorPixelDocument *document, gpointer user_data);
 static void watch_level_file  (LrgEditorApp *self);
 static void watch_project     (LrgEditorApp *self);
 
@@ -110,7 +111,10 @@ lrg_editor_app_dispose (GObject *object)
 	if (self->server != NULL)
 		lrg_editor_server_stop (self->server);
 	if (self->editor != NULL)
+	{
 		g_signal_handlers_disconnect_by_data (self->editor, self);
+		editor_pixel_documents_set_opened_func (self->editor, NULL, NULL);
+	}
 	if (self->settings != NULL)
 		g_signal_handlers_disconnect_by_data (self->settings, self);
 	clear_monitors (self);
@@ -537,6 +541,7 @@ lrg_editor_app_new (LrgEditor *editor)
 
 	g_signal_connect (self->editor, "changed", G_CALLBACK (on_editor_changed), self);
 	g_signal_connect (self->editor, "level-replaced", G_CALLBACK (on_level_replaced), self);
+	editor_pixel_documents_set_opened_func (self->editor, on_picture_opened, self);
 
 	/* Actions first: the window builds its menus from them */
 	editor_app_register_actions (self);
@@ -1412,6 +1417,25 @@ editor_app_newer_autosave (LrgEditorApp *self,
 	g_autofree gchar *autosave = autosave_path_for (self, path);
 
 	return autosave != NULL && file_mtime (autosave) > file_mtime (path) ? g_steal_pointer (&autosave) : NULL;
+}
+
+/* What a crash left behind comes back as a step: Undo shows the file.
+ * Also over IPC, before the next autosave takes its place. */
+static void
+on_picture_opened (LrgEditorPixelDocument *document,
+                   gpointer                user_data)
+{
+	LrgEditorApp      *app = LRG_EDITOR_APP (user_data);
+	const gchar       *path = lrg_editor_pixel_document_get_path (document);
+	g_autofree gchar  *autosave = editor_app_newer_autosave (app, path);
+	g_autoptr(GError)  error = NULL;
+
+	if (autosave == NULL)
+		return;
+	if (editor_pixel_document_restore (document, autosave, &error))
+		editor_app_notify (app, EDITOR_NOTIFY_WARNING, "Restored the autosave of %s; Undo shows the file, Save keeps it", path);
+	else
+		editor_app_notify (app, EDITOR_NOTIFY_ERROR, "Could not restore the autosave of %s: %s", path, error->message);
 }
 
 typedef struct

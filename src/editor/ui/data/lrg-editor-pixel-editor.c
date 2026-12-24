@@ -20,7 +20,6 @@
 #define LRG_EDITOR_PANEL_INTERNAL
 #include "lrg-editor-pixel-editor.h"
 #include "../lrg-editor-app-private.h"
-#include "../../lrg-editor-pixel-document-private.h"
 #include "../lrg-editor-console-panel.h"
 #include "../../../atlas/lrg-sprite-sheet.h"
 #include "../../../atlas/lrg-sprite-animation.h"
@@ -2241,23 +2240,6 @@ dock_target (LrgEditorApp *app)
 	return g_strdup ("center");
 }
 
-/* What a crash left behind comes back as a step: Undo shows the file. */
-static void
-restore_autosave (LrgEditorApp           *app,
-                  LrgEditorPixelDocument *document,
-                  const gchar            *path)
-{
-	g_autofree gchar  *autosave = editor_app_newer_autosave (app, path);
-	g_autoptr(GError)  error = NULL;
-
-	if (autosave == NULL)
-		return;
-	if (editor_pixel_document_restore (document, autosave, &error))
-		editor_app_notify (app, EDITOR_NOTIFY_WARNING, "Restored the autosave of %s; Undo shows the file, Save keeps it", path);
-	else
-		editor_app_notify (app, EDITOR_NOTIFY_ERROR, "Could not restore the autosave of %s: %s", path, error->message);
-}
-
 LrgEditorPixelEditor *
 lrg_editor_pixel_editor_open (LrgEditorApp  *app,
                               const gchar   *path,
@@ -2280,15 +2262,11 @@ lrg_editor_pixel_editor_open (LrgEditorApp  *app,
 	if (self == NULL)
 	{
 		g_autofree gchar *name = NULL;
-		gboolean          fresh;
 
 		full = editor_app_project_path (app, path);
-		fresh = lrg_editor_pixel_document_find (app->editor, full) == NULL;
 		document = lrg_editor_pixel_document_open (app->editor, full, error);
 		if (document == NULL)
 			return NULL;
-		if (fresh)
-			restore_autosave (app, document, full);
 		self = g_object_new (LRG_TYPE_EDITOR_PIXEL_EDITOR, NULL);
 		g_set_weak_pointer (&self->app, app);
 		self->document = g_object_ref (document);
