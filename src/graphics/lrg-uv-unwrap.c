@@ -1421,8 +1421,9 @@ chart_free (gpointer data)
 	g_free (c);
 }
 
-/* position welding: quantized coordinates -> first vertex with them */
-static void
+/* position welding: quantized coordinates -> first vertex with them; FALSE
+ * when the extent of the mesh overflows a float */
+static gboolean
 weld (Unwrap *u,
       guint   n_vertices)
 {
@@ -1430,6 +1431,7 @@ weld (Unwrap *u,
 	                                                   (GDestroyNotify)g_bytes_unref, NULL);
 	gfloat bmin[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
 	gfloat bmax[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+	gfloat extent;
 	gfloat cell;
 	guint  v;
 	gint   k;
@@ -1442,8 +1444,11 @@ weld (Unwrap *u,
 			bmax[k] = MAX (bmax[k], u->pos[v * 3u + (guint)k]);
 		}
 	}
-	cell = MAX (MAX (bmax[0] - bmin[0], bmax[1] - bmin[1]), bmax[2] - bmin[2]) * 1e-6f;
-	cell = MAX (cell, 1e-12f);
+	extent = MAX (MAX (bmax[0] - bmin[0], bmax[1] - bmin[1]), bmax[2] - bmin[2]);
+	if (!isfinite (extent))
+		return FALSE;
+	/* a finite extent keeps the quantized values below about a million */
+	cell = MAX (extent * 1e-6f, 1e-12f);
 
 	u->canon = g_new (guint32, MAX (n_vertices, 1u));
 	for (v = 0; v < n_vertices; v++)
@@ -1466,6 +1471,7 @@ weld (Unwrap *u,
 			g_hash_table_insert (map, key, GUINT_TO_POINTER (v));
 		}
 	}
+	return TRUE;
 }
 
 /* manifold edge adjacency through the welded ids */
@@ -1598,11 +1604,18 @@ tris_overlap (const gfloat *a,
 
 /* --- 2D spatial grid of a chart's projected triangles ------------------- */
 
+/* a triangle covering more cells than this is kept (or tested) as a whole */
+#define GRID_MAX_CELLS (256)
+
+/* the largest cell coordinate: both halves of a cell key hold 32 bits */
+#define GRID_MAX_COORD (1e9f)
+
+/* Only triangles with an area enter the grid: the others cover nothing. */
 typedef struct
 {
 	GHashTable *cells;   /* gint64 cell key -> GArray of guint triangles */
 	gfloat      size;
-	GArray     *big;     /* triangles covering too many cells */
+	GArray     *big;     /* triangles tri_cells() gives no range for */
 } Grid2D;
 
 static void
@@ -1621,7 +1634,14 @@ grid_clear (Grid2D *g)
 	g_array_unref (g->big);
 }
 
-static void
+/*
+ * The range of cells projected triangle @p covers.  FALSE when it has none
+ * worth walking: more than GRID_MAX_CELLS, or coordinates that are not
+ * finite or too large for a cell key.  The range is checked as floats
+ * before the conversion (out of range it is undefined) and per axis before
+ * the product (which can wrap around to a small number).
+ */
+static gboolean
 tri_cells (const Grid2D *g,
            const gfloat *p,
            gint64       *x0,
@@ -1633,11 +1653,28 @@ tri_cells (const Grid2D *g,
 	gfloat mny = MIN (p[1], MIN (p[3], p[5]));
 	gfloat mxx = MAX (p[0], MAX (p[2], p[4]));
 	gfloat mxy = MAX (p[1], MAX (p[3], p[5]));
+	gfloat cell[4];
+	gint64 w;
+	gint64 h;
+	gint   k;
 
-	*x0 = (gint64)floorf (mnx / g->size);
-	*y0 = (gint64)floorf (mny / g->size);
-	*x1 = (gint64)floorf (mxx / g->size);
-	*y1 = (gint64)floorf (mxy / g->size);
+	cell[0] = floorf (mnx / g->size);
+	cell[1] = floorf (mny / g->size);
+	cell[2] = floorf (mxx / g->size);
+	cell[3] = floorf (mxy / g->size);
+	for (k = 0; k < 4; k++)
+	{
+		/* written so that a NaN fails too */
+		if (!(fabsf (cell[k]) <= GRID_MAX_COORD))
+			return FALSE;
+	}
+	*x0 = (gint64)cell[0];
+	*y0 = (gint64)cell[1];
+	*x1 = (gint64)cell[2];
+	*y1 = (gint64)cell[3];
+	w = *x1 - *x0 + 1;
+	h = *y1 - *y0 + 1;
+	return w <= GRID_MAX_CELLS && h <= GRID_MAX_CELLS && w * h <= GRID_MAX_CELLS;
 }
 
 static void
@@ -1647,8 +1684,7 @@ grid_insert (Grid2D       *g,
 {
 	gint64 x0, y0, x1, y1, x, y;
 
-	tri_cells (g, p, &x0, &y0, &x1, &y1);
-	if ((x1 - x0 + 1) * (y1 - y0 + 1) > 256)
+	if (!tri_cells (g, p, &x0, &y0, &x1, &y1))
 	{
 		g_array_append_val (g->big, t);
 		return;
@@ -1688,13 +1724,17 @@ grid_overlaps (const Grid2D *g,
 		if (tris_overlap (p, q, eps))
 			return TRUE;
 	}
-	tri_cells (g, p, &x0, &y0, &x1, &y1);
-	if ((x1 - x0 + 1) * (y1 - y0 + 1) > 256)
+	if (!tri_cells (g, p, &x0, &y0, &x1, &y1))
 	{
-		/* a huge candidate: test every triangle of the chart */
+		/* a huge candidate: test every triangle of the chart that has an
+		 * area, the same set the grid holds */
 		for (i = 0; i < c->tris->len; i++)
 		{
-			project_tri (u, c, g_array_index (c->tris, guint, i), q);
+			guint t = g_array_index (c->tris, guint, i);
+
+			if (u->area[t] <= 0.0f)
+				continue;
+			project_tri (u, c, t, q);
 			if (tris_overlap (p, q, eps))
 				return TRUE;
 		}
@@ -1794,7 +1834,10 @@ grow_charts (Unwrap *u,
 		ci = (gint32)u->charts->len;
 		g_ptr_array_add (u->charts, c);
 
-		edge = sqrtf (MAX (u->area[seed], 1e-20f) * 2.0f);
+		/* Seeds come in decreasing area, so once a zero-area triangle
+		 * seeds a chart only zero-area triangles are left to join it:
+		 * its grid stays empty and its cell size is never used. */
+		edge = sqrtf (u->area[seed] * 2.0f);
 		eps = edge * 1e-4f;
 		grid_init (&grid, edge * 2.0f);
 
@@ -1802,8 +1845,11 @@ grow_charts (Unwrap *u,
 		g_array_append_val (queue, seed);
 		u->chart_of[seed] = ci;
 		g_array_append_val (c->tris, seed);
-		project_tri (u, c, seed, p);
-		grid_insert (&grid, seed, p);
+		if (u->area[seed] > 0.0f)
+		{
+			project_tri (u, c, seed, p);
+			grid_insert (&grid, seed, p);
+		}
 
 		/* breadth-first across manifold edges */
 		while (head < queue->len)
@@ -1819,15 +1865,20 @@ grow_charts (Unwrap *u,
 				if (nb < 0 || u->chart_of[nb] >= 0)
 					continue;
 				n = (guint)nb;
-				if (u->area[n] > 0.0f && v3_dot (u->fn + (gsize)n * 3u, c->normal) < cos_max)
-					continue;
-				project_tri (u, c, n, p);
-				if (u->area[n] > 0.0f && grid_overlaps (&grid, u, c, p, eps))
-					continue;
+				/* a zero-area triangle covers nothing: it joins any chart
+				 * and stays out of the grid */
+				if (u->area[n] > 0.0f)
+				{
+					if (v3_dot (u->fn + (gsize)n * 3u, c->normal) < cos_max)
+						continue;
+					project_tri (u, c, n, p);
+					if (grid_overlaps (&grid, u, c, p, eps))
+						continue;
+					grid_insert (&grid, n, p);
+				}
 				u->chart_of[n] = ci;
 				g_array_append_val (c->tris, n);
 				g_array_append_val (queue, n);
-				grid_insert (&grid, n, p);
 			}
 		}
 		grid_clear (&grid);
@@ -2053,7 +2104,12 @@ lrg_uv_unwrap_run (LrgUvUnwrap  *self,
 	u.pos = mesh->positions;
 	u.idx = mesh->indices;
 	u.n_tris = mesh->n_indices / 3u;
-	weld (&u, mesh->n_vertices);
+	if (!weld (&u, mesh->n_vertices))
+	{
+		g_set_error (error, LRG_UV_UNWRAP_ERROR, LRG_UV_UNWRAP_ERROR_INVALID,
+		             "the mesh is too large: its extent is not a finite float");
+		goto fail;
+	}
 	u.fn = g_new (gfloat, (gsize)u.n_tris * 3u);
 	u.area = g_new (gfloat, u.n_tris);
 	u.chart_of = g_new (gint32, u.n_tris);
@@ -2063,6 +2119,12 @@ lrg_uv_unwrap_run (LrgUvUnwrap  *self,
 
 		face_normal (u.pos, u.idx, i, n);
 		u.area[i] = 0.5f * v3_normalize (n);
+		if (!isfinite (u.area[i]))
+		{
+			g_set_error (error, LRG_UV_UNWRAP_ERROR, LRG_UV_UNWRAP_ERROR_INVALID,
+			             "triangle %u is too large: its area is not a finite float", i);
+			goto fail;
+		}
 		if (u.area[i] <= 1e-20f)
 		{
 			u.area[i] = 0.0f;
@@ -2210,7 +2272,7 @@ fail:
 	g_free (u.area);
 	g_free (u.nbr);
 	g_free (u.chart_of);
-	g_ptr_array_unref (u.charts);
+	g_clear_pointer (&u.charts, g_ptr_array_unref);
 	return NULL;
 }
 
