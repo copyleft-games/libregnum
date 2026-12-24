@@ -1015,6 +1015,95 @@ test_threads (void)
 	g_object_unref (h.grid);
 }
 
+/* A box of a house that stands in the middle of the place, turned by @turn. */
+static guint
+turned_box (LrgAirGrid *grid,
+            gfloat      turn,
+            gfloat      x0,
+            gfloat      y0,
+            gfloat      z0,
+            gfloat      x1,
+            gfloat      y1,
+            gfloat      z1)
+{
+	const gfloat half[3] = { 0.5f * (x1 - x0), 0.5f * (y1 - y0), 0.5f * (z1 - z0) };
+	gfloat       around[16];
+	gfloat       shift[16];
+	gfloat       m[16];
+
+	door_matrix (8.07f, 0.03f, 8.04f, 0.0f, turn, around);
+	lrg_math3d_identity (shift);
+	shift[12] = 0.5f * (x0 + x1);
+	shift[13] = 0.5f * (y0 + y1);
+	shift[14] = 0.5f * (z0 + z1);
+	lrg_math3d_multiply (around, shift, m);
+	return lrg_air_grid_add_box (grid, half, m, 1);
+}
+
+/* Houses do not stand along the lattice.  Two rooms of 4 x 2.6 x 6 m behind
+ * walls of 6 cm, at any angle: no leak on any level, the volume right, and the
+ * door found with its size. */
+static void
+test_turned_house (void)
+{
+	const gfloat min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat size[3] = { 16.0f, 4.0f, 16.0f };
+	const gfloat t = 0.06f;
+	guint        i;
+
+	for (i = 0; i < 9; i++)
+	{
+		const gfloat              turn = 11.0f * (gfloat) i;
+		const gdouble             a = turn * G_PI / 180.0;
+		const gfloat              in_a[3] = { 8.07f - 2.0f * (gfloat) cos (a), 1.5f, 8.04f + 2.0f * (gfloat) sin (a) };
+		const gfloat              in_b[3] = { 8.07f + 2.0f * (gfloat) cos (a), 1.5f, 8.04f - 2.0f * (gfloat) sin (a) };
+		const gfloat              above[3] = { 8.07f, 3.5f, 8.04f };
+		g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+		g_autoptr(LrgAirSnapshot) shut = NULL;
+		g_autoptr(LrgAirSnapshot) open = NULL;
+		const LrgAirRoom         *room;
+		const LrgAirOpening      *door;
+		guint                     leaf;
+		guint                     level;
+
+		turned_box (grid, turn, -4.0f - t, 0.0f, -3.0f - t, 4.0f + t, 0.2f, 3.0f + t);
+		turned_box (grid, turn, -4.0f - t, 2.8f, -3.0f - t, 4.0f + t, 2.8f + t, 3.0f + t);
+		turned_box (grid, turn, -4.0f - t, 0.2f, -3.0f - t, -4.0f, 2.8f, 3.0f + t);
+		turned_box (grid, turn, 4.0f, 0.2f, -3.0f - t, 4.0f + t, 2.8f, 3.0f + t);
+		turned_box (grid, turn, -4.0f, 0.2f, -3.0f - t, 4.0f, 2.8f, -3.0f);
+		turned_box (grid, turn, -4.0f, 0.2f, 3.0f, 4.0f, 2.8f, 3.0f + t);
+		turned_box (grid, turn, 0.0f, 0.2f, -3.0f, t, 2.8f, -1.0f);
+		turned_box (grid, turn, 0.0f, 0.2f, -0.1f, t, 2.8f, 3.0f);
+		turned_box (grid, turn, 0.0f, 2.2f, -1.0f, t, 2.8f, -0.1f);
+		leaf = turned_box (grid, turn, 0.0f, 0.2f, -1.0f, t, 2.2f, -0.1f);
+		lrg_air_grid_update (grid);
+		shut = lrg_air_grid_ref_snapshot (grid);
+		for (level = 0; level < LRG_AIR_N_LEVELS; level++)
+		{
+			gdouble            volume;
+			g_autofree guint8 *seen = reach (shut, level, in_a, &volume);
+
+			g_assert_false (is_seen (shut, level, seen, in_b));
+			g_assert_false (is_seen (shut, level, seen, above));
+		}
+		g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (shut), ==, 3);
+		room = lrg_air_snapshot_find_room (shut, lrg_air_snapshot_get_room_at (shut, in_a));
+		g_assert_nonnull (room);
+		g_assert_cmpfloat_with_epsilon (room->volume, 4.0f * 2.6f * 6.0f, 0.02f * 62.4f);
+
+		lrg_air_grid_set_shape_enabled (grid, leaf, FALSE);
+		lrg_air_grid_update (grid);
+		lrg_air_grid_update (grid);
+		open = lrg_air_grid_ref_snapshot (grid);
+		g_assert_cmpuint (lrg_air_snapshot_get_n_openings (open), ==, 1);
+		door = lrg_air_snapshot_get_opening (open, 0);
+		g_test_message ("turned %.0f degrees: room %.2f m3 of 62.4, door %.2f m2 of 1.80", (gdouble) turn, (gdouble) room->volume,
+		                (gdouble) door->area);
+		g_assert_cmpfloat_with_epsilon (door->area, 1.8f, 0.45f);
+		g_assert_cmpfloat (fabs (door->normal[0] * cos (a) - door->normal[2] * sin (a)), >, 0.95);
+	}
+}
+
 /* Empty space costs next to nothing. */
 static void
 test_memory (void)
@@ -1032,7 +1121,7 @@ test_memory (void)
 	bytes = lrg_air_snapshot_get_memory (snap);
 	g_test_message ("%.1f MiB for 33.5 million cells, %.0f ms", (gdouble) bytes / 1048576.0,
 	                (gdouble) (g_get_monotonic_time () - start) / 1000.0);
-	g_assert_cmpuint (bytes, <, 24u << 20);
+	g_assert_cmpuint (bytes, <, 2u << 20);
 }
 
 int
@@ -1051,6 +1140,7 @@ main (int   argc,
 	g_test_add_func ("/air-grid/terrain", test_terrain);
 	g_test_add_func ("/air-grid/broken", test_broken);
 	g_test_add_func ("/air-grid/the-rest", test_the_rest);
+	g_test_add_func ("/air-grid/turned-house", test_turned_house);
 	g_test_add_func ("/air-grid/threads", test_threads);
 	g_test_add_func ("/air-grid/memory", test_memory);
 	return g_test_run ();

@@ -127,9 +127,11 @@ A door that is half open is therefore up to a quarter too narrow.
 | Place | Making it | Memory | A door that turns |
 |-------+-----------+--------+-------------------|
 | Flat, 20 x 6 x 18 m | 0.07 s | 3 MiB | |
-| Town, 64 x 32 x 64 m, 16 houses | 2.0 s | 82 MiB | 3.8 ms an update |
+| Town, 64 x 32 x 64 m, 16 houses | 2.0 s | 71 MiB | 3.4 ms an update |
+| 256 x 32 x 256 m, 256 houses | 26 s | 580 MiB | 15 ms |
+| 512 x 32 x 512 m, 1024 houses, cells of 25 cm | 11 s | 453 MiB | 4.4 ms |
 
-Of the 3.8 ms about half is for the tables of 16384 bricks. A game can update the grid on a thread of its own.
+Open air costs next to nothing: 0.7 MiB for 33.5 million cells. Large levels want cells of 25 cm, and a thread of their own to make the grid.
 
 ** Looking at it
 :PROPERTIES:

@@ -111,7 +111,7 @@ fill_from_points (Window               *w,
 		for (b[1] = b0[1]; b[1] <= b1[1]; b[1]++)
 			for (b[0] = b0[0]; b[0] <= b1[0]; b[0]++)
 			{
-				const AirFine *fine = snap->fine[air_brick_index (snap->n, b[0], b[1], b[2])];
+				const AirFine *fine = air_fine (snap, air_brick_index (snap->n, b[0], b[1], b[2]));
 				gint           lo[3];
 				gint           hi[3];
 				guint          l;
@@ -167,8 +167,8 @@ fill_from_points (Window               *w,
 						{
 							/* solid, or open in a brick this loop comes to later:
 							 * keep it, solid cells drop it below */
-							if (snap->fine[air_brick_index (snap->n, (p[0] + first[0]) / AIR_B, (p[1] + first[1]) / AIR_B,
-							                                (p[2] + first[2]) / AIR_B)]
+							if (air_fine (snap, air_brick_index (snap->n, (p[0] + first[0]) / AIR_B, (p[1] + first[1]) / AIR_B,
+							                                (p[2] + first[2]) / AIR_B))
 							        ->flags[(p[0] + first[0]) % AIR_B
 							                + AIR_B * ((p[1] + first[1]) % AIR_B + AIR_B * ((p[2] + first[2]) % AIR_B))]
 							    & AIR_SOLID)
@@ -237,7 +237,7 @@ fill_from_cells (Window               *w,
 				if (c[0] < 0 || c[1] < 0 || c[2] < 0 || c[0] >= snap->n[0] * AIR_L1 || c[1] >= snap->n[1] * AIR_L1
 				    || c[2] >= snap->n[2] * AIR_L1)
 					continue;
-				cell = &snap->coarse[air_brick_index (snap->n, c[0] / AIR_L1, c[1] / AIR_L1, c[2] / AIR_L1)]
+				cell = &air_coarse (snap, air_brick_index (snap->n, c[0] / AIR_L1, c[1] / AIR_L1, c[2] / AIR_L1))
 				            ->cells[c[0] % AIR_L1 + AIR_L1 * (c[1] % AIR_L1 + AIR_L1 * (c[2] % AIR_L1))];
 				w->volume[at] = (gfloat) cell->volume / AIR_UNIT;
 				w->wall[at] = (gfloat) cell->wall / AIR_UNIT;
@@ -451,7 +451,7 @@ nothing_near (const LrgAirSnapshot *snap,
 	for (z = MAX (bz - 1, 0); z <= MIN (bz + 1, snap->n[2] - 1); z++)
 		for (y = MAX (by - 1, 0); y <= MIN (by + 1, snap->n[1] - 1); y++)
 			for (x = MAX (bx - 1, 0); x <= MIN (bx + 1, snap->n[0] - 1); x++)
-				if (snap->fine[air_brick_index (snap->n, x, y, z)] != _lrg_air_fine_open ())
+				if (air_fine (snap, air_brick_index (snap->n, x, y, z)) != _lrg_air_fine_open ())
 					return FALSE;
 	return TRUE;
 }
@@ -471,7 +471,7 @@ _lrg_air_coarse_build (const LrgAirSnapshot *snap,
 
 	if (nothing_near (snap, bx, by, bz))
 		return g_atomic_rc_box_acquire (_lrg_air_coarse_open ());
-	if (snap->fine[index] == _lrg_air_fine_solid ())
+	if (air_fine (snap, index) == _lrg_air_fine_solid ())
 		return g_atomic_rc_box_acquire (_lrg_air_coarse_solid ());
 	w = g_new (Window, 1);
 	out = g_atomic_rc_box_new0 (AirCoarse);

@@ -1046,7 +1046,7 @@ finish_range (gsize    first,
 		gint b[3];
 
 		brick_position (job->snap->n, job->bricks[i], b);
-		_lrg_air_coarse_finish (job->snap, b[0], b[1], b[2], job->snap->coarse[job->bricks[i]]);
+		_lrg_air_coarse_finish (job->snap, b[0], b[1], b[2], air_coarse (job->snap, job->bricks[i]));
 	}
 }
 
@@ -1264,6 +1264,15 @@ next_snapshot (LrgAirGrid *self)
 	return snap;
 }
 
+static void
+mark_changed (LrgAirSnapshot *snap,
+              guint           brick)
+{
+	AirPage *page = _lrg_air_page_edit (snap, brick);
+
+	page->changed[brick % AIR_PAGE] = page->newest = snap->serial;
+}
+
 /* Finds the rooms again where things have come to rest. */
 static gboolean
 settle (LrgAirGrid *self)
@@ -1279,7 +1288,7 @@ settle (LrgAirGrid *self)
 	g_hash_table_remove_all (self->unsettled);
 	snap = next_snapshot (self);
 	for (i = 0; i < n; i++)
-		snap->changed[bricks[i]] = snap->serial;
+		mark_changed (snap, bricks[i]);
 	_lrg_air_rooms_update (snap, self->snapshot, bricks, n, TRUE, &self->next_room);
 	publish (self, snap);
 	return TRUE;
@@ -1322,7 +1331,7 @@ lrg_air_grid_update (LrgAirGrid *self)
 	run (n, 8, 16, combine_range, &job);
 	for (i = 0; i < n; i++)
 	{
-		if (fine_equal (made[i], before->fine[bricks[i]]))
+		if (fine_equal (made[i], air_fine (before, bricks[i])))
 		{
 			g_atomic_rc_box_release (made[i]);
 			continue;
@@ -1339,16 +1348,18 @@ lrg_air_grid_update (LrgAirGrid *self)
 	wide = g_hash_table_new (NULL, NULL);
 	for (i = 0; i < n_changed; i++)
 	{
-		gint b[3];
-		gint lo[3];
-		gint hi[3];
-		gint x;
-		gint y;
-		gint z;
+		AirPage *page;
+		gint     b[3];
+		gint     lo[3];
+		gint     hi[3];
+		gint     x;
+		gint     y;
+		gint     z;
 
-		change_reach (snap->fine[bricks[i]], made[i], lo, hi);
-		g_atomic_rc_box_release (snap->fine[bricks[i]]);
-		snap->fine[bricks[i]] = made[i];
+		change_reach (air_fine (snap, bricks[i]), made[i], lo, hi);
+		page = _lrg_air_page_edit (snap, bricks[i]);
+		g_atomic_rc_box_release (page->fine[bricks[i] % AIR_PAGE]);
+		page->fine[bricks[i] % AIR_PAGE] = made[i];
 		brick_position (snap->n, bricks[i], b);
 		for (z = MAX (b[2] + lo[2], 0); z <= MIN (b[2] + hi[2], snap->n[2] - 1); z++)
 			for (y = MAX (b[1] + lo[1], 0); y <= MIN (b[1] + hi[1], snap->n[1] - 1); y++)
@@ -1364,8 +1375,10 @@ lrg_air_grid_update (LrgAirGrid *self)
 	run (n_around, 4, 4, coarse_range, &job);
 	for (i = 0; i < n_around; i++)
 	{
-		g_atomic_rc_box_release (snap->coarse[around[i]]);
-		snap->coarse[around[i]] = made[i];
+		AirPage *page = _lrg_air_page_edit (snap, around[i]);
+
+		g_atomic_rc_box_release (page->coarse[around[i] % AIR_PAGE]);
+		page->coarse[around[i] % AIR_PAGE] = made[i];
 	}
 	run (n_around, 4, 8, finish_range, &job);
 	if (sides)
@@ -1381,7 +1394,7 @@ lrg_air_grid_update (LrgAirGrid *self)
 			around[k] = (guint) k;
 	}
 	for (i = 0; i < n_around; i++)
-		snap->changed[around[i]] = snap->serial;
+		mark_changed (snap, around[i]);
 	anew = before->serial == 0 || sides;
 	for (i = 0; !anew && i < n_around; i++)
 		g_hash_table_add (self->unsettled, GUINT_TO_POINTER (around[i]));
@@ -1483,15 +1496,10 @@ lrg_air_grid_new (const gfloat *min,
 		snap->n[k] = (gint) CLAMP (ceil ((gdouble) size[k] / (cell * AIR_B) - 1e-4), 1.0, 1024.0);
 	}
 	n = air_n_bricks (snap->n);
-	snap->fine = g_new (AirFine *, n);
-	snap->coarse = g_new (AirCoarse *, n);
-	snap->rooms = g_new0 (AirRooms *, n);
-	snap->changed = g_new0 (guint64, n);
-	for (i = 0; i < n; i++)
-	{
-		snap->fine[i] = g_atomic_rc_box_acquire (_lrg_air_fine_open ());
-		snap->coarse[i] = g_atomic_rc_box_acquire (_lrg_air_coarse_open ());
-	}
+	snap->pages = g_new (AirPage *, air_n_pages (snap->n));
+	snap->pages[0] = _lrg_air_page_new ();
+	for (i = 1; i < air_n_pages (snap->n); i++)
+		snap->pages[i] = g_atomic_rc_box_acquire (snap->pages[0]);
 	snap->room_table = g_array_new (FALSE, TRUE, sizeof (LrgAirRoom));
 	snap->openings = g_array_new (FALSE, TRUE, sizeof (LrgAirOpening));
 	snap->materials = g_ptr_array_new_with_free_func (g_object_unref);
@@ -1716,7 +1724,7 @@ draw_walls (LrgAirSnapshot *snap,
 
 	for (i = 0; i < n; i++)
 	{
-		const AirFine *fine = snap->fine[i];
+		const AirFine *fine = air_fine (snap, i);
 		gint           b[3];
 		gboolean       near = TRUE;
 		guint          l;

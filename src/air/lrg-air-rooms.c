@@ -54,7 +54,7 @@ static const AirCoarseCell *
 cell_at (const LrgAirSnapshot *snap,
          const gint           *c)
 {
-	return &snap->coarse[air_brick_index (snap->n, c[0] / AIR_L1, c[1] / AIR_L1, c[2] / AIR_L1)]
+	return &air_coarse (snap, air_brick_index (snap->n, c[0] / AIR_L1, c[1] / AIR_L1, c[2] / AIR_L1))
 	            ->cells[c[0] % AIR_L1 + AIR_L1 * (c[1] % AIR_L1 + AIR_L1 * (c[2] % AIR_L1))];
 }
 
@@ -62,9 +62,9 @@ static guint16
 label_at (const LrgAirSnapshot *snap,
           const gint           *c)
 {
-	const AirRooms *rooms = snap->rooms[air_brick_index (snap->n, c[0] / AIR_L1, c[1] / AIR_L1, c[2] / AIR_L1)];
+	const AirRooms *rooms = air_rooms (snap, air_brick_index (snap->n, c[0] / AIR_L1, c[1] / AIR_L1, c[2] / AIR_L1));
 
-	return rooms != NULL ? rooms->rooms[c[0] % AIR_L1 + AIR_L1 * (c[1] % AIR_L1 + AIR_L1 * (c[2] % AIR_L1))]
+	return rooms != NULL ? air_label (rooms, c[0] % AIR_L1 + AIR_L1 * (c[1] % AIR_L1 + AIR_L1 * (c[2] % AIR_L1)))
 	       : AIR_NO_ROOM;
 }
 
@@ -1103,21 +1103,20 @@ count_brick (const LrgAirSnapshot *snap,
              gint                  by,
              gint                  bz)
 {
-	const AirCoarseCell *cells = snap->coarse[air_brick_index (snap->n, bx, by, bz)]->cells;
+	const AirCoarseCell *cells = air_coarse (snap, air_brick_index (snap->n, bx, by, bz))->cells;
 	const gint           b[3] = { bx * AIR_L1, by * AIR_L1, bz * AIR_L1 };
 	AirRoomShare        *share = NULL;
 	guint                i;
 	guint                k;
 	guint                j;
 
-	if (rooms->shares != NULL)
-		_lrg_air_rooms_clear (rooms);
+	_lrg_air_rooms_drop_counts (rooms);
 	rooms->shares = g_array_new (FALSE, TRUE, sizeof (AirRoomShare));
 	rooms->faces = g_array_new (FALSE, TRUE, sizeof (AirRoomFace));
 	for (i = 0; i < AIR_N1; i++)
 	{
 		const AirCoarseCell *cell = &cells[i];
-		guint16              id = rooms->rooms[i];
+		guint16              id = rooms->labels[i];
 		gint                 c[3];
 		gfloat               volume = (gfloat) cell->volume / AIR_UNIT;
 
@@ -1179,7 +1178,7 @@ count_brick (const LrgAirSnapshot *snap,
 
 			if (cell->face[k] == 0 || ++d[k] >= snap->n[k] * AIR_L1)
 				continue;
-			other = d[k] % AIR_L1 != 0 ? rooms->rooms[i + (k == 0 ? 1u : k == 1 ? (guint) AIR_L1 : (guint) (AIR_L1 * AIR_L1))]
+			other = d[k] % AIR_L1 != 0 ? rooms->labels[i + (k == 0 ? 1u : k == 1 ? (guint) AIR_L1 : (guint) (AIR_L1 * AIR_L1))]
 			                           : label_at (snap, d);
 			if (other == id || other == AIR_NO_ROOM)
 				continue;
@@ -1309,13 +1308,132 @@ make_openings (LrgAirSnapshot     *snap,
 	}
 }
 
+/* Adds what a brick has of a room to what its page has. */
+static void
+add_share (GArray             *shares,
+           const AirRoomShare *share)
+{
+	AirRoomShare *sum = NULL;
+	guint         i;
+	guint         k;
+	guint         w;
+
+	for (i = 0; i < shares->len && sum == NULL; i++)
+		if (g_array_index (shares, AirRoomShare, i).room == share->room)
+			sum = &g_array_index (shares, AirRoomShare, i);
+	if (sum == NULL)
+	{
+		AirRoomShare fresh = *share;
+
+		fresh.walls = g_array_new (FALSE, TRUE, sizeof (AirWallShare));
+		if (share->walls != NULL)
+			g_array_append_vals (fresh.walls, share->walls->data, share->walls->len);
+		g_array_append_val (shares, fresh);
+		return;
+	}
+	sum->cells += share->cells;
+	for (k = 0; k < 3; k++)
+	{
+		sum->moment[k] += share->moment[k];
+		sum->min[k] = MIN (sum->min[k], share->min[k]);
+		sum->max[k] = MAX (sum->max[k], share->max[k]);
+	}
+	for (w = 0; share->walls != NULL && w < share->walls->len; w++)
+	{
+		const AirWallShare *wall = &g_array_index (share->walls, AirWallShare, w);
+
+		for (i = 0; i < sum->walls->len; i++)
+			if (g_array_index (sum->walls, AirWallShare, i).material == wall->material)
+				break;
+		if (i == sum->walls->len)
+			g_array_append_val (sum->walls, *wall);
+		else
+			g_array_index (sum->walls, AirWallShare, i).area += wall->area;
+	}
+}
+
+/* Keeps only the number of a brick that is all air of one room and has none of
+ * another beside it.  After all are counted: those read their neighbours. */
+static void
+make_whole (LrgAirSnapshot *snap,
+            gsize           brick)
+{
+	AirRooms *rooms = air_rooms (snap, brick);
+	guint     i;
+
+	if (air_coarse (snap, brick) != _lrg_air_coarse_open () || rooms->labels == NULL || rooms->labels[0] == AIR_NO_ROOM
+	    || rooms->faces->len > 0)
+		return;
+	for (i = 1; i < AIR_N1; i++)
+		if (rooms->labels[i] != rooms->labels[0])
+			return;
+	rooms->whole = rooms->labels[0];
+	g_clear_pointer (&rooms->labels, g_free);
+	_lrg_air_rooms_drop_counts (rooms);
+}
+
+/* What a whole brick adds to its room. */
+static void
+add_whole (GArray     *shares,
+           guint16     room,
+           const gint *n,
+           gsize       brick)
+{
+	const gint   b[3] = { (gint) (brick % (gsize) n[0]), (gint) (brick / (gsize) n[0] % (gsize) n[1]),
+		                  (gint) (brick / (gsize) n[0] / (gsize) n[1]) };
+	AirRoomShare share;
+	guint        k;
+
+	memset (&share, 0, sizeof share);
+	share.room = room;
+	share.cells = AIR_N1;
+	for (k = 0; k < 3; k++)
+	{
+		share.min[k] = b[k] * AIR_L1;
+		share.max[k] = share.min[k] + AIR_L1 - 1;
+		share.moment[k] = AIR_N1 * ((gfloat) share.min[k] + 0.5f * AIR_L1);
+	}
+	add_share (shares, &share);
+}
+
+/* What the bricks of a page add up to. */
+static void
+sum_page (LrgAirSnapshot *snap,
+          gsize           number)
+{
+	AirPage *page = snap->pages[number];
+
+	guint i;
+	guint j;
+
+	_lrg_air_page_forget (page);
+	page->shares = g_array_new (FALSE, TRUE, sizeof (AirRoomShare));
+	page->faces = g_array_new (FALSE, TRUE, sizeof (AirRoomFace));
+	for (i = 0; i < AIR_PAGE; i++)
+	{
+		const AirRooms *rooms = page->rooms[i];
+
+		if (rooms == NULL)
+			continue;
+		if (rooms->labels == NULL)
+		{
+			add_whole (page->shares, rooms->whole, snap->n, number * AIR_PAGE + i);
+			continue;
+		}
+		for (j = 0; j < rooms->shares->len; j++)
+			add_share (page->shares, &g_array_index (rooms->shares, AirRoomShare, j));
+		g_array_append_vals (page->faces, rooms->faces->data, rooms->faces->len);
+	}
+}
+
 static void
 make_tables (LrgAirSnapshot *snap)
 {
 	g_autoptr(GHashTable) index = g_hash_table_new (NULL, NULL);
 	g_autoptr(GPtrArray)  faces = g_ptr_array_new ();
+	g_autoptr(GArray)     volumes = g_array_new (FALSE, TRUE, sizeof (gdouble));      /* 4 a room */
 	const gfloat          edge = snap->cell * 2.0f;
-	gsize                 n = air_n_bricks (snap->n);
+	gsize                 n = air_n_pages (snap->n);
 	gsize                 i;
 	guint                 j;
 	guint                 k;
@@ -1326,13 +1444,17 @@ make_tables (LrgAirSnapshot *snap)
 	snap->openings = g_array_new (FALSE, TRUE, sizeof (LrgAirOpening));
 	for (i = 0; i < n; i++)
 	{
-		AirRooms *rooms = snap->rooms[i];
+		AirPage *page = snap->pages[i];
 
-		for (j = 0; rooms != NULL && j < rooms->shares->len; j++)
+		/* the pages of others are summed already */
+		if (page->serial == snap->serial)
+			sum_page (snap, i);
+		for (j = 0; page->shares != NULL && j < page->shares->len; j++)
 		{
-			const AirRoomShare *share = &g_array_index (rooms->shares, AirRoomShare, j);
+			const AirRoomShare *share = &g_array_index (page->shares, AirRoomShare, j);
 			guint               at = GPOINTER_TO_UINT (g_hash_table_lookup (index, GUINT_TO_POINTER ((guint) share->room)));
 			LrgAirRoom         *room;
+			gdouble            *sum;
 			guint               w;
 			guint               band;
 
@@ -1349,13 +1471,15 @@ make_tables (LrgAirSnapshot *snap)
 				}
 				g_array_append_val (snap->room_table, fresh);
 				at = snap->room_table->len;
+				g_array_set_size (volumes, at * 4u);
 				g_hash_table_insert (index, GUINT_TO_POINTER ((guint) share->room), GUINT_TO_POINTER (at));
 			}
 			room = &g_array_index (snap->room_table, LrgAirRoom, at - 1u);
-			room->volume += share->cells * edge * edge * edge;
+			sum = &g_array_index (volumes, gdouble, (at - 1u) * 4u);
+			sum[3] += share->cells;
 			for (k = 0; k < 3; k++)
 			{
-				room->center[k] += share->moment[k];
+				sum[k] += share->moment[k];
 				room->min[k] = MIN (room->min[k], snap->origin[k] + edge * (gfloat) share->min[k]);
 				room->max[k] = MAX (room->max[k], snap->origin[k] + edge * (gfloat) (share->max[k] + 1));
 				if ((share->min[k] == 0 && (snap->sides & (LRG_AIR_SIDE_X_MIN << (2u * k))))
@@ -1374,15 +1498,17 @@ make_tables (LrgAirSnapshot *snap)
 					room->absorption[band] += area * lrg_air_material_get_absorption (material, band);
 			}
 		}
-		for (j = 0; rooms != NULL && j < rooms->faces->len; j++)
-			g_ptr_array_add (faces, &g_array_index (rooms->faces, AirRoomFace, j));
+		for (j = 0; page->faces != NULL && j < page->faces->len; j++)
+			g_ptr_array_add (faces, &g_array_index (page->faces, AirRoomFace, j));
 	}
 	for (j = 0; j < snap->room_table->len; j++)
 	{
-		LrgAirRoom *room = &g_array_index (snap->room_table, LrgAirRoom, j);
+		LrgAirRoom    *room = &g_array_index (snap->room_table, LrgAirRoom, j);
+		const gdouble *sum = &g_array_index (volumes, gdouble, j * 4u);
 
+		room->volume = (gfloat) (sum[3] * edge * edge * edge);
 		for (k = 0; k < 3; k++)
-			room->center[k] = snap->origin[k] + room->center[k] * edge * edge * edge * edge / MAX (room->volume, 1e-9f);
+			room->center[k] = snap->origin[k] + (gfloat) (sum[k] * edge / MAX (sum[3], 1e-9));
 	}
 	g_ptr_array_sort (faces, compare_faces);
 	for (first = 0; first < faces->len; first = last)
@@ -1405,16 +1531,24 @@ edit_rooms (LrgAirSnapshot *snap,
             GHashTable     *edited)
 {
 	AirRooms *fresh;
+	AirRooms *old;
+	AirPage  *page;
 
 	if (g_hash_table_contains (edited, GSIZE_TO_POINTER (brick)))
-		return snap->rooms[brick];
+		return air_rooms (snap, brick);
 	fresh = g_atomic_rc_box_new0 (AirRooms);
-	if (snap->rooms[brick] != NULL)
+	fresh->labels = g_new0 (guint16, AIR_N1);
+	page = _lrg_air_page_edit (snap, brick);
+	old = page->rooms[brick % AIR_PAGE];
+	if (old != NULL)
 	{
-		memcpy (fresh->rooms, snap->rooms[brick]->rooms, sizeof fresh->rooms);
-		g_atomic_rc_box_release_full (snap->rooms[brick], _lrg_air_rooms_clear);
+		guint i;
+
+		for (i = 0; i < AIR_N1; i++)
+			fresh->labels[i] = air_label (old, (gint) i);
+		g_atomic_rc_box_release_full (old, _lrg_air_rooms_clear);
 	}
-	snap->rooms[brick] = fresh;
+	page->rooms[brick % AIR_PAGE] = fresh;
 	g_hash_table_add (edited, GSIZE_TO_POINTER (brick));
 	return fresh;
 }
@@ -1427,7 +1561,7 @@ set_label (LrgAirSnapshot *snap,
 {
 	gsize brick = air_brick_index (snap->n, c[0] / AIR_L1, c[1] / AIR_L1, c[2] / AIR_L1);
 
-	edit_rooms (snap, brick, edited)->rooms[c[0] % AIR_L1 + AIR_L1 * (c[1] % AIR_L1 + AIR_L1 * (c[2] % AIR_L1))] = id;
+	edit_rooms (snap, brick, edited)->labels[c[0] % AIR_L1 + AIR_L1 * (c[1] % AIR_L1 + AIR_L1 * (c[2] % AIR_L1))] = id;
 }
 
 typedef struct
@@ -1449,7 +1583,7 @@ count_range (gsize    first,
 		gsize       brick = job->bricks[i];
 		const gint *n = job->snap->n;
 
-		count_brick (job->snap, job->snap->rooms[brick], (gint) (brick % (gsize) n[0]),
+		count_brick (job->snap, air_rooms (job->snap, brick), (gint) (brick % (gsize) n[0]),
 		             (gint) (brick / (gsize) n[0] % (gsize) n[1]), (gint) (brick / (gsize) n[0] / (gsize) n[1]));
 	}
 }
@@ -1611,8 +1745,8 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 			                (gint) (dirty[i] / (guint) snap->n[0] % (guint) snap->n[1]) * AIR_L1,
 			                (gint) (dirty[i] / (guint) snap->n[0] / (guint) snap->n[1]) * AIR_L1 };
 
-		if (!settle && (snap->coarse[dirty[i]] == before->coarse[dirty[i]]
-		    || memcmp (snap->coarse[dirty[i]], before->coarse[dirty[i]], AIR_N1 * sizeof (AirCoarseCell)) == 0))
+		if (!settle && (air_coarse (snap, dirty[i]) == air_coarse (before, dirty[i])
+		    || memcmp (air_coarse (snap, dirty[i]), air_coarse (before, dirty[i]), AIR_N1 * sizeof (AirCoarseCell)) == 0))
 			continue;
 		for (c[2] = b[2]; c[2] < b[2] + AIR_L1; c[2]++)
 			for (c[1] = b[1]; c[1] < b[1] + AIR_L1; c[1]++)
@@ -1761,5 +1895,7 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 	job.snap = snap;
 	job.bricks = list;
 	_lrg_parallel_for (n_list, 32, n_list < 128u ? 1u : 0u, count_range, &job);
+	for (i = 0; i < n_list; i++)
+		make_whole (snap, list[i]);
 	make_tables (snap);
 }

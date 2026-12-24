@@ -104,12 +104,39 @@ typedef struct
 	gfloat  area;
 } AirRoomFace;
 
+/* A brick of nothing but air of one room, with that all around, only keeps its
+ * number: most of the outdoors is that. */
 typedef struct
 {
-	guint16  rooms[AIR_N1];
+	guint16 *labels;           /* AIR_N1 cells of level 1, or NULL for */
+	guint16  whole;            /* this in all of them; then there is no more */
 	GArray  *shares;           /* AirRoomShare */
 	GArray  *faces;            /* AirRoomFace */
 } AirRooms;
+
+static inline guint16
+air_label (const AirRooms *rooms,
+           gint            cell)
+{
+	return rooms->labels != NULL ? rooms->labels[cell] : rooms->whole;
+}
+
+/* Bricks one after the other, with what they add up to.  Snapshots share them
+ * and copy only those a change is in, so that a door costs the same in a house
+ * and in a city. */
+#define AIR_PAGE 256u
+
+typedef struct
+{
+	AirFine   *fine[AIR_PAGE];
+	AirCoarse *coarse[AIR_PAGE];
+	AirRooms  *rooms[AIR_PAGE];
+	guint64    changed[AIR_PAGE];     /* the serial of the last change of each brick */
+	guint64    newest;                /* the largest of them */
+	guint64    serial;                /* the snapshot it was made for: only that writes */
+	GArray    *shares;                /* AirRoomShare, of all its bricks */
+	GArray    *faces;                 /* AirRoomFace */
+} AirPage;
 
 struct _LrgAirSnapshot
 {
@@ -118,10 +145,7 @@ struct _LrgAirSnapshot
 	gfloat      cell;                 /* level 0 */
 	gint        n[3];                 /* bricks */
 	LrgAirSides sides;
-	AirFine   **fine;
-	AirCoarse **coarse;
-	AirRooms  **rooms;
-	guint64    *changed;              /* the serial of the last change of each brick */
+	AirPage   **pages;
 	GArray     *room_table;           /* LrgAirRoom */
 	GArray     *openings;             /* LrgAirOpening */
 	GPtrArray  *materials;            /* number - 1 */
@@ -142,12 +166,47 @@ air_n_bricks (const gint *n)
 	return (gsize) n[0] * (gsize) n[1] * (gsize) n[2];
 }
 
+static inline gsize
+air_n_pages (const gint *n)
+{
+	return (air_n_bricks (n) + AIR_PAGE - 1u) / AIR_PAGE;
+}
+
+static inline AirFine *
+air_fine (const LrgAirSnapshot *snap,
+          gsize                 brick)
+{
+	return snap->pages[brick / AIR_PAGE]->fine[brick % AIR_PAGE];
+}
+
+static inline AirCoarse *
+air_coarse (const LrgAirSnapshot *snap,
+            gsize                 brick)
+{
+	return snap->pages[brick / AIR_PAGE]->coarse[brick % AIR_PAGE];
+}
+
+static inline AirRooms *
+air_rooms (const LrgAirSnapshot *snap,
+           gsize                 brick)
+{
+	return snap->pages[brick / AIR_PAGE]->rooms[brick % AIR_PAGE];
+}
+
+/* The page of @brick, to write to while @snap is made.  One thread at a time. */
+G_GNUC_INTERNAL AirPage        * _lrg_air_page_edit       (LrgAirSnapshot *snap,
+                                                           gsize           brick);
+G_GNUC_INTERNAL void             _lrg_air_page_forget     (AirPage        *page);
+/* A page in which nothing is. */
+G_GNUC_INTERNAL AirPage        * _lrg_air_page_new        (void);
+
 /* The shared parts of bricks where nothing or everything is solid. */
 G_GNUC_INTERNAL AirFine        * _lrg_air_fine_open       (void);
 G_GNUC_INTERNAL AirFine        * _lrg_air_fine_solid      (void);
 G_GNUC_INTERNAL AirCoarse      * _lrg_air_coarse_open     (void);
 G_GNUC_INTERNAL AirCoarse      * _lrg_air_coarse_solid    (void);
 G_GNUC_INTERNAL void             _lrg_air_rooms_clear     (gpointer rooms);
+G_GNUC_INTERNAL void             _lrg_air_rooms_drop_counts (AirRooms *self);
 
 /* Finds the link of a blocked way. */
 G_GNUC_INTERNAL const AirLink  * _lrg_air_fine_find       (const AirFine *fine,

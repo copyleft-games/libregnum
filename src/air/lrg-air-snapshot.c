@@ -114,7 +114,15 @@ void
 _lrg_air_rooms_clear (gpointer rooms)
 {
 	AirRooms *self = rooms;
-	guint     i;
+
+	g_clear_pointer (&self->labels, g_free);
+	_lrg_air_rooms_drop_counts (self);
+}
+
+void
+_lrg_air_rooms_drop_counts (AirRooms *self)
+{
+	guint i;
 
 	for (i = 0; self->shares != NULL && i < self->shares->len; i++)
 		clear_share (&g_array_index (self->shares, AirRoomShare, i));
@@ -184,25 +192,86 @@ _lrg_air_normal_decode (const gint8 *in,
  * The snapshot
  * ========================================================================== */
 
+AirPage *
+_lrg_air_page_new (void)
+{
+	AirPage *page = g_atomic_rc_box_new0 (AirPage);
+	guint    i;
+
+	for (i = 0; i < AIR_PAGE; i++)
+	{
+		page->fine[i] = g_atomic_rc_box_acquire (_lrg_air_fine_open ());
+		page->coarse[i] = g_atomic_rc_box_acquire (_lrg_air_coarse_open ());
+	}
+	return page;
+}
+
+static void
+page_clear (gpointer data)
+{
+	AirPage *self = data;
+	guint    i;
+
+	for (i = 0; i < AIR_PAGE; i++)
+	{
+		g_atomic_rc_box_release (self->fine[i]);
+		g_atomic_rc_box_release (self->coarse[i]);
+		if (self->rooms[i] != NULL)
+			g_atomic_rc_box_release_full (self->rooms[i], _lrg_air_rooms_clear);
+	}
+	_lrg_air_page_forget (self);
+}
+
+/* Drops what the bricks add up to. */
+void
+_lrg_air_page_forget (AirPage *page)
+{
+	guint i;
+
+	for (i = 0; page->shares != NULL && i < page->shares->len; i++)
+		clear_share (&g_array_index (page->shares, AirRoomShare, i));
+	g_clear_pointer (&page->shares, g_array_unref);
+	g_clear_pointer (&page->faces, g_array_unref);
+}
+
+AirPage *
+_lrg_air_page_edit (LrgAirSnapshot *snap,
+                    gsize           brick)
+{
+	AirPage **at = &snap->pages[brick / AIR_PAGE];
+	AirPage  *page;
+	guint     i;
+
+	if ((*at)->serial == snap->serial)
+		return *at;
+	page = g_atomic_rc_box_new0 (AirPage);
+	*page = **at;
+	page->serial = snap->serial;
+	page->shares = NULL;
+	page->faces = NULL;
+	for (i = 0; i < AIR_PAGE; i++)
+	{
+		(void) g_atomic_rc_box_acquire (page->fine[i]);
+		(void) g_atomic_rc_box_acquire (page->coarse[i]);
+		if (page->rooms[i] != NULL)
+			(void) g_atomic_rc_box_acquire (page->rooms[i]);
+	}
+	g_atomic_rc_box_release_full (*at, page_clear);
+	*at = page;
+	return page;
+}
+
 LrgAirSnapshot *
 _lrg_air_snapshot_fork (const LrgAirSnapshot *from)
 {
 	LrgAirSnapshot *self = g_atomic_rc_box_new0 (LrgAirSnapshot);
-	gsize           n = air_n_bricks (from->n);
+	gsize           n = air_n_pages (from->n);
 	gsize           i;
 
 	*self = *from;
-	self->fine = g_new (AirFine *, n);
-	self->coarse = g_new (AirCoarse *, n);
-	self->rooms = g_new0 (AirRooms *, n);
-	self->changed = g_memdup2 (from->changed, n * sizeof (guint64));
+	self->pages = g_new (AirPage *, n);
 	for (i = 0; i < n; i++)
-	{
-		self->fine[i] = g_atomic_rc_box_acquire (from->fine[i]);
-		self->coarse[i] = g_atomic_rc_box_acquire (from->coarse[i]);
-		if (from->rooms[i] != NULL)
-			self->rooms[i] = g_atomic_rc_box_acquire (from->rooms[i]);
-	}
+		self->pages[i] = g_atomic_rc_box_acquire (from->pages[i]);
 	self->room_table = NULL;
 	self->openings = NULL;
 	self->materials = NULL;
@@ -220,20 +289,12 @@ static void
 snapshot_clear (gpointer data)
 {
 	LrgAirSnapshot *self = data;
-	gsize           n = air_n_bricks (self->n);
+	gsize           n = air_n_pages (self->n);
 	gsize           i;
 
 	for (i = 0; i < n; i++)
-	{
-		g_atomic_rc_box_release (self->fine[i]);
-		g_atomic_rc_box_release (self->coarse[i]);
-		if (self->rooms[i] != NULL)
-			g_atomic_rc_box_release_full (self->rooms[i], _lrg_air_rooms_clear);
-	}
-	g_free (self->fine);
-	g_free (self->coarse);
-	g_free (self->rooms);
-	g_free (self->changed);
+		g_atomic_rc_box_release_full (self->pages[i], page_clear);
+	g_free (self->pages);
 	g_clear_pointer (&self->room_table, g_array_unref);
 	g_clear_pointer (&self->openings, g_array_unref);
 	g_clear_pointer (&self->materials, g_ptr_array_unref);
@@ -259,32 +320,44 @@ lrg_air_snapshot_get_changed_box (LrgAirSnapshot *self,
                                   gfloat         *out_min,
                                   gfloat         *out_max)
 {
-	const gfloat edge = self->cell * (gfloat) AIR_B;
-	gboolean     any = FALSE;
-	gint         c[3];
-	guint        k;
+	gfloat   edge;
+	gboolean any = FALSE;
+	gsize    n;
+	gsize    i;
+	guint    k;
 
 	g_return_val_if_fail (self != NULL && out_min != NULL && out_max != NULL, FALSE);
 
+	edge = self->cell * (gfloat) AIR_B;
+	n = air_n_bricks (self->n);
 	for (k = 0; k < 3; k++)
 		out_min[k] = out_max[k] = self->origin[k];
 	if (serial >= self->serial)
 		return FALSE;
-	for (c[2] = 0; c[2] < self->n[2]; c[2]++)
-		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
-			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
-			{
-				if (self->changed[air_brick_index (self->n, c[0], c[1], c[2])] <= serial)
-					continue;
-				for (k = 0; k < 3; k++)
-				{
-					gfloat lo = self->origin[k] + edge * (gfloat) c[k];
+	for (i = 0; i < n; i++)
+	{
+		const AirPage *page = self->pages[i / AIR_PAGE];
+		gint           c[3];
 
-					out_min[k] = any ? MIN (out_min[k], lo) : lo;
-					out_max[k] = any ? MAX (out_max[k], lo + edge) : lo + edge;
-				}
-				any = TRUE;
-			}
+		if (page->newest <= serial)
+		{
+			i += AIR_PAGE - 1u;     /* i is the first of a page here */
+			continue;
+		}
+		if (page->changed[i % AIR_PAGE] <= serial)
+			continue;
+		c[0] = (gint) (i % (gsize) self->n[0]);
+		c[1] = (gint) (i / (gsize) self->n[0] % (gsize) self->n[1]);
+		c[2] = (gint) (i / (gsize) self->n[0] / (gsize) self->n[1]);
+		for (k = 0; k < 3; k++)
+		{
+			gfloat lo = self->origin[k] + edge * (gfloat) c[k];
+
+			out_min[k] = any ? MIN (out_min[k], lo) : lo;
+			out_max[k] = any ? MAX (out_max[k], lo + edge) : lo + edge;
+		}
+		any = TRUE;
+	}
 	return any;
 }
 
@@ -330,7 +403,7 @@ fine_cell (LrgAirSnapshot *self,
            const gint     *b,
            LrgAirCell     *out)
 {
-	const AirFine *fine = self->fine[air_brick_index (self->n, b[0], b[1], b[2])];
+	const AirFine *fine = air_fine (self, air_brick_index (self->n, b[0], b[1], b[2]));
 	guint          point = (guint) (p[0] % AIR_B + AIR_B * (p[1] % AIR_B + AIR_B * (p[2] % AIR_B)));
 	gfloat         extent = 0.0f;
 	gfloat         area[2] = { 0.0f, 0.0f };
@@ -363,7 +436,7 @@ fine_cell (LrgAirSnapshot *self,
 
 				if (--q[k] < 0)
 					continue;
-				other = self->fine[air_brick_index (self->n, q[0] / AIR_B, q[1] / AIR_B, q[2] / AIR_B)];
+				other = air_fine (self, air_brick_index (self->n, q[0] / AIR_B, q[1] / AIR_B, q[2] / AIR_B));
 				at = (guint) (q[0] % AIR_B + AIR_B * (q[1] % AIR_B + AIR_B * (q[2] % AIR_B)));
 				link = other->flags[at] & AIR_BLOCKED (k) ? _lrg_air_fine_find (other, at, k) : NULL;
 			}
@@ -420,15 +493,15 @@ lrg_air_snapshot_get_cell (LrgAirSnapshot *self,
 		b[k] = p[k] / edge;
 	}
 	brick = air_brick_index (self->n, b[0], b[1], b[2]);
-	rooms = self->rooms[brick];
+	rooms = air_rooms (self, brick);
 	if (level == 0)
 	{
 		fine_cell (self, p, b, out);
 		if (rooms != NULL && out->volume > 0.0f)
-			out->room = rooms->rooms[(p[0] % AIR_B) / 2 + AIR_L1 * ((p[1] % AIR_B) / 2 + AIR_L1 * ((p[2] % AIR_B) / 2))];
+			out->room = air_label (rooms, (p[0] % AIR_B) / 2 + AIR_L1 * ((p[1] % AIR_B) / 2 + AIR_L1 * ((p[2] % AIR_B) / 2)));
 		return TRUE;
 	}
-	cell = &self->coarse[brick]->cells[(level == 1 ? 0 : AIR_N1) + p[0] % edge + edge * (p[1] % edge + edge * (p[2] % edge))];
+	cell = &air_coarse (self, brick)->cells[(level == 1 ? 0 : AIR_N1) + p[0] % edge + edge * (p[1] % edge + edge * (p[2] % edge))];
 	out->volume = (gfloat) cell->volume / AIR_UNIT;
 	for (k = 0; k < 3; k++)
 	{
@@ -443,14 +516,14 @@ lrg_air_snapshot_get_cell (LrgAirSnapshot *self,
 	if (rooms != NULL && cell->volume > 0)
 	{
 		if (level == 1)
-			out->room = rooms->rooms[p[0] % edge + edge * (p[1] % edge + edge * (p[2] % edge))];
+			out->room = air_label (rooms, p[0] % edge + edge * (p[1] % edge + edge * (p[2] % edge)));
 		else
 		{
 			/* the first of its eight that has a room */
 			for (k = 0; k < 8 && out->room == AIR_NO_ROOM; k++)
-				out->room = rooms->rooms[2 * (p[0] % edge) + (gint) (k & 1u)
-				                         + AIR_L1 * (2 * (p[1] % edge) + (gint) (k >> 1 & 1u)
-				                                     + AIR_L1 * (2 * (p[2] % edge) + (gint) (k >> 2)))];
+				out->room = air_label (rooms, 2 * (p[0] % edge) + (gint) (k & 1u)
+				                              + AIR_L1 * (2 * (p[1] % edge) + (gint) (k >> 1 & 1u)
+				                                          + AIR_L1 * (2 * (p[2] % edge) + (gint) (k >> 2))));
 		}
 	}
 	return TRUE;
@@ -597,7 +670,7 @@ lrg_air_snapshot_trace (LrgAirSnapshot *self,
 		{
 			for (k = 0; k < 3; k++)
 				known[k] = a[k] / AIR_B;
-			fine = self->fine[air_brick_index (self->n, known[0], known[1], known[2])];
+			fine = air_fine (self, air_brick_index (self->n, known[0], known[1], known[2]));
 		}
 		point = (guint) (a[0] % AIR_B + AIR_B * (a[1] % AIR_B + AIR_B * (a[2] % AIR_B)));
 		if (!(fine->flags[point] & AIR_BLOCKED (axis)))
@@ -658,13 +731,15 @@ lrg_air_snapshot_get_memory (LrgAirSnapshot *self)
 	total += n * (3u * sizeof (gpointer) + sizeof (guint64));
 	for (i = 0; i < n; i++)
 	{
-		if (self->fine[i] != _lrg_air_fine_open () && self->fine[i] != _lrg_air_fine_solid ())
-			total += sizeof (AirFine) + self->fine[i]->n_links * sizeof (AirLink);
-		if (self->coarse[i] != _lrg_air_coarse_open () && self->coarse[i] != _lrg_air_coarse_solid ())
+		if (air_fine (self, i) != _lrg_air_fine_open () && air_fine (self, i) != _lrg_air_fine_solid ())
+			total += sizeof (AirFine) + air_fine (self, i)->n_links * sizeof (AirLink);
+		if (air_coarse (self, i) != _lrg_air_coarse_open () && air_coarse (self, i) != _lrg_air_coarse_solid ())
 			total += sizeof (AirCoarse);
-		if (self->rooms[i] != NULL)
-			total += sizeof (AirRooms) + self->rooms[i]->shares->len * sizeof (AirRoomShare)
-			         + self->rooms[i]->faces->len * sizeof (AirRoomFace);
+		if (air_rooms (self, i) != NULL)
+			total += sizeof (AirRooms);
+		if (air_rooms (self, i) != NULL && air_rooms (self, i)->labels != NULL)
+			total += AIR_N1 * sizeof (guint16) + air_rooms (self, i)->shares->len * sizeof (AirRoomShare)
+			         + air_rooms (self, i)->faces->len * sizeof (AirRoomFace);
 	}
 	return total;
 }
