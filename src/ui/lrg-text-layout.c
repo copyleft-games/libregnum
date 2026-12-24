@@ -1687,9 +1687,67 @@ lrg_text_layout_foreach_rect (LrgTextLayout         *self,
 }
 
 /*
+ * paint_chips:
+ *
+ * The backgrounds of a line's spans, under all of its text. Words of one
+ * span that touch share a chip: one a word would overlap at the spaces,
+ * where a see-through colour then shows twice.
+ */
+static void
+paint_chips (LrgTextLayout  *self,
+             LrgPaintList   *list,
+             const Line     *l,
+             gfloat          x,
+             gfloat          y,
+             gsize           start,
+             gsize           end,
+             const GrlColor *color)
+{
+	gint   span = -1;
+	gfloat left = 0.0f;
+	gfloat right = 0.0f;
+	guint  k;
+
+	for (k = 0; k <= l->n_pieces; k++)
+	{
+		const Piece *p = k < l->n_pieces ? &g_array_index (self->pieces, Piece, l->first + k) : NULL;
+		const Attr  *a = p != NULL ? &g_array_index (self->attrs, Attr, p->attr) : NULL;
+		gint         mine = -1;
+		gfloat       from = 0.0f;
+		gfloat       to = 0.0f;
+
+		if (p != NULL && p->end > start && p->start < end && !p->blank && a->object < 0)
+		{
+			gfloat f = piece_prefix (self, p, MAX (start, p->start));
+			gfloat t = piece_prefix (self, p, MIN (end, p->end));
+
+			from = p->rtl ? p->x + p->width - t : p->x + f;
+			to = from + t - f;
+			mine = t > f ? a->background : -1;
+		}
+		if (mine >= 0 && mine == span && from <= right + 1.0f && to >= left - 1.0f)
+		{
+			left = MIN (left, from);
+			right = MAX (right, to);
+			continue;
+		}
+		if (span >= 0)
+		{
+			GrlColor bg = g_array_index (self->spans, Span, span).background;
+
+			bg.a = (guint8) ((guint) bg.a * color->a / 255);
+			lrg_paint_list_rect (list, x + left - 3.0f, y + l->y + 1.0f, right - left + 6.0f, l->height - 2.0f, 5.0f, &bg);
+		}
+		span = mine;
+		left = from;
+		right = to;
+	}
+}
+
+/*
  * paint_piece:
  *
- * One piece: background chip, text, then the lines over and under it.
+ * One piece: its text, then the lines over and under it.
  */
 static void
 paint_piece (LrgTextLayout  *self,
@@ -1733,13 +1791,6 @@ paint_piece (LrgTextLayout  *self,
 	{
 		ink = g_array_index (self->spans, Span, a->color).color;
 		ink.a = (guint8) ((guint) ink.a * color->a / 255);
-	}
-	if (a->background >= 0)
-	{
-		GrlColor bg = g_array_index (self->spans, Span, a->background).background;
-
-		bg.a = (guint8) ((guint) bg.a * color->a / 255);
-		lrg_paint_list_rect (list, left - 3.0f, y + l->y + 1.0f, w + 6.0f, l->height - 2.0f, 5.0f, &bg);
 	}
 	if ((a->style & LRG_TEXT_LAYOUT_STYLE_CONCEAL) && !self->reveal)
 	{
@@ -1808,6 +1859,7 @@ lrg_text_layout_paint_range (LrgTextLayout  *self,
 			continue;
 		if (y + l->y > cy + ch)
 			break;
+		paint_chips (self, list, l, x, y, start, end, color);
 		for (k = 0; k < l->n_pieces; k++)
 		{
 			Piece *p = &g_array_index (self->pieces, Piece, l->first + k);

@@ -238,6 +238,35 @@ test_layout_spans (void)
 	g_assert_cmpfloat (h1, >=, 40.0f);
 }
 
+/* The words of one span lie on one chip, those of two on two */
+static void
+test_layout_chips (void)
+{
+	g_autoptr(LrgTextLayout) l = NULL;
+	g_autoptr(LrgPaintList)  list = NULL;
+	GrlColor                 ink = { 255, 255, 255, 255 };
+	GrlColor                 chip = { 255, 255, 255, 60 };
+	guint                    plain;
+
+	if (no_font ())
+		return;
+	l = lrg_text_layout_new ("hello Carol Diaz there");
+	list = lrg_paint_list_new ();
+	lrg_paint_list_clear (list);
+	lrg_text_layout_paint (l, list, 0.0f, 0.0f, &ink);
+	plain = lrg_paint_list_get_n_instances (list);
+
+	lrg_text_layout_add_span (l, 6, 16, LRG_TEXT_LAYOUT_STYLE_NONE, NULL, &chip, 1.0f, NULL);
+	lrg_paint_list_clear (list);
+	lrg_text_layout_paint (l, list, 0.0f, 0.0f, &ink);
+	g_assert_cmpuint (lrg_paint_list_get_n_instances (list), ==, plain + 1);
+
+	lrg_text_layout_add_span (l, 17, 22, LRG_TEXT_LAYOUT_STYLE_NONE, NULL, &chip, 1.0f, NULL);
+	lrg_paint_list_clear (list);
+	lrg_text_layout_paint (l, list, 0.0f, 0.0f, &ink);
+	g_assert_cmpuint (lrg_paint_list_get_n_instances (list), ==, plain + 2);
+}
+
 /* Markup stays text: nothing in the string can style or link itself */
 static void
 test_layout_literal (void)
@@ -1023,6 +1052,7 @@ main (int   argc,
 	g_test_add_func ("/ui/text-layout/wrap", test_layout_wrap);
 	g_test_add_func ("/ui/text-layout/long-words", test_layout_long_words);
 	g_test_add_func ("/ui/text-layout/spans", test_layout_spans);
+	g_test_add_func ("/ui/text-layout/chips", test_layout_chips);
 	g_test_add_func ("/ui/text-layout/literal", test_layout_literal);
 	g_test_add_func ("/ui/text-layout/hit-test", test_layout_hit_test);
 	g_test_add_func ("/ui/text-layout/ranges", test_layout_ranges);
