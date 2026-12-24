@@ -504,11 +504,11 @@ _lrg_hull_spray_implode (HullSpray      *self,
 			piece.m[3u * k + 2u] = both (self);
 		}
 		/* long ones along the fibres, scraps of steel */
-		piece.size[0] = (brittle ? 0.06f + 0.5f * powf (unit (self), 3.0f) : 0.05f + 0.22f * powf (unit (self), 2.0f)) * r;
+		piece.size[0] = (brittle ? 0.06f + 0.5f * powf (unit (self), 3.0f) : 0.04f + 0.18f * powf (unit (self), 3.0f)) * r;
 		piece.size[1] = piece.size[0] * (brittle ? 0.15f + 0.25f * unit (self) : 0.4f + 0.6f * unit (self));
 		piece.bent = 1.0f / r * (brittle ? 0.8f : 2.5f * both (self));
 		piece.thick = (gfloat) w->thickness * (brittle ? 0.2f + 0.2f * unit (self) : 1.0f);
-		piece.shade = brittle ? 0.10f + 0.08f * unit (self) : 0.5f + 0.3f * unit (self);
+		piece.shade = brittle ? 0.05f + 0.05f * unit (self) : 0.10f + 0.28f * powf (unit (self), 2.0f);
 		area = 1.2f * 1025.0f;
 		piece.falls = sqrtf (2.0f * (gfloat) MAX (w->material.density - 1025.0, 50.0) * piece.thick * 9.81f / area);
 		turn_piece (&piece, 0.0f);
@@ -618,11 +618,14 @@ _lrg_hull_spray_make_pieces (HullSpray *self,
 			for (i = 0; i < 5; i++)
 				for (j = 0; j < 3; j++)
 				{
-					const gfloat tint[4] = { piece->shade, piece->shade, piece->shade, 1.0f };
+					/* paint on some of it, bare and burnt where it was torn */
+					const gfloat own = 97.0f * piece->shade;
+					const gfloat bare = 0.75f + 0.25f * sinf (own + 2.0f * (gfloat) i + 3.0f * (gfloat) j);
+					const gfloat tint[4] = { piece->shade * bare, piece->shade * bare * 0.93f, piece->shade * bare * 0.84f, 1.0f };
 					/* its edge is torn */
-					const gfloat ragged = 1.0f + 0.3f * sinf (3.7f * (gfloat) (i + 5 * j) + 11.0f * piece->shade);
-					const gfloat s = ((gfloat) i / 2.0f - 1.0f) * piece->size[0] * ragged;
-					const gfloat t = ((gfloat) j - 1.0f) * piece->size[1] * ragged;
+					const gfloat s = ((gfloat) i / 2.0f - 1.0f + 0.20f * sinf (own + 5.1f * (gfloat) i + 9.7f * (gfloat) j)) * piece->size[0];
+					const gfloat t = ((gfloat) j - 1.0f + 0.32f * sinf (2.0f * own + 7.3f * (gfloat) i + 4.1f * (gfloat) j)) * piece->size[1]
+					                 * (1.0f - 0.25f * fabsf ((gfloat) i / 2.0f - 1.0f) * (1.0f + sinf (own)));
 					const gfloat u = 0.5f * piece->bent * s * s + (side == 0 ? 0.5f : -0.5f) * MAX (piece->thick, 0.004f);
 					gfloat       p[3];
 					gfloat       local[3];

@@ -424,7 +424,7 @@ place_camera (Boat        *boat,
 	{
 		/* whoever films stays when it is lost, and looks after it */
 		const gdouble gone = boat->folded ? boat->time - boat->end : 0.0;
-		const gfloat  after = (gfloat) (0.75 * (1.0 - exp (-MAX (gone - 0.5, 0.0) / 1.5)));
+		const gfloat  after = (gfloat) (0.45 * (1.0 - exp (-MAX (gone - 0.5, 0.0) / 1.5)));
 
 		lrg_entity3d_get_world_matrix (boat->ship, m);
 		for (k = 0; k < 3; k++)
