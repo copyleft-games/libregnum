@@ -247,4 +247,11 @@ G_GNUC_INTERNAL void     lrg_dyn_world_add_quiet_force (LrgDynamicsWorld *self,
                                                         const gfloat     *force,
                                                         const gfloat     *torque);
 
+/* How fast two bodies came at each other in the step before, 0 when they were
+ * not near.  A contact that is seen coming is braked in the step before they
+ * touch, and what LrgDynamicsContact.relative_speed says then is the rest. */
+G_GNUC_INTERNAL gfloat   lrg_dyn_world_get_approach_speed (LrgDynamicsWorld *self,
+                                                           guint             body_a,
+                                                           guint             body_b);
+
 G_END_DECLS

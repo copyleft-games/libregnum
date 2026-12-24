@@ -17,6 +17,7 @@
 #include "lrg-air-surface-component.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
+#include "../physics/lrg-dynamics-private.h"
 
 /* a body somebody said what it is */
 typedef struct
@@ -33,29 +34,47 @@ typedef struct
 	gfloat    at[3];
 	gdouble   time;
 	gdouble   strength;
+	gdouble   others;        /* strength of those that sound with it */
 } Pending;
+
+/* the last blow of a body */
+typedef struct
+{
+	gdouble time;
+	gdouble strength;
+	guint64 flush;           /* the step it waits for, */
+	guint   at;              /* and where in it */
+} Last;
 
 struct _LrgContactSounds
 {
 	GObject           parent_instance;
 	LrgDynamicsWorld *dynamics;
 	LrgAirSoundBus   *bus;
-	LrgWorld3D       *world;         /* not owned: it owns this one */
+	LrgWorld3D       *world;         /* a weak pointer: it owns this one */
 	gulong            contact_id;
 	gulong            late_id;
 	GHashTable       *bodies;        /* id -> Known */
-	GHashTable       *last;          /* id of the lighter body -> gdouble */
+	GHashTable       *last;          /* id of the lighter body -> Last */
 	GArray           *pending;
 	gdouble           time;
 	gdouble           min_speed;
 	guint             max_per_step;
 	guint64           count;
+	guint64           flushes;
 };
 
 G_DEFINE_FINAL_TYPE (LrgContactSounds, lrg_contact_sounds, G_TYPE_OBJECT)
 
 /* the same two bodies are not heard again within this many seconds */
 #define PAUSE (0.02)
+/* but for one this much stronger */
+#define HARDER (4.0)
+/* contacts kept for one step: more only if nobody flushes */
+#define MAX_PENDING (4096)
+/* samples made in one step before the rest joins what sounds already: some
+ * 1.5 ms of ringing panes */
+#define MAX_SAMPLES (250000u)
 
 static gdouble
 now (LrgContactSounds *self)
@@ -92,6 +111,20 @@ _lrg_air_body_material (LrgWorld3D *world,
 	return lrg_impact_material_from_name (entity != NULL ? lrg_entity3d_get_name (entity) : NULL);
 }
 
+/* 0 when it cannot move */
+static gdouble
+mass_of (LrgContactSounds *self,
+         guint             id)
+{
+	LrgDynamicsBodyKind kind = LRG_DYNAMICS_BODY_STATIC;
+	gdouble             mass;
+
+	if (!lrg_dynamics_world_get_body_kind (self->dynamics, id, &kind, NULL) || kind != LRG_DYNAMICS_BODY_DYNAMIC)
+		return 0.0;
+	mass = lrg_dynamics_world_get_mass (self->dynamics, id);
+	return mass > 0.0 && isfinite (mass) ? mass : 0.0;
+}
+
 /* what a body is: shape, material, sizes; mass 0 when it cannot move */
 static void
 find_out (LrgContactSounds *self,
@@ -100,7 +133,7 @@ find_out (LrgContactSounds *self,
 {
 	const Known         *known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (id));
 	LrgImpactMaterial    material = LRG_IMPACT_MATERIAL_CONCRETE;
-	LrgDynamicsBodyKind  kind = LRG_DYNAMICS_BODY_STATIC;
+	gdouble              mass = mass_of (self, id);
 	gfloat               low[3];
 	gfloat               high[3];
 
@@ -108,24 +141,40 @@ find_out (LrgContactSounds *self,
 		material = _lrg_air_body_material (self->world, id);
 
 	lrg_impact_init (out, LRG_IMPACT_BODY_BLOCK, material, LRG_IMPACT_MATERIAL_CONCRETE);
-	(void) lrg_dynamics_world_get_body_kind (self->dynamics, id, &kind, NULL);
-	out->mass = kind == LRG_DYNAMICS_BODY_DYNAMIC ? lrg_dynamics_world_get_mass (self->dynamics, id) : 0.0;
+	out->mass = mass;
 	if (known != NULL)
 	{
-		gdouble mass = out->mass;
-
 		*out = known->as;
 		out->mass = mass;
 	}
-	else if (kind == LRG_DYNAMICS_BODY_DYNAMIC && lrg_dynamics_world_get_body_aabb (self->dynamics, id, low, high, NULL))
+	else if (mass > 0.0)
 	{
-		gdouble a = high[0] - low[0];
-		gdouble b = high[1] - low[1];
-		gdouble c = high[2] - low[2];
-		gdouble thin = MIN (MIN (a, b), c);
-		gdouble large = MAX (MAX (a, b), c);
+		/* its own box, however it lies: a crate on its corner is no larger */
+		LrgPhysicsShape *shape = lrg_dynamics_world_get_shape (self->dynamics, id);
+		gdouble          volume = 0.0;
+		gdouble          a;
+		gdouble          b;
+		gdouble          c;
+		gdouble          thin;
+		gdouble          large;
 
-		out->size = MAX (cbrt (a * b * c), 1e-3);
+		if (shape != NULL)
+		{
+			lrg_physics_shape_get_local_bounds (shape, low, high);
+			volume = lrg_physics_shape_get_volume (shape);
+		}
+		else if (!lrg_dynamics_world_get_body_aabb (self->dynamics, id, low, high, NULL))
+			return;
+		a = high[0] - low[0];
+		b = high[1] - low[1];
+		c = high[2] - low[2];
+		thin = MIN (MIN (a, b), c);
+		large = MAX (MAX (a, b), c);
+		if (!(volume > 0.0))
+			volume = a * b * c;
+		if (!isfinite (volume))
+			return;
+		out->size = MAX (cbrt (volume), 1e-3);
 		if (thin < 0.35 * large && (material == LRG_IMPACT_MATERIAL_GLASS || material == LRG_IMPACT_MATERIAL_TILE ||
 		                            material == LRG_IMPACT_MATERIAL_METAL))
 		{
@@ -133,7 +182,28 @@ find_out (LrgContactSounds *self,
 			out->size = MAX (sqrt (a * b * c / MAX (thin, 1e-4)), 1e-3);
 			out->wall = MAX (thin, 1e-3);
 		}
+		else
+			out->wall = _lrg_impact_find_wall (material, mass, out->size);
 	}
+}
+
+/* Whether a blow of body @id is one to hear.  In a rattle only what is
+ * stronger than what was heard counts. */
+static gboolean
+is_news (LrgContactSounds *self,
+         guint             id,
+         gdouble           strength,
+         gdouble           time)
+{
+	const Last *last = g_hash_table_lookup (self->last, GUINT_TO_POINTER (id));
+
+	/* the clock may have been set back: a level begun anew */
+	if (last == NULL || !(fabs (time - last->time) < PAUSE))
+		return TRUE;
+	/* not out yet: the stronger one is taken in its place */
+	if (last->flush == self->flushes)
+		return strength > last->strength;
+	return strength > HARDER * last->strength;
 }
 
 /* One blow of @a against @b.  @b's mass is 0 when it cannot move. */
@@ -147,16 +217,9 @@ add_blow (LrgContactSounds *self,
           gdouble           time)
 {
 	Pending  p;
-	gdouble *last = g_hash_table_lookup (self->last, GUINT_TO_POINTER (id));
+	Last    *last = g_hash_table_lookup (self->last, GUINT_TO_POINTER (id));
+	gboolean instead = last != NULL && last->flush == self->flushes && fabs (time - last->time) < PAUSE;
 
-	if (last != NULL && time - *last < PAUSE)
-		return;
-	if (last == NULL)
-	{
-		last = g_new (gdouble, 1);
-		g_hash_table_insert (self->last, GUINT_TO_POINTER (id), last);
-	}
-	*last = time;
 	p.blow = *a;
 	p.blow.surface = b->material;
 	/* two bodies in flight share the blow */
@@ -167,7 +230,26 @@ add_blow (LrgContactSounds *self,
 	memcpy (p.at, at, sizeof p.at);
 	p.time = time;
 	p.strength = p.blow.mass * speed * speed;
-	g_array_append_val (self->pending, p);
+	p.others = 0.0;
+	if (!(p.strength > 0.0) || !isfinite (p.strength) || !isfinite (time) || !isfinite (at[0] + at[1] + at[2]))
+		return;
+	if (last == NULL)
+	{
+		last = g_new0 (Last, 1);
+		g_hash_table_insert (self->last, GUINT_TO_POINTER (id), last);
+	}
+	if (!instead)
+	{
+		if (self->pending->len >= MAX_PENDING)
+			return;
+		last->at = self->pending->len;
+		g_array_append_val (self->pending, p);
+	}
+	else
+		g_array_index (self->pending, Pending, last->at) = p;
+	last->time = time;
+	last->strength = p.strength;
+	last->flush = self->flushes;
 }
 
 static void
@@ -181,24 +263,38 @@ on_contact (LrgDynamicsWorld         *dynamics,
 	gdouble   into;
 	gdouble   time;
 	gdouble   step = self->world != NULL ? lrg_world3d_get_fixed_step (self->world) : 1.0 / 60.0;
+	gdouble   mass_a;
+	gdouble   mass_b;
+	gboolean  first;
+	guint     id;
+	gfloat    braked = lrg_dyn_world_get_approach_speed (dynamics, contact->body_a, contact->body_b);
+	gfloat    speed = MAX (contact->relative_speed, braked);
 
-	if (!(contact->relative_speed > self->min_speed))
+	if (!(speed > self->min_speed))
 		return;
-	find_out (self, contact->body_a, &a);
-	find_out (self, contact->body_b, &b);
-	if (a.mass <= 0.0 && b.mass <= 0.0)
+	mass_a = mass_of (self, contact->body_a);
+	mass_b = mass_of (self, contact->body_b);
+	if (mass_a <= 0.0 && mass_b <= 0.0)
 		return;
 	/* how deep it is says how long ago in the step they met */
-	into = CLAMP (contact->depth / contact->relative_speed, 0.0, step);
+	into = braked > contact->relative_speed ? step : CLAMP (contact->depth / speed, 0.0, step);
 	time = now (self) + step - into;
 	if ((known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (contact->body_a))) != NULL)
 		known->heard = TRUE;
 	if ((known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (contact->body_b))) != NULL)
 		known->heard = TRUE;
-	if (b.mass <= 0.0 || (a.mass > 0.0 && a.mass <= b.mass))
-		add_blow (self, contact->body_a, &a, &b, contact->point, contact->relative_speed, time);
+	first = mass_b <= 0.0 || (mass_a > 0.0 && mass_a <= mass_b);
+	id = first ? contact->body_a : contact->body_b;
+	/* before what they are is looked up: piles touch thousands of times */
+	if (!is_news (self, id, (mass_a > 0.0 && mass_b > 0.0 ? mass_a * mass_b / (mass_a + mass_b) : MAX (mass_a, mass_b)) *
+	              speed * speed, time))
+		return;
+	find_out (self, contact->body_a, &a);
+	find_out (self, contact->body_b, &b);
+	if (first)
+		add_blow (self, id, &a, &b, contact->point, speed, time);
 	else
-		add_blow (self, contact->body_b, &b, &a, contact->point, contact->relative_speed, time);
+		add_blow (self, id, &b, &a, contact->point, speed, time);
 }
 
 /* Fast small bodies swept through a step (CCD) turn round before they touch,
@@ -254,7 +350,7 @@ look_for_turns (LrgContactSounds *self)
 		}
 		change = sqrtf (change);
 		/* a third of a metre a second is what gravity does in two steps */
-		if (change < 0.35f + (gfloat) self->min_speed)
+		if (!(change >= 0.35f + (gfloat) self->min_speed) || !isfinite (change))
 			continue;
 		reach = 0.05 + 2.0 * MAX (known->as.size, known->as.length);
 		for (k = 0; k < 3; k++)
@@ -268,6 +364,8 @@ look_for_turns (LrgContactSounds *self)
 			continue;
 		find_out (self, id, &a);
 		find_out (self, hit.body, &b);
+		if (!is_news (self, id, (b.mass > 0.0 ? a.mass * b.mass / (a.mass + b.mass) : a.mass) * speed * speed, time))
+			continue;
 		add_blow (self, id, &a, &b, hit.point, speed, time);
 	}
 }
@@ -282,34 +380,94 @@ strongest_first (gconstpointer a,
 	return x > y ? -1 : x < y;
 }
 
+/* Gives those from @n on to the first @n, each to the nearest of the same
+ * two materials, else to the nearest: as many blows at once have the sum of
+ * their energies, nothing is missing. */
+static void
+join (GArray *blows,
+      guint   n)
+{
+	guint i;
+
+	for (i = n; i < blows->len; i++)
+	{
+		const Pending *p = &g_array_index (blows, Pending, i);
+		Pending       *to = NULL;
+		gdouble        best = G_MAXDOUBLE;
+		guint          k;
+
+		for (k = 0; k < n; k++)
+		{
+			Pending *q = &g_array_index (blows, Pending, k);
+			gdouble  x = (gdouble) q->at[0] - p->at[0];
+			gdouble  y = (gdouble) q->at[1] - p->at[1];
+			gdouble  z = (gdouble) q->at[2] - p->at[2];
+			gdouble  away = x * x + y * y + z * z;
+
+			if (q->blow.surface != p->blow.surface || q->blow.material != p->blow.material)
+				away += 1e12;
+			if (away < best)
+			{
+				best = away;
+				to = q;
+			}
+		}
+		if (to != NULL)
+			to->others += p->strength;
+	}
+}
+
 guint
 lrg_contact_sounds_flush (LrgContactSounds *self)
 {
-	guint n;
-	guint i;
+	g_autoptr(GArray)         blows = NULL;
+	g_autoptr(LrgAirSoundBus) bus = NULL;
+	guint                     n;
+	guint                     i;
+	guint                     k;
+	guint                     work = 0;
 
 	g_return_val_if_fail (LRG_IS_CONTACT_SOUNDS (self), 0);
 
 	look_for_turns (self);
-	g_array_sort (self->pending, strongest_first);
-	n = MIN (self->pending->len, self->max_per_step);
+	/* whoever hears of them may do what makes others, or end this */
+	blows = self->pending;
+	self->pending = g_array_new (FALSE, FALSE, sizeof (Pending));
+	self->flushes++;
+	/* bodies come and go */
+	if (g_hash_table_size (self->last) > MAX_PENDING)
+		g_hash_table_remove_all (self->last);
+	bus = g_object_ref (self->bus);
+
+	g_array_sort (blows, strongest_first);
+	for (n = 0; n < MIN (blows->len, self->max_per_step); n++)
+	{
+		work += _lrg_impact_count_samples (&g_array_index (blows, Pending, n).blow);
+		if (n > 0 && work > MAX_SAMPLES)
+			break;
+	}
+	join (blows, n);
 	for (i = 0; i < n; i++)
 	{
-		const Pending         *p = &g_array_index (self->pending, Pending, i);
+		const Pending         *p = &g_array_index (blows, Pending, i);
 		guint                  n_samples;
 		g_autofree gfloat     *samples = lrg_impact_synthesize (&p->blow, &n_samples);
 		g_autoptr(LrgAirPulse) sound = NULL;
 
 		if (samples == NULL)
 			continue;
+		if (p->others > 0.0)
+		{
+			const gfloat gain = (gfloat) sqrt (1.0 + p->others / p->strength);
+
+			for (k = 0; k < n_samples; k++)
+				samples[k] *= gain;
+		}
 		sound = lrg_air_pulse_new (LRG_AIR_PULSE_CONTACT, samples, n_samples, p->at,
 		                           p->time - (gdouble) LRG_AIR_PULSE_LEAD / LRG_AIR_PULSE_RATE);
-		lrg_air_sound_bus_emit (self->bus, sound);
+		if (sound != NULL)
+			lrg_air_sound_bus_emit (bus, sound);
 	}
-	g_array_set_size (self->pending, 0);
-	/* bodies come and go */
-	if (g_hash_table_size (self->last) > 4096)
-		g_hash_table_remove_all (self->last);
 	return n;
 }
 
@@ -318,7 +476,9 @@ on_late (LrgWorld3D       *world,
          gfloat            delta,
          LrgContactSounds *self)
 {
+	g_object_ref (self);
 	(void) lrg_contact_sounds_flush (self);
+	g_object_unref (self);
 }
 
 static void
@@ -330,6 +490,7 @@ lrg_contact_sounds_dispose (GObject *object)
 		g_clear_signal_handler (&self->contact_id, self->dynamics);
 	g_clear_object (&self->dynamics);
 	g_clear_object (&self->bus);
+	g_clear_weak_pointer (&self->world);
 	G_OBJECT_CLASS (lrg_contact_sounds_parent_class)->dispose (object);
 }
 
@@ -387,7 +548,7 @@ lrg_contact_sounds_get (LrgWorld3D *world)
 	if (self == NULL)
 	{
 		self = lrg_contact_sounds_new (lrg_world3d_ensure_physics (world), lrg_air_sound_bus_get (world));
-		self->world = world;
+		g_set_weak_pointer (&self->world, world);
 		/* goes with the world, and its handler with it */
 		self->late_id = g_signal_connect_object (world, "late-updated", G_CALLBACK (on_late), self, 0);
 		g_object_set_data_full (G_OBJECT (world), "lrg-contact-sounds", self, g_object_unref);

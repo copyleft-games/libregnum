@@ -5861,6 +5861,31 @@ lrg_dynamics_world_get_contact (LrgDynamicsWorld        *self,
 	return TRUE;
 }
 
+gfloat
+lrg_dyn_world_get_approach_speed (LrgDynamicsWorld *self,
+                                  guint             body_a,
+                                  guint             body_b)
+{
+	guint   a = slot_of (self, body_a);
+	guint   b = slot_of (self, body_b);
+	gfloat  most = 0.0f;
+	guint64 key;
+	guint   k;
+
+	if (a == DYN_NO_SLOT || b == DYN_NO_SLOT)
+		return 0.0f;
+	key = pair_key (a, b);
+	for (k = manifold_lower_bound (self->old_manifolds, key); k < self->old_manifolds->len; k++)
+	{
+		const LrgDynManifold *m = &g_array_index (self->old_manifolds, LrgDynManifold, k);
+
+		if (m->key != key)
+			break;
+		most = MAX (most, m->closing_speed);
+	}
+	return most;
+}
+
 gboolean
 lrg_dynamics_world_get_contact_info (LrgDynamicsWorld    *self,
                                      guint                index,
