@@ -13,6 +13,7 @@
 
 #include <glib.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 
 /* @area: gas, wind, forces ...; @what: in a few words; @source: who says so;
@@ -40,6 +41,20 @@ physics_note (const gchar *area,
 			fclose (file);
 		}
 	}
+}
+
+/* Words with numbers in them for @what; good until the next call. */
+G_GNUC_PRINTF (1, 2) G_GNUC_UNUSED static const gchar *
+physics_words (const gchar *format,
+               ...)
+{
+	static gchar words[160];
+	va_list      args;
+
+	va_start (args, format);
+	g_vsnprintf (words, sizeof words, format, args);
+	va_end (args);
+	return words;
 }
 
 #define physics_check(area, what, source, unit, expected, measured, allowed) \

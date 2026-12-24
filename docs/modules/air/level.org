@@ -52,7 +52,8 @@ begin_level (LrgWorld3D *world)
 
 - *Budget*: when the thread of the game spends more than =budget= milliseconds a frame on it, the smoke takes longer steps and then fewer places have a response of their own; it takes them up again when there is time (=lrg_air_component_get_thrift()=, =lrg_air_component_get_cost()=). What the graphics card does is not counted.
 - *Films*: =lrg_air_component_set_offline()= waits for everything in each step and ignores the budget.
-- *Saved games*: it is an =LrgSaveable=. Pressure, temperature and mixture of every room, the panes that broke and the liquid on floors are in it; gusts, visible smoke and shards are not.
+- *Saved games*: it is an =LrgSaveable=. Rooms, gusts, visible smoke, broken panes and their shards, guns, charges, tanks and the liquid on floors are in it ([[file:multiplayer.org::#air-saving][what exactly]]).
+- *Several machines*: [[file:multiplayer.org][multiplayer]]. =seed= is that of the gusts.
 
 ** How the parts meet
 :PROPERTIES:

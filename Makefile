@@ -3267,6 +3267,13 @@ update-native-golden:
 test-shaders: generate
 	@CC="$(CC)" LRG_SHADER_CFLAGS="$(LIB_CFLAGS)" bash tests/test-shader-glsl.sh
 
+# The numbers of the air and of liquids against formulas and papers, in a table.
+# physics-write puts it into docs/modules/air/physics.org, physics-check says
+# what is stale there.
+.PHONY: physics physics-write physics-check
+physics physics-write physics-check: lib
+	@$(MAKE) --no-print-directory -C tests $@
+
 # Every build-system test: target resolution, directories, clean goals,
 # container dispatch, ShellCheck, plus the native no-regression gate above
 .PHONY: test-build-system

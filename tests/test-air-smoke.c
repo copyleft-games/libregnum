@@ -16,6 +16,7 @@
 #include <libregnum.h>
 #include <raylib.h>
 #include <rlgl.h>
+#include "lrg-physics-check.h"
 
 static guint
 box (LrgAirGrid *grid,
@@ -119,6 +120,10 @@ test_kept (void)
 		lrg_air_smoke_step (smoke, 1.0f / 60.0f);
 	kg = total (smoke, &heat);
 	g_test_message ("%.6f kg of 0.014, %.1f K m3 of %.1f", kg, heat, (60000.0 + 8000.0) / (1.2 * 1005.0));
+	physics_check ("smoke", "Smoke in a closed room after 4 s", "mass is kept", "g", 14.0,
+	               kg * 1e3, 0.014);
+	physics_check ("smoke", "Heat in it", "energy is kept", "K m³", 68000.0 / (1.2 * 1005.0),
+	               heat, 0.0564);
 	g_assert_cmpfloat (fabs (kg / 0.014 - 1.0), <, 1e-3);
 	g_assert_cmpfloat (fabs (heat * 1.2 * 1005.0 / 68000.0 - 1.0), <, 1e-3);
 	{
@@ -203,6 +208,8 @@ test_front (void)
 	want = 0.5 * sqrt (9.81 * 20.0 / 313.15 * 1.0);
 	g_test_message ("the front went from %.2f to %.2f m: %.3f m/s, Benjamin %.3f", (gdouble) front[0], (gdouble) front[1],
 	                (gdouble) (front[1] - front[0]) / 3.0, want);
+	physics_check ("smoke", "Cold air runs under warm air, 1 m deep", "Benjamin 1968", "m/s", want,
+	               (front[1] - front[0]) / 3.0, 0.15 * want);
 	g_assert_cmpfloat (fabs ((front[1] - front[0]) / 3.0 / want - 1.0), <, 0.15);
 }
 
@@ -410,6 +417,10 @@ test_plume (void)
 	scaled = 2.5 / pow (q, 0.4);
 	g_test_message ("2.5 m over 20 kW: %.2f m/s, McCaffrey %.2f; %.0f K, McCaffrey %.0f", speed, 1.1 * pow (q, 0.2) * pow (scaled, -1.0 / 3.0),
 	                warm, 293.0 / (2.0 * 9.81) * pow (1.1 / 0.9, 2.0) * pow (scaled, -5.0 / 3.0));
+	physics_check ("smoke", "2.5 m over a fire of 20 kW, upwards", "McCaffrey 1979", "m/s", 1.1 * pow (q, 0.2) * pow (scaled, -1.0 / 3.0),
+	               speed, 0.3 * 1.1 * pow (q, 0.2) * pow (scaled, -1.0 / 3.0));
+	physics_check ("smoke", "The same, warmer by", "McCaffrey 1979", "K", 293.0 / (2.0 * 9.81) * pow (1.1 / 0.9, 2.0) * pow (scaled, -5.0 / 3.0),
+	               warm, 0.45 * 293.0 / (2.0 * 9.81) * pow (1.1 / 0.9, 2.0) * pow (scaled, -5.0 / 3.0));
 	g_assert_cmpfloat (fabs (speed / (1.1 * pow (q, 0.2) * pow (scaled, -1.0 / 3.0)) - 1.0), <, 0.3);
 	g_assert_cmpfloat (fabs (warm / (293.0 / (2.0 * 9.81) * pow (1.1 / 0.9, 2.0) * pow (scaled, -5.0 / 3.0)) - 1.0), <, 0.45);
 }

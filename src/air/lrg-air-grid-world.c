@@ -120,6 +120,8 @@ _lrg_air_material_of_entity (LrgEntity3D    *entity,
 			kind = lrg_air_material_find_preset (name) != NULL ? LRG_AIR_GUESS_NAME : LRG_AIR_GUESS_NOTHING;
 		}
 	}
+	else if (out_kind != NULL && !_lrg_air_surface_component_is_known (surface))
+		kind = LRG_AIR_GUESS_NOTHING;          /* a word that means nothing here */
 	if (out_kind != NULL)
 		*out_kind = kind;
 	return g_steal_pointer (&material);

@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 static void
 near (const gchar *what,
@@ -58,13 +59,25 @@ test_coefficients (void)
 	gfloat                     torque[3];
 	guint                      i;
 
-	near ("cube, a face ahead", coefficient (cube, 1.0f, 0.0f, 0.0f, 10.0f, 1.0f), 1.05, 0.02);
-	near ("cube, an edge ahead", coefficient (cube, h, 0.0f, h, 10.0f, (gfloat) G_SQRT2), 0.80, 0.08);
-	near ("square plate", coefficient (plate, 0.0f, 1.0f, 0.0f, 10.0f, 1.0f), 1.17, 0.02);
-	near ("plate ten times as long as wide", coefficient (strip, 0.0f, 1.0f, 0.0f, 10.0f, 2.5f), 1.30, 0.04);
-	near ("rod ten times as long as thick", coefficient (rod, 1.0f, 0.0f, 0.0f, 10.0f, 0.1f), 0.82, 0.06);
+	physics_check ("forces", "Drag coefficient of a cube, a face ahead", "Hoerner", "",
+	               1.05,
+	               coefficient (cube, 1.0f, 0.0f, 0.0f, 10.0f, 1.0f), 0.02 * fabs (1.05));
+	physics_check ("forces", "The same, an edge ahead", "Hoerner", "",
+	               0.80,
+	               coefficient (cube, h, 0.0f, h, 10.0f, (gfloat) G_SQRT2), 0.08 * fabs (0.80));
+	physics_check ("forces", "Drag coefficient of a square plate", "Hoerner", "",
+	               1.17,
+	               coefficient (plate, 0.0f, 1.0f, 0.0f, 10.0f, 1.0f), 0.02 * fabs (1.17));
+	physics_check ("forces", "Plate ten times as long as wide", "Hoerner", "",
+	               1.30,
+	               coefficient (strip, 0.0f, 1.0f, 0.0f, 10.0f, 2.5f), 0.04 * fabs (1.30));
+	physics_check ("forces", "Rod ten times as long as thick", "Hoerner", "",
+	               0.82,
+	               coefficient (rod, 1.0f, 0.0f, 0.0f, 10.0f, 0.1f), 0.06 * fabs (0.82));
 	for (i = 0; i < 4; i++)
-		near ("ball", coefficient (ball, 0.0f, 0.0f, 1.0f, (gfloat) (re[i][0] * 1.81e-5 / (0.1 * 1.2)), 0.0078540f), re[i][1], 0.08);
+		physics_check ("forces", physics_words ("Ball at a Reynolds number of %.0e", re[i][0]), "Clift, Grace and Weber 1978", "",
+		               re[i][1],
+		               coefficient (ball, 0.0f, 0.0f, 1.0f, (gfloat) (re[i][0] * 1.81e-5 / (0.1 * 1.2)), 0.0078540f), 0.08 * fabs (re[i][1]));
 
 	/* the lift of a square plate at 10 degrees: slope 2 pi / (1 + 2) */
 	wind[0] = 10.0f * cosf (0.1745f);
@@ -142,11 +155,11 @@ test_terminal (void)
 		gdouble      share;
 	} balls[] = {
 		/* Gunn and Kinzer 1949, still air at 20 C; a drop this size is still round */
-		{ "drop of rain, 2 mm", 0.001f, 4.19e-6f, 6.49, 0.06 },
+		{ "Drop of rain, 2 mm, falls at", 0.001f, 4.19e-6f, 6.49, 0.06 },
 		/* sqrt (2 (m - rho V) g / (rho C A)), C = 0.449 at Re 24000 by the
 		 * standard curve: log C = -1.9181 + 0.637 w - 0.0636 w^2, w = log Re
 		 * (Clift, Grace and Weber 1978, table 5.2) */
-		{ "table tennis ball", 0.02f, 0.0027f, 8.81, 0.05 },
+		{ "Table tennis ball falls at", 0.02f, 0.0027f, 8.81, 0.05 },
 	};
 	const gfloat up[3] = { 0.0f, 500.0f, 0.0f };
 	guint        i;
@@ -166,7 +179,8 @@ test_terminal (void)
 		for (k = 0; k < 600; k++)
 			lab_step (&lab, 1.0f / 60.0f);
 		lrg_dynamics_world_get_linear_velocity (lab.world, id, v, NULL);
-		near (balls[i].what, -v[1], balls[i].speed, balls[i].share);
+		physics_check ("forces", balls[i].what, i == 0 ? "Gunn and Kinzer 1949" : "standard drag curve", "m/s", balls[i].speed,
+               -v[1], balls[i].share * balls[i].speed);
 		clear_lab (&lab);
 	}
 	/* a balloon with helium: 0.15 m, 14 g with what is in it: rises until drag
@@ -186,7 +200,9 @@ test_terminal (void)
 			lab_step (&lab, 1.0f / 60.0f);
 		lrg_dynamics_world_get_linear_velocity (lab.world, id, v, NULL);
 		lift = (air.density * 0.0141372 - 0.014) * 9.81;
-		near ("balloon", v[1], sqrt (2.0 * lift / (air.density * 0.42 * 0.0706858)), 0.06);
+		physics_check ("forces", "Balloon with helium rises at", "lift against drag", "m/s",
+		               sqrt (2.0 * lift / (air.density * 0.42 * 0.0706858)),
+		               v[1], 0.06 * fabs (sqrt (2.0 * lift / (air.density * 0.42 * 0.0706858))));
 		clear_lab (&lab);
 	}
 }
@@ -304,7 +320,9 @@ test_tipping (void)
 			tipped = speed;
 		clear_lab (&lab);
 	}
-	near ("m/s that tip a box", tipped, want, 0.07);
+	physics_check ("forces", "Wind that tips a box", "moments", "m/s",
+	               want,
+	               tipped, 0.07 * fabs (want));
 }
 
 static guint
@@ -373,7 +391,9 @@ test_door (void)
 	for (i = 0; i < 6; i++)
 		lrg_air_forces_apply (forces, world, 1.0f / 60.0f);
 	g_assert_true (lrg_air_forces_get_body_force (forces, id, force, NULL));
-	near ("newton on a door with 100 Pa on it", force[0], 200.0, 0.02);
+	physics_check ("forces", "Door of 2 m² with 100 Pa on it", "pressure times area", "N",
+	               200.0,
+	               force[0], 0.02 * fabs (200.0));
 	g_assert_cmpfloat (fabsf (force[2]), <, 1.0f);
 }
 
@@ -385,7 +405,9 @@ test_person (void)
 	gfloat       force[3];
 
 	lrg_air_drag_on_person (1.2f, wind, force);
-	near ("newton on a person at 20 m/s", force[0], 0.5 * 1.2 * 0.6 * 400.0, 0.001);
+	physics_check ("forces", "Person in 20 m/s, 0.6 m² of drag", "0.5 rho Cd A v²", "N",
+	               0.5 * 1.2 * 0.6 * 400.0,
+	               force[0], 0.001 * fabs (0.5 * 1.2 * 0.6 * 400.0));
 }
 
 /* A sheet of paper on a table: 0.3 of the pressure of the wind has to carry

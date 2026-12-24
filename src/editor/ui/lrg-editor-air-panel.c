@@ -797,7 +797,7 @@ fill_sounds (LrgEditorAirPanel *self)
 			row = list_add (&self->sounds, s->name, s->guid, "only through walls");
 		else
 			row = list_add (&self->sounds, s->name, s->guid, "%.1f m   %s   -%.0f dB, -%.0f", (gdouble) s->path.length,
-			                s->path.in_sight ? "in sight" : s->path.n_bends == 1 ? "1 corner" : s->path.n_bends == 2 ? "2 corners" : "3 or more",
+			                s->path.in_sight ? "in sight" : s->path.n_bends == 1 ? "1 corner" : s->path.n_bends == 2 ? "2 corners" : "3+ corners",
 			                20.0 * log10 (MAX (s->path.length, 0.1f)) + (gdouble) s->path.loss[3],
 			                20.0 * log10 (MAX (s->path.length, 0.1f)) + (gdouble) s->path.loss[6]);
 		row->dot = !s->in_air ? rgb (150, 150, 150) : !s->found ? rgb (240, 170, 60) : s->path.in_sight ? rgb (90, 200, 110) : rgb (120, 170, 230);
@@ -1149,7 +1149,8 @@ legend_paint (LrgCustomWidget *widget,
 	}
 	for (i = 0; i < 3; i++)
 	{
-		g_autofree gchar *t = g_strdup_printf ("%.3g %s", (gdouble) (low + 0.5f * (gfloat) i * (high - low)), lrg_air_slice_get_unit (self->slice));
+		const gdouble     value = (gdouble) (low + 0.5f * (gfloat) i * (high - low));
+		g_autofree gchar *t = g_strdup_printf (fabs (value) < 1000.0 ? "%.3g %s" : "%.0f %s", value, lrg_air_slice_get_unit (self->slice));
 		gfloat            w = 0.0f;
 		gfloat            h = 0.0f;
 

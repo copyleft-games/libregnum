@@ -8,6 +8,11 @@
 
 One grid of solid and open space, shared by everything that moves through air. The plan is [[file:../../epics/air.org][the Air epic]]; there are the grid, a solver for low-frequency sound on it, sound that travels through levels, shots and blasts, and the air itself: gas in rooms, wind, smoke, and what they do to bodies and cloth. Since 0.34.
 
+- [[file:start.org][Air from zero]]: a room with a sound in it, then a gun, wind, smoke and water, step by step; what it costs; what it cannot do. *Begin here*
+- [[file:scripting.org][From code]]: whole programs in C, Python, JavaScript and Lua; fans, bottles and leaks; slices and reports
+- [[file:multiplayer.org][Multiplayer and saved games]]: what the host decides, what each player works out, seeds, what is saved
+- [[file:physics.org][The physics in numbers]]: every check against a formula or a paper in one table, made by =make physics=
+- [[file:../../editor/air.org][Air in the editor]]
 - [[file:level.org][All of the air in a level]]: =air3d=, one component with quality levels, a budget and saving, and how the parts work together
 - [[file:grid.org][LrgAirGrid]]: a level as cells with materials, rooms and openings; live changes; snapshots for any thread. *The contract every later system builds on.*
 - [[file:materials.org][LrgAirMaterial]]: what surfaces absorb, scatter, let through and leak, and =LrgAirSurfaceComponent=, which names them in levels

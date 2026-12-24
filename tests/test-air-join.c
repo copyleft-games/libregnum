@@ -16,6 +16,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define RATE 48000u
 #define STEP (1.0f / 60.0f)
@@ -706,6 +707,8 @@ test_wind_noise (void)
 			sum = sum / (20.0 * lines) * thirds[f] * (pow (2.0, 1.0 / 6.0) - pow (2.0, -1.0 / 6.0));
 			got = 10.0 * log10 (sum / 4e-10);
 			g_test_message ("%.0f m/s, %.0f Hz: %.1f dB, expected %.1f", speeds[v], thirds[f], got, want);
+			physics_check ("sound", physics_words ("Rumble of %.0f m/s in a microphone, %.0f Hz", speeds[v], thirds[f]), "van den Berg 2006", "dB", want,
+			               got, 2.0);
 			g_assert_cmpfloat (fabs (got - want), <, 2.0);
 		}
 	}

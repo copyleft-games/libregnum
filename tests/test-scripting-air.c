@@ -36,6 +36,41 @@ set_string (LrgScripting *scripting,
 	g_assert_no_error (error);
 }
 
+/* What the page shows are parts of the scripts that run here. */
+static void
+test_shown (void)
+{
+	static const struct { const gchar *begin; const gchar *file; } langs[] = {
+		{ "#+begin_src python\n", "fixtures/air.py" }, { "#+begin_src js\n", "fixtures/air.js" }, { "#+begin_src lua\n", "fixtures/air.lua" }
+	};
+	g_autofree gchar *page = NULL;
+	guint             i;
+
+	g_assert_true (g_file_get_contents ("../docs/modules/air/scripting.org", &page, NULL, NULL));
+	for (i = 0; i < G_N_ELEMENTS (langs); i++)
+	{
+		g_autofree gchar *script = NULL;
+		const gchar      *at = page;
+		guint             n = 0;
+
+		g_assert_true (g_file_get_contents (langs[i].file, &script, NULL, NULL));
+		while ((at = strstr (at, langs[i].begin)) != NULL)
+		{
+			const gchar      *from = at + strlen (langs[i].begin);
+			const gchar      *to = strstr (from, "#+end_src");
+			g_autofree gchar *block = NULL;
+
+			g_assert_nonnull (to);
+			block = g_strndup (from, (gsize) (to - from));
+			if (strstr (script, block) == NULL)
+				g_error ("this is not in %s:\n%s", langs[i].file, block);
+			at = to;
+			n++;
+		}
+		g_assert_cmpuint (n, >, 0);
+	}
+}
+
 #if defined (LRG_HAS_PYTHON) && defined (LRG_HAS_GI)
 static void
 test_python (void)
@@ -149,6 +184,7 @@ main (int   argc,
 	g_setenv ("GI_TYPELIB_PATH", typelibs, TRUE);
 	g_test_init (&argc, &argv, NULL);
 	start_engine ();
+	g_test_add_func ("/scripting-air/shown", test_shown);
 #ifdef LRG_HAS_LUAJIT
 	g_test_add_func ("/scripting-air/lua", test_lua);
 #endif

@@ -276,6 +276,57 @@ test_words (void)
 	g_assert_null (lrg_air_material_find_preset (""));
 }
 
+/* The first level of the documentation, which has to be what the page shows;
+ * and what the page says of it. */
+static void
+test_first_level (void)
+{
+	g_autofree gchar   *file = NULL;
+	g_autofree gchar   *page = NULL;
+	const gchar        *level;
+	g_autoptr(GError)   error = NULL;
+	guint               soft;
+
+	g_assert_true (g_file_get_contents ("../examples/data/air/first.rlevel", &file, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_true (g_file_get_contents ("../docs/modules/air/start.org", &page, NULL, &error));
+	g_assert_no_error (error);
+	level = strstr (file, "type: level");
+	g_assert_nonnull (level);
+	g_assert_nonnull (strstr (page, level));
+	/* bare; with a carpet and a curtain; with something of a stuff nobody knows */
+	for (soft = 0; soft < 3; soft++)
+	{
+		g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+		g_autoptr(LrgLevel)       loaded = lrg_level_load_world3d ("../examples/data/air/first.rlevel", world, &error);
+		g_autoptr(LrgAirReport)   report = NULL;
+		g_autoptr(LrgAirSnapshot) snapshot = NULL;
+		guint                     bare = 0;
+		guint                     unknown = 0;
+		guint                     i;
+
+		g_assert_no_error (error);
+		g_object_set (lrg_air_component_find (world), "sound", FALSE, NULL);
+		if (soft > 0)
+		{
+			LrgEntity3D *floor = lrg_world3d_find_by_name (world, "Floor");
+			LrgEntity3D *wall = lrg_world3d_find_by_name (world, "Wall N");
+
+			g_object_set (lrg_entity3d_get_component (floor, LRG_TYPE_AIR_SURFACE_COMPONENT), "material", "carpet", NULL);
+			g_object_set (lrg_entity3d_get_component (wall, LRG_TYPE_AIR_SURFACE_COMPONENT), "material", soft == 1 ? "curtain" : "unobtainium", NULL);
+		}
+		report = lrg_air_report_new (world, NULL);
+		for (i = 0; i < lrg_air_report_get_n_findings (report); i++)
+		{
+			bare += lrg_air_report_get_finding (report, i)->kind == LRG_AIR_FINDING_BARE;
+			unknown += lrg_air_report_get_finding (report, i)->kind == LRG_AIR_FINDING_UNKNOWN;
+		}
+		g_assert_cmpuint (unknown, ==, soft == 2 ? 1 : 0);
+		if (soft < 2)
+			g_assert_cmpuint (bare, ==, soft == 0 ? 1 : 0);
+	}
+}
+
 /* ==========================================================================
  * Slices
  * ========================================================================== */
@@ -959,6 +1010,74 @@ test_hostile (void)
 	g_assert_false (lrg_entity3d_get_active (lrg_world3d_find_by_name (guest, "Pane")));
 }
 
+static void
+put (LrgWorld3D   *world,
+     LrgComponent *component,
+     gfloat        x,
+     gfloat        y,
+     gfloat        z)
+{
+	g_autoptr(LrgEntity3D)  entity = lrg_entity3d_new_with_name ("made");
+	g_autoptr(LrgComponent) owned = component;
+
+	lrg_entity3d_set_position_xyz (entity, x, y, z);
+	g_assert_true (lrg_entity3d_add_component (entity, owned));
+	lrg_world3d_add_entity (world, entity);
+}
+
+/* A game without a level file; and the way a sound takes, to draw it. */
+static void
+test_made_in_code (void)
+{
+	g_autoptr(LrgWorld3D)     world = make_level ("quality: low, smoke: false", NULL);
+	const LrgAirSample        before = air_at (world, first_room);
+	LrgAirTankComponent      *tank = lrg_air_tank_component_new ("helium", 0.005f, 2.0e7f);
+	LrgAirSample              after;
+	g_autoptr(LrgAirReport)   report = NULL;
+	g_autoptr(LrgAirSnapshot) snapshot = NULL;
+
+	g_object_set (tank, "open", TRUE, NULL);
+	put (world, LRG_COMPONENT (tank), 1.0f, 1.0f, 1.0f);
+	put (world, LRG_COMPONENT (lrg_air_source_component_new (LRG_AIR_METHANE, 2.0f, 0.0f)), 1.0f, 1.0f, 3.0f);
+	put (world, LRG_COMPONENT (lrg_air_vent_component_new (LRG_AIR_VENT_FAN, 0.5f)), 2.0f, 1.2f, 2.0f);
+	run (world, 60);
+	after = air_at (world, first_room);
+	g_assert_cmpfloat (before.content[LRG_AIR_METHANE], <, 1e-5f);
+	/* 2 g in less than 50 m3 */
+	g_assert_cmpfloat (after.content[LRG_AIR_METHANE], >, 4e-5f * 0.5f);
+	g_assert_cmpfloat (after.content[LRG_AIR_HELIUM], >, 1e-4f);
+	g_assert_cmpfloat (lrg_air_tank_component_get_content (tank, &after), >, 0.0);
+	g_assert_cmpfloat (after.pressure, <, 2.0e7);
+
+	report = lrg_air_report_new (world, NULL);
+	snapshot = lrg_air_report_ref_snapshot (report);
+	g_assert_nonnull (snapshot);
+	g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (snapshot), >=, 2);
+	{
+		g_autoptr(LrgAirPaths) paths = lrg_air_paths_new (snapshot);
+		const gfloat           from[3] = { 1.0f, 1.2f, 1.0f };
+		const gfloat           to[3] = { 3.0f, 1.2f, 3.0f };
+		g_autofree gfloat     *way = NULL;
+		LrgAirPath             path;
+		gdouble                length = 0.0;
+		guint                  n = 0;
+		guint                  i;
+
+		lrg_air_paths_set_listener (paths, to, 20.0f);
+		g_assert_true (lrg_air_paths_find (paths, from, &path));
+		way = lrg_air_paths_get_way (paths, from, &n);
+		g_assert_nonnull (way);
+		g_assert_cmpuint (n % 3, ==, 0);
+		g_assert_cmpuint (n, >=, 6);
+		for (i = 3; i < n; i += 3)
+			length += sqrt (pow (way[i] - way[i - 3], 2.0) + pow (way[i + 1] - way[i - 2], 2.0) + pow (way[i + 2] - way[i - 1], 2.0));
+		/* from the source to the listener, as long as it says */
+		g_assert_cmpfloat (fabsf (way[0] - from[0]) + fabsf (way[2] - from[2]), <, 0.01f);
+		g_assert_cmpfloat (fabsf (way[n - 3] - to[0]) + fabsf (way[n - 1] - to[2]), <, 0.01f);
+		g_assert_cmpfloat (fabs (length / path.length - 1.0), <, 0.01);
+	}
+}
+
 /* What scripts, timelines and levels can do that only know properties. */
 static void
 test_properties (void)
@@ -1034,10 +1153,12 @@ main (int   argc,
 	g_test_add_func ("/air-tools/source", test_source);
 	g_test_add_func ("/air-tools/anew", test_anew);
 	g_test_add_func ("/air-tools/words", test_words);
+	g_test_add_func ("/air-tools/first-level", test_first_level);
 	g_test_add_func ("/air-tools/slice", test_slice);
 	g_test_add_func ("/air-tools/report", test_report);
 	g_test_add_func ("/air-tools/report-more", test_report_more);
 	g_test_add_func ("/air-tools/pane-in-code", test_pane_in_code);
+	g_test_add_func ("/air-tools/made-in-code", test_made_in_code);
 	g_test_add_func ("/air-tools/properties", test_properties);
 	g_test_add_func ("/air-tools/saved", test_saved);
 	g_test_add_func ("/air-tools/saved-otherwise", test_saved_otherwise);

@@ -467,8 +467,8 @@ check_rooms (LrgAirReport *self)
 		built = MAX (0.32 * log10 (room->volume) - 0.17, 0.2);
 		if (rings > TOO_LONG * built)
 			found (self, LRG_AIR_FINDING_BARE, FALSE, NULL, room->center,
-			       "A room of %.0f m\302\263 rings for %.1f s at 1 kHz; rooms to talk in are built for %.1f s. Nothing in it is soft: "
-			       "carpet, curtains or furniture would take the echo away.", (gdouble) room->volume, (gdouble) rings, built);
+			       "A room of %.0f m\302\263 rings for %.1f s at 1 kHz; rooms to talk in are built for %.1f s. Carpet, "
+			       "curtains or furniture would take the echo away.", (gdouble) room->volume, (gdouble) rings, built);
 	}
 }
 
@@ -490,7 +490,7 @@ check_materials (LrgAirReport *self)
 	}
 	if (unknown > 0)
 		found (self, LRG_AIR_FINDING_UNKNOWN, FALSE, NULL, self->min,
-		       "Nothing says what %u of %u things are made of, so they count as plaster: %s%s.", unknown, self->guesses->len, names->str,
+		       "Nothing says what %u of %u things are made of, or says it in a word that is not known, so they count as plaster: %s%s.", unknown, self->guesses->len, names->str,
 		       unknown > 4 ? " and others" : "");
 }
 

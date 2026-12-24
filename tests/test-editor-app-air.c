@@ -10,6 +10,7 @@
  */
 
 #include "editor-app-fixture.h"
+#include <raylib.h>
 #include <math.h>
 
 /* Two rooms with a door, as somebody builds them who never heard of air: names of
@@ -18,7 +19,7 @@ static const gchar house[] =
 	"type: level\nname: house\ndefault_view: 3d\nnodes:\n"
 	"  - {name: Concrete floor, transform: {location: [4, -0.1, 2]}, visual: {kind: primitive, primitive: cube, params: {size_x: 8.4, size_y: 0.2, size_z: 4.4}}}\n"
 	"  - {name: Plaster ceiling, transform: {location: [4, 2.6, 2]}, visual: {kind: primitive, primitive: cube, params: {size_x: 8.4, size_y: 0.2, size_z: 4.4}}}\n"
-	"  - {name: Brick wall W, transform: {location: [-0.1, 1.25, 2]}, visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 2.5, size_z: 4.4}}}\n"
+	"  - {name: Brick wall W, transform: {location: [-0.1, 1.25, 2]}, visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.1, 0.05, 1]}, params: {size_x: 0.2, size_y: 2.5, size_z: 4.4}}}\n"
 	"  - {name: Brick wall E, transform: {location: [8.1, 1.25, 2]}, visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 2.5, size_z: 4.4}}}\n"
 	"  - {name: Brick wall N, transform: {location: [4, 1.25, -0.1]}, visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 2.5, size_z: 0.2}}}\n"
 	"  - {name: Brick wall S, transform: {location: [4, 1.25, 4.1]}, visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 2.5, size_z: 0.2}}}\n"
@@ -501,6 +502,66 @@ test_play (EditorAppFixture *f,
 }
 
 /* A wall of 4.4 m is hit at its end, not only in the metre round its middle. */
+/* The panel as a program works it. */
+static void
+test_panel (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	g_autoptr(LrgPaintList)      list = lrg_paint_list_new ();
+	g_autoptr(LrgEditorAirPanel) other = NULL;
+	g_autoptr(LrgEditorJob)      job = NULL;
+	g_autoptr(GError)            error = NULL;
+	g_autoptr(JsonNode)          keep = NULL;
+	LrgEditorAirPanel           *panel;
+	LrgEditorView                view;
+	guint                        undos;
+
+	open_house (f);
+	panel = lrg_editor_air_panel_find (f->app);
+	undos = lrg_editor_get_undo_count (f->editor);
+	g_assert_true (lrg_editor_air_panel_breathe (panel, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos + 1u);
+	g_assert_nonnull (node (f, "Air"));
+	/* a bell in a wall at least */
+	g_assert_cmpuint (lrg_editor_air_panel_check (panel), >, 0);
+	lrg_editor_air_panel_set_page (panel, LRG_EDITOR_AIR_PAGE_BAKE);
+	g_assert_cmpint (lrg_editor_air_panel_get_page (panel), ==, LRG_EDITOR_AIR_PAGE_BAKE);
+	lrg_editor_air_panel_set_overlay (panel, LRG_EDITOR_AIR_OVERLAY_ROOMS | LRG_EDITOR_AIR_OVERLAY_WALLS);
+	g_assert_cmpint (lrg_editor_air_panel_get_overlay (panel), ==, LRG_EDITOR_AIR_OVERLAY_ROOMS | LRG_EDITOR_AIR_OVERLAY_WALLS);
+	lrg_editor_air_panel_set_slice (panel, LRG_AIR_QUANTITY_GAS, LRG_AIR_METHANE, 2, 1.5f);
+	g_assert_cmpstr (json_object_get_string_member (ask (f, "{'id':3,'method':'air.slice'}", &keep), "quantity"), ==, "gas");
+	efx_frames (f, 3);
+
+	/* what is drawn has handles; not when it is not drawn */
+	lrg_editor_air_panel_set_overlay (panel, LRG_EDITOR_AIR_OVERLAY_PARTS);
+	lrg_editor_select (f->editor, node (f, "Air"), FALSE);
+	lrg_editor_view_init_default (&view, 1280.0f, 720.0f);
+	g_assert_cmpuint (lrg_editor_air_panel_paint_handles (panel, list, lrg_theme_get_default (), &view, 0.0f, 0.0f, 1.0f), >, 0);
+	lrg_editor_select (f->editor, NULL, FALSE);
+	g_assert_cmpuint (lrg_editor_air_panel_paint_handles (panel, list, lrg_theme_get_default (), &view, 0.0f, 0.0f, 1.0f), ==, 0);
+
+	job = lrg_editor_air_panel_bake (panel, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (job);
+	g_object_ref (job);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "air.cancel-bake"));
+	{
+		guint i;
+
+		for (i = 0; i < 1000 && lrg_editor_job_get_state (job) == LRG_EDITOR_JOB_RUNNING; i++)
+		{
+			efx_frame (f);
+			g_usleep (10000);
+		}
+	}
+	g_assert_cmpint (lrg_editor_job_get_state (job), !=, LRG_EDITOR_JOB_RUNNING);
+
+	/* a second one of its own */
+	other = g_object_ref_sink (lrg_editor_air_panel_new (f->app));
+	g_assert_true (other != panel);
+}
+
 static void
 test_pick (EditorAppFixture *f,
            gconstpointer     data)
@@ -518,11 +579,79 @@ test_pick (EditorAppFixture *f,
 	g_assert_cmpfloat (fabsf (hi[2] - 2.2f) + fabsf (lo[1] + 1.25f), <, 1e-4f);
 }
 
+/* A hidden window on the test display, which only a picture needs. */
+static gboolean
+gpu_init (void)
+{
+	const gchar *display = g_getenv ("DISPLAY");
+
+	if (display == NULL || *display == '\0' || g_getenv ("WAYLAND_DISPLAY") != NULL)
+		return FALSE;
+	SetTraceLogLevel (LOG_WARNING);
+	SetConfigFlags (FLAG_WINDOW_HIDDEN);
+	InitWindow (64, 64, "test-editor-app-air");
+	return IsWindowReady ();
+}
+
+/* The viewport draws a primitive as large as its params say.  It drew every one
+ * as large as 1 m: this wall of 4.4 x 2.5 m filled a tenth of the picture that it
+ * fills in the game. */
+static void
+test_drawn (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	g_autofree gchar *shot = g_build_filename (f->dir, "wall.png", NULL);
+	g_autofree gchar *request = g_strdup_printf ("{'id':3,'method':'view.screenshot','params':{'path':'%s'}}", shot);
+	g_autofree gchar *reply = NULL;
+	Image             picture;
+	guint             red = 0;
+	gint              x;
+	gint              y;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("needs the isolated X display (xrun.sh)");
+		return;
+	}
+	open_house (f);
+	/* from 6 m outside, square on the wall, 50 degrees high */
+	efx_ipc_ok (f, "{'id':2,'method':'view.set','params':{'position':[-6.2,1.25,2],'target':[0,1.25,2]}}");
+	efx_frames (f, 4);
+	reply = efx_ipc (f, request);
+	if (strstr (reply, "\"error\"") != NULL)
+	{
+		g_test_skip ("no picture of a viewport here");
+		return;
+	}
+	picture = LoadImage (shot);
+	g_assert_cmpint (picture.width, >, 100);
+	for (y = 0; y < picture.height; y++)
+		for (x = 0; x < picture.width; x++)
+		{
+			const Color c = GetImageColor (picture, x, y);
+
+			red += c.r > c.g + 25 && c.r > c.b + 25;
+		}
+	/* its height is 2.5 of 2 x 6 x tan 25 = 5.6 m, its width 4.4 / 2.5 of that */
+	{
+		const gdouble tall = 2.5 / (2.0 * 6.0 * tan (25.0 * G_PI / 180.0)) * picture.height;
+		const gdouble want = tall * MIN (tall * 4.4 / 2.5, picture.width);
+
+		g_test_message ("%u pixels of brick in %d x %d, by hand %.0f", red, picture.width, picture.height, want);
+		g_assert_cmpfloat (fabs (red / want - 1.0), <, 0.15);
+	}
+	UnloadImage (picture);
+}
+
 int
 main (int   argc,
       char *argv[])
 {
+	gboolean window;
+	gint     result;
+
 	g_test_init (&argc, &argv, NULL);
+	window = gpu_init ();
 
 	g_test_add ("/editor-app-air/breathe", EditorAppFixture, NULL, efx_setup, test_breathe, efx_teardown);
 	g_test_add ("/editor-app-air/create", EditorAppFixture, NULL, efx_setup, test_create, efx_teardown);
@@ -531,7 +660,12 @@ main (int   argc,
 	g_test_add ("/editor-app-air/bake", EditorAppFixture, NULL, efx_setup, test_bake, efx_teardown);
 	g_test_add ("/editor-app-air/sounds", EditorAppFixture, NULL, efx_setup, test_sounds, efx_teardown);
 	g_test_add ("/editor-app-air/play", EditorAppFixture, NULL, efx_setup, test_play, efx_teardown);
+	g_test_add ("/editor-app-air/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	g_test_add ("/editor-app-air/pick", EditorAppFixture, NULL, efx_setup, test_pick, efx_teardown);
+	g_test_add ("/editor-app-air/drawn", EditorAppFixture, NULL, efx_setup, test_drawn, efx_teardown);
 
-	return g_test_run ();
+	result = g_test_run ();
+	if (window)
+		CloseWindow ();
+	return result;
 }
