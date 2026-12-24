@@ -145,7 +145,7 @@ A selected part shows what it does and has handles to pull; each pull is one und
 :END:
 [[file:images/air-bake-latte.png]]
 
-A bake is a job like the others ([[file:studio-tools.org][Studio Tools]]): the editor stays usable, and =job.cancel= stops it. It runs on the processor. =examples/air-sound --bake= does it on the graphics card.
+A bake is a job like the others ([[file:studio-tools.org][Studio Tools]]): the editor stays usable, and =job.cancel= stops it. It runs on the processor. A bake that was stopped or broke is gone on with or made anew; a file of that name that is no baked air is not overwritten. =examples/air-sound --bake= does it on the graphics card.
 
 ** From the shell
 :PROPERTIES:

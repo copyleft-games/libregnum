@@ -18,6 +18,7 @@
 
 #include "config.h"
 
+#include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
 
@@ -1666,6 +1667,21 @@ lrg_air_responses_save (LrgAirResponses  *self,
 	n = GUINT32_TO_LE (n);
 	memcpy (out->data + count_at, &n, 4);
 	return g_file_set_contents (path, (const gchar *) out->data, out->len, error);
+}
+
+gboolean
+_lrg_air_responses_is_ours (const gchar *path)
+{
+	gchar    head[8] = { 0 };
+	FILE    *file = g_fopen (path, "rb");
+	gsize    n;
+
+	if (file == NULL)
+		return FALSE;
+	n = fread (head, 1, sizeof head, file);
+	(void) fclose (file);
+	/* of any version; an empty one holds nothing that could be lost */
+	return n == 0 || memcmp (head, MAGIC, 7) == 0;
 }
 
 LrgAirResponses *

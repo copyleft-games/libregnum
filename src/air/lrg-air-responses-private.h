@@ -105,4 +105,8 @@ G_GNUC_INTERNAL void         _lrg_air_impulse_free (AirImpulse      *impulse);
 /* Goes up with every change of the store. */
 G_GNUC_INTERNAL guint64      _lrg_air_responses_get_stamp (LrgAirResponses *self);
 
+/* Whether the file at @path was written by lrg_air_responses_save(), of any
+ * version and whole or not, or is empty: it may be replaced. */
+G_GNUC_INTERNAL gboolean     _lrg_air_responses_is_ours (const gchar *path);
+
 G_END_DECLS

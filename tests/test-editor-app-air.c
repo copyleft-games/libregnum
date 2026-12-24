@@ -444,6 +444,18 @@ test_bake (EditorAppFixture *f,
 
 		g_assert_nonnull (strstr (wrong, ".rair"));
 	}
+	/* a file of somebody else's stays */
+	{
+		g_autofree gchar *mine = g_build_filename (f->project, "mine.rair", NULL);
+		g_autofree gchar *now = NULL;
+		g_autofree gchar *refused = NULL;
+
+		g_assert_true (g_file_set_contents (mine, "notes about the air", -1, NULL));
+		refused = efx_ipc (f, "{'id':7,'method':'air.bake','params':{'output':'mine.rair'}}");
+		g_assert_nonnull (strstr (refused, "not overwritten"));
+		g_assert_true (g_file_get_contents (mine, &now, NULL, NULL));
+		g_assert_cmpstr (now, ==, "notes about the air");
+	}
 	efx_frames (f, 2);
 }
 

@@ -23,6 +23,7 @@
 #include "../air/lrg-air-gun-component.h"
 #include "../air/lrg-air-paths.h"
 #include "../air/lrg-air-responses.h"
+#include "../air/lrg-air-responses-private.h"
 #include "../world3d/components/lrg-audio-listener-component.h"
 #include "../world3d/components/lrg-audio-source-component.h"
 #include "../world3d/lrg-entity3d.h"
@@ -717,9 +718,19 @@ editor_air_bake_start (LrgEditorServer  *server,
 		bake_free (bake);
 		return NULL;
 	}
-	/* one that was stopped goes on; one that cannot be read is made anew */
+	/* one that was stopped goes on; one that broke is made anew, but a file
+	 * that was never one is somebody else's */
 	if (g_file_test (bake->output, G_FILE_TEST_EXISTS))
+	{
 		bake->responses = lrg_air_responses_load (bake->output, NULL);
+		if (bake->responses == NULL && !_lrg_air_responses_is_ours (bake->output))
+		{
+			g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+			             "%s is no baked air and is not overwritten", bake->output);
+			bake_free (bake);
+			return NULL;
+		}
+	}
 	if (bake->responses == NULL)
 		bake->responses = lrg_air_responses_new ();
 	name = g_path_get_basename (bake->output);
