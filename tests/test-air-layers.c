@@ -899,6 +899,52 @@ test_from_a_level (void)
 	g_assert_cmpfloat (low.content[LRG_AIR_PROPANE], >, 5.0f * high.content[LRG_AIR_PROPANE]);
 }
 
+/* A saved game, a host or lrg_air_gas_fill() puts other air into the rooms:
+ * the layers take it instead of writing what they had back over it. */
+static void
+test_taken_from_the_gas (void)
+{
+	House        h;
+	LrgAirSample air;
+	LrgAirSample low;
+	LrgAirSample high;
+	gdouble      before[LRG_AIR_N_SPECIES];
+	gdouble      after[LRG_AIR_N_SPECIES];
+	gdouble      energy;
+	gdouble      now;
+	guint        i;
+
+	make_house (&h, FALSE);
+	start_air (&h);
+	g_assert_cmpfloat (lrg_air_layers_release (h.layers, h.room[0], 0.2, LRG_AIR_PROPANE, 1.0, 290.0), >, 0.9);
+	for (i = 0; i < 60; i++)
+		step_house (&h, 1.0 / 60.0);
+	lrg_air_layers_get_total (h.layers, before, &energy);
+
+	/* a saved game: helium in both rooms, nothing else */
+	memset (&air, 0, sizeof air);
+	air.temperature = 293.15f;
+	air.density = air.content[LRG_AIR_HELIUM] = 0.1664f;
+	air.pressure = 101325.0;
+	g_assert_true (lrg_air_gas_fill (h.gas, 0, &air));
+	lrg_air_layers_take_from_gas (h.layers);
+	for (i = 0; i < 60; i++)
+		step_house (&h, 1.0 / 60.0);
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 0.3, &low));
+	g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 2.7, &high));
+	g_test_message ("after the load: helium %.4f and %.4f kg/m3, propane %.6f and %.6f", (gdouble) low.content[LRG_AIR_HELIUM],
+	                (gdouble) high.content[LRG_AIR_HELIUM], (gdouble) low.content[LRG_AIR_PROPANE],
+	                (gdouble) high.content[LRG_AIR_PROPANE]);
+	g_assert_cmpfloat (low.content[LRG_AIR_HELIUM], >, 0.1f);
+	g_assert_cmpfloat (low.content[LRG_AIR_PROPANE], <, 1e-6f);
+	/* and the ledger says what the saved game brought and took */
+	lrg_air_layers_get_total (h.layers, after, &now);
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		g_assert_cmpfloat (fabs (after[i] - before[i]), <=, 1e-9 * MAX (before[i], 1.0));
+	g_assert_cmpfloat (fabs (now / energy - 1.0), <, 1e-9);
+	clear_house (&h);
+}
+
 /* A building of five floors: what the layers cost a frame beside the gas. */
 static void
 test_speed (void)
@@ -1004,6 +1050,7 @@ main (int   argc,
 	g_test_add_func ("/air-layers/breathing", test_breathing);
 	g_test_add_func ("/air-layers/level", test_level);
 	g_test_add_func ("/air-layers/from-a-level", test_from_a_level);
+	g_test_add_func ("/air-layers/taken-from-the-gas", test_taken_from_the_gas);
 	g_test_add_func ("/air-layers/speed", test_speed);
 	return g_test_run ();
 }

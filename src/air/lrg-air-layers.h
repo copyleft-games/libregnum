@@ -85,6 +85,20 @@ void lrg_air_layers_set_snapshot (LrgAirLayers   *self,
                                   LrgAirSnapshot *snapshot);
 
 /**
+ * lrg_air_layers_take_from_gas:
+ * @self: an #LrgAirLayers
+ *
+ * Takes what the rooms of the gas hold now, keeping the shape of every
+ * profile: for a saved game that was loaded, a host that said what its rooms
+ * hold, or lrg_air_gas_fill().  Without it the layers would write what they
+ * had back over it in the next step.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_layers_take_from_gas (LrgAirLayers *self);
+
+/**
  * lrg_air_layers_step:
  * @self: an #LrgAirLayers
  * @dt: seconds, the same step the gas took

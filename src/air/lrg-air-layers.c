@@ -1388,6 +1388,33 @@ one_part (LrgAirLayers *self,
 }
 
 void
+lrg_air_layers_take_from_gas (LrgAirLayers *self)
+{
+	gdouble had[LRG_AIR_N_SPECIES];
+	gdouble has[LRG_AIR_N_SPECIES];
+	gdouble was;
+	gdouble now;
+	guint   i;
+	guint   s;
+
+	g_return_if_fail (LRG_IS_AIR_LAYERS (self));
+
+	sum_layers (self->layers, had, &was);
+	for (i = 0; i < self->rooms->len; i++)
+	{
+		Room *room = &g_array_index (self->rooms, Room, i);
+
+		room->pressure = room->pressure > 0.0 ? room->pressure : 101325.0;
+		match_gas (self, room);
+	}
+	/* what a saved game or a host put there is no loss of ours */
+	sum_layers (self->layers, has, &now);
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		self->lost_mass[s] += had[s] - has[s];
+	self->lost_energy += was - now;
+}
+
+void
 lrg_air_layers_step (LrgAirLayers *self,
                      gdouble       dt)
 {

@@ -217,6 +217,8 @@ lrg_air_flow_component_get_flow (LrgAirFlowComponent *self)
 		air.pressure = 101325.0;
 	lrg_air_sample_init_standard (&air, air.pressure, 293.15, 0.5);
 	(void) lrg_air_gas_fill (lrg_air_flow_get_gas (self->flow), 0, &air);
+	if (lrg_air_flow_get_layers (self->flow) != NULL)
+		lrg_air_layers_take_from_gas (lrg_air_flow_get_layers (self->flow));
 	lrg_air_flow_step (self->flow, 0.0);
 	self->forces = lrg_air_forces_new (self->flow);
 	return self->flow;
