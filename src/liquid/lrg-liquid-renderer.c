@@ -1191,6 +1191,25 @@ push_bodies (LrgLiquidParticlesComponent *self)
 	}
 }
 
+void
+_lrg_liquid_particles_component_prepare (LrgLiquidParticlesComponent *self)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D  *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	if (entity == NULL || world == NULL)
+		return;
+	if (self->home != world)
+	{
+		if (self->home != NULL)
+			drop_particles (self);
+		g_set_weak_pointer (&self->home, world);
+	}
+	ensure_particles (self, entity);
+	if (self->particles != NULL && !self->given)
+		_lrg_liquid_particles_prepare (self->particles);
+}
+
 static void
 lrg_liquid_particles_component_late_update (LrgComponent *component,
                                             gfloat        delta)

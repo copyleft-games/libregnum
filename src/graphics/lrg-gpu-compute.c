@@ -392,6 +392,7 @@ struct _LrgGpuReadback
 	gpointer       fence;
 	GBytes        *bytes;
 	gboolean       failed;
+	gboolean       arrived;
 };
 
 struct _LrgGpuTexture3D
@@ -1367,9 +1368,9 @@ lrg_gpu_buffer_read_later (LrgGpuBuffer *self,
 	gl->CopyBufferSubData (GL_COPY_READ_BUFFER_, GL_COPY_WRITE_BUFFER_, (gssize) offset, 0, (gssize) size);
 	gl->BindBuffer (GL_COPY_READ_BUFFER_, 0);
 	gl->BindBuffer (GL_COPY_WRITE_BUFFER_, 0);
-	copy->fence = gl->FenceSync (GL_SYNC_GPU_COMMANDS_COMPLETE_, 0);
-	/* without this the fence could stay in a queue nobody sends off */
-	gl->Flush ();
+	/* The fence comes with the first question whether it is there: a driver that
+	 * works on a thread of its own first finishes what it was given when a fence is
+	 * made, and just now that is a lot. */
 	return copy;
 }
 
@@ -1421,8 +1422,14 @@ readback_wait (LrgGpuReadback *self,
 {
 	guint state;
 
-	if (self->fence == NULL)
+	if (self->arrived)
 		return TRUE;
+	if (self->fence == NULL)
+	{
+		self->fence = self->compute->gl.FenceSync (GL_SYNC_GPU_COMMANDS_COMPLETE_, 0);
+		/* without this the fence could stay in a queue nobody sends off */
+		self->compute->gl.Flush ();
+	}
 	state = self->compute->gl.ClientWaitSync (self->fence, timeout_ns > 0 ? GL_SYNC_FLUSH_COMMANDS_BIT_ : 0, timeout_ns);
 	if (state == GL_WAIT_FAILED_)
 		self->failed = TRUE;
@@ -1430,6 +1437,7 @@ readback_wait (LrgGpuReadback *self,
 		return FALSE;
 	self->compute->gl.DeleteSync (self->fence);
 	self->fence = NULL;
+	self->arrived = TRUE;
 	return TRUE;
 }
 
@@ -1460,7 +1468,7 @@ lrg_gpu_readback_get_bytes (LrgGpuReadback *self)
 	/* a graphics card that is gone never gets there */
 	for (tries = 0; tries < 30 && !readback_wait (self, G_GUINT64_CONSTANT (1000000000)); tries++)
 		;
-	self->failed = self->failed || self->fence != NULL;
+	self->failed = self->failed || !self->arrived;
 	if (self->failed)
 	{
 		readback_release (self);

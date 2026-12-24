@@ -16,6 +16,8 @@
 #include <string.h>
 
 #include "../liquid/lrg-liquid-component.h"
+#include "../liquid/lrg-liquid-component-private.h"
+#include "../liquid/lrg-liquid-renderer.h"
 #include "../liquid/lrg-liquid-flow-private.h"
 #include "../save/lrg-saveable.h"
 #include "../save/lrg-save-context.h"
@@ -316,6 +318,17 @@ lrg_air_component_prepare (LrgAirComponent *self)
 		if (lrg_component_get_enabled (liquid) && lrg_component_get_entity (liquid) != NULL
 		    && lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (liquid)))
 			(void) lrg_liquid_component_prepare (LRG_LIQUID_COMPONENT (liquid));
+	}
+	g_clear_pointer (&liquids, g_ptr_array_unref);
+	/* a third of a second of shaders */
+	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_PARTICLES_COMPONENT);
+	for (i = 0; i < liquids->len; i++)
+	{
+		LrgComponent *liquid = g_ptr_array_index (liquids, i);
+
+		if (lrg_component_get_enabled (liquid) && lrg_component_get_entity (liquid) != NULL
+		    && lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (liquid)))
+			_lrg_liquid_particles_component_prepare (LRG_LIQUID_PARTICLES_COMPONENT (liquid));
 	}
 	_lrg_air_share_set_live (self->world, self->background && !self->offline);
 	return TRUE;

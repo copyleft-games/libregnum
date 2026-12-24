@@ -190,6 +190,14 @@ struct _LrgLiquidParticles
 	LrgGpuBuffer   *seen;
 	GQueue          sights;        /* LrgGpuReadback */
 	gboolean        offline;       /* waits for them */
+	gboolean        paced;         /* a game's: may never wait */
+	gboolean        live;          /* and does not, for this advance comes a frame after the last */
+	guint           strain;        /* live, how far it saves because the card is behind */
+	guint           easy;          /* advances in which the card kept up */
+	guint           strained;      /* advances since it saved more */
+	gfloat          late;          /* s that were not worked on yet */
+	gdouble         takes;         /* ms of the caller's thread an advance takes, lately */
+	gint64          ended;         /* when the last advance was over */
 };
 
 static void lrg_liquid_particles_field_init (LrgLiquidFieldInterface *iface);
@@ -234,6 +242,11 @@ enum
 /* The card may be this many advances behind before it is waited for: news that
  * are older are of no use, and they must not pile up. */
 #define MOST_BEHIND (3)
+#define MOST_STRAIN (3)
+#define MOST_LATE   (0.05f)        /* s that are made up for; the rest is lost, and time goes slower in the liquid */
+#define LEAST_ROUNDS (10u)         /* of the pressure, when it saves */
+#define HURRY       (3000)         /* us between advances: whoever comes back sooner draws no frames, and waits */
+#define MOST_TAKEN  (2.0)          /* ms: a thousand calls to the card take the thread of a game longer */
 
 /* how many particles one step may give back */
 #define GONE_ROOM (16384)
@@ -1924,6 +1937,7 @@ step_gpu (LrgLiquidParticles *self,
 	Job            job;
 	guint          i;
 	gint           color;
+	const guint    rounds = MAX (self->iterations >> self->strain, MIN (self->iterations, LEAST_ROUNDS));
 
 	set_job (self, &job, dt);
 	if (self->n_parts > 0)
@@ -1959,7 +1973,7 @@ step_gpu (LrgLiquidParticles *self,
 		lrg_gpu_program_set_int (p, "keep", 1);
 		run_grid (self, PROGRAM_THICK, FALSE);
 		lrg_gpu_program_set_int (p, "keep", 0);
-		for (i = 0; i < self->iterations; i++)
+		for (i = 0; i < rounds; i++)
 			for (color = 0; color < 2; color++)
 			{
 				lrg_gpu_program_set_int (p, "color", color);
@@ -1975,7 +1989,7 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_float (p, "tension", job.tension);
 	lrg_gpu_program_set_int (p, "second", 0);
 	run_grid (self, PROGRAM_SOURCE, FALSE);
-	solve_gpu (self, self->iterations, 0, &job);
+	solve_gpu (self, rounds, 0, &job);
 	for (i = 0; i < 3; i++)
 	{
 		lrg_gpu_buffer_bind (self->buffers[i & 1 ? BUFFER_SPARE : BUFFER_U], 2);
@@ -1986,7 +2000,7 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_SPARE], 7);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_SOURCE], "second", 1);
 	run_grid (self, PROGRAM_SOURCE, FALSE);
-	solve_gpu (self, (self->iterations + 1) / 2, 1, &job);
+	solve_gpu (self, (rounds + 1) / 2, 1, &job);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_PARTICLES], 0);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_SPARE], 6);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_GROUND], 1);
@@ -2206,6 +2220,25 @@ settle_columns (LrgLiquidParticles *self)
 		even_out (self, FALSE);
 }
 
+/* The shader that says where the surface is, which bodies ask for. */
+static gboolean
+make_look (LrgLiquidParticles *self)
+{
+	if (self->look != NULL)
+		return TRUE;
+	self->look = lrg_gpu_program_new (self->compute, "liquid look", look_glsl, NULL, NULL);
+	self->seen = lrg_gpu_buffer_new (self->compute, sizeof (Column) * (gsize) (self->n[0] * self->n[2]), NULL, NULL);
+	if (self->look == NULL || self->seen == NULL)
+	{
+		g_warning ("LrgLiquidParticles: the surface cannot be read from the graphics card");
+		return FALSE;
+	}
+	lrg_gpu_program_set_ints (self->look, "n", self->n, 3);
+	lrg_gpu_program_set_floats (self->look, "origin", self->origin, 3);
+	lrg_gpu_program_set_float (self->look, "dx", self->dx);
+	return TRUE;
+}
+
 /* After the steps of an advance. */
 static void
 look (LrgLiquidParticles *self)
@@ -2230,19 +2263,10 @@ look (LrgLiquidParticles *self)
 			memset (self->columns, 0, size);
 		return;
 	}
-	if (self->look == NULL)
+	if (!make_look (self))
 	{
-		self->look = lrg_gpu_program_new (self->compute, "liquid look", look_glsl, NULL, NULL);
-		self->seen = lrg_gpu_buffer_new (self->compute, size, NULL, NULL);
-		if (self->look == NULL || self->seen == NULL)
-		{
-			g_warning ("LrgLiquidParticles: the surface cannot be read from the graphics card");
-			self->asked = FALSE;
-			return;
-		}
-		lrg_gpu_program_set_ints (self->look, "n", self->n, 3);
-		lrg_gpu_program_set_floats (self->look, "origin", self->origin, 3);
-		lrg_gpu_program_set_float (self->look, "dx", self->dx);
+		self->asked = FALSE;
+		return;
 	}
 	{
 		LrgGpuReadback *sight;
@@ -2266,6 +2290,52 @@ _lrg_liquid_particles_set_offline (LrgLiquidParticles *self,
                                    gboolean            offline)
 {
 	self->offline = offline;
+	self->paced = !offline;
+	if (offline)
+		self->strain = 0;
+}
+
+guint
+_lrg_liquid_particles_get_strain (LrgLiquidParticles *self)
+{
+	return self->strain;
+}
+
+void
+_lrg_liquid_particles_prepare (LrgLiquidParticles *self)
+{
+	if (self->backend == LRG_AIR_BACKEND_GPU)
+		(void) make_look (self);
+}
+
+/* Live, once the card was heard: TRUE when it has so much to do yet that this
+ * frame gives it nothing more.  Before it comes to that fewer rounds and steps
+ * are taken. */
+static gboolean
+is_behind (LrgLiquidParticles *self)
+{
+	const guint waits = MAX (g_queue_get_length (&self->reports), g_queue_get_length (&self->sights));
+
+	if (!self->live || self->backend != LRG_AIR_BACKEND_GPU)
+		return FALSE;
+	self->strained++;
+	if (waits >= MOST_BEHIND || self->takes > MOST_TAKEN)
+	{
+		self->easy = 0;
+		if (self->strain < MOST_STRAIN && self->strained > 6)
+		{
+			self->strain++;
+			self->strained = 0;
+			self->takes *= 0.5;
+		}
+	}
+	/* half as much again takes twice as long */
+	else if (waits <= 1 && self->takes < 0.4 * MOST_TAKEN && ++self->easy > 240 && self->strain > 0)
+	{
+		self->strain--;
+		self->easy = 0;
+	}
+	return waits > MOST_BEHIND;
 }
 
 /* The newest picture of the surface that has come from the card. */
@@ -2275,7 +2345,7 @@ hear_sights (LrgLiquidParticles *self)
 	LrgGpuReadback *sight;
 	gboolean        any = FALSE;
 
-	while ((sight = g_queue_peek_head (&self->sights)) != NULL && (self->offline || g_queue_get_length (&self->sights) > MOST_BEHIND || lrg_gpu_readback_is_ready (sight)))
+	while ((sight = g_queue_peek_head (&self->sights)) != NULL && (self->offline || (!self->live && g_queue_get_length (&self->sights) > MOST_BEHIND) || lrg_gpu_readback_is_ready (sight)))
 	{
 		GBytes *bytes = lrg_gpu_readback_get_bytes (sight);
 
@@ -2676,7 +2746,7 @@ hear_reports (LrgLiquidParticles *self,
 	Report *report;
 
 	while ((report = g_queue_peek_head (&self->reports)) != NULL &&
-	       (wait || self->offline || g_queue_get_length (&self->reports) > MOST_BEHIND || lrg_gpu_readback_is_ready (report->readback)))
+	       (wait || self->offline || (!self->live && g_queue_get_length (&self->reports) > MOST_BEHIND) || lrg_gpu_readback_is_ready (report->readback)))
 	{
 		GBytes *bytes = lrg_gpu_readback_get_bytes (report->readback);
 
@@ -3463,21 +3533,33 @@ guint
 lrg_liquid_particles_advance (LrgLiquidParticles *self,
                               gfloat              dt)
 {
-	gfloat speed;
-	gfloat drop;
-	guint  steps;
-	guint  i;
-	guint  k;
+	const gint64 start = g_get_monotonic_time ();
+	gfloat       speed;
+	gfloat       drop;
+	guint        steps;
+	guint        i;
+	guint        k;
 
 	g_return_val_if_fail (LRG_IS_LIQUID_PARTICLES (self), 0);
 	if (!(dt > 0.0f) || !isfinite (dt))
 		return 0;
 	dt = MIN (dt, LONGEST * (gfloat) self->max_steps);
+	self->live = self->paced && start - self->ended > HURRY;
 	if (self->backend == LRG_AIR_BACKEND_GPU)
 	{
 		hear_reports (self, FALSE);
 		hear_sights (self);
 	}
+	if (is_behind (self))
+	{
+		self->late = MIN (self->late + dt, MOST_LATE);
+		if (self->flow != NULL)
+			self->flow_round = _lrg_liquid_flow_get_round (self->flow);
+		self->ended = g_get_monotonic_time ();
+		return 0;
+	}
+	dt += self->late;
+	self->late = 0.0f;
 
 	/* no further than a cell and a half in one step, by the fastest there is;
 	 * the card's news of it is a few frames old */
@@ -3507,7 +3589,8 @@ lrg_liquid_particles_advance (LrgLiquidParticles *self,
 		speed = MAX (speed, sqrtf (d) / dt);
 	}
 	self->speed = speed;
-	steps = (guint) CLAMP (ceil (speed * dt / (COURANT * self->dx)), 1.0, (gdouble) self->max_steps);
+	steps = (guint) CLAMP (ceil (speed * dt / (COURANT * self->dx)), 1.0,
+	                       (gdouble) MAX (self->max_steps >> self->strain, MIN (self->max_steps, 2u)));
 	if (self->flow != NULL)
 	{
 		self->flow_round = _lrg_liquid_flow_get_round (self->flow);
@@ -3567,7 +3650,10 @@ lrg_liquid_particles_advance (LrgLiquidParticles *self,
 			g_queue_push_tail (&self->reports, report);
 		}
 		lrg_gpu_buffer_write (self->buffers[BUFFER_GONE], 0, zero, sizeof zero);
-		lrg_gpu_compute_flush (self->compute);
+		/* the end of a frame sends it off too, and drivers that work on a thread of
+		 * their own make this one wait until they have read all of it */
+		if (!self->live)
+			lrg_gpu_compute_flush (self->compute);
 	}
 	for (i = 0; i < self->colliders->len; i++)
 	{
@@ -3576,6 +3662,8 @@ lrg_liquid_particles_advance (LrgLiquidParticles *self,
 		memcpy (c->from, c->to, sizeof c->from);
 	}
 	place_parts (self, 1.0f, dt);
+	self->ended = g_get_monotonic_time ();
+	self->takes += 0.1 * ((gdouble) (self->ended - start) * 1e-3 - self->takes);
 	return steps;
 }
 

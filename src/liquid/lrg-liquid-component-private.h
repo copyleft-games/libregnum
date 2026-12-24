@@ -11,6 +11,7 @@
 
 #include "lrg-buoyancy.h"
 #include "lrg-liquid-particles.h"
+#include "lrg-liquid-renderer.h"
 
 G_BEGIN_DECLS
 
@@ -28,6 +29,11 @@ G_GNUC_INTERNAL LrgLiquidFloating * _lrg_liquid_floating_join  (LrgDynamicsWorld
 G_GNUC_INTERNAL void                _lrg_liquid_floating_leave (LrgLiquidFloating *self);
 
 /* lrg_liquid_particles_set_snapshot() for what changed between two corners. */
+/* Also makes the particles and shaders of a component, behind a loading screen. */
+G_GNUC_INTERNAL void                _lrg_liquid_particles_component_prepare (LrgLiquidParticlesComponent *self);
+G_GNUC_INTERNAL void                _lrg_liquid_particles_prepare     (LrgLiquidParticles *self);
+/* 0: the card keeps up; up to 3: it saves rounds and steps. */
+G_GNUC_INTERNAL guint               _lrg_liquid_particles_get_strain  (LrgLiquidParticles *self);
 G_GNUC_INTERNAL void                _lrg_liquid_particles_set_offline (LrgLiquidParticles *self,
                                                                        gboolean            offline);
 G_GNUC_INTERNAL void                _lrg_liquid_particles_change_walls (LrgLiquidParticles *self,
