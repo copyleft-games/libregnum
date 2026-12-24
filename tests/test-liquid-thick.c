@@ -194,35 +194,51 @@ test_coil (gconstpointer gpu)
 		g_autoptr(LrgLiquid)          thick = new_thick (100.0f);
 		g_autoptr(LrgLiquidParticles) p = new_box (thick, 0.08f, height + 0.01f, 0.08f, cell, 60000, gpu);
 		gdouble                       far = 0.0;
+		gdouble                       turns = 0.0;
+		gdouble                       last = 0.0;
 		guint                         frame;
 
 		lrg_liquid_particles_add_jet (p, 0, mouth, down, radius);
 		for (frame = 0; frame < (rows[i].winds ? 210 : 90); frame++)
 		{
 			lrg_liquid_particles_advance (p, 1.0f / 60.0f);
-			if (frame % 10 == 9 && frame > 30)
+			if (frame % 3 == 2 && frame > 30)
 			{
 				guint         n;
 				const gfloat *q = lrg_liquid_particles_read (p, &n);
 				gdouble       at[2] = { 0.0, 0.0 };
+				/* it winds near the heap; what must stand is looked at in the middle */
+				const gdouble up = rows[i].winds ? 0.25 * height : 0.5 * height;
 				guint         m = 0;
 				guint         k;
 
 				/* the thread at half its height */
 				for (k = 0; k < n; k += 8)
-					if (fabsf (q[k + 1] - 0.5f * height) < cell)
+					if (fabs (q[k + 1] - up) < cell)
 					{
 						at[0] += q[k];
 						at[1] += q[k + 2];
 						m++;
 					}
 				if (m > 0)
+				{
+					const gdouble angle = atan2 (at[1] / m - 0.04, at[0] / m - 0.0403);
+
 					far = MAX (far, hypot (at[0] / m - 0.0403, at[1] / m - 0.04));
+					turns += remainder (angle - last, 2.0 * G_PI) / (2.0 * G_PI);
+					last = angle;
+				}
 			}
 		}
-		g_test_message ("a thread %.1f diameters high goes %.1f mm to the side, its radius is %.0f", (gdouble) rows[i].height, far * 1e3, radius * 1e3);
+		g_test_message ("a thread %.1f diameters high goes %.1f mm to the side, its radius is %.0f, and %.1f times round", (gdouble) rows[i].height, far * 1e3,
+		                radius * 1e3, fabs (turns));
 		if (rows[i].winds)
+		{
+			/* round and round, not off to one side */
+			g_assert_cmpfloat (fabs (turns), >, 2.0);
 			g_assert_cmpfloat (far, >, 0.8 * radius);
+			g_assert_cmpfloat (far, <, 4.0 * radius);
+		}
 		else
 			g_assert_cmpfloat (far, <, 0.15 * radius);
 		/* and nothing of it is lost: 8 particles fill a cell */

@@ -135,10 +135,11 @@ A liquid with a =yield-stress= has the viscosity of Casson's law, by the velocit
 
 | Check | Against | Processor |
 |-------+---------+-----------|
-| Water, 2.5 cells of 4 mm, for a minute | a ball at rest | aspect 1.02, 0.6 mm/s |
+| Water, blood, mercury of 5 and 12 cells | a ball at rest | aspect under 1.06, 3 % of the speed of ripples |
+| Water, 2.5 cells of 4 mm, for 20 s | a ball at rest | aspect 1.02, 0.5 mm/s |
 | Pressure in water of 10 and 20 mm | Laplace: 14.6, 7.3 Pa | 14.7, 7.2 |
-| Swing of a drop of 20 mm, 10 cells | Rayleigh: 0.736 s | 0.737 |
-| Damping of one a hundred times thicker | Lamb: 1.25/s | 1.17 |
+| Swing of a drop of 20 mm, 10 cells | Rayleigh: 0.736 s | 0.741 |
+| Damping of one a hundred times thicker, less that of water | Lamb: 1.25/s | 1.4 |
 | Blood that drifts at 5 to 20 cm/s for 1.5 s, four ways | its way, 75 to 300 mm | within 0.6 mm |
 | Honey at 9.8 cm/s | 148 mm | within 2.4 mm |
 | Two drops of blood of 12 mm that touch | one of 15.1 mm | 14.8, aspect 1.02 |
@@ -153,7 +154,7 @@ Blood's yield stress is 1.5 to 5 mPa at 45 % cells (Merrill and others, in Fedos
 | Film of 2 cm down a wall between two others, 1 to 100000 Pa s, steps of 2 to 50 ms | Shah and London 1978 | +5 to +9 % | +5 to +9 % |
 | Drop of 24 mm that sinks in a pipe of 12 cm, 10, 1000 and 100000 Pa s | Haberman and Sayre 1958 | +1 % at 1000 | +5, +1, +1 % |
 | Pancake of 100 Pa s, cells of 4 mm, after 10, 20, 30 s | Huppert: 61.0, 66.5, 70.0 mm | 59.5, 66.6, 70.8 | 59.1, 66.1, 70.4 |
-| A thread 2.5 diameters high stands, one of 14 winds up | from 7.7 on, Cruickshank and Munson 1981 | stands | stands; winds |
+| A thread 2.5 diameters high stands, one of 14 winds up | from 7.7 on, Cruickshank and Munson 1981 | stands | stands; goes round five times in 2 s |
 | A lump of 1000 Pa s falls for 0.3 s | 2.94 m/s | 2.93 | 2.85 |
 
 How often a second a thread goes round was not held against anything: no table of it with all that a run needs was found.
@@ -189,6 +190,7 @@ The processor needs 4 ms for 24000 and 23 ms for 202000 particles at one step, t
 - Under the surface bodies feel the level and the mean flow of the columns around them, three frames late at most, not the pressure on each side; very light things wander at some 0.1 m/s.
 - Hulls and meshes are no colliders: they float, but the liquid does not go round them, nor push them.
 - Surface tension acts only in cells smaller than 2 cm. Walls neither draw nor repel liquid: it meets them at a right angle, and does not cling or hang.
-- Drops of 2.5 cells are drawn together by a tenth of their radius, and swing too slowly: 6 % at 5 cells, 1 % at 10. The grid takes some energy too: a drop of water of 10 cells loses 0.3/s, where Lamb has 0.01.
+- Drops of 2.5 cells are drawn together by a tenth of their radius, have spells of unrest, up to 8 mm/s, in which they can wander into a wall within a minute, and swing too slowly: 6 % at 5 cells, 1 % at 10. The grid takes some energy too: a drop of water of 10 cells loses 0.4/s, where Lamb has 0.01.
+- The grid pushes a drop by about a hundredth of what its surface pulls. In a minute drops of water and blood wander by one or two cells at most, those of mercury by up to five; honey, which nothing slows, creeps at 2 to 8 mm/s.
 - Drops under one and a half cells have no surface: they are loose particles that keep together only by chance.
 - The box does not move.
