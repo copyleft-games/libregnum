@@ -14,8 +14,8 @@
 #include <rlgl.h>
 #include <libregnum.h>
 
-#define W 320
-#define H 200
+#define W 200
+#define H 125
 
 static GrlWindow *window;
 
@@ -228,8 +228,8 @@ test_drawn (void)
 	level = load (&world);
 	run (world, 30);
 	shot = shoot (world, above, ahead);
-	mean (&shot, 0, 40, sky);
-	mean (&shot, 140, 200, sea);
+	mean (&shot, 0, 25, sky);
+	mean (&shot, 88, 125, sea);
 	if (g_getenv ("OCEAN_PICTURES") != NULL)
 		ExportImage (shot, "above.png");
 	UnloadImage (shot);
@@ -237,15 +237,15 @@ test_drawn (void)
 	g_assert_cmpfloat (sea[0], <, 0.7 * sky[0]);
 	g_assert_cmpfloat (sea[2], >, sea[0]);
 	shot = shoot (world, below, sand);
-	mean (&shot, 60, 80, far);
-	mean (&shot, 170, 200, near);
+	mean (&shot, 38, 50, far);
+	mean (&shot, 106, 125, near);
 	if (g_getenv ("OCEAN_PICTURES") != NULL)
 		ExportImage (shot, "below.png");
 	UnloadImage (shot);
 	g_test_message ("sand near %.0f %.0f %.0f, far %.0f %.0f %.0f", near[0], near[1], near[2], far[0], far[1], far[2]);
 	g_assert_cmpfloat (near[0] / near[2], >, 1.3 * far[0] / far[2]);
 	shot = shoot (world, below, up);
-	mean (&shot, 80, 120, window_light);
+	mean (&shot, 50, 75, window_light);
 	if (g_getenv ("OCEAN_PICTURES") != NULL)
 		ExportImage (shot, "up.png");
 	UnloadImage (shot);

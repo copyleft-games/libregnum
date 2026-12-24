@@ -811,6 +811,39 @@ test_walk (void)
 	stage_end (&s);
 }
 
+/* Arms that swim: over the head at some time of a crawl, and as before when
+ * the share is 0 again; no number at all does no harm. */
+static void
+test_swim (void)
+{
+	Stage  s;
+	gfloat before[3], p[3], q[3];
+	gfloat highest = -10.0f;
+	guint  i;
+
+	stage_begin (&s);
+	run (&s, 0.5f, 0.0f);
+	g_assert_true (lrg_person_component_get_bone_position (s.person, "hand.R", before));
+	for (i = 0; i < 60; i++)
+	{
+		lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_CRAWL, (gfloat) i / 60.0f, 1.0f);
+		run (&s, 1.0f / 60.0f, 0.0f);
+		lrg_person_component_get_bone_position (s.person, "hand.R", p);
+		lrg_person_component_get_bone_position (s.person, "head", q);
+		highest = MAX (highest, p[1] - q[1]);
+	}
+	g_assert_cmpfloat (highest, >, 0.1f);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_DIVE, NAN, NAN);
+	run (&s, 0.1f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", p);
+	g_assert_true (isfinite (p[0]) && isfinite (p[1]) && isfinite (p[2]));
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_TREAD, 0.0f, 0.0f);
+	run (&s, 1.0f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", p);
+	g_assert_cmpfloat_with_epsilon (p[1], before[1], 0.03f);
+	stage_end (&s);
+}
+
 static void
 test_seat (void)
 {
@@ -1716,6 +1749,7 @@ main (int   argc,
 	g_test_add_func ("/person/shipped", test_shipped);
 	g_test_add_func ("/person/document", test_person);
 	g_test_add_func ("/person/walk", test_walk);
+	g_test_add_func ("/person/swim", test_swim);
 	g_test_add_func ("/person/seat", test_seat);
 	g_test_add_func ("/person/face", test_face);
 	g_test_add_func ("/person/gaze", test_gaze);

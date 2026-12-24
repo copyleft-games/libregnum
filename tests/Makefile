@@ -200,6 +200,7 @@ TEST_SOURCES := \
 	test-ocean-raft.c \
 	test-ocean-sound.c \
 	test-ocean-level.c \
+	test-ocean-api.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-studio-api.c \

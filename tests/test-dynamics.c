@@ -801,6 +801,35 @@ test_skeleton_pose (void)
                        fabsf (synced_world.position_z - multiplied->position_z), >, 0.5f);
 }
 
+/* Not as heavy everywhere as the shape: turned by the inertia that was given,
+ * and nothing that is no inertia is taken. */
+static void
+test_mass_properties (void)
+{
+    g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+    g_autoptr(GError) error = NULL;
+    const gfloat center[3] = { 0.0f, 0.0f, 0.0f };
+    const gfloat inertia[9] = { 1.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, 0.0f, 4.0f };
+    const gfloat flat[9] = { 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, NAN };
+    const gfloat torque[3] = { 0.0f, 4.0f, 0.0f };
+    gfloat angular[3];
+    guint body;
+
+    require (lrg_dynamics_world_set_step_limits (world, 0.1f, 1, &error), &error);
+    body = add_sphere (world, LRG_DYNAMICS_BODY_DYNAMIC, 1.0f, 0.5f, 0.0f, 5.0f, 0.0f);
+    require (lrg_dynamics_world_set_mass_properties (world, body, 3.0f, center, inertia, &error), &error);
+    g_assert_cmpfloat_with_epsilon (lrg_dynamics_world_get_mass (world, body), 3.0f, 1e-4f);
+    require (lrg_dynamics_world_apply_torque (world, body, torque, &error), &error);
+    require (lrg_dynamics_world_step (world, 0.1f, NULL, &error), &error);
+    require (lrg_dynamics_world_get_angular_velocity (world, body, angular, &error), &error);
+    g_assert_cmpfloat_with_epsilon (angular[1], 0.2f, 0.01f);
+    g_assert_false (lrg_dynamics_world_set_mass_properties (world, body, 3.0f, center, flat, &error));
+    g_assert_nonnull (error);
+    g_clear_error (&error);
+    g_assert_false (lrg_dynamics_world_set_mass_properties (world, body, NAN, center, inertia, &error));
+    g_assert_nonnull (error);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -815,5 +844,6 @@ main (int argc, char *argv[])
     g_test_add_func ("/dynamics/sleep-and-freeze", test_sleep_and_freeze);
     g_test_add_func ("/dynamics/eviction", test_eviction);
     g_test_add_func ("/dynamics/skeleton-pose", test_skeleton_pose);
+    g_test_add_func ("/dynamics/mass-properties", test_mass_properties);
     return g_test_run ();
 }
