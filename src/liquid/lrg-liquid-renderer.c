@@ -275,9 +275,16 @@ static const gchar shade_fs[] =
 	"    return vec3((q.x * w + (lin.z > 0.5 ? 0.0 : projection[2][0] * z)) / projection[0][0],\n"
 	"                (q.y * w + (lin.z > 0.5 ? 0.0 : projection[2][1] * z)) / projection[1][1], -z);\n"
 	"}\n"
+	/* The smoothed skin of a puddle dips into what it lies on, where there are
+	 * particles in front of that. */
+	"float skin(vec2 p) {\n"
+	"    float z = texture(depths, p).r;\n"
+	"    float ground = view_dist(texture(sceneDepth, p).r);\n"
+	"    return ground < z && z < ground + radius && texture(amounts, p).a > 0.25 * radius ? ground * 0.9995 : z;\n"
+	"}\n"
 	"vec3 side(vec3 here, vec2 d) {\n"
-	"    float a = texture(depths, uv + d).r;\n"
-	"    float b = texture(depths, uv - d).r;\n"
+	"    float a = skin(uv + d);\n"
+	"    float b = skin(uv - d);\n"
 	"    vec3 p = eye(uv + d, a) - here;\n"
 	"    vec3 q = here - eye(uv - d, b);\n"
 	"    if (a <= 0.0) return b > 0.0 ? q : vec3(d, 0.0);\n"
@@ -285,17 +292,13 @@ static const gchar shade_fs[] =
 	"    return abs(p.z) < abs(q.z) ? p : q;\n"
 	"}\n"
 	"void main() {\n"
-	"    float z = texture(depths, uv).r;\n"
+	"    float z = skin(uv);\n"
 	"    if (z <= 0.0) discard;\n"
 	"    vec4 amount = texture(amounts, uv);\n"
-	/* the smoothed skin of a puddle dips into what it lies on, where there are
-	 * particles in front of that */
-	"    float floor_ = view_dist(texture(sceneDepth, uv).r);\n"
-	"    if (floor_ < z && z < floor_ + radius && amount.a > 0.25 * radius) z = floor_ * 0.9995;\n"
 	"    vec3 here = eye(uv, z);\n"
 	"    vec4 c = projection * vec4(here, 1.0);\n"
 	"    gl_FragDepth = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);\n"
-	"    if (floor_ < z) discard;\n"
+	"    if (view_dist(texture(sceneDepth, uv).r) < z) discard;\n"
 	"    if (optics.w > 0.5) { finalColor = vec4(0.0); return; }\n"
 	/* over a part of a ball: what is flat has not the grain of its particles */
 	"    vec2 wide = pixel * clamp(0.25 * radius * projection[1][1] / (lin.z > 0.5 ? 1.0 : z) / pixel.y, 1.0, 6.0);\n"
