@@ -1695,6 +1695,37 @@ test_keep_assets (void)
 	render (pt);
 }
 
+/* A game may paint on its sky at any time, also between two pictures. */
+static void
+test_sky_painted (void)
+{
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgEnvironment) env = lrg_environment_new ();
+	g_autoptr(LrgHdrImage)    image = lrg_hdr_image_new (64, 32);
+	g_autoptr(LrgPathTracer)  pt = new_tracer (4, 4, 1);
+	gfloat                   *data = lrg_hdr_image_get_data (image, NULL);
+	gfloat                    px[4];
+	guint                     pass;
+	guint                     i;
+
+	lrg_environment_set_equirect (env, image);
+	lrg_environment_set_sky_source (env, LRG_ENVIRONMENT_SKY_EQUIRECT);
+	lrg_world3d_set_environment (world, env);
+	look (pt, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 1.0f);
+	lrg_path_tracer_set_keep_assets (pt, TRUE);
+	for (pass = 0; pass < 3; pass++)
+	{
+		for (i = 0; i < 64u * 32u * 3u; i++)
+			data[i] = i % 3u == pass ? 1.0f : 0.0f;
+		lrg_path_tracer_clear (pt);
+		lrg_path_tracer_add_world (pt, world);
+		render (pt);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_RAW, 1, 1, px);
+		for (i = 0; i < 3; i++)
+			assert_near (px[i], i == pass ? 1.0 : 0.0, 1e-3);
+	}
+}
+
 /* A texture both a sprite and a floor with repeating tiles use: kept in
  * memory once, but only the sprite ends at its edges. */
 static void
@@ -2848,6 +2879,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer-world/volumetric", test_volumetric);
 	g_test_add_func ("/path-tracer-world/waters", test_waters);
 	g_test_add_func ("/path-tracer-world/water-layers", test_water_layers);
+	g_test_add_func ("/path-tracer-world/sky-painted", test_sky_painted);
 	g_test_add_func ("/path-tracer-world/river-waves", test_river_waves);
 	g_test_add_func ("/path-tracer-world/under-river", test_under_river);
 	g_test_add_func ("/path-tracer-world/keep-assets", test_keep_assets);

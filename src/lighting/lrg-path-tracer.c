@@ -3001,25 +3001,88 @@ sky_row (guint    y,
 	}
 }
 
+/* A picture of a sky and what its rows come to. */
+typedef struct
+{
+	const gfloat *pixels;
+	gsize         row;           /* floats */
+	guint64      *sums;
+} SkyPicture;
+
+static void
+sum_row (guint    y,
+         gpointer data)
+{
+	SkyPicture    *p = data;
+	const guint32 *in = (const guint32 *)(gconstpointer)(p->pixels + (gsize)y * p->row);
+	guint64        h[4] = { 1u, 2u, 3u, 4u };
+	gsize          i;
+	gint           k;
+
+	/* four sums at once: a multiplication waits for the one before it */
+	for (i = 0; i + 4u <= p->row; i += 4u)
+		for (k = 0; k < 4; k++)
+			h[k] = (h[k] ^ in[i + (gsize)k]) * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+	for (; i < p->row; i++)
+		h[0] = (h[0] ^ in[i]) * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+	for (k = 1; k < 4; k++)
+		h[0] = ((h[0] ^ (h[0] >> 32)) + h[k]) * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+	p->sums[y] = h[0];
+}
+
+/* A number for the pixels of @image, which a game may paint at any time. */
+static guint64
+sky_picture_sum (LrgHdrImage *image,
+                 guint        threads)
+{
+	g_autofree guint64 *sums = NULL;
+	SkyPicture          p;
+	guint64             h = 0;
+	guint               height;
+	guint               y;
+
+	if (image == NULL)
+		return 0;
+	height = (guint)lrg_hdr_image_get_height (image);
+	sums = g_new0 (guint64, MAX (height, 1u));
+	p.pixels = lrg_hdr_image_get_data (image, NULL);
+	p.row = (gsize)lrg_hdr_image_get_width (image) * 3u;
+	p.sums = sums;
+	_lrg_pt_parallel (height, threads, sum_row, &p);
+	for (y = 0; y < height; y++)
+		h = ((h ^ (h >> 32)) + sums[y]) * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15) + p.row;
+	return h;
+}
+
 /* A name for the settings of an even or gradient sky or of a picture; a
  * dome moves with the hour and has none. */
 static gchar *
 sky_name (LrgEnvironment *env,
-          guint           width)
+          guint           width,
+          guint           threads)
 {
 	LrgEnvironmentSkySource source = lrg_environment_get_sky_source (env);
 	g_autofree gchar       *text = NULL;
-	gpointer                images[7];
+	GString                *name;
 	guint                   i;
 
 	if (source == LRG_ENVIRONMENT_SKY_DOME)
 		return NULL;
 	text = lrg_environment_to_data (env);
-	images[6] = lrg_environment_get_equirect (env);
-	for (i = 0; i < 6; i++)
-		images[i] = lrg_environment_get_cubemap_face (env, i);
-	return g_strdup_printf ("%u:%p:%p:%p:%p:%p:%p:%p:%s", width, images[0], images[1], images[2], images[3], images[4],
-	                        images[5], images[6], text != NULL ? text : "");
+	name = g_string_new (NULL);
+	g_string_append_printf (name, "%u:", width);
+	for (i = 0; i < 7; i++)
+	{
+		LrgHdrImage *image = NULL;
+
+		if (i < 6 && source == LRG_ENVIRONMENT_SKY_CUBEMAP)
+			image = lrg_environment_get_cubemap_face (env, i);
+		else if (i == 6 && source == LRG_ENVIRONMENT_SKY_EQUIRECT)
+			image = lrg_environment_get_equirect (env);
+		g_string_append_printf (name, "%p:%" G_GINT64_MODIFIER "x:", (gpointer)image, sky_picture_sum (image, threads));
+	}
+	g_string_append (name, text != NULL ? text : "");
+	return g_string_free (name, FALSE);
 }
 
 static void
@@ -3046,7 +3109,7 @@ freeze_sky (LrgPathTracer *self,
 		s->env_h = w / 2u;
 		s->env = g_new (gfloat, (gsize)s->env_w * s->env_h * 3u);
 		if (self->keep_assets)
-			name = sky_name (self->environment, w);
+			name = sky_name (self->environment, w, s->v.threads);
 		if (name != NULL && g_strcmp0 (name, self->sky_name) == 0)
 		{
 			memcpy (s->env, self->sky_kept, (gsize)s->env_w * s->env_h * 3u * sizeof (gfloat));
