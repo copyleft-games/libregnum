@@ -708,8 +708,9 @@ gchar ** lrg_path_tracer_get_left_out (LrgPathTracer *self);
  * For a game that takes pictures while it runs: read the world once behind
  * a loading screen and every later picture starts quickly.  Files, meshes
  * and terrain chunks that change are read again and replace the old ones;
- * what no scene has shown for 16 scenes is freed.  Off by default; turning
- * it off frees all of it.
+ * what no scene has shown for 16 scenes is freed, and the ground and grass
+ * of a landscape around the camera (over 100 MB) one scene after the camera
+ * went elsewhere.  Off by default; turning it off frees all of it.
  *
  * Since: 0.34
  */

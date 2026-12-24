@@ -10,6 +10,9 @@
  */
 
 #include <math.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <raylib.h>
 #include <rlgl.h>
 #include <glib/gstdio.h>
@@ -805,6 +808,38 @@ test_trace (Fixture       *f,
 	g_assert_cmpuint (added, >, 100);
 }
 
+/* A player who walks about and takes photos: the ground and grass made for
+ * a place go when the camera has left it, those of the last two stay. */
+static void
+test_trace_memory (Fixture       *f,
+                   gconstpointer  data)
+{
+#ifdef __GLIBC__
+	LrgLandscapeComponent    *land = NULL;
+	g_autoptr(LrgWorld3D)     world = load (f, &land);
+	g_autoptr(LrgPathTracer)  tracer = lrg_path_tracer_new ();
+	g_autoptr(LrgCamera3D)    camera = lrg_camera3d_new ();
+	gsize                     used[6];
+	guint                     i;
+
+	lrg_path_tracer_set_keep_assets (tracer, TRUE);
+	for (i = 0; i < G_N_ELEMENTS (used); i++)
+	{
+		lrg_camera3d_set_position_xyz (camera, 78.0f - 16.0f * (gfloat)i, 4.0f, 6.5f);
+		lrg_camera3d_set_target_xyz (camera, 110.0f, 2.5f, -4.0f);
+		lrg_path_tracer_clear (tracer);
+		lrg_path_tracer_set_camera (tracer, camera, NULL);
+		g_assert_cmpuint (lrg_path_tracer_add_world (tracer, world), >, 100);
+		used[i] = mallinfo2 ().uordblks + mallinfo2 ().hblkhd;
+		g_test_message ("place %u: %u MiB", i, (guint)(used[i] >> 20));
+	}
+	/* a third place costs nothing that counts; under a sanitizer all is 0 */
+	g_assert_cmpuint (used[5], <=, used[1] + used[1] / 3u);
+#else
+	g_test_skip ("no mallinfo2()");
+#endif
+}
+
 /* A mirror shows the land behind the eye as it looks from the other side. */
 static void
 test_mirror (Fixture       *f,
@@ -992,6 +1027,7 @@ main (int   argc,
 	g_test_add ("/landscape/gpu/mirror", Fixture, NULL, set_up, test_mirror, tear_down);
 	g_test_add ("/landscape/gpu/draw", Fixture, NULL, set_up, test_draw, tear_down);
 	g_test_add ("/landscape/trace", Fixture, NULL, set_up, test_trace, tear_down);
+	g_test_add ("/landscape/trace-memory", Fixture, NULL, set_up, test_trace_memory, tear_down);
 	g_test_add ("/landscape/made", Fixture, NULL, set_up, test_made, tear_down);
 	g_test_add ("/landscape/progress", Fixture, NULL, set_up, test_progress, tear_down);
 	result = g_test_run ();

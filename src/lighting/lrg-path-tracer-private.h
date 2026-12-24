@@ -685,6 +685,12 @@ G_GNUC_INTERNAL void     _lrg_path_tracer_set_texture (LrgPathTracer   *self,
                                                        LrgMaterialSlot  slot,
                                                        PtTexture       *texture);
 
+/* How many scenes a named mesh may stay out of before it is freed: a file
+ * or a tree may come back soon; what was made for one place of the camera is
+ * large and only good for a next picture from there. */
+#define PT_KEEP_LONG (16u)
+#define PT_KEEP_SPOT (1u)
+
 /* A mesh with a name: a later scene of the same tracer finds it again, with
  * its materials and their images, when it keeps assets.  The @stamp tells
  * the state it was read in; one with another stamp takes its place. */
@@ -694,7 +700,8 @@ G_GNUC_INTERNAL guint    _lrg_path_tracer_recall_mesh (LrgPathTracer *self,
 G_GNUC_INTERNAL void     _lrg_path_tracer_name_mesh   (LrgPathTracer *self,
                                                        guint          mesh,
                                                        const gchar   *name,
-                                                       const gchar   *stamp);
+                                                       const gchar   *stamp,
+                                                       guint          keep);
 
 /* _lrg_pt_mesh_key() of mesh data with a number that stands for its
  * contents, reckoned once while assets are kept. */

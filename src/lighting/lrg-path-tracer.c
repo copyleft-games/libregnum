@@ -689,13 +689,14 @@ typedef struct
 } ImageEntry;
 
 /* Scenes something may stay out of before its memory is given back. */
-#define KEEP_SCENES (16u)
+#define KEEP_SCENES (PT_KEEP_LONG)
 
 /* A mesh of an earlier scene with everything it is drawn with. */
 typedef struct
 {
 	gchar     *stamp;           /* the state of the file or terrain */
 	guint      scene;           /* the last one it was in */
+	guint      keep;            /* how many it may stay out of */
 	PtMesh    *mesh;
 	GPtrArray *materials;       /* GObject or NULL, by slot */
 	GPtrArray *images;          /* ImageEntry */
@@ -1079,7 +1080,7 @@ drop_old_assets (LrgPathTracer *self)
 
 	g_hash_table_iter_init (&iter, self->named);
 	while (g_hash_table_iter_next (&iter, NULL, &value))
-		if (self->scene - ((NamedMesh *)value)->scene > KEEP_SCENES)
+		if (self->scene - ((NamedMesh *)value)->scene > ((NamedMesh *)value)->keep)
 			g_hash_table_iter_remove (&iter);
 	g_hash_table_iter_init (&iter, self->files);
 	while (g_hash_table_iter_next (&iter, NULL, &value))
@@ -2469,7 +2470,8 @@ void
 _lrg_path_tracer_name_mesh (LrgPathTracer *self,
                             guint          mesh,
                             const gchar   *name,
-                            const gchar   *stamp)
+                            const gchar   *stamp,
+                            guint          keep)
 {
 	MeshEntry *e = g_ptr_array_index (self->meshes, mesh);
 	NamedMesh *n;
@@ -2480,6 +2482,7 @@ _lrg_path_tracer_name_mesh (LrgPathTracer *self,
 	n = g_new0 (NamedMesh, 1);
 	n->stamp = g_strdup (stamp);
 	n->scene = self->scene;
+	n->keep = keep;
 	n->mesh = _lrg_pt_mesh_ref (e->mesh);
 	n->materials = g_ptr_array_copy (e->materials, copy_nullable, NULL);
 	g_ptr_array_set_free_func (n->materials, unref_nullable);
@@ -4070,6 +4073,8 @@ lrg_path_tracer_prepare_world (LrgPathTracer *self,
 	else
 		build_ahead (g_ptr_array_ref (meshes));
 	lrg_path_tracer_clear (self);
+	/* this was no picture: what it read is for the next one */
+	self->scene--;
 	/* the camera of the world was only borrowed */
 	self->has_view = had_view;
 	return_lens (self);

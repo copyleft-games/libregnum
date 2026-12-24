@@ -442,7 +442,7 @@ terrain_chunk (PtReader        *r,
 		}
 	}
 	lrg_path_tracer_set_mesh_material (r->tracer, id, 0, G_OBJECT (material));
-	_lrg_path_tracer_name_mesh (r->tracer, id, name, stamp);
+	_lrg_path_tracer_name_mesh (r->tracer, id, name, stamp, PT_KEEP_LONG);
 	return id;
 }
 
@@ -2742,7 +2742,7 @@ land_ground (PtReader          *r,
 	if (id != LRG_PATH_TRACER_INVALID_ID)
 	{
 		lrg_path_tracer_set_mesh_material (r->tracer, id, 0, G_OBJECT (material));
-		_lrg_path_tracer_name_mesh (r->tracer, id, name, "");
+		_lrg_path_tracer_name_mesh (r->tracer, id, name, "", PT_KEEP_SPOT);
 	}
 	return id;
 }
@@ -2781,7 +2781,7 @@ land_tree (PtReader        *r,
 	wear (r, leaves, LRG_MATERIAL_SLOT_ALBEDO, pictures, color);
 	lrg_path_tracer_set_mesh_material (r->tracer, id, 0, G_OBJECT (bark));
 	lrg_path_tracer_set_mesh_material (r->tracer, id, 1, G_OBJECT (leaves));
-	_lrg_path_tracer_name_mesh (r->tracer, id, name, "");
+	_lrg_path_tracer_name_mesh (r->tracer, id, name, "", PT_KEEP_LONG);
 	return id;
 }
 
@@ -2839,7 +2839,7 @@ add_landscape (PtReader     *r,
 			mesh = _lrg_landscape_trace_grass (land, grounds, document->grass, middle);
 			id = lrg_path_tracer_add_mesh (r->tracer, mesh);
 			if (id != LRG_PATH_TRACER_INVALID_ID)
-				_lrg_path_tracer_name_mesh (r->tracer, id, name, "");
+				_lrg_path_tracer_name_mesh (r->tracer, id, name, "", PT_KEEP_SPOT);
 		}
 		lrg_material_set_translucency (material, 0.35f);
 		added += place (r, id, material, origin, component, PT_PART_FIXED, layer, FALSE);

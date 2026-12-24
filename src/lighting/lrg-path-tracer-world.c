@@ -557,7 +557,7 @@ component_mesh (LrgPathTracer            *self,
 			if (id == LRG_PATH_TRACER_INVALID_ID)
 				return id;
 			if (data != NULL)
-				_lrg_path_tracer_name_mesh (self, id, name, "");
+				_lrg_path_tracer_name_mesh (self, id, name, "", PT_KEEP_LONG);
 		}
 		{
 			GObject               *whole = lrg_mesh_renderer_component_get_effective_material (mr);
@@ -615,7 +615,7 @@ component_mesh (LrgPathTracer            *self,
 		if (id == LRG_PATH_TRACER_INVALID_ID)
 			return id;
 		if (data != NULL)
-			_lrg_path_tracer_name_mesh (self, id, name, "");
+			_lrg_path_tracer_name_mesh (self, id, name, "", PT_KEEP_LONG);
 		if (*own_materials)
 		{
 			g_autoptr(LrgMaterial) made = NULL;
@@ -629,7 +629,7 @@ component_mesh (LrgPathTracer            *self,
 		}
 	}
 	if (from_file && name != NULL)
-		_lrg_path_tracer_name_mesh (self, id, name, stamp);
+		_lrg_path_tracer_name_mesh (self, id, name, stamp, PT_KEEP_LONG);
 	if (!custom && key != NULL)
 	{
 		if (model != NULL)
@@ -759,7 +759,7 @@ _lrg_pt_file_mesh (PtReader    *r,
 		else if (mesh != NULL)
 			id = lrg_path_tracer_add_mesh (r->tracer, mesh);
 		if (id != LRG_PATH_TRACER_INVALID_ID)
-			_lrg_path_tracer_name_mesh (r->tracer, id, name, stamp);
+			_lrg_path_tracer_name_mesh (r->tracer, id, name, stamp, PT_KEEP_LONG);
 	}
 	g_hash_table_insert (r->shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
 	return id;
@@ -816,7 +816,7 @@ add_grooms (LrgPathTracer *self,
 
 				id = lrg_path_tracer_add_mesh (self, mesh);
 				if (serial != 0 && id != LRG_PATH_TRACER_INVALID_ID)
-					_lrg_path_tracer_name_mesh (self, id, name, "");
+					_lrg_path_tracer_name_mesh (self, id, name, "", PT_KEEP_LONG);
 			}
 			if (id == LRG_PATH_TRACER_INVALID_ID)
 				continue;
