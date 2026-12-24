@@ -55,4 +55,4 @@ lrg_dynamics_world_step (world, dt, NULL, NULL);
 
 How much a plate damps its own turning was chosen so that the paper sways and the card tumbles. Things that tumble do not drift aside as they do in life: the circulation of their turning made light sheets unstable and was left out.
 
-300 boxes take 0.15 to 0.2 ms.
+300 boxes take 0.15 to 0.2 ms, a heap of 1000 papers with 2000 contacts 2 ms.
