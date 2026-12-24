@@ -1451,6 +1451,55 @@ test_layers (void)
 	g_assert_cmpuint (dive, >, 3);
 }
 
+/* Lost in the middle of nonsense: steps of a hundred thousandth of a second to half
+ * of one, no numbers, and nothing that goes on for ever. */
+static void
+test_breaking_limits (void)
+{
+	static const gdouble bad[] = { 0.0, -1.0, NAN, INFINITY, 1e30 };
+	g_autoptr(GRand)     rand = g_rand_new_with_seed (11);
+	guint                round;
+
+	for (round = 0; round < 12; round++)
+	{
+		g_autoptr(LrgHull) hull = make_boat (round, round % 3u == 2u ? "carbon-fibre" : round % 3u == 1u ? "acrylic" : "mild-steel", NULL);
+		guint              i;
+		guint              k;
+
+		g_object_set (hull, "creep", round % 4u == 0 ? 1000.0 : 1.0, "fatigue", TRUE, "fatigue-rate", 1000.0, NULL);
+		for (i = 0; i < 400; i++)
+		{
+			const gdouble any = bad[i % G_N_ELEMENTS (bad)];
+
+			put_at (hull, (gfloat) (round * 40.0 + i * (1.0 + round)));
+			lrg_hull_step (hull, i % 7u == 0 ? any : pow (10.0, g_rand_double_range (rand, -5.0, -0.3)));
+			if (i % 50u == 49u)
+			{
+				lrg_hull_hit (hull, 1 + i % 4u, any, 100.0);
+				lrg_hull_pierce (hull, 1 + i % 4u, NULL, any < 1.0 ? any : 1e-4);
+				lrg_hull_damage (hull, 2, any);
+				(void) lrg_hull_weld (hull, 1, i % 100u == 99u ? 0.3 : any);
+			}
+			for (k = 1; k <= 4; k++)
+			{
+				LrgHullPartState part;
+
+				g_assert_true (lrg_hull_get_part (hull, k, &part));
+				g_assert_true (isfinite (part.load) && isfinite (part.crack) && isfinite (part.dent) && isfinite (part.oval) && isfinite (part.tension));
+				g_assert_true (part.fold >= 0.0 && part.fold <= 1.0 && part.split >= 0.0 && part.split <= 1.0 && part.health >= 0.0);
+			}
+			for (k = 1; k <= 2; k++)
+			{
+				LrgHullRoomState room;
+
+				g_assert_true (lrg_hull_get_room (hull, k, &room));
+				g_assert_true (isfinite (room.air.pressure) && isfinite (room.level) && isfinite (room.water) && room.share >= 0.0 && room.share <= 1.0);
+			}
+			g_assert_true (isfinite (lrg_hull_get_squeeze (hull)));
+		}
+	}
+}
+
 int
 main (int    argc,
       char **argv)
@@ -1480,5 +1529,6 @@ main (int    argc,
 	g_test_add_func ("/depth/loss", test_loss);
 	g_test_add_func ("/depth/jam", test_jam);
 	g_test_add_func ("/depth/layers", test_layers);
+	g_test_add_func ("/depth/breaking-limits", test_breaking_limits);
 	return g_test_run ();
 }
