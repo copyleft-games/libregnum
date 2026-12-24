@@ -697,14 +697,16 @@ lrg_shot_profile_make_action (LrgShotProfile *self,
 	out = g_new0 (gfloat, length);
 	for (k = 0; k < 2; k++)
 	{
-		/* on something hard that is no sheet: a frame does not ring */
+		/* on something hard that is no sheet: a frame neither rings nor
+		 * shakes much air */
 		LrgImpact          blow;
 		g_autofree gfloat *part = NULL;
 		guint              n_part;
 		guint              at = (guint) (n->action_time * 1e-3 * (k == 0 ? 0.35 : 1.0) * LRG_SYNTH_RATE);
 
-		lrg_impact_init (&blow, LRG_IMPACT_BODY_BLOCK, LRG_IMPACT_MATERIAL_METAL, LRG_IMPACT_MATERIAL_BRASS);
-		blow.mass = n->action_mass;
+		lrg_impact_init (&blow, LRG_IMPACT_BODY_BLOCK, LRG_IMPACT_MATERIAL_METAL, LRG_IMPACT_MATERIAL_CONCRETE);
+		/* the frame gives way: about as heavy as what hits it */
+		blow.mass = 0.5 * n->action_mass;
 		blow.speed = n->action_speed * (k == 0 ? 1.0 : 0.7);
 		blow.size = 0.15;
 		blow.seed = shot * 2u + k + 1u;

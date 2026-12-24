@@ -155,6 +155,8 @@ test_level (void)
 	memset (&heard, 0, sizeof heard);
 	gun = LRG_AIR_GUN_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Gun"), LRG_TYPE_AIR_GUN_COMPONENT));
 	g_assert_nonnull (gun);
+	/* the gun has made them: one for the level */
+	g_assert_true (lrg_contact_sounds_get (world) == lrg_contact_sounds_get (world));
 	g_assert_cmpuint (lrg_air_gun_component_get_rounds (gun), ==, 30);
 	g_signal_connect (bus, "sound", G_CALLBACK (on_sound), &heard);
 	g_signal_connect (gun, "hit", G_CALLBACK (on_hit), &heard);

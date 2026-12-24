@@ -6,7 +6,7 @@
  *
  * Shots, blasts, impacts and microphones against published numbers.  Every
  * expected value names its source; the tolerances are what those sources
- * scatter, not what the code gives.  -m verbose prints what was found.
+ * scatter, not what the code gives.  --verbose prints what was found.
  */
 
 #include <libregnum.h>
@@ -1142,6 +1142,69 @@ test_profile_file (void)
 	}
 }
 
+static void
+test_values (void)
+{
+	/* what is handed about survives copies and says what it was given */
+	g_autoptr(LrgShotProfile)   gun = lrg_shot_profile_new_preset ("pistol-9mm");
+	g_autoptr(LrgAirMicrophone) mic = lrg_air_microphone_new (LRG_AIR_MICROPHONE_MEASURING);
+	const gfloat                one[2] = { 1.0f, -1.0f };
+	const gfloat                at[3] = { 1.0f, 2.0f, 3.0f };
+	const gfloat                up[3] = { 0.0f, 5.0f, 0.0f };
+	const gfloat                above[3] = { 1.0f, 9.0f, 3.0f };
+	const gfloat                beside[3] = { 7.0f, 2.0f, 3.0f };
+	gfloat                      gains[LRG_AIR_SOUND_ANGLES * LRG_AIR_N_BANDS];
+	gfloat                      got[LRG_AIR_N_BANDS];
+	gfloat                      p[3];
+	LrgAirSound                *sound = lrg_air_sound_new (LRG_AIR_SOUND_OTHER, one, 2, at, 4.5);
+	LrgAirSound                *again = lrg_air_sound_ref (sound);
+	LrgShotCrack                crack = { { 1.0f, 2.0f, 3.0f }, 0.1, 0.2, 3.0, 2.0, 1.5, 100.0, 1e-4 };
+	LrgShotCrack               *crack_copy = lrg_shot_crack_copy (&crack);
+	LrgBlastWave                wave;
+	LrgBlastWave               *wave_copy;
+	LrgImpact                   blow;
+	LrgImpact                  *blow_copy;
+	guint                       n;
+	g_autofree gfloat          *action = lrg_shot_profile_make_action (gun, 1, &n);
+	guint                       i;
+
+	g_assert_false (lrg_air_sound_get_direction (sound, p));
+	g_assert_cmpfloat (lrg_air_sound_get_gain (sound, 2.0f, 3), ==, 1.0f);
+	for (i = 0; i < G_N_ELEMENTS (gains); i++)
+		gains[i] = 1.0f - (gfloat) (i / LRG_AIR_N_BANDS) / 12.0f;
+	lrg_air_sound_set_directivity (sound, up, gains);
+	lrg_air_sound_unref (sound);
+	lrg_air_sound_get_position (again, p);
+	g_assert_cmpfloat (p[1], ==, 2.0f);
+	g_assert_cmpfloat (lrg_air_sound_get_time (again), ==, 4.5);
+	lrg_air_sound_get_gains_to (again, above, got);
+	g_assert_cmpfloat_with_epsilon (got[2], 1.0f, 1e-4f);
+	lrg_air_sound_get_gains_to (again, beside, got);
+	g_assert_cmpfloat_with_epsilon (got[2], 0.5f, 1e-4f);
+	lrg_air_sound_unref (again);
+
+	g_assert_cmpfloat (crack_copy->peak, ==, 100.0);
+	lrg_shot_crack_free (crack_copy);
+	(void) lrg_blast_wave_init (&wave, 1.0, 5.0, LRG_BLAST_BURST_GROUND);
+	wave_copy = lrg_blast_wave_copy (&wave);
+	g_assert_cmpfloat (wave_copy->peak, ==, wave.peak);
+	lrg_blast_wave_free (wave_copy);
+	lrg_impact_init (&blow, LRG_IMPACT_BODY_SHARD, LRG_IMPACT_MATERIAL_GLASS, LRG_IMPACT_MATERIAL_TILE);
+	blow_copy = lrg_impact_copy (&blow);
+	g_assert_cmpfloat (blow_copy->mass, ==, blow.mass);
+	lrg_impact_free (blow_copy);
+
+	/* the slide stops, then closes, 45 ms after the shot */
+	g_assert_nonnull (action);
+	g_test_message ("slide: %.1f dB peak at 1 m", db (peak_of (action, n)));
+	g_assert_cmpfloat (peak_of (action + (guint) (0.044 * RATE), n - (guint) (0.044 * RATE)), >, 0.1 * peak_of (action, n));
+	g_assert_cmpfloat (peak_of (action, (guint) (0.01 * RATE)), <, 0.01 * peak_of (action, n));
+
+	lrg_air_microphone_set_kind (mic, LRG_AIR_MICROPHONE_PHONE);
+	g_assert_cmpint (lrg_air_microphone_get_kind (mic), ==, LRG_AIR_MICROPHONE_PHONE);
+	g_assert_cmpfloat_with_epsilon (lrg_air_microphone_get_latency (mic), 0.006, 1e-6);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -1155,6 +1218,7 @@ main (int    argc,
 	g_test_add_func ("/air/shot/crack-times", test_crack_times);
 	g_test_add_func ("/air/shot/crack-shape", test_crack_shape);
 	g_test_add_func ("/air/shot/file", test_profile_file);
+	g_test_add_func ("/air/shot/values", test_values);
 	g_test_add_func ("/air/impact/hertz", test_impact_hertz);
 	g_test_add_func ("/air/impact/casings", test_impact_casings);
 	g_test_add_func ("/air/impact/materials", test_impact_materials);

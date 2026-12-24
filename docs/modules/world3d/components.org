@@ -1266,6 +1266,18 @@ g_object_unref (flag);
 :END:
 Registry name =air-surface3d=, since 0.34. What an entity and everything below it is made of for sound, heat and air (=material=), and whether air stops at it at all (=solid=). It does nothing by itself: an =LrgAirGrid= reads it. See [[file:../air/materials.org::#air-surface-component][Air materials]].
 
+** LrgAirGunComponent
+:PROPERTIES:
+:CUSTOM_ID: air-gun-component
+:END:
+Registry name =air-gun3d=, since 0.34. The entity is a muzzle that fires along -Z: sounds, flash, casings, hits and damage with one call. See [[file:../air/shots.org::#air-gun-component][Shots]].
+
+** LrgAirContactsComponent
+:PROPERTIES:
+:CUSTOM_ID: air-contacts-component
+:END:
+Registry name =air-contacts3d=, since 0.34. One anywhere in a level, and things that touch are heard by material, mass, size and speed. See [[file:../air/shots.org::#air-contact-sounds][Contacts]].
+
 ** LrgLampComponent
 :PROPERTIES:
 :CUSTOM_ID: lamp-component

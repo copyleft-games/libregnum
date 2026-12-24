@@ -452,6 +452,8 @@ run_window (const gchar *film,
 	FILE                             *pipe = NULL;
 	Range                             range;
 	guint                             frame;
+	gint64                            all = 0;
+	gint64                            longest = 0;
 	gint                              result = 0;
 
 	if (!open_range (&range, &error))
@@ -505,7 +507,15 @@ run_window (const gchar *film,
 			if (IsKeyPressed (KEY_R))
 				lrg_air_gun_component_reload (range.gun);
 		}
-		lrg_world3d_step (range.world, STEP);
+		{
+			gint64 start = g_get_monotonic_time ();
+
+			lrg_world3d_step (range.world, STEP);
+			start = g_get_monotonic_time () - start;
+			all += start;
+			if (frame > 10)          /* the tiles are cracked in the first */
+				longest = MAX (longest, start);
+		}
 		if (!scripted)
 		{
 			grl_window_begin_drawing (window);
@@ -557,7 +567,8 @@ run_window (const gchar *film,
 		(void) g_unlink (silent);
 	}
 	if (scripted)
-		g_print ("%u hits, %u contacts heard, %u tiles broken\n", range.hits, range.contacts, ({
+		g_print ("%.2f ms a step of physics, breaking and sound, %.1f ms the longest\n"
+		         "%u hits, %u contacts heard, %u tiles broken\n", all / 1000.0 / frames, longest / 1000.0, range.hits, range.contacts, ({
 			LrgDestructionWorld *things = lrg_world3d_get_destruction (range.world);
 			guint                broken = 0;
 			guint                i;
