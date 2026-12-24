@@ -50,36 +50,47 @@ Today cloth, grooms, grass, billboards, fire, rain, clouds and particles each ha
 Showcase: a window breaks in a storm. The curtains blow in, papers scatter, the smoke is drawn out and the outside is heard.
 
 * Status
-All phases are in =epic/air= and work together (2026-12-24). Nobody has listened to all of it yet.
+All phases are in =epic/air= and work together (2026-12-24). After the phases were joined six agents hunted bugs in it with broken input, long runs, sanitizers and other loads, and their work is joined too. The sounds were measured, not listened to.
 
 | Phase | State | Partial or missing |
 |-------+-------+--------------------|
 | 0 Prototype | done: *go*, with conditions (below) | |
-| 1 Shared grid | done, [[file:../modules/air/grid.org][grid.org]]. One for everybody in a level; liquids keep one of their own, for deep liquid is a floor to the air | a level is read on the thread of the game: a second for a town, more for large ones. Loose bodies are no walls |
-| 2 Sound propagation | done, [[file:../modules/air/sound.org][sound.org]] | one step of up to 10 dB where a source goes out of sight; simple outside; no above and below for the ears |
-| 3 Low-frequency pressure | done: live waves on threads, responses baked and kept | double walls, the coincidence dip, gaps under doors; doors do not rattle |
-| 4 Shots, blasts, microphone | done, [[file:../modules/air/shots.org][shots]], [[file:../modules/air/blast.org][blast]], [[file:../modules/air/microphone.org][microphone]] | no Mach stem, corridors carry waves further than this says, a third corner stops them. Bullets go through panes only. Casings, debris and crates were compared with no recording |
+| 1 Shared grid | done, [[file:../modules/air/grid.org][grid.org]]. One for everybody in a level, made and followed on a thread of its own; liquids keep one of their own, for deep liquid is a floor to the air | loose bodies are no walls. Large levels get larger cells: 1 km has 0.75 m, where doors are lost, and no box follows the player. The largest take most of a minute to make |
+| 2 Sound propagation | done, [[file:../modules/air/sound.org][sound.org]]; held against waves up to 2.8 kHz in one flat | the rule above the waves is a fit to that flat; behind pillars and two corners there is still a step at the edge of sight; simple outside; no above and below for the ears |
+| 3 Low-frequency pressure | done: live waves on threads or the card, responses baked and kept | double walls, the coincidence dip, gaps under doors; doors do not rattle |
+| 4 Shots, blasts, microphone | done, [[file:../modules/air/shots.org][shots]], [[file:../modules/air/blast.org][blast]], [[file:../modules/air/microphone.org][microphone]]; bullets go through thin things when asked to (=penetrates=) | no published level was found for casings, breaking glass, crates and debris. No Mach stem, a third corner stops a wave. A blast among 200 hidden crates takes 16 to 21 ms in its worst step, twelve rifles in step do not fit into a frame |
 | 5 Room gas | done, [[file:../modules/air/gas.org][gas.org]], and panes that break | rooms are well mixed, nothing condenses |
-| 6 Smoke | done, [[file:../modules/air/smoke.org][smoke.org]]; muzzles and charges give some | not in live reflections; too bright in rooms; one box a level |
-| Wind | done, [[file:../modules/air/wind.org][wind]], [[file:../modules/air/forces.org][forces]]. Followed by cloth, hair, grass, trees, drawn water, rain, particles, smoke, liquid; heard in the microphone and through openings | whistling, trees and roofs that are heard, sound that bends in the wind, rotors as sources |
-| 7 Liquids | done, [[file:../modules/liquid/index.org][liquids]]: floods, 3D water, floating, splashes, pours, bubbles | steam is a number, bubbles are not drawn, nobody hears under water, 3D water does not feel the wind |
-| 8 Tools and proof | =air3d= with quality levels, budget and saving ([[file:../modules/air/level.org][level.org]]), level files, tests against physics, showcase, documentation | no editor panels, no network rules; scripting only by what GObject introspection gives |
+| 6 Smoke | done, [[file:../modules/air/smoke.org][smoke.org]]; muzzles and charges give some | not in live reflections; one box a level; 2 to 4 m/s in cells that are mostly wall |
+| Wind | done, [[file:../modules/air/wind.org][wind]], [[file:../modules/air/forces.org][forces]]. Followed by cloth, hair, grass, trees, drawn water, rain, particles, smoke, liquid in two and three dimensions; heard in the microphone and through openings | whistling, trees and roofs that are heard, sound that bends in the wind, rotors as sources |
+| 7 Liquids | done, [[file:../modules/liquid/index.org][liquids]]: floods, 3D water in the wind that pushes things, floating, splashes, pours and jets that are heard, bubbles and steam that are seen, hearing under water, saving | floods of 60000 cells take 4 to 18 ms; 3D water is not saved; pours of taps and glasses are carried on from weirs, unchecked |
+| 8 Tools and proof | [[file:../editor/air.org][Air panel]] in the editor, [[file:../modules/air/start.org][a page from zero]], [[file:../modules/air/scripting.org][scripting]], [[file:../modules/air/multiplayer.org][saving and several machines]], =make physics= with [[file:../modules/air/physics.org][its table]], =air3d= with quality levels and a budget ([[file:../modules/air/level.org][level.org]]), showcase | bakes in the editor run on the processor; Lua has properties only; guests in a network game have no prediction, and it was not tried over a real network; the budget does not count the graphics card |
 
 ** Numbers
-Intel Arc B390, 1920 x 1080, photoreal, everything on (shots, a storm, a flood): 24.0 ms a frame at the median with quality high against 20.9 without air; the level's step 3 to 3.3 ms against 1.2, 22.5 ms at worst when the pane breaks. Physics: the tables in each page; what the parts do together is in [[file:../modules/air/level.org::#air-level-checks][level.org]].
+Intel Arc B390, photoreal, beside other programs (all of it in [[file:../modules/air/level.org::#air-showcase][level.org]]):
 
-Joining found faults that no track could see alone: a one-off sound lost its first 43 ms of room to a fade; convex hulls, which is what broken things are, ended the program in the wind; contacts rang with several times the energy of the blow; pours were 35 dB louder than weirs were measured; every broken tile cost liquid 36 ms.
+| | Goal | 1920 x 1080 | 1280 x 720 |
+|-+------+-------------+------------|
+| What air adds to a frame at medium, median | 2 ms | 3.5 | 1.9 |
+| of it on the game's thread, as the component counts | | 0.8 | 0.8 |
+| Worst step, shots and storm with the breaking pane, medium | 8 ms | 5.7 | 4.5 |
+| Worst step, the main and the flood, medium | 8 ms | *11.8* | *12.0* |
+| The whole frame, median, air off and medium | 16.7 ms | *33.0, 36.5* | *22.5, 24.3* |
+
+So shots and storm hold the budget, the flood with 3D water does not, and the showcase itself is heavier than 60 frames a second allow at photoreal quality, with or without air. Physics: =make physics= checks 267 numbers; what the parts do together is in [[file:../modules/air/level.org::#air-level-checks][level.org]].
+
+Joining found faults that no track could see alone. The first time: a one-off sound lost its first 43 ms of room to a fade; convex hulls, which is what broken things are, ended the program in the wind; contacts rang with several times the energy of the blow; pours were 35 dB louder than weirs were measured; every broken tile cost liquid 36 ms. The second time: three threads for one grid; an =air3d= at no place asked for smoke there; jets of 3D water were silent; and films were another one each time, because which of two walls in one place counted hung on the order in which others were taken away, sums on which thread was first, and wind and smoke on when another thread was done.
 
 ** Try it
 #+begin_src bash
 make && make -C examples build/release/examples/air-showcase && cd examples
 build/release/examples/air-showcase                                  # live
-build/release/examples/air-showcase --sound /tmp/show.wav            # then:
-build/release/examples/air-showcase --film /tmp/show.mp4 --with-sound /tmp/show.wav
+build/release/examples/air-showcase --film /tmp/show.mp4             # with its sound
+build/release/examples/air-showcase --film /tmp/worn.mp4 --microphone body-camera
 build/release/examples/air-showcase --measure --width 1920 --height 1080
+make -C .. physics
 #+end_src
 
-In a level of your own: one entity with ={type: air3d, props: {quality: high}}=. The parts by themselves: =air-sound=, =air-range=, =air-storm=, =liquids=.
+In a level of your own: one entity with ={type: air3d, props: {quality: high}}=, or "Make This Level Breathe" in the editor. The parts by themselves: =air-sound=, =air-range=, =air-storm=, =liquids=.
 
 ** Go or no-go
 The physics holds: modes, speed, decay with distance and in time, walls, reciprocity and energy agree with known results ([[file:../modules/air/wave.org::#air-wave-checks][the table]]). A town of 64 x 32 x 64 m at 0.5 m takes 1.0 s of an Intel Arc B390 for a second of sound, a flat 0.07 s. Beside photoreal frames of 15 ms the flat runs in real time without making them longer; the town adds 2 ms at a quarter of real time. So phase 3 is worth building if it
