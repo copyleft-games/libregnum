@@ -277,6 +277,7 @@ test_registry (void)
 	g_autoptr(LrgSubstanceProperty) p = lrg_substance_property_new ("test-magic", "J/kg", "how magic it is");
 	g_autoptr(LrgSubstanceProperty) q = lrg_substance_property_new ("test-magic", "Pa", NULL);
 	g_autoptr(GError)               error = NULL;
+	LrgSubstanceProperty           *copy;
 	guint                           made;
 	guint                           i;
 
@@ -298,6 +299,9 @@ test_registry (void)
 	g_assert_cmpuint (lrg_substance_property_register (q, &error), ==, 0);
 	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_EXISTS);
 	g_clear_error (&error);
+	copy = lrg_substance_property_copy (p);
+	g_assert_cmpstr (copy->meaning, ==, p->meaning);
+	lrg_substance_property_free (copy);
 	g_set_str (&q->unit, "furlong");
 	g_set_str (&q->name, "test-other");
 	g_assert_cmpuint (lrg_substance_property_register (q, &error), ==, 0);
@@ -599,6 +603,8 @@ test_places (Fixture       *f,
 	g_autofree gchar  *path = NULL;
 	g_autoptr(GError)  error = NULL;
 	g_auto(GStrv)      names = NULL;
+	g_auto(GStrv)      classes = NULL;
+	g_auto(GStrv)      folders = NULL;
 	LrgSubstance      *steel = get (f, "steel");
 
 	g_mkdir (deep, 0755);
@@ -631,6 +637,12 @@ test_places (Fixture       *f,
 	g_assert_true (steel == get (f, "steel"));
 	names = lrg_substance_library_list (f->library);
 	g_assert_cmpuint (g_strv_length (names), ==, 1);
+	classes = lrg_substance_library_list_classes (f->library);
+	g_assert_cmpstr (classes[0], ==, "metal");
+	folders = lrg_substance_library_get_folders (f->library);
+	g_assert_cmpstr (folders[0], ==, f->folder);
+	g_assert_null (folders[1]);
+	g_assert_cmpstr (lrg_substance_get_title (steel), ==, "steel");
 	remove_tree (mod);
 	remove_tree (level);
 }
@@ -704,6 +716,7 @@ test_watching (Fixture       *f,
 	const guint   guard = g_timeout_add_seconds (15, on_too_late, NULL);
 
 	lrg_substance_library_set_watching (f->library, TRUE);
+	g_assert_true (lrg_substance_library_get_watching (f->library));
 	write_file (f->folder, "steel.material.yaml", "type: material\nclass: metal\ndensity: 7777\n");
 	while (ask (steel, "density") != 7777.0)
 		g_main_context_iteration (NULL, TRUE);
