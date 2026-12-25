@@ -423,6 +423,37 @@ test_others (void)
 	}
 }
 
+/* an LrgCondition says what a thing has been through, and it weighs that */
+static void
+test_condition (void)
+{
+	g_autoptr(LrgWorld3D)        world = NULL;
+	g_autoptr(LrgLevel)          level = load (&world);
+	g_autoptr(LrgConditionKinds) kinds = lrg_condition_kinds_new ();
+	g_autoptr(LrgCondition)      was = lrg_condition_new (kinds, 0.24, 0.0);
+	LrgWeightComponent          *cube = weight_of (world, "Cube");
+	const guint                  rust = (guint) lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_RUST);
+	const guint                  water = (guint) lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_WATER);
+	const guint                  mud = (guint) lrg_condition_kinds_find_layer (kinds, "mud");
+	const gdouble                left = 7850.0 * 0.1999 * 0.1999 * 0.1999;
+
+	lrg_condition_set (was, rust, 5e-5);
+	lrg_condition_set (was, water, 0.1);
+	lrg_condition_add_layer (was, mud, NULL, 0.0, 0.5, 0.0);
+	lrg_weight_component_set_condition (cube, kinds, was);
+	run (world, 0.1);
+	physics_check ("weight", "The cube, 0.05 mm rusted, wet and with 0.5 kg of mud on it", "sum", "kg", left + 0.024 + 0.5, lrg_weight_component_get_mass (cube), 2e-3);
+	{
+		g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (0.1f, 0.1f, 0.1f);
+		g_autoptr(LrgWeight)       w = lrg_weight_new_simple (box, "steel", NULL);
+		LrgMass                    m;
+
+		lrg_weight_set_condition (w, 0, kinds, was);
+		lrg_weight_get_mass (w, &m);
+		near (m.mass, lrg_weight_component_get_mass (cube), 1e-6);
+	}
+}
+
 /* long and short steps, and nothing for nothing */
 static void
 test_steps (void)
@@ -462,6 +493,7 @@ main (int   argc,
 	g_test_add_func ("/weight-level/push", test_push);
 	g_test_add_func ("/weight-level/shelf", test_shelf);
 	g_test_add_func ("/weight-level/others", test_others);
+	g_test_add_func ("/weight-level/condition", test_condition);
 	g_test_add_func ("/weight-level/steps", test_steps);
 	return g_test_run ();
 }

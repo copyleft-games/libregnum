@@ -664,6 +664,12 @@ PUBLIC_HEADERS := \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
+	src/substance/lrg-condition-kinds.h \
+	src/substance/lrg-condition-history.h \
+	src/substance/lrg-condition-surface.h \
+	src/substance/lrg-condition-traits.h \
+	src/substance/lrg-condition.h \
+	src/substance/lrg-condition-store.h \
 	src/depth/lrg-sea-column.h \
 	src/depth/lrg-depth-ears.h \
 	src/depth/lrg-hull-wall.h \
@@ -693,6 +699,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-filling.h \
 	src/substance/lrg-handling.h \
 	src/substance/lrg-weight-component.h \
+	src/substance/lrg-weight-condition.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1816,6 +1823,12 @@ SOURCES := \
 	src/bond/lrg-bond-life.c \
 	src/bond/lrg-bond-tanks.c \
 	src/bond/lrg-bond-component.c \
+	src/substance/lrg-condition-kinds.c \
+	src/substance/lrg-condition-history.c \
+	src/substance/lrg-condition-surface.c \
+	src/substance/lrg-condition-traits.c \
+	src/substance/lrg-condition.c \
+	src/substance/lrg-condition-store.c \
 	src/depth/lrg-sea-column.c \
 	src/depth/lrg-depth-ears.c \
 	src/depth/lrg-hull-wall.c \
@@ -1853,6 +1866,7 @@ SOURCES := \
 	src/substance/lrg-filling.c \
 	src/substance/lrg-handling.c \
 	src/substance/lrg-weight-component.c \
+	src/substance/lrg-weight-condition.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -3762,6 +3776,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
