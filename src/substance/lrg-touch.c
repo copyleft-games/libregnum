@@ -86,6 +86,8 @@ lrg_touch_side_init (LrgTouchSide *self,
 	/* six powers of ten in time lie between a test and a blow */
 	self->quick = lrg_layers_ask (layers, 0, "strength-by-decade", temperature, 0.0, 0.0);
 	self->quick = self->quick > 0.0 && isfinite (self->quick) ? 1.0 + 6.0 * self->quick : 1.0;
+	self->grain = lrg_layers_ask (layers, 0, "grain-stiffness", temperature, 0.0, 0.0);
+	self->grain = self->grain > 0.0 && self->grain < 1.0 ? self->grain : 1.0;
 	if (!isfinite (self->poisson))
 		self->poisson = 0.3;
 	if (!(self->friction >= 0.0) || !isfinite (self->friction))
@@ -116,7 +118,7 @@ lrg_touch_side_init (LrgTouchSide *self,
 static gdouble
 give (const LrgTouchSide *side)
 {
-	return side->stiffness > 0.0 ? (1.0 - side->poisson * side->poisson) / side->stiffness : 0.0;
+	return side->stiffness > 0.0 ? (1.0 - side->poisson * side->poisson) / (side->stiffness * (side->grain > 0.0 ? side->grain : 1.0)) : 0.0;
 }
 
 void

@@ -14,7 +14,7 @@ toughness: 1.2 MPa m^1/2
 hardness: = 15 * compressive-strength
 fatigue-strength: = 0.5 * tensile-strength
 damping: 0.01
-bounce: 0.5
+bounce: 0.95      # no less than balls of glass keep on granite; dents take more
 friction: 0.6
 friction-wet: 0.5
 wear: 1e-3

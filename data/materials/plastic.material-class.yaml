@@ -12,7 +12,7 @@ toughness: 2.5 MPa m^1/2
 hardness: { value: 150 MPa, rule: 3 * tensile-strength }
 fatigue-strength: = 0.3 * tensile-strength
 damping: 0.04
-bounce: 0.6
+bounce: 0.8      # a billiard ball on concrete at 4 m/s
 friction: 0.35
 friction-wet: 0.25
 wear: 1e-5

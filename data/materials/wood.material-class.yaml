@@ -16,7 +16,7 @@ hardness: 40 MPa
 fatigue-strength: = 0.3 * tensile-strength
 strength-by-decade: 0.063
 damping: 0.02
-bounce: 0.4
+bounce: 0.6      # a wooden ball on concrete at 4 m/s
 grain-ratio: 0.05
 grain-stiffness: 0.07
 friction: 0.4

@@ -39,6 +39,8 @@ typedef struct _LrgTouchSide LrgTouchSide;
  * @ice: 0 none, 1 ice all over it
  * @quick: times as hard for a blow, which is over in a ten-thousandth of a second, as for
  *   the minute of a test; 0 counts as 1
+ * @grain: how stiff it is when one presses on it, by @stiffness: wood is pressed across its
+ *   grain; 0 counts as 1
  *
  * One of two surfaces, as far as touching goes.  Numbers that are not known are
  * %NAN and are not guessed: what needs them is then not worked out.
@@ -58,6 +60,7 @@ struct _LrgTouchSide
 	gdouble water;
 	gdouble ice;
 	gdouble quick;
+	gdouble grain;
 };
 
 LRG_AVAILABLE_IN_ALL
