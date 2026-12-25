@@ -19,6 +19,7 @@
 #include "../lrg-version.h"
 #include "../physics/lrg-dynamics.h"
 #include "lrg-layers.h"
+#include "lrg-weight-settings.h"
 
 G_BEGIN_DECLS
 
@@ -36,6 +37,8 @@ typedef struct _LrgTouchSide LrgTouchSide;
  * @bounce: the most it gives back of a gentle blow, %NAN when it is not known
  * @water: 0 dry, 1 a film of water on it
  * @ice: 0 none, 1 ice all over it
+ * @quick: times as hard for a blow, which is over in a ten-thousandth of a second, as for
+ *   the minute of a test; 0 counts as 1
  *
  * One of two surfaces, as far as touching goes.  Numbers that are not known are
  * %NAN and are not guessed: what needs them is then not worked out.
@@ -54,6 +57,7 @@ struct _LrgTouchSide
 	gdouble bounce;
 	gdouble water;
 	gdouble ice;
+	gdouble quick;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -114,7 +118,10 @@ typedef struct _LrgTouch LrgTouch;
  *   (1 - v2^2) / E2), Pa
  * @hardness: of the softer one, Pa
  * @loss: loss factor of both, by how much of the way each gives
- * @bounce: what comes back of a blow too gentle to leave a mark
+ * @bounce: what the loss factor leaves of a blow too gentle to leave a mark
+ * @most: the measured #LrgTouchSide.bounce of the one that gives more, which nothing
+ *   comes back above; 1 when there is none
+ * @quick: times as hard @hardness is for a blow; 0 counts as 1
  *
  * Two surfaces against each other.
  *
@@ -128,6 +135,8 @@ struct _LrgTouch
 	gdouble hardness;
 	gdouble loss;
 	gdouble bounce;
+	gdouble most;
+	gdouble quick;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -199,7 +208,7 @@ gdouble lrg_touch_get_yield_speed (const LrgTouch *self,
  *
  * What comes back of a blow: less than all by the loss factor, and falling with
  * speed to the power of a quarter once the softer one yields (Thornton 1997).
- * Bending of thin plates and floors takes more, which is not counted.
+ * What thin plates take, see lrg_touch_get_plate_loss().
  *
  * Returns: speed after by speed before, 0 to 1
  *
@@ -210,6 +219,45 @@ gdouble lrg_touch_get_restitution (const LrgTouch *self,
                                    gdouble         speed,
                                    gdouble         mass,
                                    gdouble         radius);
+
+/**
+ * lrg_touch_side_get_mobility:
+ * @self: what a plate is made of
+ * @thickness: m
+ *
+ * How fast a wide plate gives way where it is pushed: 1 / (8 sqrt (D rho h)), D its
+ * stiffness against bending.
+ *
+ * Returns: m/s by N, 0 when it is not known
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_touch_side_get_mobility (const LrgTouchSide *self,
+                                     gdouble             thickness);
+
+/**
+ * lrg_touch_get_plate_loss:
+ * @self: an #LrgTouch
+ * @mobility: lrg_touch_side_get_mobility() of the plate; the sum where both are plates
+ * @speed: at which they come together, m/s
+ * @mass: of what strikes, kg
+ * @radius: how round it is where it strikes, m
+ *
+ * What a plate or a thin floor takes of a blow by bending away under it: its waves carry
+ * it off and do not come back in time (Raman 1920, Zener 1941).  It counts beside
+ * lrg_touch_get_restitution().
+ *
+ * Returns: 0 to 1: 1 for a thick one, near 0 for a heavy thing on a thin plate
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_touch_get_plate_loss (const LrgTouch *self,
+                                  gdouble         mobility,
+                                  gdouble         speed,
+                                  gdouble         mass,
+                                  gdouble         radius);
 
 /**
  * lrg_touch_get_rolling:
@@ -286,6 +334,52 @@ G_DECLARE_FINAL_TYPE (LrgTouches, lrg_touches, LRG, TOUCHES, GObject)
  */
 LRG_AVAILABLE_IN_ALL
 LrgTouches * lrg_touches_get (LrgDynamicsWorld *world);
+
+/**
+ * LrgTouchFunc:
+ * @a: one side
+ * @b: the other
+ * @touch: (inout): what they are to each other, as worked out
+ * @user_data: data
+ *
+ * Another law of touching, or a change to this one.  It is asked once for two bodies,
+ * and again when one of them has changed.
+ *
+ * Since: 0.36
+ */
+typedef void (*LrgTouchFunc) (const LrgTouchSide *a,
+                              const LrgTouchSide *b,
+                              LrgTouch           *touch,
+                              gpointer            user_data);
+
+/**
+ * lrg_touches_set_law: (skip)
+ * @self: an #LrgTouches
+ * @law: (nullable): what has the last word on two that touch, %NULL for nobody
+ * @user_data: given to @law
+ * @destroy: (nullable): frees @user_data
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_touches_set_law (LrgTouches     *self,
+                          LrgTouchFunc    law,
+                          gpointer        user_data,
+                          GDestroyNotify  destroy);
+
+/**
+ * lrg_touches_set_settings:
+ * @self: an #LrgTouches
+ * @settings: (nullable): whose `friction-scale`, `bounce-scale`, `rolling-scale` and
+ *   `bounce-from` count; %NULL for nature
+ *
+ * Its switches do not count here: a body that was made known touches by its material.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_touches_set_settings (LrgTouches        *self,
+                               LrgWeightSettings *settings);
 
 /**
  * lrg_touches_set_body:

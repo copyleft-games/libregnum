@@ -384,23 +384,31 @@ test_things (void)
 }
 
 /* What breaks off is weighed no longer. */
+/* What broke out is gone from what it weighs, whether its body goes by its weight3d or
+ * not; and what falls to pieces shares out what was left: nothing is weighed twice. */
 static void
-test_lighter (void)
+lose_weight (gboolean weighs)
 {
-	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
-	const gfloat          at[3] = { 0.0f, 0.0f, 0.0f };
-	const gfloat          size[3] = { 0.5f, 0.5f, 0.06f };
-	const gfloat          no_pull[3] = { 0.0f, 0.0f, 0.0f };
-	const gfloat          face[3] = { 0.1f, 0.0f, 0.03f };
-	const gfloat          way[3] = { 0.0f, 0.0f, -1.0f };
-	LrgEntity3D          *slab = put (world, "Slab", LRG_PRIMITIVE_CUBE, at, size, "");
-	LrgDynamicsWorld     *physics = lrg_world3d_ensure_physics (world);
-	guint                 body;
-	gdouble               before;
-	gdouble               lost;
-	LrgLoad               load;
+	g_autoptr(LrgWorld3D)              world = lrg_world3d_new ();
+	const gfloat                       at[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                       size[3] = { 0.5f, 0.5f, 0.06f };
+	const gfloat                       no_pull[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                       way[3] = { 0.0f, 0.0f, -1.0f };
+	LrgEntity3D                       *slab = put (world, "Slab", LRG_PRIMITIVE_CUBE, at, size, "");
+	LrgDynamicsWorld                  *physics = lrg_world3d_ensure_physics (world);
+	g_autoptr(LrgDestructibleComponent) chunks = g_object_new (LRG_TYPE_DESTRUCTIBLE_COMPONENT, "chunk-count", 7u, NULL);
+	g_autoptr(GError)                  error = NULL;
+	guint                              body;
+	guint                              i;
+	gdouble                            before;
+	gdouble                            after;
+	gdouble                            lost;
+	gdouble                            sum = 0.0;
+	LrgLoad                            load;
 
 	switch_on (world);
+	if (weighs)
+		lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), "weight", LRG_SUBSTANCE_SWITCH_ON);
 	lrg_dynamics_world_set_gravity (physics, no_pull, NULL);
 	{
 		g_autoptr(LrgWeightComponent)     weight = g_object_new (LRG_TYPE_WEIGHT_COMPONENT, "made-of", "concrete", NULL);
@@ -410,17 +418,43 @@ test_lighter (void)
 		lrg_entity3d_add_component (slab, LRG_COMPONENT (box));
 		lrg_entity3d_add_component (slab, LRG_COMPONENT (moves));
 		lrg_entity3d_add_component (slab, LRG_COMPONENT (weight));
+		lrg_entity3d_add_component (slab, LRG_COMPONENT (chunks));
 		run (world, 3);
 		body = lrg_rigid_body_component_get_body_id (moves);
 	}
 	before = lrg_dynamics_world_get_mass (physics, body);
-	bullet (&load, 360.0);
-	g_assert_true (lrg_failure_component_strike (panel_of (slab), &load, face, way, NULL));
+	/* a body follows its weight from a thousandth on (keep-up): five of them are more */
+	for (i = 0; i < 5; i++)
+	{
+		const gfloat face[3] = { -0.2f + 0.1f * i, i % 2u == 0 ? -0.1f : 0.1f, 0.03f };
+
+		bullet (&load, 200.0);
+		g_assert_true (lrg_failure_component_strike (panel_of (slab), &load, face, way, NULL));
+	}
 	run (world, 3);
 	lost = lrg_failure_sheet_get_lost_mass (lrg_failure_component_get_sheet (panel_of (slab)));
-	g_test_message ("%.3f kg, then %.3f; %.1f g flew off", before, (gdouble) lrg_dynamics_world_get_mass (physics, body), 1e3 * lost);
+	g_assert_false (lrg_destructible_component_is_broken (chunks));
+	after = lrg_dynamics_world_get_mass (physics, body);
+	g_test_message ("weight %s: %.3f kg, then %.3f; %.1f g flew off", weighs ? "on" : "off", before, after, 1e3 * lost);
 	g_assert_cmpfloat (lost, >, 0.01);
-	g_assert_cmpfloat_with_epsilon (before - lrg_dynamics_world_get_mass (physics, body), lost, 1e-4 * before);
+	g_assert_cmpfloat_with_epsilon (before - after, lost, weighs ? 1e-3 * before : 1e-4 * before);
+	g_assert_cmpfloat (before - after, >, 0.5 * lost);
+	if (!weighs)
+		return;
+	(void) lrg_destructible_component_fracture (chunks, NULL, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_destructible_component_is_broken (chunks));
+	for (i = 0; i < lrg_destructible_component_get_chunk_count (chunks); i++)
+		sum += lrg_dynamics_world_get_mass (physics, lrg_destructible_component_get_chunk_body (chunks, i));
+	g_test_message ("in pieces %.3f kg", sum);
+	g_assert_cmpfloat_with_epsilon (sum + lost, before, 2e-4 * before);
+}
+
+static void
+test_lighter (void)
+{
+	lose_weight (FALSE);
+	lose_weight (TRUE);
 }
 
 /* ------------------------------------------------------------------ */

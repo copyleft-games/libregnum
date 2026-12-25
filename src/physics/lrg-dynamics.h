@@ -1966,11 +1966,13 @@ typedef struct _LrgDynamicsPair LrgDynamicsPair;
  * @closing_speed: how fast they come together, m/s
  * @sliding_speed: how fast they slide on each other, m/s
  * @load: what pressed them together in the last substep, N
+ * @area: about how large the patch is at which they touch, m2; 0 for a point or an edge
  * @friction: to be set: force along by force across while they slide
  * @friction_at_rest: to be set: the same until they begin to
  * @restitution: to be set: speed after by speed before, at @closing_speed
  * @rolling: to be set: how far ahead of the middle a rolling body is held up, m: its
  *   coefficient of rolling resistance times its radius
+ * @sink: to be set: how deep one lies in the other under @load, m; 0 for hard ones
  *
  * Two bodies that touch.
  *
@@ -1984,10 +1986,12 @@ struct _LrgDynamicsPair
 	gfloat closing_speed;
 	gfloat sliding_speed;
 	gfloat load;
+	gfloat area;
 	gfloat friction;
 	gfloat friction_at_rest;
 	gfloat restitution;
 	gfloat rolling;
+	gfloat sink;
 };
 
 /**

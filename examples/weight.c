@@ -4,8 +4,10 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Things weigh what they are made of: the same cube in eight materials, a towel on a
- * scale, a pillow and a brick, a shelf that is filled, and what one person can push.
+ * Things weigh what they are made of: the same cube in eight materials on boards that
+ * give, a towel on a line that is soaked and wrung, a feather, a brick and a block of iron
+ * on pillows, a seesaw, balls on wood and tile, a shelf that is filled until it breaks,
+ * and what one person can push over.
  * Every number that is shown comes from the engine while it runs.
  *
  *   weight                               all scenes in a window
@@ -26,9 +28,9 @@
 #define HEIGHT (720)
 #define RATE   (48000u)
 #define G      (9.80665)
-#define N_SCENES (5u)
+#define N_SCENES (7u)
 /* the one gain of all sound: this many pascal at the camera are a full sample */
-#define FULL_SCALE (120.0)
+#define FULL_SCALE (200.0)
 
 typedef struct
 {
@@ -51,6 +53,8 @@ typedef struct
 	LrgEntity3D        *things[64];
 	LrgEntity3D        *limbs[16];
 	LrgPusher          *man;
+	LrgConditionKinds  *kinds;
+	LrgCondition       *been;
 	gdouble             numbers[16];
 	gdouble             back[8];
 	gdouble             fell[8];
@@ -189,31 +193,70 @@ look_from (Stage        *stage,
 	memcpy (stage->eye, from, sizeof stage->eye);
 }
 
-/* what an entity presses on another with, N */
-static gdouble
-load_between (Stage       *stage,
-              LrgEntity3D *a,
-              LrgEntity3D *b)
+/* ==========================================================================
+ * Surfaces that change
+ * ========================================================================== */
+
+/* a net of @across by @along points; NaN-free heights and places come from outside */
+static void
+show_net (LrgEntity3D  *entity,
+          const gfloat *p,
+          guint         across,
+          guint         along)
 {
-	LrgDynamicsWorld *physics = lrg_world3d_get_physics (stage->world);
-	const guint       ia = lrg_rigid_body_component_get_body_id (body_of (a));
-	const guint       ib = lrg_rigid_body_component_get_body_id (body_of (b));
-	gdouble           sum = 0.0;
-	guint             i;
+	g_autofree gfloat     *normals = g_new0 (gfloat, 3u * across * along);
+	g_autoptr(GArray)      faces = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(LrgMeshData) mesh = NULL;
+	guint                  i, k, r, c;
 
-	for (i = 0; i < lrg_dynamics_world_get_contact_count (physics); i++)
-	{
-		LrgDynamicsContact c;
+	for (r = 0; r < along; r++)
+		for (c = 0; c < across; c++)
+		{
+			const guint   at = r * across + c;
+			const gfloat *left = p + 3u * (r * across + (c > 0 ? c - 1u : c)), *right = p + 3u * (r * across + MIN (c + 1u, across - 1u));
+			const gfloat *up = p + 3u * ((r > 0 ? r - 1u : r) * across + c), *low = p + 3u * (MIN (r + 1u, along - 1u) * across + c);
+			gfloat        u[3], v[3], n[3], size = 0.0f;
 
-		if (lrg_dynamics_world_get_contact_info (physics, i, &c, NULL) &&
-		    ((c.body_a == ia && c.body_b == ib) || (c.body_a == ib && c.body_b == ia)))
-			sum += c.normal_impulse / stage->numbers[15];
-	}
-	return sum;
+			for (k = 0; k < 3; k++)
+			{
+				u[k] = right[k] - left[k];
+				v[k] = low[k] - up[k];
+			}
+			for (k = 0; k < 3; k++)
+			{
+				n[k] = v[(k + 1) % 3] * u[(k + 2) % 3] - v[(k + 2) % 3] * u[(k + 1) % 3];
+				size += n[k] * n[k];
+			}
+			for (k = 0; k < 3; k++)
+				normals[3u * at + k] = size > 0.0f ? n[k] / sqrtf (size) : k == 1 ? 1.0f : 0.0f;
+			if (r + 1u < along && c + 1u < across)
+			{
+				const guint32 six[6] = { at, at + across, at + 1u, at + 1u, at + across, at + across + 1u };
+
+				g_array_append_vals (faces, six, 6);
+			}
+		}
+	mesh = lrg_mesh_data_new_from_triangles (p, 3u * across * along, (const guint32 *) (gpointer) faces->data, faces->len, NULL);
+	i = 3u * across * along;
+	if (mesh == NULL)
+		return;
+	lrg_mesh_data_set_normals (mesh, normals, i);
+	lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT)), mesh);
+}
+
+static LrgEntity3D *
+add_net (Stage        *stage,
+         const gfloat *color,
+         gfloat        roughness)
+{
+	LrgEntity3D *entity = add_shape (stage, LRG_PRIMITIVE_CUBE, color, roughness);
+
+	g_object_set (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT), "double-sided", TRUE, NULL);
+	return entity;
 }
 
 /* ==========================================================================
- * 1: eight cubes
+ * 1: eight cubes on boards that give
  * ========================================================================== */
 
 static const struct
@@ -223,205 +266,832 @@ static const struct
 	gfloat       color[4];
 	gfloat       roughness;
 	gfloat       metallic;
+	gfloat       turned[3];      /* degrees: nobody lets go of a cube quite level */
 } cubes[8] = {
-	{ "balsa", "Balsa", { 0.80f, 0.66f, 0.45f, 1 }, 0.8f, 0 },
-	{ "oak", "Oak", { 0.52f, 0.33f, 0.17f, 1 }, 0.6f, 0 },
-	{ "ice", "Ice", { 0.70f, 0.85f, 0.93f, 1 }, 0.12f, 0 },
-	{ "concrete", "Concrete", { 0.50f, 0.50f, 0.48f, 1 }, 0.95f, 0 },
-	{ "aluminium", "Aluminium", { 0.80f, 0.82f, 0.85f, 1 }, 0.45f, 0.25f },
-	{ "mild-steel", "Steel", { 0.46f, 0.50f, 0.56f, 1 }, 0.40f, 0.35f },
-	{ "lead", "Lead", { 0.20f, 0.21f, 0.25f, 1 }, 0.65f, 0.2f },
-	{ "gold", "Gold", { 0.98f, 0.70f, 0.18f, 1 }, 0.30f, 0.4f }
+	{ "balsa", "Balsa", { 0.80f, 0.66f, 0.45f, 1 }, 0.8f, 0, { 14, 25, 9 } },
+	{ "oak", "Oak", { 0.45f, 0.27f, 0.13f, 1 }, 0.6f, 0, { -9, 12, 16 } },
+	{ "ice", "Ice, -10 C", { 0.70f, 0.85f, 0.93f, 1 }, 0.12f, 0, { 8, 40, -13 } },
+	{ "concrete", "Concrete", { 0.50f, 0.50f, 0.48f, 1 }, 0.95f, 0, { 17, -20, 6 } },
+	{ "aluminium", "Aluminium", { 0.80f, 0.82f, 0.85f, 1 }, 0.35f, 0.6f, { -12, 33, -8 } },
+	{ "mild-steel", "Steel", { 0.46f, 0.50f, 0.56f, 1 }, 0.35f, 0.7f, { 10, 15, 12 } },
+	{ "lead", "Lead", { 0.20f, 0.21f, 0.25f, 1 }, 0.65f, 0.3f, { -7, 28, 15 } },
+	{ "gold", "Gold", { 1.00f, 0.72f, 0.20f, 1 }, 0.25f, 0.9f, { 11, 20, -9 } }
 };
 
-#define CUBE (0.12f)
+#define CUBE      (0.12f)
+#define STATION   (0.46f)       /* from one to the next */
+#define BOARD_W   (0.42f)       /* boards nailed together, on two beams */
+#define BOARD_L   (0.90f)
+#define BOARD_H   (0.028f)
+#define DECK      (0.16f)       /* its top above the floor */
+#define FALL      (0.90f)
+#define NET_X     (85u)
+#define NET_Z     (121u)
+#define N_PEGS    (4u)
+#define EVERY     (1.9)
+
+typedef struct
+{
+	LrgEntity3D *board;
+	LrgEntity3D *seen;           /* its top: bends and keeps its dents */
+	LrgEntity3D *cube;
+	LrgEntity3D *glass;
+	LrgEntity3D *water;
+	LrgEntity3D *pegs[N_PEGS];
+	gfloat      *dents;          /* m, by point of the net */
+	gdouble      down;           /* m the middle of the board hangs down */
+	gdouble      speed;
+	gdouble      heavier;        /* kg that swing with it */
+	gdouble      dent;           /* deepest */
+	gdouble      back;           /* speed after by speed before */
+	gboolean     struck;
+	gboolean     moved;
+} Station;
+
+static Station stations[8];
 
 static gdouble
 drop_time (guint i)
 {
-	return 1.2 + 0.9 * i;
+	return 1.0 + EVERY * i;
+}
+
+static gfloat
+station_x (guint i)
+{
+	return ((gfloat) i - 3.5f) * STATION;
+}
+
+/* a board on two beams, struck in its middle */
+static gdouble
+board_spring (void)
+{
+	LrgSubstance *oak = lrg_substance_library_get (lrg_substance_library_get_default (), "oak", NULL);
+
+	return 48.0 * lrg_substance_ask (oak, "stiffness", 293.15, 0, 0) * BOARD_W * pow (BOARD_H, 3) / 12.0 / pow (BOARD_L, 3);
+}
+
+/* how high above its lowest corner the underside of the cube is at (@x, @z); far away
+ * where there is no cube above */
+static gdouble
+underside (LrgEntity3D *cube,
+           gdouble      x,
+           gdouble      z)
+{
+	gfloat  m[16], p[3], q[4];
+	gdouble low = -1e9, high = 1e9;
+	guint   k;
+	const gfloat one[3] = { 1, 1, 1 };
+
+	lrg_entity3d_get_position (cube, p);
+	lrg_entity3d_get_rotation (cube, q);
+	lrg_math3d_compose_quat (p, q, one, m);
+	/* the line upwards through (x, z) against the three pairs of faces */
+	for (k = 0; k < 3; k++)
+	{
+		const gdouble along = m[4 * k + 1];
+		const gdouble from = (x - p[0]) * m[4 * k] + (0.0 - p[1]) * m[4 * k + 1] + (z - p[2]) * m[4 * k + 2];
+
+		if (fabs (along) < 1e-6)
+		{
+			if (fabs (from) > CUBE / 2)
+				return 1e9;
+			continue;
+		}
+		low = MAX (low, MIN ((-CUBE / 2 - from) / along, (CUBE / 2 - from) / along));
+		high = MIN (high, MAX ((-CUBE / 2 - from) / along, (CUBE / 2 - from) / along));
+	}
+	return low <= high ? low : 1e9;
+}
+
+/* what does not come back of the blow presses wood away: energy by hardness is a volume,
+ * and the dent has the shape of what made it */
+static void
+make_dent (Station *s,
+           guint    i,
+           gdouble  mass,
+           gdouble  speed)
+{
+	LrgSubstanceLibrary *library = lrg_substance_library_get_default ();
+	const gdouble        oak = lrg_substance_ask (lrg_substance_library_get (library, "oak", NULL), "hardness", 293.15, 0, 0) * 1.38;
+	const gdouble        own = lrg_substance_ask (lrg_substance_library_get (library, cubes[i].of, NULL), "hardness", 263.15, 0, 0);
+	/* the blow is over before the board has moved: it is one of the cube against the part
+	 * of the board that swings.  The softer of the two takes more of it */
+	const gdouble        board = 17.0 / 35.0 * lrg_weight_component_get_mass (weight_of (s->board));
+	const gdouble        volume = 0.5 * mass * board / (mass + board) * speed * speed * (1.0 - s->back * s->back) / oak * (own > 0.0 && isfinite (own) ? own / (own + oak) : 0.5);
+	const gdouble        cell = (gdouble) BOARD_W / (NET_X - 1u) * BOARD_L / (NET_Z - 1u);
+	g_autofree gdouble  *clear = g_new (gdouble, NET_X * NET_Z);
+	gdouble              lowest = 1e9, from = 0.0, to = 0.05;
+	guint                n, r, c;
+
+	for (r = 0; r < NET_Z; r++)
+		for (c = 0; c < NET_X; c++)
+		{
+			clear[r * NET_X + c] = underside (s->cube, station_x (i) + ((gdouble) c / (NET_X - 1u) - 0.5) * BOARD_W, ((gdouble) r / (NET_Z - 1u) - 0.5) * BOARD_L);
+			lowest = MIN (lowest, clear[r * NET_X + c]);
+		}
+	for (n = 0; n < 40; n++)
+	{
+		const gdouble deep = 0.5 * (from + to);
+		gdouble       sum = 0.0;
+
+		for (r = 0; r < NET_X * NET_Z; r++)
+			sum += MAX (deep - (clear[r] - lowest), 0.0) * cell;
+		if (sum < volume)
+			from = deep;
+		else
+			to = deep;
+	}
+	for (r = 0; r < NET_X * NET_Z; r++)
+	{
+		const gdouble in = from - (clear[r] - lowest);
+
+		if (in > 0.0)
+			s->dents[r] = MAX (s->dents[r], (gfloat) in);
+	}
+	s->dent = MAX (s->dent, from);
+	s->moved = TRUE;
+}
+
+static void
+show_board (Station *s,
+            guint    i)
+{
+	g_autofree gfloat *p = g_new (gfloat, 3u * NET_X * NET_Z);
+	guint              r, c;
+
+	for (r = 0; r < NET_Z; r++)
+		for (c = 0; c < NET_X; c++)
+		{
+			const gdouble z = (gdouble) r / (NET_Z - 1u);
+			gfloat       *at = p + 3u * (r * NET_X + c);
+
+			at[0] = station_x (i) + ((gfloat) c / (NET_X - 1u) - 0.5f) * BOARD_W;
+			at[1] = DECK + 0.0005f - (gfloat) (s->down * sin (G_PI * z)) - s->dents[r * NET_X + c];
+			at[2] = ((gfloat) z - 0.5f) * BOARD_L;
+		}
+	show_net (s->seen, p, NET_X, NET_Z);
+	s->moved = FALSE;
+}
+
+/* the water in a glass as it stands: a cylinder with a surface that leans */
+static void
+show_water (LrgEntity3D *water,
+            LrgEntity3D *glass,
+            gfloat       radius,
+            gfloat       half)
+{
+	LrgWeightComponent *weight = weight_of (glass);
+	LrgWeightLink      *link = lrg_weight_component_get_link (weight);
+	LrgFilling         *filling = link != NULL && lrg_weight_link_get_n_fillings (link) > 0 ? lrg_weight_link_get_filling (link, 0) : NULL;
+	const gfloat        level = 2.0f * half * (gfloat) lrg_weight_get_level (lrg_weight_component_get_weight (weight), 0);
+	gfloat              c[3] = { 0, 0, 0 }, p[3], q[4], net[3 * 25 * 4];
+	guint               i;
+
+	if (filling != NULL)
+		lrg_filling_get_center (filling, c);
+	for (i = 0; i < 25; i++)
+	{
+		const gdouble a = 2.0 * G_PI * i / 24.0;
+		const gfloat  x = radius * (gfloat) cos (a), z = radius * (gfloat) sin (a);
+		/* its balance point is off by r^2 / 4 h of the slope */
+		const gfloat  top = CLAMP (-half + level + (x * c[0] + z * c[2]) * 4.0f * level / (radius * radius), -half + 0.2f * level, half);
+		const gfloat  middle = -half + level;
+		const gfloat  rows[4][3] = { { 0, middle, 0 }, { x, top, z }, { x, -half, z }, { 0, -half, 0 } };
+
+		memcpy (net + 3 * i, rows[0], sizeof rows[0]);
+		memcpy (net + 3 * (25 + i), rows[1], sizeof rows[0]);
+		memcpy (net + 3 * (50 + i), rows[2], sizeof rows[0]);
+		memcpy (net + 3 * (75 + i), rows[3], sizeof rows[0]);
+	}
+	show_net (water, net, 25, 4);
+	lrg_entity3d_get_position (glass, p);
+	lrg_entity3d_get_rotation (glass, q);
+	lrg_entity3d_set_position (water, p);
+	lrg_entity3d_set_rotation (water, q);
+}
+
+#define GLASS_R (0.032f)
+#define GLASS_H (0.050f)        /* half */
+
+/* a round thing that weighs: a glass, a peg, a ball's stand */
+static LrgEntity3D *
+add_round (Stage        *stage,
+           const gfloat *at,
+           gfloat        radius,
+           gfloat        half,
+           const gfloat *color,
+           gfloat        roughness,
+           const gchar  *made_of)
+{
+	LrgEntity3D                      *entity = add_shape (stage, LRG_PRIMITIVE_CYLINDER, color, roughness);
+	g_autoptr(LrgColliderComponent3D) shape = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "kind", LRG_COLLIDER3D_CYLINDER, "radius", radius, "half-height", half, NULL);
+	g_autoptr(LrgRigidBodyComponent)  body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+	g_autoptr(LrgWeightComponent)     weight = lrg_weight_component_new (made_of);
+
+	g_object_set (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT), "radius", radius, "height", 2.0f * half, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (shape));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (body));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (weight));
+	lrg_entity3d_set_position (entity, at);
+	return entity;
 }
 
 static void
 cubes_begin (Stage *stage)
 {
 	const gfloat size[3] = { CUBE, CUBE, CUBE };
-	guint        i;
+	const gfloat wood[4] = { 0.56f, 0.38f, 0.22f, 1 }, beam[4] = { 0.36f, 0.25f, 0.15f, 1 }, match[4] = { 0.88f, 0.76f, 0.55f, 1 };
+	const gfloat glass[4] = { 0.80f, 0.90f, 0.92f, 0.28f }, water[4] = { 0.35f, 0.60f, 0.78f, 0.75f };
+	const gfloat x_axis[3] = { 1, 0, 0 }, y_axis[3] = { 0, 1, 0 }, z_axis[3] = { 0, 0, 1 };
+	guint        i, k;
 
+	/* a board swings some thirty times a second: small steps */
+	lrg_world3d_set_fixed_step (stage->world, 1.0f / 240.0f);
+	stage->numbers[15] = 1.0 / 240.0;
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat at[3] = { 0, (DECK - BOARD_H) / 2, (i == 0 ? -0.5f : 0.5f) * (BOARD_L - 0.05f) }, long_one[3] = { 8 * STATION, DECK - BOARD_H, 0.05f };
+
+		add_box (stage, "Beam", at, long_one, beam, 0.8f, 0, NULL, 0);
+	}
 	for (i = 0; i < 8; i++)
 	{
-		const gfloat at[3] = { ((gfloat) i - 3.5f) * 0.30f, 0.95f, 0.0f };
+		Station     *s = &stations[i];
+		const gfloat plank[3] = { BOARD_W, BOARD_H, BOARD_L }, plank_at[3] = { station_x (i), DECK - BOARD_H / 2, 0 };
+		const gfloat at[3] = { station_x (i), DECK + FALL + CUBE / 2, -0.03f };
+		const gfloat glass_at[3] = { station_x (i) + 0.135f, DECK + GLASS_H, 0.17f };
+		gfloat       a[4], b[4], c[4], q[4];
 
-		stage->things[i] = add_box (stage, cubes[i].of, at, size, cubes[i].color, cubes[i].roughness, cubes[i].metallic, cubes[i].of, LRG_DYNAMICS_BODY_KINEMATIC);
+		g_free (s->dents);
+		memset (s, 0, sizeof *s);
+		s->dents = g_new0 (gfloat, NET_X * NET_Z);
+		s->board = add_box (stage, "Boards", plank_at, plank, wood, 0.6f, 0, "oak", LRG_DYNAMICS_BODY_KINEMATIC);
+		s->seen = add_net (stage, wood, 0.6f);
+		s->cube = stage->things[i] = add_box (stage, cubes[i].of, at, size, cubes[i].color, cubes[i].roughness, cubes[i].metallic, cubes[i].of, LRG_DYNAMICS_BODY_KINEMATIC);
+		g_object_set (body_of (s->cube), "ccd", TRUE, NULL);
+		lrg_math3d_quat_from_axis_angle (x_axis, cubes[i].turned[0] * (gfloat) G_PI / 180.0f, a);
+		lrg_math3d_quat_from_axis_angle (y_axis, cubes[i].turned[1] * (gfloat) G_PI / 180.0f, b);
+		lrg_math3d_quat_from_axis_angle (z_axis, cubes[i].turned[2] * (gfloat) G_PI / 180.0f, c);
+		lrg_math3d_quat_multiply (b, a, q);
+		lrg_math3d_quat_multiply (c, q, a);
+		lrg_entity3d_set_rotation (s->cube, a);
+		if (g_str_equal (cubes[i].of, "ice"))
+			g_object_set (weight_of (s->cube), "temperature", 263.15, NULL);
+		s->glass = add_round (stage, glass_at, GLASS_R, GLASS_H, glass, 0.05f, "window-glass 2 mm");
+		g_object_set (weight_of (s->glass), "filling", "water", "filling-level", 0.68, NULL);
+		s->water = add_net (stage, water, 0.05f);
+		for (k = 0; k < N_PEGS; k++)
+		{
+			/* two stand, two lie across each other */
+			const gfloat stands[3] = { station_x (i) - 0.15f + 0.05f * (gfloat) k, DECK + 0.035f, 0.21f };
+			const gfloat lies[3] = { station_x (i) - 0.15f + 0.012f * (gfloat) k, DECK + 0.004f + 0.008f * (gfloat) (k - 2u), 0.29f };
+			const gfloat upright[3] = { 0.009f, 0.070f, 0.009f }, along[3] = { 0.070f, 0.008f, 0.008f };
+
+			s->pegs[k] = add_box (stage, "Stick", k < 2 ? stands : lies, k < 2 ? upright : along, match, 0.8f, 0, "pine", LRG_DYNAMICS_BODY_DYNAMIC);
+			if (k == 3)
+			{
+				lrg_math3d_quat_from_axis_angle (y_axis, 1.1f, q);
+				lrg_entity3d_set_rotation (s->pegs[k], q);
+			}
+		}
+		show_board (s, i);
+	}
+}
+
+/* the boards of one station: struck they swing with the thing on them, and all that
+ * stands there goes with them */
+static void
+swing_board (Stage   *stage,
+             Station *s,
+             guint    i)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (stage->world);
+	const guint       cube = lrg_rigid_body_component_get_body_id (body_of (s->cube));
+	const gdouble     spring = board_spring ();
+	/* 17/35 of a beam swings with its middle (Rayleigh) */
+	const gdouble     board = 17.0 / 35.0 * lrg_weight_component_get_mass (weight_of (s->board));
+	const gfloat      rest[3] = { station_x (i), DECK - BOARD_H / 2, 0 };
+	gfloat            p[3];
+	gfloat            v[3];
+	gdouble           mass, w, dt = stage->numbers[15], before = s->down;
+
+	if (lrg_rigid_body_component_get_body_kind (body_of (s->cube)) != LRG_DYNAMICS_BODY_DYNAMIC)
+		return;
+	mass = lrg_dynamics_world_get_mass (physics, cube);
+	lrg_dynamics_world_get_linear_velocity (physics, cube, v, NULL);
+	/* its fall ends: what it had goes into both */
+	if (stage->fell[i] < -0.6 && v[1] > stage->fell[i] + 0.5)
+	{
+		const gdouble speed = -stage->fell[i];
+
+		s->back = CLAMP (v[1] / speed, 0.0, 1.0);
+
+		make_dent (s, i, mass, speed);
+		s->heavier = mass;
+		s->speed += (v[1] - stage->fell[i]) * mass / (board + mass);
+		s->struck = TRUE;
+	}
+	stage->fell[i] = v[1];
+	if (!s->struck)
+		return;
+	w = sqrt (spring / (board + s->heavier));
+	s->speed = (s->speed - dt * w * w * (s->down - mass * G / spring)) / (1.0 + 2.0 * 0.07 * w * dt);
+	s->down += dt * s->speed;
+	if (fabs (s->down - before) > 1e-6)
+	{
+		memcpy (p, rest, sizeof p);
+		p[1] -= (gfloat) (0.85 * s->down);
+		lrg_entity3d_set_position (s->board, p);
+		s->moved = TRUE;
 	}
 }
 
 static gboolean
 cubes_step (Stage *stage)
 {
-	const gfloat from[3] = { 0.0f, 0.95f, 2.70f };
-	const gfloat to[3] = { 0.0f, 0.50f, 0.0f };
-	guint        i;
+	const gdouble end = drop_time (7) + 2.4;
+	/* along the row with those that fall, then back to see all */
+	const gdouble far = CLAMP ((stage->time - end) / 1.6, 0.0, 1.0);
+	const gdouble all = far * far * (3 - 2 * far);
+	const gdouble at = CLAMP ((stage->time - drop_time (0) + 0.9) / EVERY - 0.45, 0.35, 6.65);
+	const gfloat  x = (gfloat) ((1.0 - all) * ((at - 3.5) * STATION));
+	const gfloat  from[3] = { x, 0.72f + 0.22f * (gfloat) all, 1.50f + 1.75f * (gfloat) all }, to[3] = { x, 0.20f, 0.0f };
+	guint         i;
 
 	look_from (stage, from, to);
 	for (i = 0; i < 8; i++)
+	{
 		if (stage->time >= drop_time (i) && lrg_rigid_body_component_get_body_kind (body_of (stage->things[i])) == LRG_DYNAMICS_BODY_KINEMATIC)
 			lrg_rigid_body_component_set_body_kind (body_of (stage->things[i]), LRG_DYNAMICS_BODY_DYNAMIC);
-	/* how far each comes back up: the highest it is after it has been down */
-	for (i = 0; i < 8; i++)
-	{
-		gfloat p[3];
-
-		lrg_entity3d_get_position (stage->things[i], p);
-		if (stage->time > drop_time (i) + 0.25 && p[1] < CUBE / 2 + 0.03f && stage->back[i] < 0.0)
-			stage->back[i] = 0.0;
-		if (stage->back[i] >= 0.0)
-			stage->back[i] = MAX (stage->back[i], stage->fell[i] <= p[1] ? p[1] - CUBE / 2 : 0.0);
-		stage->fell[i] = p[1];
+		if (stations[i].moved)
+			show_board (&stations[i], i);
+		show_water (stations[i].water, stations[i].glass, GLASS_R - 0.002f, GLASS_H - 0.002f);
 	}
-	g_strlcpy (stage->line[0], "One cube of 12 cm, eight materials", sizeof stage->line[0]);
-	g_strlcpy (stage->line[1], "Nobody typed in a mass: it is volume by density. Dropped by 0.9 m onto oak; how far each comes back up follows from both materials.", sizeof stage->line[1]);
-	return stage->time < 11.0;
+	g_strlcpy (stage->line[0], "The same cube of 12 cm, in eight materials", sizeof stage->line[0]);
+	g_strlcpy (stage->line[1], "Nobody typed in a mass. Each falls 0.9 m onto 28 mm of oak on two beams: the boards give by their stiffness, and dent by their hardness.", sizeof stage->line[1]);
+	return stage->time < end + 4.0;
+}
+
+/* the boards swing in the small steps of the world, between two pictures */
+static void
+cubes_small (Stage *stage)
+{
+	guint i;
+
+	for (i = 0; i < 8; i++)
+		swing_board (stage, &stations[i], i);
 }
 
 /* ==========================================================================
- * 2: a towel
+ * 2: a towel on a line
  * ========================================================================== */
+
+#define TOWEL_W  (0.70f)
+#define TOWEL_L  (1.15f)
+#define TOWEL_C  (29u)
+#define TOWEL_R  (47u)
+#define BANDS    (12u)
+#define N_DROPS  (90u)
+#define LINE_Y   (1.62f)
+/* kg of water by kg of cloth that stay in it when it hangs */
+#define HOLDS    (2.2)
 
 enum
 {
-	SCALE = 0,
-	TOWEL = 1,
-	WATER = 2,
-	DROPS = 3,
-	FOLDS = 10
+	TOWEL = 0,
+	STREAM_T = 1,
+	LINE_A = 2,
+	LINE_B = 6,
+	PEG = 7,
+	HANDS = 10,
+	BAND = 12
 };
 
-#define N_FOLDS (5u)
-#define TOWEL_X (0.30f)
-#define TOWEL_Y (0.056f)
-#define TOWEL_Z (0.22f)
+static struct
+{
+	gdouble wet[BANDS];
+	gdouble out;                 /* kg that has yet to leave as drops */
+	gdouble hangs;               /* m the line sags */
+	gfloat  drops[N_DROPS][6];
+	guint   next;
+	LrgEntity3D *seen[N_DROPS];
+} towel;
 
 static void
 towel_begin (Stage *stage)
 {
-	const gfloat plate[3] = { 0.55f, 0.06f, 0.42f }, plate_at[3] = { 0.0f, 0.03f, 0.0f };
-	const gfloat towel[3] = { TOWEL_X, TOWEL_Y, TOWEL_Z }, towel_at[3] = { 0.0f, 0.22f, 0.0f };
-	const gfloat white[4] = { 0.87f, 0.88f, 0.89f, 1 }, cloth[4] = { 0.86f, 0.62f, 0.45f, 1 }, water[4] = { 0.45f, 0.68f, 0.85f, 1 };
+	const gfloat cloth[4] = { 0.80f, 0.50f, 0.36f, 1 }, water[4] = { 0.45f, 0.68f, 0.85f, 1 }, rope[4] = { 0.86f, 0.84f, 0.78f, 1 };
+	const gfloat peg[4] = { 0.72f, 0.55f, 0.34f, 1 }, skin[4] = { 0.78f, 0.58f, 0.46f, 1 };
+	const gfloat at[3] = { -TOWEL_W / 2, LINE_Y, 0.0f };
+	g_autoptr(LrgClothComponent)  hung = lrg_cloth_component_new ();
+	g_autoptr(LrgWeightComponent) weight = lrg_weight_component_new ("towelling 2.3 mm");
+	LrgEntity3D                  *entity = lrg_entity3d_new ();
+	guint                         i;
 
-	stage->things[SCALE] = add_box (stage, "Scale", plate_at, plate, white, 0.35f, 0.0f, "mild-steel 2 mm", LRG_DYNAMICS_BODY_STATIC);
-	stage->things[TOWEL] = add_box (stage, "Towel", towel_at, towel, cloth, 0.95f, 0.0f, "towelling", LRG_DYNAMICS_BODY_DYNAMIC);
-	stage->things[WATER] = add_shape (stage, LRG_PRIMITIVE_CYLINDER, water, 0.1f);
-	for (guint i = 0; i < 6; i++)
-		stage->things[DROPS + i] = add_shape (stage, LRG_PRIMITIVE_ICO_SPHERE, water, 0.1f);
-	/* seen as it is folded */
-	for (guint i = 0; i < N_FOLDS; i++)
-		stage->things[FOLDS + i] = add_box (stage, "Fold", towel_at, towel, cloth, 0.95f, 0.0f, NULL, 0);
-	g_object_set (lrg_entity3d_get_component (stage->things[TOWEL], LRG_TYPE_MESH_RENDERER_COMPONENT), "size-x", TOWEL_X * 0.9f, "size-y", TOWEL_Y * 0.9f, "size-z", TOWEL_Z * 0.9f, NULL);
+	memset (&towel, 0, sizeof towel);
+	lrg_entity3d_set_name (entity, "Towel");
+	lrg_cloth_component_set_grid (hung, TOWEL_C, TOWEL_R, TOWEL_W, TOWEL_L);
+	lrg_cloth_component_set_pin_edges (hung, LRG_CLOTH_PIN_NONE);
+	/* we draw it ourselves, to see how far the water has come */
+	g_object_set (hung, "color-a", 0.0f, "cast-shadows", FALSE, "bend-compliance", 0.00002f, "damping", 0.6f, "drag", 1.1f, "thickness", 0.006f, "substeps", 6u, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (hung));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (weight));
+	lrg_entity3d_set_position (entity, at);
+	lrg_world3d_add_entity (stage->world, entity);
+	g_object_unref (entity);
+	stage->things[TOWEL] = entity;
+	stage->things[STREAM_T] = add_shape (stage, LRG_PRIMITIVE_CYLINDER, water, 0.1f);
+	for (i = 0; i < 5; i++)
+		stage->things[LINE_A + i] = add_shape (stage, LRG_PRIMITIVE_CYLINDER, rope, 0.9f);
+	for (i = 0; i < 3; i++)
+		stage->things[PEG + i] = add_box (stage, "Peg", at, (const gfloat[3]) { 0.012f, 0.07f, 0.018f }, peg, 0.8f, 0, NULL, 0);
+	for (i = 0; i < 2; i++)
+		stage->things[HANDS + i] = add_shape (stage, LRG_PRIMITIVE_ICO_SPHERE, skin, 0.7f);
+	for (i = 0; i < BANDS; i++)
+		stage->things[BAND + i] = add_net (stage, cloth, 0.95f);
+	for (i = 0; i < N_DROPS; i++)
+	{
+		towel.seen[i] = add_shape (stage, LRG_PRIMITIVE_ICO_SPHERE, water, 0.05f);
+		towel.drops[i][1] = -9.0f;
+	}
 }
 
 static void
-towel_color (Stage  *stage,
-             gdouble wet)
+let_drop (gfloat x,
+          gfloat y,
+          gfloat z)
 {
-	/* water in the pores: less light comes back */
-	const gfloat dark = (gfloat) (1.0 - 0.42 * MIN (wet / 1.2, 1.0));
-	const gfloat color[4] = { 0.86f * dark, 0.62f * dark, 0.45f * dark, 1 };
+	gfloat *d = towel.drops[towel.next++ % N_DROPS];
 
-	const gfloat shade[4] = { color[0] * 0.8f, color[1] * 0.8f, color[2] * 0.8f, 1 };
-	guint        i;
+	d[0] = x + (gfloat) g_random_double_range (-0.004, 0.004);
+	d[1] = y;
+	d[2] = z + (gfloat) g_random_double_range (-0.004, 0.004);
+	d[3] = d[4] = d[5] = 0.0f;
+}
 
-	paint (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (stage->things[TOWEL], LRG_TYPE_MESH_RENDERER_COMPONENT)), shade, 0.95f, 0.0f);
-	for (i = 0; i < N_FOLDS; i++)
-		paint (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (stage->things[FOLDS + i], LRG_TYPE_MESH_RENDERER_COMPONENT)), color,
-		       0.95f - 0.45f * (gfloat) MIN (wet / 3.0, 1.0), 0.0f);
+static gdouble
+ease (gdouble t,
+      gdouble from,
+      gdouble to)
+{
+	const gdouble s = CLAMP ((t - from) / (to - from), 0.0, 1.0);
+
+	return s * s * (3.0 - 2.0 * s);
 }
 
 static gboolean
 towel_step (Stage *stage)
 {
-	const gfloat from[3] = { 0.45f, 0.60f, 1.15f }, to[3] = { 0.05f, 0.17f, 0.0f };
-	const gdouble t = stage->time;
-	const gfloat  far_down[3] = { 0, -9, 0 };
-	LrgEntity3D  *towel = stage->things[TOWEL];
-	LrgComponent *drawn = lrg_entity3d_get_component (towel, LRG_TYPE_MESH_RENDERER_COMPONENT);
-	gdouble       wet = 0.0;
-	gdouble       squeeze = 0.0;
-	guint         i;
+	static const guint pegs[3] = { 1, TOWEL_C / 2, TOWEL_C - 2 };
+	const gdouble t = stage->time, dt = 1.0 / 60.0;
+	const gfloat  from[3] = { 0.55f, 1.12f, 2.35f }, to[3] = { 0.06f, 1.02f, 0.0f }, far_down[3] = { 0, -9, 0 };
+	LrgEntity3D  *entity = stage->things[TOWEL];
+	LrgCloth     *cloth = lrg_cloth_component_get_cloth (LRG_CLOTH_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_CLOTH_COMPONENT)));
+	const gdouble dry = 0.506 * TOWEL_W * TOWEL_L, part = dry / BANDS;
+	/* taken in both hands: gathered, turned, held, turned back, hung up again */
+	const gdouble gather = ease (t, 13.0, 14.2) * (1.0 - ease (t, 19.0, 20.2));
+	const gdouble turn = 3.3 * 2.0 * G_PI * ease (t, 14.2, 16.6) * (1.0 - ease (t, 17.7, 19.2));
+	const gfloat *p;
+	gdouble       wet = 0.0, kg;
+	guint         i, k, n = 0;
 
 	look_from (stage, from, to);
-	if (t > 3.5)
-		wet = 3.0 * CLAMP ((t - 3.5) / 3.0, 0.0, 1.0);
-	/* taken up, wrung, put back */
-	if (t > 8.5 && t < 12.5)
+	/* a jug is poured along its upper edge: 1.1 kg in six seconds */
+	if (t > 4.0 && t < 10.0)
 	{
-		const gdouble up = CLAMP ((t - 8.5) / 0.8, 0.0, 1.0) * CLAMP ((12.5 - t) / 0.8, 0.0, 1.0);
-		gfloat        at[3] = { 0.0f, 0.060f + TOWEL_Y / 2 + 0.34f * (gfloat) (up * up * (3 - 2 * up)), 0.0f };
+		const gfloat x = (gfloat) (0.27 * sin ((t - 4.0) * 1.6));
+		const gfloat a[3] = { x, 2.4f, 0.004f }, b[3] = { x, LINE_Y - (gfloat) towel.hangs - 0.01f, 0.004f };
 
-		if (lrg_rigid_body_component_get_body_kind (body_of (towel)) != LRG_DYNAMICS_BODY_KINEMATIC)
-			lrg_rigid_body_component_set_body_kind (body_of (towel), LRG_DYNAMICS_BODY_KINEMATIC);
-		lrg_entity3d_set_position (towel, at);
-		squeeze = CLAMP ((t - 9.3) / 0.8, 0.0, 1.0) * CLAMP ((11.9 - t) / 0.5, 0.0, 1.0);
-	}
-	else if (t >= 12.5 && lrg_rigid_body_component_get_body_kind (body_of (towel)) == LRG_DYNAMICS_BODY_KINEMATIC)
-		lrg_rigid_body_component_set_body_kind (body_of (towel), LRG_DYNAMICS_BODY_DYNAMIC);
-	if (t > 9.3)
-		wet = 3.0 - 2.1 * CLAMP ((t - 9.3) / 2.2, 0.0, 1.0);
-	g_object_set (weight_of (towel), "wetness", wet, NULL);
-	g_object_set (drawn, "size-y", TOWEL_Y * (0.9f - 0.6f * (gfloat) squeeze), "size-z", 0.8f * (TOWEL_Z - 0.16f * (gfloat) squeeze), NULL);
-	{
-		gfloat at[3];
-
-		lrg_entity3d_get_position (towel, at);
-		for (i = 0; i < N_FOLDS; i++)
-		{
-			const gfloat angle = 0.5f * (gfloat) squeeze * ((gfloat) i - 2.0f);
-			const gfloat axis[3] = { 1, 0, 0 };
-			const gfloat high = TOWEL_Y / N_FOLDS;
-			gfloat       p[3] = { at[0] + 0.004f * (gfloat) sin (i * 2.4), at[1] + ((gfloat) i - 2.0f) * high * (1.0f - 0.5f * (gfloat) squeeze), at[2] + 0.003f * (gfloat) cos (i * 1.7) };
-			gfloat       q[4];
-
-			lrg_math3d_quat_from_axis_angle (axis, angle, q);
-			g_object_set (lrg_entity3d_get_component (stage->things[FOLDS + i], LRG_TYPE_MESH_RENDERER_COMPONENT), "size-x", TOWEL_X + 0.08f * (gfloat) squeeze,
-			              "size-y", high * 0.86f, "size-z", TOWEL_Z - 0.15f * (gfloat) squeeze, NULL);
-			lrg_entity3d_set_position (stage->things[FOLDS + i], p);
-			lrg_entity3d_set_rotation (stage->things[FOLDS + i], q);
-		}
-	}
-	towel_color (stage, wet);
-
-	if (t > 3.45 && t < 6.5)
-	{
-		const gfloat a[3] = { 0.02f, 1.2f, 0.0f }, b[3] = { 0.02f, 0.12f, 0.0f };
-
-		put_bar (stage->things[WATER], a, b, 0.009f);
+		towel.wet[0] += 1.25 / 6.0 * dt / part;
+		put_bar (stage->things[STREAM_T], a, b, 0.0045f);
 	}
 	else
-		lrg_entity3d_set_position (stage->things[WATER], far_down);
-	for (i = 0; i < 6; i++)
+		lrg_entity3d_set_position (stage->things[STREAM_T], far_down);
+	/* what a part cannot hold runs down to the next; at the lower edge it drips */
+	for (i = 0; i < BANDS; i++)
 	{
-		const gdouble fall = fmod (t * 2.6 + i * 0.37, 1.0) * 0.30;
-		gfloat        p[3] = { (gfloat) (0.05 * sin (i * 2.1)), 0.0f, (gfloat) (0.03 * cos (i * 3.7)) };
+		const gdouble holds = HOLDS - 1.35 * ease (turn, 4.0, 19.0);
+		const gdouble over = MAX (towel.wet[i] - holds, 0.0) * MIN (dt * (turn > 1.0 ? 2.5 : 5.0), 1.0);
 
-		lrg_entity3d_get_position (towel, p);
-		p[0] += (gfloat) (0.09 * sin (i * 2.1));
-		p[2] += (gfloat) (0.03 * cos (i * 3.7));
-		p[1] -= 0.04f + (gfloat) (0.5 * G * fall * fall);
-		if (squeeze > 0.3 && t < 11.6 && p[1] > 0.06f)
-			put_ball (stage->things[DROPS + i], p, 0.007f);
+		towel.wet[i] -= over;
+		if (turn > 1.0)
+			towel.out += over * part;
+		else if (i + 1u < BANDS)
+			towel.wet[i + 1u] += over;
 		else
-			lrg_entity3d_set_position (stage->things[DROPS + i], far_down);
+			towel.out += over * part;
 	}
-	/* what the scale shows is what presses on it, calmed down as scales do */
-	stage->numbers[0] += (load_between (stage, stage->things[SCALE], towel) / G - stage->numbers[0]) * 0.12;
-	g_strlcpy (stage->line[0], t < 3.5 ? "A towel, dry" : t < 6.5 ? "Water runs in" : t < 8.5 ? "Soaked" : t < 12.5 ? "Wrung" : "Damp", sizeof stage->line[0]);
-	g_snprintf (stage->line[1], sizeof stage->line[1], "Cloth %.2f kg, water in it %.2f kg. The scale shows what the towel presses on it with.",
-	            lrg_weight_component_get_mass (weight_of (towel)) / (1.0 + wet), lrg_weight_component_get_mass (weight_of (towel)) * wet / (1.0 + wet));
-	return t < 15.5;
+	/* and dry cloth draws it on, slowly */
+	for (i = 0; i + 1u < BANDS; i++)
+	{
+		const gdouble by = (towel.wet[i] - towel.wet[i + 1u]) * dt * 0.05;
+
+		towel.wet[i] -= by;
+		towel.wet[i + 1u] += by;
+	}
+	for (i = 0; i < BANDS; i++)
+		wet += towel.wet[i] / BANDS;
+	g_object_set (weight_of (entity), "wetness", wet, NULL);
+	kg = lrg_weight_component_get_mass (weight_of (entity));
+	/* a line drawn tight with 70 N between hooks two metres apart: it sags by the load */
+	towel.hangs += (kg * G * 2.0 / (4.0 * 70.0) - towel.hangs) * 0.05;
+	/* a light wind that comes and goes */
+	lrg_cloth_component_set_wind (LRG_CLOTH_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_CLOTH_COMPONENT)), 0.3f, 0.0f,
+	                              (gfloat) (1.7 * (0.55 + 0.45 * sin (t * 1.9)) * (1.0 - gather)));
+	for (i = 0; i < TOWEL_C; i++)
+	{
+		const gdouble across = (gdouble) i / (TOWEL_C - 1u) - 0.5;
+		const gdouble fold = across * 5.0 * 2.0 * G_PI;
+		gboolean      peg = i == pegs[0] || i == pegs[1] || i == pegs[2];
+		gfloat        top[3], low[3];
+
+		/* in the coordinates of the towel, whose corner is at its origin */
+		top[0] = (gfloat) ((0.5 + across * (1.0 - gather)) * TOWEL_W + gather * 0.018 * cos (fold));
+		top[1] = (gfloat) (-towel.hangs * (1.0 - 4.0 * across * across * 0.12) * (1.0 - gather) - gather * 0.03);
+		top[2] = (gfloat) (gather * 0.018 * sin (fold));
+		if (gather > 0.0 || peg)
+			lrg_cloth_pin_at (cloth, i, top, 0.0f);
+		else
+			lrg_cloth_unpin (cloth, i);
+		if (gather > 0.0)
+		{
+			/* the more it is turned the shorter it gets */
+			const gdouble high = -TOWEL_L * (0.93 - 0.16 * turn / 20.7);
+			gfloat        was[3];
+
+			if (gather < 0.08 && t < 14.0)
+			{
+				/* where it hangs when the hand takes it */
+				lrg_cloth_get_position (cloth, (TOWEL_R - 1u) * TOWEL_C + i, was);
+				for (k = 0; k < 3; k++)
+					stage->numbers[k] = 0.0;
+			}
+			low[0] = (gfloat) ((0.5 + across * (1.0 - gather)) * TOWEL_W + gather * 0.018 * cos (fold + turn));
+			low[1] = (gfloat) (-TOWEL_L * (1.0 - gather) - towel.hangs * (1.0 - gather) + gather * high);
+			low[2] = (gfloat) (gather * 0.018 * sin (fold + turn));
+			lrg_cloth_pin_at (cloth, (TOWEL_R - 1u) * TOWEL_C + i, low, 0.0f);
+		}
+		else
+			lrg_cloth_unpin (cloth, (TOWEL_R - 1u) * TOWEL_C + i);
+	}
+	/* the line, its pegs, the hands */
+	{
+		const gfloat hook_a[3] = { -1.0f, LINE_Y + 0.004f, 0 }, hook_b[3] = { 1.0f, LINE_Y + 0.004f, 0 };
+		gfloat       last[3];
+
+		memcpy (last, hook_a, sizeof last);
+		for (i = 0; i < 4; i++)
+		{
+			gfloat at[3];
+
+			if (i < 3)
+			{
+				const gdouble across = (gdouble) pegs[i] / (TOWEL_C - 1u) - 0.5;
+
+				at[0] = (gfloat) across * TOWEL_W;
+				at[1] = LINE_Y + 0.004f - (gfloat) (towel.hangs * (1.0 - 4.0 * across * across * 0.12) * (1.0 - gather));
+				at[2] = 0;
+				lrg_entity3d_set_position (stage->things[PEG + i], at);
+			}
+			else
+				memcpy (at, hook_b, sizeof at);
+			put_bar (stage->things[LINE_A + i], last, at, 0.0035f);
+			memcpy (last, at, sizeof last);
+		}
+		lrg_entity3d_set_position (stage->things[LINE_A + 4u], far_down);
+		for (i = 0; i < 2; i++)
+		{
+			const gfloat at[3] = { 0, i == 0 ? LINE_Y - 0.03f : LINE_Y - TOWEL_L * (0.93f - 0.16f * (gfloat) (turn / 20.7)), 0 };
+
+			if (gather > 0.85)
+				put_ball (stage->things[HANDS + i], at, 0.042f);
+			else
+				lrg_entity3d_set_position (stage->things[HANDS + i], far_down);
+		}
+	}
+	/* the cloth as it hangs, each part as dark as it is wet */
+	p = lrg_cloth_get_positions (cloth, &n);
+	for (i = 0; i < BANDS && p != NULL; i++)
+	{
+		const guint   first = i * (TOWEL_R - 1u) / BANDS, last = (i + 1u) * (TOWEL_R - 1u) / BANDS;
+		const gfloat  dark = (gfloat) (1.0 - 0.48 * MIN (towel.wet[i] / 1.4, 1.0));
+		const gfloat  color[4] = { 0.80f * dark, 0.50f * dark, 0.36f * dark, 1 };
+
+		show_net (stage->things[BAND + i], p + 3u * first * TOWEL_C, TOWEL_C, last - first + 1u);
+		paint (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (stage->things[BAND + i], LRG_TYPE_MESH_RENDERER_COMPONENT)), color,
+		       0.95f - 0.5f * (gfloat) MIN (towel.wet[i] / 2.4, 1.0), 0.0f);
+		g_object_set (lrg_entity3d_get_component (stage->things[BAND + i], LRG_TYPE_MESH_RENDERER_COMPONENT), "double-sided", TRUE, NULL);
+	}
+	/* a drop is a twentieth of a millilitre; one of eight is drawn */
+	while (towel.out > 8.0 * 5e-5 && p != NULL)
+	{
+		const guint at = turn > 1.0 ? ((TOWEL_R / 4u + (guint) g_random_int_range (0, TOWEL_R / 2)) * TOWEL_C + (guint) g_random_int_range (0, TOWEL_C))
+		                            : (TOWEL_R - 1u) * TOWEL_C + (guint) g_random_int_range (0, TOWEL_C);
+
+		let_drop (p[3 * at], p[3 * at + 1], p[3 * at + 2]);
+		towel.out -= 8.0 * 5e-5;
+	}
+	for (i = 0; i < N_DROPS; i++)
+	{
+		gfloat *d = towel.drops[i];
+
+		d[4] -= (gfloat) (G * dt);
+		for (k = 0; k < 3; k++)
+			d[k] += d[3 + k] * (gfloat) dt;
+		if (d[1] > 0.004f)
+			put_ball (towel.seen[i], d, 0.0045f);
+		else
+		{
+			d[1] = -9.0f;
+			lrg_entity3d_set_position (towel.seen[i], far_down);
+		}
+	}
+	stage->numbers[0] = kg;
+	g_strlcpy (stage->line[0], t < 4.0 ? "A towel, dry" : t < 10.0 ? "Water runs into it" : t < 13.0 ? "Soaked: what it cannot hold drips" : t < 20.2 ? "Wrung" : "Damp", sizeof stage->line[0]);
+	g_snprintf (stage->line[1], sizeof stage->line[1], "Cloth %.2f kg, water in it %.2f kg. The same wind all the time: the heavier it is the less it moves, and the line sags with it.",
+	            kg / (1.0 + wet), kg * wet / (1.0 + wet));
+	return t < 24.0;
 }
 
 /* ==========================================================================
- * 3: a pillow and a brick
+ * 3: soft landings
+ * ========================================================================== */
+
+#define PILLOW_X (0.52f)
+#define PILLOW_Y (0.17f)
+#define PILLOW_Z (0.40f)
+#define PNET     (57u)
+
+static struct
+{
+	LrgEntity3D *pillow[3];
+	LrgEntity3D *seen[3];
+	LrgEntity3D  *thing[3];       /* the first is a feather */
+	LrgAirForces *air;
+	LrgEntity3D *vane;
+	gdouble      sunk[3];
+	gboolean     off;
+} soft;
+
+/* a pillow of the size of a box: |x|^2.6 + |z|^2.6 of its seam, plump in the middle */
+static gfloat
+plump (gdouble u,
+       gdouble v)
+{
+	const gdouble in = 1.0 - pow (pow (fabs (u), 2.8) + pow (fabs (v), 2.8), 1.0);
+
+	return in > 0.0 ? (gfloat) pow (in, 0.42) : 0.0f;
+}
+
+/* the net of a pillow, pressed down where @thing (half as wide as @half) stands with its
+ * underside at @bottom */
+static void
+show_pillow (LrgEntity3D *seen,
+             gfloat       x,
+             gfloat       y,
+             const gfloat *thing,
+             gfloat       half,
+             gfloat       bottom)
+{
+	g_autofree gfloat *p = g_new (gfloat, 3u * PNET * PNET * 2u);
+	guint              r, c, side;
+
+	for (side = 0; side < 2; side++)
+		for (r = 0; r < PNET; r++)
+			for (c = 0; c < PNET; c++)
+			{
+				const gdouble u = -cos (G_PI * c / (PNET - 1u)), v = -cos (G_PI * r / (PNET - 1u));
+				/* its corners are drawn in between */
+				const gdouble px = u * (1.0 - 0.10 * v * v) * PILLOW_X / 2, pz = v * (1.0 - 0.12 * u * u) * PILLOW_Z / 2;
+				gfloat       *at = p + 3u * (((side == 0 ? r : 2u * PNET - 1u - r)) * PNET + c);
+				gdouble       top = y + plump (u, v) * PILLOW_Y / 2;
+
+				if (side == 0 && thing != NULL && bottom < y + PILLOW_Y / 2)
+				{
+					const gdouble dx = MAX (fabs (x + px - thing[0]) - half, 0.0), dz = MAX (fabs (pz - thing[2]) - half, 0.0);
+					const gdouble near_it = exp (-(dx * dx + dz * dz) / (0.055 * 0.055));
+					const gdouble pressed = bottom - 0.001;
+
+					top -= MAX (top - pressed, 0.0) * near_it;
+				}
+				at[0] = x + (gfloat) px;
+				at[1] = side == 0 ? (gfloat) top : y - plump (u, v) * PILLOW_Y / 2 * 0.98f;
+				at[2] = (gfloat) pz;
+			}
+	show_net (seen, p, PNET, 2u * PNET);
+}
+
+#define BLOCK (0.19f)
+#define SOFT_FALL (1.25f)
+#define FEATHER_L (0.16f)
+#define FEATHER_W (0.035f)
+#define FEATHER_T (0.002f)
+
+static void
+soft_begin (Stage *stage)
+{
+	const gfloat linen[3][4] = { { 0.34f, 0.44f, 0.42f, 1 }, { 0.62f, 0.72f, 0.80f, 1 }, { 0.80f, 0.74f, 0.62f, 1 } };
+	const gfloat clay[4] = { 0.62f, 0.25f, 0.17f, 1 }, iron[4] = { 0.16f, 0.17f, 0.18f, 1 }, white[4] = { 0.95f, 0.95f, 0.93f, 1 };
+	guint        i;
+
+	g_clear_object (&soft.air);
+	memset (&soft, 0, sizeof soft);
+	stage->numbers[15] = lrg_world3d_get_fixed_step (stage->world);
+	for (i = 0; i < 3; i++)
+	{
+		const gfloat x = ((gfloat) i - 1.0f) * 0.68f;
+		const gfloat size[3] = { PILLOW_X * 0.8f, PILLOW_Y, PILLOW_Z * 0.8f }, at[3] = { x, PILLOW_Y / 2, 0 };
+		const gfloat brick[3] = { 0.24f, 0.071f, 0.115f }, block[3] = { BLOCK, BLOCK, BLOCK };
+		const gfloat falls[3] = { x, PILLOW_Y + SOFT_FALL, 0 };
+
+		soft.pillow[i] = add_box (stage, "Pillow", at, size, linen[i], 0.95f, 0, "soft-foam", LRG_DYNAMICS_BODY_STATIC);
+		lrg_component_set_enabled (lrg_entity3d_get_component (soft.pillow[i], LRG_TYPE_MESH_RENDERER_COMPONENT), FALSE);
+		soft.seen[i] = add_net (stage, linen[i], 0.95f);
+		show_pillow (soft.seen[i], x, PILLOW_Y / 2, NULL, 0, 0);
+		if (i == 1)
+			soft.thing[i] = add_box (stage, "Brick", falls, brick, clay, 0.95f, 0, "brick", LRG_DYNAMICS_BODY_KINEMATIC);
+		else if (i == 2)
+			soft.thing[i] = add_box (stage, "Iron", falls, block, iron, 0.5f, 0.6f, "cast-iron", LRG_DYNAMICS_BODY_KINEMATIC);
+	}
+	{
+		/* a feather is a thin stiff plate of next to nothing; the air of the engine
+		 * holds it, tips it and lets it swing */
+		const gfloat                falls[3] = { -0.68f, PILLOW_Y + SOFT_FALL, 0 }, plate[3] = { FEATHER_L, FEATHER_T, FEATHER_W }, round[3] = { 0.25f, 1.0f, 0.75f };
+		const gfloat                axis[3] = { round[0] / 1.275f, round[1] / 1.275f, round[2] / 1.275f };
+		g_autoptr(LrgAirFlow)       calm = lrg_air_flow_new (NULL);
+		gfloat                      q[4];
+
+		soft.thing[0] = add_box (stage, "Feather", falls, plate, white, 0.95f, 0, "down", LRG_DYNAMICS_BODY_KINEMATIC);
+		lrg_component_set_enabled (lrg_entity3d_get_component (soft.thing[0], LRG_TYPE_MESH_RENDERER_COMPONENT), FALSE);
+		lrg_math3d_quat_from_axis_angle (axis, 0.45f, q);
+		lrg_entity3d_set_rotation (soft.thing[0], q);
+		soft.air = lrg_air_forces_new (calm);
+	}
+	soft.vane = add_net (stage, white, 0.9f);
+}
+
+static gboolean
+soft_step (Stage *stage)
+{
+	const gfloat from[3] = { 0.0f, 0.95f, 2.75f }, to[3] = { 0.0f, 0.66f, 0.0f };
+	guint        i, c, r;
+
+	look_from (stage, from, to);
+	if (stage->time > 1.5 && !soft.off)
+	{
+		soft.off = TRUE;
+		for (i = 0; i < 3; i++)
+			lrg_rigid_body_component_set_body_kind (body_of (soft.thing[i]), LRG_DYNAMICS_BODY_DYNAMIC);
+	}
+	for (i = 1; i < 3; i++)
+	{
+		const gfloat x = ((gfloat) i - 1.0f) * 0.68f, tall = i == 1 ? 0.071f : BLOCK;
+		gfloat       at[3];
+
+		lrg_entity3d_get_world_position (soft.thing[i], at);
+		soft.sunk[i] = MAX (PILLOW_Y - (at[1] - tall / 2), 0.0f);
+		show_pillow (soft.seen[i], x, PILLOW_Y / 2, at, i == 1 ? 0.085f : BLOCK / 2, at[1] - tall / 2);
+	}
+	/* the feather: narrow at its ends, on both sides of a quill, bent a little */
+	{
+		static const gfloat up[3] = { 0, 1, 0 };
+		gfloat              net[3 * 13 * 5], at[3], q[4], face[3];
+
+		lrg_entity3d_get_world_position (soft.thing[0], at);
+		lrg_entity3d_get_world_rotation (soft.thing[0], q);
+		/* the side that is up is the one that gets the light */
+		lrg_math3d_quat_rotate_vector (q, up, face);
+		for (c = 0; c < 13; c++)
+			for (r = 0; r < 5; r++)
+			{
+				const gfloat along = c / 12.0f, side = (r / 2.0f - 1.0f) * (face[1] < 0.0f ? -1.0f : 1.0f);
+				const gfloat wide = 0.10f + 0.90f * powf (sinf ((gfloat) G_PI * powf ((along * 12 + 0.35f) / 12.7f, 0.75f)), 0.7f);
+				const gfloat here[3] = { (along - 0.5f) * FEATHER_L, (face[1] < 0.0f ? -1.0f : 1.0f) * (0.012f * powf (2.0f * along - 1.0f, 2.0f) - 0.003f * side * side), side * wide * FEATHER_W / 2 };
+				gfloat       turned[3];
+
+				lrg_math3d_quat_rotate_vector (q, here, turned);
+				net[3 * (r * 13 + c)] = at[0] + turned[0];
+				net[3 * (r * 13 + c) + 1] = at[1] + 0.010f + turned[1];
+				net[3 * (r * 13 + c) + 2] = at[2] + turned[2];
+			}
+		show_net (soft.vane, net, 13, 5);
+	}
+	g_strlcpy (stage->line[0], "Let go at the same moment: a feather, a brick, a block of iron", sizeof stage->line[0]);
+	g_snprintf (stage->line[1], sizeof stage->line[1], "%.2g g, %.1f kg and %.0f kg. The air holds up the feather; the brick sinks %.0f mm into its pillow, the iron %.0f mm of %.0f.",
+	            1000.0 * lrg_weight_component_get_mass (weight_of (soft.thing[0])), lrg_weight_component_get_mass (weight_of (soft.thing[1])),
+	            lrg_weight_component_get_mass (weight_of (soft.thing[2])), 1000.0 * soft.sunk[1], 1000.0 * soft.sunk[2], 1000.0 * PILLOW_Y);
+	return stage->time < 6.0;
+}
+
+static void
+soft_small (Stage *stage)
+{
+	(void) lrg_air_forces_apply (soft.air, lrg_world3d_get_physics (stage->world), (gfloat) stage->numbers[15]);
+}
+
+/* ==========================================================================
+ * 4: a pillow and a brick
  * ========================================================================== */
 
 enum
@@ -442,8 +1112,8 @@ seesaw_begin (Stage *stage)
 {
 	const gfloat board[3] = { 2.6f, 0.03f, 0.40f }, board_at[3] = { 0, 0.55f, 0 };
 	const gfloat brick[3] = { 0.24f, 0.071f, 0.115f }, brick_at[3] = { 0.95f, 0.603f, 0 };
-	const gfloat pillow[3] = { 0.44f, 0.12f, 0.36f }, pillow_at[3] = { -0.70f, 0.63f, 0 };
-	const gfloat bucket[3] = { 0.20f, 0.20f, 0.20f }, bucket_at[3] = { -1.12f, 0.67f, 0 };
+	const gfloat pillow[3] = { PILLOW_X * 0.86f, PILLOW_Y * 0.92f, PILLOW_Z * 0.9f }, pillow_at[3] = { -0.67f, 0.645f, 0 };
+	const gfloat bucket[3] = { 0.20f, 0.20f, 0.20f }, bucket_at[3] = { -1.09f, 0.67f, 0 };
 	const gfloat post[3] = { 0.06f, 1.02f, 0.05f }, post_a[3] = { 0, 0.51f, 0.27f }, post_b[3] = { 0, 0.51f, -0.27f };
 	const gfloat wood[4] = { 0.76f, 0.58f, 0.36f, 1 }, clay[4] = { 0.62f, 0.25f, 0.17f, 1 }, linen[4] = { 0.90f, 0.90f, 0.93f, 1 };
 	const gfloat tin[4] = { 0.62f, 0.66f, 0.70f, 1 }, dark[4] = { 0.25f, 0.26f, 0.28f, 1 }, water[4] = { 0.45f, 0.68f, 0.85f, 1 };
@@ -457,6 +1127,10 @@ seesaw_begin (Stage *stage)
 	stage->things[STREAM] = add_shape (stage, LRG_PRIMITIVE_CYLINDER, water, 0.1f);
 	stage->things[SURFACE] = add_box (stage, "Plate", post_a, (const gfloat[3]) { 0.05f, 0.46f, 0.012f }, tin, 0.4f, 0.9f, NULL, 0);
 	stage->things[GAUGE] = add_box (stage, "Gauge", post_a, (const gfloat[3]) { 0.12f, 0.01f, 0.004f }, water, 0.2f, 0, NULL, 0);
+	{
+		/* drawn as a pillow; for the board it is a box of the same size */
+		show_pillow (stage->things[PILLOW], 0, 0, NULL, 0, 0);
+	}
 	g_object_set (weight_of (stage->things[BUCKET]), "filling", "water", "filling-level", 0.0, NULL);
 	stage->numbers[1] = 0.0;
 }
@@ -517,7 +1191,7 @@ seesaw_step (Stage *stage)
 		lrg_entity3d_set_position (stage->things[GAUGE], at);
 		lrg_entity3d_set_rotation (stage->things[GAUGE], q);
 	}
-	if (stage->time > 5.0 && -left < right)
+	if (stage->time > 2.5 && -left < right)
 	{
 		const gfloat a[3] = { can[0], 1.8f, 0 }, b[3] = { can[0], can[1] + 0.09f, 0 };
 
@@ -527,112 +1201,247 @@ seesaw_step (Stage *stage)
 	}
 	else
 		lrg_entity3d_set_position (stage->things[STREAM], far_down);
-	g_strlcpy (stage->line[0], stage->time < 5.0 ? "A pillow and a brick" : stage->numbers[2] == stage->time ? "Water runs into the can beside the pillow ..." : "... until both sides turn the board alike", sizeof stage->line[0]);
+	g_strlcpy (stage->line[0], stage->time < 2.5 ? "A pillow of down and a brick" : stage->numbers[2] == stage->time ? "Water runs into the can beside the pillow ..." : "... until both sides turn the board alike", sizeof stage->line[0]);
 	g_snprintf (stage->line[1], sizeof stage->line[1], "Left %.1f N m (pillow %.2f kg, can and water %.2f kg)   Right %.1f N m (brick %.2f kg)   Lean %.1f degrees", -left,
 	            lrg_weight_component_get_mass (weight_of (stage->things[PILLOW])), lrg_weight_component_get_mass (weight_of (stage->things[BUCKET])), right,
 	            lrg_weight_component_get_mass (weight_of (stage->things[BRICK])), -lean * 180.0 / G_PI);
-	return stage->time < 17.0;
+	return stage->time < 13.0;
 }
 
 /* ==========================================================================
- * 4: a shelf
+ * 5: steel and rubber on wood and tile
  * ========================================================================== */
 
-#define N_BOOKS   (26u)
-#define N_PLANKS  (28u)
-#define SHELF     (1.60f)
+static struct
+{
+	LrgEntity3D *ball[4];
+	gdouble      top[4];         /* m it came back up, 0 while it falls */
+	gdouble      last[4];
+	gdouble      dent;
+	gboolean     off;
+} balls;
+
+#define BALL_R (0.030f)
+#define BALL_FALL (1.0f)
+#define SLAB_Y (0.12f)
+
+static const struct
+{
+	const gchar *of;
+	const gchar *on;
+	const gchar *name;
+} bounced[4] = { { "hard-steel", "oak", "Steel on oak" }, { "rubber", "oak", "Rubber on oak" }, { "hard-steel", "tile", "Steel on tile" }, { "rubber", "tile", "Rubber on tile" } };
+
+static gfloat
+ball_x (guint i)
+{
+	return ((gfloat) i - 1.5f) * 0.36f + (i < 2 ? -0.10f : 0.10f);
+}
+
+static void
+balls_begin (Stage *stage)
+{
+	const gfloat oak[4] = { 0.56f, 0.38f, 0.22f, 1 }, tile[4] = { 0.86f, 0.88f, 0.88f, 1 }, grout[4] = { 0.55f, 0.56f, 0.55f, 1 };
+	const gfloat steel[4] = { 0.70f, 0.72f, 0.75f, 1 }, red[4] = { 0.75f, 0.13f, 0.10f, 1 };
+	guint        i;
+
+	memset (&balls, 0, sizeof balls);
+	lrg_world3d_set_fixed_step (stage->world, 1.0f / 240.0f);
+	stage->numbers[15] = 1.0 / 240.0;
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat size[3] = { 0.74f, SLAB_Y, 0.60f }, at[3] = { (ball_x (2 * i) + ball_x (2 * i + 1)) / 2, SLAB_Y / 2, 0 };
+		gint         k;
+
+		add_box (stage, i == 0 ? "Oak" : "Tile", at, size, i == 0 ? oak : tile, i == 0 ? 0.6f : 0.12f, 0, i == 0 ? "oak" : "tile", LRG_DYNAMICS_BODY_STATIC);
+		for (k = -2; k <= 2 && i == 1; k++)
+		{
+			add_box (stage, "Joint", (const gfloat[3]) { at[0] + 0.148f * (gfloat) k, SLAB_Y + 0.0003f, 0 }, (const gfloat[3]) { 0.004f, 0.001f, 0.60f }, grout, 0.95f, 0, NULL, 0);
+			if (abs (k) < 2)
+				add_box (stage, "Joint", (const gfloat[3]) { at[0], SLAB_Y + 0.0003f, 0.15f * (gfloat) k }, (const gfloat[3]) { 0.74f, 0.001f, 0.004f }, grout, 0.95f, 0, NULL, 0);
+		}
+	}
+	for (i = 0; i < 4; i++)
+	{
+		LrgEntity3D                      *entity = add_shape (stage, LRG_PRIMITIVE_UV_SPHERE, i % 2 == 0 ? steel : red, i % 2 == 0 ? 0.15f : 0.6f);
+		g_autoptr(LrgColliderComponent3D) shape = lrg_collider_component3d_new_sphere (BALL_R);
+		g_autoptr(LrgRigidBodyComponent)  body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_KINEMATIC);
+		g_autoptr(LrgWeightComponent)     weight = lrg_weight_component_new (bounced[i].of);
+		const gfloat                      at[3] = { ball_x (i), SLAB_Y + BALL_R + BALL_FALL, 0 };
+
+		if (i % 2 == 0)
+			paint (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT)), steel, 0.15f, 0.9f);
+		g_object_set (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT), "radius", BALL_R, NULL);
+		g_object_set (body, "ccd", TRUE, NULL);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (shape));
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (body));
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (weight));
+		lrg_entity3d_set_position (entity, at);
+		balls.ball[i] = stage->things[i] = entity;
+	}
+}
+
+static gboolean
+balls_step (Stage *stage)
+{
+	const gfloat from[3] = { 0.0f, 0.90f, 2.35f }, to[3] = { 0.0f, 0.46f, 0.0f };
+	guint        i;
+
+	look_from (stage, from, to);
+	if (stage->time > 1.5 && !balls.off)
+	{
+		balls.off = TRUE;
+		for (i = 0; i < 4; i++)
+			lrg_rigid_body_component_set_body_kind (body_of (balls.ball[i]), LRG_DYNAMICS_BODY_DYNAMIC);
+	}
+	for (i = 0; i < 4; i++)
+	{
+		gfloat p[3];
+
+		lrg_entity3d_get_position (balls.ball[i], p);
+		/* the first time it comes back up */
+		if (balls.off && balls.last[i] == 0.0 && p[1] < SLAB_Y + BALL_R + 0.05f)
+			balls.last[i] = 1.0;
+		else if (balls.last[i] == 1.0)
+		{
+			if (p[1] - SLAB_Y - BALL_R >= balls.top[i])
+				balls.top[i] = p[1] - SLAB_Y - BALL_R;
+			else if (stage->time > 2.1 && balls.top[i] > 0.0 && p[1] - SLAB_Y - BALL_R < balls.top[i] - 0.002)
+				balls.last[i] = 2.0;
+		}
+	}
+	g_strlcpy (stage->line[0], "Two balls, two floors", sizeof stage->line[0]);
+	g_strlcpy (stage->line[1], "From 1 m; the heights are what the engine computes, not measurements. Rubber gives back much of the blow; oak takes most of what steel brings.", sizeof stage->line[1]);
+	return stage->time < 8.0;
+}
+
+/* ==========================================================================
+ * 6: a shelf, until it breaks
+ * ========================================================================== */
+
+#define N_BOOKS   (13u)
+#define SHELF     (1.30f)
+#define SHELF_H   (0.015f)
+#define SHELF_Y   (0.95f)
 
 static const gfloat spines[6][4] = {
 	{ 0.45f, 0.12f, 0.11f, 1 }, { 0.12f, 0.24f, 0.38f, 1 }, { 0.17f, 0.32f, 0.20f, 1 }, { 0.72f, 0.58f, 0.32f, 1 }, { 0.26f, 0.18f, 0.30f, 1 }, { 0.78f, 0.76f, 0.70f, 1 }
 };
 
+static struct
+{
+	LrgEntity3D *board;
+	LrgEntity3D *book[N_BOOKS];
+	gfloat       wide[N_BOOKS];
+	gfloat       high[N_BOOKS];
+	LrgEntity3D *weight;
+	gdouble      sag;            /* deepest */
+	gdouble      carried;
+	gdouble      strain;
+} shelf;
+
+static LrgShelfComponent *
+shelf_of (void)
+{
+	return LRG_SHELF_COMPONENT (lrg_entity3d_get_component (shelf.board, LRG_TYPE_SHELF_COMPONENT));
+}
+
 static void
 shelf_begin (Stage *stage)
 {
-	const gfloat wood[4] = { 0.74f, 0.55f, 0.34f, 1 }, side[4] = { 0.55f, 0.40f, 0.25f, 1 };
+	const gfloat wood[4] = { 0.74f, 0.55f, 0.34f, 1 }, side[4] = { 0.50f, 0.35f, 0.21f, 1 }, iron[4] = { 0.16f, 0.17f, 0.18f, 1 };
+	const gfloat board[3] = { SHELF, SHELF_H, 0.26f }, board_at[3] = { 0, SHELF_Y, 0 };
+	const gfloat block[3] = { 0.15f, 0.15f, 0.15f }, block_at[3] = { 0.12f, SHELF_Y + 2.4f, 0.0f };
+	gfloat       x = -SHELF / 2 + 0.03f;
 	guint        i;
 
-	for (i = 0; i < N_PLANKS; i++)
+	memset (&shelf, 0, sizeof shelf);
+	shelf.board = add_box (stage, "Shelf", board_at, board, wood, 0.7f, 0, "pine", LRG_DYNAMICS_BODY_STATIC);
 	{
-		const gfloat size[3] = { SHELF / N_PLANKS + 0.002f, 0.018f, 0.26f }, at[3] = { 0, 0.9f, 0 };
+		g_autoptr(LrgShelfComponent) bears = lrg_shelf_component_new ();
 
-		stage->things[i] = add_box (stage, "Shelf", at, size, wood, 0.7f, 0, NULL, 0);
+		lrg_entity3d_add_component (shelf.board, LRG_COMPONENT (bears));
 	}
 	for (i = 0; i < 2; i++)
 	{
-		const gfloat size[3] = { 0.03f, 1.5f, 0.28f }, at[3] = { (i == 0 ? -1.0f : 1.0f) * (SHELF / 2 + 0.015f), 0.75f, 0 };
+		const gfloat s = i == 0 ? -1.0f : 1.0f;
+		const gfloat size[3] = { 0.03f, 1.45f, 0.30f }, at[3] = { s * (SHELF / 2 + 0.017f), 0.725f, 0 };
+		const gfloat strip[3] = { 0.02f, 0.03f, 0.26f }, strip_at[3] = { s * (SHELF / 2 - 0.008f), SHELF_Y - 0.025f, 0 };
 
-		add_box (stage, "Side", at, size, side, 0.7f, 0, NULL, 0);
+		add_box (stage, "Side", at, size, side, 0.7f, 0, "oak", LRG_DYNAMICS_BODY_STATIC);
+		add_box (stage, "Strip", strip_at, strip, side, 0.7f, 0, "oak", LRG_DYNAMICS_BODY_STATIC);
 	}
 	for (i = 0; i < N_BOOKS; i++)
 	{
-		const gfloat thick = 0.045f + 0.013f * (gfloat) ((i * 7) % 3);
-		const gfloat size[3] = { thick, 0.24f + 0.02f * (gfloat) ((i * 5) % 3), 0.18f }, at[3] = { 0, -9, 0 };
-		g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_box (size[0] / 2, size[1] / 2, size[2] / 2);
-		g_autoptr(LrgWeight)       weight = lrg_weight_new_simple (shape, "paper", NULL);
-		LrgEntity3D               *book = add_box (stage, "Book", at, size, spines[(i * 5) % 6], 0.7f, 0, NULL, 0);
+		const gfloat size[3] = { shelf.wide[i] = 0.040f + 0.011f * (gfloat) ((i * 7) % 3), shelf.high[i] = 0.24f + 0.02f * (gfloat) ((i * 5) % 3), 0.18f };
+		const gfloat at[3] = { x + size[0] / 2, SHELF_Y + SHELF_H / 2 + size[1] / 2 + 0.002f, 2.6f };
 
-		stage->things[N_PLANKS + i] = book;
-		g_object_set_data_full (G_OBJECT (book), "weight", g_object_ref (weight), g_object_unref);
+		shelf.book[i] = add_box (stage, "Book", at, size, spines[(i * 5) % 6], 0.7f, 0, "paper", LRG_DYNAMICS_BODY_KINEMATIC);
+		x += size[0] + 0.0015f;
 	}
+	shelf.weight = add_box (stage, "Weight", block_at, block, iron, 0.45f, 0.6f, "cast-iron", LRG_DYNAMICS_BODY_KINEMATIC);
 }
 
 static gboolean
 shelf_step (Stage *stage)
 {
-	const gfloat         from[3] = { 0.55f, 1.12f, 2.35f }, to[3] = { 0.0f, 0.93f, 0.0f };
-	g_autoptr(LrgLayers) pine = lrg_layers_new_from_text ("pine", NULL);
-	const gboolean       thick = stage->time > 12.5;
-	const gdouble        depth = thick ? 0.036 : 0.018;
-	const guint          n = (guint) CLAMP ((stage->time - 1.5) / 0.3, 0.0, (gdouble) N_BOOKS);
-	gdouble              kg = 0.0;
-	gfloat               x = -SHELF / 2 + 0.01f;
-	LrgShelf             shelf;
-	guint                i;
+	const gfloat       from[3] = { 0.55f, 1.25f, 2.95f }, to[3] = { 0.0f, 0.62f, 0.0f };
+	const gdouble      last = 1.0 + 0.32 * N_BOOKS + 0.8, falls = last + 3.0;
+	LrgShelfComponent *bears = shelf_of ();
+	guint              i, n = 0;
 
 	look_from (stage, from, to);
-	for (i = 0; i < n; i++)
+	/* somebody puts in one book after the other */
+	for (i = 0; i < N_BOOKS; i++)
 	{
-		LrgMass m;
+		const gdouble begin = 1.0 + 0.32 * i;
+		const gdouble in = ease (stage->time, begin, begin + 0.45);
+		gfloat        at[3];
 
-		lrg_weight_get_mass (g_object_get_data (G_OBJECT (stage->things[N_PLANKS + i]), "weight"), &m);
-		kg += m.mass;
+		if (lrg_rigid_body_component_get_body_kind (body_of (shelf.book[i])) != LRG_DYNAMICS_BODY_KINEMATIC)
+		{
+			n++;
+			continue;
+		}
+		lrg_entity3d_get_position (shelf.book[i], at);
+		at[1] = SHELF_Y + SHELF_H / 2 + shelf.high[i] / 2 + 0.004f - (gfloat) (in * lrg_shelf_component_get_sag (bears) * 0.9);
+		at[2] = (gfloat) (2.6 * (1.0 - in));
+		lrg_entity3d_set_position (shelf.book[i], at);
+		/* the hand has come to rest before it lets go */
+		if (stage->time > begin + 0.55)
+		{
+			const gfloat still[3] = { 0, 0, 0 };
+
+			lrg_rigid_body_component_set_body_kind (body_of (shelf.book[i]), LRG_DYNAMICS_BODY_DYNAMIC);
+			lrg_rigid_body_component_set_linear_velocity (body_of (shelf.book[i]), still);
+		}
 	}
-	lrg_shelf_init (&shelf, pine, SHELF, 0.26, depth, kg, G);
-	/* a board does not jump: it follows within a few swings */
-	stage->numbers[4] += (stage->numbers[3] = (shelf.sag - stage->numbers[5]) * 900.0 - stage->numbers[4] * 24.0) * stage->numbers[14];
-	stage->numbers[5] += stage->numbers[4] * stage->numbers[14];
-	/* its line under an even load: 16/5 (s - 2 s^3 + s^4) of the sag in the middle */
-#define SAG(at_) ((gfloat) (stage->numbers[5] * 3.2 * ((at_) * (1.0 - (at_) * (at_) * (2.0 - (at_))))))
-	for (i = 0; i < N_PLANKS; i++)
+	if (stage->time > falls - 1.6 && lrg_rigid_body_component_get_body_kind (body_of (shelf.weight)) == LRG_DYNAMICS_BODY_KINEMATIC)
 	{
-		const gdouble s = (i + 0.5) / N_PLANKS;
-		const gfloat  at[3] = { (gfloat) (s - 0.5) * SHELF, 0.9f - SAG (s) - (gfloat) depth / 2, 0 };
-		const gfloat  axis[3] = { 0, 0, 1 };
-		gfloat        q[4];
+		const gdouble in = ease (stage->time, falls - 1.6, falls - 0.4);
+		const gfloat  at[3] = { 0.27f, SHELF_Y + 2.4f - 1.58f * (gfloat) in, 0.0f };
 
-		lrg_math3d_quat_from_axis_angle (axis, -(SAG (s + 0.01) - SAG (s - 0.01)) / (0.02f * SHELF), q);
-		g_object_set (lrg_entity3d_get_component (stage->things[i], LRG_TYPE_MESH_RENDERER_COMPONENT), "size-y", (gfloat) depth, NULL);
-		lrg_entity3d_set_position (stage->things[i], at);
-		lrg_entity3d_set_rotation (stage->things[i], q);
+		lrg_entity3d_set_position (shelf.weight, at);
+		if (stage->time > falls)
+			lrg_rigid_body_component_set_body_kind (body_of (shelf.weight), LRG_DYNAMICS_BODY_DYNAMIC);
 	}
-	for (i = 0; i < n; i++)
+	if (!lrg_shelf_component_is_broken (bears))
 	{
-		const gfloat  width = 0.045f + 0.013f * (gfloat) ((i * 7) % 3), high = 0.24f + 0.02f * (gfloat) ((i * 5) % 3);
-		const gdouble s = (x + width / 2) / SHELF + 0.5;
-		const gdouble in = CLAMP ((stage->time - 1.5 - 0.3 * i) / 0.25 - 1.0, 0.0, 1.0);
-		const gfloat  at[3] = { x + width / 2, 0.9f - SAG (s) + high / 2, 0.5f * (gfloat) ((1.0 - in) * (1.0 - in)) };
-
-		lrg_entity3d_set_position (stage->things[N_PLANKS + i], at);
-		x += width + 0.003f;
+		shelf.sag = lrg_shelf_component_get_sag (bears);
+		shelf.carried = lrg_shelf_component_get_load (bears);
+		shelf.strain = lrg_shelf_component_get_strain (bears);
 	}
-	g_snprintf (stage->line[0], sizeof stage->line[0], "%s", thick ? "The same books on a board twice as thick" : "A pine shelf of 1.6 m, 18 mm thick, filled with books");
-	g_snprintf (stage->line[1], sizeof stage->line[1], "%u books, %.1f kg: the middle hangs %.1f mm down, stress %.1f MPa; %.0f kg would break it", n, kg, 1000.0 * shelf.sag, shelf.stress / 1e6, shelf.bears);
-	return stage->time < 16.5;
+	g_strlcpy (stage->line[0], lrg_shelf_component_is_broken (bears) ? "The same iron let down gently it would have held" : stage->time > falls - 1.6 ? "24 kg of iron, let go 70 cm above it" : "A pine shelf, 15 mm thick, filled with books",
+	           sizeof stage->line[0]);
+	if (lrg_shelf_component_is_broken (bears))
+		g_snprintf (stage->line[1], sizeof stage->line[1], "What falls presses many times harder than it weighs. The two halves weigh what their share of the board weighed.");
+	else
+		g_snprintf (stage->line[1], sizeof stage->line[1], "%u books, it bears %.1f kg: the middle hangs %.1f mm down, that is %.0f %% of what breaks it", n, shelf.carried, 1000.0 * shelf.sag, 100.0 * shelf.strain);
+	return stage->time < falls + 4.0;
 }
 
 /* ==========================================================================
- * 5: what one person can push
+ * 7: what one person can push, and what falls over
  * ========================================================================== */
 
 enum
@@ -656,6 +1465,8 @@ enum
 	N_LIMBS
 };
 
+#define N_PUSHED (4u)
+
 static const struct
 {
 	const gchar *name;
@@ -665,13 +1476,14 @@ static const struct
 	gfloat       metallic;
 	gdouble      inside;       /* kg */
 	gfloat       hands;        /* m above the floor */
-} pushed[3] = {
-	{ "A cardboard box", "cardboard 4 mm", { 0.60f, 0.60f, 0.60f }, { 0.66f, 0.48f, 0.29f, 1 }, 0, 0.0, 0.45f },
-	{ "A chest of drawers with clothes in it", "pine 20 mm", { 0.95f, 0.90f, 0.45f }, { 0.72f, 0.52f, 0.31f, 1 }, 0, 12.0, 0.50f },
-	{ "A safe", "mild-steel 40 mm", { 0.60f, 0.85f, 0.60f }, { 0.20f, 0.24f, 0.25f, 1 }, 0.6f, 0.0, 0.60f }
+} pushed[N_PUSHED] = {
+	{ "A cardboard box", "cardboard 4 mm", { 1.00f, 0.92f, 0.60f }, { 0.66f, 0.48f, 0.29f, 1 }, 0, 0.0, 0.85f },
+	{ "A chest of drawers with clothes in it", "pine 20 mm", { 0.95f, 0.90f, 0.45f }, { 0.72f, 0.52f, 0.31f, 1 }, 0, 12.0, 0.78f },
+	{ "A safe", "mild-steel 40 mm", { 0.60f, 0.85f, 0.60f }, { 0.20f, 0.24f, 0.25f, 1 }, 0.6f, 0.0, 0.80f },
+	{ "A wardrobe, pushed high up", "oak 18 mm", { 0.42f, 1.95f, 0.95f }, { 0.43f, 0.27f, 0.15f, 1 }, 0, 9.0, 1.42f }
 };
 
-#define TURN (6.5)
+#define TURN (5.5)
 
 static void
 push_begin (Stage *stage)
@@ -679,7 +1491,7 @@ push_begin (Stage *stage)
 	const gfloat suit[4] = { 0.19f, 0.30f, 0.44f, 1 }, skin[4] = { 0.78f, 0.58f, 0.46f, 1 }, shirt[4] = { 0.76f, 0.34f, 0.20f, 1 }, shoe[4] = { 0.13f, 0.12f, 0.12f, 1 };
 	guint        i;
 
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < N_PUSHED; i++)
 	{
 		const gfloat at[3] = { 0.0f, pushed[i].size[1] / 2, i == 0 ? 0.0f : -30.0f };
 		LrgEntity3D *thing = add_box (stage, pushed[i].name, at, pushed[i].size, pushed[i].color, 0.7f, pushed[i].metallic, pushed[i].made_of, i == 0 ? LRG_DYNAMICS_BODY_DYNAMIC : LRG_DYNAMICS_BODY_KINEMATIC);
@@ -784,7 +1596,7 @@ pose_man (Stage  *stage,
 static gboolean
 push_step (Stage *stage)
 {
-	const guint   which = MIN ((guint) (stage->time / TURN), 2u);
+	const guint   which = MIN ((guint) (stage->time / TURN), N_PUSHED - 1u);
 	const gdouble t = stage->time - which * TURN;
 	const gdouble force = lrg_handling_get_push_force (0.6, FALSE, 75.0);
 	LrgEntity3D  *thing = stage->things[which];
@@ -792,6 +1604,9 @@ push_step (Stage *stage)
 	const gfloat  walk[3] = { 1.1f, 0, 0 };
 	const gfloat  half = pushed[which].size[0] / 2;
 	gfloat        p[3];
+	gfloat        turned[4];
+	gfloat        hold[3];
+	gdouble       tilt;
 	gfloat        from[3] = { 0.45f, 1.25f, 3.9f }, to[3] = { 0.35f, 0.72f, 0.0f };
 	LrgHandling   takes;
 	gdouble       now;
@@ -802,7 +1617,7 @@ push_step (Stage *stage)
 
 		/* the next one is brought in */
 		lrg_pusher_release (stage->man);
-		for (i = 0; i < 3; i++)
+		for (i = 0; i < N_PUSHED; i++)
 		{
 			const gfloat at[3] = { 0.0f, pushed[i].size[1] / 2, i == which ? 0.0f : -30.0f };
 
@@ -814,49 +1629,79 @@ push_step (Stage *stage)
 		stage->numbers[2] = 0.0;       /* walked */
 		stage->numbers[3] = 0.0;       /* pushes with, as shown */
 		stage->numbers[4] = 0.0;       /* leans */
+		stage->numbers[5] = 0.0;
+		stage->numbers[6] = 0.0;       /* it falls */
 	}
 	lrg_entity3d_get_world_position (thing, p);
+	lrg_entity3d_get_world_rotation (thing, turned);
+	tilt = 2.0 * atan2 (-turned[2], turned[3]);
+	{
+		/* where the hands are on it, also when it leans */
+		const gdouble up = pushed[which].hands - pushed[which].size[1] / 2;
+
+		hold[0] = (gfloat) (p[0] - half * cos (tilt) + up * sin (tilt));
+		hold[1] = (gfloat) (p[1] + half * sin (tilt) + up * cos (tilt));
+		hold[2] = 0.0f;
+	}
+	/* past its balance it falls by itself, and one lets go */
+	if (tilt > 0.16)
+		stage->numbers[6] = 1.0;
 	from[0] = to[0] = -0.35f + MAX (p[0], 0.0f);
 	from[0] += 0.35f;
 	look_from (stage, from, to);
 	{
-		/* arms reach out in front of the feet */
-		const gdouble reach = 0.86;
-		const gdouble gap = p[0] - half - reach - stage->numbers[1];
-		const gboolean there = gap < 0.02;
+		/* how far in front of the feet the hands are, by how the body leans */
+		const gdouble lean = stage->numbers[4];
+		const gdouble drop = 0.90 * cos (0.8 * lean) + 0.46 * cos (1.7 * lean + 0.05) - pushed[which].hands;
+		const gdouble reach = 0.88 * sin (0.8 * lean) + 0.46 * sin (1.7 * lean + 0.05) + sqrt (MAX (0.53 * 0.53 - drop * drop, 0.0));
+		const gdouble gap = hold[0] - reach - stage->numbers[1];
+		gboolean      there;
+
+		if (gap < 0.02)
+			stage->numbers[5] = 1.0;       /* from now on the hands stay on it */
+		there = stage->numbers[5] > 0.0 && stage->numbers[6] == 0.0;
+		if (stage->numbers[6] > 0.0 && stage->numbers[7] == 0.0)
+		{
+			lrg_pusher_release (stage->man);
+			stage->numbers[7] = hold[0];
+		}
+		if (stage->numbers[6] == 0.0)
+			stage->numbers[7] = 0.0;
 
 		if (there)
 		{
-			const gfloat hands[3] = { p[0] - half, pushed[which].hands, 0 };
-
-			lrg_pusher_push (stage->man, lrg_rigid_body_component_get_body_id (body_of (thing)), hands, walk, (gfloat) (force * CLAMP ((t - 1.0) / 0.8, 0.05, 1.0)));
-			now = stage->numbers[1] + MIN (gap, 0.02);
-			stage->numbers[2] += MAX (now - stage->numbers[1], 0.0);
-			stage->numbers[1] = MAX (now, stage->numbers[1]);
+			lrg_pusher_push (stage->man, lrg_rigid_body_component_get_body_id (body_of (thing)), hold, walk, (gfloat) (force * CLAMP ((t - 1.0) / 0.8, 0.05, 1.0)));
+			/* the feet follow the thing, and go back when the body leans more */
+			now = stage->numbers[1] + CLAMP (gap, -0.03, 0.03);
+			stage->numbers[2] += now - stage->numbers[1];
+			stage->numbers[1] = now;
 		}
-		else
+		else if (stage->numbers[6] == 0.0)
 		{
 			stage->numbers[1] += 1.1 * stage->numbers[14];
 			stage->numbers[2] += 1.1 * stage->numbers[14];
 		}
 		stage->numbers[3] += ((there ? lrg_pusher_get_force (stage->man) : 0.0) - stage->numbers[3]) * 0.15;
-		stage->numbers[4] += (0.06 + 0.30 * stage->numbers[3] / 200.0 - stage->numbers[4]) * 0.08;
-		pose_man (stage, (gfloat) stage->numbers[1], stage->numbers[2], (gfloat) stage->numbers[4], (gfloat) (p[0] - half - 0.03 - (there ? 0.0 : MIN (gap, 0.35))),
-		          pushed[which].hands + (there ? 0.0f : 0.25f * (gfloat) MIN (gap, 1.0)));
+		stage->numbers[4] += (0.16 + 0.20 * stage->numbers[3] / 200.0 - stage->numbers[4]) * 0.08;
+		pose_man (stage, (gfloat) stage->numbers[1], stage->numbers[2], (gfloat) stage->numbers[4], stage->numbers[6] > 0.0 ? (gfloat) (stage->numbers[1] + 0.42) : (gfloat) (hold[0] - 0.03 - (there ? 0.0 : MIN (gap, 0.35))),
+		          stage->numbers[6] > 0.0 ? 1.05f : there ? hold[1] : pushed[which].hands + 0.25f * (gfloat) MIN (gap, 1.0));
 	}
 	lrg_weight_component_get_handling (weight_of (thing), push, pushed[which].hands, -1.0, &takes);
 	g_strlcpy (stage->line[0], pushed[which].name, sizeof stage->line[0]);
-	g_snprintf (stage->line[1], sizeof stage->line[1], "%.*f kg weigh %.0f N. One person pushes with %.0f N of the %.0f N they can: %s.", takes.weight < 100.0 ? 1 : 0, takes.weight / G, takes.weight,
-	            stage->numbers[3], force, t < 1.6 ? "..." : lrg_dynamics_world_get_mass (lrg_world3d_get_physics (stage->world), lrg_rigid_body_component_get_body_id (body_of (thing))) > 300.0f ? "it stays where it is" : "it goes along");
-	return stage->time < 3 * TURN;
+	g_snprintf (stage->line[1], sizeof stage->line[1], "%.*f kg weigh %.0f N. One person pushes with %.0f N of the %.0f N they can%s", takes.weight < 100.0 ? 1 : 0, takes.weight / G, takes.weight,
+	            stage->numbers[3], force, t < 1.6 ? "." : lrg_dynamics_world_get_mass (lrg_world3d_get_physics (stage->world), lrg_rigid_body_component_get_body_id (body_of (thing))) > 300.0f ? ": it stays where it is." :
+	            which == 3 ? (stage->numbers[6] > 0.0 ? ": it tips over before it slides." : ".") : ": it goes along.");
+	return stage->time < N_PUSHED * TURN + 1.0;
 }
 
 static const struct
 {
 	void     (*begin) (Stage *stage);
 	gboolean (*step)  (Stage *stage);
+	void     (*small) (Stage *stage);      /* in every step of the world, not of the picture */
 } scenes[N_SCENES] = {
-	{ cubes_begin, cubes_step }, { towel_begin, towel_step }, { seesaw_begin, seesaw_step }, { shelf_begin, shelf_step }, { push_begin, push_step }
+	{ cubes_begin, cubes_step, cubes_small }, { towel_begin, towel_step, NULL }, { soft_begin, soft_step, soft_small }, { seesaw_begin, seesaw_step, NULL },
+	{ balls_begin, balls_step, NULL }, { shelf_begin, shelf_step, NULL }, { push_begin, push_step, NULL }
 };
 
 /* ==========================================================================
@@ -925,16 +1770,16 @@ scene_open (Stage *stage)
 		gint         i;
 
 		/* the gaps between the floor boards and a rail on the wall, to see things move by */
-		for (i = -20; i <= 20; i++)
+		for (i = -40; i <= 40; i++)
 		{
 			const gfloat at[3] = { 0.34f * (gfloat) i, 0.0004f, 0 }, size[3] = { 0.004f, 0.001f, 8 };
 			const gfloat post[3] = { 0.68f * (gfloat) i, 0.55f, -1.545f }, wide[3] = { 0.02f, 1.1f, 0.012f };
 
 			add_box (stage, "Gap", at, size, gap, 0.9f, 0, NULL, 0);
-			if (abs (i) <= 10)
+			if (abs (i) <= 25)
 				add_box (stage, "Panel", post, wide, line, 0.9f, 0, NULL, 0);
 		}
-		add_box (stage, "Rail", (const gfloat[3]) { 0, 1.1f, -1.54f }, (const gfloat[3]) { 14, 0.04f, 0.02f }, line, 0.9f, 0, NULL, 0);
+		add_box (stage, "Rail", (const gfloat[3]) { 0, 1.1f, -1.54f }, (const gfloat[3]) { 40, 0.04f, 0.02f }, line, 0.9f, 0, NULL, 0);
 	}
 	scenes[stage->scene].begin (stage);
 	return TRUE;
@@ -993,16 +1838,15 @@ draw_words (Stage *stage)
 		{
 			const gdouble     kg = lrg_weight_component_get_mass (weight_of (stage->things[i]));
 			g_autofree gchar *mass = g_strdup_printf (kg < 1.0 ? "%.2f kg" : "%.1f kg", kg);
-			const gfloat      at[3] = { ((gfloat) i - 3.5f) * 0.30f, 1.12f, 0.0f };
+			const gfloat      at[3] = { station_x (i), DECK, 0.52f };
 
-			write_at (stage, at, cubes[i].name, -26);
-			write_at (stage, at, mass, 0);
-			if (stage->back[i] >= 0.0)
+			write_at (stage, at, cubes[i].name, 26);
+			write_at (stage, at, mass, 50);
+			if (stations[i].struck)
 			{
-				const gfloat      below[3] = { at[0], 0.0f, 0.12f };
-				g_autofree gchar *up = g_strdup_printf ("up %.1f cm", 100.0 * stage->back[i]);
+				g_autofree gchar *dent = stations[i].dent > 1e-4 ? g_strdup_printf ("dent %.1f mm", 1000.0 * stations[i].dent) : g_strdup ("no mark");
 
-				write_at (stage, below, up, 34);
+				write_at (stage, at, dent, 74);
 			}
 		}
 	else if (stage->scene == 1)
@@ -1013,6 +1857,19 @@ draw_words (Stage *stage)
 		DrawRectangleRounded ((Rectangle) { WIDTH - 330, 60, 270, 96 }, 0.18f, 8, (Color) { 24, 34, 30, 235 });
 		DrawTextEx (stage->font, shown, (Vector2) { WIDTH - 195 - size.x / 2, 80 }, 54, 0, (Color) { 150, 240, 170, 255 });
 	}
+	else if (stage->scene == 4)
+		for (i = 0; i < 4; i++)
+		{
+			const gfloat at[3] = { ball_x (i), 0.0f, 0.40f }, high[3] = { ball_x (i) + 0.02f, SLAB_Y + 2 * BALL_R + (gfloat) balls.top[i], 0 };
+
+			write_at (stage, at, bounced[i].name, 0);
+			if (balls.last[i] >= 2.0)
+			{
+				g_autofree gchar *up = g_strdup_printf ("%.0f cm", 100.0 * balls.top[i]);
+
+				write_at (stage, high, up, -8);
+			}
+		}
 }
 
 static gboolean
@@ -1024,7 +1881,18 @@ stage_step (Stage       *stage,
 
 	stage->time = ++stage->frame / 60.0;
 	on = scenes[stage->scene].step (stage);
-	lrg_world3d_step (stage->world, 1.0f / 60.0f);
+	{
+		const gfloat small = lrg_world3d_get_fixed_step (stage->world);
+		const guint  n = (guint) (1.0f / 60.0f / small + 0.5f);
+		guint        i;
+
+		for (i = 0; i < MAX (n, 1u); i++)
+		{
+			if (scenes[stage->scene].small != NULL)
+				scenes[stage->scene].small (stage);
+			lrg_world3d_step (stage->world, small);
+		}
+	}
 	if (picture != NULL && stage->time < moment)
 		return on;
 	if (stage->target == NULL && WindowShouldClose ())
@@ -1161,7 +2029,7 @@ main (int    argc,
 	gchar                   **picture = NULL;
 	gboolean                  timed = FALSE;
 	const GOptionEntry        entries[] = {
-		{ "scene", 's', 0, G_OPTION_ARG_INT, &scene, "1 cubes, 2 towel, 3 seesaw, 4 shelf, 5 pushing; 0 all", "N" },
+		{ "scene", 's', 0, G_OPTION_ARG_INT, &scene, "1 cubes, 2 towel, 3 pillows, 4 seesaw, 5 balls, 6 shelf, 7 pushing; 0 all", "N" },
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film, and its sound beside it", "FILE" },
 		{ "picture", 'p', 0, G_OPTION_ARG_NONE, &timed, "One moment: then SECONDS FILE", NULL },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "Folder of the examples' data", "DIR" },
@@ -1254,6 +2122,8 @@ main (int    argc,
 		g_print ("sound: %.0f Pa are a full sample; the loudest is %.2f\n", FULL_SCALE, stage.loudest);
 	}
 	g_clear_object (&stage.man);
+	g_clear_pointer (&stage.been, lrg_condition_free);
+	g_clear_object (&stage.kinds);
 	g_clear_object (&stage.world);
 	g_array_unref (stage.sound);
 	lrg_world3d_renderer_release (stage.renderer);

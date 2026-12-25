@@ -460,6 +460,7 @@ folders_changed (LrgSubstanceLibrary *self)
 {
 	gboolean used;
 
+	_lrg_substance_note_change ();
 	g_rec_mutex_lock (&self->lock);
 	self->scanned = FALSE;
 	used = g_hash_table_size (self->loaded) > 0 || self->guests->len > 0 || self->exceptions != NULL || self->watching;
@@ -1381,6 +1382,8 @@ lrg_substance_library_refresh (LrgSubstanceLibrary *self)
 			g_hash_table_iter_remove (&iter);
 	g_rec_mutex_unlock (&self->lock);
 
+	/* also when only a name is there that was not: somebody may have asked for it */
+	_lrg_substance_note_change ();
 	for (i = 0; i < problems->len; i++)
 		tell (self, g_ptr_array_index (problems, i));
 	for (i = 0; i < changed->len; i++)

@@ -26,7 +26,10 @@
 #include <string.h>
 
 #include "lrg-filling.h"
+#include "../core/lrg-detmath-private.h"
+#include "lrg-filling-private.h"
 #include "lrg-weight-private.h"
+#include "lrg-weight-settings-private.h"
 #include "../physics/lrg-dynamics-private.h"
 
 struct _LrgFilling
@@ -38,6 +41,12 @@ struct _LrgFilling
 	guint                 part;
 	LrgWeightFilling      kind;
 	gdouble               grip;         /* loose: tan of its angle of rest */
+	gdouble               heavier;      /* times as heavy as its material says */
+	gdouble               damping;      /* times that of smooth walls */
+	gdouble               thickness;    /* m2/s, viscosity by density */
+	gdouble               across;       /* m, radius of a round surface as large */
+	gdouble               deep;         /* m */
+	gdouble               pace;         /* times as fast as in nature, not above 1 */
 
 	/* in the coordinates of the thing */
 	gdouble               down[3];
@@ -63,6 +72,14 @@ struct _LrgFilling
 };
 
 G_DEFINE_FINAL_TYPE (LrgFilling, lrg_filling, LRG_TYPE_PHYSICS_CONSTRAINT)
+
+static gdouble
+level_tanh (gdouble x)
+{
+	const gdouble e = lrg_det_exp (-2.0 * MIN (x, 50.0));
+
+	return (1.0 - e) / (1.0 + e);
+}
 
 /* tells the world what hangs in the body and where */
 static void
@@ -90,23 +107,25 @@ look (LrgFilling *self)
 		return FALSE;
 	}
 	volume = cut.inside.m;
-	self->mass = mass.mass;
+	self->mass = mass.mass * self->heavier;
 	memcpy (self->center, mass.center, sizeof self->center);
 	memcpy (self->axes, cut.axes, sizeof self->axes);
 	{
 		/* nothing is so narrow that it does not move at all */
-		const gdouble least = 1e-3 * cbrt (volume);
+		const gdouble least = 1e-3 * lrg_det_cbrt (volume);
 
 		self->lever[0] = MAX (cut.second[0] / volume, least);
 		self->lever[1] = MAX (cut.second[1] / volume, least);
 		self->lever[2] = CLAMP (cut.second[2] / volume, -0.99 * sqrt (self->lever[0] * self->lever[1]), 0.99 * sqrt (self->lever[0] * self->lever[1]));
 	}
+	self->across = sqrt (MAX (cut.area, 1e-12) / G_PI);
+	self->deep = volume / MAX (cut.area, 1e-12);
 	self->swing = INFINITY;
 	for (k = 0; k < 2; k++)
 	{
 		const gdouble area = MAX (cut.area, 1e-12);
 		const gdouble q = G_PI / sqrt (12.0 * self->lever[k] * volume / area);
-		const gdouble wave = q * tanh (q * volume / area);
+		const gdouble wave = q * level_tanh (q * volume / area) * self->pace * self->pace;
 
 		self->extra[k] = self->kind == LRG_WEIGHT_FILLING_LIQUID ? MAX (1.0 / (self->lever[k] * wave) - 1.0, 0.0) : 0.0;
 		self->swing = MIN (self->swing, wave);
@@ -288,6 +307,22 @@ lrg_filling_solve_velocity (LrgPhysicsConstraint *constraint,
 	return TRUE;
 }
 
+/* The share of the critical damping: the logarithmic decrement by 2 pi.  Round tanks:
+ * 5.23 nu^(1/2) R^(-3/4) g^(-1/4) (1 + 2 (1 - h / R) / sinh (3.68 h / R)), NASA TN D-1367;
+ * others are taken for round ones with as large a surface. */
+static gdouble
+wall_damping (const LrgFilling *self,
+              gdouble           g)
+{
+	const gdouble by = self->deep / self->across;
+	const gdouble x = lrg_det_exp (MIN (3.68 * by, 50.0));
+	const gdouble depth = by < 1.0 ? 1.0 + 2.0 * (1.0 - by) * 2.0 / (x - 1.0 / x) : 1.0;
+
+	if (!(g > 0.0))
+		return 0.0;
+	return MIN (self->damping * 5.23 / (2.0 * G_PI) * sqrt (self->thickness) / (sqrt (self->across) * sqrt (sqrt (self->across)) * sqrt (sqrt (g))) * depth, 1.0);
+}
+
 static void
 lrg_filling_post_solve (LrgPhysicsConstraint *constraint,
                         LrgSolverBody        *a,
@@ -328,7 +363,7 @@ lrg_filling_post_solve (LrgPhysicsConstraint *constraint,
 		return;
 	turn[0] = (self->lever[1] * u - self->lever[2] * v) / whole;
 	turn[1] = (self->lever[0] * v - self->lever[2] * u) / whole;
-	size = hypot (turn[0], turn[1]);
+	size = sqrt (turn[0] * turn[0] + turn[1] * turn[1]);
 	if (!isfinite (size))
 		return;
 	if (size > 0.3)
@@ -375,17 +410,18 @@ lrg_filling_post_solve (LrgPhysicsConstraint *constraint,
 	}
 	if (self->kind == LRG_WEIGHT_FILLING_LIQUID)
 	{
-		/* small tanks calm down within some twenty swings: a hundredth of the
-		 * critical damping */
+		/* it calms down by the friction at its walls */
 		LrgDynBodyView view;
 
 		if (lrg_dyn_world_view_body (self->world, a->id, &view))
 		{
 			const gdouble g = sqrt (view.gravity[0] * view.gravity[0] + view.gravity[1] * view.gravity[1] + view.gravity[2] * view.gravity[2]);
-			const gfloat  keep = (gfloat) exp (-0.02 * sqrt (g * self->swing) * dt);
+			const gdouble rate = 2.0 * wall_damping (self, g) * sqrt (g * self->swing) * dt;
 
-			self->flow[0] *= keep;
-			self->flow[1] *= keep;
+			/* only what flows round is slowed here, and has to lose what all of it does */
+			for (i = 0; i < 2; i++)
+				if (self->extra[i] > 0.0)
+					self->flow[i] *= (gfloat) lrg_det_exp (-rate * MIN ((1.0 + self->extra[i]) / self->extra[i], 100.0));
 		}
 	}
 }
@@ -412,6 +448,10 @@ static void
 lrg_filling_init (LrgFilling *self)
 {
 	self->height = NAN;
+	self->heavier = 1.0;
+	self->damping = 1.0;
+	self->thickness = 1.0e-6;
+	self->pace = 1.0;
 	self->part = LRG_WEIGHT_NO_PART;
 }
 
@@ -464,6 +504,9 @@ struct _LrgWeightLink
 	guint             body;
 	GPtrArray        *fillings;
 	guint             version;
+	LrgWeightSettings *settings;   /* or NULL */
+	gboolean          moves;
+	gdouble           total;       /* kg it weighs whatever it is of; 0: not said */
 	LrgMass           applied;     /* what the world has, without what moves */
 };
 
@@ -492,6 +535,7 @@ lrg_weight_link_dispose (GObject *object)
 		g_object_remove_weak_pointer (G_OBJECT (self->world), (gpointer *) &self->world);
 	self->world = NULL;
 	g_clear_object (&self->weight);
+	g_clear_object (&self->settings);
 	G_OBJECT_CLASS (lrg_weight_link_parent_class)->dispose (object);
 }
 
@@ -513,12 +557,24 @@ static void
 lrg_weight_link_init (LrgWeightLink *self)
 {
 	self->fillings = g_ptr_array_new_with_free_func (g_object_unref);
+	self->moves = TRUE;
 }
 
 LrgWeightLink *
 lrg_weight_link_new (LrgWeight        *weight,
                      LrgDynamicsWorld *world,
                      guint             body)
+{
+	return _lrg_weight_link_new_by (weight, world, body, NULL, TRUE, 0.0);
+}
+
+LrgWeightLink *
+_lrg_weight_link_new_by (LrgWeight         *weight,
+                         LrgDynamicsWorld  *world,
+                         guint              body,
+                         LrgWeightSettings *settings,
+                         gboolean           moves,
+                         gdouble            total)
 {
 	LrgWeightLink *self;
 
@@ -528,6 +584,9 @@ lrg_weight_link_new (LrgWeight        *weight,
 	self->weight = g_object_ref (weight);
 	g_set_weak_pointer (&self->world, world);
 	self->body = body;
+	self->settings = settings != NULL ? g_object_ref (settings) : NULL;
+	self->moves = moves;
+	self->total = total;
 	lrg_weight_link_update (self, LRG_DYNAMICS_MASS_LEAVES, NULL);
 	return self;
 }
@@ -568,16 +627,17 @@ to_floats (const LrgMass *mass,
 
 static gboolean
 is_other (const LrgMass *a,
-          const LrgMass *b)
+          const LrgMass *b,
+          gdouble        room)
 {
 	const gdouble spin = a->inertia[0] + a->inertia[1] + a->inertia[2];
 	const gdouble size = a->mass > 0.0 ? sqrt (spin / a->mass) : 0.0;
 	guint         k;
 
-	if (fabs (a->mass - b->mass) > 1e-3 * a->mass)
+	if (fabs (a->mass - b->mass) > room * a->mass)
 		return TRUE;
 	for (k = 0; k < 6; k++)
-		if (fabs (a->inertia[k] - b->inertia[k]) > 1e-3 * spin || (k < 3 && fabs (a->center[k] - b->center[k]) > 1e-3 * size))
+		if (fabs (a->inertia[k] - b->inertia[k]) > room * spin || (k < 3 && fabs (a->center[k] - b->center[k]) > room * size))
 			return TRUE;
 	return FALSE;
 }
@@ -588,6 +648,8 @@ lrg_weight_link_update (LrgWeightLink         *self,
                         const gfloat          *velocity)
 {
 	const guint         version = lrg_weight_get_version (self->weight);
+	const WeightRules  *rules = _lrg_weight_settings_get_rules (self->settings);
+	gdouble             heavier;
 	LrgDynamicsBodyKind kind;
 	LrgMass             mass;
 	Moments             sum;
@@ -607,17 +669,22 @@ lrg_weight_link_update (LrgWeightLink         *self,
 	self->version = version;
 	if (!lrg_weight_get_mass (self->weight, &mass))
 		return FALSE;
+	heavier = self->total > 0.0 ? self->total / mass.mass : rules->weight_scale;
+	lrg_mass_scale (&mass, heavier);
 	_lrg_moments_from_mass (&sum, &mass);
 	for (i = 0; i < lrg_weight_get_n_parts (self->weight); i++)
 	{
 		LrgWeightFilling way = LRG_WEIGHT_FILLING_FIXED;
 		gdouble          rest = 0.0;
+		gdouble          thick = 1.0e-6;
 		guint            index;
 		LrgFilling      *filling = find_filling (self, i, &index);
 		LrgMass          inside;
 		Moments          m;
 
-		if (!_lrg_weight_part_moves (self->weight, i, &way, &rest) || !lrg_weight_get_filling (self->weight, i, &inside) ||
+		lrg_weight_get_filling (self->weight, i, &inside);
+		lrg_mass_scale (&inside, heavier);
+		if (!self->moves || !_lrg_weight_part_moves (self->weight, i, &way, &rest, &thick) || !(inside.mass > 0.0) ||
 		    /* there has to be something left that is a body */
 		    !(sum.m - inside.mass > 1e-3 * mass.mass))
 		{
@@ -667,9 +734,30 @@ lrg_weight_link_update (LrgWeightLink         *self,
 			g_ptr_array_add (self->fillings, filling);
 			others = TRUE;
 		}
+		if (isnan (rest))
+			rest = rules->rest_angle;
+		filling->heavier = heavier;
+		filling->damping = rules->moving_damping;
+		filling->pace = rules->moving_speed;
+		filling->thickness = thick;
 		filling->kind = way;
-		filling->grip = tan (MIN (rest, 89.0) * G_PI / 180.0);
-		look (filling);
+		filling->grip = lrg_det_sin (MIN (rest, 89.0) * G_PI / 180.0) / lrg_det_cos (MIN (rest, 89.0) * G_PI / 180.0);
+		{
+			const gdouble before = filling->mass;
+
+			look (filling);
+			/* what is poured in is as fast as it came and slows the rest down */
+			if (how == LRG_DYNAMICS_MASS_JOINS && velocity != NULL && filling->started && before > 0.0 && filling->mass > before)
+				for (k = 0; k < 3; k++)
+				{
+					const gfloat by = (gfloat) ((filling->mass - before) / filling->mass) * (velocity[k] - filling->velocity[k]);
+					guint        row;
+
+					filling->velocity[k] += by;
+					for (row = 0; row < 2; row++)
+						filling->flow[row] += by * filling->rows[row][k];
+				}
+		}
 		ride (filling, self->body, filling->mass);
 		/* the world does not see it in the mass of the body, so what sleeps has to
 		 * be told that it is fuller or emptier now */
@@ -693,7 +781,7 @@ lrg_weight_link_update (LrgWeightLink         *self,
 		}
 	}
 	_lrg_moments_to_mass (&sum, &mass);
-	if (!others && self->applied.mass > 0.0 && !is_other (&self->applied, &mass))
+	if (!others && self->applied.mass > 0.0 && !is_other (&self->applied, &mass, rules->keep_up))
 		return FALSE;
 	to_floats (&mass, center, inertia);
 	if (returned > 0.0)
@@ -707,6 +795,13 @@ lrg_weight_link_update (LrgWeightLink         *self,
 		return FALSE;
 	self->applied = mass;
 	return TRUE;
+}
+
+void
+_lrg_weight_link_forget (LrgWeightLink *self)
+{
+	self->version = 0;
+	memset (&self->applied, 0, sizeof self->applied);
 }
 
 guint

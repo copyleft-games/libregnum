@@ -20,6 +20,7 @@
 static const gchar text[] =
 	"type: level\n"
 	"name: store\n"
+	"materials: {weight: on, friction: on, fillings: on}\n"
 	"nodes:\n"
 	"  - name: Floor\n"
 	"    guid: e1000000-0000-4000-8000-000000000001\n"
@@ -451,7 +452,221 @@ test_condition (void)
 		lrg_weight_set_condition (w, 0, kinds, was);
 		lrg_weight_get_mass (w, &m);
 		near (m.mass, lrg_weight_component_get_mass (cube), 1e-6);
+		/* and what stands on it, besides */
+		lrg_condition_set (was, (guint) lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_FILM), 0.05);
+		lrg_weight_set_condition (w, 0, kinds, was);
+		lrg_weight_get_mass (w, &m);
+		physics_check ("weight", "The same with 0.05 kg/m2 of water standing on it", "sum", "kg", left + 0.024 + 0.012 + 0.5, m.mass, 2e-3);
 	}
+}
+
+static gdouble
+ask_seven (gpointer     substance,
+           const gchar *property,
+           gdouble      temperature,
+           gdouble      wetness,
+           gdouble      rate)
+{
+	(void) substance;
+	(void) temperature;
+	(void) wetness;
+	(void) rate;
+	return g_str_equal (property, "density") ? 700.0 : NAN;
+}
+
+/* values that are copied, asked and put together by hand */
+static void
+test_by_hand (void)
+{
+	g_autoptr(LrgLayers)          l = lrg_layers_new ();
+	g_autoptr(LrgLayers)          same = NULL;
+	g_autoptr(LrgLayers)          mine = lrg_layers_new ();
+	g_autoptr(LrgPhysicsShape)    box = lrg_physics_shape_new_box (0.5f, 0.5f, 0.5f);
+	g_autoptr(LrgWeight)          w = lrg_weight_new ();
+	g_autoptr(LrgMass)            m = lrg_mass_new ();
+	g_autoptr(LrgMass)            twin = NULL;
+	g_autoptr(GPtrArray)          lines = NULL;
+	g_autoptr(LrgWeightComponent) alone = lrg_weight_component_new ("oak");
+	g_autoptr(LrgDynamicsWorld)   world = lrg_dynamics_world_new ();
+	g_autoptr(LrgWorld3D)         level_world = NULL;
+	g_autoptr(LrgLevel)           level = load (&level_world);
+	const gfloat                  way[3] = { 1, 0, 0 }, q[4] = { 0, 0, 0, 1 }, p[3] = { 0, 0, 0 };
+	LrgHandling                   h, *h2;
+	LrgShelf                      shelf, *shelf2;
+	LrgTouchSide                  side, *side2;
+	LrgTouch                      touch, *touch2;
+	LrgWeightLine                *line;
+	LrgMass                       part;
+	guint                         a, b, floor_body;
+
+	lrg_layers_add (l, "steel", 0.001, 1.0);
+	lrg_layers_add (l, "nothing-of-the-kind", LRG_LAYERS_REST, 0.5);
+	same = lrg_layers_ref (l);
+	g_assert_true (same == l);
+	near (lrg_layers_get_thickness (l, 0), 0.001, 0);
+	g_assert_true (isinf (lrg_layers_get_thickness (l, 1)));
+	g_assert_true (lrg_layers_is_known (l, 0));
+	g_assert_false (lrg_layers_is_known (l, 1));
+	g_assert_false (lrg_layers_is_known (l, 7));
+	near (lrg_layers_ask (l, 0, "density", 293.15, 0, 0), 7850.0, 0);
+	g_assert_true (isnan (lrg_layers_ask (l, 1, "density", 293.15, 0, 0)));
+	g_assert_null (lrg_layers_get_substance (l, 0));
+
+	lrg_layers_add_asking (mine, "mine", LRG_LAYERS_REST, 1.0, ask_seven, NULL, NULL);
+	g_assert_cmpuint (lrg_weight_add_part (w, "block", box, mine, NULL, NULL), ==, 0);
+	lrg_mass_init_point (m, 10.0, NULL);
+	a = lrg_weight_add_item (w, "stone", m);
+	lrg_mass_scale (m, 2.0);
+	lrg_weight_set_item (w, a, m);
+	g_assert_cmpuint (lrg_weight_get_n_parts (w), ==, 2);
+	g_assert_true (lrg_weight_get_part_mass (w, 0, &part));
+	near (part.mass, 700.0, 1e-9);
+	g_assert_true (lrg_weight_get_part_mass (w, a, &part));
+	near (part.mass, 20.0, 1e-9);
+	g_assert_false (lrg_weight_get_part_mass (w, 9, &part));
+	twin = lrg_mass_copy (m);
+	near (twin->mass, 20.0, 0);
+	lrg_mass_free (lrg_mass_copy (m));
+	lrg_layers_unref (lrg_layers_ref (l));
+	lrg_weight_set_filling_layers (w, 0, mine, 0.5, LRG_WEIGHT_FILLING_FIXED);
+	g_assert_false (lrg_weight_get_filling (w, 0, &part));       /* it is solid */
+	lines = lrg_weight_explain (w);
+	line = lrg_weight_line_copy (g_ptr_array_index (lines, 0));
+	g_assert_cmpstr (line->text, ==, "block");
+	lrg_weight_line_free (line);
+
+	/* belongs to nothing yet */
+	near (lrg_weight_component_get_mass (alone), 0.0, 0);
+	g_assert_null (lrg_weight_component_get_weight (alone));
+
+	run (level_world, 0.1);
+	g_assert_true (lrg_weight_component_get_handling (weight_of (level_world, "Cube"), way, 0.1, -1.0, &h));
+	near (h.push, 62.8 * G * 0.55, 0.01);
+	near (h.tip, 62.8 * G * 0.1 / 0.1, 0.01);
+	h2 = lrg_handling_copy (&h);
+	near (h2->weight, h.weight, 0);
+	lrg_handling_free (h2);
+	g_assert_true (lrg_rigid_body_component_get_mass_given (LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (level_world, "Typed"), LRG_TYPE_RIGID_BODY_COMPONENT))));
+	g_assert_false (lrg_rigid_body_component_get_mass_given (LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (level_world, "Cube"), LRG_TYPE_RIGID_BODY_COMPONENT))));
+
+	g_assert_false (lrg_shelf_init (&shelf, mine, 1.0, 0.2, 0.02, 1.0, G));
+	shelf2 = lrg_shelf_copy (&shelf);
+	lrg_shelf_free (shelf2);
+	lrg_touch_side_init (&side, l, 293.15, 0, 0);
+	side2 = lrg_touch_side_copy (&side);
+	lrg_touch_init (&touch, &side, side2);
+	lrg_touch_side_free (side2);
+	touch2 = lrg_touch_copy (&touch);
+	touch2->friction = touch2->friction_at_rest = 0.0;
+	/* a pair of which somebody has measured that it slips */
+	lrg_dynamics_world_add_body (world, box, LRG_DYNAMICS_BODY_STATIC, 0, p, q, &floor_body, NULL);
+	lrg_dynamics_world_add_body (world, box, LRG_DYNAMICS_BODY_DYNAMIC, 5, (const gfloat[3]) { 0, 1, 0 }, q, &b, NULL);
+	lrg_touches_set_body (lrg_touches_get (world), floor_body, &side, 0);
+	lrg_touches_set_body (lrg_touches_get (world), b, &side, 0);
+	lrg_touches_set_pair (lrg_touches_get (world), floor_body, b, touch2);
+	lrg_touch_free (touch2);
+	{
+		const gfloat g[3] = { 0, (gfloat) -G, 0 }, v[3] = { 0.2f, 0, 0 };
+		gfloat       now[3];
+		guint        i;
+
+		lrg_dynamics_world_set_gravity (world, g, NULL);
+		lrg_dynamics_world_set_damping (world, b, 0, 0, NULL);
+		lrg_dynamics_world_set_linear_velocity (world, b, v, NULL);
+		for (i = 0; i < 60; i++)
+			lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+		lrg_dynamics_world_get_linear_velocity (world, b, now, NULL);
+		near (now[0], 0.2, 1e-3);
+		lrg_touches_set_pair (lrg_touches_get (world), floor_body, b, NULL);
+		for (i = 0; i < 60; i++)
+			lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+		lrg_dynamics_world_get_linear_velocity (world, b, now, NULL);
+		near (now[0], 0.0, 1e-3);
+	}
+}
+
+/* the materials of the library, without anybody who says otherwise */
+static void
+test_library (void)
+{
+	g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (0.5f, 0.5f, 0.5f);
+	g_autoptr(LrgWeight)       w = NULL;
+	g_autoptr(LrgLayers)       oak = NULL;
+	g_auto(GStrv)              names = NULL;
+	LrgMass                    m;
+	guint                      i;
+
+	lrg_layers_set_finder (NULL, NULL, NULL, NULL, NULL);
+	w = lrg_weight_new_simple (box, "mild-steel", NULL);
+	lrg_weight_get_mass (w, &m);
+	near (m.mass, 7850.0, 1e-6);
+	oak = lrg_layers_new_from_text ("oak", NULL);
+	g_assert_cmpstr (lrg_substance_get_name (lrg_layers_get_substance (oak, 0)), ==, "oak");
+	/* every one of them can be weighed and touched */
+	names = lrg_substance_library_list (lrg_substance_library_get_default ());
+	g_assert_cmpuint (g_strv_length (names), >, 100);
+	for (i = 0; names[i] != NULL; i++)
+	{
+		g_autoptr(LrgLayers) l = lrg_layers_new ();
+		LrgTouchSide         a, b;
+		LrgTouch             t;
+		gdouble              e;
+
+		if (g_str_equal (names[i], "none"))
+			continue;
+		lrg_layers_add (l, names[i], LRG_LAYERS_REST, 1.0);
+		lrg_weight_set_layers (w, 0, l);
+		g_assert_true (lrg_weight_get_mass (w, &m));
+		g_assert_true (lrg_touch_side_init (&a, l, 293.15, 0, 0));
+		g_assert_true (lrg_touch_side_init (&b, oak, 293.15, 0, 0));
+		lrg_touch_init (&t, &a, &b);
+		e = lrg_touch_get_restitution (&t, 3.0, m.mass, 0.6);
+		if (!(e >= 0.0 && e <= 1.0) || !(t.friction >= 0.0 && t.friction < 3.0))
+			g_error ("%s: bounce %g, friction %g", names[i], e, t.friction);
+	}
+	/* sliding on ice is what is known of the pair, not a mean of two numbers */
+	{
+		static const struct
+		{
+			const gchar *of;
+			gdouble      ice;
+			gdouble      want;
+			const gchar *what;
+			const gchar *source;
+		} slides[3] = {
+			{ "rubber", 1.0, 0.10, "Rubber slides on asphalt under ice at -5 C and loses", "0.1 g, pair rubber on ice" },
+			{ "mild-steel", 1.0, 0.02, "Steel does and loses", "0.02 g, pair metal on ice" },
+			{ "rubber", 0.0, 0.75, "Rubber slides on the asphalt itself and loses", "0.75 g, pair rubber on asphalt" }
+		};
+
+		for (i = 0; i < 3; i++)
+		{
+			g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+			g_autoptr(LrgPhysicsShape)  road = lrg_physics_shape_new_box (50.0f, 0.5f, 50.0f);
+			g_autoptr(LrgPhysicsShape)  block = lrg_physics_shape_new_box (0.2f, 0.05f, 0.2f);
+			g_autoptr(LrgLayers)        asphalt = lrg_layers_new_from_text ("asphalt", NULL);
+			g_autoptr(LrgLayers)        stuff = lrg_layers_new_from_text (slides[i].of, NULL);
+			const gfloat                g[3] = { 0, (gfloat) -G, 0 }, under[3] = { 0, -0.5f, 0 }, on[3] = { 0, 0.05f, 0 }, fast[3] = { 8.0f, 0, 0 };
+			gfloat                      v[3];
+			guint                       ground, body, n;
+
+			lrg_dynamics_world_set_gravity (world, g, NULL);
+			lrg_dynamics_world_add_body (world, road, LRG_DYNAMICS_BODY_STATIC, 0, under, NULL, &ground, NULL);
+			lrg_dynamics_world_add_body (world, block, LRG_DYNAMICS_BODY_DYNAMIC, 5, on, NULL, &body, NULL);
+			lrg_dynamics_world_set_damping (world, body, 0, 0, NULL);
+			g_assert_true (lrg_touches_set_body_layers (lrg_touches_get (world), ground, asphalt, 268.15, 0, slides[i].ice));
+			g_assert_true (lrg_touches_set_body_layers (lrg_touches_get (world), body, stuff, 268.15, 0, 0));
+			/* it is at rest at first and is then thrown */
+			for (n = 0; n < 10; n++)
+				lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+			lrg_dynamics_world_set_linear_velocity (world, body, fast, NULL);
+			for (n = 0; n < 60; n++)
+				lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+			lrg_dynamics_world_get_linear_velocity (world, body, v, NULL);
+			physics_check ("weight", slides[i].what, slides[i].source, "m/s2", slides[i].want * G, 8.0 - v[0], 0.03 * slides[i].want * G);
+		}
+	}
+	test_substances_use ();
 }
 
 /* long and short steps, and nothing for nothing */
@@ -494,6 +709,8 @@ main (int   argc,
 	g_test_add_func ("/weight-level/shelf", test_shelf);
 	g_test_add_func ("/weight-level/others", test_others);
 	g_test_add_func ("/weight-level/condition", test_condition);
+	g_test_add_func ("/weight-level/by-hand", test_by_hand);
+	g_test_add_func ("/weight-level/library", test_library);
 	g_test_add_func ("/weight-level/steps", test_steps);
 	return g_test_run ();
 }

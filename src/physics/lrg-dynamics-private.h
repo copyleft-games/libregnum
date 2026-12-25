@@ -132,7 +132,7 @@ G_GNUC_INTERNAL gboolean lrg_dyn_constraint_take_dirty (LrgPhysicsConstraint *se
 #define LRG_DYN_MANIFOLD_TOUCHING (1u << 1)  /* some point has depth > 0 */
 #define LRG_DYN_MANIFOLD_ACTIVE   (1u << 2)  /* solved this substep */
 #define LRG_DYN_MANIFOLD_SLIDING  (1u << 3)  /* it slid at the end of the last one; only with a pair function */
-#define LRG_DYN_MANIFOLD_BOUNCE   (1u << 4)  /* it comes back up when it has touched; restitution is the speed, m/s */
+#define LRG_DYN_MANIFOLD_PAIR     (1u << 4)  /* goes by the pair function: its points know due and usual */
 
 /* One velocity row (Jolt's AxisConstraintPart): the angular Jacobian
  * terms r x d and I^-1 (r x d) of both bodies, cached at setup so an
@@ -164,6 +164,11 @@ typedef struct
 
 	/* accumulated impulse (warm started) */
 	gfloat  normal_impulse;
+
+	/* bounce (0.36), only with a pair function */
+	gfloat  bounce;            /* m/s to part with in this substep, 0: none */
+	gfloat  due;               /* m/s it comes back with when it has touched */
+	gfloat  usual;             /* normal_impulse as far as it is a load and no blow */
 } LrgDynContactPoint;
 
 typedef struct
@@ -207,7 +212,8 @@ typedef struct
 	 * which the normal force acts ahead of a rolling body. */
 	gfloat              rolling;
 	gfloat              roll_impulse[3];
-	gfloat              bounce;      /* m/s to part with in this substep, 0: none */
+	gfloat              carried;     /* N, a mean over a few substeps */
+	gfloat              sink;        /* how far one lies in the other where that is soft, m; 0 without a pair function */
 } LrgDynManifold;
 
 /* Velocity-level setup of one manifold for a substep of @dt. */
@@ -259,6 +265,37 @@ G_GNUC_INTERNAL void     lrg_dyn_world_set_riding (LrgDynamicsWorld *self,
                                                    guint64           who,
                                                    gfloat            mass,
                                                    const gfloat     *place);
+
+/* What presses on what: @on is a body, @by the one that touches it, @force what that
+ * does to @on in N at @point, @closing how fast they came together before that, m/s.  For every point at which two touch and for both of them,
+ * also while they sleep. */
+typedef void (*LrgDynPressFunc) (guint         on,
+                                 guint         by,
+                                 const gfloat *force,
+                                 const gfloat *point,
+                                 gfloat        closing,
+                                 gpointer      user_data);
+
+G_GNUC_INTERNAL void     lrg_dyn_world_foreach_press (LrgDynamicsWorld *self,
+                                                      LrgDynPressFunc   func,
+                                                      gpointer          user_data);
+
+/* Gives a body that does not move by itself another shape, which has to have as many
+ * parts and to differ by hairs from the one before: who stands on it goes on standing
+ * with the same grip.  FALSE when it has to be done with
+ * lrg_dynamics_world_set_shape(). */
+G_GNUC_INTERNAL gboolean lrg_dyn_world_bend_shape (LrgDynamicsWorld *self,
+                                                   guint             body_id,
+                                                   LrgPhysicsShape  *shape);
+
+/* Has light things bear heavy ones: a body that stands on something and carries more
+ * than @ratio times its own mass goes into the solver with a @ratio-th of that.  The
+ * solver passes loads on from contact to contact, which takes about as many rounds as
+ * one is heavier than the other; without this a safe falls through a cardboard box.
+ * Each call with a @ratio above 0 has to be taken back by one with 0; the smallest that
+ * was given counts. */
+G_GNUC_INTERNAL void     lrg_dyn_world_bear (LrgDynamicsWorld *self,
+                                             gfloat            ratio);
 
 /* The acceleration that everything falls with. */
 G_GNUC_INTERNAL void     lrg_dyn_world_get_gravity (LrgDynamicsWorld *self,

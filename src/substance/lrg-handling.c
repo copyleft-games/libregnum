@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "lrg-handling.h"
+#include "lrg-weight-settings.h"
 
 G_DEFINE_BOXED_TYPE (LrgHandling, lrg_handling, lrg_handling_copy, lrg_handling_free)
 G_DEFINE_BOXED_TYPE (LrgShelf, lrg_shelf, lrg_shelf_copy, lrg_shelf_free)
@@ -92,19 +93,7 @@ lrg_handling_get_push_force (gdouble  traction,
                              gboolean braced,
                              gdouble  body_mass)
 {
-	gdouble force;
-
-	if (!(traction > 0.0) || !(body_mass > 0.0))
-		return 0.0;
-	if (braced)
-		force = 500.0;
-	else if (traction < 0.3)
-		force = 100.0;
-	else if (traction < 0.6)
-		force = 100.0 + (traction - 0.3) / 0.3 * 100.0;
-	else
-		force = 200.0 + (MIN (traction, 0.9) - 0.6) / 0.3 * 100.0;
-	return MIN (force, traction * body_mass * 9.80665);
+	return lrg_weight_settings_get_push_force (NULL, traction, braced, body_mass);
 }
 
 gdouble

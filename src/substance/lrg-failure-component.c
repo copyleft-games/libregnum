@@ -18,6 +18,7 @@
 #include "lrg-mass.h"
 #include "lrg-substance-bridge.h"
 #include "lrg-weight-component.h"
+#include "lrg-weight-component-private.h"
 #include "../air/lrg-air-report-private.h"
 #include "../air/lrg-air-surface-component-private.h"
 #include "../core/lrg-math3d.h"
@@ -1001,7 +1002,11 @@ lighten (LrgFailureComponent *self)
 			(void) lrg_weight_take_away (thing, &piece);
 		}
 	}
-	else if (body != NULL && self->dynamics != NULL && self->bound != G_MAXUINT)
+	/* a body that goes by its weight3d follows by itself; what breaks to pieces later
+	 * shares out what is left of it there */
+	if (_lrg_weight_component_of (entity) != NULL && !(body != NULL && lrg_rigid_body_component_get_mass_given (LRG_RIGID_BODY_COMPONENT (body))))
+		return;
+	if (body != NULL && self->dynamics != NULL && self->bound != G_MAXUINT)
 	{
 		const gdouble now = lrg_dynamics_world_get_mass (self->dynamics, self->bound);
 
@@ -1433,6 +1438,13 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 	lrg_failure_sheet_set_support (sheet, self->held, self->backed, self->grain * G_PI / 180.0);
 	sheet_matrix (self, frame);
 	lrg_failure_sheet_set_transform (sheet, frame);
+	/* what falls to pieces works them out of the box it is; with a scar it is none */
+	{
+		LrgComponent *whole = lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_COMPONENT);
+
+		if (whole != NULL && lrg_component_get_enabled (whole))
+			(void) lrg_destructible_component_prepare (LRG_DESTRUCTIBLE_COMPONENT (whole), NULL);
+	}
 	if (!lrg_destruction_world_add (lrg_world3d_get_destruction (world), LRG_DESTRUCTIBLE (sheet), error))
 		return FALSE;
 	self->sheet = g_steal_pointer (&sheet);
