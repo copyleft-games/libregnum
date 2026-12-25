@@ -344,6 +344,28 @@ test_light_registration (void)
 	assert_vec3 (desc->position, -4.0f, 0.0f, 0.0f);
 	g_clear_pointer (&lights, g_ptr_array_unref);
 
+	/* An entity that is switched off takes its light along, and so does one
+	 * further up, though nothing below it is updated any more */
+	{
+		LrgEntity3D             *parent = add_entity (world, "boat", 0.0f, 0.0f, 0.0f);
+		g_autoptr(LrgRenderList) list = lrg_render_list_new ();
+		guint                    k;
+
+		g_assert_true (lrg_entity3d_set_parent (e, parent, FALSE));
+		for (k = 0; k < 4; k++)
+		{
+			const gboolean on = (k & 1u) != 0;
+
+			lrg_entity3d_set_active (k < 2 ? e : parent, on);
+			lrg_world3d_late_update (world, 0.016f);
+			lights = lrg_world3d_get_lights (world);
+			g_assert_cmpint (((const LrgLight3DDesc *) g_ptr_array_index (lights, 0))->enabled, ==, on);
+			g_clear_pointer (&lights, g_ptr_array_unref);
+			lrg_world3d_collect_render (world, NULL, list);
+			g_assert_cmpuint (lrg_render_list_get_n_lights (list), ==, on ? 1 : 0);
+		}
+	}
+
 	/* Property edits apply at once */
 	lrg_light_component_set_intensity (light, 7.0f);
 	lights = lrg_world3d_get_lights (world);

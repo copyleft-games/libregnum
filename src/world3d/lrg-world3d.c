@@ -2546,6 +2546,29 @@ collect_render_visit (LrgEntity3D *entity,
 	return TRUE;
 }
 
+/*
+ * light_look:
+ *
+ * A light of a component is on while its entity takes part.  Nobody tells it
+ * when that changes, least of all by an entity further up, so it is looked at
+ * when lights are asked for.
+ */
+static const LrgLight3DDesc *
+light_look (LrgWorld3D *self,
+            guint       index)
+{
+	LrgLight3DDesc *light;
+	LrgEntity3D *entity;
+
+	light = (LrgLight3DDesc *)g_ptr_array_index (self->lights, index);
+	if (light->source == NULL || !LRG_IS_COMPONENT (light->source))
+		return light;
+	entity = lrg_component_get_entity (LRG_COMPONENT (light->source));
+	light->enabled = lrg_component_get_enabled (LRG_COMPONENT (light->source)) &&
+	                 (entity == NULL || lrg_entity3d_is_active_in_hierarchy (entity));
+	return light;
+}
+
 void
 lrg_world3d_collect_render (LrgWorld3D    *self,
                             LrgCamera     *camera,
@@ -2601,7 +2624,7 @@ lrg_world3d_collect_render (LrgWorld3D    *self,
 	{
 		const LrgLight3DDesc *light;
 
-		light = (const LrgLight3DDesc *)g_ptr_array_index (self->lights, i);
+		light = light_look (self, i);
 		if (light->enabled && (light->layer_mask & mask) != 0)
 			lrg_render_list_add_light (list, light);
 	}
@@ -2869,7 +2892,7 @@ lrg_world3d_get_lights (LrgWorld3D *self)
 
 	out = g_ptr_array_sized_new (self->lights->len);
 	for (i = 0; i < self->lights->len; i++)
-		g_ptr_array_add (out, g_ptr_array_index (self->lights, i));
+		g_ptr_array_add (out, (gpointer)light_look (self, i));
 	return out;
 }
 
