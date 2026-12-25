@@ -181,6 +181,35 @@ test_cloth (void)
 	g_assert_cmpstr (mark.name, !=, "fibre");
 	mark = shoot ("cotton", 0.004, 0.008, 360.0);
 	g_assert_cmpstr (mark.name, ==, "fibre");
+	{
+		/* a shirt, jeans, a thick towel, a rug, a scarf: some joules.  No less than the patch
+		 * that goes along with the bullet has then; and none stops what 5 kg/m2 of aramid just stops */
+		static const struct { const gchar *of; gdouble thick; } worn[] = { { "cotton", 0.0003 }, { "denim", 0.0008 }, { "cotton", 0.002 }, { "wool", 0.004 }, { "silk", 0.0002 } };
+		gdouble before;
+		guint   i;
+
+		for (i = 0; i < G_N_ELEMENTS (worn); i++)
+		{
+			const gdouble patch = 0.5 * lrg_substance_ask (get (worn[i].of), "density", 293.15, 0.0, 0.0) * worn[i].thick * 0.25 * G_PI * 0.009 * 0.009 * 360.0 * 360.0;
+			gdouble       costs;
+
+			mark = shoot (worn[i].of, worn[i].thick, 0.008, 360.0);
+			costs = 0.5 * 0.008 * (360.0 * 360.0 - mark.speed_out * mark.speed_out);
+			g_test_message ("%s, %.1f mm: %.1f J of 518", worn[i].of, 1000.0 * worn[i].thick, costs);
+			g_assert_true (mark.through);
+			g_assert_cmpfloat (costs, >, patch);
+			g_assert_cmpfloat (costs, <, 20.0);
+		}
+		/* what is faster comes out faster, over the whole of it */
+		for (i = 0, before = 0.0; i < 60; i++)
+		{
+			mark = shoot ("aramid-cloth", 0.003, 0.008, 100.0 + 15.0 * i);
+			if (!mark.through)
+				continue;
+			g_assert_cmpfloat (mark.speed_out, >=, before);
+			before = mark.speed_out;
+		}
+	}
 }
 
 /* What each of them does is what it would in life, by its numbers alone. */

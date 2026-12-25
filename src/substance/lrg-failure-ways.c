@@ -770,6 +770,20 @@ way_fibre (const LrgFailureCase *about,
 	mark->cost = 0.5 * load->mass * mark->limit * mark->limit;
 	if (energy > mark->cost)
 	{
+		/* What pulls along a thread runs along it as fast as sound does.  From a speed on it
+		 * is stretched too far at once and breaks where it is hit, before the rest of the
+		 * cloth has heard of it (Smith, McCrackin and Schiefer 1958): V^2 = c^2 (2 e sqrt
+		 * (e (1 + e)) - e^2).  Then the bullet pays for the threads it breaks and for the
+		 * piece it takes along, which gets its speed; between its limit and there it pays
+		 * by degrees less, as is measured (Shim, Tan and Tay 1995). */
+		const gdouble stretch = CLAMP (stuff.stretch, 1e-4, 1.0);
+		const gdouble sound = sqrt (stuff.stiffness / fibre);
+		const gdouble snaps = sound * sqrt (MAX (2.0 * stretch * sqrt (stretch * (1.0 + stretch)) - stretch * stretch, 0.0));
+		const gdouble heavy = stuff.density * about->path;
+		const gdouble threads = heavy * load->diameter * load->diameter * (1.0 + 2.0 * K (about, CLOTH_REACH)) * stuff.tensile * stretch / (2.0 * fibre);
+		const gdouble fast = MIN (threads + heavy * face (load) * load->speed * load->speed, mark->cost);
+
+		mark->cost += (snaps > mark->limit ? MIN ((load->speed - mark->limit) / (snaps - mark->limit), 1.0) : 1.0) * (fast - mark->cost);
 		mark->way = LRG_FAILURE_WAY_HOLE;
 		mark->through = TRUE;
 		mark->speed_out = sqrt (2.0 * (energy - mark->cost) / load->mass);

@@ -49,6 +49,7 @@ static const struct
 	{ "cloth-curve-power", 0.146, 0.0, 3.0, "the same, its power" },
 	{ "cloth-point", 0.7, 0.01, 1.0, "how much less cloth stops a point (a guess)" },
 	{ "thread-by-cloth", 2.5, 0.1, 100.0, "strength of a thread by that of its cloth, by weight: half lie along, a fifth goes in weaving (a guess)" },
+	{ "cloth-reach", 1.0, 0.0, 100.0, "calibres of a thread to each side that a fast bullet stretches until it breaks (a guess)" },
 	{ "rubber-closes", 1.1, 0.0, 1.5, "how much of a hole what stretches takes back (a guess)" },
 	{ "rubber-cut", 0.6, 0.0, 10.0, "length of the cut that stays in rubber, in calibres (a guess)" },
 	{ "glass-crushed", 0.5, 0.001, 10.0, "what broken glass bears, by whole glass (after Osnes et al. 2021)" },

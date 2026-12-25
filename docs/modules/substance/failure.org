@@ -152,6 +152,7 @@ An =LrgFailureMark= for each layer: which way it gave, limit speed, depth, holes
 | =cloth-curve-power= | 0.146 | the same, its power |
 | =cloth-point= | 0.7 | how much less cloth stops a point (a guess) |
 | =thread-by-cloth= | 2.5 | strength of a thread by that of its cloth, by weight: half lie along, a fifth goes in weaving (a guess) |
+| =cloth-reach= | 1.0 | calibres of a thread to each side that a fast bullet stretches until it breaks (a guess) |
 | =rubber-closes= | 1.1 | how much of a hole what stretches takes back (a guess) |
 | =rubber-cut= | 0.6 | length of the cut that stays in rubber, in calibres (a guess) |
 | =glass-crushed= | 0.5 | what broken glass bears, by whole glass (after Osnes et al. 2021) |
@@ -254,6 +255,7 @@ Fitted: wood to balls of steel in cross-laminated spruce and pine (Sanborn et al
 
 *Not known, or not right*:
 - Near its limit a bullet comes out of steel slower than UFC says (157 for 201 m/s behind 3 mm): there some 5 % more limit is a quarter less speed. The one measurement for 2 mm is slower still than that rule.
+- /Cloth/ stops a bullet by Cunniff's rule, whose curve is fitted to aramid. A faster one breaks each thread where it hits, once its speed is above that at which the thread is stretched too far at once (Smith, McCrackin and Schiefer 1958: 2 e \sqrt{e (1 + e)} - e^{2} times the square of the speed of sound in it), and pays for the threads and for the patch it takes along: 9 mm at 360 m/s loses 2 J in a shirt, 6 in jeans, 13 in cotton of 1.1 kg/m^{2}. The patch is mechanics, the threads a guess; no measurement for cotton or wool was found.
 - No measurement was found for 9 mm on plain glass or rubber, for brick, or for bread, down, gold and the like: those are laws made for other things.
 - Sand stops a bullet a quarter too late. Snow, mud and clay are guesses.
 - A scar on a curved shape has no petals, and what broke out is measured from the plane that touches it there.
