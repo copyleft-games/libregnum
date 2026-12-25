@@ -9,7 +9,7 @@
  * first, frame by frame alike, and what is printed is the difference as well as both.
  * Nobody moves but by breathing.
  *
- *   wound-street [--people 40] [--frames 300] [--picture FILE.png] [--far 0]
+ *   wound-street [--people 40] [--frames 300] [--picture FILE.png] [--far 0] [--off PART]
  */
 
 #include <libregnum.h>
@@ -21,6 +21,8 @@
 #include <time.h>
 
 extern void glFinish (void);
+
+static gchar *without_part = NULL;
 
 typedef enum { PHASE_QUIET, PHASE_FIRST, PHASE_HITS, PHASE_AFTER, N_PHASES } Phase;
 
@@ -113,6 +115,8 @@ run_street (LrgWorld3DRenderer *renderer,
 		const gfloat                  at[3] = { 0.9f * (gfloat) (i / row) - 1.6f, 0.0f, 0.75f * ((gfloat) (i % row) - 0.5f * (gfloat) (row - 1)) };
 
 		g_object_set (wound, "outfit-path", "data/wound/shirt.outfit.yaml", "flinch", 0.0f, NULL);
+		if (without_part != NULL)
+			g_object_set (wound, without_part, LRG_WOUND_SWITCH_OFF, NULL);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (looks));
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (wound));
 		lrg_entity3d_set_position (entity, at);
@@ -205,6 +209,7 @@ main (int   argc,
 		{ "people", 'n', 0, G_OPTION_ARG_INT, &people, "How many (default: 40)", "N" },
 		{ "frames", 'f', 0, G_OPTION_ARG_INT, &frames, "Frames after the last hit (default: 300)", "N" },
 		{ "picture", 'o', 0, G_OPTION_ARG_FILENAME, &picture, "Write the last picture", "FILE" },
+		{ "off", 0, 0, G_OPTION_ARG_STRING, &without_part, "One of drops, soaking, pools, smears that is not shown", "PART" },
 		{ "far", 0, 0, G_OPTION_ARG_DOUBLE, &far, "Metres further away (default: 0)", "M" },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
 	};

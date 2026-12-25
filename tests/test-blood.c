@@ -206,6 +206,53 @@ test_drying (void)
 	check_sum (floor);
 }
 
+/* Minutes until so much blood on 1 cm2 of plastic is dry. */
+static gdouble
+minutes_dry (gdouble volume,
+             gdouble temperature,
+             gdouble humidity,
+             gdouble transfer)
+{
+	g_autoptr(LrgBloodFloor) floor = lrg_blood_floor_new (origin, up);
+	const gfloat             at[3] = { 0.32f, 0.0f, 0.32f };
+	LrgBloodTotals           t;
+	gdouble                  minutes = 0.0;
+
+	lrg_blood_floor_set_air (floor, lrg_surface_drops_get_vapour_difference (temperature, temperature, humidity), transfer);
+	lrg_blood_floor_pour (floor, at, 0.00564, volume);
+	do
+	{
+		lrg_blood_floor_advance (floor, 15.0);
+		minutes += 0.25;
+		lrg_blood_floor_get_totals (floor, &t);
+	}
+	while (t.dried < 0.97 * 0.77 * t.added && minutes < 3000.0);
+	return minutes;
+}
+
+/* How long small stains take, by how thick they are and by the air (Van Oorshot, McArdle,
+ * Goodwin and others: 15 and 30 ul on 1 cm2 of plastic). */
+static void
+test_small (void)
+{
+	const gdouble thin = minutes_dry (15e-9, 295.0, 0.60, 0.003);
+	const gdouble thick = minutes_dry (30e-9, 295.0, 0.60, 0.003);
+	const gdouble cold = minutes_dry (15e-9, 277.0, 0.60, 0.003);
+	const gdouble hot = minutes_dry (15e-9, 313.0, 0.40, 0.003);
+	const gdouble windy = minutes_dry (15e-9, 295.0, 0.60, 0.02);
+
+	g_test_message ("15 ul %.0f min, 30 ul %.0f, cold %.0f, hot %.0f, in wind %.0f", thin, thick, cold, hot, windy);
+	physics_check ("wounds", "minutes until 15 ul of blood on 1 cm2 are dry, 22 degrees, 60 % damp", "van Oorshot et al., DNA transfer: 54.1 to 73.1", "min", 63.6, thin, 19.0);
+	physics_check ("wounds", "the same at 4 degrees, by that", "van Oorshot et al.: half times 19.7 (13.5 to 36.1) by 8.3 min", "", 2.37, cold / thin, 1.2);
+	physics_check ("wounds", "the same at 40 degrees, 40 % damp, by that", "van Oorshot et al.: half times 4.2 (2.8 to 8.1) by 8.3 min", "", 0.51, hot / thin, 0.3);
+	/* from as large a face as much water goes in a time: twice as much blood takes twice as
+	 * long here, and hardly longer there */
+	physics_off ("wounds", "30 ul on as much, by 15 ul", "van Oorshot et al.: 63.1 to 81.7 by 54.1 to 73.1 min", "", 1.14, thick / thin, 0.25, 0.9);
+	/* damper air is slower, wind faster */
+	g_assert_cmpfloat (minutes_dry (15e-9, 295.0, 0.90, 0.003), >, 2.0 * thin);
+	g_assert_cmpfloat (windy, <, 0.5 * thin);
+}
+
 /* Tile lets it stand, soil drinks it, carpet is between them. */
 static void
 test_floors (void)
@@ -698,6 +745,7 @@ main (int    argc,
 	g_test_add_func ("/blood/spatter", test_spatter);
 	g_test_add_func ("/blood/pool", test_pool);
 	g_test_add_func ("/blood/drying", test_drying);
+	g_test_add_func ("/blood/small", test_small);
 	g_test_add_func ("/blood/floors", test_floors);
 	g_test_add_func ("/blood/round", test_round);
 	g_test_add_func ("/blood/rain", test_rain);

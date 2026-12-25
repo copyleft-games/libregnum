@@ -425,8 +425,10 @@ test-made-of /made-of/dries
 test-made-of /made-of/bounce
 test-made-of-fire /made-of-fire/creep
 test-wound /wound/gelatine
+test-wound /wound/before
 test-blood /blood/drops
 test-blood /blood/drying
+test-blood /blood/small
 test-wound-cloth /wound-cloth/drop
 test-wound-cloth /wound-cloth/drying"
 tmp=$(mktemp -d) || exit 1

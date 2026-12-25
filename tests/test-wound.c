@@ -134,6 +134,15 @@ test_gelatine (void)
 	physics_check ("wounds", "energy 9 mm NATO leaves in the first 15 cm of gelatine", "Gaylord et al. 2013: 172 foot pounds", "J",
 	               233.2, before - lrg_load_get_energy (&bullet), 47.0);
 
+	/* .45 full metal jacket, 230 grains at 839 feet per second: it went through 31 inches of
+	 * 10 % gelatine and on into a vest, so that is the least.  Ours turns over after 15 cm
+	 * (neck-round, a guess), and one that never does would come 760 mm deep; but then 9 mm
+	 * NATO would leave too little in the first 15 cm.  One of both laws is too simple. */
+	lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_ROUND, 0.0149, 0.01143, 255.7, 100e6);
+	bullet.length = 0.0168;
+	send (&bullet, &turned, &across, &given, &deep);
+	physics_off ("wounds", ".45 full metal jacket at 256 m/s in 10 % gelatine, at least", "Shooting Illustrated 2011: more than 31 inches", "mm", 787.0, 1e3 * deep, 118.0, 320.0);
+
 	/* 5.56 mm M855, 62 grains, 2850 feet per second: two profiles in Roberts 2008 (NDIA),
 	 * read off his picture: necks of 8 and 18.5 cm, 30 and 40 cm deep in all */
 	bullet = rifle (0.00402, 0.0057, 0.0232, 868.7);
@@ -210,6 +219,82 @@ worn (const gchar *name,
 	lrg_outfit_add (outfit, name, layers, covers, NULL, &error);
 	g_assert_no_error (error);
 	return outfit;
+}
+
+/* A fragment, clothes in front of somebody, and bone in the way. */
+static void
+test_before (void)
+{
+	g_autoptr(LrgAnatomy) body = lrg_anatomy_new ();
+	const gfloat          chest[3] = { 3.0f, 1.28f, 0.05f };
+	const gfloat          thigh[3] = { 3.0f, 0.70f, -0.10f };
+	const gfloat          beside[3] = { 3.0f, 0.70f, -0.135f };
+	const gfloat          way[3] = { -1.0f, 0.0f, 0.0f };
+	static const gchar *const worn[] = { NULL, "cotton 0.3 mm", "cotton 0.3 mm, denim 1 mm, wool 3 mm", "aramid-cloth 9 mm" };
+	gdouble               low = 5.0;
+	gdouble               high = 400.0;
+	gdouble               was = G_MAXDOUBLE;
+	guint                 i;
+
+	/* the speed from which on a fragment of 1.10 g, 5.4 mm across, goes through skin.  This
+	 * is known of the goat's, from what is told of that paper and not from itself */
+	for (i = 0; i < 30; i++)
+	{
+		const gdouble     v = 0.5 * (low + high);
+		g_autoptr(GArray) tracks = NULL;
+		LrgLoad           piece;
+
+		lrg_load_init_projectile (&piece, LRG_LOAD_NOSE_FLAT, 0.0011, 0.00538, v, 1e9);
+		piece.length = 0.00635;
+		tracks = lrg_anatomy_shoot (body, NULL, NULL, NULL, 0, chest, way, &piece);
+		g_assert_cmpuint (tracks->len, >, 0);
+		if (g_array_index (tracks, LrgWoundTrack, 0).depth > 0.004)
+			high = v;
+		else
+			low = v;
+	}
+	physics_off ("wounds", "a fragment of 1.10 g goes through skin from", "Breeze et al., V50 of goats' skin (abstract)", "m/s", 97.8, high, 20.0, 60.0);
+
+	/* the more there is in front, the slower it comes to the skin; thin cloth does hardly
+	 * anything (told by the review PMC6208714), a vest holds */
+	for (i = 0; i < G_N_ELEMENTS (worn); i++)
+	{
+		g_autoptr(LrgOutfit)  outfit = lrg_outfit_new ();
+		g_autoptr(GArray)     tracks = NULL;
+		const LrgWoundTrack  *track;
+		LrgLoad               bullet;
+
+		if (worn[i] != NULL)
+			g_assert_cmpint (lrg_outfit_add (outfit, "worn", worn[i], "chest", NULL, NULL), ==, 0);
+		lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_ROUND, 0.00804, 0.00901, 352.3, 100e6);
+		bullet.length = 0.0155;
+		tracks = lrg_anatomy_shoot (body, outfit, NULL, NULL, 0, chest, way, &bullet);
+		track = &g_array_index (tracks, LrgWoundTrack, 0);
+		g_test_message ("%s: %.1f m/s at the skin, %.1f behind", worn[i] != NULL ? worn[i] : "nothing", track->speed_skin, track->speed_out);
+		g_assert_cmpfloat (track->speed_skin, <, was);
+		if (i == 1)
+			g_assert_cmpfloat (track->speed_skin, >, 0.98 * 352.3);
+		g_assert_cmpint (track->outcome == LRG_WOUND_OUTCOME_STOPPED, ==, i == 3);
+		was = track->speed_skin;
+	}
+
+	/* the same thigh with the bone in the way and beside it */
+	{
+		g_autoptr(GArray)    through = NULL;
+		g_autoptr(GArray)    past = NULL;
+		const LrgWoundTrack *a;
+		const LrgWoundTrack *b;
+		LrgLoad              bullet;
+
+		lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_ROUND, 0.00804, 0.00901, 352.3, 100e6);
+		bullet.length = 0.0155;
+		through = lrg_anatomy_shoot (body, NULL, NULL, NULL, 0, thigh, way, &bullet);
+		past = lrg_anatomy_shoot (body, NULL, NULL, NULL, 0, beside, way, &bullet);
+		a = &g_array_index (through, LrgWoundTrack, 0);
+		b = &g_array_index (past, LrgWoundTrack, 0);
+		g_test_message ("thigh: %.0f m/s behind bone after %.0f mm, %.0f beside it after %.0f mm", a->speed_out, 1e3 * a->depth, b->speed_out, 1e3 * b->depth);
+		g_assert_cmpfloat (a->speed_out, <, 0.9 * b->speed_out);
+	}
 }
 
 static void
@@ -794,6 +879,7 @@ main (int    argc,
 {
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/wound/gelatine", test_gelatine);
+	g_test_add_func ("/wound/before", test_before);
 	g_test_add_func ("/wound/ways", test_ways);
 	g_test_add_func ("/wound/pose", test_pose);
 	g_test_add_func ("/wound/odd", test_odd);

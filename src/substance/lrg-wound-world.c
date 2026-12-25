@@ -33,6 +33,9 @@
 #define DENSITY     (1060.0)
 #define PICTURE     (512u)       /* pixels of a tile: 1.25 mm each */
 #define VERTEX_BUFFERS (7u)      /* raylib's own number, the least a mesh has (rlgl.h, config.h) */
+#define BALL        (26u)        /* corners of a drop */
+#define BALL_FACES  (48u)
+#define MOST_BALLS  (2048u)      /* that are drawn: more corners a mesh cannot count */
 #define PAINTING    (4u)         /* pictures that are painted at a time */
 #define MOST_FLOORS (64u)
 #define MOST_DUST   (64u)
@@ -122,6 +125,8 @@ struct _WoundWorld
 	gboolean         sent;       /* one of them, this frame */
 	gint64           made;       /* the frame somebody got a whole picture last */
 	GrlTexture       *puff;
+	GrlModel         *balls;      /* for the drops that fall */
+	guint             n_balls;
 	gconstpointer     window;     /* whose all of these are, of _lrg_gpu_window_context() */
 };
 
@@ -249,17 +254,23 @@ drop_pictures (WoundWorld *self)
 	}
 	if (gone)
 	{
-		Model *model = self->square != NULL ? grl_model_get_handle (self->square) : NULL;
+		GrlModel *mine[2] = { self->square, self->balls };
 
 		forget_texture (self->puff);
-		for (i = 0; model != NULL && i < (guint) model->meshCount; i++)
+		for (j = 0; j < 2; j++)
 		{
-			model->meshes[i].vaoId = 0;
-			for (k = 0; model->meshes[i].vboId != NULL && k < VERTEX_BUFFERS; k++)
-				model->meshes[i].vboId[k] = 0;
+			Model *model = mine[j] != NULL ? grl_model_get_handle (mine[j]) : NULL;
+
+			for (i = 0; model != NULL && i < (guint) model->meshCount; i++)
+			{
+				model->meshes[i].vaoId = 0;
+				for (k = 0; model->meshes[i].vboId != NULL && k < VERTEX_BUFFERS; k++)
+					model->meshes[i].vboId[k] = 0;
+			}
 		}
 	}
 	g_clear_object (&self->square);
+	g_clear_object (&self->balls);
 	g_clear_object (&self->puff);
 	self->window = NULL;
 }
@@ -991,11 +1002,70 @@ collect_floor (WoundWorld    *self,
 	}
 }
 
+static void make_drop_look (WoundWorld *self);
+
+/* A ball of 26 corners and 48 triangles, for each of @most drops. */
+static GrlModel *
+make_balls (guint most)
+{
+	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
+	guint                  i;
+	guint                  row;
+	guint                  k;
+
+	for (i = 0; i < most; i++)
+	{
+		const guint32 at = i * BALL;
+
+		for (k = 0; k < BALL; k++)
+			(void) lrg_mesh_data_add_vertex (mesh, 0.0f, 0.0f, 0.0f);
+		for (k = 0; k < 8; k++)
+		{
+			const guint next = (k + 1) % 8;
+
+			lrg_mesh_data_add_triangle (mesh, at, at + 1 + next, at + 1 + k);
+			for (row = 0; row < 2; row++)
+			{
+				const guint32 high = at + 1 + 8 * row;
+
+				lrg_mesh_data_add_triangle (mesh, high + k, high + next, high + 8 + k);
+				lrg_mesh_data_add_triangle (mesh, high + next, high + 8 + next, high + 8 + k);
+			}
+			lrg_mesh_data_add_triangle (mesh, at + 25, at + 17 + k, at + 17 + next);
+		}
+	}
+	(void) lrg_mesh_data_edit_uvs (mesh);
+	lrg_mesh_data_compute_normals (mesh, 180.0f);
+	return lrg_mesh_data_to_model (mesh, NULL);
+}
+
+/* The corners of that ball: which way each is from the middle, along x, y and z. */
 static void
-collect_drop (WoundWorld    *self,
-              const Falling *f,
-              LrgComponent  *component,
-              LrgRenderList *list)
+ball_corner (guint   k,
+             gfloat *out)
+{
+	if (k == 0 || k == BALL - 1)
+	{
+		out[0] = out[2] = 0.0f;
+		out[1] = k == 0 ? 1.0f : -1.0f;
+	}
+	else
+	{
+		const gfloat down = (gfloat) G_PI_4 * (gfloat) (1 + (k - 1) / 8);
+		const gfloat turn = (gfloat) G_PI_4 * (gfloat) ((k - 1) % 8);
+
+		out[0] = sinf (down) * cosf (turn);
+		out[1] = cosf (down);
+		out[2] = sinf (down) * sinf (turn);
+	}
+}
+
+static void
+place_drop (const Falling    *f,
+            const gfloat    (*corners)[3],
+            gfloat           *positions,
+            gfloat           *normals,
+            LrgBoundingBox3D *box)
 {
 	const gfloat  r = 0.5f * cbrtf (6.0f * f->drop.volume / (gfloat) G_PI);
 	const gfloat *v = f->drop.velocity;
@@ -1003,7 +1073,7 @@ collect_drop (WoundWorld    *self,
 	/* as an open shutter sees it: half of a sixtieth of a second */
 	const gfloat  drawn_out = MIN (1.0f + fast / 240.0f / r, 12.0f);
 	gfloat        axis[3][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } };
-	LrgRenderItem item;
+	guint         i;
 	guint         k;
 
 	if (fast > 0.1f)
@@ -1022,26 +1092,80 @@ collect_drop (WoundWorld    *self,
 		axis[2][1] = axis[0][2] * axis[1][0] - axis[0][0] * axis[1][2];
 		axis[2][2] = axis[0][0] * axis[1][1] - axis[0][1] * axis[1][0];
 	}
+	for (i = 0; i < BALL; i++)
+	{
+		const gfloat *c = corners[i];
+		gfloat        n[3];
+		gfloat        length = 0.0f;
+
+		for (k = 0; k < 3; k++)
+		{
+			positions[3 * i + k] = f->drop.position[k] + r * (c[0] * axis[0][k] + drawn_out * c[1] * axis[1][k] + c[2] * axis[2][k]);
+			n[k] = c[0] * axis[0][k] + c[1] / drawn_out * axis[1][k] + c[2] * axis[2][k];
+			length += n[k] * n[k];
+		}
+		length = sqrtf (length);
+		for (k = 0; k < 3; k++)
+			normals[3 * i + k] = n[k] / length;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		(&box->min.x)[k] = MIN ((&box->min.x)[k], f->drop.position[k] - r * drawn_out);
+		(&box->max.x)[k] = MAX ((&box->max.x)[k], f->drop.position[k] + r * drawn_out);
+	}
+}
+
+/* All drops that fall are one thing to draw: hundreds of them, some millimetres large, were
+ * each as dear as a wall, and rays were sent at them. */
+static void
+collect_drops (WoundWorld    *self,
+               LrgComponent  *component,
+               LrgRenderList *list)
+{
+	const guint         most = MIN (_lrg_wound_settings_limit (self->settings, WOUND_LIMIT_DROPS), MOST_BALLS);
+	const guint         n = MIN (self->falling->len, most);
+	g_autofree gfloat  *positions = NULL;
+	g_autofree gfloat  *normals = NULL;
+	gfloat              corners[BALL][3];
+	LrgRenderItem       item;
+	Mesh               *mesh;
+	guint               i;
+
+	if (n == 0)
+		return;
+	if (self->drop_look == NULL)
+		make_drop_look (self);
+	if (self->balls == NULL || self->n_balls != most)
+	{
+		g_clear_object (&self->balls);
+		self->balls = make_balls (most);
+		self->n_balls = most;
+	}
+	if (self->balls == NULL)
+		return;
 	lrg_render_item_init (&item);
-	item.kind = LRG_RENDER_ITEM_PRIMITIVE;
-	item.primitive = LRG_PRIMITIVE_UV_SPHERE;
-	/* as large as it is, and not by its matrix: normals of one shrunk to a millimetre are none */
-	item.params[0] = r;
+	item.kind = LRG_RENDER_ITEM_MODEL;
+	item.model = self->balls;
+	/* rays pass them */
+	item.flags = LRG_RENDER_ITEM_FLAG_TRANSPARENT;
 	item.component = component;
 	item.material = self->drop_look;
 	memcpy (item.color, self->drop_color, sizeof self->drop_color);
-	for (k = 0; k < 3; k++)
-	{
-		item.world_matrix[k] = axis[0][k];
-		item.world_matrix[4 + k] = drawn_out * axis[1][k];
-		item.world_matrix[8 + k] = axis[2][k];
-		item.world_matrix[12 + k] = f->drop.position[k];
-		(&item.bounds.min.x)[k] = f->drop.position[k] - r * drawn_out;
-		(&item.bounds.max.x)[k] = f->drop.position[k] + r * drawn_out;
-	}
-	item.world_matrix[15] = 1.0f;
-	if (lrg_render_list_accepts (list, &item))
-		lrg_render_list_add (list, &item);
+	item.bounds.min.x = item.bounds.min.y = item.bounds.min.z = G_MAXFLOAT;
+	item.bounds.max.x = item.bounds.max.y = item.bounds.max.z = -G_MAXFLOAT;
+	for (i = 0; i < BALL; i++)
+		ball_corner (i, corners[i]);
+	positions = g_new (gfloat, 3 * BALL * n);
+	normals = g_new (gfloat, 3 * BALL * n);
+	for (i = 0; i < n; i++)
+		place_drop (&g_array_index (self->falling, Falling, i), corners, positions + 3 * BALL * i, normals + 3 * BALL * i, &item.bounds);
+	if (!lrg_render_list_accepts (list, &item))
+		return;
+	mesh = ((Model *) grl_model_get_handle (self->balls))->meshes;
+	UpdateMeshBuffer (*mesh, 0, positions, (gint) (3 * BALL * n * sizeof (gfloat)), 0);
+	UpdateMeshBuffer (*mesh, 2, normals, (gint) (3 * BALL * n * sizeof (gfloat)), 0);
+	mesh->triangleCount = (gint) (BALL_FACES * n);
+	lrg_render_list_add (list, &item);
 }
 
 static GrlTexture *
@@ -1098,21 +1222,32 @@ _lrg_wound_world_collect_dome (WoundWorld    *self,
                                LrgComponent  *component,
                                LrgRenderList *list)
 {
-	Falling still;
-	gfloat  r;
-	guint   k;
+	LrgRenderItem item;
+	gfloat        r;
+	guint         k;
 
 	if (!IsWindowReady () || !(mass > 2e-6))
 		return;
 	if (self->drop_look == NULL)
 		make_drop_look (self);
-	memset (&still, 0, sizeof still);
-	still.drop.volume = (gfloat) (mass / DENSITY);
-	r = 0.5f * cbrtf (6.0f * still.drop.volume / (gfloat) G_PI);
+	r = 0.5f * cbrtf (6.0f * (gfloat) (mass / DENSITY) / (gfloat) G_PI);
+	lrg_render_item_init (&item);
+	item.kind = LRG_RENDER_ITEM_PRIMITIVE;
+	item.primitive = LRG_PRIMITIVE_UV_SPHERE;
+	/* as large as it is, and not by its matrix: normals of one shrunk to a millimetre are none */
+	item.params[0] = r;
+	item.component = component;
+	item.material = self->drop_look;
+	memcpy (item.color, self->drop_color, sizeof self->drop_color);
 	/* most of a ball stands out of the wound */
 	for (k = 0; k < 3; k++)
-		still.drop.position[k] = at[k] + 0.55f * r * normal[k];
-	collect_drop (self, &still, component, list);
+	{
+		item.world_matrix[12 + k] = at[k] + 0.55f * r * normal[k];
+		(&item.bounds.min.x)[k] = item.world_matrix[12 + k] - r;
+		(&item.bounds.max.x)[k] = item.world_matrix[12 + k] + r;
+	}
+	if (lrg_render_list_accepts (list, &item))
+		lrg_render_list_add (list, &item);
 }
 
 void
@@ -1147,10 +1282,7 @@ _lrg_wound_world_collect (WoundWorld    *self,
 		self->square = make_square ();
 	for (i = 0; i < self->floors->len && self->square != NULL; i++)
 		collect_floor (self, g_ptr_array_index (self->floors, i), i, component, list);
-	if (self->falling->len > 0 && self->drop_look == NULL)
-		make_drop_look (self);
-	for (i = 0; i < self->falling->len; i++)
-		collect_drop (self, &g_array_index (self->falling, Falling, i), component, list);
+	collect_drops (self, component, list);
 	if (self->dust->len > 0 && self->puff == NULL)
 		self->puff = make_puff ();
 	for (i = 0; i < self->dust->len; i++)

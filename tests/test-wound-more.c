@@ -185,6 +185,16 @@ test_doors (void)
 	g_assert_cmpuint (hits, ==, 1);
 	g_assert_cmpfloat (door.speed_in, <, 0.98 * open.speed_in);
 	g_assert_cmpfloat (door.speed_in, >, 0.3 * open.speed_in);
+	/* 8 mm of window glass: it costs a bullet something, and does not stop it (no number was
+	 * found to hold it against) */
+	{
+		const LrgWoundTrack window = fire_through (GUN ("4") SHEET ("1.0", "0.004", "window-glass"), &hits);
+
+		g_test_message ("%.0f m/s behind 8 mm of window glass", window.speed_in);
+		g_assert_cmpuint (hits, ==, 1);
+		g_assert_cmpfloat (window.speed_in, <, 0.995 * open.speed_in);
+		g_assert_cmpfloat (window.speed_in, >, 0.5 * open.speed_in);
+	}
 	(void) fire_through (GUN ("4") SHEET ("0.35", "0.1", "concrete"), &hits);
 	g_assert_cmpuint (hits, ==, 0);
 	(void) fire_through (GUN ("4") SHEET ("-1.0", "0.1", "concrete"), &hits);
