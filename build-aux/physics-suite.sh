@@ -108,6 +108,7 @@ test-liquid-laws /liquid/laws/heat
 test-liquid-laws /liquid/laws/between
 test-liquid-laws /liquid/laws/blend
 test-liquid-laws /liquid/laws/matter
+test-liquid-laws /liquid/laws/amber
 test-liquid-thick /liquid/thick/film
 test-liquid-thick /liquid/thick/drop
 test-liquid-thick /liquid/thick/free

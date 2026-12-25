@@ -259,6 +259,22 @@ test_nonsense (void)
 		}
 }
 
+/* Honey is graded by what light of 560 nm loses on 3.15 cm of it: light amber
+ * from 0.595 to 1.389 in tens, amber to 3.008 (USDA 1985, table I). */
+static void
+test_amber (void)
+{
+	g_autoptr(LrgLiquid) honey = lrg_liquid_new_preset ("honey");
+	const gdouble        at_560 = honey->absorption[1] * pow (honey->absorption[0] / honey->absorption[1], 0.1);
+	const gdouble        thread[3] = { exp (-0.005 * honey->absorption[0]), exp (-0.005 * honey->absorption[1]), exp (-0.005 * honey->absorption[2]) };
+
+	physics_check ("laws", "Light of 560 nm through 3.15 cm of honey", "USDA 1985, light amber to amber", "", 1.389, at_560 * 0.0315 / G_LN10, 0.1);
+	/* a thread of 5 mm before a white wall is golden, not lemon */
+	g_assert_cmpfloat (thread[0], >, 0.9);
+	g_assert_cmpfloat (thread[1], <, 0.65);
+	g_assert_cmpfloat (thread[2], <, 0.05);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -270,6 +286,7 @@ main (int   argc,
 	g_test_add_func ("/liquid/laws/blend", test_blend);
 	g_test_add_func ("/liquid/laws/matter", test_matter);
 	g_test_add_func ("/liquid/laws/glow", test_glow);
+	g_test_add_func ("/liquid/laws/amber", test_amber);
 	g_test_add_func ("/liquid/laws/nonsense", test_nonsense);
 	return g_test_run ();
 }

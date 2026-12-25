@@ -32,6 +32,8 @@
 
 #define PER_CELL    (LRG_LIQUID_PARTICLES_PER_CELL)
 #define CELSIUS     (273.15f)
+#define COLDEST     (1.0f)        /* K */
+#define HOTTEST     (1e5f)
 #define STEFAN      (5.670374e-8f)
 #define GRID        (0.0289f)     /* Smagorinsky's constant squared, 0.17 */
 #define MIX_SUM     (12)          /* numbers summed over the particles of a cell */
@@ -530,6 +532,8 @@ warmth_of (const LiquidMix *self,
 	*out_room = MAX (room, 1.0f);
 	/* what sets does so while most of it is that liquid */
 	*out_temperature = load[most] > 2.0f / 3.0f ? _lrg_liquid_temperature_of (self->liquids[most], load[7] + CELSIUS) : load[7] + CELSIUS;
+	/* nothing is colder, whatever was taken from it and however it blends */
+	*out_temperature = CLAMP (*out_temperature, COLDEST, HOTTEST);
 }
 
 /* Gifts to those in reach; what finds nobody waits. */
@@ -570,7 +574,8 @@ hand_out (LiquidMix           *self,
 					continue;
 				}
 				warmth_of (self, load, &t, &room);
-				load[7] = MAX (load[7] + (gfloat) (gift->amount / (n * (gdouble) one * room)), 1.0f - CELSIUS - 1e5f);
+				/* no more is taken than there is */
+				load[7] += (gfloat) CLAMP (gift->amount / (n * (gdouble) one * room), COLDEST - t, HOTTEST - t);
 			}
 		if (n > 0)
 			g_array_remove_index_fast (self->gifts, g);
