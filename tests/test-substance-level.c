@@ -228,6 +228,48 @@ test_crate_goes (void)
 	g_object_unref (hold.world);
 }
 
+/* What a torn strap hung on is taken away: the half that is fastened stays, and falls
+ * and hangs. */
+static void
+test_half (void)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	const gfloat          down[3] = { 0.0f, -9.81f, 0.0f };
+	LrgEntity3D          *ring = add_box (world, "ring", 0.0f, 0.05f, 0.05f, 0.05f, 0.0f, 3.0f, 0.0f);
+	LrgEntity3D          *crate = add_box (world, "crate", 50.0f, 0.2f, 0.2f, 0.2f, 1.7f, 3.0f, 0.0f);
+	LrgStrapComponent    *strap = lrg_strap_component_new ();
+	LrgStrap             *line;
+	gdouble               before[3];
+	gdouble               after[3];
+	gdouble               end[3];
+	guint                 n;
+	guint                 i;
+
+	(void) lrg_dynamics_world_set_gravity (lrg_world3d_ensure_physics (world), down, NULL);
+	g_object_set (strap, "target-guid", lrg_entity3d_ensure_guid (crate), "from-x", 0.05f, "to-x", -0.2f, "sounds", FALSE, "segments", 16u, NULL);
+	(void) lrg_entity3d_add_component (ring, LRG_COMPONENT (strap));
+	g_object_unref (strap);
+	lrg_world3d_step (world, STEP);
+	lrg_world3d_step (world, STEP);
+	line = lrg_strap_component_get_strap (strap);
+	g_assert_nonnull (line);
+	lrg_strap_cut (line, 0.5, 1.0);
+	lrg_world3d_step (world, STEP);
+	g_assert_true (lrg_strap_get_snapped (line, NULL));
+	lrg_world3d_remove_entity (world, crate);
+	n = lrg_strap_get_n_points (line);
+	/* its last point is at the ring; the torn end of that half is just past the middle */
+	lrg_strap_get_point (line, n / 2u + 2u, before, NULL);
+	for (i = 0; i < 180; i++)
+		lrg_world3d_step (world, STEP);
+	lrg_strap_get_point (line, n / 2u + 2u, after, NULL);
+	lrg_strap_get_point (line, n - 1u, end, NULL);
+	g_test_message ("its torn end was at %.2f m and hangs at %.2f m", before[1], after[1]);
+	g_assert_cmpfloat (after[1], <, before[1] - 0.3);
+	g_assert_cmpfloat_with_epsilon (end[1], 3.0, 1e-3);
+	g_assert_cmpfloat_with_epsilon (end[0], 0.05, 1e-3);
+}
+
 /* A picture of any length gives the same story. */
 static void
 test_crate_steps (void)
@@ -631,6 +673,7 @@ main (int   argc,
 	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, change", NULL));
 	g_test_add_func ("/substance/level/crate-holds", test_crate_holds);
 	g_test_add_func ("/substance/level/crate-goes", test_crate_goes);
+	g_test_add_func ("/substance/level/half", test_half);
 	g_test_add_func ("/substance/level/crate-steps", test_crate_steps);
 	g_test_add_func ("/substance/level/shelf", test_shelf);
 	g_test_add_func ("/substance/level/mended", test_mended);

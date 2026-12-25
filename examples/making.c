@@ -18,10 +18,12 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * Three scenes.  --scene straps: a crate of two tonnes hangs on four straps while a
- * ship burns at 3 g; one of them is frayed.  --scene planks: three planks each,
- * nailed, screwed and glued, under a press.  --scene blade: a smith hardens a blade
- * and tempers it, and bends three of them.  What tears, slips, breaks, hums and turns
- * blue is worked out; this program sets it up, films it and writes the numbers down.
+ * ship burns at 3 g; one of them is frayed; the crate goes to the wall behind and
+ * bursts there.  --scene planks: three planks each, nailed, screwed and glued, under a
+ * press.  --scene blade: a smith hardens a blade in oil and tempers it, and bends three
+ * of them.  What tears, slips, breaks, hums, boils and turns blue is worked out; this
+ * program switches the parts "joints" and "change" on, sets it up, films it and writes
+ * the numbers down.  Of what is heard, the levels of fire, burner and cracks are by ear.
  */
 
 #include <libregnum.h>
@@ -52,6 +54,7 @@ typedef struct
 	const gchar *name;
 	gdouble      length;           /* s of the film */
 	gdouble      loud;             /* dB of a full sample */
+	gdouble      low;              /* Hz: below this the microphone takes nothing; 0: all */
 	void       (*open)   (Studio *studio);
 	void       (*step)   (Studio *studio);        /* a sixtieth of a second of the film */
 	void       (*look)   (Studio *studio, gfloat *eye, gfloat *target, gfloat *fov);
@@ -66,8 +69,6 @@ struct _Studio
 	LrgAirComponent *air;
 	LrgEntity3D     *ear;
 	LrgAirContactsComponent *contacts;
-	gboolean         apart;            /* it is not heard where it is seen from */
-	gfloat           hears_at[3];
 	const gchar     *maps;             /* directory of what is made for this run */
 	LrgAudioMixer   *mixer;
 	gdouble          time;             /* s of the film */
@@ -80,6 +81,7 @@ struct _Studio
 	gint             width;
 	gint             height;
 	gpointer         own;              /* of the scene */
+	gdouble          kept[2][2];       /* of the microphone */
 	guint            sounds;
 	gdouble          loudest;          /* Pa at 1 m */
 };
@@ -361,9 +363,9 @@ draw_bar (Studio *studio,
  * ========================================================================== */
 
 #define BURNS     3.0          /* s: the engine starts */
-#define FULL      8.0          /* s: and gives 3 g */
-#define SLOW_FROM 16.0         /* s: from here on once more, slowly */
-#define WALL_FROM 24.5         /* s: and the wall */
+#define FULL      10.0         /* s: and gives 3 g */
+#define SLOW_FROM 18.5         /* s: from here on once more, slowly */
+#define WALL_FROM 27.0         /* s: and the wall */
 #define SLOWER    24.0
 #define SLOWEST   160.0        /* while the first whips back */
 #define AFT       -5.0         /* m: the face of the wall behind the crate */
@@ -816,8 +818,8 @@ fill_hold (Studio *studio)
 		g_object_set (hold->straps[i], "material", "polyester-yarn", "target-guid", lrg_entity3d_ensure_guid (hold->crate),
 		              "from-x", -0.05f, "from-y", 0.0f, "from-z", 0.0f, "to-x", -0.64f, "to-y", 0.56f * up, "to-z", 0.64f * side, "turn", 90.0f,
 		              "width", 0.050f, "thickness", 0.001125f, "preload", 1200.0f, "frayed", i == 0 ? 0.42f : 0.0f, "frayed-at", 0.45f,
-		              "shaking-low", 25.0f, "shaking-high", 110.0f, "segments", 24u, "sounds", !hold->again, NULL);
-		g_object_set (hold->straps[i], "panel-size", 1.4f, "panel-thickness", 0.0015f, "panel-material", "mild-steel", NULL);
+		              "shaking-low", 25.0f, "shaking-high", 200.0f, "segments", 24u, "sounds", !hold->again, NULL);
+		g_object_set (hold->straps[i], "panel-size", 1.4f, "panel-thickness", 0.006f, "panel-material", "plywood", NULL);
 		g_signal_connect (hold->straps[i], "snapped", G_CALLBACK (on_snapped), studio);
 		add_mesh (drawn, NULL, hold->paints[i]);
 		(void) lrg_entity3d_add_component (drawn, LRG_COMPONENT (hold->straps[i]));
@@ -895,11 +897,6 @@ open_straps (Studio *studio)
 	guint                  i;
 
 	studio->own = hold;
-	/* straps hum softly and a crash is loud: the microphone hangs by a strap */
-	studio->apart = TRUE;
-	studio->hears_at[0] = 0.55f;
-	studio->hears_at[1] = 2.50f;
-	studio->hears_at[2] = 1.62f;
 	hold->iron = paint (0.36f, 0.37f, 0.38f, 0.35f, 0.75f);
 	hold->dark = paint (0.03f, 0.03f, 0.035f, 0.6f, 0.1f);
 	for (i = 0; i < 4; i++)
@@ -1172,7 +1169,7 @@ sail (Studio *studio,
 	gravity[0] = (gfloat) (-9.80665 * hold->burn);
 	(void) lrg_dynamics_world_set_gravity (physics, gravity, NULL);
 	for (i = 0; i < 4; i++)
-		g_object_set (hold->straps[i], "shaking", (gfloat) (8.0 * hold->burn), NULL);
+		g_object_set (hold->straps[i], "shaking", (gfloat) (20.0 * hold->burn), NULL);
 	if (!hold->burst)
 	{
 		LrgComponent *body = lrg_entity3d_get_component (hold->crate, LRG_TYPE_RIGID_BODY_COMPONENT);
@@ -1376,7 +1373,7 @@ write_straps (Studio *studio)
 			write_line (studio, FALSE, 780.0f, y, white, "%4.1f of %4.1f kN, hums at %.0f Hz", 1e-3 * tension, 1e-3 * strength, lrg_strap_get_note (strap, 1));
 		}
 	}
-	write_line (studio, FALSE, 1330.0f, 1000.0f, grey, hold->again ? "Without sound" : "Heard by the upper ring; %.0f dB is full volume", studio->scene->loud);
+	write_line (studio, FALSE, 1370.0f, 1000.0f, grey, hold->again ? "Without sound" : "%.0f dB is full volume, from 80 Hz", studio->scene->loud);
 }
 
 static void
@@ -1808,6 +1805,8 @@ write_planks (Studio *studio)
 
 	for (i = 0; i < 3; i++)
 		down += shop->stacks[i].fell >= 0.0;
+	draw_ground (studio, 50.0f, 46.0f, 1820.0f, 88.0f);
+	draw_ground (studio, 50.0f, 884.0f, 1080.0f, 148.0f);
 	write_text (studio, TRUE, 80.0f, 64.0f, white, studio->time < 3.0 ? "Three planks each: nailed, screwed, glued" :
 	            down == 0 ? "The same load on all three: nails and screws give" : down == 1 ? "Nailed it is down" : down == 2 ? "Glued, the three are one" : "Until they are not");
 	if (down < 3 && studio->time >= 3.0)
@@ -2527,7 +2526,7 @@ open_blade (Studio *studio)
 			}
 		}
 		lrg_mesh_data_compute_normals (block, 30.0f);
-		add_mesh (add_entity (studio, smithy->bench, "Block", (gfloat) (0.5 * BLADE_THICK) - 0.0185f, 0.0f, 0.0f), block, oak);
+		add_mesh (add_entity (studio, smithy->bench, "Block", (gfloat) (0.5 * BLADE_THICK) - 0.0160f, -0.0025f, 0.0f), block, oak);
 	}
 	add_mesh (add_entity (studio, smithy->bench, "Clamp", -0.045f, -0.02f, 0.0f), make_box (0.045f, 0.07f, 0.80f, 1, 0.0f, NULL, NULL), iron);
 	for (i = 0; i < 3; i++)
@@ -2589,7 +2588,7 @@ carry (Smithy *smithy)
 		const gfloat out = (gfloat) CLAMP ((t - 12.0) / 1.2, 0.0, 1.0);
 
 		at[0] = -0.57f + s * 0.92f;
-		at[1] = -0.040f + 0.22f * sinf ((gfloat) G_PI * 0.5f * s) - 0.355f * down * (1.0f - out);
+		at[1] = -0.040f + 0.15f * sinf ((gfloat) G_PI * 0.5f * s) - 0.285f * down * (1.0f - out);
 	}
 	else if (smithy->part == TEMPER)
 	{
@@ -2935,9 +2934,9 @@ close_blade (Studio *studio)
 }
 
 static const Scene scenes[] = {
-	{ "straps", 33.0, 160.0, open_straps, step_straps, look_straps, write_straps, close_straps },
-	{ "planks", 46.0, 114.0, open_planks, step_planks, look_planks, write_planks, close_planks },
-	{ "blade", 51.0, 104.0, open_blade, step_blade, look_blade, write_blade, close_blade }
+	{ "straps", 35.5, 166.0, 80.0, open_straps, step_straps, look_straps, write_straps, close_straps },
+	{ "planks", 53.0, 119.0, 0.0, open_planks, step_planks, look_planks, write_planks, close_planks },
+	{ "blade", 51.0, 104.0, 0.0, open_blade, step_blade, look_blade, write_blade, close_blade }
 };
 
 /* ==========================================================================
@@ -2997,7 +2996,7 @@ open_studio (Studio      *studio,
 	{
 		g_autoptr(GError) error = NULL;
 
-		if (!lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints: on, change: on", &error))
+		if (!lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints: { strap-creaks: 0.1 }, change: on", &error))
 			g_error ("%s", error->message);
 	}
 	studio->world = lrg_world3d_new ();
@@ -3050,7 +3049,19 @@ hear (Studio *studio,
 
 	g_array_set_size (sound, at + RATE / 60u * 2u);
 	for (i = 0; i < RATE / 60u * 2u && i < n; i++)
-		g_array_index (sound, gfloat, at + i) = (gfloat) (gain * part[i]);
+	{
+		gdouble x = gain * part[i];
+		guint   k;
+
+		for (k = 0; k < 2 && studio->scene->low > 0.0; k++)
+		{
+			gdouble *kept = &studio->kept[i % 2u][k];
+
+			*kept += (1.0 - exp (-2.0 * G_PI * studio->scene->low / RATE)) * (x - *kept);
+			x -= *kept;
+		}
+		g_array_index (sound, gfloat, at + i) = (gfloat) x;
+	}
 }
 
 static gboolean
@@ -3203,7 +3214,7 @@ run (Studio      *studio,
 		studio->scene->step (studio);
 		studio->time += STEP;
 		studio->scene->look (studio, eye, target, &fov);
-		lrg_entity3d_set_position (studio->ear, studio->apart ? studio->hears_at : eye);
+		lrg_entity3d_set_position (studio->ear, eye);
 		if (studio->mixer != NULL)
 		{
 			if (shown)

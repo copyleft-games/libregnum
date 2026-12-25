@@ -843,6 +843,8 @@ client_post_step (GObject          *client,
 		lrg_strap_set_normal (self->strap, 1, normal);
 	}
 	snapped = lrg_strap_step (self->strap, dt);
+	/* somebody may have cut it through between two steps */
+	snapped = snapped || (!self->snapped && lrg_strap_get_snapped (self->strap, NULL));
 	self->drawn = FALSE;
 	self->heard += dt;
 	if (self->sounds && (self->heard >= 0.045 || snapped))
