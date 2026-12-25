@@ -12,6 +12,8 @@
 #pragma once
 
 #include "lrg-destructible.h"
+#include "lrg-destructible-mesh.h"
+#include "lrg-stress-solver.h"
 
 G_BEGIN_DECLS
 
@@ -33,5 +35,21 @@ G_GNUC_INTERNAL
 void
 lrg_destruction_world_refresh_private (LrgDestructionWorld *world,
                                        LrgDestructible     *destructible);
+
+/* _lrg_destructible_mesh_disturb:
+ * Its structure was changed from outside: solve it again and let fall what
+ * hangs on nothing. */
+G_GNUC_INTERNAL
+void
+_lrg_destructible_mesh_disturb (LrgDestructibleMesh *self);
+
+/* _lrg_stress_solver_set_bond_held:
+ * A bond that something else holds (LrgJoinery): break_overloaded() leaves it
+ * alone, and whoever holds it breaks it. */
+G_GNUC_INTERNAL
+void
+_lrg_stress_solver_set_bond_held (LrgStressSolver *self,
+                                  guint            bond,
+                                  gboolean         held);
 
 G_END_DECLS

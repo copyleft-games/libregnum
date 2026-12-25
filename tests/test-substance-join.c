@@ -724,6 +724,135 @@ test_edge (void)
 	g_assert_cmpfloat (saw_at (0.0003, 0.0), ==, 1.0);
 }
 
+/* ==== a building ==== */
+
+static LrgFracture *
+make_piece (gfloat hx,
+            gfloat hy,
+            gfloat hz)
+{
+	LrgFracture *f = lrg_fracture_new ();
+	const gfloat half[3] = { hx, hy, hz };
+
+	g_assert_true (lrg_fracture_set_box (f, half, NULL));
+	g_object_set (f, "chunk-count", 1u, "seed", 1u, NULL);
+	g_assert_true (lrg_fracture_build (f, NULL));
+	return f;
+}
+
+/* Three shelves that are nailed to a wall, with something on the second. */
+static guint
+stand (const gchar *law,
+       gdouble      heavier,
+       guint       *out_left)
+{
+	g_autoptr(LrgDestructionWorld)    world = lrg_destruction_world_new ();
+	g_autoptr(LrgDynamicsWorld)       physics = lrg_dynamics_world_new ();
+	g_autoptr(LrgDestructibleMesh)    frame = lrg_destructible_mesh_new ("frame");
+	g_autoptr(LrgDestructionMaterial) wood = lrg_destruction_material_new_preset ("wood", NULL);
+	g_autoptr(LrgFracture)            wall = make_piece (0.5f, 1.5f, 0.05f);
+	g_autoptr(LrgFracture)            shelf = make_piece (0.5f, 0.02f, 0.15f);
+	g_autoptr(LrgFastening)           fastening = lrg_fastening_new (law);
+	g_autoptr(LrgStuff)               pine = lrg_stuff_find ("pine");
+	g_autoptr(LrgJoinery)             joinery = NULL;
+	guint                             part;
+	guint                             fallen = 0;
+	guint                             i;
+
+	lrg_destruction_world_set_dynamics (world, physics);
+	for (i = 0; i < 4; i++)
+	{
+		gfloat m[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+
+		/* a wall, and three shelves nailed to its face one above the other */
+		m[13] = i == 0 ? 1.5f : 0.5f + 0.6f * i;
+		m[14] = i == 0 ? 0.0f : 0.2f;
+		g_assert_cmpuint (lrg_destructible_mesh_add_part (frame, i == 0 ? wall : shelf, wood, m, NULL), ==, i);
+	}
+	g_assert_null (lrg_joinery_new_for_mesh (frame));
+	g_assert_true (lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (frame), NULL));
+	joinery = lrg_joinery_new_for_mesh (frame);
+	g_assert_nonnull (joinery);
+	for (part = 1; part < 4; part++)
+		g_assert_cmpuint (lrg_joinery_join_parts (joinery, part, 0, fastening, pine, 0.03, pine, 0.1, 0.1), >, 0);
+	/* books on the second shelf */
+	lrg_stress_solver_set_node_mass (lrg_destructible_mesh_get_stress_solver (frame), 2, heavier);
+	for (i = 0; i < 120; i++)
+	{
+		lrg_joinery_step (joinery, STEP);
+		lrg_destruction_world_step (world, STEP);
+		lrg_dynamics_world_step (physics, STEP, NULL, NULL);
+	}
+	*out_left = lrg_joinery_get_left (joinery);
+	for (i = 0; i < 4; i++)
+		fallen += lrg_destructible_mesh_get_chunk_state (frame, i) != LRG_DESTRUCTION_CHUNK_ATTACHED;
+	return fallen;
+}
+
+static void
+test_building (void)
+{
+	guint light;
+	guint heavy;
+
+	/* 10 kg hang on nails, 400 do not, and only that shelf comes down */
+	g_assert_cmpuint (stand ("nail", 10.0, &light), ==, 0);
+	g_assert_cmpuint (stand ("nail", 4000.0, &heavy), ==, 1);
+	g_assert_cmpuint (heavy, <, light);
+	g_test_message ("%u nails hold, %u after it fell", light, heavy);
+}
+
+/* A row of hangers: when the rusty one goes its neighbours bear its share. */
+static void
+test_handed_on (void)
+{
+	g_autoptr(LrgStressSolver) solver = lrg_stress_solver_new ();
+	g_autoptr(LrgJoinery)      joinery = lrg_joinery_new (solver);
+	const gdouble              up[3] = { 0.0, 1.0, 0.0 };
+	const gdouble              along[3] = { 1.0, 0.0, 0.0 };
+	const gdouble              gravity[3] = { 0.0, -9.81, 0.0 };
+	const gdouble              top[3] = { 0.0, 1.0, 0.0 };
+	LrgFastened               *joints[5];
+	guint                      nodes[5];
+	guint                      bonds[5];
+	gdouble                    before;
+	guint                      ceiling;
+	guint                      i;
+
+	lrg_stress_solver_set_gravity (solver, gravity);
+	ceiling = lrg_stress_solver_add_node (solver, top, 1.0, 1.0, TRUE);
+	for (i = 0; i < 5; i++)
+	{
+		const gdouble at[3] = { 0.05 * i - 0.1, 0.0, 0.0 };
+		const gdouble middle[3] = { 0.05 * i - 0.1, 0.5, 0.0 };
+		const gdouble beside[3] = { 0.05 * i - 0.125, 0.0, 0.0 };
+
+		joints[i] = nailed ("screw", "pine", 2, 2, 0.05);
+		nodes[i] = lrg_stress_solver_add_node (solver, at, 0.35 * lrg_fastened_get_strength (joints[i], TRUE) / 9.81, 10.0, FALSE);
+		/* a hundredth of what a bond of this area would need: screws hold it, not that */
+		bonds[i] = lrg_stress_solver_add_bond (solver, ceiling, nodes[i], middle, up, 0.01, 1.0, 1.0, 1.0);
+		if (i > 0)
+			lrg_stress_solver_add_bond (solver, nodes[i - 1], nodes[i], beside, along, 0.01, 1e12, 1e12, 1e12);
+		lrg_joinery_set_joint (joinery, bonds[i], joints[i]);
+		g_assert_true (lrg_joinery_get_joint (joinery, bonds[i]) == joints[i]);
+	}
+	g_assert_cmpuint (lrg_joinery_step (joinery, STEP), ==, 0);
+	g_assert_cmpuint (lrg_stress_solver_break_overloaded (solver, NULL), ==, 0);
+	before = lrg_joinery_get_load (joinery);
+	physics_check ("joints", "five hangers of four screws use", "m g / strength", "", 0.35, before, 0.03);
+	lrg_fastened_set_state (joints[2], NAN, NAN, NAN, NAN, 0.0025);             /* rusted through */
+	lrg_joinery_step (joinery, STEP);
+	g_assert_true (lrg_stress_solver_is_bond_broken (solver, bonds[2]));
+	g_assert_cmpuint (lrg_joinery_get_left (joinery), ==, 16);
+	g_assert_cmpfloat (lrg_joinery_get_load (joinery), >, 1.15 * before);
+	g_assert_cmpfloat (lrg_joinery_get_load (joinery), <, 0.7);
+	lrg_joinery_set_joint (joinery, bonds[0], NULL);
+	g_assert_null (lrg_joinery_get_joint (joinery, bonds[0]));
+	g_assert_cmpuint (lrg_stress_solver_break_overloaded (solver, NULL), ==, 1);
+	for (i = 0; i < 5; i++)
+		g_object_unref (joints[i]);
+}
+
 /* ==== switches ==== */
 
 static void
@@ -807,6 +936,8 @@ main (int   argc,
 	g_test_add_func ("/substance/join/round", test_round);
 	g_test_add_func ("/substance/join/lashed", test_lashed);
 	g_test_add_func ("/substance/join/edge", test_edge);
+	g_test_add_func ("/substance/join/building", test_building);
+	g_test_add_func ("/substance/join/handed-on", test_handed_on);
 	g_test_add_func ("/substance/join/switches", test_switches);
 	return g_test_run ();
 }

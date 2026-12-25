@@ -2356,6 +2356,14 @@ evaluate_clusters (LrgDestructibleMesh *self)
 	}
 }
 
+void
+_lrg_destructible_mesh_disturb (LrgDestructibleMesh *self)
+{
+	g_return_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self));
+	self->dirty = TRUE;
+	self->settle = self->settle_steps;
+}
+
 static void
 mesh_step (LrgDestructible *d,
            gdouble          dt)

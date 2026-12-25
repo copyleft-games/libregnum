@@ -693,6 +693,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-change.h \
 	src/substance/lrg-changing.h \
 	src/substance/lrg-joined-beam.h \
+	src/substance/lrg-joinery.h \
 	src/substance/lrg-fastening-component.h \
 	src/substance/lrg-strap-component.h \
 	src/substance/lrg-change-component.h \
@@ -1874,6 +1875,7 @@ SOURCES := \
 	src/substance/lrg-change.c \
 	src/substance/lrg-changing.c \
 	src/substance/lrg-joined-beam.c \
+	src/substance/lrg-joinery.c \
 	src/substance/lrg-make-condition.c \
 	src/substance/lrg-make-level.c \
 	src/substance/lrg-fastening-component.c \
