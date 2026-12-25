@@ -435,8 +435,9 @@ test_burning (void)
 	g_test_message ("a small slab of acrylic burns by itself with %.2f g/(m2 s)", 10.0 * (now.burnt - was.burnt));
 	g_assert_cmpfloat (10.0 * (now.burnt - was.burnt), >, 2.5);
 	g_assert_cmpfloat (10.0 * (now.burnt - was.burnt), <, 15.0);
-	physics_check ("heating", "Heat of its flames by the oxygen they take", "Huggett 1980", "MJ/kg", 13.1,
-	               1e-6 * (now.heat_flame - was.heat_flame) / (now.oxygen - was.oxygen), 0.9);
+	/* 24.9 less what soot (0.022 by 32.8) and carbon monoxide (0.005 by 10.1) have kept */
+	physics_check ("heating", "Heat of its flames by the gas that burns", "24.9 MJ/kg less soot; Tewarson, NIST", "MJ/kg", 24.13,
+	               1e-6 * (now.heat_flame - was.heat_flame) / (now.burnt - was.burnt), 0.6);
 	check_books (slab, mass, heat);
 	/* too little air puts it out */
 	f.oxygen = 0.55;

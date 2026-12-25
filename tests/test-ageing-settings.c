@@ -452,6 +452,116 @@ test_level (void)
 	(void) g_rmdir (folder);
 }
 
+/* The small things: what is asked of a thing, a law, a climate, and copies. */
+static void
+test_small (void)
+{
+	g_autoptr(LrgAgeingSettings) all = lrg_ageing_settings_new (NULL);
+	g_autoptr(LrgAgeing)         plate = NULL;
+	g_autoptr(LrgAgeing)         found = lrg_ageing_new_of (get ("mild-steel"), 0.004, 1);
+	g_autoptr(LrgAgeing)         paint = lrg_ageing_new_of (get ("paint"), 1e-4, 1);
+	LrgAgeingLaw                *law = lrg_ageing_law_find ("corrosion");
+	LrgAgeingRate                rate = { 100e-6, 0.5, 0.0 };
+	LrgAgeingRate               *rate_copy;
+	LrgHeatFace                  face, *face_copy;
+	LrgHeatBooks                 books, *books_copy;
+	LrgSurroundings              january, july, *copy;
+
+	lrg_ageing_settings_set_all (all, 1.0);
+	/* square root of time: four years are twice one, in one step or in two */
+	g_assert_cmpfloat_with_epsilon (lrg_ageing_rate_after (&rate, 0.0, 4.0), 200e-6, 1e-12);
+	g_assert_cmpfloat_with_epsilon (lrg_ageing_rate_after (&rate, lrg_ageing_rate_after (&rate, 0.0, 1.5), 2.5), 200e-6, 1e-12);
+	rate_copy = lrg_ageing_rate_copy (&rate);
+	g_assert_cmpmem (rate_copy, sizeof rate, &rate, sizeof rate);
+	lrg_ageing_rate_free (rate_copy);
+	g_assert_cmpstr (lrg_ageing_law_get_name (law), ==, "corrosion");
+	g_assert_cmpstr (lrg_ageing_law_get_unit (law), ==, "m");
+	g_assert_cmpstr (lrg_ageing_law_get_properties (law)[0], ==, "corrosion-rate");
+
+	plate = old ("mild-steel", "sea", all, 0.0);
+	g_assert_cmpfloat (lrg_ageing_get_new_thickness (plate), ==, 0.01);
+	/* one that was made in the year 30 is ten years old in the year 40 */
+	lrg_ageing_set_settings (found, all);
+	lrg_ageing_set_climate (found, lrg_ageing_get_climate (plate));
+	lrg_ageing_start (found, 30.0 * LRG_YEAR);
+	lrg_ageing_look (found, 40.0 * LRG_YEAR);
+	lrg_ageing_look (plate, 10.0 * LRG_YEAR);
+	g_assert_cmpfloat_with_epsilon (lrg_ageing_get_amount (found, "corrosion", NULL) / lrg_ageing_get_amount (plate, "corrosion", NULL), 1.0, 1e-3);
+	/* new again, and of another colour; then under paint, and stripped */
+	lrg_ageing_set_amount (plate, "corrosion", 0.0);
+	lrg_ageing_set_color (plate, 0.1, 0.2, 0.9);
+	g_assert_cmpfloat_with_epsilon (lrg_ageing_ask (plate, "blue", 293.15, 0.0, 0.0), 0.9, 1e-6);
+	lrg_ageing_set_settings (paint, all);
+	g_assert_true (lrg_ageing_add_coat (plate, paint));
+	g_assert_cmpfloat (lrg_ageing_get_bare_share (plate), <, 0.01);
+	lrg_ageing_remove_coats (plate);
+	g_assert_cmpfloat (lrg_ageing_get_bare_share (plate), ==, 1.0);
+
+	lrg_climate_sample (lrg_ageing_get_climate (plate), 0.04 * LRG_YEAR, &january);
+	lrg_climate_sample (lrg_ageing_get_climate (plate), 0.54 * LRG_YEAR, &july);
+	g_assert_cmpfloat (july.temperature, >, january.temperature + 3.0);
+	copy = lrg_surroundings_copy (&july);
+	g_assert_cmpfloat (copy->salt, ==, july.salt);
+	lrg_surroundings_free (copy);
+
+	lrg_heat_face_init (&face, 400.0, 7.0);
+	face_copy = lrg_heat_face_copy (&face);
+	g_assert_cmpfloat (face_copy->transfer, ==, 7.0);
+	lrg_heat_face_free (face_copy);
+	memset (&books, 0, sizeof books);
+	books.ash = 3.0;
+	books_copy = lrg_heat_books_copy (&books);
+	g_assert_cmpfloat (books_copy->ash, ==, 3.0);
+	lrg_heat_books_free (books_copy);
+	g_assert_null (lrg_heat_books_copy (NULL));
+}
+
+/* Made in code: a level, its settings, a thing in it, and what it asks. */
+static void
+test_components (void)
+{
+	g_autoptr(LrgWorld3D)                 world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)                keeper = lrg_entity3d_new_with_name ("keeper");
+	g_autoptr(LrgEntity3D)                entity = lrg_entity3d_new_with_name ("thing");
+	g_autoptr(LrgAgeingSettingsComponent) time = lrg_ageing_settings_component_new ();
+	g_autoptr(LrgAgeingComponent)         thing = lrg_ageing_component_new ();
+	g_autofree gchar                     *folder = g_dir_make_tmp ("lrg-ageing-XXXXXX", NULL);
+	g_autofree gchar                     *path = g_build_filename (folder, "time.yaml", NULL);
+	g_autoptr(GError)                     error = NULL;
+	gdouble                               value;
+
+	g_assert_true (lrg_ageing_settings_get_for_world (NULL) == lrg_ageing_settings_get_default ());
+	g_assert_true (lrg_ageing_settings_get_for_world (world) == lrg_ageing_settings_get_default ());
+	lrg_entity3d_add_component (keeper, LRG_COMPONENT (time));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (thing));
+	lrg_world3d_add_entity (world, entity);
+	/* what a single thing says is not for the level */
+	g_object_set (thing, "rot", 1.0, NULL);
+	g_assert_null (lrg_ageing_settings_component_find (world));
+	lrg_world3d_add_entity (world, keeper);
+	g_assert_true (lrg_ageing_settings_component_find (world) == time);
+	g_assert_true (lrg_ageing_settings_get_for_world (world) == lrg_ageing_settings_component_get_settings (time));
+	g_assert_true (g_file_set_contents (path, "ageing: {corrosion: 3, coats: on}\n", -1, NULL));
+	g_assert_true (lrg_ageing_settings_load_file (lrg_ageing_settings_component_get_settings (time), path, &error));
+	g_assert_no_error (error);
+	g_object_get (time, "corrosion", &value, NULL);
+	g_assert_cmpfloat (value, ==, 3.0);
+	g_object_get (time, "rot", &value, NULL);
+	g_assert_cmpfloat (value, ==, -1.0);
+	/* the thing has that of the level, and its own */
+	g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_component_get_settings (LRG_AGEING_SETTINGS_COMPONENT (thing)), "corrosion"), ==, 3.0);
+	g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_component_get_settings (LRG_AGEING_SETTINGS_COMPONENT (thing)), "rot"), ==, 1.0);
+	g_assert_nonnull (lrg_ageing_component_get_ageing (thing));
+	/* a material that does not exist makes nothing, and breaks nothing */
+	g_object_set (thing, "material", "unobtainium", NULL);
+	g_assert_null (lrg_ageing_component_get_ageing (thing));
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_false (lrg_ageing_settings_load_file (lrg_ageing_settings_component_get_settings (time), "/nowhere/at.all", &error));
+	g_assert_nonnull (error);
+	(void) g_remove (path);
+	(void) g_rmdir (folder);
+}
+
 /* What a level full of things costs while all is off. */
 static void
 test_cost (void)
@@ -481,6 +591,8 @@ main (int   argc,
 	g_test_add_func ("/ageing-settings/numbers", test_numbers);
 	g_test_add_func ("/ageing-settings/files", test_files);
 	g_test_add_func ("/ageing-settings/level", test_level);
+	g_test_add_func ("/ageing-settings/small", test_small);
+	g_test_add_func ("/ageing-settings/components", test_components);
 	g_test_add_func ("/ageing-settings/cost", test_cost);
 	return g_test_run ();
 }
