@@ -221,6 +221,26 @@ gdouble lrg_touch_get_restitution (const LrgTouch *self,
                                    gdouble         radius);
 
 /**
+ * lrg_touch_get_time:
+ * @self: an #LrgTouch
+ * @speed: at which they come together, m/s
+ * @mass: of what strikes, kg; of two that move m1 m2 / (m1 + m2)
+ * @radius: how round it is where it strikes, m
+ *
+ * How long the two touch: Hertz' time for elastic things, or that of a dent where the
+ * softer one gives way.  A short blow sounds bright, a long one dull.
+ *
+ * Returns: seconds, %NAN when it is not known
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_touch_get_time (const LrgTouch *self,
+                            gdouble         speed,
+                            gdouble         mass,
+                            gdouble         radius);
+
+/**
  * lrg_touch_side_get_mobility:
  * @self: what a plate is made of
  * @thickness: m

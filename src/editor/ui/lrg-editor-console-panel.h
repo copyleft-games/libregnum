@@ -414,6 +414,8 @@ G_GNUC_INTERNAL void         editor_chip_set_checked (LrgWidget *chip, gboolean 
 G_GNUC_INTERNAL gboolean     editor_chip_get_checked (LrgWidget *chip);
 G_GNUC_INTERNAL void         editor_chip_activate    (LrgWidget *chip);
 G_GNUC_INTERNAL void         editor_chip_set_compact (LrgWidget *chip, gboolean compact);
+/* its words half way to the size of body text and in its colour, for pages that are read */
+G_GNUC_INTERNAL void         editor_chip_set_large   (LrgWidget *chip, gboolean large);
 G_GNUC_INTERNAL void         editor_panel_fit_toolbar (LrgWidget *toolbar, gfloat width);
 G_GNUC_INTERNAL LrgWidget *  editor_panel_hint_new   (const gchar *name, const gchar *text);
 G_GNUC_INTERNAL GrlFont *    editor_panel_mono_font  (LrgWidget *widget);

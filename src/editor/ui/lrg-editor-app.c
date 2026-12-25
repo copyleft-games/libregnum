@@ -32,6 +32,7 @@
 #include "lrg-editor-air-panel.h"
 #include "lrg-editor-materials-panel.h"
 #include "lrg-editor-weight-panel.h"
+#include "lrg-editor-bench-panel.h"
 #include "lrg-editor-bake-panel.h"
 #include "lrg-editor-physics-panel.h"
 #include "lrg-editor-mixer-panel.h"
@@ -269,6 +270,7 @@ create_panels (LrgEditorApp *self)
 	make_panel (self, LRG_EDITOR_AIR_PANEL_ID, "Air", "volume", LRG_WIDGET (lrg_editor_air_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_MATERIALS_PANEL_ID, "Materials", "list", LRG_WIDGET (lrg_editor_materials_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_WEIGHT_PANEL_ID, "Weight", "download", LRG_WIDGET (lrg_editor_weight_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_BENCH_PANEL_ID, "Test Bench", "chart", LRG_WIDGET (lrg_editor_bench_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_BAKE_PANEL_ID, "Lighting", "refresh", LRG_WIDGET (lrg_editor_bake_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_NAV_PANEL_ID, "Navigation", "arrow-right", LRG_WIDGET (lrg_editor_nav_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_PHYSICS_PANEL_ID, "Physics", "download", LRG_WIDGET (lrg_editor_physics_panel_new (self)), TRUE);
@@ -346,6 +348,7 @@ dock_default (LrgEditorApp *self,
 		{ "air", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "materials", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "weight", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "bench", "viewport", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "sources", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "inspector-2", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "vcs", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
@@ -385,7 +388,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 		"viewport", "hierarchy", "inspector", "assets", "console", "problems", "history",
 		"timeline", "sequencer", "profiler", "frame", "code", "debug", "memory", "network",
 		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "voxels", "sculpt", "destruction", "render",
-		"air", "materials", "weight", "sources",
+		"air", "materials", "weight", "bench", "sources",
 		"inspector-2", "vcs", "game-view", "scenes", NULL
 	};
 	LrgDockArea   *dock = lrg_editor_window_get_dock (self->window);
@@ -835,6 +838,49 @@ editor_app_relative_path (LrgEditorApp *self,
 
 /* Builds the canvas theme from the settings: a theme file, else a preset,
  * with every metric scaled by ui-scale x font-size / 16. */
+/* A layout that was saved before a panel existed does not speak of it, and the dock puts
+ * those into its first stack, a narrow column at the left as a rule.  They go where new
+ * users have them, and what was in front stays there. */
+static void
+place_unmentioned (LrgEditorApp *self,
+                   const gchar  *layout)
+{
+	LrgDockArea     *dock = lrg_editor_window_get_dock (self->window);
+	g_autoptr(GList) docked = lrg_dock_area_get_panels (dock);
+	g_autoptr(GList) front = NULL;
+	g_autoptr(GList) homeless = NULL;
+	LrgDockPanel    *active = lrg_dock_area_get_active_panel (dock);
+	GList           *l;
+
+	for (l = docked; l != NULL; l = l->next)
+	{
+		const gchar      *id = lrg_dock_panel_get_id (l->data);
+		g_autofree gchar *word = g_strdup_printf ("(?<![\\w-])%s(?![\\w-])", id);
+		g_autofree gchar *ahead = g_strdup_printf ("active: *['\"]?%s(?![\\w-])", id);
+
+		if (g_regex_match_simple (word, layout, 0, 0))
+		{
+			if (g_regex_match_simple (ahead, layout, 0, 0))
+				front = g_list_prepend (front, l->data);
+		}
+		else if (!lrg_dock_area_is_panel_floating (dock, l->data))
+			homeless = g_list_prepend (homeless, l->data);
+	}
+	if (homeless == NULL)
+		return;
+	for (l = homeless; l != NULL; l = l->next)
+	{
+		g_autoptr(LrgDockPanel) kept = g_object_ref (l->data);
+
+		lrg_dock_area_remove_panel (dock, kept);
+		dock_default (self, lrg_dock_panel_get_id (kept));
+	}
+	for (l = front; l != NULL; l = l->next)
+		lrg_dock_area_present_panel (dock, l->data);
+	if (active != NULL && lrg_dock_panel_get_dock_area (active) != NULL)
+		lrg_dock_area_present_panel (dock, active);
+}
+
 static void
 apply_theme (LrgEditorApp *self)
 {
@@ -905,6 +951,8 @@ editor_app_apply_settings (LrgEditorApp *self)
 			lrg_editor_log_append (self->log, G_LOG_LEVEL_WARNING, "editor", error->message);
 		if (lrg_dock_area_get_panel (dock, "viewport") == NULL)
 			dock_default (self, "viewport");
+		else if (error == NULL)
+			place_unmentioned (self, layout);
 		g_signal_handlers_unblock_by_func (dock, on_layout_changed, self);
 	}
 }

@@ -36,6 +36,39 @@ GType lrg_section_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_SECTION (lrg_section_get_type ())
 
 /**
+ * LrgSectionLaws:
+ * @LRG_SECTION_LAWS_SIMPLE: all pull straight along their stiffness, and what stretches
+ *   before it tears bears as much when it is pressed as when it is pulled
+ * @LRG_SECTION_LAWS_RUBBER: what stretches like rubber goes along the curve of rubber:
+ *   Mooney and Rivlin's, from its `stiffness`, with A. N. Gent's limit (1996), which is
+ *   laid so that it bears its `tensile-strength` at its `strain-at-break`.  So does what
+ *   gets stiffer as it is stretched: skin, leather, foam.  It comes back from any stretch
+ * @LRG_SECTION_LAWS_PRESSED: what bears less when it is pressed than when it is pulled
+ *   crumples from its `compressive-strength` on, and goes on bearing that: wood, foam,
+ *   cardboard.  When it is bent its pulled side bears what gives the whole its
+ *   `bending-strength`
+ * @LRG_SECTION_LAWS_LOCKED: `locked-stress` presses the skins of a layer together and
+ *   pulls at its middle, so that scratches in the skin open later: tempered glass
+ * @LRG_SECTION_LAWS_REAL: all of these
+ *
+ * The laws the layers of an #LrgSection go by.
+ *
+ * Since: 0.36
+ */
+typedef enum
+{
+	LRG_SECTION_LAWS_SIMPLE = 0,
+	LRG_SECTION_LAWS_RUBBER = 1 << 0,
+	LRG_SECTION_LAWS_PRESSED = 1 << 1,
+	LRG_SECTION_LAWS_LOCKED = 1 << 2,
+	LRG_SECTION_LAWS_REAL = LRG_SECTION_LAWS_RUBBER | LRG_SECTION_LAWS_PRESSED | LRG_SECTION_LAWS_LOCKED
+} LrgSectionLaws;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_section_laws_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_SECTION_LAWS (lrg_section_laws_get_type ())
+
+/**
  * lrg_section_new:
  *
  * Returns: (transfer full): a section without anything in it
@@ -44,6 +77,31 @@ GType lrg_section_get_type (void) G_GNUC_CONST;
  */
 LRG_AVAILABLE_IN_ALL
 LrgSection * lrg_section_new (void);
+
+/**
+ * lrg_section_set_laws:
+ * @self: an #LrgSection
+ * @laws: the laws for layers and bars that are put in from now on
+ *
+ * A new section has %LRG_SECTION_LAWS_SIMPLE, unless the part `bending` of the material
+ * system is on for the whole game: then all of them, less those whose setting is 0.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_section_set_laws (LrgSection     *self,
+                           LrgSectionLaws  laws);
+
+/**
+ * lrg_section_get_laws:
+ * @self: an #LrgSection
+ *
+ * Returns: the laws for what is put in next
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSectionLaws lrg_section_get_laws (const LrgSection *self);
 
 /**
  * lrg_section_copy:
@@ -139,6 +197,24 @@ gdouble lrg_section_bend (LrgSection *self,
                           gdouble     curvature,
                           gdouble     pull,
                           gdouble    *out_broken);
+
+/**
+ * lrg_section_stretch:
+ * @self: an #LrgSection
+ * @strain: how much longer it is than when it was new, by its length; below 0: shorter
+ * @out_broken: (out) (optional): how much of it broke just now, 0 to 1
+ *
+ * Stretches or presses it evenly, held straight, and keeps what that does to it: the
+ * test of a pulling machine.
+ *
+ * Returns: the pull it takes, N; below 0 when it is pressed
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_section_stretch (LrgSection *self,
+                             gdouble     strain,
+                             gdouble    *out_broken);
 
 /**
  * lrg_section_get_curvature:

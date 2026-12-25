@@ -38,6 +38,10 @@ _lrg_make_know_parts (void)
 		{ "joints", "strap-sawing", "1", 1.0, "how fast an edge saws through straps" },
 		{ "joints", "strap-creaks", "1", 0.01, "by what share the pull of a strap changes before it slips in its buckle; 0: no creaking" },
 		{ "joints", "strap-loudness", "1", 1.0, "how loud straps hum, creak and snap" },
+		{ "bending", "rubber", "1", 1.0, "rubber goes along its own curve; 0: straight up to its strength" },
+		{ "bending", "mooney", "1", 1.0, "the second constant of that curve by the first (L. A. Wood 1977: often near 1)" },
+		{ "bending", "pressed", "1", 1.0, "wood, foam and cardboard crumple when pressed; 0: they bear as much as when pulled" },
+		{ "bending", "locked", "1", 1.0, "the skin of tempered glass is pressed together; 0: it is as weak as its scratches" },
 		{ "change", "warms-air", "1", 1.0, "share of its heat, steam and gas that goes into the air of the level" },
 		{ "loose", "angle", "1", 1.0, "how steep sand and snow stand, by what their material says" },
 		{ "loose", "bearing", "1", 1.0, "how hard sand and snow are to press in" }

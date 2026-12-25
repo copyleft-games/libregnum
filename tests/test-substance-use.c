@@ -388,6 +388,8 @@ test_exported (void)
 	put (project, "materials/game.material-properties.yaml", "type: material-properties\npack-hum: { unit: Hz, otherwise: 50 }\n");
 	put (project, "materials/game.material-pairs.yaml", "type: material-pairs\npack-crystal on oak: { friction: 0.77 }\n");
 	put (project, "notes/spruce.material.yaml", "this is no material\n");
+	put (project, "materials/crystal.measured.yaml", "type: measured-curve\nsource: me\ntest: pull\nmaterial: pack-crystal\nx: \"strain, %\"\ny: \"stress, MPa\"\npoints: [ [0, 0], [0.01, 7] ]\n");
+	put (project, "materials/broken.measured.yaml", "type: measured-curve\npoints: [\n");
 	lrg_pack_writer_set_project (writer, project);
 	lrg_pack_writer_scan (writer, &error);
 	g_assert_no_error (error);
@@ -406,6 +408,22 @@ test_exported (void)
 	g_assert_cmpfloat (ask (crystal, "density"), ==, 3200.0);
 	g_assert_cmpfloat (ask (crystal, "stiffness"), ==, 70e9);
 	g_assert_cmpfloat (ask (crystal, "pack-hum"), ==, 50.0);
+	{
+		/* curves somebody measured are for whoever makes a material: those of the engine
+		 * stay at home, one's own do no harm, and the bench tests what is in the pack */
+		g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+		g_autoptr(LrgSubstanceTest)  pull = lrg_substance_bench_run (bench, "pull", crystal, &error);
+		g_autoptr(GPtrArray)         curves = lrg_substance_bench_find_curves (bench, "pull", crystal);
+		g_auto(GStrv)                problems = lrg_substance_library_get_problems (library);
+		guint                        i;
+
+		g_assert_no_error (error);
+		g_assert_cmpfloat (lrg_substance_test_get_number (pull, "stiffness"), ==, 70e9);
+		g_assert_nonnull (curves);
+		for (i = 0; problems[i] != NULL; i++)
+			g_assert_null (strstr (problems[i], "measured"));
+		g_assert_null (lrg_substance_library_get (library, "crystal", NULL));
+	}
 	oak = lrg_substance_library_get (library, "oak", &error);
 	g_assert_no_error (error);
 	g_assert_cmpfloat (ask (oak, "density"), ==, 900.0);

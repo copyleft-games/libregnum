@@ -820,6 +820,16 @@ test_reload (Fixture       *f,
 	g_assert_false (lrg_substance_set (steel, "density", "-1", NULL, &error));
 	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE);
 	CLOSE (ask (steel, "density"), 7100.0, 1e-9);
+	g_clear_error (&error);
+	/* with a curve, as a file has it */
+	g_assert_true (lrg_substance_set (steel, "stiffness", "{ value: 200 GPa, temperature: { 20 C: 1, 500 C: 0.5 } }", NULL, &error));
+	g_assert_no_error (error);
+	CLOSE (ask (steel, "stiffness"), 200e9, 1e-9);
+	g_assert_false (lrg_substance_set (steel, "stiffness", "{ value: 200 GPa, temperature: [ }", NULL, &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
+	CLOSE (ask (steel, "stiffness"), 200e9, 1e-9);
+	g_assert_true (lrg_substance_set (steel, "stiffness", NULL, NULL, NULL));
 	g_assert_true (lrg_substance_set (steel, "density", NULL, NULL, NULL));
 	CLOSE (ask (steel, "density"), 7800.0, 1e-9);
 }

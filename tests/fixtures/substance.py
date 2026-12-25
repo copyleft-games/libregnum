@@ -77,3 +77,28 @@ assert 0.3 < sand.get_height(0.0, 0.0) < 0.5
 assert sand.press(0.0, 0.0, 0.1, 0.1, 0.0, 3000.0) > 0.0
 parts.set_text("")
 substance_done = "all"
+
+
+# the test bench: a game checks its own materials (docs/modules/substance/bench.org)
+bench = Lrg.SubstanceBench.new()
+bench.set("thickness", "20 mm")
+bench.set("load", "80 kg")
+shelf = Lrg.SubstanceLibrary.get_default().get("oak")
+bent = bench.run("bend", shelf)
+assert bent.get_held(), bent.get_sentence()
+assert bent.get_number("holds") > 200.0
+
+
+def swim(bench, piece, result, *data):
+    """A test of this game: is it lighter than water?"""
+    share = piece.get(Lrg.substance_property_find("density")) / 1000.0
+    result.add_number("deep", min(share, 1.0), None, "the part of it that is under water")
+    result.set_sentence("It swims." if share < 1.0 else "It sinks.", share < 1.0)
+    return True
+
+
+Lrg.SubstanceTest.register("swim", "Swim", "A piece is laid on water.", swim)
+assert bench.run("swim", shelf).get_sentence() == "It swims."
+assert "It swims." in bench.report(shelf)
+Lrg.SubstanceTest.unregister("swim")
+substance_done = "bench"
