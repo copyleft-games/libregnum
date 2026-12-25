@@ -804,6 +804,47 @@ test_own_material (void)
 	g_assert_cmpuint (n_freed, ==, 1);
 }
 
+/* What crumbles makes a cloud of several emitters; what does not, and dust that is off, none. */
+static void
+test_cloud (void)
+{
+	static const gchar *const made[3] = { "concrete 45 mm", "mild-steel 3 mm", "concrete 45 mm" };
+	guint                     s;
+
+	for (s = 0; s < 3; s++)
+	{
+		g_autoptr(LrgWorld3D)               world = lrg_world3d_new ();
+		g_autoptr(LrgEntity3D)              wall = lrg_entity3d_new_with_name ("Wall");
+		g_autoptr(LrgMeshRendererComponent) looks = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+		g_autoptr(LrgFailureComponent)      panel = lrg_failure_component_new (made[s]);
+		g_autoptr(GPtrArray)                clouds = NULL;
+		const gfloat                        thick = s == 1 ? 0.003f : 0.045f;
+		const gfloat                        at[3] = { 0.0f, 0.0f, 0.5f * thick };
+		const gfloat                        way[3] = { 0.0f, 0.0f, -1.0f };
+		LrgLoad                             load;
+		guint                               i;
+
+		lrg_mesh_renderer_component_set_size (looks, 0.5f, 0.5f, thick);
+		g_object_set (panel, "waits", TRUE, NULL);
+		lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), "breaking", LRG_SUBSTANCE_SWITCH_ON);
+		if (s == 2)
+			g_object_set (panel, "dust", LRG_FAILURE_SWITCH_OFF, NULL);
+		lrg_entity3d_add_component (wall, LRG_COMPONENT (looks));
+		lrg_entity3d_add_component (wall, LRG_COMPONENT (panel));
+		lrg_world3d_add_entity (world, wall);
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		load_9mm (&load, 360.0);
+		g_assert_true (lrg_failure_component_strike (panel, &load, at, way, NULL));
+		for (i = 0; i < 10; i++)
+			lrg_world3d_step (world, 1.0f / 60.0f);
+		clouds = lrg_world3d_find_with_component (world, LRG_TYPE_PARTICLE_COMPONENT);
+		if (s == 0)
+			g_assert_cmpuint (clouds->len, ==, 2);          /* before it and behind */
+		else
+			g_assert_cmpuint (clouds->len, ==, 0);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -823,5 +864,6 @@ main (int   argc,
 	g_test_add_func ("/failure-sheet/told", test_told);
 	g_test_add_func ("/failure-sheet/own-material", test_own_material);
 	g_test_add_func ("/failure-sheet/dark", test_dark);
+	g_test_add_func ("/failure-sheet/cloud", test_cloud);
 	return g_test_run ();
 }

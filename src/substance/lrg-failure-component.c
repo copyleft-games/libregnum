@@ -438,10 +438,11 @@ puff (LrgFailureComponent *self,
 	const guint                     n = (guint) CLAMP (170.0 * size / 0.3, 40.0, 260.0);
 	gfloat                          color[4];
 	gchar                           words[12][G_ASCII_DTOSTR_BUF_SIZE];
-	g_autofree gchar               *text = NULL;
+	g_autoptr(GString)              text = NULL;
 	g_autoptr(LrgParticleAsset)     asset = NULL;
 	g_autoptr(LrgParticleComponent) cloud = NULL;
 	Dust                           *dust;
+	guint                           i;
 
 	mass *= _lrg_failure_settings_dust_amount (self->rules);
 	if (!is_on (self, LRG_FAILURE_PART_DUST) || !(mass > 1e-5))
@@ -457,29 +458,48 @@ puff (LrgFailureComponent *self,
 		inside_look (self, made, color);
 #define RGB (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2])
 #define NUMBER(i, x) g_ascii_formatd (words[i], sizeof words[i], "%.4f", (x))
-	text = g_strdup_printf ("version: 1\nname: Dust\nseed: %u\nloop: false\nduration: %d\nemitters:\n"
-	                        "- name: jet\n  max-particles: 300\n  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
-	                        "  - {type: burst, count: %u}\n  - {type: shape, shape: sphere, radius: %s}\n"
-	                        "  - {type: velocity, speed: [%s, %s], direction: [%s, %s, %s], spread: 17}\n"
-	                        "  - {type: lifetime, lifetime: [0.25, 1.3]}\n  - {type: size, size: [%s, %s]}\n"
-	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 9}\n  - {type: gravity, gravity: [0, -0.5, 0]}\n"
-	                        "  - {type: size-over-life, curve: '0 0.12; 0.1 0.45; 0.4 1; 1 1.7'}\n"
-	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x00; 0.02 #%02x%02x%02x38; 0.12 #%02x%02x%02x30; 0.5 #%02x%02x%02x12; 1 #%02x%02x%02x00'}\n"
-	                        "- name: haze\n  max-particles: 120\n  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
+	(void) NUMBER (0, CLAMP (0.4 * wide, 0.002, 0.2));
+	(void) NUMBER (1, 0.04 * fast);
+	(void) NUMBER (2, fast);
+	for (i = 0; i < 3; i++)
+		(void) NUMBER (3 + i, way[i]);
+	(void) NUMBER (6, 0.06 * size);
+	(void) NUMBER (7, 0.26 * size);
+	text = g_string_new (NULL);
+	g_string_append_printf (text, "version: 1\nname: Dust\nseed: %u\nloop: false\nduration: %d\nemitters:\n",
+	                        (guint) (self->sheet != NULL ? lrg_failure_sheet_get_version (self->sheet) : 1u), (gint) DUST_LIFE);
+	/* billows: some of it in the light, some in the shade of the rest */
+	for (i = 0; i < 3; i++)
+	{
+		static const gfloat shades[3] = { 0.66f, 0.94f, 1.22f };
+		guint               c[3];
+		guint               k;
+
+		for (k = 0; k < 3; k++)
+			c[k] = (guint) (255.0f * CLAMP (color[k] * shades[i], 0.0f, 1.0f));
+#define SHADE c[0], c[1], c[2]
+		g_string_append_printf (text, "- name: jet %u\n  max-particles: 100\n  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
+		                        "  - {type: burst, count: %u}\n  - {type: shape, shape: sphere, radius: %s}\n"
+		                        "  - {type: velocity, speed: [%s, %s], direction: [%s, %s, %s], spread: 17}\n"
+		                        "  - {type: lifetime, lifetime: [0.25, 1.3]}\n  - {type: size, size: [%s, %s]}\n"
+		                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 9}\n  - {type: gravity, gravity: [0, -0.5, 0]}\n"
+		                        "  - {type: size-over-life, curve: '0 0.12; 0.1 0.45; 0.4 1; 1 1.7'}\n"
+		                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x00; 0.02 #%02x%02x%02x30; 0.12 #%02x%02x%02x28; 0.5 #%02x%02x%02x10; 1 #%02x%02x%02x00'}\n",
+		                        i + 1u, n / 3u, words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7], SHADE, SHADE, SHADE, SHADE, SHADE);
+#undef SHADE
+	}
+	g_string_append_printf (text, "- name: haze\n  max-particles: 120\n  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
 	                        "  - {type: burst, count: %u}\n  - {type: shape, shape: sphere, radius: %s}\n"
 	                        "  - {type: velocity, speed: [0.1, %s], direction: [%s, %s, %s], spread: 48}\n"
 	                        "  - {type: lifetime, lifetime: [1.2, 3.8]}\n  - {type: size, size: [%s, %s]}\n"
 	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 4}\n  - {type: gravity, gravity: [0.05, -0.12, 0]}\n"
 	                        "  - {type: size-over-life, curve: '0 0.15; 0.25 1; 1 2.6'}\n"
 	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x04; 0.3 #%02x%02x%02x10; 1 #%02x%02x%02x00'}\n",
-	                        (guint) (self->sheet != NULL ? lrg_failure_sheet_get_version (self->sheet) : 1u), (gint) DUST_LIFE,
-	                        n, NUMBER (0, CLAMP (0.4 * wide, 0.002, 0.2)), NUMBER (1, 0.04 * fast), NUMBER (2, fast), NUMBER (3, way[0]), NUMBER (4, way[1]),
-	                        NUMBER (5, way[2]), NUMBER (6, 0.06 * size), NUMBER (7, 0.26 * size), RGB, RGB, RGB, RGB, RGB,
 	                        n / 4u, NUMBER (8, CLAMP (0.7 * wide, 0.003, 0.4)), NUMBER (9, 0.12 * fast), words[3], words[4], words[5],
 	                        NUMBER (10, 0.2 * size), NUMBER (11, 0.5 * size), RGB, RGB, RGB);
 #undef NUMBER
 #undef RGB
-	asset = lrg_particle_asset_new_from_data (text, -1, NULL, NULL);
+	asset = lrg_particle_asset_new_from_data (text->str, (gssize) text->len, NULL, NULL);
 	if (asset == NULL)
 		return;
 	cloud = lrg_particle_component_new_with_asset (asset);
