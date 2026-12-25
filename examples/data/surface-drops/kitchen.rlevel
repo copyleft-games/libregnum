@@ -8,7 +8,7 @@ type: level
 name: drops-kitchen
 default_view: 3d
 environment:
-  sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
+  sky: {source: equirect, path: day.backdrop.yaml}
   ibl: {enabled: true, resolution: 512}
   ambient: {color: [0.42, 0.45, 0.50], intensity: 1.0}
   render_quality: {level: photoreal, exposure_compensation: 0.0, dynamic_resolution: false}

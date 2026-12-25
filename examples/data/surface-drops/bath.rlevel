@@ -1,0 +1,61 @@
+# bath.rlevel - examples/surface-drops.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A bath by a window; the water stands at 0.40 m.
+type: level
+name: drops-bath
+default_view: 3d
+environment:
+  sky: {source: equirect, path: day.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.50, 0.52, 0.55], intensity: 0.4}
+  render_quality: {level: photoreal, exposure_compensation: 0.0, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    guid: d5000000-0000-4000-8000-000000000101
+    transform: {rotation: [-0.75, -0.6, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Camera
+    guid: d5000000-0000-4000-8000-000000000102
+    transform: {location: [0.1, 0.8, 1.1], rotation: [-0.12, 0, 0]}
+    visual: {kind: camera, params: {fov: 36, near: 0.02}}
+  - name: Wall
+    guid: d5000000-0000-4000-8000-000000000103
+    transform: {location: [0, 1.0, -1.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.20, 0.36, 0.38, 1.0], roughness: 0.35}, params: {size_x: 5, size_y: 3, size_z: 0.1}}
+  - name: Floor
+    guid: d5000000-0000-4000-8000-000000000104
+    transform: {location: [0, -0.05, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.58, 0.52, 1.0], roughness: 0.5}, params: {size_x: 5, size_y: 0.1, size_z: 5}}
+  - name: Bottom
+    guid: d5000000-0000-4000-8000-000000000105
+    transform: {location: [0, 0.10, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.93, 0.91, 1.0], roughness: 0.15}, params: {size_x: 1.8, size_y: 0.12, size_z: 0.84}}
+  - name: Front
+    guid: d5000000-0000-4000-8000-000000000106
+    transform: {location: [0, 0.33, 0.39]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.93, 0.91, 1.0], roughness: 0.15}, params: {size_x: 1.8, size_y: 0.42, size_z: 0.06}}
+  - name: Back
+    guid: d5000000-0000-4000-8000-000000000107
+    transform: {location: [0, 0.33, -0.39]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.93, 0.91, 1.0], roughness: 0.15}, params: {size_x: 1.8, size_y: 0.42, size_z: 0.06}}
+  - name: Left
+    guid: d5000000-0000-4000-8000-000000000108
+    transform: {location: [-0.87, 0.33, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.93, 0.91, 1.0], roughness: 0.15}, params: {size_x: 0.06, size_y: 0.42, size_z: 0.84}}
+  - name: Right
+    guid: d5000000-0000-4000-8000-000000000109
+    transform: {location: [0.87, 0.33, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.93, 0.91, 1.0], roughness: 0.15}, params: {size_x: 0.06, size_y: 0.42, size_z: 0.84}}
+  - name: Water
+    guid: d5000000-0000-4000-8000-000000000110
+    transform: {location: [0, 0.35, 0]}
+    components:
+      - {type: liquid3d, props: {size-x: 1.8, size-y: 0.6, size-z: 0.84, cell: 0.02, floating: false}}
+  - name: Tap
+    guid: d5000000-0000-4000-8000-000000000111
+    transform: {location: [0, 0.2, 0]}
+    components:
+      - {type: liquid-source3d, props: {fill: 0.4}}

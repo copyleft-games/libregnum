@@ -148,6 +148,7 @@ static const gchar drop_fs[] =
 	"    if (onlyDepth == 1) { finalColor = vec4(0.0); return; }\n"
 	"    float inv = 1.0 / optics.x;\n"
 	"    bool through = dot(n, v) < 0.0;\n"        /* seen through what it sits on */
+	"    if (through && ball < 0.5 && dot(above, v) > 0.0) discard;\n"
 	"    vec3 ng = n;\n"
 	"    vec3 col;\n"
 	"    float path;\n"
@@ -197,7 +198,7 @@ static const gchar drop_fs[] =
 	"    float f0 = pow((optics.x - 1.0) / (optics.x + 1.0), 2.0);\n"
 	"    float mirror = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);\n"
 	/* a small one is a point of light whose bend no pixel shows */
-	"    float rough = clamp(0.5 / max(kind.w, 1.0), 0.045, 0.4);\n"
+	"    float rough = clamp(1.2 / max(kind.w, 1.0), 0.045, 0.5);\n"
 	"    vec3 p = at - lightOrigin;\n"
 	"    vec3 lit = through ? body * 0.3 : lrg_light_pbr(p, n, v, vec4(body, 1.0), 0.0, rough, 1.0);\n"
 	"    col = seen * lost * (1.0 - mirror) + lit;\n"
@@ -583,6 +584,18 @@ set_texture (guint        program,
 	rlActiveTextureSlot (0);
 }
 
+/* raylib draws what it has gathered when the blending changes, and leaves no
+ * program bound. */
+static void
+blend (guint program,
+       gint  source,
+       gint  target)
+{
+	rlSetBlendFactors (source, target, GL_ADD_);
+	rlSetBlendMode (RL_BLEND_CUSTOM);
+	rlEnableShader (program);
+}
+
 typedef struct
 {
 	LrgLightSet     *lights;
@@ -702,7 +715,7 @@ sort_drops (LrgSurfaceDropsRenderer *self,
 				for (k = 0; k < 3; k++)
 					o.f[8 + k] /= l;
 			}
-			g_array_append_val (self->sorted[px < 5.0f ? 0 : px < 20.0f ? 1 : 2], o);
+			g_array_append_val (self->sorted[px < 3.0f ? 0 : px < 9.0f ? 1 : 2], o);
 		}
 	}
 }
@@ -784,13 +797,12 @@ draw_film (LrgSurfaceDropsRenderer *self,
 	}
 	rlUpdateVertexBuffer (self->film_vbo, self->corners->data, size, 0);
 	(void) bind (self, self->film, f);
+	blend (id, GL_ZERO_, GL_SRC_COLOR_);
 	rlEnableVertexArray (self->film_vao);
-	rlSetBlendFactors (GL_ZERO_, GL_SRC_COLOR_, GL_ADD_);
-	rlSetBlendMode (RL_BLEND_CUSTOM);
 	set_int (id, "adding", 0);
 	rlDrawVertexArray (0, (gint) n);
-	rlSetBlendFactors (GL_ONE_, GL_ONE_, GL_ADD_);
-	rlSetBlendMode (RL_BLEND_CUSTOM);
+	blend (id, GL_ONE_, GL_ONE_);
+	rlEnableVertexArray (self->film_vao);
 	set_int (id, "adding", 1);
 	rlDrawVertexArray (0, (gint) n);
 	rlDisableVertexArray ();
@@ -895,8 +907,7 @@ lrg_surface_drops_renderer_draw (LrgSurfaceDropsRenderer *self,
 			const gint unit = bind (self, self->sun, &f);
 
 			set_texture (id, "sunTable", self->table, unit);
-			rlSetBlendFactors (GL_ZERO_, GL_SRC_COLOR_, GL_ADD_);
-			rlSetBlendMode (RL_BLEND_CUSTOM);
+			blend (id, GL_ZERO_, GL_SRC_COLOR_);
 			draw_grid (self, LEVELS, 0, n);
 			rlActiveTextureSlot (unit);
 			rlDisableTexture ();

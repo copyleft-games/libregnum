@@ -385,6 +385,258 @@ run_bottle (Stage *stage)
 	return 0;
 }
 
+/* ==========================================================================
+ * An arm out of a bath
+ * ========================================================================== */
+
+static const Caption arm_captions[] = {
+	{ 0.0, 2.2, "An arm in a bath" },
+	{ 2.2, 6.5, "Held up: the film runs down to the elbow, tears into beads, and drips from the lowest place" },
+	{ 6.5, 11.0, "Turned: what sat on top hangs below, runs together and falls" },
+	{ 11.0, 15.0, "Hanging: it gathers at the fingertips" },
+	{ 15.0, 17.2, "Shaken: the large drops cannot keep up, the small ones hold on" },
+	{ 17.2, 100.0, "What is left sits still: too light for the slope" }
+};
+
+/* Where the arm is at a time: shoulder, slope, roll, elbow and wrist. */
+typedef struct
+{
+	gfloat time;
+	gfloat shoulder[3];
+	gfloat slope;             /* degrees above the level */
+	gfloat roll;
+	gfloat elbow;
+	gfloat wrist;
+	gfloat focus;             /* what the camera looks at: 0 shoulder, 1 elbow, 2 wrist, 3 fingertips */
+	gfloat eye[3];            /* and from where, against that */
+} ArmKey;
+
+static const ArmKey arm_keys[] = {
+	{ 0.0f, { -0.62f, 0.38f, 0.0f }, -14.0f, 0.0f, 8.0f, 0.0f, 1.6f, { 0.10f, 0.42f, 0.62f } },
+	{ 1.6f, { -0.62f, 0.38f, 0.0f }, -14.0f, 0.0f, 8.0f, 0.0f, 1.6f, { 0.10f, 0.40f, 0.60f } },
+	{ 3.0f, { -0.38f, 0.56f, 0.0f }, 20.0f, 0.0f, 52.0f, 6.0f, 1.35f, { 0.14f, 0.05f, 0.42f } },
+	{ 6.6f, { -0.38f, 0.57f, 0.0f }, 22.0f, 0.0f, 54.0f, 8.0f, 1.10f, { 0.12f, 0.02f, 0.30f } },
+	{ 7.8f, { -0.42f, 0.78f, 0.0f }, 2.0f, 60.0f, 10.0f, 0.0f, 1.50f, { 0.06f, 0.06f, 0.36f } },
+	{ 9.6f, { -0.42f, 0.78f, 0.0f }, 0.0f, 200.0f, 8.0f, 0.0f, 1.50f, { 0.06f, 0.05f, 0.36f } },
+	{ 10.8f, { -0.42f, 0.78f, 0.0f }, 0.0f, 200.0f, 8.0f, 0.0f, 1.45f, { 0.04f, 0.03f, 0.33f } },
+	{ 12.0f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.70f, { 0.10f, 0.04f, 0.36f } },
+	{ 14.6f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.75f, { 0.08f, 0.03f, 0.31f } },
+	{ 15.4f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.40f, { 0.12f, 0.08f, 0.62f } },
+	{ 17.0f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.40f, { 0.12f, 0.08f, 0.62f } },
+	{ 18.6f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 1.70f, { 0.07f, 0.04f, 0.24f } },
+	{ 100.0f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 1.70f, { 0.07f, 0.04f, 0.24f } }
+};
+
+typedef struct
+{
+	LrgSkinnedModelComponent *model;
+	LrgEntity3D              *entity;
+	LrgSkeleton              *skeleton;
+	LrgRig                   *rig;
+	gfloat                   *palette;
+	guint                     n;
+} Arm;
+
+/* Turns a bone and all that hang on it round where it begins. */
+static void
+bend (Arm          *arm,
+      const gchar  *bone,
+      const gfloat *axis,
+      gfloat        degrees,
+      const gchar  *const *bones)
+{
+	const gint    id = lrg_rig_find_bone (arm->rig, bone);
+	const gfloat *inverse = id >= 0 ? lrg_skeleton_get_inverse_bind_matrix (arm->skeleton, (guint) id) : NULL;
+	const gfloat  one[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat  none[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat        q[4];
+	gfloat        turn[16];
+	gfloat        at[3];
+	guint         i;
+	guint         k;
+
+	if (inverse == NULL)
+		return;
+	for (k = 0; k < 3; k++)
+		at[k] = -inverse[12 + k];
+	lrg_math3d_quat_from_axis_angle (axis, degrees * (gfloat) G_PI / 180.0f, q);
+	lrg_math3d_compose_quat (none, q, one, turn);
+	for (k = 0; k < 3; k++)
+		turn[12 + k] = at[k] - (turn[k] * at[0] + turn[4 + k] * at[1] + turn[8 + k] * at[2]);
+	for (i = 0; i < arm->n; i++)
+	{
+		const gchar *name = lrg_rig_get_bone_name (arm->rig, i);
+		gfloat       m[16];
+
+		if (!g_str_has_suffix (name, ".L"))
+			continue;
+		for (k = 0; bones[k] != NULL; k++)
+			if (g_str_has_prefix (name, bones[k]))
+			{
+				/* in the pose of what it hangs on: the last turn first */
+				lrg_math3d_multiply (&arm->palette[i * 16], turn, m);
+				memcpy (&arm->palette[i * 16], m, sizeof m);
+				break;
+			}
+	}
+}
+
+static void
+pose_arm (Stage   *stage,
+          Arm     *arm,
+          gdouble  time)
+{
+	static const gchar *const below_elbow[] = { "lower_arm", "hand", "thumb", "index", "middle", "ring", "pinky", NULL };
+	static const gchar *const below_wrist[] = { "hand", "thumb", "index", "middle", "ring", "pinky", NULL };
+	static const gchar *const fingers[][2] = { { "index1", "index" }, { "middle1", "middle" }, { "ring1", "ring" }, { "pinky1", "pinky" } };
+	/* the arm in its rest pose goes this way, and the elbow bends round that */
+	const gfloat              along[3] = { 0.0f, -0.8192f, -0.5736f };
+	const gfloat              hinge[3] = { 0.0f, -0.5736f, 0.8192f };
+	const gfloat              z[3] = { 0.0f, 0.0f, 1.0f };
+	const gfloat              one[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat              shoulder[3] = { -0.022f, 1.405f, -0.180f };
+	ArmKey                    k;
+	gfloat                    q[4];
+	gfloat                    r[4];
+	gfloat                    s[4];
+	gfloat                    m[16];
+	gfloat                    t;
+	gfloat                    shake = 0.0f;
+	guint                     i;
+	guint                     j;
+
+	for (i = 0; i + 2 < G_N_ELEMENTS (arm_keys) && arm_keys[i + 1].time < time; i++)
+		;
+	t = CLAMP (((gfloat) time - arm_keys[i].time) / (arm_keys[i + 1].time - arm_keys[i].time), 0.0f, 1.0f);
+	t = t * t * t * (t * (6.0f * t - 15.0f) + 10.0f);
+#define MIX(what) (arm_keys[i].what + t * (arm_keys[i + 1].what - arm_keys[i].what))
+	k.slope = MIX (slope);
+	k.roll = MIX (roll);
+	k.elbow = MIX (elbow);
+	k.wrist = MIX (wrist);
+	for (j = 0; j < 3; j++)
+	{
+		k.shoulder[j] = MIX (shoulder[j]);
+		k.eye[j] = MIX (eye[j]);
+	}
+	k.focus = MIX (focus);
+#undef MIX
+	{
+		/* upper arm, forearm and hand, as long as they are */
+		static const gfloat lengths[3] = { 0.276f, 0.233f, 0.190f };
+		gfloat              at[3] = { k.shoulder[0], k.shoulder[1], k.shoulder[2] };
+		gfloat              eye[3];
+		gfloat              up = k.slope;
+
+		for (j = 0; j < 3; j++)
+		{
+			const gfloat l = lengths[j] * CLAMP (k.focus - (gfloat) j, 0.0f, 1.0f);
+
+			at[0] += l * cosf (up * (gfloat) G_PI / 180.0f);
+			at[1] += l * sinf (up * (gfloat) G_PI / 180.0f);
+			/* the elbow bends up as long as its inside is up */
+			up += (j == 0 ? k.elbow : k.wrist) * cosf (k.roll * (gfloat) G_PI / 180.0f);
+		}
+		for (j = 0; j < 3; j++)
+			eye[j] = at[j] + k.eye[j];
+		stage_look (stage, eye, at);
+	}
+	/* four times a second and a half, as one shakes water off a hand */
+	if (time > 15.0 && time < 17.0)
+		shake = sinf (2.0f * (gfloat) G_PI * 4.5f * (gfloat) (time - 15.0)) * (gfloat) (MIN (time - 15.0, 0.25) * MIN (17.0 - time, 0.25) * 16.0);
+	for (i = 0; i < arm->n; i++)
+		lrg_math3d_identity (&arm->palette[i * 16]);
+	bend (arm, "lower_arm.L", hinge, k.elbow + 10.0f * shake, below_elbow);
+	bend (arm, "hand.L", hinge, k.wrist + 28.0f * shake, below_wrist);
+	for (i = 0; i < G_N_ELEMENTS (fingers); i++)
+	{
+		const gfloat       curl[3] = { 1.0f, 0.0f, 0.0f };
+		const gchar *const all[] = { fingers[i][1], NULL };
+		g_autofree gchar  *first = g_strconcat (fingers[i][0], ".L", NULL);
+
+		bend (arm, first, curl, -10.0f - 4.0f * (gfloat) i, all);
+	}
+	lrg_skinned_model_component_set_palette (arm->model, arm->palette, arm->n);
+
+	/* first along +x with the inside of the elbow up, then round, then up */
+	{
+		const gfloat x[3] = { 1.0f, 0.0f, 0.0f };
+		const gfloat turn[9] = { 0.0f, 1.0f, 0.0f, along[1], 0.0f, hinge[1], along[2], 0.0f, hinge[2] };      /* columns: where x, y, z go */
+		gfloat       to[16];
+		gfloat       round[16];
+
+		lrg_math3d_identity (to);
+		for (i = 0; i < 9; i++)
+			to[i / 3 * 4 + i % 3] = turn[i];
+		lrg_math3d_quat_from_axis_angle (x, k.roll * (gfloat) G_PI / 180.0f, q);
+		lrg_math3d_quat_from_axis_angle (z, k.slope * (gfloat) G_PI / 180.0f, r);
+		lrg_math3d_quat_multiply (r, q, s);
+		lrg_math3d_compose_quat (k.shoulder, s, one, round);
+		lrg_math3d_multiply (round, to, m);
+		for (i = 0; i < 3; i++)
+			m[12 + i] -= m[i] * shoulder[0] + m[4 + i] * shoulder[1] + m[8 + i] * shoulder[2];
+	}
+	lrg_entity3d_set_local_matrix (arm->entity, m);
+}
+
+static int
+run_arm (Stage *stage)
+{
+	g_autofree gchar                   *path = g_build_filename (stage->data, "surface-drops", "bather.person.yaml", NULL);
+	g_autoptr(GError)                   error = NULL;
+	g_autoptr(LrgPerson)                person = NULL;
+	g_autoptr(GrlModel)                 model = NULL;
+	g_autoptr(GPtrArray)                none = g_ptr_array_new ();
+	g_autoptr(LrgModelAnimator)         animator = NULL;
+	g_autoptr(LrgSkinnedModelComponent) drawn = lrg_skinned_model_component_new ();
+	g_autoptr(LrgSurfaceDropsComponent) wet = lrg_surface_drops_component_new (NULL);
+	g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new ();
+	g_autoptr(LrgSkeleton)              skeleton = NULL;
+	g_autofree gfloat                  *palette = NULL;
+	Arm                                 arm;
+
+	stage->captions = arm_captions;
+	stage->n_captions = G_N_ELEMENTS (arm_captions);
+	person = lrg_person_new_from_file (path, &error);
+	if (person == NULL || !lrg_person_build (person, &error))
+	{
+		g_printerr ("surface-drops: %s\n", error->message);
+		return 1;
+	}
+	if (!stage_open (stage, "an arm out of a bath", "bath.rlevel"))
+		return 1;
+	model = lrg_person_create_model (person, 0, NULL, &error);
+	animator = lrg_model_animator_new (model, none);
+	skeleton = lrg_rig_create_skeleton (lrg_person_get_rig (person));
+	lrg_skeleton_compute_inverse_bind_matrices (skeleton);
+	arm.model = drawn;
+	arm.entity = entity;
+	arm.skeleton = skeleton;
+	arm.rig = lrg_person_get_rig (person);
+	arm.n = lrg_rig_get_n_bones (arm.rig);
+	arm.palette = palette = g_new0 (gfloat, arm.n * 16);
+	g_object_set (drawn, "gpu-skinning", TRUE, NULL);
+	lrg_skinned_model_component_set_animator (drawn, animator);
+	lrg_skinned_model_component_set_submesh_material (drawn, 0, lrg_person_get_part_material (person, 0));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (drawn));
+	/* skin out of a bath: water stands at 60 to 80 degrees before it goes on
+	 * and lets go at 30 */
+	g_object_set (wet, "advancing-angle", 72.0f, "receding-angle", 32.0f, "unevenness", 0.3f, "spacing", 0.006f, "sleeps", FALSE, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (wet));
+	pose_arm (stage, &arm, stage_time (stage));
+	lrg_world3d_add_entity (stage->world, entity);
+	do
+	{
+		pose_arm (stage, &arm, stage_time (stage) + 1.0 / 60.0);
+		if (stage->frame % 60 == 0 && lrg_surface_drops_component_get_drops (wet) != NULL)
+			say (lrg_surface_drops_component_get_drops (wet));
+	}
+	while (stage_step (stage));
+	if (stage->bench)
+		bench (stage, lrg_surface_drops_component_get_drops (wet), 5.0);
+	return 0;
+}
+
 int
 main (int    argc,
       char **argv)
@@ -429,6 +681,8 @@ main (int    argc,
 	}
 	if (g_str_equal (what, "bottle"))
 		result = run_bottle (&stage);
+	else if (g_str_equal (what, "arm"))
+		result = run_arm (&stage);
 	else
 		g_printerr ("surface-drops bottle|window|arm|blood [--film FILE] [--picture FILE SECOND]\n");
 	stage_close (&stage);

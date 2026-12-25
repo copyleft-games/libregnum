@@ -39,6 +39,10 @@ G_GNUC_INTERNAL gboolean _lrg_surface_drops_get_bounds (LrgSurfaceDrops *self,
                                                         gfloat          *min,
                                                         gfloat          *max);
 
+/* Where some eight of its points are, spread over it; how many. */
+G_GNUC_INTERNAL guint    _lrg_surface_drops_get_places (LrgSurfaceDrops *self,
+                                                        gfloat         (*out)[3]);
+
 /* The depth of what the renderer drew last, for what works by depth after. */
 G_GNUC_INTERNAL void     _lrg_surface_drops_renderer_draw_depth (LrgSurfaceDropsRenderer *self,
                                                                  LrgSurfaceDrops         *drops,

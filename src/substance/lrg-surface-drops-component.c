@@ -14,6 +14,7 @@
 #include "lrg-surface-drops-private.h"
 #include "../air/lrg-air-flow-component.h"
 #include "../air/lrg-air-gas.h"
+#include "../air/lrg-air-share-private.h"
 #include "../core/lrg-math3d.h"
 #include "../liquid/lrg-liquid-air-private.h"
 #include "../liquid/lrg-liquid-component.h"
@@ -62,6 +63,7 @@ struct _LrgSurfaceDropsComponent
 	gdouble                  dew;
 	gfloat                   owed;        /* s that were not worked on, for want of a viewer */
 	guint                    unseen;      /* updates since somebody looked */
+	gboolean                 sleeps;
 };
 
 G_DEFINE_FINAL_TYPE (LrgSurfaceDropsComponent, lrg_surface_drops_component, LRG_TYPE_COMPONENT)
@@ -86,6 +88,7 @@ enum
 	PROP_HUMIDITY,
 	PROP_TRANSFER,
 	PROP_SMALLEST,
+	PROP_SLEEPS,
 	N_PROPS
 };
 
@@ -285,6 +288,35 @@ on_fall (const gfloat *from,
 	return met;
 }
 
+/* Whether it hangs into a liquid of its kind, and how high that stands. */
+static void
+follow_bath (LrgSurfaceDropsComponent *self)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (self->home, LRG_TYPE_LIQUID_COMPONENT);
+	gfloat               level = -G_MAXFLOAT;
+	gfloat               places[8][3];
+	guint                n;
+	guint                i;
+	guint                k;
+
+	if (all->len == 0)
+		return;
+	n = _lrg_surface_drops_get_places (self->drops, places);
+	for (i = 0; i < all->len; i++)
+	{
+		LrgLiquidFlow *flow = lrg_liquid_component_get_flow (g_ptr_array_index (all, i));
+
+		for (k = 0; k < n && flow != NULL; k++)
+		{
+			LrgLiquidSample s;
+
+			if (lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), places[k], &s))
+				level = MAX (level, s.surface);
+		}
+	}
+	lrg_surface_drops_set_bath (self->drops, level);
+}
+
 /* ==========================================================================
  * The air round it
  * ========================================================================== */
@@ -377,17 +409,16 @@ lrg_surface_drops_component_late_update (LrgComponent *component,
 		return;
 	/* nobody looks: a few long steps do */
 	self->owed += MIN (delta, SLOWEST);
-	if (++self->unseen > 30 && self->owed < 0.1f)
+	if (++self->unseen > 30 && self->owed < 0.1f && self->sleeps && !_lrg_air_share_is_offline (world))
 		return;
 	delta = self->owed;
 	self->owed = 0.0f;
 	follow_pose (self, entity);
-	if (self->unseen > 30)
-		lrg_surface_drops_jump (self->drops);
 	if (!self->given)
 	{
 		lrg_surface_drops_set_land (self->drops, on_fall, self, NULL);
 		follow_air (self, entity, &gas, &room);
+		follow_bath (self);
 		if (self->rain > 0.0f)
 		{
 			gfloat way[3] = { 0.0f, -8.0f, 0.0f };
@@ -533,6 +564,8 @@ lrg_surface_drops_component_get_property (GObject    *object,
 		g_value_set_uint (value, self->max);
 	else if (id == PROP_SUBMESH)
 		g_value_set_int (value, self->submesh);
+	else if (id == PROP_SLEEPS)
+		g_value_set_boolean (value, self->sleeps);
 	else
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 }
@@ -557,6 +590,8 @@ lrg_surface_drops_component_set_property (GObject      *object,
 		self->max = g_value_get_uint (value);
 	else if (id == PROP_SUBMESH)
 		self->submesh = g_value_get_int (value);
+	else if (id == PROP_SLEEPS)
+		self->sleeps = g_value_get_boolean (value);
 	else
 	{
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
@@ -765,6 +800,15 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 */
 	props[PROP_SMALLEST] = g_param_spec_float ("smallest", NULL, "Pixels a drop needs to be drawn as one", 0.1f, 1000.0f, 2.0f, rw);
 
+	/**
+	 * LrgSurfaceDropsComponent:sleeps:
+	 *
+	 * Whether ten steps a second do while nobody has seen it for half a second.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_SLEEPS] = g_param_spec_boolean ("sleeps", NULL, "Works less while nobody looks", TRUE, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, props);
 
 	/**
@@ -798,6 +842,7 @@ lrg_surface_drops_component_init (LrgSurfaceDropsComponent *self)
 	self->air_temperature = 293.15f;
 	self->humidity = 0.5f;
 	self->smallest = 2.0f;
+	self->sleeps = TRUE;
 	_lrg_liquid_wind_init (&self->wind);
 }
 

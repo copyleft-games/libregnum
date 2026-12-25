@@ -42,6 +42,7 @@
 #define GRID         (4096)          /* power of two */
 #define NEAR_ANGLE   (5.0)           /* degrees: who recedes at less leaves all of it behind */
 #define TEAR         (6e-5)          /* m: a film thinner than this tears at some speck of dust */
+#define SPECKS       (3e4)           /* holes in a film that will not wet the surface, 1/(m2 s): one by cm2 in a third of a second; a guess */
 #define FOG_FULL     (1.5e-5)        /* m of dew before beads are seen in it */
 #define POSES        (3)
 #define CLUSTER      (64)            /* triangles in one ball */
@@ -166,6 +167,7 @@ struct _LrgSurfaceDrops
 	gfloat      *fog;          /* share of it that is fine dew */
 	gfloat      *soaked;       /* kg/m2 */
 	guint8      *wet;          /* in the list */
+	guint8      *torn;         /* no film stays here: it draws together */
 	guint8      *under;        /* in the bath */
 	guint32     *wets;
 	guint        n_wets;
@@ -2066,14 +2068,32 @@ step_film (LrgSurfaceDrops *self,
 		if (self->capacity > 0.0)
 			r *= 1.0 - CLAMP (self->soaked[i] / self->capacity, 0.0, 1.0);
 
-		/* it tears, and draws back as fast as de Gennes 1985 has it */
-		if (r > NEAR_ANGLE && h < TEAR && self->fog[i] < 0.5f)
+		/* A film lower than a puddle would be has holes that grow, from specks
+		 * of dust and from where it is dry already, as fast as de Gennes 1985
+		 * has it; a thin one has them everywhere. */
+		if (r > NEAR_ANGLE && self->fog[i] < 0.5f)
 		{
 			const gdouble t = r * G_PI / 180.0;
+			const gdouble gap = sqrt (self->area[i]);
 			const gdouble speed = self->sigma / self->eta * t * t * t / (12.0 * G_SQRT2 * SLIP);
+			const gdouble puddle = 2.0 * sqrt (self->sigma / (self->rho * 9.81)) * sin (0.5 * t);
 
-			to = gathers_at (self, i);
-			back = 1.0 - exp (-speed * dt / sqrt (self->area[i]));
+			if (!self->torn[i] && h < puddle)
+			{
+				gboolean beside = h < TEAR;
+
+				for (k = self->first[i]; k < self->first[i + 1] && !beside; k++)
+					beside = self->torn[self->near_[k]] != 0;
+				if (roll (self) < 1.0 - exp (-(SPECKS * self->area[i] + (beside ? speed / gap : 0.0)) * dt))
+					self->torn[i] = 1;
+			}
+			else if (h > 1.5 * puddle)
+				self->torn[i] = 0;
+			if (self->torn[i])
+			{
+				to = gathers_at (self, i);
+				back = 1.0 - exp (-speed * dt / gap);
+			}
 		}
 
 		/* Nusselt: it slides by h3 g / 3 nu */
@@ -2312,6 +2332,8 @@ bathe (LrgSurfaceDrops *self)
 	{
 		const gboolean under = where_is (self, i)->p[1] < self->bath;
 
+		if (under)
+			self->torn[i] = 0;
 		if (under && self->film[i] > 0.0)
 		{
 			self->left += self->film[i];
@@ -3533,7 +3555,9 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 	{
 		const guint32 *t = &self->tris[i * 3];
 
-		if (!self->wet[t[0]] && !self->wet[t[1]] && !self->wet[t[2]] && self->soaked[t[0]] + self->soaked[t[1]] + self->soaked[t[2]] <= 0.0f)
+		/* a hundredth of a micron is not seen */
+		if (self->film[t[0]] + self->film[t[1]] + self->film[t[2]] < 1e-8 * (self->area[t[0]] + self->area[t[1]] + self->area[t[2]]) &&
+		    cover[t[0]] + cover[t[1]] + cover[t[2]] <= 0.0f && self->soaked[t[0]] + self->soaked[t[1]] + self->soaked[t[2]] <= 0.0f)
 			continue;
 		for (k = 0; k < 3; k++)
 		{
@@ -3553,6 +3577,17 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 		}
 	}
 	return out->len - before;
+}
+
+guint
+_lrg_surface_drops_get_places (LrgSurfaceDrops *self,
+                               gfloat         (*out)[3])
+{
+	guint i;
+
+	for (i = 0; i < 8; i++)
+		memcpy (out[i], where_is (self, (guint) ((guint64) i * (self->n_points - 1) / 7))->p, sizeof out[i]);
+	return 8;
 }
 
 gboolean
@@ -3645,7 +3680,7 @@ pass_state (LrgSurfaceDrops *self,
 		PASS (self->fall[i]);
 	if (!pass (self->wets, sizeof (guint32) * self->n_wets, data) || !pass (self->soaked, sizeof (gfloat) * self->n_points, data) ||
 	    !pass (self->advancing, sizeof (gfloat) * self->n_points, data) || !pass (self->receding, sizeof (gfloat) * self->n_points, data) ||
-	    !pass (self->under, self->n_points, data))
+	    !pass (self->under, self->n_points, data) || !pass (self->torn, self->n_points, data))
 		return FALSE;
 	for (i = 0; i < self->n_wets; i++)
 	{
@@ -3857,6 +3892,7 @@ lrg_surface_drops_finalize (GObject *object)
 	g_free (self->fog);
 	g_free (self->soaked);
 	g_free (self->wet);
+	g_free (self->torn);
 	g_free (self->under);
 	g_free (self->wets);
 	g_free (self->change);
@@ -3968,6 +4004,7 @@ lrg_surface_drops_new (const LrgMeshData  *mesh,
 	self->fog = g_new0 (gfloat, self->n_points);
 	self->soaked = g_new0 (gfloat, self->n_points);
 	self->wet = g_new0 (guint8, self->n_points);
+	self->torn = g_new0 (guint8, self->n_points);
 	self->under = g_new0 (guint8, self->n_points);
 	self->wets = g_new (guint32, self->n_points);
 	self->change = g_new0 (gdouble, self->n_points);
