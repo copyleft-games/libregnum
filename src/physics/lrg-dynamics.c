@@ -1440,6 +1440,16 @@ apply_pair (LrgDynamicsWorld *self,
 	 * above the surface: what it may keep so that it comes up as high as from there at
 	 * the speed of touching.  Steps that change the speed first and then the place are
 	 * half a step's fall off the parabola, down and up. */
+	/* one who counted as heavy a moment ago and no longer does would be shot away by what
+	 * he bore then: nobody begins with more than sixteen times the weight he has now */
+	if (self->bearing > 0 && begins > 32.0f * least)
+	{
+		const gfloat part = 32.0f * least / begins;
+
+		for (i = 0; i < m->n_points; i++)
+			m->points[i].normal_impulse = m->points[i].usual *= part;
+		begins *= part;
+	}
 	if (begins < was)
 	{
 		m->tangent_impulse[0] *= begins / was;
