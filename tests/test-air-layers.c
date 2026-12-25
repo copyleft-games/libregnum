@@ -1101,6 +1101,36 @@ test_coarse_cells (void)
 	}
 }
 
+/* A duct that draws from the floor of the cellar and blows out above the roof
+ * takes the propane that lies there, and one from under its ceiling does not. */
+static void
+test_duct (void)
+{
+	const gfloat out[3] = { 2.0f, 4.5f, 6.5f };
+	gdouble      left[2];
+	guint        turn;
+
+	for (turn = 0; turn < 2; turn++)
+	{
+		const gfloat from[3] = { 1.0f, turn == 0 ? -2.6f : -0.4f, 1.0f };
+		House        h;
+		guint        i;
+
+		make_house (&h, TRUE);
+		start_air (&h);
+		g_assert_cmpfloat (lrg_air_layers_release (h.layers, h.cellar, -2.6, LRG_AIR_PROPANE, 0.5, 293.15), >, 0.49);
+		g_assert_cmpuint (lrg_air_gas_add_fan (h.gas, from, out, 0.05, 200.0), !=, 0);
+		for (i = 0; i < 60 * 120; i++)
+			step_house (&h, 1.0 / 60.0);
+		left[turn] = in_room (&h, h.cellar, LRG_AIR_PROPANE);
+		clear_house (&h);
+	}
+	g_test_message ("propane left of 0.5 kg: %.4f kg with the duct at the floor, %.4f kg with it under the ceiling", left[0], left[1]);
+	/* of an even room of 40 m3 it would be 0.5 exp (-6 / 40) */
+	g_assert_cmpfloat (left[0], <, 0.8 * 0.43);
+	g_assert_cmpfloat (left[1], >, 0.48);
+}
+
 /* Mass and energy stay what they are: odd frame times, a cellar, doors and
  * stairwells that open and close, gas that comes in and out. */
 static void
@@ -1598,6 +1628,7 @@ main (int   argc,
 	g_test_add_func ("/air-layers/room-fires", test_room_fires);
 	g_test_add_func ("/air-layers/together", test_together);
 	g_test_add_func ("/air-layers/coarse-cells", test_coarse_cells);
+	g_test_add_func ("/air-layers/duct", test_duct);
 	g_test_add_func ("/air-layers/conservation", test_conservation);
 	g_test_add_func ("/air-layers/numbers", test_numbers);
 	g_test_add_func ("/air-layers/breathing", test_breathing);

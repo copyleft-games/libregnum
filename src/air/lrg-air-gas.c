@@ -3012,6 +3012,8 @@ _lrg_air_gas_get_ways (LrgAirGas *self,
 		way.source = link->source;
 		way.low = link->low;
 		way.high = MAX (link->high, link->low);
+		way.end[0] = link->low;
+		way.end[1] = link->kind == LINK_FAN ? link->high : link->low;
 		way.area = link->area;
 		way.net = link->ab - link->ba;
 		/* liquid that stands in it leaves less of it; once it is over it, air comes
@@ -3023,7 +3025,7 @@ _lrg_air_gas_get_ways (LrgAirGas *self,
 			if (wet >= link->high - 1e-3)
 			{
 				way.kind = AIR_WAY_FAN;
-				way.low = way.high = wet;
+				way.low = way.high = way.end[0] = way.end[1] = wet;
 			}
 			else if (wet > way.low)
 			{

@@ -112,8 +112,9 @@ typedef struct
 	guint      source;         /* the number of the opening or wall, the id of a fan or tank */
 	guint      room[2];        /* 0: the outside, or a tank */
 	guint      tank[2];        /* the id of a tank on that side, 0 for none */
-	gdouble    low;            /* heights of the way; the same for a fan or a tank */
+	gdouble    low;            /* heights of the way */
 	gdouble    high;
+	gdouble    end[2];         /* of a fan or a tank: the height at each side */
 	gdouble    area;           /* m2 */
 	gdouble    net;            /* kg/s from side 0 to side 1 */
 } AirGasWay;

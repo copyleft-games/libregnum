@@ -1504,19 +1504,21 @@ through_way (LrgAirLayers       *self,
 		}
 	if (!(high > low) || way->kind == AIR_WAY_FAN || way->kind == AIR_WAY_TANK)
 	{
-		/* a fan or a tank: all of it at one height */
-		const gdouble at = CLAMP (0.5 * (way->low + way->high), low, high);
-		Layer        *from;
-		Layer        *to;
+		/* a fan or a tank: all of it at one height on each side, and those of a
+		 * duct that draws from a cellar floor and ends over the roof are far apart */
+		const gboolean point = way->kind == AIR_WAY_FAN || way->kind == AIR_WAY_TANK;
+		const gdouble  middle = 0.5 * (way->low + way->high);
+		const guint    a = net > 0.0 ? 0u : 1u;
+		Layer         *from;
+		Layer         *to;
 
 		for (side = 0; side < 2; side++)
 			if (room[side] == NULL)
-				not_a_room (self, way, side, outside, at, &other[side]);
-		from = room[net > 0.0 ? 0 : 1] != NULL ? layer_of (self, room[net > 0.0 ? 0 : 1], layer_at (self, room[net > 0.0 ? 0 : 1], at))
-		                                       : &other[net > 0.0 ? 0 : 1];
-		to = room[net > 0.0 ? 1 : 0] != NULL ? layer_of (self, room[net > 0.0 ? 1 : 0], layer_at (self, room[net > 0.0 ? 1 : 0], at))
-		                                     : &other[net > 0.0 ? 1 : 0];
-		carry (self, from, to, room[net > 0.0 ? 0 : 1] != NULL, room[net > 0.0 ? 1 : 0], fabs (net) * dt);
+				not_a_room (self, way, side, outside, point ? way->end[side] : middle, &other[side]);
+		from = room[a] != NULL ? layer_of (self, room[a], layer_at (self, room[a], point ? way->end[a] : middle)) : &other[a];
+		to = room[1u - a] != NULL ? layer_of (self, room[1u - a], layer_at (self, room[1u - a], point ? way->end[1u - a] : middle))
+		                          : &other[1u - a];
+		carry (self, from, to, room[a] != NULL, room[1u - a], fabs (net) * dt);
 		if (net > 0.0)
 			known->ab = net;
 		else
