@@ -28,7 +28,7 @@ For the command line, =lrgeditorctl= wraps every method below (see [[file:lrgedi
 - Many clients can be connected at once.
 - Each message is one JSON object on one line, UTF-8, terminated by =\n=.
 - The editor processes requests on its main loop between frames, in order, one connection at a time; replies come back in request order per connection.
-- =air.info=, =air.materials=, =air.breathe=, =air.sounds=, =air.bake= and =air.show= may work for seconds (since 0.36.2 beside the editor). Their one reply comes when the work is done; until then the next requests of that connection wait, while the editor draws and serves other connections. A client that hangs up only loses the reply. A program inside the editor uses =lrg_editor_server_dispatch_async()= to go on meanwhile; =lrg_editor_server_dispatch()= waits. When the server is stopped, those who still wait get an error, or their connection ends.
+- =air.info=, =air.materials=, =air.breathe=, =air.sounds=, =air.bake= and =air.show= may work for seconds (since 0.36.3 beside the editor). Their one reply comes when the work is done; until then the next requests of that connection wait, while the editor draws and serves other connections. A client that hangs up only loses the reply. A program inside the editor uses =lrg_editor_server_dispatch_async()= to go on meanwhile; =lrg_editor_server_dispatch()= waits. When the server is stopped, those who still wait get an error, or their connection ends.
 
 ** Messages
 :PROPERTIES:

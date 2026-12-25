@@ -16,6 +16,18 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.36.3
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-36-3
+:END:
+- *Rooms after walls change* ([[file:modules/air/grid.org][grid]]): once things have come to rest the rooms of a level are those a new grid of the same walls has, whatever stood there before; a space that was closed off no longer goes on counting as outdoors. Finding them takes longer than before and gives way to doors that move meanwhile when the grid has a thread of its own (=air3d=); =lrg_air_grid_update()= waits for it once each time things come to rest. About 2 % of the rooms on the edge of being one come out differently than in 0.36.2.
+- *Rooms in layers* ([[file:modules/air/layers.org][layers]]): a draught through a room no longer warms it, long steps end where short ones do, and an hour's step in a storm no longer overfills a small room. Room fires have a little less air through the door ([[file:modules/air/physics.org][physics]]).
+- *Air for several players* ([[file:modules/air/multiplayer.org][multiplayer]]): who joins gets how warm and wet the host's walls are. States go to and from 0.36.0 and later as before.
+- *The editor goes on* while =air.info=, =air.materials=, =air.breathe=, =air.sounds=, =air.bake= and =air.show= work, and after "Make This Level Breathe". New for programs: =lrg_editor_server_dispatch_async()= and =lrg_editor_script_api_call_later()=, for scripts =editor:call_later= ([[file:editor/tool-scripts.org][tool scripts]]). =lrgeditorctl= waits up to 300 s for these methods.
+- *Fix*: a notification that was withdrawn could come back when another update of it was queued, or be closed twice.
+- *Fix*: a window that was closed and opened again could miss very short clicks and show no glyphs of a =LrgPaintFont=.
+- *Fix*: =LrgProbeGrid= left a setting for uploading textures changed that raylib counts on.
+
 ** 0.36.2
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-36-2

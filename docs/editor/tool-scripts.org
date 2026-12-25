@@ -98,7 +98,7 @@ Hot reload also uses =LrgScriptReloader=. =lrg_script_reloader_get_default()= is
 
 =lrg_editor_script_api_log()= and =lrg_editor_script_api_warn()= emit =output= at message and warning. They do not call =g_warning=, so a tool failure does not abort a test that treats warnings as fatal. =lrg_editor_script_api_toast()= calls the IPC method =ui.notify= when that method is registered, and otherwise logs the text. =lrg_editor_script_api_call()= dispatches one IPC request (=method= plus a params JSON object) and returns the result node serialised as text, or =NULL= with =error= set when the response carries an error.
 
-The editor stands still until =lrg_editor_script_api_call()= has its answer. For methods that take long (=air.info=, =air.materials=, =air.breathe=, =air.sounds=, =air.bake=, =air.show=) there is =call_later= (=lrg_editor_script_api_call_later()=, since 0.36.2): it takes the name of a function of the script as well, returns at once, and the function is called with the result and =nil=, or with =nil= and the text of the error. What the function changes is one undo step. It is not called when the script is gone by then.
+The editor stands still until =lrg_editor_script_api_call()= has its answer. For methods that take long (=air.info=, =air.materials=, =air.breathe=, =air.sounds=, =air.bake=, =air.show=) there is =call_later= (=lrg_editor_script_api_call_later()=, since 0.36.3): it takes the name of a function of the script as well, returns at once, and the function is called with the result and =nil=, or with =nil= and the text of the error. What the function changes is one undo step. It is not called when the script is gone by then.
 
 #+begin_src lua
 function heard(result, why)

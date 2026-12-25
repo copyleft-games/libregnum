@@ -331,7 +331,7 @@ gchar * lrg_editor_server_dispatch (LrgEditorServer *self,
  * comes from the main loop, for most methods in its next turn.  Stopping the
  * server ends the waiting with an error.
  *
- * Since: 0.36.2
+ * Since: 0.36.3
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_server_dispatch_async (LrgEditorServer     *self,
@@ -352,7 +352,7 @@ void lrg_editor_server_dispatch_async (LrgEditorServer     *self,
  * Returns: (transfer full) (nullable): the response line (without the trailing
  *   newline), or %NULL for a request without an "id" and on error
  *
- * Since: 0.36.2
+ * Since: 0.36.3
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_editor_server_dispatch_finish (LrgEditorServer  *self,

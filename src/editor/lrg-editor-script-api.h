@@ -738,7 +738,7 @@ gchar * lrg_editor_script_api_call (LrgEditorScriptApi  *self,
  *
  * Returns: %TRUE when @function will be called
  *
- * Since: 0.36.2
+ * Since: 0.36.3
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_script_api_call_later (LrgEditorScriptApi  *self,
