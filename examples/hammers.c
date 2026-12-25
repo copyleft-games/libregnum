@@ -750,9 +750,9 @@ play_hammers (Film *film,
 			g_printerr ("hammers: %s\n", error->message);
 			return;
 		}
-		play_real (film, &shop, 0, 120);
+		play_real (film, &shop, 0, 140);
 		title = g_strdup_printf ("%s, %.2f kg, %.1f m/s", hammers[i].name, shop.stations[1].mass, hammers[i].speed);
-		play_slow (film, &shop, 1, title, "The same nail in the same board", i == 0 ? 430 : 260, i % 2u == 0 ? words_law : words_guess);
+		play_slow (film, &shop, 1, title, "The same nail in the same board", i == 0 ? 480 : 300, i % 2u == 0 ? words_law : words_guess);
 		close_shop (&shop);
 	}
 }
@@ -959,7 +959,7 @@ play_holds (Film *film)
 	lrg_entity3d_set_position (place, under);
 	lrg_entity3d_set_rotation_euler (place, flip);
 	lrg_entity3d_add_child (board, place);
-	for (k = 0; k < 460; k++)
+	for (k = 0; k < 560; k++)
 	{
 		const gfloat      eye[3] = { 0.50f, 1.32f, 1.70f };
 		const gfloat      target[3] = { 0.0f, 1.12f, 0.0f };
@@ -972,7 +972,7 @@ play_holds (Film *film)
 		if (held != NULL && holds == 0.0)
 			holds = lrg_fastened_get_strength (held, TRUE);
 		for (i = 0; i < 3; i++)
-			if (k == 60u + 120u * i)
+			if (k == 80u + 150u * i)
 			{
 				/* a block of iron on a rope: heavier each time */
 				const gfloat      side = (gfloat) cbrt (kilograms[i] / 7200.0);

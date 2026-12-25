@@ -146,7 +146,7 @@ crumples (const LrgStrikeCase *about,
 	return TRUE;
 }
 
-void
+static void
 add_crumpling (void)
 {
 	lrg_strike_register ("crumples", crumples, NULL, NULL);
@@ -165,7 +165,7 @@ A save carries how deep and how bent each nail is, whether it split its board or
 :PROPERTIES:
 :CUSTOM_ID: striking-constants
 :END:
-Settings of the part, as in =striking: {haste: 0.2}=. A number "from memory" was not looked up again.
+Settings of the part, as in =striking: {haste: 0.2}=. The laws of textbooks (Hertz, Johnson, Tabor, Anstis, Euler) and numbers "from memory" were not looked up again. Papers that were read for this: Arima et al. 1989, Kirk 2004, Hill et al. 2015 (which quotes Higa), Deckers and Teiser 2016.
 
 | Name | Unit | Unless said | What, and from where |
 |------+------+-------------+----------------------|
