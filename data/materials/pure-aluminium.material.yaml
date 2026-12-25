@@ -35,7 +35,7 @@ corrosion-hot: 0.043 1/K
 pitting-rate: 0.2 mm/year
 melt-density: 2377 kg/m3
 melt-viscosity: 1.38e-3 Pa s
-melt-tension: 0.9 J/m2
+melt-tension: 0.9 N/m
 sources:
   "azom.com/article.aspx?ArticleID=2798, 1050 H14, tensile 105 to 145 MPa": density, yield-strength, tensile-strength, strain-at-break, hardness, conductivity, expansion, melting-point, resistivity
   azom.com/article.aspx?ArticleID=2798, falling with heat by EN 1999-1-2 table 2: stiffness

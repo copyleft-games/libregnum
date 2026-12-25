@@ -13,6 +13,7 @@ tensile-strength:
   temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
 strain-at-break: 0.23
 toughness: 140 MPa m^1/2
+brittle-below: -20 C
 hardness: 120 HB
 conductivity: { temperature: { 20 C: 53.3 W/(m K), 800 C: 27.3 W/(m K) } }
 heat-capacity: { temperature: { 20 C: 440 J/(kg K), 200 C: 530 J/(kg K), 400 C: 606 J/(kg K), 600 C: 760 J/(kg K), 650 C: 814 J/(kg K), 700 C: 1008 J/(kg K), 720 C: 1388 J/(kg K), 730 C: 2291 J/(kg K), 735 C: 5000 J/(kg K), 740 C: 2525 J/(kg K), 750 C: 1483 J/(kg K), 770 C: 1002 J/(kg K), 800 C: 803 J/(kg K), 900 C: 650 J/(kg K) } }
@@ -41,7 +42,7 @@ oxide-refraction: 2.5
 oxide-absorption: 0.25
 melt-density: 7035 kg/m3
 melt-viscosity: 5.8e-3 Pa s
-melt-tension: 1.8 J/m2
+melt-tension: 1.8 N/m
 sources:
   EN 1991-1-1 table A.4: density
   EN 1993-1-1 3.2.6: poisson-ratio, expansion
@@ -65,3 +66,4 @@ sources:
   FeOOH by Fe, molar masses: rust-gain
   NBS Letter Circular 630, blue after 3 or 4 h at 260 C and a minute at 370 C, and from 571 C on FeO of Paidassi 1957 in Mi and others 2021: oxide-growth
   Assael and others 2006, liquid iron, from memory: melt-density, melt-viscosity
+  "guess: ordinary grades are tested for toughness at 20 to -20 C": brittle-below

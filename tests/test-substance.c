@@ -431,6 +431,7 @@ test_curves (Fixture       *f,
 	CLOSE (lrg_substance_get_at (s, e, -1, NAN, NAN), 200e9, 1e-9);
 	CLOSE (lrg_substance_get_at (s, e, INFINITY, INFINITY, -INFINITY), 50e9, 1e-9);
 	CLOSE (lrg_substance_get_at (s, y, 273.15 + 70, 0.25, NAN), 100e6 * 0.75 * 0.9, 1e-9);
+	g_assert_cmpfloat (lrg_substance_get_at (s, y, NAN, NAN, 0), ==, lrg_substance_get (s, y));
 	/* by its logarithm */
 	CLOSE (lrg_substance_get_at (s, y, NAN, NAN, 0.1), 150e6, 1e-9);
 	CLOSE (lrg_substance_get_along (s, a, LRG_SUBSTANCE_AXIS_FREQUENCY, 250), 0.2, 1e-6);

@@ -19,6 +19,79 @@
 #include "../lrg-version.h"
 #include "lrg-climate.h"
 
+/*
+ * The numbers time and heat ask a material for, beyond the common ones, all in SI units.
+ * This list is the reference: whoever registers them takes meaning and unit from here.
+ * A name that ends in "-color" is a colour; an #LrgSubstanceAskFunc is asked for its
+ * parts with "-red", "-green" and "-blue" in its place, 0 to 1 as on a screen, and for
+ * those of "color" with "red", "green" and "blue".  What is not known is guessed as said,
+ * or the law leaves the thing alone.
+ *
+ * Heat (lrg-heating.c)
+ *   bound-water             kg/kg  water by dry material that density, heat-capacity and
+ *                                  the others have in them at a wetness of 0, which is dry
+ *                                  as in a room: 0.12 for wood.  Not known: 0
+ *   pyrolysis-heat          J/kg   to take a hot kilogram apart into gas and char, without
+ *                                  what warms it.  Not known: 0.3e6 for what chars, 1.1e6
+ *   pyrolysis-energy        J/mol  Arrhenius' energy of that.  Not known: 150e3
+ *   soot-share              1      of each kg that burns as gas in fresh air, what goes off
+ *                                  as soot (Tewarson's yield).  Not known: 0.015 to 0.06 by
+ *                                  the burning-heat
+ *   slag-share              1      of its mass that floats up as slag when it melts
+ *   oxide-growth            m2/s   k of the oxide heat makes on it, thickness^2 = 2 k t; by
+ *                                  temperature.  Not known: it has none
+ *   oxide-refraction        1      refractive index of that oxide.  Not known: 2.5
+ *   oxide-absorption        1      its extinction coefficient.  Not known: 0.25
+ *   melt-viscosity (Pa s), melt-density (kg/m3), melt-tension (N/m): of it when molten
+ *
+ * Corrosion (law "corrosion"; the form is ISO 9223:2012, equations 1 to 4)
+ *   corrosion-rate          m/s    lost from one face in the first year in the reference
+ *                                  surroundings: 10 C, 75 % humidity, 5 mg/(m2 day) of
+ *                                  sulphur dioxide and 3 of chloride
+ *   corrosion-rate-sea      m/s    the same under sea water.  Not known: 4.5 times that
+ *   corrosion-slowing       1      B: loss goes with years^B (ISO 9224).  Not known: 0.523
+ *   corrosion-salt-share    1      share of corrosion-rate that is by salt
+ *   corrosion-sulphur-power 1      exponent of the sulphur dioxide
+ *   corrosion-sulphur-damp  1      of the humidity in %, in its exponential
+ *   corrosion-salt-power    1      exponent of the chloride
+ *   corrosion-salt-damp     1      of the humidity in %, in its exponential
+ *   corrosion-salt-warm     1/K    of the temperature there, from 10 C
+ *   corrosion-cold          1/K    of the temperature in the part by sulphur, below 10 C
+ *   corrosion-hot           1/K    and above 10 C, where it falls.  Each of these eight that
+ *                                  is not known: that of carbon steel
+ *   rust-gain               1      kg of rust or patina for a kg of metal.  Not known: 1
+ *   rust-washes             1      share of it that rain takes along.  Not known: 0.3
+ *   rust-turns              m      metal lost until its colour is half way from rust-color
+ *                                  to old-rust-color.  Not known: 50e-6
+ *   rust-color, old-rust-color     of young and of old rust or patina
+ *   pitting-rate            m/s    depth of the deepest pit after a year in the warm sea, by
+ *                                  that year (law "pitting")
+ *   pitting-point           K      colder than this it has none
+ *
+ * Years (each has the law of its name or stands beside it)
+ *   rot-rate                1/s    share of its mass lost at 30 C and 30 % of water
+ *   rot-delay               s      so long in these conditions before it shows
+ *   sun-dose                J/m2   sunlight until it stretches half as far
+ *   sun-energy              J/mol  Arrhenius' energy of that.  Not known: 30e3
+ *   ageing-life             s      at 23 C in air until the same
+ *   ageing-energy           J/mol  Arrhenius' energy of that.  Not known: 90e3
+ *   fade-dose               J/m2   sunlight until 1/e of its colour is left
+ *   faded-color                    what it fades to.  Not known: a pale grey of its own
+ *   chalking-rate           m/s    what 1000 W/m2 of sun take off a paint or bare wood
+ *   rain-loss               m/m    metres of it for a metre of clean rain
+ *   frost-loss              m      that come off when it freezes once, full of water
+ *   carbonation-rate        m      depth after a first year at 65 % humidity, under a roof
+ *   chloride-diffusivity    m2/s   at 20 C
+ *   creep-rate              m/s    of a coat: how fast rust goes under it from a scratch
+ *                                  where the metal rusts at its corrosion-rate
+ *   wear                    1      Archard's number: volume by load, way and hardness
+ *
+ * None of the laws knows how anything is drawn.  What they give is the amount, the share
+ * that is bare and how far rust has crept: lrg_ageing_get_amount(),
+ * lrg_ageing_get_bare_share(), lrg_ageing_get_creep().  lrg_ageing_fill_map() is one way
+ * to a picture of that, in a file of its own, and nothing else calls it.
+ */
+
 G_BEGIN_DECLS
 
 typedef struct _LrgAgeing LrgAgeing;   /* lrg-ageing.h */

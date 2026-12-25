@@ -611,6 +611,7 @@ PUBLIC_HEADERS := \
 	src/person/lrg-person.h \
 	src/person/lrg-person-component.h \
 	src/substance/lrg-substance-property.h \
+	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-substance.h \
 	src/substance/lrg-substance-pair.h \
 	src/substance/lrg-substance-library.h \
@@ -661,7 +662,6 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-sound.h \
 	src/liquid/lrg-liquid-bubbles.h \
 	src/liquid/lrg-liquid-bubbles-component.h \
-	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-climate.h \
 	src/substance/lrg-ageing-law.h \
 	src/substance/lrg-ageing.h \

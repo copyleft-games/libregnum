@@ -14,10 +14,11 @@ strain-at-break: 0.012
 toughness: 7 MPa m^1/2
 hardness: 40 MPa
 fatigue-strength: = 0.3 * tensile-strength
+strength-by-decade: 0.063
 damping: 0.02
 bounce: 0.4
 grain-ratio: 0.05
-grain-stiffness-ratio: 0.07
+grain-stiffness: 0.07
 friction: 0.4
 friction-wet: 0.25
 wear: 1e-3

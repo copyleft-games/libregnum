@@ -32,7 +32,7 @@ oxide-refraction: 2.5
 oxide-absorption: 0.25
 melt-density: 7035 kg/m3
 melt-viscosity: 5.8e-3 Pa s
-melt-tension: 1.8 J/m2
+melt-tension: 1.8 N/m
 sources:
   EN 1991-1-1 table A.4, 76 kN/m3: density
   en.wikipedia.org/wiki/Wrought_iron, table 2: stiffness, melting-point

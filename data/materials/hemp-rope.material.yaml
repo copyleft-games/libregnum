@@ -18,7 +18,7 @@ water-capacity: 0.55
 rot-rate: 0.5 1/year
 color: "#a98f60"
 sources:
-  "engineeringtoolbox.com/manila-ropes-strength-d_1512.html, 1/2 in: 0.104 kg/m and 10.6 kN; modulor.de has 7.1 kN for 10 mm of hemp": density, tensile-strength
+  "engineeringtoolbox.com/manila-rope-strength-d_1512.html, 1/2 in: 0.104 kg/m and 10.6 kN; modulor.de has 7.1 kN for 10 mm of hemp": density, tensile-strength
   engineeringtoolbox.com/friction-coefficients-d_778.html, on timber: friction-at-rest
   "FSRI Materials and Products Database (materials.fsri.org), Hemp Sheet": heat-capacity, ignition-point, burning-heat, char-share
   "guess: fibres of 1480 kg/m3; full of water": porosity, water-capacity

@@ -19,6 +19,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "../liquid/lrg-liquid.h"
+#include "lrg-substance-ask.h"
 #include "lrg-substance-property.h"
 
 G_BEGIN_DECLS
@@ -91,26 +92,6 @@ typedef enum
 LRG_AVAILABLE_IN_ALL
 GType lrg_substance_axis_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_SUBSTANCE_AXIS (lrg_substance_axis_get_type ())
-
-/**
- * LrgSubstanceAskFunc:
- * @substance: whom to ask
- * @property: a name of the registry
- * @temperature: kelvin, %NAN for the usual one
- * @wetness: kg of water by kg of dry material, %NAN for dry
- * @rate: strain by second, %NAN for slow
- *
- * How the modules ask for a number; lrg_substance_ask() is one.
- *
- * Returns: the number in the unit of the registry, %NAN when it is not known
- *
- * Since: 0.36
- */
-typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
-                                        const gchar *property,
-                                        gdouble      temperature,
-                                        gdouble      wetness,
-                                        gdouble      rate);
 
 #define LRG_TYPE_SUBSTANCE (lrg_substance_get_type ())
 
@@ -217,7 +198,7 @@ gdouble lrg_substance_get (LrgSubstance *self,
  * @property: a handle of lrg_substance_property_find()
  * @temperature: kelvin, %NAN for the usual one
  * @wetness: kg of water by kg of dry material, %NAN for dry
- * @rate: strain by second, %NAN for slow
+ * @rate: strain by second, %NAN or 0 for slow
  *
  * A number in the state a thing is in, by the curves of the material.  Outside
  * the points of a curve its last value holds.  As fast and safe as
@@ -257,7 +238,7 @@ gdouble lrg_substance_get_along (LrgSubstance     *self,
  * @property: a name of the registry
  * @temperature: kelvin, %NAN for the usual one
  * @wetness: kg of water by kg of dry material, %NAN for dry
- * @rate: strain by second, %NAN for slow
+ * @rate: strain by second, %NAN or 0 for slow
  *
  * lrg_substance_get_at() by name: slower by looking the name up.  It has the
  * shape of an #LrgSubstanceAskFunc.

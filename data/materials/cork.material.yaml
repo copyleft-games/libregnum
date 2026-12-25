@@ -15,7 +15,7 @@ hardness: 1 MPa
 damping: 0.15
 bounce: 0.6
 grain-ratio: 0.9
-grain-stiffness-ratio: 1
+grain-stiffness: 1
 friction: 0.77
 friction-wet: 0.5
 conductivity: 0.045 W/(m K)
@@ -36,7 +36,7 @@ sources:
   Duarte and Bordado 2015, Frontiers in Materials 2:2, table 1, 120 to 240: density
   Duarte and Bordado 2015, Frontiers in Materials 2:2, table 2, pressed, 8 to 20: stiffness
   engineeringtoolbox.com/poissons-ratio-d_1224.html: poisson-ratio
-  Duarte and Bordado 2015, Frontiers in Materials 2:2, table 2: tensile-strength, grain-ratio, grain-stiffness-ratio
+  Duarte and Bordado 2015, Frontiers in Materials 2:2, table 2: tensile-strength, grain-ratio, grain-stiffness
   Duarte and Bordado 2015, Frontiers in Materials 2:2, table 2, where its cells buckle, 0.6 to 0.8: compressive-strength
   Duarte and Bordado 2015, Frontiers in Materials 2:2, table 2, 0.05 to 0.09: strain-at-break
   Duarte and Bordado 2015, Frontiers in Materials 2:2, table 1, cork on cork, 0.97 on its other faces: friction

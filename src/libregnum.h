@@ -634,6 +634,7 @@
 #include "person/lrg-person.h"
 #include "person/lrg-person-component.h"
 #include "substance/lrg-substance-property.h"
+#include "substance/lrg-substance-ask.h"
 #include "substance/lrg-substance.h"
 #include "substance/lrg-substance-pair.h"
 #include "substance/lrg-substance-library.h"
@@ -706,7 +707,6 @@
 #include "substance/lrg-substance-bridge.h"
 
 /* Substance: what things are made of, and what time and heat make of them */
-#include "substance/lrg-substance-ask.h"
 #include "substance/lrg-climate.h"
 #include "substance/lrg-ageing-law.h"
 #include "substance/lrg-ageing.h"

@@ -21,7 +21,7 @@
 #define SHADES   (96u)
 #define THINNEST (1e-8)      /* m of loss where the shades begin */
 #define RUNS     (0.35)      /* m that rust runs down until most of it is off */
-#define STAYS    (0.006)     /* share of what is washed off that stays on the way */
+#define STAYS    (0.0016)    /* share of what is washed off that stays on the way */
 #define TINTS    (1.5e-6)    /* m of metal in a stain that hides what is under it */
 
 static gdouble
@@ -200,7 +200,7 @@ lrg_ageing_fill_map (LrgAgeing    *self,
 				run[x] = (gfloat) (0.86 * run[x] + 0.14 * run[source]);
 			}
 			run[x] = (gfloat) (run[x] * stays);
-			stain = 1.0 - exp (-run[x] * (0.35 + 1.3 * cloud (u * 160.0, v * 3.0, seed + 9)) / TINTS);
+			stain = 1.0 - exp (-run[x] * (0.10 + 2.6 * pow (cloud (u * 190.0, v * 2.5, seed + 9), 2.5) + 0.4 * cloud (u * 25.0, v * 1.5, seed + 10)) / TINTS);
 			stain *= 0.75 * (1.0 - 0.8 * crust);
 			for (c = 0; c < 3; c++)
 				out[c] = (gfloat) ageing_within (out[c] * (1.0 - stain) + look.stain[c] * stain, 0.0, 1.0);
