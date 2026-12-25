@@ -1611,6 +1611,20 @@ to_surface (gdouble air,
 	return (air > surface) == (up > 0.0) ? 9.482 * d / (7.283 - fabs (up)) : 1.81 * d / (1.382 + fabs (up));
 }
 
+/* W/(m2 K) over a step in which the air of a room does not become colder or warmer than the
+ * wall: a film of it under a ceiling takes on its temperature at once. */
+static gdouble
+no_further (gdouble capacity,       /* of the air, J/K */
+            gdouble h,
+            gdouble area,
+            gdouble dt)
+{
+	const gdouble share = h * area * dt / MAX (capacity, 1e-30);
+
+	/* in a room with more air than that nothing changes */
+	return share < 0.1 ? h : h * (1.0 - exp (0.1 - share) * 0.9) / share;
+}
+
 static void
 heat_walls (LrgAirGas *self,
             gdouble    dt)
@@ -1626,6 +1640,7 @@ heat_walls (LrgAirGas *self,
 		gdouble ha = a->pressure > 0.0 ? to_surface (a->temperature, slab->node[0], slab->tilt) * a->density / 1.2 : 0.0;
 		gdouble hb = b != NULL && b->pressure > 0.0
 		             ? to_surface (b->temperature, slab->node[N_NODES - 1], -slab->tilt) * b->density / 1.2 : 0.0;
+		const gdouble holds[2] = { a->energy / MAX (a->temperature, 1.0), b != NULL ? b->energy / MAX (b->temperature, 1.0) : 0.0 };
 		gdouble up[N_NODES];
 		gdouble t[N_NODES];
 		gdouble heat;
@@ -1635,6 +1650,10 @@ heat_walls (LrgAirGas *self,
 			ha = MAX (ha, 15.0);
 		if (slab->b == OUTSIDE && b->pressure > 0.0)
 			hb = MAX (hb, 15.0);
+		if (slab->a != OUTSIDE)
+			ha = no_further (holds[0], ha, slab->area, dt);
+		if (b != NULL && slab->b != OUTSIDE)
+			hb = no_further (holds[1], hb, slab->area, dt);
 		for (k = 0; k < N_NODES; k++)
 		{
 			gdouble c = slab->capacity[k] / dt;
