@@ -47,6 +47,7 @@ typedef struct
 {
 	Gl                 gl;
 	gboolean           ready;
+	gboolean           failed;       /* its shaders are not for this driver: that stays so */
 	Shader             march;
 	Shader             blend;
 	LrgShadowLocations shadow;
@@ -287,6 +288,11 @@ prepare (Draw    *d,
          gint     height,
          GError **error)
 {
+	if (d->failed)
+	{
+		g_set_error (error, LRG_ENVIRONMENT_ERROR, LRG_ENVIRONMENT_ERROR_GPU, "The smoke shaders did not compile");
+		return FALSE;
+	}
 	if (!d->ready)
 	{
 		g_autofree gchar *march = g_strconcat (march_head, LRG_SHADOW_GLSL, march_body, NULL);
@@ -304,6 +310,10 @@ prepare (Draw    *d,
 		if (d->gl.TexImage3D == NULL || d->gl.BindTexture == NULL || d->march.id == 0 || d->march.id == rlGetShaderIdDefault ()
 		    || d->blend.id == 0 || d->blend.id == rlGetShaderIdDefault ())
 		{
+			/* one of them may be there; the default shader is left alone by this */
+			UnloadShader (d->march);
+			UnloadShader (d->blend);
+			d->failed = TRUE;
 			g_set_error (error, LRG_ENVIRONMENT_ERROR, LRG_ENVIRONMENT_ERROR_GPU, "The smoke shaders did not compile");
 			return FALSE;
 		}

@@ -80,9 +80,10 @@ struct _SmokeGpu
 	gint             size[MOST_LEVELS][3];
 	gsize            offset[MOST_LEVELS];
 	gsize            all;
-	guint            most_patches;
 	gboolean         more;        /* the pressure has to be found anew */
 };
+
+#define MOST_PATCHES 16384u    /* that are sent at once; more go in several turns */
 
 #define HEAD \
 	"layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;\n" \
@@ -708,7 +709,6 @@ _lrg_air_smoke_gpu_new (LrgAirSmoke    *self,
 		for (k = 0; k < 3; k++)
 			size[k] = (size[k] + 1) / 2;
 	}
-	g->most_patches = 40000u;
 #define BUFFER(field, bytes) \
 	if (ok) { g->field = lrg_gpu_buffer_new (compute, (bytes), NULL, error); ok = g->field != NULL; }
 	BUFFER (v, 16u * n)
@@ -726,7 +726,7 @@ _lrg_air_smoke_gpu_new (LrgAirSmoke    *self,
 	BUFFER (p, 4u * g->all)
 	BUFFER (b, 4u * g->all)
 	BUFFER (m, 16u * g->all)
-	BUFFER (patches, g->most_patches * sizeof (SmokeEdge))
+	BUFFER (patches, MOST_PATCHES * sizeof (SmokeEdge))
 	BUFFER (balls, SMOKE_SOURCES * sizeof (SmokeBall))
 	BUFFER (fastest, 16u)
 	BUFFER (out, 20u * n)
@@ -956,7 +956,6 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 {
 	SmokeGpu     *g = self->gpu;
 	const gfloat  cells = dt / self->h;
-	guint         n_patches = MIN (self->patches->len, g->most_patches);
 	guint         goes;
 	guint         i;
 	const guint32 none[4] = { 0, 0, 0, 0 };
@@ -967,9 +966,12 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 		write_place (self, NULL);
 		g->more = TRUE;
 	}
-	if (n_patches > 0)
+	/* the ring of a new place can be hundreds of thousands of them */
+	for (i = 0; i < self->patches->len; i += MOST_PATCHES)
 	{
-		lrg_gpu_buffer_write (g->patches, 0, self->patches->data, n_patches * sizeof (SmokeEdge));
+		const guint n_patches = MIN (self->patches->len - i, MOST_PATCHES);
+
+		lrg_gpu_buffer_write (g->patches, 0, &g_array_index (self->patches, SmokeEdge, i), n_patches * sizeof (SmokeEdge));
 		lrg_gpu_buffer_bind (g->patches, 0);
 		lrg_gpu_buffer_bind (g->e, 1);
 		lrg_gpu_program_set_int (g->program[P_PATCH], "u_count", (gint) n_patches);
