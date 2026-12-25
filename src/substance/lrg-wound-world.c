@@ -82,6 +82,8 @@ typedef struct
 	LrgMaterial *material;
 	guint        version;       /* of what is on the card */
 	guint        coming;
+	guint        sent;          /* the turn it was sent to the card last, and was looked at */
+	guint        seen;
 	guint        full[4];       /* where there is anything on the card */
 	struct _Paint *paint;       /* while it is being painted */
 } View;
@@ -127,8 +129,8 @@ struct _WoundWorld
 	gfloat           drop_color[3];
 	guint            frame;
 	guint            painting;   /* pictures of floors */
-	gboolean         turn;
-	gboolean         sent;       /* one of them, this frame */
+	guint            turn;       /* times they were asked for */
+	gconstpointer    next;       /* the View that is sent to the card this time: who has waited longest */
 	gint64           made;       /* the frame somebody got a whole picture last */
 	GrlTexture       *puff;
 	GrlModel         *balls;      /* for the drops that fall */
@@ -951,6 +953,7 @@ follow (WoundWorld *self,
 	guint                        version = 0;
 	guint                        i;
 
+	view->seen = self->turn;
 	if (view->paint == NULL)
 	{
 		(void) lrg_blood_floor_get_tile (floor->floor, tile, NULL, NULL, &version);
@@ -961,7 +964,7 @@ follow (WoundWorld *self,
 		self->painting++;
 		return;
 	}
-	if (self->sent || !paint_is_done (view->paint))
+	if (self->next != view)
 		return;
 	for (i = 0; i < 3; i++)
 	{
@@ -987,7 +990,7 @@ follow (WoundWorld *self,
 	memcpy (view->full, view->paint->full, sizeof view->full);
 	g_clear_pointer (&view->paint, paint_free);
 	view->version = view->coming;
-	self->sent = TRUE;
+	view->sent = self->turn;
 }
 
 static void
@@ -1313,6 +1316,7 @@ _lrg_wound_world_collect (WoundWorld    *self,
 {
 	guint i;
 	guint k;
+	guint longest;
 
 	if (!IsWindowReady () || _lrg_gpu_window_context () == NULL)
 		return;
@@ -1320,8 +1324,9 @@ _lrg_wound_world_collect (WoundWorld    *self,
 		drop_pictures (self);
 	self->window = _lrg_gpu_window_context ();
 	/* one picture of a floor each second time: thirty a second */
-	self->turn = !self->turn;
-	self->sent = self->turn;
+	self->turn++;
+	self->next = NULL;
+	longest = 0;
 	self->made = 0;
 	/* also those that are done and not looked at now: they hold up nobody */
 	self->painting = 0;
@@ -1333,7 +1338,15 @@ _lrg_wound_world_collect (WoundWorld    *self,
 		{
 			const View *view = g_ptr_array_index (floor->views, k);
 
-			self->painting += view != NULL && view->paint != NULL && !paint_is_done (view->paint);
+			if (view == NULL || view->paint == NULL)
+				continue;
+			if (!paint_is_done (view->paint))
+				self->painting++;
+			else if (self->turn % 2 == 0 && view->seen + 1 == self->turn && self->turn - view->sent > longest)
+			{
+				longest = self->turn - view->sent;
+				self->next = view;
+			}
 		}
 	}
 	if (self->floors->len > 0 && self->square == NULL)

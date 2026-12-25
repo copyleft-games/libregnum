@@ -594,6 +594,19 @@ test_hand (void)
 	g_assert_nonnull (wall);
 	g_assert_cmpuint (lrg_blood_floor_get_n_stains (wall), >=, 1);
 	g_assert_cmpuint (lrg_blood_floor_get_n_stains (wall), <, 12);
+	/* laid flat on it the palm looks at it, and makes one print more */
+	{
+		const gfloat flat[3] = { 0.43f, 1.30f, 0.20f };
+		const gfloat into[3] = { 1.0f, 0.0f, 0.0f };
+		const guint  before = lrg_blood_floor_get_n_stains (wall);
+
+		g_assert_true (lrg_person_component_reach (person, "hand.R", NULL, 0.3f));
+		let_go_on (&street, 1.0, 1.0 / 60.0);
+		g_assert_false (lrg_person_component_lay_hand (person, "nose", flat, into, 0.5f));
+		g_assert_true (lrg_person_component_lay_hand (person, "hand.R", flat, into, 0.5f));
+		let_go_on (&street, 2.0, 1.0 / 60.0);
+		g_assert_cmpuint (lrg_blood_floor_get_n_stains (wall), >, before);
+	}
 	close_street (&street);
 }
 

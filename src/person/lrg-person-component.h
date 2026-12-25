@@ -236,6 +236,30 @@ gboolean lrg_person_component_reach (LrgPersonComponent *self,
                                      gfloat              seconds);
 
 /**
+ * lrg_person_component_lay_hand:
+ * @self: an #LrgPersonComponent
+ * @limb: a hand of the rig: "hand.L"
+ * @position: (array fixed-size=3): where the palm goes, in the world
+ * @toward: (array fixed-size=3): which way the palm looks, in the world: into what it is
+ *   laid on
+ * @seconds: how long it takes to get there
+ *
+ * Like lrg_person_component_reach(), and the hand is turned: on a wall, a table or a wound
+ * its palm lies flat, and the fingers go on past it.  lrg_person_component_reach() with
+ * %NULL lets it go.
+ *
+ * Returns: %FALSE when there is no such limb, or no body yet
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_person_component_lay_hand (LrgPersonComponent *self,
+                                        const gchar        *limb,
+                                        const gfloat       *position,
+                                        const gfloat       *toward,
+                                        gfloat              seconds);
+
+/**
  * lrg_person_component_get_ragdoll:
  * @self: an #LrgPersonComponent
  *

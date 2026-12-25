@@ -106,6 +106,7 @@ typedef struct
 	gfloat weight;     /* eased */
 	gfloat seconds;    /* to get there */
 	gboolean wanted;
+	gfloat toward[3];  /* in the world: where the palm looks; 0: as the animation has the hand */
 } Reach;
 
 struct _LrgPersonComponent
@@ -1543,6 +1544,60 @@ scale_of (LrgEntity3D *entity)
 	return fabsf (s - 1.0f) < 1e-3f ? 1.0f : s;
 }
 
+/* How a hand is turned whose palm looks along @toward: its fingers go on past the place,
+ * away from the shoulder the arm is at. */
+static void
+turn_palm (const LrgRigBone *hand,
+           const gfloat     *shoulder,
+           const gfloat     *at,
+           const gfloat     *toward,
+           gfloat           *q)
+{
+	gfloat rest[3];
+	gfloat want[3];
+	gfloat palm[3] = { 0.0f, 0.0f, hand->at[2] < 0.0f ? 1.0f : -1.0f };     /* to the thigh */
+	gfloat r[4];
+	gfloat d = 0.0f;
+	gfloat a = 0.0f;
+	gfloat b = 0.0f;
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		rest[k] = hand->to[k] - hand->at[k];
+		want[k] = at[k] - shoulder[k];
+		d += want[k] * toward[k];
+	}
+	for (k = 0; k < 3; k++)
+	{
+		want[k] -= d * toward[k];
+		a += want[k] * want[k];
+		b += rest[k] * rest[k];
+	}
+	/* straight ahead of the shoulder: fingers up */
+	if (a < 1e-6f)
+	{
+		want[0] = want[2] = 0.0f;
+		want[1] = a = 1.0f;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		want[k] /= sqrtf (a);
+		rest[k] /= sqrtf (MAX (b, 1e-12f));
+	}
+	quat_between (rest, want, q);
+	quat_rotate (q, palm, palm);
+	/* about the fingers until it looks there */
+	a = palm[0] * toward[0] + palm[1] * toward[1] + palm[2] * toward[2];
+	b = (palm[1] * toward[2] - palm[2] * toward[1]) * want[0] + (palm[2] * toward[0] - palm[0] * toward[2]) * want[1]
+	    + (palm[0] * toward[1] - palm[1] * toward[0]) * want[2];
+	a = 0.5f * atan2f (b, a);
+	for (k = 0; k < 3; k++)
+		r[k] = want[k] * sinf (a);
+	r[3] = cosf (a);
+	quat_mul (r, q, q);
+}
+
 /* The hands that were sent somewhere, or come back from there. */
 static void
 update_reaches (LrgPersonComponent *self,
@@ -1576,6 +1631,25 @@ update_reaches (LrgPersonComponent *self,
 			continue;
 		limb = &g_array_index (self->rig->limbs, LrgRigLimb, reach->limb);
 		end = limb->bones[2];
+		if (reach->toward[0] != 0.0f || reach->toward[1] != 0.0f || reach->toward[2] != 0.0f)
+		{
+			gfloat toward[3];
+			gfloat q[4];
+
+			quat_rotate (&inverse.rotation_x, reach->toward, toward);
+			quat_rotate (&inverse.rotation_x, reach->at, at);
+			at[0] += inverse.position_x;
+			at[1] += inverse.position_y;
+			at[2] += inverse.position_z;
+			turn_palm (&bones[end], &self->world[limb->bones[0]].position_x, at, toward, q);
+			for (k = 0; k < 3; k++)
+				palm[k] = bones[end].to[k] - bones[end].at[k];
+			quat_rotate (q, palm, palm);
+			for (k = 0; k < 3; k++)
+				at[k] -= palm[k];
+			_lrg_rig_reach (self->rig, reach->limb, at, NULL, q, ease (reach->weight), self->local, self->world);
+			continue;
+		}
 		{
 			/* the wrist stays as straight as the animation has it, and the middle of the palm
 			 * gets there: where that is hangs on how the arm lies then, so twice */
@@ -2333,6 +2407,36 @@ lrg_person_component_reach (LrgPersonComponent *self,
 		reach->seconds = MAX (seconds, 0.0f);
 		if (position != NULL)
 			memcpy (reach->at, position, sizeof reach->at);
+		/* on its way back it keeps how it was turned */
+		if (position != NULL)
+			memset (reach->toward, 0, sizeof reach->toward);
+	}
+	return TRUE;
+}
+
+gboolean
+lrg_person_component_lay_hand (LrgPersonComponent *self,
+                               const gchar        *limb,
+                               const gfloat       *position,
+                               const gfloat       *toward,
+                               gfloat              seconds)
+{
+	gfloat length;
+	gint   which;
+	guint  i;
+	guint  k;
+
+	g_return_val_if_fail (position != NULL && toward != NULL, FALSE);
+	length = sqrtf (toward[0] * toward[0] + toward[1] * toward[1] + toward[2] * toward[2]);
+	if (!lrg_person_component_reach (self, limb, position, seconds))
+		return FALSE;
+	which = _lrg_rig_find_limb (self->rig, limb);
+	for (i = 0; i < self->reaches->len; i++)
+	{
+		Reach *reach = &g_array_index (self->reaches, Reach, i);
+
+		for (k = 0; k < 3 && reach->limb == (guint) which && isfinite (length) && length > 1e-6f; k++)
+			reach->toward[k] = toward[k] / length;
 	}
 	return TRUE;
 }

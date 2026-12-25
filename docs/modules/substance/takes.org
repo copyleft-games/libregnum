@@ -109,7 +109,7 @@ A skin lies a hair over the mesh, with the colour and roughness of what is there
 
 Who draws a part of it by itself does that alone: beads and films that run are the [[file:drops.org][drops']], and what is in the material and dried layers are not, even when a =surface-drops3d= is beside it; wounds, and an =ageing3d= with =tints=, draw all of theirs. An =ageing3d= without gives the colours of its rust and patina by spot (=lrg_ageing_fill_map()=), where the mesh has texture coordinates that are a map.
 
-=lrg_condition_look_init()= gives an =LrgConditionLook= for a spot without a picture (=lrg_condition_look_put()= lays one more coat on it, =lrg_condition_look_copy()=, =lrg_condition_look_free()=, =LrgConditionShows=), =lrg_condition_component_look_at()= that of a place in the world, and =lrg_condition_component_set_painter()= lets a game have the last word:
+=lrg_condition_look_init()= =lrg_condition_look_init_with_blood()= gives an =LrgConditionLook= for a spot without a picture (=lrg_condition_look_put()= lays one more coat on it, =lrg_condition_look_copy()=, =lrg_condition_look_free()=, =LrgConditionShows=), =lrg_condition_component_look_at()= that of a place in the world, and =lrg_condition_component_set_painter()= lets a game have the last word:
 #+begin_src c
 static void
 glow (LrgConditionComponent *component,

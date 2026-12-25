@@ -108,6 +108,8 @@ typedef struct
 	gfloat                  walked;     /* m along +x since the hit */
 	gboolean                walks;
 	gboolean                dragged;
+	gboolean                pulled;
+	gfloat                  hips[3];
 	guint                   n_landed;   /* since he goes */
 	gdouble                 landed;     /* m3 */
 	gdouble                 widest;     /* m: stains of those drops, by lrg_blood_get_stain() */
@@ -249,16 +251,40 @@ walk_on (Scene   *scene,
 	lrg_entity3d_set_position (scene->who, at);
 }
 
-/* Somebody takes them by the wrists and pulls them over the tiles. */
+/* Somebody takes them by the hands and pulls them over the tiles, the way their head lies. */
 static void
 drag_on (Scene   *scene,
          gdouble  seconds)
 {
-	gfloat at[3];
+	LrgRagdoll       *body = lrg_person_component_get_ragdoll (scene->person);
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (scene->world);
+	gfloat            hips[3];
+	gfloat            head[3];
+	gfloat            way[3];
+	gfloat            length;
+	gfloat            pull;
+	guint             i;
 
-	lrg_entity3d_get_position (scene->who, at);
-	at[0] -= (gfloat) (0.5 * seconds);
-	lrg_entity3d_set_position (scene->who, at);
+	if (body == NULL || physics == NULL || !lrg_person_component_get_bone_position (scene->person, "hips", hips)
+	    || !lrg_person_component_get_bone_position (scene->person, "head", head))
+		return;
+	length = MAX (hypotf (head[0] - hips[0], head[2] - hips[2]), 0.01f);
+	/* half a metre a second, with not more than 300 N a hand */
+	pull = scene->pulled ? 300.0f * CLAMP (4.0f * (0.5f - hypotf (hips[0] - scene->hips[0], hips[2] - scene->hips[2]) / (gfloat) seconds), 0.0f, 1.0f) : 0.0f;
+	memcpy (scene->hips, hips, sizeof scene->hips);
+	scene->pulled = TRUE;
+	pull *= (gfloat) seconds;
+	way[0] = pull * (head[0] - hips[0]) / length;
+	way[1] = 0.25f * pull;
+	way[2] = pull * (head[2] - hips[2]) / length;
+	for (i = 0; i < lrg_ragdoll_get_part_count (body); i++)
+	{
+		LrgBone     *bone = lrg_skeleton_get_bone (lrg_ragdoll_get_skeleton (body), lrg_ragdoll_get_part_bone (body, i));
+		const gchar *name = bone != NULL ? lrg_bone_get_name (bone) : NULL;
+
+		if (name != NULL && g_str_has_prefix (name, "hand"))
+			(void) lrg_dynamics_world_apply_impulse (physics, lrg_ragdoll_get_body (body, i), way, NULL, NULL);
+	}
 }
 
 /* The level goes on by @seconds; blood by @times as much: the factor of its part. */
@@ -1002,7 +1028,7 @@ play_trail (Film        *film,
 		if (film->passed >= film->last)
 			break;
 		if (scene.n_landed > 0)
-			how = g_strdup_printf ("Worked out: %u drops of %.0f ul on the way, stains %.0f to %.0f mm wide each; a tile has 200 mm", scene.n_landed,
+			how = g_strdup_printf ("Worked out: drops on the way so far: %u, of %.0f ul, their stains %.0f to %.0f mm wide; a tile has 200 mm", scene.n_landed,
 			                       1e9 * scene.landed / scene.n_landed, 1e3 * scene.narrowest, 1e3 * scene.widest);
 		else
 			how = g_strdup ("Worked out: the drops that fall while he goes; a tile has 200 mm");
@@ -1036,18 +1062,46 @@ play_hand (Film        *film,
 		LrgBleedingFlow        flow;
 
 		if (k == 60)
-			(void) lrg_wound_component_hold (scene.wounds, "hand.R", 0, 14000.0);
+			(void) lrg_wound_component_hold (scene.wounds, "hand.R", 0, 9000.0);
+		if (k == 300)
+		{
+			/* with a cut to the wall, which he faces now: its face is at x = -2.5 */
+			const gfloat at[3] = { -2.02f, 0.0f, 0.0f };
+			const gfloat round[4] = { 0.0f, 1.0f, 0.0f, 0.0f };
+
+			lrg_entity3d_set_position (scene.who, at);
+			lrg_entity3d_set_rotation (scene.who, round);
+		}
 		if (k == 330)
+		{
+			const gfloat wall[3] = { -2.475f, 1.36f, -0.20f };
+			const gfloat into[3] = { -1.0f, 0.0f, 0.0f };
+
 			(void) lrg_wound_component_hold (scene.wounds, "hand.R", -1, 0.0);
-		lrg_camera3d_set_position_xyz (camera, scene.aim[0] + 0.95f, scene.aim[1] + 0.12f, scene.aim[2] - 0.55f);
-		lrg_camera3d_set_target_xyz (camera, scene.aim[0], scene.aim[1] - 0.02f, scene.aim[2] + 0.10f);
+			(void) lrg_person_component_lay_hand (scene.person, "hand.R", wall, into, 0.8f);
+		}
+		if (k == 420)
+			(void) lrg_person_component_reach (scene.person, "hand.R", NULL, 0.8f);
+		if (k < 300)
+		{
+			lrg_camera3d_set_position_xyz (camera, scene.aim[0] + 0.95f, scene.aim[1] + 0.12f, scene.aim[2] - 0.55f);
+			lrg_camera3d_set_target_xyz (camera, scene.aim[0], scene.aim[1] - 0.02f, scene.aim[2] + 0.10f);
+		}
+		else
+		{
+			/* and nearer, when the hand is gone */
+			const gboolean near_by = k >= 460;
+
+			lrg_camera3d_set_position_xyz (camera, near_by ? -1.70f : -1.45f, near_by ? 1.40f : 1.50f, near_by ? -0.75f : -1.05f);
+			lrg_camera3d_set_target_xyz (camera, near_by ? -2.50f : -2.45f, near_by ? 1.33f : 1.28f, near_by ? -0.24f : -0.12f);
+		}
 		lrg_camera3d_set_fovy (camera, 36.0f);
 		advance (&scene, 1.0 / 60.0, times);
 		if (film->passed >= film->last)
 			break;
 		(void) lrg_bleeding_get_flow (lrg_wound_component_get_bleeding (scene.wounds), 0, &flow);
-		how = g_strdup_printf ("Worked out: how a palm holds the blood back (now %.1f ml/min), and the print it leaves", 6e7 * flow.rate);
-		shoot_frame (film, &scene, camera, 1.0 / 60.0, times, pace, how, k == 0);
+		how = g_strdup_printf (k < 300 ? "Worked out: how a palm holds the blood back; now %.1f ml/min come out" : "Worked out: the print of that hand on the wall.  Put in: that he stands there; %.1f ml/min", 6e7 * flow.rate);
+		shoot_frame (film, &scene, camera, 1.0 / 60.0, times, pace, how, k == 0 || k == 300 || k == 460);
 	}
 	close_scene (&scene);
 	return TRUE;
@@ -1074,10 +1128,6 @@ play_drag (Film        *film,
 		gfloat                 at[3];
 
 		scene.dragged = k >= 60 && k < 330;
-		if (k == 60)
-			g_object_set (scene.wounds, "falls", FALSE, NULL);
-		if (k == 60)
-			g_object_set (scene.person, "strength", 0.0f, NULL);
 		if (!lrg_person_component_get_bone_position (scene.person, "hips", at))
 			lrg_entity3d_get_position (scene.who, at);
 		lrg_camera3d_set_position_xyz (camera, at[0] + 1.9f, 1.55f, at[2] - 1.9f);
@@ -1086,7 +1136,7 @@ play_drag (Film        *film,
 		advance (&scene, 1.0 / 60.0, 1.0);
 		if (film->passed >= film->last)
 			break;
-		shoot_frame (film, &scene, camera, 1.0 / 60.0, 1.0, "real speed", "Worked out: what a body smears that is pulled over the tiles. Put in: that somebody pulls", k == 0);
+		shoot_frame (film, &scene, camera, 1.0 / 60.0, 1.0, "real speed", "Worked out: what a body smears that is pulled over the tiles. Put in: that somebody pulls at the hands", k == 0);
 	}
 	close_scene (&scene);
 	return TRUE;

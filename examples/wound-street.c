@@ -4,12 +4,14 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * What wounds cost where one sees them: forty people near by, all in the picture and all
- * hit within some seconds.  The same scene runs without the parts "wounds" and "bleeding"
- * first, frame by frame alike, and what is printed is the difference as well as both.
+ * What wounds cost where one sees them: forty people near by, all in the picture, most of
+ * them hit within some seconds.  The same scene runs without the parts "wounds" and
+ * "bleeding" first, frame by frame alike, and what is printed is the difference as well as
+ * both.  A scene that comes later is dearer to draw, by as much as wounds and more: what
+ * --control prints, with both of them without, is to be taken off.
  * Nobody moves but by breathing.
  *
- *   wound-street [--people 40] [--frames 300] [--picture FILE.png] [--far 0] [--off PART]
+ *   wound-street [--people 40] [--frames 300] [--picture FILE.png] [--far 0] [--off PART] [--control]
  */
 
 #include <libregnum.h>
@@ -205,10 +207,12 @@ main (int   argc,
 	gint                      people = 40;
 	gint                      frames = 300;
 	gdouble                   far = 0.0;
+	gboolean                  control = FALSE;
 	const GOptionEntry        entries[] = {
 		{ "people", 'n', 0, G_OPTION_ARG_INT, &people, "How many (default: 40)", "N" },
 		{ "frames", 'f', 0, G_OPTION_ARG_INT, &frames, "Frames after the last hit (default: 300)", "N" },
 		{ "picture", 'o', 0, G_OPTION_ARG_FILENAME, &picture, "Write the last picture", "FILE" },
+		{ "control", 0, 0, G_OPTION_ARG_NONE, &control, "Both scenes without wounds", NULL },
 		{ "off", 0, 0, G_OPTION_ARG_STRING, &without_part, "One of drops, soaking, pools, smears that is not shown", "PART" },
 		{ "far", 0, 0, G_OPTION_ARG_DOUBLE, &far, "Metres further away (default: 0)", "M" },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
@@ -237,7 +241,7 @@ main (int   argc,
 	/* the first is only there to warm up: what comes after it finds shaders and pictures ready */
 	(void) run_street (renderer, window, whole, (guint) people, 1, (gfloat) far, FALSE, NULL);
 	without = run_street (renderer, window, whole, (guint) people, (guint) frames, (gfloat) far, FALSE, NULL);
-	with = run_street (renderer, window, whole, (guint) people, (guint) frames, (gfloat) far, TRUE, picture);
+	with = run_street (renderer, window, whole, (guint) people, (guint) frames, (gfloat) far, !control, picture);
 	g_print ("ms a frame: mean, middle, worst; without | with | more by\n");
 	for (i = 0; i < N_PHASES; i++)
 		for (k = 0; k < 5; k++)

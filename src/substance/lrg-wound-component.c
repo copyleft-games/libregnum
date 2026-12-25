@@ -1214,6 +1214,22 @@ print_hand (LrgWoundComponent *self,
 	if (hand->touches && moved < 0.05f)
 		return;
 	touches = _lrg_wound_world_land (self->world, at, tip, still, 0.0, hit, &floor) && floor != NULL;
+	if (!touches)
+	{
+		/* or it lies flat on something: at rest a palm looks to the thigh */
+		const gfloat rest[3] = { 0.0f, 0.0f, bones[bone].at[2] < 0.0f ? 1.0f : -1.0f };
+		gfloat       palm[3];
+		gfloat       into[3];
+
+		to_world (pose, n, bone, rest, TRUE, palm);
+		for (k = 0; k < 3; k++)
+		{
+			palm[k] = 0.06f * palm[k];
+			into[k] = at[k] + way[k] + palm[k];
+			palm[k] = at[k] + way[k];
+		}
+		touches = _lrg_wound_world_land (self->world, palm, into, still, 0.0, hit, &floor) && floor != NULL;
+	}
 	if (touches)
 	{
 		const gfloat size[2] = { hand->touches ? 1.3f * moved : 0.185f, 0.095f };
@@ -1266,8 +1282,11 @@ use_hands (LrgWoundComponent *self,
 		to_world (pose, n, mouth->bone, mouth->at, FALSE, at);
 		to_world (pose, n, mouth->bone, mouth->normal, TRUE, out);
 		for (k = 0; k < 3; k++)
+		{
 			at[k] += 0.02f * out[k];
-		(void) lrg_person_component_reach (self->person, hand_names[h], at, 0.8f);
+			out[k] = -out[k];
+		}
+		(void) lrg_person_component_lay_hand (self->person, hand_names[h], at, out, 0.8f);
 		hand->there += real_dt;
 		if (hand->there > HAND_THERE)
 			lrg_bleeding_press (self->bleeding, (guint) hand->wound, hand->pressure * self->strength);
