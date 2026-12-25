@@ -475,6 +475,7 @@ PUBLIC_HEADERS := \
 	src/physics/lrg-island.h \
 	src/physics/lrg-joint.h \
 	src/physics/lrg-ragdoll.h \
+	src/physics/lrg-living-body.h \
 	src/physics/lrg-cloth.h \
 	src/physics/lrg-fracture.h \
 	src/debug/lrg-profiler.h \
@@ -1662,6 +1663,11 @@ SOURCES := \
 	src/physics/lrg-island.c \
 	src/physics/lrg-joint.c \
 	src/physics/lrg-ragdoll.c \
+	src/physics/lrg-muscle.c \
+	src/physics/lrg-living-asset.c \
+	src/physics/lrg-living-body.c \
+	src/physics/lrg-living-balance.c \
+	src/physics/lrg-living-fall.c \
 	src/physics/lrg-cloth.c \
 	src/physics/lrg-fracture.c \
 	src/physics/lrg-fracture-geometry.c \

@@ -1,0 +1,1147 @@
+/* lrg-living-body.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What a body feels, and what its muscles are told.  Each substep of the world, before it:
+ * feel (every part, the centre of mass, the feet), decide (lrg-living-balance.c), tell the
+ * muscles.  Nothing here pushes a body: all that is applied are torques between two parts,
+ * equal and opposite, by LrgMuscle, but for the help at the hips, which is off.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../substance/lrg-handling.h"
+#include "lrg-dynamics-private.h"
+#include "lrg-living-private.h"
+
+G_DEFINE_FINAL_TYPE (LrgLivingBody, lrg_living_body, G_TYPE_OBJECT)
+
+enum
+{
+	PROP_0,
+	PROP_STRENGTH,
+	PROP_FEMALE,
+	PROP_BODY_MASS,
+	PROP_REACTION_TIME,
+	PROP_HELP,
+	PROP_AWAKE,
+	PROP_TIRES,
+	PROP_RISES,
+	PROP_STATE,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
+enum
+{
+	SIGNAL_CHANGED,
+	SIGNAL_STEPPED,
+	SIGNAL_LANDED,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
+
+/* s until a muscle does what it is told, and s until it lets go: round numbers of
+ * physiology (guesses) */
+#define RISE_TIME (0.045f)
+#define LET_GO_TIME (0.055f)
+
+GType
+lrg_living_state_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_LIVING_STANDS, "LRG_LIVING_STANDS", "stands" },
+			{ LRG_LIVING_STEPS, "LRG_LIVING_STEPS", "steps" },
+			{ LRG_LIVING_FLIES, "LRG_LIVING_FLIES", "flies" },
+			{ LRG_LIVING_FALLS, "LRG_LIVING_FALLS", "falls" },
+			{ LRG_LIVING_LIES, "LRG_LIVING_LIES", "lies" },
+			{ LRG_LIVING_RISES, "LRG_LIVING_RISES", "rises" },
+			{ LRG_LIVING_LIMP, "LRG_LIVING_LIMP", "limp" },
+			{ 0, NULL, NULL }
+		};
+
+		g_once_init_leave (&type, g_enum_register_static ("LrgLivingState", values));
+	}
+	return type;
+}
+
+GType
+lrg_living_region_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_LIVING_REGION_NECK, "LRG_LIVING_REGION_NECK", "neck" },
+			{ LRG_LIVING_REGION_TRUNK, "LRG_LIVING_REGION_TRUNK", "trunk" },
+			{ LRG_LIVING_REGION_ARM_L, "LRG_LIVING_REGION_ARM_L", "arm-l" },
+			{ LRG_LIVING_REGION_ARM_R, "LRG_LIVING_REGION_ARM_R", "arm-r" },
+			{ LRG_LIVING_REGION_LEG_L, "LRG_LIVING_REGION_LEG_L", "leg-l" },
+			{ LRG_LIVING_REGION_LEG_R, "LRG_LIVING_REGION_LEG_R", "leg-r" },
+			{ 0, NULL, NULL }
+		};
+
+		g_once_init_leave (&type, g_enum_register_static ("LrgLivingRegion", values));
+	}
+	return type;
+}
+
+/* ==========================================================================
+ * Turns
+ * ========================================================================== */
+
+void
+_living_quat_conj (const gfloat *q,
+                   gfloat       *out)
+{
+	out[0] = -q[0];
+	out[1] = -q[1];
+	out[2] = -q[2];
+	out[3] = q[3];
+}
+
+static void
+quat_from_columns (const gfloat *x,
+                   const gfloat *y,
+                   const gfloat *z,
+                   gfloat       *q)
+{
+	const gfloat trace = x[0] + y[1] + z[2];
+	gfloat       s;
+
+	if (trace > 0.0f)
+	{
+		s = 2.0f * sqrtf (trace + 1.0f);
+		q[3] = 0.25f * s;
+		q[0] = (y[2] - z[1]) / s;
+		q[1] = (z[0] - x[2]) / s;
+		q[2] = (x[1] - y[0]) / s;
+	}
+	else if (x[0] > y[1] && x[0] > z[2])
+	{
+		s = 2.0f * sqrtf (1.0f + x[0] - y[1] - z[2]);
+		q[3] = (y[2] - z[1]) / s;
+		q[0] = 0.25f * s;
+		q[1] = (y[0] + x[1]) / s;
+		q[2] = (z[0] + x[2]) / s;
+	}
+	else if (y[1] > z[2])
+	{
+		s = 2.0f * sqrtf (1.0f + y[1] - x[0] - z[2]);
+		q[3] = (z[0] - x[2]) / s;
+		q[0] = (y[0] + x[1]) / s;
+		q[1] = 0.25f * s;
+		q[2] = (z[1] + y[2]) / s;
+	}
+	else
+	{
+		s = 2.0f * sqrtf (1.0f + z[2] - x[0] - y[1]);
+		q[3] = (x[1] - y[0]) / s;
+		q[0] = (z[0] + x[2]) / s;
+		q[1] = (z[1] + y[2]) / s;
+		q[2] = 0.25f * s;
+	}
+	lrg_dyn_quat_normalize (q);
+}
+
+void
+_living_quat_between (const gfloat *x,
+                      const gfloat *y,
+                      const gfloat *to_x,
+                      const gfloat *to_y,
+                      gfloat       *out)
+{
+	gfloat from[2][3][3];
+	gfloat one[4];
+	gfloat two[4];
+	guint  i;
+
+	for (i = 0; i < 2; i++)
+	{
+		memcpy (from[i][0], i == 0 ? x : to_x, sizeof from[i][0]);
+		memcpy (from[i][1], i == 0 ? y : to_y, sizeof from[i][1]);
+		v3_unit (from[i][0]);
+		v3_level (from[i][1], from[i][0]);
+		if (!v3_unit (from[i][1]))
+			lrg_dyn_perpendicular (from[i][0], from[i][1]);
+		v3_cross (from[i][0], from[i][1], from[i][2]);
+	}
+	quat_from_columns (from[0][0], from[0][1], from[0][2], one);
+	quat_from_columns (from[1][0], from[1][1], from[1][2], two);
+	_living_quat_conj (one, one);
+	lrg_dyn_quat_mul (two, one, out);
+}
+
+void
+_living_quat_vector (const gfloat *q,
+                     gfloat       *turn)
+{
+	const gfloat sign = q[3] < 0.0f ? -1.0f : 1.0f;
+	const gfloat length = v3_length (q);
+	const gfloat scale = length > 1e-6f ? 2.0f * atan2f (length, sign * q[3]) / length : 2.0f;
+
+	turn[0] = sign * q[0] * scale;
+	turn[1] = sign * q[1] * scale;
+	turn[2] = sign * q[2] * scale;
+}
+
+void
+_living_quat_from (const gfloat *turn,
+                   gfloat       *out)
+{
+	const gfloat angle = v3_length (turn);
+	const gfloat scale = angle > 1e-6f ? sinf (0.5f * angle) / angle : 0.5f;
+
+	out[0] = turn[0] * scale;
+	out[1] = turn[1] * scale;
+	out[2] = turn[2] * scale;
+	out[3] = cosf (0.5f * angle);
+}
+
+/* ==========================================================================
+ * Feeling
+ * ========================================================================== */
+
+static void
+feel (LrgLivingBody *self,
+      gfloat         dt)
+{
+	gfloat momentum[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat late[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat late_at[3] = { 0.0f, 0.0f, 0.0f };
+	guint  delay;
+	guint  i;
+	guint  k;
+
+	self->mass = 0.0f;
+	memset (self->com, 0, sizeof self->com);
+	for (i = 0; i < self->n; i++)
+	{
+		LivingPart   *part = &self->parts[i];
+		LrgSolverBody body;
+		gfloat        off[3];
+
+		if (!lrg_dynamics_world_get_solver_body (self->world, part->body, &body, NULL))
+			continue;
+		part->mass = body.inv_mass > 0.0f ? 1.0f / body.inv_mass : 0.0f;
+		memcpy (part->at, body.position, sizeof part->at);
+		memcpy (part->q, body.orientation, sizeof part->q);
+		memcpy (part->v, body.linear_velocity, sizeof part->v);
+		memcpy (part->w, body.angular_velocity, sizeof part->w);
+		v3_sub (part->anchor, body.com_local, off);
+		lrg_dyn_quat_rotate (part->q, off, part->pivot);
+		v3_add (part->at, part->pivot, 1.0f, part->pivot);
+		self->mass += part->mass;
+		v3_add (self->com, part->at, part->mass, self->com);
+		v3_add (momentum, part->v, part->mass, momentum);
+	}
+	for (k = 0; k < 3; k++)
+	{
+		self->com[k] /= MAX (self->mass, 1e-6f);
+		self->vel[k] = momentum[k] / MAX (self->mass, 1e-6f);
+	}
+	for (i = 0; i < self->n; i++)
+	{
+		LivingPart *part = &self->parts[i];
+		gfloat      wb[4];
+		gfloat      inverse[4];
+		gfloat      now[4];
+		gfloat      turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+		gfloat      length;
+		gfloat      w[3];
+
+		if (part->parent < 0)
+			continue;
+		lrg_dyn_quat_mul (self->parts[part->parent].q, part->frame_a, part->wa);
+		lrg_dyn_quat_mul (part->q, part->frame_b, wb);
+		_living_quat_conj (part->wa, inverse);
+		lrg_dyn_quat_mul (inverse, wb, now);
+		if (now[3] < 0.0f)
+			for (k = 0; k < 4; k++)
+				now[k] = -now[k];
+		part->angle[0] = 2.0f * atan2f (now[0], now[3]);
+		length = sqrtf (now[0] * now[0] + now[3] * now[3]);
+		if (length > 1e-6f)
+		{
+			turn[0] = -now[0] / length;
+			turn[3] = now[3] / length;
+		}
+		lrg_dyn_quat_mul (now, turn, now);
+		_living_quat_vector (now, w);
+		part->angle[1] = w[1];
+		part->angle[2] = w[2];
+		v3_sub (part->w, self->parts[part->parent].w, w);
+		lrg_dyn_quat_inv_rotate (part->wa, w, part->speed);
+	}
+	/* What it had not expected it only knows of after a while: what the ground and the
+	 * weight did it does. */
+	delay = (guint) CLAMP (floorf (self->reaction / dt + 0.5f), 0.0f, (gfloat) (LIVING_DELAY - 1));
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat odd = self->vel[k] - self->last_vel[k] - self->expected[k] * dt;
+
+		self->surprise[self->surprises % LIVING_DELAY][k] = self->since < 0.0f ? 0.0f : odd;
+		self->last_vel[k] = self->vel[k];
+	}
+	self->surprises++;
+	for (i = 1; i <= delay; i++)
+	{
+		const gfloat *odd = self->surprise[(self->surprises + LIVING_DELAY - i) % LIVING_DELAY];
+
+		v3_add (late, odd, 1.0f, late);
+		v3_add (late_at, odd, (gfloat) i * dt, late_at);
+	}
+	v3_add (self->com, late_at, -1.0f, self->felt_com);
+	v3_add (self->vel, late, -1.0f, self->felt_vel);
+}
+
+/* ==========================================================================
+ * Telling the muscles
+ * ========================================================================== */
+
+/* the turn of a part from the bind pose, in the world -> its joint */
+void
+_living_aim_world (LrgLivingBody *self,
+                   guint          index,
+                   const gfloat  *orientation)
+{
+	LivingPart *part = &self->parts[index];
+	gfloat      wb[4];
+	gfloat      inverse[4];
+
+	lrg_dyn_quat_mul (orientation, part->rest, wb);
+	lrg_dyn_quat_mul (wb, part->frame_b, wb);
+	_living_quat_conj (part->wa, inverse);
+	lrg_dyn_quat_mul (inverse, wb, part->aim);
+	lrg_dyn_quat_normalize (part->aim);
+}
+
+void
+_living_hold (LrgLivingBody *self,
+              guint          index,
+              gfloat         stiff,
+              gfloat         damp)
+{
+	self->parts[index].stiff = stiff;
+	self->parts[index].damp = damp;
+}
+
+void
+_living_carry (LrgLivingBody *self,
+               guint          index,
+               const gfloat  *force,
+               const gfloat  *at,
+               gfloat         twist,
+               gfloat        *torque)
+{
+	const LivingPart *part = &self->parts[index];
+	gfloat            sum[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat            arm[3];
+	gfloat            one[3];
+	guint             i;
+
+	for (i = 0; i < self->n; i++)
+	{
+		gfloat weight[3];
+
+		if ((part->below & (1u << i)) == 0)
+			continue;
+		v3_sub (self->parts[i].at, part->pivot, arm);
+		v3_add (sum, sum, 0.0f, sum);
+		weight[0] = -self->up[0] * self->parts[i].mass * self->gravity;
+		weight[1] = -self->up[1] * self->parts[i].mass * self->gravity;
+		weight[2] = -self->up[2] * self->parts[i].mass * self->gravity;
+		v3_cross (arm, weight, one);
+		v3_add (sum, one, 1.0f, sum);
+	}
+	if (force != NULL)
+	{
+		v3_sub (at, part->pivot, arm);
+		v3_cross (arm, force, one);
+		v3_add (sum, one, 1.0f, sum);
+		v3_add (sum, self->up, twist, sum);
+	}
+	sum[0] = -sum[0];
+	sum[1] = -sum[1];
+	sum[2] = -sum[2];
+	lrg_dyn_quat_inv_rotate (part->wa, sum, torque);
+}
+
+/* which muscles pull an axis of a joint the one way and the other; how flexion counts */
+static void
+kinds_of (LivingRole     role,
+          guint          axis,
+          LrgMuscleKind *minus,
+          LrgMuscleKind *plus,
+          gfloat        *flexion)
+{
+	*flexion = 1.0f;
+	*minus = *plus = LRG_N_MUSCLES;
+	switch (role)
+	{
+	case ROLE_THIGH:
+	case ROLE_THIGH_R:
+		*plus = axis == 0 ? LRG_MUSCLE_HIP_FLEXION : axis == 1 ? LRG_MUSCLE_HIP_TURN : LRG_MUSCLE_HIP_SIDE;
+		*minus = axis == 0 ? LRG_MUSCLE_HIP_EXTENSION : *plus;
+		break;
+	case ROLE_SHANK:
+	case ROLE_SHANK_R:
+		*plus = axis == 0 ? LRG_MUSCLE_KNEE_EXTENSION : LRG_N_MUSCLES;
+		*minus = axis == 0 ? LRG_MUSCLE_KNEE_FLEXION : LRG_N_MUSCLES;
+		*flexion = -1.0f;
+		break;
+	case ROLE_FOOT:
+	case ROLE_FOOT_R:
+		*plus = axis == 0 ? LRG_MUSCLE_ANKLE_UP : axis == 1 ? LRG_MUSCLE_ANKLE_TURN : LRG_MUSCLE_ANKLE_SIDE;
+		*minus = axis == 0 ? LRG_MUSCLE_ANKLE_DOWN : *plus;
+		break;
+	case ROLE_HIPS:
+	case ROLE_TRUNK:
+		*plus = axis == 0 ? LRG_MUSCLE_TRUNK_TURN : axis == 1 ? LRG_MUSCLE_TRUNK_SIDE : LRG_MUSCLE_TRUNK_EXTENSION;
+		*minus = axis == 2 ? LRG_MUSCLE_TRUNK_FLEXION : *plus;
+		break;
+	case ROLE_UPPER_ARM:
+	case ROLE_UPPER_ARM_R:
+		*plus = *minus = axis == 0 ? LRG_MUSCLE_SHOULDER_TURN : LRG_MUSCLE_SHOULDER;
+		break;
+	case ROLE_FOREARM:
+	case ROLE_FOREARM_R:
+		*plus = axis == 0 ? LRG_MUSCLE_ELBOW_FLEXION : LRG_N_MUSCLES;
+		*minus = axis == 0 ? LRG_MUSCLE_ELBOW_EXTENSION : LRG_N_MUSCLES;
+		break;
+	case ROLE_HAND:
+	case ROLE_HAND_R:
+		*plus = *minus = LRG_MUSCLE_WRIST;
+		break;
+	case ROLE_NECK:
+	case ROLE_HEAD:
+	case N_ROLES:
+	default:
+		*plus = *minus = LRG_MUSCLE_NECK;
+		break;
+	}
+}
+
+static void
+tell (LrgLivingBody *self,
+      gfloat         dt)
+{
+	const gboolean limp = !self->awake;
+	guint          i;
+	guint          a;
+
+	for (i = 0; i < self->n; i++)
+	{
+		LivingPart *part = &self->parts[i];
+		LrgMuscle  *muscle = part->muscle;
+		const gfloat has = limp ? 0.0f : self->strength * self->region[part->region];
+
+		if (muscle == NULL)
+			continue;
+		memcpy (muscle->target, part->aim, sizeof muscle->target);
+		for (a = 0; a < 3; a++)
+		{
+			LrgMuscleKind kind[2];
+			gfloat        flexion;
+			gfloat        want = part->torque[a];
+			gfloat        step;
+			gfloat        used;
+			guint         s;
+
+			kinds_of (part->role, a, &kind[0], &kind[1], &flexion);
+			for (s = 0; s < 2; s++)
+			{
+				const gfloat sign = s == 0 ? -1.0f : 1.0f;
+				gfloat       most = 0.0f;
+
+				if (kind[s] != LRG_N_MUSCLES && has > 0.0f)
+					most = has * (1.0f - part->rests[a].tired)
+					       * (gfloat) _lrg_muscle_get_strength (kind[s], self->body_mass, self->height, self->female, flexion * part->angle[a],
+					                                            sign * part->speed[a]);
+				muscle->most[a][s] = sign * most;
+			}
+			used = muscle->gave[a] / MAX (muscle->gave[a] < 0.0f ? -muscle->most[a][0] : muscle->most[a][1], 1.0f);
+			if (self->tires && kind[1] != LRG_N_MUSCLES)
+			{
+				gdouble tires;
+				gdouble rests;
+
+				_lrg_muscle_get_fatigue (kind[used < 0.0f ? 0 : 1], &tires, &rests);
+				_lrg_muscle_rest_advance (&part->rests[a], fabsf (used) * (1.0f - part->rests[a].tired), tires, rests, dt);
+			}
+			if (!isfinite (want))
+				want = 0.0f;
+			want = CLAMP (want, muscle->most[a][0], muscle->most[a][1]);
+			step = dt / (dt + (fabsf (want) > fabsf (part->act[a]) ? RISE_TIME : LET_GO_TIME));
+			part->act[a] += (want - part->act[a]) * step;
+			muscle->torque[a] = part->act[a];
+			muscle->stiffness[a] = limp ? 0.0f : part->stiff;
+			muscle->damping[a] = limp ? 0.0f : part->damp;
+		}
+	}
+}
+
+/* ==========================================================================
+ * A step
+ * ========================================================================== */
+
+void
+_living_set_state (LrgLivingBody *self,
+                   LrgLivingState state)
+{
+	if (self->state == state)
+		return;
+	self->state = state;
+	self->since = 0.0f;
+	g_signal_emit (self, signals[SIGNAL_CHANGED], 0, state);
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_STATE]);
+}
+
+static void
+before_substep (LrgDynamicsWorld *world,
+                gfloat            dt,
+                gpointer          data)
+{
+	LrgLivingBody     *self = data;
+	LrgPhysicsSettings settings;
+	gboolean           sleeping = FALSE;
+	gfloat             g;
+
+	if (lrg_ragdoll_get_world (self->ragdoll) != world)
+		return;
+	if (lrg_dynamics_world_get_sleeping (world, self->parts[self->role[ROLE_HIPS]].body, &sleeping, NULL) && sleeping)
+		return;
+	memset (&settings, 0, sizeof settings);
+	lrg_dynamics_world_get_settings (world, &settings);
+	g = v3_length (settings.gravity);
+	self->gravity = g;
+	if (g > 1e-3f)
+	{
+		self->up[0] = -settings.gravity[0] / g;
+		self->up[1] = -settings.gravity[1] / g;
+		self->up[2] = -settings.gravity[2] / g;
+	}
+	feel (self, dt);
+	_living_feel_feet (self, dt);
+	self->since += dt;
+	if (!self->awake)
+		_living_set_state (self, LRG_LIVING_LIMP);
+	else
+		_living_decide (self, dt);
+	tell (self, dt);
+	if (g_getenv ("LIVING_DEBUG") != NULL)	/* DEBUG */
+	{
+		static const gint show[6] = { ROLE_THIGH, ROLE_SHANK, ROLE_FOOT, ROLE_THIGH_R, ROLE_SHANK_R, ROLE_FOOT_R };
+		guint d;
+		g_print ("D up %.0f F %.0f %.0f load %.2f %.2f swing %d sole %.2f/%.2f %.2f/%.2f to %.2f/%.2f |", self->mass * (self->expected[1] + 9.81f), self->legs[0].force, self->legs[1].force, self->legs[0].load, self->legs[1].load, self->swing, self->legs[0].sole[0], self->legs[0].sole[2], self->legs[1].sole[0], self->legs[1].sole[2], self->swing_to[0], self->swing_to[2]);
+		for (d = 0; d < 6; d++)
+		{
+			LivingPart *q = &self->parts[self->role[show[d]]];
+			g_print (" %.0f:%.0f:%.0f[%.0f,%.0f]", q->torque[0], q->act[0], q->muscle->gave[0], q->muscle->most[0][0], q->muscle->most[0][1]);
+		}
+		g_print ("\n");
+	}
+}
+
+/* ==========================================================================
+ * GObject
+ * ========================================================================== */
+
+static LivingRole
+role_of (const gchar *bone,
+         gboolean     root)
+{
+	const guint    side = g_str_has_suffix (bone, ".R") || g_str_has_suffix (bone, "_r") || g_str_has_suffix (bone, "_R") || strstr (bone, "ight") == bone + 1;
+	LrgBodySegment segment;
+
+	if (root)
+		return ROLE_HIPS;
+	if (!lrg_body_segment_from_bone (bone, &segment))
+		return N_ROLES;
+	switch (segment)
+	{
+	case LRG_BODY_SEGMENT_HEAD:
+		return strstr (bone, "eck") != NULL ? ROLE_NECK : ROLE_HEAD;
+	case LRG_BODY_SEGMENT_UPPER_ARM:
+		return (LivingRole) (ROLE_UPPER_ARM + side);
+	case LRG_BODY_SEGMENT_FOREARM:
+		return (LivingRole) (ROLE_FOREARM + side);
+	case LRG_BODY_SEGMENT_HAND:
+		return (LivingRole) (ROLE_HAND + side);
+	case LRG_BODY_SEGMENT_THIGH:
+		return (LivingRole) (ROLE_THIGH + side);
+	case LRG_BODY_SEGMENT_SHANK:
+		return (LivingRole) (ROLE_SHANK + side);
+	case LRG_BODY_SEGMENT_FOOT:
+		return (LivingRole) (ROLE_FOOT + side);
+	case LRG_BODY_SEGMENT_TRUNK:
+	default:
+		return ROLE_TRUNK;
+	}
+}
+
+static gint
+region_of (LivingRole role)
+{
+	switch (role)
+	{
+	case ROLE_NECK:
+	case ROLE_HEAD:
+		return LRG_LIVING_REGION_NECK;
+	case ROLE_UPPER_ARM:
+	case ROLE_FOREARM:
+	case ROLE_HAND:
+		return LRG_LIVING_REGION_ARM_L;
+	case ROLE_UPPER_ARM_R:
+	case ROLE_FOREARM_R:
+	case ROLE_HAND_R:
+		return LRG_LIVING_REGION_ARM_R;
+	case ROLE_THIGH:
+	case ROLE_SHANK:
+	case ROLE_FOOT:
+		return LRG_LIVING_REGION_LEG_L;
+	case ROLE_THIGH_R:
+	case ROLE_SHANK_R:
+	case ROLE_FOOT_R:
+		return LRG_LIVING_REGION_LEG_R;
+	case ROLE_HIPS:
+	case ROLE_TRUNK:
+	case N_ROLES:
+	default:
+		return LRG_LIVING_REGION_TRUNK;
+	}
+}
+
+/* where a joint is in the bind pose: the part's own anchor there */
+static void
+bind_pivot (const LrgBonePose *bind,
+            const gfloat      *at,
+            gfloat            *out)
+{
+	lrg_dyn_quat_rotate (&bind->rotation_x, at, out);
+	v3_add (out, &bind->position_x, 1.0f, out);
+}
+
+LrgLivingBody *
+lrg_living_body_new (LrgRagdoll  *ragdoll,
+                     GError     **error)
+{
+	g_autoptr(LrgLivingBody) self = NULL;
+	g_autofree LrgBonePose  *bind = NULL;
+	LrgPhysicsAsset         *asset;
+	LrgSkeleton             *skeleton;
+	LrgBonePose              root;
+	guint                    n_bones;
+	guint                    i;
+	guint                    k;
+
+	g_return_val_if_fail (LRG_IS_RAGDOLL (ragdoll), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	if (lrg_ragdoll_get_world (ragdoll) == NULL)
+	{
+		g_set_error (error, LRG_RAGDOLL_ERROR, LRG_RAGDOLL_ERROR_STATE, "a ragdoll that lives has to be in a world");
+		return NULL;
+	}
+	if (lrg_ragdoll_get_part_count (ragdoll) > LIVING_MAX_PARTS)
+	{
+		g_set_error (error, LRG_RAGDOLL_ERROR, LRG_RAGDOLL_ERROR_SKELETON, "more than %d parts are none of a person's", LIVING_MAX_PARTS);
+		return NULL;
+	}
+	self = g_object_new (LRG_TYPE_LIVING_BODY, NULL);
+	self->ragdoll = g_object_ref (ragdoll);
+	self->world = g_object_ref (lrg_ragdoll_get_world (ragdoll));
+	self->n = lrg_ragdoll_get_part_count (ragdoll);
+	asset = lrg_ragdoll_get_asset (ragdoll);
+	skeleton = lrg_ragdoll_get_skeleton (ragdoll);
+	n_bones = lrg_skeleton_get_bone_count (skeleton);
+	bind = g_new0 (LrgBonePose, n_bones);
+	lrg_skeleton_compute_bind_world_poses (skeleton, bind, n_bones);
+	for (i = 0; i < N_ROLES; i++)
+		self->role[i] = -1;
+	for (i = 0; i < self->n; i++)
+	{
+		const LrgPhysicsAssetPart *desc = lrg_physics_asset_get_part (asset, i);
+		LivingPart                *part = &self->parts[i];
+		const LrgBonePose         *bone = &bind[lrg_ragdoll_get_part_bone (ragdoll, i)];
+
+		part->body = lrg_ragdoll_get_body (ragdoll, i);
+		part->parent = lrg_ragdoll_get_part_parent (ragdoll, i);
+		part->role = role_of (desc->bone, part->parent < 0);
+		part->region = region_of (part->role);
+		part->mass = desc->mass;
+		self->body_mass += desc->mass;
+		part->joint = lrg_ragdoll_get_joint (ragdoll, i);
+		lrg_dyn_quat_mul (&bone->rotation_x, desc->rotation, part->rest);
+		part->aim[3] = part->wanted[3] = part->wa[3] = 1.0f;
+		if (part->role != N_ROLES && (self->role[part->role] < 0 || part->role == ROLE_HEAD))
+			self->role[part->role] = (gint) i;
+		if (part->joint != NULL)
+		{
+			lrg_joint_get_frame_a (part->joint, NULL, part->frame_a);
+			lrg_joint_get_frame_b (part->joint, part->anchor, part->frame_b);
+			part->muscle = _lrg_muscle_new (part->joint);
+			if (!lrg_dynamics_world_add_constraint (self->world, LRG_PHYSICS_CONSTRAINT (part->muscle), NULL, error))
+				return NULL;
+		}
+	}
+	for (i = 0; i < self->n; i++)
+	{
+		gint up = (gint) i;
+
+		for (k = 0; up >= 0 && k < LIVING_MAX_PARTS; k++)
+		{
+			self->parts[up].below |= 1u << i;
+			up = self->parts[up].parent;
+		}
+	}
+	for (i = 0; i < 2; i++)
+	{
+		LivingLeg                 *leg = &self->legs[i];
+		const LrgPhysicsAssetPart *foot;
+		gfloat                     joint[3][3];
+
+		leg->thigh = self->role[ROLE_THIGH + i];
+		leg->shank = self->role[ROLE_SHANK + i];
+		leg->foot = self->role[ROLE_FOOT + i];
+		if (self->role[ROLE_HIPS] < 0 || leg->thigh < 0 || leg->shank < 0 || leg->foot < 0)
+		{
+			g_set_error (error, LRG_RAGDOLL_ERROR, LRG_RAGDOLL_ERROR_SKELETON, "hips and two legs with thigh, shank and foot are needed");
+			return NULL;
+		}
+		bind_pivot (&bind[lrg_ragdoll_get_part_bone (ragdoll, (guint) leg->thigh)], lrg_physics_asset_get_part (asset, (guint) leg->thigh)->joint_position, joint[0]);
+		bind_pivot (&bind[lrg_ragdoll_get_part_bone (ragdoll, (guint) leg->shank)], lrg_physics_asset_get_part (asset, (guint) leg->shank)->joint_position, joint[1]);
+		foot = lrg_physics_asset_get_part (asset, (guint) leg->foot);
+		bind_pivot (&bind[lrg_ragdoll_get_part_bone (ragdoll, (guint) leg->foot)], foot->joint_position, joint[2]);
+		v3_sub (joint[1], joint[0], leg->thigh_way);
+		v3_sub (joint[2], joint[1], leg->shank_way);
+		leg->upper = v3_length (leg->thigh_way);
+		leg->lower = v3_length (leg->shank_way);
+		v3_unit (leg->thigh_way);
+		v3_unit (leg->shank_way);
+		leg->reach = leg->upper + leg->lower;
+		memcpy (leg->ankle, self->parts[leg->foot].anchor, sizeof leg->ankle);
+		if (foot->shape == LRG_PHYSICS_ASSET_SHAPE_BOX)
+			memcpy (leg->half, foot->half_extents, sizeof leg->half);
+		else
+		{
+			leg->half[0] = foot->radius + (foot->shape == LRG_PHYSICS_ASSET_SHAPE_CAPSULE ? foot->half_height : 0.0f);
+			leg->half[1] = leg->half[2] = foot->radius;
+		}
+	}
+	self->height = 1.76f * self->legs[0].reach / 0.831f;
+	self->top = self->role[ROLE_UPPER_ARM] >= 0 ? self->parts[self->role[ROLE_UPPER_ARM]].parent : self->role[ROLE_HIPS];
+	lrg_ragdoll_get_root_transform (ragdoll, &root);
+	self->ahead[0] = 1.0f;
+	lrg_dyn_quat_rotate (&root.rotation_x, self->ahead, self->ahead);
+	lrg_living_body_set_pose (self, NULL);
+	self->since = -1.0f;
+	self->before = g_signal_connect (self->world, "pre-substep", G_CALLBACK (before_substep), self);
+	return g_steal_pointer (&self);
+}
+
+static void
+lrg_living_body_dispose (GObject *object)
+{
+	LrgLivingBody *self = LRG_LIVING_BODY (object);
+	guint          i;
+
+	if (self->before != 0)
+		g_signal_handler_disconnect (self->world, self->before);
+	self->before = 0;
+	for (i = 0; i < self->n; i++)
+	{
+		if (self->parts[i].muscle != NULL && self->world != NULL
+		    && lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (self->parts[i].muscle)))
+			lrg_dynamics_world_remove_constraint (self->world, LRG_PHYSICS_CONSTRAINT (self->parts[i].muscle));
+		g_clear_object (&self->parts[i].muscle);
+	}
+	g_clear_object (&self->ragdoll);
+	g_clear_object (&self->world);
+	G_OBJECT_CLASS (lrg_living_body_parent_class)->dispose (object);
+}
+
+static void
+lrg_living_body_get_property (GObject    *object,
+                              guint       prop_id,
+                              GValue     *value,
+                              GParamSpec *pspec)
+{
+	LrgLivingBody *self = LRG_LIVING_BODY (object);
+
+	switch (prop_id)
+	{
+	case PROP_STRENGTH:      g_value_set_float (value, self->strength); break;
+	case PROP_FEMALE:        g_value_set_float (value, self->female); break;
+	case PROP_BODY_MASS:     g_value_set_float (value, self->body_mass); break;
+	case PROP_REACTION_TIME: g_value_set_float (value, self->reaction); break;
+	case PROP_HELP:          g_value_set_float (value, self->help); break;
+	case PROP_AWAKE:         g_value_set_boolean (value, self->awake); break;
+	case PROP_TIRES:         g_value_set_boolean (value, self->tires); break;
+	case PROP_RISES:         g_value_set_boolean (value, self->rises); break;
+	case PROP_STATE:         g_value_set_enum (value, self->state); break;
+	default:                 G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_living_body_set_property (GObject      *object,
+                              guint         prop_id,
+                              const GValue *value,
+                              GParamSpec   *pspec)
+{
+	LrgLivingBody *self = LRG_LIVING_BODY (object);
+
+	switch (prop_id)
+	{
+	case PROP_STRENGTH:      self->strength = g_value_get_float (value); break;
+	case PROP_FEMALE:        self->female = g_value_get_float (value); break;
+	case PROP_BODY_MASS:     self->body_mass = g_value_get_float (value); break;
+	case PROP_REACTION_TIME: self->reaction = g_value_get_float (value); break;
+	case PROP_HELP:          self->help = g_value_get_float (value); break;
+	case PROP_AWAKE:
+		if (self->awake != g_value_get_boolean (value))
+		{
+			self->awake = g_value_get_boolean (value);
+			if (self->awake)
+				_living_set_state (self, LRG_LIVING_FALLS);
+		}
+		break;
+	case PROP_TIRES:         self->tires = g_value_get_boolean (value); break;
+	case PROP_RISES:         self->rises = g_value_get_boolean (value); break;
+	default:                 G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_living_body_class_init (LrgLivingBodyClass *klass)
+{
+	GObjectClass     *object_class = G_OBJECT_CLASS (klass);
+	const GParamFlags rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
+
+	object_class->dispose = lrg_living_body_dispose;
+	object_class->get_property = lrg_living_body_get_property;
+	object_class->set_property = lrg_living_body_set_property;
+
+	/**
+	 * LrgLivingBody:strength:
+	 *
+	 * Of all muscles, of what a healthy grown up of that weight and height has.
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Share of a healthy person's strength", 0.0f, 100.0f, 1.0f, rw);
+	/**
+	 * LrgLivingBody:female:
+	 *
+	 * 0 for a man's strength, 1 for a woman's.
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_FEMALE] = g_param_spec_float ("female", NULL, "0: a man's strength, 1: a woman's", 0.0f, 1.0f, 0.5f, rw);
+	/**
+	 * LrgLivingBody:body-mass:
+	 *
+	 * Kilograms the muscles are made for: those of the ragdoll as it was made.  What
+	 * somebody carries weighs on them and does not make them stronger.
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_BODY_MASS] = g_param_spec_float ("body-mass", NULL, "kg the muscles are made for", 0.0f, 1e4f, 75.0f, rw);
+	/**
+	 * LrgLivingBody:reaction-time:
+	 *
+	 * Seconds until something unexpected is felt.  Muscles begin 0.073 to 0.110 s after
+	 * the ground was moved (Horak and Nashner 1986).
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_REACTION_TIME] = g_param_spec_float ("reaction-time", NULL, "s until something is felt", 0.0f, 0.5f, 0.09f, rw);
+	/**
+	 * LrgLivingBody:help:
+	 *
+	 * N m that may hold the hips upright out of nowhere, for a game that wants it easier.
+	 * 0, as it is: feet and contacts do all of it.
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_HELP] = g_param_spec_float ("help", NULL, "N m from nowhere at the hips", 0.0f, 1e4f, 0.0f, rw);
+	/**
+	 * LrgLivingBody:awake:
+	 *
+	 * Without it no muscle does anything.
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_AWAKE] = g_param_spec_boolean ("awake", NULL, "Muscles do something", TRUE, rw);
+	/**
+	 * LrgLivingBody:tires:
+	 *
+	 * Whether muscles that work get tired, and rest.
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_TIRES] = g_param_spec_boolean ("tires", NULL, "Muscles get tired", TRUE, rw);
+	/**
+	 * LrgLivingBody:rises:
+	 *
+	 * Whether somebody who lies gets up again.
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_RISES] = g_param_spec_boolean ("rises", NULL, "Gets up again", TRUE, rw);
+	/**
+	 * LrgLivingBody:state:
+	 *
+	 * What it is doing.
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_STATE] = g_param_spec_enum ("state", NULL, "What it is doing", LRG_TYPE_LIVING_STATE, LRG_LIVING_STANDS, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+
+	/**
+	 * LrgLivingBody::changed:
+	 * @self: a #LrgLivingBody
+	 * @state: what it does now
+	 *
+	 * It begins to step, to fall, lies, gets up, stands.  Comes from within a step of the
+	 * world: do not add or remove bodies there.
+	 *
+	 * Since: 0.38
+	 */
+	signals[SIGNAL_CHANGED] = g_signal_new ("changed", LRG_TYPE_LIVING_BODY, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LRG_TYPE_LIVING_STATE);
+	/**
+	 * LrgLivingBody::stepped:
+	 * @self: a #LrgLivingBody
+	 * @foot: 0 for the left one, 1 for the right one
+	 * @force: N it came down with
+	 *
+	 * A foot came down.
+	 *
+	 * Since: 0.38
+	 */
+	signals[SIGNAL_STEPPED] = g_signal_new ("stepped", LRG_TYPE_LIVING_BODY, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_FLOAT);
+	/**
+	 * LrgLivingBody::landed:
+	 * @self: a #LrgLivingBody
+	 * @speed: m/s upwards, so less than 0: how fast it came down
+	 *
+	 * The feet met the ground after a jump or a drop.
+	 *
+	 * Since: 0.38
+	 */
+	signals[SIGNAL_LANDED] = g_signal_new ("landed", LRG_TYPE_LIVING_BODY, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_FLOAT);
+}
+
+static void
+lrg_living_body_init (LrgLivingBody *self)
+{
+	guint i;
+
+	if (g_getenv ("LIVING_K") != NULL)	/* DEBUG */
+	{
+		extern gfloat _living_k[];
+		gchar **v = g_strsplit (g_getenv ("LIVING_K"), ",", -1);
+		for (i = 0; v[i] != NULL; i++)
+			if (*v[i] != '\0')
+				_living_k[i] = (gfloat) g_ascii_strtod (v[i], NULL);
+		g_strfreev (v);
+	}
+	self->strength = 1.0f;
+	self->female = 0.5f;
+	self->reaction = 0.09f;
+	self->awake = self->tires = self->rises = TRUE;
+	self->swing = -1;
+	self->up[1] = 1.0f;
+	self->gravity = 9.81f;
+	for (i = 0; i < LRG_LIVING_N_REGIONS; i++)
+		self->region[i] = 1.0f;
+}
+
+/* ==========================================================================
+ * For others
+ * ========================================================================== */
+
+LrgRagdoll *
+lrg_living_body_get_ragdoll (LrgLivingBody *self)
+{
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), NULL);
+	return self->ragdoll;
+}
+
+LrgLivingState
+lrg_living_body_get_state (LrgLivingBody *self)
+{
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), LRG_LIVING_LIMP);
+	return self->state;
+}
+
+void
+lrg_living_body_set_pose (LrgLivingBody *self,
+                          LrgSkeleton   *pose)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_LIVING_BODY (self));
+	g_return_if_fail (pose == NULL || LRG_IS_SKELETON (pose));
+
+	if (pose != NULL)
+	{
+		/* the targets are those a powered ragdoll has; its motors are off */
+		lrg_ragdoll_drive_to_pose (self->ragdoll, pose);
+		for (i = 0; i < self->n; i++)
+			if (self->parts[i].joint != NULL)
+				lrg_joint_get_target_orientation (self->parts[i].joint, self->parts[i].wanted);
+		return;
+	}
+	for (i = 0; i < self->n; i++)
+	{
+		LivingPart *part = &self->parts[i];
+		gfloat      down[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+		if (part->joint == NULL)
+			continue;
+		if (part->role == ROLE_UPPER_ARM || part->role == ROLE_UPPER_ARM_R)
+		{
+			/* from where they are in the bind pose to nearly straight down */
+			const gfloat out = part->role == ROLE_UPPER_ARM ? -1.0f : 1.0f;
+			const gfloat hang[3] = { 0.0f, -1.0f, 0.18f * out };
+			gfloat       x[3] = { 1.0f, 0.0f, 0.0f };
+			gfloat       way[3];
+			gfloat       across[3];
+			gfloat       a[4];
+			gfloat       turn[4];
+			gfloat       inverse[4];
+
+			lrg_dyn_quat_mul (self->parts[part->parent].rest, part->frame_a, a);
+			lrg_dyn_quat_rotate (a, x, way);
+			v3_cross (way, hang, across);
+			_living_quat_between (way, across, hang, across, turn);
+			_living_quat_conj (a, inverse);
+			lrg_dyn_quat_mul (inverse, turn, down);
+			lrg_dyn_quat_mul (down, a, down);
+		}
+		else if (part->role == ROLE_FOREARM || part->role == ROLE_FOREARM_R)
+		{
+			const gfloat bend[3] = { 0.30f, 0.0f, 0.0f };
+
+			_living_quat_from (bend, down);
+		}
+		memcpy (part->wanted, down, sizeof part->wanted);
+	}
+}
+
+static gint
+part_of (LrgLivingBody *self,
+         const gchar   *bone)
+{
+	return bone != NULL ? lrg_physics_asset_find_part (lrg_ragdoll_get_asset (self->ragdoll), bone) : -1;
+}
+
+gboolean
+lrg_living_body_push (LrgLivingBody *self,
+                      const gchar   *bone,
+                      const gfloat  *impulse,
+                      const gfloat  *at)
+{
+	gint part;
+
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), FALSE);
+	g_return_val_if_fail (impulse != NULL, FALSE);
+	part = part_of (self, bone);
+	return part >= 0 && lrg_dynamics_world_apply_impulse (self->world, self->parts[part].body, impulse, at, NULL);
+}
+
+void
+lrg_living_body_set_region_strength (LrgLivingBody   *self,
+                                     LrgLivingRegion  region,
+                                     gfloat           share)
+{
+	g_return_if_fail (LRG_IS_LIVING_BODY (self));
+	g_return_if_fail ((guint) region < LRG_LIVING_N_REGIONS);
+	self->region[region] = isfinite (share) ? MAX (share, 0.0f) : 0.0f;
+}
+
+gfloat
+lrg_living_body_get_region_strength (LrgLivingBody   *self,
+                                     LrgLivingRegion  region)
+{
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0.0f);
+	g_return_val_if_fail ((guint) region < LRG_LIVING_N_REGIONS, 0.0f);
+	return self->region[region];
+}
+
+gfloat
+lrg_living_body_get_balance (LrgLivingBody *self,
+                             gfloat        *center,
+                             gfloat        *velocity,
+                             gfloat        *capture)
+{
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0.0f);
+	if (center != NULL)
+		memcpy (center, self->com, sizeof self->com);
+	if (velocity != NULL)
+		memcpy (velocity, self->vel, sizeof self->vel);
+	if (capture != NULL)
+	{
+		gfloat way[3];
+		gfloat high = 0.0f;
+		guint  i;
+
+		for (i = 0; i < 2; i++)
+		{
+			v3_sub (self->com, self->legs[i].sole, way);
+			high = MAX (high, v3_dot (way, self->up));
+		}
+		v3_sub (self->vel, self->ground, way);
+		v3_level (way, self->up);
+		v3_add (self->com, way, sqrtf (MAX (high, 0.05f) / MAX (self->gravity, 0.1f)), capture);
+		v3_add (capture, self->up, -high, capture);
+	}
+	return v3_length (self->need);
+}
+
+gfloat
+lrg_living_body_get_foot_force (LrgLivingBody *self,
+                                guint          foot)
+{
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0.0f);
+	g_return_val_if_fail (foot < 2, 0.0f);
+	return self->legs[foot].force;
+}
+
+gboolean
+lrg_living_body_get_joint_torque (LrgLivingBody *self,
+                                  const gchar   *bone,
+                                  gfloat        *torque)
+{
+	gint part;
+
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), FALSE);
+	g_return_val_if_fail (torque != NULL, FALSE);
+	part = part_of (self, bone);
+	if (part < 0 || self->parts[part].muscle == NULL)
+		return FALSE;
+	memcpy (torque, self->parts[part].muscle->gave, 3 * sizeof *torque);
+	return TRUE;
+}
+
+guint
+lrg_living_body_get_n_steps (LrgLivingBody *self)
+{
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0);
+	return self->steps;
+}

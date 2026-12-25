@@ -6531,6 +6531,31 @@ touching_manifold (LrgDynamicsWorld  *self,
 	return &g_array_index (self->manifolds, LrgDynManifold, mi);
 }
 
+guint
+lrg_dyn_get_body_contacts (LrgDynamicsWorld   *self,
+                           guint               body_id,
+                           LrgDynamicsContact *contacts,
+                           gfloat             *frictions,
+                           guint               max)
+{
+	guint n = 0;
+	guint i;
+
+	for (i = 0; i < self->manifolds->len && n < max; i++)
+	{
+		const LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, i);
+
+		if ((body_id_of (self, m->a) != body_id && body_id_of (self, m->b) != body_id) || (m->flags & LRG_DYN_MANIFOLD_SENSOR) != 0u || m->n_points == 0)
+			continue;
+		manifold_to_contact (self, m, &contacts[n]);
+		if (contacts[n].normal_impulse <= 0.0f && (m->flags & LRG_DYN_MANIFOLD_TOUCHING) == 0u)
+			continue;
+		frictions[n] = m->friction;
+		n++;
+	}
+	return n;
+}
+
 gboolean
 lrg_dynamics_world_get_contact (LrgDynamicsWorld        *self,
                                 guint                    index,

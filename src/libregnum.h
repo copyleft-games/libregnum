@@ -523,6 +523,7 @@
 #include "physics/lrg-island.h"
 #include "physics/lrg-joint.h"
 #include "physics/lrg-ragdoll.h"
+#include "physics/lrg-living-body.h"
 #include "physics/lrg-cloth.h"
 #include "physics/lrg-fracture.h"
 
