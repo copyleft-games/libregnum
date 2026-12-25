@@ -29,8 +29,8 @@ G_BEGIN_DECLS
  * LRG_CANVAS_INPUT_MAX_KEYS:
  *
  * Maximum number of key presses or typed characters one
- * #LrgCanvasInput frame carries. Extra input in the same frame is
- * dropped (raylib's own queue is the same size).
+ * #LrgCanvasInput frame has in its arrays (raylib's own queue is the
+ * same size). @events may hold more, see %LRG_CANVAS_INPUT_MAX_EVENTS.
  */
 #define LRG_CANVAS_INPUT_MAX_KEYS (16)
 
@@ -48,6 +48,57 @@ G_BEGIN_DECLS
  * Maximum number of simultaneous touch points in one frame.
  */
 #define LRG_CANVAS_INPUT_MAX_TOUCHES (10)
+
+/**
+ * LRG_CANVAS_INPUT_MAX_EVENTS:
+ *
+ * Maximum number of key presses, key releases and typed characters one
+ * frame carries in order (#LrgCanvasInput.events). What a window
+ * delivered beyond that comes with the next frame.
+ *
+ * Since: 0.36.4
+ */
+#define LRG_CANVAS_INPUT_MAX_EVENTS (128)
+
+/**
+ * LrgCanvasInputEventType:
+ * @LRG_CANVAS_INPUT_EVENT_KEY: a key went down, or repeats while held
+ * @LRG_CANVAS_INPUT_EVENT_KEY_RELEASE: a key went up
+ * @LRG_CANVAS_INPUT_EVENT_CHAR: a character was typed
+ *
+ * What an #LrgCanvasInputEvent is.
+ *
+ * Since: 0.36.4
+ */
+typedef enum
+{
+	LRG_CANVAS_INPUT_EVENT_KEY,
+	LRG_CANVAS_INPUT_EVENT_KEY_RELEASE,
+	LRG_CANVAS_INPUT_EVENT_CHAR
+} LrgCanvasInputEventType;
+
+/**
+ * LrgCanvasInputEvent:
+ * @type: what happened
+ * @key: the key, or %GRL_KEY_NULL for a character
+ * @codepoint: the character, or 0 for a key
+ * @modifiers: the modifiers held at that moment, not at the end of the
+ *   frame. A character from a window never has Ctrl or Alt here: a window
+ *   delivers none for a shortcut, so one that came is text
+ * @repeat: whether the press is an auto-repeat of a held key
+ *
+ * One key or character of a frame.
+ *
+ * Since: 0.36.4
+ */
+typedef struct
+{
+	LrgCanvasInputEventType type;
+	GrlKey                  key;
+	gunichar                codepoint;
+	LrgInputModifiers       modifiers;
+	gboolean                repeat;
+} LrgCanvasInputEvent;
 
 /**
  * LrgCanvasTouch:
@@ -79,7 +130,9 @@ typedef struct
  * @n_keys: number of valid entries in @keys
  * @chars: composed characters typed this frame, oldest first
  * @n_chars: number of valid entries in @chars
- * @modifiers: modifier keys held this frame
+ * @modifiers: modifier keys held this frame, or while one of its keys was
+ *   pressed. An AltGr (a right Alt that picks characters) is not
+ *   %LRG_INPUT_MODIFIER_ALT, see lrg_canvas_input_poll()
  * @nav: focus-navigation request (gamepad D-pad/stick; %LRG_NAV_DIRECTION_NEXT
  *   and %LRG_NAV_DIRECTION_PREVIOUS behave like Tab and Shift+Tab)
  * @activate: activate the focused widget (gamepad A / Enter / Space)
@@ -92,6 +145,10 @@ typedef struct
  * @n_keys_released: number of valid entries in @keys_released
  * @keys_repeat: bit i set when @keys[i] is an auto-repeat of a held key
  *   rather than a fresh press (it becomes lrg_ui_event_get_repeat())
+ * @events: keys, releases and characters in the order they came, when the
+ *   source knows it (since 0.36.4); read them with lrg_canvas_input_get_event()
+ * @n_events: number of valid entries in @events; 0 for a frame filled by
+ *   hand, whose keys are all handled before its characters
  *
  * A plain value struct describing everything that happened to the
  * input devices during one frame. Zero it with lrg_canvas_input_init()
@@ -120,6 +177,8 @@ typedef struct
     GrlKey           keys_released[LRG_CANVAS_INPUT_MAX_KEYS];
     guint            n_keys_released;
     guint            keys_repeat;
+    LrgCanvasInputEvent events[LRG_CANVAS_INPUT_MAX_EVENTS];
+    guint            n_events;
 } LrgCanvasInput;
 
 LRG_AVAILABLE_IN_ALL
@@ -222,6 +281,80 @@ void lrg_canvas_input_add_text (LrgCanvasInput *self,
                                 const gchar    *utf8);
 
 /**
+ * lrg_canvas_input_get_n_events:
+ * @self: an #LrgCanvasInput
+ *
+ * How many keys, releases and characters the frame has, for
+ * lrg_canvas_input_get_event(). Call it once before going through them:
+ * when somebody changed @keys, @keys_released or @chars of an ordered
+ * frame directly, this takes the change over into the events (an entry
+ * taken out takes its event out, one put in is appended).
+ *
+ * A frame without order (@n_events is 0) shows its @keys, then its
+ * @keys_released, then its @chars, all with the frame's @modifiers. That is
+ * the order in which such a frame is processed.
+ *
+ * Returns: the number of events
+ *
+ * Since: 0.36.4
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_canvas_input_get_n_events (LrgCanvasInput *self);
+
+/**
+ * lrg_canvas_input_get_event:
+ * @self: an #LrgCanvasInput
+ * @index: which event, oldest first
+ * @event: (out caller-allocates): the event
+ *
+ * Returns: %FALSE when there are not so many
+ *
+ * Since: 0.36.4
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_canvas_input_get_event (const LrgCanvasInput *self,
+                                     guint                 index,
+                                     LrgCanvasInputEvent  *event);
+
+/**
+ * lrg_canvas_input_remove_event:
+ * @self: an #LrgCanvasInput
+ * @index: which event
+ *
+ * Takes an event out of the frame, so the canvas never sees it: from
+ * @events and from @keys, @keys_released or @chars, with the repeat bits
+ * that belong to the others. The events after it move down by one, so go
+ * on with the same @index:
+ *
+ * |[<!-- language="C" -->
+ * guint n = lrg_canvas_input_get_n_events (input);
+ * guint i = 0;
+ *
+ * while (i < n)
+ * {
+ *     LrgCanvasInputEvent event;
+ *
+ *     lrg_canvas_input_get_event (input, i, &event);
+ *     if (my_keys_take (&event))
+ *     {
+ *         lrg_canvas_input_remove_event (input, i);
+ *         n--;
+ *     }
+ *     else
+ *         i++;
+ * }
+ * ]|
+ *
+ * The press of a key and the character it types are two events; taking one
+ * out leaves the other.
+ *
+ * Since: 0.36.4
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_canvas_input_remove_event (LrgCanvasInput *self,
+                                    guint           index);
+
+/**
  * lrg_canvas_input_poll:
  * @self: (out caller-allocates): the frame to fill
  * @delta_time: seconds since the previous frame
@@ -239,11 +372,19 @@ void lrg_canvas_input_add_text (LrgCanvasInput *self,
  * lrg_canvas_set_default_pointer_transform().
  *
  * On desktop builds the first poll on a window chains GLFW mouse
- * button and key callbacks in front of raylib's (see
- * lrg_canvas_input_set_latch_enabled()), and every poll merges what
- * they saw since the previous poll (lrg_canvas_input_apply_latch()), so
- * a click whose press and release fall between two frames, and the
- * modifiers of a chord typed within one frame, are not lost.
+ * button, key, character and scroll callbacks in front of raylib's (see
+ * lrg_canvas_input_set_latch_enabled()), and every poll takes over what
+ * they saw since the previous poll (lrg_canvas_input_apply_latch()): keys
+ * and characters in their order (@events), every one of several wheel
+ * events, a click whose press and release fall between two frames, and
+ * the modifiers of a chord typed within one frame.
+ *
+ * %LRG_INPUT_MODIFIER_ALT means an Alt that belongs to shortcuts. The left
+ * Alt always is one. The right Alt key is AltGr on many layouts, and only
+ * the modifiers of a key or button pressed while it is held tell; from
+ * the first such press on, it counts as Alt or not as the layout says, and
+ * that press itself is right already. Until then, and without the
+ * callbacks, the right Alt key counts as Alt.
  *
  * Requires an open window.
  */
@@ -328,6 +469,44 @@ void lrg_canvas_input_latch_key (GrlKey            key,
                                  LrgInputModifiers modifiers);
 
 /**
+ * lrg_canvas_input_latch_key_repeat:
+ * @key: a held key that repeats
+ * @modifiers: the modifiers held at that moment
+ *
+ * Records an auto-repeat of a key. Shift, Ctrl, Alt and Super never
+ * repeat.
+ *
+ * Since: 0.36.4
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_canvas_input_latch_key_repeat (GrlKey            key,
+                                        LrgInputModifiers modifiers);
+
+/**
+ * lrg_canvas_input_latch_char:
+ * @codepoint: a character the platform delivered
+ *
+ * Records a typed character, after the key that typed it.
+ *
+ * Since: 0.36.4
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_canvas_input_latch_char (gunichar codepoint);
+
+/**
+ * lrg_canvas_input_latch_scroll:
+ * @x: horizontal wheel movement
+ * @y: vertical wheel movement
+ *
+ * Records one wheel event; those of a frame are added up.
+ *
+ * Since: 0.36.4
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_canvas_input_latch_scroll (gfloat x,
+                                    gfloat y);
+
+/**
  * lrg_canvas_input_apply_latch:
  * @self: a frame that was just filled from the devices (or by hand)
  *
@@ -337,7 +516,11 @@ void lrg_canvas_input_latch_key (GrlKey            key,
  * - a latched button press missing from @buttons_pressed becomes a
  *   press edge, plus a release edge when the button is no longer in
  *   @buttons_down (pressed and released within the frame);
- * - latched key presses missing from @keys are appended;
+ * - latched keys, releases and characters become @events in their order,
+ *   followed by what @self had and the latch did not see; @keys,
+ *   @keys_released and @chars are written anew from them. More than
+ *   %LRG_CANVAS_INPUT_MAX_EVENTS: the rest stays for the next call;
+ * - a latched wheel movement replaces @wheel_x and @wheel_y;
  * - when @self carries key presses, the modifiers latched with them are
  *   added to @modifiers (a chord typed faster than a frame);
  * - a key that was pressed and released within the frame (its last

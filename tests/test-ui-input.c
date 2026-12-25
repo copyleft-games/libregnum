@@ -15,6 +15,8 @@
 #include <raylib.h>
 #include <libregnum.h>
 
+#include "core/lrg-platform-private.h"
+
 /* ==========================================================================
  * Helpers
  * ========================================================================== */
@@ -1179,6 +1181,397 @@ test_popup_stack_dismiss (CanvasFixture *fixture,
  * ========================================================================== */
 
 /* ==========================================================================
+ * Input: the order of keys and characters
+ * ========================================================================== */
+
+/* tap: a key and what it types, as a window delivers them */
+static void
+tap (GrlKey   key,
+     gunichar codepoint)
+{
+	lrg_canvas_input_latch_key (key, TRUE, LRG_INPUT_MODIFIER_NONE);
+	if (codepoint != 0)
+		lrg_canvas_input_latch_char (codepoint);
+	lrg_canvas_input_latch_key (key, FALSE, LRG_INPUT_MODIFIER_NONE);
+}
+
+static void
+on_submitted (LrgTextInput *entry,
+              gchar       **sent)
+{
+	g_free (*sent);
+	*sent = g_strdup (lrg_text_input_get_text (entry));
+	lrg_text_input_set_text (entry, "");
+}
+
+/* A slow frame holds many keys: Enter sends all that was typed before it and
+ * nothing typed after, and Backspace takes the letter before it */
+static void
+test_ordered_typing (CanvasFixture *fixture,
+                     gconstpointer  user_data)
+{
+	LrgTextInput     *entry = lrg_text_input_new ();
+	g_autofree gchar *sent = NULL;
+	LrgCanvasInput    input;
+	guint             i;
+
+	lrg_container_add_child (LRG_CONTAINER (fixture->canvas), LRG_WIDGET (entry));
+	lrg_canvas_set_focused_widget (fixture->canvas, LRG_WIDGET (entry));
+	g_signal_connect (entry, "submitted", G_CALLBACK (on_submitted), &sent);
+
+	lrg_canvas_input_clear_latch ();
+	tap (GRL_KEY_O, 'o');
+	tap (GRL_KEY_X, 'x');
+	tap (GRL_KEY_BACKSPACE, 0);
+	tap (GRL_KEY_K, 'k');
+	tap (GRL_KEY_ENTER, 0);
+	tap (GRL_KEY_N, 'n');
+	frame_pointer (&input, -50.0f, -50.0f);
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpuint (input.n_events, ==, 16);
+	g_assert_cmpuint (input.n_keys, ==, 6);
+	g_assert_cmpuint (input.n_chars, ==, 4);
+	lrg_canvas_process_input (fixture->canvas, &input);
+	g_assert_cmpstr (sent, ==, "ok");
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==, "n");
+
+	/* more than the arrays hold, and more than one frame does */
+	lrg_text_input_set_text (entry, "");
+	for (i = 0; i < 60; i++)
+		tap ((GrlKey) (GRL_KEY_A + i % 26), 'a' + i % 26);
+	for (i = 0; i < 2; i++)
+	{
+		frame_pointer (&input, -50.0f, -50.0f);
+		lrg_canvas_input_apply_latch (&input);
+		g_assert_cmpuint (input.n_events, >, 0);
+		g_assert_cmpuint (input.n_events, <=, LRG_CANVAS_INPUT_MAX_EVENTS);
+		g_assert_cmpint (input.events[0].type, ==, LRG_CANVAS_INPUT_EVENT_KEY);
+		lrg_canvas_process_input (fixture->canvas, &input);
+	}
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==,
+	                 "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh");
+	frame_pointer (&input, -50.0f, -50.0f);
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpuint (input.n_events, ==, 0);
+
+	/* A program that knows only the arrays took out what it used */
+	lrg_text_input_set_text (entry, "");
+	tap (GRL_KEY_A, 'a');
+	tap (GRL_KEY_B, 'b');
+	tap (GRL_KEY_BACKSPACE, 0);
+	frame_pointer (&input, -50.0f, -50.0f);
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpint (input.keys[2], ==, GRL_KEY_BACKSPACE);
+	input.n_keys = 2;
+	input.chars[0] = input.chars[1];
+	input.n_chars = 1;
+	lrg_canvas_process_input (fixture->canvas, &input);
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==, "b");
+
+	/* ... or everything, or put something in */
+	for (i = 0; i < 40; i++)
+		tap (GRL_KEY_A, 'a');
+	frame_pointer (&input, -50.0f, -50.0f);
+	lrg_canvas_input_apply_latch (&input);
+	input.n_keys = input.n_chars = input.n_keys_released = 0;
+	input.chars[input.n_chars++] = 'z';
+	lrg_canvas_process_input (fixture->canvas, &input);
+	g_assert_cmpstr (g_utf8_strrchr (lrg_text_input_get_text (entry), -1, 'z'), ==, "z");
+	lrg_canvas_input_clear_latch ();
+
+	g_object_unref (entry);
+}
+
+/* Every event has the modifiers of its own moment */
+static void
+test_event_modifiers (void)
+{
+	LrgCanvasInput      input;
+	LrgCanvasInputEvent event;
+
+	lrg_canvas_input_clear_latch ();
+	lrg_canvas_input_latch_key (GRL_KEY_A, TRUE, LRG_INPUT_MODIFIER_SHIFT);
+	lrg_canvas_input_latch_char ('A');
+	lrg_canvas_input_latch_key (GRL_KEY_LEFT_CONTROL, TRUE, LRG_INPUT_MODIFIER_NONE);
+	lrg_canvas_input_latch_key (GRL_KEY_ENTER, TRUE, LRG_INPUT_MODIFIER_CTRL);
+	lrg_canvas_input_latch_key_repeat (GRL_KEY_ENTER, LRG_INPUT_MODIFIER_CTRL);
+	lrg_canvas_input_latch_key_repeat (GRL_KEY_LEFT_CONTROL, LRG_INPUT_MODIFIER_CTRL);
+	/* Windows and some X servers say Ctrl+Alt for AltGr: still text */
+	lrg_canvas_input_latch_key (GRL_KEY_Q, TRUE,
+	                            (LrgInputModifiers) (LRG_INPUT_MODIFIER_CTRL | LRG_INPUT_MODIFIER_ALT));
+	lrg_canvas_input_latch_char ('@');
+	lrg_canvas_input_init (&input);
+	lrg_canvas_input_apply_latch (&input);
+
+	g_assert_cmpuint (lrg_canvas_input_get_n_events (&input), ==, 7);
+	g_assert_true (lrg_canvas_input_get_event (&input, 1, &event));
+	g_assert_cmpint (event.type, ==, LRG_CANVAS_INPUT_EVENT_CHAR);
+	g_assert_cmpuint (event.codepoint, ==, 'A');
+	g_assert_cmpint (event.key, ==, GRL_KEY_NULL);
+	g_assert_cmpuint (event.modifiers, ==, LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_true (lrg_canvas_input_get_event (&input, 3, &event));
+	g_assert_cmpint (event.key, ==, GRL_KEY_ENTER);
+	g_assert_cmpuint (event.modifiers, ==, LRG_INPUT_MODIFIER_CTRL);
+	g_assert_false (event.repeat);
+	g_assert_true (lrg_canvas_input_get_event (&input, 4, &event));
+	g_assert_true (event.repeat);
+	g_assert_cmpint (event.key, ==, GRL_KEY_ENTER);
+	g_assert_true (lrg_canvas_input_get_event (&input, 6, &event));
+	g_assert_cmpuint (event.modifiers, ==, LRG_INPUT_MODIFIER_NONE);
+	g_assert_false (lrg_canvas_input_get_event (&input, 7, &event));
+
+	/* the arrays are the same story, the repeat bit in its place */
+	g_assert_cmpuint (input.n_keys, ==, 5);
+	g_assert_cmpuint (input.keys_repeat, ==, 1u << 3);
+	g_assert_cmpuint (input.modifiers, ==,
+	                  LRG_INPUT_MODIFIER_SHIFT | LRG_INPUT_MODIFIER_CTRL | LRG_INPUT_MODIFIER_ALT);
+}
+
+/* Taking events out, of an ordered frame and of one filled by hand */
+static void
+test_remove_event (void)
+{
+	LrgCanvasInput      input;
+	LrgCanvasInputEvent event;
+	guint               round;
+
+	for (round = 0; round < 2; round++)
+	{
+		guint n;
+		guint i = 0;
+
+		lrg_canvas_input_clear_latch ();
+		lrg_canvas_input_init (&input);
+		if (round == 0)
+		{
+			lrg_canvas_input_latch_key (GRL_KEY_J, TRUE, LRG_INPUT_MODIFIER_NONE);
+			lrg_canvas_input_latch_char ('j');
+			lrg_canvas_input_latch_key_repeat (GRL_KEY_K, LRG_INPUT_MODIFIER_NONE);
+			lrg_canvas_input_latch_char ('k');
+			lrg_canvas_input_latch_key (GRL_KEY_L, TRUE, LRG_INPUT_MODIFIER_NONE);
+			lrg_canvas_input_latch_key_repeat (GRL_KEY_L, LRG_INPUT_MODIFIER_NONE);
+			lrg_canvas_input_latch_key (GRL_KEY_L, FALSE, LRG_INPUT_MODIFIER_NONE);
+			lrg_canvas_input_apply_latch (&input);
+			g_assert_cmpuint (input.n_events, ==, 7);
+		}
+		else
+		{
+			lrg_canvas_input_add_key (&input, GRL_KEY_J);
+			lrg_canvas_input_add_key_repeat (&input, GRL_KEY_K);
+			lrg_canvas_input_add_key (&input, GRL_KEY_L);
+			lrg_canvas_input_add_key_repeat (&input, GRL_KEY_L);
+			lrg_canvas_input_add_key_release (&input, GRL_KEY_L);
+			lrg_canvas_input_add_text (&input, "jk");
+			g_assert_cmpuint (input.n_events, ==, 0);
+		}
+
+		/* j is used up: its press and its character */
+		n = lrg_canvas_input_get_n_events (&input);
+		g_assert_cmpuint (n, ==, 7);
+		while (i < n)
+		{
+			g_assert_true (lrg_canvas_input_get_event (&input, i, &event));
+			if (event.key == GRL_KEY_J || event.codepoint == 'j')
+			{
+				lrg_canvas_input_remove_event (&input, i);
+				n--;
+			}
+			else
+				i++;
+		}
+		g_assert_cmpuint (lrg_canvas_input_get_n_events (&input), ==, 5);
+		g_assert_cmpuint (input.n_keys, ==, 3);
+		g_assert_cmpint (input.keys[0], ==, GRL_KEY_K);
+		g_assert_cmpint (input.keys[1], ==, GRL_KEY_L);
+		g_assert_cmpint (input.keys[2], ==, GRL_KEY_L);
+		/* K and the second L repeat, wherever they are now */
+		g_assert_cmpuint (input.keys_repeat, ==, (1u << 0) | (1u << 2));
+		g_assert_cmpuint (input.n_chars, ==, 1);
+		g_assert_cmpuint (input.chars[0], ==, 'k');
+		g_assert_cmpuint (input.n_keys_released, ==, 1);
+		lrg_canvas_input_remove_event (&input, 99);
+		while (lrg_canvas_input_get_n_events (&input) > 0)
+			lrg_canvas_input_remove_event (&input, lrg_canvas_input_get_n_events (&input) - 1);
+		g_assert_cmpuint (input.n_keys + input.n_chars + input.n_keys_released, ==, 0);
+		g_assert_cmpuint (input.keys_repeat, ==, 0);
+	}
+}
+
+static void
+test_scroll_adds_up (void)
+{
+	LrgCanvasInput input;
+
+	lrg_canvas_input_clear_latch ();
+	lrg_canvas_input_latch_scroll (0.0f, 0.25f);
+	lrg_canvas_input_latch_scroll (0.0f, 0.5f);
+	lrg_canvas_input_latch_scroll (-1.0f, 0.0f);
+	lrg_canvas_input_init (&input);
+	input.wheel_x = -1.0f;   /* the last one, as raylib has it */
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpfloat (input.wheel_y, ==, 0.75f);
+	g_assert_cmpfloat (input.wheel_x, ==, -1.0f);
+
+	/* nothing latched: the device's value stands */
+	lrg_canvas_input_init (&input);
+	input.wheel_y = 2.0f;
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpfloat (input.wheel_y, ==, 2.0f);
+}
+
+/* A character that came is text, whatever the frame says is held */
+static void
+test_text_with_modifiers (CanvasFixture *fixture,
+                          gconstpointer  user_data)
+{
+	static const LrgInputModifiers held[] = {
+		LRG_INPUT_MODIFIER_ALT,
+		LRG_INPUT_MODIFIER_CTRL,
+		(LrgInputModifiers) (LRG_INPUT_MODIFIER_CTRL | LRG_INPUT_MODIFIER_ALT)
+	};
+	LrgTextInput  *entry = lrg_text_input_new ();
+	LrgTextArea   *area = lrg_text_area_new ();
+	LrgCanvasInput input;
+	LrgWidget     *widgets[2];
+	guint          w;
+	guint          i;
+
+	widgets[0] = LRG_WIDGET (entry);
+	widgets[1] = LRG_WIDGET (area);
+	for (w = 0; w < G_N_ELEMENTS (widgets); w++)
+	{
+		lrg_container_add_child (LRG_CONTAINER (fixture->canvas), widgets[w]);
+		lrg_canvas_set_focused_widget (fixture->canvas, widgets[w]);
+		for (i = 0; i < G_N_ELEMENTS (held); i++)
+		{
+			frame_pointer (&input, -50.0f, -50.0f);
+			input.modifiers = held[i];
+			lrg_canvas_input_add_char (&input, 0x20AC);
+			lrg_canvas_process_input (fixture->canvas, &input);
+		}
+	}
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==, "\xe2\x82\xac\xe2\x82\xac\xe2\x82\xac");
+	g_assert_cmpstr (lrg_text_area_get_text (area), ==, "\xe2\x82\xac\xe2\x82\xac\xe2\x82\xac");
+	for (w = 0; w < G_N_ELEMENTS (widgets); w++)
+		g_object_unref (widgets[w]);
+}
+
+/* ==========================================================================
+ * Input: letters where the layout has them
+ * ========================================================================== */
+
+static const gchar *test_layout[128];
+
+static const gchar *
+layout_name (GrlKey key)
+{
+	return (gint) key >= 0 && (gint) key < 128 ? test_layout[(gint) key] : NULL;
+}
+
+/* use_layout: @names are what the keys from A to Z type, NULL for a QWERTY */
+static void
+use_layout (const gchar * const *names)
+{
+	static const gchar *letters[] = {
+		"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+		"n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"
+	};
+	guint i;
+
+	memset (test_layout, 0, sizeof test_layout);
+	for (i = 0; i < 26; i++)
+		test_layout[GRL_KEY_A + i] = names != NULL ? names[i] : letters[i];
+	_lrg_platform_set_key_names (layout_name);
+}
+
+static const gchar * const dvorak[] = {
+	"a", "x", "j", "e", ".", "u", "i", "d", "c", "h", "t", "n", "m",
+	"b", "r", "l", "'", "p", "o", "y", "g", "k", ",", "q", "f", ";"
+};
+static const gchar * const russian[] = {
+	"\xd1\x84", "\xd0\xb8", "\xd1\x81", "\xd0\xb2", "\xd1\x83", "\xd0\xb0", "\xd0\xbf", "\xd1\x80",
+	"\xd1\x88", "\xd0\xbe", "\xd0\xbb", "\xd0\xb4", "\xd1\x8c", "\xd1\x82", "\xd1\x89", "\xd0\xb7",
+	"\xd0\xb9", "\xd0\xba", "\xd1\x8b", "\xd0\xb5", "\xd0\xb3", "\xd0\xbc", "\xd1\x86", "\xd1\x87",
+	"\xd0\xbd", "\xd1\x8f"
+};
+/* Hebrew has signs in the places of Q and W, and no Latin letter at all */
+static const gchar * const hebrew[] = {
+	"\xd7\xa9", "\xd7\xa0", "\xd7\x91", "\xd7\x92", "\xd7\xa7", "\xd7\x9b", "\xd7\xa2", "\xd7\x99",
+	"\xd7\x9f", "\xd7\x97", "\xd7\x9c", "\xd7\x9a", "\xd7\xa6", "\xd7\x9e", "\xd7\x9d", "\xd7\xa4",
+	"/", "\xd7\xa8", "\xd7\x93", "\xd7\x90", "\xd7\x95", "\xd7\x94", "'", "\xd7\xa1",
+	"\xd7\x98", "\xd7\x96"
+};
+
+static void
+test_layout_keys (void)
+{
+	/* no window, no layout: the place */
+	_lrg_platform_set_key_names (NULL);
+	g_assert_cmpint (lrg_platform_get_layout_key (GRL_KEY_C), ==, GRL_KEY_C);
+	g_assert_cmpint (lrg_platform_get_layout_key (GRL_KEY_ENTER), ==, GRL_KEY_ENTER);
+
+	use_layout (NULL);
+	g_assert_cmpint (lrg_platform_get_layout_key (GRL_KEY_Z), ==, GRL_KEY_Z);
+
+	use_layout (dvorak);
+	test_layout[GRL_KEY_COMMA] = "w";
+	test_layout[GRL_KEY_ONE] = "1";
+	g_assert_cmpint (lrg_platform_get_layout_key (GRL_KEY_I), ==, GRL_KEY_C);
+	g_assert_cmpint (lrg_platform_get_layout_key (GRL_KEY_COMMA), ==, GRL_KEY_W);
+	/* a sign there is not the letter that is elsewhere */
+	g_assert_cmpint (lrg_platform_get_layout_key (GRL_KEY_Z), ==, GRL_KEY_SEMICOLON);
+	g_assert_cmpint (lrg_platform_get_layout_key (GRL_KEY_ONE), ==, GRL_KEY_ONE);
+	g_assert_cmpint (lrg_platform_get_layout_key (GRL_KEY_LEFT), ==, GRL_KEY_LEFT);
+
+	use_layout (russian);
+	g_assert_cmpint (lrg_platform_get_layout_key (GRL_KEY_C), ==, GRL_KEY_C);
+	use_layout (hebrew);
+	g_assert_cmpint (lrg_platform_get_layout_key (GRL_KEY_W), ==, GRL_KEY_W);
+	_lrg_platform_set_key_names (NULL);
+}
+
+static void
+test_layout_shortcuts (CanvasFixture *fixture,
+                       gconstpointer  user_data)
+{
+	LrgTextInput *entry = lrg_text_input_new ();
+	gint          a = -1;
+	gint          b = -1;
+
+	lrg_container_add_child (LRG_CONTAINER (fixture->canvas), LRG_WIDGET (entry));
+	lrg_canvas_set_focused_widget (fixture->canvas, LRG_WIDGET (entry));
+	use_layout (dvorak);
+	test_layout[GRL_KEY_PERIOD] = "v";
+	lrg_text_input_set_text (entry, "copy");
+	lrg_text_input_select_all (entry);
+	/* X is where others have B; the place of X types a Q */
+	frame_key_mods (fixture->canvas, GRL_KEY_X, LRG_INPUT_MODIFIER_CTRL);
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==, "copy");
+	frame_key_mods (fixture->canvas, GRL_KEY_B, LRG_INPUT_MODIFIER_CTRL);
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==, "");
+	/* V is where others have the full stop */
+	frame_key_mods (fixture->canvas, GRL_KEY_PERIOD, LRG_INPUT_MODIFIER_CTRL);
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==, "copy");
+	_lrg_platform_set_key_names (NULL);
+
+	/* the older keys */
+	lrg_text_input_select_all (entry);
+	frame_key_mods (fixture->canvas, GRL_KEY_INSERT, LRG_INPUT_MODIFIER_CTRL);
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==, "copy");
+	lrg_text_input_set_cursor_position (entry, 4);
+	frame_key_mods (fixture->canvas, GRL_KEY_INSERT, LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==, "copycopy");
+	lrg_text_input_set_selection (entry, 0, 2);
+	lrg_text_input_get_selection (entry, &a, &b);
+	g_assert_cmpint (b - a, ==, 2);
+	frame_key_mods (fixture->canvas, GRL_KEY_DELETE, LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==, "pycopy");
+	frame_key_mods (fixture->canvas, GRL_KEY_INSERT, LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_cmpstr (lrg_text_input_get_text (entry), ==, "copycopy");
+	g_object_unref (entry);
+}
+
+/* ==========================================================================
  * Input: a window after another
  * ========================================================================== */
 
@@ -1186,6 +1579,167 @@ test_popup_stack_dismiss (CanvasFixture *fixture,
 extern void *glfwGetCurrentContext (void);
 extern void *glfwSetMouseButtonCallback (void *window,
                                          void *callback);
+
+typedef void (*KeyCallback) (void *window, int key, int scancode, int action, int mods);
+typedef void (*CharCallback) (void *window, unsigned int codepoint);
+typedef void (*ScrollCallback) (void *window, double x, double y);
+typedef void (*ButtonCallback) (void *window, int button, int action, int mods);
+extern KeyCallback    glfwSetKeyCallback    (void *window, KeyCallback callback);
+extern CharCallback   glfwSetCharCallback   (void *window, CharCallback callback);
+extern ScrollCallback glfwSetScrollCallback (void *window, ScrollCallback callback);
+
+/* window_key: what GLFW does when a key event arrives */
+static void
+window_key (int key,
+            int action,
+            int mods)
+{
+	void       *window = glfwGetCurrentContext ();
+	KeyCallback now = glfwSetKeyCallback (window, NULL);
+
+	glfwSetKeyCallback (window, now);
+	now (window, key, 0, action, mods);
+}
+
+static void
+window_char (unsigned int codepoint)
+{
+	void        *window = glfwGetCurrentContext ();
+	CharCallback now = glfwSetCharCallback (window, NULL);
+
+	glfwSetCharCallback (window, now);
+	now (window, codepoint);
+}
+
+static void
+window_scroll (double x,
+               double y)
+{
+	void          *window = glfwGetCurrentContext ();
+	ScrollCallback now = glfwSetScrollCallback (window, NULL);
+
+	glfwSetScrollCallback (window, now);
+	now (window, x, y);
+}
+
+#define PRESS   (1)
+#define RELEASE (0)
+#define REPEAT  (2)
+#define MOD_ALT (4)
+
+/* The whole way through a window's callbacks and raylib's state */
+static void
+test_input_window_events (void)
+{
+	LrgCanvasInput input;
+	guint          i;
+
+	if (g_getenv ("DISPLAY") == NULL)
+	{
+		g_test_skip ("no display");
+		return;
+	}
+	SetTraceLogLevel (LOG_WARNING);
+	SetConfigFlags (FLAG_WINDOW_HIDDEN);
+	InitWindow (64, 64, "input");
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	lrg_canvas_input_poll (&input, 0.016f);
+
+	/* right Alt as AltGr: GLFW does not count it among the modifiers */
+	window_key (KEY_RIGHT_ALT, PRESS, 0);
+	window_key (KEY_Q, PRESS, 0);
+	window_char ('@');
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_true (IsKeyDown (KEY_RIGHT_ALT));
+	g_assert_cmpuint (input.modifiers, ==, LRG_INPUT_MODIFIER_NONE);
+	g_assert_cmpuint (input.n_events, ==, 3);
+	g_assert_cmpuint (input.n_keys, ==, 2);
+	g_assert_cmpuint (input.n_chars, ==, 1);
+	PollInputEvents ();
+	/* still held, and known by now */
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.modifiers, ==, LRG_INPUT_MODIFIER_NONE);
+	/* with the left Alt it is one */
+	window_key (KEY_LEFT_ALT, PRESS, 0);
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.modifiers, ==, LRG_INPUT_MODIFIER_ALT);
+	window_key (KEY_LEFT_ALT, RELEASE, MOD_ALT);
+
+	/* another layout, where the right one is an Alt like the left */
+	window_key (KEY_X, PRESS, MOD_ALT);
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.modifiers, ==, LRG_INPUT_MODIFIER_ALT);
+	PollInputEvents ();
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.modifiers, ==, LRG_INPUT_MODIFIER_ALT);
+	/* a click tells as well as a key */
+	{
+		ButtonCallback now = (ButtonCallback) glfwSetMouseButtonCallback (glfwGetCurrentContext (), NULL);
+
+		glfwSetMouseButtonCallback (glfwGetCurrentContext (), (void *) now);
+		now (glfwGetCurrentContext (), 0, PRESS, 0);
+		now (glfwGetCurrentContext (), 0, RELEASE, 0);
+	}
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.modifiers, ==, LRG_INPUT_MODIFIER_NONE);
+	/* losing the focus releases every key, without modifiers: no lesson */
+	window_key (KEY_X, PRESS, MOD_ALT);
+	window_key (KEY_X, RELEASE, 0);
+	lrg_canvas_input_poll (&input, 0.016f);
+	PollInputEvents ();
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.modifiers, ==, LRG_INPUT_MODIFIER_ALT);
+	window_key (KEY_RIGHT_ALT, RELEASE, 0);
+	window_key (KEY_Q, RELEASE, 0);
+	PollInputEvents ();
+	lrg_canvas_input_poll (&input, 0.016f);
+	PollInputEvents ();
+
+	/* more keys than raylib keeps, in order, once each */
+	for (i = 0; i < 20; i++)
+	{
+		window_key (KEY_A + (int) i, PRESS, 0);
+		window_char ('a' + i);
+		window_key (KEY_A + (int) i, RELEASE, 0);
+	}
+	window_key (KEY_A, PRESS, 0);
+	window_key (KEY_A, REPEAT, 0);
+	window_key (KEY_A, REPEAT, 0);
+	window_scroll (0.0, 1.0);
+	window_scroll (0.0, 0.5);
+	window_scroll (0.25, 0.0);
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.n_events, ==, 63);
+	for (i = 0; i < 20; i++)
+	{
+		g_assert_cmpint (input.events[i * 3].key, ==, GRL_KEY_A + (gint) i);
+		g_assert_cmpuint (input.events[i * 3 + 1].codepoint, ==, 'a' + i);
+		g_assert_cmpint (input.events[i * 3 + 2].type, ==, LRG_CANVAS_INPUT_EVENT_KEY_RELEASE);
+	}
+	g_assert_false (input.events[60].repeat);
+	g_assert_true (input.events[61].repeat);
+	g_assert_true (input.events[62].repeat);
+	g_assert_cmpfloat (input.wheel_y, ==, 1.5f);
+	g_assert_cmpfloat (input.wheel_x, ==, 0.25f);
+
+	/* off: raylib alone again */
+	PollInputEvents ();
+	lrg_canvas_input_set_latch_enabled (FALSE);
+	window_key (KEY_B, PRESS, 0);
+	window_char ('b');
+	window_scroll (0.0, 1.0);
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.n_events, ==, 0);
+	g_assert_cmpuint (input.n_chars, ==, 1);
+	g_assert_cmpfloat (input.wheel_y, ==, 1.0f);
+	lrg_canvas_input_set_latch_enabled (TRUE);
+	CloseWindow ();
+	lrg_canvas_input_detach_latch ();
+}
 
 /* What the window calls for a button now. */
 static gpointer
@@ -1241,6 +1795,11 @@ main (int   argc,
 {
     g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/ui/input/reopened-window", test_input_reopened_window);
+	g_test_add_func ("/ui/input/window-events", test_input_window_events);
+	g_test_add_func ("/ui/input/order/modifiers", test_event_modifiers);
+	g_test_add_func ("/ui/input/order/remove", test_remove_event);
+	g_test_add_func ("/ui/input/scroll-adds-up", test_scroll_adds_up);
+	g_test_add_func ("/ui/input/layout/keys", test_layout_keys);
 
     g_test_add_func ("/ui/input/frame/init", test_input_frame_init);
     g_test_add_func ("/ui/input/frame/add-text", test_input_frame_add_text);
@@ -1267,6 +1826,9 @@ main (int   argc,
 #define ADD(path, fn) \
     g_test_add (path, CanvasFixture, NULL, canvas_fixture_set_up, fn, canvas_fixture_tear_down)
 
+    ADD ("/ui/input/order/typing", test_ordered_typing);
+    ADD ("/ui/input/text/modifiers", test_text_with_modifiers);
+    ADD ("/ui/input/layout/shortcuts", test_layout_shortcuts);
     ADD ("/ui/input/dispatch/bubbling", test_bubbling);
     ADD ("/ui/input/dispatch/capture", test_pointer_capture);
     ADD ("/ui/input/dispatch/enter-leave", test_enter_leave);

@@ -1138,6 +1138,8 @@ lrg_ui_inspector_filter_input (LrgUIInspector *self,
 	guint       released;
 	gboolean    touch_began;
 	guint       i;
+	guint       n;
+	LrgCanvasInputEvent event;
 
 	g_return_val_if_fail (LRG_IS_UI_INSPECTOR (self), FALSE);
 	g_return_val_if_fail (input != NULL, FALSE);
@@ -1152,13 +1154,12 @@ lrg_ui_inspector_filter_input (LrgUIInspector *self,
 	}
 
 	/* Escape leaves pick mode and never reaches the app */
-	for (i = 0; i < input->n_keys; i++)
+	n = lrg_canvas_input_get_n_events (input);
+	for (i = 0; i < n && lrg_canvas_input_get_event (input, i, &event); i++)
 	{
-		if (input->keys[i] != GRL_KEY_ESCAPE)
+		if (event.type != LRG_CANVAS_INPUT_EVENT_KEY || event.key != GRL_KEY_ESCAPE)
 			continue;
-		memmove (&input->keys[i], &input->keys[i + 1],
-		         (input->n_keys - i - 1) * sizeof (input->keys[0]));
-		input->n_keys--;
+		lrg_canvas_input_remove_event (input, i);
 		input->cancel = FALSE;
 		lrg_ui_inspector_set_pick_mode (self, FALSE);
 		break;
