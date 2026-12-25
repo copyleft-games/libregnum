@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-24T12:00:00-05:00
+#+updated: 2026-12-25T15:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,18 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.36.4
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-36-4
+:END:
+- *Keys and characters in their order* ([[file:modules/ui/input-and-focus.org::#input-order][page]]): on a slow frame Enter sent a line without its last letters and Backspace took the wrong one, and more than 16 keys were lost. =LrgCanvasInput= has =events= now, with the modifiers of each; =lrg_canvas_input_get_n_events()=, =lrg_canvas_input_get_event()= and =lrg_canvas_input_remove_event()= read and filter them. Frames filled by hand are handled as before.
+- *AltGr types* ([[file:modules/ui/input-and-focus.org::#input-altgr][page]]): the right Alt key is no =LRG_INPUT_MODIFIER_ALT= on layouts where it is AltGr, and =LrgTextArea= and =LrgTextInput= take every character that comes.
+- *Ctrl+C is the key with the C on it* in text widgets and the block editor, on Dvorak, QWERTZ and AZERTY too: =lrg_platform_get_layout_key()=. =LrgTextArea= and =LrgTextInput= know Ctrl+Insert, Shift+Insert and Shift+Delete.
+- *Input methods* ([[file:modules/ui/input-method.org::#input-method-client][page]]): =lrg_input_method_update()= says whether there is something to draw, =lrg_input_method_set_client()= gives the text to the application, =enabled= switches them off. =lrg_input_method_get_composing()= works for =LrgTextInput=; new =lrg_text_input_get_preedit()=.
+- *Fix*: several wheel events between two frames, as touchpads send them, counted as the last one.
+- *Fix*: in an =LrgFlowList= that follows its end, rows put in below the first one shown pushed away what was being read. =notify::at-end= comes for every change.
+- *Fix*: =LrgPostProcessor= drew its picture too large into a window on a monitor with a scale.
 
 ** 0.36.3
 :PROPERTIES:
