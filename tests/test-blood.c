@@ -351,42 +351,69 @@ outline_of (LrgBloodFloor *blood,
 }
 
 /* Blood goes to all sides alike, also over the border of two tiles of ours; and a pool on
- * tiles with joints is round and no star. */
+ * tiles with joints is round and no star.
+ *
+ * No floor is level: ours has hills of half a millimetre, and a pool is one and a half
+ * deep, so that one pool alone may reach twice as far to one side as to the other, on tile
+ * as on carpet.  Over many places there must be no side it likes better: the mean of that
+ * is nought within what chance leaves: 2.6 standard errors, one in a hundred. */
 static void
 test_round (void)
 {
-	static const struct { const gchar *material; gfloat x; gfloat joint; gdouble volume; } floors[] = {
-		{ "tile", 0.32f, 0.0f, 60e-6 }, { "carpet", 0.64f, 0.0f, 60e-6 }, { "tile", 0.64f, 0.0f, 300e-6 }, { "tile", 0.70f, 0.2f, 300e-6 }
+	static const struct { const gchar *material; gfloat joint; gdouble volume; guint n; } floors[] = {
+		{ "tile", 0.0f, 60e-6, 12 }, { "carpet", 0.0f, 60e-6, 12 }, { "tile", 0.0f, 300e-6, 1 }, { "tile", 0.2f, 300e-6, 1 }
 	};
 	gboolean good = TRUE;
 	guint    i;
+	guint    j;
 	guint    k;
 
 	for (i = 0; i < G_N_ELEMENTS (floors); i++)
 	{
-		g_autoptr(LrgBloodFloor) floor = lrg_blood_floor_new (origin, up);
-		const gfloat             at[3] = { floors[i].x, 0.0f, 0.30f };
-		const gfloat             joints[2] = { floors[i].joint, floors[i].joint };
-		gdouble                  far[4];
-		gdouble                  outline;
+		gdouble sum[2] = { 0.0, 0.0 };
+		gdouble squares[2] = { 0.0, 0.0 };
+		gdouble worst = 0.0;
 
-		lrg_blood_floor_set_material (floor, floors[i].material);
-		if (floors[i].joint > 0.0f)
-			lrg_blood_floor_set_joints (floor, joints, 0.004, 0.002);
-		for (k = 0; k < 600; k++)
+		for (j = 0; j < floors[i].n; j++)
 		{
-			lrg_blood_floor_pour (floor, at, 0.02, floors[i].volume / 600.0);
-			lrg_blood_floor_advance (floor, 0.1);
+			g_autoptr(LrgBloodFloor) floor = lrg_blood_floor_new (origin, up);
+			/* the first is on a border */
+			const gfloat             at[3] = { 0.64f + 0.83f * (gfloat) j, 0.0f, 0.30f + 0.47f * (gfloat) (j % 5) };
+			const gfloat             joints[2] = { floors[i].joint, floors[i].joint };
+			gdouble                  far[4];
+			gdouble                  outline;
+
+			lrg_blood_floor_set_material (floor, floors[i].material);
+			if (floors[i].joint > 0.0f)
+				lrg_blood_floor_set_joints (floor, joints, 0.004, 0.002);
+			for (k = 0; k < 120; k++)
+			{
+				lrg_blood_floor_pour (floor, at, 0.02, floors[i].volume / 120.0);
+				lrg_blood_floor_advance (floor, 0.5);
+			}
+			lrg_blood_floor_advance (floor, 60.0);
+			outline = outline_of (floor, at, 100 * i + j, far);
+			worst = MAX (worst, outline);
+			for (k = 0; k < 2; k++)
+			{
+				const gdouble more = log (far[2 * k] / far[2 * k + 1]);
+
+				sum[k] += more;
+				squares[k] += more * more;
+			}
+			check_sum (floor);
 		}
-		lrg_blood_floor_advance (floor, 60.0);
-		outline = outline_of (floor, at, i, far);
-		g_test_message ("%s, joints %.1f: %.0f, %.0f, %.0f, %.0f mm, outline %.2f", floors[i].material, floors[i].joint, 1e3 * far[0], 1e3 * far[1], 1e3 * far[2],
-		                1e3 * far[3], outline);
-		/* no floor is level, so it may be longer than wide; but not longer to one side */
-		for (k = 0; k < 4; k += 2)
-			good = good && MAX (far[k], far[k + 1]) < 1.7 * MIN (far[k], far[k + 1]);
-		good = good && outline < 1.25;
-		check_sum (floor);
+		g_test_message ("%s, joints %.1f: %u pools, the raggedest outline %.2f of a circle's", floors[i].material, floors[i].joint, floors[i].n, worst);
+		good = good && worst < 1.25;
+		for (k = 0; k < 2 && floors[i].n > 1; k++)
+		{
+			const gdouble n = floors[i].n;
+			const gdouble mean = sum[k] / n;
+			const gdouble error = sqrt ((squares[k] / n - mean * mean) / (n - 1.0));
+
+			g_test_message ("  further to one side by %+.0f %%, chance leaves %.0f %%", 100.0 * mean, 100.0 * error);
+			good = good && fabs (mean) < 2.6 * error;
+		}
 	}
 	g_assert_true (good);
 }

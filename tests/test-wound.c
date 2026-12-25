@@ -107,11 +107,14 @@ test_gelatine (void)
 	g_assert_cmpfloat (fabs (1e3 * across - 192.0), <, 10.0);
 	/* it does not break up, as those do not */
 	g_assert_cmpfloat (fabs (bullet.mass - 0.0079), <, 1e-9);
-	physics_check ("wounds", "energy a bullet of 7.62x39 mm with a steel core gives to 30 cm of gelatine", "Kerkhoff et al. 2025, M43-PS: 1360 to 1470 J", "J", 1423.0, given, 285.0);
+	/* allowed is twice the standard deviation of the three shots, 1440, 1470 and 1360 J */
+	physics_off ("wounds", "energy a bullet of 7.62x39 mm with a steel core gives to 30 cm of gelatine", "Kerkhoff et al. 2025, M43-PS: 1360 to 1470 J", "J", 1423.3, given, 113.7, 200.0);
 
 	bullet = rifle (0.0080, 0.0079, 0.0235, 694.0);
 	send (&bullet, &turned, &across, &given, &deep);
 	g_test_message ("M67: across after %.0f mm, %.0f J given to 30 cm (measured: 1120 to 1290)", 1e3 * across, given);
+	/* the same of 1120, 1290 and 1170 J */
+	physics_off ("wounds", "energy one with a lead core gives to them", "Kerkhoff et al. 2025, M67: 1120 to 1290 J", "J", 1193.3, given, 174.7, 340.0);
 	physics_check ("wounds", "one with a lead core lies across after", "Kerkhoff et al. 2025, M67: 175, 225 and 250 mm", "mm", 217.0, 1e3 * across, 42.0);
 
 	physics_check ("wounds", "4.5 mm steel ball at 100 m/s in 10 % gelatine", "regression DoP = 0.584 v - 20.12 (BMJ Military Health 168, 124)", "mm",

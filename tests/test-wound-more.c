@@ -64,7 +64,7 @@ test_hundred (gconstpointer data)
 	guint   out[5] = { 0 };
 	guint   i;
 
-	for (i = first; i < first + 50; i++)
+	for (i = first; i < first + 25; i++)
 	{
 		const gdouble step = steps[i % G_N_ELEMENTS (steps)];
 		const gfloat  size = (gfloat) g_rand_double_range (rand, 0.7, 1.25);
@@ -624,7 +624,9 @@ main (int    argc,
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
 	make_files ();
 	g_test_add_data_func ("/wound-more/anywhere-1", GUINT_TO_POINTER (0), test_hundred);
-	g_test_add_data_func ("/wound-more/anywhere-2", GUINT_TO_POINTER (50), test_hundred);
+	g_test_add_data_func ("/wound-more/anywhere-2", GUINT_TO_POINTER (25), test_hundred);
+	g_test_add_data_func ("/wound-more/anywhere-3", GUINT_TO_POINTER (50), test_hundred);
+	g_test_add_data_func ("/wound-more/anywhere-4", GUINT_TO_POINTER (75), test_hundred);
 	g_test_add_func ("/wound-more/doors", test_doors);
 	g_test_add_func ("/wound-more/behind", test_behind);
 	g_test_add_func ("/wound-more/plate", test_plate);
