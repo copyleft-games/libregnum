@@ -1177,6 +1177,10 @@ runs the tests that have some.  Do not edit between the two marks.
 | Concrete that stops 9 mm at 360 m/s | UFC 4-023-07, equation 5-7 | 37.97 | 35.78 | -2.2 | 6 | mm |
 | Concrete that does not break off behind | UFC 4-023-07, equation 5-8 | 48.83 | 52.19 | +3.4 | 9 | mm |
 | 9 mm on 4.88 kg/m² of aramid cloth of the library, half get through | US patent 7968475, measured (fitted to it) | 483 | 482.2 | -0.8 | 30 | m/s |
+| 9 mm that keeps its shape at 120 m/s into thick bone | Di Mizio and others 2012, C by its square (two constants from it) | 1.564 | 1.548 | -0.016 | 0.39 | mm |
+| 9 mm that keeps its shape at 200 m/s into thick bone | Di Mizio and others 2012, C by its square (two constants from it) | 8.518 | 8.3 | -0.22 | 2.1 | mm |
+| 9 mm that keeps its shape at 300 m/s into thick bone | Di Mizio and others 2012, C by its square (two constants from it) | 25.03 | 23.55 | -1.5 | 6.3 | mm |
+| 9 mm that keeps its shape at 360 m/s into thick bone | Di Mizio and others 2012, C by its square (two constants from it) | 39.11 | 35.76 | -3.3 | 9.8 | mm |
 
 ** Blows
 :PROPERTIES:

@@ -360,6 +360,7 @@ test-failure-library /failure-library/wood
 test-failure-library /failure-library/steel
 test-failure-library /failure-library/concrete
 test-failure-library /failure-library/cloth
+test-failure-library /failure-library/bone
 test-weight-level /weight-level/library
 test-weight-joined /weight-joined/flag
 test-weight-joined /weight-joined/shelf
