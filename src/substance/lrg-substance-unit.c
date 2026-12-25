@@ -67,6 +67,8 @@ static const Symbol symbols[] = {
 	{ "degrees", 1.0, { 0, 0, 0, 0, 0, 2 }, FALSE, 0.0 },
 	{ "deg", 1.0, { 0, 0, 0, 0, 0, 2 }, FALSE, 0.0 },
 	{ "\302\260", 1.0, { 0, 0, 0, 0, 0, 2 }, FALSE, 0.0 },
+	/* a count, like any other */
+	{ "mol", 1.0, { 0 }, FALSE, 0.0 },
 	{ "rad", 57.29577951308232, { 0, 0, 0, 0, 0, 2 }, FALSE, 0.0 }
 };
 

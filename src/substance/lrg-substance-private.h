@@ -20,6 +20,7 @@
 #include "lrg-substance.h"
 #include "lrg-substance-library.h"
 #include "lrg-substance-pair.h"
+#include "lrg-substance-parts.h"
 
 G_BEGIN_DECLS
 
@@ -275,5 +276,18 @@ void _lrg_substance_library_note_level (const gchar *folder);
 G_GNUC_INTERNAL
 void _lrg_substance_library_note_mod (const gchar *folder,
                                       gboolean     there);
+
+/* ---- the parts ---- */
+
+/* what a file says of @thing: the level of a world, a component of an entity, %NULL for
+ * the project; code comes before it */
+G_GNUC_INTERNAL
+void _lrg_substance_parts_set_of_file (GObject           *thing,
+                                       LrgSubstanceParts *parts);
+G_GNUC_INTERNAL
+LrgSubstanceParts * _lrg_substance_parts_get_of_file (GObject *thing);
+/* "materials:" of a project.ryaml, nullable */
+G_GNUC_INTERNAL
+void _lrg_substance_parts_read_project (const gchar *manifest);
 
 G_END_DECLS

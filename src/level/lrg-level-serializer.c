@@ -1785,6 +1785,14 @@ build_level_yaml (LrgLevel         *level,
 		yaml_mapping_set_mapping_member (root_map, "audio", audio_map);
 	}
 
+	/* Additive (0.36): the parts of the material system, only when it says anything. */
+	{
+		g_autoptr(YamlMapping) parts_map = lrg_substance_parts_to_yaml (lrg_level_get_material_parts (level));
+
+		if (parts_map != NULL)
+			yaml_mapping_set_mapping_member (root_map, "materials", parts_map);
+	}
+
 	/* Additive: files without timelines keep their old shape. */
 	if (lrg_level_get_n_timelines (level) > 0)
 	{
@@ -2792,6 +2800,16 @@ parse_level_from_root (YamlNode  *root,
 			g_object_unref (level);
 			return NULL;
 		}
+	}
+
+	/* The parts of the material system; levels from before may have had something
+	 * else of that name, so a malformed block only is told of. */
+	{
+		YamlNode          *parts_node = yaml_mapping_get_member (root_map, "materials");
+		g_autoptr(GError)  parts_error = NULL;
+
+		if (parts_node != NULL && !lrg_substance_parts_load_yaml (lrg_level_get_material_parts (level), parts_node, &parts_error))
+			g_warning ("Level '%s': %s; the block is ignored", lrg_level_get_name (level) != NULL ? lrg_level_get_name (level) : "", parts_error->message);
 	}
 
 	return level;

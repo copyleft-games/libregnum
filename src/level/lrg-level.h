@@ -27,6 +27,7 @@
 #include "../lrg-version.h"
 #include "../lrg-types.h"
 #include "../lighting/lrg-environment.h"
+#include "../substance/lrg-substance-parts.h"
 
 G_BEGIN_DECLS
 
@@ -523,5 +524,20 @@ const gchar *lrg_level_get_audio_mixer (LrgLevel *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_level_set_audio_mixer (LrgLevel    *self,
                                 const gchar *path);
+
+/**
+ * lrg_level_get_material_parts:
+ * @self: an #LrgLevel
+ *
+ * Which parts of the material system the level switches on or off: its block
+ * "materials:", see #LrgSubstanceParts.  Change it to change the level; one that says
+ * nothing is not written.
+ *
+ * Returns: (transfer none): the parts of the level
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSubstanceParts *lrg_level_get_material_parts (LrgLevel *self);
 
 G_END_DECLS
