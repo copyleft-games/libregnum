@@ -360,7 +360,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Raft of 300 kg/m³, 0.4 m high, draft | Archimedes | 0.1202 | 0.1197 | -0.00054 | 0.001 | m |
 | Raft of 500 kg/m³, 0.4 m high, draft | Archimedes | 0.2004 | 0.2009 | +0.00055 | 0.001 | m |
 | Raft of 700 kg/m³, 0.4 m high, draft | Archimedes | 0.2805 | 0.2799 | -0.00061 | 0.001 | m |
-| Raft of 900 kg/m³, 0.4 m high, draft | Archimedes | 0.3606 | 0.3606 | +0 | 0.001 | m |
+| Raft of 900 kg/m³, 0.4 m high, draft | Archimedes | 0.3606 | 0.3598 | -0.00084 | 0.001 | m |
 | Ball of 20 mm, 2600 kg/m³, in water | standard drag curve | -1.032 | -1.031 | +0.00073 | 0.021 | m/s |
 | Ball of 4 mm, 2600 kg/m³, in water | standard drag curve | -0.4354 | -0.435 | +0.00033 | 0.0087 | m/s |
 | Ball of 100 mm, 7850 kg/m³, in water | standard drag curve | -8.486 | -8.481 | +0.0045 | 0.17 | m/s |

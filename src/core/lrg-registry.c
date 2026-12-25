@@ -91,6 +91,9 @@
 #include "../depth/lrg-hull-mount-component.h"
 #include "../depth/lrg-sea-column-component.h"
 #include "../depth/lrg-ship-component.h"
+#include "../ocean/lrg-ocean-component.h"
+#include "../ocean/lrg-swimmer-component.h"
+#include "../ocean/lrg-raft-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
@@ -608,6 +611,10 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "hull-room3d",               lrg_hull_room_component_get_type },
     { "hull-part3d",               lrg_hull_part_component_get_type },
     { "hull-mount3d",              lrg_hull_mount_component_get_type },
+    { "ocean3d",                   lrg_ocean_component_get_type },
+    { "swimmer3d",                 lrg_swimmer_component_get_type },
+    { "raft3d",                    lrg_raft_component_get_type },
+    { "raft-part3d",               lrg_raft_part_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },

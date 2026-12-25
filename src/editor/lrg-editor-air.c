@@ -78,7 +78,10 @@ static const EditorAirItem items[] = {
 	{ "hull-room", "Hull Room", "Room", "A cabin of a hull; put it below the hull" },
 	{ "hull-tank", "Ballast Tank", "Ballast Tank", "A tank with a flood port, a vent and compressed air; put it below the hull" },
 	{ "hull-wall", "Hull Wall", "Wall", "2 x 2 m of steel that bears the sea; put it below the hull" },
-	{ "hull-hatch", "Hatch", "Hatch", "A round door that holds 15 bar until it does not; put it below the hull" }
+	{ "hull-hatch", "Hatch", "Hatch", "A round door that holds 15 bar until it does not; put it below the hull" },
+	{ "ocean", "Ocean", "Ocean", "Open water to the horizon at this height, with waves, swell and tide" },
+	{ "ocean-raft", "Raft", "Raft", "A foam raft; put raft-part3d entities below it to build it" },
+	{ "ocean-swimmer", "Swimmer", "Swimmer", "Somebody who walks, swims, dives and climbs" }
 };
 
 static const Recipe recipes[] = {
@@ -116,7 +119,10 @@ static const Recipe recipes[] = {
 	{ "hull-tank", 0.0f, "hull-room3d:kind=tank;size-x=1;size-y=1;size-z=1;port=0.02;vent=0.002;water=1", { 0 }, { 0 } },
 	{ "hull-wall", 0.0f, "hull-part3d:shape=plate;size-x=2;size-y=2;size-z=0.02;thickness=0.02", { 2.0f, 2.0f, 0.02f }, { 0.6f, 0.62f, 0.58f, 1.0f } },
 	{ "hull-hatch", 0.0f, "hull-part3d:shape=disc;size-x=0.8;size-y=0.8;size-z=0.04;thickness=0.03;clamped=FALSE;holds=1500000", { 0.8f, 0.8f, 0.04f },
-	  { 0.75f, 0.2f, 0.1f, 1.0f } }
+	  { 0.75f, 0.2f, 0.1f, 1.0f } },
+	{ "ocean", 0.0f, "ocean3d:wind-speed=7;depth=30", { 0 }, { 0 } },
+	{ "ocean-raft", 0.3f, "raft3d:friction=0.7|raft-part3d:kind=foam;size-x=3;size-y=0.4;size-z=2", { 3.0f, 0.4f, 2.0f }, { 0.85f, 0.83f, 0.75f, 1.0f } },
+	{ "ocean-swimmer", 0.0f, "swimmer3d:training=0.3", { 0 }, { 0 } }
 };
 
 const EditorAirItem *
@@ -672,15 +678,74 @@ static const EditorAirField fields[] = {
 	{ "bond-source3d", "bubble", "Bubbles across (m)", "Leak", "range:0.00001,1,0.001" },
 	{ "bond-source3d", "lit", "A flame is held to it", "Leak", NULL },
 	{ "bond-source3d", "shows", "Entity that is the slick", "Look", NULL },
-	{ "bond-source3d", "flames", "Entity that is there while it burns", "Look", NULL }
+	{ "bond-source3d", "flames", "Entity that is there while it burns", "Look", NULL },
+	{ "ocean3d", "wind-speed", "Wind (m/s)", "Wind and waves", "range:0,80,0.5" },
+	{ "ocean3d", "wind-direction", "Blows to (degrees)", "Wind and waves", "range:-360,360,5" },
+	{ "ocean3d", "follow-wind", "Takes the wind of the air", "Wind and waves", NULL },
+	{ "ocean3d", "fetch", "Open water upwind (m)", "Wind and waves", "range:1,100000000,1000" },
+	{ "ocean3d", "hours", "Has blown for (h, below 0: for ever)", "Wind and waves", "range:-1,100000,1" },
+	{ "ocean3d", "growth", "Grows faster than in nature (times)", "Wind and waves", "range:0,1000000,1" },
+	{ "ocean3d", "spectrum", "Spectrum", "Wind and waves", NULL },
+	{ "ocean3d", "peakedness", "Peak (gamma)", "Wind and waves", "range:1,10,0.1" },
+	{ "ocean3d", "seed", "Seed", "Wind and waves", NULL },
+	{ "ocean3d", "swell-height", "Height (m)", "Swell", "range:0,30,0.1" },
+	{ "ocean3d", "swell-period", "Period (s)", "Swell", "range:1,60,0.5" },
+	{ "ocean3d", "swell-direction", "Travels to (degrees)", "Swell", "range:-360,360,5" },
+	{ "ocean3d", "depth", "Depth (m)", "Water", "range:0.1,20000,1" },
+	{ "ocean3d", "ground", "The level is its ground", "Water", NULL },
+	{ "ocean3d", "current-x", "Current x (m/s)", "Water", "range:-20,20,0.1" },
+	{ "ocean3d", "current-z", "Current z (m/s)", "Water", "range:-20,20,0.1" },
+	{ "ocean3d", "algae", "Algae (mg/m\302\263)", "Water", "range:0,500,0.1" },
+	{ "ocean3d", "sediment", "Sand and mud (g/m\302\263)", "Water", "range:0,100000,0.5" },
+	{ "ocean3d", "floating", "Bodies float", "Water", NULL },
+	{ "ocean3d", "tide-range", "Low to high (m)", "Tide", "range:0,20,0.1" },
+	{ "ocean3d", "tide-period", "Period (s)", "Tide", "range:1,10000000,60" },
+	{ "ocean3d", "tide-phase", "Begins at (0 high, 0.5 low)", "Tide", "range:0,1,0.05" },
+	{ "ocean3d", "tide-current-x", "Stream x (m/s)", "Tide", "range:-20,20,0.1" },
+	{ "ocean3d", "tide-current-z", "Stream z (m/s)", "Tide", "range:-20,20,0.1" },
+	{ "ocean3d", "quality", "Drawn", "Quality", "range:0,1,0.05" },
+	{ "ocean3d", "near-cells", "Wakes: cells", "Quality", NULL },
+	{ "ocean3d", "near-cell", "Wakes: cell (m)", "Quality", "range:0.02,32,0.05" },
+	{ "ocean3d", "surf-cells", "Surf: cells", "Quality", NULL },
+	{ "ocean3d", "surf-cell", "Surf: cell (m)", "Quality", "range:0.02,32,0.05" },
+	{ "ocean3d", "lens-drops", "Drops on the lens", "Quality", NULL },
+	{ "swimmer3d", "mass", "Weighs (kg)", "Body", "range:10,300,1" },
+	{ "swimmer3d", "height", "Height (m)", "Body", "range:0.8,2.4,0.01" },
+	{ "swimmer3d", "fat", "Fat (share)", "Body", "range:0.03,0.6,0.01" },
+	{ "swimmer3d", "training", "Training (0 can swim, 1 free diver)", "Body", "range:0,1,0.05" },
+	{ "swimmer3d", "walk-speed", "Runs (m/s)", "Body", "range:0,20,0.1" },
+	{ "swimmer3d", "hold-breath", "Holds the breath", "Body", NULL },
+	{ "swimmer3d", "clothes", "Clothes (kg)", "Worn and carried", "range:0,50,0.1" },
+	{ "swimmer3d", "clothes-air", "Air in them (m\302\263)", "Worn and carried", "range:0,0.1,0.001" },
+	{ "swimmer3d", "neoprene", "Diving suit (m thick)", "Worn and carried", "range:0,0.03,0.001" },
+	{ "swimmer3d", "fins", "Fins", "Worn and carried", NULL },
+	{ "swimmer3d", "load", "Load (kg)", "Worn and carried", "range:0,500,0.5" },
+	{ "swimmer3d", "load-volume", "Its volume (m\302\263)", "Worn and carried", "range:0,0.5,0.001" },
+	{ "swimmer3d", "bottle", "Bottle (m\302\263)", "Worn and carried", "range:0,1,0.001" },
+	{ "swimmer3d", "bottle-pressure", "In it (Pa)", "Worn and carried", "range:0,100000000,100000" },
+	{ "swimmer3d", "water-temperature", "Temperature (K)", "Water", "range:250,400,1" },
+	{ "raft3d", "well-length", "Length x (m)", "Well", "range:0,100,0.1" },
+	{ "raft3d", "well-width", "Width z (m)", "Well", "range:0,100,0.1" },
+	{ "raft3d", "well-height", "Sides (m high)", "Well", "range:0,20,0.05" },
+	{ "raft3d", "well-floor", "Floor at (m)", "Well", "range:-50,50,0.05" },
+	{ "raft3d", "scuppers", "Holes (m\302\262)", "Well", "range:0,100,0.001" },
+	{ "raft3d", "pump", "Pump (m\302\263/s)", "Well", "range:0,100,0.001" },
+	{ "raft3d", "friction", "Friction", "Deck", "range:0,10,0.05" },
+	{ "raft-part3d", "kind", "Kind", "Part", NULL },
+	{ "raft-part3d", "size-x", "Size x (m)", "Part", "range:0.01,100,0.1" },
+	{ "raft-part3d", "size-y", "Size y (m)", "Part", "range:0.01,100,0.05" },
+	{ "raft-part3d", "size-z", "Size z (m)", "Part", "range:0.01,100,0.05" },
+	{ "raft-part3d", "density", "Density (kg/m\302\263, 0: of its kind)", "Part", "range:0,25000,10" }
 };
 
 gboolean
 editor_air_is_type (const gchar *type)
 {
-	static const gchar *const others[] = { "audio-source", "bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d", NULL };
+	static const gchar *const others[] = { "audio-source", "bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d",
+		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", NULL };
 
-	return type != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid") || g_strv_contains (others, type));
+	return type != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid") || g_str_has_prefix (type, "hull") ||
+	                        g_strv_contains (others, type));
 }
 
 const EditorAirField *
@@ -809,7 +874,16 @@ static const EditorAirPreset presets[] = {
 	{ "dew3d", "Mirror on a wall", "conductance=2;capacity=10000" },
 	{ "bond-source3d", "Gas pipe under water", "what=methane;rate=10;bubble=0.01" },
 	{ "bond-source3d", "Diver who breathes out", "what=air;rate=0.5;bubble=0.02" },
-	{ "bond-source3d", "Burning petrol (5 l)", "what=petrol;mass=3.7;lit=TRUE" }
+	{ "bond-source3d", "Burning petrol (5 l)", "what=petrol;mass=3.7;lit=TRUE" },
+	{ "ocean3d", "Calm lagoon", "wind-speed=2;swell-height=0;depth=5;algae=0.05" },
+	{ "ocean3d", "Breeze", "wind-speed=7;swell-height=0.5;depth=50" },
+	{ "ocean3d", "Bay, 10 km wide", "wind-speed=10;fetch=10000;swell-height=0;depth=15;algae=2;sediment=1" },
+	{ "ocean3d", "Gale", "wind-speed=20;swell-height=3;swell-period=12;depth=200" },
+	{ "raft-part3d", "Barrel, 200 l", "kind=barrel;size-x=0.9;size-y=0.58;size-z=0.58" },
+	{ "raft-part3d", "Log, 4 m", "kind=log;size-x=4;size-y=0.35;size-z=0.35" },
+	{ "raft-part3d", "Planks, 1 m2", "kind=plank;size-x=1;size-y=0.05;size-z=1" },
+	{ "swimmer3d", "Life vest", "load=1;load-volume=0.016" },
+	{ "swimmer3d", "Diver", "neoprene=0.005;fins=TRUE;bottle=0.012;load=22;load-volume=0.014" }
 };
 
 const EditorAirPreset *

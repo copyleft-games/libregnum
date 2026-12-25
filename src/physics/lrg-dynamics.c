@@ -6459,6 +6459,52 @@ lrg_dynamics_world_set_mass (LrgDynamicsWorld *self,
 }
 
 gboolean
+lrg_dynamics_world_set_mass_properties (LrgDynamicsWorld *self,
+                                        guint             body_id,
+                                        gfloat            mass,
+                                        const gfloat     *center,
+                                        const gfloat     *inertia,
+                                        GError          **error)
+{
+	DynBody *body;
+	gfloat inverse[9];
+	gfloat before[3];
+	gfloat after[3];
+	guint k;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	g_return_val_if_fail (center != NULL && inertia != NULL, FALSE);
+	body = alive_known (self, body_id, error);
+	if (body == NULL)
+		return FALSE;
+	if (body->kind != LRG_DYNAMICS_BODY_DYNAMIC)
+		return dyn_error (error, LRG_DYNAMICS_ERROR_STATE, "dynamics mass requires a dynamic body");
+	if (!finite1 (mass) || !(mass > 0.0f) || !finite3 (center))
+		return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics mass must be finite and positive");
+	for (k = 0; k < 9u; k++)
+		if (!finite1 (inertia[k]))
+			return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics inertia must be finite");
+	if (!(inertia[0] > 0.0f) || !(inertia[4] > 0.0f) || !(inertia[8] > 0.0f) || !lrg_dyn_mat3_invert (inertia, inverse))
+		return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics inertia must be positive");
+	/* the shape stays where it is: the centre moves in it, and is as fast as
+	 * the place it comes to */
+	lrg_dyn_quat_rotate (body->sb.orientation, body->sb.com_local, before);
+	lrg_dyn_quat_rotate (body->sb.orientation, center, after);
+	for (k = 0; k < 3u; k++)
+		after[k] -= before[k];
+	body->sb.linear_velocity[0] += body->sb.angular_velocity[1] * after[2] - body->sb.angular_velocity[2] * after[1];
+	body->sb.linear_velocity[1] += body->sb.angular_velocity[2] * after[0] - body->sb.angular_velocity[0] * after[2];
+	body->sb.linear_velocity[2] += body->sb.angular_velocity[0] * after[1] - body->sb.angular_velocity[1] * after[0];
+	for (k = 0; k < 3u; k++)
+		body->sb.position[k] += after[k];
+	copy3 (body->sb.com_local, center);
+	memcpy (body->inertia_local, inertia, sizeof (body->inertia_local));
+	body->mass = mass;
+	refresh_mass (body);
+	return TRUE;
+}
+
+gboolean
 lrg_dynamics_world_get_center_of_mass (LrgDynamicsWorld *self,
                                        guint             body_id,
                                        gfloat           *center,
@@ -7729,6 +7775,13 @@ lrg_dynamics_world_debug_draw (LrgDynamicsWorld      *self,
 /* ==========================================================================
  * For forces that follow the motion (lrg-dynamics-private.h)
  * ========================================================================== */
+
+void
+lrg_dyn_world_get_gravity (LrgDynamicsWorld *self,
+                           gfloat           *out_gravity)
+{
+	memcpy (out_gravity, self->gravity, sizeof self->gravity);
+}
 
 gboolean
 lrg_dyn_world_view_body (LrgDynamicsWorld *self,

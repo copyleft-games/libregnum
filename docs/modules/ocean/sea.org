@@ -1,0 +1,112 @@
+* The sea
+:PROPERTIES:
+:CUSTOM_ID: ocean-sea
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ocean]]* > Sea
+#+end_quote
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: ocean-sea-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgOcean) ocean = lrg_ocean_new (NULL);
+	LrgSea             *sea = lrg_ocean_get_sea (ocean);
+	const gfloat        below[3] = { 10.0f, -30.0f, 0.0f };
+	LrgLiquidSample     s;
+	guint               i;
+
+	/* a fresh breeze that has blown long enough */
+	lrg_sea_set_wind (sea, 10.0f, 0.0f);
+	lrg_sea_settle (sea, -1.0f);
+	g_assert_cmpfloat_with_epsilon (lrg_sea_get_significant_height (sea), 2.25f, 0.25f);
+
+	for (i = 0; i < 600; i++)
+		lrg_ocean_advance (ocean, 1.0 / 60.0);
+
+	/* 30 m down little of the waves is left */
+	g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (ocean), below, &s));
+	g_assert_cmpfloat (fabsf (s.velocity[1]), <, 0.3f);
+	g_assert_cmpfloat (fabsf (s.surface - s.excess), <, 0.6f);
+	return 0;
+}
+#+end_src
+
+** LrgSea: the waves
+:PROPERTIES:
+:CUSTOM_ID: ocean-waves
+:END:
+Up to =LRG_SEA_MAX_WAVES= (128) waves, each with its own length, way and speed, w^{2} = g k tanh k h. How high each is a spectrum says (=lrg_sea_set_spectrum()=, =LrgSeaSpectrum=, =lrg_sea_spectrum_get_type()=, =lrg_sea_get_spectrum_at()=):
+
+- JONSWAP (Hasselmann and others 1973) for a sea that grows, over =lrg_sea_set_fetch()= and time. It goes over into Pierson and Moskowitz' sea, which is fully grown.
+- TMA (Bouws and others 1985): the same over a ground that waves feel.
+- Directions spread about the wind as Mitsuyasu and others (1975) measured.
+- Swell comes on top (=lrg_sea_set_swell()=).
+
+A new =lrg_sea_set_wind()= makes waves grow or die from then on, at nature's pace or faster (=lrg_sea_set_growth()=): the energy that is there stays, so a gust or a lull of seconds changes nothing; =lrg_sea_settle()= gives at once what some hours make. =lrg_sea_set_waves()= takes waves of your own, for a tank. =lrg_sea_set_n_waves()= is the quality. The rest: =lrg_sea_new()=, =lrg_sea_advance()=, =lrg_sea_set_depth()=, =lrg_sea_get_depth()=, =lrg_sea_set_level()=, =lrg_sea_get_level()=, =lrg_sea_set_seed()=, =lrg_sea_get_wind()=, =lrg_sea_get_peak_period()=, =lrg_sea_get_whitecaps()=, =lrg_sea_get_mean_square_slope()=, =lrg_sea_get_n_waves()=, =lrg_sea_get_wave()=, =lrg_sea_wave_number()=.
+
+=lrg_sea_sample()= fills an =LrgSeaPoint= (=lrg_sea_point_copy()=, =lrg_sea_point_free()=, =lrg_sea_point_get_type()=): surface, pressure, velocity and acceleration of the water at any depth; =lrg_sea_get_height()= only the surface. It is linear theory told by where water was at rest, so crests are sharp and troughs flat by just what Stokes' second order gives, the drawn surface and the one that bodies feel are the same, and what floats along drifts as Stokes (1847) says.
+
+** LrgSeaPatch: wakes
+:PROPERTIES:
+:CUSTOM_ID: ocean-patch
+:END:
+The waves that things make themselves, in a square around the player (=lrg_sea_patch_new()=). They are added to the sea's, which pass through it, so there is no edge where near water begins. They are solved wave by wave with a Fourier transform: a step is right for any length and any time. A fifth of the square at each side takes them out again.
+
+A body that floats is a pressure as high as the water it displaces (=lrg_sea_patch_hold()=); when it moves or bobs, that makes waves, and what they do to its hull is what making them costs. =lrg_sea_patch_push()= is a blow. Steep waves break and give foam. In an ocean this happens by itself, for bodies at least two cells wide; smaller ones only feel the waves of others. Its places are where the water was at rest: what drifts with sea and current makes no wake. What moves through the water faster than a metre a second takes air in (Chanson 1996) and leaves it white, four times as fast all white; how white between them is an estimate.
+
+=lrg_sea_patch_set_water()=, =lrg_sea_patch_set_current()=, =lrg_sea_patch_move_to()=, =lrg_sea_patch_advance()=, =lrg_sea_patch_sample()=, =lrg_sea_patch_get_heights()=, =lrg_sea_patch_get_corner()=, =lrg_sea_patch_get_n_cells()=, =lrg_sea_patch_get_cell_size()=, =lrg_sea_patch_get_energy()=, =lrg_sea_patch_is_calm()=.
+
+** LrgSurf: beaches
+:PROPERTIES:
+:CUSTOM_ID: ocean-surf
+:END:
+Water over a ground that rises (=lrg_surf_new()=, =lrg_surf_set_ground()= with an =LrgSurfGround=): the shallow water equations by finite volumes. Waves come in from a sea (=lrg_surf_set_sea()=), steepen, break as bores, run up the sand and back. Where it is deeper than waves feel, and at the sides, the sea has it; =lrg_surf_sample()= says how much each counts, and =LrgOcean= blends them.
+
+=lrg_surf_set_roughness()=, =lrg_surf_set_level()=, =lrg_surf_move_to()=, =lrg_surf_advance()=, =lrg_surf_set_depth()=, =lrg_surf_is_near()=, =lrg_surf_get_volume()=, =lrg_surf_get_breaking()=, =lrg_surf_get_corner()=, =lrg_surf_get_n_cells()=, =lrg_surf_get_cell_size()=.
+
+** LrgOcean: all of it
+:PROPERTIES:
+:CUSTOM_ID: ocean-ocean
+:END:
+Sea, near water, surf, tide (=lrg_ocean_set_tide()=), current (=lrg_ocean_set_current()=, =lrg_ocean_get_current()=, slower near the ground) and foam that lasts (=lrg_ocean_get_foam()=, =lrg_ocean_add_foam()=), as one [[file:../liquid/bodies.org::#liquid-field][LrgLiquidField]]: give it to an =LrgBuoyancy= and bodies float in it. =lrg_ocean_get_sea()=, =lrg_ocean_get_patch()=, =lrg_ocean_get_surf()= and =lrg_ocean_get_liquid()= are its parts; =lrg_ocean_set_patch()= and =lrg_ocean_set_surf()= their quality.
+
+=lrg_ocean_move_to()= says where the player is, =lrg_ocean_advance()= moves it on, =lrg_ocean_get_time()= tells for how long. =lrg_ocean_set_ground()= gives a ground, =lrg_ocean_get_ground()= asks for it, =lrg_ocean_set_dry_func()= (=LrgOceanDryFunc=) keeps the sea out of hulls and cellars. =lrg_ocean_set_level()=, =lrg_ocean_get_level()= and =lrg_ocean_get_height()= are heights.
+
+Fields can tell bodies more now: =LrgLiquidSample= has =excess= (how much less the pressure in a wave is than the depth says) and =acceleration=; =lrg_liquid_field_hold()= with an =LrgLiquidFloater= (=lrg_liquid_floater_copy()=, =lrg_liquid_floater_free()=, =lrg_liquid_floater_get_type()=) tells a field where a body lies in it and gives back what its waves do, =lrg_liquid_field_sample_for()= asks for the water without them.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: ocean-sea-checks
+:END:
+All numbers are in [[file:../air/physics.org][the table of physics]], area "ocean"; =tests/test-ocean-sea.c=, =test-ocean-patch.c=, =test-ocean-surf.c=, =test-ocean-bodies.c=. The most telling:
+
+| Check | Against | Result |
+|-------+---------+--------|
+| Speed of waves, four lengths and depths | linear theory | within 0.01 % |
+| Water's speed 20 m under waves of 40 m | a w e^{-kd} | 10.73 of 10.73 mm/s |
+| Significant height at 10 m/s, 200 minutes | 0.21 U^{2}/g | 2.25 of 2.25 m |
+| Drift of what is 2 m down | Stokes 1847 | within 1 mm/s of 32 |
+| Rings as long as a sixteenth, an eighth, a quarter of the near water | what its edge sends back | 0.6, 0.8, 5 % of their height |
+| Waves behind a boat at 4 m/s | 2 \pi v^{2}/g, 10.25 m | 10.27 m |
+| Work of a hull against its own wake | energy of the wake | 102 % |
+| A dam that breaks into water: height and speed of the bore | Stoker 1957 | 0.0 and 0.3 % |
+| Run-up of a wave on a beach of 1 in 20 | Synolakis 1987 | 6 % too low |
+| Sea waves through the surf's square | as high as outside; what runs back | 4 % lower; 2.6 % |
+| Circle of a ball as heavy as the water, 6 m down | 2 a e^{-kd} | 0.392 of 0.390 m |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: ocean-sea-limits
+:END:
+- The waves do not know of each other: no four-wave exchange, and none is bent or stopped by islands and boats. A raft lies in the same waves on its lee side.
+- Near a shore the sea's waves are only made lower; bending towards the beach and the swash are the surf's, in its square, and at that square's sides in shallow water one can see where they meet; further off a beach has a white edge that does not run up and down.
+- A ship longer than about a third of the near water has a wake that is cut off by its sides: take larger cells (=near-cell=).
+- Surf has no dispersion: short waves steepen too soon. Breakers do not curl over; they are steps of white water.
+- The near water is linear and as deep everywhere as in its middle.
+- A gale's growth is right with time or fetch, not both at once with a wind that changes; how fast waves die away is an estimate.
+- A raft of 4 m on regular waves drifts 0.4 m/s where Stokes gives 0.1 to something small, which a crate follows.

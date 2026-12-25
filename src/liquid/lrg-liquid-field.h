@@ -32,6 +32,11 @@ typedef struct _LrgLiquidSample LrgLiquidSample;
  * @velocity: (array fixed-size=3): of the liquid, m/s
  * @density: kg/m3
  * @viscosity: Pa s
+ * @excess: how much higher the surface is than the pressure at the point tells,
+ *   in metres of the liquid: 0 in still and in shallow liquid; deep under the
+ *   crest of a wave nearly the height of the crest
+ * @acceleration: (array fixed-size=3): of the liquid, m/s2, 0 unless a field knows
+ *   it
  *
  * Liquid at a point.  The point is in it when it lies between @floor and
  * @surface.
@@ -45,6 +50,8 @@ struct _LrgLiquidSample
 	gfloat velocity[3];
 	gfloat density;
 	gfloat viscosity;
+	gfloat excess;
+	gfloat acceleration[3];
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -73,6 +80,48 @@ LrgLiquidSample * lrg_liquid_sample_copy (const LrgLiquidSample *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_sample_free (LrgLiquidSample *self);
 
+typedef struct _LrgLiquidFloater LrgLiquidFloater;
+
+/**
+ * LrgLiquidFloater:
+ * @point: (array fixed-size=3): its middle
+ * @half: (array fixed-size=2): half of its length and of its width, metres
+ * @heading: where its length points, radians from x towards z
+ * @volume: m3 it displaces
+ * @waterplane: m2 of the cut that the surface makes through it, 0 for one that is
+ *   under water altogether
+ * @tilt: (array fixed-size=2): how much its deck rises along x and along z, metres
+ *   a metre
+ * @next_volume: the volume at the end of the step that begins
+ * @next_tilt: (array fixed-size=2): the tilt then, against liquid that slants as
+ *   it does now
+ *
+ * How a body lies in a liquid, seen from above.
+ *
+ * Since: 0.36
+ */
+struct _LrgLiquidFloater
+{
+	gfloat point[3];
+	gfloat half[2];
+	gfloat heading;
+	gfloat volume;
+	gfloat waterplane;
+	gfloat tilt[2];
+	gfloat next_volume;
+	gfloat next_tilt[2];
+};
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_liquid_floater_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_LIQUID_FLOATER (lrg_liquid_floater_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+LrgLiquidFloater * lrg_liquid_floater_copy (const LrgLiquidFloater *self);
+
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_floater_free (LrgLiquidFloater *self);
+
 #define LRG_TYPE_LIQUID_FIELD (lrg_liquid_field_get_type ())
 
 LRG_AVAILABLE_IN_ALL
@@ -83,6 +132,8 @@ G_DECLARE_INTERFACE (LrgLiquidField, lrg_liquid_field, LRG, LIQUID_FIELD, GObjec
  * @parent_iface: the parent interface
  * @sample: see lrg_liquid_field_sample()
  * @push: (nullable): see lrg_liquid_field_push()
+ * @hold: (nullable): see lrg_liquid_field_hold()
+ * @sample_for: (nullable): see lrg_liquid_field_sample_for()
  *
  * What an #LrgLiquidField implements.
  *
@@ -100,9 +151,18 @@ struct _LrgLiquidFieldInterface
 	                    gfloat           radius,
 	                    const gfloat    *impulse,
 	                    gfloat           volume);
+	gboolean (*hold)   (LrgLiquidField  *self,
+	                    guint64          key,
+	                    const LrgLiquidFloater *floater,
+	                    gfloat          *out_force,
+	                    gfloat          *out_torque);
+	gboolean (*sample_for) (LrgLiquidField  *self,
+	                        guint64          key,
+	                        const gfloat    *point,
+	                        LrgLiquidSample *out);
 
 	/*< private >*/
-	gpointer _reserved[6];
+	gpointer _reserved[4];
 };
 
 /**
@@ -142,6 +202,53 @@ void lrg_liquid_field_push (LrgLiquidField *self,
                             gfloat          radius,
                             const gfloat   *impulse,
                             gfloat          volume);
+
+/**
+ * lrg_liquid_field_hold:
+ * @self: an #LrgLiquidField
+ * @key: which body, the same number every time
+ * @floater: (nullable): how it lies in the liquid, %NULL when it has left
+ * @out_force: (out caller-allocates) (array fixed-size=3): N on the body from the
+ *   waves that it and others have made
+ * @out_torque: (out caller-allocates) (array fixed-size=3): N m about the middle of
+ *   @floater
+ *
+ * Where a body is in the liquid, told before each step.  A field that computes
+ * the waves of what moves in it presses the surface down there and says how the
+ * waves answer; others ignore it.  The volume is what
+ * lrg_liquid_field_sample_for() gives for the body.
+ *
+ * Returns: %TRUE when the liquid makes the body's waves itself; nobody has to
+ *   estimate then what they take from it
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_liquid_field_hold (LrgLiquidField         *self,
+                                guint64                 key,
+                                const LrgLiquidFloater *floater,
+                                gfloat                 *out_force,
+                                gfloat                 *out_torque);
+
+/**
+ * lrg_liquid_field_sample_for:
+ * @self: an #LrgLiquidField
+ * @key: which body asks (lrg_liquid_field_hold())
+ * @point: (array fixed-size=3): a point in the world
+ * @out: (out caller-allocates): the liquid there
+ *
+ * Like lrg_liquid_field_sample(), without the waves that
+ * lrg_liquid_field_hold() answers the body with.
+ *
+ * Returns: %FALSE where there is none
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_liquid_field_sample_for (LrgLiquidField  *self,
+                                      guint64          key,
+                                      const gfloat    *point,
+                                      LrgLiquidSample *out);
 
 #define LRG_TYPE_LIQUID_BASIN (lrg_liquid_basin_get_type ())
 

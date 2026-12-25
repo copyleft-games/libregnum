@@ -30,6 +30,7 @@
 #endif
 #include "graphics/lrg-water-surface.h"
 #include "lrg-water-surface-private.h"
+#include "graphics/lrg-water-sea-private.h"
 #include "graphics/lrg-depth-prepass-private.h"
 #include "graphics/lrg-light-set-private.h"
 #include "graphics/lrg-hash-noise-private.h"
@@ -668,6 +669,9 @@ struct _LrgWaterSurface
     guint           scene_depth_format; /* 0: the driver's choice */
     gboolean        depth_told;    /* logged that there is no depth */
     gboolean        scene_depth_valid;
+
+    WaterSea       *sea;           /* open water instead of the patches, or NULL */
+    gfloat          sea_eye[3];    /* of the last draw */
 };
 
 GType
@@ -786,6 +790,7 @@ lrg_water_surface_finalize (GObject *object)
         MemFree (self->page.vboId);
     }
     g_clear_object (&self->environment);
+    g_clear_pointer (&self->sea, _lrg_water_sea_free);
     g_clear_pointer (&self->patches, g_ptr_array_unref);
     g_clear_pointer (&self->moving, g_ptr_array_unref);
     g_clear_pointer (&self->body, g_array_unref);
@@ -1439,7 +1444,7 @@ program_load (Program     *p,
 static gboolean
 needs_depth (LrgWaterSurface *self)
 {
-    return self->reflection == LRG_WATER_REFLECTION_MARCHED || self->absorption[0] > 0.0f ||
+    return self->sea != NULL || self->reflection == LRG_WATER_REFLECTION_MARCHED || self->absorption[0] > 0.0f ||
            self->absorption[1] > 0.0f || self->absorption[2] > 0.0f;
 }
 
@@ -2170,6 +2175,76 @@ fill_body (LrgWaterSurface *self,
     return TRUE;
 }
 
+/* sea_look: what the surface gives to the drawing of open water */
+static void
+sea_look (LrgWaterSurface *self,
+          WaterSeaLook    *look)
+{
+    LrgLightSet *lights = lrg_light_set_get_bound ();
+
+    ensure_ripples (self);
+    memset (look, 0, sizeof *look);
+    look->foam_color = self->foam;
+    look->horizon = self->horizon;
+    look->zenith = self->zenith;
+    look->sun_dir = self->sun_dir;
+    look->sun_color = self->sun_color;
+    look->optics = self->optics;
+    look->env_reflection = self->env_reflection;
+    look->roughness = self->roughness;
+    look->marched = self->reflection == LRG_WATER_REFLECTION_MARCHED;
+    if (self->scene_valid && self->scene.id != 0)
+        look->scene = self->scene.texture;
+    look->scene_mips = self->scene_mips;
+    if (self->scene_valid && self->scene_depth_valid)
+        look->depth = self->scene_depth;
+    look->environment = self->environment != NULL ? self->environment : lights != NULL ? lrg_light_set_get_environment (lights) : NULL;
+    look->lights = lights;
+    look->ripples = self->ripple_tex;
+}
+
+/* _lrg_water_surface_set_sea: draws open water from now on, or the patches
+ * again for %NULL */
+void
+_lrg_water_surface_set_sea (LrgWaterSurface     *self,
+                            const WaterSeaInput *input)
+{
+    if (input == NULL)
+    {
+        g_clear_pointer (&self->sea, _lrg_water_sea_free);
+        return;
+    }
+    if (self->sea == NULL)
+        self->sea = _lrg_water_sea_new ();
+    _lrg_water_sea_set (self->sea, input);
+}
+
+/* _lrg_water_surface_draw_below: what is seen in the water when the camera is in
+ * it, after lrg_water_surface_capture_scene() and before the surface */
+gboolean
+_lrg_water_surface_draw_below (LrgWaterSurface *self,
+                               const gfloat    *eye)
+{
+    WaterSeaLook look;
+
+    if (self->sea == NULL || !IsWindowReady ())
+        return FALSE;
+    sea_look (self, &look);
+    return _lrg_water_sea_draw_below (self->sea, &look, eye);
+}
+
+gboolean
+_lrg_water_surface_draw_lens (LrgWaterSurface *self)
+{
+    WaterSeaLook look;
+
+    if (self->sea == NULL || !lrg_water_surface_capture_scene (self))
+        return FALSE;
+    sea_look (self, &look);
+    self->scene_valid = FALSE;
+    return _lrg_water_sea_draw_lens (self->sea, &look);
+}
+
 gboolean
 lrg_water_surface_draw (LrgWaterSurface *self,
                         const gfloat    *eye,
@@ -2188,6 +2263,19 @@ lrg_water_surface_draw (LrgWaterSurface *self,
     g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), FALSE);
     g_return_val_if_fail (eye != NULL, FALSE);
 
+    if (self->sea != NULL)
+    {
+        WaterSeaLook look;
+        gboolean drawn;
+
+        if (!IsWindowReady ())
+            return FALSE;
+        sea_look (self, &look);
+        memcpy (self->sea_eye, eye, sizeof self->sea_eye);
+        drawn = _lrg_water_sea_draw (self->sea, &look, eye);
+        self->scene_valid = FALSE;
+        return drawn;
+    }
     if (self->patches->len == 0 && self->moving->len == 0 && self->body->len == 0)
         return TRUE;
     program = ensure_shader (self);
@@ -2257,6 +2345,8 @@ lrg_water_surface_draw_depth (LrgWaterSurface *self,
 
     g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), FALSE);
 
+    if (self->sea != NULL)
+        return IsWindowReady () && _lrg_water_sea_draw_depth (self->sea, self->sea_eye);
     if (self->patches->len == 0 && self->moving->len == 0)
         return TRUE;
     if (!program_load (program, water_ex_vs, water_depth_fs))
@@ -2296,6 +2386,8 @@ lrg_water_surface_release_gpu (LrgWaterSurface *self)
     }
     for (i = 0; i < self->moving->len; i++)
         moving_release (g_ptr_array_index (self->moving, i));
+    if (self->sea != NULL)
+        _lrg_water_sea_release_gpu (self->sea);
     program_release (&self->plain);
     program_release (&self->extended);
     program_release (&self->depth_only);

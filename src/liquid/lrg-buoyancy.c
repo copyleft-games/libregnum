@@ -483,6 +483,12 @@ typedef struct
 	gdouble velocity[9][3];
 	gdouble density;
 	gdouble viscosity;
+	/* the pressure where the liquid itself speeds up, in metres of it: at the
+	 * height @middle, and how much it grows with each metre below that */
+	gdouble press[9];
+	gdouble grow[9];
+	gdouble middle;
+	gboolean moving;           /* otherwise it is the depth */
 } Patch;
 
 static void
@@ -524,6 +530,39 @@ patch_at (const Patch *p,
 			velocity[a] = w[0] * p->velocity[c[0]][a] + w[1] * p->velocity[c[1]][a] + w[2] * p->velocity[c[2]][a] +
 			              w[3] * p->velocity[c[3]][a];
 	}
+}
+
+/* The pressure @depth below the surface, at the height @y, in metres of liquid.
+ * Under a wave it grows faster or slower than in liquid at rest, for the liquid
+ * itself falls or rises. */
+static gdouble
+press_at (const Patch *p,
+          gdouble      x,
+          gdouble      y,
+          gdouble      z,
+          gdouble      depth)
+{
+	gdouble u;
+	gdouble v;
+	guint   c;
+	guint   k;
+	gdouble out = 0.0;
+
+	if (!p->moving)
+		return depth;
+	u = CLAMP ((x - p->lo[0]) / p->step[0], 0.0, 2.0);
+	v = CLAMP ((z - p->lo[1]) / p->step[1], 0.0, 2.0);
+	c = (v >= 1.0 ? 3 : 0) + (u >= 1.0 ? 1 : 0);
+	u -= u >= 1.0 ? 1.0 : 0.0;
+	v -= v >= 1.0 ? 1.0 : 0.0;
+	for (k = 0; k < 4; k++)
+	{
+		const guint   at = c + (k & 1u) + 3 * (k >> 1);
+		const gdouble w = ((k & 1u) != 0 ? u : 1.0 - u) * ((k >> 1) != 0 ? v : 1.0 - v);
+
+		out += w * (p->press[at] + p->grow[at] * (p->middle - y));
+	}
+	return MAX (out, 0.0);
 }
 
 /* ==========================================================================
@@ -608,8 +647,9 @@ wet_triangle (Wet           *wet,
 			r[k] = 0.5 * (a[k] + b[k]) - com[k];
 		/* pressure grows linearly, so edge middles integrate it and its
 		 * torque exactly */
+		speed = pressure * press_at (patch, r[0] + com[0], r[1] + com[1], r[2] + com[2], d);
 		for (k = 0; k < 3; k++)
-			f[k] = -n[k] * w * d * pressure;
+			f[k] = -n[k] * w * speed;
 		cross (r, f, t);
 		for (k = 0; k < 3; k++)
 		{
@@ -790,7 +830,7 @@ lrg_liquid_submerge_shape (LrgPhysicsShape    *shape,
 	g_autofree gdouble *scratch = NULL;
 	gfloat              m[16];
 	gdouble             com[3];
-	Patch               patch = { { 0.0, 0.0 }, { 1.0, 1.0 }, { 0.0 }, { { 0.0 } }, 1.0, 1.0 };
+	Patch               patch = { { 0.0, 0.0 }, { 1.0, 1.0 }, { 0.0 }, { { 0.0 } }, 1.0, 1.0, { 0.0 }, { 0.0 }, 0.0, FALSE };
 	Hull               *hull;
 	Wet                 wet;
 	guint               k;
@@ -834,6 +874,8 @@ typedef struct
 	gboolean         displaces;   /* a static one that takes room too */
 	gboolean         seen;        /* one that is not free: @pose is */
 	gfloat           pose[16];
+	gboolean         waves;       /* the liquid makes its waves itself */
+	LrgLiquidField  *holder;      /* that does; not owned */
 	LrgBuoyancyState state;
 } Body;
 
@@ -928,6 +970,7 @@ is_shut (LrgBuoyancy    *self,
 
 static gboolean
 sample_fields (LrgBuoyancy     *self,
+               guint64          key,
                const gfloat    *point,
                LrgLiquidSample *out,
                LrgLiquidField **field)
@@ -942,7 +985,7 @@ sample_fields (LrgBuoyancy     *self,
 
 		if (self->gates->len > 0 && is_shut (self, f))
 			continue;
-		if (!lrg_liquid_field_sample (f, point, &s))
+		if (!lrg_liquid_field_sample_for (f, key, point, &s))
 			continue;
 		if (LRG_IS_LIQUID_FLOW (f))
 			(void) _lrg_liquid_flow_is_full (LRG_LIQUID_FLOW (f), point, &s.surface);
@@ -967,7 +1010,7 @@ _lrg_buoyancy_sample (LrgBuoyancy     *self,
 		return FALSE;
 	if (self->inside != NULL && self->inside (G_MAXUINT, point, out, self->inside_data))
 		return out->surface > out->floor + 1e-4f;
-	return sample_fields (self, point, out, NULL);
+	return sample_fields (self, G_MAXUINT64, point, out, NULL);
 }
 
 gboolean
@@ -975,7 +1018,22 @@ _lrg_buoyancy_sample_sea (LrgBuoyancy     *self,
                           const gfloat    *point,
                           LrgLiquidSample *out)
 {
-	return self->world != NULL && sample_fields (self, point, out, NULL);
+	return self->world != NULL && sample_fields (self, G_MAXUINT64, point, out, NULL);
+}
+
+/* The liquid @body was in gets its room back. */
+static void
+leave_field (Body  *body,
+             guint  id)
+{
+	gfloat force[3];
+	gfloat torque[3];
+
+	_lrg_liquid_room_leave (&body->room);
+	if (body->holder != NULL)
+		(void) lrg_liquid_field_hold (body->holder, id, NULL, force, torque);
+	body->holder = NULL;
+	body->waves = FALSE;
 }
 
 void
@@ -989,9 +1047,10 @@ _lrg_buoyancy_set_inside_func (LrgBuoyancy           *self,
 
 /* The body has left the liquid it was in. */
 static void
-body_dry (Body *body)
+body_dry (Body  *body,
+          guint  id)
 {
-	_lrg_liquid_room_leave (&body->room);
+	leave_field (body, id);
 	body->added = 0.0;
 	body->wet = FALSE;
 	memset (&body->state, 0, sizeof body->state);
@@ -1005,7 +1064,7 @@ release_body (LrgBuoyancy *self,
 {
 	if (!body->wet)
 		return;
-	body_dry (body);
+	body_dry (body, id);
 	lrg_dynamics_world_wake_body (self->world, id, NULL);
 }
 
@@ -1049,21 +1108,27 @@ add_rotated (gdouble       *out,
 	}
 }
 
-/* The surface over the shadow of a body; FALSE when there is none above its
- * bottom.  @room: the liquid of the ship it is in, or NULL. */
+/* The surface over the shadow of a body and the pressure under it; FALSE when there
+ * is none above its bottom.  @y: a height in the body, @fall: the gravity along y,
+ * @room: the liquid of the ship it is in, or NULL, @out_drift: how the liquid
+ * itself speeds up, or NULL. */
 static gboolean
 sample_patch (LrgBuoyancy     *self,
+              guint            id,
               const gfloat    *lo,
               const gfloat    *hi,
               gfloat           y,
+              gfloat           fall,
               const LrgLiquidSample *room,
               Patch           *patch,
-              LrgLiquidField **out_field)
+              LrgLiquidField **out_field,
+              gdouble         *out_drift)
 {
 	gboolean valid[9];
 	guint    n_valid = 0;
 	gdouble  mean = 0.0;
 	gdouble  top = -G_MAXDOUBLE;
+	gdouble  drift[3] = { 0.0, 0.0, 0.0 };
 	guint    i;
 	guint    k;
 
@@ -1074,6 +1139,8 @@ sample_patch (LrgBuoyancy     *self,
 		patch->step[k] = MAX (0.5 * (hi[k * 2] - lo[k * 2]), 1e-4);
 	}
 	patch->density = patch->viscosity = 0.0;
+	patch->moving = FALSE;
+	patch->middle = y;
 	for (i = 0; i < 9; i++)
 	{
 		LrgLiquidSample s;
@@ -1089,7 +1156,7 @@ sample_patch (LrgBuoyancy     *self,
 			valid[i] = s.surface > s.floor + 1e-4f;
 		}
 		else
-			valid[i] = sample_fields (self, p, &s, &from);
+			valid[i] = sample_fields (self, id, p, &s, &from);
 		if (!valid[i])
 			continue;
 		n_valid++;
@@ -1097,7 +1164,22 @@ sample_patch (LrgBuoyancy     *self,
 		mean += s.surface;
 		top = MAX (top, (gdouble) s.surface);
 		for (k = 0; k < 3; k++)
+		{
 			patch->velocity[i][k] = s.velocity[k];
+			drift[k] += s.acceleration[k];
+		}
+		patch->press[i] = s.surface - y;
+		patch->grow[i] = 1.0;
+		if (s.excess != 0.0f && s.surface - y > 0.02f)
+		{
+			patch->moving = TRUE;
+			patch->press[i] -= s.excess;
+			/* What is under water altogether feels how the pressure grows where
+			 * it is; what stands out of it, that there is none at the top. */
+			patch->grow[i] = s.surface > hi[1] && fall < 0.0f ? 1.0 - s.acceleration[1] / fall
+			                                                  : patch->press[i] / (s.surface - y);
+			patch->grow[i] = CLAMP (patch->grow[i], 0.0, 3.0);
+		}
 		patch->density += s.density;
 		patch->viscosity += s.viscosity;
 		if (*out_field == NULL || i == 4)
@@ -1108,16 +1190,92 @@ sample_patch (LrgBuoyancy     *self,
 	mean /= n_valid;
 	patch->density /= n_valid;
 	patch->viscosity /= n_valid;
+	for (k = 0; k < 3 && out_drift != NULL; k++)
+		out_drift[k] = drift[k] / n_valid;
 	for (i = 0; i < 9; i++)
 	{
 		/* behind the wall it leans on the liquid is as high as beside it */
 		if (!valid[i])
 		{
 			patch->surface[i] = mean;
+			patch->press[i] = mean - y;
+			patch->grow[i] = 1.0;
 			memset (patch->velocity[i], 0, sizeof patch->velocity[i]);
 		}
 	}
 	return TRUE;
+}
+
+/* Tells the liquid where the body lies in it, its outline seen from above, and
+ * adds how the waves that bodies make answer to the lift. */
+static gboolean
+tell_place (LrgLiquidField  *field,
+            guint            id,
+            LrgPhysicsShape *shape,
+            const gfloat    *m,
+            const gdouble   *com,
+            const Patch     *patch,
+            const gdouble   *rel,
+            const gdouble   *spin,
+            gdouble          dt,
+            Wet             *wet)
+{
+	LrgLiquidFloater floater;
+	gdouble          arm[3];
+	gdouble          push[3];
+	gdouble          turn[3];
+	gfloat           force[3];
+	gfloat           torque[3];
+	gfloat           lo[3];
+	gfloat           hi[3];
+	gfloat           rise;
+	gboolean         waves;
+	guint            up = 0;
+	guint            a;
+	guint            b;
+	guint            k;
+
+	lrg_physics_shape_get_local_bounds (shape, lo, hi);
+	for (k = 1; k < 3; k++)
+		if (fabsf (m[k * 4 + 1]) > fabsf (m[up * 4 + 1]))
+			up = k;
+	/* of the two axes that lie flat the longer one is its length */
+	a = (up + 1) % 3;
+	b = (up + 2) % 3;
+	if (hi[b] - lo[b] > hi[a] - lo[a])
+	{
+		k = a;
+		a = b;
+		b = k;
+	}
+	floater.half[0] = 0.5f * (hi[a] - lo[a]);
+	floater.half[1] = 0.5f * (hi[b] - lo[b]);
+	floater.heading = atan2f (m[a * 4 + 2], m[a * 4]);
+	for (k = 0; k < 3; k++)
+		floater.point[k] = 0.5f * ((lo[0] + hi[0]) * m[k] + (lo[1] + hi[1]) * m[4 + k] + (lo[2] + hi[2]) * m[8 + k]) + m[12 + k];
+	floater.volume = (gfloat) wet->volume;
+	floater.waterplane = (gfloat) wet->waterplane;
+	/* the axis that points up is square to the deck */
+	rise = copysignf (MAX (fabsf (m[up * 4 + 1]), 0.5f), m[up * 4 + 1]);
+	floater.tilt[0] = -m[up * 4] / rise;
+	floater.tilt[1] = -m[up * 4 + 2] / rise;
+	/* against the liquid, which rises and slants with its waves as well */
+	floater.next_volume = (gfloat) MAX (wet->volume - wet->waterplane * rel[1] * dt, 1e-3 * wet->volume);
+	floater.next_tilt[0] = (gfloat) (floater.tilt[0] + (spin[2] - 0.5 * (patch->velocity[5][1] - patch->velocity[3][1]) / patch->step[0]) * dt);
+	floater.next_tilt[1] = (gfloat) (floater.tilt[1] - (spin[0] + 0.5 * (patch->velocity[7][1] - patch->velocity[1][1]) / patch->step[1]) * dt);
+	waves = lrg_liquid_field_hold (field, id, &floater, force, torque);
+	for (k = 0; k < 3; k++)
+	{
+		arm[k] = floater.point[k] - com[k];
+		push[k] = isfinite (force[k]) ? force[k] : 0.0;
+	}
+	cross (arm, push, turn);
+	for (k = 0; k < 3; k++)
+	{
+		wet->lift[k] += push[k];
+		wet->lift_torque[k] += turn[k] + (isfinite (torque[k]) ? torque[k] : 0.0);
+	}
+	return waves;
 }
 
 /* Whether a flow has a body among its walls: then it makes room for itself. */
@@ -1170,6 +1328,7 @@ step_fixed (LrgBuoyancy *self,
 	gfloat           impulse[3];
 	gfloat           at[3];
 	LrgLiquidSample  room;
+	gfloat           gravity[3] = { 0.0f, 0.0f, 0.0f };
 	gdouble          speed = 0.0;
 	gboolean         rests;
 	guint            k;
@@ -1179,12 +1338,13 @@ step_fixed (LrgBuoyancy *self,
 		return;
 	for (k = 0; k < 3; k++)
 		at[k] = 0.5f * (lo[k] + hi[k]);
+	lrg_dyn_world_get_gravity (self->world, gravity);
 	/* in a ship it takes no room of the sea */
 	if ((self->inside != NULL && self->inside (id, at, &room, self->inside_data)) ||
-	    !sample_patch (self, lo, hi, at[1], NULL, &patch, &field) || (hull = get_hull (self, shape)) == NULL)
+	    !sample_patch (self, id, lo, hi, at[1], gravity[1], NULL, &patch, &field, NULL) || (hull = get_hull (self, shape)) == NULL)
 	{
 		if (body != NULL && body->wet)
-			body_dry (body);
+			body_dry (body, id);
 		if (body != NULL)
 			body->seen = FALSE;
 		return;
@@ -1211,7 +1371,7 @@ step_fixed (LrgBuoyancy *self,
 	if (wet.volume <= 0.0 || is_wall (field, hull, self->scratch, middle))
 	{
 		if (body->wet)
-			body_dry (body);
+			body_dry (body, id);
 		return;
 	}
 	for (k = 0; k < 3; k++)
@@ -1219,6 +1379,11 @@ step_fixed (LrgBuoyancy *self,
 		impulse[k] = (gfloat) (-wet.drag[k] * dt);
 		at[k] = (gfloat) middle[k];
 	}
+	/* a field that makes waves itself makes those of a lift or a crane's block too */
+	if ((body->room.field != NULL || body->holder != NULL) && body->room.field != field)
+		leave_field (body, id);
+	body->waves = field != NULL && tell_place (field, id, shape, m, middle, &patch, velocity, spin, dt, &wet);
+	body->holder = body->waves ? field : NULL;
 	_lrg_liquid_room_tell (&body->room, field, at, (gfloat) MAX (sqrt (wet.waterplane / G_PI), 0.5 * hull->diameter), impulse, wet.volume);
 	body->wet = TRUE;
 	memset (&body->state, 0, sizeof body->state);
@@ -1271,6 +1436,7 @@ step_body (LrgBuoyancy *self,
 	gdouble          radiation;
 	gdouble          still;
 	gdouble          undo;
+	gdouble          drift[3] = { 0.0, 0.0, 0.0 };     /* the liquid's acceleration */
 	gfloat           force[3];
 	gfloat           torque[3];
 	gfloat           inertia[9];
@@ -1295,7 +1461,7 @@ step_body (LrgBuoyancy *self,
 	    !liquid_is_finite3 (lo) || !liquid_is_finite3 (hi) || !(view.mass > 0.0f))
 	{
 		if (body != NULL && body->wet)
-			body_dry (body);
+			body_dry (body, id);
 		return;
 	}
 
@@ -1304,7 +1470,7 @@ step_body (LrgBuoyancy *self,
 	if (view.sleeping)
 	{
 		LrgLiquidSample s = room;
-		gboolean        has = inside ? s.surface > s.floor + 1e-4f : sample_fields (self, view.com, &s, NULL);
+		gboolean        has = inside ? s.surface > s.floor + 1e-4f : sample_fields (self, G_MAXUINT64, view.com, &s, NULL);
 
 		/* it sleeps on until the liquid rises, falls or flows */
 		if (body == NULL || !body->wet)
@@ -1318,10 +1484,10 @@ step_body (LrgBuoyancy *self,
 		lrg_dynamics_world_wake_body (self->world, id, NULL);
 	}
 
-	if (!sample_patch (self, lo, hi, view.com[1], inside ? &room : NULL, &patch, &field))
+	if (!sample_patch (self, id, lo, hi, view.com[1], view.gravity[1], inside ? &room : NULL, &patch, &field, drift))
 	{
 		if (body != NULL && body->wet)
-			body_dry (body);
+			body_dry (body, id);
 		return;
 	}
 	hull = get_hull (self, shape);
@@ -1346,7 +1512,7 @@ step_body (LrgBuoyancy *self,
 	if (wet.volume <= 0.0)
 	{
 		if (body->wet)
-			body_dry (body);
+			body_dry (body, id);
 		return;
 	}
 	share = wet.volume / hull->volume;
@@ -1426,14 +1592,23 @@ step_body (LrgBuoyancy *self,
 			/* and so may the liquid */
 			if (field != NULL && !g_ptr_array_find (self->fields, field, NULL))
 			{
-				body_dry (body);
+				body_dry (body, id);
 				return;
 			}
 		}
 	}
 
+	if ((body->room.field != NULL || body->holder != NULL) && body->room.field != field)
+		leave_field (body, id);
+	body->waves = field != NULL && tell_place (field, id, shape, m, com, &patch, rel, w, dt, &wet);
+	body->holder = body->waves ? field : NULL;
+
 	/* Waves carry off the energy of what bobs up and down: about a third of
-	 * the liquid it displaces times the frequency, an estimate. */
+	 * the liquid it displaces times the frequency, an estimate for liquid that
+	 * does not make them itself. */
+	if (body->waves)
+		radiation = 0.0;
+	else
 	{
 		gdouble v_eff = MIN (wet.volume, wet.waterplane * hull->height);
 		gdouble depth = wet.waterplane > 0.0 ? wet.volume / wet.waterplane : 1.0;
@@ -1445,14 +1620,21 @@ step_body (LrgBuoyancy *self,
 	 * have changed at the end of the step */
 	memset (a, 0, sizeof a);
 	add_rotated (a, m, hull->added, patch.density * share);
-	a[4] = MAX (a[4], added);
+	if (body->waves)
+		/* the water that goes up and down with it is in the waves too */
+		a[1] = a[3] = a[4] = a[5] = a[7] = 0.0;
+	/* what goes along with the body moves with the liquid already */
+	for (k = 0; k < 3; k++)
+		f[k] = a[k * 3] * drift[0] + a[k * 3 + 1] * drift[1] + a[k * 3 + 2] * drift[2];
+	if (!body->waves)
+		a[4] = MAX (a[4], added);
 	for (k = 0; k < 9; k++)
 		a[k] += dt * wet.k[k];
 	a[0] += view.mass;
 	a[4] += view.mass + dt * radiation + dt * dt * patch.density * MAX (gravity, 0.0) * wet.waterplane;
 	a[8] += view.mass;
 	for (k = 0; k < 3; k++)
-		f[k] = view.mass * view.gravity[k] + view.force[k] + wet.lift[k] + wet.drag[k];
+		f[k] += view.mass * view.gravity[k] + view.force[k] + wet.lift[k] + wet.drag[k];
 	f[1] -= radiation * rel[1];
 	if (!solve3 (a, f, x))
 		return;
@@ -1497,7 +1679,7 @@ step_body (LrgBuoyancy *self,
 		return;
 	lrg_dyn_world_add_quiet_force (self->world, id, force, torque);
 	/* at the top of its swing it is slow, but not at rest */
-	if (still > 0.01 || speed > 0.02)
+	if (still > (body->waves ? 0.002 : 0.01) || speed > 0.02)
 		lrg_dynamics_world_wake_body (self->world, id, NULL);
 
 	/* what the liquid gets back */
@@ -1540,7 +1722,7 @@ release_field (LrgBuoyancy    *self,
 	g_hash_table_iter_init (&iter, self->bodies);
 	while (g_hash_table_iter_next (&iter, &key, &value))
 	{
-		if (((Body *) value)->room.field == field)
+		if (((Body *) value)->room.field == field || ((Body *) value)->holder == field)
 			release_body (self, GPOINTER_TO_UINT (key), value);
 	}
 }
@@ -1555,7 +1737,7 @@ body_is_gone (gpointer key,
 
 	if (lrg_dynamics_world_get_body_kind (self->world, GPOINTER_TO_UINT (key), &kind, NULL))
 		return FALSE;
-	body_dry (value);
+	body_dry (value, GPOINTER_TO_UINT (key));
 	return TRUE;
 }
 
@@ -1735,7 +1917,7 @@ lrg_buoyancy_set_body_displaces (LrgBuoyancy *self,
 		LrgDynamicsBodyKind kind;
 
 		if (lrg_dynamics_world_get_body_kind (self->world, body, &kind, NULL) && kind == LRG_DYNAMICS_BODY_STATIC)
-			body_dry (known);
+			body_dry (known, body);
 	}
 }
 

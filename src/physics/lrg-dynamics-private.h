@@ -240,6 +240,10 @@ G_GNUC_INTERNAL gboolean lrg_dyn_world_view_body (LrgDynamicsWorld *self,
                                                   guint             body_id,
                                                   LrgDynBodyView   *out);
 
+/* The acceleration that everything falls with. */
+G_GNUC_INTERNAL void     lrg_dyn_world_get_gravity (LrgDynamicsWorld *self,
+                                                    gfloat           *out_gravity);
+
 /* Force and torque for the next substep without waking the body or keeping it
  * awake, so that what floats at rest can go to sleep. */
 G_GNUC_INTERNAL void     lrg_dyn_world_add_quiet_force (LrgDynamicsWorld *self,

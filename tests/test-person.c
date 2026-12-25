@@ -811,6 +811,51 @@ test_walk (void)
 	stage_end (&s);
 }
 
+/* Arms that swim: over the head at some time of a crawl, and as before when
+ * the share is 0 again; no number at all does no harm. */
+static void
+test_swim (void)
+{
+	Stage  s;
+	gfloat before[3], p[3], q[3], foot[3];
+	gfloat highest = -10.0f;
+	guint  i;
+
+	stage_begin (&s);
+	run (&s, 0.5f, 0.0f);
+	g_assert_true (lrg_person_component_get_bone_position (s.person, "hand.R", before));
+	for (i = 0; i < 60; i++)
+	{
+		lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_CRAWL, (gfloat) i / 60.0f, 1.0f);
+		run (&s, 1.0f / 60.0f, 0.0f);
+		lrg_person_component_get_bone_position (s.person, "hand.R", p);
+		lrg_person_component_get_bone_position (s.person, "head", q);
+		highest = MAX (highest, p[1] - q[1]);
+	}
+	g_assert_cmpfloat (highest, >, 0.1f);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_DIVE, NAN, NAN);
+	run (&s, 0.1f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", p);
+	g_assert_true (isfinite (p[0]) && isfinite (p[1]) && isfinite (p[2]));
+	/* out of the water: hands on an edge that is as high as the hips, a foot
+	 * upon it when it is as high as the shins */
+	lrg_person_component_get_bone_position (s.person, "head", q);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_CLIMB, 0.60f, 1.0f);
+	run (&s, 1.5f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", p);
+	lrg_person_component_get_bone_position (s.person, "foot.L", foot);
+	g_assert_cmpfloat_with_epsilon ((p[1] - foot[1]) / (q[1] - foot[1]), 0.60f / 0.9f, 0.08f);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_CLIMB, 0.25f, 1.0f);
+	run (&s, 0.5f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "foot.L", p);
+	g_assert_cmpfloat (p[1], >, foot[1] + 0.25f);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_TREAD, 0.0f, 0.0f);
+	run (&s, 1.0f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", p);
+	g_assert_cmpfloat_with_epsilon (p[1], before[1], 0.03f);
+	stage_end (&s);
+}
+
 static void
 test_seat (void)
 {
@@ -1716,6 +1761,7 @@ main (int   argc,
 	g_test_add_func ("/person/shipped", test_shipped);
 	g_test_add_func ("/person/document", test_person);
 	g_test_add_func ("/person/walk", test_walk);
+	g_test_add_func ("/person/swim", test_swim);
 	g_test_add_func ("/person/seat", test_seat);
 	g_test_add_func ("/person/face", test_face);
 	g_test_add_func ("/person/gaze", test_gaze);

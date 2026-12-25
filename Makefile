@@ -667,6 +667,17 @@ PUBLIC_HEADERS := \
 	src/depth/lrg-hull-component.h \
 	src/depth/lrg-hull-mount-component.h \
 	src/depth/lrg-ship-component.h \
+	src/ocean/lrg-sea.h \
+	src/ocean/lrg-sea-patch.h \
+	src/ocean/lrg-surf.h \
+	src/ocean/lrg-ocean-sound.h \
+	src/ocean/lrg-decompression.h \
+	src/ocean/lrg-swimmer.h \
+	src/ocean/lrg-ocean.h \
+	src/ocean/lrg-ocean-component.h \
+	src/ocean/lrg-swimmer-component.h \
+	src/ocean/lrg-deck-water.h \
+	src/ocean/lrg-raft-component.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1151,6 +1162,7 @@ SOURCES := \
 	src/graphics/lrg-static-batch.c \
 	src/graphics/lrg-terrain-detail.c \
 	src/graphics/lrg-water-surface.c \
+	src/graphics/lrg-water-sea.c \
 	src/graphics/lrg-grass-field.c \
 	src/graphics/lrg-tree-mesh.c \
 	src/graphics/lrg-horizon-ring.c \
@@ -1794,6 +1806,18 @@ SOURCES := \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
 	src/depth/lrg-hull-spray.c \
+	src/ocean/lrg-sea.c \
+	src/ocean/lrg-sea-patch.c \
+	src/ocean/lrg-surf.c \
+	src/ocean/lrg-ocean-sound.c \
+	src/ocean/lrg-decompression.c \
+	src/ocean/lrg-swimmer.c \
+	src/ocean/lrg-ocean.c \
+	src/ocean/lrg-ocean-component.c \
+	src/ocean/lrg-ocean-effects.c \
+	src/ocean/lrg-swimmer-component.c \
+	src/ocean/lrg-deck-water.c \
+	src/ocean/lrg-raft-component.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -3701,6 +3725,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \
