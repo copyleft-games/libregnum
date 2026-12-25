@@ -721,6 +721,7 @@ forget (LrgLiquidRenderer *self)
 {
 	Shader * const shaders[] = { &self->depth_shader, &self->loss_shader, &self->amount_shader, &self->smooth_shader, &self->shade_shader,
 		                     &self->tint_shader, &self->heat_shader };
+	Shader * const clinging[] = { &self->thick_shader, &self->form_shader, &self->even_shader, &self->lens_shader };
 	const Target   none = { 0, 0, 0 };
 	guint          i;
 
@@ -731,7 +732,15 @@ forget (LrgLiquidRenderer *self)
 			MemFree (shaders[i]->locs);
 		memset (shaders[i], 0, sizeof *shaders[i]);
 	}
-	self->balls = self->other = self->amounts = self->sprays = self->tints = self->heats = none;
+	for (i = 0; i < G_N_ELEMENTS (clinging); i++)
+	{
+		if (self->cling_ok)
+			MemFree (clinging[i]->locs);
+		memset (clinging[i], 0, sizeof *clinging[i]);
+	}
+	self->balls = self->other = self->amounts = self->sprays = self->tints = self->heats = self->thick = self->heights = none;
+	self->means = 0;
+	self->cling_tried = self->cling_ok = self->clings = FALSE;
 	self->scene.fbo = self->scene.color = self->scene.depth = 0;
 	self->scene.w = self->scene.h = 0;
 	self->vao = self->screen_vao = 0;
@@ -1461,7 +1470,6 @@ ensure_particles (LrgLiquidParticlesComponent *self,
 	}
 }
 
-/* The walls and floors, and falls, of the liquid component around it. */
 static void
 follow_angles (LrgLiquidParticlesComponent *self)
 {
@@ -1469,6 +1477,7 @@ follow_angles (LrgLiquidParticlesComponent *self)
 		lrg_liquid_particles_set_wetting (self->particles, G_MAXUINT, self->angles[0], self->angles[1]);
 }
 
+/* The walls and floors, and falls, of the liquid component around it. */
 static void
 follow_flow (LrgLiquidParticlesComponent *self,
              LrgWorld3D                  *world,
