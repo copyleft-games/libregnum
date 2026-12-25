@@ -258,6 +258,8 @@ plough (const LrgGlanceCase *about,
 	const gdouble  planing = _lrg_ballistics_k (about->rules, BALLISTICS_PLANING);
 	const gdouble  speed = hypot (groove->u, groove->w);
 	const gdouble  came = groove->w;
+	/* It comes nose first: of its body only lies on the face what is under it by then. */
+	const gdouble  slope = MAX (came / speed, 1e-6);
 	/* some 40 steps down, by how deep it gets if it only presses, as a ball or as a bar */
 	const gdouble  presses = MAX (bears + planing * 0.5 * density * speed * speed, 1.0);
 	const gdouble  ball = came * sqrt (load->mass / (G_PI * presses * d));
@@ -271,13 +273,14 @@ plough (const LrgGlanceCase *about,
 		const gdouble half = MIN (y, 0.5 * d);
 		const gdouble chord = 2.0 * sqrt (MAX (d * half - half * half, 0.0));
 		const gdouble ram = 0.5 * density * (groove->u * groove->u + groove->w * groove->w);
-		gdouble       under = G_PI / 8.0 * chord * chord + chord * flat;
+		const gdouble lies = MIN (flat, y / slope);
+		gdouble       under = G_PI / 8.0 * chord * chord + chord * lies;
 		gdouble       up;
 		gdouble       back;
 
 		/* on its way up it is only pushed where fresh material comes under it */
 		if (groove->w < 0.0)
-			under *= MIN (groove->y * groove->u / (-groove->w * (flat + 0.5 * d)), 1.0);
+			under *= MIN (groove->y * groove->u / (-groove->w * (lies + 0.5 * d)), 1.0);
 		up = groove->y > 0.0 ? (bears + planing * ram) * under : 0.0;
 		back = groove->y > 0.0 ? (bears + ram) * segment (d, y) + rubs * bears * under : 0.0;
 		{
@@ -352,7 +355,12 @@ law_groove (const LrgGlanceCase *about,
 		return TRUE;
 	if (!about->liquid)
 	{
-		lrg_touch_init (&touch, &about->comes, &about->struck);
+		LrgTouchSide struck = about->struck;
+
+		/* where nobody said how hard it is: as hard as it is against this one */
+		if (isnan (struck.hardness) && bears > 0.0)
+			struck.hardness = bears;
+		lrg_touch_init (&touch, &about->comes, &struck);
 		if (!(friction >= 0.0) || !isfinite (friction))
 			friction = touch.friction >= 0.0 && isfinite (touch.friction) ? touch.friction : 0.4;
 		yields = lrg_touch_get_yield_speed (&touch, load->mass, 0.5 * d);
