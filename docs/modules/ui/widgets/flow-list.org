@@ -46,7 +46,7 @@ When the model replaces items (=items-changed= with as many added as removed), t
 :PROPERTIES:
 :CUSTOM_ID: flow-list-end
 :END:
-With =stick-to-end= the list starts at its end and stays there while items are appended; up to three at a time slide in. Scrolling up stops the following, reaching the end resumes it. =at-end= (=lrg_flow_list_get_at_end()=, with =notify::at-end=) tells when to show a "jump to latest" button.
+With =stick-to-end= the list starts at its end and stays there while items are appended; up to three at a time slide in. Scrolling up stops the following, reaching the end resumes it. Further up such a list holds the last row shown when the model changes above it, so older items may come in anywhere above, also below a first row that stays (the divider of a day), without moving what is read. =at-end= (=lrg_flow_list_get_at_end()=, with =notify::at-end=) tells when to show a "jump to latest" button.
 
 ** Scrolling
 :PROPERTIES:

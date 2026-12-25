@@ -25,6 +25,17 @@ void _lrg_canvas_apply_pointer_transform (gfloat *x,
                                           gfloat *y);
 
 /*
+ * _lrg_canvas_input_alt_held:
+ * @left: the left Alt key is down
+ * @right: the right Alt key is down
+ *
+ * Whether that is an Alt of shortcuts; the right one is not when the keys
+ * latched so far showed it to be an AltGr.
+ */
+gboolean _lrg_canvas_input_alt_held (gboolean left,
+                                     gboolean right);
+
+/*
  * Hooks for the UI inspector (lrg-ui-inspector.c). @self is an
  * LrgCanvas; the struct tag keeps this header free of lrg-canvas.h.
  *

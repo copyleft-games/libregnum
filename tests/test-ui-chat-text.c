@@ -18,6 +18,8 @@
  * Helpers
  * ========================================================================== */
 
+#include "core/lrg-platform-private.h"
+
 /* no_font: layouts need a font; skip where the machine has none */
 static gboolean
 no_font (void)
@@ -640,6 +642,12 @@ test_area_moving (void)
 	entry_down (&e);
 }
 
+static const gchar *
+swapped_names (GrlKey key)
+{
+	return key == GRL_KEY_C ? "v" : key == GRL_KEY_V ? "c" : NULL;
+}
+
 static void
 test_area_clipboard (void)
 {
@@ -659,6 +667,31 @@ test_area_clipboard (void)
 	lrg_text_area_set_cursor (e.area, 3);
 	g_assert_true (lrg_text_area_paste (e.area));
 	g_assert_cmpstr (lrg_text_area_get_text (e.area), ==, " mecopy");
+
+	/* the older keys do the same */
+	lrg_text_area_select (e.area, 0, 3);
+	send_key (e.canvas, GRL_KEY_INSERT, LRG_INPUT_MODIFIER_CTRL);
+	lrg_text_area_set_cursor (e.area, 7);
+	send_key (e.canvas, GRL_KEY_INSERT, LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_cmpstr (lrg_text_area_get_text (e.area), ==, " mecopy me");
+	lrg_text_area_select (e.area, 0, 7);
+	send_key (e.canvas, GRL_KEY_DELETE, LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_cmpstr (lrg_text_area_get_text (e.area), ==, " me");
+	/* nothing selected: an ordinary Delete, the clipboard stays */
+	lrg_text_area_set_cursor (e.area, 0);
+	send_key (e.canvas, GRL_KEY_DELETE, LRG_INPUT_MODIFIER_SHIFT);
+	send_key (e.canvas, GRL_KEY_INSERT, LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_cmpstr (lrg_text_area_get_text (e.area), ==, " mecopyme");
+
+	/* Ctrl+letter is the letter of the layout: here C and V changed places */
+	_lrg_platform_set_key_names (swapped_names);
+	lrg_text_area_set_text (e.area, "one");
+	lrg_text_area_select (e.area, 0, 3);
+	send_key (e.canvas, GRL_KEY_V, LRG_INPUT_MODIFIER_CTRL);
+	lrg_text_area_set_cursor (e.area, 3);
+	send_key (e.canvas, GRL_KEY_C, LRG_INPUT_MODIFIER_CTRL);
+	g_assert_cmpstr (lrg_text_area_get_text (e.area), ==, "oneone");
+	_lrg_platform_set_key_names (NULL);
 
 	/* what is pasted is cleaned: line ends, escapes, NULs */
 	lrg_text_area_set_text (e.area, "");
@@ -1002,6 +1035,93 @@ test_flow_anchor (void)
 }
 
 static void
+count_notify (GObject    *object,
+              GParamSpec *pspec,
+              guint      *count)
+{
+	(*count)++;
+}
+
+/* The day's divider stays the first row while older messages of the same day
+ * come in below it: what is read keeps its place */
+static void
+test_flow_older_below_divider (void)
+{
+	Flow   f;
+	guint  first;
+	guint  last;
+	gfloat before;
+	guint  i;
+
+	flow_up (&f, 60, TRUE);
+	lrg_flow_list_scroll_to (f.list, 0, 0.0f, FALSE);
+	frames (f.canvas, 2);
+	g_assert_true (lrg_flow_list_get_visible_range (f.list, &first, &last));
+	g_assert_cmpuint (first, ==, 0);
+	g_assert_cmpuint (last, >, 4);
+	before = row_top (&f, 3);
+
+	{
+		g_autoptr(GPtrArray) page = g_ptr_array_new_with_free_func (g_object_unref);
+
+		for (i = 0; i < 40; i++)
+			g_ptr_array_add (page, flow_item (&f, 25.0f + (gfloat) (i % 5) * 9.0f));
+		g_list_store_splice (f.store, 1, 0, page->pdata, page->len);
+	}
+	frames (f.canvas, 3);
+	g_assert_cmpfloat (row_top (&f, 43), ==, before);
+	check_rows (&f);
+
+	/* another page, while the first one is still scrolled through */
+	lrg_flow_list_scroll_to (f.list, 0, 0.0f, FALSE);
+	frames (f.canvas, 2);
+	before = row_top (&f, 2);
+	flow_add (&f, 1, 90.0f);
+	flow_add (&f, 1, 30.0f);
+	frames (f.canvas, 3);
+	g_assert_cmpfloat (row_top (&f, 4), ==, before);
+
+	/* a change that takes the last row away as well */
+	lrg_flow_list_get_visible_range (f.list, &first, &last);
+	g_list_store_splice (f.store, first + 1, last - first + 5, NULL, 0);
+	frames (f.canvas, 3);
+	check_rows (&f);
+	flow_down (&f);
+}
+
+/* Every way of leaving and reaching the end is told, once */
+static void
+test_flow_at_end_notify (void)
+{
+	Flow  f;
+	guint count = 0;
+
+	flow_up (&f, 100, TRUE);
+	g_signal_connect (f.list, "notify::at-end", G_CALLBACK (count_notify), &count);
+	lrg_flow_list_scroll_to (f.list, 10, 0.0f, FALSE);
+	g_assert_false (lrg_flow_list_get_at_end (f.list));
+	g_assert_cmpuint (count, ==, 1);
+	frames (f.canvas, 2);
+	g_assert_cmpuint (count, ==, 1);
+	lrg_flow_list_scroll_to_end (f.list, FALSE);
+	g_assert_true (lrg_flow_list_get_at_end (f.list));
+	g_assert_cmpuint (count, ==, 2);
+	frames (f.canvas, 2);
+	g_assert_cmpuint (count, ==, 2);
+
+	/* the scrollbar: press on the thumb, drag it to the top */
+	pointer (f.canvas, 296.0f, 390.0f, FALSE, FALSE, FALSE);
+	pointer (f.canvas, 296.0f, 390.0f, TRUE, TRUE, FALSE);
+	pointer (f.canvas, 296.0f, 5.0f, FALSE, TRUE, FALSE);
+	g_assert_false (lrg_flow_list_get_at_end (f.list));
+	g_assert_cmpuint (count, ==, 3);
+	pointer (f.canvas, 296.0f, 5.0f, FALSE, FALSE, TRUE);
+	frames (f.canvas, 2);
+	g_assert_cmpuint (count, ==, 3);
+	flow_down (&f);
+}
+
+static void
 test_flow_rebind (void)
 {
 	Flow       f;
@@ -1114,6 +1234,8 @@ main (int   argc,
 	g_test_add_func ("/ui/flow-list/virtual", test_flow_virtual);
 	g_test_add_func ("/ui/flow-list/stick", test_flow_stick);
 	g_test_add_func ("/ui/flow-list/anchor", test_flow_anchor);
+	g_test_add_func ("/ui/flow-list/older-below-divider", test_flow_older_below_divider);
+	g_test_add_func ("/ui/flow-list/at-end-notify", test_flow_at_end_notify);
 	g_test_add_func ("/ui/flow-list/rebind", test_flow_rebind);
 	g_test_add_func ("/ui/flow-list/few-rows", test_flow_few_rows);
 	g_test_add_func ("/ui/flow-list/glide", test_flow_glide);

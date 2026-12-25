@@ -60,7 +60,7 @@ effects:
 :END:
 1. *Capture*: =begin_capture()= binds the processor's target 0; the scene draws into it; =end_capture()= rebinds the previous target.
 2. *Chain*: every enabled effect, lowest priority first, reads the previous image and writes the other ping-pong target, blending off (HDR values and alpha pass through).
-3. *Composite*: =render()= draws the result over the bound target, alpha blended and scaled to it.
+3. *Composite*: =render()= draws the result over the bound target, alpha blended and scaled to it. Over the window it covers the whole of it whatever the monitor's scale; a camera or scale set around =render()= does not move it.
 
 Renderers that own their scene target call =lrg_post_processor_process()= instead and draw the returned texture themselves.
 

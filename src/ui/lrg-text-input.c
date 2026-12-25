@@ -30,6 +30,7 @@
 #include "lrg-text-input.h"
 #include "lrg-canvas.h"
 #include "../lrg-log.h"
+#include "../core/lrg-platform.h"
 #include "../tween/lrg-spring.h"
 #include <raylib.h>
 #include <math.h>
@@ -909,6 +910,10 @@ handle_key (LrgTextInput      *self,
     gint     s1;
     gboolean has_sel = selection_range (self, &s0, &s1);
 
+    /* Ctrl+C is the key with the C on it, wherever the layout has it */
+    if (ctrl)
+        key = lrg_platform_get_layout_key (key);
+
     switch (key)
     {
     case GRL_KEY_LEFT:
@@ -944,8 +949,21 @@ handle_key (LrgTextInput      *self,
                            self->cursor_position, NULL);
         return TRUE;
 
+    case GRL_KEY_INSERT:
+        /* the older keys: Ctrl+Insert copies, Shift+Insert pastes */
+        if (ctrl == shift)
+            break;
+        if (ctrl)
+            lrg_text_input_copy_clipboard (self);
+        else
+            lrg_text_input_paste_clipboard (self);
+        return TRUE;
+
     case GRL_KEY_DELETE:
-        if (has_sel)
+        /* Shift+Delete cuts; with nothing selected it is a Delete */
+        if (shift && !ctrl && has_sel)
+            lrg_text_input_cut_clipboard (self);
+        else if (has_sel)
             replace_range (self, s0, s1, NULL);
         else if (self->cursor_position < n)
             replace_range (self, self->cursor_position,
@@ -1103,16 +1121,14 @@ lrg_text_input_handle_event (LrgWidget        *widget,
             gunichar          codepoint;
             gchar             buf[8];
             gint              len;
-            LrgInputModifiers mods = lrg_ui_event_get_modifiers (event);
 
             if (!self->focused)
                 return FALSE;
 
-            /* Ctrl shortcuts are not text (AltGr = Ctrl+Alt still is) */
-            if ((mods & LRG_INPUT_MODIFIER_CTRL) && !(mods & LRG_INPUT_MODIFIER_ALT))
-                return FALSE;
-
-            /* Reject control characters; everything printable,
+            /* No look at the modifiers: a character that came is text. The
+             * window delivers none for a shortcut, and one made with AltGr,
+             * or typed right before a Ctrl went down, may carry them.
+             * Reject control characters; everything printable,
              * including non-ASCII, is inserted as-is */
             codepoint = lrg_ui_event_get_codepoint (event);
             if (codepoint == 0 || g_unichar_iscntrl (codepoint) ||
@@ -2043,6 +2059,22 @@ lrg_text_input_set_preedit (LrgTextInput *self,
         self->preedit_cursor = (gint) at;
     }
     touch (self);
+}
+
+/**
+ * lrg_text_input_get_preedit:
+ * @self: an #LrgTextInput
+ *
+ * Returns: (transfer none) (nullable): what an input method is composing
+ *
+ * Since: 0.37.0
+ */
+const gchar *
+lrg_text_input_get_preedit (LrgTextInput *self)
+{
+    g_return_val_if_fail (LRG_IS_TEXT_INPUT (self), NULL);
+
+    return self->preedit;
 }
 
 /**
