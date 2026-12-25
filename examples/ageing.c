@@ -1910,7 +1910,7 @@ main (int   argc,
 		return 1;
 	}
 	/* nothing of this goes on in a game that does not ask for it */
-	lrg_ageing_settings_set_all (lrg_ageing_settings_get_default (), 1.0);
+	(void) lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "decay, heat", NULL);
 	if (numbers)
 		return fire ? print_fire () : print_years ();
 	memset (&stage, 0, sizeof stage);

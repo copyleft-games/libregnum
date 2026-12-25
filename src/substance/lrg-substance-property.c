@@ -25,6 +25,7 @@ typedef struct
 {
 	LrgSubstanceProperty *definition;
 	SubstanceRule        *rule;
+	gboolean              of_file;        /* with the lock held */
 } Slot;
 
 static GRWLock     lock;
@@ -254,6 +255,7 @@ same (const LrgSubstanceProperty *a,
 
 static guint
 declare (const LrgSubstanceProperty  *wanted,
+         gboolean                     of_file,
          GError                     **error)
 {
 	LrgSubstanceProperty        *definition;
@@ -302,7 +304,8 @@ declare (const LrgSubstanceProperty  *wanted,
 	g_rw_lock_writer_lock (&lock);
 	property = GPOINTER_TO_UINT (g_hash_table_lookup (by_name, definition->name));
 	there = property != 0 ? slot_of (property)->definition : NULL;
-	if (there != NULL && there->declared)
+	if (there != NULL && there->declared && !(of_file && slot_of (property)->of_file && !(same (there, definition) &&
+	                                          strcmp (there->meaning, definition->meaning) == 0)))
 	{
 		if (!same (there, definition))
 		{
@@ -325,6 +328,7 @@ declare (const LrgSubstanceProperty  *wanted,
 		else
 		{
 			g_steal_pointer (&rule);
+			slot_of (property)->of_file = of_file;
 			g_atomic_int_inc (&generation);
 		}
 	}
@@ -339,7 +343,15 @@ lrg_substance_property_register (const LrgSubstanceProperty  *self,
 	g_return_val_if_fail (self != NULL, 0);
 	g_return_val_if_fail (error == NULL || *error == NULL, 0);
 	ensure ();
-	return declare (self, error);
+	return declare (self, FALSE, error);
+}
+
+guint
+_lrg_substance_property_declare_of_file (const LrgSubstanceProperty  *wanted,
+                                         GError                     **error)
+{
+	ensure ();
+	return declare (wanted, TRUE, error);
 }
 
 guint
@@ -473,7 +485,7 @@ typedef struct
 static const struct
 {
 	const gchar *group;
-	Row          rows[28];
+	Row          rows[32];
 } table[] = {
 	{ "general", {
 		{ "class", "", 0, 0, 0, 0, NAN, NULL, "what kind of thing it is: metal, wood, stone, ...", "kind family" },
@@ -483,7 +495,8 @@ static const struct
 		{ "grain-size", "m", 1e-9, 10, 1e-7, 0.2, NAN, NULL, "of the grains of loose stuff and stone", NULL },
 	} },
 	{ "strength", {
-		{ "stiffness", "Pa", 1e-3, 1e14, 100, 1.3e12, NAN, NULL, "Young's modulus, along the grain", "youngs-modulus young-modulus modulus elastic-modulus elasticity e-modulus" },
+		{ "stiffness", "Pa", 1e-3, 1e14, 100, 1.3e12, NAN, NULL, "Young's modulus, along the grain, as long as it is hardly bent", "youngs-modulus young-modulus modulus elastic-modulus elasticity e-modulus" },
+		{ "stretched-stiffness", "Pa", 1e-3, 1e14, 100, 1.3e12, NAN, "stiffness", "the same just before it tears: skin and rubber stiffen", "linear-modulus" },
 		{ "poisson-ratio", "1", -1, 0.5, -0.5, 0.5, 0.3, NULL, "how much thinner it gets when it is pulled", "poisson poissons-ratio" },
 		{ "shear-stiffness", "Pa", 1e-3, 1e14, 30, 6e11, NAN, "!stiffness / (2 * (1 + poisson-ratio))", "shear modulus", "shear-modulus g-modulus" },
 		{ "bulk-stiffness", "Pa", 1e-3, 1e15, 30, 1e12, NAN, "!stiffness / (3 * (1 - 2 * poisson-ratio))", "how it resists being pressed from all sides", "bulk-modulus" },
@@ -557,7 +570,7 @@ static const struct
 		{ "surface-energy-apolar", "J/m2", 0, 10, 0.005, 0.1, 0.03, NULL, "the part of its surface energy that oil feels too", NULL },
 		{ "swelling", "1", 0, 100, 0, 5, 0.0, NULL, "volume gained when full of water", NULL },
 		{ "corrosion-rate", "m/s", 0, 1, 0, 1e-10, 0.0, NULL, "lost from a face outdoors inland in the first year", "rust-rate" },
-		{ "corrosion-rate-sea", "m/s", 0, 1, 0, 1e-9, NAN, "corrosion-rate", "the same under sea water", NULL },
+		{ "corrosion-rate-sea", "m/s", 0, 1, 0, 1e-9, NAN, "4.5 * corrosion-rate", "the same under sea water", NULL },
 		{ "electrode-potential", "V", -5, 5, -1.7, 0.4, NAN, NULL, "in sea water, against calomel; the lower of two is eaten", "galvanic-potential" },
 		{ "rot-rate", "1/s", 0, 1, 0, 1e-6, 0.0, NULL, "share of its mass lost when damp, warm and in air", "decay-rate" },
 	} },
@@ -661,7 +674,7 @@ register_builtins (void)
 				rule++;
 			}
 			p->rule = g_strdup (rule);
-			if (declare (p, &error) == 0)
+			if (declare (p, FALSE, &error) == 0)
 				g_error ("LrgSubstance: %s", error->message);
 		}
 	g_atomic_pointer_set (&builder, NULL);

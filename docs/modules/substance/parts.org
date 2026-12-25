@@ -1,0 +1,119 @@
+* Switching parts on
+:PROPERTIES:
+:CUSTOM_ID: substance-parts
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Parts
+#+end_quote
+
+Every part of the material system is off until you switch it on. A game that says nothing looks, sounds, saves and costs as before. Each part has a switch, a factor (how strong or how fast) and settings of its own, and works without the others.
+
+| Part | What it does |
+|------+--------------|
+| =weight= | things weigh what they are made of |
+| =friction= | two that touch rub and bounce by both their materials |
+| =breaking= | what a load does: bend, dent, crack, tear, shatter |
+| =drops= | beads and films of liquid on surfaces |
+| =soaking= | things take up water, drip and dry |
+| =decay= | [[file:ageing.org][what years do]]: rust, rot, brittle plastic, frost, paint |
+| =heat= | [[file:heating.org][warmth goes through things]]; they soften, melt, char, burn |
+| =joints= | glue, nails, screws and seams hold as much as they can |
+| =change= | one material becomes another: clay brick, dough bread |
+
+A switch does something as soon as the engine has the part; those of [[file:../../epics/materials.org][the epic]] arrive one after the other.
+
+** In files
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-files
+:END:
+For a whole project in =project.ryaml=, for a level in its =.rlevel=, at the root of the file:
+
+#+begin_src yaml
+materials:
+  weight: on
+  decay: 10                      # on, ten times as fast
+  heat: { factor: 2, on: off }   # off, and twice as fast for whoever switches it on
+#+end_src
+
+For one thing and everything below it, a component:
+
+#+begin_src yaml
+nodes:
+  - name: Old gate
+    components:
+    - {type: material-parts3d, props: {parts: "decay: 100, weight: off"}}
+#+end_src
+
+- =on=, =off= or a factor; ={ }= holds a factor and settings, and switches on unless it says =on: off= or =on: unsaid=.
+- =materials: on= is all of them; =all= stands for those not named beside it: ={ all: on, decay: off }=.
+- A name nobody knows is kept, and the log says which there are.
+
+** In the editor
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-editor
+:END:
+The line *On in this level* at the foot of the panel *Materials* (when it is high enough for it) holds the same text for the level that is open; Enter takes it, and it can be undone (=lrg_editor_materials_panel_set_level_parts()=). A thing gets the component =material-parts3d= in the inspector.
+
+** Who decides
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-order
+:END:
+The nearest that says anything: the thing, the entities above it, the level, the game's code, the project file. On each step what code says goes before what a file says. Switch, factor and settings are looked for apart, so a project may say how fast things rust and one level that they do.
+
+** From code and scripts
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-code
+:END:
+#+begin_src c
+static void
+a_rusty_gate (LrgWorld3D  *world,
+              LrgEntity3D *gate)
+{
+	/* the game, this level, this thing */
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "weight", LRG_SUBSTANCE_SWITCH_ON);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), "decay", LRG_SUBSTANCE_SWITCH_ON);
+	lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (gate)), "decay", 100.0);
+
+	g_print ("%s\n", lrg_substance_part_is_on (G_OBJECT (gate), "decay") ? "it rusts" : "it does not");
+}
+#+end_src
+
+#+begin_src python
+parts = Libregnum.SubstanceParts.get_default()
+parts.set_text("weight, decay: 10")
+#+end_src
+
+=lrg_substance_parts_set_text()=, =lrg_substance_parts_get_text()=, =lrg_substance_parts_set_setting()=, =lrg_substance_parts_get()=, =lrg_substance_parts_peek()= and =lrg_substance_parts_new()= do the rest; =lrg_level_get_material_parts()= is what a level file says, =lrg_substance_parts_load_yaml()= and =lrg_substance_parts_to_yaml()= are for files of your own.
+
+** Writing a part
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-write
+:END:
+Register it with the constants of its laws, whose real values are what counts when nobody says anything, and ask for each thing:
+
+#+begin_src c
+static void
+learn_to_decay (void)
+{
+	lrg_substance_part_register ("decay", "rust and rot");
+	lrg_substance_part_register_setting ("decay", "sea", "1", 1.0, "how much faster by the sea");
+}
+
+static gdouble
+speed_of (GObject *thing)
+{
+	if (!lrg_substance_part_is_on (thing, "decay"))
+		return 0.0;
+	return lrg_substance_part_get_factor (thing, "decay") * lrg_substance_part_get_setting (thing, "decay", "sea");
+}
+#+end_src
+
+Keep the answers and ask again when =lrg_substance_parts_get_generation()= is another number. =lrg_substance_part_get_state()= tells "off" from "nobody said anything". =lrg_substance_part_list()=, =lrg_substance_part_list_settings()= and =lrg_substance_part_describe()= are for editors. All of it belongs to the thread that steps the world.
+
+** What needs no switch
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-none
+:END:
+- [[file:index.org][The library]] is read when somebody asks for a material, not before.
+- Each function of [[file:code.org::#substance-bridge][the bridge]] does one thing for whoever calls it; the engine calls none.
+- Numbers, rules, classes and pairs are changed by [[file:files.org::#substance-places][files of the same name]] in a project, mod or level.

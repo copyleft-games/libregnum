@@ -16,8 +16,8 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "../lrg-types.h"
+#include "../ecs/lrg-component.h"
 #include "lrg-ageing.h"
-#include "lrg-ageing-settings-component.h"
 #include "lrg-heating.h"
 
 G_BEGIN_DECLS
@@ -25,15 +25,15 @@ G_BEGIN_DECLS
 #define LRG_TYPE_AGEING_COMPONENT (lrg_ageing_component_get_type ())
 
 LRG_AVAILABLE_IN_ALL
-G_DECLARE_FINAL_TYPE (LrgAgeingComponent, lrg_ageing_component, LRG, AGEING_COMPONENT, LrgAgeingSettingsComponent)
+G_DECLARE_FINAL_TYPE (LrgAgeingComponent, lrg_ageing_component, LRG, AGEING_COMPONENT, LrgComponent)
 
 /**
  * lrg_ageing_component_new:
  *
  * `ageing3d`: a thing of "material" and "thickness" that has been in "climate" for "years"
- * and gets older by "years-per-second".  It has all settings of
- * #LrgAgeingSettingsComponent, for itself alone; as long as neither they nor the level nor
- * the project switch something on it does nothing.  With "tints" what is drawn beside it
+ * and gets older by "years-per-second".  It does nothing until the part "decay" or "heat"
+ * is on for its entity (#LrgSubstanceParts): beside it with `material-parts3d`, for the
+ * level or for the project.  With "tints" what is drawn beside it
  * takes the colour of its rust, patina, fading or char.
  *
  * Returns: (transfer full): a component of steel, 5 mm
@@ -48,7 +48,7 @@ LrgAgeingComponent * lrg_ageing_component_new (void);
  * @self: an #LrgAgeingComponent
  *
  * Returns: (transfer none) (nullable): the thing as it ages, up to date to the day; %NULL
- *   while all that goes by years is off, or its material does not exist
+ *   while "decay" is off, or its material does not exist
  *
  * Since: 0.36
  */
@@ -60,7 +60,7 @@ LrgAgeing * lrg_ageing_component_get_ageing (LrgAgeingComponent *self);
  * @self: an #LrgAgeingComponent
  *
  * What heats it is set there (lrg_heating_set_face(), lrg_heating_join_fire()); it stands
- * in the air of its room when the level has an `air-flow3d` and "heat-to-air" is on.
+ * in the air of its room when the level has an `air-flow3d` and "heat-to-air" is not 0.
  *
  * Returns: (transfer none) (nullable): the thing as it is heated; %NULL while "heat" is off
  *

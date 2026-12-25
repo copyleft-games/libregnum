@@ -265,7 +265,7 @@ main (int   argc,
 {
 	g_test_init (&argc, &argv, NULL);
 	/* everything is off until somebody wants it (test-ageing-settings.c) */
-	lrg_ageing_settings_set_all (lrg_ageing_settings_get_default (), 1.0);
+	(void) lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "decay, heat", NULL);
 	g_test_add_func ("/ageing-library/all", test_all);
 	g_test_add_func ("/ageing-library/eurocodes", test_eurocodes);
 	g_test_add_func ("/ageing-library/condition", test_condition);

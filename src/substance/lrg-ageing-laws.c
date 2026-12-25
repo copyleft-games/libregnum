@@ -252,7 +252,9 @@ pitting_change (LrgAgeing     *thing,
  * The dose of Thelandersson and others (2011; VTT W181, equation 5), a simpler form
  * of Brischke and Rapp's (2008): the square of the moisture by 0.30, times the
  * temperature by 30 degrees; none below 20 to 25 % of water, as they say it should
- * be, and none in the heat of more than 40 degrees.  "rot-delay" is the dose until
+ * be, and none in the heat of more than 40 degrees.  "rot-rate" is that of a post in the
+ * earth, at some 20 degrees and wet through ("rot-reference"), where the dose goes on at
+ * two thirds of the best speed.  "rot-delay" is the dose until
  * it begins to show, 325 days for spruce (Isaksson and others 2013), and from there
  * on "rot-rate" is the share of its mass that goes; Viitanen's 0.0068 % an hour for
  * pine in wet warm air are 1.9e-8 a second.  A hundredth of the mass costs four of
@@ -277,10 +279,14 @@ rot_rate (LrgAgeing             *thing,
 }
 
 static gdouble
-rot_lost (const gdouble *n,
+rot_lost (LrgAgeing     *thing,
+          const gdouble *n,
           gdouble        amount)
 {
-	return 1.0 - exp (-n[0] * MAX (amount - ageing_or (n[1], 325.0 * DAY), 0.0));
+	const gdouble *set = _lrg_ageing_get_values (thing);
+	const gdouble  there = ageing_within (set[SET_ROT_REFERENCE] / MAX (set[SET_ROT_WARM], 0.1), 1e-3, 1.0);
+
+	return 1.0 - exp (-n[0] / there * MAX (amount - ageing_or (n[1], 325.0 * DAY), 0.0));
 }
 
 static gdouble
@@ -290,7 +296,7 @@ rot_change (LrgAgeing     *thing,
             const gchar   *property,
             gdouble        value)
 {
-	const gdouble lost = rot_lost (n, amount);
+	const gdouble lost = rot_lost (thing, n, amount);
 	gint          c;
 
 	if (lost <= 0.0)

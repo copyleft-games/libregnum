@@ -9,7 +9,8 @@ compressive-strength: 5 kPa
 strain-at-break: 0.3
 toughness: 1 kPa m^1/2
 hardness: 10 kPa
-friction: 0.26
+friction: 0.23
+friction-at-rest: 0.26
 conductivity: 0.06 W/(m K)
 ignition-point: 209 C
 burning-heat: 9.4 MJ/kg
@@ -22,7 +23,8 @@ color: "#d3b566"
 sources:
   FSRI Materials and Products Database (materials.fsri.org), Straw: density
   "FSRI Materials and Products Database, Straw, micro calorimeter, 8.7 to 9.9 MJ/kg": ignition-point, burning-heat, char-share
-  engineeringtoolbox.com/friction-coefficients-d_778.html, on cast iron and aluminium: friction
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on cast iron and aluminium, at rest: friction-at-rest
   "guess: pressed slabs have 0.09": conductivity
   "guess: a year or two on a wet field": rot-rate
   guess: porosity, stiffness, tensile-strength, compressive-strength, strain-at-break, toughness, hardness, ash-share, water-capacity, water-angle, color
+  "guess: some nine tenths of what it is at rest": friction

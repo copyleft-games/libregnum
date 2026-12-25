@@ -275,7 +275,7 @@ test_wood_wetness (void)
 
 static const SubstanceNumber spruce[] = {
 	/* Viitanen: 0.0068 % an hour; Isaksson and others: 325 days */
-	{ "density", 420.0, { { 0 } } }, { "rot-rate", 1.9e-8, { { 0 } } }, { "rot-delay", 325.0 * DAY, { { 0 } } }, { "bending-strength", 70e6, { { 0 } } },
+	{ "density", 420.0, { { 0 } } }, { "rot-rate", 1.9e-8 * 20.0 / 30.0, { { 0 } } }, { "rot-delay", 325.0 * DAY, { { 0 } } }, { "bending-strength", 70e6, { { 0 } } },
 	{ NULL, 0.0, { { 0 } } }
 };
 
@@ -797,11 +797,11 @@ test_own_law (void)
 	all = lrg_ageing_law_list ();
 	g_assert_cmpuint (all->len, ==, 12);
 	g_assert_true (lrg_ageing_law_find ("curse") == LRG_AGEING_LAW (law));
-	/* a law of a game's own is off as well until it is switched on */
+	/* one that is not wanted here does nothing, while the others go on */
+	lrg_ageing_settings_set (lrg_ageing_settings_get_default (), "curse", 0.0);
 	lrg_ageing_look (a, 1.0);
 	g_assert_cmpfloat (lrg_ageing_get_amount (a, "curse", NULL), ==, 0.0);
-	lrg_ageing_settings_set (lrg_ageing_settings_get_default (), "curse", 1.0);
-	lrg_ageing_settings_set (lrg_ageing_settings_get_default (), "hex", 1.0);
+	lrg_ageing_settings_unset (lrg_ageing_settings_get_default (), "curse");
 	lrg_ageing_look (a, 5 * LRG_YEAR);
 	lrg_ageing_look (plate, 5 * LRG_YEAR);
 	amount = lrg_ageing_get_amount (a, "curse", NULL);
@@ -941,7 +941,7 @@ main (int   argc,
 {
 	g_test_init (&argc, &argv, NULL);
 	/* everything is off until somebody wants it (test-ageing-settings.c) */
-	lrg_ageing_settings_set_all (lrg_ageing_settings_get_default (), 1.0);
+	(void) lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "decay, heat", NULL);
 	g_test_add_func ("/ageing/air", test_air);
 	g_test_add_func ("/ageing/water", test_water);
 	g_test_add_func ("/ageing/spared", test_spared);

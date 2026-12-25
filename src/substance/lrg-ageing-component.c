@@ -25,7 +25,9 @@
 
 struct _LrgAgeingComponent
 {
-	LrgAgeingSettingsComponent parent_instance;
+	LrgComponent       parent_instance;
+
+	LrgAgeingSettings *settings;     /* of its entity */
 
 	gchar       *material;
 	gchar       *climate;
@@ -45,12 +47,12 @@ struct _LrgAgeingComponent
 	LrgMaterial *tinted;
 };
 
-G_DEFINE_FINAL_TYPE (LrgAgeingComponent, lrg_ageing_component, LRG_TYPE_AGEING_SETTINGS_COMPONENT)
+G_DEFINE_FINAL_TYPE (LrgAgeingComponent, lrg_ageing_component, LRG_TYPE_COMPONENT)
 
 enum
 {
-	/* the settings have the numbers up to SET_N */
-	PROP_MATERIAL = SET_N + 1,
+	PROP_0,
+	PROP_MATERIAL,
 	PROP_THICKNESS,
 	PROP_FACES,
 	PROP_AREA,
@@ -93,6 +95,7 @@ forget (LrgAgeingComponent *self)
 	untint (self);
 	g_clear_object (&self->ageing);
 	g_clear_object (&self->heating);
+	g_clear_object (&self->settings);
 }
 
 /* the thing takes the colour that years or a fire gave it */
@@ -129,10 +132,16 @@ tint (LrgAgeingComponent *self)
 static void
 make (LrgAgeingComponent *self)
 {
-	LrgAgeingSettings *settings = lrg_ageing_settings_component_get_settings (LRG_AGEING_SETTINGS_COMPONENT (self));
-	const gdouble     *on = _lrg_ageing_settings_get_values (settings);
+	LrgAgeingSettings *settings;
+	const gdouble     *on;
 	LrgSubstance      *stuff;
-	const gboolean     ages = _lrg_ageing_settings_ages (settings);
+	gboolean           ages;
+
+	if (self->settings == NULL)
+		self->settings = lrg_ageing_settings_new ((GObject *) lrg_component_get_entity (LRG_COMPONENT (self)));
+	settings = self->settings;
+	on = _lrg_ageing_settings_get_values (settings);
+	ages = _lrg_ageing_settings_ages (settings);
 
 	if (isnan (self->time))
 		self->time = self->years;
@@ -229,6 +238,14 @@ lrg_ageing_component_fixed_update (LrgComponent *component,
 	}
 }
 
+/* another entity may have other parts on */
+static void
+lrg_ageing_component_attached (LrgComponent *component,
+                               LrgEntity3D  *entity)
+{
+	forget (LRG_AGEING_COMPONENT (component));
+}
+
 static void
 lrg_ageing_component_world_exited (LrgComponent *component,
                                    LrgWorld3D   *world)
@@ -316,6 +333,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	object_class->get_property = lrg_ageing_component_get_property;
 	object_class->set_property = lrg_ageing_component_set_property;
 	component_class->fixed_update = lrg_ageing_component_fixed_update;
+	component_class->attached_entity = lrg_ageing_component_attached;
 	component_class->world_exited = lrg_ageing_component_world_exited;
 
 	/**

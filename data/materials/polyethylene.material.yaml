@@ -40,4 +40,4 @@ sources:
   "guess: a little less than at rest": friction
   "guess: little before it melts, though soft from 70 C on": softening-point
   guess: poisson-ratio, toughness, color
-  Tewarson, SFPE Handbook, yields of well ventilated fires, from memory: soot-share
+  "guess: Tewarson, SFPE Handbook, yields of well ventilated fires, not looked up": soot-share

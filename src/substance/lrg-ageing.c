@@ -190,7 +190,7 @@ allow (LrgAgeing *self,
 	{
 		Entry *entry = &g_array_index (self->entries, Entry, i);
 
-		entry->allowed = lrg_ageing_settings_get (self->settings, _lrg_ageing_law_get_slot_name (entry->slot));
+		entry->allowed = _lrg_ageing_settings_get_law (self->settings, _lrg_ageing_law_get_slot_name (entry->slot));
 	}
 	self->settings_stamp = stamp;
 }

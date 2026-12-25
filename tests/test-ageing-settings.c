@@ -4,8 +4,9 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Nothing of time and heat goes on until somebody switches it on; each part does so by
- * itself; and it can be said for a project, a level and a single thing.
+ * Nothing of time and heat goes on until "decay" or "heat" is switched on
+ * (LrgSubstanceParts), for a project, a level or a single thing; each law and each thing
+ * heat does works without the others.
  */
 
 #include <glib.h>
@@ -63,7 +64,6 @@ test_off (void)
 {
 	static const gchar * const   stuffs[] = { "mild-steel", "oak", "marble", "polypropylene", "concrete", "copper", "aluminium", "paper" };
 	static const gchar * const   asked[] = { "density", "tensile-strength", "strain-at-break", "red", "green", "blue", "thickness" };
-	const gchar * const         *parts = lrg_ageing_settings_list_parts ();
 	const gfloat                 min[3] = { -2.0f, -2.0f, -2.0f }, size[3] = { 8.0f, 8.0f, 8.0f }, middle[3] = { 1.5f, 1.5f, 1.5f };
 	g_autoptr(LrgAirGrid)        grid = lrg_air_grid_new (min, size, 0.25f);
 	g_autoptr(LrgAirSnapshot)    snap = NULL;
@@ -78,14 +78,8 @@ test_off (void)
 	gdouble                      had[LRG_AIR_N_SPECIES], has[LRG_AIR_N_SPECIES], before, after;
 	guint                        i, k;
 
-	for (i = 0; parts[i] != NULL; i++)
-	{
-		gdouble fallback = -1.0;
-
-		g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_get_default (), parts[i]), ==, 0.0);
-		g_assert_nonnull (lrg_ageing_settings_describe (parts[i], NULL, &fallback));
-		g_assert_cmpfloat (fallback, ==, 0.0);
-	}
+	g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_get_default (), "decay"), ==, 0.0);
+	g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_get_default (), "heat"), ==, 0.0);
 	while (lrg_air_grid_update (grid))
 		;
 	snap = lrg_air_grid_ref_snapshot (grid);
@@ -155,7 +149,9 @@ test_laws_alone (void)
 		g_autoptr(LrgAgeing)         thing = NULL;
 		g_autoptr(LrgAgeing)         slow = NULL;
 
-		lrg_ageing_settings_set (only, of[i].law, 1.0);
+		lrg_ageing_settings_set (only, "decay", 1.0);
+		for (k = 0; k < G_N_ELEMENTS (of); k++)
+			lrg_ageing_settings_set (only, of[k].law, k == i ? 1.0 : 0.0);
 		thing = old (of[i].stuff, of[i].climate, only, 20.0);
 		for (k = 0; k < G_N_ELEMENTS (of); k++)
 			if (k == i)
@@ -163,11 +159,11 @@ test_laws_alone (void)
 			else
 				g_assert_cmpfloat (lrg_ageing_get_amount (thing, of[k].law, NULL), ==, 0.0);
 		/* ten times as fast is ten times the years, but for the order of the seasons */
-		lrg_ageing_settings_set (only, of[i].law, 10.0);
+		lrg_ageing_settings_set (only, i % 2 == 0 ? of[i].law : "decay", 10.0);
 		slow = old (of[i].stuff, of[i].climate, only, 2.0);
 		g_assert_cmpfloat_with_epsilon (lrg_ageing_get_amount (slow, of[i].law, NULL) / lrg_ageing_get_amount (thing, of[i].law, NULL), 1.0, 1e-3);
 		/* switched off again: what has happened stays, and no more comes */
-		lrg_ageing_settings_set (only, of[i].law, 0.0);
+		lrg_ageing_settings_set (only, i % 2 == 0 ? of[i].law : "decay", 0.0);
 		{
 			const gdouble had = lrg_ageing_get_amount (thing, of[i].law, NULL);
 
@@ -181,10 +177,12 @@ static void
 heat_only (LrgAgeingSettings *settings,
            const gchar       *part)
 {
-	lrg_ageing_settings_set_all (settings, 0.0);
+	static const gchar * const all[] = { "melting", "charring", "burning", "glowing", "heat-cracks", "scale" };
+	guint                      i;
+
 	lrg_ageing_settings_set (settings, "heat", 1.0);
-	if (part != NULL)
-		lrg_ageing_settings_set (settings, part, 1.0);
+	for (i = 0; i < G_N_ELEMENTS (all); i++)
+		lrg_ageing_settings_set (settings, all[i], g_strcmp0 (part, all[i]) == 0 ? 1.0 : 0.0);
 }
 
 static void
@@ -267,12 +265,11 @@ test_heat_alone (void)
 static void
 test_numbers (void)
 {
-	const gchar * const         *names = lrg_ageing_settings_list_numbers ();
 	g_autoptr(LrgAgeingSettings) set = lrg_ageing_settings_new (NULL);
 	g_autoptr(LrgAgeing)         plate = NULL;
 	guint                        i;
 
-	lrg_ageing_settings_set (set, "corrosion", 1.0);
+	lrg_ageing_settings_set (set, "decay", 1.0);
 	for (i = 0; i < 2; i++)
 	{
 		/* paint keeps rust off only when coats count */
@@ -308,75 +305,75 @@ test_numbers (void)
 		dry = old ("mild-steel", "splash", set, 10.0);
 		g_assert_cmpfloat (lrg_ageing_get_amount (dry, "corrosion", NULL), <, 0.9 * lrg_ageing_get_amount (wet, "corrosion", NULL));
 	}
-	for (i = 0; names[i] != NULL; i++)
+	/* all of them are known to the parts, with a meaning and a real value */
+	for (i = 0; i < 2; i++)
 	{
-		const gchar *unit = NULL;
-		gdouble      fallback = 0.0;
+		const gchar  *part = i == 0 ? "decay" : "heat";
+		g_auto(GStrv) names = lrg_substance_part_list_settings (part);
+		guint         k;
 
-		g_assert_nonnull (lrg_ageing_settings_describe (names[i], &unit, &fallback));
-		g_assert_nonnull (unit);
-		g_assert_cmpfloat (fallback, >, 0.0);
-		g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_get_default (), names[i]), ==, fallback);
+		g_assert_cmpuint (g_strv_length (names), >, 10);
+		for (k = 0; names[k] != NULL; k++)
+		{
+			g_autofree gchar *meaning = lrg_substance_part_describe (part, names[k]);
+
+			g_assert_nonnull (meaning);
+			g_assert_cmpfloat (lrg_substance_part_get_setting (NULL, part, names[k]), >, 0.0);
+			g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_get_default (), names[k]), ==, lrg_substance_part_get_setting (NULL, part, names[k]));
+		}
 	}
-	g_assert_null (lrg_ageing_settings_describe ("nonsense", NULL, NULL));
 }
 
+/* What the parts say of a thing is what counts for it, and the other way round. */
 static void
-test_files (void)
+test_parts (void)
 {
-	g_autoptr(LrgAgeingSettings) project = lrg_ageing_settings_new (NULL);
-	g_autoptr(LrgAgeingSettings) level = lrg_ageing_settings_new (project);
-	g_autoptr(LrgAgeingSettings) again = lrg_ageing_settings_new (NULL);
+	g_autoptr(LrgWorld3D)        world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)       gate = lrg_entity3d_new_with_name ("gate");
+	g_autoptr(LrgAgeingSettings) set = lrg_ageing_settings_new (G_OBJECT (gate));
+	g_autoptr(LrgAgeingSettings) own = lrg_ageing_settings_new (NULL);
+	LrgSubstanceParts           *of_level = lrg_substance_parts_ensure (G_OBJECT (world));
 	g_autoptr(GError)            error = NULL;
-	g_autofree gchar            *text = NULL;
-	static const gchar * const   broken[] = { "ageing: 3", "ageing: { rot: much }", "ageing: { rot: -1 }", "ageing: { rot: [1] }", "- a", "ageing: { rot: nan }", "a: [" };
-	guint                        i;
 
-	g_assert_true (lrg_ageing_settings_load_data (project, "project: {name: x}\nageing:\n  corrosion: 10\n  rot: on\n  sun: off\n  fire-point: 0.004\n", &error));
+	lrg_world3d_add_entity (world, gate);
+	g_assert_true (lrg_substance_parts_set_text (of_level, "decay: { factor: 10, rot: 0, water-splash: 6 }, heat: { fire-point: 0.004 }", &error));
 	g_assert_no_error (error);
-	g_assert_cmpfloat (lrg_ageing_settings_get (level, "corrosion"), ==, 10.0);
-	g_assert_cmpfloat (lrg_ageing_settings_get (level, "rot"), ==, 1.0);
-	g_assert_cmpfloat (lrg_ageing_settings_get (level, "fire-point"), ==, 0.004);
-	g_assert_cmpfloat (lrg_ageing_settings_get (level, "heat"), ==, 0.0);
-	g_assert_false (lrg_ageing_settings_is_set (level, "rot"));
-	/* the level knows better, and forgets it again */
-	lrg_ageing_settings_set (level, "rot", 0.0);
-	g_assert_cmpfloat (lrg_ageing_settings_get (level, "rot"), ==, 0.0);
-	g_assert_cmpfloat (lrg_ageing_settings_get (project, "rot"), ==, 1.0);
-	lrg_ageing_settings_unset (level, "rot");
-	g_assert_cmpfloat (lrg_ageing_settings_get (level, "rot"), ==, 1.0);
-	lrg_ageing_settings_set (level, "rot", NAN);
-	g_assert_false (lrg_ageing_settings_is_set (level, "rot"));
-	text = lrg_ageing_settings_to_data (project);
-	g_assert_cmpstr (text, ==, "ageing:\n  corrosion: 10\n  fire-point: 0.0040000000000000001\n  rot: 1\n  sun: 0\n");
-	g_assert_true (lrg_ageing_settings_load_data (again, text, NULL));
-	g_assert_cmpfloat (lrg_ageing_settings_get (again, "corrosion"), ==, 10.0);
-	/* a project that says nothing, and what is broken */
-	g_assert_true (lrg_ageing_settings_load_data (again, "project: {name: x}\nphysics: {gravity: 3}\n", NULL));
-	g_assert_false (lrg_ageing_settings_is_set (again, "physics"));
-	for (i = 0; i < G_N_ELEMENTS (broken); i++)
-	{
-		g_autoptr(GError) why = NULL;
-
-		if (lrg_ageing_settings_load_data (again, broken[i], &why))
-			g_error ("taken: %s", broken[i]);
-		g_assert_nonnull (why);
-	}
-	g_assert_cmpfloat (lrg_ageing_settings_get (again, "rot"), ==, 1.0);
+	g_assert_cmpfloat (lrg_ageing_settings_get (set, "decay"), ==, 10.0);
+	g_assert_cmpfloat (lrg_ageing_settings_get (set, "rot"), ==, 0.0);
+	g_assert_cmpfloat (lrg_ageing_settings_get (set, "corrosion"), ==, 1.0);
+	g_assert_cmpfloat (lrg_ageing_settings_get (set, "water-splash"), ==, 6.0);
+	g_assert_cmpfloat (lrg_ageing_settings_get (set, "fire-point"), ==, 0.004);
+	/* the thing knows better, and forgets it again */
+	lrg_ageing_settings_set (set, "rot", 2.0);
+	lrg_ageing_settings_set (set, "heat", 0.0);
+	g_assert_cmpfloat (lrg_substance_part_get_setting (G_OBJECT (gate), "decay", "rot"), ==, 2.0);
+	g_assert_false (lrg_substance_part_is_on (G_OBJECT (gate), "heat"));
+	g_assert_cmpfloat (lrg_substance_part_get_setting (G_OBJECT (world), "decay", "rot"), ==, 0.0);
+	lrg_ageing_settings_unset (set, "rot");
+	lrg_ageing_settings_unset (set, "heat");
+	g_assert_cmpfloat (lrg_ageing_settings_get (set, "rot"), ==, 0.0);
+	g_assert_cmpfloat (lrg_ageing_settings_get (set, "heat"), ==, 1.0);
+	lrg_ageing_settings_set (set, "rot", NAN);
+	g_assert_cmpfloat (lrg_ageing_settings_get (set, "rot"), ==, 0.0);
+	/* what belongs to nobody has nothing of the level */
+	g_assert_cmpfloat (lrg_ageing_settings_get (own, "decay"), ==, 0.0);
+	lrg_ageing_settings_set (own, "decay", 3.0);
+	g_assert_cmpfloat (lrg_ageing_settings_get (own, "decay"), ==, 3.0);
+	g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_get_default (), "decay"), ==, 0.0);
 }
 
 static const gchar level_text[] =
 	"type: level\n"
 	"name: old\n"
-	"nodes:\n"
 	"%s"
+	"nodes:\n"
 	"  - name: Plate\n"
 	"    guid: a7000000-0000-4000-8000-000000000001\n"
 	"    visual: {kind: primitive, primitive: cube, material: {color: [0.6, 0.6, 0.6, 1]}}\n"
 	"    components: [{type: ageing3d, props: {material: mild-steel, thickness: 0.004, climate: sea, years: 20, years-per-second: 10, tints: true}}]\n"
 	"  - name: Spared\n"
 	"    guid: a7000000-0000-4000-8000-000000000002\n"
-	"    components: [{type: ageing3d, props: {material: mild-steel, thickness: 0.004, climate: sea, years: 20, corrosion: 0}}]\n";
+	"    components: [{type: ageing3d, props: {material: mild-steel, thickness: 0.004, climate: sea, years: 20}}, {type: material-parts3d, props: {parts: \"decay: off\"}}]\n";
 
 static LrgAgeingComponent *
 component_of (LrgWorld3D  *world,
@@ -389,14 +386,15 @@ component_of (LrgWorld3D  *world,
 static void
 test_level (void)
 {
-	static const gchar * const in_level[3] = { "", "  - name: Time\n    guid: a7000000-0000-4000-8000-000000000003\n    components: [{type: ageing-settings3d, props: {corrosion: 1}}]\n", "" };
-	static const gchar * const in_project[3] = { "project: {name: x}\n", "project: {name: x}\n", "project: {name: x}\nageing: {corrosion: on, heat: on}\n" };
+	static const gchar * const in_level[4] = { "", "materials: { decay: on }\n", "", "" };
+	static const gchar * const in_project[4] = { "project: {name: x}\n", "project: {name: x}\n", "project: {name: x}\nmaterials: {decay: on, heat: on}\n",
+	                                             /* the next project says nothing again */ "project: {name: y}\n" };
 	g_autofree gchar          *folder = g_dir_make_tmp ("lrg-ageing-XXXXXX", NULL);
 	g_autofree gchar          *level_path = g_build_filename (folder, "old.rlevel", NULL);
 	g_autofree gchar          *project_path = g_build_filename (folder, "project.ryaml", NULL);
 	guint                      i, k;
 
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < 4; i++)
 	{
 		g_autofree gchar     *text = g_strdup_printf (level_text, in_level[i]);
 		g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
@@ -416,7 +414,7 @@ test_level (void)
 		looked = lrg_mesh_renderer_component_get_material (LRG_MESH_RENDERER_COMPONENT (drawn));
 		for (k = 0; k < 60; k++)
 			lrg_world3d_step (world, 1.0f / 60.0f);
-		if (i == 0)
+		if (i == 0 || i == 3)
 		{
 			/* nothing is made, nothing is drawn otherwise */
 			g_assert_null (lrg_ageing_component_get_ageing (plate));
@@ -442,7 +440,7 @@ test_level (void)
 		else
 			g_assert_null (lrg_ageing_component_get_heating (plate));
 		/* and off again: the look is as it was */
-		g_object_set (plate, "corrosion", 0.0, "heat", 0.0, NULL);
+		g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_ensure (G_OBJECT (lrg_world3d_find_by_name (world, "Plate"))), "decay: off, heat: off", NULL));
 		lrg_world3d_step (world, 1.0f / 60.0f);
 		g_assert_null (lrg_ageing_component_get_ageing (plate));
 		g_assert_true (lrg_mesh_renderer_component_get_material (LRG_MESH_RENDERER_COMPONENT (drawn)) == looked);
@@ -467,7 +465,7 @@ test_small (void)
 	LrgHeatBooks                 books, *books_copy;
 	LrgSurroundings              january, july, *copy;
 
-	lrg_ageing_settings_set_all (all, 1.0);
+	lrg_ageing_settings_set (all, "decay", 1.0);
 	/* square root of time: four years are twice one, in one step or in two */
 	g_assert_cmpfloat_with_epsilon (lrg_ageing_rate_after (&rate, 0.0, 4.0), 200e-6, 1e-12);
 	g_assert_cmpfloat_with_epsilon (lrg_ageing_rate_after (&rate, lrg_ageing_rate_after (&rate, 0.0, 1.5), 2.5), 200e-6, 1e-12);
@@ -516,50 +514,23 @@ test_small (void)
 	g_assert_null (lrg_heat_books_copy (NULL));
 }
 
-/* Made in code: a level, its settings, a thing in it, and what it asks. */
+/* Made in code, and with a material that does not exist. */
 static void
-test_components (void)
+test_component (void)
 {
-	g_autoptr(LrgWorld3D)                 world = lrg_world3d_new ();
-	g_autoptr(LrgEntity3D)                keeper = lrg_entity3d_new_with_name ("keeper");
-	g_autoptr(LrgEntity3D)                entity = lrg_entity3d_new_with_name ("thing");
-	g_autoptr(LrgAgeingSettingsComponent) time = lrg_ageing_settings_component_new ();
-	g_autoptr(LrgAgeingComponent)         thing = lrg_ageing_component_new ();
-	g_autofree gchar                     *folder = g_dir_make_tmp ("lrg-ageing-XXXXXX", NULL);
-	g_autofree gchar                     *path = g_build_filename (folder, "time.yaml", NULL);
-	g_autoptr(GError)                     error = NULL;
-	gdouble                               value;
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)        entity = lrg_entity3d_new_with_name ("thing");
+	g_autoptr(LrgAgeingComponent) thing = lrg_ageing_component_new ();
 
-	g_assert_true (lrg_ageing_settings_get_for_world (NULL) == lrg_ageing_settings_get_default ());
-	g_assert_true (lrg_ageing_settings_get_for_world (world) == lrg_ageing_settings_get_default ());
-	lrg_entity3d_add_component (keeper, LRG_COMPONENT (time));
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (thing));
 	lrg_world3d_add_entity (world, entity);
-	/* what a single thing says is not for the level */
-	g_object_set (thing, "rot", 1.0, NULL);
-	g_assert_null (lrg_ageing_settings_component_find (world));
-	lrg_world3d_add_entity (world, keeper);
-	g_assert_true (lrg_ageing_settings_component_find (world) == time);
-	g_assert_true (lrg_ageing_settings_get_for_world (world) == lrg_ageing_settings_component_get_settings (time));
-	g_assert_true (g_file_set_contents (path, "ageing: {corrosion: 3, coats: on}\n", -1, NULL));
-	g_assert_true (lrg_ageing_settings_load_file (lrg_ageing_settings_component_get_settings (time), path, &error));
-	g_assert_no_error (error);
-	g_object_get (time, "corrosion", &value, NULL);
-	g_assert_cmpfloat (value, ==, 3.0);
-	g_object_get (time, "rot", &value, NULL);
-	g_assert_cmpfloat (value, ==, -1.0);
-	/* the thing has that of the level, and its own */
-	g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_component_get_settings (LRG_AGEING_SETTINGS_COMPONENT (thing)), "corrosion"), ==, 3.0);
-	g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_component_get_settings (LRG_AGEING_SETTINGS_COMPONENT (thing)), "rot"), ==, 1.0);
+	g_assert_null (lrg_ageing_component_get_ageing (thing));
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (entity)), "decay", LRG_SUBSTANCE_SWITCH_ON);
 	g_assert_nonnull (lrg_ageing_component_get_ageing (thing));
-	/* a material that does not exist makes nothing, and breaks nothing */
+	g_assert_null (lrg_ageing_component_get_heating (thing));
 	g_object_set (thing, "material", "unobtainium", NULL);
 	g_assert_null (lrg_ageing_component_get_ageing (thing));
 	lrg_world3d_step (world, 1.0f / 60.0f);
-	g_assert_false (lrg_ageing_settings_load_file (lrg_ageing_settings_component_get_settings (time), "/nowhere/at.all", &error));
-	g_assert_nonnull (error);
-	(void) g_remove (path);
-	(void) g_rmdir (folder);
 }
 
 /* Settings without sense: nothing breaks, and the books are kept. */
@@ -567,7 +538,9 @@ static void
 test_random (void)
 {
 	static const gdouble         odd[] = { 0.0, 1e-9, 0.1, 1.0, 3.0, 50.0, 1e6, 1e12 };
-	const gchar * const         *lists[2] = { lrg_ageing_settings_list_parts (), lrg_ageing_settings_list_numbers () };
+	g_auto(GStrv)                decay = lrg_substance_part_list_settings ("decay");
+	g_auto(GStrv)                heat = lrg_substance_part_list_settings ("heat");
+	gchar                      **lists[2] = { decay, heat };
 	static const gchar * const   stuffs[] = { "mild-steel", "oak", "polypropylene", "aluminium", "window-glass", "concrete", "paper" };
 	g_autoptr(GRand)             rand = g_rand_new_with_seed (26);
 	guint                        round, i, k;
@@ -582,7 +555,8 @@ test_random (void)
 		LrgHeatBooks                 b, was;
 		gdouble                      there, whole;
 
-		lrg_ageing_settings_set_all (set, 1.0);
+		lrg_ageing_settings_set (set, "decay", 1.0);
+		lrg_ageing_settings_set (set, "heat", 1.0);
 		for (k = 0; k < 2; k++)
 			for (i = 0; lists[k][i] != NULL; i++)
 				if (g_rand_int_range (rand, 0, 4) == 0)
@@ -604,7 +578,7 @@ test_random (void)
 		there = b.solid + b.char_left + b.ash + b.water + b.melt + b.slag + b.steam + b.smoke + b.burnt + b.char_burnt;
 		if (!(fabs (there / whole - 1.0) < 1e-6))
 		{
-			g_autofree gchar *text = lrg_ageing_settings_to_data (set);
+			g_autofree gchar *text = lrg_substance_parts_get_text (lrg_substance_parts_ensure (G_OBJECT (set)));
 
 			g_error ("%s: %g kg of %g with\n%s", stuff, there, whole, text);
 		}
@@ -653,10 +627,10 @@ main (int   argc,
 	g_test_add_func ("/ageing-settings/laws-alone", test_laws_alone);
 	g_test_add_func ("/ageing-settings/heat-alone", test_heat_alone);
 	g_test_add_func ("/ageing-settings/numbers", test_numbers);
-	g_test_add_func ("/ageing-settings/files", test_files);
+	g_test_add_func ("/ageing-settings/parts", test_parts);
 	g_test_add_func ("/ageing-settings/level", test_level);
 	g_test_add_func ("/ageing-settings/small", test_small);
-	g_test_add_func ("/ageing-settings/components", test_components);
+	g_test_add_func ("/ageing-settings/component", test_component);
 	g_test_add_func ("/ageing-settings/random", test_random);
 	g_test_add_func ("/ageing-settings/cost", test_cost);
 	return g_test_run ();

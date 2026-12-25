@@ -45,4 +45,4 @@ sources:
   accudynetest.com/polytable_01.html, polypropylene: water-angle, water-angle-spread
   ineos.com, Typical Engineering Properties of Polypropylene, a day under water, less than that: water-capacity
   guess: toughness, color, pyrolysis-energy, sun-dose
-  Tewarson, SFPE Handbook, yields of well ventilated fires, from memory: soot-share
+  "guess: Tewarson, SFPE Handbook, yields of well ventilated fires, not looked up": soot-share

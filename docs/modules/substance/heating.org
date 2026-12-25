@@ -16,16 +16,21 @@ Five materials over burning oil (=examples/ageing --fire=).
 :PROPERTIES:
 :CUSTOM_ID: heating-settings
 :END:
-As with [[file:ageing.org::#ageing-settings][what years do]], in the same block, level node, component and class:
+All of this is the part =heat= of [[file:parts.org][the switches of the material system]]; the factor is how fast. What may come of heat are settings of it, 1 when nobody says anything:
 
-| Part | |
-|------+-|
-| =heat= | heat goes through things; the others need it |
-| =melting=, =charring=, =burning=, =glowing= | each by itself: something may char and smoke and never burn |
-| =heat-cracks=, =scale= | glass that breaks; oxide and its colours on steel |
-| =heat-to-fire=, =heat-to-air=, =heat-to-liquid=, =to-condition= | what the thing gives to and takes from the rest of the world |
+#+begin_src yaml
+materials:
+  heat: { factor: 2, burning: 0 }    # twice as fast; things char and smoke and never burn
+#+end_src
 
-Fires, air and liquids stay as they are for whatever is not joined to them.
+| Setting | 0 for |
+|---------+-------|
+| =melting=, =charring=, =burning=, =glowing= | nothing of that kind; =charring= and =glowing= are speeds |
+| =heat-cracks=, =scale= | glass that does not break; no oxide and none of its colours on steel |
+| =heat-to-fire=, =heat-to-air=, =heat-to-liquid= | what the thing gives to and takes from the rest of the world |
+| =fire-point=, =flame-air=, =glow-rate= and others | constants |
+
+Fires, air and liquids stay as they are for whatever is not joined to them. [[file:ageing.org::#ageing-settings][More on settings]].
 
 ** A thing in a fire
 :PROPERTIES:
@@ -71,4 +76,4 @@ beam_in_a_fire (LrgSubstance *oak)
 - Flames are a rate and a warmth at the face, no gas that moves; what they look like is up to the game.
 - Unburnt smoke is split into soot, methane, carbon monoxide and dioxide and water so that carbon, hydrogen and oxygen are kept. Four tenths of the oxygen as water and three parts of monoxide to one of dioxide are a guess.
 - Melt runs off as a film that is as thick as gravity and its viscosity leave it (Nusselt). A pool that burns is not reckoned.
-- Yields of soot are Tewarson's from memory; the files say where each number is from.
+- Yields of soot, and density and viscosity of molten steel and aluminium, are guesses of the size handbooks have: their sources could not be read.

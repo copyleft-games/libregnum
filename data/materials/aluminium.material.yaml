@@ -53,4 +53,4 @@ sources:
   guess: softening-point, color
   ISO 9223:2012 equations 1 to 4: corrosion-salt-share, corrosion-sulphur-power, corrosion-sulphur-damp, corrosion-salt-power, corrosion-salt-damp, corrosion-salt-warm, corrosion-cold, corrosion-hot
   ISO 9224:2012 table 2, B1: corrosion-slowing
-  Assael and others 2006, liquid aluminium, from memory: melt-density, melt-viscosity
+  "guess: Assael and others 2006, liquid aluminium, not looked up": melt-density, melt-viscosity

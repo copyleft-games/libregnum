@@ -69,7 +69,8 @@
  *   pitting-point           K      colder than this it has none
  *
  * Years (each has the law of its name or stands beside it)
- *   rot-rate                1/s    share of its mass lost at 30 C and 30 % of water
+ *   rot-rate                1/s    share of its mass lost by a post in the earth, some 20 C and
+ *                                  wet through (setting "rot-reference")
  *   rot-delay               s      so long in these conditions before it shows
  *   sun-dose                J/m2   sunlight until it stretches half as far
  *   sun-energy              J/mol  Arrhenius' energy of that.  Not known: 30e3

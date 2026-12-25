@@ -19,7 +19,7 @@ softening-point: 150 C
 melts-into: none
 emissivity: 0.91
 water-capacity: 0.47
-water-uptake: 0.1 kg/(m2 s^1/2)
+water-uptake: 0.18 kg/(m2 s^1/2)
 color: "#e4e0d6"
 dust-color: "#f4f2ec"
 chunk-size: 0.15 m
@@ -31,9 +31,10 @@ sources:
   engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
   engineeringtoolbox.com/specific-heat-solids-d_154.html, gypsum: heat-capacity
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, plaster board: emissivity
+  Mukhopadhyaya and others 2007, Buildings X (web.ornl.gov), table 4, exterior grade, 625 kg/m3: water-uptake
   "guess: pores left when solid gypsum weighs 2300 kg/m3": porosity
   "guess: from 900 to 1800 m/s of sound in it (PMC7288319)": stiffness
   "guess: a third of the bending strength, wet as that": tensile-strength
   "guess: wet as when bent": compressive-strength
   "guess: gypsum loses its water between 100 and 150 C": softening-point
-  guess: hardness, strain-at-break, toughness, melts-into, water-uptake, color, dust-color, chunk-size
+  guess: hardness, strain-at-break, toughness, melts-into, color, dust-color, chunk-size

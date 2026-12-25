@@ -36,4 +36,4 @@ sources:
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, PVC: emissivity
   accudynetest.com/polytable_01.html, PVC, advancing 91.9, receding 75.3: water-angle, water-angle-spread
   guess: toughness, color
-  Tewarson, SFPE Handbook, yields of well ventilated fires, from memory: soot-share
+  "guess: Tewarson, SFPE Handbook, yields of well ventilated fires, not looked up": soot-share

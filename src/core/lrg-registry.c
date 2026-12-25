@@ -72,6 +72,7 @@
 #include "../person/lrg-person-component.h"
 #include "../world3d/components/lrg-sculpt-component.h"
 #include "../air/lrg-air-surface-component.h"
+#include "../substance/lrg-substance-parts.h"
 #include "../air/lrg-air-component.h"
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-shot-profile.h"
@@ -92,7 +93,7 @@
 #include "../depth/lrg-sea-column-component.h"
 #include "../depth/lrg-ship-component.h"
 #include "../substance/lrg-ageing-component.h"
-#include "../substance/lrg-ageing-settings-component.h"
+#include "../substance/lrg-ageing-settings-private.h"
 #include "../ocean/lrg-ocean-component.h"
 #include "../ocean/lrg-swimmer-component.h"
 #include "../ocean/lrg-raft-component.h"
@@ -583,6 +584,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "deformable3d",              lrg_deformable_component_get_type },
     { "sculpt3d",                  lrg_sculpt_component_get_type },
     { "groom3d",                   lrg_groom_component_get_type },
+    { "material-parts3d",          lrg_substance_parts_component_get_type },
     { "air-surface3d",             lrg_air_surface_component_get_type },
     { "air3d",                     lrg_air_component_get_type },
     { "air-sound3d",               lrg_air_sound_component_get_type },
@@ -608,7 +610,6 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "dew3d",                     lrg_dew_component_get_type },
     { "bond-source3d",             lrg_bond_source_component_get_type },
     { "sea-column3d",              lrg_sea_column_component_get_type },
-    { "ageing-settings3d",         lrg_ageing_settings_component_get_type },
     { "ageing3d",                  lrg_ageing_component_get_type },
     { "ship3d",                    lrg_ship_component_get_type },
     { "hull3d",                    lrg_hull_component_get_type },
@@ -746,6 +747,9 @@ lrg_registry_register_builtin (LrgRegistry *self)
     guint i;
 
     g_return_if_fail (LRG_IS_REGISTRY (self));
+
+    /* what can be set of the parts "decay" and "heat", for whoever lists it */
+    _lrg_ageing_settings_learn ();
 
     /* Fill only the gaps; existing names win. */
     added = 0;

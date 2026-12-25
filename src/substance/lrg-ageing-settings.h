@@ -4,8 +4,11 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * What of time and heat goes on in a game, how fast, and by which constants: for a
- * project, a level and a single thing.  Everything is off until somebody switches it on.
+ * The constants of what years and heat do.  Whether anything of it happens, and how fast,
+ * is said to LrgSubstanceParts, for a project, a level or a thing: the parts are "decay"
+ * and "heat", and these constants are their settings:
+ *
+ *   materials: { decay: { factor: 10, rot: 0, water-splash: 6 }, heat: on }
  */
 
 #pragma once
@@ -16,8 +19,6 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
-#include "../lrg-types.h"
-#include "../world3d/lrg-world3d.h"
 
 G_BEGIN_DECLS
 
@@ -28,26 +29,22 @@ G_DECLARE_FINAL_TYPE (LrgAgeingSettings, lrg_ageing_settings, LRG, AGEING_SETTIN
 
 /**
  * lrg_ageing_settings_new:
- * @parent: (nullable): what counts where nothing is set here: those of the level for
- *   a thing, those of the project for a level; %NULL for the default ones
+ * @thing: (nullable): whose they are: an #LrgEntity3D, an #LrgWorld3D or another object,
+ *   for which #LrgSubstanceParts is asked; %NULL for some that belong to nobody else,
+ *   above which there is only the game and the project
  *
- * Settings are numbers by name.  A part ("corrosion", "rot", "melting": see
- * lrg_ageing_settings_list_parts()) has its speed: 0 is off, 1 as in life, 10 ten times
- * as fast.  The others are the constants of the laws (lrg_ageing_settings_list_numbers())
- * with the real ones as defaults.  A law that a game registers is a part by its name.
- *
- * Returns: (transfer full): settings in which nothing is set
+ * Returns: (transfer full): what #LrgSubstanceParts has for @thing, now and later
  *
  * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
-LrgAgeingSettings * lrg_ageing_settings_new (LrgAgeingSettings *parent);
+LrgAgeingSettings * lrg_ageing_settings_new (GObject *thing);
 
 /**
  * lrg_ageing_settings_get_default:
  *
- * Those of the project, for all that has none of its own.  In them every part is off
- * until the game, or the `ageing:` block of its `project.ryaml`, switches it on.
+ * Those of the game as a whole (lrg_substance_parts_get_default()), for all that has none
+ * of its own.
  *
  * Returns: (transfer none): the default ones
  *
@@ -59,11 +56,14 @@ LrgAgeingSettings * lrg_ageing_settings_get_default (void);
 /**
  * lrg_ageing_settings_set:
  * @self: an #LrgAgeingSettings
- * @name: a part or a constant
- * @value: a speed, or the constant in SI units; %NAN is ignored
+ * @name: a constant (lrg_substance_part_list_settings() of "decay" and "heat" has them
+ *   all), the name of a law, or "decay" or "heat"
+ * @value: the constant in SI units; for a law how much faster it is than the others, 0
+ *   for never; for a part its factor, 0 switches it off; %NAN is ignored
  *
- * Set nothing while other threads look at things.  What has happened until now stays: things that know time are to be looked at first
- * (lrg_ageing_look()), or the time since then goes by the new settings.
+ * Says it to the #LrgSubstanceParts of the thing.  What has happened until now stays:
+ * things that know time are to be looked at first (lrg_ageing_look()), or the time since
+ * then goes by the new settings.
  *
  * Since: 0.36
  */
@@ -75,9 +75,9 @@ void lrg_ageing_settings_set (LrgAgeingSettings *self,
 /**
  * lrg_ageing_settings_unset:
  * @self: an #LrgAgeingSettings
- * @name: a part or a constant
+ * @name: as for lrg_ageing_settings_set()
  *
- * From now on it is as in the parent.
+ * From now on it is as those above the thing say.
  *
  * Since: 0.36
  */
@@ -86,134 +86,16 @@ void lrg_ageing_settings_unset (LrgAgeingSettings *self,
                                 const gchar       *name);
 
 /**
- * lrg_ageing_settings_is_set:
- * @self: an #LrgAgeingSettings
- * @name: a part or a constant
- *
- * Returns: whether it is set here and not taken from the parent
- *
- * Since: 0.36
- */
-LRG_AVAILABLE_IN_ALL
-gboolean lrg_ageing_settings_is_set (LrgAgeingSettings *self,
-                                     const gchar       *name);
-
-/**
  * lrg_ageing_settings_get:
  * @self: an #LrgAgeingSettings
- * @name: a part or a constant
+ * @name: as for lrg_ageing_settings_set()
  *
- * Returns: what counts here: set here, in a parent, or the default, which is 0 for
- *   parts and for names nobody knows
+ * Returns: what counts; for "decay" and "heat" the factor, or 0 while it is off
  *
  * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_settings_get (LrgAgeingSettings *self,
                                  const gchar       *name);
-
-/**
- * lrg_ageing_settings_set_all:
- * @self: an #LrgAgeingSettings
- * @speed: for all built-in parts; 0 switches all off
- *
- * Since: 0.36
- */
-LRG_AVAILABLE_IN_ALL
-void lrg_ageing_settings_set_all (LrgAgeingSettings *self,
-                                  gdouble            speed);
-
-/**
- * lrg_ageing_settings_list_parts:
- *
- * Returns: (transfer none) (array zero-terminated=1): the names of all built-in parts
- *
- * Since: 0.36
- */
-LRG_AVAILABLE_IN_ALL
-const gchar * const * lrg_ageing_settings_list_parts (void);
-
-/**
- * lrg_ageing_settings_list_numbers:
- *
- * Returns: (transfer none) (array zero-terminated=1): the names of all constants
- *
- * Since: 0.36
- */
-LRG_AVAILABLE_IN_ALL
-const gchar * const * lrg_ageing_settings_list_numbers (void);
-
-/**
- * lrg_ageing_settings_describe:
- * @name: a part or a constant
- * @out_unit: (out) (optional) (transfer none): its unit, "1" for a speed
- * @out_default: (out) (optional): its default
- *
- * Returns: (transfer none) (nullable): what it is, for people; %NULL for a name that is none
- *
- * Since: 0.36
- */
-LRG_AVAILABLE_IN_ALL
-const gchar * lrg_ageing_settings_describe (const gchar  *name,
-                                            const gchar **out_unit,
-                                            gdouble      *out_default);
-
-/**
- * lrg_ageing_settings_load_data:
- * @self: an #LrgAgeingSettings
- * @data: YAML: a whole `project.ryaml` or anything else with an `ageing:` block, or what
- *   stands in such a block: names with numbers, or with `on` and `off`
- * @error: return location for a #GError
- *
- * Sets what is named there and leaves the rest.  A name that is no built-in one is taken
- * for that of a law of the game's own, with a word to the log.
- *
- * Returns: %FALSE with @error set, and nothing changed, when it cannot be read; %TRUE also
- *   when there is nothing about ageing in it
- *
- * Since: 0.36
- */
-LRG_AVAILABLE_IN_ALL
-gboolean lrg_ageing_settings_load_data (LrgAgeingSettings  *self,
-                                        const gchar        *data,
-                                        GError            **error);
-
-/**
- * lrg_ageing_settings_load_file:
- * @self: an #LrgAgeingSettings
- * @path: a file, as for lrg_ageing_settings_load_data()
- * @error: return location for a #GError
- *
- * Returns: %FALSE with @error set when it cannot be read
- *
- * Since: 0.36
- */
-LRG_AVAILABLE_IN_ALL
-gboolean lrg_ageing_settings_load_file (LrgAgeingSettings  *self,
-                                        const gchar        *path,
-                                        GError            **error);
-
-/**
- * lrg_ageing_settings_to_data:
- * @self: an #LrgAgeingSettings
- *
- * Returns: (transfer full): the `ageing:` block with all that is set here, sorted
- *
- * Since: 0.36
- */
-LRG_AVAILABLE_IN_ALL
-gchar * lrg_ageing_settings_to_data (LrgAgeingSettings *self);
-
-/**
- * lrg_ageing_settings_get_for_world:
- * @world: (nullable): a level
- *
- * Returns: (transfer none): its settings: those of an `ageing-settings3d` in it, else
- *   those its project gave it, else the default ones
- *
- * Since: 0.36
- */
-LRG_AVAILABLE_IN_ALL
-LrgAgeingSettings * lrg_ageing_settings_get_for_world (LrgWorld3D *world);
 
 G_END_DECLS

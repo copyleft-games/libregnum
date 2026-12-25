@@ -638,6 +638,7 @@
 #include "substance/lrg-substance.h"
 #include "substance/lrg-substance-pair.h"
 #include "substance/lrg-substance-library.h"
+#include "substance/lrg-substance-parts.h"
 #include "air/lrg-air-material.h"
 #include "air/lrg-air-surface-component.h"
 #include "air/lrg-air-grid.h"
@@ -715,7 +716,6 @@
 #include "substance/lrg-heating-join.h"
 #include "substance/lrg-ageing-join.h"
 #include "substance/lrg-ageing-map.h"
-#include "substance/lrg-ageing-settings-component.h"
 #include "substance/lrg-ageing-component.h"
 
 /* Ocean: open water and people in it */

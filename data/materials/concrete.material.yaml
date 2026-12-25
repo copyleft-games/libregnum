@@ -20,7 +20,7 @@ softening-point: 600 C
 friction-wet: 0.55
 emissivity: 0.85
 water-capacity: 0.055
-water-uptake: 0.02 kg/(m2 s^1/2)
+water-uptake: 0.019 kg/(m2 s^1/2)
 sound-absorption: { frequency: { 125 Hz: 0.01, 250 Hz: 0.01, 500 Hz: 0.015, 1000 Hz: 0.02, 4000 Hz: 0.02 } }
 color: "#9b9b94"
 carbonation-rate: 4 mm
@@ -37,5 +37,6 @@ sources:
   EN 1992-1-2 3.3.2: heat-capacity
   engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
   sengpielaudio.com/calculator-RT60Coeff.htm, unpainted: sound-absorption
-  "guess: 0.13 of pores in usual concrete, full of water": porosity, water-capacity, carbonation-rate, chloride-diffusivity, frost-loss
-  guess: softening-point, friction-wet, water-uptake, color
+  Mukhopadhyaya and others 2007, Buildings X (web.ornl.gov), table 4, reinforced concrete of 2330 kg/m3: water-uptake
+  "guess: 0.13 of pores in usual concrete, full of water": porosity, water-capacity
+  guess: softening-point, friction-wet, color, carbonation-rate, chloride-diffusivity, frost-loss

@@ -13,7 +13,7 @@ heat-capacity: 910 J/(kg K)
 expansion: 8e-6 1/K
 emissivity: 0.92
 water-capacity: 0.021
-water-uptake: 0.03 kg/(m2 s^1/2)
+water-uptake: 0.021 kg/(m2 s^1/2)
 color: "#c9c0aa"
 dust-color: "#ddd6c6"
 rain-loss: 18.8e-6
@@ -29,7 +29,7 @@ sources:
   engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
   engineeringtoolbox.com/linear-expansion-coefficients-d_95.html: expansion
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, 0.90 to 0.93: emissivity
+  Mukhopadhyaya and others 2007, Buildings X (web.ornl.gov), table 4, Tyndall limestone of 2338 kg/m3: water-uptake
   "guess: its pores full of water": water-capacity
-  "guess: a third of Bath stone, which has 0.09 (0.704 mm/min^1/2, Hall, Notes and queries 11) and four times the pores": water-uptake
   guess: color, dust-color
   Lipfert 1989, 18.8 um for a metre of rain: rain-loss

@@ -1,7 +1,7 @@
 type: material
 title: Dough, of wheat, before it rises
 class: food
-density: 1150 kg/m3
+density: 1076 kg/m3
 porosity: 0.05
 stiffness: 10 kPa
 poisson-ratio: 0.49
@@ -19,5 +19,5 @@ water-capacity: 0.3
 burning-heat: 9 MJ/kg
 color: "#ead9b0"
 sources:
-  "Seruga and others, Thermal conductivity of Mlinci dough, Czech J. Food Sci. 23, 152, on doughs of 1000 to 1200 kg/m3": density
+  Seruga and others, Thermal conductivity of Mlinci dough, Czech J. Food Sci. 23 (2005) 152, table 3, T-500 with 30 % of water: density
   guess: porosity, stiffness, poisson-ratio, yield-strength, tensile-strength, strain-at-break, toughness, hardness, damping, bounce, friction, heat-capacity, conductivity, water-capacity, burning-heat, color

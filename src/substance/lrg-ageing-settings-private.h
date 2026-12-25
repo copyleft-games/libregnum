@@ -23,7 +23,7 @@ typedef enum
 	SET_N_PARTS,
 	/* constants */
 	SET_WATER_WARM = SET_N_PARTS, SET_WATER_SPLASH, SET_WATER_FLOW, SET_PIT_SLOWING,
-	SET_ROT_LEAST, SET_ROT_FULL, SET_ROT_WARM, SET_ROT_STRENGTH,
+	SET_ROT_LEAST, SET_ROT_FULL, SET_ROT_WARM, SET_ROT_REFERENCE, SET_ROT_STRENGTH,
 	SET_FROST_FULL, SET_FROST_SALT, SET_SALT_LIMIT, SET_SALT_FACE, SET_CRACK_FIRST, SET_CRACK_COVER, SET_CRACK_OPENS,
 	SET_COAT_SPREAD, SET_COAT_PINHOLES, SET_GALVANIC_LOW, SET_GALVANIC_FULL, SET_CATHODE,
 	SET_OXYGEN_HEAT, SET_FIRE_POINT, SET_FIRE_END, SET_FLAME_AIR, SET_FLAME_SHINE, SET_FLAME_MOST,
@@ -31,31 +31,22 @@ typedef enum
 	SET_N
 } AgeingSetting;
 
-/* all SET_N of them as they count; valid until something is set anywhere */
+/* All SET_N of them as they count: parts and laws are 0 while their part is off.  Of the
+ * thread that steps the world, as LrgSubstanceParts. */
 G_GNUC_INTERNAL
 const gdouble * _lrg_ageing_settings_get_values (LrgAgeingSettings *self);
-/* grows whenever something is set anywhere */
+/* another number whenever something is said anywhere */
 G_GNUC_INTERNAL
 guint _lrg_ageing_settings_get_stamp (void);
-
-/* whether any law is switched on, or rubbing */
+/* whether "decay" is on */
 G_GNUC_INTERNAL
 gboolean _lrg_ageing_settings_ages (LrgAgeingSettings *self);
-
-/* what the project of a level says, from its project.ryaml */
+/* the speed of a law, with the factor of "decay"; 0 while that is off */
 G_GNUC_INTERNAL
-void _lrg_ageing_settings_load_project (LrgWorld3D  *world,
-                                        const gchar *path);
-
-/* the `ageing-settings3d` of a level, without a search */
-struct _LrgAgeingSettingsComponent;
+gdouble _lrg_ageing_settings_get_law (LrgAgeingSettings *self,
+                                      const gchar       *law);
+/* registers the settings, for lists of them */
 G_GNUC_INTERNAL
-struct _LrgAgeingSettingsComponent * _lrg_ageing_settings_component_of (LrgWorld3D *world);
-/* without what an `ageing-settings3d` in the level says */
-G_GNUC_INTERNAL
-LrgAgeingSettings * _lrg_ageing_settings_get_of_project (LrgWorld3D *world);
-G_GNUC_INTERNAL
-void _lrg_ageing_settings_set_parent (LrgAgeingSettings *self,
-                                      LrgAgeingSettings *parent);
+void _lrg_ageing_settings_learn (void);
 
 G_END_DECLS

@@ -36,9 +36,13 @@ print_help (void)
 		"\n"
 		"Profiles: rres, vfs, linux-tar, flatpak, appimage, windows-zip\n"
 		"\n"
+		"The materials of the engine are taken along when the project uses any;\n"
+		"--materials on or off says so for a game that only does it in code.\n"
+		"\n"
 		"Examples:\n"
 		"  lrgpack pack --project ./game --output build/game.rres\n"
 		"  lrgpack export --project ./game --profile linux-tar --output build/game.tar.gz\n"
+		"  lrgpack export --materials on --project ./game --profile rres --output game.rres\n"
 		"  lrgpack template --id mod --dest ./my-mod --name \"My Mod\"\n"
 		"  lrgpack refs --project ./game --path assets/hero.png\n");
 }
@@ -54,11 +58,13 @@ cmd_pack (int    argc,
 	gchar *project = NULL;
 	gchar *output = NULL;
 	gchar *profile = NULL;
+	g_autofree gchar *materials = NULL;
 	gboolean cook = TRUE;
 	GOptionEntry entries[] = {
 		{ "project", 'p', 0, G_OPTION_ARG_FILENAME, &project, "Project root", "DIR" },
 		{ "output", 'o', 0, G_OPTION_ARG_FILENAME, &output, "Destination file or directory", "PATH" },
 		{ "profile", 't', 0, G_OPTION_ARG_STRING, &profile, "Export profile", "NAME" },
+		{ "materials", 0, 0, G_OPTION_ARG_STRING, &materials, "Take the materials of the engine along: on, off or auto", "WHEN" },
 		{ "no-cook", 0, G_OPTION_FLAG_REVERSE, G_OPTION_ARG_NONE, &cook, "Pack original bytes", NULL },
 		{ NULL }
 	};
@@ -79,7 +85,19 @@ cmd_pack (int    argc,
 		g_free (profile);
 		return FALSE;
 	}
+	if (materials != NULL && !g_strv_contains ((const gchar *const[]) { "on", "off", "auto", NULL }, materials))
+	{
+		g_printerr ("--materials is on, off or auto, not %s\n", materials);
+		g_free (project);
+		g_free (output);
+		g_free (profile);
+		return FALSE;
+	}
 	writer = lrg_pack_writer_new ();
+	if (g_strcmp0 (materials, "on") == 0)
+		lrg_pack_writer_set_materials (writer, LRG_SUBSTANCE_SWITCH_ON);
+	else if (g_strcmp0 (materials, "off") == 0)
+		lrg_pack_writer_set_materials (writer, LRG_SUBSTANCE_SWITCH_OFF);
 	lrg_pack_writer_set_project (writer, project);
 	lrg_pack_writer_set_cook (writer, cook);
 	if (!lrg_pack_writer_scan (writer, &error) ||

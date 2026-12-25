@@ -30,4 +30,4 @@ sources:
   Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, ABS: char-share
   accudynetest.com/polytable_03.html, ABS: water-angle
   guess: poisson-ratio, toughness, color
-  Tewarson, SFPE Handbook, yields of well ventilated fires, from memory: soot-share
+  "guess: Tewarson, SFPE Handbook, yields of well ventilated fires, not looked up": soot-share

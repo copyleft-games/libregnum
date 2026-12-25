@@ -38,4 +38,4 @@ sources:
   "guess: it holds past its glass transition (72 C when dry) and nearly till it melts": softening-point
   "guess: 0.085 under water, less the 0.025 of a room": water-capacity
   guess: toughness, color
-  Tewarson, SFPE Handbook, yields of well ventilated fires, from memory: soot-share
+  "guess: Tewarson, SFPE Handbook, yields of well ventilated fires, not looked up": soot-share

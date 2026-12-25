@@ -42,5 +42,5 @@ sources:
   accudynetest.com/polytable_01.html, PMMA: water-angle, water-angle-spread
   "guess: 0.45 at rest": friction, sun-dose
   guess: break-pattern, sound-family, color
-  Tewarson, SFPE Handbook, yields of well ventilated fires, from memory: soot-share
+  "guess: Tewarson, SFPE Handbook, yields of well ventilated fires, not looked up": soot-share
   NISTIR 88-3809, 1.89 MJ/kg less what warms it: pyrolysis-heat

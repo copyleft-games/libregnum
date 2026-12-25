@@ -615,6 +615,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-substance.h \
 	src/substance/lrg-substance-pair.h \
 	src/substance/lrg-substance-library.h \
+	src/substance/lrg-substance-parts.h \
 	src/substance/lrg-substance-bridge.h \
 	src/air/lrg-air-material.h \
 	src/air/lrg-air-surface-component.h \
@@ -664,7 +665,6 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-bubbles-component.h \
 	src/substance/lrg-climate.h \
 	src/substance/lrg-ageing-settings.h \
-	src/substance/lrg-ageing-settings-component.h \
 	src/substance/lrg-ageing-component.h \
 	src/substance/lrg-ageing-law.h \
 	src/substance/lrg-ageing.h \
@@ -1756,6 +1756,7 @@ SOURCES := \
 	src/substance/lrg-substance.c \
 	src/substance/lrg-substance-pair.c \
 	src/substance/lrg-substance-library.c \
+	src/substance/lrg-substance-parts.c \
 	src/substance/lrg-substance-bridge.c \
 	src/air/lrg-air-material.c \
 	src/air/lrg-air-surface-component.c \
@@ -1822,7 +1823,6 @@ SOURCES := \
 	src/liquid/lrg-liquid-bubbles-component.c \
 	src/substance/lrg-climate.c \
 	src/substance/lrg-ageing-settings.c \
-	src/substance/lrg-ageing-settings-component.c \
 	src/substance/lrg-ageing-component.c \
 	src/substance/lrg-ageing-law.c \
 	src/substance/lrg-ageing-laws.c \

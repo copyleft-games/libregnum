@@ -233,7 +233,7 @@ G_GNUC_UNUSED static const SubstanceNumber numbers_oak[] = {
 	{ "ignition-point", 573.0, { { 0 } } },
 	{ "burning-heat", 17.5e6, { { 0 } } },
 	{ "char-share", 0.23, { { 0 } } }, { "ash-share", 0.005, { { 0 } } },
-	{ "rot-rate", 1.2e-9, { { 0 } } },
+	{ "rot-rate", 0.8e-9, { { 0 } } },
 	{ "rot-delay", 3.0 * 325.0 * 86400.0, { { 0 } } },
 	{ "fade-dose", 5e9, { { 0 } } },
 	{ "faded-red", 0.55, { { 0 } } }, { "faded-green", 0.55, { { 0 } } }, { "faded-blue", 0.53, { { 0 } } },
