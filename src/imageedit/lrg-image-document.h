@@ -207,7 +207,27 @@ gboolean lrg_image_document_export (LrgImageDocument *self,
                                     const gchar      *path,
                                     GError          **error);
 
-/* ── Undo / redo (active-layer pixel snapshots) ──────────────────────── */
+/* ── Undo / redo (snapshots of the active layer or of the document) ───── */
+
+/**
+ * lrg_image_document_push_document_undo:
+ * @self: an #LrgImageDocument
+ *
+ * Remembers the whole document before a change that is more than an edit of
+ * the active layer: resizing, cropping, rotating or flipping it, adding,
+ * removing, moving or merging layers, changing their properties.  Undoing the
+ * step restores the canvas size, every layer with its pixels, name, opacity,
+ * blend mode, visibility, lock and offset, their order and the active layer.
+ * A layer that was removed comes back as the same object.  Clears the redo
+ * stack.
+ *
+ * The step holds one snapshot per layer and counts as that many against
+ * lrg_image_document_set_undo_limit(), but the newest step is always kept.
+ *
+ * Since: 0.36.2
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_image_document_push_document_undo (LrgImageDocument *self);
 
 /* Snapshot the active layer BEFORE an edit.  Clears the redo stack. */
 LRG_AVAILABLE_IN_ALL

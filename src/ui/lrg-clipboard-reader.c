@@ -54,6 +54,7 @@ struct _LrgClipboardReader
 	struct wl_data_offer          *offer;     /* the clipboard */
 #endif
 	GPtrArray *types;             /* the clipboard's MIME types */
+	guint      serial;            /* how often it changed */
 };
 
 G_DEFINE_FINAL_TYPE (LrgClipboardReader, lrg_clipboard_reader, G_TYPE_OBJECT)
@@ -152,6 +153,7 @@ on_selection (void                  *data,
 	if (self->offer != NULL && self->offer != offer)
 		wl_data_offer_destroy (self->offer);
 	self->offer = offer;
+	self->serial++;
 	g_ptr_array_set_size (self->types, 0);
 	if (offer != NULL && offer == self->coming)
 	{
@@ -398,6 +400,50 @@ lrg_clipboard_reader_has_type (LrgClipboardReader *self,
 		if (g_strcmp0 (self->types->pdata[i], mime_type) == 0)
 			return TRUE;
 	return FALSE;
+}
+
+/**
+ * lrg_clipboard_reader_get_types:
+ * @self: an #LrgClipboardReader
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the MIME types the
+ *   clipboard offers, in its owner's order; free with g_strfreev()
+ *
+ * Since: 0.36.2
+ */
+gchar **
+lrg_clipboard_reader_get_types (LrgClipboardReader *self)
+{
+	gchar **types;
+	guint   i;
+
+	g_return_val_if_fail (LRG_IS_CLIPBOARD_READER (self), NULL);
+
+	types = g_new0 (gchar *, (gsize) self->types->len + 1);
+	for (i = 0; i < self->types->len; i++)
+		types[i] = g_strdup (self->types->pdata[i]);
+	return types;
+}
+
+/**
+ * lrg_clipboard_reader_get_serial:
+ * @self: an #LrgClipboardReader
+ *
+ * A number that is another one after each change of the clipboard that
+ * lrg_clipboard_reader_update() saw. The compositor also announces the
+ * clipboard anew when the window gets the keyboard focus, so another number
+ * does not always mean other content.
+ *
+ * Returns: how many times the clipboard was announced
+ *
+ * Since: 0.36.2
+ */
+guint
+lrg_clipboard_reader_get_serial (LrgClipboardReader *self)
+{
+	g_return_val_if_fail (LRG_IS_CLIPBOARD_READER (self), 0);
+
+	return self->serial;
 }
 
 /**

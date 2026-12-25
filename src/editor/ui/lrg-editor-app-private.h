@@ -135,6 +135,7 @@ struct _LrgEditorApp
 
 	/* Frame state */
 	gboolean              window_open;
+	gboolean              hosted;         /* shown by a program with its own GL context */
 	gboolean              quit_requested;
 	gboolean              quit_now;
 	gint                  width;
@@ -199,14 +200,14 @@ G_GNUC_INTERNAL void     editor_app_set_status      (LrgEditorApp *self, const g
 G_GNUC_INTERNAL gchar *  editor_app_project_path    (LrgEditorApp *self, const gchar *path);
 G_GNUC_INTERNAL gchar *  editor_app_relative_path   (LrgEditorApp *self, const gchar *path);
 G_GNUC_INTERNAL const gchar * editor_app_base_dir   (LrgEditorApp *self);
-G_GNUC_INTERNAL gboolean editor_app_is_headless     (LrgEditorApp *self);
+G_GNUC_INTERNAL gboolean editor_app_is_headless     (LrgEditorApp *self);   /* nobody sees it: no window, no host */
 G_GNUC_INTERNAL void     editor_app_request         (LrgEditorApp *self, EditorPending what, const gchar *path);
 G_GNUC_INTERNAL void     editor_app_perform_pending (LrgEditorApp *self, EditorPending what, const gchar *path);
 G_GNUC_INTERNAL gboolean editor_app_save            (LrgEditorApp *self);
 G_GNUC_INTERNAL gboolean editor_app_save_as         (LrgEditorApp *self, const gchar *path);
 /* What is not saved, in words (transfer full); NULL when nothing. Pictures
  * stay open when the level changes, so only quitting asks about them. */
-G_GNUC_INTERNAL gchar *  editor_app_describe_unsaved (LrgEditorApp *self, gboolean pictures);
+G_GNUC_INTERNAL gchar *  editor_app_describe_unsaved (LrgEditorApp *self, gboolean tabs);
 /* The autosave of @path when it is newer than the file, else NULL. */
 G_GNUC_INTERNAL gchar *  editor_app_newer_autosave  (LrgEditorApp *self, const gchar *path);
 G_GNUC_INTERNAL void     editor_app_drop_autosave   (LrgEditorApp *self, const gchar *path);
@@ -338,6 +339,7 @@ G_GNUC_INTERNAL gboolean editor_viewport_panel_screenshot (LrgEditorViewportPane
 G_GNUC_INTERNAL gboolean editor_viewport_panel_get_rect (LrgEditorViewportPanel *self, gfloat *x, gfloat *y,
                                                          gfloat *w, gfloat *h);
 G_GNUC_INTERNAL gboolean editor_viewport_panel_is_hovered (LrgEditorViewportPanel *self);
+G_GNUC_INTERNAL gboolean editor_viewport_panel_wants_frame (LrgEditorViewportPanel *self);
 G_GNUC_INTERNAL void     editor_viewport_panel_tick (LrgEditorViewportPanel *self, gfloat dt);
 
 G_END_DECLS

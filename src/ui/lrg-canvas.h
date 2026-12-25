@@ -66,6 +66,21 @@ gboolean lrg_canvas_update (LrgCanvas *self,
                             gfloat     delta_time);
 
 /**
+ * lrg_canvas_is_animating:
+ * @self: an #LrgCanvas
+ *
+ * What the last lrg_canvas_update() returned, also when
+ * lrg_canvas_process_input() made that call. A host that draws on demand
+ * keeps drawing while this is %TRUE.
+ *
+ * Returns: %TRUE while something is animating
+ *
+ * Since: 0.36.2
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_canvas_is_animating (LrgCanvas *self);
+
+/**
  * lrg_canvas_get_paint_list:
  * @self: an #LrgCanvas
  *

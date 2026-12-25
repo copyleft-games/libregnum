@@ -37,6 +37,27 @@ The entry with the focus is served: an editable =LrgTextArea= or an =LrgTextInpu
 
 An entry of your own can show a preedit too: see =lrg_text_area_set_preedit()= and =lrg_text_input_set_preedit()=.
 
+** Text without an entry
+:PROPERTIES:
+:CUSTOM_ID: input-method-caret
+:END:
+An editor or a terminal draws its text itself; there is no entry to serve. It says where its caret is and whether text is written now, and gets signals:
+
+#+begin_src c :snippet no
+g_signal_connect (im, "preedit", G_CALLBACK (on_preedit), app);                        /* (text or NULL, cursor) */
+g_signal_connect (im, "commit", G_CALLBACK (on_commit), app);                          /* (text) */
+g_signal_connect (im, "delete-surrounding", G_CALLBACK (on_delete_surrounding), app);  /* (bytes before, bytes after) */
+
+/* once a frame, in place of lrg_input_method_update() */
+lrg_input_method_update_caret (im, writing, x, y, width, height);
+#+end_src
+
+- The signals come from inside of =lrg_input_method_update_caret()=, on its thread, in the protocol's order: the preedit goes, text is deleted, text is entered, the new preedit shows.
+- The rectangle is in window units: divide by the framebuffer's scale if the program draws in pixels.
+- *=writing= is the program's decision.* =FALSE= tells the compositor that no text is taken, so an input method never eats a key that is a command; what was being composed is given up. Say =FALSE= for passwords and read-only text too: nothing here can know.
+- The byte counts of =delete-surrounding= are another program's: they may exceed the text or end inside of a character.
+- One object serves either entries or a caret. The last function called decides.
+
 ** Pictures from the clipboard
 :PROPERTIES:
 :CUSTOM_ID: clipboard-reader
@@ -49,7 +70,7 @@ if (lrg_clipboard_reader_has_type (clip, "image/png"))
 	lrg_clipboard_reader_read_async (clip, "image/png", 32 * 1024 * 1024, cancellable, on_picture, app);
 #+end_src
 
-The program that owns the clipboard writes the content, at its own pace; nothing waits for it, more than the limit is =G_IO_ERROR_MESSAGE_TOO_LARGE=, and it can be cancelled. Treat the bytes like a file from a stranger. Nothing is read before it is asked for. For text use raylib's =GetClipboardText()=.
+The program that owns the clipboard writes the content, at its own pace; nothing waits for it, more than the limit is =G_IO_ERROR_MESSAGE_TOO_LARGE=, and it can be cancelled. Treat the bytes like a file from a stranger. Nothing is read before it is asked for. =lrg_clipboard_reader_get_types()= lists what there is, and =lrg_clipboard_reader_get_serial()= is another number after each change. For text use raylib's =GetClipboardText()=.
 
 ** Building
 :PROPERTIES:

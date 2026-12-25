@@ -38,6 +38,7 @@
 #include "lrg-editor-voxel-panel.h"
 #include "lrg-editor-sculpt-panel.h"
 #include "lrg-editor-render-panel.h"
+#include "data/lrg-editor-data-editor.h"
 #include "data/lrg-editor-pixel-editor.h"
 #include "../lrg-editor-pixel-document-private.h"
 #include "../lrg-editor-sculptor-private.h"
@@ -56,6 +57,7 @@
 #include "lrg-editor-m10-panels.h"
 #include "../../ui/lrg-label.h"
 #include "../../ui/lrg-toast-queue.h"
+#include "../../animation/lrg-sequence.h"
 #include "../../core/lrg-engine.h"
 #include "../../core/lrg-cpu-affinity.h"
 #include "../../graphics/lrg-grl-window.h"
@@ -687,7 +689,7 @@ lrg_editor_app_activate_action (LrgEditorApp *self,
 gboolean
 editor_app_is_headless (LrgEditorApp *self)
 {
-	return !self->window_open;
+	return !self->window_open && !self->hosted;
 }
 
 /* ==========================================================================
@@ -1689,44 +1691,77 @@ dirty_pictures (LrgEditorApp *self)
 	return n;
 }
 
-static gboolean
-save_pictures (LrgEditorApp *self)
+/* The panels that edit files of their own, if they were ever made. */
+static LrgEditorCodePanel *
+code_panel (LrgEditorApp *self)
 {
-	g_autoptr(GList)  docs = lrg_editor_pixel_document_list (self->editor);
-	GList            *l;
-
-	for (l = docs; l != NULL; l = l->next)
-	{
-		g_autoptr(GError) error = NULL;
-
-		if (lrg_editor_pixel_document_get_dirty (l->data) && !lrg_editor_pixel_document_save (l->data, NULL, &error))
-		{
-			editor_app_notify (self, EDITOR_NOTIFY_ERROR, "%s", error->message);
-			return FALSE;
-		}
-	}
-	return TRUE;
+	return g_object_get_data (G_OBJECT (self), "lrg-editor-code-panel");
 }
 
+static LrgEditorSequencerPanel *
+sequencer_panel (LrgEditorApp *self)
+{
+	return g_object_get_data (G_OBJECT (self), "lrg-editor-sequencer-panel");
+}
+
+/* The blank sequence every sequencer starts with is in no file either, but
+ * it is nobody's work. */
+static gboolean
+sequence_unsaved (LrgEditorSequencerPanel *sequencer)
+{
+	return sequencer != NULL && lrg_editor_sequencer_panel_get_dirty (sequencer) &&
+	       (lrg_editor_sequencer_panel_get_path (sequencer) != NULL ||
+	        lrg_sequence_get_n_tracks (lrg_editor_sequencer_panel_get_sequence (sequencer)) > 0);
+}
+
+/* Saves what is open beside the level: pictures, data files, scripts and
+ * the sequence. */
+static gboolean
+save_tabs (LrgEditorApp *self)
+{
+	g_autoptr(GList)         docs = lrg_editor_pixel_document_list (self->editor);
+	g_autoptr(GList)         files = lrg_editor_data_editor_list (self);
+	g_autoptr(GError)        error = NULL;
+	LrgEditorCodePanel      *code = code_panel (self);
+	LrgEditorSequencerPanel *sequencer = sequencer_panel (self);
+	gboolean                 ok = TRUE;
+	GList                   *l;
+
+	for (l = docs; ok && l != NULL; l = l->next)
+		ok = !lrg_editor_pixel_document_get_dirty (l->data) || lrg_editor_pixel_document_save (l->data, NULL, &error);
+	for (l = files; ok && l != NULL; l = l->next)
+		ok = !lrg_editor_data_editor_get_dirty (l->data) || lrg_editor_data_editor_save (l->data, &error);
+	if (ok && code != NULL)
+		ok = lrg_editor_code_panel_save_all (code, &error);
+	if (ok && sequence_unsaved (sequencer))
+		ok = lrg_editor_sequencer_panel_save (sequencer, NULL, &error);
+	if (!ok)
+		editor_app_notify (self, EDITOR_NOTIFY_ERROR, "%s", error != NULL ? error->message : "Not everything could be saved");
+	return ok;
+}
+
+/* A picture is a document and a tab: name each file once. */
 static void
 add_unsaved (LrgEditorApp *self,
-             GString      *names,
+             GPtrArray    *names,
              const gchar  *path)
 {
 	g_autofree gchar *name = path != NULL ? editor_app_relative_path (self, path) : g_strdup ("untitled");
 
-	g_string_append_printf (names, "%s%s", names->len > 0 ? ", " : "", name);
+	if (!g_ptr_array_find_with_equal_func (names, name, g_str_equal, NULL))
+		g_ptr_array_add (names, g_steal_pointer (&name));
 }
 
-gchar *
-editor_app_describe_unsaved (LrgEditorApp *self,
-                             gboolean      pictures)
+gchar **
+lrg_editor_app_list_unsaved (LrgEditorApp *self,
+                             gboolean      tabs)
 {
-	g_autoptr(GString) names = g_string_new (NULL);
-	g_autoptr(GList)   docs = pictures ? lrg_editor_pixel_document_list (self->editor) : NULL;
-	GList             *l;
-	guint              i;
+	g_autoptr(GPtrArray) names = NULL;
+	guint                i;
 
+	g_return_val_if_fail (LRG_IS_EDITOR_APP (self), NULL);
+
+	names = g_ptr_array_new_with_free_func (g_free);
 	if (lrg_editor_is_dirty (self->editor))
 	{
 		g_autoptr(GPtrArray) sculpts = editor_sculptor_list_unsaved (self->editor);
@@ -1735,10 +1770,37 @@ editor_app_describe_unsaved (LrgEditorApp *self,
 		for (i = 0; i < sculpts->len; i++)
 			add_unsaved (self, names, (const gchar *) g_ptr_array_index (sculpts, i));
 	}
-	for (l = docs; l != NULL; l = l->next)
-		if (lrg_editor_pixel_document_get_dirty (l->data))
-			add_unsaved (self, names, lrg_editor_pixel_document_get_path (l->data));
-	return names->len > 0 ? g_strdup (names->str) : NULL;
+	if (tabs)
+	{
+		g_autoptr(GList)         docs = lrg_editor_pixel_document_list (self->editor);
+		g_autoptr(GList)         files = lrg_editor_data_editor_list (self);
+		LrgEditorCodePanel      *code = code_panel (self);
+		LrgEditorSequencerPanel *sequencer = sequencer_panel (self);
+		GList                   *l;
+
+		for (l = docs; l != NULL; l = l->next)
+			if (lrg_editor_pixel_document_get_dirty (l->data))
+				add_unsaved (self, names, lrg_editor_pixel_document_get_path (l->data));
+		for (l = files; l != NULL; l = l->next)
+			if (lrg_editor_data_editor_get_dirty (l->data))
+				add_unsaved (self, names, lrg_editor_data_editor_get_path (l->data));
+		for (i = 0; code != NULL && i < lrg_editor_code_panel_get_n_files (code); i++)
+			if (lrg_editor_code_panel_is_dirty (code, lrg_editor_code_panel_get_path (code, i)))
+				add_unsaved (self, names, lrg_editor_code_panel_get_path (code, i));
+		if (sequence_unsaved (sequencer))
+			add_unsaved (self, names, lrg_editor_sequencer_panel_get_path (sequencer));
+	}
+	g_ptr_array_add (names, NULL);
+	return (gchar **) g_ptr_array_free (g_steal_pointer (&names), FALSE);
+}
+
+gchar *
+editor_app_describe_unsaved (LrgEditorApp *self,
+                             gboolean      tabs)
+{
+	g_auto(GStrv) names = lrg_editor_app_list_unsaved (self, tabs);
+
+	return names[0] != NULL ? g_strjoinv (", ", names) : NULL;
 }
 
 void
@@ -1799,14 +1861,14 @@ editor_app_confirm_choice (LrgEditorApp *self,
 	}
 	if (choice == 1)
 		drop_autosaves (self, what == EDITOR_PENDING_QUIT);
-	if (choice == 0 && what == EDITOR_PENDING_QUIT && !save_pictures (self))
+	if (choice == 0 && what == EDITOR_PENDING_QUIT && !save_tabs (self))
 	{
 		self->quit_requested = FALSE;
 		return;
 	}
 	if (choice == 0 && !lrg_editor_is_dirty (self->editor))
 	{
-		/* only pictures were unsaved */
+		/* only tabs were unsaved */
 		editor_app_perform_pending (self, what, path);
 		return;
 	}
@@ -2549,7 +2611,7 @@ lrg_editor_app_process_frame (LrgEditorApp         *self,
 	update_title (self);
 
 	/* Headless, record so popups and widgets are laid out for ui.state */
-	if (!self->window_open)
+	if (editor_app_is_headless (self))
 		lrg_canvas_record (self->canvas);
 
 	if (self->quit_requested && lrg_editor_view_state_get_dialog (self->view) == NULL &&
@@ -2664,6 +2726,104 @@ editor_cpu_affinity_disabled (void)
 	        g_strcmp0 (value, "0") == 0);
 }
 
+/* GL objects go before the context: thumbnails, the scene renderer, the
+ * viewport's render texture (leaving render mode frees it).  GPU viewports
+ * are off afterwards. */
+static void
+release_gpu (LrgEditorApp *self)
+{
+	LrgEditorDestruction *d;
+
+	editor_dialog_close_all (self);
+	editor_render_abort (self->editor);
+	editor_thumbnails_window_closing (self);
+	lrg_editor_scene_renderer_release (self->renderer);
+	/* the destruction preview's chunk meshes */
+	d = g_object_get_data (G_OBJECT (self->editor), "lrg-editor-destruction");
+	if (d != NULL)
+		lrg_editor_destruction_stop (d);
+	lrg_editor_viewport_split_set_gpu_enabled (self->viewport_split, FALSE);
+}
+
+/* ==========================================================================
+ * Shown by another program
+ * ========================================================================== */
+
+void
+lrg_editor_app_set_hosted (LrgEditorApp *self,
+                           gboolean      hosted)
+{
+	g_return_if_fail (LRG_IS_EDITOR_APP (self));
+
+	hosted = hosted ? TRUE : FALSE;
+	if (self->hosted == hosted)
+		return;
+	if (hosted)
+	{
+		self->hosted = TRUE;
+		if (IsWindowReady ())
+			editor_thumbnails_window_opened (self);
+		return;
+	}
+	release_gpu (self);
+	self->hosted = FALSE;
+	lrg_editor_viewport_split_set_gpu_enabled (self->viewport_split, TRUE);
+}
+
+gboolean
+lrg_editor_app_get_hosted (LrgEditorApp *self)
+{
+	g_return_val_if_fail (LRG_IS_EDITOR_APP (self), FALSE);
+
+	return self->hosted;
+}
+
+gboolean
+lrg_editor_app_needs_frame (LrgEditorApp *self)
+{
+	LrgEditorDestruction *d;
+	guint                 i, n;
+
+	g_return_val_if_fail (LRG_IS_EDITOR_APP (self), FALSE);
+
+	if (self->frames == 0 || editor_play_is_playing (self) ||
+	    lrg_editor_view_state_get_timeline_playing (self->view) || lrg_canvas_is_animating (self->canvas) ||
+	    lrg_editor_job_find_running (self->editor, "") != NULL ||
+	    (self->thumbs != NULL && lrg_thumbnail_cache_get_n_pending (self->thumbs) > 0))
+		return TRUE;
+	d = g_object_get_data (G_OBJECT (self->editor), "lrg-editor-destruction");
+	if (d != NULL && lrg_editor_destruction_get_playing (d))
+		return TRUE;
+	n = lrg_editor_viewport_split_get_n_visible (self->viewport_split);
+	for (i = 0; i < n; i++)
+		if (editor_viewport_panel_wants_frame (lrg_editor_viewport_split_get_panel (self->viewport_split, i)))
+			return TRUE;
+	return FALSE;
+}
+
+void
+lrg_editor_app_idle (LrgEditorApp *self,
+                     gdouble       seconds)
+{
+	g_return_if_fail (LRG_IS_EDITOR_APP (self));
+
+	self->time += MAX (seconds, 0.0);
+	autosave_tick (self);
+	if (self->problems_dirty && self->time - self->problems_time > PROBLEMS_DEBOUNCE)
+		editor_app_validate_now (self);
+}
+
+void
+lrg_editor_app_set_ray_tracing (LrgEditorApp *self,
+                                gboolean      allowed)
+{
+	g_return_if_fail (LRG_IS_EDITOR_APP (self));
+
+	lrg_editor_scene_renderer_set_ray_tracing (self->renderer, allowed);
+	/* films drawn on the GPU have a renderer of their own */
+	g_object_set_data (G_OBJECT (self->editor), EDITOR_NO_RAYS_KEY, allowed ? NULL : GINT_TO_POINTER (1));
+}
+
 gint
 lrg_editor_app_run (LrgEditorApp *self)
 {
@@ -2741,20 +2901,7 @@ lrg_editor_app_run (LrgEditorApp *self)
 			g_printerr ("lrgeditor: could not save settings: %s\n", error->message);
 	}
 
-	/* GL objects go before the context: thumbnails, the scene renderer,
-	 * the viewport's render texture (leaving render mode frees it) */
-	editor_dialog_close_all (self);
-	editor_render_abort (self->editor);
-	editor_thumbnails_window_closing (self);
-	lrg_editor_scene_renderer_release (self->renderer);
-	{
-		/* the destruction preview's chunk meshes */
-		LrgEditorDestruction *d = g_object_get_data (G_OBJECT (self->editor), "lrg-editor-destruction");
-
-		if (d != NULL)
-			lrg_editor_destruction_stop (d);
-	}
-	lrg_editor_viewport_split_set_gpu_enabled (self->viewport_split, FALSE);
+	release_gpu (self);
 	lrg_canvas_input_detach_latch ();
 	grl_frame_sync_reset ();	/* its fences belong to the context closing */
 	grl_fast2d_shutdown ();	/* graylib's 2D batch, ditto */

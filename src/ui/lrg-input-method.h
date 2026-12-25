@@ -4,7 +4,8 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * LrgInputMethod: composing text (Chinese, Japanese, Korean, ...) in entries.
+ * LrgInputMethod: composing text (Chinese, Japanese, Korean, ...) in entries,
+ * or in a text view that is no widget.
  */
 
 #pragma once
@@ -37,5 +38,13 @@ LRG_AVAILABLE_IN_ALL
 void             lrg_input_method_update        (LrgInputMethod *self,
                                                  LrgCanvas      *canvas,
                                                  gfloat          scale);
+
+LRG_AVAILABLE_IN_ALL
+void             lrg_input_method_update_caret  (LrgInputMethod *self,
+                                                 gboolean        enabled,
+                                                 gfloat          x,
+                                                 gfloat          y,
+                                                 gfloat          width,
+                                                 gfloat          height);
 
 G_END_DECLS

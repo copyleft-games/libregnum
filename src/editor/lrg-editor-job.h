@@ -132,6 +132,21 @@ LrgEditorJob * lrg_editor_job_begin (LrgEditor    *editor,
                                      GError      **error);
 
 /**
+ * lrg_editor_job_abandon_all:
+ * @editor: an #LrgEditor that is about to go
+ *
+ * Cancels every job of @editor and lets go of them. An editor that is freed
+ * while jobs run waits for their threads, up to 20 seconds. A host that
+ * cannot wait calls this first: the threads end on their own, and what they
+ * worked with is freed on the main context then. The process must live on,
+ * and that context must be iterated.
+ *
+ * Since: 0.36.2
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_editor_job_abandon_all (LrgEditor *editor);
+
+/**
  * lrg_editor_job_finish:
  * @self: a running #LrgEditorJob from lrg_editor_job_begin()
  * @error: (nullable): why it stopped, or %NULL when it succeeded

@@ -34,6 +34,12 @@ gboolean             lrg_clipboard_reader_has_type    (LrgClipboardReader  *self
                                                        const gchar         *mime_type);
 
 LRG_AVAILABLE_IN_ALL
+gchar **             lrg_clipboard_reader_get_types   (LrgClipboardReader  *self);
+
+LRG_AVAILABLE_IN_ALL
+guint                lrg_clipboard_reader_get_serial  (LrgClipboardReader  *self);
+
+LRG_AVAILABLE_IN_ALL
 void                 lrg_clipboard_reader_read_async  (LrgClipboardReader  *self,
                                                        const gchar         *mime_type,
                                                        gsize                max_bytes,

@@ -95,6 +95,8 @@ struct _LrgCanvas
 {
 	LrgContainer  parent_instance;
 
+	gboolean      animating;        /* what the last update returned */
+
 	/* Focus and pointer */
 	LrgWidget    *focused_widget;   /* weak */
 	LrgWidget    *hovered_widget;   /* weak */
@@ -3391,7 +3393,16 @@ lrg_canvas_update (LrgCanvas *self,
 
 	if (self->timing_enabled)
 		self->step_us = g_get_monotonic_time () - start;
+	self->animating = busy;
 	return busy;
+}
+
+gboolean
+lrg_canvas_is_animating (LrgCanvas *self)
+{
+	g_return_val_if_fail (LRG_IS_CANVAS (self), FALSE);
+
+	return self->animating;
 }
 
 /* paint_veil: dim the canvas under a modal popup */

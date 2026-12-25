@@ -587,6 +587,7 @@ enum
 {
 	SIGNAL_CLIENT_CONNECTED,
 	SIGNAL_CLIENT_DISCONNECTED,
+	SIGNAL_HANDLED,
 	N_SIGNALS
 };
 
@@ -959,6 +960,7 @@ dispatch_line (LrgEditorServer *self,
 	self->current = client;
 	result = entry->func (self, params, entry->user_data, &error);
 	self->current = NULL;
+	g_signal_emit (self, signals[SIGNAL_HANDLED], 0, method);
 
 	if (error != NULL)
 	{
@@ -2578,6 +2580,24 @@ lrg_editor_server_class_init (LrgEditorServerClass *klass)
 		              G_SIGNAL_RUN_LAST,
 		              0, NULL, NULL, NULL,
 		              G_TYPE_NONE, 1, G_TYPE_UINT);
+
+	/**
+	 * LrgEditorServer::handled:
+	 * @self: the server
+	 * @method: the method that ran
+	 *
+	 * Emitted when a request was handled, also when it failed, before the
+	 * reply is sent. Whatever it changed may not be on screen: a host that
+	 * draws on demand draws after it.
+	 *
+	 * Since: 0.36.2
+	 */
+	signals[SIGNAL_HANDLED] =
+		g_signal_new ("handled",
+		              G_TYPE_FROM_CLASS (klass),
+		              G_SIGNAL_RUN_LAST,
+		              0, NULL, NULL, NULL,
+		              G_TYPE_NONE, 1, G_TYPE_STRING);
 }
 
 static void
