@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum ui
 #+created: 2026-12-24T19:30:00-05:00
-#+updated: 2026-12-24T19:30:00-05:00
+#+updated: 2026-12-25T15:00:00-05:00
 #+version: 0.1
 
 * Input Methods and the Clipboard
@@ -22,7 +22,8 @@ LrgInputMethod *im = lrg_input_method_new ();     /* after the window opened */
 while (!WindowShouldClose ())
 {
 	PollInputEvents ();
-	lrg_input_method_update (im, canvas, 1.0f);  /* then the frame, as ever */
+	if (lrg_input_method_update (im, canvas, 1.0f))
+		draw = TRUE;                              /* then the frame, as ever */
 	...
 }
 g_object_unref (im);                              /* before the window closes */
@@ -35,28 +36,37 @@ The entry with the focus is served: an editable =LrgTextArea= or an =LrgTextInpu
 - =lrg_input_method_get_composing()= says whether keys like Escape and Enter belong to it at the moment.
 - =lrg_input_method_get_available()= is =FALSE= for the first frames, until the compositor announced what it has, and for good where it has no =zwp_text_input_manager_v3=.
 
-An entry of your own can show a preedit too: see =lrg_text_area_set_preedit()= and =lrg_text_input_set_preedit()=.
+- =lrg_input_method_update()= says (since 0.37.0) whether it applied anything: text, a deletion, a preedit that came, changed or went. A program that draws only when something changed draws then.
+- =enabled= (=lrg_input_method_set_enabled()=, =lrg_input_method_get_enabled()=, since 0.37.0) switches it off for a while, for example while keys are commands. What was half composed is given up.
 
-** Text without an entry
+*** Text for the application
 :PROPERTIES:
-:CUSTOM_ID: input-method-caret
+:CUSTOM_ID: input-method-client
 :END:
-An editor or a terminal draws its text itself; there is no entry to serve. It says where its caret is and whether text is written now, and gets signals:
+A command line that is no widget gets the text with a client (since 0.37.0). While there is one, no widget gets any of it, whatever has the focus:
 
 #+begin_src c :snippet no
-g_signal_connect (im, "preedit", G_CALLBACK (on_preedit), app);                        /* (text or NULL, cursor) */
-g_signal_connect (im, "commit", G_CALLBACK (on_commit), app);                          /* (text) */
-g_signal_connect (im, "delete-surrounding", G_CALLBACK (on_delete_surrounding), app);  /* (bytes before, bytes after) */
+static void
+on_text (LrgInputMethod *im, const gchar *commit, const gchar *preedit, gint cursor, gpointer user_data)
+{
+	Prompt *prompt = user_data;
 
-/* once a frame, in place of lrg_input_method_update() */
-lrg_input_method_update_caret (im, writing, x, y, width, height);
+	if (commit != NULL)
+		prompt_insert (prompt, commit);
+	prompt_show_preedit (prompt, preedit, cursor);   /* NULL: nothing is composed any more */
+}
+
+lrg_input_method_set_client (im, on_text, prompt, NULL);
+lrg_input_method_set_client_rect (im, x, y, height);   /* canvas units, whenever the caret moves */
+...
+lrg_input_method_set_client (im, NULL, NULL, NULL);    /* the entry with the focus again */
 #+end_src
 
-- The signals come from inside of =lrg_input_method_update_caret()=, on its thread, in the protocol's order: the preedit goes, text is deleted, text is entered, the new preedit shows.
-- The rectangle is in window units: divide by the framebuffer's scale if the program draws in pixels.
-- *=writing= is the program's decision.* =FALSE= tells the compositor that no text is taken, so an input method never eats a key that is a command; what was being composed is given up. Say =FALSE= for passwords and read-only text too: nothing here can know.
-- The byte counts of =delete-surrounding= are another program's: they may exceed the text or end inside of a character.
-- One object serves either entries or a caret. The last function called decides.
+The function runs inside of =lrg_input_method_update()= and may end its own turn. What had been entered before a change still goes to who had the turn, within the call that changes it. =lrg_input_method_get_composing()= answers for the client too. Do not ask for a password this way: switch the input method off for that.
+
+An input method may also take text back. A client that can delete connects to =LrgInputMethod::delete-surrounding= (since 0.37.1): bytes before and after the caret, told before the function gets the rest of the same step. The counts are another program's: they may exceed the text or end inside of a character.
+
+An entry of your own can show a preedit too: see =lrg_text_area_set_preedit()= and =lrg_text_input_set_preedit()=.
 
 ** Pictures from the clipboard
 :PROPERTIES:

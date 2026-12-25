@@ -1586,24 +1586,22 @@ static void
 drag_filter_frame (LrgCanvas      *self,
                    LrgCanvasInput *frame)
 {
-	gboolean escape = frame->cancel;
-	guint    i;
-	guint    n = 0;
-	guint    repeat = 0;
+	LrgCanvasInputEvent event;
+	gboolean            escape = frame->cancel;
+	guint               n = lrg_canvas_input_get_n_events (frame);
+	guint               i = 0;
 
-	for (i = 0; i < frame->n_keys; i++)
+	while (i < n && lrg_canvas_input_get_event (frame, i, &event))
 	{
-		if (frame->keys[i] == GRL_KEY_ESCAPE)
+		if (event.type == LRG_CANVAS_INPUT_EVENT_KEY && event.key == GRL_KEY_ESCAPE)
 		{
 			escape = TRUE;
-			continue;
+			lrg_canvas_input_remove_event (frame, i);
+			n--;
 		}
-		if (frame->keys_repeat & (1u << i))
-			repeat |= 1u << n;
-		frame->keys[n++] = frame->keys[i];
+		else
+			i++;
 	}
-	frame->n_keys = n;
-	frame->keys_repeat = repeat;
 	frame->cancel = FALSE;
 
 	if (escape)
@@ -2736,6 +2734,154 @@ _lrg_canvas_get_n_key_hooks (LrgCanvas *self)
 	return self->key_hooks->len;
 }
 
+/* What the keys of a frame leave for its characters */
+typedef struct
+{
+	GrlKey            deferred[LRG_CANVAS_INPUT_MAX_KEYS];        /* printable shortcuts held back */
+	LrgInputModifiers deferred_mods[LRG_CANVAS_INPUT_MAX_KEYS];
+	guint             n_deferred;
+	gboolean          typed;       /* a character was taken as text */
+	gboolean          mnemonic;    /* Alt+letter opened a menu: its letter is dropped */
+} KeyState;
+
+/* finish_typing: printable shortcuts fire only when nothing took typed text */
+static void
+finish_typing (LrgCanvas *self,
+               KeyState  *state)
+{
+	guint i;
+
+	for (i = 0; i < state->n_deferred && !state->typed; i++)
+		fire_shortcuts (self, state->deferred[i], state->deferred_mods[i]);
+	state->n_deferred = 0;
+	state->typed = FALSE;
+	state->mnemonic = FALSE;
+}
+
+/*
+ * process_key:
+ *
+ * A key press: the focused widget (or the top popup) first; then a
+ * matching shortcut; then global key hooks (a menu bar's F10 and
+ * Alt+mnemonic); then Shift+F10 / Menu opens a context menu,
+ * unhandled arrows navigate, Enter/Space activate, Escape cancels
+ * (the last two never on auto-repeat). Tab goes its own way (see
+ * handle_tab()). Printable shortcuts wait for the typed characters
+ * (see lrg_canvas_add_shortcut()).
+ */
+static void
+process_key (LrgCanvas         *self,
+             GrlKey             key,
+             LrgInputModifiers  mods,
+             gboolean           repeat,
+             KeyState          *state)
+{
+	g_autoptr(LrgUIEvent) event = NULL;
+	LrgNavDirection       dir;
+	gint                  sc;
+
+	if (key == GRL_KEY_TAB)
+	{
+		handle_tab (self, mods, repeat);
+		return;
+	}
+
+	event = lrg_ui_event_new_key (LRG_UI_EVENT_KEY_DOWN, key);
+	lrg_ui_event_set_modifiers (event, mods);
+	lrg_ui_event_set_repeat (event, repeat);
+	if (dispatch_event (self, self->focused_widget != NULL ? self->focused_widget : lrg_canvas_get_top_popup (self),
+	                    event))
+		return;
+
+	sc = find_shortcut (self, key, mods);
+	if (sc >= 0 && shortcut_is_printable (&g_array_index (self->shortcuts, Shortcut, sc)))
+	{
+		if (state->n_deferred < G_N_ELEMENTS (state->deferred))
+		{
+			state->deferred_mods[state->n_deferred] = mods;
+			state->deferred[state->n_deferred++] = key;
+		}
+		return;
+	}
+	if (sc >= 0 && fire_shortcuts (self, key, mods))
+		return;
+
+	if (run_key_hooks (self, key, mods))
+	{
+		/* Alt+letter opened a menu: drop the letter it typed */
+		if (mods & LRG_INPUT_MODIFIER_ALT)
+			state->mnemonic = TRUE;
+		return;
+	}
+
+	if (is_context_menu_key (key, mods) && self->focused_widget != NULL &&
+	    open_context_menu (self, self->focused_widget, TRUE, 0.0f, 0.0f))
+		return;
+
+	dir = arrow_direction (key);
+	if (dir != LRG_NAV_DIRECTION_NONE && self->navigation_enabled)
+		lrg_canvas_move_focus (self, dir);
+	else if (repeat)
+		;  /* holding Enter or Escape must not fire again and again */
+	else if (key == GRL_KEY_ENTER || key == GRL_KEY_KP_ENTER || key == GRL_KEY_SPACE)
+		lrg_canvas_activate_focus (self);
+	else if (key == GRL_KEY_ESCAPE)
+		cancel (self);
+}
+
+/*
+ * process_keys:
+ *
+ * Presses, releases and characters of a frame, in the order they came. A
+ * frame filled by hand does not know it: there all presses come first,
+ * then the releases, then the characters, and a printable shortcut waits
+ * for all of them; in an ordered one it waits only until the next press.
+ */
+static void
+process_keys (LrgCanvas      *self,
+              LrgCanvasInput *frame)
+{
+	LrgCanvasInputEvent e;
+	KeyState            state = { { GRL_KEY_NULL }, { LRG_INPUT_MODIFIER_NONE }, 0, FALSE, FALSE };
+	guint               n = lrg_canvas_input_get_n_events (frame);
+	gboolean            ordered = frame->n_events > 0;
+	guint               i;
+
+	for (i = 0; i < n && lrg_canvas_input_get_event (frame, i, &e); i++)
+	{
+		g_autoptr(LrgUIEvent) event = NULL;
+
+		switch (e.type)
+		{
+		case LRG_CANVAS_INPUT_EVENT_KEY:
+			if (ordered)
+				finish_typing (self, &state);
+			process_key (self, e.key, e.modifiers, e.repeat, &state);
+			break;
+
+		case LRG_CANVAS_INPUT_EVENT_KEY_RELEASE:
+			/* Where presses go (focus, else the top popup), bubbling;
+			 * releases never trigger shortcuts or navigation */
+			event = lrg_ui_event_new_key (LRG_UI_EVENT_KEY_UP, e.key);
+			lrg_ui_event_set_modifiers (event, e.modifiers);
+			dispatch_event (self, self->focused_widget != NULL ? self->focused_widget
+			                                                   : lrg_canvas_get_top_popup (self), event);
+			break;
+
+		case LRG_CANVAS_INPUT_EVENT_CHAR:
+		default:
+			if (state.mnemonic)
+				break;
+			event = lrg_ui_event_new_text_input (e.codepoint);
+			lrg_ui_event_set_modifiers (event, e.modifiers);
+			if (dispatch_event (self, self->focused_widget, event))
+				state.typed = TRUE;
+			break;
+		}
+	}
+	finish_typing (self, &state);
+}
+
 void
 lrg_canvas_process_input (LrgCanvas            *self,
                           const LrgCanvasInput *input_in)
@@ -2746,12 +2892,6 @@ lrg_canvas_process_input (LrgCanvas            *self,
 	gfloat     my;
 	LrgWidget *hit;
 	LrgWidget *target;
-	LrgWidget *key_target;
-	guint      i;
-	GrlKey     deferred[LRG_CANVAS_INPUT_MAX_KEYS];
-	guint      n_deferred = 0;
-	gboolean   typed = FALSE;
-	gboolean   mnemonic = FALSE;
 	guint      unhandled;
 
 	g_return_if_fail (LRG_IS_CANVAS (self));
@@ -2936,97 +3076,7 @@ lrg_canvas_process_input (LrgCanvas            *self,
 		dispatch_event (self, hit, event);
 	}
 
-	/*
-	 * Keys: the focused widget (or the top popup) first; then a
-	 * matching shortcut; then global key hooks (a menu bar's F10 and
-	 * Alt+mnemonic); then Shift+F10 / Menu opens a context menu,
-	 * unhandled arrows navigate, Enter/Space activate, Escape cancels
-	 * (the last two never on auto-repeat). Tab goes its own way (see
-	 * handle_tab()). Printable shortcuts wait for the typed characters
-	 * below (see lrg_canvas_add_shortcut()).
-	 */
-	key_target = self->focused_widget != NULL ? self->focused_widget : lrg_canvas_get_top_popup (self);
-	for (i = 0; i < input->n_keys; i++)
-	{
-		g_autoptr(LrgUIEvent) event = lrg_ui_event_new_key (LRG_UI_EVENT_KEY_DOWN, input->keys[i]);
-		GrlKey                key = input->keys[i];
-		gboolean              repeat = (input->keys_repeat & (1u << i)) != 0;
-		LrgNavDirection       dir;
-		gint                  sc;
-
-		if (key == GRL_KEY_TAB)
-		{
-			handle_tab (self, input->modifiers, repeat);
-			goto next_key;
-		}
-
-		lrg_ui_event_set_modifiers (event, input->modifiers);
-		lrg_ui_event_set_repeat (event, repeat);
-		if (!dispatch_event (self, key_target, event))
-		{
-			sc = find_shortcut (self, key, input->modifiers);
-			if (sc >= 0 && shortcut_is_printable (&g_array_index (self->shortcuts, Shortcut, sc)))
-			{
-				if (n_deferred < G_N_ELEMENTS (deferred))
-					deferred[n_deferred++] = key;
-				goto next_key;
-			}
-			if (sc >= 0 && fire_shortcuts (self, key, input->modifiers))
-				goto next_key;
-
-			if (run_key_hooks (self, key, input->modifiers))
-			{
-				/* Alt+letter opened a menu: drop the letter it typed */
-				if (input->modifiers & LRG_INPUT_MODIFIER_ALT)
-					mnemonic = TRUE;
-				goto next_key;
-			}
-
-			if (is_context_menu_key (key, input->modifiers) && self->focused_widget != NULL &&
-			    open_context_menu (self, self->focused_widget, TRUE, 0.0f, 0.0f))
-				goto next_key;
-
-			dir = arrow_direction (key);
-			if (dir != LRG_NAV_DIRECTION_NONE && self->navigation_enabled)
-				lrg_canvas_move_focus (self, dir);
-			else if (repeat)
-				;  /* holding Enter or Escape must not fire again and again */
-			else if (key == GRL_KEY_ENTER || key == GRL_KEY_KP_ENTER || key == GRL_KEY_SPACE)
-				lrg_canvas_activate_focus (self);
-			else if (key == GRL_KEY_ESCAPE)
-				cancel (self);
-		}
-
-	next_key:
-		key_target = self->focused_widget != NULL ? self->focused_widget
-		                                          : lrg_canvas_get_top_popup (self);
-	}
-
-	/* Key releases go where presses go (focus, else the top popup),
-	 * bubbling; they never trigger shortcuts or navigation */
-	for (i = 0; i < input->n_keys_released; i++)
-	{
-		g_autoptr(LrgUIEvent) event = lrg_ui_event_new_key (LRG_UI_EVENT_KEY_UP, input->keys_released[i]);
-
-		lrg_ui_event_set_modifiers (event, input->modifiers);
-		dispatch_event (self, key_target, event);
-	}
-
-	/* Typed characters (none after Alt+mnemonic opened a menu) */
-	for (i = 0; i < input->n_chars && !mnemonic; i++)
-	{
-		g_autoptr(LrgUIEvent) event = lrg_ui_event_new_text_input (input->chars[i]);
-
-		lrg_ui_event_set_modifiers (event, input->modifiers);
-		if (dispatch_event (self, self->focused_widget, event))
-			typed = TRUE;
-	}
-
-	/* Printable shortcuts fire only when nothing took typed text */
-	for (i = 0; i < n_deferred && !typed; i++)
-	{
-		fire_shortcuts (self, deferred[i], input->modifiers);
-	}
+	process_keys (self, &frame);
 
 	/* Gamepad / Tab navigation. Directions are offered to the focused
 	 * widget as arrow keys first (a list moves its cursor, a slider

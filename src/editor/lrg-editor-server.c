@@ -2811,7 +2811,7 @@ lrg_editor_server_class_init (LrgEditorServerClass *klass)
 	 * done, not when it began. Whatever it changed may not be on screen: a
 	 * host that draws on demand draws after it.
 	 *
-	 * Since: 0.36.4
+	 * Since: 0.37.1
 	 */
 	signals[SIGNAL_HANDLED] =
 		g_signal_new ("handled",

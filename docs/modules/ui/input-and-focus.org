@@ -48,6 +48,7 @@ Input is split into two steps so that anything can drive a canvas:
 | =cancel= | Back / cancel |
 | =delta_time= | Seconds since the previous frame; drives every spring |
 | =keys_released[]=, =n_keys_released= | Key releases this frame, oldest first (at most 16); they become =KEY_UP= events |
+| =events[]=, =n_events= | Presses, releases and characters in the order they came (at most =LRG_CANVAS_INPUT_MAX_EVENTS=, 128), see [[#input-order][below]]; 0 in a frame filled by hand |
 
 | Function | Purpose | Notes |
 |----------+---------+-------|
@@ -57,6 +58,9 @@ Input is split into two steps so that anything can drive a canvas:
 | =lrg_canvas_input_add_key_repeat (self, key)= | Append an auto-repeated press of a held key (sets its bit in =keys_repeat=) | Ignored once full; becomes =lrg_ui_event_get_repeat()= |
 | =lrg_canvas_input_add_char (self, codepoint)= | Append a typed character | Ignored once full |
 | =lrg_canvas_input_add_text (self, utf8)= | Append every character of a string | Tests, on-screen keyboards |
+| =lrg_canvas_input_get_n_events (self)= | How many keys, releases and characters there are | Call it once before going through them |
+| =lrg_canvas_input_get_event (self, index, &event)= | One of them, oldest first | =FALSE= past the end |
+| =lrg_canvas_input_remove_event (self, index)= | Take one out before the canvas sees it | The next one gets its index; repeat flags stay right |
 | =lrg_canvas_input_poll (self, delta_time)= | Fill from graylib (needs a window) | See below |
 | =lrg_canvas_input_new ()= / =_copy ()= / =_free ()= | Boxed allocation for bindings | =g_autoptr (LrgCanvasInput)= |
 
@@ -64,13 +68,66 @@ What =lrg_canvas_input_poll()= reads:
 
 - the mouse position, mapped through the process-wide pointer transform (=lrg_canvas_set_default_pointer_transform()=, installed by whatever presents a scaled render target, e.g. the 2D game template's virtual resolution);
 - left, right and middle button down / pressed / released;
-- both wheel axes;
-- Shift, Ctrl, Alt and Super (left or right);
+- both wheel axes, all events of the frame added up;
+- Shift, Ctrl, Alt and Super (left or right; a right Alt that is AltGr is no Alt, see [[#input-altgr][below]]);
 - raylib's key-press queue, Tab included (the canvas decides whether Tab reaches the focused widget or moves focus, see [[#input-tab-order][Tab order]]);
 - *auto-repeat*: every key from Space to Menu that the operating system repeated this frame (=grl_input_is_key_pressed_repeat()=, so the user's repeat delay and rate apply) is queued again with its bit set in =keys_repeat=; Shift, Ctrl, Alt and Super never repeat;
 - key releases (every key from Space to Menu is checked) into =keys_released=;
 - raylib's character queue (composed codepoints);
 - gamepad 0: D-pad up/down/left/right become =nav=, the bottom face button (A / Cross) =activate=, the right face button (B / Circle) =cancel=; when the D-pad gave nothing, the left stick becomes =nav= once it passes 0.6 on an axis (dominant axis wins), and it must return below 0.3 before it can navigate again (latched, so holding the stick moves one step).
+
+*** The order of keys and characters
+:PROPERTIES:
+:CUSTOM_ID: input-order
+:END:
+raylib keeps the keys and the characters of a frame in two queues of 16. On a slow frame that is not enough to know that "ok" was typed before Enter, or which letter a Backspace was for. On a desktop =lrg_canvas_input_poll()= therefore listens to the window's own events (its /latch/, see =lrg_canvas_input_set_latch_enabled()=) and puts them into =events= in their order, each with the modifiers of its moment and its repeat flag. The canvas goes through them in that order. =keys=, =keys_released= and =chars= show the first 16 of each kind. More than 128 events are spread over the next frames, never between a key and its character.
+
+A program with an event source of its own feeds the latch itself, in order: =lrg_canvas_input_latch_key()=, =lrg_canvas_input_latch_key_repeat()=, =lrg_canvas_input_latch_char()= after the key that typed it, =lrg_canvas_input_latch_scroll()= for each wheel event, then =lrg_canvas_input_apply_latch()= on the frame.
+
+A frame filled with =lrg_canvas_input_add_key()= and =lrg_canvas_input_add_char()= has =n_events= 0 and is handled as ever: all presses, then the releases, then the characters.
+
+A program with keys of its own takes out what it used before the canvas sees the frame. This works for both kinds of frame:
+
+#+begin_src c :snippet no
+guint n = lrg_canvas_input_get_n_events (&input);
+guint i = 0;
+
+while (i < n)
+{
+	LrgCanvasInputEvent event;
+
+	lrg_canvas_input_get_event (&input, i, &event);
+	if (event.type == LRG_CANVAS_INPUT_EVENT_KEY && my_keys_take (event.key, event.modifiers, event.repeat))
+	{
+		lrg_canvas_input_remove_event (&input, i);   /* the next event is at i now */
+		n--;
+	}
+	else
+		i++;
+}
+lrg_canvas_process_input (canvas, &input);
+#+end_src
+
+- The press of a key and the character it types are two events. Taking the press out leaves the character.
+- Changing =keys=, =keys_released= and =chars= by hand still works in an ordered frame: =lrg_canvas_input_get_n_events()= and the canvas take an event out whose entry is gone and append an entry that has none. Do not mix that with =lrg_canvas_input_remove_event()= in one pass, which writes the arrays anew.
+
+*** AltGr, and characters with modifiers
+:PROPERTIES:
+:CUSTOM_ID: input-altgr
+:END:
+=LRG_INPUT_MODIFIER_ALT= is an Alt that belongs to shortcuts. The left Alt key always is one. The right one is AltGr on most layouts outside of the US, has the same key code, and only the modifiers the window reports with another key or a click tell the difference. The latch looks at them:
+
+- a key pressed with AltGr has no =ALT= in its event, nor has the frame, from the first such key on;
+- on a layout where the right Alt key is an Alt it stays one; changing the layout is noticed with the next key;
+- before any key or click told, while the right Alt key alone is held, and without the latch (Android, or switched off), the right Alt key counts as =ALT=.
+
+A window delivers no character for a shortcut. A character that came is text: its event never has =CTRL= or =ALT=, and =LrgTextArea= and =LrgTextInput= insert it whatever the modifiers of a hand-made frame say (=LrgTextEditor= leaves out one with Ctrl alone there).
+
+*** Shortcuts with a letter
+:PROPERTIES:
+:CUSTOM_ID: input-layout-keys
+:END:
+A =GrlKey= is a place on the keyboard: =GRL_KEY_Q= is the key right of Tab, also where it types an A. =lrg_platform_get_layout_key()= gives the key named after the letter it types, for shortcuts such as Ctrl+C; on a layout without Latin letters the place counts. The text widgets and the block editor use it. The keys of =lrg_canvas_add_shortcut()= are places, as before.
 
 ** What process_input does, in order
 :PROPERTIES:
@@ -85,7 +142,7 @@ What =lrg_canvas_input_poll()= reads:
 7. *Wheel*: =SCROLL= to the hit widget (not the capture).
 8. *Keys*: Tab and Shift+Tab follow the [[#input-tab-order][Tab rules]]. Every other key goes as =KEY_DOWN= (repeat flag set for auto-repeats) to the focused widget (or, with nothing focused, the top popup), bubbling. If nobody handled it, a matching [[#input-shortcuts][shortcut]] fires (printable ones wait for step 10); then the [[#input-global-keys][global key hooks]] (a menu bar's F10 and Alt+mnemonic); then Shift+F10 / Menu opens the focused widget's [[#input-context-menus][context menu]]; if none ran: an arrow key moves focus spatially (when navigation is enabled), Enter / keypad Enter / Space activate the focus, Escape cancels. The last two never happen on an auto-repeat, so holding Enter does not activate again and again.
 9. *Key releases*: each as =KEY_UP= to the same target, bubbling (no shortcuts, no navigation).
-10. *Characters*: each as =TEXT_INPUT= to the focused widget, bubbling (skipped for the frame when Alt+mnemonic opened a menu, so the letter is not typed). Then the held-back printable shortcuts fire if no character was accepted.
+10. *Characters*: each as =TEXT_INPUT= to the focused widget, bubbling (skipped for the frame when Alt+mnemonic opened a menu, so the letter is not typed). Then the held-back printable shortcuts fire if no character was accepted. In a frame with [[#input-order][ordered events]] steps 8 to 10 happen event by event instead, and a printable shortcut waits only until the next press.
 11. *Navigation*: =nav= =NEXT= / =PREVIOUS= follow the Tab rules; other directions are offered to the focused widget as arrow keys and move focus when unhandled (when navigation is enabled); =activate= activates, =cancel= cancels.
 12. *Animation*: =lrg_canvas_update (canvas, delta_time)= steps every spring.
 

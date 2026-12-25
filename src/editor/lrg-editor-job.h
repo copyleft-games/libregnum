@@ -141,7 +141,7 @@ LrgEditorJob * lrg_editor_job_begin (LrgEditor    *editor,
  * worked with is freed on the main context then. The process must live on,
  * and that context must be iterated.
  *
- * Since: 0.36.4
+ * Since: 0.37.1
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_job_abandon_all (LrgEditor *editor);

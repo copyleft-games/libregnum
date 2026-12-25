@@ -694,7 +694,7 @@ lrg_clipboard_reader_has_type (LrgClipboardReader *self,
  * Returns: (transfer full) (array zero-terminated=1): the MIME types the
  *   clipboard offers, in its owner's order; free with g_strfreev()
  *
- * Since: 0.36.4
+ * Since: 0.37.1
  */
 gchar **
 lrg_clipboard_reader_get_types (LrgClipboardReader *self)
@@ -721,7 +721,7 @@ lrg_clipboard_reader_get_types (LrgClipboardReader *self)
  *
  * Returns: how many times the clipboard was announced
  *
- * Since: 0.36.4
+ * Since: 0.37.1
  */
 guint
 lrg_clipboard_reader_get_serial (LrgClipboardReader *self)

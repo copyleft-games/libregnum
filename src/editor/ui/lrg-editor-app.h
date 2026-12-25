@@ -603,7 +603,7 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_app_should_quit (LrgEditorApp *self);
 
 /* ==========================================================================
- * Shown by another program (since 0.36.4)
+ * Shown by another program (since 0.37.1)
  * ========================================================================== */
 
 /**
@@ -622,7 +622,7 @@ gboolean lrg_editor_app_should_quit (LrgEditorApp *self);
  * before the editor does, ends a film drawn on the GPU and frees what the
  * editor holds there.
  *
- * Since: 0.36.4
+ * Since: 0.37.1
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_app_set_hosted (LrgEditorApp *self,
@@ -634,7 +634,7 @@ void lrg_editor_app_set_hosted (LrgEditorApp *self,
  *
  * Returns: whether another program shows the editor
  *
- * Since: 0.36.4
+ * Since: 0.37.1
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_app_get_hosted (LrgEditorApp *self);
@@ -652,7 +652,7 @@ gboolean lrg_editor_app_get_hosted (LrgEditorApp *self);
  * Returns: (transfer full) (array zero-terminated=1): the names, none when
  *   everything is saved
  *
- * Since: 0.36.4
+ * Since: 0.37.1
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_editor_app_list_unsaved (LrgEditorApp *self,
@@ -671,7 +671,7 @@ gchar ** lrg_editor_app_list_unsaved (LrgEditorApp *self,
  *
  * Returns: %TRUE when the editor should get another frame soon
  *
- * Since: 0.36.4
+ * Since: 0.37.1
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_app_needs_frame (LrgEditorApp *self);
@@ -684,7 +684,7 @@ gboolean lrg_editor_app_needs_frame (LrgEditorApp *self);
  * For a host that draws on demand: lets the clock run while nothing is
  * drawn, so that autosave still happens. Uses no OpenGL.
  *
- * Since: 0.36.4
+ * Since: 0.37.1
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_app_idle (LrgEditorApp *self,
@@ -701,7 +701,7 @@ void lrg_editor_app_idle (LrgEditorApp *self,
  * level's quality with #LrgRenderQuality:ray-tracing off. Levels are not
  * changed, and path tracing is not affected. On by default.
  *
- * Since: 0.36.4
+ * Since: 0.37.1
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_app_set_ray_tracing (LrgEditorApp *self,

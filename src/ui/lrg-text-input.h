@@ -470,6 +470,9 @@ void lrg_text_input_set_preedit (LrgTextInput *self,
                                  gint          cursor);
 
 LRG_AVAILABLE_IN_ALL
+const gchar * lrg_text_input_get_preedit (LrgTextInput *self);
+
+LRG_AVAILABLE_IN_ALL
 void lrg_text_input_get_cursor_rect (LrgTextInput *self,
                                      gfloat       *x,
                                      gfloat       *y,

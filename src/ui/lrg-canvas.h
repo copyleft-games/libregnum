@@ -75,7 +75,7 @@ gboolean lrg_canvas_update (LrgCanvas *self,
  *
  * Returns: %TRUE while something is animating
  *
- * Since: 0.36.4
+ * Since: 0.37.1
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_canvas_is_animating (LrgCanvas *self);

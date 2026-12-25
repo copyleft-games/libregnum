@@ -47,10 +47,15 @@ struct _LrgInputMethod
 	GObject    parent_instance;
 
 	LrgWidget *target;            /* the entry served (weak) */
-	gboolean   free_text;         /* no entry: the signals carry it all */
-	gboolean   free_enabled;      /* and text is wanted there now */
-	gboolean   free_preedit;      /* a preedit was told and not taken back */
-	gfloat     free_rect[4];      /* its caret, in window units */
+	gboolean   allowed;           /* the "enabled" property */
+	gboolean   changed;           /* something was applied since the last update */
+
+	/* the application itself, served instead of an entry */
+	LrgInputMethodFunc client;
+	gpointer           client_data;
+	GDestroyNotify     client_destroy;
+	gboolean           client_composing;
+	gfloat             client_rect[3];   /* x, y, height */
 #ifdef LRG_HAS_WAYLAND_INPUT
 	gboolean   of_window;         /* the window's connection: gone with it */
 	struct wl_display             *display;
@@ -61,7 +66,8 @@ struct _LrgInputMethod
 	struct zwp_text_input_manager_v3 *manager;
 	struct zwp_text_input_v3      *input;
 	gboolean   entered;           /* our surface has the text focus */
-	gboolean   enabled;
+	gboolean   enabled;           /* switched on at the compositor */
+	gboolean   dispatching;
 	gint       rect[4];           /* last told, in window units */
 
 	/* what came since the last done */
@@ -73,17 +79,24 @@ struct _LrgInputMethod
 #endif
 };
 
-G_DEFINE_FINAL_TYPE (LrgInputMethod, lrg_input_method, G_TYPE_OBJECT)
+enum
+{
+	PROP_0,
+	PROP_ENABLED,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
 
 enum
 {
-	SIGNAL_PREEDIT,
-	SIGNAL_COMMIT,
 	SIGNAL_DELETE_SURROUNDING,
 	N_SIGNALS
 };
 
 static guint signals[N_SIGNALS];
+
+G_DEFINE_FINAL_TYPE (LrgInputMethod, lrg_input_method, G_TYPE_OBJECT)
 
 /* takes_text: an entry somebody can write in, and no password */
 static gboolean
@@ -96,40 +109,32 @@ takes_text (LrgWidget *widget)
 	return LRG_IS_TEXT_INPUT (widget) && !lrg_text_input_get_password_mode (LRG_TEXT_INPUT (widget));
 }
 
-static void
-show_preedit (LrgWidget   *widget,
-              const gchar *text,
-              gint         cursor)
+/* preedit_of: what an entry shows as being composed */
+static const gchar *
+preedit_of (LrgWidget *widget)
 {
 	if (widget == NULL)
+		return NULL;
+	return LRG_IS_TEXT_AREA (widget) ? lrg_text_area_get_preedit (LRG_TEXT_AREA (widget))
+	                                 : lrg_text_input_get_preedit (LRG_TEXT_INPUT (widget));
+}
+
+static void
+show_preedit (LrgInputMethod *self,
+              const gchar    *text,
+              gint            cursor)
+{
+	LrgWidget *widget = self->target;
+
+	if (widget == NULL)
 		return;
+	/* a caret that moved in the same text has to be drawn as well */
+	if (text != NULL || preedit_of (widget) != NULL)
+		self->changed = TRUE;
 	if (LRG_IS_TEXT_AREA (widget))
 		lrg_text_area_set_preedit (LRG_TEXT_AREA (widget), text, cursor);
 	else
 		lrg_text_input_set_preedit (LRG_TEXT_INPUT (widget), text, cursor);
-}
-
-/* tell_preedit: to whoever shows text without an entry; nothing twice over */
-static void
-tell_preedit (LrgInputMethod *self,
-              const gchar    *text,
-              gint            cursor)
-{
-	if (text != NULL && *text == '\0')
-		text = NULL;
-	if (text == NULL && !self->free_preedit)
-		return;
-	self->free_preedit = text != NULL;
-	g_signal_emit (self, signals[SIGNAL_PREEDIT], 0, text, text != NULL ? cursor : 0);
-}
-
-/* leave_free_text: an entry is served from now on */
-static void
-leave_free_text (LrgInputMethod *self)
-{
-	self->free_text = FALSE;
-	self->free_enabled = FALSE;
-	tell_preedit (self, NULL, 0);
 }
 
 static void
@@ -139,8 +144,29 @@ set_target (LrgInputMethod *self,
 	if (self->target == widget)
 		return;
 	/* what was being composed there is given up */
-	show_preedit (self->target, NULL, 0);
+	show_preedit (self, NULL, 0);
 	g_set_weak_pointer (&self->target, widget);
+}
+
+/* tell_client: hands on what was entered and what is composed */
+static void
+tell_client (LrgInputMethod *self,
+             const gchar    *commit,
+             const gchar    *preedit,
+             gint            cursor)
+{
+	LrgInputMethodFunc func = self->client;
+
+	if (commit != NULL && *commit == '\0')
+		commit = NULL;
+	if (preedit != NULL && *preedit == '\0')
+		preedit = NULL;
+	/* nothing entered, nothing composed, nothing to take away */
+	if (func == NULL || (commit == NULL && preedit == NULL && !self->client_composing))
+		return;
+	self->client_composing = preedit != NULL;
+	self->changed = TRUE;
+	func (self, commit, preedit, preedit != NULL ? cursor : -1, self->client_data);
 }
 
 #ifdef LRG_HAS_WAYLAND_INPUT
@@ -230,8 +256,8 @@ on_leave (void                     *data,
 	/* the compositor forgets it with the focus: told again on return */
 	self->enabled = FALSE;
 	clear_pending (self);
-	show_preedit (self->target, NULL, 0);
-	tell_preedit (self, NULL, 0);
+	show_preedit (self, NULL, 0);
+	tell_client (self, NULL, NULL, -1);
 }
 
 static void
@@ -285,7 +311,7 @@ on_done (void                     *data,
 
 	(void) input;
 	(void) serial;
-	if (self->enabled && self->free_text)
+	if (self->enabled && self->client != NULL)
 	{
 		g_autofree gchar *commit = g_steal_pointer (&self->commit);
 		g_autofree gchar *preedit = g_steal_pointer (&self->preedit);
@@ -293,31 +319,30 @@ on_done (void                     *data,
 		guint             before = self->delete_before;
 		guint             after = self->delete_after;
 
+		/* A handler may end the client's turn: nothing of it is kept over
+		 * the calls, and tell_client() looks whether there still is one */
 		clear_pending (self);
-		/* one that goes on being composed is only replaced: no flicker */
-		if (preedit == NULL || (commit != NULL && *commit != '\0') || before > 0 || after > 0)
-			tell_preedit (self, NULL, 0);
 		if (before > 0 || after > 0)
 			g_signal_emit (self, signals[SIGNAL_DELETE_SURROUNDING], 0, before, after);
-		if (commit != NULL && *commit != '\0')
-			g_signal_emit (self, signals[SIGNAL_COMMIT], 0, commit);
-		if (preedit != NULL)
-			tell_preedit (self, preedit, cursor);
-		return;
+		tell_client (self, commit, preedit, cursor);
 	}
-	if (self->enabled && takes_text (self->target))
+	else if (self->enabled && takes_text (self->target))
 	{
-		show_preedit (self->target, NULL, 0);
+		show_preedit (self, NULL, 0);
 		if (self->delete_before > 0 || self->delete_after > 0)
+		{
 			delete_around (self->target, self->delete_before, self->delete_after);
+			self->changed = TRUE;
+		}
 		if (self->commit != NULL && *self->commit != '\0')
 		{
+			self->changed = TRUE;
 			if (LRG_IS_TEXT_AREA (self->target))
 				lrg_text_area_insert (LRG_TEXT_AREA (self->target), self->commit);
 			else
 				lrg_text_input_insert_text (LRG_TEXT_INPUT (self->target), self->commit);
 		}
-		show_preedit (self->target, self->preedit, self->preedit_cursor);
+		show_preedit (self, self->preedit, self->preedit_cursor);
 	}
 	clear_pending (self);
 }
@@ -394,7 +419,7 @@ static void
 tell (LrgInputMethod *self,
       gfloat          scale)
 {
-	gboolean wanted = self->entered && (self->free_text ? self->free_enabled : self->target != NULL);
+	gboolean wanted = self->entered && self->allowed && (self->target != NULL || self->client != NULL);
 	gfloat   x = 0.0f;
 	gfloat   y = 0.0f;
 	gfloat   h = 0.0f;
@@ -410,11 +435,11 @@ tell (LrgInputMethod *self,
 		}
 		return;
 	}
-	if (self->free_text)
+	if (self->client != NULL)
 	{
-		x = self->free_rect[0];
-		y = self->free_rect[1];
-		h = self->free_rect[3];
+		x = self->client_rect[0];
+		y = self->client_rect[1];
+		h = self->client_rect[2];
 	}
 	else if (LRG_IS_TEXT_AREA (self->target))
 		lrg_text_area_get_cursor_rect (LRG_TEXT_AREA (self->target), &x, &y, &h);
@@ -422,7 +447,7 @@ tell (LrgInputMethod *self,
 		lrg_text_input_get_cursor_rect (LRG_TEXT_INPUT (self->target), &x, &y, &h);
 	rect[0] = (gint) floorf (x * scale);
 	rect[1] = (gint) floorf (y * scale);
-	rect[2] = self->free_text ? MAX (1, (gint) ceilf (self->free_rect[2] * scale)) : 1;
+	rect[2] = 1;
 	rect[3] = MAX (1, (gint) ceilf (h * scale));
 	if (self->enabled && memcmp (rect, self->rect, sizeof (rect)) == 0)
 		return;
@@ -438,11 +463,109 @@ tell (LrgInputMethod *self,
 	zwp_text_input_v3_commit (self->input);
 }
 
+/* window_gone: whether the connection went with its window */
+static gboolean
+window_gone (LrgInputMethod *self)
+{
+	return self->of_window && !IsWindowReady ();
+}
+
+/* pump: applies what has arrived */
+static void
+pump (LrgInputMethod *self)
+{
+	/* not from inside a client's function */
+	if (self->display == NULL || self->dispatching)
+		return;
+	self->dispatching = TRUE;
+	g_object_ref (self);
+	wl_display_dispatch_queue_pending (self->display, self->queue);
+	self->dispatching = FALSE;
+	g_object_unref (self);
+}
+
+/* switch_off: until tell() finds somebody to write for again */
+static void
+switch_off (LrgInputMethod *self)
+{
+	if (self->enabled && self->input != NULL)
+	{
+		zwp_text_input_v3_disable (self->input);
+		zwp_text_input_v3_commit (self->input);
+	}
+	self->enabled = FALSE;
+}
+
 #endif /* LRG_HAS_WAYLAND_INPUT */
+
+/*
+ * change_hands:
+ *
+ * Before text goes to somebody else: what has arrived belongs to who had it
+ * until now, what is half composed is given up.
+ */
+static void
+change_hands (LrgInputMethod *self)
+{
+#ifdef LRG_HAS_WAYLAND_INPUT
+	if (!window_gone (self))
+	{
+		pump (self);
+		switch_off (self);
+	}
+#endif
+	set_target (self, NULL);
+}
 
 /* ==========================================================================
  * GObject
  * ========================================================================== */
+
+/* drop_client: the entry with the focus is served again */
+static void
+drop_client (LrgInputMethod *self)
+{
+	GDestroyNotify destroy = self->client_destroy;
+	gpointer       data = self->client_data;
+
+	self->client = NULL;
+	self->client_data = NULL;
+	self->client_destroy = NULL;
+	if (destroy != NULL)
+		destroy (data);
+}
+
+static void
+lrg_input_method_get_property (GObject    *object,
+                               guint       prop_id,
+                               GValue     *value,
+                               GParamSpec *pspec)
+{
+	switch (prop_id)
+	{
+	case PROP_ENABLED:
+		g_value_set_boolean (value, LRG_INPUT_METHOD (object)->allowed);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_input_method_set_property (GObject      *object,
+                               guint         prop_id,
+                               const GValue *value,
+                               GParamSpec   *pspec)
+{
+	switch (prop_id)
+	{
+	case PROP_ENABLED:
+		lrg_input_method_set_enabled (LRG_INPUT_METHOD (object), g_value_get_boolean (value));
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
 
 static void
 lrg_input_method_dispose (GObject *object)
@@ -450,10 +573,11 @@ lrg_input_method_dispose (GObject *object)
 	LrgInputMethod *self = LRG_INPUT_METHOD (object);
 
 	set_target (self, NULL);
+	drop_client (self);
 #ifdef LRG_HAS_WAYLAND_INPUT
 	clear_pending (self);
 	/* a window that closed took the connection along */
-	if (self->display != NULL && (!self->of_window || IsWindowReady ()))
+	if (self->display != NULL && !window_gone (self))
 	{
 		g_clear_pointer (&self->input, zwp_text_input_v3_destroy);
 		g_clear_pointer (&self->manager, zwp_text_input_manager_v3_destroy);
@@ -470,36 +594,25 @@ lrg_input_method_dispose (GObject *object)
 static void
 lrg_input_method_class_init (LrgInputMethodClass *klass)
 {
-	G_OBJECT_CLASS (klass)->dispose = lrg_input_method_dispose;
+	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+	object_class->dispose = lrg_input_method_dispose;
+	object_class->get_property = lrg_input_method_get_property;
+	object_class->set_property = lrg_input_method_set_property;
 
 	/**
-	 * LrgInputMethod::preedit:
-	 * @self: the input method
-	 * @text: (nullable): what is being composed, or %NULL when nothing is any more
-	 * @cursor: the caret inside of it in bytes; negative for a hidden one
+	 * LrgInputMethod:enabled:
 	 *
-	 * Show @text at the caret; it is not entered yet. Only without an
-	 * entry, see lrg_input_method_update_caret().
+	 * Whether text may be composed at all. Off, the compositor is told that
+	 * nobody is written for, and keys arrive as from a plain keyboard.
 	 *
-	 * Since: 0.36.4
+	 * Since: 0.37.0
 	 */
-	signals[SIGNAL_PREEDIT] =
-		g_signal_new ("preedit", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
-		              G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_INT);
+	properties[PROP_ENABLED] =
+		g_param_spec_boolean ("enabled", "Enabled", "Whether text may be composed", TRUE,
+		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
-	/**
-	 * LrgInputMethod::commit:
-	 * @self: the input method
-	 * @text: the text to enter at the caret
-	 *
-	 * Text was finished. Only without an entry, see
-	 * lrg_input_method_update_caret().
-	 *
-	 * Since: 0.36.4
-	 */
-	signals[SIGNAL_COMMIT] =
-		g_signal_new ("commit", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
-		              G_TYPE_NONE, 1, G_TYPE_STRING);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**
 	 * LrgInputMethod::delete-surrounding:
@@ -507,12 +620,14 @@ lrg_input_method_class_init (LrgInputMethodClass *klass)
 	 * @before: bytes of UTF-8 to delete before the caret
 	 * @after: bytes of UTF-8 to delete after it
 	 *
-	 * The input method takes text back. The counts are another program's:
-	 * they may exceed the text, or end inside of a character. It comes
-	 * before the ::commit of the same step. Only without an entry, see
-	 * lrg_input_method_update_caret().
+	 * The input method takes back text of a client
+	 * (lrg_input_method_set_client()), what it entered before for example.
+	 * It comes before the client's function is called with the rest of the
+	 * same step; a preedit is still shown then and is not counted. The
+	 * counts are another program's: they may exceed the text, or end inside
+	 * of a character. A client that cannot delete does not connect.
 	 *
-	 * Since: 0.36.4
+	 * Since: 0.37.1
 	 */
 	signals[SIGNAL_DELETE_SURROUNDING] =
 		g_signal_new ("delete-surrounding", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
@@ -522,7 +637,7 @@ lrg_input_method_class_init (LrgInputMethodClass *klass)
 static void
 lrg_input_method_init (LrgInputMethod *self)
 {
-	(void) self;
+	self->allowed = TRUE;
 }
 
 /**
@@ -594,7 +709,10 @@ lrg_input_method_get_available (LrgInputMethod *self)
  * (Escape closing something, Enter sending) belong to the input method
  * meanwhile; the compositor keeps them, but not every one does.
  *
- * Returns: whether there is a preedit
+ * Before 0.37.0 it was %FALSE for an #LrgTextInput.
+ *
+ * Returns: whether there is a preedit, in the entry served or the
+ *   application's own (lrg_input_method_set_client())
  *
  * Since: 0.35.4
  */
@@ -603,11 +721,7 @@ lrg_input_method_get_composing (LrgInputMethod *self)
 {
 	g_return_val_if_fail (LRG_IS_INPUT_METHOD (self), FALSE);
 
-	if (self->free_text)
-		return self->free_preedit;
-	if (self->target == NULL || !LRG_IS_TEXT_AREA (self->target))
-		return FALSE;
-	return lrg_text_area_get_preedit (LRG_TEXT_AREA (self->target)) != NULL;
+	return self->client != NULL ? self->client_composing : preedit_of (self->target) != NULL;
 }
 
 /**
@@ -620,34 +734,40 @@ lrg_input_method_get_composing (LrgInputMethod *self)
  * the input method entered to the entry with the focus, and tells it where
  * the caret is. Passwords (#LrgTextInput:password-mode) are left alone.
  *
+ * With a client (lrg_input_method_set_client()) it is served instead of the
+ * entry with the focus.
+ *
+ * Returns: whether anything was applied since the last call (text entered or
+ *   taken back, a preedit shown, changed or removed), so that a program that
+ *   draws only when something changed knows to draw. It returned nothing
+ *   before 0.37.0
+ *
  * Since: 0.35.4
  */
-void
+gboolean
 lrg_input_method_update (LrgInputMethod *self,
                          LrgCanvas      *canvas,
                          gfloat          scale)
 {
 	LrgWidget *focus;
+	gboolean   changed;
 
-	g_return_if_fail (LRG_IS_INPUT_METHOD (self));
-	g_return_if_fail (LRG_IS_CANVAS (canvas));
+	g_return_val_if_fail (LRG_IS_INPUT_METHOD (self), FALSE);
+	g_return_val_if_fail (LRG_IS_CANVAS (canvas), FALSE);
 
-	focus = lrg_canvas_get_focused_widget (canvas);
-	if (!takes_text (focus))
-		focus = NULL;
-	if (self->free_text)
-		leave_free_text (self);
 #ifdef LRG_HAS_WAYLAND_INPUT
 	if (self->display == NULL)
-		return;
-	/* first what was meant for the entry that had the focus until now */
-	wl_display_dispatch_queue_pending (self->display, self->queue);
-	if (focus != self->target && self->enabled)
-	{
-		zwp_text_input_v3_disable (self->input);
-		zwp_text_input_v3_commit (self->input);
-		self->enabled = FALSE;
-	}
+		return FALSE;
+	/* first what was meant for who was written for until now; it may move
+	 * the focus or end the client's turn */
+	pump (self);
+#endif
+	focus = lrg_canvas_get_focused_widget (canvas);
+	if (self->client != NULL || !self->allowed || !takes_text (focus))
+		focus = NULL;
+#ifdef LRG_HAS_WAYLAND_INPUT
+	if (focus != self->target)
+		switch_off (self);
 	set_target (self, focus);
 	if (self->input != NULL)
 		tell (self, scale);
@@ -656,77 +776,117 @@ lrg_input_method_update (LrgInputMethod *self,
 	(void) scale;
 	set_target (self, focus);
 #endif
+	changed = self->changed;
+	self->changed = FALSE;
+	return changed;
 }
 
 /**
- * lrg_input_method_update_caret:
+ * lrg_input_method_get_enabled:
  * @self: an #LrgInputMethod
- * @enabled: whether text is written now; %FALSE for a password, for keys
- *   that are commands, and for read-only text
- * @x: the caret's left edge in window units
- * @y: the caret's top edge in window units
- * @width: the caret's width in window units
- * @height: the caret's height in window units
  *
- * lrg_input_method_update() for a program that shows its text itself, in no
- * entry of a canvas: an editor, a terminal. Call it once a frame after the
- * window's events were read. What the input method does arrives as the
- * signals #LrgInputMethod::preedit, #LrgInputMethod::commit and
- * #LrgInputMethod::delete-surrounding, all from inside of this function.
+ * Returns: whether text may be composed
  *
- * With @enabled %FALSE the compositor is told that no text is taken, so the
- * input method keeps its hands off the keys, and what was being composed is
- * given up.
+ * Since: 0.37.0
+ */
+gboolean
+lrg_input_method_get_enabled (LrgInputMethod *self)
+{
+	g_return_val_if_fail (LRG_IS_INPUT_METHOD (self), FALSE);
+
+	return self->allowed;
+}
+
+/**
+ * lrg_input_method_set_enabled:
+ * @self: an #LrgInputMethod
+ * @enabled: whether text may be composed
  *
- * Use this or lrg_input_method_update() on one object, not both.
+ * Switches it off for a while, for example while keys are commands. What
+ * had been entered by then is still applied, what was being composed is
+ * given up, both within this call.
  *
- * Since: 0.36.4
+ * Since: 0.37.0
  */
 void
-lrg_input_method_update_caret (LrgInputMethod *self,
-                               gboolean        enabled,
-                               gfloat          x,
-                               gfloat          y,
-                               gfloat          width,
-                               gfloat          height)
+lrg_input_method_set_enabled (LrgInputMethod *self,
+                              gboolean        enabled)
 {
-	g_autoptr(LrgInputMethod) hold = NULL;
-
 	g_return_if_fail (LRG_IS_INPUT_METHOD (self));
 
-	/* handlers run in here: they may drop the last reference */
-	hold = g_object_ref (self);
-	if (!self->free_text)
-	{
-		set_target (self, NULL);
-		self->free_text = TRUE;
-	}
-	self->free_rect[0] = x;
-	self->free_rect[1] = y;
-	self->free_rect[2] = width;
-	self->free_rect[3] = height;
-#ifdef LRG_HAS_WAYLAND_INPUT
-	if (self->display == NULL)
+	enabled = !!enabled;
+	if (self->allowed == enabled)
 		return;
-	/* first what was meant for the text as it was until now; not when it
-	 * takes none any more: a word in the making is no command */
 	if (!enabled)
 	{
-		self->free_enabled = FALSE;
-		if (self->enabled)
-		{
-			zwp_text_input_v3_disable (self->input);
-			zwp_text_input_v3_commit (self->input);
-			self->enabled = FALSE;
-		}
-		tell_preedit (self, NULL, 0);
+		/* a client stays one, and hears that its preedit is gone */
+		change_hands (self);
+		tell_client (self, NULL, NULL, -1);
 	}
-	wl_display_dispatch_queue_pending (self->display, self->queue);
-	self->free_enabled = enabled;
-	if (self->input != NULL)
-		tell (self, 1.0f);
-	wl_display_flush (self->display);
-#else
-	self->free_enabled = enabled;
-#endif
+	self->allowed = enabled;
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ENABLED]);
+}
+
+/**
+ * lrg_input_method_set_client:
+ * @self: an #LrgInputMethod
+ * @func: (nullable) (scope notified) (closure user_data) (destroy destroy):
+ *   gets the text, or %NULL to serve entries again
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data when it is no longer needed
+ *
+ * Gives the text to the application instead of the entry with the focus: a
+ * command line it draws itself, for example. While there is a client no
+ * widget gets any of it, whatever has the focus. Tell where its caret is with
+ * lrg_input_method_set_client_rect().
+ *
+ * @func runs inside of lrg_input_method_update(). It may call this function
+ * to end its turn; @destroy runs at once then. What had been entered before
+ * a change goes to who had the turn until then, within this call; what was
+ * being composed is given up, and a former client is not told about it.
+ *
+ * Do not use it for a password: an input method could learn it. Use
+ * lrg_input_method_set_enabled() there.
+ *
+ * Since: 0.37.0
+ */
+void
+lrg_input_method_set_client (LrgInputMethod     *self,
+                             LrgInputMethodFunc  func,
+                             gpointer            user_data,
+                             GDestroyNotify      destroy)
+{
+	g_return_if_fail (LRG_IS_INPUT_METHOD (self));
+
+	change_hands (self);
+	drop_client (self);
+	self->client_composing = FALSE;
+	self->client = func;
+	self->client_data = user_data;
+	self->client_destroy = destroy;
+}
+
+/**
+ * lrg_input_method_set_client_rect:
+ * @self: an #LrgInputMethod
+ * @x: the caret's left edge, in canvas units
+ * @y: its top edge
+ * @height: its height
+ *
+ * Where the client's caret is, so the candidates appear beside it. Set it
+ * whenever it moves; lrg_input_method_update() passes it on.
+ *
+ * Since: 0.37.0
+ */
+void
+lrg_input_method_set_client_rect (LrgInputMethod *self,
+                                  gfloat          x,
+                                  gfloat          y,
+                                  gfloat          height)
+{
+	g_return_if_fail (LRG_IS_INPUT_METHOD (self));
+
+	self->client_rect[0] = x;
+	self->client_rect[1] = y;
+	self->client_rect[2] = height;
 }
