@@ -53,7 +53,7 @@ It grows with its text up to =max-height=, then scrolls.
 :PROPERTIES:
 :CUSTOM_ID: text-area-keys
 :END:
-Arrows, Home and End move; with Ctrl by word or to the ends of the text; with Shift they select. Ctrl+A, C, X, V, Z, Shift+Z and Y do what they usually do. A double click selects a word, a triple click a line. Keys with Alt or Super are left to the application.
+Arrows, Home and End move; with Ctrl by word or to the ends of the text; with Shift they select. Ctrl+A, C, X, V, Z, Shift+Z and Y do what they usually do, with the letters where the keyboard layout has them ([[file:../input-and-focus.org::#input-layout-keys][how]]). Ctrl+Insert copies, Shift+Insert pastes, Shift+Delete cuts. A double click selects a word, a triple click a line. Keys with Alt or Super are left to the application.
 
 ** Composing
 :PROPERTIES:

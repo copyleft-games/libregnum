@@ -565,6 +565,7 @@ typedef struct
 	gpointer          data;
 	GDestroyNotify    destroy;
 	JsonNode         *id;          /* NULL for a notification */
+	gchar            *method;
 	EditorServerReply reply;
 	gpointer          reply_data;
 	guint             source;
@@ -592,6 +593,7 @@ struct _LrgEditorServer
 	EditorServerReply  reply;
 	gpointer           reply_data;
 	JsonNode          *reply_id;
+	const gchar       *method;     /* its name */
 	gboolean           deferred;   /* it is answered later */
 	GList             *laters;     /* Later* */
 
@@ -608,6 +610,7 @@ enum
 {
 	SIGNAL_CLIENT_CONNECTED,
 	SIGNAL_CLIENT_DISCONNECTED,
+	SIGNAL_HANDLED,
 	N_SIGNALS
 };
 
@@ -966,6 +969,7 @@ later_free (Later *later)
 	if (later->destroy != NULL)
 		later->destroy (later->data);
 	g_clear_pointer (&later->id, json_node_unref);
+	g_free (later->method);
 	g_free (later);
 }
 
@@ -984,6 +988,7 @@ later_turn (gpointer user_data)
 	/* out of the list first: whoever gets the answer may stop the server */
 	server->laters = g_list_remove (server->laters, later);
 	later->source = 0;
+	g_signal_emit (server, signals[SIGNAL_HANDLED], 0, later->method);
 	later->reply (line, NULL, later->reply_data);
 	later_free (later);
 	return G_SOURCE_REMOVE;
@@ -1028,6 +1033,7 @@ editor_server_later (LrgEditorServer   *self,
 	later->data = data;
 	later->destroy = destroy;
 	later->id = self->reply_id != NULL ? json_node_copy (self->reply_id) : NULL;
+	later->method = g_strdup (self->method);
 	later->reply = self->reply;
 	later->reply_data = self->reply_data;
 	later->source = g_timeout_add (LATER_MS, later_turn, later);
@@ -1115,12 +1121,14 @@ dispatch_line (LrgEditorServer   *self,
 		const EditorServerReply outer_reply = self->reply;
 		const gpointer          outer_data = self->reply_data;
 		JsonNode               *outer_id = self->reply_id;
+		const gchar            *outer_method = self->method;
 		const gboolean          outer_deferred = self->deferred;
 		gboolean                later;
 
 		self->reply = reply;
 		self->reply_data = reply_data;
 		self->reply_id = id;
+		self->method = method;
 		self->deferred = FALSE;
 		self->current = client;
 		result = entry->func (self, params, entry->user_data, &error);
@@ -1129,13 +1137,15 @@ dispatch_line (LrgEditorServer   *self,
 		self->reply = outer_reply;
 		self->reply_data = outer_data;
 		self->reply_id = outer_id;
+		self->method = outer_method;
 		self->deferred = outer_deferred;
 		if (later)
 		{
 			*deferred = TRUE;
-			return NULL;
+			return NULL;   /* later_turn() says when it was handled */
 		}
 	}
+	g_signal_emit (self, signals[SIGNAL_HANDLED], 0, method);
 	return answer_line (id, result, error);
 }
 
@@ -2791,6 +2801,25 @@ lrg_editor_server_class_init (LrgEditorServerClass *klass)
 		              G_SIGNAL_RUN_LAST,
 		              0, NULL, NULL, NULL,
 		              G_TYPE_NONE, 1, G_TYPE_UINT);
+
+	/**
+	 * LrgEditorServer::handled:
+	 * @self: the server
+	 * @method: the method that ran
+	 *
+	 * Emitted when a request was handled, also when it failed, before the
+	 * reply is sent. For a method that is answered later that is when it is
+	 * done, not when it began. Whatever it changed may not be on screen: a
+	 * host that draws on demand draws after it.
+	 *
+	 * Since: 0.37.1
+	 */
+	signals[SIGNAL_HANDLED] =
+		g_signal_new ("handled",
+		              G_TYPE_FROM_CLASS (klass),
+		              G_SIGNAL_RUN_LAST,
+		              0, NULL, NULL, NULL,
+		              G_TYPE_NONE, 1, G_TYPE_STRING);
 }
 
 static void

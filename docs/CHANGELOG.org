@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-24T12:00:00-05:00
+#+updated: 2026-12-25T15:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -35,6 +35,37 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Things weigh what they are made of* ([[file:modules/substance/weight.org][weight]]), once a project, a level or a thing switches =weight= and =friction= on (=materials:=; all off, and then nothing changes): =weight3d= beside a rigid body says "oak 0.6 mm, cardboard" and the body has the mass, balance and inertia that follow from its shape, layers and filling; it gets heavier when it is soaked and lighter when it leaks, rusts or burns, without a jolt; water swings in its tank and calms down by its walls; friction, bounce and rolling follow from both materials, and what stands on something soft sinks in. Cloth, pieces that break off, ropes of links, vehicles (=vehicle3d=), bodies that fall (=ragdoll3d=) and shelves that bend and break (=shelf3d=) weigh by themselves in a level. =LrgWeight= says what a thing weighs and why, the panel /Weight/ of the editor shows it, =LrgHandling= what it takes to push, tip and lift it. A mass that is typed in wins, and what says nothing is as it was. =examples/weight=.
 - *What things have been through* ([[file:modules/substance/condition.org][condition]]): =LrgCondition= remembers how warm, wet, dirty, bloody, painted or rusty a thing is, spot by spot near the player and in a few bytes elsewhere, and works out in one step what years did to it; =LrgConditionStore= does so for a town, within a budget, with saves and for other players. Water soaks in, spreads, runs down in tongues, stands in hollows, and knows which way is down for a thing that is turned and for a body; rust creeps under paint and runs down in streaks. =condition3d= makes a thing of a level remember, where the parts =soaking= and =decay= are on. =examples/condition=.
 - *What things are made of* ([[file:modules/substance/index.org][substance]]): =LrgSubstance=, materials as text files of three lines or more, with units, curves by heat, wetness and speed, rules, and a source for each number or the word "guess"; properties of a game's own; =LrgSubstancePair= for friction and what else belongs to two; a library of materials; a panel in the editor; exported games take them along. [[file:modules/substance/parts.org][Every part]] of the system (weight, decay, heat, ...) is off until a project, a level or a thing switches it on (=LrgSubstanceParts=, =material-parts3d=). The older descriptions stay as they are and can be filled from it. =examples/materials=.
+** 0.37.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-37-1
+:END:
+- *An input method takes text back from the application* ([[file:modules/ui/input-method.org::#input-method-client][page]]): =LrgInputMethod::delete-surrounding=, for a client of =lrg_input_method_set_client()=.
+- =lrg_clipboard_reader_get_types()= and =lrg_clipboard_reader_get_serial()=.
+- *An editor inside another program* ([[file:editor/editor-app.org::#embedding-hosted][page]]): =lrg_editor_app_set_hosted()= says that somebody looks at it. New, Open and Quit then ask about unsaved changes, a newer autosave is offered and models get thumbnails; before, an embedded editor counted as headless and threw the work away without a word. =lrg_editor_app_list_unsaved()=, =lrg_editor_app_needs_frame()= and =lrg_editor_app_idle()= are for a host that asks itself and draws on demand (=lrg_canvas_is_animating()= and =LrgEditorServer::handled= too), =lrg_editor_app_set_ray_tracing()= and =lrg_editor_job_abandon_all()= for one whose main thread must not wait.
+- *Quit asks about tabs*: data files, scripts and the sequence with unsaved changes count like the level, its sculpts and pictures, and Save saves them.
+- =lrg_image_document_push_document_undo()=: an undo step of the whole document -- canvas size, layers, their order and settings -- for resizing, cropping and changes of the layer stack. It counts one snapshot per layer against =lrg_image_document_set_undo_limit()=.
+
+** 0.37.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-37-0
+:END:
+- *Keys and characters in their order* ([[file:modules/ui/input-and-focus.org::#input-order][page]]): on a slow frame Enter sent a line without its last letters and Backspace took the wrong one, and more than 16 keys were lost. =LrgCanvasInput= has =events= now, with the modifiers of each; =lrg_canvas_input_get_n_events()=, =lrg_canvas_input_get_event()= and =lrg_canvas_input_remove_event()= read and filter them. Frames filled by hand are handled as before.
+- *AltGr types* ([[file:modules/ui/input-and-focus.org::#input-altgr][page]]): the right Alt key is no =LRG_INPUT_MODIFIER_ALT= on layouts where it is AltGr, and =LrgTextArea= and =LrgTextInput= take every character that comes.
+- *Ctrl+C is the key with the C on it* in text widgets and the block editor, on Dvorak, QWERTZ and AZERTY too: =lrg_platform_get_layout_key()=. =LrgTextArea= and =LrgTextInput= know Ctrl+Insert, Shift+Insert and Shift+Delete.
+- *Input methods* ([[file:modules/ui/input-method.org::#input-method-client][page]]): =lrg_input_method_update()= says whether there is something to draw, =lrg_input_method_set_client()= gives the text to the application, =enabled= switches them off. =lrg_input_method_get_composing()= works for =LrgTextInput=; new =lrg_text_input_get_preedit()=.
+- *Fix*: several wheel events between two frames, as touchpads send them, counted as the last one.
+- *Fix*: in an =LrgFlowList= that follows its end, rows put in below the first one shown pushed away what was being read. =notify::at-end= comes for every change.
+- *Fix*: =LrgPostProcessor= drew its picture too large into a window on a monitor with a scale.
+- =LrgCanvasInput= is larger than in 0.36: programs that were built against an older libregnum have to be built again. No source has to change.
+- graylib 0.37.0 (the version only).
+
+** 0.36.4
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-36-4
+:END:
+- *Fix* (graylib 0.36.1): closing the audio device, and so quitting a game, could hang for ever when the sound device had stopped taking data. The bundled miniaudio waited for its device thread without waking it; graylib corrects that while it builds raylib (graylib's =docs/api/audio.org=, "Closing a device that is stuck"). A graylib built on a system raylib (=RAYLIB_SHARED=1=) does not have the correction.
+- Building now needs =awk= (Fedora package =gawk=).
+
 ** 0.36.3
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-36-3

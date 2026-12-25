@@ -139,7 +139,8 @@ lrg_widget_add_class (LRG_WIDGET (input), "search");
 | Shift + any movement        | Extend the selection                                        |
 | Backspace / Delete          | Delete the selection, or one character (Ctrl: one word)     |
 | Ctrl+A                      | Select all                                                  |
-| Ctrl+C / Ctrl+X / Ctrl+V    | Copy / cut / paste                                          |
+| Ctrl+C / Ctrl+X / Ctrl+V    | Copy / cut / paste, where the layout has these letters      |
+| Ctrl+Insert / Shift+Delete / Shift+Insert | Copy / cut / paste                            |
 | Enter                       | Emit =submitted=                                            |
 | Space                       | Typed as a space (it never activates the widget)            |
 | Up / Down, Tab, gamepad     | Left to the canvas: move focus to the next widget           |

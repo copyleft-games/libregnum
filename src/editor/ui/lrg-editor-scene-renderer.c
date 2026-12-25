@@ -117,6 +117,9 @@ struct _LrgEditorSceneRenderer
 	/* The shared runtime renderer: lights, shadows, sky, post, caches,
 	 * primitive and model drawing */
 	LrgWorld3DRenderer   *runtime;
+	gboolean              no_rays;     /* see set_ray_tracing */
+	LrgRenderQuality     *asked;       /* the quality `runtime' would use, while it has a copy */
+	gulong                asked_handler;
 	LrgRenderList        *list;
 	GArray               *overlay;     /* OverlayEntry, rebuilt every render */
 	gulong                bg_handler;
@@ -2123,6 +2126,52 @@ read_back (RenderTexture2D rt)
  * GObject
  * ========================================================================== */
 
+/* Back to the quality of the level itself. */
+static void
+forget_asked (LrgEditorSceneRenderer *self)
+{
+	if (self->asked == NULL)
+		return;
+	g_clear_signal_handler (&self->asked_handler, self->asked);
+	g_clear_object (&self->asked);
+	lrg_world3d_renderer_set_quality (self->runtime, NULL);
+}
+
+/* Without ray tracing: before a picture with @env (nullable), gives the
+ * renderer a copy of the quality it asks for with the rays off.  The copy is
+ * kept until the quality changes, because the renderer starts its history
+ * over with every new one. */
+static void
+without_rays (LrgEditorSceneRenderer *self,
+              LrgEnvironment         *env)
+{
+	LrgRenderQuality            *quality;
+	g_autoptr(LrgRenderQuality)  copy = NULL;
+	gboolean                     rays = FALSE;
+
+	if (!self->no_rays)
+		return;
+	/* the panel's override wins, as in the renderer */
+	if (lrg_world3d_renderer_get_environment (self->runtime) != NULL)
+		env = lrg_world3d_renderer_get_environment (self->runtime);
+	quality = env != NULL ? lrg_environment_get_render_quality (env) : NULL;
+	if (quality != NULL)
+		g_object_get (quality, "ray-tracing", &rays, NULL);
+	if (!rays)
+	{
+		forget_asked (self);
+		return;
+	}
+	if (quality == self->asked)
+		return;
+	forget_asked (self);
+	copy = lrg_render_quality_copy (quality);
+	g_object_set (copy, "ray-tracing", FALSE, NULL);
+	lrg_world3d_renderer_set_quality (self->runtime, copy);
+	self->asked = g_object_ref (quality);
+	self->asked_handler = g_signal_connect_swapped (quality, "notify", G_CALLBACK (forget_asked), self);
+}
+
 static void
 lrg_editor_scene_renderer_dispose (GObject *object)
 {
@@ -2135,6 +2184,7 @@ lrg_editor_scene_renderer_dispose (GObject *object)
 	{
 		g_clear_signal_handler (&self->bg_handler, self->runtime);
 		g_clear_signal_handler (&self->overlay_handler, self->runtime);
+		forget_asked (self);
 	}
 	g_clear_object (&self->runtime);
 	g_clear_pointer (&self->list, lrg_render_list_unref);
@@ -2553,6 +2603,7 @@ render_core (LrgEditorSceneRenderer    *self,
 		 * draws it (its own lights and look) */
 		self->cur_nodes = FALSE;
 		lrg_world3d_renderer_set_fallback_look (self->runtime, NULL, NULL);
+		without_rays (self, lrg_world3d_get_environment (world));
 		lrg_world3d_renderer_render_view (self->runtime, world, &rv);
 	}
 	else
@@ -2595,6 +2646,7 @@ render_core (LrgEditorSceneRenderer    *self,
 		if (lrg_world3d_renderer_get_environment (self->runtime) != NULL)
 			env = lrg_world3d_renderer_get_environment (self->runtime);
 		probes_attach (self, env);
+		without_rays (self, env);
 		lrg_world3d_renderer_render_list (self->runtime, self->list, &rv);
 		probes_detach (self);
 	}
@@ -3132,6 +3184,27 @@ lrg_editor_scene_renderer_render_font_thumbnail (LrgEditorSceneRenderer *self,
 	}
 	UnloadFont (font);
 	return out;
+}
+
+void
+lrg_editor_scene_renderer_set_ray_tracing (LrgEditorSceneRenderer *self,
+                                           gboolean                allowed)
+{
+	g_return_if_fail (LRG_IS_EDITOR_SCENE_RENDERER (self));
+
+	if (self->no_rays == !allowed)
+		return;
+	self->no_rays = !allowed;
+	forget_asked (self);
+	self->generation++;	/* viewports draw again */
+}
+
+gboolean
+lrg_editor_scene_renderer_get_ray_tracing (LrgEditorSceneRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_EDITOR_SCENE_RENDERER (self), FALSE);
+
+	return !self->no_rays;
 }
 
 void

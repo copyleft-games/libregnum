@@ -487,8 +487,28 @@ lrg_post_processor_real_render (LrgPostProcessor *self,
 	dst.y = 0.0f;
 	dst.width = (gfloat) ow;
 	dst.height = (gfloat) oh;
-	DrawTexturePro (tex, src, dst, origin, 0.0f, WHITE);
-	rlDrawRenderBatchActive ();
+	if (outer == 0)
+	{
+		/* The window's size is in pixels here, and the modelview of
+		 * BeginDrawing() scales by the monitor's scale: once is enough */
+		const Matrix identity = {
+			1.0f, 0.0f, 0.0f, 0.0f,
+			0.0f, 1.0f, 0.0f, 0.0f,
+			0.0f, 0.0f, 1.0f, 0.0f,
+			0.0f, 0.0f, 0.0f, 1.0f
+		};
+		Matrix view = rlGetMatrixModelview ();
+
+		rlSetMatrixModelview (identity);
+		DrawTexturePro (tex, src, dst, origin, 0.0f, WHITE);
+		rlDrawRenderBatchActive ();
+		rlSetMatrixModelview (view);
+	}
+	else
+	{
+		DrawTexturePro (tex, src, dst, origin, 0.0f, WHITE);
+		rlDrawRenderBatchActive ();
+	}
 }
 
 /* ==========================================================================

@@ -39,6 +39,7 @@
 #include "../reel/lrg-reel-gif-exporter.h"
 #include "../reel/lrg-reel-seq-exporter.h"
 #include "../reel/lrg-reel-video-exporter.h"
+#include "../world3d/lrg-render-quality.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "../world3d/components/lrg-camera-component.h"
 
@@ -685,6 +686,18 @@ start_film (LrgEditorServer  *server,
 
 		film->renderer = lrg_world3d_renderer_new ();
 		lrg_world3d_renderer_set_base_dir (film->renderer, base_dir);
+		if (g_object_get_data (G_OBJECT (editor), EDITOR_NO_RAYS_KEY) != NULL)
+		{
+			LrgEnvironment              *env = lrg_world3d_get_environment (film->world);
+			LrgRenderQuality            *asked = env != NULL ? lrg_environment_get_render_quality (env) : NULL;
+			g_autoptr(LrgRenderQuality)  quality = asked != NULL ? lrg_render_quality_copy (asked) : NULL;
+
+			if (quality != NULL)
+			{
+				g_object_set (quality, "ray-tracing", FALSE, NULL);
+				lrg_world3d_renderer_set_quality (film->renderer, quality);
+			}
+		}
 		if (post)
 			lrg_world3d_renderer_set_flags (film->renderer, lrg_world3d_renderer_get_flags (film->renderer) |
 			                                                LRG_WORLD3D_RENDER_FLAG_POST);

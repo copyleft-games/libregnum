@@ -20,6 +20,7 @@
 #include "lrg-canvas-private.h"
 #include "../lrg-log.h"
 #include "../core/lrg-platform.h"
+#include "../core/lrg-platform-private.h"
 #include "../graphics/lrg-gpu-thread-private.h"
 
 /* Stick deflection that counts as a navigation push, and the
@@ -37,9 +38,11 @@ static gboolean poll_touch = FALSE;
  * (in EndDrawing's event poll it only records the latest state), so a
  * press and release that both happen between two frames never show up
  * as edges, and a chord typed faster than a frame (Ctrl down, S, Ctrl
- * up) reaches the frame without its Ctrl. The latch counts the events
+ * up) reaches the frame without its Ctrl. It keeps keys and characters in
+ * two queues of 16, so nobody can tell which came first, and of several
+ * wheel events it keeps the last. The latch records the events
  * themselves, as the platform delivered them, and
- * lrg_canvas_input_apply_latch() turns them into the missing edges.
+ * lrg_canvas_input_apply_latch() makes them the frame's.
  *
  * Everything is process-wide because raylib's input state is, and all
  * of it runs on the thread that polls events (the main thread).
@@ -47,20 +50,29 @@ static gboolean poll_touch = FALSE;
 
 #define LATCH_BUTTONS      (3)     /* left, right, middle (GrlMouseButton 0..2) */
 #define LATCH_KEY_LIMIT    (512)   /* raylib / GLFW key codes are below 350 */
-#define LATCH_MAX_TOUCHED  (32)    /* distinct keys remembered per frame */
+#define LATCH_MAX_EVENTS   (256)   /* events kept between two polls; later ones are dropped */
 
-/* Last latched event of a key in this frame */
-#define LATCH_KEY_NONE     (0)
-#define LATCH_KEY_PRESSED  (1)
-#define LATCH_KEY_RELEASED (2)
+/* What the right Alt key is on the user's layout, as far as events told */
+typedef enum
+{
+	RIGHT_ALT_UNKNOWN,
+	RIGHT_ALT_IS_ALT,      /* an Alt like the left one */
+	RIGHT_ALT_IS_LEVEL3    /* AltGr: picks characters, no modifier of shortcuts */
+} RightAlt;
 
-static gboolean          latch_enabled = TRUE;
-static guint             latch_button_presses[LATCH_BUTTONS];
-static guint8            latch_key_presses[LATCH_KEY_LIMIT];
-static guint8            latch_key_last[LATCH_KEY_LIMIT];
-static gint              latch_touched[LATCH_MAX_TOUCHED];
-static guint             latch_n_touched = 0;
-static LrgInputModifiers latch_mods = LRG_INPUT_MODIFIER_NONE;
+static gboolean            latch_enabled = TRUE;
+static guint               latch_button_presses[LATCH_BUTTONS];
+static LrgCanvasInputEvent latch_events[LATCH_MAX_EVENTS];   /* oldest first */
+static guint               latch_n_events = 0;
+static gboolean            latch_scrolled = FALSE;
+static gfloat              latch_wheel_x = 0.0f;
+static gfloat              latch_wheel_y = 0.0f;
+static LrgInputModifiers   latch_last_mods = LRG_INPUT_MODIFIER_NONE;   /* of the last press */
+
+/* These outlive the frame: keys stay down, and a layout is learnt once */
+static gboolean            latch_left_alt_down = FALSE;
+static gboolean            latch_right_alt_down = FALSE;
+static RightAlt            latch_right_alt = RIGHT_ALT_UNKNOWN;
 
 G_DEFINE_BOXED_TYPE (LrgCanvasInput, lrg_canvas_input,
                      lrg_canvas_input_copy, lrg_canvas_input_free)
@@ -100,12 +112,270 @@ lrg_canvas_input_init (LrgCanvasInput *self)
     self->nav = LRG_NAV_DIRECTION_NONE;
 }
 
+/* ==========================================================================
+ * The events of a frame in order
+ *
+ * @events is the truth when it holds anything; @keys, @keys_released and
+ * @chars then show the first of each kind. A frame filled by hand has the
+ * arrays only.
+ * ========================================================================== */
+
+#define N_EVENT_TYPES (3)
+
+/* push_event: keeps an ordered frame ordered; does nothing to another one */
+static void
+push_event (LrgCanvasInput          *self,
+            LrgCanvasInputEventType  type,
+            GrlKey                   key,
+            gunichar                 codepoint,
+            gboolean                 repeat)
+{
+	LrgCanvasInputEvent *event;
+
+	if (self->n_events == 0 || self->n_events >= LRG_CANVAS_INPUT_MAX_EVENTS)
+		return;
+	event = &self->events[self->n_events++];
+	event->type = type;
+	event->key = key;
+	event->codepoint = codepoint;
+	event->modifiers = self->modifiers;
+	event->repeat = repeat;
+}
+
+/* array_length: how many entries the frame's array of a kind has */
+static guint
+array_length (const LrgCanvasInput    *self,
+              LrgCanvasInputEventType  type)
+{
+	guint n = type == LRG_CANVAS_INPUT_EVENT_KEY ? self->n_keys
+	          : type == LRG_CANVAS_INPUT_EVENT_KEY_RELEASE ? self->n_keys_released : self->n_chars;
+
+	return MIN (n, (guint) LRG_CANVAS_INPUT_MAX_KEYS);
+}
+
+/* array_entry: one entry of an array as an event */
+static void
+array_entry (const LrgCanvasInput    *self,
+             LrgCanvasInputEventType  type,
+             guint                    index,
+             LrgCanvasInputEvent     *event)
+{
+	event->type = type;
+	event->key = GRL_KEY_NULL;
+	event->codepoint = 0;
+	event->modifiers = self->modifiers;
+	event->repeat = FALSE;
+	if (type == LRG_CANVAS_INPUT_EVENT_KEY)
+	{
+		event->key = self->keys[index];
+		event->repeat = (self->keys_repeat & (1u << index)) != 0;
+	}
+	else if (type == LRG_CANVAS_INPUT_EVENT_KEY_RELEASE)
+		event->key = self->keys_released[index];
+	else
+		event->codepoint = self->chars[index];
+}
+
+/* project_events: writes the arrays anew from the ordered events */
+static void
+project_events (LrgCanvasInput *self)
+{
+	guint i;
+
+	self->n_keys = self->n_keys_released = self->n_chars = 0;
+	self->keys_repeat = 0;
+	for (i = 0; i < self->n_events; i++)
+	{
+		const LrgCanvasInputEvent *event = &self->events[i];
+
+		switch (event->type)
+		{
+		case LRG_CANVAS_INPUT_EVENT_KEY:
+			if (self->n_keys >= LRG_CANVAS_INPUT_MAX_KEYS)
+				break;
+			if (event->repeat)
+				self->keys_repeat |= 1u << self->n_keys;
+			self->keys[self->n_keys++] = event->key;
+			break;
+		case LRG_CANVAS_INPUT_EVENT_KEY_RELEASE:
+			if (self->n_keys_released < LRG_CANVAS_INPUT_MAX_KEYS)
+				self->keys_released[self->n_keys_released++] = event->key;
+			break;
+		case LRG_CANVAS_INPUT_EVENT_CHAR:
+		default:
+			if (self->n_chars < LRG_CANVAS_INPUT_MAX_KEYS)
+				self->chars[self->n_chars++] = event->codepoint;
+			break;
+		}
+	}
+}
+
+/*
+ * fold_arrays:
+ *
+ * Takes over what was done to the arrays of an ordered frame since they
+ * were written: programs older than the ordered events take keys they used
+ * out of @keys, and scripts put some in. An event whose entry is gone goes
+ * too, an entry without an event is appended. Events beyond the arrays'
+ * room never had an entry and stay, unless the array was emptied.
+ */
+static void
+fold_arrays (LrgCanvasInput *self)
+{
+	guint at[N_EVENT_TYPES] = { 0, 0, 0 };     /* next entry to be matched */
+	guint seen[N_EVENT_TYPES] = { 0, 0, 0 };   /* events of the kind so far */
+	guint kept = 0;
+	guint i;
+	guint t;
+
+	for (i = 0; i < self->n_events; i++)
+	{
+		LrgCanvasInputEvent event = self->events[i];
+		LrgCanvasInputEvent entry;
+		guint               length;
+		gboolean            keep = FALSE;
+
+		t = (guint) event.type;
+		if (t >= N_EVENT_TYPES)
+			continue;
+		length = array_length (self, event.type);
+		if (at[t] < length)
+		{
+			array_entry (self, event.type, at[t], &entry);
+			keep = entry.key == event.key && entry.codepoint == event.codepoint;
+			at[t] += keep;
+		}
+		if (!keep)
+			keep = seen[t] >= LRG_CANVAS_INPUT_MAX_KEYS && length > 0;
+		seen[t]++;
+		if (keep)
+			self->events[kept++] = event;
+	}
+	self->n_events = kept;
+	for (t = 0; t < N_EVENT_TYPES; t++)
+	{
+		guint length = array_length (self, (LrgCanvasInputEventType) t);
+
+		for (; at[t] < length && self->n_events < LRG_CANVAS_INPUT_MAX_EVENTS; at[t]++)
+			array_entry (self, (LrgCanvasInputEventType) t, at[t], &self->events[self->n_events++]);
+	}
+	project_events (self);
+}
+
+guint
+lrg_canvas_input_get_n_events (LrgCanvasInput *self)
+{
+	g_return_val_if_fail (self != NULL, 0);
+
+	if (self->n_events > 0)
+	{
+		fold_arrays (self);
+		return self->n_events;
+	}
+	return array_length (self, LRG_CANVAS_INPUT_EVENT_KEY) +
+	       array_length (self, LRG_CANVAS_INPUT_EVENT_KEY_RELEASE) +
+	       array_length (self, LRG_CANVAS_INPUT_EVENT_CHAR);
+}
+
+/* array_at: which array, and where in it, an index of an unordered frame is */
+static gboolean
+array_at (const LrgCanvasInput    *self,
+          guint                    index,
+          LrgCanvasInputEventType *type,
+          guint                   *at)
+{
+	guint t;
+
+	for (t = 0; t < N_EVENT_TYPES; t++)
+	{
+		guint length = array_length (self, (LrgCanvasInputEventType) t);
+
+		if (index < length)
+		{
+			*type = (LrgCanvasInputEventType) t;
+			*at = index;
+			return TRUE;
+		}
+		index -= length;
+	}
+	return FALSE;
+}
+
+gboolean
+lrg_canvas_input_get_event (const LrgCanvasInput *self,
+                            guint                 index,
+                            LrgCanvasInputEvent  *event)
+{
+	LrgCanvasInputEventType type;
+	guint                   at;
+
+	g_return_val_if_fail (self != NULL, FALSE);
+	g_return_val_if_fail (event != NULL, FALSE);
+
+	if (self->n_events > 0)
+	{
+		if (index >= self->n_events)
+			return FALSE;
+		*event = self->events[index];
+		return TRUE;
+	}
+	if (!array_at (self, index, &type, &at))
+		return FALSE;
+	array_entry (self, type, at, event);
+	return TRUE;
+}
+
+void
+lrg_canvas_input_remove_event (LrgCanvasInput *self,
+                               guint           index)
+{
+	LrgCanvasInputEventType type;
+	guint                   at;
+	guint                   below;
+
+	g_return_if_fail (self != NULL);
+
+	if (self->n_events > 0)
+	{
+		if (index >= self->n_events)
+			return;
+		self->n_events--;
+		memmove (&self->events[index], &self->events[index + 1],
+		         (self->n_events - index) * sizeof (self->events[0]));
+		project_events (self);
+		return;
+	}
+	if (!array_at (self, index, &type, &at))
+		return;
+	switch (type)
+	{
+	case LRG_CANVAS_INPUT_EVENT_KEY:
+		self->n_keys--;
+		memmove (&self->keys[at], &self->keys[at + 1], (self->n_keys - at) * sizeof (self->keys[0]));
+		/* the repeat bits above it move down with their keys */
+		below = (1u << at) - 1u;
+		self->keys_repeat = (self->keys_repeat & below) | ((self->keys_repeat >> 1) & ~below);
+		break;
+	case LRG_CANVAS_INPUT_EVENT_KEY_RELEASE:
+		self->n_keys_released--;
+		memmove (&self->keys_released[at], &self->keys_released[at + 1],
+		         (self->n_keys_released - at) * sizeof (self->keys_released[0]));
+		break;
+	case LRG_CANVAS_INPUT_EVENT_CHAR:
+	default:
+		self->n_chars--;
+		memmove (&self->chars[at], &self->chars[at + 1], (self->n_chars - at) * sizeof (self->chars[0]));
+		break;
+	}
+}
+
 void
 lrg_canvas_input_add_key (LrgCanvasInput *self,
                           GrlKey          key)
 {
     g_return_if_fail (self != NULL);
 
+    push_event (self, LRG_CANVAS_INPUT_EVENT_KEY, key, 0, FALSE);
     if (self->n_keys >= LRG_CANVAS_INPUT_MAX_KEYS)
         return;
 
@@ -118,6 +388,7 @@ lrg_canvas_input_add_key_repeat (LrgCanvasInput *self,
 {
     g_return_if_fail (self != NULL);
 
+    push_event (self, LRG_CANVAS_INPUT_EVENT_KEY, key, 0, TRUE);
     if (self->n_keys >= LRG_CANVAS_INPUT_MAX_KEYS)
         return;
 
@@ -141,6 +412,7 @@ lrg_canvas_input_add_key_release (LrgCanvasInput *self,
 {
     g_return_if_fail (self != NULL);
 
+    push_event (self, LRG_CANVAS_INPUT_EVENT_KEY_RELEASE, key, 0, FALSE);
     if (self->n_keys_released >= LRG_CANVAS_INPUT_MAX_KEYS)
         return;
 
@@ -153,6 +425,7 @@ lrg_canvas_input_add_char (LrgCanvasInput *self,
 {
     g_return_if_fail (self != NULL);
 
+    push_event (self, LRG_CANVAS_INPUT_EVENT_CHAR, GRL_KEY_NULL, codepoint, FALSE);
     if (self->n_chars >= LRG_CANVAS_INPUT_MAX_KEYS)
         return;
 
@@ -217,89 +490,228 @@ lrg_canvas_input_latch_button (GrlMouseButton button,
 	latch_button_presses[button]++;
 }
 
+/* latch_push: one more event in the order the platform delivered them */
+static void
+latch_push (LrgCanvasInputEventType type,
+            GrlKey                  key,
+            gunichar                codepoint,
+            LrgInputModifiers       modifiers,
+            gboolean                repeat)
+{
+	LrgCanvasInputEvent *event;
+
+	if (latch_n_events >= LATCH_MAX_EVENTS)
+		return;
+	event = &latch_events[latch_n_events++];
+	event->type = type;
+	event->key = key;
+	event->codepoint = codepoint;
+	event->modifiers = modifiers;
+	event->repeat = repeat;
+}
+
+/*
+ * learn_right_alt:
+ *
+ * A key code cannot tell an Alt on the right from an AltGr: both are
+ * GRL_KEY_RIGHT_ALT. The modifiers of a press while it is held can, for
+ * AltGr is not among them.
+ */
+static void
+learn_right_alt (LrgInputModifiers modifiers)
+{
+	if (latch_right_alt_down && !latch_left_alt_down)
+		latch_right_alt = (modifiers & LRG_INPUT_MODIFIER_ALT) ? RIGHT_ALT_IS_ALT : RIGHT_ALT_IS_LEVEL3;
+}
+
+gboolean
+_lrg_canvas_input_alt_held (gboolean left,
+                            gboolean right)
+{
+	return left || (right && latch_right_alt != RIGHT_ALT_IS_LEVEL3);
+}
+
+/* latch_press: a press or a repeat */
+static void
+latch_press (GrlKey            key,
+             LrgInputModifiers modifiers,
+             gboolean          repeat)
+{
+	if ((gint) key <= 0 || (gint) key >= LATCH_KEY_LIMIT)
+		return;
+	if (key == GRL_KEY_LEFT_ALT)
+		latch_left_alt_down = TRUE;
+	else if (key == GRL_KEY_RIGHT_ALT)
+		latch_right_alt_down = TRUE;
+	else
+		learn_right_alt (modifiers);
+	latch_last_mods = modifiers;
+	latch_push (LRG_CANVAS_INPUT_EVENT_KEY, key, 0, modifiers, repeat);
+}
+
 void
 lrg_canvas_input_latch_key (GrlKey            key,
                             gboolean          pressed,
                             LrgInputModifiers modifiers)
 {
-	gint code = (gint) key;
-	guint i;
-
-	if (code <= 0 || code >= LATCH_KEY_LIMIT)
-		return;
-
-	/* Remember which keys were touched so applying does not scan the
-	 * whole table; a key past the limit is dropped (its press is still
-	 * in raylib's own queue) */
-	if (latch_key_last[code] == LATCH_KEY_NONE && latch_key_presses[code] == 0)
-	{
-		for (i = 0; i < latch_n_touched; i++)
-			if (latch_touched[i] == code)
-				break;
-		if (i == latch_n_touched)
-		{
-			if (latch_n_touched >= LATCH_MAX_TOUCHED)
-				return;
-			latch_touched[latch_n_touched++] = code;
-		}
-	}
-
 	if (pressed)
 	{
-		if (latch_key_presses[code] < G_MAXUINT8)
-			latch_key_presses[code]++;
-		latch_key_last[code] = LATCH_KEY_PRESSED;
-		latch_mods = (LrgInputModifiers) (latch_mods | modifiers);
+		latch_press (key, modifiers, FALSE);
+		return;
 	}
-	else
-		latch_key_last[code] = LATCH_KEY_RELEASED;
+	if ((gint) key <= 0 || (gint) key >= LATCH_KEY_LIMIT)
+		return;
+	if (key == GRL_KEY_LEFT_ALT)
+		latch_left_alt_down = FALSE;
+	else if (key == GRL_KEY_RIGHT_ALT)
+		latch_right_alt_down = FALSE;
+	latch_push (LRG_CANVAS_INPUT_EVENT_KEY_RELEASE, key, 0, modifiers, FALSE);
+}
+
+void
+lrg_canvas_input_latch_key_repeat (GrlKey            key,
+                                   LrgInputModifiers modifiers)
+{
+	/* a held Shift must not flood the frame */
+	if (!is_modifier_key ((gint) key))
+		latch_press (key, modifiers, TRUE);
+}
+
+void
+lrg_canvas_input_latch_char (gunichar codepoint)
+{
+	/* The platform delivers no character for a shortcut, so one that came
+	 * is text whatever is held: Ctrl and Alt made it, or are not involved */
+	if (codepoint != 0)
+		latch_push (LRG_CANVAS_INPUT_EVENT_CHAR, GRL_KEY_NULL, codepoint,
+		            (LrgInputModifiers) (latch_last_mods & ~(LRG_INPUT_MODIFIER_CTRL | LRG_INPUT_MODIFIER_ALT)), FALSE);
+}
+
+void
+lrg_canvas_input_latch_scroll (gfloat x,
+                               gfloat y)
+{
+	latch_scrolled = TRUE;
+	latch_wheel_x += x;
+	latch_wheel_y += y;
 }
 
 void
 lrg_canvas_input_clear_latch (void)
 {
-	guint i;
-
 	memset (latch_button_presses, 0, sizeof latch_button_presses);
-	for (i = 0; i < latch_n_touched; i++)
-	{
-		latch_key_presses[latch_touched[i]] = 0;
-		latch_key_last[latch_touched[i]] = LATCH_KEY_NONE;
-	}
-	latch_n_touched = 0;
-	latch_mods = LRG_INPUT_MODIFIER_NONE;
+	latch_n_events = 0;
+	latch_scrolled = FALSE;
+	latch_wheel_x = latch_wheel_y = 0.0f;
 }
 
-/* count_key: fresh (non-repeat) presses of @key already in the frame */
-static guint
-count_key (const LrgCanvasInput *self,
-           gint                  code,
-           gboolean              released)
+/* same_event: whether two are the same key or character */
+static gboolean
+same_event (const LrgCanvasInputEvent *a,
+            const LrgCanvasInputEvent *b)
 {
-	guint i, n = 0;
-
-	if (released)
-	{
-		for (i = 0; i < self->n_keys_released; i++)
-			if ((gint) self->keys_released[i] == code)
-				n++;
-		return n;
-	}
-	for (i = 0; i < self->n_keys; i++)
-		if ((gint) self->keys[i] == code && !(self->keys_repeat & (1u << i)))
-			n++;
-	return n;
+	return a->type == b->type && a->key == b->key && a->codepoint == b->codepoint && a->repeat == b->repeat;
 }
 
-void
-lrg_canvas_input_apply_latch (LrgCanvasInput *self)
+/*
+ * apply_events:
+ * @whole: the latch saw everything the window did, so what only it has is
+ *   real; else it was fed by hand for some of it
+ *
+ * Makes the latched events the frame's, in their order. What the arrays
+ * hold and the latch did not see follows them.
+ */
+static void
+apply_events (LrgCanvasInput *self,
+              gboolean        whole)
+{
+	LrgCanvasInputEvent extra[LRG_CANVAS_INPUT_MAX_KEYS * N_EVENT_TYPES];
+	LrgInputModifiers   chord = LRG_INPUT_MODIFIER_NONE;
+	guint               n_extra = 0;
+	guint               take;
+	guint               i;
+	guint               j;
+	guint               t;
+
+	if (latch_n_events == 0)
+		return;
+
+	for (t = 0; t < N_EVENT_TYPES; t++)
+	{
+		guint length = array_length (self, (LrgCanvasInputEventType) t);
+
+		for (i = 0; i < length; i++)
+		{
+			LrgCanvasInputEvent entry;
+			LrgCanvasInputEvent other;
+			guint               have = 0;
+
+			/* the nth of its kind is new when the latch has fewer */
+			array_entry (self, (LrgCanvasInputEventType) t, i, &entry);
+			for (j = 0; j <= i; j++)
+			{
+				array_entry (self, (LrgCanvasInputEventType) t, j, &other);
+				have += same_event (&entry, &other);
+			}
+			for (j = 0; j < latch_n_events && have > 0; j++)
+				have -= same_event (&entry, &latch_events[j]);
+			if (have > 0)
+				extra[n_extra++] = entry;
+		}
+	}
+
+	/* A flood is spread over frames, never between a key and its character */
+	take = latch_n_events;
+	if (take > LRG_CANVAS_INPUT_MAX_EVENTS)
+	{
+		take = LRG_CANVAS_INPUT_MAX_EVENTS;
+		while (take > 0 && latch_events[take].type != LRG_CANVAS_INPUT_EVENT_KEY)
+			take--;
+		if (take == 0)
+			take = LRG_CANVAS_INPUT_MAX_EVENTS;
+	}
+
+	self->n_events = 0;
+	for (i = 0; i < take; i++)
+	{
+		const LrgCanvasInputEvent *event = &latch_events[i];
+
+		if (event->type == LRG_CANVAS_INPUT_EVENT_KEY)
+			chord = (LrgInputModifiers) (chord | event->modifiers);
+		else if (event->type == LRG_CANVAS_INPUT_EVENT_KEY_RELEASE && !whole)
+		{
+			gboolean known = FALSE;
+
+			/* The release of a key that went down in an earlier frame is
+			 * for the device to report */
+			for (j = 0; j < i && !known; j++)
+				known = latch_events[j].type == LRG_CANVAS_INPUT_EVENT_KEY && latch_events[j].key == event->key;
+			for (j = 0; j < array_length (self, event->type) && !known; j++)
+				known = self->keys_released[j] == event->key;
+			if (!known)
+				continue;
+		}
+		self->events[self->n_events++] = *event;
+	}
+	latch_n_events -= take;
+	memmove (&latch_events[0], &latch_events[take], latch_n_events * sizeof (latch_events[0]));
+	for (i = 0; i < n_extra && self->n_events < LRG_CANVAS_INPUT_MAX_EVENTS; i++)
+		self->events[self->n_events++] = extra[i];
+	project_events (self);
+
+	/* Modifiers held when this frame's keys were pressed (a chord whose
+	 * modifier was already released by the time the frame was sampled) */
+	self->modifiers = (LrgInputModifiers) (self->modifiers | chord);
+}
+
+static void
+apply_latch (LrgCanvasInput *self,
+             gboolean        whole)
 {
 	static const GrlMouseButton buttons[LATCH_BUTTONS] = {
 		GRL_MOUSE_BUTTON_LEFT, GRL_MOUSE_BUTTON_RIGHT, GRL_MOUSE_BUTTON_MIDDLE
 	};
 	guint i;
-
-	g_return_if_fail (self != NULL);
 
 	/* Buttons: a latched press the frame did not see becomes a press
 	 * edge, and a release edge too when the button is already up */
@@ -313,38 +725,33 @@ lrg_canvas_input_apply_latch (LrgCanvasInput *self)
 		if (!(self->buttons_down & bit))
 			self->buttons_released |= bit;
 	}
+	memset (latch_button_presses, 0, sizeof latch_button_presses);
 
-	/* Keys: presses the queue missed, then releases of keys that went
-	 * down and up within the frame (raylib compares states, so it never
-	 * reports those) */
-	for (i = 0; i < latch_n_touched; i++)
+	/* Wheel: the device's value is only the last of the events summed here */
+	if (latch_scrolled)
 	{
-		gint  code = latch_touched[i];
-		guint have = count_key (self, code, FALSE);
-
-		while (have < latch_key_presses[code] && self->n_keys < LRG_CANVAS_INPUT_MAX_KEYS)
-		{
-			lrg_canvas_input_add_key (self, (GrlKey) code);
-			have++;
-		}
-		if (latch_key_last[code] == LATCH_KEY_RELEASED && latch_key_presses[code] > 0 &&
-		    count_key (self, code, TRUE) == 0)
-			lrg_canvas_input_add_key_release (self, (GrlKey) code);
+		self->wheel_x = latch_wheel_x;
+		self->wheel_y = latch_wheel_y;
 	}
+	latch_scrolled = FALSE;
+	latch_wheel_x = latch_wheel_y = 0.0f;
 
-	/* Modifiers held when this frame's keys were pressed (a chord whose
-	 * modifier was already released by the time the frame was sampled) */
-	if (self->n_keys > 0)
-		self->modifiers = (LrgInputModifiers) (self->modifiers | latch_mods);
+	apply_events (self, whole);
+}
 
-	lrg_canvas_input_clear_latch ();
+void
+lrg_canvas_input_apply_latch (LrgCanvasInput *self)
+{
+	g_return_if_fail (self != NULL);
+
+	apply_latch (self, FALSE);
 }
 
 /* --------------------------------------------------------------------------
  * GLFW feed (desktop raylib)
  *
  * GLFW is linked into libregnum through raylib's desktop platform; only
- * the three entry points used here are declared. The callbacks are
+ * the entry points used here are declared. The callbacks are
  * chained in front of raylib's, which keep running unchanged. GLFW
  * numbers the mouse buttons left / right / middle 0 / 1 / 2 like
  * GrlMouseButton, and raylib's key codes are GLFW's.
@@ -361,13 +768,18 @@ lrg_canvas_input_apply_latch (LrgCanvasInput *self)
 typedef struct GLFWwindow GLFWwindow;
 typedef void (*GLFWmousebuttonfun) (GLFWwindow *window, int button, int action, int mods);
 typedef void (*GLFWkeyfun) (GLFWwindow *window, int key, int scancode, int action, int mods);
+typedef void (*GLFWcharfun) (GLFWwindow *window, unsigned int codepoint);
+typedef void (*GLFWscrollfun) (GLFWwindow *window, double x, double y);
 
 GLFWwindow *       glfwGetCurrentContext      (void);
 GLFWmousebuttonfun glfwSetMouseButtonCallback (GLFWwindow *window, GLFWmousebuttonfun callback);
 GLFWkeyfun         glfwSetKeyCallback         (GLFWwindow *window, GLFWkeyfun callback);
+GLFWcharfun        glfwSetCharCallback        (GLFWwindow *window, GLFWcharfun callback);
+GLFWscrollfun      glfwSetScrollCallback      (GLFWwindow *window, GLFWscrollfun callback);
 
 #define LATCH_GLFW_RELEASE   (0)
 #define LATCH_GLFW_PRESS     (1)
+#define LATCH_GLFW_REPEAT    (2)
 #define LATCH_GLFW_MOD_SHIFT (0x0001)
 #define LATCH_GLFW_MOD_CTRL  (0x0002)
 #define LATCH_GLFW_MOD_ALT   (0x0004)
@@ -377,25 +789,12 @@ static GLFWwindow         *latch_window = NULL;
 static gconstpointer       latch_mark = NULL;     /* _lrg_gpu_window_context() of it */
 static GLFWmousebuttonfun  latch_button_chain = NULL;
 static GLFWkeyfun          latch_key_chain = NULL;
+static GLFWcharfun         latch_char_chain = NULL;
+static GLFWscrollfun       latch_scroll_chain = NULL;
 
-static void
-latch_glfw_button (GLFWwindow *window,
-                   int         button,
-                   int         action,
-                   int         mods)
-{
-	if (action == LATCH_GLFW_PRESS || action == LATCH_GLFW_RELEASE)
-		lrg_canvas_input_latch_button ((GrlMouseButton) button, action == LATCH_GLFW_PRESS);
-	if (latch_button_chain != NULL)
-		latch_button_chain (window, button, action, mods);
-}
-
-static void
-latch_glfw_key (GLFWwindow *window,
-                int         key,
-                int         scancode,
-                int         action,
-                int         mods)
+/* from_glfw_mods: GLFW's modifier bits as ours */
+static LrgInputModifiers
+from_glfw_mods (int mods)
 {
 	LrgInputModifiers m = LRG_INPUT_MODIFIER_NONE;
 
@@ -407,12 +806,64 @@ latch_glfw_key (GLFWwindow *window,
 		m |= LRG_INPUT_MODIFIER_ALT;
 	if (mods & LATCH_GLFW_MOD_SUPER)
 		m |= LRG_INPUT_MODIFIER_SUPER;
+#ifdef G_OS_WIN32
+	/* Windows says Ctrl+Alt for AltGr, without a Ctrl key being pressed */
+	if (latch_right_alt_down && !latch_left_alt_down && (m & LRG_INPUT_MODIFIER_CTRL) &&
+	    !IsKeyDown (KEY_LEFT_CONTROL) && !IsKeyDown (KEY_RIGHT_CONTROL))
+		m &= ~(LRG_INPUT_MODIFIER_CTRL | LRG_INPUT_MODIFIER_ALT);
+#endif
+	return m;
+}
 
-	/* Repeats are found by raylib's scan in lrg_canvas_input_poll() */
+static void
+latch_glfw_button (GLFWwindow *window,
+                   int         button,
+                   int         action,
+                   int         mods)
+{
 	if (action == LATCH_GLFW_PRESS || action == LATCH_GLFW_RELEASE)
+		lrg_canvas_input_latch_button ((GrlMouseButton) button, action == LATCH_GLFW_PRESS);
+	if (action == LATCH_GLFW_PRESS)
+		learn_right_alt (from_glfw_mods (mods));
+	if (latch_button_chain != NULL)
+		latch_button_chain (window, button, action, mods);
+}
+
+static void
+latch_glfw_key (GLFWwindow *window,
+                int         key,
+                int         scancode,
+                int         action,
+                int         mods)
+{
+	LrgInputModifiers m = from_glfw_mods (mods);
+
+	_lrg_platform_note_keyboard ();
+	if (action == LATCH_GLFW_REPEAT)
+		lrg_canvas_input_latch_key_repeat ((GrlKey) key, m);
+	else if (action == LATCH_GLFW_PRESS || action == LATCH_GLFW_RELEASE)
 		lrg_canvas_input_latch_key ((GrlKey) key, action == LATCH_GLFW_PRESS, m);
 	if (latch_key_chain != NULL)
 		latch_key_chain (window, key, scancode, action, mods);
+}
+
+static void
+latch_glfw_char (GLFWwindow   *window,
+                 unsigned int  codepoint)
+{
+	lrg_canvas_input_latch_char ((gunichar) codepoint);
+	if (latch_char_chain != NULL)
+		latch_char_chain (window, codepoint);
+}
+
+static void
+latch_glfw_scroll (GLFWwindow *window,
+                   double      x,
+                   double      y)
+{
+	lrg_canvas_input_latch_scroll ((gfloat) x, (gfloat) y);
+	if (latch_scroll_chain != NULL)
+		latch_scroll_chain (window, x, y);
 }
 
 /*
@@ -437,7 +888,12 @@ latch_attach (void)
 	latch_mark = _lrg_gpu_window_context ();
 	latch_button_chain = glfwSetMouseButtonCallback (window, latch_glfw_button);
 	latch_key_chain = glfwSetKeyCallback (window, latch_glfw_key);
+	latch_char_chain = glfwSetCharCallback (window, latch_glfw_char);
+	latch_scroll_chain = glfwSetScrollCallback (window, latch_glfw_scroll);
 	lrg_canvas_input_clear_latch ();
+	latch_left_alt_down = IsKeyDown (KEY_LEFT_ALT);
+	latch_right_alt_down = IsKeyDown (KEY_RIGHT_ALT);
+	latch_right_alt = RIGHT_ALT_UNKNOWN;
 }
 
 void
@@ -447,11 +903,17 @@ lrg_canvas_input_detach_latch (void)
 	{
 		glfwSetMouseButtonCallback (latch_window, latch_button_chain);
 		glfwSetKeyCallback (latch_window, latch_key_chain);
+		glfwSetCharCallback (latch_window, latch_char_chain);
+		glfwSetScrollCallback (latch_window, latch_scroll_chain);
 	}
 	latch_window = NULL;
 	latch_mark = NULL;
 	latch_button_chain = NULL;
 	latch_key_chain = NULL;
+	latch_char_chain = NULL;
+	latch_scroll_chain = NULL;
+	latch_left_alt_down = latch_right_alt_down = FALSE;
+	latch_right_alt = RIGHT_ALT_UNKNOWN;
 	lrg_canvas_input_clear_latch ();
 }
 #else /* LRG_PLATFORM_ANDROID */
@@ -585,8 +1047,8 @@ lrg_canvas_input_poll (LrgCanvasInput *self,
     if (grl_input_is_key_down (GRL_KEY_LEFT_CONTROL) ||
         grl_input_is_key_down (GRL_KEY_RIGHT_CONTROL))
         self->modifiers |= LRG_INPUT_MODIFIER_CTRL;
-    if (grl_input_is_key_down (GRL_KEY_LEFT_ALT) ||
-        grl_input_is_key_down (GRL_KEY_RIGHT_ALT))
+    if (_lrg_canvas_input_alt_held (grl_input_is_key_down (GRL_KEY_LEFT_ALT),
+                                    grl_input_is_key_down (GRL_KEY_RIGHT_ALT)))
         self->modifiers |= LRG_INPUT_MODIFIER_ALT;
     if (grl_input_is_key_down (GRL_KEY_LEFT_SUPER) ||
         grl_input_is_key_down (GRL_KEY_RIGHT_SUPER))
@@ -645,7 +1107,8 @@ lrg_canvas_input_poll (LrgCanvasInput *self,
     if (self->nav == LRG_NAV_DIRECTION_NONE)
         self->nav = poll_nav_stick ();
 
-    /* Edges and chord modifiers shorter than a frame */
+    /* What raylib's per-frame state cannot say: the order of the events,
+     * edges and chords shorter than a frame, the whole of the wheel */
     if (latch_enabled && latch_window != NULL)
-        lrg_canvas_input_apply_latch (self);
+        apply_latch (self, TRUE);
 }

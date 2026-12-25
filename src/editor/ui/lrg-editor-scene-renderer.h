@@ -639,6 +639,32 @@ GrlImage * lrg_editor_scene_renderer_render_font_thumbnail (LrgEditorSceneRender
                                                             guint                   size);
 
 /**
+ * lrg_editor_scene_renderer_set_ray_tracing:
+ * @self: an #LrgEditorSceneRenderer
+ * @allowed: whether a level that asks for ray tracing gets it
+ *
+ * %FALSE draws with a copy of the level's #LrgRenderQuality that has
+ * #LrgRenderQuality:ray-tracing off, so that no picture waits for the
+ * rays' scene. The level keeps its own. %TRUE by default.
+ *
+ * Since: 0.37.1
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_editor_scene_renderer_set_ray_tracing (LrgEditorSceneRenderer *self,
+                                                gboolean                allowed);
+
+/**
+ * lrg_editor_scene_renderer_get_ray_tracing:
+ * @self: an #LrgEditorSceneRenderer
+ *
+ * Returns: whether a level that asks for ray tracing gets it
+ *
+ * Since: 0.37.1
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_editor_scene_renderer_get_ray_tracing (LrgEditorSceneRenderer *self);
+
+/**
  * lrg_editor_scene_renderer_release:
  * @self: an #LrgEditorSceneRenderer
  *
