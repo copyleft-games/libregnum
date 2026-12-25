@@ -221,7 +221,7 @@ Ask first: =lrgeditorctl air info=, or the panel's *Check*. In the order in whic
 :PROPERTIES:
 :CUSTOM_ID: air-start-performance
 :END:
-The table of frames is in [[file:level.org::#air-showcase][the showcase]]: on a laptop with an Intel Arc B390 all of the air at =medium= adds about 2.5 ms to a frame of 1920 x 1080. =lrg_air_component_get_cost()= and the panel's *Level* page show it for your level, part by part.
+The table of frames is in [[file:level.org::#air-showcase][the showcase]]: on a laptop with an Intel Arc B390 all of the air at =medium= adds about 3.5 ms to a frame of 1920 x 1080 and 1.9 ms to one of 1280 x 720. =lrg_air_component_get_cost()= and the panel's *Level* page show it for your level, part by part.
 
 - *Start with =medium=.* =low= has no visible smoke and is right for weak machines and large places; =high= doubles the smoke's detail.
 - *Make the box fit.* Cells are 12.5 cm: twice the box in each direction is eight times the memory and as much longer to load. For a town, put =air3d= on =low=, or set =cell: 0.25=.
@@ -240,7 +240,7 @@ It is a game that runs at 60 frames a second, and these are the places where tha
 
 - *Things smaller than a cell* (12.5 cm) are not walls: a grille, a railing, a keyhole. Thin walls and doors are kept as such.
 - *Sound* is worked out as waves only up to 88 Hz (=low= and =medium=) or 177 Hz (=high=, =ultra=) near the listener, higher in a bake, and as rays, ways round corners and noise with the right energy above. Rooms that people know from measurements come out within a few dB, not better ([[file:physics.org][the numbers]]).
-- *Gas* in a room is one mixture for the whole room; only the box of smoke knows more. Layers of cold and warm air exist inside that box and nowhere else.
+- *Gas* in a room is one mixture for the whole room unless it is asked for by height: =layers: true= of an =air-flow3d= of your own beside =air3d= lets propane lie in the cellar and warm air under the ceiling ([[file:layers.org][layers]]). Only the box of smoke knows more.
 - *Wind* round buildings is the average flow with gusts laid on it. It does not follow each eddy.
 - *Loose furniture* does not stop sound or wind.
 - *Blasts* are from measured curves and go round corners by a rule for walls. A long tunnel is not in them.
