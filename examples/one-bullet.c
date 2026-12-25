@@ -858,12 +858,13 @@ make_ruler_look (void)
 	g_autoptr(GrlTexture) texture = NULL;
 	guint                 i;
 
-	for (i = 0; i <= 300; i++)
+	/* no millimetres: they are finer than the pixels of the film, and flicker */
+	for (i = 0; i <= 300; i += 5)
 	{
 		const gint x = (gint) (i * 8);
-		const gint high = i % 10u == 0 ? 92 : i % 5u == 0 ? 66 : 40;
+		const gint high = i % 10u == 0 ? 92 : 58;
 
-		ImageDrawRectangle (&image, x - (i % 10u == 0 ? 2 : 1), 0, i % 10u == 0 ? 4 : 2, high, (Color) { 24, 22, 18, 255 });
+		ImageDrawRectangle (&image, x - (i % 10u == 0 ? 4 : 3), 0, i % 10u == 0 ? 9 : 6, high, (Color) { 24, 22, 18, 255 });
 	}
 	for (i = 1; i < 30; i++)
 	{
