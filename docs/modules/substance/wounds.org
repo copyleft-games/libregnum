@@ -1,0 +1,131 @@
+#+title: Wounds and blood
+#+description: LrgAnatomy, LrgOutfit, LrgBleeding, LrgBloodFloor, wound3d and wounds3d: the way of a bullet through somebody, what bleeds, and where it goes
+#+authors: Zach Podbielniak
+#+categories: libregnum substance
+#+created: 2026-12-25T00:00:00-05:00
+
+* Wounds and blood
+:PROPERTIES:
+:CUSTOM_ID: wounds
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Wounds and blood
+#+end_quote
+
+Where somebody is hit and what they wear decide what follows: a graze that seeps, an arm that drips, a vest that holds. For sober games; nothing here is medicine, and nothing shows more than a hole and what runs from it. Since 0.36, and *off until switched on*.
+
+** Switching it on
+:PROPERTIES:
+:CUSTOM_ID: wounds-switches
+:END:
+Two of the [[file:parts.org][parts]] of the material system, for a project, a level or one person:
+
+| Part | On |
+|------+----|
+| =wounds= | a bullet goes through clothes and body layer by layer and leaves holes; its factor: how much blood is seen |
+| =bleeding= | wounds bleed, clothes soak, floors get pools; its factor: how fast all of it goes |
+
+#+begin_src yaml
+# in a level
+materials: {wounds: on, bleeding: on}
+nodes:
+  - name: Rules
+    components:
+      - {type: wounds3d, props: {ground: tile, level: full}}
+  - name: Sam
+    components:
+      - {type: person3d, props: {person-path: people/sam.person.yaml}}
+      - {type: wound3d, props: {outfit-path: people/sam.outfit.yaml}}
+#+end_src
+
+Finer choices, on =wounds3d= for a level, on =wound3d= for one person, or in =project.ryaml= under =wounds:=. They count only where =wounds= is on.
+
+| Property | |
+|----------+-|
+| =drops=, =soaking=, =pools=, =smears= | =on=, =off=, =as-above= |
+| =level= | =none= (only numbers and signals), =little= (a quarter of the blood, no spatter), =full= |
+| =color= | =real=, ="#rrggbb"= of a thick layer, or =dust= for dust at the hit; another colour does not turn brown |
+| =most-drops=, =most-stains=, =most-pools=, =most-people= | limits: 512, 4096, 64 tiles, 12 people with fine pictures. The oldest are simplified first |
+
+For a low age rating: =wounds= on, =bleeding= off, =color: dust=.
+
+** What is worn, and what is inside
+:PROPERTIES:
+:CUSTOM_ID: wounds-files
+:END:
+#+begin_src yaml
+# sam.outfit.yaml, from the skin outwards
+version: 1
+worn:
+  - {name: jumper, layers: wool 3 mm, covers: chest belly shoulder* upper-arm* forearm*}
+  - {name: jacket, layers: 'waxed-cotton 0.5 mm, cotton 0.2 mm', covers: chest belly hip shoulder* upper-arm* forearm*, part: jacket}
+#+end_src
+
+=layers= are materials of the [[file:library.org][library]]; =part= is the part of the person that shows it. Without one it is there, and not seen. The body is an =.anatomy.yaml= (=anatomy-path=): regions with skin and fat, bones, vessels and organs along the bones of the rig. The engine's own (=lrg_anatomy_get_default_data()=) is a person of 1.76 m and fits itself to other rigs. Its outlines are by eye; ribs are a pattern, joints are not there.
+
+** From code
+:PROPERTIES:
+:CUSTOM_ID: wounds-code
+:END:
+#+begin_src c
+static void
+one_shot (LrgWoundComponent *somebody)
+{
+	const gfloat from[3] = { 3.0f, 1.3f, -0.28f };
+	const gfloat way[3] = { -1.0f, 0.0f, 0.0f };
+	LrgLoad      bullet;
+	LrgBleeding *blood = lrg_wound_component_get_bleeding (somebody);
+
+	lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_ROUND, 0.008, 0.009, 360.0, 100e6);
+	if (lrg_wound_component_strike (somebody, from, way, &bullet) > 0)
+		g_print ("it goes on at %.0f m/s; %.0f beats a minute, stage %u\n", bullet.speed, lrg_bleeding_get_heart_rate (blood),
+		         lrg_bleeding_get_stage (blood));
+}
+#+end_src
+
+Bullets of =air-gun3d= do this by themselves, go by the body and not by its capsule, and fly on with what is left. Signals: =hit= of =wound3d= (an =LrgWoundTrack=), =stage= and =stopped= of =LrgBleeding=, =landed= of =wounds3d= for the sound of drops. Health, fainting and care belong to the game: =lrg_bleeding_press()=, =lrg_bleeding_dress()= and =lrg_bleeding_give()= are for its medics.
+
+Each piece works without a level: =lrg_anatomy_shoot()= gives the tracks, =LrgBleeding= the flow, =LrgBloodFloor= the stains and pools with their pictures.
+
+** Saves and other players
+:PROPERTIES:
+:CUSTOM_ID: wounds-net
+:END:
+=lrg_wound_component_save()= and =lrg_wound_level_component_save()= keep wounds, stained clothes and floors: some 16 KB for a person, 2 for a small pool. Drops that fall or run at that moment are not in it. A host sends the track and the seed of =hit=; =lrg_wound_component_add_track()= makes the same wound at each player, who works out the rest.
+
+** Laws and their constants
+:PROPERTIES:
+:CUSTOM_ID: wounds-constants
+:END:
+Settings of the two parts, ~materials: {bleeding: {seep: 1e-4}}~; =lrg_wound_settings_describe_constant()= tells each with its source. The way of a bullet: F = A (Cd rho v^2 / 2 + S), an area that grows as it turns. An artery: along it by Poiseuille, out of it as from an orifice, driven by the pulse. Cloth: [[file:condition.org][LrgCondition]] carries blood along the threads and down; threads keep four fifths of what they hold, the rest runs on until it sets. A floor: a pool is as deep as its contact angle holds, sinks by the uptake of the floor, dries from the rim.
+
+*Guesses*, and marked as such: when a bullet turns and breaks up, how much torn muscle seeps, how clots grow in veins, how much stays under the skin, how much spatter there is, the look of thin layers.
+
+** How far it is from life
+:PROPERTIES:
+:CUSTOM_ID: wounds-checks
+:END:
+=make physics= has all checks.
+
+| | Here | Measured | |
+|-+------+----------+-|
+| 4.5 mm steel ball, 180 m/s, in 10 % gelatine | 85 mm | 85 | Fackler's calibration; fitted to it |
+| the same at 100 m/s | 38 mm | 38 | BMJ Military Health 168, 124 |
+| 4.8 mm steel ball, 728 m/s | 279 mm | about 330 | Wen et al. 2013 |
+| 9 mm NATO, energy left in 15 cm | 213 J | 233 | Gaylord et al. 2013 |
+| Blood lost in 45 s through 6 mm in the thigh's artery, pigs of 37 kg | 18.8 % | 18.8 | PubMed 19741385; fitted to it |
+| Bleeding time of small wounds | 8 min | 2 to 9 | Ivy |
+| Stain of 0.05 ml from 1, 4, 20 feet | 15.0, 17.7, 20.1 mm | 13.8, 17.0, 19.2 | MacDonell and Bialousz 1971 |
+| Depth of a pool on a smooth floor | 1.45 mm | 1.44 | Smith et al. 2020; its angle is fitted to it |
+| Until such a pool is dry, 23 C, 20 % damp | 7.1 h | 8.6 | the same |
+| Stain of 0.03 ml on woven cotton | 2.9 cm2 | 1.2 to 2.3 | Michielsen et al. 2015 |
+| Until 0.08 ml on cotton is dry | 3500 s | 3500 to 4500 | the same |
+
+*Not there*: rifle bullets were held against no measurement; cloth does not stiffen as it dries; a vest that holds is not seen to be pressed in; blood in hair and under water, and wounds of a blow or a blade are not there.
+
+[[file:../../../examples/wound.c][=examples/wound=]]: one person, five shots; =--film= makes the films.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: wounds-api
+:END:

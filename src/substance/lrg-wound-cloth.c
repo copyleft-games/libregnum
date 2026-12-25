@@ -27,6 +27,7 @@
 #define STAYS       (0.80f)     /* of what cloth holds clings to the threads and spreads no further: its edge is sharp */
 #define SEEN        (1e-3f)     /* kg/m2: less is not seen */
 #define MOST_HOLES  (32)
+#define MOST_PATCHES (8u)
 #define DRY_WATER   (1e-4f)
 
 /* Where each pixel of a part's picture is on the body: for all who look so. */
@@ -62,6 +63,14 @@ typedef struct
 	guint32  seed;
 } Hole;
 
+/* Blood that comes over more than a spot. */
+typedef struct
+{
+	gint    spot;
+	gdouble mass;
+	gdouble radius;
+} Patch;
+
 struct _WoundCloth
 {
 	LrgPerson          *person;     /* nullable */
@@ -81,6 +90,8 @@ struct _WoundCloth
 	gdouble             time;
 	gdouble             owed;       /* s not worked out yet */
 	gfloat             *waits;      /* kg a spot that came since; nullable */
+	Patch               patches[MOST_PATCHES];  /* the same, wider than a spot */
+	guint               n_patches;
 	gboolean            any_waits;
 	gdouble             each;       /* s between two times it is worked out */
 	gdouble             dried;
@@ -397,9 +408,9 @@ read_layers (WoundCloth *self,
 	{
 		/* a layer that has run over skin and dries there */
 		self->skin = TRUE;
-		self->traits.capacity = 0.05;
+		self->traits.capacity = 5.0;
 		self->traits.spread = 0.0;
-		self->traits.film = 0.05;
+		self->traits.uptake = 10.0;
 		self->hold = 0.35f;
 		return;
 	}
@@ -634,37 +645,70 @@ gdouble
 _lrg_wound_cloth_add (WoundCloth   *self,
                       const gfloat *rest,
                       gdouble       radius,
-                      gdouble       mass,
-                      gdouble       age)
+                      gdouble       mass)
 {
-	gint    i;
-	gfloat *ages;
-	gdouble took;
+	Patch *patch = NULL;
+	gint   spot;
+	guint  k;
 
 	if (!(mass > 0.0) || !isfinite (mass))
 		return 0.0;
-	i = nearest (self->shape, rest);
+	spot = nearest (self->shape, rest);
+	self->any_waits = TRUE;
 	if (radius < self->shape->spacing)
 	{
 		/* small and many: they go in together */
 		if (self->waits == NULL)
 			self->waits = g_new0 (gfloat, self->shape->level->n);
-		self->waits[i] += (gfloat) mass;
-		self->any_waits = TRUE;
+		self->waits[spot] += (gfloat) mass;
 		return mass;
 	}
-	took = lrg_condition_add (self->condition, self->runs, self->shape->level->position + 3 * i, MAX (radius, 0.75 * self->shape->spacing), mass);
-	/* where nothing was it is as old as what came */
-	ages = _lrg_condition_edit (self->condition, self->age);
-	if (ages != NULL)
+	for (k = 0; k < self->n_patches && patch == NULL; k++)
+		if (self->patches[k].spot == spot)
+			patch = &self->patches[k];
+	if (patch == NULL)
 	{
-		const gfloat *solid = _lrg_condition_edit (self->condition, self->solid);
-
-		if (solid[i] < SEEN)
-			ages[i] = (gfloat) age;
-		_lrg_condition_edited (self->condition, self->age);
+		/* more places than that at a time are none that anybody tells apart */
+		patch = &self->patches[self->n_patches < MOST_PATCHES ? self->n_patches++ : MOST_PATCHES - 1];
+		patch->spot = spot;
 	}
-	return took;
+	patch->mass += mass;
+	patch->radius = MAX (patch->radius, radius);
+	return mass;
+}
+
+gdouble
+_lrg_wound_cloth_get_at (WoundCloth   *self,
+                         const gfloat *rest)
+{
+	const gint i = nearest (self->shape, rest);
+
+	return lrg_condition_get_at (self->condition, self->runs, (guint) i)
+	       + lrg_condition_get_at (self->condition, self->solid, (guint) i) / MAX (_lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS), 0.01)
+	       + (self->waits != NULL ? self->waits[i] / self->shape->level->area[i] : 0.0f);
+}
+
+/* What came since the last time goes in. */
+static void
+take_in (WoundCloth *self)
+{
+	gfloat *runs;
+	guint   i;
+
+	for (i = 0; i < self->n_patches; i++)
+		(void) lrg_condition_add (self->condition, self->runs, self->shape->level->position + 3 * self->patches[i].spot, self->patches[i].radius,
+		                          self->patches[i].mass);
+	memset (self->patches, 0, sizeof self->patches);
+	self->n_patches = 0;
+	runs = self->waits != NULL ? _lrg_condition_edit (self->condition, self->runs) : NULL;
+	if (runs != NULL)
+	{
+		for (i = 0; i < self->shape->level->n; i++)
+			runs[i] += self->waits[i] / self->shape->level->area[i];
+		memset (self->waits, 0, sizeof (gfloat) * self->shape->level->n);
+		_lrg_condition_edited (self->condition, self->runs);
+	}
+	self->any_waits = FALSE;
 }
 
 static gfloat
@@ -735,14 +779,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	self->owed = 0.0;
 	off = (gfloat) (drying * dt);
 	if (self->any_waits)
-	{
-		runs = _lrg_condition_edit (self->condition, self->runs);
-		for (i = 0; runs != NULL && i < n; i++)
-			runs[i] += self->waits[i] / area[i];
-		memset (self->waits, 0, sizeof (gfloat) * n);
-		self->any_waits = FALSE;
-		_lrg_condition_edited (self->condition, self->runs);
-	}
+		take_in (self);
 	if (!(dt > 0.0) || lrg_condition_get (self->condition, self->runs) + lrg_condition_get (self->condition, self->solid) <= 0.0)
 		return;
 	self->time += dt;
@@ -947,8 +984,10 @@ _lrg_wound_cloth_get_totals (WoundCloth       *self,
 	gdouble       runs = lrg_condition_get (self->condition, self->runs) * area;
 	guint         i;
 
-	for (i = 0; self->any_waits && i < self->shape->level->n; i++)
+	for (i = 0; self->any_waits && self->waits != NULL && i < self->shape->level->n; i++)
 		runs += self->waits[i];
+	for (i = 0; i < self->n_patches; i++)
+		runs += self->patches[i].mass;
 	totals->wet = lrg_condition_get (self->condition, self->water) * area + runs * (1.0 - solids);
 	totals->solid = lrg_condition_get (self->condition, self->solid) * area + runs * solids;
 	totals->dried = self->dried;
@@ -1418,10 +1457,14 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 GVariant *
 _lrg_wound_cloth_save (WoundCloth *self)
 {
-	g_autoptr(GBytes) bytes = lrg_condition_to_bytes (self->condition);
+	g_autoptr(GBytes) bytes = NULL;
 	gsize             n = 0;
-	const guint8     *data = g_bytes_get_data (bytes, &n);
+	const guint8     *data;
 
+	if (self->any_waits)
+		take_in (self);
+	bytes = lrg_condition_to_bytes (self->condition);
+	data = g_bytes_get_data (bytes, &n);
 	return g_variant_new ("(yd@ay@ay)", (guchar) 1, self->dried, g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, data, n, 1),
 	                      g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, self->holes, self->n_holes * sizeof (Hole), 1));
 }

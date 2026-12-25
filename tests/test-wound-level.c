@@ -11,6 +11,7 @@
 #include <libregnum.h>
 #include <glib/gstdio.h>
 #include <string.h>
+#include <time.h>
 
 static gchar *folder;
 
@@ -362,7 +363,7 @@ test_street (void)
 {
 	Street       street;
 	const guint  frames = 60;
-	gint64       begin;
+	clock_t      begin;
 	guint        i;
 
 	open_street (&street, 40, TRUE);
@@ -372,9 +373,9 @@ test_street (void)
 		let_go_on (&street, 0.05, 0.05);
 	}
 	let_go_on (&street, 5.0, 0.1);
-	begin = g_get_monotonic_time ();
+	begin = clock ();
 	let_go_on (&street, frames / 60.0, 1.0 / 60.0);
-	g_test_message ("forty people bleed: %.2f ms a frame", 1e-3 * (gdouble) (g_get_monotonic_time () - begin) / frames);
+	g_test_message ("forty people bleed: %.2f ms of one processor a frame", 1e3 * (gdouble) (clock () - begin) / CLOCKS_PER_SEC / frames);
 	/* some go, while it drips */
 	for (i = 0; i < 20; i++)
 		lrg_world3d_remove_entity (street.world, lrg_component_get_entity (LRG_COMPONENT (street.who[i])));

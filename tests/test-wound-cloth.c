@@ -52,7 +52,7 @@ test_drop (void)
 	WoundClothTotals totals;
 
 	middle (0.10, from);
-	g_assert_cmpfloat (fabs (_lrg_wound_cloth_add (cloth, from, 0.0042, mass, 0.0) - mass), <, 1e-9);
+	g_assert_cmpfloat (fabs (_lrg_wound_cloth_add (cloth, from, 0.0042, mass) - mass), <, 1e-9);
 	while (t < 60.0)
 	{
 		_lrg_wound_cloth_advance (cloth, 0.05, 0.0, &off, at);
@@ -85,7 +85,7 @@ test_drying (void)
 	WoundClothTotals totals;
 
 	middle (0.12, from);
-	_lrg_wound_cloth_add (cloth, from, 0.006, mass, 0.0);
+	_lrg_wound_cloth_add (cloth, from, 0.006, mass);
 	do
 	{
 		_lrg_wound_cloth_advance (cloth, 5.0, 2.9e-5, &off, at);
@@ -119,7 +119,7 @@ test_running (void)
 	middle (0.20, from);
 	for (i = 0; i < 60 * 40; i++)
 	{
-		given += _lrg_wound_cloth_add (cloth, from, 0.01, 0.0002 / 60.0, 0.0);
+		given += _lrg_wound_cloth_add (cloth, from, 0.01, 0.0002 / 60.0);
 		_lrg_wound_cloth_advance (cloth, 1.0 / 60.0, 2.9e-5, &off, at);
 		dripped += off;
 	}
@@ -151,7 +151,7 @@ test_layers (void)
 	g_assert_true (_lrg_wound_cloth_drinks (wool));
 	for (i = 0; i < 600; i++)
 	{
-		_lrg_wound_cloth_add (wool, from, 0.01, 1e-5, 0.0);
+		_lrg_wound_cloth_add (wool, from, 0.01, 1e-5);
 		_lrg_wound_cloth_advance (wool, 0.1, 0.0, &off, at);
 		_lrg_wound_cloth_pass (wool, waxed, 0.1);
 		_lrg_wound_cloth_pass (wool, cotton, 0.1);
@@ -185,7 +185,7 @@ test_steps (void)
 		middle (0.10, from);
 		for (t = 0.0; t < 5.0 - 1e-9; t += steps[i])
 		{
-			_lrg_wound_cloth_add (cloth, from, 0.008, 6e-5 * steps[i], 0.0);
+			_lrg_wound_cloth_add (cloth, from, 0.008, 6e-5 * steps[i]);
 			_lrg_wound_cloth_advance (cloth, steps[i], 2.9e-5, &off, at);
 		}
 		area[i] = _lrg_wound_cloth_get_area (cloth, 0.03);

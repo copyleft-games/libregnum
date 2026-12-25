@@ -328,7 +328,7 @@ skin_keeps (const gfloat *rest,
 {
 	Skin *skin = data;
 
-	return _lrg_wound_cloth_add (skin->stain, rest, radius, amount, skin->idle);
+	return _lrg_wound_cloth_add (skin->stain, rest, radius, amount);
 }
 
 /* Blood that runs leaves a line behind it: a film some 0.06 mm thick, four fifths as wide
@@ -349,8 +349,11 @@ leaves_a_line (LrgSurfaceDrops      *drops,
 
 	if (v < 1e-4)
 		return 0.0;
-	volume = MIN (6e-5 * 1.6 * drop->radius * v * dt, 0.3 * drop->volume);
-	(void) _lrg_wound_cloth_add (skin->stain, rest, 0.0, volume * DENSITY, 0.0);
+	/* where one ran before there is one already */
+	volume = MIN ((6e-5 - _lrg_wound_cloth_get_at (skin->stain, rest) / DENSITY) * 1.6 * drop->radius * v * dt, 0.3 * drop->volume);
+	if (!(volume > 0.0))
+		return 0.0;
+	(void) _lrg_wound_cloth_add (skin->stain, rest, 0.0, volume * DENSITY);
 	return volume;
 }
 
@@ -572,7 +575,7 @@ come_out (LrgWoundComponent *self,
 		/* it is a film between cloth and skin that grows with what there is: some a
 		 * third of what it will wet, no more than a hand wide (guesses) */
 		mouth->came += mass;
-		mass -= _lrg_wound_cloth_add (cloth, mouth->at, CLAMP (0.6 * sqrt (mouth->came / (G_PI * _lrg_wound_cloth_get_hold (cloth))), 0.006, 0.045), mass, 0.0);
+		mass -= _lrg_wound_cloth_add (cloth, mouth->at, CLAMP (0.6 * sqrt (mouth->came / (G_PI * _lrg_wound_cloth_get_hold (cloth))), 0.006, 0.045), mass);
 		if (mass <= 0.0)
 			return;
 	}

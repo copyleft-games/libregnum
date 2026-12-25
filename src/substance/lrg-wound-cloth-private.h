@@ -56,13 +56,17 @@ gboolean    _lrg_wound_cloth_drinks     (WoundCloth       *self);
 /* kg/m2 it holds. */
 G_GNUC_INTERNAL
 gdouble     _lrg_wound_cloth_get_hold   (WoundCloth       *self);
-/* kg of blood at a place of the shape as it was made; age in s.  Returns what it took. */
+/* kg of blood at a place of the shape as it was made; it goes in with the next step.
+ * Returns what it took. */
 G_GNUC_INTERNAL
 gdouble     _lrg_wound_cloth_add        (WoundCloth       *self,
                                          const gfloat     *rest,
                                          gdouble           radius,
-                                         gdouble           mass,
-                                         gdouble           age);
+                                         gdouble           mass);
+/* kg/m2 of fresh blood that are there. */
+G_GNUC_INTERNAL
+gdouble     _lrg_wound_cloth_get_at     (WoundCloth       *self,
+                                         const gfloat     *rest);
 /* Whether any of it is within @within of a place of the body as it was made. */
 G_GNUC_INTERNAL
 gboolean    _lrg_wound_cloth_is_near    (WoundCloth       *self,
