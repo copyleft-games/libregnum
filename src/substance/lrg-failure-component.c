@@ -1602,7 +1602,7 @@ set_slots (LrgFailureComponent      *self,
 	guint       i;
 
 	/* a material that somebody gave the thing counts for all of it */
-	if (self->is_mesh && skin == NULL)
+	if (self->is_mesh && lrg_mesh_renderer_component_get_material (looks) == NULL)
 	{
 		g_autofree gchar *file = gltf_file_of (looks);
 
