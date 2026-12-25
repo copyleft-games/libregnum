@@ -143,6 +143,7 @@ typedef struct
 struct _LrgAirSnapshot
 {
 	guint64     serial;
+	guint64     number;               /* no other in the program has it, of whatever grid */
 	gfloat      origin[3];
 	gfloat      cell;                 /* level 0 */
 	gint        n[3];                 /* bricks */
@@ -278,6 +279,11 @@ G_GNUC_INTERNAL void             _lrg_air_walls_table     (LrgAirSnapshot *snap)
 
 /* A copy that shares every part; the tables are not copied. */
 G_GNUC_INTERNAL LrgAirSnapshot * _lrg_air_snapshot_fork   (const LrgAirSnapshot *from);
+
+/* What tells a snapshot from every other.  Serials count from 1 in each grid, so
+ * they only say something about snapshots of the same one. */
+G_GNUC_INTERNAL guint64          _lrg_air_snapshot_next_number (void);
+G_GNUC_INTERNAL guint64          _lrg_air_snapshot_get_number  (const LrgAirSnapshot *self);
 
 /* An entry of the world the shapes were read from: lrg-air-grid-world.c. */
 G_GNUC_INTERNAL guint            _lrg_air_world_sync      (LrgAirGrid *grid,

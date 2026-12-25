@@ -279,7 +279,7 @@ typedef struct
 	gboolean ready;               /* has a response */
 	guint    users;
 	gfloat   loudness;
-	guint64  serial;
+	guint64  serial;              /* the number of the snapshot */
 	guint64  stamp;
 	gint64   made;
 	gfloat   quality;
@@ -1912,7 +1912,7 @@ plan_zone (LrgAirSound *self,
 	place_around (head, impulse->path.toward, self->rate, &message.first);
 	memcpy (zone->source, zone->wanted, sizeof zone->source);
 	memcpy (zone->listener, head->position, sizeof zone->listener);
-	zone->serial = lrg_air_snapshot_get_serial (lrg_air_paths_get_snapshot (self->paths));
+	zone->serial = _lrg_air_snapshot_get_number (lrg_air_paths_get_snapshot (self->paths));
 	zone->stamp = impulse->stamp;
 	zone->made = g_get_monotonic_time ();
 	zone->quality = impulse->quality;
@@ -2134,7 +2134,7 @@ plan (LrgAirSound *self,
 		g_clear_object (&self->paths);
 	else
 	{
-		serial = lrg_air_snapshot_get_serial (snapshot);
+		serial = _lrg_air_snapshot_get_number (snapshot);
 		if (self->paths == NULL || lrg_air_paths_get_snapshot (self->paths) != snapshot)
 		{
 			g_autoptr(LrgAirPaths) old = g_steal_pointer (&self->paths);
@@ -2441,11 +2441,11 @@ next_run (LrgAirSound *self,
 
 	/* places around, when it has come somewhere new */
 	if (!self->has_settled || self->settled_for != solves_for || distance3 (self->settled, listener) > 0.3f * reach
-	    || self->settled_serial != lrg_air_snapshot_get_serial (snap))
+	    || self->settled_serial != _lrg_air_snapshot_get_number (snap))
 	{
 		(void) lrg_air_responses_add_places (store, snap, listener, reach, 0.0f);
 		memcpy (self->settled, listener, sizeof listener);
-		self->settled_serial = lrg_air_snapshot_get_serial (snap);
+		self->settled_serial = _lrg_air_snapshot_get_number (snap);
 		self->settled_for = solves_for;
 		g_array_set_size (self->hopeless, 0);
 		self->has_settled = TRUE;

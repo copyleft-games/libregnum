@@ -1044,6 +1044,39 @@ test_soft_room (void)
 	g_assert_cmpfloat (fabs (louder), <, 3.0);
 }
 
+/* What was found out in one place does not hold in another, also when both have
+ * changed as often: the serials of two grids say nothing about each other. */
+static void
+test_other_grid (void)
+{
+	const gfloat               min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               size[3] = { 8.0f, 5.0f, 8.0f };
+	const gfloat               at[3] = { 2.0f, 2.0f, 2.0f };
+	g_autoptr(LrgAirResponses) store = lrg_air_responses_new ();
+	LrgAirSnapshot            *snaps[2];
+	guint                      i;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgAirGrid) grid = lrg_air_grid_new (min, size, 0.125f);
+		const gfloat          a[3] = { 1.0f, 1.0f, 1.0f };
+		const gfloat          b[3] = { i == 0 ? 3.0f : 7.0f, 4.0f, i == 0 ? 3.0f : 7.0f };
+
+		lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_NONE);
+		room (grid, a, b, 0.25f, flat_material (grid, 0.3f, 200.0f));
+		lrg_air_grid_update (grid);
+		snaps[i] = lrg_air_grid_ref_snapshot (grid);
+	}
+	g_assert_cmpuint (lrg_air_snapshot_get_serial (snaps[0]), ==, lrg_air_snapshot_get_serial (snaps[1]));
+	lrg_air_responses_add_place (store, at);
+	g_assert_true (lrg_air_responses_measure (store, snaps[0], 1, 0, 0.1f, 0.0f, LRG_AIR_BACKEND_CPU, NULL, NULL));
+	g_assert_true (lrg_air_responses_is_known (store, snaps[0], 0, 0.25f));
+	g_assert_false (lrg_air_responses_is_known (store, snaps[1], 0, 0.25f));
+	g_assert_true (lrg_air_responses_is_known (store, snaps[0], 0, 0.25f));
+	lrg_air_snapshot_unref (snaps[0]);
+	lrg_air_snapshot_unref (snaps[1]);
+}
+
 /* From A to B is as from B to A; saved and loaded it is the same; what is
  * damaged is refused; doors open and shut have responses of their own. */
 static void
@@ -2922,6 +2955,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/room-response", test_room_response);
 	g_test_add_func ("/air-sound/soft-room", test_soft_room);
 	g_test_add_func ("/air-sound/store", test_store);
+	g_test_add_func ("/air-sound/other-grid", test_other_grid);
 	g_test_add_func ("/air-sound/bake", test_bake);
 	g_test_add_func ("/air-sound/flat", test_flat);
 	g_test_add_data_func ("/air-sound/finer-waves/25-cm", GUINT_TO_POINTER (1), test_finer_waves);
