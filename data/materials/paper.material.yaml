@@ -21,6 +21,9 @@ water-capacity: 0.6
 water-uptake: 0.05 kg/(m2 s^1/2)
 water-angle: 90 degrees
 water-angle-spread: 60 degrees
+bound-water: 0.07
+rot-rate: 6 1/year
+rot-delay: 14 day
 color: "#f4f2ea"
 break-pattern: slice
 fade-dose: 3 GJ/m2
@@ -37,3 +40,5 @@ sources:
   "guess: as cardboard and cotton": burning-heat, char-share
   "guess: fibres of 1500 kg/m3; most of the pores fill": porosity, water-capacity
   guess: toughness, hardness, grain-ratio, friction, ash-share, water-uptake, water-angle, water-angle-spread, color, break-pattern
+  "guess: 5 to 8 % at 50 % humidity": bound-water
+  "guess: nearly as cotton, that is cellulose too": rot-rate, rot-delay

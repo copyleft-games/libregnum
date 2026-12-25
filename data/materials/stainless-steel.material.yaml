@@ -23,6 +23,7 @@ magnetic-permeability: 1.01
 color: "#b4b7ba"
 corrosion-slowing: 0.523
 pitting-rate: 0.8 mm/year
+pitting-air-share: 0.02
 pitting-point: 12 C
 rust-color: "#a85421"
 sources:
@@ -35,6 +36,8 @@ sources:
   EN 1993-1-2 2.2: emissivity
   "Reinhart 1969, NCEL N-1023 (archive.org) table 18, 304 at 1.5 m deep, 1.3 and 1.7 mil/year, in pits and crevices": corrosion-rate-sea
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, 304 passive, -0.04 to -0.10": electrode-potential
-  "guess: nothing that can be measured inland": corrosion-rate, corrosion-slowing, pitting-rate, pitting-point, rust-color
+  "guess: nothing that can be measured inland": corrosion-rate, corrosion-slowing, pitting-point, rust-color
   "guess: near the lower end of 1.003 to 7 in engineeringtoolbox.com/permeability-d_1923.html; more when it was bent cold": magnetic-permeability
   guess: color
+  "Nickel Institute 1259, type 304 in sea water for 320 days, deepest pit 0.89 mm, mean 0.56": pitting-rate
+  "guess: pits of less than 0.01 mm were found in the air 25 m from an ocean": pitting-air-share

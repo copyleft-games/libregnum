@@ -12,6 +12,8 @@ grain-ratio: 0.3
 conductivity: 0.495 W/(m K)
 heat-capacity: 3421 J/(kg K)
 resistivity: 3 ohm m
+bound-water: 2.85
+burning-heat: 22 MJ/kg
 color: "#8f3a34"
 sources:
   "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
@@ -19,3 +21,5 @@ sources:
   guess: hardness, resistivity, color
   "guess: about what Morrow and others 2010 measured along the fibres of rabbits; only their summary was seen": stretched-stiffness, tensile-strength, strain-at-break, grain-ratio
   "guess: some 250 J/m2, more than liver, by its stiffness": toughness
+  "guess: 74 % of it is water, as tables of food have it": bound-water
+  "guess: of its dry matter, as starch, protein and fat burn": burning-heat

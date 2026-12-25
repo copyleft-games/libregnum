@@ -19,6 +19,9 @@ char-share: 0.3
 water-capacity: 0.45
 water-uptake: 0.03 kg/(m2 s^1/2)
 water-angle: 80 degrees
+bound-water: 0.16
+rot-rate: 0.3 1/year
+rot-delay: 150 day
 color: "#7b4e2d"
 break-pattern: slice
 sources:
@@ -31,3 +34,5 @@ sources:
   "guess: soft at first, stiffer as it is pulled; this is between": stiffness
   "guess: fibres of 1450 kg/m3; not all pores fill": porosity, water-capacity
   guess: toughness, hardness, grain-ratio, friction-wet, ignition-point, char-share, water-uptake, water-angle, color, break-pattern
+  "guess: 12 to 18 % in a room": bound-water
+  "guess: tanned to keep; boots are found after years in the soil": rot-rate, rot-delay

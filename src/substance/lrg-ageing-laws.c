@@ -214,12 +214,13 @@ corrosion_change (LrgAgeing     *thing,
  * Pits, in m: the deepest
  *
  * They grow with the cube root of time (Aziz and Godard).  "pitting-rate" is their
- * depth after a year in the warm sea; in the air some of that, by the salt that
- * lies there, which is an estimate.  Below its "pitting-point" a stainless steel
+ * depth after a year in the warm sea; in the air some of that ("pitting-air-share", a
+ * half when it is not known), by the salt that lies there: 6061 had pits of 0.13 mm after
+ * seven years at two shores.  Below its "pitting-point" a stainless steel
  * has none (ASTM G48 measures it).
  * ========================================================================== */
 
-static const gchar * const pitting_numbers[] = { "pitting-rate", "pitting-point", NULL };
+static const gchar * const pitting_numbers[] = { "pitting-rate", "pitting-point", "pitting-air-share", NULL };
 
 static void
 pitting_rate (LrgAgeing             *thing,
@@ -229,10 +230,10 @@ pitting_rate (LrgAgeing             *thing,
 {
 	const gdouble *set = _lrg_ageing_get_values (thing);
 	const gdouble sea = a->immersion * ageing_within (a->salinity / 0.01, 0.0, 1.0);
-	const gdouble air = (1.0 - a->immersion) * 0.5 * a->salt / (a->salt + 300.0) * ageing_ramp (a->humidity, 0.35, 0.65);
+	const gdouble air = (1.0 - a->immersion) * ageing_within (ageing_or (n[2], 0.5), 0.0, 1.0) * a->salt / (a->salt + 300.0) * ageing_ramp (a->humidity, 0.35, 0.65);
 	const gdouble warm = isfinite (n[1]) ? ageing_ramp (a->temperature, n[1] - 5.0, n[1] + 5.0) : 1.0;
 
-	out->first = n[0] * (sea + air) * warm * MIN (a->oxygen, 1.0);
+	out->first = n[0] * LRG_YEAR * (sea + air) * warm * MIN (a->oxygen, 1.0);
 	out->slowing = set[SET_PIT_SLOWING];
 }
 

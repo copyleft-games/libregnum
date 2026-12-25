@@ -20,6 +20,7 @@ melts-into: none
 emissivity: 0.91
 water-capacity: 0.47
 water-uptake: 0.18 kg/(m2 s^1/2)
+bound-water: 0.2
 color: "#e4e0d6"
 dust-color: "#f4f2ec"
 chunk-size: 0.15 m
@@ -38,3 +39,4 @@ sources:
   "guess: wet as when bent": compressive-strength
   "guess: gypsum loses its water between 100 and 150 C": softening-point
   guess: hardness, strain-at-break, toughness, melts-into, color, dust-color, chunk-size
+  "guess: gypsum is 21 % water by its formula, CaSO4 2H2O; a board of it has paper and dry fillers too": bound-water

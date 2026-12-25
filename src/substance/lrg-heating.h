@@ -143,11 +143,13 @@ void lrg_heat_face_free (LrgHeatFace *self);
  * @heat_melt: J of @heat_off that went with melt and slag, with what melting took
  * @heat_flame: J the flames gave off in all; some of it is in @heat_in
  * @heat_stored: J in it now, against room temperature and dry, solid material
+ * @oxide: kg of oxide that burning metal left on it, with the oxygen that is in it
+ * @oxide_smoke: kg of oxide that went off as white smoke
  *
  * What there is and what became of the rest since the beginning, for a square metre
  * of a plate, a metre of a bar or a whole ball.  @solid, @char_left, @ash, @water,
  * @melt, @slag, @steam, @smoke, @burnt and @char_burnt are what was there;
- * @burnt, @char_burnt and @oxygen are the gases and the soot; and what is stored now
+ * @burnt, @char_burnt and @oxygen are the gases, the soot and the oxide; and what is stored now
  * is what was, with @heat_in and @heat_glow, less @heat_split and @heat_off.
  *
  * Since: 0.36
@@ -177,6 +179,8 @@ struct _LrgHeatBooks
 	gdouble heat_melt;
 	gdouble heat_flame;
 	gdouble heat_stored;
+	gdouble oxide;
+	gdouble oxide_smoke;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -345,6 +349,40 @@ void lrg_heating_give_heat (LrgHeating *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_wet (LrgHeating *self,
                       gdouble     wetness);
+
+/**
+ * lrg_heating_splash:
+ * @self: an #LrgHeating
+ * @face: 0, or 1 for the back of a plate
+ * @water: kg on a square metre of it that stay there
+ * @temperature: of that, in kelvin
+ *
+ * Pours water on a face.  It takes heat as fast as water that boils can: up to a megawatt
+ * for a square metre at some 30 degrees over its boiling point, and fifty times less on
+ * what is so hot that it floats on its steam, until it is gone.  Glass cracks, steel hisses;
+ * metal that burns takes the oxygen of the water and burns the brighter.  It is entered
+ * into the books as if it had been there.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_heating_splash (LrgHeating *self,
+                         guint       face,
+                         gdouble     water,
+                         gdouble     temperature);
+
+/**
+ * lrg_heating_get_film:
+ * @self: an #LrgHeating
+ * @face: 0 or 1
+ *
+ * Returns: kg of water on a square metre of the face that have not boiled away
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_heating_get_film (LrgHeating *self,
+                              guint       face);
 
 /**
  * lrg_heating_get_temperature:

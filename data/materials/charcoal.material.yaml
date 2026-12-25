@@ -15,7 +15,7 @@ heat-capacity: 1000 J/(kg K)
 ignition-point: 349 C
 burning-heat: 28.4 MJ/kg
 burning-rate: 0.003 kg/(m2 s)
-char-share: 0.03
+char-share: 0.8
 ash-share: 0.03
 water-capacity: 2.1
 swelling: 0
@@ -23,6 +23,7 @@ rot-rate: 0 1/year
 break-pattern: voronoi
 chunk-size: 0.05 m
 dust-color: "#1a1a1a"
+bound-water: 0.05
 color: "#1e1d1c"
 sources:
   Moutinho et al. 2017, Ciencia Florestal 27(3) table 2, eucalyptus, 300 to 480: density
@@ -33,7 +34,8 @@ sources:
   engineeringtoolbox.com/fuels-ignition-temperatures-d_171.html: ignition-point
   engineeringtoolbox.com/fuels-higher-calorific-values-d_169.html, lower value: burning-heat
   "guess: it glows": burning-rate
-  "guess: it burns to ash": char-share
   "guess: all pores full": water-capacity
   "guess: found whole after thousands of years": rot-rate
   guess: tensile-strength, strain-at-break, toughness, hardness, grain-ratio, grain-stiffness, ash-share, swelling, break-pattern, chunk-size, dust-color, color
+  "guess: 75 to 85 % of good charcoal is fixed carbon, the rest goes off as gas": char-share
+  "guess: 3 to 8 % in a room": bound-water

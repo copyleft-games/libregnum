@@ -15,7 +15,7 @@ expansion: 24.8e-6 1/K
 melting-point: 650 C
 melting-heat: 358 kJ/kg
 ignition-point: 620 C
-burning-heat: 24.7 MJ/kg
+burning-heat: 24.75 MJ/kg
 flame-color: "#ffffff"
 smoke-color: "#f2f2f2"
 emissivity: 0.1
@@ -25,6 +25,8 @@ corrosion-rate: 10 um/year
 corrosion-rate-sea: 1 mm/year
 electrode-potential: -1.61 V
 resistivity: 4.45e-8 ohm m
+burning-gain: 1.658
+oxide-smoke-share: 0.4
 color: "#b3b6b8"
 sources:
   periodictable.com/Elements/012/data.html: density, stiffness, poisson-ratio, heat-capacity, expansion, melting-point
@@ -39,5 +41,7 @@ sources:
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -1.60 to -1.63": electrode-potential
   engineeringtoolbox.com/resistivity-conductivity-d_418.html: resistivity
   "guess: a solid piece, just before it melts; engineeringtoolbox.com/fuels-ignition-temperatures-d_171.html has 473 C and does not say for what": ignition-point
-  "guess: heat of forming its oxide": burning-heat
   guess: corrosion-rate, color, flame-color, smoke-color
+  "MgO by Mg, molar masses": burning-gain
+  "NIST Chemistry WebBook, 601.6 kJ/mol to make MgO": burning-heat
+  "guess: about half of what burns is seen to go off as smoke": oxide-smoke-share

@@ -74,6 +74,9 @@ struct _LrgHeating
 	gdouble              ash_share;
 	gdouble              slag_share;
 	gdouble              soot_share;
+	gdouble              flares;          /* K at which a metal burns; HUGE_VAL: it does not */
+	gdouble              oxide_gain;      /* kg of oxide by kg of metal */
+	gdouble              oxide_smokes;    /* share of it that goes off as smoke */
 	gdouble              split_heat;
 	gdouble              split_energy;    /* K */
 	gdouble              emissivity;
@@ -95,6 +98,9 @@ struct _LrgHeating
 	gdouble              watts[2];
 	gboolean             flaming[2];
 	gdouble              oxide[2];
+	gdouble              film[2];         /* kg/m2 of water that lies on a face */
+	gdouble              film_heat[2];    /* J/m2, 0 at ROOM */
+	gdouble              boiled[2];       /* kg/(m2 s) of it just now */
 	gdouble              gone[2];         /* m3 that are no more there, by the nearest face */
 	gboolean             cracked;
 
@@ -308,6 +314,17 @@ learn (LrgHeating *self)
 	self->burning_heat = ageing_within (ageing_or (ask_at (self, "burning-heat", ROOM), 0.0), 0.0, 1.5e8);
 	if (!isfinite (self->lights) || self->lights < 200.0 || self->burning_heat <= 0.0)
 		self->lights = HUGE_VAL;
+	/* what burns to something heavier than itself is a metal that burns to its oxide: no
+	 * gas comes out of it and it leaves no char */
+	self->oxide_gain = ageing_or (ask_at (self, "burning-gain", ROOM), 0.0);
+	self->oxide_smokes = ageing_within (ageing_or (ask_at (self, "oxide-smoke-share", ROOM), 0.4), 0.0, 1.0);
+	self->flares = HUGE_VAL;
+	if (self->oxide_gain > 1.01)
+	{
+		self->oxide_gain = MIN (self->oxide_gain, 10.0);
+		self->flares = self->lights;
+		self->lights = HUGE_VAL;
+	}
 	self->melts_at = self->melts;
 	self->lights_at = self->lights;
 	self->ash_share = ageing_within (ageing_or (ask_at (self, "ash-share", ROOM), 0.0), 0.0, 1.0);
@@ -710,6 +727,31 @@ lrg_heating_wet (LrgHeating *self,
 	}
 }
 
+void
+lrg_heating_splash (LrgHeating *self,
+                    guint       face,
+                    gdouble     water,
+                    gdouble     temperature)
+{
+	g_return_if_fail (LRG_IS_HEATING (self));
+	water = ageing_within (water, 0.0, 1e4);
+	if (face >= n_faces (self) || !(water > 0.0) || self->n == 0)
+		return;
+	attend (self);
+	if (!(self->set[SET_HEAT] > 0.0))
+		return;
+	self->film[face] += water;
+	self->film_heat[face] += water * WATER_WARMTH * (ageing_within (ageing_or (temperature, ROOM), 273.15, BOILS) - ROOM);
+}
+
+gdouble
+lrg_heating_get_film (LrgHeating *self,
+                      guint       face)
+{
+	g_return_val_if_fail (LRG_IS_HEATING (self), 0.0);
+	return self->film[face == 1 ? 1 : 0];
+}
+
 /* ==========================================================================
  * A step
  * ========================================================================== */
@@ -722,6 +764,58 @@ blown (gdouble gas,
 	const gdouble x = transfer > 0.0 ? gas * GAS_WARMTH / transfer : 0.0;
 
 	return x < 1e-6 ? 1.0 - 0.5 * x : x > 500.0 ? 0.0 : x / expm1 (x);
+}
+
+/* J/m2 more that the water on a face takes until it has all gone */
+static gdouble
+film_takes (const LrgHeating *self,
+            guint             face)
+{
+	return self->film[face] * (WATER_WARMTH * (BOILS - ROOM) + WATER_HEAT) - self->film_heat[face];
+}
+
+/* W/m2 that water on a face of the temperature @skin takes: Incropera, figure 10.4 and
+ * section 10.4, water at one atmosphere.  The cube of the degrees (Rohsenow, 836 kW/m2 at
+ * 18), at most 1.26 MW/m2 (Zuber), 19 kW/m2 where it begins to float on its steam at 120, and
+ * from there on through that film and by its glow (Bromley, 39 kW/m2 at 155).  Water that is
+ * not hot yet takes heat from colder faces too, by 1000 W/(m2 K), and @takes is all it can
+ * take in this step. */
+static gdouble
+film_boils (const LrgHeating *self,
+            guint             face,
+            gdouble           skin,
+            gdouble           takes,
+            gdouble          *out_slope)
+{
+	static const gdouble points[][2] = { { 20.6, 1.26e6 }, { 30, 1.26e6 }, { 60, 1.4e5 }, { 120, 1.9e4 }, { 155, 3.9e4 }, { 400, 9.8e4 }, { 700, 1.8e5 }, { 1000, 3.1e5 }, { 3000, 5e6 } };
+	const gdouble        over = skin - BOILS;
+	const gdouble        water = self->film[face] > 0.0 ? MIN (ROOM + self->film_heat[face] / (self->film[face] * WATER_WARMTH), BOILS) : skin;
+	gdouble              q;
+
+	*out_slope = 0.0;
+	if (!(self->film[face] > 0.0))
+		return 0.0;
+	if (over <= 0.0)
+	{
+		q = 1000.0 * (skin - water);
+		*out_slope = 1000.0;
+	}
+	else if (over < 20.6)
+	{
+		q = 836e3 * (over / 18.0) * (over / 18.0) * (over / 18.0) + 1000.0 * (skin - water);
+		*out_slope = 3.0 * 836e3 / 18.0 * (over / 18.0) * (over / 18.0) + 1000.0;
+	}
+	else
+	{
+		q = between (points, G_N_ELEMENTS (points), over);
+		*out_slope = between (points, G_N_ELEMENTS (points), over + 0.5) - between (points, G_N_ELEMENTS (points), over - 0.5);
+	}
+	if (q > takes)
+	{
+		*out_slope = 0.0;
+		return takes;
+	}
+	return q;
 }
 
 /* W/m2 that go into a face of the temperature @skin, and how that changes with it */
@@ -742,7 +836,13 @@ into_face (const LrgHeating *self,
 
 	/* a flame of its own right at it is as hot as the oxygen that comes to it makes
 	 * it, three tenths being shone away, some of that at the face */
-	if (self->flaming[face])
+	if (self->flaming[face] && isfinite (self->flares))
+	{
+		/* no flame of a metal is hotter than its oxide boils: some 3400 K */
+		shine = e * MIN (self->set[SET_FLAME_SHINE] * self->watts[face], self->set[SET_FLAME_MOST]);
+		hot_by = MAX (MIN (AIR_OXYGEN * MIN (f->oxygen, 1.0) * self->burning_heat / (self->oxide_gain - 1.0) * 0.7 / GAS_WARMTH, 3400.0 - f->temperature), 0.0);
+	}
+	else if (self->flaming[face])
 	{
 		shine = e * MIN (self->set[SET_FLAME_SHINE] * self->watts[face], self->set[SET_FLAME_MOST]);
 		hot_by = AIR_OXYGEN * MIN (f->oxygen, 1.0) * self->set[SET_OXYGEN_HEAT] * 0.7 / GAS_WARMTH;
@@ -762,9 +862,11 @@ through_skin (const LrgHeating *self,
               gdouble           layer,
               gdouble           half,          /* m2 K/W */
               gdouble           extra,
+              gdouble           takes,         /* W/m2 that water on it can */
               gdouble          *skin,
               gdouble          *out_slope)
 {
+	gdouble wet_slope;
 	gdouble t = *skin;
 	gdouble q = 0.0;
 	gdouble slope = 0.0;
@@ -776,7 +878,8 @@ through_skin (const LrgHeating *self,
 	{
 		gdouble off, next;
 
-		q = into_face (self, face, t, extra, &slope, NULL);
+		q = into_face (self, face, t, extra, &slope, NULL) - film_boils (self, face, t, takes, &wet_slope);
+		slope = MIN (slope - wet_slope, 0.0);
 		off = q - (t - layer) / half;
 		if (off > 0.0)
 			low = t;
@@ -795,7 +898,7 @@ through_skin (const LrgHeating *self,
 	*skin = t;
 	*out_slope = slope / (1.0 - slope * half);
 	/* the side that is less sharp in t says how much it is */
-	return -slope * half < 1.0 ? into_face (self, face, t, extra, &slope, NULL) : (t - layer) / half;
+	return -slope * half < 1.0 ? into_face (self, face, t, extra, &slope, NULL) - film_boils (self, face, t, takes, &wet_slope) : (t - layer) / half;
 }
 
 static void
@@ -868,6 +971,7 @@ conduct (LrgHeating   *self,
 	gdouble     skin[2] = { self->skin[0], self->skin[1] };
 	gdouble     q[2] = { 0.0, 0.0 };
 	gdouble     slope[2] = { 0.0, 0.0 };
+	const gdouble takes[2] = { film_takes (self, 0) / dt, film_takes (self, 1) / dt };
 	guint       round;
 	guint       j;
 	guint       k;
@@ -897,7 +1001,7 @@ conduct (LrgHeating   *self,
 		{
 			const guint c = k == 0 ? 0 : n - 1;
 
-			q[k] = through_skin (self, k, t[c], 0.5 * p->wide[c] / own[c], extra[k], &skin[k], &slope[k]);
+			q[k] = through_skin (self, k, t[c], 0.5 * p->wide[c] / own[c], extra[k], takes[k], &skin[k], &slope[k]);
 		}
 		for (j = 0; j < n; j++)
 		{
@@ -953,11 +1057,14 @@ conduct (LrgHeating   *self,
 	{
 		const gdouble in = dt * p->area[k == 0 ? 0 : n] * q[k];
 		gdouble       air, unused;
+		const gdouble wet = film_boils (self, k, skin[k], takes[k], &unused) * dt;
 
 		self->cells[k == 0 ? 0 : n - 1].heat += in;
-		self->books.heat_in += in;
+		/* what the water took is in it, and goes off with its steam */
+		self->books.heat_in += in + wet * p->area[k == 0 ? 0 : n];
+		self->film_heat[k] += wet;
 		(void) into_face (self, k, skin[k], extra[k], &unused, &air);
-		self->books.heat_shone += in - dt * p->area[k == 0 ? 0 : n] * air;
+		self->books.heat_shone += in + (wet - dt * air) * p->area[k == 0 ? 0 : n];
 		self->skin[k] = skin[k];
 	}
 	for (j = 0; j < n; j++)
@@ -1026,6 +1133,89 @@ burn (LrgHeating   *self,
 		}
 		else
 			self->books.smoke += gas[k];
+	}
+}
+
+/* The water that has boiled off the faces. */
+static void
+steam_off (LrgHeating   *self,
+           const Places *p,
+           gdouble       dt)
+{
+	guint k;
+
+	for (k = 0; k < n_faces (self); k++)
+	{
+		const gdouble area = p->area[k == 0 ? 0 : self->n];
+		const gdouble hot = self->film[k] * WATER_WARMTH * (BOILS - ROOM);
+		gdouble       mass;
+
+		self->boiled[k] = 0.0;
+		if (!(self->film[k] > 0.0) || self->film_heat[k] <= hot)
+			continue;
+		mass = (self->film_heat[k] - hot) / WATER_HEAT;
+		if (mass > self->film[k] * (1.0 - 1e-9))
+			mass = self->film[k];
+		/* each kilogram takes with it what all of them were warmed by, too */
+		self->books.heat_off += area * (mass == self->film[k] ? self->film_heat[k] : mass * (WATER_HEAT + WATER_WARMTH * (BOILS - ROOM)));
+		self->books.steam += area * mass;
+		self->film[k] -= mass;
+		self->film_heat[k] = self->film[k] * WATER_WARMTH * (BOILS - ROOM);
+		self->boiled[k] = mass / dt;
+	}
+}
+
+/* A metal that burns: its vapour meets the oxygen that comes to it, right at the face, and
+ * becomes white smoke and a crust of oxide.  Air brings as much oxygen as it brings heat
+ * (Spalding).  Steam gives up its own at once, and its hydrogen burns above: as much oxygen
+ * from the air in the end, and far quicker. */
+static void
+flare (LrgHeating   *self,
+       const Places *p,
+       gdouble       dt)
+{
+	guint k;
+	guint i;
+
+	for (k = 0; k < n_faces (self); k++)
+	{
+		const LrgHeatFace *f = &self->faces[k];
+		const gdouble      area = p->area[k == 0 ? 0 : self->n];
+		const gdouble      wants = self->oxide_gain - 1.0;
+		gdouble            brings, left, burnt = 0.0;
+
+		self->watts[k] = 0.0;
+		self->flaming[k] = self->set[SET_BURNING] > 0.0 && f->oxygen >= 0.25 * self->set[SET_FLAME_AIR] && area > 0.0 &&
+		                   self->skin[k] >= self->flares - (self->flaming[k] ? 80.0 : 0.0);
+		if (!self->flaming[k])
+			continue;
+		brings = MAX (f->transfer, 5.0) / GAS_WARMTH * log1p (AIR_OXYGEN * MIN (f->oxygen, 4.0) / wants);
+		brings += self->boiled[k] * 0.8881 / wants;
+		left = brings * area * dt;
+		for (i = 0; i < self->n && left > 0.0; i++)
+		{
+			const guint   j = k == 0 ? i : self->n - 1 - i;
+			Cell         *c = &self->cells[j];
+			const gdouble mass = MIN (c->dry, left);
+			gdouble       molten, along;
+
+			if (mass <= 0.0)
+				continue;
+			state (self, c, c->heat, c->temperature, NULL, &molten, NULL);
+			along = mass * (look_up (self->warmth, c->temperature, NULL) + molten * self->melting_heat);
+			lose (self, j, mass / self->density);
+			c->dry -= mass;
+			c->heat -= along;
+			self->books.heat_off += along;
+			burnt += mass;
+			left -= mass;
+		}
+		self->books.burnt += burnt;
+		self->books.oxygen += burnt * wants;
+		self->books.oxide += burnt * self->oxide_gain * (1.0 - self->oxide_smokes);
+		self->books.oxide_smoke += burnt * self->oxide_gain * self->oxide_smokes;
+		self->books.heat_flame += burnt * self->burning_heat;
+		self->watts[k] = burnt * self->burning_heat / (area * dt);
 	}
 }
 
@@ -1292,6 +1482,9 @@ step (LrgHeating *self,
 			self->books.steam += mass;
 		}
 	}
+	steam_off (self, &p, dt);
+	if (isfinite (self->flares))
+		flare (self, &p, dt);
 	if (isfinite (self->lights))
 	{
 		const gboolean both = n_faces (self) == 2 && self->skin[0] > 500.0 && self->skin[1] > 500.0;
@@ -1329,6 +1522,8 @@ rests (LrgHeating *self)
 	{
 		const LrgHeatFace *f = &self->faces[k];
 
+		if (self->film[k] > 0.0 && fabs (self->film_heat[k] / (self->film[k] * WATER_WARMTH) + ROOM - self->skin[k]) > 0.02)
+			return FALSE;
 		if (self->pending[k] != 0.0 || f->flux > 0.0 || self->flaming[k] || self->gas[k] > 0.0 || f->temperature > 340.0 ||
 		    fabs (f->temperature - self->skin[k]) > 0.02 || fabs (f->radiant - self->skin[k]) > 0.02 ||
 		    (f->touch > 0.0 && fabs (f->touching - self->skin[k]) > 0.02))
@@ -1349,8 +1544,13 @@ longest_step (LrgHeating *self)
 	gdouble       finest = 1e9;
 	guint         i;
 
-	if (isfinite (self->lights) && MAX (self->skin[0], self->skin[1]) > 0.8 * self->lights)
+	const gdouble hot = MAX (self->skin[0], self->skin[1]);
+
+	if (hot > 0.8 * MIN (self->lights, self->flares))
 		return 0.25;
+	/* water that boils off is a matter of moments */
+	if ((self->film[0] > 0.0 || self->film[1] > 0.0) && hot > BOILS)
+		return 0.05;
 	for (i = 0; i < self->n; i += MAX (self->n / 8, 1u))
 	{
 		const gdouble wide = volume (self, &self->cells[i]) / far;
@@ -1956,6 +2156,9 @@ lrg_heating_ask (gpointer     heating,
 				return self->ash_share > 0.0 ? 0.72 - 0.02 * c : value;
 			lrg_heating_get_tint (self, 0, tint);
 			value *= tint[c];
+			/* white oxide, from a twentieth of a kilogram on the square metre on */
+			if (self->books.oxide > 0.0)
+				value += (0.93 - value) * (1.0 - exp (-self->books.oxide / (0.05 * (self->shape == LRG_HEAT_PLATE ? 1.0 : MAX (self->thickness, 1e-6)))));
 			coal = charred (self, &self->cells[0]);
 			/* fresh char hides the ash that is in it; that shows as the coal glows away */
 			{
@@ -2033,6 +2236,14 @@ lrg_heating_get_books (LrgHeating   *self,
 	g_return_if_fail (LRG_IS_HEATING (self));
 	g_return_if_fail (out != NULL);
 	*out = self->books;
+	if (self->n > 0 && (self->film[0] > 0.0 || self->film[1] > 0.0))
+	{
+		Places p;
+
+		measure (self, &p);
+		out->water += self->film[0] * p.area[0] + self->film[1] * p.area[self->n];
+		out->heat_stored += self->film_heat[0] * p.area[0] + self->film_heat[1] * p.area[self->n];
+	}
 	for (j = 0; j < self->n; j++)
 	{
 		out->solid += self->cells[j].dry;
@@ -2071,6 +2282,8 @@ collect (LrgHeating *self,
 		slots[n++] = &self->watts[i];
 		slots[n++] = &self->oxide[i];
 		slots[n++] = &self->gone[i];
+		slots[n++] = &self->film[i];
+		slots[n++] = &self->film_heat[i];
 		slots[n++] = &self->ready[i];
 	}
 	slots[n++] = &self->ready_temperature;
@@ -2141,6 +2354,8 @@ lrg_heating_load (LrgHeating  *self,
 		self->skin[i] = ageing_within (self->skin[i], 1.0, 1e5);
 		self->gas[i] = ageing_within (self->gas[i], 0.0, 1e3);
 		self->oxide[i] = ageing_within (self->oxide[i], 0.0, 1.0);
+		self->film[i] = ageing_within (self->film[i], 0.0, 1e6);
+		self->film_heat[i] = ageing_within (self->film_heat[i], -self->film[i] * WATER_WARMTH * 20.0, self->film[i] * WATER_WARMTH * (BOILS - ROOM));
 	}
 	if (n_cells > 0)
 		memcpy (self->cells, c, n_cells * sizeof *c);

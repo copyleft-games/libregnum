@@ -16,6 +16,7 @@ heat-capacity: 3390 J/(kg K)
 water-capacity: 0.05
 water-angle: 90 degrees
 water-angle-spread: 40 degrees
+bound-water: 1.86
 color: "#c99b7e"
 sources:
   "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
@@ -26,3 +27,4 @@ sources:
   guess: water-capacity, color
   "guess: from 0.4 to 2.6 kJ/m2 to cut it, by its stiffness": toughness
   "guess: a third of its stiffness": hardness
+  "guess: 65, 74 and 15 % of skin, cartilage and fat are water in handbooks of physiology": bound-water
