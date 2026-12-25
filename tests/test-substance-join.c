@@ -568,6 +568,7 @@ test_hole (void)
 		g_assert_cmpfloat_with_epsilon (at[0], way % 2 == 0 ? 0.003 : -0.003, 0.0003);
 	}
 	g_assert_cmpfloat (lrg_fastened_get_slip (lrg_fastening_component_get_fastened (bolt)), <, 1e-4);
+	g_assert_cmpfloat_with_epsilon (lrg_fastened_get_play (lrg_fastening_component_get_fastened (bolt)), 0.006, 1e-6);
 	g_assert_cmpuint (lrg_fastened_get_left (lrg_fastening_component_get_fastened (bolt)), ==, 1);
 }
 
@@ -919,6 +920,162 @@ test_switches (void)
 	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, change", NULL);
 }
 
+/* What a game hands over may be anything; what comes back is a number. */
+static void
+test_odd (void)
+{
+	static const gdouble values[] = { 0.0, -1.0, 1e-300, 1e-6, 1.0, 1e6, 1e300, HUGE_VAL, -HUGE_VAL, NAN };
+	static const gdouble ends[2][3] = { { 0.0, 0.0, 0.0 }, { 2.0, 0.0, 0.0 } };
+	g_autoptr(GRand)     rand = g_rand_new_with_seed (21);
+	g_autoptr(LrgStuff)  oak = lrg_stuff_find ("oak");
+	g_autoptr(LrgStuff)  yarn = lrg_stuff_find ("polyester-yarn");
+	guint                i;
+	guint                k;
+
+#define PICK values[g_rand_int_range (rand, 0, G_N_ELEMENTS (values))]
+	for (i = 0; i < 300; i++)
+	{
+		g_autoptr(LrgFastening) nail = lrg_fastening_new (i % 2 == 0 ? "nail" : "bolt");
+		g_autoptr(LrgFastened)  joint = lrg_fastened_new (nail, oak, 0.02, oak, 0.05);
+		g_autoptr(LrgStrap)     strap = lrg_strap_new (yarn, 2.0, 0.05, 0.0025);
+		gdouble                 a[3];
+		gdouble                 b[3];
+		gdouble                 bends[12];
+		gdouble                 got[4];
+		gdouble                 held = 0.0;
+
+		for (k = 0; k < 3; k++)
+		{
+			a[k] = PICK;
+			b[k] = PICK;
+		}
+		lrg_fastened_set_rot (joint, PICK, PICK);
+		g_assert_cmpuint (lrg_fastened_slide (joint, a, b, &held), <=, 1);
+		g_assert_true (held >= 0.0 && held <= 1.0);
+		lrg_fastened_get_limits (joint, b, &got[0], &got[1], &got[2], &got[3]);
+		for (k = 0; k < 4; k++)
+			g_assert_true (isfinite (got[k]) && got[k] >= 0.0);
+		g_assert_true (isfinite (lrg_fastened_get_work (joint)) && lrg_fastened_get_work (joint) >= 0.0);
+		g_assert_true (isfinite (lrg_fastened_get_play (joint)) && lrg_fastened_get_play (joint) >= 0.0);
+
+		for (k = 0; k < 12; k++)
+			bends[k] = PICK;
+		lrg_strap_set_pace (strap, PICK, PICK, PICK);
+		lrg_strap_set_edge (strap, PICK, PICK);
+		lrg_strap_set_creaks (strap, PICK);
+		lrg_strap_set_ends (strap, ends[0], ends[1]);
+		lrg_strap_set_bends (strap, bends, i % 5);
+		lrg_strap_step (strap, i % 3 == 0 ? PICK : 0.004);
+		g_assert_true (isfinite (lrg_strap_get_tension (strap)));
+		g_assert_true (isfinite (lrg_strap_get_way (strap)));
+	}
+#undef PICK
+}
+
+/* A strap over an edge, saved when it is half sawn through: the same goes on. */
+static void
+test_half_sawn (void)
+{
+	static const gdouble edge[3] = { 1.0, 0.3, 0.0 };
+	g_autoptr(LrgStuff)       yarn = lrg_stuff_find ("polyester-yarn");
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgStrap)       a = lrg_strap_new (yarn, 2.06, 0.05, 0.0025);
+	g_autoptr(LrgStrap)       b = lrg_strap_new (yarn, 2.06, 0.05, 0.0025);
+	LrgStrap                 *straps[2] = { a, b };
+	guint                     i;
+	guint                     k;
+
+	for (k = 0; k < 2; k++)
+	{
+		lrg_strap_set_make (straps[k], 0.4, 0.4, 0.7);
+		lrg_strap_set_edge (straps[k], 0.0005, 3e9);
+		lrg_strap_set_pace (straps[k], 1.0, 1.0, 2.0);
+	}
+	for (i = 0; i < 600; i++)
+	{
+		for (k = 0; k < 2; k++)
+		{
+			const gdouble from[3] = { 0.0, 0.0, 0.0 };
+			const gdouble to[3] = { 2.0 + 0.01 * sin (0.2 * i), 0.0, 0.0 };
+
+			if (k == 1 && i < 300)
+				continue;
+			lrg_strap_set_bends (straps[k], edge, 1);
+			lrg_strap_set_ends (straps[k], from, to);
+			lrg_strap_step (straps[k], STEP);
+		}
+		if (i == 299)
+		{
+			/* one that swings by itself is sawn as well as one that only pulls */
+			g_assert_cmpfloat (lrg_strap_get_whole (a), <, 0.97);
+			g_assert_cmpfloat (lrg_strap_get_whole (a), >, 0.3);
+			lrg_strap_save_state (a, buffer);
+			lrg_state_buffer_rewind (buffer);
+			g_assert_true (lrg_strap_load_state (b, buffer, &error));
+			g_assert_no_error (error);
+			g_assert_cmpfloat (lrg_strap_get_whole (b), ==, lrg_strap_get_whole (a));
+		}
+	}
+	g_test_message ("%.3f of its threads are left, and %.3f after a save", lrg_strap_get_whole (a), lrg_strap_get_whole (b));
+	g_assert_cmpfloat_with_epsilon (lrg_strap_get_whole (a), lrg_strap_get_whole (b), 1e-6);
+	g_assert_cmpfloat_with_epsilon (lrg_strap_get_tension (a), lrg_strap_get_tension (b), 1e-3 * lrg_strap_get_tension (a) + 1.0);
+}
+
+/* Rot takes strength and no weight; the way of the grain counts for one and not the
+ * other. */
+static void
+test_rotten (void)
+{
+	g_autoptr(LrgStuff)          oak = lrg_stuff_find ("oak");
+	const gdouble                strong = lrg_stuff_ask (oak, "tensile-strength");
+	const gdouble                heavy = lrg_stuff_ask (oak, "density");
+	g_autoptr(LrgLayers)         ply = lrg_layers_new_from_text ("spruce 3 mm, spruce 3 mm, spruce 3 mm", NULL);
+	g_autoptr(LrgLaminate)       along = lrg_laminate_new_from_layers (ply, 0.0);
+	g_autoptr(LrgLaminate)       crossed = NULL;
+	const gdouble                mass = lrg_layers_get_area_mass (ply);
+
+	lrg_stuff_set_rot (oak, 0.4);
+	g_assert_cmpfloat (lrg_stuff_get_rot (oak), ==, 0.4);
+	g_assert_cmpfloat_with_epsilon (lrg_stuff_ask (oak, "tensile-strength"), 0.6 * strong, 1e-6 * strong);
+	g_assert_cmpfloat (lrg_stuff_ask (oak, "density"), ==, heavy);
+	lrg_stuff_set_rot (oak, NAN);
+	g_assert_true (isfinite (lrg_stuff_ask (oak, "tensile-strength")));
+
+	/* and as a condition says it: a board of 2 cm, half a square metre, in the rain */
+	{
+		g_autoptr(LrgStuff)          board = lrg_stuff_find ("oak");
+		g_autoptr(LrgConditionKinds) kinds = lrg_condition_kinds_new ();
+		const gint                   water = lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_WATER);
+		const gint                   rot = lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_ROT);
+		g_autoptr(LrgCondition)      worn = NULL;
+		gdouble                      drank;
+		gdouble                      wetness;
+		gdouble                      gone;
+
+		g_assert_cmpint (water, >=, 0);
+		g_assert_cmpint (rot, >=, 0);
+		worn = lrg_condition_new (kinds, 0.5, 0.0);
+		drank = lrg_condition_add (worn, (guint) water, NULL, 0.0, 0.2);
+		g_assert_cmpfloat (drank, >, 0.05);
+		lrg_condition_set (worn, (guint) rot, 0.25);
+		lrg_stuff_set_condition (board, kinds, worn, 0.02);
+		lrg_stuff_get_state (board, NULL, &wetness, &gone);
+		g_assert_cmpfloat_with_epsilon (wetness, drank / 0.5 / (0.02 * heavy), 1e-4);
+		g_assert_cmpfloat_with_epsilon (gone, 0.0, 1e-6);
+		g_assert_cmpfloat_with_epsilon (lrg_stuff_get_rot (board), 0.25, 1e-3);
+		g_assert_cmpfloat (lrg_stuff_ask (board, "tensile-strength"), <, 0.76 * strong);
+	}
+
+	lrg_layers_set_angle (ply, 0, 0.5 * G_PI);
+	lrg_layers_set_angle (ply, 2, 0.5 * G_PI);
+	g_assert_cmpfloat_with_epsilon (lrg_layers_get_angle (ply, 0), 0.5 * G_PI, 1e-6);
+	g_assert_cmpfloat (lrg_layers_get_angle (ply, 1), ==, 0.0);
+	g_assert_cmpfloat (lrg_layers_get_area_mass (ply), ==, mass);
+	crossed = lrg_laminate_new_from_layers (ply, 0.0);
+	g_assert_cmpfloat (lrg_laminate_ask (crossed, "bending-stiffness", NAN, NAN, NAN), <, 0.2 * lrg_laminate_ask (along, "bending-stiffness", NAN, NAN, NAN));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -926,6 +1083,9 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, change", NULL));
 	g_test_add_func ("/substance/join/door", test_door);
+	g_test_add_func ("/substance/join/odd", test_odd);
+	g_test_add_func ("/substance/join/half-sawn", test_half_sawn);
+	g_test_add_func ("/substance/join/rotten", test_rotten);
 	g_test_add_func ("/substance/join/file", test_file);
 	g_test_add_func ("/substance/join/row", test_row);
 	g_test_add_func ("/substance/join/weather", test_weather);

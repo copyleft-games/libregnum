@@ -257,6 +257,33 @@ test_saved (void)
 	}
 }
 
+/* Under a plate that stands in a dry pit nothing slides in; when it is gone it does. */
+static void
+test_covered (void)
+{
+	g_autoptr(LrgHeap) sand = heap_of ("sand", 41, 0.05, 0.02);
+	guint              columns;
+	guint              rows;
+	gdouble            cell;
+	gdouble            under;
+
+	lrg_heap_get_size (sand, &columns, &rows, &cell);
+	g_assert_cmpuint (columns, ==, 41);
+	g_assert_cmpuint (rows, ==, 41);
+	g_assert_cmpfloat (cell, ==, 0.05);
+	lrg_heap_cover (sand, 0.0, 0.0, 0.2, 0.2, 0.0, 0.02);
+	lrg_heap_pour (sand, 0.4, 0.0, 0.1, 300.0);
+	rest (sand);
+	/* its toe comes as far as the plate and no further */
+	under = lrg_heap_get_height (sand, 0.15, 0.0);
+	g_assert_cmpfloat (under, <, 0.03);
+	g_assert_cmpfloat (lrg_heap_get_height (sand, 0.4, 0.0), >, 0.2);
+	lrg_heap_uncover (sand);
+	rest (sand);
+	g_test_message ("under the plate %.3f m, and %.3f m when it is gone", under, lrg_heap_get_height (sand, 0.15, 0.0));
+	g_assert_cmpfloat (lrg_heap_get_height (sand, 0.15, 0.0), >, under + 0.02);
+}
+
 /* In a level: a crate falls into a sandpit, sinks in and lies there. */
 static void
 test_level (void)
@@ -404,6 +431,7 @@ main (int   argc,
 	g_test_add_func ("/substance/heap/foot", test_foot);
 	g_test_add_func ("/substance/heap/saved", test_saved);
 	g_test_add_func ("/substance/heap/level", test_level);
+	g_test_add_func ("/substance/heap/covered", test_covered);
 	g_test_add_func ("/substance/heap/extremes", test_extremes);
 	return g_test_run ();
 }

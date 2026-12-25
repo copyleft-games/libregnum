@@ -91,6 +91,7 @@ struct _LrgStrap
 	gdouble    bends[BENDS][3];
 	guint      pins[BENDS];         /* the point that lies on each */
 	gdouble    sawn[BENDS];         /* share of its thickness */
+	gdouble    leant[BENDS];        /* N beside each when it was looked at last; below 0: not yet */
 	guint      cut_there;           /* strands the deepest of those has cut */
 	gdouble    shares[MOST];        /* of its length, each segment */
 	gdouble    x[MOST + 1u][3];
@@ -162,6 +163,16 @@ lrg_strap_class_init (LrgStrapClass *klass)
 	G_OBJECT_CLASS (klass)->finalize = lrg_strap_finalize;
 }
 
+/* What it pulled with beside its bends is not known any more. */
+static void
+forget_leaning (LrgStrap *self)
+{
+	guint i;
+
+	for (i = 0; i < BENDS; i++)
+		self->leant[i] = -1.0;
+}
+
 static void
 lrg_strap_init (LrgStrap *self)
 {
@@ -174,6 +185,7 @@ lrg_strap_init (LrgStrap *self)
 	self->lively = TRUE;
 	self->whole = STRANDS;
 	self->place = 0.5;
+	forget_leaning (self);
 }
 
 LrgStrap *
@@ -567,6 +579,7 @@ lay_over (LrgStrap *self)
 	memcpy (self->x[self->n], self->ends[1], sizeof self->x[0]);
 	memset (self->v, 0, sizeof self->v);
 	self->laid = TRUE;
+	forget_leaning (self);
 	self->still = 0;
 }
 
@@ -660,6 +673,7 @@ lay_out (LrgStrap *self)
 		}
 	}
 	self->laid = TRUE;
+	forget_leaning (self);
 	self->still = 0;
 }
 
@@ -1053,7 +1067,6 @@ move_line (LrgStrap *self,
 	const gdouble short_term = 1.0 + self->decade * log10 (TEST_TIME / 0.01);
 	gdouble       stiff;
 	gdouble       rubbed[BENDS] = { 0.0 };
-	gdouble       leant[BENDS];
 	gdouble       mass;
 	gdouble       heavier = 1.0;
 	gdouble       loose;
@@ -1083,8 +1096,6 @@ move_line (LrgStrap *self,
 	rest = MAX (rest, 1e-9);
 	stiff = self->section / rest;
 	mass = self->mass * rest;
-	for (i = 0; i < BENDS; i++)
-		leant[i] = -1.0;
 	memcpy (from, self->ends, sizeof from);
 	/* the part with torn strands gives more, over its own short length */
 	loose = weak_length (self) / rest;
@@ -1220,9 +1231,9 @@ move_line (LrgStrap *self,
 			for (k = 0; k < 3; k++)
 				d[k] = self->x[at][k] - self->x[at - 1u][k];
 			pull = self->section * MAX (make_length (d) / MAX (self->length * self->shares[at - 1u], 1e-9) - 1.0, 0.0);
-			if (leant[i] >= 0.0)
-				rubbed[i] += fabs (pull - leant[i]) * self->length * MIN (at, n - at) / (n * self->section);
-			leant[i] = pull;
+			if (self->leant[i] >= 0.0)
+				rubbed[i] += fabs (pull - self->leant[i]) * self->length * MIN (at, n - at) / (n * self->section);
+			self->leant[i] = pull;
 		}
 		for (i = 0; i < 2; i++)
 			if (self->ears[i].voice != NULL)
@@ -1719,5 +1730,6 @@ lrg_strap_load_state (LrgStrap        *self,
 		memcpy (self->sawn, sawn, n_bends * sizeof sawn[0]);
 		share_length (self);
 	}
+	forget_leaning (self);
 	return TRUE;
 }
