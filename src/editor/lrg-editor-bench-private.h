@@ -37,6 +37,10 @@ G_GNUC_INTERNAL gboolean              editor_bench_change      (LrgEditor *edito
 /* EditorBenchUser */
 G_GNUC_INTERNAL GPtrArray *           editor_bench_find_users  (LrgEditor *editor, const gchar *name);
 
+/* Makes a thing of a material: everything of it that says what it is made of; a weight is
+ * added when nothing does.  @node: nullable, then the one that is selected.  With undo. */
+G_GNUC_INTERNAL gboolean              editor_bench_give        (LrgEditor *editor, LrgNode *node, const gchar *name, GError **error);
+
 typedef enum
 {
 	EDITOR_BENCH_PROJECT,

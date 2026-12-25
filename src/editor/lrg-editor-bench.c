@@ -24,6 +24,7 @@
 #include "../substance/lrg-substance-private.h"
 
 #define PARTS_TYPE "material-parts3d"
+#define WEIGHT_TYPE "weight3d"
 
 /* ==========================================================================
  * A file as something a command can set
@@ -323,6 +324,63 @@ thing_of (LrgEditor  *editor,
 		return NULL;
 	}
 	return node;
+}
+
+/* "pine 20 mm" of oak is "oak 20 mm"; of several layers all are gone */
+static gchar *
+of_material (const gchar *before,
+             const gchar *name)
+{
+	const gchar *rest = before != NULL ? strchr (before, ' ') : NULL;
+
+	if (rest == NULL || strpbrk (before, ",;\n") != NULL || !g_ascii_isdigit (rest[1]))
+		return g_strdup (name);
+	return g_strconcat (name, rest, NULL);
+}
+
+gboolean
+editor_bench_give (LrgEditor    *editor,
+                   LrgNode      *node,
+                   const gchar  *name,
+                   GError      **error)
+{
+	g_autoptr(LrgNode)  before = NULL;
+	g_autoptr(LrgNode)  after = NULL;
+	g_autofree gchar   *label = g_strdup_printf ("Made of %s", name);
+	GPtrArray          *components;
+	gboolean            found = FALSE;
+	guint               i;
+
+	if (lrg_substance_library_get (lrg_substance_library_get_default (), name, error) == NULL)
+		return FALSE;
+	node = thing_of (editor, node, error);
+	if (node == NULL)
+		return FALSE;
+	before = lrg_editor_snapshot_node (node);
+	after = lrg_editor_snapshot_node (node);
+	components = lrg_node_get_components (after);
+	for (i = 0; components != NULL && i < components->len; i++)
+	{
+		LrgComponentDesc *desc = g_ptr_array_index (components, i);
+		const GValue     *value = lrg_component_desc_get_value (desc, "made-of");
+		g_autofree gchar *text = NULL;
+
+		/* a weight that says nothing yet is told as well */
+		if (value == NULL ? strcmp (lrg_component_desc_get_type_name (desc), WEIGHT_TYPE) != 0 : !G_VALUE_HOLDS_STRING (value))
+			continue;
+		text = of_material (value != NULL ? g_value_get_string (value) : NULL, name);
+		lrg_component_desc_set_string (desc, "made-of", text);
+		found = TRUE;
+	}
+	if (!found)
+	{
+		g_autoptr(LrgComponentDesc) made = lrg_component_desc_new (WEIGHT_TYPE);
+
+		lrg_component_desc_set_string (made, "made-of", name);
+		lrg_node_add_component (after, made);
+	}
+	lrg_editor_execute (editor, lrg_editor_command_new_node_state (node, before, after, label));
+	return TRUE;
 }
 
 LrgSubstanceParts *

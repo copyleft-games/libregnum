@@ -192,6 +192,8 @@ struct _LrgEditorBenchPanel
 	LrgWidget           *slots_row;
 	LrgWidget           *beside_chip;
 	LrgWidget           *remove_chip;
+	LrgWidget           *give_chip;     /* makes the selected thing of it */
+	gchar               *give_label;
 	LrgWidget           *scroll;
 	LrgWidget           *content;
 	LrgWidget           *pages[N_PAGES];
@@ -715,6 +717,45 @@ on_remove (LrgWidget *chip,
 	all_stale (self);
 }
 
+/* the thing in the level that is selected; not the level itself */
+static LrgNode *
+selected_thing (LrgEditorBenchPanel *self)
+{
+	LrgEditor *editor = editor_of (self);
+	LrgNode   *node = editor != NULL ? lrg_editor_selection_get_primary (lrg_editor_get_selection (editor)) : NULL;
+	LrgLevel  *level = editor != NULL ? lrg_editor_get_level (editor) : NULL;
+
+	return node != NULL && level != NULL && node != lrg_level_get_root (level) ? node : NULL;
+}
+
+static void
+on_give (LrgWidget *chip,
+         gpointer   user_data)
+{
+	LrgEditorBenchPanel          *self = user_data;
+	const gchar                  *name = self->slots[self->current].name;
+	LrgNode                      *node = selected_thing (self);
+	g_autoptr(LrgSubstanceParts)  level = NULL;
+	g_autoptr(LrgSubstanceParts)  project = NULL;
+	g_autoptr(GError)             error = NULL;
+	gboolean                      on;
+
+	if (node == NULL || name == NULL)
+		return;
+	if (!editor_bench_give (editor_of (self), node, name, &error))
+	{
+		tell (self, error);
+		return;
+	}
+	self->stale_values = TRUE;
+	level = editor_bench_get_parts (editor_of (self), self->project, EDITOR_BENCH_LEVEL, NULL, NULL);
+	project = editor_bench_get_parts (editor_of (self), self->project, EDITOR_BENCH_PROJECT, NULL, NULL);
+	on = (level != NULL && lrg_substance_parts_get (level, "weight") == LRG_SUBSTANCE_SWITCH_ON) || (project != NULL && lrg_substance_parts_get (project, "weight") == LRG_SUBSTANCE_SWITCH_ON);
+	if (self->app != NULL)
+		editor_app_notify (self->app, EDITOR_NOTIFY_SUCCESS, "%s is made of %s.%s", lrg_node_get_name (node) != NULL ? lrg_node_get_name (node) : "It", name,
+		                   on ? "" : " It weighs what that weighs once Weight is on: page Switches.");
+}
+
 static void
 sync_slots (LrgEditorBenchPanel *self)
 {
@@ -732,6 +773,25 @@ sync_slots (LrgEditorBenchPanel *self)
 	}
 	lrg_widget_set_enabled (self->beside_chip, self->n_slots < EDITOR_BENCH_MOST);
 	show (self->remove_chip, self->n_slots > 1);
+	{
+		LrgNode          *node = selected_thing (self);
+		g_autofree gchar *label = NULL;
+
+		if (node != NULL)
+		{
+			const gchar      *name = lrg_node_get_name (node) != NULL ? lrg_node_get_name (node) : "";
+			g_autofree gchar *shown = g_utf8_strlen (name, -1) > 18 ? g_utf8_substring (name, 0, 17) : NULL;
+
+			label = g_strdup_printf ("Make %s%s of It", *name == '\0' ? "the Thing" : shown != NULL ? shown : name, shown != NULL ? "\342\200\246" : "");
+		}
+		if (g_strcmp0 (label, self->give_label) != 0)
+		{
+			g_set_str (&self->give_label, label);
+			if (label != NULL)
+				editor_chip_set_label (self->give_chip, label);
+		}
+		show (self->give_chip, node != NULL);
+	}
 }
 
 /* ==========================================================================
@@ -1739,6 +1799,7 @@ on_point (EditorPlot *plot,
 	gpointer                    reader;
 	GString                    *text;
 	g_autofree gchar           *made = NULL;
+	gdouble                     base_now;
 	guint                       a;
 	guint                       i;
 
@@ -1753,9 +1814,12 @@ on_point (EditorPlot *plot,
 		_lrg_substance_leave (reader);
 		return;
 	}
+	/* the point that is the value itself takes the value along, and the others of the
+	 * curve stay where they are */
+	base_now = fabs (v->curves[self->axis]->y[index] - 1.0) < 1e-6 && y / v->base > 1e-9 ? y : v->base;
 	text = g_string_new ("{ value: ");
 	{
-		g_autofree gchar *base = lrg_substance_format_number (v->base, p->unit);
+		g_autofree gchar *base = lrg_substance_format_number (base_now, p->unit);
 
 		_lrg_substance_append_text (text, base, TRUE);
 	}
@@ -1775,7 +1839,7 @@ on_point (EditorPlot *plot,
 			if (i > 0)
 				g_string_append (text, ", ");
 			_lrg_substance_append_text (text, at, TRUE);
-			g_string_append_printf (text, ": %s", g_ascii_formatd (share, sizeof share, "%.4g", MAX (moved ? y / v->base : curve->y[i], 0.0)));
+			g_string_append_printf (text, ": %s", g_ascii_formatd (share, sizeof share, "%.4g", MAX (moved ? y / base_now : a == (guint) self->axis ? curve->y[i] * v->base / base_now : curve->y[i], 0.0)));
 		}
 		g_string_append (text, " }");
 	}
@@ -1783,9 +1847,8 @@ on_point (EditorPlot *plot,
 	g_string_append (text, " }");
 	made = g_string_free (text, FALSE);
 	self->held_down = !done;
+	/* written a moment after the last of it, so that steps by key are one step back */
 	hold (self, made);
-	if (done)
-		self->held_for = SETTLE;
 }
 
 /* ==========================================================================
@@ -2390,6 +2453,7 @@ build (LrgEditorBenchPanel *self)
 	}
 	self->beside_chip = add_to (self->slots_row, editor_chip_new ("bench-beside", LRG_ICON_PLUS, "Another Beside It", on_beside, self));
 	self->remove_chip = add_to (self->slots_row, editor_chip_new ("bench-remove", LRG_ICON_MINUS, "Take It Away", on_remove, self));
+	self->give_chip = add_to (self->slots_row, editor_chip_new ("bench-give", LRG_ICON_CHECK, "", on_give, self));
 	add_to (c, self->slots_row);
 
 	self->scroll = LRG_WIDGET (lrg_scroll_box_new ());
@@ -2690,6 +2754,7 @@ lrg_editor_bench_panel_finalize (GObject *object)
 	g_free (self->kind);
 	g_free (self->kind_of_options);
 	g_free (self->of_node);
+	g_free (self->give_label);
 	g_free (self->doubts_of);
 	g_free (self->held_value);
 	g_free (self->chart_class);

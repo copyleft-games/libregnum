@@ -259,7 +259,7 @@ static const gchar *description =
 	"  air info|materials|breathe [QUALITY]|create KIND [location=[x,y,z]]|material M --node N|preset NAME --node N|\n"
 	"      sounds|bake* [OUT.rair] [level=0..2]|show [PAGE] [overlay=[...]]|slice QUANTITY [axis=y] [at=1.2]\n"
 	"  substance list [SEARCH]|get M|make TITLE LIKE|set M PROPERTY VALUE [SOURCE]|tests|test TEST M[,M...] [thickness=\"4 mm\"] [wav=F]|\n"
-	"      report M [OUT.org]|guesses M [TEST]|users M|compare X Y|parts [--node N]|switch PART on|off|unsaid [whose=project]\n"
+	"      report M [OUT.org]|guesses M [TEST]|users M|give M [--node N]|compare X Y|parts [--node N]|switch PART on|off|unsaid [whose=project]\n"
 	"      [factor=F] [--node N]|show [tests|values|chart|switches] [M[,M...]] [test=T]\n"
 	"                                   what things are made of: test, change and switch on (Test Bench panel)\n"
 	"  render still* OUT.png [camera=NODE] [samples=N] | render sequence* FILE.rseq OUT [path_traced=N] | render show\n"
@@ -4112,6 +4112,7 @@ static const M67Verb m67_substance_verbs[] = {
 	{ "report", "substance.report", { "material", "@output", NULL }, NULL, { NULL }, FALSE },
 	{ "guesses", "substance.guesses", { "material", "test", NULL }, NULL, { NULL }, FALSE },
 	{ "users", "substance.users", { "material", NULL }, NULL, { NULL }, FALSE },
+	{ "give", "substance.give", { "material", NULL }, NULL, { NULL }, TRUE },
 	{ "compare", "substance.compare", { "x", "y", NULL }, NULL, { NULL }, FALSE },
 	{ "parts", "substance.parts", { NULL }, NULL, { NULL }, TRUE },
 	{ "switch", "substance.switch", { "part", "state", NULL }, NULL, { NULL }, TRUE },

@@ -14,8 +14,10 @@
 #include <string.h>
 
 #include "lrg-editor-bench-private.h"
+#include "lrg-editor-selection.h"
 #include "lrg-editor-server-params-private.h"
 #include "lrg-editor-server-private.h"
+#include "../level/lrg-node.h"
 #include "../substance/lrg-substance-bench-private.h"
 #include "../substance/lrg-substance-private.h"
 
@@ -515,6 +517,40 @@ m_users (LrgEditorServer  *server,
 	return sp_node (o);
 }
 
+/* substance.give {material, node?}: makes a thing of it, the selected one when none is said */
+static JsonNode *
+m_give (LrgEditorServer  *server,
+        JsonObject       *params,
+        gpointer          user_data,
+        GError          **error)
+{
+	LrgEditor         *editor = lrg_editor_server_get_editor (server);
+	LrgSubstance      *s = need_material (server, params, "material", error);
+	g_autoptr(GError)  local = NULL;
+	const gchar       *ref = NULL;
+	LrgNode           *node = NULL;
+	JsonObject        *o;
+
+	if (s == NULL || !sp_str (params, "node", FALSE, &ref, error))
+		return NULL;
+	if (ref != NULL && (node = lrg_editor_find_node (editor, ref)) == NULL)
+	{
+		g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_NOT_FOUND, "No node '%s'", ref);
+		return NULL;
+	}
+	if (!editor_bench_give (editor, node, lrg_substance_get_name (s), &local))
+	{
+		fail (error, local);
+		return NULL;
+	}
+	if (node == NULL)
+		node = lrg_editor_selection_get_primary (lrg_editor_get_selection (editor));
+	o = json_object_new ();
+	json_object_set_string_member (o, "node", lrg_node_get_guid (node));
+	json_object_set_string_member (o, "material", lrg_substance_get_name (s));
+	return sp_node (o);
+}
+
 /* substance.compare {x, y}: two properties of all materials, for a chart */
 static JsonNode *
 m_compare (LrgEditorServer  *server,
@@ -719,7 +755,7 @@ editor_server_register_bench (LrgEditorServer *self)
 	static const struct { const gchar *name; LrgEditorServerMethod func; } table[] = {
 		{ "substance.list", m_list }, { "substance.get", m_get }, { "substance.make", m_make }, { "substance.set", m_set },
 		{ "substance.tests", m_tests }, { "substance.test", m_test }, { "substance.report", m_report }, { "substance.guesses", m_guesses },
-		{ "substance.users", m_users }, { "substance.compare", m_compare }, { "substance.parts", m_parts }, { "substance.switch", m_switch }
+		{ "substance.users", m_users }, { "substance.give", m_give }, { "substance.compare", m_compare }, { "substance.parts", m_parts }, { "substance.switch", m_switch }
 	};
 	guint i;
 

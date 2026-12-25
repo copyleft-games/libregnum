@@ -490,6 +490,7 @@ TEST_SOURCES := \
 	test-editor-app-destruction.c \
 	test-editor-app-studio.c \
 	test-editor-app-air.c \
+	test-editor-app-bench.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \

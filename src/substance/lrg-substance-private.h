@@ -244,6 +244,12 @@ const gchar ** _lrg_substance_intern_list (GPtrArray *words);
 /* ---- changing files ---- */
 
 /* Whether the file is one of the engine or of a pack, which are not written to. */
+/* @value as the reader of files takes it, also "{ value: 30 GPa, temperature: { ... } }" */
+G_GNUC_INTERNAL
+SubstanceEntry * _lrg_substance_read_value (const gchar  *property,
+                                            const gchar  *value,
+                                            const gchar  *source,
+                                            GError      **error);
 G_GNUC_INTERNAL
 gboolean _lrg_substance_library_is_foreign (LrgSubstanceLibrary *self,
                                             const gchar         *path);

@@ -1149,6 +1149,7 @@ set_value (LrgSubstance  *self,
 	g_autoptr(SubstanceDoc)        old = NULL;
 	g_autoptr(SubstanceDoc)        doc = NULL;
 	SubstanceEntry                *entry = NULL;
+	SubstanceEntry                *whole = NULL;
 	SubstanceData                 *data;
 	gboolean                       differs = FALSE;
 	guint                          i;
@@ -1170,6 +1171,9 @@ set_value (LrgSubstance  *self,
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE, "%s: %s: this is no value", lrg_substance_get_name (self), property);
 		return FALSE;
 	}
+	/* a value with its curves, as a file has it */
+	if (value != NULL && *value == '{' && (whole = _lrg_substance_read_value (property, value, source, error)) == NULL)
+		return FALSE;
 	g_rec_mutex_lock (&library->lock);
 	old = _lrg_substance_ref_doc (self);
 	doc = _lrg_substance_doc_copy (old);
@@ -1183,20 +1187,24 @@ set_value (LrgSubstance  *self,
 	}
 	else
 	{
-		entry = _lrg_substance_entry_new (property);
-		if (*value == '=')
-			entry->rule = g_strdup (value + strspn (value, "= "));
-		else
-			entry->value = g_strdup (value);
-		entry->source = source != NULL && *source != '\0' && g_utf8_validate (source, -1, NULL) ? g_strdup (source) : NULL;
-		entry->guess = source != NULL && g_ascii_strncasecmp (source, "guess", 5) == 0;
+		entry = whole;
+		if (entry == NULL)
+		{
+			entry = _lrg_substance_entry_new (property);
+			if (*value == '=')
+				entry->rule = g_strdup (value + strspn (value, "= "));
+			else
+				entry->value = g_strdup (value);
+			entry->source = source != NULL && *source != '\0' && g_utf8_validate (source, -1, NULL) ? g_strdup (source) : NULL;
+			entry->guess = source != NULL && g_ascii_strncasecmp (source, "guess", 5) == 0;
+		}
 		if (i < doc->entries->len)
 		{
 			SubstanceEntry *there = g_ptr_array_index (doc->entries, i);
 			guint           a;
 
 			/* a number beside curves that are shares of it moves them along */
-			for (a = 0; there->value != NULL && entry->value != NULL && a < SUBSTANCE_AXES; a++)
+			for (a = 0; whole == NULL && there->value != NULL && entry->value != NULL && a < SUBSTANCE_AXES; a++)
 				entry->points[a] = g_steal_pointer (&there->points[a]);
 			_lrg_substance_entry_free (there);
 			doc->entries->pdata[i] = entry;

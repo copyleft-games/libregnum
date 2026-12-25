@@ -16,6 +16,7 @@
 #include "lrg-substance-bench-private.h"
 #include "lrg-substance-library.h"
 #include "lrg-substance-private.h"
+#include "../lrg-log.h"
 
 #define ENDING_MEASURED ".measured.yaml"
 #define MOST_DEEP       (8u)
@@ -546,7 +547,7 @@ curve_of (LrgSubstanceBench *self,
 	read->size = g_file_info_get_size (info);
 	read->curve = lrg_measured_curve_new_from_file (path, &error);
 	if (read->curve == NULL)
-		g_message ("%s", error->message);
+		lrg_message (LRG_LOG_DOMAIN_CORE, "Materials: %s", error->message);
 	g_hash_table_replace (self->files, g_strdup (path), read);
 	return read->curve;
 }

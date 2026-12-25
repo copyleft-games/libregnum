@@ -141,12 +141,11 @@ entry_of (const SubstanceDoc *doc,
 	return NULL;
 }
 
-/* @value as the reader of files takes it */
-static SubstanceEntry *
-read_value (const gchar  *property,
-            const gchar  *value,
-            const gchar  *source,
-            GError      **error)
+SubstanceEntry *
+_lrg_substance_read_value (const gchar  *property,
+                           const gchar  *value,
+                           const gchar  *source,
+                           GError      **error)
 {
 	g_autoptr(GString)      text = g_string_new ("type: material-class\n");
 	g_autoptr(SubstanceDoc) doc = NULL;
@@ -346,7 +345,7 @@ lrg_substance_edit_text (const gchar  *text,
 		}
 		else
 		{
-			SubstanceEntry *entry = read_value (property, value, source, error);
+			SubstanceEntry *entry = _lrg_substance_read_value (property, value, source, error);
 			guint           i;
 			guint           a;
 
