@@ -191,20 +191,13 @@ restore_session (LrgEditorApp *app)
 
 #ifdef LRG_EDITOR_HAVE_MCP
 /* MCP tool calls dispatch in-process, exactly like a socket client. */
-static JsonNode *
-in_process_call (const gchar  *method,
-                 JsonObject   *params,
-                 gpointer      user_data,
-                 GError      **error)
+static gchar *
+request_line (const gchar *method,
+              JsonObject  *params)
 {
-	LrgEditorServer          *server = lrg_editor_app_get_server (LRG_EDITOR_APP (user_data));
-	g_autoptr(JsonObject)     req = json_object_new ();
-	g_autoptr(JsonNode)       req_node = json_node_new (JSON_NODE_OBJECT);
-	g_autoptr(JsonGenerator)  gen = json_generator_new ();
-	g_autoptr(JsonParser)     parser = json_parser_new ();
-	g_autofree gchar         *line = NULL;
-	g_autofree gchar         *reply = NULL;
-	JsonObject               *obj;
+	g_autoptr(JsonObject)    req = json_object_new ();
+	g_autoptr(JsonNode)      req_node = json_node_new (JSON_NODE_OBJECT);
+	g_autoptr(JsonGenerator) gen = json_generator_new ();
 
 	json_object_set_int_member (req, "id", 1);
 	json_object_set_string_member (req, "method", method);
@@ -212,9 +205,18 @@ in_process_call (const gchar  *method,
 		json_object_set_object_member (req, "params", json_object_ref (params));
 	json_node_set_object (req_node, req);
 	json_generator_set_root (gen, req_node);
-	line = json_generator_to_data (gen, NULL);
+	return json_generator_to_data (gen, NULL);
+}
 
-	reply = lrg_editor_server_dispatch (server, line);
+/* The result in a reply line, or its error. */
+static JsonNode *
+reply_result (const gchar  *method,
+              const gchar  *reply,
+              GError      **error)
+{
+	g_autoptr(JsonParser)  parser = json_parser_new ();
+	JsonObject            *obj;
+
 	if (reply == NULL || !json_parser_load_from_data (parser, reply, -1, error) ||
 	    !JSON_NODE_HOLDS_OBJECT (json_parser_get_root (parser)))
 	{
@@ -234,6 +236,57 @@ in_process_call (const gchar  *method,
 	}
 	return json_object_has_member (obj, "result") ? json_node_copy (json_object_get_member (obj, "result"))
 	                                              : json_node_new (JSON_NODE_NULL);
+}
+
+static JsonNode *
+in_process_call (const gchar  *method,
+                 JsonObject   *params,
+                 gpointer      user_data,
+                 GError      **error)
+{
+	g_autofree gchar *line = request_line (method, params);
+	g_autofree gchar *reply = lrg_editor_server_dispatch (lrg_editor_app_get_server (LRG_EDITOR_APP (user_data)), line);
+
+	return reply_result (method, reply, error);
+}
+
+typedef struct
+{
+	gchar           *method;
+	LrgCtlReplyFunc  reply;
+	gpointer         reply_data;
+} LaterCall;
+
+static void
+on_dispatched (GObject      *source,
+               GAsyncResult *result,
+               gpointer      user_data)
+{
+	LaterCall           *later = user_data;
+	g_autoptr(GError)    error = NULL;
+	g_autofree gchar    *line = lrg_editor_server_dispatch_finish (LRG_EDITOR_SERVER (source), result, &error);
+	g_autoptr(JsonNode)  node = error == NULL ? reply_result (later->method, line, &error) : NULL;
+
+	later->reply (node, error, later->reply_data);
+	g_free (later->method);
+	g_free (later);
+}
+
+/* The same for a method that takes long: the editor draws on meanwhile. */
+static void
+in_process_later (const gchar     *method,
+                  JsonObject      *params,
+                  gpointer         user_data,
+                  LrgCtlReplyFunc  reply,
+                  gpointer         reply_data)
+{
+	LaterCall        *later = g_new0 (LaterCall, 1);
+	g_autofree gchar *line = request_line (method, params);
+
+	later->method = g_strdup (method);
+	later->reply = reply;
+	later->reply_data = reply_data;
+	lrg_editor_server_dispatch_async (lrg_editor_app_get_server (LRG_EDITOR_APP (user_data)), line, NULL, on_dispatched, later);
 }
 
 /* The agent went away: a headless editor exits unless that would lose
@@ -482,7 +535,7 @@ main (int    argc,
 		g_autoptr(GInputStream)  in = g_unix_input_stream_new (STDIN_FILENO, FALSE);
 		g_autoptr(GOutputStream) out = g_unix_output_stream_new (mcp_out_fd, TRUE);
 
-		mcp = lrg_ctl_mcp_server_new (in_process_call, app);
+		mcp = lrg_ctl_mcp_server_new (in_process_call, in_process_later, app);
 		mcp_transport = mcp_stdio_transport_new_with_streams (in, out);
 		mcp_server_set_transport (mcp, MCP_TRANSPORT (mcp_transport));
 		g_signal_connect (mcp, "client-disconnected", G_CALLBACK (on_mcp_disconnected), app);
