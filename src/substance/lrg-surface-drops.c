@@ -34,6 +34,7 @@
 #define MOST_POINTS  (200000)
 #define MOST_AIR     (4096)
 #define FAR_FALL     (4.0)           /* s */
+#define FAR_BELOW    (2.0f)          /* m under the thing: it is somewhere else's then */
 #define STEP         (0.0084)        /* s, the longest for what runs */
 #define MOST_STEPS   (64)
 #define TOP_SPEED    (20.0f)         /* m/s along the surface */
@@ -1914,32 +1915,56 @@ merge (LrgSurfaceDrops *self,
 static gboolean
 make_room (LrgSurfaceDrops *self)
 {
-	guint tries;
+	gint   some[24];
+	guint  n = 0;
+	gint   least = -1;
+	gint   next = -1;
+	gfloat best = 1e-4f;      /* m2: no further than a centimetre */
+	gint   x;
+	gint   y;
+	gint   z;
+	guint  i;
+	guint  k;
 
-	for (tries = 0; tries < 4; tries++)
+	for (i = 0; i < G_N_ELEMENTS (some); i++)
 	{
-		gint   least = -1;
-		gint   next = -1;
-		gfloat best = 1e-4f;      /* m2: no further than a centimetre */
-		gint   x;
-		gint   y;
-		gint   z;
-		guint  i;
+		const gint j = (gint) MIN ((guint) (roll (self) * self->n), self->n - 1);
 
-		for (i = 0; i < 24; i++)
-		{
-			const gint j = (gint) MIN ((guint) (roll (self) * self->n), self->n - 1);
+		if (self->drops[j].dead)
+			continue;
+		some[n++] = j;
+		if (least < 0 || self->drops[j].volume < self->drops[least].volume)
+			least = j;
+	}
+	if (least < 0)
+		return FALSE;
+	/* so few on so much that none is that near: the two of these that are nearest */
+	if (self->max * best < self->cdf[self->n_tris - 1])
+	{
+		best = 4.0f * (gfloat) self->cdf[self->n_tris - 1] / (gfloat) self->max;
+		for (i = 0; i < n; i++)
+			for (k = i + 1; k < n; k++)
+			{
+				const Drop  *d = &self->drops[some[i]];
+				const Drop  *o = &self->drops[some[k]];
+				const gfloat w[3] = { o->r[0] - d->r[0], o->r[1] - d->r[1], o->r[2] - d->r[2] };
 
-			if (!self->drops[j].dead && (least < 0 || self->drops[j].volume < self->drops[least].volume))
-				least = j;
-		}
-		if (least < 0)
-			return FALSE;
+				if (some[i] != some[k] && DOT (w, w) < best && DOT (o->rn, d->rn) > 0.2f)
+				{
+					best = DOT (w, w);
+					least = some[i];
+					next = some[k];
+				}
+			}
+	}
+	else
+	{
+		const Drop *d = &self->drops[least];
+
 		for (z = -2; z <= 2; z++)
 			for (y = -2; y <= 2; y++)
 				for (x = -2; x <= 2; x++)
 				{
-					const Drop  *d = &self->drops[least];
 					const gfloat p[3] = { d->r[0] + (gfloat) x * 2.0f * COMMON, d->r[1] + (gfloat) y * 2.0f * COMMON, d->r[2] + (gfloat) z * 2.0f * COMMON };
 					gint         j;
 
@@ -1955,13 +1980,11 @@ make_room (LrgSurfaceDrops *self)
 						}
 					}
 				}
-		if (next >= 0)
-		{
-			(void) merge (self, least, next);
-			return TRUE;
-		}
 	}
-	return FALSE;
+	if (next < 0)
+		return FALSE;
+	(void) merge (self, least, next);
+	return TRUE;
 }
 
 static void
@@ -3170,8 +3193,16 @@ static void
 fly (LrgSurfaceDrops *self,
      gdouble          dt)
 {
-	guint i;
+	const gfloat g2 = DOT (self->gravity, self->gravity);
+	gfloat       lowest = G_MAXFLOAT;      /* how far down it may be, times gravity */
+	guint        i;
 
+	if (self->balls != NULL && self->balls_round == self->pose_round && g2 > 1e-4f)
+	{
+		lowest = FAR_BELOW * sqrtf (g2);
+		for (i = 0; i < 3; i++)
+			lowest += self->gravity[i] * (self->gravity[i] > 0.0f ? self->all_hi[i] : self->all_lo[i]);
+	}
 	for (i = 0; i < self->n_fall;)
 	{
 		Falling      *f = &self->fall[i];
@@ -3214,7 +3245,7 @@ fly (LrgSurfaceDrops *self,
 			continue;
 		}
 		if (!is_sane (to, 3) || (self->land != NULL && self->land (f->p, to, f->volume, f->v, self->land_data)) ||
-		    (self->bath > -1e30f && to[1] < self->bath) || f->age > FAR_FALL)
+		    (self->bath > -1e30f && to[1] < self->bath) || f->age > FAR_FALL || DOT (to, self->gravity) > lowest)
 		{
 			self->left += self->fall[i].volume;
 			self->stain_left += self->fall[i].stain;
@@ -3706,10 +3737,15 @@ lrg_surface_drops_add_rain (LrgSurfaceDrops *self,
 	slope = 4.1 * pow (MAX (rate * 3600.0, 0.1), -0.21) * 1e3;
 	mean = G_PI / 6.0 * 6.0 / (slope * slope * slope);
 	want = rate * self->cdf[self->n_tris - 1] * dt / (self->rho * mean);
-	if (want > 4000.0)
+	/* no more than there is room for: each stands for several then */
 	{
-		much = want / 4000.0;
-		want = 4000.0;
+		const gdouble most = CLAMP (self->max / 40.0, 8.0, 4000.0);
+
+		if (want > most)
+		{
+			much = want / most;
+			want = most;
+		}
 	}
 	n = (guint) (want + roll (self));
 	for (i = 0; i < n; i++)
