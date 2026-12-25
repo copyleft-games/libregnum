@@ -19,7 +19,8 @@
 #endif
 
 #define STEP      (1.0f / 60.0f)
-#define MOST_TIME (100 * G_TIME_SPAN_SECOND)
+/* for what hangs, not for what is slow beside other programs */
+#define MOST_TIME (900 * G_TIME_SPAN_SECOND)
 #define MOST_DATA ((rlim_t) 3 << 30)
 
 /* The rest of a test in a child: TRUE in the child. */

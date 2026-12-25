@@ -222,7 +222,8 @@ gdouble lrg_air_layers_release (LrgAirLayers  *self,
  * @joules: energy; less than 0 cools
  *
  * Warms the air of a room at a height: a fire on the floor, a lamp under the
- * ceiling, what a box of smoke gives back.  Hot air then rises by itself.
+ * ceiling, what a box of smoke gives back.  In the next step it rises from
+ * there as a plume, and cold sinks.
  * lrg_air_gas_heat() spreads the same joules over the whole room.
  *
  * Since: 0.36
@@ -258,10 +259,10 @@ void lrg_air_layers_stir (LrgAirLayers *self,
  * @joules: what a fire of solid things wants to give off
  * @soot: kg of smoke for a kg of oxygen used
  *
- * A fire at a height: it takes the oxygen of the layer it burns in and leaves
- * its carbon dioxide, water, carbon monoxide and soot there, so a fire on a
- * floor chokes in its own exhaust while the air under the ceiling is still
- * good.  lrg_air_gas_burn() does the same for a whole room, with the numbers
+ * A fire at a height: it takes the oxygen of the layer it burns in, and in the
+ * next step its heat, carbon dioxide, water, carbon monoxide and soot rise from
+ * there as a plume, so the air under the ceiling is hot and foul first.
+ * lrg_air_gas_burn() does the same for a whole room, with the numbers
  * and their sources.
  *
  * Returns: the joules there was oxygen for

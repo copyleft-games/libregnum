@@ -143,7 +143,7 @@ When a door moves, a set for the doors as they are is looked for. Without one th
 
 ** Shots, wind and microphones
 :PROPERTIES:
-:CUSTOM_ID: air-sound-level
+:CUSTOM_ID: air-sound-shots
 :END:
 - =air-sound3d= plays what guns, charges, contacts, panes and liquids of the level put on its =LrgAirSoundBus= (=lrg_air_sound_play_pulse()=). =max-sources= limits it; what falls and touches leaves a quarter to the rest.
 - =lrg_air_sound_set_state()= gives it the air: the speed of sound is the mean of both ends of a way and what the wind adds, and responses, which are made for 343.2 m/s, are stretched to it in steps of 1 %. An =air-flow3d= in the level does this by itself.

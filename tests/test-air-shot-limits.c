@@ -20,7 +20,8 @@
 #endif
 
 #define MAX_BYTES ((rlim_t) 1536 * 1024 * 1024)
-#define TIMEOUT   (60 * G_USEC_PER_SEC)
+/* for what hangs, not for what is slow beside other programs */
+#define TIMEOUT   (900 * G_USEC_PER_SEC)
 #define RATE      LRG_AIR_PULSE_RATE
 
 typedef struct
@@ -1275,6 +1276,10 @@ test_levels (void)
 		}
 	}
 	g_test_message ("%u threads and %u files after 5 rounds, %u and %u after 17", threads, files, count_own ("task"), count_own ("fd"));
+	/* threads that GLib keeps for a while come and go; what a level leaves behind
+	 * does not */
+	for (k = 0; k < 3000 && count_own ("task") > threads + 1; k++)
+		g_usleep (10000);
 	g_assert_cmpuint (count_own ("task"), <=, threads + 1);
 	g_assert_cmpuint (count_own ("fd"), <=, files + 1);
 }

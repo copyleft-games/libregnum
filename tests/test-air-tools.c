@@ -823,6 +823,62 @@ test_saved (void)
 	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Bomb")));
 }
 
+/* A room whose air has layers is saved with them: what hung under the ceiling and
+ * what lay on the floor is there when the game goes on, in another process too. */
+static void
+test_saved_layers (void)
+{
+	g_autoptr(LrgWorld3D)     world = make_level ("quality: medium, seed: 5", full_level);
+	g_autoptr(LrgWorld3D)     again = NULL;
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) from = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *text = NULL;
+	const gfloat              low[3] = { 1.0f, 0.2f, 1.0f };
+	const gfloat              high[3] = { 1.0f, 2.2f, 1.0f };
+	LrgAirSample              was[2];
+	LrgAirSample              is[2];
+	LrgAirFlow               *flow;
+	guint                     i;
+
+	flow = flow_of (world);
+	g_object_set (lrg_air_flow_component_find (world), "layers", TRUE, NULL);
+	run (world, 2);
+	g_assert_nonnull (lrg_air_flow_get_layers (flow));
+	g_assert_true (lrg_air_flow_sample (flow, low, &was[0]));
+	g_assert_cmpuint (was[0].room, !=, 0);
+	lrg_air_layers_heat (lrg_air_flow_get_layers (flow), was[0].room, 0.2, 2e6);
+	(void) lrg_air_layers_release (lrg_air_flow_get_layers (flow), was[0].room, 0.2, LRG_AIR_PROPANE, 0.4, 293.15);
+	run (world, 30);
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (lrg_air_component_find (world)), context, &error));
+	g_assert_no_error (error);
+	text = lrg_save_context_to_string (context, &error);
+	g_assert_no_error (error);
+	(void) lrg_air_flow_sample (flow, low, &was[0]);
+	(void) lrg_air_flow_sample (flow, high, &was[1]);
+
+	again = make_level ("quality: medium, seed: 5", full_level);
+	flow = flow_of (again);
+	g_object_set (lrg_air_flow_component_find (again), "layers", TRUE, NULL);
+	run (again, 1);
+	from = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (lrg_air_component_find (again)), from, &error));
+	g_assert_no_error (error);
+	(void) lrg_air_flow_sample (flow, low, &is[0]);
+	(void) lrg_air_flow_sample (flow, high, &is[1]);
+	for (i = 0; i < 2; i++)
+	{
+		g_test_message ("%s: %.1f C and %.4f kg/m3 of propane; loaded %.1f and %.4f", i == 0 ? "floor" : "ceiling",
+		                (gdouble) was[i].temperature - 273.15, (gdouble) was[i].content[LRG_AIR_PROPANE],
+		                (gdouble) is[i].temperature - 273.15, (gdouble) is[i].content[LRG_AIR_PROPANE]);
+		g_assert_cmpfloat (fabsf (is[i].temperature - was[i].temperature), <, 0.5f);
+		g_assert_cmpfloat (fabsf (is[i].content[LRG_AIR_PROPANE] - was[i].content[LRG_AIR_PROPANE]), <, 2e-4f);
+	}
+	g_assert_cmpfloat (was[1].temperature, >, was[0].temperature + 10.0f);
+	g_assert_cmpfloat (was[0].content[LRG_AIR_PROPANE], >, 1.5f * was[1].content[LRG_AIR_PROPANE]);
+}
+
 /* A file that somebody changed is no reason to stop, and another quality has
  * other cells for the same smoke. */
 static void
@@ -1361,6 +1417,7 @@ main (int   argc,
 	g_test_add_func ("/air-tools/made-in-code", test_made_in_code);
 	g_test_add_func ("/air-tools/properties", test_properties);
 	g_test_add_func ("/air-tools/saved", test_saved);
+	g_test_add_func ("/air-tools/saved-layers", test_saved_layers);
 	g_test_add_func ("/air-tools/saved-otherwise", test_saved_otherwise);
 	g_test_add_func ("/air-tools/two-worlds", test_two_worlds);
 	g_test_add_func ("/air-tools/jitter", test_jitter);

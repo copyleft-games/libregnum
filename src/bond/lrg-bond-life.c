@@ -1306,6 +1306,7 @@ live_floors (LrgBond *self,
 		BondRoom     *r = &g_array_index (self->rooms, BondRoom, i);
 		LrgAirSample  air;
 		AirMix        mix;
+		AirMix        near;                 /* the air right over the liquid */
 		gboolean      finite;
 		gdouble       kg;
 		gdouble       joules;
@@ -1317,8 +1318,9 @@ live_floors (LrgBond *self,
 		finite = _lrg_air_gas_get_mix (self->gas, r->room, &mix);
 		if (mix.pressure < 1.0)
 			continue;
+		(void) _lrg_air_gas_get_mix_at (self->gas, r->room, r->point[1], &near);
 		/* warmth */
-		joules = pass_heat (self->flow_temperature, mix.temperature, _lrg_bond_flow_mass (self) * self->liquids[k].vol->heat_capacity,
+		joules = pass_heat (self->flow_temperature, near.temperature, _lrg_bond_flow_mass (self) * self->liquids[k].vol->heat_capacity,
 		                    finite ? gas_capacity (&mix) : 1e12, SURFACE_HEAT * r->area, dt);
 		joules = afford (joules, NULL, finite ? &mix : NULL);
 		self->flow_temperature -= joules / (_lrg_bond_flow_mass (self) * self->liquids[k].vol->heat_capacity);
@@ -1341,13 +1343,14 @@ live_floors (LrgBond *self,
 		}
 		if (self->liquids[k].vol->vapour < 0)
 			continue;
-		to_sample (&mix, &air);
+		(void) _lrg_air_gas_get_mix_at (self->gas, r->room, r->point[1], &near);
+		to_sample (&near, &air);
 		kg = lrg_volatility_get_evaporation (self->liquids[k].vol, self->flow_temperature, &air, 0.0, MAX (sqrt (r->area), 0.1)) * r->area * dt;
 		if (finite)
 		{
 			const gdouble room = (lrg_volatility_get_pressure (self->liquids[k].vol, self->flow_temperature)
-			                      - vapour_pressure_in (&mix, (guint) self->liquids[k].vol->vapour)) * mix.volume
-			                     * _lrg_air_species_molar ((guint) self->liquids[k].vol->vapour) / (GAS_CONSTANT * mix.temperature);
+			                      - vapour_pressure_in (&near, (guint) self->liquids[k].vol->vapour)) * mix.volume
+			                     * _lrg_air_species_molar ((guint) self->liquids[k].vol->vapour) / (GAS_CONSTANT * near.temperature);
 
 			kg = kg > 0.0 ? MIN (kg, 0.5 * MAX (room, 0.0)) : MAX (kg, 0.5 * MIN (room, 0.0));
 		}
@@ -1371,7 +1374,7 @@ live_floors (LrgBond *self,
 
 		if (kg == 0.0)
 			continue;
-		(void) _lrg_air_gas_get_mix (self->gas, r->room, &mix);
+		(void) _lrg_air_gas_get_mix_at (self->gas, r->room, r->point[1], &mix);
 		with = _lrg_air_species_enthalpy (vapour, kg > 0.0 ? self->flow_temperature : mix.temperature);
 		self->flow_given -= r->most;
 		gas[vapour] = kg;

@@ -82,7 +82,7 @@ main (void)
 | =lrg_air_layers_get_at()=, =lrg_air_layers_sample()= | the air at a height, between the middles of the layers above and below it |
 | =lrg_air_layers_release()= | something at a height: a bottle on the floor, a flare at the ceiling. It rises or sinks from there to where it belongs; a negative mass takes it away again |
 | =lrg_air_layers_stir()= | m^{2}/s of mixing of a game's own: an explosion, a fight, a fan that the air does not know about. It lasts a second |
-| =lrg_air_layers_heat()=, =lrg_air_layers_burn()= | heat at a height, and a fire of solid things that takes the oxygen of the layer it stands in |
+| =lrg_air_layers_heat()=, =lrg_air_layers_burn()= | heat at a height, and a fire of solid things that takes the oxygen of the layer it stands in. It is in that layer at once and rises from there as a plume in the next step; cold sinks |
 | =lrg_air_layers_ignite()=, =lrg_air_layers_get_burning()= | a pilot light at a height: the flame runs through the layers that can burn and leaves the rest |
 | =lrg_air_layers_get_flow()= | kg/s each way through an opening, and the height where it turns round |
 | =lrg_air_layers_take_from_gas()= | a saved game, a host or =lrg_air_gas_fill()= put other air into the rooms |
@@ -110,14 +110,16 @@ A room that is outside has no layers (=lrg_air_layers_get_n_layers()= is 0 for i
 A layer is masses m_{i} and an energy U in the volume that the room has at that height, which the cells of the [[file:grid.org][shared grid]] give: a cellar, a pit or a stairwell is thin at the bottom and wide above, and the layers know it. In a step:
 
 1. What came into a room that no flow brought (sources, fires, what a game puts in) goes in at the height where it came in and *rises or sinks from there as a plume* until it weighs as much as its surroundings (Morton, Taylor and Turner 1956): propane out of a bottle at waist height lies on the floor, methane gathers under the ceiling, and nothing hangs where its valve happens to be. On the way the plume takes ambient air with it, \( Q = 0.16 F^{1/3} z^{5/3} \) at a height z over a source of buoyancy flux F (MTT with an entrainment constant of 0.083, as Linden 1999 writes it), and as much comes back down beside it, so every layer boundary it crosses exchanges that volume: the front of the layer it builds creeps towards the source as the filling box says (Baines and Turner 1969). Where the height is not known it is spread by volume.
+
+   *Heat does the same*: that of a fire, a heater or a cold plate goes up (or down) as a plume and builds a hot layer under the ceiling, while the air beside the fire stays cool. There the plume is that of fires, \( Q = 0.21 F^{1/3} z^{5/3} \) (Zukoski, Kubota and Cetegen 1981), and begins with the air that is in the flame already, 0.0018 kg/s for a kW (Heskestad 1984); cold begins as air 11 K below the room. It goes past the layers between and does not mix them; what comes back down beside it does, a layer at a time. Everything that comes in is taken by itself, up to 14 things a room and step: a heater beside a leak of propane does not leave its heat on the floor with the propane, and exhaust that is hot rises though it is carbon dioxide.
 2. What the gas moved through each way is taken from and given to the layers over the height of that way. The pressure difference over the height follows from the layers on both sides,
    \[ \Delta p (y) = \Delta p (y_0) - g \int (\rho_a - \rho_b)\, dy, \]
    and through each slice flows \( C A \sqrt{2 \rho \Delta p} \) as through an orifice. The one number \( \Delta p (y_0) \) is found by bisection so that the sum over the height is what the gas moved: *the net is the gas's, the profile is the layers'*. Heavy gas therefore leaves through the bottom of a doorway while light air comes back in above it, with no net flow at all. With the same mixture at every height this is exactly Brown and Solvason's \( C/3\, W H^{1.5} \sqrt{g \Delta\rho / \rho} \) each way.
 3. An opening that lies flat (a hatch, a stairwell) lets heavy air down and light air up at \( 0.055 \sqrt{g D^5 \Delta\rho / \rho} \) each way (Epstein 1988, as Cooper uses it), less where a flow through it is on its way already.
 4. What comes into a room settles where it belongs: it sinks as long as what is under it is lighter and climbs as long as what is over it is heavier (a plume that reaches its neutral level), so gas that pours in at the ceiling of a cellar lies on its floor.
-5. The column is brought back into hydrostatic balance, \( p_i - p_{i+1} = g \bar\rho \Delta y \), which moves mass between layers and carries what they hold with it. Below 0.02 Pa it is left alone, so a room that stands still is not stirred by the arithmetic.
+5. The column is brought back into hydrostatic balance, \( p_i - p_{i+1} = g \bar\rho \Delta y \), which moves mass between layers and carries what they hold with it. All boundaries of a room are solved for together (a tridiagonal system), so a draught that comes in at the floor and leaves under the ceiling gets through in one step. Below 0.02 Pa it is left alone, so a room that stands still is not stirred by the arithmetic.
 6. Two layers that lie the wrong way round (the heavier one above) exchange equal volumes at the speed of a gravity current, \( 0.5 \sqrt{g' h} \) (Benjamin 1968, Turner 1979). Whatever is still the wrong way round goes on with the next pair in the next step, so gas let out high sinks from layer to layer and takes air with it on the way.
-7. What a vent, a script or =lrg_air_gas_release()= takes *out* of a room is taken at the height it was asked at and, where there is not enough of it there, from the layers next to it: a vent under the ceiling draws a pool off the floor once it has taken the little that is up there. A room has one pressure, so what leaves it is what it holds.
+7. What a vent, a script or =lrg_air_gas_release()= takes *out* of a room is taken at the height it was asked at and, where there is not enough of it there, from the layers next to it: a vent under the ceiling draws a pool off the floor once it has taken the little that is up there. A room has one pressure, so what leaves it is what it holds. A duct takes and gives at the height of each of its ends. What went nobody knows where, as the air of a tank that is half full from one moment to the next, is taken from every layer alike.
 8. Neighbouring layers mix: molecular diffusion, 2.1 \times 10^{-5} m^{2}/s, which spreads an interface \( \sqrt{2 D t} \) = 0.39 m in an hour and no more, plus =mixing= and whatever =lrg_air_layers_stir()= says.
 9. A flame of =lrg_air_layers_ignite()= grows as a ball at 7.5 times the laminar flame speed of the mixture it is in (as =LrgAirGas= has it) through the layers that can burn, and the heat of it stays in the layer where the fuel was.
 
@@ -125,7 +127,7 @@ Every mass that goes from one layer to another carries its *enthalpy*, not only 
 
 Whether a layer is heavier than the one above it is asked of its density at the pressure of the room, so that the squeeze of the air above does not count as weight of its own.
 
-Liquid that stands in a room takes its lower layers away, and the one it reaches into is thinner. When it rises or falls the air moves like a piston: no layer passes another, and what the liquid does on it warms all of them. A doorway below the water lets nothing through but bubbles, at the height where they come up. What an [[file:../bond/index.org][LrgBond]] gives comes in at its height, and what it takes is what the layer there is made of, unless a layer is too thin to give that much.
+Liquid that stands in a room takes its lower layers away, and the one it reaches into is thinner. When it rises or falls the air moves like a piston: no layer passes another, and what the liquid does on it warms all of them. A doorway below the water lets nothing through but bubbles, at the height where they come up. What an [[file:../bond/index.org][LrgBond]] gives comes in at its height, and what it takes is what the layer there is made of, unless a layer is too thin to give that much. Liquid trades heat and vapour with the layer over it, not with the mean of the room.
 
 At the end of a step the masses and the energy of each room go into the gas, which therefore keeps pressure and flows for the same air. What that changes goes into the ledger of =lrg_air_gas_get_total()=, so both still add up.
 
@@ -169,7 +171,7 @@ build/release/examples/air-layers --pictures /tmp/pictures --seconds 300
 
 [[file:images/layers-methane.png]]
 
-With =--gas methane= everything is the other way round: it climbs to the ceiling of the ground floor and builds a layer there that grows downward, the cellar stays clean, and it is the lamp over the door that lights it. At 20 g/s the propane reaches the pilot light after 138 s and the methane the lamp after 25 s - 0.5 kg of methane is all it takes to fill the top 0.6 m of that room to 5 %. A smaller leak makes a longer film: =--gas methane --rate 5= takes 100 s.
+With =--gas methane= everything is the other way round: it climbs to the ceiling of the ground floor and builds a layer there that grows downward, the cellar stays clean, and it is the lamp over the door that lights it. At 20 g/s the propane reaches the pilot light after 136 s and the methane the lamp after 24 s - 0.5 kg of methane is all it takes to fill the top 0.6 m of that room to 5 %. A smaller leak makes a longer film: =--gas methane --rate 5= takes 100 s.
 
 ** Breathing
 :PROPERTIES:
@@ -200,10 +202,15 @@ With layers the air of the head is not the mean of the room: in the test a child
 | Carbon dioxide on a floor after an hour of still air | 89 % of it still there | 0.39 m spread | sqrt (2 D t) |
 | Methane under a ceiling: the room as a whole | 0.34 of the limit of flames | | Zabetakis |
 | the layer under the ceiling | 1.87 of it, and it catches | | |
-| A fire of 60 kW for two minutes on a floor | 7.20 MJ, 19.5 % of oxygen at it and 19.8 % at the ceiling | 7.2 MJ | 13.1 MJ a kg of oxygen, Huggett 1980 |
-| Heat in the lowest layer of a room 3 m high | the ceiling 68 K warmer in half a minute | | a gravity current of 0.4 m/s |
+| A fire of 60 kW for two minutes on a floor | 7.20 MJ, 20.3 % of oxygen at it and 19.3 % under the ceiling | 7.2 MJ | 13.1 MJ a kg of oxygen, Huggett 1980 |
+| Heat put in by the floor of a room 3 m high, half a minute later | 61 K by the floor, 138 K under the ceiling | the ceiling the hotter one | |
+| Room fire of 62.9 kW, door of 0.74 x 1.83 m: air through the door | 0.523 kg/s | 0.563 | Steckler, Quintiere and Rinkinen 1982 |
+| the same: how much hotter the upper and the lower air are than outside | 111 and 21 K | 100 and 19 | |
+| the same with 31.6 kW | 0.424 kg/s, 68 and 11 K | 0.446, 57 and 12 | |
+| the same with 158 kW | 0.673 kg/s, 218 and 60 K | 0.688, 207 and 45 | |
+| 62.9 kW, door of 0.24 m | 0.245 kg/s, 215 and 45 K | 0.251, 164 and 46 | |
 | A leak of 20 g/s at 1.1 m: methane under the ceiling against at the valve | 27.5 % against 5.5 % | | it hangs at the valve without the plume |
-| the front of that layer after four minutes | 1.52 m | 1.66 | Baines and Turner 1969 with the plume of MTT 1956 |
+| the front of that layer after four minutes | 1.58 m | 1.66 | Baines and Turner 1969 with the plume of MTT 1956 |
 | A vent at 2.8 m over two kilograms lying on the floor, asked for 1 kg | 1.0000 kg | 1 | |
 | Carbon dioxide over 1.5 m after two minutes of somebody walking | 0.14 of it | | 0.008 with nobody there |
 | Mass of every species and energy after 2000 odd steps with doors and stairs | 1e-13 | 0 | |
@@ -213,17 +220,20 @@ With layers the air of the head is not the mean of the room: in the test a child
 
 61 rooms with 160 openings and 5 layers each take 0.26 to 0.40 ms a frame beside the 0.13 to 0.20 ms of the gas itself, on a quiet core of a Framework 13 Pro. Beside other programs both grow together, so the test holds the two against each other instead: with layers a step is about three times the gas's own. Of what they add the ways take 51 microseconds, the balance of the columns 45 and the mixing 16; the rest is what the gas does more because its rooms are no longer even.
 
+The room fires are those of table A-1 of NBSIR 82-2520: a gas burner in the middle of the floor of a room of 2.8 x 2.8 x 2.18 m. Here nothing goes into the walls and no flame shines, so the upper air has to be hotter than theirs and no hotter than all of the heat makes it (111, 70, 227 and 248 K); behind the narrow door, where a third of their heat went into the walls, that shows. The table is with layers of 0.25 m. With 0.6 m the flow stays within 6 % and the lower air is some 5 to 30 K warmer, for a layer that is half in the hot air has the mean of both.
+
 ** Where it stops being right
 :PROPERTIES:
 :CUSTOM_ID: air-layers-limits
 :END:
+- All the heat of a fire goes into the air; in life about a third shines on walls, floor and people (SFPE Handbook). Flames have no height: the plume is that of a point at the floor of the fire.
 - What stirs a room stirs all of it: there is no quiet corner behind a cupboard, and somebody walking by the door mixes the far end of the room as much as their own path.
 - A layer is even in itself: there is no near and far side of a room. A plume is one column for the whole room, so the gas it brings up or down arrives everywhere in the room at once; what it drags along is the volume flux of a free plume, and a plume that runs along a wall or into a corner takes less.
 - The layers of a room are the same for all of it, so a room shaped like an L has one profile, not two.
 - Nothing condenses and nothing freezes out, as in the gas.
 - The exchange through an opening is that of a steady flow: a doorway that is opened does not swing.
 - A flame runs through the layers that can burn, but what it does to the pressure is only its heat; detonations are not this.
-- A saved game and a host keep what a room holds, not how it is spread over its height: on loading, the masses are those of the file and the shape of the profile is the one the layers had (=lrg_air_layers_take_from_gas()=), which for a level that has just begun is an even room.
+- A saved game keeps the layers of each room, a host sends only what a room holds: at a guest the masses are those of the host and the shape of the profile is the one its own layers had (=lrg_air_layers_take_from_gas()=), which for a level that has just begun is an even room. When a game chooses another quality of =air3d= while it runs, rooms are even afterwards too.
 - The box of detailed air ([[file:smoke.org][LrgAirSmoke]]) carries heat and soot, not the other gases: it takes the air of the layers at its ring and gives its soot and heat back at the height they came out at, but propane that reaches the box is only in the layers, not in its cells.
 - Gas that pours into a room through a flat opening arrives at its neutral level in one step. With layers of 0.6 m that is near enough for a cellar, but a room cannot show a front that creeps down over it.
 

@@ -79,21 +79,16 @@ static const Species species_table[LRG_AIR_N_SPECIES] = {
 	{ 46.069, LINE (1430.0, 46.069, 2.3), 2.3, 26.8e6, 2.0837, 1.9106, 1.1731, 0.033, 0.19, 0.42 }
 };
 
-/* What came into a zone that no flow brought, for LrgAirLayers: the masses, the
- * height they came in at where that is known, and the energy likewise. */
+/* What came into a zone that no flow brought, for LrgAirLayers: each thing by
+ * itself with its height, for a fire on the floor and a cold plate under the
+ * ceiling are not something lukewarm half way up. */
 typedef struct
 {
-	gdouble  mass[LRG_AIR_N_SPECIES];
-	gdouble  moment[LRG_AIR_N_SPECIES];     /* mass times height, of the mass below */
-	gdouble  placed[LRG_AIR_N_SPECIES];     /* of it whose height is known */
-	gdouble  energy;
-	gdouble  energy_moment;
-	gdouble  energy_placed;
-	/* between which heights those were: what comes in high and goes out low has its
-	 * mean anywhere */
-	gboolean any;
-	gdouble  least;
-	gdouble  most;
+	AirGiven one[AIR_MOST_GIVEN];
+	guint    n;
+	gdouble  to_walls;            /* J/K: h A dt of the walls, and that times their temperature */
+	gdouble  to_walls_moment;
+	gdouble  to_walls_heat;       /* J that they took */
 } Given;
 
 typedef struct
@@ -106,7 +101,6 @@ typedef struct
 	gdouble  height;              /* of the middle */
 	gdouble  mass[LRG_AIR_N_SPECIES];
 	gdouble  energy;
-	Given    given;
 	gdouble  flame;               /* radius of a burning ball, < 0: none */
 	/* follow from these */
 	gdouble  total;
@@ -117,6 +111,7 @@ typedef struct
 	gdouble  enthalpy;            /* J/kg */
 	gdouble  push;                /* what a kg does to the pressure where it goes: cp T */
 	gdouble  leaving;             /* kg in this step */
+	Given    given;
 } Zone;
 
 typedef enum
@@ -506,42 +501,92 @@ zone_sum (const Zone *zone,
 
 /* Notes what came into a zone from somewhere else than a flow, for the layers
  * (_lrg_air_gas_take_given()).  @height is where that was, or a number that is
- * none when nobody knows. */
+ * none when nobody knows.
+ *
+ * What is of one kind and came in at one height is one entry.  There is always
+ * room for the first of each kind; when the rest is full, an entry goes to the
+ * nearest one of its kind. */
 static void
 note_given (Zone          *zone,
             const ZoneSum *before,
             gdouble        height)
 {
-	gdouble energy = zone->energy - before->energy;
-	guint   s;
+	Given        *given = &zone->given;
+	AirGiven      fresh;
+	AirGiven     *best = NULL;
+	const gdouble energy = zone->energy - before->energy;
+	gdouble       more = 0.0;
+	gdouble       less = 0.0;
+	gdouble       most = 0.0;
+	gdouble       nearest = G_MAXDOUBLE;
+	guint         kinds = 0;
+	guint         i;
+	guint         s;
 
-	if (isfinite (height))
-	{
-		zone->given.least = zone->given.any ? MIN (zone->given.least, height) : height;
-		zone->given.most = zone->given.any ? MAX (zone->given.most, height) : height;
-		zone->given.any = TRUE;
-	}
+	memset (&fresh, 0, sizeof fresh);
+	fresh.placed = isfinite (height);
+	fresh.height = fresh.placed ? height : 0.0;
+	fresh.energy = energy;
 	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
 	{
-		gdouble mass = zone->mass[s] - before->mass[s];
-
-		if (mass == 0.0)
-			continue;
-		zone->given.mass[s] += mass;
-		if (isfinite (height))
+		fresh.mass[s] = zone->mass[s] - before->mass[s];
+		if (fresh.mass[s] > 0.0)
+			more += fresh.mass[s];
+		else
+			less -= fresh.mass[s];
+		if (fabs (fresh.mass[s]) > most)
 		{
-			zone->given.moment[s] += mass * height;
-			zone->given.placed[s] += mass;
+			most = fabs (fresh.mass[s]);
+			fresh.species = s;
 		}
 	}
-	if (energy == 0.0)
+	if (more > 0.0 && less > 0.0)
+		fresh.kind = AIR_GIVEN_BURNT;
+	else if (more > 0.0)
+		fresh.kind = AIR_GIVEN_GAS;
+	else if (less > 0.0)
+		fresh.kind = AIR_GIVEN_TAKEN;
+	else if (energy != 0.0)
+		fresh.kind = energy > 0.0 ? AIR_GIVEN_HEAT : AIR_GIVEN_COLD;
+	else
 		return;
-	zone->given.energy += energy;
-	if (isfinite (height))
+	for (i = 0; i < given->n; i++)
 	{
-		zone->given.energy_moment += energy * height;
-		zone->given.energy_placed += energy;
+		const AirGiven *known = &given->one[i];
+		gdouble         apart;
+
+		kinds |= 1u << (2u * known->kind + (known->placed ? 1u : 0u));
+		if (known->kind != fresh.kind || known->placed != fresh.placed)
+			continue;
+		apart = fabs (known->height - fresh.height) + (known->species != fresh.species ? 100.0 : 0.0);
+		if (apart < nearest)
+		{
+			nearest = apart;
+			best = &given->one[i];
+		}
 	}
+	if (best == NULL || (nearest > 0.05 && AIR_MOST_GIVEN - given->n > 2u * AIR_GIVEN_N_KINDS - (guint) __builtin_popcount (kinds)))
+	{
+		given->one[given->n++] = fresh;
+		return;
+	}
+	/* the height of the two is that of the greater part of them */
+	{
+		gdouble old = fabs (best->energy);
+		gdouble now = fabs (energy);
+
+		if (more + less > 0.0)
+		{
+			old = 0.0;
+			for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+				old += fabs (best->mass[s]);
+			now = more + less;
+		}
+		best->height += (fresh.height - best->height) * now / MAX (old + now, G_MINDOUBLE);
+	}
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		best->mass[s] += fresh.mass[s];
+	best->energy += energy;
 }
 
 /* Puts @mass kg of @species with @energy joules into a zone, as far as it holds
@@ -1159,8 +1204,6 @@ integrate_head (gdouble  d0,
 	*out_slope = (sqrt (hi) - sqrt (lo)) / steep;
 }
 
-/* kg/s both ways through @link with pressures @pa and @pb in the middle of its
- * zones, and how they change with pa - pb. */
 /* An opening that liquid stands before.  Air gets to it only where its own side is
  * dry, and out of it on the other side only against the liquid that covers it there:
  * then it bubbles up through that. */
@@ -1208,6 +1251,8 @@ flooded_flow (LrgAirGas  *self,
 	}
 }
 
+/* kg/s both ways through @link with pressures @pa and @pb in the middle of its
+ * zones, and how they change with pa - pb. */
 static void
 link_flow (LrgAirGas  *self,
            Link       *link,
@@ -1766,7 +1811,9 @@ heat_walls (LrgAirGas *self,
 		{
 			heat = MIN (heat, 0.5 * a->energy);
 			a->energy -= heat;
-			a->given.energy -= heat;
+			a->given.to_walls_heat += heat;
+			a->given.to_walls += ha * slab->area * dt;
+			a->given.to_walls_moment += ha * slab->area * dt * t[0];
 			self->lost_energy += heat;
 			settle (a);
 		}
@@ -1775,7 +1822,9 @@ heat_walls (LrgAirGas *self,
 		{
 			heat = MIN (heat, 0.5 * b->energy);
 			b->energy -= heat;
-			b->given.energy -= heat;
+			b->given.to_walls_heat += heat;
+			b->given.to_walls += hb * slab->area * dt;
+			b->given.to_walls_moment += hb * slab->area * dt * t[N_NODES - 1];
 			self->lost_energy += heat;
 			settle (b);
 		}
@@ -1952,6 +2001,39 @@ _lrg_air_gas_look_at (LrgAirGas *self,
 	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
 		out_mass[i] = z->total > 0.0 ? kg * z->mass[i] / z->total : 0.0;
 	return kg * z->enthalpy;
+}
+
+gboolean
+_lrg_air_gas_get_mix_at (LrgAirGas *self,
+                         guint      room,
+                         gdouble    height,
+                         AirMix    *out)
+{
+	const gboolean finite = _lrg_air_gas_get_mix (self, room, out);
+	gdouble        part[LRG_AIR_N_SPECIES];
+	gdouble        enthalpy;
+	gdouble        temperature = out->temperature;
+	const gdouble  high = out->height;
+	const gdouble  liquid = out->liquid;
+	gdouble        r;
+	guint          i;
+
+	if (!finite || self->look == NULL || !isfinite (height) || !(out->pressure > 0.0)
+	    || !self->look (room, height, part, &enthalpy, self->look_data))
+		return finite;
+	r = _lrg_air_gas_constant (part);
+	if (!(r > 0.0))
+		return finite;
+	for (i = 0; i < 12; i++)
+		temperature = _lrg_air_temperature_of (part, MAX (enthalpy - r * temperature, 0.0));
+	if (!(temperature > 0.0) || !isfinite (temperature))
+		return finite;
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		part[i] *= out->pressure * out->volume / (r * temperature);
+	_lrg_air_mix (part, _lrg_air_energy_of (part, temperature), out->volume, out);
+	out->height = high;
+	out->liquid = liquid;
+	return TRUE;
 }
 
 void
@@ -2930,6 +3012,8 @@ _lrg_air_gas_get_ways (LrgAirGas *self,
 		way.source = link->source;
 		way.low = link->low;
 		way.high = MAX (link->high, link->low);
+		way.end[0] = link->low;
+		way.end[1] = link->kind == LINK_FAN ? link->high : link->low;
 		way.area = link->area;
 		way.net = link->ab - link->ba;
 		/* liquid that stands in it leaves less of it; once it is over it, air comes
@@ -2941,7 +3025,7 @@ _lrg_air_gas_get_ways (LrgAirGas *self,
 			if (wet >= link->high - 1e-3)
 			{
 				way.kind = AIR_WAY_FAN;
-				way.low = way.high = wet;
+				way.low = way.high = way.end[0] = way.end[1] = wet;
 			}
 			else if (wet > way.low)
 			{
@@ -3032,36 +3116,35 @@ _lrg_air_gas_set_room_state (LrgAirGas     *self,
 	settle (zone);
 }
 
-void
+guint
 _lrg_air_gas_take_given (LrgAirGas *self,
                          guint      room,
-                         gdouble   *out_mass,
-                         gdouble   *out_height,
-                         gdouble   *out_energy,
-                         gdouble   *out_energy_height)
+                         AirGiven  *out,
+                         gdouble   *out_to_walls,
+                         gdouble   *out_wall_temperature,
+                         gdouble   *out_wall_heat)
 {
-	gint  number = zone_of_room (self, room);
-	Zone *zone;
-	guint s;
+	const gint number = zone_of_room (self, room);
+	Given     *given;
+	guint      n;
 
-	*out_energy = 0.0;
-	*out_energy_height = (gdouble) NAN;
-	memset (out_mass, 0, LRG_AIR_N_SPECIES * sizeof *out_mass);
-	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
-		out_height[s] = (gdouble) NAN;
+	*out_to_walls = 0.0;
+	*out_wall_temperature = 0.0;
+	*out_wall_heat = 0.0;
 	if (number == OUTSIDE)
-		return;
-	zone = zone_at (self, number);
-	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		return 0;
+	given = &zone_at (self, number)->given;
+	n = given->n;
+	memcpy (out, given->one, n * sizeof *out);
+	if (given->to_walls > 0.0)
 	{
-		out_mass[s] = zone->given.mass[s];
-		if (fabs (zone->given.placed[s]) > 1e-12 * MAX (fabs (zone->given.mass[s]), 1e-9))
-			out_height[s] = CLAMP (zone->given.moment[s] / zone->given.placed[s], zone->given.least, zone->given.most);
+		*out_to_walls = given->to_walls;
+		*out_wall_temperature = given->to_walls_moment / given->to_walls;
+		*out_wall_heat = given->to_walls_heat;
 	}
-	*out_energy = zone->given.energy;
-	if (fabs (zone->given.energy_placed) > 1e-12 * MAX (fabs (zone->given.energy), 1.0))
-		*out_energy_height = CLAMP (zone->given.energy_moment / zone->given.energy_placed, zone->given.least, zone->given.most);
-	memset (&zone->given, 0, sizeof zone->given);
+	given->n = 0;
+	given->to_walls = given->to_walls_moment = given->to_walls_heat = 0.0;
+	return n;
 }
 
 /* ==========================================================================

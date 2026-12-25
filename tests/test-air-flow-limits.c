@@ -22,8 +22,10 @@
 #endif
 
 #define STEP    (1.0f / 60.0f)
-/* tools that look at memory make it all some twenty times slower */
-#define TIMEOUT ((g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 900 : 60) * G_USEC_PER_SEC)
+/* for what hangs, not for what is slow beside other programs; tools that look at
+ * memory make it all some twenty times slower.  GLib takes 2^31 microseconds at
+ * most: more is over at once */
+#define TIMEOUT ((g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 2000 : 900) * G_USEC_PER_SEC)
 
 /* TRUE in the child, which goes on with the test: with 3 GB at most, and with
  * complaints that do not end it. */

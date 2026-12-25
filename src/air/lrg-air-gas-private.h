@@ -112,8 +112,9 @@ typedef struct
 	guint      source;         /* the number of the opening or wall, the id of a fan or tank */
 	guint      room[2];        /* 0: the outside, or a tank */
 	guint      tank[2];        /* the id of a tank on that side, 0 for none */
-	gdouble    low;            /* heights of the way; the same for a fan or a tank */
+	gdouble    low;            /* heights of the way */
 	gdouble    high;
+	gdouble    end[2];         /* of a fan or a tank: the height at each side */
 	gdouble    area;           /* m2 */
 	gdouble    net;            /* kg/s from side 0 to side 1 */
 } AirGasWay;
@@ -148,16 +149,40 @@ G_GNUC_INTERNAL gdouble       _lrg_air_gas_get_liquid    (LrgAirGas        *self
                                                           guint             room,
                                                           gdouble          *out_whole);
 
+typedef enum
+{
+	AIR_GIVEN_GAS,          /* a leak, a grenade: mass and the energy it has */
+	AIR_GIVEN_TAKEN,        /* a vent, somebody who breathes: mass that went, with its energy */
+	AIR_GIVEN_BURNT,        /* one thing became another: some went, some came */
+	AIR_GIVEN_HEAT,
+	AIR_GIVEN_COLD,
+	AIR_GIVEN_N_KINDS
+} AirGivenKind;
+
+/* Something that came into a room. */
+typedef struct
+{
+	AirGivenKind kind;
+	guint        species;                   /* what most of it is */
+	gboolean     placed;                    /* whether the height is known */
+	gdouble      height;
+	gdouble      mass[LRG_AIR_N_SPECIES];   /* kg */
+	gdouble      energy;                    /* J */
+} AirGiven;
+
+#define AIR_MOST_GIVEN 14u
+
 /* What came into a room since the last call that no flow brought: sources,
- * fires, lrg_air_gas_release() and the like.  @out_height is the height it
- * came in at for each species, or a number that is none where that is not
- * known.  Clears it. */
-G_GNUC_INTERNAL void          _lrg_air_gas_take_given     (LrgAirGas        *self,
+ * fires, lrg_air_gas_release() and the like, at most AIR_MOST_GIVEN of them into
+ * @out; returns how many.  @out_to_walls: h A dt of the walls in J/K, and the mean
+ * temperature of their surfaces; @out_wall_heat: the joules they took, which are not
+ * among the others.  Clears it. */
+G_GNUC_INTERNAL guint         _lrg_air_gas_take_given     (LrgAirGas        *self,
                                                            guint             room,
-                                                           gdouble          *out_mass,
-                                                           gdouble          *out_height,
-                                                           gdouble          *out_energy,
-                                                           gdouble          *out_energy_height);
+                                                           AirGiven         *out,
+                                                           gdouble          *out_to_walls,
+                                                           gdouble          *out_wall_temperature,
+                                                           gdouble          *out_wall_heat);
 
 /* ----- For LrgBond (src/bond), which alone passes things between air and liquid ----- */
 
@@ -192,6 +217,12 @@ G_GNUC_INTERNAL void     _lrg_air_mix              (const gdouble *mass,
 /* The air of a room; FALSE for one outside, with a m3 of that air. */
 G_GNUC_INTERNAL gboolean _lrg_air_gas_get_mix      (LrgAirGas     *self,
                                                     guint          room,
+                                                    AirMix        *out);
+/* The same for a room that is all as its layer at @height is, when an LrgAirLayers
+ * knows it: what liquid and things at that height have to do with. */
+G_GNUC_INTERNAL gboolean _lrg_air_gas_get_mix_at   (LrgAirGas     *self,
+                                                    guint          room,
+                                                    gdouble        height,
                                                     AirMix        *out);
 /* Gives a room mass and energy, or takes them, at a height; NAN: all over it.
  * Outside they go to what has left (FALSE). */

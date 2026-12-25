@@ -75,12 +75,20 @@ runs the tests that have some.  Do not edit between the two marks.
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
 | Doorway of 1 x 2 m, 20 K apart, each way, in layers | Brown and Solvason 1962 | 0.4651 | 0.4653 | +0.00021 | 0.014 | m³/s |
-| Dense gas out of a doorway of 1 x 2 m, 6 % of carbon dioxide | Brown and Solvason 1962 | 0.3155 | 0.2998 | -0.016 | 0.019 | m³/s |
-| Its speed through the lower half of that doorway | Benjamin 1968 (0.5 sqrt (g' H)) | 0.388 | 0.3044 | -0.084 | 0.097 | m/s |
+| Dense gas out of a doorway of 1 x 2 m, 6 % of carbon dioxide | Brown and Solvason 1962 | 0.3155 | 0.3 | -0.016 | 0.019 | m³/s |
+| Its speed through the lower half of that doorway | Benjamin 1968 (0.5 sqrt (g' H)) | 0.388 | 0.3045 | -0.083 | 0.097 | m/s |
 | Oxygen at sea level | partial pressure | 21.2 | 21.22 | +0.024 | 0.2 | kPa |
 | Carbon monoxide of 2000 ppm, a dose in | Purser, SFPE Handbook | 13.74 | 13.14 | -0.6 | 1 | min |
 | How much harder one breathes at 5 % of carbon dioxide | Purser, SFPE Handbook | 2.696 | 2.697 | +0.001 | 0.02 | x |
-| The front of a methane layer under a ceiling after four minutes | Baines and Turner 1969 with the plume of Morton, Taylor and Turner 1956 | 1.664 | 1.518 | -0.15 | 0.6 | m |
+| The front of a methane layer under a ceiling after four minutes | Baines and Turner 1969 with the plume of Morton, Taylor and Turner 1956 | 1.664 | 1.585 | -0.079 | 0.6 | m |
+| Room fire of 62.9 kW, door of 0.74 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.563 | 0.5233 | -0.04 | 0.068 | kg/s |
+| Room fire of 62.9 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 100 | 110.5 | +11 | 16 | K |
+| Room fire of 31.6 kW, door of 0.74 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.446 | 0.4242 | -0.022 | 0.054 | kg/s |
+| Room fire of 31.6 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 57 | 67.68 | +11 | 17 | K |
+| Room fire of 158 kW, door of 0.74 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.688 | 0.6729 | -0.015 | 0.083 | kg/s |
+| Room fire of 158 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 207 | 217.9 | +11 | 32 | K |
+| Room fire of 62.9 kW, door of 0.24 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.251 | 0.2448 | -0.0062 | 0.03 | kg/s |
+| Room fire of 62.9 kW, door of 0.24 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 164 | 214.9 | +51 | 97 | K |
 
 ** Sound
 :PROPERTIES:

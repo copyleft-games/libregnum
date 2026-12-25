@@ -26,6 +26,7 @@
 #include "lrg-air-component-private.h"
 #include "lrg-air-devices-private.h"
 #include "lrg-air-flow-component-private.h"
+#include "lrg-air-layers-private.h"
 #include "lrg-air-names-private.h"
 #include "lrg-air-pane-component-private.h"
 #include "../depth/lrg-hull-component.h"
@@ -853,6 +854,64 @@ load_things (LrgAirComponent *self,
 	}
 }
 
+/* What each room has at which height, where the rooms have layers: smoke that hung
+ * under a ceiling and gas that lay on a floor still do. */
+static void
+save_layers (LrgSaveContext *context,
+             LrgAirFlow     *flow,
+             const GArray   *rooms)
+{
+	LrgAirLayers             *layers = flow != NULL ? lrg_air_flow_get_layers (flow) : NULL;
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	gfloat                    v[1u + LRG_AIR_MOST_LAYERS * AIR_PROFILE_FLOATS];
+	guint                     i;
+
+	if (layers == NULL || lrg_air_flow_get_grid (flow) == NULL)
+		return;
+	snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
+	for (i = 0; i < rooms->len / AIR_ROOM_FLOATS; i++)
+	{
+		g_autofree gchar *key = g_strdup_printf ("layers-%u", i);
+		const gfloat     *at = &g_array_index (rooms, gfloat, i * AIR_ROOM_FLOATS);
+		const guint       n = _lrg_air_layers_get_profile (layers, lrg_air_snapshot_get_room_at (snap, at), v + 1);
+
+		if (n == 0)
+			continue;
+		v[0] = (gfloat) n;
+		write_floats (context, key, v, 1u + n * AIR_PROFILE_FLOATS);
+	}
+}
+
+static void
+load_layers (LrgSaveContext *context,
+             LrgAirFlow     *flow,
+             guint           n_rooms)
+{
+	LrgAirLayers             *layers = lrg_air_flow_get_layers (flow);
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	gfloat                    v[1u + LRG_AIR_MOST_LAYERS * AIR_PROFILE_FLOATS];
+	guint                     i;
+
+	if (layers == NULL)
+		return;
+	snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
+	for (i = 0; i < n_rooms; i++)
+	{
+		g_autofree gchar *key = g_strdup_printf ("layers-%u", i);
+		g_autofree gchar *room = g_strdup_printf ("room-%u", i);
+		gfloat            at[AIR_ROOM_FLOATS];
+		guint             n;
+
+		if (!read_floats (context, room, at, AIR_ROOM_FLOATS) || !read_floats (context, key, v, 1)
+		    || !(v[0] >= 1.0f && v[0] <= (gfloat) LRG_AIR_MOST_LAYERS))
+			continue;
+		n = (guint) v[0];
+		if (read_floats (context, key, v, 1u + n * AIR_PROFILE_FLOATS))
+			(void) _lrg_air_layers_set_profile (layers, lrg_air_snapshot_get_room_at (snap, at), v + 1, n);
+	}
+	lrg_air_flow_step (flow, 0.0);
+}
+
 static gboolean
 lrg_air_component_save (LrgSaveable     *saveable,
                         LrgSaveContext  *context,
@@ -880,6 +939,7 @@ lrg_air_component_save (LrgSaveable     *saveable,
 		write_floats (context, key, &g_array_index (rooms, gfloat, i * AIR_ROOM_FLOATS), AIR_ROOM_FLOATS);
 	}
 	lrg_save_context_write_uint (context, "rooms", rooms->len / AIR_ROOM_FLOATS);
+	save_layers (context, flow, rooms);
 	panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
 	for (i = 0; i < panes->len; i++)
 	{
@@ -963,6 +1023,7 @@ load_now (LrgAirComponent *self,
 				g_array_append_vals (rooms, v, G_N_ELEMENTS (v));
 		}
 		_lrg_air_flow_write_rooms (flow, (const gfloat *) (gpointer) rooms->data, rooms->len / AIR_ROOM_FLOATS);
+		load_layers (context, flow, n);
 	}
 	g_clear_pointer (&self->kept, g_array_unref);
 	load_things (self, context, flow, names);

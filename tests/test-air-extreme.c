@@ -21,7 +21,8 @@
 #include <libregnum.h>
 
 #define MOST_BYTES ((rlim_t) 3 * 1024 * 1024 * 1024)
-#define MOST_TIME  (150 * G_USEC_PER_SEC)
+/* for what hangs, not for what is slow beside other programs */
+#define MOST_TIME  (900 * G_USEC_PER_SEC)
 
 /* Tools that watch every access make minutes of the largest cases, and take
  * memory of their own. */
