@@ -24,6 +24,8 @@
 #include "lrg-wound-settings-private.h"
 
 #define SPOTS       (22000)     /* of a part: some 5 to 7 mm each */
+#define COLOR_BIT   (0x4000)     /* GL_COLOR_BUFFER_BIT */
+#define LINEAR      (0x2601)     /* GL_LINEAR */
 #define TILE        (32)        /* pixels: what is painted at a time */
 #define STAYS       (0.80f)     /* of what cloth holds clings to the threads and spreads no further: its edge is sharp */
 #define SEEN        (1e-3f)     /* kg/m2: less is not seen */
@@ -144,7 +146,7 @@ struct _WoundCloth
 	guint8             *dirty;      /* a tile */
 	gboolean            all_dirty;
 	guint               turn;       /* the tile that is looked at next */
-	guint8             *fresh[3];   /* a whole new picture, until it is on the card: colour, orm, normals */
+	gboolean            renew;      /* another picture is needed: the clean one, and @painted holds all that is stained */
 	GArray             *painted;    /* Painted */
 	gboolean            has_orm;
 	gboolean            has_normal;
@@ -388,6 +390,21 @@ find_inside (Shape      *shape,
 	shape->inside = inside;
 }
 
+/* Where the pixels of a part's picture are; one at a time. */
+static void
+make_map (Shape     *shape,
+          LrgPerson *person,
+          guint      part)
+{
+	GrlImage *base = _lrg_person_get_part_image (person, part, 0);
+	guint     side;
+
+	if (shape->map != NULL || base == NULL || ((const Image *) grl_image_get_handle (base))->format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+		return;
+	side = (guint) ((const Image *) grl_image_get_handle (base))->width;
+	shape->map = map_new (lrg_person_get_part_mesh (person, part, 0), MAX (side / TILE * TILE, TILE));
+}
+
 /* Shapes and maps are made on any thread, one at a time. */
 static GMutex shapes;
 
@@ -409,7 +426,8 @@ shape_of (LrgPerson *person,
 void
 _lrg_wound_cloth_prewarm (LrgPerson  *person,
                           guint       part,
-                          LrgAnatomy *anatomy)
+                          LrgAnatomy *anatomy,
+                          gboolean    picture)
 {
 	Shape *shape;
 
@@ -417,6 +435,8 @@ _lrg_wound_cloth_prewarm (LrgPerson  *person,
 	shape = make_shape (person, part);
 	if (shape != NULL && anatomy != NULL)
 		find_inside (shape, anatomy);
+	if (shape != NULL && picture)
+		make_map (shape, person, part);
 	g_mutex_unlock (&shapes);
 }
 
@@ -619,8 +639,7 @@ drop_picture (WoundCloth *self)
 {
 	guint i;
 
-	for (i = 0; i < 3; i++)
-		g_clear_pointer (&self->fresh[i], g_free);
+	self->renew = FALSE;
 	g_array_set_size (self->painted, 0);
 	self->has_orm = self->has_normal = FALSE;
 	if (self->window != NULL && self->window != _lrg_gpu_window_context ())
@@ -1869,20 +1888,15 @@ paint_tile (WoundCloth  *self,
 static const Map *
 map_of (WoundCloth *self)
 {
-	GrlImage *base = self->person != NULL ? _lrg_person_get_part_image (self->person, self->part, 0) : NULL;
+	const Map *map;
 
-	if (base == NULL || ((const Image *) grl_image_get_handle (base))->format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+	if (self->person == NULL)
 		return NULL;
 	g_mutex_lock (&shapes);
-	if (self->shape->map == NULL)
-	{
-		guint side = (guint) ((const Image *) grl_image_get_handle (base))->width;
-
-		side = MAX (side / TILE * TILE, TILE);
-		self->shape->map = map_new (lrg_person_get_part_mesh (self->person, self->part, 0), side);
-	}
+	make_map (self->shape, self->person, self->part);
+	map = self->shape->map;
 	g_mutex_unlock (&shapes);
-	return self->shape->map != NULL && !self->shape->map->twice ? self->shape->map : NULL;
+	return map != NULL && !map->twice ? map : NULL;
 }
 
 /* Of @side pixels, or as near as its map allows. */
@@ -1967,20 +1981,6 @@ pixels_of (GrlImage *image,
 	return out;
 }
 
-static void
-put_tile (guint8       *picture,
-          guint         side,
-          guint         size,
-          guint         x,
-          guint         y,
-          const guint8 *tile)
-{
-	guint row;
-
-	for (row = 0; row < size; row++)
-		memcpy (picture + 4 * ((gsize) (y * size + row) * side + x * size), tile + 4 * size * row, 4 * size);
-}
-
 guint
 _lrg_wound_cloth_prepare (WoundCloth *self,
                           guint       side,
@@ -2013,8 +2013,6 @@ _lrg_wound_cloth_prepare (WoundCloth *self,
 	{
 		/* another picture: made whole, and it takes the place of the old one at once, or
 		 * the stain would be gone for a moment */
-		for (i = 0; i < 3; i++)
-			g_clear_pointer (&self->fresh[i], g_free);
 		g_array_set_size (self->painted, 0);
 		g_clear_pointer (&self->mean, g_free);
 		g_free (self->dirty);
@@ -2022,22 +2020,11 @@ _lrg_wound_cloth_prepare (WoundCloth *self,
 		self->all_dirty = TRUE;
 		self->side = side;
 		self->turn = 0;
-		self->fresh[0] = pixels_of (base, side);
-		self->fresh[1] = pixels_of (orm, side / 2);
-		if (dents)
-		{
-			self->fresh[2] = pixels_of (bump, side);
-			if (self->fresh[2] == NULL)
-			{
-				self->fresh[2] = g_malloc (4 * (gsize) side * side);
-				for (i = 0; i < side * side; i++)
-					memcpy (self->fresh[2] + 4 * (gsize) i, "\x80\x80\xff\xff", 4);
-			}
-		}
-		self->has_orm = self->fresh[1] != NULL;
+		self->renew = TRUE;
+		self->has_orm = orm != NULL;
 		self->has_normal = dents;
 	}
-	if (self->fresh[0] != NULL)
+	if (self->renew)
 		most = G_MAXUINT;
 	look (self, map, fine);
 	/* tiles are counted on the finest picture; each has its turn */
@@ -2062,34 +2049,120 @@ _lrg_wound_cloth_prepare (WoundCloth *self,
 		paint_tile (self, map, base, self->has_orm ? orm : NULL, side, t % tiles, t / tiles, tile.color, tile.orm);
 		if (self->has_normal)
 			paint_normals (self, map, bump, side, t % tiles, t / tiles, tile.normal);
-		if (self->fresh[0] != NULL)
-		{
-			put_tile (self->fresh[0], side, TILE, t % tiles, t / tiles, tile.color);
-			if (self->fresh[1] != NULL)
-				put_tile (self->fresh[1], side / 2, TILE / 2, t % tiles, t / tiles, tile.orm);
-			if (self->fresh[2] != NULL)
-				put_tile (self->fresh[2], side, TILE, t % tiles, t / tiles, tile.normal);
-		}
-		else
-			g_array_append_val (self->painted, tile);
+		g_array_append_val (self->painted, tile);
 		done++;
 	}
 	self->turn = (self->turn + i) % (tiles * tiles);
 	return done;
 }
 
-static GrlTexture *
-to_card (guint8 *pixels,
-         guint   side)
-{
-	g_autoptr(GrlImage) image = grl_image_new_from_pixels ((gint) side, (gint) side, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
-	GrlTexture         *texture = image != NULL ? grl_texture_new_from_image (image) : NULL;
+typedef void (*BlitFn) (gint, gint, gint, gint, gint, gint, gint, gint, guint, guint);
 
-	if (texture == NULL)
-		return NULL;
-	grl_texture_gen_mipmaps (texture);
-	grl_texture_set_filter (texture, GRL_TEXTURE_FILTER_ANISOTROPIC_8X);
+/* Copies a square between levels of two pictures on the card. */
+static void
+copy_square (BlitFn       blit,
+             const guint *buffers,
+             guint        from,
+             gint         from_level,
+             const gint  *a,
+             guint        to,
+             gint         to_level,
+             const gint  *b)
+{
+	rlBindFramebuffer (RL_READ_FRAMEBUFFER, buffers[0]);
+	rlFramebufferAttach (buffers[0], from, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, from_level);
+	rlFramebufferAttach (buffers[1], to, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, to_level);
+	rlBindFramebuffer (RL_READ_FRAMEBUFFER, buffers[0]);
+	rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, buffers[1]);
+	blit (a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], COLOR_BIT, LINEAR);
+}
+
+/* The picture that the garment has when it is clean: a copy on the card of the one all of
+ * its kind share, or of @image when that is not to be had. */
+static GrlTexture *
+clean_picture (WoundCloth      *self,
+               BlitFn           blit,
+               const guint     *buffers,
+               LrgMaterialSlot  slot,
+               GrlImage        *image,
+               guint            side)
+{
+	LrgMaterial     *shared = lrg_person_get_part_material (self->person, self->part);
+	GrlTexture      *there = shared != NULL ? lrg_material_get_texture (shared, slot) : NULL;
+	const Texture2D *from = there != NULL ? grl_texture_get_handle (there) : NULL;
+	GrlTexture      *texture;
+	gint             level = 0;
+
+	while (from != NULL && (guint) from->width >> level > side)
+		level++;
+	if (blit != NULL && from != NULL && from->id != 0 && from->format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 && from->width == from->height
+	    && (guint) from->width >> level == side && level < from->mipmaps)
+	{
+		static const guint8 dot[4] = { 0, 0, 0, 0 };
+		g_autoptr(GrlImage) one = grl_image_new_from_pixels (1, 1, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, dot);
+		const gint          all[4] = { 0, 0, (gint) side, (gint) side };
+		Texture2D          *handle;
+
+		texture = grl_texture_new_from_image (one);
+		if (texture == NULL)
+			return NULL;
+		handle = grl_texture_get_handle (texture);
+		rlUnloadTexture (handle->id);
+		handle->id = rlLoadTexture (NULL, (gint) side, (gint) side, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+		handle->width = handle->height = (gint) side;
+		handle->mipmaps = 1;
+		copy_square (blit, buffers, from->id, level, all, handle->id, 0, all);
+	}
+	else
+	{
+		g_autofree guint8  *pixels = pixels_of (image, side);
+		g_autoptr(GrlImage) made = NULL;
+		guint               i;
+
+		if (pixels == NULL)
+		{
+			pixels = g_malloc (4 * (gsize) side * side);
+			for (i = 0; i < side * side; i++)
+				memcpy (pixels + 4 * (gsize) i, "\x80\x80\xff\xff", 4);
+		}
+		made = grl_image_new_from_pixels ((gint) side, (gint) side, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
+		texture = grl_texture_new_from_image (made);
+	}
 	return texture;
+}
+
+/* The smaller levels under @box of the largest one: 4 pixels each are one of the next. */
+static void
+shrink_box (GrlTexture  *texture,
+            BlitFn       blit,
+            const guint *buffers,
+            const gint  *box)
+{
+	const Texture2D *handle = grl_texture_get_handle (texture);
+	gint             to[4] = { box[0], box[1], box[2], box[3] };
+	gint             side = handle->width;
+	gint             level;
+
+	if (blit == NULL || handle->mipmaps < 2)
+	{
+		grl_texture_gen_mipmaps (texture);
+		return;
+	}
+	for (level = 1; level < handle->mipmaps && side > 1; level++)
+	{
+		gint from[4];
+		gint k;
+
+		side /= 2;
+		for (k = 0; k < 2; k++)
+		{
+			to[k] /= 2;
+			to[2 + k] = MIN ((to[2 + k] + 1) / 2, side);
+			from[k] = 2 * to[k];
+			from[2 + k] = 2 * to[2 + k];
+		}
+		copy_square (blit, buffers, handle->id, level - 1, from, handle->id, level, to);
+	}
 }
 
 static void
@@ -2103,6 +2176,12 @@ send_tile (GrlTexture   *texture,
 	                 RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
 }
 
+gboolean
+_lrg_wound_cloth_is_new (WoundCloth *self)
+{
+	return self->renew;
+}
+
 LrgMaterial *
 _lrg_wound_cloth_draw (WoundCloth *self)
 {
@@ -2112,45 +2191,69 @@ _lrg_wound_cloth_draw (WoundCloth *self)
 		return NULL;
 	if (self->window != NULL && self->window != _lrg_gpu_window_context ())
 		drop_picture (self);
-	if (self->fresh[0] != NULL)
+	if (self->renew || (self->painted->len > 0 && self->color != NULL))
 	{
 		static const LrgMaterialSlot slots[3] = { LRG_MATERIAL_SLOT_ALBEDO, LRG_MATERIAL_SLOT_ORM, LRG_MATERIAL_SLOT_NORMAL };
+		static const guint           images[3] = { 0, 2, 1 };
 		GrlTexture                 **textures[3] = { &self->color, &self->orm, &self->normal };
+		const gboolean               wanted[3] = { TRUE, self->has_orm, self->has_normal };
+		const BlitFn                 blit = (BlitFn) rlGetProcAddress ("glBlitFramebuffer");
+		const guint                  active = rlGetActiveFramebuffer ();
+		const guint                  buffers[2] = { rlLoadFramebuffer (), rlLoadFramebuffer () };
+		const guint                  tiles = self->side / TILE;
+		gint                         box[4] = { G_MAXINT, G_MAXINT, 0, 0 };
+		guint                        j;
 
-		g_clear_object (&self->material);
-		self->material = lrg_material_new_instance (lrg_person_get_part_material (self->person, self->part));
-		for (i = 0; i < 3; i++)
+		if (self->renew)
 		{
-			g_clear_object (textures[i]);
-			if (self->fresh[i] == NULL)
-				continue;
-			*textures[i] = to_card (self->fresh[i], i == 1 ? self->side / 2 : self->side);
-			if (*textures[i] != NULL)
-				lrg_material_set_texture (self->material, slots[i], *textures[i]);
-			g_clear_pointer (&self->fresh[i], g_free);
+			g_clear_object (&self->material);
+			self->material = lrg_material_new_instance (lrg_person_get_part_material (self->person, self->part));
 		}
-		self->window = _lrg_gpu_window_context ();
-	}
-	if (self->painted->len > 0 && self->color != NULL)
-	{
-		const guint tiles = self->side / TILE;
-
 		for (i = 0; i < self->painted->len; i++)
 		{
 			const Painted *tile = &g_array_index (self->painted, Painted, i);
 
-			send_tile (self->color, TILE, tile->t % tiles, tile->t / tiles, tile->color);
-			if (self->orm != NULL)
-				send_tile (self->orm, TILE / 2, tile->t % tiles, tile->t / tiles, tile->orm);
-			if (self->normal != NULL)
-				send_tile (self->normal, TILE, tile->t % tiles, tile->t / tiles, tile->normal);
+			box[0] = MIN (box[0], (gint) (tile->t % tiles * TILE));
+			box[1] = MIN (box[1], (gint) (tile->t / tiles * TILE));
+			box[2] = MAX (box[2], (gint) ((tile->t % tiles + 1) * TILE));
+			box[3] = MAX (box[3], (gint) ((tile->t / tiles + 1) * TILE));
 		}
-		grl_texture_gen_mipmaps (self->color);
-		if (self->orm != NULL)
-			grl_texture_gen_mipmaps (self->orm);
-		if (self->normal != NULL)
-			grl_texture_gen_mipmaps (self->normal);
+		for (j = 0; j < 3; j++)
+		{
+			const guint size = j == 1 ? TILE / 2 : TILE;
+			const gint  part = j == 1 ? 2 : 1;
+			const gint  mine[4] = { box[0] / part, box[1] / part, box[2] / part, box[3] / part };
+
+			if (self->renew)
+			{
+				g_clear_object (textures[j]);
+				if (wanted[j])
+					*textures[j] = clean_picture (self, blit, buffers, slots[j], _lrg_person_get_part_image (self->person, self->part, images[j]), self->side / (guint) part);
+			}
+			if (*textures[j] == NULL)
+				continue;
+			for (i = 0; i < self->painted->len; i++)
+			{
+				const Painted *tile = &g_array_index (self->painted, Painted, i);
+
+				send_tile (*textures[j], size, tile->t % tiles, tile->t / tiles, j == 0 ? tile->color : j == 1 ? tile->orm : tile->normal);
+			}
+			if (self->renew)
+			{
+				grl_texture_gen_mipmaps (*textures[j]);
+				grl_texture_set_filter (*textures[j], GRL_TEXTURE_FILTER_ANISOTROPIC_8X);
+				lrg_material_set_texture (self->material, slots[j], *textures[j]);
+			}
+			else if (self->painted->len > 0)
+				shrink_box (*textures[j], blit, buffers, mine);
+		}
+		rlEnableFramebuffer (active);
+		rlUnloadFramebuffer (buffers[0]);
+		rlUnloadFramebuffer (buffers[1]);
+		rlEnableFramebuffer (active);
 		g_array_set_size (self->painted, 0);
+		self->renew = FALSE;
+		self->window = _lrg_gpu_window_context ();
 	}
 	return self->material;
 }
@@ -2158,7 +2261,7 @@ _lrg_wound_cloth_draw (WoundCloth *self)
 gboolean
 _lrg_wound_cloth_has_news (WoundCloth *self)
 {
-	return self->fresh[0] != NULL || self->painted->len > 0 || (self->window != NULL && self->window != _lrg_gpu_window_context ());
+	return self->renew || self->painted->len > 0 || (self->window != NULL && self->window != _lrg_gpu_window_context ());
 }
 
 LrgMaterial *

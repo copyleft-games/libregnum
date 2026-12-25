@@ -98,11 +98,13 @@ G_GNUC_INTERNAL
 void        _lrg_wound_cloth_set_apart  (WoundCloth       *self);
 G_GNUC_INTERNAL
 void        _lrg_wound_cloth_hand_over  (WoundCloth       *self);
-/* Makes the shape of a part before anybody is hit, on any thread. */
+/* Makes the shape of a part before anybody is hit, on any thread; @anatomy for one that is
+ * worn, NULL for skin; @picture: also where the pixels of its picture are. */
 G_GNUC_INTERNAL
 void        _lrg_wound_cloth_prewarm    (LrgPerson        *person,
                                          guint             part,
-                                         LrgAnatomy       *anatomy);
+                                         LrgAnatomy       *anatomy,
+                                         gboolean          picture);
 /* Lets the time pass.  @drying: kg/(m2 s) of a wide wet face.  What drips off goes to
  * @out_dripped, and where to @out_at (on the shape as it was made). */
 G_GNUC_INTERNAL
@@ -154,6 +156,9 @@ G_GNUC_INTERNAL
 LrgMaterial *_lrg_wound_cloth_draw      (WoundCloth       *self);
 G_GNUC_INTERNAL
 gboolean    _lrg_wound_cloth_has_news   (WoundCloth       *self);
+/* Whether the next _lrg_wound_cloth_draw() makes a whole picture and not some tiles of it. */
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_cloth_is_new     (WoundCloth       *self);
 /* What the last _draw() gave; also while somebody works on the cloth. */
 G_GNUC_INTERNAL
 LrgMaterial *_lrg_wound_cloth_get_material (WoundCloth    *self);

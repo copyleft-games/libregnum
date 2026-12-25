@@ -348,44 +348,102 @@ joint_at (LrgBloodFloor *self,
 	return deep;
 }
 
-/* How high the floor is there, m: no floor is level, and joints are low. */
-static gfloat
-height_at (LrgBloodFloor *self,
-           gint           x,
-           gint           y)
+/* noise() at (@u[x], @v[y]) for all spots of a tile, times @gain, onto @out: what its hills
+ * have in common is worked out once. */
+static void
+add_hills (gfloat       *out,
+           const gfloat *u,
+           const gfloat *v,
+           guint32       seed,
+           gfloat        gain)
 {
-	const gfloat u = ((gfloat) x + 0.5f) * CELL;
-	const gfloat v = ((gfloat) y + 0.5f) * CELL;
+	gint   cell[N];
+	gfloat across[N];
+	guint  x;
+	guint  y;
 
-	return 4.5e-4f * noise (u / 0.31f, v / 0.31f, 11) + 1.6e-4f * noise (u / 0.083f, v / 0.083f, 12)
-	       + 3e-4f * self->rough * noise (u / 0.02f, v / 0.02f, 13) - joint_at (self, x, y);
+	for (x = 0; x < N; x++)
+	{
+		const gfloat f = floorf (u[x]);
+		const gfloat t = u[x] - f;
+
+		cell[x] = (gint) f;
+		across[x] = t * t * (3.0f - 2.0f * t);
+	}
+	for (y = 0; y < N; y++)
+	{
+		const gfloat f = floorf (v[y]);
+		const gint   iy = (gint) f;
+		gfloat       t = v[y] - f;
+		gfloat       corner[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+		t = t * t * (3.0f - 2.0f * t);
+		for (x = 0; x < N; x++)
+		{
+			const gfloat s = across[x];
+
+			if (x == 0 || cell[x] != cell[x - 1])
+			{
+				corner[0] = chance (cell[x], iy, seed);
+				corner[1] = chance (cell[x] + 1, iy, seed);
+				corner[2] = chance (cell[x], iy + 1, seed);
+				corner[3] = chance (cell[x] + 1, iy + 1, seed);
+			}
+			out[y * N + x] += gain * (2.0f * ((1.0f - t) * ((1.0f - s) * corner[0] + s * corner[1]) + t * ((1.0f - s) * corner[2] + s * corner[3])) - 1.0f);
+		}
+	}
 }
 
-static gfloat
-hold_at (LrgBloodFloor *self,
-         gint           x,
-         gint           y)
-{
-	/* an edge sticks more here than there.  A joint fills, and leads some of it on; but the
-	 * edge of a pool pulls itself round over it, so that what stands in a joint alone runs
-	 * hardly further than what is beside it (how much: a guess) */
-	return 0.85f * DENSITY * joint_at (self, x, y) + self->hold * (1.0f + (0.14f + 0.3f * self->rough) * noise ((gfloat) x * 0.23f, (gfloat) y * 0.23f, 21)
-	                     + 0.20f * noise ((gfloat) x * 0.09f, (gfloat) y * 0.09f, 22));
-}
-
+/* How high the floor is, m: no floor is level, and joints are low; and how much stands
+ * where before it runs on. */
 static void
 lay_floor (LrgBloodFloor *self,
            Tile          *tile)
 {
-	gint x;
-	gint y;
+	static const gfloat height_every[3] = { 0.31f, 0.083f, 0.02f };
+	static const gfloat hold_every[2] = { 0.23f, 0.09f };
+	const gfloat        height_much[3] = { 4.5e-4f, 1.6e-4f, 3e-4f * self->rough };
+	const gfloat        hold_much[2] = { 0.14f, 0.20f };       /* a guess, the same for all: nothing was found on it */
+	const gboolean      jointed = self->joints[0] > 0.0f || self->joints[1] > 0.0f;
+	gfloat              u[N];
+	gfloat              v[N];
+	guint               k;
+	gint                i;
 
-	for (y = 0; self->level && y < N; y++)
-		for (x = 0; x < N; x++)
+	if (!self->level)
+		return;
+	memset (tile->height, 0, sizeof tile->height);
+	for (i = 0; i < N * N; i++)
+		tile->hold[i] = 1.0f;
+	for (k = 0; k < 3; k++)
+	{
+		for (i = 0; i < N; i++)
 		{
-			tile->height[y * N + x] = height_at (self, tile->ix * N + x, tile->iz * N + y);
-			tile->hold[y * N + x] = hold_at (self, tile->ix * N + x, tile->iz * N + y);
+			u[i] = ((gfloat) (tile->ix * N + i) + 0.5f) * CELL / height_every[k];
+			v[i] = ((gfloat) (tile->iz * N + i) + 0.5f) * CELL / height_every[k];
 		}
+		add_hills (tile->height, u, v, 11 + k, height_much[k]);
+	}
+	/* an edge sticks more here than there */
+	for (k = 0; k < 2; k++)
+	{
+		for (i = 0; i < N; i++)
+		{
+			u[i] = (gfloat) (tile->ix * N + i) * hold_every[k];
+			v[i] = (gfloat) (tile->iz * N + i) * hold_every[k];
+		}
+		add_hills (tile->hold, u, v, 21 + k, hold_much[k]);
+	}
+	for (i = 0; i < N * N; i++)
+	{
+		const gfloat joint = jointed ? joint_at (self, tile->ix * N + i % N, tile->iz * N + i / N) : 0.0f;
+
+		tile->height[i] -= joint;
+		/* a joint fills, and leads some of it on; but the edge of a pool pulls itself round
+		 * over it, so that what stands in a joint alone runs hardly further than what is
+		 * beside it (how much: a guess) */
+		tile->hold[i] = 0.85f * DENSITY * joint + self->hold * tile->hold[i];
+	}
 }
 
 /* What the floor is made of changed. */
@@ -1542,37 +1600,50 @@ typedef struct
 	gfloat lift;      /* m, its surface */
 } Pixel;
 
+#define BESIDE (4)                /* spots of the neighbours that a picture of a tile needs */
+#define WIDE   (N + 2 * BESIDE)
+
+/* All that a picture of a tile needs, taken from the floor in one go: whoever paints with
+ * it may do so on any thread while blood goes on coming to the floor. */
+struct _BloodPicture
+{
+	LrgWoundSettings *settings;    /* nobody changes them: they are made anew instead */
+	gint              ix;
+	gint              iz;
+	gfloat            capacity;
+	gfloat            hold;
+	gfloat            under[3];
+	gfloat            rough;
+	gdouble           clock;
+	GArray           *stains;      /* Stain; those near it */
+	guint8            row[N];
+	gfloat            spots[WIDE * WIDE][6];
+};
+
 /* A spot of the field with its neighbours in other tiles. */
 static void
-look_at (LrgBloodFloor *self,
-         gint           x,
-         gint           y,
-         gfloat        *out)
+look_at (const BloodPicture *self,
+         gint                x,
+         gint                y,
+         gfloat             *out)
 {
-	guint       c;
-	const Tile *tile = spot_at (self, x, y, FALSE, &c);
+	const gint i = x - self->ix * N + BESIDE;
+	const gint j = y - self->iz * N + BESIDE;
 
-	if (tile == NULL)
-	{
+	if (i < 0 || j < 0 || i >= WIDE || j >= WIDE)
 		memset (out, 0, 6 * sizeof (gfloat));
-		return;
-	}
-	out[0] = tile->water[c];
-	out[1] = tile->solid[c];
-	out[2] = tile->sunk_water[c];
-	out[3] = tile->sunk_solid[c];
-	out[4] = tile->age[c];
-	out[5] = tile->height[c];
+	else
+		memcpy (out, self->spots[j * WIDE + i], 6 * sizeof (gfloat));
 }
 
 static void
-stain_row (LrgBloodFloor *self,
-           const Stain   *stain,
-           gfloat         u0,
-           gfloat         v,
-           gfloat         pixel,
-           guint          side,
-           Pixel         *row)
+stain_row (const BloodPicture *self,
+           const Stain        *stain,
+           gfloat              u0,
+           gfloat              v,
+           gfloat              pixel,
+           guint               side,
+           Pixel              *row)
 {
 	const gfloat c = cosf (stain->turn);
 	const gfloat s = sinf (stain->turn);
@@ -1706,15 +1777,14 @@ crack_at (gfloat  x,
 
 /* One row of pixels, the pool first. */
 static void
-look_row (LrgBloodFloor *self,
-          const Tile    *tile,
-          gint           y,
-          guint          side,
-          Pixel         *row)
+look_row (const BloodPicture *self,
+          gint                y,
+          guint               side,
+          Pixel              *row)
 {
 	const gfloat pixel = (gfloat) LRG_BLOOD_TILE / (gfloat) side;
-	const gfloat u0 = (gfloat) tile->ix * (gfloat) LRG_BLOOD_TILE;
-	const gfloat v = (gfloat) tile->iz * (gfloat) LRG_BLOOD_TILE + ((gfloat) y + 0.5f) * pixel;
+	const gfloat u0 = (gfloat) self->ix * (gfloat) LRG_BLOOD_TILE;
+	const gfloat v = (gfloat) self->iz * (gfloat) LRG_BLOOD_TILE + ((gfloat) y + 0.5f) * pixel;
 	const gfloat solids = (gfloat) MAX (_lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS), 0.01);
 	const gint   in = CLAMP ((gint) (((gfloat) y + 0.5f) * pixel / CELL), 0, N - 1);
 	gboolean     any = FALSE;
@@ -1723,7 +1793,7 @@ look_row (LrgBloodFloor *self,
 
 	memset (row, 0, sizeof (Pixel) * side);
 	for (k = MAX (in - 2, 0); k <= MIN (in + 2, N - 1); k++)
-		any |= tile->row[k] != 0;
+		any |= self->row[k] != 0;
 	for (x = 0; any && x < side; x++)
 	{
 		const gfloat u = u0 + ((gfloat) x + 0.5f) * pixel;
@@ -1804,8 +1874,7 @@ look_row (LrgBloodFloor *self,
 	{
 		const Stain *stain = &g_array_index (self->stains, Stain, x);
 
-		if (stain->water + stain->solid > 0.0f && stain->u > u0 - 2.0f && stain->u < u0 + 2.0f)
-			stain_row (self, stain, u0, v, pixel, side, row);
+		stain_row (self, stain, u0, v, pixel, side, row);
 	}
 }
 
@@ -1822,42 +1891,34 @@ to_screen (gfloat v)
 }
 
 void
-lrg_blood_floor_draw_tile (LrgBloodFloor *self,
-                           guint          tile,
-                           guint          side,
-                           guint          first,
-                           guint          n_rows,
-                           guint8        *color,
-                           guint8        *normal,
-                           guint8        *orm)
+_lrg_blood_picture_paint (const BloodPicture *self,
+                          guint               side,
+                          guint               first,
+                          guint               n_rows,
+                          guint8             *color,
+                          guint8             *normal,
+                          guint8             *orm)
 {
-	g_autofree Pixel *rows = NULL;
+	g_autofree Pixel *rows = g_new (Pixel, 3 * side);
 	Pixel            *was;
 	Pixel            *now;
 	Pixel            *next;
-	const Tile       *it;
 	LrgBloodLook      look;
 	const gfloat      pixel = (gfloat) LRG_BLOOD_TILE / (gfloat) MAX (side, 1);
 	guint             x;
 	guint             y;
 
-	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self) && color != NULL && side > 0 && side <= 8192);
-
-	if (tile >= self->tiles->len)
-		return;
-	it = g_ptr_array_index (self->tiles, tile);
 	_lrg_blood_look_init (&look, self->settings);
-	rows = g_new (Pixel, 3 * side);
 	was = rows;
 	now = rows + side;
 	next = rows + 2 * side;
-	look_row (self, it, (gint) first - 1, side, was);
-	look_row (self, it, (gint) first, side, now);
+	look_row (self, (gint) first - 1, side, was);
+	look_row (self, (gint) first, side, now);
 	for (y = first; y < MIN (first + n_rows, side); y++)
 	{
 		Pixel *turn;
 
-		look_row (self, it, (gint) y + 1, side, next);
+		look_row (self, (gint) y + 1, side, next);
 		for (x = 0; x < side; x++)
 		{
 			const gsize  at = 4 * ((gsize) y * side + x);
@@ -1887,8 +1948,8 @@ lrg_blood_floor_draw_tile (LrgBloodFloor *self,
 			{
 				gfloat       away[2];
 				const gfloat dry = CLAMP ((0.35f - p->wet) / 0.25f, 0.0f, 1.0f) * CLAMP ((p->mass - 0.45f) / 0.3f, 0.0f, 1.0f);
-				const gfloat u = (gfloat) it->ix * (gfloat) LRG_BLOOD_TILE + ((gfloat) x + 0.5f) * pixel;
-				const gfloat v = (gfloat) it->iz * (gfloat) LRG_BLOOD_TILE + ((gfloat) y + 0.5f) * pixel;
+				const gfloat u = (gfloat) self->ix * (gfloat) LRG_BLOOD_TILE + ((gfloat) x + 0.5f) * pixel;
+				const gfloat v = (gfloat) self->iz * (gfloat) LRG_BLOOD_TILE + ((gfloat) y + 0.5f) * pixel;
 				const gfloat size = 0.0055f + 0.004f * MIN (p->mass, 2.0f);
 				const gfloat far = size * crack_at (u / size, v / size, away);
 				const gfloat open = 0.00035f * dry;
@@ -1925,6 +1986,94 @@ lrg_blood_floor_draw_tile (LrgBloodFloor *self,
 		now = next;
 		next = turn;
 	}
+}
+
+BloodPicture *
+_lrg_blood_picture_new (LrgBloodFloor *floor,
+                        guint          tile)
+{
+	const Tile   *it = g_ptr_array_index (floor->tiles, tile);
+	BloodPicture *self = g_new (BloodPicture, 1);
+	guint         i;
+	gint          a;
+	gint          b;
+	gint          x;
+	gint          y;
+
+	self->settings = floor->settings != NULL ? g_object_ref (floor->settings) : NULL;
+	self->ix = it->ix;
+	self->iz = it->iz;
+	self->capacity = floor->capacity;
+	self->hold = floor->hold;
+	self->rough = floor->rough;
+	self->clock = floor->clock;
+	memcpy (self->under, floor->under, sizeof self->under);
+	memcpy (self->row, it->row, sizeof self->row);
+	for (b = -1; b <= 1; b++)
+		for (a = -1; a <= 1; a++)
+		{
+			const Tile *from = a == 0 && b == 0 ? it : tile_at (floor, it->ix + a, it->iz + b, FALSE);
+
+			for (y = MAX (b * N, -BESIDE); y < MIN ((b + 1) * N, N + BESIDE); y++)
+				for (x = MAX (a * N, -BESIDE); x < MIN ((a + 1) * N, N + BESIDE); x++)
+				{
+					gfloat     *out = self->spots[(y + BESIDE) * WIDE + x + BESIDE];
+					const guint c = (guint) ((y - b * N) * N + x - a * N);
+
+					if (from == NULL)
+					{
+						memset (out, 0, 6 * sizeof (gfloat));
+						continue;
+					}
+					out[0] = from->water[c];
+					out[1] = from->solid[c];
+					out[2] = from->sunk_water[c];
+					out[3] = from->sunk_solid[c];
+					out[4] = from->age[c];
+					out[5] = from->height[c];
+				}
+		}
+	self->stains = g_array_new (FALSE, FALSE, sizeof (Stain));
+	for (i = 0; i < floor->stains->len; i++)
+	{
+		const Stain *stain = &g_array_index (floor->stains, Stain, i);
+		const gfloat side = (gfloat) LRG_BLOOD_TILE;
+		const gfloat reach = 1.5f * MAX (stain->half[0], stain->half[1]) + 0.01f;
+
+		if (stain->water + stain->solid > 0.0f && fabsf (stain->u - ((gfloat) it->ix + 0.5f) * side) < 0.5f * side + reach
+		    && fabsf (stain->v - ((gfloat) it->iz + 0.5f) * side) < 0.5f * side + reach)
+			g_array_append_vals (self->stains, stain, 1);
+	}
+	return self;
+}
+
+void
+_lrg_blood_picture_free (BloodPicture *self)
+{
+	g_clear_object (&self->settings);
+	g_array_unref (self->stains);
+	g_free (self);
+}
+
+void
+lrg_blood_floor_draw_tile (LrgBloodFloor *self,
+                           guint          tile,
+                           guint          side,
+                           guint          first,
+                           guint          n_rows,
+                           guint8        *color,
+                           guint8        *normal,
+                           guint8        *orm)
+{
+	BloodPicture *picture;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self) && color != NULL && side > 0 && side <= 8192);
+
+	if (tile >= self->tiles->len)
+		return;
+	picture = _lrg_blood_picture_new (self, tile);
+	_lrg_blood_picture_paint (picture, side, first, n_rows, color, normal, orm);
+	_lrg_blood_picture_free (picture);
 }
 
 /* ==========================================================================

@@ -12,6 +12,7 @@
 #include <raylib.h>
 #include <rlgl.h>
 
+#include "../graphics/lrg-gpu-thread-private.h"
 #include "../graphics/lrg-hash-noise-private.h"
 #include "../graphics/lrg-material.h"
 #include "../person/lrg-person-component.h"
@@ -24,14 +25,15 @@
 #include "lrg-condition-private.h"
 #include "lrg-layers.h"
 #include "lrg-weight-component.h"
+#include "lrg-wound-private.h"
 #include "lrg-wound-component.h"
 #include "lrg-wound-settings-private.h"
 #include "lrg-wound-world-private.h"
 
-#define TILES_A_TIME (40) /* of stained cloth that are painted a frame, some 0.15 ms each */
 #define DENSITY     (1060.0)
 #define PICTURE     (512u)       /* pixels of a tile: 1.25 mm each */
-#define ROWS        (96u)        /* drawn a frame */
+#define VERTEX_BUFFERS (7u)      /* raylib's own number, the least a mesh has (rlgl.h, config.h) */
+#define PAINTING    (4u)         /* pictures that are painted at a time */
 #define MOST_FLOORS (64u)
 #define MOST_DUST   (64u)
 #define FALLS_FOR   (6.0f)       /* s until a drop that meets nothing is gone */
@@ -57,14 +59,23 @@ typedef struct
 } Dust;
 
 /* A tile as it is drawn. */
+/* A picture of a tile that a thread paints: nobody else touches it until @done. */
+typedef struct _Paint
+{
+	BloodPicture *from;
+	guint8       *pixels[3];
+	gboolean      done;
+	GMutex        lock;
+	GCond         ended;
+} Paint;
+
 typedef struct
 {
 	GrlTexture  *textures[3];
 	LrgMaterial *material;
-	guint8      *pixels[3];     /* while it is being drawn */
-	guint        row;
 	guint        version;       /* of what is on the card */
 	guint        coming;
+	struct _Paint *paint;       /* while it is being painted */
 } View;
 
 typedef struct
@@ -97,6 +108,7 @@ struct _WoundWorld
 	gdouble           rain;       /* m/s */
 	gdouble           looked;     /* s of our clock when the weather was asked */
 	gdouble           clock;
+	gdouble           drawn_at;   /* on it; below 0: never */
 	gdouble           rained;     /* m that the floors have not been told of */
 
 	WoundLandedFunc   landed;
@@ -106,12 +118,82 @@ struct _WoundWorld
 	LrgMaterial      *drop_look;
 	gfloat           drop_color[3];
 	guint            frame;
+	guint            painting;   /* pictures of floors */
+	gboolean         sent;       /* one of them, this frame */
+	gint64           made;       /* the frame somebody got a whole picture last */
 	GrlTexture       *puff;
+	gconstpointer     window;     /* whose all of these are, of _lrg_gpu_window_context() */
 };
 
 /* ==========================================================================
  * Making it
  * ========================================================================== */
+
+static void
+run_paint (gpointer data,
+           gpointer user_data)
+{
+	Paint *paint = data;
+
+	_lrg_blood_picture_paint (paint->from, PICTURE, 0, PICTURE, paint->pixels[0], paint->pixels[1], paint->pixels[2]);
+	g_mutex_lock (&paint->lock);
+	paint->done = TRUE;
+	g_cond_signal (&paint->ended);
+	g_mutex_unlock (&paint->lock);
+}
+
+static Paint *
+paint_new (LrgBloodFloor *floor,
+           guint          tile)
+{
+	static gsize        once = 0;
+	static GThreadPool *pool = NULL;
+	Paint              *paint = g_new0 (Paint, 1);
+	guint               i;
+
+	if (g_once_init_enter (&once))
+	{
+		pool = g_thread_pool_new (run_paint, NULL, 2, FALSE, NULL);
+		g_once_init_leave (&once, 1);
+	}
+	paint->from = _lrg_blood_picture_new (floor, tile);
+	for (i = 0; i < 3; i++)
+		paint->pixels[i] = g_malloc (4 * PICTURE * PICTURE);
+	g_mutex_init (&paint->lock);
+	g_cond_init (&paint->ended);
+	if (!g_thread_pool_push (pool, paint, NULL))
+		run_paint (paint, NULL);
+	return paint;
+}
+
+static gboolean
+paint_is_done (Paint *paint)
+{
+	gboolean done;
+
+	g_mutex_lock (&paint->lock);
+	done = paint->done;
+	g_mutex_unlock (&paint->lock);
+	return done;
+}
+
+/* Waits for the thread, if it is not done. */
+static void
+paint_free (Paint *paint)
+{
+	guint i;
+
+	g_mutex_lock (&paint->lock);
+	while (!paint->done)
+		g_cond_wait (&paint->ended, &paint->lock);
+	g_mutex_unlock (&paint->lock);
+	g_mutex_clear (&paint->lock);
+	g_cond_clear (&paint->ended);
+	_lrg_blood_picture_free (paint->from);
+	for (i = 0; i < 3; i++)
+		g_free (paint->pixels[i]);
+	g_free (paint);
+}
 
 static void
 view_free (gpointer data)
@@ -121,11 +203,9 @@ view_free (gpointer data)
 
 	if (view == NULL)
 		return;
+	g_clear_pointer (&view->paint, paint_free);
 	for (i = 0; i < 3; i++)
-	{
 		g_clear_object (&view->textures[i]);
-		g_free (view->pixels[i]);
-	}
 	g_clear_object (&view->material);
 	g_free (view);
 }
@@ -142,18 +222,60 @@ floor_free (gpointer data)
 }
 
 static void
+forget_texture (GrlTexture *texture)
+{
+	if (texture != NULL)
+		((Texture2D *) grl_texture_get_handle (texture))->id = 0;
+}
+
+/* Lets go of all that is on the card.  When the window it was made in is gone, it went with
+ * it, and its names may be somebody else's by now: those are forgotten, not deleted. */
+static void
+drop_pictures (WoundWorld *self)
+{
+	const gboolean gone = self->window != _lrg_gpu_window_context ();
+	guint          i;
+	guint          j;
+	guint          k;
+
+	for (i = 0; i < self->floors->len; i++)
+	{
+		Floor *floor = g_ptr_array_index (self->floors, i);
+
+		for (j = 0; gone && j < floor->views->len; j++)
+			for (k = 0; k < 3 && g_ptr_array_index (floor->views, j) != NULL; k++)
+				forget_texture (((View *) g_ptr_array_index (floor->views, j))->textures[k]);
+		g_ptr_array_set_size (floor->views, 0);
+	}
+	if (gone)
+	{
+		Model *model = self->square != NULL ? grl_model_get_handle (self->square) : NULL;
+
+		forget_texture (self->puff);
+		for (i = 0; model != NULL && i < (guint) model->meshCount; i++)
+		{
+			model->meshes[i].vaoId = 0;
+			for (k = 0; model->meshes[i].vboId != NULL && k < VERTEX_BUFFERS; k++)
+				model->meshes[i].vboId[k] = 0;
+		}
+	}
+	g_clear_object (&self->square);
+	g_clear_object (&self->puff);
+	self->window = NULL;
+}
+
+static void
 world_free (gpointer data)
 {
 	WoundWorld *self = data;
 
+	drop_pictures (self);
 	g_ptr_array_unref (self->users);
 	g_ptr_array_unref (self->floors);
 	g_array_unref (self->falling);
 	g_array_unref (self->dust);
 	g_clear_object (&self->settings);
-	g_clear_object (&self->square);
 	g_clear_object (&self->drop_look);
-	g_clear_object (&self->puff);
 	g_free (self->ground);
 	g_free (self);
 }
@@ -287,6 +409,7 @@ _lrg_wound_world_join (LrgWorld3D *world,
 		self->dust = g_array_new (FALSE, FALSE, sizeof (Dust));
 		self->ground = g_strdup ("concrete");
 		self->looked = -1e9;
+		self->drawn_at = -1.0;
 		look_at_world (self);
 		g_object_set_data_full (G_OBJECT (world), "lrg-wound-world", self, world_free);
 	}
@@ -345,17 +468,26 @@ _lrg_wound_world_set_ground (WoundWorld   *self,
 	self->joint_width = joint_width;
 }
 
-guint
-_lrg_wound_world_get_tiles (WoundWorld *self,
-                            guint       who)
+void
+_lrg_wound_world_was_drawn (WoundWorld *self)
 {
-	/* a shirt or trousers, and skin */
-	const guint cloths = MAX (2 * _lrg_wound_world_get_n_users (self), 1);
+	self->drawn_at = self->clock;
+}
 
-	if (cloths <= TILES_A_TIME)
-		return TILES_A_TIME / cloths;
-	/* more of them than tiles: by turns */
-	return (self->frame + who) % (cloths / TILES_A_TIME + 1) == 0 ? 1 : 0;
+/* One whole picture a frame for all of them: the others wait for their turn. */
+gboolean
+_lrg_wound_world_may_make (WoundWorld *self)
+{
+	if (self->made == (gint64) self->frame + 1)
+		return FALSE;
+	self->made = (gint64) self->frame + 1;
+	return TRUE;
+}
+
+gboolean
+_lrg_wound_world_is_drawn (WoundWorld *self)
+{
+	return self->drawn_at >= 0.0 && self->clock - self->drawn_at < 1.0;
 }
 
 gpointer const *
@@ -735,63 +867,60 @@ make_square (void)
 static View *
 view_new (void)
 {
-	static const LrgMaterialSlot slots[3] = { LRG_MATERIAL_SLOT_ALBEDO, LRG_MATERIAL_SLOT_NORMAL, LRG_MATERIAL_SLOT_ORM };
-	View                        *view = g_new0 (View, 1);
-	guint                        i;
+	View *view = g_new0 (View, 1);
 
 	view->material = lrg_material_new ();
-	for (i = 0; i < 3; i++)
-	{
-		g_autofree guint8   *nothing = g_malloc0 (4 * PICTURE * PICTURE);
-		g_autoptr(GrlImage)  made = grl_image_new_from_pixels (PICTURE, PICTURE, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, nothing);
-
-		view->textures[i] = grl_texture_new_from_image (made);
-		if (view->textures[i] == NULL)
-			continue;
-		grl_texture_gen_mipmaps (view->textures[i]);
-		grl_texture_set_filter (view->textures[i], GRL_TEXTURE_FILTER_ANISOTROPIC_8X);
-		lrg_material_set_texture (view->material, slots[i], view->textures[i]);
-	}
 	lrg_material_set_roughness (view->material, 1.0f);
 	lrg_material_set_metallic (view->material, 1.0f);
 	lrg_material_set_blend_mode (view->material, LRG_MATERIAL_BLEND_ALPHA);
 	return view;
 }
 
-/* Draws some rows of a tile that changed; on the card when all of them are done. */
+/* Has a tile that changed painted, and brings it to the card when that is done: one picture
+ * a frame, so that many who bleed do not come all at once. */
 static void
-follow (Floor *floor,
-        guint  tile,
-        View  *view)
+follow (WoundWorld *self,
+        Floor      *floor,
+        guint       tile,
+        View       *view)
 {
-	guint version = 0;
-	guint i;
+	static const LrgMaterialSlot slots[3] = { LRG_MATERIAL_SLOT_ALBEDO, LRG_MATERIAL_SLOT_NORMAL, LRG_MATERIAL_SLOT_ORM };
+	guint                        version = 0;
+	guint                        i;
 
-	(void) lrg_blood_floor_get_tile (floor->floor, tile, NULL, NULL, &version);
-	if (view->pixels[0] == NULL)
+	if (view->paint == NULL)
 	{
-		if (version == view->version)
+		(void) lrg_blood_floor_get_tile (floor->floor, tile, NULL, NULL, &version);
+		if (version == view->version || self->painting >= PAINTING)
 			return;
-		for (i = 0; i < 3; i++)
-			view->pixels[i] = g_malloc (4 * PICTURE * PICTURE);
-		view->row = 0;
 		view->coming = version;
+		view->paint = paint_new (floor->floor, tile);
+		self->painting++;
+		return;
 	}
-	lrg_blood_floor_draw_tile (floor->floor, tile, PICTURE, view->row, view->version == 0 ? PICTURE : ROWS, view->pixels[0], view->pixels[1], view->pixels[2]);
-	view->row += view->version == 0 ? PICTURE : ROWS;
-	if (view->row < PICTURE)
+	if (self->sent || !paint_is_done (view->paint))
 		return;
 	for (i = 0; i < 3; i++)
 	{
-		if (view->textures[i] != NULL)
+		if (view->textures[i] == NULL)
 		{
-			rlUpdateTexture (((Texture2D *) grl_texture_get_handle (view->textures[i]))->id, 0, 0, PICTURE, PICTURE, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
-			                 view->pixels[i]);
+			g_autoptr(GrlImage) made = grl_image_new_from_pixels (PICTURE, PICTURE, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, view->paint->pixels[i]);
+
+			view->textures[i] = grl_texture_new_from_image (made);
+			if (view->textures[i] == NULL)
+				continue;
 			grl_texture_gen_mipmaps (view->textures[i]);
+			grl_texture_set_filter (view->textures[i], GRL_TEXTURE_FILTER_ANISOTROPIC_8X);
+			lrg_material_set_texture (view->material, slots[i], view->textures[i]);
+			continue;
 		}
-		g_clear_pointer (&view->pixels[i], g_free);
+		rlUpdateTexture (((Texture2D *) grl_texture_get_handle (view->textures[i]))->id, 0, 0, PICTURE, PICTURE, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+		                 view->paint->pixels[i]);
+		grl_texture_gen_mipmaps (view->textures[i]);
 	}
+	g_clear_pointer (&view->paint, paint_free);
 	view->version = view->coming;
+	self->sent = TRUE;
 }
 
 static void
@@ -854,7 +983,7 @@ collect_floor (WoundWorld    *self,
 		view = g_ptr_array_index (floor->views, i);
 		if (view == NULL)
 			view = floor->views->pdata[i] = view_new ();
-		follow (floor, i, view);
+		follow (self, floor, i, view);
 		if (view->version == 0)
 			continue;
 		item.material = view->material;
@@ -994,8 +1123,26 @@ _lrg_wound_world_collect (WoundWorld    *self,
 	guint i;
 	guint k;
 
-	if (!IsWindowReady ())
+	if (!IsWindowReady () || _lrg_gpu_window_context () == NULL)
 		return;
+	if (self->window != _lrg_gpu_window_context ())
+		drop_pictures (self);
+	self->window = _lrg_gpu_window_context ();
+	self->sent = FALSE;
+	self->made = 0;
+	/* also those that are done and not looked at now: they hold up nobody */
+	self->painting = 0;
+	for (i = 0; i < self->floors->len; i++)
+	{
+		const Floor *floor = g_ptr_array_index (self->floors, i);
+
+		for (k = 0; k < floor->views->len; k++)
+		{
+			const View *view = g_ptr_array_index (floor->views, k);
+
+			self->painting += view != NULL && view->paint != NULL && !paint_is_done (view->paint);
+		}
+	}
 	if (self->floors->len > 0 && self->square == NULL)
 		self->square = make_square ();
 	for (i = 0; i < self->floors->len && self->square != NULL; i++)

@@ -284,6 +284,87 @@ test_street (void)
 	close_street (&street);
 }
 
+/* People who come and go, change clothes and rules, are saved, loaded and asked, while
+ * their cloth is worked on by other threads.  What this holds is told by ThreadSanitizer
+ * (make test-threads); without it, that all blood is there. */
+static void
+test_changes (void)
+{
+	Street                 street;
+	g_autofree gchar      *person = g_build_filename (folder, "somebody.person.yaml", NULL);
+	g_autofree gchar      *outfit = g_build_filename (folder, "somebody.outfit.yaml", NULL);
+	g_autofree gchar      *coat = g_build_filename (folder, "coat.outfit.yaml", NULL);
+	const guint            rounds = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 40 : 120;
+	guint                  i;
+
+	g_assert_true (g_file_set_contents (coat, "worn:\n  - {name: shirt, layers: cotton 0.25 mm, covers: upper-arm*, part: sleeve}\n"
+	                                          "  - {name: coat, layers: wool 3 mm, covers: chest upper-arm*, part: sleeve}\n", -1, NULL));
+	open_street (&street, 6, TRUE);
+	for (i = 0; i < 6; i++)
+		g_assert_cmpuint (shoot (&street, i), >=, 1);
+	for (i = 0; i < rounds; i++)
+	{
+		const guint        k = i % 6;
+		LrgWoundComponent *who = street.who[k];
+		LrgWoundLedger     l;
+
+		let_go_on (&street, 0.05, 1.0 / 60.0);
+		switch (i % 9)
+		{
+		case 0:
+			g_object_set (who, "outfit-path", i % 2 == 0 ? coat : outfit, NULL);
+			break;
+		case 1:
+			lrg_wound_settings_set_constant (lrg_wound_component_get_settings (who), "seep", 1e-5 * (i % 17 + 1));
+			break;
+		case 2:
+			(void) shoot (&street, k);
+			break;
+		case 3:
+			g_object_set (street.rules, "soaking", i % 2 == 0 ? LRG_WOUND_SWITCH_OFF : LRG_WOUND_SWITCH_ON, NULL);
+			break;
+		case 4:
+		{
+			g_autoptr(GBytes) bytes = lrg_wound_component_save (who);
+
+			g_assert_true (lrg_wound_component_load (who, bytes, NULL));
+			break;
+		}
+		case 5:
+		{
+			/* one goes in the middle of it, and another comes */
+			g_autoptr(LrgEntity3D)       entity = lrg_entity3d_new_with_name ("another");
+			g_autoptr(LrgPersonComponent) looks = lrg_person_component_new (person);
+			const gfloat                 at[3] = { 0.0f, 0.0f, 1.5f * (gfloat) k };
+
+			lrg_world3d_remove_entity (street.world, lrg_component_get_entity (LRG_COMPONENT (who)));
+			g_object_unref (who);
+			street.who[k] = lrg_wound_component_new ();
+			g_object_set (street.who[k], "outfit-path", outfit, NULL);
+			lrg_entity3d_add_component (entity, LRG_COMPONENT (looks));
+			lrg_entity3d_add_component (entity, LRG_COMPONENT (street.who[k]));
+			lrg_entity3d_set_position (entity, at);
+			lrg_world3d_add_entity (street.world, entity);
+			lrg_world3d_step (street.world, 1.0f / 60.0f);
+			(void) shoot (&street, k);
+			break;
+		}
+		case 6:
+			lrg_wound_component_wet (who, 0, 0.5);
+			break;
+		case 7:
+			lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (street.world)), "bleeding", i % 2 == 0 ? LRG_SUBSTANCE_SWITCH_OFF : LRG_SUBSTANCE_SWITCH_ON);
+			break;
+		default:
+			lrg_wound_component_get_ledger (who, &l);
+			g_assert_true (isfinite (l.lost + l.clothes + l.skin + l.dried + l.unseen));
+			break;
+		}
+	}
+	g_unlink (coat);
+	close_street (&street);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -300,6 +381,7 @@ main (int    argc,
 	g_test_add_func ("/wound-level/players", test_players);
 	g_test_add_func ("/wound-level/gun", test_gun);
 	g_test_add_func ("/wound-level/steps", test_steps);
+	g_test_add_func ("/wound-level/changes", test_changes);
 	g_test_add_func ("/wound-level/street", test_street);
 	status = g_test_run ();
 	drop_files ();

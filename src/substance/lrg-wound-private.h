@@ -11,6 +11,7 @@
 
 #include "lrg-anatomy.h"
 #include "lrg-bleeding.h"
+#include "lrg-blood.h"
 
 G_BEGIN_DECLS
 
@@ -85,5 +86,24 @@ void      _lrg_blood_look_color         (const LrgBloodLook  *look,
                                          gfloat               fade,
                                          const gfloat        *under,
                                          gfloat              *color);
+
+/* What a picture of a tile of a floor needs, taken from it at once: made on the thread of
+ * the floor, painted with on any. */
+typedef struct _BloodPicture BloodPicture;
+
+G_GNUC_INTERNAL
+BloodPicture *_lrg_blood_picture_new    (LrgBloodFloor       *floor,
+                                         guint                tile);
+G_GNUC_INTERNAL
+void      _lrg_blood_picture_free       (BloodPicture        *self);
+/* As lrg_blood_floor_draw_tile() has it. */
+G_GNUC_INTERNAL
+void      _lrg_blood_picture_paint      (const BloodPicture  *self,
+                                         guint                side,
+                                         guint                first,
+                                         guint                n_rows,
+                                         guint8              *color,
+                                         guint8              *normal,
+                                         guint8              *orm);
 
 G_END_DECLS

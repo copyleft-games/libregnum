@@ -79,11 +79,14 @@ void        _lrg_wound_world_collect_dome (WoundWorld       *self,
                                            LrgRenderList    *list);
 G_GNUC_INTERNAL
 guint       _lrg_wound_world_get_n_users (WoundWorld       *self);
-/* How many tiles of its picture a garment may paint in this frame, so that all of a level
- * together stay below a few milliseconds; @who: a number of its own. */
+/* Somebody of this level was asked for a picture now; and whether that was so within the
+ * last second. */
 G_GNUC_INTERNAL
-guint       _lrg_wound_world_get_tiles  (WoundWorld       *self,
-                                         guint             who);
+void        _lrg_wound_world_was_drawn  (WoundWorld       *self);
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_world_may_make   (WoundWorld       *self);
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_world_is_drawn   (WoundWorld       *self);
 G_GNUC_INTERNAL
 void        _lrg_wound_world_set_landed (WoundWorld       *self,
                                          WoundLandedFunc   func,

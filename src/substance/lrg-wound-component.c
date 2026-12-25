@@ -9,6 +9,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <raylib.h>
 
 #include "../animation/lrg-rig-private.h"
 #include "../person/lrg-person-component-private.h"
@@ -29,7 +30,8 @@
 #define DENSITY      (1060.0)
 #define MOST_SKINS   (4u)
 #define LONGEST      (0.5)            /* s: a step of drops on skin */
-#define MOST_CLOTHS  (32u)
+#define MOST_OVER    (8u)
+#define TILES_A_TIME (64u)            /* of a picture that are painted at a time */
 #define NEAR_SKIN    (0.035f)         /* m from a hem to the skin below it */
 #define SAVE_DROP    "((ddd)(ddd)d)"
 #define SAVE_CLOTH   "(ydddayay)"
@@ -95,28 +97,42 @@ typedef struct
 	gdouble  carried;
 } Sole;
 
+/* One cloth of a ClothJob. */
+typedef struct
+{
+	WoundCloth *cloth;           /* nobody else touches it but by _add() and _add_hole() */
+	guint       garment;         /* its number; G_MAXUINT for skin */
+	WoundCloth *over[MOST_OVER]; /* what lies on it, from the inside out */
+	guint       n_over;
+	gboolean    outside;         /* rain falls on it */
+	gboolean    shown;
+	/* what came of it */
+	gdouble     drip;
+	gdouble     washed;
+	gfloat      at[3];
+} ClothWork;
+
 /*
- * What a person's cloth does between two frames, on a thread of its own: the soaking,
- * running, drying and painting of all their garments and skin.  While it runs nobody
- * touches those cloths; blood and holes that come meanwhile wait in them.  What dripped
- * comes back here and is let go on the thread of the level.
+ * What a person's cloth does for a while, on a thread of its own: the soaking, running,
+ * drying and painting of all their garments and skin.  All it needs is in here, and it
+ * writes only here and into those cloths; the thread of the level puts blood and holes
+ * into them meanwhile, which wait there (lrg-wound-cloth.c), and reads the results when it
+ * has seen under @lock that @running is over.
  */
 typedef struct
 {
-	LrgWoundComponent *who;          /* only while it runs: the component waits for it */
-	gdouble            dt;
-	gdouble            drying;
-	gdouble            rain;
-	gfloat             gravity[3];
-	gfloat            *pose;         /* 16 a bone */
-	guint              n_bones;
-	guint              side;         /* of a picture, 0: nothing is drawn */
-	guint              tiles;        /* that may be painted */
-	gdouble            drip[MOST_CLOTHS];
-	gfloat             at[MOST_CLOTHS][3];
-	gboolean           running;
-	GMutex             lock;
-	GCond              done;
+	GArray  *work;         /* ClothWork */
+	gdouble  dt;
+	gdouble  drying;
+	gdouble  rain;
+	gfloat   gravity[3];
+	gfloat  *pose;         /* 16 a bone; nullable */
+	guint    n_bones;
+	guint    side;         /* of a picture, 0: nothing is drawn */
+	guint    tiles;        /* that may be painted */
+	gboolean running;
+	GMutex   lock;
+	GCond    done;
 } ClothJob;
 
 /* A hand that is held on a wound. */
@@ -173,7 +189,9 @@ struct _LrgWoundComponent
 
 	ClothJob         *job;            /* nullable: cloth that is worked out beside us */
 	gdouble           coarse;         /* 1: as near as can be .. 0: nobody looks */
-	gdouble           seen_at;        /* our clock when it was last drawn */
+	gdouble           real_clock;     /* s, whatever the speed of the blood */
+	gdouble           seen_at;        /* the same when it was drawn last, below 0: never */
+	gboolean          warm;           /* shapes were asked for */
 	gdouble           owed;           /* s of cloth that the job has not had */
 	gdouble           owed_rain;
 };
@@ -198,6 +216,8 @@ static guint signals[N_SIGNALS];
  * What holds for somebody
  * ========================================================================== */
 
+static void wait_for_cloth (LrgWoundComponent *self);
+
 static LrgWoundSettings *
 get_rules (LrgWoundComponent *self)
 {
@@ -212,6 +232,7 @@ get_rules (LrgWoundComponent *self)
 	{
 		guint i;
 
+		wait_for_cloth (self);
 		g_clear_object (&self->rules);
 		self->rules = lrg_wound_settings_new_resolved (entity != NULL ? G_OBJECT (entity) : G_OBJECT (world), self->own, level, project);
 		memcpy (self->serials, now, sizeof now);
@@ -760,71 +781,55 @@ hit_after (LrgWoundComponent *self)
 	return n;
 }
 
-/* The soaking of one person, on whatever thread: it may not touch anything else of them. */
-static void
-soak_cloth (ClothJob *job)
-{
-	LrgWoundComponent *self = job->who;
-	guint              i;
-	guint              k;
-
-	for (i = 0; i < self->garments->len && i < MOST_CLOTHS; i++)
-	{
-		Garment *garment = &g_array_index (self->garments, Garment, i);
-
-		if (garment->cloth == NULL)
-			continue;
-		_lrg_wound_cloth_set_gravity (garment->cloth, job->gravity);
-		if (job->n_bones > 0)
-			_lrg_wound_cloth_set_pose (garment->cloth, job->pose, job->n_bones);
-		/* it rains on what is outside */
-		for (k = i + 1; job->rain > 0.0 && k < self->garments->len && !lies_over (self, k, i); k++)
-			;
-		if (job->rain > 0.0 && k == self->garments->len)
-			self->unseen += _lrg_wound_cloth_rain (garment->cloth, job->rain);
-		_lrg_wound_cloth_advance (garment->cloth, job->dt, job->drying, &job->drip[i], job->at[i]);
-		/* into what lies over it */
-		for (k = i + 1; k < self->garments->len; k++)
-		{
-			WoundCloth *over = g_array_index (self->garments, Garment, k).cloth;
-
-			if (over == NULL)
-				continue;
-			_lrg_wound_cloth_pass (garment->cloth, over, job->dt);
-			/* through wax nothing goes on */
-			if (!_lrg_wound_cloth_drinks (over))
-				break;
-		}
-		(void) _lrg_wound_cloth_prepare (garment->cloth, garment->part >= 0 ? job->side : 0, job->tiles);
-	}
-	for (i = 0; i < self->skins->len; i++)
-	{
-		Skin   *skin = g_ptr_array_index (self->skins, i);
-		gdouble off = 0.0;
-		gfloat  at[3];
-
-		if (job->rain > 0.0)
-			self->unseen += _lrg_wound_cloth_rain (skin->stain, job->rain);
-		_lrg_wound_cloth_advance (skin->stain, job->dt, job->drying, &off, at);
-		self->unseen += off;
-		(void) _lrg_wound_cloth_prepare (skin->stain, job->side, job->tiles);
-	}
-}
-
 static void
 run_cloth (gpointer data,
            gpointer user_data)
 {
 	ClothJob *job = data;
+	guint     i;
+	guint     k;
 
-	soak_cloth (job);
+	for (i = 0; i < job->work->len; i++)
+	{
+		ClothWork *work = &g_array_index (job->work, ClothWork, i);
+
+		_lrg_wound_cloth_set_gravity (work->cloth, job->gravity);
+		if (job->n_bones > 0 && work->garment != G_MAXUINT)
+			_lrg_wound_cloth_set_pose (work->cloth, job->pose, job->n_bones);
+		if (job->rain > 0.0 && work->outside)
+			work->washed = _lrg_wound_cloth_rain (work->cloth, job->rain);
+		_lrg_wound_cloth_advance (work->cloth, job->dt, job->drying, &work->drip, work->at);
+		for (k = 0; k < work->n_over; k++)
+			_lrg_wound_cloth_pass (work->cloth, work->over[k], job->dt);
+	}
+	for (i = 0; i < job->work->len; i++)
+	{
+		ClothWork *work = &g_array_index (job->work, ClothWork, i);
+
+		if (work->shown)
+			(void) _lrg_wound_cloth_prepare (work->cloth, job->side, job->tiles);
+	}
 	g_mutex_lock (&job->lock);
 	job->running = FALSE;
 	g_cond_signal (&job->done);
 	g_mutex_unlock (&job->lock);
 }
 
-/* Lets what is being worked out beside us come to its end. */
+/* Whether nobody works on the cloths. */
+static gboolean
+cloth_rests (LrgWoundComponent *self)
+{
+	gboolean running;
+
+	if (self->job == NULL)
+		return TRUE;
+	g_mutex_lock (&self->job->lock);
+	running = self->job->running;
+	g_mutex_unlock (&self->job->lock);
+	return !running;
+}
+
+/* Lets what is being worked out beside us come to its end, and takes what came of it. */
 static void
 wait_for_cloth (LrgWoundComponent *self)
 {
@@ -837,86 +842,127 @@ wait_for_cloth (LrgWoundComponent *self)
 	while (job->running)
 		g_cond_wait (&job->done, &job->lock);
 	g_mutex_unlock (&job->lock);
-	for (i = 0; i < self->garments->len && i < MOST_CLOTHS; i++)
+	self->job = NULL;
+	for (i = 0; i < job->work->len; i++)
 	{
-		Garment *garment = &g_array_index (self->garments, Garment, i);
+		const ClothWork *work = &g_array_index (job->work, ClothWork, i);
 
-		if (garment->cloth == NULL)
-			continue;
-		_lrg_wound_cloth_hand_over (garment->cloth);
-		if (job->drip[i] > 0.0)
+		self->unseen += work->washed;
+		if (work->garment == G_MAXUINT)
+			self->unseen += work->drip;
+		else if (work->drip > 0.0)
 		{
-			memcpy (garment->hem.at, job->at[i], sizeof garment->hem.at);
-			garment->hem.bone = _lrg_anatomy_find_bone (self->anatomy, job->at[i]);
-			garment->hem.mass += job->drip[i];
+			Gather *hem = &g_array_index (self->garments, Garment, work->garment).hem;
+
+			memcpy (hem->at, work->at, sizeof hem->at);
+			hem->bone = _lrg_anatomy_find_bone (self->anatomy, work->at);
+			hem->mass += work->drip;
 		}
 	}
-	for (i = 0; i < self->skins->len; i++)
-		_lrg_wound_cloth_hand_over (((Skin *) g_ptr_array_index (self->skins, i))->stain);
 	g_mutex_clear (&job->lock);
 	g_cond_clear (&job->done);
+	g_array_unref (job->work);
 	g_free (job->pose);
 	g_free (job);
-	self->job = NULL;
 }
 
-/* Hands the cloth to a thread of its own; it is taken back in the next frame. */
+/* The threads for cloth, of all levels. */
+static GThreadPool *
+cloth_pool (void)
+{
+	static gsize        once = 0;
+	static GThreadPool *pool = NULL;
+
+	if (g_once_init_enter (&once))
+	{
+		pool = g_thread_pool_new (run_cloth, NULL, 3, FALSE, NULL);
+		g_once_init_leave (&once, 1);
+	}
+	return pool;
+}
+
+/* Hands the cloth to a thread, when its time has come.  What came of the last time is
+ * taken then and not before, however fast that thread was: the level goes the same way on
+ * each machine. */
 static void
 soak_on (LrgWoundComponent *self,
          gdouble            dt,
          const gfloat      *pose,
          guint              n)
 {
-	static gsize        once = 0;
-	static GThreadPool *pool = NULL;
-	ClothJob           *job;
-	gboolean            any = FALSE;
-	guint               i;
+	/* near: as often as a second in twenty, many who bleed less often; one that nobody
+	 * sees each second */
+	const gdouble near_by = CLAMP (0.05 * _lrg_wound_world_get_n_users (self->world) / 4.0, 0.05, 0.5);
+	const gdouble each = near_by + (1.0 - self->coarse) * (1.0 - near_by);
+	ClothJob     *job;
+	guint         i;
+	guint         k;
 
 	self->owed += dt;
 	self->owed_rain += get_rain (self, dt, pose, n);
-	/* one that nobody sees is worked out seldom; and many who bleed less often than one */
-	if (self->owed < MAX (0.05, (1.0 - self->coarse) * 0.5) * MAX (0.25 * _lrg_wound_world_get_n_users (self->world), 1.0) - 1e-4)
+	if (self->owed < each - 1e-4)
 		return;
-	for (i = 0; i < self->garments->len; i++)
-		any |= g_array_index (self->garments, Garment, i).cloth != NULL;
-	any = any || self->skins->len > 0;
-	if (!any)
+	wait_for_cloth (self);
+	job = g_new0 (ClothJob, 1);
+	job->work = g_array_new (FALSE, TRUE, sizeof (ClothWork));
+	for (i = 0; i < self->garments->len + self->skins->len; i++)
 	{
+		const gboolean is_skin = i >= self->garments->len;
+		Garment       *garment = is_skin ? NULL : &g_array_index (self->garments, Garment, i);
+		ClothWork      work;
+
+		memset (&work, 0, sizeof work);
+		work.cloth = is_skin ? ((Skin *) g_ptr_array_index (self->skins, i - self->garments->len))->stain : garment->cloth;
+		if (work.cloth == NULL)
+			continue;
+		work.garment = is_skin ? G_MAXUINT : i;
+		work.shown = is_skin || garment->part >= 0;
+		work.outside = TRUE;
+		for (k = i + 1; !is_skin && k < self->garments->len; k++)
+		{
+			WoundCloth *over = get_cloth (self, k);
+
+			if (lies_over (self, k, i))
+				work.outside = FALSE;
+			if (over == NULL || work.n_over == MOST_OVER)
+				continue;
+			work.over[work.n_over++] = over;
+			/* through wax nothing goes on */
+			if (!_lrg_wound_cloth_drinks (over))
+				break;
+		}
+		_lrg_wound_cloth_set_apart (work.cloth);
+		_lrg_wound_cloth_hand_over (work.cloth);
+		g_array_append_val (job->work, work);
+	}
+	if (job->work->len == 0)
+	{
+		g_array_unref (job->work);
+		g_free (job);
 		self->owed = self->owed_rain = 0.0;
 		return;
 	}
-	if (g_once_init_enter (&once))
-	{
-		pool = g_thread_pool_new (run_cloth, NULL, 3, FALSE, NULL);
-		g_once_init_leave (&once, 1);
-	}
-	job = g_new0 (ClothJob, 1);
-	job->who = self;
 	job->dt = self->owed;
 	job->rain = self->owed_rain;
 	job->drying = _lrg_wound_world_get_drying (self->world) * _lrg_wound_settings_k (self->rules, WOUND_K_POOL_DRYING);
 	memcpy (job->gravity, _lrg_wound_world_get_gravity (self->world), sizeof job->gravity);
-	job->pose = pose != NULL ? g_memdup2 (pose, 16 * sizeof (gfloat) * MAX (n, 1u)) : NULL;
-	job->n_bones = pose != NULL ? n : 0;
-	/* near and seen: all of the picture; far or unseen: a coarse one, and few tiles */
-	if (lrg_wound_settings_get_level (self->rules) != LRG_WOUND_LEVEL_NONE)
+	if (pose != NULL && n > 0)
 	{
-		job->side = self->coarse > 0.5 && hit_after (self) < _lrg_wound_settings_limit (self->rules, WOUND_LIMIT_PEOPLE) ? 4096
-		            : self->coarse > 0.0 ? 1024 : 256;
-		job->tiles = _lrg_wound_world_get_tiles (self->world, (guint) ((gsize) self >> 6));
+		job->pose = g_memdup2 (pose, 16 * sizeof (gfloat) * n);
+		job->n_bones = n;
+	}
+	/* near and seen: all of the picture; far or unseen: a coarse one */
+	if (self->seen_at >= 0.0 && lrg_wound_settings_get_level (self->rules) != LRG_WOUND_LEVEL_NONE)
+	{
+		job->side = self->coarse > 0.5 && hit_after (self) < _lrg_wound_settings_limit (self->rules, WOUND_LIMIT_PEOPLE) ? 4096 : 512;
+		job->tiles = TILES_A_TIME;
 	}
 	self->owed = self->owed_rain = 0.0;
-	for (i = 0; i < self->garments->len && i < MOST_CLOTHS; i++)
-		if (g_array_index (self->garments, Garment, i).cloth != NULL)
-			_lrg_wound_cloth_set_apart (g_array_index (self->garments, Garment, i).cloth);
-	for (i = 0; i < self->skins->len; i++)
-		_lrg_wound_cloth_set_apart (((Skin *) g_ptr_array_index (self->skins, i))->stain);
-	self->job = job;
 	job->running = TRUE;
 	g_mutex_init (&job->lock);
 	g_cond_init (&job->done);
-	if (!g_thread_pool_push (pool, job, NULL))
+	self->job = job;
+	if (!g_thread_pool_push (cloth_pool (), job, NULL))
 		run_cloth (job, NULL);
 }
 
@@ -1642,6 +1688,78 @@ lrg_wound_component_world_exited (LrgComponent *component,
 	self->home = NULL;
 }
 
+typedef struct
+{
+	guint    part;
+	gboolean worn;
+} WarmPart;
+
+/* The shapes of what a bullet may hit, before one does. */
+typedef struct
+{
+	LrgPerson  *person;
+	LrgAnatomy *anatomy;
+	GArray     *parts;       /* WarmPart */
+	gboolean    pictures;
+} Warmth;
+
+static void
+run_warmth (gpointer data,
+            gpointer user_data)
+{
+	Warmth *warmth = data;
+	guint   i;
+
+	for (i = 0; i < warmth->parts->len; i++)
+	{
+		const WarmPart *part = &g_array_index (warmth->parts, WarmPart, i);
+
+		_lrg_wound_cloth_prewarm (warmth->person, part->part, part->worn ? warmth->anatomy : NULL, warmth->pictures);
+	}
+	g_object_unref (warmth->person);
+	g_object_unref (warmth->anatomy);
+	g_array_unref (warmth->parts);
+	g_free (warmth);
+}
+
+/* Once for each person, on a thread: all who look the same share it. */
+static void
+prewarm (LrgWoundComponent *self)
+{
+	static gsize        once = 0;
+	static GThreadPool *pool = NULL;
+	LrgPerson          *person = get_look (self);
+	Warmth             *warmth;
+	guint               i;
+
+	if (self->warm || person == NULL || !lrg_wound_settings_is_shown (self->rules, LRG_WOUND_PART_SOAKING))
+		return;
+	self->warm = TRUE;
+	if (g_once_init_enter (&once))
+	{
+		pool = g_thread_pool_new (run_warmth, NULL, 1, FALSE, NULL);
+		g_once_init_leave (&once, 1);
+	}
+	warmth = g_new0 (Warmth, 1);
+	warmth->person = g_object_ref (person);
+	warmth->anatomy = g_object_ref (get_anatomy (self));
+	warmth->parts = g_array_new (FALSE, FALSE, sizeof (WarmPart));
+	warmth->pictures = IsWindowReady ();
+	for (i = 0; i < lrg_person_get_n_parts (person); i++)
+	{
+		LrgMaterial *material = lrg_person_get_part_material (person, i);
+		WarmPart     part = { i, FALSE };
+		guint        k;
+
+		for (k = 0; k < lrg_outfit_get_n (get_outfit (self)); k++)
+			part.worn |= find_part (person, lrg_outfit_get_part (self->outfit, k)) == (gint) i;
+		if (part.worn || (material != NULL && g_strcmp0 (lrg_material_get_name (material), "skin") == 0))
+			g_array_append_val (warmth->parts, part);
+	}
+	if (!g_thread_pool_push (pool, warmth, NULL))
+		run_warmth (warmth, NULL);
+}
+
 /* The drops of a save, onto the skin they ran on. */
 static void
 put_back (LrgWoundComponent *self,
@@ -1695,11 +1813,12 @@ lrg_wound_component_late_update (LrgComponent *component,
 	if (entity == NULL || self->world == NULL || !(delta > 0.0f) || !isfinite (delta) || !_lrg_wound_settings_wounds (get_rules (self)))
 		return;
 	(void) get_person (self);
-	wait_for_cloth (self);
+	prewarm (self);
 	dt = delta * _lrg_wound_settings_speed (self->rules);
 	self->clock += dt;
-	/* nobody looked for a while: it may be worked out coarsely */
-	if (self->clock - self->seen_at > 1.0)
+	self->real_clock += delta;
+	/* others are drawn, and this one has not been for a while */
+	if (_lrg_wound_world_is_drawn (self->world) && self->real_clock - self->seen_at > 1.0)
 		self->coarse = 0.0;
 	if (self->mouths->len > 0 || _lrg_wound_world_is_led_by (self->world, self))
 		_lrg_wound_world_set_settings (self->world, self->rules, self);
@@ -1764,6 +1883,7 @@ lrg_wound_component_collect_render (LrgComponent  *component,
 	LrgWoundComponent *self = LRG_WOUND_COMPONENT (component);
 	LrgEntity3D       *entity = lrg_component_get_entity (component);
 	const gfloat      *entity_at = entity != NULL ? lrg_entity3d_peek_world_matrix (entity) + 12 : NULL;
+	gboolean           news;
 	guint              i;
 	guint              k;
 
@@ -1792,16 +1912,30 @@ lrg_wound_component_collect_render (LrgComponent  *component,
 	if (get_person (self) == NULL || get_look (self) == NULL)
 		return;
 	{
-		/* how near it is, for how finely it is worked out and painted */
-		gfloat  eye[3];
-		gdouble far = 0.0;
+		/* how near it is and whether it is in the picture at all, for how finely it is
+		 * worked out and painted */
+		LrgRenderItem item;
+		gfloat        eye[3];
+		gdouble       far = 0.0;
 
-		lrg_render_list_get_eye (list, eye);
+		lrg_render_item_init (&item);
 		for (k = 0; k < 3; k++)
-			far += pow ((gdouble) eye[k] - entity_at[k], 2.0);
-		self->coarse = CLAMP (2.0 - sqrt (far) / 9.0, 0.0, 1.0);
-		self->seen_at = self->clock;
+		{
+			(&item.bounds.min.x)[k] = entity_at[k] - (k == 1 ? 0.5f : 1.2f);
+			(&item.bounds.max.x)[k] = entity_at[k] + (k == 1 ? 2.2f : 1.2f);
+		}
+		_lrg_wound_world_was_drawn (self->world);
+		if (lrg_render_list_accepts (list, &item))
+		{
+			lrg_render_list_get_eye (list, eye);
+			for (k = 0; k < 3; k++)
+				far += pow ((gdouble) eye[k] - entity_at[k], 2.0);
+			self->coarse = CLAMP (2.0 - sqrt (far) / 12.0, 0.0, 1.0);
+			self->seen_at = self->real_clock;
+		}
 	}
+	/* new pictures only while nobody paints; the last ones stay until then */
+	news = cloth_rests (self);
 	for (i = 0; i < self->garments->len + self->skins->len; i++)
 	{
 		Garment     *garment = i < self->garments->len ? &g_array_index (self->garments, Garment, i) : NULL;
@@ -1811,7 +1945,7 @@ lrg_wound_component_collect_render (LrgComponent  *component,
 
 		if (cloth == NULL || (garment != NULL && garment->part < 0))
 			continue;
-		material = _lrg_wound_cloth_has_news (cloth) ? _lrg_wound_cloth_draw (cloth) : _lrg_wound_cloth_get_material (cloth);
+		material = news && (!_lrg_wound_cloth_is_new (cloth) || _lrg_wound_world_may_make (self->world)) ? _lrg_wound_cloth_draw (cloth) : _lrg_wound_cloth_get_material (cloth);
 		if (material != NULL)
 			_lrg_person_component_set_part_material (self->person, garment != NULL ? (guint) garment->part : skin->part, material);
 	}
@@ -2018,6 +2152,8 @@ lrg_wound_component_init (LrgWoundComponent *self)
 	self->mouths = g_array_new (FALSE, TRUE, sizeof (Mouth));
 	self->flinch = 1.0f;
 	self->strength = 1.0f;
+	self->coarse = 1.0;
+	self->seen_at = -1.0;
 	self->waiting = g_array_new (FALSE, FALSE, sizeof (Waiting));
 	self->hands[0].wound = self->hands[1].wound = -1;
 	self->seed = 20261225u;
@@ -2046,6 +2182,7 @@ lrg_wound_component_wet (LrgWoundComponent *self,
 	(void) get_person (self);
 	if (!isfinite (share) || !_lrg_wound_settings_wounds (self->rules) || garment >= lrg_outfit_get_n (get_outfit (self)))
 		return;
+	wait_for_cloth (self);
 	cloth = get_cloth (self, garment);
 	if (cloth != NULL)
 		_lrg_wound_cloth_wet (cloth, CLAMP (share, 0.0, 1.0) * _lrg_wound_cloth_get_hold (cloth) - _lrg_wound_cloth_get_damp (cloth));
