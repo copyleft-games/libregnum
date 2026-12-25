@@ -749,7 +749,11 @@ test_factor (void)
 	adds_up (two);
 	/* it is a part like the others: known, off, with a cost and settings that say what they are */
 	g_assert_false (lrg_substance_part_is_on (G_OBJECT (world), "striking"));
-	g_assert_nonnull (lrg_substance_part_describe_cost ("striking"));
+	{
+		g_autofree gchar *cost = lrg_substance_part_describe_cost ("striking");
+
+		g_assert_nonnull (cost);
+	}
 	{
 		g_auto(GStrv) settings = lrg_substance_part_list_settings ("striking");
 
