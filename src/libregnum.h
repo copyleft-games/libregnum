@@ -693,6 +693,15 @@
 #include "depth/lrg-hull-component.h"
 #include "depth/lrg-hull-mount-component.h"
 #include "depth/lrg-ship-component.h"
+#include "substance/lrg-substance-ask.h"
+#include "substance/lrg-stuff.h"
+#include "substance/lrg-grain.h"
+#include "substance/lrg-section.h"
+#include "substance/lrg-laminate.h"
+#include "substance/lrg-sounding-plate.h"
+#include "substance/lrg-fastening.h"
+#include "substance/lrg-fastened.h"
+#include "substance/lrg-strap.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"

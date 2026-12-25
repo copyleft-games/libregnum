@@ -208,6 +208,9 @@ TEST_SOURCES := \
 	test-liquid-displace.c \
 	test-depth.c \
 	test-depth-level.c \
+	test-substance-layers.c \
+	test-substance-joints.c \
+	test-substance-strap.c \
 	test-ocean-sea.c \
 	test-ocean-patch.c \
 	test-ocean-surf.c \

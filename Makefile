@@ -669,6 +669,15 @@ PUBLIC_HEADERS := \
 	src/depth/lrg-hull-component.h \
 	src/depth/lrg-hull-mount-component.h \
 	src/depth/lrg-ship-component.h \
+	src/substance/lrg-substance-ask.h \
+	src/substance/lrg-stuff.h \
+	src/substance/lrg-grain.h \
+	src/substance/lrg-section.h \
+	src/substance/lrg-laminate.h \
+	src/substance/lrg-sounding-plate.h \
+	src/substance/lrg-fastening.h \
+	src/substance/lrg-fastened.h \
+	src/substance/lrg-strap.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -1807,6 +1816,15 @@ SOURCES := \
 	src/depth/lrg-hull-component.c \
 	src/depth/lrg-hull-mount-component.c \
 	src/depth/lrg-ship-component.c \
+	src/substance/lrg-stuff.c \
+	src/substance/lrg-grain.c \
+	src/substance/lrg-section.c \
+	src/substance/lrg-laminate.c \
+	src/substance/lrg-sounding-plate.c \
+	src/substance/lrg-fastening.c \
+	src/substance/lrg-fastening-laws.c \
+	src/substance/lrg-fastened.c \
+	src/substance/lrg-strap.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
