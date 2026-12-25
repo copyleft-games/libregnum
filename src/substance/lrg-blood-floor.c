@@ -48,6 +48,7 @@ typedef struct
 	gdouble shown_for;        /* s since the version changed */
 	gdouble quiet;            /* s nothing came or moved */
 	guint   awake;            /* small steps it is looked at still: 0 when all of it holds */
+	guint8  moves[N];         /* the same by row */
 	gdouble owed;             /* s of drying not worked out yet */
 	gboolean flat;            /* over the limit: it dries, and flows no more */
 	guint64 born;
@@ -457,6 +458,7 @@ add_to_spot (LrgBloodFloor *self,
 	tile->row[cell / N] = 1;
 	tile->quiet = 0.0;
 	tile->awake = STILL;
+	tile->moves[cell / N] = STILL;
 }
 
 /* Puts kg in a disc of the grid; what finds no tile is counted as taken away. */
@@ -933,6 +935,12 @@ flow_step (LrgBloodFloor *self,
 
 			if (!here && (a.right == NULL || a.right->row[y] == 0))
 				continue;
+			/* a row where nothing moved for a while, beside others like it, holds */
+			if (a.tile->moves[y] > 0)
+				a.tile->moves[y]--;
+			else if ((y + 1 < N ? a.tile->moves[y + 1] : a.below != NULL ? a.below->moves[0] : 0) == 0
+			         && (a.right == NULL || a.right->moves[y] == 0))
+				continue;
 			for (x = 0; x < N; x++)
 			{
 				const guint  ca = (guint) (y * N + x);
@@ -987,7 +995,7 @@ flow_step (LrgBloodFloor *self,
 					set = set_by (from->age[cf], gel);
 					if (from->water[cf] < 0.45f * m || set > 0.93f)
 						continue;
-					q = FLOW * powf (m / DENSITY, 3.0f) * d / CELL_AREA * dt * (1.0f - set) * (1.0f - set) * (k < 2 ? 0.67f : 0.17f);
+					q = FLOW * (m / DENSITY) * (m / DENSITY) * (m / DENSITY) * d / CELL_AREA * dt * (1.0f - set) * (1.0f - set) * (k < 2 ? 0.67f : 0.17f);
 					/* never past the middle, and a film stays behind */
 					q = MIN (q, (k < 2 ? 0.12f : 0.05f) * d);
 					q = MIN (q * DENSITY, 0.2f * MAX (m - 0.12f * self->hold, 0.0f));
@@ -1005,9 +1013,10 @@ flow_step (LrgBloodFloor *self,
 						to->water[ct] += w;
 						to->solid[ct] += s;
 						to->row[ct / N] = 1;
-						if (q > 2e-5f)
+						if (q > 1e-4f)
 						{
 							to->awake = from->awake = STILL;
+							to->moves[ct / N] = from->moves[cf / N] = STILL;
 							to->quiet = from->quiet = 0.0;
 							moved = TRUE;
 						}
@@ -1179,7 +1188,7 @@ lrg_blood_floor_advance (LrgBloodFloor *self,
 	{
 		/* a pool is where it will be within seconds: more small steps than these change
 		 * nothing in a long one */
-		steps = (guint) CLAMP (ceil (dt / 0.01), 1.0, 24.0);
+		steps = (guint) CLAMP (ceil (dt / 0.01), 1.0, 8.0);
 		for (i = 0; i < steps; i++)
 			if (!flow_step (self, (gfloat) MIN (dt / steps, 0.05)))
 				break;
@@ -1851,6 +1860,7 @@ lrg_blood_floor_load (LrgBloodFloor  *self,
 
 		tile->born = ++self->last;
 		tile->awake = STILL;
+		memset (tile->moves, STILL, sizeof tile->moves);
 		g_ptr_array_add (self->tiles, tile);
 		g_hash_table_insert (self->index, g_memdup2 (&key, sizeof key), tile);
 	}

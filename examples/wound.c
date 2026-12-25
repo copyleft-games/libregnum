@@ -451,7 +451,7 @@ find_case (const gchar *key)
 }
 
 static int
-print_all (void)
+print_all (const gchar *key)
 {
 	guint i;
 
@@ -461,7 +461,10 @@ print_all (void)
 		g_autofree gchar *way = NULL;
 		Scene             scene;
 		guint             k;
+		gint64            begin;
 
+		if (key != NULL && !g_str_equal (key, cases[i].key))
+			continue;
 		if (!open_scene (&scene, &cases[i], "tile", &error))
 		{
 			g_printerr ("wound: %s\n", error->message);
@@ -471,6 +474,7 @@ print_all (void)
 		advance (&scene, 1.0 / 60.0, 1.0);
 		way = tell_way (&scene);
 		g_print ("%s) %s\n   %s\n", cases[i].key, cases[i].title, way);
+		begin = g_get_monotonic_time ();
 		for (k = 1; k <= 1800; k++)
 		{
 			advance (&scene, 1.0 / 60.0, 20.0);
@@ -478,7 +482,7 @@ print_all (void)
 			{
 				g_autofree gchar *blood = tell_blood (&scene);
 
-				g_print ("   %5.0f s: %s\n", scene.since, blood);
+				g_print ("   %5.0f s: %s (%.1f ms a step)\n", scene.since, blood, 1e-3 * (gdouble) (g_get_monotonic_time () - begin) / k);
 			}
 		}
 		close_scene (&scene);
@@ -1002,5 +1006,5 @@ main (int   argc,
 		return make_film (film, key != NULL ? key : "a", width, height);
 	if (picture != NULL)
 		return make_pictures (picture, key != NULL ? key : "a", floor != NULL ? floor : "tile", view, after, width, height);
-	return print_all ();
+	return print_all (key);
 }
