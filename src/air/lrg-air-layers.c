@@ -60,6 +60,7 @@
                                           * Turner 1956, with the entrainment constant 0.083 (Linden 1999) */
 #define FIRE_PLUME    0.21               /* the same where it is heat that rises: Zukoski, Kubota and Cetegen 1981 */
 #define FLAME_AIR     1.8e-6             /* kg of air a joule takes along at its source: Heskestad 1984 */
+#define COLD_AIR      9.0e-5             /* and of cold: air conditioners blow 11 K below the room (ASHRAE) */
 #define BREATH        3.32               /* kg of the rest of the air that come with a kg of oxygen */
 #define DIFFUSION     2.1e-5             /* m2/s, methane in air at 20 C (CRC) */
 #define STIR_TIME     1.0                /* s that stirring lasts after what made it stopped */
@@ -956,14 +957,14 @@ rise (LrgAirLayers  *self,
 	if (parcel.energy > 0.0)
 		work = _lrg_air_gas_constant (parcel.mass) * _lrg_air_temperature_of (parcel.mass, parcel.energy);
 	/* the air that is in it from the first */
-	first = entry->total > 0.0 ? MIN ((FLAME_AIR * fabs (sensible) + BREATH * used) / entry->total, MOST_OUT) : 0.0;
+	first = entry->total > 0.0 ? MIN (((sensible > 0.0 ? FLAME_AIR * sensible : -COLD_AIR * sensible) + BREATH * used) / entry->total, MOST_OUT) : 0.0;
 	move_share (entry, &parcel, first);
 	taken[at] = first * entry->volume;
 	settle_layer (entry, room->pressure);
 
 	k = at;
 	potential = weigh (&parcel, work, room->pressure);
-	/* soot by itself, or a cold that there is no air for, stays where it is */
+	/* soot by itself, or more cold than there is air for, stays where it is */
 	way = potential > 0.0 ? (potential < entry->potential ? 1 : -1) : 0;
 	start = CLAMP (height, entry->low, entry->high);
 	while (way != 0 && (way > 0 ? k + 1u < room->n : k > 0))

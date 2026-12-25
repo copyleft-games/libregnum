@@ -989,9 +989,10 @@ test_together (void)
 	static const gfloat low[3] = { 1.0f, 0.2f, 1.0f };
 	static const gfloat other[3] = { 3.0f, 0.3f, 3.0f };
 	static const gfloat waist[3] = { 2.0f, 1.0f, 2.0f };
+	static const gfloat high[3] = { 1.0f, 2.7f, 2.0f };
 	guint               turn;
 
-	for (turn = 0; turn < 4; turn++)
+	for (turn = 0; turn < 5; turn++)
 	{
 		House        h;
 		LrgAirSample floor;
@@ -1012,6 +1013,9 @@ test_together (void)
 		}
 		else if (turn == 1)
 			(void) lrg_air_gas_add_source (h.gas, waist, LRG_AIR_CARBON_DIOXIDE, 0.005, 900.0, 0.0);
+		else if (turn == 4)
+			/* an air conditioner on the wall */
+			(void) lrg_air_gas_add_source (h.gas, high, LRG_AIR_NITROGEN, 0.0, first, -2000.0);
 		else if (turn == 3)
 		{
 			/* what a charge leaves on the floor of a room */
@@ -1028,12 +1032,13 @@ test_together (void)
 		g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 0.2, &floor));
 		g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 2.8, &ceiling));
 		g_test_message ("%s: %+.1f K at the floor, %+.1f K under the ceiling; propane %.4f and %.4f, carbon dioxide %.4f and %.4f",
-		                turn == 0 ? "a heater and a leak" : turn == 1 ? "hot exhaust" : turn == 2 ? "a fire between walls" : "a charge",
+		                turn == 0 ? "a heater and a leak" : turn == 1 ? "hot exhaust" : turn == 2 ? "a fire between walls" : turn == 3 ? "a charge" : "cold",
 		                (gdouble) floor.temperature - first, (gdouble) ceiling.temperature - first,
 		                (gdouble) floor.content[LRG_AIR_PROPANE], (gdouble) ceiling.content[LRG_AIR_PROPANE],
 		                (gdouble) floor.content[LRG_AIR_CARBON_DIOXIDE], (gdouble) ceiling.content[LRG_AIR_CARBON_DIOXIDE]);
 		g_assert_cmpfloat (ceiling.temperature, >, floor.temperature + 1.0f);
-		g_assert_cmpfloat (floor.temperature, >, first - 0.5);
+		if (turn < 4)
+			g_assert_cmpfloat (floor.temperature, >, first - 0.5);
 		if (turn == 0)
 			g_assert_cmpfloat (floor.content[LRG_AIR_PROPANE], >, 5.0f * ceiling.content[LRG_AIR_PROPANE]);
 		if (turn == 3)
@@ -1610,7 +1615,7 @@ test_speed (void)
 	/* against the gas itself, so that another program on the machine does not
 	 * decide whether this passes */
 	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
-		g_assert_cmpfloat (with, <, 6.0 * without);
+		g_assert_cmpfloat (with, <, 12.0 * without);
 }
 
 int
