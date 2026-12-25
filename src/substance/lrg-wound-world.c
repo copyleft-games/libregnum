@@ -67,6 +67,10 @@ typedef struct _Paint
 {
 	BloodPicture *from;
 	guint8       *pixels[3];
+	guint         box[4];        /* of the picture that may have changed: left, top, right, bottom; its pixels
+	                              * are packed at the start of each of @pixels */
+	guint         full[4];       /* where there is anything now */
+	gboolean      whole;
 	gboolean      done;
 	GMutex        lock;
 	GCond         ended;
@@ -78,6 +82,7 @@ typedef struct
 	LrgMaterial *material;
 	guint        version;       /* of what is on the card */
 	guint        coming;
+	guint        full[4];       /* where there is anything on the card */
 	struct _Paint *paint;       /* while it is being painted */
 } View;
 
@@ -122,6 +127,7 @@ struct _WoundWorld
 	gfloat           drop_color[3];
 	guint            frame;
 	guint            painting;   /* pictures of floors */
+	gboolean         turn;
 	gboolean         sent;       /* one of them, this frame */
 	gint64           made;       /* the frame somebody got a whole picture last */
 	GrlTexture       *puff;
@@ -134,6 +140,47 @@ struct _WoundWorld
  * Making it
  * ========================================================================== */
 
+/* Where there is anything to be seen, and that together with where there was: only this is
+ * sent to the card. */
+static void
+find_box (Paint *paint)
+{
+	guint i;
+	guint x;
+	guint y;
+
+	paint->full[0] = paint->full[1] = PICTURE;
+	paint->full[2] = paint->full[3] = 0;
+	for (y = 0; y < PICTURE; y++)
+		for (x = 0; x < PICTURE; x++)
+			if (paint->pixels[0][4 * (y * PICTURE + x) + 3] != 0)
+			{
+				paint->full[0] = MIN (paint->full[0], x);
+				paint->full[1] = MIN (paint->full[1], y);
+				paint->full[2] = MAX (paint->full[2], x + 1);
+				paint->full[3] = MAX (paint->full[3], y + 1);
+			}
+	if (paint->whole)
+	{
+		paint->box[0] = paint->box[1] = 0;
+		paint->box[2] = paint->box[3] = PICTURE;
+		return;
+	}
+	for (i = 0; i < 2; i++)
+	{
+		/* and what the next smaller levels need beside it */
+		const guint low = MIN (paint->box[i], paint->full[i]);
+		const guint high = MAX (paint->box[2 + i], paint->full[2 + i]);
+
+		paint->box[i] = low > 2 ? (low - 2) & ~1u : 0;
+		paint->box[2 + i] = MIN ((high + 3) & ~1u, PICTURE);
+	}
+	for (i = 0; i < 3 && paint->box[2] > paint->box[0]; i++)
+		for (y = paint->box[1]; y < paint->box[3]; y++)
+			memmove (paint->pixels[i] + 4 * (y - paint->box[1]) * (paint->box[2] - paint->box[0]),
+			         paint->pixels[i] + 4 * (y * PICTURE + paint->box[0]), 4 * (paint->box[2] - paint->box[0]));
+}
+
 static void
 run_paint (gpointer data,
            gpointer user_data)
@@ -141,6 +188,7 @@ run_paint (gpointer data,
 	Paint *paint = data;
 
 	_lrg_blood_picture_paint (paint->from, PICTURE, 0, PICTURE, paint->pixels[0], paint->pixels[1], paint->pixels[2]);
+	find_box (paint);
 	g_mutex_lock (&paint->lock);
 	paint->done = TRUE;
 	g_cond_signal (&paint->ended);
@@ -149,7 +197,9 @@ run_paint (gpointer data,
 
 static Paint *
 paint_new (LrgBloodFloor *floor,
-           guint          tile)
+           guint          tile,
+           gboolean       whole,
+           const guint   *box)
 {
 	static gsize        once = 0;
 	static GThreadPool *pool = NULL;
@@ -162,6 +212,8 @@ paint_new (LrgBloodFloor *floor,
 		g_once_init_leave (&once, 1);
 	}
 	paint->from = _lrg_blood_picture_new (floor, tile);
+	paint->whole = whole;
+	memcpy (paint->box, box, sizeof paint->box);
 	for (i = 0; i < 3; i++)
 		paint->pixels[i] = g_malloc (4 * PICTURE * PICTURE);
 	g_mutex_init (&paint->lock);
@@ -905,7 +957,7 @@ follow (WoundWorld *self,
 		if (version == view->version || self->painting >= PAINTING)
 			return;
 		view->coming = version;
-		view->paint = paint_new (floor->floor, tile);
+		view->paint = paint_new (floor->floor, tile, view->textures[0] == NULL, view->full);
 		self->painting++;
 		return;
 	}
@@ -925,10 +977,14 @@ follow (WoundWorld *self,
 			lrg_material_set_texture (view->material, slots[i], view->textures[i]);
 			continue;
 		}
-		rlUpdateTexture (((Texture2D *) grl_texture_get_handle (view->textures[i]))->id, 0, 0, PICTURE, PICTURE, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+		if (view->paint->box[2] <= view->paint->box[0] || view->paint->box[3] <= view->paint->box[1])
+			continue;
+		rlUpdateTexture (((Texture2D *) grl_texture_get_handle (view->textures[i]))->id, (gint) view->paint->box[0], (gint) view->paint->box[1],
+		                 (gint) (view->paint->box[2] - view->paint->box[0]), (gint) (view->paint->box[3] - view->paint->box[1]), RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
 		                 view->paint->pixels[i]);
 		grl_texture_gen_mipmaps (view->textures[i]);
 	}
+	memcpy (view->full, view->paint->full, sizeof view->full);
 	g_clear_pointer (&view->paint, paint_free);
 	view->version = view->coming;
 	self->sent = TRUE;
@@ -1263,7 +1319,9 @@ _lrg_wound_world_collect (WoundWorld    *self,
 	if (self->window != _lrg_gpu_window_context ())
 		drop_pictures (self);
 	self->window = _lrg_gpu_window_context ();
-	self->sent = FALSE;
+	/* one picture of a floor each second time: thirty a second */
+	self->turn = !self->turn;
+	self->sent = self->turn;
 	self->made = 0;
 	/* also those that are done and not looked at now: they hold up nobody */
 	self->painting = 0;
