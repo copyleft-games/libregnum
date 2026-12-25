@@ -162,6 +162,15 @@ G_GNUC_INTERNAL
 SubstanceDoc * _lrg_substance_doc_copy (const SubstanceDoc *self);
 G_GNUC_INTERNAL
 gchar * _lrg_substance_doc_to_data (const SubstanceDoc *self);
+/* a text as a file has it, in quotes when it needs them; @inside: of { } */
+G_GNUC_INTERNAL
+void _lrg_substance_append_text (GString     *out,
+                                 const gchar *text,
+                                 gboolean     inside);
+/* its lines, without its source */
+G_GNUC_INTERNAL
+void _lrg_substance_append_entry (GString              *out,
+                                  const SubstanceEntry *entry);
 G_GNUC_INTERNAL
 SubstanceEntry * _lrg_substance_entry_new (const gchar *name);
 G_GNUC_INTERNAL
@@ -232,12 +241,39 @@ void _lrg_substance_data_free (SubstanceData *self);
 G_GNUC_INTERNAL
 const gchar ** _lrg_substance_intern_list (GPtrArray *words);
 
+/* ---- changing files ---- */
+
+/* Whether the file is one of the engine or of a pack, which are not written to. */
+G_GNUC_INTERNAL
+gboolean _lrg_substance_library_is_foreign (LrgSubstanceLibrary *self,
+                                            const gchar         *path);
+/* What lrg_substance_library_change() would write, and what is there now. */
+G_GNUC_INTERNAL
+gboolean _lrg_substance_library_plan (LrgSubstanceLibrary  *self,
+                                      LrgSubstance         *substance,
+                                      const gchar          *property,
+                                      const gchar          *value,
+                                      const gchar          *source,
+                                      gchar               **out_path,
+                                      gchar               **out_before,
+                                      gchar               **out_after,
+                                      GError              **error);
+/* "Sea glass" -> "sea-glass"; NULL when nothing is left */
+G_GNUC_INTERNAL
+gchar * _lrg_substance_name_of_title (const gchar *title);
+
 /* ---- materials ---- */
 
 G_GNUC_INTERNAL
 LrgSubstance * _lrg_substance_new (LrgSubstanceLibrary *library,
                                    SubstanceDoc        *doc,
                                    SubstanceData       *data);
+/* A material of its own that is @substance but for one value, of which nobody is told;
+ * NULL when it cannot be. */
+G_GNUC_INTERNAL
+LrgSubstance * _lrg_substance_new_with (LrgSubstance *substance,
+                                        const gchar  *property,
+                                        const gchar  *value);
 /* takes @data; FALSE when it says the same as before */
 G_GNUC_INTERNAL
 gboolean _lrg_substance_replace (LrgSubstance  *self,

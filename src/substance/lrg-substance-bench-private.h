@@ -1,0 +1,76 @@
+/* lrg-substance-bench-private.h
+ *
+ * Copyright 2026 Ben Doty
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What bench, tests and editor share.
+ */
+
+#pragma once
+
+#include <gio/gio.h>
+#include <json-glib/json-glib.h>
+
+#include "lrg-measured-curve.h"
+#include "lrg-substance-bench.h"
+#include "lrg-substance-test.h"
+
+G_BEGIN_DECLS
+
+typedef struct
+{
+	gchar   *name;
+	gchar   *unit;               /* NULL: a word */
+	gchar   *word;
+	gchar   *choices;            /* nullable */
+	gchar   *meaning;
+	gdouble  value;
+	gdouble  from;
+	gdouble  to;
+} SubstanceTestOption;
+
+typedef struct
+{
+	gchar                *name;
+	gchar                *title;
+	gchar                *meaning;
+	LrgSubstanceTestFunc  func;
+	gpointer              user_data;
+	GDestroyNotify        destroy;
+	GPtrArray            *options;       /* SubstanceTestOption */
+} SubstanceTestKind;
+
+G_GNUC_INTERNAL
+const SubstanceTestKind * _lrg_substance_test_find_kind (const gchar *kind);
+G_GNUC_INTERNAL
+const SubstanceTestOption * _lrg_substance_test_find_option (const SubstanceTestKind *kind,
+                                                             const gchar             *option);
+G_GNUC_INTERNAL
+JsonObject * _lrg_substance_test_to_json (LrgSubstanceTest *self,
+                                          guint             points);
+/* straight between the points, NaN outside */
+G_GNUC_INTERNAL
+gdouble _lrg_substance_points_read (const LrgSubstancePoint *points,
+                                    guint                    n,
+                                    gdouble                  x);
+
+/* a number for people, to three digits: "235 MPa", "2.4 mm", "3 days" */
+G_GNUC_INTERNAL
+gchar * _lrg_substance_say (gdouble      value,
+                            const gchar *unit);
+/* The unit the values up to @largest of an axis are best shown in; a value is shown as
+ * (value - *out_offset) / *out_factor. */
+G_GNUC_INTERNAL
+const gchar * _lrg_substance_axis_unit (const gchar *unit,
+                                        gdouble      largest,
+                                        gdouble     *out_factor,
+                                        gdouble     *out_offset);
+
+/* the tests of the engine: lrg-substance-bench-tests.c, lrg-substance-bench-time.c */
+G_GNUC_INTERNAL
+void _lrg_substance_bench_register_tests (void);
+G_GNUC_INTERNAL
+void _lrg_substance_bench_register_time (void);
+
+G_END_DECLS

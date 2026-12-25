@@ -694,7 +694,11 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-failure-net.h \
 	src/substance/lrg-stuff.h \
 	src/substance/lrg-grain.h \
+	src/substance/lrg-measured-curve.h \
 	src/substance/lrg-section.h \
+	src/substance/lrg-substance-bench.h \
+	src/substance/lrg-substance-edit.h \
+	src/substance/lrg-substance-test.h \
 	src/substance/lrg-laminate.h \
 	src/substance/lrg-sounding-plate.h \
 	src/substance/lrg-fastening.h \
@@ -1884,7 +1888,13 @@ SOURCES := \
 	src/substance/lrg-make-parts.c \
 	src/substance/lrg-stuff.c \
 	src/substance/lrg-grain.c \
+	src/substance/lrg-measured-curve.c \
 	src/substance/lrg-section.c \
+	src/substance/lrg-substance-bench.c \
+	src/substance/lrg-substance-bench-tests.c \
+	src/substance/lrg-substance-bench-time.c \
+	src/substance/lrg-substance-edit.c \
+	src/substance/lrg-substance-test.c \
 	src/substance/lrg-laminate.c \
 	src/substance/lrg-sounding-plate.c \
 	src/substance/lrg-fastening.c \
@@ -2925,6 +2935,7 @@ ifeq ($(BUILD_TOOLS),1)
 ifeq ($(BUILD_SHARED),1)
 	@$(MAKE) --no-print-directory lrgldr
 	@$(MAKE) --no-print-directory lrgpack
+	@$(MAKE) --no-print-directory lrgmaterial
 ifeq ($(BUILD_EDITOR_UI),1)
 	@$(MAKE) --no-print-directory lrgeditor
 endif
@@ -3644,6 +3655,17 @@ $(LRGPACK_BIN): src/launcher/lrgpack.c $(LIBOUTDIR)/$(LIB_SHARED)
 	@$(MKDIR_P) $(dir $@)
 	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
 
+# lrgmaterial: tests and reports of material files. Same linkage as lrgldr.
+LRGMATERIAL_BIN := $(BUILDDIR)/lrgmaterial$(EXE_EXT)
+
+.PHONY: lrgmaterial
+lrgmaterial: lib-shared $(LRGMATERIAL_BIN)
+
+$(LRGMATERIAL_BIN): src/launcher/lrgmaterial.c $(LIBOUTDIR)/$(LIB_SHARED)
+	$(call print_link,lrgmaterial)
+	@$(MKDIR_P) $(dir $@)
+	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
+
 # =============================================================================
 # lrgeditor (the level / scene / world editor application)
 # =============================================================================
@@ -3922,9 +3944,11 @@ endif
 ifeq ($(BUILD_SHARED),1)
 	@$(MAKE) --no-print-directory lrgldr
 	@$(MAKE) --no-print-directory lrgpack
+	@$(MAKE) --no-print-directory lrgmaterial
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) $(LRGLDR_BIN) $(DESTDIR)$(BINDIR)/
 	$(INSTALL_PROGRAM) $(LRGPACK_BIN) $(DESTDIR)$(BINDIR)/
+	$(INSTALL_PROGRAM) $(LRGMATERIAL_BIN) $(DESTDIR)$(BINDIR)/
 ifeq ($(BUILD_EDITOR_UI),1)
 	@$(MAKE) --no-print-directory lrgeditor
 	$(INSTALL_PROGRAM) $(LRG_EDITOR_BIN) $(DESTDIR)$(BINDIR)/
@@ -3981,6 +4005,7 @@ uninstall:
 	$(RM) $(DESTDIR)$(PKGCONFIGDIR)/$(PC_FILE)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgldr$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgpack$(EXE_EXT)
+	$(RM) $(DESTDIR)$(BINDIR)/lrgmaterial$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditor$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials
@@ -4114,6 +4139,10 @@ $(ALSA_STAMP): | $(OBJDIR)
 	@rm -f $(OBJDIR)/.alsa-*
 	@touch $@
 $(OBJDIR)/src/audio/lrg-midi-output-alsa.o: $(ALSA_STAMP)
+
+# lrg-substance-bench-time.c looks with __has_include() for the classes of time and heat;
+# the compiler's list of headers does not name one that is not there yet.
+$(OBJDIR)/src/substance/lrg-substance-bench-time.o: $(wildcard src/substance/lrg-ageing-join.h src/substance/lrg-heating.h)
 
 # The OpenXR backend compiles to a stub without OPENXR=1, so it must rebuild
 # when the flag flips; the stamp's name carries the value.

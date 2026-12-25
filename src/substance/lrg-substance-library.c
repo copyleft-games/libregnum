@@ -622,6 +622,32 @@ lrg_substance_library_get_folders (LrgSubstanceLibrary *self)
 	return g_strv_builder_end (builder);
 }
 
+gboolean
+_lrg_substance_library_is_foreign (LrgSubstanceLibrary *self,
+                                   const gchar         *path)
+{
+	gboolean foreign = FALSE;
+	guint    i;
+
+	if (strstr (path, "!/") != NULL)
+		return TRUE;
+	g_rec_mutex_lock (&self->lock);
+	for (i = 0; i < self->folders->len; i++)
+	{
+		const Folder *folder = g_ptr_array_index (self->folders, i);
+		const gsize   n = strlen (folder->path);
+
+		if (strncmp (folder->path, path, n) != 0 || path[n] != G_DIR_SEPARATOR)
+			continue;
+		foreign = folder->place == LRG_SUBSTANCE_PLACE_ENGINE;
+		/* a project may lie in a folder of the engine's, and the other way round */
+		if (!foreign)
+			break;
+	}
+	g_rec_mutex_unlock (&self->lock);
+	return foreign;
+}
+
 /* ==========================================================================
  * Files
  * ========================================================================== */
@@ -1110,12 +1136,13 @@ _lrg_substance_library_renew (LrgSubstanceLibrary *self,
 		tell (self, error->message);
 }
 
-gboolean
-lrg_substance_set (LrgSubstance  *self,
-                   const gchar   *property,
-                   const gchar   *value,
-                   const gchar   *source,
-                   GError       **error)
+static gboolean
+set_value (LrgSubstance  *self,
+           const gchar   *property,
+           const gchar   *value,
+           const gchar   *source,
+           gboolean       aloud,
+           GError       **error)
 {
 	/* what a file would say goes through the reader of files */
 	g_autoptr(LrgSubstanceLibrary) library = NULL;
@@ -1126,8 +1153,6 @@ lrg_substance_set (LrgSubstance  *self,
 	gboolean                       differs = FALSE;
 	guint                          i;
 
-	g_return_val_if_fail (LRG_IS_SUBSTANCE (self) && property != NULL, FALSE);
-	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 	library = _lrg_substance_ref_library (self);
 	if (library == NULL)
 	{
@@ -1185,13 +1210,39 @@ lrg_substance_set (LrgSubstance  *self,
 	g_rec_mutex_unlock (&library->lock);
 	if (data == NULL)
 		return FALSE;
-	if (differs)
+	if (differs && aloud)
 	{
 		_lrg_substance_emit_changed (self);
 		g_signal_emit (library, signals[SIGNAL_CHANGED], 0, self);
 		/* those based on it, when it is in the library, stay with its file */
 	}
 	return TRUE;
+}
+
+gboolean
+lrg_substance_set (LrgSubstance  *self,
+                   const gchar   *property,
+                   const gchar   *value,
+                   const gchar   *source,
+                   GError       **error)
+{
+	g_return_val_if_fail (LRG_IS_SUBSTANCE (self) && property != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+	return set_value (self, property, value, source, TRUE, error);
+}
+
+LrgSubstance *
+_lrg_substance_new_with (LrgSubstance *substance,
+                         const gchar  *property,
+                         const gchar  *value)
+{
+	g_autofree gchar               *data = lrg_substance_to_data (substance);
+	g_autoptr(LrgSubstanceLibrary)  library = _lrg_substance_ref_library (substance);
+	g_autoptr(LrgSubstance)         copy = NULL;
+
+	copy = library != NULL ? lrg_substance_new_from_data (library, lrg_substance_get_name (substance), data, -1, NULL) : NULL;
+	/* nobody has it yet, so nobody has to be told */
+	return copy != NULL && set_value (copy, property, value, "guess", FALSE, NULL) ? g_steal_pointer (&copy) : NULL;
 }
 
 static gchar **
