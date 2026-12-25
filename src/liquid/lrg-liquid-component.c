@@ -123,14 +123,27 @@ lrg_liquid_source_component_set_property (GObject      *object,
 	gfloat *field = source_field (LRG_LIQUID_SOURCE_COMPONENT (object), prop_id);
 
 	if (prop_id == SOURCE_JET)
+	{
 		LRG_LIQUID_SOURCE_COMPONENT (object)->jet = g_value_get_boolean (value);
+		g_object_notify_by_pspec (object, pspec);
+	}
 	else if (prop_id == SOURCE_LIQUID || prop_id == SOURCE_MATTER)
 	{
 		LrgLiquidSourceComponent *self = LRG_LIQUID_SOURCE_COMPONENT (object);
 		gchar                   **name = prop_id == SOURCE_LIQUID ? &self->liquid : &self->matter;
+		g_autoptr(LrgLiquid)       liquid = NULL;
+		g_autoptr(LrgLiquidMatter) matter = NULL;
 
 		g_free (*name);
 		*name = g_value_dup_string (value);
+		if (*name != NULL && **name != '\0')
+		{
+			if (prop_id == SOURCE_LIQUID && (liquid = lrg_liquid_new_preset (*name)) == NULL)
+				g_warning ("LrgLiquidSourceComponent: there is no liquid '%s', what is in the box comes out", *name);
+			else if (prop_id == SOURCE_MATTER && (matter = lrg_liquid_matter_new_preset (*name)) == NULL)
+				g_warning ("LrgLiquidSourceComponent: there is no matter '%s', nothing is given", *name);
+		}
+		g_object_notify_by_pspec (object, pspec);
 	}
 	else if (field == NULL)
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);

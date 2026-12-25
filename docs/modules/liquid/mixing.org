@@ -60,7 +60,7 @@ Oil poured on water; shaken; three seconds after.
 :PROPERTIES:
 :CUSTOM_ID: liquid-families
 :END:
-=LrgLiquid= has a =family= (=LrgLiquidFamily=): water and what dissolves in it, oil, metal, rock. =lrg_liquid_mixes_with()= says whether two are of one.
+=LrgLiquid= has a =family= (=LrgLiquidFamily=, =lrg_liquid_family_get_type()=): water and what dissolves in it, oil, metal, rock. =lrg_liquid_mixes_with()= says whether two are of one.
 
 - *Two families* part. What of both is in one cell stands for drops smaller than it, 3 mm at most: they pass each other as fast as such drops rise in a crowd (Richardson and Zaki 1954), and those that touch run together. Both carry the same volume there and back. Between them pulls =lrg_liquid_get_interfacial_tension()=.
 - *One family* blends. Every particle knows its shares of the liquids; in a cell they even out as the flow stirs it (Smagorinsky) and by diffusion, and cells trade with their neighbours, each giving what the other gets. =lrg_liquid_blend()= tells how heavy and thick a blend is.
