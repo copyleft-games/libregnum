@@ -3007,11 +3007,11 @@ change_body (LrgLiquidFlow *self,
 		done += dh * has;
 		if (self->cargo != NULL)
 			bring_cargo (self, s, before, TRUE);
-		if (dh < 0.0)
-		{
-			self->mx[s] *= self->h[s] / before;
-			self->mz[s] *= self->h[s] / before;
-		}
+		/* It is as fast as it was.  A body that is carried along takes its room with
+		 * it, away here and back there many times a second, and would stop the flood if
+		 * what comes back stood still. */
+		self->mx[s] *= self->h[s] / before;
+		self->mz[s] *= self->h[s] / before;
 	}
 	return done;
 }

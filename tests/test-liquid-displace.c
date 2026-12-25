@@ -546,6 +546,64 @@ test_particles (void)
 	physics_check ("displacement", "A box of particles rises by a block of 4 litres", "Archimedes", "mm", 4.0 / 0.16, 1e3 * (level[1] - level[0]), 2.5);
 }
 
+/* A dam breaks, and what lies in the way is carried along: that costs the flood what the
+ * things weigh, and no more.  Water that made room for them once stood still wherever it
+ * came back, and two dozen light crates held a flood up like a wall. */
+static void
+test_carried (void)
+{
+	gdouble front[2] = { 0.0, 0.0 };
+	guint   turn;
+
+	for (turn = 0; turn < 2; turn++)
+	{
+		g_autoptr(LrgAirSnapshot)  shut = NULL;
+		g_autoptr(LrgAirSnapshot)  open = NULL;
+		g_autoptr(LrgPhysicsShape) ground = lrg_physics_shape_new_box (10.0f, 0.5f, 5.0f);
+		g_autoptr(LrgPhysicsShape) crate = lrg_physics_shape_new_box (0.15f, 0.15f, 0.15f);
+		const gfloat               low[3] = { 8.0f, -0.5f, 1.5f };
+		const gfloat               behind[3] = { 1.5f, 0.5f, 1.5f };
+		Pool                       p;
+		guint                      dam;
+		guint                      id;
+		guint                      i;
+
+		pool_open (&p, 15.0f, 2.0f, 0.0f);
+		dam = box (p.grid, 3.5f, 0.0f, 0.0f, 3.75f, 3.0f, 3.0f);
+		while (lrg_air_grid_update (p.grid))
+			;
+		shut = lrg_air_grid_ref_snapshot (p.grid);
+		lrg_liquid_flow_set_snapshot (p.flow, shut);
+		(void) lrg_liquid_flow_fill (p.flow, behind, 1.5f);
+		g_assert_true (lrg_dynamics_world_add_body (p.world, ground, LRG_DYNAMICS_BODY_STATIC, 0.0f, low, NULL, &id, NULL));
+		for (i = 0; i < 24u && turn == 1; i++)
+		{
+			const gfloat at[3] = { 4.5f + 0.5f * (gfloat) (i / 4u), 0.151f, 0.75f + 0.5f * (gfloat) (i % 4u) };
+
+			g_assert_true (lrg_dynamics_world_add_body (p.world, crate, LRG_DYNAMICS_BODY_DYNAMIC, 8.0f, at, NULL, &id, NULL));
+		}
+		lrg_air_grid_set_shape_enabled (p.grid, dam, FALSE);
+		while (lrg_air_grid_update (p.grid))
+			;
+		open = lrg_air_grid_ref_snapshot (p.grid);
+		lrg_liquid_flow_set_snapshot (p.flow, open);
+		for (i = 0; i < 80u; i++)
+			pool_step (&p);
+		for (i = 0; i < 120u; i++)
+		{
+			const gfloat    at[3] = { 0.5625f + 0.125f * (gfloat) i, 0.3f, 1.5f };
+			LrgLiquidSample s;
+
+			if (lrg_liquid_field_sample (LRG_LIQUID_FIELD (p.flow), at, &s) && s.surface - s.floor > 0.03f)
+				front[turn] = at[0] - 3.5;
+		}
+		pool_close (&p);
+	}
+	g_test_message ("the water has come %.2f m, and %.2f with 24 crates in its way", front[0], front[1]);
+	g_assert_cmpfloat (front[0], >, 4.0);
+	g_assert_cmpfloat (front[1], >, 0.8 * front[0]);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -557,6 +615,7 @@ main (int   argc,
 	g_test_add_func ("/liquid/displace/walls", test_walls);
 	g_test_add_func ("/liquid/displace/bell", test_bell);
 	g_test_add_func ("/liquid/displace/wave", test_wave);
+	g_test_add_func ("/liquid/displace/carried", test_carried);
 	g_test_add_func ("/liquid/displace/basin", test_basin);
 	g_test_add_func ("/liquid/displace/tank", test_tank);
 	g_test_add_func ("/liquid/displace/particles", test_particles);
