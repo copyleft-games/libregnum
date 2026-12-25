@@ -28,6 +28,7 @@
 #include "../destruction/lrg-destruction-world.h"
 #include "lrg-air-net-private.h"
 #include "lrg-air-save-private.h"
+#include "../substance/lrg-failure-component.h"
 
 #define FLASH_TIME  (0.030)     /* s a flash is seen: two frames at 60 Hz */
 #define MAX_BOUNCES (2)
@@ -56,6 +57,7 @@ struct _LrgAirGunComponent
 	guint           max_casings;
 	gboolean        flash;
 	gboolean        penetrates;
+	gboolean        materials;
 
 	guint           rounds;
 	gboolean        trigger;
@@ -84,6 +86,7 @@ enum
 	PROP_MAX_CASINGS,
 	PROP_FLASH,
 	PROP_PENETRATES,
+	PROP_MATERIALS,
 	PROP_FIRING,
 	PROP_ROUNDS,
 	N_PROPS
@@ -231,6 +234,79 @@ thickness_of (LrgDynamicsWorld *physics,
 	return hits != NULL ? 1e-3 : 0.0;
 }
 
+/* The panel @body is part of, when what hits it is to do what it would in life. */
+static LrgFailureComponent *
+panel_of (LrgAirGunComponent *self,
+          LrgWorld3D         *world,
+          guint               body)
+{
+	LrgEntity3D  *entity = self->materials ? lrg_world3d_find_body_entity (world, body) : NULL;
+	LrgComponent *panel = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_FAILURE_COMPONENT) : NULL;
+
+	return panel != NULL && lrg_component_get_enabled (panel) ? LRG_FAILURE_COMPONENT (panel) : NULL;
+}
+
+/* A bullet meets a panel.  Takes and gives what is left of it; returns FALSE when it
+ * stays there. */
+static gboolean
+meet_panel (LrgFailureComponent *panel,
+            LrgDynamicsWorld    *physics,
+            guint                body,
+            LrgLoad             *load,
+            gfloat              *from,
+            gfloat              *d,
+            const LrgRayHit     *hit)
+{
+	LrgFailureMark mark;
+	gdouble        thick;
+	gdouble        into;
+	guint          k;
+
+	(void) lrg_failure_component_strike (panel, load, hit->point, d, &mark);
+	if (lrg_failure_component_get_sheet (panel) == NULL)
+		return FALSE;
+	lrg_failure_sheet_get_size (lrg_failure_component_get_sheet (panel), NULL, NULL, &thick);
+	into = -(d[0] * hit->normal[0] + d[1] * hit->normal[1] + d[2] * hit->normal[2]);
+	if (mark.push > 0.0)
+	{
+		gfloat push[3];
+
+		for (k = 0; k < 3; k++)
+			push[k] = d[k] * (gfloat) mark.push;
+		(void) lrg_dynamics_world_apply_impulse (physics, body, push, hit->point, NULL);
+	}
+	if (mark.stuck || !(mark.speed_out > SLOWEST) || !(mark.mass_out > 0.0))
+		return FALSE;
+	load->mass = mark.mass_out;
+	load->speed = mark.speed_out;
+	load->diameter = mark.diameter_out;
+	load->length = mark.length_out;
+	if (mark.through)
+	{
+		const gfloat far = (gfloat) (thick / MAX (into, 0.02) + 1e-3);
+
+		for (k = 0; k < 3; k++)
+			from[k] = hit->point[k] + d[k] * far;
+		return TRUE;
+	}
+	{
+		/* back from the face, turned towards its normal */
+		gfloat side[3];
+
+		for (k = 0; k < 3; k++)
+			side[k] = hit->normal[k] + (gfloat) into * d[k];
+		if (!make_unit (side))
+			memcpy (side, hit->normal, sizeof side);
+		for (k = 0; k < 3; k++)
+			d[k] = (gfloat) cos (mark.turn) * d[k] + (gfloat) sin (mark.turn) * side[k];
+		if (!make_unit (d) || d[0] * hit->normal[0] + d[1] * hit->normal[1] + d[2] * hit->normal[2] <= 0.0f)
+			memcpy (d, hit->normal, sizeof side);
+		for (k = 0; k < 3; k++)
+			from[k] = hit->point[k] + hit->normal[k] * 2e-3f;
+	}
+	return TRUE;
+}
+
 /* one bullet from the muzzle to where it stops; returns how far it flies
  * first */
 static gdouble
@@ -255,7 +331,14 @@ fly (LrgAirGunComponent *self,
 	guint             bounces = 0;
 	guint             bounce;
 	guint             k;
+	LrgLoad           load;
 
+	lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, mass, lrg_shot_profile_get (self->profile, "bullet-diameter") * 1e-3, v,
+	                          lrg_shot_profile_get (self->profile, "bullet-strength") * 1e6);
+	load.length = lrg_shot_profile_get (self->profile, "bullet-length") * 1e-3;
+	/* what is slender is drawn out to a point */
+	if (load.length > 2.5 * load.diameter)
+		load.nose = LRG_LOAD_NOSE_POINTED;
 	/* a blank */
 	if (v < 1.0)
 		return 0.0;
@@ -298,6 +381,24 @@ fly (LrgAirGunComponent *self,
 			emit_samples (bus, LRG_AIR_PULSE_HIT, samples, n, hit.point, time);
 		}
 		into = -(d[0] * hit.normal[0] + d[1] * hit.normal[1] + d[2] * hit.normal[2]);
+		if (panel_of (self, world, hit.body) != NULL)
+		{
+			LrgFailureComponent *panel = panel_of (self, world, hit.body);
+
+			g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, time);
+			if (!still_there (self, world, entity) || panel_of (self, world, hit.body) != panel)
+				break;
+			load.speed = v;
+			load.seed = lrg_dsp_rng_next (&self->rng);
+			/* a guest is told what its host's bullets did */
+			if (_lrg_air_net_is_guest (world) || !meet_panel (panel, physics, hit.body, &load, from, d, &hit))
+				break;
+			mass = load.mass;
+			v = load.speed;
+			if (!still_there (self, world, entity))
+				break;
+			continue;
+		}
 		thick = 0.0;
 		behind = 0.0;
 		if (self->penetrates && !lrg_impact_can_ricochet (&blow, asin (CLAMP (into, -1.0, 1.0))))
@@ -853,6 +954,7 @@ lrg_air_gun_component_get_property (GObject    *object,
 	case PROP_MAX_CASINGS: g_value_set_uint (value, self->max_casings); break;
 	case PROP_FLASH:       g_value_set_boolean (value, self->flash); break;
 	case PROP_PENETRATES:  g_value_set_boolean (value, self->penetrates); break;
+	case PROP_MATERIALS:   g_value_set_boolean (value, self->materials); break;
 	case PROP_FIRING:      g_value_set_boolean (value, self->trigger); break;
 	case PROP_ROUNDS:      g_value_set_uint (value, lrg_air_gun_component_get_rounds (self)); break;
 	default:
@@ -897,6 +999,7 @@ lrg_air_gun_component_set_property (GObject      *object,
 	case PROP_MAX_CASINGS: self->max_casings = g_value_get_uint (value); break;
 	case PROP_FLASH:       self->flash = g_value_get_boolean (value); break;
 	case PROP_PENETRATES:  self->penetrates = g_value_get_boolean (value); break;
+	case PROP_MATERIALS:   self->materials = g_value_get_boolean (value); break;
 	case PROP_FIRING:
 		if (!g_value_get_boolean (value))
 			lrg_air_gun_component_release (self);
@@ -1004,6 +1107,18 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 */
 	properties[PROP_PENETRATES] = g_param_spec_boolean ("penetrates", NULL, "Whether bullets go through thin things", FALSE,
 	                                                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirGunComponent:materials:
+	 *
+	 * Whether what a bullet does to a panel (`failure-panel3d`), and what the panel
+	 * does to it, follows from what both are made of: see #LrgFailurePanel.  All else
+	 * is hit as before.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_MATERIALS] = g_param_spec_boolean ("materials", NULL, "Whether panels are hit as what they are made of", FALSE,
+	                                                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
 	/**
 	 * LrgAirGunComponent:firing:

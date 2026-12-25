@@ -697,6 +697,8 @@
 /* Substance: what things are made of, and what happens to them */
 #include "substance/lrg-substance-ask.h"
 #include "substance/lrg-failure.h"
+#include "substance/lrg-failure-sheet.h"
+#include "substance/lrg-failure-component.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"

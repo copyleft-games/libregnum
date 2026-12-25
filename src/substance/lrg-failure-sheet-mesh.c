@@ -1,0 +1,1593 @@
+/* lrg-failure-sheet-mesh.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The shape of a panel with scars.  Both faces are one and the same net of
+ * triangles over the panel, fine near scars (a quadtree whose neighbours differ by one
+ * level), cut where the panel is open, and moved: down into craters, along with
+ * dents, round into petals.  Where the net has an edge, the faces are joined by a
+ * wall.  So the shape is closed whatever overlaps whatever.
+ */
+
+#include "config.h"
+
+#include <string.h>
+
+#include "lrg-failure-sheet-private.h"
+
+#define TAU          (2.0 * G_PI)
+#define MOST_LEVELS  (12u)
+#define MOST_LEAVES  (16000u)     /* some ten triangles each */
+#define PETAL_REACH  (1.6)       /* radii of the hole: where the sheet begins to bend */
+
+/* ==========================================================================
+ * Luck that stays the same
+ * ========================================================================== */
+
+static gdouble
+hash_unit (guint64 seed,
+           gint64  x,
+           gint64  y)
+{
+	guint64 state = seed ^ ((guint64) x * G_GUINT64_CONSTANT (0x9e3779b185ebca87)) ^ ((guint64) y * G_GUINT64_CONSTANT (0xc2b2ae3d27d4eb4f));
+
+	return failure_unit (&state);
+}
+
+/* smooth, -1 .. 1, a hill or so for each unit */
+static gdouble
+noise (guint64 seed,
+       gdouble x,
+       gdouble y)
+{
+	const gdouble fx = floor (x);
+	const gdouble fy = floor (y);
+	const gint64  ix = (gint64) CLAMP (fx, -1e15, 1e15);
+	const gint64  iy = (gint64) CLAMP (fy, -1e15, 1e15);
+	gdouble       u = x - fx;
+	gdouble       v = y - fy;
+
+	u = u * u * (3.0 - 2.0 * u);
+	v = v * v * (3.0 - 2.0 * v);
+	return 2.0 * ((1.0 - v) * ((1.0 - u) * hash_unit (seed, ix, iy) + u * hash_unit (seed, ix + 1, iy))
+	              + v * ((1.0 - u) * hash_unit (seed, ix, iy + 1) + u * hash_unit (seed, ix + 1, iy + 1))) - 1.0;
+}
+
+/* a closed line round a middle: 1 more or less @much */
+static gdouble
+ragged (guint64 seed,
+        gdouble x,
+        gdouble y,
+        gdouble much)
+{
+	const gdouble d = MAX (sqrt (x * x + y * y), 1e-12);
+
+	return 1.0 + much * (0.65 * noise (seed, 1.7 * x / d + 7.0, 1.7 * y / d) + 0.35 * noise (seed + 1u, 5.0 * x / d, 5.0 * y / d + 3.0));
+}
+
+/* ==========================================================================
+ * One scar
+ * ========================================================================== */
+
+static gboolean
+has_petals (const FailureScar *scar)
+{
+	return scar->mark.petals > 0 && scar->mark.open_radius > 0.0;
+}
+
+static gdouble
+petal_angle (const FailureScar *scar,
+             guint              i)
+{
+	const gdouble n = scar->mark.petals;
+
+	return TAU * ((i % scar->mark.petals) + 0.35 * (hash_unit (scar->seed, i % scar->mark.petals, 77) - 0.5) + hash_unit (scar->seed, 3, 3)) / n;
+}
+
+/* between which two slits @angle is: their angles, the second larger */
+static void
+find_petal (const FailureScar *scar,
+            gdouble            angle,
+            gdouble           *from,
+            gdouble           *to)
+{
+	guint i;
+
+	for (i = 0; i < scar->mark.petals; i++)
+	{
+		const gdouble a = petal_angle (scar, i);
+		gdouble       b = petal_angle (scar, i + 1u);
+		gdouble       at;
+
+		while (b <= a)
+			b += TAU;
+		at = angle;
+		while (at < a)
+			at += TAU;
+		while (at >= a + TAU)
+			at -= TAU;
+		if (at <= b)
+		{
+			*from = a + (angle - at);
+			*to = b + (angle - at);
+			return;
+		}
+	}
+	*from = angle - 0.5;
+	*to = angle + 0.5;
+}
+
+/* the way across the grain and along it */
+static void
+to_grain (const FailureShape *shape,
+          gdouble             x,
+          gdouble             y,
+          gdouble            *along,
+          gdouble            *across)
+{
+	*along = x * cos (shape->grain) + y * sin (shape->grain);
+	*across = y * cos (shape->grain) - x * sin (shape->grain);
+}
+
+void
+_lrg_failure_scar_prepare (FailureScar        *scar,
+                           const FailureShape *shape)
+{
+	const LrgFailureMark *mark = &scar->mark;
+	gdouble               reach = MAX (MAX (mark->crater_radius, mark->scab_radius), MAX (mark->exit_radius, mark->open_radius)) * 1.5;
+
+	/* how fine it has to be: the hole, and what broke out round it */
+	scar->core = mark->open_radius > 0.0 ? 0.2 * mark->open_radius : 0.0;
+	scar->rim = 0.0;
+	if (has_petals (scar))
+	{
+		reach = MAX (reach, PETAL_REACH * mark->open_radius);
+		scar->core = 0.11 * mark->open_radius;
+	}
+	else if (mark->way == LRG_FAILURE_WAY_SPLINTER && mark->split_width > 0.0)
+	{
+		reach = MAX (reach, 0.6 * mark->split_length + mark->split_width);
+		scar->rim = 0.11 * mark->split_width;
+	}
+	else
+		scar->rim = 0.1 * MAX (mark->crater_radius, mark->scab_radius);
+	if (scar->core > 0.0)
+		scar->core = MAX (scar->core, 1e-4);
+	if (scar->rim > 0.0)
+		scar->rim = MAX (scar->rim, 1e-4);
+	scar->reach = MAX (reach, mark->dent_radius);
+}
+
+/* m to the edge of its hole, below 0 inside; G_MAXDOUBLE without one */
+static gdouble
+scar_open (const FailureScar  *scar,
+           const FailureShape *shape,
+           gdouble             x,
+           gdouble             y)
+{
+	const LrgFailureMark *mark = &scar->mark;
+	const gdouble         dx = x - scar->at[0];
+	const gdouble         dy = y - scar->at[1];
+	const gdouble         d = sqrt (dx * dx + dy * dy);
+	const gdouble         a = mark->open_radius;
+
+	if (!mark->through || !(a > 0.0))
+		return G_MAXDOUBLE;
+	if (has_petals (scar))
+	{
+		gdouble open = d - 0.12 * a;
+
+		/* cut from the middle outwards, wider at the tips */
+		if (d < 1.45 * a)
+		{
+			gdouble       from;
+			gdouble       to;
+			const gdouble angle = atan2 (dy, dx);
+			const gdouble half = 0.05 * a * (1.0 - d / (1.6 * a));
+
+			find_petal (scar, angle, &from, &to);
+			open = MIN (open, d * sin (MIN (MIN (angle - from, to - angle), 0.5 * G_PI)) - half);
+		}
+		return open;
+	}
+	if (mark->way == LRG_FAILURE_WAY_SPLINTER)
+	{
+		gdouble u;
+		gdouble v;
+
+		to_grain (shape, dx, dy, &u, &v);
+		u /= 1.2;
+		return sqrt (u * u + v * v) - a * ragged (scar->seed, u, v, 0.12);
+	}
+	return d - a * ragged (scar->seed, dx, dy, shape->rough || mark->cracks > 0 ? 0.16 : 0.02);
+}
+
+/* m missing at the face that was hit and at the other */
+static void
+scar_missing (const FailureScar  *scar,
+              const FailureShape *shape,
+              gdouble             x,
+              gdouble             y,
+              gdouble            *hit,
+              gdouble            *far)
+{
+	const LrgFailureMark *mark = &scar->mark;
+	const gdouble         dx = x - scar->at[0];
+	const gdouble         dy = y - scar->at[1];
+	const gdouble         d = sqrt (dx * dx + dy * dy);
+
+	*hit = *far = 0.0;
+	if (d > scar->reach)
+		return;
+	if (mark->crater_radius > 0.0 && mark->crater_depth > 0.0)
+	{
+		if (shape->rough || mark->cracks > 0 || mark->way == LRG_FAILURE_WAY_SPLINTER)
+		{
+			const gdouble q = d / (mark->crater_radius * ragged (scar->seed + 5u, dx, dy, 0.28));
+
+			if (q < 1.0)
+			{
+				/* a bowl of facets */
+				const gdouble facet = 3.5 / mark->crater_radius;
+
+				*hit = mark->crater_depth * MAX (1.0 - pow (q, 1.5) + 0.35 * (1.0 - q) * noise (scar->seed + 9u, x * facet, y * facet)
+				                                 + 0.12 * (1.0 - q) * noise (scar->seed + 10u, 3.0 * x * facet, 3.0 * y * facet), 0.0);
+			}
+		}
+		else
+		{
+			/* a pit with a lip round it, which is what was in it */
+			const gdouble q = d / mark->crater_radius;
+
+			if (q < 1.0)
+				*hit = mark->crater_depth * sqrt (1.0 - q * q) - 0.12 * mark->crater_depth * q * q * q * q;
+			else if (q < 1.5)
+				*hit = -0.12 * mark->crater_depth * pow ((1.5 - q) / 0.5, 2.0);
+		}
+	}
+	if (mark->way == LRG_FAILURE_WAY_SPLINTER)
+	{
+		gdouble u;
+		gdouble v;
+
+		if (!(mark->scab_depth > 0.0) || !(mark->split_width > 0.0))
+			return;
+		to_grain (shape, dx, dy, &u, &v);
+		v /= 0.5 * mark->split_width;
+		if (fabs (v) < 1.0)
+		{
+			/* each fibre tears at another place */
+			const gdouble streak = 0.5 * noise (scar->seed + 21u, 3.0 * v + 11.0, u > 0.0 ? 1.5 : 7.5) + 0.35 * noise (scar->seed + 22u, 9.0 * v, u > 0.0 ? 2.5 : 8.5);
+			const gdouble longest = 0.5 * mark->split_length * CLAMP (0.62 + 0.6 * streak, 0.12, 1.0) * sqrt (1.0 - v * v);
+			const gdouble q = fabs (u) / MAX (longest, 1e-9);
+
+			if (q < 1.0)
+				*far = mark->scab_depth * (1.0 - pow (q, 1.3)) * (1.0 - 0.6 * v * v) * (1.0 + 0.3 * noise (scar->seed + 23u, 14.0 * v, 0.3 * q));
+			*far = MAX (*far, 0.0);
+		}
+		return;
+	}
+	if (mark->scab_radius > 0.0 && mark->scab_depth > 0.0)
+	{
+		const gdouble q = d / (mark->scab_radius * ragged (scar->seed + 6u, dx, dy, 0.3));
+
+		if (q < 1.0)
+		{
+			const gdouble facet = 3.0 / mark->scab_radius;
+
+			*far = mark->scab_depth * MAX (1.0 - pow (q, 1.7) + 0.35 * (1.0 - q) * noise (scar->seed + 12u, x * facet, y * facet)
+			                               + 0.12 * (1.0 - q) * noise (scar->seed + 13u, 3.0 * x * facet, 3.0 * y * facet), 0.0);
+		}
+	}
+	else if (mark->through && mark->cracks > 0 && mark->exit_radius > mark->open_radius)
+	{
+		/* the cone of Hertz */
+		const gdouble wide = mark->exit_radius * ragged (scar->seed + 6u, dx, dy, 0.15);
+		const gdouble edge = mark->open_radius;
+
+		if (d < wide)
+			*far = 0.92 * shape->thick * CLAMP ((wide - d) / MAX (wide - edge, 1e-9), 0.0, 1.0);
+	}
+}
+
+/* how far a dent has moved the panel along the flight */
+static gdouble
+scar_dent (const FailureScar *scar,
+           gdouble            x,
+           gdouble            y)
+{
+	const gdouble dx = x - scar->at[0];
+	const gdouble dy = y - scar->at[1];
+	const gdouble q = sqrt (dx * dx + dy * dy) / MAX (scar->mark.dent_radius, 1e-9);
+
+	if (!(scar->mark.dent_depth > 0.0) || q >= 1.0)
+		return 0.0;
+	return scar->mark.dent_depth * (0.4 * pow (1.0 - q * q, 2.0) + 0.6 * pow (1.0 - q, 3.0) * (1.0 + 1.5 * q));
+}
+
+gdouble
+_lrg_failure_scars_open (const GArray       *scars,
+                         const FailureShape *shape,
+                         gdouble             x,
+                         gdouble             y)
+{
+	gdouble open = G_MAXDOUBLE;
+	gdouble front;
+	gdouble back;
+	guint   i;
+
+	for (i = 0; i < scars->len; i++)
+	{
+		const FailureScar *scar = &g_array_index (scars, FailureScar, i);
+
+		if (scar->mark.through && fabs (x - scar->at[0]) < 2.0 * scar->reach && fabs (y - scar->at[1]) < 2.0 * scar->reach)
+			open = MIN (open, scar_open (scar, shape, x, y));
+	}
+	/* where craters from both sides meet */
+	_lrg_failure_scars_missing (scars, shape, x, y, &front, &back);
+	return MIN (open, front + back > 0.0 ? shape->thick - front - back : G_MAXDOUBLE);
+}
+
+void
+_lrg_failure_scars_missing (const GArray       *scars,
+                            const FailureShape *shape,
+                            gdouble             x,
+                            gdouble             y,
+                            gdouble            *front,
+                            gdouble            *back)
+{
+	gdouble out[2] = { 0.0, 0.0 };
+	gdouble lip[2] = { 0.0, 0.0 };
+	guint   i;
+
+	for (i = 0; i < scars->len; i++)
+	{
+		const FailureScar *scar = &g_array_index (scars, FailureScar, i);
+		gdouble            hit;
+		gdouble            far;
+		const guint        face = scar->side > 0.0 ? 0u : 1u;
+
+		if (fabs (x - scar->at[0]) > scar->reach || fabs (y - scar->at[1]) > scar->reach)
+			continue;
+		scar_missing (scar, shape, x, y, &hit, &far);
+		/* what is gone is gone once */
+		out[face] = MAX (out[face], hit);
+		out[1u - face] = MAX (out[1u - face], far);
+		lip[face] = MIN (lip[face], hit);
+	}
+	*front = out[0] > 0.0 ? out[0] : lip[0];
+	*back = out[1] > 0.0 ? out[1] : lip[1];
+}
+
+/* Where the point @x, @y of the face at @up (+1 or -1) is now. */
+static void
+place (const GArray       *scars,
+       const FailureShape *shape,
+       gdouble             x,
+       gdouble             y,
+       gdouble             up,
+       gfloat             *out)
+{
+	gdouble front;
+	gdouble back;
+	gdouble at[3];
+	gdouble dent = 0.0;
+	guint   i;
+
+	_lrg_failure_scars_missing (scars, shape, x, y, &front, &back);
+	at[0] = x;
+	at[1] = y;
+	at[2] = up > 0.0 ? 0.5 * shape->thick - MIN (front, shape->thick) : MIN (back, shape->thick) - 0.5 * shape->thick;
+	/* the faces do not pass each other */
+	if (front + back > shape->thick)
+	{
+		const gdouble middle = 0.5 * shape->thick - shape->thick * front / (front + back);
+
+		at[2] = middle;
+	}
+	for (i = 0; i < scars->len; i++)
+	{
+		const FailureScar *scar = &g_array_index (scars, FailureScar, i);
+		const gdouble      a = scar->mark.open_radius;
+		const gdouble      dx = x - scar->at[0];
+		const gdouble      dy = y - scar->at[1];
+		const gdouble      d = sqrt (dx * dx + dy * dy);
+
+		if (d > scar->reach)
+			continue;
+		dent -= scar->side * scar_dent (scar, x, y);
+		if (has_petals (scar) && d < PETAL_REACH * a && d > 1e-9)
+		{
+			/* the sheet bends round a quarter of a circle and goes on straight;
+			 * a petal gets narrower to its tip and so stays as large as it was */
+			const gdouble bend = 0.5 * a;
+			const gdouble most = 1.25 + 0.35 * hash_unit (scar->seed, 5, 5);
+			const gdouble length = PETAL_REACH * a - d;
+			const gdouble first = 0.1 * a;
+			const gdouble turn = CLAMP ((length - first) / bend, 0.0, most);
+			const gdouble rest = MAX (length - first - bend * most, 0.0);
+			const gdouble r = PETAL_REACH * a - MIN (length, first) - bend * sin (turn) - rest * cos (most);
+			const gdouble deep = bend * (1.0 - cos (turn)) + rest * sin (most);
+			const gdouble half = up * scar->side * 0.5 * shape->thick * (1.0 - 0.35 * length / (PETAL_REACH * a));
+			const gdouble angle = atan2 (dy, dx);
+			gdouble       from;
+			gdouble       to;
+			gdouble       now;
+			gdouble       wide;
+
+			find_petal (scar, angle, &from, &to);
+			wide = MIN (1.08 * d / MAX (r, 1e-9), 1.0);
+			/* it folds at its root as it always was */
+			wide = 1.0 + (wide - 1.0) * MIN (turn / 0.8, 1.0);
+			now = 0.5 * (from + to) + (angle - 0.5 * (from + to)) * wide;
+			at[0] = scar->at[0] + (r - half * sin (turn)) * cos (now);
+			at[1] = scar->at[1] + (r - half * sin (turn)) * sin (now);
+			at[2] = -scar->side * (deep - half * cos (turn));
+		}
+	}
+	out[0] = (gfloat) at[0];
+	out[1] = (gfloat) at[1];
+	out[2] = (gfloat) (at[2] + dent);
+}
+
+/* ==========================================================================
+ * The net
+ * ========================================================================== */
+
+/* A table of 64-bit keys, none of them 0, and numbers.  A mesh has a hundred thousand
+ * edges: a GHashTable of those would take a block of memory for each. */
+typedef struct
+{
+	guint64 *keys;
+	guint32 *values;
+	gsize    mask;
+	gsize    n;
+} PairTable;
+
+static void
+pairs_init (PairTable *self,
+            gsize      room)
+{
+	gsize size = 64;
+
+	while (size < 2u * room)
+		size *= 2u;
+	self->keys = g_new0 (guint64, size);
+	self->values = g_new (guint32, size);
+	self->mask = size - 1u;
+	self->n = 0;
+}
+
+static void
+pairs_clear (PairTable *self)
+{
+	g_free (self->keys);
+	g_free (self->values);
+}
+
+static gsize
+pairs_find (const PairTable *self,
+            guint64          key)
+{
+	gsize i = (gsize) ((key * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15)) >> 20) & self->mask;
+
+	while (self->keys[i] != 0 && self->keys[i] != key)
+		i = (i + 1u) & self->mask;
+	return i;
+}
+
+/* 0 for none */
+static guint32
+pairs_get (const PairTable *self,
+           guint64          key)
+{
+	const gsize i = pairs_find (self, key);
+
+	return self->keys[i] == key ? self->values[i] : 0u;
+}
+
+static void
+pairs_set (PairTable *self,
+           guint64    key,
+           guint32    value)
+{
+	gsize i;
+
+	if (2u * (self->n + 1u) > self->mask)
+	{
+		PairTable larger;
+
+		pairs_init (&larger, self->mask + 1u);
+		for (i = 0; i <= self->mask; i++)
+			if (self->keys[i] != 0)
+				pairs_set (&larger, self->keys[i], self->values[i]);
+		pairs_clear (self);
+		*self = larger;
+	}
+	i = pairs_find (self, key);
+	self->n += self->keys[i] == 0;
+	self->keys[i] = key;
+	self->values[i] = value;
+}
+
+static guint64
+pair_of (guint a,
+         guint b)
+{
+	return ((guint64) (a + 1u) << 32) | (b + 1u);
+}
+
+typedef struct
+{
+	gdouble x;
+	gdouble y;
+	gdouble open;
+} NetPoint;
+
+/* Few scars reach any one place: each bucket of the panel has those that do. */
+#define BUCKETS (16u)
+
+typedef struct
+{
+	const GArray       *scars;
+	const FailureShape *shape;
+	GArray            **buckets;       /* BUCKETS x BUCKETS of FailureScar */
+	gdouble             detail;
+	guint               levels;        /* the finest one */
+	guint               roots[2];
+	gint64              n[2];          /* finest cells */
+	GHashTable         *leaves;        /* Leaf set */
+	PairTable           numbers;       /* of finest corners: key + 1 -> number + 1 */
+	PairTable           cuts;          /* of cut edges */
+	GArray             *points;        /* NetPoint */
+	GArray             *triangles;     /* guint32 */
+} Net;
+
+typedef struct
+{
+	gint64 x;       /* finest cells */
+	gint64 y;
+	guint  level;
+} Leaf;
+
+static GArray **
+fill_buckets (const GArray       *scars,
+              const FailureShape *shape)
+{
+	GArray **buckets = g_new (GArray *, BUCKETS * BUCKETS);
+	guint    i;
+	guint    k;
+
+	for (i = 0; i < BUCKETS * BUCKETS; i++)
+	{
+		const gdouble x0 = ((i % BUCKETS) / (gdouble) BUCKETS - 0.5) * shape->width;
+		const gdouble y0 = ((i / BUCKETS) / (gdouble) BUCKETS - 0.5) * shape->height;
+
+		buckets[i] = g_array_new (FALSE, FALSE, sizeof (FailureScar));
+		for (k = 0; k < scars->len; k++)
+		{
+			const FailureScar *scar = &g_array_index (scars, FailureScar, k);
+			/* an open one is asked for a little beyond its reach */
+			const gdouble      reach = 2.0 * scar->reach + 0.01 * MIN (shape->width, shape->height) / BUCKETS;
+
+			if (scar->at[0] + reach >= x0 && scar->at[0] - reach <= x0 + shape->width / BUCKETS && scar->at[1] + reach >= y0
+			    && scar->at[1] - reach <= y0 + shape->height / BUCKETS)
+				g_array_append_val (buckets[i], *scar);
+		}
+	}
+	return buckets;
+}
+
+static const GArray *
+scars_near (const Net *net,
+            gdouble    x,
+            gdouble    y)
+{
+	const guint i = (guint) CLAMP ((x / net->shape->width + 0.5) * BUCKETS, 0.0, BUCKETS - 1.0);
+	const guint k = (guint) CLAMP ((y / net->shape->height + 0.5) * BUCKETS, 0.0, BUCKETS - 1.0);
+
+	return net->buckets[k * BUCKETS + i];
+}
+
+static guint
+leaf_hash (gconstpointer data)
+{
+	const Leaf *leaf = data;
+
+	return (guint) (leaf->x * 73856093) ^ (guint) (leaf->y * 19349663) ^ (leaf->level * 83492791u);
+}
+
+static gboolean
+leaf_equal (gconstpointer a,
+            gconstpointer b)
+{
+	const Leaf *l = a;
+	const Leaf *r = b;
+
+	return l->x == r->x && l->y == r->y && l->level == r->level;
+}
+
+static gint64
+leaf_size (const Net *net,
+           guint      level)
+{
+	return (gint64) 1 << (net->levels - level);
+}
+
+static gdouble
+net_x (const Net *net,
+       gint64     i)
+{
+	return ((gdouble) i / (gdouble) net->n[0] - 0.5) * net->shape->width;
+}
+
+static gdouble
+net_y (const Net *net,
+       gint64     i)
+{
+	return ((gdouble) i / (gdouble) net->n[1] - 0.5) * net->shape->height;
+}
+
+/* how large a cell may be there */
+static gdouble
+wanted (const Net *net,
+        gdouble    x0,
+        gdouble    y0,
+        gdouble    x1,
+        gdouble    y1)
+{
+	gdouble want = G_MAXDOUBLE;
+	guint   i;
+
+	for (i = 0; i < net->scars->len; i++)
+	{
+		const FailureScar    *scar = &g_array_index (net->scars, FailureScar, i);
+		const LrgFailureMark *mark = &scar->mark;
+		const gdouble         dx = MAX (MAX (x0 - scar->at[0], scar->at[0] - x1), 0.0);
+		const gdouble         dy = MAX (MAX (y0 - scar->at[1], scar->at[1] - y1), 0.0);
+		gdouble               d = sqrt (dx * dx + dy * dy);
+
+		if (d > 1.05 * scar->reach + (x1 - x0))
+			continue;
+		if (scar->core > 0.0)
+			want = MIN (want, scar->core / net->detail + 0.35 / MIN (net->detail, 1.0) * MAX (d - (has_petals (scar) ? PETAL_REACH : 1.2) * mark->open_radius, 0.0));
+		if (scar->rim > 0.0)
+		{
+			gdouble inner = MAX (mark->crater_radius, mark->scab_radius) * 1.3;
+
+			if (mark->way == LRG_FAILURE_WAY_SPLINTER && mark->split_length > 0.0)
+			{
+				/* a long patch: the way to its line */
+				gdouble u;
+				gdouble v;
+
+				to_grain (net->shape, 0.5 * (x0 + x1) - scar->at[0], 0.5 * (y0 + y1) - scar->at[1], &u, &v);
+				u = MAX (fabs (u) - 0.5 * mark->split_length, 0.0);
+				d = MAX (sqrt (u * u + v * v) - 0.75 * (x1 - x0), 0.0);
+				inner = 0.5 * mark->split_width;
+			}
+			want = MIN (want, scar->rim / net->detail + 0.35 / MIN (net->detail, 1.0) * MAX (d - inner, 0.0));
+		}
+		if (mark->dent_depth > 0.0 && d < mark->dent_radius)
+			want = MIN (want, (0.04 * mark->dent_radius + 0.12 * d) / net->detail);
+	}
+	return want;
+}
+
+static void
+split_cell (Net    *net,
+            gint64  x,
+            gint64  y,
+            guint   level)
+{
+	const gint64  size = leaf_size (net, level);
+	const gdouble x0 = net_x (net, x);
+	const gdouble x1 = net_x (net, x + size);
+	const gdouble y0 = net_y (net, y);
+	const gdouble y1 = net_y (net, y + size);
+
+	if (level < net->levels && g_hash_table_size (net->leaves) < MOST_LEAVES && MAX (x1 - x0, y1 - y0) > wanted (net, x0, y0, x1, y1))
+	{
+		const gint64 half = size / 2;
+
+		split_cell (net, x, y, level + 1u);
+		split_cell (net, x + half, y, level + 1u);
+		split_cell (net, x, y + half, level + 1u);
+		split_cell (net, x + half, y + half, level + 1u);
+		return;
+	}
+	{
+		Leaf *leaf = g_new (Leaf, 1);
+
+		leaf->x = x;
+		leaf->y = y;
+		leaf->level = level;
+		g_hash_table_add (net->leaves, leaf);
+	}
+}
+
+/* the leaf that has the finest cell @x, @y; NULL beside the panel.  @hint: a level it
+ * is likely near */
+static Leaf *
+leaf_at (const Net *net,
+         gint64     x,
+         gint64     y,
+         guint      hint)
+{
+	guint i;
+
+	if (x < 0 || y < 0 || x >= net->n[0] || y >= net->n[1])
+		return NULL;
+	for (i = 0; i <= net->levels; i++)
+	{
+		/* from there to the coarsest, then the finer ones */
+		const guint  level = i <= hint ? hint - i : i;
+		const gint64 size = leaf_size (net, level);
+		const Leaf   key = { x / size * size, y / size * size, level };
+		Leaf        *leaf = g_hash_table_lookup (net->leaves, &key);
+
+		if (leaf != NULL)
+			return leaf;
+	}
+	return NULL;
+}
+
+/* no two neighbours differ by more than one level */
+static void
+balance (Net *net)
+{
+	g_autoptr(GQueue) todo = g_queue_new ();
+	GHashTableIter    iter;
+	gpointer          key;
+
+	g_hash_table_iter_init (&iter, net->leaves);
+	while (g_hash_table_iter_next (&iter, &key, NULL))
+		g_queue_push_tail (todo, g_memdup2 (key, sizeof (Leaf)));
+	while (!g_queue_is_empty (todo))
+	{
+		g_autofree Leaf *leaf = g_queue_pop_head (todo);
+		const gint64     size = leaf_size (net, leaf->level);
+		guint            side;
+
+		if (leaf->level < 2 || !g_hash_table_contains (net->leaves, leaf))
+			continue;
+		for (side = 0; side < 4; side++)
+		{
+			const gint64 x = leaf->x + (side == 0 ? -1 : side == 1 ? size : size / 2);
+			const gint64 y = leaf->y + (side == 2 ? -1 : side == 3 ? size : size / 2);
+			Leaf        *other = leaf_at (net, x, y, leaf->level);
+			guint        i;
+
+			if (other == NULL || other->level + 1u >= leaf->level)
+				continue;
+			{
+				const Leaf   old = *other;
+				const gint64 half = leaf_size (net, old.level) / 2;
+
+				g_hash_table_remove (net->leaves, &old);
+				for (i = 0; i < 4; i++)
+				{
+					Leaf *child = g_new (Leaf, 1);
+
+					child->x = old.x + ((i & 1u) ? half : 0);
+					child->y = old.y + ((i & 2u) ? half : 0);
+					child->level = old.level + 1u;
+					g_hash_table_add (net->leaves, child);
+					g_queue_push_tail (todo, g_memdup2 (child, sizeof *child));
+				}
+			}
+			/* perhaps not enough yet */
+			g_queue_push_tail (todo, g_memdup2 (leaf, sizeof *leaf));
+			break;
+		}
+	}
+}
+
+static guint
+add_point (Net    *net,
+           gdouble x,
+           gdouble y)
+{
+	NetPoint point;
+
+	point.x = x;
+	point.y = y;
+	point.open = _lrg_failure_scars_open (scars_near (net, x, y), net->shape, x, y);
+	g_array_append_val (net->points, point);
+	return net->points->len - 1u;
+}
+
+/* corners at half cells of the finest level are the middles of leaves */
+static guint
+corner (Net    *net,
+        gint64  x2,
+        gint64  y2,
+        gboolean make,
+        gboolean *there)
+{
+	const guint64 key = (guint64) (y2 * (2 * net->n[0] + 1) + x2) + 1u;
+	const guint32 found = pairs_get (&net->numbers, key);
+	guint         number;
+
+	if (there != NULL)
+		*there = found != 0;
+	if (found != 0 || !make)
+		return found != 0 ? found - 1u : 0u;
+	number = add_point (net, ((gdouble) x2 / (gdouble) (2 * net->n[0]) - 0.5) * net->shape->width,
+	                    ((gdouble) y2 / (gdouble) (2 * net->n[1]) - 0.5) * net->shape->height);
+	pairs_set (&net->numbers, key, number + 1u);
+	return number;
+}
+
+/* the point where the edge goes into a hole */
+static guint
+cut_edge (Net  *net,
+          guint a,
+          guint b)
+{
+	const guint64 key = pair_of (MIN (a, b), MAX (a, b));
+	const guint32 found = pairs_get (&net->cuts, key);
+	NetPoint      in;
+	NetPoint      out;
+	gdouble       low = 0.0;
+	gdouble       high = 1.0;
+	guint         number;
+	guint         i;
+
+	if (found != 0)
+		return found - 1u;
+	in = g_array_index (net->points, NetPoint, a);
+	out = g_array_index (net->points, NetPoint, b);
+	if (in.open < 0.0)
+	{
+		const NetPoint swap = in;
+
+		in = out;
+		out = swap;
+	}
+	for (i = 0; i < 8; i++)
+	{
+		const gdouble t = 0.5 * (low + high);
+		const gdouble x = in.x + t * (out.x - in.x);
+		const gdouble y = in.y + t * (out.y - in.y);
+
+		if (_lrg_failure_scars_open (scars_near (net, x, y), net->shape, x, y) >= 0.0)
+			low = t;
+		else
+			high = t;
+	}
+	number = add_point (net, in.x + low * (out.x - in.x), in.y + low * (out.y - in.y));
+	g_array_index (net->points, NetPoint, number).open = 0.0;
+	pairs_set (&net->cuts, key, number + 1u);
+	return number;
+}
+
+static void
+add_triangle (Net  *net,
+              guint a,
+              guint b,
+              guint c)
+{
+	const guint32 t[3] = { a, b, c };
+
+	if (a != b && b != c && a != c)
+		g_array_append_vals (net->triangles, t, 3);
+}
+
+/* a triangle without its part in a hole */
+static void
+clip_triangle (Net  *net,
+               guint a,
+               guint b,
+               guint c)
+{
+	const guint t[3] = { a, b, c };
+	guint       kept[4];
+	guint       n = 0;
+	guint       i;
+
+	for (i = 0; i < 3; i++)
+	{
+		const guint    here = t[i];
+		const guint    next = t[(i + 1u) % 3u];
+		const gboolean is_in = g_array_index (net->points, NetPoint, here).open >= 0.0;
+		const gboolean next_in = g_array_index (net->points, NetPoint, next).open >= 0.0;
+
+		if (is_in)
+			kept[n++] = here;
+		if (is_in != next_in)
+			kept[n++] = cut_edge (net, here, next);
+	}
+	if (n >= 3)
+		add_triangle (net, kept[0], kept[1], kept[2]);
+	if (n == 4)
+		add_triangle (net, kept[0], kept[2], kept[3]);
+}
+
+static gint
+compare_leaves (gconstpointer a,
+                gconstpointer b)
+{
+	const Leaf *l = *(const Leaf *const *) a;
+	const Leaf *r = *(const Leaf *const *) b;
+
+	if (l->y != r->y)
+		return l->y < r->y ? -1 : 1;
+	return l->x < r->x ? -1 : l->x > r->x;
+}
+
+static void
+build_net (Net                *net,
+           const GArray       *scars,
+           const FailureShape *shape,
+           gdouble             detail)
+{
+	const gdouble        root = MIN (MIN (shape->width, shape->height), MAX (shape->width, shape->height) / 2.0);
+	g_autoptr(GPtrArray) list = NULL;
+	gdouble              finest = G_MAXDOUBLE;
+	guint                i;
+	guint                k;
+
+	net->scars = scars;
+	net->shape = shape;
+	net->detail = detail;
+	net->roots[0] = (guint) CLAMP (shape->width / root + 0.5, 1.0, 64.0);
+	net->roots[1] = (guint) CLAMP (shape->height / root + 0.5, 1.0, 64.0);
+	for (i = 0; i < scars->len; i++)
+	{
+		const FailureScar *scar = &g_array_index (scars, FailureScar, i);
+
+		if (scar->core > 0.0)
+			finest = MIN (finest, scar->core / detail);
+		if (scar->rim > 0.0)
+			finest = MIN (finest, scar->rim / detail);
+		if (scar->mark.dent_radius > 0.0)
+			finest = MIN (finest, 0.04 * scar->mark.dent_radius / detail);
+	}
+	net->levels = 0;
+	while (net->levels < MOST_LEVELS && MAX (shape->width / net->roots[0], shape->height / net->roots[1]) / (gdouble) (1u << net->levels) > finest)
+		net->levels++;
+	net->n[0] = (gint64) net->roots[0] << net->levels;
+	net->n[1] = (gint64) net->roots[1] << net->levels;
+	net->leaves = g_hash_table_new_full (leaf_hash, leaf_equal, g_free, NULL);
+	pairs_init (&net->numbers, 1024);
+	pairs_init (&net->cuts, 256);
+	net->points = g_array_new (FALSE, FALSE, sizeof (NetPoint));
+	net->triangles = g_array_new (FALSE, FALSE, sizeof (guint32));
+	for (i = 0; i < net->roots[1]; i++)
+		for (k = 0; k < net->roots[0]; k++)
+			split_cell (net, (gint64) k * leaf_size (net, 0), (gint64) i * leaf_size (net, 0), 0);
+	balance (net);
+	if (g_hash_table_size (net->leaves) >= MOST_LEAVES && detail >= 0.05)
+		return;
+
+	/* corners first, so that a leaf finds those of finer neighbours on its edges;
+	 * in an order that is always the same */
+	list = g_hash_table_get_keys_as_ptr_array (net->leaves);
+	g_ptr_array_sort (list, compare_leaves);
+	for (i = 0; i < list->len; i++)
+	{
+		const Leaf  *leaf = g_ptr_array_index (list, i);
+		const gint64 s = leaf_size (net, leaf->level);
+
+		for (k = 0; k < 4; k++)
+			(void) corner (net, 2 * (leaf->x + ((k & 1u) ? s : 0)), 2 * (leaf->y + ((k & 2u) ? s : 0)), TRUE, NULL);
+	}
+	for (i = 0; i < list->len; i++)
+	{
+		const Leaf  *leaf = g_ptr_array_index (list, i);
+		const gint64 s = leaf_size (net, leaf->level);
+		const gint64 x = 2 * leaf->x;
+		const gint64 y = 2 * leaf->y;
+		const gint64 ring[8][2] = { { 0, 0 }, { s, 0 }, { 2 * s, 0 }, { 2 * s, s }, { 2 * s, 2 * s }, { s, 2 * s }, { 0, 2 * s }, { 0, s } };
+		guint        around[8];
+		guint        n = 0;
+		guint        middle;
+
+		for (k = 0; k < 8; k++)
+		{
+			gboolean    there = TRUE;
+			const guint number = corner (net, x + ring[k][0], y + ring[k][1], FALSE, &there);
+
+			if (there)
+				around[n++] = number;
+		}
+		/* the middle of a finest cell is a corner of nobody */
+		middle = add_point (net, 0.5 * (net_x (net, leaf->x) + net_x (net, leaf->x + s)), 0.5 * (net_y (net, leaf->y) + net_y (net, leaf->y + s)));
+		for (k = 0; k < n; k++)
+			clip_triangle (net, middle, around[k], around[(k + 1u) % n]);
+	}
+}
+
+static void
+clear_net (Net *net)
+{
+	g_hash_table_unref (net->leaves);
+	pairs_clear (&net->numbers);
+	pairs_clear (&net->cuts);
+	g_array_unref (net->points);
+	g_array_unref (net->triangles);
+}
+
+static guint
+find_root (guint *up,
+           guint  i)
+{
+	while (up[i] != i)
+	{
+		up[i] = up[up[i]];
+		i = up[i];
+	}
+	return i;
+}
+
+/* what hangs on nothing any more falls: triangles without a way to the edge */
+static void
+drop_islands (Net *net)
+{
+	const guint       n = net->points->len;
+	g_autofree guint *up = g_new (guint, n + 1u);
+	guint32          *t = (guint32 *) net->triangles->data;
+	guint             i;
+	guint             kept = 0;
+
+	/* number n is the frame */
+	for (i = 0; i <= n; i++)
+		up[i] = i;
+	for (i = 0; i < n; i++)
+	{
+		const NetPoint *point = &g_array_index (net->points, NetPoint, i);
+
+		if (fabs (point->x) > 0.4999999 * net->shape->width || fabs (point->y) > 0.4999999 * net->shape->height)
+			up[find_root (up, i)] = find_root (up, n);
+	}
+	for (i = 0; i + 2u < net->triangles->len; i += 3u)
+	{
+		up[find_root (up, t[i])] = find_root (up, t[i + 1u]);
+		up[find_root (up, t[i + 1u])] = find_root (up, t[i + 2u]);
+	}
+	for (i = 0; i + 2u < net->triangles->len; i += 3u)
+		if (find_root (up, t[i]) == find_root (up, n))
+		{
+			memmove (t + kept, t + i, 3u * sizeof *t);
+			kept += 3u;
+		}
+	g_array_set_size (net->triangles, kept);
+}
+
+/* ==========================================================================
+ * The mesh
+ * ========================================================================== */
+
+typedef struct
+{
+	GArray *positions;      /* gfloat */
+	GArray *normals;
+	GArray *uvs;
+	GArray *indices[3];     /* guint32 for each slot */
+} Out;
+
+static guint
+out_vertex (Out          *out,
+            const gfloat *position,
+            const gfloat *normal,
+            gfloat        u,
+            gfloat        v)
+{
+	const gfloat uv[2] = { u, v };
+
+	g_array_append_vals (out->positions, position, 3);
+	g_array_append_vals (out->normals, normal, 3);
+	g_array_append_vals (out->uvs, uv, 2);
+	return out->positions->len / 3u - 1u;
+}
+
+static void
+face_normal (const gfloat *a,
+             const gfloat *b,
+             const gfloat *c,
+             gfloat       *out)
+{
+	const gdouble e[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+	const gdouble f[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+
+	out[0] = (gfloat) (e[1] * f[2] - e[2] * f[1]);
+	out[1] = (gfloat) (e[2] * f[0] - e[0] * f[2]);
+	out[2] = (gfloat) (e[0] * f[1] - e[1] * f[0]);
+}
+
+static void
+make_unit (gfloat *v,
+           gfloat  otherwise)
+{
+	const gdouble length = sqrt ((gdouble) v[0] * v[0] + (gdouble) v[1] * v[1] + (gdouble) v[2] * v[2]);
+
+	if (length > 1e-30)
+	{
+		v[0] = (gfloat) (v[0] / length);
+		v[1] = (gfloat) (v[1] / length);
+		v[2] = (gfloat) (v[2] / length);
+	}
+	else
+	{
+		v[0] = v[1] = 0.0f;
+		v[2] = otherwise;
+	}
+}
+
+static void
+out_flat (Out          *out,
+          guint         slot,
+          const gfloat *a,
+          const gfloat *b,
+          const gfloat *c)
+{
+	const gfloat *p[3] = { a, b, c };
+	gfloat        n[3];
+	guint         k;
+
+	face_normal (a, b, c, n);
+	if (n[0] == 0.0f && n[1] == 0.0f && n[2] == 0.0f)
+		return;
+	make_unit (n, 1.0f);
+	for (k = 0; k < 3; k++)
+	{
+		/* as large on the wall as on the face */
+		const guint32 i = out_vertex (out, p[k], n, p[k][0] * 2.0f + p[k][2] * 2.0f, p[k][1] * 2.0f + p[k][2]);
+
+		g_array_append_val (out->indices[slot], i);
+	}
+}
+
+/* what a triangle of the net shows on the face at @up */
+static guint
+slot_of (const Net *net,
+         gdouble    x,
+         gdouble    y,
+         gdouble    up)
+{
+	const FailureShape *shape = net->shape;
+	const GArray       *near_by = scars_near (net, x, y);
+	gdouble             front;
+	gdouble             back;
+	guint               i;
+
+	_lrg_failure_scars_missing (near_by, shape, x, y, &front, &back);
+	if ((up > 0.0 ? front : back) > MIN (0.02 * shape->thick, 2e-4))
+	{
+		/* crushed glass is white */
+		for (i = 0; !shape->rough && i < near_by->len; i++)
+		{
+			const FailureScar *scar = &g_array_index (near_by, FailureScar, i);
+
+			if (scar->mark.cracks > 0 && hypot (x - scar->at[0], y - scar->at[1]) < scar->reach)
+				return LRG_FAILURE_SHEET_SLOT_CRACK;
+		}
+		return LRG_FAILURE_SHEET_SLOT_INSIDE;
+	}
+	return LRG_FAILURE_SHEET_SLOT_SKIN;
+}
+
+static void
+build_faces (Net     *net,
+             Out     *out,
+             gfloat **places)
+{
+	const guint32 *t = (const guint32 *) net->triangles->data;
+	const guint    n = net->points->len;
+	const guint    n_triangles = net->triangles->len / 3u;
+	guint          face;
+	guint          i;
+	guint          k;
+
+	for (face = 0; face < 2; face++)
+	{
+		const gdouble       up = face == 0 ? 1.0 : -1.0;
+		gfloat             *p = places[face];
+		g_autofree guint8  *slots = g_new (guint8, MAX (n_triangles, 1u));
+		guint               slot;
+
+		for (i = 0; i < n_triangles; i++)
+		{
+			gdouble x = 0.0;
+			gdouble y = 0.0;
+
+			for (k = 0; k < 3; k++)
+			{
+				x += g_array_index (net->points, NetPoint, t[3u * i + k]).x / 3.0;
+				y += g_array_index (net->points, NetPoint, t[3u * i + k]).y / 3.0;
+			}
+			slots[i] = (guint8) slot_of (net, x, y, up);
+		}
+		for (slot = 0; slot < 3; slot++)
+		{
+			const gboolean     flat = slot != LRG_FAILURE_SHEET_SLOT_SKIN && net->shape->rough;
+			g_autofree gfloat *normals = flat ? NULL : g_new0 (gfloat, 3u * MAX (n, 1u));
+			g_autofree guint  *numbers = flat ? NULL : g_new0 (guint, MAX (n, 1u));
+
+			for (i = 0; !flat && i < n_triangles; i++)
+			{
+				const guint32 a = t[3u * i];
+				const guint32 b = t[3u * i + (face == 0 ? 1u : 2u)];
+				const guint32 c = t[3u * i + (face == 0 ? 2u : 1u)];
+				gfloat        normal[3];
+
+				if (slots[i] != slot)
+					continue;
+				face_normal (p + 3u * a, p + 3u * b, p + 3u * c, normal);
+				for (k = 0; k < 3; k++)
+				{
+					normals[3u * a + k] += normal[k];
+					normals[3u * b + k] += normal[k];
+					normals[3u * c + k] += normal[k];
+				}
+			}
+			for (i = 0; i < n_triangles; i++)
+			{
+				const guint32 c[3] = { t[3u * i], t[3u * i + (face == 0 ? 1u : 2u)], t[3u * i + (face == 0 ? 2u : 1u)] };
+
+				if (slots[i] != slot)
+					continue;
+				if (flat)
+				{
+					out_flat (out, slot, p + 3u * c[0], p + 3u * c[1], p + 3u * c[2]);
+					continue;
+				}
+				for (k = 0; k < 3; k++)
+				{
+					const guint at = c[k];
+					guint32     index;
+
+					if (numbers[at] == 0)
+					{
+						const NetPoint *point = &g_array_index (net->points, NetPoint, at);
+
+						make_unit (normals + 3u * at, (gfloat) up);
+						numbers[at] = out_vertex (out, p + 3u * at, normals + 3u * at, (gfloat) (up * point->x / net->shape->width + 0.5),
+						                          (gfloat) (0.5 - point->y / net->shape->height)) + 1u;
+					}
+					index = numbers[at] - 1u;
+					g_array_append_val (out->indices[slot], index);
+				}
+			}
+		}
+	}
+}
+
+/* where the net ends the two faces are joined */
+static void
+build_walls (Net     *net,
+             Out     *out,
+             gfloat **places)
+{
+	const guint32        *t = (const guint32 *) net->triangles->data;
+	PairTable             seen;
+	guint                 i;
+	guint                 k;
+
+	pairs_init (&seen, net->triangles->len + 1u);
+	for (i = 0; i < net->triangles->len; i += 3u)
+		for (k = 0; k < 3; k++)
+			pairs_set (&seen, pair_of (t[i + k], t[i + (k + 1u) % 3u]), 1u);
+	for (i = 0; i < net->triangles->len; i += 3u)
+		for (k = 0; k < 3; k++)
+		{
+			const guint32   a = t[i + k];
+			const guint32   b = t[i + (k + 1u) % 3u];
+			const NetPoint *pa = &g_array_index (net->points, NetPoint, a);
+			const NetPoint *pb = &g_array_index (net->points, NetPoint, b);
+			const gfloat   *top = places[0];
+			const gfloat   *low = places[1];
+			guint           slot = LRG_FAILURE_SHEET_SLOT_INSIDE;
+
+			if (pairs_get (&seen, pair_of (b, a)) != 0)
+				continue;
+			if ((fabs (pa->x) > 0.4999999 * net->shape->width && fabs (pb->x) > 0.4999999 * net->shape->width)
+			    || (fabs (pa->y) > 0.4999999 * net->shape->height && fabs (pb->y) > 0.4999999 * net->shape->height))
+				slot = LRG_FAILURE_SHEET_SLOT_SKIN;
+			out_flat (out, slot, top + 3u * a, low + 3u * a, low + 3u * b);
+			out_flat (out, slot, top + 3u * a, low + 3u * b, top + 3u * b);
+		}
+	pairs_clear (&seen);
+}
+
+/* ==========================================================================
+ * Cracks
+ * ========================================================================== */
+
+typedef struct
+{
+	gdouble a[2];
+	gdouble b[2];
+	gdouble wide;       /* m at a */
+	guint   scar;
+} Crack;
+
+/* where a - b meets c - d, as a share of a - b; above 1 for nowhere */
+static gdouble
+meet (const gdouble *a,
+      const gdouble *b,
+      const gdouble *c,
+      const gdouble *d)
+{
+	const gdouble r[2] = { b[0] - a[0], b[1] - a[1] };
+	const gdouble s[2] = { d[0] - c[0], d[1] - c[1] };
+	const gdouble cross = r[0] * s[1] - r[1] * s[0];
+	gdouble       t;
+	gdouble       u;
+
+	if (fabs (cross) < 1e-18)
+		return 2.0;
+	t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / cross;
+	u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / cross;
+	return t > 1e-9 && t <= 1.0 && u >= 0.0 && u <= 1.0 ? t : 2.0;
+}
+
+/* Adds a piece of a crack.  It ends at an older one, for there is nothing across
+ * that it could pull at: that is how one tells which shot came first.  Returns whether
+ * it goes on. */
+static gboolean
+add_crack (const Net     *net,
+           GArray        *cracks,
+           guint          n_older,
+           const gdouble *a,
+           const gdouble *b,
+           gdouble        wide,
+           guint          scar)
+{
+	const gdouble corners[4][2] = {
+		{ -0.5 * net->shape->width, -0.5 * net->shape->height }, { 0.5 * net->shape->width, -0.5 * net->shape->height },
+		{ 0.5 * net->shape->width, 0.5 * net->shape->height }, { -0.5 * net->shape->width, 0.5 * net->shape->height }
+	};
+	gdouble best = 2.0;
+	Crack   crack;
+	guint   i;
+
+	for (i = 0; i < 4; i++)
+		best = MIN (best, meet (a, b, corners[i], corners[(i + 1u) % 4u]));
+	for (i = 0; i < n_older; i++)
+	{
+		const Crack *old = &g_array_index (cracks, Crack, i);
+
+		best = MIN (best, meet (a, b, old->a, old->b));
+	}
+	crack.a[0] = a[0];
+	crack.a[1] = a[1];
+	crack.b[0] = a[0] + MIN (best, 1.0) * (b[0] - a[0]);
+	crack.b[1] = a[1] + MIN (best, 1.0) * (b[1] - a[1]);
+	crack.wide = wide;
+	crack.scar = scar;
+	/* it is not drawn over a hole */
+	if (_lrg_failure_scars_open (scars_near (net, 0.5 * (crack.a[0] + crack.b[0]), 0.5 * (crack.a[1] + crack.b[1])), net->shape,
+	                             0.5 * (crack.a[0] + crack.b[0]), 0.5 * (crack.a[1] + crack.b[1])) > 0.0)
+		g_array_append_val (cracks, crack);
+	return best > 1.0;
+}
+
+#define CRACK_STEPS (14u)
+
+static void
+crack_scar (const Net         *net,
+            const FailureScar *scar,
+            guint              number,
+            GArray            *cracks)
+{
+	const LrgFailureMark *mark = &scar->mark;
+	const guint           n = MIN (mark->cracks, 48u);
+	const guint           n_older = cracks->len;
+	const gdouble         begin = MAX (MAX (mark->open_radius, mark->crater_radius) * 0.8, 1e-4);
+	const gdouble         wide = net->shape->rough ? 6e-4 : 5e-4;
+	g_autofree gdouble   *ends = g_new0 (gdouble, 2u * MAX (n, 1u) * (CRACK_STEPS + 1u));
+	g_autofree guint     *lasts = g_new0 (guint, MAX (n, 1u));
+	guint64               luck = scar->seed ^ 0x6372616bu;
+	const gdouble         turn = TAU * failure_unit (&luck);
+	guint                 i;
+	guint                 k;
+
+	if (n == 0 || !(mark->crack_length > begin))
+		return;
+	for (i = 0; i < n; i++)
+	{
+		const gdouble length = mark->crack_length * (0.45 + 0.55 * failure_unit (&luck));
+		gdouble       heading = turn + TAU * (i + 0.55 * (failure_unit (&luck) - 0.5)) / n;
+		gdouble       at[2] = { scar->at[0] + begin * cos (heading), scar->at[1] + begin * sin (heading) };
+
+		ends[2u * i * (CRACK_STEPS + 1u)] = at[0];
+		ends[2u * i * (CRACK_STEPS + 1u) + 1u] = at[1];
+		for (k = 0; k < CRACK_STEPS; k++)
+		{
+			/* short steps near the hole, long ones further out */
+			const gdouble step = (length - begin) * (2.0 * k + 1.0) / (CRACK_STEPS * CRACK_STEPS);
+			gdouble       to[2];
+			gboolean      on;
+
+			heading += (net->shape->rough ? 0.55 : 0.12) * (failure_unit (&luck) - 0.5);
+			to[0] = at[0] + step * cos (heading);
+			to[1] = at[1] + step * sin (heading);
+			on = add_crack (net, cracks, n_older, at, to, wide * (1.0 - 0.7 * k / CRACK_STEPS), number);
+			memcpy (at, to, sizeof at);
+			memcpy (ends + 2u * (i * (CRACK_STEPS + 1u) + k + 1u), at, sizeof at);
+			lasts[i] = k + 1u;
+			if (!on)
+				break;
+		}
+	}
+	/* The sectors between them bend like tongues and break across: straight pieces
+	 * from one crack to the next, not circles. */
+	for (k = 0; k < mark->rings && n >= 3 && !net->shape->rough; k++)
+	{
+		const guint at = MIN (3u + 2u * k, CRACK_STEPS);
+
+		for (i = 0; i < n; i++)
+		{
+			const guint    next = (i + 1u) % n;
+			const gint     off = (gint) (failure_random (&luck) % 3u) - 1;
+			const guint    here = (guint) CLAMP ((gint) at + off, 1, (gint) CRACK_STEPS);
+			const gdouble *a = ends + 2u * (i * (CRACK_STEPS + 1u) + here);
+			const gdouble *b = ends + 2u * (next * (CRACK_STEPS + 1u) + at);
+
+			if (failure_unit (&luck) < 0.3 || here > lasts[i] || at > lasts[next])
+				continue;
+			(void) add_crack (net, cracks, n_older, a, b, 0.6 * wide, number);
+		}
+	}
+}
+
+static void
+two_sided (Out          *out,
+           const gfloat *a,
+           const gfloat *b,
+           const gfloat *c,
+           const gfloat *d)
+{
+	out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, a, b, c);
+	out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, a, c, d);
+	out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, a, c, b);
+	out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, a, d, c);
+}
+
+static void
+build_cracks (const Net *net,
+              Out       *out)
+{
+	g_autoptr(GArray) cracks = g_array_new (FALSE, FALSE, sizeof (Crack));
+	guint             i;
+	guint             face;
+
+	for (i = 0; i < net->scars->len; i++)
+		crack_scar (net, &g_array_index (net->scars, FailureScar, i), i, cracks);
+	for (i = 0; i < cracks->len; i++)
+	{
+		const Crack       *crack = &g_array_index (cracks, Crack, i);
+		const FailureScar *scar = &g_array_index (net->scars, FailureScar, crack->scar);
+		const gdouble      dx = crack->b[0] - crack->a[0];
+		const gdouble      dy = crack->b[1] - crack->a[1];
+		const gdouble      length = MAX (sqrt (dx * dx + dy * dy), 1e-12);
+		const gdouble      nx = -dy / length;
+		const gdouble      ny = dx / length;
+		const gdouble      half = 0.5 * crack->wide;
+		gfloat             q[2][4][3];
+		gboolean           whole = TRUE;
+
+		if (length < 1e-9)
+			continue;
+		for (face = 0; face < 2; face++)
+		{
+			const gdouble up = face == 0 ? 1.0 : -1.0;
+			guint         k;
+
+			/* the hit face alone where it is not seen through */
+			if (net->shape->rough && up * scar->side < 0.0 && !scar->mark.through)
+				continue;
+			place (scars_near (net, crack->a[0], crack->a[1]), net->shape, crack->a[0] - nx * half, crack->a[1] - ny * half, up, q[face][0]);
+			place (scars_near (net, crack->b[0], crack->b[1]), net->shape, crack->b[0] - nx * half * 0.9, crack->b[1] - ny * half * 0.9, up, q[face][1]);
+			place (scars_near (net, crack->b[0], crack->b[1]), net->shape, crack->b[0] + nx * half * 0.9, crack->b[1] + ny * half * 0.9, up, q[face][2]);
+			place (scars_near (net, crack->a[0], crack->a[1]), net->shape, crack->a[0] + nx * half, crack->a[1] + ny * half, up, q[face][3]);
+			for (k = 0; k < 4; k++)
+				q[face][k][2] += (gfloat) (up * 1.5e-4);
+			if (up > 0.0)
+			{
+				out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, q[face][0], q[face][1], q[face][2]);
+				out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, q[face][0], q[face][2], q[face][3]);
+			}
+			else
+			{
+				out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, q[face][0], q[face][2], q[face][1]);
+				out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, q[face][0], q[face][3], q[face][2]);
+			}
+		}
+		/* in glass one sees the crack go through, a little aslant */
+		if (!net->shape->rough && whole)
+		{
+			const gdouble lean = 0.25 * net->shape->thick * noise (scar->seed, 3.0 * i, 0.5);
+			gfloat        a[3];
+			gfloat        b[3];
+			gfloat        c[3];
+			gfloat        d[3];
+
+			place (scars_near (net, crack->a[0], crack->a[1]), net->shape, crack->a[0], crack->a[1], 1.0, a);
+			place (scars_near (net, crack->b[0], crack->b[1]), net->shape, crack->b[0], crack->b[1], 1.0, b);
+			place (scars_near (net, crack->b[0], crack->b[1]), net->shape, crack->b[0] + nx * lean, crack->b[1] + ny * lean, -1.0, c);
+			place (scars_near (net, crack->a[0], crack->a[1]), net->shape, crack->a[0] + nx * lean, crack->a[1] + ny * lean, -1.0, d);
+			two_sided (out, a, b, c, d);
+		}
+	}
+}
+
+LrgMeshData *
+_lrg_failure_scars_make_mesh (const GArray       *scars,
+                              const FailureShape *shape,
+                              gdouble             detail)
+{
+	static const gchar *const names[3] = { "skin", "inside", "crack" };
+	LrgMeshData              *mesh = lrg_mesh_data_new ();
+	g_autofree gfloat        *top = NULL;
+	g_autofree gfloat        *low = NULL;
+
+	gfloat                   *places[2];
+	Net                       net;
+	Out                       out;
+	guint                     i;
+	guint                     slot;
+	const gboolean            cracks = detail >= 0.5;
+
+	memset (&net, 0, sizeof net);
+	detail = CLAMP (detail, 0.02, 4.0);
+	net.buckets = fill_buckets (scars, shape);
+	for (;;)
+	{
+		build_net (&net, scars, shape, detail);
+		/* many scars are drawn a little coarser each, or what came last would not
+		 * be drawn at all */
+		if (g_hash_table_size (net.leaves) < MOST_LEAVES || detail < 0.05)
+			break;
+		clear_net (&net);
+		detail *= 0.75;
+	}
+	drop_islands (&net);
+	top = g_new (gfloat, 3u * MAX (net.points->len, 1u));
+	low = g_new (gfloat, 3u * MAX (net.points->len, 1u));
+	for (i = 0; i < net.points->len; i++)
+	{
+		const NetPoint *point = &g_array_index (net.points, NetPoint, i);
+
+		place (scars_near (&net, point->x, point->y), shape, point->x, point->y, 1.0, top + 3u * i);
+		place (scars_near (&net, point->x, point->y), shape, point->x, point->y, -1.0, low + 3u * i);
+	}
+	places[0] = top;
+	places[1] = low;
+	out.positions = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	out.normals = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	out.uvs = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	for (slot = 0; slot < 3; slot++)
+		out.indices[slot] = g_array_new (FALSE, FALSE, sizeof (guint32));
+	build_faces (&net, &out, places);
+	build_walls (&net, &out, places);
+	/* far off nobody sees them, and nothing bumps into them */
+	if (cracks)
+		build_cracks (&net, &out);
+
+	(void) lrg_mesh_data_add_vertices (mesh, (const gfloat *) out.positions->data, out.positions->len);
+	(void) lrg_mesh_data_set_normals (mesh, (const gfloat *) out.normals->data, out.normals->len);
+	(void) lrg_mesh_data_set_uvs (mesh, (const gfloat *) out.uvs->data, out.uvs->len);
+	for (slot = 0; slot < 3; slot++)
+	{
+		if (out.indices[slot]->len > 0)
+		{
+			(void) lrg_mesh_data_begin_submesh (mesh, names[slot], slot);
+			(void) lrg_mesh_data_add_indices (mesh, (const guint32 *) out.indices[slot]->data, out.indices[slot]->len);
+		}
+		lrg_mesh_data_set_material_slot_name (mesh, slot, names[slot]);
+		g_array_unref (out.indices[slot]);
+	}
+	g_array_unref (out.positions);
+	g_array_unref (out.normals);
+	g_array_unref (out.uvs);
+	clear_net (&net);
+	for (i = 0; i < BUCKETS * BUCKETS; i++)
+		g_array_unref (net.buckets[i]);
+	g_free (net.buckets);
+	return mesh;
+}

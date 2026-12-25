@@ -671,6 +671,8 @@ PUBLIC_HEADERS := \
 	src/depth/lrg-ship-component.h \
 	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-failure.h \
+	src/substance/lrg-failure-sheet.h \
+	src/substance/lrg-failure-component.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -1816,6 +1818,10 @@ SOURCES := \
 	src/substance/lrg-failure.c \
 	src/substance/lrg-failure-ways.c \
 	src/substance/lrg-failure-loads.c \
+	src/substance/lrg-failure-sheet-mesh.c \
+	src/substance/lrg-failure-sheet.c \
+	src/substance/lrg-failure-pieces.c \
+	src/substance/lrg-failure-component.c \
 	src/ocean/lrg-sea.c \
 	src/ocean/lrg-sea-patch.c \
 	src/ocean/lrg-surf.c \
