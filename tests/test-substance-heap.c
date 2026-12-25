@@ -290,7 +290,7 @@ test_level (void)
 {
 	guint on;
 
-	for (on = 0; on < 2; on++)
+	for (on = 0; on < 3; on++)
 	{
 		g_autoptr(LrgWorld3D)        world = lrg_world3d_new ();
 		g_autoptr(LrgEntity3D)       pit = lrg_entity3d_new_with_name ("pit");
@@ -307,7 +307,7 @@ test_level (void)
 		LrgHeap                     *heap;
 		guint                        i;
 
-		lrg_substance_parts_set_text (lrg_substance_parts_get_default (), on ? "change" : "", NULL);
+		lrg_substance_parts_set_text (lrg_substance_parts_get_default (), on == 0 ? "" : on == 1 ? "change" : "all", NULL);
 		lrg_world3d_ensure_physics (world);
 		g_object_set (sand, "size-x", 3.0f, "size-z", 3.0f, "cell", 0.05f, "depth", 0.4f, "walls", TRUE, NULL);
 		lrg_entity3d_add_component (pit, LRG_COMPONENT (sand));
@@ -316,6 +316,13 @@ test_level (void)
 		g_object_set (body, "mass", 300.0f, NULL);
 		lrg_entity3d_add_component (crate, LRG_COMPONENT (box));
 		lrg_entity3d_add_component (crate, LRG_COMPONENT (body));
+		if (on == 2)
+		{
+			/* with every part there is on: they do not get in each other's way */
+			g_autoptr(LrgWeightComponent) weight = lrg_weight_component_new ("concrete");
+
+			lrg_entity3d_add_component (crate, LRG_COMPONENT (weight));
+		}
 		lrg_entity3d_set_position (crate, above);
 		lrg_world3d_add_entity (world, crate);
 		for (i = 0; i < 240; i++)
@@ -334,7 +341,7 @@ test_level (void)
 			g_assert_cmpfloat (lrg_heap_component_tread (sand, above, 0.0, 0.3, 0.1, 700.0), ==, 0.0);
 			continue;
 		}
-		g_test_message ("a crate of 300 kg that fell half a metre lies %.3f m deep in sand", 0.6 - at[1]);
+		g_test_message ("a crate of %.0f kg that fell half a metre lies %.3f m deep in sand", lrg_dynamics_world_get_mass (lrg_world3d_get_physics (world), lrg_rigid_body_component_get_body_id (body)), 0.6 - at[1]);
 		g_assert_cmpfloat (at[1], <, 0.59);
 		g_assert_cmpfloat (at[1], >, 0.3);
 		g_assert_cmpfloat (lrg_heap_get_height (heap, 0.1, 0.0), <, 0.4);
