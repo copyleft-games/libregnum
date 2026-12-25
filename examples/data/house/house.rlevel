@@ -173,10 +173,10 @@ nodes:
   - name: Towel
     guid: ab000000-0000-4000-8000-000000000016
     transform: {location: [0.35, 1.35, -2.3]}
-    visual: {kind: primitive, primitive: cube, material: towel.rmat, params: {size_x: 0.7, size_y: 1.1, size_z: 0.003}}
+    visual: {kind: primitive, primitive: cube, material: towel.rmat, params: {size_x: 0.7, size_y: 1.1, size_z: 0.002}}
     components:
       - {type: rigid-body3d, props: {body-kind: static}}
-      - {type: collider3d, props: {kind: box, half-extent-x: 0.35, half-extent-y: 0.55, half-extent-z: 0.0015}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.35, half-extent-y: 0.55, half-extent-z: 0.001}}
       - {type: weight3d, props: {made-of: "cotton"}}
   - name: Dry crate
     guid: ab000000-0000-4000-8000-000000000017
