@@ -267,33 +267,28 @@ crack_at (const LrgSection *self,
 	return deepest;
 }
 
-gdouble
-lrg_section_bend (LrgSection *self,
-                  gdouble     curvature,
-                  gdouble     pull,
-                  gdouble    *out_broken)
+/* Bends it to @curvature: with @pull along it when @given is NULL, else strained so
+ * that its lower face is at *@given.  Says the moment and the pull that takes. */
+static void
+settle (LrgSection    *self,
+        gdouble        curvature,
+        gdouble        pull,
+        const gdouble *given,
+        gdouble       *out_moment,
+        gdouble       *out_pull)
 {
-	gdouble before;
 	gdouble moment = 0.0;
 	gdouble strain = 0.0;
-	Fibre  *f;
+	Fibre  *f = (Fibre *) (gpointer) self->fibres->data;
 	guint   round;
 	guint   i;
 
-	if (out_broken != NULL)
-		*out_broken = 0.0;
-	g_return_val_if_fail (self != NULL, 0.0);
-	if (self->fibres->len == 0 || !isfinite (curvature) || !isfinite (pull))
-		return 0.0;
-	curvature = CLAMP (curvature, -1e7, 1e7);
-	before = lrg_section_get_broken (self);
-	f = (Fibre *) (gpointer) self->fibres->data;
 	for (round = 0; round < 2u * MOST; round++)
 	{
 		gdouble worst = 1.0;
 		guint   which = G_MAXUINT;
 
-		strain = find_strain (self, curvature, pull, &moment);
+		strain = given != NULL ? *given : find_strain (self, curvature, pull, &moment);
 		/* the one that is worst off goes first, then all is worked out again */
 		for (i = 0; i < self->fibres->len; i++)
 		{
@@ -326,6 +321,12 @@ lrg_section_bend (LrgSection *self,
 			f[which].gone = TRUE;
 		f[which].torn = TRUE;
 	}
+	if (out_pull != NULL)
+	{
+		*out_pull = 0.0;
+		for (i = 0; i < self->fibres->len; i++)
+			*out_pull += stress_of (&f[i], strain - curvature * f[i].z) * f[i].area;
+	}
 	for (i = 0; i < self->fibres->len; i++)
 	{
 		const gdouble e = strain - curvature * f[i].z;
@@ -337,9 +338,51 @@ lrg_section_bend (LrgSection *self,
 		f[i].worn += fabs (stays - f[i].plastic);
 		f[i].plastic = stays;
 	}
+	if (out_moment != NULL)
+		*out_moment = moment;
+}
+
+gdouble
+lrg_section_bend (LrgSection *self,
+                  gdouble     curvature,
+                  gdouble     pull,
+                  gdouble    *out_broken)
+{
+	gdouble before;
+	gdouble moment = 0.0;
+
+	if (out_broken != NULL)
+		*out_broken = 0.0;
+	g_return_val_if_fail (self != NULL, 0.0);
+	if (self->fibres->len == 0 || !isfinite (curvature) || !isfinite (pull))
+		return 0.0;
+	curvature = CLAMP (curvature, -1e7, 1e7);
+	before = lrg_section_get_broken (self);
+	settle (self, curvature, pull, NULL, &moment, NULL);
 	if (out_broken != NULL)
 		*out_broken = MAX (lrg_section_get_broken (self) - before, 0.0);
 	return moment;
+}
+
+gdouble
+lrg_section_stretch (LrgSection *self,
+                     gdouble     strain,
+                     gdouble    *out_broken)
+{
+	gdouble before;
+	gdouble pull = 0.0;
+
+	if (out_broken != NULL)
+		*out_broken = 0.0;
+	g_return_val_if_fail (self != NULL, 0.0);
+	if (self->fibres->len == 0 || !isfinite (strain))
+		return 0.0;
+	strain = CLAMP (strain, -100.0, 100.0);
+	before = lrg_section_get_broken (self);
+	settle (self, 0.0, 0.0, &strain, NULL, &pull);
+	if (out_broken != NULL)
+		*out_broken = MAX (lrg_section_get_broken (self) - before, 0.0);
+	return pull;
 }
 
 gdouble

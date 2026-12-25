@@ -141,6 +141,24 @@ gdouble lrg_section_bend (LrgSection *self,
                           gdouble    *out_broken);
 
 /**
+ * lrg_section_stretch:
+ * @self: an #LrgSection
+ * @strain: how much longer it is than when it was new, by its length; below 0: shorter
+ * @out_broken: (out) (optional): how much of it broke just now, 0 to 1
+ *
+ * Stretches or presses it evenly, held straight, and keeps what that does to it: the
+ * test of a pulling machine.
+ *
+ * Returns: the pull it takes, N; below 0 when it is pressed
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_section_stretch (LrgSection *self,
+                             gdouble     strain,
+                             gdouble    *out_broken);
+
+/**
  * lrg_section_get_curvature:
  * @self: an #LrgSection
  * @moment: N m

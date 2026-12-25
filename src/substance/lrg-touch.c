@@ -189,6 +189,28 @@ lrg_touch_get_restitution (const LrgTouch *self,
 }
 
 gdouble
+lrg_touch_get_time (const LrgTouch *self,
+                    gdouble         speed,
+                    gdouble         mass,
+                    gdouble         radius)
+{
+	gdouble elastic;
+	gdouble plastic = 0.0;
+	gdouble hard;
+
+	g_return_val_if_fail (self != NULL, NAN);
+	if (!(self->modulus > 0.0) || !(speed > 0.0) || !(mass > 0.0) || !(radius > 0.0) || !isfinite (speed) || !isfinite (mass) || !isfinite (radius))
+		return NAN;
+	elastic = 2.87 * lrg_det_exp (0.2 * lrg_det_log (mass * mass / (radius * self->modulus * self->modulus * speed)));
+	hard = self->hardness * (self->quick > 0.0 ? self->quick : 1.0);
+	/* a quarter of a swing on a dent that pushes back with 2 pi R H, and half the time
+	 * of the elastic part to come back, as LrgImpact has it */
+	if (hard > 0.0 && speed > lrg_touch_get_yield_speed (self, mass, radius))
+		plastic = sqrt (G_PI * mass / (8.0 * radius * hard)) + 0.5 * elastic;
+	return MAX (elastic, plastic);
+}
+
+gdouble
 lrg_touch_side_get_mobility (const LrgTouchSide *self,
                              gdouble             thickness)
 {
