@@ -404,6 +404,47 @@ test_project (void)
 	range_end (&range);
 }
 
+/* A game that is saved after some shots and loaded into the level as it was at first. */
+static void
+test_saved (void)
+{
+	g_autoptr(GBytes) bytes = NULL;
+	Range             range;
+
+	range_begin (&range, PINE, STONE, LEVEL ("outcomes: on, scars: on, through: on"), NULL);
+	range_shoot (&range, 3);
+	g_assert_cmpuint (scars_on (&range, "Front"), >=, 1);
+	{
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (lrg_world3d_get_destruction (range.world)), buffer);
+		bytes = lrg_state_buffer_to_bytes (buffer);
+	}
+	{
+		const guint front = scars_on (&range, "Front");
+		const guint back = scars_on (&range, "Back");
+
+		range_end (&range);
+		range_begin (&range, PINE, STONE, LEVEL ("outcomes: on, scars: on, through: on"), NULL);
+		lrg_world3d_step (range.world, 1.0f / 60.0f);
+		g_assert_cmpuint (scars_on (&range, "Front"), ==, 0);
+		{
+			g_autoptr(LrgStateBuffer) in = lrg_state_buffer_new_from_bytes (bytes);
+			g_autoptr(GError)         error = NULL;
+
+			g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (lrg_world3d_get_destruction (range.world)), in, &error));
+			g_assert_no_error (error);
+		}
+		g_assert_cmpuint (scars_on (&range, "Front"), ==, front);
+		g_assert_cmpuint (scars_on (&range, "Back"), ==, back);
+		/* and it is seen */
+		lrg_world3d_step (range.world, 1.0f / 60.0f);
+		g_assert_nonnull (lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (
+			lrg_entity3d_get_component (lrg_world3d_find_by_name (range.world, "Front"), LRG_TYPE_MESH_RENDERER_COMPONENT))));
+	}
+	range_end (&range);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -417,5 +458,6 @@ main (int   argc,
 	g_test_add_func ("/failure-settings/off", test_off);
 	g_test_add_func ("/failure-settings/each", test_each);
 	g_test_add_func ("/failure-settings/project", test_project);
+	g_test_add_func ("/failure-settings/saved", test_saved);
 	return g_test_run ();
 }

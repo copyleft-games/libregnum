@@ -156,3 +156,16 @@ An =LrgFailureMark= for each layer: which way it gave, limit speed, depth, holes
 *Not known*: no measurement was found for 9 mm on plain glass or rubber. Plasterboard slows a bullet more here than people report, for its rule is one for concrete. Near its limit a bullet comes out of steel slower than the rule of UFC says (144 for 201 m/s behind 3 mm).
 
 [[file:../../../examples/one-bullet.c][=examples/one-bullet=]]: five materials, three thicknesses, one bullet; =--film= makes the film.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: failure-api
+:END:
+- *LrgFailureSettings*: =lrg_failure_settings_describe_constant()= =lrg_failure_settings_get_constant()= =lrg_failure_settings_get_level()= =lrg_failure_settings_get_project()= =lrg_failure_settings_get_switch()= =lrg_failure_settings_get_type()= =lrg_failure_settings_is_on()= =lrg_failure_settings_list_constants()= =lrg_failure_settings_load_from_data()= =lrg_failure_settings_load_from_file()= =lrg_failure_settings_new()= =lrg_failure_settings_new_resolved()= =lrg_failure_settings_set_all()= =lrg_failure_settings_set_constant()= =lrg_failure_settings_set_level()= =lrg_failure_settings_set_project()= =lrg_failure_settings_set_switch()= =lrg_failure_settings_to_data()=
+- *LrgFailureLevelComponent (=failure3d=)*: =lrg_failure_level_component_get_settings()= =lrg_failure_level_component_get_type()= =lrg_failure_level_component_new()=
+- *LrgFailureComponent (=failure-panel3d=)*: =lrg_failure_component_get_n_pieces()= =lrg_failure_component_get_sheet()= =lrg_failure_component_get_type()= =lrg_failure_component_join()= =lrg_failure_component_new()= =lrg_failure_component_set_substance()= =lrg_failure_component_strike()=
+- *LrgFailureSheet: a panel that keeps its scars, without a level*: =lrg_failure_sheet_get_n_scars()= =lrg_failure_sheet_get_open_area()= =lrg_failure_sheet_get_scar()= =lrg_failure_sheet_get_size()= =lrg_failure_sheet_get_thickness_at()= =lrg_failure_sheet_get_type()= =lrg_failure_sheet_get_version()= =lrg_failure_sheet_is_gone()= =lrg_failure_sheet_make_mesh()= =lrg_failure_sheet_new()= =lrg_failure_sheet_set_material()= =lrg_failure_sheet_set_settings()= =lrg_failure_sheet_set_state()= =lrg_failure_sheet_set_support()= =lrg_failure_sheet_set_transform()= =lrg_failure_sheet_slot_get_type()= =lrg_failure_sheet_strike()=
+- *LrgFailurePanel: layers and what a load does to them*: =lrg_failure_panel_add_layer()= =lrg_failure_panel_copy()= =lrg_failure_panel_free()= =lrg_failure_panel_get_layer()= =lrg_failure_panel_get_n_layers()= =lrg_failure_panel_get_type()= =lrg_failure_panel_new()= =lrg_failure_panel_set_backed()= =lrg_failure_panel_set_settings()= =lrg_failure_panel_set_state()= =lrg_failure_panel_strike()=
+- *LrgFailureCase: what a way to fail is asked about*: =lrg_failure_case_ask()= =lrg_failure_case_get_constant()= =lrg_failure_case_get_type()=
+- *LrgFailureMark, LrgFailurePiece: what it did*: =lrg_failure_mark_copy()= =lrg_failure_mark_free()= =lrg_failure_mark_get_type()= =lrg_failure_mark_make_pieces()= =lrg_failure_piece_get_type()= =lrg_failure_piece_kind_get_type()=
+- *Ways to fail and types*: =lrg_failure_list()= =lrg_failure_part_get_type()= =lrg_failure_register()= =lrg_failure_restore()= =lrg_failure_switch_get_type()= =lrg_failure_unregister()= =lrg_failure_way_get_type()=

@@ -77,6 +77,15 @@ G_STATIC_ASSERT (G_N_ELEMENTS (constants) == N_FAILURE_K);
 static const gchar *const part_names[N_PARTS] = { "outcomes", "scars", "through", "splinters", "dust" };
 static const gchar *const factor_names[N_FACTORS] = { "strength", "splinter-amount", "dust-amount" };
 
+/* no two states of any two settings have the same number: caches know them by it */
+static void
+touch (LrgFailureSettings *self)
+{
+	static gint last = 0;
+
+	self->serial = (guint) g_atomic_int_add (&last, 1) + 1u;
+}
+
 /* ids of the properties: parts, factors, constants */
 enum { PROP_0, PROP_PART, PROP_FACTOR = PROP_PART + N_PARTS, PROP_CONSTANTS = PROP_FACTOR + N_FACTORS, N_PROPS };
 
@@ -205,7 +214,7 @@ lrg_failure_settings_set_constant (LrgFailureSettings *self,
 	if (i < 0 || (!isnan (value) && !(value >= constants[i].low && value <= constants[i].high)))
 		return FALSE;
 	self->constants[i] = value;
-	self->serial++;
+	touch (self);
 	return TRUE;
 }
 
@@ -309,7 +318,7 @@ lrg_failure_settings_set_property (GObject      *object,
 		read_constants (self, g_value_get_string (value));
 	else
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
-	self->serial++;
+	touch (self);
 }
 
 void
@@ -351,7 +360,7 @@ lrg_failure_settings_init (LrgFailureSettings *self)
 {
 	guint i;
 
-	self->serial = 1;
+	touch (self);
 	for (i = 0; i < N_FAILURE_K; i++)
 		self->constants[i] = NAN;
 }
@@ -402,7 +411,7 @@ lrg_failure_settings_set_switch (LrgFailureSettings *self,
 {
 	g_return_if_fail (LRG_IS_FAILURE_SETTINGS (self) && (guint) part < N_PARTS && (guint) state <= LRG_FAILURE_SWITCH_ON);
 	self->parts[part] = state;
-	self->serial++;
+	touch (self);
 }
 
 LrgFailureSwitch
@@ -560,7 +569,7 @@ lrg_failure_settings_load_from_data (LrgFailureSettings  *self,
 	memcpy (self->parts, read->parts, sizeof read->parts);
 	memcpy (self->factors, read->factors, sizeof read->factors);
 	memcpy (self->constants, read->constants, sizeof read->constants);
-	self->serial++;
+	touch (self);
 	return TRUE;
 }
 
