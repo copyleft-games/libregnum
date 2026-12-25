@@ -88,6 +88,14 @@ enum
 
 static GParamSpec *properties[N_PROPS];
 
+enum
+{
+	SIGNAL_DELETE_SURROUNDING,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
+
 G_DEFINE_FINAL_TYPE (LrgInputMethod, lrg_input_method, G_TYPE_OBJECT)
 
 /* takes_text: an entry somebody can write in, and no password */
@@ -307,10 +315,16 @@ on_done (void                     *data,
 	{
 		g_autofree gchar *commit = g_steal_pointer (&self->commit);
 		g_autofree gchar *preedit = g_steal_pointer (&self->preedit);
+		gint              cursor = self->preedit_cursor;
+		guint             before = self->delete_before;
+		guint             after = self->delete_after;
 
-		/* The client may end its turn from inside: nothing of it is used
-		 * after. What to delete is of text it never told about */
-		tell_client (self, commit, preedit, self->preedit_cursor);
+		/* A handler may end the client's turn: nothing of it is kept over
+		 * the calls, and tell_client() looks whether there still is one */
+		clear_pending (self);
+		if (before > 0 || after > 0)
+			g_signal_emit (self, signals[SIGNAL_DELETE_SURROUNDING], 0, before, after);
+		tell_client (self, commit, preedit, cursor);
 	}
 	else if (self->enabled && takes_text (self->target))
 	{
@@ -599,6 +613,25 @@ lrg_input_method_class_init (LrgInputMethodClass *klass)
 		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
+
+	/**
+	 * LrgInputMethod::delete-surrounding:
+	 * @self: the input method
+	 * @before: bytes of UTF-8 to delete before the caret
+	 * @after: bytes of UTF-8 to delete after it
+	 *
+	 * The input method takes back text of a client
+	 * (lrg_input_method_set_client()), what it entered before for example.
+	 * It comes before the client's function is called with the rest of the
+	 * same step; a preedit is still shown then and is not counted. The
+	 * counts are another program's: they may exceed the text, or end inside
+	 * of a character. A client that cannot delete does not connect.
+	 *
+	 * Since: 0.37.1
+	 */
+	signals[SIGNAL_DELETE_SURROUNDING] =
+		g_signal_new ("delete-surrounding", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		              G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_UINT);
 }
 
 static void

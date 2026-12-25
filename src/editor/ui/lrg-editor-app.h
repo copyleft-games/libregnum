@@ -602,6 +602,111 @@ void lrg_editor_app_request_quit (LrgEditorApp *self);
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_app_should_quit (LrgEditorApp *self);
 
+/* ==========================================================================
+ * Shown by another program (since 0.37.1)
+ * ========================================================================== */
+
+/**
+ * lrg_editor_app_set_hosted:
+ * @self: an #LrgEditorApp
+ * @hosted: whether another program shows the editor
+ *
+ * Tells the editor that somebody looks at it although it has no window of
+ * its own: a program with its own OpenGL context calls
+ * lrg_editor_app_process_frame() and draws lrg_editor_app_get_canvas(). It
+ * then behaves as in its window: New, Open and Quit ask about unsaved
+ * changes, a newer autosave is offered, thumbnails of models are made.
+ * Without this such an editor counts as headless and does none of it.
+ *
+ * Call it with the context current. %FALSE before the context goes, or
+ * before the editor does, ends a film drawn on the GPU and frees what the
+ * editor holds there.
+ *
+ * Since: 0.37.1
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_editor_app_set_hosted (LrgEditorApp *self,
+                                gboolean      hosted);
+
+/**
+ * lrg_editor_app_get_hosted:
+ * @self: an #LrgEditorApp
+ *
+ * Returns: whether another program shows the editor
+ *
+ * Since: 0.37.1
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_editor_app_get_hosted (LrgEditorApp *self);
+
+/**
+ * lrg_editor_app_list_unsaved:
+ * @self: an #LrgEditorApp
+ * @tabs: also what stays open when another level is: pixel art, data files
+ *   and scripts in tabs, the sequence
+ *
+ * What has changes that are in no file: the level, its sculpts and with
+ * @tabs the rest. The names are those of the editor's own question: relative
+ * to the project, "untitled" for a level that never was saved.
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the names, none when
+ *   everything is saved
+ *
+ * Since: 0.37.1
+ */
+LRG_AVAILABLE_IN_ALL
+gchar ** lrg_editor_app_list_unsaved (LrgEditorApp *self,
+                                      gboolean      tabs);
+
+/**
+ * lrg_editor_app_needs_frame:
+ * @self: an #LrgEditorApp
+ *
+ * For a host that draws on demand: whether something goes on that only
+ * frames carry forward. That is a job (a film on the GPU is drawn by the
+ * editor's frames, and the others show how far they are), the game or a
+ * timeline playing, a voxel world still streaming in, thumbnails to come,
+ * an animation. Input and changes from outside need frames as well; those
+ * the host sees itself.
+ *
+ * Returns: %TRUE when the editor should get another frame soon
+ *
+ * Since: 0.37.1
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_editor_app_needs_frame (LrgEditorApp *self);
+
+/**
+ * lrg_editor_app_idle:
+ * @self: an #LrgEditorApp
+ * @seconds: how long there was no frame
+ *
+ * For a host that draws on demand: lets the clock run while nothing is
+ * drawn, so that autosave still happens. Uses no OpenGL.
+ *
+ * Since: 0.37.1
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_editor_app_idle (LrgEditorApp *self,
+                          gdouble       seconds);
+
+/**
+ * lrg_editor_app_set_ray_tracing:
+ * @self: an #LrgEditorApp
+ * @allowed: whether levels that ask for ray tracing get it
+ *
+ * The first picture with ray traced reflections waits up to half a second
+ * for what the rays can hit. A host whose main thread does other work too
+ * can do without them: viewports and films drawn on the GPU then use the
+ * level's quality with #LrgRenderQuality:ray-tracing off. Levels are not
+ * changed, and path tracing is not affected. On by default.
+ *
+ * Since: 0.37.1
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_editor_app_set_ray_tracing (LrgEditorApp *self,
+                                     gboolean      allowed);
+
 /**
  * lrg_editor_app_set_window_size:
  * @self: an #LrgEditorApp

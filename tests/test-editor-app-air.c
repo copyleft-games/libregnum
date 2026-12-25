@@ -681,6 +681,16 @@ stop_bake (EditorAppFixture *f)
 	(void) wait_for (f, -1);
 }
 
+/* A host that draws on demand draws after this. */
+static void
+on_air_handled (LrgEditorServer *server,
+                const gchar     *method,
+                guint           *n)
+{
+	if (g_str_has_prefix (method, "air."))
+		(*n)++;
+}
+
 /* The editor draws and answers while each of the four works, and what they say then
  * is what they say to one who waits. */
 static void
@@ -693,9 +703,12 @@ test_beside (EditorAppFixture *f,
 		"{'id':2,'method':'air.show','params':{'page':'sounds','overlay':['rooms','ways']}}",
 		"{'id':2,'method':'air.bake','params':{'level':2,'seconds':0.4}}"
 	};
-	guint i;
+	guint  handled = 0;
+	gulong id;
+	guint  i;
 
 	open_field (f);
+	id = g_signal_connect (lrg_editor_app_get_server (f->app), "handled", G_CALLBACK (on_air_handled), &handled);
 	for (i = 0; i < G_N_ELEMENTS (requests); i++)
 	{
 		g_autofree gchar *now = NULL;
@@ -706,11 +719,14 @@ test_beside (EditorAppFixture *f,
 		guint             n;
 
 		touch (f);
+		handled = 0;
 		ask_late (f, requests[i], &late);
 		ask_late (f, "{'id':3,'method':'ui.state'}", &other);
 		(void) frames_until (f, &other);
 		g_assert_cmpuint (late.n, ==, 0);
+		g_assert_cmpuint (handled, ==, 0);
 		n = frames_until (f, &late);
+		g_assert_cmpuint (handled, ==, 1);
 		g_test_message ("%s: %u frames", requests[i], n);
 		g_assert_cmpuint (n, >, 3);
 		if (i == 3)
@@ -726,6 +742,7 @@ test_beside (EditorAppFixture *f,
 		late_clear (&late);
 		late_clear (&other);
 	}
+	g_signal_handler_disconnect (lrg_editor_app_get_server (f->app), id);
 	g_assert_cmpuint (count_air_threads (), ==, 0);
 }
 

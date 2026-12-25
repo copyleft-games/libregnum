@@ -16,6 +16,16 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.37.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-37-1
+:END:
+- *An input method takes text back from the application* ([[file:modules/ui/input-method.org::#input-method-client][page]]): =LrgInputMethod::delete-surrounding=, for a client of =lrg_input_method_set_client()=.
+- =lrg_clipboard_reader_get_types()= and =lrg_clipboard_reader_get_serial()=.
+- *An editor inside another program* ([[file:editor/editor-app.org::#embedding-hosted][page]]): =lrg_editor_app_set_hosted()= says that somebody looks at it. New, Open and Quit then ask about unsaved changes, a newer autosave is offered and models get thumbnails; before, an embedded editor counted as headless and threw the work away without a word. =lrg_editor_app_list_unsaved()=, =lrg_editor_app_needs_frame()= and =lrg_editor_app_idle()= are for a host that asks itself and draws on demand (=lrg_canvas_is_animating()= and =LrgEditorServer::handled= too), =lrg_editor_app_set_ray_tracing()= and =lrg_editor_job_abandon_all()= for one whose main thread must not wait.
+- *Quit asks about tabs*: data files, scripts and the sequence with unsaved changes count like the level, its sculpts and pictures, and Save saves them.
+- =lrg_image_document_push_document_undo()=: an undo step of the whole document -- canvas size, layers, their order and settings -- for resizing, cropping and changes of the layer stack. It counts one snapshot per layer against =lrg_image_document_set_undo_limit()=.
+
 ** 0.37.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-37-0

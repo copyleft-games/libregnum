@@ -20,6 +20,8 @@
 
 #include "lrg-editor-app-private.h"
 
+#include <raylib.h>
+
 #define UPLOADS_PER_FRAME (4)
 
 typedef enum
@@ -97,6 +99,14 @@ render_font (const gchar *path,
 }
 
 /* The GPU hooks (models, fonts): only while a window (GL) exists. */
+/* A GL context to draw thumbnails with: the window's, or that of the
+ * program that shows the editor. */
+static gboolean
+has_context (LrgEditorApp *self)
+{
+	return self->window_open || (self->hosted && IsWindowReady ());
+}
+
 static void
 set_gpu_renderers (LrgEditorApp *self,
                    gboolean      on)
@@ -125,7 +135,7 @@ editor_thumbnails_cache (LrgEditorApp *self)
 	self->thumbs_dir = g_strdup (dir);
 	self->thumbs = lrg_thumbnail_cache_new (dir);
 	g_signal_connect (self->thumbs, "ready", G_CALLBACK (on_ready), self);
-	if (self->window_open && self->renderer != NULL)
+	if (has_context (self) && self->renderer != NULL)
 		set_gpu_renderers (self, TRUE);
 	return self->thumbs;
 }
@@ -165,7 +175,7 @@ void
 editor_thumbnails_pump (LrgEditorApp *self)
 {
 	if (self->thumbs != NULL)
-		lrg_thumbnail_cache_process (self->thumbs, self->window_open ? 1 : 0);
+		lrg_thumbnail_cache_process (self->thumbs, has_context (self) ? 1 : 0);
 }
 
 /*
@@ -191,7 +201,7 @@ editor_thumbnail_texture (LrgEditorApp *self,
 		g_hash_table_insert (self->thumb_entries, g_strdup (path), t);
 	}
 
-	if (t->state == THUMB_READY && self->window_open)
+	if (t->state == THUMB_READY && has_context (self))
 	{
 		if (self->thumb_upload_frame != self->frames)
 		{

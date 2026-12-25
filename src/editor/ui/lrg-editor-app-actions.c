@@ -1776,6 +1776,7 @@ m_ui_state (LrgEditorServer  *server,
 	json_object_set_string_member (o, "nav", lrg_editor_nav_mode_to_string (lrg_editor_view_state_get_nav_mode (self->view)));
 	json_object_set_boolean_member (o, "viewport_hovered", editor_viewport_panel_is_hovered (self->viewport_panel));
 	json_object_set_boolean_member (o, "window", self->window_open);
+	json_object_set_boolean_member (o, "hosted", self->hosted);
 	json_object_set_double_member (o, "fps", self->fps);
 
 	/* The viewport: the 0.8.0 "viewport" rect is the first (and in Wave 3

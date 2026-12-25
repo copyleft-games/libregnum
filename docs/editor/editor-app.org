@@ -540,6 +540,39 @@ Custom actions get a mirror =editor.<id>= action and their shortcut immediately,
 | =lrg_editor_app_export_source_entry=, =import_source_entry=, =place_source_entry= | 0.8.3 | Cached export (optionally copied to a folder), import into =assets/<id>/=, import and place |
 | =lrg_editor_app_init_module (app, game, error)= | 0.8.3 | Run a loaded game module's editor hook (=LRG_DEFINE_GAME_MODULE_EDITOR=); =lrgeditor --module= does this after loading the preferences |
 
+*** Inside another program (0.37.1)
+:PROPERTIES:
+:CUSTOM_ID: embedding-hosted
+:END:
+A program with its own window and OpenGL context shows the editor by calling =lrg_editor_app_process_frame()= and drawing the canvas. Such an editor has no window of its own, so it takes itself for headless unless told otherwise:
+
+#+begin_src c
+lrg_editor_app_set_hosted (app, TRUE);            /* with the context current */
+lrg_editor_app_set_ray_tracing (app, FALSE);      /* no picture waits for the rays' scene */
+
+/* every frame, or when something happened */
+lrg_editor_app_process_frame (app, &input, width, height);   /* outside BeginTextureMode() */
+lrg_canvas_render (lrg_editor_app_get_canvas (app));
+
+/* at the end */
+lrg_editor_app_set_hosted (app, FALSE);           /* the GPU's side of it, context still current */
+lrg_editor_job_abandon_all (editor);              /* do not wait for render and bake threads */
+g_object_unref (app);
+g_object_unref (editor);
+#+end_src
+
+| Function | Use |
+|----------+-----|
+| =lrg_editor_app_set_hosted (app, hosted)= | Hosted: New, Open and Quit ask about unsaved changes, a newer autosave is offered, thumbnails of models are drawn. =ui.state= says =hosted=. =FALSE= frees what the editor has on the GPU |
+| =lrg_editor_app_list_unsaved (app, tabs)= | The names of what is in no file: the level and its sculpts, with =tabs= also pictures, data files, scripts and the sequence |
+| =lrg_editor_app_needs_frame (app)= | For drawing on demand: a job runs, something plays, streams in or is animated |
+| =lrg_editor_app_idle (app, seconds)= | The clock while nothing is drawn: autosave and validation. Uses no OpenGL |
+| =lrg_editor_app_set_ray_tracing (app, allowed)= | Off: viewports and films drawn on the GPU use the level's quality without ray tracing, whose first picture waits up to half a second. The level is not changed |
+| =lrg_editor_job_abandon_all (editor)= | Cancels every job and lets go. Without it freeing the editor waits up to 20 seconds for the threads |
+| =LrgEditorServer::handled= | A request ran: draw, if you had stopped |
+
+=tests/test-editor-app-hosted.c= covers this without a window.
+
 *** Migrating from LrgGui embedding
 :PROPERTIES:
 :CUSTOM_ID: embedding-migration

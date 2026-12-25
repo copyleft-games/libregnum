@@ -353,6 +353,82 @@ test_undo_of_removed_layer (void)
     assert_pixel (doc, 0, 0, 0, 0, 0, 0, 0);
 }
 
+/* a whole-document step brings back size, layers, their order and settings */
+static void
+test_undo_document (void)
+{
+    g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 2);
+    LrgImageLayer *bottom = lrg_image_document_get_layer (doc, 0);
+    LrgImageLayer *top;
+    guint i;
+
+    lrg_image_document_fill_active (doc, &RED);
+    i = lrg_image_document_add_layer (doc, "top");
+    top = lrg_image_document_get_layer (doc, i);
+    lrg_image_document_push_undo (doc);
+    lrg_image_document_fill_active (doc, &BLUE);
+    lrg_image_layer_set_opacity (top, 0.5f);
+    lrg_image_layer_set_offset (top, 1, 0);
+
+    /* resizing changes every layer */
+    lrg_image_document_push_document_undo (doc);
+    lrg_image_document_resize (doc, 9, 7, TRUE);
+    lrg_image_document_flatten (doc);
+    g_assert_true (lrg_image_document_undo (doc));
+    g_assert_cmpint (lrg_image_document_get_width (doc), ==, 4);
+    g_assert_cmpint (lrg_image_document_get_height (doc), ==, 2);
+    g_assert_cmpint (lrg_image_layer_get_width (bottom), ==, 4);
+    g_assert_cmpint (lrg_image_layer_get_width (top), ==, 4);
+    assert_pixel (doc, 0, 0, 255, 0, 0, 255, 0);
+    assert_pixel (doc, 1, 0, 127, 0, 128, 255, 1);
+    g_assert_true (lrg_image_document_redo (doc));
+    g_assert_cmpint (lrg_image_document_get_width (doc), ==, 9);
+    g_assert_cmpint (lrg_image_layer_get_height (bottom), ==, 7);
+    g_assert_true (lrg_image_document_undo (doc));
+
+    /* a removed layer comes back, and the older step of it still works */
+    lrg_image_document_push_document_undo (doc);
+    g_assert_true (lrg_image_document_remove_layer (doc, 1));
+    lrg_image_layer_set_visible (bottom, FALSE);
+    lrg_image_layer_set_name (bottom, "other");
+    g_assert_true (lrg_image_document_can_undo (doc));
+    g_assert_true (lrg_image_document_undo (doc));
+    g_assert_cmpuint (lrg_image_document_get_n_layers (doc), ==, 2);
+    g_assert_true (lrg_image_document_get_layer (doc, 1) == top);
+    g_assert_cmpuint (lrg_image_document_get_active_index (doc), ==, 1);
+    g_assert_cmpfloat (lrg_image_layer_get_opacity (top), ==, 0.5f);
+    g_assert_true (lrg_image_layer_get_visible (bottom));
+    g_assert_cmpstr (lrg_image_layer_get_name (bottom), !=, "other");
+    g_assert_true (lrg_image_document_undo (doc));
+    assert_pixel (doc, 1, 0, 255, 0, 0, 255, 0);
+}
+
+/* a step of the document counts one snapshot per layer; the newest stays */
+static void
+test_undo_document_limit (void)
+{
+    g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 4);
+    guint i;
+
+    lrg_image_document_add_layer (doc, "b");
+    lrg_image_document_add_layer (doc, "c");
+    lrg_image_document_set_undo_limit (doc, 7);
+    for (i = 0; i < 5; i++)
+        lrg_image_document_push_document_undo (doc);
+    for (i = 0; lrg_image_document_undo (doc); i++)
+        ;
+    g_assert_cmpuint (i, ==, 2);
+
+    lrg_image_document_set_undo_limit (doc, 1);
+    lrg_image_document_push_document_undo (doc);
+    g_assert_true (lrg_image_document_undo (doc));
+    g_assert_false (lrg_image_document_can_undo (doc));
+
+    lrg_image_document_set_undo_limit (doc, 0);
+    lrg_image_document_push_document_undo (doc);
+    g_assert_false (lrg_image_document_can_undo (doc));
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -374,6 +450,8 @@ main (int argc, char *argv[])
     g_test_add_func ("/imagedoc/get-pixel-bounds", test_get_pixel_bounds);
     g_test_add_func ("/imagedoc/export-roundtrip", test_export_roundtrip);
     g_test_add_func ("/image-document/undo-of-removed-layer", test_undo_of_removed_layer);
+    g_test_add_func ("/image-document/undo-document", test_undo_document);
+    g_test_add_func ("/image-document/undo-document-limit", test_undo_document_limit);
 
     return g_test_run ();
 }

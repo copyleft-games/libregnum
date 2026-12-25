@@ -64,6 +64,8 @@ lrg_input_method_set_client (im, NULL, NULL, NULL);    /* the entry with the foc
 
 The function runs inside of =lrg_input_method_update()= and may end its own turn. What had been entered before a change still goes to who had the turn, within the call that changes it. =lrg_input_method_get_composing()= answers for the client too. Do not ask for a password this way: switch the input method off for that.
 
+An input method may also take text back. A client that can delete connects to =LrgInputMethod::delete-surrounding= (since 0.37.1): bytes before and after the caret, told before the function gets the rest of the same step. The counts are another program's: they may exceed the text or end inside of a character.
+
 An entry of your own can show a preedit too: see =lrg_text_area_set_preedit()= and =lrg_text_input_set_preedit()=.
 
 ** Pictures from the clipboard
@@ -78,7 +80,7 @@ if (lrg_clipboard_reader_has_type (clip, "image/png"))
 	lrg_clipboard_reader_read_async (clip, "image/png", 32 * 1024 * 1024, cancellable, on_picture, app);
 #+end_src
 
-The program that owns the clipboard writes the content, at its own pace; nothing waits for it, more than the limit is =G_IO_ERROR_MESSAGE_TOO_LARGE=, and it can be cancelled. Treat the bytes like a file from a stranger. Nothing is read before it is asked for. For text use raylib's =GetClipboardText()=.
+The program that owns the clipboard writes the content, at its own pace; nothing waits for it, more than the limit is =G_IO_ERROR_MESSAGE_TOO_LARGE=, and it can be cancelled. Treat the bytes like a file from a stranger. Nothing is read before it is asked for. =lrg_clipboard_reader_get_types()= lists what there is, and =lrg_clipboard_reader_get_serial()= is another number after each change. For text use raylib's =GetClipboardText()=.
 
 The other way, since 0.36.1, as the answer to a key or a click:
 

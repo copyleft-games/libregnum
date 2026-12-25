@@ -883,6 +883,17 @@ prompt_take (LrgInputMethod *im,
 		lrg_input_method_set_client (im, NULL, NULL, NULL);
 }
 
+/* It comes before the rest of its step: nothing of that is entered yet */
+static void
+prompt_delete (LrgInputMethod *im,
+               guint           before,
+               guint           after,
+               gpointer        user_data)
+{
+	(void) im;
+	g_string_append_printf (((Prompt *) user_data)->text, "<%u,%u>", before, after);
+}
+
 static void
 prompt_free (gpointer user_data)
 {
@@ -936,6 +947,16 @@ test_client (void)
 	g_assert_false (lrg_input_method_get_composing (w.im));
 	g_assert_cmpuint (p.calls, ==, 2);
 	g_assert_cmpuint (w.changes, ==, 2);
+	/* a client that can delete is told, before what is entered instead */
+	g_signal_connect (w.im, "delete-surrounding", G_CALLBACK (prompt_delete), &p);
+	g_string_truncate (p.text, 0);
+	zwp_text_input_v3_send_commit_string (w.server.input, "\xe4\xbd\xa0");
+	zwp_text_input_v3_send_delete_surrounding_text (w.server.input, 3, 1);
+	zwp_text_input_v3_send_done (w.server.input, 4);
+	turn (&w);
+	g_assert_cmpstr (p.text->str, ==, "<3,1>\xe4\xbd\xa0");
+	g_string_assign (p.text, "\xe4\xbd\xa0");
+	p.calls = 2;
 	/* an empty turn is not worth a call */
 	zwp_text_input_v3_send_done (w.server.input, 4);
 	turn (&w);

@@ -417,6 +417,9 @@ G_GNUC_INTERNAL JsonNode *     editor_job_reply    (LrgEditorJob *job, GError *l
 G_GNUC_INTERNAL LrgEditorJob * editor_render_start (LrgEditorServer *server, gboolean sequence, JsonObject *params,
                                                     GError **error);
 G_GNUC_INTERNAL gboolean       editor_render_pump  (LrgEditor *editor);
+/* Object data of an editor that is set: films drawn on the GPU go without ray
+ * tracing (lrg_editor_app_set_ray_tracing()). */
+#define EDITOR_NO_RAYS_KEY "lrg-editor-no-ray-tracing"
 /* The window is about to close: stops a film made on the GPU. */
 G_GNUC_INTERNAL void           editor_render_abort (LrgEditor *editor);
 

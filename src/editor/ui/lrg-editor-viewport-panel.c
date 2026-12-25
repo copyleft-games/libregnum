@@ -239,6 +239,7 @@ struct _LrgEditorViewportPanel
 	guint                seen_generation;
 	guint64              seen_destruction;
 	gboolean             gpu_enabled;
+	guint64              step_frame;      /* the app's frame of the last step */
 
 	/* Camera preview */
 	gboolean             preview_enabled;
@@ -3480,6 +3481,7 @@ lrg_editor_viewport_panel_step (LrgWidget *widget,
 
 	if (app == NULL)
 		return FALSE;
+	self->step_frame = app->frames;
 
 	lrg_viewport_get_content_size (self->viewport, &w, &h);
 	if (w > 0 && h > 0 && ((gfloat) w != self->size_w || (gfloat) h != self->size_h))
@@ -3528,6 +3530,20 @@ lrg_editor_viewport_panel_step (LrgWidget *widget,
 	lrg_spring_set_target (&self->active_spring, is_active (self) ? 1.0f : 0.0f);
 	busy = lrg_spring_step (&self->active_spring, dt);
 	return busy || continuous;
+}
+
+/* Something the viewport shows is not there yet: chunks of a voxel world
+ * stream in a few per picture, and the renderer's generation moves with
+ * each.  Only for a viewport on screen: one behind another tab is not
+ * stepped, and would want its frame for ever. */
+gboolean
+editor_viewport_panel_wants_frame (LrgEditorViewportPanel *self)
+{
+	LrgEditorApp *app = self->app;
+
+	if (app == NULL || !self->gpu_enabled || self->step_frame + 1 < app->frames)
+		return FALSE;
+	return self->dirty || self->seen_generation != lrg_editor_scene_renderer_get_generation (app->renderer);
 }
 
 static void

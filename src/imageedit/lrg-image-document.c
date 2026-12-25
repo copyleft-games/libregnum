@@ -13,12 +13,36 @@
 
 #define UNDO_LIMIT 64
 
+/* One layer as a whole-document step remembers it.  The layer object itself is
+ * kept, so a layer that was removed comes back as the same object and older
+ * steps of it still find it. */
+typedef struct
+{
+    LrgImageLayer     *layer;       /* ref */
+    GrlImage          *image;       /* owned copy of its pixels */
+    gchar             *name;
+    gfloat             opacity;
+    gfloat             cel_opacity;
+    GrlImageBlendMode  blend;
+    gboolean           visible;
+    gboolean           locked;
+    gint               x;
+    gint               y;
+} LayerState;
+
 typedef struct
 {
     LrgImageLayer *layer; /* the snapshotted layer (ref); may be gone since */
     GrlImage *image;   /* owned copy of that layer's pixels */
     gint      x;       /* the layer's offset at that time */
     gint      y;
+
+    /* a whole-document step has these and no layer */
+    GPtrArray *states;  /* of LayerState*, bottom..top; NULL for a layer step */
+    gint       width;
+    gint       height;
+    guint      active;
+    gboolean   blend_over_clear;
 } UndoEntry;
 
 struct _LrgImageHistory
@@ -47,11 +71,23 @@ struct _LrgImageDocument
 G_DEFINE_TYPE (LrgImageDocument, lrg_image_document, G_TYPE_OBJECT)
 
 static void
+layer_state_free (gpointer p)
+{
+    LayerState *state = p;
+
+    g_clear_object (&state->layer);
+    g_clear_object (&state->image);
+    g_free (state->name);
+    g_free (state);
+}
+
+static void
 undo_entry_free (gpointer p)
 {
     UndoEntry *e = p;
     if (e == NULL)
         return;
+    g_clear_pointer (&e->states, g_ptr_array_unref);
     g_clear_object (&e->layer);
     g_clear_object (&e->image);
     g_free (e);
@@ -832,6 +868,112 @@ lrg_image_document_export (LrgImageDocument *self,
     return TRUE;
 }
 
+/* Drops the oldest steps of QUEUE until its snapshots fit the limit.  A
+ * whole-document step holds one snapshot per layer; the newest step stays
+ * however many it holds, or a document with more layers than the limit could
+ * not undo anything. */
+static void
+trim_queue (LrgImageDocument *self, GQueue *queue)
+{
+    guint snapshots = 0;
+    GList *l;
+
+    if (self->undo_limit == 0)
+    {
+        clear_queue (queue);
+        return;
+    }
+    for (l = queue->tail; l != NULL; l = l->prev)
+    {
+        UndoEntry *e = l->data;
+
+        snapshots += e->states != NULL ? e->states->len : 1;
+        if (snapshots > self->undo_limit && l != queue->tail)
+            break;
+    }
+    /* l is the newest step that does not fit; it and all before it go */
+    while (l != NULL)
+    {
+        GList *prev = l->prev;
+
+        undo_entry_free (l->data);
+        g_queue_delete_link (queue, l);
+        l = prev;
+    }
+}
+
+/* the whole document as it is now */
+static UndoEntry *
+document_entry_new (LrgImageDocument *self)
+{
+    UndoEntry *e = g_new0 (UndoEntry, 1);
+    guint i;
+
+    e->states = g_ptr_array_new_full (self->layers->len, layer_state_free);
+    e->width = self->width;
+    e->height = self->height;
+    e->active = self->active;
+    e->blend_over_clear = self->blend_over_clear;
+    for (i = 0; i < self->layers->len; i++)
+    {
+        LrgImageLayer *layer = g_ptr_array_index (self->layers, i);
+        LayerState *state = g_new0 (LayerState, 1);
+
+        state->layer = g_object_ref (layer);
+        state->image = grl_image_copy (lrg_image_layer_get_image (layer));
+        state->name = g_strdup (lrg_image_layer_get_name (layer));
+        state->opacity = lrg_image_layer_get_opacity (layer);
+        state->cel_opacity = lrg_image_layer_get_cel_opacity (layer);
+        state->blend = lrg_image_layer_get_blend_mode (layer);
+        state->visible = lrg_image_layer_get_visible (layer);
+        state->locked = lrg_image_layer_get_locked (layer);
+        lrg_image_layer_get_offset (layer, &state->x, &state->y);
+        g_ptr_array_add (e->states, state);
+    }
+    return e;
+}
+
+/* puts the document back to what E holds */
+static void
+document_entry_restore (LrgImageDocument *self, UndoEntry *e)
+{
+    guint i;
+
+    g_ptr_array_set_size (self->layers, 0);
+    for (i = 0; i < e->states->len; i++)
+    {
+        LayerState *state = g_ptr_array_index (e->states, i);
+        LrgImageLayer *layer = state->layer;
+
+        lrg_image_layer_set_image (layer, state->image);
+        lrg_image_layer_set_name (layer, state->name);
+        lrg_image_layer_set_opacity (layer, state->opacity);
+        lrg_image_layer_set_cel_opacity (layer, state->cel_opacity);
+        lrg_image_layer_set_blend_mode (layer, state->blend);
+        lrg_image_layer_set_visible (layer, state->visible);
+        lrg_image_layer_set_locked (layer, state->locked);
+        lrg_image_layer_set_offset (layer, state->x, state->y);
+        g_ptr_array_add (self->layers, g_object_ref (layer));
+    }
+    self->width = e->width;
+    self->height = e->height;
+    self->active = e->active;
+    self->blend_over_clear = e->blend_over_clear;
+    self->dirty = TRUE;
+}
+
+void
+lrg_image_document_push_document_undo (LrgImageDocument *self)
+{
+    g_return_if_fail (LRG_IS_IMAGE_DOCUMENT (self));
+
+    clear_queue (self->redo);
+    if (self->undo_limit == 0)
+        return;
+    g_queue_push_tail (self->undo, document_entry_new (self));
+    trim_queue (self, self->undo);
+}
+
 void
 lrg_image_document_push_undo (LrgImageDocument *self)
 {
@@ -852,8 +994,7 @@ lrg_image_document_push_undo (LrgImageDocument *self)
     clear_queue (self->redo);
 
     /* Cap memory: drop the oldest snapshots. */
-    while (g_queue_get_length (self->undo) > self->undo_limit)
-        undo_entry_free (g_queue_pop_head (self->undo));
+    trim_queue (self, self->undo);
 }
 
 void
@@ -863,10 +1004,8 @@ lrg_image_document_set_undo_limit (LrgImageDocument *self,
     g_return_if_fail (LRG_IS_IMAGE_DOCUMENT (self));
 
     self->undo_limit = limit;
-    while (g_queue_get_length (self->undo) > limit)
-        undo_entry_free (g_queue_pop_head (self->undo));
-    while (g_queue_get_length (self->redo) > limit)
-        undo_entry_free (g_queue_pop_head (self->redo));
+    trim_queue (self, self->undo);
+    trim_queue (self, self->redo);
 }
 
 guint
@@ -877,20 +1016,28 @@ lrg_image_document_get_undo_limit (LrgImageDocument *self)
     return self->undo_limit;
 }
 
-/* whether one of the steps is of a layer that is still there */
+/* whether E can be undone: a step of a layer needs the layer (its number goes
+ * to INDEX), one of the whole document nothing */
+static gboolean
+entry_applies (LrgImageDocument *self, const UndoEntry *e, guint *index)
+{
+    return e->states != NULL || g_ptr_array_find (self->layers, e->layer, index);
+}
+
+/* whether one of the steps would do something */
 static gboolean
 has_steps (LrgImageDocument *self, GQueue *queue)
 {
     GList *l;
 
     for (l = queue->tail; l != NULL; l = l->prev)
-        if (g_ptr_array_find (self->layers, ((UndoEntry *)l->data)->layer, NULL))
+        if (entry_applies (self, l->data, NULL))
             return TRUE;
     return FALSE;
 }
 
 static gboolean
-swap_layer_image (LrgImageDocument *self, GQueue *from, GQueue *to)
+swap_step (LrgImageDocument *self, GQueue *from, GQueue *to)
 {
     UndoEntry *e;
     LrgImageLayer *layer;
@@ -899,10 +1046,18 @@ swap_layer_image (LrgImageDocument *self, GQueue *from, GQueue *to)
 
     /* steps of layers that were removed have nothing to restore */
     while ((e = g_queue_pop_tail (from)) != NULL
-           && !g_ptr_array_find (self->layers, e->layer, &index))
+           && !entry_applies (self, e, &index))
         undo_entry_free (e);
     if (e == NULL)
         return FALSE;
+
+    if (e->states != NULL)
+    {
+        g_queue_push_tail (to, document_entry_new (self));
+        document_entry_restore (self, e);
+        undo_entry_free (e);
+        return TRUE;
+    }
     layer = e->layer;
 
     /* Save the current image onto the opposite stack, then restore the
@@ -930,14 +1085,14 @@ gboolean
 lrg_image_document_undo (LrgImageDocument *self)
 {
     g_return_val_if_fail (LRG_IS_IMAGE_DOCUMENT (self), FALSE);
-    return swap_layer_image (self, self->undo, self->redo);
+    return swap_step (self, self->undo, self->redo);
 }
 
 gboolean
 lrg_image_document_redo (LrgImageDocument *self)
 {
     g_return_val_if_fail (LRG_IS_IMAGE_DOCUMENT (self), FALSE);
-    return swap_layer_image (self, self->redo, self->undo);
+    return swap_step (self, self->redo, self->undo);
 }
 
 gboolean
