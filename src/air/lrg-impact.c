@@ -1385,10 +1385,12 @@ lrg_impact_can_ricochet (const LrgImpact *self,
 	return fabs (grazing) < limit * G_PI / 180.0;
 }
 
-gfloat *
-lrg_impact_make_ricochet (const LrgImpact *self,
-                          gdouble          speed,
-                          guint           *out_n_samples)
+/* @turns: a second; below 0 for some that are usual */
+static gfloat *
+make_whine (const LrgImpact *self,
+            gdouble          speed,
+            gdouble          turns,
+            guint           *out_n_samples)
 {
 	const guint n = (guint) (0.9 * LRG_SYNTH_RATE);
 	Blow        sane;
@@ -1401,13 +1403,13 @@ lrg_impact_make_ricochet (const LrgImpact *self,
 	gfloat     *out;
 	guint       i;
 
-	g_return_val_if_fail (self != NULL && out_n_samples != NULL, NULL);
-
 	sane = make_sane (self);
 	speed = within (speed, 0.0, 1e4);
 	v = speed;
 	rng = lrg_dsp_rng_seed (self->seed + 77u);
 	tumble = speed / 1.5 * exp (0.3 * lrg_synth_gauss (&rng));       /* a turn every metre and a half */
+	if (turns >= 0.0)
+		tumble = MIN (turns, 0.25 * LRG_SYNTH_RATE);
 	out = g_new0 (gfloat, n);
 	for (i = 0; i < n; i++)
 	{
@@ -1429,4 +1431,23 @@ lrg_impact_make_ricochet (const LrgImpact *self,
 	}
 	*out_n_samples = n;
 	return out;
+}
+
+gfloat *
+lrg_impact_make_ricochet (const LrgImpact *self,
+                          gdouble          speed,
+                          guint           *out_n_samples)
+{
+	g_return_val_if_fail (self != NULL && out_n_samples != NULL, NULL);
+	return make_whine (self, speed, -1.0, out_n_samples);
+}
+
+gfloat *
+lrg_impact_make_whine (const LrgImpact *self,
+                       gdouble          speed,
+                       gdouble          turning,
+                       guint           *out_n_samples)
+{
+	g_return_val_if_fail (self != NULL && out_n_samples != NULL, NULL);
+	return make_whine (self, speed, within (turning, 0.0, 1e7) / (2.0 * G_PI), out_n_samples);
 }

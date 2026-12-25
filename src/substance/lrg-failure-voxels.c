@@ -129,6 +129,31 @@ _lrg_failure_voxels_at (LrgWorld3D   *world,
 	return block_at (self, p) != 0 ? self : NULL;
 }
 
+LrgSubstance *
+_lrg_failure_voxels_find_made (LrgFailureVoxels *self,
+                               const gfloat     *point,
+                               const gfloat     *direction)
+{
+	gdouble       p[3];
+	guint16       block;
+	guint         k;
+	LrgSubstance *made;
+
+	for (k = 0; k < 3; k++)
+		p[k] = point[k] + 2e-3 * direction[k];
+	block = block_at (self, p);
+	if (block == 0)
+		return NULL;
+	made = g_hash_table_lookup (self->made, GUINT_TO_POINTER ((guint) block));
+	if (made == NULL)
+	{
+		g_autoptr(LrgMadeOf) of = _lrg_made_of_find_block (lrg_voxel_destructible_get_world (self->blocks), block, "breaking");
+
+		made = of != NULL ? lrg_made_of_get_main (of) : NULL;
+	}
+	return made != NULL ? g_object_ref (made) : NULL;
+}
+
 /* Takes out of the blocks what @mark says broke out of a layer that begins at @from and is
  * @thick along @way: a bowl in front, one behind, the hole between them. */
 static void

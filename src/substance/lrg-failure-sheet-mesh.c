@@ -161,6 +161,11 @@ _lrg_failure_scar_prepare (FailureScar        *scar,
 	if (scar->rim > 0.0)
 		scar->rim = MAX (scar->rim, 1e-4);
 	scar->reach = MAX (reach, mark->dent_radius);
+	if (failure_scar_is_long (scar))
+	{
+		scar->reach += hypot (scar->line[0], scar->line[1]);
+		scar->core *= scar->thin * MAX (scar->nose, 0.5);
+	}
 	scar->detail = 1.0;
 }
 
@@ -172,10 +177,10 @@ scar_open (const FailureScar  *scar,
            gdouble             y)
 {
 	const LrgFailureMark *mark = &scar->mark;
-	const gdouble         dx = x - scar->at[0];
-	const gdouble         dy = y - scar->at[1];
+	gdouble               dx = x - scar->at[0];
+	gdouble               dy = y - scar->at[1];
+	const gdouble         a = mark->open_radius * failure_scar_along (scar, &dx, &dy);
 	const gdouble         d = sqrt (dx * dx + dy * dy);
-	const gdouble         a = mark->open_radius;
 
 	if (!mark->through || !(a > 0.0))
 		return G_MAXDOUBLE;
@@ -246,8 +251,9 @@ scar_missing_raw (const FailureScar  *scar,
               gdouble            *far)
 {
 	const LrgFailureMark *mark = &scar->mark;
-	const gdouble         dx = x - scar->at[0];
-	const gdouble         dy = y - scar->at[1];
+	gdouble               dx = x - scar->at[0];
+	gdouble               dy = y - scar->at[1];
+	const gdouble         thin = failure_scar_along (scar, &dx, &dy);
 	const gdouble         d = sqrt (dx * dx + dy * dy);
 
 	*hit = *far = 0.0;
@@ -271,8 +277,8 @@ scar_missing_raw (const FailureScar  *scar,
 		}
 	}
 	/* the way in of one that is still in there */
-	if (mark->stuck && !mark->through && mark->radius > 0.0 && d < mark->radius)
-		*hit = MAX (*hit, mark->depth * MIN ((mark->radius - d) / (0.15 * mark->radius), 1.0));
+	if (mark->stuck && !mark->through && mark->radius > 0.0 && d < thin * mark->radius)
+		*hit = MAX (*hit, mark->depth * MIN ((thin * mark->radius - d) / (0.15 * thin * mark->radius), 1.0));
 	if (mark->way == LRG_FAILURE_WAY_SPLINTER)
 	{
 		gdouble u;
@@ -338,10 +344,12 @@ scar_dent (const FailureScar *scar,
            gdouble            x,
            gdouble            y)
 {
-	const gdouble dx = x - scar->at[0];
-	const gdouble dy = y - scar->at[1];
-	const gdouble q = sqrt (dx * dx + dy * dy) / MAX (scar->mark.dent_radius, 1e-9);
+	gdouble dx = x - scar->at[0];
+	gdouble dy = y - scar->at[1];
+	gdouble q;
 
+	(void) failure_scar_along (scar, &dx, &dy);
+	q = sqrt (dx * dx + dy * dy) / MAX (scar->mark.dent_radius, 1e-9);
 	if (scar->mark.dent_depth == 0.0 || q >= 1.0)
 		return 0.0;
 	return scar->mark.dent_depth * (0.4 * pow (1.0 - q * q, 2.0) + 0.6 * pow (1.0 - q, 3.0) * (1.0 + 1.5 * q));
@@ -865,6 +873,14 @@ wanted (const Net *net,
 
 		if (d > 1.05 * scar->reach + (x1 - x0))
 			continue;
+		if (failure_scar_is_long (scar))
+		{
+			gdouble u = 0.5 * (x0 + x1) - scar->at[0];
+			gdouble v = 0.5 * (y0 + y1) - scar->at[1];
+
+			(void) failure_scar_along (scar, &u, &v);
+			d = MAX (sqrt (u * u + v * v) - 0.75 * (x1 - x0), 0.0);
+		}
 		if (scar->core > 0.0)
 			want = MIN (want, scar->core / MAX (detail, 0.4 * net->detail) + 0.35 / MIN (detail, 1.0) * MAX (d - (has_petals (scar) ? PETAL_REACH : 1.2) * MAX (mark->open_radius, mark->through ? 0.0 : mark->radius), 0.0));
 		if (scar->rim > 0.0)

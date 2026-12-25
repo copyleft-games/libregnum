@@ -89,6 +89,10 @@ typedef struct _LrgLoad LrgLoad;
  * @flux: W/m2 of heat that goes in
  * @force: N for each metre of edge, of a squeeze
  * @seed: the same one gives the same cracks and pieces
+ * @yaw: radians a projectile is turned by against its way: 0 nose first, a right angle
+ *   across.  What is struck then meets more of it: more drag, less depth, a longer hole
+ * @axis: (array fixed-size=3): where its nose points, in the frame of whoever is
+ *   struck; all 0 when nobody knows, and holes stay round
  *
  * What comes at a thing.
  *
@@ -109,6 +113,8 @@ struct _LrgLoad
 	gdouble     flux;
 	gdouble     force;
 	guint64     seed;
+	gdouble     yaw;
+	gdouble     axis[3];
 };
 
 LRG_AVAILABLE_IN_ALL

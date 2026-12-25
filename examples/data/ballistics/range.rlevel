@@ -1,0 +1,333 @@
+# range.rlevel - examples/ricochet.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Paper to shoot through, a branch, five beds to glance off, a plate of steel and a wall.
+# What each is made of is a word; how a bullet fares follows from it, with the parts
+# "breaking" and "ballistics" on.
+type: level
+name: ricochet
+materials: {breaking: on, ballistics: on}
+default_view: 3d
+environment:
+  sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
+  ibl: {enabled: true, resolution: 256}
+  ambient: {color: [0.42, 0.42, 0.42], intensity: 0.30}
+  render_quality: {level: photoreal, exposure_compensation: 0.1, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    guid: b1000000-0000-4000-8000-000000000001
+    transform: {location: [0, 6, 0], rotation: [-0.6, -0.6, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.55}}
+  - name: Air
+    guid: b1000000-0000-4000-8000-000000000002
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: air-contacts3d}
+  - name: Gun
+    guid: b1000000-0000-4000-8000-000000000003
+    transform: {location: [0, 1.4, 0]}
+    components:
+      - {type: air-gun3d, props: {profile: pistol-9mm, spread: 0, damage: 0, flash: false, max-casings: 0, range: 40}}
+  - name: Concrete floor
+    guid: b1000000-0000-4000-8000-000000000004
+    transform: {location: [0, -0.6, -10]}
+    visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 60, size_y: 0.2, size_z: 60}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [30, 0.1, 30]}]}
+    components:
+      - {type: air-surface3d, props: {material: concrete}}
+  - name: Good 1
+    guid: b1000000-0000-4000-8000-000000000005
+    transform: {location: [0, 1.4, -1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60, inside-color: "#d8d4c8"}}
+  - name: Good post 1
+    guid: b1000000-0000-4000-8000-000000000006
+    transform: {location: [-0.27, 0.55, -1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Good post 1b
+    guid: b1000000-0000-4000-8000-000000000007
+    transform: {location: [0.27, 0.55, -1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Good 2
+    guid: b1000000-0000-4000-8000-000000000008
+    transform: {location: [0, 1.4, -3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60, inside-color: "#d8d4c8"}}
+  - name: Good post 2
+    guid: b1000000-0000-4000-8000-000000000009
+    transform: {location: [-0.27, 0.55, -3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Good post 2b
+    guid: b1000000-0000-4000-8000-000000000010
+    transform: {location: [0.27, 0.55, -3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Good 3
+    guid: b1000000-0000-4000-8000-000000000011
+    transform: {location: [0, 1.4, -5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60, inside-color: "#d8d4c8"}}
+  - name: Good post 3
+    guid: b1000000-0000-4000-8000-000000000012
+    transform: {location: [-0.27, 0.55, -5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Good post 3b
+    guid: b1000000-0000-4000-8000-000000000013
+    transform: {location: [0.27, 0.55, -5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Good 4
+    guid: b1000000-0000-4000-8000-000000000014
+    transform: {location: [0, 1.4, -10]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60, inside-color: "#d8d4c8"}}
+  - name: Good post 4
+    guid: b1000000-0000-4000-8000-000000000015
+    transform: {location: [-0.27, 0.55, -10]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Good post 4b
+    guid: b1000000-0000-4000-8000-000000000016
+    transform: {location: [0.27, 0.55, -10]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Good 5
+    guid: b1000000-0000-4000-8000-000000000017
+    transform: {location: [0, 1.4, -20]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60, inside-color: "#d8d4c8"}}
+  - name: Good post 5
+    guid: b1000000-0000-4000-8000-000000000018
+    transform: {location: [-0.27, 0.55, -20]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Good post 5b
+    guid: b1000000-0000-4000-8000-000000000019
+    transform: {location: [0.27, 0.55, -20]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Worn 1
+    guid: b1000000-0000-4000-8000-000000000020
+    transform: {location: [1, 1.4, -1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60, inside-color: "#d8d4c8"}}
+  - name: Worn post 1
+    guid: b1000000-0000-4000-8000-000000000021
+    transform: {location: [0.73, 0.55, -1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Worn post 1b
+    guid: b1000000-0000-4000-8000-000000000022
+    transform: {location: [1.27, 0.55, -1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Worn 2
+    guid: b1000000-0000-4000-8000-000000000023
+    transform: {location: [1, 1.4, -3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60, inside-color: "#d8d4c8"}}
+  - name: Worn post 2
+    guid: b1000000-0000-4000-8000-000000000024
+    transform: {location: [0.73, 0.55, -3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Worn post 2b
+    guid: b1000000-0000-4000-8000-000000000025
+    transform: {location: [1.27, 0.55, -3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Worn 3
+    guid: b1000000-0000-4000-8000-000000000026
+    transform: {location: [1, 1.4, -5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60, inside-color: "#d8d4c8"}}
+  - name: Worn post 3
+    guid: b1000000-0000-4000-8000-000000000027
+    transform: {location: [0.73, 0.55, -5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Worn post 3b
+    guid: b1000000-0000-4000-8000-000000000028
+    transform: {location: [1.27, 0.55, -5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Worn 4
+    guid: b1000000-0000-4000-8000-000000000029
+    transform: {location: [1, 1.4, -10]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60, inside-color: "#d8d4c8"}}
+  - name: Worn post 4
+    guid: b1000000-0000-4000-8000-000000000030
+    transform: {location: [0.73, 0.55, -10]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Worn post 4b
+    guid: b1000000-0000-4000-8000-000000000031
+    transform: {location: [1.27, 0.55, -10]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Worn 5
+    guid: b1000000-0000-4000-8000-000000000032
+    transform: {location: [1, 1.4, -20]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60, inside-color: "#d8d4c8"}}
+  - name: Worn post 5
+    guid: b1000000-0000-4000-8000-000000000033
+    transform: {location: [0.73, 0.55, -20]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Worn post 5b
+    guid: b1000000-0000-4000-8000-000000000034
+    transform: {location: [1.27, 0.55, -20]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.03, size_y: 2.2, size_z: 0.03}}
+  - name: Backstop
+    guid: b1000000-0000-4000-8000-000000000035
+    transform: {location: [0.5, 1, -27]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 6, size_y: 3.2, size_z: 0.6}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [3, 1.6, 0.3]}]}
+    components:
+      - {type: air-surface3d, props: {material: soil}}
+  - name: Branch
+    guid: b1000000-0000-4000-8000-000000000036
+    transform: {location: [4, 1.4, -1.5], rotation: [0, 0, 1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: ../failure/pine.texture.yaml, params: {radius: 0.02, height: 0.7}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: cylinder, radius: 0.02, half-height: 0.35}}
+      - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 2, max-pieces: 60, inside-color: "#d9b683"}}
+  - name: Behind branch
+    guid: b1000000-0000-4000-8000-000000000037
+    transform: {location: [4, 1.77, -2.7]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0003}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00015]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: paper, waits: true, detail: 2, max-pieces: 60}}
+  - name: Backstop B
+    guid: b1000000-0000-4000-8000-000000000038
+    transform: {location: [4, 2, -9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 3, size_y: 5.2, size_z: 0.6}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1.5, 2.6, 0.3]}]}
+    components:
+      - {type: air-surface3d, props: {material: soil}}
+  - name: Steel
+    guid: b1000000-0000-4000-8000-000000000039
+    transform: {location: [8, -0.01, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: ../failure/plate.texture.yaml, params: {size_x: 1.1, size_y: 0.02, size_z: 6}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.55, 0.01, 3]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 2, max-pieces: 60}}
+  - name: Concrete
+    guid: b1000000-0000-4000-8000-000000000040
+    transform: {location: [9.6, -0.1, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 1.1, size_y: 0.2, size_z: 6}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.55, 0.1, 3]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 2, max-pieces: 60}}
+  - name: Wood
+    guid: b1000000-0000-4000-8000-000000000041
+    transform: {location: [11.2, -0.05, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: ../failure/pine.texture.yaml, params: {size_x: 1.1, size_y: 0.1, size_z: 6}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.55, 0.05, 3]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 2, max-pieces: 60}}
+  - name: Soil
+    guid: b1000000-0000-4000-8000-000000000042
+    transform: {location: [12.8, -0.2, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.24, 0.17, 0.11, 1], roughness: 1.0}, params: {size_x: 1.1, size_y: 0.4, size_z: 6}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.55, 0.2, 3]}]}
+    components:
+      - {type: air-surface3d, props: {material: soil}}
+  - name: Water
+    guid: b1000000-0000-4000-8000-000000000043
+    transform: {location: [14.4, 0.2, -1.5]}
+    components:
+      - {type: liquid3d, props: {size-x: 1.75, size-y: 1.4, size-z: 6.5, cell: 0.125}}
+  - name: Fill
+    guid: b1000000-0000-4000-8000-000000000044
+    transform: {location: [14.4, -0.3, -1.5]}
+    components:
+      - {type: liquid-source3d, props: {fill: 0.3}}
+  - name: Bed
+    guid: b1000000-0000-4000-8000-000000000045
+    transform: {location: [14.4, -0.45, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 1.5, size_y: 0.1, size_z: 6.25}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.75, 0.05, 3.125]}]}
+    components:
+      - {type: air-surface3d, props: {material: concrete}}
+  - name: Side -1
+    guid: b1000000-0000-4000-8000-000000000046
+    transform: {location: [13.7125, -0.17, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.125, size_y: 0.46, size_z: 6.25}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.0625, 0.23, 3.125]}]}
+    components:
+      - {type: air-surface3d, props: {material: concrete}}
+  - name: Side 1
+    guid: b1000000-0000-4000-8000-000000000047
+    transform: {location: [15.0875, -0.17, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 0.125, size_y: 0.46, size_z: 6.25}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.0625, 0.23, 3.125]}]}
+    components:
+      - {type: air-surface3d, props: {material: concrete}}
+  - name: End -1
+    guid: b1000000-0000-4000-8000-000000000048
+    transform: {location: [14.4, -0.17, -4.5625]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 1.5, size_y: 0.46, size_z: 0.125}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.75, 0.23, 0.0625]}]}
+    components:
+      - {type: air-surface3d, props: {material: concrete}}
+  - name: End 1
+    guid: b1000000-0000-4000-8000-000000000049
+    transform: {location: [14.4, -0.17, 1.5625]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 1.5, size_y: 0.46, size_z: 0.125}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.75, 0.23, 0.0625]}]}
+    components:
+      - {type: air-surface3d, props: {material: concrete}}
+  - name: Plate
+    guid: b1000000-0000-4000-8000-000000000050
+    transform: {location: [20, -0.01, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: ../failure/plate.texture.yaml, params: {size_x: 1.6, size_y: 0.02, size_z: 2.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.8, 0.01, 1.2]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 2, max-pieces: 60}}
+  - name: Card
+    guid: b1000000-0000-4000-8000-000000000051
+    transform: {location: [20, 0.25, -2.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.81, 1], roughness: 0.95}, params: {size_x: 1.2, size_y: 0.5, size_z: 0.0005}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.6, 0.25, 0.00025]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: cardboard 0.5 mm, waits: true, detail: 2, max-pieces: 60}}
+  - name: Backstop D
+    guid: b1000000-0000-4000-8000-000000000052
+    transform: {location: [20, 0.9, -6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 4, size_y: 3, size_z: 0.6}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2, 1.5, 0.3]}]}
+    components:
+      - {type: air-surface3d, props: {material: soil}}
+  - name: Wall
+    guid: b1000000-0000-4000-8000-000000000053
+    transform: {location: [24.1, 1.4, -2]}
+    visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 0.2, size_y: 1.6, size_z: 3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 0.8, 1.5]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 2, max-pieces: 60}}
+  - name: Board
+    guid: b1000000-0000-4000-8000-000000000054
+    transform: {location: [23.6, 1.4, -3.9]}
+    visual: {kind: primitive, primitive: cube, material: ../failure/pine.texture.yaml, params: {size_x: 0.9, size_y: 0.7, size_z: 0.006}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.45, 0.35, 0.003]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: plywood, waits: true, detail: 2, max-pieces: 60, inside-color: "#d9b683"}}
+  - name: Backstop E
+    guid: b1000000-0000-4000-8000-000000000055
+    transform: {location: [23.6, 1, -9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.35, 0.37, 1], roughness: 0.95}, params: {size_x: 4, size_y: 3.2, size_z: 0.6}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2, 1.6, 0.3]}]}
+    components:
+      - {type: air-surface3d, props: {material: soil}}

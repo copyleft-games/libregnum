@@ -30,6 +30,8 @@ typedef struct
 
 G_GNUC_INTERNAL LrgLiquidFloating * _lrg_liquid_floating_join  (LrgDynamicsWorld  *physics);
 G_GNUC_INTERNAL void                _lrg_liquid_floating_leave (LrgLiquidFloating *self);
+/* What bodies of @physics float by; NULL in a world without a liquid. */
+G_GNUC_INTERNAL LrgBuoyancy *       _lrg_liquid_floating_peek  (LrgDynamicsWorld  *physics);
 
 /* Also makes the particles and shaders of a component, behind a loading screen. */
 G_GNUC_INTERNAL void                _lrg_liquid_particles_component_prepare (LrgLiquidParticlesComponent *self);

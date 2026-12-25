@@ -16,5 +16,10 @@ G_GNUC_INTERNAL
 LrgFailureVoxels * _lrg_failure_voxels_at (LrgWorld3D   *world,
                                            const gfloat *point,
                                            const gfloat *direction);
+/* what the block there is made of; (transfer full) (nullable) */
+G_GNUC_INTERNAL
+LrgSubstance     * _lrg_failure_voxels_find_made (LrgFailureVoxels *self,
+                                                  const gfloat     *point,
+                                                  const gfloat     *direction);
 
 G_END_DECLS

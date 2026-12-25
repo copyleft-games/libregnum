@@ -285,6 +285,15 @@ test-ocean-swimmer /ocean/swimmer/speeds
 test-ocean-swimmer /ocean/swimmer/breath
 test-ocean-swimmer /ocean/swimmer/cold
 test-ocean-swimmer /ocean/swimmer/decompression
+test-ballistics /ballistics/wood
+test-ballistics /ballistics/hard
+test-ballistics /ballistics/sheet
+test-ballistics /ballistics/soft
+test-ballistics /ballistics/rise
+test-ballistics /ballistics/turned
+test-ballistics /ballistics/stability
+test-ballistics /ballistics/keyholes
+test-ballistics /ballistics/through
 test-substance-layers /substance/grain
 test-substance-layers /substance/section
 test-substance-layers /substance/laws

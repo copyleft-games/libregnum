@@ -603,6 +603,7 @@ throw_piece (LrgFailureComponent *self,
 	}
 	if (!is_on (self, LRG_FAILURE_PART_SPLINTERS))
 		return;
+	_lrg_failure_pieces_set_made (self->pieces, _lrg_failure_component_get_substance (self));
 	_lrg_failure_pieces_add (self->pieces, world, mesh, material, color, matrix, size, mass, v, w, name, self->max_pieces);
 }
 
@@ -2714,14 +2715,55 @@ lrg_failure_component_strike (LrgFailureComponent *self,
 	}
 	{
 		LrgFailureMark own;
-		gboolean       struck = lrg_failure_sheet_strike (self->sheet, load, at, way, &own);
+		LrgLoad        turned = *load;
+		gboolean       struck;
 
+		for (k = 0; k < 3 && load->yaw > 0.0; k++)
+			turned.axis[k] = frame[4 * k] * load->axis[0] + frame[4 * k + 1] * load->axis[1] + frame[4 * k + 2] * load->axis[2];
+		struck = lrg_failure_sheet_strike (self->sheet, load->yaw > 0.0 ? &turned : load, at, way, &own);
 		if (struck && load->kind == LRG_LOAD_PROJECTILE && !_lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))))
 			hand_on (self, &own, point, direction);
 		if (mark != NULL)
 			*mark = own;
 		return struck;
 	}
+}
+
+gboolean
+_lrg_failure_component_graze (LrgFailureComponent *self,
+                              const LrgLoad       *load,
+                              const gfloat        *point,
+                              const gfloat        *normal,
+                              const gdouble       *line,
+                              gdouble              deep)
+{
+	const gboolean guest = _lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self)));
+	LrgFailureMark mark;
+	gfloat         frame[16];
+	gdouble        at[3];
+	gdouble        way[3];
+	gdouble        slide[3];
+	guint          k;
+
+	if (!_lrg_failure_settings_any (rules_of (self)) || (self->sheet == NULL && !lrg_failure_component_join (self, NULL)))
+		return FALSE;
+	look_up (self);
+	sheet_matrix (self, frame);
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat *axis = frame + 4 * k;
+
+		at[k] = axis[0] * (point[0] - frame[12]) + axis[1] * (point[1] - frame[13]) + axis[2] * (point[2] - frame[14]);
+		way[k] = -(axis[0] * normal[0] + axis[1] * normal[1] + axis[2] * normal[2]);
+		slide[k] = line != NULL ? axis[0] * line[0] + axis[1] * line[1] + axis[2] * line[2] : 0.0;
+	}
+	/* a guest only reckons */
+	_lrg_failure_sheet_set_guest (self->sheet, guest || line == NULL);
+	_lrg_failure_sheet_set_slide (self->sheet, line != NULL ? slide : NULL, deep);
+	(void) lrg_failure_sheet_strike (self->sheet, load, at, way, &mark);
+	_lrg_failure_sheet_set_slide (self->sheet, NULL, 0.0);
+	_lrg_failure_sheet_set_guest (self->sheet, guest);
+	return mark.through;
 }
 
 guint

@@ -288,4 +288,25 @@ gfloat * lrg_impact_make_ricochet (const LrgImpact *self,
                                    gdouble          speed,
                                    guint           *out_n_samples);
 
+/**
+ * lrg_impact_make_whine:
+ * @self: a bullet that glanced off or went through
+ * @speed: m/s it flies on with
+ * @turning: radians a second it turns over with, as lrg_flight_get_turning() has it
+ * @out_n_samples: (out): return location for the number of samples
+ *
+ * As lrg_impact_make_ricochet(), which takes some usual rate, for one whose turning is
+ * known: the whine swells and fades twice in each turn.
+ *
+ * Returns: (transfer full) (array length=out_n_samples): pascal 1 m away, 48 kHz; free
+ *   with g_free()
+ *
+ * Since: 0.37
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat * lrg_impact_make_whine (const LrgImpact *self,
+                                gdouble          speed,
+                                gdouble          turning,
+                                guint           *out_n_samples);
+
 G_END_DECLS

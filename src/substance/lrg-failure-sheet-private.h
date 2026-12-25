@@ -28,6 +28,12 @@ typedef struct
 	gdouble        axes[9];
 	gdouble        deep;
 	gboolean       inside_out;   /* a hollow thing, hit from the inside */
+	/* what came lay across, or slid: not a point but a line, from -line to line, its nose at
+	 * the latter; its hole is @thin times as wide as a round one of the same size, and
+	 * @nose of that at its nose.  0 for a round scar */
+	gdouble        line[2];
+	gdouble        thin;
+	gdouble        nose;
 	/* from here on worked out */
 	gdouble        reach;        /* nothing of it is further away */
 	gdouble        core;         /* how large cells may be at its hole, 0 without one */
@@ -57,6 +63,44 @@ G_GNUC_INTERNAL
 FailureMemo * _lrg_failure_memo_new (void);
 G_GNUC_INTERNAL
 void _lrg_failure_memo_free (FailureMemo *self);
+
+/* The next hit slides from where it is to @line further, m in the frame of the panel: its
+ * scar is as long as that, and @deep m deep where it ploughed.  NULL: none does. */
+G_GNUC_INTERNAL
+void _lrg_failure_sheet_set_slide (LrgFailureSheet *self,
+                                   const gdouble   *line,
+                                   gdouble          deep);
+
+static inline gboolean
+failure_scar_is_long (const FailureScar *scar)
+{
+	return scar->line[0] != 0.0 || scar->line[1] != 0.0;
+}
+
+/* what made it slid; else it lay across, and is a little thinner than what is round */
+static inline gboolean
+failure_scar_slid (const FailureScar *scar)
+{
+	return failure_scar_is_long (scar) && scar->thin == 1.0 && scar->nose == 1.0;
+}
+
+/* From the middle of a scar to the nearest place of its line instead, and how wide it is there
+ * by a round one. */
+static inline gdouble
+failure_scar_along (const FailureScar *scar,
+                    gdouble           *dx,
+                    gdouble           *dy)
+{
+	const gdouble square = scar->line[0] * scar->line[0] + scar->line[1] * scar->line[1];
+	gdouble       t;
+
+	if (!(square > 0.0))
+		return 1.0;
+	t = CLAMP ((*dx * scar->line[0] + *dy * scar->line[1]) / square, -1.0, 1.0);
+	*dx -= t * scar->line[0];
+	*dy -= t * scar->line[1];
+	return scar->thin * (t > 0.0 ? 1.0 - (1.0 - scar->nose) * t * t : 1.0);
+}
 
 G_GNUC_INTERNAL
 void _lrg_failure_scar_prepare (FailureScar        *scar,

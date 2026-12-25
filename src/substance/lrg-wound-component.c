@@ -1353,6 +1353,8 @@ make_holes (LrgWoundComponent   *self,
 	const guint  n = lrg_outfit_get_n (get_outfit (self));
 	const gchar *other = back ? _lrg_anatomy_find_region (get_anatomy (self), track->exit_rest) : NULL;
 	const gchar *region = other != NULL ? other : track->region;
+	const gfloat *lie = back ? track->lie_out : track->lie_in;
+	const gboolean lies = lie[0] != 0.0f || lie[1] != 0.0f || lie[2] != 0.0f;
 	guint        i;
 
 	for (i = 0; i < n; i++)
@@ -1366,6 +1368,8 @@ make_holes (LrgWoundComponent   *self,
 			continue;
 		_lrg_wound_cloth_add_hole (cloth, back ? track->exit_rest : track->entry_rest,
 		                           back ? 0.8 * track->hole_out : track->hole_in > 0.0 ? track->hole_in : 0.0042, back, seed + i);
+		if (lies)
+			_lrg_wound_cloth_lengthen_hole (cloth, back ? track->exit_rest : track->entry_rest, lie, back ? 0.8 : 1.0);
 		/* what held is pressed in, three times as wide as deep (by eye) */
 		if ((gint) i == track->stopped_by && !back)
 			_lrg_wound_cloth_add_dent (cloth, track->dent, 3.0 * track->dent + 0.008);
@@ -1382,7 +1386,11 @@ make_holes (LrgWoundComponent   *self,
 		if (!_lrg_wound_cloth_is_near (stain, back ? track->exit_rest : track->entry_rest, 0.03f))
 			continue;
 		if (track->outcome != LRG_WOUND_OUTCOME_GRAZE)
+		{
 			_lrg_wound_cloth_add_hole (stain, back ? track->exit_rest : track->entry_rest, back ? track->hole_out : track->hole_in, back, seed);
+			if (lies)
+				_lrg_wound_cloth_lengthen_hole (stain, back ? track->exit_rest : track->entry_rest, lie, 0.9);
+		}
 		else if (!back)
 			_lrg_wound_cloth_add_graze (stain, track->entry_rest, track->exit_rest, 0.8 * track->hole_in, seed);
 	}
@@ -1557,6 +1565,8 @@ strike_within (LrgWoundComponent *self,
 			load->nose = LRG_LOAD_NOSE_FLAT;
 		}
 		load->mass = track->mass_out;
+		if (load->yaw > 0.0)
+			load->yaw = MAX (track->yaw_out, 1e-4);
 	}
 	return tracks->len;
 }
@@ -1591,6 +1601,52 @@ static void
 met_clear (gpointer data)
 {
 	g_object_unref (((Met *) data)->who);
+}
+
+gboolean
+_lrg_wound_find_near (LrgWorld3D   *world,
+                      const gfloat *from,
+                      const gfloat *way,
+                      gdouble       length,
+                      gdouble      *out_along,
+                      gdouble      *out_radius)
+{
+	g_autoptr(GPtrArray) all = NULL;
+	gboolean             found = FALSE;
+	guint                i;
+
+	if (_lrg_wound_world_peek (world) == NULL)
+		return FALSE;
+	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_WOUND_COMPONENT);
+	for (i = 0; i < all->len; i++)
+	{
+		LrgWoundComponent *self = g_ptr_array_index (all, i);
+		g_autofree gfloat *pose = NULL;
+		gfloat             middle[3];
+		gfloat             radius = 0.0f;
+		gdouble            along = 0.0;
+		gdouble            far = 0.0;
+		guint              n = 0;
+		guint              k;
+
+		if (!_lrg_wound_is_somebody (lrg_component_get_entity (LRG_COMPONENT (self))))
+			continue;
+		(void) get_anatomy (self);
+		pose = make_pose (self, &n);
+		if (pose == NULL)
+			continue;
+		_lrg_anatomy_get_ball (self->anatomy, pose, n, middle, &radius);
+		for (k = 0; k < 3; k++)
+			along += (middle[k] - from[k]) * way[k];
+		for (k = 0; k < 3; k++)
+			far += pow (middle[k] - from[k] - along * way[k], 2.0);
+		if (far > radius * radius || along < -radius || along > length + radius || (found && along >= *out_along))
+			continue;
+		found = TRUE;
+		*out_along = along;
+		*out_radius = radius;
+	}
+	return found;
 }
 
 gboolean

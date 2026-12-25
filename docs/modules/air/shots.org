@@ -58,7 +58,7 @@ magazine_dump (LrgEntity3D         *muzzle,
 | =flash= | yes | a light and a cone for two frames |
 | =penetrates= | no | bullets go through what is thin or soft enough (below) |
 
-=lrg_air_gun_component_fire()= takes the number of shots (0: until =lrg_air_gun_component_release()= or empty) and the time between them (0: as fast as it can). Shots of a burst are timed to the sample, not to the frame. =lrg_air_gun_component_reload()=, =lrg_air_gun_component_get_rounds()=, =lrg_air_gun_component_get_shot_profile()= and =lrg_air_gun_component_set_shot_profile()= do what they say. Bullets leave the moving body that holds the gun without hitting it. A =bullet-speed= of 0 is a blank. Signals: =shot=, =hit= (decals, dust) and =smoke= (place, direction, mass and temperature of the gas, for whatever makes smoke).
+=lrg_air_gun_component_fire()= takes the number of shots (0: until =lrg_air_gun_component_release()= or empty) and the time between them (0: as fast as it can). Shots of a burst are timed to the sample, not to the frame. =lrg_air_gun_component_reload()=, =lrg_air_gun_component_get_rounds()=, =lrg_air_gun_component_get_shot_profile()= and =lrg_air_gun_component_set_shot_profile()= do what they say. Bullets leave the moving body that holds the gun without hitting it. A =bullet-speed= of 0 is a blank. Signals: =shot=, =hit= (decals, dust), with =ballistics= on =flies= and =glances=, and =smoke= (place, direction, mass and temperature of the gas, for whatever makes smoke).
 
 ** Who hears it
 :PROPERTIES:
@@ -119,6 +119,7 @@ main (void)
 - *Crack* (=lrg_shot_profile_find_crack()=, =lrg_shot_profile_make_crack()=): Whitham's N wave from the point of the flight whose Mach cone passes the listener; bullets slow down.
 - *Action* (=lrg_shot_profile_make_action()=): two blows of the slide or bolt.
 - Each shot number is a little different, the same number always the same.
+- =twist= (mm for one turn) and =barrel-wear= count only with the part [[file:../substance/ballistics.org::#ballistics-switch][=ballistics=]].
 
 ** Impacts
 :PROPERTIES:
@@ -187,7 +188,7 @@ The levels were not adjusted to the levels: the numbers of a preset are heights 
 - Above 20 kHz there is nothing, and the filter of the air is right to half a sample.
 - The .22 rifle of the same paper is left out: its printed level and its waveforms do not agree.
 - Suppressed presets have a published loss and a guessed shape.
-- Bullets fly straight and hit at once in the physics; their sounds come at the right time. Those that go through things neither tumble nor bend nor break up. Slower than 30 m/s they are gone.
+- Bullets fly straight and hit at once in the physics; their sounds come at the right time. Slower than 30 m/s they are gone. Those that go through things or glance off neither tumble nor bend nor break up, and a ricochet goes by a table of angles, *unless* the part [[file:../substance/ballistics.org][=ballistics=]] is on: then they do, by speed, twist and what the two are made of, and whine only when they tumble.
 - Concrete here is ground or rock: the notes of a slab between walls are missing. Below a slab of 14 cm ISO 717-2 has 11 dB more of a hammer's blow than comes off the surface here.
 
 ** What it costs
@@ -223,7 +224,7 @@ build/release/examples/air-range --out /tmp/shots      # WAV files
 :CUSTOM_ID: air-shot-api
 :END:
 - =lrg_shot_profile_new()=, =lrg_shot_profile_get()=, =lrg_shot_profile_set()=, =LrgShotCrack= (=lrg_shot_crack_copy()=, =lrg_shot_crack_free()=)
-- =lrg_impact_init()=, =lrg_impact_copy()=, =lrg_impact_free()=
+- =lrg_impact_init()=, =lrg_impact_copy()=, =lrg_impact_free()=, =lrg_impact_make_whine()=
 - =lrg_air_sound_bus_new()=, =lrg_air_sound_bus_set_field()=, =lrg_air_free_field_new()=, =lrg_air_free_field_set_listener()=, =lrg_air_free_field_get_time()=
 - =lrg_air_gun_component_new()=
 - GTypes: =lrg_air_pulse_get_type()=, =lrg_air_pulse_kind_get_type()=, =lrg_impact_get_type()=, =lrg_impact_body_get_type()=, =lrg_impact_material_get_type()=, =lrg_shot_crack_get_type()=

@@ -71,6 +71,8 @@ typedef struct
 	guint32  seed;
 } Hole;
 
+#define LONG_HOLE (2)      /* a `graze` that is a hole */
+
 /* Blood that comes over more than a spot. */
 typedef struct
 {
@@ -1289,6 +1291,41 @@ _lrg_wound_cloth_add_hole (WoundCloth   *self,
 		g_array_index (self->new_holes, Hole, MOST_HOLES - 1) = hole;
 }
 
+/* As a furrow, but it is open: what is `graze` of a Hole then is LONG_HOLE. */
+void
+_lrg_wound_cloth_lengthen_hole (WoundCloth   *self,
+                                const gfloat *rest,
+                                const gfloat *half,
+                                gdouble       by)
+{
+	Hole  *hole = self->new_holes->len > 0 ? &g_array_index (self->new_holes, Hole, self->new_holes->len - 1) : NULL;
+	gfloat from[3];
+	gfloat to[3];
+	gfloat length = 0.0f;
+	gfloat a;
+	guint  k;
+
+	if (hole == NULL)
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		from[k] = rest[k] - (gfloat) by * half[k];
+		to[k] = rest[k] + (gfloat) by * half[k];
+		length += half[k] * half[k];
+	}
+	length = (gfloat) by * sqrtf (length);
+	if (!(length > 5e-4f) || !(length < 0.1f))
+		return;
+	/* as large as a round one: pi a^2 = pi r^2 + 4 r l */
+	a = hole->radius;
+	hole->radius = MAX ((sqrtf (16.0f * length * length + 4.0f * (gfloat) (G_PI * G_PI) * a * a) - 4.0f * length) / (gfloat) (2.0 * G_PI), 5e-4f);
+	hole->graze = LONG_HOLE;
+	hole->length = 2.0f * length;
+	memcpy (hole->on[0], hole->at, sizeof hole->at);
+	put_on (self, from, hole->at);
+	put_on (self, to, hole->on[1]);
+}
+
 /* It lasts as long as nobody pulls it straight. */
 void
 _lrg_wound_cloth_add_dent (WoundCloth *self,
@@ -1618,8 +1655,11 @@ hole_at (const WoundCloth *self,
 					t = 0.5f + 0.5f * u;
 				}
 			}
-			/* it runs out thin at both ends */
-			r *= 0.35f + 0.65f * sqrtf (MAX (4.0f * t * (1.0f - t), 0.0f));
+			/* it runs out thin at both ends; a bullet does at its nose */
+			if (hole->graze == LONG_HOLE)
+				r *= 1.0f - 0.4f * t * t;
+			else
+				r *= 0.35f + 0.65f * sqrtf (MAX (4.0f * t * (1.0f - t), 0.0f));
 		}
 
 		if (far > 5.0f * r)
@@ -1634,7 +1674,7 @@ hole_at (const WoundCloth *self,
 			if (here > most)
 			{
 				most = here;
-				*out_graze = hole->graze;
+				*out_graze = hole->graze == TRUE;
 			}
 		}
 		*out_near = MAX (*out_near, CLAMP (1.6f - far / (1.25f * r), 0.0f, 1.0f));

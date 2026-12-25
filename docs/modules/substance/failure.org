@@ -135,6 +135,8 @@ marks = lrg_failure_panel_strike (wall, &bullet);
 
 An =LrgFailureMark= for each layer: which way it gave, limit speed, depth, holes, craters, cracks, what is left of the bullet, what flew off, and energies that add up to what came. =lrg_failure_register()= adds a way to fail or replaces one of ours; the one that takes least energy is what happens.
 
+*What comes turned*: an =LrgLoad= with a =yaw= meets a layer with what one sees of it from there, so it takes more and gets less deep; with its =axis= as well its hole is as long as it lies. What slid leaves a groove. Bullets say so by themselves once [[file:ballistics.org][=ballistics=]] is on; without it all are round, as they come nose first.
+
 ** Laws and their constants
 :PROPERTIES:
 :CUSTOM_ID: failure-constants

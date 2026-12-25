@@ -134,6 +134,12 @@ G_GNUC_INTERNAL
 void        _lrg_wound_cloth_add_dent   (WoundCloth       *self,
                                          gdouble           depth,
                                          gdouble           radius);
+/* The last hole is not round: what made it lay across it, @half to each side. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_lengthen_hole (WoundCloth   *self,
+                                            const gfloat *rest,
+                                            const gfloat *half,
+                                            gdouble       by);
 /* The furrow of a graze. */
 G_GNUC_INTERNAL
 void        _lrg_wound_cloth_add_graze  (WoundCloth       *self,

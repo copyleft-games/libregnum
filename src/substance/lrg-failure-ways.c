@@ -182,6 +182,51 @@ is_ductile (const FailureStuff *stuff)
 	return !is_loose (stuff) && !is_bony (stuff) && stuff->stretch >= 0.01 && stuff->grain < 3.0 && stuff->fibres < 0.5 && stuff->tensile < 0.05 * stuff->stiffness;
 }
 
+gdouble
+_lrg_failure_get_bearing (const LrgFailureCase *about,
+                          gdouble               stone,
+                          gdouble               power,
+                          gboolean             *out_crushes)
+{
+	const gdouble said = lrg_failure_case_ask (about, "hardness", 0.0, INFINITY);
+	FailureStuff  stuff;
+	gdouble       weak;
+	gdouble       strong;
+
+	_lrg_failure_get_stuff (about, &stuff);
+	*out_crushes = TRUE;
+	if (is_loose (&stuff))
+		return K (about, LOOSE_STRENGTH) * stuff.stiffness;
+	/* a cloth gives way as a whole */
+	if (stuff.fibres >= 0.5)
+		return 0.0;
+	if (stuff.grain >= 3.0)
+		return K (about, WOOD_SPEED_STRENGTH) * stuff.hardness;
+	/* what is lighter than the stuff of its cells is full of pores: boards of glued wood */
+	*out_crushes = stuff.density < 1300.0;
+	if (is_bony (&stuff))
+		strong = K (about, BONE_STRENGTH) * stuff.compressive;
+	else if (is_ductile (&stuff))
+		strong = _lrg_failure_get_cavity (&stuff);
+	else if (stuff.stretch >= 0.01)
+	{
+		*out_crushes = TRUE;
+		strong = 5.0 / 6.0 * failure_sane (lrg_failure_case_ask (about, "stretched-stiffness", 0.0, stuff.stiffness), stuff.stiffness, 1e14)
+		         + 4.0 * stuff.toughness * stuff.toughness / stuff.stiffness / about->load.diameter;
+	}
+	else
+	{
+		/* what is weaker than any concrete crumbles under it */
+		weak = CLAMP (2.0 - 2.0 * stuff.compressive / MAX (K (about, WEAK_BELOW), 1e-9), 0.0, 1.0);
+		strong = stone * pow (1e-6 * stuff.compressive, power) * stuff.compressive;
+		strong += weak * (MIN (K (about, WEAK_STRENGTH) * stuff.compressive, stuff.hardness) - strong);
+	}
+	/* and where somebody measured how hard that is, it bears no more than wood does of it */
+	if (*out_crushes)
+		strong = MIN (strong, K (about, WOOD_SPEED_STRENGTH) * said);
+	return strong;
+}
+
 /* The dent round a hit: a plate that stretches and bends.  @energy of it goes into
  * a dish of radius @wide round a middle of radius @inner. */
 gdouble

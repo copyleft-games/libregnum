@@ -26,6 +26,17 @@ LrgSubstance * _lrg_failure_component_get_substance (LrgFailureComponent *self);
 G_GNUC_INTERNAL
 LrgFailureSettings * _lrg_failure_component_get_rules (LrgFailureComponent *self);
 
+/* Something comes against its face at @point with @load, whose speed is that into the face,
+ * against @normal.  Without @line: whether it would get through; nothing happens.  With it
+ * it slides that far, m in the world, and leaves a scar as long and @deep m deep. */
+G_GNUC_INTERNAL
+gboolean _lrg_failure_component_graze (LrgFailureComponent *self,
+                                       const LrgLoad       *load,
+                                       const gfloat        *point,
+                                       const gfloat        *normal,
+                                       const gdouble       *line,
+                                       gdouble              deep);
+
 G_GNUC_INTERNAL
 FailurePieces * _lrg_failure_pieces_new (void);
 G_GNUC_INTERNAL
@@ -40,6 +51,11 @@ G_GNUC_INTERNAL
 void _lrg_failure_pieces_step (FailurePieces *self,
                                LrgWorld3D    *world,
                                gdouble        dt);
+/* what those that are added from now on are made of; with the part "ballistics" they glance
+ * off by it.  Nullable */
+G_GNUC_INTERNAL
+void _lrg_failure_pieces_set_made (FailurePieces *self,
+                                   LrgSubstance  *made);
 /* a prism over @points (2 floats each, round it counter-clockwise), @thick through z,
  * around its middle; NULL for one without area.  @middle: where that was */
 G_GNUC_INTERNAL
