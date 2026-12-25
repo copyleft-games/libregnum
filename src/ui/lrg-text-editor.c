@@ -50,6 +50,7 @@
 #include <raylib.h>
 
 #include "lrg-text-editor.h"
+#include "lrg-clipboard-reader.h"
 #include "lrg-scrollbar-private.h"
 #include "../text/lrg-font-manager.h"
 #include "../lrg-log.h"
@@ -2433,10 +2434,11 @@ clipboard_get (void)
 {
 	if (IsWindowReady ())
 	{
-		const char *sys = GetClipboardText ();
+		gchar *sys = lrg_clipboard_dup_text ();
 
 		if (sys != NULL && sys[0] != '\0')
-			return g_strdup (sys);
+			return sys;
+		g_free (sys);
 	}
 	return g_strdup (fallback_clipboard);
 }

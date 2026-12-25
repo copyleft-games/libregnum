@@ -55,6 +55,7 @@
 #include "lrg-editor-network-panel.h"
 #include "lrg-editor-sources-panel.h"
 #include "lrg-editor-m10-panels.h"
+#include "../../ui/lrg-clipboard-reader.h"
 #include "../../ui/lrg-label.h"
 #include "../../ui/lrg-toast-queue.h"
 #include "../../animation/lrg-sequence.h"
@@ -746,10 +747,11 @@ editor_app_get_clipboard (LrgEditorApp *self)
 {
 	if (IsWindowReady ())
 	{
-		const gchar *text = GetClipboardText ();
+		gchar *text = lrg_clipboard_dup_text ();
 
 		if (text != NULL && *text != '\0')
-			return g_strdup (text);
+			return text;
+		g_free (text);
 	}
 	return g_strdup (g_object_get_data (G_OBJECT (self), "lrg-editor-clipboard"));
 }

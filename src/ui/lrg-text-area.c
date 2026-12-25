@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "lrg-text-area.h"
+#include "lrg-clipboard-reader.h"
 #include "lrg-text-layout-private.h"
 #include "lrg-theme.h"
 #include "lrg-canvas.h"
@@ -1383,12 +1384,14 @@ lrg_text_area_cut (LrgTextArea *self)
 gboolean
 lrg_text_area_paste (LrgTextArea *self)
 {
-	const gchar *text;
+	g_autofree gchar *text = NULL;
 
 	g_return_val_if_fail (LRG_IS_TEXT_AREA (self), FALSE);
 
-	text = IsWindowReady () ? GetClipboardText () : fallback_clipboard;
-	if (!self->editable || text == NULL || text[0] == '\0')
+	if (!self->editable)
+		return FALSE;
+	text = IsWindowReady () ? lrg_clipboard_dup_text () : g_strdup (fallback_clipboard);
+	if (text == NULL || text[0] == '\0')
 		return FALSE;
 	lrg_text_area_insert (self, text);
 	return TRUE;

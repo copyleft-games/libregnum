@@ -32,6 +32,11 @@ gpointer _lrg_wayland_window_display (void);
 
 G_GNUC_INTERNAL
 gpointer _lrg_wayland_window_surface (void);
+
+/* The text the window library itself put on the clipboard, as long as nobody
+ * put something else there; NULL otherwise */
+G_GNUC_INTERNAL
+const gchar * _lrg_wayland_own_text (void);
 #endif
 
 G_END_DECLS
