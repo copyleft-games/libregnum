@@ -1503,7 +1503,9 @@ play_after (Film  *film,
 	aim_of (i, at);
 	if (!mark->through && !mark->stuck)
 	{
-		splash_lead (range, at, mark);
+		/* on a face that held; not in glass that was crushed */
+		if (mark->dent_depth > 0.0)
+			splash_lead (range, at, mark);
 		show_found (range, mark, at);
 	}
 	if (mark->dent_depth > 0.0)

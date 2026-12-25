@@ -901,6 +901,71 @@ runs the tests that have some.  Do not edit between the two marks.
 | From 5 cm | Zener 1941, integrated | 0.9937 | 0.9937 | +3.7e-05 | 0.012 |  |
 | A block of pine of 20 cm sinks into 20 cm of soft foam by | pressure by stiffness, x / (1 + x) | 7.066 | 7.071 | +0.0051 | 1.4 | mm |
 
+** Bullets
+:PROPERTIES:
+:CUSTOM_ID: checks-bullets
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Limit of a pointed rod of 197 g, 20 mm, on 12 mm of Weldox 460 E | Børvik et al. 2002, measured | 290.6 | 292.2 | +1.6 | 15 | m/s |
+| Limit of the same rod with a flat nose | Børvik et al. 2001, measured | 184.5 | 186.8 | +2.3 | 10 | m/s |
+| Speed of rod and plug after 350 m/s | the rule itself: Recht and Ipson 1963 | 257.3 | 257.3 | +0 | 1 | m/s |
+| 9 mm at 370 m/s behind 2 mm of their steel | J. Eng. Sust. Dev. 29 (2025), one measured | 253 | 294.7 | +42 | 45 | m/s |
+| 9 mm at 390 m/s behind 1.2 mm of 2024-T3 | Hub et al. 2012, measured | 375 | 377.4 | +2.4 | 10 | m/s |
+| Limit of the same | Hub et al. 2012, worked out there | 95 | 83.52 | -11 | 15 | m/s |
+| The same at 159 m/s | Hub et al. 2012, measured | 117 | 134 | +17 | 20 | m/s |
+| The same at 101 m/s | Hub et al. 2012, measured | 40 | 56.26 | +16 | 20 | m/s |
+| Mild steel that stops .308 ball at 838 m/s | UFC 4-023-07, table 5-3: 14 mm | 14 | 13.95 | -0.047 | 2.5 | mm |
+| 9 mm at 312 m/s into spruce | cross-laminated panels, 120 to 160 mm, BioResources | 140 | 133.9 | -6.1 | 20 | mm |
+| .308 at 828 m/s into spruce | 387 ± 45 mm, BioResources | 387 | 391 | +4 | 45 | mm |
+| .223 at 971 m/s into spruce | 317 ± 59 mm, BioResources | 317 | 279.6 | -37 | 59 | mm |
+| Ball of steel, 12.7 mm, at 427 m/s into spruce, pine and fir | Sanborn et al. 2019, measured (fitted to it) | 117 | 101.8 | -15 | 25 | mm |
+| Ball of steel, 12.7 mm, at 762 m/s into spruce, pine and fir | Sanborn et al. 2019, measured (fitted to it) | 262 | 241.7 | -20 | 25 | mm |
+| Ball of steel, 12.7 mm, at 762 m/s into southern pine | Sanborn et al. 2019, measured (fitted to it) | 218 | 214.6 | -3.4 | 35 | mm |
+| Ball of steel, 12.7 mm, at 1040 m/s into southern pine | Sanborn et al. 2019, measured (fitted to it) | 298 | 309 | +11 | 35 | mm |
+| 100 kg of steel, 20 cm across, at 100 m/s into 1 m of concrete | the rule itself: NDRC 1946 | 164 | 164 | +0 | 1 | mm |
+| 7.62 mm AP at 520 m/s behind 11.4 mm of glass | Osnes et al. 2021, laminated, measured | 412.8 | 466.6 | +54 | 60 | m/s |
+| Limit of the same | Osnes et al. 2021, estimated there | 232.2 | 222.6 | -9.6 | 35 | m/s |
+| Hole of an 8 mm bullet in 3.8 mm of glass | Waghmare et al. 2004, measured | 19.5 | 19.2 | -0.3 | 3 | mm |
+| Hole of an 8 mm bullet in 5.2 mm of glass | Waghmare et al. 2004, measured | 18.9 | 19.2 | +0.3 | 3 | mm |
+| Cracks in 1 mm of acrylic at 120 m/s | Vandenberghe et al. 2013, measured | 11 | 11 | +0 | 2 |  |
+| The same at 204 km/h | Vandenberghe et al. 2013, measured | 8 | 7 | -1 | 1 |  |
+| Side of a crumb of tempered glass | set by it: EN 12150-1, 40 in 5 x 5 cm | 7.9 | 7.9 | +0 | 0.5 | mm |
+| 9 mm on 4.88 kg/m² of aramid, half get through | US patent 7968475, measured (fitted to it) | 483 | 479.6 | -3.4 | 25 | m/s |
+| The same, 5.23 kg/m² | US patent 7968475, measured (fitted to it) | 488 | 484.4 | -3.6 | 25 | m/s |
+| A fragment of 1.1 g on 4.88 kg/m² | US patent 7968475, measured (fitted to it) | 558 | 554.1 | -3.9 | 25 | m/s |
+| The same, 5.23 kg/m² | US patent 7968475, measured (fitted to it) | 577 | 559.7 | -17 | 25 | m/s |
+| .44 Magnum on 5.0 kg/m² of KM2 | US patent 8443706, measured | 478 | 504.4 | +26 | 40 | m/s |
+| A fragment of 1.1 g on 5.17 kg/m² of KM2 | US patent 8443706, measured | 620 | 609.8 | -10 | 25 | m/s |
+| Limit with thread twice as strong, times | the rule itself: Cunniff 1999 | 1.26 | 1.26 | +0 | 0.001 |  |
+| 9 mm at 331 m/s into European oak | 33rd DAAAM Symposium (2022), measured | 68.5 | 64.95 | -3.6 | 7 | mm |
+| 9 mm at 312 m/s into spruce of the library | cross-laminated panels, 120 to 160 mm, BioResources | 140 | 129.8 | -10 | 20 | mm |
+| Limit of 9 mm on 2 mm of S235 | UFC 4-023-07, equation 5-4 | 216 | 223.2 | +7.2 | 22 | m/s |
+| Limit of 9 mm on 3 mm of S235 | UFC 4-023-07, equation 5-4 | 298.8 | 314.4 | +16 | 30 | m/s |
+| Limit of 9 mm on 4 mm of S235 | UFC 4-023-07, equation 5-4 | 376.1 | 400.8 | +25 | 38 | m/s |
+| Limit of 9 mm on 6 mm of S235 | UFC 4-023-07, equation 5-4 | 520.2 | 561.8 | +42 | 52 | m/s |
+| Concrete that stops 9 mm at 360 m/s | UFC 4-023-07, equation 5-7 | 37.97 | 35.78 | -2.2 | 6 | mm |
+| Concrete that does not break off behind | UFC 4-023-07, equation 5-8 | 48.83 | 52.19 | +3.4 | 9 | mm |
+| 9 mm on 4.88 kg/m² of aramid cloth of the library, half get through | US patent 7968475, measured (fitted to it) | 483 | 482.2 | -0.8 | 30 | m/s |
+
+** Blows
+:PROPERTIES:
+:CUSTOM_ID: checks-blows
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Ball of 1 kg that breaks 0.5 x 0.5 m of 4 mm glass | the rule itself: Timoshenko and Roark, plates | 0.7882 | 0.7999 | +0.012 | 0.044 | m/s |
+| Ball of 50 kg, 5 cm across, that tears 1 mm of steel | Ballistic Research Laboratory's rule for missiles | 509.2 | 739.3 | +2.3e+02 | 2.5e+02 | J |
+| Ball of 50 kg, 5 cm across, that tears 2 mm of steel | Ballistic Research Laboratory's rule for missiles | 1440 | 1631 | +1.9e+02 | 7.2e+02 | J |
+| Ball of 50 kg, 5 cm across, that tears 4 mm of steel | Ballistic Research Laboratory's rule for missiles | 4074 | 3808 | -2.7e+02 | 2e+03 | J |
+| Ball of 50 kg, 5 cm across, that tears 8 mm of steel | Ballistic Research Laboratory's rule for missiles | 1.152e+04 | 9807 | -1.7e+03 | 5.8e+03 | J |
+| Pressure that breaks 0.5 x 0.5 m of 4 mm glass, held | the rule itself: Timoshenko, table 35 | 9.357 | 9.357 | +0 | 0.094 | kPa |
+| Dent of a blast of 1 kPa s in 0.5 x 0.5 m of 3 mm steel | the rule itself: Nurick and Martin 1989, fit to tests | 29.38 | 29.38 | +0 | 0.1 | mm |
+| Middle over edge at which a pane of 45 MPa cracks | E a dT = strength | 71.43 | 71.43 | +0 | 2 | K |
+| Char on pine after 10 minutes of 50 kW/m² | EN 1995-1-2: 0.65 mm a minute at 450 kg/m³ | 6.5 | 6.094 | -0.41 | 0.5 | mm |
+
 ** Condition
 :PROPERTIES:
 :CUSTOM_ID: checks-condition
