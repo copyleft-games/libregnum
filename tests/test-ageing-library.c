@@ -83,6 +83,9 @@ test_all (void)
 		scale = fabs (b.heat_in) + fabs (b.heat_glow) + fabs (b.heat_off) + whole * 100.0;
 		if (fabs (was.heat_stored + b.heat_in + b.heat_glow - b.heat_split - b.heat_off - b.heat_stored) > 1e-9 * scale)
 			g_error ("%s: heat is lost", names[i]);
+		/* what does not burn makes no smoke, down to the last gram */
+		if (!isfinite (lrg_substance_ask (s, "ignition-point", 293.15, 0.0, 0.0)))
+			g_assert_cmpfloat (b.smoke + b.burnt + b.soot, ==, 0.0);
 		g_assert_true (isfinite (lrg_heating_get_temperature (hot, NAN)));
 	}
 }

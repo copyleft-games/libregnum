@@ -1519,19 +1519,19 @@ strip_open (Stage *stage,
 	}
 }
 
-/* how many seconds of the fire go by in a second of the film */
+/* how many seconds of the fire go by in a second of the film, @seconds into it */
 static gdouble
-fire_pace (gdouble t)
+fire_pace (gdouble seconds)
 {
-	/* the paper as fast as it burns, then faster */
-	if (t < 9.0)
+	/* the paper as fast as it burns, the rest faster */
+	if (seconds < 11.0)
+		return 3.0;
+	if (seconds < 28.0)
 		return 1.0;
-	if (t < 44.0)
-		return 1.0 + 17.0 * CLAMP ((t - 9.0) / 2.0, 0.0, 1.0);
-	return 18.0 + 17.0 * CLAMP ((t - 44.0) / 3.0, 0.0, 1.0);
+	return seconds < 690.0 ? MIN (1.0 + (seconds - 28.0) * 0.6, 18.0) : MIN (18.0 + (seconds - 690.0) * 0.3, 35.0);
 }
 
-#define FILM_FIRE (62.0)
+#define FILM_FIRE (76.0)
 
 /* A sheet of flames or smoke from @bottom up. */
 static void
@@ -1680,6 +1680,8 @@ strip_caption (const Strip *strip,
 		g_snprintf (b, sizeof b, "%.0f %% has run off", 100.0 * strip->melted);
 	else if (bay == 2)
 		g_snprintf (b, sizeof b, "%.0f mm of 40 still sound", 1e3 * lrg_heating_get_sound_thickness (strip->parts[middle]));
+	else if (bay == 3 && strip->puddle != NULL && strip->puddle_left <= 1e-5)
+		g_snprintf (b, sizeof b, "it burnt in the tray");
 	else if (bay == 3 && strip->puddle != NULL)
 		g_snprintf (b, sizeof b, "%.0f %% burnt", MIN (100.0 * strip->burnt, 100.0));
 	else if (bay == 3)
@@ -1744,7 +1746,7 @@ run_fire (Stage *stage)
 	for (frame = 0; frame / 60.0 < end; frame++)
 	{
 		const gdouble t = frame / 60.0;
-		const gdouble pace = fire_pace (t);
+		const gdouble pace = fire_pace (seconds);
 		const gfloat  eye[3] = { 0.0f, 1.95f, 4.30f - 0.15f * (gfloat) (t / FILM_FIRE) };
 		const gfloat  look[3] = { 0.0f, 0.47f, 0.0f };
 		gchar         a[96];
@@ -1921,7 +1923,7 @@ main (int   argc,
 	{
 		g_autofree gchar *quoted = g_shell_quote (film);
 		g_autofree gchar *command = g_strdup_printf ("ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s %dx%d -r 60 -i - "
-		                                             "-c:v libx264 -crf 20 -pix_fmt yuv420p %s", WIDTH, HEIGHT, quoted);
+		                                             "-c:v libx264 -crf 23 -pix_fmt yuv420p %s", WIDTH, HEIGHT, quoted);
 
 		stage.pipe = popen (command, "w");
 	}

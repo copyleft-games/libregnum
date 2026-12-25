@@ -1183,9 +1183,22 @@ join (LrgHeating *self)
 			self->n--;
 			continue;
 		}
-		/* the last of it: its ash lies there, the rest of a gram goes off as smoke */
+		/* the last of it: its ash lies there; the rest of a gram goes off as smoke, but
+		 * what does not burn has run off */
 		self->books.ash += c->ash;
-		self->books.smoke += c->dry + c->coal;
+		if (!isfinite (self->lights_at) && isfinite (self->melts))
+		{
+			self->books.melt += c->dry * (1.0 - self->slag_share);
+			self->books.slag += c->dry * self->slag_share;
+			self->books.heat_melt += c->heat;
+			self->ready[0] += c->dry * (1.0 - self->slag_share);
+			self->ready[1] += c->dry * self->slag_share;
+			if (!(self->ready_temperature > 0.0))
+				self->ready_temperature = c->temperature;
+			self->books.smoke += c->coal;
+		}
+		else
+			self->books.smoke += c->dry + c->coal;
 		self->books.steam += c->water;
 		self->books.heat_off += c->heat;
 		self->n = 0;
