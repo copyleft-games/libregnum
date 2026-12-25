@@ -208,6 +208,7 @@ TEST_SOURCES := \
 	test-surface-drops.c \
 	test-surface-drops-join.c \
 	test-surface-drops-level.c \
+	test-coat-off.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
