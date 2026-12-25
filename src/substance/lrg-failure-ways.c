@@ -544,7 +544,7 @@ march (const LrgFailureCase *about,
 	return load->mass * half_square;
 }
 
-/* The speed that just gets through @path. */
+/* The speed that just gets through @path: the same march from its end to its beginning. */
 static gdouble
 march_limit (const LrgFailureCase *about,
              const FailureStuff   *stuff,
@@ -552,24 +552,34 @@ march_limit (const LrgFailureCase *about,
              gdouble               drag,
              gdouble               path)
 {
-	gdouble low = 0.0;
-	gdouble high = 1.0;
-	gdouble depth;
-	gdouble ratio;
-	guint   i;
+	const LrgLoad *load = &about->load;
+	const guint    n = 64;
+	const gdouble  step = path / n;
+	const gdouble  density = MAX (drag, 1e-6) * stuff->density;
+	const gdouble  all = strength / density;
+	gdouble        half_square = 0.0;
+	guint          i;
+	guint          k;
 
-	while (high < 1e5 && march (about, stuff, strength, drag, path, high, &depth, &ratio) <= 0.0)
-		high *= 2.0;
-	for (i = 0; i < 30; i++)
+	if (!(load->mass > 0.0))
+		return 1e5;
+	for (i = n; i > 0 && half_square < 5e9; i--)
 	{
-		const gdouble middle = 0.5 * (low + high);
+		const gdouble turned = tumble (about, stuff, (i - 0.5) * step);
+		const gdouble deep = MIN ((i - 0.5) * step / load->diameter, 1.0);
+		gdouble       before = half_square;
 
-		if (march (about, stuff, strength, drag, path, middle, &depth, &ratio) > 0.0)
-			high = middle;
-		else
-			low = middle;
+		/* what its face was like depends on how fast it was before the step */
+		for (k = 0; k < 3; k++)
+		{
+			const gdouble spread = 1.0 + (K (about, FLATTEN_MOST) - 1.0) * softness (load, strength + density * before) * deep;
+			const gdouble a = face (load) * spread * turned * density / load->mass;
+
+			before = (half_square + all) * exp (MIN (a * step, 100.0)) - all;
+		}
+		half_square = before;
 	}
-	return high;
+	return sqrt (2.0 * MIN (half_square, 5e9));
 }
 
 static gboolean
@@ -1051,7 +1061,8 @@ way_crater (const LrgFailureCase *about,
 	mushroom (load, ratio, mark);
 	d = mark->diameter_out;
 	depth = ndrc_depth (K (about, NDRC), nose, load->mass, d, load->speed * into, stuff.compressive);
-	whole = about->backed ? G_MAXDOUBLE : ndrc_perforation (about, depth) * d;
+	/* with the ground behind it nothing breaks out there: it has to be gone through */
+	whole = about->backed ? depth * d : ndrc_perforation (about, depth) * d;
 	mark->limit = about->backed ? ndrc_speed (K (about, NDRC), nose, load->mass, d, MAX (thick / d, 0.0), stuff.compressive) / into
 	                            : ndrc_speed (K (about, NDRC), nose, load->mass, d, ndrc_depth_for (about, thick / d), stuff.compressive) / into;
 	/* The rule goes with the root of the strength, for it was found with concretes that

@@ -220,6 +220,18 @@ test_concrete (void)
 	g_assert_true (strike_one (&stuff_concrete, 0.04, &load).through);
 	lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, 0.0156, 0.0109, 411.0, 60e6);
 	g_assert_false (strike_one (&stuff_concrete, 0.064, &load).through);
+	/* with the ground behind it, it holds all the more */
+	{
+		g_autoptr(LrgFailurePanel) panel = lrg_failure_panel_new (0.5, 0.5, TRUE);
+		g_autoptr(GArray)          marks = NULL;
+
+		load_9mm (&load, 370.0);
+		lrg_failure_panel_set_backed (panel, TRUE);
+		(void) lrg_failure_panel_add_layer (panel, ask_stuff, (gpointer) &stuff_concrete, 0.05, 0.0);
+		marks = lrg_failure_panel_strike (panel, &load);
+		g_assert_false (g_array_index (marks, LrgFailureMark, 0).through);
+		g_assert_cmpfloat (g_array_index (marks, LrgFailureMark, 0).scab_depth, ==, 0.0);
+	}
 	/* a cone out of the back comes before the hole does */
 	load_9mm (&load, 370.0);
 	mark = strike_one (&stuff_concrete, 0.03, &load);

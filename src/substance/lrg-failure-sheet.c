@@ -49,12 +49,17 @@ struct _LrgFailureSheet
 	gdouble                 offset;      /* z of the middle of a layer in the whole */
 	gdouble                 gap;         /* m of air behind it */
 	guint                   struck;      /* the layer that tells of a hit */
+	guint                   epoch;       /* another one when scars went that were there */
+	guint                   next;        /* the number of the next scar */
+	gdouble                 open_sum;    /* m2 open by the first @open_known scars of @open_epoch */
+	gdouble                 open_widest;
+	guint                   open_known;
+	guint                   open_epoch;
 
 	/* On a mesh of any shape, or NULL: the mesh in metres. */
 	LrgMeshData            *base;
 	gboolean                hollow;
 	gdouble                 first;       /* m of the first layer of what is solid, 0: the rest */
-	guint                   epoch;       /* another one when scars went that were there */
 	GArray                 *shell;       /* LrgFailureLayer: what is behind the first */
 	gfloat                  low[3];
 	gfloat                  high[3];
@@ -573,7 +578,16 @@ lrg_failure_sheet_get_open_area (LrgFailureSheet *self,
 		return area;
 	}
 	get_shape (self, &shape);
-	for (i = 0; i < self->scars->len; i++)
+	/* only what came since it was asked last has to be looked at */
+	if (self->open_epoch != self->epoch || self->open_known > self->scars->len)
+	{
+		self->open_epoch = self->epoch;
+		self->open_known = 0;
+		self->open_sum = self->open_widest = 0.0;
+	}
+	area = self->open_sum;
+	widest = self->open_widest;
+	for (i = self->open_known; i < self->scars->len; i++)
 	{
 		const FailureScar *scar = &g_array_index (self->scars, FailureScar, i);
 		const gdouble      a = scar->mark.open_radius;
@@ -593,6 +607,9 @@ lrg_failure_sheet_get_open_area (LrgFailureSheet *self,
 					area += G_PI * a * a / 72.0;
 			}
 	}
+	self->open_sum = area;
+	self->open_widest = widest;
+	self->open_known = self->scars->len;
 	if (largest != NULL)
 		*largest = widest;
 	return MIN (area, self->width * self->height);
@@ -663,6 +680,8 @@ _lrg_failure_sheet_plan (LrgFailureSheet *self,
 	plan->base = self->base != NULL ? lrg_mesh_data_copy (self->base) : NULL;
 	plan->wall = self->hollow ? self->thick : 0.0;
 	plan->epoch = self->epoch;
+	for (i = 0; self->layers != NULL && i < n; i++)
+		plan->epoch += 65537u * (i + 1u) * layer_of (self, i)->epoch;
 	plan->layers = g_new0 (FailurePlanLayer, n);
 	plan->n_layers = n;
 	for (i = 0; i < n; i++)
@@ -685,7 +704,10 @@ _lrg_failure_plan_free (FailurePlan *plan)
 	if (plan == NULL)
 		return;
 	for (i = 0; i < plan->n_layers; i++)
+	{
 		g_array_unref (plan->layers[i].scars);
+		_lrg_failure_memo_free (plan->layers[i].memo);
+	}
 	g_free (plan->layers);
 	g_clear_pointer (&plan->base, lrg_mesh_data_free);
 	_lrg_failure_skin_free (plan->skin);
@@ -710,7 +732,7 @@ _lrg_failure_plan_make_mesh (FailurePlan *plan)
 		return _lrg_failure_skin_make_mesh (plan->skin);
 	}
 	if (plan->n_layers == 1)
-		return plan->layers[0].gone ? lrg_mesh_data_new () : _lrg_failure_scars_make_mesh (plan->layers[0].scars, &plan->layers[0].shape, plan->detail);
+		return plan->layers[0].gone ? lrg_mesh_data_new () : _lrg_failure_scars_make_mesh (plan->layers[0].scars, &plan->layers[0].shape, plan->detail, plan->layers[0].memo);
 	all = lrg_mesh_data_new ();
 	for (i = 0; i < plan->n_layers; i++)
 	{
@@ -728,7 +750,7 @@ _lrg_failure_plan_make_mesh (FailurePlan *plan)
 		}
 		if (layer->gone)
 			continue;
-		one = _lrg_failure_scars_make_mesh (layer->scars, &layer->shape, plan->detail);
+		one = _lrg_failure_scars_make_mesh (layer->scars, &layer->shape, plan->detail, layer->memo);
 		for (k = 0; k < 3; k++)
 			lrg_mesh_data_set_material_slot_name (one, k, lrg_mesh_data_get_material_slot_name (all, 3u * i + k));
 		lrg_math3d_identity (matrix);
@@ -835,6 +857,16 @@ weight_of (const FailureScar *scar)
 	return (mark->through ? 1e3 : 1.0) * (MAX (mark->open_radius, MAX (mark->crater_radius, mark->scab_radius)) + mark->dent_depth + 1e-3 * mark->crack_length);
 }
 
+static gint
+compare_weights (gconstpointer a,
+                 gconstpointer b)
+{
+	const gdouble l = *(const gdouble *) a;
+	const gdouble r = *(const gdouble *) b;
+
+	return l < r ? -1 : l > r;
+}
+
 static void
 keep_scar (LrgFailureSheet *self,
            FailureScar     *scar)
@@ -844,24 +876,39 @@ keep_scar (LrgFailureSheet *self,
 
 	get_shape (self, &shape);
 	_lrg_failure_scar_prepare (scar, &shape);
+	scar->number = self->next++;
 	if (self->scars->len >= LRG_FAILURE_SHEET_MAX_SCARS)
 	{
-		guint   least = 0;
-		gdouble weight = G_MAXDOUBLE;
+		/* An eighth of them at once, those one sees least of the older half: what was
+		 * worked out for a mesh begins anew each time some go. */
+		const guint       n = self->scars->len / 8u;
+		g_autoptr(GArray) weights = g_array_new (FALSE, FALSE, sizeof (gdouble));
+		gdouble           limit;
+		guint             gone = 0;
+		guint             kept = 0;
 
-		for (i = 0; i < self->scars->len; i++)
+		for (i = 0; i < self->scars->len / 2u; i++)
 		{
 			const gdouble w = weight_of (&g_array_index (self->scars, FailureScar, i));
 
-			if (w < weight)
-			{
-				weight = w;
-				least = i;
-			}
+			g_array_append_val (weights, w);
 		}
-		if (weight_of (scar) < weight)
-			return;
-		g_array_remove_index (self->scars, least);
+		g_array_sort (weights, compare_weights);
+		limit = g_array_index (weights, gdouble, MIN (n, weights->len - 1u));
+		for (i = 0; i < self->scars->len; i++)
+		{
+			const FailureScar old = g_array_index (self->scars, FailureScar, i);
+
+			if (i < self->scars->len / 2u && gone < n && weight_of (&old) <= limit)
+			{
+				gone++;
+				continue;
+			}
+			g_array_index (self->scars, FailureScar, kept) = old;
+			kept++;
+		}
+		g_array_set_size (self->scars, kept);
+		self->epoch++;
 	}
 	g_array_append_val (self->scars, *scar);
 }
@@ -1917,6 +1964,7 @@ sheet_load_state (LrgSimStateful  *s,
 				shape.thick = scar.deep;
 				shape.grain = 0.0;
 			}
+			scar.number = i;
 			_lrg_failure_scar_prepare (&scar, &shape);
 			g_array_append_val (scars, scar);
 		}
@@ -1940,6 +1988,7 @@ sheet_load_state (LrgSimStateful  *s,
 	self->scars = g_steal_pointer (&scars);
 	self->gone = gone;
 	self->lost_mass = lost_mass;
+	self->next = self->scars->len;
 	self->epoch++;
 	self->loss = MIN (state[0], self->thick);
 	self->temperature = state[1];

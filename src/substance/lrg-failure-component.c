@@ -59,6 +59,8 @@ typedef struct
 	GMutex        lock;
 	GCond         ready;
 	FailurePlan  *plan;
+	guint         sides[3];      /* of the entity, for those of the sheet */
+	gfloat        scale[3];
 	guint         version;       /* of the sheet */
 	LrgMeshData  *mesh;          /* NULL until it is ready */
 } Job;
@@ -92,6 +94,7 @@ struct _LrgFailureComponent
 	GArray              *coats;           /* FailureCoat: its layers; the sheet asks them */
 	LrgMeshData         *original;        /* the mesh it had, nullable */
 	FailureSkin         *skin;            /* with the scars that are drawn, nullable */
+	GPtrArray           *memos;           /* FailureMemo for each layer, from the last mesh */
 	guint                skin_epoch;
 	gdouble              taken;           /* kg that are gone from its weight */
 	gfloat               struck[3];       /* where, in metres of its own frame */
@@ -324,8 +327,9 @@ sheet_matrix (LrgFailureComponent *self,
 
 /* a mesh of the sheet in the frame of the entity, whose scale comes on top again */
 static void
-to_entity (LrgFailureComponent *self,
-           LrgMeshData         *mesh)
+to_entity (const guint  *sides,
+           const gfloat *scale,
+           LrgMeshData  *mesh)
 {
 	gfloat *p = lrg_mesh_data_edit_positions (mesh);
 	gfloat *n = lrg_mesh_data_edit_normals (mesh);
@@ -341,10 +345,10 @@ to_entity (LrgFailureComponent *self,
 
 		for (k = 0; k < 3; k++)
 		{
-			const guint to = side_of (self, k);
+			const guint to = sides[k];
 
-			at[to] = p[3u * i + k] / self->scale[to];
-			up[to] = n != NULL ? n[3u * i + k] * self->scale[to] : 0.0f;
+			at[to] = p[3u * i + k] / scale[to];
+			up[to] = n != NULL ? n[3u * i + k] * scale[to] : 0.0f;
 		}
 		for (k = 0; k < 3; k++)
 			length += up[k] * up[k];
@@ -1381,6 +1385,7 @@ run_job (gpointer data,
 	Job         *job = data;
 	LrgMeshData *mesh = _lrg_failure_plan_make_mesh (job->plan);
 
+	to_entity (job->sides, job->scale, mesh);
 	g_mutex_lock (&job->lock);
 	job->mesh = mesh;
 	g_cond_signal (&job->ready);
@@ -1404,6 +1409,26 @@ start_job (LrgFailureComponent *self)
 	g_mutex_init (&self->job->lock);
 	g_cond_init (&self->job->ready);
 	self->job->plan = _lrg_failure_sheet_plan (self->sheet, self->detail);
+	{
+		guint i;
+
+		for (i = 0; i < 3; i++)
+		{
+			self->job->sides[i] = side_of (self, i);
+			self->job->scale[i] = self->scale[i];
+		}
+	}
+	{
+		guint i;
+
+		if (self->memos->len != self->job->plan->n_layers || self->skin_epoch != self->job->plan->epoch)
+			g_ptr_array_set_size (self->memos, 0);
+		for (i = 0; !self->is_mesh && i < self->job->plan->n_layers; i++)
+			self->job->plan->layers[i].memo = i < self->memos->len ? g_ptr_array_index (self->memos, i) : _lrg_failure_memo_new ();
+		g_ptr_array_set_free_func (self->memos, NULL);
+		g_ptr_array_set_size (self->memos, 0);
+		g_ptr_array_set_free_func (self->memos, (GDestroyNotify) _lrg_failure_memo_free);
+	}
 	/* on a mesh only what is new is worked in */
 	if (self->skin != NULL && self->skin_epoch == self->job->plan->epoch)
 		self->job->plan->skin = g_steal_pointer (&self->skin);
@@ -1448,14 +1473,19 @@ show (LrgFailureComponent *self)
 	mesh = g_steal_pointer (&self->job->mesh);
 	if (mesh != NULL)
 	{
+		guint i;
+
 		self->skin = g_steal_pointer (&self->job->plan->skin);
+		g_ptr_array_set_size (self->memos, 0);
+		for (i = 0; i < self->job->plan->n_layers; i++)
+			if (self->job->plan->layers[i].memo != NULL)
+				g_ptr_array_add (self->memos, g_steal_pointer (&self->job->plan->layers[i].memo));
 		self->skin_epoch = self->job->plan->epoch;
 	}
 	g_mutex_unlock (&self->job->lock);
 	if (mesh == NULL)
 		return;
 	g_clear_pointer (&self->job, job_unref);
-	to_entity (self, mesh);
 	if (!self->has_slots)
 		set_slots (self, looks);
 	self->has_slots = TRUE;
@@ -1506,7 +1536,11 @@ open_up (LrgFailureComponent *self)
 				gsize                  n_floats = 0;
 				gsize                  n_indices = 0;
 
-				to_entity (self, mesh);
+				{
+					const guint sides[3] = { side_of (self, 0), side_of (self, 1), side_of (self, 2) };
+
+					to_entity (sides, self->scale, mesh);
+				}
 				p = lrg_mesh_data_get_positions (mesh, &n_floats);
 				t = lrg_mesh_data_get_indices (mesh, &n_indices);
 				if (n_indices >= 3)
@@ -1775,6 +1809,7 @@ lrg_failure_component_world_exited (LrgComponent *component,
 	self->changed_collider = FALSE;
 	g_clear_pointer (&self->original, lrg_mesh_data_free);
 	g_clear_pointer (&self->skin, _lrg_failure_skin_free);
+	g_ptr_array_set_size (self->memos, 0);
 	drop_clouds (self, world);
 	_lrg_failure_pieces_clear (self->pieces, world);
 }
@@ -1798,6 +1833,7 @@ lrg_failure_component_finalize (GObject *object)
 	g_clear_pointer (&self->original, lrg_mesh_data_free);
 	g_clear_pointer (&self->skin, _lrg_failure_skin_free);
 	g_array_unref (self->coats);
+	g_ptr_array_unref (self->memos);
 	drop_clouds (self, NULL);
 	_lrg_failure_pieces_free (self->pieces);
 	g_clear_pointer (&self->table, g_hash_table_unref);
@@ -2081,6 +2117,7 @@ lrg_failure_component_init (LrgFailureComponent *self)
 	self->pieces = _lrg_failure_pieces_new ();
 	self->blows = g_array_new (FALSE, FALSE, sizeof (Blow));
 	self->coats = g_array_new (FALSE, TRUE, sizeof (FailureCoat));
+	self->memos = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_failure_memo_free);
 	g_array_set_clear_func (self->coats, clear_coat);
 	g_queue_init (&self->clouds);
 }
