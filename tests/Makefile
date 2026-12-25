@@ -235,6 +235,8 @@ TEST_SOURCES := \
 	test-weight-bodies.c \
 	test-weight-level.c \
 	test-weight-off.c \
+	test-weight-joined.c \
+	test-weight-faults.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-studio-api.c \
@@ -843,6 +845,7 @@ PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools ai
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
 	liquid-tension liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
 	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound condition condition-water weight weight-bodies weight-level \
+	weight-joined weight-faults \
 	substance-layers substance-joints substance-strap substance-level substance-change \
 	substance-join substance-heap),$(TEST_BINARIES))
 

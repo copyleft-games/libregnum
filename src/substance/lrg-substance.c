@@ -50,7 +50,6 @@ enum
 };
 
 static guint signals[N_SIGNALS];
-static gint  n_changes;               /* atomic */
 
 GType
 lrg_substance_origin_get_type (void)
@@ -302,7 +301,7 @@ _lrg_substance_replace (LrgSubstance  *self,
 	if (differs)
 	{
 		old = __atomic_exchange_n (&self->data, data, __ATOMIC_SEQ_CST);
-		g_atomic_int_inc (&n_changes);
+		_lrg_substance_note_change ();
 	}
 	g_atomic_int_set (&self->generation, generation);
 	g_mutex_unlock (&self->lock);
@@ -353,9 +352,24 @@ _lrg_substance_get_data (LrgSubstance *self)
 	return __atomic_load_n (&self->data, __ATOMIC_SEQ_CST);
 }
 
+static guint changes = 1;     /* atomic */
+
+void
+_lrg_substance_note_change (void)
+{
+	g_atomic_int_inc (&changes);
+}
+
+guint
+_lrg_substance_get_changes (void)
+{
+	return g_atomic_int_get (&changes);
+}
+
 void
 _lrg_substance_emit_changed (LrgSubstance *self)
 {
+	_lrg_substance_note_change ();
 	g_signal_emit (self, signals[SIGNAL_CHANGED], 0);
 }
 
@@ -403,12 +417,6 @@ value_at (LrgSubstance         *self,
 	if (v->rule != NULL)
 		return _lrg_substance_rule_run (v->rule, ask_at, &asked);
 	return v->base * _lrg_substance_value_curves (v, at);
-}
-
-guint
-_lrg_substance_get_changes (void)
-{
-	return (guint) g_atomic_int_get (&n_changes);
 }
 
 /* What is put together from others knows what follows from them; what its own file, or

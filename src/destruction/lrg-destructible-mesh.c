@@ -72,6 +72,7 @@ typedef struct
 	gdouble                  max_health;
 	gdouble                  volume;
 	gdouble                  mass;
+	gdouble                  carries;      /* kg that stand on it, when that is asked for */
 	gfloat                   com[3];       /* world, at rest */
 	gdouble                  lo[3];        /* world bounds at rest */
 	gdouble                  hi[3];
@@ -1593,6 +1594,99 @@ remove_all_bodies (LrgDestructibleMesh *self)
  * Spawning falling bodies
  * ========================================================================== */
 
+typedef struct
+{
+	GHashTable *chunks;      /* static body -> number of the chunk + 1 */
+	gdouble    *load;        /* N by chunk, along gravity */
+	gfloat      down[3];
+} Carried;
+
+static void
+add_carried (guint         on,
+             guint         by,
+             const gfloat *force,
+             const gfloat *point,
+             gfloat        closing,
+             gpointer      user_data)
+{
+	Carried    *sum = user_data;
+	const guint chunk = GPOINTER_TO_UINT (g_hash_table_lookup (sum->chunks, GUINT_TO_POINTER (on)));
+
+	(void) by;
+	(void) point;
+	(void) closing;
+	if (chunk != 0)
+		sum->load[chunk - 1u] += force[0] * sum->down[0] + force[1] * sum->down[1] + force[2] * sum->down[2];
+}
+
+void
+lrg_destructible_mesh_weigh_private (LrgDestructibleMesh *self,
+                                     guint                part,
+                                     gdouble              density,
+                                     gdouble              elapsed)
+{
+	Part             *p;
+	LrgDynamicsWorld *dyn;
+	Carried           sum;
+	gfloat            gravity[3] = { 0.0f, 0.0f, 0.0f };
+	gdouble           g = 0.0;
+	guint             i;
+	guint             k;
+
+	g_return_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self));
+	if (part >= self->parts->len)
+		return;
+	p = part_at (self, part);
+	/* what breaks off later takes it from the material, shards too */
+	if (density > 0.0 && isfinite (density) && fabs (density - lrg_destruction_material_get_density (p->material)) > 1e-3 * density)
+		g_object_set (p->material, "density", density, NULL);
+	if (!self->prepared)
+		return;
+	density = lrg_destruction_material_get_density (p->material);
+	dyn = dynamics_of (self);
+	if (dyn != NULL && elapsed > 0.0)
+	{
+		lrg_dyn_world_get_gravity (dyn, gravity);
+		g = sqrt ((gdouble) gravity[0] * gravity[0] + (gdouble) gravity[1] * gravity[1] + (gdouble) gravity[2] * gravity[2]);
+	}
+	memset (&sum, 0, sizeof sum);
+	if (g > 0.0)
+	{
+		sum.chunks = g_hash_table_new (g_direct_hash, g_direct_equal);
+		sum.load = g_new0 (gdouble, p->count + 1u);
+		for (k = 0; k < 3; k++)
+			sum.down[k] = (gfloat) (gravity[k] / g);
+		for (i = 0; i < p->count; i++)
+		{
+			const Chunk *c = chunk_at (self, p->first + i);
+
+			if (c->has_static && c->state == LRG_DESTRUCTION_CHUNK_ATTACHED)
+				g_hash_table_insert (sum.chunks, GUINT_TO_POINTER (c->static_body), GUINT_TO_POINTER (i + 1u));
+		}
+		lrg_dyn_world_foreach_press (dyn, add_carried, &sum);
+	}
+	for (i = 0; i < p->count; i++)
+	{
+		Chunk        *c = chunk_at (self, p->first + i);
+		const gdouble own = MAX (density * c->volume, 1.0e-6);
+		gdouble       now;
+
+		if (c->state != LRG_DESTRUCTION_CHUNK_ATTACHED)
+			continue;
+		c->mass = own;
+		if (g > 0.0)
+			c->carries += (MAX (sum.load[i] / g, 0.0) - c->carries) * MIN (elapsed / 0.1, 1.0);
+		now = lrg_stress_solver_get_node_mass (self->solver, p->first + i);
+		if (fabs (own + c->carries - now) <= 0.01 * now)
+			continue;
+		lrg_stress_solver_set_node_mass (self->solver, p->first + i, own + c->carries);
+		self->dirty = TRUE;
+		self->settle = self->settle_steps;
+	}
+	g_clear_pointer (&sum.chunks, g_hash_table_unref);
+	g_free (sum.load);
+}
+
 /* spawn_cluster:
  * Turns the chunks in @list (attached, or members of a body being
  * split, given their current matrices) into one dynamic body moving at
@@ -1632,6 +1726,10 @@ spawn_cluster (LrgDestructibleMesh *self,
 		 * cluster: the cluster still carries itself, and breaks where it
 		 * cannot (see evaluate_clusters ()) */
 		lrg_stress_solver_set_node_anchored (self->solver, g_array_index (list, guint, i), FALSE);
+		/* what stood on it goes its own way */
+		if (c->carries > 0.0)
+			lrg_stress_solver_set_node_mass (self->solver, g_array_index (list, guint, i), c->mass);
+		c->carries = 0.0;
 		remove_static (self, c);
 		mass += c->mass;
 		volume += c->volume;

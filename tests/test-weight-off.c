@@ -143,6 +143,19 @@ stage_add (Stage               *stage,
 	return entity;
 }
 
+/* one place for all switches: on for the level, or for a thing */
+static void
+turn (gpointer            thing,
+      const gchar        *part,
+      LrgSubstanceSwitch  state)
+{
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (thing)), part, state);
+}
+
+#define ON     LRG_SUBSTANCE_SWITCH_ON
+#define OFF    LRG_SUBSTANCE_SWITCH_OFF
+#define UNSAID LRG_SUBSTANCE_SWITCH_UNSAID
+
 static void
 stage_open (Stage       *stage,
             const gchar *made_of)
@@ -215,7 +228,7 @@ test_weight (void)
 	before = stage_slide (&stage);
 
 	/* the level */
-	g_object_set (stage.settings, "weight", TRUE, NULL);
+	turn (stage.world, "weight", ON);
 	stage_run (&stage, 0.1);
 	near (stage_mass (&stage), kg, 0.01);
 	/* friction is still that of the rigid bodies */
@@ -227,15 +240,16 @@ test_weight (void)
 	near (stage_mass (&stage), kg / 2, 0.01);
 	near (lrg_weight_component_get_mass (stage.weight), kg / 2, 0.01);
 	/* not this one */
-	g_object_set (stage.weight, "weighs", LRG_WEIGHT_SWITCH_OFF, NULL);
+	turn (stage.thing, "weight", OFF);
 	stage_run (&stage, 0.1);
 	near (stage_mass (&stage), 1.0, 0.0);
 	/* only this one */
-	g_object_set (stage.settings, "weight", FALSE, "weight-scale", 1.0, NULL);
-	g_object_set (stage.weight, "weighs", LRG_WEIGHT_SWITCH_ON, NULL);
+	turn (stage.world, "weight", UNSAID);
+	g_object_set (stage.settings, "weight-scale", 1.0, NULL);
+	turn (stage.thing, "weight", ON);
 	stage_run (&stage, 0.1);
 	near (stage_mass (&stage), kg, 0.01);
-	g_object_set (stage.weight, "weighs", LRG_WEIGHT_SWITCH_AS_LEVEL, NULL);
+	turn (stage.thing, "weight", UNSAID);
 	stage_run (&stage, 0.1);
 	near (stage_mass (&stage), 1.0, 0.0);
 	stage_close (&stage);
@@ -248,7 +262,7 @@ test_touching (void)
 	gdouble v;
 
 	stage_open (&stage, "steel");
-	g_object_set (stage.settings, "touching", TRUE, NULL);
+	turn (stage.world, "friction", ON);
 	stage_run (&stage, 0.2);
 	near (stage_mass (&stage), 1.0, 0.0);
 	/* steel on oak: 0.35 by the materials of this test, with the damping bodies have */
@@ -256,13 +270,13 @@ test_touching (void)
 	near (v, 5.0 - 0.35 * G * 0.5, 0.15);
 	g_object_set (stage.settings, "friction-scale", 2.0, NULL);
 	near (stage_slide (&stage), 5.0 - 0.7 * G * 0.5, 0.15);
-	g_object_set (stage.settings, "touching", FALSE, NULL);
+	turn (stage.world, "friction", UNSAID);
 	near (stage_slide (&stage), 5.0 - 0.5 * G * 0.5, 0.15);
 	/* one of two is not enough, both are */
-	g_object_set (stage.weight, "touches", LRG_WEIGHT_SWITCH_ON, NULL);
+	turn (stage.thing, "friction", ON);
 	near (stage_slide (&stage), 5.0 - 0.5 * G * 0.5, 0.15);
 	g_object_set (stage.settings, "friction-scale", 1.0, NULL);
-	g_object_set (lrg_entity3d_get_component (stage.floor, LRG_TYPE_WEIGHT_COMPONENT), "touches", LRG_WEIGHT_SWITCH_ON, NULL);
+	turn (stage.floor, "friction", ON);
 	near (stage_slide (&stage), v, 0.15);
 	stage_close (&stage);
 }
@@ -287,7 +301,7 @@ test_law (void)
 	guint asked = 0;
 
 	stage_open (&stage, "steel");
-	g_object_set (stage.settings, "touching", TRUE, NULL);
+	turn (stage.world, "friction", ON);
 	stage_run (&stage, 0.2);
 	lrg_touches_set_law (lrg_touches_get (lrg_world3d_get_physics (stage.world)), slippery, &asked, NULL);
 	near (stage_slide (&stage), 5.0, 0.2);
@@ -305,7 +319,7 @@ test_by_hand (void)
 	g_autoptr(LrgWeightSettings) half = lrg_weight_settings_new ();
 
 	stage_open (&stage, "steel");
-	g_object_set (stage.settings, "touching", TRUE, NULL);
+	turn (stage.world, "friction", ON);
 	stage_run (&stage, 0.2);
 	g_object_set (half, "friction-scale", 0.5, NULL);
 	lrg_touches_set_settings (lrg_touches_get (lrg_world3d_get_physics (stage.world)), half);
@@ -326,7 +340,7 @@ test_moving (void)
 	stage_run (&stage, 0.2);
 	near (stage_mass (&stage), 40.0, 0.0);
 	g_assert_null (lrg_weight_component_get_link (stage.weight));
-	g_object_set (stage.settings, "moving", TRUE, NULL);
+	turn (stage.world, "fillings", ON);
 	stage_run (&stage, 0.1);
 	link = lrg_weight_component_get_link (stage.weight);
 	g_assert_nonnull (link);
@@ -334,14 +348,14 @@ test_moving (void)
 	near (lrg_weight_link_get_mass (link), 40.0, 0.01);
 	g_assert_cmpfloat (stage_mass (&stage), <, 20.0);
 	/* weight without moving: it is all there and stays where it is */
-	g_object_set (stage.settings, "moving", FALSE, NULL);
+	turn (stage.world, "fillings", UNSAID);
 	stage_run (&stage, 0.1);
 	near (stage_mass (&stage), 40.0, 0.0);
 	stage_close (&stage);
 
 	stage_open (&stage, "steel 2 mm");
 	g_object_set (stage.weight, "filling", "water", "filling-level", 0.5, NULL);
-	g_object_set (stage.settings, "weight", TRUE, NULL);
+	turn (stage.world, "weight", ON);
 	stage_run (&stage, 0.2);
 	g_assert_cmpuint (lrg_weight_link_get_n_fillings (lrg_weight_component_get_link (stage.weight)), ==, 0);
 	near (stage_mass (&stage), lrg_weight_component_get_mass (stage.weight), 0.05);
@@ -365,7 +379,9 @@ test_pushing (void)
 		gfloat                        p[3], force;
 
 		stage_open (&stage, n <= 1 ? "oak 10 mm" : "steel 60 mm");
-		g_object_set (stage.settings, "weight", TRUE, "pushing", n > 0, "push-scale", n == 3 ? 100.0 : 1.0, NULL);
+		turn (stage.world, "weight", ON);
+		turn (stage.world, "pushing", n > 0 ? ON : UNSAID);
+		g_object_set (stage.settings, "push-scale", n == 3 ? 100.0 : 1.0, NULL);
 		g_object_set (hands, "hands", 0.2, "reach", 2.0, NULL);
 		lrg_entity3d_add_component (man, LRG_COMPONENT (hands));
 		lrg_entity3d_set_position (man, from);
@@ -417,7 +433,7 @@ test_impacts (void)
 		(void) lrg_contact_sounds_get (stage.world);
 		g_signal_connect (lrg_air_sound_bus_get (stage.world), "sound", G_CALLBACK (count_sounds), &heard[n]);
 		lrg_entity3d_set_position (stage.thing, up);
-		g_object_set (stage.settings, "impacts", n == 1, NULL);
+		turn (stage.world, "impacts", n == 1 ? ON : UNSAID);
 		stage_run (&stage, 1.5);
 		near (stage_mass (&stage), 1.0, 0.0);
 		stage_close (&stage);
@@ -436,27 +452,19 @@ test_text (void)
 	g_autoptr(LrgWeightSettings) again = lrg_weight_settings_new ();
 	g_autoptr(GError)            error = NULL;
 	g_autofree gchar            *text = NULL;
-	gboolean                     on;
 	gdouble                      number;
 	guint                        i, n;
 	g_autofree GParamSpec      **all = NULL;
-	const gchar                 *wrong[] = { "weight: 3", "weight: {wieght: on}", "weight: {weight: maybe}", "weight: {push-scale: -1}", "weight: {push-scale: 1x}", "weight: {name: x}", "weight: {" };
+	const gchar                 *wrong[] = { "weight: 3", "weight: {wieght: 2}", "weight: {weight: on}", "weight: {on: true}", "weight: {push-scale: -1}", "weight: {push-scale: 1x}", "weight: {name: x}", "weight: {" };
 
-	/* everything is off, all of nature is 1 */
+	/* they are constants and switch nothing: that is said in one place */
 	all = g_object_class_list_properties (G_OBJECT_GET_CLASS (s), &n);
 	for (i = 0; i < n; i++)
-		if (all[i]->owner_type == LRG_TYPE_WEIGHT_SETTINGS && G_IS_PARAM_SPEC_BOOLEAN (all[i]))
-		{
-			g_object_get (s, all[i]->name, &on, NULL);
-			g_assert_false (on);
-		}
-	g_assert_true (lrg_weight_settings_load (s, "project:\n  name: a\n  weight:\n    weight: on\n    moving: true\n    push-scale: 2.5\n", -1, &error));
+		g_assert_false (all[i]->owner_type == LRG_TYPE_WEIGHT_SETTINGS && !G_IS_PARAM_SPEC_DOUBLE (all[i]));
+	g_assert_true (lrg_weight_settings_load (s, "project:\n  name: a\n  weight:\n    bears: 3\n    push-scale: 2.5\n", -1, &error));
 	g_assert_no_error (error);
-	g_object_get (s, "weight", &on, "push-scale", &number, NULL);
-	g_assert_true (on);
+	g_object_get (s, "push-scale", &number, NULL);
 	near (number, 2.5, 0);
-	g_object_get (s, "touching", &on, NULL);
-	g_assert_false (on);
 	near (lrg_weight_settings_get_push_force (s, 0.6, FALSE, 75.0), 500.0, 1e-9);
 	near (lrg_weight_settings_get_push_force (NULL, 0.6, FALSE, 75.0), 200.0, 1e-9);
 	for (i = 0; i < G_N_ELEMENTS (wrong); i++)
@@ -470,24 +478,26 @@ test_text (void)
 	near (number, 2.5, 0);
 	text = lrg_weight_settings_to_text (s);
 	g_assert_true (lrg_weight_settings_load (again, text, -1, &error));
-	g_object_get (again, "moving", &on, "push-scale", &number, NULL);
-	g_assert_true (on);
+	g_object_get (again, "push-scale", &number, NULL);
 	near (number, 2.5, 0);
-	/* a file without the block has it off */
+	g_object_get (again, "bears", &number, NULL);
+	near (number, 3.0, 0);
+	/* a file without the block has them as they are in nature */
 	g_assert_true (lrg_weight_settings_load (again, "project: {name: b}\n", -1, &error));
-	g_object_get (again, "moving", &on, NULL);
-	g_assert_false (on);
+	g_object_get (again, "push-scale", &number, NULL);
+	near (number, 1.0, 0);
 	lrg_weight_settings_reset (s);
-	g_object_get (s, "weight", &on, NULL);
-	g_assert_false (on);
+	g_object_get (s, "push-scale", &number, NULL);
+	near (number, 1.0, 0);
 }
 
 static gdouble
 load_level (const gchar *dir,
+            const gchar *head,
             const gchar *rules)
 {
 	g_autofree gchar     *path = g_build_filename (dir, "one.rlevel", NULL);
-	g_autofree gchar     *text = g_strconcat ("type: level\nname: one\nnodes:\n", rules,
+	g_autofree gchar     *text = g_strconcat ("type: level\nname: one\n", head, "nodes:\n", rules,
 	                                          "  - name: Cube\n    guid: e2000000-0000-4000-8000-000000000001\n    components:\n"
 	                                          "      - {type: rigid-body3d, props: {body-kind: dynamic}}\n      - {type: collider3d}\n"
 	                                          "      - {type: weight3d, props: {made-of: oak}}\n", NULL);
@@ -506,6 +516,9 @@ load_level (const gchar *dir,
 	return lrg_dynamics_world_get_mass (lrg_world3d_get_physics (world), lrg_rigid_body_component_get_body_id (body));
 }
 
+#define RULES "  - name: Rules\n    guid: e2000000-0000-4000-8000-000000000002\n    components:\n" \
+              "      - {type: weight-settings3d, props: {weight-scale: 0.1}}\n"
+
 /* a project switches it on for its levels, a level for itself, another project has it off */
 static void
 test_places (void)
@@ -516,20 +529,26 @@ test_places (void)
 	g_autofree gchar *other = g_build_filename (without, "project.ryaml", NULL);
 	g_autoptr(GError) error = NULL;
 
-	g_assert_true (g_file_set_contents (file, "project:\n  name: on\n  weight:\n    weight: on\n", -1, NULL));
+	g_assert_true (g_file_set_contents (file, "project:\n  name: on\n  weight:\n    weight-scale: 0.5\nmaterials:\n  weight: on\n", -1, NULL));
 	g_assert_true (g_file_set_contents (other, "project:\n  name: off\n", -1, NULL));
-	near (load_level (without, ""), 1.0, 0.0);
-	near (load_level (with, ""), 700.0, 0.01);
-	near (load_level (without, ""), 1.0, 0.0);
-	near (load_level (without, "  - name: Rules\n    guid: e2000000-0000-4000-8000-000000000002\n    components:\n"
-	                           "      - {type: weight-settings3d, props: {weight: true, weight-scale: 0.1}}\n"), 70.0, 0.01);
-	near (load_level (with, "  - name: Rules\n    guid: e2000000-0000-4000-8000-000000000002\n    components:\n"
-	                        "      - {type: weight-settings3d}\n"), 1.0, 0.0);
+	near (load_level (without, "", ""), 1.0, 0.0);
+	near (load_level (with, "", ""), 350.0, 0.01);
+	near (load_level (without, "", ""), 1.0, 0.0);
+	/* constants alone switch nothing on, wherever they are */
+	near (load_level (without, "", RULES), 1.0, 0.0);
+	near (load_level (without, "materials: {weight: on}\n", RULES), 70.0, 0.01);
+	near (load_level (with, "materials: {weight: off}\n", RULES), 1.0, 0.0);
+	/* what stands beside the switch goes with what stands apart */
+	near (load_level (without, "materials: {weight: 2}\n", RULES), 140.0, 0.01);
 	/* by hand, as code and scripts do */
 	g_assert_true (lrg_weight_settings_load_project (file, &error));
-	near (load_level (without, ""), 1.0, 0.0);
-	g_object_set (lrg_weight_settings_get_project (), "weight", TRUE, NULL);
-	near (load_level (without, ""), 700.0, 0.01);
+	near (load_level (without, "", ""), 1.0, 0.0);
+	/* the constants of that file (half the weight) were loaded by hand and stay */
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "weight", ON);
+	near (load_level (without, "", ""), 350.0, 0.01);
+	lrg_weight_settings_reset (lrg_weight_settings_get_project ());
+	near (load_level (without, "", ""), 700.0, 0.01);
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "weight", UNSAID);
 	g_assert_true (lrg_weight_settings_get (NULL) == lrg_weight_settings_get_project ());
 	lrg_weight_settings_reset (lrg_weight_settings_get_project ());
 	g_unlink (file);

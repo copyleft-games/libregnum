@@ -28,8 +28,7 @@ G_DECLARE_FINAL_TYPE (LrgPusherComponent, lrg_pusher_component, LRG, PUSHER_COMP
 /**
  * lrg_pusher_component_new:
  *
- * It pushes when #LrgWeightSettings:pushing or its own #LrgPusherComponent:pushes is
- * on.
+ * It pushes when "pushing" is on for it (see #LrgSubstanceParts).
  *
  * Returns: (transfer full): a new #LrgPusherComponent
  *

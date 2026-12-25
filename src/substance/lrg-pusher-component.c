@@ -21,7 +21,8 @@ struct _LrgPusherComponent
 {
 	LrgComponent     parent_instance;
 
-	LrgWeightSwitch  pushes;
+	LrgWeightSettings *settings;    /* what counts for them */
+	guint64           said;
 	gdouble          traction;
 	gdouble          body_mass;
 	gdouble          force;
@@ -43,7 +44,6 @@ G_DEFINE_FINAL_TYPE (LrgPusherComponent, lrg_pusher_component, LRG_TYPE_COMPONEN
 enum
 {
 	PROP_0,
-	PROP_PUSHES,
 	PROP_TRACTION,
 	PROP_BODY_MASS,
 	PROP_FORCE,
@@ -83,7 +83,6 @@ client_pre_step (GObject          *client,
 {
 	LrgPusherComponent    *self = LRG_PUSHER_COMPONENT (client);
 	LrgEntity3D           *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	LrgWeightSettings     *settings = lrg_weight_settings_get (self->world);
 	LrgRigidBodyComponent *own;
 	LrgDynamicsBodyKind    kind;
 	LrgRayHit              hit;
@@ -94,9 +93,15 @@ client_pre_step (GObject          *client,
 	gdouble                force;
 	guint                  k;
 
-	if (entity == NULL || self->pushes == LRG_WEIGHT_SWITCH_OFF || !lrg_component_get_enabled (LRG_COMPONENT (self)) ||
+	if (entity != NULL && (self->settings == NULL || self->said != _lrg_weight_settings_get_said (self->world)))
+	{
+		g_clear_object (&self->settings);
+		self->settings = _lrg_weight_settings_new_for (self->world, entity);
+		self->said = _lrg_weight_settings_get_said (self->world);
+	}
+	if (entity == NULL || !lrg_component_get_enabled (LRG_COMPONENT (self)) ||
 	    !lrg_entity3d_is_active_in_hierarchy (entity) ||
-	    (self->pushes == LRG_WEIGHT_SWITCH_AS_LEVEL && !_lrg_weight_settings_get_rules (settings)->pushing))
+	    !_lrg_weight_settings_get_rules (self->settings)->pushing)
 	{
 		let_go (self);
 		self->been = FALSE;
@@ -128,7 +133,7 @@ client_pre_step (GObject          *client,
 		let_go (self);
 		return;
 	}
-	force = self->force > 0.0 ? self->force : lrg_weight_settings_get_push_force (settings, self->traction, self->braced, self->body_mass);
+	force = self->force > 0.0 ? self->force : lrg_weight_settings_get_push_force (self->settings, self->traction, self->braced, self->body_mass);
 	if (self->pusher == NULL)
 		self->pusher = lrg_pusher_new (physics);
 	self->body = hit.body;
@@ -161,6 +166,7 @@ lrg_pusher_component_world_exited (LrgComponent *component,
 
 	let_go (self);
 	g_clear_object (&self->pusher);
+	g_clear_object (&self->settings);
 	_lrg_world3d_physics_remove_client (world, G_OBJECT (self));
 	self->world = NULL;
 }
@@ -175,9 +181,6 @@ lrg_pusher_component_get_property (GObject    *object,
 
 	switch (prop_id)
 	{
-	case PROP_PUSHES:
-		g_value_set_enum (value, (gint) self->pushes);
-		break;
 	case PROP_TRACTION:
 		g_value_set_double (value, self->traction);
 		break;
@@ -211,9 +214,6 @@ lrg_pusher_component_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
-	case PROP_PUSHES:
-		self->pushes = (LrgWeightSwitch) g_value_get_enum (value);
-		break;
 	case PROP_TRACTION:
 		self->traction = g_value_get_double (value);
 		break;
@@ -248,14 +248,6 @@ lrg_pusher_component_class_init (LrgPusherComponentClass *klass)
 	LRG_COMPONENT_CLASS (klass)->world_entered = lrg_pusher_component_world_entered;
 	LRG_COMPONENT_CLASS (klass)->world_exited = lrg_pusher_component_world_exited;
 
-	/**
-	 * LrgPusherComponent:pushes:
-	 *
-	 * Whether they push at all.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_PUSHES] = g_param_spec_enum ("pushes", NULL, "Pushes", LRG_TYPE_WEIGHT_SWITCH, LRG_WEIGHT_SWITCH_AS_LEVEL, rw);
 	/**
 	 * LrgPusherComponent:traction:
 	 *

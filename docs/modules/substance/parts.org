@@ -79,6 +79,12 @@ The factor of =joints= is how strong they are, straps with them; that of =change
 
 =fastening3d=, =strap3d=, =change3d= and =heap3d= do nothing while their part is off: what they would hold falls. The classes behind them (=LrgFastened=, =LrgStrap=, =LrgChanging=, =LrgHeap=) are for code that calls them, and need no switch.
 
+** Parts there are
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-list
+:END:
+=lrg_substance_part_list()= has those of the version at hand, =lrg_substance_part_list_settings()= the settings of one. Of [[file:weight.org::#weight-switches][weight]]: =weight= (=keep-up=, =bears=), =friction= (=bounce=, =rolling=, =bounce-from=, =wet-from=), =fillings= (=damping=, =speed=, =rest-angle=), =pushing= (=slippery=, =usual=, =rough=, =braced=), =sinking=, =impacts=. Of [[file:condition.org::#condition-switch][conditions]]: =soaking=, =decay=, =heat=.
+
 ** From code and scripts
 :PROPERTIES:
 :CUSTOM_ID: substance-parts-code
