@@ -46,6 +46,21 @@ typedef struct
 	gdouble      until;
 } Dust;
 
+/* What flies off a layer, in the frame of the hit. */
+typedef struct
+{
+	LrgFailureMark mark;
+	gdouble        point[3];
+	gdouble        thick;
+	gdouble        turn;         /* of the grain */
+	gdouble        due;          /* by the clock of the component */
+	gfloat         frame[16];
+	gfloat         at[3];        /* in the world */
+	gfloat         color[4];
+	guint64        luck;
+	LrgSubstance  *made;         /* nullable */
+} Flight;
+
 /* A body that hit the panel in the last step of the physics. */
 typedef struct
 {
@@ -122,6 +137,7 @@ struct _LrgFailureComponent
 	gboolean             unfolds;
 	gboolean             folding;         /* what is drawn is not the end of it */
 	GArray              *births;          /* gdouble: when each scar was made, by its number */
+	GArray              *flights;         /* Flight, refs: what comes out behind a little later */
 	gdouble              clock;           /* s that steps told it of, whatever their length */
 	LrgMaterial         *inside;          /* ref, nullable */
 };
@@ -448,7 +464,7 @@ puff (LrgFailureComponent *self,
 	                        "  - {type: lifetime, lifetime: [0.25, 1.3]}\n  - {type: size, size: [%s, %s]}\n"
 	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 9}\n  - {type: gravity, gravity: [0, -0.5, 0]}\n"
 	                        "  - {type: size-over-life, curve: '0 0.12; 0.1 0.45; 0.4 1; 1 1.7'}\n"
-	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x38; 0.12 #%02x%02x%02x30; 0.5 #%02x%02x%02x12; 1 #%02x%02x%02x00'}\n"
+	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x00; 0.02 #%02x%02x%02x38; 0.12 #%02x%02x%02x30; 0.5 #%02x%02x%02x12; 1 #%02x%02x%02x00'}\n"
 	                        "- name: haze\n  max-particles: 120\n  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
 	                        "  - {type: burst, count: %u}\n  - {type: shape, shape: sphere, radius: %s}\n"
 	                        "  - {type: velocity, speed: [0.1, %s], direction: [%s, %s, %s], spread: 48}\n"
@@ -458,7 +474,7 @@ puff (LrgFailureComponent *self,
 	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x04; 0.3 #%02x%02x%02x10; 1 #%02x%02x%02x00'}\n",
 	                        (guint) (self->sheet != NULL ? lrg_failure_sheet_get_version (self->sheet) : 1u), (gint) DUST_LIFE,
 	                        n, NUMBER (0, CLAMP (0.4 * wide, 0.002, 0.2)), NUMBER (1, 0.04 * fast), NUMBER (2, fast), NUMBER (3, way[0]), NUMBER (4, way[1]),
-	                        NUMBER (5, way[2]), NUMBER (6, 0.06 * size), NUMBER (7, 0.26 * size), RGB, RGB, RGB, RGB,
+	                        NUMBER (5, way[2]), NUMBER (6, 0.06 * size), NUMBER (7, 0.26 * size), RGB, RGB, RGB, RGB, RGB,
 	                        n / 4u, NUMBER (8, CLAMP (0.7 * wide, 0.003, 0.4)), NUMBER (9, 0.12 * fast), words[3], words[4], words[5],
 	                        NUMBER (10, 0.2 * size), NUMBER (11, 0.5 * size), RGB, RGB, RGB);
 #undef NUMBER
@@ -954,6 +970,91 @@ lighten (LrgFailureComponent *self)
 	}
 }
 
+enum { IN_FRONT = 1, BEHIND = 2 };
+
+/* chips and dust */
+static void
+fly_off (LrgFailureComponent *self,
+         LrgWorld3D          *world,
+         const Flight        *flight,
+         guint                sides)
+{
+	const LrgFailureMark *mark = &flight->mark;
+	const gdouble        *point = flight->point;
+	const gfloat         *frame = flight->frame;
+	const gfloat         *at = flight->at;
+	const gdouble         thick = flight->thick;
+	const gdouble         turn = flight->turn;
+	LrgSubstance         *made = flight->made;
+	guint64               luck = flight->luck;
+	guint                 i;
+	guint                 k;
+	LrgFailureLayer   about;
+	g_autoptr(GArray) pieces = NULL;
+	const gdouble     side = point[2] > 0.0 ? 1.0 : -1.0;
+	gdouble           dust[2] = { 0.0, 0.0 };
+
+	memset (&about, 0, sizeof about);
+	about.ask = made != self->made ? (LrgSubstanceAskFunc) lrg_substance_ask : ask_component;
+	about.substance = made != self->made ? (gpointer) made : (gpointer) self;
+	about.thickness = thick;
+	about.temperature = 293.15;
+	pieces = lrg_failure_mark_make_pieces (mark, &about, luck, (guint) CLAMP (MIN (self->max_pieces / 3u + 1u, 40u) * _lrg_failure_settings_splinter_amount (self->rules), 1.0, 4096.0));
+	for (i = 0; i < pieces->len; i++)
+	{
+		const LrgFailurePiece *piece = &g_array_index (pieces, LrgFailurePiece, i);
+		const gboolean         back = piece->velocity[2] > 0.0;
+		g_autoptr(LrgMeshData) mesh = NULL;
+		gdouble                local[3];
+		gdouble                v[3];
+		gfloat                 size[3] = { (gfloat) piece->size[0], (gfloat) piece->size[1], (gfloat) piece->size[2] };
+
+		if ((sides & (back ? BEHIND : IN_FRONT)) == 0)
+			continue;
+		/* what is smaller than a pin's head hangs in the air */
+		if (piece->kind == LRG_FAILURE_PIECE_DUST || piece->size[0] < 8e-4)
+		{
+			dust[back] += piece->mass;
+			continue;
+		}
+		mesh = _lrg_failure_pieces_make_shape (piece, failure_random (&luck));
+		/* from the grain to the panel; it begins outside of it */
+		local[0] = point[0] + piece->position[0] * cos (turn) - piece->position[1] * sin (turn);
+		local[1] = point[1] + piece->position[1] * cos (turn) + piece->position[0] * sin (turn);
+		local[2] = side * ((back ? -0.5 : 0.5) * thick + (back ? -1.0 : 1.0) * (0.5 * piece->size[2] + 1e-3));
+		v[0] = piece->velocity[0] * cos (turn) - piece->velocity[1] * sin (turn);
+		v[1] = piece->velocity[1] * cos (turn) + piece->velocity[0] * sin (turn);
+		v[2] = -side * piece->velocity[2];
+		throw_piece (self, world, mesh, NULL, flight->color, frame, local, v, size, piece->mass,
+		             MIN (0.5 * sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) / MAX (piece->size[0], 1e-3), 60.0), "Chip", &luck);
+	}
+	/* what crumbles makes dust: a twentieth of it hangs in the air */
+	if (mark->way == LRG_FAILURE_WAY_CRATER || mark->way == LRG_FAILURE_WAY_CRACK || mark->way == LRG_FAILURE_WAY_SPLINTER)
+	{
+		const gdouble share = _lrg_failure_settings_k (self->rules, mark->way == LRG_FAILURE_WAY_CRATER ? FAILURE_K_DUST_CRATER : FAILURE_K_DUST_SPLINTER);
+		gfloat        out[3];
+		gfloat        from[3];
+
+		for (k = 0; k < 3; k++)
+			out[k] = (gfloat) side * frame[8 + k];
+		if (sides & IN_FRONT)
+			puff (self, world, made, at, out, dust[0] + share * mark->front_mass, mark->front_speed, 0.9 * mark->crater_radius);
+		for (k = 0; k < 3; k++)
+		{
+			from[k] = at[k] - out[k] * (gfloat) thick;
+			out[k] = -out[k];
+		}
+		if (mark->back_mass > 0.0 && (sides & BEHIND))
+			puff (self, world, made, from, out, dust[1] + share * mark->back_mass, mark->back_speed, 0.9 * MAX (mark->scab_radius, mark->exit_radius));
+	}
+}
+
+static void
+flight_clear (gpointer data)
+{
+	g_clear_object (&((Flight *) data)->made);
+}
+
 static void
 on_struck (LrgFailureSheet      *sheet,
            const LrgFailureMark *mark,
@@ -974,7 +1075,6 @@ on_struck (LrgFailureSheet      *sheet,
 	gdouble           turn;
 	guint64           luck;
 	guint             index = 0;
-	guint             i;
 	guint             k;
 
 	if (world == NULL)
@@ -1060,61 +1160,31 @@ on_struck (LrgFailureSheet      *sheet,
 	}
 	else if (mark->front_mass + mark->back_mass > 0.0)
 	{
-		LrgFailureLayer   about;
-		g_autoptr(GArray) pieces = NULL;
-		const gdouble     side = point[2] > 0.0 ? 1.0 : -1.0;
-		gdouble           dust[2] = { 0.0, 0.0 };
+		Flight flight;
 
-		memset (&about, 0, sizeof about);
-		about.ask = made != self->made ? (LrgSubstanceAskFunc) lrg_substance_ask : ask_component;
-		about.substance = made != self->made ? (gpointer) made : (gpointer) self;
-		about.thickness = thick;
-		about.temperature = 293.15;
-		pieces = lrg_failure_mark_make_pieces (mark, &about, luck, (guint) CLAMP (MIN (self->max_pieces / 3u + 1u, 40u) * _lrg_failure_settings_splinter_amount (self->rules), 1.0, 4096.0));
-		for (i = 0; i < pieces->len; i++)
+		memset (&flight, 0, sizeof flight);
+		flight.mark = *mark;
+		flight.thick = thick;
+		flight.turn = turn;
+		flight.made = made;
+		flight.luck = luck;
+		memcpy (flight.color, color, sizeof color);
+		memcpy (flight.point, point, sizeof flight.point);
+		memcpy (flight.frame, frame, sizeof frame);
+		memcpy (flight.at, at, sizeof at);
+		if (self->unfolds && mark->back_mass > 0.0 && mark->energy_in > 0.0)
 		{
-			const LrgFailurePiece *piece = &g_array_index (pieces, LrgFailurePiece, i);
-			const gboolean         back = piece->velocity[2] > 0.0;
-			g_autoptr(LrgMeshData) mesh = NULL;
-			gdouble                local[3];
-			gdouble                v[3];
-			gfloat                 size[3] = { (gfloat) piece->size[0], (gfloat) piece->size[1], (gfloat) piece->size[2] };
+			/* behind it nothing flies before the blow has got there */
+			const gdouble fast = sqrt (2.0 * mark->energy_in / MAX (mark->mass_out, 1e-6));
 
-			/* what is smaller than a pin's head hangs in the air */
-			if (piece->kind == LRG_FAILURE_PIECE_DUST || piece->size[0] < 8e-4)
-			{
-				dust[back] += piece->mass;
-				continue;
-			}
-			mesh = _lrg_failure_pieces_make_shape (piece, failure_random (&luck));
-			/* from the grain to the panel; it begins outside of it */
-			local[0] = point[0] + piece->position[0] * cos (turn) - piece->position[1] * sin (turn);
-			local[1] = point[1] + piece->position[1] * cos (turn) + piece->position[0] * sin (turn);
-			local[2] = side * ((back ? -0.5 : 0.5) * thick + (back ? -1.0 : 1.0) * (0.5 * piece->size[2] + 1e-3));
-			v[0] = piece->velocity[0] * cos (turn) - piece->velocity[1] * sin (turn);
-			v[1] = piece->velocity[1] * cos (turn) + piece->velocity[0] * sin (turn);
-			v[2] = -side * piece->velocity[2];
-			throw_piece (self, world, mesh, NULL, color, frame, local, v, size, piece->mass,
-			             MIN (0.5 * sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) / MAX (piece->size[0], 1e-3), 60.0), "Chip", &luck);
+			fly_off (self, world, &flight, IN_FRONT);
+			flight.due = self->clock + thick / MAX (0.5 * (fast + (mark->through ? mark->speed_out : 0.0)), 1.0);
+			if (made != NULL)
+				g_object_ref (made);
+			g_array_append_val (self->flights, flight);
 		}
-		/* what crumbles makes dust: a twentieth of it hangs in the air */
-		if (mark->way == LRG_FAILURE_WAY_CRATER || mark->way == LRG_FAILURE_WAY_CRACK || mark->way == LRG_FAILURE_WAY_SPLINTER)
-		{
-			const gdouble share = _lrg_failure_settings_k (self->rules, mark->way == LRG_FAILURE_WAY_CRATER ? FAILURE_K_DUST_CRATER : FAILURE_K_DUST_SPLINTER);
-			gfloat        out[3];
-			gfloat        from[3];
-
-			for (k = 0; k < 3; k++)
-				out[k] = (gfloat) side * frame[8 + k];
-			puff (self, world, made, at, out, dust[0] + share * mark->front_mass, mark->front_speed, 0.9 * mark->crater_radius);
-			for (k = 0; k < 3; k++)
-			{
-				from[k] = at[k] - out[k] * (gfloat) thick;
-				out[k] = -out[k];
-			}
-			if (mark->back_mass > 0.0)
-				puff (self, world, made, from, out, dust[1] + share * mark->back_mass, mark->back_speed, 0.9 * MAX (mark->scab_radius, mark->exit_radius));
-		}
+		else
+			fly_off (self, world, &flight, IN_FRONT | BEHIND);
 	}
 }
 
@@ -1855,6 +1925,16 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 	take_blows (self, world);
 	if (self->sheet == NULL || lrg_component_get_world3d (component) != world)
 		return;
+	{
+		guint i;
+
+		for (i = self->flights->len; i > 0; i--)
+			if (g_array_index (self->flights, Flight, i - 1u).due <= self->clock)
+			{
+				fly_off (self, world, &g_array_index (self->flights, Flight, i - 1u), BEHIND);
+				g_array_remove_index (self->flights, i - 1u);
+			}
+	}
 	lighten (self);
 	open_up (self);
 	show (self);
@@ -1928,6 +2008,7 @@ lrg_failure_component_world_exited (LrgComponent *component,
 	g_clear_pointer (&self->original, lrg_mesh_data_free);
 	g_clear_pointer (&self->skin, _lrg_failure_skin_free);
 	g_ptr_array_set_size (self->memos, 0);
+	g_array_set_size (self->flights, 0);
 	drop_clouds (self, world);
 	_lrg_failure_pieces_clear (self->pieces, world);
 }
@@ -1952,6 +2033,7 @@ lrg_failure_component_finalize (GObject *object)
 	g_clear_pointer (&self->skin, _lrg_failure_skin_free);
 	g_array_unref (self->coats);
 	g_array_unref (self->births);
+	g_array_unref (self->flights);
 	g_clear_object (&self->inside);
 	g_ptr_array_unref (self->memos);
 	drop_clouds (self, NULL);
@@ -2271,6 +2353,8 @@ lrg_failure_component_init (LrgFailureComponent *self)
 	self->blows = g_array_new (FALSE, FALSE, sizeof (Blow));
 	self->coats = g_array_new (FALSE, TRUE, sizeof (FailureCoat));
 	self->births = g_array_new (FALSE, TRUE, sizeof (gdouble));
+	self->flights = g_array_new (FALSE, FALSE, sizeof (Flight));
+	g_array_set_clear_func (self->flights, flight_clear);
 	self->memos = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_failure_memo_free);
 	g_array_set_clear_func (self->coats, clear_coat);
 	g_queue_init (&self->clouds);

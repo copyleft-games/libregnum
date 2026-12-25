@@ -23,7 +23,7 @@ nodes:
   - {id: metal, type: blend, inputs: {a: "#8f9399", b: "#b4b7bb", t: rolled.out}}
   - {id: tone, type: blend, params: {mode: overlay}, inputs: {a: metal.out, b: broad.out, t: 0.35}}
   - {id: lined, type: blend, inputs: {a: tone.out, b: "#26282b", t: grid.out}}
-  - {id: gloss, type: lerp, inputs: {a: 0.34, b: 0.52, t: rolled.out}}
+  - {id: gloss, type: lerp, inputs: {a: 0.42, b: 0.58, t: rolled.out}}
   - {id: hard, type: lerp, inputs: {a: gloss.out, b: 0.8, t: grid.out}}
-  - {id: shines, type: lerp, inputs: {a: 0.9, b: 0.1, t: grid.out}}
+  - {id: shines, type: lerp, inputs: {a: 0.35, b: 0.05, t: grid.out}}
   - {id: out, type: pbr_output, inputs: {albedo: lined.out, roughness: hard.out, metallic: shines.out, height: rolled.out}}

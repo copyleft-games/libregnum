@@ -905,7 +905,7 @@ stand_beside (Range        *range,
 	{
 		const gfloat sign = side == 0 ? 1.0f : -1.0f;
 		const gfloat face = side == 0 ? 0.0f : -thick;
-		const gfloat lamp[3] = { at[0] - sign * 0.62f, at[1] + 0.42f, face + sign * 0.20f };
+		const gfloat lamp[3] = { at[0] - sign * 0.62f, at[1] + 0.42f, face + sign * 0.13f };
 		const gfloat rule[3] = { at[0] + sign * 0.02f, at[1] - 0.062f, face + sign * 0.0025f };
 		const gfloat turned[3] = { 0.0f, side == 0 ? 0.0f : (gfloat) G_PI, 0.0f };
 
@@ -935,19 +935,22 @@ stand_beside (Range        *range,
 static void
 splash_lead (Range        *range,
              const gfloat *at,
-             gdouble       wide)
+             gdouble       wide,
+             gdouble       dent)
 {
 	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
 	g_autoptr(LrgMaterial) lead = lrg_material_new ();
-	const guint            n = 44;
-	gfloat                 place[3] = { at[0], at[1], 0.0004f };
+	const guint            n = 90;
+	gfloat                 place[3] = { at[0], at[1], (gfloat) (0.0004 - 0.75 * dent) };
 	guint                  i;
 
-	(void) lrg_mesh_data_add_vertex (mesh, 0.0f, 0.0f, 0.0004f);
+	/* what sprayed sideways went further here, less far there */
+	(void) lrg_mesh_data_add_vertex (mesh, 0.0f, 0.0f, 0.0005f);
 	for (i = 0; i < n; i++)
 	{
 		const gdouble a = 2.0 * G_PI * i / n;
-		const gdouble r = 0.5 * wide * (i % 2u == 0 ? 1.15 + 0.9 * fabs (sin (3.7 * i)) : 0.95);
+		const gdouble far = 0.5 + 0.5 * sin (5.0 * a + 1.0) * sin (11.0 * a) + 0.5 * pow (fabs (sin (17.0 * a + 2.0 * sin (3.0 * a))), 6.0);
+		const gdouble r = 0.5 * wide * (0.95 + 0.55 * CLAMP (far, 0.0, 1.4));
 
 		(void) lrg_mesh_data_add_vertex (mesh, (gfloat) (r * cos (a)), (gfloat) (r * sin (a)), 0.0f);
 	}
@@ -967,6 +970,7 @@ show_found (Range                *range,
             const LrgFailureMark *mark,
             const gfloat         *at)
 {
+	const gfloat           lies[3] = { 0.0f, -1.15f, 0.0f };
 	g_autoptr(LrgMeshData) mesh = make_bullet (mark->diameter_out, MAX (mark->length_out, 0.004));
 	g_autoptr(LrgMaterial) copper = lrg_material_new ();
 	const gfloat           place[3] = { at[0] + 0.055f, at[1] - 0.049f + 0.5f * (gfloat) mark->diameter_out, 0.006f };
@@ -976,6 +980,7 @@ show_found (Range                *range,
 	lrg_material_set_roughness (copper, 0.45f);
 	range->found = add_thing (range, "Bullet that was found", mesh, copper);
 	lrg_entity3d_set_position (range->found, place);
+	lrg_entity3d_set_rotation_euler (range->found, lies);
 }
 
 /* ---- a panel sawn through ---- */
@@ -1402,8 +1407,24 @@ play_after (Film  *film,
 	aim_of (i, at);
 	if (!mark->through && !mark->stuck)
 	{
-		splash_lead (range, at, mark->diameter_out);
+		splash_lead (range, at, mark->diameter_out, mark->dent_depth);
 		show_found (range, mark, at);
+	}
+	/* a dent of a millimetre is seen by a lamp that is all but in its plane */
+	if (mark->dent_depth > 0.0)
+	{
+		LrgEntity3D *sun = lrg_world3d_find_by_name (range->world, "Sun");
+		guint        side;
+
+		if (sun != NULL)
+			lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (sun, LRG_TYPE_LIGHT_COMPONENT)), 0.05f);
+		for (side = 0; side < 2; side++)
+		{
+			const gfloat lamp[3] = { at[0] + (side == 0 ? -0.42f : 0.42f), at[1] + 0.16f, side == 0 ? 0.045f : (gfloat) -thick - 0.045f };
+
+			lrg_entity3d_set_position (range->lamps[side], lamp);
+			lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (range->lamps[side], LRG_TYPE_LIGHT_COMPONENT)), 7.0f);
+		}
 	}
 	for (k = 0; k < 100; k++)
 	{
@@ -1427,7 +1448,7 @@ play_after (Film  *film,
 		take_away (range, &range->rulers[1]);
 		/* and a plain wall behind it */
 		{
-			static const gchar *const  hidden[] = { "Panel", "Rack", "Stand", "Post", "Beam" };
+			static const gchar *const  hidden[] = { "Panel", "Rail", "Stand", "Post" };
 			g_autoptr(GPtrArray)       all = lrg_world3d_find_with_component (range->world, LRG_TYPE_MESH_RENDERER_COMPONENT);
 			guint                      n;
 			guint                      m;
@@ -1441,6 +1462,7 @@ play_after (Film  *film,
 		lrg_entity3d_set_position (range->lamps[0], lamp);
 	}
 	take_away (range, &range->found);
+	take_away (range, &range->splash);
 	if (mark->stuck)
 	{
 		const gfloat nose[3] = { at[0], at[1], (gfloat) -mark->depth };
@@ -1449,7 +1471,7 @@ play_after (Film  *film,
 	}
 	for (k = 0; k < 105; k++)
 	{
-		const gfloat           wide = (gfloat) MAX (0.21, 1.55 * thick + 0.06);
+		const gfloat           wide = (gfloat) MAX (0.135, 1.55 * thick + 0.05);
 		const gfloat           turn = 0.42f - 0.16f * (gfloat) smooth (k / 104.0);
 		const gfloat           target[3] = { at[0], at[1] - 0.012f, (gfloat) (-0.5 * thick) };
 		const gfloat           eye[3] = { at[0] + 1.45f * wide * cosf (turn), at[1] + 0.35f * wide, target[2] + 1.45f * wide * sinf (turn) };
