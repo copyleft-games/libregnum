@@ -79,6 +79,8 @@ typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
 | 6 Direction, joints, change | Grain and layers; glue, welds, seams; dough to bread, clay to brick, steel by tempering; loose stuff (sand, snow) |
 | 7 Tools and proof | Test bench in the editor (pull, bend, drop, soak, heat, strike) beside measured curves; scripting; network rules; showcase |
 
+The scene that ties it together (=materials/wound=): somebody in clothes is hit. Where the bullet strikes and what it goes through decide what follows: cloth, skin, fat, muscle, bone, large vessels or none. Blood may spray, run or only seep; it soaks into the cloth from inside, spreads, darkens and dries to a stain, runs down skin, drips, pools on the floor by what the floor is made of, and is smeared by hands and soles. Off until switched on, with levels from none to full.
+
 First tests that people can judge: one bullet, five materials, three thicknesses; a glass of water over a cotton, a wool and a waxed jacket; a face with dust, then sweat, then rain.
 
 * Status
@@ -91,4 +93,5 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | 4 Condition | Beads and liquids that cling started (=materials/drops=); soaking waits for phase 0 |
 | 5 Time and heat | Started (=materials/time=) |
 | 6 Direction, joints, change | Started (=materials/make=); loose stuff later |
+| Wounds and blood | Started 2026-12-25 (=materials/wound=) |
 | 3, 7 | Not begun |
