@@ -29,6 +29,42 @@ Today the same material is described apart, with numbers of its own, by =LrgMate
 * Names
 =LrgMaterial= is how a thing looks and stays so. What a thing is made of is an =LrgSubstance= (=src/substance/=), in files =*.material.yaml= with =type: material=, for that is what people call it. What a thing has been through is an =LrgCondition=.
 
+* Common names
+:PROPERTIES:
+:CUSTOM_ID: materials-names
+:END:
+All parts of the epic use these names and SI units. A module that needs one that is missing adds it to the registry and to this table. Whoever needs a number asks for it by name and by the state of the thing, and never keeps a table of materials of its own.
+
+| Property | Unit | Meaning |
+|----------+------+---------|
+| =class= | | metal, wood, stone, glass, ceramic, plastic, rubber, composite, cloth, fibre, tissue, food, ice, loose |
+| =density= | kg/m3 | dry, with its pores |
+| =stiffness=, =poisson-ratio= | Pa, 1 | Young's modulus |
+| =yield-strength=, =tensile-strength=, =compressive-strength=, =shear-strength= | Pa | where it stays bent; where it breaks |
+| =strain-at-break= | 1 | below 0.01: brittle |
+| =toughness= | Pa m^1/2 | critical stress intensity |
+| =hardness= | Pa | indentation |
+| =damping= | 1 | loss factor |
+| =grain-ratio= | 1 | strength across the grain by that along it; 1: the same every way |
+| =conductivity=, =heat-capacity=, =expansion= | W/(m K), J/(kg K), 1/K | |
+| =softening-point=, =melting-point=, =melting-heat=, =melts-into= | K, K, J/kg, name | name of an =LrgLiquid= or none |
+| =ignition-point=, =burning-heat=, =char-share=, =ash-share= | K, J/kg, 1, 1 | |
+| =water-capacity=, =water-uptake= | kg/kg, kg/(m2 s^1/2) | most it holds; sorptivity |
+| =water-angle=, =water-angle-spread= | degrees | contact angle of water; advancing less receding |
+| =swelling= | 1 | when full of water |
+| =corrosion-rate=, =rot-rate= | m/s, 1/s | in the reference surroundings of [[file:../modules/substance/index.org][the module]] |
+| =roughness-depth= | m | |
+
+A number is asked for in a state: temperature (K), wetness (kg of water by kg of dry material) and rate of loading (1/s). Until =LrgSubstance= is joined, parts take a function of this shape, and their tests give it numbers with sources:
+
+#+begin_example
+typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
+                                        const gchar *property,
+                                        gdouble      temperature,
+                                        gdouble      wetness,
+                                        gdouble      rate);        /* NaN: not known */
+#+end_example
+
 * Phases
 | Phase | Delivers |
 |-------+----------|
@@ -48,4 +84,8 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 |-------+-------|
 | 0 Memory | Started 2026-12-24 |
 | 1 Description and library | Started 2026-12-24 |
-| 2 to 7 | Not begun |
+| 2 What happens | Started 2026-12-24 (=materials/fail=) |
+| 4 Condition | Beads and liquids that cling started (=materials/drops=); soaking waits for phase 0 |
+| 5 Time and heat | Started (=materials/time=) |
+| 6 Direction, joints, change | Started (=materials/make=); loose stuff later |
+| 3, 7 | Not begun |
