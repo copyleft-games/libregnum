@@ -1,0 +1,11 @@
+# red.rmat - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The mark of the lip.
+version: 1
+name: red
+base_color: [0.75, 0.04, 0.02, 1]
+metallic: 0
+roughness: 0.5

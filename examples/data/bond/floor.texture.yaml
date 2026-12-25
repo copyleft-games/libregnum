@@ -1,0 +1,20 @@
+# floor.texture.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A floor of worn cement.
+version: 1
+name: floor
+seed: 44
+plane_size: 1
+height_scale: 0.0008
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: here.position, scale: 30}}
+  - {id: broad, type: fbm, params: {octaves: 5, seed: 6}, inputs: {position: here.position, scale: 2.4}}
+  - {id: tone, type: blend, inputs: {a: "#5f625f", b: "#757772", t: broad.out}}
+  - {id: skin, type: blend, params: {mode: overlay}, inputs: {a: tone.out, b: fine.out, t: 0.3}}
+  - {id: rough, type: lerp, inputs: {a: 0.75, b: 0.42, t: broad.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: fine.out}}

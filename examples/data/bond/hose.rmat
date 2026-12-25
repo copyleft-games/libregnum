@@ -1,0 +1,11 @@
+# hose.rmat - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A green hose.
+version: 1
+name: hose
+base_color: [0.1, 0.26, 0.12, 1]
+metallic: 0
+roughness: 0.45

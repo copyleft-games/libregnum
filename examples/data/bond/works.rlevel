@@ -11,8 +11,8 @@ default_view: 3d
 environment:
   sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
   ibl: {enabled: true, resolution: 512}
-  ambient: {color: [0.42, 0.45, 0.50], intensity: 0.8}
-  render_quality: {level: photoreal, exposure_compensation: 0.0, dynamic_resolution: false}
+  ambient: {color: [0.44, 0.46, 0.50], intensity: 0.55}
+  render_quality: {level: photoreal, exposure_compensation: 0.15, dynamic_resolution: false}
 nodes:
   - name: Sun
     guid: b3000000-0000-4000-8000-000000000001
@@ -35,134 +35,139 @@ nodes:
   - name: Ground
     guid: b3000000-0000-4000-8000-000000000005
     transform: {location: [7, -0.375, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.30, 0.18, 1.0], roughness: 0.95}, params: {size_x: 28, size_y: 0.25, size_z: 12}}
+    visual: {kind: primitive, primitive: cube, material: dark.rmat, params: {size_x: 28, size_y: 0.25, size_z: 12}}
     components:
       - {type: air-surface3d, props: {material: soil}}
   - name: Basin floor
     guid: b3000000-0000-4000-8000-000000000006
     transform: {location: [0.25, -0.125, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.55, 0.53, 1.0], roughness: 0.85}, params: {size_x: 8.5, size_y: 0.25, size_z: 3.5}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 8.5, size_y: 0.25, size_z: 3.5}}
     components:
       - {type: air-surface3d, props: {material: concrete}}
   - name: Basin back
     guid: b3000000-0000-4000-8000-000000000007
     transform: {location: [0.25, 1.875, -1.875]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.55, 0.53, 1.0], roughness: 0.85}, params: {size_x: 8.5, size_y: 3.75, size_z: 0.25}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 8.5, size_y: 3.75, size_z: 0.25}}
     components:
       - {type: air-surface3d, props: {material: concrete}}
   - name: Basin left
     guid: b3000000-0000-4000-8000-000000000008
     transform: {location: [-3.875, 1.875, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 0.25, size_y: 3.75, size_z: 3}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.25, size_y: 3.75, size_z: 3}}
     components:
       - {type: air-surface3d, props: {material: glass}}
   - name: Basin right
     guid: b3000000-0000-4000-8000-000000000009
     transform: {location: [4.375, 1.875, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 0.25, size_y: 3.75, size_z: 3}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.25, size_y: 3.75, size_z: 3}}
     components:
       - {type: air-surface3d, props: {material: glass}}
   - name: Basin front
     guid: b3000000-0000-4000-8000-00000000000a
     transform: {location: [0.25, 1.875, 1.375]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 8.5, size_y: 3.75, size_z: 0.25}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 8.5, size_y: 3.75, size_z: 0.25}}
     components:
       - {type: air-surface3d, props: {material: glass}}
   - name: Main
     guid: b3000000-0000-4000-8000-00000000000b
     transform: {location: [3.6, 0.5, -1.2]}
     components:
-      - {type: liquid-source3d, props: {rate: 0, radius: 0.5}}
+      - {type: liquid-source3d, props: {rate: 0, radius: 0.9}}
+  - name: Basin water
+    guid: b3000000-0000-4000-8000-000000000101
+    transform: {location: [3.6, 0.02, -0.25]}
+    components:
+      - {type: liquid-source3d, props: {fill: 0.7}}
   - name: Cabin floor W
     guid: b3000000-0000-4000-8000-00000000000c
     transform: {location: [-2.875, 0.875, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {size_x: 0.75, size_y: 0.25, size_z: 2}}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 0.75, size_y: 0.25, size_z: 2}}
     components:
       - {type: air-surface3d, props: {material: metal}}
   - name: Cabin floor E
     guid: b3000000-0000-4000-8000-00000000000d
     transform: {location: [-1.25, 0.875, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {size_x: 1, size_y: 0.25, size_z: 2}}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 1, size_y: 0.25, size_z: 2}}
     components:
       - {type: air-surface3d, props: {material: metal}}
   - name: Cabin floor N
     guid: b3000000-0000-4000-8000-00000000000e
     transform: {location: [-2.125, 0.875, -0.875]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {size_x: 0.75, size_y: 0.25, size_z: 0.75}}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 0.75, size_y: 0.25, size_z: 0.75}}
     components:
       - {type: air-surface3d, props: {material: metal}}
   - name: Cabin floor S
     guid: b3000000-0000-4000-8000-00000000000f
     transform: {location: [-2.125, 0.875, 0.375]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {size_x: 0.75, size_y: 0.25, size_z: 0.75}}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 0.75, size_y: 0.25, size_z: 0.75}}
     components:
       - {type: air-surface3d, props: {material: metal}}
   - name: Cabin roof
     guid: b3000000-0000-4000-8000-000000000010
     transform: {location: [-2, 2.625, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {size_x: 2.5, size_y: 0.25, size_z: 2}}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 2.5, size_y: 0.25, size_z: 2}}
     components:
       - {type: air-surface3d, props: {material: metal}}
   - name: Cabin left
     guid: b3000000-0000-4000-8000-000000000011
     transform: {location: [-3.125, 1.75, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {size_x: 0.25, size_y: 1.5, size_z: 2}}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 0.25, size_y: 1.5, size_z: 2}}
     components:
       - {type: air-surface3d, props: {material: metal}}
   - name: Cabin right
     guid: b3000000-0000-4000-8000-000000000012
     transform: {location: [-0.875, 1.75, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {size_x: 0.25, size_y: 1.5, size_z: 2}}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 0.25, size_y: 1.5, size_z: 2}}
     components:
       - {type: air-surface3d, props: {material: metal}}
   - name: Cabin back
     guid: b3000000-0000-4000-8000-000000000013
     transform: {location: [-2, 1.75, -1.125]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {size_x: 2, size_y: 1.5, size_z: 0.25}}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 2, size_y: 1.5, size_z: 0.25}}
     components:
       - {type: air-surface3d, props: {material: metal}}
   - name: Cabin front
     guid: b3000000-0000-4000-8000-000000000014
     transform: {location: [-2, 1.75, 0.625]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 2, size_y: 1.5, size_z: 0.25}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 2, size_y: 1.5, size_z: 0.25}}
     components:
       - {type: air-surface3d, props: {material: glass}}
   - name: Leg 1
     guid: b3000000-0000-4000-8000-000000000015
     transform: {location: [-3.1, 0.375, -1.1]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.16, 0.17, 0.18, 1.0], roughness: 0.6}, params: {radius: 0.06, height: 0.75}}
+    visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.06, height: 0.75}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Leg 2
     guid: b3000000-0000-4000-8000-000000000016
     transform: {location: [-0.9, 0.375, -1.1]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.16, 0.17, 0.18, 1.0], roughness: 0.6}, params: {radius: 0.06, height: 0.75}}
+    visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.06, height: 0.75}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Leg 3
     guid: b3000000-0000-4000-8000-000000000017
     transform: {location: [-3.1, 0.375, 0.6]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.16, 0.17, 0.18, 1.0], roughness: 0.6}, params: {radius: 0.06, height: 0.75}}
+    visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.06, height: 0.75}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Leg 4
     guid: b3000000-0000-4000-8000-000000000018
     transform: {location: [-0.9, 0.375, 0.6]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.16, 0.17, 0.18, 1.0], roughness: 0.6}, params: {radius: 0.06, height: 0.75}}
+    visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.06, height: 0.75}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Vent pipe
     guid: b3000000-0000-4000-8000-000000000019
     transform: {location: [-1.3, 3.25, -0.6]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.75, 0.76, 0.78, 1.0], roughness: 0.25, metallic: 0.9}, params: {radius: 0.04, height: 1}}
+    visual: {kind: primitive, primitive: cylinder, material: steel.rmat, params: {radius: 0.04, height: 1}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Vent
     guid: b3000000-0000-4000-8000-00000000001a
-    transform: {location: [-1.3, 2.44, -0.6]}
+    transform: {location: [-1.3, 2.499, -0.6]}
     components:
       - {type: air-surface3d, props: {solid: false}}
-      - {type: pipe3d, props: {to-y: 1.5, diameter: 0.07, open: 0}}
+      - {type: pipe3d, props: {to-y: 1.45, diameter: 0.07, open: 0}}
   - name: Cabin lamp
     guid: b3000000-0000-4000-8000-00000000001b
     transform: {location: [-2, 2.3, 0]}
@@ -171,35 +176,29 @@ nodes:
     guid: b3000000-0000-4000-8000-00000000001c
     transform: {location: [2, 3.9, -0.3]}
     components:
-      - {type: vessel3d, props: {area: 1.327, height: 1.3, open-bottom: true, wall: 20, shows: Water in the bell}}
+      - {type: vessel3d, props: {area: 1.327, height: 1.3, open-bottom: true, wall: 20, sides: 48}}
   - name: Bell glass
     guid: b3000000-0000-4000-8000-00000000001d
     transform: {location: [2, 4.55, -0.3]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {radius: 0.65, height: 1.3}}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {radius: 0.65, height: 1.3}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Bell rim
     guid: b3000000-0000-4000-8000-00000000001e
     transform: {location: [2, 3.92, -0.3]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {radius: 0.68, height: 0.06}}
+    visual: {kind: mesh_asset, asset: bell-rim.mesh.yaml, material: yellow.rmat}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Bell top
     guid: b3000000-0000-4000-8000-00000000001f
     transform: {location: [2, 5.22, -0.3]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {radius: 0.68, height: 0.05}}
+    visual: {kind: primitive, primitive: cylinder, material: yellow.rmat, params: {radius: 0.68, height: 0.05}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Bell rope
     guid: b3000000-0000-4000-8000-000000000020
     transform: {location: [2, 7.2, -0.3]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.16, 0.17, 0.18, 1.0], roughness: 0.6}, params: {radius: 0.015, height: 4}}
-    components:
-      - {type: air-surface3d, props: {solid: false}}
-  - name: Water in the bell
-    guid: b3000000-0000-4000-8000-000000000021
-    transform: {location: [2, 3, -0.3]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.10, 0.36, 0.46, 0.55], roughness: 0.05}, params: {radius: 0.62, height: 1}}
+    visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.015, height: 4}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Diver
@@ -210,31 +209,31 @@ nodes:
   - name: Pool floor
     guid: b3000000-0000-4000-8000-000000000023
     transform: {location: [7, -0.125, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.55, 0.53, 1.0], roughness: 0.85}, params: {size_x: 3, size_y: 0.25, size_z: 3}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 3, size_y: 0.25, size_z: 3}}
     components:
       - {type: air-surface3d, props: {material: concrete}}
   - name: Pool back
     guid: b3000000-0000-4000-8000-000000000024
     transform: {location: [7, 0.375, -1.625]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.55, 0.53, 1.0], roughness: 0.85}, params: {size_x: 3, size_y: 0.75, size_z: 0.25}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 3, size_y: 0.75, size_z: 0.25}}
     components:
       - {type: air-surface3d, props: {material: concrete}}
   - name: Pool front
     guid: b3000000-0000-4000-8000-000000000025
     transform: {location: [7, 0.25, 1.125]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.55, 0.53, 1.0], roughness: 0.85}, params: {size_x: 3, size_y: 0.5, size_z: 0.25}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 3, size_y: 0.5, size_z: 0.25}}
     components:
       - {type: air-surface3d, props: {material: concrete}}
   - name: Pool left
     guid: b3000000-0000-4000-8000-000000000026
     transform: {location: [5.625, 0.25, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.55, 0.53, 1.0], roughness: 0.85}, params: {size_x: 0.25, size_y: 0.5, size_z: 2.5}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 0.25, size_y: 0.5, size_z: 2.5}}
     components:
       - {type: air-surface3d, props: {material: concrete}}
   - name: Pool right
     guid: b3000000-0000-4000-8000-000000000027
     transform: {location: [8.375, 0.25, -0.25]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.55, 0.53, 1.0], roughness: 0.85}, params: {size_x: 0.25, size_y: 0.5, size_z: 2.5}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 0.25, size_y: 0.5, size_z: 2.5}}
     components:
       - {type: air-surface3d, props: {material: concrete}}
   - name: Pool water
@@ -261,101 +260,89 @@ nodes:
   - name: Bench high
     guid: b3000000-0000-4000-8000-00000000002c
     transform: {location: [10.9, 0.425, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.27, 0.15, 1.0], roughness: 0.6}, params: {size_x: 1.2, size_y: 1.35, size_z: 1.2}}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 1.2, size_y: 1.35, size_z: 1.2}}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Tank glass F
     guid: b3000000-0000-4000-8000-00000000002d
     transform: {location: [10.9, 1.5, 0.39]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 0.8, size_y: 0.8, size_z: 0.02}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.8, size_y: 0.8, size_z: 0.02}}
     components:
       - {type: air-surface3d, props: {material: glass, solid: false}}
   - name: Tank glass B
     guid: b3000000-0000-4000-8000-00000000002e
     transform: {location: [10.9, 1.5, -0.39]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 0.8, size_y: 0.8, size_z: 0.02}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.8, size_y: 0.8, size_z: 0.02}}
     components:
       - {type: air-surface3d, props: {material: glass, solid: false}}
   - name: Tank glass L
     guid: b3000000-0000-4000-8000-00000000002f
     transform: {location: [10.51, 1.5, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 0.02, size_y: 0.8, size_z: 0.76}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.02, size_y: 0.8, size_z: 0.76}}
     components:
       - {type: air-surface3d, props: {material: glass, solid: false}}
   - name: Tank glass R
     guid: b3000000-0000-4000-8000-000000000030
     transform: {location: [11.29, 1.5, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 0.02, size_y: 0.8, size_z: 0.76}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.02, size_y: 0.8, size_z: 0.76}}
     components:
       - {type: air-surface3d, props: {material: glass, solid: false}}
   - name: Tank
     guid: b3000000-0000-4000-8000-000000000031
     transform: {location: [10.9, 1.1, 0]}
     components:
-      - {type: vessel3d, props: {area: 0.64, height: 0.8, fill: 0.7, open-top: true, shows: Water in the tank}}
-  - name: Water in the tank
-    guid: b3000000-0000-4000-8000-000000000032
-    transform: {location: [10.9, 1.45, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.10, 0.36, 0.46, 0.55], roughness: 0.05}, params: {size_x: 0.75, size_y: 1, size_z: 0.75}}
-    components:
-      - {type: air-surface3d, props: {solid: false}}
+      - {type: vessel3d, props: {area: 0.64, height: 0.8, fill: 0.7, open-top: true, sides: 4}}
   - name: Can glass F
     guid: b3000000-0000-4000-8000-000000000033
     transform: {location: [12.6, 0.2, 0.39]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 0.8, size_y: 0.9, size_z: 0.02}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.8, size_y: 0.9, size_z: 0.02}}
     components:
       - {type: air-surface3d, props: {material: glass, solid: false}}
   - name: Can glass B
     guid: b3000000-0000-4000-8000-000000000034
     transform: {location: [12.6, 0.2, -0.39]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 0.8, size_y: 0.9, size_z: 0.02}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.8, size_y: 0.9, size_z: 0.02}}
     components:
       - {type: air-surface3d, props: {material: glass, solid: false}}
   - name: Can glass L
     guid: b3000000-0000-4000-8000-000000000035
     transform: {location: [12.21, 0.2, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 0.02, size_y: 0.9, size_z: 0.76}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.02, size_y: 0.9, size_z: 0.76}}
     components:
       - {type: air-surface3d, props: {material: glass, solid: false}}
   - name: Can glass R
     guid: b3000000-0000-4000-8000-000000000036
     transform: {location: [12.99, 0.2, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.82, 0.86, 0.13], roughness: 0.04}, params: {size_x: 0.02, size_y: 0.9, size_z: 0.76}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.02, size_y: 0.9, size_z: 0.76}}
     components:
       - {type: air-surface3d, props: {material: glass, solid: false}}
   - name: Can
     guid: b3000000-0000-4000-8000-000000000037
     transform: {location: [12.6, -0.25, 0]}
     components:
-      - {type: vessel3d, props: {area: 0.64, height: 0.9, fill: 0.02, open-top: true, shows: Water in the can}}
-  - name: Water in the can
-    guid: b3000000-0000-4000-8000-000000000038
-    transform: {location: [12.6, -0.24, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.10, 0.36, 0.46, 0.55], roughness: 0.05}, params: {size_x: 0.75, size_y: 1, size_z: 0.75}}
-    components:
-      - {type: air-surface3d, props: {solid: false}}
+      - {type: vessel3d, props: {area: 0.64, height: 0.9, fill: 0.02, open-top: true, sides: 4}}
   - name: Hose up
     guid: b3000000-0000-4000-8000-000000000039
     transform: {location: [11.2, 1.6, 0]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.12, 0.30, 0.14, 1.0], roughness: 0.55}, params: {radius: 0.02, height: 0.95}}
+    visual: {kind: primitive, primitive: cylinder, material: hose.rmat, params: {radius: 0.02, height: 0.95}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Hose over
     guid: b3000000-0000-4000-8000-00000000003a
     transform: {location: [11.65, 2.07, 0], rotation: [0, 0, 1.5708]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.12, 0.30, 0.14, 1.0], roughness: 0.55}, params: {radius: 0.02, height: 0.9}}
+    visual: {kind: primitive, primitive: cylinder, material: hose.rmat, params: {radius: 0.02, height: 0.9}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Hose down
     guid: b3000000-0000-4000-8000-00000000003b
     transform: {location: [12.1, 1, 0]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.12, 0.30, 0.14, 1.0], roughness: 0.55}, params: {radius: 0.02, height: 2.14}}
+    visual: {kind: primitive, primitive: cylinder, material: hose.rmat, params: {radius: 0.02, height: 2.14}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Hose end
     guid: b3000000-0000-4000-8000-00000000003c
     transform: {location: [12.23, -0.02, 0], rotation: [0, 0, 1.2]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.12, 0.30, 0.14, 1.0], roughness: 0.55}, params: {radius: 0.02, height: 0.28}}
+    visual: {kind: primitive, primitive: cylinder, material: hose.rmat, params: {radius: 0.02, height: 0.28}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Siphon
@@ -366,13 +353,13 @@ nodes:
   - name: Kitchen floor
     guid: b3000000-0000-4000-8000-00000000003e
     transform: {location: [16.5, -0.125, -0.875]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.27, 0.15, 1.0], roughness: 0.6}, params: {size_x: 3, size_y: 0.25, size_z: 2.75}}
+    visual: {kind: primitive, primitive: cube, material: bench.texture.yaml, params: {size_x: 3, size_y: 0.25, size_z: 2.75}}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Kitchen roof
     guid: b3000000-0000-4000-8000-00000000003f
     transform: {location: [16.5, 2.625, -0.875]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.16, 0.17, 0.18, 1.0], roughness: 0.6}, params: {size_x: 3.5, size_y: 0.25, size_z: 3.25}}
+    visual: {kind: primitive, primitive: cube, material: dark.rmat, params: {size_x: 3.5, size_y: 0.25, size_z: 3.25}}
     components:
       - {type: air-surface3d, props: {material: metal}}
   - name: Kitchen left
@@ -427,13 +414,13 @@ nodes:
   - name: Stove
     guid: b3000000-0000-4000-8000-000000000048
     transform: {location: [16.5, 0.425, -0.45]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.16, 0.17, 0.18, 1.0], roughness: 0.6}, params: {size_x: 0.8, size_y: 0.85, size_z: 0.6}}
+    visual: {kind: primitive, primitive: cube, material: dark.rmat, params: {size_x: 0.8, size_y: 0.85, size_z: 0.6}}
     components:
       - {type: air-surface3d, props: {material: metal}}
   - name: Kettle body
     guid: b3000000-0000-4000-8000-000000000049
     transform: {location: [16.5, 0.95, -0.45]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.75, 0.76, 0.78, 1.0], roughness: 0.25, metallic: 0.9}, params: {radius: 0.115, height: 0.2}}
+    visual: {kind: primitive, primitive: cylinder, material: steel.rmat, params: {radius: 0.115, height: 0.2}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Kettle
@@ -453,25 +440,25 @@ nodes:
   - name: Lamp shade
     guid: b3000000-0000-4000-8000-00000000004d
     transform: {location: [16.5, 2.34, -1.2]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {radius: 0.16, height: 0.12}}
+    visual: {kind: primitive, primitive: cylinder, material: yellow.rmat, params: {radius: 0.16, height: 0.12}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Shelf
     guid: b3000000-0000-4000-8000-00000000004e
     transform: {location: [16.5, 1.525, -2.075]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.27, 0.15, 1.0], roughness: 0.6}, params: {size_x: 2.4, size_y: 0.05, size_z: 0.25}}
+    visual: {kind: primitive, primitive: cube, material: bench.texture.yaml, params: {size_x: 2.4, size_y: 0.05, size_z: 0.25}}
     components:
       - {type: air-surface3d, props: {material: wood, solid: false}}
   - name: Jar 1
     guid: b3000000-0000-4000-8000-00000000004f
     transform: {location: [15.6, 1.65, -2.07]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.72, 0.42, 0.12, 1.0], roughness: 0.45, metallic: 0.2}, params: {radius: 0.07, height: 0.2}}
+    visual: {kind: primitive, primitive: cylinder, material: yellow.rmat, params: {radius: 0.07, height: 0.2}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Jar 2
     guid: b3000000-0000-4000-8000-000000000050
     transform: {location: [15.9, 1.65, -2.07]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.12, 0.30, 0.14, 1.0], roughness: 0.55}, params: {radius: 0.07, height: 0.2}}
+    visual: {kind: primitive, primitive: cylinder, material: hose.rmat, params: {radius: 0.07, height: 0.2}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Jar 3
@@ -483,12 +470,250 @@ nodes:
   - name: Jar 4
     guid: b3000000-0000-4000-8000-000000000052
     transform: {location: [17.1, 1.65, -2.07]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.42, 0.27, 0.15, 1.0], roughness: 0.6}, params: {radius: 0.07, height: 0.2}}
+    visual: {kind: primitive, primitive: cylinder, material: bench.texture.yaml, params: {radius: 0.07, height: 0.2}}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Jar 5
     guid: b3000000-0000-4000-8000-000000000053
     transform: {location: [17.4, 1.65, -2.07]}
-    visual: {kind: primitive, primitive: cylinder, material: {color: [0.75, 0.76, 0.78, 1.0], roughness: 0.25, metallic: 0.9}, params: {radius: 0.07, height: 0.2}}
+    visual: {kind: primitive, primitive: cylinder, material: steel.rmat, params: {radius: 0.07, height: 0.2}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Hall
+    guid: b3000000-0000-4000-8000-000000000102
+    transform: {location: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: hall-floor.mesh.yaml, material: floor.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Hall wall
+    guid: b3000000-0000-4000-8000-000000000103
+    transform: {location: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: hall-wall.mesh.yaml, material: wall.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Hall dado
+    guid: b3000000-0000-4000-8000-000000000104
+    transform: {location: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: hall-dado.mesh.yaml, material: dado.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Basin tiles
+    guid: b3000000-0000-4000-8000-000000000105
+    transform: {location: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: basin-tiles.mesh.yaml, material: pool-tiles.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Rim F
+    guid: b3000000-0000-4000-8000-000000000106
+    transform: {location: [0.25, 3.79, 1.375]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 8.56, size_y: 0.08, size_z: 0.3}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Rim L
+    guid: b3000000-0000-4000-8000-000000000107
+    transform: {location: [-3.875, 3.79, -0.25]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.3, size_y: 0.08, size_z: 3}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Rim R
+    guid: b3000000-0000-4000-8000-000000000108
+    transform: {location: [4.375, 3.79, -0.25]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.3, size_y: 0.08, size_z: 3}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Post L
+    guid: b3000000-0000-4000-8000-000000000109
+    transform: {location: [-3.97, 1.85, 1.47]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.1, size_y: 3.8, size_z: 0.1}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Post R
+    guid: b3000000-0000-4000-8000-00000000010a
+    transform: {location: [4.47, 1.85, 1.47]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.1, size_y: 3.8, size_z: 0.1}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Lamp 1
+    guid: b3000000-0000-4000-8000-00000000010b
+    transform: {location: [-2.6, 5, 1.2]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.5, range: 7.5, cast_shadows: true}}
+  - name: Lamp 1 shade
+    guid: b3000000-0000-4000-8000-00000000010c
+    transform: {location: [-2.6, 5.16, 1.2]}
+    visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.24, height: 0.16}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Lamp 2
+    guid: b3000000-0000-4000-8000-00000000010d
+    transform: {location: [1.6, 5, 1.2]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.5, range: 7.5, cast_shadows: true}}
+  - name: Lamp 2 shade
+    guid: b3000000-0000-4000-8000-00000000010e
+    transform: {location: [1.6, 5.16, 1.2]}
+    visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.24, height: 0.16}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Lamp 3
+    guid: b3000000-0000-4000-8000-00000000010f
+    transform: {location: [7, 5, 1.2]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.5, range: 7.5, cast_shadows: false}}
+  - name: Lamp 3 shade
+    guid: b3000000-0000-4000-8000-000000000110
+    transform: {location: [7, 5.16, 1.2]}
+    visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.24, height: 0.16}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Lamp 4
+    guid: b3000000-0000-4000-8000-000000000111
+    transform: {location: [11.8, 5, 1.2]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.5, range: 7.5, cast_shadows: false}}
+  - name: Lamp 4 shade
+    guid: b3000000-0000-4000-8000-000000000112
+    transform: {location: [11.8, 5.16, 1.2]}
+    visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.24, height: 0.16}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 1
+    guid: b3000000-0000-4000-8000-000000000113
+    transform: {location: [10.5, 1.5, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.8, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 2
+    guid: b3000000-0000-4000-8000-000000000114
+    transform: {location: [10.5, 1.5, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.8, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 3
+    guid: b3000000-0000-4000-8000-000000000115
+    transform: {location: [11.3, 1.5, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.8, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 4
+    guid: b3000000-0000-4000-8000-000000000116
+    transform: {location: [11.3, 1.5, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.8, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 5
+    guid: b3000000-0000-4000-8000-000000000117
+    transform: {location: [10.9, 1.1, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 6
+    guid: b3000000-0000-4000-8000-000000000118
+    transform: {location: [10.9, 1.1, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 7
+    guid: b3000000-0000-4000-8000-000000000119
+    transform: {location: [10.5, 1.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 8
+    guid: b3000000-0000-4000-8000-00000000011a
+    transform: {location: [11.3, 1.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 9
+    guid: b3000000-0000-4000-8000-00000000011b
+    transform: {location: [10.9, 1.9, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 10
+    guid: b3000000-0000-4000-8000-00000000011c
+    transform: {location: [10.9, 1.9, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 11
+    guid: b3000000-0000-4000-8000-00000000011d
+    transform: {location: [10.5, 1.9, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 12
+    guid: b3000000-0000-4000-8000-00000000011e
+    transform: {location: [11.3, 1.9, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 1
+    guid: b3000000-0000-4000-8000-00000000011f
+    transform: {location: [12.2, 0.2, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.9, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 2
+    guid: b3000000-0000-4000-8000-000000000120
+    transform: {location: [12.2, 0.2, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.9, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 3
+    guid: b3000000-0000-4000-8000-000000000121
+    transform: {location: [13, 0.2, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.9, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 4
+    guid: b3000000-0000-4000-8000-000000000122
+    transform: {location: [13, 0.2, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.9, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 5
+    guid: b3000000-0000-4000-8000-000000000123
+    transform: {location: [12.6, -0.25, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 6
+    guid: b3000000-0000-4000-8000-000000000124
+    transform: {location: [12.6, -0.25, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 7
+    guid: b3000000-0000-4000-8000-000000000125
+    transform: {location: [12.2, -0.25, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 8
+    guid: b3000000-0000-4000-8000-000000000126
+    transform: {location: [13, -0.25, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 9
+    guid: b3000000-0000-4000-8000-000000000127
+    transform: {location: [12.6, 0.65, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 10
+    guid: b3000000-0000-4000-8000-000000000128
+    transform: {location: [12.6, 0.65, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 11
+    guid: b3000000-0000-4000-8000-000000000129
+    transform: {location: [12.2, 0.65, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 12
+    guid: b3000000-0000-4000-8000-00000000012a
+    transform: {location: [13, 0.65, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
     components:
       - {type: air-surface3d, props: {solid: false}}

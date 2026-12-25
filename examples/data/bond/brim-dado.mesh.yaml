@@ -1,0 +1,11 @@
+# brim-dado.mesh.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its tiles.
+shape: brim-dado.shape.yaml
+cell-size: 0.07
+simplify: 0.0005
+uv-size: 1
+sharp: true

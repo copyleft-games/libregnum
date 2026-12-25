@@ -1,0 +1,12 @@
+# basin-tiles.shape.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Tiles in the basin and in the pool of the oil.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [8, 0.106, 3], location: [0.25, -0.047, -0.25]}
+    - {type: box, size: [8, 3.7, 0.108], location: [0.25, 1.85, -1.796]}
