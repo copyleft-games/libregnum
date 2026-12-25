@@ -2175,6 +2175,34 @@ strayed (LrgBond *self)
 	return (left + spilled - added + self->flow_given) * bond_density (self, (guint) self->flow_liquid);
 }
 
+/* Another picture of the place: what is known of a room holds as long as it is as large as it
+ * was.  Something moves in most levels all the time, and in a room that is nearly full what
+ * the walls count is not the air there is: water under some bars gives in as well. */
+static void
+forget_changed (LrgBond *self)
+{
+	GHashTableIter iter;
+	gpointer       room;
+	gpointer       value;
+
+	g_hash_table_iter_init (&iter, self->ties);
+	while (g_hash_table_iter_next (&iter, &room, &value))
+	{
+		BondTie *tie = value;
+		AirMix   mix;
+
+		if (lrg_air_snapshot_find_room (self->place, GPOINTER_TO_UINT (room)) == NULL
+		    || !_lrg_air_gas_get_mix (self->gas, GPOINTER_TO_UINT (room), &mix)
+		    || fabs (mix.volume + mix.liquid - tie->whole) > 1e-6 * tie->whole)
+		{
+			g_hash_table_iter_remove (&iter);
+			continue;
+		}
+		/* that is counted again */
+		tie->space = 0.0;
+	}
+}
+
 /* What the liquid on the floors takes of the rooms. */
 static void
 join_floors (LrgBond *self)
@@ -2189,7 +2217,9 @@ join_floors (LrgBond *self)
 	{
 		_lrg_liquid_flow_clear_marks (self->flow);
 		g_array_set_size (self->storeys, 0);
-		g_hash_table_remove_all (self->ties);
+		if (self->marked_flow != self->flow)
+			g_hash_table_remove_all (self->ties);
+		forget_changed (self);
 		self->counted = FALSE;
 		self->marked_flow = self->flow;
 		self->marked_place = lrg_air_snapshot_get_serial (self->place);
@@ -2220,6 +2250,7 @@ join_floors (LrgBond *self)
 		self->work += _lrg_air_gas_set_liquid (self->gas, room->id, mix.liquid + mix.volume
 		                                       - (tie->known ? MAX (mix.volume + vacancy - tie->vacancy, 1e-3 * mix.volume) : vacancy));
 		tie->vacancy = vacancy;
+		tie->whole = mix.volume + mix.liquid;
 		tie->known = TRUE;
 	}
 }

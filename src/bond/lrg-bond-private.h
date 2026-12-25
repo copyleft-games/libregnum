@@ -142,6 +142,7 @@ typedef struct
 	gdouble space;                  /* m3 as the floors count them, 0: not counted */
 	gdouble vacancy;                /* m3 that the liquid leaves, as they count them: may be less than 0 */
 	gdouble give;                   /* m3/s of liquid that come to it for each Pa less */
+	gdouble whole;                  /* m3 of the room when that was known */
 	gboolean known;
 } BondTie;
 

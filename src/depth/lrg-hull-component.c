@@ -18,6 +18,7 @@
 #include "../air/lrg-air-sound-bus.h"
 #include "../air/lrg-air-sound-private.h"
 #include "../air/lrg-air-sound-component.h"
+#include "../air/lrg-air-surface-component.h"
 #include "../air/lrg-air-synth-private.h"
 #include "../air/lrg-air-flow-component-private.h"
 #include "../air/lrg-air-flow-private.h"
@@ -139,6 +140,9 @@ struct _LrgHullComponent
 	LrgBond           *bond;           /* whose ledger counts it, or NULL */
 	LrgHullComponent  *around;         /* the hull it is in, only in a step; NULL */
 	guint              around_room;
+	gboolean           full;           /* the water around it stands up to a ceiling: what presses on
+	                                    * that is in the height it has */
+	gdouble            over;           /* Pa the air over the water has more than the column says */
 	GWeakRef           air;            /* LrgAirFlowComponent */
 	guint              air_wait;
 	guint              bond_wait;
@@ -374,7 +378,7 @@ look_out (LrgHullComponent    *self,
 	gfloat       mouth[3];
 	gdouble      volume = 0.0;
 	gdouble      own = 0.0;
-	gdouble      was = self->hull->over;
+	const gdouble was = self->over;
 	guint        i;
 
 	if (self->around != NULL)
@@ -416,15 +420,15 @@ look_out (LrgHullComponent    *self,
 	if (!(volume > 0.0))
 	{
 		_lrg_hull_set_outside (self->hull, NULL);
+		self->over = 0.0;
 		return;
 	}
 	_lrg_hull_set_outside (self->hull, &over);
-	if (volume >= 1e6)
-		return;
 	/* the hull and the hall settle together: what one step moves is seen in the next, and in a
 	 * hall that is smaller than the hull that would swing up */
 	own = size_of (self);
-	self->hull->over = was + (self->hull->over - was) * volume / (volume + own);
+	self->over = volume < 1e6 ? was + (self->hull->over - was) * volume / (volume + own) : self->hull->over;
+	self->hull->over = self->full ? 0.0 : self->over;
 }
 
 /* Joins the air and the ledger of the level, and gives them the air that has left
@@ -529,6 +533,7 @@ find_surface (LrgHullComponent *self,
 
 	if (column != NULL)
 		lrg_hull_set_sea (self->hull, lrg_sea_column_component_get_column (column));
+	self->full = FALSE;
 	/* what is in the hold of a ship has the water of the hold around it */
 	self->around_room = room_around (world, at, self, &self->around);
 	if (self->around != NULL)
@@ -537,7 +542,7 @@ find_surface (LrgHullComponent *self,
 
 		return room->level > room->bottom ? room->level : room->bottom - 1.0;
 	}
-	if (self->floats != NULL && _lrg_buoyancy_sample_sea (self->floats->buoyancy, at, &s))
+	if (self->floats != NULL && _lrg_buoyancy_sample_sea (self->floats->buoyancy, at, &s, &self->full))
 	{
 		if (column == NULL && fabs (s.density - self->hull->density) > 1.0 && s.density > 100.0f)
 		{
@@ -1678,6 +1683,13 @@ make_look (LrgEntity3D *home,
 	g_object_set (mesh, "roughness", looks[which].roughness, "metallic", looks[which].metallic, "double-sided", TRUE, "cast-shadows", which == LOOK_PIECES, NULL);
 	lrg_mesh_renderer_component_set_color (mesh, c[0], c[1], c[2], c[3]);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (mesh));
+	/* to the air and its sound it is no wall */
+	{
+		g_autoptr(LrgAirSurfaceComponent) surface = lrg_air_surface_component_new (NULL);
+
+		lrg_air_surface_component_set_solid (surface, FALSE);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (surface));
+	}
 	lrg_entity3d_set_visible (entity, FALSE);
 	lrg_entity3d_add_child (home, entity);
 	return g_object_ref (entity);
