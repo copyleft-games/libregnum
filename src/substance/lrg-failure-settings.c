@@ -487,35 +487,23 @@ _lrg_failure_settings_learn (void)
 	g_once_init_leave (&once, 1);
 }
 
-static gboolean
-says_it (LrgSubstanceParts *parts)
-{
-	return parts != NULL && (lrg_substance_parts_get (parts, PART) != LRG_SUBSTANCE_SWITCH_UNSAID
-	                         || lrg_substance_parts_get (parts, LRG_SUBSTANCE_PARTS_ALL) != LRG_SUBSTANCE_SWITCH_UNSAID);
-}
-
-/* What is said at @thing and is not so for those above it, @above; NULL is the game, and
- * @is_top that there is nobody above that.  @out_loud: it was said there itself, so it
- * counts also when those above say the same. */
+/* What the settings of the part say at @thing and not at those above it, @above; NULL is
+ * the game, and @is_top that there is nobody above that. */
 static LrgFailureSettings *
 said_at (GObject  *thing,
          GObject  *above,
-         gboolean  is_top,
-         gboolean  out_loud)
+         gboolean  is_top)
 {
-	LrgFailureSettings      *out = lrg_failure_settings_new ();
-	const LrgSubstanceSwitch here = lrg_substance_part_get_state (thing, PART);
-	const LrgSubstanceSwitch there = is_top ? LRG_SUBSTANCE_SWITCH_UNSAID : lrg_substance_part_get_state (above, PART);
-	guint                    i;
+	LrgFailureSettings *out = lrg_failure_settings_new ();
+	guint               i;
 
-	/* an "on" is one for each of the five and for everything, but for those said not to */
-	for (i = 0; here != LRG_SUBSTANCE_SWITCH_UNSAID && i < N_PARTS; i++)
+	for (i = 0; i < N_PARTS; i++)
 	{
-		const gboolean part = lrg_substance_part_get_setting (thing, PART, part_names[i]) >= 0.5;
-		const gboolean before = is_top || lrg_substance_part_get_setting (above, PART, part_names[i]) >= 0.5;
+		const gboolean own = lrg_substance_part_get_setting (thing, PART, part_names[i]) >= 0.5;
+		const gboolean other = is_top || lrg_substance_part_get_setting (above, PART, part_names[i]) >= 0.5;
 
-		if (out_loud || here != there || part != before)
-			out->parts[i] = here == LRG_SUBSTANCE_SWITCH_ON && part ? LRG_FAILURE_SWITCH_ON : LRG_FAILURE_SWITCH_OFF;
+		if (own != other)
+			out->parts[i] = own ? LRG_FAILURE_SWITCH_ON : LRG_FAILURE_SWITCH_OFF;
 	}
 	for (i = 0; i < N_FACTORS; i++)
 	{
@@ -553,6 +541,31 @@ above_free (gpointer data)
 	g_free (data);
 }
 
+/* The five and "everything" are finer choices beneath the one switch: with it off nothing is
+ * on, with it on all that nobody says no to. */
+static LrgFailureSettings *
+beneath (LrgFailureSettings *const *from,
+         guint                      n,
+         gboolean                   on)
+{
+	LrgFailureSettings *out = resolve (from, n);
+	guint               i;
+	guint               k;
+
+	for (i = 0; i < N_PARTS; i++)
+	{
+		gboolean said = FALSE;
+
+		for (k = 0; k < n && !said; k++)
+			said = from[k] != NULL && from[k]->parts[i] != LRG_FAILURE_SWITCH_AS_ABOVE;
+		if (!on)
+			out->parts[i] = LRG_FAILURE_SWITCH_OFF;
+		else if (!said)
+			out->parts[i] = LRG_FAILURE_SWITCH_ON;
+	}
+	return out;
+}
+
 static Above *
 above_of (LrgWorld3D *world)
 {
@@ -563,9 +576,8 @@ above_of (LrgWorld3D *world)
 		return above;
 	above = g_new0 (Above, 1);
 	above->generation = generation;
-	above->level = said_at (G_OBJECT (world), NULL, FALSE,
-	                        says_it (lrg_substance_parts_peek (G_OBJECT (world))) || says_it (_lrg_substance_parts_get_of_file (G_OBJECT (world))));
-	above->game = said_at (NULL, NULL, TRUE, FALSE);
+	above->level = said_at (G_OBJECT (world), NULL, FALSE);
+	above->game = said_at (NULL, NULL, TRUE);
 	g_object_set_data_full (G_OBJECT (world), "lrg-failure-above", above, above_free);
 	return above;
 }
@@ -576,7 +588,7 @@ _lrg_failure_settings_find_world (LrgWorld3D *world)
 	Above                    *above = above_of (world);
 	LrgFailureSettings *const from[4] = { lrg_failure_settings_get_level (world), above->level, lrg_failure_settings_get_project (world), above->game };
 
-	return resolve (from, 4);
+	return beneath (from, 4, lrg_substance_part_is_on (G_OBJECT (world), PART));
 }
 
 LrgFailureSettings *
@@ -605,26 +617,14 @@ _lrg_failure_settings_find (LrgEntity3D        *entity,
 
 		above = above_of (world);
 		/* nearly no thing says anything of its own */
-		{
-			gboolean any = FALSE;
-			gboolean out_loud = FALSE;
-
-			for (it = entity; it != NULL; it = lrg_entity3d_get_parent (it))
-			{
-				LrgSubstanceParts *code = lrg_substance_parts_peek (G_OBJECT (it));
-				LrgSubstanceParts *file = _lrg_substance_parts_get_of_file (G_OBJECT (it));
-
-				any = any || code != NULL || file != NULL;
-				out_loud = out_loud || says_it (code) || says_it (file);
-			}
-			if (any)
-				here = said_at (G_OBJECT (entity), G_OBJECT (world), FALSE, out_loud);
-		}
+		for (it = entity; it != NULL && here == NULL; it = lrg_entity3d_get_parent (it))
+			if (lrg_substance_parts_peek (G_OBJECT (it)) != NULL || _lrg_substance_parts_get_of_file (G_OBJECT (it)) != NULL)
+				here = said_at (G_OBJECT (entity), G_OBJECT (world), FALSE);
 	}
 	{
 		LrgFailureSettings *const from[6] = { own, here, level, above != NULL ? above->level : NULL, project, above != NULL ? above->game : NULL };
 
-		out = resolve (from, 6);
+		out = beneath (from, 6, lrg_substance_part_is_on (entity != NULL ? G_OBJECT (entity) : NULL, PART));
 	}
 	memcpy (out->stamp, stamp, sizeof stamp);
 	return out;

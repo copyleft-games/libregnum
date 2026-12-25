@@ -8,6 +8,7 @@
 # {type: failure-panel3d, props: {made-of: pine}}; what a bullet does to it follows.
 type: level
 name: one-bullet
+materials: {breaking: on}
 default_view: 3d
 environment:
   sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
@@ -37,11 +38,6 @@ nodes:
     physics: {body: static, shapes: [{kind: box, half_extents: [15, 1.7, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
-  - name: What happens
-    guid: f1000000-0000-4000-8000-000000000005
-    transform: {location: [0, 0, 0]}
-    components:
-      - {type: failure3d, props: {outcomes: on, scars: on, through: on, splinters: on, dust: on}}
   - name: Contacts
     guid: f1000000-0000-4000-8000-000000000006
     transform: {location: [0, 0, 0]}

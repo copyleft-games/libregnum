@@ -118,7 +118,7 @@ void _lrg_failure_settings_install (GObjectClass *klass,
  * file is read. */
 G_GNUC_INTERNAL
 void _lrg_failure_settings_learn (void);
-/* What holds for a thing: @own, what `material-parts3d` says on it and above it, the
+/* What holds for a thing, nothing unless "breaking" is on for it: @own, what `material-parts3d` says on it and above it, the
  * level (`failure3d`, "materials:"), the game and its project (`failure:`, "materials:").
  * @before: what was found the last time, returned again when nothing has changed.
  * (transfer full) */

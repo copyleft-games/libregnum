@@ -604,7 +604,9 @@ way_soft (const LrgFailureCase *about,
 		return FALSE;
 	/* It opens like a bubble in rubber, 5 E / 6 (Gent and Lindley 1959), and a ring
 	 * is cut (Shergold and Fleck 2004), 4 J / D with J = K^2 / E. */
-	strength = 5.0 / 6.0 * stuff.stiffness + 4.0 * stuff.toughness * stuff.toughness / stuff.stiffness / load->diameter;
+	/* it is opened as far as it stretches: what it is stiff by then counts */
+	strength = 5.0 / 6.0 * failure_sane (lrg_failure_case_ask (about, "stretched-stiffness", 0.0, stuff.stiffness), stuff.stiffness, 1e14)
+	           + 4.0 * stuff.toughness * stuff.toughness / stuff.stiffness / load->diameter;
 	/* grains that are pushed aside lock: a cone that is pressed into sand meets a third
 	 * of its stiffness, by which that is measured (Robertson and Campanella 1983) */
 	if (is_loose (&stuff))

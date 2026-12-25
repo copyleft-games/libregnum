@@ -34,6 +34,7 @@ open_side (Side     *side,
 
 		lrg_failure_settings_set_all (on, LRG_FAILURE_SWITCH_ON);
 		lrg_failure_settings_set_level (side->world, on);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (side->world)), "breaking", LRG_SUBSTANCE_SWITCH_ON);
 	}
 	for (i = 0; i < 3; i++)
 	{

@@ -75,6 +75,7 @@ switch_on (LrgWorld3D *world)
 
 	lrg_failure_settings_set_all (on, LRG_FAILURE_SWITCH_ON);
 	lrg_failure_settings_set_level (world, on);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), "breaking", LRG_SUBSTANCE_SWITCH_ON);
 }
 
 static void
@@ -686,9 +687,8 @@ static void
 test_water (void)
 {
 	static const gchar text[] =
-		"type: level\nname: basin\ndefault_view: 3d\nnodes:\n"
+		"type: level\nname: basin\nmaterials: {breaking: on}\ndefault_view: 3d\nnodes:\n"
 		"  - {name: Flood, transform: {location: [0, 1.5, 0]}, components: [{type: liquid3d, props: {size-x: 8, size-y: 4, size-z: 4, cell: 0.25}}]}\n"
-		"  - {name: On, components: [{type: failure3d, props: {outcomes: on, scars: on, through: on}}]}\n"
 		"  - {name: Floor, transform: {location: [0, -0.125, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 0.25, size_z: 4}}}\n"
 		"  - {name: Wall N, transform: {location: [0, 1, -1.875]}, visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 2, size_z: 0.25}}}\n"
 		"  - {name: Wall S, transform: {location: [0, 1, 1.875]}, visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 2, size_z: 0.25}}}\n"

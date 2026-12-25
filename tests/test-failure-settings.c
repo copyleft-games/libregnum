@@ -303,7 +303,9 @@ scars_on (Range       *range,
 
 #define PINE  ", components: [{type: failure-panel3d, props: {made-of: pine, waits: true}}]"
 #define STONE ", components: [{type: failure-panel3d, props: {made-of: concrete, waits: true}}]"
-#define LEVEL(props) "  - {name: What happens, guid: a1000000-0000-4000-8000-000000000008, components: [{type: failure3d, props: {" props "}}]}\n"
+/* finer choices alone, and with the one switch on */
+#define CHOICES(props) "  - {name: What happens, guid: a1000000-0000-4000-8000-000000000008, components: [{type: failure3d, props: {" props "}}]}\n"
+#define LEVEL(props) CHOICES (props) "materials: {breaking: on}\n"
 
 /* Panels that are there and off are as if they were not: every sample, every hit,
  * every entity. */
@@ -313,7 +315,9 @@ test_off (void)
 	static const struct { const gchar *front; const gchar *back; const gchar *more; } ways[] = {
 		/* twice nothing: it goes the same way each time */
 		{ "", "", "" }, { "", "", "" }, { PINE, STONE, "" }, { PINE, STONE, LEVEL ("outcomes: off, scars: off, through: off, splinters: off, dust: off") },
-		{ PINE, STONE, LEVEL ("strength: 3") }
+		{ PINE, STONE, CHOICES ("strength: 3") },
+		/* nothing is on beneath a switch that is off */
+		{ PINE, STONE, CHOICES ("outcomes: on, scars: on, through: on, splinters: on, dust: on, everything: on") }
 	};
 	guint64 first = 0;
 	guint   i;
@@ -346,7 +350,9 @@ static void
 test_each (void)
 {
 	static const gchar *const alone[] = {
-		LEVEL ("outcomes: on"), LEVEL ("scars: on"), LEVEL ("through: on"), LEVEL ("splinters: on"), LEVEL ("dust: on"),
+		LEVEL ("scars: off, through: off, splinters: off, dust: off"), LEVEL ("outcomes: off, through: off, splinters: off, dust: off"),
+		LEVEL ("outcomes: off, scars: off, splinters: off, dust: off"), LEVEL ("outcomes: off, scars: off, through: off, dust: off"),
+		LEVEL ("outcomes: off, scars: off, through: off, splinters: off"),
 		LEVEL ("outcomes: on, scars: on, through: on, splinters: on, dust: on")
 	};
 	guint i;
@@ -385,7 +391,7 @@ test_project (void)
 	Range range;
 
 	range_begin (&range, PINE, ", components: [{type: failure-panel3d, props: {made-of: concrete, scars: off}}]", "",
-	             "name: game\nfailure:\n  outcomes: on\n  scars: on\n  through: on\n");
+	             "name: game\nmaterials: {breaking: on}\nfailure:\n  splinters: off\n  dust: off\n");
 	g_assert_nonnull (lrg_failure_settings_get_project (range.world));
 	range_shoot (&range, 1);
 	g_assert_cmpuint (scars_on (&range, "Front"), ==, 1);
@@ -423,12 +429,17 @@ test_parts (void)
 		g_assert_cmpfloat (lrg_failure_settings_get_constant (rules, "crack-most"), ==, 12.0);
 	}
 	range_end (&range);
-	/* the level says no to it, one thing says yes */
+	/* the level says no, one thing says yes; what the level chose finer counts for it */
 	range_begin (&range, PINE, ", components: [{type: failure-panel3d, props: {made-of: concrete}}, {type: material-parts3d, props: {parts: breaking}}]",
-	             LEVEL ("scars: off, through: on"), "name: game\nmaterials: {breaking: on}\n");
+	             CHOICES ("dust: off") "materials: {breaking: off}\n", "name: game\nmaterials: {breaking: on}\n");
 	range_shoot (&range, 1);
-	g_assert_cmpuint (scars_on (&range, "Front"), ==, 0);
-	g_assert_cmpuint (scars_on (&range, "Back"), ==, 1);
+	g_assert_null (lrg_failure_component_get_sheet (panel_of (&range, "Front")));
+	{
+		LrgFailureSettings *rules = lrg_failure_component_get_settings (panel_of (&range, "Back"));
+
+		g_assert_true (lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_SCARS));
+		g_assert_false (lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_DUST));
+	}
 	range_end (&range);
 	/* a level in its own file, as the panel Materials of the editor writes it */
 	range_begin (&range, PINE, STONE, "materials: {breaking: {splinters: 0}}\n", NULL);
@@ -455,7 +466,7 @@ test_everything (void)
 		LrgEntity3D *front;
 
 		range_begin (&range, ", components: [{type: weight3d, props: {made-of: pine}}]", ", components: [{type: weight3d, props: {made-of: concrete}}]",
-		             i == 0 ? "" : i == 1 ? LEVEL ("outcomes: on, scars: on, through: on") : LEVEL ("outcomes: on, scars: on, through: on, everything: on"), NULL);
+		             i == 0 ? "" : i == 1 ? LEVEL ("everything: off") : "materials: {breaking: on}\n", NULL);
 		range_shoot (&range, 1);
 		front = lrg_world3d_find_by_name (range.world, "Front");
 		if (i < 2)

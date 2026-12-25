@@ -24,11 +24,12 @@ G_BEGIN_DECLS
 
 /**
  * LrgFailureSwitch:
- * @LRG_FAILURE_SWITCH_AS_ABOVE: as the level says, or the project; off when nobody does
+ * @LRG_FAILURE_SWITCH_AS_ABOVE: as the level says, or the project; on when nobody does
  * @LRG_FAILURE_SWITCH_OFF: off, whatever is said above
  * @LRG_FAILURE_SWITCH_ON: on, whatever is said above
  *
- * A switch of a thing, a level or a project.
+ * A finer choice of a thing, a level or a project.  None of it counts unless the part
+ * "breaking" is on there (#LrgSubstanceParts), which is the one switch.
  *
  * Since: 0.36
  */

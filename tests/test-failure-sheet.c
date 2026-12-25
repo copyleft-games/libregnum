@@ -390,6 +390,7 @@ range_begin (Range *range)
 
 		lrg_failure_settings_set_all (on, LRG_FAILURE_SWITCH_ON);
 		lrg_failure_settings_set_level (range->world, on);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (range->world)), "breaking", LRG_SUBSTANCE_SWITCH_ON);
 	}
 	lrg_entity3d_add_component (range->muzzle, LRG_COMPONENT (range->gun));
 	lrg_world3d_add_entity (range->world, range->muzzle);
