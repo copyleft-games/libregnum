@@ -1,0 +1,174 @@
+/* tsan-glib.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Tells ThreadSanitizer what GLib's locks order.  A GLib of a distribution is not
+ * instrumented and locks with futexes of its own, so without this every use of a GMutex
+ * looks like a race.  To be preloaded:
+ *
+ *   gcc -shared -fPIC tsan-glib.c -o tsan-glib.so $(pkg-config --cflags --libs glib-2.0) -ldl
+ *   LD_PRELOAD=./tsan-glib.so a-program-built-with-TSAN=1
+ */
+
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <glib.h>
+
+/* weak: also a program without the runtime can be started with this */
+void __tsan_acquire (void *address) __attribute__ ((weak));
+void __tsan_release (void *address) __attribute__ ((weak));
+
+static void
+acquire (void *address)
+{
+	if (__tsan_acquire != NULL)
+		__tsan_acquire (address);
+}
+
+static void
+release (void *address)
+{
+	if (__tsan_release != NULL)
+		__tsan_release (address);
+}
+
+#define REAL(type, name, ...) \
+	static type (*real) (__VA_ARGS__); \
+	if (real == NULL) \
+		*(void **) &real = dlsym (RTLD_NEXT, name)
+
+#undef g_mutex_lock
+#undef g_mutex_unlock
+#undef g_mutex_trylock
+
+void
+g_mutex_lock (GMutex *mutex)
+{
+	REAL (void, "g_mutex_lock", GMutex *);
+	real (mutex);
+	acquire (mutex);
+}
+
+gboolean
+g_mutex_trylock (GMutex *mutex)
+{
+	REAL (gboolean, "g_mutex_trylock", GMutex *);
+	if (!real (mutex))
+		return FALSE;
+	acquire (mutex);
+	return TRUE;
+}
+
+void
+g_mutex_unlock (GMutex *mutex)
+{
+	REAL (void, "g_mutex_unlock", GMutex *);
+	release (mutex);
+	real (mutex);
+}
+
+void
+g_rec_mutex_lock (GRecMutex *mutex)
+{
+	REAL (void, "g_rec_mutex_lock", GRecMutex *);
+	real (mutex);
+	acquire (mutex);
+}
+
+void
+g_rec_mutex_unlock (GRecMutex *mutex)
+{
+	REAL (void, "g_rec_mutex_unlock", GRecMutex *);
+	release (mutex);
+	real (mutex);
+}
+
+void
+g_cond_wait (GCond  *cond,
+             GMutex *mutex)
+{
+	REAL (void, "g_cond_wait", GCond *, GMutex *);
+	release (mutex);
+	real (cond, mutex);
+	acquire (mutex);
+}
+
+gboolean
+(g_once_init_enter) (volatile void *location)
+{
+	REAL (gboolean, "g_once_init_enter", volatile void *);
+	const gboolean first = real (location);
+
+	acquire ((void *) location);
+	return first;
+}
+
+void
+(g_once_init_leave) (volatile void *location,
+                     gsize          result)
+{
+	REAL (void, "g_once_init_leave", volatile void *, gsize);
+	release ((void *) location);
+	real (location, result);
+}
+
+/* What is pushed into a pool happens before it is worked on. */
+typedef struct
+{
+	GFunc    func;
+	gpointer user_data;
+	GThreadPool *real;
+} Pool;
+
+static void
+run (gpointer data,
+     gpointer user_data)
+{
+	Pool *pool = user_data;
+
+	acquire (data);
+	pool->func (data, pool->user_data);
+	release (pool);
+}
+
+GThreadPool *
+g_thread_pool_new (GFunc     func,
+                   gpointer  user_data,
+                   gint      max_threads,
+                   gboolean  exclusive,
+                   GError  **error)
+{
+	REAL (GThreadPool *, "g_thread_pool_new", GFunc, gpointer, gint, gboolean, GError **);
+	Pool *pool = g_new (Pool, 1);
+
+	pool->func = func;
+	pool->user_data = user_data;
+	pool->real = real (run, pool, max_threads, exclusive, error);
+	return pool->real;
+}
+
+/* Waits for all that was pushed, when asked to: what they did is before what follows. */
+void
+g_thread_pool_free (GThreadPool *pool,
+                    gboolean     immediate,
+                    gboolean     wait_)
+{
+	REAL (void, "g_thread_pool_free", GThreadPool *, gboolean, gboolean);
+	Pool *mine = pool->user_data;
+
+	real (pool, immediate, wait_);
+	if (wait_)
+		acquire (mine);
+}
+
+gboolean
+g_thread_pool_push (GThreadPool  *pool,
+                    gpointer      data,
+                    GError      **error)
+{
+	REAL (gboolean, "g_thread_pool_push", GThreadPool *, gpointer, GError **);
+	release (data);
+	return real (pool, data, error);
+}
