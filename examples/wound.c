@@ -889,14 +889,14 @@ play_case (Film        *film,
 	}
 	for (i = 0; i < (short_one ? G_N_ELEMENTS (brief) : G_N_ELEMENTS (later)); i++)
 	{
-		/* where nothing bleeds nothing more happens */
-		if (i > 0 && scene.track.outcome == LRG_WOUND_OUTCOME_STOPPED)
-			break;
 		const guint      frames = short_one ? brief[i].frames : later[i].frames;
 		const gdouble    times = short_one ? brief[i].times : later[i].times;
 		const guint      view = short_one ? brief[i].view : later[i].view;
 		g_autofree gchar *pace = times > 1.0 ? g_strdup_printf ("%.0f times as fast", times) : g_strdup ("real speed");
 
+		/* where nothing bleeds nothing more happens */
+		if (i > 0 && scene.track.outcome == LRG_WOUND_OUTCOME_STOPPED)
+			break;
 		for (k = 0; k < frames; k++)
 		{
 			g_autoptr(LrgCamera3D) camera = view == 2 ? look_down (&scene) : look (&scene, view == 1 ? 1.0 : 0.0);

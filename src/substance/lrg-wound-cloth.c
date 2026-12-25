@@ -24,6 +24,7 @@
 
 #define SPOTS       (22000)     /* of a part: some 5 to 7 mm each */
 #define TILE        (32)        /* pixels: what is painted at a time */
+#define TILES_A_TIME 40 /* painted of one garment a frame, no more */
 #define STAYS       (0.80f)     /* of what cloth holds clings to the threads and spreads no further: its edge is sharp */
 #define SEEN        (1e-3f)     /* kg/m2: less is not seen */
 #define MOST_HOLES  (32)
@@ -109,6 +110,7 @@ struct _WoundCloth
 	gfloat             *shown;      /* 3 a spot: mass, wet, fade */
 	guint8             *dirty;      /* a tile */
 	gboolean            all_dirty;
+	guint               turn;       /* the tile that is looked at next */
 	GrlTexture         *color;
 	GrlTexture         *orm;
 	LrgMaterial        *material;
@@ -1037,6 +1039,43 @@ noise3 (gfloat  x,
 	return 2.0f * sum - 1.0f;
 }
 
+/* Three at once, -1 .. 1, for the price of less than one. */
+static void
+noise_vector (gfloat  x,
+              gfloat  y,
+              gfloat  z,
+              guint32 seed,
+              gfloat *out)
+{
+	const gfloat  fx = floorf (x);
+	const gfloat  fy = floorf (y);
+	const gfloat  fz = floorf (z);
+	const guint32 cx = (guint32) (gint32) fx;
+	const guint32 cy = (guint32) (gint32) fy;
+	const guint32 cz = (guint32) (gint32) fz;
+	gfloat        u = x - fx;
+	gfloat        v = y - fy;
+	gfloat        w = z - fz;
+	guint         k;
+
+	u = u * u * (3.0f - 2.0f * u);
+	v = v * v * (3.0f - 2.0f * v);
+	w = w * w * (3.0f - 2.0f * w);
+	out[0] = out[1] = out[2] = -1.0f;
+	for (k = 0; k < 8; k++)
+	{
+		const gfloat part = (k & 1 ? u : 1.0f - u) * (k & 2 ? v : 1.0f - v) * (k & 4 ? w : 1.0f - w) * (2.0f / 1023.0f);
+		guint32      h = seed + (cx + (k & 1)) * 0x8da6b343u + (cy + (k >> 1 & 1)) * 0xd8163841u + (cz + (k >> 2)) * 0xcb1ab31fu;
+
+		h = (h ^ h >> 15) * 0x2c1b3c6du;
+		h = (h ^ h >> 12) * 0x297a2d39u;
+		h ^= h >> 15;
+		out[0] += part * (gfloat) (h & 1023u);
+		out[1] += part * (gfloat) (h >> 10 & 1023u);
+		out[2] += part * (gfloat) (h >> 20 & 1023u);
+	}
+}
+
 /* What is seen of each spot now, and which tiles that touches. */
 static void
 look (WoundCloth *self,
@@ -1129,6 +1168,8 @@ blood_at (WoundCloth   *self,
 	const Shape *shape = self->shape;
 	const gfloat reach = 1.7f * shape->spacing;
 	const gfloat grain = self->skin ? 0.35f : 1.0f;
+	gfloat       coarse[3];
+	gfloat       small[3];
 	gfloat       q[3];
 	gfloat       sum = 0.0f;
 	gint         b[3][2];
@@ -1136,10 +1177,11 @@ blood_at (WoundCloth   *self,
 	guint        k;
 
 	/* the edge goes by the threads: uneven in the large and in the small */
+	noise_vector (p[0] / 0.013f, p[1] / 0.013f, p[2] / 0.013f, 101, coarse);
+	noise_vector (p[0] / 0.0030f, p[1] / 0.0030f, p[2] / 0.0030f, 111, small);
 	for (k = 0; k < 3; k++)
 	{
-		q[k] = p[k] + grain * (0.0032f * noise3 (p[0] / 0.013f, p[1] / 0.013f, p[2] / 0.013f, 101 + k)
-		                       + 0.0011f * noise3 (p[0] / 0.0030f, p[1] / 0.0030f, p[2] / 0.0030f, 111 + k));
+		q[k] = p[k] + grain * (0.0032f * coarse[k] + 0.0011f * small[k]);
 		b[k][0] = bucket_of (shape, (gint) k, q[k] - reach);
 		b[k][1] = bucket_of (shape, (gint) k, q[k] + reach);
 	}
@@ -1390,6 +1432,8 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 	guint      fine;
 	guint      tiles;
 	guint      t;
+	guint      i;
+	guint      left = TILES_A_TIME;
 	gboolean   any = FALSE;
 
 	if (!IsWindowReady () || !is_stained (self))
@@ -1416,20 +1460,26 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 		self->dirty = g_new0 (guint8, fine * fine);
 		self->all_dirty = TRUE;
 		self->side = side;
+		self->turn = 0;
 	}
+	/* a new picture is made whole, or the stain would be gone for a moment */
+	if (self->all_dirty)
+		left = G_MAXUINT;
 	look (self, map, fine);
-	/* tiles are counted on the finest picture */
-	for (t = 0; t < tiles * tiles; t++)
+	/* tiles are counted on the finest picture; each has its turn */
+	for (i = 0; i < tiles * tiles && left > 0; i++)
 	{
+		const guint now = (self->turn + i) % (tiles * tiles);
 		const guint by = fine / tiles;
 		guint8      pixels[4 * TILE * TILE];
 		guint8      small[TILE * TILE];
 		gboolean    dirty = FALSE;
-		guint       i;
+		guint       j;
 
-		for (i = 0; i < by * by; i++)
+		t = now;
+		for (j = 0; j < by * by; j++)
 		{
-			guint8 *d = &self->dirty[(t / tiles * by + i / by) * fine + t % tiles * by + i % by];
+			guint8 *d = &self->dirty[(t / tiles * by + j / by) * fine + t % tiles * by + j % by];
 
 			dirty |= *d != 0;
 			*d = 0;
@@ -1443,7 +1493,9 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 			rlUpdateTexture (((Texture2D *) grl_texture_get_handle (self->orm))->id, (gint) (t % tiles * TILE / 2), (gint) (t / tiles * TILE / 2), TILE / 2,
 			                 TILE / 2, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, small);
 		any = TRUE;
+		left--;
 	}
+	self->turn = (self->turn + i) % (tiles * tiles);
 	if (any)
 	{
 		grl_texture_gen_mipmaps (self->color);
