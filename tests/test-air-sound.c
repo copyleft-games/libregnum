@@ -1839,6 +1839,17 @@ test_no_clicks (void)
 	g_assert_cmpfloat (worst, <, 0.01 * most);
 }
 
+/* Whether checks that take most of the time are compiled in or run beside. */
+static gboolean
+is_watched (void)
+{
+#ifdef __SANITIZE_ADDRESS__
+	return TRUE;
+#else
+	return g_getenv ("LRG_TEST_MEMCHECK") != NULL;
+#endif
+}
+
 /* More sounds than responses: they share, nothing is lost, and the block is
  * done long before the next. */
 static void
@@ -1891,12 +1902,10 @@ test_many (void)
 		if (c >= 2)
 			for (i = 0; i < 2u * RATE; i++)
 				power[c - 2u] += (gdouble) out[i] * out[i];
-#ifndef __SANITIZE_ADDRESS__
-		if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+		if (!is_watched ())
 			/* against one sound, not the clock: another program on the machine
 			 * does not decide whether this passes */
 			g_assert_cmpfloat (mean, <, 2.0 * n * one);
-#endif
 	}
 	g_test_message ("shared against each its own: %.2f dB", 10.0 * log10 (power[0] / power[1]));
 	g_assert_cmpfloat (fabs (10.0 * log10 (power[0] / power[1])), <, 1.5);
