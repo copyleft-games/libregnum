@@ -67,13 +67,15 @@ All parts of the epic use these names and SI units. A module that needs one that
 | =emissivity=, =burning-rate= | 1, kg/(m2 s) | |
 | =corrosion-rate-sea=, =electrode-potential= | m/s, V | in sea water; against calomel |
 | =sound-absorption=, =sound-scattering= | 1 | curves by frequency |
-| =bound-water= | 1 | kg of water by kg of dry stuff that is in it at wetness 0 and counted in its density: 0.12 in wood |
+| =bound-water= | 1 | kg of water by kg of dry stuff that is in it at wetness 0 and counted in its density: 0.12 in wood, 3.8 in a potato, 0.2 in gypsum; it boils off in a fire |
 | =pyrolysis-heat=, =pyrolysis-energy= | J/kg, J/mol | to take a hot kilogram apart into gas and char; Arrhenius' energy of that |
 | =oxide-growth=, =oxide-refraction=, =oxide-absorption= | m2/s, 1, 1 | of the oxide that heat makes on metal |
 | =corrosion-slowing=, =corrosion-salt-share= and others | 1, 1/K | how rust depends on time, salt, sulphur, damp and warmth (ISO 9223, 9224) |
-| =pitting-rate=, =pitting-point= | m/s, K | deepest pit after a year in the warm sea; colder than this none |
+| =pitting-rate=, =pitting-point=, =pitting-air-share= | m/s, K, 1 | deepest pit after a year in the warm sea; colder than this none; how much of that salty air makes |
 | =rust-gain=, =rust-washes=, =rust-turns= | 1, 1, m | kg of rust by kg of metal; share that rain takes; metal lost until it has the old colour |
 | =rust-color=, =old-rust-color=, =faded-color= | colours | |
+| =burning-gain=, =oxide-smoke-share= | 1, 1 | kg of oxide by kg of a metal that burns to it, above 1 for those that do; share of it that is smoke |
+| =borer-rate= | 1/s | share of wood that shipworms eat in the warm sea |
 | =rot-delay=, =sun-dose=, =sun-energy=, =ageing-life=, =ageing-energy= | s, J/m2, J/mol, s, J/mol | until rot shows; until sun or air have made it stretch half as far |
 | =fade-dose=, =chalking-rate=, =creep-rate= | J/m2, m/s, m/s | sun until it is pale; what sun takes off paint; how fast rust goes under a coat |
 | =rain-loss=, =frost-loss=, =carbonation-rate=, =chloride-diffusivity= | 1, m, m, m2/s | stone and concrete outdoors |

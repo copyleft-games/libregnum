@@ -795,7 +795,7 @@ test_own_law (void)
 	g_assert_false (lrg_ageing_law_register (LRG_AGEING_LAW (nameless)));
 	g_assert_true (lrg_ageing_law_register (LRG_AGEING_LAW (law)));
 	all = lrg_ageing_law_list ();
-	g_assert_cmpuint (all->len, ==, 12);
+	g_assert_cmpuint (all->len, ==, 13);
 	g_assert_true (lrg_ageing_law_find ("curse") == LRG_AGEING_LAW (law));
 	/* one that is not wanted here does nothing, while the others go on */
 	lrg_ageing_settings_set (lrg_ageing_settings_get_default (), "curse", 0.0);

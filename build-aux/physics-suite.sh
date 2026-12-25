@@ -292,6 +292,17 @@ test-heating-join /heating-join/pour
 test-ageing-library /ageing-library/eurocodes
 test-ageing-library /ageing-library/condition
 test-ageing-library /ageing-library/creep
+test-ageing-library /ageing-library/creep-elsewhere
+test-ageing-library /ageing-library/places
+test-ageing-library /ageing-library/pits
+test-ageing-library /ageing-library/places-of-rot
+test-ageing-level /ageing-level/weakens
+test-ageing-level /ageing-level/heat-weakens
+test-heating-cases /heating-cases/magnesium
+test-heating-cases /heating-cases/splash
+test-heating-cases /heating-cases/pool
+test-heating-cases /heating-cases/water-in-things
+test-heating-cases /heating-cases/boards
 test-condition-water /condition-water/drying
 test-condition-water /condition-water/soaking
 test-condition-water /condition-water/running"

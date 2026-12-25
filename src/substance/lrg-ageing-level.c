@@ -298,12 +298,24 @@ warm_pair (const Pair *pair,
 {
 	LrgAgeingComponent *who[2] = { pair->a, pair->b };
 	const guint         face[2] = { pair->face_a, pair->face_b };
-	const gdouble       by = MIN (values_of (pair->a)[SET_NEIGHBOURS], values_of (pair->b)[SET_NEIGHBOURS]);
-	const gdouble       area[2] = { _lrg_ageing_level_get_area (pair->a), _lrg_ageing_level_get_area (pair->b) };
+	gdouble             by, area[2];
 	guint               i, k;
 
-	if (pair->a->heating == NULL || pair->b->heating == NULL || !(by > 0.0))
+	if (pair->a->heating == NULL || pair->b->heating == NULL)
 		return;
+	/* most of them are as warm as each other: nothing to be reckoned */
+	for (i = 0; i < 2; i++)
+		for (k = 0; k < 2; k++)
+			if (lrg_heating_is_burning (who[i]->heating, k, NULL) ||
+			    fabs (lrg_heating_get_face_temperature (pair->a->heating, i) - lrg_heating_get_face_temperature (pair->b->heating, k)) > 0.1)
+				goto differ;
+	return;
+differ:
+	by = MIN (values_of (pair->a)[SET_NEIGHBOURS], values_of (pair->b)[SET_NEIGHBOURS]);
+	if (!(by > 0.0))
+		return;
+	area[0] = _lrg_ageing_level_get_area (pair->a);
+	area[1] = _lrg_ageing_level_get_area (pair->b);
 	for (i = 0; i < 2; i++)
 		for (k = 0; k < 2; k++)
 		{

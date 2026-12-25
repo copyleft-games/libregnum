@@ -516,7 +516,7 @@ stage_end (Stage *stage)
  * ========================================================================== */
 
 #define PLATE     (0.003)      /* m of steel */
-#define BEAM      (0.038)        /* and of the plank of oak */
+#define BEAM      (0.0365)       /* and of the plank of oak */
 #define PLANK     (1.5)
 #define PLANK_Z   (0.20)
 #define BLOCK_X   (0.42)          /* m of the block of granite on it */
@@ -989,8 +989,8 @@ shore_sky (Stage   *stage,
 	const gdouble day = t / 14.0 - floor (t / 14.0);
 	const gdouble season = cos (2.0 * G_PI * (years - 0.5)) * MIN (0.45 / MAX (pace, 0.05), 1.0);
 	const gdouble high = sin (G_PI * (0.12 + 0.76 * day));
-	const gdouble shower = sin (2.0 * G_PI * t / 11.0 + 1.0);
-	const gfloat  rain = (gfloat) CLAMP ((shower - 0.72) * 6.0, 0.0, 1.0);
+	const gdouble shower = sin (2.0 * G_PI * t / 15.0 + 0.6);
+	const gfloat  rain = (gfloat) CLAMP ((shower - 0.80) * 7.0, 0.0, 1.0);
 	const gfloat  zero[3] = { 0.0f, 12.0f, 0.0f };
 
 	if (sun == NULL)
@@ -1068,7 +1068,7 @@ run_years (Stage *stage)
 		const gdouble years = YEARS * (0.35 * s + 0.65 * s * s);
 		const gdouble pace = YEARS * (0.35 + 1.3 * s) / 55.0;
 		/* closer to the plank when it is about to break */
-		const gfloat  near_ = (gfloat) CLAMP (1.0 - fabs (t - 51.0) / 6.0, 0.0, 1.0);
+		const gfloat  near_ = (gfloat) CLAMP (1.0 - fabs (t - 54.5) / 6.5, 0.0, 1.0);
 		const gfloat  in = near_ * near_ * (3.0f - 2.0f * near_);
 		const gfloat  eye[3] = { -0.35f + 0.55f * (gfloat) (t / FILM_YEARS) - 0.75f * in, 1.72f - 0.30f * in, 5.15f - 1.25f * in };
 		const gfloat  at[3] = { -0.02f - 0.95f * in, 0.62f - 0.10f * in, 0.0f + 0.35f * in };
@@ -1132,7 +1132,7 @@ run_years (Stage *stage)
 			b[0] = '\0';
 		else
 			g_snprintf (b, sizeof b, "of that it needs %.0f %%", 100.0 * lrg_shelf_component_get_strain (shore.plank));
-		caption ("oak plank, 38 mm", a, b, 264);
+		caption ("oak plank, 36 mm", a, b, 264);
 		g_snprintf (a, sizeof a, "stretches %.*f %%", of (shore.chair, "strain-at-break") > 0.1 ? 0 : 1, 100.0 * MAX (of (shore.chair, "strain-at-break"), 0.001));
 		if (shore.broke >= 0.0)
 			g_snprintf (b, sizeof b, "broke after %.0f years", shore.broke);
@@ -1331,7 +1331,7 @@ run_scratch (Stage *stage)
 #define PAPER_H   (0.40f)
 #define FIRE_ENDS (12.0 * 60.0)
 #define DROPS     (7)
-#define OILS      (6)             /* tongues of the oil of a hearth */
+#define OILS      (8)             /* tongues of the oil of a hearth */
 #define OWNS      (4)             /* and of what burns over it */
 #define TRAY_W    (0.60f)         /* m inside of its rims */
 #define TRAY_D    (0.15f)
@@ -1681,7 +1681,7 @@ strip_paint (Strip   *strip,
 
 			c->relief[at] = 0.0f;
 			c->rough[at] = rough[bay];
-			c->metal[at] = bay < 2 ? 0.85f : 0.0f;
+			c->metal[at] = bay == 0 ? 0.85f : bay == 1 ? 0.6f : 0.0f;
 			if (wood)
 			{
 				/* char cracks into scales across the grain, and embers glow in the cracks */
@@ -1813,19 +1813,19 @@ typedef struct
 } Shot;
 
 static const Shot shots[] = {
-	{ 8.0, -2.0, 1.5, -1, { { 0.0f, 1.30f, 4.25f }, { 0.0f, 1.22f, 4.05f } }, { { 0.0f, 0.62f, 0.0f }, { 0.0f, 0.62f, 0.0f } }, "five things, and oil that is lit under them" },
-	{ 13.0, 10.0, 1.0, 4, { { -0.42f, 0.92f, 1.62f }, { -0.25f, 0.88f, 1.42f } }, { { 0.0f, 0.70f, 0.0f }, { 0.0f, 0.68f, 0.0f } }, "a sheet of paper" },
-	{ 14.0, 36.0, 9.0, 3, { { 0.45f, 0.74f, 1.55f }, { 0.20f, 0.66f, 1.42f } }, { { 0.0f, 0.50f, 0.0f }, { 0.0f, 0.42f, 0.0f } }, "a strip of polypropylene, 12 mm" },
-	{ 12.0, 45.0, 15.0, 2, { { -0.55f, 0.98f, 1.50f }, { 0.35f, 0.94f, 1.38f } }, { { 0.0f, 0.66f, 0.0f }, { 0.0f, 0.62f, 0.0f } }, "a beam of oak, 40 mm" },
-	{ 16.0, 226.0, 20.0, 1, { { 0.30f, 0.84f, 1.32f }, { -0.12f, 0.70f, 1.16f } }, { { 0.0f, 0.48f, 0.0f }, { 0.0f, 0.36f, 0.0f } }, "a strip of aluminium, 8 mm" },
-	{ 9.0, 575.0, 16.2, 0, { { 0.55f, 0.96f, 1.45f }, { 0.25f, 0.90f, 1.30f } }, { { 0.0f, 0.58f, 0.0f }, { 0.0f, 0.55f, 0.0f } }, "a strip of steel, 3 mm" },
-	{ 8.0, 733.0, 1.0, 0, { { 0.25f, 0.90f, 1.30f }, { 0.20f, 0.88f, 1.25f } }, { { 0.0f, 0.56f, 0.0f }, { 0.0f, 0.56f, 0.0f } }, "the oil is out, and a glass of water goes over the hot steel" },
-	{ 8.0, 760.0, 60.0, -1, { { 0.5f, 1.35f, 3.95f }, { -0.2f, 1.25f, 4.05f } }, { { 0.0f, 0.50f, 0.0f }, { 0.0f, 0.50f, 0.0f } }, "what is left" }
+	{ 8.0, -2.0, 1.5, -1, { { 0.0f, 1.30f, 4.25f }, { 0.0f, 1.22f, 4.05f } }, { { 0.0f, 0.53f, 0.0f }, { 0.0f, 0.53f, 0.0f } }, "five things, and oil that is lit under them" },
+	{ 13.0, 10.0, 1.0, 4, { { -0.42f, 0.92f, 1.62f }, { -0.25f, 0.88f, 1.42f } }, { { 0.0f, 0.61f, 0.0f }, { 0.0f, 0.59f, 0.0f } }, "a sheet of paper" },
+	{ 14.0, 36.0, 9.0, 3, { { 0.45f, 0.74f, 1.55f }, { 0.20f, 0.66f, 1.42f } }, { { 0.0f, 0.41f, 0.0f }, { 0.0f, 0.33f, 0.0f } }, "a strip of polypropylene, 12 mm" },
+	{ 12.0, 45.0, 15.0, 2, { { -0.55f, 0.98f, 1.50f }, { 0.35f, 0.94f, 1.38f } }, { { 0.0f, 0.57f, 0.0f }, { 0.0f, 0.53f, 0.0f } }, "a beam of oak, 40 mm" },
+	{ 16.0, 226.0, 20.0, 1, { { 0.30f, 0.84f, 1.32f }, { -0.12f, 0.70f, 1.16f } }, { { 0.0f, 0.39f, 0.0f }, { 0.0f, 0.27f, 0.0f } }, "a strip of aluminium, 8 mm" },
+	{ 9.0, 575.0, 16.2, 0, { { 0.55f, 0.96f, 1.45f }, { 0.25f, 0.90f, 1.30f } }, { { 0.0f, 0.49f, 0.0f }, { 0.0f, 0.46f, 0.0f } }, "a strip of steel, 3 mm" },
+	{ 8.0, 733.0, 1.0, 0, { { 0.25f, 0.90f, 1.30f }, { 0.20f, 0.88f, 1.25f } }, { { 0.0f, 0.47f, 0.0f }, { 0.0f, 0.47f, 0.0f } }, "the oil is out, and a glass of water goes over the hot steel" },
+	{ 8.0, 760.0, 60.0, -1, { { 0.5f, 1.35f, 3.95f }, { -0.2f, 1.25f, 4.05f } }, { { 0.0f, 0.41f, 0.0f }, { 0.0f, 0.41f, 0.0f } }, "what is left" }
 };
 
 #define SPLASHED  (735.0)         /* s: when the water comes */
 #define OIL_WATTS (95e3)          /* of the oil of one hearth */
-#define SOOT_BY   (6.0)           /* there is so much more soot in a flame than leaves it: a guess */
+#define SOOT_BY   (3.5)           /* there is so much more soot in a flame than leaves it: a guess */
 #define PASCAL    (2.0)           /* that are full scale in the sound */
 
 static gdouble
@@ -1950,23 +1950,60 @@ feed_air (LrgAirSmoke *air,
 			if (oil)
 			{
 				at[0] = strip->middle + 0.56f * (((gfloat) k + 0.5f) / OILS - 0.5f) + 0.04f * sinf (time * 7.0f + phase) + 0.02f * sinf (time * 17.0f + 3.0f * phase);
-				at[1] = TRAY + 0.045f;
-				at[2] = 0.05f * cosf (time * 9.0f + 2.0f * phase);
+				at[1] = TRAY + 0.02f;
+				at[2] = ((k & 1u) != 0 ? 0.04f : -0.04f) + 0.03f * cosf (time * 9.0f + 2.0f * phase);
 				watts = OIL_WATTS * hearth / OILS;
 				/* 45 MJ/kg, four hundredths of it soot */
 				soot = watts / 45e6 * 0.04;
 			}
 			else
 			{
-				const guint place = (guint) ((k - OILS + 0.5) / OWNS * COLUMNS);
-				/* the paper burns along its edge, the plastic in its tray too */
-				const gboolean in_tray = strip->below > 0.0 && (k & 1u) != 0;
+				/* the first of them where the strip burns, the others in the tray when that does */
+				const guint    n = i == BAYS - 1 ? 1 : strip->below > 0.0 ? OWNS / 2 : OWNS;
+				const guint    q = k - OILS;
+				const gboolean in_tray = i != BAYS - 1 && q >= n;
 
-				at[0] = i == BAYS - 1 ? strip->middle + PAPER_W * ((k - OILS + 0.5f) / OWNS - 0.5f) : strip_x (strip, place);
-				at[1] = in_tray ? TRAY + 0.05f : i == BAYS - 1 ? strip->edge : strip->y[place] + 0.03f;
+				watts = 0.0;
 				at[2] = 0.05f * cosf (time * 8.0f + 2.0f * phase);
-				watts = (own + strip->below) / OWNS;
-				soot = strip->soot * LONG * DEEP / OWNS;
+				if (i == BAYS - 1)
+				{
+					/* paper burns along its edge */
+					at[0] = strip->middle + PAPER_W * ((q + 0.5f) / OWNS - 0.5f) + 0.03f * sinf (time * 6.0f + phase);
+					at[1] = strip->edge;
+					watts = own / OWNS;
+				}
+				else if (in_tray)
+				{
+					const gfloat far = 0.5f * (gfloat) MIN (sqrt (lrg_melt_pool_get_area (strip->puddle) * TRAY_W / TRAY_D), TRAY_W);
+
+					at[0] = strip->middle + ((q & 1u) != 0 ? 0.5f : -0.5f) * far + 0.02f * sinf (time * 6.0f + phase);
+					at[1] = TRAY + 0.02f;
+					watts = strip->below / (OWNS - n);
+				}
+				else
+				{
+					const guint first = q * COLUMNS / n, last = (q + 1) * COLUMNS / n;
+					gdouble     most = -1.0;
+					guint       c, f, place = (first + last) / 2;
+
+					for (c = first; c < last; c++)
+						for (f = 0; f < 2; f++)
+						{
+							gdouble here = 0.0;
+
+							if (!lrg_heating_is_burning (strip->parts[c], f, &here))
+								continue;
+							watts += here * LONG * DEEP / COLUMNS;
+							if (here > most)
+							{
+								most = here;
+								place = c;
+							}
+						}
+					at[0] = strip_x (strip, place) + 0.02f * sinf (time * 6.0f + phase);
+					at[1] = strip->y[place] + 0.02f;
+				}
+				soot = own + strip->below > 0.0 ? strip->soot * LONG * DEEP * watts / (own + strip->below) : 0.0;
 			}
 			lrg_air_smoke_set_source (air, oil ? strip->oil[k] : strip->own[k - OILS], at, (gfloat) (SOOT_BY * soot * swell * 1.6), (gfloat) (watts * swell * 1.6));
 		}
@@ -2130,11 +2167,25 @@ run_fire (Stage *stage)
 	gboolean             goes_on = TRUE;
 	guint                s, i, k;
 
+	/* the air looks at its place now, while the hall is empty: flames go round nothing here, but
+	 * what stands in them is seen before them and behind */
+	BeginDrawing ();
+	lrg_world3d_step (stage->world, 1.0f / 60.0f);
+	EndDrawing ();
+	air = flow != NULL ? lrg_air_flow_component_get_smoke (flow) : NULL;
 	lay_quay (stage, &floor);
 	lrg_material_set_base_color (floor.material, 0.42f, 0.40f, 0.38f, 1.0f);
 	hearths_furnish (stage);
 	for (i = 0; i < BAYS; i++)
 		strip_open (stage, &all[i], i);
+	if (air != NULL)
+	{
+		lrg_air_smoke_set_center (air, middle);
+		g_object_set (air, "swirl", 1.2f, "mixing", 0.08f, NULL);
+		for (i = 0; i < BAYS; i++)
+			for (k = 0; k < OILS + OWNS; k++)
+				*(k < OILS ? &all[i].oil[k] : &all[i].own[k - OILS]) = lrg_air_smoke_add_source (air, middle, k < OILS ? 0.034f : 0.04f, NULL, 0.0f, 0.0f);
+	}
 	for (s = 0; s < G_N_ELEMENTS (shots) && goes_on; began += shots[s].lasts, s++)
 	{
 		const Shot *shot = &shots[s];
@@ -2151,14 +2202,6 @@ run_fire (Stage *stage)
 		{
 			BeginDrawing ();
 			lrg_world3d_step (stage->world, 1.0f / 60.0f);
-			if (air == NULL && (air = lrg_air_flow_component_get_smoke (flow)) != NULL)
-			{
-				lrg_air_smoke_set_center (air, middle);
-				g_object_set (air, "swirl", 1.2f, "mixing", 0.08f, NULL);
-				for (i = 0; i < BAYS; i++)
-					for (k = 0; k < OILS + OWNS; k++)
-						*(k < OILS ? &all[i].oil[k] : &all[i].own[k - OILS]) = lrg_air_smoke_add_source (air, middle, 0.05f, NULL, 0.0f, 0.0f);
-			}
 			if (air != NULL)
 			{
 				lrg_air_smoke_set_look (air, 0.25f, 0.22f, 0.20f, 96);
@@ -2167,6 +2210,8 @@ run_fire (Stage *stage)
 			}
 			EndDrawing ();
 		}
+		if (stage->hidden && air == NULL && stage->from < began + shot->lasts)
+			g_printerr ("ageing: no air to burn in\n");
 		for (frame = 0; frame < frames && goes_on; frame++)
 		{
 			const gdouble t = began + frame / 60.0;

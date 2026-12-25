@@ -80,6 +80,8 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =burning-rate= | kg/(m2 s) | 0.0001 kg/(m2 s) | 0.2 kg/(m2 s) | what a burning face loses |
 | =char-share= |  | 0 | 1 | of its mass that stays as char |
 | =ash-share= |  | 0 | 1 | of its mass that stays when all is burnt |
+| =burning-gain= |  | 1 | 4 | kg of oxide by kg of a metal that burns to it; above 1: it burns as metals do |
+| =oxide-smoke-share= |  | 0 | 1 | of that oxide that goes off as smoke |
 | =soot-share= |  | 0 | 0.3 | of its mass that goes off as soot |
 | =slag-share= |  | 0 | 1 | of its mass that stays as slag when it melts |
 | =flame-color= | a colour |  |  | of its flames |
@@ -98,7 +100,7 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =rot-rate= | 1/s | 0 1/s | 31.5576 1/year | share of its mass lost when damp, warm and in air |
 |--+--+--+--+--|
 | /burning/ | | | | |
-| =bound-water= |  | 0 | 0.3 | kg of water by kg of dry material that its density and its other numbers have in them |
+| =bound-water= |  | 0 | 6 | kg of water by kg of dry material that its density and its other numbers have in them |
 | =pyrolysis-heat= | J/kg | -2 MJ/kg | 5 MJ/kg | to take a hot kilogram apart into gas and char |
 | =pyrolysis-energy= | J/mol | 50000 J/mol | 500000 J/mol | Arrhenius' energy of that |
 | =oxide-growth= | m2/s | 0 m2/s | 1e-06 m2/s | of the oxide heat makes: half its thickness squared in a second |
@@ -117,6 +119,7 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =corrosion-hot= | 1/K | -0.1 1/K | 0.3 1/K | and how it falls for each degree over that |
 | =pitting-rate= | m/s | 0 m/s | 31.5576 mm/year | how deep the deepest pit is after a year in the warm sea |
 | =pitting-point= | K | -23.15 C | 126.85 C | below it there are no pits |
+| =pitting-air-share= |  | 0 | 1 | how much of that salty air makes of it |
 | =rust-gain= |  | 1 | 4 | kg of rust or patina for a kg of metal |
 | =rust-washes= |  | 0 | 1 | share of it that rain takes along |
 | =rust-turns= | m | 0.1 um | 10 mm | so much metal lost until its rust has the old colour |
@@ -125,6 +128,7 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 |--+--+--+--+--|
 | /years/ | | | | |
 | =rot-delay= | s | 0 s | 1e+10 s | damp and warm for so long before rot shows |
+| =borer-rate= | 1/s | 0 1/s | 31.5576 1/year | share of it that shipworms eat in the warm sea |
 | =sun-dose= | J/m2 | 1e+07 J/m2 | 1e+12 J/m2 | sunlight until it stretches half as far |
 | =sun-energy= | J/mol | 0 J/mol | 300000 J/mol | Arrhenius' energy of that |
 | =ageing-life= | s | 1e+06 s | 1e+12 s | at 23 C in the air until it stretches half as far |

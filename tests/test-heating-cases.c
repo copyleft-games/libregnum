@@ -370,6 +370,37 @@ test_pool (void)
 	}
 }
 
+/* A pool goes by settings of its own, and does nothing where heat is off. */
+static void
+test_pool_settings (void)
+{
+	guint i;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgMeltPool)       pool = lrg_melt_pool_new (get ("polypropylene"), 0.0);
+		g_autoptr(LrgAgeingSettings) own = lrg_ageing_settings_new (NULL);
+		LrgHeatBooks                 b;
+		LrgHeatFace                  f;
+
+		lrg_ageing_settings_set (own, "heat", i == 2 ? 0.0 : 1.0);
+		if (i == 1)
+			lrg_ageing_settings_set (own, "burning", 0.0);
+		lrg_melt_pool_set_settings (pool, own);
+		lrg_heat_face_init (&f, 1200.0, 25.0);
+		f.flame = TRUE;
+		lrg_melt_pool_set_around (pool, &f, 293.15, 10.0);
+		lrg_melt_pool_add (pool, 0.1, 620.0, TRUE);
+		lrg_melt_pool_advance (pool, 30.0);
+		lrg_heating_get_books (lrg_melt_pool_get_heating (pool), &b);
+		g_assert_true ((b.burnt > 0.0) == (i == 0));
+		g_assert_true (i == 0 || (b.smoke > 0.0) == (i == 1));
+		g_assert_cmpfloat_with_epsilon (lrg_melt_pool_get_mass (pool, NULL) + lrg_melt_pool_get_area (pool) * (b.burnt + b.smoke), 0.1, 1e-9);
+		/* the ones of the game again */
+		lrg_melt_pool_set_settings (pool, NULL);
+	}
+}
+
 /* ==========================================================================
  * Limits
  * ========================================================================== */
@@ -537,6 +568,7 @@ main (int   argc,
 	g_test_add_func ("/heating-cases/magnesium-in-a-room", test_magnesium_in_a_room);
 	g_test_add_func ("/heating-cases/splash", test_splash);
 	g_test_add_func ("/heating-cases/pool", test_pool);
+	g_test_add_func ("/heating-cases/pool-settings", test_pool_settings);
 	g_test_add_func ("/heating-cases/steps", test_steps);
 	g_test_add_func ("/heating-cases/nonsense", test_nonsense);
 	g_test_add_func ("/heating-cases/water-in-things", test_water_in_things);
