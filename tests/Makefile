@@ -198,6 +198,7 @@ TEST_SOURCES := \
 	test-liquid-tension.c \
 	test-liquid-cling.c \
 	test-wound.c \
+	test-blood.c \
 	test-surface-drops.c \
 	test-surface-drops-level.c \
 	test-liquid-sound.c \

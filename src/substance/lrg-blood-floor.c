@@ -1,0 +1,1848 @@
+/* lrg-blood-floor.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Pools are kept in spots of 5 mm, in tiles that are made where something is: water
+ * and what is dissolved in it by square metre, which flow together down the slope of
+ * their surface (a thick film, 1 / 3 of h^3 g / nu) and onto dry floor only where they
+ * are deeper than its contact angle holds.  Stains of drops and prints are kept as
+ * shapes: a few bytes each, sharp from near.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../graphics/lrg-hash-noise-private.h"
+#include "lrg-blood.h"
+#include "lrg-substance-library.h"
+#include "lrg-wound-private.h"
+#include "lrg-wound-settings-private.h"
+
+#define N         (128)                          /* spots along a tile */
+#define CELL      ((gfloat) (LRG_BLOOD_TILE / N))
+#define CELL_AREA (CELL * CELL)
+#define DENSITY   (1060.0f)
+#define FLOW      (3.6e5f)                       /* g / 3 nu, 1/(m s), at 9 mPa s: slow blood is thicker */
+#define WET       (0.02f)                        /* kg/m2: less is not a pool */
+#define MOST_TILES (256u)
+#define SAVE_FORMAT "(yddddda(iiayayayayay)a(dddddddddyyu))"
+
+typedef struct
+{
+	gint    ix;
+	gint    iz;
+	gfloat  water[N * N];     /* kg/m2 */
+	gfloat  solid[N * N];
+	gfloat  sunk_water[N * N];
+	gfloat  sunk_solid[N * N];
+	gfloat  age[N * N];       /* s, the mean of what is there */
+	guint8  row[N];           /* something is in it or beside it */
+	gfloat  height[N * N];    /* m, of the bare floor: always the same ones */
+	gfloat  hold[N * N];      /* kg/m2 that stand there before they run on */
+	guint   version;
+	gdouble shown_for;        /* s since the version changed */
+	gdouble quiet;            /* s nothing came or moved */
+	gboolean flat;            /* over the limit: it dries, and flows no more */
+	guint64 born;
+} Tile;
+
+typedef enum { STAIN_DROP, STAIN_SOLE, STAIN_HAND, STAIN_SMEAR } StainKind;
+
+typedef struct
+{
+	gfloat  u;                /* m on the plane */
+	gfloat  v;
+	gfloat  half[2];          /* m along and across */
+	gfloat  turn;             /* radians */
+	gfloat  water;            /* kg */
+	gfloat  solid;
+	gfloat  speed;            /* m/s it landed with */
+	gdouble born;             /* on the clock of the floor */
+	guint32 seed;
+	guint8  kind;
+	guint8  skew;             /* 0 round .. 255 a long tail */
+} Stain;
+
+struct _LrgBloodFloor
+{
+	GObject           parent_instance;
+
+	LrgWoundSettings *settings;
+	gfloat            origin[3];
+	gfloat            normal[3];
+	gfloat            along[3];
+	gfloat            across[3];
+	gboolean          level;
+
+	gfloat            capacity;       /* kg/m2 */
+	gfloat            uptake;         /* kg/(m2 s^1/2) */
+	gfloat            spread;         /* m2/s in it */
+	gfloat            hold;           /* kg/m2 that stand before they run on */
+	gfloat            under[3];       /* its colour */
+	gfloat            rough;          /* 0 .. 1: how ragged edges are */
+	gfloat            joints[2];
+	gfloat            joint_width;
+	gfloat            joint_depth;
+	gdouble           drying;         /* kg/(m2 s) of a wide wet surface */
+
+	GPtrArray        *tiles;
+	GHashTable       *index;          /* (ix, iz) packed -> Tile */
+	GArray           *stains;
+	guint             first_stain;    /* the oldest, when the ring is full */
+	gdouble           clock;
+	guint64           last;
+	LrgBloodTotals    totals;
+};
+
+G_DEFINE_FINAL_TYPE (LrgBloodFloor, lrg_blood_floor, G_TYPE_OBJECT)
+
+GType
+lrg_blood_print_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_BLOOD_PRINT_SOLE, "LRG_BLOOD_PRINT_SOLE", "sole" }, { LRG_BLOOD_PRINT_HAND, "LRG_BLOOD_PRINT_HAND", "hand" },
+			{ LRG_BLOOD_PRINT_SMEAR, "LRG_BLOOD_PRINT_SMEAR", "smear" }, { 0, NULL, NULL }
+		};
+
+		g_once_init_leave (&type, g_enum_register_static ("LrgBloodPrint", values));
+	}
+	return (GType) type;
+}
+
+/* ==========================================================================
+ * Chance
+ * ========================================================================== */
+
+static gfloat
+chance (gint    x,
+        gint    y,
+        guint32 seed)
+{
+	return (gfloat) (lrg_hash_mix ((guint32) x * 0x8da6b343U ^ (guint32) y * 0xd8163841U ^ seed * 0xcb1ab31fU) >> 8) / 16777216.0f;
+}
+
+/* smooth, -1 .. 1, one hill each unit */
+static gfloat
+noise (gfloat  x,
+       gfloat  y,
+       guint32 seed)
+{
+	const gfloat fx = floorf (x);
+	const gfloat fy = floorf (y);
+	const gint   ix = (gint) fx;
+	const gint   iy = (gint) fy;
+	gfloat       u = x - fx;
+	gfloat       v = y - fy;
+
+	u = u * u * (3.0f - 2.0f * u);
+	v = v * v * (3.0f - 2.0f * v);
+	return 2.0f * ((1.0f - v) * ((1.0f - u) * chance (ix, iy, seed) + u * chance (ix + 1, iy, seed))
+	               + v * ((1.0f - u) * chance (ix, iy + 1, seed) + u * chance (ix + 1, iy + 1, seed))) - 1.0f;
+}
+
+static void lay_floors (LrgBloodFloor *self);
+
+/* ==========================================================================
+ * Object
+ * ========================================================================== */
+
+static void
+lrg_blood_floor_finalize (GObject *object)
+{
+	LrgBloodFloor *self = LRG_BLOOD_FLOOR (object);
+
+	g_clear_object (&self->settings);
+	g_hash_table_unref (self->index);
+	g_ptr_array_unref (self->tiles);
+	g_array_unref (self->stains);
+	G_OBJECT_CLASS (lrg_blood_floor_parent_class)->finalize (object);
+}
+
+static void
+lrg_blood_floor_class_init (LrgBloodFloorClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = lrg_blood_floor_finalize;
+}
+
+static void
+lrg_blood_floor_init (LrgBloodFloor *self)
+{
+	self->tiles = g_ptr_array_new_with_free_func (g_free);
+	self->index = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	self->stains = g_array_new (FALSE, FALSE, sizeof (Stain));
+	self->drying = 2.9e-5;      /* 22 degrees, half as damp as it can be, a still room */
+	(void) lrg_blood_floor_set_material (self, "tile");
+}
+
+LrgBloodFloor *
+lrg_blood_floor_new (const gfloat *origin,
+                     const gfloat *normal)
+{
+	LrgBloodFloor *self = g_object_new (LRG_TYPE_BLOOD_FLOOR, NULL);
+	gfloat         length;
+	guint          k;
+
+	g_return_val_if_fail (origin != NULL && normal != NULL, self);
+
+	length = sqrtf (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+	for (k = 0; k < 3; k++)
+	{
+		self->origin[k] = isfinite (origin[k]) ? origin[k] : 0.0f;
+		self->normal[k] = length > 1e-6f && isfinite (length) ? normal[k] / length : k == 1 ? 1.0f : 0.0f;
+	}
+	/* along x where that lies in it, else along z */
+	{
+		const gfloat axis[3] = { fabsf (self->normal[0]) < 0.9f ? 1.0f : 0.0f, 0.0f, fabsf (self->normal[0]) < 0.9f ? 0.0f : 1.0f };
+		const gfloat d = axis[0] * self->normal[0] + axis[2] * self->normal[2];
+
+		for (k = 0; k < 3; k++)
+			self->along[k] = axis[k] - d * self->normal[k];
+		length = sqrtf (self->along[0] * self->along[0] + self->along[1] * self->along[1] + self->along[2] * self->along[2]);
+		for (k = 0; k < 3; k++)
+			self->along[k] /= length;
+	}
+	/* on a floor: x and z */
+	self->across[0] = self->along[1] * self->normal[2] - self->along[2] * self->normal[1];
+	self->across[1] = self->along[2] * self->normal[0] - self->along[0] * self->normal[2];
+	self->across[2] = self->along[0] * self->normal[1] - self->along[1] * self->normal[0];
+	self->level = self->normal[1] > 0.94f;
+	return self;
+}
+
+void
+lrg_blood_floor_set_settings (LrgBloodFloor    *self,
+                              LrgWoundSettings *settings)
+{
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self));
+	g_set_object (&self->settings, settings);
+}
+
+void
+lrg_blood_floor_set_substance (LrgBloodFloor       *self,
+                               LrgSubstanceAskFunc  ask,
+                               gpointer             substance)
+{
+	gdouble density;
+	gdouble capacity;
+	gdouble uptake;
+	gdouble angle;
+	gdouble deep;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self) && ask != NULL);
+
+	density = ask (substance, "density", NAN, NAN, NAN);
+	capacity = ask (substance, "water-capacity", NAN, NAN, NAN);
+	uptake = ask (substance, "water-uptake", NAN, NAN, NAN);
+	angle = ask (substance, "water-angle", NAN, NAN, NAN);
+	density = density > 0.0 && isfinite (density) ? density : 2000.0;
+	capacity = capacity > 0.0 && isfinite (capacity) ? capacity : 0.0;
+	uptake = uptake > 0.0 && isfinite (uptake) ? uptake : 0.0;
+	/* it goes some millimetres deep before it sets, further where it goes fast; the pile
+	 * of a carpet is open from above: guesses */
+	deep = CLAMP (uptake * 0.2, 2e-4, 0.02);
+	if (capacity > 0.9)
+	{
+		deep = 0.006;
+		uptake *= 6.0;
+	}
+	self->capacity = (gfloat) (capacity * density * deep);
+	self->uptake = (gfloat) (uptake * LRG_BLOOD_BY_WATER);
+	self->spread = (gfloat) (capacity > 0.0 ? CLAMP (uptake * uptake / (capacity * density * capacity * density) / 0.45, 0.0, 1e-5)
+	                                          * LRG_BLOOD_BY_WATER * LRG_BLOOD_BY_WATER : 0.0);
+	/* 2 lc sin (a / 2): blood on something smooth has 36 degrees; by how much worse than
+	 * tile water wets it more */
+	angle = _lrg_wound_settings_k (self->settings, WOUND_K_POOL_ANGLE) + (isfinite (angle) ? 0.5 * MAX (angle - 60.0, 0.0) : 0.0);
+	self->hold = (gfloat) (2.0 * 2.337e-3 * sin (0.5 * CLAMP (angle, 5.0, 170.0) * G_PI / 180.0) * DENSITY);
+	self->rough = (gfloat) CLAMP (uptake * 4.0, 0.0, 1.0);
+	lay_floors (self);
+}
+
+static void
+color_of (LrgSubstance *substance,
+          gfloat       *out)
+{
+	gfloat rgba[4] = { 0.5f, 0.5f, 0.5f, 1.0f };
+	guint  k;
+
+	(void) lrg_substance_get_color (substance, lrg_substance_property_find ("color"), rgba);
+	for (k = 0; k < 3; k++)
+		out[k] = rgba[k] <= 0.04045f ? rgba[k] / 12.92f : powf ((rgba[k] + 0.055f) / 1.055f, 2.4f);
+}
+
+gboolean
+lrg_blood_floor_set_material (LrgBloodFloor *self,
+                              const gchar   *name)
+{
+	LrgSubstance *substance;
+
+	g_return_val_if_fail (LRG_IS_BLOOD_FLOOR (self), FALSE);
+
+	substance = name != NULL ? lrg_substance_library_get (lrg_substance_library_get_default (), name, NULL) : NULL;
+	if (substance == NULL)
+		return FALSE;
+	lrg_blood_floor_set_substance (self, lrg_substance_ask, substance);
+	color_of (substance, self->under);
+	return TRUE;
+}
+
+void
+lrg_blood_floor_set_joints (LrgBloodFloor *self,
+                            const gfloat  *spacing,
+                            gdouble        width,
+                            gdouble        depth)
+{
+	guint k;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self) && spacing != NULL);
+	for (k = 0; k < 2; k++)
+		self->joints[k] = isfinite (spacing[k]) && spacing[k] > 0.01f ? spacing[k] : 0.0f;
+	self->joint_width = (gfloat) (isfinite (width) ? CLAMP (width, 0.0, 0.1) : 0.0);
+	self->joint_depth = (gfloat) (isfinite (depth) ? CLAMP (depth, 0.0, 0.1) : 0.0);
+	lay_floors (self);
+}
+
+void
+lrg_blood_floor_set_air (LrgBloodFloor *self,
+                         gdouble        difference,
+                         gdouble        transfer)
+{
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self));
+	if (isfinite (difference * transfer))
+		self->drying = CLAMP (difference * transfer, 0.0, 1.0);
+}
+
+/* ==========================================================================
+ * Tiles
+ * ========================================================================== */
+
+/* How high the floor is there, m: no floor is level, and joints are low. */
+static gfloat
+height_at (LrgBloodFloor *self,
+           gint           x,
+           gint           y)
+{
+	const gfloat u = ((gfloat) x + 0.5f) * CELL;
+	const gfloat v = ((gfloat) y + 0.5f) * CELL;
+	gfloat       z = 4.5e-4f * noise (u / 0.31f, v / 0.31f, 11) + 1.6e-4f * noise (u / 0.083f, v / 0.083f, 12)
+	                 + 3e-4f * self->rough * noise (u / 0.02f, v / 0.02f, 13);
+	guint        k;
+
+	for (k = 0; k < 2; k++)
+		if (self->joints[k] > 0.0f)
+		{
+			const gfloat w = k == 0 ? u : v;
+			const gfloat far = fabsf (w - self->joints[k] * roundf (w / self->joints[k]));
+
+			if (far < 0.5f * MAX (self->joint_width, CELL))
+				z -= MIN (self->joint_depth, 1e-3f) * MIN (1.0f, self->joint_width / CELL + 0.3f);
+		}
+	return z;
+}
+
+static gfloat
+hold_at (LrgBloodFloor *self,
+         gint           x,
+         gint           y)
+{
+	/* an edge sticks more here than there */
+	return self->hold * (1.0f + (0.14f + 0.3f * self->rough) * noise ((gfloat) x * 0.23f, (gfloat) y * 0.23f, 21)
+	                     + 0.20f * noise ((gfloat) x * 0.09f, (gfloat) y * 0.09f, 22));
+}
+
+static void
+lay_floor (LrgBloodFloor *self,
+           Tile          *tile)
+{
+	gint x;
+	gint y;
+
+	for (y = 0; self->level && y < N; y++)
+		for (x = 0; x < N; x++)
+		{
+			tile->height[y * N + x] = height_at (self, tile->ix * N + x, tile->iz * N + y);
+			tile->hold[y * N + x] = hold_at (self, tile->ix * N + x, tile->iz * N + y);
+		}
+}
+
+/* What the floor is made of changed. */
+static void
+lay_floors (LrgBloodFloor *self)
+{
+	guint i;
+
+	for (i = 0; i < self->tiles->len; i++)
+		lay_floor (self, g_ptr_array_index (self->tiles, i));
+}
+
+static Tile *
+tile_at (LrgBloodFloor *self,
+         gint           ix,
+         gint           iz,
+         gboolean       make)
+{
+	const gint64 key = ((gint64) ix << 32) | (guint32) iz;
+	Tile        *tile = g_hash_table_lookup (self->index, &key);
+
+	if (tile != NULL || !make || self->tiles->len >= MOST_TILES)
+		return tile;
+	tile = g_new0 (Tile, 1);
+	tile->ix = ix;
+	tile->iz = iz;
+	tile->born = ++self->last;
+	tile->version = 1;
+	lay_floor (self, tile);
+	g_ptr_array_add (self->tiles, tile);
+	g_hash_table_insert (self->index, g_memdup2 (&key, sizeof key), tile);
+	return tile;
+}
+
+static void
+onto_plane (LrgBloodFloor *self,
+            const gfloat  *p,
+            gfloat        *u,
+            gfloat        *v)
+{
+	gfloat q[3];
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+		q[k] = p[k] - self->origin[k];
+	*u = q[0] * self->along[0] + q[1] * self->along[1] + q[2] * self->along[2];
+	*v = q[0] * self->across[0] + q[1] * self->across[1] + q[2] * self->across[2];
+}
+
+/* The spot (x, y) counted over all tiles. */
+static Tile *
+spot_at (LrgBloodFloor *self,
+         gint           x,
+         gint           y,
+         gboolean       make,
+         guint         *cell)
+{
+	const gint ix = x >= 0 ? x / N : -((-x + N - 1) / N);
+	const gint iz = y >= 0 ? y / N : -((-y + N - 1) / N);
+
+	*cell = (guint) (y - iz * N) * N + (guint) (x - ix * N);
+	return tile_at (self, ix, iz, make);
+}
+
+static void
+add_to_spot (LrgBloodFloor *self,
+             Tile          *tile,
+             guint          cell,
+             gfloat         water,
+             gfloat         solid,
+             gfloat         age)
+{
+	const gfloat was = tile->water[cell] + tile->solid[cell];
+	const gfloat more = water + solid;
+
+	if (!(more > 0.0f))
+		return;
+	tile->age[cell] = (tile->age[cell] * was + age * more) / (was + more);
+	tile->water[cell] += water;
+	tile->solid[cell] += solid;
+	tile->row[cell / N] = 1;
+	tile->quiet = 0.0;
+}
+
+/* Puts kg in a disc of the grid; what finds no tile is counted as taken away. */
+static void
+add_disc (LrgBloodFloor *self,
+          gfloat         u,
+          gfloat         v,
+          gfloat         radius,
+          gfloat         water,
+          gfloat         solid,
+          gfloat         age)
+{
+	const gfloat reach = MAX (radius, 0.6f * CELL);
+	const gint   x0 = (gint) floorf ((u - reach) / CELL);
+	const gint   x1 = (gint) floorf ((u + reach) / CELL);
+	const gint   y0 = (gint) floorf ((v - reach) / CELL);
+	const gint   y1 = (gint) floorf ((v + reach) / CELL);
+	gfloat       sum = 0.0f;
+	gint         x;
+	gint         y;
+	guint        turn;
+
+	for (turn = 0; turn < 2; turn++)
+		for (y = y0; y <= y1; y++)
+			for (x = x0; x <= x1; x++)
+			{
+				const gfloat du = ((gfloat) x + 0.5f) * CELL - u;
+				const gfloat dv = ((gfloat) y + 0.5f) * CELL - v;
+				const gfloat w = MAX (1.0f - (du * du + dv * dv) / (reach * reach), 0.0f) + 1e-4f;
+				guint        cell;
+				Tile        *tile;
+
+				if (turn == 0)
+				{
+					sum += w;
+					continue;
+				}
+				tile = spot_at (self, x, y, TRUE, &cell);
+				if (tile != NULL)
+					add_to_spot (self, tile, cell, water * w / sum / CELL_AREA, solid * w / sum / CELL_AREA, age);
+				else
+					self->totals.taken += (water + solid) * w / sum;
+			}
+}
+
+/* ==========================================================================
+ * Stains
+ * ========================================================================== */
+
+static void
+touch_around (LrgBloodFloor *self,
+              const Stain   *stain,
+              gboolean       make)
+{
+	const gfloat reach = 1.6f * MAX (stain->half[0], stain->half[1]) + 0.004f;
+	const gint   x0 = (gint) floorf ((stain->u - reach) / (gfloat) LRG_BLOOD_TILE);
+	const gint   x1 = (gint) floorf ((stain->u + reach) / (gfloat) LRG_BLOOD_TILE);
+	const gint   y0 = (gint) floorf ((stain->v - reach) / (gfloat) LRG_BLOOD_TILE);
+	const gint   y1 = (gint) floorf ((stain->v + reach) / (gfloat) LRG_BLOOD_TILE);
+	gint         x;
+	gint         y;
+
+	for (y = y0; y <= y1; y++)
+		for (x = x0; x <= x1; x++)
+		{
+			Tile *tile = tile_at (self, x, y, make);
+
+			if (tile != NULL)
+			{
+				tile->version++;
+				tile->shown_for = 0.0;
+			}
+		}
+}
+
+static void
+add_stain (LrgBloodFloor *self,
+           const Stain   *stain)
+{
+	const guint most = _lrg_wound_settings_limit (self->settings, WOUND_LIMIT_STAINS);
+
+	if (self->stains->len < most)
+	{
+		g_array_append_val (self->stains, *stain);
+	}
+	else
+	{
+		/* the oldest goes; what it held is gone with it, as if somebody had wiped it */
+		Stain *old = &g_array_index (self->stains, Stain, self->first_stain % self->stains->len);
+
+		touch_around (self, old, FALSE);
+		self->totals.taken += old->water + old->solid;
+		*old = *stain;
+		self->first_stain = (self->first_stain + 1) % self->stains->len;
+	}
+	touch_around (self, stain, TRUE);
+}
+
+/* The mass of the pool at a place, kg/m2. */
+static gfloat
+pool_at (LrgBloodFloor *self,
+         gfloat         u,
+         gfloat         v)
+{
+	guint cell;
+	Tile *tile = spot_at (self, (gint) floorf (u / CELL), (gint) floorf (v / CELL), FALSE, &cell);
+
+	return tile != NULL ? tile->water[cell] + tile->solid[cell] : 0.0f;
+}
+
+void
+lrg_blood_floor_add_drop (LrgBloodFloor *self,
+                          const gfloat  *position,
+                          const gfloat  *velocity,
+                          gdouble        volume)
+{
+	const gdouble solids = _lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS);
+	Stain         stain;
+	gfloat        fast;
+	gfloat        down;
+	gfloat        a;
+	gfloat        b;
+	gdouble       width;
+	gdouble       length;
+	gfloat        mass;
+	guint         i;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self) && position != NULL && velocity != NULL);
+
+	if (!(volume > 0.0) || !isfinite (volume) || !isfinite (position[0] + position[1] + position[2]))
+		return;
+	volume = MIN (volume, 1.0);
+	mass = (gfloat) (volume * DENSITY);
+	self->totals.added += mass;
+	memset (&stain, 0, sizeof stain);
+	onto_plane (self, position, &stain.u, &stain.v);
+	fast = sqrtf (velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
+	if (!isfinite (fast))
+		fast = 0.0f;
+	down = fast > 1e-4f ? fabsf (velocity[0] * self->normal[0] + velocity[1] * self->normal[1] + velocity[2] * self->normal[2]) / fast : 1.0f;
+	a = velocity[0] * self->along[0] + velocity[1] * self->along[1] + velocity[2] * self->along[2];
+	b = velocity[0] * self->across[0] + velocity[1] * self->across[1] + velocity[2] * self->across[2];
+
+	/* onto a pool */
+	if (self->level && pool_at (self, stain.u, stain.v) > 0.25f * self->hold)
+	{
+		add_disc (self, stain.u, stain.v, 0.006f, mass * (gfloat) (1.0 - solids), mass * (gfloat) solids, 0.0f);
+		return;
+	}
+	/* onto stains that are wet: more than some drops at one place are a pool */
+	if (self->level)
+	{
+		const gfloat go = 0.85f;     /* the shape of what was there stays below it */
+		gfloat       there = 0.0f;
+		guint        turn;
+
+		for (turn = 0; turn < 2; turn++)
+		{
+			for (i = 0; i < self->stains->len; i++)
+			{
+				Stain       *old = &g_array_index (self->stains, Stain, i);
+				const gfloat du = old->u - stain.u;
+				const gfloat dv = old->v - stain.v;
+				const gfloat r2 = old->half[0] * old->half[1];
+
+				if (old->kind != STAIN_DROP || du * du + dv * dv > r2 || old->water < 0.4f * (old->water + old->solid))
+					continue;
+				if (turn == 0)
+				{
+					there += (old->water + old->solid) / ((gfloat) G_PI * r2);
+					continue;
+				}
+				add_disc (self, old->u, old->v, 0.9f * sqrtf (r2), old->water * go, old->solid * go, (gfloat) (self->clock - old->born));
+				old->water *= 1.0f - go;
+				old->solid *= 1.0f - go;
+				touch_around (self, old, TRUE);
+			}
+			if (!(there > 0.30f * self->hold))
+				break;
+		}
+		if (turn == 2)
+		{
+			add_disc (self, stain.u, stain.v, 0.006f, mass * (gfloat) (1.0 - solids), mass * (gfloat) solids, 0.0f);
+			return;
+		}
+	}
+	lrg_blood_get_stain (volume, fast, asin (CLAMP (down, 0.0f, 1.0f)), &width, &length);
+	/* threads take from the edge: a stain on cloth or a rough floor is smaller */
+	stain.half[0] = 0.5f * (gfloat) (length * (1.0 - 0.25 * self->rough));
+	stain.half[1] = 0.5f * (gfloat) (width * (1.0 - 0.25 * self->rough));
+	stain.turn = atan2f (b, a);
+	stain.speed = fast * down;
+	stain.skew = (guint8) (255.0f * CLAMP (1.0f - down, 0.0f, 1.0f));
+	stain.water = mass * (gfloat) (1.0 - solids);
+	stain.solid = mass * (gfloat) solids;
+	stain.born = self->clock;
+	stain.seed = lrg_hash_mix ((guint32) ++self->last * 2654435761U ^ (guint32) (gint) (stain.u * 1e4f));
+	add_stain (self, &stain);
+}
+
+void
+lrg_blood_floor_pour (LrgBloodFloor *self,
+                      const gfloat  *position,
+                      gdouble        radius,
+                      gdouble        volume)
+{
+	const gdouble solids = _lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS);
+	gfloat        u;
+	gfloat        v;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self) && position != NULL);
+
+	if (!(volume > 0.0) || !isfinite (volume) || !isfinite (position[0] + position[1] + position[2]))
+		return;
+	volume = MIN (volume, 1.0);
+	onto_plane (self, position, &u, &v);
+	self->totals.added += volume * DENSITY;
+	add_disc (self, u, v, isfinite (radius) ? (gfloat) CLAMP (radius, 0.002, 0.5) : 0.005f, (gfloat) (volume * DENSITY * (1.0 - solids)),
+	          (gfloat) (volume * DENSITY * solids), 0.0f);
+}
+
+/* How much of a sole, a hand or a smear is there, 0 .. 1; x along, y across, -1 .. 1. */
+static gfloat
+print_shape (guint   kind,
+             gfloat  x,
+             gfloat  y,
+             guint32 seed)
+{
+	const gfloat rag = 0.5f + 0.5f * noise (x * 9.0f, y * 5.0f, seed);
+
+	if (fabsf (x) > 1.0f || fabsf (y) > 1.0f)
+		return 0.0f;
+	if (kind == STAIN_SOLE)
+	{
+		/* ball, waist, heel; and a profile across */
+		const gfloat wide = x > 0.05f ? 0.55f + 0.43f * sqrtf (MAX (1.0f - (x - 0.45f) * (x - 0.45f) / 0.31f, 0.0f)) : x > -0.35f ? 0.52f
+		                    : 0.70f * sqrtf (MAX (1.0f - (x + 0.62f) * (x + 0.62f) / 0.15f, 0.0f));
+		const gfloat bars = x * 11.0f - floorf (x * 11.0f);
+
+		return fabsf (y) < wide && bars > 0.28f && !(x > -0.30f && x < -0.02f) ? 0.35f + 0.65f * rag : 0.0f;
+	}
+	if (kind == STAIN_HAND)
+	{
+		guint i;
+
+		if (x < 0.05f)
+			return (x + 0.45f) * (x + 0.45f) / 0.27f + y * y / 0.5f < 1.0f ? 0.3f + 0.7f * rag : 0.0f;
+		for (i = 0; i < 4; i++)
+		{
+			const gfloat at = -0.54f + 0.36f * (gfloat) i;
+
+			if (fabsf (y - at) < 0.13f && x < 0.80f + 0.20f * (i == 1 || i == 2))
+				return 0.3f + 0.7f * rag;
+		}
+		return 0.0f;
+	}
+	/* streaks along the way, thinner to its end */
+	{
+		const gfloat lines = 0.5f + 0.5f * noise (y * 14.0f, x * 1.2f, seed);
+		const gfloat edge = MIN (1.0f, 6.0f * (1.0f - fabsf (y)));
+
+		return edge * CLAMP (lines * 1.5f - 0.25f - 0.35f * (0.5f + 0.5f * x), 0.0f, 1.0f);
+	}
+}
+
+void
+lrg_blood_floor_press (LrgBloodFloor *self,
+                       LrgBloodPrint  print,
+                       const gfloat  *position,
+                       const gfloat  *direction,
+                       const gfloat  *size,
+                       gdouble       *carried)
+{
+	const gdouble solids = _lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS);
+	Stain         stain;
+	gdouble       have;
+	gdouble       taken = 0.0;
+	gdouble       leaves;
+	gdouble       most;
+	gfloat        a;
+	gfloat        b;
+	gfloat        c;
+	gfloat        s;
+	gint          x;
+	gint          y;
+	gint          reach;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self) && position != NULL && direction != NULL && size != NULL && carried != NULL);
+	g_return_if_fail ((guint) print <= LRG_BLOOD_PRINT_SMEAR);
+
+	have = isfinite (*carried) ? CLAMP (*carried, 0.0, 10.0) : 0.0;
+	if (!isfinite (position[0] + position[1] + position[2]) || !(size[0] > 0.0f) || !(size[1] > 0.0f) || size[0] > 10.0f || size[1] > 10.0f)
+		return;
+	memset (&stain, 0, sizeof stain);
+	onto_plane (self, position, &stain.u, &stain.v);
+	a = direction[0] * self->along[0] + direction[1] * self->along[1] + direction[2] * self->along[2];
+	b = direction[0] * self->across[0] + direction[1] * self->across[1] + direction[2] * self->across[2];
+	stain.kind = (guint8) (STAIN_SOLE + print);
+	stain.turn = isfinite (a + b) ? atan2f (b, a) : 0.0f;
+	stain.half[0] = 0.5f * size[0];
+	stain.half[1] = 0.5f * size[1];
+	stain.seed = lrg_hash_mix ((guint32) ++self->last * 2654435761U);
+	c = cosf (stain.turn);
+	s = sinf (stain.turn);
+
+	/* it takes a third of what is wet below it, up to a film of 0.1 mm: guesses */
+	most = MAX (0.1 * stain.half[0] * stain.half[1] * 4.0 * 0.6 - have, 0.0);
+	reach = (gint) ceilf (hypotf (stain.half[0], stain.half[1]) / CELL) + 1;
+	for (y = -reach; y <= reach; y++)
+		for (x = -reach; x <= reach; x++)
+		{
+			const gint   gx = (gint) floorf (stain.u / CELL) + x;
+			const gint   gy = (gint) floorf (stain.v / CELL) + y;
+			const gfloat du = ((gfloat) gx + 0.5f) * CELL - stain.u;
+			const gfloat dv = ((gfloat) gy + 0.5f) * CELL - stain.v;
+			const gfloat p = (c * du + s * dv) / stain.half[0];
+			const gfloat q = (-s * du + c * dv) / stain.half[1];
+			guint        cell;
+			Tile        *tile;
+			gdouble      take;
+			gfloat       all;
+
+			if (fabsf (p) > 1.0f || fabsf (q) > 1.0f)
+				continue;
+			tile = spot_at (self, gx, gy, FALSE, &cell);
+			if (tile == NULL)
+				continue;
+			all = tile->water[cell] + tile->solid[cell];
+			/* what has set sticks to nothing */
+			if (all < WET || tile->water[cell] < 0.5f * all)
+				continue;
+			take = MIN (0.33 * all * CELL_AREA, most - taken);
+			if (take <= 0.0)
+				continue;
+			taken += take;
+			tile->water[cell] -= (gfloat) (take / CELL_AREA) * tile->water[cell] / all;
+			tile->solid[cell] = MAX (tile->solid[cell] - (gfloat) (take / CELL_AREA) * tile->solid[cell] / all, 0.0f);
+			tile->quiet = 0.0;
+			tile->shown_for = 0.0;
+			tile->version++;
+		}
+	/* and leaves two fifths of what it brought */
+	leaves = 0.4 * have;
+	if (leaves > 1e-8)
+	{
+		stain.water = (gfloat) (leaves * (1.0 - solids));
+		stain.solid = (gfloat) (leaves * solids);
+		stain.born = self->clock;
+		self->totals.added += leaves;
+		add_stain (self, &stain);
+	}
+	else
+		leaves = 0.0;
+	self->totals.taken += taken;
+	*carried = have - leaves + taken;
+}
+
+/* ==========================================================================
+ * Time
+ * ========================================================================== */
+
+/* How far blood has set, 0 .. 1. */
+static gfloat
+set_by (gfloat age,
+        gfloat gel)
+{
+	const gfloat t = age / gel;
+
+	return t <= 0.0f ? 0.0f : t * t * t * t / (1.0f + t * t * t * t);
+}
+
+typedef struct
+{
+	Tile  *tile;
+	Tile  *right;
+	Tile  *below;
+	Tile  *corner;
+	Tile  *left;
+	Tile  *other;     /* below and to the left */
+} Around;
+
+static Tile *
+beside (LrgBloodFloor *self,
+        const Around  *a,
+        gint           x,
+        gint           y,
+        guint         *cell)
+{
+	*cell = (guint) (y & (N - 1)) * N + (guint) (x & (N - 1));
+	if (x >= N)
+		return y >= N ? a->corner : a->right;
+	if (x < 0)
+		return y >= N ? a->other : a->left;
+	return y >= N ? a->below : a->tile;
+}
+
+/* How much of what lies around a spot is wet, 0 .. 1: an edge pulls itself straight, so
+ * a bay fills before a tongue grows. */
+static gfloat
+wet_around (LrgBloodFloor *self,
+            const Tile    *tile,
+            guint          cell)
+{
+	const gint x = (gint) (cell % N);
+	const gint y = (gint) (cell / N);
+	guint      n = 0;
+	gint       i;
+	gint       j;
+
+	for (j = -3; j <= 3; j++)
+		for (i = -3; i <= 3; i++)
+			if ((i != 0 || j != 0) && i * i + j * j < 11)
+			{
+				if (x + i >= 0 && x + i < N && y + j >= 0 && y + j < N)
+					n += tile->water[(y + j) * N + x + i] > WET;
+				else
+				{
+					guint c;
+					Tile *other = spot_at (self, tile->ix * N + x + i, tile->iz * N + y + j, FALSE, &c);
+
+					n += other != NULL && other->water[c] > WET;
+				}
+			}
+	return (gfloat) n / 36.0f;
+}
+
+/* One small step of all pools: from the higher to the lower of each pair of spots. */
+static gboolean
+flow_step (LrgBloodFloor *self,
+           gfloat         dt)
+{
+	static const gint steps[4][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { -1, 1 } };
+	const gfloat      gel = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_GEL_TIME);
+	gboolean          moved = FALSE;
+	guint             n = self->tiles->len;
+	guint             t;
+
+	for (t = 0; t < n; t++)
+	{
+		Around a;
+		gint   x;
+		gint   y;
+
+		a.tile = g_ptr_array_index (self->tiles, t);
+		if (a.tile->flat || a.tile->quiet > 20.0)
+			continue;
+		{
+			gboolean near_right = FALSE;
+			gboolean near_low = FALSE;
+			gboolean near_left = FALSE;
+			guint    i;
+
+			/* neighbours are made when something stands at the border */
+			for (i = 0; i < N; i++)
+			{
+				near_right |= a.tile->water[i * N + N - 1] > WET;
+				near_low |= a.tile->water[(N - 1) * N + i] > WET;
+				near_left |= a.tile->water[i * N] > WET;
+				if (a.tile->row[i] != 0 && a.tile->water[i * N] > 0.6f * self->hold)
+					(void) tile_at (self, a.tile->ix - 1, a.tile->iz, TRUE);
+				if (a.tile->water[i] > 0.6f * self->hold)
+					(void) tile_at (self, a.tile->ix, a.tile->iz - 1, TRUE);
+			}
+			a.right = tile_at (self, a.tile->ix + 1, a.tile->iz, near_right);
+			a.below = tile_at (self, a.tile->ix, a.tile->iz + 1, near_low);
+			a.corner = tile_at (self, a.tile->ix + 1, a.tile->iz + 1, near_right && near_low);
+			a.left = tile_at (self, a.tile->ix - 1, a.tile->iz, FALSE);
+			a.other = tile_at (self, a.tile->ix - 1, a.tile->iz + 1, near_left && near_low);
+		}
+		for (y = 0; y < N; y++)
+		{
+			const gboolean here = a.tile->row[y] != 0 || (y + 1 < N ? a.tile->row[y + 1] != 0 : a.below != NULL && a.below->row[0] != 0);
+
+			if (!here && (a.right == NULL || a.right->row[y] == 0))
+				continue;
+			for (x = 0; x < N; x++)
+			{
+				const guint  ca = (guint) (y * N + x);
+				const gfloat ma = a.tile->water[ca] + a.tile->solid[ca];
+				const gfloat za = a.tile->height[ca];
+				guint        k;
+
+				if (ma < WET && x + 1 < N && y + 1 < N && x > 0 && a.tile->water[ca + 1] < WET && a.tile->water[ca + N] < WET
+				    && a.tile->water[ca + N + 1] < WET && a.tile->water[ca + N - 1] < WET)
+					continue;
+
+				for (k = 0; k < 4; k++)
+				{
+					guint  cb;
+					Tile  *b = beside (self, &a, x + steps[k][0], y + steps[k][1], &cb);
+					Tile  *from;
+					Tile  *to;
+					guint  cf;
+					guint  ct;
+					gfloat mb;
+					gfloat zb;
+					gfloat d;
+					gfloat m;
+					gfloat other;
+					gfloat q;
+					gfloat share;
+					gfloat set;
+
+					if (b == NULL)
+						continue;
+					mb = b->water[cb] + b->solid[cb];
+					if (ma < WET && mb < WET)
+						continue;
+					zb = b->height[cb];
+					d = (ma - mb) / DENSITY + za - zb;
+					from = d > 0.0f ? a.tile : b;
+					to = d > 0.0f ? b : a.tile;
+					cf = d > 0.0f ? ca : cb;
+					ct = d > 0.0f ? cb : ca;
+					m = d > 0.0f ? ma : mb;
+					other = d > 0.0f ? mb : ma;
+					d = fabsf (d);
+					if (m < WET || d < 2e-6f)
+						continue;
+					/* onto dry floor only over the edge that holds it.  A straight edge
+					 * has 0.42 around it; that it finds the weak places first is made up
+					 * for, so that pools are as deep as their angle says */
+					if (other < WET && to->sunk_water[ct] < 0.3f * self->capacity
+					    && m < to->hold[ct] * MAX (1.62f - 1.15f * wet_around (self, to, ct), 0.25f))
+						continue;
+					set = set_by (from->age[cf], gel);
+					if (from->water[cf] < 0.45f * m || set > 0.93f)
+						continue;
+					q = FLOW * powf (m / DENSITY, 3.0f) * d / CELL_AREA * dt * (1.0f - set) * (1.0f - set) * (k < 2 ? 0.67f : 0.17f);
+					/* never past the middle, and a film stays behind */
+					q = MIN (q, (k < 2 ? 0.12f : 0.05f) * d);
+					q = MIN (q * DENSITY, 0.2f * MAX (m - 0.12f * self->hold, 0.0f));
+					if (!(q > 1e-7f))
+						continue;
+					share = q / m;
+					{
+						const gfloat w = from->water[cf] * share;
+						const gfloat s = from->solid[cf] * share;
+						const gfloat age = from->age[cf];
+
+						from->water[cf] -= w;
+						from->solid[cf] -= s;
+						to->age[ct] = (to->age[ct] * (to->water[ct] + to->solid[ct]) + age * (w + s)) / (to->water[ct] + to->solid[ct] + w + s);
+						to->water[ct] += w;
+						to->solid[ct] += s;
+						to->row[ct / N] = 1;
+						to->quiet = 0.0;
+						from->quiet = 0.0;
+						moved |= q > 1e-4f;
+					}
+				}
+			}
+		}
+	}
+	return moved;
+}
+
+/* Down into it, along in it, and into the air. */
+static void
+sink_and_dry (LrgBloodFloor *self,
+              Tile          *tile,
+              gdouble        dt)
+{
+	const gdouble drying = self->drying * _lrg_wound_settings_k (self->settings, WOUND_K_POOL_DRYING);
+	const gfloat  gel = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_GEL_TIME);
+	const gfloat  uptake2 = self->uptake * self->uptake;
+	const gfloat  along = MIN (self->spread * (gfloat) dt / CELL_AREA, 0.2f);
+	guint         y;
+	guint         x;
+
+	for (y = 0; y < N; y++)
+	{
+		gboolean any = FALSE;
+
+		if (tile->row[y] == 0)
+			continue;
+		for (x = 0; x < N; x++)
+		{
+			const guint c = y * N + x;
+			gfloat      w = tile->water[c];
+			gfloat      s = tile->solid[c];
+			gfloat      sunk = tile->sunk_water[c] + tile->sunk_solid[c];
+			gfloat      out;
+
+			if (w + s + sunk <= 0.0f)
+				continue;
+			any = TRUE;
+			tile->age[c] += (gfloat) dt;
+			if (self->capacity > 0.0f && w > 0.0f && sunk < self->capacity)
+			{
+				const gfloat set = set_by (tile->age[c], gel);
+				gfloat       in = MIN (sqrtf (sunk * sunk + uptake2 * (gfloat) dt * (1.0f - set)), self->capacity) - sunk;
+
+				in = MIN (in, w + s);
+				if (in > 0.0f)
+				{
+					const gfloat share = in / (w + s);
+
+					tile->sunk_water[c] += w * share;
+					tile->sunk_solid[c] += s * share;
+					w -= w * share;
+					s -= s * share;
+				}
+			}
+			/* a rim is dry on more sides; what has set and crusted dries slower */
+			{
+				const gboolean rim = (x > 0 && tile->water[c - 1] < WET) || (x < N - 1 && tile->water[c + 1] < WET)
+				                     || (y > 0 && tile->water[c - N] < WET) || (y < N - 1 && tile->water[c + N] < WET);
+				const gfloat   share = w > 0.0f ? w / (w + s) : 0.0f;
+
+				out = (gfloat) (drying * dt) * (rim ? 1.7f : 1.0f) * MIN (1.0f, share / 0.45f);
+				out = MIN (out, w);
+				w -= out;
+				self->totals.dried += out * CELL_AREA;
+			}
+			if (w + s < WET && tile->sunk_water[c] > 0.0f)
+			{
+				out = tile->sunk_water[c] * -expm1f ((gfloat) (-drying * dt) * 0.6f / MAX (0.35f * self->capacity, 0.05f));
+				tile->sunk_water[c] -= out;
+				self->totals.dried += out * CELL_AREA;
+			}
+			tile->water[c] = w;
+			tile->solid[c] = s;
+			/* threads and pores carry it on */
+			if (along > 1e-5f && tile->sunk_water[c] > 0.12f * self->capacity && x < N - 1 && y < N - 1)
+			{
+				const guint to[2] = { c + 1, c + N };
+				guint       k;
+
+				for (k = 0; k < 2; k++)
+				{
+					const gfloat dw = along * (tile->sunk_water[c] - tile->sunk_water[to[k]]);
+
+					if (dw > 0.0f)
+					{
+						const gfloat ds = tile->sunk_solid[c] * dw / tile->sunk_water[c];
+
+						tile->sunk_water[c] -= dw;
+						tile->sunk_solid[c] -= ds;
+						tile->sunk_water[to[k]] += dw;
+						tile->sunk_solid[to[k]] += ds;
+						tile->row[to[k] / N] = 1;
+					}
+				}
+			}
+		}
+		if (!any)
+			tile->row[y] = 0;
+	}
+}
+
+static void
+dry_stains (LrgBloodFloor *self,
+            gdouble        dt)
+{
+	const gdouble drying = self->drying * _lrg_wound_settings_k (self->settings, WOUND_K_POOL_DRYING) * 1.5;
+	guint         i;
+
+	for (i = 0; i < self->stains->len; i++)
+	{
+		Stain        *stain = &g_array_index (self->stains, Stain, i);
+		const gfloat  area = (gfloat) G_PI * stain->half[0] * stain->half[1] * (stain->kind == STAIN_DROP ? 1.0f : 0.5f);
+		const gfloat  all = stain->water + stain->solid;
+		gfloat        out;
+
+		if (!(stain->water > 0.0f))
+			continue;
+		out = MIN ((gfloat) (drying * dt) * area * MIN (1.0f, stain->water / all / 0.3f), stain->water);
+		if (stain->water - out < 0.01f * all)
+			out = stain->water;
+		stain->water -= out;
+		self->totals.dried += out;
+	}
+}
+
+static void
+keep_limits (LrgBloodFloor *self)
+{
+	const guint most = _lrg_wound_settings_limit (self->settings, WOUND_LIMIT_POOLS);
+	guint       live = 0;
+	guint       i;
+
+	for (i = 0; i < self->tiles->len; i++)
+		live += !((Tile *) g_ptr_array_index (self->tiles, i))->flat;
+	while (live > most)
+	{
+		Tile *oldest = NULL;
+
+		for (i = 0; i < self->tiles->len; i++)
+		{
+			Tile *tile = g_ptr_array_index (self->tiles, i);
+
+			if (!tile->flat && (oldest == NULL || tile->born < oldest->born))
+				oldest = tile;
+		}
+		oldest->flat = TRUE;
+		live--;
+	}
+}
+
+void
+lrg_blood_floor_advance (LrgBloodFloor *self,
+                         gdouble        dt)
+{
+	guint steps;
+	guint i;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self));
+
+	if (!isfinite (dt) || !(dt > 0.0))
+		return;
+	dt = MIN (dt, 1e7);
+	self->clock += dt;
+	if (self->level && self->tiles->len > 0)
+	{
+		/* a pool is where it will be within seconds: more small steps than these change
+		 * nothing in a long one */
+		steps = (guint) CLAMP (ceil (dt / 0.01), 1.0, 24.0);
+		for (i = 0; i < steps; i++)
+			if (!flow_step (self, (gfloat) MIN (dt / steps, 0.05)))
+				break;
+		keep_limits (self);
+	}
+	for (i = 0; i < self->tiles->len; i++)
+	{
+		Tile *tile = g_ptr_array_index (self->tiles, i);
+		guint parts = (guint) CLAMP (ceil (dt / 60.0), 1.0, 60.0);
+		guint k;
+
+		for (k = 0; k < parts; k++)
+			sink_and_dry (self, tile, dt / parts);
+		tile->quiet += dt;
+		tile->shown_for += dt;
+		/* moving: at once; drying: now and then */
+		if (tile->quiet <= dt || tile->shown_for > 20.0)
+		{
+			tile->version++;
+			tile->shown_for = 0.0;
+		}
+	}
+	dry_stains (self, dt);
+}
+
+void
+lrg_blood_floor_get_totals (LrgBloodFloor  *self,
+                            LrgBloodTotals *totals)
+{
+	gdouble pools = 0.0;
+	gdouble sunk = 0.0;
+	gdouble stains = 0.0;
+	guint   i;
+	guint   k;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self) && totals != NULL);
+
+	for (i = 0; i < self->tiles->len; i++)
+	{
+		const Tile *tile = g_ptr_array_index (self->tiles, i);
+
+		for (k = 0; k < N * N; k++)
+		{
+			pools += tile->water[k] + tile->solid[k];
+			sunk += tile->sunk_water[k] + tile->sunk_solid[k];
+		}
+	}
+	for (i = 0; i < self->stains->len; i++)
+		stains += g_array_index (self->stains, Stain, i).water + g_array_index (self->stains, Stain, i).solid;
+	*totals = self->totals;
+	totals->pools = pools * CELL_AREA;
+	totals->sunk = sunk * CELL_AREA;
+	totals->stains = stains;
+}
+
+void
+lrg_blood_floor_get_pool (LrgBloodFloor *self,
+                          gdouble       *area,
+                          gdouble       *depth)
+{
+	guint   cells = 0;
+	gdouble sum = 0.0;
+	guint   i;
+	guint   k;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self));
+
+	for (i = 0; i < self->tiles->len; i++)
+	{
+		const Tile *tile = g_ptr_array_index (self->tiles, i);
+
+		for (k = 0; k < N * N; k++)
+			if (tile->water[k] + tile->solid[k] > 0.1f * self->hold)
+			{
+				cells++;
+				sum += tile->water[k] + tile->solid[k];
+			}
+	}
+	if (area != NULL)
+		*area = cells * (gdouble) CELL_AREA;
+	if (depth != NULL)
+		*depth = cells > 0 ? sum / cells / DENSITY : 0.0;
+}
+
+guint
+lrg_blood_floor_get_n_stains (LrgBloodFloor *self)
+{
+	g_return_val_if_fail (LRG_IS_BLOOD_FLOOR (self), 0);
+	return self->stains->len;
+}
+
+guint
+lrg_blood_floor_get_n_tiles (LrgBloodFloor *self)
+{
+	g_return_val_if_fail (LRG_IS_BLOOD_FLOOR (self), 0);
+	return self->tiles->len;
+}
+
+gboolean
+lrg_blood_floor_get_tile (LrgBloodFloor *self,
+                          guint          tile,
+                          gfloat        *corner,
+                          gfloat        *along,
+                          guint         *version)
+{
+	const Tile *it;
+	guint       k;
+
+	g_return_val_if_fail (LRG_IS_BLOOD_FLOOR (self), FALSE);
+
+	if (tile >= self->tiles->len)
+		return FALSE;
+	it = g_ptr_array_index (self->tiles, tile);
+	for (k = 0; k < 3; k++)
+	{
+		if (corner != NULL)
+			corner[k] = self->origin[k] + (gfloat) LRG_BLOOD_TILE * ((gfloat) it->ix * self->along[k] + (gfloat) it->iz * self->across[k]);
+		if (along != NULL)
+			along[k] = self->along[k];
+	}
+	if (version != NULL)
+		*version = it->version;
+	return TRUE;
+}
+
+/* ==========================================================================
+ * Pictures
+ * ========================================================================== */
+
+/* What is at a pixel: kg/m2 of fresh blood, how wet, how old, how much shine. */
+typedef struct
+{
+	gfloat mass;
+	gfloat wet;       /* by mass */
+	gfloat fade;      /* by mass */
+	gfloat sunk;      /* of the mass, in the floor and not on it */
+	gfloat lift;      /* m, its surface */
+} Pixel;
+
+/* A spot of the field with its neighbours in other tiles. */
+static void
+look_at (LrgBloodFloor *self,
+         gint           x,
+         gint           y,
+         gfloat        *out)
+{
+	guint       c;
+	const Tile *tile = spot_at (self, x, y, FALSE, &c);
+
+	if (tile == NULL)
+	{
+		memset (out, 0, 5 * sizeof (gfloat));
+		return;
+	}
+	out[0] = tile->water[c];
+	out[1] = tile->solid[c];
+	out[2] = tile->sunk_water[c];
+	out[3] = tile->sunk_solid[c];
+	out[4] = tile->age[c];
+}
+
+static void
+stain_row (LrgBloodFloor *self,
+           const Stain   *stain,
+           gfloat         u0,
+           gfloat         v,
+           gfloat         pixel,
+           guint          side,
+           Pixel         *row)
+{
+	const gfloat c = cosf (stain->turn);
+	const gfloat s = sinf (stain->turn);
+	const gfloat reach = 1.5f * MAX (stain->half[0], stain->half[1]) + 0.002f;
+	const gfloat dv = v - stain->v;
+	const gfloat skew = (gfloat) stain->skew / 255.0f;
+	const gfloat wet = stain->water / (stain->water + stain->solid) / (gfloat) MAX (1.0 - _lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS), 0.01);
+	const gfloat fade = (gfloat) lrg_blood_get_fade (self->settings, self->clock - stain->born);
+	const gfloat solids = (gfloat) MAX (_lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS), 0.01);
+	/* solids say how much blood it was */
+	const gfloat blood = stain->solid / solids;
+	const gfloat mean = blood / ((gfloat) G_PI * stain->half[0] * stain->half[1] * (stain->kind == STAIN_DROP ? 1.0f : 0.45f));
+	const guint  spikes = 7 + stain->seed % 9;
+	const gfloat ragged = CLAMP (0.015f + 0.022f * stain->speed, 0.02f, 0.13f) + 0.10f * self->rough;
+	gint         x0;
+	gint         x1;
+	gint         x;
+
+	if (fabsf (dv) > reach)
+		return;
+	x0 = MAX ((gint) floorf ((stain->u - reach - u0) / pixel), 0);
+	x1 = MIN ((gint) ceilf ((stain->u + reach - u0) / pixel), (gint) side - 1);
+	for (x = x0; x <= x1; x++)
+	{
+		const gfloat du = u0 + ((gfloat) x + 0.5f) * pixel - stain->u;
+		gfloat       p = (c * du + s * dv) / stain->half[0];
+		gfloat       q = (-s * du + c * dv) / stain->half[1];
+		gfloat       much = 0.0f;
+
+		if (stain->kind != STAIN_DROP)
+			much = print_shape (stain->kind, p, q, stain->seed) * mean;
+		else
+		{
+			gfloat r;
+			gfloat phi;
+			gfloat edge;
+			gfloat soft;
+			guint  k;
+
+			/* it is thicker and longer where it went to */
+			q *= 1.0f + 0.45f * skew * p;
+			r = sqrtf (p * p + q * q);
+			phi = atan2f (q, p);
+			/* no two alike: low waves, and spines of those that landed hard */
+			edge = 1.0f + ragged * (0.55f * sinf (2.0f * phi + (gfloat) (stain->seed & 63)) * 0.6f + 0.35f * sinf (3.0f * phi + (gfloat) (stain->seed >> 6 & 63))
+			                        + noise (cosf (phi) * 3.1f + 9.0f, sinf (phi) * 3.1f, stain->seed));
+			if (stain->speed > 2.5f)
+			{
+				const gfloat w = sinf (0.5f * (gfloat) spikes * phi + (gfloat) (stain->seed >> 12 & 63) + 1.3f * noise (cosf (phi) * 1.7f, sinf (phi) * 1.7f, stain->seed ^ 7u));
+
+				edge += 0.035f * MIN (stain->speed - 2.5f, 3.0f) * powf (w * w, 6.0f);
+			}
+			soft = MAX (pixel / MIN (stain->half[0], stain->half[1]), 0.02f) + 0.10f * self->rough;
+			if (r < edge + soft)
+			{
+				const gfloat in = CLAMP ((edge + 0.5f * soft - r) / soft, 0.0f, 1.0f);
+				const gfloat t = MIN (r / edge, 1.0f);
+
+				/* flat, with a rim: what dries carries it there */
+				much = in * mean * (0.86f + (0.12f + 0.5f * (1.0f - MIN (wet, 1.0f))) * powf (t, 8.0f));
+			}
+			/* a few that jumped off */
+			for (k = 0; stain->speed > 3.2f && stain->half[1] > 0.004f && k < stain->seed % 4; k++)
+			{
+				const gfloat at = 6.2832f * chance ((gint) k, 1, stain->seed);
+				const gfloat far = 1.12f + 0.32f * chance ((gint) k, 2, stain->seed);
+				const gfloat small = 0.025f + 0.045f * chance ((gint) k, 3, stain->seed);
+				const gfloat dp = p - far * cosf (at);
+				const gfloat dq = q - far * sinf (at);
+
+				if (dp * dp + dq * dq < small * small)
+					much = MAX (much, 0.45f * mean);
+			}
+		}
+		if (much > 1e-4f)
+		{
+			Pixel       *at = &row[x];
+			const gfloat sum = at->mass + much;
+
+			at->wet = (at->wet * at->mass + MIN (wet, 1.0f) * much) / sum;
+			at->fade = (at->fade * at->mass + fade * much) / sum;
+			at->sunk = (at->sunk * at->mass + self->rough * much) / sum;
+			at->lift += much / DENSITY * (0.25f + 0.75f * MIN (wet, 1.0f));
+			at->mass = sum;
+		}
+	}
+}
+
+/* One row of pixels, the pool first. */
+static void
+look_row (LrgBloodFloor *self,
+          const Tile    *tile,
+          gint           y,
+          guint          side,
+          Pixel         *row)
+{
+	const gfloat pixel = (gfloat) LRG_BLOOD_TILE / (gfloat) side;
+	const gfloat u0 = (gfloat) tile->ix * (gfloat) LRG_BLOOD_TILE;
+	const gfloat v = (gfloat) tile->iz * (gfloat) LRG_BLOOD_TILE + ((gfloat) y + 0.5f) * pixel;
+	const gfloat solids = (gfloat) MAX (_lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS), 0.01);
+	const gint   in = CLAMP ((gint) (((gfloat) y + 0.5f) * pixel / CELL), 0, N - 1);
+	gboolean     any = FALSE;
+	guint        x;
+	gint         k;
+
+	memset (row, 0, sizeof (Pixel) * side);
+	for (k = MAX (in - 2, 0); k <= MIN (in + 2, N - 1); k++)
+		any |= tile->row[k] != 0;
+	for (x = 0; any && x < side; x++)
+	{
+		const gfloat u = u0 + ((gfloat) x + 0.5f) * pixel;
+		/* edges run by the floor's grain, not by our spots */
+		const gfloat wu = u + (0.0010f + 0.0025f * self->rough) * noise (u / 0.0075f, v / 0.0075f, 31) + 0.0007f * self->rough * noise (u / 0.0016f, v / 0.0016f, 33);
+		const gfloat wv = v + (0.0010f + 0.0025f * self->rough) * noise (u / 0.0075f, v / 0.0075f, 32) + 0.0007f * self->rough * noise (u / 0.0016f, v / 0.0016f, 34);
+		const gfloat a = wu / CELL - 0.5f;
+		const gfloat b = wv / CELL - 0.5f;
+		const gint   ia = (gint) floorf (a);
+		const gint   ib = (gint) floorf (b);
+		const gfloat fa = a - (gfloat) ia;
+		const gfloat fb = b - (gfloat) ib;
+		gfloat       wa[4];
+		gfloat       wb[4];
+		gfloat       sum[4] = { 0, 0, 0, 0 };
+		gfloat       ages = 0.0f;
+		gfloat       weight = 0.0f;
+		gfloat       on;
+		gfloat       sunk;
+		gint         i;
+		gint         j;
+
+		/* B-splines: no corners */
+		wa[0] = (1.0f - fa) * (1.0f - fa) * (1.0f - fa) / 6.0f;
+		wa[1] = (3.0f * fa * fa * fa - 6.0f * fa * fa + 4.0f) / 6.0f;
+		wa[3] = fa * fa * fa / 6.0f;
+		wa[2] = 1.0f - wa[0] - wa[1] - wa[3];
+		wb[0] = (1.0f - fb) * (1.0f - fb) * (1.0f - fb) / 6.0f;
+		wb[1] = (3.0f * fb * fb * fb - 6.0f * fb * fb + 4.0f) / 6.0f;
+		wb[3] = fb * fb * fb / 6.0f;
+		wb[2] = 1.0f - wb[0] - wb[1] - wb[3];
+		for (j = 0; j < 4; j++)
+			for (i = 0; i < 4; i++)
+			{
+				const gfloat w = wa[i] * wb[j];
+				gfloat       it[5];
+				gfloat       m;
+
+				look_at (self, ia - 1 + i, ib - 1 + j, it);
+				m = it[0] + it[1] + it[2] + it[3];
+				sum[0] += w * it[0];
+				sum[1] += w * it[1];
+				sum[2] += w * it[2];
+				sum[3] += w * it[3];
+				ages += w * m * it[4];
+				weight += w * m;
+			}
+		if (weight < 1e-4f)
+			continue;
+		/* solids tell how much blood it was, and with it whether a spot is covered */
+		on = sum[1] / solids;
+		sunk = sum[3] / solids;
+		{
+			const gfloat full = 0.36f * self->hold;
+			const gfloat sharp = 0.10f * self->hold;
+			const gfloat edge = CLAMP ((on - full + sharp) / (2.0f * sharp), 0.0f, 1.0f);
+			const gfloat t = CLAMP ((on - full + sharp) / (0.55f * self->hold), 0.0f, 1.0f);
+			const gfloat wet_on = sum[0] / MAX (sum[1] / solids * (1.0f - solids), 1e-6f);
+			const gfloat wet_in = sum[2] / MAX (sum[3] / solids * (1.0f - solids), 1e-6f);
+			const gfloat pool = edge * on;
+			const gfloat inside = self->capacity > 0.0f ? sunk * CLAMP (sunk / (0.15f * self->capacity) - 0.3f, 0.0f, 1.0f) : 0.0f;
+			const gfloat all = pool + inside;
+
+			if (all < 1e-4f)
+				continue;
+			row[x].mass = all;
+			row[x].wet = (MIN (wet_on, 1.0f) * pool + MIN (wet_in, 1.0f) * inside) / all;
+			row[x].fade = (gfloat) lrg_blood_get_fade (self->settings, ages / weight);
+			row[x].sunk = inside / all;
+			/* its edge is a quarter of a circle */
+			row[x].lift = edge * sqrtf (MAX (t * (2.0f - t), 0.0f)) * (sum[0] + sum[1]) / DENSITY;
+		}
+	}
+	for (x = 0; x < self->stains->len; x++)
+	{
+		const Stain *stain = &g_array_index (self->stains, Stain, x);
+
+		if (stain->water + stain->solid > 0.0f && stain->u > u0 - 2.0f && stain->u < u0 + 2.0f)
+			stain_row (self, stain, u0, v, pixel, side, row);
+	}
+}
+
+static guint8
+byte_of (gfloat v)
+{
+	return (guint8) (CLAMP (v, 0.0f, 1.0f) * 255.0f + 0.5f);
+}
+
+static gfloat
+to_screen (gfloat v)
+{
+	return v <= 0.0031308f ? 12.92f * v : 1.055f * powf (v, 1.0f / 2.4f) - 0.055f;
+}
+
+void
+lrg_blood_floor_draw_tile (LrgBloodFloor *self,
+                           guint          tile,
+                           guint          side,
+                           guint          first,
+                           guint          n_rows,
+                           guint8        *color,
+                           guint8        *normal,
+                           guint8        *orm)
+{
+	g_autofree Pixel *rows = NULL;
+	Pixel            *was;
+	Pixel            *now;
+	Pixel            *next;
+	const Tile       *it;
+	LrgBloodLook      look;
+	const gfloat      pixel = (gfloat) LRG_BLOOD_TILE / (gfloat) MAX (side, 1);
+	guint             x;
+	guint             y;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self) && color != NULL && side > 0 && side <= 8192);
+
+	if (tile >= self->tiles->len)
+		return;
+	it = g_ptr_array_index (self->tiles, tile);
+	_lrg_blood_look_init (&look, self->settings);
+	rows = g_new (Pixel, 3 * side);
+	was = rows;
+	now = rows + side;
+	next = rows + 2 * side;
+	look_row (self, it, (gint) first - 1, side, was);
+	look_row (self, it, (gint) first, side, now);
+	for (y = first; y < MIN (first + n_rows, side); y++)
+	{
+		Pixel *turn;
+
+		look_row (self, it, (gint) y + 1, side, next);
+		for (x = 0; x < side; x++)
+		{
+			const gsize  at = 4 * ((gsize) y * side + x);
+			const Pixel *p = &now[x];
+			const gfloat left = now[x > 0 ? x - 1 : 0].lift;
+			const gfloat right = now[MIN (x + 1, side - 1)].lift;
+			gfloat       n[3];
+			gfloat       rgb[3];
+			gfloat       covers;
+			gfloat       length;
+			guint        k;
+
+			_lrg_blood_look_color (&look, p->mass, p->wet, p->fade, self->under, rgb);
+			/* a thin edge covers little; the picture under it does the rest */
+			covers = 1.0f - expf (-50.0f * p->mass);
+			for (k = 0; k < 3; k++)
+				color[at + k] = byte_of (to_screen (rgb[k]));
+			color[at + 3] = byte_of (covers);
+			n[0] = -(right - left) / (2.0f * pixel);
+			n[1] = -(next[x].lift - was[x].lift) / (2.0f * pixel);
+			n[2] = 1.0f;
+			/* dried pools crack into flakes */
+			if (p->wet < 0.25f && p->mass > 0.6f)
+			{
+				n[0] += 0.30f * (0.25f - p->wet) * 4.0f * noise ((gfloat) x * pixel / 0.0024f, (gfloat) y * pixel / 0.0024f, 41);
+				n[1] += 0.30f * (0.25f - p->wet) * 4.0f * noise ((gfloat) x * pixel / 0.0024f, (gfloat) y * pixel / 0.0024f, 42);
+			}
+			length = sqrtf (n[0] * n[0] + n[1] * n[1] + 1.0f);
+			if (normal != NULL)
+			{
+				normal[at] = byte_of (0.5f + 0.5f * n[0] / length);
+				normal[at + 1] = byte_of (0.5f + 0.5f * n[1] / length);
+				normal[at + 2] = byte_of (0.5f + 0.5f / length);
+				normal[at + 3] = 255;
+			}
+			if (orm != NULL)
+			{
+				/* wet it is a mirror, a skin takes that away, dry it is dull */
+				const gfloat shine = CLAMP ((p->wet - 0.25f) / 0.6f, 0.0f, 1.0f) * (1.0f - 0.85f * p->sunk);
+
+				orm[at] = 255;
+				orm[at + 1] = byte_of (0.62f - 0.54f * shine);
+				orm[at + 2] = 0;
+				orm[at + 3] = 255;
+			}
+		}
+		turn = was;
+		was = now;
+		now = next;
+		next = turn;
+	}
+}
+
+/* ==========================================================================
+ * Saves
+ * ========================================================================== */
+
+/* A field as 16 bits each: most of it is nothing, and runs of that are one number. */
+static GVariant *
+pack (const gfloat *field)
+{
+	GVariantBuilder builder;
+	gfloat          most = 0.0f;
+	guint           i = 0;
+
+	for (i = 0; i < N * N; i++)
+		most = MAX (most, field[i]);
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("ay"));
+	{
+		guint8 head[4];
+		guint  k;
+
+		memcpy (head, &most, 4);
+		for (k = 0; k < 4; k++)
+			g_variant_builder_add (&builder, "y", head[k]);
+	}
+	for (i = 0; most > 0.0f && i < N * N;)
+	{
+		const guint16 v = (guint16) (field[i] / most * 65535.0f + 0.5f);
+		guint         run = 1;
+
+		if (v != 0)
+		{
+			g_variant_builder_add (&builder, "y", (guint8) (v & 0xff));
+			g_variant_builder_add (&builder, "y", (guint8) (v >> 8));
+			i++;
+			continue;
+		}
+		while (i + run < N * N && run < 65535 && (guint16) (field[i + run] / most * 65535.0f + 0.5f) == 0)
+			run++;
+		g_variant_builder_add (&builder, "y", (guint8) 0);
+		g_variant_builder_add (&builder, "y", (guint8) 0);
+		g_variant_builder_add (&builder, "y", (guint8) (run & 0xff));
+		g_variant_builder_add (&builder, "y", (guint8) (run >> 8));
+		i += run;
+	}
+	return g_variant_builder_end (&builder);
+}
+
+static gboolean
+unpack (GVariant *variant,
+        gfloat   *field)
+{
+	gsize         n = 0;
+	const guint8 *data = g_variant_get_fixed_array (variant, &n, 1);
+	gfloat        most;
+	gsize         at = 4;
+	guint         i = 0;
+
+	memset (field, 0, sizeof (gfloat) * N * N);
+	if (n < 4)
+		return FALSE;
+	memcpy (&most, data, 4);
+	if (!isfinite (most) || most < 0.0f || most > 1e9f)
+		return FALSE;
+	while (most > 0.0f && i < N * N)
+	{
+		guint v;
+
+		if (at + 2 > n)
+			return FALSE;
+		v = data[at] | (guint) data[at + 1] << 8;
+		at += 2;
+		if (v != 0)
+		{
+			field[i++] = most * (gfloat) v / 65535.0f;
+			continue;
+		}
+		if (at + 2 > n)
+			return FALSE;
+		v = data[at] | (guint) data[at + 1] << 8;
+		at += 2;
+		if (v == 0)
+			return FALSE;
+		i += v;
+	}
+	return at == n && i <= N * N;
+}
+
+GBytes *
+lrg_blood_floor_save (LrgBloodFloor *self)
+{
+	GVariantBuilder     tiles;
+	GVariantBuilder     stains;
+	g_autoptr(GVariant) all = NULL;
+	guint               i;
+
+	g_return_val_if_fail (LRG_IS_BLOOD_FLOOR (self), NULL);
+
+	g_variant_builder_init (&tiles, G_VARIANT_TYPE ("a(iiayayayayay)"));
+	for (i = 0; i < self->tiles->len; i++)
+	{
+		const Tile *tile = g_ptr_array_index (self->tiles, i);
+
+		g_variant_builder_add (&tiles, "(ii@ay@ay@ay@ay@ay)", tile->ix, tile->iz, pack (tile->water), pack (tile->solid), pack (tile->sunk_water),
+		                       pack (tile->sunk_solid), pack (tile->age));
+	}
+	g_variant_builder_init (&stains, G_VARIANT_TYPE ("a(dddddddddyyu)"));
+	for (i = 0; i < self->stains->len; i++)
+	{
+		const Stain *s = &g_array_index (self->stains, Stain, i);
+
+		g_variant_builder_add (&stains, "(dddddddddyyu)", (gdouble) s->u, (gdouble) s->v, (gdouble) s->half[0], (gdouble) s->half[1], (gdouble) s->turn,
+		                       (gdouble) s->water, (gdouble) s->solid, s->born, (gdouble) s->speed, (guchar) s->kind, (guchar) s->skew, s->seed);
+	}
+	all = g_variant_ref_sink (g_variant_new (SAVE_FORMAT, (guchar) 1, self->clock, self->totals.added, self->totals.dried, self->totals.taken, 0.0, &tiles, &stains));
+	return g_variant_get_data_as_bytes (all);
+}
+
+gboolean
+lrg_blood_floor_load (LrgBloodFloor  *self,
+                      GBytes         *bytes,
+                      GError        **error)
+{
+	g_autoptr(GVariant)     all = NULL;
+	g_autoptr(GVariantIter) tiles = NULL;
+	g_autoptr(GVariantIter) stains = NULL;
+	g_autoptr(GPtrArray)    made = g_ptr_array_new_with_free_func (g_free);
+	g_autoptr(GArray)       marks = g_array_new (FALSE, FALSE, sizeof (Stain));
+	GVariant               *f[5];
+	gdouble                 v[9];
+	gdouble                 head[5] = { 0 };
+	guchar                  version = 0;
+	guchar                  kind;
+	guchar                  skew;
+	guint32                 seed;
+	gint                    ix;
+	gint                    iz;
+	gboolean                good;
+	guint                   i;
+
+	g_return_val_if_fail (LRG_IS_BLOOD_FLOOR (self) && bytes != NULL, FALSE);
+
+	all = g_variant_ref_sink (g_variant_new_from_bytes (G_VARIANT_TYPE (SAVE_FORMAT), bytes, FALSE));
+	good = g_variant_is_normal_form (all);
+	if (good)
+		g_variant_get (all, SAVE_FORMAT, &version, &head[0], &head[1], &head[2], &head[3], &head[4], &tiles, &stains);
+	good = good && version == 1;
+	for (i = 0; i < 5; i++)
+		good = good && isfinite (head[i]) && head[i] >= 0.0;
+	while (good && g_variant_iter_next (tiles, "(ii@ay@ay@ay@ay@ay)", &ix, &iz, &f[0], &f[1], &f[2], &f[3], &f[4]))
+	{
+		Tile   *tile = g_new0 (Tile, 1);
+		gfloat *to[5] = { tile->water, tile->solid, tile->sunk_water, tile->sunk_solid, tile->age };
+
+		tile->ix = ix;
+		tile->iz = iz;
+		tile->version = 1;
+		for (i = 0; i < 5; i++)
+		{
+			good = good && unpack (f[i], to[i]);
+			g_variant_unref (f[i]);
+		}
+		memset (tile->row, 1, sizeof tile->row);
+		lay_floor (self, tile);
+		g_ptr_array_add (made, tile);
+		good = good && made->len <= MOST_TILES;
+	}
+	while (good && g_variant_iter_next (stains, "(dddddddddyyu)", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &kind, &skew, &seed))
+	{
+		Stain stain;
+
+		for (i = 0; i < 9; i++)
+			good = good && isfinite (v[i]) && fabs (v[i]) < 1e12;
+		good = good && v[2] > 0.0 && v[3] > 0.0 && v[5] >= 0.0 && v[6] >= 0.0 && kind <= STAIN_SMEAR && marks->len < 65536;
+		if (!good)
+			break;
+		memset (&stain, 0, sizeof stain);
+		stain.u = (gfloat) v[0];
+		stain.v = (gfloat) v[1];
+		stain.half[0] = (gfloat) v[2];
+		stain.half[1] = (gfloat) v[3];
+		stain.turn = (gfloat) v[4];
+		stain.water = (gfloat) v[5];
+		stain.solid = (gfloat) v[6];
+		stain.born = v[7];
+		stain.kind = kind;
+		stain.seed = seed;
+		stain.speed = (gfloat) v[8];
+		stain.skew = skew;
+		g_array_append_val (marks, stain);
+	}
+	if (!good)
+	{
+		g_set_error_literal (error, LRG_ANATOMY_ERROR, LRG_ANATOMY_ERROR_PARSE, "this is no floor with blood on it");
+		return FALSE;
+	}
+	g_ptr_array_set_size (self->tiles, 0);
+	g_hash_table_remove_all (self->index);
+	for (i = 0; i < made->len; i++)
+	{
+		Tile        *tile = g_ptr_array_index (made, i);
+		const gint64 key = ((gint64) tile->ix << 32) | (guint32) tile->iz;
+
+		tile->born = ++self->last;
+		g_ptr_array_add (self->tiles, tile);
+		g_hash_table_insert (self->index, g_memdup2 (&key, sizeof key), tile);
+	}
+	g_ptr_array_set_free_func (made, NULL);
+	g_array_unref (self->stains);
+	self->stains = g_steal_pointer (&marks);
+	self->first_stain = 0;
+	self->clock = head[0];
+	self->totals.added = head[1];
+	self->totals.dried = head[2];
+	self->totals.taken = head[3];
+	return TRUE;
+}

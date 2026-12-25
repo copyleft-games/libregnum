@@ -719,6 +719,7 @@
 #include "substance/lrg-wound-settings.h"
 #include "substance/lrg-anatomy.h"
 #include "substance/lrg-bleeding.h"
+#include "substance/lrg-blood.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"

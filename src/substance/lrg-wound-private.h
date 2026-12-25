@@ -21,4 +21,27 @@ G_GNUC_INTERNAL
 gboolean  _lrg_wound_track_from_variant (LrgWoundTrack       *track,
                                          GVariant            *variant);
 
+/* How fast blood soaks into something, by water: the root of tension by viscosity
+ * (Washburn 1921), 56.8 by 72.8 mN/m and 5.8 by 1.0 mPa s. */
+#define LRG_BLOOD_BY_WATER (0.367)
+
+/* The colour of blood, looked up once for many spots. */
+typedef struct
+{
+	gboolean painted;
+	gfloat   paint[3];
+	gboolean dusty;
+} LrgBloodLook;
+
+G_GNUC_INTERNAL
+void      _lrg_blood_look_init          (LrgBloodLook        *look,
+                                         LrgWoundSettings    *settings);
+G_GNUC_INTERNAL
+void      _lrg_blood_look_color         (const LrgBloodLook  *look,
+                                         gfloat               mass,
+                                         gfloat               wet,
+                                         gfloat               fade,
+                                         const gfloat        *under,
+                                         gfloat              *color);
+
 G_END_DECLS
