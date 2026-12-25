@@ -994,7 +994,7 @@ test_many_changes (Fixture       *f,
 	for (i = 0; i < G_N_ELEMENTS (threads); i++)
 		g_thread_join (threads[i]);
 	/* 5000 tables of 20 KB would be 100 MB */
-	if (!isnan (before) && g_getenv ("LRG_TEST_ANY_MEMORY") == NULL)
+	if (!isnan (before) && g_getenv ("LRG_TEST_MEMCHECK") == NULL)
 		g_assert_cmpfloat (memory () - before, <, 30.0);
 	g_assert_cmpstr (lineage[0], ==, "steel");
 	g_assert_cmpstr (source, ==, "EN 10025-2");
