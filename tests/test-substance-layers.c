@@ -280,6 +280,10 @@ test_laws (void)
 		g_autoptr(LrgSection) pressed = NULL;
 		g_autoptr(LrgStuff)   wood = lrg_stuff_new ();
 		const gdouble         side = 0.05;
+		gchar                *names[4] = {
+			g_strdup_printf ("%s, bent until it breaks", woods[i].name), g_strdup_printf ("%s, upper side when it begins to crumple", woods[i].name),
+			g_strdup_printf ("%s, pressed by 2 %%", woods[i].name), g_strdup_printf ("%s, what it takes in until it breaks", woods[i].name)
+		};
 		gdouble               most;
 		gdouble               first;
 		gdouble               moment = 0.0;
@@ -298,9 +302,9 @@ test_laws (void)
 		pressed = lrg_section_copy (bar);
 		bent = lrg_section_copy (bar);
 		most = lrg_section_get_strength (bar, &first);
-		physics_check ("wood", woods[i].name, "modulus of rupture", "Pa", woods[i].ruptures, 6.0 * most / (side * side * side), 0.02 * woods[i].ruptures);
-		physics_check ("wood", woods[i].name, "begins to crumple at its compressive strength", "Pa", woods[i].pressed, 6.0 * first / (side * side * side), 0.01 * woods[i].pressed);
-		physics_check ("wood", woods[i].name, "pressed far beyond that", "Pa", woods[i].pressed, -lrg_section_stretch (pressed, -0.02, NULL) / (side * side), 0.01 * woods[i].pressed);
+		physics_check ("wood", names[0], "modulus of rupture, Wood Handbook 5-3a", "Pa", woods[i].ruptures, 6.0 * most / (side * side * side), 0.02 * woods[i].ruptures);
+		physics_check ("wood", names[1], "its compressive strength, Wood Handbook 5-3a", "Pa", woods[i].pressed, 6.0 * first / (side * side * side), 0.01 * woods[i].pressed);
+		physics_check ("wood", names[2], "the same strength", "Pa", woods[i].pressed, -lrg_section_stretch (pressed, -0.02, NULL) / (side * side), 0.01 * woods[i].pressed);
 		/* the bar between two supports, its moment falling evenly to them: what a slice
 		 * takes in up to M is the integral of M d(1/r), and the mean of that over the
 		 * bar is (1/M) of its integral by M */
@@ -318,7 +322,9 @@ test_laws (void)
 		}
 		/* a half to nine tenths of what was measured: shear, which is not in it, and that
 		 * wood bears less and less while it crumples */
-		physics_check ("wood", woods[i].name, "work to maximum load", "J/m3", woods[i].work, sum / moment / (side * side), 0.5 * woods[i].work);
+		physics_check ("wood", names[3], "work to maximum load, Wood Handbook 5-3a", "J/m3", woods[i].work, sum / moment / (side * side), 0.5 * woods[i].work);
+		for (k = 0; k < G_N_ELEMENTS (names); k++)
+			g_free (names[k]);
 	}
 
 	{

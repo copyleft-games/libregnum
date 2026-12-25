@@ -703,7 +703,7 @@ test_newcomer (EditorAppFixture *f,
 	}
 	/* a second panel of the same editor may be made and thrown away */
 	{
-		LrgEditorBenchPanel *second = g_object_ref_sink (lrg_editor_bench_panel_new (f->app));
+		LrgEditorBenchPanel *second = lrg_editor_bench_panel_new (f->app);
 
 		g_assert_true (second != bench);
 		g_object_unref (second);

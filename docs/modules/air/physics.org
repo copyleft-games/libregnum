@@ -875,6 +875,38 @@ runs the tests that have some.  Do not edit between the two marks.
 | moment at four times the yield curvature | 1.5 M (1 - 1/48) | 1151 | 1149 | -1.3 | 12 | N m |
 | what stays when it is let go | elastic springback | 0.2833 | 0.2832 | -9.7e-05 | 0.0045 | 1/m |
 | a pane of 4 mm, 1 m wide, breaks | 45 MPa b h2 / 6 | 120 | 119.7 | -0.26 | 2.4 | N m |
+| tempered glass, 100 MPa locked in | mean of Pilkington ATS-129 | 1.65e+08 | 1.531e+08 | -1.2e+07 | 1.6e+07 | Pa |
+
+** Rubber
+:PROPERTIES:
+:CUSTOM_ID: checks-rubber
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| natural rubber pulled, 22 points, mean distance | Mooney, Rivlin, Gent; Treloar 1944 | 0 | 0.02172 | +0.022 | 0.05 | 1 |
+| stretched to three times its length | G (l - 1/l2) | 2.889e+06 | 2.889e+06 | +0 | 1 | Pa |
+| pressed to half | G (l - 1/l2) | -3.5e+06 | -3.5e+06 | +0 | 1 | Pa |
+
+** Wood
+:PROPERTIES:
+:CUSTOM_ID: checks-wood
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| white oak, bent until it breaks | modulus of rupture, Wood Handbook 5-3a | 1.05e+08 | 1.045e+08 | -4.9e+05 | 2.1e+06 | Pa |
+| white oak, upper side when it begins to crumple | its compressive strength, Wood Handbook 5-3a | 5.13e+07 | 5.13e+07 | +0 | 5.1e+05 | Pa |
+| white oak, pressed by 2 % | the same strength | 5.13e+07 | 5.13e+07 | +0 | 5.1e+05 | Pa |
+| white oak, what it takes in until it breaks | work to maximum load, Wood Handbook 5-3a | 1.02e+05 | 8.378e+04 | -1.8e+04 | 5.1e+04 | J/m3 |
+| Sitka spruce, bent until it breaks | modulus of rupture, Wood Handbook 5-3a | 7e+07 | 6.977e+07 | -2.3e+05 | 1.4e+06 | Pa |
+| Sitka spruce, upper side when it begins to crumple | its compressive strength, Wood Handbook 5-3a | 3.87e+07 | 3.87e+07 | +0 | 3.9e+05 | Pa |
+| Sitka spruce, pressed by 2 % | the same strength | 3.87e+07 | 3.87e+07 | +0 | 3.9e+05 | Pa |
+| Sitka spruce, what it takes in until it breaks | work to maximum load, Wood Handbook 5-3a | 6.5e+04 | 3.349e+04 | -3.2e+04 | 3.2e+04 | J/m3 |
+| ponderosa pine, bent until it breaks | modulus of rupture, Wood Handbook 5-3a | 6.5e+07 | 6.482e+07 | -1.8e+05 | 1.3e+06 | Pa |
+| ponderosa pine, upper side when it begins to crumple | its compressive strength, Wood Handbook 5-3a | 3.67e+07 | 3.67e+07 | +0 | 3.7e+05 | Pa |
+| ponderosa pine, pressed by 2 % | the same strength | 3.67e+07 | 3.67e+07 | +0 | 3.7e+05 | Pa |
+| ponderosa pine, what it takes in until it breaks | work to maximum load, Wood Handbook 5-3a | 4.9e+04 | 3.398e+04 | -1.5e+04 | 2.4e+04 | J/m3 |
 
 ** Joints
 :PROPERTIES:
