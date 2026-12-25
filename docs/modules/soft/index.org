@@ -1,0 +1,48 @@
+* Soft Module
+:PROPERTIES:
+:CUSTOM_ID: soft-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Soft
+#+end_quote
+
+What bends springs back, by what it is made of: rods, strands, springs, cushions, balls. One solver for all of it. Since 0.38. [[file:research.org][What was compared, and why this]].
+
+/State: design. The headers named "stable" are kept as they are; a commit that changes one says so in its first line./
+
+** The parts
+:PROPERTIES:
+:CUSTOM_ID: soft-parts
+:END:
+| Class | Is | Header |
+|-------+----+--------|
+| =LrgSoftWorld= | steps everything soft, beside an =LrgDynamicsWorld= | =lrg-soft-world.h= |
+| =LrgSoftThing= | what rods and soft bodies share: points, mass, sleep, detail, saving | =lrg-soft-thing.h=, stable |
+| =LrgSoftRods= | many strands in flat arrays: hair guides, wires, sticks, coils | =lrg-soft-rods.h=, stable |
+| =LrgSoftBody= | a volume with a mesh in it, with or without gas inside | =lrg-soft-body.h= |
+| =LrgSoftSpring= | a coil, leaf or torsion spring as one law between two bodies | =lrg-soft-spring.h= |
+| =rod3d=, =softbody3d=, =spring3d= | the same in a level | components |
+
+(=LrgSpring= is taken: it moves widgets.)
+
+** One step
+:PROPERTIES:
+:CUSTOM_ID: soft-step
+:END:
+1. The bodies that are near come in with place, speed, mass and inertia, and with what else pushed them in the step before.
+2. A frame is cut into substeps (4 at first). In each, all unknowns that touch are one system: 6 for a node of a rod, 3 for a corner of a cage, 6 for a rigid body. Backward differences of second order (BDF2) keep a swing going; a step of implicit Euler follows whatever jumps.
+3. The system is solved by conjugate gradients. A strand is solved exactly as a chain, with the body at its end; that is the preconditioner, so strands on one body need one iteration.
+4. Bodies get the impulse that takes them where the solver had them, and the rest of it after the step of the dynamics world: momentum is kept to rounding.
+
+** For whoever builds on it
+:PROPERTIES:
+:CUSTOM_ID: soft-build
+:END:
+- /Hair/: one =LrgSoftRods= for a head, a frame for each bone, =lrg_soft_rods_hold()= with =LRG_SOFT_HOLD_CLAMPED= for each root. Points of all strands lie one after the other in =lrg_soft_thing_get_points()=. Water goes in with =lrg_soft_rods_set_extra_mass()= and =lrg_soft_rods_set_softness()=.
+- /Cushions/: an =LrgSoftBody= from a closed mesh; covers are =LrgCloth= in contact with it.
+
+** Numbers
+:PROPERTIES:
+:CUSTOM_ID: soft-numbers
+:END:
+=stiffness=, =poisson-ratio=, =shear-stiffness=, =density=, =damping=, =yield-strength=, =tensile-strength=, =fatigue-strength=, =porosity= and friction by pairs, at the warmth and wetness of the thing. What no material has yet is a constant of the part =soft=, marked as a guess.

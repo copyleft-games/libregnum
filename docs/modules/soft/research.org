@@ -1,0 +1,60 @@
+* What was compared, and why this
+:PROPERTIES:
+:CUSTOM_ID: soft-research
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Soft]]* > Research
+#+end_quote
+
+Written 2026-12-25, before the solver. "Read" means that the parts named here were read in the paper itself; "abstract" that no more than its abstract was; "known" that it is textbook knowledge nobody looked up again, and then it is derived here or checked by a test.
+
+** Rods
+:PROPERTIES:
+:CUSTOM_ID: soft-research-rods
+:END:
+| Source | Seen | What it says that matters here |
+|--------+------+--------------------------------|
+| Kugelstadt and Schömer 2016, Position and Orientation Based Cosserat Rods ([[https://animation.rwth-aachen.de/media/papers/2016-SCA-Cosserat-Rods.pdf][paper]]) | read: method in part, results, limits | places on nodes, quaternions on segments; simple and always stable; "only visually plausible": stiffness depends on step, iterations and on how finely the rod is cut |
+| Deul, Kugelstadt, Weiler and Bender 2018, Direct Position-Based Solver for Stiff Rods ([[https://animation.rwth-aachen.de/publication/0557/][page]]) | read: solver, results in part | all constraints of a strand solved at once, in linear time, a few Newton iterations a step; loops and contacts go round it with Gauss-Seidel |
+| Bergou and others 2008, Discrete Elastic Rods ([[http://www.cs.columbia.edu/cg/pdfs/143-rods.pdf][paper]]) | not read further than its abstract | a curve and one angle of twist for each edge; twist is taken as settled |
+| Daviet 2023, Interactive Hair Simulation on the GPU Using ADMM ([[https://research.nvidia.com/labs/prl/daviet23/interactivehair2023.pdf][paper]]) | read: overview, results | discrete elastic rods with Coulomb friction, elasticity and contact taken apart; tridiagonal solves for the strands. 8600 strands with 120k points in 17 ms on a graphics card; only a tenth of the hair is simulated, the rest follows. 4 substeps a frame, 3 GPa, 1300 kg/m3 |
+| Daviet 2020, Simple and Scalable Frictional Contacts for Thin Nodal Objects | only what the paper of 2023 says of it | the same split, one contact after the other, on the processor |
+| Simo's geometrically exact beam | known | place and turn on each node; two-node elements with one point of quadrature do not lock |
+
+/Chosen/: the geometrically exact beam with place and turn on each node, an implicit step, and each strand solved at once as a chain of 6 x 6 blocks. Stiffness is then that of the material, and does not depend on iterations. An end that is held is one node, not a node and a quaternion; a rigid body at the end is one more block of the chain, so a crate on a steel rod is as easy as a feather. That solving a strand directly is worth it is Deul's result. Position-based rods are cheaper for each segment, but their own authors say that they are not accurate, and hair, springs and beams here have to be.
+
+** Soft bodies
+:PROPERTIES:
+:CUSTOM_ID: soft-research-bodies
+:END:
+| Source | Seen | What it says that matters here |
+|--------+------+--------------------------------|
+| Macklin, Müller and Chentanez 2016, XPBD ([[https://matthias-research.github.io/pages/publications/XPBD.pdf][paper]]) | abstract; the engine's cloth uses it | a compliance that does not depend on the step once it has converged |
+| Macklin and others 2019, Small Steps in Physics Simulation ([[https://mmacklin.com/smallsteps.pdf][paper]]) | read: abstract, results and limits in part | many small steps with one iteration each beat few steps with many iterations; single precision becomes a limit |
+| Smith, de Goes and Kim 2018, Stable Neo-Hookean Flesh Simulation ([[https://graphics.pixar.com/library/StableElasticity][page]]) | abstract | keeps its volume near a Poisson's ratio of 1/2 and survives being turned inside out |
+| Macklin and Müller 2021, A Constraint-based Formulation of Stable Neo-Hookean Materials ([[https://mmacklin.com/neohookean.pdf][paper]]) | read: abstract, model in part | the same split into shape and volume, as constraints. Warns that corotational elements lose volume under moderate strain |
+| Chen and others 2024, Vertex Block Descent ([[https://arxiv.org/pdf/2403.06321][paper]]) | read: abstract, introduction | implicit Euler minimised vertex by vertex; always stable, fits any budget, softer when stopped early |
+| Ashby 2006, The properties of foams and lattices ([[https://eclass.aegean.gr/modules/document/file.php/511165/projects/foams_lattices.pdf][paper]]) | read: section on foams | a foam yields at a plateau until its cells touch: strain 1 - (density by solid density) / 0.6 |
+
+What decides is a heavy thing on a small stiff one. A step of XPBD passes on at most (mass of the point) x (violation) / h^2: a point of 1.6 g of rubber, 20 steps a frame, bears 2.3 kN/m, and rubber of that grid has 24 kN/m. So XPBD would show rubber ten times too soft under a crate. That is our own estimate, not one of the papers.
+
+/Chosen/: a cage of cubes that carries the mesh, corotational elements with incompatible modes (known: Wilson; they neither lock in bending nor when the volume is kept), and one implicit step solved by conjugate gradients, together with whatever rests on it. The loss of volume that Macklin and Müller warn of is met by a volume term of its own, and is measured in the table of the physics. Vertex block descent is the best candidate for the graphics card, should that come.
+
+** Springs
+:PROPERTIES:
+:CUSTOM_ID: soft-research-springs
+:END:
+| What | Law | Source |
+|------+-----+--------|
+| rate of a coil | k = G d^4 / (8 D^3 n) | read: Gopinath and Mayuram, Machine Design II, IIT Madras ([[https://archive.nptel.ac.in/content/storage2/courses/112106137/pdf/4_2.pdf][4.2]]); [[https://www.roymech.co.uk/Useful_Tables/Springs/Springs_helical.html][RoyMech]] |
+| stress | tau = K 8 F D / (pi d^3); Wahl's K = (4C - 1) / (4C - 4) + 0.615 / C, C = D / d | read: the same two. For a load that stays only the direct shear counts, (2C + 1) / 2C, for the first load yields the rest away; Wahl's counts for tiredness |
+| buckling | never when L0 < (pi D / a) sqrt (2 (E - G) / (2G + E)); 2.63 D / a for steel | read: Gopinath and Mayuram ([[https://archive.nptel.ac.in/content/storage2/courses/112106137/pdf/4_3.pdf][4.3]]). At which length it does otherwise: Haringx 1948, known; checked with a coil made of a rod |
+| surge | f = 1/2 sqrt (k / m) with both ends held | known; the page above has it for steel. A spring should be 15 to 20 times faster than its load |
+| tiredness | infinite life of peened and unpeened spring steel at a corrected shear amplitude of 465 and 310 MPa (Zimmerli); mean stress by Goodman | read: the same page. Used here: =fatigue-strength= of the material |
+| set | what yields stays; makers do it on purpose ("presetting") | read: 4.2 |
+| relaxation | load lost with time, more when hot and highly stressed; EN 13906 has the diagrams | abstract only; the law here is a guess and marked as one |
+| leaf | one leaf, held at one end: k = E b t^3 / (4 L^3), stress 6 F L / (b t^2) | read: [[https://www.roymech.co.uk/Useful_Tables/Springs/Springs_leaf.html][RoyMech]]. A pack of n leaves cut as a triangle: k = E n b t^3 / (6 L^3), derived from equal curvature all along |
+| friction between leaves | loses energy at each swing | read: RoyMech, no number; a guess here |
+| torsion spring | k = E d^4 / (64 D n) in N m by radian | derived: a wire of length pi D n that is bent |
+
+/Chosen/: a law of one dimension by these formulas for what a game has many of, and a rod wound to a coil where somebody looks. The second has none of these formulas in it, so that each checks the other.
