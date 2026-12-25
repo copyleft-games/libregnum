@@ -14,6 +14,7 @@
 
 #include "lrg-weight-settings.h"
 #include "lrg-weight-settings-private.h"
+#include "lrg-substance-parts.h"
 #include "../world3d/lrg-world3d.h"
 
 #define LEVEL_KEY "lrg-weight-settings"
@@ -52,6 +53,7 @@ enum
 	PROP_PUSH_ROUGH,
 	PROP_PUSH_BRACED,
 	PROP_KEEP_UP,
+	PROP_BEARS,
 	N_PROPS
 };
 
@@ -77,7 +79,8 @@ static const gsize places[N_PROPS] = {
 	offsetof (WeightRules, push_usual),
 	offsetof (WeightRules, push_rough),
 	offsetof (WeightRules, push_braced),
-	offsetof (WeightRules, keep_up)
+	offsetof (WeightRules, keep_up),
+	offsetof (WeightRules, bears)
 };
 
 static GParamSpec *properties[N_PROPS];
@@ -343,6 +346,18 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 */
 	properties[PROP_KEEP_UP] =
 		g_param_spec_double ("keep-up", NULL, "Share of its mass or size by which a weight has to change before its body does", 0.0, 1.0, 0.001, rw);
+	/**
+	 * LrgWeightSettings:bears:
+	 *
+	 * How many times its own mass a thing that stands bears, itself counted, before it is
+	 * helped: beyond that the solver takes it for heavier, or a safe would sink through a
+	 * cardboard box and a high stack would lean until it falls.
+	 * 0: never.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_BEARS] =
+		g_param_spec_double ("bears", NULL, "Times its own mass a thing bears without help of the solver; 0: no help", 0.0, 1e6, 2.0, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -364,6 +379,7 @@ lrg_weight_settings_init (LrgWeightSettings *self)
 	self->rules.push_rough = 300.0;
 	self->rules.push_braced = 500.0;
 	self->rules.keep_up = 0.001;
+	self->rules.bears = 2.0;
 	self->version = ++versions;
 }
 
@@ -391,6 +407,115 @@ lrg_weight_settings_get (LrgWorld3D *world)
 	g_return_val_if_fail (world == NULL || LRG_IS_WORLD3D (world), NULL);
 	level = world != NULL ? g_object_get_data (G_OBJECT (world), LEVEL_KEY) : NULL;
 	return level != NULL && lrg_component_get_enabled (LRG_COMPONENT (level)) ? level : lrg_weight_settings_get_project ();
+}
+
+/* ==========================================================================
+ * The common switches of all parts of the material system
+ * ========================================================================== */
+
+/* which part of "materials:" a switch or a number of ours is; those of a factor are
+ * multiplied by it, the others are taken when they are said */
+static const struct
+{
+	guint        prop;
+	const gchar *part;
+	const gchar *setting;     /* NULL: the switch itself; "factor": times it */
+	const gchar *unit;
+	const gchar *meaning;
+} common[] = {
+	{ PROP_WEIGHT, "weight", NULL, NULL, NULL },
+	{ PROP_WEIGHT_SCALE, "weight", "factor", NULL, NULL },
+	{ PROP_KEEP_UP, "weight", "keep-up", "1", "share by which a weight has to change before its body does" },
+	{ PROP_BEARS, "weight", "bears", "1", "times its own mass a thing bears without help of the solver; 0: no help" },
+	{ PROP_TOUCHING, "friction", NULL, NULL, NULL },
+	{ PROP_FRICTION_SCALE, "friction", "factor", NULL, NULL },
+	{ PROP_BOUNCE_SCALE, "friction", "bounce", "1", "times the speed that comes back of a blow" },
+	{ PROP_ROLLING_SCALE, "friction", "rolling", "1", "times the resistance of rolling" },
+	{ PROP_BOUNCE_FROM, "friction", "bounce-from", "m/s", "below it nothing bounces" },
+	{ PROP_WET_FROM, "friction", "wet-from", "kg/kg", "water with which a surface is quite wet" },
+	{ PROP_MOVING, "fillings", NULL, NULL, "liquid and loose fillings move inside of things" },
+	{ PROP_MOVING_DAMPING, "fillings", "damping", "1", "of a liquid that swings, by the critical one" },
+	{ PROP_MOVING_SPEED, "fillings", "speed", "1", "how fast liquids swing by nature, 0.1 to 1" },
+	{ PROP_REST_ANGLE, "fillings", "rest-angle", "1", "degrees at which loose stuff slides whose material does not say" },
+	{ PROP_PUSHING, "pushing", NULL, NULL, "whoever walks pushes things with a person's strength" },
+	{ PROP_PUSH_SCALE, "pushing", "factor", NULL, NULL },
+	{ PROP_PUSH_SLIPPERY, "pushing", "slippery", "N", "one person on a slippery floor" },
+	{ PROP_PUSH_USUAL, "pushing", "usual", "N", "on a usual floor" },
+	{ PROP_PUSH_ROUGH, "pushing", "rough", "N", "on a rough floor" },
+	{ PROP_PUSH_BRACED, "pushing", "braced", "N", "with shoulder or back, braced" },
+	{ PROP_IMPACTS, "impacts", NULL, NULL, "blows sound by what things are made of" }
+};
+
+void
+_lrg_weight_settings_register_parts (void)
+{
+	static gsize done = 0;
+	guint        i;
+
+	if (!g_once_init_enter (&done))
+		return;
+	for (i = 0; i < G_N_ELEMENTS (common); i++)
+	{
+		if (common[i].setting == NULL && common[i].meaning != NULL)
+			lrg_substance_part_register (common[i].part, common[i].meaning);
+		else if (common[i].setting != NULL && common[i].meaning != NULL)
+			lrg_substance_part_register_setting (common[i].part, common[i].setting, common[i].unit,
+			                                     G_PARAM_SPEC_DOUBLE (properties[common[i].prop])->default_value, common[i].meaning);
+	}
+	g_once_init_leave (&done, 1);
+}
+
+LrgWeightSettings *
+_lrg_weight_settings_new_for (LrgWorld3D  *world,
+                              LrgEntity3D *entity)
+{
+	LrgWeightSettings *level = lrg_weight_settings_get (world);
+	GObject           *thing = entity != NULL ? G_OBJECT (entity) : world != NULL ? G_OBJECT (world) : NULL;
+	LrgWeightSettings *mine;
+	WeightRules        rules = level->rules;
+	guint              i;
+
+	_lrg_weight_settings_register_parts ();
+	for (i = 0; i < G_N_ELEMENTS (common); i++)
+	{
+		guint8 *place = (guint8 *) &rules + places[common[i].prop];
+
+		if (common[i].setting == NULL)
+		{
+			const LrgSubstanceSwitch state = lrg_substance_part_get_state (thing, common[i].part);
+
+			if (state != LRG_SUBSTANCE_SWITCH_UNSAID)
+				*(gboolean *) (gpointer) place = state == LRG_SUBSTANCE_SWITCH_ON;
+		}
+		else
+		{
+			const GParamSpecDouble *range = G_PARAM_SPEC_DOUBLE (properties[common[i].prop]);
+			gdouble                *number = (gdouble *) (gpointer) place;
+			gdouble                 value;
+
+			if (g_str_equal (common[i].setting, "factor"))
+				value = *number * lrg_substance_part_get_factor (thing, common[i].part);
+			else
+			{
+				value = lrg_substance_part_get_setting (thing, common[i].part, common[i].setting);
+				if (value == range->default_value)
+					value = *number;
+			}
+			if (isfinite (value))
+				*number = CLAMP (value, range->minimum, range->maximum);
+		}
+	}
+	if (memcmp (&rules, &level->rules, sizeof rules) == 0)
+		return g_object_ref (level);
+	mine = lrg_weight_settings_new ();
+	mine->rules = rules;
+	return mine;
+}
+
+guint64
+_lrg_weight_settings_get_said (LrgWorld3D *world)
+{
+	return (guint64) lrg_weight_settings_get (world)->version << 32 | lrg_substance_parts_get_generation ();
 }
 
 const WeightRules *

@@ -92,6 +92,11 @@ G_GNUC_INTERNAL gboolean _lrg_weight_part_moves (LrgWeight        *self,
                                                  LrgWeightFilling *out_kind,
                                                  gdouble          *out_rest_angle);
 
+/* lrg_weight_set_dented() with a shape. */
+G_GNUC_INTERNAL void     _lrg_weight_set_dented_shape (LrgWeight       *self,
+                                                       guint            part,
+                                                       LrgPhysicsShape *shape);
+
 /* The filling of a part when down is @down (a unit vector in the coordinates of the
  * thing): its mass and its cut.  FALSE when it is empty or has no room to move. */
 G_GNUC_INTERNAL gboolean _lrg_weight_settle (LrgWeight     *self,

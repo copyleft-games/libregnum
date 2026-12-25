@@ -757,6 +757,13 @@ lrg_weight_link_update (LrgWeightLink         *self,
 	return TRUE;
 }
 
+void
+_lrg_weight_link_forget (LrgWeightLink *self)
+{
+	self->version = 0;
+	memset (&self->applied, 0, sizeof self->applied);
+}
+
 guint
 lrg_weight_link_get_n_fillings (LrgWeightLink *self)
 {

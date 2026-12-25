@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "lrg-layers.h"
+#include "lrg-substance-private.h"
 #include "lrg-substance-library.h"
 #include "../liquid/lrg-liquid.h"
 
@@ -28,6 +29,7 @@ typedef struct
 	GDestroyNotify       destroy;
 	gboolean             given;         /* not by name */
 	guint                generation;    /* of the finder, when it was looked up */
+	guint                changes;       /* of the materials, when nobody knew it */
 } Layer;
 
 struct _LrgLayers
@@ -88,7 +90,7 @@ look_up (Layer *layer)
 {
 	guint i;
 
-	if (layer->given || layer->generation == finder.generation)
+	if (layer->given || (layer->generation == finder.generation && (layer->ask != NULL || layer->changes == _lrg_substance_get_changes ())))
 		return;
 	if (layer->destroy != NULL)
 		layer->destroy (layer->substance);
@@ -96,6 +98,7 @@ look_up (Layer *layer)
 	layer->substance = NULL;
 	layer->destroy = NULL;
 	layer->generation = finder.generation;
+	layer->changes = _lrg_substance_get_changes ();
 	if (finder.find != NULL)
 	{
 		layer->substance = finder.find (layer->name, finder.user_data);

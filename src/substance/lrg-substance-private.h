@@ -231,6 +231,12 @@ G_GNUC_INTERNAL
 const SubstanceData * _lrg_substance_get_data (LrgSubstance *self);
 G_GNUC_INTERNAL
 void _lrg_substance_emit_changed (LrgSubstance *self);
+/* Another number whenever a material, a pair or a folder of some library is another one:
+ * whoever keeps what follows from them compares it and works it out again. */
+G_GNUC_INTERNAL
+void _lrg_substance_note_change (void);
+G_GNUC_INTERNAL
+guint _lrg_substance_get_changes (void);
 
 /* ---- pairs ---- */
 

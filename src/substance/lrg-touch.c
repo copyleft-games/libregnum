@@ -18,6 +18,7 @@
 #include "lrg-touch.h"
 #include "../core/lrg-detmath-private.h"
 #include "lrg-substance-library.h"
+#include "lrg-substance-private.h"
 #include "lrg-weight-settings-private.h"
 
 #define ICE_FRICTION (0.05)
@@ -256,7 +257,10 @@ typedef struct
 	gboolean     round;      /* it can roll */
 	guint        version;
 	LrgSubstance *substance; /* of the library, or NULL */
+	LrgLayers   *layers;     /* what @side was made of, or NULL */
 	gdouble      temperature;
+	gdouble      scale[3];   /* friction, bounce, rolling of this one thing; 0: as all */
+	gboolean     scaled;
 } Known;
 
 typedef struct
@@ -266,6 +270,8 @@ typedef struct
 	guint    b;
 	gdouble  radius;         /* of both together: 1 / (1 / Ra + 1 / Rb) */
 	gdouble  rolls;          /* radius of what rolls; 0: nothing does */
+	gdouble  scale[3];       /* friction, bounce, rolling */
+	gboolean given;          /* somebody measured it */
 } Pair;
 
 struct _LrgTouches
@@ -276,6 +282,8 @@ struct _LrgTouches
 	GHashTable       *bodies;    /* id -> Known */
 	GHashTable       *pairs;     /* two ids -> Pair */
 	guint             version;
+	guint             changes;   /* of the materials all of it follows from */
+	guint             ruled;     /* version of @settings in the pairs */
 	LrgWeightSettings *settings;
 	LrgTouchFunc      law;
 	gpointer          law_data;
@@ -288,6 +296,7 @@ static void
 free_known (gpointer data)
 {
 	g_clear_object (&((Known *) data)->substance);
+	g_clear_pointer (&((Known *) data)->layers, lrg_layers_unref);
 	g_free (data);
 }
 
@@ -310,11 +319,19 @@ lrg_touches_class_init (LrgTouchesClass *klass)
 	G_OBJECT_CLASS (klass)->finalize = lrg_touches_finalize;
 }
 
+/* ids that lie beside each other are what a heap of things has; g_int64_hash() puts
+ * all of (1, 2), (3, 4), (5, 6) into one place */
+static guint
+hash_key (gconstpointer key)
+{
+	return (guint) ((*(const guint64 *) key * G_GUINT64_CONSTANT (0x9E3779B97F4A7C15)) >> 32);
+}
+
 static void
 lrg_touches_init (LrgTouches *self)
 {
 	self->bodies = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, free_known);
-	self->pairs = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
+	self->pairs = g_hash_table_new_full (hash_key, g_int64_equal, g_free, g_free);
 }
 
 static guint64
@@ -339,6 +356,65 @@ ask_pair (LrgSubstanceLibrary *library,
 	*holds = two != NULL ? lrg_substance_pair_get_friction_at_rest (two, wet, temperature) : NAN;
 }
 
+static void
+set_scale (LrgTouches  *self,
+           Pair        *pair,
+           const Known *ka,
+           const Known *kb)
+{
+	const WeightRules *rules = _lrg_weight_settings_get_rules (self->settings);
+	const gdouble      all[3] = { rules->friction_scale, rules->bounce_scale, rules->rolling_scale };
+	guint              i;
+
+	/* of two that are set apart from each other it is what lies between */
+	for (i = 0; i < 3; i++)
+		pair->scale[i] = ka->scaled || kb->scaled ? sqrt ((ka->scaled ? ka->scale[i] : all[i]) * (kb->scaled ? kb->scale[i] : all[i])) : all[i];
+}
+
+/* What was worked out is not kept; what was said is. */
+static gboolean
+forget_worked_out (gpointer key,
+                   gpointer value,
+                   gpointer user_data)
+{
+	LrgTouches    *self = user_data;
+	const guint64 *two = key;
+	Pair          *pair = value;
+	const Known   *ka = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER ((guint) (*two >> 32)));
+	const Known   *kb = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER ((guint) (*two & 0xffffffffu)));
+
+	if (!pair->given || ka == NULL || kb == NULL)
+		return TRUE;
+	set_scale (self, pair, ka, kb);
+	return FALSE;
+}
+
+/* a material or a pair is another one now, or the settings are */
+static void
+follow (LrgTouches *self)
+{
+	const guint    changes = _lrg_substance_get_changes ();
+	const guint    ruled = self->settings != NULL ? _lrg_weight_settings_get_version (self->settings) : 0;
+	GHashTableIter iter;
+	gpointer       value;
+
+	if (G_LIKELY (self->changes == changes && self->ruled == ruled))
+		return;
+	self->ruled = ruled;
+	g_hash_table_foreach_remove (self->pairs, forget_worked_out, self);
+	if (self->changes == changes)
+		return;
+	self->changes = changes;
+	g_hash_table_iter_init (&iter, self->bodies);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+	{
+		Known *known = value;
+
+		if (known->layers != NULL)
+			lrg_touch_side_init (&known->side, known->layers, known->temperature, known->side.water, known->side.ice);
+	}
+}
+
 static Pair *
 find_pair (LrgTouches *self,
            guint       a,
@@ -352,6 +428,7 @@ find_pair (LrgTouches *self,
 
 	if (ka == NULL || kb == NULL)
 		return NULL;
+	follow (self);
 	pair = g_hash_table_lookup (self->pairs, &key);
 	if (pair != NULL && pair->a == ka->version && pair->b == kb->version)
 		return pair;
@@ -392,6 +469,7 @@ find_pair (LrgTouches *self,
 	}
 	if (self->law != NULL)
 		self->law (&ka->side, &kb->side, &pair->touch, self->law_data);
+	set_scale (self, pair, ka, kb);
 	curve = (ka->radius > 0.0 ? 1.0 / ka->radius : 0.0) + (kb->radius > 0.0 ? 1.0 / kb->radius : 0.0);
 	pair->radius = curve > 0.0 ? 1.0 / curve : 0.0;
 	pair->rolls = ka->round ? ka->radius : 0.0;
@@ -399,7 +477,7 @@ find_pair (LrgTouches *self,
 		pair->rolls = pair->rolls > 0.0 ? MIN (pair->rolls, kb->radius) : kb->radius;
 	/* bodies that are gone leave pairs behind: now and then all begin anew */
 	if (g_hash_table_size (self->pairs) > 1024u + 16u * g_hash_table_size (self->bodies))
-		g_hash_table_remove_all (self->pairs);
+		g_hash_table_foreach_remove (self->pairs, forget_worked_out, self);
 	g_hash_table_replace (self->pairs, g_memdup2 (&key, sizeof key), pair);
 	return pair;
 }
@@ -414,8 +492,8 @@ say_pair (LrgDynamicsWorld *world,
 
 	if (p == NULL || isnan (p->touch.friction))
 		return FALSE;
-	pair->friction = (gfloat) (p->touch.friction * rules->friction_scale);
-	pair->friction_at_rest = (gfloat) (p->touch.friction_at_rest * rules->friction_scale);
+	pair->friction = (gfloat) (p->touch.friction * p->scale[0]);
+	pair->friction_at_rest = (gfloat) (p->touch.friction_at_rest * p->scale[0]);
 	/* slower blows are left to come to rest by the solver */
 	if (pair->closing_speed > rules->bounce_from)
 	{
@@ -427,10 +505,10 @@ say_pair (LrgDynamicsWorld *world,
 			ma = lrg_dynamics_world_get_mass (world, pair->body_a);
 		if (lrg_dynamics_world_get_body_kind (world, pair->body_b, &kind, NULL) && kind == LRG_DYNAMICS_BODY_DYNAMIC)
 			mb = lrg_dynamics_world_get_mass (world, pair->body_b);
-		pair->restitution = (gfloat) lrg_touch_get_restitution (&p->touch, pair->closing_speed, ma > 0.0 && mb > 0.0 ? ma * mb / (ma + mb) : MAX (ma, mb), p->radius) * (gfloat) rules->bounce_scale;
+		pair->restitution = (gfloat) lrg_touch_get_restitution (&p->touch, pair->closing_speed, ma > 0.0 && mb > 0.0 ? ma * mb / (ma + mb) : MAX (ma, mb), p->radius) * (gfloat) p->scale[1];
 	}
 	if (p->rolls > 0.0 && pair->load > 0.0f)
-		pair->rolling = (gfloat) (lrg_touch_get_rolling (&p->touch, pair->load, p->radius) * rules->rolling_scale);
+		pair->rolling = (gfloat) (lrg_touch_get_rolling (&p->touch, pair->load, p->radius) * p->scale[2]);
 	return TRUE;
 }
 
@@ -465,7 +543,7 @@ lrg_touches_set_law (LrgTouches     *self,
 	self->law = law;
 	self->law_data = user_data;
 	self->law_destroy = destroy;
-	g_hash_table_remove_all (self->pairs);
+	g_hash_table_foreach_remove (self->pairs, forget_worked_out, self);
 }
 
 void
@@ -475,6 +553,27 @@ lrg_touches_set_settings (LrgTouches        *self,
 	g_return_if_fail (LRG_IS_TOUCHES (self));
 	g_return_if_fail (settings == NULL || LRG_IS_WEIGHT_SETTINGS (settings));
 	g_set_object (&self->settings, settings);
+}
+
+void
+_lrg_touches_set_body_scale (LrgTouches        *self,
+                             guint              body,
+                             LrgWeightSettings *settings)
+{
+	Known *known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (body));
+
+	if (known == NULL)
+		return;
+	known->scaled = settings != NULL;
+	if (settings != NULL)
+	{
+		const WeightRules *rules = _lrg_weight_settings_get_rules (settings);
+
+		known->scale[0] = rules->friction_scale;
+		known->scale[1] = rules->bounce_scale;
+		known->scale[2] = rules->rolling_scale;
+	}
+	known->version = ++self->version;
 }
 
 static gboolean
@@ -562,11 +661,11 @@ lrg_touches_set_body_layers (LrgTouches *self,
 	}
 	lrg_touches_set_body (self, body, &side, 0.0);
 	substance = lrg_layers_get_substance (layers, 0);
-	if (substance != NULL)
 	{
 		Known *known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (body));
 
-		known->substance = g_object_ref (substance);
+		known->layers = lrg_layers_ref (layers);
+		known->substance = substance != NULL ? g_object_ref (substance) : NULL;
 		known->temperature = isfinite (temperature) ? temperature : 293.15;
 	}
 	return TRUE;
@@ -600,5 +699,8 @@ lrg_touches_set_pair (LrgTouches     *self,
 	}
 	pair = find_pair (self, a, b);
 	if (pair != NULL)
+	{
 		pair->touch = *touch;
+		pair->given = TRUE;
+	}
 }
