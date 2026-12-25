@@ -473,7 +473,7 @@ typedef struct
 static const struct
 {
 	const gchar *group;
-	Row          rows[28];
+	Row          rows[32];
 } table[] = {
 	{ "general", {
 		{ "class", "", 0, 0, 0, 0, NAN, NULL, "what kind of thing it is: metal, wood, stone, ...", "kind family" },
@@ -483,7 +483,8 @@ static const struct
 		{ "grain-size", "m", 1e-9, 10, 1e-7, 0.2, NAN, NULL, "of the grains of loose stuff and stone", NULL },
 	} },
 	{ "strength", {
-		{ "stiffness", "Pa", 1e-3, 1e14, 100, 1.3e12, NAN, NULL, "Young's modulus, along the grain", "youngs-modulus young-modulus modulus elastic-modulus elasticity e-modulus" },
+		{ "stiffness", "Pa", 1e-3, 1e14, 100, 1.3e12, NAN, NULL, "Young's modulus, along the grain, as long as it is hardly bent", "youngs-modulus young-modulus modulus elastic-modulus elasticity e-modulus" },
+		{ "stretched-stiffness", "Pa", 1e-3, 1e14, 100, 1.3e12, NAN, "stiffness", "the same just before it tears: skin and rubber stiffen", "linear-modulus" },
 		{ "poisson-ratio", "1", -1, 0.5, -0.5, 0.5, 0.3, NULL, "how much thinner it gets when it is pulled", "poisson poissons-ratio" },
 		{ "shear-stiffness", "Pa", 1e-3, 1e14, 30, 6e11, NAN, "!stiffness / (2 * (1 + poisson-ratio))", "shear modulus", "shear-modulus g-modulus" },
 		{ "bulk-stiffness", "Pa", 1e-3, 1e15, 30, 1e12, NAN, "!stiffness / (3 * (1 - 2 * poisson-ratio))", "how it resists being pressed from all sides", "bulk-modulus" },
@@ -557,9 +558,50 @@ static const struct
 		{ "surface-energy-apolar", "J/m2", 0, 10, 0.005, 0.1, 0.03, NULL, "the part of its surface energy that oil feels too", NULL },
 		{ "swelling", "1", 0, 100, 0, 5, 0.0, NULL, "volume gained when full of water", NULL },
 		{ "corrosion-rate", "m/s", 0, 1, 0, 1e-10, 0.0, NULL, "lost from a face outdoors inland in the first year", "rust-rate" },
-		{ "corrosion-rate-sea", "m/s", 0, 1, 0, 1e-9, NAN, "corrosion-rate", "the same under sea water", NULL },
+		{ "corrosion-rate-sea", "m/s", 0, 1, 0, 1e-9, NAN, "4.5 * corrosion-rate", "the same under sea water", NULL },
 		{ "electrode-potential", "V", -5, 5, -1.7, 0.4, NAN, NULL, "in sea water, against calomel; the lower of two is eaten", "galvanic-potential" },
 		{ "rot-rate", "1/s", 0, 1, 0, 1e-6, 0.0, NULL, "share of its mass lost when damp, warm and in air", "decay-rate" },
+	} },
+	{ "burning", {
+		{ "bound-water", "1", 0, 10, 0, 0.3, 0.0, NULL, "kg of water by kg of dry material that its density and its other numbers have in them", NULL },
+		{ "pyrolysis-heat", "J/kg", -1e8, 1e9, -2e6, 5e6, NAN, NULL, "to take a hot kilogram apart into gas and char", NULL },
+		{ "pyrolysis-energy", "J/mol", 1, 1e7, 5e4, 5e5, NAN, NULL, "Arrhenius' energy of that", NULL },
+		{ "oxide-growth", "m2/s", 0, 1, 0, 1e-6, NAN, NULL, "of the oxide heat makes: half its thickness squared in a second", NULL },
+		{ "oxide-refraction", "1", 1, 10, 1.3, 4, NAN, NULL, "refractive index of that oxide", NULL },
+		{ "oxide-absorption", "1", 0, 10, 0, 3, NAN, NULL, "its extinction coefficient", NULL },
+	} },
+	{ "rust", {
+		{ "corrosion-slowing", "1", 0.01, 4, 0.2, 1, NAN, NULL, "loss goes with time to that power (ISO 9224)", NULL },
+		{ "corrosion-salt-share", "1", 0, 1, 0, 1, NAN, NULL, "of its corrosion-rate that is by salt (ISO 9223)", NULL },
+		{ "corrosion-sulphur-power", "1", 0, 5, 0, 2, NAN, NULL, "with sulphur dioxide to that power", NULL },
+		{ "corrosion-sulphur-damp", "1", 0, 1, 0, 0.2, NAN, NULL, "and by each % of humidity, as an exponent", NULL },
+		{ "corrosion-salt-power", "1", 0, 5, 0, 2, NAN, NULL, "with salt to that power", NULL },
+		{ "corrosion-salt-damp", "1", 0, 1, 0, 0.2, NAN, NULL, "and by each % of humidity", NULL },
+		{ "corrosion-salt-warm", "1/K", -1, 1, -0.1, 0.2, NAN, NULL, "and by each degree over 10 C", NULL },
+		{ "corrosion-cold", "1/K", -1, 1, -0.1, 0.3, NAN, NULL, "the part by sulphur, for each degree up to 10 C", NULL },
+		{ "corrosion-hot", "1/K", -1, 1, -0.1, 0.3, NAN, NULL, "and how it falls for each degree over that", NULL },
+		{ "pitting-rate", "m/s", 0, 1, 0, 1e-9, NAN, NULL, "how deep the deepest pit is after a year in the warm sea", NULL },
+		{ "pitting-point", "K", 1, 1e5, 250, 400, NAN, NULL, "below it there are no pits", "critical-pitting-temperature" },
+		{ "rust-gain", "1", 0, 100, 1, 4, NAN, NULL, "kg of rust or patina for a kg of metal", NULL },
+		{ "rust-washes", "1", 0, 1, 0, 1, NAN, NULL, "share of it that rain takes along", NULL },
+		{ "rust-turns", "m", 0, 1, 1e-7, 1e-2, NAN, NULL, "so much metal lost until its rust has the old colour", NULL },
+		{ "rust-color", "#", 0, 0, 0, 0, NAN, NULL, "of young rust or patina", "rust-colour patina-color" },
+		{ "old-rust-color", "#", 0, 0, 0, 0, NAN, NULL, "of old rust or patina", "old-rust-colour old-patina-color" },
+	} },
+	{ "years", {
+		{ "rot-delay", "s", 0, 1e12, 0, 1e10, NAN, NULL, "damp and warm for so long before rot shows", NULL },
+		{ "sun-dose", "J/m2", 1, 1e15, 1e7, 1e12, NAN, NULL, "sunlight until it stretches half as far", NULL },
+		{ "sun-energy", "J/mol", 0, 1e7, 0, 3e5, NAN, NULL, "Arrhenius' energy of that", NULL },
+		{ "ageing-life", "s", 1, 1e15, 1e6, 1e12, NAN, NULL, "at 23 C in the air until it stretches half as far", "shelf-life" },
+		{ "ageing-energy", "J/mol", 0, 1e7, 2e4, 3e5, NAN, NULL, "Arrhenius' energy of that", NULL },
+		{ "fade-dose", "J/m2", 1, 1e15, 1e8, 1e13, NAN, NULL, "sunlight until most of its colour is gone", NULL },
+		{ "faded-color", "#", 0, 0, 0, 0, NAN, NULL, "what it fades to", "faded-colour" },
+		{ "chalking-rate", "m/s", 0, 1, 0, 1e-10, NAN, NULL, "what a full sun takes off paint or bare wood", NULL },
+		{ "creep-rate", "m/s", 0, 1, 0, 1e-9, NAN, NULL, "how fast rust goes under a coat of it from a scratch", NULL },
+		{ "rain-loss", "1", 0, 1, 0, 1e-2, NAN, NULL, "metres of it that a metre of clean rain takes", NULL },
+		{ "frost-loss", "m", 0, 1, 0, 1e-3, NAN, NULL, "what comes off when it freezes full of water", NULL },
+		{ "carbonation-rate", "m", 0, 1, 0, 0.03, NAN, NULL, "how deep air takes the lye out of it in a first year", NULL },
+		{ "chloride-diffusivity", "m2/s", 0, 1, 0, 1e-9, NAN, NULL, "how fast salt goes into it", NULL },
 	} },
 	{ "sound", {
 		{ "sound-speed", "m/s", 0, 1e6, 1, 2e4, NAN, "=!sqrt(stiffness / density)", "along a thin bar of it", "speed-of-sound" },

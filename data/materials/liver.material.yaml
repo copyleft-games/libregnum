@@ -2,16 +2,21 @@ type: material
 title: Liver
 class: tissue
 density: 1079 kg/m3
-stiffness: 130 kPa
+stiffness: 4.1 kPa
+stretched-stiffness: 130 kPa
 tensile-strength: { rate: { 0.008 1/s: 40.2 kPa, 0.089 1/s: 46.8 kPa, 0.871 1/s: 52.6 kPa, 9.48 1/s: 61 kPa } }
 strain-at-break: 0.34
-toughness: 3 kPa m^1/2
-hardness: 15 kPa
+break-energy: 164 J/m2
+toughness: = sqrt(break-energy * stiffness)
+hardness: 3 kPa
 conductivity: 0.519 W/(m K)
 heat-capacity: 3540 J/(kg K)
 color: "#5a1f1c"
 sources:
   "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
   "Biomechanical response of human liver in tensile loading, pmc.ncbi.nlm.nih.gov/articles/PMC3242546, table 3": tensile-strength, strain-at-break
-  "guess: its strength by how far it stretches": stiffness
-  guess: toughness, hardness, color
+  Fung and others 2013, PMC3873442, mean of 530 healthy people by the speed of shear waves, 2.3 to 5.9 kPa: stiffness
+  Gokgol and others 2012, liver of cattle, needles, summary: break-energy
+  by the law of break-energy: toughness
+  guess: hardness, color
+  "guess: its strength by how far it stretches": stretched-stiffness

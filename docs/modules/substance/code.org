@@ -55,6 +55,8 @@ hot_and_wet (void)
 | =lrg_substance_get_water_mark()= | share of it under the surface | |
 | =lrg_substance_get_liquid_angle()= | angle of a drop | Owens and Wendt 1969 |
 
+The law of mass holds for light walls. Heavy ones (brick, concrete) let through more than it says, by 5 to 15 dB around and above the pitch at which waves in the wall run as fast as sound in the air.
+
 =sound-speed=, =sound-impedance=, =heat-diffusivity= and =heat-effusivity= are properties that always follow from others; a file that writes them is refused.
 
 ** Properties of your own
