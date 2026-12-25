@@ -174,6 +174,24 @@ typedef struct
 	guint    crack;                    /* 1 + its number */
 } HullLink;
 
+/* Gas on its way to what is around the hull, or from there, until somebody takes note of
+ * it: _lrg_hull_component_... does, for the rooms of a level. */
+typedef enum
+{
+	HULL_BREATH_OUT,                   /* into the air over the sea */
+	HULL_BREATH_BUBBLES,               /* into the water */
+	HULL_BREATH_IN,                    /* from the air over the sea */
+	HULL_N_BREATHS
+} HullBreathKind;
+
+typedef struct
+{
+	gdouble mass[LRG_AIR_N_SPECIES];   /* kg */
+	gdouble energy;                    /* J: cp T of it, as the rooms of a hull count */
+	gfloat  at[3];                     /* the world: where most of it goes through */
+	gdouble most;                      /* kg that did there in one step */
+} HullBreath;
+
 struct _LrgHull
 {
 	GObject       parent_instance;
@@ -187,6 +205,9 @@ struct _LrgHull
 	LrgSeaColumn *sea;
 	gfloat        pose[16];
 	gdouble       surface;
+	LrgAirSample  outside;             /* the air over the sea; no density: ordinary air */
+	gdouble       over;                /* Pa that it has more than the column says */
+	HullBreath    breaths[HULL_N_BREATHS];
 	gdouble       density;             /* of the water in it */
 	gdouble       gravity;
 	gdouble       discharge;
@@ -264,6 +285,22 @@ G_GNUC_INTERNAL void     _lrg_hull_to_local      (LrgHull       *self,
                                                   const gfloat  *point,
                                                   gfloat        *out);
 
+/* The air over the sea where that is no open sky: a hall, a cave, the cabin of a larger
+ * ship.  @air: NULL for ordinary air at the pressure of the column; its pressure counts
+ * at the surface. */
+G_GNUC_INTERNAL void     _lrg_hull_set_outside   (LrgHull       *self,
+                                                  const LrgAirSample *air);
+/* Water (kg) or gas that something in a room takes from it or gives it, with the energy it
+ * has there; returns the part of it that was to be had. */
+G_GNUC_INTERNAL gdouble  _lrg_hull_pass          (LrgHull       *self,
+                                                  guint          room,
+                                                  gdouble        water,
+                                                  const gdouble *mass,         /* or NULL */
+                                                  gdouble        energy,
+                                                  gboolean       takes);
+/* Where the hull has a way to the air over the sea, or its middle. */
+G_GNUC_INTERNAL void     _lrg_hull_find_mouth    (LrgHull       *self,
+                                                  gfloat        *out);
 G_GNUC_INTERNAL void     _lrg_hull_set_told      (LrgHull       *self,
                                                   gboolean       told);
 

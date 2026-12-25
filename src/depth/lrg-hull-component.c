@@ -136,8 +136,9 @@ struct _LrgHullComponent
 	gdouble            wave;           /* s since the water moved */
 	guint              turn;           /* the wall that may be drawn anew first */
 	gdouble            taken;          /* kg from the sea that is outside */
-	gdouble            passed[LRG_AIR_N_SPECIES];  /* kg of gas that the outside had */
 	LrgBond           *bond;           /* whose ledger counts it, or NULL */
+	LrgHullComponent  *around;         /* the hull it is in, only in a step; NULL */
+	guint              around_room;
 	GWeakRef           air;            /* LrgAirFlowComponent */
 	guint              air_wait;
 	guint              bond_wait;
@@ -217,6 +218,50 @@ own_body (LrgHullComponent *self)
 	return body != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) : G_MAXUINT;
 }
 
+static gdouble
+size_of (LrgHullComponent *self)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	for (i = 0; self->hull != NULL && i < self->hull->rooms->len; i++)
+		sum += ((HullRoom *) g_ptr_array_index (self->hull->rooms, i))->volume;
+	return sum;
+}
+
+/* The room a point is in, 0 for none: of a boat in the hold of a ship that is the boat's.
+ * With @of the room that hull is in, which has to be larger than it. */
+static guint
+room_around (LrgWorld3D        *world,
+             const gfloat      *point,
+             LrgHullComponent  *of,
+             LrgHullComponent **out_hull)
+{
+	GPtrArray    *all = hulls_of (world);
+	const gdouble own = of != NULL ? size_of (of) : 0.0;
+	gdouble       best = G_MAXDOUBLE;
+	guint         found = 0;
+	guint         i;
+
+	*out_hull = NULL;
+	for (i = 0; i < all->len; i++)
+	{
+		LrgHullComponent *self = g_ptr_array_index (all, i);
+		const guint       number = self->hull != NULL && self != of ? lrg_hull_sample (self->hull, point, NULL, NULL) : 0;
+		gdouble           volume;
+
+		if (number == 0)
+			continue;
+		volume = ((HullRoom *) g_ptr_array_index (self->hull->rooms, number - 1u))->volume;
+		if (volume >= best || volume <= own)
+			continue;
+		best = volume;
+		found = number;
+		*out_hull = self;
+	}
+	return found;
+}
+
 /* An LrgBuoyancyInsideFunc: what is in a ship has the ship's water around it. */
 static gboolean
 is_inside (guint            body,
@@ -224,33 +269,29 @@ is_inside (guint            body,
            LrgLiquidSample *out,
            gpointer         data)
 {
-	GPtrArray *all = hulls_of (data);
-	guint      i;
+	GPtrArray        *all = hulls_of (data);
+	LrgHullComponent *self = NULL;
+	const HullRoom   *room;
+	LrgSeaState       top;
+	guint             number;
+	guint             i;
 
-	for (i = 0; i < all->len; i++)
-	{
-		LrgHullComponent *self = g_ptr_array_index (all, i);
-		const HullRoom   *room;
-		LrgSeaState       top;
-		guint             number;
-
-		if (self->hull == NULL || (body != G_MAXUINT && body == own_body (self)))
-			continue;
-		number = lrg_hull_sample (self->hull, point, NULL, NULL);
-		if (number == 0)
-			continue;
-		room = g_ptr_array_index (self->hull->rooms, number - 1u);
-		lrg_sea_column_sample (self->hull->sea, 0.0, &top);
-		memset (out, 0, sizeof *out);
-		out->floor = (gfloat) room->bottom;
-		out->surface = (gfloat) MAX (room->level, room->bottom);
-		out->density = (gfloat) top.density;
-		out->viscosity = 1.4e-3f;
-		if (own_body (self) != G_MAXUINT && lrg_world3d_get_physics (data) != NULL)
-			(void) lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (data), own_body (self), out->velocity, NULL);
-		return TRUE;
-	}
-	return FALSE;
+	for (i = 0; i < all->len && body != G_MAXUINT && self == NULL; i++)
+		if (own_body (g_ptr_array_index (all, i)) == body)
+			self = g_ptr_array_index (all, i);
+	number = room_around (data, point, self, &self);
+	if (number == 0)
+		return FALSE;
+	room = g_ptr_array_index (self->hull->rooms, number - 1u);
+	lrg_sea_column_sample (self->hull->sea, 0.0, &top);
+	memset (out, 0, sizeof *out);
+	out->floor = (gfloat) room->bottom;
+	out->surface = (gfloat) MAX (room->level, room->bottom);
+	out->density = (gfloat) top.density;
+	out->viscosity = 1.4e-3f;
+	if (own_body (self) != G_MAXUINT && lrg_world3d_get_physics (data) != NULL)
+		(void) lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (data), own_body (self), out->velocity, NULL);
+	return TRUE;
 }
 
 static void
@@ -275,23 +316,17 @@ air_inside (const gfloat *point,
             LrgAirSample *out,
             gpointer      data)
 {
-	GPtrArray *all = hulls_of (data);
-	guint      i;
+	LrgHullComponent *self;
 
-	for (i = 0; i < all->len; i++)
-	{
-		LrgHullComponent *self = g_ptr_array_index (all, i);
-
-		if (self->hull == NULL || lrg_hull_sample (self->hull, point, out, NULL) == 0)
-			continue;
-		/* its number means nothing to the rooms of the level */
-		out->room = 0;
-		out->outside = FALSE;
-		if (own_body (self) != G_MAXUINT && lrg_world3d_get_physics (data) != NULL)
-			(void) lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (data), own_body (self), out->velocity, NULL);
-		return TRUE;
-	}
-	return FALSE;
+	if (room_around (data, point, NULL, &self) == 0)
+		return FALSE;
+	(void) lrg_hull_sample (self->hull, point, out, NULL);
+	/* its number means nothing to the rooms of the level */
+	out->room = 0;
+	out->outside = FALSE;
+	if (own_body (self) != G_MAXUINT && lrg_world3d_get_physics (data) != NULL)
+		(void) lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (data), own_body (self), out->velocity, NULL);
+	return TRUE;
 }
 
 /* What the hull has, for the ledger of the level. */
@@ -329,6 +364,69 @@ leave_books (LrgHullComponent *self)
 	g_clear_object (&self->bond);
 }
 
+/* The air over the water around it: that of the open is ordinary, that of a hall is what
+ * the hall has, and presses on the water and the hull as it does. */
+static void
+look_out (LrgHullComponent    *self,
+          LrgAirFlowComponent *air)
+{
+	LrgAirSample over;
+	gfloat       mouth[3];
+	gdouble      volume = 0.0;
+	gdouble      own = 0.0;
+	gdouble      was = self->hull->over;
+	guint        i;
+
+	if (self->around != NULL)
+	{
+		const HullRoom *room = g_ptr_array_index (self->around->hull->rooms, self->around_room - 1u);
+
+		memset (&over, 0, sizeof over);
+		over.pressure = room->pressure;
+		over.temperature = (gfloat) room->temperature;
+		for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		{
+			over.content[i] = (gfloat) (room->mass[i] / MAX (room->space, 1e-9));
+			over.density += over.content[i];
+		}
+		volume = room->space;
+	}
+	else if (_lrg_hull_find_mouth (self->hull, mouth), self->bond != NULL)
+		volume = _lrg_bond_look_over (self->bond, mouth, &over);
+	else if (air != NULL && lrg_air_flow_component_get_flow (air) != NULL)
+	{
+		LrgAirGas                 *gas = lrg_air_flow_get_gas (lrg_air_flow_component_get_flow (air));
+		g_autoptr(LrgAirSnapshot)  place = gas != NULL ? _lrg_air_gas_ref_snapshot (gas) : NULL;
+		AirMix                     mix;
+
+		/* deep water is no room to that gas */
+		mouth[1] = MAX (mouth[1], (gfloat) self->surface + 0.5f);
+		if (place != NULL && _lrg_air_gas_get_mix (gas, lrg_air_snapshot_get_room_at (place, mouth), &mix) && mix.total > 0.0)
+		{
+			memset (&over, 0, sizeof over);
+			over.pressure = mix.pressure;
+			over.temperature = (gfloat) mix.temperature;
+			over.density = (gfloat) mix.density;
+			for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+				over.content[i] = (gfloat) (mix.mass[i] / mix.volume);
+			/* it does not feel the hull */
+			volume = G_MAXDOUBLE;
+		}
+	}
+	if (!(volume > 0.0))
+	{
+		_lrg_hull_set_outside (self->hull, NULL);
+		return;
+	}
+	_lrg_hull_set_outside (self->hull, &over);
+	if (volume >= 1e6)
+		return;
+	/* the hull and the hall settle together: what one step moves is seen in the next, and in a
+	 * hall that is smaller than the hull that would swing up */
+	own = size_of (self);
+	self->hull->over = was + (self->hull->over - was) * volume / (volume + own);
+}
+
 /* Joins the air and the ledger of the level, and gives them the air that has left
  * the ship, or takes what it drew. */
 static void
@@ -337,8 +435,8 @@ join_air (LrgHullComponent *self,
 {
 	LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->air, &self->air_wait, world);
 	LrgBondComponent    *home;
-	gdouble              mass[LRG_AIR_N_SPECIES];
-	gdouble              all = 0.0;
+	gdouble              all;
+	guint                kind;
 	guint                k;
 
 	if (air != NULL && lrg_air_flow_component_get_flow (air) != NULL)
@@ -361,21 +459,40 @@ join_air (LrgHullComponent *self,
 				self->bond = g_object_ref (bond);
 				_lrg_bond_set_books (bond, self, add_books);
 			}
-			memcpy (self->passed, self->hull->sea_gas, sizeof self->passed);
+			memset (self->hull->breaths, 0, sizeof self->hull->breaths);
 		}
 	}
-	if (self->bond == NULL)
-		return;
-	for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+	for (kind = 0; kind < HULL_N_BREATHS; kind++)
 	{
-		mass[k] = self->hull->sea_gas[k] - self->passed[k];
-		all += fabs (mass[k]);
+		HullBreath *breath = &self->hull->breaths[kind];
+		gfloat      content[LRG_AIR_N_SPECIES];
+		gdouble     r;
+		gdouble     cv;
+		gdouble     left = 0.0;
+
+		all = 0.0;
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+		{
+			all += breath->mass[k];
+			content[k] = (gfloat) breath->mass[k];
+		}
+		/* bubbles ten grams at a time */
+		if (all < (kind == HULL_BREATH_BUBBLES ? 0.01 : 1e-6) && self->bond != NULL)
+			continue;
+		if (self->around != NULL)
+			left = 1.0 - _lrg_hull_pass (self->around->hull, self->around_room, 0.0, breath->mass, breath->energy, kind == HULL_BREATH_IN);
+		else if (self->bond != NULL)
+		{
+			_lrg_air_heat_capacity (content, 300.0, &r, &cv);
+			left = 1.0 - _lrg_bond_pass_gas (self->bond, breath->at, breath->mass, CLAMP (breath->energy / (cv + r), 50.0, 3000.0), kind == HULL_BREATH_IN);
+		}
+		/* what a small room had not is owed to it */
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+			breath->mass[k] *= left;
+		breath->energy *= left;
+		breath->most = 0.0;
 	}
-	/* ten grams at a time */
-	if (all < 0.01)
-		return;
-	memcpy (self->passed, self->hull->sea_gas, sizeof self->passed);
-	_lrg_bond_pass_gas (self->bond, self->hull->pose + 12, mass, 283.15);
+	look_out (self, air);
 }
 
 static void
@@ -412,6 +529,14 @@ find_surface (LrgHullComponent *self,
 
 	if (column != NULL)
 		lrg_hull_set_sea (self->hull, lrg_sea_column_component_get_column (column));
+	/* what is in the hold of a ship has the water of the hold around it */
+	self->around_room = room_around (world, at, self, &self->around);
+	if (self->around != NULL)
+	{
+		const HullRoom *room = g_ptr_array_index (self->around->hull->rooms, self->around_room - 1u);
+
+		return room->level > room->bottom ? room->level : room->bottom - 1.0;
+	}
 	if (self->floats != NULL && _lrg_buoyancy_sample_sea (self->floats->buoyancy, at, &s))
 	{
 		if (column == NULL && fabs (s.density - self->hull->density) > 1.0 && s.density > 100.0f)
@@ -808,13 +933,13 @@ build (LrgHullComponent *self)
 	if (old != NULL)
 		inherit (old, self->hull);
 	self->taken = self->hull->sea_water;
-	memcpy (self->passed, self->hull->sea_gas, sizeof self->passed);
 	self->told = g_signal_connect (self->hull, "event", G_CALLBACK (on_event), self);
 	_lrg_hull_set_told (self->hull, _lrg_air_net_is_guest (world));
 	if (self->saved != NULL)
 	{
 		if (!_lrg_hull_load (self->hull, self->saved))
 			g_warning ("hull3d: what was saved is of another hull");
+		self->taken = self->hull->sea_water;
 		g_clear_pointer (&self->saved, g_bytes_unref);
 	}
 	if (self->room_parts->len == 0 && !self->warned)
@@ -1677,20 +1802,35 @@ take_from_sea (LrgHullComponent *self,
 	/* a litre at a time */
 	if (fabs (owed) < 1.0)
 		return;
-	self->taken = self->hull->sea_water;
+	if (self->around != NULL)
+	{
+		self->taken += _lrg_hull_pass (self->around->hull, self->around_room, fabs (owed), NULL, 0.0, owed > 0.0) * owed;
+		return;
+	}
 	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < all->len; i++)
 	{
 		LrgLiquidFlow  *flow = lrg_liquid_component_get_flow (g_ptr_array_index (all, i));
 		LrgLiquidSample s;
+		gdouble         done;
 		gfloat          at[3] = { self->hull->pose[12], self->hull->pose[13], self->hull->pose[14] };
 
-		if (flow == NULL || !lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), at, &s) || s.surface <= s.floor)
+		if (flow == NULL)
 			continue;
-		at[1] = s.surface;
-		(void) lrg_liquid_flow_add_volume (flow, at, 1.0f, (gfloat) (-owed / s.density), NULL);
-		return;
+		if (lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), at, &s) && s.surface > s.floor)
+			at[1] = s.surface;
+		else if (owed > 0.0)
+			continue;
+		else
+			/* pumped out onto dry ground */
+			s.density = lrg_liquid_flow_get_liquid (flow)->density;
+		done = lrg_liquid_flow_add_volume (flow, at, 1.0f, (gfloat) (-owed / s.density), NULL);
+		/* what a puddle has not is owed */
+		self->taken -= done * s.density;
+		if (done != 0.0 || owed > 0.0)
+			return;
 	}
+	self->taken = self->hull->sea_water;
 }
 
 static void
@@ -1767,12 +1907,14 @@ lrg_hull_component_fixed_update (LrgComponent *component,
 	world = lrg_component_get_world3d (component);
 	if (world != NULL && self->hull != NULL)
 	{
+		self->around_room = room_around (world, self->hull->pose + 12, self, &self->around);
 		spread (self, world);
 		push_with_jets (self, world, step);
 		take_sounds (self);
 		hiss (self, world);
 		take_from_sea (self, world);
 		join_air (self, world);
+		self->around = NULL;
 		show (self);
 		if (self->decided && !guest)
 		{
@@ -1846,19 +1988,13 @@ LrgHullComponent *
 lrg_hull_component_find (LrgWorld3D   *world,
                          const gfloat *point)
 {
-	GPtrArray *all;
-	guint      i;
+	LrgHullComponent *found;
 
 	g_return_val_if_fail (LRG_IS_WORLD3D (world), NULL);
-	all = hulls_of (world);
-	for (i = 0; i < all->len; i++)
-	{
-		LrgHullComponent *self = g_ptr_array_index (all, i);
-
-		if (point == NULL || (self->hull != NULL && lrg_hull_sample (self->hull, point, NULL, NULL) != 0))
-			return self;
-	}
-	return NULL;
+	if (point == NULL)
+		return hulls_of (world)->len > 0 ? g_ptr_array_index (hulls_of (world), 0) : NULL;
+	(void) room_around (world, point, NULL, &found);
+	return found;
 }
 
 gboolean
@@ -1964,7 +2100,11 @@ lrg_hull_component_apply_state (LrgHullComponent *self,
 		build (self);
 		return self->hull != NULL;
 	}
-	return _lrg_hull_load (self->hull, state);
+	if (!_lrg_hull_load (self->hull, state))
+		return FALSE;
+	/* the water and the air around it have been saved with what was missing there */
+	self->taken = self->hull->sea_water;
+	return TRUE;
 }
 
 static void

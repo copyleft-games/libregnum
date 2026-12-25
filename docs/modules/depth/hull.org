@@ -203,6 +203,17 @@ Sounds are =LrgAirPulse= objects on the =LrgAirSoundBus= of the level: an =air-s
 :END:
 What is in a room has that room's water around it and not the sea ([[file:../liquid/bodies.org][LrgBuoyancy]] asks the hulls): a crate falls in a dry cabin 50 m down and floats up when it floods; ears are dry too. Jets push what stands in them. For rooms of a convex hull or a mesh their box counts.
 
+** What is around it
+:PROPERTIES:
+:CUSTOM_ID: depth-hull-around
+:END:
+- *Under the open sky* it is ordinary air at the pressure of the =sea-column3d=.
+- *In a hall or a cave* of =air3d= or =air-flow3d= it is the air of that room: its pressure lies on the water and the hull, and an open hatch lets in what is there, smoke and carbon dioxide too. With a =bond3d= the room has less of it then, and gets what comes out.
+- *In a larger hull*, a boat in the hold of a ship, it is the water and the air of the room it is in, whether there is a =bond3d= or not.
+- Through an open door or hatch warm and cold, heavy and light air also change places while the pressures are even, by the law that [[file:../air/gas.org][rooms]] have (Epstein 1988 for hatches). Air of the same weight does not mix.
+
+A state that is given back with =lrg_hull_component_apply_state()= is the state of the hull alone: the water and air around it are for the game to restore, and =air3d= does.
+
 ** Saved games and several machines
 :PROPERTIES:
 :CUSTOM_ID: depth-hull-saving
@@ -252,9 +263,10 @@ A wall gets a new mesh when it has moved by half a millimetre, one wall a step, 
 - Water in a room stands level at once: it does not slosh, and no wave runs through a cabin. The air in a room is even.
 - Nothing condenses, and no gas goes into the water: air that has grown far too fast gets colder than air can be.
 - A hull has its own rooms; the cells of =air3d= do not know them. Sound in a cabin has no echo from its walls, and smoke and wind of the level go through it. =lrg_air_flow_sample()= tells what is breathed there, as =lrg_hull_sample()= does; =LrgAirState=, for other threads, does not.
-- What leaks in is taken from a =liquid3d= around the hull and what is pumped out is given to it, a litre at a time and where the middle of the hull is, without speed.
-- Air that leaves goes into the room or the sky above, in bubbles, when the level has a =bond3d=; without one the bubbles are only seen.
+- What leaks in is taken from a =liquid3d= around the hull and what is pumped out is given to it, or to its dry floor, a litre at a time and where the middle of the hull is, without speed.
+- Air that leaves goes out where its hole is when the level has a =bond3d=: into the room or the sky, or up in bubbles; without one the bubbles are only seen.
 - A shell that falls in takes its room with it: its water counts as that of the room it was, and bodies in it are not crushed.
 - No wash and no bow wave but those that a =liquid3d= makes of the body.
 - On guests of a game over the network cracks grow only when the host tells of something.
-- Until the exchange of air and liquid has a module of its own, holes are =water_through()= and =gas_through()= in =src/depth/lrg-hull-flow.c=: that is where to put it in.
+- Two hulls side by side do not know of each other: a hatch from one into the other is a hatch into the sea.
+- A box in a cabin takes no room from the cabin's water and air.

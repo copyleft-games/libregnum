@@ -365,11 +365,18 @@ typedef void (*BondBooksFunc) (BondBooks *books,
 G_GNUC_INTERNAL void    _lrg_bond_set_books (LrgBond       *self,
                                              gpointer       data,
                                              BondBooksFunc  func);
-/* Gas that comes from there into the place at @point, in bubbles where that is
- * under water, or goes there from it (below 0); in kg. */
-G_GNUC_INTERNAL void    _lrg_bond_pass_gas  (LrgBond       *self,
+/* Gas that comes from there into the place at @point, in bubbles where that is under
+ * water, or that it takes (@takes) of the air there or over the water there; in kg.
+ * Returns the part of it that was to be had. */
+G_GNUC_INTERNAL gdouble _lrg_bond_pass_gas  (LrgBond       *self,
                                              const gfloat  *point,
                                              const gdouble *mass,
-                                             gdouble        temperature);
+                                             gdouble        temperature,
+                                             gboolean       takes);
+/* The air at @point, or over the water there, as at that height.  Returns the m3 of it
+ * that there are, 0 for the open sky. */
+G_GNUC_INTERNAL gdouble _lrg_bond_look_over (LrgBond       *self,
+                                             const gfloat  *point,
+                                             LrgAirSample  *out);
 
 G_END_DECLS

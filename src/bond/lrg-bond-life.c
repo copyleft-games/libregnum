@@ -592,58 +592,81 @@ lrg_bond_release (LrgBond       *self,
 		_lrg_bond_give_gas (self, &end, gas, energy);
 }
 
-void
+gdouble
 _lrg_bond_pass_gas (LrgBond       *self,
                     const gfloat  *point,
                     const gdouble *mass,
-                    gdouble        temperature)
+                    gdouble        temperature,
+                    gboolean       takes)
 {
-	gdouble comes[BOND_N] = { 0.0 };
-	gdouble goes[BOND_N] = { 0.0 };
-	gdouble with = 0.0;
-	gdouble without = 0.0;
+	gdouble gas[BOND_N];
+	gdouble energy = 0.0;
+	gdouble part = 1.0;
 	gdouble kg = 0.0;
-	gdouble taken = 0.0;
 	BondEnd end;
 	guint   i;
 
+	for (i = 0; i < BOND_N; i++)
+		kg += mass[i];
+	if (!(kg > 0.0))
+		return 1.0;
+	/* for a place under water that is the gas over it */
 	_lrg_bond_find_end (self, 0, point, &end);
-	for (i = 0; i < BOND_N; i++)
+	if (takes && end.finite)
 	{
-		comes[i] = MAX (mass[i], 0.0);
-		goes[i] = MIN (mass[i], 0.0);
-		kg += comes[i];
-		taken -= goes[i];
-	}
-	/* there is no gas to take under water, and no more than there is in a room */
-	if (point[1] < end.surface)
-		taken = 0.0;
-	else if (end.finite && taken > 0.3 * end.mix.total)
-	{
+		/* no more than there is, of each */
+		part = MIN (part, 0.3 * end.mix.total / kg);
 		for (i = 0; i < BOND_N; i++)
-			goes[i] *= 0.3 * end.mix.total / taken;
+			if (mass[i] > 0.0)
+				part = MIN (part, 0.5 * end.mix.mass[i] / mass[i]);
 	}
 	for (i = 0; i < BOND_N; i++)
 	{
-		with += comes[i] * _lrg_air_species_enthalpy (i, temperature);
-		without += goes[i] * _lrg_air_species_enthalpy (i, end.mix.temperature);
+		gas[i] = (takes ? -part : 1.0) * mass[i];
+		energy += gas[i] * _lrg_air_species_enthalpy (i, takes ? end.mix.temperature : temperature);
+		/* whose it was has it as gone, or as come from outside */
+		self->gas_left[i] -= gas[i];
 	}
-	if (taken > 0.0)
-	{
-		_lrg_bond_give_gas (self, &end, goes, without);
-		for (i = 0; i < BOND_N; i++)
-			self->gas_left[i] -= goes[i];
-		self->energy_left -= without;
-	}
-	if (kg <= 0.0)
-		return;
-	for (i = 0; i < BOND_N; i++)
-		self->gas_left[i] -= comes[i];
-	self->energy_left -= with;
-	if (point[1] < end.surface)
-		_lrg_bond_add_cloud (self, &end, comes, with, 0.0);
+	self->energy_left -= energy;
+	if (!takes && point[1] < end.surface)
+		_lrg_bond_add_cloud (self, &end, gas, energy, 0.0);
 	else
-		_lrg_bond_give_gas (self, &end, comes, with);
+		_lrg_bond_give_gas (self, &end, gas, energy);
+	return part;
+}
+
+gdouble
+_lrg_bond_look_over (LrgBond      *self,
+                     const gfloat *point,
+                     LrgAirSample *out)
+{
+	BondEnd end;
+	gdouble part[BOND_N];
+	gdouble height;
+	gdouble warm = 1.0;
+	guint   i;
+
+	_lrg_bond_find_end (self, 0, point, &end);
+	height = MAX ((gdouble) point[1], end.surface);
+	to_sample (&end.mix, out);
+	out->pressure = _lrg_bond_gas_pressure (self, &end, height);
+	if (!end.finite || !(end.mix.total > 0.0))
+	{
+		out->outside = TRUE;
+		return 0.0;
+	}
+	/* that of the layer it is in */
+	{
+		const gdouble enthalpy = _lrg_air_gas_look_at (self->gas, end.room, height, 1.0, part);
+
+		if (end.mix.enthalpy > 0.0 && enthalpy > 0.0)
+			warm = enthalpy / end.mix.enthalpy;
+	}
+	out->temperature = (gfloat) (end.mix.temperature * warm);
+	out->density = (gfloat) (end.mix.density / warm);
+	for (i = 0; i < BOND_N; i++)
+		out->content[i] = (gfloat) (part[i] * end.mix.density / warm);
+	return end.mix.volume;
 }
 
 const gfloat *
