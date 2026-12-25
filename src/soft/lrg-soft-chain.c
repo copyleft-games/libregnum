@@ -353,7 +353,7 @@ _lrg_soft_strand_predict (LrgSoftRods    *self,
 		/* the first guess: it flies on */
 		for (k = 0; k < 3; k++)
 		{
-			x[k] = xs[k] + b * vh[k];
+			x[k] = xs[k] + b * (vh[k] + b * step->gravity[k]);
 			turn[k] = b * wh[k];
 		}
 		memcpy (q, qs, 4 * sizeof *q);

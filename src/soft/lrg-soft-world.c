@@ -24,6 +24,9 @@
 #define QUIET_SPEED   (0.012)       /* m/s */
 #define FIRM          (10.0)        /* a touch is so much stiffer than what touches */
 #define DEEP_SPEED    (1.5)         /* m/s at which what starts inside comes out */
+#define ENOUGH        (1e-5)        /* of the square of what is left over */
+#define HIT_SPEED     (0.3)         /* m/s: slower ones are no blow */
+#define MOST_IN_HIT   (24u)         /* substeps of a frame with a blow */
 #define MOST_DENSE    (24u)         /* bodies that are solved at once */
 #define AIR_THICKNESS (1.8e-5)      /* Pa s: known */
 
@@ -690,6 +693,7 @@ typedef struct
 	gboolean  direct;           /* the preconditioner is the inverse */
 	gdouble  *schur;            /* factor of all bodies at once, or six by six each */
 	GArray   *hangs;
+	gdouble   aim;              /* what the first look at this substep began with */
 	gdouble  *g, *x, *r, *z, *p, *ap;
 } System;
 
@@ -741,8 +745,8 @@ predict_guest (SoftGuest      *guest,
 	memcpy (guest->w1, guest->w, sizeof guest->w);
 	for (k = 0; k < 3; k++)
 	{
-		guest->x[k] = guest->xs[k] + step->b * guest->vh[k];
-		turn[k] = step->b * guest->wh[k];
+		guest->x[k] = guest->xs[k] + step->b * (guest->vh[k] + step->b * (guest->gravity[k] + guest->outer[k]));
+		turn[k] = step->b * (guest->wh[k] + step->b * guest->outer_w[k]);
 	}
 	memcpy (guest->q, guest->qs, sizeof guest->q);
 	soft_quat_turn (guest->q, turn);
@@ -1025,7 +1029,9 @@ solve (System *sys,
 	}
 	memcpy (sys->p, sys->z, sys->n * sizeof *sys->p);
 	first = now = sum_products (sys->r, sys->z, sys->n);
-	for (round = 0; round < most && now > 1e-8 * first && now > 0.0; round++)
+	/* a second look has less to do: it need not be better than the first */
+	first = sys->aim = MAX (first, sys->aim);
+	for (round = 0; round < most && now > ENOUGH * first && now > 0.0; round++)
 	{
 		gdouble by, next;
 
@@ -1129,8 +1135,18 @@ do_substep (System         *sys,
 			grain->vh[k] = step->first ? grain->v[k] : grain->v[k] + (grain->v[k] - grain->v1[k]) / 3.0;
 			grain->x1[k] = grain->x[k];
 			grain->v1[k] = grain->v[k];
-			grain->x[k] = grain->xs[k] + step->b * grain->vh[k];
+			grain->x[k] = grain->xs[k] + step->b * (grain->vh[k] + step->b * grain->weight[k]);
 		}
+	}
+	/* small beside what gravity asks for, at least */
+	sys->aim = 0.0;
+	for (i = 0; i < island->units->len; i++)
+	{
+		const Unit *unit = &sys->units[g_array_index (island->units, guint, i)];
+		const guint n = unit->strand != NULL ? unit->strand->n : unit->body->n;
+
+		for (k = 0; k < n; k++)
+			sys->aim += (unit->strand != NULL ? unit->rods->mass[unit->strand->first + k] : unit->body->mass[k]) * step->b * step->b * 96.0;
 	}
 	for (look = 0; look < looks; look++)
 	{
@@ -1287,6 +1303,82 @@ finish_substep (System         *sys,
 }
 
 static void
+find_velocity (const SoftSide *side,
+               gdouble        *out)
+{
+	guint c, k;
+
+	out[0] = out[1] = out[2] = 0.0;
+	if (side->kind == SOFT_SIDE_CELL)
+	{
+		const LrgSoftBody *body = side->on.cell.body;
+		const gfloat      *w = side->on.cell.shares != NULL ? side->on.cell.shares : side->on.cell.own;
+
+		for (c = 0; c < 8; c++)
+			for (k = 0; k < 3; k++)
+				out[k] += w[c] * body->v[3 * body->cells[8 * side->on.cell.cell + c] + k];
+	}
+	else if (side->kind == SOFT_SIDE_BODY)
+	{
+		gdouble from[3];
+
+		soft_quat_apply (side->on.body.guest->q, side->on.body.at, from);
+		soft_cross (side->on.body.guest->w, from, out);
+		for (k = 0; k < 3; k++)
+			out[k] += side->on.body.guest->v[k];
+	}
+	else if (side->kind == SOFT_SIDE_STRAND)
+		memcpy (out, side->on.strand.rods->v + 3 * side->on.strand.node, 3 * sizeof *out);
+}
+
+/* A ball that strikes the floor is there for less than a frame.  How many substeps it
+ * takes to see that: one for each 1.5 radians of the swing that it is. */
+static guint
+count_substeps (Island *island,
+                guint   usual,
+                gdouble dt)
+{
+	gdouble fastest = 0.0;
+	guint   i, s, k;
+
+	for (i = 0; i < island->touches->len; i++)
+	{
+		SoftTouch *touch = g_array_index (island->touches, SoftTouch *, i);
+		SoftSide  *sides[2] = { &touch->a, &touch->b };
+		gdouble    a[3], b[3], v[2][3], gap = -touch->thick, speed = 0.0;
+
+		if (touch->a.kind != SOFT_SIDE_CELL && touch->b.kind != SOFT_SIDE_CELL)
+			continue;
+		find_normal (touch);
+		find_place (&touch->a, a);
+		find_place (&touch->b, b);
+		find_velocity (&touch->a, v[0]);
+		find_velocity (&touch->b, v[1]);
+		for (k = 0; k < 3; k++)
+		{
+			gap += touch->now[k] * (a[k] - b[k]);
+			speed += touch->now[k] * (v[0][k] - v[1][k]);
+		}
+		if (fabs (speed) < HIT_SPEED || (gap > 0.0 && (speed > 0.0 || gap > -1.2 * speed * dt)))
+			continue;
+		for (s = 0; s < 2; s++)
+			if (sides[s]->kind == SOFT_SIDE_CELL)
+			{
+				const LrgSoftBody *body = sides[s]->on.cell.body;
+				const SoftSide    *other = sides[1u - s];
+				gdouble            pace = body->lowest * body->lowest, mass = 0.0;
+
+				for (k = 0; k < body->n; k++)
+					mass += body->mass[k];
+				if (other->kind == SOFT_SIDE_BODY && other->on.body.guest->moves && other->on.body.guest->mass > mass)
+					pace *= mass / other->on.body.guest->mass;
+				fastest = MAX (fastest, pace);
+			}
+	}
+	return CLAMP ((guint) ceil (dt * sqrt (fastest) / 1.5), usual, MAX (usual, MOST_IN_HIT));
+}
+
+static void
 run_island (gpointer data,
             guint    index)
 {
@@ -1295,11 +1387,13 @@ run_island (gpointer data,
 	LrgSoftWorld *self = run->world;
 	SoftStep      step = self->laws;
 	System        sys = { 0 };
-	const guint   n = MAX ((guint) ceil (island->detail * self->substeps - 1e-9), 1u);
+	guint         n = MAX ((guint) ceil (island->detail * self->substeps - 1e-9), 1u);
 	const guint   looks = island->detail > 0.5 ? 2u : 1u;
 	gboolean      fresh = FALSE;
 	guint         i, s;
 
+	if (island->detail > 0.5)
+		n = count_substeps (island, n, run->dt);
 	sys.island = island;
 	sys.units = (Unit *) run->units->data;
 	for (i = 0; i < island->units->len; i++)

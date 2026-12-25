@@ -307,10 +307,10 @@ find_cell (const LrgSoftBody *self,
 typedef struct
 {
 	gdouble place[3];
-	gdouble out;          /* from the middle of the thing */
+	gdouble out;          /* how good it is; below 0: none */
 } Sample;
 
-/* places on the mesh, about one for each square of the size of a cube: of those near each
+/* places on the mesh, somewhat closer than the corners of the cage: of those near each
  * other that which is furthest out, so that corners and edges have theirs */
 static void
 spread_skin (LrgSoftBody   *self,
@@ -318,7 +318,8 @@ spread_skin (LrgSoftBody   *self,
              const gdouble *low,
              const gdouble *high)
 {
-	const gint          n[3] = { self->cage[0] + 1, self->cage[1] + 1, self->cage[2] + 1 };
+	const gdouble       apart = 0.6 * self->size;
+	const gint          n[3] = { (gint) (self->cage[0] / 0.6) + 2, (gint) (self->cage[1] / 0.6) + 2, (gint) (self->cage[2] / 0.6) + 2 };
 	g_autofree Sample  *samples = g_new (Sample, (gsize) n[0] * n[1] * n[2]);
 	guint               i, k;
 	gint                a, b;
@@ -335,12 +336,12 @@ spread_skin (LrgSoftBody   *self,
 			t[k] = mesh->points + 3 * mesh->triangles[3 * i + k];
 		for (k = 0; k < 3; k++)
 			longest = MAX (longest, sqrt (pow (t[k][0] - t[(k + 1u) % 3u][0], 2.0) + pow (t[k][1] - t[(k + 1u) % 3u][1], 2.0) + pow (t[k][2] - t[(k + 1u) % 3u][2], 2.0)));
-		parts = CLAMP ((gint) ceil (longest / (0.34 * self->size)), 1, 400);
+		parts = CLAMP ((gint) ceil (longest / (0.4 * apart)), 1, 400);
 		for (a = 0; a <= parts; a++)
 			for (b = 0; b <= parts - a; b++)
 			{
 				const gdouble u = (gdouble) a / parts, v = (gdouble) b / parts;
-				gdouble       p[3], off[3];
+				gdouble       p[3], off[3], beside[3], score;
 				gint          at[3];
 				Sample       *sample;
 
@@ -348,13 +349,16 @@ spread_skin (LrgSoftBody   *self,
 				{
 					p[k] = (1.0 - u - v) * t[0][k] + u * t[1][k] + v * t[2][k];
 					off[k] = p[k] - 0.5 * (low[k] + high[k]);
-					at[k] = CLAMP ((gint) floor ((p[k] - low[k]) / self->size + 0.5), 0, n[k] - 1);
+					at[k] = CLAMP ((gint) floor ((p[k] - low[k]) / apart + 0.5), 0, n[k] - 1);
+					beside[k] = p[k] - low[k] - apart * at[k];
 				}
 				sample = &samples[at[0] + n[0] * (at[1] + n[1] * at[2])];
-				if (soft_length (off) > sample->out + 1e-9)
+				/* of places as far out, as on a ball, that in the middle of the square */
+				score = soft_length (off) + 0.3 * (apart - soft_length (beside));
+				if (score > sample->out + 1e-9)
 				{
 					memcpy (sample->place, p, sizeof p);
-					sample->out = soft_length (off);
+					sample->out = score;
 				}
 			}
 	}

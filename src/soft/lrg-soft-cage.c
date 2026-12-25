@@ -282,7 +282,7 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 		self->vh[i] = step->first ? self->v[i] : self->v[i] + (self->v[i] - self->v1[i]) * third;
 		self->x1[i] = self->x[i];
 		self->v1[i] = self->v[i];
-		self->x[i] = self->xs[i] + step->b * self->vh[i];
+		self->x[i] = self->xs[i] + step->b * (self->vh[i] + step->b * step->gravity[i % 3u]);
 	}
 	for (i = 0; i < 24 * self->n_cells; i++)
 	{
