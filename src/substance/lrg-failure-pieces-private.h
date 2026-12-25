@@ -51,6 +51,11 @@ LrgMeshData * _lrg_failure_pieces_make_prism (const gdouble *points,
 G_GNUC_INTERNAL
 LrgMeshData * _lrg_failure_pieces_make_shape (const LrgFailurePiece *piece,
                                               guint64                seed);
+/* From now on what is added is a body of its own shape, however small: chunks of one thing
+ * lie on each other and are pushed aside. */
+G_GNUC_INTERNAL
+void _lrg_failure_pieces_set_solid (FailurePieces *self,
+                                    gboolean       solid);
 /* @matrix: of the piece in the world, rigid; @size: its box; @material: nullable */
 G_GNUC_INTERNAL
 void _lrg_failure_pieces_add (FailurePieces     *self,
