@@ -276,3 +276,4 @@ Fitted: wood to balls of steel in cross-laminated spruce and pine (Sanborn et al
 - *Ways to fail and types*: =lrg_failure_list()= =lrg_failure_part_get_type()= =lrg_failure_register()= =lrg_failure_restore()= =lrg_failure_switch_get_type()= =lrg_failure_unregister()= =lrg_failure_way_get_type()=
 - *LrgFailureVoxels*: =lrg_failure_voxels_join()= =lrg_failure_voxels_new()= =lrg_failure_voxels_set_block()= =lrg_failure_voxels_strike()=
 - *LrgFailureNet*: =lrg_failure_net_apply()= =lrg_failure_net_is_host()= =lrg_failure_net_make_state()= =lrg_failure_net_needs_state()= =lrg_failure_net_new()= =lrg_failure_net_take_events()=
+- *LrgLoad: what comes*: =lrg_load_copy()= =lrg_load_free()= =lrg_load_get_energy()= =lrg_load_get_type()= =lrg_load_kind_get_type()= =lrg_load_nose_get_type()= =lrg_failure_sheet_slot_get_type()=

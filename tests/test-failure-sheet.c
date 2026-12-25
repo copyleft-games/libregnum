@@ -14,6 +14,8 @@
 #include <libregnum.h>
 #include "failure-fixture.h"
 
+static guint n_freed;
+
 static LrgFailureSheet *
 new_sheet (const Stuff *stuff,
            gdouble      thickness)
@@ -611,6 +613,122 @@ test_rolled (void)
 	range_end (&range);
 }
 
+/* What a sheet is told about itself counts from the next blow on. */
+static void
+test_told (void)
+{
+	g_autoptr(LrgFailureSettings)     off = lrg_failure_settings_new_resolved (NULL, NULL, NULL);
+	g_autoptr(LrgDestructionMaterial) steel = lrg_destruction_material_new ("steel");
+	LrgFailureMark                    whole;
+	LrgFailureMark                    mark;
+	gfloat                            frame[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1 };
+	gdouble                           low[3];
+	gdouble                           high[3];
+	guint                             k;
+
+	{
+		g_autoptr(LrgFailureSheet) sheet = new_sheet (&stuff_mild_steel, 0.003);
+
+		lrg_failure_sheet_set_material (sheet, steel);
+		g_assert_true (lrg_destructible_get_material (LRG_DESTRUCTIBLE (sheet)) == steel);
+		lrg_failure_sheet_set_transform (sheet, frame);
+		lrg_destructible_get_bounds (LRG_DESTRUCTIBLE (sheet), low, high);
+		for (k = 0; k < 3; k++)
+			g_assert_cmpfloat_with_epsilon (0.5 * (low[k] + high[k]), frame[12 + k], 0.01);
+		g_assert_true (shoot (sheet, 0.0, 0.0, 360.0, 1, &whole));
+		/* rust took a millimetre: less is left to stop it */
+		lrg_failure_sheet_set_state (sheet, 0.001, 293.15, 0.0);
+		g_assert_true (shoot (sheet, 0.2, 0.2, 360.0, 1, &mark));
+		g_assert_cmpfloat (mark.limit, <, whole.limit);
+		g_assert_cmpfloat (mark.speed_out, >, whole.speed_out);
+		lrg_failure_sheet_set_state (sheet, 0.0, 293.15, 0.0);
+		g_assert_true (shoot (sheet, -0.2, 0.2, 360.0, 1, &mark));
+		g_assert_cmpfloat_with_epsilon (mark.limit, whole.limit, 1e-6);
+		/* switched off it is told and leaves nothing */
+		g_assert_cmpuint (lrg_failure_sheet_get_n_scars (sheet), ==, 3);
+		lrg_failure_sheet_set_settings (sheet, off);
+		(void) shoot (sheet, 0.2, -0.2, 360.0, 1, &mark);
+		g_assert_cmpuint (lrg_failure_sheet_get_n_scars (sheet), ==, 3);
+		lrg_failure_sheet_set_settings (sheet, NULL);
+		g_assert_true (shoot (sheet, 0.2, -0.2, 360.0, 1, &mark));
+		g_assert_cmpuint (lrg_failure_sheet_get_n_scars (sheet), ==, 4);
+	}
+	/* stone with something solid behind it has nowhere to throw a scab */
+	{
+		g_autoptr(LrgFailureSheet) alone = new_sheet (&stuff_concrete, 0.045);
+		g_autoptr(LrgFailureSheet) backed = new_sheet (&stuff_concrete, 0.045);
+
+		lrg_failure_sheet_set_support (backed, TRUE, TRUE, 0.0);
+		g_assert_true (shoot (alone, 0.0, 0.0, 360.0, 1, &whole));
+		g_assert_true (shoot (backed, 0.0, 0.0, 360.0, 1, &mark));
+		g_assert_cmpfloat (whole.back_mass, >, 0.0);
+		g_assert_cmpfloat (mark.back_mass, ==, 0.0);
+	}
+}
+
+static gdouble
+ask_game (gpointer     substance,
+          const gchar *property,
+          gdouble      temperature,
+          gdouble      wetness,
+          gdouble      otherwise)
+{
+	return ask_stuff (*(gpointer *) substance, property, temperature, wetness, otherwise);
+}
+
+static void
+count_freed (gpointer data)
+{
+	g_free (data);
+	n_freed++;
+}
+
+/* A panel whose material is the game's own, switched on by the project. */
+static void
+test_own_material (void)
+{
+	g_autoptr(LrgWorld3D)               world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)              wall = lrg_entity3d_new_with_name ("Wall");
+	g_autoptr(LrgMeshRendererComponent) looks = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	g_autoptr(LrgFailureComponent)      panel = lrg_failure_component_new (NULL);
+	g_autoptr(LrgFailureSettings)       project = lrg_failure_settings_new ();
+	g_autoptr(GError)                   error = NULL;
+	gpointer                           *data = g_new0 (gpointer, 1);
+	const gfloat                        at[3] = { 0.0f, 0.0f, 0.0015f };
+	const gfloat                        way[3] = { 0.0f, 0.0f, -1.0f };
+	LrgFailureMark                      mark;
+	LrgLoad                             load;
+
+	data[0] = (gpointer) &stuff_mild_steel;
+	n_freed = 0;
+	lrg_mesh_renderer_component_set_size (looks, 0.5f, 0.5f, 0.003f);
+	lrg_failure_component_set_substance (panel, ask_game, data, count_freed);
+	/* nowhere yet */
+	g_assert_false (lrg_failure_component_join (panel, &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), "breaking", LRG_SUBSTANCE_SWITCH_ON);
+	lrg_failure_settings_set_switch (project, LRG_FAILURE_PART_THROUGH, LRG_FAILURE_SWITCH_OFF);
+	lrg_failure_settings_set_project (world, project);
+	g_assert_true (lrg_failure_settings_get_project (world) == project);
+	lrg_entity3d_add_component (wall, LRG_COMPONENT (looks));
+	lrg_entity3d_add_component (wall, LRG_COMPONENT (panel));
+	lrg_world3d_add_entity (world, wall);
+	g_assert_true (lrg_failure_component_join (panel, &error));
+	g_assert_no_error (error);
+	g_assert_nonnull (lrg_failure_component_get_sheet (panel));
+	load_9mm (&load, 360.0);
+	g_assert_true (lrg_failure_component_strike (panel, &load, at, way, &mark));
+	g_assert_true (mark.through);
+	g_assert_false (lrg_failure_settings_is_on (lrg_failure_component_get_settings (panel), LRG_FAILURE_PART_THROUGH));
+	g_assert_true (lrg_failure_settings_is_on (lrg_failure_component_get_settings (panel), LRG_FAILURE_PART_SCARS));
+	lrg_failure_settings_set_project (world, NULL);
+	g_assert_null (lrg_failure_settings_get_project (world));
+	g_assert_cmpuint (n_freed, ==, 0);
+	lrg_failure_component_set_substance (panel, NULL, NULL, NULL);
+	g_assert_cmpuint (n_freed, ==, 1);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -627,5 +745,7 @@ main (int   argc,
 	g_test_add_func ("/failure-sheet/rough", test_rough);
 	g_test_add_func ("/failure-sheet/thrown", test_thrown);
 	g_test_add_func ("/failure-sheet/rolled", test_rolled);
+	g_test_add_func ("/failure-sheet/told", test_told);
+	g_test_add_func ("/failure-sheet/own-material", test_own_material);
 	return g_test_run ();
 }

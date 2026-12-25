@@ -931,37 +931,69 @@ stand_beside (Range        *range,
 	}
 }
 
-/* Lead on a face that stopped a bullet: a grey star, thicker in its middle. */
+/* Lead on a face that stopped a bullet: a thin grey smear that lies in the dent, thinner
+ * and torn at its edge. */
 static void
-splash_lead (Range        *range,
-             const gfloat *at,
-             gdouble       wide,
-             gdouble       dent)
+splash_lead (Range                *range,
+             const gfloat         *at,
+             const LrgFailureMark *mark)
 {
 	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
 	g_autoptr(LrgMaterial) lead = lrg_material_new ();
-	const guint            n = 90;
-	gfloat                 place[3] = { at[0], at[1], (gfloat) (0.0004 - 0.75 * dent) };
+	const guint            around = 96;
+	const guint            rings = 10;
 	guint                  i;
+	guint                  k;
 
-	/* what sprayed sideways went further here, less far there */
-	(void) lrg_mesh_data_add_vertex (mesh, 0.0f, 0.0f, 0.0005f);
-	for (i = 0; i < n; i++)
-	{
-		const gdouble a = 2.0 * G_PI * i / n;
-		const gdouble far = 0.5 + 0.5 * sin (5.0 * a + 1.0) * sin (11.0 * a) + 0.5 * pow (fabs (sin (17.0 * a + 2.0 * sin (3.0 * a))), 6.0);
-		const gdouble r = 0.5 * wide * (0.95 + 0.55 * CLAMP (far, 0.0, 1.4));
+	for (i = 0; i <= rings; i++)
+		for (k = 0; k <= around; k++)
+		{
+			const gdouble a = 2.0 * G_PI * k / around;
+			const gdouble t = (gdouble) i / rings;
+			const gdouble edge = 1.0 + 0.07 * sin (3.0 * a + 1.0) + 0.05 * sin (7.0 * a + 2.0) + 0.05 * t * sin (23.0 * a + 2.0 * sin (5.0 * a));
+			const gdouble r = 0.5 * mark->diameter_out * edge * t;
+			const gdouble q = MIN (r / MAX (mark->dent_radius, 1e-6), 1.0);
+			/* the shape of a dent, as the panel has it */
+			const gdouble deep = mark->dent_depth * (0.4 * pow (1.0 - q * q, 2.0) + 0.6 * pow (1.0 - q, 3.0) * (1.0 + 1.5 * q));
 
-		(void) lrg_mesh_data_add_vertex (mesh, (gfloat) (r * cos (a)), (gfloat) (r * sin (a)), 0.0f);
-	}
-	for (i = 0; i < n; i++)
-		lrg_mesh_data_add_triangle (mesh, 0, 1u + i, 1u + (i + 1u) % n);
+			(void) lrg_mesh_data_add_vertex (mesh, (gfloat) (r * cos (a)), (gfloat) (r * sin (a)), (gfloat) (0.00025 * (1.0 - 0.6 * t) - deep));
+		}
+	for (i = 0; i < rings; i++)
+		for (k = 0; k < around; k++)
+		{
+			const guint a = i * (around + 1u) + k;
+
+			lrg_mesh_data_add_triangle (mesh, a, a + around + 1u, a + 1u);
+			lrg_mesh_data_add_triangle (mesh, a + 1u, a + around + 1u, a + around + 2u);
+		}
 	lrg_mesh_data_compute_normals (mesh, 60.0f);
-	lrg_material_set_base_color (lead, 0.33f, 0.33f, 0.35f, 1.0f);
-	lrg_material_set_metallic (lead, 0.55f);
-	lrg_material_set_roughness (lead, 0.6f);
+	lrg_material_set_base_color (lead, 0.2f, 0.2f, 0.215f, 1.0f);
+	lrg_material_set_metallic (lead, 0.3f);
+	lrg_material_set_roughness (lead, 0.7f);
 	range->splash = add_thing (range, "Lead", mesh, lead);
-	lrg_entity3d_set_position (range->splash, place);
+	lrg_entity3d_set_position (range->splash, at);
+}
+
+/* A dent of a millimetre is seen by a lamp that is all but in the plane of the panel, and
+ * by no other light. */
+static void
+light_low (Range        *range,
+           guint         i,
+           const gfloat *at)
+{
+	const gfloat thick = (gfloat) thickness_of (i);
+	LrgEntity3D *sun = lrg_world3d_find_by_name (range->world, "Sun");
+	guint        side;
+
+	if (sun != NULL)
+		lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (sun, LRG_TYPE_LIGHT_COMPONENT)), 0.05f);
+	for (side = 0; side < 2; side++)
+	{
+		const gfloat lamp[3] = { at[0] + (side == 0 ? -0.42f : 0.42f), at[1] + 0.16f, side == 0 ? 0.045f : -thick - 0.045f };
+
+		lrg_entity3d_set_position (range->lamps[side], lamp);
+		lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (range->lamps[side], LRG_TYPE_LIGHT_COMPONENT)), 7.0f);
+	}
 }
 
 /* The bullet that dropped, as it was picked up: a disc with a rim, on the rule. */
@@ -1325,9 +1357,10 @@ follow_bullet (Range        *range,
 /* The same slowly: as slow as it takes to see it go through, then faster and faster until
  * it is as fast as it was. */
 static void
-play_slow (Film  *film,
-           Range *range,
-           guint  i)
+play_slow (Film    *film,
+           Range   *range,
+           guint    i,
+           gboolean dented)
 {
 	const gdouble thick = thickness_of (i);
 	/* so slow that it takes a second and a half through the panel and out of it */
@@ -1343,6 +1376,8 @@ play_slow (Film  *film,
 
 	aim_of (i, at);
 	stand_beside (range, i, at);
+	if (dented)
+		light_low (range, i, at);
 	g_object_set (range->panels[i], "unfolds", TRUE, NULL);
 	/* what is over: the bullet has been stopped, or is 25 cm on */
 	done = thick / (0.6 * SPEED) + 2.5e-4;
@@ -1407,25 +1442,11 @@ play_after (Film  *film,
 	aim_of (i, at);
 	if (!mark->through && !mark->stuck)
 	{
-		splash_lead (range, at, mark->diameter_out, mark->dent_depth);
+		splash_lead (range, at, mark);
 		show_found (range, mark, at);
 	}
-	/* a dent of a millimetre is seen by a lamp that is all but in its plane */
 	if (mark->dent_depth > 0.0)
-	{
-		LrgEntity3D *sun = lrg_world3d_find_by_name (range->world, "Sun");
-		guint        side;
-
-		if (sun != NULL)
-			lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (sun, LRG_TYPE_LIGHT_COMPONENT)), 0.05f);
-		for (side = 0; side < 2; side++)
-		{
-			const gfloat lamp[3] = { at[0] + (side == 0 ? -0.42f : 0.42f), at[1] + 0.16f, side == 0 ? 0.045f : (gfloat) -thick - 0.045f };
-
-			lrg_entity3d_set_position (range->lamps[side], lamp);
-			lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (range->lamps[side], LRG_TYPE_LIGHT_COMPONENT)), 7.0f);
-		}
-	}
+		light_low (range, i, at);
 	for (k = 0; k < 100; k++)
 	{
 		const gdouble          away = 0.46 - 0.20 * smooth (k / 60.0);
@@ -1459,6 +1480,7 @@ play_after (Film  *film,
 						lrg_component_set_enabled (lrg_entity3d_get_component (g_ptr_array_index (all, n), LRG_TYPE_MESH_RENDERER_COMPONENT), FALSE);
 		}
 		lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (range->lamps[0], LRG_TYPE_LIGHT_COMPONENT)), 0.9f);
+		lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (range->lamps[1], LRG_TYPE_LIGHT_COMPONENT)), 0.0f);
 		lrg_entity3d_set_position (range->lamps[0], lamp);
 	}
 	take_away (range, &range->found);
@@ -1507,7 +1529,7 @@ play_material (Film  *film,
 		/* a panel that is whole, shot at once more */
 		if (!open_range (&fresh, &error))
 			return;
-		play_slow (film, &fresh, i);
+		play_slow (film, &fresh, i, range->marks[i].dent_depth > 0.0);
 		play_after (film, &fresh, i);
 		close_range (&fresh);
 	}

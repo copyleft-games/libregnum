@@ -745,6 +745,9 @@ fall_apart (LrgFailureComponent  *self,
 	}
 }
 
+#define LUMP_AROUND 32u
+#define LUMP_RINGS  7u
+
 /* A bullet that did not get through and is not stuck: a lump of lead with a flat face
  * drops from where it hit. */
 static void
@@ -761,26 +764,43 @@ drop_bullet (LrgFailureComponent  *self,
 	const gdouble          into = MIN (fabs (way[2]), 1.0);
 	const gdouble          long_as = MAX (mark->length_out, 1e-4);
 	const gfloat           size[3] = { (gfloat) mark->diameter_out, (gfloat) mark->diameter_out, (gfloat) long_as };
-	gdouble                round[2 * 14];
-	gdouble                middle[2];
-	gdouble                area;
+	gdouble                lobes[3];
 	gdouble                local[3];
 	gdouble                v[3];
 	g_autoptr(LrgMeshData) mesh = NULL;
 	guint                  i;
+	guint                  k;
 
 	if (!(mark->mass_out > 0.0) || !(mark->diameter_out > 1e-3) || !(mark->diameter_out < 0.1))
 		return;
-	for (i = 0; i < 14; i++)
+	/* wide and ragged where it met the panel, narrow at its base */
+	for (i = 0; i < G_N_ELEMENTS (lobes); i++)
+		lobes[i] = 2.0 * G_PI * failure_unit (luck);
+	mesh = lrg_mesh_data_new ();
+	for (i = 0; i <= LUMP_RINGS; i++)
 	{
-		const gdouble r = 0.5 * mark->diameter_out * (0.85 + 0.3 * failure_unit (luck));
+		const gdouble t = i == 0 ? 0.0 : (gdouble) (i - 1u) / (LUMP_RINGS - 2u);
+		const gdouble up = i == LUMP_RINGS ? 1.0 : t;
+		const gdouble wide = i == 0 || i == LUMP_RINGS ? 0.0 : 1.0 - 0.36 * pow (t, 0.6);
 
-		round[2u * i] = r * cos (2.0 * G_PI * i / 14.0);
-		round[2u * i + 1u] = r * sin (2.0 * G_PI * i / 14.0);
+		for (k = 0; k <= LUMP_AROUND; k++)
+		{
+			const gdouble a = side * 2.0 * G_PI * k / LUMP_AROUND;
+			const gdouble ragged = 0.94 + (1.0 - t) * (0.05 * sin (2.0 * a + lobes[0]) + 0.04 * sin (5.0 * a + lobes[1]) + 0.025 * sin (9.0 * a + lobes[2]));
+			const gdouble r = 0.5 * mark->diameter_out * wide * ragged;
+
+			(void) lrg_mesh_data_add_vertex (mesh, (gfloat) (r * cos (a)), (gfloat) (r * sin (a)), (gfloat) (side * long_as * (up - 0.5)));
+		}
 	}
-	mesh = _lrg_failure_pieces_make_prism (round, 14, long_as, middle, &area);
-	if (mesh == NULL)
-		return;
+	for (i = 0; i < LUMP_RINGS; i++)
+		for (k = 0; k < LUMP_AROUND; k++)
+		{
+			const guint a = i * (LUMP_AROUND + 1u) + k;
+
+			lrg_mesh_data_add_triangle (mesh, a, a + 1u, a + LUMP_AROUND + 1u);
+			lrg_mesh_data_add_triangle (mesh, a + 1u, a + LUMP_AROUND + 2u, a + LUMP_AROUND + 1u);
+		}
+	lrg_mesh_data_compute_normals (mesh, 40.0f);
 	/* what went along the panel goes on along it, the rest comes back from it */
 	{
 		const gdouble along = sqrt (MAX (1.0 - into * into, 0.0));

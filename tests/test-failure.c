@@ -724,6 +724,9 @@ way_drink (const LrgFailureCase *about,
 {
 	if (!(lrg_failure_case_ask (about, "magic", 0.0, 0.0) > 0.5))
 		return FALSE;
+	/* the same constants as the built-in ones, and none of a name nobody knows */
+	g_assert_cmpfloat (lrg_failure_case_get_constant (about, "glass-hole"), ==, 2.4);
+	g_assert_true (isnan (lrg_failure_case_get_constant (about, "no-such-thing")));
 	mark->way = LRG_FAILURE_WAY_OTHER;
 	mark->cost = 0.0;
 	mark->mass_out = about->load.mass;

@@ -435,8 +435,11 @@ test_parts (void)
 	range_shoot (&range, 1);
 	g_assert_null (lrg_failure_component_get_sheet (panel_of (&range, "Front")));
 	{
-		LrgFailureSettings *rules = lrg_failure_component_get_settings (panel_of (&range, "Back"));
+		LrgFailureSettings       *rules = lrg_failure_component_get_settings (panel_of (&range, "Back"));
+		LrgFailureLevelComponent *node = LRG_FAILURE_LEVEL_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (range.world, "What happens"), LRG_TYPE_FAILURE_LEVEL_COMPONENT));
 
+		g_assert_true (lrg_failure_level_component_get_settings (node) == lrg_failure_settings_get_level (range.world));
+		g_assert_cmpint (lrg_failure_settings_get_switch (lrg_failure_level_component_get_settings (node), LRG_FAILURE_PART_DUST), ==, LRG_FAILURE_SWITCH_OFF);
 		g_assert_true (lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_SCARS));
 		g_assert_false (lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_DUST));
 	}
