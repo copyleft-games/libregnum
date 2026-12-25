@@ -292,6 +292,7 @@ The Fedora packages the application needs beyond the base build are listed in [[
 - [[file:audio.org][Audio in the Editor]]: the mixer editor and Mixer panel, the attenuation gizmo, =mixer.*= / =audio.*= IPC
 - [[file:music.org][Music in the Editor]]: the =.rsong= song editor and the =.rfoley= Foley designer, =song.*= / =foley.*= / =audio.formats= IPC (0.10.0)
 - [[file:studio-tools.org][Studio Tools]]: the pixel art drawing tab, the Render panel, and models, grooms, textures, skies, sprites and generated assets from the command line
+- [[file:../modules/substance/weight.org::#weight-editor][Weight in the Editor]]: the Weight panel: what the selected thing weighs and why, and the switches of the level and the project
 - [[file:air.org][Air in the Editor]]: Make This Level Breathe, the Air panel and its overlays, Create > Air and Liquids, presets, handles and warnings, =air.*= IPC
 - [[file:voxel-tools.org][Voxel Worlds in the Editor]]: Create > Voxel World / Voxel Model, the Voxels panel and viewport tools, saving to region files, import / export, =voxel.*= IPC (0.15.0)
 - [[file:terrain.org][Terrain and Water in the Editor]]: Create > Terrain / Water, the Terrain panel and viewport brushes, foliage layers, water handles, the =.rwater= editor, =terrain.*= / =water.*= IPC
