@@ -165,12 +165,26 @@ typedef struct
 	gchar        *text;
 	LrgThemeColor role;
 	gboolean      large;
+	/* the last answers to "how high when so wide", for the editor asks in each frame */
+	struct
+	{
+		gfloat width;
+		gfloat size;
+		GrlFont *font;         /* only compared */
+		gfloat height;
+	} known[2];
+	guint         next;
+	/* its lines as they were painted last */
+	gchar       **lines;
+	gfloat        broken_for[2];   /* width, text size */
+	GrlFont      *broken_font;
 } Note;
 
 static void
 note_free (gpointer data)
 {
 	g_free (((Note *) data)->text);
+	g_strfreev (((Note *) data)->lines);
 	g_free (data);
 }
 
@@ -185,14 +199,24 @@ gfloat
 editor_bench_note_height (LrgWidget *note,
                           gfloat     width)
 {
-	const Note *self = g_object_get_data (G_OBJECT (note), NOTE);
-	LrgTheme   *theme = lrg_widget_get_theme (note);
-	guint       n = 0;
+	Note        *self = g_object_get_data (G_OBJECT (note), NOTE);
+	LrgTheme    *theme = lrg_widget_get_theme (note);
+	const gfloat size = self != NULL ? editor_bench_text_size (theme, self->large) : 0.0f;
+	guint        n = 0;
+	guint        i;
 
 	if (self == NULL || *self->text == '\0')
 		return 0.0f;
+	for (i = 0; i < G_N_ELEMENTS (self->known); i++)
+		if (self->known[i].width == width && self->known[i].size == size && self->known[i].font == lrg_theme_get_ui_font (theme))
+			return self->known[i].height;
 	g_free (editor_bench_wrap (lrg_theme_get_ui_font (theme), self->text, editor_bench_text_size (theme, self->large), MAX (width - 4.0f, 40.0f), &n));
-	return (gfloat) n * line_height (theme, self->large) + 2.0f;
+	i = self->next++ % G_N_ELEMENTS (self->known);
+	self->known[i].width = width;
+	self->known[i].size = size;
+	self->known[i].font = lrg_theme_get_ui_font (theme);
+	self->known[i].height = (gfloat) n * line_height (theme, self->large) + 2.0f;
+	return self->known[i].height;
 }
 
 static void
@@ -215,21 +239,27 @@ note_paint (LrgCustomWidget *widget,
             gfloat           height,
             gpointer         user_data)
 {
-	const Note       *self = user_data;
+	Note             *self = user_data;
 	LrgTheme         *theme = lrg_widget_get_theme (LRG_WIDGET (widget));
 	const gfloat      fs = editor_bench_text_size (theme, self->large);
 	GrlColor          ink;
-	g_autofree gchar *broken = NULL;
-	g_auto(GStrv)     lines = NULL;
-	guint             n;
 	guint             i;
 
-	broken = editor_bench_wrap (lrg_theme_get_ui_font (theme), self->text, fs, MAX (width - 4.0f, 40.0f), &n);
-	lines = g_strsplit (broken, "\n", -1);
+	if (self->lines == NULL || self->broken_for[0] != width || self->broken_for[1] != fs || self->broken_font != lrg_theme_get_ui_font (theme))
+	{
+		guint             n;
+		g_autofree gchar *broken = editor_bench_wrap (lrg_theme_get_ui_font (theme), self->text, fs, MAX (width - 4.0f, 40.0f), &n);
+
+		g_strfreev (self->lines);
+		self->lines = g_strsplit (broken, "\n", -1);
+		self->broken_for[0] = width;
+		self->broken_for[1] = fs;
+		self->broken_font = lrg_theme_get_ui_font (theme);
+	}
 	editor_bench_ink (theme, self->role, &ink);
 	lrg_paint_list_push_clip (list, x, y, width, height);
-	for (i = 0; lines[i] != NULL; i++)
-		lrg_paint_list_text (list, lrg_theme_get_ui_font (theme), lines[i], x + 2.0f, roundf (y + 1.0f + (gfloat) i * line_height (theme, self->large)), fs, 0.0f,
+	for (i = 0; self->lines[i] != NULL; i++)
+		lrg_paint_list_text (list, lrg_theme_get_ui_font (theme), self->lines[i], x + 2.0f, roundf (y + 1.0f + (gfloat) i * line_height (theme, self->large)), fs, 0.0f,
 		                     &ink);
 	lrg_paint_list_pop_clip (list);
 }
@@ -262,6 +292,8 @@ editor_bench_note_set (LrgWidget     *note,
 		return;
 	g_set_str (&self->text, text != NULL ? text : "");
 	self->role = role;
+	memset (self->known, 0, sizeof self->known);
+	g_clear_pointer (&self->lines, g_strfreev);
 	/* for whoever looks from outside: tests, and what reads the screen aloud one day */
 	g_object_set_data (G_OBJECT (note), "bench-words", self->text);
 	lrg_widget_queue_layout (note);

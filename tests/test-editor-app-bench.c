@@ -297,6 +297,17 @@ test_values (EditorAppFixture *f,
 	efx_frames (f, 2);
 	g_assert_cmpfloat_with_epsilon (density ("slab"), 2100.0, 0.5);
 
+	/* let go and gone to another tab in the same moment: it is written all the same */
+	undos = lrg_editor_get_undo_count (f->editor);
+	efx_drag (f, GRL_MOUSE_BUTTON_LEFT, x + 0.3f * w, y + 0.5f * h, x + 0.8f * w, y + 0.5f * h, 6);
+	lrg_dock_area_present_panel (lrg_editor_app_get_dock (f->app), lrg_dock_area_get_panel (lrg_editor_app_get_dock (f->app), "viewport"));
+	efx_frames (f, 3);
+	g_assert_cmpfloat (density ("slab"), >, 2101.0);
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos + 1u);
+	lrg_editor_undo (f->editor);
+	(void) show_bench (f);
+	g_assert_cmpfloat_with_epsilon (density ("slab"), 2100.0, 0.5);
+
 	/* the points of a curve by keyboard: chosen, then moved with Shift */
 	{
 		LrgSubstance *s = lrg_substance_library_get (lrg_substance_library_get_default (), "slab", NULL);

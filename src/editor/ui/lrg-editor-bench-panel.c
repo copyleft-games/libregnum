@@ -213,6 +213,8 @@ struct _LrgEditorBenchPanel
 	gfloat               list_width;      /* the lines of the tables were made for */
 	gfloat               from_width;
 	gfloat               scale;           /* the widths were made for */
+	gfloat               laid[4];         /* width, height, scale and text size of the last layout */
+	guint                passes;          /* of layout that are still to be done */
 	LrgWidget           *room_chip;
 
 	LrgWidget           *kinds_row;
@@ -2620,6 +2622,19 @@ build_switches (LrgEditorBenchPanel *self,
 	}
 }
 
+/* put away with something in the hand: it is written, not lost */
+static void
+on_tab_seen (GObject    *tab,
+             GParamSpec *pspec,
+             gpointer    user_data)
+{
+	LrgEditorBenchPanel *self = user_data;
+
+	if (!lrg_widget_get_visible (LRG_WIDGET (tab)) && self->held_value != NULL)
+		write_held (self);
+	self->passes = 4;
+}
+
 static void
 build (LrgEditorBenchPanel *self)
 {
@@ -2694,6 +2709,9 @@ build (LrgEditorBenchPanel *self)
 	build_switches (self, self->pages[3]);
 	lrg_scroll_box_set_child (LRG_SCROLL_BOX (self->scroll), self->content);
 	g_object_unref (self->content);
+	/* the tab it is in: nobody steps what is behind another one */
+	if (lrg_widget_get_parent (LRG_WIDGET (self)) != NULL)
+		g_signal_connect_object (lrg_widget_get_parent (LRG_WIDGET (self)), "notify::visible", G_CALLBACK (on_tab_seen), self, 0);
 	/* the last one: from now on there is something to lay out */
 	self->built = TRUE;
 	add_to (c, self->scroll);
@@ -2815,12 +2833,7 @@ lrg_editor_bench_panel_step (LrgWidget *widget,
 	LrgEditorBenchPanel *self = LRG_EDITOR_BENCH_PANEL (widget);
 
 	if (!(lrg_widget_get_width (widget) > 0.0f) || !(lrg_widget_get_height (widget) > 0.0f))
-	{
-		/* put away with something in the hand: it is written, not lost */
-		if (self->held_value != NULL)
-			write_held (self);
 		return FALSE;
-	}
 	if (self->held_value != NULL && !self->held_down)
 	{
 		/* a slider that is held still is held all the same */
@@ -2890,6 +2903,25 @@ lrg_editor_bench_panel_layout_children (LrgContainer *container)
 
 	if (!self->built)
 		return;
+	/* The editor lays out all of its window in most frames, for a clock in the corner.  With
+	 * nothing new in here all stands where it stood; widths that are set below ask for a
+	 * pass more or two, which are given.  Behind another tab nothing is worked out. */
+	{
+		LrgContainer *tab = lrg_widget_get_parent (LRG_WIDGET (self));
+		const gfloat  text = editor_bench_text_size (lrg_widget_get_theme (LRG_WIDGET (self)), TRUE);
+
+		if (tab != NULL && !lrg_widget_get_visible (LRG_WIDGET (tab)))
+			return;
+		if (lrg_widget_get_needs_layout (LRG_WIDGET (self)) || w != self->laid[0] || h != self->laid[1] || k != self->laid[2] || text != self->laid[3])
+			self->passes = 4;
+		if (self->passes == 0)
+			return;
+		self->passes--;
+		self->laid[0] = w;
+		self->laid[1] = h;
+		self->laid[2] = k;
+		self->laid[3] = text;
+	}
 	editor_panel_fit_toolbar (self->top, inner);
 	lrg_widget_get_preferred_size (self->top, &pw, &ph);
 	lrg_widget_place_in_slot (self->top, x, y, inner, ph);
