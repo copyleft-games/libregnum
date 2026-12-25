@@ -9,7 +9,8 @@
  * same functions.
  *
  * What a level sounds like is worked out on a world of its own, made from a copy
- * of the level.  That world is kept until the level changes.
+ * of the level.  What was found is kept until the next look; the world is not, for
+ * with its air come threads and memory.
  */
 
 #include "config.h"
@@ -22,6 +23,7 @@
 #include "../air/lrg-air-component.h"
 #include "../air/lrg-air-gun-component.h"
 #include "../air/lrg-air-paths.h"
+#include "../air/lrg-air-report-private.h"
 #include "../air/lrg-air-responses.h"
 #include "../air/lrg-air-responses-private.h"
 #include "../world3d/components/lrg-audio-listener-component.h"
@@ -34,15 +36,34 @@
  * The look at the level
  * ========================================================================== */
 
+static GArray *list_sounds (LrgWorld3D *world);
+static gboolean find_ear   (LrgWorld3D *world,
+                            gfloat     *out);
+
+static void
+drop_coming (EditorAirLook *look)
+{
+	/* it points to things of the world */
+	g_clear_object (&look->coming);
+	g_clear_object (&look->world);
+}
+
+static void
+drop_found (EditorAirLook *look)
+{
+	g_clear_object (&look->report);
+	g_clear_object (&look->paths);
+	g_clear_pointer (&look->sounds, g_array_unref);
+	g_clear_error (&look->error);
+}
+
 static void
 look_free (gpointer data)
 {
 	EditorAirLook *look = data;
 
-	g_clear_object (&look->report);
-	g_clear_object (&look->world);
-	g_clear_object (&look->paths);
-	g_clear_error (&look->error);
+	drop_coming (look);
+	drop_found (look);
 	g_free (look);
 }
 
@@ -77,35 +98,120 @@ editor_air_look_is_new (EditorAirLook *look)
 	return look->seen == look->changed;
 }
 
+/* Whether there is a report; @error says why not. */
+static gboolean
+has_report (EditorAirLook  *look,
+            GError        **error)
+{
+	if (look->report != NULL)
+		return TRUE;
+	if (look->error != NULL)
+		g_propagate_error (error, g_error_copy (look->error));
+	else
+		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "There is no level to look at");
+	return FALSE;
+}
+
+static gdouble
+seconds_since (gint64 start)
+{
+	return (gdouble) (g_get_monotonic_time () - start) * 1e-6;
+}
+
+gboolean
+editor_air_look_begin (LrgEditor    *editor,
+                       const gchar  *project_dir,
+                       GError      **error)
+{
+	EditorAirLook *look = editor_air_look (editor);
+
+	if (look->coming != NULL && look->coming_of == look->changed)
+		return TRUE;
+	drop_coming (look);
+	look->began = g_get_monotonic_time ();
+	look->coming_of = look->changed;
+	{
+		g_autoptr(GError) local = NULL;
+
+		look->world = editor_air_make_world (editor, project_dir, &local);
+		if (look->world == NULL)
+		{
+			drop_found (look);
+			look->error = g_steal_pointer (&local);
+			look->seen = look->changed;
+			look->blocked = look->seconds = seconds_since (look->began);
+			return has_report (look, error);
+		}
+	}
+	look->coming = _lrg_air_report_begin (look->world);
+	look->blocked = seconds_since (look->began);
+	return TRUE;
+}
+
+/* Takes over what is there; waits for what is not. */
+static void
+end_look (EditorAirLook *look)
+{
+	_lrg_air_report_end (look->coming, look->world);
+	drop_found (look);
+	look->report = g_steal_pointer (&look->coming);
+	look->sounds = list_sounds (look->world);
+	look->has_ear = find_ear (look->world, look->ear);
+	look->seen = look->coming_of;
+	drop_coming (look);
+	look->seconds = seconds_since (look->began);
+}
+
+gboolean
+editor_air_look_turn (LrgEditor *editor)
+{
+	EditorAirLook *look = editor_air_look (editor);
+
+	if (look->coming == NULL)
+		return FALSE;
+	if (look->coming_of != look->changed)
+	{
+		drop_coming (look);
+		return FALSE;
+	}
+	if (!_lrg_air_report_turn (look->coming))
+		return FALSE;
+	end_look (look);
+	return TRUE;
+}
+
+void
+editor_air_look_stop (LrgEditor *editor)
+{
+	drop_coming (editor_air_look (editor));
+}
+
 gboolean
 editor_air_look_now (LrgEditor    *editor,
                      const gchar  *project_dir,
                      GError      **error)
 {
 	EditorAirLook *look = editor_air_look (editor);
-	const gint64   start = g_get_monotonic_time ();
 
 	if (!editor_air_look_is_new (look))
 	{
-		g_clear_object (&look->report);
-		g_clear_object (&look->paths);
-		g_clear_object (&look->world);
-		g_clear_error (&look->error);
-		look->seen = look->changed;
-		look->world = editor_air_make_world (editor, project_dir, &look->error);
-		if (look->world != NULL)
-			look->report = lrg_air_report_new (look->world, NULL);
-		look->seconds = (gdouble) (g_get_monotonic_time () - start) * 1e-6;
+		if (!editor_air_look_begin (editor, project_dir, error))
+			return FALSE;
+		end_look (look);
 	}
-	if (look->report == NULL)
-	{
-		if (look->error != NULL)
-			g_propagate_error (error, g_error_copy (look->error));
-		else
-			g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "There is no level to look at");
-		return FALSE;
-	}
-	return TRUE;
+	return has_report (look, error);
+}
+
+LrgAirReport *
+editor_air_look_things (LrgEditor    *editor,
+                        const gchar  *project_dir,
+                        GError      **error)
+{
+	EditorAirLook *look = editor_air_look (editor);
+
+	if (editor_air_look_is_new (look))
+		return has_report (look, error) ? look->report : NULL;
+	return editor_air_look_begin (editor, project_dir, error) ? look->coming : NULL;
 }
 
 /* ==========================================================================
@@ -137,6 +243,28 @@ look (LrgEditorServer  *server,
 	return NULL;
 }
 
+/* For what needs no cells: this does not wait for them. */
+static LrgAirReport *
+things (LrgEditorServer  *server,
+        GError          **error)
+{
+	g_autoptr(GError)  local = NULL;
+	LrgAirReport      *report = editor_air_look_things (lrg_editor_server_get_editor (server), lrg_editor_server_get_project_dir (server), &local);
+
+	if (report == NULL)
+		sp_fail (error, local);
+	return report;
+}
+
+/* Neither ways of sounds nor a bake without a wall anywhere. */
+static gpointer
+nothing_solid (GError **error)
+{
+	g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+	                     "There is nothing solid in the level, so there are no rooms that sound could go through");
+	return NULL;
+}
+
 /* air.info: box, rooms with how long they ring, openings, findings */
 static JsonNode *
 m_info (LrgEditorServer  *server,
@@ -162,8 +290,7 @@ m_info (LrgEditorServer  *server,
 		json_object_set_array_member (o, "level_max", floats (max, 3));
 	}
 	snap = lrg_air_report_ref_snapshot (l->report);
-	json_object_set_boolean_member (o, "has_air", lrg_air_component_find (l->world) != NULL
-	                                              && lrg_air_component_get_flow_component (lrg_air_component_find (l->world)) != NULL);
+	json_object_set_boolean_member (o, "has_air", _lrg_air_report_has_flow (l->report));
 	a = json_array_new ();
 	for (i = 0; snap != NULL && i < lrg_air_snapshot_get_n_rooms (snap); i++)
 	{
@@ -224,20 +351,20 @@ m_materials (LrgEditorServer  *server,
              GError          **error)
 {
 	const gchar *const *names = lrg_air_material_list_presets ();
-	EditorAirLook      *l;
+	LrgAirReport       *report;
 	JsonObject         *o;
 	JsonArray          *a;
 	guint               i;
 	guint               b;
 
-	(void) look (server, &l, error);
-	if (l->report == NULL)
+	report = things (server, error);
+	if (report == NULL)
 		return NULL;
 	o = json_object_new ();
 	a = json_array_new ();
-	for (i = 0; i < lrg_air_report_get_n_guesses (l->report); i++)
+	for (i = 0; i < lrg_air_report_get_n_guesses (report); i++)
 	{
-		const LrgAirGuess *guess = lrg_air_report_get_guess (l->report, i);
+		const LrgAirGuess *guess = lrg_air_report_get_guess (report, i);
 		JsonObject        *r = json_object_new ();
 
 		json_object_set_string_member (r, "node", guess->guid);
@@ -316,19 +443,25 @@ m_breathe (LrgEditorServer  *server,
            gpointer          user_data,
            GError          **error)
 {
-	EditorAirLook *l;
-	JsonObject    *o;
-	gint           quality = LRG_AIR_QUALITY_MEDIUM;
-	guint          named;
-	guint          plain;
-	gboolean       changed;
+	LrgAirReport *report;
+	JsonObject   *o;
+	gint          quality = LRG_AIR_QUALITY_MEDIUM;
+	guint         named;
+	guint         plain;
+	gboolean      changed;
 
 	if (!sp_enum (params, "quality", LRG_TYPE_AIR_QUALITY, &quality, error))
 		return NULL;
-	(void) look (server, &l, error);
-	if (l->report == NULL)
+	/* one that is off breathes nothing, and would hide the one that is missing */
+	if (quality == LRG_AIR_QUALITY_OFF)
+	{
+		sp_bad (error, "quality", "one of low, medium, high, ultra");
 		return NULL;
-	changed = editor_air_breathe (lrg_editor_server_get_editor (server), l->report, sp_nick (LRG_TYPE_AIR_QUALITY, quality), &named, &plain);
+	}
+	report = things (server, error);
+	if (report == NULL)
+		return NULL;
+	changed = editor_air_breathe (lrg_editor_server_get_editor (server), report, sp_nick (LRG_TYPE_AIR_QUALITY, quality), &named, &plain);
 	o = json_object_new ();
 	json_object_set_boolean_member (o, "changed", changed);
 	json_object_set_int_member (o, "materials", named);
@@ -483,9 +616,9 @@ m_preset (LrgEditorServer  *server,
  * How sounds travel
  * ========================================================================== */
 
-GArray *
-editor_air_sounds (LrgWorld3D     *world,
-                   LrgAirPaths    *paths)
+/* What makes sounds in a world, without their ways. */
+static GArray *
+list_sounds (LrgWorld3D *world)
 {
 	static const gchar *const kinds[] = { "sound", "gun", "charge" };
 	GType                     types[3];
@@ -516,16 +649,15 @@ editor_air_sounds (LrgWorld3D     *world,
 			s.kind = kinds[t];
 			s.in_air = level > 0.0f;
 			lrg_entity3d_get_world_position (entity, s.at);
-			s.found = lrg_air_paths_find (paths, s.at, &s.path);
 			g_array_append_val (out, s);
 		}
 	}
 	return out;
 }
 
-void
-editor_air_find_ear (LrgWorld3D *world,
-                     gfloat     *inout)
+static gboolean
+find_ear (LrgWorld3D *world,
+          gfloat     *out)
 {
 	LrgEntity3D         *ear = lrg_world3d_get_audio_listener (world);
 	g_autoptr(GPtrArray) ears = lrg_world3d_get_components_of_type (world, LRG_TYPE_AUDIO_LISTENER_COMPONENT);
@@ -533,7 +665,34 @@ editor_air_find_ear (LrgWorld3D *world,
 	if (ear == NULL && ears->len > 0)
 		ear = lrg_component_get_entity (g_ptr_array_index (ears, 0));
 	if (ear != NULL)
-		lrg_entity3d_get_world_position (ear, inout);
+		lrg_entity3d_get_world_position (ear, out);
+	return ear != NULL;
+}
+
+GArray *
+editor_air_sounds (EditorAirLook *look,
+                   const gfloat  *ear)
+{
+	GArray *out;
+	guint   i;
+
+	if (look->paths == NULL)
+	{
+		g_autoptr(LrgAirSnapshot) snap = lrg_air_report_ref_snapshot (look->report);
+
+		if (snap == NULL)
+			return NULL;
+		look->paths = lrg_air_paths_new (snap);
+	}
+	lrg_air_paths_set_listener (look->paths, ear, 200.0f);
+	out = g_array_copy (look->sounds);
+	for (i = 0; i < out->len; i++)
+	{
+		EditorAirSound *s = &g_array_index (out, EditorAirSound, i);
+
+		s->found = lrg_air_paths_find (look->paths, s->at, &s->path);
+	}
+	return out;
 }
 
 /* air.sounds {listener?: [x, y, z]} */
@@ -543,29 +702,24 @@ m_sounds (LrgEditorServer  *server,
           gpointer          user_data,
           GError          **error)
 {
-	g_autoptr(LrgAirSnapshot) snap = NULL;
-	g_autoptr(GArray)         sounds = NULL;
-	EditorAirLook            *l;
-	JsonObject               *o;
-	JsonArray                *a;
-	gfloat                    ear[3] = { 0.0f, 1.7f, 0.0f };
-	gboolean                  given;
-	guint                     i;
+	g_autoptr(GArray) sounds = NULL;
+	EditorAirLook    *l;
+	JsonObject       *o;
+	JsonArray        *a;
+	gfloat            ear[3] = { 0.0f, 1.7f, 0.0f };
+	gboolean          given;
+	guint             i;
 
 	if (!sp_vec (params, "listener", 3, ear, &given, error))
 		return NULL;
 	(void) look (server, &l, error);
 	if (l->report == NULL)
 		return NULL;
-	snap = lrg_air_report_ref_snapshot (l->report);
-	if (snap == NULL)
-		return sp_fail (error, NULL);
-	if (!given)
-		editor_air_find_ear (l->world, ear);
-	if (l->paths == NULL)
-		l->paths = lrg_air_paths_new (snap);
-	lrg_air_paths_set_listener (l->paths, ear, 200.0f);
-	sounds = editor_air_sounds (l->world, l->paths);
+	if (!given && l->has_ear)
+		memcpy (ear, l->ear, sizeof ear);
+	sounds = editor_air_sounds (l, ear);
+	if (sounds == NULL)
+		return nothing_solid (error);
 	o = json_object_new ();
 	json_object_set_array_member (o, "listener", floats (ear, 3));
 	a = json_array_new ();
@@ -707,7 +861,7 @@ editor_air_bake_start (LrgEditorServer  *server,
 	if (bake->snapshot == NULL)
 	{
 		bake_free (bake);
-		return sp_fail (error, NULL);
+		return nothing_solid (error);
 	}
 	if (output == NULL || *output == '\0')
 		output = own = editor_air_default_output (editor);

@@ -396,6 +396,7 @@ struct _LrgWorld3DRenderer
 	guint                    pass_counts[LRG_WORLD3D_RENDER_PASS_COUNT];
 	GPtrArray               *records[LRG_WORLD3D_RENDER_PASS_COUNT];
 	guint                    shadow_passes;
+	gboolean                 smoke_failed;     /* and that was said */
 	guint                    batched;
 
 	/* Quality, camera, history (0.34) */
@@ -5731,7 +5732,14 @@ render_core (LrgWorld3DRenderer   *self,
 		EndMode3D ();
 		if (!lrg_air_smoke_render (smoke, lrg_depth_prepass_get_depth_texture_id (self->prepass), iw, ih, self->cur_view, proj_m,
 		                           self->lights, around, &error))
-			g_log (RENDER_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE, "Smoke: %s", error->message);
+		{
+			/* once, and not in every frame until it goes again */
+			if (!self->smoke_failed)
+				g_log (RENDER_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE, "Smoke: %s", error->message);
+			self->smoke_failed = TRUE;
+		}
+		else
+			self->smoke_failed = FALSE;
 		enter_target (target, iw, ih);
 		begin_3d (proj_m, self->cur_view);
 		prof_end ("world3d.smoke");

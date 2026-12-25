@@ -1693,6 +1693,16 @@ lrg_editor_viewport_panel_get_physics_handle (LrgEditorViewportPanel *self,
 	return self->phys_hot;
 }
 
+/* The handles of the air's parts, which are there only when they are painted; one
+ * that is held stays so until it is let go. */
+static gboolean
+air_handles_shown (LrgEditorViewportPanel *self)
+{
+	return lrg_editor_air_panel_find (self->app) != NULL
+	       && ((lrg_editor_view_state_get_overlays (self->app->view, (gint) self->index) & LRG_EDITOR_VIEW_OVERLAY_GIZMOS)
+	           || editor_air_panel_is_pulling (self->app));
+}
+
 static void
 on_pointer_press (LrgViewport       *viewport,
                   gint               button,
@@ -1787,7 +1797,7 @@ on_pointer_press (LrgViewport       *viewport,
 		}
 	}
 
-	if (lrg_editor_air_panel_find (app) != NULL && !(mods & LRG_INPUT_MODIFIER_ALT))
+	if (air_handles_shown (self) && !(mods & LRG_INPUT_MODIFIER_ALT))
 	{
 		current_view (self, &view);
 		if (lrg_editor_air_panel_handle_press (lrg_editor_air_panel_find (app), &view, button, u, v))
@@ -1962,7 +1972,7 @@ on_pointer_move (LrgViewport *viewport,
 		if (repaint)
 			mark_dirty (self);
 	}
-	if (lrg_editor_air_panel_find (app) != NULL)
+	if (air_handles_shown (self))
 	{
 		gboolean repaint = FALSE;
 

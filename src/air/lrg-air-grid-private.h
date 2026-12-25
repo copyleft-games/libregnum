@@ -304,4 +304,14 @@ G_GNUC_INTERNAL gboolean _lrg_air_grid_get_skip_movers (LrgAirGrid *self);
  * on every machine that is fast enough.  Others have it as soon as it is done. */
 G_GNUC_INTERNAL gboolean         _lrg_air_grid_update_live (LrgAirGrid *self);
 
+/* Whether all that was asked for is in the snapshot, rooms and all. */
+G_GNUC_INTERNAL gboolean         _lrg_air_grid_is_settled (LrgAirGrid *self);
+
+/* lrg_air_grid_debug_draw() of a grid that is gone. */
+G_GNUC_INTERNAL void             _lrg_air_snapshot_debug_draw (LrgAirSnapshot *snap,
+                                                               LrgDebugDraw   *draw,
+                                                               LrgAirDebug     what,
+                                                               const gfloat   *around,
+                                                               gfloat          radius);
+
 G_END_DECLS
