@@ -337,10 +337,10 @@ runs the tests that have some.  Do not edit between the two marks.
 | Dam of 1 m onto 0.1 m of water, 4 s, off on average | Stoker 1957 | 0 | 1.647 | +1.6 | 10 | mm |
 | Longest wave of a basin of 16 m | 2 L / sqrt (g h) | 10.22 | 10.21 | -0.0035 | 0.1 | s |
 | Weir of 4 m, 1 m³/s, head | critical flow | 0.2781 | 0.277 | -0.001 | 0.02 | m |
-| Tank empties through 0.25 m² in | 0.61 A sqrt (2 g h) | 66.33 | 70.5 | +4.2 | 8 | s |
+| Tank empties through 0.25 m² in | 0.61 A sqrt (2 g h) | 66.05 | 73 | +6.9 | 7.9 | s |
 | Honey on a slope of 1 in 10, depth | Nusselt's film | 37.76 | 37.93 | +0.17 | 3.8 | mm |
-| Crate in a closed pool, draft | Archimedes | 0.4007 | 0.4005 | -0.00024 | 0.01 | m |
-| Wind of 20 m/s tilts a pool by | stress / (rho g h) | 0.04248 | 0.0422 | -0.00028 | 0.0042 | mm/m |
+| Crate in a closed pool, draft | Archimedes | 0.4007 | 0.4013 | +0.00057 | 0.01 | m |
+| Wind of 20 m/s tilts a pool by | stress / (rho g h) | 0.04248 | 0.04219 | -0.00029 | 0.0042 | mm/m |
 | Raft of 100 kg/m³, 0.4 m high, draft | Archimedes | 0.04007 | 0.03955 | -0.00052 | 0.001 | m |
 | Raft of 300 kg/m³, 0.4 m high, draft | Archimedes | 0.1202 | 0.1197 | -0.00054 | 0.001 | m |
 | Raft of 500 kg/m³, 0.4 m high, draft | Archimedes | 0.2004 | 0.2009 | +0.00055 | 0.001 | m |
@@ -452,11 +452,35 @@ runs the tests that have some.  Do not edit between the two marks.
 | Nitrogen that does | cup burner, NFPA 2001 | 32 | 31.5 | -0.5 | 2 | % |
 | A slick of 100 l of crude oil after 10 minutes, its radius | Fay 1971 | 7.492 | 7.49 | -0.0015 | 0.37 | m |
 | Pressure in a closed tank that a pump of 10 bar fills | pump and weight | 1.107e+06 | 1.106e+06 | -5.9e+02 | 2e+04 | Pa |
-| Water in a closed cabin of 2.5 m, open below, 6 m down | ideal gas and hydrostatics | 0.753 | 0.7503 | -0.0027 | 0.06 | m |
-| Pressure of its air | p0 + rho g h | 1527 | 1527 | -0.59 | 8 | hPa |
-| Levels in two halls with other pressures, joined under water | p / (rho g) | 0.4499 | 0.4514 | +0.0015 | 0.02 | m |
+| Water in a closed cabin of 2.5 m, open below, 6 m down | ideal gas and hydrostatics | 0.7521 | 0.7459 | -0.0062 | 0.06 | m |
+| Pressure of its air | p0 + rho g h | 1528 | 1527 | -0.42 | 8 | hPa |
+| Levels in two halls with other pressures, joined under water | p / (rho g) | 0.4485 | 0.4557 | +0.0072 | 0.02 | m |
 | Air that a flood of 0.2 m³/s pushes out of a cellar | volume for volume | 0.2398 | 0.2389 | -0.00089 | 0.01 | kg/s |
 | A shut door with a metre of water behind it | rho g w h² / 2, and the air | 4893 | 4887 | -5.6 | 1.9e+02 | N |
 | A bell of 800 kg afloat on its air: lift | Archimedes | 7848 | 7653 | -1.9e+02 | 2.4e+02 | N |
+| Pressure under the roof of a cabin whose vent has let all air out | p0 + rho g h | 1036 | 1036 | -0.4 | 4 | hPa |
+| Air that 20 m of water in a pipe run against, from 20 m above: at most | energy, as Martin 1976 | 10.97 | 10.47 | -0.5 | 1 | bar |
+
+** Displacement
+:PROPERTIES:
+:CUSTOM_ID: checks-displacement
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| A closed pool of 9 m² rises by a crate of 250 kg that floats | Archimedes | 27.83 | 27.88 | +0.048 | 0.6 | mm |
+| The same by a block of 0.5 m³ that the game lets down | Archimedes | 55.56 | 55.56 | +0.0036 | 0.6 | mm |
+| The same by a static block that is put there | Archimedes | 55.56 | 55.55 | -0.0062 | 0.6 | mm |
+| The same by a wall that comes down into the middle of the water | Archimedes | 55.56 | 55.55 | -0.0089 | 0.6 | mm |
+| By one that dips in to 80 cm over the ground | Archimedes | 25 | 25.03 | +0.03 | 0.6 | mm |
+| By one that is let down to the ground | Archimedes | 55.56 | 55.53 | -0.027 | 0.6 | mm |
+| The same by an empty tank that is shut | Archimedes | 55.56 | 55.56 | -0.0003 | 0.6 | mm |
+| The same by the air of a diving bell | Archimedes | 51.86 | 51.6 | -0.26 | 0.6 | mm |
+| Wave of a block 1 m long that sinks into 1 m of water at 0.1 m/s | long waves, Stoker 1957 | 15.78 | 16.26 | +0.49 | 2.6 | mm |
+| Wave of a block 1 m long that sinks into 1 m of water at 0.3 m/s | long waves, Stoker 1957 | 46.3 | 48.37 | +2.1 | 5.6 | mm |
+| Wave of a block 1 m long that sinks into 1 m of water at 0.6 m/s | long waves, Stoker 1957 | 89.82 | 86.64 | -3.2 | 10 | mm |
+| What 100 litres push over the rim of a basin with 1 cm to spare | Archimedes | 60 | 60 | +0 | 0.01 | l |
+| What a block of 100 litres makes run over from a tank that is full to its lip | Archimedes | 100 | 100 | -0.0011 | 0.5 | l |
+| A box of particles rises by a block of 4 litres | Archimedes | 25 | 25.02 | +0.024 | 2.5 | mm |
 
 # END physics
