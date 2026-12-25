@@ -532,6 +532,28 @@ gboolean lrg_liquid_particles_take_push (LrgLiquidParticles *self,
                                          gfloat             *out_torque);
 
 /**
+ * lrg_liquid_particles_set_wetting:
+ * @self: an #LrgLiquidParticles
+ * @collider: the number of a collider, %G_MAXUINT for the walls and the box
+ * @advancing: contact angle in degrees before the liquid moves on
+ * @receding: before it draws back; the difference is what holds a drop on a
+ *   slope
+ *
+ * How the liquid wets what is solid: it stands on wax at 110 degrees, lies flat
+ * on clean glass, climbs between plates, hangs under a ledge.  Until the first
+ * call nothing clings, and all meets walls at a right angle.  It acts where
+ * surface tension does, in cells smaller than 2 cm.
+ * lrg_sessile_get_angle_of() has the angle of another liquid than water.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_wetting (LrgLiquidParticles *self,
+                                       guint               collider,
+                                       gdouble             advancing,
+                                       gdouble             receding);
+
+/**
  * lrg_liquid_particles_set_open_sides:
  * @self: an #LrgLiquidParticles
  * @sides: those without a wall; %LRG_AIR_SIDE_NONE at first
