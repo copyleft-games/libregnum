@@ -18,9 +18,9 @@
 
 #define near(a, b, room) g_assert_cmpfloat (fabs ((gdouble) (a) - (gdouble) (b)), <=, (room))
 
-/* what the library of 3b28beb1, before any module asked a material, gives for the level
+/* what the library of 2ed9bd6c, before any module asked a material, gives for the level
  * without its weight3d, built with the same compiler */
-static const gchar before[] = "221bda7a76a6dafa656e874d9c3d06d6df0c38578d93a3879cb3292bf6dc7367";
+static const gchar before[] = "3632834e0e71c868594d156a42adc85a4366f76a91a2a9952de928fda332322d";
 
 /* @drop: lines with this in them are left out */
 static LrgWorld3D *
@@ -324,7 +324,7 @@ test_shot (void)
 		{ "North wall", { 0.8f, 1.5f, 1.6f }, { -0.3f, 2.12f, -2.5f }, FALSE },
 		{ "Window", { -1.5f, 1.4f, 0.6f }, { 3.22f, 1.55f, -0.1f }, TRUE },
 		{ "Locker", { -0.6f, 1.4f, 1.6f }, { -0.92f, 1.32f, -1.975f }, TRUE },
-		{ "Towel", { 0.6f, 1.3f, 1.6f }, { 0.36f, 1.42f, -2.3f }, TRUE }
+		{ "Sheet", { 2.3f, 1.4f, 1.6f }, { 2.33f, 1.42f, -1.2f }, TRUE }
 	};
 	g_autoptr(LrgWorld3D) world = open_house ("", NULL);
 	guint                 i;

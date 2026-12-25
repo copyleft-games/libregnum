@@ -85,7 +85,7 @@ The factor of =joints= is how strong they are, straps with them; that of =change
 :PROPERTIES:
 :CUSTOM_ID: substance-parts-list
 :END:
-=lrg_substance_part_list()= has those of the version at hand, =lrg_substance_part_list_settings()= the settings of one. Of [[file:weight.org::#weight-switches][weight]]: =weight= (=keep-up=, =bears=), =friction= (=bounce=, =rolling=, =bounce-from=, =wet-from=), =fillings= (=damping=, =speed=, =rest-angle=), =pushing= (=slippery=, =usual=, =rough=, =braced=), =sinking=, =impacts=. Of [[file:condition.org::#condition-switch][conditions]]: =soaking= (=wets-air=: share of what dries that is then in the air of the room; =everything=: things soak without a =condition3d=, when they say what they are made of), =decay= (=everything=, the same for rust and rot), =heat=.
+=lrg_substance_part_list()= has those of the version at hand, =lrg_substance_part_list_settings()= the settings of one. Of [[file:weight.org::#weight-switches][weight]]: =weight= (=keep-up=, =bears=), =friction= (=bounce=, =rolling=, =bounce-from=, =wet-from=), =fillings= (=damping=, =speed=, =rest-angle=), =pushing= (=slippery=, =usual=, =rough=, =braced=), =sinking=, =impacts=. Of [[file:condition.org::#condition-switch][conditions]]: =soaking= (=wets-air=: share of what dries that is then in the air of the room; =everything=: things soak without a =condition3d=, when they say what they are made of), =decay= (=everything=, the same for rust and rot), =heat= (=spreads=: how fast flames creep over what is made of something); =shows= of these three, 0 until it is said: [[file:takes.org::#takes-look][one sees it]]. =impacts= has =into-boards=.
 
 ** From code and scripts
 :PROPERTIES:

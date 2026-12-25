@@ -10,7 +10,7 @@
  *
  *   house                           what every module takes from each thing, as text
  *   house --film FILE.mp4           the film, with its sound
- *   house --film FILE.mp4 --scene N one of its seven scenes
+ *   house --film FILE.mp4 --scene N one of its eight scenes
  *   house --sound FILE.wav          only that
  *   house --picture N SECONDS FILE  one moment of a scene
  */
@@ -43,9 +43,25 @@ static const gchar *license_text =
 #define WIDE       (150.0)          /* and in the mixer, which cuts off what is louder */
 #define ROOM       (pow (10.0, 0.05 * (WIDE - FULL_SCALE)))
 #define SHOUT      (105.0)          /* dB at 1 m, the loudest of it */
-#define N_SCENES   (7u)
+#define N_SCENES   (8u)
+#define FASTER     (30.0)           /* the fire burns so many times as fast as in life */
+#define TONGUES    (36u)            /* sources of flames */
 
+/* one look at a room; there may be two side by side */
 typedef struct
+{
+	gfloat       eye[3];
+	gfloat       target[3];
+	gfloat       fov;
+	const gchar *name;
+	gboolean     rule;           /* a rule lies at @at, on the face that one sees there */
+	gfloat       at[3];
+	guint        axis;           /* along x: 0, along z: 2 */
+} View;
+
+typedef struct _House House;
+
+struct _House
 {
 	LrgWorld3D            *world;
 	LrgLevel              *level;
@@ -55,9 +71,11 @@ typedef struct
 	LrgAudioMixer         *mixer;
 	LrgFireSystem         *fire;
 	LrgLiquidParticles    *water;
-	LrgWorld3DRenderer    *renderer;
+	LrgWorld3DRenderer    *renderers[2];  /* one for each look: they remember the last picture */
 	GrlWindow             *window;
 	GrlRenderTexture      *canvas;
+	GrlRenderTexture      *halves[2];
+	House                 *twin;          /* the same with everything off, beside it */
 	Font                   large;
 	Font                   small;
 	gint                   width;
@@ -66,9 +84,8 @@ typedef struct
 	guint                  frame;
 	gdouble                time;         /* of the scene, s */
 	guint                  next;         /* of what happens in it */
-	gfloat                 eye[3];
-	gfloat                 target[3];
-	gfloat                 fov;
+	View                   views[2];
+	guint                  n_views;
 	gchar                  line[2][200];
 	LrgFailureMark         mark;         /* what the last bullet did */
 	LrgComponent          *panel;        /* whose */
@@ -77,12 +94,18 @@ typedef struct
 	gdouble                bullet;       /* kg */
 	gdouble                dry;          /* kg of the towel */
 	gdouble                damp;         /* kg/m3 of vapour in the room before */
-	gdouble                burnt;        /* s the crate has been on fire */
-	LrgEntity3D           *flames;
+	guint                  tongues[TONGUES];
+	LrgLiquidSound        *wet;          /* what water sounds like where it lands */
+	guint                  wet_id;
+	gdouble                came_down;    /* m3 of it that stopped in the last step */
+	gdouble                rushed;       /* kg m/s of all water before */
+	GRand                 *chance;
+	gdouble                roar[4];      /* what a fire's noise remembers */
+	LrgEntity3D           *glow;
 	gdouble                rumble[2][2][2];   /* a filter's: stages, channels */
 	GArray                *sound;        /* two channels of the film */
 	gdouble                loudest;
-} House;
+};
 
 static LrgEntity3D *
 thing_of (House       *house,
@@ -140,6 +163,22 @@ open_house (House     *house,
 	if (house->level == NULL)
 		return FALSE;
 	lrg_world3d_ensure_physics (house->world);
+	if (house->scene == 4)
+	{
+		/* flames are finer than voices: a smaller box of air round what burns, in cells of 3 cm */
+		const gfloat at[3] = { 0.45f, 1.27f, 0.25f };
+
+		lrg_entity3d_set_position (thing_of (house, "Air"), at);
+		g_object_set (part_of (house, "Air", LRG_TYPE_AIR_COMPONENT), "cell", 0.03f, "size-x", 3.4f, "size-y", 2.7f, "size-z", 1.9f, NULL);
+		lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (house->world)), "heat", FASTER);
+	}
+	if (house->scene == 6)
+	{
+		const gfloat at[3] = { 0.0f, 1.27f, 0.0f };
+
+		lrg_entity3d_set_position (thing_of (house, "Air"), at);
+		g_object_set (part_of (house, "Air", LRG_TYPE_AIR_COMPONENT), "cell", 0.045f, "size-x", 5.6f, "size-y", 2.8f, "size-z", 6.0f, NULL);
+	}
 	house->gun = thing_of (house, "Gun");
 	gun = LRG_AIR_GUN_COMPONENT (part_of (house, "Gun", LRG_TYPE_AIR_GUN_COMPONENT));
 	/* slower than sound, and the pistol itself is not heard: only what the bullet does */
@@ -168,6 +207,14 @@ prepare_air (House *house)
 
 	lrg_air_component_set_offline (house->air, TRUE);
 	(void) lrg_air_component_prepare (house->air);
+	if (house->scene == 4 || house->scene == 6)
+	{
+		/* flames in as fine cells as there are, round the crates */
+		LrgAirFlowComponent *flow = lrg_air_flow_component_find (house->world);
+
+		if (flow != NULL)
+			g_object_set (flow, "smoke-size-x", house->scene == 4 ? 3.2f : 2.6f, "smoke-size-y", 2.4f, "smoke-size-z", 1.6f, "smoke-level", 0u, "smoke", TRUE, NULL);
+	}
 	sound = lrg_air_component_get_sound_component (house->air);
 	g_object_set (sound, "full-scale", (gfloat) WIDE, NULL);
 	house->mixer = lrg_audio_mixer_new (RATE, 2);
@@ -178,7 +225,10 @@ static void
 close_house (House *house)
 {
 	g_clear_object (&house->fire);
-	g_clear_object (&house->flames);
+	g_clear_object (&house->glow);
+	g_clear_object (&house->wet);
+	g_clear_pointer (&house->chance, g_rand_free);
+	memset (house->roar, 0, sizeof house->roar);
 	g_clear_object (&house->mixer);
 	g_clear_object (&house->ear);
 	g_clear_object (&house->world);
@@ -219,6 +269,27 @@ listen_to (House       *house,
 }
 
 static void
+look_with (House  *house,
+           guint   which,
+           gfloat  ex,
+           gfloat  ey,
+           gfloat  ez,
+           gfloat  tx,
+           gfloat  ty,
+           gfloat  tz,
+           gfloat  fov)
+{
+	const gfloat eye[3] = { ex, ey, ez }, target[3] = { tx, ty, tz };
+	View        *view = &house->views[which];
+
+	memset (view, 0, sizeof *view);
+	memcpy (view->eye, eye, sizeof eye);
+	memcpy (view->target, target, sizeof target);
+	view->fov = fov;
+	house->n_views = which + 1u;
+}
+
+static void
 look (House  *house,
       gfloat  ex,
       gfloat  ey,
@@ -228,11 +299,7 @@ look (House  *house,
       gfloat  tz,
       gfloat  fov)
 {
-	const gfloat eye[3] = { ex, ey, ez }, target[3] = { tx, ty, tz };
-
-	memcpy (house->eye, eye, sizeof eye);
-	memcpy (house->target, target, sizeof target);
-	house->fov = fov;
+	look_with (house, 0, ex, ey, ez, tx, ty, tz, fov);
 }
 
 G_GNUC_PRINTF (3, 4) static void
@@ -291,64 +358,71 @@ typedef struct
 	const gchar *thing;
 	const gchar *title;
 	gfloat       from[3];
-	gfloat       at[3];
+	gfloat       at[3];          /* of the face that is hit */
 	gfloat       eye[3];
-	gfloat       fov;
+	gfloat       behind[3];      /* the other look: from where, at what, called what */
+	gfloat       there[3];
+	const gchar *name;
+	guint        axis;           /* along which the rule lies */
+	gdouble      lasts;
 } Target;
 
 static const Target targets[] = {
-	{ "Door", "Door of pine, 40 mm", { 1.60f, 1.45f, 1.6f }, { 1.62f, 1.42f, -2.6f }, { 1.90f, 1.50f, -2.02f }, 40.0f },
-	{ "North wall", "12 mm of plaster on brick", { 0.8f, 1.5f, 1.6f }, { -0.30f, 2.12f, -2.5f }, { 0.05f, 2.02f, -1.92f }, 40.0f },
-	{ "Window", "Window glass, 6 mm", { -1.5f, 1.4f, 0.6f }, { 3.22f, 1.55f, -0.1f }, { 2.35f, 1.60f, 0.42f }, 44.0f },
-	{ "Locker", "Locker of steel, 1 mm", { -0.6f, 1.4f, 1.6f }, { -0.92f, 1.32f, -1.975f }, { -0.62f, 1.42f, -1.45f }, 40.0f },
-	{ "Towel", "Cotton", { 0.6f, 1.3f, 1.6f }, { 0.36f, 1.42f, -2.3f }, { 0.60f, 1.48f, -1.80f }, 40.0f }
+	{ "Door", "a door of pine, 40 mm", { 1.60f, 1.45f, 1.6f }, { 1.62f, 1.42f, -2.60f }, { 1.86f, 1.52f, -1.95f }, { 1.36f, 1.52f, -3.25f }, { 1.62f, 1.41f, -2.64f }, "from the next room", 0, 3.4 },
+	{ "North wall", "12 mm of plaster on brick", { 0.8f, 1.5f, 1.6f }, { -0.30f, 1.62f, -2.50f }, { -0.10f, 1.72f, -1.95f }, { 0.12f, 1.66f, -2.40f }, { -0.30f, 1.62f, -2.50f }, "along the wall", 0, 3.4 },
+	{ "Window", "window glass, 6 mm", { -1.5f, 1.4f, 0.6f }, { 3.217f, 1.55f, -0.1f }, { 2.55f, 1.62f, 0.18f }, { 3.95f, 1.62f, 0.22f }, { 3.223f, 1.55f, -0.1f }, "from the garden", 2, 3.4 },
+	{ "Locker", "a locker of steel, 1 mm", { -0.6f, 1.4f, 1.6f }, { -0.92f, 1.32f, -1.525f }, { -0.68f, 1.42f, -0.95f }, { -0.42f, 1.42f, -2.36f }, { -0.935f, 1.315f, -1.975f }, "its back", 0, 3.4 },
+	{ "Sheet", "cotton in a frame, 2 mm", { 2.3f, 1.4f, 1.6f }, { 2.33f, 1.42f, -1.199f }, { 2.52f, 1.50f, -0.62f }, { 2.12f, 1.50f, -1.80f }, { 2.33f, 1.42f, -1.201f }, "from behind", 0, 3.4 }
 };
-
-/* From three times as far through a lens three times as long: one stands two metres away and
- * hears it from there. */
-static void
-look_near (House        *house,
-           const Target *target)
-{
-	gfloat eye[3];
-	guint  k;
-
-	for (k = 0; k < 3; k++)
-		eye[k] = target->at[k] + 3.0f * (target->eye[k] - target->at[k]);
-	look (house, eye[0], eye[1], eye[2], target->at[0], target->at[1], target->at[2], (gfloat) (360.0 / G_PI * atan (tan (target->fov * G_PI / 360.0) / 3.0)));
-}
 
 static gboolean
 scene_shots (House *house)
 {
-	const gdouble turn = 2.6;
-	const guint   i = MIN ((guint) (house->time / turn), (guint) G_N_ELEMENTS (targets) - 1u);
-	const Target *target = &targets[i];
-	const gdouble t = house->time - turn * i;
+	const Target *target = &targets[0];
+	gdouble       t = house->time;
+	guint         i;
 
+	for (i = 0; i + 1u < G_N_ELEMENTS (targets) && t >= targets[i].lasts; i++)
+		t -= targets[i].lasts;
+	target = &targets[i];
 	if (house->frame == 1)
+	{
+		const gfloat clear[3] = { -0.95f, 0.9f, -1.75f };
+
 		put_away (house);
-	look_near (house, target);
+		/* so that one can look behind it */
+		lrg_entity3d_set_position (thing_of (house, "Locker"), clear);
+	}
+	look_with (house, 0, target->eye[0], target->eye[1], target->eye[2], target->at[0], target->at[1], target->at[2], 40.0f);
+	house->views[0].name = "from where the shot comes";
+	house->views[0].rule = TRUE;
+	house->views[0].axis = target->axis;
+	memcpy (house->views[0].at, target->at, sizeof target->at);
+	look_with (house, 1, target->behind[0], target->behind[1], target->behind[2], target->there[0], target->there[1], target->there[2], 40.0f);
+	house->views[1].name = target->name;
+	house->views[1].rule = TRUE;
+	house->views[1].axis = target->axis;
+	memcpy (house->views[1].at, target->there, sizeof target->there);
 	if (house->next == 2u * i)
 	{
 		house->next++;
 		listen_to (house, target->thing);
-		house->struck = FALSE;
 	}
-	if (house->next == 2u * i + 1u && t >= 0.7)
+	if (house->next == 2u * i + 1u && t >= 0.8)
 	{
 		house->next++;
 		listen_to (house, target->thing);
 		shoot (house, target->from, target->at);
 	}
-	say (house, 0, "A shot: %s", target->title);
+	say (house, 0, "A shot at %s", target->title);
 	if (!house->struck)
-		say (house, 1, "9 mm, %.1f g, 330 m/s; the pistol itself is not heard", 1000.0 * house->bullet);
+		say (house, 1, "9 mm, %.1f g, 330 m/s; the pistol itself is not heard; the rule is in centimetres", 1000.0 * house->bullet);
 	else if (house->mark.through)
-		say (house, 1, "%s: in with %.0f m/s, out with %.0f m/s", way_of (&house->mark), sqrt (2.0 * house->came / house->bullet), house->mark.speed_out);
+		say (house, 1, "%s: in with %.0f m/s, out with %.0f m/s; it cost %.0f J", way_of (&house->mark), sqrt (2.0 * house->came / house->bullet), house->mark.speed_out,
+		     house->came - 0.5 * house->bullet * house->mark.speed_out * house->mark.speed_out);
 	else
 		say (house, 1, "%s: in with %.0f m/s, and it stops %.0f mm deep", way_of (&house->mark), sqrt (2.0 * house->came / house->bullet), 1000.0 * house->mark.depth);
-	return house->time < turn * G_N_ELEMENTS (targets);
+	return i + 1u < G_N_ELEMENTS (targets) || t < target->lasts;
 }
 
 static gboolean
@@ -368,13 +442,14 @@ scene_fall (House *house)
 			lrg_entity3d_set_active (thing_of (house, falling[i]), TRUE);
 		}
 	if (house->time < 6.6)
-		look (house, 0.1f, 1.25f, 4.05f - 1.55f, 0.0f, 0.42f, 1.0f, 74.0f);
+		look (house, 0.0f, 1.25f, 2.55f, 0.0f, 0.42f, 1.0f, 74.0f);
 	else
 	{
-		look (house, -0.1f, 1.35f, 1.0f, -1.75f, 0.75f, -1.6f, 66.0f);
+		look (house, 0.55f, 1.45f, 1.35f, -1.95f, 0.62f, -0.95f, 62.0f);
 		if (house->time >= 7.0 && house->time < 7.3)
 		{
-			/* somebody leans on it from behind: about its lower edge in front */
+			/* somebody leans on it from behind: about its lower edge in front, which stands
+			 * free: it has the whole room to fall into */
 			LrgRigidBodyComponent *body = LRG_RIGID_BODY_COMPONENT (part_of (house, "Wardrobe", LRG_TYPE_RIGID_BODY_COMPONENT));
 			const gfloat           w = 1.05f * (gfloat) ((house->time - 7.0) / 0.3 + 0.05);
 			const gfloat           spin[3] = { w, 0.0f, 0.0f };
@@ -395,49 +470,8 @@ scene_fall (House *house)
 		say (house, 1, "From 1 m: %s, %.3g kg", words[now], lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, falling[now], LRG_TYPE_WEIGHT_COMPONENT))));
 	}
 	else
-		say (house, 1, "A wardrobe, pine 18 mm and empty: %.0f kg", lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, "Wardrobe", LRG_TYPE_WEIGHT_COMPONENT))));
+		say (house, 1, "Somebody pushes the wardrobe over, pine 18 mm and empty: %.0f kg", lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, "Wardrobe", LRG_TYPE_WEIGHT_COMPONENT))));
 	return house->time < 10.6;
-}
-
-/* Things that are wet or charred are darker: what a condition remembers is not drawn by
- * itself yet, so this does it, by the numbers. */
-static void
-darken (House       *house,
-        const gchar *name,
-        gfloat       by)
-{
-	LrgMeshRendererComponent *looks = LRG_MESH_RENDERER_COMPONENT (part_of (house, name, LRG_TYPE_MESH_RENDERER_COMPONENT));
-	GObject                  *skin = lrg_mesh_renderer_component_get_material (looks);
-	const gchar              *mine = "house-own-look";
-	LrgMaterial              *own = g_object_get_data (G_OBJECT (looks), mine);
-
-	if (own == NULL && LRG_IS_MATERIAL (skin))
-	{
-		/* others are of the same material */
-		own = lrg_material_new_instance (LRG_MATERIAL (skin));
-		g_object_set_data_full (G_OBJECT (looks), mine, own, g_object_unref);
-		lrg_mesh_renderer_component_set_material (looks, G_OBJECT (own));
-	}
-	if (own != NULL)
-	{
-		LrgMaterial *was = lrg_material_get_parent (own);
-		gfloat       c[4];
-
-		lrg_material_get_base_color (was, c);
-		lrg_material_set_base_color (own, c[0] * (1.0f - by), c[1] * (1.0f - by), c[2] * (1.0f - by), c[3]);
-	}
-}
-
-static void
-show_wet (House       *house,
-          const gchar *name,
-          gdouble      full)
-{
-	LrgComponent       *condition = part_of (house, name, LRG_TYPE_CONDITION_COMPONENT);
-	const LrgCondition *now = condition != NULL ? lrg_condition_component_get_condition (LRG_CONDITION_COMPONENT (condition)) : NULL;
-
-	if (now != NULL)
-		darken (house, name, 0.5f * (gfloat) CLAMP (lrg_condition_get_added_mass (now, 0.0) / full, 0.0, 1.0));
 }
 
 static gdouble
@@ -452,21 +486,25 @@ vapour (House *house)
 }
 
 static void
-pour_on (House       *house,
-         const gchar *name,
-         gdouble      kg)
+pour_on (House        *house,
+         const gchar  *name,
+         const gfloat *at,
+         gdouble       radius,
+         gdouble       kg)
 {
 	LrgComponent *condition = part_of (house, name, LRG_TYPE_CONDITION_COMPONENT);
 
 	if (condition != NULL)
-		(void) lrg_condition_component_happen (LRG_CONDITION_COMPONENT (condition), LRG_CONDITION_WATER, NULL, 0.0, kg);
+		(void) lrg_condition_component_happen (LRG_CONDITION_COMPONENT (condition), LRG_CONDITION_WATER, at, radius, kg);
 }
 
-/* what stands in the way of the water; the towel hangs on the wall */
+/* what stands in the way of the water */
 static void
 hold_water (House *house)
 {
-	static const gchar *const solid[] = { "Wet crate", "Dry crate", "Bricks", "North wall", "Towel" };
+	static const gchar *const solid[] = { "Wet crate", "Dry crate", "Bricks", "North wall", "Door" };
+	const gfloat              towel[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.45f, 1.35f, -2.42f, 1 };
+	g_autoptr(LrgPhysicsShape) cloth = lrg_physics_shape_new_box (0.30f, 0.50f, 0.04f);
 	guint                     i;
 
 	for (i = 0; house->water != NULL && i < G_N_ELEMENTS (solid); i++)
@@ -482,52 +520,104 @@ hold_water (House *house)
 		lrg_entity3d_get_world_matrix (entity, m);
 		(void) lrg_liquid_particles_add_collider (house->water, shape, m);
 	}
+	if (house->water != NULL)
+		(void) lrg_liquid_particles_add_collider (house->water, cloth, towel);
+}
+
+/* Water that stops somewhere is heard there: as many litres as lost their speed since the
+ * last step close their bubbles, of a millimetre to some, after the sizes that breaking
+ * waves have (Deane and Stokes 2002, radius to the power of -3/2 below a millimetre and
+ * -10/3 above it), and a tenth of the volume is air (a guess). */
+static void
+hear_water (House *house)
+{
+	guint         n = 0, i, k, bubbles;
+	const gfloat *all;
+	gdouble       rush = 0.0, lost, volume;
+	gfloat        middle[3] = { 0.45f, 1.0f, -1.6f };
+	LrgAirSound  *air;
+
+	if (house->water == NULL)
+		return;
+	all = lrg_liquid_particles_read (house->water, &n);
+	volume = lrg_liquid_particles_get_particle_volume (house->water);
+	for (i = 0; i + 7 < n; i += 8)
+		rush += 0.5 * volume * 1000.0 * (all[i + 4] * all[i + 4] + all[i + 5] * all[i + 5] + all[i + 6] * all[i + 6]);
+	lost = MAX (house->rushed - rush, 0.0);
+	house->rushed = rush;
+	air = lrg_air_sound_component_get_sound (lrg_air_component_get_sound_component (house->air));
+	if (house->wet == NULL)
+	{
+		house->wet = lrg_liquid_sound_new (NULL, RATE, 11);
+		house->chance = g_rand_new_with_seed (11);
+		house->wet_id = lrg_air_sound_play_source (air, LRG_AUDIO_SOURCE (house->wet), 94.0f, middle);
+	}
+	/* a kilogram at five metres a second has 12.5 J */
+	bubbles = (guint) MIN (lost * 14.0, 60.0);
+	for (k = 0; k < bubbles; k++)
+	{
+		const gdouble u = g_rand_double (house->chance);
+		const gdouble r = u < 0.55 ? 4e-4 + 6e-4 * g_rand_double (house->chance) : 1e-3 * pow (1.0 - 0.985 * g_rand_double (house->chance), -1.0 / 2.33);
+
+		(void) lrg_liquid_sound_add_bubble (house->wet, (gfloat) MIN (r, 6e-3), (gfloat) (0.01 + 0.02 * g_rand_double (house->chance)), (gfloat) (g_rand_double (house->chance) / 60.0 + 0.004));
+	}
+	if (lost > 1.5)
+	{
+		/* the slap of the sheet of water itself */
+		LrgLiquidSplash slap;
+
+		memset (&slap, 0, sizeof slap);
+		memcpy (slap.position, middle, sizeof middle);
+		slap.velocity[2] = -5.0f;
+		slap.radius = 0.06f;
+		slap.mass = (gfloat) (lost / 12.5);
+		slap.density = 998.0f;
+		(void) lrg_liquid_sound_add_splash (house->wet, &slap, (gfloat) (g_rand_double (house->chance) / 60.0));
+	}
 }
 
 static gboolean
 scene_splash (House *house)
 {
-	LrgComponent *towel = part_of (house, "Towel", LRG_TYPE_CONDITION_COMPONENT);
+	const gfloat hung[3] = { 0.45f, 1.42f, -2.40f }, crate[3] = { 0.55f, 0.5f, 0.2f };
 
 	if (house->frame == 1)
 		put_away (house);
-	look (house, -0.75f, 1.25f, 1.55f, 0.55f, 0.72f, -1.1f, 60.0f);
+	look_with (house, 0, 1.30f, 1.50f, -0.75f, 0.45f, 1.18f, -2.42f, 52.0f);
+	look_with (house, 1, 1.35f, 1.15f, 1.35f, 0.55f, 0.32f, 0.15f, 50.0f);
+	house->views[0].name = "a towel";
+	house->views[1].name = "a crate";
 	if (house->next == 0 && house->time >= 0.8)
 	{
-		/* 1.15 litres each twice, and 1.77 */
-		const gfloat middle[3][3] = { { 0.33f, 1.62f, -0.55f }, { 0.42f, 1.70f, -0.42f }, { 0.55f, 1.35f, 0.18f } };
-		const gfloat radius[3] = { 0.065f, 0.065f, 0.075f };
-		const gfloat way[3][3] = { { 0.0f, 0.7f, -5.0f }, { -0.2f, 0.8f, -4.6f }, { 0.0f, -1.5f, 0.0f } };
+		/* two buckets: some five litres each */
+		const gfloat middle[4][3] = { { 0.38f, 1.50f, -1.15f }, { 0.52f, 1.42f, -0.92f }, { 0.50f, 1.45f, 0.22f }, { 0.62f, 1.75f, 0.18f } };
+		const gfloat way[4][3] = { { 0.0f, 0.9f, -5.2f }, { 0.0f, 0.9f, -5.0f }, { 0.0f, -1.5f, 0.0f }, { 0.0f, -1.5f, 0.0f } };
 		guint        i;
 
 		house->next++;
 		house->damp = vapour (house);
 		house->water = lrg_liquid_particles_component_get_particles (LRG_LIQUID_PARTICLES_COMPONENT (part_of (house, "Water", LRG_TYPE_LIQUID_PARTICLES_COMPONENT)));
 		hold_water (house);
-		for (i = 0; house->water != NULL && i < 3; i++)
-			(void) lrg_liquid_particles_add_ball (house->water, 0, middle[i], radius[i], way[i]);
+		for (i = 0; house->water != NULL && i < 4; i++)
+			(void) lrg_liquid_particles_add_ball (house->water, 0, middle[i], 0.082f, way[i]);
 	}
 	/* it is there when the water is */
-	if (house->next == 1 && house->time >= 1.15)
+	if (house->next == 1 && house->time >= 1.10)
 	{
 		house->next++;
-		pour_on (house, "Towel", 0.45);
-		pour_on (house, "Wet crate", 1.6);
+		pour_on (house, "Towel", hung, 0.24, 0.42);
+		pour_on (house, "Wet crate", crate, 0.30, 0.9);
 	}
-	show_wet (house, "Towel", 0.45);
-	show_wet (house, "Wet crate", 1.6);
-	say (house, 0, "A splash: four litres over a towel and a crate");
-	if (house->next < 2 || towel == NULL)
-		say (house, 1, "The towel weighs %.2f kg", lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, "Towel", LRG_TYPE_WEIGHT_COMPONENT))));
-	else
-		say (house, 1, "The towel weighs %.2f kg; what dries is in the air of the room: %.2f g so far", lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, "Towel", LRG_TYPE_WEIGHT_COMPONENT))),
-		     MAX (1000.0 * (vapour (house) - house->damp) * 6.0 * 2.6 * 5.1, 0.0));
-	return house->time < 6.5;
+	hear_water (house);
+	say (house, 0, "A splash: a bucket over each");
+	say (house, 1, "Towel: %.2f kg, crate: %.1f kg; the towel was 0.30 kg.  In the air of the room so far: %.2f g of it", lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, "Towel", LRG_TYPE_WEIGHT_COMPONENT))),
+	     lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, "Wet crate", LRG_TYPE_WEIGHT_COMPONENT))), MAX (1000.0 * (vapour (house) - house->damp) * 6.0 * 2.6 * 5.1, 0.0));
+	return house->time < 8.0;
 }
 
 typedef struct
 {
-	gfloat at[3];
+	gfloat at[24][3];            /* of cells that burn */
 	guint  n;
 } Burning;
 
@@ -538,77 +628,202 @@ count_cell (const gdouble *position,
             gboolean       burning,
             gpointer       user_data)
 {
-	Burning *crate = user_data;
+	Burning *all = user_data;
+	guint    k;
 
 	(void) temperature;
 	(void) fuel;
-	/* those of the crate, not of the floor under it */
-	if (burning && position[1] > 0.0 && fabs (position[0] - crate->at[0]) < 0.5 && fabs (position[2] - crate->at[2]) < 0.5)
-		crate->n++;
+	if (!burning || all->n >= G_N_ELEMENTS (all->at))
+		return;
+	for (k = 0; k < 3; k++)
+		all->at[all->n][k] = (gfloat) position[k];
+	all->n++;
+}
+
+/* W/m2 of burning pine: 4.9 g a second (EN 1995-1-2, by the density) at 12.3 MJ/kg */
+#define BURNS_WITH 60e3
+
+/* Flames and smoke are the hot air and the soot themselves (LrgAirSmoke): each cell of the
+ * fire gives its part, at the face of the crate, in tongues that swell and lean. */
+static void
+feed_flames (House         *house,
+             const Burning *all,
+             gdouble        t)
+{
+	LrgAirFlowComponent *flow = lrg_air_flow_component_find (house->world);
+	LrgAirSmoke         *air = flow != NULL ? lrg_air_flow_component_get_smoke (flow) : NULL;
+	const gfloat         middle[3] = { 0.45f, 1.25f, 0.25f };
+	guint                i, k;
+
+	if (air == NULL)
+		return;
+	if (house->tongues[0] == 0)
+	{
+		if (g_getenv ("HOUSE_DEBUG") != NULL)
+		{
+			gfloat a[3], b[3], c;
+			lrg_air_smoke_get_box (air, a, b, &c);
+			g_printerr ("smoke %g %g %g .. %g %g %g cell %g\n", a[0], a[1], a[2], b[0], b[1], b[2], c);
+		}
+		lrg_air_smoke_set_center (air, middle);
+		lrg_air_smoke_set_look (air, 0.22f, 0.20f, 0.18f, 96);
+		g_object_set (air, "swirl", 1.1f, "mixing", 0.08f, NULL);
+		for (i = 0; i < TONGUES; i++)
+			house->tongues[i] = lrg_air_smoke_add_source (air, middle, 0.05f, NULL, 0.0f, 0.0f);
+	}
+	for (i = 0; i < TONGUES; i++)
+	{
+		const gdouble phase = 2.4 * i;
+		const gdouble swell = 0.55 + 0.45 * sin (11.0 * t + 5.0 * phase) * sin (5.3 * t + phase);
+		gfloat        at[3] = { 0.0f, 0.0f, 0.0f };
+		gdouble       watts = 0.0;
+
+		if (all->n > 0)
+		{
+			const gfloat *cell = all->at[i % all->n];
+			gfloat        crate[3];
+			gfloat        out[3];
+			const guint   side = i / MAX (all->n, 1u) % 3u;
+
+			lrg_entity3d_get_world_position (thing_of (house, "Dry crate"), crate);
+			for (k = 0; k < 3; k++)
+				out[k] = cell[k] - crate[k] < 0.0f ? -1.0f : 1.0f;
+			memcpy (at, cell, sizeof at);
+			at[0] += 0.09f * (gfloat) sin (7.0 * t + phase);
+			at[2] += 0.09f * (gfloat) cos (6.0 * t + 2.0 * phase);
+			at[1] += 0.07f * (gfloat) sin (3.0 * t + 3.0 * phase);
+			/* at one of the two sides of its corner, or on the lid */
+			if (side == 2 && cell[1] > 0.25f)
+				at[1] = 0.53f;
+			else
+				at[side == 0 ? 0 : 2] = crate[side == 0 ? 0 : 2] + 0.285f * out[side == 0 ? 0 : 2];
+			/* five faces of half a metre, eight cells */
+			watts = 1.25 * BURNS_WITH * MIN (all->n, 8u) / 8.0 / TONGUES * swell * 1.6;
+		}
+		/* 15 g of soot for a kilogram of wood, and more of it in the flame than leaves it */
+		lrg_air_smoke_set_source (air, house->tongues[i], at, (gfloat) (3.0 * 0.015 * watts / 12.3e6), (gfloat) watts);
+	}
+}
+
+/* What a fire sounds like: a hundred millionth of its heat as a deep roar, and pockets of
+ * steam that burst (both guesses). */
+static void
+hear_flames (House        *house,
+             const gfloat *at,
+             gdouble       watts)
+{
+	const guint        n = RATE / 30u;           /* two steps, half over the next */
+	g_autofree gfloat *samples = g_new0 (gfloat, n);
+	const gdouble      loud = sqrt (1e-8 * watts * 413.0 / (4.0 * G_PI));
+	gdouble            pop = 0.0, fades = 0.0, turn = 0.0, tone = 0.0;
+	guint              i;
+
+	if (house->chance == NULL)
+		house->chance = g_rand_new_with_seed (3);
+	if (!(watts > 0.0))
+		return;
+	for (i = 0; i < n; i++)
+	{
+		const gdouble white = 2.0 * g_rand_double (house->chance) - 1.0;
+		const gdouble edge = sin (G_PI * (i + 0.5) / n);
+
+		house->roar[0] += (white - house->roar[0]) * 0.035;
+		house->roar[1] += (house->roar[0] - house->roar[1]) * 0.02;
+		if (g_rand_double (house->chance) < watts / 75e3 * 14.0 / RATE)
+		{
+			pop = 0.7 * pow (g_rand_double (house->chance), 4.0) + 0.03;
+			fades = exp (-1.0 / (RATE * (0.0004 + 0.0025 * g_rand_double (house->chance))));
+			turn = 2.0 * G_PI * (1200.0 + 4000.0 * g_rand_double (house->chance)) / RATE;
+			tone = 0.0;
+		}
+		tone += turn;
+		samples[i] = (gfloat) (edge * edge * (loud * 11.0 * (0.45 * house->roar[0] + 3.0 * house->roar[1])) + pop * (0.6 * sin (tone) + 0.7 * white) * MIN (1.0, (n - i) / 200.0));
+		pop *= fades;
+	}
+	{
+		g_autoptr(LrgAirPulse) pulse = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, samples, n, at, lrg_world3d_get_fixed_time (house->world));
+
+		lrg_air_sound_bus_emit (lrg_air_sound_bus_get (house->world), pulse);
+	}
+}
+
+static LrgFireSystem *
+make_fire (House *house)
+{
+	g_autoptr(LrgLightComponent) light = lrg_light_component_new ();
+	const gfloat                 at[3] = { -0.55f, 0.95f, 0.75f };
+
+	house->fire = lrg_fire_system_new (lrg_world3d_get_destruction (house->world));
+	g_object_set (house->fire, "cell-size", 0.25, NULL);
+	house->glow = lrg_entity3d_new_with_name ("Glow");
+	g_object_set (light, "kind", LRG_LIGHT3D_POINT, "intensity", 0.0f, "range", 5.0f, "color-r", 1.0f, "color-g", 0.55f, "color-b", 0.22f, NULL);
+	lrg_entity3d_add_component (house->glow, LRG_COMPONENT (light));
+	lrg_entity3d_set_position (house->glow, at);
+	lrg_world3d_add_entity (house->world, house->glow);
+	return house->fire;
+}
+
+/* the same torch to each, all round its foot */
+static void
+hold_torch (House       *house,
+            const gchar *name)
+{
+	gfloat  at[3];
+	gdouble low[3];
+
+	lrg_entity3d_get_world_position (thing_of (house, name), at);
+	low[0] = at[0];
+	low[1] = 0.12;
+	low[2] = at[2];
+	(void) lrg_fire_system_ignite (house->fire, low, 0.3, 950.0);
+}
+
+static void
+burn_on (House *house)
+{
+	const gfloat at[3] = { -0.55f, 0.5f, 0.2f };
+	Burning      all;
+	gdouble      watts;
+
+	memset (&all, 0, sizeof all);
+	lrg_fire_system_step (house->fire, 1.0 / 60.0);
+	lrg_fire_system_foreach_cell (house->fire, count_cell, &all);
+	watts = 1.25 * BURNS_WITH * MIN (all.n, 8u) / 8.0;
+	feed_flames (house, &all, house->time);
+	hear_flames (house, at, watts);
+	g_object_set (lrg_entity3d_get_component (house->glow, LRG_TYPE_LIGHT_COMPONENT), "intensity",
+	              (gfloat) (3.2 * watts / 75e3 * (0.85 + 0.1 * sin (23.0 * house->time) + 0.05 * sin (61.0 * house->time))), NULL);
+}
+
+static gdouble
+weighs (House       *house,
+        const gchar *name)
+{
+	return lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, name, LRG_TYPE_WEIGHT_COMPONENT)));
 }
 
 static gboolean
 scene_fire (House *house)
 {
 	static const gchar *const names[3] = { "Dry crate", "Wet crate", "Bricks" };
-	Burning crate = { { 0.0f, 0.0f, 0.0f }, 0 };
-	guint   i;
+	guint                     i;
 
 	if (house->frame == 1)
 	{
 		put_away (house);
-		house->fire = lrg_fire_system_new (lrg_world3d_get_destruction (house->world));
-		g_object_set (house->fire, "cell-size", 0.25, NULL);
-		house->burnt = 0.0;
+		(void) make_fire (house);
 	}
 	if (house->frame == 3)
-		pour_on (house, "Wet crate", 1.6);
-	look (house, 0.45f, 1.20f, 2.45f, 0.45f, 0.42f, 0.0f, 62.0f);
-	if (house->time >= 0.8 && house->time < 2.6)
+		pour_on (house, "Wet crate", NULL, 0.0, 1.6);
+	look (house, 0.45f, 1.20f, 2.45f, 0.45f, 0.55f, 0.0f, 62.0f);
+	if (house->time >= 0.8 && house->time < 1.6)
 		for (i = 0; i < 3; i++)
-		{
-			gfloat  at[3];
-			gdouble low[3];
-
-			/* the same torch to each, at the foot of its front */
-			lrg_entity3d_get_world_position (thing_of (house, names[i]), at);
-			low[0] = at[0];
-			low[1] = 0.12;
-			low[2] = at[2] + 0.2;
-			lrg_fire_system_ignite (house->fire, low, 0.12, 950.0);
-		}
-	lrg_fire_system_step (house->fire, 1.0 / 60.0);
-	if (lrg_fire_system_get_burning_count (house->fire) > 0)
-	{
-		if (house->flames == NULL)
-		{
-			g_autoptr(LrgParticleAsset) asset = lrg_particle_asset_new_from_file ("data/house/flames.rparticles", NULL);
-			gfloat                      at[3];
-
-			lrg_entity3d_get_world_position (thing_of (house, "Dry crate"), at);
-			at[1] = 0.10f;
-			house->flames = lrg_entity3d_new_with_name ("Flames");
-			lrg_entity3d_set_position (house->flames, at);
-			if (asset != NULL)
-			{
-				g_autoptr(LrgParticleComponent) burns = lrg_particle_component_new_with_asset (asset);
-
-				lrg_entity3d_add_component (house->flames, LRG_COMPONENT (burns));
-			}
-			lrg_world3d_add_entity (house->world, house->flames);
-		}
-		house->burnt += 1.0 / 60.0;
-	}
-	/* a fire of the game burns in seconds what takes a real one minutes */
-	darken (house, "Dry crate", 0.94f * (gfloat) CLAMP (house->burnt / 6.0, 0.0, 1.0));
-	show_wet (house, "Wet crate", 1.6);
-	lrg_entity3d_get_world_position (thing_of (house, "Dry crate"), crate.at);
-	lrg_fire_system_foreach_cell (house->fire, count_cell, &crate);
-	say (house, 0, "A fire: the same torch to dry pine, wet pine and brick");
-	say (house, 1, house->time < 0.8 ? " " : house->time < 2.6 ? "950 K for two seconds" : "%u cells of the dry crate burn; what is wet has to be dried first, and brick has nothing to burn",
-	     crate.n);
-	/* soon after this the fire takes to the floor, and runs over it faster than a real one */
-	return house->time < 7.0;
+			hold_torch (house, names[i]);
+	burn_on (house);
+	say (house, 0, "A fire: the same torch all round dry pine, wet pine and brick");
+	say (house, 1, "Everything burns %.0f times as fast as in life.  Dry crate: %.1f kg, wet crate: %.1f kg; what lies beside it on the floor does not catch fire", FASTER, weighs (house, "Dry crate"),
+	     weighs (house, "Wet crate"));
+	return house->time < 18.0;
 }
 
 /* "Hey!": a throat that opens and shuts @pitch times a second, and a mouth with resonances
@@ -713,7 +928,7 @@ scene_shout (House *house)
 		house->next++;
 		lrg_air_sound_bus_emit (lrg_air_sound_bus_get (house->world), shout);
 	}
-	look (house, 0.75f, 1.55f, -0.45f, 1.30f, 1.25f, -2.6f, 66.0f);
+	look (house, 0.55f, 1.55f, -0.45f, 1.10f, 1.30f, -2.6f, 66.0f);
 	say (house, 0, "A shout in the next room, %.0f dB at 1 m", SHOUT);
 	if (i == 0)
 		say (house, 1, "The wall takes %.0f dB at 500 Hz, the door \"made-of: pine\" %.0f: it is the door one hears", loss_of (house, "North wall"), loss_of (house, "Door"));
@@ -724,40 +939,100 @@ scene_shout (House *house)
 	return house->time < 3.0 * turn;
 }
 
+/* what happens in both houses at the same time; each says what it has to */
 static gboolean
-scene_off (House *house)
+scene_both (House *house)
 {
-	if (house->frame == 1)
-		put_away (house);
-	if (house->time < 2.6)
-	{
-		const Target *target = &targets[0];
+	static const gchar *const both[] = { "Falling crate", "Falling tin", "Falling brick", "Falling ball" };
+	const Target             *door = &targets[0];
+	const gdouble             t = house->time;
+	guint                     i;
 
-		look_near (house, target);
-		if (house->next == 0 && house->time >= 0.7)
+	if (house->frame == 1)
+	{
+		put_away (house);
+		(void) make_fire (house);
+	}
+	house->views[0].rule = FALSE;
+	if (t < 3.0)
+	{
+		look (house, 1.95f, 1.52f, -1.75f, door->at[0], door->at[1], door->at[2], 34.0f);
+		if (house->next == 0 && t >= 0.8)
 		{
 			house->next++;
-			shoot (house, target->from, target->at);
+			shoot (house, door->from, door->at);
 		}
+		say (house, 0, "The same level twice, the same things done to both: a shot at the door");
+	}
+	else if (t < 7.0)
+	{
+		look (house, -0.3f, 1.15f, 2.55f, -0.45f, 0.45f, 1.2f, 66.0f);
+		if (house->next == 1 && t >= 3.6)
+		{
+			house->next++;
+			for (i = 0; i < G_N_ELEMENTS (both); i++)
+			{
+				LrgEntity3D *entity = thing_of (house, both[i]);
+				const gfloat at[3] = { -1.05f + 0.42f * (gfloat) i, 1.15f, 1.3f };
+
+				lrg_entity3d_set_position (entity, at);
+				lrg_entity3d_set_active (entity, TRUE);
+			}
+		}
+		say (house, 0, "The same level twice, the same things done to both: a crate, a tin, a brick and a ball fall");
 	}
 	else
 	{
-		look (house, 0.1f, 1.25f, 2.5f, 0.0f, 0.42f, 1.0f, 74.0f);
-		if (house->next == 1)
-		{
-			guint i;
-
-			house->next++;
-			for (i = 0; i < G_N_ELEMENTS (falling); i++)
-				lrg_entity3d_set_active (thing_of (house, falling[i]), TRUE);
-		}
+		look (house, -0.15f, 1.05f, 2.05f, -0.45f, 0.45f, 0.1f, 54.0f);
+		if (t >= 7.4 && t < 8.2)
+			hold_torch (house, "Dry crate");
+		say (house, 0, "The same level twice, the same things done to both: a torch to the crate");
 	}
-	say (house, 0, "The same level with everything off");
-	say (house, 1, house->time < 2.6 ? "The door is as it always was: a wall for bullets, called by its name" : "Every body weighs 1 kg, as before; bit for bit what it was before there were materials");
-	return house->time < 6.0;
+	burn_on (house);
+	return t < 12.0;
 }
 
-static gboolean (*const scenes[N_SCENES]) (House *house) = { scene_words, scene_shots, scene_fall, scene_splash, scene_fire, scene_shout, scene_off };
+static gboolean
+scene_off (House *house)
+{
+	const gboolean on = scene_both (house);
+
+	if (house->twin == NULL)
+		return on;
+	house->twin->frame++;
+	(void) scene_both (house->twin);
+	house->twin->frame--;
+	/* the older one on the left, and in the left ear */
+	house->views[1] = house->views[0];
+	house->views[0] = house->twin->views[0];
+	house->n_views = 2;
+	house->views[0].name = "materials: off";
+	house->views[1].name = "materials: on";
+	if (house->time < 3.0)
+		say (house, 1, "Left: a wall for bullets, as before there were materials.  Right: pine.  The left is heard on the left, the right on the right");
+	else if (house->time < 7.0)
+		say (house, 1, "Left: each weighs 1 kg.  Right: %.1f, %.1f, %.1f and %.2f kg, and each sounds and bounces as what it is", weighs (house, "Falling crate"), weighs (house, "Falling tin"),
+		     weighs (house, "Falling brick"), weighs (house, "Falling ball"));
+	else
+		say (house, 1, "Left: nobody told the fire what a crate is.  Right: it burns, %.0f times as fast as in life", FASTER);
+	return on;
+}
+
+/* ten seconds that say what was seen */
+static gboolean
+scene_end (House *house)
+{
+	const gfloat t = (gfloat) house->time;
+
+	if (house->frame == 1)
+		put_away (house);
+	look (house, 2.35f - 0.06f * t, 1.65f, 2.25f, -0.55f - 0.05f * t, 0.85f, -1.6f, 62.0f);
+	say (house, 0, "One line for each thing, one line for the level");
+	say (house, 1, "%s", "materials: {weight: on, friction: on, breaking: on, impacts: on, sound: on, heat: on, soaking: on}.  Without it all is as it was");
+	return t < 4.0f;
+}
+
+static gboolean (*const scenes[N_SCENES]) (House *house) = { scene_words, scene_shots, scene_fall, scene_splash, scene_fire, scene_shout, scene_off, scene_end };
 
 /* ==========================================================================
  * Picture and sound
@@ -818,29 +1093,132 @@ write_words (House       *house,
 	}
 }
 
+/* where a place of the room is in a picture of @wide by @high */
+static gboolean
+seen_at (LrgCamera3D  *camera,
+         const gfloat *at,
+         gint          wide,
+         gint          high,
+         Vector2      *out)
+{
+	g_autoptr(GrlVector3) place = grl_vector3_new (at[0], at[1], at[2]);
+	GrlVector2            screen = { 0.0f, 0.0f };
+
+	if (!lrg_camera3d_project_point (camera, place, wide, high, &screen, NULL))
+		return FALSE;
+	out->x = screen.x;
+	out->y = screen.y;
+	return TRUE;
+}
+
+static void
+fill_four (const Vector2 *q,
+           Color          color)
+{
+	/* whichever way round they are */
+	DrawTriangle (q[0], q[1], q[2], color);
+	DrawTriangle (q[0], q[2], q[1], color);
+	DrawTriangle (q[0], q[2], q[3], color);
+	DrawTriangle (q[0], q[3], q[2], color);
+}
+
+/* sixteen centimetres of rule on the face that is looked at, under the place */
+static void
+draw_rule (House       *house,
+           const View  *view,
+           LrgCamera3D *camera,
+           gint         wide,
+           gint         high)
+{
+	/* so that it is read from left to right */
+	const gfloat way = view->axis == 0 ? (view->eye[2] > view->at[2] ? 1.0f : -1.0f) : (view->eye[0] < view->at[0] ? 1.0f : -1.0f);
+	gint         i;
+
+	for (i = -1; i <= 16; i++)
+	{
+		const gfloat from = i < 0 ? -0.08f : -0.08f + 0.01f * (gfloat) i - 0.0006f, to = i < 0 ? 0.08f : from + 0.0012f;
+		const gfloat tall = i < 0 ? 0.016f : i % 5 == 0 ? 0.0085f : 0.0055f;
+		Vector2      q[4];
+		guint        k;
+		gboolean     whole = TRUE;
+
+		for (k = 0; k < 4; k++)
+		{
+			gfloat at[3] = { view->at[0], view->at[1] - 0.034f, view->at[2] };
+
+			at[view->axis] += way * (k == 0 || k == 3 ? from : to);
+			at[1] -= k >= 2 ? tall : 0.0f;
+			whole = whole && seen_at (camera, at, wide, high, &q[k]);
+		}
+		if (!whole)
+			return;
+		fill_four (q, i < 0 ? (Color) { 226, 188, 62, 255 } : (Color) { 24, 22, 18, 255 });
+		if (i >= 0 && i % 5 == 0 && i < 16)
+			DrawTextEx (house->small, TextFormat ("%d", i), (Vector2) { q[3].x + 2.0f, q[3].y - 2.0f }, 0.62f * (gfloat) house->small.baseSize, 0.0f, (Color) { 24, 22, 18, 255 });
+	}
+}
+
+static void
+draw_view (House            *house,
+           LrgWorld3D       *world,
+           guint             which,
+           GrlRenderTexture *canvas,
+           gint              wide)
+{
+	const View            *view = &house->views[which];
+	g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
+
+	lrg_camera3d_set_position_xyz (camera, view->eye[0], view->eye[1], view->eye[2]);
+	lrg_camera3d_set_target_xyz (camera, view->target[0], view->target[1], view->target[2]);
+	lrg_camera3d_set_fovy (camera, view->fov);
+	lrg_world3d_renderer_render (house->renderers[which], world, camera, canvas, 0, 0);
+	rlDrawRenderBatchActive ();
+	grl_render_texture_begin (canvas);
+	if (house->scene == 0)
+		write_words (house, camera);
+	if (view->rule)
+		draw_rule (house, view, camera, wide, house->height);
+	if (view->name != NULL)
+	{
+		const Vector2 size = MeasureTextEx (house->small, view->name, (float) house->small.baseSize, 0.0f);
+
+		DrawRectangle (0, 0, (int) size.x + 34, (int) size.y + 14, (Color) { 14, 16, 20, 185 });
+		write_line (house, view->name, 16, 6, FALSE);
+	}
+	rlDrawRenderBatchActive ();
+	grl_render_texture_end (canvas);
+}
+
 static void
 draw (House *house)
 {
-	g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
-	g_autofree gchar      *gain = g_strdup_printf ("Sound: %.0f dB are a full sample, in all scenes", FULL_SCALE);
-	const gint             bar = house->height * 92 / 720;
+	g_autofree gchar *gain = g_strdup_printf ("Sound: %.0f dB are a full sample, in all scenes", FULL_SCALE);
+	const gint        bar = house->height * 92 / 720;
+	guint             i;
 
-	lrg_camera3d_set_position_xyz (camera, house->eye[0], house->eye[1], house->eye[2]);
-	lrg_camera3d_set_target_xyz (camera, house->target[0], house->target[1], house->target[2]);
-	lrg_camera3d_set_fovy (camera, house->fov);
 	grl_window_begin_drawing (house->window);
-	lrg_world3d_renderer_render (house->renderer, house->world, camera, house->canvas, 0, 0);
-	rlDrawRenderBatchActive ();
+	if (house->n_views == 1)
+		draw_view (house, house->world, 0, house->canvas, house->width);
+	else
+		for (i = 0; i < 2; i++)
+			draw_view (house, house->twin != NULL && i == 0 ? house->twin->world : house->world, i, house->halves[i], house->width / 2);
 	grl_render_texture_begin (house->canvas);
-	if (house->scene == 0)
-		write_words (house, camera);
+	for (i = 0; house->n_views == 2 && i < 2; i++)
+	{
+		g_autoptr(GrlTexture) texture = grl_render_texture_get_texture (house->halves[i]);
+
+		DrawTextureRec (*(const Texture2D *) grl_texture_get_handle (texture), (Rectangle) { 0.0f, 0.0f, (gfloat) (house->width / 2), (gfloat) -house->height },
+		                (Vector2) { (gfloat) (i * (guint) house->width / 2u), 0.0f }, WHITE);
+	}
+	if (house->n_views == 2)
+		DrawRectangle (house->width / 2 - 1, 0, 3, house->height, (Color) { 14, 16, 20, 255 });
 	DrawRectangle (0, house->height - bar, house->width, bar, (Color) { 14, 16, 20, 185 });
 	write_line (house, house->line[0], 30, (gfloat) (house->height - bar + 8), TRUE);
 	write_line (house, house->line[1], 30, (gfloat) (house->height - bar * 44 / 92), FALSE);
 	{
 		const Vector2 size = MeasureTextEx (house->small, gain, (float) house->small.baseSize, 0.0f);
 
-		if (house->time < 4.0)
+		if (house->time < 4.0 && house->scene != 1)
 			write_line (house, gain, (gfloat) house->width - size.x - 24.0f, 14, FALSE);
 	}
 	rlDrawRenderBatchActive ();
@@ -857,15 +1235,15 @@ step (House *house)
 	/* Who runs a metre in a frame has a storm in the ears.  A cut is no run: for one frame
 	 * the ears are far away, which is how the air knows that they were put somewhere else. */
 	lrg_entity3d_get_world_position (house->ear, was);
-	if (was[0] < 100.0f && fabsf (was[0] - house->eye[0]) + fabsf (was[1] - house->eye[1]) + fabsf (was[2] - house->eye[2]) > 0.3f)
+	if (was[0] < 100.0f && fabsf (was[0] - house->views[0].eye[0]) + fabsf (was[1] - house->views[0].eye[1]) + fabsf (was[2] - house->views[0].eye[2]) > 0.3f)
 	{
 		const gfloat away[3] = { 200.0f, 200.0f, 200.0f };
 
 		lrg_entity3d_set_position (house->ear, away);
 	}
 	else
-		lrg_entity3d_set_position (house->ear, house->eye);
-	facing[1] = atan2f (-(house->target[0] - house->eye[0]), -(house->target[2] - house->eye[2]));
+		lrg_entity3d_set_position (house->ear, house->views[0].eye);
+	facing[1] = atan2f (-(house->views[0].target[0] - house->views[0].eye[0]), -(house->views[0].target[2] - house->views[0].eye[2]));
 	lrg_entity3d_set_rotation_euler (house->ear, facing);
 	lrg_world3d_step (house->world, 1.0f / 60.0f);
 	house->time = ++house->frame / 60.0;
@@ -898,16 +1276,22 @@ without_rumble (House   *house,
 static void
 hear (House *house)
 {
-	gsize              n = 0;
+	gsize              n = 0, m = 0;
 	g_autofree gfloat *part = lrg_audio_mixer_render (house->mixer, RATE / 60u, &n);
+	g_autofree gfloat *left = house->twin != NULL ? lrg_audio_mixer_render (house->twin->mixer, RATE / 60u, &m) : NULL;
 	const guint        at = house->sound->len;
 	guint              i;
 
 	g_array_set_size (house->sound, at + RATE / 60u * 2u);
 	for (i = 0; i < RATE / 60u * 2u && i < n; i++)
 	{
-		const gfloat x = without_rumble (house, i & 1u, ROOM * part[i]);
+		gdouble raw = part[i];
+		gfloat  x;
 
+		/* each of two houses in its own ear, both ears of it */
+		if (left != NULL)
+			raw = (i & 1u) != 0 ? 0.5 * (part[i - 1u] + part[i]) : i + 1u < m ? 0.5 * (left[i] + left[i + 1u]) : 0.0;
+		x = without_rumble (house, i & 1u, ROOM * raw);
 		g_array_index (house->sound, gfloat, at + i) = x;
 		house->loudest = MAX (house->loudest, fabs (x));
 	}
@@ -942,6 +1326,7 @@ show (const gchar *film,
 {
 	g_autofree gchar *silent = film != NULL ? g_strconcat (film, ".pictures.mp4", NULL) : NULL;
 	House             house;
+	House             twin;
 	FILE             *pipe = NULL;
 	guint             s;
 
@@ -958,10 +1343,14 @@ show (const gchar *film,
 		return 1;
 	}
 	house.canvas = grl_render_texture_new (width, height);
+	for (s = 0; s < 2; s++)
+	{
+		house.halves[s] = grl_render_texture_new (width / 2, height);
+		house.renderers[s] = lrg_world3d_renderer_new ();
+		lrg_world3d_renderer_set_base_dir (house.renderers[s], "data/house");
+	}
 	house.large = load_font (height * 32 / 720);
 	house.small = load_font (height * 21 / 720);
-	house.renderer = lrg_world3d_renderer_new ();
-	lrg_world3d_renderer_set_base_dir (house.renderer, "data/house");
 	if (film != NULL)
 	{
 		g_autofree gchar *quoted = g_shell_quote (silent);
@@ -978,17 +1367,28 @@ show (const gchar *film,
 		if (only > 0 && (guint) only != s + 1u)
 			continue;
 		house.scene = s;
-		if (!open_house (&house, s == N_SCENES - 1u, &error))
+		memset (&twin, 0, sizeof twin);
+		house.twin = NULL;
+		twin.scene = s;
+		if (!open_house (&house, FALSE, &error) || (s == 6 && !open_house (&twin, TRUE, &error)))
 		{
 			g_printerr ("house: %s\n", error->message);
 			return 1;
 		}
 		prepare_air (&house);
+		if (s == 6)
+		{
+			lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (house.world)), "heat", FASTER);
+			prepare_air (&twin);
+			house.twin = &twin;
+		}
 		while (on)
 		{
 			house.frame++;
 			on = scenes[s] (&house);
 			house.frame--;
+			if (house.twin != NULL)
+				step (house.twin);
 			step (&house);
 			hear (&house);
 			/* light and shadow come from the pictures before */
@@ -1014,6 +1414,10 @@ show (const gchar *film,
 		}
 		g_print ("scene %u: %.1f s, the loudest so far %.1f dB\n", s + 1u, house.time, FULL_SCALE + 20.0 * log10 (MAX (house.loudest, 1e-9)));
 		close_house (&house);
+		if (house.twin != NULL)
+			close_house (&twin);
+		house.twin = NULL;
+		memset (house.tongues, 0, sizeof house.tongues);
 	}
 	if (heard != NULL)
 	{
@@ -1028,8 +1432,12 @@ show (const gchar *film,
 		else if (pipe != NULL && (!g_spawn_sync (NULL, (gchar **) argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL, &status, NULL) || !g_spawn_check_wait_status (status, NULL)))
 			g_printerr ("house: the pictures are in %s and the sound in %s\n", silent, heard);
 	}
-	lrg_world3d_renderer_release (house.renderer);
-	g_clear_object (&house.renderer);
+	for (s = 0; s < 2; s++)
+	{
+		lrg_world3d_renderer_release (house.renderers[s]);
+		g_clear_object (&house.renderers[s]);
+		g_clear_object (&house.halves[s]);
+	}
 	g_clear_object (&house.canvas);
 	g_clear_object (&house.window);
 	g_array_unref (house.sound);

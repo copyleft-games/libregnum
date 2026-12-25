@@ -6,11 +6,11 @@
 # A room of wood, brick, plaster, glass, steel and cloth, with another one behind the
 # wall.  Of each thing it is said once what it is made of, in its weight3d, and nothing
 # else: no mass, no friction, no strength, no fuel, no material for sound.  The line
-# "materials:" switches on who goes by it.
+# "materials:" switches on who goes by it; "shows" lets what is wet or charred look so.
 type: level
 name: house
 default_view: 3d
-materials: {weight: on, friction: on, breaking: on, impacts: on, sound: on, heat: on, soaking: on}
+materials: {weight: on, friction: on, breaking: on, impacts: on, sound: on, heat: {on: on, shows: 1}, soaking: {on: on, shows: 1}}
 environment:
   sky: {source: gradient, zenith: [0.52, 0.66, 0.86], horizon: [0.86, 0.88, 0.89], ground: [0.52, 0.49, 0.45]}
   ibl: {enabled: true, resolution: 256}
@@ -145,6 +145,11 @@ nodes:
       - {type: rigid-body3d, props: {body-kind: static}}
       - {type: collider3d, props: {kind: box, half-extent-x: 0.003, half-extent-y: 0.6, half-extent-z: 0.6}}
       - {type: weight3d, props: {made-of: "window-glass"}}
+  # what is seen through it
+  - name: Hedge
+    guid: ab000000-0000-4000-8000-000000000028
+    transform: {location: [6.2, 1.2, 0]}
+    visual: {kind: primitive, primitive: cube, material: hedge.rmat, params: {size_x: 0.6, size_y: 3.4, size_z: 9}}
   - name: Far wall
     guid: ab000000-0000-4000-8000-000000000013
     transform: {location: [0, 1.3, -5.7]}
@@ -156,7 +161,7 @@ nodes:
   # --- what stands in it
   - name: Wardrobe
     guid: ab000000-0000-4000-8000-000000000014
-    transform: {location: [-2.2, 0.95, -2.1]}
+    transform: {location: [-2.1, 0.95, -2.0]}
     visual: {kind: primitive, primitive: cube, material: wardrobe.texture.yaml, params: {size_x: 1, size_y: 1.9, size_z: 0.5}}
     components:
       - {type: rigid-body3d, props: {body-kind: dynamic}}
@@ -172,12 +177,40 @@ nodes:
       - {type: weight3d, props: {made-of: "mild-steel 1 mm"}}
   - name: Towel
     guid: ab000000-0000-4000-8000-000000000016
-    transform: {location: [0.35, 1.35, -2.3]}
-    visual: {kind: primitive, primitive: cube, material: towel.rmat, params: {size_x: 0.7, size_y: 1.1, size_z: 0.002}}
+    transform: {location: [0.15, 1.85, -2.40]}
+    components:
+      - {type: cloth3d, props: {width: 0.6, height: 1.0, columns: 19, rows: 31, pin-edges: top, bend-compliance: 0.02, damping: 1.5, color-r: 0.28, color-g: 0.42, color-b: 0.66}}
+      - {type: condition3d, props: {spots: 4096}}
+      - {type: weight3d, props: {made-of: "cotton 0.9 mm"}}
+  - name: Towel rail
+    guid: ab000000-0000-4000-8000-000000000022
+    transform: {location: [0.45, 1.855, -2.40]}
+    visual: {kind: primitive, primitive: cube, material: locker.rmat, params: {size_x: 0.72, size_y: 0.02, size_z: 0.02}}
+  # a cloth in a frame that stands in the room: one can go round it
+  - name: Sheet
+    guid: ab000000-0000-4000-8000-000000000023
+    transform: {location: [2.35, 1.4, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: towel.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.002}}
     components:
       - {type: rigid-body3d, props: {body-kind: static}}
-      - {type: collider3d, props: {kind: box, half-extent-x: 0.35, half-extent-y: 0.55, half-extent-z: 0.001}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.25, half-extent-z: 0.001}}
       - {type: weight3d, props: {made-of: "cotton"}}
+  - name: Frame left
+    guid: ab000000-0000-4000-8000-000000000024
+    transform: {location: [2.085, 0.84, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: frame.rmat, params: {size_x: 0.03, size_y: 1.68, size_z: 0.03}}
+  - name: Frame right
+    guid: ab000000-0000-4000-8000-000000000025
+    transform: {location: [2.615, 0.84, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: frame.rmat, params: {size_x: 0.03, size_y: 1.68, size_z: 0.03}}
+  - name: Frame top
+    guid: ab000000-0000-4000-8000-000000000026
+    transform: {location: [2.35, 1.665, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: frame.rmat, params: {size_x: 0.5, size_y: 0.03, size_z: 0.03}}
+  - name: Frame below
+    guid: ab000000-0000-4000-8000-000000000027
+    transform: {location: [2.35, 1.135, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: frame.rmat, params: {size_x: 0.5, size_y: 0.03, size_z: 0.03}}
   - name: Dry crate
     guid: ab000000-0000-4000-8000-000000000017
     transform: {location: [-0.55, 0.25, 0.2]}
@@ -185,6 +218,7 @@ nodes:
     components:
       - {type: rigid-body3d, props: {body-kind: dynamic}}
       - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.25, half-extent-z: 0.25}}
+      - {type: condition3d, props: {spots: 8192}}
       - {type: weight3d, props: {made-of: "pine 15 mm"}}
   - name: Wet crate
     guid: ab000000-0000-4000-8000-000000000018
@@ -193,6 +227,7 @@ nodes:
     components:
       - {type: rigid-body3d, props: {body-kind: dynamic}}
       - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.25, half-extent-z: 0.25}}
+      - {type: condition3d, props: {spots: 8192}}
       - {type: weight3d, props: {made-of: "pine 15 mm"}}
   - name: Bricks
     guid: ab000000-0000-4000-8000-000000000019

@@ -45,7 +45,7 @@ The size counts as well: a wall muffles by its thickness, a wardrobe rings by it
 | | pieces of buildings | a piece whose =material= is no preset is looked up in the library |
 | | blocks of voxels | their =made-of= ([[#takes-voxels][below]]) |
 | | guns and blows | holes, dents, cracks: any thing with a =made-of= gets a =failure-panel3d= ([[file:failure.org][failure]]) |
-| =heat= | =LrgFireSystem= | whether it catches fire, when, how fast it burns, how much there is to burn |
+| =heat= | =LrgFireSystem= | whether it catches fire, when, how fast flames go over it, how long it burns, how much there is to burn ([[#takes-fire][fire]]) |
 | | =air3d= | how warm it stays and what warmth it lets through |
 | =sound= | =air3d=, =air-sound3d= | what a wall swallows, scatters and lets through, in octaves |
 | =impacts= | =air-contacts3d= | how a blow sounds: a solid block, a plate, a box of boards |
@@ -75,8 +75,54 @@ The numbers are those of the thing as it is: how wet and warm it is and how much
 - /Wet things burn badly/: slower by 1 - 2.59 r + 5.11 r^{2} - 3.52 r^{3}, with r their water by 0.3 kg/kg, and not at all from there on (Rothermel 1972). The 12 % that wood has in a dry room count.
 - /What covers it protects it/: behind 12 mm of gypsum or plaster wood does not catch fire while the heat has not come through; steel sheet does not help.
 - /Wet wood, card and clay/ are weaker where their files say so.
+- /What burns/ gets thinner and lighter, and is char where it burnt. An =ageing3d= beside it [[file:heating.org::#heating-level][reckons that itself]], through its thickness; the others are told what the fire took.
 - /What dries/ is in the air of the room: =wets-air= of =soaking= is the share of it.
 - /Rust/ takes from the thickness, and so from strength and muffling.
+
+** Fire
+:PROPERTIES:
+:CUSTOM_ID: takes-fire
+:END:
+With =heat= on, an =LrgFireSystem= burns what says what it is made of at the pace of nature. Materials with a preset burn as ever, in seconds.
+- /It gets warm/ as a thick wall does, by the root of k \rho c and the time, or as a sheet that is warm all through, whichever is more. Water in it has to boil away first. Flames below it give some 33 kW/m^{2}, those beside it a third, those above it a seventh (guesses, by the 25 to 35 measured in flames before a wall).
+- /Flames creep/ sideways and down by V = \phi / (k \rho c (T_{ignition} - T_{face})^{2}) (Quintiere and Harkleroad 1984, NBSIR 84-2943), and go out where that is less than 0.32 mm/s, the mean of the least speeds in their table. So a floor of oak does not pass fire on in a cold room, and does under something that burns on it; pine burns 17 mm a second up a wall; paper and card go on by themselves.
+- /It burns/ as long as it is thick: 0.65 mm of pine a minute (EN 1995-1-2), from both sides when it stands free.
+
+| Flames creep over | Here | Measured |
+|-------------------+------+----------|
+| plywood at 200 °C | 0.74 mm/s | 0.66, fitted to it |
+| plywood at 160 °C | 0.43 mm/s | 0.45, fitted to it |
+| acrylic at 180 °C | 0.41 mm/s | 0.36 |
+
+Chipboard goes three and a half times as fast as measured (1.09 for 0.30 mm/s at 200 °C), for the library has it burn from 290 °C on, and the tests from 390. That is no game's pace: =heat: 30= is thirty times as fast, =heat: {spreads: 3}= lets flames creep three times as fast and nothing else.
+
+** What it looks like
+:PROPERTIES:
+:CUSTOM_ID: takes-look
+:END:
+Nothing, until a level says so: the setting =shows= of =soaking= (wet and dirty), =decay= (rusty) and =heat= (charred), or =shows= of one =condition3d=.
+#+begin_src yaml
+materials: {soaking: {on: on, shows: 1}, heat: {on: on, shows: 0.8}}
+#+end_src
+A skin lies a hair over the mesh, with the colour and roughness of what is there: spot by spot from near, one mean for all of it from afar, nothing at all while nothing is to be seen. Its own materials are not touched, and scars go through it. Cloth takes the colours by its corners. =spots= of =condition3d= says how fine: 2048 are 3 cm on a crate.
+
+Who draws a part of it by itself does that alone: drops on surfaces, wounds, an =ageing3d= with =tints=. An =ageing3d= without gives the colours of its rust and patina by spot (=lrg_ageing_fill_map()=), where the mesh has texture coordinates that are a map.
+
+=lrg_condition_look_init()= gives an =LrgConditionLook= for a spot without a picture (=lrg_condition_look_put()= lays one more coat on it, =lrg_condition_look_copy()=, =lrg_condition_look_free()=, =LrgConditionShows=), =lrg_condition_component_look_at()= that of a place in the world, and =lrg_condition_component_set_painter()= lets a game have the last word:
+#+begin_src c
+static void
+glow (LrgConditionComponent *component,
+      const LrgCondition    *condition,
+      guint                  cell,
+      LrgConditionLook      *look,
+      gpointer               user_data)
+{
+	const gfloat green[3] = { 0.2f, 0.9f, 0.3f };
+
+	lrg_condition_look_put (look, green, lrg_condition_get_at (condition, GPOINTER_TO_UINT (user_data), cell), 0.4);
+}
+#+end_src
+How much of each hides what is below is a guess.
 
 ** Walls
 :PROPERTIES:
@@ -138,7 +184,34 @@ muffles (LrgEntity3D *wall)
 :PROPERTIES:
 :CUSTOM_ID: takes-example
 :END:
-=examples/data/house/house.rlevel= is a room of wood, brick, plaster, glass, steel and cloth where nothing but =made-of= is said. =examples/house= shoots at it, drops things, pours water, lights a fire and shouts behind the wall:
+*** From a level you have to one with materials
+:PROPERTIES:
+:CUSTOM_ID: takes-steps
+:END:
+1. /Look at it as it is./ Save a copy. Nothing below changes anything until step 4.
+2. /Say what things are made of./ Give each thing that somebody can shoot, push, burn or shout through a =weight3d= with =made-of=, beside its collider. In the editor: select it, /Add component/, =weight3d=, and write the words; the panel /Weight/ shows at once what it would weigh and why. A name that is none is told in the log.
+   - a solid thing: ="oak"=; a box of boards or a tin: with a thickness, ="pine 18 mm"=, ="mild-steel 1 mm"=;
+   - a wall: from the outside in, the last without a thickness fills the rest: ="plaster 12 mm, brick"=;
+   - things below it in the tree go by it too: one line for a house of oak is enough to begin with.
+3. /Take out what was typed for lack of it/: =mass=, =friction= and =restitution= of rigid bodies, =material= of =destructible3d= and its like, =air-surface3d=, =strength= and =thickness= of panes. What stays typed wins, which is right for what you tuned on purpose.
+4. /Switch one part on/ at the root of the file, play, and go on with the next. In this order each is judged for itself:
+   | =weight= | things that were 1 kg weigh what they do: look at joints, buoyancy and whatever pushes with a fixed force |
+   | =friction= | slopes, stacks, balls |
+   | =impacts=, =sound= | listen, and walk behind walls; a level with an =air3d= only |
+   | =breaking= | shoot; fighting gets harder where walls were for show and stop nothing now |
+   | =soaking=, =decay= | rain and years; say =shows: 1= to see them |
+   | =heat= | set something on fire; choose its pace |
+5. /Keep things out/ that shall be as they were: ={type: material-parts3d, props: {parts: "breaking: off"}}=.
+6. /The end/:
+#+begin_src yaml
+materials: {weight: on, friction: on, impacts: on, sound: on, breaking: on, soaking: {on: on, shows: 1}, heat: {factor: 30, on: on, shows: 1}}
+#+end_src
+
+*** The house
+:PROPERTIES:
+:CUSTOM_ID: takes-house
+:END:
+=examples/data/house/house.rlevel= is a room of wood, brick, plaster, glass, steel and cloth where nothing but =made-of= is said. =examples/house= shoots at it, drops things, pours water, lights a fire, shouts behind the wall, and does the same in a house where all parts are off, side by side:
 
 #+begin_src bash
 make -C examples build/release/examples/house && cd examples
@@ -150,11 +223,11 @@ build/release/examples/house --film house.mp4
 :PROPERTIES:
 :CUSTOM_ID: takes-limits
 :END:
-- /Guessed/: how much of a blow goes into the boards of a box (0.4 % of its energy), the loss at the edges of a wall, a thickness of 10 cm where no size is known, the look.
-- Balls of glass come back somewhat too high (0.76 for 0.66 on concrete).
+- /Guessed/: how much of a blow goes into the boards of a box (0.4 % of its energy, set by ear: =into-boards= of =impacts=; no measurement was found), the loss at the edges of a wall, a thickness of 10 cm where no size is known, the look.
+- Walls are one to three decibels too good; the lines for them in [[file:../air/physics.org][the table]] allow 5 and 3 dB, and that for brick is no proof: it is 2.4 off.
+- A marble on concrete comes back somewhat too high (0.72 for 0.66), [[file:weight.org::#weight-limits][as said there]].
 - A hull asks when it is built, not when it gets wet or rusts later.
-- Fire goes from thing to thing on the clock of =LrgFireSystem=, in seconds for minutes, whatever the presets or the material: a floor of oak under a burning crate catches fire and is all aflame within seconds, where a real one that lies flat hardly passes it on. Switch =heat= off for such a floor, or give it a profile.
-- What burns does not get thinner yet, and holes in cloth of =cloth3d= are not made.
-- Cloth that a bullet goes through takes more of its speed than thin cotton should: the law is one for aramid ([[file:failure.org][failure]]).
+- A thing in a fire is as warm as its face; a single board that burns on one side goes on, where a real one often goes out once its flame is alone; flames of different size are not told apart. What stands behind 12 mm of plaster never burns, where it is safe for some twenty minutes in life.
+- A blast digs into soil, bread and foam as the preset =dirt= lets it.
+- Holes in cloth of =cloth3d= are not made: put a thin panel there for what is shot at.
 - Not asked at all: buildings made by =procgen=, 2D terrain and tile maps, steps of people.
-- Conditions draw nothing: what is wet looks dry unless the game darkens it.
