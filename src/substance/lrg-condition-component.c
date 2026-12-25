@@ -22,6 +22,7 @@
 #include "lrg-ageing-join.h"
 #include "lrg-ageing-private.h"
 #include "lrg-condition-component.h"
+#include "lrg-surface-drops-private.h"
 #include "lrg-condition-private.h"
 #include "lrg-substance-parts.h"
 
@@ -630,6 +631,14 @@ lrg_condition_component_get_condition (LrgConditionComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_CONDITION_COMPONENT (self), NULL);
 	return self->store != NULL ? lrg_condition_store_look (self->store, self->id) : NULL;
+}
+
+LrgConditionStore *
+_lrg_condition_component_get_place (LrgConditionComponent  *self,
+                                    LrgConditionSurface   **out_surface)
+{
+	*out_surface = self->surface;
+	return self->store;
 }
 
 guint32

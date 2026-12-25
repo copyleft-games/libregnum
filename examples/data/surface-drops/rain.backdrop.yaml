@@ -1,0 +1,13 @@
+# rain.backdrop.yaml - examples/surface-drops.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+sky: overcast
+scenery: meadow
+foreground: false
+time-of-day: 15.0
+sun-heading: 215.0
+seed: 9
+haze: 0.6
+image-width: 2048

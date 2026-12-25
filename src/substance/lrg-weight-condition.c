@@ -14,6 +14,8 @@
 #include "lrg-condition-private.h"
 #include "lrg-substance-parts.h"
 #include "lrg-weight-component-private.h"
+#include "lrg-surface-drops-component.h"
+#include "lrg-surface-drops-private.h"
 
 typedef struct
 {
@@ -138,15 +140,29 @@ _lrg_weight_component_follow (LrgWeightComponent *self,
 	const LrgCondition    *condition;
 	State                  state;
 	gboolean               other = FALSE;
+	gdouble                beads = 0.0;
+	gdouble                beads_area = 1.0;
 
-	if (beside == NULL || !lrg_component_get_enabled (LRG_COMPONENT (beside)))
-		return;
-	condition = lrg_condition_component_get_condition (beside);
+	/* water the surface-drops3d beside it has taken over weighs on it as well: that is
+	 * not in the condition any more, so it counts once */
+	if (entity != NULL)
+		beads = _lrg_surface_drops_component_get_load (entity, &beads_area);
+	condition = beside != NULL && lrg_component_get_enabled (LRG_COMPONENT (beside)) ? lrg_condition_component_get_condition (beside) : NULL;
 	if (condition == NULL)
+	{
+		/* nobody remembers it: what lies on it all the same */
+		if ((beads > 0.0 || seen[1] > 0.0) && moved (&seen[1], beads, 1e-3))
+			g_object_set (self, "load", CLAMP (beads, 0.0, 1e9), NULL);
+		if (beads > 0.0 || seen[2] > 0.0)
+			if (moved (&seen[2], beads / beads_area, 0.01))
+				_lrg_weight_component_set_film (self, beads / beads_area);
 		return;
+	}
 	read_state (_lrg_condition_get_kinds (condition), condition, &state);
+	state.load += beads;
+	state.film += beads / beads_area;
 	/* only what is remembered counts: the rest stays as somebody said it of the thing */
-	if (lrg_substance_part_is_on (G_OBJECT (entity), "soaking"))
+	if (beads > 0.0 || lrg_substance_part_is_on (G_OBJECT (entity), "soaking"))
 	{
 		other = moved (&seen[0], state.water, 1e-3) || other;
 		other = moved (&seen[1], state.load, 1e-3) || other;

@@ -136,6 +136,91 @@ test_particles (void)
 	}
 }
 
+/* The edge of a ball of what clings is a circle, and a smear with one particle in
+ * every second cell is a skin and not rows of dots. */
+static void
+test_cling (void)
+{
+	g_autoptr(LrgWorld3D)                  world = new_scene ();
+	g_autoptr(LrgWorld3DRenderer)          renderer = lrg_world3d_renderer_new ();
+	g_autoptr(LrgEntity3D)                 entity = lrg_entity3d_new ();
+	g_autoptr(LrgLiquid)                   milk = lrg_liquid_new_preset ("milk");
+	const gfloat                           min[3] = { -0.5f, 0.0f, -0.9f };
+	const gfloat                           size[3] = { 1.0f, 1.0f, 1.8f };
+	const gfloat                           at[3] = { 0.0f, 0.5f, 0.4f };
+	g_autoptr(LrgLiquidParticles)          p = lrg_liquid_particles_new (milk, min, size, 0.04f, 20000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+	g_autoptr(LrgLiquidParticlesComponent) component = lrg_liquid_particles_component_new (p);
+	Image                                  before;
+	Image                                  after;
+	gdouble                                sum[2] = { 0.0, 0.0 };
+	gdouble                                uneven;
+	guint                                  dots = 0;
+	guint                                  i;
+
+	lrg_liquid_renderer_set_foam (lrg_liquid_particles_component_get_renderer (component), 0.0f);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
+	lrg_world3d_add_entity (world, entity);
+	lrg_liquid_particles_set_wetting (p, G_MAXUINT, 80.0, 60.0);
+	before = draw (world, renderer);
+	lrg_liquid_particles_add_ball (p, 0, at, 0.22f, NULL);
+	after = draw (world, renderer);
+	for (i = 0; i < 120; i++)
+	{
+		const gdouble a = 2.0 * G_PI * i / 120.0;
+		gdouble       r;
+
+		for (r = 5.0; r < 95.0; r += 0.1)
+		{
+			const gint  x = (gint) floor (W / 2 + r * cos (a));
+			const gint  y = (gint) floor (H / 2 + r * sin (a));
+			const Color b = GetImageColor (before, x, y);
+			const Color c = GetImageColor (after, x, y);
+
+			if (abs (b.g - c.g) < 25)
+				break;
+		}
+		sum[0] += r / 120.0;
+		sum[1] += r * r / 120.0;
+	}
+	uneven = sqrt (MAX (sum[1] - sum[0] * sum[0], 0.0));
+	g_test_message ("a circle of %.1f pixels, uneven by %.2f", sum[0], uneven);
+	g_assert_cmpfloat (sum[0], >, 15.0);
+	/* a circle of whole pixels has 0.35 to 0.45 itself */
+	g_assert_cmpfloat (uneven, <, 0.6);
+	UnloadImage (after);
+	{
+		/* on the wall, in every second cell of a square */
+		g_autoptr(LrgLiquidParticles)          q = lrg_liquid_particles_new (milk, min, size, 0.04f, 20000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+		g_autoptr(LrgLiquidParticlesComponent) smear = lrg_liquid_particles_component_new (q);
+		gint                                   x;
+		gint                                   y;
+
+		lrg_liquid_renderer_set_foam (lrg_liquid_particles_component_get_renderer (smear), 0.0f);
+		lrg_liquid_particles_set_wetting (q, G_MAXUINT, 80.0, 60.0);
+		for (x = -8; x < 8; x += 2)
+			for (y = -8; y < 8; y += 2)
+			{
+				const gfloat lo[3] = { (gfloat) x * 0.04f, 0.5f + (gfloat) y * 0.04f, -0.9f };
+				const gfloat hi[3] = { lo[0] + 0.04f, lo[1] + 0.04f, -0.88f };
+
+				lrg_liquid_particles_add_box (q, 0, lo, hi, NULL);
+			}
+		lrg_entity3d_remove_component (entity, LRG_COMPONENT (component));
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (smear));
+		after = draw (world, renderer);
+		for (x = W / 2 - 8; x < W / 2 + 8; x++)
+			for (y = H / 2 - 8; y < H / 2 + 8; y++)
+				dots += abs (GetImageColor (before, x, y).g - GetImageColor (after, x, y).g) < 8;
+		g_test_message ("%u particles, %u of 256 pixels in the smear are bare", lrg_liquid_particles_get_count (q), dots);
+		g_assert_cmpuint (dots, ==, 0);
+		UnloadImage (after);
+		lrg_liquid_renderer_release_gpu (lrg_liquid_particles_component_get_renderer (smear));
+	}
+	UnloadImage (before);
+	lrg_liquid_renderer_release_gpu (lrg_liquid_particles_component_get_renderer (component));
+	lrg_world3d_renderer_release (renderer);
+}
+
 /* From properties only, as in a level: filled, with a jet, a body in it. */
 static void
 test_component (void)
@@ -411,6 +496,7 @@ main (int   argc,
 			g_clear_object (&window);
 	}
 	g_test_add_data_func ("/liquid/look/particles", (gconstpointer) test_particles, run_drawn);
+	g_test_add_data_func ("/liquid/look/cling", (gconstpointer) test_cling, run_drawn);
 	g_test_add_data_func ("/liquid/look/component", (gconstpointer) test_component, run_drawn);
 	g_test_add_data_func ("/liquid/look/bubbles", (gconstpointer) test_bubbles, run_drawn);
 	g_test_add_data_func ("/liquid/look/moving-mesh", (gconstpointer) test_moving_mesh, run_drawn);
