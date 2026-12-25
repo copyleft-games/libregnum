@@ -292,32 +292,39 @@ test_wet (void)
 
 /* Rain takes it away, but not below a roof; and dry wind dries it sooner than damp air. */
 static void
-test_weather (void)
+test_weather (gconstpointer data)
 {
+	const guint first = GPOINTER_TO_UINT (data);     /* rain, or air */
 	static const gchar *const nodes[] = { WEATHER ("rain: 15"), WEATHER ("rain: 15") ROOF, WEATHER ("humidity: 0.2, wind: 5, temperature: 25"),
 		WEATHER ("humidity: 0.95, temperature: 10") };
 	LrgWoundLedger l[4];
 	guint          i;
 
-	for (i = 0; i < 4; i++)
+	for (i = first; i < first + 2; i++)
 	{
 		Street street;
 
 		open_level (&street, 1, nodes[i], "");
 		(void) shoot (&street, 0);
-		let_go_on (&street, 60.0, 0.25);
-		/* half an hour within two seconds */
+		let_go_on (&street, 60.0, 0.5);
+		/* half an hour more */
 		lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (street.world)), "bleeding", 60.0);
-		let_go_on (&street, 30.0, 0.25);
+		let_go_on (&street, 30.0, 0.5);
 		check_ledger (&street);
 		lrg_wound_component_get_ledger (street.who[0], &l[i]);
 		close_street (&street);
 	}
-	g_test_message ("washed away: %.1f g in the rain, %.1f below a roof; dried: %.1f g in dry wind, %.1f in damp air", 1e3 * l[0].unseen, 1e3 * l[1].unseen,
-	                1e3 * l[2].dried, 1e3 * l[3].dried);
-	g_assert_cmpfloat (l[0].unseen, >, 0.2 * (l[0].lost - l[0].inside));
-	g_assert_cmpfloat (l[1].unseen, <, 1e-4);
-	g_assert_cmpfloat (l[2].dried, >, 4.0 * l[3].dried);
+	if (first == 0)
+	{
+		g_test_message ("washed away: %.1f g in the rain, %.1f below a roof", 1e3 * l[0].unseen, 1e3 * l[1].unseen);
+		g_assert_cmpfloat (l[0].unseen, >, 0.2 * (l[0].lost - l[0].inside));
+		g_assert_cmpfloat (l[1].unseen, <, 1e-4);
+	}
+	else
+	{
+		g_test_message ("dried: %.1f g in dry wind, %.1f in damp air", 1e3 * l[2].dried, 1e3 * l[3].dried);
+		g_assert_cmpfloat (l[2].dried, >, 4.0 * l[3].dried);
+	}
 }
 
 /* Nothing falls: it stands on the wound, lets go and floats. */
@@ -485,70 +492,65 @@ high (LrgPersonComponent *person,
 /* Who has lost two fifths of it sinks down within some seconds, and lies; the pool is
  * where they lie.  Who does not lose as much stands. */
 static void
-test_falls (void)
+test_falls (gconstpointer data)
 {
-	static const gdouble steps[] = { 1.0 / 240.0, 1.0 / 60.0, 1.0 / 30.0 };
-	guint                i;
+	const gdouble step = 1.0 / GPOINTER_TO_UINT (data);
+	Street              street;
+	LrgPersonComponent *person;
+	LrgBleeding        *blood;
+	const gfloat        from[3] = { 3.0f, 0.740f, -0.0800f };
+	const gfloat        way[3] = { -1.0f, 0.0f, 0.0f };
+	LrgLoad             load = nine (360.0);
+	gdouble             t;
+	gdouble             began = 0.0;
+	gdouble             lies = 0.0;
+	gfloat              fastest = 0.0f;
+	gfloat              was;
 
-	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+	open_level (&street, 2, GROUND, "");
+	g_object_set (street.who[0], "falls", TRUE, NULL);
+	g_object_set (street.who[1], "falls", TRUE, NULL);
+	person = LRG_PERSON_COMPONENT (lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (street.who[0])), LRG_TYPE_PERSON_COMPONENT));
+	blood = lrg_wound_component_get_bleeding (street.who[0]);
+	g_assert_cmpuint (lrg_wound_component_strike (street.who[0], from, way, &load), >=, 1);
+	(void) shoot (&street, 1);
+	/* fast until it matters */
+	lrg_world3d_set_fixed_step (street.world, 0.1f);
+	while (lrg_bleeding_get_strength (blood) >= 1.0)
 	{
-		Street              street;
-		LrgPersonComponent *person;
-		LrgBleeding        *blood;
-		const gfloat        from[3] = { 3.0f, 0.740f, -0.0800f };
-		const gfloat        way[3] = { -1.0f, 0.0f, 0.0f };
-		LrgLoad             load = nine (360.0);
-		gdouble             t;
-		gdouble             began = 0.0;
-		gdouble             lies = 0.0;
-		gfloat              fastest = 0.0f;
-		gfloat              was;
-
-		open_level (&street, 2, GROUND, "");
-		g_object_set (street.who[0], "falls", TRUE, NULL);
-		g_object_set (street.who[1], "falls", TRUE, NULL);
-		person = LRG_PERSON_COMPONENT (lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (street.who[0])), LRG_TYPE_PERSON_COMPONENT));
-		blood = lrg_wound_component_get_bleeding (street.who[0]);
-		g_assert_cmpuint (lrg_wound_component_strike (street.who[0], from, way, &load), >=, 1);
-		(void) shoot (&street, 1);
-		/* fast until it matters */
-		lrg_world3d_set_fixed_step (street.world, 0.1f);
-		while (lrg_bleeding_get_strength (blood) >= 1.0)
-		{
-			lrg_world3d_step (street.world, 0.1f);
-			began += 0.1;
-			g_assert_cmpfloat (began, <, 400.0);
-			g_assert_null (lrg_person_component_get_ragdoll (person));
-		}
-		was = high (person, "chest");
-		lrg_world3d_set_fixed_step (street.world, (gfloat) steps[i]);
-		for (t = 0.0; t < 14.0; t += steps[i])
-		{
-			gfloat now;
-
-			lrg_world3d_step (street.world, (gfloat) steps[i]);
-			now = high (person, "chest");
-			fastest = MAX (fastest, (was - now) / (gfloat) steps[i]);
-			was = now;
-			if (lies == 0.0 && now < 0.45f)
-				lies = t;
-		}
-		g_test_message ("step %.4f s: weak after %.0f s, down %.1f s later, %.1f m/s at most; hips at %.2f m, chest %.2f, head %.2f", steps[i], began, lies, fastest,
-		                high (person, "hips"), high (person, "chest"), high (person, "head"));
-		g_assert_cmpfloat (lies, >, 0.8);
-		g_assert_cmpfloat (lies, <, 12.0);
-		g_assert_cmpfloat (high (person, "hips"), <, 0.35f);
-		g_assert_cmpfloat (high (person, "hips"), >, 0.0f);
-		g_assert_cmpfloat (high (person, "head"), >, -0.02f);
-		/* the other one bleeds a little and stands */
-		person = LRG_PERSON_COMPONENT (lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (street.who[1])), LRG_TYPE_PERSON_COMPONENT));
+		lrg_world3d_step (street.world, 0.1f);
+		began += 0.1;
+		g_assert_cmpfloat (began, <, 400.0);
 		g_assert_null (lrg_person_component_get_ragdoll (person));
-		g_assert_cmpfloat (high (person, "hips"), >, 0.9f);
-		/* away with both, in the middle of it */
-		lrg_world3d_remove_entity (street.world, lrg_component_get_entity (LRG_COMPONENT (street.who[0])));
-		let_go_on (&street, 0.2, 1.0 / 60.0);
-		close_street (&street);
 	}
+	was = high (person, "chest");
+	lrg_world3d_set_fixed_step (street.world, (gfloat) step);
+	for (t = 0.0; t < 14.0; t += step)
+	{
+		gfloat now;
+
+		lrg_world3d_step (street.world, (gfloat) step);
+		now = high (person, "chest");
+		fastest = MAX (fastest, (was - now) / (gfloat) step);
+		was = now;
+		if (lies == 0.0 && now < 0.45f)
+			lies = t;
+	}
+	g_test_message ("step %.4f s: weak after %.0f s, down %.1f s later, %.1f m/s at most; hips at %.2f m, chest %.2f, head %.2f", step, began, lies, fastest,
+	                high (person, "hips"), high (person, "chest"), high (person, "head"));
+	g_assert_cmpfloat (lies, >, 0.8);
+	g_assert_cmpfloat (lies, <, 12.0);
+	g_assert_cmpfloat (high (person, "hips"), <, 0.35f);
+	g_assert_cmpfloat (high (person, "hips"), >, 0.0f);
+	g_assert_cmpfloat (high (person, "head"), >, -0.02f);
+	/* the other one bleeds a little and stands */
+	person = LRG_PERSON_COMPONENT (lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (street.who[1])), LRG_TYPE_PERSON_COMPONENT));
+	g_assert_null (lrg_person_component_get_ragdoll (person));
+	g_assert_cmpfloat (high (person, "hips"), >, 0.9f);
+	/* away with both, in the middle of it */
+	lrg_world3d_remove_entity (street.world, lrg_component_get_entity (LRG_COMPONENT (street.who[0])));
+	let_go_on (&street, 0.2, 1.0 / 60.0);
+	close_street (&street);
 }
 
 /* A hand on it holds some of it back, and leaves its print on a wall. */
@@ -654,11 +656,14 @@ main (int    argc,
 	g_test_add_func ("/wound-more/behind", test_behind);
 	g_test_add_func ("/wound-more/plate", test_plate);
 	g_test_add_func ("/wound-more/wet", test_wet);
-	g_test_add_func ("/wound-more/weather", test_weather);
+	g_test_add_data_func ("/wound-more/weather-rain", GUINT_TO_POINTER (0), test_weather);
+	g_test_add_data_func ("/wound-more/weather-air", GUINT_TO_POINTER (2), test_weather);
 	g_test_add_func ("/wound-more/weightless", test_weightless);
 	g_test_add_func ("/wound-more/animal", test_animal);
 	g_test_add_func ("/wound-more/middle", test_middle);
-	g_test_add_func ("/wound-more/falls", test_falls);
+	g_test_add_data_func ("/wound-more/falls-240", GUINT_TO_POINTER (240), test_falls);
+	g_test_add_data_func ("/wound-more/falls-60", GUINT_TO_POINTER (60), test_falls);
+	g_test_add_data_func ("/wound-more/falls-30", GUINT_TO_POINTER (30), test_falls);
 	g_test_add_func ("/wound-more/hand", test_hand);
 	g_test_add_func ("/wound-more/levels", test_levels);
 	status = g_test_run ();
