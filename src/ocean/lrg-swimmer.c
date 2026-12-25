@@ -793,8 +793,11 @@ lrg_swimmer_advance (LrgSwimmer            *self,
 	{
 		const gdouble size = pow (self->mass / 75.0, 0.67);
 		const gdouble extra = 1.0 + 0.06 * MIN (self->cloth, 10.0) + 0.02 * MIN (self->load_mass, 40.0) + (self->bottle_volume > 0.0 ? 0.35 : 0.0);
-		const gdouble lengthwise = 27.5 / 1000.0 * density * size * extra * (s->stroke == LRG_SWIMMER_STROKE_CRAWL ? 1.1 : 1.0) * wet;
 		const gdouble across = 0.5 * density * 1.0 * 0.65 * size * wet;
+		/* nobody holds limp arms and legs in line: such a body has no way along
+		 * which it is easy to pull, or it would glide off like a wing */
+		const gdouble lengthwise = can <= 0.0 ? across
+		                                      : 27.5 / 1000.0 * density * size * extra * (s->stroke == LRG_SWIMMER_STROKE_CRAWL ? 1.1 : 1.0) * wet;
 		const gdouble displaced = density * volume * wet;
 
 		for (k = 0; k < 3; k++)

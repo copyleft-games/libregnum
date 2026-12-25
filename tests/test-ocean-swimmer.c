@@ -250,6 +250,29 @@ test_breath (void)
 	g_assert_cmpfloat (cold, <, 35.0);
 }
 
+/* Who has fainted sinks where he is, in still water. */
+static void
+test_limp (void)
+{
+	Pool            pool;
+	LrgSwimmerState s;
+	const gfloat    along[3] = { 1.0f, 0.0f, 0.0f };
+	gfloat          from[3];
+
+	pool_open (&pool, -0.3f);
+	lrg_swimmer_set_load (pool.who, 15.0f, 0.002f);
+	lrg_swimmer_steer (pool.who, along, 0.4f, FALSE);
+	pool_swim (&pool, 60.0);
+	lrg_swimmer_get_state (pool.who, &s);
+	g_assert_false (s.conscious);
+	memcpy (from, pool.p, sizeof from);
+	pool_swim (&pool, 60.0);
+	g_test_message ("down %.1f m, aside %.2f m", from[1] - pool.p[1], hypot (pool.p[0] - from[0], pool.p[2] - from[2]));
+	g_assert_cmpfloat (from[1] - pool.p[1], >, 10.0);
+	g_assert_cmpfloat (hypot (pool.p[0] - from[0], pool.p[2] - from[2]), <, 1.0);
+	g_object_unref (pool.who);
+}
+
 /* The oxygen of a dive is enough below and not on the way up. */
 static void
 test_blackout (void)
@@ -399,6 +422,7 @@ main (int    argc,
 	g_test_add_func ("/ocean/swimmer/speeds", test_speeds);
 	g_test_add_func ("/ocean/swimmer/treads", test_treads);
 	g_test_add_func ("/ocean/swimmer/breath", test_breath);
+	g_test_add_func ("/ocean/swimmer/limp", test_limp);
 	g_test_add_func ("/ocean/swimmer/blackout", test_blackout);
 	g_test_add_func ("/ocean/swimmer/cold", test_cold);
 	g_test_add_func ("/ocean/swimmer/decompression", test_decompression);
