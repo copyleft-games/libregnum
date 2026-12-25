@@ -70,7 +70,7 @@ Steam condenses on panes and on the walls of rooms that are colder than its dew 
 
 [[file:images/kitchen.png]]
 
-The window of a kitchen after five minutes of a kettle of 3 kW, 5 °C of frost outside.
+The window of a kitchen after four minutes of a kettle of 3 kW, 5 °C of frost outside.
 
 ** Bubbles
 :PROPERTIES:
@@ -100,7 +100,7 @@ Oxygen, carbon dioxide and the other gases go into water, and come out, until it
 
 [[file:images/oil.png]]
 
-Crude oil on water, 1.7 m across: 4.4 MW.
+Crude oil on water, 1.8 m across: 4.8 MW.
 
 ** Limits
 :PROPERTIES:

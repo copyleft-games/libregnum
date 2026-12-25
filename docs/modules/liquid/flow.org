@@ -138,6 +138,8 @@ Large floods, 25 cm cells, the least of 600 frames beside other programs:
 | 15000 | 1.8 ms | 1.2 ms |
 | 60000 | 9 ms | 4.6 ms |
 
+That was before the surface had a body, which takes it half as long again (57600 cells: 4.0 ms instead of 2.7) and the graphics card 0.6 ms more at 1920x1080. 25000 cells in 64 rooms that hold their air under water take 4.0 ms, as open ones do.
+
 Several threads share a pass of more than 8000 cells or openings; smaller ones are done sooner alone. Floors that are never wet take some 160 bytes a column.
 
 Making the floors of the house takes 11 ms. When something changes only its columns are read again: a door that turns costs 0.8 ms a frame in levels of 32, 64 and 128 m alike, with 2.2 ms for the grid. Places where nothing is wet cost nothing. Rooms under pressure are solved as one: what hangs together under ceilings costs more the longer it is.

@@ -16,7 +16,7 @@ One exchange for all that passes between air and liquid: pressure, evaporation a
 
 [[file:images/bell.png]]
 
-A bell in a basin (=examples/air-water=): 2.3 m down its air has shrunk to nine tenths and would lift a ton and a half.
+A bell in a basin (=examples/air-water=): 2.15 m down its air has shrunk to nine tenths, and the basin has risen by what is left of it.
 
 ** Example
 :PROPERTIES:

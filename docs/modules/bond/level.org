@@ -66,6 +66,10 @@ build/release/examples/air-water --numbers                 # what the gauges say
 
 [[file:images/cabin.png]]
 
-A closed cabin that is flooded from below: 1.2 bar hold the water at 17 cm.
+A closed cabin that is flooded from below: 1.15 bar hold the water at 12 cm.
 
 [[file:images/siphon.png]]
+
+[[file:images/brim.png]]
+
+A tank that was full to its lip: 27 litres of iron are in it, and 26.8 have run over; the rest still stands over the lip.

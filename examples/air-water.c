@@ -76,11 +76,11 @@ enum
 };
 
 static const Shot shots[] = {
-	{ 0.0, { 11.8f, 1.75f, 4.3f }, { 11.75f, 0.95f, 0.0f }, 44.0f, 2, 0, "A siphon, once it is full, runs by itself" },
+	{ 0.0, { 11.6f, 1.75f, 4.2f }, { 11.7f, 0.80f, 0.0f }, 40.0f, 8, 0, "A siphon, once it is full, runs by itself" },
 	{ 9.0, { -1.6f, 3.3f, 7.4f }, { -1.0f, 1.75f, 0.0f }, 42.0f, 3, 0, "A closed cabin is flooded from below" },
 	{ 20.0, { -2.3f, 3.2f, 5.6f }, { -1.9f, 1.95f, 0.0f }, 42.0f, 1, 70, "A valve in its roof is opened" },
 	{ 43.0, { 2.6f, 3.5f, 7.2f }, { 1.9f, 2.0f, 0.0f }, 44.0f, 1, 0, "A bell is let down: its air is pressed together" },
-	{ 55.0, { 0.62f, 1.80f, 2.75f }, { 0.12f, 1.23f, 0.0f }, 42.0f, 2, 35, "What goes into water pushes as much of it aside" },
+	{ 55.0, { 0.62f, 1.80f, 2.75f }, { 0.14f, 1.22f, 0.0f }, 37.0f, 2, 35, "What goes into water pushes as much of it aside" },
 	{ 84.0, { 7.2f, 2.3f, 5.6f }, { 7.0f, 0.9f, -0.2f }, 44.0f, 1, 0, "Crude oil burns on water: a millimetre thin it would go out" },
 	{ 95.0, { 16.3f, 1.55f, 3.6f }, { 16.5f, 1.3f, 0.0f }, 44.0f, 20, 0, "A kettle on a cold day" }
 };
@@ -177,7 +177,16 @@ works_open (Works        *works,
 		lrg_world3d_ensure_physics (works->world);
 		if (sound)
 			works->runs = lrg_liquid_sound_new (NULL, RATE, 7);
-		(void) lrg_liquid_component_prepare (LRG_LIQUID_COMPONENT (part (works, "Water", LRG_TYPE_LIQUID_COMPONENT)));
+		{
+			LrgLiquidComponent *water = LRG_LIQUID_COMPONENT (part (works, "Water", LRG_TYPE_LIQUID_COMPONENT));
+			const GrlColor      ink = { 10, 44, 82, 255 };
+			const GrlColor      foam = { 205, 222, 236, 255 };
+
+			/* a drop of ink in it, or 40 cm of water could not be told from air */
+			(void) lrg_liquid_component_prepare (water);
+			lrg_water_surface_set_colors (lrg_liquid_component_get_surface (water), &ink, &ink, &foam);
+			lrg_water_surface_set_absorption (lrg_liquid_component_get_surface (water), 2.6f, 1.1f, 0.5f);
+		}
 		return TRUE;
 	}
 	if (!dress (works, data, "Flames", "flames.rparticles", error) || !dress (works, data, "Steam", "steam.rparticles", error))
@@ -359,7 +368,7 @@ direct (Works  *works,
 		return;
 	}
 	works->full = works->full || basin_level (works) > 2.85;
-	g_object_set (part (works, "Siphon", LRG_TYPE_PIPE_COMPONENT), "open", n > SIPHON || gone >= 1.5 ? 1.0f : 0.0f, NULL);
+	g_object_set (part (works, "Siphon", LRG_TYPE_PIPE_COMPONENT), "open", n > SIPHON || gone >= 1.0 ? 1.0f : 0.0f, NULL);
 	g_object_set (part (works, "Main", LRG_TYPE_LIQUID_SOURCE_COMPONENT), "rate", n >= FLOOD && n <= VALVE && !works->full ? 1.2f : 0.0f, NULL);
 	g_object_set (part (works, "Vent", LRG_TYPE_PIPE_COMPONENT), "open", n > VALVE || (n == VALVE && gone >= 2.0) ? 1.0f : 0.0f, NULL);
 	g_object_set (part (works, "Oil", LRG_TYPE_BOND_SOURCE_COMPONENT), "rate", n == OIL && gone < 1.3 ? 3500.0f : 0.0f, "lit",
@@ -589,12 +598,16 @@ load_font (gint size)
 		"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
 	};
 	Font  font = GetFontDefault ();
+	int   letters[224];
 	guint i;
 
+	/* Latin, for the sign of a degree */
+	for (i = 0; i < G_N_ELEMENTS (letters); i++)
+		letters[i] = (int) i + 32;
 	for (i = 0; i < G_N_ELEMENTS (places); i++)
 		if (g_file_test (places[i], G_FILE_TEST_EXISTS))
 		{
-			font = LoadFontEx (places[i], size, NULL, 0);
+			font = LoadFontEx (places[i], size, letters, G_N_ELEMENTS (letters));
 			break;
 		}
 	SetTextureFilter (font.texture, TEXTURE_FILTER_BILINEAR);

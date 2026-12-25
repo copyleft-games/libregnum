@@ -186,7 +186,7 @@ nodes:
   - name: Bell rim
     guid: b3000000-0000-4000-8000-00000000001e
     transform: {location: [2, 3.92, -0.3]}
-    visual: {kind: primitive, primitive: cylinder, material: yellow.rmat, params: {radius: 0.68, height: 0.06}}
+    visual: {kind: mesh_asset, asset: bell-rim.mesh.yaml, material: yellow.rmat}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Bell top
@@ -260,7 +260,7 @@ nodes:
   - name: Bench high
     guid: b3000000-0000-4000-8000-00000000002c
     transform: {location: [10.9, 0.425, 0]}
-    visual: {kind: primitive, primitive: cube, material: bench.texture.yaml, params: {size_x: 1.2, size_y: 1.35, size_z: 1.2}}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 1.2, size_y: 1.35, size_z: 1.2}}
     components:
       - {type: air-surface3d, props: {material: wood}}
   - name: Tank glass F
@@ -571,5 +571,149 @@ nodes:
     guid: b3000000-0000-4000-8000-000000000112
     transform: {location: [11.8, 5.16, 1.2]}
     visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.24, height: 0.16}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 1
+    guid: b3000000-0000-4000-8000-000000000113
+    transform: {location: [10.5, 1.5, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.8, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 2
+    guid: b3000000-0000-4000-8000-000000000114
+    transform: {location: [10.5, 1.5, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.8, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 3
+    guid: b3000000-0000-4000-8000-000000000115
+    transform: {location: [11.3, 1.5, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.8, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 4
+    guid: b3000000-0000-4000-8000-000000000116
+    transform: {location: [11.3, 1.5, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.8, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 5
+    guid: b3000000-0000-4000-8000-000000000117
+    transform: {location: [10.9, 1.1, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 6
+    guid: b3000000-0000-4000-8000-000000000118
+    transform: {location: [10.9, 1.1, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 7
+    guid: b3000000-0000-4000-8000-000000000119
+    transform: {location: [10.5, 1.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 8
+    guid: b3000000-0000-4000-8000-00000000011a
+    transform: {location: [11.3, 1.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 9
+    guid: b3000000-0000-4000-8000-00000000011b
+    transform: {location: [10.9, 1.9, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 10
+    guid: b3000000-0000-4000-8000-00000000011c
+    transform: {location: [10.9, 1.9, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 11
+    guid: b3000000-0000-4000-8000-00000000011d
+    transform: {location: [10.5, 1.9, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 12
+    guid: b3000000-0000-4000-8000-00000000011e
+    transform: {location: [11.3, 1.9, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 1
+    guid: b3000000-0000-4000-8000-00000000011f
+    transform: {location: [12.2, 0.2, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.9, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 2
+    guid: b3000000-0000-4000-8000-000000000120
+    transform: {location: [12.2, 0.2, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.9, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 3
+    guid: b3000000-0000-4000-8000-000000000121
+    transform: {location: [13, 0.2, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.9, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 4
+    guid: b3000000-0000-4000-8000-000000000122
+    transform: {location: [13, 0.2, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.9, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 5
+    guid: b3000000-0000-4000-8000-000000000123
+    transform: {location: [12.6, -0.25, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 6
+    guid: b3000000-0000-4000-8000-000000000124
+    transform: {location: [12.6, -0.25, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 7
+    guid: b3000000-0000-4000-8000-000000000125
+    transform: {location: [12.2, -0.25, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 8
+    guid: b3000000-0000-4000-8000-000000000126
+    transform: {location: [13, -0.25, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 9
+    guid: b3000000-0000-4000-8000-000000000127
+    transform: {location: [12.6, 0.65, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 10
+    guid: b3000000-0000-4000-8000-000000000128
+    transform: {location: [12.6, 0.65, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.818, size_y: 0.018, size_z: 0.018}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 11
+    guid: b3000000-0000-4000-8000-000000000129
+    transform: {location: [12.2, 0.65, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Can edge 12
+    guid: b3000000-0000-4000-8000-00000000012a
+    transform: {location: [13, 0.65, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.018, size_y: 0.018, size_z: 0.8}}
     components:
       - {type: air-surface3d, props: {solid: false}}
