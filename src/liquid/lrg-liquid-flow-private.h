@@ -101,6 +101,7 @@ typedef struct
 	gfloat   floor;
 	gdouble  area;       /* m2 */
 	gdouble  volume;
+	gdouble  sunk;       /* m3 of it that bodies there take and no liquid */
 	gfloat   room;       /* metres from the floor to the ceiling */
 	gboolean full;       /* up to the ceiling */
 	guint32 *mark;       /* what the visitor wants to know of it next time: 0 at first and after it has

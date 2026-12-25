@@ -796,6 +796,67 @@ test_reload (void)
 	}
 }
 
+/* A crate that is let down into the water of a closed room had its place in the room before:
+ * the water rises, and the air is pressed no more than it was.  And who drains the room gets
+ * the water in it, not that and the crate. */
+static void
+test_crate (void)
+{
+	static const gchar text[] =
+		"type: level\n"
+		"name: crate\n"
+		"nodes:\n"
+		WALL ("Floor", 0, -0.25, 0, 5, 0.5, 5)
+		WALL ("Wall 1", 2.25, 1.25, 0, 0.5, 2.5, 5)
+		WALL ("Wall 2", -2.25, 1.25, 0, 0.5, 2.5, 5)
+		WALL ("Wall 3", 0, 1.25, 2.25, 5, 2.5, 0.5)
+		WALL ("Wall 4", 0, 1.25, -2.25, 5, 2.5, 0.5)
+		WALL ("Roof", 0, 2.75, 0, 5, 0.5, 5)
+		"  - name: Air\n    transform: {location: [0, -1, 0]}\n    components:\n"
+		"      - {type: air-flow3d, props: {size-x: 8, size-y: 6, size-z: 8}}\n"
+		"  - name: Pond\n    transform: {location: [0, 1.25, 0]}\n    components:\n"
+		"      - {type: liquid3d, props: {size-x: 4.5, size-y: 3.4, size-z: 4.5, cell: 0.25}}\n"
+		"  - name: Spring\n    transform: {location: [0, 0.05, 0]}\n    components:\n"
+		"      - {type: liquid-source3d, props: {fill: 1.2, radius: 0.3}}\n"
+		"  - name: Bond\n    components:\n      - {type: bond3d}\n"
+		"  - name: Crate\n    transform: {location: [0, 2, 0]}\n    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: kinematic, mass: 3000}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 0.7, half-extent-y: 0.4, half-extent-z: 0.7}}\n";
+	g_autoptr(LrgWorld3D) world = load (text);
+	const gfloat          high[3] = { -1.3f, 2.3f, -1.3f };
+	const gfloat          beside[3] = { 1.4f, 0.5f, 1.4f };
+	const gfloat          middle[3] = { 0.0f, 0.3f, 0.0f };
+	LrgLiquidSample       water;
+	LrgAirSample          air;
+	gdouble               pressure;
+	gdouble               volume;
+	gfloat                surface;
+	guint                 i;
+
+	lrg_world3d_step (world, STEP);
+	(void) lrg_liquid_component_prepare (part (world, "Pond", LRG_TYPE_LIQUID_COMPONENT));
+	run (world, 1.0);
+	g_assert_true (lrg_air_flow_sample (flow_of (world), high, &air));
+	g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (water_of (world)), beside, &water));
+	pressure = air.pressure;
+	surface = water.surface;
+	for (i = 0; i < 360; i++)
+	{
+		lrg_entity3d_set_position_xyz (lrg_world3d_find_by_name (world, "Crate"), 0.0f, 2.0f - 1.55f * (gfloat) (i + 1u) / 360.0f, 0.0f);
+		lrg_world3d_step (world, STEP);
+		g_assert_true (lrg_air_flow_sample (flow_of (world), high, &air));
+		g_assert_cmpfloat (fabs (air.pressure - pressure), <, 60.0);
+	}
+	run (world, 4.0);
+	g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (water_of (world)), beside, &water));
+	/* 1.568 m3 on 16 m2 */
+	g_test_message ("%.0f Pa, %.0f before; the water %+.3f m", air.pressure, pressure, (gdouble) (water.surface - surface));
+	g_assert_cmpfloat_with_epsilon (water.surface - surface, 1.568f / 16.0f, 0.01f);
+	volume = lrg_liquid_flow_get_volume (water_of (world));
+	g_assert_cmpfloat (-lrg_liquid_flow_add_volume (water_of (world), middle, 20.0f, -1000.0f, NULL), <=, volume + 1e-3);
+	g_assert_cmpfloat (lrg_liquid_flow_get_volume (water_of (world)), >, -1e-6);
+}
+
 /* All of it comes and goes in any order. */
 static void
 test_comes_and_goes (void)
@@ -842,6 +903,7 @@ main (int   argc,
 	g_test_add_func ("/air/world/hatch", test_hatch);
 	g_test_add_func ("/air/world/hold", test_hold);
 	g_test_add_func ("/air/world/reload", test_reload);
+	g_test_add_func ("/air/world/crate", test_crate);
 	g_test_add_func ("/air/world/comes-and-goes", test_comes_and_goes);
 	return g_test_run ();
 }
