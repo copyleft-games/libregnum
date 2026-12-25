@@ -33,6 +33,7 @@
 #include "lrg-editor-materials-panel.h"
 #include "lrg-editor-weight-panel.h"
 #include "lrg-editor-bench-panel.h"
+#include "../../ui/lrg-dock-area-private.h"
 #include "lrg-editor-bake-panel.h"
 #include "lrg-editor-physics-panel.h"
 #include "lrg-editor-mixer-panel.h"
@@ -398,6 +399,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 	gpointer       key;
 	guint          i;
 
+	_lrg_dock_area_hold (dock);
 	for (l = docked; l != NULL; l = l->next)
 		lrg_dock_area_remove_panel (dock, l->data);
 	g_list_free (docked);
@@ -414,6 +416,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 	 * be the front tab. Hierarchy stays in front; Scenes is one click away. */
 	lrg_dock_area_present_panel (dock, panel (self, "hierarchy"));
 	lrg_dock_area_present_panel (dock, panel (self, "viewport"));
+	_lrg_dock_area_let_go (dock);
 }
 
 gboolean

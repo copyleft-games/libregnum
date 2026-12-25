@@ -49,7 +49,7 @@
 #include <gio/gio.h>
 #include <yaml-glib.h>
 
-#include "lrg-dock-area.h"
+#include "lrg-dock-area-private.h"
 #include "lrg-canvas.h"
 #include "../paint/lrg-paint-icons.h"
 #include "../tween/lrg-spring.h"
@@ -272,6 +272,8 @@ struct _LrgDockArea
 	gfloat         min_panel_size;
 	gboolean       allow_floating;
 	gboolean       in_layout;
+	guint          held;           /* _lrg_dock_area_hold() */
+	gboolean       held_change;
 
 	/* Hover */
 	LrgDockPanel  *hot_panel;
@@ -1664,9 +1666,29 @@ tree_changed (LrgDockArea *self)
 	self->drop.kind = DROP_NONE;
 
 	lrg_widget_queue_layout (LRG_WIDGET (self));
+	if (self->held > 0)
+	{
+		self->held_change = TRUE;
+		return;
+	}
 	if (!self->in_layout)
 		lrg_container_layout_children (LRG_CONTAINER (self));
 	g_signal_emit (self, signals[SIGNAL_LAYOUT_CHANGED], 0);
+}
+
+void
+_lrg_dock_area_hold (LrgDockArea *self)
+{
+	self->held++;
+}
+
+void
+_lrg_dock_area_let_go (LrgDockArea *self)
+{
+	if (--self->held > 0 || !self->held_change)
+		return;
+	self->held_change = FALSE;
+	tree_changed (self);
 }
 
 /* forget_panel: the panel left the area; drop every reference to it */
