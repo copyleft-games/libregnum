@@ -42,6 +42,16 @@ G_GNUC_INTERNAL void            _lrg_liquid_box_find     (LiquidBox      *self,
                                                           guint           slots);
 G_GNUC_INTERNAL void            _lrg_liquid_box_open     (LiquidBox      *self);
 
+/* A program for @count things in groups of 64, that takes their numbers from
+ * LIQUID_ITEM.  A driver need not run more than 65535 groups in a row, so there
+ * are rows of them. */
+#define LIQUID_ROW  (8192)
+#define LIQUID_ITEM "int(gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * 524288u)"
+
+G_GNUC_INTERNAL void            _lrg_liquid_run_items    (LrgGpuCompute  *compute,
+                                                          LrgGpuProgram  *program,
+                                                          guint           count);
+
 G_GNUC_INTERNAL void            _lrg_liquid_box_run      (LiquidBox      *self,
                                                           LrgGpuCompute  *compute,
                                                           LrgGpuProgram  *program,

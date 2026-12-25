@@ -117,6 +117,7 @@
 	"		grains += carried[i] / m.x;\n" \
 	"		packing = m.w;\n" \
 	"	}\n" \
+	"	density = max(density, 1.0);\n" \
 	"	if (grains > 0.0) thick -= 2.5 * packing * log(max(1.0 - grains / packing, 0.02));\n" \
 	"	if (yield > 0.0) thick = 2.0 * log(exp(0.5 * thick) + sqrt(yield / (shear + 1e-3)));\n" \
 	"	return vec3(density / liquid[0].a.x, min(thick, 13.815510558), tension);\n" \
@@ -130,7 +131,7 @@ static const gchar mix_put_glsl[] =
 	"layout(std430, binding = 2) writeonly buffer Loads { vec4 load[]; };\n"
 	"uniform int count;\n"
 	"void main() {\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (i >= count) return;\n"
 	"	load[fresh[i].slot.x * 2] = fresh[i].share;\n"
 	"	load[fresh[i].slot.x * 2 + 1] = fresh[i].rest;\n"
@@ -143,7 +144,7 @@ static const gchar mix_fill_glsl[] =
 	MIX_PARTICLES
 	"layout(std430, binding = 2) writeonly buffer Loads { vec4 load[]; };\n"
 	"void main() {\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (i >= slots || p[i].a.w < 0.0) return;\n"
 	"	int k = int(p[i].a.w);\n"
 	"	vec4 s = vec4(0.0);\n"
@@ -173,7 +174,7 @@ static const gchar mix_count_glsl[] =
 	MIX_PARTICLES
 	"layout(std430, binding = 1) buffer Counts { int count[]; };\n"
 	"void main() {\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (i >= slots || p[i].a.w < 0.0) return;\n"
 	"	atomicAdd(count[at(cell_of(p[i].a.xyz)) * 4 + phase_of(p[i].a.w)], 1);\n"
 	"}\n";
@@ -196,7 +197,7 @@ static const gchar mix_sum_glsl[] =
 	"	}\n"
 	"}\n"
 	"void main() {\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (i >= slots || p[i].a.w < 0.0) return;\n"
 	"	int k = at(cell_of(p[i].a.xyz));\n"
 	"	ivec4 c = count[k];\n"
@@ -244,7 +245,7 @@ static const gchar mix_drift_glsl[] =
 	"layout(std430, binding = 2) readonly buffer Parts { vec4 part[]; };\n"
 	"layout(std430, binding = 3) writeonly buffer Drifts { vec4 drift[]; };\n"
 	"void main() {\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (i >= slots) return;\n"
 	"	drift[i] = vec4(0.0);\n"
 	"	if (p[i].a.w < 0.0) return;\n"
@@ -435,7 +436,7 @@ static const gchar mix_load_glsl[] =
 	"layout(std430, binding = 2) readonly buffer Means { Mean mean[]; };\n"
 	"layout(std430, binding = 3) buffer Loads { vec4 load[]; };\n"
 	"void main() {\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (i >= slots || p[i].a.w < 0.0) return;\n"
 	"	int k = at(cell_of(p[i].a.xyz));\n"
 	"	Mean m = mean[k];\n"
@@ -481,20 +482,37 @@ static const gchar mix_gift_glsl[] =
 	"layout(std430, binding = 3) buffer Loads { vec4 load[]; };\n"
 	"uniform int pass_;\n"
 	"uniform int gifts;\n"
+	"uniform float fine;\n"      /* a whole particle's room, in the whole numbers that are added up */
+	"int room_for(int m, float there) { return int(floor(clamp(1.0 - there / (matter[m].a.x * matter[m].a.w), 0.0, 1.0) * fine)); }\n"
 	"void main() {\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (pass_ == 2) {\n"
 	"		if (i < gifts && gift[i].state.x == 1 && gift[i].state.y > 0) gift[i].state.x = 2;\n"
 	"		return;\n"
 	"	}\n"
 	"	if (i >= slots || p[i].a.w < 0.0) return;\n"
+	"	vec4 first = load[i * 2 + 1];\n"
 	"	for (int g = 0; g < gifts; g++) {\n"
 	"		if (gift[g].state.x != 1 || distance(p[i].a.xyz, gift[g].place.xyz) > gift[g].place.w) continue;\n"
-	"		if (pass_ == 0) { atomicAdd(gift[g].state.y, 1); continue; }\n"
-	"		float much = gift[g].what.y / (float(gift[g].state.y) * dx * dx * dx / 8.0);\n"
 	"		int m = int(gift[g].what.x);\n"
+	"		if (pass_ == 0) {\n"
+	"			atomicAdd(gift[g].state.y, 1);\n"
+	"			if (m < 0) continue;\n"
+	"			int k = room_for(m, first[m]);\n"
+	"			atomicAdd(gift[g].state.z, k);\n"
+	"			atomicMin(gift[g].state.w, k);\n"
+	"			continue;\n"
+	"		}\n"
+	"		float much = gift[g].what.y / (float(gift[g].state.y) * dx * dx * dx / 8.0);\n"
 	"		vec4 rest = load[i * 2 + 1];\n"
-	"		if (m >= 0) rest[m] = max(rest[m] + much, 0.0);\n"
+	"		if (m >= 0) {\n"
+	"			float most = matter[m].a.x * matter[m].a.w;\n"
+	"			if (much > float(gift[g].state.w) / fine * most)\n"
+	"				much = gift[g].state.z > 0 ? float(room_for(m, first[m])) *\n"
+	"				       min(gift[g].what.y / (float(gift[g].state.z) * dx * dx * dx / 8.0), most / fine) : 0.0;\n"
+	/* others of this step may have filled it by now */
+	"			rest[m] = much > 0.0 ? max(rest[m], min(rest[m] + much, most)) : max(rest[m] + much, 0.0);\n"
+	"		}\n"
 	"		else {\n"
 	"			float t;\n"
 	"			float room;\n"

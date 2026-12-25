@@ -54,8 +54,16 @@ if (lrg_gpu_readback_is_ready (later))
 - Between two programs where the second reads what the first wrote there has to be a barrier (=LrgGpuBarrier=). Programs without one between them may overlap, which is faster.
 - An OpenGL ES driver may allow only 4 storage buffers a program, desktop ones at least 8, bound at 0 and up: =lrg_gpu_compute_get_max_buffers()=.
 - Drawing goes on as before: dispatching leaves no program bound. Everything belongs to the thread of its context.
+- OpenGL promises only 65535 work groups along an axis, and Mesa's llvmpipe allows no more. =lrg_gpu_compute_dispatch()= refuses more than the context allows with a critical message, where the driver would do nothing and say nothing: spread much work over two axes.
+- Everything made here belongs to its window. After =CloseWindow()= it does nothing any more, also when another window is open: it can be let go at any time, =lrg_gpu_buffer_get_gl_id()= and =lrg_gpu_texture3d_get_gl_id()= give 0, and a new =LrgGpuCompute= is needed. Which window it is gets marked in GLFW's user pointer of that window, unless the program keeps something of its own there.
 - In OpenGL ES a program can read and write only one-channel images (=r32f=, =r32ui=) at once.
 - Times: =lrg_gpu_compute_set_timing()= switches them on, then =lrg_gpu_compute_begin_timer()=, =lrg_gpu_compute_end_timer()= and, some frames later, =lrg_gpu_compute_get_time()=. The marks wait for the programs before them; plain timestamps do not on Intel's Mesa driver, where [[file:../debug/gpu-timer.org][LrgGpuTimer]] reads next to nothing for compute work.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: gpu-compute-checks
+:END:
+=tests/test-gpu-compute.c= does everything once without a window, on a thread of its own, in the window, and with OpenGL ES 3.1, which Mesa gives when =MESA_GL_VERSION_OVERRIDE=3.3= and =MESA_GLES_VERSION_OVERRIDE=3.1= are set; =tests/test-liquid-particles.c= and =tests/test-liquid-mix.c= run some liquids that way too. Without =LRG_TEST_REAL_GPU=1= it is all llvmpipe.
 
 ** API
 :PROPERTIES:
