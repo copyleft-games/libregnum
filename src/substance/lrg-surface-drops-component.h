@@ -81,7 +81,8 @@ LrgSurfaceDropsRenderer * lrg_surface_drops_component_get_renderer (LrgSurfaceDr
  * @surface: (nullable): its shape there
  * @layer: (nullable): the layer dry matter becomes, "mud" for %NULL
  *
- * lrg_surface_drops_set_condition(), also for drops that are made later.  When
+ * lrg_surface_drops_set_condition(), also for drops that are made later.  Without a
+ * call it joins the `condition3d` beside it, and is of its material.  When
  * nobody has looked for two seconds the condition takes all of the liquid over, and
  * the thing costs nothing here; it comes back when somebody looks.
  *

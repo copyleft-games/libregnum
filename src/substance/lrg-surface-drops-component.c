@@ -83,6 +83,7 @@ struct _LrgSurfaceDropsComponent
 	guint32                  id;
 	LrgConditionSurface     *shape;
 	gchar                   *layer;
+	gboolean                 found;       /* the condition3d beside it, not told by anybody */
 	gboolean                 resting;     /* the condition has it all */
 
 	GBytes                  *saved;       /* read before there was a mesh */
@@ -205,6 +206,9 @@ static void
 apply (LrgSurfaceDropsComponent *self)
 {
 	LrgEntity3D           *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent          *condition = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT) : NULL;
+	g_autofree gchar      *material = NULL;
+	gdouble                thickness = self->thickness;
 	const SurfaceDropsLaw *laws;
 	gboolean               known = FALSE;
 	guint                  n;
@@ -212,11 +216,16 @@ apply (LrgSurfaceDropsComponent *self)
 
 	if (self->drops == NULL || self->given)
 		return;
+	/* what it is made of, by itself or by the condition3d beside it */
 	if (self->material != NULL && *self->material != '\0')
+		material = g_strdup (self->material);
+	else if (condition != NULL)
+		g_object_get (condition, "material", &material, "thickness", &thickness, NULL);
+	if (material != NULL && *material != '\0')
 	{
-		known = lrg_surface_drops_set_material (self->drops, self->material, self->liquid, self->thickness);
+		known = lrg_surface_drops_set_material (self->drops, material, self->liquid, thickness);
 		if (!known)
-			g_warning ("surface-drops3d: there is no material \"%s\"", self->material);
+			g_warning ("surface-drops3d: there is no material \"%s\"", material);
 	}
 	/* a number that was typed in goes before that of the material */
 	if (!known || self->typed[0])
@@ -260,6 +269,48 @@ join (LrgSurfaceDropsComponent *self)
 {
 	if (self->drops != NULL)
 		lrg_surface_drops_set_condition (self->drops, self->store, self->id, self->shape, self->layer);
+}
+
+static void
+take_condition (LrgSurfaceDropsComponent *self,
+                LrgConditionStore        *store,
+                guint32                   id,
+                LrgConditionSurface      *surface,
+                const gchar              *layer)
+{
+	if (self->resting && self->drops != NULL)
+		(void) lrg_surface_drops_wake_from_condition (self->drops);
+	self->resting = FALSE;
+	g_set_object (&self->store, store);
+	g_set_object (&self->shape, surface);
+	self->id = id;
+	if (layer != self->layer)
+	{
+		g_free (self->layer);
+		self->layer = g_strdup (layer);
+	}
+	join (self);
+}
+
+/* The condition3d beside it, when nobody said another. */
+static void
+find_condition (LrgSurfaceDropsComponent *self,
+                LrgEntity3D              *entity)
+{
+	LrgComponent        *c;
+	LrgConditionSurface *surface = NULL;
+	LrgConditionStore   *store;
+
+	if (self->given || (self->store != NULL && !self->found))
+		return;
+	c = lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT);
+	store = c != NULL ? _lrg_condition_component_get_place (LRG_CONDITION_COMPONENT (c), &surface) : NULL;
+	if (store == self->store)
+		return;
+	self->found = store != NULL;
+	/* its dry matter is a layer of its name, if there is one: blood */
+	take_condition (self, store, store != NULL ? lrg_condition_component_get_id (LRG_CONDITION_COMPONENT (c)) : 0, surface,
+	                store != NULL && lrg_condition_kinds_find_layer (lrg_condition_store_get_kinds (store), self->liquid) >= 0 ? self->liquid : NULL);
 }
 
 static void
@@ -614,6 +665,7 @@ lrg_surface_drops_component_late_update (LrgComponent *component,
 	ensure_drops (self, entity);
 	if (self->drops == NULL)
 		return;
+	find_condition (self, entity);
 	if (self->resting)
 	{
 		if (self->unseen > REST)
@@ -1204,15 +1256,8 @@ lrg_surface_drops_component_set_condition (LrgSurfaceDropsComponent *self,
 	g_return_if_fail (LRG_IS_SURFACE_DROPS_COMPONENT (self));
 	g_return_if_fail (store == NULL || LRG_IS_CONDITION_STORE (store));
 	g_return_if_fail (surface == NULL || LRG_IS_CONDITION_SURFACE (surface));
-	if (self->resting && self->drops != NULL)
-		(void) lrg_surface_drops_wake_from_condition (self->drops);
-	self->resting = FALSE;
-	g_set_object (&self->store, store);
-	g_set_object (&self->shape, surface);
-	self->id = id;
-	g_free (self->layer);
-	self->layer = g_strdup (layer);
-	join (self);
+	self->found = FALSE;
+	take_condition (self, store, id, surface, layer);
 }
 
 /* ==========================================================================

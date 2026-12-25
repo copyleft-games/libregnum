@@ -11,6 +11,7 @@
 
 #include "lrg-surface-drops.h"
 #include "lrg-surface-drops-renderer.h"
+#include "lrg-condition-component.h"
 
 G_BEGIN_DECLS
 
@@ -30,6 +31,11 @@ typedef struct
 /* The triangles that have film or have drunk, as a list of corners.  @out grows. */
 G_GNUC_INTERNAL guint _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
                                                        GArray          *out);
+
+/* What remembers the thing a condition3d is on, NULL while nobody does; for the drops
+ * beside it. */
+G_GNUC_INTERNAL LrgConditionStore *_lrg_condition_component_get_place (LrgConditionComponent  *self,
+                                                                       LrgConditionSurface   **out_surface);
 
 /* Counts up whenever something may have changed. */
 G_GNUC_INTERNAL guint _lrg_surface_drops_get_serial   (LrgSurfaceDrops *self);
@@ -89,9 +95,11 @@ G_GNUC_INTERNAL void          _lrg_surface_drops_get_points (LrgSurfaceDrops *se
 G_GNUC_INTERNAL const gfloat *_lrg_surface_drops_get_place (LrgSurfaceDrops *self, guint i);
 G_GNUC_INTERNAL const gfloat *_lrg_surface_drops_get_normal (LrgSurfaceDrops *self, guint i);
 G_GNUC_INTERNAL void          _lrg_surface_drops_wet_point (LrgSurfaceDrops *self, guint i, gdouble volume, gdouble stain);
+G_GNUC_INTERNAL void          _lrg_surface_drops_leave (LrgSurfaceDrops *self, guint i, gdouble stain, gdouble volume);
 G_GNUC_INTERNAL void          _lrg_surface_drops_book (LrgSurfaceDrops *self, gdouble added, gdouble drunk, gdouble left,
                                                        gdouble stain_added, gdouble stain_left);
 G_GNUC_INTERNAL void          _lrg_surface_drops_flatten (LrgSurfaceDrops *self, const guint8 *which);
+G_GNUC_INTERNAL void          _lrg_surface_drops_press (LrgSurfaceDrops *self, const guint8 *which);
 /* what goes on with every advance, one of each function; without @data it ends */
 G_GNUC_INTERNAL void          _lrg_surface_drops_set_follow (LrgSurfaceDrops *self, SurfaceDropsFollowFunc func, gpointer data, GDestroyNotify destroy);
 G_GNUC_INTERNAL gpointer      _lrg_surface_drops_get_follow (LrgSurfaceDrops *self, SurfaceDropsFollowFunc func);

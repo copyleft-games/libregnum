@@ -674,9 +674,11 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-condition-kinds.h \
 	src/substance/lrg-condition-history.h \
 	src/substance/lrg-condition-surface.h \
+	src/substance/lrg-condition-settings.h \
 	src/substance/lrg-condition-traits.h \
 	src/substance/lrg-condition.h \
 	src/substance/lrg-condition-store.h \
+	src/substance/lrg-condition-component.h \
 	src/depth/lrg-sea-column.h \
 	src/depth/lrg-depth-ears.h \
 	src/depth/lrg-hull-wall.h \
@@ -1842,9 +1844,12 @@ SOURCES := \
 	src/substance/lrg-condition-kinds.c \
 	src/substance/lrg-condition-history.c \
 	src/substance/lrg-condition-surface.c \
+	src/substance/lrg-condition-flow.c \
+	src/substance/lrg-condition-settings.c \
 	src/substance/lrg-condition-traits.c \
 	src/substance/lrg-condition.c \
 	src/substance/lrg-condition-store.c \
+	src/substance/lrg-condition-component.c \
 	src/depth/lrg-sea-column.c \
 	src/depth/lrg-depth-ears.c \
 	src/depth/lrg-hull-wall.c \

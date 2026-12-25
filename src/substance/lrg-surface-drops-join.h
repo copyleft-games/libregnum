@@ -59,9 +59,11 @@ gboolean lrg_surface_drops_set_material (LrgSurfaceDrops *self,
  * - what the material drank goes into the channel `water`, and how wet it is there
  *   comes back, so a shirt that has dried drinks again;
  * - what is left where drops dried, or was filtered out of them, becomes @layer;
- * - what rain has put into the channel `film` there becomes film here.
+ * - water that lies on the thing (channel `film`) comes here and becomes beads, where
+ *   the material does not drink it; on cotton and wool the film from here goes there.
  *
- * What the condition has no room for stays in the film.
+ * What the condition has no room for stays here, and so does all of it while the
+ * part `soaking` is off for the thing.
  *
  * Since: 0.36
  */

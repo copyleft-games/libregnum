@@ -209,6 +209,7 @@ struct _LrgSurfaceDrops
 	guint8      *wet;          /* in the list */
 	guint8      *torn;         /* no film stays here: it draws together */
 	guint8      *under;        /* in the bath */
+	guint8      *pressed;      /* (nullable): something lies on it, and keeps a film together */
 	guint32     *wets;
 	guint        n_wets;
 	gdouble     *change;
@@ -2143,6 +2144,12 @@ step_film (LrgSurfaceDrops *self,
 				bead_at (self, i);
 			continue;
 		}
+		/* and so does what is held between two surfaces, as long as it is thin */
+		if (self->pressed != NULL && self->pressed[i] && h < 2e-4)
+		{
+			self->torn[i] = 0;
+			continue;
+		}
 		q = now_of (self, i);
 		for (k = 0; k < 3; k++)
 			g[k] = self->gravity[k] - q->a[k];
@@ -3915,6 +3922,16 @@ _lrg_surface_drops_wet_point (LrgSurfaceDrops *self,
 	self->serial++;
 }
 
+/* Dry matter that comes to a point: @stain kg, and that of so much of the liquid. */
+void
+_lrg_surface_drops_leave (LrgSurfaceDrops *self,
+                          guint            i,
+                          gdouble          stain,
+                          gdouble          volume)
+{
+	leave (self, i, stain, volume);
+}
+
 void
 _lrg_surface_drops_book (LrgSurfaceDrops *self,
                          gdouble          added,
@@ -3928,6 +3945,21 @@ _lrg_surface_drops_book (LrgSurfaceDrops *self,
 	self->left += left;
 	self->stain_added += stain_added;
 	self->stain_left += stain_left;
+}
+
+/* Something lies on the points for which @which is set, %NULL for on none. */
+void
+_lrg_surface_drops_press (LrgSurfaceDrops *self,
+                          const guint8    *which)
+{
+	if (which == NULL)
+	{
+		g_clear_pointer (&self->pressed, g_free);
+		return;
+	}
+	if (self->pressed == NULL)
+		self->pressed = g_new (guint8, self->n_points);
+	memcpy (self->pressed, which, self->n_points);
 }
 
 /* Drops on points for which @which is set, all for NULL, become film there. */
@@ -4411,6 +4443,7 @@ lrg_surface_drops_finalize (GObject *object)
 	g_free (self->wet);
 	g_free (self->torn);
 	g_free (self->under);
+	g_free (self->pressed);
 	g_free (self->wets);
 	g_free (self->change);
 	g_free (self->change_stain);

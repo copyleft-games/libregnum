@@ -262,7 +262,10 @@ test-weight-level /weight-level/shelf
 test-weight-level /weight-level/others
 test-weight-level /weight-level/condition
 test-weight-level /weight-level/library
-test-condition /condition/time/rust"
+test-condition /condition/time/rust
+test-condition-water /condition-water/drying
+test-condition-water /condition-water/soaking
+test-condition-water /condition-water/running"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

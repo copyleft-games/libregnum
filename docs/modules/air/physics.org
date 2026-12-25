@@ -908,8 +908,16 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Steel that is damp 4000 hours of its first year (C3) loses | ISO 9223, 25 to 50 um | 37.5 | 39.89 | +2.4 | 12 | um |
+| Steel that is damp 4000 hours of its first year loses | ISO 9223 equation 1, country | 21.9 | 25.07 | +3.2 | 4 | um |
 | Rust of ten years by that of the first, worked out in one step | ISO 9224, t^0.523 | 3.334 | 3.334 | +0.00026 | 0.01 |  |
 | Rust of twenty years, in ten steps more | the same | 4.791 | 4.791 | +0.00014 | 0.02 |  |
+| Wet cotton hung up at 20 C, 65 %, 0.1 m/s loses | Rossi and others 2025, measured, 1.6 +- 0.2 | 1.6 | 1.505 | -0.095 | 0.2 | g/(m2 min) |
+| Wet wool the same | Rossi and others 2025, measured, 1.6 +- 0.2 | 1.6 | 1.505 | -0.095 | 0.2 | g/(m2 min) |
+| Cotton with 87 g/m2 loses in the fourth quarter of an hour by the first | Chau and others 2018, a straight line | 1 | 1 | +0 | 0.05 |  |
+| A strip of cotton with its end in water has drunk after 5 minutes, by S t^1/2 | Philip 1957 | 1 | 1.039 | +0.039 | 0.06 |  |
+| That after 300 s by that after 75 s | Philip 1957, the root of the time | 2 | 1.925 | -0.075 | 0.15 |  |
+| A brick wall under water drinks in an hour | S t^1/2, S = 0.2 of the library | 12 | 12 | +0 | 0.01 | kg/m2 |
+| Film on a steel plate in 50 mm/h, 0.71 m below its top | Nusselt 1916, (3 nu q / g)^1/3, and what clings | 0.1653 | 0.1527 | -0.013 | 0.02 | mm |
+| Water that stands on a level steel plate | de Gennes, 2 lc sin (angle / 2) | 2.934 | 3.132 | +0.2 | 0.5 | mm |
 
 # END physics

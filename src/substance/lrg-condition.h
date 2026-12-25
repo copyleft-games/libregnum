@@ -20,6 +20,7 @@
 #include "lrg-condition-kinds.h"
 #include "lrg-condition-history.h"
 #include "lrg-condition-surface.h"
+#include "lrg-condition-settings.h"
 #include "lrg-condition-traits.h"
 
 G_BEGIN_DECLS
@@ -367,6 +368,43 @@ void lrg_condition_set_detail (LrgCondition *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_set_seed (LrgCondition *self,
                              guint32       seed);
+
+/**
+ * lrg_condition_set_settings:
+ * @self: an #LrgCondition
+ * @settings: (nullable): what is remembered, and how fast time works on it; %NULL for
+ *   all kinds there are, as fast as in life
+ *
+ * A kind that is switched off is neither added nor changed.  A store does this for
+ * its things.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_condition_set_settings (LrgCondition         *self,
+                                 LrgConditionSettings *settings);
+
+/**
+ * lrg_condition_set_pose:
+ * @self: an #LrgCondition
+ * @matrices: (nullable) (array): sixteen numbers for each part, a column after the
+ *   other as raylib and glTF have them: from where a point is on the shape as it was
+ *   made to where it is in the world
+ * @n_parts: 1 for something stiff; for a body the bones that
+ *   lrg_condition_surface_set_parts() counted
+ * @gravity: (nullable) (array fixed-size=3): m/s2 in the world, (0, -9.81, 0) without
+ *
+ * Says how it is held, so that water runs down and not to where its feet were.  The
+ * bones of a body are what its skin is moved with.  Without gravity water stays where
+ * it is.  What turned by less than 3 degrees since is left as it was.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_condition_set_pose (LrgCondition *self,
+                             const gfloat *matrices,
+                             guint         n_parts,
+                             const gfloat *gravity);
 
 /**
  * lrg_condition_get_memory:

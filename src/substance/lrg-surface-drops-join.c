@@ -21,6 +21,7 @@
 #define EVERY    (0.5)       /* s between two talks with the condition: who listens over the net hears each */
 #define PATCHES  (48)        /* most in one of them */
 #define SLICES   (8)         /* so many advances until every point was compared with what is under it */
+#define THIRSTY  (0.005)     /* kg/(m2 s^1/2): of what drinks faster the film on it is the condition's, too */
 #define FULL     (0.7)       /* cloth that has more of what it holds wets what it lies on */
 #define SQUEEZED (2e-5)      /* m of film that quite full cloth keeps on it; a guess */
 
@@ -205,6 +206,9 @@ take_film (LrgSurfaceDrops *self,
 	if (c == NULL || j->film < 0)
 		return 0.0;
 	_lrg_surface_drops_get_points (self, &p);
+	/* cotton and wool: what lies on them goes in, and is not seen as beads */
+	if (p.uptake >= THIRSTY && j->film != j->water)
+		return 0.0;
 	all = lrg_condition_get (c, (guint) j->film) * lrg_condition_get_area (c);
 	if (!(all > 1e-9))
 		return 0.0;
@@ -292,6 +296,19 @@ give_water (LrgSurfaceDrops *self,
 	c = lrg_condition_store_look (j->store, j->id);
 	if (c == NULL)
 		return;
+	{
+		/* a condition for which soaking is off takes nothing: then it is kept here */
+		gdouble asked = 0.0;
+		gdouble took = 0.0;
+
+		for (i = 0; i < n; i++)
+		{
+			asked += j->patches[i].amount;
+			took += j->patches[i].amount * j->patches[i].took;
+		}
+		if (asked > 0.0 && took <= 0.0)
+			return;
+	}
 	for (i = 0; i < p.n; i++)
 	{
 		const Patch *t = &j->patches[j->patch[i]];
@@ -337,6 +354,51 @@ give_water (LrgSurfaceDrops *self,
 	memcpy (j->known, p.soaked, sizeof (gfloat) * p.n);
 }
 
+/* The film here goes over, as much of it as finds room. */
+static gdouble
+give_film (LrgSurfaceDrops *self,
+           Joint           *j)
+{
+	SurfacePoints p;
+	gdouble       went = 0.0;
+	gdouble       dirt = 0.0;
+	guint         n;
+	guint         i;
+
+	_lrg_surface_drops_get_points (self, &p);
+	for (i = 0; i < p.n; i++)
+	{
+		j->amounts[i] = p.film[i] * p.density;
+		j->seconds[i] = j->layer >= 0 ? p.stain[i] + p.film[i] * p.solids : 0.0;
+	}
+	n = gather (j, &p);
+	for (i = 0; i < n; i++)
+	{
+		Patch        *t = &j->patches[i];
+		const gdouble wet = t->amount * (1.0 - p.solids / p.density);
+
+		t->took = wet > 0.0 ? give (j, j->film, t, wet) : 0.0;
+		if (t->second * t->took > 0.0)
+			lrg_condition_store_add_layer (j->store, j->id, (guint) j->layer, t->at, t->radius, t->second * t->took, 1.0);
+	}
+	for (i = 0; i < p.n; i++)
+	{
+		const gdouble share = j->amounts[i] > 0.0 ? j->patches[j->patch[i]].took : 0.0;
+
+		if (share <= 0.0)
+			continue;
+		went += share * p.film[i];
+		p.film[i] -= share * p.film[i];
+		if (j->layer >= 0)
+		{
+			dirt += share * p.stain[i];
+			p.stain[i] -= share * p.stain[i];
+		}
+	}
+	_lrg_surface_drops_book (self, 0.0, 0.0, went, 0.0, dirt);
+	return went;
+}
+
 static void
 follow_condition (LrgSurfaceDrops *self,
                   gdouble          dt,
@@ -349,7 +411,15 @@ follow_condition (LrgSurfaceDrops *self,
 		return;
 	j->since = 0.0;
 	give_water (self, j);
-	(void) take_film (self, j);
+	{
+		SurfacePoints p;
+
+		_lrg_surface_drops_get_points (self, &p);
+		if (p.uptake >= THIRSTY && j->film >= 0 && j->film != j->water)
+			(void) give_film (self, j);
+		else
+			(void) take_film (self, j);
+	}
 }
 
 void
@@ -406,12 +476,7 @@ lrg_surface_drops_set_condition (LrgSurfaceDrops     *self,
 gdouble
 lrg_surface_drops_rest_in_condition (LrgSurfaceDrops *self)
 {
-	Joint        *j;
-	SurfacePoints p;
-	gdouble       went = 0.0;
-	gdouble       dirt = 0.0;
-	guint         n;
-	guint         i;
+	Joint *j;
 
 	g_return_val_if_fail (LRG_IS_SURFACE_DROPS (self), 0.0);
 	j = _lrg_surface_drops_get_follow (self, follow_condition);
@@ -419,38 +484,7 @@ lrg_surface_drops_rest_in_condition (LrgSurfaceDrops *self)
 		return 0.0;
 	give_water (self, j);
 	_lrg_surface_drops_flatten (self, NULL);
-	_lrg_surface_drops_get_points (self, &p);
-	for (i = 0; i < p.n; i++)
-	{
-		j->amounts[i] = p.film[i] * p.density;
-		j->seconds[i] = j->layer >= 0 ? p.stain[i] + p.film[i] * p.solids : 0.0;
-	}
-	n = gather (j, &p);
-	for (i = 0; i < n; i++)
-	{
-		Patch        *t = &j->patches[i];
-		const gdouble wet = t->amount * (1.0 - p.solids / p.density);
-
-		t->took = wet > 0.0 ? give (j, j->film, t, wet) : 0.0;
-		if (t->second * t->took > 0.0)
-			lrg_condition_store_add_layer (j->store, j->id, (guint) j->layer, t->at, t->radius, t->second * t->took, 1.0);
-	}
-	for (i = 0; i < p.n; i++)
-	{
-		const gdouble share = j->amounts[i] > 0.0 ? j->patches[j->patch[i]].took : 0.0;
-
-		if (share <= 0.0)
-			continue;
-		went += share * p.film[i];
-		p.film[i] -= share * p.film[i];
-		if (j->layer >= 0)
-		{
-			dirt += share * p.stain[i];
-			p.stain[i] -= share * p.stain[i];
-		}
-	}
-	_lrg_surface_drops_book (self, 0.0, 0.0, went, 0.0, dirt);
-	return went;
+	return give_film (self, j);
 }
 
 gdouble
@@ -501,6 +535,7 @@ layer_free (gpointer data)
 {
 	Layer *l = data;
 
+	_lrg_surface_drops_press (l->under, NULL);
 	g_object_unref (l->under);
 	g_hash_table_unref (l->places);
 	g_free (l->match);
@@ -605,6 +640,20 @@ pour (LrgSurfaceDrops *from,
 }
 
 static void
+cover (Layer *l,
+       guint  n,
+       guint  n_under)
+{
+	guint i;
+
+	memset (l->covered, 0, n_under);
+	for (i = 0; i < n; i++)
+		if (l->match[i] >= 0)
+			l->covered[l->match[i]] = 1;
+	_lrg_surface_drops_press (l->under, l->covered);
+}
+
+static void
 follow_under (LrgSurfaceDrops *self,
               gdouble          dt,
               gpointer         data)
@@ -625,12 +674,9 @@ follow_under (LrgSurfaceDrops *self,
 	if (l->slice == 0)
 	{
 		sort_places (l, &u);
-		memset (l->covered, 0, u.n);
-		for (i = 0; i < c.n; i++)
-			if (l->match[i] >= 0)
-				l->covered[l->match[i]] = 1;
-		_lrg_surface_drops_flatten (l->under, l->covered);
+		cover (l, c.n, u.n);
 	}
+	_lrg_surface_drops_flatten (l->under, l->covered);
 	for (i = l->slice; i < c.n; i += SLICES)
 	{
 		const gint32  k = l->match[i] = find_under (l, _lrg_surface_drops_get_place (self, i));
@@ -646,8 +692,14 @@ follow_under (LrgSurfaceDrops *self,
 			const gdouble had = c.soaked[i];
 			const gdouble want = MIN (sqrt (had * had + c.uptake * c.uptake * h), c.capacity) - had;
 			const gdouble take = MIN (want * area / c.density, u.film[k]);
+			const gdouble dirt = u.stain[k] * take / u.film[k];
 
-			pour (l->under, &u, (guint) k, self, i, take);
+			u.film[k] -= take;
+			u.stain[k] -= dirt;
+			c.soaked[i] += (gfloat) (take * c.density / area);
+			_lrg_surface_drops_book (l->under, 0.0, 0.0, take, 0.0, dirt);
+			_lrg_surface_drops_book (self, take, take, 0.0, dirt, 0.0);
+			_lrg_surface_drops_leave (self, i, dirt, take);
 		}
 		if (full > FULL && c.uptake > 0.0)
 		{
@@ -705,6 +757,7 @@ lrg_surface_drops_set_under (LrgSurfaceDrops *self,
 	sort_places (l, &u);
 	for (i = 0; i < c.n; i++)
 		l->match[i] = find_under (l, _lrg_surface_drops_get_place (self, i));
+	cover (l, c.n, u.n);
 	_lrg_surface_drops_set_follow (self, follow_under, l, layer_free);
 }
 

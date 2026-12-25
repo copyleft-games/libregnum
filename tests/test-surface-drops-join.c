@@ -213,6 +213,21 @@ test_condition (void)
 	gdouble                        back;
 	guint                          i;
 
+	/* off: nobody takes anything over, and it is all kept here */
+	{
+		g_autoptr(LrgSurfaceDrops) alone = lrg_surface_drops_new (mesh, NULL, 0.012f, 3000, NULL);
+		const gfloat               at[3] = { 0.0f, 0.0f, 0.0f };
+
+		g_assert_true (lrg_surface_drops_set_material (alone, "cotton", NULL, 4e-4));
+		lrg_surface_drops_set_condition (alone, store, 1, shape, NULL);
+		g_assert_true (lrg_surface_drops_add (alone, at, 0.01f, 40e-9, NULL, 0.0f));
+		run (alone, 3.0);
+		lrg_surface_drops_get_totals (alone, &t);
+		g_assert_cmpfloat (t.drunk, >, 10e-9);
+		g_assert_cmpfloat (lrg_surface_drops_rest_in_condition (alone), ==, 0.0);
+		check_sum (alone);
+	}
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "soaking", LRG_SUBSTANCE_SWITCH_ON);
 	memset (&shirt, 0, sizeof shirt);
 	shirt.surface = shape;
 	g_assert_true (lrg_condition_traits_init (&shirt.traits, NULL, (gpointer) "cotton", 4e-4));
@@ -234,12 +249,12 @@ test_condition (void)
 	c = lrg_condition_store_look (store, 1);
 	there = lrg_condition_get (c, (guint) water) * lrg_condition_get_area (c);
 	lrg_surface_drops_get_totals (d, &t);
-	/* what the condition gave back came a second time */
-	all = (t.drunk - t.added) * lrg_surface_drops_get_liquid (d)->density + came;
+	/* what lies on cotton is the condition's too */
+	there += lrg_condition_get (c, (guint) lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_FILM)) * lrg_condition_get_area (c);
+	all = (t.drunk + t.left) * lrg_surface_drops_get_liquid (d)->density;
 	g_test_message ("%.3f g came; %.3f g are in the cotton, %.3f g on it, %.3f g fell; mud %.3f mg", came * 1e3, there * 1e3, (t.drops + t.film) * 998.2e3,
 	                t.left * 998.2e3, 1e6 * lrg_condition_get_layer (c, 0, -1, NULL, NULL) * lrg_condition_get_area (c));
-	/* a square centimetre of it holds 25 of the 40 ul of a drop */
-	g_assert_cmpfloat (there, >, 0.3 * came);
+	g_assert_cmpfloat (there, >, 0.9 * came);
 	g_assert_cmpfloat (fabs (all - there), <, 1e-3 * all);
 	g_assert_cmpint (mud, >=, 0);
 	{
@@ -256,15 +271,11 @@ test_condition (void)
 
 	/* a waxed one keeps it on it */
 	{
-		static const LrgConditionChannel on = { "film", "kg/m2", 0.0, 1000.0, 0.0, 1e-4, FALSE, FALSE, LRG_CONDITION_LAW_NONE, 0.0 };
 		g_autoptr(LrgSurfaceDrops) w = lrg_surface_drops_new (mesh, NULL, 0.012f, 3000, NULL);
 		LrgSurfaceDropsTotals      s;
 		gdouble                    before;
 		gdouble                    after;
 
-		/* water that lies on a thing apart from that in it */
-		if (lrg_condition_kinds_find_channel (kinds, "film") < 0)
-			g_assert_cmpint (lrg_condition_kinds_add_channel (kinds, &on, NULL, NULL, NULL, NULL), >=, 0);
 		lrg_condition_store_remove (store, 1, TRUE);
 		g_assert_true (lrg_condition_traits_init (&shirt.traits, NULL, (gpointer) "waxed-cotton", 4e-4));
 		lrg_condition_store_add (store, 1, &shirt);
@@ -290,6 +301,7 @@ test_condition (void)
 		check_sum (w);
 		g_assert_cmpfloat (lrg_surface_drops_get_condition_temperature (w), >, 250.0);
 	}
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "soaking", LRG_SUBSTANCE_SWITCH_UNSAID);
 	lrg_surface_drops_set_condition (d, NULL, 0, NULL, NULL);
 	g_assert_true (isnan (lrg_surface_drops_get_condition_temperature (d)));
 	g_assert_cmpfloat (lrg_surface_drops_rest_in_condition (d), ==, 0.0);
@@ -308,6 +320,7 @@ test_sleeve (void)
 		g_autoptr(LrgMeshData)     cloth = new_wall (0.1f, turn == 2 ? 0.01f : 0.0008f);
 		g_autoptr(LrgSurfaceDrops) skin = lrg_surface_drops_new (arm, NULL, 0.006f, 2000, NULL);
 		g_autoptr(LrgSurfaceDrops) sleeve = lrg_surface_drops_new (cloth, NULL, 0.006f, 2000, NULL);
+		const gfloat               none[3] = { 0.0f, 0.0f, 0.0f };
 		LrgSurfaceDropsTotals      t[2];
 		gdouble                    all;
 		guint                      i;
@@ -315,6 +328,9 @@ test_sleeve (void)
 		lrg_surface_drops_set_angles (skin, 80.0, 40.0);
 		lrg_surface_drops_set_soaking (sleeve, 0.05, 0.25);
 		lrg_surface_drops_set_under (sleeve, skin, 0.002);
+		/* or it would run together at the lower edge */
+		lrg_surface_drops_set_gravity (skin, none);
+		lrg_surface_drops_set_gravity (sleeve, none);
 		if (turn == 1)
 			lrg_surface_drops_add_film (sleeve, NULL, 0.0f, 0.00024, 0.0f);
 		else
@@ -336,7 +352,7 @@ test_sleeve (void)
 		if (turn == 0)
 		{
 			g_assert_cmpfloat (lrg_surface_drops_get_touching (sleeve), >, 0.95);
-			g_assert_cmpfloat (t[1].drunk, >, 0.8 * all);
+			g_assert_cmpfloat (t[1].drunk, >, 0.95 * all);
 		}
 		else if (turn == 1)
 			g_assert_cmpfloat (t[0].film + t[0].drops, >, 1e-8);
