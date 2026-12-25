@@ -13,11 +13,8 @@ environment:
   ibl: {enabled: true, resolution: 256}
   ambient: {color: [0.50, 0.51, 0.54], intensity: 1.0}
   render_quality: {level: high, exposure_compensation: 0.0, dynamic_resolution: false}
+materials: {weight: on, friction: on, fillings: on, sinking: on, impacts: on}
 nodes:
-  - name: Rules
-    guid: f1000000-0000-4000-8000-000000000000
-    components:
-      - {type: weight-settings3d, props: {weight: true, touching: true, moving: true, impacts: true}}
   - name: Sun
     guid: f1000000-0000-4000-8000-000000000001
     transform: {rotation: [-0.95, 0.55, 0]}
@@ -29,13 +26,13 @@ nodes:
   - name: Floor
     guid: f1000000-0000-4000-8000-000000000003
     transform: {location: [0, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.50, 0.33, 0.19, 1.0], roughness: 0.55}, params: {size_x: 40, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.27, 0.22, 0.18, 1.0], roughness: 0.55}, params: {size_x: 40, size_y: 0.2, size_z: 8}}
     components:
       - {type: rigid-body3d, props: {body-kind: static}}
       - {type: collider3d, props: {kind: box, half-extent-x: 20, half-extent-y: 0.1, half-extent-z: 4}}
-      - {type: weight3d, props: {made-of: oak}}
+      - {type: weight3d, props: {made-of: oak 22 mm}}
       - {type: air-contacts3d}
   - name: Wall
     guid: f1000000-0000-4000-8000-000000000004
     transform: {location: [0, 2, -1.6]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.81, 0.79, 1.0], roughness: 0.95}, params: {size_x: 40, size_y: 4, size_z: 0.1}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.60, 0.65, 0.66, 1.0], roughness: 0.95}, params: {size_x: 40, size_y: 4, size_z: 0.1}}
