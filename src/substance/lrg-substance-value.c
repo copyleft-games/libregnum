@@ -258,6 +258,18 @@ read_numbers (SubstanceValue              *self,
 			curves++;
 			last = a;
 		}
+	if (g_strcmp0 (entry->value, "none") == 0)
+	{
+		/* it has none, whatever its class has: stone wool does not burn */
+		if (curves > 0)
+		{
+			g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE, "%s:%u: %s: \"none\" has no curve", where, entry->line, entry->name);
+			return FALSE;
+		}
+		self->base = self->plain = NAN;
+		self->text = g_strdup ("none");
+		return TRUE;
+	}
 	if (entry->value != NULL)
 	{
 		if (!lrg_substance_parse_number (entry->value, p->unit, &self->base, &local))
@@ -278,7 +290,7 @@ read_numbers (SubstanceValue              *self,
 				    !in_range (p, self->base * self->curves[a]->y[i], where, entry->line, error))
 					return FALSE;
 		}
-		if (curves == 0 && old != NULL && old->rule == NULL)
+		if (curves == 0 && old != NULL && old->rule == NULL && !isnan (old->base))
 		{
 			/* only a number: it changes with heat and water as before */
 			const gdouble share = _lrg_substance_value_curves (old, usual);
@@ -629,7 +641,7 @@ check_strengths (Build        *b,
 		return TRUE;
 	low = b->own[yield];
 	high = b->own[tensile];
-	if (low->plain <= high->plain * 1.0001)
+	if (!(low->plain > high->plain * 1.0001))
 		return TRUE;
 	if (low->origin == high->origin && low->origin == LRG_SUBSTANCE_ORIGIN_GIVEN)
 	{

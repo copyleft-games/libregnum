@@ -38,6 +38,8 @@ sources:                            # or all sources here, each with what it giv
 
 *Rules* begin with ~=~. They know =+ - * / ^=, brackets, =sqrt=, =exp=, =log=, =min=, =max= and the names of properties; put blanks round a minus, for names have dashes in them. A rule runs on the values in the state that is asked for.
 
+=none= says that a material does not have something its class or what it is based on has: =ignition-point: none= does not burn, =melting-point: none= falls apart first. It is then =NAN= for whoever asks.
+
 *Sources* that begin with =guess= mark a guess.
 
 ** Classes are files too
@@ -80,6 +82,6 @@ The first that has the name wins:
 :END:
 - 256 KiB and 512 properties a file, 64 points a curve, 32 materials in a chain of =based-on=, 8192 names of properties.
 - A rule that would ask more than 256 others is not worked out.
-- Old numbers of a material are kept as long as it lives, for threads that may still look at them: some 10 KB for each time it changes.
+- Old numbers of a material are kept as long as it lives, for threads that may still look at them: some 20 KB for each time it changes.
 - Saving loses comments.
 - A unit and a range for a property of your own come from code or a script, not from a file.

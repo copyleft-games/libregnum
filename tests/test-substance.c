@@ -501,6 +501,8 @@ test_refused (Fixture       *f,
               gconstpointer  data)
 {
 	g_autoptr(LrgSubstance) light = NULL;
+	g_autoptr(LrgSubstance) bare = NULL;
+	g_autofree gchar       *text = NULL;
 
 	refused (f, "", LRG_SUBSTANCE_ERROR_PARSE, "bad");
 	refused (f, "{", LRG_SUBSTANCE_ERROR_PARSE, "bad");
@@ -522,6 +524,15 @@ test_refused (Fixture       *f,
 	refused (f, "type: material\nclass: metal\n\"a b\": 3\n", LRG_SUBSTANCE_ERROR_PARSE, "no name of a property");
 	refused (f, "type: material\nclass: metal\ndensity: 3\nsources:\n  a book: stiffness\n", LRG_SUBSTANCE_ERROR_PARSE, "not in this file");
 	refused (f, "type: material\nclass: metal\ntitle: \"\xff\"\n", LRG_SUBSTANCE_ERROR_PARSE, "UTF-8");
+	/* "none" stands against class and rule, and against what it is based on */
+	bare = made_of (f, "type: material\nbased-on: steel\nstiffness: none\ntensile-strength: none\n");
+	g_assert_true (isnan (ask (bare, "stiffness")));
+	g_assert_true (isnan (lrg_substance_get_at (bare, handle ("stiffness"), 500, NAN, NAN)));
+	g_assert_true (isnan (ask (bare, "sound-speed")));
+	g_assert_cmpint (lrg_substance_get_origin (bare, handle ("stiffness")), ==, LRG_SUBSTANCE_ORIGIN_GIVEN);
+	text = lrg_substance_describe (bare, handle ("stiffness"));
+	g_assert_cmpstr (text, ==, "none");
+	CLOSE (ask (bare, "yield-strength"), 235e6, 1e-9);
 	/* unusual is allowed: lighter than air */
 	light = made_of (f, "type: material\nclass: metal\ndensity: 0.2\n");
 	g_assert_cmpfloat (ask (light, "density"), ==, 0.2);

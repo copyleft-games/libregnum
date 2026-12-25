@@ -18,7 +18,7 @@ conductivity: 0.027 W/(m K)
 heat-capacity: 1400 J/(kg K)
 expansion: 65e-6 1/K
 softening-point: 150 C
-melting-point: 271 C
+melting-point: none
 ignition-point: 378 C
 burning-heat: 16.3 MJ/kg
 char-share: 0.13
@@ -41,5 +41,5 @@ sources:
   "guess: little before it breaks": yield-strength
   "guess: as it is crushed": hardness
   "guess: used up to 120 C": softening-point
-  "guess: it never melts; here it falls apart (Lyon and Janssens table A-1)": melting-point
+  "guess: it never melts, it falls apart": melting-point
   guess: poisson-ratio, strain-at-break, toughness, sound-family, chunk-size, color

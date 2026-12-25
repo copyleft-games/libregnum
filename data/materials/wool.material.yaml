@@ -6,10 +6,10 @@ porosity: 0.75
 tensile-strength: { value: 15 MPa, wetness: { 0: 1, 0.3: 0.7 } }
 strain-at-break: 0.35
 friction: 0.35
-conductivity: { value: 0.045 W/(m K), wetness: { 0: 1, 1: 5 } }
-heat-capacity: 1360 J/(kg K)
-ignition-point: 590 C
-burning-heat: 21 MJ/kg
+conductivity: { value: 0.052 W/(m K), wetness: { 0: 1, 1: 5 } }
+heat-capacity: 1170 J/(kg K)
+ignition-point: 585 C
+burning-heat: 12.7 MJ/kg
 char-share: 0.25
 water-capacity: 2.3
 water-uptake: 0.02 kg/(m2 s^1/2)
@@ -17,10 +17,11 @@ water-angle: 120 degrees
 water-angle-spread: 60 degrees
 color: "#b9ad98"
 sources:
-  Morton and Hearle, Physical Properties of Textile Fibres, wet wool is some 30 % weaker; the strength itself a guess: tensile-strength
-  engineeringtoolbox.com/thermal-conductivity-d_429.html, sheep wool 0.039, felt 0.07: conductivity
-  engineeringtoolbox.com/specific-heat-solids-d_154.html, artificial wool: heat-capacity
-  "guess: fibres of 1310 kg/m3 fill a quarter of a cloth": density, porosity
-  "guess: the pores full, 0.75 / 0.25 / 1.31": water-capacity
+  "FSRI Materials and Products Database (materials.fsri.org), Wool Rug (219 kg/m3) at 15 C; wet a guess": conductivity
+  "FSRI Materials and Products Database, Wool Rug, 0.252 to 0.259 MJ/(m3 K) by its density": heat-capacity
+  "FSRI Materials and Products Database, Wool Rug, micro calorimeter, 9.2 to 15.7 MJ/kg, 15 to 30 % is left without air": burning-heat, char-share
+  "CSIRO in Wool Facts, 570 to 600 C": ignition-point
+  "guess: fibres of 1310 kg/m3 fill a quarter of a cloth; full of water": density, porosity, water-capacity
+  "guess: 30 % weaker when wet, as is said of wool": tensile-strength
   "guess: its scales and fat turn water away until it is pressed in": water-angle, water-angle-spread, water-uptake
-  guess: strain-at-break, friction, ignition-point, burning-heat, char-share, color
+  guess: strain-at-break, friction, color

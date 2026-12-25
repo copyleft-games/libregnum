@@ -11,7 +11,7 @@ conductivity: 0.19 W/(m K)
 heat-capacity: 1700 J/(kg K)
 expansion: 55e-6 1/K
 softening-point: 100 C
-melting-point: 427 C
+melting-point: none
 ignition-point: 427 C
 burning-heat: 20.4 MJ/kg
 char-share: 0.04
@@ -29,5 +29,5 @@ sources:
   accudynetest.com/polytable_03.html, epoxies: water-angle
   "guess: without rubber in it": toughness
   "guess: 60 C when hardened in a room, 150 C and more in an oven": softening-point
-  "guess: it never melts; here it falls apart (Lyon and Janssens table A-1)": melting-point
+  "guess: it never melts, it falls apart": melting-point
   guess: poisson-ratio, color
