@@ -1,0 +1,34 @@
+# shore.rlevel - examples/ageing.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A quay by the sea on which things stand and grow old.
+type: level
+name: ageing-shore
+default_view: 3d
+environment:
+  sky: {source: gradient, zenith: [0.27, 0.43, 0.66], horizon: [0.72, 0.78, 0.83], ground: [0.30, 0.34, 0.36]}
+  ambient: {color: [0.50, 0.55, 0.62], intensity: 0.7}
+nodes:
+  - name: Sun
+    guid: a6000000-0000-4000-8000-000000000001
+    transform: {rotation: [-0.72, -0.85, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 2.0}}
+  - name: Camera
+    guid: a6000000-0000-4000-8000-000000000002
+    transform: {location: [0, 1.75, 5.6]}
+    visual: {kind: camera, params: {fov: 40, near: 0.05, far: 4000}}
+  - name: Ocean
+    guid: a6000000-0000-4000-8000-000000000003
+    transform: {location: [0, -1.6, 0]}
+    components:
+      - {type: ocean3d, props: {wind-speed: 6, wind-direction: 80, hours: 5, fetch: 30000, swell-height: 0.5, swell-period: 8, swell-direction: 100, depth: 12, algae: 0.25, seed: 5}}
+  - name: Quay
+    guid: a6000000-0000-4000-8000-000000000004
+    transform: {location: [0, -1.5, 2.0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.40, 0.39, 0.37, 1], roughness: 0.95}, params: {size_x: 60, size_y: 3, size_z: 7}}
+  - name: Kerb
+    guid: a6000000-0000-4000-8000-000000000005
+    transform: {location: [0, 0.06, -1.35]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.45, 0.43, 1], roughness: 0.95}, params: {size_x: 60, size_y: 0.12, size_z: 0.3}}
