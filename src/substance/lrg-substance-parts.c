@@ -166,7 +166,7 @@ static const struct
 	{ "wounds", "0.2 to 0.6 ms for a bullet through somebody; without one nothing" },
 	{ "bleeding", "for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.2 ms of the processor to draw what is stained and the floor" },
 	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" },
-	{ "ballistics", "@COST@" }
+	{ "ballistics", "2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots" }
 };
 
 static KnownPart *

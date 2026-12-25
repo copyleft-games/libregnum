@@ -249,6 +249,7 @@ plough (const LrgGlanceCase *about,
         gdouble              bears,
         gdouble              density,
         gdouble              rubs,
+        gdouble              springs,
         Groove              *groove)
 {
 	const LrgLoad *load = &about->load;
@@ -256,11 +257,15 @@ plough (const LrgGlanceCase *about,
 	const gdouble  flat = MAX (load->length - _lrg_ballistics_k (about->rules, BALLISTICS_NOSE_FREE) * d, 0.0);
 	const gdouble  planing = _lrg_ballistics_k (about->rules, BALLISTICS_PLANING);
 	const gdouble  speed = hypot (groove->u, groove->w);
-	/* no deeper by a step than a fortieth of it */
-	const gdouble  t = 0.05 * d / speed;
+	const gdouble  came = groove->w;
+	/* some 40 steps down, by how deep it gets if it only presses, as a ball or as a bar */
+	const gdouble  presses = MAX (bears + planing * 0.5 * density * speed * speed, 1.0);
+	const gdouble  ball = came * sqrt (load->mass / (G_PI * presses * d));
+	const gdouble  bar = flat > 0.0 ? lrg_det_cbrt (pow (3.0 * load->mass * came * came / (8.0 * presses * flat * sqrt (d)), 2.0)) : INFINITY;
+	const gdouble  t = MIN (0.05 * d / speed, MAX (MIN (ball, bar), 1e-4 * d) / (40.0 * MAX (came, 1e-9)));
 	guint          i;
 
-	for (i = 0; i < 20000u; i++)
+	for (i = 0; i < 40000u; i++)
 	{
 		const gdouble y = CLAMP (groove->y, 0.0, d);
 		const gdouble half = MIN (y, 0.5 * d);
@@ -275,7 +280,14 @@ plough (const LrgGlanceCase *about,
 			under *= MIN (groove->y * groove->u / (-groove->w * (flat + 0.5 * d)), 1.0);
 		up = groove->y > 0.0 ? (bears + planing * ram) * under : 0.0;
 		back = groove->y > 0.0 ? (bears + ram) * segment (d, y) + rubs * bears * under : 0.0;
-		groove->w += (about->gravity - up / load->mass) * t;
+		{
+			const gdouble was = groove->w;
+
+			groove->w += (about->gravity - up / load->mass) * t;
+			/* what only pressed a shallow dent springs back from its bottom */
+			if (was > 0.0 && groove->w <= 0.0)
+				groove->w -= springs * came * MAX (1.0 - 2.0 * groove->y / d, 0.0);
+		}
 		groove->u -= back / load->mass * t;
 		groove->y += groove->w * t;
 		groove->x += MAX (groove->u, 0.0) * t;
@@ -315,7 +327,7 @@ is_hard (const LrgGlanceCase *about,
 
 	/* what does not flow: by its hardness, against that of the face */
 	if (!(load->strength > 0.0))
-		return !(about->comes.hardness > about->struck.hardness) && isfinite (about->struck.hardness);
+		return !(about->comes.hardness > (isfinite (about->struck.hardness) ? about->struck.hardness : bears));
 	return bears > _lrg_ballistics_k (about->rules, BALLISTICS_BEARS) * load->strength + 0.5 * density * into * into;
 }
 
@@ -395,7 +407,9 @@ law_groove (const LrgGlanceCase *about,
 		Groove        groove = { along, into, 0.0, 0.0, 0.0, 0.0 };
 		const gdouble density = failure_sane (about->struck.density, 0.0, 1e6);
 
-		if (!plough (about, bears, density, _lrg_ballistics_k (about->rules, BALLISTICS_RUBS), &groove))
+		const gdouble springs = about->liquid ? 0.0 : lrg_touch_get_restitution (&touch, into, load->mass, 0.5 * d);
+
+		if (!plough (about, bears, density, _lrg_ballistics_k (about->rules, BALLISTICS_RUBS), springs, &groove))
 		{
 			glance->depth = groove.deepest;
 			glance->length = groove.x;

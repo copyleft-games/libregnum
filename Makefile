@@ -1975,6 +1975,7 @@ SOURCES := \
 	src/substance/lrg-ballistics.c \
 	src/substance/lrg-flight.c \
 	src/substance/lrg-glance.c \
+	src/substance/lrg-glance-world.c \
 	src/substance/lrg-wound-settings.c \
 	src/substance/lrg-anatomy.c \
 	src/substance/lrg-bleeding.c \

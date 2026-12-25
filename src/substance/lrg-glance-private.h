@@ -9,6 +9,7 @@
 
 #include "lrg-glance.h"
 #include "lrg-substance.h"
+#include "../world3d/lrg-world3d.h"
 
 G_BEGIN_DECLS
 
@@ -39,5 +40,10 @@ gdouble        _lrg_glance_ask_water        (gpointer       substance,
                                              gdouble        temperature,
                                              gdouble        wetness,
                                              gdouble        rate);
+/* What a body of a level is made of: what it says itself, else a material of the library for
+ * the kind the air knows it by.  (transfer full) (nullable) */
+G_GNUC_INTERNAL
+LrgSubstance  *_lrg_glance_find_made        (LrgWorld3D    *world,
+                                             guint          body);
 
 G_END_DECLS

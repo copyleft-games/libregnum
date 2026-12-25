@@ -34,10 +34,8 @@
 #include "../substance/lrg-failure-settings-private.h"
 #include "../substance/lrg-wound-world-private.h"
 #include "../substance/lrg-substance-bridge.h"
-#include "../substance/lrg-substance-library.h"
 #include "../substance/lrg-flight-private.h"
 #include "../substance/lrg-glance-private.h"
-#include "../substance/lrg-made-of.h"
 #include "../substance/lrg-substance-parts.h"
 #include "../liquid/lrg-liquid-component-private.h"
 
@@ -433,8 +431,7 @@ to_float (const gdouble *v,
 		out[k] = (gfloat) v[k];
 }
 
-/* What the thing it hit is made of: what it says itself, else a material of the library for
- * the kind the air knows it by.  (transfer full) (nullable) */
+/* What the thing it hit is made of.  (transfer full) (nullable) */
 static LrgSubstance *
 find_made (LrgAirGunComponent *self,
            LrgWorld3D         *world,
@@ -442,28 +439,13 @@ find_made (LrgAirGunComponent *self,
            const gfloat       *point,
            const gfloat       *d)
 {
-	static const gchar *const usual[] = {
-		"plaster", "tile", "concrete", "brick", "gypsum-board", "pine", "oak", "mild-steel", "window-glass", "soil", "carpet", "soft-rubber", "brass", "lead"
-	};
-	LrgEntity3D          *entity = lrg_world3d_find_body_entity (world, body);
-	LrgFailureComponent  *panel = panel_of (self, world, body);
-	LrgFailureVoxels     *blocks = _lrg_failure_voxels_at (world, point, d);
-	g_autoptr(LrgMadeOf)  made = NULL;
-	LrgSubstance         *of = panel != NULL ? _lrg_failure_component_get_substance (panel) : NULL;
+	LrgFailureComponent *panel = panel_of (self, world, body);
+	LrgFailureVoxels    *blocks = _lrg_failure_voxels_at (world, point, d);
+	LrgSubstance        *of = panel != NULL ? _lrg_failure_component_get_substance (panel) : NULL;
 
 	if (of != NULL)
 		return g_object_ref (of);
-	if (blocks != NULL)
-		return _lrg_failure_voxels_find_made (blocks, point, d);
-	made = entity != NULL ? lrg_made_of_find (entity) : NULL;
-	of = made != NULL ? lrg_made_of_get_outside (made) : NULL;
-	if (of == NULL)
-	{
-		const guint kind = (guint) _lrg_air_body_material (world, body);
-
-		of = kind < G_N_ELEMENTS (usual) ? lrg_substance_library_get (lrg_substance_library_get_default (), usual[kind], NULL) : NULL;
-	}
-	return of != NULL ? g_object_ref (of) : NULL;
+	return blocks != NULL ? _lrg_failure_voxels_find_made (blocks, point, d) : _lrg_glance_find_made (world, body);
 }
 
 /* m along @d until it is in a liquid, at most @length; its density.  G_MAXDOUBLE for none. */

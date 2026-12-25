@@ -50,6 +50,11 @@ G_GNUC_INTERNAL
 void _lrg_failure_pieces_step (FailurePieces *self,
                                LrgWorld3D    *world,
                                gdouble        dt);
+/* what those that are added from now on are made of; with the part "ballistics" they glance
+ * off by it.  Nullable */
+G_GNUC_INTERNAL
+void _lrg_failure_pieces_set_made (FailurePieces *self,
+                                   LrgSubstance  *made);
 /* a prism over @points (2 floats each, round it counter-clockwise), @thick through z,
  * around its middle; NULL for one without area.  @middle: where that was */
 G_GNUC_INTERNAL

@@ -603,6 +603,7 @@ throw_piece (LrgFailureComponent *self,
 	}
 	if (!is_on (self, LRG_FAILURE_PART_SPLINTERS))
 		return;
+	_lrg_failure_pieces_set_made (self->pieces, _lrg_failure_component_get_substance (self));
 	_lrg_failure_pieces_add (self->pieces, world, mesh, material, color, matrix, size, mass, v, w, name, self->max_pieces);
 }
 

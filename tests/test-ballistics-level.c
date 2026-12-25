@@ -429,6 +429,152 @@ test_somebody (void)
 	close_street (&street);
 }
 
+/* ---- what is no bullet ---- */
+
+/* A ball of 4 cm that is thrown at a floor, by the solver of bodies with the part "friction"
+ * and by the law of glancing: where they meet they have to say the same. */
+static void
+test_border (void)
+{
+	static const struct { const gchar *ball; const gchar *floor; } pairs[] = { { "granite", "granite" }, { "mild-steel", "concrete" }, { "oak", "granite" } };
+	static const gdouble speeds[] = { 2.0, 6.0 };
+	guint                p;
+	guint                v;
+
+	for (p = 0; p < G_N_ELEMENTS (pairs); p++)
+		for (v = 0; v < G_N_ELEMENTS (speeds); v++)
+		{
+			g_autofree gchar *text = g_strdup_printf (
+				"type: level\nname: floor\ndefault_view: 3d\nmaterials: {friction: on, weight: on}\nnodes:\n"
+				"  - {name: Floor, transform: {location: [0, -0.5, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 20, size_y: 1, size_z: 20}},\n"
+				"     physics: {body: static, shapes: [{kind: box, half_extents: [10, 0.5, 10]}]}, components: [{type: weight3d, props: {made-of: %s}}]}\n"
+				"  - {name: Ball, transform: {location: [0, 0.1, 0]}, visual: {kind: primitive, primitive: sphere, params: {radius: 0.02}},\n"
+				"     physics: {body: dynamic, shapes: [{kind: sphere, radius: 0.02}]}, components: [{type: weight3d, props: {made-of: %s}}]}\n"
+				"  - {name: Gun, transform: {location: [0, 5, 0]}, components: [{type: air-gun3d, props: {profile: pistol-9mm}}]}\n", pairs[p].floor, pairs[p].ball);
+			const gfloat          throws[3] = { (gfloat) (speeds[v] * cos (0.6)), (gfloat) (-speeds[v] * sin (0.6)), 0.0f };
+			g_autoptr(LrgLevel)   level = NULL;
+			LrgAirGunComponent   *gun;
+			Seen                  seen;
+			g_autoptr(LrgWorld3D) world = open_level (text, &level, &gun, &seen);
+			LrgEntity3D          *ball = lrg_world3d_find_by_name (world, "Ball");
+			LrgRigidBodyComponent *body = LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (ball, LRG_TYPE_RIGID_BODY_COMPONENT));
+			const gfloat          above[3] = { 0.0f, 0.021f, 0.0f };
+			gfloat                after[3] = { 0.0f, 0.0f, 0.0f };
+			LrgGlanceCase         about;
+			LrgGlance             glance;
+			LrgLoad               load;
+			gfloat                still[3] = { 0.0f, 0.0f, 0.0f };
+			LrgDynamicsWorld     *physics = lrg_world3d_ensure_physics (world);
+			const guint           id = lrg_rigid_body_component_get_body_id (body);
+			const gfloat          turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+			guint                 i;
+
+			g_assert_true (lrg_dynamics_world_set_pose (physics, id, above, turn, NULL));
+			g_assert_true (lrg_dynamics_world_set_linear_velocity (physics, id, throws, NULL));
+			g_assert_true (lrg_dynamics_world_set_angular_velocity (physics, id, still, NULL));
+			for (i = 0; i < 40 && !(after[1] > 0.0f); i++)
+			{
+				lrg_world3d_step (world, 1.0f / 480.0f);
+				g_assert_true (lrg_dynamics_world_get_linear_velocity (physics, id, after, NULL));
+			}
+			lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, lrg_substance_ask (lrg_substance_library_get (lrg_substance_library_get_default (), pairs[p].ball, NULL), "density", NAN, NAN, NAN) * 4.0 / 3.0 * G_PI * 8e-6,
+			                          0.04, speeds[v], 0.0);
+			load.length = 0.04;
+			load.angle = G_PI_2 - 0.6;
+			g_assert_true (lrg_glance_case_init (&about, &load, pairs[p].ball, pairs[p].floor, 0.0));
+			g_assert_true (lrg_glance_case_strike (&about, &glance));
+			g_test_message ("%s on %s at %.0f m/s: the solver %.2f along, %.2f up; the law %.2f along, %.2f up (way %d)", pairs[p].ball, pairs[p].floor, speeds[v], after[0], after[1],
+			                glance.speed * cos (glance.rise), glance.speed * sin (glance.rise), glance.way);
+			g_assert_cmpfloat (fabs (after[0] - glance.speed * cos (glance.rise)), <, 0.12 * speeds[v]);
+			g_assert_cmpfloat (fabs (after[1] - glance.speed * sin (glance.rise)), <, 0.12 * speeds[v]);
+			g_checksum_free (seen.sum);
+		}
+}
+
+/* A splinter of steel flat along a plate, a pebble on a pond, an arrow on sand. */
+static void
+test_others (void)
+{
+	static const struct
+	{
+		const gchar *what;
+		const gchar *on;
+		gdouble      mass, diameter, length, speed, flat, steep;
+		LrgGlanceWay way;
+	} rows[] = {
+		{ "mild-steel", "mild-steel", 0.5e-3, 3e-3, 9e-3, 200.0, 10.0, 0.0, LRG_GLANCE_WAY_SPRING },
+		{ "granite", "water", 0.09, 0.04, 0.04, 12.0, 6.0, 40.0, LRG_GLANCE_WAY_SKIM },
+		{ "window-glass", "concrete", 2e-3, 8e-3, 16e-3, 30.0, 15.0, 0.0, LRG_GLANCE_WAY_PLOUGH },
+		{ "oak", "sand", 0.03, 8e-3, 0.7, 50.0, 3.0, 60.0, LRG_GLANCE_WAY_PLOUGH }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (rows); i++)
+	{
+		const gdouble up[3] = { 0.0, 1.0, 0.0 };
+		gdouble       way[3] = { cos (rows[i].flat * G_PI / 180.0), -sin (rows[i].flat * G_PI / 180.0), 0.0 };
+		LrgGlanceCase about;
+		LrgGlance     glance;
+		LrgFlight     flight;
+		LrgLoad       load;
+
+		lrg_load_init_projectile (&load, LRG_LOAD_NOSE_FLAT, rows[i].mass, rows[i].diameter, rows[i].speed, 0.0);
+		load.length = rows[i].length;
+		g_assert_true (lrg_glance_case_init (&about, &load, rows[i].what, rows[i].on, 0.0));
+		about.gravity = 9.81;
+		lrg_flight_init (&flight, &load, way, 0.0, 0.0, NULL, 4);
+		g_assert_true (lrg_flight_glance (&flight, &about, up, &glance, NULL));
+		g_test_message ("%s off %s: comes at %.0f degrees, leaves at %.1f with %.2f of its speed, %.1f mm deep, turns %.0f a second (way %d)", rows[i].what, rows[i].on, rows[i].flat,
+		                glance.rise * 180.0 / G_PI, glance.speed / rows[i].speed, 1e3 * glance.depth, lrg_flight_get_turning (&flight) / (2.0 * G_PI), glance.way);
+		g_assert_cmpint (glance.way, ==, rows[i].way);
+		g_assert_cmpfloat (flight.way[1], >, 0.0);
+		if (rows[i].steep > 0.0)
+		{
+			about.load = load;
+			about.load.angle = G_PI_2 - rows[i].steep * G_PI / 180.0;
+			g_assert_false (lrg_glance_case_strike (&about, &glance));
+		}
+	}
+}
+
+/* Nonsense comes out as something finite. */
+static void
+test_odd (void)
+{
+	static const gdouble odd[] = { NAN, INFINITY, -1.0, 0.0, 1e300 };
+	guint                i;
+	guint                k;
+
+	for (i = 0; i < G_N_ELEMENTS (odd); i++)
+		for (k = 0; k < 6; k++)
+		{
+			const gdouble    way[3] = { k == 5 ? odd[i] : 0.3, -0.4, 0.0 };
+			const gdouble    up[3] = { 0.0, 1.0, 0.0 };
+			LrgGlanceCase    about;
+			LrgGlance        glance;
+			LrgFlight        flight;
+			LrgFlightMeeting meeting;
+			LrgLoad          load;
+
+			lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, k == 0 ? odd[i] : 0.008, k == 1 ? odd[i] : 0.009, k == 2 ? odd[i] : 300.0, k == 3 ? odd[i] : 1e8);
+			load.length = k == 4 ? odd[i] : 0.015;
+			lrg_flight_init (&flight, &load, way, 0.25, 0.0, NULL, 2);
+			(void) lrg_flight_advance (&flight, 3.0, 400.0, LRG_FLIGHT_AIR, NULL);
+			g_assert_true (isfinite (flight.load.speed) && isfinite (lrg_flight_get_yaw (&flight)));
+			(void) lrg_glance_case_init (&about, &load, NULL, "concrete", 0.0);
+			(void) lrg_flight_glance (&flight, &about, up, &glance, NULL);
+			g_assert_true (isfinite (glance.speed) && isfinite (glance.energy_face) && isfinite (flight.way[0]) && isfinite (flight.load.speed));
+			memset (&meeting, 0, sizeof meeting);
+			meeting.density = 500.0;
+			meeting.path = 0.01;
+			meeting.normal[1] = 1.0;
+			meeting.speed_in = 200.0;
+			meeting.speed_out = 100.0;
+			lrg_flight_disturb (&flight, &meeting, NULL);
+			g_assert_true (isfinite (flight.way[0] + flight.axis[1] + flight.momentum[2]));
+		}
+}
+
 /* ---- laws of a game ---- */
 
 static gboolean
@@ -569,6 +715,9 @@ main (int   argc,
 	g_test_add_func ("/ballistics-level/fragments", test_fragments);
 	g_test_add_func ("/ballistics-level/water", test_water);
 	g_test_add_func ("/ballistics-level/somebody", test_somebody);
+	g_test_add_func ("/ballistics-level/border", test_border);
+	g_test_add_func ("/ballistics-level/others", test_others);
+	g_test_add_func ("/ballistics-level/odd", test_odd);
 	result = g_test_run ();
 	drop_files ();
 	return result;

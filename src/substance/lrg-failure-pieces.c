@@ -10,6 +10,9 @@
 #include <string.h>
 
 #include "lrg-failure-pieces-private.h"
+#include "lrg-flight-private.h"
+#include "lrg-glance-private.h"
+#include "lrg-substance-parts.h"
 #include "../air/lrg-air-surface-component.h"
 #include "../core/lrg-math3d.h"
 #include "../physics/lrg-dynamics.h"
@@ -32,11 +35,18 @@ typedef struct
 	gfloat       half[3];       /* z is the thinnest */
 	gfloat       drag;          /* 1/m */
 	gdouble      age;
+	gdouble      mass;
+	LrgSubstance *made;         /* ref, or NULL */
+	guint64      luck;
 } Piece;
 
 struct _FailurePieces
 {
-	GQueue pieces;              /* Piece, the oldest first */
+	GQueue         pieces;      /* Piece, the oldest first */
+	LrgSubstance  *made;        /* ref, or NULL */
+	LrgBallistics *rules;       /* as they were at @rules_of, or NULL */
+	guint          rules_of;
+	guint64        n;           /* there ever were */
 };
 
 FailurePieces *
@@ -54,6 +64,7 @@ piece_free (gpointer data)
 	Piece *piece = data;
 
 	g_object_unref (piece->entity);
+	g_clear_object (&piece->made);
 	g_free (piece);
 }
 
@@ -63,7 +74,16 @@ _lrg_failure_pieces_free (FailurePieces *self)
 	if (self == NULL)
 		return;
 	g_queue_clear_full (&self->pieces, piece_free);
+	g_clear_object (&self->made);
+	g_clear_pointer (&self->rules, lrg_ballistics_unref);
 	g_free (self);
+}
+
+void
+_lrg_failure_pieces_set_made (FailurePieces *self,
+                              LrgSubstance  *made)
+{
+	g_set_object (&self->made, made);
 }
 
 guint
@@ -252,6 +272,9 @@ _lrg_failure_pieces_add (FailurePieces     *self,
 	while (self->pieces.length >= most)
 		take_out (g_queue_pop_head (&self->pieces), world);
 	piece = g_new0 (Piece, 1);
+	piece->mass = mass;
+	piece->made = self->made != NULL ? g_object_ref (self->made) : NULL;
+	piece->luck = self->n++;
 	piece->entity = lrg_entity3d_new_with_name (name);
 	lrg_math3d_decompose_quat (matrix, piece->at, piece->turn, scale);
 	memcpy (piece->v, velocity, sizeof piece->v);
@@ -327,10 +350,67 @@ lie_down (Piece        *piece,
 	piece->rests = TRUE;
 }
 
+/* m/s: what comes slower hops and lies down as it always did */
+#define GLANCES_FROM (5.0f)
+
+/* With the part "ballistics": by the law of two materials that meet at a slant.  FALSE when
+ * that does not say what becomes of it, or says that it stays there. */
+static gboolean
+glance (Piece               *piece,
+        LrgWorld3D          *world,
+        const LrgBallistics *rules,
+        const LrgRayHit     *hit)
+{
+	g_autoptr(LrgSubstance) struck = piece->made != NULL ? _lrg_glance_find_made (world, hit->body) : NULL;
+	const gfloat            own[3] = { 1.0f, 0.0f, 0.0f };
+	const gdouble           normal[3] = { hit->normal[0], hit->normal[1], hit->normal[2] };
+	LrgGlanceCase           about;
+	LrgGlance               what;
+	LrgFlight               flight;
+	LrgLoad                 load;
+	gfloat                  axis[3];
+	gdouble                 along;
+	gdouble                 across;
+	guint                   k;
+
+	if (struck == NULL)
+		return FALSE;
+	memset (&flight, 0, sizeof flight);
+	lrg_load_init_projectile (&load, LRG_LOAD_NOSE_FLAT, piece->mass, 2.0 * sqrtf (piece->half[1] * piece->half[2]), 0.0, 0.0);
+	load.length = 2.0 * piece->half[0];
+	lrg_math3d_quat_rotate_vector (piece->turn, own, axis);
+	flight.load = load;
+	flight.luck = piece->luck;
+	_lrg_flight_inertia (&load, &along, &across);
+	for (k = 0; k < 3; k++)
+	{
+		flight.way[k] = piece->v[k];
+		flight.axis[k] = axis[k];
+		flight.momentum[k] = across * piece->w[k];
+	}
+	flight.load.speed = sqrt (flight_dot (flight.way, flight.way));
+	if (!flight_unit (flight.way) || !flight_unit (flight.axis) || !_lrg_glance_case_init_with (&about, &flight.load, piece->made, struck, 0.0))
+		return FALSE;
+	about.rules = rules;
+	about.gravity = 9.81 * MAX (hit->normal[1], 0.0f);
+	if (!lrg_flight_glance (&flight, &about, normal, &what, NULL))
+		return FALSE;
+	piece->luck = flight.luck;
+	for (k = 0; k < 3; k++)
+	{
+		piece->at[k] = hit->point[k] + hit->normal[k] * (piece->half[2] + 1e-4f);
+		piece->v[k] = (gfloat) (flight.way[k] * flight.load.speed);
+		piece->w[k] = (gfloat) CLAMP (flight.momentum[k] / across, -1e4, 1e4);
+	}
+	return TRUE;
+}
+
 static void
-fly (Piece            *piece,
-     LrgDynamicsWorld *physics,
-     gfloat            dt)
+fly (Piece               *piece,
+     LrgWorld3D          *world,
+     const LrgBallistics *rules,
+     LrgDynamicsWorld    *physics,
+     gfloat               dt)
 {
 	const gfloat speed = sqrtf (piece->v[0] * piece->v[0] + piece->v[1] * piece->v[1] + piece->v[2] * piece->v[2]);
 	const gfloat slows = 1.0f / (1.0f + piece->drag * speed * dt);
@@ -355,6 +435,8 @@ fly (Piece            *piece,
 			const gfloat into = piece->v[0] * hit.normal[0] + piece->v[1] * hit.normal[1] + piece->v[2] * hit.normal[2];
 			gfloat       left = 0.0f;
 
+			if (rules != NULL && speed > GLANCES_FROM && glance (piece, world, rules, &hit))
+				return;
 			for (k = 0; k < 3; k++)
 			{
 				const gfloat along = piece->v[k] - into * hit.normal[k];
@@ -390,14 +472,22 @@ _lrg_failure_pieces_step (FailurePieces *self,
                           LrgWorld3D    *world,
                           gdouble        dt)
 {
-	LrgDynamicsWorld *physics;
-	const guint       n = (guint) CLAMP (ceil (dt * 60.0), 1.0, 60.0);
-	GList            *l;
-	guint             i;
+	LrgDynamicsWorld    *physics;
+	const LrgBallistics *rules;
+	const guint          n = (guint) CLAMP (ceil (dt * 60.0), 1.0, 60.0);
+	GList               *l;
+	guint                i;
 
 	if (self->pieces.length == 0 || !(dt > 0.0))
 		return;
 	physics = lrg_world3d_ensure_physics (world);
+	if (self->rules == NULL || self->rules_of != lrg_substance_parts_get_generation ())
+	{
+		g_clear_pointer (&self->rules, lrg_ballistics_unref);
+		self->rules = lrg_ballistics_new_for (G_OBJECT (world));
+		self->rules_of = lrg_substance_parts_get_generation ();
+	}
+	rules = lrg_ballistics_is_on (self->rules) ? self->rules : NULL;
 	for (l = self->pieces.head; l != NULL; )
 	{
 		Piece *piece = l->data;
@@ -407,7 +497,7 @@ _lrg_failure_pieces_step (FailurePieces *self,
 		if (!piece->body && !piece->rests)
 		{
 			for (i = 0; i < n && !piece->rests; i++)
-				fly (piece, physics, (gfloat) (MIN (dt, 1.0) / n));
+				fly (piece, world, rules, physics, (gfloat) (MIN (dt, 1.0) / n));
 			/* it fell off the world */
 			if (!isfinite (piece->at[0] + piece->at[1] + piece->at[2]) || piece->age > 20.0)
 			{
