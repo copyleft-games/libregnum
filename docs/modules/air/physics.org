@@ -46,32 +46,32 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Density of dry air, 15 °C | ISO 2533 | 1.225 | 1.225 | +4e-05 | 0.0012 | kg/m³ |
-| Speed of sound in air, 15 °C | ISO 2533 | 340.3 | 340.4 | +0.11 | 0.68 | m/s |
-| Speed of sound in air, 0 °C | tables | 331.3 | 331.6 | +0.28 | 0.66 | m/s |
+| Density of dry air, 15 °C | = ISO 2533 | 1.225 | 1.225 | +4e-05 | 0.0012 | kg/m³ |
+| Speed of sound in air, 15 °C | = ISO 2533 | 340.3 | 340.4 | +0.11 | 0.68 | m/s |
+| Speed of sound in air, 0 °C | = tables | 331.3 | 331.6 | +0.28 | 0.66 | m/s |
 | Water that air of 20 °C can hold | steam tables | 0.0173 | 0.01725 | -5.3e-05 | 0.00017 | kg/m³ |
-| Speed of sound in helium, 20 °C | tables | 1007 | 1007 | +0.44 | 2 | m/s |
-| Speed of sound in carbon dioxide, 20 °C | tables | 267 | 267.1 | +0.13 | 2.7 | m/s |
-| Doorway of 1 x 2 m, 5 K apart, each way | Brown and Solvason 1962 | 0.2355 | 0.2355 | +2.2e-05 | 0.0047 | m³/s |
+| Speed of sound in helium, 20 °C | = tables | 1007 | 1007 | +0.44 | 2 | m/s |
+| Speed of sound in carbon dioxide, 20 °C | = tables | 267 | 267.1 | +0.13 | 2.7 | m/s |
+| Doorway of 1 x 2 m, 5 K apart, each way | = Brown and Solvason 1962 | 0.2355 | 0.2355 | +2.2e-05 | 0.0047 | m³/s |
 | Doorway of 1 x 2 m, 20 K apart, each way | Brown and Solvason 1962 | 0.4651 | 0.4653 | +0.00021 | 0.0093 | m³/s |
 | Doorway of 1 x 2 m, 130 K apart, each way | Brown and Solvason 1962 | 1.09 | 1.099 | +0.0093 | 0.022 | m³/s |
 | Hatch in a floor, cold above warm, each way | Epstein 1988 | 0.04293 | 0.04351 | +0.00057 | 0.0026 | m³/s |
 | Bottle of 200 bar through 1 cm², after 1 s | isentropic flow | 143.6 | 143.6 | +0.012 | 2.9 | bar |
-| Bottle of 200 bar through 1 cm², after 2 s | isentropic flow | 104.6 | 104.6 | -0.042 | 2.1 | bar |
+| Bottle of 200 bar through 1 cm², after 2 s | = isentropic flow | 104.6 | 104.6 | -0.042 | 2.1 | bar |
 | Bottle of 200 bar through 1 cm², after 3 s | isentropic flow | 77.32 | 77.22 | -0.097 | 1.5 | bar |
 | Bottle of 200 bar through 1 cm², after 4 s | isentropic flow | 57.84 | 57.71 | -0.14 | 1.2 | bar |
 | Bottle of 200 bar through 1 cm², after 5 s | isentropic flow | 43.78 | 43.62 | -0.16 | 0.88 | bar |
-| Wind of 50 Pa through two windows and a door | orifices in a row | 3.714 | 3.714 | -0.00016 | 0.074 | m³/s |
-| Tracer left after 240 s of a fan | exp (-Q t / V) | 0.0003698 | 0.0003701 | +2.7e-07 | 7.4e-06 | kg |
+| Wind of 50 Pa through two windows and a door | = orifices in a row | 3.714 | 3.714 | -0.00016 | 0.074 | m³/s |
+| Tracer left after 240 s of a fan | = exp (-Q t / V) | 0.0003698 | 0.0003701 | +2.7e-07 | 7.4e-06 | kg |
 | Room that opens to a vacuum, after 0.5 s | isentropic flow | 210.6 | 214.4 | +3.8 | 5.1 | hPa |
 | Hot room in brick, warmer after 10 min by | a wall of 400 layers | 6.938 | 6.577 | -0.36 | 0.69 | K |
 | Methane of 9.5 % in a closed room, pressure up by | NFPA 68 (molecules split: 8.9) | 8.9 | 9.589 | +0.69 | 0.9 | x |
 | Before the grille of 0.3 m³/s through 0.126 m² | flow over area | 2.387 | 2.386 | -0.0016 | 0.05 | m/s |
-| Fan into a tight house: over the outside | its stall pressure | 60 | 60 | -0.0038 | 1 | Pa |
-| The same fan the other way | its stall pressure | -60 | -60 | +0.0013 | 1 | Pa |
-| Helium in 5 l at 200 bar and 20 °C | ideal gas | 0.1642 | 0.1642 | -1.3e-05 | 0.0002 | kg |
-| What left the bottle is in the two rooms | mass is kept | 0.1569 | 0.1569 | -1.8e-05 | 0.001 | kg |
-| Carbon dioxide of ten people in 15 min | 0.1 g/s, mass is kept | 90 | 89.91 | -0.089 | 1 | g |
+| Fan into a tight house: over the outside | = its stall pressure | 60 | 60 | -0.0038 | 1 | Pa |
+| The same fan the other way | = its stall pressure | -60 | -60 | +0.0013 | 1 | Pa |
+| Helium in 5 l at 200 bar and 20 °C | = ideal gas | 0.1642 | 0.1642 | -1.3e-05 | 0.0002 | kg |
+| What left the bottle is in the two rooms | = mass is kept | 0.1569 | 0.1569 | -1.8e-05 | 0.001 | kg |
+| Carbon dioxide of ten people in 15 min | = 0.1 g/s, mass is kept | 90 | 89.91 | -0.089 | 1 | g |
 
 ** Layers
 :PROPERTIES:
@@ -85,7 +85,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Its speed through the lower half of that doorway | Benjamin 1968 (0.5 sqrt (g' H)) | 0.388 | 0.3045 | -0.083 | 0.097 | m/s |
 | Oxygen at sea level | partial pressure | 21.2 | 21.22 | +0.024 | 0.2 | kPa |
 | Carbon monoxide of 2000 ppm, a dose in | Purser, SFPE Handbook | 13.74 | 13.14 | -0.6 | 1 | min |
-| How much harder one breathes at 5 % of carbon dioxide | Purser, SFPE Handbook | 2.696 | 2.697 | +0.001 | 0.02 | x |
+| How much harder one breathes at 5 % of carbon dioxide | = Purser, SFPE Handbook | 2.696 | 2.697 | +0.001 | 0.02 | x |
 | The front of a methane layer under a ceiling after four minutes | Baines and Turner 1969 with the plume of Morton, Taylor and Turner 1956 | 1.664 | 1.585 | -0.079 | 0.6 | m |
 | Room fire of 62.9 kW, door of 0.74 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.563 | 0.5233 | -0.04 | 0.068 | kg/s |
 | Room fire of 62.9 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 100 | 110.5 | +11 | 16 | K |
@@ -95,16 +95,16 @@ runs the tests that have some.  Do not edit between the two marks.
 | Room fire of 158 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 207 | 217.9 | +11 | 32 | K |
 | Room fire of 62.9 kW, door of 0.24 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.251 | 0.2448 | -0.0062 | 0.03 | kg/s |
 | Room fire of 62.9 kW, door of 0.24 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 164 | 214.9 | +51 | 97 | K |
-| stiffness of 3-ply along its faces | classical lamination theory by hand | 7.485 | 7.485 | +0 | 0.001 | GPa |
-| 3-ply across, by that along | classical lamination theory by hand | 0.5251 | 0.5251 | +0 | 0.0001 |  |
-| stiffness of 3-ply when bent along | faces 26/27 of h3 | 10.63 | 10.63 | +0 | 0.001 | GPa |
-| T300/5208 [0/90]s | Tsai and Hahn (1980): Q 181.8, 10.34, 2.897 | 95.98 | 95.99 | +0.0087 | 0.05 | GPa |
-| its shear stiffness | that of one ply | 7.17 | 7.17 | +0 | 0.01 | GPa |
-| heat through an insulated wall | ISO 6946: resistances in series | 0.2711 | 0.2711 | +0 | 1e-06 | W/(m2 K) |
+| stiffness of 3-ply along its faces | = classical lamination theory by hand | 7.485 | 7.485 | +0 | 0.001 | GPa |
+| 3-ply across, by that along | = classical lamination theory by hand | 0.5251 | 0.5251 | +0 | 0.0001 |  |
+| stiffness of 3-ply when bent along | = faces 26/27 of h3 | 10.63 | 10.63 | +0 | 0.001 | GPa |
+| T300/5208 [0/90]s | = Tsai and Hahn (1980): Q 181.8, 10.34, 2.897 | 95.98 | 95.99 | +0.0087 | 0.05 | GPa |
+| its shear stiffness | = that of one ply | 7.17 | 7.17 | +0 | 0.01 | GPa |
+| heat through an insulated wall | = ISO 6946: resistances in series | 0.2711 | 0.2711 | +0 | 1e-06 | W/(m2 K) |
 | a slab of 200 mm with 12 mm bars each 150 mm | As fy (d - a/2), Eurocode 2 | 61.72 | 64.28 | +2.6 | 5 | kN m |
 | it cracks at | fct b h2 / 6, with the bars | 20.11 | 20.29 | +0.18 | 1.6 | kN m |
-| glass fibre in epoxy, along | rule of mixtures | 41.37 | 41.37 | +0 | 1e-06 | GPa |
-| and across | Halpin and Tsai (1969) by hand | 13.08 | 13.09 | +0.0003 | 0.001 | GPa |
+| glass fibre in epoxy, along | = rule of mixtures | 41.37 | 41.37 | +0 | 1e-06 | GPa |
+| and across | = Halpin and Tsai (1969) by hand | 13.08 | 13.09 | +0.0003 | 0.001 | GPa |
 
 ** Sound
 :PROPERTIES:
@@ -113,14 +113,14 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Reverberation of 100 m³ with 16.1 m² of absorption | Sabine | 1 | 1 | +0 | 0.0001 | s |
+| Reverberation of 100 m³ with 16.1 m² of absorption | = Sabine | 1 | 1 | +0 | 0.0001 | s |
 | Loss in air of 10 °C, 70 %, 63 Hz | ISO 9613-2, table 2 | 0.1 | 0.1217 | +0.022 | 0.051 | dB/km |
 | Loss in air of 10 °C, 70 %, 125 Hz | ISO 9613-2, table 2 | 0.4 | 0.4109 | +0.011 | 0.053 | dB/km |
 | Loss in air of 10 °C, 70 %, 250 Hz | ISO 9613-2, table 2 | 1 | 1.043 | +0.043 | 0.056 | dB/km |
 | Loss in air of 10 °C, 70 %, 500 Hz | ISO 9613-2, table 2 | 1.9 | 1.928 | +0.028 | 0.06 | dB/km |
 | Loss in air of 10 °C, 70 %, 1000 Hz | ISO 9613-2, table 2 | 3.7 | 3.658 | -0.042 | 0.07 | dB/km |
 | Loss in air of 10 °C, 70 %, 2000 Hz | ISO 9613-2, table 2 | 9.7 | 9.664 | -0.036 | 0.1 | dB/km |
-| Loss in air of 10 °C, 70 %, 4000 Hz | ISO 9613-2, table 2 | 32.8 | 32.77 | -0.03 | 0.21 | dB/km |
+| Loss in air of 10 °C, 70 %, 4000 Hz | = ISO 9613-2, table 2 | 32.8 | 32.77 | -0.03 | 0.21 | dB/km |
 | Loss in air of 10 °C, 70 %, 8000 Hz | ISO 9613-2, table 2 | 117 | 116.9 | -0.12 | 0.64 | dB/km |
 | Loss in air of 20 °C, 70 %, 63 Hz | ISO 9613-2, table 2 | 0.1 | 0.08969 | -0.01 | 0.051 | dB/km |
 | Loss in air of 20 °C, 70 %, 125 Hz | ISO 9613-2, table 2 | 0.3 | 0.3395 | +0.039 | 0.052 | dB/km |
@@ -128,32 +128,32 @@ runs the tests that have some.  Do not edit between the two marks.
 | Loss in air of 20 °C, 70 %, 500 Hz | ISO 9613-2, table 2 | 2.8 | 2.798 | -0.0021 | 0.065 | dB/km |
 | Loss in air of 20 °C, 70 %, 1000 Hz | ISO 9613-2, table 2 | 5 | 4.978 | -0.022 | 0.076 | dB/km |
 | Loss in air of 20 °C, 70 %, 2000 Hz | ISO 9613-2, table 2 | 9 | 9.016 | +0.016 | 0.096 | dB/km |
-| Loss in air of 20 °C, 70 %, 4000 Hz | ISO 9613-2, table 2 | 22.9 | 22.91 | +0.011 | 0.17 | dB/km |
-| Loss in air of 20 °C, 70 %, 8000 Hz | ISO 9613-2, table 2 | 76.6 | 76.62 | +0.021 | 0.43 | dB/km |
+| Loss in air of 20 °C, 70 %, 4000 Hz | = ISO 9613-2, table 2 | 22.9 | 22.91 | +0.011 | 0.17 | dB/km |
+| Loss in air of 20 °C, 70 %, 8000 Hz | = ISO 9613-2, table 2 | 76.6 | 76.62 | +0.021 | 0.43 | dB/km |
 | Loss in air of 30 °C, 70 %, 63 Hz | ISO 9613-2, table 2 | 0.1 | 0.06542 | -0.035 | 0.051 | dB/km |
 | Loss in air of 30 °C, 70 %, 125 Hz | ISO 9613-2, table 2 | 0.3 | 0.2565 | -0.044 | 0.052 | dB/km |
 | Loss in air of 30 °C, 70 %, 250 Hz | ISO 9613-2, table 2 | 1 | 0.9631 | -0.037 | 0.056 | dB/km |
 | Loss in air of 30 °C, 70 %, 500 Hz | ISO 9613-2, table 2 | 3.1 | 3.135 | +0.035 | 0.067 | dB/km |
-| Loss in air of 30 °C, 70 %, 1000 Hz | ISO 9613-2, table 2 | 7.4 | 7.407 | +0.007 | 0.088 | dB/km |
+| Loss in air of 30 °C, 70 %, 1000 Hz | = ISO 9613-2, table 2 | 7.4 | 7.407 | +0.007 | 0.088 | dB/km |
 | Loss in air of 30 °C, 70 %, 2000 Hz | ISO 9613-2, table 2 | 12.7 | 12.75 | +0.046 | 0.11 | dB/km |
 | Loss in air of 30 °C, 70 %, 4000 Hz | ISO 9613-2, table 2 | 23.1 | 23.06 | -0.042 | 0.17 | dB/km |
-| Loss in air of 30 °C, 70 %, 8000 Hz | ISO 9613-2, table 2 | 59.3 | 59.26 | -0.039 | 0.35 | dB/km |
+| Loss in air of 30 °C, 70 %, 8000 Hz | = ISO 9613-2, table 2 | 59.3 | 59.26 | -0.039 | 0.35 | dB/km |
 | Loss in air of 15 °C, 50 %, 63 Hz | ISO 9613-2, table 2 | 0.1 | 0.1416 | +0.042 | 0.051 | dB/km |
 | Loss in air of 15 °C, 50 %, 125 Hz | ISO 9613-2, table 2 | 0.5 | 0.4789 | -0.021 | 0.053 | dB/km |
 | Loss in air of 15 °C, 50 %, 250 Hz | ISO 9613-2, table 2 | 1.2 | 1.217 | +0.017 | 0.057 | dB/km |
 | Loss in air of 15 °C, 50 %, 500 Hz | ISO 9613-2, table 2 | 2.2 | 2.236 | +0.036 | 0.062 | dB/km |
 | Loss in air of 15 °C, 50 %, 1000 Hz | ISO 9613-2, table 2 | 4.2 | 4.164 | -0.036 | 0.072 | dB/km |
 | Loss in air of 15 °C, 50 %, 2000 Hz | ISO 9613-2, table 2 | 10.8 | 10.79 | -0.014 | 0.1 | dB/km |
-| Loss in air of 15 °C, 50 %, 4000 Hz | ISO 9613-2, table 2 | 36.2 | 36.22 | +0.02 | 0.23 | dB/km |
+| Loss in air of 15 °C, 50 %, 4000 Hz | = ISO 9613-2, table 2 | 36.2 | 36.22 | +0.02 | 0.23 | dB/km |
 | Loss in air of 15 °C, 50 %, 8000 Hz | ISO 9613-2, table 2 | 129 | 128.6 | -0.43 | 0.7 | dB/km |
-| Door of 12 kg/m², 63 Hz | mass law, 20 lg (m f) - 47 | 10.5 | 10.5 | +0 | 0.02 | dB |
-| Door of 12 kg/m², 125 Hz | mass law, 20 lg (m f) - 47 | 16.52 | 16.52 | +0 | 0.02 | dB |
-| Door of 12 kg/m², 250 Hz | mass law, 20 lg (m f) - 47 | 22.54 | 22.54 | +0 | 0.02 | dB |
-| Door of 12 kg/m², 500 Hz | mass law, 20 lg (m f) - 47 | 28.56 | 28.56 | +0 | 0.02 | dB |
-| Door of 12 kg/m², 1000 Hz | mass law, 20 lg (m f) - 47 | 34.58 | 34.58 | +0 | 0.02 | dB |
-| Door of 12 kg/m², 2000 Hz | mass law, 20 lg (m f) - 47 | 40.6 | 40.6 | +0 | 0.02 | dB |
-| Door of 12 kg/m², 4000 Hz | mass law, 20 lg (m f) - 47 | 46.62 | 46.62 | +0 | 0.02 | dB |
-| Door of 12 kg/m², 8000 Hz | mass law, 20 lg (m f) - 47 | 52.65 | 52.65 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 63 Hz | = mass law, 20 lg (m f) - 47 | 10.5 | 10.5 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 125 Hz | = mass law, 20 lg (m f) - 47 | 16.52 | 16.52 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 250 Hz | = mass law, 20 lg (m f) - 47 | 22.54 | 22.54 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 500 Hz | = mass law, 20 lg (m f) - 47 | 28.56 | 28.56 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 1000 Hz | = mass law, 20 lg (m f) - 47 | 34.58 | 34.58 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 2000 Hz | = mass law, 20 lg (m f) - 47 | 40.6 | 40.6 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 4000 Hz | = mass law, 20 lg (m f) - 47 | 46.62 | 46.62 | +0 | 0.02 | dB |
+| Door of 12 kg/m², 8000 Hz | = mass law, 20 lg (m f) - 47 | 52.65 | 52.65 | +0 | 0.02 | dB |
 | Next room through a shut door, 125 Hz | energy balance | -23.46 | -24.52 | -1.1 | 1.5 | dB |
 | Next room through a shut door, 250 Hz | energy balance | -29.47 | -30.54 | -1.1 | 1.5 | dB |
 | Next room through a shut door, 500 Hz | energy balance | -35.48 | -36.59 | -1.1 | 1.5 | dB |
@@ -178,20 +178,20 @@ runs the tests that have some.  Do not edit between the two marks.
 | The same, level, 4000 Hz | 16 pi / A, Barron and Lee | 3.149 | 3.078 | -0.071 | 2 | dB |
 | Bare room of 81 m³, reverberation, 8000 Hz | Eyring | 0.5717 | 0.5898 | +0.018 | 0.11 | s |
 | The same, level, 8000 Hz | 16 pi / A, Barron and Lee | 1.417 | 0.3546 | -1.1 | 2 | dB |
-| 1 kHz from a source at +20 m/s | Doppler | 1062 | 1062 | +0.13 | 1 | Hz |
-| 1 kHz from a source at -20 m/s | Doppler | 944.9 | 944.8 | -0.12 | 1 | Hz |
+| 1 kHz from a source at +20 m/s | = Doppler | 1062 | 1062 | +0.13 | 1 | Hz |
+| 1 kHz from a source at -20 m/s | = Doppler | 944.9 | 944.8 | -0.12 | 1 | Hz |
 | Way over a house, 14 m apart | geometry | 17.89 | 17.91 | +0.021 | 0.36 | m |
 | Way over a house, 22 m apart | geometry | 24.73 | 24.77 | +0.04 | 0.49 | m |
-| Way over a house, 30 m apart | geometry | 32.42 | 32.45 | +0.023 | 0.65 | m |
+| Way over a house, 30 m apart | = geometry | 32.42 | 32.45 | +0.023 | 0.65 | m |
 | Way over a house, 38 m apart | geometry | 40.29 | 40.31 | +0.02 | 0.81 | m |
-| Way over a house, 46 m apart | geometry | 48.21 | 48.24 | +0.027 | 0.96 | m |
+| Way over a house, 46 m apart | = geometry | 48.21 | 48.24 | +0.027 | 0.96 | m |
 | Way over a house, 54 m apart | geometry | 56.17 | 56.19 | +0.02 | 1.1 | m |
-| Way over a house, 62 m apart | geometry | 64.13 | 64.15 | +0.022 | 1.3 | m |
-| Way over a house, 70 m apart | geometry | 72.11 | 72.14 | +0.037 | 1.4 | m |
-| Way over a house, 78 m apart | geometry | 80.09 | 80.13 | +0.046 | 1.6 | m |
-| Way over a house, 86 m apart | geometry | 88.07 | 88.1 | +0.031 | 1.8 | m |
-| Way over a house, 94 m apart | geometry | 96.06 | 96.1 | +0.041 | 1.9 | m |
-| Way over a house, 102 m apart | geometry | 104.1 | 104.1 | +0.034 | 2.1 | m |
+| Way over a house, 62 m apart | = geometry | 64.13 | 64.15 | +0.022 | 1.3 | m |
+| Way over a house, 70 m apart | = geometry | 72.11 | 72.14 | +0.037 | 1.4 | m |
+| Way over a house, 78 m apart | = geometry | 80.09 | 80.13 | +0.046 | 1.6 | m |
+| Way over a house, 86 m apart | = geometry | 88.07 | 88.1 | +0.031 | 1.8 | m |
+| Way over a house, 94 m apart | = geometry | 96.06 | 96.1 | +0.041 | 1.9 | m |
+| Way over a house, 102 m apart | = geometry | 104.1 | 104.1 | +0.034 | 2.1 | m |
 | Between the ears, 0 degrees to the side | Woodworth | 0 | 0 | +0 | 25 | us |
 | Between the ears, 30 degrees to the side | Woodworth | 261 | 255.5 | -5.5 | 25 | us |
 | Between the ears, 60 degrees to the side | Woodworth | 487.8 | 494.7 | +6.9 | 25 | us |
@@ -204,7 +204,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Rumble of 15 m/s in a microphone, 63 Hz | van den Berg 2006 | 88.27 | 87.78 | -0.49 | 2 | dB |
 | Rumble of 15 m/s in a microphone, 200 Hz | van den Berg 2006 | 77.07 | 77.38 | +0.32 | 2 | dB |
 | Rumble of 15 m/s in a microphone, 630 Hz | van den Berg 2006 | 64.07 | 64.43 | +0.37 | 2 | dB |
-| lowest note of a steel plate 1 x 0.8 m, 2 mm | Leissa (1969), held at its edges | 12.6 | 12.6 | +0 | 0.01 | Hz |
+| lowest note of a steel plate 1 x 0.8 m, 2 mm | = Leissa (1969), held at its edges | 12.6 | 12.6 | +0 | 0.01 | Hz |
 
 ** Wind
 :PROPERTIES:
@@ -214,12 +214,12 @@ runs the tests that have some.  Do not edit between the two marks.
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
 | Wind at 2 m, 10 m/s at 10 m | EN 1991-1-4, log profile | 6.962 | 7.002 | +0.04 | 0.07 | m/s |
-| Wind at 50 m, 10 m/s at 10 m | EN 1991-1-4, log profile | 13.04 | 13.03 | -0.01 | 0.13 | m/s |
+| Wind at 50 m, 10 m/s at 10 m | = EN 1991-1-4, log profile | 13.04 | 13.03 | -0.01 | 0.13 | m/s |
 | 4 m over a hill of 12 m, faster by | Taylor and Lee 1984 | 0.3755 | 0.2639 | -0.11 | 0.13 |  |
 | 15 m over a hill of 12 m, faster by | Taylor and Lee 1984 | 0.08661 | 0.1213 | +0.035 | 0.05 |  |
 | Dead air behind a house three times as wide | Fackrell 1984 | 3.14 | 3.25 | +0.11 | 0.63 | heights |
 | Dead air behind a cube | Castro and Robins 1977; Martinuzzi and Tropea 1993 | 1.5 | 1.375 | -0.12 | 0.23 | heights |
-| Push on the front of a house | Swami and Chandra 1988 | 33.22 | 33.24 | +0.025 | 0.66 | Pa |
+| Push on the front of a house | = Swami and Chandra 1988 | 33.22 | 33.24 | +0.025 | 0.66 | Pa |
 | Gusts of 0.06 to 0.12 Hz, against the spectrum | von Karman | 1 | 0.9428 | -0.057 | 0.35 | x |
 | Gusts of 0.12 to 0.3 Hz, against the spectrum | von Karman | 1 | 0.8427 | -0.16 | 0.35 | x |
 | Gusts of 0.3 to 0.7 Hz, against the spectrum | von Karman | 1 | 0.9871 | -0.013 | 0.35 | x |
@@ -233,9 +233,9 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Drag coefficient of a cube, a face ahead | Hoerner | 1.05 | 1.049 | -0.00051 | 0.021 |  |
+| Drag coefficient of a cube, a face ahead | = Hoerner | 1.05 | 1.049 | -0.00051 | 0.021 |  |
 | The same, an edge ahead | Hoerner | 0.8 | 0.8519 | +0.052 | 0.064 |  |
-| Drag coefficient of a square plate | Hoerner | 1.17 | 1.17 | -0.00024 | 0.023 |  |
+| Drag coefficient of a square plate | = Hoerner | 1.17 | 1.17 | -0.00024 | 0.023 |  |
 | Plate ten times as long as wide | Hoerner | 1.3 | 1.332 | +0.032 | 0.052 |  |
 | Rod ten times as long as thick | Hoerner | 0.82 | 0.8363 | +0.016 | 0.049 |  |
 | Ball at a Reynolds number of 1e+02 | Clift, Grace and Weber 1978 | 1.087 | 1.094 | +0.0068 | 0.087 |  |
@@ -246,8 +246,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | Table tennis ball falls at | standard drag curve | 8.81 | 8.653 | -0.16 | 0.44 | m/s |
 | Balloon with helium rises at | lift against drag | 1.275 | 1.212 | -0.063 | 0.077 | m/s |
 | Wind that tips a box | moments | 9.363 | 9.363 | +0 | 0.66 | m/s |
-| Door of 2 m² with 100 Pa on it | pressure times area | 200 | 200 | +0.013 | 4 | N |
-| Person in 20 m/s, 0.6 m² of drag | 0.5 rho Cd A v² | 144 | 144 | +0 | 0.14 | N |
+| Door of 2 m² with 100 Pa on it | = pressure times area | 200 | 200 | +0.013 | 4 | N |
+| Person in 20 m/s, 0.6 m² of drag | = 0.5 rho Cd A v² | 144 | 144 | +0 | 0.14 | N |
 
 ** Glass
 :PROPERTIES:
@@ -256,8 +256,8 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Pressure that breaks a pane of 1 x 1 m, 4 mm, 45 MPa | Timoshenko, plate | 2670 | 2670 | +0.63 | 13 | Pa |
-| The same, 1 x 2 m | Timoshenko, plate | 1196 | 1197 | +0.12 | 6 | Pa |
+| Pressure that breaks a pane of 1 x 1 m, 4 mm, 45 MPa | = Timoshenko, plate | 2670 | 2670 | +0.63 | 13 | Pa |
+| The same, 1 x 2 m | = Timoshenko, plate | 1196 | 1197 | +0.12 | 6 | Pa |
 | Wind that carries a person off, less their speed | friction against drag | 35 | 35.03 | +0.034 | 1.1 | m/s |
 
 ** Smoke
@@ -267,8 +267,8 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Smoke in a closed room after 4 s | mass is kept | 14 | 14 | +0.0047 | 0.014 | g |
-| Heat in it | energy is kept | 56.38 | 56.41 | +0.022 | 0.056 | K m³ |
+| Smoke in a closed room after 4 s | = mass is kept | 14 | 14 | +0.0047 | 0.014 | g |
+| Heat in it | = energy is kept | 56.38 | 56.41 | +0.022 | 0.056 | K m³ |
 | Cold air runs under warm air, 1 m deep | Benjamin 1968 | 0.3958 | 0.375 | -0.021 | 0.059 | m/s |
 | 2.5 m over a fire of 20 kW, upwards | McCaffrey 1979 | 2.2 | 2.538 | +0.34 | 0.66 | m/s |
 | The same, warmer by | McCaffrey 1979 | 35.69 | 41.56 | +5.9 | 16 | K |
@@ -280,13 +280,13 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Mode 1 0 0 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 21.45 | 21.45 | +0 | 0.17 | Hz |
-| Mode 0 0 1 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 28.6 | 28.58 | -0.02 | 0.23 | Hz |
-| Mode 0 1 0 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 42.9 | 42.86 | -0.04 | 0.34 | Hz |
-| Mode 1 0 1 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 35.75 | 35.75 | +0 | 0.29 | Hz |
-| Mode 1 1 0 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 47.96 | 47.92 | -0.04 | 0.38 | Hz |
-| Mode 2 0 0 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 42.9 | 42.86 | -0.04 | 0.34 | Hz |
-| Mode 1 1 1 of a box of 8 x 4 x 6 m | c/2 sqrt (sum (n/L)²) | 55.84 | 55.82 | -0.02 | 0.45 | Hz |
+| Mode 1 0 0 of a box of 8 x 4 x 6 m | = c/2 sqrt (sum (n/L)²) | 21.45 | 21.45 | +0 | 0.17 | Hz |
+| Mode 0 0 1 of a box of 8 x 4 x 6 m | = c/2 sqrt (sum (n/L)²) | 28.6 | 28.58 | -0.02 | 0.23 | Hz |
+| Mode 0 1 0 of a box of 8 x 4 x 6 m | = c/2 sqrt (sum (n/L)²) | 42.9 | 42.86 | -0.04 | 0.34 | Hz |
+| Mode 1 0 1 of a box of 8 x 4 x 6 m | = c/2 sqrt (sum (n/L)²) | 35.75 | 35.75 | +0 | 0.29 | Hz |
+| Mode 1 1 0 of a box of 8 x 4 x 6 m | = c/2 sqrt (sum (n/L)²) | 47.96 | 47.92 | -0.04 | 0.38 | Hz |
+| Mode 2 0 0 of a box of 8 x 4 x 6 m | = c/2 sqrt (sum (n/L)²) | 42.9 | 42.86 | -0.04 | 0.34 | Hz |
+| Mode 1 1 1 of a box of 8 x 4 x 6 m | = c/2 sqrt (sum (n/L)²) | 55.84 | 55.82 | -0.02 | 0.45 | Hz |
 | Mode between walls 5.27 m apart, off the lattice, level 1 | c / 2 L | 32.56 | 32.48 | -0.08 | 0.33 | Hz |
 | Mode between walls 5.27 m apart, off the lattice, level 2 | c / 2 L | 32.56 | 32.48 | -0.08 | 0.65 | Hz |
 | 16 m from a source in the open, 20 Hz | 1 / r | 0 | -0.01803 | -0.018 | 0.5 | dB |
@@ -337,8 +337,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | .308 past a microphone, crack after the shot | Maher 2006 | 18 | 17.95 | -0.047 | 0.1 | ms |
 | The same, crack before the blast | Maher 2006, measured | 4.39 | 4.322 | -0.068 | 0.1 | ms |
 | Crack at 16 m, pressure against 1 m | DuMond et al. 1946, r^(-3/4) | 0.125 | 0.1243 | -0.00067 | 0.004 | x |
-| The same, how long | DuMond et al. 1946, r^(1/4) | 2 | 1.998 | -0.0019 | 0.03 | x |
-| Steel on steel, contact | Hertz | 56.12 | 56.12 | +0 | 0.56 | us |
+| The same, how long | = DuMond et al. 1946, r^(1/4) | 2 | 1.998 | -0.0019 | 0.03 | x |
+| Steel on steel, contact | = Hertz | 56.12 | 56.12 | +0 | 0.56 | us |
 | Note of a 9 mm casing | Rayleigh's ring | 6919 | 7120 | +2e+02 | 4.2e+02 | Hz |
 | Air over 199 m, 1000 Hz | ISO 9613-1 | 0.9273 | 0.9282 | +0.00084 | 0.096 | dB |
 | Air over 199 m, 4000 Hz | ISO 9613-1 | 5.851 | 5.903 | +0.052 | 0.34 | dB |
@@ -363,7 +363,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | The same, peak | Kurze and Anderson 1971 | 3.038 | 2.926 | -0.11 | 0.3 | kPa |
 | Crate 5 m from 1 kg is pushed after | Swisdak 1994 | 8.116 | 9 | +0.88 | 1.1 | ms |
 | Crate 20 m from 1 kg is pushed after | Swisdak 1994 | 49.79 | 50 | +0.21 | 1.1 | ms |
-| Crate 60 m from 1 kg is pushed after | Swisdak 1994 | 165.9 | 166 | +0.089 | 1.1 | ms |
+| Crate 60 m from 1 kg is pushed after | = Swisdak 1994 | 165.9 | 166 | +0.089 | 1.1 | ms |
 | 150 g on the ground, 20 m, as sound | Swisdak 1994 | 162.2 | 162 | -0.24 | 1 | dB |
 
 ** Water
@@ -375,7 +375,7 @@ runs the tests that have some.  Do not edit between the two marks.
 |-+-+-+-+-+-+-|
 | Dam of 1 m onto dry ground, 4 s, off on average | Ritter 1892 | 0 | 1.433 | +1.4 | 10 | mm |
 | Dam of 1 m onto 0.1 m of water, 4 s, off on average | Stoker 1957 | 0 | 1.647 | +1.6 | 10 | mm |
-| Longest wave of a basin of 16 m | 2 L / sqrt (g h) | 10.22 | 10.21 | -0.0035 | 0.1 | s |
+| Longest wave of a basin of 16 m | = 2 L / sqrt (g h) | 10.22 | 10.21 | -0.0035 | 0.1 | s |
 | Weir of 4 m, 1 m³/s, head | critical flow | 0.2781 | 0.277 | -0.001 | 0.02 | m |
 | Tank empties through 0.25 m² in | 0.61 A sqrt (2 g h) | 66.05 | 73 | +6.9 | 7.9 | s |
 | Honey on a slope of 1 in 10, depth | Nusselt's film | 48.53 | 48.66 | +0.12 | 4.9 | mm |
@@ -386,12 +386,12 @@ runs the tests that have some.  Do not edit between the two marks.
 | Raft of 500 kg/m³, 0.4 m high, draft | Archimedes | 0.2004 | 0.2009 | +0.00055 | 0.001 | m |
 | Raft of 700 kg/m³, 0.4 m high, draft | Archimedes | 0.2805 | 0.2799 | -0.00061 | 0.001 | m |
 | Raft of 900 kg/m³, 0.4 m high, draft | Archimedes | 0.3606 | 0.3598 | -0.00084 | 0.001 | m |
-| Ball of 20 mm, 2600 kg/m³, in water | standard drag curve | -1.032 | -1.031 | +0.00073 | 0.021 | m/s |
-| Ball of 4 mm, 2600 kg/m³, in water | standard drag curve | -0.4354 | -0.435 | +0.00033 | 0.0087 | m/s |
-| Ball of 100 mm, 7850 kg/m³, in water | standard drag curve | -8.486 | -8.481 | +0.0045 | 0.17 | m/s |
+| Ball of 20 mm, 2600 kg/m³, in water | = standard drag curve | -1.032 | -1.031 | +0.00073 | 0.021 | m/s |
+| Ball of 4 mm, 2600 kg/m³, in water | = standard drag curve | -0.4354 | -0.435 | +0.00033 | 0.0087 | m/s |
+| Ball of 100 mm, 7850 kg/m³, in water | = standard drag curve | -8.486 | -8.481 | +0.0045 | 0.17 | m/s |
 | Ball of 100 mm, 100 kg/m³, in water | standard drag curve | 1.646 | 1.644 | -0.0012 | 0.033 | m/s |
 | Ball of 20 mm, 7850 kg/m³, in honey | standard drag curve | -0.06556 | -0.06547 | +9.3e-05 | 0.0013 | m/s |
-| Ball of 10 mm, 2600 kg/m³, in oil | standard drag curve | -0.3911 | -0.3907 | +0.00039 | 0.0078 | m/s |
+| Ball of 10 mm, 2600 kg/m³, in oil | = standard drag curve | -0.3911 | -0.3907 | +0.00039 | 0.0078 | m/s |
 | Cube sinks at | Hoerner | 1.918 | 1.901 | -0.017 | 0.058 | m/s |
 | Light ball let go under water, start | added mass of half its volume | 14.71 | 14.69 | -0.02 | 0.44 | m/s² |
 | Ball that hits the water, slam coefficient | von Karman 1929, 4 / pi | 1.273 | 1.288 | +0.014 | 0.08 |  |
@@ -409,13 +409,13 @@ runs the tests that have some.  Do not edit between the two marks.
 | Bubble of 7 mm rises | Clift, Grace and Weber 1978 | 0.235 | 0.2387 | +0.0037 | 0.025 | m/s |
 | Bubble of 8 mm rises | Clift, Grace and Weber 1978 | 0.235 | 0.2432 | +0.0082 | 0.025 | m/s |
 | A litre at 2 kW boils after | heat of water | 167.4 | 168 | +0.64 | 2 | s |
-| Water at 70.1 kPa boils at | steam tables | 90 | 89.96 | -0.043 | 0.7 | °C |
-| Note of a bubble of 1 mm | Minnaert | 3283 | 3283 | +0 | 39 | Hz |
-| Note of a bubble of 3 mm | Minnaert | 1094 | 1094 | +0 | 13 | Hz |
-| Note of a bubble of 20 mm | Minnaert | 164.2 | 164.2 | +0 | 2 | Hz |
+| Water at 70.1 kPa boils at | = steam tables | 90 | 89.96 | -0.043 | 0.7 | °C |
+| Note of a bubble of 1 mm | = Minnaert | 3283 | 3283 | +0 | 39 | Hz |
+| Note of a bubble of 3 mm | = Minnaert | 1094 | 1094 | +0 | 13 | Hz |
+| Note of a bubble of 20 mm | = Minnaert | 164.2 | 164.2 | +0 | 2 | Hz |
 | Weir, power of a metre of it | measured, 74 to 78 | 76 | 76.39 | +0.39 | 2 | dB |
-| A litre of air let out 10 m down | Boyle | 1.966 | 1.966 | +0 | 0.02 | l |
-| Steam of 2 kW | latent heat | 0.886 | 0.8861 | +0.00013 | 0.01 | g/s |
+| A litre of air let out 10 m down | = Boyle | 1.966 | 1.966 | +0 | 0.02 | l |
+| Steam of 2 kW | = latent heat | 0.886 | 0.8861 | +0.00013 | 0.01 | g/s |
 
 ** Particles
 :PROPERTIES:
@@ -459,14 +459,14 @@ runs the tests that have some.  Do not edit between the two marks.
 | Viscosity of ethanol at 75.0 °C | CRC handbook | 0.476 | 0.4773 | +0.0013 | 0.0095 | mPa s |
 | Viscosity of mercury at 25.0 °C | CRC handbook | 1.526 | 1.524 | -0.0023 | 0.031 | mPa s |
 | Viscosity of mercury at 100.0 °C | CRC handbook | 1.245 | 1.243 | -0.0018 | 0.025 | mPa s |
-| Viscosity of oil at 25.0 °C | olive oil, 25 to 55 degrees | 63.28 | 63.25 | -0.025 | 1.3 | mPa s |
-| Viscosity of oil at 55.0 °C | olive oil, 25 to 55 degrees | 21.03 | 21.03 | -0.002 | 0.42 | mPa s |
-| Viscosity of tar at 135.0 °C | bitumen 70/100, EN 12596 | 330 | 330.1 | +0.07 | 6.6 | mPa s |
-| Viscosity of tar at 47.0 °C | softening point, Heukelom | 1.3e+06 | 1.301e+06 | +5.7e+02 | 2.6e+04 | mPa s |
+| Viscosity of oil at 25.0 °C | = olive oil, 25 to 55 degrees | 63.28 | 63.25 | -0.025 | 1.3 | mPa s |
+| Viscosity of oil at 55.0 °C | = olive oil, 25 to 55 degrees | 21.03 | 21.03 | -0.002 | 0.42 | mPa s |
+| Viscosity of tar at 135.0 °C | = bitumen 70/100, EN 12596 | 330 | 330.1 | +0.07 | 6.6 | mPa s |
+| Viscosity of tar at 47.0 °C | = softening point, Heukelom | 1.3e+06 | 1.301e+06 | +5.7e+02 | 2.6e+04 | mPa s |
 | Viscosity of lava at 1176.8 °C | Giordano, Russell and Dingwell 2008 | 1.47e+05 | 1.474e+05 | +3.8e+02 | 2.9e+03 | mPa s |
 | Viscosity of lava at 1126.8 °C | Giordano, Russell and Dingwell 2008 | 3.956e+05 | 3.967e+05 | +1.1e+03 | 7.9e+03 | mPa s |
-| Density of water at 90 °C | Cheng 2008 | 965.3 | 965.5 | +0.22 | 1 | kg/m³ |
-| Density of water at 4 °C | Cheng 2008 | 1000 | 1000 | +0.16 | 0.5 | kg/m³ |
+| Density of water at 90 °C | = Cheng 2008 | 965.3 | 965.5 | +0.22 | 1 | kg/m³ |
+| Density of water at 4 °C | = Cheng 2008 | 1000 | 1000 | +0.16 | 0.5 | kg/m³ |
 | Tension of water at 90 °C | IAPWS | 60.8 | 61.06 | +0.26 | 0.6 | mN/m |
 | Tension between water and petrol | alkanes, 50 to 53 | 51 | 51 | +0.0005 | 2 | mN/m |
 | Tension between water and oil | vegetable oil, 25.4 ± 0.2 | 25.4 | 25.78 | +0.38 | 1.5 | mN/m |
@@ -481,7 +481,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | 35.9 kg/m³ of salt make water heavier by | UNESCO 1981 | 26.6 | 26.6 | -0.0023 | 0.8 | kg/m³ |
 | Silt of 20 µm sinks | Stokes 1851 | 0.3594 | 0.3553 | -0.0041 | 0.01 | mm/s |
 | Sand of 0.2 mm sinks | Ferguson and Church 2004, smooth balls | 26.71 | 26.38 | -0.33 | 1.5 | mm/s |
-| Silt, a tenth of the volume, sinks slower by | Richardson and Zaki 1954 | 0.6127 | 0.6127 | +0 | 0.01 |  |
+| Silt, a tenth of the volume, sinks slower by | = Richardson and Zaki 1954 | 0.6127 | 0.6127 | +0 | 0.01 |  |
 
 ** Laws
 :PROPERTIES:
@@ -551,7 +551,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Height of a wide puddle of water, 60 degrees | 2 l sin (theta / 2), de Gennes and others 2004 | 2.727 | 2.73 | +0.0031 | 0.05 | mm |
 | Height of a wide puddle of water, 110 degrees | 2 l sin (theta / 2), de Gennes and others 2004 | 4.468 | 4.473 | +0.0058 | 0.12 | mm |
 | Most that hangs under a wetted plate | Padday and Pitt 1973 | 18.97 | 18.93 | -0.041 | 0.1 | l3 |
-| Share of a drop that falls, rim of half the root of its volume | Harkins and Brown 1919 | 0.6515 | 0.652 | +0.00046 | 0.003 | 1 |
+| Share of a drop that falls, rim of half the root of its volume | = Harkins and Brown 1919 | 0.6515 | 0.652 | +0.00046 | 0.003 | 1 |
 | Share of a drop that falls, rim of 0.8 of the root of its volume | Harkins and Brown 1919 | 0.6 | 0.598 | -0.002 | 0.003 | 1 |
 | Angle of glycerol where water has 108 degrees | Fox and Zisman 1950 | 100 | 99.66 | -0.34 | 6 | degrees |
 | Angle of hexadecane where water has 108 degrees | Fox and Zisman 1950 | 46 | 52.5 | +6.5 | 8 | degrees |
@@ -594,19 +594,19 @@ runs the tests that have some.  Do not edit between the two marks.
 | petrol and mercury, 745 and 13546 kg/m³, mixed after 3 s | two layers | 0 | 0.0005782 | +0.00058 | 0.03 |  |
 | water and oil, 998 and 978 kg/m³, mixed after 12 s | two layers | 0 | 0.004354 | +0.0044 | 0.03 |  |
 | A tenth of oil in drops of 3 mm creams at | Richardson and Zaki 1954 | 5.068 | 4.135 | -0.93 | 1.8 | cm/s |
-| Heat after alcohol lay on water | first law | 15.27 | 15.27 | +0 | 0.00015 | kJ |
-| Heat after water fell through alcohol | first law | 20.13 | 20.13 | +0 | 0.0002 | kJ |
+| Heat after alcohol lay on water | = first law | 15.27 | 15.27 | +0 | 0.00015 | kJ |
+| Heat after water fell through alcohol | = first law | 20.13 | 20.13 | +0 | 0.0002 | kJ |
 | Warm honey on cold for 60 s, furthest off | error function, 40 K apart | 0 | 0.2827 | +0.28 | 1.5 | K |
 | 2 cm of water of 80 °C for a minute in air, 500 W/(m² K) | Newton's law of cooling | 335 | 335.5 | +0.46 | 1.8 | K |
-| Chocolate of 40 °C without the heat it takes to set, at | 16.85 °C, by its heats | 290 | 290 | +0 | 0.2 | K |
+| Chocolate of 40 °C without the heat it takes to set, at | = 16.85 °C, by its heats | 290 | 290 | +0 | 0.2 | K |
 | Silt of 60 µm, in 8 s its middle sinks | Ferguson and Church 2004 | 19.92 | 18.68 | -1.2 | 4 | mm |
-| Salt that a dam break leaves in the house and outside | what was in the tank | 639.9 | 639.9 | +0 | 1e-06 | kg |
+| Salt that a dam break leaves in the house and outside | = what was in the tank | 639.9 | 639.9 | +0 | 1e-06 | kg |
 | 100 l of oil on water after 100 s, radius | Fay 1971 | 6.557 | 6.451 | -0.11 | 0.52 | m |
 | 100 l of oil on water after 400 s, radius | Fay 1971 | 9.273 | 9.24 | -0.033 | 0.74 | m |
 | 100 l of oil on water after 1200 s, radius | Fay 1971 | 12.2 | 12.18 | -0.021 | 0.98 | m |
 | Honey of 20 °C on a slope is thicker than of 40 °C by | Nusselt's film, Munro 1943 | 2.155 | 2.139 | -0.017 | 0.22 |  |
 | Half a metre of stirred water with silt clears in 100 s to | exp (- speed t / depth) | 1.088 | 1.088 | -0.00059 | 0.05 | kg/m³ |
-| and cools from 60 °C to | Newton's law of cooling | 332.9 | 332.9 | +0 | 0.05 | K |
+| and cools from 60 °C to | = Newton's law of cooling | 332.9 | 332.9 | +0 | 0.05 | K |
 
 ** Bond
 :PROPERTIES:
@@ -618,59 +618,59 @@ runs the tests that have some.  Do not edit between the two marks.
 | Vapour pressure of water, 0.01 °C | steam tables (IAPWS) | 611.7 | 603.4 | -8.3 | 9.2 | Pa |
 | Vapour pressure of water, 25 °C | steam tables (IAPWS) | 3170 | 3175 | +4.9 | 48 | Pa |
 | Vapour pressure of water, 60 °C | steam tables (IAPWS) | 1.995e+04 | 2.001e+04 | +65 | 3e+02 | Pa |
-| Vapour pressure of water, 100 °C | steam tables (IAPWS) | 1.014e+05 | 1.014e+05 | +1 | 1.5e+03 | Pa |
-| Vapour pressure of water, 150 °C | steam tables (IAPWS) | 4.762e+05 | 4.758e+05 | -3.8e+02 | 7.1e+03 | Pa |
-| Water boils at 70 kPa, 3000 m up | steam tables | 89.93 | 89.91 | -0.017 | 0.3 | °C |
-| Water boils at 2 bar | steam tables | 120.2 | 120.2 | +0.036 | 0.3 | °C |
-| Ethanol boils at | CRC handbook | 78.3 | 78.3 | +0.0029 | 0.3 | °C |
+| Vapour pressure of water, 100 °C | = steam tables (IAPWS) | 1.014e+05 | 1.014e+05 | +1 | 1.5e+03 | Pa |
+| Vapour pressure of water, 150 °C | = steam tables (IAPWS) | 4.762e+05 | 4.758e+05 | -3.8e+02 | 7.1e+03 | Pa |
+| Water boils at 70 kPa, 3000 m up | = steam tables | 89.93 | 89.91 | -0.017 | 0.3 | °C |
+| Water boils at 2 bar | = steam tables | 120.2 | 120.2 | +0.036 | 0.3 | °C |
+| Ethanol boils at | = CRC handbook | 78.3 | 78.3 | +0.0029 | 0.3 | °C |
 | Vapour pressure of petrol (Reid 10 psi), 60 °F | EPA AP-42, table 7.1-2 | 3.585e+04 | 3.576e+04 | -95 | 1e+03 | Pa |
 | Latent heat of water, 25 °C | steam tables | 2442 | 2429 | -12 | 25 | kJ/kg |
 | Oxygen in water under air, 20 °C | standard tables | 9.09 | 9.11 | +0.02 | 0.3 | g/m³ |
 | Carbon dioxide in water under a bar of it, 25 °C | CRC handbook | 1.45 | 1.452 | +0.0023 | 0.05 | kg/m³ |
 | A pool of 28 °C dries in still air of 50 % | Shah 2012 | 112.9 | 108.9 | -4 | 17 | g/(m² h) |
 | The same in a wind of 2.2 m/s | Smith, Löf and Jones 1994 | 605.9 | 485.3 | -1.2e+02 | 1.5e+02 | g/(m² h) |
-| Tank with 2 m of water, hole of 5 cm | Torricelli, 0.61 | 7.503 | 7.495 | -0.0074 | 0.03 | l/s |
-| Its level after 3 minutes | sqrt h falls evenly | 0.8775 | 0.8783 | +0.00084 | 0.01 | m |
-| Tank with 3 bar over the air outside, hole of 2 cm | Bernoulli, 0.61 | 4.764 | 4.764 | -0.00022 | 0.03 | l/s |
+| Tank with 2 m of water, hole of 5 cm | = Torricelli, 0.61 | 7.503 | 7.495 | -0.0074 | 0.03 | l/s |
+| Its level after 3 minutes | = sqrt h falls evenly | 0.8775 | 0.8783 | +0.00084 | 0.01 | m |
+| Tank with 3 bar over the air outside, hole of 2 cm | = Bernoulli, 0.61 | 4.764 | 4.764 | -0.00022 | 0.03 | l/s |
 | Pressure in it after 20 s | p V^1.4 | 3.187e+05 | 3.197e+05 | +1e+03 | 9.6e+03 | Pa |
 | Water in a bell of 2.5 m, its mouth 10 m down | Boyle | 1.166 | 1.175 | +0.0087 | 0.02 | m |
-| Pressure of its air | p0 + rho g h | 1.877e+05 | 1.877e+05 | -15 | 1e+02 | Pa |
-| Force that lifts it | Archimedes | 3.894e+04 | 3.894e+04 | +0 | 30 | N |
+| Pressure of its air | = p0 + rho g h | 1.877e+05 | 1.877e+05 | -15 | 1e+02 | Pa |
+| Force that lifts it | = Archimedes | 3.894e+04 | 3.894e+04 | +0 | 30 | N |
 | Two tanks joined by 10 m of pipe swing | 2 pi sqrt (S L / (2 g A)) | 14.19 | 14.23 | +0.043 | 0.3 | s |
 | 100 m of steel pipe, 10 cm wide, 12 m of head | Darcy, Weisbach, Colebrook | 3.494 | 3.503 | +0.0095 | 0.07 | m/s |
 | Glycerol through 2 m of pipe, 2 cm wide, 1 m of head | Hagen and Poiseuille | 17.2 | 17.18 | -0.02 | 0.34 | ml/s |
 | Siphon over 8 m, 2 m of head | Darcy and Weisbach | 1.919 | 1.927 | +0.0084 | 0.058 | m/s |
 | Siphon over 10.6 m | Torricelli's 10.3 m | 0 | 0 | +0 | 1e-06 | m/s |
-| What a siphon leaves over | the height of its end | 0.1 | 0.1 | -2.7e-06 | 0.002 | m |
+| What a siphon leaves over | = the height of its end | 0.1 | 0.1 | -2.7e-06 | 0.002 | m |
 | Water in a pipe up to 900 hPa | p / (rho g) | 1.157 | 1.151 | -0.0054 | 0.05 | m |
-| Water in a pipe up to a vacuum | p / (rho g) | 10.35 | 10.35 | -0.0005 | 0.05 | m |
+| Water in a pipe up to a vacuum | = p / (rho g) | 10.35 | 10.35 | -0.0005 | 0.05 | m |
 | A bottle of 10 cm with a neck of 3 cm, upside down, is empty after | Clanet and Searby 2004 | 27.65 | 26.78 | -0.87 | 4.1 | s |
 | A pump of 1.2 bar lifts water by | p / (rho g) | 12.25 | 12.28 | +0.021 | 0.03 | m |
 | Air of 5 bar through 100 m of hose, 2.5 cm wide | isothermal flow, Colebrook | 83.03 | 83.14 | +0.11 | 1.7 | g/s |
 | A door of 1 x 2 m with 2 m of water before it | rho g w h² / 2 | 1.958e+04 | 1.956e+04 | -24 | 60 | N |
-| where that acts, over its foot | h / 3 | 0.6667 | 0.667 | +0.00033 | 0.01 | m |
+| where that acts, over its foot | = h / 3 | 0.6667 | 0.667 | +0.00033 | 0.01 | m |
 | 2 l of water on 2 kW after 5 minutes | Q / (m c), less what dries | 91.7 | 91.21 | -0.5 | 4 | °C |
 | It boils at | steam tables | 99.97 | 100.2 | +0.26 | 0.3 | °C |
 | and gives off in 5 minutes | Q / L | 265.8 | 266 | +0.12 | 8 | g |
-| Steam in a closed pot after a quarter of an hour on 1 kW | Antoine, at its temperature | 2.01e+05 | 2.01e+05 | +0 | 4e+03 | Pa |
+| Steam in a closed pot after a quarter of an hour on 1 kW | = Antoine, at its temperature | 2.01e+05 | 2.01e+05 | +0 | 4e+03 | Pa |
 | Vapour in a closed box over water | Antoine | 2326 | 2305 | -21 | 47 | Pa |
 | Vapour in a closed box over alcohol | Antoine | 3480 | 3469 | -11 | 70 | Pa |
 | Bubbles of 1 cm come up from 20 m in | Clift, Grace and Weber, Boyle | 75.04 | 75.17 | +0.13 | 1.5 | s |
 | Sound in water that is half air | Wood 1930 | 23.83 | 23.83 | -0.0007 | 0.5 | m/s |
 | Sound in water with 1 % of air | Wood 1930 | 119.8 | 119.4 | -0.38 | 1.5 | m/s |
-| Fire of petrol in a pan of 1 m | Babrauskas 1983 | 1.657 | 1.657 | +0 | 0.02 | MW |
-| What it takes a minute | Babrauskas 1983 | 2.274 | 2.274 | +0 | 0.03 | kg |
+| Fire of petrol in a pan of 1 m | = Babrauskas 1983 | 1.657 | 1.657 | +0 | 0.02 | MW |
+| What it takes a minute | = Babrauskas 1983 | 2.274 | 2.274 | +0 | 0.03 | kg |
 | Carbon dioxide in the air that puts out petrol | cup burner, NFPA 2001 | 21.5 | 22 | +0.5 | 2 | % |
 | Nitrogen that does | cup burner, NFPA 2001 | 32 | 31.5 | -0.5 | 2 | % |
 | A slick of 100 l of crude oil after 10 minutes, its radius | Fay 1971 | 7.492 | 7.49 | -0.0015 | 0.37 | m |
-| Pressure in a closed tank that a pump of 10 bar fills | pump and weight | 1.107e+06 | 1.106e+06 | -5.9e+02 | 2e+04 | Pa |
+| Pressure in a closed tank that a pump of 10 bar fills | = pump and weight | 1.107e+06 | 1.106e+06 | -5.9e+02 | 2e+04 | Pa |
 | Water in a closed cabin of 2.5 m, open below, 6 m down | ideal gas and hydrostatics | 0.7521 | 0.7457 | -0.0064 | 0.06 | m |
-| Pressure of its air | p0 + rho g h | 1528 | 1527 | -0.45 | 8 | hPa |
+| Pressure of its air | = p0 + rho g h | 1528 | 1527 | -0.45 | 8 | hPa |
 | Levels in two halls with other pressures, joined under water | p / (rho g) | 0.4485 | 0.4557 | +0.0072 | 0.02 | m |
 | Air that a flood of 0.2 m³/s pushes out of a cellar | volume for volume | 0.2398 | 0.2389 | -0.00089 | 0.01 | kg/s |
 | A shut door with a metre of water behind it | rho g w h² / 2, and the air | 4893 | 4887 | -5.6 | 1.9e+02 | N |
 | A bell of 800 kg afloat on its air: lift | Archimedes | 7848 | 7653 | -1.9e+02 | 2.4e+02 | N |
-| Pressure under the roof of a cabin whose vent has let all air out | p0 + rho g h | 1036 | 1036 | -0.37 | 4 | hPa |
+| Pressure under the roof of a cabin whose vent has let all air out | = p0 + rho g h | 1036 | 1036 | -0.37 | 4 | hPa |
 | Air that 20 m of water in a pipe run against, from 20 m above: at most | energy, as Martin 1976 | 10.97 | 10.47 | -0.5 | 1 | bar |
 
 ** Displacement
@@ -681,18 +681,18 @@ runs the tests that have some.  Do not edit between the two marks.
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
 | A closed pool of 9 m² rises by a crate of 250 kg that floats | Archimedes | 27.83 | 27.88 | +0.048 | 0.6 | mm |
-| The same by a block of 0.5 m³ that the game lets down | Archimedes | 55.56 | 55.56 | +0.0037 | 0.6 | mm |
-| The same by a static block that is put there | Archimedes | 55.56 | 55.55 | -0.0062 | 0.6 | mm |
-| The same by a wall that comes down into the middle of the water | Archimedes | 55.56 | 55.55 | -0.0089 | 0.6 | mm |
+| The same by a block of 0.5 m³ that the game lets down | = Archimedes | 55.56 | 55.56 | +0.0037 | 0.6 | mm |
+| The same by a static block that is put there | = Archimedes | 55.56 | 55.55 | -0.0062 | 0.6 | mm |
+| The same by a wall that comes down into the middle of the water | = Archimedes | 55.56 | 55.55 | -0.0089 | 0.6 | mm |
 | By one that dips in to 80 cm over the ground | Archimedes | 25 | 25.03 | +0.03 | 0.6 | mm |
-| By one that is let down to the ground | Archimedes | 55.56 | 55.53 | -0.027 | 0.6 | mm |
-| The same by an empty tank that is shut | Archimedes | 55.56 | 55.56 | -0.0004 | 0.6 | mm |
+| By one that is let down to the ground | = Archimedes | 55.56 | 55.53 | -0.027 | 0.6 | mm |
+| The same by an empty tank that is shut | = Archimedes | 55.56 | 55.56 | -0.0004 | 0.6 | mm |
 | The same by the air of a diving bell | Archimedes | 51.86 | 51.6 | -0.26 | 0.6 | mm |
 | Wave of a block 1 m long that sinks into 1 m of water at 0.1 m/s | long waves, Stoker 1957 | 15.78 | 16.3 | +0.53 | 2.6 | mm |
 | Wave of a block 1 m long that sinks into 1 m of water at 0.3 m/s | long waves, Stoker 1957 | 46.3 | 48.63 | +2.3 | 5.6 | mm |
 | Wave of a block 1 m long that sinks into 1 m of water at 0.6 m/s | long waves, Stoker 1957 | 89.82 | 87.62 | -2.2 | 10 | mm |
-| What 100 litres push over the rim of a basin with 1 cm to spare | Archimedes | 60 | 60 | +0 | 0.01 | l |
-| What a block of 100 litres makes run over from a tank that is full to its lip | Archimedes | 100 | 100 | -0.0011 | 0.5 | l |
+| What 100 litres push over the rim of a basin with 1 cm to spare | = Archimedes | 60 | 60 | +0 | 0.01 | l |
+| What a block of 100 litres makes run over from a tank that is full to its lip | = Archimedes | 100 | 100 | -0.0011 | 0.5 | l |
 | A box of particles rises by a block of 4 litres | Archimedes | 25 | 25.27 | +0.27 | 2.5 | mm |
 
 ** Depth
@@ -702,23 +702,23 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Density, salinity 0, 5 °C, 0 MPa | UNESCO 44, EOS-80 | 1000 | 1000 | +0 | 0.0001 | kg/m3 |
-| Density, salinity 0, 5 °C, 100 MPa | UNESCO 44, EOS-80 | 1044 | 1044 | +0 | 0.0001 | kg/m3 |
-| Density, salinity 0, 25 °C, 0 MPa | UNESCO 44, EOS-80 | 997 | 997 | +0 | 0.0001 | kg/m3 |
-| Density, salinity 0, 25 °C, 100 MPa | UNESCO 44, EOS-80 | 1038 | 1038 | +0 | 0.0001 | kg/m3 |
-| Density, salinity 35, 5 °C, 0 MPa | UNESCO 44, EOS-80 | 1028 | 1028 | +0 | 0.0001 | kg/m3 |
-| Density, salinity 35, 5 °C, 100 MPa | UNESCO 44, EOS-80 | 1069 | 1069 | +0 | 0.0001 | kg/m3 |
-| Density, salinity 35, 25 °C, 0 MPa | UNESCO 44, EOS-80 | 1023 | 1023 | +0 | 0.0001 | kg/m3 |
-| Density, salinity 35, 25 °C, 100 MPa | UNESCO 44, EOS-80 | 1063 | 1063 | +0 | 0.0001 | kg/m3 |
-| Sound, salinity 40, 40 °C, 100 MPa | UNESCO 44, Chen and Millero | 1732 | 1732 | +0.01 | 0.002 | m/s |
-| Depth of 100 MPa, 30° north | UNESCO 44, Saunders and Fofonoff | 9713 | 9713 | +0.01 | 1 | m |
-| Steel plate 1 x 1 m, 10 mm, welded in, yields | Timoshenko, table 35 | 81.22 | 81.22 | +0 | 0.4 | kPa |
-| The same, 2 x 1 m | Timoshenko, table 35 | 50.26 | 50.26 | +0 | 0.4 | kPa |
-| Steel disc of 1 m, 20 mm, welded in, yields | Timoshenko, q R² / 8 | 533.3 | 533.3 | +0 | 1 | kPa |
-| It goes in under 10 kPa | Timoshenko, q R⁴ / 64 D | 64.71 | 64.71 | -0.0003 | 0.02 | µm |
-| Acrylic window of 40 cm, 40 mm, breaks | Timoshenko, (3 + nu) q R² / 16 | 2.216 | 2.216 | +0 | 0.01 | MPa |
+| Density, salinity 0, 5 °C, 0 MPa | = UNESCO 44, EOS-80 | 1000 | 1000 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 0, 5 °C, 100 MPa | = UNESCO 44, EOS-80 | 1044 | 1044 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 0, 25 °C, 0 MPa | = UNESCO 44, EOS-80 | 997 | 997 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 0, 25 °C, 100 MPa | = UNESCO 44, EOS-80 | 1038 | 1038 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 35, 5 °C, 0 MPa | = UNESCO 44, EOS-80 | 1028 | 1028 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 35, 5 °C, 100 MPa | = UNESCO 44, EOS-80 | 1069 | 1069 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 35, 25 °C, 0 MPa | = UNESCO 44, EOS-80 | 1023 | 1023 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 35, 25 °C, 100 MPa | = UNESCO 44, EOS-80 | 1063 | 1063 | +0 | 0.0001 | kg/m3 |
+| Sound, salinity 40, 40 °C, 100 MPa | = UNESCO 44, Chen and Millero | 1732 | 1732 | +0.01 | 0.002 | m/s |
+| Depth of 100 MPa, 30° north | = UNESCO 44, Saunders and Fofonoff | 9713 | 9713 | +0.01 | 1 | m |
+| Steel plate 1 x 1 m, 10 mm, welded in, yields | = Timoshenko, table 35 | 81.22 | 81.22 | +0 | 0.4 | kPa |
+| The same, 2 x 1 m | = Timoshenko, table 35 | 50.26 | 50.26 | +0 | 0.4 | kPa |
+| Steel disc of 1 m, 20 mm, welded in, yields | = Timoshenko, q R² / 8 | 533.3 | 533.3 | +0 | 1 | kPa |
+| It goes in under 10 kPa | = Timoshenko, q R⁴ / 64 D | 64.71 | 64.71 | -0.0003 | 0.02 | µm |
+| Acrylic window of 40 cm, 40 mm, breaks | = Timoshenko, (3 + nu) q R² / 16 | 2.216 | 2.216 | +0 | 0.01 | MPa |
 | Lowest note of that plate | Leissa 1969, 35.99 | 88.8 | 89.15 | +0.35 | 0.5 | Hz |
-| Swings of 90 MPa a weld takes | DNV-RP-C203, curve D | 2 | 2.001 | +0.0011 | 0.03 | million |
+| Swings of 90 MPa a weld takes | = DNV-RP-C203, curve D | 2 | 2.001 | +0.0011 | 0.03 | million |
 | Welded steel cylinder RS-4 collapses | Cho et al. 2018, measured | 1.844 | 1.988 | +0.14 | 0.3 | MPa |
 | Welded steel cylinder RS-5 collapses | Cho et al. 2018, measured | 1.815 | 1.684 | -0.13 | 0.29 | MPa |
 | Welded steel cylinder RS-6 collapses | Cho et al. 2018, measured | 2.119 | 1.983 | -0.14 | 0.34 | MPa |
@@ -730,33 +730,33 @@ runs the tests that have some.  Do not edit between the two marks.
 | Welded steel cylinder RS-II collapses | Cho et al. 2018, measured | 2.409 | 2.374 | -0.035 | 0.39 | MPa |
 | All nine, formula over measured | Cho et al. 2018 | 1 | 0.9743 | -0.026 | 0.08 |  |
 | Ten aluminium skins buckle, measured over von Mises | Dow, NASA TN D-3111 | 0.88 | 0.8697 | -0.01 | 0.03 |  |
-| Steel ball of 2 m, 5 mm, buckles in theory | Zoelly 1915 | 6.203 | 6.203 | +0 | 0.001 | MPa |
-| It holds of that when it does not yield | Krenzke 1963, 70 % | 0.7 | 0.7 | +0 | 0.01 |  |
-| Empty ball of 1 m under 1 MPa is gone after | Rayleigh 1917, 0.915 R sqrt (rho / p) | 29.28 | 29.29 | +0.0012 | 0.15 | ms |
-| Its suction 1 m away as it begins | Rayleigh 1917, p R | 1000 | 1000 | -0.01 | 5 | kPa |
+| Steel ball of 2 m, 5 mm, buckles in theory | = Zoelly 1915 | 6.203 | 6.203 | +0 | 0.001 | MPa |
+| It holds of that when it does not yield | = Krenzke 1963, 70 % | 0.7 | 0.7 | +0 | 0.01 |  |
+| Empty ball of 1 m under 1 MPa is gone after | = Rayleigh 1917, 0.915 R sqrt (rho / p) | 29.28 | 29.29 | +0.0012 | 0.15 | ms |
+| Its suction 1 m away as it begins | = Rayleigh 1917, p R | 1000 | 1000 | -0.01 | 5 | kPa |
 | Glass ball of 7.6 cm under 7 MPa, peak at 10 cm | Turner 2007, measured; the coherence is fitted to it | 26.1 | 25.9 | -0.2 | 1 | MPa |
 | Glass ball of 43 cm at 4.3 km, energy that is heard above | between Orr 1976, 21 %, and Gorham 2023, 45 % | 33 | 35.72 | +2.7 | 12 | % |
 | Tank of 2 m half empty through a hole of 20 cm² | Torricelli, 0.61 | 153.3 | 154.2 | +0.92 | 1.5 | s |
-| Hole of 1 cm² at 200 m lets in | Torricelli, 0.61 | 3.925 | 3.923 | -0.0019 | 0.01 | kg/s |
-| The jet is | Torricelli | 62.66 | 62.66 | -0.0001 | 0.1 | m/s |
-| It pushes with | momentum, 2 C A dp | 246 | 246 | +0 | 1 | N |
-| Air left in a bell of 2 m at 30 m | Boyle, and Archimedes' level | 24.53 | 24.53 | +0.0023 | 0.3 | % |
+| Hole of 1 cm² at 200 m lets in | = Torricelli, 0.61 | 3.925 | 3.923 | -0.0019 | 0.01 | kg/s |
+| The jet is | = Torricelli | 62.66 | 62.66 | -0.0001 | 0.1 | m/s |
+| It pushes with | = momentum, 2 C A dp | 246 | 246 | +0 | 1 | N |
+| Air left in a bell of 2 m at 30 m | = Boyle, and Archimedes' level | 24.53 | 24.53 | +0.0023 | 0.3 | % |
 | Air pressed together at 100 m without losing heat | Poisson, T V^0.4 | 579.8 | 579.1 | -0.73 | 6 | K |
-| Pump of 10 l/s and 40 bar at 100 m moves | Q sqrt (1 - p / 40 bar) | 8.646 | 8.649 | +0.0032 | 0.03 | l/s |
+| Pump of 10 l/s and 40 bar at 100 m moves | = Q sqrt (1 - p / 40 bar) | 8.646 | 8.649 | +0.0032 | 0.03 | l/s |
 | Steel tube of 2 m, 10 mm, frames each 50 cm, folds at | its collapse pressure; cracked welds take 4 % at most | 191.6 | 185.8 | -5.7 | 7.7 | m |
 | Water lost in 1200 odd steps with 12 walls, 7 valves, 7 pumps | the books | 0 | 8.849e-07 | +8.8e-07 | 0.01 | g |
-| Steel tube of 2 m, 10 mm, 15 bar: its radius shrinks | thin tube, p r² (1 - nu / 2) / E t | 0.6189 | 0.6189 | +0 | 0.001 | mm |
-| The same, 3 m long: it gets shorter | thin tube, p r l (1 - 2 nu) / 2 E t | 0.4369 | 0.4369 | +0 | 0.001 | mm |
-| The same: volume and lift it loses | thin tube, V p r (5 - 4 nu) / 2 E t | 13.04 | 13.04 | +0 | 0.01 | l |
-| Titanium ball of 2 m, 50 mm, 40 MPa: its radius shrinks | thin ball, p r² (1 - nu) / 2 E t | 2.316 | 2.316 | +0 | 0.001 | mm |
-| Plate of 1 x 1 m, 20 mm, welded in, bows under 20 kPa | Timoshenko, 0.0138 q a⁴ / E t³ | 0.1675 | 0.1675 | -6e-06 | 0.002 | mm |
-| Tube 12 mm out of round, at half its buckling pressure | Timoshenko, w / (1 - p / p_cr) | 24 | 24 | +0 | 0.01 | mm |
-| What 12 instead of 5 mm out of round leave of its strength | Timoshenko and Gere, 7.5: the fibre yields | 0.6786 | 0.6786 | +1e-06 | 0.005 |  |
-| Crack in mild steel, 140 MPa m½, that runs under 200 MPa | Griffith and Irwin, 2 (K / s)² / pi | 0.3119 | 0.3119 | +0 | 1e-06 | m |
-| Crack in glass that runs under 45 MPa | Griffith and Irwin, 0.75 MPa m½ | 0.1768 | 0.1768 | +0 | 1e-06 | mm |
-| Crack of 20 cm under 200 MPa gapes | Griffith, 4 s a / E | 0.3883 | 0.3883 | +0 | 1e-06 | mm |
-| Time that is left to a crack, in steps of 0.001 s | Evans 1974, the power law summed up | 31.23 | 31.23 | +0.0005 | 0.032 | s |
-| Time that is left to a crack, in steps of 0.0167 s | Evans 1974, the power law summed up | 31.23 | 31.23 | +0.0068 | 0.048 | s |
+| Steel tube of 2 m, 10 mm, 15 bar: its radius shrinks | = thin tube, p r² (1 - nu / 2) / E t | 0.6189 | 0.6189 | +0 | 0.001 | mm |
+| The same, 3 m long: it gets shorter | = thin tube, p r l (1 - 2 nu) / 2 E t | 0.4369 | 0.4369 | +0 | 0.001 | mm |
+| The same: volume and lift it loses | = thin tube, V p r (5 - 4 nu) / 2 E t | 13.04 | 13.04 | +0 | 0.01 | l |
+| Titanium ball of 2 m, 50 mm, 40 MPa: its radius shrinks | = thin ball, p r² (1 - nu) / 2 E t | 2.316 | 2.316 | +0 | 0.001 | mm |
+| Plate of 1 x 1 m, 20 mm, welded in, bows under 20 kPa | = Timoshenko, 0.0138 q a⁴ / E t³ | 0.1675 | 0.1675 | -6e-06 | 0.002 | mm |
+| Tube 12 mm out of round, at half its buckling pressure | = Timoshenko, w / (1 - p / p_cr) | 24 | 24 | +0 | 0.01 | mm |
+| What 12 instead of 5 mm out of round leave of its strength | = Timoshenko and Gere, 7.5: the fibre yields | 0.6786 | 0.6786 | +1e-06 | 0.005 |  |
+| Crack in mild steel, 140 MPa m½, that runs under 200 MPa | = Griffith and Irwin, 2 (K / s)² / pi | 0.3119 | 0.3119 | +0 | 1e-06 | m |
+| Crack in glass that runs under 45 MPa | = Griffith and Irwin, 0.75 MPa m½ | 0.1768 | 0.1768 | +0 | 1e-06 | mm |
+| Crack of 20 cm under 200 MPa gapes | = Griffith, 4 s a / E | 0.3883 | 0.3883 | +0 | 1e-06 | mm |
+| Time that is left to a crack, in steps of 0.001 s | = Evans 1974, the power law summed up | 31.23 | 31.23 | +0.0005 | 0.032 | s |
+| Time that is left to a crack, in steps of 0.0167 s | = Evans 1974, the power law summed up | 31.23 | 31.23 | +0.0068 | 0.048 | s |
 | Time that is left to a crack, in steps of 0.5 s | Evans 1974, the power law summed up | 31.23 | 31.5 | +0.27 | 0.53 | s |
 | Speed of one four times as long as critical | Mott 1948, v (1 - a_c / a) | 225 | 226.3 | +1.3 | 1.5 | m/s |
 | A pane under 16 instead of 20 MPa lasts longer by | static fatigue of glass, 1.25^16 (Wiederhorn) | 35.53 | 35.53 | +0.0062 | 1.5 | times |
@@ -765,19 +765,19 @@ runs the tests that have some.  Do not edit between the two marks.
 | Aluminium tube of 38 mm under 2.6 MPa, in motion until its walls meet | J. Mar. Sci. Eng. 13 (2025) 1180, measured | 1.1 | 1.188 | +0.088 | 0.2 | ms |
 | Its walls get as fast as | the same, measured | 28 | 36.37 | +8.4 | 10 | m/s |
 | One like Titan at 3363 m falls in within | "a few milliseconds"; Rayleigh 5.2 with pieces that weigh nothing | 5.2 | 5.977 | +0.78 | 1.5 | ms |
-| Jet from a slit of 1 mm at 140 m holds together for | Levich, Reitz and Bracco: 7 d sqrt (rho / rho_air) | 20.46 | 20.46 | +0 | 0.05 | cm |
-| Its drops are then | Pilch and Erdman 1987, We = 12 | 0.2737 | 0.2737 | +0 | 0.002 | mm |
-| A slow one of 1 m/s | Weber 1931, 13 d sqrt (We) | 4.838 | 4.838 | +0 | 0.05 | cm |
+| Jet from a slit of 1 mm at 140 m holds together for | = Levich, Reitz and Bracco: 7 d sqrt (rho / rho_air) | 20.46 | 20.46 | +0 | 0.05 | cm |
+| Its drops are then | = Pilch and Erdman 1987, We = 12 | 0.2737 | 0.2737 | +0 | 0.002 | mm |
+| A slow one of 1 m/s | = Weber 1931, 13 d sqrt (We) | 4.838 | 4.838 | +0 | 0.05 | cm |
 | A cabin falls in, step by step, as long as it said | lrg_hull_wall_get_collapse_time() | 40.67 | 36 | -4.7 | 6 | ms |
 | Submarine with 97 kg of water loose in its bow lies bow down | statics, m z over m y | -2.257 | -2.255 | +0.0018 | 0.25 | ° |
-| Screw of 0.7 m at 420 turns a minute, standing | K_T 0.45, Wageningen B series | 5.437 | 5.437 | +0 | 0.01 | kN |
+| Screw of 0.7 m at 420 turns a minute, standing | = K_T 0.45, Wageningen B series | 5.437 | 5.437 | +0 | 0.01 | kN |
 | Pump of 4 l/s takes out in a minute | its curve, 40 bar | 246.5 | 245.9 | -0.59 | 6 | kg |
 | Crate in a dry cabin 50 m down falls in 0.3 s | g t² / 2 | 0.4415 | 0.4634 | +0.022 | 0.05 | m |
 | 10 mm of steel keep out at 1 kHz, straight on | mass law, 20 lg (f m) - 42.3 | 55.6 | 55.52 | -0.075 | 0.2 | dB |
 | House of 3.84 m³ sinks in a harbour of 64 m²: the level rises by | Archimedes, volume over area | 60 | 59.5 | -0.5 | 4 | mm |
 | What leaked into it is missing in the harbour | volume is kept | 0.6649 | 0.6654 | +0.00042 | 0.025 | m³ |
 | Lift the boat gains from 10 to 120 m: heavier water, less of it | Archimedes, density and squeezed volume | 73.28 | 73.28 | +0.0001 | 2 | N |
-| String of 2 m whose ends come 1 mm nearer hangs down | a flat arc, sqrt (3 l d / 8) | 27.39 | 27.39 | +0 | 0.001 | mm |
+| String of 2 m whose ends come 1 mm nearer hangs down | = a flat arc, sqrt (3 l d / 8) | 27.39 | 27.39 | +0 | 0.001 | mm |
 
 ** Ocean
 :PROPERTIES:
@@ -786,22 +786,22 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Speed of waves of 50 m over 1000 m | linear theory, (g/k tanh kh)^1/2 | 8.834 | 8.834 | -0.00015 | 0.044 | m/s |
-| Speed of waves of 6 m over 1000 m | linear theory, (g/k tanh kh)^1/2 | 3.06 | 3.06 | +0.00024 | 0.015 | m/s |
-| Speed of waves of 50 m over 5 m | linear theory, (g/k tanh kh)^1/2 | 6.592 | 6.592 | -9e-05 | 0.033 | m/s |
-| Speed of waves of 100 m over 2 m | linear theory, (g/k tanh kh)^1/2 | 4.417 | 4.417 | -0.00017 | 0.022 | m/s |
-| Speed of the water at 20 m under waves of 40 m, 0.2 m high | a w exp (-k d) | 10.73 | 10.73 | +0.0004 | 0.2 | mm/s |
-| The same at 5 m, up and down | a w exp (-k d) | 113.2 | 113.2 | +0.028 | 2 | mm/s |
+| Speed of waves of 50 m over 1000 m | = linear theory, (g/k tanh kh)^1/2 | 8.834 | 8.834 | -0.00015 | 0.044 | m/s |
+| Speed of waves of 6 m over 1000 m | = linear theory, (g/k tanh kh)^1/2 | 3.06 | 3.06 | +0.00024 | 0.015 | m/s |
+| Speed of waves of 50 m over 5 m | = linear theory, (g/k tanh kh)^1/2 | 6.592 | 6.592 | -9e-05 | 0.033 | m/s |
+| Speed of waves of 100 m over 2 m | = linear theory, (g/k tanh kh)^1/2 | 4.417 | 4.417 | -0.00017 | 0.022 | m/s |
+| Speed of the water at 20 m under waves of 40 m, 0.2 m high | = a w exp (-k d) | 10.73 | 10.73 | +0.0004 | 0.2 | mm/s |
+| The same at 5 m, up and down | = a w exp (-k d) | 113.2 | 113.2 | +0.028 | 2 | mm/s |
 | Speed of the water at the ground, waves of 40 m, 5 cm high, over 4 m | a w / sinh kh | 69.07 | 69.47 | +0.4 | 1 | mm/s |
-| Pressure at the ground below them, crest to trough | rho g H / cosh kh | 83.06 | 83.06 | +0.0003 | 1 | mm of water |
-| Crest of a wave 2 m high and 40 m long | Stokes, a + k a2 / 2 | 1.079 | 1.079 | +0 | 0.01 | m |
-| Its trough | Stokes, -a + k a2 / 2 | -0.9215 | -0.9215 | -3e-06 | 0.01 | m |
+| Pressure at the ground below them, crest to trough | = rho g H / cosh kh | 83.06 | 83.06 | +0.0003 | 1 | mm of water |
+| Crest of a wave 2 m high and 40 m long | = Stokes, a + k a2 / 2 | 1.079 | 1.079 | +0 | 0.01 | m |
+| Its trough | = Stokes, -a + k a2 / 2 | -0.9215 | -0.9215 | -3e-06 | 0.01 | m |
 | Mean level of steep waves | the water that is there | 0 | 0.01421 | +0.014 | 3 | mm |
 | Drift of what is 2 m under waves of 1 m and 30 m | Stokes 1847, a2 w k exp (-2kd) | 32.47 | 31.75 | -0.72 | 1 | mm/s |
 | Significant height of a sea grown by 10 m/s | Pierson and Moskowitz 1964, 0.21 U2 / g | 2.254 | 2.245 | -0.0088 | 0.12 | m |
-| Its peak | 0.877 g / U at 19.5 m | 7.496 | 7.498 | +0.0023 | 0.1 | s |
+| Its peak | = 0.877 g / U at 19.5 m | 7.496 | 7.498 | +0.0023 | 0.1 | s |
 | From one rise through the mean to the next | 0.71 of the peak period | 5.324 | 5.364 | +0.041 | 0.35 | s |
-| Peak period 100 km off a coast, 15 m/s | JONSWAP 1973, U / (3.5 g) X^0.33 | 6.942 | 6.942 | +0 | 0.01 | s |
+| Peak period 100 km off a coast, 15 m/s | = JONSWAP 1973, U / (3.5 g) X^0.33 | 6.942 | 6.942 | +0 | 0.01 | s |
 | Significant height there | JONSWAP 1973, 0.0016 X^1/2 U2 / g | 2.424 | 2.71 | +0.29 | 0.35 | m |
 | What 5 m of depth leave of a spectrum at 0.11 Hz | Kitaigorodskii 1975 | 0.1216 | 0.1216 | +0 | 0.005 |  |
 | Of rings of 2 m, what the edge of 32 m of near water sends back | nothing | 0 | 0.5086 | +0.51 | 1.5 | % of the height |
@@ -815,10 +815,10 @@ runs the tests that have some.  Do not edit between the two marks.
 | Still water round an island after 10 s | stays still | 0 | 0.003094 | +0.0031 | 1 | mm/s |
 | Depth where a dam of 2 m stood | Ritter 1892, 4/9 | 0.8889 | 0.9138 | +0.025 | 0.04 | m |
 | Speed there | Ritter 1892, 2/3 (g h)^1/2 | 2.952 | 2.87 | -0.083 | 0.1 | m/s |
-| Height behind the bore of a dam | Stoker 1957 | 1.016 | 1.016 | +0 | 0.02 | m |
+| Height behind the bore of a dam | = Stoker 1957 | 1.016 | 1.016 | +0 | 0.02 | m |
 | Speed of the bore | Rankine-Hugoniot | 4.199 | 4.188 | -0.011 | 0.1 | m/s |
 | Run-up of a wave of 9 cm over 5 m on a beach of 1 in 20 | Synolakis 1987, 2.831 (cot b)^1/2 (H/d)^5/4 d | 43.03 | 40.55 | -2.5 | 5 | cm |
-| Water in a basin with walls after 30 s of waves | the same | 100 | 100 | +0 | 0.1 | % |
+| Water in a basin with walls after 30 s of waves | = the same | 100 | 100 | +0 | 0.1 | % |
 | Waves of 45 m from the sea in the water of a beach, 0.1 m high | as high as outside | 0.1 | 0.09578 | -0.0042 | 0.008 | m |
 | What runs back from the far side | nothing | 0 | 2.635 | +2.6 | 4 | % of the height |
 | Circle of a ball as heavy as the water, 2 m under waves of 1 m | 2 a exp (-k d) | 0.7304 | 0.7423 | +0.012 | 0.04 | m |
@@ -827,8 +827,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | A raft of 4 m on waves 2 m high and 60 m long, off the surface at most | goes with it | 0 | 2.552 | +2.6 | 5 | cm |
 | A crate of 0.6 m on waves 2 m high and 60 m long, off the surface at most | goes with it | 0 | 2.527 | +2.5 | 5 | cm |
 | How fast the crate drifts | Stokes 1847, a2 w k | 0.1061 | 0.1185 | +0.012 | 0.04 | m/s |
-| Mass of a raft of two logs, a barrel and planks | volume and density | 1653 | 1653 | +0 | 2 | kg |
-| Its draft | Archimedes, segments of circles | 34.96 | 34.94 | -0.018 | 0.5 | cm |
+| Mass of a raft of two logs, a barrel and planks | = volume and density | 1653 | 1653 | +0 | 2 | kg |
+| Its draft | = Archimedes, segments of circles | 34.96 | 34.94 | -0.018 | 0.5 | cm |
 | Its draft when it floats | the same | 34.96 | 34.92 | -0.037 | 0.8 | cm |
 | Water over the sides of a boat, 10 cm deep, 6 m wide, 0.1 s | broad weir, 1.705 b h^3/2 | 32.35 | 32.35 | +0 | 1 | l |
 | Where water goes in a boat that leans by 2.9 degrees | a wedge, s L2 / 12 h | -16.68 | -16.51 | +0.17 | 0.6 | cm |
@@ -852,7 +852,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | How fast one cools in water of 5 degrees | Hayward and others 1975 | 3.69 | 3.495 | -0.2 | 0.45 | K an hour |
 | How fast one cools in water of 10 degrees | Hayward and others 1975 | 2.67 | 2.531 | -0.14 | 0.45 | K an hour |
 | How fast one cools in water of 15 degrees | Hayward and others 1975 | 1.65 | 1.567 | -0.083 | 0.45 | K an hour |
-| Nitrogen in a tissue after its half-time at 30 m | Haldane 1908, half way | 194.3 | 194.3 | +0 | 0.1 | kPa |
+| Nitrogen in a tissue after its half-time at 30 m | = Haldane 1908, half way | 194.3 | 194.3 | +0 | 0.1 | kPa |
 
 ** Grain
 :PROPERTIES:
@@ -861,12 +861,12 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| strength at 45 degrees of 50 and 5 MPa | Hankinson (1921), by hand | 9.091 | 9.091 | +0 | 1e-06 | MPa |
-| stiffness of T300/5208 at 45 degrees | Tsai and Hahn (1980), eq. 2.24 by hand | 16.74 | 16.74 | +0 | 0.001 | GPa |
-| strength of T300/5208 at 30 degrees | Tsai and Hill, off axis by hand | 112 | 112 | +0 | 0.001 | MPa |
-| a square metre of a door of oak and wool | sum of its layers | 7.856 | 7.856 | +0 | 1e-09 | kg |
+| strength at 45 degrees of 50 and 5 MPa | = Hankinson (1921), by hand | 9.091 | 9.091 | +0 | 1e-06 | MPa |
+| stiffness of T300/5208 at 45 degrees | = Tsai and Hahn (1980), eq. 2.24 by hand | 16.74 | 16.74 | +0 | 0.001 | GPa |
+| strength of T300/5208 at 30 degrees | = Tsai and Hill, off axis by hand | 112 | 112 | +0 | 0.001 | MPa |
+| a square metre of a door of oak and wool | = sum of its layers | 7.856 | 7.856 | +0 | 1e-09 | kg |
 | and how stiff a metre of it is | E (h3 - c3) / 12, the wool counts nothing | 32.01 | 32.01 | +0.0003 | 0.96 | kN m2 |
-| a leaf of 0.8 x 2 m weighs | its square metres | 12.57 | 12.57 | +0 | 0.01 | kg |
+| a leaf of 0.8 x 2 m weighs | = its square metres | 12.57 | 12.57 | +0 | 0.01 | kg |
 
 ** Bending
 :PROPERTIES:
@@ -875,11 +875,11 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| stiffness of 50 x 20 mm steel | b h3 / 12 | 7000 | 7000 | +0 | 7 | N m2 |
-| 50 x 20 mm steel begins to yield | s b h2 / 6 | 783.3 | 783.3 | +0 | 0.78 | N m |
+| stiffness of 50 x 20 mm steel | = b h3 / 12 | 7000 | 7000 | +0 | 7 | N m2 |
+| 50 x 20 mm steel begins to yield | = s b h2 / 6 | 783.3 | 783.3 | +0 | 0.78 | N m |
 | 50 x 20 mm steel yields right through | s b h2 / 4 | 1175 | 1178 | +3.4 | 24 | N m |
 | moment at four times the yield curvature | 1.5 M (1 - 1/48) | 1151 | 1149 | -1.3 | 12 | N m |
-| what stays when it is let go | elastic springback | 0.2833 | 0.2832 | -9.7e-05 | 0.0045 | 1/m |
+| what stays when it is let go | = elastic springback | 0.2833 | 0.2832 | -9.7e-05 | 0.0045 | 1/m |
 | a pane of 4 mm, 1 m wide, breaks | 45 MPa b h2 / 6 | 120 | 119.7 | -0.26 | 2.4 | N m |
 | tempered glass, 100 MPa locked in | mean of Pilkington ATS-129 | 1.65e+08 | 1.531e+08 | -1.2e+07 | 1.6e+07 | Pa |
 
@@ -891,8 +891,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
 | natural rubber pulled, 22 points, mean distance | Mooney, Rivlin, Gent; Treloar 1944 | 0 | 0.02172 | +0.022 | 0.05 | 1 |
-| stretched to three times its length | G (l - 1/l2) | 2.889e+06 | 2.889e+06 | +0 | 1 | Pa |
-| pressed to half | G (l - 1/l2) | -3.5e+06 | -3.5e+06 | +0 | 1 | Pa |
+| stretched to three times its length | = G (l - 1/l2) | 2.889e+06 | 2.889e+06 | +0 | 1 | Pa |
+| pressed to half | = G (l - 1/l2) | -3.5e+06 | -3.5e+06 | +0 | 1 | Pa |
 
 ** Wood
 :PROPERTIES:
@@ -902,16 +902,16 @@ runs the tests that have some.  Do not edit between the two marks.
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
 | white oak, bent until it breaks | modulus of rupture, Wood Handbook 5-3a | 1.05e+08 | 1.045e+08 | -4.9e+05 | 2.1e+06 | Pa |
-| white oak, upper side when it begins to crumple | its compressive strength, Wood Handbook 5-3a | 5.13e+07 | 5.13e+07 | +0 | 5.1e+05 | Pa |
-| white oak, pressed by 2 % | the same strength | 5.13e+07 | 5.13e+07 | +0 | 5.1e+05 | Pa |
+| white oak, upper side when it begins to crumple | = its compressive strength, Wood Handbook 5-3a | 5.13e+07 | 5.13e+07 | +0 | 5.1e+05 | Pa |
+| white oak, pressed by 2 % | = the same strength | 5.13e+07 | 5.13e+07 | +0 | 5.1e+05 | Pa |
 | white oak, what it takes in until it breaks | work to maximum load, Wood Handbook 5-3a | 1.02e+05 | 8.378e+04 | -1.8e+04 | 5.1e+04 | J/m3 |
 | Sitka spruce, bent until it breaks | modulus of rupture, Wood Handbook 5-3a | 7e+07 | 6.977e+07 | -2.3e+05 | 1.4e+06 | Pa |
-| Sitka spruce, upper side when it begins to crumple | its compressive strength, Wood Handbook 5-3a | 3.87e+07 | 3.87e+07 | +0 | 3.9e+05 | Pa |
-| Sitka spruce, pressed by 2 % | the same strength | 3.87e+07 | 3.87e+07 | +0 | 3.9e+05 | Pa |
+| Sitka spruce, upper side when it begins to crumple | = its compressive strength, Wood Handbook 5-3a | 3.87e+07 | 3.87e+07 | +0 | 3.9e+05 | Pa |
+| Sitka spruce, pressed by 2 % | = the same strength | 3.87e+07 | 3.87e+07 | +0 | 3.9e+05 | Pa |
 | Sitka spruce, what it takes in until it breaks | work to maximum load, Wood Handbook 5-3a | 6.5e+04 | 3.349e+04 | -3.2e+04 | 3.2e+04 | J/m3 |
 | ponderosa pine, bent until it breaks | modulus of rupture, Wood Handbook 5-3a | 6.5e+07 | 6.482e+07 | -1.8e+05 | 1.3e+06 | Pa |
-| ponderosa pine, upper side when it begins to crumple | its compressive strength, Wood Handbook 5-3a | 3.67e+07 | 3.67e+07 | +0 | 3.7e+05 | Pa |
-| ponderosa pine, pressed by 2 % | the same strength | 3.67e+07 | 3.67e+07 | +0 | 3.7e+05 | Pa |
+| ponderosa pine, upper side when it begins to crumple | = its compressive strength, Wood Handbook 5-3a | 3.67e+07 | 3.67e+07 | +0 | 3.7e+05 | Pa |
+| ponderosa pine, pressed by 2 % | = the same strength | 3.67e+07 | 3.67e+07 | +0 | 3.7e+05 | Pa |
 | ponderosa pine, what it takes in until it breaks | work to maximum load, Wood Handbook 5-3a | 4.9e+04 | 3.398e+04 | -1.5e+04 | 2.4e+04 | J/m3 |
 
 ** Joints
@@ -921,34 +921,34 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| a nail of 3.1 mm pulled out of 50 mm of pine | Wood Handbook (2010), eq. 8-1 | 959 | 959 | +0 | 1 | N |
+| a nail of 3.1 mm pulled out of 50 mm of pine | = Wood Handbook (2010), eq. 8-1 | 959 | 959 | +0 | 1 | N |
 | a bolt M16 between a steel plate and glulam | Swedish Wood (2022), example 4.3 | 12.9 | 12.88 | -0.02 | 0.1 | kN |
-| a bolt M12 of 8.8 is cut | Eurocode 3, table 3.4: 0.6 fub As | 40.46 | 40.43 | -0.033 | 0.3 | kN |
-| and is torn | Eurocode 3, table 3.4: 0.9 fub As | 60.7 | 60.65 | -0.049 | 0.5 | kN |
-| and tears a sheet of 2 mm | Eurocode 3, table 3.4: 2.5 fu d t | 21.6 | 21.6 | +0 | 1e-06 | kN |
-| a rivet of 10 mm is cut | Eurocode 3, table 3.4: 0.6 fur A0 | 18.85 | 18.85 | +0 | 0.05 | kN |
-| a fillet weld a 4 of 100 mm, S235, along | Eurocode 3-1-8, 4.5.3.3: fu / (root 3 beta) | 103.9 | 103.9 | +0 | 1e-06 | kN |
-| across by along | 4.5.3.2: root (3/2) | 1.225 | 1.225 | +0 | 1e-06 |  |
-| a glued lap of 25 mm: mean by peak stress | Volkersen (1938) | 0.4321 | 0.4321 | +0 | 1e-06 |  |
-| a bed joint under 0.5 MPa slides at | Eurocode 6, 3.6.2: 0.2 + 0.4 x 0.5 | 0.4 | 0.4 | +0 | 1e-09 | MPa |
-| ice on something slick at -10 C | Meuler et al. (2010) | 179.3 | 179.3 | +0 | 0.01 | kPa |
-| a seam of 400 stitches a metre, 0.1 m | Coats, lockstitch: stitches x thread x 1.5 | 4665 | 4665 | +0 | 0.01 | N |
+| a bolt M12 of 8.8 is cut | = Eurocode 3, table 3.4: 0.6 fub As | 40.46 | 40.43 | -0.033 | 0.3 | kN |
+| and is torn | = Eurocode 3, table 3.4: 0.9 fub As | 60.7 | 60.65 | -0.049 | 0.5 | kN |
+| and tears a sheet of 2 mm | = Eurocode 3, table 3.4: 2.5 fu d t | 21.6 | 21.6 | +0 | 1e-06 | kN |
+| a rivet of 10 mm is cut | = Eurocode 3, table 3.4: 0.6 fur A0 | 18.85 | 18.85 | +0 | 0.05 | kN |
+| a fillet weld a 4 of 100 mm, S235, along | = Eurocode 3-1-8, 4.5.3.3: fu / (root 3 beta) | 103.9 | 103.9 | +0 | 1e-06 | kN |
+| across by along | = 4.5.3.2: root (3/2) | 1.225 | 1.225 | +0 | 1e-06 |  |
+| a glued lap of 25 mm: mean by peak stress | = Volkersen (1938) | 0.4321 | 0.4321 | +0 | 1e-06 |  |
+| a bed joint under 0.5 MPa slides at | = Eurocode 6, 3.6.2: 0.2 + 0.4 x 0.5 | 0.4 | 0.4 | +0 | 1e-09 | MPa |
+| ice on something slick at -10 C | = Meuler et al. (2010) | 179.3 | 179.3 | +0 | 0.01 | kPa |
+| a seam of 400 stitches a metre, 0.1 m | = Coats, lockstitch: stitches x thread x 1.5 | 4665 | 4665 | +0 | 0.01 | N |
 | the worst of four bolts, loaded off their middle | elastic method, by hand | 0.3696 | 0.3686 | -0.00094 | 0.01 |  |
-| a nailed joint at three quarters of its strength | Gerhards (1977): 6.3 % a decade | 6.445 | 6.445 | +4e-05 | 0.02 | log10 s |
-| three loose planks of 28 mm over 2.4 m sag by | 5 q l4 / 384 (3 E I) | 9.87 | 9.87 | +0 | 0.01 | mm |
-| glued | a ninth of that | 1.097 | 1.096 | -0.0006 | 0.02 | mm |
+| a nailed joint at three quarters of its strength | = Gerhards (1977): 6.3 % a decade | 6.445 | 6.445 | +4e-05 | 0.02 | log10 s |
+| three loose planks of 28 mm over 2.4 m sag by | = 5 q l4 / 384 (3 E I) | 9.87 | 9.87 | +0 | 0.01 | mm |
+| glued | = a ninth of that | 1.097 | 1.096 | -0.0006 | 0.02 | mm |
 | planks held by springs | Eurocode 5, annex B (Moehler) | 3.714 | 3.697 | -0.017 | 0.074 | mm |
 | three loose planks break under | 4 x 3 s b h2 / 6 l | 542.4 | 569 | +27 | 45 | kg |
-| a shelf of 20 kg on four nails uses | m g / strength | 0.04353 | 0.04349 | -3.6e-05 | 0.00087 |  |
-| five nails in a row at 10 d by five at 14 d | Eurocode 5, table 8.1: 5^0.85 / 5 | 0.7855 | 0.7855 | +0 | 1e-06 |  |
-| a beam of 45 x 200 mm splits at a bolt 80 mm from its edge | Eurocode 5, 8.4: 14 b root (h' / (1 - h'/h)) | 7.275 | 7.275 | +0 | 1e-06 | kN |
+| a shelf of 20 kg on four nails uses | = m g / strength | 0.04353 | 0.04349 | -3.6e-05 | 0.00087 |  |
+| five nails in a row at 10 d by five at 14 d | = Eurocode 5, table 8.1: 5^0.85 / 5 | 0.7855 | 0.7855 | +0 | 1e-06 |  |
+| a beam of 45 x 200 mm splits at a bolt 80 mm from its edge | = Eurocode 5, 8.4: 14 b root (h' / (1 - h'/h)) | 7.275 | 7.275 | +0 | 1e-06 | kN |
 | white glue in wet oak by that in dry | EN 204, class D3: 2 by 10 MPa | 0.2 | 0.2 | +0 | 0.03 |  |
 | nails sideways in wet pine by those in dry | Wood Handbook (2010), page 8-8: a quarter less; the law is set by it | 0.75 | 0.7718 | +0.022 | 0.08 |  |
-| nails pulled out of pine that was wet and has dried | Wood Handbook (2010), page 8-3: as low as 25 % | 0.25 | 0.25 | +0 | 0.001 |  |
+| nails pulled out of pine that was wet and has dried | = Wood Handbook (2010), page 8-3: as low as 25 % | 0.25 | 0.25 | +0 | 0.001 |  |
 | nails pulled apart in 10 ms by in an hour | Gerhards (1977): 1 + 0.063 log10 (time) | 1.293 | 1.248 | -0.045 | 0.05 |  |
 | a block of 40 kg at 1.5 m/s bends the four nails that hold it by | (m v2 / 2 - F2 / 2 k) / F | 8.114 | 8.114 | -2e-05 | 0.2 | mm |
-| and they have taken | its energy less what they give back | 40.93 | 40.93 | +0 | 0.5 | J |
-| at 4 m/s it tears them off and flies on with | what they did not take | 3.495 | 3.492 | -0.0034 | 0.06 | m/s |
+| and they have taken | = its energy less what they give back | 40.93 | 40.93 | +0 | 0.5 | J |
+| at 4 m/s it tears them off and flies on with | = what they did not take | 3.495 | 3.492 | -0.0034 | 0.06 | m/s |
 | five hangers of four screws use | m g / strength | 0.35 | 0.35 | +0 | 0.03 |  |
 
 ** Straps
@@ -958,11 +958,11 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| webbing stretched by 2 % | E A times strain | 6.16 | 6.16 | +0 | 0.001 | kN |
+| webbing stretched by 2 % | = E A times strain | 6.16 | 6.16 | +0 | 0.001 | kN |
 | a cable of 100.2 m over 100 m pulls with | elastic catenary (Irvine 1981), solved apart | 10.62 | 10.65 | +0.027 | 0.053 | kN |
-| webbing stretched by 2.5 %, as it moves | E A times strain | 7.7 | 7.7 | +0 | 0.02 | kN |
+| webbing stretched by 2.5 %, as it moves | = E A times strain | 7.7 | 7.7 | +0 | 0.02 | kN |
 | it sags by | m g l2 / 8 T | 0.04414 | 0.04425 | +0.00011 | 0.005 | mm |
-| the note it has under 7.7 kN | root (T / m) / 2 l | 82.3 | 82.3 | +0 | 0.2 | Hz |
+| the note it has under 7.7 kN | = root (T / m) / 2 l | 82.3 | 82.3 | +0 | 0.2 | Hz |
 | webbing under 6.2 kN swings with | root (T / m) / 2 l | 73.98 | 74.65 | +0.67 | 1 | Hz |
 | webbing pulled slowly tears at | its strength | 30.8 | 31.69 | +0.89 | 0.92 | kN |
 | with 45 % of its strands cut | the rest of its strands | 0.5469 | 0.5565 | +0.0096 | 0.02 |  |
@@ -970,7 +970,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | speed of a torn end | elastic wave: T / root (E A m) | 64.03 | 66.31 | +2.3 | 3.2 | m/s |
 | energy 0.4 ms after it | none is made or lost, but for the torn segment | 265.6 | 263.2 | -2.5 | 8.3 | J |
 | a crate of 2 t in a burn of 3 g, on four | m a / 4 cos | 16.46 | 16.46 | +0.003 | 0.49 | kN |
-| way of a rope over a drum of 0.3 m | two tangents and an arc | 1.186 | 1.185 | -0.0008 | 0.006 | m |
+| way of a rope over a drum of 0.3 m | = two tangents and an arc | 1.186 | 1.185 | -0.0008 | 0.006 | m |
 
 ** Change
 :PROPERTIES:
@@ -979,17 +979,17 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| middle of a plate of 40 mm after 400 s, Bi 1 | Fourier's series (Heisler 1947) | 343 | 342.9 | -0.015 | 0.5 | K |
-| a wet rag in a wind of 30 C and 40 % | wet bulb, psychrometric chart (ASHRAE) | 293.2 | 293.5 | +0.26 | 0.5 | K |
+| middle of a plate of 40 mm after 400 s, Bi 1 | = Fourier's series (Heisler 1947) | 343 | 342.9 | -0.015 | 0.5 | K |
+| a wet rag in a wind of 30 C and 40 % | = wet bulb, psychrometric chart (ASHRAE) | 293.2 | 293.5 | +0.26 | 0.5 | K |
 | it loses in ten minutes | h (Ta - Twb) / L | 0.3186 | 0.3021 | -0.016 | 0.03 | kg/kg |
-| bread that is baked and burnt, with vapour and gas | mass is kept | 1.7 | 1.7 | +0 | 1e-09 | kg |
+| bread that is baked and burnt, with vapour and gas | = mass is kept | 1.7 | 1.7 | +0 | 1e-09 | kg |
 | steel at 1200 F has begun to change after 5 s | NBS Monograph 18, figure 8 | 0.01 | 0.01 | +1.8e-06 | 0.004 |  |
 | and is done after 30 s | NBS Monograph 18, figure 8 | 0.99 | 0.9888 | -0.0012 | 0.01 |  |
-| martensite in steel quenched to 20 C | Koistinen and Marburger (1959), Ms 430 F | 0.8906 | 0.8906 | -1.3e-05 | 0.005 |  |
+| martensite in steel quenched to 20 C | = Koistinen and Marburger (1959), Ms 430 F | 0.8906 | 0.8906 | -1.3e-05 | 0.005 |  |
 | steel tempered for an hour at 478 K: 61 HRC | NBS Monograph 18, figure 15; ASTM E140 | 720 | 707.6 | -12 | 36 | HV |
 | steel tempered for an hour at 700 K: 45 HRC | NBS Monograph 18, figure 15; ASTM E140 | 446 | 447.1 | +1.1 | 22 | HV |
 | steel tempered for an hour at 922 K: 25 HRC | NBS Monograph 18, figure 15; ASTM E140 | 266 | 266.1 | +0.12 | 13 | HV |
-| tempering at 550 K for as long as counts for an hour at 600 K | Hollomon and Jaffe (1945) | 12 | 12 | +0 | 0.01 | 1000 K |
+| tempering at 550 K for as long as counts for an hour at 600 K | = Hollomon and Jaffe (1945) | 12 | 12 | +0 | 0.01 | 1000 K |
 | slowest quench of it without pearlite | Callister (1997), princeton.edu/~maelabs/hpt/materials/mater_50.htm: 140 | 140 | 105.8 | -34 | 70 | K/s |
 | strength of concrete after 7 days at 23 C, by that in the end | Carino (1984): k (t - t0) / (1 + k (t - t0)) | 0.6294 | 0.6259 | -0.0035 | 0.005 |  |
 | the same age at 40 C | ASTM C1074, 40 kJ/mol: 2.42 times as fast | 0.6294 | 0.6259 | -0.0035 | 0.005 |  |
@@ -1010,9 +1010,9 @@ runs the tests that have some.  Do not edit between the two marks.
 |-+-+-+-+-+-+-|
 | a tonne of dry sand poured on a spot stands | a cone of 35 degrees: (3 m tan2 / (pi rho))^1/3 | 0.6702 | 0.6985 | +0.028 | 0.04 | m |
 | and is steep | engineeringtoolbox.com, dumping angles, dry sand: 35 | 35 | 36.76 | +1.8 | 2.5 | degrees |
-| what it weighs | what was poured | 1000 | 1000 | +0 | 1e-06 | kg |
-| a cut in damp sand stands | Rankine: 4 c / (rho g) tan (45 + phi/2) | 0.5625 | 0.5625 | +0 | 1e-06 | m |
-| dry sand bears a foot of 10 x 30 cm with | Terzaghi's sum, factors of Reissner (1924) and Meyerhof (1963) | 31.81 | 31.81 | +0 | 1e-06 | kPa |
+| what it weighs | = what was poured | 1000 | 1000 | +0 | 1e-06 | kg |
+| a cut in damp sand stands | = Rankine: 4 c / (rho g) tan (45 + phi/2) | 0.5625 | 0.5625 | +0 | 1e-06 | m |
+| dry sand bears a foot of 10 x 30 cm with | = Terzaghi's sum, factors of Reissner (1924) and Meyerhof (1963) | 31.81 | 31.81 | +0 | 1e-06 | kPa |
 
 ** Weight
 :PROPERTIES:
@@ -1021,99 +1021,99 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Oak beam 0.4 x 0.6 x 1 m | a b c times density | 168 | 168 | +0 | 0.0001 | kg |
-| Its inertia about x | m (b2 + c2) / 12 | 19.04 | 19.04 | +0 | 0.0001 | kg m2 |
-| The same as a box of 2 cm boards | outer less inner | 32.52 | 32.52 | +0 | 0.0001 | kg |
-| Its inertia about x | outer less inner | 5.095 | 5.095 | +0 | 0.0001 | kg m2 |
-| Steel ball 0.5 m across: inertia | 2/5 m r2 | 12.84 | 12.84 | +0 | 0.00051 | kg m2 |
-| A thin hollow ball: inertia by m r2 | 2/3 | 0.6667 | 0.6666 | -2.7e-05 | 0.0001 | 1 |
-| Cylinder across its axis | m (3 r2 + h2) / 12 | 4.618 | 4.618 | +0 | 1e-05 | kg m2 |
-| Cylinder about its axis | m r2 / 2 | 0.1885 | 0.1885 | +0 | 1e-06 | kg m2 |
-| The oak beam as twelve triangles | divergence theorem | 168 | 168 | +0 | 0.001 | kg |
-| The box of boards as triangles | outer less inner | 32.52 | 32.52 | +0 | 0.001 | kg |
-| Its inertia about z | outer less inner | 2.276 | 2.276 | +0 | 0.001 | kg m2 |
+| Oak beam 0.4 x 0.6 x 1 m | = a b c times density | 168 | 168 | +0 | 0.0001 | kg |
+| Its inertia about x | = m (b2 + c2) / 12 | 19.04 | 19.04 | +0 | 0.0001 | kg m2 |
+| The same as a box of 2 cm boards | = outer less inner | 32.52 | 32.52 | +0 | 0.0001 | kg |
+| Its inertia about x | = outer less inner | 5.095 | 5.095 | +0 | 0.0001 | kg m2 |
+| Steel ball 0.5 m across: inertia | = 2/5 m r2 | 12.84 | 12.84 | +0 | 0.00051 | kg m2 |
+| A thin hollow ball: inertia by m r2 | = 2/3 | 0.6667 | 0.6666 | -2.7e-05 | 0.0001 | 1 |
+| Cylinder across its axis | = m (3 r2 + h2) / 12 | 4.618 | 4.618 | +0 | 1e-05 | kg m2 |
+| Cylinder about its axis | = m r2 / 2 | 0.1885 | 0.1885 | +0 | 1e-06 | kg m2 |
+| The oak beam as twelve triangles | = divergence theorem | 168 | 168 | +0 | 0.001 | kg |
+| The box of boards as triangles | = outer less inner | 32.52 | 32.52 | +0 | 0.001 | kg |
+| Its inertia about z | = outer less inner | 2.276 | 2.276 | +0 | 0.001 | kg m2 |
 | A hollow ball of 9000 triangles, 0.1 of 0.5 m thick | 4/3 pi (R3 - r3) | 255.5 | 255.2 | -0.28 | 1 | kg |
-| Two halves of a block about the balance point | Huygens and Steiner | 200 | 200 | +0 | 1e-09 | kg m2 |
-| A door of oak veneer over paper honeycomb | layer by layer | 3.501 | 3.501 | +0 | 0.0001 | kg |
-| Pine beam with half its weight in water | sum | 13.5 | 13.5 | +0 | 1e-05 | kg |
-| The beam, 1 cm burnt away and 2 cm turned to char | char keeps a fifth | 2.258 | 2.258 | +0 | 0.0001 | kg |
-| Steel plate after 0.1 mm of rust from each face | what is left | 76.9 | 76.9 | +0 | 0.0001 | kg |
-| Half a cubic metre of water | 998.2 kg/m3 | 499.1 | 499.1 | -0.003 | 0.01 | kg |
-| Its balance point when the tank leans 10 degrees | trapezium: b2 tan a / (12 h) | 29.39 | 29.39 | +0 | 0.01 | mm |
-| How much it rises | b2 tan2 a / (24 h) | 2.591 | 2.591 | +0.0005 | 0.01 | mm |
+| Two halves of a block about the balance point | = Huygens and Steiner | 200 | 200 | +0 | 1e-09 | kg m2 |
+| A door of oak veneer over paper honeycomb | = layer by layer | 3.501 | 3.501 | +0 | 0.0001 | kg |
+| Pine beam with half its weight in water | = sum | 13.5 | 13.5 | +0 | 1e-05 | kg |
+| The beam, 1 cm burnt away and 2 cm turned to char | = char keeps a fifth | 2.258 | 2.258 | +0 | 0.0001 | kg |
+| Steel plate after 0.1 mm of rust from each face | = what is left | 76.9 | 76.9 | +0 | 0.0001 | kg |
+| Half a cubic metre of water | = 998.2 kg/m3 | 499.1 | 499.1 | -0.003 | 0.01 | kg |
+| Its balance point when the tank leans 10 degrees | = trapezium: b2 tan a / (12 h) | 29.39 | 29.39 | +0 | 0.01 | mm |
+| How much it rises | = b2 tan2 a / (24 h) | 2.591 | 2.591 | +0.0005 | 0.01 | mm |
 | Balance point of half a ball of water | 3/8 r | 187.5 | 186.5 | -1 | 1.5 | mm |
-| Momentum of a truck and the load it loses | as before | 5.55e+04 | 5.55e+04 | +0 | 0.056 | kg m/s |
-| Energy of both | as before | 361.2 | 361.2 | -0.001 | 0.00072 | kJ |
-| Momentum when rain at 8 m/s fills a moving truck | sum of both | -6157 | -6157 | +0 | 0.042 | kg m/s |
-| Spin of a truck whose load slides, in the air | as before | 1.518e+05 | 1.518e+05 | +0 | 2.2 | kg m2/s |
+| Momentum of a truck and the load it loses | = as before | 5.55e+04 | 5.55e+04 | +0 | 0.056 | kg m/s |
+| Energy of both | = as before | 361.2 | 361.2 | -0.001 | 0.00072 | kJ |
+| Momentum when rain at 8 m/s fills a moving truck | = sum of both | -6157 | -6157 | +0 | 0.042 | kg m/s |
+| Spin of a truck whose load slides, in the air | = as before | 1.518e+05 | 1.518e+05 | +0 | 2.2 | kg m2/s |
 | How far a bucket swings after it has leaked empty | as before | 0.5343 | 0.5308 | -0.0036 | 0.016 | m |
-| Water 0.1 m deep swings in a tank of 1 m | Lamb: w2 = g q tanh (q h) | 0.5854 | 0.5853 | -0.00016 | 0.012 | Hz |
-| Water 0.5 m deep swings in a tank of 1 m | Lamb: w2 = g q tanh (q h) | 0.846 | 0.8461 | +5.4e-05 | 0.017 | Hz |
+| Water 0.1 m deep swings in a tank of 1 m | = Lamb: w2 = g q tanh (q h) | 0.5854 | 0.5853 | -0.00016 | 0.012 | Hz |
+| Water 0.5 m deep swings in a tank of 1 m | = Lamb: w2 = g q tanh (q h) | 0.846 | 0.8461 | +5.4e-05 | 0.017 | Hz |
 | Water 1.0 m deep swings in a tank of 1 m | Lamb: w2 = g q tanh (q h) | 0.8817 | 0.8819 | +0.00018 | 0.018 | Hz |
-| Water 0.6 m deep swings in a tank of 3 m | Lamb: w2 = g q tanh (q h) | 0.3806 | 0.3805 | -9.7e-05 | 0.0076 | Hz |
+| Water 0.6 m deep swings in a tank of 3 m | = Lamb: w2 = g q tanh (q h) | 0.3806 | 0.3805 | -9.7e-05 | 0.0076 | Hz |
 | Water in a tank that stands on a slope of 10 degrees | trapezium: b2 tan a / (12 h) | 29.39 | 29.33 | -0.057 | 0.6 | mm |
-| Momentum of a tumbling tank with water, after 10 s | as before | 809.7 | 809.7 | +0.001 | 1 | kg m/s |
-| The same with sand | as before | 1192 | 1192 | +0 | 1 | kg m/s |
-| Slowest blow of a steel ball that marks mild steel | Hertz: work to first yield | 0.1168 | 0.1168 | +2e-06 | 0.001 | m/s |
+| Momentum of a tumbling tank with water, after 10 s | = as before | 809.7 | 809.7 | +0.001 | 1 | kg m/s |
+| The same with sand | = as before | 1192 | 1192 | +0 | 1 | kg m/s |
+| Slowest blow of a steel ball that marks mild steel | = Hertz: work to first yield | 0.1168 | 0.1168 | +2e-06 | 0.001 | m/s |
 | What comes back at three hundred times that speed | Johnson 1985, 11.47 | 0.3914 | 0.3631 | -0.028 | 0.04 | 1 |
-| What comes back at 2 times that speed | the blow integrated step by step (Johnson 1985, 11.4) | 0.8467 | 0.8466 | -6.5e-05 | 0.01 | 1 |
-| What comes back at 10 times that speed | the blow integrated step by step (Johnson 1985, 11.4) | 0.6945 | 0.6944 | -9.3e-05 | 0.01 | 1 |
-| What comes back at 50 times that speed | the blow integrated step by step (Johnson 1985, 11.4) | 0.5436 | 0.5437 | +5e-05 | 0.01 | 1 |
+| What comes back at 2 times that speed | = the blow integrated step by step (Johnson 1985, 11.4) | 0.8467 | 0.8466 | -6.5e-05 | 0.01 | 1 |
+| What comes back at 10 times that speed | = the blow integrated step by step (Johnson 1985, 11.4) | 0.6945 | 0.6944 | -9.3e-05 | 0.01 | 1 |
+| What comes back at 50 times that speed | = the blow integrated step by step (Johnson 1985, 11.4) | 0.5436 | 0.5437 | +5e-05 | 0.01 | 1 |
 | Oak on oak (0.45 at rest) on a slope of 23 degrees, 2 s | tan a below it: it stays | 0 | 1.536e-08 | +1.5e-08 | 0.005 | m |
 | The same at 25.5 degrees | g (sin a - 0.35 cos a) t2 / 2 | 2.248 | 2.208 | -0.039 | 0.11 | m |
 | The same at 30.0 degrees | g (sin a - 0.35 cos a) t2 / 2 | 3.862 | 3.856 | -0.0061 | 0.19 | m |
-| A ball of hard-steel from 1 m on tile comes back up | e2 h, with what the floor takes | 0.9854 | 0.9853 | -0.0001 | 0.003 | m |
+| A ball of hard-steel from 1 m on tile comes back up | = e2 h, with what the floor takes | 0.9854 | 0.9853 | -0.0001 | 0.003 | m |
 | A ball of hard-steel from 1 m on oak comes back up | e2 h, with what the floor takes | 0.03047 | 0.02996 | -0.00051 | 0.003 | m |
-| A ball of rubber from 1 m on tile comes back up | e2 h, with what the floor takes | 0.6242 | 0.6241 | -0.00014 | 0.003 | m |
-| A ball of rubber from 1 m on oak comes back up | e2 h, with what the floor takes | 0.6243 | 0.6241 | -0.00014 | 0.003 | m |
+| A ball of rubber from 1 m on tile comes back up | = e2 h, with what the floor takes | 0.6242 | 0.6241 | -0.00014 | 0.003 | m |
+| A ball of rubber from 1 m on oak comes back up | = e2 h, with what the floor takes | 0.6243 | 0.6241 | -0.00014 | 0.003 | m |
 | A ball of lead from 1 m on tile comes back up | e2 h, with what the floor takes | 0.03537 | 0.03493 | -0.00044 | 0.003 | m |
 | A cube of steel from 0.89 m on oak, steps of 1/60 s | e2 h | 2.821 | 2.63 | -0.19 | 0.25 | cm |
 | A cube of oak from 0.89 m on oak, steps of 1/60 s | e2 h | 9.539 | 9.347 | -0.19 | 0.25 | cm |
 | Rolling rubber ball of 10 cm loses speed | 5/7 g b / r, b by Greenwood et al. 1961 | 0.0314 | 0.03132 | -7.5e-05 | 0.0016 | m/s2 |
-| Steel ball of 20 cm (323 N) sinks into rubber | Hertz | 2.382 | 2.382 | +0 | 1e-06 | mm |
-| A foot of 1 dm2 with 100 N on 10 cm of foam | F h / (E A) | 4.995 | 4.995 | +0 | 1e-06 | mm |
-| Draft of a steel pontoon with sand that moves in it | Archimedes | 0.3287 | 0.3287 | +5.6e-05 | 0.005 | m |
+| Steel ball of 20 cm (323 N) sinks into rubber | = Hertz | 2.382 | 2.382 | +0 | 1e-06 | mm |
+| A foot of 1 dm2 with 100 N on 10 cm of foam | = F h / (E A) | 4.995 | 4.995 | +0 | 1e-06 | mm |
+| Draft of a steel pontoon with sand that moves in it | = Archimedes | 0.3287 | 0.3287 | +5.6e-05 | 0.005 | m |
 | A card of balsa, 1 mm thick, floats down at | drag equals weight | 2.113 | 2.113 | +0 | 0.11 | m/s |
 | A card of steel, 1 mm thick, floats down at | drag equals weight | 14.8 | 14.8 | -0.0008 | 0.74 | m/s |
 | Door on its hinges after 4 N m for 1/4 s | M t / I, I about the hinges | 0.4306 | 0.4306 | -7e-06 | 0.01 | rad/s |
-| A steel cube of 20 cm in a level | volume by density | 62.8 | 62.8 | +0 | 0.001 | kg |
-| A hammer balances near its head | sum of steel and oak | 173.8 | 173.8 | +0 | 0.01 | mm |
-| Push at 1.5 m that tips a wardrobe 0.6 m deep | m g b / h | 142.6 | 142.6 | +0 | 0.001 | N |
-| Slope on which it falls by itself | atan (b / h) | 18.43 | 18.43 | +0 | 1e-06 | degrees |
-| Load anybody may lift at its best | NIOSH 1993: 23 kg | 23 | 23 | +0 | 1e-09 | kg |
-| The same from the floor, at arm's length, to 1.2 m | NIOSH 1993 | 7.642 | 7.642 | +0 | 1e-09 | kg |
-| All parts of a man | de Leva 1996 | 100 | 100 | +0 | 0.05 | % |
-| All parts of a woman | de Leva 1996 | 100 | 99.99 | -0.01 | 0.05 | % |
-| Oak shelf of 0.8 m, 18 mm thick, under 40 kg of books | 5 w L4 / (384 E I) | 1.907 | 1.907 | +0 | 1e-09 | mm |
-| Pull at the end of a chain of 10 m and 20 kg over 8 m | catenary | 118.4 | 118.4 | +0 | 0.0001 | N |
-| Thigh of a man of 80 kg in a ragdoll | de Leva 1996: 14.16 % | 11.33 | 11.33 | +0 | 0.01 | kg |
-| The cube, 0.05 mm rusted, wet and with 0.5 kg of mud on it | sum | 63.23 | 63.23 | +0 | 0.002 | kg |
-| The same with 0.05 kg/m2 of water standing on it | sum | 63.24 | 63.24 | +0 | 0.002 | kg |
+| A steel cube of 20 cm in a level | = volume by density | 62.8 | 62.8 | +0 | 0.001 | kg |
+| A hammer balances near its head | = sum of steel and oak | 173.8 | 173.8 | +0 | 0.01 | mm |
+| Push at 1.5 m that tips a wardrobe 0.6 m deep | = m g b / h | 142.6 | 142.6 | +0 | 0.001 | N |
+| Slope on which it falls by itself | = atan (b / h) | 18.43 | 18.43 | +0 | 1e-06 | degrees |
+| Load anybody may lift at its best | = NIOSH 1993: 23 kg | 23 | 23 | +0 | 1e-09 | kg |
+| The same from the floor, at arm's length, to 1.2 m | = NIOSH 1993 | 7.642 | 7.642 | +0 | 1e-09 | kg |
+| All parts of a man | = de Leva 1996 | 100 | 100 | +0 | 0.05 | % |
+| All parts of a woman | = de Leva 1996 | 100 | 99.99 | -0.01 | 0.05 | % |
+| Oak shelf of 0.8 m, 18 mm thick, under 40 kg of books | = 5 w L4 / (384 E I) | 1.907 | 1.907 | +0 | 1e-09 | mm |
+| Pull at the end of a chain of 10 m and 20 kg over 8 m | = catenary | 118.4 | 118.4 | +0 | 0.0001 | N |
+| Thigh of a man of 80 kg in a ragdoll | = de Leva 1996: 14.16 % | 11.33 | 11.33 | +0 | 0.01 | kg |
+| The cube, 0.05 mm rusted, wet and with 0.5 kg of mud on it | = sum | 63.23 | 63.23 | +0 | 0.002 | kg |
+| The same with 0.05 kg/m2 of water standing on it | = sum | 63.24 | 63.24 | +0 | 0.002 | kg |
 | Rubber slides on asphalt under ice at -5 C and loses | 0.1 g, pair rubber on ice | 0.9807 | 0.9839 | +0.0033 | 0.029 | m/s2 |
 | Steel does and loses | 0.02 g, pair metal on ice | 0.1961 | 0.1978 | +0.0016 | 0.0059 | m/s2 |
 | Rubber slides on the asphalt itself and loses | 0.75 g, pair rubber on asphalt | 7.355 | 7.379 | +0.024 | 0.22 | m/s2 |
-| A flag of half a millimetre of cotton in a level | thickness by density | 0.278 | 0.278 | +0 | 1e-05 | kg/m2 |
+| A flag of half a millimetre of cotton in a level | = thickness by density | 0.278 | 0.278 | +0 | 1e-05 | kg/m2 |
 | It leans in a wind of 2 m/s, dry | m g sin a = 1/2 rho C (v cos a)2 A | 36.01 | 35.95 | -0.06 | 1.5 | degrees |
-| The same flag with its own weight of rain in it | dry by (1 + wetness) | 0.556 | 0.556 | +0 | 1e-05 | kg/m2 |
+| The same flag with its own weight of rain in it | = dry by (1 + wetness) | 0.556 | 0.556 | +0 | 1e-05 | kg/m2 |
 | It leans in the same wind, wet | m g sin a = 1/2 rho C (v cos a)2 A | 22.53 | 22.53 | -0.0006 | 1.5 | degrees |
-| Pine shelf of 1.2 m on two pegs, 10 kg in its middle, sags | Euler and Bernoulli: 5 w L4 / 384 E I + P L3 / 48 E I | 3.896 | 3.892 | -0.0039 | 0.078 | mm |
+| Pine shelf of 1.2 m on two pegs, 10 kg in its middle, sags | = Euler and Bernoulli: 5 w L4 / 384 E I + P L3 / 48 E I | 3.896 | 3.892 | -0.0039 | 0.078 | mm |
 | The same with its ends let into the wall | w L4 / 384 E I + P L3 / 192 E I | 0.9493 | 0.9481 | -0.0012 | 0.019 | mm |
-| The same held at one end only, 1 kg at the other | w L4 / 8 E I + P L3 / 3 E I | 10.15 | 10.15 | -0.0045 | 0.2 | mm |
-| Strain of that shelf under 95 % of what breaks it | stress by strength, linear in the load | 95 | 94.98 | -0.021 | 1 | % |
+| The same held at one end only, 1 kg at the other | = w L4 / 8 E I + P L3 / 3 E I | 10.15 | 10.15 | -0.0045 | 0.2 | mm |
+| Strain of that shelf under 95 % of what breaks it | = stress by strength, linear in the load | 95 | 94.98 | -0.021 | 1 | % |
 | Sand poured into a box on a pine shelf of 1.2 m by 24 cm by 18 mm breaks it at | strength b t2 / 6 = P (L - 0.12) / 4 + w L2 / 8 | 316.8 | 318.7 | +2 | 9.5 | kg |
-| The two halves of a broken shelf weigh together | what it weighed | 2.322 | 2.322 | +0 | 0.00023 | kg |
-| A crate half full of sand on the bed of a truck in a level | volume by density | 3611 | 3608 | -3 | 72 | kg |
+| The two halves of a broken shelf weigh together | = what it weighed | 2.322 | 2.322 | +0 | 0.00023 | kg |
+| A crate half full of sand on the bed of a truck in a level | = volume by density | 3611 | 3608 | -3 | 72 | kg |
 | That truck takes longer to stop from 10 m/s, times the way of the empty one | the same brakes stop more: (m + load) / m | 1.288 | 1.279 | -0.0083 | 0.03 |  |
-| Nine pieces of a block of wet granite weigh together | what it weighed | 64.93 | 64.93 | +0 | 0.13 | kg |
-| They fly on with the momentum it had, across | Newton's first law | 194.8 | 194.8 | +0 | 0.97 | kg m/s |
-| The stress in a brick wall of a level counts it and the safe on it | volume by density + 300 kg | 2580 | 2578 | -2.2 | 46 | kg |
-| Thigh of a man of 80 kg who falls in a level | de Leva 1996, table 4: 14.16 % | 11.33 | 11.33 | -0.002 | 0.02 | kg |
-| His hand | de Leva 1996, table 4: 0.61 % | 0.488 | 0.488 | +0 | 0.005 | kg |
-| A hemp rope of eight links in a level | volume by density | 0.5223 | 0.5223 | +0 | 6.5e-05 | kg |
+| Nine pieces of a block of wet granite weigh together | = what it weighed | 64.93 | 64.93 | +0 | 0.13 | kg |
+| They fly on with the momentum it had, across | = Newton's first law | 194.8 | 194.8 | +0 | 0.97 | kg m/s |
+| The stress in a brick wall of a level counts it and the safe on it | = volume by density + 300 kg | 2580 | 2578 | -2.2 | 46 | kg |
+| Thigh of a man of 80 kg who falls in a level | = de Leva 1996, table 4: 14.16 % | 11.33 | 11.33 | -0.002 | 0.02 | kg |
+| His hand | = de Leva 1996, table 4: 0.61 % | 0.488 | 0.488 | +0 | 0.005 | kg |
+| A hemp rope of eight links in a level | = volume by density | 0.5223 | 0.5223 | +0 | 6.5e-05 | kg |
 | A tin that water was thrown at gains | what stands on it (condition3d) | 0.05 | 0.05 | +2.4e-06 | 0.0047 | kg |
-| A flag that water was thrown at | cotton and what is in and on it (condition3d) | 0.478 | 0.478 | +0 | 0.002 | kg/m2 |
+| A flag that water was thrown at | = cotton and what is in and on it (condition3d) | 0.478 | 0.478 | +0 | 0.002 | kg/m2 |
 | A tonne of steel on an empty cardboard box: the floor bears | what stands there weighs | 982.2 | 981 | -1.2 | 9.8 | kg |
-| The box on the steel | what stands there weighs | 982.2 | 981.4 | -0.82 | 9.8 | kg |
+| The box on the steel | = what stands there weighs | 982.2 | 981.4 | -0.82 | 9.8 | kg |
 | Three blocks of steel with foam under each | what stands there weighs | 637.5 | 636.1 | -1.4 | 6.4 | kg |
 | Ten blocks of pine, one on the other | what stands there weighs | 35.84 | 35.77 | -0.073 | 0.36 | kg |
 | Most energy that a falling heap of 300 things gains in a step, by what it had | nobody gives it any | 0 | 0.02915 | +0.029 | 0.5 | % |
@@ -1124,16 +1124,16 @@ runs the tests that have some.  Do not edit between the two marks.
 | Rubber down concrete, wet | friction at rest of the pair (library) | 0.7333 | 0.7337 | +0.00036 | 0.017 |  |
 | Rubber down concrete with ice on it | friction at rest of the pair (library) | 0.12 | 0.1215 | +0.0015 | 0.0044 |  |
 | Leather down oak | friction at rest of the pair (library) | 0.61 | 0.6121 | +0.0021 | 0.014 |  |
-| Momentum of a tank wagon at 10 m/s when 300 kg of still water are poured into it | as before | 2911 | 2911 | +0 | 2.9 | kg m/s |
-| Period of a lamp on two metres of chain | 2 pi sqrt ((L + 2 r2 / 3 L) / g) (1 + a2 / 16) | 2.841 | 2.841 | -0.00017 | 0.02 | s |
-| The same while it gets ten times as heavy in eleven steps | the mass does not count | 2.841 | 2.841 | +2e-05 | 0.01 | s |
+| Momentum of a tank wagon at 10 m/s when 300 kg of still water are poured into it | = as before | 2911 | 2911 | +0 | 2.9 | kg m/s |
+| Period of a lamp on two metres of chain | = 2 pi sqrt ((L + 2 r2 / 3 L) / g) (1 + a2 / 16) | 2.841 | 2.841 | -0.00017 | 0.02 | s |
+| The same while it gets ten times as heavy in eleven steps | = the mass does not count | 2.841 | 2.841 | +2e-05 | 0.01 | s |
 | Water in a smooth drum of 30 cm loses by swing | 5.23 nu^1/2 R^-3/4 g^-1/4 by depth: NASA TN D-1367 (1962) | 1.228 | 1.228 | -0.00076 | 0.025 | % |
-| Water in one of 90 cm | 5.23 nu^1/2 R^-3/4 g^-1/4 by depth: NASA TN D-1367 (1962) | 0.5389 | 0.5387 | -0.00015 | 0.011 | % |
+| Water in one of 90 cm | = 5.23 nu^1/2 R^-3/4 g^-1/4 by depth: NASA TN D-1367 (1962) | 0.5389 | 0.5387 | -0.00015 | 0.011 | % |
 | The same, a fifth full | 5.23 nu^1/2 R^-3/4 g^-1/4 by depth: NASA TN D-1367 (1962) | 0.5617 | 0.5617 | +3.4e-05 | 0.011 | % |
 | A steel ball of 1 cm at 1 m/s comes back from 3 mm of glass with | Zener 1941, integrated | 0.1789 | 0.1746 | -0.0044 | 0.012 |  |
 | From 6 mm | Zener 1941, integrated | 0.6535 | 0.6464 | -0.0071 | 0.012 |  |
-| From 12 mm | Zener 1941, integrated | 0.897 | 0.8966 | -0.00036 | 0.012 |  |
-| From 5 cm | Zener 1941, integrated | 0.9937 | 0.9937 | +3.7e-05 | 0.012 |  |
+| From 12 mm | = Zener 1941, integrated | 0.897 | 0.8966 | -0.00036 | 0.012 |  |
+| From 5 cm | = Zener 1941, integrated | 0.9937 | 0.9937 | +3.7e-05 | 0.012 |  |
 | A block of pine of 20 cm sinks into 20 cm of soft foam by | pressure by stiffness, x / (1 + x) | 7.066 | 7.071 | +0.0051 | 1.4 | mm |
 
 ** Bullets
@@ -1145,7 +1145,7 @@ runs the tests that have some.  Do not edit between the two marks.
 |-+-+-+-+-+-+-|
 | Limit of a pointed rod of 197 g, 20 mm, on 12 mm of Weldox 460 E | Børvik et al. 2002, measured | 290.6 | 292.2 | +1.6 | 15 | m/s |
 | Limit of the same rod with a flat nose | Børvik et al. 2001, measured | 184.5 | 186.8 | +2.3 | 10 | m/s |
-| Speed of rod and plug after 350 m/s | the rule itself: Recht and Ipson 1963 | 257.3 | 257.3 | +0 | 1 | m/s |
+| Speed of rod and plug after 350 m/s | = the rule itself: Recht and Ipson 1963 | 257.3 | 257.3 | +0 | 1 | m/s |
 | 9 mm at 370 m/s behind 2 mm of their steel | J. Eng. Sust. Dev. 29 (2025), one measured | 253 | 294.7 | +42 | 45 | m/s |
 | 9 mm at 390 m/s behind 1.2 mm of 2024-T3 | Hub et al. 2012, measured | 375 | 377.4 | +2.4 | 10 | m/s |
 | Limit of the same | Hub et al. 2012, worked out there | 95 | 83.52 | -11 | 15 | m/s |
@@ -1159,7 +1159,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Ball of steel, 12.7 mm, at 762 m/s into spruce, pine and fir | Sanborn et al. 2019, measured (fitted to it) | 262 | 241.7 | -20 | 25 | mm |
 | Ball of steel, 12.7 mm, at 762 m/s into southern pine | Sanborn et al. 2019, measured (fitted to it) | 218 | 214.6 | -3.4 | 35 | mm |
 | Ball of steel, 12.7 mm, at 1040 m/s into southern pine | Sanborn et al. 2019, measured (fitted to it) | 298 | 309 | +11 | 35 | mm |
-| 100 kg of steel, 20 cm across, at 100 m/s into 1 m of concrete | the rule itself: NDRC 1946 | 164 | 164 | +0 | 1 | mm |
+| 100 kg of steel, 20 cm across, at 100 m/s into 1 m of concrete | = the rule itself: NDRC 1946 | 164 | 164 | +0 | 1 | mm |
 | 7.62 mm AP at 520 m/s behind 11.4 mm of glass | Osnes et al. 2021, laminated, measured | 412.8 | 466.6 | +54 | 60 | m/s |
 | Limit of the same | Osnes et al. 2021, estimated there | 232.2 | 222.6 | -9.6 | 35 | m/s |
 | Hole of an 8 mm bullet in 3.8 mm of glass | Waghmare et al. 2004, measured | 19.5 | 19.2 | -0.3 | 3 | mm |
@@ -1173,7 +1173,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | The same, 5.23 kg/m² | US patent 7968475, measured (fitted to it) | 577 | 559.7 | -17 | 25 | m/s |
 | .44 Magnum on 5.0 kg/m² of KM2 | US patent 8443706, measured | 478 | 504.4 | +26 | 40 | m/s |
 | A fragment of 1.1 g on 5.17 kg/m² of KM2 | US patent 8443706, measured | 620 | 609.8 | -10 | 25 | m/s |
-| Limit with thread twice as strong, times | the rule itself: Cunniff 1999 | 1.26 | 1.26 | +0 | 0.001 |  |
+| Limit with thread twice as strong, times | = the rule itself: Cunniff 1999 | 1.26 | 1.26 | +0 | 0.001 |  |
 | 9 mm at 331 m/s into European oak | 33rd DAAAM Symposium (2022), measured | 68.5 | 64.95 | -3.6 | 7 | mm |
 | 9 mm at 312 m/s into spruce of the library | cross-laminated panels, 120 to 160 mm, BioResources | 140 | 129.8 | -10 | 20 | mm |
 | Limit of 9 mm on 2 mm of S235 | UFC 4-023-07, equation 5-4 | 216 | 223.2 | +7.2 | 22 | m/s |
@@ -1200,8 +1200,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | Ball of 50 kg, 5 cm across, that tears 2 mm of steel | Ballistic Research Laboratory's rule for missiles | 1440 | 1631 | +1.9e+02 | 7.2e+02 | J |
 | Ball of 50 kg, 5 cm across, that tears 4 mm of steel | Ballistic Research Laboratory's rule for missiles | 4074 | 3808 | -2.7e+02 | 2e+03 | J |
 | Ball of 50 kg, 5 cm across, that tears 8 mm of steel | Ballistic Research Laboratory's rule for missiles | 1.152e+04 | 9807 | -1.7e+03 | 5.8e+03 | J |
-| Pressure that breaks 0.5 x 0.5 m of 4 mm glass, held | the rule itself: Timoshenko, table 35 | 9.357 | 9.357 | +0 | 0.094 | kPa |
-| Dent of a blast of 1 kPa s in 0.5 x 0.5 m of 3 mm steel | the rule itself: Nurick and Martin 1989, fit to tests | 29.38 | 29.38 | +0 | 0.1 | mm |
+| Pressure that breaks 0.5 x 0.5 m of 4 mm glass, held | = the rule itself: Timoshenko, table 35 | 9.357 | 9.357 | +0 | 0.094 | kPa |
+| Dent of a blast of 1 kPa s in 0.5 x 0.5 m of 3 mm steel | = the rule itself: Nurick and Martin 1989, fit to tests | 29.38 | 29.38 | +0 | 0.1 | mm |
 | Middle over edge at which a pane of 45 MPa cracks | E a dT = strength | 71.43 | 71.43 | +0 | 2 | K |
 | Char on pine after 10 minutes of 50 kW/m² | EN 1995-1-2: 0.65 mm a minute at 450 kg/m³ | 6.5 | 6.094 | -0.41 | 0.5 | mm |
 
@@ -1213,16 +1213,17 @@ runs the tests that have some.  Do not edit between the two marks.
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
 | Steel that is damp 4000 hours of its first year loses | ISO 9223 equation 1, country | 21.9 | 21.96 | +0.06 | 4 | um |
-| Rust of ten years by that of the first, worked out in one step | ISO 9224, t^0.523 | 3.334 | 3.334 | +0.00026 | 0.01 |  |
-| Rust of twenty years, in ten steps more | the same | 4.791 | 4.791 | +0.00014 | 0.02 |  |
+| Rust of ten years by that of the first, worked out in one step | = ISO 9224, t^0.523 | 3.334 | 3.334 | +0.00026 | 0.01 |  |
+| Rust of twenty years, in ten steps more | = the same | 4.791 | 4.791 | +0.00014 | 0.02 |  |
 | Wet cotton hung up at 20 C, 65 %, 0.1 m/s loses | Rossi and others 2025, measured, 1.6 +- 0.2 | 1.6 | 1.505 | -0.095 | 0.2 | g/(m2 min) |
 | Wet wool the same | Rossi and others 2025, measured, 1.6 +- 0.2 | 1.6 | 1.505 | -0.095 | 0.2 | g/(m2 min) |
 | Cotton with 87 g/m2 loses in the fourth quarter of an hour by the first | Chau and others 2018, a straight line | 1 | 1 | +0 | 0.05 |  |
 | A strip of cotton with its end in water has drunk after 5 minutes, by S t^1/2 | Philip 1957 | 1 | 1.039 | +0.039 | 0.06 |  |
 | That after 300 s by that after 75 s | Philip 1957, the root of the time | 2 | 1.925 | -0.075 | 0.15 |  |
-| A brick wall under water drinks in an hour | S t^1/2, S = 0.2 of the library | 12 | 12 | +0 | 0.01 | kg/m2 |
+| A brick wall under water drinks in an hour | = S t^1/2, S = 0.2 of the library | 12 | 12 | +0 | 0.01 | kg/m2 |
 | Film on a steel plate in 50 mm/h, 0.71 m below its top | Nusselt 1916, (3 nu q / g)^1/3, and what clings | 0.1653 | 0.1527 | -0.013 | 0.02 | mm |
 | Water that stands on a level steel plate | de Gennes, 2 lc sin (angle / 2) | 2.934 | 3.132 | +0.2 | 0.5 | mm |
+| 0.2 kg/m2 of water all over a sheet of 0.8 m that stands, after 5 s | Jeffreys 1930, 2/3 (nu L / g t)^1/2 | 85.15 | 77.85 | -7.3 | 15 | g/m2 |
 
 ** Ageing
 :PROPERTIES:
@@ -1231,26 +1232,26 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| steel, first year at 10 °C, 75 %, SO₂ 5, Cl 3 | ISO 9223:2012 | 21.89 | 21.89 | +0 | 0.066 | µm |
-| steel, first year at 4 °C, 82 %, SO₂ 40, Cl 5 | ISO 9223:2012 | 30.12 | 30.12 | +0 | 0.09 | µm |
-| steel, first year at 18 °C, 78 %, SO₂ 8, Cl 300 | ISO 9223:2012 | 110.5 | 110.5 | -0.006 | 0.33 | µm |
-| steel, there for 10 years | ISO 9224:2012, eq. 1 | 368.5 | 368.5 | -0.02 | 1.5 | µm |
-| steel, there for 50 years | ISO 9224:2012, eq. 3 | 945 | 944.9 | -0.05 | 4.3 | µm |
-| zinc, first year at 10 °C, 75 %, SO₂ 5, Cl 3 | ISO 9223:2012 | 0.9645 | 0.9646 | +5e-06 | 0.0029 | µm |
-| zinc, first year at 4 °C, 82 %, SO₂ 40, Cl 5 | ISO 9223:2012 | 2.381 | 2.381 | +2e-05 | 0.0071 | µm |
-| zinc, first year at 18 °C, 78 %, SO₂ 8, Cl 300 | ISO 9223:2012 | 4.555 | 4.555 | +3e-05 | 0.014 | µm |
-| zinc, there for 10 years | ISO 9224:2012, eq. 1 | 29.61 | 29.61 | +0.0002 | 0.12 | µm |
-| zinc, there for 50 years | ISO 9224:2012, eq. 3 | 115.5 | 115.5 | +0.001 | 0.55 | µm |
-| copper, first year at 10 °C, 75 %, SO₂ 5, Cl 3 | ISO 9223:2012 | 1.008 | 1.008 | +0 | 0.003 | µm |
-| copper, first year at 4 °C, 82 %, SO₂ 40, Cl 5 | ISO 9223:2012 | 1.188 | 1.188 | +0 | 0.0036 | µm |
-| copper, first year at 18 °C, 78 %, SO₂ 8, Cl 300 | ISO 9223:2012 | 2.393 | 2.393 | +0 | 0.0072 | µm |
-| copper, there for 10 years | ISO 9224:2012, eq. 1 | 11.12 | 11.12 | +0 | 0.044 | µm |
-| copper, there for 50 years | ISO 9224:2012, eq. 3 | 35.31 | 35.31 | +0 | 0.16 | µm |
-| aluminium, first year at 10 °C, 75 %, SO₂ 5, Cl 3 | ISO 9223:2012 | 0.1286 | 0.1286 | +0 | 0.00039 | µm |
-| aluminium, first year at 4 °C, 82 %, SO₂ 40, Cl 5 | ISO 9223:2012 | 0.4922 | 0.4922 | +1e-06 | 0.0015 | µm |
-| aluminium, first year at 18 °C, 78 %, SO₂ 8, Cl 300 | ISO 9223:2012 | 1.521 | 1.521 | +0 | 0.0046 | µm |
-| aluminium, there for 10 years | ISO 9224:2012, eq. 1 | 8.129 | 8.129 | +1e-05 | 0.033 | µm |
-| aluminium, there for 50 years | ISO 9224:2012, eq. 3 | 28.17 | 28.17 | +0 | 0.13 | µm |
+| steel, first year at 10 °C, 75 %, SO₂ 5, Cl 3 | = ISO 9223:2012 | 21.89 | 21.89 | +0 | 0.066 | µm |
+| steel, first year at 4 °C, 82 %, SO₂ 40, Cl 5 | = ISO 9223:2012 | 30.12 | 30.12 | +0 | 0.09 | µm |
+| steel, first year at 18 °C, 78 %, SO₂ 8, Cl 300 | = ISO 9223:2012 | 110.5 | 110.5 | -0.006 | 0.33 | µm |
+| steel, there for 10 years | = ISO 9224:2012, eq. 1 | 368.5 | 368.5 | -0.02 | 1.5 | µm |
+| steel, there for 50 years | = ISO 9224:2012, eq. 3 | 945 | 944.9 | -0.05 | 4.3 | µm |
+| zinc, first year at 10 °C, 75 %, SO₂ 5, Cl 3 | = ISO 9223:2012 | 0.9645 | 0.9646 | +5e-06 | 0.0029 | µm |
+| zinc, first year at 4 °C, 82 %, SO₂ 40, Cl 5 | = ISO 9223:2012 | 2.381 | 2.381 | +2e-05 | 0.0071 | µm |
+| zinc, first year at 18 °C, 78 %, SO₂ 8, Cl 300 | = ISO 9223:2012 | 4.555 | 4.555 | +3e-05 | 0.014 | µm |
+| zinc, there for 10 years | = ISO 9224:2012, eq. 1 | 29.61 | 29.61 | +0.0002 | 0.12 | µm |
+| zinc, there for 50 years | = ISO 9224:2012, eq. 3 | 115.5 | 115.5 | +0.001 | 0.55 | µm |
+| copper, first year at 10 °C, 75 %, SO₂ 5, Cl 3 | = ISO 9223:2012 | 1.008 | 1.008 | +0 | 0.003 | µm |
+| copper, first year at 4 °C, 82 %, SO₂ 40, Cl 5 | = ISO 9223:2012 | 1.188 | 1.188 | +0 | 0.0036 | µm |
+| copper, first year at 18 °C, 78 %, SO₂ 8, Cl 300 | = ISO 9223:2012 | 2.393 | 2.393 | +0 | 0.0072 | µm |
+| copper, there for 10 years | = ISO 9224:2012, eq. 1 | 11.12 | 11.12 | +0 | 0.044 | µm |
+| copper, there for 50 years | = ISO 9224:2012, eq. 3 | 35.31 | 35.31 | +0 | 0.16 | µm |
+| aluminium, first year at 10 °C, 75 %, SO₂ 5, Cl 3 | = ISO 9223:2012 | 0.1286 | 0.1286 | +0 | 0.00039 | µm |
+| aluminium, first year at 4 °C, 82 %, SO₂ 40, Cl 5 | = ISO 9223:2012 | 0.4922 | 0.4922 | +1e-06 | 0.0015 | µm |
+| aluminium, first year at 18 °C, 78 %, SO₂ 8, Cl 300 | = ISO 9223:2012 | 1.521 | 1.521 | +0 | 0.0046 | µm |
+| aluminium, there for 10 years | = ISO 9224:2012, eq. 1 | 8.129 | 8.129 | +1e-05 | 0.033 | µm |
+| aluminium, there for 50 years | = ISO 9224:2012, eq. 3 | 28.17 | 28.17 | +0 | 0.13 | µm |
 | Steel pile under the sea, 5 years | EN 1993-5, table 4-2 | 0.25 | 0.2474 | -0.0026 | 0.05 | mm |
 | Steel pile under the sea, 25 years | EN 1993-5, table 4-2 | 0.9 | 0.9489 | +0.049 | 0.18 | mm |
 | Steel pile under the sea, 50 years | EN 1993-5, table 4-2 | 1.75 | 1.826 | +0.076 | 0.35 | mm |
@@ -1269,7 +1270,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Copper roof turns green, sea | metalroofing.org.nz | 5 | 4.75 | -0.25 | 2 | years |
 | Copper roof turns green, industry | metalroofing.org.nz | 10 | 9.5 | -0.5 | 4 | years |
 | Copper roof turns green, country | metalroofing.org.nz | 18 | 21.17 | +3.2 | 7.2 | years |
-| Steel beside four times as much copper in the sea, by steel alone | catchment principle, 1 + 4 | 5 | 5 | +0 | 0.01 |  |
+| Steel beside four times as much copper in the sea, by steel alone | = catchment principle, 1 + 4 | 5 | 5 | +0 | 0.01 |  |
 | Water in wood at 21.1 °C and 30 % | FPL Wood Handbook, table 4-2 | 6.2 | 6.17 | -0.03 | 0.5 | % |
 | Water in wood at 21.1 °C and 50 % | FPL Wood Handbook, table 4-2 | 9.2 | 9.243 | +0.043 | 0.5 | % |
 | Water in wood at 21.1 °C and 80 % | FPL Wood Handbook, table 4-2 | 16 | 15.99 | -0.01 | 0.5 | % |
@@ -1277,12 +1278,12 @@ runs the tests that have some.  Do not edit between the two marks.
 | Water in wood at 37.8 °C and 90 % | FPL Wood Handbook, table 4-2 | 19.5 | 19.48 | -0.023 | 0.5 | % |
 | Wet warm spruce, a month after rot has set in, lost of its mass | Viitanen 2010, 0.0068 %/h | 4.896 | 4.806 | -0.09 | 0.15 | % |
 | Bending strength lost for each part of mass | Winandy and others 2000 | 4 | 4.523 | +0.52 | 0.8 |  |
-| Rubber at 23 °C until it stretches half as far | as its material says | 5 | 5 | +0 | 0.01 | years |
-| It ages faster at 70 °C by | Arrhenius, 90 kJ/mol | 149.3 | 149.3 | +0 | 0.5 | times |
-| Concrete under a roof, carbonated after 25 years | square root of time | 20 | 20 | +0 | 0.05 | mm |
-| Chloride where the front is after 30 years in the spray | Fick, C = Cₛ erfc (x / 2√(D t)) | 0.05 | 0.05 | +0 | 0.0001 | % |
-| Marble in a metre of clean rain a year, a century | Lipfert 1989, 18.8 µm/m | 1.884 | 1.884 | +0 | 0.01 | mm |
-| Steel on steel, 1 MPa for a kilometre, wears | Archard 1953, K = 10⁻³ | 833.3 | 833.3 | +0 | 1e-06 | µm |
+| Rubber at 23 °C until it stretches half as far | = as its material says | 5 | 5 | +0 | 0.01 | years |
+| It ages faster at 70 °C by | = Arrhenius, 90 kJ/mol | 149.3 | 149.3 | +0 | 0.5 | times |
+| Concrete under a roof, carbonated after 25 years | = square root of time | 20 | 20 | +0 | 0.05 | mm |
+| Chloride where the front is after 30 years in the spray | = Fick, C = Cₛ erfc (x / 2√(D t)) | 0.05 | 0.05 | +0 | 0.0001 | % |
+| Marble in a metre of clean rain a year, a century | = Lipfert 1989, 18.8 µm/m | 1.884 | 1.884 | +0 | 0.01 | mm |
+| Steel on steel, 1 MPa for a kilometre, wears | = Archard 1953, K = 10⁻³ | 833.3 | 833.3 | +0 | 1e-06 | µm |
 | Rust of bare steel by the sea after 6 years, spot by spot | ISO 9223 and 9224, by itself | 237.7 | 237.7 | +0 | 12 | um |
 | Rust under epoxy without zinc after 6 years, Brest | Pelissier and others 2022, most | 7.6 | 6.053 | -1.5 | 2.7 | mm |
 | The same spot by spot, in a condition, Brest | the same | 7.6 | 7 | -0.6 | 3.4 | mm |
@@ -1298,8 +1299,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | Pits of aluminium 6061 after 7 years by the sea | Kure Beach and Corpus Christi, 5.2 mil | 0.132 | 0.09565 | -0.036 | 0.06 | mm |
 | Pine after 7 months in the Black Sea, lost to shipworms | Can and Sivrikaya 2020: more than half | 53 | 53.16 | +0.16 | 5 | % |
 | A cotton shirt four months in the earth has lost | Sular and Devrim 2019: close to 90 | 90 | 87.07 | -2.9 | 5 | % |
-| A rusted shelf is strained by its own weight, by a new one | beam: b h by b h² | 1.833 | 1.833 | +0 | 0.01 |  |
-| and sags by that | beam: b h by b h³ | 3.367 | 3.367 | +0 | 0.02 |  |
+| A rusted shelf is strained by its own weight, by a new one | = beam: b h by b h² | 1.833 | 1.833 | +0 | 0.01 |  |
+| and sags by that | = beam: b h by b h³ | 3.367 | 3.367 | +0 | 0.02 |  |
 
 ** Heating
 :PROPERTIES:
@@ -1308,35 +1309,35 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Middle of a plate cooled in air, Bi 1, Fo 1 | Incropera, table 5.1 | 353.4 | 353.4 | +0.011 | 0.3 | K |
-| Middle of a bar cooled in air, Bi 1, Fo 1 | Incropera, table 5.1 | 324.9 | 325 | +0.033 | 0.3 | K |
-| Middle of a ball cooled in air, Bi 1, Fo 1 | Incropera, table 5.1 | 310.8 | 310.8 | +0.035 | 0.3 | K |
-| Melted from a face 20 K over the melting point, 200 s | Stefan 1891 | 11.91 | 11.91 | -0.0004 | 0.15 | mm |
+| Middle of a plate cooled in air, Bi 1, Fo 1 | = Incropera, table 5.1 | 353.4 | 353.4 | +0.011 | 0.3 | K |
+| Middle of a bar cooled in air, Bi 1, Fo 1 | = Incropera, table 5.1 | 324.9 | 325 | +0.033 | 0.3 | K |
+| Middle of a ball cooled in air, Bi 1, Fo 1 | = Incropera, table 5.1 | 310.8 | 310.8 | +0.035 | 0.3 | K |
+| Melted from a face 20 K over the melting point, 200 s | = Stefan 1891 | 11.91 | 11.91 | -0.0004 | 0.15 | mm |
 | Skin of cork that touches hot metal | both by √(k ρ c), Carslaw and Jaeger | 396.9 | 396.1 | -0.88 | 1.5 | K |
 | Glass of 290 °C in cold air jets, middle over skin | Malou and others 2013 | 56.8 | 55.3 | -1.5 | 6 | K |
 | Pull at its skin, which broke it | Malou and others 2013 | 34 | 30.83 | -3.2 | 5 | MPa |
 | Bare steel of 10 mm after 10 min of the standard fire | EN 1993-1-2, eq. 4.25 | 552 | 550.9 | -1.1 | 6 | °C |
-| Bare steel of 10 mm after 20 min of the standard fire | EN 1993-1-2, eq. 4.25 | 740.1 | 739.4 | -0.68 | 6 | °C |
-| Steel plate of 20 mm yields through at | f b h² / 4 | 23.5 | 23.5 | +0 | 0.1 | kNm/m |
+| Bare steel of 10 mm after 20 min of the standard fire | = EN 1993-1-2, eq. 4.25 | 740.1 | 739.4 | -0.68 | 6 | °C |
+| Steel plate of 20 mm yields through at | = f b h² / 4 | 23.5 | 23.5 | +0 | 0.1 | kNm/m |
 | Steel under 30 % of what it bears gives way at | EN 1993-1-2, eq. 4.22 | 663.8 | 670.8 | +7 | 12 | °C |
 | Steel under 50 % of what it bears gives way at | EN 1993-1-2, eq. 4.22 | 584.7 | 590.3 | +5.6 | 12 | °C |
 | Steel under 70 % of what it bears gives way at | EN 1993-1-2, eq. 4.22 | 525.8 | 525.7 | -0.048 | 12 | °C |
 | Steel at 260 °C is blue after | NBS Letter Circular 630, 3 or 4 h | 3.5 | 3.533 | +0.033 | 1 | h |
 | Steel at 370 °C is blue after | NBS Letter Circular 630, a minute | 60 | 62 | +2 | 20 | s |
-| Scale on iron after an hour at 1000 °C | Paidassi 1957 in Mi and others 2021 | 474.6 | 475 | +0.36 | 5 | µm |
+| Scale on iron after an hour at 1000 °C | = Paidassi 1957 in Mi and others 2021 | 474.6 | 475 | +0.36 | 5 | µm |
 | Timber charred after 20 min of the standard fire | EN 1995-1-2, 0.65 mm/min | 13 | 13.82 | +0.82 | 2.6 | mm |
 | after 40 min | EN 1995-1-2, 0.65 mm/min | 26 | 25.84 | -0.16 | 4 | mm |
 | after 60 min | EN 1995-1-2, 0.65 mm/min | 39 | 36.48 | -2.5 | 6 | mm |
 | Acrylic under 40 kW/m² without air: heat for a gram of gas | NISTIR 88-3809, by the slope | 1.89 | 1.942 | +0.052 | 0.15 | kJ/g |
 | Heat of its flames by the gas that burns | 24.9 MJ/kg less soot; Tewarson, NIST | 24.13 | 24.09 | -0.036 | 0.6 | MJ/kg |
-| Ash of 75 g of paper in a fire | a tenth of it is chalk | 7.5 | 7.5 | +0 | 0.05 | g |
+| Ash of 75 g of paper in a fire | = a tenth of it is chalk | 7.5 | 7.5 | +0 | 0.05 | g |
 | 5 mm of aluminium stand at 660 °C for | 13.5 kg/m² x 397 kJ/kg by the heat that comes in | 68.1 | 68.5 | +0.4 | 8 | s |
 | steel for 4 min in a fire, in one step or in those of 5 ms | the same | 0 | 0.04537 | +0.045 | 0.1 | % |
 | aluminium for 4 min in a fire, in one step or in those of 5 ms | the same | 0 | 0.006737 | +0.0067 | 0.1 | % |
 | oak for 4 min in a fire, in one step or in those of 5 ms | the same | 0 | 2.376 | +2.4 | 4 | % |
 | polypropylene for 2 min in a fire, in one step or in those of 5 ms | the same | 0 | 1.552 | +1.6 | 4 | % |
-| Room and board: mass the room gained | conservation of mass | 14.87 | 14.87 | +0 | 1.5e-08 | kg |
-| Room and board: heat the room gained | conservation of energy | 29.9 | 29.9 | +0 | 0.03 | MJ |
+| Room and board: mass the room gained | = conservation of mass | 14.87 | 14.87 | +0 | 1.5e-08 | kg |
+| Room and board: heat the room gained | = conservation of energy | 29.9 | 29.9 | +0 | 0.03 | MJ |
 | Unburnt gas of oak would still give | conservation of energy; heats of NIST | 13.14 | 13.38 | +0.23 | 0.91 | MJ/kg |
 | Unburnt gas of acrylic would still give | conservation of energy; heats of NIST | 24.9 | 24.19 | -0.71 | 1.7 | MJ/kg |
 | Unburnt gas of polypropylene would still give | conservation of energy; heats of NIST | 43.4 | 41.21 | -2.2 | 3 | MJ/kg |
@@ -1345,24 +1346,24 @@ runs the tests that have some.  Do not edit between the two marks.
 | Oak of the library charred after 30 min of it | EN 1995-1-2, hardwood, 0.50 mm/min | 15 | 17.58 | +2.6 | 4 | mm |
 | What an oak beam of 80 by 200 mm still bears after 20 min of the standard fire | EN 1995-1-2, 4.2.2 | 31.01 | 24.17 | -6.8 | 12 | % |
 | What a steel bar at 600 °C still bears | EN 1993-1-2, table 3.1 | 47 | 47.14 | +0.14 | 2 | % |
-| Oxide of burning magnesium by the metal it was | molar masses, MgO by Mg | 1.658 | 1.658 | -0.00026 | 0.001 |  |
-| Heat of burning magnesium by the kilogram | NIST WebBook, 601.6 kJ/mol | 24.75 | 24.75 | +0 | 0.05 | MJ |
-| Heat that 0.1 kg/m2 of water at 100 °C take from steel of 150 °C | 2257 kJ/kg, steam tables | 225.7 | 225.7 | +0 | 0.3 | kJ/m2 |
-| Heat that 0.1 kg/m2 of water at 100 °C take from steel of 300 °C | 2257 kJ/kg, steam tables | 225.7 | 225.7 | +0 | 0.3 | kJ/m2 |
+| Oxide of burning magnesium by the metal it was | = molar masses, MgO by Mg | 1.658 | 1.658 | -0.00026 | 0.001 |  |
+| Heat of burning magnesium by the kilogram | = NIST WebBook, 601.6 kJ/mol | 24.75 | 24.75 | +0 | 0.05 | MJ |
+| Heat that 0.1 kg/m2 of water at 100 °C take from steel of 150 °C | = 2257 kJ/kg, steam tables | 225.7 | 225.7 | +0 | 0.3 | kJ/m2 |
+| Heat that 0.1 kg/m2 of water at 100 °C take from steel of 300 °C | = 2257 kJ/kg, steam tables | 225.7 | 225.7 | +0 | 0.3 | kJ/m2 |
 | Radius of 3 l of 50 Pa s that run apart for 2 s | Huppert 1982, 0.894 (g V³ t / 3 ν)^(1/8) | 0.1837 | 0.1838 | +7.3e-05 | 0.02 | m |
 | Radius of 3 l of 50 Pa s that run apart for 10 s | Huppert 1982, 0.894 (g V³ t / 3 ν)^(1/8) | 0.2246 | 0.2246 | +1.7e-05 | 0.02 | m |
 | Radius of 3 l of 50 Pa s that run apart for 60 s | Huppert 1982, 0.894 (g V³ t / 3 ν)^(1/8) | 0.281 | 0.281 | +4e-06 | 0.02 | m |
 | Depth of a pool of aluminium | √(2 σ / ρ g), 0.9 N/m | 8.8 | 8.787 | -0.013 | 2 | mm |
-| Water in potato | its file: kg by kg of the whole | 79 | 78.99 | -0.0084 | 0.2 | % |
+| Water in potato | = its file: kg by kg of the whole | 79 | 78.99 | -0.0084 | 0.2 | % |
 | Water in gypsum-board | its file: kg by kg of the whole | 16.7 | 16.67 | -0.033 | 0.2 | % |
 | Water in oak | its file: kg by kg of the whole | 10.7 | 10.71 | +0.014 | 0.2 | % |
-| Water in oak, soaked | its file: kg by kg of the whole | 41.9 | 41.86 | -0.039 | 0.2 | % |
-| Water in bread | its file: kg by kg of the whole | 36.4 | 36.39 | -0.013 | 0.2 | % |
+| Water in oak, soaked | = its file: kg by kg of the whole | 41.9 | 41.86 | -0.039 | 0.2 | % |
+| Water in bread | = its file: kg by kg of the whole | 36.4 | 36.39 | -0.013 | 0.2 | % |
 | plywood, 18 mm, keeps the fire off its back for | EN 1995-1-2, table E.1 | 17.1 | 16.5 | -0.6 | 4 | min |
-| chipboard, 19 mm, keeps the fire off its back for | EN 1995-1-2, table E.1 | 20.9 | 21.3 | +0.4 | 5 | min |
+| chipboard, 19 mm, keeps the fire off its back for | EN 1995-1-2, table E.1 | 20.9 | 20.47 | -0.43 | 5 | min |
 | plywood, 25 mm, keeps the fire off its back for | EN 1995-1-2, table E.1 | 23.75 | 26.1 | +2.4 | 5 | min |
-| gypsum-board, 12.5 mm, keeps the fire off its back for | EN 1995-1-2, table E.1 | 17.5 | 9.967 | -7.5 | 9 | min |
-| gypsum-board, 20 mm, keeps the fire off its back for | EN 1995-1-2, table E.1 | 28 | 19.07 | -8.9 | 10 | min |
+| gypsum-board, 12.5 mm, keeps the fire off its back for | EN 1995-1-2, table E.1 | 17.5 | 10.8 | -6.7 | 7 | min |
+| gypsum-board, 20 mm, keeps the fire off its back for | EN 1995-1-2, table E.1 | 28 | 20.7 | -7.3 | 8 | min |
 
 ** Materials
 :PROPERTIES:
@@ -1371,15 +1372,16 @@ runs the tests that have some.  Do not edit between the two marks.
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| Plywood of 19 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 24.33 | 25.4 | +1.1 | 5 | dB |
+| Plywood of 19 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 24.33 | 24.55 | +0.21 | 5 | dB |
 | Steel of 1.5 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 29.17 | 31.92 | +2.8 | 5 | dB |
-| Gypsum board of 13 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 24.67 | 25.87 | +1.2 | 5 | dB |
-| Glass of 6 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 25.67 | 28.41 | +2.7 | 5 | dB |
-| Acrylic of 6 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 24.5 | 27.09 | +2.6 | 5 | dB |
-| Brick of 110 mm, sound lost at 125 Hz | Norton, plateau of brick, problem 3.11 | 37 | 39.41 | +2.4 | 3 | dB |
-| Pine with 3 % more water burns as fast, by dry | 1 - 2.59 r + 5.11 r2 - 3.52 r3 (Rothermel 1972) | 0.9752 | 0.9752 | +0 | 1e-06 |  |
-| Pine with 8 % more water burns as fast, by dry | 1 - 2.59 r + 5.11 r2 - 3.52 r3 (Rothermel 1972) | 0.9014 | 0.9014 | +0 | 1e-06 |  |
-| Pine with 13 % more water burns as fast, by dry | 1 - 2.59 r + 5.11 r2 - 3.52 r3 (Rothermel 1972) | 0.635 | 0.635 | +0 | 1e-06 |  |
+| Gypsum board of 13 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 24.67 | 25.1 | +0.43 | 5 | dB |
+| Glass of 6 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 25.67 | 26.25 | +0.59 | 5 | dB |
+| Acrylic of 6 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 24.5 | 27.04 | +2.5 | 5 | dB |
+| Brick of 95 mm, sound lost, mean of 125 Hz to 4 kHz | measured, Brick Industry Association, Technical Note 5A, table 1, TL67-70 | 44.83 | 49.24 | +4.4 | 5 | dB |
+| Brick of 110 mm, sound lost at 125 Hz | Norton, plateau of brick, problem 3.11 | 37 | 39.18 | +2.2 | 3 | dB |
+| Pine with 3 % more water burns as fast, by dry | = 1 - 2.59 r + 5.11 r2 - 3.52 r3 (Rothermel 1972) | 0.9752 | 0.9752 | +0 | 1e-06 |  |
+| Pine with 8 % more water burns as fast, by dry | = 1 - 2.59 r + 5.11 r2 - 3.52 r3 (Rothermel 1972) | 0.9014 | 0.9014 | +0 | 1e-06 |  |
+| Pine with 13 % more water burns as fast, by dry | = 1 - 2.59 r + 5.11 r2 - 3.52 r3 (Rothermel 1972) | 0.635 | 0.635 | +0 | 1e-06 |  |
 | Water that a towel lost to a shut room in 4 minutes | what is not in it is in the air | 6.189 | 6.165 | -0.023 | 0.62 | g |
 | A ball of mild-steel, 25 mm, at 4.25 m/s on concrete comes back | Bennett and Meepagala 2006, The Physics Factbook | 0.597 | 0.6241 | +0.027 | 0.06 |  |
 | A ball of window-glass, 16 mm, at 4.25 m/s on concrete comes back | Bennett and Meepagala 2006, The Physics Factbook | 0.658 | 0.719 | +0.061 | 0.1 |  |
@@ -1390,11 +1392,12 @@ runs the tests that have some.  Do not edit between the two marks.
 | A ball of window-glass, 2 mm, at 1.74 m/s on brass comes back | Sandeep and others 2020, Materials 13, 814, table 2 | 0.8 | 0.7918 | -0.0082 | 0.06 |  |
 | A ball of window-glass, 2 mm, at 2.43 m/s on brass comes back | Sandeep and others 2020, Materials 13, 814, table 2 | 0.76 | 0.7626 | +0.0026 | 0.06 |  |
 | A ball of window-glass, 4 mm, at 2.43 m/s on brass comes back | Sandeep and others 2020, Materials 13, 814, table 2 | 0.75 | 0.7626 | +0.013 | 0.06 |  |
-| A ball of window-glass, 2 mm, at 1.93 m/s on granite comes back | Sandeep and others 2019, the bounce of glass is from there | 0.95 | 0.95 | +0 | 0.01 |  |
+| A ball of window-glass, 2 mm, at 1.93 m/s on granite comes back | = Sandeep and others 2019, the bounce of glass is from there | 0.95 | 0.95 | +0 | 0.01 |  |
 | A ball of oak, 25 mm, at 4.25 m/s on concrete comes back | The Physics Factbook, the bounce of wood is from there | 0.603 | 0.6 | -0.003 | 0.01 |  |
-| A ball of rubber, 25 mm, at 4.25 m/s on concrete comes back | The Physics Factbook, the bounce of rubber is from there | 0.828 | 0.8282 | +0.00023 | 0.01 |  |
+| A ball of rubber, 25 mm, at 4.25 m/s on concrete comes back | = The Physics Factbook, the bounce of rubber is from there | 0.828 | 0.8282 | +0.00023 | 0.01 |  |
 | Plywood of 13 mm, face at 200 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (fitted to it) | 0.6648 | 0.7407 | +0.076 | 0.2 | mm/s |
 | Plywood of 13 mm, face at 160 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (fitted to it) | 0.4537 | 0.4329 | -0.021 | 0.14 | mm/s |
 | Acrylic of 13 mm (type G), face at 180 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 | 0.3571 | 0.4065 | +0.049 | 0.11 | mm/s |
+| Chipboard of 13 mm, face at 200 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (one of three sources of its point of ignition) | 0.3047 | 0.4 | +0.095 | 0.12 | mm/s |
 
 # END physics

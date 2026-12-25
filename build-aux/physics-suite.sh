@@ -470,8 +470,8 @@ org () {
 	LC_ALL=C.UTF-8 awk -F'\t' '
 	!($1 in rows) { area[++n] = $1 }
 	# to a thousandth, and no experiment: the engine has this very rule
-	function same () { d = $6 - $5; if (d < 0) d = -d; e = $5 < 0 ? -$5 : $5; return d <= 1e-3 * e && $7 <= 0.02 * e && $3 !~ /measured|fitted/ }
-	{ rows[$1] = rows[$1] sprintf ("| %s | " (same () ? "= " : "") "%s | %.4g | %.4g | %+.2g | %.2g | %s |\n", $2, $3, $5, $6, $6 - $5, $7, $4) }
+	function same() { d = $6 - $5; if (d < 0) d = -d; e = $5 < 0 ? -$5 : $5; return d <= 1e-3 * e && $7 <= 0.02 * e && $3 !~ /measured|fitted/ }
+	{ rows[$1] = rows[$1] sprintf ("| %s | " (same() ? "= " : "") "%s | %.4g | %.4g | %+.2g | %.2g | %s |\n", $2, $3, $5, $6, $6 - $5, $7, $4) }
 	END {
 		for (i = 1; i <= n; i++) {
 			id = area[i]; gsub (/ /, "-", id)
