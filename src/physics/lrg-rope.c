@@ -316,3 +316,21 @@ lrg_rope_get_tension (LrgRope *self)
     chord = distance3 (self->anchor_a, self->anchor_b);
     return CLAMP (chord / self->length, 0.0f, 1.0f);
 }
+
+gboolean
+lrg_rope_push (LrgRope      *self,
+               guint         point,
+               const gfloat *change,
+               gfloat        delta)
+{
+    guint k;
+
+    g_return_val_if_fail (LRG_IS_ROPE (self), FALSE);
+    g_return_val_if_fail (change != NULL, FALSE);
+    if (point > self->segments || !(delta > 0.0f) || !isfinite (delta) || !isfinite (change[0]) || !isfinite (change[1]) || !isfinite (change[2]))
+        return FALSE;
+    /* its speed is how far it came in the step before */
+    for (k = 0; k < 3; k++)
+        self->previous[point * 3 + k] -= change[k] * MIN (delta, MAX_STEP);
+    return TRUE;
+}

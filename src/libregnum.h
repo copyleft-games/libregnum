@@ -744,6 +744,10 @@
 #include "substance/lrg-strap-component.h"
 #include "substance/lrg-change-component.h"
 #include "substance/lrg-heap-component.h"
+#include "soft/lrg-soft-thing.h"
+#include "soft/lrg-soft-rods.h"
+#include "soft/lrg-soft-body.h"
+#include "soft/lrg-soft-world.h"
 #include "substance/lrg-substance-bridge.h"
 #include "substance/lrg-made-of.h"
 
