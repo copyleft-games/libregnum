@@ -117,6 +117,7 @@ Made by =examples/materials properties=.
 :CUSTOM_ID: substance-properties-meaning
 :END:
 - *Wetness 0* is as dry as things get in a room, not oven-dry: wood then has its 12 % of water, and its weight and strengths are those of the handbooks. What is wetter counts from there, and =water-capacity= too.
+- =water-capacity= and wetness are by kilogram of the thing as it is in a room; =heat-capacity= at a wetness is by kilogram of the wet thing, water and all. =heat-diffusivity= and =sound-speed= take the dry weight.
 - *Along the grain*: stiffness, strengths and =toughness=. Across it, multiply by =grain-stiffness= and =grain-ratio=.
 - *With its pores and air*: density and strengths of foam, cloth, snow and loose stuff are those of the heap or piece, not of a thread or grain.
 - =swelling= is volume gained when =water-capacity= is reached.
