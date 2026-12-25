@@ -304,7 +304,8 @@ static const gchar film_fs[] =
 	"void main() {\n"
 	"    vec3 n = normalize(normal);\n"
 	"    vec3 v = way_to_eye(at);\n"
-	"    if (dot(n, v) < 0.0) n = -n;\n"
+	/* from behind, through glass, it neither shines nor covers */
+	"    float front = dot(n, v) < 0.0 ? 0.0 : 1.0;\n"
 	"    float thick = max(film.x, 0.0);\n"
 	"    float dew = clamp(film.y, 0.0, 1.0) * (1.0 - exp(-thick / 6e-6));\n"
 	"    float wet = smoothstep(1e-6, 1.5e-5, thick) * (1.0 - clamp(film.y, 0.0, 1.0));\n"
@@ -316,13 +317,15 @@ static const gchar film_fs[] =
 	"        finalColor = vec4(out_color(lost), 1.0);\n"
 	"        return;\n"
 	"    }\n"
+	"    if (front < 0.5) n = -n;\n"
 	"    vec3 p = at - lightOrigin;\n"
 	"    vec3 c = vec3(0.0);\n"
+	"    wet *= front;\n"
 	"    vec3 lost = exp(-(absorb + stainAbsorb * film.z) * thick * 2.5);\n"
 	"    vec3 body = mix(deep, stainDeep, clamp(film.z * 0.02, 0.0, 1.0)) * (vec3(1.0) - lost) + vec3(0.8) * white;\n"
 	"    if (wet > 0.0 || white > 0.0) c += lrg_light_pbr(p, n, v, vec4(body, 1.0), 0.0, mix(0.12, 0.6, clamp(dew * 2.0, 0.0, 1.0)), 1.0) * max(wet, white);\n"
 	/* drops too small to see one by one: a glitter over all of it */
-	"    if (beads > 0.01) c += lrg_light_pbr(p, n, v, vec4(0.0, 0.0, 0.0, 1.0), 0.0, 0.4, 1.0) * beads;\n"
+	"    if (beads * front > 0.01) c += lrg_light_pbr(p, n, v, vec4(0.0, 0.0, 0.0, 1.0), 0.0, 0.4, 1.0) * beads;\n"
 	"    finalColor = vec4(out_color(c), 1.0);\n"
 	"}\n";
 

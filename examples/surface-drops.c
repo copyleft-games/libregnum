@@ -386,6 +386,64 @@ run_bottle (Stage *stage)
 }
 
 /* ==========================================================================
+ * Rain on a window
+ * ========================================================================== */
+
+static const Caption window_captions[] = {
+	{ 0.0, 74.0, "Rain of 12 mm an hour on a window, from inside" },
+	{ 74.0, 78.5, "Drops sit until they are too heavy for their edge, then run" },
+	{ 78.5, 83.0, "They take others along, and leave a thread that breaks into beads" },
+	{ 83.0, 1000.0, "Each one is a lens: the house stands on its head in it" }
+};
+
+static void
+rain_on (LrgSurfaceDrops *drops,
+         gdouble          time,
+         gpointer         data)
+{
+	/* the wind drives it against the pane; it faces -z */
+	const gfloat way[3] = { 0.6f, -6.5f, 3.2f };
+
+	(void) lrg_surface_drops_add_rain (drops, way, 12.0 / 3600.0 * 7.3 / 6.5, 1.0 / 60.0);
+}
+
+static int
+run_window (Stage *stage)
+{
+	static const gfloat                 corners[12] = { -0.45f, 1.19f, 0.0f, -0.45f, 1.99f, 0.0f, 0.55f, 1.99f, 0.0f, 0.55f, 1.19f, 0.0f };
+	static const guint32                indices[6] = { 0, 1, 2, 0, 2, 3 };
+	g_autoptr(LrgMeshData)              mesh = lrg_mesh_data_new_from_triangles (corners, 12, indices, 6, NULL);
+	g_autoptr(LrgSurfaceDrops)          drops = lrg_surface_drops_new (mesh, NULL, 0.008f, 12000, NULL);
+	g_autoptr(LrgSurfaceDropsComponent) shown = NULL;
+	g_autoptr(LrgEntity3D)              pane = lrg_entity3d_new ();
+	const gfloat                        from[3] = { 0.05f, 1.55f, 0.36f };
+	const gfloat                        to[3] = { 0.07f, 1.54f, 0.0f };
+
+	stage->captions = window_captions;
+	stage->n_captions = G_N_ELEMENTS (window_captions);
+	/* a window that was cleaned some weeks ago */
+	lrg_surface_drops_set_angles (drops, 50.0, 16.0);
+	lrg_surface_drops_set_unevenness (drops, 0.35);
+	if (!warmed (stage, drops, rain_on, NULL))
+		return 0;
+	if (!stage_open (stage, "rain on a window", "window.rlevel"))
+		return 1;
+	stage_look (stage, from, to);
+	shown = lrg_surface_drops_component_new (drops);
+	g_object_set (shown, "sleeps", FALSE, NULL);
+	lrg_entity3d_add_component (pane, LRG_COMPONENT (shown));
+	lrg_world3d_add_entity (stage->world, pane);
+	if (stage->bench)
+		bench (stage, drops, stage_time (stage) + 1.0);
+	else
+		do
+			rain_on (drops, 0.0, NULL);
+		while (stage_step (stage));
+	say (drops);
+	return 0;
+}
+
+/* ==========================================================================
  * An arm out of a bath
  * ========================================================================== */
 
@@ -412,19 +470,19 @@ typedef struct
 } ArmKey;
 
 static const ArmKey arm_keys[] = {
-	{ 0.0f, { -0.62f, 0.38f, 0.0f }, -14.0f, 0.0f, 8.0f, 0.0f, 1.6f, { 0.10f, 0.42f, 0.62f } },
-	{ 1.6f, { -0.62f, 0.38f, 0.0f }, -14.0f, 0.0f, 8.0f, 0.0f, 1.6f, { 0.10f, 0.40f, 0.60f } },
+	{ 0.0f, { -0.62f, 0.38f, 0.0f }, -14.0f, 0.0f, 8.0f, 0.0f, 1.7f, { 0.05f, 0.72f, 0.42f } },
+	{ 1.6f, { -0.62f, 0.38f, 0.0f }, -14.0f, 0.0f, 8.0f, 0.0f, 1.7f, { 0.05f, 0.70f, 0.40f } },
 	{ 3.0f, { -0.38f, 0.56f, 0.0f }, 20.0f, 0.0f, 52.0f, 6.0f, 1.35f, { 0.14f, 0.05f, 0.42f } },
 	{ 6.6f, { -0.38f, 0.57f, 0.0f }, 22.0f, 0.0f, 54.0f, 8.0f, 1.10f, { 0.12f, 0.02f, 0.30f } },
 	{ 7.8f, { -0.42f, 0.78f, 0.0f }, 2.0f, 60.0f, 10.0f, 0.0f, 1.50f, { 0.06f, 0.06f, 0.36f } },
 	{ 9.6f, { -0.42f, 0.78f, 0.0f }, 0.0f, 200.0f, 8.0f, 0.0f, 1.50f, { 0.06f, 0.05f, 0.36f } },
 	{ 10.8f, { -0.42f, 0.78f, 0.0f }, 0.0f, 200.0f, 8.0f, 0.0f, 1.45f, { 0.04f, 0.03f, 0.33f } },
-	{ 12.0f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.70f, { 0.10f, 0.04f, 0.36f } },
-	{ 14.6f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.75f, { 0.08f, 0.03f, 0.31f } },
-	{ 15.4f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.40f, { 0.12f, 0.08f, 0.62f } },
-	{ 17.0f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.40f, { 0.12f, 0.08f, 0.62f } },
-	{ 18.6f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 1.70f, { 0.07f, 0.04f, 0.24f } },
-	{ 100.0f, { -0.16f, 1.18f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 1.70f, { 0.07f, 0.04f, 0.24f } }
+	{ 12.0f, { -0.16f, 1.40f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.70f, { 0.10f, 0.04f, 0.36f } },
+	{ 14.6f, { -0.16f, 1.40f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.75f, { 0.08f, 0.03f, 0.31f } },
+	{ 15.4f, { -0.16f, 1.40f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.40f, { 0.12f, 0.08f, 0.62f } },
+	{ 17.0f, { -0.16f, 1.40f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.40f, { 0.12f, 0.08f, 0.62f } },
+	{ 18.6f, { -0.16f, 1.40f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 1.70f, { 0.07f, 0.04f, 0.24f } },
+	{ 100.0f, { -0.16f, 1.40f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 1.70f, { 0.07f, 0.04f, 0.24f } }
 };
 
 typedef struct
@@ -681,6 +739,8 @@ main (int    argc,
 	}
 	if (g_str_equal (what, "bottle"))
 		result = run_bottle (&stage);
+	else if (g_str_equal (what, "window"))
+		result = run_window (&stage);
 	else if (g_str_equal (what, "arm"))
 		result = run_arm (&stage);
 	else

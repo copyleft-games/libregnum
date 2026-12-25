@@ -1,0 +1,50 @@
+# window.rlevel - examples/surface-drops.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A window from inside, with something to see behind it.
+type: level
+name: drops-window
+default_view: 3d
+environment:
+  sky: {source: equirect, path: rain.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.42, 0.45, 0.50], intensity: 1.0}
+  render_quality: {level: photoreal, exposure_compensation: 0.3, dynamic_resolution: false}
+  wet_weather: {rain: 0.35, wetness: 0.9, puddles: 0.3, wind-x: 0.6, wind-z: 1.2}
+nodes:
+  - name: Camera
+    guid: d5000000-0000-4000-8000-000000000201
+    transform: {location: [0.05, 1.5, 0.42], rotation: [0, 0, 0]}
+    visual: {kind: camera, params: {fov: 40, near: 0.02}}
+    components:
+      - {type: physical-camera, props: {focal-length: 35, focus-distance: 0.36, f-number: 2.8}}
+  - name: Sill
+    guid: d5000000-0000-4000-8000-000000000202
+    transform: {location: [0, 1.17, 0.06]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.84, 0.80, 1.0], roughness: 0.4}, params: {size_x: 1.4, size_y: 0.04, size_z: 0.22}}
+  - name: Post
+    guid: d5000000-0000-4000-8000-000000000203
+    transform: {location: [-0.42, 1.55, 0.0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.84, 0.80, 1.0], roughness: 0.4}, params: {size_x: 0.06, size_y: 0.9, size_z: 0.07}}
+  - name: House
+    guid: d5000000-0000-4000-8000-000000000204
+    transform: {location: [3.5, 1.6, -14], rotation: [0, 0.3, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.16, 0.10, 1.0], roughness: 0.8}, params: {size_x: 6, size_y: 3.4, size_z: 5}}
+  - name: Roof
+    guid: d5000000-0000-4000-8000-000000000205
+    transform: {location: [3.5, 3.5, -14], rotation: [0, 0.3, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.12, 0.12, 0.14, 1.0], roughness: 0.7}, params: {size_x: 6.6, size_y: 0.5, size_z: 5.6}}
+  - name: Door
+    guid: d5000000-0000-4000-8000-000000000206
+    transform: {location: [2.0, 0.95, -11.3], rotation: [0, 0.3, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.88, 0.86, 0.78, 1.0], roughness: 0.6}, params: {size_x: 1.0, size_y: 2.1, size_z: 0.2}}
+  - name: Hedge
+    guid: d5000000-0000-4000-8000-000000000207
+    transform: {location: [-5, 0.7, -9], rotation: [0, -0.2, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.07, 0.17, 0.05, 1.0], roughness: 0.95}, params: {size_x: 7, size_y: 1.5, size_z: 0.8}}
+  - name: Meadow
+    guid: d5000000-0000-4000-8000-000000000208
+    transform: {location: [0, -0.1, -20]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.10, 0.22, 0.06, 1.0], roughness: 0.95}, params: {size_x: 60, size_y: 0.2, size_z: 39}}

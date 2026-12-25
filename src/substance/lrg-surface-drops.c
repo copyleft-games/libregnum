@@ -31,6 +31,7 @@
 #define AIR_THICK    (1.8e-5)        /* Pa s */
 #define SLIP         (11.0)          /* ln of the size of a drop by that of what slips at its edge */
 #define LEAST_DROP   (2e-12)         /* m3: smaller ones are film */
+#define SPRAY        (6e-11)         /* m3: half a millimetre */
 #define MOST_POINTS  (200000)
 #define MOST_AIR     (4096)
 #define FAR_FALL     (4.0)           /* s */
@@ -160,6 +161,9 @@ struct _LrgSurfaceDrops
 	gfloat      *advancing;
 	gfloat      *receding;
 	guint32     *chance;       /* a number each point keeps */
+	gfloat      *gap;          /* root of its area */
+	gfloat      *puddle;       /* how thick a film has to be to stay whole */
+	gfloat      *retreat;      /* m/s, how fast it draws back */
 
 	/* the film */
 	gdouble     *film;         /* m3 */
@@ -226,6 +230,8 @@ struct _LrgSurfaceDrops
 	/* for shots: balls round every CLUSTER triangles */
 	gfloat      *balls;
 	guint32      balls_round;
+	gfloat       all_lo[3];
+	gfloat       all_hi[3];
 
 	GArray      *out;
 	GArray      *out_fall;
@@ -2050,7 +2056,8 @@ step_film (LrgSurfaceDrops *self,
 		gint          to = -1;
 		gdouble       back = 0.0;
 
-		if (h <= 0.0)
+		/* what is thinner than a wave of light holds on by itself */
+		if (h < 4e-7 && self->change[i] <= 0.0)
 			continue;
 		/* fine dew stays where it is until its beads touch */
 		if (self->fog[i] >= 0.5f && h < 0.5 * TEAR)
@@ -2073,10 +2080,10 @@ step_film (LrgSurfaceDrops *self,
 		 * has it; a thin one has them everywhere. */
 		if (r > NEAR_ANGLE && self->fog[i] < 0.5f)
 		{
-			const gdouble t = r * G_PI / 180.0;
-			const gdouble gap = sqrt (self->area[i]);
-			const gdouble speed = self->sigma / self->eta * t * t * t / (12.0 * G_SQRT2 * SLIP);
-			const gdouble puddle = 2.0 * sqrt (self->sigma / (self->rho * 9.81)) * sin (0.5 * t);
+			const gdouble gap = self->gap[i];
+			const gdouble wetted = r / MAX (self->receding[i], 1e-3f);
+			const gdouble speed = self->retreat[i] * wetted * wetted * wetted;
+			const gdouble puddle = self->puddle[i] * wetted;
 
 			if (!self->torn[i] && h < puddle)
 			{
@@ -2092,10 +2099,34 @@ step_film (LrgSurfaceDrops *self,
 			if (self->torn[i])
 			{
 				to = gathers_at (self, i);
-				back = 1.0 - exp (-speed * dt / gap);
+				back = MIN (speed * dt / gap, 0.9);
 			}
 		}
 
+		/* so thin it does not slide, only draws together */
+		if (self->rho * 30.0 * h * h / (3.0 * self->eta) < 1e-4 || self->yield > self->rho * 30.0 * h)
+		{
+			if (to >= 0 && back > 0.0)
+			{
+				const guint   j = self->near_[to];
+				const gdouble v = back * self->film[i];
+				const gdouble c = back * self->stain[i];
+
+				self->change[i] -= v;
+				self->change[j] += v;
+				self->change_stain[i] -= c;
+				self->change_stain[j] += c;
+				if (!self->wet[j])
+				{
+					self->wet[j] = 1;
+					self->wets[self->n_wets++] = j;
+					self->fog[j] = 0.0f;
+				}
+				continue;
+			}
+			out = 0.0;
+		}
+		else
 		/* Nusselt: it slides by h3 g / 3 nu */
 		for (k = self->first[i]; k < self->first[i + 1] && k - self->first[i] < G_N_ELEMENTS (share); k++)
 		{
@@ -2145,8 +2176,8 @@ step_film (LrgSurfaceDrops *self,
 		if (self->film[i] < LEAST_DROP || a < NEAR_ANGLE)
 			continue;
 		{
-			gdouble rate = 0.0;
-			const gdouble gap = sqrt (self->area[i]);
+			const gdouble gap = self->gap[i];
+			gdouble       rate = 0.0;
 
 			if (to < 0 && back > 0.0)
 				rate = back / dt;
@@ -2411,12 +2442,17 @@ shoot (LrgSurfaceDrops *self,
 			}
 			for (k = 0; k < 3; k++)
 			{
+				self->all_lo[k] = c == 0 ? lo[k] : MIN (self->all_lo[k], lo[k]);
+				self->all_hi[k] = c == 0 ? hi[k] : MAX (self->all_hi[k], hi[k]);
 				self->balls[c * 4 + k] = 0.5f * (lo[k] + hi[k]);
 				hi[k] = 0.5f * (hi[k] - lo[k]);
 			}
 			self->balls[c * 4 + 3] = DOT (hi, hi) * 1.0001f;
 		}
 	}
+	for (k = 0; k < 3; k++)
+		if (MAX (from[k], to[k]) < self->all_lo[k] || MIN (from[k], to[k]) > self->all_hi[k])
+			return -1;
 	for (c = 0; c < n; c++)
 	{
 		const gfloat *q = &self->balls[c * 4];
@@ -2496,7 +2532,10 @@ arrive (LrgSurfaceDrops *self,
 		const gdouble share = MIN (0.0025 * (k - 57.7), 0.5);
 		const guint   n = 3;
 
-		for (j = 0; j < n; j++)
+		/* the finest spray is gone with the wind */
+		if (volume * share / n < SPRAY)
+			self->left += volume * share;
+		for (j = 0; j < n && volume * share / n >= SPRAY; j++)
 		{
 			const gfloat x = (gfloat) roll (self) * 2.0f * (gfloat) G_PI;
 			const gfloat s = 0.25f * into;
@@ -2631,6 +2670,8 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
                            gdouble          dt)
 {
 	guint  steps;
+	guint  films;
+	gboolean first = TRUE;
 	guint  s;
 	guint  i;
 	gfloat fastest = 0.0f;
@@ -2692,6 +2733,7 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 		fastest = MAX (fastest, sqrtf (d->v[0] * d->v[0] + d->v[1] * d->v[1]));
 	}
 	steps = (guint) CLAMP (MAX (ceil (dt / STEP), ceil (fastest * dt / 0.003)), 1.0, (gdouble) MOST_STEPS);
+	films = MIN (steps, (guint) ceil (dt / STEP));
 	for (s = 0; s < steps; s++)
 	{
 		const gdouble h = dt / steps;
@@ -2706,7 +2748,12 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 			/* those at rest once a frame */
 			if (!self->drops[i].dead && (s == 0 || self->drops[i].moves || self->drops[i].fresh))
 				step_drop (self, (gint) i, h);
-		step_film (self, h, s == 0 ? dt : 0.0);
+		/* the film has less haste than the fastest drop */
+		if (s * films / steps != (s + 1) * films / steps)
+		{
+			step_film (self, dt / films, first ? dt : 0.0);
+			first = FALSE;
+		}
 	}
 	drink_and_dry (self, dt);
 	fly (self, dt);
@@ -3154,6 +3201,17 @@ lrg_surface_drops_set_angles (LrgSurfaceDrops *self,
 	lrg_surface_drops_set_angles_at (self, NULL, 0.0, advancing, receding);
 }
 
+/* What a film does at a point, by its receding angle. */
+static void
+know_film (LrgSurfaceDrops *self,
+           guint            i)
+{
+	const gdouble t = self->receding[i] * G_PI / 180.0;
+
+	self->puddle[i] = (gfloat) (2.0 * sqrt (self->sigma / (self->rho * 9.81)) * sin (0.5 * t));
+	self->retreat[i] = (gfloat) (self->sigma / self->eta * t * t * t / (12.0 * G_SQRT2 * SLIP));
+}
+
 void
 lrg_surface_drops_set_angles_at (LrgSurfaceDrops *self,
                                  const gfloat    *center,
@@ -3179,6 +3237,7 @@ lrg_surface_drops_set_angles_at (LrgSurfaceDrops *self,
 		}
 		self->advancing[i] = (gfloat) advancing;
 		self->receding[i] = (gfloat) receding;
+		know_film (self, i);
 	}
 	for (i = 0; i < self->n; i++)
 		self->drops[i].made_volume = 0.0f;
@@ -3834,6 +3893,8 @@ lrg_surface_drops_load_state (LrgSimStateful  *stateful,
 	self->pose_round++;
 	for (i = 0; i < self->n_wets; i++)
 		self->wet[self->wets[i]] = 1;
+	for (i = 0; i < self->n_points; i++)
+		know_film (self, i);
 	for (i = 0; i < self->n; i++)
 	{
 		self->drops[i].cell = -1;
@@ -3887,6 +3948,9 @@ lrg_surface_drops_finalize (GObject *object)
 	g_free (self->advancing);
 	g_free (self->receding);
 	g_free (self->chance);
+	g_free (self->gap);
+	g_free (self->puddle);
+	g_free (self->retreat);
 	g_free (self->film);
 	g_free (self->stain);
 	g_free (self->fog);
@@ -4011,8 +4075,14 @@ lrg_surface_drops_new (const LrgMeshData  *mesh,
 	self->change_stain = g_new0 (gdouble, self->n_points);
 	self->now = g_new0 (Now, self->n_points);
 	self->stamp = g_new0 (guint32, self->n_points);
+	self->gap = g_new (gfloat, self->n_points);
+	self->puddle = g_new0 (gfloat, self->n_points);
+	self->retreat = g_new0 (gfloat, self->n_points);
 	for (i = 0; i < self->n_points; i++)
+	{
 		self->chance[i] = hash (i + 1);
+		self->gap[i] = sqrtf (self->area[i]);
+	}
 	self->max = CLAMP (max_drops, 1, LRG_SURFACE_DROPS_MAX);
 	self->drops = g_new0 (Drop, self->max);
 	self->fall = g_new0 (Falling, MOST_AIR);
