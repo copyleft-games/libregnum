@@ -144,6 +144,7 @@ As of 2026-12-25, all tracks joined on master 0.36.3 (=epic/materials=). What is
 | 6 Direction, joints, change | Done as a first piece: [[file:../modules/substance/grain.org][grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]] |
 | 7 Tools and proof | [[file:../modules/substance/bench.org][The test bench]] in the editor, on the command line, from scripts; [[file:../modules/substance/start.org][materials from zero]]; the house as a showcase. Open: a network rule for conditions that a game need not wire itself, more measured curves |
 | Wounds and blood | Done: [[file:../modules/substance/wounds.org][wounds]]: what a bullet meets in a body, clothes that stop or drink, floors, pools, prints; two switches of their own. Open: the depth of slow heavy bullets and of fragments, blood on wet cloth and its prints on clothes |
+| Things that glance off | Being built: bullets that yaw, tumble and make keyholes; ricochets by what both are made of, how fast and at what angle. Until then a shot flies nose first and glances off by a fixed angle for each material |
 
 * That it is off
 :PROPERTIES:
