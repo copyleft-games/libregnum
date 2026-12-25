@@ -929,7 +929,7 @@ test_drop (LrgSubstanceBench  *bench,
 	if (mark.dent_depth > 0.0)
 		lrg_substance_test_add_number (test, "dent", mark.dent_depth, "m", "how deep it is bent in");
 	if (landed >= 0.0)
-		lrg_substance_test_add_mark (test, 0, landed, 0.0, whole ? "lands" : way_words (&mark));
+		lrg_substance_test_add_mark (test, 1, landed, 0.0, whole ? "lands" : way_words (&mark));
 
 	t_back = _lrg_substance_say (ball_back, "m");
 	t_safe = _lrg_substance_say (safe, "m");

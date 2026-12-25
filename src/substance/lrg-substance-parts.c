@@ -57,6 +57,7 @@ typedef struct
 {
 	GQuark     name;
 	gchar     *meaning;       /* NULL: only its settings are known */
+	gchar     *cost;          /* nullable */
 	GPtrArray *settings;      /* KnownSetting */
 } KnownPart;
 
@@ -119,6 +120,29 @@ static const struct
 	{ "loose", "sand, soil and snow slide, bear and keep footprints", "heap heaps sand" }
 };
 
+/* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"
+ * under docs/modules/substance/. */
+static const struct
+{
+	const gchar *name;
+	const gchar *cost;
+} engine_costs[] = {
+	{ "weight", "1 to 3 us once for a thing, then 0.02 us a step; 0.3 us a step while it gets wetter or lighter" },
+	{ "friction", "up to 1 us a step for each body that lies on something" },
+	{ "fillings", "1.4 us a step for a tank that swings, 3.4 for a round one" },
+	{ "pushing", "a look at each thing that somebody walks against" },
+	{ "sinking", "a little more for each contact with something soft" },
+	{ "impacts", "a sound for each blow that is loud enough, where air-contacts3d lets blows sound" },
+	{ "breaking", "3 to 10 us for a blow that leaves nothing; a new scar takes 3 to 8 ms, on another thread" },
+	{ "drops", "nothing yet: no part of the engine goes by it" },
+	{ "soaking", "20 to 100 us a step for a thing that is wet and near, next to nothing for others; up to 1.3 kB for each" },
+	{ "decay", "worked out when somebody looks, some 0.3 ms for a year of a finely kept thing" },
+	{ "heat", "that of soaking, for things that are not as warm as the air" },
+	{ "joints", "1.3 us a step for a joint of four nails; a strap that swings 0.35 ms, at rest 1 us" },
+	{ "change", "0.2 ms for each tenth of a second of its time while a loaf bakes, else nothing" },
+	{ "loose", "0.2 ms a step for a heap of 100 x 100 columns while it slides, at rest nothing" }
+};
+
 static KnownPart *
 know (GQuark name)
 {
@@ -152,6 +176,8 @@ ensure_known (void)
 	_lrg_make_know_parts ();
 	/* a file may name them before anything has a weight */
 	_lrg_weight_settings_register_parts ();
+	for (i = 0; i < G_N_ELEMENTS (engine_costs); i++)
+		g_set_str (&know (g_quark_from_static_string (engine_costs[i].name))->cost, engine_costs[i].cost);
 }
 
 static const KnownPart *
@@ -283,6 +309,31 @@ lrg_substance_part_describe (const gchar *part,
 			text = g_strdup_printf ("%s (%s)", s->meaning, number);
 		}
 	}
+	g_rec_mutex_unlock (&lock);
+	return text;
+}
+
+void
+lrg_substance_part_set_cost (const gchar *part,
+                             const gchar *cost)
+{
+	g_return_if_fail (_lrg_substance_name_is_good (part) && strcmp (part, LRG_SUBSTANCE_PARTS_ALL) != 0);
+	g_rec_mutex_lock (&lock);
+	ensure_known ();
+	g_set_str (&know (g_quark_from_string (part))->cost, cost);
+	g_rec_mutex_unlock (&lock);
+}
+
+gchar *
+lrg_substance_part_describe_cost (const gchar *part)
+{
+	const KnownPart *p;
+	gchar           *text;
+
+	g_return_val_if_fail (part != NULL, NULL);
+	g_rec_mutex_lock (&lock);
+	p = find_known (g_quark_try_string (part));
+	text = p != NULL ? g_strdup (p->cost) : NULL;
 	g_rec_mutex_unlock (&lock);
 	return text;
 }
