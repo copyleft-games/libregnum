@@ -51,6 +51,11 @@ void        _lrg_wound_world_set_ground (WoundWorld       *self,
                                          gfloat            joint_width);
 G_GNUC_INTERNAL
 guint       _lrg_wound_world_get_n_users (WoundWorld       *self);
+/* How many tiles of its picture a garment may paint in this frame, so that all of a level
+ * together stay below a few milliseconds; @who: a number of its own. */
+G_GNUC_INTERNAL
+guint       _lrg_wound_world_get_tiles  (WoundWorld       *self,
+                                         guint             who);
 G_GNUC_INTERNAL
 void        _lrg_wound_world_set_landed (WoundWorld       *self,
                                          WoundLandedFunc   func,

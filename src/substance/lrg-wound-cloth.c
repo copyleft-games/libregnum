@@ -24,7 +24,6 @@
 
 #define SPOTS       (22000)     /* of a part: some 5 to 7 mm each */
 #define TILE        (32)        /* pixels: what is painted at a time */
-#define TILES_A_TIME 40 /* painted of one garment a frame, no more */
 #define STAYS       (0.80f)     /* of what cloth holds clings to the threads and spreads no further: its edge is sharp */
 #define SEEN        (1e-3f)     /* kg/m2: less is not seen */
 #define MOST_HOLES  (32)
@@ -1517,7 +1516,8 @@ texture_from (GrlImage *image,
 
 LrgMaterial *
 _lrg_wound_cloth_draw (WoundCloth *self,
-                       guint       side)
+                       guint       side,
+                       guint       most)
 {
 	const Map *map;
 	GrlImage  *base;
@@ -1526,7 +1526,8 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 	guint      tiles;
 	guint      t;
 	guint      i;
-	guint      left = TILES_A_TIME;
+	guint      left = most;
+	gboolean   whole = FALSE;
 	gboolean   any = FALSE;
 
 	if (!IsWindowReady () || !is_stained (self))
@@ -1554,9 +1555,10 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 		self->all_dirty = TRUE;
 		self->side = side;
 		self->turn = 0;
+		whole = TRUE;
 	}
 	/* a new picture is made whole, or the stain would be gone for a moment */
-	if (self->all_dirty)
+	if (whole)
 		left = G_MAXUINT;
 	look (self, map, fine);
 	/* tiles are counted on the finest picture; each has its turn */

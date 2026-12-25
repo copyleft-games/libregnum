@@ -115,11 +115,13 @@ void        _lrg_wound_cloth_get_totals (WoundCloth       *self,
 G_GNUC_INTERNAL
 gdouble     _lrg_wound_cloth_get_area   (WoundCloth       *self,
                                          gdouble           mass);
-/* The material of its part with the stains in it, up to date; @side: of its picture.
+/* The material of its part with the stains in it, up to date; @side: of its picture,
+ * @most: tiles of it that are painted now; a new one is made whole.
  * NULL without a window, without a picture of its own, or where nothing is. */
 G_GNUC_INTERNAL
 LrgMaterial *_lrg_wound_cloth_draw      (WoundCloth       *self,
-                                         guint             side);
+                                         guint             side,
+                                         guint             most);
 /* The same as bytes, for tests: 4 a pixel, @side times @side. */
 G_GNUC_INTERNAL
 gboolean    _lrg_wound_cloth_paint      (WoundCloth       *self,

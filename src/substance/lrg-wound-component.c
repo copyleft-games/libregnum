@@ -1204,7 +1204,7 @@ lrg_wound_component_collect_render (LrgComponent  *component,
 			continue;
 		if (side == 0)
 			side = hit_after (self) < _lrg_wound_settings_limit (self->rules, WOUND_LIMIT_PEOPLE) ? 4096 : 512;
-		material = _lrg_wound_cloth_draw (cloth, side);
+		material = _lrg_wound_cloth_draw (cloth, side, _lrg_wound_world_get_tiles (self->world, (guint) ((gsize) self >> 6) + i));
 		if (material != NULL)
 			_lrg_person_component_set_part_material (self->person, garment != NULL ? (guint) garment->part : skin->part, material);
 	}

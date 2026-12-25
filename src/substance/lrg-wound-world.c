@@ -24,6 +24,7 @@
 #include "lrg-wound-settings-private.h"
 #include "lrg-wound-world-private.h"
 
+#define TILES_A_TIME (40) /* of stained cloth that are painted a frame, some 0.15 ms each */
 #define DENSITY     (1060.0)
 #define PICTURE     (512u)       /* pixels of a tile: 1.25 mm each */
 #define ROWS        (96u)        /* drawn a frame */
@@ -90,6 +91,7 @@ struct _WoundWorld
 	GrlModel         *square;
 	LrgMaterial      *drop_look;
 	gfloat           drop_color[3];
+	guint            frame;
 	GrlTexture       *puff;
 };
 
@@ -218,6 +220,19 @@ _lrg_wound_world_set_ground (WoundWorld   *self,
 	self->joints[0] = joints[0];
 	self->joints[1] = joints[1];
 	self->joint_width = joint_width;
+}
+
+guint
+_lrg_wound_world_get_tiles (WoundWorld *self,
+                            guint       who)
+{
+	/* a shirt or trousers, and skin */
+	const guint cloths = MAX (2 * _lrg_wound_world_get_n_users (self), 1);
+
+	if (cloths <= TILES_A_TIME)
+		return TILES_A_TIME / cloths;
+	/* more of them than tiles: by turns */
+	return (self->frame + who) % (cloths / TILES_A_TIME + 1) == 0 ? 1 : 0;
 }
 
 guint
@@ -435,6 +450,7 @@ _lrg_wound_world_advance (WoundWorld *self,
 
 	if (!(dt > 0.0))
 		return;
+	self->frame++;
 	for (i = self->falling->len; i-- > 0;)
 	{
 		Falling *f = &g_array_index (self->falling, Falling, i);
