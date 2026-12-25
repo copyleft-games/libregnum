@@ -6,13 +6,13 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance > Condition
 #+end_quote
 
-What a thing /is/ made of is its material. What it has been /through/ is an =LrgCondition= (a boxed type, =lrg_condition_get_type()=): how warm and wet it is, what lies on it, how much of its thickness is gone, and whatever a game adds. An =LrgConditionStore= holds the conditions of all things of a world: spot by spot where somebody looks, in a few bytes where nobody does, not at all where nothing happened. Since 0.36. A game that makes no store pays nothing.
+What a thing /is/ made of is its material. What it has been /through/ is an =LrgCondition= (a boxed type, =lrg_condition_get_type()=): how warm and wet it is, what lies on it, how much of its thickness is gone, and whatever a game adds. An =LrgConditionStore= holds the conditions of all things of a world: spot by spot where somebody looks, in a few bytes where nobody does, not at all where nothing happened. Since 0.36. All of it is off until somebody [[#condition-switch][switches it on]]: a game that does not makes no store, remembers nothing and pays nothing.
 
 *Headers* - =substance/lrg-condition*.h= (through =<libregnum.h>=)
 
 [[file:images/condition-cloth.png]]
 
-150 g of water on cotton, wool and waxed cotton: after 5 s, after 16 s, from 53 m, and two and a half hours later (=examples/condition=). What fell off and what dried are counted: together with what is in the cloth they are 150 g at any time.
+150 g of water on cotton, wool and waxed cotton after 3 s, 16 s, 13 minutes and an hour and a half (=examples/condition=). What fell off and what dried are counted on a second cloth that is never made coarser; with what the store has of the first they come to 150 g within 2 g.
 
 ** Example
 :PROPERTIES:
@@ -26,6 +26,7 @@ main (void)
 	g_autoptr(LrgConditionStore)   store = lrg_condition_store_new (kinds, 0.0);
 	g_autoptr(LrgConditionSurface) shape = lrg_condition_surface_new_grid (64, 64, 0.8, 0.8);
 	const guint                    water = (guint) lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_WATER);
+	const guint                    film = (guint) lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_FILM);
 	const guint                    yard = lrg_condition_store_add_place (store);
 	const gfloat                   eye[3] = { 0.0f, 1.7f, 2.0f };
 	const gfloat                   where[3] = { 0.4f, -0.3f, 0.0f };
@@ -38,12 +39,12 @@ main (void)
 	(void) lrg_condition_traits_init (&shirt.traits, NULL, (gpointer) "cotton", 4e-4);
 	lrg_condition_store_add (store, 1, &shirt);
 
-	/* 20 g of water; a second later it is there, on a part of the shirt */
+	/* 5 g of water; a second later it is in it, on a part of the shirt */
 	lrg_condition_store_update (store, 0.0, eye, 3);
-	(void) lrg_condition_store_happen (store, 1, water, where, 0.1, 0.020);
+	(void) lrg_condition_store_happen (store, 1, film, where, 0.1, 0.005);
 	lrg_condition_store_update (store, 1.0, eye, 3);
 	now = lrg_condition_store_look (store, 1);
-	g_assert_cmpfloat (fabs (lrg_condition_get (now, water) * lrg_condition_get_area (now) - 0.020), <, 1e-3);
+	g_assert_cmpfloat (fabs (lrg_condition_get (now, water) * lrg_condition_get_area (now) - 0.005), <, 5e-4);
 	g_assert_cmpfloat (lrg_condition_get_cover (now, water), <, 0.2);
 
 	/* a day later it is dry, though nobody looked */
@@ -53,6 +54,46 @@ main (void)
 	return 0;
 }
 #+end_src
+
+** Switching it on
+:PROPERTIES:
+:CUSTOM_ID: condition-switch
+:END:
+=LrgConditionSettings= (=lrg_condition_settings_new()=) say whether anything is remembered (=enabled=), what of it (=kinds=: names of channels, liquids and layers, or =all=) and by which numbers. At first =enabled= is off and =kinds= is empty.
+
+| For | How |
+|-----+-----|
+| a project | a block =condition:= at the root of =project.ryaml=; code reads it with =lrg_condition_settings_new_for_project()= |
+| a level | a =condition-world3d= (=LrgConditionWorldComponent=, =lrg_condition_world_component_new()=): =kinds=, =settings=, the weather, how fast time goes. Empty it takes over what the project says; =none= is off |
+| a thing | =kinds= and =settings= of its =condition3d= (=LrgConditionComponent=, =lrg_condition_component_new()=), or =settings= of its =LrgConditionThing= |
+| code, scripts | the properties of the object, =lrg_condition_settings_set_kind()=, =lrg_condition_settings_apply_data()=, then =lrg_condition_store_set_settings()=; =lrg_condition_set_settings()= for one without a store |
+
+What is nearer wins: a thing can be on in a level that is off. A store made in code without settings remembers all kinds of the things it is given: to add them is the switch there (=lrg_condition_store_get_settings()= is then %NULL).
+
+#+begin_example
+condition:
+  enabled: true
+  kinds: [water, rust, mud]
+  rust-speed: 10
+  budget-bytes: 1000000
+#+end_example
+
+=water= is what is in a thing and what lies on it, =rust= also the streaks below it. A kind that is off is neither added, nor changed, nor saved, nor sent; =lrg_condition_settings_has_kind()= tells. =lrg_condition_settings_copy()= and =lrg_condition_settings_to_data()= do what they say.
+
+| Number | At first | |
+|--------+----------+--|
+| =drying-speed=, =soaking-speed=, =wicking-speed=, =running-speed=, =washing-speed=, =warming-speed=, =rust-speed= | 1 | times as fast as in life; ten times the rust is that of ten times the years |
+| =rust-creep= | 60 | how far rust goes under paint, by what the bare spot beside it lost |
+| =rust-streaks=, =streak-length= | 0.3, 0.35 m | share of new rust that rain takes, and the way on which two thirds of it stay |
+| =fastest-run=, =drip-time= | 0.5 m/s, 1.5 s | |
+| =pixel=, =spots-by-pixel=, =finest=, =finest-kept= | 1 mrad, 2, 65536, 8192 | detail |
+| =near-step=, =quiet-step=, =far-step=, =quiet-time=, =settle-time=, =fade-time= | 0.1, 0.5, 1, 15, 2, 0.5 s | how often it is worked out |
+| =most-steps= | 64 | small steps in one go |
+| =budget-bytes=, =budget-spots=, =budget-waking=, =awake-share= | 4 MiB, 16384, 8192, 8 | see [[#condition-forget][below]] |
+
+Any law can be replaced: a channel of the same name with =LRG_CONDITION_LAW_CUSTOM=.
+
+In a level a thing finds its shape in the mesh renderer beside it and its number in its path (=lrg_condition_component_get_id()=). =lrg_condition_component_happen()= does something to it at a place in the world, =lrg_condition_component_get_condition()= tells what it has been through, =lrg_condition_world_component_get_store()= is for saves and other players. The components draw nothing yet.
 
 ** The verdict of phase 0
 :PROPERTIES:
@@ -66,12 +107,12 @@ main (void)
 
 | Limit | Why |
 |-------+-----|
-| About 8000 spots to a thing that is remembered, some 1 cm on a shirt | 4 bytes a spot and number while awake, 10 to 60 us a step. Sharper edges are for a shader |
+| About 8000 spots to a thing that is remembered, some 1 cm on a shirt | 4 bytes a spot and number while awake, 20 to 100 us a step. Sharper edges are for a shader |
 | Six layers on a thing, in one order all over it | An order of its own for each spot could not be made coarser |
 | A stain nobody ever saw from near comes out of the store with the right amount and size, but somewhere | To know where costs 5 times the bytes |
 | A thing that moves from place to place keeps a stamp by place: call =lrg_condition_store_add()= again when it goes indoors | It costs one step and, if anything was changed, some bytes |
-| Water that is just running down is not in what one step gives | It is over in =height= / 5 cm/s |
-| 16 players in 16 parts of a town: 34 MB awake at the host and 1.2 ms a frame | A cap makes all of it a little coarser when it would be more |
+| The film that is just running down is not in what one long step gives | In 5 mm/h of rain that is 0.06 kg/m2 at the foot of a wall, gone seconds after |
+| 16 players in 16 parts of a town: some 30 MB awake at the host and 0.6 ms a frame | A cap makes all of it a little coarser when it would be more |
 | Players work out the same but for rounding, not bit for bit | The host sends what came out of each thing that happened |
 
 ** What it holds
@@ -83,20 +124,22 @@ main (void)
 | Channel | Unit | With time |
 |---------+------+-----------|
 | =temperature= | K | comes to that of the air |
-| =water= | kg/m2 | rain adds; it spreads, runs, drips and dries |
-| =rust= | m of thickness gone | grows while damp, d = A t^{0.523} |
+| =water= | kg/m2 | in it, beyond what it has in a dry room (as =water-capacity= and wetness of the materials have it): spreads, sinks, dries |
+| =film= | kg/m2 | water on it: rain adds; it runs, stands, drips, goes in |
+| =rust= | m of thickness gone | grows while damp, d = A t^{b}, b = 0.523 for steel |
 | =wear=, =char= | m of thickness gone | stay |
 | =rot=, =crack= | 0 .. 1 | stay |
 | =dent= | m | stays |
 
 - =lrg_condition_kinds_add_channel()= adds one, or changes one by name: a law can be a half-life (=LRG_CONDITION_LAW_FADE=) or a function of the game (=LrgConditionLawFunc=), and =LrgConditionWeather= has four numbers of the game's own for it, such as radiation. Nonsense is refused with a reason (=lrg_condition_error_quark()=).
 - =lrg_condition_kinds_add_liquid()= adds being wet with another liquid: it dries by its own vapour (=LrgVolatility=), oil never.
-- Layers (=dust=, =mud=, =blood=, =paint=, =oil=, =soot=, =salt=) lie one over the other; =lrg_condition_kinds_add_layer()=, =lrg_condition_kinds_find_layer()= and =lrg_condition_kinds_get_layer()= are for them. Each has an amount and is wet or dry by spot. The thinnest melts into its neighbour when there are more than six (the mass stays, its kind does not).
+- Throw water at =film=, not at =water=: how much of it goes in is for the material to say. Water that is more than it holds goes to =film= by itself.
+- Layers (=dust=, =mud=, =blood=, =paint=, =oil=, =soot=, =salt=, =rust-stain=) lie one over the other; =lrg_condition_kinds_add_layer()=, =lrg_condition_kinds_find_layer()= and =lrg_condition_kinds_get_layer()= are for them. Each has an amount and is wet or dry by spot. The thinnest melts into its neighbour when there are more than six (the mass stays, its kind does not).
 - What is as at first takes no memory.
 
 =lrg_condition_set()=, =lrg_condition_add()=, =lrg_condition_add_layer()= and =lrg_condition_wipe()= change a condition; =lrg_condition_get()=, =lrg_condition_get_at()=, =lrg_condition_get_layer()=, =lrg_condition_get_n_layers()=, =lrg_condition_get_thickness()= and =lrg_condition_get_added_mass()= ask it. =lrg_condition_new()= makes one without a shape, =lrg_condition_new_on()= one on a shape, =lrg_condition_copy()= and =lrg_condition_free()= do what they say; =lrg_condition_get_time()= is the time it is true for, =lrg_condition_get_memory()= what it takes. In a store use =lrg_condition_store_happen()=, =lrg_condition_store_add_layer()= and =lrg_condition_store_wipe()=.
 
-What it needs of the material is an =LrgConditionTraits=. =lrg_condition_traits_init()= asks for the [[file:../../epics/materials.org::#materials-names][common names]] (=density=, =heat-capacity=, =water-capacity=, =water-uptake=, =water-angle=, =corrosion-rate=) through a function, or takes one of seven stand-ins from the table in =src/substance/lrg-condition-traits.c=. That file is the only one to change when =LrgSubstance= is joined.
+What it needs of the material is an =LrgConditionTraits=. =lrg_condition_traits_init()= asks an =LrgSubstance= (through =lrg_substance_ask()=, or whoever answers to the [[file:../../epics/materials.org::#materials-names][common names]]) for =density=, =heat-capacity=, =water-capacity=, =water-uptake=, =water-angle=, =corrosion-rate= and =corrosion-slowing=; with only a name it takes the material of the library.
 
 ** Where it is
 :PROPERTIES:
@@ -107,7 +150,9 @@ An =LrgConditionSurface= is the spots of a shape, shared by all things of that s
 - =lrg_condition_surface_new_grid()=: a flat piece, laid as =LrgCloth= lays its grid.
 - =lrg_condition_surface_new_mesh()=: a mesh. Where its texture coordinates are a map (=lrg_condition_surface_has_texcoords()=) the spots are pixels of it, and =lrg_condition_fill_texture()= draws them for a shader. Where they repeat or overlap, or there are none, the spots are cubes in space, each side of a thin thing for itself: that works for anything, voxels and rubble too, and is drawn by corner of the mesh (=lrg_condition_get_at()=, =lrg_condition_surface_find_cell()=).
 - Neighbours are found in space, so water crosses the seams of a texture.
-- /Bodies and cloth that move/: spots belong to the rest pose and go with the skin. Down is that of the rest pose: water on a raised arm still runs to the hand. A pose for the surface is a matter of phase 4.
+- /Bodies and things that are turned/: spots belong to the shape as it was made and go with the skin. =lrg_condition_set_pose()= (=lrg_condition_store_set_pose()=) says how it is held, one matrix for something stiff, one for each bone of a body (=lrg_condition_surface_set_parts()=, the matrices the skin is moved with): water on a raised arm runs to the shoulder. Without gravity it stays.
+- /The two sides of a thin thing/ are apart: a splash does not go through, and water goes round an edge only where the mesh does.
+- /The end of a surface/ is an edge with a triangle on one side only. There water drips.
 - /Things that break/: =lrg_condition_new_piece()= gives each piece what was there: new faces have no dirt, but the damp goes through. The pieces have together what the whole had.
 
 The spots are kept in the order of a tree that halves the shape again and again. Spot k of 64 is a run of the fine ones, next to each other in space, whatever the shape. So there is one kind of map for textures, cubes and voxels, and a coarse one is made with one pass over the fine one. =lrg_condition_surface_get_n_cells()=, =lrg_condition_surface_get_area()=, =lrg_condition_surface_get_cell()= and =lrg_condition_surface_get_memory()= tell of it.
@@ -122,10 +167,11 @@ The store takes two spots to a pixel (of 1 mrad), and sleeps when all of a thing
 
 | Where | Largest difference | Mean |
 |-------+--------------------+------|
-| 30 to 120 m, 4096 to 256 spots | 5 to 14 of 255, at the rims of stains | under 0.001 |
-| back at 2.6 m, worked out again from memory | 64 of 255, in a line of pixels at the rims | 0.04 |
+| 40 to 120 m, 4096 to 256 spots | 5 to 25 of 255, at the rims of stains | under 0.001 |
+| at 2.6 m before he goes: the same spots, but worked out ten times a second and not sixty | 110 of 255, in lines of pixels where a tongue took another way | 0.15 |
+| back at 2.6 m, worked out again from memory | 93 of 255, the same | 0.3 |
 
-The first is a few pixels a little darker or lighter, half a second long. The second could only be seen with both pictures side by side: a stain is up to one spot (12 mm) wider than it would have been.
+The first is a few pixels a little darker or lighter, half a second long. The others could only be seen with both pictures side by side.
 
 ** Time
 :PROPERTIES:
@@ -135,29 +181,36 @@ Each place (the open, a room) has an =LrgConditionHistory= (=lrg_condition_histo
 
 =lrg_condition_advance()= brings a condition to a time in one step:
 
-- /Drying/: at full speed down to 0.3 of what the thing holds, then ever slower: a line and an exponential, exact for each piece. How fast comes from =LrgVolatility= at the temperature a wet surface takes (where the air gives it as much heat as the vapour takes away).
-- /Spreading/: small steps, at most 64, on as many spots as that allows. Water spreads the faster the wetter the spot is (its cube), which gives stains their edge and lets them come to rest. After hours it is dry or stands still.
-- /Rust/: d = A t^b of ISO 9224 goes on from any depth. What counts is the time it was damp: humid air above freezing (ISO 9223), rain, or water on the thing itself. Paint keeps it off by its thickness, and where it is scratched it begins.
+- /Drying/: evenly down to a share of what the thing holds, then ever slower: a line and an exponential, exact for each piece. The rate is that of a plate (Churchill and Chu in still air, Pohlhausen in a stream, Mackay and Matsugu outdoors) at the temperature a wet surface takes, where the air gives it as much heat as the vapour takes away. A small thing dries faster than a wide one: a place keeps the sums for 5 cm and for half a metre. The share is 0.12 for cloth (cotton dries evenly to 0.18 to 0.26 kg/kg, with 0.07 of that from the air of a room; wool to 0.39, with 0.16) and 0.3 for the rest.
+- /Going in/: W^{2} = W_{0}^{2} + S^{2} t (Philip), S from =water-uptake=. Wax and skin take next to nothing, however long the water would like to.
+- /Spreading/: in small steps, the faster the wetter the spot is (its cube), which gives stains their edge and lets them come to rest; and down by its weight, so that a hanging cloth is wettest at its hem. In thin things water climbs 5 cm against that.
+- /Running/: a film as thick as Nusselt has it: what is twice as thick goes four times as fast. Its front holds on to what is dry and breaks through where it is thickest: tongues. Steeper than 20 degrees only a film clings; a level top keeps a puddle 2 l_{c} sin (angle / 2) deep (3 mm on steel), a hollow all it has room for.
+- /Frost/: below freezing nothing goes in, spreads or rusts (ISO 9223).
+- /Rust/: d = A t^{b} of ISO 9224 goes on from any depth. What counts is the time it was damp: humid air (more than 80 %), rain, or water on the thing itself. The =corrosion-rate= of the library is taken for a year with 4000 damp hours. Paint keeps it off by its thickness.
+- /Under paint/ rust grows from the edge of each bare spot, 60 times as far as the metal there was eaten, and the paint above it is lost. Rain takes a share of new rust along; it runs down and stays below as the layer =rust-stain=.
 - /Layers/ dry, and rain washes them, the upper ones first, old blood ten times slower than fresh.
 
 [[file:images/condition-rust.png]]
 
-A painted sheet of 0.3 mm through 21 and 60 years.
+A painted sheet of 0.3 mm after 15 and 59 years: rust under the paint, blisters, streaks.
 
 *** How right it is
 :PROPERTIES:
 :CUSTOM_ID: condition-tolerance
 :END:
-=tests/lrg-condition-exact.h= is the slow way: every ten minutes of the weather, small steps of the plainest kind, in double precision.
+=tests/lrg-condition-exact.h= is the slow way: every ten minutes of the weather, small steps of the plainest kind, in double precision. What is held against measurements and formulas is in =make physics= ([[file:../air/physics.org][table]]).
 
 | Against it | Allowed | Measured |
 |------------+---------+----------|
-| A shirt after a year out of doors, half of the times just after rain; in 1, 7, 60 or 500 steps | 6 % of what it holds | 4.2 % at worst |
-| Rust of a steel plate after that year | 8 % | 5.9 % at worst (3.9 % in one step) |
-| A splash after half an hour, in steps of 0.1 s to 30 min: how much | 5 % | 0.7 % |
-| the same: where | 15 % | 0.5 % |
-| Steel damp 4000 hours of its first year | 25 to 50 um (ISO 9223, C3) | 39.9 um |
+| A shirt after a year out of doors, half of the times just after rain; in 1, 7, 60 or 500 steps | 6 % of what it holds | 4.6 % at worst |
+| Rust of a steel plate after that year | 8 % | 7.3 % at worst |
+| Cotton, wool, waxed cotton, steel, oak, concrete and skin after parts of a year of frost and snow, monsoon, a desert with a flood of three days, and mild rain; in 1, 7 and 100 steps (by hand, not a test) | | water 5.1 % of what it holds, rust 5.1 % at worst |
+| A splash after half an hour, in steps of 0.1 s to 30 min: how much | 5 % | 1 % |
+| the same: where | 15 % | 0.9 % |
+| Wet cotton and wool hung up at 20 C, 65 %, 0.1 m/s | 1.6 +- 0.2 g/(m2 min) (Rossi and others 2025) | 1.50 |
+| Steel damp 4000 hours of its first year | 21.9 um (ISO 9223, equation 1) +- 4 | 25.1 um |
 | Rust of 10 and 20 years by that of one | 3.33 and 4.79 (ISO 9224) | the same |
+| Water that came, against what is there and what left: 150 shapes and materials, steps of a millisecond to ten years, turned, coarsened, two liquids | 10^{-4} | 10^{-6} |
 
 Looking changes nothing: a condition is worked out from what was remembered last, and only when something /happens/ is it remembered anew. Rounding goes up or down by chance (the same chance on each machine), so that what grows by less than the precision between two saves is not lost.
 
@@ -165,54 +218,54 @@ Looking changes nothing: a condition is worked out from what was remembered last
 :PROPERTIES:
 :CUSTOM_ID: condition-forget
 :END:
-=lrg_condition_store_set_budget()= sets how many bytes are remembered (4 MiB) and how many spots worked out in an update (65536). In this order things go:
+=lrg_condition_store_set_budget()= sets how many bytes are remembered (4 MiB) and how many spots worked out in an update (16384); it goes before the settings. In this order things go:
 
 1. What time has undone: nobody can tell it from a thing nothing happened to.
 2. Detail finer than anybody has seen since: it is never kept at all.
 3. When the budget is full: what was not seen for longest and takes most, a quarter of its spots at a time, then its spots, and at last the thing. Things with =lrg_condition_store_set_keep()= stay as they are.
 
-What does not fit into an update is late, not wrong: a condition knows its time. =lrg_condition_store_get_stats()= tells how much of all this goes on.
+What does not fit into an update is late, not wrong: a condition knows its time. Things met again get their detail one after the other, =budget-waking= spots in an update. =lrg_condition_store_get_stats()= tells how much of all this goes on.
 
 ** Costs
 :PROPERTIES:
 :CUSTOM_ID: condition-costs
 :END:
-=tests/test-condition -m perf -p /condition/costs= prints these. Measured on one core of a Core Ultra X9 388H with other work going on beside, so a little too high; the graphics card by =examples/condition --bench=.
+=tests/test-condition -m perf -p /condition/costs= prints these. Measured on one core of a Core Ultra X9 388H with other work going on beside (load 12 on 16 cores), so too high by a half or so; the graphics card by =examples/condition --bench=.
 
 | A spot | |
 |--------+--|
-| awake | 4 bytes for each number that differs from spot to spot |
-| remembered | 0.3 bytes with a splash and a blood stain: runs of the same are short |
+| awake | 4 bytes for each number that differs from spot to spot; two for something wet, one more for each layer |
+| remembered | 0.4 bytes with a splash and a blood stain: runs of the same are short |
 
 | A thing | 1 record | 64 spots | 1024 | 4096 |
 |---------+----------+----------+------+------|
-| remembered, bytes | 16 | 82 | 387 | 1171 |
-| met again after a day, us | 0.5 | 6 | 48 | 168 |
-| met again after a year, us | 8 | 160 | 198 | 324 |
+| remembered, bytes | 19 | 129 | 603 | 1461 |
+| met again after a day, us | 0.9 | 17 | 68 | 238 |
+| met again after a year, us | 17 | 242 | 293 | 458 |
 
 | Awake and near | 1024 spots | 4096 | 16384 |
 |----------------+------------+------+-------|
-| bytes with one stain | 4192 | 16480 | 65632 |
-| a step, us (ten a second for 15 s, then two) | 4 | 16 | 63 |
-| a step with fresh blood on it, us | 10 | 43 | 182 |
-| its picture, us | 8 | 32 | 126 |
+| bytes with one stain | 8368 | 32944 | 131248 |
+| a step, us (ten a second for 15 s, then two) | 18 | 92 | 497 |
+| its picture, us | 24 | 95 | 380 |
 | sent to the card, us; video memory | 5; 1 kB | 5; 4 kB | 6; 16 kB |
-| its shape, once for all of that shape | 69 kB | 280 kB | 1.1 MB |
+| its shape with all its details, once for all of that shape | 161 kB | 657 kB | 2.6 MB |
 
 | A world after a day of play | Level, 1 player | Town, 1 player | Town, 16 players apart |
 |-----------------------------+-----------------+----------------+------------------------|
 | things, people, places | 2000, 20, 52 | 20000, 200, 502 | 20000, 200, 502 |
 | things that happened | 1440 | 1440 | 23040 |
 | all things (84 bytes each) | 0.17 MB | 1.7 MB | 1.7 MB |
-| remembered: things, bytes | 327, 0.43 MB | 1039, 0.14 MB | 4402, 4.2 MB (the budget) |
-| what the places were like | 0.07 MB | 0.65 MB | 0.66 MB |
-| awake near players | 4.6 MB | 2.1 MB | 34 MB |
-| a frame, mean and worst, ms | 0.21, 2.3 | 0.10, 1.1 | 1.2, 3.0 |
-| a frame that asks for 2000 things in the rain, ms | 0.30 | 0.18 | 2.1 |
-| a frame with nobody near, ms | 0.014 | 0.004 | 0.025 |
-| save | 0.31 MB in 6 ms | 0.14 MB in 5 ms | 3.1 MB in 81 ms |
+| remembered: things, bytes | 309, 0.43 MB | 971, 0.14 MB | 3638, 3.7 MB (the budget is 4) |
+| what the places were like | 0.08 MB | 0.74 MB | 0.74 MB |
+| awake near players | 6.6 MB | 2.1 MB | 26 MB; 82 for a moment, until it is made coarser |
+| a frame, mean and worst, ms | 0.27, 1.9 | 0.13, 0.7 | 0.6, 1.8 |
+| a frame that asks for 2000 things in the rain, ms | 0.53 | 0.22 | 3.3 |
+| a frame with nobody near, ms | 0.018 | 0.004 | 0.021 |
+| save | 0.31 MB in 7 ms | 0.18 MB in 6 ms | 2.9 MB in 77 ms |
+| save on another thread: until the game goes on, ms | 0.6 | 0.7 | 3.4 |
 
-The worst frames are those in which several things of 4096 spots are met at once; a smaller second number of the budget spreads them. Nothing of it needs the graphics card but the pictures. A solver there was not built: it could save at most the 16 us of a step and would cost reading back what other systems ask for.
+Nothing of it needs the graphics card but the pictures. A solver there was not built: it could save at most the 90 us of a step and would cost reading back what other systems ask for.
 
 ** Saves
 :PROPERTIES:
@@ -220,7 +273,7 @@ The worst frames are those in which several things of 4096 spots are met at once
 :END:
 =lrg_condition_store_save()= and =lrg_condition_store_load()=. The same bytes are what sleeps in memory, what is saved and what is sent (=lrg_condition_to_bytes()=, =lrg_condition_new_from_bytes()=). A save has the names of the channels: one whose mod is missing is kept and comes back with it. Things may be added before or after loading; =lrg_condition_store_remove()= with =forget= %FALSE is for parts of the level that go and come back. Broken saves are refused and change nothing (tests cut and flip bytes of them).
 
-The save of the town with 16 players takes 81 ms on the thread that asks for it, which is a hitch: squeezing it on another thread is still to be done.
+The save of the town with 16 players takes 77 ms on the thread that asks for it. =lrg_condition_store_save_async()= (=lrg_condition_store_save_finish()=) copies the world as it is, in 3.4 ms, and squeezes it on another thread. A save has a sum of its bytes: any one bit that is another is noticed.
 
 ** Other players
 :PROPERTIES:
@@ -232,7 +285,7 @@ The host sends /what happens/, not what is: a splash is some 15 bytes, a change 
 - =lrg_condition_store_write_news()= ten times a second for each player,
 - =lrg_condition_store_apply()= at the other end. The bytes go over whatever the game uses, reliably and in order.
 
-16 players in one street in the rain, all of them doing something to something each two seconds, 700 things: *1.0 kB/s to each player*, 17 kB/s from the host. Who comes late gets 73 kB. The rain itself costs nothing.
+16 players in one street in the rain, all of them doing something to something each two seconds, 700 things: *1.2 kB/s to each player*, 19 kB/s from the host. Who comes late gets 137 kB. The rain itself costs nothing.
 
 ** What was rejected
 :PROPERTIES:
@@ -255,9 +308,11 @@ The host sends /what happens/, not what is: a splash is some 15 bytes, a change 
 :PROPERTIES:
 :CUSTOM_ID: condition-open
 :END:
-- /Guessed/: how fast water runs down cloth (5 cm/s) and drips, how fast rain washes each kind of layer, what wax refuses, uptake of the cloths, 0.3 as the point from which drying slows. How long a wet shirt takes to dry was not held against a measured one: the first test of phase 4.
-- /Coupled only through the store/: drops that fall are counted, not made; what dries does not yet go into the humidity of a room (=LrgConditionFlows= has the amounts, the store does not hand them on); wetness does not change how a thing burns or breaks.
-- Rust is that of carbon steel; other metals need their own exponent. Salt and sulphur in the air are not in the weather.
-- Water stands on nothing: on a flat top all that is too much drips off at once.
-- No component for levels: a game tells the store of its things. That, the pose of bodies and drops are phase 4.
+- /Guessed/: what clings to an upright face (0.05 mm where water wets it), how thick a film breaks through where it is dry, how fast it drips, how fast rain washes each kind of layer, the uptake of all cloths but cotton, how high water climbs in cloth other than cotton, that a deep thing dries through its upper 5 mm. Of rust: how far it creeps by what is eaten (after 5 to 6 mm in two years on bridges by the sea, and some 45 um of steel lost in each), how much rain takes and where it leaves it.
+- /Coupled only through the store/: drops that fall are counted, not made, and beads on wax are drawn as a thin film: both are for the drops of the surface module; what dries does not yet go into the humidity of a room (=LrgConditionFlows= has the amounts, the store does not hand them on); wetness does not change how a thing burns or breaks.
+- Metals other than steel get their own exponent only when the material has =corrosion-slowing=. Salt and sulphur in the air are not in the weather.
+- A mean of frost and thaw counts as the one or the other. Snow is water that waits.
+- A thing that is wet alike all over is one record: the film that runs down it in the rain is not thicker at its foot.
+- Thin shells made of triangles smaller than a spot can still leak round their edges.
+- =condition3d= does not draw what it knows, and has no bones: a game with bodies calls =lrg_condition_store_set_pose()=. Places other than the open are for code.
 - The kind of a layer that melts into another is lost.
