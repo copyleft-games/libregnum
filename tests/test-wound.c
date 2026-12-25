@@ -29,19 +29,99 @@ ball_depth (gdouble diameter,
 	return lrg_load_go_through_tissue (&ball, NULL, LRG_TISSUE_MUSCLE, 10.0, &yaw);
 }
 
+/* A ball of lead, by its size in inches and its speed in feet per second. */
+static gdouble
+buckshot (gdouble inches,
+          gdouble feet)
+{
+	const gdouble d = 0.0254 * inches;
+	LrgLoad       ball;
+	gdouble       yaw = 0.02;
+
+	lrg_load_init_projectile (&ball, LRG_LOAD_NOSE_ROUND, 11000.0 * G_PI / 6.0 * d * d * d, d, 0.3048 * feet, 0.0);
+	ball.length = d;
+	return lrg_load_go_through_tissue (&ball, NULL, LRG_TISSUE_MUSCLE, 10.0, &yaw) / 0.0254;
+}
+
+/* Sends @bullet into gelatine: how deep it lies at 45 and at 90 degrees, what 30 cm take,
+ * how deep it gets. */
+static void
+send (LrgLoad *bullet,
+      gdouble *turned,
+      gdouble *across,
+      gdouble *given,
+      gdouble *deep)
+{
+	const gdouble came = lrg_load_get_energy (bullet);
+	gdouble       yaw = 0.02;
+
+	*turned = *across = *given = *deep = 0.0;
+	while (bullet->speed > 0.0 && *deep < 3.0)
+	{
+		*deep += lrg_load_go_through_tissue (bullet, NULL, LRG_TISSUE_MUSCLE, 0.001, &yaw);
+		if (*turned == 0.0 && yaw > G_PI_4)
+			*turned = *deep;
+		if (*across == 0.0 && yaw >= G_PI_2)
+			*across = *deep;
+		if (*deep < 0.3005)
+			*given = came - lrg_load_get_energy (bullet);
+	}
+}
+
+static LrgLoad
+rifle (gdouble mass,
+       gdouble diameter,
+       gdouble length,
+       gdouble speed)
+{
+	LrgLoad bullet;
+
+	lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_POINTED, mass, diameter, speed, 100e6);
+	bullet.length = length;
+	return bullet;
+}
+
 static void
 test_gelatine (void)
 {
 	LrgLoad bullet;
 	gdouble yaw = 0.02;
 	gdouble before;
+	gdouble turned;
+	gdouble across;
+	gdouble given;
+	gdouble deep;
+	guint   i;
+	/* Brass Fetcher, Maximum Effective Range of Buckshot, table 4: shells at 25 yards, and
+	 * two of single balls off its figure 10 */
+	static const struct { const gchar *name; gdouble inches, feet, deep; } shots[] = {
+		{ "#4", 0.24, 1022.0, 9.8 }, { "#1", 0.30, 902.0, 13.7 }, { "00", 0.33, 1085.0, 15.8 }, { "00", 0.33, 1125.0, 16.3 },
+		{ "00", 0.33, 540.0, 8.75 }, { "#1", 0.30, 640.0, 9.75 }
+	};
 
-	physics_check ("wounds", "4.5 mm steel ball at 180 m/s in 10 % gelatine", "Fackler's calibration 85 +- 5 mm; the law is fitted to it", "mm",
-	               85.0, 1e3 * ball_depth (0.0045, 180.0), 5.0);
-	physics_check ("wounds", "the same ball at 100 m/s", "regression DoP = 0.584 v - 20.12 (BMJ Military Health 168, 124)", "mm",
+	/* what the constants were fitted to is held here, and is no proof of anything */
+	g_assert_cmpfloat (fabs (1e3 * ball_depth (0.0045, 180.0) - 85.0), <, 5.0);
+	bullet = rifle (0.0079, 0.0079, 0.0268, 704.0);
+	send (&bullet, &turned, &across, &given, &deep);
+	g_test_message ("M43: 45 degrees after %.0f mm, across after %.0f, %.0f J given to 30 cm, %.0f mm deep", 1e3 * turned, 1e3 * across, given, 1e3 * deep);
+	g_assert_cmpfloat (fabs (1e3 * across - 192.0), <, 10.0);
+	/* it does not break up, as those do not */
+	g_assert_cmpfloat (fabs (bullet.mass - 0.0079), <, 1e-9);
+	physics_check ("wounds", "energy a bullet of 7.62x39 mm with a steel core gives to 30 cm of gelatine", "Kerkhoff et al. 2025, M43-PS: 1360 to 1470 J", "J", 1423.0, given, 285.0);
+
+	bullet = rifle (0.0080, 0.0079, 0.0235, 694.0);
+	send (&bullet, &turned, &across, &given, &deep);
+	g_test_message ("M67: across after %.0f mm, %.0f J given to 30 cm (measured: 1120 to 1290)", 1e3 * across, given);
+	physics_check ("wounds", "one with a lead core lies across after", "Kerkhoff et al. 2025, M67: 175, 225 and 250 mm", "mm", 217.0, 1e3 * across, 42.0);
+
+	physics_check ("wounds", "4.5 mm steel ball at 100 m/s in 10 % gelatine", "regression DoP = 0.584 v - 20.12 (BMJ Military Health 168, 124)", "mm",
 	               38.3, 1e3 * ball_depth (0.0045, 100.0), 4.0);
 	physics_check ("wounds", "4.8 mm steel ball at 728 m/s, which just stops in a block of 330 mm", "Wen et al. 2013, table 1", "mm",
 	               330.0, 1e3 * ball_depth (0.0048, 728.0), 60.0);
+	for (i = 0; i < G_N_ELEMENTS (shots); i++)
+		physics_check ("wounds", physics_words ("%s buckshot at %.0f m/s in 10 %% gelatine", shots[i].name, 0.3048 * shots[i].feet),
+		               "Brass Fetcher, buckshot, table 4 and figure 10", "mm", 25.4 * shots[i].deep, 25.4 * buckshot (shots[i].inches, shots[i].feet),
+		               0.15 * 25.4 * shots[i].deep);
 
 	/* 9 mm NATO, full metal jacket: 124 grains, 1156 feet per second */
 	lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_ROUND, 0.00804, 0.00901, 352.3, 100e6);
@@ -49,28 +129,19 @@ test_gelatine (void)
 	before = lrg_load_get_energy (&bullet);
 	lrg_load_go_through_tissue (&bullet, NULL, LRG_TISSUE_MUSCLE, 0.15, &yaw);
 	physics_check ("wounds", "energy 9 mm NATO leaves in the first 15 cm of gelatine", "Gaylord et al. 2013: 172 foot pounds", "J",
-	               233.2, before - lrg_load_get_energy (&bullet), 60.0);
+	               233.2, before - lrg_load_get_energy (&bullet), 47.0);
 
 	/* 5.56 mm M855, 62 grains, 2850 feet per second: two profiles in Roberts 2008 (NDIA),
-	 * read off his picture.  Necks of 8 and 18.5 cm, 30 and 40 cm deep in all.  Our law goes
-	 * too deep: the limit there is half of what was measured, not the spread */
-	{
-		gdouble turned = 0.0;
-		gdouble deep = 0.0;
-
-		lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_POINTED, 0.00402, 0.0057, 868.7, 100e6);
-		bullet.length = 0.0232;
-		yaw = 0.02;
-		while (bullet.speed > 0.0 && deep < 3.0)
-		{
-			deep += lrg_load_go_through_tissue (&bullet, NULL, LRG_TISSUE_MUSCLE, 0.001, &yaw);
-			if (turned == 0.0 && yaw > G_PI_4)
-				turned = deep;
-		}
-		physics_check ("wounds", "5.56 mm M855 at 869 m/s in gelatine turns after", "Roberts 2008 (NDIA): 80 and 185 mm", "mm", 132.0, 1e3 * turned, 53.0);
-		physics_check ("wounds", "and is stopped after (too deep: see wounds.org)", "Roberts 2008 (NDIA): 300 and 400 mm", "mm", 350.0, 1e3 * deep, 175.0);
-		g_assert_cmpfloat (bullet.mass, <, 0.004);
-	}
+	 * read off his picture: necks of 8 and 18.5 cm, 30 and 40 cm deep in all */
+	bullet = rifle (0.00402, 0.0057, 0.0232, 868.7);
+	send (&bullet, &turned, &across, &given, &deep);
+	physics_check ("wounds", "5.56 mm M855 at 869 m/s in gelatine turns after", "Roberts 2008 (NDIA): 80 and 185 mm", "mm", 132.0, 1e3 * turned, 53.0);
+	physics_check ("wounds", "breaks up, and is stopped after", "Roberts 2008 (NDIA): 300 and 400 mm", "mm", 350.0, 1e3 * deep, 50.0);
+	g_assert_cmpfloat (bullet.mass, <, 0.004);
+	/* slower, from far away, it stays whole */
+	bullet = rifle (0.00402, 0.0057, 0.0232, 700.0);
+	send (&bullet, &turned, &across, &given, &deep);
+	g_assert_cmpfloat (fabs (bullet.mass - 0.00402), <, 1e-9);
 }
 
 /* ==========================================================================
@@ -385,8 +456,9 @@ test_pigs (void)
 	lrg_bleeding_add_wound (pig, &track);
 	for (i = 0; i < 45 * 60; i++)
 		lrg_bleeding_advance (pig, 1.0 / 60.0);
-	physics_check ("wounds", "blood pigs of 37 kg lose in 45 s through 6 mm in the thigh's artery", "18.8 +- 5.2 % (PubMed 19741385); the opening is fitted to it", "%",
-	               18.8, 100.0 * lrg_bleeding_get_loss (pig), 2.0);
+	/* 18.8 +- 5.2 % (PubMed 19741385); the opening is fitted to it: no proof */
+	g_test_message ("%.1f %% of the blood is gone", 100.0 * lrg_bleeding_get_loss (pig));
+	g_assert_cmpfloat (fabs (100.0 * lrg_bleeding_get_loss (pig) - 18.8), <, 2.0);
 }
 
 /* A track of an arm, muscle only. */
@@ -424,7 +496,9 @@ test_clotting (void)
 			over = i / 60.0;
 	}
 	g_test_message ("in all %.0f ml, over after %.1f minutes", sum * 1e6, over);
-	physics_check ("wounds", "minutes until small vessels are shut (less than a twentieth is left)", "bleeding time after Ivy, 2 to 9", "min", 5.5, over, 3.5);
+	/* bleeding time after Ivy, 2 to 9 minutes; clot-time is chosen by it: no proof */
+	g_assert_cmpfloat (over, >, 2.0);
+	g_assert_cmpfloat (over, <, 9.0);
 	/* the amount is kept */
 	g_assert_cmpfloat (fabs (5.25e-3 - lrg_bleeding_get_volume (person) - flow.lost), <, 1e-12);
 	g_assert_cmpfloat (fabs (sum - flow.lost), <, 1e-6);
@@ -453,7 +527,7 @@ test_stages (void)
 	gdouble                most = 0.0;
 	gdouble                least = G_MAXDOUBLE;
 	guint                  i;
-	static const struct { gdouble loss, low, high; } rates[] = { { 0.10, 60.0, 100.0 }, { 0.25, 100.0, 120.0 }, { 0.35, 120.0, 140.0 }, { 0.45, 140.0, 200.0 } };
+	static const struct { gdouble loss, low, high; } rates[] = { { 0.10, 60.0, 90.0 }, { 0.25, 100.0, 120.0 }, { 0.35, 120.0, 140.0 }, { 0.45, 150.0, 200.0 } };
 
 	memset (&track, 0, sizeof track);
 	track.outcome = LRG_WOUND_OUTCOME_THROUGH;
@@ -477,8 +551,10 @@ test_stages (void)
 	{
 		while (lrg_bleeding_get_loss (person) < rates[i].loss)
 			lrg_bleeding_advance (person, 0.1);
-		physics_check ("wounds", physics_words ("heart beats a minute at %.0f %% of the blood lost", 100.0 * rates[i].loss), "stages of ATLS", "1/min",
-		               0.5 * (rates[i].low + rates[i].high), lrg_bleeding_get_heart_rate (person), 0.5 * (rates[i].high - rates[i].low));
+		/* put in, not worked out: no proof */
+		g_test_message ("%.0f %% lost: %.0f beats a minute", 100.0 * rates[i].loss, lrg_bleeding_get_heart_rate (person));
+		g_assert_cmpfloat (lrg_bleeding_get_heart_rate (person), >=, rates[i].low);
+		g_assert_cmpfloat (lrg_bleeding_get_heart_rate (person), <=, rates[i].high);
 	}
 	g_assert_cmpuint (stage, ==, 4);
 	/* it ends by itself, and the sum stays */

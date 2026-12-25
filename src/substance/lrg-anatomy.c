@@ -1194,6 +1194,18 @@ bullet_length (const LrgLoad *load)
 	return load->length > 0.0 ? load->length : MAX (load->mass / (10000.0 * area), load->diameter);
 }
 
+/* What is left of a bullet that broke up is a jagged piece with no nose to go by: it
+ * tumbles, and shows on the way what a body without a favourite side shows, a quarter of
+ * its surface.  It lies at exactly a right angle from then on, which nothing else does. */
+#define TUMBLES (G_PI_2)
+
+static gboolean
+is_piece (const LrgLoad *load,
+          gdouble        yaw)
+{
+	return load->nose == LRG_LOAD_NOSE_FLAT && yaw == TUMBLES;
+}
+
 /* m2 it shows to where it goes */
 static gdouble
 shown (const LrgLoad *load,
@@ -1201,6 +1213,9 @@ shown (const LrgLoad *load,
 {
 	const gdouble front = 0.25 * G_PI * load->diameter * load->diameter;
 	const gdouble side = MAX (0.9 * bullet_length (load) * load->diameter, front);
+
+	if (is_piece (load, yaw))
+		return 0.25 * (2.0 * front + G_PI * load->diameter * bullet_length (load));
 
 	return hypot (front * cos (yaw), side * sin (yaw));
 }
@@ -1212,25 +1227,29 @@ go (LrgLoad          *load,
     gdouble           length,
     gdouble          *yaw)
 {
-	const gdouble neck = _lrg_wound_settings_k (settings, load->nose == LRG_LOAD_NOSE_POINTED ? WOUND_K_NECK_POINTED : WOUND_K_NECK_ROUND);
-	const gdouble round = _lrg_wound_settings_k (settings, WOUND_K_TISSUE_DRAG);
-	const gdouble drag = load->nose == LRG_LOAD_NOSE_FLAT ? MAX (round, 0.8) : round;
+	const gboolean pointed = load->nose == LRG_LOAD_NOSE_POINTED;
+	const gdouble  neck = _lrg_wound_settings_k (settings, pointed ? WOUND_K_NECK_POINTED : WOUND_K_NECK_ROUND);
+	const gdouble  round = _lrg_wound_settings_k (settings, WOUND_K_TISSUE_DRAG);
+	const gdouble  blunt = MAX (round, _lrg_wound_settings_k (settings, WOUND_K_BLUNT_DRAG));
+	const gdouble  aside = _lrg_wound_settings_k (settings, WOUND_K_SIDE_DRAG);
 	/* a turned bullet is a pendulum on its head in syrup: tan (yaw / 2) grows with e^x;
 	 * from 0.02 it is at 45 degrees after one neck */
-	const gdouble by = bullet_length (load) > 1.3 * load->diameter   /* a ball has no side */
-	                   ? log (tan (G_PI / 8.0) / tan (0.01)) / neck * stuff->density / 1090.0 : 0.0;
-	gdouble       done = 0.0;
+	const gdouble  by = bullet_length (load) > 1.3 * load->diameter   /* a ball has no side */
+	                    ? log (tan (G_PI / 8.0) / tan (0.01)) / neck * stuff->density / 1090.0 : 0.0;
+	gdouble        done = 0.0;
 
 	while (done < length && load->speed > 0.0)
 	{
-		const gdouble step = MIN (length - done, 1e-3);
-		const gdouble area = shown (load, *yaw);
-		const gdouble s = sin (*yaw);
+		const gboolean piece = is_piece (load, *yaw);
+		const gdouble  step = MIN (length - done, 1e-3);
+		const gdouble  area = shown (load, *yaw);
+		const gdouble  s = sin (*yaw);
 		/* one that has turned round goes on with its base in front, and that is flat */
-		const gdouble front = *yaw > G_PI_2 ? MAX (round, 0.8) : drag;
-		const gdouble k = 0.5 * stuff->density * (front + (_lrg_wound_settings_k (settings, WOUND_K_SIDE_DRAG) - front) * s * s);
-		const gdouble v2 = load->speed * load->speed;
-		gdouble       left;
+		const gdouble  front = *yaw > G_PI_2 || load->nose == LRG_LOAD_NOSE_FLAT ? blunt
+		                       : load->nose == LRG_LOAD_NOSE_POINTED ? _lrg_wound_settings_k (settings, WOUND_K_POINTED_DRAG) : round;
+		const gdouble  k = 0.5 * stuff->density * (piece ? blunt : front + (aside - front) * s * s);
+		const gdouble  v2 = load->speed * load->speed;
+		gdouble        left;
 
 		if (k > 0.0)
 		{
@@ -1255,16 +1274,17 @@ go (LrgLoad          *load,
 			}
 		}
 		load->speed = sqrt (left);
-		*yaw = 2.0 * atan (tan (0.5 * MIN (*yaw, 3.13)) * exp (by * step));
+		if (!piece)
+			*yaw = 2.0 * atan (tan (0.5 * MIN (*yaw, 3.13)) * exp (by * step));
 		done += step;
 		if (load->nose == LRG_LOAD_NOSE_POINTED && s > 0.7 && load->speed > _lrg_wound_settings_k (settings, WOUND_K_BREAK_SPEED))
 		{
 			const gdouble kept = 1.0 - _lrg_wound_settings_k (settings, WOUND_K_BREAK_SHARE);
 
-			/* what is left has a flat end, and does not break again */
 			load->length = bullet_length (load) * kept;
 			load->mass *= kept;
 			load->nose = LRG_LOAD_NOSE_FLAT;
+			*yaw = TUMBLES;
 			if (!(load->mass > 0.0))
 				load->speed = 0.0;
 		}

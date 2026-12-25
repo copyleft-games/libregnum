@@ -36,13 +36,12 @@ test_drops (void)
 		               "MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996", "mm", seen[i].wide, 1e3 * width, 0.1 * seen[i].wide);
 		g_assert_cmpfloat (fabs (length - width), <, 1e-9);
 	}
-	physics_check ("wounds", "a drop of 0.05 ml falls no faster than", "MacDonell and Bialousz 1971: 25.1 +- 0.5 feet per second", "m/s", 7.65,
-	               lrg_blood_get_fall_speed (0.0506e-6, 200.0), 0.15);
-	physics_check ("wounds", "volume of a drop that falls from a tube of 4 mm, by Tate and Harkins", "2 pi r sigma 0.6 / (rho g), sigma 56.8 mN/m", "ul", 41.2,
-	               1e9 * lrg_blood_get_drop_volume (0.002), 0.5);
+	/* the table of the law itself, and Tate's formula: no proof */
+	g_assert_cmpfloat (fabs (lrg_blood_get_fall_speed (0.0506e-6, 200.0) - 7.65), <, 0.15);
+	g_assert_cmpfloat (fabs (1e9 * lrg_blood_get_drop_volume (0.002) - 41.2), <, 0.5);
 	/* aslant: width by length is the sine */
 	lrg_blood_get_stain (0.03e-6, 4.0, G_PI / 6.0, &width, &length);
-	physics_check ("wounds", "width by length of a stain that came in at 30 degrees", "sine of the angle, the rule of bloodstain work", "1", 0.5, width / length, 0.001);
+	g_assert_cmpfloat (fabs (width / length - 0.5), <, 0.001);
 }
 
 static void
@@ -165,7 +164,9 @@ test_pool (void)
 		lrg_blood_floor_advance (floor, 0.05);
 	lrg_blood_floor_get_pool (floor, &area, &depth);
 	check_sum (floor);
-	physics_check ("wounds", "depth of a pool of 50 ml on a smooth floor", "Smith, Nicloux and Brutin 2020: 1.44 +- 0.19 mm, 30 pools", "mm", 1.44, 1e3 * depth, 0.25);
+	/* Smith, Nicloux and Brutin 2020: 1.44 +- 0.19 mm, 30 pools; pool-angle is fitted to it: no proof */
+	g_test_message ("%.2f mm deep", 1e3 * depth);
+	g_assert_cmpfloat (fabs (1e3 * depth - 1.44), <, 0.19);
 	g_test_message ("%.0f cm2", 1e4 * area);
 	before = area;
 	/* its edge holds, then it has set */
@@ -200,7 +201,8 @@ test_drying (void)
 	physics_check ("wounds", "hours until a pool on a smooth floor is dry, 23 degrees, 20 % damp", "Smith, Nicloux and Brutin 2020: 8 h 37 min", "h", 8.6, hours, 2.6);
 	lrg_blood_floor_advance (floor, 1e6);
 	lrg_blood_floor_get_totals (floor, &t);
-	physics_check ("wounds", "what is left of blood that has dried", "Smith, Nicloux and Brutin 2020: 23 %", "%", 23.0, 100.0 * (t.pools + t.sunk) / t.added, 1.0);
+	/* put in, not worked out */
+	g_assert_cmpfloat (fabs (100.0 * (t.pools + t.sunk) / t.added - 23.0), <, 1.0);
 	check_sum (floor);
 }
 
