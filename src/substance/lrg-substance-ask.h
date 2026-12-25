@@ -19,6 +19,9 @@
 
 G_BEGIN_DECLS
 
+/* for headers that had a copy of their own */
+#define LRG_SUBSTANCE_ASK_FUNC
+
 /**
  * LrgSubstanceAskFunc:
  * @substance: whom to ask
