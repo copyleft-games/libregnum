@@ -338,6 +338,23 @@ void lrg_surface_drops_set_angles_at (LrgSurfaceDrops *self,
                                       gdouble          receding);
 
 /**
+ * lrg_surface_drops_set_patches:
+ * @self: an #LrgSurfaceDrops
+ * @size: how large patches are, in metres: 0.02 on skin
+ * @spread: 0 for the same everywhere, as at first; 1: clean places are wetted whole
+ *
+ * No skin is as greasy here as there, no window as dirty.  In some patches angles are
+ * smaller than lrg_surface_drops_set_angles() says, by up to @spread, and a film stays
+ * there wet and shining while beside it there are beads.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_surface_drops_set_patches (LrgSurfaceDrops *self,
+                                    gdouble          size,
+                                    gdouble          spread);
+
+/**
  * lrg_surface_drops_set_unevenness:
  * @self: an #LrgSurfaceDrops
  * @unevenness: 0 for a perfect surface, 0.25 at first: by how much of itself the

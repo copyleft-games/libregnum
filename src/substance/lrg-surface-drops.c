@@ -40,6 +40,8 @@
 #define TOP_ACC      (3000.0f)       /* m/s2: more is a jump */
 #define COMMON       (0.002f)        /* m: drops up to this radius are found by the grid, larger ones one by one */
 #define GRID         (4096)          /* power of two */
+#define DOZE         (4)             /* a drop that rests is looked at every so many frames ... */
+#define EASY         (0.7f)          /* ... while no more than this of its grip is asked for */
 #define NEAR_ANGLE   (5.0)           /* degrees: who recedes at less leaves all of it behind */
 #define SLIP         (self->law[LAW_SLIP])
 #define TEAR         (self->law[LAW_TEAR])
@@ -114,11 +116,15 @@ typedef struct
 	guint8  edge;          /* at a side without a neighbour */
 	guint8  dead;
 	guint8  fresh;         /* has to look who is beside it */
+	guint8  dozes;         /* nothing is worked out for it in this frame */
 	/* from here on not saved: worked out from the rest */
 	gfloat  p[3];
 	gfloat  n[3];
 	gfloat  e1[3];
 	gfloat  e2[3];
+	gfloat  r[3];          /* in the rest pose, where who is beside whom does not change */
+	gfloat  rn[3];
+	guint32 posed;         /* the round @p to @e2 are of */
 	gint32  next;          /* in the grid */
 	gint32  cell;
 } Drop;
@@ -199,6 +205,9 @@ struct _LrgSurfaceDrops
 	gfloat      *advancing;
 	gfloat      *receding;
 	guint32     *chance;       /* a number each point keeps */
+	gfloat      *draws;        /* how much liquid gathers there when a film tears */
+	gfloat      *patch;        /* share of its angles that it has there, for lrg_surface_drops_set_patches() */
+	gfloat      *whole[2];     /* the angles without that */
 	gfloat      *gap;          /* root of its area */
 	gfloat      *puddle;       /* how thick a film has to be to stay whole */
 	gfloat      *retreat;      /* m/s, how fast it draws back */
@@ -226,6 +235,7 @@ struct _LrgSurfaceDrops
 	gboolean     fresh_pose;   /* poses[0] is that of the next advance */
 	gboolean     jumped;
 	guint        still;        /* advances in which nothing has moved */
+	gboolean     calm;         /* no jerk that what rests would have to feel */
 	Now         *now;
 	guint32     *stamp;
 	guint32      round;
@@ -357,6 +367,36 @@ hash (guint32 x)
 	x *= 0x846ca68bu;
 	x ^= x >> 16;
 	return x;
+}
+
+/* 0 .. 1, smooth over @size, another one for each @salt. */
+static gfloat
+cloudy (const gfloat *p,
+        gfloat        size,
+        guint32       salt)
+{
+	gint   c[3];
+	gfloat f[3];
+	gfloat sum = 0.0f;
+	guint  i;
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat x = CLAMP (p[k] / size, -1e8f, 1e8f);
+
+		c[k] = (gint) floorf (x);
+		f[k] = x - (gfloat) c[k];
+		f[k] = f[k] * f[k] * (3.0f - 2.0f * f[k]);
+	}
+	for (i = 0; i < 8; i++)
+	{
+		const guint32 h = hash ((guint32) (c[0] + (gint) (i & 1)) * 73856093u ^ (guint32) (c[1] + (gint) (i >> 1 & 1)) * 19349663u ^
+		                        (guint32) (c[2] + (gint) (i >> 2)) * 83492791u ^ salt);
+
+		sum += (gfloat) (h >> 8) / 16777216.0f * (i & 1 ? f[0] : 1.0f - f[0]) * (i & 2 ? f[1] : 1.0f - f[1]) * (i & 4 ? f[2] : 1.0f - f[2]);
+	}
+	return sum;
 }
 
 /* xorshift64*: its own, so that saves go on as they would have */
@@ -764,6 +804,8 @@ join_up (LrgSurfaceDrops *self)
  * Where the points are
  * ========================================================================== */
 
+/* Where a corner is in a pose and, with @out_n, which way is out there: its normal
+ * goes with its bones.  That of cloth comes from its triangles. */
 static void
 place_vertex (const LrgSurfaceDrops *self,
               const Pose            *pose,
@@ -829,17 +871,87 @@ place_point (const LrgSurfaceDrops *self,
 	}
 }
 
-/* Where a point is, only; the rest of what is known of it comes with now_of(). */
+/* What is known of a point goes by three steps: where it is, which way is out, and
+ * how it moves.  Each is worked out when it is asked for, once in a pose. */
+#define KNOWN(round, much) ((round) * 4 + (much))
+
 static const Now *
 where_is (LrgSurfaceDrops *self,
           guint            i)
 {
 	Now *q = &self->now[i];
 
-	if (self->stamp[i] >= self->pose_round * 2)
+	if (self->stamp[i] >= KNOWN (self->pose_round, 0))
 		return q;
-	self->stamp[i] = self->pose_round * 2;
+	self->stamp[i] = KNOWN (self->pose_round, 0);
 	place_point (self, &self->poses[0], i, q->p);
+	return q;
+}
+
+static const Now *
+faces_of (LrgSurfaceDrops *self,
+          guint            i)
+{
+	const Pose *pose = &self->poses[0];
+	Now        *q = &self->now[i];
+	guint       k;
+	guint       t;
+
+	if (self->stamp[i] >= KNOWN (self->pose_round, 1))
+		return q;
+	(void) where_is (self, i);
+	self->stamp[i] = KNOWN (self->pose_round, 1);
+	if (!pose->posed)
+	{
+		/* it turns with the bones of the corner that says most here */
+		const Origin *o = &self->origin[i];
+		const guint   v = (guint) o->from[o->share[0] >= o->share[1] ? (o->share[0] >= o->share[2] ? 0 : 2) : o->share[1] >= o->share[2] ? 1 : 2];
+		const gfloat *n = &self->rest_n[i * 3];
+		const gfloat *m = pose->matrix;
+		gfloat        s[3] = { n[0], n[1], n[2] };
+
+		if (pose->n_bones > 0 && self->joints != NULL)
+		{
+			const guint16 *j = &self->joints[v * 4];
+			const gfloat  *w = &self->weights[v * 4];
+			gfloat         sum[3] = { 0.0f, 0.0f, 0.0f };
+
+			for (t = 0; t < 4; t++)
+			{
+				const gfloat *b;
+
+				if (w[t] <= 0.0f || j[t] >= pose->n_bones)
+					continue;
+				b = &pose->bones[j[t] * 16];
+				for (k = 0; k < 3; k++)
+					sum[k] += w[t] * (b[k] * n[0] + b[4 + k] * n[1] + b[8 + k] * n[2]);
+			}
+			if (DOT (sum, sum) > 1e-12f)
+				memcpy (s, sum, sizeof s);
+		}
+		for (k = 0; k < 3; k++)
+			q->n[k] = m[k] * s[0] + m[4 + k] * s[1] + m[8 + k] * s[2];
+	}
+	else
+	{
+		q->n[0] = q->n[1] = q->n[2] = 0.0f;
+		for (t = self->tri_first[i]; t < self->tri_first[i + 1]; t++)
+		{
+			const guint32 *c = &self->tris[self->tri_of[t] * 3];
+			const gfloat  *a = where_is (self, c[0])->p;
+			const gfloat  *b = where_is (self, c[1])->p;
+			const gfloat  *d = where_is (self, c[2])->p;
+			const gfloat   d1[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+			const gfloat   d2[3] = { d[0] - a[0], d[1] - a[1], d[2] - a[2] };
+			gfloat         n[3];
+
+			cross (d1, d2, n);
+			for (k = 0; k < 3; k++)
+				q->n[k] += n[k];
+		}
+	}
+	if (unit (q->n) < 1e-20f)
+		q->n[1] = 1.0f;
 	return q;
 }
 
@@ -851,32 +963,14 @@ now_of (LrgSurfaceDrops *self,
 	gfloat  p1[3];
 	gfloat  p2[3];
 	guint   k;
-	guint   t;
 
-	if (self->stamp[i] == self->pose_round * 2 + 1)
+	if (self->stamp[i] >= KNOWN (self->pose_round, 2))
 		return q;
-	(void) where_is (self, i);
-	self->stamp[i] = self->pose_round * 2 + 1;
-	q->n[0] = q->n[1] = q->n[2] = 0.0f;
-	for (t = self->tri_first[i]; t < self->tri_first[i + 1]; t++)
-	{
-		const guint32 *c = &self->tris[self->tri_of[t] * 3];
-		const gfloat  *a = where_is (self, c[0])->p;
-		const gfloat  *b = where_is (self, c[1])->p;
-		const gfloat  *d = where_is (self, c[2])->p;
-		const gfloat   d1[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
-		const gfloat   d2[3] = { d[0] - a[0], d[1] - a[1], d[2] - a[2] };
-		gfloat         n[3];
-
-		cross (d1, d2, n);
-		for (k = 0; k < 3; k++)
-			q->n[k] += n[k];
-	}
-	if (unit (q->n) < 1e-20f)
-		q->n[1] = 1.0f;
+	(void) faces_of (self, i);
+	self->stamp[i] = KNOWN (self->pose_round, 2);
 	memset (q->v, 0, sizeof q->v);
 	memset (q->a, 0, sizeof q->a);
-	if (self->n_poses < 2 || self->times[0] <= 0.0)
+	if (self->n_poses < 2 || self->times[0] <= 0.0 || self->still >= POSES)
 		return q;
 	place_point (self, &self->poses[1], i, p1);
 	for (k = 0; k < 3; k++)
@@ -1015,10 +1109,13 @@ frame (LrgSurfaceDrops *self,
 	guint          k;
 	guint          j;
 
+	d->posed = self->pose_round;
 	for (k = 0; k < 3; k++)
-		q[k] = now_of (self, t[k]);
+		q[k] = faces_of (self, t[k]);
 	for (j = 0; j < 3; j++)
 	{
+		d->r[j] = d->b[0] * self->rest[t[0] * 3 + j] + d->b[1] * self->rest[t[1] * 3 + j] + d->b[2] * self->rest[t[2] * 3 + j];
+		d->rn[j] = d->b[0] * self->rest_n[t[0] * 3 + j] + d->b[1] * self->rest_n[t[1] * 3 + j] + d->b[2] * self->rest_n[t[2] * 3 + j];
 		d->p[j] = d->b[0] * q[0]->p[j] + d->b[1] * q[1]->p[j] + d->b[2] * q[2]->p[j];
 		d->n[j] = d->b[0] * q[0]->n[j] + d->b[1] * q[1]->n[j] + d->b[2] * q[2]->n[j];
 		d->e1[j] = q[1]->p[j] - q[0]->p[j];
@@ -1036,6 +1133,26 @@ frame (LrgSurfaceDrops *self,
 	}
 	cross (n, d->e1, d->e2);
 	unit (d->e2);
+}
+
+/* The same, when it has not been done for this pose. */
+static inline void
+frame_once (LrgSurfaceDrops *self,
+            Drop            *d)
+{
+	if (d->posed != self->pose_round)
+		frame (self, d);
+}
+
+/* How the surface under it moves is asked for. */
+static inline void
+feel (LrgSurfaceDrops *self,
+      const Drop      *d)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+		(void) now_of (self, self->tris[d->tri * 3 + k]);
 }
 
 static inline gint
@@ -1072,7 +1189,7 @@ link_drop (LrgSurfaceDrops *self,
            gint             i)
 {
 	Drop      *d = &self->drops[i];
-	const gint c = cell_of (d->p);
+	const gint c = cell_of (d->r);
 
 	if (d->cell == c)
 		return;
@@ -1187,6 +1304,7 @@ put (LrgSurfaceDrops *self,
 	d.fresh = 1;
 	d.cell = -1;
 	frame (self, &d);
+	feel (self, &d);
 	{
 		const guint32 *t = &self->tris[tri * 3];
 
@@ -1389,11 +1507,14 @@ walk (LrgSurfaceDrops *self,
 static void
 show (LrgSurfaceDrops *self,
       const Drop      *d,
+      gboolean         speeds,       /* or that of the last time will do */
       LrgSurfaceDrop  *o)
 {
 	const guint32 *t = &self->tris[d->tri * 3];
 	guint          k;
 
+	if (speeds)
+		feel (self, d);
 	for (k = 0; k < 3; k++)
 	{
 		o->position[k] = d->p[k];
@@ -1411,18 +1532,6 @@ show (LrgSurfaceDrops *self,
 	o->stain = (gfloat) (d->stain / MAX (d->volume, 1e-18));
 	o->age = d->age;
 	o->number = d->number;
-}
-
-static void
-rest_of (const LrgSurfaceDrops *self,
-         const Drop            *d,
-         gfloat                *out)
-{
-	const guint32 *t = &self->tris[d->tri * 3];
-	guint          k;
-
-	for (k = 0; k < 3; k++)
-		out[k] = d->b[0] * self->rest[t[0] * 3 + k] + d->b[1] * self->rest[t[1] * 3 + k] + d->b[2] * self->rest[t[2] * 3 + k];
 }
 
 /* ==========================================================================
@@ -1629,12 +1738,12 @@ static gboolean
 touches (const Drop *a,
          const Drop *b)
 {
-	const gfloat d[3] = { b->p[0] - a->p[0], b->p[1] - a->p[1], b->p[2] - a->p[2] };
+	const gfloat d[3] = { b->r[0] - a->r[0], b->r[1] - a->r[1], b->r[2] - a->r[2] };
 	const gfloat reach = a->radius + b->radius;
 	const gfloat l2 = DOT (d, d);
 
 	/* not through a finger or a cup */
-	return l2 < reach * reach && DOT (a->n, b->n) > 0.2f;
+	return l2 < reach * reach && DOT (a->rn, b->rn) > 0.2f;
 }
 
 static gint
@@ -1653,7 +1762,7 @@ find_beside (LrgSurfaceDrops *self,
 		for (y = -r; y <= r; y++)
 			for (x = -r; x <= r; x++)
 			{
-				const gfloat p[3] = { d->p[0] + (gfloat) x * 2.0f * COMMON, d->p[1] + (gfloat) y * 2.0f * COMMON, d->p[2] + (gfloat) z * 2.0f * COMMON };
+				const gfloat p[3] = { d->r[0] + (gfloat) x * 2.0f * COMMON, d->r[1] + (gfloat) y * 2.0f * COMMON, d->r[2] + (gfloat) z * 2.0f * COMMON };
 				gint         j;
 
 				for (j = self->grid[cell_of (p)]; j >= 0; j = self->drops[j].next)
@@ -1670,16 +1779,13 @@ find_beside (LrgSurfaceDrops *self,
 	return -1;
 }
 
-/* The smaller one goes into the larger one; their middle and their way stay. */
 static gint
-merge (LrgSurfaceDrops *self,
-       gint             i,
-       gint             j)
+merge_into (LrgSurfaceDrops *self,
+            Drop            *a,
+            Drop            *b,
+            gdouble          all,
+            gfloat           share)
 {
-	Drop   *a = &self->drops[self->drops[i].volume >= self->drops[j].volume ? i : j];
-	Drop   *b = &self->drops[self->drops[i].volume >= self->drops[j].volume ? j : i];
-	const gdouble all = a->volume + b->volume;
-	const gfloat  share = (gfloat) (b->volume / all);
 	const gfloat  d[3] = { (b->p[0] - a->p[0]) * share, (b->p[1] - a->p[1]) * share, (b->p[2] - a->p[2]) * share };
 	const gfloat  v[3] = { b->v[0] * b->e1[0] + b->v[1] * b->e2[0], b->v[0] * b->e1[1] + b->v[1] * b->e2[1],
 		                   b->v[0] * b->e1[2] + b->v[1] * b->e2[2] };
@@ -1715,6 +1821,23 @@ merge (LrgSurfaceDrops *self,
 	settle_shape (self, a, length_here (self, a), TRUE);
 	link_drop (self, (gint) (a - self->drops));
 	return (gint) (a - self->drops);
+}
+
+/* The smaller one goes into the larger one; their middle and their way stay. */
+static gint
+merge (LrgSurfaceDrops *self,
+       gint             i,
+       gint             j)
+{
+	Drop         *a = &self->drops[self->drops[i].volume >= self->drops[j].volume ? i : j];
+	Drop         *b = &self->drops[self->drops[i].volume >= self->drops[j].volume ? j : i];
+	const gdouble all = a->volume + b->volume;
+	const gfloat  share = (gfloat) (b->volume / all);
+
+	/* one that rests may not have been looked at in this pose */
+	frame_once (self, a);
+	frame_once (self, b);
+	return merge_into (self, a, b, all, share);
 }
 
 static void
@@ -1861,14 +1984,14 @@ step_drop (LrgSurfaceDrops *self,
 	gdouble        m;
 	guint          k;
 
-	frame (self, d);
+	frame_once (self, d);
 	l = length_here (self, d);
 	settle_shape (self, d, l, FALSE);
 	/* who grows meets others */
 	if (d->radius > 1.005f * d->seen)
 		d->fresh = 1;
-	show (self, d, &view);
-	rest_of (self, d, rest);
+	show (self, d, TRUE, &view);
+	memcpy (rest, d->r, sizeof rest);
 	for (k = 0; k < self->rules->len; k++)
 	{
 		const Rule *r = &g_array_index (self->rules, Rule, k);
@@ -2082,20 +2205,21 @@ step_drop (LrgSurfaceDrops *self,
  * A step of the film
  * ========================================================================== */
 
-/* Whether a point is the one that liquid round it gathers at when the film
- * tears: always the same one, as the speck of dust there is. */
+/* Where liquid goes from a point when the film tears, -1 for nowhere: always the
+ * same way, as the speck of dust there is.  Some places draw from far, others from
+ * next to nothing, so no two beads are of one size. */
 static gint
 gathers_at (const LrgSurfaceDrops *self,
             guint                  i)
 {
-	guint32 best = self->chance[i];
+	gfloat  best = self->draws[i];
 	gint    to = -1;
 	guint   k;
 
 	for (k = self->first[i]; k < self->first[i + 1]; k++)
-		if (self->chance[self->near_[k]] > best)
+		if (self->draws[self->near_[k]] > best)
 		{
-			best = self->chance[self->near_[k]];
+			best = self->draws[self->near_[k]];
 			to = (gint) k;
 		}
 	return to;
@@ -2372,7 +2496,7 @@ drink_and_dry (LrgSurfaceDrops *self,
 	{
 		const guint   p = self->wets[w];
 		const gdouble drunk = drink_at (self, p, self->film[p], dt);
-		const gdouble dried = MIN (off * self->area[p], self->film[p] - drunk);
+		const gdouble dried = MIN (off * self->area[p], MAX (self->film[p] - drunk, 0.0));
 
 		/* what it had taken along stays with the rest until that is gone;
 		 * what goes into the material takes its part there */
@@ -2516,7 +2640,7 @@ bathe (LrgSurfaceDrops *self,
 
 		if (d->dead)
 			continue;
-		frame (self, d);
+		frame_once (self, d);
 		if (d->p[1] < self->bath)
 		{
 			take_shed (d);
@@ -2652,6 +2776,7 @@ arrive (LrgSurfaceDrops *self,
 	at.tri = tri;
 	memcpy (at.b, b, sizeof at.b);
 	frame (self, &at);
+	feel (self, &at);
 	for (i = 0; i < 3 && velocity != NULL; i++)
 		v[i] = velocity[i] - (b[0] * self->now[t[0]].v[i] + b[1] * self->now[t[1]].v[i] + b[2] * self->now[t[2]].v[i]);
 	into = -DOT (v, at.n);
@@ -2852,6 +2977,20 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 		follow (self, dt);
 		return;
 	}
+	self->calm = self->still >= POSES;
+	if (!self->calm && self->n > 64)
+	{
+		/* some points tell whether any of it is shaken */
+		const guint step = MAX (self->n_points / 24, 1);
+
+		self->calm = TRUE;
+		for (i = 0; i < self->n_points && self->calm; i += step)
+		{
+			const Now *q = now_of (self, i);
+
+			self->calm = DOT (q->a, q->a) < 9.0f;
+		}
+	}
 	for (i = 0; i < self->n; i++)
 	{
 		Drop          *d = &self->drops[i];
@@ -2861,8 +3000,13 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 
 		if (d->dead)
 			continue;
-		frame (self, d);
 		d->age += (gfloat) dt;
+		/* one that rests, and is far from giving way, is looked at now and then */
+		d->dozes = self->calm && !d->moves && !d->fresh && !d->edge && d->lean < EASY && d->age > 0.5f && (d->number + self->serial) % DOZE != 0;
+		if (d->dozes)
+			continue;
+		frame_once (self, d);
+		feel (self, d);
 		/* a jerk shorter than the drop needs to swing goes unfelt */
 		keep = (gfloat) exp (-dt / MAX (sqrt (self->rho * d->volume / self->sigma), 0.002));
 		for (k = 0; k < 3; k++)
@@ -2895,8 +3039,8 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 		n = self->n;
 		for (i = 0; i < n; i++)
 			/* those at rest once a frame */
-			if (!self->drops[i].dead && (s == 0 || self->drops[i].moves || self->drops[i].fresh))
-				step_drop (self, (gint) i, h);
+			if (!self->drops[i].dead && ((s == 0 && !self->drops[i].dozes) || self->drops[i].moves || self->drops[i].fresh))
+				step_drop (self, (gint) i, self->drops[i].moves ? h : self->calm ? dt * DOZE : dt);
 		/* the film has less haste than the fastest drop */
 		if (s * films / steps != (s + 1) * films / steps)
 		{
@@ -3262,7 +3406,7 @@ lrg_surface_drops_wipe (LrgSurfaceDrops *self,
 			continue;
 		if (center != NULL)
 		{
-			frame (self, d);
+			frame_once (self, d);
 			o[0] = d->p[0] - center[0];
 			o[1] = d->p[1] - center[1];
 			o[2] = d->p[2] - center[2];
@@ -3399,6 +3543,39 @@ know_film (LrgSurfaceDrops *self,
 	self->retreat[i] = (gfloat) (self->sigma / self->eta * t * t * t / (12.0 * G_SQRT2 * SLIP));
 }
 
+/* Where it is patchy an angle is a share of what it is on the whole; that before
+ * liquid draws back differs twice as much, as it does on skin. */
+static void
+know_angles (LrgSurfaceDrops *self,
+             guint            i)
+{
+	self->advancing[i] = self->whole[0][i] * self->patch[i];
+	self->receding[i] = self->whole[1][i] * MAX (2.0f * self->patch[i] - 1.0f, 0.0f);
+	know_film (self, i);
+}
+
+void
+lrg_surface_drops_set_patches (LrgSurfaceDrops *self,
+                               gdouble          size,
+                               gdouble          spread)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_SURFACE_DROPS (self));
+	size = sane (size, 1e-4, 1e3, 0.02);
+	spread = sane (spread, 0.0, 1.0, 0.0);
+	for (i = 0; i < self->n_points; i++)
+	{
+		/* sharper than chance is: greasy here, clean there */
+		const gfloat x = CLAMP (0.5f + 2.2f * (0.75f * cloudy (&self->rest[i * 3], (gfloat) size, 3) + 0.25f * cloudy (&self->rest[i * 3], 0.4f * (gfloat) size, 4) - 0.5f), 0.0f, 1.0f);
+
+		self->patch[i] = 1.0f - (gfloat) spread * x;
+		know_angles (self, i);
+	}
+	for (i = 0; i < self->n; i++)
+		self->drops[i].made_volume = 0.0f;
+}
+
 void
 lrg_surface_drops_set_angles_at (LrgSurfaceDrops *self,
                                  const gfloat    *center,
@@ -3422,9 +3599,9 @@ lrg_surface_drops_set_angles_at (LrgSurfaceDrops *self,
 			if (!(DOT (d, d) <= radius * radius))
 				continue;
 		}
-		self->advancing[i] = (gfloat) advancing;
-		self->receding[i] = (gfloat) receding;
-		know_film (self, i);
+		self->whole[0][i] = (gfloat) advancing;
+		self->whole[1][i] = (gfloat) receding;
+		know_angles (self, i);
 	}
 	for (i = 0; i < self->n; i++)
 		self->drops[i].made_volume = 0.0f;
@@ -3759,14 +3936,13 @@ lrg_surface_drops_set_land (LrgSurfaceDrops         *self,
 	self->land_destroy = destroy;
 }
 
-const LrgSurfaceDrop *
-lrg_surface_drops_get_drops (LrgSurfaceDrops *self,
-                             guint           *out_n)
+static const LrgSurfaceDrop *
+list_drops (LrgSurfaceDrops *self,
+            gboolean         speeds,
+            guint           *out_n)
 {
 	guint i;
 
-	g_return_val_if_fail (LRG_IS_SURFACE_DROPS (self), NULL);
-	g_return_val_if_fail (out_n != NULL, NULL);
 	g_array_set_size (self->out, 0);
 	for (i = 0; i < self->n; i++)
 	{
@@ -3775,12 +3951,28 @@ lrg_surface_drops_get_drops (LrgSurfaceDrops *self,
 
 		if (d->dead)
 			continue;
-		frame (self, d);
-		show (self, d, &o);
+		frame_once (self, d);
+		show (self, d, speeds, &o);
 		g_array_append_val (self->out, o);
 	}
 	*out_n = self->out->len;
 	return self->out->len > 0 ? (const LrgSurfaceDrop *) (gpointer) self->out->data : NULL;
+}
+
+const LrgSurfaceDrop *
+lrg_surface_drops_get_drops (LrgSurfaceDrops *self,
+                             guint           *out_n)
+{
+	g_return_val_if_fail (LRG_IS_SURFACE_DROPS (self), NULL);
+	g_return_val_if_fail (out_n != NULL, NULL);
+	return list_drops (self, TRUE, out_n);
+}
+
+const LrgSurfaceDrop *
+_lrg_surface_drops_get_shapes (LrgSurfaceDrops *self,
+                               guint           *out_n)
+{
+	return list_drops (self, FALSE, out_n);
 }
 
 const LrgSurfaceDrop *
@@ -4010,7 +4202,7 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 	guint              k;
 
 	/* who has drunk stays dark when the film is gone */
-	if (self->n_wets == 0 && self->drunk <= 0.0)
+	if (self->n_wets == 0 && self->drunk <= 0.0 && !self->crusted)
 		return 0;
 	cover = g_new0 (gfloat, self->n_points);
 	bead = g_new0 (gfloat, self->n_points);
@@ -4055,7 +4247,8 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 
 		/* a hundredth of a micron is not seen */
 		if (self->film[t[0]] + self->film[t[1]] + self->film[t[2]] < 1e-8 * (self->area[t[0]] + self->area[t[1]] + self->area[t[2]]) &&
-		    cover[t[0]] + cover[t[1]] + cover[t[2]] <= 0.0f && self->soaked[t[0]] + self->soaked[t[1]] + self->soaked[t[2]] <= 0.0f)
+		    cover[t[0]] + cover[t[1]] + cover[t[2]] <= 0.0f && self->soaked[t[0]] + self->soaked[t[1]] + self->soaked[t[2]] <= 0.0f &&
+		    self->crust[t[0]] + self->crust[t[1]] + self->crust[t[2]] <= 0.0)
 			continue;
 		for (k = 0; k < 3; k++)
 		{
@@ -4067,7 +4260,7 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 			memcpy (v.normal, q->n, sizeof v.normal);
 			v.thick = thick[p];
 			v.fog = self->fog[p];
-			v.stain = self->film[p] > 0.0 ? (gfloat) (self->stain[p] / self->film[p]) : 0.0f;
+			v.stain = (gfloat) ((self->stain[p] + self->crust[p]) / self->area[p]);
 			v.soaked = self->capacity > 0.0 ? MIN (self->soaked[p] / (gfloat) self->capacity, 1.0f) : 0.0f;
 			v.cover = MIN (cover[p], 1.0f);
 			v.bead = cover[p] > 0.0f ? bead[p] / cover[p] : 0.0f;
@@ -4143,9 +4336,9 @@ _lrg_surface_drops_get_bounds (LrgSurfaceDrops *self,
 		TAKE (self->fall[i].p, 0.02f);
 	for (i = 0; i < self->n_wets; i++)
 		TAKE (where_is (self, self->wets[i])->p, 0.02f);
-	if (self->drunk > 0.0)
+	if (self->drunk > 0.0 || self->crusted)
 		for (i = 0; i < self->n_points; i++)
-			if (self->soaked[i] > 0.0f)
+			if (self->soaked[i] > 0.0f || self->crust[i] > 0.0)
 				TAKE (where_is (self, i)->p, 0.02f);
 #undef TAKE
 	return any;
@@ -4383,7 +4576,13 @@ lrg_surface_drops_load_state (LrgSimStateful  *stateful,
 	for (i = 0; i < self->n_wets; i++)
 		self->wet[self->wets[i]] = 1;
 	for (i = 0; i < self->n_points; i++)
+	{
+		/* patches are not saved: what is there now is the whole */
+		self->patch[i] = 1.0f;
+		self->whole[0][i] = self->advancing[i];
+		self->whole[1][i] = self->receding[i];
 		know_film (self, i);
+	}
 	for (i = 0; i < self->n; i++)
 	{
 		self->drops[i].cell = -1;
@@ -4441,6 +4640,10 @@ lrg_surface_drops_finalize (GObject *object)
 	g_free (self->advancing);
 	g_free (self->receding);
 	g_free (self->chance);
+	g_free (self->draws);
+	g_free (self->patch);
+	g_free (self->whole[0]);
+	g_free (self->whole[1]);
 	g_free (self->gap);
 	g_free (self->puddle);
 	g_free (self->retreat);
@@ -4561,6 +4764,11 @@ lrg_surface_drops_new (const LrgMeshData  *mesh,
 	self->advancing = g_new (gfloat, self->n_points);
 	self->receding = g_new (gfloat, self->n_points);
 	self->chance = g_new (guint32, self->n_points);
+	self->draws = g_new (gfloat, self->n_points);
+	self->patch = g_new (gfloat, self->n_points);
+	self->whole[0] = g_new0 (gfloat, self->n_points);
+	self->whole[1] = g_new0 (gfloat, self->n_points);
+	spacing = (gfloat) sane (spacing, 0.0, 1e6, 0.0);
 	self->film = g_new0 (gdouble, self->n_points);
 	self->stain = g_new0 (gdouble, self->n_points);
 	self->fog = g_new0 (gfloat, self->n_points);
@@ -4579,7 +4787,12 @@ lrg_surface_drops_new (const LrgMeshData  *mesh,
 	self->retreat = g_new0 (gfloat, self->n_points);
 	for (i = 0; i < self->n_points; i++)
 	{
+		const gfloat *p = &self->rest[i * 3];
+
 		self->chance[i] = hash (i + 1);
+		self->draws[i] = 0.45f * cloudy (p, MAX (0.022f, 3.5f * (gfloat) spacing), 1) + 0.35f * cloudy (p, MAX (0.009f, 1.5f * (gfloat) spacing), 2) +
+		                 0.2f * (gfloat) (self->chance[i] >> 8) / 16777216.0f;
+		self->patch[i] = 1.0f;
 		self->gap[i] = sqrtf (self->area[i]);
 	}
 	self->max = CLAMP (max_drops, 1, LRG_SURFACE_DROPS_MAX);

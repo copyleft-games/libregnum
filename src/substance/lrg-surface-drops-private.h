@@ -22,7 +22,7 @@ typedef struct
 	gfloat thick;                /* m */
 	gfloat normal[3];
 	gfloat fog;                  /* 0 clear .. 1 fine dew */
-	gfloat stain;                /* kg/m3 */
+	gfloat stain;                /* kg/m2, in it and dry below it */
 	gfloat soaked;               /* 0 dry .. 1 full */
 	gfloat cover;                /* share of it that is under drops */
 	gfloat bead;                 /* m, their mean radius */
@@ -39,6 +39,9 @@ G_GNUC_INTERNAL LrgConditionStore *_lrg_condition_component_get_place (LrgCondit
 
 /* Counts up whenever something may have changed. */
 G_GNUC_INTERNAL guint _lrg_surface_drops_get_serial   (LrgSurfaceDrops *self);
+
+/* lrg_surface_drops_get_drops() for who does not ask how fast they are. */
+G_GNUC_INTERNAL const LrgSurfaceDrop *_lrg_surface_drops_get_shapes (LrgSurfaceDrops *self, guint *out_n);
 
 /* A box around all that is there, in the world; FALSE when that is nothing. */
 G_GNUC_INTERNAL gboolean _lrg_surface_drops_get_bounds (LrgSurfaceDrops *self,

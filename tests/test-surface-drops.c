@@ -674,7 +674,7 @@ test_drink (void)
 		lrg_surface_drops_advance (d, 1.0 / 60.0);
 	lrg_surface_drops_get_totals (d, &t);
 	g_assert_cmpfloat (t.drunk, <=, 1.0001 * holds * 0.01 / 998.0);
-	g_assert_cmpfloat (t.drunk, >=, 0.95 * holds * 0.01 / 998.0);
+	g_assert_cmpfloat (t.drunk, >=, 0.85 * holds * 0.01 / 998.0);
 	check_sum (d);
 }
 

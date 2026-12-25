@@ -637,6 +637,31 @@ pose_arm (Stage   *stage,
 	lrg_entity3d_set_local_matrix (arm->entity, m);
 }
 
+/* The hairs of a forearm lie towards the wrist and over to the side of the little
+ * finger; water follows them more easily than it crosses them. */
+static void
+comb_arm (LrgSurfaceDrops *drops,
+          GrlModel        *model)
+{
+	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new_from_model (model, NULL);
+	const guint            n = lrg_mesh_data_get_n_vertices (mesh);
+	const gfloat          *p = lrg_mesh_data_get_positions (mesh, NULL);
+	g_autofree gfloat     *guides = g_new0 (gfloat, n * 4);
+	guint                  i;
+
+	for (i = 0; i < n; i++)
+	{
+		/* how far down the arm: 0 the shoulder, 0.28 the elbow, 0.51 the wrist */
+		const gfloat down = (1.405f - p[i * 3 + 1]) * 0.8192f + (-0.180f - p[i * 3 + 2]) * 0.5736f;
+
+		guides[i * 4] = -0.35f;
+		guides[i * 4 + 1] = -0.77f;
+		guides[i * 4 + 2] = -0.54f;
+		guides[i * 4 + 3] = down > 0.28f && down < 0.52f ? 0.35f : 0.08f;
+	}
+	(void) lrg_surface_drops_set_guides (drops, guides, n);
+}
+
 static int
 run_arm (Stage *stage)
 {
@@ -652,6 +677,7 @@ run_arm (Stage *stage)
 	g_autoptr(LrgSkeleton)              skeleton = NULL;
 	g_autofree gfloat                  *palette = NULL;
 	Arm                                 arm;
+	gboolean                            haired = FALSE;
 
 	stage->captions = arm_captions;
 	stage->n_captions = G_N_ELEMENTS (arm_captions);
@@ -679,7 +705,8 @@ run_arm (Stage *stage)
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (drawn));
 	/* skin out of a bath: water stands at 60 to 80 degrees before it goes on
 	 * and lets go at 30 */
-	g_object_set (wet, "advancing-angle", 72.0f, "receding-angle", 32.0f, "unevenness", 0.3f, "spacing", 0.006f, "sleeps", FALSE, NULL);
+	g_object_set (wet, "advancing-angle", 78.0f, "receding-angle", 34.0f, "unevenness", 0.35f, "patches", 0.75f, "patch-size", 0.035f,
+	              "spacing", 0.0045f, "max-drops", 6000, "sleeps", FALSE, NULL);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (wet));
 	pose_arm (stage, &arm, stage_time (stage));
 	lrg_world3d_add_entity (stage->world, entity);
@@ -688,6 +715,11 @@ run_arm (Stage *stage)
 		pose_arm (stage, &arm, stage_time (stage) + 1.0 / 60.0);
 		if (stage->frame % 60 == 0 && lrg_surface_drops_component_get_drops (wet) != NULL)
 			say (lrg_surface_drops_component_get_drops (wet));
+		if (!haired && lrg_surface_drops_component_get_drops (wet) != NULL)
+		{
+			comb_arm (lrg_surface_drops_component_get_drops (wet), model);
+			haired = TRUE;
+		}
 	}
 	while (stage_step (stage));
 	if (stage->bench)

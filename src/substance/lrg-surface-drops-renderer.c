@@ -56,8 +56,10 @@ static const gchar drop_vs[] =
 	"flat out vec3 above;\n"
 	"flat out vec4 kind;\n"                       /* radius, height, stain, pixels */
 	"flat out float ball;\n"
+	"flat out float bend;\n"                     /* how far it turns from the middle to its edge */
 	"void main() {\n"
 	"    float angle = more.x;\n"
+	"    bend = angle;\n"
 	"    float t = grid.x * angle;\n"
 	"    vec2 round_ = vec2(cos(grid.y), sin(grid.y));\n"
 	"    vec3 p;\n"
@@ -119,7 +121,46 @@ static const gchar scene_glsl[] =
 	"    return vec3(c.xy / c.w * 0.5 + 0.5, -e.z);\n"
 	"}\n"
 	"vec3 way_to_eye(vec3 w) { return projection[3][3] > 0.5 ? toEye : normalize(eye - w); }\n"
-	"vec3 out_color(vec3 c) { return outputLinear != 0 ? c : lrg_to_display(c); }\n";
+	"vec3 out_color(vec3 c) { return outputLinear != 0 ? c : lrg_to_display(c); }\n"
+	/* The light on water.  It is clear, so what all lamps do to its body is next to
+	 * nothing: there is what it mirrors, and the point of the sun, for which alone
+	 * the shadow has to be known. */
+	"vec3 water_light(vec3 p, vec3 ng, vec3 n, vec3 v, vec3 body, float rough, float mirror) {\n"
+	"#if QUALITY > 1\n"
+	"    return lrg_light_pbr(p, n, v, vec4(body, 1.0), 0.0, rough, 1.0);\n"
+	"#else\n"
+	"    vec3 l = -sunDirection;\n"
+	"    float nl = dot(n, l);\n"
+	"    float nv = max(dot(n, v), 0.05);\n"
+	"    bool dull = max(body.r, max(body.g, body.b)) > 0.004;\n"
+	"    vec3 c = lrg_env_active() ? lrg_env_specular(n, v, rough) * mirror : lrg_to_linear(ambientColor) * mirror;\n"
+	"    float point = 0.0;\n"
+	"    if (nl > 0.0) {\n"
+	"        vec3 h = normalize(l + v);\n"
+	"        float a2 = pow(rough, 4.0);\n"
+	"        float nh = clamp(dot(n, h), 0.0, 1.0);\n"
+	"        float dd = nh * nh * (a2 - 1.0) + 1.0;\n"
+	"        float f = 0.02 + 0.98 * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0);\n"
+	"        point = 0.25 * f * a2 / (dd * dd) / max(nv, 0.3);\n"
+	"    }\n"
+	"    if ((point > 0.003 || dull) && dot(sunColor, sunColor) > 0.0)\n"
+	"        c += lrg_to_linear(sunColor) * lrg_sun_shade(p, ng) * (point + body * max(nl, 0.0));\n"
+	"    if (dull) c += body * (lrg_env_active() ? lrg_env_diffuse(n) : lrg_to_linear(ambientColor));\n"
+	/* lamps show as points, too, without their shadows */
+	"    for (int i = 0; i < 4 && i < lightCount && useGrid == 0; i++) {\n"
+	"        vec3 d = lightPosition[i] - p;\n"
+	"        float r2 = dot(d, d);\n"
+	"        float fade = clamp(1.0 - r2 / max(lightRadius[i] * lightRadius[i], 1e-6), 0.0, 1.0);\n"
+	"        vec3 k = d * inversesqrt(max(r2, 1e-8));\n"
+	"        vec3 h = normalize(k + v);\n"
+	"        float a2 = pow(rough, 4.0);\n"
+	"        float nh = clamp(dot(n, h), 0.0, 1.0);\n"
+	"        float dd = nh * nh * (a2 - 1.0) + 1.0;\n"
+	"        c += lightColor[i] * fade * fade * max(dot(n, k), 0.0) * (0.02 * 0.25 * a2 / (dd * dd) / max(nv, 0.3) + body);\n"
+	"    }\n"
+	"    return c;\n"
+	"#endif\n"
+	"}\n";
 
 static const gchar drop_fs[] =
 	"in vec3 at;\n"
@@ -128,6 +169,7 @@ static const gchar drop_fs[] =
 	"flat in vec3 above;\n"
 	"flat in vec4 kind;\n"
 	"flat in float ball;\n"
+	"flat in float bend;\n"
 	"out vec4 finalColor;\n"
 	/* What is seen along a ray that leaves the water at @w. */
 	"vec3 behind(vec3 w, vec3 d, float gap) {\n"
@@ -152,6 +194,12 @@ static const gchar drop_fs[] =
 	"    float path;\n"
 	"    vec3 seen;\n"
 	"    vec3 here = on_screen(at);\n"
+	"#if QUALITY == 0\n"
+	/* what is behind stays where it is: only what it mirrors and takes away */
+	"    path = kind.y;\n"
+	"    seen = vec3(0.0);\n"
+	"    if (through) discard;\n"
+	"#else\n"
 	"    if (ball > 0.5) {\n"
 	/* a ball: in, across and out again */
 	"        if (through) discard;\n"
@@ -190,15 +238,23 @@ static const gchar drop_fs[] =
 	"            seen = mix(seen, b, far);\n"
 	"        }\n"
 	"    }\n"
+	"#endif\n"
 	"    vec3 lost = exp(-(absorb + stainAbsorb * kind.z) * path * 1.5);\n"
 	"    vec3 body = mix(deep, stainDeep, clamp(kind.z * 0.02, 0.0, 1.0)) * (vec3(1.0) - lost);\n"
 	"    float nv = clamp(abs(dot(n, v)), 0.0, 1.0);\n"
 	"    float f0 = pow((optics.x - 1.0) / (optics.x + 1.0), 2.0);\n"
 	"    float mirror = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);\n"
-	/* a small one is a point of light whose bend no pixel shows */
-	"    float rough = clamp(1.2 / max(kind.w, 1.0), 0.045, 0.5);\n"
+	/* The sun is seen in a spot that is far smaller than a pixel; what counts is by
+	 * how much the surface turns in one: then no drop has a hole where its bright
+	 * point falls between two. */
+	"    float rough = clamp(sqrt(0.30 * bend / max(kind.w, 1.0)), 0.045, 0.6);\n"
 	"    vec3 p = at - lightOrigin;\n"
-	"    vec3 lit = through ? body * 0.3 : lrg_light_pbr(p, n, v, vec4(body, 1.0), 0.0, rough, 1.0);\n"
+	"    vec3 lit = through ? body * 0.3 : water_light(p, ball > 0.5 ? n : above, n, v, body, rough, mirror);\n"
+	"#if QUALITY == 0\n"
+	"    float stays = (1.0 - mirror) * dot(lost, vec3(0.333));\n"
+	"    finalColor = vec4(out_color(lit) * shown, 1.0 - stays * shown - (1.0 - shown));\n"
+	"    return;\n"
+	"#endif\n"
 	"    col = seen * lost * (1.0 - mirror) + lit;\n"
 	/* where the edge is thin nothing is bent: no line round it */
 	"    finalColor = vec4(out_color(col), shown);\n"
@@ -322,7 +378,7 @@ static const gchar film_fs[] =
 	"    float white = 0.40 * dew;\n"
 	"    if (adding == 0) {\n"
 	/* the way in and out again; and what is soaked throws less back */
-	"        vec3 lost = exp(-(absorb + stainAbsorb * film.z) * thick * 2.5);\n"
+	"        vec3 lost = exp(-(absorb * thick + stainAbsorb * film.z) * 2.5);\n"
 	"        lost *= mix(1.0, 0.5, clamp(film.w, 0.0, 1.0)) * (1.0 - white) * (1.0 - 0.03 * wet);\n"
 	"        finalColor = vec4(out_color(lost), 1.0);\n"
 	"        return;\n"
@@ -331,11 +387,16 @@ static const gchar film_fs[] =
 	"    vec3 p = at - lightOrigin;\n"
 	"    vec3 c = vec3(0.0);\n"
 	"    wet *= front;\n"
-	"    vec3 lost = exp(-(absorb + stainAbsorb * film.z) * thick * 2.5);\n"
-	"    vec3 body = mix(deep, stainDeep, clamp(film.z * 0.02, 0.0, 1.0)) * (vec3(1.0) - lost) + vec3(0.8) * white;\n"
-	"    if (wet > 0.0 || white > 0.0) c += lrg_light_pbr(p, n, v, vec4(body, 1.0), 0.0, mix(0.12, 0.6, clamp(dew * 2.0, 0.0, 1.0)), 1.0) * max(wet, white);\n"
+	"    vec3 lost = exp(-(absorb * thick + stainAbsorb * film.z) * 2.5);\n"
+	/* the colour of what takes most of the light */
+	"    float dry = dot(stainAbsorb, vec3(1.0)) * film.z;\n"
+	"    vec3 body = mix(deep, stainDeep, dry / (dry + dot(absorb, vec3(1.0)) * thick + 1e-6)) * (vec3(1.0) - lost) + vec3(0.8) * white;\n"
+	"    float cover = max(max(wet, white), max(body.r, max(body.g, body.b)) > 0.004 ? 1.0 : 0.0);\n"
+	"    float edge = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);\n"
+	/* what is dry does not mirror */
+	"    if (cover > 0.0) c += water_light(p, n, n, v, body, mix(0.16, 0.6, clamp(dew * 2.0 + 1.0 - max(wet, white), 0.0, 1.0)), edge * max(wet, white)) * cover;\n"
 	/* drops too small to see one by one: a glitter over all of it */
-	"    if (beads * front > 0.01) c += lrg_light_pbr(p, n, v, vec4(0.0, 0.0, 0.0, 1.0), 0.0, 0.4, 1.0) * beads;\n"
+	"    if (beads * front > 0.01) c += water_light(p, n, n, v, vec3(0.0), 0.4, edge) * beads;\n"
 	"    finalColor = vec4(out_color(c), 1.0);\n"
 	"}\n";
 
@@ -349,6 +410,7 @@ struct _LrgSurfaceDropsRenderer
 	GObject    parent_instance;
 
 	gfloat     smallest;
+	guint      quality;
 	gfloat     stain_absorb[3];
 	gfloat     stain_deep[3];
 
@@ -487,9 +549,11 @@ make_table (void)
 
 static GrlShader *
 make_shader (const gchar *vertex,
-             const gchar *fragment)
+             const gchar *fragment,
+             guint        quality)
 {
-	g_autofree gchar *fs = g_strconcat (LRG_GLSL_HEADER, lrg_light_set_get_glsl_library (), scene_glsl, fragment, NULL);
+	g_autofree gchar *high = g_strdup_printf ("#define QUALITY %u\n", quality);
+	g_autofree gchar *fs = g_strconcat (LRG_GLSL_HEADER, high, lrg_light_set_get_glsl_library (), scene_glsl, fragment, NULL);
 	GrlShader        *s = grl_shader_new_from_memory (vertex, fs, NULL);
 
 	if (s != NULL && ((Shader *) grl_shader_get_handle (s))->id == rlGetShaderIdDefault ())
@@ -553,9 +617,9 @@ ensure (LrgSurfaceDropsRenderer *self)
 	if (!IsWindowReady ())
 		return FALSE;
 	self->tried = TRUE;
-	self->drop = make_shader (drop_vs, drop_fs);
-	self->sun = make_shader (sun_vs, sun_fs);
-	self->film = make_shader (film_vs, film_fs);
+	self->drop = make_shader (drop_vs, drop_fs, self->quality);
+	self->sun = make_shader (sun_vs, sun_fs, self->quality);
+	self->film = make_shader (film_vs, film_fs, self->quality);
 	{
 		g_autofree gchar *fs = g_strconcat (LRG_GLSL_HEADER, depth_fs, NULL);
 
@@ -690,7 +754,7 @@ sort_drops (LrgSurfaceDropsRenderer *self,
 	for (round = 0; round < 2; round++)
 	{
 		guint                 n;
-		const LrgSurfaceDrop *d = round == 0 ? lrg_surface_drops_get_drops (drops, &n) : lrg_surface_drops_get_falling (drops, &n);
+		const LrgSurfaceDrop *d = round == 0 ? _lrg_surface_drops_get_shapes (drops, &n) : lrg_surface_drops_get_falling (drops, &n);
 
 		for (i = 0; i < n; i++, d++)
 		{
@@ -853,8 +917,10 @@ draw_lenses (LrgSurfaceDropsRenderer *self,
 	}
 	else
 	{
-		set_texture (id, "sceneTex", self->scene.color, unit);
-		set_texture (id, "sceneDepth", self->scene.depth, unit + 1);
+		/* nothing is looked up in them at the lowest quality, but a sampler has to
+		 * have something */
+		set_texture (id, "sceneTex", self->quality > 0 ? self->scene.color : self->table, unit);
+		set_texture (id, "sceneDepth", self->quality > 0 ? self->scene.depth : self->table, unit + 1);
 	}
 	rlEnableDepthMask ();
 	for (i = 0; i < LEVELS; i++)
@@ -936,18 +1002,24 @@ lrg_surface_drops_renderer_draw (LrgSurfaceDropsRenderer *self,
 		const guint id = ((Shader *) grl_shader_get_handle (self->sun))->id;
 		gfloat      sun[3];
 
-		if (lrg_light_set_get_directional (lights, sun, NULL))
+		if (self->quality > 0 && lrg_light_set_get_directional (lights, sun, NULL))
 		{
 			const gint unit = bind (self, self->sun, &f);
 
 			set_texture (id, "sunTable", self->table, unit);
 			blend (id, GL_ZERO_, GL_SRC_COLOR_);
-			draw_grid (self, LEVELS, 0, n);
+			/* under those of a few pixels nobody sees it */
+			draw_grid (self, LEVELS, self->quality > 1 ? 0 : self->n_drawn[0], self->quality > 1 ? n : n - self->n_drawn[0]);
 			rlActiveTextureSlot (unit);
 			rlDisableTexture ();
 			rlActiveTextureSlot (0);
 		}
-		if (_lrg_scene_copy_take (&self->scene, source, f.w, f.h))
+		if (self->quality == 0)
+		{
+			blend (((Shader *) grl_shader_get_handle (self->drop))->id, GL_ONE_, GL_LESS_SRC_ALPHA_);
+			draw_lenses (self, &f, FALSE);
+		}
+		else if (_lrg_scene_copy_take (&self->scene, source, f.w, f.h))
 		{
 			rlEnableFramebuffer (source);
 			rlBindFramebuffer (GL_FRAMEBUFFER_BIND, source);
@@ -1060,6 +1132,7 @@ lrg_surface_drops_renderer_init (LrgSurfaceDropsRenderer *self)
 	guint i;
 
 	self->smallest = 2.0f;
+	self->quality = LRG_SURFACE_DROPS_QUALITY_HIGH;
 	for (i = 0; i < LEVELS; i++)
 		self->sorted[i] = g_array_new (FALSE, FALSE, sizeof (Instance));
 	self->corners = g_array_new (FALSE, FALSE, sizeof (FilmVertex));
@@ -1078,6 +1151,47 @@ lrg_surface_drops_renderer_set_smallest (LrgSurfaceDropsRenderer *self,
 {
 	g_return_if_fail (LRG_IS_SURFACE_DROPS_RENDERER (self));
 	self->smallest = isfinite (pixels) ? CLAMP (pixels, 0.1f, 1000.0f) : 2.0f;
+}
+
+void
+lrg_surface_drops_renderer_set_quality (LrgSurfaceDropsRenderer *self,
+                                        LrgSurfaceDropsQuality   quality)
+{
+	g_return_if_fail (LRG_IS_SURFACE_DROPS_RENDERER (self));
+	quality = CLAMP (quality, LRG_SURFACE_DROPS_QUALITY_LOW, LRG_SURFACE_DROPS_QUALITY_FULL);
+	if (self->quality == (guint) quality)
+		return;
+	/* its programs are others */
+	if (self->tried && IsWindowReady ())
+		lrg_surface_drops_renderer_release_gpu (self);
+	self->quality = quality;
+}
+
+LrgSurfaceDropsQuality
+lrg_surface_drops_renderer_get_quality (LrgSurfaceDropsRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_SURFACE_DROPS_RENDERER (self), LRG_SURFACE_DROPS_QUALITY_HIGH);
+	return (LrgSurfaceDropsQuality) self->quality;
+}
+
+GType
+lrg_surface_drops_quality_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_SURFACE_DROPS_QUALITY_LOW, "LRG_SURFACE_DROPS_QUALITY_LOW", "low" },
+			{ LRG_SURFACE_DROPS_QUALITY_HIGH, "LRG_SURFACE_DROPS_QUALITY_HIGH", "high" },
+			{ LRG_SURFACE_DROPS_QUALITY_FULL, "LRG_SURFACE_DROPS_QUALITY_FULL", "full" },
+			{ 0, NULL, NULL }
+		};
+		const GType t = g_enum_register_static ("LrgSurfaceDropsQuality", values);
+
+		g_once_init_leave (&type, t);
+	}
+	return type;
 }
 
 void
