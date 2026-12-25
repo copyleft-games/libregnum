@@ -239,10 +239,10 @@ Rain on a window (=examples/surface-drops window=).
 | Wind that blows 100 ul off, level and at 10 degrees | the same: 14.1, 12.3 m/s | 14.0, 12.1 |
 | Friction of running drops \beta: water on ITO, polystyrene, Teflon | Li and others 2023, measured: 82, 104, 63 | 71, 79, 65 |
 | The same, glycerol of 50, 80, 99 % on Teflon | 29, 17, 22 | 27, 20, 19 |
-| Film of glycerol down a wall after 40 s, 5 and 15 cm down | Jeffreys 1930: 378, 654 um | 362, 627 |
+| Film of glycerol down a wall after 40 s, 5 and 15 cm down | Jeffreys 1930: 378, 654 um | 362, 650 |
 | Film a level leaves on a wall it goes down at 2 cm/s | Landau and Levich 1942: 10.9 um | 10.9 |
 | Share that dew covers, 90 and 60 degrees | 1 - \theta / 200 (Zhao and Beysens 1995): 0.55, 0.70 | 0.61, 0.68 |
-| Exponent by which dew grows | 1 (Stricker and others 2022; Beysens and Knobler 1986) | 0.90, 1.01 |
+| Exponent by which dew grows | 1 (Stricker and others 2022; Beysens and Knobler 1986) | 0.91, 1.01 |
 | Time a drop of 1 ul needs to dry | Maxwell: 1414 s | 1401 |
 | Angles of glycerol and hexadecane on Teflon | Fox and Zisman 1950: 100, 46 degrees | 100, 53 |
 

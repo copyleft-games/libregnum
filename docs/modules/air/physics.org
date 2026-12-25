@@ -542,24 +542,24 @@ runs the tests that have some.  Do not edit between the two marks.
 | A plate on which a drop of 100 ul runs | White and Schmucker 2020, measured | 24.14 | 23.28 | -0.86 | 2.9 | degrees |
 | A plate on which a drop of 160 ul runs | White and Schmucker 2020, measured | 17.39 | 17.25 | -0.14 | 2.1 | degrees |
 | A plate of wax on which a drop of 20 ul runs | Furmidge 1962 | 22.22 | 22.48 | +0.26 | 1.8 | degrees |
-| Friction of a running drop, water on ITO glass | Li and others 2023, measured | 82 | 70.59 | -11 | 38 | 1 |
-| Friction of a running drop, water on polystyrene | Li and others 2023, measured | 104 | 78.83 | -25 | 43 | 1 |
+| Friction of a running drop, water on ITO glass | Li and others 2023, measured | 82 | 70.6 | -11 | 38 | 1 |
+| Friction of a running drop, water on polystyrene | Li and others 2023, measured | 104 | 78.84 | -25 | 43 | 1 |
 | Friction of a running drop, water on Teflon | Li and others 2023, measured | 63 | 65.22 | +2.2 | 23 | 1 |
 | Friction of a running drop, glycerol 50 % on Teflon | Li and others 2023, measured | 29 | 27.02 | -2 | 11 | 1 |
-| Friction of a running drop, glycerol 80 % on Teflon | Li and others 2023, measured | 17 | 19.65 | +2.6 | 13 | 1 |
-| Friction of a running drop, glycerol 99 % on Teflon | Li and others 2023, measured | 22 | 19.34 | -2.7 | 8.7 | 1 |
+| Friction of a running drop, glycerol 80 % on Teflon | Li and others 2023, measured | 17 | 19.65 | +2.7 | 13 | 1 |
+| Friction of a running drop, glycerol 99 % on Teflon | Li and others 2023, measured | 22 | 19.57 | -2.4 | 8.7 | 1 |
 | Friction of a running drop, ethylene glycol on Teflon | Li and others 2023, measured | 38 | 27.98 | -10 | 14 | 1 |
-| Friction of a running drop, formamide on Teflon | Li and others 2023, measured | 40 | 31.86 | -8.1 | 24 | 1 |
-| Friction of a running drop, silicone oil 10 cSt on Teflon | Li and others 2023, measured | 84 | 64.58 | -19 | 30 | 1 |
-| Friction of a running drop, silicone oil 50 cSt on Teflon | Li and others 2023, measured | 71 | 57.93 | -13 | 27 | 1 |
+| Friction of a running drop, formamide on Teflon | Li and others 2023, measured | 40 | 31.87 | -8.1 | 24 | 1 |
+| Friction of a running drop, silicone oil 10 cSt on Teflon | Li and others 2023, measured | 84 | 64.44 | -20 | 30 | 1 |
+| Friction of a running drop, silicone oil 50 cSt on Teflon | Li and others 2023, measured | 71 | 58.31 | -13 | 27 | 1 |
 | Wind that blows 100 ul off a plate at 0 degrees | White and Schmucker 2020, measured | 14.09 | 14 | -0.091 | 1.7 | m/s |
 | Wind that blows 100 ul off a plate at 10 degrees | White and Schmucker 2020, measured | 12.28 | 12.08 | -0.2 | 1.5 | m/s |
-| A film of glycerol 5 cm down a wall, 40 s | Jeffreys 1930 | 377.7 | 362 | -16 | 20 | um |
-| 15 cm down | Jeffreys 1930 | 654.2 | 627.6 | -27 | 35 | um |
-| Share that dew covers, 90 degrees | 1 - theta / 200, Zhao and Beysens 1995 | 0.55 | 0.6054 | +0.055 | 0.08 | 1 |
-| Exponent by which the drops of dew grow, 90 degrees | Stricker and others 2022, measured; Beysens and Knobler 1986 | 1 | 0.8963 | -0.1 | 0.25 | 1 |
-| Share that dew covers, 60 degrees | 1 - theta / 200, Zhao and Beysens 1995 | 0.7 | 0.6836 | -0.016 | 0.08 | 1 |
-| Exponent by which the drops of dew grow, 60 degrees | Stricker and others 2022, measured; Beysens and Knobler 1986 | 1 | 1.008 | +0.0078 | 0.25 | 1 |
+| A film of glycerol 5 cm down a wall, 40 s | Jeffreys 1930 | 377.7 | 361.6 | -16 | 20 | um |
+| 15 cm down | Jeffreys 1930 | 654.2 | 649.7 | -4.5 | 35 | um |
+| Share that dew covers, 90 degrees | 1 - theta / 200, Zhao and Beysens 1995 | 0.55 | 0.6032 | +0.053 | 0.08 | 1 |
+| Exponent by which the drops of dew grow, 90 degrees | Stricker and others 2022, measured; Beysens and Knobler 1986 | 1 | 0.9054 | -0.095 | 0.25 | 1 |
+| Share that dew covers, 60 degrees | 1 - theta / 200, Zhao and Beysens 1995 | 0.7 | 0.6824 | -0.018 | 0.08 | 1 |
+| Exponent by which the drops of dew grow, 60 degrees | Stricker and others 2022, measured; Beysens and Knobler 1986 | 1 | 1.015 | +0.015 | 0.25 | 1 |
 | Vapour that air of 20 degrees lacks at half of what it can hold | CRC handbook | 8.65 | 8.624 | -0.026 | 0.1 | g/m3 |
 | Time a drop of 1 ul needs to dry, half a ball | Maxwell 1877: rho r2 / 2 D dc | 1414 | 1401 | -13 | 1.1e+02 | s |
 | Film a level leaves on a wall that goes down 2 cm/s | Landau and Levich 1942 | 10.89 | 10.93 | +0.039 | 1 | um |
