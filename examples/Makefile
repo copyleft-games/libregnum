@@ -169,6 +169,7 @@ EXAMPLES += cinematic-render
 EXAMPLES += air-prototype
 EXAMPLES += air-sound
 EXAMPLES += air-range
+EXAMPLES += one-bullet
 EXAMPLES += materials
 EXAMPLES += air-storm
 EXAMPLES += air-layers
@@ -309,6 +310,10 @@ $(EXAMPLES_BUILDDIR)/air-sound$(EXE_EXT): air-sound.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/air-range$(EXE_EXT): air-range.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/one-bullet$(EXE_EXT): one-bullet.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

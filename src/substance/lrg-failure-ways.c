@@ -535,6 +535,9 @@ way_soft (const LrgFailureCase *about,
 		mark->back_mass = 0.1 * stuff.density * face (load) * MIN (thick, load->diameter);
 		mark->back_speed = 0.4 * mark->speed_out;
 		mark->piece_size = 0.25 * load->diameter;
+		/* the hole closes, the cut stays: a small star, on both sides (a guess) */
+		mark->cracks = 3;
+		mark->crack_length = 0.6 * load->diameter;
 		return TRUE;
 	}
 	if (energy <= 0.0 || path < 0.5 * load->diameter)
@@ -972,7 +975,9 @@ way_crater (const LrgFailureCase *about,
 	{
 		mark->radius = 0.5 * d;
 		if (!about->backed && thick < ndrc_scabbing (depth) * d)
-			mark->scab_depth = MIN (thick - mark->depth, 2.0 * d);       /* a cone breaks off behind */
+			/* a cone breaks off behind; a third of what was left stays (a guess: the
+			 * rules say when, not how deep) */
+			mark->scab_depth = MIN (0.65 * (thick - mark->depth), 2.0 * d);
 		stop (about, mark, 0.1);
 	}
 	if (mark->scab_depth > 0.0)

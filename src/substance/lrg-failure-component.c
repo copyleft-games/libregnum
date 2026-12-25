@@ -626,6 +626,58 @@ fall_apart (LrgFailureComponent  *self,
 	}
 }
 
+/* A bullet that did not get through and is not stuck: a lump of lead with a flat face
+ * drops from where it hit. */
+static void
+drop_bullet (LrgFailureComponent  *self,
+             LrgWorld3D           *world,
+             const LrgFailureMark *mark,
+             const gdouble        *point,
+             const gdouble        *way,
+             const gfloat         *frame,
+             guint64              *luck)
+{
+	const gfloat           lead[4] = { 0.36f, 0.35f, 0.35f, 1.0f };
+	const gdouble          side = point[2] > 0.0 ? 1.0 : -1.0;
+	const gdouble          into = MIN (fabs (way[2]), 1.0);
+	const gdouble          long_as = MAX (mark->length_out, 1e-4);
+	const gfloat           size[3] = { (gfloat) mark->diameter_out, (gfloat) mark->diameter_out, (gfloat) long_as };
+	gdouble                round[2 * 14];
+	gdouble                middle[2];
+	gdouble                area;
+	gdouble                local[3];
+	gdouble                v[3];
+	g_autoptr(LrgMeshData) mesh = NULL;
+	guint                  i;
+
+	if (!(mark->mass_out > 0.0) || !(mark->diameter_out > 1e-3) || !(mark->diameter_out < 0.1))
+		return;
+	for (i = 0; i < 14; i++)
+	{
+		const gdouble r = 0.5 * mark->diameter_out * (0.85 + 0.3 * failure_unit (luck));
+
+		round[2u * i] = r * cos (2.0 * G_PI * i / 14.0);
+		round[2u * i + 1u] = r * sin (2.0 * G_PI * i / 14.0);
+	}
+	mesh = _lrg_failure_pieces_make_prism (round, 14, long_as, middle, &area);
+	if (mesh == NULL)
+		return;
+	/* what went along the panel goes on along it, the rest comes back from it */
+	{
+		const gdouble along = sqrt (MAX (1.0 - into * into, 0.0));
+		const gdouble back = mark->speed_out * MAX (sin (MAX (mark->turn - 0.5 * G_PI, 0.0) + (along > 0.0 ? asin (along) : 0.0)), 0.0);
+		const gdouble on = sqrt (MAX (mark->speed_out * mark->speed_out - back * back, 0.0)) / MAX (along, 1e-9);
+
+		v[0] = along > 1e-6 ? on * way[0] : 0.0;
+		v[1] = along > 1e-6 ? on * way[1] : 0.0;
+		v[2] = side * back;
+	}
+	local[0] = point[0];
+	local[1] = point[1];
+	local[2] = point[2] + side * (0.5 * long_as + 2e-3);
+	throw_piece (self, world, mesh, NULL, lead, frame, local, v, size, mark->mass_out, 12.0, "Bullet", luck);
+}
+
 static void
 on_struck (LrgFailureSheet      *sheet,
            const LrgFailureMark *mark,
@@ -658,6 +710,9 @@ on_struck (LrgFailureSheet      *sheet,
 		return;
 	luck = (guint64) lrg_failure_sheet_get_version (sheet) * 7919u + 17u;
 	inside_look (self, color);
+	/* only projectiles have a limit */
+	if (mark->limit > 0.0 && !mark->through && !mark->stuck)
+		drop_bullet (self, world, mark, point, way, frame, &luck);
 	if (mark->way == LRG_FAILURE_WAY_SHATTER && mark->through)
 		fall_apart (self, world, mark, point, frame, &luck);
 	else if (self->max_pieces > 0 && mark->front_mass + mark->back_mass > 0.0)
@@ -808,8 +863,16 @@ set_slots (LrgFailureComponent      *self,
 	gfloat                 metallic = 0.0f;
 
 	inside_look (self, color);
-	if (LRG_IS_MATERIAL (skin))
-		metallic = lrg_material_get_metallic (LRG_MATERIAL (skin));
+	/* A look with maps says nothing by its number, the metal is in the map; what the
+	 * thing is made of knows better: what leads current shines when it is broken. */
+	if (self->made != NULL)
+	{
+		const gdouble ohms = ask_component (self, "resistivity", 293.15, 0.0, 0.0);
+
+		metallic = ohms > 0.0 && ohms < 1e-5 ? 1.0f : 0.0f;
+	}
+	else if (LRG_IS_MATERIAL (skin))
+		metallic = lrg_material_get_metallic (LRG_MATERIAL (skin)) * (ask_component (self, "strain-at-break", 293.15, 0.0, 0.0) > 0.015 ? 1.0f : 0.0f);
 	lrg_material_set_base_color (inside, color[0], color[1], color[2], 1.0f);
 	lrg_material_set_roughness (inside, metallic > 0.5f ? 0.35f : 0.95f);
 	lrg_material_set_metallic (inside, metallic);
@@ -822,7 +885,7 @@ set_slots (LrgFailureComponent      *self,
 		const gdouble tough = ask_component (self, "toughness", 293.15, 0.0, 0.0);
 		const gdouble tensile = ask_component (self, "tensile-strength", 293.15, 0.0, 0.0);
 
-		if (pow (tough / tensile, 2.0) > 0.003)
+		if (pow (tough / tensile, 2.0) > 0.003 || ask_component (self, "strain-at-break", 293.15, 0.0, 0.0) > 0.01)
 			color[0] = color[1] = color[2] = 0.12f;
 	}
 	lrg_material_set_base_color (crack, color[0], color[1], color[2], color[3]);

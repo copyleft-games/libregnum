@@ -140,6 +140,8 @@ _lrg_failure_scar_prepare (FailureScar        *scar,
 
 	/* how fine it has to be: the hole, and what broke out round it */
 	scar->core = mark->open_radius > 0.0 ? 0.2 * mark->open_radius : 0.0;
+	if (mark->stuck && !mark->through && mark->depth > 2.0 * mark->radius)
+		scar->core = 0.12 * mark->radius;
 	scar->rim = 0.0;
 	if (has_petals (scar))
 	{
@@ -206,7 +208,7 @@ scar_open (const FailureScar  *scar,
 
 /* m missing at the face that was hit and at the other */
 static void
-scar_missing (const FailureScar  *scar,
+scar_missing_raw (const FailureScar  *scar,
               const FailureShape *shape,
               gdouble             x,
               gdouble             y,
@@ -247,6 +249,9 @@ scar_missing (const FailureScar  *scar,
 				*hit = -0.12 * mark->crater_depth * pow ((1.5 - q) / 0.5, 2.0);
 		}
 	}
+	/* the way in of one that is still in there */
+	if (mark->stuck && !mark->through && mark->radius > 0.0 && d < mark->radius)
+		*hit = MAX (*hit, mark->depth * MIN ((mark->radius - d) / (0.15 * mark->radius), 1.0));
 	if (mark->way == LRG_FAILURE_WAY_SPLINTER)
 	{
 		gdouble u;
@@ -289,6 +294,25 @@ scar_missing (const FailureScar  *scar,
 
 		if (d < wide)
 			*far = 0.92 * shape->thick * CLAMP ((wide - d) / MAX (wide - edge, 1e-9), 0.0, 1.0);
+	}
+}
+
+/* the same; what did not get through leaves a wall, however ragged its craters are */
+static void
+scar_missing (const FailureScar  *scar,
+              const FailureShape *shape,
+              gdouble             x,
+              gdouble             y,
+              gdouble            *hit,
+              gdouble            *far)
+{
+	scar_missing_raw (scar, shape, x, y, hit, far);
+	if (!scar->mark.through && *hit + *far > 0.88 * shape->thick)
+	{
+		const gdouble scale = 0.88 * shape->thick / (*hit + *far);
+
+		*hit *= scale;
+		*far *= scale;
 	}
 }
 
@@ -652,7 +676,7 @@ wanted (const Net *net,
 		if (d > 1.05 * scar->reach + (x1 - x0))
 			continue;
 		if (scar->core > 0.0)
-			want = MIN (want, scar->core / net->detail + 0.35 / MIN (net->detail, 1.0) * MAX (d - (has_petals (scar) ? PETAL_REACH : 1.2) * mark->open_radius, 0.0));
+			want = MIN (want, scar->core / net->detail + 0.35 / MIN (net->detail, 1.0) * MAX (d - (has_petals (scar) ? PETAL_REACH : 1.2) * MAX (mark->open_radius, mark->through ? 0.0 : mark->radius), 0.0));
 		if (scar->rim > 0.0)
 		{
 			gdouble inner = MAX (mark->crater_radius, mark->scab_radius) * 1.3;
@@ -1001,6 +1025,96 @@ build_net (Net                *net,
 	}
 }
 
+/* whether something is gone from the face at @up there */
+static gboolean
+is_gone (const Net *net,
+         gdouble    x,
+         gdouble    y,
+         gdouble    up)
+{
+	gdouble front;
+	gdouble back;
+
+	_lrg_failure_scars_missing (scars_near (net, x, y), net->shape, x, y, &front, &back);
+	return (up > 0.0 ? front : back) > MIN (0.02 * net->shape->thick, 2e-4);
+}
+
+/* Cuts triangles in two where the rim of a crater goes through them, or it would run in
+ * steps from cell to cell. */
+static void
+cut_rims (Net     *net,
+          gdouble  up)
+{
+	g_autoptr(GArray)  old = net->triangles;
+	const guint32     *t = (const guint32 *) old->data;
+	const guint        n_points = net->points->len;
+	g_autofree guint8 *gone = g_new (guint8, MAX (n_points, 1u));
+	guint              i;
+	guint              k;
+
+	for (i = 0; i < n_points; i++)
+	{
+		const NetPoint *point = &g_array_index (net->points, NetPoint, i);
+
+		gone[i] = is_gone (net, point->x, point->y, up) ? 1u : 0u;
+	}
+	net->triangles = g_array_sized_new (FALSE, FALSE, sizeof (guint32), old->len);
+	pairs_clear (&net->cuts);
+	pairs_init (&net->cuts, 256);
+	for (i = 0; i + 2u < old->len; i += 3u)
+	{
+		guint32 c[3] = { t[i], t[i + 1u], t[i + 2u] };
+		guint   middle[2];
+		guint   odd = 3;
+
+		for (k = 0; k < 3; k++)
+			if (gone[c[k]] != gone[c[(k + 1u) % 3u]] && gone[c[k]] != gone[c[(k + 2u) % 3u]])
+				odd = k;
+		if (odd == 3)
+		{
+			g_array_append_vals (net->triangles, c, 3);
+			continue;
+		}
+		for (k = 0; k < 2; k++)
+		{
+			const guint   from = c[odd];
+			const guint   to = c[(odd + 1u + k) % 3u];
+			const guint64 key = pair_of (MIN (from, to), MAX (from, to));
+			guint32       found = pairs_get (&net->cuts, key);
+
+			if (found == 0)
+			{
+				const NetPoint a = g_array_index (net->points, NetPoint, MIN (from, to));
+				const NetPoint b = g_array_index (net->points, NetPoint, MAX (from, to));
+				const gboolean first = gone[MIN (from, to)] != 0;
+				gdouble        low = 0.0;
+				gdouble        high = 1.0;
+				guint          round;
+
+				for (round = 0; round < 8; round++)
+				{
+					const gdouble at = 0.5 * (low + high);
+
+					if (is_gone (net, a.x + at * (b.x - a.x), a.y + at * (b.y - a.y), up) == first)
+						low = at;
+					else
+						high = at;
+				}
+				/* never so near a corner that a triangle has no area */
+				low = CLAMP (0.5 * (low + high), 0.03, 0.97);
+				found = add_point (net, a.x + low * (b.x - a.x), a.y + low * (b.y - a.y)) + 1u;
+				/* both ends are there, so it is too */
+				g_array_index (net->points, NetPoint, found - 1u).open = 0.0;
+				pairs_set (&net->cuts, key, found);
+			}
+			middle[k] = found - 1u;
+		}
+		add_triangle (net, c[odd], middle[0], middle[1]);
+		add_triangle (net, middle[0], c[(odd + 1u) % 3u], c[(odd + 2u) % 3u]);
+		add_triangle (net, middle[0], c[(odd + 2u) % 3u], middle[1]);
+	}
+}
+
 static void
 clear_net (Net *net)
 {
@@ -1150,12 +1264,9 @@ slot_of (const Net *net,
 {
 	const FailureShape *shape = net->shape;
 	const GArray       *near_by = scars_near (net, x, y);
-	gdouble             front;
-	gdouble             back;
 	guint               i;
 
-	_lrg_failure_scars_missing (near_by, shape, x, y, &front, &back);
-	if ((up > 0.0 ? front : back) > MIN (0.02 * shape->thick, 2e-4))
+	if (is_gone (net, x, y, up))
 	{
 		/* crushed glass is white */
 		for (i = 0; !shape->rough && i < near_by->len; i++)
@@ -1435,6 +1546,7 @@ crack_scar (const Net         *net,
 	}
 }
 
+/* a crack is a gap between two faces like the skin, and glints as glass does */
 static void
 two_sided (Out          *out,
            const gfloat *a,
@@ -1442,10 +1554,10 @@ two_sided (Out          *out,
            const gfloat *c,
            const gfloat *d)
 {
-	out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, a, b, c);
-	out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, a, c, d);
-	out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, a, c, b);
-	out_flat (out, LRG_FAILURE_SHEET_SLOT_CRACK, a, d, c);
+	out_flat (out, LRG_FAILURE_SHEET_SLOT_SKIN, a, b, c);
+	out_flat (out, LRG_FAILURE_SHEET_SLOT_SKIN, a, c, d);
+	out_flat (out, LRG_FAILURE_SHEET_SLOT_SKIN, a, c, b);
+	out_flat (out, LRG_FAILURE_SHEET_SLOT_SKIN, a, d, c);
 }
 
 static void
@@ -1501,7 +1613,9 @@ build_cracks (const Net *net,
 		/* in glass one sees the crack go through, a little aslant */
 		if (!net->shape->rough && whole)
 		{
-			const gdouble lean = 0.25 * net->shape->thick * noise (scar->seed, 3.0 * i, 0.5);
+			/* by the place alone, so that each piece goes on where the last ended */
+			const gdouble la = 0.25 * net->shape->thick * noise (scar->seed, 14.0 * crack->a[0], 14.0 * crack->a[1]);
+			const gdouble lb = 0.25 * net->shape->thick * noise (scar->seed, 14.0 * crack->b[0], 14.0 * crack->b[1]);
 			gfloat        a[3];
 			gfloat        b[3];
 			gfloat        c[3];
@@ -1509,8 +1623,8 @@ build_cracks (const Net *net,
 
 			place (scars_near (net, crack->a[0], crack->a[1]), net->shape, crack->a[0], crack->a[1], 1.0, a);
 			place (scars_near (net, crack->b[0], crack->b[1]), net->shape, crack->b[0], crack->b[1], 1.0, b);
-			place (scars_near (net, crack->b[0], crack->b[1]), net->shape, crack->b[0] + nx * lean, crack->b[1] + ny * lean, -1.0, c);
-			place (scars_near (net, crack->a[0], crack->a[1]), net->shape, crack->a[0] + nx * lean, crack->a[1] + ny * lean, -1.0, d);
+			place (scars_near (net, crack->b[0], crack->b[1]), net->shape, crack->b[0] + nx * lb, crack->b[1] + ny * lb, -1.0, c);
+			place (scars_near (net, crack->a[0], crack->a[1]), net->shape, crack->a[0] + nx * la, crack->a[1] + ny * la, -1.0, d);
 			two_sided (out, a, b, c, d);
 		}
 	}
@@ -1547,6 +1661,12 @@ _lrg_failure_scars_make_mesh (const GArray       *scars,
 		detail *= 0.75;
 	}
 	drop_islands (&net);
+	/* what is far off or only for bodies does without */
+	if (cracks)
+	{
+		cut_rims (&net, 1.0);
+		cut_rims (&net, -1.0);
+	}
 	top = g_new (gfloat, 3u * MAX (net.points->len, 1u));
 	low = g_new (gfloat, 3u * MAX (net.points->len, 1u));
 	for (i = 0; i < net.points->len; i++)
