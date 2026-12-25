@@ -528,6 +528,139 @@ test_own (void)
 	g_assert_false (lrg_substance_test_unregister ("float"));
 }
 
+/* all that a test of a game can give: two curves, a mark, a moving picture, a sound, words */
+static gboolean
+show_all (LrgSubstanceBench  *bench,
+          LrgSubstance       *substance,
+          LrgSubstanceTest   *result,
+          gpointer            user_data,
+          GError            **error)
+{
+	static const LrgSubstancePoint corners[4] = { { 0, 0 }, { 2, 0 }, { 2, 1 }, { 0, 1 } };
+	const gfloat                   click[4] = { 0.0f, 1.0f, -1.0f, 0.0f };
+	const gfloat                   nowhere[3] = { 0.0f, 0.0f, 0.0f };
+	g_autofree gchar              *way = lrg_substance_bench_get_word (bench, "all-of-it", "way");
+	g_autoptr(LrgAirPulse)         sound = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, click, G_N_ELEMENTS (click), nowhere, 0.0);
+	const guint                    first = lrg_substance_test_add_curve (result, "up", "time", "s", "height", "m");
+	const guint                    second = lrg_substance_test_add_curve (result, "down", "time", "s", "height", "m");
+	guint                          i;
+
+	for (i = 0; i <= 4; i++)
+	{
+		lrg_substance_test_add_point (result, first, i, 2.0 * i);
+		lrg_substance_test_add_point (result, second, i, 8.0 - 2.0 * i);
+	}
+	lrg_substance_test_add_mark (result, second, 4.0, 0.0, "lands");
+	for (i = 0; i < 3; i++)
+	{
+		lrg_substance_test_begin_frame (result, i);
+		lrg_substance_test_add_shape (result, LRG_SUBSTANCE_ROLE_PIECE, LRG_SUBSTANCE_FORM_AREA, corners, 4, 0.0, 0.5);
+	}
+	lrg_substance_test_set_note (result, "larger than in life");
+	lrg_substance_test_set_sound (result, sound);
+	lrg_substance_test_add_number (result, "height", 8.0, "m", "how high it gets");
+	lrg_substance_test_set_sentence (result, way, TRUE);
+	return TRUE;
+}
+
+static void
+test_results (void)
+{
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	g_autoptr(LrgSubstanceTest)  empty = lrg_substance_test_new ("bend", get ("oak"));
+	g_autoptr(LrgSubstanceTest)  all = NULL;
+	const LrgSubstancePoint     *p;
+	const gchar                 *x;
+	const gchar                 *x_unit;
+	const gchar                 *y;
+	const gchar                 *y_unit;
+	LrgSubstanceRole             role;
+	LrgSubstanceForm             form;
+	gdouble                      a;
+	gdouble                      b;
+	guint                        n;
+
+	g_assert_cmpuint (lrg_substance_test_get_n_curves (empty), ==, 0);
+	g_assert_null (lrg_substance_test_get_note (empty));
+
+	lrg_substance_test_register ("all-of-it", "All of it", "Everything a test can give.", show_all, NULL, NULL);
+	lrg_substance_test_register_word ("all-of-it", "way", "slowly", "slowly fast", "how it goes");
+	{
+		g_auto(GStrv) options = lrg_substance_test_list_options ("all-of-it");
+		const gchar  *choices = NULL;
+
+		g_assert_cmpstr (options[0], ==, "way");
+		g_assert_cmpstr (lrg_substance_test_describe_option ("all-of-it", "way", NULL, NULL, NULL, &choices), ==, "how it goes");
+		g_assert_cmpstr (choices, ==, "slowly fast");
+	}
+	/* "way" alone is that of scratching too, which is a number of metres */
+	set (bench, "all-of-it.way", "fast");
+	all = lrg_substance_bench_run (bench, "all-of-it", get ("oak"), NULL);
+	g_assert_cmpstr (lrg_substance_test_get_sentence (all), ==, "fast");
+	{
+		g_auto(GStrv) numbers = lrg_substance_test_list_numbers (all);
+
+		g_assert_cmpuint (g_strv_length (numbers), ==, 1);
+		g_assert_cmpstr (numbers[0], ==, "height");
+	}
+	g_assert_cmpuint (lrg_substance_test_get_n_curves (all), ==, 2);
+	g_assert_cmpstr (lrg_substance_test_describe_curve (all, 1, &x, &x_unit, &y, &y_unit), ==, "down");
+	g_assert_cmpstr (x, ==, "time");
+	g_assert_cmpstr (x_unit, ==, "s");
+	g_assert_cmpstr (y, ==, "height");
+	g_assert_cmpstr (y_unit, ==, "m");
+	near (lrg_substance_test_read_curve (all, 1, 1.5), 5.0, 1e-9);
+	g_assert_cmpuint (lrg_substance_test_get_n_marks (all), ==, 1);
+	g_assert_cmpstr (lrg_substance_test_get_mark (all, 0, &n, &a, &b), ==, "lands");
+	g_assert_cmpuint (n, ==, 1);
+	g_assert_cmpfloat (a, ==, 4.0);
+	g_assert_cmpfloat (b, ==, 0.0);
+	g_assert_cmpstr (lrg_substance_test_get_note (all), ==, "larger than in life");
+	g_assert_cmpuint (lrg_substance_test_get_n_frames (all), ==, 3);
+	g_assert_cmpuint (lrg_substance_test_get_frame (all, 2, &a), ==, 1);
+	g_assert_cmpfloat (a, ==, 2.0);
+	p = lrg_substance_test_get_shape (all, 2, 0, &role, &form, &a, &b, &n);
+	g_assert_cmpuint (n, ==, 4);
+	g_assert_cmpint (role, ==, LRG_SUBSTANCE_ROLE_PIECE);
+	g_assert_cmpint (form, ==, LRG_SUBSTANCE_FORM_AREA);
+	g_assert_cmpfloat (b, ==, 0.5);
+	g_assert_cmpfloat (p[2].x, ==, 2.0);
+	g_assert_nonnull (lrg_substance_test_get_sound (all));
+	g_assert_true (lrg_substance_test_unregister ("all-of-it"));
+
+	/* what a part costs: said by the engine, by a game, and by nobody */
+	{
+		g_autofree gchar *weight = lrg_substance_part_describe_cost ("weight");
+		g_autofree gchar *drops = lrg_substance_part_describe_cost ("drops");
+		g_autofree gchar *later = NULL;
+		g_autofree gchar *mine = NULL;
+
+		g_assert_nonnull (strstr (weight, "us"));
+		g_assert_null (lrg_substance_part_describe_cost ("nobody-has-this"));
+		/* as long as nothing draws drops they cost nothing, and as soon as something has
+		 * settings for them the line is another one by itself */
+		if (g_type_from_name ("LrgSurfaceDropsComponent") == 0)
+			g_assert_nonnull (strstr (drops, "nothing yet"));
+		lrg_substance_part_register_setting ("drops", "bench-test", "1", 1.0, "of this test");
+		later = lrg_substance_part_describe_cost ("drops");
+		g_assert_null (strstr (later, "nothing yet"));
+		lrg_substance_part_register ("bench-magic", "things float");
+		lrg_substance_part_set_cost ("bench-magic", "a wish");
+		mine = lrg_substance_part_describe_cost ("bench-magic");
+		g_assert_cmpstr (mine, ==, "a wish");
+	}
+	{
+		/* a small hammer is off again sooner than a slow one: Hertz, t ~ v^-1/5 */
+		g_autoptr(LrgLayers) steel = all_of (get ("hard-steel"));
+		LrgTouchSide         side;
+		LrgTouch             touch;
+
+		(void) lrg_touch_side_init (&side, steel, 293.15, 0.0, 0.0);
+		lrg_touch_init (&touch, &side, &side);
+		near (lrg_touch_get_time (&touch, 0.032, 0.05, 0.01) / lrg_touch_get_time (&touch, 0.001, 0.05, 0.01), pow (32.0, -0.2), 0.02);
+	}
+}
+
 static void
 test_doubts (void)
 {
@@ -545,9 +678,48 @@ test_doubts (void)
 		g_assert_true (lrg_substance_is_guess (get ("oak"), lrg_substance_property_find (doubt->property)));
 		g_assert_cmpfloat (doubt->effect, >, 0.0);
 		g_assert_cmpfloat (doubt->effect, <=, 1.0);
+		{
+			LrgSubstanceDoubt *copy = lrg_substance_doubt_copy (doubt);
+
+			g_assert_cmpstr (copy->property, ==, doubt->property);
+			g_assert_cmpstr (copy->number, ==, doubt->number);
+			lrg_substance_doubt_free (copy);
+		}
 		if (i > 0)
 			g_assert_cmpfloat (doubt->effect, <=, ((LrgSubstanceDoubt *) g_ptr_array_index (doubts, i - 1))->effect);
 	}
+}
+
+/* one curve from a file, with all it says */
+static void
+test_measured_file (void)
+{
+	g_autoptr(GError)           error = NULL;
+	g_autofree gchar           *folder = g_dir_make_tmp ("lrg-measured-XXXXXX", &error);
+	g_autofree gchar           *path = g_build_filename (folder, "mine.measured.yaml", NULL);
+	g_autoptr(LrgMeasuredCurve) curve = NULL;
+	const LrgSubstancePoint    *p;
+	const gchar                *x;
+	const gchar                *x_unit;
+	guint                       n;
+
+	g_assert_no_error (error);
+	g_assert_null (lrg_measured_curve_new_from_file (path, &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
+	g_assert_true (g_file_set_contents (path, "type: measured-curve\ntitle: Mine\nsource: me\nnote: by hand\ntest: pull\nmaterial: oak\nx: \"strain, %\"\ny: \"stress, MPa\"\npoints: [ [0, 0], [1, 2] ]\n", -1, NULL));
+	curve = lrg_measured_curve_new_from_file (path, &error);
+	g_assert_no_error (error);
+	g_assert_cmpstr (lrg_measured_curve_get_title (curve), ==, "Mine");
+	g_assert_cmpstr (lrg_measured_curve_get_note (curve), ==, "by hand");
+	g_assert_cmpstr (lrg_measured_curve_get_kind (curve), ==, "pull");
+	p = lrg_measured_curve_get_points (curve, &n, &x, &x_unit, NULL, NULL);
+	g_assert_cmpuint (n, ==, 2);
+	g_assert_cmpstr (x, ==, "strain");
+	g_assert_cmpstr (x_unit, ==, "%");
+	g_assert_cmpfloat (p[1].x, ==, 1.0);
+	g_unlink (path);
+	g_rmdir (folder);
 }
 
 static void
@@ -793,7 +965,9 @@ main (int    argc,
 	g_test_add_func ("/substance-bench/melted", test_melted);
 	g_test_add_func ("/substance-bench/options", test_options);
 	g_test_add_func ("/substance-bench/own", test_own);
+	g_test_add_func ("/substance-bench/results", test_results);
 	g_test_add_func ("/substance-bench/doubts", test_doubts);
+	g_test_add_func ("/substance-bench/measured-file", test_measured_file);
 	g_test_add_func ("/substance-bench/measured", test_measured);
 	g_test_add_func ("/substance-bench/edit", test_edit);
 	g_test_add_func ("/substance-bench/files", test_files);

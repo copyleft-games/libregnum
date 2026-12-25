@@ -683,6 +683,31 @@ test_newcomer (EditorAppFixture *f,
 	g_assert_false (lrg_widget_get_enabled (efx_find (f, "bench-give")));
 	retype (f, "bench-title", "Sea glass");
 	g_assert_true (is_there ("sea-glass"));
+	/* from code it is the same step */
+	{
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *path = lrg_editor_bench_panel_make_like (bench, "Beach glass", &error);
+
+		g_assert_no_error (error);
+		g_assert_true (g_str_has_suffix (path, "beach-glass.material.yaml"));
+		lrg_editor_undo (f->editor);
+		efx_frames (f, 2);
+		g_assert_false (is_there ("beach-glass"));
+		/* and what is gone lies on the bench no longer */
+		{
+			g_auto(GStrv) names = lrg_editor_bench_panel_list_materials (bench);
+
+			g_assert_cmpstr (names[0], ==, "sea-glass");
+			g_assert_null (names[1]);
+		}
+	}
+	/* a second panel of the same editor may be made and thrown away */
+	{
+		LrgEditorBenchPanel *second = g_object_ref_sink (lrg_editor_bench_panel_new (f->app));
+
+		g_assert_true (second != bench);
+		g_object_unref (second);
+	}
 	/* the same name again, and none */
 	retype (f, "bench-title", "Sea glass");
 	told (f, "there is a material \"sea-glass\" already");

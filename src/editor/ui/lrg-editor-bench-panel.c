@@ -125,6 +125,7 @@ typedef enum
 typedef struct
 {
 	gchar            *name;
+	gchar            *path;       /* where it was read from last; nullable */
 	LrgSubstance     *preview;    /* nullable: while something is held */
 	LrgSubstanceTest *test;       /* nullable */
 	gchar            *problem;    /* why there is none */
@@ -365,6 +366,48 @@ on_problem (LrgEditorBenchPanel *self)
 	self->stale_values = TRUE;
 }
 
+/* A material whose file has gone, by an undo or by hand, leaves the bench; one whose file
+ * is only broken stays, for it will be mended. */
+static void
+drop_gone (LrgEditorBenchPanel *self)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; i < self->n_slots; i++)
+	{
+		LrgSubstance *s = lrg_substance_library_get (self->library, self->slots[i].name, NULL);
+
+		if (s != NULL)
+		{
+			g_free (self->slots[i].path);
+			self->slots[i].path = lrg_substance_get_path (s);
+			continue;
+		}
+		if (self->slots[i].path == NULL || g_file_test (self->slots[i].path, G_FILE_TEST_EXISTS))
+			continue;
+		drop_preview (self);
+		g_clear_pointer (&self->slots[i].path, g_free);
+		if (self->n_slots == 1)
+		{
+			g_set_str (&self->slots[0].name, "window-glass");
+			break;
+		}
+		g_free (self->slots[i].name);
+		for (k = i; k + 1 < self->n_slots; k++)
+		{
+			self->slots[k].name = self->slots[k + 1].name;
+			self->slots[k].path = self->slots[k + 1].path;
+		}
+		self->n_slots--;
+		self->slots[self->n_slots].name = NULL;
+		self->slots[self->n_slots].path = NULL;
+		if (self->current > i || self->current >= self->n_slots)
+			self->current--;
+		i--;
+	}
+}
+
 /* The library is asked for when the panel is first seen, or first asked something. */
 static void
 follow_project (LrgEditorBenchPanel *self)
@@ -427,6 +470,7 @@ put_at (LrgEditorBenchPanel *self,
 	drop_preview (self);
 	g_clear_pointer (&self->refused, g_free);
 	g_set_str (&self->slots[slot].name, name);
+	g_clear_pointer (&self->slots[slot].path, g_free);
 	self->n_slots = MAX (self->n_slots, slot + 1u);
 	self->current = slot;
 	self->stale_tests = self->stale_values = self->stale_chart = TRUE;
@@ -785,7 +829,10 @@ on_remove (LrgWidget *chip,
 	drop_preview (self);
 	g_free (self->slots[self->current].name);
 	for (i = self->current; i + 1 < self->n_slots; i++)
+	{
 		self->slots[i].name = self->slots[i + 1].name;
+		g_clear_pointer (&self->slots[i].path, g_free);
+	}
 	self->slots[--self->n_slots].name = NULL;
 	self->current = MIN (self->current, self->n_slots - 1u);
 	all_stale (self);
@@ -842,6 +889,8 @@ sync_slots (LrgEditorBenchPanel *self)
 		show (self->slots[i].chip, i < self->n_slots);
 		if (i >= self->n_slots)
 			continue;
+		if (self->slots[i].path == NULL && s != NULL)
+			self->slots[i].path = lrg_substance_get_path (s);
 		{
 			g_autofree gchar *shown = short_title (s != NULL ? lrg_substance_get_title (s) : self->slots[i].name);
 
@@ -2754,6 +2803,8 @@ refresh (LrgEditorBenchPanel *self)
 	follow_project (self);
 	build (self);
 	follow_scale (self);
+	if (self->stale_list)
+		drop_gone (self);
 	for (i = 0; i < N_PAGES; i++)
 	{
 		show (self->pages[i], i == (guint) self->page);
@@ -3059,6 +3110,7 @@ lrg_editor_bench_panel_finalize (GObject *object)
 	for (i = 0; i < EDITOR_BENCH_MOST; i++)
 	{
 		g_free (self->slots[i].name);
+		g_free (self->slots[i].path);
 		g_free (self->slots[i].problem);
 	}
 	g_free (self->project);
@@ -3350,7 +3402,12 @@ lrg_editor_bench_panel_set_materials (LrgEditorBenchPanel  *self,
 			return FALSE;
 	drop_preview (self);
 	for (i = 0; i < EDITOR_BENCH_MOST; i++)
+	{
 		g_set_str (&self->slots[i].name, i < n ? names[i] : NULL);
+		g_clear_pointer (&self->slots[i].path, g_free);
+		if (i < n)
+			self->slots[i].path = lrg_substance_get_path (lrg_substance_library_get (self->library, names[i], NULL));
+	}
 	self->n_slots = n;
 	self->current = 0;
 	all_stale (self);
