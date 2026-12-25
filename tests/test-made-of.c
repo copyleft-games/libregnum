@@ -966,6 +966,7 @@ test_fill (void)
 				g_assert_nonnull (made);
 				same = lrg_made_of_ref (made);
 				g_assert_true (same == made);
+				lrg_made_of_unref (g_steal_pointer (&same));
 				lrg_made_of_set_state (made, odd[m], odd[k], odd[m]);
 				air = lrg_made_of_make_air_material (made, NULL, TRUE, TRUE);
 				for (b = 0; b < LRG_AIR_N_BANDS; b++)

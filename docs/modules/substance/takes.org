@@ -218,7 +218,12 @@ materials: {weight: on, friction: on, impacts: on, sound: on, breaking: on, soak
 make -C examples build/release/examples/house && cd examples
 build/release/examples/house                      # what each thing says of itself
 build/release/examples/house --film house.mp4
+build/release/examples/house --play               # walk through it
 #+end_src
+
+=--play=: WASD and the mouse, =Shift= is faster; the left button shoots, the right one throws water, =F= holds a torch to what is before one, =M= switches all parts off and on. Below stands what the thing before one is made of.
+
+In the editor: =build/release/lrgeditor -l examples/data/house/house.rlevel=, then /Play/; one flies through it with the right button held and WASD, and the camera of the level stands in the corner by the window. A weight, a layer or a part changed there is in the next /Play/.
 
 ** Limits
 :PROPERTIES:
@@ -231,4 +236,5 @@ build/release/examples/house --film house.mp4
 - A thing in a fire is as warm as its face; a single board that burns on one side goes on, where a real one often goes out once its flame is alone; flames of different size are not told apart. What stands behind 12 mm of plaster never burns, where it is safe for some twenty minutes in life.
 - A blast digs into soil, bread and foam as the preset =dirt= lets it.
 - Holes in cloth of =cloth3d= are not made: put a thin panel there for what is shot at.
+- Fine smoke is in one box of the air. After a shot it stays where the shot hit for 20 s, and a fire elsewhere in the room has its flames only then.
 - Not asked at all: buildings made by =procgen=, 2D terrain and tile maps, steps of people.

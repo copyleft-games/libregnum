@@ -42,7 +42,7 @@ static const gchar *license_text =
 
 #define LEVEL      "data/house/house.rlevel"
 #define RATE       (LRG_AIR_PULSE_RATE)
-#define FULL_SCALE (130.0)          /* dB of a full sample, in all scenes */
+#define FULL_SCALE (131.0)          /* dB of a full sample, in all scenes */
 #define WIDE       (150.0)          /* and in the mixer, which cuts off what is louder */
 #define ROOM       (pow (10.0, 0.05 * (WIDE - FULL_SCALE)))
 #define SHOUT      (105.0)          /* dB at 1 m, the loudest of it */
@@ -684,9 +684,6 @@ feed_flames (House         *house,
 		for (i = 0; i < TONGUES; i++)
 			house->tongues[i] = lrg_air_smoke_add_source (air, middle, 0.045f, NULL, 0.0f, 0.0f);
 	}
-	/* the fine air goes to where it is needed: a shot had it last */
-	if (all->n > 0)
-		lrg_air_smoke_set_center (air, middle);
 	for (i = 0; i < TONGUES; i++)
 	{
 		const gdouble phase = 2.4 * i;
@@ -841,7 +838,7 @@ scene_fire (House *house)
 	say (house, 0, "A fire: the same torch all round dry pine, wet pine and brick");
 	say (house, 1, "Everything burns %.0f times as fast as in life.  Dry crate: %.1f kg, wet crate: %.1f kg; what lies beside it on the floor does not catch fire", FASTER, weighs (house, "Dry crate"),
 	     weighs (house, "Wet crate"));
-	return house->time < 18.0;
+	return house->time < 12.0;
 }
 
 /* "Hey!": a throat that opens and shuts @pitch times a second, and a mouth with resonances
@@ -972,24 +969,18 @@ scene_both (House *house)
 		(void) make_fire (house);
 	}
 	house->views[0].rule = FALSE;
-	if (t < 3.0)
+	/* the shot comes last: the fine air stays where one hit for 20 s, and the flames need it */
+	if (t < 5.5)
 	{
-		look (house, 1.95f, 1.52f, -1.75f, door->at[0], door->at[1], door->at[2], 34.0f);
-		house->ears[0] = 1.9f;
-		house->ears[1] = 1.6f;
-		house->ears[2] = 0.4f;
-		house->apart = TRUE;
-		if (house->next == 0 && t >= 0.8)
-		{
-			house->next++;
-			shoot (house, door->from, door->at);
-		}
-		say (house, 0, "The same level twice, the same things done to both: a shot at the door");
+		look (house, -0.15f, 1.05f, 2.05f, -0.45f, 0.45f, 0.1f, 54.0f);
+		if (t >= 0.6 && t < 1.4)
+			hold_torch (house, "Dry crate");
+		say (house, 0, "The same level twice, the same things done to both: a torch to the crate");
 	}
-	else if (t < 7.0)
+	else if (t < 9.5)
 	{
 		look (house, -0.3f, 1.15f, 2.55f, -0.45f, 0.45f, 1.2f, 66.0f);
-		if (house->next == 1 && t >= 3.6)
+		if (house->next == 0 && t >= 5.9)
 		{
 			house->next++;
 			for (i = 0; i < G_N_ELEMENTS (both); i++)
@@ -1005,10 +996,17 @@ scene_both (House *house)
 	}
 	else
 	{
-		look (house, -0.15f, 1.05f, 2.05f, -0.45f, 0.45f, 0.1f, 54.0f);
-		if (t >= 7.4 && t < 8.2)
-			hold_torch (house, "Dry crate");
-		say (house, 0, "The same level twice, the same things done to both: a torch to the crate");
+		look (house, 1.95f, 1.52f, -1.75f, door->at[0], door->at[1], door->at[2], 34.0f);
+		house->ears[0] = 1.9f;
+		house->ears[1] = 1.6f;
+		house->ears[2] = 0.4f;
+		house->apart = TRUE;
+		if (house->next == 1 && t >= 10.1)
+		{
+			house->next++;
+			shoot (house, door->from, door->at);
+		}
+		say (house, 0, "The same level twice, the same things done to both: a shot at the door");
 	}
 	burn_on (house);
 	return t < 12.0;
@@ -1030,13 +1028,13 @@ scene_off (House *house)
 	house->n_views = 2;
 	house->views[0].name = "materials: off";
 	house->views[1].name = "materials: on";
-	if (house->time < 3.0)
-		say (house, 1, "Left: a wall for bullets, as before there were materials.  Right: pine.  The left is heard on the left, the right on the right");
-	else if (house->time < 7.0)
+	if (house->time < 5.5)
+		say (house, 1, "Left: nobody told the fire what a crate is.  Right: it burns, %.0f times as fast as in life", FASTER);
+	else if (house->time < 9.5)
 		say (house, 1, "Left: each weighs 1 kg, and the wardrobe, lighter than the air in its place, hangs at the ceiling.  Right: %.1f, %.1f, %.1f and %.2f kg", weighs (house, "Falling crate"), weighs (house, "Falling tin"),
 		     weighs (house, "Falling brick"), weighs (house, "Falling ball"));
 	else
-		say (house, 1, "Left: nobody told the fire what a crate is.  Right: it burns, %.0f times as fast as in life", FASTER);
+		say (house, 1, "Left: a wall for bullets, as before there were materials.  Right: pine.  The left is heard on the left, the right on the right");
 	return on;
 }
 
