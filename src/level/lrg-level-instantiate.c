@@ -2089,6 +2089,28 @@ apply_project_physics (Instantiate3D *ctx)
 }
 
 /*
+ * apply_material_parts:
+ *
+ * What the project (`materials:` of project.ryaml) and the level say of the parts of
+ * the material system, before any entity asks (lrg_substance_part_is_on()).
+ */
+static void
+apply_material_parts (Instantiate3D *ctx,
+                      LrgLevel      *level)
+{
+	g_autofree gchar  *path = ctx->base_dir != NULL ? lrg_physics_settings_find_project (ctx->base_dir) : NULL;
+	LrgSubstanceParts *parts = lrg_level_get_material_parts (level);
+	g_autofree gchar  *text = lrg_substance_parts_get_text (parts);
+
+	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
+		path = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets), "project.ryaml", NULL);
+	_lrg_substance_parts_read_project (path);
+	/* one that says nothing leaves what another level of this world said */
+	if (*text != '\0')
+		_lrg_substance_parts_set_of_file (G_OBJECT (ctx->world), parts);
+}
+
+/*
  * apply_level_navigation:
  *
  * The level's `navigation:` block (0.9.0 M6), after the entities exist:
@@ -2272,6 +2294,7 @@ instantiate_level (LrgLevel              *level,
 	/* the project's physics settings before any body is made */
 	apply_project_physics (&ctx);
 	apply_project_weight (&ctx);
+	apply_material_parts (&ctx, level);
 
 	/* The level's implicit root is not an entity: its children are the
 	 * world's top-level entities. */
