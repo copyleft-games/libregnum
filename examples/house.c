@@ -42,7 +42,7 @@ static const gchar *license_text =
 
 #define LEVEL      "data/house/house.rlevel"
 #define RATE       (LRG_AIR_PULSE_RATE)
-#define FULL_SCALE (135.0)          /* dB of a full sample, in all scenes */
+#define FULL_SCALE (130.0)          /* dB of a full sample, in all scenes */
 #define WIDE       (150.0)          /* and in the mixer, which cuts off what is louder */
 #define ROOM       (pow (10.0, 0.05 * (WIDE - FULL_SCALE)))
 #define SHOUT      (105.0)          /* dB at 1 m, the loudest of it */
@@ -89,6 +89,8 @@ struct _House
 	guint                  next;         /* of what happens in it */
 	View                   views[2];
 	guint                  n_views;
+	gfloat                 ears[3];      /* where one hears it, when that is not at the first eye */
+	gboolean               apart;
 	gchar                  line[2][200];
 	LrgFailureMark         mark;         /* what the last bullet did */
 	LrgComponent          *panel;        /* whose */
@@ -290,6 +292,7 @@ look_with (House  *house,
 	memcpy (view->target, target, sizeof target);
 	view->fov = fov;
 	house->n_views = which + 1u;
+	house->apart = FALSE;
 }
 
 static void
@@ -406,6 +409,18 @@ scene_shots (House *house)
 	house->views[1].rule = TRUE;
 	house->views[1].axis = target->axis;
 	memcpy (house->views[1].at, target->there, sizeof target->there);
+	/* one looks through a glass, and stands three metres from it */
+	house->apart = TRUE;
+	{
+		gfloat  far = 0.0f;
+		guint   k;
+
+		for (k = 0; k < 3; k++)
+			far += (target->eye[k] - target->at[k]) * (target->eye[k] - target->at[k]);
+		for (k = 0; k < 3; k++)
+			house->ears[k] = target->at[k] + (target->eye[k] - target->at[k]) * 3.0f / sqrtf (far);
+		house->ears[1] = 1.65f;
+	}
 	if (house->next == 2u * i)
 	{
 		house->next++;
@@ -419,7 +434,7 @@ scene_shots (House *house)
 	}
 	say (house, 0, "A shot at %s", target->title);
 	if (!house->struck)
-		say (house, 1, "9 mm, %.1f g, 330 m/s; the pistol itself is not heard; the rule is in centimetres", 1000.0 * house->bullet);
+		say (house, 1, "9 mm, %.1f g, 330 m/s; heard from three metres, without the pistol itself; the rule is in centimetres", 1000.0 * house->bullet);
 	else if (house->mark.through)
 		say (house, 1, "%s: in with %.0f m/s, out with %.0f m/s; it cost %.0f J", way_of (&house->mark), sqrt (2.0 * house->came / house->bullet), house->mark.speed_out,
 		     house->came - 0.5 * house->bullet * house->mark.speed_out * house->mark.speed_out);
@@ -445,10 +460,10 @@ scene_fall (House *house)
 			lrg_entity3d_set_active (thing_of (house, falling[i]), TRUE);
 		}
 	if (house->time < 6.6)
-		look (house, 0.0f, 1.25f, 2.55f, 0.0f, 0.42f, 1.0f, 74.0f);
+		look (house, -0.05f, 1.35f, 2.55f, -0.05f, 0.40f, 0.95f, 82.0f);
 	else
 	{
-		look (house, 0.55f, 1.45f, 1.35f, -1.95f, 0.62f, -0.95f, 62.0f);
+		look (house, 1.55f, 1.35f, -0.55f, -2.1f, 0.72f, -0.95f, 58.0f);
 		if (house->time >= 7.0 && house->time < 7.3)
 		{
 			/* somebody leans on it from behind: about its lower edge in front, which stands
@@ -555,8 +570,9 @@ hear_water (House *house)
 		house->chance = g_rand_new_with_seed (11);
 		house->wet_id = lrg_air_sound_play_source (air, LRG_AUDIO_SOURCE (house->wet), 94.0f, middle);
 	}
-	/* a kilogram at five metres a second has 12.5 J */
-	bubbles = (guint) MIN (lost * 14.0, 60.0);
+	/* a kilogram at five metres a second has 12.5 J, and a tenth of a litre is some 3000
+	 * bubbles four millimetres wide */
+	bubbles = (guint) MIN (lost * 280.0, 600.0);
 	for (k = 0; k < bubbles; k++)
 	{
 		const gdouble u = g_rand_double (house->chance);
@@ -613,8 +629,8 @@ scene_splash (House *house)
 	}
 	hear_water (house);
 	say (house, 0, "A splash: a bucket over each");
-	say (house, 1, "Towel: %.2f kg, crate: %.1f kg; the towel was 0.30 kg.  In the air of the room so far: %.2f g of it", lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, "Towel", LRG_TYPE_WEIGHT_COMPONENT))),
-	     lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, "Wet crate", LRG_TYPE_WEIGHT_COMPONENT))), MAX (1000.0 * (vapour (house) - house->damp) * 6.0 * 2.6 * 5.1, 0.0));
+	say (house, 1, "Towel: %.2f kg, crate: %.1f kg; the towel was 0.30 kg.  In the air of the room so far: %.2f g", lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, "Towel", LRG_TYPE_WEIGHT_COMPONENT))),
+	     lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (part_of (house, "Wet crate", LRG_TYPE_WEIGHT_COMPONENT))), house->next > 0 ? MAX (1000.0 * (vapour (house) - house->damp) * 6.0 * 2.6 * 5.1, 0.0) : 0.0);
 	return house->time < 8.0;
 }
 
@@ -668,6 +684,9 @@ feed_flames (House         *house,
 		for (i = 0; i < TONGUES; i++)
 			house->tongues[i] = lrg_air_smoke_add_source (air, middle, 0.045f, NULL, 0.0f, 0.0f);
 	}
+	/* the fine air goes to where it is needed: a shot had it last */
+	if (all->n > 0)
+		lrg_air_smoke_set_center (air, middle);
 	for (i = 0; i < TONGUES; i++)
 	{
 		const gdouble phase = 2.4 * i;
@@ -956,6 +975,10 @@ scene_both (House *house)
 	if (t < 3.0)
 	{
 		look (house, 1.95f, 1.52f, -1.75f, door->at[0], door->at[1], door->at[2], 34.0f);
+		house->ears[0] = 1.9f;
+		house->ears[1] = 1.6f;
+		house->ears[2] = 0.4f;
+		house->apart = TRUE;
 		if (house->next == 0 && t >= 0.8)
 		{
 			house->next++;
@@ -1010,7 +1033,7 @@ scene_off (House *house)
 	if (house->time < 3.0)
 		say (house, 1, "Left: a wall for bullets, as before there were materials.  Right: pine.  The left is heard on the left, the right on the right");
 	else if (house->time < 7.0)
-		say (house, 1, "Left: each weighs 1 kg.  Right: %.1f, %.1f, %.1f and %.2f kg, and each sounds and bounces as what it is", weighs (house, "Falling crate"), weighs (house, "Falling tin"),
+		say (house, 1, "Left: each weighs 1 kg, and the wardrobe, lighter than the air in its place, hangs at the ceiling.  Right: %.1f, %.1f, %.1f and %.2f kg", weighs (house, "Falling crate"), weighs (house, "Falling tin"),
 		     weighs (house, "Falling brick"), weighs (house, "Falling ball"));
 	else
 		say (house, 1, "Left: nobody told the fire what a crate is.  Right: it burns, %.0f times as fast as in life", FASTER);
@@ -1231,18 +1254,20 @@ step (House *house)
 	gfloat facing[3] = { 0.0f, 0.0f, 0.0f };
 	gfloat was[3];
 
+	const gfloat *hears = house->apart ? house->ears : house->views[0].eye;
+
 	/* Who runs a metre in a frame has a storm in the ears.  A cut is no run: for one frame
 	 * the ears are far away, which is how the air knows that they were put somewhere else. */
 	lrg_entity3d_get_world_position (house->ear, was);
-	if (was[0] < 100.0f && fabsf (was[0] - house->views[0].eye[0]) + fabsf (was[1] - house->views[0].eye[1]) + fabsf (was[2] - house->views[0].eye[2]) > 0.3f)
+	if (was[0] < 100.0f && fabsf (was[0] - hears[0]) + fabsf (was[1] - hears[1]) + fabsf (was[2] - hears[2]) > 0.3f)
 	{
 		const gfloat away[3] = { 200.0f, 200.0f, 200.0f };
 
 		lrg_entity3d_set_position (house->ear, away);
 	}
 	else
-		lrg_entity3d_set_position (house->ear, house->views[0].eye);
-	facing[1] = atan2f (-(house->views[0].target[0] - house->views[0].eye[0]), -(house->views[0].target[2] - house->views[0].eye[2]));
+		lrg_entity3d_set_position (house->ear, hears);
+	facing[1] = atan2f (-(house->views[0].target[0] - hears[0]), -(house->views[0].target[2] - hears[2]));
 	lrg_entity3d_set_rotation_euler (house->ear, facing);
 	lrg_world3d_step (house->world, 1.0f / 60.0f);
 	house->time = ++house->frame / 60.0;

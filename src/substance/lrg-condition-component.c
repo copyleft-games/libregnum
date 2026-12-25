@@ -707,8 +707,22 @@ meet_air (LrgConditionComponent *self,
 	lrg_entity3d_get_world_position (entity, at);
 	if (!lrg_air_flow_sample (flow, at, &sample) || !(sample.temperature > 0.0f))
 		return;
-	drip (self, world, entity, dripped);
 	water = lrg_volatility_new_preset ("water");
+	{
+		/* A thing nobody is near is worked out from what is remembered of it, and that does not
+		 * say how much of it dripped: no more dries than such air takes from both its faces. */
+		const LrgCondition *thing = lrg_condition_store_look (self->store, self->id);
+		const gdouble       area = thing != NULL ? lrg_condition_get_area (thing) : 0.0;
+		const gdouble       speed = sqrt (sample.velocity[0] * sample.velocity[0] + sample.velocity[1] * sample.velocity[1] + sample.velocity[2] * sample.velocity[2]);
+		const gdouble       most = 2.0 * 2.0 * MAX (lrg_volatility_get_evaporation (water, sample.temperature, &sample, speed, sqrt (area)), 0.0) * area * MAX (since, 0.0);
+
+		if (dried > most)
+		{
+			dripped += dried - most;
+			dried = most;
+		}
+	}
+	drip (self, world, entity, dripped);
 	if (self->puddle > 0.0 && since > 0.0)
 	{
 		const gdouble area = self->puddle / (1000.0 * STANDS);

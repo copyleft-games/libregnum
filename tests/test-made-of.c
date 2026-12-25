@@ -788,6 +788,37 @@ test_dries (void)
 	physics_check ("materials", "Water that a towel lost to a shut room in 4 minutes", "what is not in it is in the air", "g", 1000.0 * (was - now), 1000.0 * (after - before), 100.0 * (was - now));
 }
 
+/* what runs out of a towel lies on the floor and is not in the air */
+static void
+test_drips (void)
+{
+	const gchar *air = "  - name: Air\n    transform: {location: [0, -0.5, 0]}\n    components:\n      - {type: air-flow3d, props: {size-x: 6, size-y: 4, size-z: 6, cell: 0.25, humidity: 0.4}}\n"
+	                   "  - name: Towel\n    transform: {location: [0, 1.9, 0]}\n    components:\n      - {type: cloth3d, props: {width: 0.6, height: 1.0, pin-edges: top}}\n"
+	                   "      - {type: weight3d, props: {made-of: cotton 0.9 mm}}\n";
+	g_autofree gchar      *walls = room (FALSE);
+	g_autofree gchar      *nodes = g_strconcat (air, walls, NULL);
+	g_autoptr(LrgWorld3D)  world = open_level ("materials: {soaking: on}", nodes);
+	const gfloat           in[3] = { 0.5f, 1.0f, 0.5f }, at[3] = { 0.3f, 1.5f, 0.0f };
+	LrgConditionComponent *towel;
+	LrgAirFlow            *flow;
+	LrgAirSample           sample;
+	gdouble                before, was, now;
+
+	run (world, 1.0);
+	towel = LRG_CONDITION_COMPONENT (lrg_entity3d_get_component (thing_of (world, "Towel"), LRG_TYPE_CONDITION_COMPONENT));
+	flow = lrg_air_flow_component_get_flow (lrg_air_flow_component_find (world));
+	g_assert_true (lrg_air_flow_sample (flow, in, &sample));
+	before = sample.content[LRG_AIR_WATER_VAPOUR] * 3.0 * 2.5 * 3.0;
+	was = lrg_condition_component_happen (towel, "water", at, 0.24, 0.5);
+	run (world, 20.0);
+	now = lrg_condition_get_added_mass (lrg_condition_component_get_condition (towel), 0.0);
+	g_assert_true (lrg_air_flow_sample (flow, in, &sample));
+	g_test_message ("%.0f g came, %.0f g are in it, %.2f g in the air", 1000.0 * was, 1000.0 * now, 1000.0 * (sample.content[LRG_AIR_WATER_VAPOUR] * 3.0 * 2.5 * 3.0 - before));
+	g_assert_cmpfloat (was - now, >, 0.05);
+	/* a square metre of wet cloth loses 1.6 g a minute (Rossi and others 2025); this has 0.6, and two faces */
+	g_assert_cmpfloat (sample.content[LRG_AIR_WATER_VAPOUR] * 3.0 * 2.5 * 3.0 - before, <, 0.003);
+}
+
 /* ==========================================================================
  * Coming back up
  * ========================================================================== */
@@ -1140,6 +1171,7 @@ main (int    argc,
 	g_test_add_func ("/made-of/fire-saved", test_fire_saved);
 	g_test_add_func ("/made-of/blows", test_blows);
 	g_test_add_func ("/made-of/dries", test_dries);
+	g_test_add_func ("/made-of/drips", test_drips);
 	g_test_add_func ("/made-of/bounce", test_bounce);
 	g_test_add_func ("/made-of/typed-touch", test_typed_touch);
 	g_test_add_func ("/made-of/fill", test_fill);
