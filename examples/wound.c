@@ -11,7 +11,9 @@
  * says otherwise.
  *
  *   wound                            what each shot does, as text
- *   wound --film FILE.mp4 --case a   one case as a film (a to e; f1 to f4: four floors)
+ *   wound --film FILE.mp4 --case a   one case as a film (a to e; f1 to f4: four floors;
+ *                                    g: a man who sinks down, h: trails, a hand and a body
+ *                                    that is dragged, i: the spatter against a wall)
  *   wound --picture NAME --case a --after "2,60,600" --view "near;far"
  */
 
@@ -75,6 +77,9 @@ static const Case cases[] = {
 	  { 0.42f, 0.10f, -0.50f }, { 0.0f, -0.04f, 0.0f }, { 2.4f, 1.15f, -1.9f }, { 0.0f, 0.86f, -0.15f }, 0.0f },
 };
 
+/* What a film shows besides the five shots. */
+typedef enum { ACT_NONE, ACT_FALL, ACT_TRAIL, ACT_SPATTER } Act;
+
 typedef struct
 {
 	LrgWorld3D             *world;
@@ -96,6 +101,9 @@ typedef struct
 	gdouble                 times;      /* how much faster than life blood goes */
 	GArray                 *ticks;      /* Tick: drops that landed */
 	gfloat                  ear[3];
+	Act                     act;
+	gfloat                  walked;     /* m along +x since the hit */
+	gboolean                dragged;
 } Scene;
 
 /* A drop that landed since the last picture. */
@@ -156,7 +164,12 @@ open_scene (Scene       *scene,
 	g_autofree gchar         *worn = g_strdup_printf ("data/wound/%s.outfit.yaml", which->outfit);
 	guint                     i;
 
-	memset (scene, 0, sizeof *scene);
+	{
+		const Act act = scene->act;
+
+		memset (scene, 0, sizeof *scene);
+		scene->act = act;
+	}
 	scene->which = which;
 	scene->world = lrg_world3d_new ();
 	scene->level = lrg_level_load_world3d (path, scene->world, error);
@@ -181,6 +194,8 @@ open_scene (Scene       *scene,
 	lrg_entity3d_add_component (scene->who, LRG_COMPONENT (scene->person));
 	lrg_entity3d_add_component (scene->who, LRG_COMPONENT (scene->wounds));
 	g_signal_connect (scene->wounds, "hit", G_CALLBACK (on_hit), scene);
+	if (scene->act == ACT_FALL || scene->act == ACT_TRAIL)
+		g_object_set (scene->wounds, "falls", TRUE, NULL);
 	g_object_set (scene->person, "wait", TRUE, NULL);
 	lrg_world3d_add_entity (scene->world, scene->who);
 	for (i = 0; i < 90; i++)
@@ -201,6 +216,32 @@ close_scene (Scene *scene)
 	g_clear_pointer (&scene->ticks, g_array_unref);
 }
 
+/* The person walks along +x while they bleed: the floor gets a trail of drops. */
+static void
+walk_on (Scene   *scene,
+         gdouble  seconds)
+{
+	const gfloat step = (gfloat) (0.9 * seconds);
+	gfloat       at[3];
+
+	lrg_entity3d_get_position (scene->who, at);
+	at[0] += step;
+	scene->walked += step;
+	lrg_entity3d_set_position (scene->who, at);
+}
+
+/* Somebody takes them by the wrists and pulls them over the tiles. */
+static void
+drag_on (Scene   *scene,
+         gdouble  seconds)
+{
+	gfloat at[3];
+
+	lrg_entity3d_get_position (scene->who, at);
+	at[0] -= (gfloat) (0.5 * seconds);
+	lrg_entity3d_set_position (scene->who, at);
+}
+
 /* The level goes on by @seconds; blood by @times as much: the factor of its part. */
 static void
 advance (Scene   *scene,
@@ -211,6 +252,10 @@ advance (Scene   *scene,
 		lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (scene->world)), "bleeding", times);
 	scene->times = times;
 	lrg_world3d_set_fixed_step (scene->world, (gfloat) seconds);
+	if (scene->hit && scene->act == ACT_TRAIL && !scene->dragged && scene->walked < 2.6f)
+		walk_on (scene, seconds);
+	else if (scene->dragged)
+		drag_on (scene, seconds);
 	lrg_world3d_step (scene->world, (gfloat) seconds);
 	if (scene->hit)
 		scene->since += seconds * times;
@@ -820,6 +865,136 @@ look_down (Scene *scene)
 	return camera;
 }
 
+/* On the man, wherever he is now: @near 0 from some metres, 1 close. */
+static LrgCamera3D *
+look_at_him (Scene   *scene,
+             gdouble  near_by)
+{
+	LrgCamera3D *camera = lrg_camera3d_new ();
+	const gfloat t = (gfloat) CLAMP (near_by, 0.0, 1.0);
+	gfloat       at[3] = { 0.0f, 0.9f, 0.0f };
+
+	if (!lrg_person_component_get_bone_position (scene->person, "hips", at))
+		(void) lrg_entity3d_get_position (scene->who, at);
+	/* a little above the hips, from the front and the person's left */
+	lrg_camera3d_set_position_xyz (camera, at[0] + 2.6f - 1.3f * t, 1.70f - 0.75f * t, at[2] - 1.5f + 0.7f * t);
+	lrg_camera3d_set_target_xyz (camera, at[0], MIN (at[1] + 0.25f, 1.1f), at[2]);
+	lrg_camera3d_set_fovy (camera, 36.0f);
+	return camera;
+}
+
+/* The man sinks down where he was hit, and the pool gathers where he lies. */
+static gboolean
+play_fall (Film        *film,
+           const Case  *which,
+           GError     **error)
+{
+	static const struct { guint frames; gdouble times; gdouble near_by; const gchar *how; } parts[] = {
+		{ 150, 1.0, 0.0, "Worked out: the blood. Animated: how he gives way at the hit" },
+		{ 300, 12.0, 0.0, "Worked out: the blood, and how he sinks as his strength goes: 2.3 l in 50 s" },
+		{ 240, 12.0, 0.6, "Worked out: that his legs still hold some of his weight on the way down" },
+		{ 330, 60.0, 0.0, "Worked out: where the pool gathers, which is where he lies" },
+		{ 240, 900.0, 0.0, "Worked out: the pool, which dries from its rim, turns brown and cracks" }
+	};
+	Scene scene;
+	guint i;
+	guint k;
+
+	scene.act = ACT_FALL;
+	if (!open_scene (&scene, which, "tile", error))
+		return FALSE;
+	find_aim (&scene);
+	fire (&scene);
+	for (i = 0; i < G_N_ELEMENTS (parts); i++)
+		for (k = 0; k < parts[i].frames; k++)
+		{
+			g_autoptr(LrgCamera3D) camera = look_at_him (&scene, parts[i].near_by);
+			g_autofree gchar      *pace = parts[i].times > 1.0 ? g_strdup_printf ("%.0f times as fast", parts[i].times) : g_strdup ("real speed");
+
+			advance (&scene, 1.0 / 60.0, parts[i].times);
+			if (film->passed >= film->last)
+				break;
+			shoot_frame (film, &scene, camera, 1.0 / 60.0, parts[i].times, pace, parts[i].how, k == 0);
+		}
+	close_scene (&scene);
+	return TRUE;
+}
+
+/* He goes on, drips as he goes, holds the wound, and is pulled away. */
+static gboolean
+play_trail (Film        *film,
+            const Case  *which,
+            GError     **error)
+{
+	Scene  scene;
+	guint  k;
+
+	scene.act = ACT_TRAIL;
+	if (!open_scene (&scene, which, "tile", error))
+		return FALSE;
+	find_aim (&scene);
+	fire (&scene);
+	for (k = 0; k < 1020; k++)
+	{
+		g_autoptr(LrgCamera3D) camera = NULL;
+		const gchar           *how = "Worked out: drops that fall while he goes, and the prints they leave";
+		gdouble                times = 6.0;
+
+		if (k == 330)
+			(void) lrg_wound_component_hold (scene.wounds, "hand.R", 0, 14000.0);
+		if (k == 660)
+		{
+			(void) lrg_wound_component_hold (scene.wounds, "hand.R", -1, 0.0);
+			scene.dragged = TRUE;
+		}
+		if (k >= 330 && k < 660)
+			how = "Worked out: a hand on the wound holds the blood back, and takes some with it";
+		else if (k >= 660)
+			how = "Worked out: what a body that is pulled over the tiles smears";
+		times = k < 330 ? 6.0 : k < 660 ? 3.0 : 2.0;
+		camera = look_at_him (&scene, k < 660 ? 0.75 : 0.0);
+		advance (&scene, 1.0 / 60.0, times);
+		if (film->passed >= film->last)
+			break;
+		shoot_frame (film, &scene, camera, 1.0 / 60.0, times, times > 1.0 ? "6 times as fast" : "real speed", how, k == 0 || k == 660);
+	}
+	close_scene (&scene);
+	return TRUE;
+}
+
+/* The wall behind him, slowly: what little comes out forward and back. */
+static gboolean
+play_spatter (Film        *film,
+              const Case  *which,
+              GError     **error)
+{
+	Scene scene;
+	guint k;
+
+	scene.act = ACT_SPATTER;
+	if (!open_scene (&scene, which, "tile", error))
+		return FALSE;
+	find_aim (&scene);
+	for (k = 0; k < 420; k++)
+	{
+		g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
+		const gdouble          tick = k < 300 ? 1.0 / 60.0 / 120.0 : 1.0 / 60.0;
+
+		lrg_camera3d_set_position_xyz (camera, scene.aim[0] - 0.9f, 1.55f, scene.aim[2] + 1.25f);
+		lrg_camera3d_set_target_xyz (camera, -2.45f, 1.30f, scene.aim[2] + 0.15f);
+		lrg_camera3d_set_fovy (camera, 32.0f);
+		if (k == 60)
+			fire (&scene);
+		advance (&scene, tick, 1.0);
+		if (film->passed >= film->last)
+			break;
+		shoot_frame (film, &scene, camera, tick, 1.0, k < 300 ? "slowed 120 times" : "real speed",
+		             "Worked out: the drops that fly, by the numbers of Comiskey, Yarin and Attinger 2017: few, fine, and not far", k == 0);
+	}
+	close_scene (&scene);
+	return TRUE;
+}
+
 static gboolean
 play_case (Film        *film,
            const Case  *which,
@@ -839,6 +1014,7 @@ play_case (Film        *film,
 	guint   k;
 	gdouble flown = 0.0;
 
+	scene.act = ACT_NONE;
 	if (!open_scene (&scene, which, floor, error))
 		return FALSE;
 	if (!short_one)
@@ -931,7 +1107,10 @@ make_film (const gchar *path,
 	const gchar       *join[] = { "ffmpeg", "-loglevel", "error", "-y", "-i", silent, "-i", heard, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
 	                              "-movflags", "+faststart", path, NULL };
 	const gboolean     all_floors = strlen (key) == 2 && key[0] == 'f' && key[1] >= '1' && key[1] <= '4';
-	const Case        *which = find_case (all_floors ? "a" : key);
+	const gboolean     fall = g_str_equal (key, "g");
+	const gboolean     trail = g_str_equal (key, "h");
+	const gboolean     spatter = g_str_equal (key, "i");
+	const Case        *which = find_case (all_floors ? "a" : fall || spatter ? "b" : trail ? "a" : key);
 	gint               status = 1;
 	Stage              stage;
 	Film               film;
@@ -952,7 +1131,10 @@ make_film (const gchar *path,
 	film.sound = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	film.coming = g_array_new (FALSE, TRUE, sizeof (gfloat));
 	film.pipe = popen (command, "w");
-	good = play_case (&film, which, all_floors ? floors[key[1] - '1'] : "tile", all_floors, &error);
+	good = fall ? play_fall (&film, which, &error)
+	       : trail ? play_trail (&film, which, &error)
+	       : spatter ? play_spatter (&film, which, &error)
+	       : play_case (&film, which, all_floors ? floors[key[1] - '1'] : "tile", all_floors, &error);
 	if (!good)
 		g_printerr ("wound: %s\n", error->message);
 	if (film.pipe != NULL)
@@ -995,7 +1177,7 @@ main (int   argc,
 		{ "from", 0, 0, G_OPTION_ARG_INT, &first, "First picture of a film that is made in parts", "N" },
 		{ "until", 0, 0, G_OPTION_ARG_INT, &last, "And the one after its last", "N" },
 		{ "picture", 'o', 0, G_OPTION_ARG_FILENAME, &picture, "Write pictures", "FILE" },
-		{ "case", 'c', 0, G_OPTION_ARG_STRING, &key, "Which shot: a to e; for a film also f1 to f4: four floors (default: a)", "KEY" },
+		{ "case", 'c', 0, G_OPTION_ARG_STRING, &key, "Which shot: a to e; for a film also f1 to f4 (four floors), g, h, i (default: a)", "KEY" },
 		{ "floor", 0, 0, G_OPTION_ARG_STRING, &floor, "tile, wood, carpet or soil (default: tile)", "NAME" },
 		{ "view", 0, 0, G_OPTION_ARG_STRING, &view, "near, far, or eye and target as six numbers; more with ; between", "VIEW" },
 		{ "after", 0, 0, G_OPTION_ARG_STRING, &after, "Seconds after the hit, one or more: 2,60,600; below 0: before it", "S" },
