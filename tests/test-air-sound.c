@@ -1703,6 +1703,58 @@ test_far_ways (void)
 	g_assert_false (lrg_air_paths_find (paths, shut_in, &path));
 }
 
+/* From further away than a sound can be late, and nearer again: it is faint, and
+ * what is read stays inside of what is kept of it.  When it starts to move
+ * decides which part of that is at hand, so there are many moments. */
+static void
+test_too_far (void)
+{
+	static const gfloat cases[3][2] = { { 400.0f, 80.0f }, { 600.0f, 250.0f }, { 1000.0f, 300.0f } };     /* m, m/s */
+	const gfloat        listener[3] = { 0.0f, 1.6f, 0.0f };
+	gfloat              tone[240];
+	guint               c;
+	guint               start;
+	guint               i;
+
+	for (i = 0; i < 240; i++)
+		tone[i] = 10.0f * (gfloat) sin (2.0 * G_PI * i / 240.0);
+	for (c = 0; c < G_N_ELEMENTS (cases); c++)
+	{
+		gfloat peak = 0.0f;
+
+		for (start = 0; start < 48; start++)
+		{
+			g_autoptr(LrgAirSound) sound = lrg_air_sound_new (RATE, 2);
+			gfloat                 at[3] = { 0.0f, 1.6f, -cases[c][0] };
+			guint                  id;
+			guint                  frame;
+
+			lrg_air_sound_set_offline (sound, TRUE);
+			lrg_air_sound_set_ears (sound, LRG_AIR_EARS_POINT);
+			lrg_air_sound_set_listener (sound, listener, NULL, NULL);
+			id = lrg_air_sound_play (sound, tone, 240, TRUE, at);
+			for (frame = 0; frame < start + 30u; frame++)
+			{
+				gfloat out[800] = { 0.0f };
+
+				if (frame > start)
+					at[2] += cases[c][1] / 60.0f;
+				lrg_air_sound_move (sound, id, at, NULL);
+				lrg_air_sound_update (sound);
+				lrg_air_sound_render_pressure (sound, out, 800, 1);
+				for (i = 0; i < 800; i++)
+				{
+					g_assert_true (isfinite (out[i]));
+					peak = MAX (peak, fabsf (out[i]));
+				}
+			}
+		}
+		g_test_message ("from %.0f m at %.0f m/s: %.4f Pa at most", (gdouble) cases[c][0], (gdouble) cases[c][1], (gdouble) peak);
+		/* 10 Pa at 1 m, never nearer than 270 m */
+		g_assert_cmpfloat (peak, <, 0.05f);
+	}
+}
+
 /* Ears: later by Woodworth's way round the head, duller by its shadow, and
  * the same in front. */
 static void
@@ -2879,6 +2931,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/pitch", test_pitch);
 	g_test_add_func ("/air-sound/steady-pitch", test_steady_pitch);
 	g_test_add_func ("/air-sound/far-ways", test_far_ways);
+	g_test_add_func ("/air-sound/too-far", test_too_far);
 	g_test_add_func ("/air-sound/ears", test_ears);
 	g_test_add_func ("/air-sound/no-clicks", test_no_clicks);
 	g_test_add_func ("/air-sound/many", test_many);

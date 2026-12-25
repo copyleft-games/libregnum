@@ -736,9 +736,13 @@ read_line (const LrgAirSound *self,
 {
 	/* the first sample of this block is this far behind what is written */
 	const gdouble start = (gdouble) self->line_size + voice->written - AIR_BLOCK;
-	const gdouble step = 1.0 - ((gdouble) to - from) / AIR_BLOCK;
 	const gdouble most = (gdouble) self->line_size - 2.0 * AIR_BLOCK;
-	gdouble       at = start - CLAMP ((gdouble) from, (gdouble) TAPS, most);
+	/* both ends: from further away than the line is long to nearer, @to alone
+	 * would lead out of it */
+	const gdouble begins = CLAMP ((gdouble) from, (gdouble) TAPS, most);
+	const gdouble ends = CLAMP ((gdouble) to, (gdouble) TAPS, most);
+	const gdouble step = 1.0 - (ends - begins) / AIR_BLOCK;
+	gdouble       at = start - begins;
 	guint         i;
 
 	for (i = 0; i < AIR_BLOCK; i++, at += step)
