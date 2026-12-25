@@ -1,0 +1,12 @@
+# hall-dado.shape.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its tiles.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [27.6, 1.85, 0.14], location: [0.8, 0.675, -2.73]}
+    - {type: box, size: [5.6, 1.85, 0.14], location: [21.2, 0.675, -2.73]}

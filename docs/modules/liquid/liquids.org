@@ -47,6 +47,7 @@ main (void)
 | =lava= | 2650 | 247000 | 350 | basalt without crystals |
 | =tar= | 1000 | 160000 | 30 | bitumen 70/100 |
 | =chocolate= | 1250 | 2000 | 34 | melted, for coating; stands 10 Pa before it flows |
+| =crude-oil= | 860 | 10 | 28 | a medium one |
 
 ** Warmer and colder
 :PROPERTIES:

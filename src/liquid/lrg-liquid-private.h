@@ -13,6 +13,7 @@
 #include <math.h>
 
 #include "lrg-liquid.h"
+#include "lrg-liquid-field.h"
 #include "lrg-liquid-matter.h"
 
 G_BEGIN_DECLS
@@ -123,6 +124,25 @@ G_GNUC_INTERNAL void        _lrg_liquid_bubbles_move_fire (struct _LrgLiquidBubb
                                                            const gfloat             *point);
 G_GNUC_INTERNAL void        _lrg_liquid_bubbles_set_power (struct _LrgLiquidBubbles *self,
                                                            gdouble                   power);
+
+/* What a field was told that something takes of it. */
+typedef struct
+{
+	LrgLiquidField *field;       /* not owned; NULL for none */
+	gfloat          last[3];     /* where */
+	gfloat          radius;
+	gdouble         volume;      /* m3 */
+} LiquidRoom;
+
+/* Tells @field that something of @radius takes @volume at @at now and pushes with @impulse
+ * (may be NULL), and the one it was in before that it does no more. */
+G_GNUC_INTERNAL void        _lrg_liquid_room_tell  (LiquidRoom     *self,
+                                                    LrgLiquidField *field,
+                                                    const gfloat   *at,
+                                                    gfloat          radius,
+                                                    const gfloat   *impulse,
+                                                    gdouble         volume);
+G_GNUC_INTERNAL void        _lrg_liquid_room_leave (LiquidRoom     *self);
 
 /* FALSE when one of the three is not finite. */
 static inline gboolean

@@ -13,6 +13,7 @@ Liquids that behave: things float, sink and roll upright, floors flood through w
 - [[file:particles.org][Splashes, jets, glasses]]: =LrgLiquidParticles= and =LrgLiquidRenderer=
 - [[file:sound.org][Sound, bubbles, heat, hearing under water]]: =LrgLiquidSound=, =LrgLiquidBubbles=, =LrgLiquidBubblesComponent=
 - [[file:mixing.org][Several liquids, heat, salt, dye and mud]]: layers, blends, cooling, a film of oil: =LrgLiquidMatter=
+- [[file:../bond/index.org][Joined to the air]]: trapped air, pipes and tanks, evaporation, burning oil
 - [[file:liquids.org][Which liquids there are]]: =LrgLiquid= and the laws that follow from it
 
 *Headers* - =liquid/*.h= (through =<libregnum.h>=)

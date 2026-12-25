@@ -23,6 +23,7 @@
 #include "lrg-air-devices.h"
 #include "lrg-air-gun-component.h"
 #include "lrg-air-pane-component-private.h"
+#include "../bond/lrg-bond-component.h"
 #include "lrg-air-report-private.h"
 #include "lrg-air-smoke-component.h"
 #include "lrg-air-surface-component.h"
@@ -86,6 +87,7 @@ lrg_air_finding_kind_get_type (void)
 			{ LRG_AIR_FINDING_TOO_LARGE, "LRG_AIR_FINDING_TOO_LARGE", "too-large" },
 			{ LRG_AIR_FINDING_SILENT, "LRG_AIR_FINDING_SILENT", "silent" },
 			{ LRG_AIR_FINDING_NOT_CLOSED, "LRG_AIR_FINDING_NOT_CLOSED", "not-closed" },
+			{ LRG_AIR_FINDING_NOT_JOINED, "LRG_AIR_FINDING_NOT_JOINED", "not-joined" },
 			{ 0, NULL, NULL }
 		};
 
@@ -597,6 +599,52 @@ check_panes (LrgAirReport *self,
 	}
 }
 
+/* Vessels, pipes and what else needs an LrgBondComponent. */
+static void
+check_bond (LrgAirReport *self,
+            LrgWorld3D   *world)
+{
+	static GType (*const types[]) (void) = {
+		lrg_vessel_component_get_type, lrg_pipe_component_get_type, lrg_hatch_component_get_type, lrg_dew_component_get_type,
+		lrg_bond_source_component_get_type
+	};
+	const gboolean       joined = lrg_bond_component_find (world) != NULL;
+	g_autoptr(GPtrArray) pipes = lrg_world3d_get_components_of_type (world, LRG_TYPE_PIPE_COMPONENT);
+	guint                need = 0;
+	guint                i;
+	guint                k;
+
+	for (k = 0; k < G_N_ELEMENTS (types) && !joined; k++)
+	{
+		g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, types[k] ());
+
+		need += all->len;
+	}
+	if (need > 0)
+		found (self, LRG_AIR_FINDING_NOT_JOINED, TRUE, NULL, self->min,
+		       "%u things here (vessels, pipes, hatches, panes, spills) join air and liquid, and the level has no bond3d that does it.", need);
+	for (i = 0; i < pipes->len; i++)
+	{
+		LrgEntity3D *entity = lrg_component_get_entity (g_ptr_array_index (pipes, i));
+
+		if (entity == NULL || !lrg_component_get_enabled (g_ptr_array_index (pipes, i)))
+			continue;
+		for (k = 0; k < 2; k++)
+		{
+			g_autofree gchar *name = NULL;
+			LrgEntity3D      *end;
+
+			g_object_get (g_ptr_array_index (pipes, i), k == 0 ? "from" : "to", &name, NULL);
+			if (name == NULL || *name == '\0')
+				continue;
+			end = lrg_world3d_find_by_name (world, name);
+			if (end == NULL || lrg_entity3d_get_component (end, LRG_TYPE_VESSEL_COMPONENT) == NULL)
+				found (self, LRG_AIR_FINDING_NOT_JOINED, TRUE, entity, NULL,
+				       "The pipe \"%s\" %s in \"%s\", and there is no vessel of that name.", name_of (entity), k == 0 ? "begins" : "ends", name);
+		}
+	}
+}
+
 static gint
 serious_first (gconstpointer a,
                gconstpointer b)
@@ -684,6 +732,7 @@ lrg_air_report_new (LrgWorld3D    *world,
 		check_panes (self, world);
 	}
 	check_materials (self);
+	check_bond (self, world);
 	g_ptr_array_sort (self->findings, serious_first);
 	return self;
 }

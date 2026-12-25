@@ -94,6 +94,12 @@ In play mode, *Slice* shows pressure, wind, temperature, smoke or one gas on a p
 | Smoke | =air-smoke3d= | half a gram of soot a second |
 | Liquid (flowing) | =liquid3d= | the box in which water flows |
 | Tap, Drain | =liquid-source3d= | 0.2 l/s; takes 1 l/s |
+| Air and Liquid Joined | =bond3d= | everything below needs one ([[file:../modules/bond/level.org][what they do]]) |
+| Tank with Water, Diving Bell, Kettle | =vessel3d= | closed; open below; 2 kW |
+| Pipe, Pump | =pipe3d= | name the vessels it begins and ends in; 2 l/s, 20 m high |
+| Water on a Door | =hatch3d= | what water presses on it |
+| Pane that Steams Up | =dew3d= | single glass |
+| Leak under Water, Burning Oil | =bond-source3d= | 2 g/s of propane; 20 kg that burn |
 
 ** Inspector: units, presets, warnings
 :PROPERTIES:
@@ -118,6 +124,7 @@ What *Check* finds stands on the component it concerns too:
 | =too-large= | more cells than a bake has memory for: a smaller box or larger cells |
 | =silent= | a source has no =air-level= |
 | =not-closed= | the same air is on both sides of a pane, so nothing can press on it, or there is a gap beside it: a frame that is only drawn, say. Fill it with something solid |
+| =not-joined= | vessels, pipes and spills in a level without a =bond3d=, or a pipe to a vessel that is not there |
 
 ** Handles
 :PROPERTIES:

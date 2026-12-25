@@ -60,7 +60,18 @@ static const EditorAirItem items[] = {
 	{ "-", NULL, NULL, NULL },
 	{ "liquid", "Liquid (flowing)", "Water", "A box in which water flows over floors and down stairs" },
 	{ "liquid-tap", "Tap", "Tap", "0.2 litres a second" },
-	{ "liquid-drain", "Drain", "Drain", "Takes a litre a second away" }
+	{ "liquid-drain", "Drain", "Drain", "Takes a litre a second away" },
+	{ "-", NULL, NULL, NULL },
+	{ "bond", "Air and Liquid Joined", "Bond", "Trapped air, floods that push it out, evaporation: everything below needs one" },
+	{ "vessel-tank", "Tank with Water", "Tank", "Closed, half full" },
+	{ "vessel-bell", "Diving Bell", "Bell", "Open below: its air holds the water back" },
+	{ "vessel-kettle", "Kettle", "Kettle", "Two litres on 2 kW" },
+	{ "pipe", "Pipe", "Pipe", "From here to a point beside it; each end in a vessel or in what is there" },
+	{ "pipe-pump", "Pump", "Pump", "Two litres a second, 20 m high" },
+	{ "hatch", "Water on a Door", "Hatch", "A door that water presses on" },
+	{ "dew", "Pane that Steams Up", "Pane", "Single glass that becomes white with dew" },
+	{ "bubbles", "Leak under Water", "Bubbles", "Propane that comes up in bubbles" },
+	{ "spill", "Burning Oil", "Oil", "20 kg of crude oil, on a floor or on water, that burns" }
 };
 
 static const Recipe recipes[] = {
@@ -80,7 +91,18 @@ static const Recipe recipes[] = {
 	{ "air-smoke", 0.1f, "air-smoke3d:soot=0.5;watts=500", { 0 }, { 0 } },
 	{ "liquid", 1.5f, "liquid3d:liquid=water;size-x=10;size-y=4;size-z=10;cell=0.25", { 0 }, { 0 } },
 	{ "liquid-tap", 1.0f, "liquid-source3d:rate=0.0002;radius=0.01", { 0 }, { 0 } },
-	{ "liquid-drain", 0.0f, "liquid-source3d:rate=-0.001;radius=0.1", { 0 }, { 0 } }
+	{ "liquid-drain", 0.0f, "liquid-source3d:rate=-0.001;radius=0.1", { 0 }, { 0 } },
+	{ "bond", 0.0f, "bond3d:", { 0 }, { 0 } },
+	{ "vessel-tank", 0.0f, "vessel3d:area=1;height=1.5;fill=0.75|air-surface3d:solid=FALSE", { 0.564f, -1.0f, 1.5f }, { 0.55f, 0.65f, 0.72f, 0.35f } },
+	{ "vessel-bell", 0.0f, "vessel3d:area=2;height=2.2;open-bottom=TRUE|air-surface3d:solid=FALSE", { 0.798f, -1.0f, 2.2f }, { 0.75f, 0.62f, 0.30f, 0.5f } },
+	{ "vessel-kettle", 0.9f, "vessel3d:area=0.025;height=0.18;fill=0.08;watts=2000;open-top=TRUE|air-surface3d:solid=FALSE", { 0.089f, -1.0f, 0.18f },
+	  { 0.7f, 0.7f, 0.72f, 1.0f } },
+	{ "pipe", 1.0f, "pipe3d:diameter=0.05;to-x=2", { 0 }, { 0 } },
+	{ "pipe-pump", 0.2f, "pipe3d:diameter=0.05;to-y=3;check=TRUE;pump-pressure=2e5;pump-flow=0.002", { 0 }, { 0 } },
+	{ "hatch", 1.0f, "hatch3d:size-x=0.9;size-y=2;size-z=0.05", { 0.9f, 2.0f, 0.05f }, { 0.5f, 0.52f, 0.5f, 1.0f } },
+	{ "dew", 1.5f, "dew3d:area=1", { 1.0f, 1.0f, 0.01f }, { 0.75f, 0.87f, 0.92f, 0.25f } },
+	{ "bubbles", 0.0f, "bond-source3d:what=propane;rate=2;bubble=0.006", { 0 }, { 0 } },
+	{ "spill", 0.1f, "bond-source3d:what=crude-oil;mass=20;lit=TRUE", { 0 }, { 0 } }
 };
 
 const EditorAirItem *
@@ -515,8 +537,63 @@ static const EditorAirField fields[] = {
 	{ "liquid-particles3d", "wall-temperature", "Walls (K)", "Heat", "range:0,3000,1" },
 	{ "liquid-particles3d", "wall-transfer", "Into walls (W/m\302\262K)", "Heat", "range:0,10000,10" },
 	{ "liquid-particles3d", "smoothing", "Smooth over (cells)", "Look", "range:0,20,0.1" },
-	{ "liquid-particles3d", "foam", "Foam", "Look", "range:0,1,0.05" }
+	{ "liquid-particles3d", "foam", "Foam", "Look", "range:0,1,0.05" },
+	{ "bond3d", "push-bodies", "Presses on hatches, carries bells", "Bond", NULL },
+	{ "bond3d", "sounds", "Bubbles and leaks are heard", "Bond", NULL },
+	{ "vessel3d", "area", "Across (m\302\262)", "Vessel", "range:0.0001,1000000,0.01" },
+	{ "vessel3d", "height", "Height inside (m)", "Vessel", "range:0.001,10000,0.05" },
+	{ "vessel3d", "open-top", "No lid", "Vessel", NULL },
+	{ "vessel3d", "open-bottom", "No bottom (a bell)", "Vessel", NULL },
+	{ "vessel3d", "wall", "Through its wall (W/(m\302\262 K))", "Vessel", "range:0,100000,0.5" },
+	{ "vessel3d", "carries", "Its body has weight and lift", "Vessel", NULL },
+	{ "vessel3d", "liquid", "Liquid", "At the start", LIQUIDS },
+	{ "vessel3d", "fill", "Filled up to (m)", "At the start", "range:0,10000,0.05" },
+	{ "vessel3d", "temperature", "Of the liquid (K)", "At the start", "range:100,3000,1" },
+	{ "vessel3d", "gas", "Gas over it", "At the start", GASES },
+	{ "vessel3d", "pressure", "Pressure, absolute (Pa, -1: as around)", "At the start", "range:-1,1000000000,1000" },
+	{ "vessel3d", "shows", "Entity that is the liquid", "Look", NULL },
+	{ "vessel3d", "watts", "Burner (W)", "Heat", "range:-1000000000,1000000000,100" },
+	{ "pipe3d", "from", "Begins in the vessel (name)", "Ends", NULL },
+	{ "pipe3d", "to", "Ends in the vessel (name)", "Ends", NULL },
+	{ "pipe3d", "to-x", "End x (m from here)", "Ends", "range:-100000,100000,0.1" },
+	{ "pipe3d", "to-y", "End y (m from here)", "Ends", "range:-100000,100000,0.1" },
+	{ "pipe3d", "to-z", "End z (m from here)", "Ends", "range:-100000,100000,0.1" },
+	{ "pipe3d", "diameter", "Across (m)", "Pipe", "range:0.0001,100,0.005" },
+	{ "pipe3d", "length", "Length (m, 0: straight)", "Pipe", "range:0,1000000,0.5" },
+	{ "pipe3d", "crest", "Goes over (m above its higher end)", "Pipe", "range:0,10000,0.1" },
+	{ "pipe3d", "tall", "Height of a hole in a wall (m)", "Pipe", "range:0,100,0.05" },
+	{ "pipe3d", "roughness", "Roughness (m)", "Pipe", "range:0,0.1,0.00001" },
+	{ "pipe3d", "loss", "Loss of bends (0: usual)", "Pipe", "range:0,1000000,0.5" },
+	{ "pipe3d", "primed", "Full at the start", "Pipe", NULL },
+	{ "pipe3d", "open", "Valve (0 to 1)", "Valve and pump", "range:0,1,0.05" },
+	{ "pipe3d", "check", "One way only", "Valve and pump", NULL },
+	{ "pipe3d", "pump-pressure", "Pump stalls at (Pa, 0: none)", "Valve and pump", "range:0,1000000000,1000" },
+	{ "pipe3d", "pump-flow", "Pump moves (m\302\263/s)", "Valve and pump", "range:0,1000000,0.0001" },
+	{ "hatch3d", "size-x", "Width (m)", "Hatch", "range:0.01,1000,0.05" },
+	{ "hatch3d", "size-y", "Height (m)", "Hatch", "range:0.01,1000,0.05" },
+	{ "hatch3d", "size-z", "Thickness (m)", "Hatch", "range:0,100,0.01" },
+	{ "dew3d", "area", "Area (m\302\262)", "Pane", "range:0.0001,100000,0.1" },
+	{ "dew3d", "conductance", "Through the pane (W/(m\302\262 K))", "Pane", "range:0,1000000,1" },
+	{ "dew3d", "capacity", "Warms with (J/(m\302\262 K))", "Pane", "range:1,1000000000,100" },
+	{ "dew3d", "depth", "Air on both sides at (m)", "Pane", "range:0.01,100,0.05" },
+	{ "dew3d", "show", "Seen on the mesh", "Pane", NULL },
+	{ "bond-source3d", "what", "Gas or liquid", "Leak", "enum-strings:air,propane,methane,oxygen,carbon-dioxide,helium,water,oil,petrol,ethanol,crude-oil" },
+	{ "bond-source3d", "mass", "At the start (kg)", "Leak", "range:0,100000000,0.1" },
+	{ "bond-source3d", "rate", "Goes on (g/s)", "Leak", "range:0,1000000000,0.1" },
+	{ "bond-source3d", "temperature", "Temperature (K)", "Leak", "range:50,3000,1" },
+	{ "bond-source3d", "bubble", "Bubbles across (m)", "Leak", "range:0.00001,1,0.001" },
+	{ "bond-source3d", "lit", "A flame is held to it", "Leak", NULL },
+	{ "bond-source3d", "shows", "Entity that is the slick", "Look", NULL },
+	{ "bond-source3d", "flames", "Entity that is there while it burns", "Look", NULL }
 };
+
+gboolean
+editor_air_is_type (const gchar *type)
+{
+	static const gchar *const others[] = { "audio-source", "bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d", NULL };
+
+	return type != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid") || g_strv_contains (others, type));
+}
 
 const EditorAirField *
 editor_air_field (const gchar *type,
@@ -553,7 +630,7 @@ editor_air_field_hint (const EditorAirField *field)
 	}
 	else
 		return g_strdup ("enum-strings:air,nitrogen,oxygen,carbon-dioxide,water-vapour,carbon-monoxide,methane,propane,hydrogen-sulphide,"
-		                 "chlorine,helium");
+		                 "chlorine,helium,petrol-vapour,ethanol-vapour");
 	list = g_strjoinv (",", (gchar **) names);
 	return g_strconcat ("enum-strings:", list, NULL);
 }
@@ -616,7 +693,23 @@ static const EditorAirPreset presets[] = {
 	{ "liquid-source3d", "Heating coil 2 kW", "rate=0;radius=0.1;heat=2000" },
 	{ "liquid-particles3d", "Aquarium", "liquid=water;size-x=1;size-y=0.6;size-z=0.5;fill=0.5;cell=0.02;max-particles=300000" },
 	{ "liquid-particles3d", "Jar of honey", "liquid=honey;size-x=0.12;size-y=0.12;size-z=0.12;fill=0.06;cell=0.004" },
-	{ "liquid-particles3d", "Lava that sets", "liquid=lava;size-x=4;size-y=2;size-z=4;cell=0.05;air-transfer=30;wall-transfer=300;temperature=1450" }
+	{ "liquid-particles3d", "Lava that sets", "liquid=lava;size-x=4;size-y=2;size-z=4;cell=0.05;air-transfer=30;wall-transfer=300;temperature=1450" },
+	{ "vessel3d", "Kettle on a stove", "area=0.025;height=0.18;fill=0.08;watts=2000;open-top=TRUE" },
+	{ "vessel3d", "Oil drum, full", "area=0.26;height=0.85;fill=0.8;liquid=petrol" },
+	{ "vessel3d", "Pressure tank (water, 4 bar)", "area=0.2;height=1.2;fill=0.8;pressure=400000" },
+	{ "vessel3d", "Diving bell", "area=2;height=2.2;open-bottom=TRUE" },
+	{ "vessel3d", "Glass upside down", "area=0.003;height=0.12;open-bottom=TRUE" },
+	{ "vessel3d", "Pan of hot oil", "area=0.05;height=0.08;fill=0.02;liquid=oil;temperature=450;watts=2000;open-top=TRUE" },
+	{ "pipe3d", "Garden hose", "diameter=0.0127;roughness=0.0000015" },
+	{ "pipe3d", "Siphon", "diameter=0.02;crest=0.5;primed=TRUE" },
+	{ "pipe3d", "Bilge pump", "diameter=0.025;check=TRUE;pump-pressure=40000;pump-flow=0.001" },
+	{ "pipe3d", "Fire main, iron", "diameter=0.1;roughness=0.00026" },
+	{ "dew3d", "Single glass", "conductance=250;capacity=7500" },
+	{ "dew3d", "Double glazing", "conductance=3;capacity=7500" },
+	{ "dew3d", "Mirror on a wall", "conductance=2;capacity=10000" },
+	{ "bond-source3d", "Gas pipe under water", "what=methane;rate=10;bubble=0.01" },
+	{ "bond-source3d", "Diver who breathes out", "what=air;rate=0.5;bubble=0.02" },
+	{ "bond-source3d", "Burning petrol (5 l)", "what=petrol;mass=3.7;lit=TRUE" }
 };
 
 const EditorAirPreset *
@@ -1069,7 +1162,7 @@ editor_air_is_part (LrgNode *node)
 	{
 		const gchar *type = lrg_component_desc_get_type_name (g_ptr_array_index (components, i));
 
-		if (type != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid")) && strcmp (type, "air-surface3d") != 0)
+		if (editor_air_is_type (type) && strcmp (type, "air-surface3d") != 0 && strcmp (type, "audio-source") != 0)
 			return TRUE;
 	}
 	return FALSE;
@@ -1238,6 +1331,122 @@ draw_part (LrgComponentDesc *desc,
 		ring (draw, p->at, p->up, (gfloat) editor_air_number (desc, "radius"), &c);
 		arrow (draw, p->at, p->up, 0.5f, &c);
 	}
+	else if (strcmp (type, "vessel3d") == 0)
+	{
+		const GrlColor c = tint (90, 200, 230, selected);
+		const GrlColor w = tint (60, 110, 255, selected);
+		const gfloat   r = sqrtf ((gfloat) (editor_air_number (desc, "area") / G_PI));
+		const gfloat   high = (gfloat) editor_air_number (desc, "height");
+		const gfloat   fill = MIN ((gfloat) editor_air_number (desc, "fill"), high);
+		gfloat         q[3];
+		guint          i;
+
+		/* it stands upright whatever its node does */
+		if (editor_air_number (desc, "open-bottom") == 0.0)
+			ring (draw, p->at, upward, r, &c);
+		along (p->at, upward, high, q);
+		if (editor_air_number (desc, "open-top") == 0.0)
+			ring (draw, q, upward, r, &c);
+		for (i = 0; i < 4; i++)
+		{
+			gfloat     a[3] = { p->at[0], p->at[1], p->at[2] };
+			gfloat     b[3];
+			GrlVector3 va;
+			GrlVector3 vb;
+
+			a[i / 2u * 2u] += i & 1u ? r : -r;
+			along (a, upward, high, b);
+			va = vec (a);
+			vb = vec (b);
+			lrg_debug_draw_line (draw, &va, &vb, &c, 0.0f);
+		}
+		if (fill > 0.0f)
+		{
+			along (p->at, upward, fill, q);
+			ring (draw, q, upward, 0.98f * r, &w);
+		}
+		if (selected)
+			label (draw, p->at, &c, "%.3g l, %.3g l of %s", 1e3 * editor_air_number (desc, "area") * (gdouble) high,
+			       1e3 * editor_air_number (desc, "area") * (gdouble) fill, word_of (desc, "liquid", "water"));
+	}
+	else if (strcmp (type, "pipe3d") == 0)
+	{
+		const GrlColor c = tint (90, 200, 230, selected);
+		const gfloat   crest = (gfloat) editor_air_number (desc, "crest");
+		const gfloat   r = 0.5f * (gfloat) editor_air_number (desc, "diameter");
+		const gfloat   way[3] = { (gfloat) editor_air_number (desc, "to-x"), (gfloat) editor_air_number (desc, "to-y"),
+			                      (gfloat) editor_air_number (desc, "to-z") };
+		gfloat         point[4][3];
+		gfloat         ahead[3];
+		gfloat         far = 0.0f;
+		guint          i;
+		guint          k;
+
+		for (k = 0; k < 3; k++)
+		{
+			point[0][k] = p->at[k];
+			point[3][k] = p->at[k] + p->m[k] * way[0] + p->m[4u + k] * way[1] + p->m[8u + k] * way[2];
+			ahead[k] = point[3][k] - point[0][k];
+			far += ahead[k] * ahead[k];
+		}
+		far = sqrtf (far);
+		memcpy (point[1], point[0], sizeof point[1]);
+		memcpy (point[2], point[3], sizeof point[2]);
+		if (crest > 0.0f)
+			point[1][1] = point[2][1] = MAX (point[0][1], point[3][1]) + crest;
+		for (i = 0; i < 3; i++)
+		{
+			GrlVector3 a = vec (point[i]);
+			GrlVector3 b = vec (point[i + 1u]);
+
+			lrg_debug_draw_line (draw, &a, &b, &c, 0.0f);
+		}
+		for (k = 0; k < 3 && far > 1e-4f; k++)
+			ahead[k] /= far;
+		if (far > 1e-4f)
+		{
+			ring (draw, point[0], ahead, MAX (r, 0.03f), &c);
+			ring (draw, point[3], ahead, MAX (r, 0.03f), &c);
+			along (point[3], ahead, -0.3f, point[1]);
+			arrow (draw, point[1], ahead, 0.3f, &c);
+		}
+		if (selected)
+			label (draw, p->at, &c, "%s \342\206\222 %s, %.3g cm", word_of (desc, "from", "here"), word_of (desc, "to", "there"),
+			       200.0 * (gdouble) r);
+	}
+	else if (strcmp (type, "hatch3d") == 0 || strcmp (type, "dew3d") == 0)
+	{
+		const GrlColor c = tint (90, 200, 230, selected);
+
+		if (strcmp (type, "hatch3d") == 0)
+		{
+			GrlVector3 half;
+
+			half.x = 0.5f * (gfloat) editor_air_number (desc, "size-x");
+			half.y = 0.5f * (gfloat) editor_air_number (desc, "size-y");
+			half.z = 0.5f * (gfloat) editor_air_number (desc, "size-z");
+			lrg_debug_draw_oriented_box (draw, p->m, &half, &c, 0.0f);
+			if (selected)
+				label (draw, p->at, &c, "%.0f N with water up to its top on one side",
+				       0.5 * 998.2 * 9.81 * 8.0 * (gdouble) (half.x * half.y * half.y));
+		}
+		else
+		{
+			const gfloat inside[3] = { -p->ahead[0], -p->ahead[1], -p->ahead[2] };
+
+			/* to the room it is seen from */
+			arrow (draw, p->at, inside, (gfloat) editor_air_number (desc, "depth"), &c);
+		}
+	}
+	else if (strcmp (type, "bond-source3d") == 0)
+	{
+		const GrlColor c = tint (90, 200, 230, selected);
+
+		ring (draw, p->at, upward, 0.12f, &c);
+		if (selected)
+			label (draw, p->at, &c, "%.3g kg, %.3g g/s of %s", editor_air_number (desc, "mass"), editor_air_number (desc, "rate"),
+			       word_of (desc, "what", "air"));
+	}
 	else if (strcmp (type, "liquid-source3d") == 0)
 	{
 		const GrlColor c = tint (70, 130, 255, selected);
@@ -1364,6 +1573,16 @@ editor_air_handles (LrgNode *node)
 		}
 		else if (strcmp (type, "air-smoke3d") == 0 || strcmp (type, "liquid-source3d") == 0)
 			add_handle (out, i, "radius", p.at, p.right, (gfloat) editor_air_number (desc, "radius"), 1.0f);
+		else if (strcmp (type, "vessel3d") == 0)
+		{
+			add_handle (out, i, "height", p.at, axes[1], (gfloat) editor_air_number (desc, "height"), 1.0f);
+			add_handle (out, i, "fill", p.at, axes[1], (gfloat) editor_air_number (desc, "fill"), 1.0f);
+		}
+		else if (strcmp (type, "hatch3d") == 0)
+		{
+			add_handle (out, i, "size-x", p.at, p.right, (gfloat) editor_air_number (desc, "size-x"), 2.0f);
+			add_handle (out, i, "size-y", p.at, p.up, (gfloat) editor_air_number (desc, "size-y"), 2.0f);
+		}
 		else if (strcmp (type, "air-charge3d") == 0)
 			add_handle (out, i, "walls", p.at, axes[0], (gfloat) editor_air_number (desc, "walls"), 1.0f);
 	}

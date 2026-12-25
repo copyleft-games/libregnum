@@ -28,6 +28,7 @@ One grid of solid and open space, shared by everything that moves through air. T
 - [[file:forces.org][LrgAirForces]]: drag, lift and pressure on rigid bodies
 - [[file:smoke.org][LrgAirSmoke]]: air in detail near the action, with smoke that is lit
 - [[file:pane.org][LrgAirPaneComponent]]: windows that break under the pressure of the air
+- [[file:../bond/index.org][Air and liquid joined]]: trapped air, floods that push it out, pipes and tanks, steam, bubbles, burning oil
 - [[file:../liquid/index.org][Liquids]]: floods, floating bodies, splashes and their sound on this grid
 - [[file:../graphics/gpu-compute.org][LrgGpuCompute]]: the graphics card, with or without a window
 

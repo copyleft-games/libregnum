@@ -1,0 +1,22 @@
+# pool-tiles.texture.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Light tiles of 12.5 cm.
+version: 1
+name: pool-tiles
+seed: 41
+plane_size: 1
+height_scale: 0.003
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: tile, type: bricks, params: {offset: 0}, inputs: {columns: 8, rows: 8, mortar: 0.03, bevel: 0.06}}
+  - {id: cloud, type: fbm, params: {octaves: 4, seed: 2}, inputs: {position: here.position, scale: 5}}
+  - {id: tone, type: ramp, params: {stops: [{at: 0, color: "#cfdcdc"}, {at: 0.5, color: "#dde6e4"}, {at: 1, color: "#e8eeea"}]}, inputs: {t: tile.id}}
+  - {id: glaze, type: blend, params: {mode: overlay}, inputs: {a: tone.rgb, b: cloud.out, t: 0.12}}
+  - {id: skin, type: blend, inputs: {a: "#8f9a98", b: glaze.out, t: tile.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.9, b: 0.14, t: tile.out}}
+  - {id: bump, type: lerp, inputs: {a: tile.height, b: cloud.out, t: 0.12}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: bump.out}}

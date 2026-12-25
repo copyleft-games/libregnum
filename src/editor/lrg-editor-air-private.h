@@ -49,6 +49,8 @@ typedef struct
 	const gchar *hint;           /* of the property grid; nullable */
 } EditorAirField;
 
+/* Whether a component belongs to air and liquids. */
+G_GNUC_INTERNAL gboolean   editor_air_is_type     (const gchar *type);
 /* NULL for what is no part of the air. */
 G_GNUC_INTERNAL const EditorAirField * editor_air_field (const gchar *type,
                                                          const gchar *property);

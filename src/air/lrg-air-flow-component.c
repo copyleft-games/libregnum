@@ -198,7 +198,7 @@ lrg_air_flow_component_get_flow (LrgAirFlowComponent *self)
 	min[1] = matrix[13];
 	min[2] = matrix[14] - 0.5f * self->size[2];
 	if (self->share == NULL)
-		self->share = _lrg_air_share_join (world, min, self->size, self->cell, FALSE);
+		self->share = _lrg_air_share_join_gas (world, min, self->size, self->cell);
 	_lrg_air_share_sync (self->share, FALSE);
 	/* the first gusts take a while to make: now, and not in the frame in which
 	 * the grid comes */
@@ -501,6 +501,9 @@ lrg_air_flow_component_fixed_update (LrgComponent *component,
 	LrgDynamicsWorld    *physics;
 	gint64               start;
 
+	/* air and liquid were joined, or parted: another grid */
+	if (self->share != NULL && _lrg_air_share_is_stale (self->share))
+		drop (self);
 	if (!lrg_component_get_enabled (component) || world == NULL || lrg_air_flow_component_get_flow (self) == NULL)
 		return;
 	start = g_get_monotonic_time ();

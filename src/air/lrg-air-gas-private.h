@@ -154,4 +154,83 @@ G_GNUC_INTERNAL void          _lrg_air_gas_take_given     (LrgAirGas        *sel
                                                            gdouble          *out_energy,
                                                            gdouble          *out_energy_height);
 
+/* ----- For LrgBond (src/bond), which alone passes things between air and liquid ----- */
+
+/* What a kg of it needs of oxygen and makes of carbon dioxide; FALSE when it does not burn. */
+G_GNUC_INTERNAL gboolean _lrg_air_species_get_burning (guint       species,
+                                                    gdouble       *out_oxygen,
+                                                    gdouble       *out_carbon_dioxide);
+
+G_GNUC_INTERNAL LrgAirSnapshot * _lrg_air_gas_ref_snapshot (LrgAirGas *self);     /* or NULL */
+
+/* Air in a closed volume, in double precision. */
+typedef struct
+{
+	gdouble mass[LRG_AIR_N_SPECIES];    /* kg */
+	gdouble energy;                     /* J */
+	gdouble volume;                     /* m3 */
+	gdouble total;                      /* kg */
+	gdouble pressure;
+	gdouble temperature;
+	gdouble density;
+	gdouble gamma;
+	gdouble enthalpy;                   /* J/kg */
+	gdouble height;                     /* of the middle of the room */
+	gdouble liquid;                     /* m3 of it that liquid takes */
+} AirMix;
+
+/* What follows from masses, energy and volume. */
+G_GNUC_INTERNAL void     _lrg_air_mix              (const gdouble *mass,
+                                                    gdouble        energy,
+                                                    gdouble        volume,
+                                                    AirMix        *out);
+/* The air of a room; FALSE for one outside, with a m3 of that air. */
+G_GNUC_INTERNAL gboolean _lrg_air_gas_get_mix      (LrgAirGas     *self,
+                                                    guint          room,
+                                                    AirMix        *out);
+/* Gives a room mass and energy, or takes them.  Outside they go to what has left
+ * (FALSE). */
+G_GNUC_INTERNAL gboolean _lrg_air_gas_exchange     (LrgAirGas     *self,
+                                                    guint          room,
+                                                    const gdouble *mass,         /* one of each species, or NULL */
+                                                    gdouble        energy);
+/* How many m3 of a room are full of liquid.  Its air is pressed together or drawn
+ * apart: returns the joules that did. */
+G_GNUC_INTERNAL gdouble  _lrg_air_gas_set_liquid   (LrgAirGas     *self,
+                                                    guint          room,
+                                                    gdouble        volume);
+
+/* The heights of the liquid on both sides of an opening (-G_MAXDOUBLE: none), against and
+ * along @normal; returns its weight in Pa/m, 0 when both are dry. */
+typedef gdouble (*AirFloodFunc) (const gfloat *center,
+                                 const gfloat *normal,
+                                 gdouble       low,
+                                 gdouble       high,
+                                 gdouble      *out_wet,
+                                 gpointer      data);
+
+/* Asks for every opening which liquid stands before it, until it is asked again. */
+G_GNUC_INTERNAL void     _lrg_air_gas_flood        (LrgAirGas     *self,
+                                                    AirFloodFunc   func,
+                                                    gpointer       data);
+
+typedef struct
+{
+	guint   room;
+	guint   material;
+	gdouble area;             /* m2 */
+	gdouble up;               /* 1: a ceiling, -1: a floor */
+	gdouble temperature;      /* of its surface, K */
+	gdouble capacity;         /* of the layer that has it, J/(m2 K) */
+	gdouble film;             /* kg/m2 of water on it: to be changed */
+} AirWall;
+
+/* Returns the joules the wall gets. */
+typedef gdouble (*AirWallFunc) (AirWall  *wall,
+                                gpointer  data);
+
+G_GNUC_INTERNAL void     _lrg_air_gas_visit_walls  (LrgAirGas     *self,
+                                                    AirWallFunc    func,
+                                                    gpointer       data);
+
 G_END_DECLS

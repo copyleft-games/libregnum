@@ -126,8 +126,8 @@ GType lrg_liquid_get_type (void) G_GNUC_CONST;
 /**
  * lrg_liquid_new_preset:
  * @name: (nullable): "water", "sea-water", "honey", "glycerol", "oil",
- *   "petrol", "ethanol", "milk", "blood", "mercury", "lava", "tar" or
- *   "chocolate"; %NULL is water
+ *   "petrol", "ethanol", "milk", "blood", "mercury", "lava", "tar",
+ *   "chocolate" or "crude-oil"; %NULL is water
  *
  * Returns: (transfer full) (nullable): the liquid at 20 °C (lava at 1150 °C,
  *   tar at 60 °C, chocolate at 40 °C), %NULL for a name that is none

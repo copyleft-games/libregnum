@@ -557,6 +557,7 @@ test_patches (void)
 	guint                    shapes[40];
 	gboolean                 on[40];
 	guint                    i;
+	gdouble                  apart = 0.0;
 	guint                    round;
 
 	for (i = 0; i < 40; i++)
@@ -600,14 +601,22 @@ test_patches (void)
 		}
 		run (flow, 5.0);
 		run (fresh, 5.0);
+		/* 60 m3 that fall over blocks end up elsewhere when one drop falls elsewhere: with a
+		 * millionth more in one place some spot is off by 3 cm after these five seconds.  The
+		 * two have their links in another order, so they are the same only on the whole. */
 		for (i = 0; i < 4000; i++)
 		{
-			const gfloat x = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
-			const gfloat y = (gfloat) g_rand_double_range (rand, 0.0, 5.9);
-			const gfloat z = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
+			const gfloat  x = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
+			const gfloat  y = (gfloat) g_rand_double_range (rand, 0.0, 5.9);
+			const gfloat  z = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
+			const gdouble one = depth_at (flow, x, y, z, NULL);
+			const gdouble other = depth_at (fresh, x, y, z, NULL);
 
-			g_assert_cmpfloat_with_epsilon (depth_at (flow, x, y, z, NULL), depth_at (fresh, x, y, z, NULL), 1e-4);
+			g_assert_cmpfloat (fabs (one - other), <, 0.05);
+			apart += fabs (one - other) / 4000.0;
 		}
+		g_test_message ("%.2g m apart on average", apart);
+		g_assert_cmpfloat (apart, <, 5e-4);
 		check_books (flow);
 	}
 }
@@ -822,6 +831,41 @@ test_slit (void)
 	}
 }
 
+/* A block that hangs in the water: it stood at 5.5 m over it for ever instead of 8, for
+ * the openings over and under it each brought the pressure of the whole side. */
+static void
+test_hanging (void)
+{
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 8.0f, 12.0f, 8.0f };
+	const gfloat              half[3] = { 2.25f, 1.5f, 2.25f };
+	const gfloat              start[3] = { 0.5f, 0.5f, 0.5f };
+	const gfloat              over[3] = { 4.1f, 7.0f, 4.1f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	g_autoptr(LrgLiquidFlow)  flow = NULL;
+	LrgLiquidSample           s;
+	gfloat                    m[16];
+	guint                     i;
+
+	lrg_air_grid_set_open_sides (grid, (LrgAirSides) (LRG_AIR_SIDE_ALL & ~LRG_AIR_SIDE_Y_MIN));
+	lrg_math3d_identity (m);
+	m[12] = m[14] = 4.0f;
+	m[13] = 3.25f;
+	lrg_air_grid_add_box (grid, half, m, 1);
+	while (lrg_air_grid_update (grid))
+		;
+	snap = lrg_air_grid_ref_snapshot (grid);
+	flow = lrg_liquid_flow_new (NULL, snap, 1, NULL, NULL);
+	lrg_liquid_flow_set_outer_level (flow, TRUE, 8.0f);
+	(void) lrg_liquid_flow_fill (flow, start, 1.7f);
+	for (i = 0; i < 60 * 30; i++)
+		(void) lrg_liquid_flow_advance (flow, 1.0f / 60.0f);
+	g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), over, &s));
+	g_assert_cmpfloat_with_epsilon (s.surface, 8.0f, 0.02f);
+	g_assert_cmpfloat (hypotf (s.velocity[0], s.velocity[2]), <, 0.02f);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -841,5 +885,6 @@ main (int   argc,
 	g_test_add_func ("/liquid/flow/both-ways", test_both_ways);
 	g_test_add_func ("/liquid/flow/mesh", test_mesh);
 	g_test_add_func ("/liquid/flow/slit", test_slit);
+	g_test_add_func ("/liquid/flow/hanging", test_hanging);
 	return g_test_run ();
 }

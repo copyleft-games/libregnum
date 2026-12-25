@@ -159,10 +159,20 @@ static const struct
 		.yield_stress = 10.0f, .freezing_point = 307.0f, .freezing_range = 10.0f, .fusion_heat = 50000.0f,
 		.emissivity = 0.95f
 	} },
+	/* A medium one; how it grows with heat is that of 10 mPa s at 20 degrees and 5 at 40. */
+	{ "crude-oil", {
+		.density = 860.0f, .viscosity = 0.01f, .surface_tension = 0.028f, .sound_speed = 1370.0f, .temperature = 293.15f,
+		.boiling_point = 500.0f, .heat_capacity = 1900.0f, .latent_heat = 250000.0f, .conductivity = 0.13f,
+		.vapour_density = 4.0f, .refraction = 1.48f, .absorption = { 300.0f, 600.0f, 1500.0f },
+		.color = { 0.03f, 0.02f, 0.01f }, .family = LRG_LIQUID_FAMILY_OIL, .viscosity_b = 691.9f, .viscosity_c = 161.5f,
+		.expansion = { 0.00083f, 0.0f, 0.0f }, .tension_slope = -7.0e-5f, .dispersion_tension = 0.028f,
+		.emissivity = 0.95f
+	} },
 };
 
 static const gchar * const preset_names[] = {
-	"water", "sea-water", "honey", "glycerol", "oil", "petrol", "ethanol", "milk", "blood", "mercury", "lava", "tar", "chocolate", NULL
+	"water", "sea-water", "honey", "glycerol", "oil", "petrol", "ethanol", "milk", "blood", "mercury", "lava", "tar", "chocolate", "crude-oil",
+	NULL
 };
 
 LrgLiquid *

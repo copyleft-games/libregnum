@@ -66,7 +66,8 @@ main (void)
 - Between floors flow the shallow water equations: finite volumes, HLLC fluxes (the exact one where a side is dry), Audusse's reconstruction over steps so that still water is still, second order by MUSCL and Hancock.
 - Sills, gaps, steps that liquid climbs, and openings under water follow the laws of weirs and orifices.
 - Films that friction stops, honey nearly always, follow lubrication theory. Manning's formula slows the rest (=lrg_liquid_flow_set_roughness()=), and surface tension holds the edge of a puddle.
-- A room that is full pushes with the height of what stands above.
+- A floor that is full to its ceiling has no surface: it is pressed. The heads of all such floors, and the pressure of closed air over liquid, are found together with what flows between them for the end of a step, by Newton's method (after Casulli and Stelling 2013). So no step is too long, no pocket of air too small, and a full place holds what fits and no more.
+- Liquid that rises through a hatch goes through the opening of the hatch, however large the way to it below is; what is faster under a ceiling has that from its pressure, and does not get it all back.
 - A step takes what each floor can give, never more: added - left - spilled is what is there, but for rounding (=lrg_liquid_flow_get_passed_volume()=).
 
 ** What comes and goes
@@ -87,7 +88,7 @@ main (void)
 
 It carries mud, heat and a film of oil: [[file:mixing.org::#liquid-cargo][mixing]].
 
-Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the level by what they displace, make waves and are carried along.
+Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the level by what they displace, make waves and are carried along, and those the game moves push it aside too ([[file:bodies.org::#liquid-displacement][who takes room]]). A wall of the grid that comes down into liquid leaves some of it below and some above.
 
 =lrg_liquid_flow_advance()= does nothing once =lrg_liquid_flow_is_still()=; in a wind it never is. =lrg_liquid_flow_get_falls()= lists where it falls (=LrgLiquidFall=, =lrg_liquid_fall_copy()=, =lrg_liquid_fall_free()=, =lrg_liquid_fall_get_type()=); =lrg_liquid_flow_get_volume()=, =lrg_liquid_flow_get_n_wet()=, =lrg_liquid_flow_get_liquid()=, =lrg_liquid_flow_get_snapshot()= tell the rest.
 
@@ -95,7 +96,7 @@ Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the leve
 :PROPERTIES:
 :CUSTOM_ID: liquid-flow-look
 :END:
-=lrg_liquid_flow_update_surface()= gives its shape, the sheets that fall over edges too, to an =LrgWaterSurface= (=lrg_water_surface_set_moving_mesh()=), with everything that has: reflections, absorption by depth, foam where it shoots. =lrg_liquid_setup_surface()= sets the liquid's colours. =lrg_liquid_flow_create_mesh()= makes closed bodies for the path tracer. =lrg_liquid_wind_waves()= gives open water the waves of a wind: heights and periods of JONSWAP, ripples of Cox and Munk.
+=lrg_liquid_flow_update_surface()= gives its shape, the sheets that fall over edges too, to an =LrgWaterSurface= (=lrg_water_surface_set_moving_mesh()=), with everything that has: reflections, absorption by depth, foam where it shoots. It is a body (=lrg_water_surface_set_body()=): seen through a glass wall or from below there is as much of it as stands before what is behind, and a room that is full has no surface but is under water. =lrg_liquid_setup_surface()= sets the liquid's colours. =lrg_liquid_flow_create_mesh()= makes closed bodies for the path tracer. =lrg_liquid_wind_waves()= gives open water the waves of a wind: heights and periods of JONSWAP, ripples of Cox and Munk.
 
 ** Checks
 :PROPERTIES:
@@ -108,7 +109,7 @@ Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the leve
 | A dam of 1 m breaks onto dry ground, after 4 s | Ritter 1892 | 1.4 mm off on average, 9 mm at worst |
 | The same onto 0.1 m of water | Stoker 1957 | 1.6 mm on average; the bore is one cell wide |
 | Longest wave of a basin of 16 m | 2 L / \radic(g h) | period -0.04 %, 99 % of its height left after 6 periods |
-| Water at rest over steps, sills, walls off the lattice | rest | nothing moves |
+| Water at rest over steps, sills, walls off the lattice, over and under a block that hangs in it | rest | nothing moves |
 | Weir, 1 m^{3}/s over 4 m | critical flow | head 0.277 m, true 0.278 |
 | Slit of 9 cm in a wall, cells of 25 cm, steps of 2.5 to 33 ms | critical flow | -2 % |
 | Tank that empties through a hole of 0.5 x 0.5 m | 0.61 A \radic(2 g h) | 6 % too slow |
@@ -136,11 +137,10 @@ Large floods, 25 cm cells, the least of 600 frames beside other programs:
 |-----------+-------------------+---------------|
 | 15000 | 1.8 ms | 1.2 ms |
 | 60000 | 9 ms | 4.6 ms |
-| 60000, rooms under pressure, 3.5 steps | 33 ms | 3.2 ms |
 
 Several threads share a pass of more than 8000 cells or openings; smaller ones are done sooner alone. Floors that are never wet take some 160 bytes a column.
 
-Making the floors of the house takes 11 ms. When something changes only its columns are read again: a door that turns costs 0.8 ms a frame in levels of 32, 64 and 128 m alike, with 2.2 ms for the grid. Places where nothing is wet cost nothing. Rooms under pressure need two or three steps a frame.
+Making the floors of the house takes 11 ms. When something changes only its columns are read again: a door that turns costs 0.8 ms a frame in levels of 32, 64 and 128 m alike, with 2.2 ms for the grid. Places where nothing is wet cost nothing. Rooms under pressure are solved as one: what hangs together under ceilings costs more the longer it is.
 
 ** Limits
 :PROPERTIES:
@@ -148,8 +148,8 @@ Making the floors of the house takes 11 ms. When something changes only its colu
 :END:
 - One velocity from floor to surface: no undertow, no breaking waves. Near the action use [[file:particles.org][particles]].
 - What falls arrives at once, unless particles take it.
-- A room under pressure holds up to a hundredth more than fits, for each 0.25 m of head.
-- No air is trapped under ceilings, and no pressure of the gas acts on the surface.
+- No air is trapped under ceilings, and no pressure of the gas acts on the surface, unless an [[file:../bond/index.org::#bond-rooms][LrgBond]] joins the two.
 - Floors are level within a cell; holes in floors smaller than a third of a cell are closed.
 - One liquid in one flow, and [[file:mixing.org::#liquid-cargo][a film of another]] on it.
 - Waves in a basin go on for minutes, as they do in life: a flood with things afloat in it rarely comes to rest.
+- A solid that is put into a full room at once is a blow, as it would be: move it.

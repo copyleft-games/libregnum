@@ -39,6 +39,7 @@
 #define MOST_PARTS    200u                   /* of those in which much air leaves a room, in one call */
 #define HOTTEST       20000.0                /* K: beyond it nothing here means anything */
 #define DENSEST       1000.0                 /* kg/m3 that can be put into a room */
+#define LEAST_AIR     1e-9                   /* of a room that liquid fills up to the ceiling */
 
 typedef struct
 {
@@ -71,7 +72,11 @@ static const Species species_table[LRG_AIR_N_SPECIES] = {
 	{ 70.906, LINE (479.0, 70.906, 0.03), 0.03, 0, 0, 0, 0, 0, 0, 0 },
 	{ 4.0026, LINE (5193.0, 4.0026, 0.0), 0.0, 0, 0, 0, 0, 0, 0, 0 },
 	{ 0.0, 750.0, 0.3, 0, 0, 0, 0, 0, 0, 0 },
-	{ 0.0, 700.0, 0.0, 0, 0, 0, 0, 0, 0, 0 }
+	{ 0.0, 700.0, 0.0, 0, 0, 0, 0, 0, 0, 0 },
+	/* what evaporates of petrol first: 66 kg/kmol (EPA AP-42, table 7.1-2); it burns
+	 * as isooctane */
+	{ 66.0, LINE (1680.0, 66.0, 2.9), 2.9, 43.7e6, 3.5026, 3.0823, 1.4203, 0.014, 0.076, 0.40 },
+	{ 46.069, LINE (1430.0, 46.069, 2.3), 2.3, 26.8e6, 2.0837, 1.9106, 1.1731, 0.033, 0.19, 0.42 }
 };
 
 /* What came into a zone that no flow brought, for LrgAirLayers: the masses, the
@@ -90,7 +95,9 @@ typedef struct
 {
 	guint    room;                /* 0: a tank */
 	guint    tank;                /* its id */
-	gdouble  volume;
+	gdouble  volume;              /* of its air */
+	gdouble  liquid;              /* m3 of the room that are full of liquid */
+	gboolean fresh;               /* its air is not yet that of a room with liquid in it */
 	gdouble  height;              /* of the middle */
 	gdouble  mass[LRG_AIR_N_SPECIES];
 	gdouble  energy;
@@ -130,6 +137,8 @@ typedef struct
 	gfloat   normal[3];
 	gdouble  flow;                /* of fans, m3/s */
 	gdouble  stop;                /* Pa */
+	gdouble  wet[2];              /* height of the liquid on the sides of a and b */
+	gdouble  weight;              /* of it, Pa/m; 0 when both are dry */
 	/* of the last step */
 	gdouble  ab;                  /* kg/s */
 	gdouble  ba;
@@ -145,6 +154,7 @@ typedef struct
 	gdouble area;
 	gdouble tilt;                 /* normal[1] */
 	gdouble node[N_NODES];        /* K */
+	gdouble film[2];              /* kg/m2 of water on its sides */
 	gdouble capacity[N_NODES];    /* J/(m2 K) */
 	gdouble conduct[N_NODES - 1]; /* W/(m2 K) */
 } Slab;
@@ -241,6 +251,8 @@ lrg_air_species_get_type (void)
 			{ LRG_AIR_HELIUM, "LRG_AIR_HELIUM", "helium" },
 			{ LRG_AIR_SOOT, "LRG_AIR_SOOT", "soot" },
 			{ LRG_AIR_TRACER, "LRG_AIR_TRACER", "tracer" },
+			{ LRG_AIR_PETROL_VAPOUR, "LRG_AIR_PETROL_VAPOUR", "petrol-vapour" },
+			{ LRG_AIR_ETHANOL_VAPOUR, "LRG_AIR_ETHANOL_VAPOUR", "ethanol-vapour" },
 			{ 0, NULL, NULL }
 		};
 		GType fresh = g_enum_register_static (g_intern_static_string ("LrgAirSpecies"), values);
@@ -870,7 +882,10 @@ make_slab (LrgAirGas        *self,
 		const Slab *old = g_hash_table_lookup (before, slab.key);
 
 		if (old != NULL)
+		{
 			memcpy (slab.node, old->node, sizeof slab.node);
+			memcpy (slab.film, old->film, sizeof slab.film);
+		}
 	}
 	g_array_append_val (self->slabs, slab);
 }
@@ -995,13 +1010,19 @@ lrg_air_gas_set_snapshot (LrgAirGas      *self,
 		if (old != NULL)
 			zone = *old;
 		zone.room = room->id;
-		zone.volume = room->volume;
+		if (old == NULL || self->snap == NULL || fabs (old->volume + old->liquid - room->volume) >= 0.02 * room->volume)
+		{
+			/* another room: how much liquid is in it is not known yet */
+			zone.liquid = 0.0;
+			zone.fresh = TRUE;
+		}
+		zone.volume = MAX (room->volume - zone.liquid, LEAST_AIR * room->volume);
 		zone.height = 0.5 * (room->min[1] + room->max[1]);
 		if (old == NULL)
 			zone.flame = -1.0;
 		if (self->snap == NULL)
 			fill_level (&zone, &self->outside, self->gravity);
-		else if (old != NULL && fabs (old->volume - zone.volume) < 0.02 * zone.volume)
+		else if (old != NULL && fabs (old->volume + old->liquid - room->volume) < 0.02 * room->volume)
 		{
 			/* a door in its frame: the cells of the grid are no pistons */
 			gdouble scale = zone.volume / old->volume;
@@ -1127,6 +1148,53 @@ integrate_head (gdouble  d0,
 
 /* kg/s both ways through @link with pressures @pa and @pb in the middle of its
  * zones, and how they change with pa - pb. */
+/* An opening that liquid stands before.  Air gets to it only where its own side is
+ * dry, and out of it on the other side only against the liquid that covers it there:
+ * then it bubbles up through that. */
+static void
+flooded_flow (LrgAirGas  *self,
+              Link       *link,
+              gdouble     pa,
+              gdouble     pb,
+              gdouble     c,
+              gdouble    *out_slope_ab,
+              gdouble    *out_slope_ba)
+{
+	const gdouble tall = link->high - link->low;
+	guint         way;
+
+	link->share = 0.0;
+	for (way = 0; way < 2; way++)
+	{
+		const Zone   *from = zone_at (self, way == 0 ? link->a : link->b);
+		const Zone   *to = zone_at (self, way == 0 ? link->b : link->a);
+		const gdouble p = (way == 0 ? pa : pb) - self->gravity * from->density * (link->high - from->height);
+		const gdouble q = (way == 0 ? pb : pa) - self->gravity * to->density * (link->high - to->height)
+		                  + link->weight * MAX (link->wet[1u - way] - link->high, 0.0);
+		const gdouble dry = tall > 1e-3 ? CLAMP ((link->high - link->wet[way]) / tall, 0.0, 1.0)
+		                                : (link->wet[way] < link->high ? 1.0 : 0.0);
+		const gdouble drop = p - q;
+		gdouble       flow;
+		gdouble       slope;
+
+		if (drop <= 0.0 || dry <= 0.0 || p <= 0.0)
+			continue;
+		flow = c * link->area * dry * squeeze (p, from->density, from->gamma, drop) * sqrt (drop / (drop + SMOOTH));
+		slope = MAX (flow / drop, 0.0);
+		if (way == 0)
+		{
+			link->ab = flow;
+			link->share = 1.0;
+			*out_slope_ab = slope;
+		}
+		else
+		{
+			link->ba = flow;
+			*out_slope_ba = slope;
+		}
+	}
+}
+
 static void
 link_flow (LrgAirGas  *self,
            Link       *link,
@@ -1142,6 +1210,8 @@ link_flow (LrgAirGas  *self,
 	gdouble     mean;
 	gdouble     height = link->high - link->low;
 	gdouble     c = link->kind == LINK_TANK ? 0.61 : self->opening;
+	gdouble     low = link->low;
+	gdouble     area = link->area;
 
 	link->ab = link->ba = 0.0;
 	*out_slope_ab = *out_slope_ba = 0.0;
@@ -1162,7 +1232,24 @@ link_flow (LrgAirGas  *self,
 		*out_slope_ab = push > 0.0 && push < 2.0 ? a->density * link->flow / link->stop : 0.0;
 		return;
 	}
-	d0 = pa - pb - self->gravity * (a->density * (link->low - a->height) - b->density * (link->low - b->height));
+	if (link->weight > 0.0)
+	{
+		const gdouble wet = MAX (link->wet[0], link->wet[1]);
+
+		if (wet >= link->high - 1e-3)
+		{
+			flooded_flow (self, link, pa, pb, c, out_slope_ab, out_slope_ba);
+			return;
+		}
+		if (wet > low)
+		{
+			/* what the liquid leaves of it */
+			area *= (link->high - wet) / height;
+			low = wet;
+			height = link->high - low;
+		}
+	}
+	d0 = pa - pb - self->gravity * (a->density * (low - a->height) - b->density * (low - b->height));
 	d1 = pa - pb - self->gravity * (a->density * (link->high - a->height) - b->density * (link->high - b->height));
 	if (link->kind == LINK_TANK)
 		d0 = d1 = pa - pb;
@@ -1176,7 +1263,7 @@ link_flow (LrgAirGas  *self,
 		gdouble     p = mean > 0.0 ? pa : pb;
 		/* the density the zone has when its pressure has gone that way */
 		gdouble     density = from->pressure > 0.0 ? from->density * pow (p / from->pressure, 1.0 / from->gamma) : 0.0;
-		gdouble     flow = c * link->area * squeeze (p, density, from->gamma, fabs (mean));
+		gdouble     flow = c * area * squeeze (p, density, from->gamma, fabs (mean));
 
 		if (mean > 0.0)
 		{
@@ -1195,7 +1282,7 @@ link_flow (LrgAirGas  *self,
 		/* the same all over */
 		gdouble     density = mean > 0.0 ? a->density : b->density;
 		gdouble     soft = pow (mean * mean + SMOOTH * SMOOTH, 0.25);
-		gdouble     k = c * link->area * sqrt (2.0 * density);
+		gdouble     k = c * area * sqrt (2.0 * density);
 		gdouble     flow = k * mean / soft;
 		gdouble     slope = k / soft * (1.0 - 0.5 * mean * mean / (mean * mean + SMOOTH * SMOOTH));
 		const Zone *above = link->up > 0.0 ? b : a;
@@ -1216,9 +1303,9 @@ link_flow (LrgAirGas  *self,
 		if (link->up != 0.0 && above->density > below->density)
 		{
 			gdouble middle = 0.5 * (above->density + below->density);
-			gdouble across = 2.0 * sqrt (link->area / G_PI);
+			gdouble across = 2.0 * sqrt (area / G_PI);
 			gdouble pull = self->gravity * (above->density - below->density) * pow (across, 5.0);
-			gdouble flood = 0.754 * 0.754 * pull / (2.0 * link->area * link->area);
+			gdouble flood = 0.754 * 0.754 * pull / (2.0 * area * area);
 			gdouble both = middle * 0.055 * sqrt (pull / middle) * MAX (1.0 - fabs (mean) / MAX (flood, 1e-12), 0.0);
 
 			link->ab += both;
@@ -1228,7 +1315,7 @@ link_flow (LrgAirGas  *self,
 		return;
 	}
 	{
-		gdouble k = c * link->area / height;
+		gdouble k = c * area / height;
 		gdouble flow;
 		gdouble slope;
 
@@ -1596,6 +1683,20 @@ to_surface (gdouble air,
 	return (air > surface) == (up > 0.0) ? 9.482 * d / (7.283 - fabs (up)) : 1.81 * d / (1.382 + fabs (up));
 }
 
+/* W/(m2 K) over a step in which the air of a room does not become colder or warmer than the
+ * wall: a film of it under a ceiling takes on its temperature at once. */
+static gdouble
+no_further (gdouble capacity,       /* of the air, J/K */
+            gdouble h,
+            gdouble area,
+            gdouble dt)
+{
+	const gdouble share = h * area * dt / MAX (capacity, 1e-30);
+
+	/* in a room with more air than that nothing changes */
+	return share < 0.1 ? h : h * (1.0 - exp (0.1 - share) * 0.9) / share;
+}
+
 static void
 heat_walls (LrgAirGas *self,
             gdouble    dt)
@@ -1611,6 +1712,7 @@ heat_walls (LrgAirGas *self,
 		gdouble ha = a->pressure > 0.0 ? to_surface (a->temperature, slab->node[0], slab->tilt) * a->density / 1.2 : 0.0;
 		gdouble hb = b != NULL && b->pressure > 0.0
 		             ? to_surface (b->temperature, slab->node[N_NODES - 1], -slab->tilt) * b->density / 1.2 : 0.0;
+		const gdouble holds[2] = { a->energy / MAX (a->temperature, 1.0), b != NULL ? b->energy / MAX (b->temperature, 1.0) : 0.0 };
 		gdouble up[N_NODES];
 		gdouble t[N_NODES];
 		gdouble heat;
@@ -1620,6 +1722,10 @@ heat_walls (LrgAirGas *self,
 			ha = MAX (ha, 15.0);
 		if (slab->b == OUTSIDE && b->pressure > 0.0)
 			hb = MAX (hb, 15.0);
+		if (slab->a != OUTSIDE)
+			ha = no_further (holds[0], ha, slab->area, dt);
+		if (b != NULL && slab->b != OUTSIDE)
+			hb = no_further (holds[1], hb, slab->area, dt);
 		for (k = 0; k < N_NODES; k++)
 		{
 			gdouble c = slab->capacity[k] / dt;
@@ -1714,6 +1820,189 @@ lrg_air_gas_step (LrgAirGas *self,
 			self->wall_time = 0.0;
 		}
 		dt -= step;
+	}
+}
+
+/* ==========================================================================
+ * For LrgBond: what passes between air and liquid
+ * ========================================================================== */
+
+gboolean
+_lrg_air_species_get_burning (guint    species,
+                              gdouble *out_oxygen,
+                              gdouble *out_carbon_dioxide)
+{
+	*out_oxygen = species_table[species].oxygen;
+	*out_carbon_dioxide = species_table[species].carbon_dioxide;
+	return species_table[species].heat > 0.0;
+}
+
+LrgAirSnapshot *
+_lrg_air_gas_ref_snapshot (LrgAirGas *self)
+{
+	return self->snap != NULL ? lrg_air_snapshot_ref (self->snap) : NULL;
+}
+
+void
+_lrg_air_mix (const gdouble *mass,
+              gdouble        energy,
+              gdouble        volume,
+              AirMix        *out)
+{
+	Zone zone;
+
+	memset (&zone, 0, sizeof zone);
+	zone.volume = volume;
+	zone.energy = energy;
+	memcpy (zone.mass, mass, sizeof zone.mass);
+	settle (&zone);
+	memcpy (out->mass, zone.mass, sizeof out->mass);
+	out->volume = volume;
+	out->energy = zone.energy;
+	out->total = zone.total;
+	out->pressure = zone.pressure;
+	out->temperature = zone.temperature;
+	out->density = zone.density;
+	out->gamma = zone.gamma;
+	out->enthalpy = zone.enthalpy;
+	out->height = 0.0;
+	out->liquid = 0.0;
+}
+
+gboolean
+_lrg_air_gas_get_mix (LrgAirGas *self,
+                      guint      room,
+                      AirMix    *out)
+{
+	const gint  number = zone_of_room (self, room);
+	const Zone *z = zone_at (self, number);
+
+	_lrg_air_mix (z->mass, z->energy, z->volume, out);
+	out->height = number == OUTSIDE ? 0.0 : z->height;
+	out->liquid = number == OUTSIDE ? 0.0 : z->liquid;
+	return number != OUTSIDE;
+}
+
+gboolean
+_lrg_air_gas_exchange (LrgAirGas     *self,
+                       guint          room,
+                       const gdouble *mass,
+                       gdouble        energy)
+{
+	const gint number = zone_of_room (self, room);
+	Zone      *z = zone_at (self, number);
+	guint      i;
+
+	if (number == OUTSIDE)
+	{
+		for (i = 0; mass != NULL && i < LRG_AIR_N_SPECIES; i++)
+			self->lost_mass[i] += mass[i];
+		self->lost_energy += energy;
+		return FALSE;
+	}
+	for (i = 0; mass != NULL && i < LRG_AIR_N_SPECIES; i++)
+		z->mass[i] = MAX (z->mass[i] + mass[i], 0.0);
+	z->energy = MAX (z->energy + energy, 0.0);
+	settle (z);
+	return TRUE;
+}
+
+gdouble
+_lrg_air_gas_set_liquid (LrgAirGas *self,
+                         guint      room,
+                         gdouble    volume)
+{
+	const gint    number = zone_of_room (self, room);
+	Zone         *z = zone_at (self, number);
+	const gdouble whole = z->volume + z->liquid;
+	gboolean      fresh;
+	gdouble       before;
+	gdouble       had;
+	guint         i;
+
+	if (number == OUTSIDE)
+		return 0.0;
+	fresh = z->fresh;
+	z->fresh = FALSE;
+	if (fabs (volume - z->liquid) < 1e-12 * whole)
+		return 0.0;
+	/* the air is what the liquid leaves; it takes up the work that is done on it */
+	before = z->volume;
+	z->liquid = MAX (volume, 0.0);
+	z->volume = MAX (whole - z->liquid, LEAST_AIR * whole);
+	z->liquid = whole - z->volume;
+	had = z->energy;
+	if (fresh)
+	{
+		/* it was filled as if it were dry */
+		const gdouble less = 1.0 - z->volume / before;
+
+		for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		{
+			self->lost_mass[i] += less * z->mass[i];
+			z->mass[i] -= less * z->mass[i];
+		}
+		self->lost_energy += less * z->energy;
+		z->energy -= less * z->energy;
+		settle (z);
+		return 0.0;
+	}
+	if (z->pressure > 0.0)
+		z->energy = MIN (z->energy * pow (before / z->volume, z->gamma - 1.0), MAX (z->energy, z->total * energy_of (0, HOTTEST)));
+	settle (z);
+	return z->energy - had;
+}
+
+void
+_lrg_air_gas_flood (LrgAirGas    *self,
+                    AirFloodFunc  func,
+                    gpointer      data)
+{
+	guint i;
+
+	for (i = 0; i < self->links->len; i++)
+	{
+		Link *link = &g_array_index (self->links, Link, i);
+
+		link->weight = 0.0;
+		if (func != NULL && (link->kind == LINK_OPENING || link->kind == LINK_CRACK))
+			link->weight = func (link->center, link->normal, link->low, link->high, link->wet, data);
+	}
+}
+
+void
+_lrg_air_gas_visit_walls (LrgAirGas   *self,
+                          AirWallFunc  func,
+                          gpointer     data)
+{
+	guint i;
+	guint side;
+
+	for (i = 0; i < self->slabs->len; i++)
+	{
+		Slab *slab = &g_array_index (self->slabs, Slab, i);
+
+		for (side = 0; side < 2; side++)
+		{
+			const gint zone = side == 0 ? slab->a : slab->b;
+			AirWall    wall;
+			gdouble    heat;
+
+			if (zone < 0)
+				continue;
+			wall.room = zone_at (self, zone)->room;
+			wall.area = slab->area;
+			wall.up = side == 0 ? slab->tilt : -slab->tilt;
+			wall.material = slab->key[2u + side];
+			wall.temperature = slab->node[side == 0 ? 0 : N_NODES - 1];
+			wall.capacity = slab->capacity[side == 0 ? 0 : N_NODES - 1];
+			wall.film = slab->film[side];
+			heat = func (&wall, data);
+			slab->film[side] = wall.film;
+			slab->node[side == 0 ? 0 : N_NODES - 1] += heat / (wall.capacity * wall.area);
+			/* walls belong to the balance as what has left the air */
+			self->lost_energy += heat;
+		}
 	}
 }
 

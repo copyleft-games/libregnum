@@ -59,7 +59,7 @@ main (void)
 :PROPERTIES:
 :CUSTOM_ID: air-gas-species
 :END:
-=LrgAirSpecies= (=LRG_AIR_N_SPECIES=, =lrg_air_species_get_type()=): nitrogen (with the argon of air), oxygen, carbon dioxide, water vapour, carbon monoxide, methane, propane, hydrogen sulphide, chlorine, helium, soot and a tracer. =LrgAirSample= is the air at a point or in a room, everywhere in the module: velocity, pressure, temperature, density and kg/m^{3} of each.
+=LrgAirSpecies= (=LRG_AIR_N_SPECIES=, =lrg_air_species_get_type()=): nitrogen (with the argon of air), oxygen, carbon dioxide, water vapour, carbon monoxide, methane, propane, hydrogen sulphide, chlorine, helium, the vapours of petrol and alcohol, soot and a tracer. =LrgAirSample= is the air at a point or in a room, everywhere in the module: velocity, pressure, temperature, density and kg/m^{3} of each.
 
 | Call | |
 |------+-|
@@ -135,7 +135,7 @@ Numbers that are none are refused with a warning. A room takes 1000 kg/m^{3} and
 - A room is even: no hot layer under the ceiling. [[file:smoke.org][LrgAirSmoke]] has one, near the action.
 - Air has no inertia: a gust does not make a room swing as a bottle does when blown over.
 - A window that breaks lets the pressure of an explosion out ([[file:pane.org][=air-pane3d=]]); walls and doors do not give way by themselves.
-- Explosions of gas are too strong by about a fifth, because molecules do not split and nothing is lost by radiation. Nothing condenses: a room that lost its air gets colder than air can be as a gas.
+- Explosions of gas are too strong by about a fifth, because molecules do not split and nothing is lost by radiation. Nothing condenses unless an [[file:../bond/index.org][LrgBond]] is there: a room that lost its air gets colder than air can be as a gas.
 - The coefficient of an opening stays 0.61 at the speed of sound, where measured ones go up to 0.84.
 ** API
 :PROPERTIES:
