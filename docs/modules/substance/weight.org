@@ -44,6 +44,8 @@ Put a =weight3d= (=LrgWeightComponent=, =lrg_weight_component_new()=) beside the
 | =touches= | true | friction and bounce follow from the materials, against others that have a =weight3d= too |
 | =mass=, =explanation= | | read only: what it weighs and [[#weight-why][why]] |
 
+=lrg_weight_component_get_weight()= gives the =LrgWeight= behind it. An =LrgCondition= says what a thing has been through: =lrg_weight_component_set_condition()= and =lrg_weight_set_condition()= take water, rust, wear, char and all that lies on it from there.
+
 The state (=filling-level=, =wetness=, =lost=, =charred=, =load=, =temperature=, =ice=) is saved. A wave that is in a tank at that moment is not: the liquid is level when the game goes on.
 
 ** Layers

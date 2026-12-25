@@ -668,7 +668,7 @@ static const struct
 	gdouble      inside;       /* kg */
 	gfloat       hands;        /* m above the floor */
 } pushed[3] = {
-	{ "A cardboard box", "cardboard 4 mm", { 0.80f, 1.02f, 0.60f }, { 0.66f, 0.48f, 0.29f, 1 }, 0, 0.0, 0.85f },
+	{ "A cardboard box", "cardboard 4 mm", { 1.00f, 0.92f, 0.60f }, { 0.66f, 0.48f, 0.29f, 1 }, 0, 0.0, 0.85f },
 	{ "A chest of drawers with clothes in it", "pine 20 mm", { 0.95f, 0.90f, 0.45f }, { 0.72f, 0.52f, 0.31f, 1 }, 0, 12.0, 0.78f },
 	{ "A safe", "mild-steel 40 mm", { 0.60f, 0.85f, 0.60f }, { 0.20f, 0.24f, 0.25f, 1 }, 0.6f, 0.0, 0.80f }
 };
@@ -850,7 +850,7 @@ push_step (Stage *stage)
 			stage->numbers[2] += 1.1 * stage->numbers[14];
 		}
 		stage->numbers[3] += ((there ? lrg_pusher_get_force (stage->man) : 0.0) - stage->numbers[3]) * 0.15;
-		stage->numbers[4] += (0.06 + 0.30 * stage->numbers[3] / 200.0 - stage->numbers[4]) * 0.08;
+		stage->numbers[4] += (0.16 + 0.20 * stage->numbers[3] / 200.0 - stage->numbers[4]) * 0.08;
 		pose_man (stage, (gfloat) stage->numbers[1], stage->numbers[2], (gfloat) stage->numbers[4], (gfloat) (p[0] - half - 0.03 - (there ? 0.0 : MIN (gap, 0.35))),
 		          pushed[which].hands + (there ? 0.0f : 0.25f * (gfloat) MIN (gap, 1.0)));
 	}
