@@ -18,6 +18,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "../animation/lrg-rig.h"
+#include "../substance/lrg-anatomy.h"
 #include "lrg-ragdoll.h"
 
 G_BEGIN_DECLS
@@ -215,6 +216,90 @@ gfloat lrg_living_body_get_region_strength (LrgLivingBody   *self,
                                             LrgLivingRegion  region);
 
 /**
+ * LrgLivingLoss:
+ * @LRG_LIVING_LOSS_NONE: nothing
+ * @LRG_LIVING_LOSS_ALL: every muscle at once: the brain, or the spine of the neck
+ * @LRG_LIVING_LOSS_LEG_L: the left leg does not bear any more
+ * @LRG_LIVING_LOSS_LEG_R: the right one
+ * @LRG_LIVING_LOSS_LEGS: both: the spine of the back
+ * @LRG_LIVING_LOSS_ARM_L: the left arm hangs, and holds nothing
+ * @LRG_LIVING_LOSS_ARM_R: the right one
+ *
+ * What a body cannot do any more, at once.  What the loss of blood takes comes over time
+ * and is #LrgLivingBody:strength.
+ *
+ * Since: 0.38
+ */
+typedef enum /*< flags >*/
+{
+	LRG_LIVING_LOSS_NONE = 0,
+	LRG_LIVING_LOSS_ALL = 1 << 0,
+	LRG_LIVING_LOSS_LEG_L = 1 << 1,
+	LRG_LIVING_LOSS_LEG_R = 1 << 2,
+	LRG_LIVING_LOSS_LEGS = (1 << 1) | (1 << 2),
+	LRG_LIVING_LOSS_ARM_L = 1 << 3,
+	LRG_LIVING_LOSS_ARM_R = 1 << 4
+} LrgLivingLoss;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_living_loss_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_LIVING_LOSS (lrg_living_loss_get_type ())
+
+/**
+ * lrg_living_loss_of_track:
+ * @track: the way of a bullet through somebody
+ * @height: m, how tall they are; 0 for 1.76
+ *
+ * What fails by what was hit: bones and tissues as #LrgAnatomy has them, and the cord in
+ * the spine.  Without a bone that broke, a limb still does what it did.
+ *
+ * Returns: what is lost at once
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLivingLoss lrg_living_loss_of_track (const LrgWoundTrack *track,
+                                        gdouble              height);
+
+/**
+ * lrg_living_body_lose:
+ * @self: a #LrgLivingBody
+ * @loss: what does not work any more
+ *
+ * It stays so until lrg_living_body_set_region_strength() or #LrgLivingBody:awake says
+ * something else.
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_living_body_lose (LrgLivingBody *self,
+                           LrgLivingLoss  loss);
+
+/**
+ * lrg_living_body_flinch:
+ * @self: a #LrgLivingBody
+ * @bone: the bone whose part is hit
+ * @at: (array fixed-size=3): where, in the world
+ * @direction: (array fixed-size=3): the way it came, in the world
+ * @drama: how much of it: 0 for somebody of stone, 1 for most, 2 for the stage
+ * @seed: of the luck in it; the same gives the same
+ *
+ * What somebody does who is hurt: a behaviour that is chosen, not physics.  After 0.15 to
+ * 0.3 s the trunk twists away or towards, bends over the place, a hand goes to it, and a
+ * step or two follow; with their own muscles, over their own feet, so it can make them
+ * fall.  What the blow itself does is lrg_living_body_push().
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_living_body_flinch (LrgLivingBody *self,
+                             const gchar   *bone,
+                             const gfloat  *at,
+                             const gfloat  *direction,
+                             gfloat         drama,
+                             guint          seed);
+
+/**
  * lrg_living_body_get_balance:
  * @self: a #LrgLivingBody
  * @center: (out caller-allocates) (array fixed-size=3) (optional): the centre of mass
@@ -260,6 +345,92 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_living_body_get_joint_torque (LrgLivingBody *self,
                                            const gchar   *bone,
                                            gfloat        *torque);
+
+/**
+ * lrg_living_body_is_busy:
+ * @self: a #LrgLivingBody
+ *
+ * Returns: whether it is still about something: a flinch, a turn, a foot that stands
+ *   badly
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_living_body_is_busy (LrgLivingBody *self);
+
+/**
+ * lrg_living_body_get_tiredness:
+ * @self: a #LrgLivingBody
+ * @region: which muscles
+ *
+ * Returns: 0 when they are fresh, 1 when nothing is left in the most tired of them
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_living_body_get_tiredness (LrgLivingBody   *self,
+                                      LrgLivingRegion  region);
+
+/**
+ * lrg_living_body_set_tiredness:
+ * @self: a #LrgLivingBody
+ * @region: which muscles
+ * @share: 0 .. 1
+ *
+ * Somebody who comes from a long run.  It rests from there.
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_living_body_set_tiredness (LrgLivingBody   *self,
+                                    LrgLivingRegion  region,
+                                    gfloat           share);
+
+/**
+ * lrg_living_body_get_help_used:
+ * @self: a #LrgLivingBody
+ *
+ * How much of keeping the trunk upright came from nowhere (#LrgLivingBody:help) and not
+ * from the feet, since it was made.
+ *
+ * Returns: 0 .. 1; 0 without that help
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_living_body_get_help_used (LrgLivingBody *self);
+
+/**
+ * lrg_living_body_save:
+ * @self: a #LrgLivingBody
+ *
+ * Where every part is, how fast, and what it is about to do.  The bytes are the same on
+ * every machine.
+ *
+ * Returns: (transfer full): for lrg_living_body_load()
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+GBytes * lrg_living_body_save (LrgLivingBody *self);
+
+/**
+ * lrg_living_body_load:
+ * @self: a #LrgLivingBody of the same asset
+ * @data: from lrg_living_body_save()
+ * @error: return location, or %NULL
+ *
+ * It goes on from there.  What the solver of the world remembers of its contacts is not
+ * in it, so it goes on nearly, not to the last bit, as the one that was saved did.
+ *
+ * Returns: %FALSE with @error set and nothing changed when it is no such data
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_living_body_load (LrgLivingBody  *self,
+                               GBytes         *data,
+                               GError        **error);
 
 /**
  * lrg_living_body_get_n_steps:

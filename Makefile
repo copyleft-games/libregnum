@@ -615,6 +615,7 @@ PUBLIC_HEADERS := \
 	src/animation/lrg-motion.h \
 	src/person/lrg-person.h \
 	src/person/lrg-person-component.h \
+	src/person/lrg-living-component.h \
 	src/substance/lrg-substance-property.h \
 	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-substance.h \
@@ -1668,6 +1669,9 @@ SOURCES := \
 	src/physics/lrg-living-body.c \
 	src/physics/lrg-living-balance.c \
 	src/physics/lrg-living-fall.c \
+	src/physics/lrg-living-hit.c \
+	src/physics/lrg-living-save.c \
+	src/physics/lrg-living-rise.c \
 	src/physics/lrg-cloth.c \
 	src/physics/lrg-fracture.c \
 	src/physics/lrg-fracture-geometry.c \
@@ -1827,6 +1831,7 @@ SOURCES := \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
+	src/person/lrg-living-component.c \
 	src/person/lrg-person-limp.c \
 	src/substance/lrg-substance-unit.c \
 	src/substance/lrg-substance-rule.c \

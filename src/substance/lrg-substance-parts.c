@@ -140,7 +140,8 @@ static const struct
 	{ "bleeding", "wounds bleed: clothes soak, floors get pools", "blood bleed gore" },
 	{ "bending", "what is bent goes by real laws: rubber stretches in a curve, wood crumples, tempered glass has a pressed skin", "sections laws" },
 	{ "ballistics", "what flies keeps its balance or turns over, and glances off what it meets at a slant", "ricochet ricochets glancing yaw keyholing bullets" },
-	{ "striking", "two that strike each other share one blow; nails and stakes can be driven", "strike strikes blows hammering nailing" }
+	{ "striking", "two that strike each other share one blow; nails and stakes can be driven", "strike strikes blows hammering nailing" },
+	{ "living", "people brace, stumble, catch themselves and get up", "balance ragdolls stumbling" }
 };
 
 /* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"
@@ -169,7 +170,8 @@ static const struct
 	{ "bleeding", "for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.2 ms of the processor to draw what is stained and the floor" },
 	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" },
 	{ "ballistics", "2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots" },
-	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" }
+	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" },
+	{ "living", "a look at what is near them; 25 to 30 us a step for each who is pushed, stumbles or lies awake, at rest nothing" }
 };
 
 static KnownPart *

@@ -17,11 +17,13 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-/* an arm points along @way, its elbow bent by @elbow rad */
+/* an arm points along @way, its elbow bent by @elbow rad, the forearm going to @toward
+ * (nullable: as the shoulder turns least) */
 void
 _living_point_arm (LrgLivingBody *self,
                    guint          arm,
                    const gfloat  *way,
+                   const gfloat  *toward,
                    gfloat         elbow,
                    gfloat         stiff)
 {
@@ -37,19 +39,42 @@ _living_point_arm (LrgLivingBody *self,
 	if (upper < 0 || self->parts[upper].muscle == NULL)
 		return;
 	part = &self->parts[upper];
-	/* in the frame of the shoulder x is where the arm points in the bind pose */
-	lrg_dyn_quat_inv_rotate (part->wa, way, to);
-	if (!v3_unit (to))
-		return;
-	v3_cross (along, to, across);
-	if (!v3_unit (across))
+	if (toward != NULL && lower >= 0)
 	{
-		across[0] = 0.0f;
-		across[1] = 1.0f;
-		across[2] = 0.0f;
+		/* the arm, and across it the way the forearm goes when it bends, as they were made
+		 * and as they are to be */
+		const LivingPart *fore = &self->parts[lower];
+		const LivingPart *trunk = &self->parts[part->parent];
+		const gfloat      x[3] = { 1.0f, 0.0f, 0.0f };
+		gfloat            q[4];
+		gfloat            was[3];
+		gfloat            hinge[3];
+		gfloat            folds[3];
+
+		lrg_dyn_quat_mul (trunk->rest, part->frame_a, q);
+		lrg_dyn_quat_rotate (q, x, was);
+		lrg_dyn_quat_mul (part->rest, fore->frame_a, q);
+		lrg_dyn_quat_rotate (q, x, hinge);
+		v3_cross (hinge, was, folds);
+		_living_quat_between (was, folds, way, toward, q);
+		_living_aim_world (self, (guint) upper, q);
 	}
-	_living_quat_between (along, across, to, across, to_joint);
-	memcpy (part->aim, to_joint, sizeof part->aim);
+	else
+	{
+		/* in the frame of the shoulder x is where the arm points in the bind pose */
+		lrg_dyn_quat_inv_rotate (part->wa, way, to);
+		if (!v3_unit (to))
+			return;
+		v3_cross (along, to, across);
+		if (!v3_unit (across))
+		{
+			across[0] = 0.0f;
+			across[1] = 1.0f;
+			across[2] = 0.0f;
+		}
+		_living_quat_between (along, across, to, across, to_joint);
+		memcpy (part->aim, to_joint, sizeof part->aim);
+	}
 	_living_hold (self, (guint) upper, stiff, 0.07f * stiff);
 	if (lower >= 0)
 	{
@@ -206,7 +231,7 @@ _living_reach_ground (LrgLivingBody *self,
 			v3_add (hang, way, much / MAX (1.0f - much, 0.01f), way);
 			v3_unit (way);
 		}
-		_living_point_arm (self, i, way, 0.30f + 1.1f * CLAMP (1.0f - high / 0.55f, 0.0f, 1.0f), 70.0f + 60.0f * much);
+		_living_point_arm (self, i, way, NULL, 0.30f + 1.1f * CLAMP (1.0f - high / 0.55f, 0.0f, 1.0f), 70.0f + 60.0f * much);
 	}
 	/* the head away from where it goes */
 	v3_add (self->up, fall, -1.1f * much, head);
@@ -285,8 +310,8 @@ _living_fly (LrgLivingBody *self,
 
 		v3_add (self->com, way, 0.22f, sole);
 		v3_add (sole, side, i == 0 ? -0.11f : 0.11f, sole);
-		v3_add (sole, self->ahead, 0.02f, sole);
-		v3_add (sole, self->up, v3_dot (hip, self->up) - v3_dot (sole, self->up) - 0.955f * leg->reach - 0.09f, sole);
+		v3_add (sole, self->ahead, _living_k[23], sole);
+		v3_add (sole, self->up, v3_dot (hip, self->up) - v3_dot (sole, self->up) - _living_k[22] * leg->reach - 0.09f, sole);
 		_living_place_foot (self, i, hip, sole, self->up, self->ahead, 350.0f, 18.0f);
 		/* the toes are a little down */
 		_living_hold (self, (guint) leg->foot, 60.0f, 4.0f);
@@ -298,6 +323,6 @@ _living_fly (LrgLivingBody *self,
 		v3_add (self->ahead, side, i == 0 ? -0.7f : 0.7f, arm);
 		v3_add (arm, self->up, -0.9f, arm);
 		v3_unit (arm);
-		_living_point_arm (self, i, arm, 0.5f, 50.0f);
+		_living_point_arm (self, i, arm, NULL, 0.5f, 50.0f);
 	}
 }

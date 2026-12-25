@@ -192,6 +192,8 @@ struct _LrgPersonComponent
 	gfloat                    body_mass;
 	PersonLimp               *limp;          /* nullable */
 	gboolean                  limp_failed;
+	LrgPersonTakeFunc         taken;         /* nullable: a living body has it */
+	gpointer                  taken_data;
 	LrgComponent             *upright;       /* the body it walked about in, switched off */
 	GArray                   *reaches;       /* Reach, nullable */
 
@@ -1782,7 +1784,13 @@ lrg_person_component_update (LrgComponent *component,
 	update_hands (self);
 	update_swim (self, delta);
 	update_reaches (self, delta);
-	if (self->strength < 1.0f || self->limp != NULL)
+	if (self->taken != NULL)
+	{
+		if (self->limp != NULL)
+			stand_up (self);
+		self->taken (self, self->local, &self->root, delta, self->taken_data);
+	}
+	else if (self->strength < 1.0f || self->limp != NULL)
 		update_limp (self, entity);
 	_lrg_rig_twist (self->rig, self->local);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
@@ -2498,4 +2506,34 @@ _lrg_person_component_push_bone (LrgPersonComponent *self,
 		self->pushes = g_array_new (FALSE, FALSE, sizeof (Push));
 	if (self->pushes->len < 64)
 		g_array_append_val (self->pushes, push);
+}
+
+void
+_lrg_person_component_set_taken (LrgPersonComponent *self,
+                                 LrgPersonTakeFunc   func,
+                                 gpointer            data)
+{
+	self->taken = func;
+	self->taken_data = data;
+}
+
+LrgRig *
+_lrg_person_component_peek (LrgPersonComponent *self,
+                            const LrgBonePose **out_local,
+                            LrgBonePose        *out_root,
+                            gfloat             *out_velocity)
+{
+	if (self->rig == NULL || self->local == NULL || !self->has_last)
+		return NULL;
+	*out_local = self->local;
+	*out_root = self->root;
+	memcpy (out_velocity, self->way, sizeof self->way);
+	return self->rig;
+}
+
+void
+_lrg_person_component_settle (LrgPersonComponent *self)
+{
+	/* as after it was put somewhere: the next way is measured from there */
+	self->has_last = FALSE;
 }

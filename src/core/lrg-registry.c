@@ -69,6 +69,7 @@
 #include "../world3d/components/lrg-destructible-component.h"
 #include "../world3d/components/lrg-destructible-mesh-component.h"
 #include "../world3d/components/lrg-deformable-component.h"
+#include "../person/lrg-living-component.h"
 #include "../person/lrg-person-component.h"
 #include "../world3d/components/lrg-sculpt-component.h"
 #include "../air/lrg-air-surface-component.h"
@@ -659,6 +660,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "condition3d",               lrg_condition_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
+    { "living3d",                  lrg_living_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },
     { "destructible-terrain3d",    lrg_destructible_terrain_component_get_type },
     { "ai",                        lrg_ai_component_get_type },

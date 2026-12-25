@@ -4,11 +4,12 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * What wounds need of somebody.  Not installed.
+ * What wounds and living bodies need of somebody.  Not installed.
  */
 
 #pragma once
 
+#include "../animation/lrg-rig-private.h"
 #include "lrg-person-component.h"
 
 G_BEGIN_DECLS
@@ -28,5 +29,28 @@ G_GNUC_INTERNAL
 void          _lrg_person_component_push_bone         (LrgPersonComponent *self,
                                                        guint               bone,
                                                        const gfloat       *spin);
+
+/* Somebody else has the body: called with each update, after the animation and before
+ * hair and skirts, to write into @local and @root what is to be seen.  @local comes as the
+ * animation wants it.  Strength that goes is theirs then too.  NULL: nobody. */
+typedef void (*LrgPersonTakeFunc) (LrgPersonComponent *self,
+                                   LrgBonePose        *local,
+                                   LrgBonePose        *root,
+                                   gfloat              delta,
+                                   gpointer            data);
+G_GNUC_INTERNAL
+void          _lrg_person_component_set_taken         (LrgPersonComponent *self,
+                                                       LrgPersonTakeFunc   func,
+                                                       gpointer            data);
+/* The bones as they were drawn last, in @out_root in the world, and the velocity of all of
+ * it; NULL before there is a body. */
+G_GNUC_INTERNAL
+LrgRig       *_lrg_person_component_peek              (LrgPersonComponent *self,
+                                                       const LrgBonePose **out_local,
+                                                       LrgBonePose        *out_root,
+                                                       gfloat             *out_velocity);
+/* The entity was put where the body is: nobody walked there. */
+G_GNUC_INTERNAL
+void          _lrg_person_component_settle            (LrgPersonComponent *self);
 
 G_END_DECLS

@@ -17,6 +17,12 @@
 G_BEGIN_DECLS
 
 #define LIVING_MAX_PARTS (32)
+#define RISE_POSES (6)
+/* s; hip, knee and ankle of the upper leg (that of the side that comes over in a roll)
+ * and of the other; legs apart, back ahead, back turned, hips to the side, arms ahead of
+ * down, arms out, elbows; rad */
+#define RISE_NUMBERS (14)
+#define MOST_TRIES (4)         /* to get up, then it stays down */
 #define LIVING_DELAY (32)      /* substeps that are remembered */
 
 /* the parts that somebody has; those with a side have .L first */
@@ -170,8 +176,34 @@ struct _LrgLivingBody
 	gfloat   help_used;                /* N m s */
 	gfloat   muscles_used;
 
-	gpointer rise;
+	/* what they do themselves when they are hit (lrg-living-hit.c) */
+	struct
+	{
+		gfloat wait;                   /* s until it begins */
+		gfloat left;                   /* s it goes on, and the hand stays */
+		gfloat hold;
+		gfloat now;                    /* 0 .. 1, eased */
+		gfloat twist;                  /* rad of the trunk about up */
+		gfloat turn;                   /* rad, by steps */
+		gfloat bend;                   /* rad ahead */
+		gfloat drift[3];               /* m/s */
+		gint   hand;                   /* that goes there, -1 */
+		gint   part;
+		gfloat place[3];
+	} flinch;
+	gfloat   turn_wish;                /* rad about up the feet are still to turn */
+
+	guint    rise_from;
+	gboolean rise_mirrored;            /* over the left side and not over the right */
+	const gfloat *rise_table;          /* DEBUG */
+	guint    rise_pose;
+	gfloat   rise_time;
+	guint    tries;
+	gfloat   low;                      /* m it stands lower than it will, as it gets up */
+	gfloat   stooped;                  /* rad it is bent ahead then */
 };
+
+extern gfloat _living_k[];	/* DEBUG */
 
 /* --- vectors --- */
 
@@ -257,7 +289,18 @@ G_GNUC_INTERNAL void     _living_lie          (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_fly          (LrgLivingBody *self, gfloat dt);
 /* arms to where the shoulders fall, head away: @much of it, 0 .. 1 */
 G_GNUC_INTERNAL void     _living_reach_ground (LrgLivingBody *self, gfloat much);
-G_GNUC_INTERNAL void     _living_point_arm    (LrgLivingBody *self, guint arm, const gfloat *way, gfloat elbow, gfloat stiff);
+G_GNUC_INTERNAL void     _living_point_arm    (LrgLivingBody *self, guint arm, const gfloat *way, const gfloat *toward, gfloat elbow,
+                                                gfloat stiff);
+/* --- lrg-living-hit.c --- */
+G_GNUC_INTERNAL void     _living_flinch       (LrgLivingBody *self, gfloat dt);
+G_GNUC_INTERNAL void     _living_flinch_hand  (LrgLivingBody *self);
+/* --- lrg-living-rise.c --- */
+G_GNUC_INTERNAL void     _living_rise_begin   (LrgLivingBody *self);
+G_GNUC_INTERNAL void     _living_rise         (LrgLivingBody *self, gfloat dt);
+/* --- lrg-living-balance.c again --- */
+G_GNUC_INTERNAL gboolean _living_foot_flat    (LrgLivingBody *self, guint leg);
+/* from a squat, weight over the feet, to upright */
+G_GNUC_INTERNAL void     _living_stand_up     (LrgLivingBody *self);
 /* --- lrg-living-body.c --- */
 G_GNUC_INTERNAL void     _living_set_state   (LrgLivingBody *self, LrgLivingState state);
 G_GNUC_INTERNAL void     _living_aim_world   (LrgLivingBody *self, guint part, const gfloat *orientation);

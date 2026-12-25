@@ -52,6 +52,8 @@ static guint signals[N_SIGNALS];
  * physiology (guesses) */
 #define RISE_TIME (0.045f)
 #define LET_GO_TIME (0.055f)
+/* s of muscles that knew what comes and were tense before a landing (a guess) */
+#define TENSE_TIME (0.010f)
 
 GType
 lrg_living_state_get_type (void)
@@ -484,7 +486,7 @@ tell (LrgLivingBody *self,
 			if (!isfinite (want))
 				want = 0.0f;
 			want = CLAMP (want, muscle->most[a][0], muscle->most[a][1]);
-			step = dt / (dt + (fabsf (want) > fabsf (part->act[a]) ? RISE_TIME : LET_GO_TIME));
+			step = dt / (dt + (fabsf (want) > fabsf (part->act[a]) ? (self->crouch > 0.5f ? TENSE_TIME : RISE_TIME) : LET_GO_TIME));
 			part->act[a] += (want - part->act[a]) * step;
 			muscle->torque[a] = part->act[a];
 			muscle->stiffness[a] = limp ? 0.0f : part->stiff;
@@ -522,7 +524,12 @@ before_substep (LrgDynamicsWorld *world,
 	if (lrg_ragdoll_get_world (self->ragdoll) != world)
 		return;
 	if (lrg_dynamics_world_get_sleeping (world, self->parts[self->role[ROLE_HIPS]].body, &sleeping, NULL) && sleeping)
-		return;
+	{
+		/* somebody who will get up does not sleep before */
+		if (!self->awake || !self->rises || self->tries >= MOST_TRIES || (self->state != LRG_LIVING_LIES && self->state != LRG_LIVING_FALLS))
+			return;
+		lrg_dynamics_world_wake_body (world, self->parts[self->role[ROLE_HIPS]].body, NULL);
+	}
 	memset (&settings, 0, sizeof settings);
 	lrg_dynamics_world_get_settings (world, &settings);
 	g = v3_length (settings.gravity);
@@ -742,6 +749,8 @@ lrg_living_body_new (LrgRagdoll  *ragdoll,
 		}
 	}
 	self->height = 1.76f * self->legs[0].reach / 0.831f;
+	/* where the centre of mass is when it stands: a little over half of the height */
+	self->high = 0.533f * self->height;
 	self->top = self->role[ROLE_UPPER_ARM] >= 0 ? self->parts[self->role[ROLE_UPPER_ARM]].parent : self->role[ROLE_HIPS];
 	lrg_ragdoll_get_root_transform (ragdoll, &root);
 	self->ahead[0] = 1.0f;
@@ -816,11 +825,19 @@ lrg_living_body_set_property (GObject      *object,
 		{
 			self->awake = g_value_get_boolean (value);
 			if (self->awake)
+			{
+				self->tries = 0;
+				self->steady = 0.0f;
 				_living_set_state (self, LRG_LIVING_FALLS);
+			}
+			lrg_dynamics_world_wake_body (self->world, self->parts[self->role[ROLE_HIPS]].body, NULL);
 		}
 		break;
 	case PROP_TIRES:         self->tires = g_value_get_boolean (value); break;
-	case PROP_RISES:         self->rises = g_value_get_boolean (value); break;
+	case PROP_RISES:
+		self->rises = g_value_get_boolean (value);
+		self->tries = 0;
+		break;
 	default:                 G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -958,6 +975,15 @@ lrg_living_body_init (LrgLivingBody *self)
 		for (i = 0; v[i] != NULL; i++)
 			if (*v[i] != '\0')
 				_living_k[i] = (gfloat) g_ascii_strtod (v[i], NULL);
+		g_strfreev (v);
+	}
+	if (g_getenv ("LIVING_R") != NULL)	/* DEBUG */
+	{
+		extern gfloat _living_rises[];
+		gchar **v = g_strsplit (g_getenv ("LIVING_R"), ",", -1);
+		for (i = 0; v[i] != NULL; i++)
+			if (*v[i] != '\0')
+				_living_rises[i] = (gfloat) g_ascii_strtod (v[i], NULL);
 		g_strfreev (v);
 	}
 	self->strength = 1.0f;
@@ -1137,6 +1163,56 @@ lrg_living_body_get_joint_torque (LrgLivingBody *self,
 		return FALSE;
 	memcpy (torque, self->parts[part].muscle->gave, 3 * sizeof *torque);
 	return TRUE;
+}
+
+gboolean
+lrg_living_body_is_busy (LrgLivingBody *self)
+{
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), FALSE);
+	return self->flinch.wait > 0.0f || self->flinch.hold > 0.0f || self->turn_wish != 0.0f || self->swing >= 0 || self->low > 0.0f
+	       || self->state != LRG_LIVING_STANDS;
+}
+
+gfloat
+lrg_living_body_get_tiredness (LrgLivingBody   *self,
+                               LrgLivingRegion  region)
+{
+	gfloat most = 0.0f;
+	guint  i;
+	guint  a;
+
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0.0f);
+	g_return_val_if_fail ((guint) region < LRG_LIVING_N_REGIONS, 0.0f);
+	for (i = 0; i < self->n; i++)
+		for (a = 0; a < 3 && self->parts[i].region == (gint) region; a++)
+			most = MAX (most, self->parts[i].rests[a].tired);
+	return most;
+}
+
+void
+lrg_living_body_set_tiredness (LrgLivingBody   *self,
+                               LrgLivingRegion  region,
+                               gfloat           share)
+{
+	guint i;
+	guint a;
+
+	g_return_if_fail (LRG_IS_LIVING_BODY (self));
+	g_return_if_fail ((guint) region < LRG_LIVING_N_REGIONS);
+	share = isfinite (share) ? CLAMP (share, 0.0f, 1.0f) : 0.0f;
+	for (i = 0; i < self->n; i++)
+		for (a = 0; a < 3 && self->parts[i].region == (gint) region; a++)
+		{
+			self->parts[i].rests[a].tired = share;
+			self->parts[i].rests[a].active = MIN (self->parts[i].rests[a].active, 1.0f - share);
+		}
+}
+
+gfloat
+lrg_living_body_get_help_used (LrgLivingBody *self)
+{
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0.0f);
+	return self->help_used > 0.0f ? self->help_used / (self->help_used + self->muscles_used) : 0.0f;
 }
 
 guint

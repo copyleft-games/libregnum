@@ -26,7 +26,7 @@
 #include "lrg-living-private.h"
 
 /*TUNE*/
-gfloat _living_k[24] = { 2.6f, 90, 15, 420, 65, 0.02f, 0.15f, 0.24f, 900, 30, 0.05f, 0.04f, 0.13f, 0.02f, 220, 0.04f, 0.07f, 30, 5, 0.12f, 1.5f };
+gfloat _living_k[32] = { 2.6f, 90, 15, 420, 65, 0.02f, 0.15f, 0.24f, 900, 30, 0.05f, 0.04f, 0.13f, 0.02f, 220, 0.04f, 0.07f, 30, 5, 0.12f, 1.5f, 1.6f, 0.955f, 0.02f };
 #define BACK _living_k[0]
 #define HIGH_STIFF _living_k[1]
 #define HIGH_DAMP _living_k[2]
@@ -431,13 +431,13 @@ stand_better (LrgLivingBody *self,
 		return;
 	}
 	self->steady += dt;
-	if (self->steady < 0.45f || self->region[LRG_LIVING_REGION_LEG_L] < 0.45f || self->region[LRG_LIVING_REGION_LEG_R] < 0.45f)
+	if (self->steady < (self->turn_wish != 0.0f ? 0.05f : 0.45f) || self->region[LRG_LIVING_REGION_LEG_L] < 0.45f || self->region[LRG_LIVING_REGION_LEG_R] < 0.45f)
 		return;
 	v3_cross (self->ahead, self->up, side);
 	v3_sub (r->sole, l->sole, way);
 	x = v3_dot (way, self->ahead);
 	z = v3_dot (way, side);
-	if (fabsf (x) < 0.10f && z > 0.12f && z < 0.34f)
+	if (self->turn_wish == 0.0f && fabsf (x) < 0.10f && z > 0.12f && z < 0.34f)
 		return;
 	/* the one that bears less */
 	i = l->force < r->force ? 0 : 1;
@@ -457,9 +457,15 @@ stand_better (LrgLivingBody *self,
 static void
 end_step (LrgLivingBody *self)
 {
+	const guint which = (guint) MAX (self->swing, 0);
+
+	/* half of a turn of one foot is that of both */
+	self->turn_wish -= 0.5f * CLAMP (self->turn_wish, -0.75f, 0.75f);
+	if (fabsf (self->turn_wish) < 0.12f)
+		self->turn_wish = 0.0f;
 	self->swing = -1;
 	self->steps++;
-	g_signal_emit_by_name (self, "stepped", (guint) 0, 0.0f);
+	g_signal_emit_by_name (self, "stepped", which, self->legs[which].force);
 	_living_set_state (self, LRG_LIVING_STANDS);
 }
 
@@ -484,6 +490,15 @@ hold_upper (LrgLivingBody *self)
 		switch (part->role)
 		{
 		case ROLE_TRUNK:
+			if (self->flinch.now > 0.0f)
+			{
+				/* the back turns and bends with it */
+				const gfloat bend[3] = { 0.30f * self->flinch.now * CLAMP (self->flinch.twist, -0.8f, 0.8f), 0.0f, -0.35f * self->flinch.now * MIN (self->flinch.bend, 0.8f) };
+				gfloat       turn[4];
+
+				_living_quat_from (bend, turn);
+				lrg_dyn_quat_mul (part->aim, turn, part->aim);
+			}
 			_living_hold (self, i, 900.0f, 60.0f);
 			break;
 		case ROLE_NECK:
@@ -524,6 +539,7 @@ feel_trunk (LrgLivingBody *self,
 	const gint   which[2] = { self->role[ROLE_HIPS], self->top };
 	const gfloat x[3] = { 1.0f, 0.0f, 0.0f };
 	const gfloat y[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat bent = self->lean[0] + 0.6f * self->flinch.now * self->flinch.bend;
 	gfloat       upright[4];
 	gfloat       tilt[3];
 	gfloat       lean[4];
@@ -532,10 +548,17 @@ feel_trunk (LrgLivingBody *self,
 
 	v3_cross (self->ahead, self->up, side);
 	_living_quat_between (y, x, self->up, self->ahead, upright);
+	{
+		const gfloat turned = self->flinch.now * self->flinch.twist;
+		const gfloat about[3] = { turned * self->up[0], turned * self->up[1], turned * self->up[2] };
+
+		_living_quat_from (about, lean);
+		lrg_dyn_quat_mul (lean, upright, upright);
+	}
 	/* bent ahead is a turn about the left */
-	tilt[0] = -side[0] * self->lean[0] + self->ahead[0] * self->lean[1];
-	tilt[1] = -side[1] * self->lean[0] + self->ahead[1] * self->lean[1];
-	tilt[2] = -side[2] * self->lean[0] + self->ahead[2] * self->lean[1];
+	tilt[0] = -side[0] * bent + self->ahead[0] * self->lean[1];
+	tilt[1] = -side[1] * bent + self->ahead[1] * self->lean[1];
+	tilt[2] = -side[2] * bent + self->ahead[2] * self->lean[1];
 	_living_quat_from (tilt, lean);
 	lrg_dyn_quat_mul (lean, upright, upright);
 	_living_quat_conj (upright, upright);
@@ -577,12 +600,14 @@ balance (LrgLivingBody *self,
 	gfloat      high;
 	gfloat      omega;
 	gfloat      up;
+	gfloat      along;
 	gfloat      turn;
 	gfloat      stand_high = G_MAXFLOAT;
 	guint       i;
 	guint       k;
 
 	hold_upper (self);
+	_living_flinch (self, dt);
 	v3_add (self->legs[0].ahead, self->legs[1].ahead, 1.0f, self->ahead);
 	v3_level (self->ahead, self->up);
 	if (!v3_unit (self->ahead))
@@ -628,17 +653,21 @@ balance (LrgLivingBody *self,
 	v3_add (self->felt_com, way, 1.0f / omega, capture);
 	v3_add (capture, self->up, v3_dot (feet, self->up) - v3_dot (capture, self->up), capture);
 	v3_add (feet, self->ahead, -0.02f, self->stand);
+	v3_add (self->stand, self->flinch.drift, 0.45f * self->flinch.now, self->stand);
 
 	press_at (self, capture, 0.005f, shares, where, press);
 	v3_sub (capture, press, self->need);
 	v3_level (self->need, self->up);
+	if (v3_length (self->need) < 0.002f)
+		memset (self->need, 0, sizeof self->need);
 
 	/* the trunk is thrown to where it falls, which pushes the hips and all below back */
 	{
 		const gfloat ease = dt / (dt + 0.07f);
 		const gfloat most = 0.65f;
 
-		self->lean[0] += (CLAMP (_living_k[20] * v3_dot (self->need, self->ahead), -0.5f * most, most) - self->lean[0]) * ease;
+		self->stooped = MIN (self->stooped, 2.2f * self->low);
+		self->lean[0] += (CLAMP (_living_k[20] * v3_dot (self->need, self->ahead), -0.5f * most, most) + self->stooped - self->lean[0]) * ease;
 		self->lean[1] += (CLAMP (_living_k[20] * v3_dot (self->need, side), -0.6f * most, 0.6f * most) - self->lean[1]) * ease;
 	}
 	/* arms go out as it gets serious, and down to the ground when it will not do */
@@ -662,12 +691,14 @@ balance (LrgLivingBody *self,
 				for (k = 0; k < 3; k++)
 					arm[k] = -arm[k];
 				v3_unit (arm);
-				_living_point_arm (self, i, arm, 0.3f + 0.4f * self->worry, 45.0f);
+				_living_point_arm (self, i, arm, NULL, 0.3f + 0.4f * self->worry, 45.0f);
 			}
+		if (self->lost < 0.5f)
+			_living_flinch_hand (self);
 	}
 
 	/* a foot that is needed elsewhere */
-	if (self->swing < 0 && v3_length (self->need) > OUTSIDE)
+	if (self->swing < 0 && (v3_length (self->need) > OUTSIDE || fabsf (self->turn_wish) > 0.4f))
 		begin_step (self, capture, omega);
 	else if (self->swing < 0)
 		stand_better (self, dt);
@@ -714,14 +745,40 @@ balance (LrgLivingBody *self,
 	}
 	if (stand_high == G_MAXFLOAT)
 		stand_high = 0.0f;
+	along = v3_dot (self->vel, self->up) - v3_dot (self->ground, self->up);
+	if (self->crouch > 0.0f && along < -0.35f)
+	{
+		/* legs bend as it comes down, and stop it on the way that is left to them */
+		self->low = MAX (stand_high, 0.0f);
+		self->stooped = MIN (_living_k[21] * self->low, 1.0f);
+	}
+	else
+		/* on its way up from the ground */
+		self->low = MAX (self->low - 0.55f * dt, 0.0f);
+	stand_high -= self->low;
 	up = self->mass * MAX (self->gravity + HIGH_STIFF * stand_high - HIGH_DAMP * v3_dot (self->felt_vel, self->up), 0.0f);
-	up = MIN (up, 4.0f * self->mass * self->gravity);
+	if (self->crouch > 0.0f && along < -0.35f)
+		up = MAX (up, self->mass * (self->gravity + along * along / (2.0f * MAX (_living_height (self) - 0.56f * self->high, 0.07f))));
+	up = MIN (up, 9.0f * self->mass * self->gravity);
 
 	/* the trunk upright */
 	feel_trunk (self, off, speed);
 	for (k = 0; k < 3; k++)
 		moment[k] = scale * (-TRUNK_STIFF * off[k] - TRUNK_DAMP * speed[k]);
-	turn = CLAMP (v3_dot (moment, self->up), -30.0f * scale, 30.0f * scale);
+	if (self->help > 0.0f)
+	{
+		/* out of nowhere, for games that want it easier: named, counted, and off */
+		gfloat torque[3] = { moment[0], moment[1], moment[2] };
+
+		v3_level (torque, self->up);
+		if (v3_length (torque) > self->help)
+			v3_add (torque, torque, self->help / v3_length (torque) - 1.0f, torque);
+		lrg_dynamics_world_apply_torque (self->world, hips->body, torque, NULL);
+		self->help_used += v3_length (torque) * dt;
+		v3_add (moment, torque, -1.0f, moment);
+		self->muscles_used += v3_length (moment) * dt;
+	}
+	turn = CLAMP (v3_dot (moment, self->up), -45.0f * scale, 45.0f * scale);
 	v3_level (moment, self->up);
 	if (v3_length (moment) > 160.0f * scale)
 		v3_add (moment, moment, 160.0f * scale / v3_length (moment) - 1.0f, moment);
@@ -765,7 +822,17 @@ balance (LrgLivingBody *self,
 			gfloat       to[3];
 			gfloat       normal[3];
 			gfloat       hip[3];
+			gfloat       toes[3];
 
+			{
+				/* the toes point where he wants to turn */
+				const gfloat turned = CLAMP (self->turn_wish, -0.75f, 0.75f) * t;
+				const gfloat about[3] = { turned * self->up[0], turned * self->up[1], turned * self->up[2] };
+				gfloat       q[4];
+
+				_living_quat_from (about, q);
+				lrg_dyn_quat_rotate (q, self->ahead, toes);
+			}
 			memcpy (to, self->swing_to, sizeof to);
 			memcpy (normal, self->up, sizeof normal);
 			(void) find_ground (self, to, normal);
@@ -775,7 +842,7 @@ balance (LrgLivingBody *self,
 			if (self->swing_time > self->swing_all)
 				v3_add (to, self->up, -0.4f * (self->swing_time - self->swing_all), to);
 			v3_add (thigh->pivot, hips->v, dt, hip);
-			_living_place_foot (self, i, hip, to, normal, self->ahead, _living_k[8] * scale, _living_k[9] * scale);
+			_living_place_foot (self, i, hip, to, normal, toes, _living_k[8] * scale, _living_k[9] * scale);
 			for (k = 0; k < 3; k++)
 				_living_carry (self, (guint) joints[k], NULL, NULL, 0.0f, self->parts[joints[k]].torque);
 			continue;
@@ -852,16 +919,14 @@ _living_decide (LrgLivingBody *self,
 	const gfloat   tilt = tilt_of (self);
 	const gboolean down = self->legs[0].down || self->legs[1].down;
 
-	if (self->high <= 0.0f)
-		self->high = high;
 	self->airborne = down ? 0.0f : self->airborne + dt;
 	switch (self->state)
 	{
 	case LRG_LIVING_STANDS:
 	case LRG_LIVING_STEPS:
-		if (high < 0.62f * self->high && self->crouch <= 0.0f)
+		if (high < (self->low > 0.0f || self->crouch > 0.0f ? 0.30f : 0.62f) * self->high)
 			fall_over (self);
-		else if (tilt > 1.15f)
+		else if (tilt > MAX (1.15f, self->stooped + 0.5f))
 			fall_over (self);
 		else if (self->airborne > 0.05f && air_below (self) > 0.08f)
 		{
@@ -900,8 +965,17 @@ _living_decide (LrgLivingBody *self,
 		_living_fall (self, dt);
 		expect_fall (self);
 		break;
-	case LRG_LIVING_LIES:
 	case LRG_LIVING_RISES:
+		_living_rise (self, dt);
+		expect_fall (self);
+		break;
+	case LRG_LIVING_LIES:
+		_living_lie (self, dt);
+		expect_fall (self);
+		/* longer after each time it did not work */
+		if (self->rises && self->tries < MOST_TRIES && self->since > 0.9f * (gfloat) (1 + self->tries))
+			_living_rise_begin (self);
+		break;
 	case LRG_LIVING_LIMP:
 		_living_lie (self, dt);
 		expect_fall (self);
@@ -912,4 +986,44 @@ _living_decide (LrgLivingBody *self,
 		balance (self, dt);
 		break;
 	}
+}
+
+gboolean
+_living_foot_flat (LrgLivingBody *self,
+                   guint          leg)
+{
+	const gfloat y[3] = { 0.0f, 1.0f, 0.0f };
+	const gint   foot = self->legs[leg].foot;
+	gfloat       turn[4];
+	gfloat       top[3];
+
+	_living_quat_conj (self->parts[foot].rest, turn);
+	lrg_dyn_quat_mul (self->parts[foot].q, turn, turn);
+	lrg_dyn_quat_rotate (turn, y, top);
+	return self->legs[leg].down && v3_dot (top, self->legs[leg].normal) > 0.93f;
+}
+
+void
+_living_stand_up (LrgLivingBody *self)
+{
+	gfloat lower = 0.0f;
+	guint  i;
+
+	for (i = 0; i < 2; i++)
+	{
+		const LivingLeg *leg = &self->legs[i];
+		gfloat           way[3];
+
+		v3_sub (self->parts[leg->thigh].pivot, self->parts[leg->foot].pivot, way);
+		lower += 0.5f * (KNEES * leg->reach - v3_dot (way, self->up));
+	}
+	self->low = MAX (lower, 0.01f);
+	self->stooped = MIN (tilt_of (self), 1.8f);
+	self->lean[0] = self->stooped;
+	self->lean[1] = 0.0f;
+	self->swing = -1;
+	self->steady = self->lost = self->worry = 0.0f;
+	self->tries = 0;
+	self->crouch = 0.0f;
+	_living_set_state (self, LRG_LIVING_STANDS);
 }
