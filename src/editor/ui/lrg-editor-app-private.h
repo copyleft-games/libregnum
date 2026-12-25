@@ -310,6 +310,8 @@ G_GNUC_INTERNAL const gchar * editor_entry_type_name (LrgAssetType type, gboolea
 /* --- lrg-editor-air-panel.c --- */
 G_GNUC_INTERNAL void     editor_air_panel_tick      (LrgEditorApp *app);
 G_GNUC_INTERNAL gchar *  editor_air_panel_warnings  (LrgEditorApp *app, LrgNode *node, gboolean *out_new);
+/* Whether a handle is held: it is to be let go also when handles are hidden meanwhile. */
+G_GNUC_INTERNAL gboolean editor_air_panel_is_pulling (LrgEditorApp *app);
 /* What is wrong with the selected node, under its component of @type; it follows
  * the look at the level by itself and takes no place without a word. */
 G_GNUC_INTERNAL LrgWidget * editor_air_warning_new  (LrgEditorApp *app, const gchar *type);

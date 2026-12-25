@@ -202,7 +202,8 @@ GBytes * lrg_hull_component_make_state (LrgHullComponent *self);
  * @state: what lrg_hull_component_make_state() gave
  *
  * Returns: %FALSE for a state of another hull or one that is damaged; nothing
- *   changes then
+ *   changes then.  A hull that is in no level yet takes @state when it is made, and
+ *   %TRUE says nothing about it
  *
  * Since: 0.36
  */

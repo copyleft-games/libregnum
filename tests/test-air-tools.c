@@ -19,6 +19,7 @@
 #include "lrg-physics-check.h"
 
 #define STEP (1.0f / 60.0f)
+#define TIME_AT 12              /* bytes: where the time of a message of LrgAirNet is */
 
 /* Two rooms of 4 x 2.5 x 4 m, a door of 1 x 2 m between them, and a pane of 1 x 1
  * m from the second to the outside.  No GUIDs: as levels are written by hand. */
@@ -218,6 +219,100 @@ test_tank (void)
 	(void) lrg_air_tank_component_get_content (tank, &now);
 	g_test_assert_expected_messages ();
 	g_assert_cmpfloat (now.content[LRG_AIR_OXYGEN], >, 0.0f);
+}
+
+/* What is switched off, itself or by an entity over it, stops, and goes on when it is
+ * switched on again. */
+static void
+test_off (void)
+{
+	const gchar          *more =
+		"  - name: Bottle\n    transform: {location: [1, 0.5, 3]}\n"
+		"    components:\n      - {type: air-tank3d, props: {gas: helium, volume: 0.05, pressure: 5.0e+6, hole: 0.002, open: true}}\n"
+		"  - name: Vent\n    transform: {location: [0.0, 1.25, 2], rotation: [0, -1.5708, 0]}\n"
+		"    components:\n      - {type: air-vent3d, props: {kind: fan, flow: 0.3}}\n"
+		"  - name: People\n    transform: {location: [2, 1.2, 1]}\n"
+		"    components:\n      - {type: air-source3d, props: {species: tracer, rate: 1}}\n";
+	static const struct { const gchar *name; GType (*type) (void); } things[] = {
+		{ "Bottle", lrg_air_tank_component_get_type }, { "Vent", lrg_air_vent_component_get_type },
+		{ "People", lrg_air_source_component_get_type }
+	};
+	const gfloat          front[3] = { 0.6f, 1.25f, 2.0f };
+	guint                 way;
+
+	/* the component, its entity, an entity over that */
+	for (way = 0; way < 3; way++)
+	{
+		g_autoptr(LrgWorld3D)  world = make_level ("quality: low, smoke: false", more);
+		g_autoptr(LrgEntity3D) over = lrg_entity3d_new ();
+		LrgAirTankComponent   *tank = part (world, "Bottle", LRG_TYPE_AIR_TANK_COMPONENT);
+		LrgAirSample           full;
+		LrgAirSample           now;
+		gdouble                traced;
+		guint                  on;
+		guint                  i;
+
+		lrg_world3d_add_entity (world, over);
+		for (i = 0; way == 2 && i < G_N_ELEMENTS (things); i++)
+			g_assert_true (lrg_entity3d_set_parent (lrg_world3d_find_by_name (world, things[i].name), over, TRUE));
+		run (world, 30);
+		g_assert_cmpfloat (air_at (world, front).velocity[0], >, 2.0f);
+		for (on = 0; on < 2; on++)
+		{
+			for (i = 0; i < G_N_ELEMENTS (things); i++)
+			{
+				LrgComponent *c = part (world, things[i].name, things[i].type ());
+
+				if (way == 0)
+					lrg_component_set_enabled (c, on);
+				else
+					lrg_entity3d_set_active (way == 1 ? lrg_component_get_entity (c) : over, on);
+			}
+			run (world, 2);
+			(void) lrg_air_tank_component_get_content (tank, &full);
+			traced = air_at (world, first_room).content[LRG_AIR_TRACER];
+			g_assert_cmpfloat (traced, >, 0.0);
+			run (world, 60);
+			g_assert_cmpfloat (lrg_air_tank_component_get_content (tank, &now) > 0.0, ==, on);
+			g_assert_cmpfloat (now.pressure < full.pressure, ==, on);
+			g_assert_cmpfloat (now.pressure, >, 4e6);
+			g_assert_cmpfloat (air_at (world, front).velocity[0] > 2.0f, ==, on);
+			if (on)
+				g_assert_cmpfloat (air_at (world, first_room).content[LRG_AIR_TRACER], >, traced);
+			else
+				g_assert_cmpfloat (air_at (world, first_room).content[LRG_AIR_TRACER], <=, traced * 1.0001);
+		}
+	}
+}
+
+/* A thing that finds another air while the old one is still there leaves nothing
+ * behind in that. */
+static void
+test_other_air (void)
+{
+	g_autoptr(LrgWorld3D)          world = make_level ("quality: low, smoke: false",
+		"  - name: Vent\n    transform: {location: [0.0, 1.25, 2], rotation: [0, -1.5708, 0]}\n"
+		"    components:\n      - {type: air-vent3d, props: {kind: fan, flow: 0.3}}\n");
+	g_autoptr(LrgAirFlowComponent) old = NULL;
+	g_autoptr(LrgAirFlow)          flow = g_object_ref (flow_of (world));
+	LrgAirFlowComponent           *other = lrg_air_flow_component_new ();
+	LrgEntity3D                   *entity = lrg_entity3d_new ();
+	const gfloat                   front[3] = { 0.6f, 1.25f, 2.0f };
+	gfloat                         wind[3];
+
+	run (world, 10);
+	lrg_air_flow_get_velocity (front, wind, flow);
+	g_assert_cmpfloat (wind[0], >, 2.0f);
+	old = g_object_ref (lrg_air_component_get_flow_component (lrg_air_component_find (world)));
+	g_object_set (other, "size-x", 14.0f, "size-y", 6.0f, "size-z", 10.0f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (other));
+	lrg_world3d_add_entity (world, entity);
+	lrg_component_set_enabled (LRG_COMPONENT (old), FALSE);
+	/* a thing that finds no air looks again after half a second */
+	run (world, 60);
+	lrg_air_flow_step (flow, 0.0);
+	lrg_air_flow_get_velocity (front, wind, flow);
+	g_assert_cmpfloat (fabsf (wind[0]), <, 0.2f);
 }
 
 /* People who breathe, and the room after a quarter of an hour. */
@@ -879,6 +974,199 @@ test_saved_layers (void)
 	g_assert_cmpfloat (was[0].content[LRG_AIR_PROPANE], >, 1.5f * was[1].content[LRG_AIR_PROPANE]);
 }
 
+static gchar *
+save_of (LrgWorld3D *world)
+{
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
+	g_autoptr(GError)         error = NULL;
+	gchar                    *text;
+
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (lrg_air_component_find (world)), context, &error));
+	g_assert_no_error (error);
+	text = lrg_save_context_to_string (context, &error);
+	g_assert_no_error (error);
+	return text;
+}
+
+static void
+load_into (LrgWorld3D  *world,
+           const gchar *text)
+{
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, &error);
+
+	g_assert_no_error (error);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (lrg_air_component_find (world)), context, &error));
+	g_assert_no_error (error);
+}
+
+/* The level, with a pane that no heat breaks. */
+static LrgWorld3D *
+make_oven (void)
+{
+	LrgWorld3D *world = make_level ("quality: low, smoke: false, seed: 5", NULL);
+
+	g_object_set (part (world, "Pane", LRG_TYPE_AIR_PANE_COMPONENT), "strength", 1e4, NULL);
+	return world;
+}
+
+/* How warm every wall is, as a saved game has it. */
+static gchar *
+walls_of (LrgWorld3D *world)
+{
+	g_autofree gchar         *text = save_of (world);
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, NULL);
+
+	return g_strdup (lrg_save_context_read_string (context, "walls", ""));
+}
+
+static gdouble
+kelvin_in (LrgWorld3D *world)
+{
+	const gfloat at[3] = { 1.0f, 1.2f, 1.0f };
+	LrgAirSample air;
+
+	g_assert_true (lrg_air_flow_sample (flow_of (world), at, &air));
+	return air.temperature;
+}
+
+/* After a fire the air is hot and the concrete is not, and that is what cools it: so it
+ * does in a saved game and with another quality. */
+static void
+test_saved_walls (void)
+{
+	g_autoptr(LrgWorld3D)   world = make_oven ();
+	g_autoptr(LrgWorld3D)   again = NULL;
+	g_autoptr(LrgWorld3D)   other = NULL;
+	g_autofree gchar       *text = NULL;
+	g_autofree gchar       *warm = NULL;
+	g_autofree gchar       *same = NULL;
+	const gfloat            at[3] = { 1.0f, 1.2f, 1.0f };
+	LrgAirSample            sample;
+	gdouble                 hot;
+	gdouble                 later;
+	guint                   i;
+
+	(void) flow_of (world);
+	run (world, 2);
+	g_assert_true (lrg_air_flow_sample (flow_of (world), at, &sample));
+	/* 200 kW for ten seconds */
+	for (i = 0; i < 600; i++)
+	{
+		(void) lrg_air_gas_heat (lrg_air_flow_get_gas (flow_of (world)), sample.room, 2e5 / 60.0);
+		run (world, 1);
+	}
+	hot = kelvin_in (world);
+	text = save_of (world);
+	again = make_oven ();
+	load_into (again, text);
+	g_assert_cmpfloat (fabs (kelvin_in (again) - hot), <, 1.0);
+	warm = walls_of (world);
+	same = walls_of (again);
+	g_assert_cmpstr (warm, !=, "");
+	g_assert_cmpstr (warm, ==, same);
+	/* another quality makes other air, with the same walls */
+	other = make_oven ();
+	load_into (other, text);
+	g_object_set (lrg_air_component_find (other), "quality", LRG_AIR_QUALITY_MEDIUM, NULL);
+	/* not some steps later than the others */
+	g_assert_true (lrg_air_component_prepare (lrg_air_component_find (other)));
+	run (world, 1200);
+	run (again, 1200);
+	run (other, 1200);
+	later = kelvin_in (world);
+	g_test_message ("%.1f K, 20 s later %.1f K; loaded %.1f K, with another quality %.1f K", hot, later, kelvin_in (again), kelvin_in (other));
+	g_assert_cmpfloat (hot - later, >, 10.0);
+	g_assert_cmpfloat (fabs (kelvin_in (again) - later), <, 0.1);
+	g_assert_cmpfloat (fabs (kelvin_in (other) - later), <, 0.15 * (hot - later));
+
+	/* walls that somebody damaged stay as the level has them */
+	{
+		g_auto(GStrv)         parts = g_strsplit (text, "walls: '0 0 ", 2);
+		g_autofree gchar     *damaged = NULL;
+		g_autofree gchar     *has = NULL;
+		g_autoptr(LrgWorld3D) cold = make_oven ();
+
+		g_assert_cmpuint (g_strv_length (parts), ==, 2);
+		damaged = g_strconcat (parts[0], "walls: '0 nan ", parts[1], NULL);
+		load_into (cold, damaged);
+		g_assert_cmpfloat (fabs (kelvin_in (cold) - hot), <, 1.0);
+		has = walls_of (cold);
+		g_assert_cmpstr (has, !=, warm);
+		g_assert_null (strstr (has, "nan"));
+	}
+}
+
+/* A charge that was put out stays out in the saved game, and one that burns goes on:
+ * also in a level that has not taken a step. */
+static void
+test_saved_charges (void)
+{
+	const gchar           *nodes =
+		"  - name: Out\n    transform: {location: [30, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.001, walls: 0, fuse: 0.5}}\n"
+		"  - name: Burning\n    transform: {location: [40, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.001, walls: 0, fuse: 1}}\n";
+	g_autoptr(LrgWorld3D)  world = make_level ("quality: low, smoke: false", nodes);
+	g_autofree gchar      *text = NULL;
+	guint                  i;
+
+	(void) flow_of (world);
+	run (world, 10);
+	g_object_set (part (world, "Out", LRG_TYPE_AIR_CHARGE_COMPONENT), "lit", FALSE, NULL);
+	run (world, 5);
+	text = save_of (world);
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgWorld3D) again = make_level ("quality: low, smoke: false", nodes);
+		gboolean              lit;
+
+		if (i == 1)
+			run (again, 1);
+		load_into (again, text);
+		/* and saved again before it goes on */
+		if (i == 2)
+		{
+			g_autofree gchar *twice = save_of (again);
+
+			g_clear_object (&again);
+			again = make_level ("quality: low, smoke: false", nodes);
+			load_into (again, twice);
+		}
+		run (again, 30);
+		g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Burning")));
+		run (again, 60);
+		g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Burning")));
+		g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Out")));
+		g_object_get (part (again, "Out", LRG_TYPE_AIR_CHARGE_COMPONENT), "lit", &lit, NULL);
+		g_assert_false (lit);
+		/* it can still be lit */
+		g_object_set (part (again, "Out", LRG_TYPE_AIR_CHARGE_COMPONENT), "lit", TRUE, NULL);
+		run (again, 40);
+		g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Out")));
+	}
+}
+
+/* A level says "lit" and "fuse" in any order. */
+static void
+test_lit_first (void)
+{
+	g_autoptr(LrgWorld3D)  world = make_level ("quality: low, smoke: false",
+		"  - name: First\n    transform: {location: [30, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {lit: true, fuse: 0.5, mass: 0.001, walls: 0}}\n"
+		"  - name: Last\n    transform: {location: [40, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {fuse: 0.5, lit: true, mass: 0.001, walls: 0}}\n"
+		"  - name: Called\n    transform: {location: [50, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.001, walls: 0}}\n");
+	LrgAirChargeComponent *called = part (world, "Called", LRG_TYPE_AIR_CHARGE_COMPONENT);
+
+	/* what a game says itself is not the fuse of the level */
+	g_assert_true (lrg_air_charge_component_detonate (called, 0.1));
+	g_object_set (called, "fuse", 5.0, NULL);
+	run (world, 20);
+	g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "First")));
+	g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Last")));
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Called")));
+	run (world, 20);
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "First")));
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Last")));
+}
+
 /* A file that somebody changed is no reason to stop, and another quality has
  * other cells for the same smoke. */
 static void
@@ -1197,16 +1485,34 @@ test_silence (void)
 	}
 }
 
+static void
+put_bits (guint8  *to,
+          guint64  bits,
+          guint    n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		to[i] = (guint8) (bits >> (8u * i));
+}
+
 /* Anything may come over a wire.  Every message that is cut short is refused, and
  * thousands with a byte changed do no harm. */
 static void
 test_hostile (void)
 {
-	const gchar          *air = "quality: low, smoke: false";
+	/* with gusts: they look up their table with the clock and the drift */
+	const gchar          *air = "quality: low, smoke: false, wind-speed: 8, seed: 5";
 	g_autoptr(LrgWorld3D) host = make_level (air, shared_level);
 	g_autoptr(LrgWorld3D) guest = make_level (air, shared_level);
 	g_autoptr(LrgAirNet)  from = lrg_air_net_new (host, TRUE);
 	g_autoptr(LrgAirNet)  to = lrg_air_net_new (guest, FALSE);
+	/* NaN, both infinities, 1.7e308, -1.7e308, 1e13, all bits; then 1e9 and 0, which may be */
+	static const guint64  doubles[] = { 0x7ff8000000000000u, 0x7ff0000000000000u, 0xfff0000000000000u, 0x7fee42d130773b76u,
+		                                0xffee42d130773b76u, 0x42a2309ce5400000u, 0x41cdcd6500000000u, 0u };
+	static const gfloat   floats[] = { NAN, INFINITY, -INFINITY, 3e38f, -3e38f, 1e10f, 1e-45f };
+	const gfloat          out[3] = { 20.0f, 9.0f, 15.0f };
+	gfloat                wind[3];
 	GBytes               *real[2];
 	guint                 m;
 	guint                 i;
@@ -1247,11 +1553,261 @@ test_hostile (void)
 			if (i % 100 == 0)
 				run (guest, 1);
 		}
+		/* Whole numbers, wherever one may begin: the time, the drift of the gusts,
+		 * places, pressures, counts.  What is taken is worked with. */
+		for (i = 4; i + 4 <= size; i++)
+		{
+			guint v;
+
+			for (v = 0; v < G_N_ELEMENTS (doubles) + G_N_ELEMENTS (floats); v++)
+			{
+				g_autofree guint8 *copy = g_memdup2 (data, size);
+				g_autoptr(GBytes)  bytes = NULL;
+				gboolean           taken;
+
+				if (v < G_N_ELEMENTS (doubles) && i + 8 > size)
+					continue;
+				if (v < G_N_ELEMENTS (doubles))
+					put_bits (copy + i, doubles[v], 8);
+				else
+				{
+					const union { gfloat f; guint32 bits; } number = { floats[v - G_N_ELEMENTS (doubles)] };
+
+					put_bits (copy + i, number.bits, 4);
+				}
+				bytes = g_bytes_new (copy, size);
+				taken = lrg_air_net_apply (to, bytes, NULL);
+				if (taken && v < G_N_ELEMENTS (doubles) && (i == TIME_AT || (m == 1 && i >= TIME_AT + 9 && i < TIME_AT + 9 + 72 && (i - TIME_AT - 9) % 8 == 0)))
+					g_assert_cmpuint (v, >=, 6);
+				if (taken && (i + v) % 7 == 0)
+				{
+					run (guest, 1);
+					lrg_air_flow_get_velocity (out, wind, flow_of (guest));
+					g_assert_true (isfinite (wind[0]) && isfinite (wind[1]) && isfinite (wind[2]));
+				}
+			}
+		}
 		g_assert_true (lrg_air_net_apply (to, real[m], NULL));
 		g_bytes_unref (real[m]);
 	}
+	run (guest, 20);
+	g_assert_false (lrg_entity3d_get_active (lrg_world3d_find_by_name (guest, "Pane")));
+}
+
+/* A message of another version is not a damaged one, and the player can be told. */
+static void
+test_version (void)
+{
+	g_autoptr(LrgWorld3D) host = make_level ("quality: low, smoke: false", shared_level);
+	g_autoptr(LrgWorld3D) guest = make_level ("quality: low, smoke: false", shared_level);
+	g_autoptr(LrgAirNet)  from = lrg_air_net_new (host, TRUE);
+	g_autoptr(LrgAirNet)  to = lrg_air_net_new (guest, FALSE);
+	g_autoptr(GBytes)     real = lrg_air_net_make_state (from, TRUE);
+	gsize                 size;
+	const guint8         *data = g_bytes_get_data (real, &size);
+	guint                 i;
+
+	/* the version, and how many species, switches and numbers of weather there are */
+	for (i = 4; i < 11; i++)
+	{
+		g_autofree guint8 *copy = g_memdup2 (data, size);
+		g_autoptr(GBytes)  bytes = NULL;
+		g_autoptr(GError)  error = NULL;
+
+		copy[i]++;
+		bytes = g_bytes_new (copy, size);
+		g_assert_false (lrg_air_net_apply (to, bytes, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED);
+	}
+	g_assert_true (lrg_air_net_apply (to, real, NULL));
+}
+
+/* States may get lost, so they may also come late: what has happened since stays. */
+static void
+test_late_state (void)
+{
+	g_autoptr(LrgWorld3D) host = make_level ("quality: low, smoke: false", shared_level);
+	g_autoptr(LrgWorld3D) guest = make_level ("quality: low, smoke: false", shared_level);
+	g_autoptr(LrgAirNet)  from = lrg_air_net_new (host, TRUE);
+	g_autoptr(LrgAirNet)  to = lrg_air_net_new (guest, FALSE);
+	g_autoptr(GBytes)     old = NULL;
+	g_autoptr(GBytes)     events = NULL;
+	g_autoptr(GBytes)     now = NULL;
+	guint                 rounds;
+
+	(void) flow_of (host);
+	(void) flow_of (guest);
+	run (host, 2);
+	g_clear_pointer (&events, g_bytes_unref);
+	events = lrg_air_net_take_events (from);
+	g_clear_pointer (&events, g_bytes_unref);
+	old = lrg_air_net_make_state (from, FALSE);
+	g_assert_true (lrg_air_net_apply (to, old, NULL));
+	lrg_air_pane_component_break (part (host, "Pane", LRG_TYPE_AIR_PANE_COMPONENT));
+	g_assert_true (lrg_air_charge_component_detonate (part (host, "Charge", LRG_TYPE_AIR_CHARGE_COMPONENT), 0.0));
+	g_assert_true (lrg_air_gun_component_fire (part (host, "Gun", LRG_TYPE_AIR_GUN_COMPONENT), 1, 0.0));
+	run (host, 2);
+	events = lrg_air_net_take_events (from);
+	now = lrg_air_net_make_state (from, FALSE);
+	g_assert_true (lrg_air_net_apply (to, events, NULL));
+	run (guest, 12);
+	rounds = lrg_air_gun_component_get_rounds (part (guest, "Gun", LRG_TYPE_AIR_GUN_COMPONENT));
+	g_assert_cmpuint (rounds, ==, lrg_air_gun_component_get_rounds (part (host, "Gun", LRG_TYPE_AIR_GUN_COMPONENT)));
+	g_assert_true (lrg_air_net_apply (to, old, NULL));
+	run (guest, 1);
+	g_assert_false (lrg_entity3d_get_active (lrg_world3d_find_by_name (guest, "Pane")));
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (guest, "Charge")));
+	g_assert_cmpuint (lrg_air_gun_component_get_rounds (part (guest, "Gun", LRG_TYPE_AIR_GUN_COMPONENT)), ==, rounds);
+	/* the one that belongs to the events is taken */
+	lrg_air_gun_component_reload (part (guest, "Gun", LRG_TYPE_AIR_GUN_COMPONENT));
+	g_assert_true (lrg_air_net_apply (to, now, NULL));
+	g_assert_cmpuint (lrg_air_gun_component_get_rounds (part (guest, "Gun", LRG_TYPE_AIR_GUN_COMPONENT)), ==, rounds);
+}
+
+/* The host stands still for a second, in a menu or for a frame that took long.  Some
+ * seconds later shots keep their distance again and the gusts are the same. */
+static void
+test_pause (void)
+{
+	const gchar          *air = "quality: low, smoke: false, wind-speed: 8, seed: 5";
+	g_autoptr(LrgWorld3D) host = make_level (air, shared_level);
+	g_autoptr(LrgWorld3D) guest = make_level (air, shared_level);
+	g_autoptr(LrgAirNet)  from = lrg_air_net_new (host, TRUE);
+	g_autoptr(LrgAirNet)  to = lrg_air_net_new (guest, FALSE);
+	g_autoptr(GArray)     shots = g_array_new (FALSE, FALSE, sizeof (gdouble));
+	const gfloat          out[3] = { 20.0f, 9.0f, 15.0f };
+	gfloat                wind[2][3];
+	GPtrArray            *way[924];
+	guint                 i;
+	guint                 k;
+
+	(void) flow_of (host);
+	(void) flow_of (guest);
+	lrg_air_component_set_offline (lrg_air_component_find (host), TRUE);
+	lrg_air_component_set_offline (lrg_air_component_find (guest), TRUE);
+	g_object_set (to, "delay", 0.1, NULL);
+	g_signal_connect (part (guest, "Gun", LRG_TYPE_AIR_GUN_COMPONENT), "shot", G_CALLBACK (on_shot), shots);
+	for (i = 0; i < G_N_ELEMENTS (way); i++)
+		way[i] = g_ptr_array_new_with_free_func ((GDestroyNotify) g_bytes_unref);
+	for (i = 0; i < 910; i++)
+	{
+		if (i == 840)
+			g_assert_true (lrg_air_gun_component_fire (part (host, "Gun", LRG_TYPE_AIR_GUN_COMPONENT), 6, 0.12));
+		if (i < 60 || i >= 120)
+		{
+			GBytes *events;
+
+			run (host, 1);
+			events = lrg_air_net_take_events (from);
+			/* 0 to 3 steps on their way */
+			if (events != NULL)
+				g_ptr_array_add (way[i + i * 7u % 4u], events);
+			if (i % 60 == 30)
+				g_ptr_array_add (way[i + i / 60u % 4u], lrg_air_net_make_state (from, FALSE));
+		}
+		for (k = 0; k < way[i]->len; k++)
+			g_assert_true (lrg_air_net_apply (to, g_ptr_array_index (way[i], k), NULL));
+		run (guest, 1);
+	}
+	g_assert_cmpuint (shots->len, ==, 6);
+	for (i = 1; i < shots->len; i++)
+		g_assert_cmpfloat (fabs (g_array_index (shots, gdouble, i) - g_array_index (shots, gdouble, i - 1u) - 0.12), <, 0.002);
+	/* the guest is 0.1 s behind, by its delay */
+	run (guest, 6);
+	lrg_air_flow_get_velocity (out, wind[0], flow_of (host));
+	lrg_air_flow_get_velocity (out, wind[1], flow_of (guest));
+	for (k = 0; k < 3; k++)
+		g_assert_cmpfloat (fabsf (wind[0][k] - wind[1][k]), <, 0.3f);
+	for (i = 0; i < G_N_ELEMENTS (way); i++)
+		g_ptr_array_unref (way[i]);
+}
+
+/* A shot for a gun that is switched off here is forgotten after some seconds, and
+ * the next state sets the gun right. */
+static void
+test_not_taken (void)
+{
+	g_autoptr(LrgWorld3D) host = make_level ("quality: low, smoke: false", shared_level);
+	g_autoptr(LrgWorld3D) guest = make_level ("quality: low, smoke: false", shared_level);
+	g_autoptr(LrgAirNet)  from = lrg_air_net_new (host, TRUE);
+	g_autoptr(LrgAirNet)  to = lrg_air_net_new (guest, FALSE);
+	g_autoptr(GArray)     shots = g_array_new (FALSE, FALSE, sizeof (gdouble));
+	LrgComponent         *gun = part (guest, "Gun", LRG_TYPE_AIR_GUN_COMPONENT);
+	guint                 i;
+
+	(void) flow_of (host);
+	(void) flow_of (guest);
+	g_signal_connect (gun, "shot", G_CALLBACK (on_shot), shots);
+	lrg_component_set_enabled (gun, FALSE);
+	g_assert_true (lrg_air_gun_component_fire (part (host, "Gun", LRG_TYPE_AIR_GUN_COMPONENT), 3, 0.0));
+	for (i = 0; i < 420; i++)
+	{
+		g_autoptr(GBytes) message = NULL;
+
+		run (host, 1);
+		message = i % 60 == 59 ? lrg_air_net_make_state (from, FALSE) : lrg_air_net_take_events (from);
+		if (message != NULL)
+			g_assert_true (lrg_air_net_apply (to, message, NULL));
+		run (guest, 1);
+	}
+	lrg_component_set_enabled (gun, TRUE);
+	run (guest, 10);
+	g_assert_cmpuint (shots->len, ==, 0);
+	g_assert_cmpuint (lrg_air_gun_component_get_rounds (LRG_AIR_GUN_COMPONENT (gun)), ==,
+	                  lrg_air_gun_component_get_rounds (part (host, "Gun", LRG_TYPE_AIR_GUN_COMPONENT)));
+}
+
+/* One thing that is nowhere on the host does not cost the guests everything else. */
+static void
+test_host_gone_wrong (void)
+{
+	g_autoptr(LrgWorld3D) host = make_level ("quality: low, smoke: false", shared_level);
+	g_autoptr(LrgWorld3D) guest = make_level ("quality: low, smoke: false", shared_level);
+	g_autoptr(LrgAirNet)  from = lrg_air_net_new (host, TRUE);
+	g_autoptr(LrgAirNet)  to = lrg_air_net_new (guest, FALSE);
+	g_autoptr(GBytes)     events = NULL;
+
+	(void) flow_of (host);
+	(void) flow_of (guest);
+	lrg_entity3d_set_position_xyz (lrg_world3d_find_by_name (host, "Gun"), 1e9f, 0.0f, 0.0f);
+	g_assert_true (lrg_air_gun_component_fire (part (host, "Gun", LRG_TYPE_AIR_GUN_COMPONENT), 1, 0.0));
+	lrg_air_pane_component_break (part (host, "Pane", LRG_TYPE_AIR_PANE_COMPONENT));
+	run (host, 1);
+	events = lrg_air_net_take_events (from);
+	g_assert_nonnull (events);
+	g_assert_true (lrg_air_net_apply (to, events, NULL));
 	run (guest, 10);
 	g_assert_false (lrg_entity3d_get_active (lrg_world3d_find_by_name (guest, "Pane")));
+}
+
+/* The guest has another basin that the host has not, and in another order: what lies
+ * on a floor comes to the floor of the same name. */
+static void
+test_liquids_by_name (void)
+{
+	static const gchar basin[] =
+		"  - name: %s\n    transform: {location: [%d, 1.25, 2.0]}\n    components:\n"
+		"      - {type: liquid3d, props: {size-x: 3, size-y: 2.6, size-z: 4, cell: 0.25}}\n";
+	g_autofree gchar     *first = g_strdup_printf (basin, "First", 2);
+	g_autofree gchar     *second = g_strdup_printf (basin, "Second", 6);
+	g_autofree gchar     *there = g_strconcat (second, first, NULL);
+	g_autoptr(LrgWorld3D) host = make_level ("quality: low, smoke: false", first);
+	g_autoptr(LrgWorld3D) guest = make_level ("quality: low, smoke: false", there);
+	g_autoptr(LrgAirNet)  from = lrg_air_net_new (host, TRUE);
+	g_autoptr(LrgAirNet)  to = lrg_air_net_new (guest, FALSE);
+	g_autoptr(GBytes)     state = NULL;
+	const gfloat          at[3] = { 2.0f, 0.3f, 2.0f };
+
+	(void) flow_of (host);
+	(void) flow_of (guest);
+	run (host, 2);
+	(void) lrg_liquid_flow_add_volume (lrg_liquid_component_get_flow (part (host, "First", LRG_TYPE_LIQUID_COMPONENT)), at, 0.5f, 0.5f, NULL);
+	run (host, 5);
+	state = lrg_air_net_make_state (from, TRUE);
+	g_assert_true (lrg_air_net_apply (to, state, NULL));
+	run (guest, 3);
+	g_assert_cmpfloat (lrg_liquid_flow_get_volume (lrg_liquid_component_get_flow (part (guest, "First", LRG_TYPE_LIQUID_COMPONENT))), >, 0.4);
+	g_assert_cmpfloat (lrg_liquid_flow_get_volume (lrg_liquid_component_get_flow (part (guest, "Second", LRG_TYPE_LIQUID_COMPONENT))), <, 0.01);
 }
 
 static void
@@ -1418,10 +1974,21 @@ main (int   argc,
 	g_test_add_func ("/air-tools/properties", test_properties);
 	g_test_add_func ("/air-tools/saved", test_saved);
 	g_test_add_func ("/air-tools/saved-layers", test_saved_layers);
+	g_test_add_func ("/air-tools/saved-walls", test_saved_walls);
+	g_test_add_func ("/air-tools/saved-charges", test_saved_charges);
+	g_test_add_func ("/air-tools/lit-first", test_lit_first);
 	g_test_add_func ("/air-tools/saved-otherwise", test_saved_otherwise);
 	g_test_add_func ("/air-tools/two-worlds", test_two_worlds);
 	g_test_add_func ("/air-tools/jitter", test_jitter);
 	g_test_add_func ("/air-tools/silence", test_silence);
+	g_test_add_func ("/air-tools/off", test_off);
+	g_test_add_func ("/air-tools/other-air", test_other_air);
+	g_test_add_func ("/air-tools/version", test_version);
+	g_test_add_func ("/air-tools/late-state", test_late_state);
+	g_test_add_func ("/air-tools/pause", test_pause);
+	g_test_add_func ("/air-tools/not-taken", test_not_taken);
+	g_test_add_func ("/air-tools/host-gone-wrong", test_host_gone_wrong);
+	g_test_add_func ("/air-tools/liquids-by-name", test_liquids_by_name);
 	g_test_add_func ("/air-tools/hostile", test_hostile);
 	return g_test_run ();
 }

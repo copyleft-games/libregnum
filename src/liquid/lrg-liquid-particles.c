@@ -23,6 +23,7 @@
 #include "lrg-liquid-private.h"
 #include "lrg-liquid-component-private.h"
 #include "lrg-liquid-flow-private.h"
+#include "lrg-liquid-box-private.h"
 #include "lrg-liquid-particles-glsl.h"
 #include "lrg-liquid-viscous-private.h"
 #include "lrg-liquid-mix-private.h"
@@ -290,7 +291,7 @@ enum
 
 /* how many particles one step may give back */
 #define GONE_ROOM (16384)
-#define GONE_HEAD (16 + 32 * MAX_PARTS)     /* bytes before the list */
+#define GONE_HEAD (16 + 64 * MAX_PARTS)     /* bytes before the list */
 #define PLACES    (4)                       /* where the wind is asked for, along each side */
 #define AIR       (1.2f)                    /* kg/m3 */
 
@@ -1982,6 +1983,15 @@ set_job (LrgLiquidParticles *self,
 		job->most = 1e6f * (1.0f + job->most);
 	/* mercury at 10 m/s among petrol must fit into 32 bits */
 	job->grain = 64.0f / MAX (heaviest, 1.0f);
+	/* and what is faster than that, or full of sand, with coarser numbers: 64
+	 * particles at one node, each of 2^14 at most */
+	for (i = 0; job->loaded && i < _lrg_liquid_mix_get_n_matters (self->mix); i++)
+	{
+		const LrgLiquidMatter *m = _lrg_liquid_mix_get_matter (self->mix, i);
+
+		heaviest += m->density * m->packing / self->liquids[0]->density;
+	}
+	job->grain = MIN (job->grain, 2048.0f / (MAX (heaviest, 1.0f) * MAX (self->speed, 1.0f)));
 	/* above two centimetres a cell does not see the curves that matter */
 	if (self->dx < 0.02f)
 	{
@@ -2244,10 +2254,12 @@ make_gpu (LrgLiquidParticles  *self,
 	};
 	guint        i;
 
-	if (lrg_gpu_compute_get_max_buffers (self->compute) < 8)
+	/* the particles alone use 8, but then a liquid that is added or gets thick
+	 * could not mix or be thick, and it is too late for the processor */
+	if (lrg_gpu_compute_get_max_buffers (self->compute) < 9)
 	{
 		g_set_error_literal (error, LRG_GPU_COMPUTE_ERROR, LRG_GPU_COMPUTE_ERROR_UNSUPPORTED,
-		                     "liquid particles need 8 storage buffers");
+		                     "liquid particles need 9 storage buffers");
 		return FALSE;
 	}
 	self->box = _lrg_liquid_box_new (self->compute, self->n, self->origin, self->dx);
@@ -2291,7 +2303,7 @@ send_fresh (LrgLiquidParticles *self)
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_PARTICLES], 0);
 	lrg_gpu_buffer_bind (self->news, 1);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_EMIT], "count", (gint) self->fresh->len);
-	lrg_gpu_compute_dispatch (self->compute, self->programs[PROGRAM_EMIT], (self->fresh->len + 63) / 64, 1, 1);
+	_lrg_liquid_run_items (self->compute, self->programs[PROGRAM_EMIT], self->fresh->len);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE | LRG_GPU_BARRIER_VERTEX);
 	g_array_set_size (self->fresh, 0);
 }
@@ -2495,7 +2507,7 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_int (p, "loaded", job.loaded ? 1 : 0);
 	lrg_gpu_program_set_float (p, "thick_from", job.thick_from);
 	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 && !job.loaded && !yields ? 1 : 0);
-	lrg_gpu_compute_dispatch (self->compute, p, (self->slots + 63) / 64, 1, 1);
+	_lrg_liquid_run_items (self->compute, p, self->slots);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
 
 	p = self->programs[PROGRAM_FACES];
@@ -2602,7 +2614,7 @@ step_gpu (LrgLiquidParticles *self,
 		lrg_gpu_program_set_floats (p, names[i], v, 4);
 	}
 	lrg_gpu_program_set_int (p, "room", GONE_ROOM);
-	lrg_gpu_compute_dispatch (self->compute, p, (self->slots + 63) / 64, 1, 1);
+	_lrg_liquid_run_items (self->compute, p, self->slots);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE | LRG_GPU_BARRIER_VERTEX | LRG_GPU_BARRIER_TRANSFER);
 }
 
@@ -3427,14 +3439,23 @@ hear_reports (LrgLiquidParticles *self,
 			self->faster = MAX ((gfloat) head[0] / 1000.0f - self->fastest, 0.0f);
 			self->fastest = (gfloat) head[0] / 1000.0f;
 			for (i = 0; i < n; i++)
-				give_back (self, (guint) list[i * 8 + 3], &list[i * 8], &list[i * 8 + 4]);
+			{
+				gint32 slot;
+
+				memcpy (&slot, &list[i * 8 + 3], sizeof slot);
+				give_back (self, (guint) (slot - GONE_SLOT), &list[i * 8], &list[i * 8 + 4]);
+			}
 			for (i = 0; i < MAX_PARTS && self->watched; i++)
 			{
 				gdouble s[6];
 				guint   k;
 
 				for (k = 0; k < 6; k++)
-					s[k] = head[4 + i * 8 + (gint) (k < 3 ? k : k + 1)] / 256.0;
+				{
+					const gint32 *low = &head[4 + i * 16 + (gint) (k < 3 ? k : k + 5)];
+
+					s[k] = (low[4] * 4294967296.0 + (guint32) low[0]) / 256.0;
+				}
 				count_shove (self, report->owner[i], s);
 			}
 		}

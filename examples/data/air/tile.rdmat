@@ -1,4 +1,7 @@
 # tile.rdmat - glazed wall tiles for range.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
 format: rdmat
 version: 1
 name: tile

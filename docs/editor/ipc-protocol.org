@@ -1368,14 +1368,14 @@ Registered by =lrg_editor_water_editor_install()= (=src/editor/ui/data/lrg-edito
 :PROPERTIES:
 :CUSTOM_ID: ipc-air
 :END:
-The air of the open level ([[file:air.org][Air]]). Registered by the server itself (=src/editor/lrg-editor-server-air.c=), so they work headless; =air.show= and =air.slice= by the application. What they say comes from a world made from a copy of the level without its scripts, which is kept until the level changes. Changes are one undo step each. Since 0.36.
+The air of the open level ([[file:air.org][Air]]). Registered by the server itself (=src/editor/lrg-editor-server-air.c=), so they work headless; =air.show= and =air.slice= by the application. What they say comes from a world made from a copy of the level without its scripts; what was found is kept until the level changes. In a level with nothing solid =air.sounds= and =air.bake= fail and say so. Changes are one undo step each. Since 0.36.
 
 | Method | Params | Result |
 |--------+--------+--------|
 | =air.info= |  | ={has_air, level_min, level_max, rooms: [{id, outside, volume, surface, center, rings_125, rings_1000, rings_4000}], openings: [{a, b, area, center}], findings: [{kind, serious, node?, text, at}], seconds}= |
 | =air.materials= |  | ={things: [{node, name, material, said_by}], presets: [{name, absorption, wall_mass}]}=; =said_by= is =said=, =material=, =name= or =nothing= |
 | =air.material= | =node=, =material= (a preset) | ={changed}= |
-| =air.breathe= | =quality?= (=medium=) | ={changed, materials, unknown}= |
+| =air.breathe= | =quality?= (=low=, =medium=, =high=, =ultra=; =medium=) | ={changed, materials, unknown}= |
 | =air.items= |  | ={items: [{kind, label, what}]}= |
 | =air.create= | =kind=, =location?=, =parent?= | ={node, name}=, selected |
 | =air.presets= | =type?= | ={TYPE: [NAME]}= |

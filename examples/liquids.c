@@ -24,6 +24,20 @@
 #include <rlgl.h>
 #include <libregnum.h>
 
+static const gchar license_text[] =
+	"liquids - liquids in levels\n"
+	"Copyright (C) 2026  Zach Podbielniak\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
 #define WIDTH  (1280)
 #define HEIGHT (720)
 
@@ -799,6 +813,7 @@ main (int   argc,
 	static gboolean    still = FALSE;
 	static gboolean    costs = FALSE;
 	static gboolean    slow = FALSE;
+	static gboolean    license = FALSE;
 	static gchar      *wav = NULL;
 	static gdouble     moment = -1.0;
 	static gchar     **rest = NULL;
@@ -814,6 +829,7 @@ main (int   argc,
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film to FILE (needs ffmpeg)", "FILE" },
 		{ "picture", 'p', 0, G_OPTION_ARG_DOUBLE, &moment, "Write the picture after SECONDS to the file named last", "SECONDS" },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "Where the levels are (data)", "DIR" },
+		{ "license", 0, 0, G_OPTION_ARG_NONE, &license, "Show the license and exit", NULL },
 		{ G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_FILENAME_ARRAY, &rest, NULL, "[PICTURE]" },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
 	};
@@ -826,6 +842,11 @@ main (int   argc,
 	{
 		g_printerr ("liquids: %s\n", error->message);
 		return 2;
+	}
+	if (license)
+	{
+		g_print ("%s", license_text);
+		return 0;
 	}
 	memset (&stage, 0, sizeof stage);
 	stage.film = film;

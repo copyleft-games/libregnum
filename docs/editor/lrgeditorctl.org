@@ -607,7 +607,7 @@ Sound, wind, gas, smoke and liquids of a level ([[file:air.org][Air]]; parameter
 | =air info= | =air.info= |
 | =air materials= | =air.materials= |
 | =air material MATERIAL --node N= | =air.material= |
-| =air breathe [QUALITY]= | =air.breathe= |
+| =air breathe [low\vert{}medium\vert{}high\vert{}ultra]= | =air.breathe= |
 | =air items= | =air.items= |
 | =air create KIND [location=[x,y,z]]= | =air.create= |
 | =air presets [TYPE]= | =air.presets= |

@@ -328,6 +328,188 @@ test_save (void)
 	                  lrg_bond_get_slicks (lrg_bond_component_get_bond (bond_of (world)))->len);
 }
 
+static LrgComponent *
+part_of (LrgWorld3D  *world,
+         const gchar *name,
+         GType        type)
+{
+	LrgComponent *part = lrg_entity3d_get_component (find (world, name), type);
+
+	g_assert_nonnull (part);
+	return part;
+}
+
+static void
+load_save (LrgWorld3D  *world,
+           const gchar *text)
+{
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, &error);
+
+	g_assert_no_error (error);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (bond_of (world)), context, &error));
+	run (world, 1.0 / 60.0);
+}
+
+/* What was switched in a game, and what went and came again in it, is so in the next one,
+ * where all is in the order of the level again. */
+static void
+test_save_switched (void)
+{
+	g_autoptr(LrgWorld3D) world = load (level_text);
+	g_autoptr(LrgWorld3D) other = load (level_text);
+	g_autofree gchar     *text = NULL;
+	LrgComponent         *hose;
+	gdouble               had[3];
+	gfloat                open;
+	gfloat                watts;
+	gboolean              top;
+	gboolean              bottom;
+
+	run (world, 5.0);
+	/* the tank becomes the last, with 0.6 m again */
+	lrg_component_set_enabled (part_of (world, "Tank", LRG_TYPE_VESSEL_COMPONENT), FALSE);
+	run (world, 0.1);
+	lrg_component_set_enabled (part_of (world, "Tank", LRG_TYPE_VESSEL_COMPONENT), TRUE);
+	run (world, 2.0);
+	/* set, and saved before the next step */
+	g_object_set (part_of (world, "Hose", LRG_TYPE_PIPE_COMPONENT), "open", 0.0f, "pump-pressure", 2e4f, "pump-flow", 0.001f, NULL);
+	g_object_set (part_of (world, "Kettle", LRG_TYPE_VESSEL_COMPONENT), "watts", 100.0f, "open-top", FALSE, NULL);
+	g_object_set (part_of (world, "Can", LRG_TYPE_VESSEL_COMPONENT), "open-bottom", TRUE, NULL);
+	text = save (world);
+	had[0] = state_of (world, "Tank").liquid[0];
+	had[1] = state_of (world, "Can").liquid[0];
+	had[2] = state_of (world, "Kettle").liquid[0];
+	g_assert_cmpfloat (fabs (had[0] - had[1]), >, 20.0);
+	load_save (other, text);
+	g_assert_cmpfloat_with_epsilon (state_of (other, "Tank").liquid[0], had[0], 0.05);
+	g_assert_cmpfloat_with_epsilon (state_of (other, "Kettle").liquid[0], had[2], 0.05);
+	g_object_get (part_of (other, "Kettle", LRG_TYPE_VESSEL_COMPONENT), "watts", &watts, "open-top", &top, NULL);
+	g_assert_cmpfloat (watts, ==, 100.0f);
+	g_assert_false (top);
+	g_object_get (part_of (other, "Can", LRG_TYPE_VESSEL_COMPONENT), "open-bottom", &bottom, NULL);
+	g_assert_true (bottom);
+	/* the valve is shut in the component too: another change does not open it */
+	hose = part_of (other, "Hose", LRG_TYPE_PIPE_COMPONENT);
+	g_object_get (hose, "open", &open, NULL);
+	g_assert_cmpfloat (open, ==, 0.0f);
+	g_object_get (hose, "pump-pressure", &open, NULL);
+	g_assert_cmpfloat (open, ==, 2e4f);
+	g_object_set (hose, "loss", 0.7f, NULL);
+	run (other, 3.0);
+	g_assert_cmpfloat_with_epsilon (state_of (other, "Tank").liquid[0], had[0], 0.1);
+}
+
+/* Something is missing on one side: the rest is there, and it is said what is not. */
+static void
+test_save_unfit (void)
+{
+	g_autoptr(LrgWorld3D) world = load (level_text);
+	g_autoptr(LrgWorld3D) other = load (level_text);
+	g_autofree gchar     *text = NULL;
+	gdouble               had;
+
+	run (world, 5.0);
+	lrg_component_set_enabled (part_of (world, "Kettle", LRG_TYPE_VESSEL_COMPONENT), FALSE);
+	run (world, 0.1);
+	text = save (world);
+	had = state_of (world, "Can").liquid[0];
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*not in both*vessel Kettle#0*");
+	load_save (other, text);
+	g_test_assert_expected_messages ();
+	g_assert_cmpfloat_with_epsilon (state_of (other, "Can").liquid[0], had, 0.05);
+	g_assert_cmpfloat (state_of (other, "Kettle").liquid[0], >, 1.0);
+	/* a damaged one changes nothing, lids included */
+	{
+		gchar *at = strstr (text, "floors");
+
+		g_assert_nonnull (at);
+		*at = 'x';
+		g_object_set (part_of (other, "Can", LRG_TYPE_VESSEL_COMPONENT), "open-top", FALSE, NULL);
+		run (other, 0.1);
+		had = state_of (other, "Can").liquid[0];
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*is damaged*");
+		load_save (other, text);
+		g_test_assert_expected_messages ();
+		g_assert_cmpfloat_with_epsilon (state_of (other, "Can").liquid[0], had, 0.05);
+	}
+}
+
+/* kg of all liquids and all gases that never change, and joules. */
+static void
+sum_books (LrgWorld3D *world,
+           gdouble    *out)
+{
+	LrgBondLedger l;
+	guint         i;
+
+	lrg_bond_get_ledger (lrg_bond_component_get_bond (bond_of (world)), &l);
+	out[0] = out[1] = 0.0;
+	for (i = 0; i < LRG_BOND_MAX_LIQUIDS; i++)
+		out[0] += l.liquid[i] + l.liquid_left[i] - l.liquid_made[i];
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		out[1] += l.gas[i] + l.gas_left[i] - l.gas_made[i];
+	out[2] = l.energy + l.energy_left - l.heat - l.work;
+}
+
+/* The floors and the air go, one after the other: what they had is in the books as gone. */
+static void
+test_books_stay (void)
+{
+	g_autoptr(LrgWorld3D) world = load (level_text);
+	gdouble               before[3];
+	gdouble               after[3];
+	guint                 k;
+
+	/* none comes after the start */
+	lrg_component_set_enabled (part_of (world, "Leak", LRG_TYPE_BOND_SOURCE_COMPONENT), FALSE);
+	run (world, 3.0);
+	for (k = 0; k < 2; k++)
+	{
+		sum_books (world, before);
+		lrg_component_set_enabled (k == 0 ? part_of (world, "Water", LRG_TYPE_LIQUID_COMPONENT) : LRG_COMPONENT (lrg_air_flow_component_find (world)), FALSE);
+		run (world, 1.0);
+		sum_books (world, after);
+		g_test_message ("%.3g kg of liquid, %.3g kg of gas, %.3g J", after[0] - before[0], after[1] - before[1], after[2] - before[2]);
+		g_assert_cmpfloat_with_epsilon (after[0], before[0], 1e-5);
+		g_assert_cmpfloat_with_epsilon (after[1], before[1], 1e-5);
+		g_assert_cmpfloat_with_epsilon (after[2], before[2], 1e-6 * fabs (before[2]) + 1.0);
+	}
+}
+
+/* Only one bond joins the air and the water of a level.  When another goes that one stays,
+ * and when it goes itself the other takes over. */
+static void
+test_two_bonds (void)
+{
+	g_autoptr(LrgWorld3D)       world = load (level_text);
+	g_autoptr(LrgEntity3D)      more = lrg_entity3d_new_with_name ("Another Bond");
+	g_autoptr(LrgBondComponent) other = lrg_bond_component_new ();
+	LrgBondComponent           *first = bond_of (world);
+	LrgAirGas                  *gas;
+	gdouble                     before[3];
+	gdouble                     after[3];
+
+	lrg_entity3d_add_component (more, LRG_COMPONENT (other));
+	lrg_world3d_add_entity (world, more);
+	run (world, 2.0);
+	g_assert_true (lrg_bond_component_find (world) == first);
+	gas = gas_of (world);
+	lrg_component_set_enabled (part_of (world, "Leak", LRG_TYPE_BOND_SOURCE_COMPONENT), FALSE);
+	sum_books (world, before);
+	lrg_entity3d_remove_component (more, LRG_COMPONENT (other));
+	run (world, 1.0);
+	g_assert_true (gas_of (world) == gas);
+	sum_books (world, after);
+	g_assert_cmpfloat_with_epsilon (after[1], before[1], 1e-5);
+	lrg_entity3d_add_component (more, LRG_COMPONENT (other));
+	lrg_component_set_enabled (LRG_COMPONENT (first), FALSE);
+	run (world, 1.0);
+	g_assert_true (lrg_bond_component_find (world) == other);
+	g_assert_true (gas_of (world) == gas);
+	g_assert_cmpfloat (state_of (world, "Tank").liquid[0], >, 1.0);
+}
+
 /* Switched off, taken out, put in again, other levels: nothing is left over. */
 static void
 test_comes_and_goes (void)
@@ -441,6 +623,10 @@ main (int    argc,
 	g_test_add_func ("/bond/level/door-opens", test_door_opens);
 	g_test_add_func ("/bond/level/bell", test_bell);
 	g_test_add_func ("/bond/level/save", test_save);
+	g_test_add_func ("/bond/level/save-switched", test_save_switched);
+	g_test_add_func ("/bond/level/save-unfit", test_save_unfit);
+	g_test_add_func ("/bond/level/books-stay", test_books_stay);
+	g_test_add_func ("/bond/level/two-bonds", test_two_bonds);
 	g_test_add_func ("/bond/level/comes-and-goes", test_comes_and_goes);
 	g_test_add_func ("/bond/level/made", test_made);
 	g_test_add_func ("/bond/level/frames", test_frames);

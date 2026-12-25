@@ -1449,7 +1449,7 @@ Run with: `make test`
 
 ### Headless Environment Testing
 
-`tests/lrg-test-guard.c` is linked into every test and runs before `main()`. On a live session (`WAYLAND_DISPLAY` is set) it unsets both display variables, so a test started by hand skips its window cases instead of opening on somebody's desktop, and it turns the user's asset cache off. Run window cases through `build-aux/xrun.sh`, which provides a private X server and a throwaway cache. Never work around the guard.
+`tests/lrg-test-guard.c` is linked into every test and runs before `main()`. On a live session (`WAYLAND_DISPLAY` is set) it unsets both display variables, so a test started by hand skips its window cases instead of opening on somebody's desktop; it tells GLFW to use X11 only, because libwayland tries `$XDG_RUNTIME_DIR/wayland-0` even with the variable unset; and it turns the user's asset cache off. Run window cases through `build-aux/xrun.sh`, which provides a private X server and a throwaway cache. Never work around the guard.
 
 For tests that require display or audio (graphics, procedural audio), use skip macros:
 

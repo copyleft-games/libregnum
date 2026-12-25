@@ -47,6 +47,7 @@
 #define GL_MAP_READ_BIT_                 0x0001
 #define GL_MAX_SHADER_STORAGE_BLOCK_SIZE_ 0x90DE
 #define GL_MAX_3D_TEXTURE_SIZE_          0x8073
+#define GL_MAX_COMPUTE_WORK_GROUP_COUNT_ 0x91BE
 #define GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS_ 0x90DB
 #define GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS_ 0x90DD
 #define GL_SYNC_GPU_COMMANDS_COMPLETE_   0x9117
@@ -84,6 +85,7 @@ typedef struct
 	guint (*GetError) (void);
 	void (*GetIntegerv) (guint name, gint *out);
 	void (*GetInteger64v) (guint name, gint64 *out);
+	void (*GetIntegeri_v) (guint name, guint index, gint *out);
 	guint (*CreateShader) (guint type);
 	void (*ShaderSource) (guint shader, gint n, const gchar *const *text, const gint *lengths);
 	void (*CompileShader) (guint shader);
@@ -176,6 +178,7 @@ load_rest (ComputeGl    *gl,
 {
 	*missing = NULL;
 	NEED (GetInteger64v);
+	NEED (GetIntegeri_v);
 	NEED (CreateShader);
 	NEED (ShaderSource);
 	NEED (CompileShader);
@@ -356,12 +359,14 @@ struct _LrgGpuCompute
 	gint64       max_buffer;
 	gint         max_texture;
 	gint         max_buffers;
+	gint         max_groups[3];
 	gboolean     can_time;
 	gboolean     timing;
 	guint        mark_program;
 	guint        marks[2];
 	GHashTable  *timers;    /* name -> Timer */
 	GQueue       asked;     /* LrgGpuReadback, not owned, without a fence yet */
+	gconstpointer window;   /* whose context it is, of _lrg_gpu_window_context() */
 	/* without a window */
 	gpointer     display;
 	gpointer     context;
@@ -497,7 +502,8 @@ usable (LrgGpuCompute *self)
 		return FALSE;
 	if (self->context != NULL)
 		return egl.GetCurrentContext () == self->context;
-	return IsWindowReady ();
+	/* names of a window that was closed mean something else in the next */
+	return self->window != NULL && _lrg_gpu_window_context () == self->window;
 }
 
 #define RETURN_IF_UNUSABLE(self, ...) \
@@ -569,6 +575,7 @@ examine (LrgGpuCompute *self,
 	const gchar *version;
 	const gchar *missing = NULL;
 	gint         bindings = 0;
+	guint        i;
 
 	if (!load_first (&self->gl, load))
 	{
@@ -606,6 +613,8 @@ examine (LrgGpuCompute *self,
 	/* and as many can be bound, which a driver counts apart */
 	self->gl.GetIntegerv (GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS_, &bindings);
 	self->max_buffers = MIN (self->max_buffers, bindings);
+	for (i = 0; i < 3; i++)
+		self->gl.GetIntegeri_v (GL_MAX_COMPUTE_WORK_GROUP_COUNT_, i, &self->max_groups[i]);
 	self->can_time = !self->es && self->gl.GenQueries != NULL && self->gl.DeleteQueries != NULL
 	                 && self->gl.QueryCounter != NULL && self->gl.GetQueryObjectuiv != NULL
 	                 && self->gl.GetQueryObjectui64v != NULL;
@@ -637,6 +646,7 @@ lrg_gpu_compute_new (GError **error)
 		return NULL;
 	}
 	self = g_object_new (LRG_TYPE_GPU_COMPUTE, NULL);
+	self->window = _lrg_gpu_window_context ();
 	return examine (self, window_loader, error) ? g_steal_pointer (&self) : NULL;
 }
 
@@ -801,6 +811,13 @@ lrg_gpu_compute_dispatch (LrgGpuCompute *self,
 	g_return_if_fail (LRG_IS_GPU_PROGRAM (program) && program->compute == self);
 	RETURN_IF_UNUSABLE (self);
 
+	/* the driver would only leave an error behind that nobody asks for */
+	if (x > (guint) self->max_groups[0] || y > (guint) self->max_groups[1] || z > (guint) self->max_groups[2])
+	{
+		g_critical ("%s: %u x %u x %u work groups: the context allows %d x %d x %d", G_STRFUNC, x, y, z, self->max_groups[0],
+		            self->max_groups[1], self->max_groups[2]);
+		return;
+	}
 	self->gl.UseProgram (program->id);
 	self->gl.DispatchCompute (x, y, z);
 	/* rlgl makes its own program current for whatever it draws */
@@ -1273,7 +1290,7 @@ guint
 lrg_gpu_buffer_get_gl_id (LrgGpuBuffer *self)
 {
 	g_return_val_if_fail (LRG_IS_GPU_BUFFER (self), 0);
-	return self->id;
+	return usable (self->compute) ? self->id : 0;
 }
 
 void
@@ -1626,7 +1643,7 @@ guint
 lrg_gpu_texture3d_get_gl_id (LrgGpuTexture3D *self)
 {
 	g_return_val_if_fail (LRG_IS_GPU_TEXTURE3D (self), 0);
-	return self->id;
+	return usable (self->compute) ? self->id : 0;
 }
 
 void
@@ -1646,10 +1663,10 @@ lrg_gpu_texture3d_write (LrgGpuTexture3D *self,
 	gl = &self->compute->gl;
 	gl->ActiveTexture (GL_TEXTURE0_);
 	gl->BindTexture (GL_TEXTURE_3D_, self->id);
+	/* and so it stays: raylib sets it to 1 and counts on that */
 	gl->PixelStorei (GL_UNPACK_ALIGNMENT_, 1);
 	gl->TexSubImage3D (GL_TEXTURE_3D_, 0, 0, 0, 0, (gint) self->size[0], (gint) self->size[1], (gint) self->size[2],
 	                   info->format, info->type, data);
-	gl->PixelStorei (GL_UNPACK_ALIGNMENT_, 4);
 	gl->BindTexture (GL_TEXTURE_3D_, 0);
 }
 

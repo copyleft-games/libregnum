@@ -264,6 +264,21 @@ _lrg_air_page_edit (LrgAirSnapshot *snap,
 	return page;
 }
 
+guint64
+_lrg_air_snapshot_next_number (void)
+{
+	static gsize last = 0;
+
+	/* grids are worked on by threads of their own */
+	return (guint64) (gsize) g_atomic_pointer_add (&last, 1) + 1u;
+}
+
+guint64
+_lrg_air_snapshot_get_number (const LrgAirSnapshot *self)
+{
+	return self->number;
+}
+
 LrgAirSnapshot *
 _lrg_air_snapshot_fork (const LrgAirSnapshot *from)
 {
@@ -272,6 +287,7 @@ _lrg_air_snapshot_fork (const LrgAirSnapshot *from)
 	gsize           i;
 
 	*self = *from;
+	self->number = _lrg_air_snapshot_next_number ();
 	self->pages = g_new (AirPage *, n);
 	for (i = 0; i < n; i++)
 		self->pages[i] = g_atomic_rc_box_acquire (from->pages[i]);
@@ -626,6 +642,26 @@ behind_surfaces (const LrgAirSnapshot *self,
 	return worst;
 }
 
+/* The point of the lattice nearest to @point, which is at @o in points.  FALSE
+ * beyond the grid, and for what is no number: as a gint that is any. */
+static gboolean
+nearest_point (const LrgAirSnapshot *self,
+               const gfloat         *point,
+               gdouble              *o,
+               gint                 *p)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		o[k] = ((gdouble) point[k] - self->origin[k]) / self->cell - 0.5;
+		if (!(o[k] + 0.5 >= 0.0 && o[k] + 0.5 < (gdouble) self->n[k] * AIR_B))
+			return FALSE;
+		p[k] = (gint) floor (o[k] + 0.5);
+	}
+	return TRUE;
+}
+
 /* The point of the lattice that @o (in points) belongs to: the nearest, unless
  * a surface is between the two.  A wall can stand anywhere between two points,
  * so what is close to it is often nearer to a point behind it, and what is in
@@ -717,15 +753,9 @@ _lrg_air_snapshot_look (const LrgAirSnapshot *self,
 	gdouble o[3];
 	gint    p[3];
 	gdouble behind;
-	guint   k;
 
-	for (k = 0; k < 3; k++)
-	{
-		o[k] = ((gdouble) point[k] - self->origin[k]) / self->cell - 0.5;
-		p[k] = (gint) floor (o[k] + 0.5);
-		if (p[k] < 0 || p[k] >= self->n[k] * AIR_B)
-			return AIR_INSIDE_SOLID;
-	}
+	if (!nearest_point (self, point, o, p))
+		return AIR_INSIDE_SOLID;
 	behind = settle_point (self, o, p);
 	if (air_fine (self, air_brick_index (self->n, p[0] / AIR_B, p[1] / AIR_B, p[2] / AIR_B))
 	        ->flags[p[0] % AIR_B + AIR_B * (p[1] % AIR_B + AIR_B * (p[2] % AIR_B))] & AIR_SOLID)
@@ -747,17 +777,11 @@ lrg_air_snapshot_get_room_at (LrgAirSnapshot *self,
 	LrgAirCell cell;
 	gdouble    o[3];
 	gint       p[3];
-	guint      k;
 
 	g_return_val_if_fail (self != NULL && point != NULL, 0);
 
-	for (k = 0; k < 3; k++)
-	{
-		o[k] = ((gdouble) point[k] - self->origin[k]) / self->cell - 0.5;
-		p[k] = (gint) floor (o[k] + 0.5);
-		if (p[k] < 0 || p[k] >= self->n[k] * AIR_B)
-			return 0;
-	}
+	if (!nearest_point (self, point, o, p))
+		return 0;
 	(void) settle_point (self, o, p);
 	if (!lrg_air_snapshot_get_cell (self, 0, p[0], p[1], p[2], &cell))
 		return 0;
@@ -844,16 +868,16 @@ lrg_air_snapshot_trace (LrgAirSnapshot *self,
 
 	length = sqrt ((gdouble) direction[0] * direction[0] + (gdouble) direction[1] * direction[1]
 	               + (gdouble) direction[2] * direction[2]);
+	if (!isfinite (length))
+		return FALSE;       /* to or from a place that is none */
 	g_return_val_if_fail (length > 0.0, FALSE);
 	limit = (gdouble) max_distance / self->cell;
+	if (!nearest_point (self, origin, o, p))
+		return FALSE;
 	for (k = 0; k < 3; k++)
 	{
-		o[k] = ((gdouble) origin[k] - self->origin[k]) / self->cell - 0.5;
 		d[k] = direction[k] / length;
 		size[k] = self->n[k] * AIR_B;
-		p[k] = (gint) floor (o[k] + 0.5);
-		if (p[k] < 0 || p[k] >= size[k])
-			return FALSE;
 	}
 	(void) settle_point (self, o, p);
 	for (k = 0; k < 3; k++)

@@ -71,6 +71,7 @@
 #define STEADY        0.02               /* Pa that the balance leaves alone: shuffling mass to and fro for less than
                                           * that would mix the layers for nothing */
 #define MOST_OUT      0.4                /* of a layer that may leave it in one step */
+#define MOST_THROUGH  0.2                /* of the air of a room that may go through it in one part of a step */
 #define SLICES        32u                /* of the height of one way */
 #define BISECT        20u                /* steps for the pressure at the bottom of a way */
 #define LONGEST       0.1                /* s of one part of a step */
@@ -117,6 +118,8 @@ typedef struct
 	gdouble volume;                      /* of the room, as the gas has it */
 	gdouble height;                      /* of its middle, as the gas has it */
 	gdouble pressure;                    /* of the room, as the gas has it */
+	gdouble in;                          /* kg/s through all its ways, for the length of a step */
+	gdouble out;
 	gdouble stir;                        /* m2/s */
 	gdouble stir_left;                   /* s */
 	gdouble flame;                       /* radius of what burns, < 0: nothing */
@@ -158,6 +161,7 @@ G_DEFINE_FINAL_TYPE (LrgAirLayers, lrg_air_layers, G_TYPE_OBJECT)
 enum
 {
 	PROP_0,
+	PROP_GAS,
 	PROP_THICKNESS,
 	PROP_MIXING,
 	PROP_STIRRING,
@@ -1386,7 +1390,11 @@ carry (LrgAirLayers *self,
 
 	if (!(kg > 0.0) || from->total <= 0.0)
 		return;
-	kg = MIN (kg, MOST_OUT * from->total);
+	/* Only a layer of a room can run out.  The outside is as large as it likes,
+	 * and what came out of a tank the gas has taken from it already: their
+	 * cubic metre here says what the air is like, not how much there is. */
+	if (from_room)
+		kg = MIN (kg, MOST_OUT * from->total);
 	energy = kg * from->enthalpy;
 	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
 	{
@@ -1458,10 +1466,50 @@ flat_exchange (LrgAirLayers       *self,
 	kg = middle * 0.055 * sqrt (pull / middle) * MAX (1.0 - fabs (way->net) / MAX (flood, SMALL), 0.0);
 	if (!(kg > 0.0) || !isfinite (kg))
 		return;
+	/* the same both ways, also where one side has little */
+	for (k = 0; k < 2 && dt > 0.0; k++)
+		if (room[k] != NULL)
+			kg = MIN (kg, MOST_OUT * side[k]->total / dt);
 	for (k = 0; k < 2; k++)
 		carry (self, side[k], side[1u - k], room[k] != NULL, room[1u - k], kg * dt);
 	known->ab += kg;
 	known->ba += kg;
+}
+
+/* Both directions through a way at once are an exchange on top of the net.  When a
+ * layer has less than its slice would take in @dt, the exchange gets smaller and
+ * not only what comes out of that layer: the net is what the gas moved, and a room
+ * that gives less than it gets would fill up. */
+static void
+slow_exchange (Slice    *slices,
+               guint     n,
+               gboolean  first_room,
+               gboolean  second_room,
+               gdouble   dt)
+{
+	const gboolean is_room[2] = { first_room, second_room };
+	gdouble        sum[2] = { 0.0, 0.0 };
+	gdouble        share = 1.0;
+	gdouble        scale[2];
+	guint          less;
+	guint          i;
+
+	for (i = 0; i < n; i++)
+	{
+		const guint   from = slices[i].flow > 0.0 ? 0u : 1u;
+		const gdouble kg = fabs (slices[i].flow) * dt;
+
+		sum[from] += fabs (slices[i].flow);
+		if (is_room[from] && kg > MOST_OUT * slices[i].side[from]->total)
+			share = MIN (share, MOST_OUT * slices[i].side[from]->total / kg);
+	}
+	less = sum[0] < sum[1] ? 0u : 1u;
+	if (share >= 1.0 || !(sum[less] > 0.0))
+		return;
+	scale[less] = share;
+	scale[1u - less] = (sum[1u - less] - (1.0 - share) * sum[less]) / sum[1u - less];
+	for (i = 0; i < n; i++)
+		slices[i].flow *= scale[slices[i].flow > 0.0 ? 0 : 1];
 }
 
 /* What the gas moved through one way, over the height it goes through. */
@@ -1610,6 +1658,7 @@ through_way (LrgAirLayers       *self,
 			most = middle;
 	}
 	(void) flow_at (self, slices, n, width, 0.5 * (least + most), TRUE);
+	slow_exchange (slices, n, room[0] != NULL, room[1] != NULL, dt);
 	for (i = 0; i < n; i++)
 	{
 		const guint from = slices[i].flow > 0.0 ? 0u : 1u;
@@ -2047,11 +2096,56 @@ lrg_air_layers_take_from_gas (LrgAirLayers *self)
 	self->lost_energy += was - now;
 }
 
+/* The s that a part of a step may take.  Where much air rushes through a small
+ * room a layer could not give in one part what leaves it, and what comes in
+ * instead would pile up. */
+static gdouble
+longest_part (LrgAirLayers *self)
+{
+	gdouble longest = LONGEST;
+	guint   i;
+	guint   k;
+
+	for (i = 0; i < self->rooms->len; i++)
+	{
+		Room *room = &g_array_index (self->rooms, Room, i);
+
+		room->in = room->out = 0.0;
+	}
+	for (i = 0; i < self->ways->len; i++)
+	{
+		const AirGasWay *way = &g_array_index (self->ways, Way, i).way;
+
+		for (k = 0; k < 2; k++)
+		{
+			Room         *room = room_of (self, way->room[k]);
+			const gdouble away = k == 0 ? way->net : -way->net;
+
+			if (room == NULL || !isfinite (away))
+				continue;
+			room->out += MAX (away, 0.0);
+			room->in += MAX (-away, 0.0);
+		}
+	}
+	for (i = 0; i < self->rooms->len; i++)
+	{
+		const Room   *room = &g_array_index (self->rooms, Room, i);
+		const gdouble through = MAX (room->in, room->out);
+		gdouble       air = 0.0;
+
+		for (k = 0; k < room->n; k++)
+			air += layer_of (self, room, k)->total;
+		if (through * longest > MOST_THROUGH * air)
+			longest = MOST_THROUGH * air / through;
+	}
+	return longest;
+}
+
 void
 lrg_air_layers_step (LrgAirLayers *self,
                      gdouble       dt)
 {
-	const gdouble whole = dt;
+	const gdouble whole = MIN (dt, LRG_AIR_GAS_LONGEST_STEP);
 	gboolean      first = TRUE;
 	guint         i;
 
@@ -2072,6 +2166,7 @@ lrg_air_layers_step (LrgAirLayers *self,
 	self->gravity = _lrg_air_gas_get_gravity (self->gas);
 	if (self->rooms->len == 0)
 		return;
+	dt = whole;
 	if (dt <= 0.0)
 	{
 		one_part (self, 0.0, TRUE, 0.0);
@@ -2080,7 +2175,7 @@ lrg_air_layers_step (LrgAirLayers *self,
 	}
 	while (dt > 1e-9)
 	{
-		gdouble step = MIN (dt, MAX (LONGEST, dt / MOST_PARTS));
+		gdouble step = MIN (dt, MAX (longest_part (self), whole / MOST_PARTS));
 
 		/* a flame goes through a room in a tenth of a second */
 		for (i = 0; i < self->rooms->len; i++)
@@ -2625,8 +2720,7 @@ lrg_air_layers_finalize (GObject *object)
 	LrgAirLayers *self = LRG_AIR_LAYERS (object);
 
 	g_clear_pointer (&self->snap, lrg_air_snapshot_unref);
-	if (self->gas != NULL)
-		_lrg_air_gas_set_look (self->gas, NULL, NULL);
+	_lrg_air_gas_drop_look (self->gas, self);
 	g_clear_object (&self->gas);
 	g_array_unref (self->layers);
 	g_array_unref (self->rooms);
@@ -2646,6 +2740,9 @@ lrg_air_layers_get_property (GObject    *object,
 
 	switch (prop_id)
 	{
+	case PROP_GAS:
+		g_value_set_object (value, self->gas);
+		break;
 	case PROP_THICKNESS:
 		g_value_set_double (value, self->thickness);
 		break;
@@ -2670,6 +2767,9 @@ lrg_air_layers_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
+	case PROP_GAS:
+		self->gas = g_value_dup_object (value);
+		break;
 	case PROP_THICKNESS:
 		self->thickness = g_value_get_double (value);
 		break;
@@ -2684,15 +2784,63 @@ lrg_air_layers_set_property (GObject      *object,
 	}
 }
 
+/* For who takes air out of a room at a height (AirLookFunc). */
+static gboolean
+look_at (guint     room,
+         gdouble   height,
+         gdouble  *out_part,
+         gdouble  *out_enthalpy,
+         gpointer  data)
+{
+	LrgAirLayers *self = data;
+	const Room   *found = room_of (self, room);
+	const Layer  *layer;
+	guint         s;
+
+	if (found == NULL || found->n == 0)
+		return FALSE;
+	layer = layer_of (self, found, layer_at (self, found, height));
+	if (!(layer->total > 0.0))
+		return FALSE;
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		out_part[s] = layer->mass[s] / layer->total;
+	*out_enthalpy = layer->enthalpy;
+	return TRUE;
+}
+
+static void
+lrg_air_layers_constructed (GObject *object)
+{
+	LrgAirLayers *self = LRG_AIR_LAYERS (object);
+
+	G_OBJECT_CLASS (lrg_air_layers_parent_class)->constructed (object);
+	/* a script makes objects by their type and may leave it out */
+	if (self->gas == NULL)
+		self->gas = lrg_air_gas_new (NULL);
+	_lrg_air_gas_set_look (self->gas, look_at, self);
+}
+
 static void
 lrg_air_layers_class_init (LrgAirLayersClass *klass)
 {
 	GObjectClass     *object_class = G_OBJECT_CLASS (klass);
 	const GParamFlags flags = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
 
+	object_class->constructed = lrg_air_layers_constructed;
 	object_class->finalize = lrg_air_layers_finalize;
 	object_class->get_property = lrg_air_layers_get_property;
 	object_class->set_property = lrg_air_layers_set_property;
+
+	/**
+	 * LrgAirLayers:gas:
+	 *
+	 * The rooms whose air this divides by height.  Without one it makes an
+	 * empty #LrgAirGas for itself.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_GAS] = g_param_spec_object ("gas", NULL, "The air of the rooms", LRG_TYPE_AIR_GAS,
+	                                            flags | G_PARAM_CONSTRUCT_ONLY);
 
 	/**
 	 * LrgAirLayers:thickness:
@@ -2744,39 +2892,10 @@ lrg_air_layers_init (LrgAirLayers *self)
 	self->gravity = 9.81;
 }
 
-/* For who takes air out of a room at a height (AirLookFunc). */
-static gboolean
-look_at (guint     room,
-         gdouble   height,
-         gdouble  *out_part,
-         gdouble  *out_enthalpy,
-         gpointer  data)
-{
-	LrgAirLayers *self = data;
-	const Room   *found = room_of (self, room);
-	const Layer  *layer;
-	guint         s;
-
-	if (found == NULL || found->n == 0)
-		return FALSE;
-	layer = layer_of (self, found, layer_at (self, found, height));
-	if (!(layer->total > 0.0))
-		return FALSE;
-	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
-		out_part[s] = layer->mass[s] / layer->total;
-	*out_enthalpy = layer->enthalpy;
-	return TRUE;
-}
-
 LrgAirLayers *
 lrg_air_layers_new (LrgAirGas *gas)
 {
-	LrgAirLayers *self;
-
 	g_return_val_if_fail (LRG_IS_AIR_GAS (gas), NULL);
 
-	self = g_object_new (LRG_TYPE_AIR_LAYERS, NULL);
-	self->gas = g_object_ref (gas);
-	_lrg_air_gas_set_look (gas, look_at, self);
-	return self;
+	return g_object_new (LRG_TYPE_AIR_LAYERS, "gas", gas, NULL);
 }

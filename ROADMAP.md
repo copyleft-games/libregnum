@@ -1,6 +1,6 @@
 # Libregnum Roadmap
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 ## In Progress: v0.10.1
 
@@ -9,6 +9,16 @@ Last updated: 2026-12-24
 - **Skill**: the libregnum agent skill brought up to date with 0.9.x and 0.10.0.
 
 ## Recently Shipped
+
+### v0.36.0: the Air epic
+
+Air and liquids over one shared grid of solid and open space: the same hole in a wall lets sound, wind, smoke, gas and water through. `docs/epics/air.org` has the plan, its state and what is not joined yet. Everything is off until a level asks for it.
+
+- **Air** (`src/air/`): sound through rooms, doors and walls, shots and blasts, gas and heat in layers, wind, smoke, panes, multiplayer.
+- **Liquids** (`src/liquid/`, `src/bond/`): floods, 3D liquid on the card or the processor, mixing, floating, and one ledger for all that passes between air and liquid.
+- **Depth and open water** (`src/depth/`, `src/ocean/`): hulls that creak, leak and implode, seas by measured spectra, surf, rafts and swimmers.
+- **Tools**: the Air panel of the editor, `lrgeditorctl air`, `make physics` with over 550 checks against formulas and papers.
+- **Remaining**: tried on one Intel Arc and a software renderer only, not on NVIDIA, AMD, Asahi or a real GLES device, nor over a real network; rooms of hulls have no fire, evaporation or layers; 3D liquid and the ocean do not meet; some constants are estimates and say so.
 
 ### v0.34.0: the Studio epic
 

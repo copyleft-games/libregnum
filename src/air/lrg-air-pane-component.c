@@ -718,7 +718,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "MPa", 0.01f, 10000.0f, 45.0f, flags);
+	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Bending stress it holds, MPa", 0.01f, 10000.0f, 45.0f, flags);
 
 	/**
 	 * LrgAirPaneComponent:shards:

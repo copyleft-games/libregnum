@@ -713,6 +713,41 @@ test_flames (void)
 	clear_house (&h);
 }
 
+/* However long a step is, a leaky room in the wind is as it was; more than an hour is
+ * an hour. */
+static void
+test_long_steps (void)
+{
+	House                  h = make_house ("concrete");
+	static const gdouble   steps[] = { 100.0, LRG_AIR_GAS_LONGEST_STEP, 1e6, 1e12 };
+	guint                  i;
+	guint                  k;
+
+	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+	{
+		g_autoptr(LrgAirGas) gas = lrg_air_gas_new (h.snap);
+		g_autoptr(LrgAirGas) hour = lrg_air_gas_new (h.snap);
+		LrgAirSample         air;
+		LrgAirSample         same;
+
+		lrg_air_gas_set_wind_func (gas, side_wind, NULL, NULL);
+		lrg_air_gas_set_wind_func (hour, side_wind, NULL, NULL);
+		(void) lrg_air_gas_heat (gas, h.room[0], 1e6);
+		(void) lrg_air_gas_heat (hour, h.room[0], 1e6);
+		for (k = 0; k < 10; k++)
+		{
+			lrg_air_gas_step (gas, steps[i]);
+			lrg_air_gas_step (hour, MIN (steps[i], LRG_AIR_GAS_LONGEST_STEP));
+		}
+		lrg_air_gas_get_room (gas, h.room[0], &air);
+		lrg_air_gas_get_room (hour, h.room[0], &same);
+		g_test_message ("%g s: %.0f Pa, %.2f K", steps[i], air.pressure, (gdouble) air.temperature);
+		g_assert_cmpfloat (air.pressure, ==, same.pressure);
+		g_assert_cmpfloat (fabs (air.pressure - 101325.0), <, 1000.0);
+	}
+	clear_house (&h);
+}
+
 /* A row of 60 rooms with open doors: what a building costs. */
 static void
 test_speed (void)
@@ -795,6 +830,7 @@ main (int   argc,
 	g_test_add_func ("/air-gas/decompression", test_decompression);
 	g_test_add_func ("/air-gas/walls", test_walls);
 	g_test_add_func ("/air-gas/flames", test_flames);
+	g_test_add_func ("/air-gas/long-steps", test_long_steps);
 	g_test_add_func ("/air-gas/speed", test_speed);
 	return g_test_run ();
 }

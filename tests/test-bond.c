@@ -1175,7 +1175,7 @@ test_save (void)
 
 	run (bond, 30.0, 1.0 / 60.0);
 	text = lrg_bond_save (bond);
-	g_assert_true (lrg_bond_load (other, text));
+	g_assert_true (lrg_bond_load (other, text, NULL));
 	run (bond, 10.0, 1.0 / 60.0);
 	run (other, 10.0, 1.0 / 60.0);
 	for (i = 1; i <= 4; i++)
@@ -1188,15 +1188,154 @@ test_save (void)
 		g_autofree gchar *bent = g_strdup (text);
 
 		bent[i] = 'x';
-		(void) lrg_bond_load (other, cut);
-		if (lrg_bond_load (other, bent))
-			g_assert_true (lrg_bond_load (other, again));
+		(void) lrg_bond_load (other, cut, NULL);
+		if (lrg_bond_load (other, bent, NULL))
+			g_assert_true (lrg_bond_load (other, again, NULL));
 	}
-	g_assert_false (lrg_bond_load (other, ""));
-	g_assert_false (lrg_bond_load (other, NULL));
-	g_assert_true (lrg_bond_load (other, again));
+	g_assert_false (lrg_bond_load (other, "", NULL));
+	g_assert_false (lrg_bond_load (other, NULL, NULL));
+	g_assert_true (lrg_bond_load (other, again, NULL));
 	same = lrg_bond_save (other);
 	g_assert_cmpstr (same, ==, again);
+}
+
+/* Vessel @i of a plant, wherever it is, with a key, a name and a pipe that lets it out. */
+static guint
+add_known (LrgBond *bond,
+           guint    i,
+           gdouble  height,
+           gdouble  water,
+           gboolean keyed)
+{
+	const guint       tank = add_tank (bond, 3.0f * i, 1.0f, 0.5, height, water);
+	const guint       pipe = join (bond, tank, 0.0f, 0, 3.0f * i, 0.0f, 0.02f, 1.0f, FALSE);
+	g_autofree gchar *key = g_strdup_printf ("key %u", i);
+	g_autofree gchar *name = g_strdup_printf ("Level/Tank \"%u\"\n#0", i);
+
+	lrg_bond_set_key (bond, tank, keyed ? key : NULL, name);
+	lrg_bond_set_key (bond, pipe, keyed ? key : NULL, name);
+	return tank;
+}
+
+/* Another order, things that are only there or only here, other sizes: each has its own
+ * again, and what does not fit is told. */
+static void
+test_save_keys (void)
+{
+	guint k;
+
+	/* by key, and by name when nothing has the key */
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgBond) bond = lrg_bond_new ();
+		g_autoptr(LrgBond) other = lrg_bond_new ();
+		g_autofree gchar  *text = NULL;
+		g_autofree gchar  *whole = NULL;
+		g_auto(GStrv)      unfit = NULL;
+		Books              before;
+		Books              after;
+		guint              tank[4];
+		guint              i;
+
+		for (i = 0; i < 3; i++)
+			(void) add_known (bond, i, 1.0, 0.2 + 0.2 * i, TRUE);
+		text = lrg_bond_save (bond);
+		for (i = 4; i > 1; i--)
+			tank[i - 1u] = add_known (other, i - 1u, i == 3 ? 0.5 : 1.0, 0.1, k == 0);
+		read_books (other, &before);
+		g_assert_true (lrg_bond_load (other, text, &unfit));
+		read_books (other, &after);
+		compare_books (&before, &after, 1e-9);
+		g_assert_cmpfloat_with_epsilon (level (other, tank[1]), 0.4, 1e-6);
+		g_assert_cmpfloat_with_epsilon (level (other, tank[2]), 0.5, 1e-3);          /* too small for 0.6 m: full */
+		g_assert_cmpfloat_with_epsilon (level (other, tank[3]), 0.1, 1e-6);          /* new: as it was */
+		whole = g_strjoinv ("|", unfit);
+		g_assert_cmpuint (g_strv_length (unfit), ==, 4);
+		g_assert_nonnull (strstr (whole, "vessel Level/Tank \"0\""));
+		g_assert_nonnull (strstr (whole, "way Level/Tank \"3\""));
+		run (other, 0.1, 0.01);
+	}
+	/* more gas than there can be is no vessel, and the rest is still loaded */
+	{
+		g_autoptr(LrgBond) bond = lrg_bond_new ();
+		g_autofree gchar  *bent = NULL;
+		g_auto(GStrv)      unfit = NULL;
+		const guint        a = add_known (bond, 0, 1.0, 0.2, TRUE);
+		const guint        b = add_known (bond, 1, 1.0, 0.4, TRUE);
+		g_autofree gchar  *text = lrg_bond_save (bond);
+		g_auto(GStrv)      lines = g_strsplit (text, "\n", -1);
+		guint              i;
+
+		for (i = 0; lines[i] != NULL && !g_str_has_prefix (lines[i], "vessel "); i++)
+			;
+		g_assert_nonnull (lines[i]);
+		{
+			g_auto(GStrv) words = g_strsplit (lines[i], " ", -1);
+
+			g_free (words[11]);
+			words[11] = g_strdup ("9e14");
+			g_free (lines[i]);
+			lines[i] = g_strjoinv (" ", words);
+		}
+		bent = g_strjoinv ("\n", lines);
+		(void) lrg_bond_fill (bond, a, 0, 50.0, 293.15);
+		(void) lrg_bond_fill (bond, b, 0, 50.0, 293.15);
+		g_assert_true (lrg_bond_load (bond, bent, &unfit));
+		g_assert_cmpuint (g_strv_length (unfit), ==, 1);
+		g_assert_cmpfloat (level (bond, a), >, 0.29);
+		g_assert_cmpfloat_with_epsilon (level (bond, b), 0.4, 1e-6);
+	}
+}
+
+/* A pipe whose end goes along with its vessel spills there, and not beside the middle of
+ * the world. */
+static void
+test_spills_there (void)
+{
+	g_autoptr(LrgBond)        bond = lrg_bond_new ();
+	const gfloat              low[3] = { 95.0f, -5.0f, -5.0f };
+	const gfloat              high[3] = { 105.0f, 0.0f, 5.0f };
+	const gfloat              in[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              out[3] = { 0.0f, -1.0f, 0.0f };
+	g_autoptr(LrgLiquidBasin) sea = lrg_liquid_basin_new (NULL, low, high);
+	const guint               tank = add_tank (bond, 100.0f, 0.5f, 0.5, 1.0, 0.0);
+	LrgBondWay                way;
+	guint                     pipe;
+
+	lrg_bond_add_water (bond, LRG_LIQUID_FIELD (sea), NULL);
+	(void) lrg_bond_fill (bond, tank, (guint) lrg_bond_find_liquid (bond, "crude-oil"), 100.0, 293.15);
+	lrg_bond_way_init (&way, tank, in, 0, out, 0.1f, 1.0f);
+	way.follows = TRUE;
+	pipe = lrg_bond_add_way (bond, &way, TRUE);
+	g_assert_cmpuint (lrg_bond_get_slicks (bond)->len, ==, 0);
+	lrg_bond_remove_way (bond, pipe);
+	g_assert_cmpuint (lrg_bond_get_slicks (bond)->len, ==, 1);
+	g_assert_cmpfloat_with_epsilon (g_array_index (lrg_bond_get_slicks (bond), LrgBondSlick, 0).position[0], 100.0f, 0.01f);
+}
+
+/* The last drop of a tank over far too great a fire is gone, and not colder than cold. */
+static void
+test_last_drop (void)
+{
+	g_autoptr(LrgBond) bond = make_plant ();
+	LrgBondVessel      v;
+	Books              before;
+	Books              after;
+	guint              i;
+
+	for (i = 1; i <= 4; i++)
+		lrg_bond_set_heat (bond, i, 1e12, 0.0);
+	read_books (bond, &before);
+	for (i = 0; i < 240; i++)
+	{
+		lrg_bond_step (bond, 1.0 / 60.0);
+		g_assert_true (lrg_bond_get_vessel (bond, 1 + i % 4, &v));
+		g_assert_cmpfloat (v.temperature, >, 50.0f);
+		g_assert_cmpfloat (v.air.temperature, >, 50.0f);
+	}
+	read_books (bond, &after);
+	before.scale = MAX (before.scale, after.scale);
+	compare_books (&before, &after, 1e-9);
 }
 
 static void
@@ -1314,6 +1453,9 @@ main (int    argc,
 	g_test_add_func ("/bond/full", test_full);
 	g_test_add_func ("/bond/long", test_long);
 	g_test_add_func ("/bond/save", test_save);
+	g_test_add_func ("/bond/save-keys", test_save_keys);
+	g_test_add_func ("/bond/spills-there", test_spills_there);
+	g_test_add_func ("/bond/last-drop", test_last_drop);
 	g_test_add_func ("/bond/nonsense", test_nonsense);
 	return g_test_run ();
 }

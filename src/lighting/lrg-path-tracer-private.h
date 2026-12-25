@@ -411,9 +411,11 @@ G_GNUC_INTERNAL gfloat   _lrg_pt_smoke_left          (const PtSmoke *self,
                                                       const gfloat  *o,
                                                       const gfloat  *d,
                                                       gfloat         t_max);
-/* Takes the reference; NULL for none. */
+/* Takes the reference and adds it to what there is. */
 G_GNUC_INTERNAL void     _lrg_path_tracer_take_smoke (LrgPathTracer *self,
                                                       PtSmoke       *smoke);
+/* Takes that of the air away; those of liquids stay. */
+G_GNUC_INTERNAL void     _lrg_path_tracer_drop_smoke (LrgPathTracer *self);
 
 /* --- the scene ----------------------------------------------------------------- */
 
@@ -513,7 +515,8 @@ typedef struct
 	guint     *decal_order;
 
 	PtAir      air;
-	PtSmoke   *smoke;            /* nullable */
+	PtSmoke  **smokes;           /* that of the air, and one for each cloudy liquid */
+	guint      n_smokes;
 } PtScene;
 
 /* What one camera sample returns besides its light. */

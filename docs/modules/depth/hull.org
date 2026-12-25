@@ -55,7 +55,7 @@
 |-------------------+-|
 | =shape= | =plate= and =disc= go through along their thinnest side, =cylinder= stands along y, =sphere= (=half=: a dome) |
 | =size-x= to =size-z= | 0: as large as what is drawn there |
-| =material=, =thickness=, =spacing=, =rib-height=, =rib-thickness=, =quality=, =clamped= | [[file:walls.org][the wall]]; empty and 0 are those of the hull |
+| =material=, =thickness=, =spacing=, =rib-height=, =rib-thickness=, =quality=, =clamped= | [[file:walls.org][the wall]]; empty and 0 are those of the hull. At most 256 frames of a tube are drawn; closer ones count all the same |
 | =holds= | Pa at which it fails when that is known |
 | =from=, =to= | names of rooms, or =sea=; empty: what is on both sides |
 | =open=, =broken= | a hatch that is turned; torn open |
@@ -145,8 +145,8 @@ Tenths of a millimetre are not seen, but what is stretched between two walls sho
 | =kind= | |
 |--------+-|
 | =string= | taut when it is made, from its entity to =to-x=, =to-y=, =to-z=; it hangs down by \radic(3 l d / 8) when its ends come nearer by d (=lrg_hull_string_sag()=): 27 mm for 1 mm over 2 m, as submariners show it to visitors |
-| =pipe= | is pressed shorter up to Euler's load, then bends to the side, and comes off when that is more than =holds= |
-| =thing= | goes with its wall and falls when that has moved by more than =holds= |
+| =pipe= | is pressed shorter up to Euler's load, then bends to the side, and comes off when that is more than =holds=, in metres (the =holds= of a =hull-part3d= is in Pa) |
+| =thing= | goes with its wall and falls when that has moved by more than =holds=, in metres |
 
 =radius= is that of a string or pipe, whose mesh replaces that of the entity's renderer. =lrg_hull_mount_component_get_sag()= says how far it is. =lrg_hull_component_move_point()= gives the way of any point on a wall, for games that fasten things themselves.
 
@@ -218,7 +218,7 @@ A state that is given back with =lrg_hull_component_apply_state()= is the state 
 :PROPERTIES:
 :CUSTOM_ID: depth-hull-saving
 :END:
-=air3d= saves all hulls of a level with the rest of the air, and =LrgAirNet= sends them ([[file:../air/multiplayer.org][multiplayer]]): on guests no seam opens and no wall goes by itself; they are told, with the state after it, at the host's time. Creaks are everybody's own. Without =air3d= use =lrg_hull_component_make_state()= and =lrg_hull_component_apply_state()=: bytes that are damaged or of another hull are refused and change nothing.
+=air3d= saves all hulls of a level with the rest of the air, and =LrgAirNet= sends them ([[file:../air/multiplayer.org][multiplayer]]): on guests no seam opens and no wall goes by itself; they are told, with the state after it, at the host's time. Creaks are everybody's own. Without =air3d= use =lrg_hull_component_make_state()= and =lrg_hull_component_apply_state()=: bytes that are damaged or of another hull are refused and change nothing, also when the hull is still to be made. Dents, folds and domes that were pushed in stand where they stood.
 
 ** Checks
 :PROPERTIES:

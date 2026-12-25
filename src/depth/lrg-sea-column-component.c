@@ -20,7 +20,7 @@ struct _LrgSeaColumnComponent
 	LrgComponent       parent_instance;
 
 	gfloat             salinity;
-	gfloat             surface;            /* °C */
+	gfloat             surface;            /* K */
 	gfloat             deep;
 	gfloat             thermocline;
 	gfloat             air;
@@ -228,20 +228,20 @@ lrg_sea_column_component_class_init (LrgSeaColumnComponentClass *klass)
 	/**
 	 * LrgSeaColumnComponent:surface-temperature:
 	 *
-	 * Degrees Celsius at the top.
+	 * Kelvin at the top.
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_SURFACE_TEMPERATURE] = g_param_spec_float ("surface-temperature", NULL, "Degrees Celsius", -2.0f, 40.0f, 10.0f, flags);
+	properties[PROP_SURFACE_TEMPERATURE] = g_param_spec_float ("surface-temperature", NULL, "Kelvin", 271.15f, 313.15f, 283.15f, flags);
 
 	/**
 	 * LrgSeaColumnComponent:deep-temperature:
 	 *
-	 * Degrees Celsius far down.
+	 * Kelvin far down.
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_DEEP_TEMPERATURE] = g_param_spec_float ("deep-temperature", NULL, "Degrees Celsius", -2.0f, 40.0f, 4.0f, flags);
+	properties[PROP_DEEP_TEMPERATURE] = g_param_spec_float ("deep-temperature", NULL, "Kelvin", 271.15f, 313.15f, 277.15f, flags);
 
 	/**
 	 * LrgSeaColumnComponent:thermocline:
@@ -286,8 +286,8 @@ static void
 lrg_sea_column_component_init (LrgSeaColumnComponent *self)
 {
 	self->salinity = 35.0f;
-	self->surface = 10.0f;
-	self->deep = 4.0f;
+	self->surface = 283.15f;
+	self->deep = 277.15f;
 	self->thermocline = 500.0f;
 	self->air = 101325.0f;
 	self->depth = 1000.0f;

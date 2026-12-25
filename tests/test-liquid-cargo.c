@@ -346,12 +346,47 @@ test_nonsense (void)
 	}
 }
 
+/* The whole place is filled in: what was there is nowhere, and in the books. */
+static void
+test_buried (void)
+{
+	g_autoptr(LrgAirGrid)      grid = new_grid (4.0f, 4.0f, 4.0f, 0.25f, LRG_AIR_SIDE_NONE);
+	g_autoptr(LrgLiquidMatter) mud = lrg_liquid_matter_new_preset ("mud");
+	g_autoptr(LrgLiquidMatter) dye = lrg_liquid_matter_new_preset ("dye");
+	g_autoptr(LrgAirSnapshot)  after = NULL;
+	g_autoptr(LrgLiquidFlow)   flow = NULL;
+	const gfloat               here[3] = { 1.0f, 0.1f, 1.0f };
+	LrgLiquidTotals            there;
+	LrgLiquidTotals            left;
+	guint                      rock = add_box (grid, 0.0f, 0.0f, 0.0f, 4.0f, 4.0f, 4.0f);
+
+	lrg_air_grid_set_shape_enabled (grid, rock, FALSE);
+	flow = new_flow (NULL, grid);
+	g_assert_cmpuint (lrg_liquid_flow_add_matter (flow, mud), ==, 0);
+	g_assert_cmpuint (lrg_liquid_flow_add_matter (flow, dye), ==, 1);
+	/* the same again is no other */
+	g_assert_cmpuint (lrg_liquid_flow_add_matter (flow, mud), ==, 0);
+	lrg_liquid_flow_fill (flow, here, 1.0f);
+	g_assert_cmpfloat (lrg_liquid_flow_give_matter (flow, here, 1.0f, 0, 10.0), ==, 10.0);
+	run (flow, 2.0, 1.0 / 60.0);
+	lrg_air_grid_set_shape_enabled (grid, rock, TRUE);
+	lrg_air_grid_update (grid);
+	after = lrg_air_grid_ref_snapshot (grid);
+	lrg_liquid_flow_set_snapshot (flow, after);
+	lrg_liquid_flow_get_totals (flow, &there, &left);
+	g_assert_cmpfloat (there.volume[0], ==, 0.0);
+	g_assert_cmpfloat (there.matter[0], ==, 0.0);
+	g_assert_cmpfloat_with_epsilon (left.volume[0], 16.0, 1e-3);
+	g_assert_cmpfloat_with_epsilon (left.matter[0], 10.0, 1e-6);
+}
+
 int
 main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/liquid/cargo/books", test_books);
+	g_test_add_func ("/liquid/cargo/buried", test_buried);
 	g_test_add_func ("/liquid/cargo/fay", test_fay);
 	g_test_add_func ("/liquid/cargo/warm", test_warm);
 	g_test_add_func ("/liquid/cargo/pool", test_pool);

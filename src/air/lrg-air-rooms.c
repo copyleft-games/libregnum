@@ -1151,6 +1151,10 @@ name_basins (Area                 *area,
 		claim.cells = GPOINTER_TO_UINT (value);
 		g_array_append_val (claims, claim);
 	}
+	/* a number that stays where it is cannot go to a piece of what it lost */
+	for (i = 1; i < basins->len; i++)
+		if (g_array_index (basins, Basin, i).fixed)
+			g_hash_table_add (taken, GUINT_TO_POINTER ((guint) g_array_index (basins, Basin, i).id));
 	g_array_sort (claims, compare_claims);
 	for (i = 0; i < claims->len; i++)
 	{
@@ -1776,22 +1780,12 @@ shut_in (LrgAirSnapshot       *snap,
          guint                *next_room,
          GHashTable           *edited)
 {
-	g_autoptr(GHashTable) seen = g_hash_table_new (NULL, NULL);
+	g_autoptr(GHashTable) seen = g_hash_table_new (NULL, NULL);   /* cell -> the seed that found it, + 1 */
 	g_autoptr(GArray)     queue = g_array_new (FALSE, FALSE, sizeof (gint));
 	g_autoptr(GArray)     seeds = g_array_new (FALSE, FALSE, sizeof (gint));
 	gboolean              any = FALSE;
 	guint                 i;
 	guint                 k;
-
-#define SHUT_PUSH(list, at) \
-	G_STMT_START { \
-		if (is_open_space (snap, before, (at)) \
-		    && !g_hash_table_contains (seen, GSIZE_TO_POINTER (cell_key (snap, (at))))) \
-		{ \
-			g_hash_table_add (seen, GSIZE_TO_POINTER (cell_key (snap, (at)))); \
-			g_array_append_vals ((list), (at), 3); \
-		} \
-	} G_STMT_END
 
 	/* the air beside what changed; both sides of a wall that closed are looked
 	 * at, each as a space of its own */
@@ -1810,12 +1804,16 @@ shut_in (LrgAirSnapshot       *snap,
 	}
 	for (i = 0; i + 2u < seeds->len; i += 3u)
 	{
-		gboolean open = FALSE;
-		guint16  id;
-		guint    head;
+		const gint *seed = &g_array_index (seeds, gint, i);
+		gboolean    open = FALSE;
+		guint16     id;
+		guint       head;
 
+		if (!is_open_space (snap, before, seed) || g_hash_table_contains (seen, GSIZE_TO_POINTER (cell_key (snap, seed))))
+			continue;
+		g_hash_table_insert (seen, GSIZE_TO_POINTER (cell_key (snap, seed)), GUINT_TO_POINTER (i + 1u));
 		g_array_set_size (queue, 0);
-		SHUT_PUSH (queue, &g_array_index (seeds, gint, i));
+		g_array_append_vals (queue, seed, 3);
 		for (head = 0; !open && 3u * head + 2u < queue->len; head++)
 		{
 			gint c[3];
@@ -1826,21 +1824,34 @@ shut_in (LrgAirSnapshot       *snap,
 				open = TRUE;
 				break;
 			}
-			for (k = 0; k < 6; k++)
+			for (k = 0; k < 6 && !open; k++)
 			{
 				const guint          axis = k / 2u;
 				const AirCoarseCell *cell = cell_at (snap, c);
 				gint                 d[3] = { c[0], c[1], c[2] };
+				gsize                place;
+				guint                by;
 
 				d[axis] += k & 1u ? 1 : -1;
 				if (d[axis] < 0 || d[axis] >= snap->n[axis] * AIR_L1)
 					continue;
 				if ((k & 1u ? cell->face[axis] : cell_at (snap, d)->face[axis]) == 0)
 					continue;
-				SHUT_PUSH (queue, d);
+				if (!is_open_space (snap, before, d))
+					continue;
+				place = cell_key (snap, d);
+				by = GPOINTER_TO_UINT (g_hash_table_lookup (seen, GSIZE_TO_POINTER (place)));
+				if (by == 0)
+				{
+					g_hash_table_insert (seen, GSIZE_TO_POINTER (place), GUINT_TO_POINTER (i + 1u));
+					g_array_append_vals (queue, d, 3);
+				}
+				/* a search that found a closed space saw all of it and gave it a
+				 * number: whoever was here before stopped, for it is open */
+				open = by != 0 && by != i + 1u;
 			}
 		}
-		if (open || queue->len == 0)
+		if (open)
 			continue;
 		id = fresh_id (used, next_room);
 		if (id == AIR_NO_ROOM)
@@ -1849,7 +1860,6 @@ shut_in (LrgAirSnapshot       *snap,
 			set_label (snap, &g_array_index (queue, gint, k), id, edited);
 		any = TRUE;
 	}
-#undef SHUT_PUSH
 	return any;
 }
 

@@ -199,7 +199,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Wind at 2 m, 10 m/s at 10 m | EN 1991-1-4, log profile | 6.962 | 7.002 | +0.04 | 0.07 | m/s |
 | Wind at 50 m, 10 m/s at 10 m | EN 1991-1-4, log profile | 13.04 | 13.03 | -0.01 | 0.13 | m/s |
 | 4 m over a hill of 12 m, faster by | Taylor and Lee 1984 | 0.3755 | 0.2639 | -0.11 | 0.13 |  |
-| 15 m over a hill of 12 m, faster by | Taylor and Lee 1984 | 0.08661 | 0.1213 | +0.035 | 0.13 |  |
+| 15 m over a hill of 12 m, faster by | Taylor and Lee 1984 | 0.08661 | 0.1213 | +0.035 | 0.05 |  |
 | Dead air behind a house three times as wide | Fackrell 1984 | 3.14 | 3.25 | +0.11 | 0.63 | heights |
 | Dead air behind a cube | Castro and Robins 1977; Martinuzzi and Tropea 1993 | 1.5 | 1.375 | -0.12 | 0.23 | heights |
 | Push on the front of a house | Swami and Chandra 1988 | 33.22 | 33.24 | +0.025 | 0.66 | Pa |
@@ -463,7 +463,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Density of it | White 1975, 1.4012 | 1399 | 1395 | -4.2 | 6 | kg/m³ |
 | 35.9 kg/m³ of salt make water heavier by | UNESCO 1981 | 26.6 | 26.6 | -0.0023 | 0.8 | kg/m³ |
 | Silt of 20 µm sinks | Stokes 1851 | 0.3594 | 0.3553 | -0.0041 | 0.01 | mm/s |
-| Sand of 0.2 mm sinks | standard drag curve | 26.79 | 26.38 | -0.42 | 3 | mm/s |
+| Sand of 0.2 mm sinks | Ferguson and Church 2004, smooth balls | 26.71 | 26.38 | -0.33 | 1.5 | mm/s |
 | Silt, a tenth of the volume, sinks slower by | Richardson and Zaki 1954 | 0.6127 | 0.6127 | +0 | 0.01 |  |
 
 ** Laws
@@ -660,7 +660,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Empty ball of 1 m under 1 MPa is gone after | Rayleigh 1917, 0.915 R sqrt (rho / p) | 29.28 | 29.29 | +0.0012 | 0.15 | ms |
 | Its suction 1 m away as it begins | Rayleigh 1917, p R | 1000 | 1000 | -0.01 | 5 | kPa |
 | Glass ball of 7.6 cm under 7 MPa, peak at 10 cm | Turner 2007, measured; the coherence is fitted to it | 26.1 | 25.9 | -0.2 | 1 | MPa |
-| Glass ball of 43 cm at 4.3 km, energy that is heard above | Orr 1976: 21 %; Gorham 2023: 45 % | 33 | 35.72 | +2.7 | 12 | % |
+| Glass ball of 43 cm at 4.3 km, energy that is heard above | between Orr 1976, 21 %, and Gorham 2023, 45 % | 33 | 35.72 | +2.7 | 12 | % |
 | Tank of 2 m half empty through a hole of 20 cm² | Torricelli, 0.61 | 153.3 | 154.2 | +0.92 | 1.5 | s |
 | Hole of 1 cm² at 200 m lets in | Torricelli, 0.61 | 3.925 | 3.923 | -0.0019 | 0.01 | kg/s |
 | The jet is | Torricelli | 62.66 | 62.66 | -0.0001 | 0.1 | m/s |
@@ -694,7 +694,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Its drops are then | Pilch and Erdman 1987, We = 12 | 0.2737 | 0.2737 | +0 | 0.002 | mm |
 | A slow one of 1 m/s | Weber 1931, 13 d sqrt (We) | 4.838 | 4.838 | +0 | 0.05 | cm |
 | A cabin falls in, step by step, as long as it said | lrg_hull_wall_get_collapse_time() | 40.67 | 36 | -4.7 | 6 | ms |
-| Submarine with 97 kg of water loose in its bow lies bow down | statics, m z over m y | -2.275 | -2.274 | +0.0012 | 0.25 | ° |
+| Submarine with 97 kg of water loose in its bow lies bow down | statics, m z over m y | -2.257 | -2.255 | +0.0018 | 0.25 | ° |
 | Screw of 0.7 m at 420 turns a minute, standing | K_T 0.45, Wageningen B series | 5.437 | 5.437 | +0 | 0.01 | kN |
 | Pump of 4 l/s takes out in a minute | its curve, 40 bar | 246.5 | 245.9 | -0.59 | 6 | kg |
 | Crate in a dry cabin 50 m down falls in 0.3 s | g t² / 2 | 0.4415 | 0.4634 | +0.022 | 0.05 | m |

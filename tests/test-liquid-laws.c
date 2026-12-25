@@ -173,8 +173,16 @@ test_matter (void)
 	               35.9 * lrg_liquid_matter_get_excess (salt, water), 0.8);
 	physics_check ("liquids", "Silt of 20 µm sinks", "Stokes 1851", "mm/s", (2650.0 - 998.2) * 9.81 * 4e-10 / (18.0 * 1.002e-3) * 1e3,
 	               lrg_liquid_matter_get_settling_speed (mud, water, 0.0f, 9.81f) * 1e3, 0.01);
-	physics_check ("liquids", "Sand of 0.2 mm sinks", "standard drag curve", "mm/s", lrg_liquid_settling_speed (water, 2e-4f, 2650.0f, 9.81f) * 1e3,
-	               lrg_liquid_matter_get_settling_speed (sand, water, 0.0f, 9.81f) * 1e3, 3.0);
+	{
+		/* smooth balls: 18 and 0.4 in their formula; it was fitted to measured
+		 * speeds, and knows nothing of the engine's drag curve */
+		const gdouble pull = (2650.0 - 998.2) / 998.2 * 9.81;
+		const gdouble d = 2e-4;
+
+		physics_check ("liquids", "Sand of 0.2 mm sinks", "Ferguson and Church 2004, smooth balls", "mm/s",
+		               1e3 * pull * d * d / (18.0 * 1.002e-3 / 998.2 + sqrt (0.75 * 0.4 * pull * d * d * d)),
+		               lrg_liquid_matter_get_settling_speed (sand, water, 0.0f, 9.81f) * 1e3, 1.5);
+	}
 	physics_check ("liquids", "Silt, a tenth of the volume, sinks slower by", "Richardson and Zaki 1954", "", pow (0.9, 4.65),
 	               lrg_liquid_matter_get_settling_speed (mud, water, 265.0f, 9.81f) / lrg_liquid_matter_get_settling_speed (mud, water, 0.0f, 9.81f), 0.01);
 	g_assert_cmpfloat (lrg_liquid_matter_get_settling_speed (salt, water, 10.0f, 9.81f), ==, 0.0f);

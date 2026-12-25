@@ -70,9 +70,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_ship_gauges_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_SHIP_GAUGES (lrg_ship_gauges_get_type ())
 
+/**
+ * lrg_ship_gauges_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_ship_gauges_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgShipGauges * lrg_ship_gauges_copy (const LrgShipGauges *self);
 
+/**
+ * lrg_ship_gauges_free:
+ * @self: (nullable) (transfer full): an #LrgShipGauges
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_ship_gauges_free (LrgShipGauges *self);
 

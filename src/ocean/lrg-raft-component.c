@@ -256,7 +256,7 @@ struct _LrgRaftComponent
 	LrgLiquidFloating *floats;
 	LrgPhysicsShape   *shape;
 	guint              body;
-	guint64            built;         /* what it was built from */
+	GArray            *built;         /* RaftPlace: what it was built from */
 	guint              turn;
 	gfloat             mass;
 	gfloat             center[3];
@@ -266,6 +266,8 @@ struct _LrgRaftComponent
 	gfloat             weighed;       /* kg of water the body knows of */
 	gfloat             middle[3];     /* and where */
 	gfloat             before[3];     /* velocity */
+	gfloat             speed[3];      /* of the next body: m/s, and rad/s */
+	gfloat             spin[3];
 	gfloat             now[16];
 	LrgOceanComponent *keeps_dry;     /* weak: that was told of the well */
 	LrgWaterSurface   *surface;
@@ -354,14 +356,69 @@ place_of (LrgEntity3D          *raft,
 	lrg_math3d_quat_multiply (inverse, b, out_turn);
 }
 
-static guint64
-mix (guint64 h,
-     gfloat  v)
+/* What a part was when the raft was built. */
+typedef struct
 {
-	/* a thousandth: what the turning of the whole raft rounds away is none */
-	const gint64 i = isfinite (v) ? (gint64) floorf (CLAMP (v, -1e6f, 1e6f) * 200.0f + 0.5f) : 0;
+	guint  kind;
+	gfloat size[3];
+	gfloat density;
+	gfloat place[3];
+	gfloat turn[4];
+} RaftPlace;
 
-	return (h ^ (guint64) i) * G_GUINT64_CONSTANT (0x100000001b3);
+static void
+look_at_parts (LrgEntity3D *raft,
+               GPtrArray   *parts,
+               GArray      *out)
+{
+	guint i;
+
+	g_array_set_size (out, parts->len);
+	for (i = 0; i < parts->len; i++)
+	{
+		LrgRaftPartComponent *part = g_ptr_array_index (parts, i);
+		RaftPlace            *now = &g_array_index (out, RaftPlace, i);
+
+		now->kind = kind_of (part);
+		now->density = density_of (part);
+		memcpy (now->size, part->size, sizeof now->size);
+		place_of (raft, part, now->place, now->turn);
+	}
+}
+
+/* Whether somebody has built on it.  Places come back through the turns of the
+ * whole raft, and far from the origin less exactly: what that rounds is no
+ * change, and all else adds up until it is one. */
+static gboolean
+is_built_so (LrgEntity3D *raft,
+             GArray      *was,
+             GArray      *now)
+{
+	gfloat p[3];
+	gfloat most;
+	guint  i, k;
+
+	if (was->len != now->len)
+		return FALSE;
+	lrg_entity3d_get_world_position (raft, p);
+	most = 0.005f + 1e-6f * (fabsf (p[0]) + fabsf (p[1]) + fabsf (p[2]));
+	for (i = 0; i < now->len; i++)
+	{
+		const RaftPlace *a = &g_array_index (was, RaftPlace, i);
+		const RaftPlace *b = &g_array_index (now, RaftPlace, i);
+		const gfloat     dot = a->turn[0] * b->turn[0] + a->turn[1] * b->turn[1] + a->turn[2] * b->turn[2] + a->turn[3] * b->turn[3];
+
+		if (a->kind != b->kind || a->density != b->density || memcmp (a->size, b->size, sizeof a->size) != 0)
+			return FALSE;
+		for (k = 0; k < 3; k++)
+			if (!(fabsf (a->place[k] - b->place[k]) <= most))
+				return FALSE;
+		/* q and -q are the same turn */
+		for (k = 0; k < 4; k++)
+			if (!(fabsf (a->turn[k] - (dot < 0.0f ? -b->turn[k] : b->turn[k])) <= 0.0025f))
+				return FALSE;
+	}
+	return TRUE;
 }
 
 /* Parts, their places and masses, as one shape.  Returns NULL without any. */
@@ -510,7 +567,7 @@ drop_body (LrgRaftComponent *self)
 	if (self->physics != NULL && self->body != NOBODY)
 		lrg_dynamics_world_remove_body (self->physics, self->body, NULL);
 	self->body = NOBODY;
-	self->built = 0;
+	g_array_set_size (self->built, 0);
 	self->turn = 0;
 	g_clear_pointer (&self->floats, _lrg_liquid_floating_leave);
 	g_clear_object (&self->physics);
@@ -564,30 +621,18 @@ ensure_body (LrgRaftComponent *self,
 	if (self->body != NOBODY && !lrg_dynamics_world_get_body_kind (physics, self->body, &kind, NULL))
 	{
 		self->body = NOBODY;
-		self->built = 0;
+		g_array_set_size (self->built, 0);
 	}
 	ensure_water (self);
 	/* somebody may build on it while it floats: look some times a second */
 	if (self->turn++ % 15u == 0 || self->body == NOBODY)
 	{
 		g_autoptr(GPtrArray) parts = g_ptr_array_new ();
-		guint64              sum = G_GUINT64_CONSTANT (0xcbf29ce484222325);
-		guint                i, k;
+		g_autoptr(GArray)    now = g_array_new (FALSE, FALSE, sizeof (RaftPlace));
 
 		find_parts (entity, parts);
-		for (i = 0; i < parts->len; i++)
-		{
-			LrgRaftPartComponent *part = g_ptr_array_index (parts, i);
-			gfloat                place[3], turn[4];
-
-			place_of (entity, part, place, turn);
-			for (k = 0; k < 3; k++)
-				sum = mix (mix (sum, place[k]), part->size[k]);
-			for (k = 0; k < 4; k++)
-				sum = mix (sum, turn[k] * (turn[3] < 0.0f ? -1.0f : 1.0f));
-			sum = mix (sum, density_of (part) * 0.01f) + kind_of (part);
-		}
-		if (sum != self->built)
+		look_at_parts (entity, parts, now);
+		if (self->body == NOBODY || !is_built_so (entity, self->built, now))
 		{
 			g_autoptr(LrgPhysicsShape) shape = build (self, entity, parts);
 
@@ -611,11 +656,16 @@ ensure_body (LrgRaftComponent *self,
 				}
 				if (self->floats == NULL)
 					self->floats = _lrg_liquid_floating_join (physics);
-				memset (self->before, 0, sizeof self->before);
+				lrg_dynamics_world_set_linear_velocity (physics, self->body, self->speed, NULL);
+				lrg_dynamics_world_set_angular_velocity (physics, self->body, self->spin, NULL);
+				memcpy (self->before, self->speed, sizeof self->before);
+				memset (self->speed, 0, sizeof self->speed);
+				memset (self->spin, 0, sizeof self->spin);
 			}
 			g_set_object (&self->shape, shape);
 			lrg_dynamics_world_set_body_material (physics, self->body, self->friction, 0.05f, NULL);
-			self->built = sum;
+			g_array_unref (self->built);
+			self->built = g_steal_pointer (&now);
 			weigh (self, TRUE);
 		}
 	}
@@ -742,7 +792,12 @@ lrg_raft_component_fixed_update (LrgComponent *component,
 		}
 	}
 	else
+	{
 		forget_ocean (self);
+		/* no well any more: what was in it weighs nothing */
+		if (self->weighed > 0.0f)
+			weigh (self, TRUE);
+	}
 	show_blows (self, world, v, step);
 	memcpy (self->before, v, sizeof v);
 }
@@ -969,7 +1024,11 @@ lrg_raft_component_set_property (GObject      *object,
 	case PROP_WELL_FLOOR: self->well_floor = g_value_get_float (value); break;
 	case PROP_SCUPPERS: self->scuppers = g_value_get_float (value); break;
 	case PROP_PUMP: self->pump = g_value_get_float (value); break;
-	case PROP_FRICTION: self->friction = g_value_get_float (value); break;
+	case PROP_FRICTION:
+		self->friction = g_value_get_float (value);
+		if (self->body != NOBODY)
+			lrg_dynamics_world_set_body_material (self->physics, self->body, self->friction, 0.05f, NULL);
+		break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	if (prop_id == PROP_WELL_LENGTH || prop_id == PROP_WELL_HEIGHT || prop_id == PROP_WELL_WIDTH || prop_id == PROP_WELL_FLOOR)
@@ -992,6 +1051,7 @@ static void
 lrg_raft_component_finalize (GObject *object)
 {
 	g_free (LRG_RAFT_COMPONENT (object)->save_id);
+	g_array_unref (LRG_RAFT_COMPONENT (object)->built);
 	G_OBJECT_CLASS (lrg_raft_component_parent_class)->finalize (object);
 }
 
@@ -1083,6 +1143,7 @@ lrg_raft_component_init (LrgRaftComponent *self)
 	self->friction = 0.7f;
 	self->body = NOBODY;
 	self->saved = -1.0;
+	self->built = g_array_new (FALSE, FALSE, sizeof (RaftPlace));
 	self->now[0] = self->now[5] = self->now[10] = self->now[15] = 1.0f;
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 }
@@ -1247,7 +1308,7 @@ lrg_raft_component_push (LrgRaftComponent *self,
 }
 
 /* ==========================================================================
- * LrgSaveable: the water that is in it
+ * LrgSaveable: the water that is in it, and how it moves
  * ========================================================================== */
 
 static const gchar *
@@ -1270,12 +1331,23 @@ lrg_raft_component_save (LrgSaveable     *saveable,
 {
 	LrgRaftComponent *self = LRG_RAFT_COMPONENT (saveable);
 	gchar             number[G_ASCII_DTOSTR_BUF_SIZE];
+	gfloat            speed[3];
+	gfloat            spin[3];
 
 	(void) error;
 	lrg_save_context_write_string (context, "water",
 	                               g_ascii_dtostr (number, sizeof number, self->saved >= 0.0      ? self->saved
 	                                                                      : self->water != NULL ? lrg_deck_water_get_volume (self->water)
 	                                                                                            : 0.0));
+	memcpy (speed, self->speed, sizeof speed);
+	memcpy (spin, self->spin, sizeof spin);
+	if (self->body != NOBODY)
+	{
+		(void) lrg_dynamics_world_get_linear_velocity (self->physics, self->body, speed, NULL);
+		(void) lrg_dynamics_world_get_angular_velocity (self->physics, self->body, spin, NULL);
+	}
+	_lrg_ocean_write_speed (context, "speed", speed);
+	_lrg_ocean_write_speed (context, "spin", spin);
 	return TRUE;
 }
 
@@ -1295,6 +1367,8 @@ lrg_raft_component_load (LrgSaveable     *saveable,
 		self->saved = isfinite (v) ? CLAMP (v, 0.0, 1e6) : 0.0;
 		/* it stands where the entity is */
 		drop_body (self);
+		_lrg_ocean_read_speed (context, "speed", self->speed);
+		_lrg_ocean_read_speed (context, "spin", self->spin);
 	}
 	return TRUE;
 }

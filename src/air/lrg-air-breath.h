@@ -68,9 +68,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_breath_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_BREATH (lrg_air_breath_get_type ())
 
+/**
+ * lrg_air_breath_copy:
+ * @breath: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_air_breath_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirBreath * lrg_air_breath_copy (const LrgAirBreath *breath);
 
+/**
+ * lrg_air_breath_free:
+ * @breath: (nullable) (transfer full): an #LrgAirBreath
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_breath_free (LrgAirBreath *breath);
 

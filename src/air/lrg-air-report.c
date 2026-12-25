@@ -20,11 +20,14 @@
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-air-charge-component.h"
 #include "lrg-air-component.h"
+#include "lrg-air-component-private.h"
 #include "lrg-air-devices.h"
+#include "lrg-air-grid-private.h"
 #include "lrg-air-gun-component.h"
 #include "lrg-air-pane-component-private.h"
 #include "../bond/lrg-bond-component.h"
 #include "lrg-air-report-private.h"
+#include "lrg-air-share-private.h"
 #include "lrg-air-smoke-component.h"
 #include "lrg-air-surface-component.h"
 
@@ -41,6 +44,9 @@ struct _LrgAirReport
 	GPtrArray      *findings;
 	GPtrArray      *guesses;
 	LrgAirSnapshot *snapshot;
+	GPtrArray      *things;             /* LrgEntity3D of the level, until the end */
+	LrgAirGrid     *grid;               /* likewise */
+	gboolean        has_flow;
 	gboolean        full;               /* there is a box */
 	gfloat          min[3];
 	gfloat          max[3];
@@ -342,6 +348,69 @@ collect_things (LrgAirReport *self,
 	return things;
 }
 
+/* A grid of the box that things take, by custom 0.125 m fine. */
+static LrgAirGrid *
+grid_around_all (LrgAirReport *self)
+{
+	LrgAirGrid *grid;
+	gdouble     volume = 1.0;
+	gfloat      size[3];
+	guint       k;
+
+	if (!self->full)
+		return NULL;
+	for (k = 0; k < 3; k++)
+	{
+		size[k] = MIN (self->max[k] - self->min[k], 4096.0f);
+		volume *= size[k];
+	}
+	grid = lrg_air_grid_new (self->min, size, volume < 2e4 ? 0.125f : volume < 1e6 ? 0.25f : 1.0f);
+	lrg_air_grid_set_skip_movers (grid, TRUE);
+	return grid;
+}
+
+/* The box of an LrgAirFlowComponent, or of an LrgAirSoundComponent, which is
+ * around its entity and not above it. */
+static gboolean
+get_box (LrgComponent *c,
+         gboolean      around,
+         gfloat       *min,
+         gfloat       *size,
+         gfloat       *cell)
+{
+	guint k;
+
+	if (c == NULL || lrg_component_get_entity (c) == NULL)
+		return FALSE;
+	g_object_get (c, "size-x", &size[0], "size-y", &size[1], "size-z", &size[2], "cell", cell, NULL);
+	lrg_entity3d_get_world_position (lrg_component_get_entity (c), min);
+	for (k = 0; k < 3; k++)
+		if (around || k != 1)
+			min[k] -= 0.5f * size[k];
+	return TRUE;
+}
+
+/* A grid as the level's air will have it, without that air. */
+static LrgAirGrid *
+grid_like (LrgAirReport    *self,
+           LrgWorld3D      *world,
+           LrgAirComponent *air)
+{
+	LrgAirGrid *grid;
+	gfloat      min[3];
+	gfloat      size[3];
+	gfloat      cell;
+
+	if ((air == NULL || !_lrg_air_component_get_box (air, min, size, &cell))
+	    && !get_box ((LrgComponent *) lrg_air_flow_component_find (world), FALSE, min, size, &cell)
+	    && !get_box ((LrgComponent *) lrg_air_sound_component_find (world), TRUE, min, size, &cell))
+		return grid_around_all (self);
+	_lrg_air_share_tame_place (min, min);
+	grid = lrg_air_grid_new (min, size, _lrg_air_share_fit_cell (size, cell));
+	lrg_air_grid_set_skip_movers (grid, TRUE);
+	return grid;
+}
+
 /* The grid of the level's air, or one that is made to look at. */
 static void
 look_at_grid (LrgAirReport    *self,
@@ -351,7 +420,6 @@ look_at_grid (LrgAirReport    *self,
 	LrgAirSoundComponent  *sound = lrg_air_sound_component_find (world);
 	LrgAirFlowComponent   *flow;
 	g_autoptr(LrgAirGrid)  grid = NULL;
-	gfloat                 size[3];
 	guint                  k;
 
 	if (air != NULL)
@@ -367,19 +435,9 @@ look_at_grid (LrgAirReport    *self,
 			grid = g_object_ref (lrg_air_sound_component_get_grid (sound));
 	}
 	if (grid == NULL)
-	{
-		gdouble volume = 1.0;
-
-		if (!self->full)
-			return;
-		for (k = 0; k < 3; k++)
-		{
-			size[k] = MIN (self->max[k] - self->min[k], 4096.0f);
-			volume *= size[k];
-		}
-		grid = lrg_air_grid_new (self->min, size, volume < 2e4 ? 0.125f : volume < 1e6 ? 0.25f : 1.0f);
-		lrg_air_grid_set_skip_movers (grid, TRUE);
-	}
+		grid = grid_around_all (self);
+	if (grid == NULL)
+		return;
 	(void) lrg_air_grid_sync_world (grid, world);
 	/* rooms that a wall parts are found one call later */
 	for (k = 0; k < 4 && lrg_air_grid_update (grid); k++)
@@ -655,9 +713,31 @@ serious_first (gconstpointer a,
 	return fa->serious != fb->serious ? (fa->serious ? -1 : 1) : (gint) fa->kind - (gint) fb->kind;
 }
 
-LrgAirReport *
-lrg_air_report_new (LrgWorld3D    *world,
-                    LrgGpuCompute *compute)
+/* The components that switch the air on; the first of them counts. */
+static GPtrArray *
+find_airs (LrgWorld3D *world)
+{
+	GPtrArray *airs = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_COMPONENT);
+	guint      i = 0;
+
+	while (i < airs->len)
+	{
+		LrgAirQuality quality;
+
+		g_object_get (g_ptr_array_index (airs, i), "quality", &quality, NULL);
+		if (quality == LRG_AIR_QUALITY_OFF || !lrg_component_get_enabled (g_ptr_array_index (airs, i)))
+			g_ptr_array_remove_index (airs, i);
+		else
+			i++;
+	}
+	return airs;
+}
+
+/* What is wrong, when the snapshot is there. */
+static void
+judge (LrgAirReport  *self,
+       LrgWorld3D    *world,
+       LrgGpuCompute *compute)
 {
 	static const struct { GType (*type) (void); const gchar *what; } users[] = {
 		{ lrg_audio_source_component_get_type, "The sound" }, { lrg_air_gun_component_get_type, "The gun" },
@@ -665,33 +745,12 @@ lrg_air_report_new (LrgWorld3D    *world,
 		{ lrg_air_vent_component_get_type, "The vent" }, { lrg_air_tank_component_get_type, "The tank" },
 		{ lrg_air_source_component_get_type, "The source" }, { lrg_audio_listener_component_get_type, "The listener" }
 	};
-	LrgAirReport        *self;
-	LrgAirComponent     *air = NULL;
-	g_autoptr(GPtrArray) airs = NULL;
-	g_autoptr(GPtrArray) things = NULL;
-	gboolean             has_air;
+	g_autoptr(GPtrArray) airs = find_airs (world);
+	const gboolean       has_air = airs->len > 0 || lrg_air_sound_component_find (world) != NULL
+	                               || lrg_air_flow_component_find (world) != NULL;
 	guint                need = 0;
-	guint                on = 0;
 	guint                i;
 	guint                t;
-
-	g_return_val_if_fail (LRG_IS_WORLD3D (world), NULL);
-
-	self = g_object_new (LRG_TYPE_AIR_REPORT, NULL);
-	airs = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_COMPONENT);
-	for (i = 0; i < airs->len; i++)
-	{
-		LrgAirQuality quality;
-
-		g_object_get (g_ptr_array_index (airs, i), "quality", &quality, NULL);
-		if (quality == LRG_AIR_QUALITY_OFF || !lrg_component_get_enabled (g_ptr_array_index (airs, i)))
-			continue;
-		if (on++ == 0)
-			air = g_ptr_array_index (airs, i);
-	}
-	has_air = on > 0 || lrg_air_sound_component_find (world) != NULL || lrg_air_flow_component_find (world) != NULL;
-	things = collect_things (self, world);
-	look_at_grid (self, world, air);
 
 	for (t = 0; t < G_N_ELEMENTS (users); t++)
 	{
@@ -716,15 +775,15 @@ lrg_air_report_new (LrgWorld3D    *world,
 			}
 			/* somebody who listens needs nothing */
 			need += users[t].type != lrg_audio_listener_component_get_type;
-			check_place (self, things, entity, users[t].what, has_air);
+			check_place (self, self->things, entity, users[t].what, has_air);
 		}
 	}
 	if (!has_air && need > 0)
 		found (self, LRG_AIR_FINDING_NO_AIR, TRUE, NULL, self->min,
 		       "%u things here need air and the level has none. Add air3d with a quality.", need);
-	if (on > 1)
+	if (airs->len > 1)
 		found (self, LRG_AIR_FINDING_TWO_AIRS, TRUE, lrg_component_get_entity (g_ptr_array_index (airs, 1)), NULL,
-		       "%u entities switch the air on. One is enough, and only the first counts.", on);
+		       "%u entities switch the air on. One is enough, and only the first counts.", airs->len);
 	if (self->snapshot != NULL)
 	{
 		check_rooms (self);
@@ -734,7 +793,77 @@ lrg_air_report_new (LrgWorld3D    *world,
 	check_materials (self);
 	check_bond (self, world);
 	g_ptr_array_sort (self->findings, serious_first);
+	/* they are the level's, which may go now */
+	g_clear_pointer (&self->things, g_ptr_array_unref);
+}
+
+LrgAirReport *
+lrg_air_report_new (LrgWorld3D    *world,
+                    LrgGpuCompute *compute)
+{
+	LrgAirReport        *self;
+	g_autoptr(GPtrArray) airs = NULL;
+
+	g_return_val_if_fail (LRG_IS_WORLD3D (world), NULL);
+
+	self = g_object_new (LRG_TYPE_AIR_REPORT, NULL);
+	airs = find_airs (world);
+	self->things = collect_things (self, world);
+	look_at_grid (self, world, airs->len > 0 ? g_ptr_array_index (airs, 0) : NULL);
+	self->has_flow = lrg_air_flow_component_find (world) != NULL;
+	judge (self, world, compute);
 	return self;
+}
+
+LrgAirReport *
+_lrg_air_report_begin (LrgWorld3D *world)
+{
+	LrgAirReport        *self = g_object_new (LRG_TYPE_AIR_REPORT, NULL);
+	g_autoptr(GPtrArray) airs = find_airs (world);
+
+	self->things = collect_things (self, world);
+	self->grid = grid_like (self, world, airs->len > 0 ? g_ptr_array_index (airs, 0) : NULL);
+	self->has_flow = lrg_air_flow_component_find (world) != NULL;
+	if (airs->len > 0 && !self->has_flow)
+		g_object_get (g_ptr_array_index (airs, 0), "flow", &self->has_flow, NULL);
+	if (self->grid != NULL)
+		(void) lrg_air_grid_sync_world (self->grid, world);
+	return self;
+}
+
+gboolean
+_lrg_air_report_turn (LrgAirReport *self)
+{
+	if (self->grid == NULL)
+		return TRUE;
+	if (lrg_air_grid_is_updating (self->grid))
+		return FALSE;
+	/* takes what is done, and goes on when there is more: rooms that a wall parts
+	 * are found one call later */
+	(void) lrg_air_grid_update_in_background (self->grid, 0);
+	return _lrg_air_grid_is_settled (self->grid);
+}
+
+void
+_lrg_air_report_end (LrgAirReport *self,
+                     LrgWorld3D   *world)
+{
+	guint k;
+
+	if (self->grid != NULL)
+	{
+		for (k = 0; k < 4 && !_lrg_air_grid_is_settled (self->grid); k++)
+			(void) lrg_air_grid_update (self->grid);
+		self->snapshot = lrg_air_grid_ref_snapshot (self->grid);
+		g_clear_object (&self->grid);
+	}
+	judge (self, world, NULL);
+}
+
+gboolean
+_lrg_air_report_has_flow (LrgAirReport *self)
+{
+	return self->has_flow;
 }
 
 /* ==========================================================================
@@ -797,6 +926,9 @@ lrg_air_report_finalize (GObject *object)
 	g_ptr_array_unref (self->findings);
 	g_ptr_array_unref (self->guesses);
 	g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
+	g_clear_pointer (&self->things, g_ptr_array_unref);
+	/* waits for its thread, which stops at once */
+	g_clear_object (&self->grid);
 	G_OBJECT_CLASS (lrg_air_report_parent_class)->finalize (object);
 }
 

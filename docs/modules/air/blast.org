@@ -43,7 +43,7 @@ In a level:
 | =mass= | 0.15 | kg |
 | =explosive= | =tnt= | a name of =lrg_blast_get_equivalence()= |
 | =on-ground= | yes | |
-| =fuse= | -1 | s after the level begins; below 0 it waits for =lrg_air_charge_component_detonate()= |
+| =fuse= | -1 | s after the level begins; below 0 it waits for =lrg_air_charge_component_detonate()=. One that is put out (=lit= off) stays out, in a saved game too |
 | =damage= | 1 | joules of damage for each joule of the wave |
 | =walls= | 16 | m around it in which walls count, by a grid of its own; 0 for open ground. Above 32 its cells are 50 cm, not 25 |
 

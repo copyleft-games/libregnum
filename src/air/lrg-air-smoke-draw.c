@@ -47,6 +47,7 @@ typedef struct
 {
 	Gl                 gl;
 	gboolean           ready;
+	gboolean           broken;       /* the shaders do not compile here */
 	Shader             march;
 	Shader             blend;
 	LrgShadowLocations shadow;
@@ -287,6 +288,12 @@ prepare (Draw    *d,
          gint     height,
          GError **error)
 {
+	if (d->broken)
+	{
+		/* nor will they in the next frame, and to try takes long */
+		g_set_error (error, LRG_ENVIRONMENT_ERROR, LRG_ENVIRONMENT_ERROR_GPU, "The smoke shaders did not compile");
+		return FALSE;
+	}
 	if (!d->ready)
 	{
 		g_autofree gchar *march = g_strconcat (march_head, LRG_SHADOW_GLSL, march_body, NULL);
@@ -304,6 +311,10 @@ prepare (Draw    *d,
 		if (d->gl.TexImage3D == NULL || d->gl.BindTexture == NULL || d->march.id == 0 || d->march.id == rlGetShaderIdDefault ()
 		    || d->blend.id == 0 || d->blend.id == rlGetShaderIdDefault ())
 		{
+			/* one of them may be there; raylib leaves its own alone */
+			UnloadShader (d->march);
+			UnloadShader (d->blend);
+			d->broken = TRUE;
 			g_set_error (error, LRG_ENVIRONMENT_ERROR, LRG_ENVIRONMENT_ERROR_GPU, "The smoke shaders did not compile");
 			return FALSE;
 		}
@@ -348,7 +359,8 @@ make_volume (LrgAirSmoke  *self,
 		{
 			picture = _lrg_air_smoke_picture (self, to_sun);
 			d->gl.BindTexture (TEXTURE_3D, id);
-			d->gl.PixelStorei (0x0CF5, 4);
+			/* GL_UNPACK_ALIGNMENT, as raylib leaves it and counts on */
+			d->gl.PixelStorei (0x0CF5, 1);
 			d->gl.TexImage3D (TEXTURE_3D, 0, RGBA16F, self->n[0], self->n[1], self->n[2], 0, RGBA, FLOAT, picture);
 			d->version = self->version;
 		}

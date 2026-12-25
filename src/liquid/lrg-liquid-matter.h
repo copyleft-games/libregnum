@@ -76,9 +76,23 @@ LrgLiquidMatter * lrg_liquid_matter_new_preset (const gchar *name);
 LRG_AVAILABLE_IN_ALL
 const gchar * const * lrg_liquid_matter_list_presets (void);
 
+/**
+ * lrg_liquid_matter_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_matter_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidMatter * lrg_liquid_matter_copy (const LrgLiquidMatter *self);
 
+/**
+ * lrg_liquid_matter_free:
+ * @self: (nullable) (transfer full): an #LrgLiquidMatter
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_matter_free (LrgLiquidMatter *self);
 
@@ -147,9 +161,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_liquid_totals_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_LIQUID_TOTALS (lrg_liquid_totals_get_type ())
 
+/**
+ * lrg_liquid_totals_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_totals_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidTotals * lrg_liquid_totals_copy (const LrgLiquidTotals *self);
 
+/**
+ * lrg_liquid_totals_free:
+ * @self: (nullable) (transfer full): an #LrgLiquidTotals
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_totals_free (LrgLiquidTotals *self);
 

@@ -21,6 +21,12 @@
 #include "lrg-air-smoke-private.h"
 #include "../world3d/lrg-entity3d.h"
 
+typedef struct
+{
+	GWeakRef component;
+	void   (*rest) (LrgComponent *component);
+} Watched;
+
 struct _LrgAirFlowComponent
 {
 	LrgComponent  parent_instance;
@@ -60,6 +66,7 @@ struct _LrgAirFlowComponent
 	guint         pace;             /* steps of the level for one of the smoke */
 	guint         waited;
 	gdouble       cost[2];          /* ms */
+	GPtrArray    *watched;          /* Watched */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirFlowComponent, lrg_air_flow_component, LRG_TYPE_COMPONENT)
@@ -493,6 +500,54 @@ _lrg_air_flow_component_take_cost (LrgAirFlowComponent *self,
 }
 
 static void
+watched_free (gpointer data)
+{
+	g_weak_ref_clear (&((Watched *) data)->component);
+	g_free (data);
+}
+
+void
+_lrg_air_flow_component_watch (LrgAirFlowComponent *self,
+                               LrgComponent        *component,
+                               void               (*rest) (LrgComponent *component))
+{
+	Watched *watched;
+	guint    i;
+
+	for (i = 0; i < self->watched->len; i++)
+	{
+		g_autoptr(GObject) known = g_weak_ref_get (&((Watched *) g_ptr_array_index (self->watched, i))->component);
+
+		if (known == (GObject *) component)
+			return;
+	}
+	watched = g_new0 (Watched, 1);
+	g_weak_ref_init (&watched->component, component);
+	watched->rest = rest;
+	g_ptr_array_add (self->watched, watched);
+}
+
+/* Tells those that were switched off since. */
+static void
+look_after (LrgAirFlowComponent *self)
+{
+	guint i;
+
+	for (i = self->watched->len; i > 0; i--)
+	{
+		Watched                *watched = g_ptr_array_index (self->watched, i - 1u);
+		g_autoptr(LrgComponent) component = g_weak_ref_get (&watched->component);
+		LrgEntity3D            *entity = component != NULL ? lrg_component_get_entity (component) : NULL;
+
+		if (entity != NULL && lrg_component_get_enabled (component) && lrg_entity3d_is_active_in_hierarchy (entity))
+			continue;
+		if (component != NULL)
+			watched->rest (component);
+		g_ptr_array_remove_index_fast (self->watched, i - 1u);
+	}
+}
+
+static void
 lrg_air_flow_component_fixed_update (LrgComponent *component,
                                      gfloat        step)
 {
@@ -507,6 +562,7 @@ lrg_air_flow_component_fixed_update (LrgComponent *component,
 	if (!lrg_component_get_enabled (component) || world == NULL || lrg_air_flow_component_get_flow (self) == NULL)
 		return;
 	start = g_get_monotonic_time ();
+	look_after (self);
 	apply_settings (self);
 	if (self->live)
 		_lrg_air_share_sync (self->share, FALSE);
@@ -553,6 +609,7 @@ static void
 lrg_air_flow_component_finalize (GObject *object)
 {
 	drop (LRG_AIR_FLOW_COMPONENT (object));
+	g_ptr_array_unref (LRG_AIR_FLOW_COMPONENT (object)->watched);
 	G_OBJECT_CLASS (lrg_air_flow_component_parent_class)->finalize (object);
 }
 
@@ -886,6 +943,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 static void
 lrg_air_flow_component_init (LrgAirFlowComponent *self)
 {
+	self->watched = g_ptr_array_new_with_free_func (watched_free);
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 	self->size[0] = self->size[2] = 64.0f;
 	self->size[1] = 16.0f;

@@ -120,9 +120,23 @@ void lrg_bond_way_init (LrgBondWay   *way,
                         gfloat        diameter,
                         gfloat        length);
 
+/**
+ * lrg_bond_way_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_bond_way_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBondWay * lrg_bond_way_copy (const LrgBondWay *self);
 
+/**
+ * lrg_bond_way_free:
+ * @self: (nullable) (transfer full): an #LrgBondWay
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_bond_way_free (LrgBondWay *self);
 
@@ -151,9 +165,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_bond_flow_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_BOND_FLOW (lrg_bond_flow_get_type ())
 
+/**
+ * lrg_bond_flow_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_bond_flow_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBondFlow * lrg_bond_flow_copy (const LrgBondFlow *self);
 
+/**
+ * lrg_bond_flow_free:
+ * @self: (nullable) (transfer full): an #LrgBondFlow
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_bond_flow_free (LrgBondFlow *self);
 
@@ -199,9 +227,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_bond_vessel_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_BOND_VESSEL (lrg_bond_vessel_get_type ())
 
+/**
+ * lrg_bond_vessel_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_bond_vessel_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBondVessel * lrg_bond_vessel_copy (const LrgBondVessel *self);
 
+/**
+ * lrg_bond_vessel_free:
+ * @self: (nullable) (transfer full): an #LrgBondVessel
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_bond_vessel_free (LrgBondVessel *self);
 
@@ -241,9 +283,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_bond_slick_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_BOND_SLICK (lrg_bond_slick_get_type ())
 
+/**
+ * lrg_bond_slick_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_bond_slick_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBondSlick * lrg_bond_slick_copy (const LrgBondSlick *self);
 
+/**
+ * lrg_bond_slick_free:
+ * @self: (nullable) (transfer full): an #LrgBondSlick
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_bond_slick_free (LrgBondSlick *self);
 
@@ -271,7 +327,9 @@ void lrg_bond_slick_free (LrgBondSlick *self);
  * The books.  @liquid + @liquid_left - @liquid_made and @gas + @gas_left -
  * @gas_made never change but by what lrg_bond_fill() and the like put in; all of
  * @liquid_made and @gas_made together are 0; @energy + @energy_left - @heat -
- * @work does not change either.
+ * @work does not change either.  Air, floors or a hull that join put in what they
+ * have; when they are taken away that has left with them.  What lrg_bond_load()
+ * changes has left, or come from outside.
  *
  * Since: 0.36
  */
@@ -294,9 +352,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_bond_ledger_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_BOND_LEDGER (lrg_bond_ledger_get_type ())
 
+/**
+ * lrg_bond_ledger_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_bond_ledger_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBondLedger * lrg_bond_ledger_copy (const LrgBondLedger *self);
 
+/**
+ * lrg_bond_ledger_free:
+ * @self: (nullable) (transfer full): an #LrgBondLedger
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_bond_ledger_free (LrgBondLedger *self);
 
@@ -828,8 +900,10 @@ void lrg_bond_get_ledger (LrgBond       *self,
  * lrg_bond_save:
  * @self: an #LrgBond
  *
- * What is in vessels and pipes, slicks, dew, bubbles and what is dissolved, as
- * text; not the rooms and floors, which save themselves.
+ * What is in vessels and pipes, how far these are open and what their pumps do,
+ * slicks, dew, bubbles and what is dissolved, as text; not the rooms and floors,
+ * which save themselves.  Give things a key with lrg_bond_set_key() when they come
+ * and go.
  *
  * Returns: (transfer full): for lrg_bond_load()
  *
@@ -840,9 +914,16 @@ gchar * lrg_bond_save (LrgBond *self);
 
 /**
  * lrg_bond_load:
- * @self: an #LrgBond with the same vessels, ways and panes, made in the same
- *   order
+ * @self: an #LrgBond in which the vessels, ways and panes are already made
  * @text: from lrg_bond_save()
+ * @out_unfit: (out) (optional) (nullable) (transfer full) (array zero-terminated=1):
+ *   what is only in the text or only in @self, or is not possible, such as "vessel
+ *   Tank"; %NULL when all of it fits
+ *
+ * What the text has goes to the vessel, way or pane with the same key, else to that
+ * with the same name, whatever their order; those without either are taken one after
+ * the other.  What does not fit stays as it was.  A vessel that has become too small is
+ * full.
  *
  * Returns: %FALSE, and nothing changed, when the text is damaged or of something
  *   else
@@ -850,7 +931,26 @@ gchar * lrg_bond_save (LrgBond *self);
  * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
-gboolean lrg_bond_load (LrgBond     *self,
-                        const gchar *text);
+gboolean lrg_bond_load (LrgBond      *self,
+                        const gchar  *text,
+                        GStrv        *out_unfit);
+
+/**
+ * lrg_bond_set_key:
+ * @self: an #LrgBond
+ * @number: that of a vessel, way or pane
+ * @key: (nullable): what a saved game knows it by: the GUID of an entity
+ * @name: (nullable): what it is known by when nothing has the key, as with entities
+ *   that get another GUID each time a level is loaded
+ *
+ * Things with the same key are told apart by their order.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_bond_set_key (LrgBond     *self,
+                       guint        number,
+                       const gchar *key,
+                       const gchar *name);
 
 G_END_DECLS

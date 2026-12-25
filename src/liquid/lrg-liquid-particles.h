@@ -239,7 +239,8 @@ void lrg_liquid_particles_give_heat (LrgLiquidParticles *self,
  *
  * Puts matter into the liquid in a ball: blood from a wound, mud that is
  * stirred up, a drop of ink.  When there is no liquid there it waits until
- * there is.
+ * there is.  The liquid takes no more than lies in it as close as it can, the
+ * density of the matter times its packing; what is beyond that is lost.
  *
  * Since: 0.36
  */

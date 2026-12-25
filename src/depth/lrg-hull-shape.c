@@ -21,6 +21,7 @@
 #define DIMPLES 14.0f              /* round a tube, of the skin between frames */
 #define PETALS  5u
 #define FRAME   56u                /* corners of a frame round about */
+#define MOST_FRAMES 256u           /* that are drawn in a tube */
 
 /* ==========================================================================
  * Where the points of a wall go
@@ -39,7 +40,7 @@ _lrg_hull_bend_init (HullBend       *self,
 	memset (self, 0, sizeof *self);
 	self->wall = *w;
 	self->half = half;
-	self->bays = w->shape == LRG_HULL_CYLINDER && w->spacing > 0.0 ? (gfloat) MAX (floor (w->width / w->spacing + 0.5), 1.0) : 1.0f;
+	self->bays = w->shape == LRG_HULL_CYLINDER && w->spacing > 0.0 ? (gfloat) CLAMP (floor (w->width / w->spacing + 0.5), 1.0, 1e6) : 1.0f;
 	self->framed = self->bays > 1.0f && w->rib_height > 0.0 && w->rib_thickness > 0.0;
 	self->fold = (gfloat) part->fold.x;
 	self->lobes = part->strength.lobes;
@@ -387,9 +388,13 @@ make_shell (Maker *self)
 		const gfloat outline[8][2] = { { -web, 0.0f }, { -web, high - flange }, { -wide, high - flange }, { -wide, high },
 		                               { wide, high }, { wide, high - flange }, { web, high - flange }, { web, 0.0f } };
 		const guint  nr = FRAME;
+		const guint  n = (guint) bend->bays;
+		/* frames that stand closer than anybody can tell apart are not all drawn: a level may
+		 * ask for a million */
+		const guint  every = (n + MOST_FRAMES - 1u) / MOST_FRAMES;
 		guint        b;
 
-		for (b = 1; b < (guint) bend->bays; b++)
+		for (b = every; b < n; b += every)
 		{
 			const gfloat u = (gfloat) b / bend->bays;
 			gfloat       moves[FRAME + 1u][3];

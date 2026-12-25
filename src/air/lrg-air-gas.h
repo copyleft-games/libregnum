@@ -193,6 +193,16 @@ LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_sample_get_flammability (const LrgAirSample *sample,
                                          gboolean           *out_too_rich);
 
+/**
+ * LRG_AIR_GAS_LONGEST_STEP:
+ *
+ * The seconds that one lrg_air_gas_step() or lrg_air_layers_step() goes on for at
+ * most: an hour.
+ *
+ * Since: 0.36
+ */
+#define LRG_AIR_GAS_LONGEST_STEP (3600.0)
+
 #define LRG_TYPE_AIR_GAS (lrg_air_gas_get_type ())
 
 LRG_AVAILABLE_IN_ALL
@@ -296,7 +306,8 @@ void lrg_air_gas_set_wind_func (LrgAirGas          *self,
  * @air: the air it gets: its pressure is that in the middle of the room, or
  *   for all of them that at the height of 0 m
  *
- * Exchanges the air of a room.
+ * Exchanges the air of a room, and makes its walls as warm as that: for a
+ * place that is set up, not for one that something has happened in.
  *
  * Returns: %FALSE when there is no such room, or it is outside
  *
@@ -518,7 +529,8 @@ void lrg_air_gas_remove (LrgAirGas *self,
  * @dt: seconds
  *
  * Goes on in time.  Any @dt is stable: long ones, and those in which a room
- * would lose much of its air, are cut in parts, up to some 1200.
+ * would lose much of its air, are cut in parts, up to some 1200.  One call goes
+ * on for %LRG_AIR_GAS_LONGEST_STEP at most: for a night, call it more often.
  *
  * Since: 0.36
  */

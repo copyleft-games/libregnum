@@ -1594,6 +1594,12 @@ work (LrgAirGrid *self)
 		lrg_air_snapshot_unref (snap);
 		return FALSE;
 	}
+	if (!anew && self->only_cells)
+	{
+		snap->room_table = g_array_ref (before->room_table);
+		snap->openings = g_array_ref (before->openings);
+		snap->walls = before->walls != NULL ? g_array_ref (before->walls) : NULL;
+	}
 	publish (self, snap);
 	return TRUE;
 }
@@ -1663,6 +1669,7 @@ lrg_air_grid_update (LrgAirGrid *self)
 	gboolean any;
 
 	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
+	g_return_val_if_fail (self->snapshot != NULL, FALSE);   /* not from lrg_air_grid_new() */
 
 	(void) wait_for_worker (self, 0);
 	any = take (self);
@@ -1679,6 +1686,7 @@ lrg_air_grid_update_in_background (LrgAirGrid *self,
 	gboolean any = FALSE;
 
 	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
+	g_return_val_if_fail (self->snapshot != NULL, FALSE);
 
 	if (!lrg_air_grid_is_updating (self))
 	{
@@ -1711,6 +1719,33 @@ _lrg_air_grid_update_live (LrgAirGrid *self)
 	return any;
 }
 
+/* Whether another update would find nothing to do: what was asked for is in the
+ * snapshot, and the rooms are found. */
+gboolean
+_lrg_air_grid_is_settled (LrgAirGrid *self)
+{
+	GHashTableIter iter;
+	gpointer       value;
+	gboolean       busy;
+
+	g_mutex_lock (&self->lock);
+	busy = self->busy || self->ready != NULL;
+	g_mutex_unlock (&self->lock);
+	/* the rest is the thread's while it works */
+	if (busy || self->snapshot->serial == 0 || self->materials_new || self->sides != self->snapshot->sides || self->doomed->len > 0
+	    || g_hash_table_size (self->dirty) > 0 || g_hash_table_size (self->unsettled) > 0)
+		return FALSE;
+	g_hash_table_iter_init (&iter, self->shapes);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+	{
+		const Shape *shape = value;
+
+		if (shape->stale || (shape->kind == SHAPE_VOXELS && g_hash_table_size (shape->touched) > 0))
+			return FALSE;
+	}
+	return TRUE;
+}
+
 gboolean
 lrg_air_grid_is_updating (LrgAirGrid *self)
 {
@@ -1730,6 +1765,7 @@ lrg_air_grid_ref_snapshot (LrgAirGrid *self)
 	LrgAirSnapshot *snap;
 
 	g_return_val_if_fail (LRG_IS_AIR_GRID (self), NULL);
+	g_return_val_if_fail (self->snapshot != NULL, NULL);
 
 	g_mutex_lock (&self->lock);
 	snap = lrg_air_snapshot_ref (self->snapshot);
@@ -1847,6 +1883,7 @@ lrg_air_grid_new (const gfloat *min,
 
 	self = g_object_new (LRG_TYPE_AIR_GRID, NULL);
 	snap = g_atomic_rc_box_new0 (LrgAirSnapshot);
+	snap->number = _lrg_air_snapshot_next_number ();
 	snap->cell = cell;
 	snap->sides = self->sides;
 	for (k = 0; k < 3; k++)
@@ -2112,6 +2149,12 @@ lrg_air_grid_sync_world (LrgAirGrid *self,
 	return _lrg_air_world_sync (self, world, self->known);
 }
 
+void
+_lrg_air_grid_let_go_of_world (LrgAirGrid *self)
+{
+	g_hash_table_remove_all (self->known);
+}
+
 /* ==========================================================================
  * Looking at it
  * ========================================================================== */
@@ -2182,12 +2225,23 @@ lrg_air_grid_debug_draw (LrgAirGrid   *self,
                          gfloat        radius)
 {
 	g_autoptr(LrgAirSnapshot) snap = NULL;
-	guint                     i;
 
 	g_return_if_fail (LRG_IS_AIR_GRID (self));
 	g_return_if_fail (LRG_IS_DEBUG_DRAW (draw));
 
 	snap = lrg_air_grid_ref_snapshot (self);
+	_lrg_air_snapshot_debug_draw (snap, draw, what, around, radius);
+}
+
+void
+_lrg_air_snapshot_debug_draw (LrgAirSnapshot *snap,
+                              LrgDebugDraw   *draw,
+                              LrgAirDebug     what,
+                              const gfloat   *around,
+                              gfloat          radius)
+{
+	guint i;
+
 	if (what & LRG_AIR_DEBUG_WALLS)
 		draw_walls (snap, draw, around, radius);
 	for (i = 0; (what & LRG_AIR_DEBUG_ROOMS) && i < snap->room_table->len; i++)

@@ -27,7 +27,7 @@ A raft of barrels and planks in a growing sea (=examples/ocean=).
 - name: Ocean                          # its height is the still water's
   transform: {location: [0, 0, 0]}
   components:
-    - {type: ocean3d, props: {wind-speed: 9, wind-direction: 25, swell-height: 0.8, depth: 40}}
+    - {type: ocean3d, props: {wind-speed: 9, wind-heading: 25, swell-height: 0.8, depth: 40}}
 - name: Raft
   transform: {location: [0, 0.2, 0]}
   components:
@@ -49,7 +49,7 @@ Any body of the level's physics floats in the ocean, together with those in a =l
 
 | Property | Default | |
 |----------+---------+-|
-| =wind-speed=, =wind-direction= | 7, 0 | m/s at 10 m; degrees, 0 along x, 90 along z |
+| =wind-speed=, =wind-heading= | 7, 0 | m/s at 10 m; where it blows to, degrees from x to z, as for =air3d= |
 | =follow-wind= | yes | takes the wind of an =air-flow3d= instead |
 | =fetch=, =hours= | 1e6 m, -1 | open water upwind, and how long the wind has blown at the start; below 0 as long as it takes |
 | =growth= | 1 | how much faster than in nature the sea follows another wind; a gale needs half a day |
@@ -65,7 +65,7 @@ Any body of the level's physics floats in the ocean, together with those in a =l
 | =quality= | 0.6 | how fine the surface is drawn; below 0.4 it does not reflect what stands on it |
 | =floating=, =lens-drops= | yes | |
 
-Wakes, surf and foam are worked out around the camera, or where =lrg_ocean_component_set_focus()= says. =lrg_ocean_component_get_ocean()=, =lrg_ocean_component_get_surface()= and =lrg_ocean_component_get_buoyancy()= give what it is made of. Waves, tide and time are saved with a game (=LrgSaveable=).
+Wakes, surf and foam are worked out around the camera, or where =lrg_ocean_component_set_focus()= says. =lrg_ocean_component_get_ocean()=, =lrg_ocean_component_get_surface()= and =lrg_ocean_component_get_buoyancy()= give what it is made of. Waves, the wind over them, tide and time are saved with a game (=LrgSaveable=); a save that cannot be read, or that has another number of waves, is reported as a warning and the sea begins anew.
 
 ** What it costs
 :PROPERTIES:

@@ -809,7 +809,7 @@ test_base (void)
 	LrgHullPartComponent  *door = lrg_hull_part_component_new (LRG_HULL_PLATE);
 	LrgHullPartComponent  *window = lrg_hull_part_component_new (LRG_HULL_DISC);
 	const gfloat           at[3] = { 0.0f, -30.0f, 0.0f };
-	g_autoptr(LrgSeaColumn) ocean = lrg_sea_column_new (35.0, 10.0, 4.0, 500.0, 101325.0, 9.81);
+	g_autoptr(LrgSeaColumn) ocean = lrg_sea_column_new (35.0, 283.15, 277.15, 500.0, 101325.0, 9.81);
 	LrgAirSample           air;
 	LrgHullRoomState       room;
 	LrgHullPartState       part;
@@ -821,7 +821,7 @@ test_base (void)
 	guint                  opening;
 	guint                  i;
 
-	g_object_set (water, "salinity", 0.0f, "surface-temperature", 15.0f, NULL);
+	g_object_set (water, "salinity", 0.0f, "surface-temperature", 288.15f, NULL);
 	lrg_entity3d_add_component (lake, LRG_COMPONENT (water));
 	lrg_world3d_add_entity (world, lake);
 	lrg_entity3d_set_position (base, at);
@@ -837,6 +837,7 @@ test_base (void)
 	g_assert_true (lrg_sea_column_component_find (world) == water);
 	lrg_sea_column_sample (lrg_sea_column_component_get_column (water), 0.0, &s);
 	g_assert_cmpfloat_with_epsilon (s.density, 999.1, 0.1);
+	g_assert_cmpfloat_with_epsilon (s.temperature, 288.15, 1e-3);
 	g_assert_true (lrg_hull_component_prepare (home));
 	lrg_world3d_step (world, STEP);
 	hull = lrg_hull_component_get_hull (home);
@@ -1002,6 +1003,207 @@ test_saved_breaking (void)
 	}
 }
 
+static LrgWorld3D *
+load_text (const gchar *text)
+{
+	g_autoptr(GError)   error = NULL;
+	g_autoptr(LrgLevel) level = NULL;
+	g_autofree gchar   *path = NULL;
+	LrgWorld3D         *world = lrg_world3d_new ();
+	gint                fd = g_file_open_tmp ("lrg-depth-XXXXXX.rlevel", &path, &error);
+
+	g_assert_no_error (error);
+	(void) g_close (fd, NULL);
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+	level = lrg_level_load_world3d (path, world, &error);
+	(void) g_remove (path);
+	g_assert_no_error (error);
+	g_assert_nonnull (level);
+	lrg_world3d_ensure_physics (world);
+	return world;
+}
+
+static const gfloat *
+mesh_of (LrgWorld3D  *world,
+         const gchar *name,
+         gsize       *out_n)
+{
+	LrgComponent *drawn = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, name), LRG_TYPE_MESH_RENDERER_COMPONENT);
+
+	g_assert_nonnull (drawn);
+	return lrg_mesh_data_get_positions (lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (drawn)), out_n);
+}
+
+/* A short tube with a dome on it, 900 m down. */
+#define TUBE(props) \
+	"type: level\nname: tube\nnodes:\n" \
+	"  - name: Sea\n    components:\n      - {type: sea-column3d, props: {size: 4000, depth: 1000}}\n" \
+	"  - name: Bond\n    components:\n      - {type: bond3d}\n" \
+	"  - name: Base\n    transform: {location: [0, -900, 0]}\n    components:\n" \
+	"      - {type: hull3d, props: {thickness: 0.05, sound: false, creep: 0" props "}}\n    children:\n" \
+	"      - name: Lab\n        components:\n          - {type: hull-room3d, props: {shape: cylinder, size-x: 2, size-y: 3}}\n" \
+	"      - name: Tube\n        visual: {kind: primitive, primitive: cylinder}\n        components:\n" \
+	"          - {type: hull-part3d, props: {shape: cylinder, size-x: 2.02, size-y: 3, from: sea, to: Lab}}\n" \
+	"      - name: Dome\n        transform: {location: [0, 1.5, 0]}\n        visual: {kind: primitive, primitive: sphere}\n" \
+	"        components:\n          - {type: hull-part3d, props: {shape: sphere, half: true, size-x: 2.02, thickness: 0.06, from: sea, to: Lab}}\n"
+
+static gdouble
+top_of (LrgWorld3D *world)
+{
+	gsize         n;
+	const gfloat *p = mesh_of (world, "Dome", &n);
+	gfloat        top = -G_MAXFLOAT;
+	gsize         i;
+
+	for (i = 1; i < n; i += 3)
+		top = MAX (top, p[i]);
+	return top;
+}
+
+/* A dome that the sea has pushed in is where it is after loading too: when the tube still
+ * falls in, and when all of it is over. */
+static void
+test_saved_dome (void)
+{
+	static const guint until[2] = { 2, 180 };
+	guint              k;
+
+	for (k = 0; k < G_N_ELEMENTS (until); k++)
+	{
+		g_autoptr(LrgWorld3D) first = load_text (TUBE (""));
+		g_autoptr(LrgWorld3D) second = load_text (TUBE (""));
+		LrgWorld3D           *world[2] = { first, second };
+		g_autoptr(GBytes)     state = NULL;
+		LrgHullComponent     *home[2];
+		LrgHull              *hull;
+		gdouble               whole;
+		guint                 i;
+		guint                 j;
+
+		for (j = 0; j < 2; j++)
+		{
+			home[j] = LRG_HULL_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world[j], "Base"), LRG_TYPE_HULL_COMPONENT));
+			for (i = 0; i < 10; i++)
+				lrg_world3d_step (world[j], STEP);
+		}
+		whole = top_of (world[0]);
+		hull = lrg_hull_component_get_hull (home[0]);
+		lrg_hull_damage (hull, lrg_hull_find_part (hull, "Tube"), 1.0);
+		for (i = 0; i < until[k]; i++)
+			lrg_world3d_step (world[0], STEP);
+		state = lrg_hull_component_make_state (home[0]);
+		g_assert_true (lrg_hull_component_apply_state (home[1], state));
+		for (i = 0; i < 180; i++)
+			for (j = 0; j < 2; j++)
+				lrg_world3d_step (world[j], STEP);
+		g_test_message ("the top of the dome was at %.2f m and is at %.2f and %.2f m", whole, top_of (world[0]), top_of (world[1]));
+		g_assert_cmpfloat (top_of (world[0]), <, whole - 0.5);
+		g_assert_cmpfloat_with_epsilon (top_of (world[0]), top_of (world[1]), 0.02);
+	}
+}
+
+/* Frames a tenth of a millimetre apart are not a hundred thousand to draw. */
+static void
+test_many_frames (void)
+{
+	g_autoptr(LrgWorld3D) world = load_text (TUBE (", spacing: 0.0001, rib-height: 0.08, rib-thickness: 0.01"));
+	gsize                 n;
+
+	lrg_world3d_step (world, STEP);
+	(void) mesh_of (world, "Tube", &n);
+	g_assert_cmpuint (n, >, 3u * 100000u);
+	g_assert_cmpuint (n, <, 3u * 400000u);
+}
+
+static void
+sum_books (LrgWorld3D *world,
+           gdouble    *out)
+{
+	LrgBondLedger l;
+	guint         i;
+
+	lrg_bond_get_ledger (lrg_bond_component_get_bond (lrg_bond_component_find (world)), &l);
+	out[0] = l.liquid[0] + l.liquid_left[0] - l.liquid_made[0];
+	out[1] = 0.0;
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		out[1] += l.gas[i] + l.gas_left[i] - l.gas_made[i];
+	out[2] = l.energy + l.energy_left - l.heat - l.work;
+	out[3] = l.liquid[0];
+}
+
+/* A hull that is made anew, that has another room, that is loaded and that goes: all that
+ * came in stays in the books as come in. */
+static void
+test_books_stay (void)
+{
+	g_autoptr(LrgWorld3D)  world = load_text (TUBE (""));
+	g_autoptr(GBytes)      state = NULL;
+	LrgEntity3D           *base = lrg_world3d_find_by_name (world, "Base");
+	LrgHullComponent      *home = LRG_HULL_COMPONENT (lrg_entity3d_get_component (base, LRG_TYPE_HULL_COMPONENT));
+	LrgHull               *hull;
+	gdouble                before[4];
+	gdouble                after[4];
+	guint                  stage;
+	guint                  i;
+
+	for (i = 0; i < 60; i++)
+		lrg_world3d_step (world, STEP);
+	state = lrg_hull_component_make_state (home);
+	hull = lrg_hull_component_get_hull (home);
+	lrg_hull_pierce (hull, lrg_hull_find_part (hull, "Tube"), NULL, 1e-3);
+	sum_books (world, before);
+	for (stage = 0; stage < 4; stage++)
+	{
+		for (i = 0; i < 60; i++)
+			lrg_world3d_step (world, STEP);
+		sum_books (world, after);
+		g_test_message ("stage %u: %.1f kg of water; %.3g kg, %.3g kg of gas, %.3g J off", stage, after[3], after[0] - before[0], after[1] - before[1],
+		                after[2] - before[2]);
+		g_assert_cmpfloat_with_epsilon (after[0], before[0], 1e-6);
+		g_assert_cmpfloat_with_epsilon (after[1], before[1], 1e-6);
+		g_assert_cmpfloat_with_epsilon (after[2], before[2], 1e-6 * fabs (before[2]) + 1.0);
+		if (stage < 3)
+			g_assert_cmpfloat (after[3], >, 50.0);
+		if (stage == 0)
+			lrg_hull_component_rebuild (home);
+		else if (stage == 1)
+			g_object_set (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Lab"), LRG_TYPE_HULL_ROOM_COMPONENT), "size-y", 2.5f, NULL);
+		else if (stage == 2)
+			g_assert_true (lrg_hull_component_apply_state (home, state));
+	}
+	(void) lrg_world3d_remove_entity (world, base);
+	for (i = 0; i < 60; i++)
+		lrg_world3d_step (world, STEP);
+	sum_books (world, after);
+	g_assert_cmpfloat_with_epsilon (after[0], before[0], 1e-6);
+	g_assert_cmpfloat_with_epsilon (after[1], before[1], 1e-6);
+}
+
+/* Damaged bytes are refused by a hull that is still to be made as well. */
+static void
+test_refused (void)
+{
+	g_autoptr(LrgWorld3D) world = load_text (TUBE (""));
+	g_autoptr(GBytes)     state = NULL;
+	g_autoptr(GBytes)     cut = NULL;
+	LrgHullComponent     *home = LRG_HULL_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Base"), LRG_TYPE_HULL_COMPONENT));
+	guint                 k;
+
+	for (k = 0; k < 2; k++)
+	{
+		cut = g_bytes_new_static ("nonsense", 8);
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*is of another hull*");
+		g_assert_false (lrg_hull_component_apply_state (home, cut));
+		g_test_assert_expected_messages ();
+		g_clear_pointer (&cut, g_bytes_unref);
+		lrg_hull_component_rebuild (home);
+	}
+	lrg_world3d_step (world, STEP);
+	state = lrg_hull_component_make_state (home);
+	lrg_hull_component_rebuild (home);
+	g_assert_true (lrg_hull_component_apply_state (home, state));
+}
+
 /* The farthest point of a mesh from its y, and the nearest. */
 static void
 measure_tube (LrgEntity3D *entity,
@@ -1119,7 +1321,7 @@ test_harbour (void)
 		"      - name: Room\n        components:\n          - {type: hull-room3d, props: {size-x: 1.9, size-y: 1.1, size-z: 1.5}}\n"
 		"      - name: Side\n        transform: {location: [0, -0.3, 0.78]}\n        components:\n"
 		"          - {type: hull-part3d, props: {size-x: 1.0, size-y: 0.4, size-z: 0.03, thickness: 0.03}}\n";
-	g_autofree gchar     *path = g_build_filename (g_get_tmp_dir (), "lrg-harbour.rlevel", NULL);
+	g_autofree gchar     *path = g_build_filename (g_get_tmp_dir (), "lrg-harbour-XXXXXX.rlevel", NULL);
 	g_autoptr(GError)     error = NULL;
 	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
 	g_autoptr(LrgLevel)   made = NULL;
@@ -1130,7 +1332,10 @@ test_harbour (void)
 	gdouble               level_was;
 	gdouble               in;
 	guint                 i;
+	gint                  fd = g_mkstemp (path);
 
+	g_assert_cmpint (fd, >=, 0);
+	(void) g_close (fd, NULL);
 	g_assert_true (g_file_set_contents (path, level, -1, &error));
 	made = lrg_level_load_world3d (path, world, &error);
 	g_assert_no_error (error);
@@ -1226,6 +1431,15 @@ test_mounts (void)
 	LrgHullMountComponent *box;
 	g_autoptr(LrgEntity3D) thing = lrg_entity3d_new_with_name ("Box");
 	const gfloat           at[3] = { 0.98f, 0.0f, 1.27f };
+	g_autoptr(LrgEntity3D) group = lrg_entity3d_new_with_name ("Group");
+	g_autoptr(LrgEntity3D) same = lrg_entity3d_new_with_name ("Same");
+	LrgHullMountComponent *inner;
+	/* a quarter turn about y: x goes to -z, z to x */
+	const gfloat           there[3] = { 0.48f, 0.0f, 1.0f };
+	const gfloat           turned[4] = { 0.0f, (gfloat) (G_SQRT2 / 2.0), 0.0f, (gfloat) (G_SQRT2 / 2.0) };
+	const gfloat           in_group[3] = { -0.27f, 0.0f, 0.5f };
+	gfloat                 place[3];
+	gfloat                 m[16];
 	gfloat                 where[3];
 	gfloat                 moved[3];
 	gfloat                 back[3];
@@ -1239,6 +1453,16 @@ test_mounts (void)
 	g_assert_cmpfloat (lrg_hull_string_sag (2.0, -0.001), ==, 0.0);
 	open_boat (&boat, 20.0f);
 	g_object_set (boat.home, "sound", FALSE, "creep", 0.0f, NULL);
+	/* the same place, in a group that is turned and stands elsewhere */
+	inner = lrg_hull_mount_component_new (LRG_HULL_MOUNT_THING);
+	g_object_set (inner, "holds", 0.0f, NULL);
+	lrg_entity3d_add_component (same, LRG_COMPONENT (inner));
+	g_object_unref (inner);
+	lrg_entity3d_set_position (group, there);
+	lrg_entity3d_set_rotation (group, turned);
+	lrg_entity3d_set_position (same, in_group);
+	lrg_entity3d_add_child (group, same);
+	lrg_entity3d_add_child (boat.ship, group);
 	string = LRG_HULL_MOUNT_COMPONENT (part_of (&boat, "String", LRG_TYPE_HULL_MOUNT_COMPONENT));
 	rail = LRG_HULL_MOUNT_COMPONENT (part_of (&boat, "Rail", LRG_TYPE_HULL_MOUNT_COMPONENT));
 	box = lrg_hull_mount_component_new (LRG_HULL_MOUNT_THING);
@@ -1262,11 +1486,26 @@ test_mounts (void)
 	g_assert_cmpfloat (sag[1], >, 0.02);
 	g_assert_cmpfloat (sag[1], <, 0.08);
 	/* what is far from a wall stays, what is at one goes with it */
-	g_assert_true (lrg_hull_component_move_point (boat.home, at, moved));
-	g_assert_cmpfloat (fabsf (moved[0] - at[0]), <, 0.03f);
 	back[0] = back[1] = back[2] = 50.0f;
 	g_assert_false (lrg_hull_component_move_point (boat.home, back, moved));
 	g_assert_cmpfloat (moved[0], ==, 50.0f);
+	g_assert_true (lrg_hull_component_move_point (boat.home, at, moved));
+	g_assert_cmpfloat (fabsf (moved[0] - at[0]), <, 0.03f);
+	/* wherever that is in the tree */
+	g_assert_cmpfloat (lrg_hull_mount_component_get_sag (inner, NULL), >, 1e-3);
+	lrg_entity3d_get_world_matrix (group, m);
+	lrg_entity3d_get_position (same, place);
+	{
+		gfloat        ship[16];
+		gfloat        world[3];
+		guint         k;
+
+		lrg_entity3d_get_world_matrix (boat.ship, ship);
+		for (k = 0; k < 3; k++)
+			world[k] = m[k] * place[0] + m[4 + k] * place[1] + m[8 + k] * place[2] + m[12 + k] - ship[12 + k];
+		for (k = 0; k < 3; k++)
+			g_assert_cmpfloat_with_epsilon (ship[4 * k] * world[0] + ship[4 * k + 1] * world[1] + ship[4 * k + 2] * world[2], moved[k], 1e-3f);
+	}
 	/* and when the shell falls in everything is off */
 	lrg_hull_damage (lrg_hull_component_get_hull (boat.home), lrg_hull_find_part (lrg_hull_component_get_hull (boat.home), "Skin aft"), 1.0);
 	run (&boat, 1.0);
@@ -1300,6 +1539,10 @@ main (int    argc,
 	g_test_add_func ("/depth-level/base", test_base);
 	g_test_add_func ("/depth-level/odd", test_odd);
 	g_test_add_func ("/depth-level/saved-breaking", test_saved_breaking);
+	g_test_add_func ("/depth-level/saved-dome", test_saved_dome);
+	g_test_add_func ("/depth-level/many-frames", test_many_frames);
+	g_test_add_func ("/depth-level/books-stay", test_books_stay);
+	g_test_add_func ("/depth-level/refused", test_refused);
 	g_test_add_func ("/depth-level/seen", test_seen);
 	g_test_add_func ("/depth-level/harbour", test_harbour);
 	g_test_add_func ("/depth-level/lift", test_lift);

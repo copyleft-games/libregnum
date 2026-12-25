@@ -1062,9 +1062,12 @@ _lrg_buoyancy_tell_room (LrgBuoyancy  *self,
 {
 	LrgLiquidField *field = NULL;
 	LrgLiquidSample s;
-	Body           *body = get_body (self, id);
+	Body           *body;
 
-	if (self->world == NULL || !(volume > 0.0) || (self->inside != NULL && self->inside (id, at, &s, self->inside_data)) ||
+	if (self->world == NULL)
+		return;
+	body = get_body (self, id);
+	if (!(volume > 0.0) || (self->inside != NULL && self->inside (id, at, &s, self->inside_data)) ||
 	    !sample_fields (self, G_MAXUINT64, at, &s, &field))
 	{
 		leave_field (body, id);
@@ -1940,9 +1943,11 @@ lrg_buoyancy_set_body_displaces (LrgBuoyancy *self,
 	Body *known;
 
 	g_return_if_fail (LRG_IS_BUOYANCY (self));
+	if (self->world == NULL)
+		return;
 	known = get_body (self, body);
 	known->displaces = !!displaces;
-	if (!displaces && known->wet && self->world != NULL)
+	if (!displaces && known->wet)
 	{
 		LrgDynamicsBodyKind kind;
 

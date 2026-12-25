@@ -460,6 +460,209 @@ test_save_cargo (void)
 }
 
 /* Files that were cut short or spoiled change nothing and end nothing. */
+static LrgLiquidSourceComponent *
+add_matter_source (LrgWorld3D  *world,
+                   const gchar *matter,
+                   gfloat       rate)
+{
+	g_autoptr(LrgLiquidSourceComponent) source = lrg_liquid_source_component_new (0.0f, 0.3f);
+
+	g_object_set (source, "matter", matter, "matter-rate", rate, NULL);
+	lrg_entity3d_add_component (find (world, "Bath"), LRG_COMPONENT (source));
+	return source;
+}
+
+/* Mud is mud after a load, whoever pours what then. */
+static void
+test_save_kinds (void)
+{
+	g_autoptr(LrgWorld3D)      world = pool_new (0.25f);
+	g_autoptr(LrgWorld3D)      next = pool_new (0.25f);
+	g_autoptr(LrgLiquid)       oil = lrg_liquid_new_preset ("oil");
+	g_autoptr(LrgLiquidMatter) mud = lrg_liquid_matter_new_preset ("mud");
+	g_autoptr(LrgLiquidMatter) salt = lrg_liquid_matter_new_preset ("salt");
+	g_autoptr(LrgLiquidMatter) own = lrg_liquid_matter_new_preset ("sand");
+	g_autofree gchar          *text = NULL;
+	LrgLiquidSourceComponent  *source;
+	LrgLiquidFlow             *flow;
+	LrgLiquidTotals            t;
+	gfloat                     p[3];
+
+	own->diameter = 0.001f;
+	run (world, 1.0);
+	source = add_matter_source (world, "mud", 1.0f);
+	run (world, 2.0);
+	g_object_set (source, "matter-rate", 0.0f, NULL);
+	flow = lrg_liquid_component_get_flow (liquid_of (world));
+	lrg_entity3d_get_world_position (find (world, "Flood"), p);
+	/* and one that no preset is */
+	g_assert_cmpuint (lrg_liquid_flow_add_matter (flow, own), ==, 1);
+	g_assert_cmpfloat (lrg_liquid_flow_give_matter (flow, p, 1.0f, 1, 7.0), ==, 7.0);
+	g_assert_cmpfloat (lrg_liquid_flow_add_film (flow, oil, p, 0.3f, 0.002), ==, 0.002);
+	text = save (world);
+
+	/* here salt comes first */
+	source = add_matter_source (next, "salt", 0.5f);
+	run (next, 1.0);
+	g_object_set (source, "matter-rate", 0.0f, NULL);
+	load (next, text);
+	run (next, 2.0);
+	flow = lrg_liquid_component_get_flow (liquid_of (next));
+	lrg_liquid_flow_get_totals (flow, &t, NULL);
+	g_assert_cmpuint (lrg_liquid_flow_add_matter (flow, salt), ==, 0);
+	g_assert_cmpuint (lrg_liquid_flow_add_matter (flow, mud), ==, 1);
+	g_assert_cmpuint (lrg_liquid_flow_add_matter (flow, own), ==, 2);
+	g_assert_cmpfloat (t.matter[0], ==, 0.0);
+	g_assert_cmpfloat_with_epsilon (t.matter[1], 2.0, 0.05);
+	g_assert_cmpfloat_with_epsilon (t.matter[2], 7.0, 1e-3);
+	g_assert_cmpfloat_with_epsilon (t.volume[1], 0.002, 1e-5);
+	g_assert_nonnull (lrg_liquid_flow_get_film (flow));
+	g_assert_cmpfloat (lrg_liquid_flow_get_film (flow)->density, ==, oil->density);
+}
+
+/* What lies on floors that dried is saved, and what lay there before a load is
+ * not there after it. */
+static void
+test_save_dry (void)
+{
+	g_autoptr(LrgWorld3D)      world = pool_new (0.25f);
+	g_autoptr(LrgWorld3D)      next = pool_new (0.25f);
+	g_autoptr(LrgLiquidMatter) sand = lrg_liquid_matter_new_preset ("sand");
+	g_autofree gchar          *clean = NULL;
+	g_autofree gchar          *text = NULL;
+	LrgLiquidFlow             *flow;
+	LrgLiquidTotals            before;
+	LrgLiquidTotals            t;
+	gdouble                    in;
+	gdouble                    out;
+	gdouble                    spilled;
+	gfloat                     p[3];
+	guint                      i;
+
+	run (world, 1.0);
+	clean = save (world);
+	flow = lrg_liquid_component_get_flow (liquid_of (world));
+	lrg_entity3d_get_world_position (find (world, "Bath"), p);
+	lrg_liquid_flow_add_matter (flow, sand);
+	g_assert_cmpfloat (lrg_liquid_flow_give_matter (flow, p, 1.0f, 0, 2.5), ==, 2.5);
+	run (world, 20.0);
+	for (i = 0; i < 300; i++)
+	{
+		lrg_liquid_flow_add_volume (flow, p, 5.0f, -100.0f, NULL);
+		run (world, 0.05);
+	}
+	lrg_liquid_flow_get_totals (flow, &before, NULL);
+	g_assert_cmpfloat (before.volume[0], <, 0.05);
+	g_assert_cmpfloat (before.matter[0], >, 1.0);
+	text = save (world);
+	load (next, text);
+	run (next, 0.5);
+	flow = lrg_liquid_component_get_flow (liquid_of (next));
+	lrg_liquid_flow_get_totals (flow, &t, NULL);
+	g_assert_cmpfloat_with_epsilon (t.matter[0], before.matter[0], 1e-3);
+	/* and back to where there was none, with a crate in it */
+	load (next, clean);
+	run (next, 0.5);
+	lrg_liquid_flow_get_totals (flow, &t, NULL);
+	g_assert_cmpfloat (t.matter[0], ==, 0.0);
+	g_assert_cmpfloat_with_epsilon (t.volume[0], 12.0, 0.2);
+	load (next, clean);
+	run (next, 0.5);
+	lrg_liquid_flow_get_passed_volume (flow, &in, &out, &spilled);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), in - out - spilled, 1e-3);
+}
+
+/* The text of the floors in a save, and one with that text changed. */
+static guchar *
+floors_of (const gchar  *text,
+           gsize        *size,
+           const gchar **at,
+           const gchar **end)
+{
+	g_autofree gchar *packed = NULL;
+
+	*at = strstr (text, "floors");
+	g_assert_nonnull (*at);
+	*at += strlen ("floors");
+	*at += strcspn (*at, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+	*end = *at + strspn (*at, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=");
+	packed = g_strndup (*at, *end - *at);
+	return g_base64_decode (packed, size);
+}
+
+/* Depths no level has, from a damaged file or a host that means harm. */
+static void
+test_impossible (void)
+{
+	const struct { gfloat cell; gfloat deep; gboolean taken; } all[] = {
+		{ 0.25f, 9e4f, TRUE }, { 5000.0f, 1.0f, TRUE }, { 5000.0f, 9e4f, FALSE }, { 0.25f, 2e5f, FALSE },
+		{ 0.25f, -1.0f, FALSE }, { 0.25f, NAN, FALSE }
+	};
+	g_autoptr(LrgWorld3D) world = pool_new (0.25f);
+	g_autofree gchar     *text = NULL;
+	guint                 i;
+
+	run (world, 1.0);
+	text = save (world);
+	for (i = 0; i < G_N_ELEMENTS (all); i++)
+	{
+		const gchar      *at;
+		const gchar      *end;
+		gsize             size;
+		g_autofree guchar *data = floors_of (text, &size, &at, &end);
+		g_autofree gchar *packed = NULL;
+		g_autofree gchar *bad = NULL;
+		gdouble           volume;
+
+		/* the cell in the head, and the depth in the first row behind it */
+		memcpy (data + 12, &all[i].cell, sizeof (gfloat));
+		memcpy (data + 48 + 12, &all[i].deep, sizeof (gfloat));
+		packed = g_base64_encode (data, size);
+		bad = g_strdup_printf ("%.*s%s%s", (gint) (at - text), text, packed, end);
+		load (world, text);
+		run (world, 0.1);
+		load (world, bad);
+		run (world, 1.0 / 60.0);
+		volume = lrg_liquid_flow_get_volume (lrg_liquid_component_get_flow (liquid_of (world)));
+		g_test_message ("cell %g m, %g m deep: %g m3", all[i].cell, all[i].deep, volume);
+		/* no more than twice the box, which is open above, or all as it was */
+		g_assert_cmpfloat (volume, <=, 216.0);
+		if (!all[i].taken)
+			g_assert_cmpfloat_with_epsilon (volume, 12.0, 0.2);
+	}
+}
+
+/* A hose that somebody carries away takes its water along. */
+static void
+test_hose (void)
+{
+	g_autoptr(LrgWorld3D)               world = pool_new (0.25f);
+	g_autoptr(LrgLiquidSourceComponent) hose = lrg_liquid_source_component_new (0.01f, 0.1f);
+	g_autoptr(LrgEntity3D)              holder = lrg_entity3d_new ();
+	const gfloat                        here[3] = { 0.0f, 0.5f, 0.0f };
+	const gfloat                        away[3] = { 100.0f, 1.0f, 0.0f };
+	LrgLiquidFlow                      *flow;
+	gdouble                             before;
+
+	lrg_entity3d_set_position (holder, here);
+	lrg_entity3d_add_component (holder, LRG_COMPONENT (hose));
+	lrg_world3d_add_entity (world, holder);
+	run (world, 1.0);
+	flow = lrg_liquid_component_get_flow (liquid_of (world));
+	lrg_entity3d_set_position (holder, away);
+	run (world, 1.0 / 60.0);
+	before = lrg_liquid_flow_get_volume (flow);
+	run (world, 5.0);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), before, 1e-3);
+	lrg_entity3d_set_position (holder, here);
+	run (world, 5.0);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), before + 0.05, 1e-3);
+	/* what floats does not come out of a hose for water */
+	g_object_set (hose, "liquid", "oil", NULL);
+	run (world, 1.0);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), before + 0.05, 1e-3);
+}
+
 static void
 test_damaged (void)
 {
@@ -799,6 +1002,93 @@ test_boiling (void)
 	}
 }
 
+static void
+note_thread (gpointer  data,
+             GObject  *object)
+{
+	(void) object;
+	*(GThread **) data = g_thread_self ();
+}
+
+/* A level read by a liquid that a thread still prepares, for it is large. */
+static LrgWorld3D *
+level_in_the_making (LrgLiquidComponent **out_liquid,
+                     GObject            **out_wall)
+{
+	LrgWorld3D             *world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)  pond = lrg_entity3d_new ();
+	LrgLiquidComponent     *liquid = lrg_liquid_component_new (NULL, 48.0f, 8.0f, 48.0f);
+
+	add_wall (world, "Floor", -20.0f, -4.0f, -20.0f, 20.0f, -3.0f, 20.0f);
+	lrg_entity3d_add_component (pond, LRG_COMPONENT (liquid));
+	lrg_world3d_add_entity (world, pond);
+	g_object_unref (liquid);
+	*out_liquid = liquid;
+	*out_wall = G_OBJECT (lrg_entity3d_get_component (find (world, "Floor"), LRG_TYPE_COLLIDER_COMPONENT3D));
+	return world;
+}
+
+/* The components of a level hold models and more that only its own thread may
+ * free, whoever still works on what was read from them. */
+static void
+test_whose_thread (void)
+{
+	LrgWorld3D         *world;
+	LrgLiquidComponent *liquid;
+	GObject            *wall;
+	GThread            *by = NULL;
+	guint               refs;
+
+	world = level_in_the_making (&liquid, &wall);
+	g_object_weak_ref (wall, note_thread, &by);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_object_unref (world);
+	g_assert_true (by == g_thread_self ());
+
+	/* begun again */
+	world = level_in_the_making (&liquid, &wall);
+	refs = g_atomic_int_get (&wall->ref_count);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_liquid_component_set_grid (liquid, NULL, 1);
+	g_assert_cmpuint (g_atomic_int_get (&wall->ref_count), ==, refs);
+	/* and one that is there */
+	g_assert_true (lrg_liquid_component_prepare (liquid));
+	g_assert_cmpuint (g_atomic_int_get (&wall->ref_count), >, refs);
+	by = NULL;
+	g_object_weak_ref (wall, note_thread, &by);
+	g_object_unref (world);
+	g_assert_true (by == g_thread_self ());
+}
+
+/* The grid of a liquid finds rooms only once, and they can be asked for after. */
+static void
+test_rooms_stay (void)
+{
+	g_autoptr(LrgWorld3D) world = pool_new (0.25f);
+	LrgLiquidComponent   *liquid = liquid_of (world);
+	LrgAirSnapshot       *snap;
+	guint64               serial;
+	guint                 rooms;
+	guint                 openings;
+	guint                 walls;
+
+	g_assert_true (lrg_liquid_component_prepare (liquid));
+	snap = lrg_liquid_flow_get_snapshot (lrg_liquid_component_get_flow (liquid));
+	serial = lrg_air_snapshot_get_serial (snap);
+	rooms = lrg_air_snapshot_get_n_rooms (snap);
+	openings = lrg_air_snapshot_get_n_openings (snap);
+	walls = lrg_air_snapshot_get_n_walls (snap);
+	g_assert_cmpuint (rooms, >, 0);
+	lrg_entity3d_set_position_xyz (find (world, "East"), 2.5f, 0.75f, 0.0f);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	snap = lrg_liquid_flow_get_snapshot (lrg_liquid_component_get_flow (liquid));
+	g_assert_cmpuint (lrg_air_snapshot_get_serial (snap), >, serial);
+	g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (snap), ==, rooms);
+	g_assert_nonnull (lrg_air_snapshot_get_room (snap, 0));
+	g_assert_cmpuint (lrg_air_snapshot_get_n_openings (snap), ==, openings);
+	g_assert_cmpuint (lrg_air_snapshot_get_n_walls (snap), ==, walls);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -810,11 +1100,17 @@ main (int   argc,
 	g_test_add_func ("/liquid/life/reload", test_reload);
 	g_test_add_func ("/liquid/life/drop-early", test_drop_early);
 	g_test_add_func ("/liquid/life/background", test_background);
+	g_test_add_func ("/liquid/life/whose-thread", test_whose_thread);
+	g_test_add_func ("/liquid/life/rooms-stay", test_rooms_stay);
 	g_test_add_func ("/liquid/life/inactive", test_inactive);
 	g_test_add_func ("/liquid/life/other-level", test_other_level);
 	g_test_add_func ("/liquid/life/order", test_order);
 	g_test_add_func ("/liquid/life/save", test_save);
 	g_test_add_func ("/liquid/life/save-cargo", test_save_cargo);
+	g_test_add_func ("/liquid/life/save-kinds", test_save_kinds);
+	g_test_add_func ("/liquid/life/save-dry", test_save_dry);
+	g_test_add_func ("/liquid/life/impossible", test_impossible);
+	g_test_add_func ("/liquid/life/hose", test_hose);
 	g_test_add_func ("/liquid/life/damaged", test_damaged);
 	g_test_add_func ("/liquid/life/taps", test_taps);
 	g_test_add_func ("/liquid/life/hour", test_hour);

@@ -38,7 +38,7 @@ One =bond3d= anywhere joins what the level has: the rooms of its =air-flow3d= (o
 | =vessel3d= (=LrgVesselComponent=, =lrg_vessel_component_new()=, =lrg_vessel_component_get_state()=) | its entity is the middle of its bottom. =area=, =height=, =open-top=, =open-bottom=; at the start =liquid=, =fill=, =temperature=, =gas=, =pressure= (-1: the air around); =watts=, =wall=. On a dynamic body its content weighs, and the air of a bell lifts (=carries=). =sides= draws the liquid in it as an upright body, 4 for a box and 32 for a round one, and leaves the air of a bell out of the water around it; =shows= names an entity 1 m high that is stretched to the liquid. =displaces=: the water around it rises. Bodies of the level float in it |
 | =pipe3d= (=LrgPipeComponent=, =lrg_pipe_component_new()=, =lrg_pipe_component_get_flow()=) | from its entity to =to-x=, =to-y=, =to-z= beside it. =from= and =to= name entities with vessels; empty is whatever is there. =diameter=, =length= (0: straight; ends less than 10 cm apart are a hole), =tall=, =roughness=, =loss=, =crest=, =primed=, =open=, =check=, =pump-pressure=, =pump-flow= |
 | =hatch3d= (=LrgHatchComponent=, =lrg_hatch_component_new()=, =lrg_hatch_component_get_load()=) | =size-x=, =size-y=, =size-z= of a door whose entity is the middle of the leaf. The force acts on its body, and =get_load= says it, with what a hand at the edge would need |
-| =dew3d= (=LrgDewComponent=, =lrg_dew_component_new()=, =lrg_dew_component_get_fog()=) | a pane whose +z side looks into the room. The colour and roughness of its mesh follow (=show=): give it a material of its own |
+| =dew3d= (=LrgDewComponent=, =lrg_dew_component_new()=, =lrg_dew_component_get_fog()=) | a pane whose +z side looks into the room. The colour and roughness of its mesh follow (=show=): give it a material of its own. =area= in m^{2}; =conductance= in W/(m^{2} K) through the pane alone, 250 (the default) for 4 mm of glass and 6 for double glazing; =capacity= in J/(m^{2} K); =depth=, how many metres before and behind it the air of its two sides is looked for |
 | =bond-source3d= (=LrgBondSourceComponent=, =lrg_bond_source_component_new()=) | =what=, a gas or a liquid; =mass= at once and =rate= in g/s; =bubble=; =lit= holds a flame to it. =shows= names a disc that becomes the slick, =flames= an entity that is there while it burns |
 
 In a level with a =bond3d= the gas has a grid of its own, besides the one that sound uses: to sound deep water is something solid that reflects, to the gas it is not. That costs the memory and the updates of a second grid.
@@ -50,6 +50,14 @@ A door that opens needs nothing: the grids see it, and water and air change plac
 /The siphon of the example in the editor: vessels with what is in them, the pipe over the rim./
 
 In the editor they are under Create > Air and Liquids, with presets and handles; =Check= says when a pipe names a vessel that is not there, or the =bond3d= is missing ([[file:../../editor/air.org][Air in the editor]]).
+
+Only one =bond3d= joins the air and the liquid of a level. When it is taken out or switched off, another one that is there takes over.
+
+** Saved games
+:PROPERTIES:
+:CUSTOM_ID: bond-level-saving
+:END:
+=air3d= or =bond3d= saves vessels, pipes and panes by the GUID of their entities, or by name where a level has none in its file, so vessels that came and went in the game do not matter. Lids (=open-top=, =open-bottom=), =open=, =pump-pressure=, =pump-flow=, =watts= and =wall= are saved as well and set in the components again. What is only in the saved game or only in the level stays as the level has it, and a warning names it.
 
 ** Example
 :PROPERTIES:

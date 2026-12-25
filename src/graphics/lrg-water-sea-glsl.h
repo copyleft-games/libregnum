@@ -19,12 +19,16 @@
  * show are left out of @move. */
 #define SEA_WAVES_GLSL \
 	"uniform int waveCount;\n" \
-	"uniform vec4 waveA[128];\n" \
-	"uniform vec4 waveB[128];\n" \
+	/* two rows of a picture: as uniforms they would take all that a vertex shader \
+	 * is sure to have */ \
+	"uniform sampler2D waveTex;\n" \
+	"vec4 wave_a(int i) { return texelFetch(waveTex, ivec2(i, 0), 0); }\n" \
+	"vec4 wave_b(int i) { return texelFetch(waveTex, ivec2(i, 1), 0); }\n" \
 	"uniform vec4 seaLevel;\n"          /* level, lift, significant height, breaks */ \
 	"uniform int hasGround;\n" \
 	"uniform vec4 groundMap;\n"         /* corner from the origin, 1 / cell, cells */ \
 	"uniform sampler2D groundTex;\n" \
+	"uniform float groundBase;\n"      /* what its numbers count from */ \
 	"uniform vec4 nearMap;\n" \
 	"uniform sampler2D nearTex;\n" \
 	"uniform vec4 surfMap;\n" \
@@ -38,7 +42,7 @@
 	/* how much of the waves a depth leaves (_lrg_surf_share()) */ \
 	"float ground_share(vec2 p) {\n" \
 	"    if (hasGround == 0) return 1.0;\n" \
-	"    float d = seaLevel.x - textureLod(groundTex, clamp(map_uv(p, groundMap), 0.0, 1.0), 0.0).r;\n" \
+	"    float d = seaLevel.x - groundBase - textureLod(groundTex, clamp(map_uv(p, groundMap), 0.0, 1.0), 0.0).r;\n" \
 	"    if (d <= 0.0) return 0.0;\n" \
 	"    return d > 5.0 * seaLevel.z ? 1.0 : tanh(0.6 * d / max(seaLevel.z, 1e-3));\n" \
 	"}\n" \
@@ -70,8 +74,8 @@
 	"    vec3 pull = vec3(0.0);\n" \
 	"    float gone = 0.0;\n" \
 	"    for (int i = 0; i < waveCount; i++) {\n" \
-	"        vec4 a = waveA[i];\n" \
-	"        vec4 b = waveB[i];\n" \
+	"        vec4 a = wave_a(i);\n" \
+	"        vec4 b = wave_b(i);\n" \
 	/* the longest come first: from here on none is to be seen */ \
 	"        if (pixel * a.w > 2.3) { gone += b.z; break; }\n" \
 	"        float ka = a.w * a.z;\n" \
@@ -122,11 +126,13 @@ static const gchar sea_vs[] =
 	"    float cell = ring.z * (1.0 + k);\n"
 	"    vec3 move = vec3(0.0);\n"
 	"    for (int i = 0; i < waveCount; i++) {\n"
-	"        float seen = clamp(3.1415927 / (waveA[i].w * cell) - 1.0, 0.0, 1.0);\n"
+	"        vec4 w = wave_a(i);\n"
+	"        float seen = clamp(3.1415927 / (w.w * cell) - 1.0, 0.0, 1.0);\n"
 	"        if (seen <= 0.0) continue;\n"
-	"        float t = waveA[i].w * dot(waveA[i].xy, q) + waveB[i].x;\n"
-	"        float a = waveA[i].z * seen;\n"
-	"        move.xz += waveB[i].y * a * cos(t) * waveA[i].xy;\n"
+	"        vec4 b = wave_b(i);\n"
+	"        float t = w.w * dot(w.xy, q) + b.x;\n"
+	"        float a = w.z * seen;\n"
+	"        move.xz += b.y * a * cos(t) * w.xy;\n"
 	"        move.y += a * sin(t);\n"
 	"    }\n"
 	"    float share = ground_share(q);\n"
@@ -383,7 +389,7 @@ static const gchar sea_fs[] =
 	"    if (hasGround == 1 && surf.z > 0.0) other = max(other, surf.z * 0.5 * (1.0 - smoothstep(0.0, 0.12, surf.y)));\n"
 	/* on a beach further off than the surf's square the edge is white too */
 	"    if (hasGround == 1 && surf.z < 1.0 && pixel < 4.0) {\n"
-	"        float shoal = fragPosition.y - textureLod(groundTex, clamp(map_uv(place, groundMap), 0.0, 1.0), 0.0).r;\n"
+	"        float shoal = fragPosition.y - groundBase - textureLod(groundTex, clamp(map_uv(place, groundMap), 0.0, 1.0), 0.0).r;\n"
 	"        other = max(other, 0.5 * (1.0 - surf.z) * (1.0 - smoothstep(0.0, 0.12, shoal)));\n"
 	"    }\n"
 	"    float foam = 0.0;\n"

@@ -241,9 +241,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_liquid_load_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_LIQUID_LOAD (lrg_liquid_load_get_type ())
 
+/**
+ * lrg_liquid_load_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_load_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidLoad * lrg_liquid_load_copy (const LrgLiquidLoad *self);
 
+/**
+ * lrg_liquid_load_free:
+ * @self: (nullable) (transfer full): an #LrgLiquidLoad
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_load_free (LrgLiquidLoad *self);
 
@@ -253,7 +267,8 @@ void lrg_liquid_load_free (LrgLiquidLoad *self);
  * @matter: what the liquid can carry from now on
  *
  * Mud, salt, dye: it goes where the liquid goes, sinks to the floor where that
- * is slow, and is stirred up where it is fast.
+ * is slow, and is stirred up where it is fast.  One that is known already, also
+ * from a saved game, keeps its number.
  *
  * Returns: its number, or %G_MAXUINT when there are
  *   %LRG_LIQUID_FLOW_MAX_MATTERS already

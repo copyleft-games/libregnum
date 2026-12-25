@@ -707,7 +707,7 @@ resize_state (LrgLiquidFlow *self)
 
 /* Puts a volume as near to a span as there is room, for liquid a solid pushed
  * away. */
-static gdouble
+static gboolean
 place_near (LrgLiquidFlow *self,
             gint           x,
             gint           z,
@@ -756,9 +756,22 @@ place_near (LrgLiquidFlow *self,
 			activate (self, (guint32) found[k]);
 		}
 		self->pushed[found[0]] += pushed;
-		return volume;
+		return TRUE;
 	}
-	return 0.0;
+	return FALSE;
+}
+
+/* What @area m2 of floor carried has left with its liquid. */
+static void
+lose_cargo (LrgLiquidFlow *self,
+            const gdouble *cargo,
+            gdouble        area)
+{
+	gint q;
+
+	for (q = 0; q < N_CARGO; q++)
+		/* what is gone lies nowhere */
+		self->cargo_left[q >= CARGO_BED && q < CARGO_HEAT ? q - CARGO_BED + CARGO_MATTER : q] += cargo[q] * area;
 }
 
 /* A floor as it was before a change, with what was on it. */
@@ -860,6 +873,15 @@ build (LrgLiquidFlow *self)
 	for (i = 0; i < self->spans->len; i++)
 		relate (self, i);
 	disturb (self);
+}
+
+/* A floor below the liquid outside is looked at though it is dry: some may come in. */
+static void
+wait_for_sea (LrgLiquidFlow *self,
+              guint32        i)
+{
+	if (self->outer && SPAN (self, i)->outside && SPAN (self, i)->floor < self->outer_level)
+		activate (self, i);
 }
 
 /* Reads the floors in the columns @lo to @hi again and moves the liquid over.
@@ -992,6 +1014,15 @@ rebuild (LrgLiquidFlow *self,
 	sort_in_links (self, links, touched);
 	for (k = 0; k < touched->len; k++)
 		relate (self, g_array_index (touched, guint32, k));
+	/* the sea may stand before what is open now */
+	for (z = lo[1]; z <= hi[1]; z++)
+		for (x = lo[0]; x <= hi[0]; x++)
+		{
+			const guint c = (guint) (x + self->n[0] * z);
+
+			for (i = self->column[c]; i < LAST_SPAN (self, c); i++)
+				wait_for_sea (self, i);
+		}
 
 	/* the liquid */
 	for (k = 0; k < past->len; k++)
@@ -1055,7 +1086,11 @@ rebuild (LrgLiquidFlow *self,
 
 			for (q = 0; q < N_CARGO; q++)
 				lot[q] = was->cargo[q] * s->area * share;
-			self->left += left * cell - place_near (self, s->x, s->z, s->floor, eta, left * cell, to >= 0 ? 0.0 : was->pushed, lot);
+			if (!place_near (self, s->x, s->z, s->floor, eta, left * cell, to >= 0 ? 0.0 : was->pushed, lot))
+			{
+				self->left += left * cell;
+				lose_cargo (self, lot, cell);
+			}
 		}
 	}
 	self->stale = TRUE;
@@ -3464,13 +3499,8 @@ lrg_liquid_flow_set_outer_level (LrgLiquidFlow *self,
 		enabled = FALSE;
 	self->outer = enabled;
 	self->outer_level = enabled ? level : 0.0;
-	for (i = 0; enabled && i < self->spans->len; i++)
-	{
-		const Span *s = SPAN (self, i);
-
-		if (s->outside && s->floor < level)
-			activate (self, i);
-	}
+	for (i = 0; i < self->spans->len; i++)
+		wait_for_sea (self, i);
 	disturb (self);
 }
 
@@ -4832,12 +4862,19 @@ guint
 lrg_liquid_flow_add_matter (LrgLiquidFlow         *self,
                             const LrgLiquidMatter *matter)
 {
+	g_autoptr(LrgLiquidMatter) checked = NULL;
+	guint                      k;
+
 	g_return_val_if_fail (LRG_IS_LIQUID_FLOW (self), G_MAXUINT);
 	g_return_val_if_fail (matter != NULL, G_MAXUINT);
+	checked = _lrg_liquid_matter_copy_checked (matter);
+	for (k = 0; k < self->n_matters; k++)
+		if (memcmp (self->matters[k], checked, sizeof *checked) == 0)
+			return k;
 	if (self->n_matters >= MATTERS)
 		return G_MAXUINT;
 	start_cargo (self);
-	self->matters[self->n_matters] = _lrg_liquid_matter_copy_checked (matter);
+	self->matters[self->n_matters] = g_steal_pointer (&checked);
 	return self->n_matters++;
 }
 
@@ -4933,13 +4970,28 @@ lrg_liquid_flow_give_heat (LrgLiquidFlow *self,
                            gfloat         radius,
                            gdouble        joules)
 {
-	const gdouble room = (gdouble) self->liquid->density * self->liquid->heat_capacity;
+	gdouble room;
 
 	g_return_val_if_fail (LRG_IS_LIQUID_FLOW (self), 0.0);
 	g_return_val_if_fail (point != NULL, 0.0);
+	room = (gdouble) self->liquid->density * self->liquid->heat_capacity;
 	self->warm = TRUE;
 	start_cargo (self);
 	return give_cargo (self, point, radius, CARGO_HEAT, joules / room) * room;
+}
+
+/* FALSE for what would not float on it. */
+static gboolean
+set_film (LrgLiquidFlow   *self,
+          const LrgLiquid *film)
+{
+	if (film == NULL || lrg_liquid_mixes_with (film, self->liquid) || !(film->density < self->liquid->density))
+		return FALSE;
+	g_clear_pointer (&self->film, lrg_liquid_free);
+	self->film = _lrg_liquid_copy_checked (film);
+	self->film_pull = 10.19 * self->gravity * (1.0 - self->film->density / self->liquid->density) /
+	                  sqrt (MAX (self->liquid->viscosity, 1e-7f) / self->liquid->density);
+	return TRUE;
 }
 
 gdouble
@@ -4953,14 +5005,8 @@ lrg_liquid_flow_add_film (LrgLiquidFlow   *self,
 	g_return_val_if_fail (point != NULL, 0.0);
 	if (!(volume > 0.0))
 		return 0.0;
-	if (self->film == NULL)
-	{
-		if (film == NULL || lrg_liquid_mixes_with (film, self->liquid) || !(film->density < self->liquid->density))
-			return 0.0;
-		self->film = _lrg_liquid_copy_checked (film);
-		self->film_pull = 10.19 * self->gravity * (1.0 - self->film->density / self->liquid->density) /
-		                  sqrt (MAX (self->liquid->viscosity, 1e-7f) / self->liquid->density);
-	}
+	if (self->film == NULL && !set_film (self, film))
+		return 0.0;
 	return give_cargo (self, point, radius, CARGO_FILM, volume);
 }
 
@@ -5006,13 +5052,15 @@ lrg_liquid_flow_get_totals (LrgLiquidFlow   *self,
                             LrgLiquidTotals *out,
                             LrgLiquidTotals *out_left)
 {
-	const gdouble cell = self->dx * self->dx;
-	const gdouble room = (gdouble) self->liquid->density * self->liquid->heat_capacity;
-	gdouble       sum[N_CARGO] = { 0.0 };
-	guint         i;
-	gint          q;
+	gdouble cell;
+	gdouble room;
+	gdouble sum[N_CARGO] = { 0.0 };
+	guint   i;
+	gint    q;
 
 	g_return_if_fail (LRG_IS_LIQUID_FLOW (self));
+	cell = self->dx * self->dx;
+	room = (gdouble) self->liquid->density * self->liquid->heat_capacity;
 	for (i = 0; i < self->spans->len && self->cargo != NULL; i++)
 		for (q = 0; q < N_CARGO; q++)
 			sum[q] += self->cargo[(gsize) i * N_CARGO + q] * SPAN (self, i)->area * cell;
@@ -5268,25 +5316,51 @@ _lrg_liquid_flow_find_pools (LrgLiquidFlow *self,
  * Saved games
  * ========================================================================== */
 
-#define SAVE_MAGIC (0x4646514cu)     /* "LQFF" */
+#define SAVE_MAGIC   (0x4646514cu)     /* "LQFF" */
+#define SAVE_VERSION (1u)
 
+/* After it come what it carries: @n_matters SaveMatter and, with @film, a
+ * SaveFilm.  Then the floors: a Column and, with @carries, floats: what floats
+ * of each matter, what lies of each, the heat, and with @film how thick it is
+ * and its age. */
 typedef struct
 {
 	guint32 magic;
 	guint32 version;
-	guint32 n;           /* columns that follow */
+	guint32 n;           /* floors that follow */
 	gfloat  cell;
 	gdouble origin[3];
+	guint8  n_matters;
+	guint8  film;
+	guint8  carries;
+	guint8  warm;
+	guint32 none;
 } SaveHead;
+
+/* A preset by its name, as a later version may know it better; what is none has
+ * no name and is what its numbers say. */
+typedef struct
+{
+	gchar           name[16];
+	LrgLiquidMatter matter;
+} SaveMatter;
 
 typedef struct
 {
-	gint32 x;
-	gint32 z;
-	gfloat floor;
-	gfloat h;            /* as it would be without the bodies in it */
-	gfloat mx;
-	gfloat mz;
+	gchar     name[16];
+	LrgLiquid liquid;
+} SaveFilm;
+
+typedef struct
+{
+	guint16 x;
+	guint16 z;
+	gfloat  floor;
+	gfloat  area;        /* of it, in cells */
+	gfloat  h;           /* as it would be without the bodies in it; 0 where something lies on
+	                      * a dry floor */
+	gfloat  mx;
+	gfloat  mz;
 } Column;
 
 /* Changes the volume of a pool by the same height everywhere; what is
@@ -5391,89 +5465,354 @@ count_bodies (LrgLiquidFlow *self,
 	return sign * change_pool (self, h, largest, sign * rest);
 }
 
+/* The kinds of @self for a file: matters into @matters, the film into @film. */
+static void
+name_kinds (LrgLiquidFlow *self,
+            SaveMatter    *matters,
+            SaveFilm      *film)
+{
+	const gchar * const *name;
+	guint                k;
+
+	for (k = 0; k < self->n_matters; k++)
+	{
+		memset (&matters[k], 0, sizeof matters[k]);
+		matters[k].matter = *self->matters[k];
+		for (name = lrg_liquid_matter_list_presets (); *name != NULL; name++)
+		{
+			g_autoptr(LrgLiquidMatter) known = lrg_liquid_matter_new_preset (*name);
+
+			if (memcmp (known, self->matters[k], sizeof *known) == 0)
+				g_strlcpy (matters[k].name, *name, sizeof matters[k].name);
+		}
+	}
+	memset (film, 0, sizeof *film);
+	if (self->film == NULL)
+		return;
+	film->liquid = *self->film;
+	for (name = lrg_liquid_list_presets (); *name != NULL; name++)
+	{
+		g_autoptr(LrgLiquid) known = lrg_liquid_new_preset (*name);
+
+		if (memcmp (known, self->film, sizeof *known) == 0)
+			g_strlcpy (film->name, *name, sizeof film->name);
+	}
+}
+
+#define SPECK (1e-6)     /* kg/m2, and mm of a film: less on a dry floor is not worth a row */
+
+/* Writes a floor, unless there is nothing on it.  @h: without bodies */
+static gboolean
+save_floor (LrgLiquidFlow *self,
+            guint32        s,
+            gdouble        h,
+            GByteArray    *all)
+{
+	const gdouble *c = self->cargo != NULL ? &self->cargo[(gsize) s * N_CARGO] : NULL;
+	const Span    *sp = SPAN (self, s);
+	Column         row;
+	gfloat         lot[N_CARGO];
+	guint          n = 0;
+	guint          k;
+	gboolean       any;
+
+	if (!(h > DRY))
+		h = 0.0;
+	any = h > 0.0;
+	for (k = 0; c != NULL && k < self->n_matters; k++)
+		any |= c[CARGO_MATTER + k] > SPECK || c[CARGO_BED + k] > SPECK;
+	any |= c != NULL && self->film != NULL && c[CARGO_FILM] > 0.001 * SPECK;
+	if (!any)
+		return FALSE;
+	row.x = (guint16) sp->x;
+	row.z = (guint16) sp->z;
+	row.floor = sp->floor;
+	row.area = sp->area;
+	row.h = (gfloat) h;
+	row.mx = h > 0.0 ? (gfloat) (self->mx[s] * h / self->h[s]) : 0.0f;
+	row.mz = h > 0.0 ? (gfloat) (self->mz[s] * h / self->h[s]) : 0.0f;
+	g_byte_array_append (all, (const guint8 *) &row, sizeof row);
+	if (c == NULL)
+		return TRUE;
+	for (k = 0; k < self->n_matters; k++)
+		lot[n++] = (gfloat) c[CARGO_MATTER + k];
+	for (k = 0; k < self->n_matters; k++)
+		lot[n++] = (gfloat) c[CARGO_BED + k];
+	lot[n++] = h > 0.0 ? (gfloat) (c[CARGO_HEAT] * h / self->h[s]) : 0.0f;
+	if (self->film != NULL)
+	{
+		lot[n++] = (gfloat) c[CARGO_FILM];
+		/* times count from when it was saved */
+		lot[n++] = (gfloat) (c[CARGO_AGE] - c[CARGO_FILM] * self->clock);
+	}
+	g_byte_array_append (all, (const guint8 *) lot, n * sizeof *lot);
+	return TRUE;
+}
+
 gchar *
 _lrg_liquid_flow_to_text (LrgLiquidFlow *self)
 {
 	g_autoptr(GByteArray) all = g_byte_array_new ();
 	g_autofree gdouble   *h = g_memdup2 (self->h, sizeof (gdouble) * MAX (self->room, 1u));
 	SaveHead              head;
+	SaveMatter            matters[MATTERS];
+	SaveFilm              film;
+	guint32               s;
 	guint                 i;
 
 	memset (&head, 0, sizeof head);
 	head.magic = SAVE_MAGIC;
-	/* the second has with each column what it carries */
-	head.version = self->cargo != NULL ? 2 : 1;
+	head.version = SAVE_VERSION;
 	head.cell = (gfloat) self->dx;
 	memcpy (head.origin, self->origin, sizeof head.origin);
+	head.n_matters = (guint8) self->n_matters;
+	head.film = self->film != NULL;
+	head.carries = self->cargo != NULL;
+	head.warm = self->warm != FALSE;
 	g_byte_array_append (all, (const guint8 *) &head, sizeof head);
+	name_kinds (self, matters, &film);
+	g_byte_array_append (all, (const guint8 *) matters, self->n_matters * sizeof *matters);
+	if (head.film)
+		g_byte_array_append (all, (const guint8 *) &film, sizeof film);
 	/* bodies displace it again when the game goes on */
 	if (h != NULL)
 		(void) count_bodies (self, h, -1.0);
 	for (i = 0; i < self->wet->len; i++)
 	{
-		const guint32 s = g_array_index (self->wet, guint32, i);
-		const Span   *sp = SPAN (self, s);
-		Column        c;
-
-		if (h[s] <= DRY)
-			continue;
-		c.x = sp->x;
-		c.z = sp->z;
-		c.floor = sp->floor;
-		c.h = (gfloat) h[s];
-		c.mx = (gfloat) (self->mx[s] * h[s] / self->h[s]);
-		c.mz = (gfloat) (self->mz[s] * h[s] / self->h[s]);
-		g_byte_array_append (all, (const guint8 *) &c, sizeof c);
-		if (self->cargo != NULL)
-		{
-			gfloat lot[N_CARGO];
-			gint   q;
-
-			for (q = 0; q < N_CARGO; q++)
-				lot[q] = (gfloat) self->cargo[(gsize) s * N_CARGO + q];
-			/* times count from when it was saved */
-			lot[CARGO_AGE] -= lot[CARGO_FILM] * (gfloat) self->clock;
-			lot[CARGO_HEAT] *= c.h / (gfloat) self->h[s];
-			g_byte_array_append (all, (const guint8 *) lot, sizeof lot);
-		}
-		head.n++;
+		s = g_array_index (self->wet, guint32, i);
+		head.n += save_floor (self, s, h[s], all) ? 1 : 0;
 	}
+	/* mud stays where the liquid has gone */
+	for (s = 0; self->cargo != NULL && s < self->spans->len; s++)
+		if (!self->active[s])
+			head.n += save_floor (self, s, 0.0, all) ? 1 : 0;
 	memcpy (all->data, &head, sizeof head);
 	return g_base64_encode (all->data, all->len);
+}
+
+/* A floor as it was saved, with what is on a square metre of it. */
+typedef struct
+{
+	Column  floor;
+	gdouble lot[N_CARGO];
+} SavedFloor;
+
+/* Reads a row; FALSE for one that cannot be.  @map: the numbers of the matters
+ * here, or NULL */
+static gboolean
+read_floor (const SaveHead *head,
+            const guint8   *data,
+            const guint    *map,
+            SavedFloor     *out)
+{
+	gfloat   lot[N_CARGO];
+	guint    n = 0;
+	guint    k;
+	gdouble *c = out->lot;
+
+	memset (out, 0, sizeof *out);
+	memcpy (&out->floor, data, sizeof out->floor);
+	/* no level is as deep as that, and no cell has so much on it */
+	if (!isfinite (out->floor.floor) || !isfinite (out->floor.mx) || !isfinite (out->floor.mz) ||
+	    !(out->floor.h >= 0.0f && out->floor.h < 1e5f) || !(out->floor.area >= 0.0f && out->floor.area <= 2.0f) ||
+	    (gdouble) out->floor.h * head->cell * head->cell > MOST)
+		return FALSE;
+	if (!head->carries)
+		return TRUE;
+	n = 2u * head->n_matters + 1u + (head->film ? 2u : 0u);
+	memcpy (lot, data + sizeof out->floor, n * sizeof *lot);
+	for (k = 0; k < n; k++)
+		if (!(fabsf (lot[k]) < 1e9f))
+			return FALSE;
+	/* a little below nothing is what rounding leaves */
+	for (k = 0; k < head->n_matters; k++)
+	{
+		if (map == NULL || map[k] >= MATTERS)
+			continue;
+		c[CARGO_MATTER + map[k]] += MAX (lot[k], 0.0f);
+		c[CARGO_BED + map[k]] += MAX (lot[head->n_matters + k], 0.0f);
+	}
+	n = 2u * head->n_matters;
+	c[CARGO_HEAT] = CLAMP ((gdouble) lot[n], -1e5 * out->floor.h, 1e5 * out->floor.h);
+	if (head->film && lot[n + 1] > 0.0f)
+	{
+		c[CARGO_FILM] = lot[n + 1];
+		c[CARGO_AGE] = MIN (lot[n + 2], 0.0f);
+	}
+	return TRUE;
+}
+
+/* How deep what is read from a file may stand on a floor.  Where the box is open above
+ * a flood can rise over it, but not to any height. */
+static gdouble
+depth_for (LrgLiquidFlow *self,
+           guint32        s)
+{
+	return MIN ((gdouble) SPAN (self, s)->room, 2.0 * self->n[1] * self->dx);
+}
+
+/* The floor that was there is another now: puts @volume (m3) with the lot of a
+ * floor of @area m2 on what is near @point and has room.  Returns how much of
+ * it had. */
+static gdouble
+settle_near (LrgLiquidFlow *self,
+             const gfloat  *point,
+             gdouble        radius,
+             gdouble        volume,
+             const gdouble *lot,
+             gdouble        area)
+{
+	g_autoptr(GArray) under = g_array_new (FALSE, FALSE, sizeof (guint32));
+	const gdouble     cell = self->dx * self->dx;
+	const gdouble     heat = volume > 0.0 ? lot[CARGO_HEAT] * area / volume : 0.0;
+	gdouble           rest = volume;
+	gboolean          laid = FALSE;
+	guint             round;
+	guint             i;
+	gint              q;
+
+	for (round = 0; round < 4 && (rest > 0.0 || !laid); round++, radius *= 2.0)
+	{
+		gdouble floors = 0.0;
+		gdouble room = 0.0;
+		gdouble part;
+
+		spans_under (self, point, radius, under);
+		for (i = 0; i < under->len; i++)
+		{
+			const guint32 s = g_array_index (under, guint32, i);
+
+			floors += SPAN (self, s)->area * cell;
+			room += MAX (depth_for (self, s) - self->h[s], 0.0) * SPAN (self, s)->area * cell;
+		}
+		if (!(floors > 0.0))
+			continue;
+		part = MIN (rest, room);
+		for (i = 0; i < under->len; i++)
+		{
+			const guint32 s = g_array_index (under, guint32, i);
+			gdouble      *c = self->cargo != NULL ? &self->cargo[(gsize) s * N_CARGO] : NULL;
+			const gdouble dh = part > 0.0 ? part * MAX (depth_for (self, s) - self->h[s], 0.0) / room : 0.0;
+
+			self->h[s] += dh;
+			if (dh > 0.0)
+				activate (self, s);
+			if (c == NULL)
+				continue;
+			c[CARGO_HEAT] += dh * heat;
+			for (q = 0; q < N_CARGO && !laid; q++)
+				if (q != CARGO_HEAT)
+					c[q] += lot[q] * area / floors;
+		}
+		laid = TRUE;
+		rest -= part;
+	}
+	return volume - rest;
+}
+
+/* Everything that is there goes. */
+static void
+empty (LrgLiquidFlow *self)
+{
+	const gdouble cell = self->dx * self->dx;
+	guint32       s;
+
+	/* what bodies displace is in the depths and was never brought */
+	self->left += lrg_liquid_flow_get_volume (self);
+	for (s = 0; s < self->spans->len; s++)
+	{
+		self->h[s] = self->mx[s] = self->mz[s] = 0.0;
+		if (self->cargo == NULL)
+			continue;
+		lose_cargo (self, &self->cargo[(gsize) s * N_CARGO], SPAN (self, s)->area * cell);
+		memset (&self->cargo[(gsize) s * N_CARGO], 0, sizeof (gdouble) * N_CARGO);
+	}
+	g_clear_pointer (&self->film, lrg_liquid_free);
+}
+
+/* What was saved is known by its name, or by its numbers; @map gets the numbers its
+ * matters have here. */
+static void
+know_kinds (LrgLiquidFlow    *self,
+            const SaveHead   *head,
+            const SaveMatter *matters,
+            const SaveFilm   *film,
+            guint            *map)
+{
+	guint k;
+
+	for (k = 0; k < head->n_matters; k++)
+	{
+		g_autoptr(LrgLiquidMatter) known = lrg_liquid_matter_new_preset (matters[k].name);
+
+		map[k] = lrg_liquid_flow_add_matter (self, known != NULL ? known : &matters[k].matter);
+		if (map[k] == G_MAXUINT)
+			g_warning ("LrgLiquidFlow: there is no room for the saved matter '%s'", matters[k].name);
+	}
+	if (head->film)
+	{
+		g_autoptr(LrgLiquid) known = film->name[0] != '\0' ? lrg_liquid_new_preset (film->name) : NULL;
+
+		(void) set_film (self, known != NULL ? known : &film->liquid);
+	}
 }
 
 gboolean
 _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
                             const gchar   *text)
 {
-	const gdouble      cell = self->dx * self->dx;
-	gsize              size = 0;
-	g_autofree guchar *data = text != NULL && *text != '\0' ? g_base64_decode (text, &size) : NULL;
-	SaveHead           head;
-	gdouble            shift[2];
-	gboolean           same;
-	gsize              row;
-	guint              i;
+	const gdouble       cell = self->dx * self->dx;
+	const gdouble       fresh = _lrg_liquid_heat_of (self->liquid, self->liquid->temperature) - CELSIUS;
+	gsize               size = 0;
+	g_autofree guchar  *data = text != NULL && *text != '\0' ? g_base64_decode (text, &size) : NULL;
+	g_autofree gdouble *had = NULL;
+	SaveHead            head;
+	SaveMatter          matters[MATTERS];
+	SaveFilm            film;
+	SavedFloor          was;
+	guint               map[MATTERS];
+	gdouble             shift[2];
+	gdouble             rest;
+	gboolean            same;
+	gsize               at = sizeof head;
+	gsize               row;
+	guint               i;
+	gint                q;
 
 	if (data == NULL || size < sizeof head)
 		return FALSE;
 	memcpy (&head, data, sizeof head);
-	row = sizeof (Column) + (head.version == 2 ? sizeof (gfloat) * N_CARGO : 0);
-	if (head.magic != SAVE_MAGIC || (head.version != 1 && head.version != 2) || (size - sizeof head) / row != head.n ||
-	    (size - sizeof head) % row != 0 || !(head.cell > 1e-4f && head.cell < 1e4f) || !isfinite (head.origin[0]) ||
-	    !isfinite (head.origin[1]) || !isfinite (head.origin[2]))
+	if (head.magic != SAVE_MAGIC || head.version != SAVE_VERSION || head.n_matters > MATTERS || head.film > 1 ||
+	    (!head.carries && (head.n_matters > 0 || head.film)) || !(head.cell > 1e-4f && head.cell < 1e4f) ||
+	    !isfinite (head.origin[0]) || !isfinite (head.origin[1]) || !isfinite (head.origin[2]) ||
+	    size - at < head.n_matters * sizeof *matters + (head.film ? sizeof film : 0))
 		return FALSE;
-	for (i = 0; i < self->wet->len; i++)
+	memcpy (matters, data + at, head.n_matters * sizeof *matters);
+	at += head.n_matters * sizeof *matters;
+	for (i = 0; i < head.n_matters; i++)
+		matters[i].name[sizeof matters[i].name - 1] = '\0';
+	memset (&film, 0, sizeof film);
+	if (head.film)
 	{
-		const guint32 s = g_array_index (self->wet, guint32, i);
-
-		self->left += self->h[s] * SPAN (self, s)->area * cell;
-		self->h[s] = self->mx[s] = self->mz[s] = 0.0;
-		if (self->cargo != NULL)
-			memset (&self->cargo[(gsize) s * N_CARGO], 0, sizeof (gdouble) * N_CARGO);
+		memcpy (&film, data + at, sizeof film);
+		at += sizeof film;
+		film.name[sizeof film.name - 1] = '\0';
+		if ((guint) film.liquid.family > LRG_LIQUID_FAMILY_ROCK)
+			return FALSE;
 	}
-	if (head.version == 2)
+	row = sizeof (Column) + (head.carries ? sizeof (gfloat) * (2u * head.n_matters + 1u + (head.film ? 2u : 0u)) : 0);
+	if ((size - at) / row != head.n || (size - at) % row != 0)
+		return FALSE;
+	/* all or nothing: what is there goes only for a text that is whole */
+	for (i = 0; i < head.n; i++)
+		if (!read_floor (&head, data + at + i * row, NULL, &was))
+			return FALSE;
+
+	empty (self);
+	if (head.carries)
 		start_cargo (self);
+	self->warm |= head.warm != 0;
+	know_kinds (self, &head, matters, &film, map);
 	/* the box may have been moved or cut differently since */
 	shift[0] = (head.origin[0] - self->origin[0]) / self->dx;
 	shift[1] = (head.origin[2] - self->origin[2]) / self->dx;
@@ -5482,56 +5821,57 @@ _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
 	for (i = 0; i < head.n; i++)
 	{
 		const gdouble scale = head.cell / self->dx;
-		Column        c;
+		const Column *c = &was.floor;
 		gdouble       x;
 		gdouble       z;
-		gdouble       volume;
 		gint          s = -1;
 
-		memcpy (&c, data + sizeof head + i * row, sizeof c);
-		if (!isfinite (c.floor) || !isfinite (c.h) || !isfinite (c.mx) || !isfinite (c.mz) || !(c.h > 0.0f && c.h < 1e5f))
-			continue;
+		(void) read_floor (&head, data + at + i * row, map, &was);
+		if (!head.carries)
+			was.lot[CARGO_HEAT] = c->h * fresh;
+		if (self->film == NULL)
+			was.lot[CARGO_FILM] = was.lot[CARGO_AGE] = 0.0;
+		was.lot[CARGO_AGE] += was.lot[CARGO_FILM] * self->clock;
 		/* the middle of the column, in cells of now */
-		x = shift[0] + (c.x + 0.5) * scale;
-		z = shift[1] + (c.z + 0.5) * scale;
+		x = shift[0] + (c->x + 0.5) * scale;
+		z = shift[1] + (c->z + 0.5) * scale;
 		if (same && x >= 0.0 && z >= 0.0 && x < self->n[0] && z < self->n[2])
-			s = span_at (self, (gint) x, (gint) z, c.floor + 0.01);
-		if (s >= 0 && fabsf (SPAN (self, s)->floor - c.floor) < 0.05f && c.h <= SPAN (self, s)->room * 1.01)
+			s = span_at (self, (gint) x, (gint) z, c->floor + 0.01);
+		if (s >= 0 && fabsf (SPAN (self, s)->floor - c->floor) < 0.05f && self->h[s] + c->h <= depth_for (self, s) * 1.01)
 		{
-			volume = c.h * SPAN (self, s)->area * cell;
-			self->h[s] += c.h;
-			self->mx[s] = CLAMP (c.mx, -FASTEST * c.h, FASTEST * c.h);
-			self->mz[s] = CLAMP (c.mz, -FASTEST * c.h, FASTEST * c.h);
-			activate (self, (guint32) s);
-			if (head.version == 2)
-			{
-				gdouble *to = &self->cargo[(gsize) s * N_CARGO];
-				gfloat   lot[N_CARGO];
-				gint     q;
-
-				memcpy (lot, data + sizeof head + i * row + sizeof c, sizeof lot);
-				for (q = 0; q < N_CARGO; q++)
-					if (isfinite (lot[q]) && fabsf (lot[q]) < 1e9f && (lot[q] >= 0.0f || q >= CARGO_HEAT))
-						to[q] += lot[q];
-				to[CARGO_AGE] += to[CARGO_FILM] * self->clock;
-			}
-			else if (self->cargo != NULL)
-				bring_cargo (self, (guint32) s, self->h[s] - c.h, FALSE);
+			self->added += c->h * SPAN (self, s)->area * cell;
+			self->h[s] += c->h;
+			self->mx[s] = CLAMP (c->mx, -FASTEST * c->h, FASTEST * c->h);
+			self->mz[s] = CLAMP (c->mz, -FASTEST * c->h, FASTEST * c->h);
+			if (c->h > 0.0f)
+				activate (self, (guint32) s);
+			for (q = 0; self->cargo != NULL && q < N_CARGO; q++)
+				self->cargo[(gsize) s * N_CARGO + q] += was.lot[q];
 		}
 		else
 		{
 			/* the floor is another: as near to it as there is one */
-			gfloat p[3];
+			const gdouble area = (gdouble) c->area * head.cell * head.cell;
+			gfloat        p[3];
 
 			p[0] = (gfloat) (self->origin[0] + x * self->dx);
-			p[1] = c.floor + 0.05f;
+			p[1] = c->floor + 0.05f;
 			p[2] = (gfloat) (self->origin[2] + z * self->dx);
-			volume = change_volume (self, p, 0.5 * head.cell, (gdouble) c.h * head.cell * head.cell, NULL);
+			self->added += settle_near (self, p, 0.5 * head.cell, c->h * area, was.lot, area);
 		}
-		self->added += volume;
 	}
 	/* and the bodies that are in it now; they will ask for that room back */
-	(void) change_volume (self, self->owed_at, self->dx * 4.0, count_bodies (self, self->h, 1.0), NULL);
+	had = g_memdup2 (self->h, sizeof (gdouble) * MAX (self->room, 1u));
+	rest = count_bodies (self, self->h, 1.0);
+	for (i = 0; self->cargo != NULL && i < self->wet->len; i++)
+	{
+		/* which are as warm as what they are in */
+		const guint32 s = g_array_index (self->wet, guint32, i);
+
+		if (had[s] > DRY)
+			self->cargo[(gsize) s * N_CARGO + CARGO_HEAT] *= self->h[s] / had[s];
+	}
+	(void) change_volume (self, self->owed_at, self->dx * 4.0, rest, NULL);
 	disturb (self);
 	return TRUE;
 }

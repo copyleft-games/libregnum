@@ -90,7 +90,7 @@ Density, viscosity and tension follow (=lrg_liquid_at_temperature()=, [[file:liq
 | =mud= | 2650 | 20 µm | silt: 0.36 mm/s |
 | =sand= | 2650 | 200 µm | 26 mm/s |
 
-=lrg_liquid_particles_give_matter()= puts kilograms into the liquid in a ball, and waits when there is none. Matter makes liquid heavier (=lrg_liquid_matter_get_excess()=), so that muddy water runs along the floor, colours it, and grains settle (=lrg_liquid_matter_get_settling_speed()=: Ferguson and Church 2004, slower where there are many) until they lie as close as they can. Many grains thicken it (Krieger and Dougherty 1959).
+=lrg_liquid_particles_give_matter()= puts kilograms into the liquid in a ball, and waits when there is none. The liquid takes no more than lies in it as close as it can, density times =packing=: what is beyond that is lost, so a source of mud in a full tank stops giving. Matter makes liquid heavier (=lrg_liquid_matter_get_excess()=), so that muddy water runs along the floor, colours it, and grains settle (=lrg_liquid_matter_get_settling_speed()=: Ferguson and Church 2004, slower where there are many) until they lie as close as they can. Many grains thicken it (Krieger and Dougherty 1959).
 
 =lrg_liquid_particles_read_loads()= reads what each particle carries, =lrg_liquid_particles_get_totals()= adds it up (=LrgLiquidTotals=, =lrg_liquid_totals_copy()=, =lrg_liquid_totals_free()=, =lrg_liquid_totals_get_type()=).
 
@@ -106,7 +106,7 @@ Density, viscosity and tension follow (=lrg_liquid_at_temperature()=, [[file:liq
 | =lrg_liquid_flow_get_load()= | what is at a place (=LrgLiquidLoad=, =lrg_liquid_load_copy()=, =lrg_liquid_load_free()=, =lrg_liquid_load_get_type()=) |
 | =lrg_liquid_flow_get_totals()= | the books: what is there, and what left |
 
-All of it is saved with the level, and falls that become particles have it with them.
+A matter that is added again keeps the number it has, also the one a loaded flood gave it. All of it is saved with the level, what lies on dry floors too, and falls that become particles have it with them.
 
 ** In a level
 :PROPERTIES:
@@ -135,7 +135,7 @@ All of it is saved with the level, and falls that become particles have it with 
 :END:
 =LrgLiquidRenderer= gives every particle its colour: what light loses on its way through is added up, so honey is golden as a thread and dark amber in a jar. Mercury mirrors, and what is hotter than 800 K glows (=lrg_liquid_get_glow()=, Planck), by the temperature of what is in front. A flood has one colour, that of all of it stirred together.
 
-=lrg_path_tracer_add_liquid()= gives the liquid to the path tracer, as =lrg_path_tracer_add_world()= does by itself: a clear body for each family (=lrg_liquid_setup_material()=), and what differs from place to place in it as a cloud.
+=lrg_path_tracer_add_liquid()= gives the liquid to the path tracer, as =lrg_path_tracer_add_world()= does by itself: a clear body for each family (=lrg_liquid_setup_material()=), and what differs from place to place in it as a cloud, beside the smoke in the air (=lrg_path_tracer_set_smoke()=) and the clouds of other liquids.
 
 ** Checks
 :PROPERTIES:
