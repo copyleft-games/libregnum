@@ -258,7 +258,7 @@ Fitted: wood to balls of steel in cross-laminated spruce and pine (Sanborn et al
 - Sand stops a bullet a quarter too late. Snow, mud and clay are guesses.
 - A scar on a curved shape has no petals, and what broke out is measured from the plane that touches it there.
 
-*Cost*: an answer 3 us, for wood 10. A new scar 2 to 7 ms on another thread, 40 to 55 when a square metre has 100 of them and 60 to 220 with 400; old ones are drawn coarser, from 400 on the least of them go. The frame of the game has a fifth of a millisecond of it.
+*Cost*: an answer 3 us, for wood 10. A new scar 3 to 8 ms on another thread, 35 to 70 when a square metre has 100 of them and 60 to 290 with 400 (measured on a busy machine); old ones are drawn coarser, from 400 on the least of them go. The frame of the game has a fifth of a millisecond of it.
 
 [[file:../../../examples/one-bullet.c][=examples/one-bullet=]]: five materials, three thicknesses, one bullet; =--film= shows each at real speed, slowly, and sawn through.
 
