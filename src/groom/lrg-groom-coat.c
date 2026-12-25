@@ -9,6 +9,7 @@
 
 #include "lrg-groom-component-private.h"
 #include "lrg-groom-private.h"
+#include "lrg-groom-live-private.h"
 #include <raylib.h>
 #include "../scene/lrg-mesh-data-bytes-private.h"
 #include "../graphics/lrg-gpu-thread-private.h"
@@ -840,6 +841,105 @@ build_layer (LrgGroomCoat   *self,
 		}
 		_lrg_groom_paint (mesh, l->texture, barbs, shaft, random);
 	}
+	return mesh;
+}
+
+GroomCoatLayer *
+_lrg_groom_coat_peek_layer (LrgGroomCoat *self,
+                            guint         layer)
+{
+	return get_layer (self, layer);
+}
+
+/* as build_layer() lays them out */
+guint
+_lrg_groom_coat_get_units (LrgGroomCoat   *self,
+                           guint           layer,
+                           LrgGroomDetail  detail,
+                           guint         **out_vertices,
+                           gsize         **out_indices)
+{
+	GroomCoatLayer *l = get_layer (self, layer);
+	guint           n, segs, ring, i;
+
+	*out_vertices = NULL;
+	*out_indices = NULL;
+	if (l == NULL)
+		return 0;
+	n = l->n_strands;
+	if (l->kind == LRG_GROOM_KIND_FEATHERS)
+	{
+		g_autoptr(GPtrArray) protos = build_protos (l, detail);
+
+		*out_vertices = g_new0 (guint, n + 1);
+		*out_indices = g_new0 (gsize, n + 1);
+		for (i = 0; i < n; i++)
+		{
+			const LrgMeshData *proto = (const LrgMeshData *) g_ptr_array_index (protos, l->strands[i].variant);
+
+			(*out_vertices)[i + 1] = (*out_vertices)[i] + lrg_mesh_data_get_n_vertices (proto);
+			(*out_indices)[i + 1] = (*out_indices)[i] + (gsize) lrg_mesh_data_get_n_triangles (proto) * 3;
+		}
+		return n;
+	}
+	segs = l->n_points - 1;
+	ring = l->sides;
+	if (detail == LRG_GROOM_DETAIL_CARD)
+	{
+		n = (n + CARD_STRANDS - 1) / CARD_STRANDS;
+		segs = MIN (segs, CARD_SEGMENTS);
+		ring = 3;
+	}
+	else if (detail == LRG_GROOM_DETAIL_SIMPLE)
+	{
+		n = (n + SIMPLE_STRANDS - 1) / SIMPLE_STRANDS;
+		segs = MIN ((segs + 1) / 2, SIMPLE_SEGMENTS);
+		ring = 3;
+	}
+	*out_vertices = g_new0 (guint, n + 1);
+	*out_indices = g_new0 (gsize, n + 1);
+	for (i = 0; i <= n; i++)
+	{
+		(*out_vertices)[i] = i * (segs + 1) * ring;
+		(*out_indices)[i] = (gsize) i * segs * (detail == LRG_GROOM_DETAIL_CARD ? 12 : ring * 6);
+	}
+	return n;
+}
+
+LrgMeshData *
+lrg_groom_coat_layer_to_wet_mesh (LrgGroomCoat   *self,
+                                  guint           layer,
+                                  LrgGroomDetail  detail,
+                                  LrgCoatWater   *water)
+{
+	LrgMeshData       *mesh;
+	GroomLocks        *locks;
+	g_autofree guint  *vertices = NULL;
+	g_autofree gsize  *indices = NULL;
+	const gfloat      *uvs;
+	gfloat            *p, *n, *c;
+	guint              units, i;
+
+	g_return_val_if_fail (LRG_IS_GROOM_COAT (self), NULL);
+	g_return_val_if_fail (LRG_IS_COAT_WATER (water), NULL);
+	mesh = lrg_groom_coat_layer_to_mesh (self, layer, detail);
+	if (mesh == NULL || lrg_mesh_data_get_n_vertices (mesh) == 0)
+		return mesh;
+	units = _lrg_groom_coat_get_units (self, layer, detail, &vertices, &indices);
+	locks = _lrg_groom_locks_new (self, layer, units, water);
+	uvs = lrg_mesh_data_get_uvs (mesh, NULL);
+	p = lrg_mesh_data_edit_positions (mesh);
+	n = lrg_mesh_data_edit_normals (mesh);
+	c = lrg_mesh_data_edit_colors (mesh);
+	for (i = 0; i < units; i++)
+	{
+		const gsize v = vertices[i];
+		GroomWet    wet;
+
+		_lrg_groom_wet_at (water, locks->cell[i], &wet);
+		_lrg_groom_wet_strand (get_layer (self, layer), i, locks->lead[i], &wet, vertices[i + 1] - vertices[i], uvs + v * 2, p + v * 3, n + v * 3, c + v * 4);
+	}
+	_lrg_groom_locks_free (locks);
 	return mesh;
 }
 

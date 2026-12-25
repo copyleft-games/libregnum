@@ -111,6 +111,68 @@ void lrg_groom_component_get_sway (LrgGroomComponent *self,
                                    gfloat            *out);
 
 /**
+ * lrg_groom_component_set_water:
+ * @self: an #LrgGroomComponent
+ * @water: (nullable): where the coat is wet, on the skin it grew on; %NULL for a coat
+ *   that knows no water
+ *
+ * Draws the coat as wet as it is: darker, shining, in locks, lying down.  Only the
+ * strands of spots that look different are made anew and sent to the card.  Whoever
+ * made @water lets its time pass.  A `coat-water3d` beside it does both.
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_groom_component_set_water (LrgGroomComponent *self,
+                                    LrgCoatWater      *water);
+
+/**
+ * lrg_groom_component_get_water:
+ * @self: an #LrgGroomComponent
+ *
+ * Returns: (transfer none) (nullable): where the coat is wet
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+LrgCoatWater * lrg_groom_component_get_water (LrgGroomComponent *self);
+
+/**
+ * lrg_groom_component_set_patch:
+ * @self: an #LrgGroomComponent
+ * @coat: the same strands as those of its coat, changed near @center
+ * @center: (array fixed-size=3): where on the skin
+ * @radius: how far from there the roots of what changed are
+ *
+ * Takes over another coat of which only a patch is different, for shears and combs that
+ * work while the game runs, and sends no more than that patch to the card.  The first
+ * time the whole coat is laid out for it.
+ *
+ * Returns: %FALSE when @coat does not have the same layers and strands; then nothing is
+ *   changed, and lrg_groom_component_set_coat() is what is needed
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_groom_component_set_patch (LrgGroomComponent *self,
+                                        LrgGroomCoat      *coat,
+                                        const gfloat      *center,
+                                        gfloat             radius);
+
+/**
+ * lrg_groom_component_get_sent:
+ * @self: an #LrgGroomComponent
+ * @whole: (out) (optional): bytes the whole coat takes there, in the details drawn so far
+ *
+ * Returns: bytes sent to the card since the last time this was asked, for what changed
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gsize lrg_groom_component_get_sent (LrgGroomComponent *self,
+                                    gsize             *whole);
+
+/**
  * lrg_groom_component_select_detail:
  * @self: an #LrgGroomComponent
  * @distance: distance from the eye to the entity

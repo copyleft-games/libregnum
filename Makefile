@@ -777,6 +777,7 @@ PUBLIC_HEADERS := \
 	src/groom/lrg-groom-coat.h \
 	src/groom/lrg-groom.h \
 	src/groom/lrg-groom-component.h \
+	src/groom/lrg-coat-water-component.h \
 	src/scripting/lrg-scripting.h \
 	src/scripting/lrg-scripting-manager.h \
 	src/scripting/lrg-script-module.h \
@@ -2044,8 +2045,10 @@ SOURCES := \
 	src/groom/lrg-groom-layer.c \
 	src/groom/lrg-groom-grow.c \
 	src/groom/lrg-groom-coat.c \
+	src/groom/lrg-groom-live.c \
 	src/groom/lrg-groom.c \
 	src/groom/lrg-groom-component.c \
+	src/groom/lrg-coat-water-component.c \
 	src/scripting/lrg-scripting.c \
 	src/scripting/lrg-scriptable.c \
 	src/scripting/lrg-scripting-manager.c \
