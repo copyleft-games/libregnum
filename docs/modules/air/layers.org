@@ -233,7 +233,7 @@ The room fires are those of table A-1 of NBSIR 82-2520: a gas burner in the midd
 - Nothing condenses and nothing freezes out, as in the gas.
 - The exchange through an opening is that of a steady flow: a doorway that is opened does not swing.
 - A flame runs through the layers that can burn, but what it does to the pressure is only its heat; detonations are not this.
-- A saved game and a host keep what a room holds, not how it is spread over its height: on loading, the masses are those of the file and the shape of the profile is the one the layers had (=lrg_air_layers_take_from_gas()=), which for a level that has just begun is an even room.
+- A saved game keeps the layers of each room, a host sends only what a room holds: at a guest the masses are those of the host and the shape of the profile is the one its own layers had (=lrg_air_layers_take_from_gas()=), which for a level that has just begun is an even room. When a game chooses another quality of =air3d= while it runs, rooms are even afterwards too.
 - The box of detailed air ([[file:smoke.org][LrgAirSmoke]]) carries heat and soot, not the other gases: it takes the air of the layers at its ring and gives its soot and heat back at the height they came out at, but propane that reaches the box is only in the layers, not in its cells.
 - Gas that pours into a room through a flat opening arrives at its neutral level in one step. With layers of 0.6 m that is near enough for a cellar, but a room cannot show a front that creeps down over it.
 

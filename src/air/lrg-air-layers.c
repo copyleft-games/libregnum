@@ -2441,6 +2441,107 @@ _lrg_air_layer_state_new (LrgAirLayers *self)
 	return state;
 }
 
+guint
+_lrg_air_layers_get_profile (LrgAirLayers *self,
+                             guint         room,
+                             gfloat       *out)
+{
+	const Room *found = room_of (self, room);
+	guint       i;
+	guint       s;
+
+	for (i = 0; found != NULL && i < found->n; i++)
+	{
+		const Layer *layer = layer_of (self, found, i);
+		gfloat      *v = out + i * AIR_PROFILE_FLOATS;
+
+		v[0] = (gfloat) layer->low;
+		v[1] = (gfloat) layer->high;
+		v[2] = (gfloat) layer->temperature;
+		for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+			v[3u + s] = (gfloat) (layer->volume > 0.0 ? layer->mass[s] / layer->volume : 0.0);
+	}
+	return found != NULL ? found->n : 0;
+}
+
+gboolean
+_lrg_air_layers_set_profile (LrgAirLayers *self,
+                             guint         room,
+                             const gfloat *numbers,
+                             guint         n)
+{
+	Room   *found = room_of (self, room);
+	gdouble had[LRG_AIR_N_SPECIES];
+	gdouble has[LRG_AIR_N_SPECIES];
+	gdouble was;
+	gdouble now;
+	guint   i;
+	guint   k;
+	guint   s;
+
+	if (found == NULL || found->n == 0 || n == 0 || n > MOST_LAYERS)
+		return FALSE;
+	/* a file may be damaged */
+	for (k = 0; k < n; k++)
+	{
+		const gfloat *v = numbers + k * AIR_PROFILE_FLOATS;
+
+		if (!(v[1] >= v[0]) || !(v[2] >= 2.7f && v[2] <= (gfloat) HOTTEST))
+			return FALSE;
+		for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+			if (!(v[3u + s] >= 0.0f && v[3u + s] <= 1e3f))
+				return FALSE;
+	}
+	sum_layers (self->layers, had, &was);
+	for (i = 0; i < found->n; i++)
+	{
+		Layer        *layer = layer_of (self, found, i);
+		const gdouble middle = 0.5 * (layer->low + layer->high);
+		gdouble       temperature = 0.0;
+		gdouble       all = 0.0;
+		gdouble       nearest = G_MAXDOUBLE;
+		guint         best = 0;
+
+		memset (layer->mass, 0, sizeof layer->mass);
+		/* each that reaches into it by as much as it does, or the nearest one */
+		for (k = 0; k <= n; k++)
+		{
+			const gfloat *v = numbers + (k < n ? k : best) * AIR_PROFILE_FLOATS;
+			gdouble       part = MAX (MIN (layer->high, (gdouble) v[1]) - MAX (layer->low, (gdouble) v[0]), 0.0);
+
+			if (k < n)
+			{
+				const gdouble apart = fabs (0.5 * ((gdouble) v[0] + (gdouble) v[1]) - middle);
+
+				if (apart < nearest)
+				{
+					nearest = apart;
+					best = k;
+				}
+			}
+			else if (all > 0.0)
+				break;
+			else
+				part = 1.0;
+			for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+				layer->mass[s] += part * (gdouble) v[3u + s];
+			temperature += part * (gdouble) v[2];
+			all += part;
+		}
+		for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+			layer->mass[s] *= layer->volume / all;
+		layer->energy = _lrg_air_energy_of (layer->mass, temperature / all);
+	}
+	found->n_hot = 0;
+	match_gas (self, found);
+	/* that is no loss of ours */
+	sum_layers (self->layers, has, &now);
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		self->lost_mass[s] += had[s] - has[s];
+	self->lost_energy += was - now;
+	return TRUE;
+}
+
 void
 _lrg_air_layer_state_free (AirLayerState *self)
 {

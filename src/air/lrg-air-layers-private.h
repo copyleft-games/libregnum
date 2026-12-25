@@ -35,6 +35,20 @@ G_GNUC_INTERNAL gboolean        _lrg_air_layer_state_at   (const AirLayerState *
                                                            gfloat               height,
                                                            LrgAirSample        *out);
 
+/* The layers of a room for a saved game, AIR_PROFILE_FLOATS each from the floor up:
+ * their lower and upper height, kelvin and kg/m3 of each species.  @out has room for
+ * LRG_AIR_MOST_LAYERS of them; returns how many there are. */
+#define AIR_PROFILE_FLOATS (3u + LRG_AIR_N_SPECIES)
+G_GNUC_INTERNAL guint           _lrg_air_layers_get_profile (LrgAirLayers      *self,
+                                                             guint              room,
+                                                             gfloat            *out);
+/* Layers the room like that.  It keeps what the gas has for it.  FALSE when those are
+ * no layers. */
+G_GNUC_INTERNAL gboolean        _lrg_air_layers_set_profile (LrgAirLayers      *self,
+                                                             guint              room,
+                                                             const gfloat      *numbers,
+                                                             guint              n);
+
 /* Something that moves through a room leaves a wake, and that mixes the layers
  * it goes through: LrgAirFlow says so for every mover of a step. */
 G_GNUC_INTERNAL void            _lrg_air_layers_wake      (LrgAirLayers        *self,
