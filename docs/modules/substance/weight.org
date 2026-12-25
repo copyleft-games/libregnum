@@ -254,7 +254,7 @@ The first four and =shelf3d= need =weight= on. A shelf bends as a beam does (Eul
 :PROPERTIES:
 :CUSTOM_ID: weight-editor
 :END:
-The panel /Weight/ (=LrgEditorWeightPanel=, =View > Panels=, action =weight.show-panel=) shows for the selected thing what it weighs and why: parts, layers, volumes, water, fillings and warnings, also while =weight= is off, which it then says. Below are the switches of the level and of the project (=lrg_editor_weight_panel_set_switch()=, =lrg_editor_weight_panel_get_switch()=); those of the level can be undone, those of the project are written to =project.ryaml= (=lrg_project_set_material_parts()=, =lrg_project_get_material_parts()=).
+The panel /Weight/ (=LrgEditorWeightPanel=, =View > Panels=, action =weight.show-panel=) shows for the selected thing what it weighs and why: parts, layers, volumes, water, fillings and warnings, also while =weight= is off, which it then says. Below are the switches of the level and of the project (=lrg_editor_weight_panel_set_switch()=, =lrg_editor_weight_panel_get_switch()=; =lrg_editor_weight_panel_new()=, =lrg_editor_weight_panel_get_mass()=, =lrg_editor_weight_panel_get_lines()= and =lrg_editor_weight_panel_get_advice()= for tools); those of the level can be undone, those of the project are written to =project.ryaml= (=lrg_project_set_material_parts()=, =lrg_project_get_material_parts()=).
 
 ** What it costs
 :PROPERTIES:
