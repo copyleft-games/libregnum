@@ -117,7 +117,7 @@ lrg_handling_get_lift_limit (gdouble reach,
 	const gdouble d = MAX (fabs (distance), 0.25);
 	const gdouble a = fabs (turn);
 
-	if (!isfinite (h + height + d + a) || h > 0.63 || height < 0.0 || height > 1.75 || d > 1.75 || a > 135.0)
+	if (!isfinite (reach + height + distance + turn) || h > 0.63 || height < 0.0 || height > 1.75 || d > 1.75 || a > 135.0)
 		return 0.0;
 	return 23.0 * (0.25 / h) * (1.0 - 0.3 * fabs (height - 0.75)) * (0.82 + 0.045 / d) * (1.0 - 0.0032 * a);
 }

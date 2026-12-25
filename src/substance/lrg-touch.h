@@ -305,6 +305,30 @@ void lrg_touches_set_body (LrgTouches         *self,
                            gdouble             radius);
 
 /**
+ * lrg_touches_set_body_layers:
+ * @self: an #LrgTouches
+ * @body: a body
+ * @layers: what it is made of; the outermost is what touches
+ * @temperature: kelvin
+ * @water: 0 dry, 1 a film of water on it
+ * @ice: 0 none, 1 ice all over it
+ *
+ * lrg_touches_set_body() with what lrg_touch_side_init() says.  Two bodies of
+ * materials of the library have the friction the library has for the pair.
+ *
+ * Returns: %FALSE when not even its friction is known: it then touches as before
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_touches_set_body_layers (LrgTouches *self,
+                                      guint       body,
+                                      LrgLayers  *layers,
+                                      gdouble     temperature,
+                                      gdouble     water,
+                                      gdouble     ice);
+
+/**
  * lrg_touches_get_body:
  * @self: an #LrgTouches
  * @body: a body

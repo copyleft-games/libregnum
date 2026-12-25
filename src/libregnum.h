@@ -718,6 +718,7 @@
 #include "substance/lrg-touch.h"
 #include "substance/lrg-filling.h"
 #include "substance/lrg-handling.h"
+#include "substance/lrg-weight-component.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"

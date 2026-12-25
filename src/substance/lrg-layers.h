@@ -73,15 +73,16 @@ typedef gpointer (*LrgSubstanceFindFunc) (const gchar *name,
 /**
  * lrg_layers_set_finder:
  * @find: (scope notified) (closure user_data) (destroy destroy) (nullable): finds
- *   materials by name; %NULL for the way it was
+ *   materials by name; %NULL for the library alone
  * @ask: (scope forever) (nullable): asks what @find has found
  * @release: (scope async) (nullable): lets go of what @find has found
  * @user_data: given to @find
  * @destroy: (nullable): frees @user_data
  *
- * Where the materials come from that layers name.  Lists that are there already
- * look again.  Names nobody knows are tried as liquids, of which the density is
- * known.  For the main thread.
+ * Another place where the materials come from that layers name, asked before the
+ * default #LrgSubstanceLibrary.  Lists that are there already look again.  Names
+ * neither knows are tried as liquids, of which the density is known.  For the main
+ * thread.
  *
  * Since: 0.36
  */
@@ -267,6 +268,19 @@ gdouble lrg_layers_get_wall (LrgLayers *self);
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_layers_is_known (LrgLayers *self,
                               guint      layer);
+
+/**
+ * lrg_layers_get_substance:
+ * @self: an #LrgLayers
+ * @layer: 0 is the outermost
+ *
+ * Returns: (transfer none) (nullable): its material when it is one of the library
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSubstance * lrg_layers_get_substance (LrgLayers *self,
+                                         guint      layer);
 
 /**
  * lrg_layers_ask:

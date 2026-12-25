@@ -222,6 +222,7 @@ TEST_SOURCES := \
 	test-ocean-api.c \
 	test-weight.c \
 	test-weight-bodies.c \
+	test-weight-level.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-studio-api.c \

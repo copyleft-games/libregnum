@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "lrg-layers.h"
+#include "lrg-substance-library.h"
 #include "../liquid/lrg-liquid.h"
 
 #define MAX_LAYERS (64u)
@@ -102,6 +103,17 @@ look_up (Layer *layer)
 		{
 			layer->ask = finder.ask;
 			layer->destroy = finder.release;
+			return;
+		}
+	}
+	{
+		LrgSubstance *substance = lrg_substance_library_get (lrg_substance_library_get_default (), layer->name, NULL);
+
+		if (substance != NULL)
+		{
+			layer->substance = g_object_ref (substance);
+			layer->ask = lrg_substance_ask;
+			layer->destroy = g_object_unref;
 			return;
 		}
 	}
@@ -368,6 +380,20 @@ lrg_layers_is_known (LrgLayers *self,
 		return FALSE;
 	look_up (l);
 	return l->ask != NULL;
+}
+
+LrgSubstance *
+lrg_layers_get_substance (LrgLayers *self,
+                          guint      layer)
+{
+	Layer *l;
+
+	g_return_val_if_fail (self != NULL, NULL);
+	l = get_layer (self, layer);
+	if (l == NULL)
+		return NULL;
+	look_up (l);
+	return l->ask == lrg_substance_ask ? l->substance : NULL;
 }
 
 gdouble

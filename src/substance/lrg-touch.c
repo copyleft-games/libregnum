@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "lrg-touch.h"
+#include "lrg-substance-library.h"
 
 #define ICE_FRICTION (0.05)
 
@@ -251,6 +252,8 @@ typedef struct
 	gdouble      radius;     /* of a ball that touches as it does */
 	gboolean     round;      /* it can roll */
 	guint        version;
+	LrgSubstance *substance; /* of the library, or NULL */
+	gdouble      temperature;
 } Known;
 
 typedef struct
@@ -275,6 +278,13 @@ struct _LrgTouches
 G_DEFINE_FINAL_TYPE (LrgTouches, lrg_touches, G_TYPE_OBJECT)
 
 static void
+free_known (gpointer data)
+{
+	g_clear_object (&((Known *) data)->substance);
+	g_free (data);
+}
+
+static void
 lrg_touches_finalize (GObject *object)
 {
 	LrgTouches *self = LRG_TOUCHES (object);
@@ -293,7 +303,7 @@ lrg_touches_class_init (LrgTouchesClass *klass)
 static void
 lrg_touches_init (LrgTouches *self)
 {
-	self->bodies = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
+	self->bodies = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, free_known);
 	self->pairs = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
 }
 
@@ -324,6 +334,21 @@ find_pair (LrgTouches *self,
 	pair->a = ka->version;
 	pair->b = kb->version;
 	lrg_touch_init (&pair->touch, &ka->side, &kb->side);
+	if (ka->substance != NULL && kb->substance != NULL && !(ka->side.ice > 0.0) && !(kb->side.ice > 0.0))
+	{
+		/* measured pairs, and what water does to them */
+		g_autoptr(LrgSubstancePair) two = lrg_substance_library_get_pair (lrg_substance_library_get_default (), ka->substance, kb->substance);
+		const gdouble               wet = MAX (ka->side.water, kb->side.water);
+		const gdouble               warm = 0.5 * (ka->temperature + kb->temperature);
+		const gdouble               slides = two != NULL ? lrg_substance_pair_get_friction (two, wet, warm) : NAN;
+		const gdouble               holds = two != NULL ? lrg_substance_pair_get_friction_at_rest (two, wet, warm) : NAN;
+
+		if (slides >= 0.0 && isfinite (slides))
+		{
+			pair->touch.friction = slides;
+			pair->touch.friction_at_rest = holds >= slides && isfinite (holds) ? holds : slides;
+		}
+	}
 	curve = (ka->radius > 0.0 ? 1.0 / ka->radius : 0.0) + (kb->radius > 0.0 ? 1.0 / kb->radius : 0.0);
 	pair->radius = curve > 0.0 ? 1.0 / curve : 0.0;
 	pair->rolls = ka->round ? ka->radius : 0.0;
@@ -448,6 +473,35 @@ lrg_touches_set_body (LrgTouches         *self,
 	if (radius > 0.0 && isfinite (radius))
 		known->radius = radius;
 	g_hash_table_replace (self->bodies, GUINT_TO_POINTER (body), known);
+}
+
+gboolean
+lrg_touches_set_body_layers (LrgTouches *self,
+                             guint       body,
+                             LrgLayers  *layers,
+                             gdouble     temperature,
+                             gdouble     water,
+                             gdouble     ice)
+{
+	LrgTouchSide  side;
+	LrgSubstance *substance;
+
+	g_return_val_if_fail (LRG_IS_TOUCHES (self) && layers != NULL, FALSE);
+	if (!lrg_touch_side_init (&side, layers, temperature, water, ice))
+	{
+		lrg_touches_set_body (self, body, NULL, 0.0);
+		return FALSE;
+	}
+	lrg_touches_set_body (self, body, &side, 0.0);
+	substance = lrg_layers_get_substance (layers, 0);
+	if (substance != NULL)
+	{
+		Known *known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (body));
+
+		known->substance = g_object_ref (substance);
+		known->temperature = isfinite (temperature) ? temperature : 293.15;
+	}
+	return TRUE;
 }
 
 const LrgTouchSide *
