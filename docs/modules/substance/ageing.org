@@ -71,7 +71,7 @@ plate.look(5 * Libregnum.YEAR)
 :PROPERTIES:
 :CUSTOM_ID: ageing-level
 :END:
-An =ageing3d= has =material=, =thickness=, =faces=, =climate=, =years=, =years-per-second=, =coat=, =coat-thickness=, =area= (0: its largest side), =fall= ([[file:heating.org::#heating-level][for heat]]) and =tints=. The editor has rows and presets for all of them. What it has been through is in the saves of the game. What it does to the things beside it are choices of their own, each off until somebody says so:
+An =ageing3d= has =material=, =thickness=, =faces=, =climate=, =years=, =years-per-second=, =coat=, =coat-thickness=, =area= (0: its largest side), =fall= ([[file:heating.org::#heating-level][for heat]]) and =tints=. Beside a =weight3d= it needs no =material= and no =thickness=: it is then of the layer that bears of what =made-of= says. The editor has rows and presets for all of them. What it has been through is in the saves of the game. What it does to the things beside it are choices of their own, each off until somebody says so:
 
 | Setting of =decay= | With 1 |
 |--------------------+--------|

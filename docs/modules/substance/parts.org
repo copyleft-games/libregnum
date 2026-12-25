@@ -52,6 +52,8 @@ nodes:
 - =on=, =off= or a factor; ={ }= holds a factor and settings, and switches on unless it says =on: off= or =on: unsaid=.
 - =materials: on= is all of them; =all= stands for those not named beside it: ={ all: on, decay: off }=.
 - A name nobody knows is kept, and the log says which there are.
+- A level goes by the =project.ryaml= in its folder or above it, else by that of the game, else by that in the pack a game was handed out in. The blocks =weight:=, =condition:= and =failure:= beside =materials:= hold constants and switch nothing on; they are read from the same file.
+- =lrg_world3d_clear()= ends what the last level said, and what its things went through; what code said stays.
 
 ** In the editor
 :PROPERTIES:
