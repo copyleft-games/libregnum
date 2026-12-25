@@ -3,7 +3,7 @@
 :CUSTOM_ID: substance-straps
 :END:
 #+begin_quote
-*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance > Straps
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Straps
 #+end_quote
 
 What bears a load by being pulled: it stretches, sags, hums, frays strand by strand, snaps and whips back. Since 0.36. =LrgRope= stays what it is: a rope that only hangs.
@@ -46,7 +46,7 @@ main (void)
 :PROPERTIES:
 :CUSTOM_ID: substance-strap3d
 :END:
-=strap3d= (=LrgStrapComponent=) goes from a point of its body to one of the target, or of the level. Put it on an empty entity below the body, with a =mesh-renderer= beside it, and it draws itself: a band, narrower and with loose threads where it is frayed.
+=strap3d= (=LrgStrapComponent=) goes from a point of its body to one of the target, or of the level. It pulls once =straps= is [[file:parts.org][switched on]]. Put it on an empty entity below the body, with a =mesh-renderer= beside it, and it draws itself: a band, narrower and with loose threads where it is frayed.
 
 | Property | Default | |
 |----------+---------+-|
@@ -55,6 +55,8 @@ main (void)
 | =from-x= ..., =to-x= ... | | on its own body, and on the other |
 | =width=, =thickness= | 0.05, 0.0025 | the same for a round one |
 | =stiffness-share=, =strength-share=, =mass-share= | 0.4, 0.4, 0.7 | by those of solid material; wire rope 0.35, 0.5, 0.6 |
+| =over-guid= | | what it goes over on its way: a crate on a deck, a drum, a log |
+| =edge-radius= | 0.005 | how round the edges there are |
 | =length=, =preload= | 0, 0 | 0: wound in until it pulls with the preload |
 | =frayed=, =frayed-at= | 0, 0.5 | share of its strands, place |
 | =shaking=, =shaking-low=, =shaking-high= | 0, 20, 90 | an engine under the deck, m/s^2 and Hz |
@@ -64,6 +66,14 @@ main (void)
 | =tension=, =whole= | | to be read |
 
 Signal: =snapped=. It is saved. =examples/making --scene straps= is a crate of two tonnes on four of them.
+
+** Over a thing
+:PROPERTIES:
+:CUSTOM_ID: substance-straps-over
+:END:
+With =over-guid= both ends may be at the deck and the strap goes over the crate: the shortest way round it on the upper side, in the plane of its two ends (=lrg_strap_find_way()=, =lrg_strap_set_bends()=, =lrg_strap_get_way()=). It presses the thing down where it bends. The thing may have any convex shape.
+
+An edge saws at it while the strap slides there, a little with each pull and each hum: Archard's law, with the pressure of a band round an edge (=lrg_strap_set_edge()=). A sharp edge of steel is through a cargo strap in some minutes on the road, a round one never. How hard the edge is comes from the =weight3d= of the thing. How much a sharp edge cuts is of the usual size for something hard on a plastic; that it falls with the square of the radius is a guess, and =sawing= turns it up or down.
 
 ** Cost
 :PROPERTIES:
@@ -75,6 +85,7 @@ On one core of a laptop, for a picture of 1/60 s: a lively strap of 2 m 0.35 ms,
 :PROPERTIES:
 :CUSTOM_ID: substance-straps-limits
 :END:
-- One weak place each. A strap does not saw itself through on an edge; call =lrg_strap_cut()=.
-- It lies on boxes, not on other shapes, and not on other straps; bent round an edge it pulls straight from end to end.
+- One weak place each: the deepest of several cuts counts.
+- It pulls with one force on all of its length: that a strap sticks to the crate it lies on, and is slacker behind it, is not counted.
+- It does not lie on other straps, nor on what is hollow; a mesh or a heightfield is not gone over.
 - The swish of an end that flies is not heard. Chains are ropes: no links are seen.

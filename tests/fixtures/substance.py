@@ -60,3 +60,20 @@ assert plant.get_share("tree", -1.0) > 0.9
 assert plant.get_name(-1.0) == "oak"
 assert "magnet" in calls and "grow" in calls
 substance_done = True
+
+# the switches, for the game, and a list of layers with all that follows from it
+parts = Lrg.SubstanceParts.get_default()
+assert not Lrg.Substance.part_is_on(None, "joints")
+assert parts.set_text("joints, loose: { angle: 0.9 }")
+assert Lrg.Substance.part_is_on(None, "joints") and not Lrg.Substance.part_is_on(None, "straps")
+door = Lrg.Stuff.find("oak 4 mm, mineral-wool 32 mm, oak 4 mm")
+assert 100.0 < door.ask("density") < 250.0
+
+sand = Lrg.Heap.new(Lrg.Stuff.find("sand"), 41, 41, 0.05)
+sand.pour(0.0, 0.0, 0.1, 200.0)
+while sand.step(0.1):
+    pass
+assert 0.3 < sand.get_height(0.0, 0.0) < 0.5
+assert sand.press(0.0, 0.0, 0.1, 0.1, 0.0, 3000.0) > 0.0
+parts.set_text("")
+substance_done = "all"

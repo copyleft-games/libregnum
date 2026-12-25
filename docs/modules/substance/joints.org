@@ -3,7 +3,7 @@
 :CUSTOM_ID: substance-joints
 :END:
 #+begin_quote
-*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance > Joints
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Joints
 #+end_quote
 
 Glue, welds, nails, screws, bolts, rivets, mortar, seams, knots, ice: things mostly fail there. Since 0.36.
@@ -19,15 +19,23 @@ Glue, welds, nails, screws, bolts, rivets, mortar, seams, knots, ice: things mos
 :END:
 | Law | Numbers | From |
 |-----+---------+------|
-| =nail=, =screw=, =bolt=, =rivet= | =diameter=, =length=, =head=, =washer=, =drilled= | Eurocode 5: Johansen's ways to bend and tear out, bearing by density and angle, screws pulled out (8.38); Eurocode 3, table 3.4 between metals; nails pulled out by the Wood Handbook, eq. 8-1 |
+| =nail=, =screw=, =bolt=, =rivet= | =diameter=, =length=, =head=, =washer=, =drilled=, =hole=, =edge-distance=, =end-distance=, =depth= | Eurocode 5: Johansen's ways to bend and tear out, bearing by density and angle, screws pulled out (8.38); Eurocode 3, table 3.4 between metals; nails pulled out by the Wood Handbook, eq. 8-1 |
 | =weld= | =throat= | Eurocode 3-1-8, 4.5.3.2, by direction; or the plate beside it |
 | =glue= | =layer=, =overlap=, =covers= | Volkersen (1938) for how unevenly it bears; or the face it sticks to |
-| =mortar= | =friction=, =layer= | Eurocode 6, 3.6.2: what lies on it helps |
-| =seam= | =stitches= (a metre), =diameter=, =needle=, =rows= | ASTM D6193, or the cloth beside the holes |
+| =mortar= | =bond=, =friction=, =layer= | Eurocode 6, 3.6.2: what lies on it helps |
+| =seam= | =stitches= (a metre), =diameter=, =needle=, =rows= | stitches x thread x 1.5 (Coats), or the cloth beside the holes |
 | =knot= | =diameter=, =efficiency= | 0.65 of the rope unless said |
 | =ice= | =layer= | Meuler et al. (2010), by the contact angle of water; nothing at 0 degrees Celsius |
 
-Safety factors are left out: this is what holds, not what may be built. Which formula counts is decided by numbers: something is fibrous when it is less than half as strong across, and it yields when it strains by more than a hundredth. =quality= below 1 is bad work. Files are short:
+Safety factors are left out: this is what holds, not what may be built. Which formula counts is decided by numbers: something is fibrous when it is less than half as strong across, and it yields when it strains by more than a hundredth. =quality= below 1 is bad work. What nail, thread and glue themselves are made of is in the library: =nail-wire=, =screw-steel=, =bolt-steel=, =rivet-steel=, =weld-metal=, =wood-glue=, =mortar=, =polyester-yarn=, =ice=.
+
+Wood asks for more than strength:
+
+- /It splits./ Nails too near to each other along the grain, to the end or to the edge, and nails without a hole in thin boards: Eurocode 5, tables 8.1 and 8.2, 8.4 and 8.18. Below those distances the code allows nothing; here strength goes down with the distance, as the American code has it (from memory). Then it is =splits along the grain=, at once and without bending.
+- /It gets wet./ Nails bear a quarter less sideways in wet wood; and when it has dried again a smooth nail comes out with a quarter of its pull (Wood Handbook 2010, pages 8-8 and 8-3). Screws do not mind. White glue is down to a fifth (EN 204, D3).
+- /It rots./ =lrg_fastened_set_rot()=.
+
+Files are short:
 
 #+begin_src yaml
 type: fastening
@@ -72,22 +80,30 @@ main (void)
 - *Rust.* =lrg_fastened_set_state()= takes what is gone from both parts and from the nail; =fastening3d= asks for it by itself.
 - *Sound.* =lrg_fastened_make_sound()= is an =LrgAirPulse= of what happened since the last call: the force that is let go, on the plate it is fastened to (=LrgSoundingPlate=).
 
-Between pieces of a structure: give the bond of an =LrgStressSolver= (that of an =LrgDestructibleMesh=, =lrg_destructible_mesh_get_stress_solver()=) a joint, solve, call =lrg_fastened_load_bond()= for each, and again until nothing lets go.
+- *Blows.* Nails that bend take energy out of a blow. =lrg_fastened_get_limits()= is what the joint holds with while all of it yields, =lrg_fastened_slide()= moves it by so much, and =lrg_fastened_get_work()= is what that has taken so far. =fastening3d= does so by itself: a block of 40 kg that is struck to 1.5 m/s bends its four nails by 8 mm and stops; at 4 m/s it tears them off and flies on with 3.5 m/s.
+
+** Structures and buildings
+:PROPERTIES:
+:CUSTOM_ID: substance-joinery
+:END:
+=LrgJoinery= holds the parts of a structure (=lrg_joinery_new()= for an =LrgStressSolver=) or of a building (=lrg_joinery_new_for_mesh()= for an =LrgDestructibleMesh=) by joints, in the place of bonds that are as strong as the parts. =lrg_joinery_join_parts()= nails, bolts or glues one part to another wherever they touch; =lrg_joinery_set_joint()= does it for one bond, =lrg_joinery_get_joint()= gives it back. =lrg_joinery_step()= works out what each bears and lets go what is too weak, until nothing lets go any more: the load goes over to those that are left. What hangs on nothing then falls as other pieces do. The signal =gave= tells where. =lrg_joinery_get_left()=, =lrg_joinery_get_load()=. By hand it is =lrg_fastened_load_bond()= for each bond after each =lrg_stress_solver_solve()=.
 
 ** In a level
 :PROPERTIES:
 :CUSTOM_ID: substance-fastening3d
 :END:
-=fastening3d= (=LrgFasteningComponent=) sits on the body under the heads.
+=fastening3d= (=LrgFasteningComponent=) sits on the body under the heads. It holds once =joints= is [[file:parts.org][switched on]].
 
 | Property | Default | |
 |----------+---------+-|
 | =law=, =file-path= | nail | the kind, or a =.fastening.yaml= |
 | =target-guid= | | the other body; empty: the level |
-| =near-material=, =far-material= | | names; softwood when nobody knows them |
+| =near-material=, =far-material= | | names or lists of layers; empty: what =weight3d= says, else pine |
 | =anchor-x= ..., =axis-x= ... | 0; 0 -1 0 | the middle of it, and the way nails go |
 | =columns=, =rows=, =width=, =height= | 2, 2, 0.1, 0.1 | |
 | =near-thickness=, =far-thickness=, =diameter=, =length= | 0.02, 0.05, usual | metres |
+| =hole= | 0 | a bolt in a hole that is wider goes to and fro in it before it bears |
+| =edge-distance=, =end-distance= | 0 | metres to the edge and the end of the wood; 0: far enough |
 | =grain-near=, =grain-far=, =into-end= | 0, 0, no | degrees against the columns; into the end of a board |
 | =time-scale= | 1 | how fast it ages |
 | =load=, =left= | | to be read |
@@ -100,10 +116,28 @@ Signals: =gave= (how many let go) and =broken=. What slips moves the two apart, 
 :END:
 Three planks that lie loose on each other are three times as stiff as one; glued, 27 times. =LrgJoinedBeam= is anything between: layers that slip on each other (=lrg_joined_beam_add_plank()=, =lrg_joined_beam_set_fastening()=), under a load that may move and grow (=lrg_joined_beam_set_load()=, =lrg_joined_beam_step()=). It is exact for loose and glued stacks and within a hundredth of Eurocode 5's annex B between them. Nails near the ends bear most, yield, creep, and hand on; planks tear at their pulled side. =examples/making --scene planks= shows three of them.
 
+** Speed
+:PROPERTIES:
+:CUSTOM_ID: substance-joints-cost
+:END:
+One core, for a step of 1/60 s, on a machine that also did other things:
+
+| | ms |
+|-+----|
+| 400 boards that lie on nothing and are held by nothing | 1.9 |
+| the same, each held by four nails | 2.4 |
+| a strap of 2 m that swings, straight or over a crate | 0.32 |
+| a loaf of 40 cells, for a tenth of a second of its time | 0.17 |
+| a heap of 101 x 101 columns that slides; at rest nothing | 0.18 |
+| one foot that presses it in | 0.006 |
+| 20 crates that lie in it, with their contacts | 2 to 3 |
+| joints that are switched off | nothing but the look at the switch |
+
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: substance-joints-limits
 :END:
-- Between the bodies of a level a joint is stiff until it slips; the energy that yielding nails take out of a blow is not in it.
-- Edge distances and the splitting of a board by a row of nails are not looked at.
-- The stiffness of bolts between metals, the slip a nail is pulled out by, and =loosens= are guesses.
+- A blow that twists a joint is taken only as far as it moves its middle.
+- The nails of one joint are in one grid. A beam deeper than one grid of nails is several joints.
+- That strength goes down with the distance to the edge is from memory of the American code (NDS); the stiffness of bolts between metals, the slip a nail is pulled out by, and =loosens= are guesses.
+- Bolts are not drawn tight: they do not hold by friction.

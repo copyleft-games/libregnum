@@ -130,7 +130,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Beads and liquids that cling started (=materials/drops=); soaking waits for phase 0 |
 | 5 Time and heat | Started (=materials/time=) |
-| 6 Direction, joints, change | [[file:../modules/substance/grain.org][Grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]] (=materials/make=); to be joined with =LrgSubstance= and =LrgCondition=; loose stuff later |
+| 6 Direction, joints, change | [[file:../modules/substance/grain.org][Grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]]: a first piece (=materials/make2=); joined with the library, with weight and with conditions |
 | 3, 7 | Not begun |
 
 * Phase 1, as it is

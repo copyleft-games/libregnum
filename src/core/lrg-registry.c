@@ -91,6 +91,7 @@
 #include "../depth/lrg-hull-component.h"
 #include "../depth/lrg-hull-mount-component.h"
 #include "../substance/lrg-change-component.h"
+#include "../substance/lrg-heap-component.h"
 #include "../substance/lrg-fastening-component.h"
 #include "../substance/lrg-strap-component.h"
 #include "../depth/lrg-sea-column-component.h"

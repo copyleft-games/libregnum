@@ -3,7 +3,7 @@
 :CUSTOM_ID: substance-change
 :END:
 #+begin_quote
-*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance > Change
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Change
 #+end_quote
 
 Dough becomes bread, wet concrete stone, clay brick, soft steel hard and then tough, sugar caramel, ore iron and slag; and burnt, cracked, burst or brittle when it is done wrong. A rule is a file. Since 0.36.
@@ -30,14 +30,16 @@ A number may be a curve: ={ by: temperature, points: [[300, 1.0], [900, 0.2]] }=
 
 | Law | Numbers | What it says |
 |-----+---------+--------------|
-| =arrhenius= | =rate= (1/s) at the temperature =at=, or =factor=; =energy= (J/mol), =order= 1 or 2, =waits=, =needs-water=, =most-water= | heat and time; order 2 is the maturity law of concrete |
+| =arrhenius= | =rate= (1/s) at the temperature =at=, or =factor=; =energy= (J/mol), =order= 1 or 2, =waits=, =needs-water=, =most-water=, =until=, =from-kelvin= | heat and time; order 2 is the maturity law of concrete |
 | =above= | =at=, =seconds=, =heat= | melting, and all that begins at a temperature |
 | =nose= | =times=: rows of kelvin, seconds until it begins, until it is done | a diagram of time and temperature |
 | =cooling= | =at=, =per-kelvin= | martensite: by how cold it gets, at once |
 | =mixing=, =pressing=, =drying= | =energy=; =at=, =seconds=; =at=, =seconds=, =wets= | kneading, pressing, having less water than so much |
 | =tempering= | =constant= | for =ripens=: Hollomon and Jaffe |
 
-Each step may take or give =heat= (J/kg, below 0: given), =water= (below 0: bound) and =gas=, and make a second phase (=also=, =also-share=): slag beside iron. =flaws= name ways to go wrong: =strain= (it is pulled apart by its own heat, shrinking or swelling) and =steam= (it boils faster than it lets steam out). =tints= are the colours heat leaves on it.
+Each step may take or give =heat= (J/kg, below 0: given), =water= (below 0: bound) and =gas=, and make a second phase (=also=, =also-share=): slag beside iron. =flaws= name ways to go wrong: =strain= (it is pulled apart by its own heat, shrinking or swelling) =steam= (it boils faster than it lets steam out) and =frost= (its water freezes before it is strong enough, =needs=). =leaves= is the share of its strength a flaw leaves. =tints= are the colours heat leaves on it.
+
+=gas-share= is how much of its volume is gas at first. Such a thing rises: its bubbles grow by their warmth, by the vapour that joins them, and by the gas of a step that goes from a phase to itself (yeast), until its walls are firm (=sets: 1= of a phase). Water in it freezes at 273.15 K and melts again, with the heat that takes.
 
 The rules that come along are in =data/changes=: =bread=, =concrete=, =brick=, =steel=, =caramel=, =iron=. Their comments say what is from where, and what is a guess.
 
@@ -73,7 +75,9 @@ main (void)
 
 =examples/making --scene blade= hardens and tempers one, and then bends three.
 
-=lrg_changing_ask()=, =lrg_changing_get_stuff()= and =lrg_changing_make_section()= give what it is now to everything else: joints, layers, bending. =lrg_changing_get_flaw()=, =lrg_changing_get_stress()=, =lrg_changing_get_color()= tell what one would look for. Mass and heat are kept: what is not in it any more is in =lrg_changing_get_given()=, for the air of a room.
+=lrg_changing_ask()=, =lrg_changing_get_stuff()= and =lrg_changing_make_section()= give what it is now to everything else: joints, layers, bending. =lrg_changing_get_flaw()=, =lrg_changing_get_stress()=, =lrg_changing_get_color()= tell what one would look for. =lrg_changing_set_below()= gives a layer another side: the stone under a loaf, the anvil under a blade. =lrg_changing_get_swell()= is how far it has risen, =lrg_changing_get_ice()= how much of its water is frozen, =lrg_changing_get_depth_of()= how thick its crust is.
+
+Mass and heat are kept: what is not in it any more is in =lrg_changing_get_given()=, for the air of a room.
 
 Time may be given in any pieces, a sixtieth of a second or a month; it is cut up as finely as it takes, in 4000 steps at most.
 
@@ -81,14 +85,14 @@ Time may be given in any pieces, a sixtieth of a second or a month; it is cut up
 :PROPERTIES:
 :CUSTOM_ID: substance-change3d
 :END:
-=change3d= (=LrgChangeComponent=) has =rule-path=, =shape= (0 plate, 1 layer, 2 bar, 3 ball), =size=, =cells=, =temperature= (0: that of =air-flow3d= where it is), =film= (10 in air, 1000 in oil, 5000 in water), =emissivity=, =vapour=, =mixing=, =press= and =time-scale=. It colours the mesh renderer of its entity and makes it glow (one without a material of its own), tells =became= when most of it is another material, and is saved.
+=change3d= (=LrgChangeComponent=) works once =change= is [[file:parts.org][switched on]]. It has =rule-path=, =shape= (0 plate, 1 layer, 2 bar, 3 ball), =size=, =cells=, =temperature= (0: that of =air-flow3d= where it is), =film= (10 in air, 1000 in oil, 5000 in water), =emissivity=, =vapour=, =mixing=, =press=, =time-scale=, =below-temperature= and =below-film=. =grows= makes its entity higher as it rises. =to-air= gives its steam and gas to the air of the level, and takes its heat from there where =temperature= is 0; =dry-mass=, or a =weight3d= beside it, says how much there is of it. It colours the mesh renderer of its entity and makes it glow (one without a material of its own), tells =became= when most of it is another material, and is saved.
 
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: substance-change-limits
 :END:
-- One way in: from the surface to the middle. A loaf has no top and no bottom.
-- Its size stays; dough does not rise, a drying pot shrinks only in the strains that crack it.
-- What it gives (heat, vapour, gas) is told, not yet put into the air of the level.
+- One way through: from one side to the other. The sides of a loaf are as its middle.
+- Only what has =gas-share= changes its size; a drying pot shrinks only in the strains that crack it.
+- Its weight in the level stays as it is: tell =weight3d= what it has lost.
 - A layer that melts does not flow off; =LrgLiquid= is for that.
 - The heat a step takes is the same at any temperature.

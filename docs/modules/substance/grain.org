@@ -3,7 +3,7 @@
 :CUSTOM_ID: substance-grain
 :END:
 #+begin_quote
-*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance > Grain and layers
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Grain and layers
 #+end_quote
 
 What is not the same every way (wood, carbon fibre, cloth), and what is made of others (plywood, reinforced concrete, laminated glass, padded cloth, insulated walls). Since 0.36. Part of [[file:../../epics/materials.org][the Materials epic]]; beside it: [[file:joints.org][joints]], [[file:straps.org][straps]], [[file:change.org][change]], [[file:extend.org][adding your own]].
@@ -14,10 +14,11 @@ What is not the same every way (wood, carbon fibre, cloth), and what is made of 
 :END:
 Everything here asks an =LrgStuff= for numbers by the [[file:../../epics/materials.org::#materials-names][common names]], and never knows which material it is. It is a material in a state: warm, wet, and with some of its surface gone.
 
-- =lrg_stuff_new_asking()= takes any function of the shape =LrgSubstanceAskFunc=: =lrg_stuff_new_asking (lrg_substance_ask, substance, g_object_unref)= once a game has an =LrgSubstance=
+- =lrg_stuff_find()= finds one by its name: in [[file:library.org][the library]], or first where =lrg_stuff_set_finder()= says (the same place as =lrg_layers_set_finder()=). A name may be a list of layers, "oak 3 mm, cardboard 30 mm, oak 3 mm"
+- =lrg_stuff_new_asking()= takes any function of the shape =LrgSubstanceAskFunc=, such as =lrg_substance_ask= with an =LrgSubstance=
 - =lrg_stuff_new()= and =lrg_stuff_set_number()= make one by hand; a number that is set wins over that of the material
-- =lrg_stuff_set_finder()= says where the names in files and levels are looked up; =lrg_stuff_find()= asks it
-- =lrg_stuff_set_condition_reader()= says who knows what a thing in a level has been through (temperature, wetness, loss); joints ask it once a second
+- =lrg_stuff_set_state()=, =lrg_stuff_set_rot()= and =lrg_stuff_set_condition()= say what it has been through; rot takes its share of all strength
+- joints and straps of a level know what a thing is made of and how warm, wet and rusty it is from the [[file:weight.org][weight3d]] beside it, or from whoever =lrg_stuff_set_condition_reader()= names; they ask once a second
 - =lrg_stuff_ask()= gives NaN for what nobody knows, =lrg_stuff_ask_or()= something else instead
 
 Names that are asked for beside those of the table: =grain-stiffness= (stiffness across by that along), =shear-stiffness=, =strength-scatter= (Weibull's modulus of threads), =strength-by-decade= (share of its strength something loses for each ten times longer it is loaded). Without them a guess is taken; the header of each function says which.
@@ -60,6 +61,10 @@ layers:
 bars:
   - { of: rebar, diameter: 0.012, spacing: 0.15, height: 0.03 }
 #+end_src
+
+Shorter, as [[file:weight.org::#weight-layers][LrgLayers]] writes it, with the way the grain runs: =layers: birch 3 mm, birch 3 mm 90 deg, birch 3 mm=. When the last layer has no thickness it fills the rest, the others come again on the far side, and =thickness:= says how thick all of it is.
+
+*One list for all.* Saved as =materials/my-door.material.yaml= it is a material like any other: =made-of: my-door= weighs a thing by it, a nail holds in it as it does in its layers, a wall insulates by it. What the file says of the whole (=density:=) wins; what it does not is worked out from the parts, and only then guessed from a =class:=. In code =lrg_laminate_new_from_layers()= and =lrg_laminate_get_layers()= go from one to the other.
 
 =fibres: { of: e-glass, in: epoxy, share: 0.55 }= is something with fibres in it. =LrgLaminate= (=lrg_laminate_new_from_file()=, or =lrg_laminate_add_layer()= and the like) works out the whole and answers to the same names as any material (=lrg_laminate_ask()=); =lrg_laminate_get_stuff()= makes it one, which may be a layer itself.
 

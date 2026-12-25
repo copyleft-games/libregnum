@@ -53,6 +53,7 @@ struct _LrgHeap
 	gdouble   angle;
 	gdouble   cohesion;
 	gdouble   crushes;              /* Pa at @density */
+	gdouble   thinnest;             /* m of a layer that flows */
 };
 
 G_DEFINE_FINAL_TYPE (LrgHeap, lrg_heap, G_TYPE_OBJECT)
@@ -91,6 +92,7 @@ work_out (LrgHeap *self)
 	self->angle = make_within (self->scales[0] * lrg_stuff_ask_or (self->stuff, "rest-angle", 34.0), 1.0, 80.0) * G_PI / 180.0;
 	self->cohesion = make_within (lrg_stuff_ask_or (self->stuff, "cohesion", 0.0), 0.0, 1e8);
 	self->crushes = make_within (self->scales[1] * lrg_stuff_ask_or (self->stuff, "compressive-strength", 2e5), 1.0, 1e12);
+	self->thinnest = MAX (2.0 * make_within (lrg_stuff_ask_or (self->stuff, "grain-size", 5e-4), 0.0, 0.1), 0.004 * self->cell);
 	self->restless = TRUE;
 }
 
@@ -640,8 +642,8 @@ lrg_heap_step (LrgHeap *self,
 	g_return_val_if_fail (LRG_IS_HEAP (self), FALSE);
 	if (!self->restless || !(seconds > 0.0) || !isfinite (seconds) || self->gravity <= 0.0)
 		return FALSE;
-	/* grains slide a column on in about the time they take to fall down it */
-	speed = sqrt (self->gravity * self->cell * sin (self->angle));
+	/* as fast as what has slid down half a metre, or a column if that is more */
+	speed = sqrt (2.0 * self->gravity * MAX (self->cell, 0.5) * sin (self->angle));
 	stops = tan (self->angle);
 	starts = tan (MIN (self->angle + STARTS, 1.5));
 	upright = lrg_heap_get_steepest (self);
@@ -650,6 +652,7 @@ lrg_heap_step (LrgHeap *self,
 	{
 		const gdouble part = MIN (left, 1.0);
 		gboolean      moved = FALSE;
+		gdouble       most = 0.0;
 
 		left -= part;
 		memset (self->change, 0, 2u * n * sizeof (gdouble));
@@ -690,13 +693,13 @@ lrg_heap_step (LrgHeap *self,
 				drop = c->height - (out ? 0.0 : self->columns[(guint) nz * self->n[0] + (guint) nx].height);
 				/* what sticks together stands upright as high as that; when it goes it
 				 * goes to the slope of dry stuff */
-				if (drop > MAX (starts * d, upright))
+				if (drop > MAX (starts * d + 2.5 * self->thinnest, upright))
 					begins = TRUE;
 				over[w] = MAX (drop - stops * d, 0.0);
 				worst = MAX (worst, over[w]);
 				sum += over[w];
 			}
-			if (!begins && !(c->moves && worst > 1e-4 * self->cell && upright < self->cell))
+			if (!begins && !(c->moves && worst > 0.01 * self->cell && upright < self->cell))
 			{
 				c->moves = FALSE;
 				continue;
@@ -705,6 +708,7 @@ lrg_heap_step (LrgHeap *self,
 			/* half of the step makes it even; what goes several ways goes to each by
 			 * its share */
 			goes = MIN (0.45 * worst * part, c->height);
+			most = MAX (most, goes / part);
 			density = c->mass / c->height;
 			for (w = 0; w < 8; w++)
 			{
@@ -739,6 +743,14 @@ lrg_heap_step (LrgHeap *self,
 				put (self, &self->columns[i], self->change[2u * i]);
 			if (self->change[2u * i + 1u] > 0.0)
 				put (self, &self->columns[i], self->change[2u * i + 1u]);
+		}
+		if (most < self->thinnest)
+		{
+			/* what is thinner than two grains does not flow */
+			for (i = 0; i < n; i++)
+				self->columns[i].moves = FALSE;
+			self->restless = FALSE;
+			break;
 		}
 	}
 	if (any)

@@ -41,7 +41,9 @@ struct _LrgHeapComponent
 	guint             body;
 	GArray           *standing;     /* Stands */
 	GArray           *stood;        /* when it was last looked at */
-	guint             shaped;       /* revision its body and mesh have */
+	guint             shaped;       /* revision its body has */
+	gfloat           *built;        /* heights its body has */
+	guint             waits;        /* steps since it was built */
 	guint             drawn;
 	gchar            *past;
 	gchar            *save_id;
@@ -132,10 +134,10 @@ make_body (LrgHeapComponent *self)
 	guint                      i;
 	guint                      j;
 	gboolean                   any = FALSE;
+	gfloat                     differs = 0.0f;
 
 	if (self->shaped == lrg_heap_get_revision (self->heap))
 		return;
-	self->shaped = lrg_heap_get_revision (self->heap);
 	lrg_heap_get_size (self->heap, &nx, &nz, &cell);
 	heights = g_new (gfloat, nx * nz);
 	for (j = 0; j < nz; j++)
@@ -152,7 +154,17 @@ make_body (LrgHeapComponent *self)
 			}
 			heights[j * nx + i] = bare ? LRG_PHYSICS_HEIGHTFIELD_HOLE : (gfloat) h;
 			any = any || !bare;
+			if (self->built != NULL)
+				differs = MAX (differs, fabsf (heights[j * nx + i] - self->built[j * nx + i]));
 		}
+	/* bodies are only told of what is more than two millimetres, or a quarter of a second
+	 * old: a shape that is another every step costs more than all the rest */
+	if (self->built != NULL && self->body != LRG_PHYSICS_NO_BODY && differs < 0.002f && self->waits++ < 15u)
+		return;
+	self->waits = 0;
+	self->shaped = lrg_heap_get_revision (self->heap);
+	g_free (self->built);
+	self->built = g_memdup2 (heights, nx * nz * sizeof (gfloat));
 	if (!any)
 	{
 		drop_body (self);
@@ -326,12 +338,16 @@ as_before (LrgHeapComponent *self)
 
 	for (i = 0; i < self->standing->len && same; i++)
 	{
-		const Stands *a = &g_array_index (self->standing, Stands, i);
+		Stands       *a = &g_array_index (self->standing, Stands, i);
 		const Stands *b = &g_array_index (self->stood, Stands, i);
+		gboolean      there = a->body == b->body;
 
-		same = a->body == b->body && a->speed <= 0.7 && a->impulse <= 1.001 * b->impulse;
-		for (k = 0; k < 3 && same; k++)
-			same = fabsf (a->low[k] - b->low[k]) < 5e-4f && fabsf (a->high[k] - b->high[k]) < 5e-4f;
+		for (k = 0; k < 3 && there; k++)
+			there = fabsf (a->low[k] - b->low[k]) < 1e-3f && fabsf (a->high[k] - b->high[k]) < 1e-3f;
+		same = there && a->speed <= 0.7 && a->impulse <= 1.02 * b->impulse;
+		/* what it has borne there it bears again: solvers never rest quite */
+		if (there)
+			a->impulse = MAX (a->impulse, b->impulse);
 	}
 	if (!same)
 	{
@@ -423,7 +439,8 @@ client_post_step (GObject          *client,
 
 			sank = it->speed > 0.7 ? lrg_heap_strike (self->heap, x, z, half[0], half[1], 0.0, wider * 0.5 * m * it->speed * it->speed)
 			                       : lrg_heap_press (self->heap, x, z, half[0], half[1], 0.0, wider * it->impulse / dt);
-			calm (physics, it->body, dt);
+			if (sank > 1e-5 || it->speed > 0.7)
+				calm (physics, it->body, dt);
 		}
 		lrg_heap_cover (self->heap, x, z, half[0], half[1], 0.0, it->low[1]);
 		if (sank > 1e-5)
@@ -658,6 +675,7 @@ lrg_heap_component_set_property (GObject      *object,
 	}
 	/* another heap than before */
 	drop_body (self);
+	g_clear_pointer (&self->built, g_free);
 	g_clear_object (&self->heap);
 	self->failed = FALSE;
 	self->power.asked = FALSE;
@@ -669,6 +687,7 @@ lrg_heap_component_finalize (GObject *object)
 	LrgHeapComponent *self = LRG_HEAP_COMPONENT (object);
 
 	g_clear_object (&self->heap);
+	g_free (self->built);
 	g_array_unref (self->standing);
 	g_array_unref (self->stood);
 	g_free (self->material);

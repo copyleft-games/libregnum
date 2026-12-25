@@ -3,7 +3,7 @@
 :CUSTOM_ID: substance-extend
 :END:
 #+begin_quote
-*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance > Adding your own
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Adding your own
 #+end_quote
 
 The built-in joints, changes and flaws came in by the doors that are open to games. A name that is registered may be used in files at once; a name that is there already is replaced. All of it on the main thread. Since 0.36.
@@ -12,9 +12,9 @@ The built-in joints, changes and flaws came in by the doors that are open to gam
 |------+------+------+------|
 | a joint | =lrg_fastening_register_law()= | =LrgFasteningCase=: both materials, thickness, angles, area | =LrgFasteningHold=: what one nail or patch holds, how stiff, how it goes |
 | a change | =lrg_change_register_law()= | =LrgChangeCase=: temperature, water, pressure, how far it is | the part that changes in so many seconds |
-| a flaw | =lrg_change_register_flaw()= | =LrgFlawCase=: stress, strength, steam, depth | 1 and more: it goes wrong |
-| a material | =lrg_stuff_set_finder()= | a name | an =LrgStuff= |
-| what a thing has been through | =lrg_stuff_set_condition_reader()= | an entity | temperature, wetness, loss |
+| a flaw | =lrg_change_register_flaw()= | =LrgFlawCase=: stress, strength, steam, ice, depth | 1 and more: it goes wrong |
+| a material | a [[file:files.org][file]]; or =lrg_stuff_set_finder()= | a name | an =LrgStuff= |
+| what a thing has been through | =lrg_stuff_set_condition_reader()= | an entity | temperature, wetness, loss, rot |
 
 Numbers in a file that no built-in law knows are kept for yours (=lrg_fastening_get_number()=, =lrg_change_get_number()=, =lrg_change_get_flaw_number()=).
 
@@ -51,6 +51,18 @@ def grow(what, *data):
 
 
 Lrg.Change.register_law("growing", grow)
+#+end_src
+
+Lua sees objects and their properties, which is enough to work a level (=tests/fixtures/substance.lua=):
+
+#+begin_src lua
+-- nothing of it is on until somebody says so
+rules.parts = "joints, straps: 2, change: { factor: 30 }, loose"
+
+screws.quality = 0.8                 -- somebody was in a hurry
+rope.length = 1.9                    -- wound in
+roll.temperature = 500               -- into the oven
+pit.wetness = 0.1                    -- after the rain
 #+end_src
 
 A law is asked often (a change some thousand times for an hour of time); one that is slow is better written in C.

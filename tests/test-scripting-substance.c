@@ -4,8 +4,9 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Laws of joints and changes that a script adds: tests/fixtures/substance.py, which
- * docs/modules/substance/extend.org shows.
+ * Laws of joints and changes that a script adds, and a level that one works:
+ * tests/fixtures/substance.py and substance.lua, which docs/modules/substance/extend.org
+ * shows.
  */
 
 #include <libregnum.h>
@@ -21,6 +22,85 @@ test_python (void)
 	lrg_scripting_load_file (LRG_SCRIPTING (python), "fixtures/substance.py", &error);
 	g_assert_no_error (error);
 	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (python), "substance_done", &done, &error));
+	g_assert_cmpstr (g_value_get_string (&done), ==, "all");
+}
+#endif
+
+#ifdef LRG_HAS_LUAJIT
+/* An entity with one component, which the script knows as @name. */
+static LrgComponent *
+give (LrgScriptingLua *lua,
+      LrgRegistry     *registry,
+      LrgWorld3D      *world,
+      const gchar     *name,
+      const gchar     *type,
+      const gfloat    *at)
+{
+	g_autoptr(LrgEntity3D) entity = lrg_entity3d_new_with_name (name);
+	g_auto(GValue)         value = G_VALUE_INIT;
+	g_autoptr(GError)      error = NULL;
+	LrgComponent          *part = g_object_new (lrg_registry_lookup (registry, type), NULL);
+
+	lrg_entity3d_set_position (entity, at);
+	g_assert_true (lrg_entity3d_add_component (entity, part));
+	lrg_world3d_add_entity (world, entity);
+	g_value_init (&value, G_TYPE_OBJECT);
+	g_value_take_object (&value, part);
+	g_assert_true (lrg_scripting_set_global (LRG_SCRIPTING (lua), name, &value, &error));
+	g_assert_no_error (error);
+	return part;
+}
+
+static void
+test_lua (void)
+{
+	g_autoptr(LrgScriptingLua) lua = lrg_scripting_lua_new ();
+	g_autoptr(LrgWorld3D)      world = lrg_world3d_new ();
+	g_autoptr(GError)          error = NULL;
+	g_auto(GValue)             done = G_VALUE_INIT;
+	g_autoptr(LrgRegistry)     registry = lrg_registry_new ();
+	static const gfloat        places[5][3] = { { 0, 0, 0 }, { 0, 3, 0 }, { 5, 3, 0 }, { 10, 1, 0 }, { 20, 0, 0 } };
+	static const gchar *const  names[5][2] = { { "rules", "material-parts3d" }, { "screws", "fastening3d" }, { "rope", "strap3d" }, { "roll", "change3d" }, { "pit", "heap3d" } };
+	LrgComponent              *parts[5];
+	guint                      i;
+
+	lrg_registry_register_builtin (registry);
+	lrg_world3d_ensure_physics (world);
+	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "", NULL);
+	for (i = 0; i < 5; i++)
+		parts[i] = give (lua, registry, world, names[i][0], names[i][1], places[i]);
+	/* what the first one says is for all below it */
+	for (i = 1; i < 5; i++)
+	{
+		g_autoptr(LrgEntity3D) child = g_object_ref (lrg_component_get_entity (parts[i]));
+
+		lrg_world3d_remove_entity (world, child);
+		lrg_entity3d_add_child (lrg_component_get_entity (parts[0]), child);
+	}
+	for (i = 1; i < 3; i++)
+	{
+		g_autoptr(LrgColliderComponent3D) box = lrg_collider_component3d_new_box (0.2f, 0.01f, 0.1f);
+		g_autoptr(LrgRigidBodyComponent)  body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+
+		lrg_entity3d_add_component (lrg_component_get_entity (parts[i]), LRG_COMPONENT (box));
+		lrg_entity3d_add_component (lrg_component_get_entity (parts[i]), LRG_COMPONENT (body));
+		g_object_set (body, "mass", 30.0f, NULL);
+	}
+	g_object_set (parts[1], "law", "screw", "axis-y", 1.0f, "sounds", FALSE, NULL);
+	g_object_set (parts[2], "to-x", 5.0f, "to-y", 5.0f, "length", 2.0f, "sounds", FALSE, NULL);
+	g_object_set (parts[3], "rule-path", "../data/changes/bread.change.yaml", "shape", 3u, "size", 0.05f, "film", 25.0f, NULL);
+	g_object_set (parts[4], "depth", 0.2f, "walls", TRUE, NULL);
+	lrg_scripting_load_file (LRG_SCRIPTING (lua), "fixtures/substance.lua", &error);
+	g_assert_no_error (error);
+	lrg_scripting_lua_register_update_hook (lua, "update");
+	for (i = 0; i < 70 * 60; i++)
+	{
+		lrg_scripting_lua_update (lua, 1.0f / 60.0f);
+		lrg_world3d_fixed_update (world, 1.0f / 60.0f);
+	}
+	g_assert_true (lrg_scripting_load_string (LRG_SCRIPTING (lua), "report", "report()", &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (lua), "substance_done", &done, &error));
 	g_assert_true (g_value_get_boolean (&done));
 }
 #endif
@@ -29,26 +109,33 @@ test_python (void)
 static void
 test_shown (void)
 {
-	g_autofree gchar *page = NULL;
-	g_autofree gchar *script = NULL;
-	const gchar      *at;
-	guint             n = 0;
+	static const gchar *const shown[2][2] = { { "python", "fixtures/substance.py" }, { "lua", "fixtures/substance.lua" } };
+	g_autofree gchar         *page = NULL;
+	guint                     k;
 
 	g_assert_true (g_file_get_contents ("../docs/modules/substance/extend.org", &page, NULL, NULL));
-	g_assert_true (g_file_get_contents ("fixtures/substance.py", &script, NULL, NULL));
-	for (at = page; (at = strstr (at, "#+begin_src python\n")) != NULL; n++)
+	for (k = 0; k < 2; k++)
 	{
-		const gchar      *from = at + strlen ("#+begin_src python\n");
-		const gchar      *to = strstr (from, "#+end_src");
-		g_autofree gchar *block = NULL;
+		g_autofree gchar *begin = g_strdup_printf ("#+begin_src %s\n", shown[k][0]);
+		g_autofree gchar *script = NULL;
+		const gchar      *at;
+		guint             n = 0;
 
-		g_assert_nonnull (to);
-		block = g_strndup (from, (gsize) (to - from));
-		if (strstr (script, block) == NULL)
-			g_error ("this is not in substance.py:\n%s", block);
-		at = to;
+		g_assert_true (g_file_get_contents (shown[k][1], &script, NULL, NULL));
+		for (at = page; (at = strstr (at, begin)) != NULL; n++)
+		{
+			const gchar      *from = at + strlen (begin);
+			const gchar      *to = strstr (from, "#+end_src");
+			g_autofree gchar *block = NULL;
+
+			g_assert_nonnull (to);
+			block = g_strndup (from, (gsize) (to - from));
+			if (strstr (script, block) == NULL)
+				g_error ("this is not in %s:\n%s", shown[k][1], block);
+			at = to;
+		}
+		g_assert_cmpuint (n, >, 0);
 	}
-	g_assert_cmpuint (n, >, 0);
 }
 
 int
@@ -58,6 +145,9 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 #if defined (LRG_HAS_PYTHON) && defined (LRG_HAS_GI)
 	g_test_add_func ("/scripting/substance/python", test_python);
+#endif
+#ifdef LRG_HAS_LUAJIT
+	g_test_add_func ("/scripting/substance/lua", test_lua);
 #endif
 	g_test_add_func ("/scripting/substance/shown", test_shown);
 	return g_test_run ();
