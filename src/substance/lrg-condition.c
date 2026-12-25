@@ -13,11 +13,12 @@
 #include "lrg-condition-private.h"
 
 #define YEAR       (365.25 * 86400.0)
-#define RUST_POWER 0.523           /* of time, steel (ISO 9224) */
-#define RUN_SPEED  0.05            /* m/s, how fast what is too much runs down cloth: a guess */
-#define DRIP_TIME  1.5             /* s until most of what hangs at the lowest edge has dripped: a guess */
+#define STAIN      "rust-stain"    /* the layer that rust which rain took along makes */
+#define RUST_GAIN  1.59            /* kg of rust (FeOOH) from a kg of iron */
 #define AIR_HEAT   10.0            /* W/(m2 K) between a surface and still air, with radiation */
-#define FORMAT     1
+#define FORMAT     2
+#define MOST_WORK  65536           /* spots times steps in one go: half a millisecond */
+#define IS_ICE(spell) ((spell)->temperature <= 273.15f)
 
 /* A number of a thing: the mean, on how much of it, and by spot where that differs. */
 typedef struct
@@ -52,6 +53,12 @@ struct _LrgCondition
 	guint16              n_layers;
 	Value               *values;     /* only channels that are not as at first */
 	Layer               *layers;     /* the lowest first */
+	LrgConditionSettings *settings;  /* NULL: all of it, as in life */
+	gfloat              *pose;       /* 4 by part: the height of a point of it */
+	guint                n_parts;
+	LrgConditionSlope   *slope;      /* for @pose, of @slope_level */
+	const LrgConditionLevel *slope_level;
+	guint                work;       /* spots worked out since somebody asked, times steps */
 };
 
 G_DEFINE_BOXED_TYPE (LrgCondition, lrg_condition, lrg_condition_copy, lrg_condition_free)
@@ -91,43 +98,6 @@ slot_measure (const LrgCondition *self,
 	}
 	slot->mean = initial + sum / area;
 	slot->cover = squares > 0.0 ? (gfloat) CLAMP (sum * sum / (squares * area), 1e-6, 1.0) : 1.0f;
-}
-
-/* A smooth noise in space, the same on every machine. */
-static gfloat
-noise_at (const gfloat *p,
-          gfloat        scale,
-          guint32       seed)
-{
-	gint   at[3];
-	gfloat f[3];
-	gfloat sum = 0.0f;
-	guint  corner;
-	guint  i;
-
-	for (i = 0; i < 3; i++)
-	{
-		const gfloat x = p[i] * scale + 100.5f;
-
-		at[i] = (gint) floorf (x);
-		f[i] = x - (gfloat) at[i];
-		f[i] = f[i] * f[i] * (3.0f - 2.0f * f[i]);
-	}
-	for (corner = 0; corner < 8; corner++)
-	{
-		guint32 h = seed * 2654435761u;
-		gfloat  w = 1.0f;
-
-		for (i = 0; i < 3; i++)
-		{
-			h = (h ^ (guint32) (at[i] + (gint) ((corner >> i) & 1))) * 16777619u;
-			h ^= h >> 13;
-			w *= ((corner >> i) & 1) != 0 ? f[i] : 1.0f - f[i];
-		}
-		h *= 2246822519u;
-		sum += w * (gfloat) (h >> 8) / 16777216.0f;
-	}
-	return sum;
 }
 
 typedef struct
@@ -198,7 +168,7 @@ slot_spread_out (const LrgCondition *self,
 		for (i = 0; i < level->n; i++)
 		{
 			order[i].at = i;
-			order[i].noise = noise_at (level->position + 3 * i, scale, self->seed + salt);
+			order[i].noise = _lrg_condition_noise (level->position + 3 * i, scale, self->seed + salt);
 		}
 		qsort (order, level->n, sizeof (Place), by_noise);
 		for (i = 0; i < level->n; i++)
@@ -423,6 +393,11 @@ lrg_condition_copy (const LrgCondition *self)
 	g_object_ref (copy->kinds);
 	if (copy->surface != NULL)
 		g_object_ref (copy->surface);
+	if (copy->settings != NULL)
+		g_object_ref (copy->settings);
+	copy->pose = g_memdup2 (self->pose, 4 * sizeof (gfloat) * self->n_parts);
+	copy->slope = NULL;
+	copy->slope_level = NULL;
 	copy->values = g_memdup2 (self->values, sizeof (Value) * self->n_values);
 	copy->layers = g_memdup2 (self->layers, sizeof (Layer) * self->n_layers);
 	for (i = 0; i < copy->n_values; i++)
@@ -458,6 +433,9 @@ lrg_condition_free (LrgCondition *self)
 	if (self == NULL)
 		return;
 	clear_contents (self);
+	g_clear_pointer (&self->slope, _lrg_condition_slope_free);
+	g_free (self->pose);
+	g_clear_object (&self->settings);
 	g_clear_object (&self->surface);
 	g_object_unref (self->kinds);
 	g_free (self);
@@ -596,7 +574,7 @@ lrg_condition_get_added_mass (const LrgCondition *self,
 	{
 		const LrgConditionChannel *def = lrg_condition_kinds_get_channel (self->kinds, self->values[i].channel);
 
-		if (def->law == LRG_CONDITION_LAW_SOAK)
+		if (def->law == LRG_CONDITION_LAW_SOAK || def->law == LRG_CONDITION_LAW_FILM)
 			mass += self->values[i].slot.mean;
 		else if (def->thins)
 			mass -= self->values[i].slot.mean * density;
@@ -626,6 +604,94 @@ lrg_condition_set_seed (LrgCondition *self,
 	self->seed = seed;
 }
 
+void
+lrg_condition_set_settings (LrgCondition         *self,
+                            LrgConditionSettings *settings)
+{
+	g_return_if_fail (self != NULL);
+	g_return_if_fail (settings == NULL || LRG_IS_CONDITION_SETTINGS (settings));
+	g_set_object (&self->settings, settings);
+}
+
+void
+_lrg_condition_set_rows (LrgCondition *self,
+                         const gfloat *rows,
+                         guint         n_parts)
+{
+	gboolean same = n_parts == self->n_parts;
+	guint    i;
+
+	/* less than 3 degrees, or half a centimetre between two parts, nobody sees */
+	for (i = 0; i < 4 * n_parts && same; i++)
+	{
+		const gfloat was = self->pose[i] - (i % 4 == 3 ? self->pose[3] : 0.0f);
+		const gfloat now = rows[i] - (i % 4 == 3 ? rows[3] : 0.0f);
+
+		same = fabsf (was - now) < (i % 4 == 3 ? 0.005f : 0.05f);
+	}
+	if (same)
+		return;
+	g_clear_pointer (&self->slope, _lrg_condition_slope_free);
+	g_free (self->pose);
+	self->pose = n_parts > 0 ? g_memdup2 (rows, 4 * sizeof (gfloat) * n_parts) : NULL;
+	self->n_parts = n_parts;
+}
+
+gfloat *
+_lrg_condition_rows_new (const gfloat *matrices,
+                         guint         n_parts,
+                         const gfloat *gravity)
+{
+	gfloat *rows = g_new (gfloat, 4 * MAX (n_parts, 1));
+	gfloat  up[3] = { 0.0f, 1.0f, 0.0f };
+	guint   part;
+	guint   i;
+
+	if (gravity != NULL)
+		for (i = 0; i < 3; i++)
+			up[i] = isfinite (gravity[i]) ? CLAMP (gravity[i], -1e4f, 1e4f) / -9.81f : 0.0f;
+	for (part = 0; part < n_parts; part++)
+		for (i = 0; i < 4; i++)
+		{
+			const gfloat *m = matrices + 16 * part + 4 * i;
+			const gfloat  v = m[0] * up[0] + m[1] * up[1] + m[2] * up[2];
+
+			rows[4 * part + i] = isfinite (v) ? CLAMP (v, -1e6f, 1e6f) : 0.0f;
+		}
+	return rows;
+}
+
+void
+lrg_condition_set_pose (LrgCondition *self,
+                        const gfloat *matrices,
+                        guint         n_parts,
+                        const gfloat *gravity)
+{
+	g_autofree gfloat *rows = NULL;
+
+	g_return_if_fail (self != NULL);
+
+	n_parts = matrices != NULL ? MIN (n_parts, 256) : 0;
+	rows = _lrg_condition_rows_new (matrices, n_parts, gravity);
+	_lrg_condition_set_rows (self, rows, n_parts);
+}
+
+/* How water goes over the spots of that detail, in the pose it has. */
+static const LrgConditionSlope *
+slope_of (LrgCondition            *self,
+          const LrgConditionLevel *level)
+{
+	if (self->n_parts == 0)
+		return level->rest;
+	if (self->slope == NULL || self->slope_level != level)
+	{
+		g_clear_pointer (&self->slope, _lrg_condition_slope_free);
+		self->slope = _lrg_condition_slope_new (level, self->pose, self->n_parts);
+		self->slope_level = level;
+	}
+	return self->slope;
+}
+
 gsize
 lrg_condition_get_memory (const LrgCondition *self)
 {
@@ -634,7 +700,9 @@ lrg_condition_get_memory (const LrgCondition *self)
 
 	g_return_val_if_fail (self != NULL, 0);
 
-	bytes += sizeof (Value) * self->n_values + sizeof (Layer) * self->n_layers;
+	bytes += sizeof (Value) * self->n_values + sizeof (Layer) * self->n_layers + 4 * sizeof (gfloat) * self->n_parts;
+	if (self->slope != NULL)
+		bytes += sizeof (LrgConditionSlope) + 17 * (gsize) self->slope->n + 16 * (gsize) self->slope_level->n_links;
 	for (i = 0; i < self->n_values; i++)
 		if (self->values[i].slot.cells != NULL)
 			bytes += sizeof (gfloat) * self->detail;
@@ -680,6 +748,17 @@ patch_weights (const LrgCondition *self,
 			nearest = d;
 			best = i;
 		}
+	}
+	if (sum > 0.0)
+	{
+		const gfloat *facing = level->normal + 3 * best;
+
+		/* it does not go through to the other side */
+		for (i = 0, p = level->normal; i < level->n; i++, p += 3)
+			if (weight[i] > 0.0f && p[0] * facing[0] + p[1] * facing[1] + p[2] * facing[2] < -0.1f)
+				weight[i] = 0.0f;
+		for (i = 0, sum = 0.0; i < level->n; i++)
+			sum += (gdouble) weight[i] * level->area[i];
 	}
 	if (sum <= 0.0)
 	{
@@ -765,7 +844,7 @@ lrg_condition_set (LrgCondition *self,
 	g_return_if_fail (self != NULL);
 
 	def = lrg_condition_kinds_get_channel (self->kinds, channel);
-	if (def == NULL || isnan (value))
+	if (def == NULL || isnan (value) || !_lrg_condition_settings_channel (self->settings, self->kinds, channel))
 		return;
 	slot = need_slot (self, channel);
 	slot_clear (slot);
@@ -787,7 +866,7 @@ lrg_condition_add (LrgCondition *self,
 	g_return_val_if_fail (self != NULL, 0.0);
 
 	def = lrg_condition_kinds_get_channel (self->kinds, channel);
-	if (def == NULL || !isfinite (amount) || amount == 0.0)
+	if (def == NULL || !isfinite (amount) || amount == 0.0 || !_lrg_condition_settings_channel (self->settings, self->kinds, channel))
 		return 0.0;
 	if (!good_patch (position, radius))
 		position = NULL;
@@ -875,7 +954,8 @@ lrg_condition_add_layer (LrgCondition *self,
 
 	g_return_if_fail (self != NULL);
 
-	if (lrg_condition_kinds_get_layer (self->kinds, kind) == NULL || !(amount > 0.0) || !isfinite (amount))
+	if (lrg_condition_kinds_get_layer (self->kinds, kind) == NULL || !(amount > 0.0) || !isfinite (amount)
+	    || !_lrg_condition_settings_layer (self->settings, self->kinds, kind))
 		return;
 	amount = MIN (amount, 1e15);
 	wet = isfinite (wet) ? CLAMP (wet, 0.0, 1.0) : 0.0;
@@ -1095,276 +1175,27 @@ lrg_condition_set_detail (LrgCondition *self,
  * Time
  * ========================================================================== */
 
-/* What a spell does to something that soaks, by second. */
-typedef struct
-{
-	gdouble duration;
-	gdouble rain;       /* kg/(m2 s) that go in */
-	gdouble drying;     /* kg/(m2 s) from a full spot */
-	gdouble rain_time;
-	gdouble showers;
-	gdouble damp_time;
-} Soaking;
-
 static void
-soaking_of (const LrgConditionSpell  *spell,
+soaking_of (const LrgCondition       *self,
+            const LrgConditionSpell  *spell,
             const LrgConditionTraits *traits,
             gdouble                   shelter,
             gdouble                   rate,
-            Soaking                  *out)
+            LrgConditionSoaking      *out)
 {
+	const gdouble wide = spell->drying;
+	gdouble       drying = wide;
+
+	/* a small thing dries faster than a wide one: between the two that were kept, by
+	 * the power of the width that joins them */
+	if (wide > 0.0 && spell->drying_small > 0.0f)
+		drying *= pow (spell->drying_small / wide, log10 (0.5 / CLAMP (sqrt (self->area), 0.02, 3.0)));
 	out->duration = spell->duration;
-	out->rain = spell->rain * (1.0 - shelter) * (1.0 - traits->refusal) / spell->duration;
-	out->drying = spell->drying * traits->sides * rate / spell->duration;
+	out->rain = spell->rain * (1.0 - shelter) / spell->duration;
+	out->drying = drying * traits->sides * rate / spell->duration;
 	out->rain_time = out->rain > 0.0 ? spell->rain_time : 0.0;
 	out->showers = spell->showers;
 	out->damp_time = spell->damp_time;
-}
-
-/*
- * One spot over one spell, whole: dW/dt = R - e min (1, W / Wc), 0 <= W <= C.
- * Above Wc it is a straight line, below it goes to R Wc / e by an exponential.
- */
-static gdouble
-soak (gdouble        w,
-      const Soaking *s,
-      gdouble        capacity,
-      gdouble        critical,
-      gdouble       *dripped,
-      gdouble       *dried)
-{
-	const gdouble before = w;
-	gdouble       off = 0.0;
-	gdouble       left = s->duration;
-	guint         turn;
-
-	if (w > capacity)
-	{
-		off = w - capacity;
-		w = capacity;
-	}
-	for (turn = 0; turn < 4 && left > 0.0; turn++)
-	{
-		if (w > critical || (w == critical && s->rain >= s->drying))
-		{
-			const gdouble net = s->rain - s->drying;
-			const gdouble end = net >= 0.0 ? capacity : critical;
-			const gdouble until = net != 0.0 ? (end - w) / net : G_MAXDOUBLE;
-
-			if (until > left)
-			{
-				w += net * left;
-				left = 0.0;
-			}
-			else
-			{
-				w = end;
-				left -= until;
-				if (net >= 0.0)
-				{
-					off += net * left;
-					left = 0.0;
-				}
-			}
-		}
-		else if (s->drying > 0.0)
-		{
-			const gdouble goal = s->rain * critical / s->drying;
-			const gdouble k = s->drying / critical;
-
-			if (goal > critical)
-			{
-				const gdouble until = log ((goal - w) / (goal - critical)) / k;
-
-				if (until < left)
-				{
-					w = critical;
-					left -= until;
-					continue;
-				}
-			}
-			w = goal + (w - goal) * exp (-k * left);
-			left = 0.0;
-		}
-		else
-		{
-			const gdouble until = s->rain > 0.0 ? (critical - w) / s->rain : G_MAXDOUBLE;
-
-			if (until > left)
-			{
-				w += s->rain * left;
-				left = 0.0;
-			}
-			else
-			{
-				w = critical;
-				left -= until;
-			}
-		}
-	}
-	w = CLAMP (w, 0.0, capacity);
-	*dripped += off;
-	*dried += before + s->rain * s->duration - w - off;
-	return w;
-}
-
-/* How long a spot stays wet that nothing is added to. */
-static gdouble
-time_to_dry (gdouble w,
-             gdouble drying,
-             gdouble critical)
-{
-	const gdouble dry = 0.05 * critical;
-
-	if (w <= dry)
-		return 0.0;
-	if (!(drying > 0.0))
-		return G_MAXDOUBLE;
-	return (MAX (w - critical, 0.0) + critical * log (MIN (w, critical) / dry)) / drying;
-}
-
-/* How long it was damp in a spell: by the air and rain, or because it was wet. */
-static gdouble
-damp_for (gdouble        w,
-          const Soaking *s,
-          gdouble        capacity,
-          gdouble        critical)
-{
-	gdouble wet = MIN (time_to_dry (w, s->drying, critical), s->duration);
-
-	if (s->rain_time > 0.0)
-	{
-		/* what is after the last of the rain counts with the next spell */
-		const gdouble showers = s->rain_time < 0.999 * s->duration ? s->showers : 0.0;
-		const gdouble each = MIN (s->rain * s->duration / MAX (showers, 1.0), capacity);
-		const gdouble after = MIN (time_to_dry (each, s->drying, critical), s->duration);
-
-		wet += s->rain_time + showers * after;
-		/* showers that were taken together leave some water in the mean, which the next
-		 * spell will count as wet once more */
-		if (showers > 0.0 && s->rain < s->drying)
-			wet = MAX (wet - MIN (time_to_dry (s->rain * critical / s->drying, s->drying, critical), after), s->rain_time);
-	}
-	wet = MIN (wet, s->duration);
-	return wet + s->damp_time * (1.0 - wet / s->duration);
-}
-
-/* What is too much goes from the highest spots to the lowest in one go, and fills
- * those on its way. */
-static void
-run_down (const LrgConditionLevel *level,
-          gfloat                  *w,
-          gfloat                   capacity)
-{
-	guint32 from = G_MAXUINT32;
-	gfloat  excess = 0.0f;
-	guint   i;
-
-	for (i = 0; i < level->n_down; i++)
-	{
-		const guint32 link = level->down[i];
-		const guint32 a = level->link[2 * link];
-
-		if (a != from)
-		{
-			from = a;
-			excess = MAX (w[a] - capacity, 0.0f);
-			w[a] -= excess;
-			excess *= level->area[a];
-		}
-		if (excess > 0.0f)
-			w[level->link[2 * link + 1]] += excess * level->fall[link] / level->area[level->link[2 * link + 1]];
-	}
-}
-
-/*
- * Small steps over the spots of one detail: it spreads the faster the wetter it is
- * (D = Dmax (W / C)^3, so that a spot has an edge and comes to rest), what is too
- * much runs down, and falls off where nothing is lower.
- */
-static void
-soak_steps (const LrgConditionLevel  *level,
-            gfloat                   *w,
-            const Soaking            *s,
-            const LrgConditionTraits *traits,
-            guint                     steps,
-            gdouble                  *dripped,
-            gdouble                  *dried)
-{
-	const gdouble      dt = s->duration / steps;
-	const gfloat       capacity = (gfloat) traits->capacity;
-	const gfloat       critical = (gfloat) (traits->critical * traits->capacity);
-	const gfloat       rain = (gfloat) (s->rain * dt);
-	const gfloat       dry = (gfloat) (s->drying * dt);
-	const gfloat       tail = (gfloat) exp (-s->drying * dt / critical);
-	const gfloat       spread = (gfloat) (traits->spread * dt);
-	const gfloat       fall = (gfloat) (1.0 - exp (-dt / DRIP_TIME));
-	/* in a step longer than from one spot to the next it runs all the way */
-	const gboolean     far_down = level->n_links > 0 && dt > 1.01 * level->step[0] / RUN_SPEED;
-	g_autofree gfloat *flow = g_new (gfloat, level->n);
-	g_autofree gfloat *wet = g_new (gfloat, level->n);
-	guint              step;
-	guint              i;
-
-	for (step = 0; step < steps; step++)
-	{
-		gdouble off = 0.0;
-		gdouble air = 0.0;
-
-		if (far_down)
-			run_down (level, w, capacity);
-		memset (flow, 0, sizeof (gfloat) * level->n);
-		for (i = 0; i < level->n; i++)
-		{
-			const gfloat full = MIN (w[i] / capacity, 1.0f);
-
-			wet[i] = full * full * full * spread;
-		}
-		for (i = 0; i < level->n_links; i++)
-		{
-			const guint32 a = level->link[2 * i];
-			const guint32 b = level->link[2 * i + 1];
-			const gfloat  small = MIN (level->area[a], level->area[b]);
-			gfloat        f;
-
-			if (w[a] == 0.0f && w[b] == 0.0f)
-				continue;
-			/* never more than an eighth of the difference: stable at any step */
-			f = MIN (MAX (wet[a], wet[b]) * level->reach[i], 0.12f * small) * (MIN (w[a], capacity) - MIN (w[b], capacity));
-			if (!far_down && w[a] > capacity && level->fall[i] > 0.0f)
-				f += (w[a] - capacity) * level->area[a] * level->fall[i] * MIN ((gfloat) (RUN_SPEED * dt) / level->step[i], 0.9f);
-			flow[a] -= f;
-			flow[b] += f;
-		}
-		for (i = 0; i < level->n; i++)
-		{
-			gfloat v = w[i] + flow[i] / level->area[i];
-			gfloat after;
-
-			if (v <= 0.0f && rain == 0.0f)
-			{
-				/* rounding, taken from the air */
-				air += (gdouble) v * level->area[i];
-				w[i] = 0.0f;
-				continue;
-			}
-			v += rain;
-			if (v > capacity && level->lowest[i])
-			{
-				const gfloat drop = (v - capacity) * fall;
-
-				off += (gdouble) drop * level->area[i];
-				v -= drop;
-			}
-			after = v > critical ? MAX (v - dry, critical * tail) : v * tail;
-			if (after < 1e-7f)
-				after = 0.0f;
-			air += (gdouble) (v - after) * level->area[i];
-			w[i] = after;
-		}
-		*dripped += off;
-		*dried += air;
-	}
 }
 
 /* Everything as if it were on @coarse spots; what was finer keeps its shape within
@@ -1388,159 +1219,285 @@ slot_from_coarse (const LrgCondition *self,
 	slot_measure (self, slot, initial);
 }
 
-/* A step that is right for spreading takes an eighth of the difference to the next
- * spot; four times that is still good. */
+typedef struct
+{
+	gdouble  *damp;       /* s, for each of @n spots; one when it is alike everywhere */
+	guint     n;
+} Damp;
+
+/* How long something was damp in a spell; ice is not. */
 static gdouble
-longest_step (const LrgCondition       *self,
-              guint                     detail,
-              const LrgConditionTraits *traits)
+damp_in (gdouble                    in,
+         gdouble                    on,
+         const LrgConditionSpell   *spell,
+         const LrgConditionSoaking *s,
+         const LrgConditionSoil    *soil,
+         gdouble                    hold)
 {
-	return traits->spread > 0.0 ? MIN (0.5 * self->area / detail / traits->spread, 600.0) : 600.0;
+	return !IS_ICE (spell) ? _lrg_condition_damp_for (in, on, s, soil, hold) : spell->damp_time;
 }
 
+static const LrgConditionSlope *
+rest_of (const LrgCondition *self)
+{
+	return self->surface != NULL
+	       ? _lrg_condition_surface_level (self->surface, _lrg_condition_surface_detail (self->surface, LRG_CONDITION_COARSE))->rest : NULL;
+}
+
+/* Lets a liquid run, soak, spread and dry: @channel is what is in the thing, @film, for
+ * water, what lies on it (-1 without). */
+/* While water runs down it goes in on its way: the first seconds of a long step are for
+ * that, in steps short enough to see it.  Takes them off @s; gives back how many. */
 static guint
-steps_for (const LrgCondition       *self,
-           guint                     detail,
-           const LrgConditionTraits *traits,
-           const gfloat             *w,
-           const Soaking            *s)
+run_first (const LrgCondition        *self,
+           const LrgConditionLevel   *level,
+           const LrgConditionSlope   *slope,
+           const LrgConditionSoil    *soil,
+           LrgConditionSoaking       *s,
+           gfloat                    *in,
+           gfloat                    *on,
+           gdouble                   *dripped,
+           gdouble                   *dried)
 {
-	gdouble step = 0.25 * longest_step (self, detail, traits);
-	guint   i;
+	/* s that each of them lasts */
+	static const gdouble turns[] = { 1.0, 2.0, 4.0, 8.0, 15.0 };
+	guint                steps = 0;
+	guint                i;
 
-	/* what runs goes from spot to spot */
-	for (i = 0; i < detail; i++)
-		if (w[i] > traits->capacity)
-		{
-			step = MIN (step, sqrt (self->area / detail) / RUN_SPEED);
+	for (i = 0; i < G_N_ELEMENTS (turns) && s->duration > 4.0 * turns[i]; i++)
+	{
+		LrgConditionSoaking part = *s;
+		const gdouble       left = 1.0 - turns[i] / s->duration;
+		guint               n;
+
+		if (!_lrg_condition_soak_runs (level, slope, soil, in, on))
 			break;
-		}
-	return (guint) CLAMP (ceil (s->duration / step), 1.0, LRG_CONDITION_STEPS);
+		part.duration = turns[i];
+		n = _lrg_condition_soak_steps_for (level, slope, soil, in, on, self->area, part.duration, 8);
+		_lrg_condition_soak_steps (level, slope, soil, &part, in, on, n, dripped, dried);
+		steps += n;
+		s->duration -= turns[i];
+		s->rain_time *= left;
+		s->damp_time *= left;
+	}
+	return steps;
 }
 
-/* Lets a channel soak and dry.  @damp gets for each of @coarse spots how long it was
- * damp; for one when it is alike everywhere. */
 static void
-advance_soak (LrgCondition             *self,
-              guint                     channel,
-              gdouble                   rate,
-              const LrgConditionTraits *traits,
-              GArray                   *spells,
-              const LrgConditionSpell  *sum,
-              gdouble                   shelter,
-              LrgConditionFlows        *flows,
-              gdouble                 **damp,
-              guint                    *n_damp)
+advance_soak (LrgCondition              *self,
+              guint                      channel,
+              gint                       film,
+              gdouble                    rate,
+              const LrgConditionTraits  *traits,
+              const LrgConditionNumbers *numbers,
+              GArray                    *spells,
+              const LrgConditionSpell   *sum,
+              gdouble                    shelter,
+              LrgConditionFlows         *flows,
+              Damp                      *damp)
 {
-	const gdouble capacity = traits->capacity;
-	const gdouble critical = traits->capacity * traits->critical;
-	Slot         *slot = find_slot (self, channel);
-	Soaking       s;
-	gdouble       before;
-	gdouble       off = 0.0;
-	gdouble       air = 0.0;
-	guint         i;
-	guint         j;
+	const guint         most = (guint) numbers->most_steps;
+	LrgConditionSoil    soil;
+	LrgConditionSoil    frozen;
+	LrgConditionSoaking s;
+	Slot               *in = find_slot (self, channel);
+	Slot               *on = film >= 0 ? find_slot (self, (guint) film) : NULL;
+	Slot                beside = { 0.0, 1.0f, NULL };
+	gdouble             before;
+	gdouble             off = 0.0;
+	gdouble             air = 0.0;
+	guint               i;
+	guint               j;
 
 	/* rain is water */
-	if (channel != (guint) lrg_condition_kinds_find_channel (self->kinds, LRG_CONDITION_WATER))
+	if (film < 0)
 		shelter = 1.0;
-	*n_damp = 1;
-	(*damp)[0] = 0.0;
-	if (slot == NULL && !(sum->rain * (1.0 - shelter) * (1.0 - traits->refusal) > 0.0))
+	damp->n = 1;
+	damp->damp[0] = 0.0;
+	if (in == NULL && on == NULL && !(sum->rain * (1.0 - shelter) > 0.0))
 	{
 		for (i = 0; i < spells->len; i++)
-			(*damp)[0] += g_array_index (spells, LrgConditionSpell, i).damp_time;
+			damp->damp[0] += g_array_index (spells, LrgConditionSpell, i).damp_time;
 		return;
 	}
-	slot = need_slot (self, channel);
-	before = slot->mean;
+	_lrg_condition_soil_init (&soil, traits, numbers);
+	/* ice goes nowhere */
+	frozen = soil;
+	frozen.uptake2 = frozen.spread = 0.0;
+	rate *= numbers->drying_speed;
+	(void) need_slot (self, channel);
+	if (film >= 0)
+		on = need_slot (self, (guint) film);
+	else
+		on = &beside;
+	/* the second may have moved the first */
+	in = need_slot (self, channel);
+	before = in->mean + on->mean;
 
-	if (slot->cells == NULL)
+	if (in->cells == NULL && on->cells == NULL)
 	{
 		/* two parts: that which was wet, and the rest */
-		const gdouble part = slot->cover;
-		gdouble       w[2];
-		gdouble       share[2];
+		const LrgConditionSlope *rest = rest_of (self);
+		const gdouble            hold = _lrg_condition_hold (&soil, rest != NULL ? rest->mean_flat : 0.0, rest != NULL ? rest->mean_pond : 0.0);
+		/* on how much of it both are together: a trace all over does not count */
+		const gdouble            all = in->mean + on->mean;
+		gdouble                  part = MAX (in->mean > 0.01 * all ? in->cover : 0.0, on->mean > 0.01 * all ? on->cover : 0.0);
+		gdouble                  share[2];
+		gdouble                  w[2] = { 0.0, 0.0 };
+		gdouble                  f[2] = { 0.0, 0.0 };
 
-		w[0] = slot->mean / part;
-		w[1] = 0.0;
+		/* what is too much for where it is wets what is below, about as wide, before
+		 * it drips */
+		if (part > 0.0 && soil.capacity > 0.0)
+		{
+			const gdouble deep = MIN (in->mean / part, soil.capacity);
+			const gdouble room = deep + _lrg_condition_sip (&soil, deep, sum->duration) + hold;
+
+			if (all / part > room)
+				part = MAX (part, MIN (all / room, 0.6 * sqrt (part)));
+		}
 		share[0] = part;
 		share[1] = 1.0 - part;
+		if (part > 0.0)
+		{
+			w[0] = in->mean / part;
+			f[0] = on->mean / part;
+		}
 		for (j = 0; j < 2; j++)
 		{
 			gdouble drip = 0.0;
 			gdouble dry = 0.0;
 
+			if (share[j] <= 0.0)
+				continue;
 			for (i = 0; i < spells->len; i++)
 			{
-				soaking_of (&g_array_index (spells, LrgConditionSpell, i), traits, shelter, rate, &s);
-				(*damp)[0] += share[j] * damp_for (w[j], &s, capacity, critical);
-				w[j] = soak (w[j], &s, capacity, critical, &drip, &dry);
+				const LrgConditionSpell *spell = &g_array_index (spells, LrgConditionSpell, i);
+
+				soaking_of (self, spell, traits, shelter, rate, &s);
+				damp->damp[0] += share[j] * damp_in (w[j], f[j], spell, &s, &soil, hold);
+				_lrg_condition_soak_spot (&w[j], &f[j], &s, IS_ICE (spell) ? &frozen : &soil, hold, &drip, &dry);
 			}
 			off += share[j] * drip * self->area;
 			air += share[j] * dry * self->area;
 		}
-		slot->mean = share[0] * w[0] + share[1] * w[1];
-		slot->cover = 1.0f;
-		if (slot->mean > 0.0)
-			slot->cover = (gfloat) CLAMP (slot->mean * slot->mean / (share[0] * w[0] * w[0] + share[1] * w[1] * w[1]), 1e-6, 1.0);
+		for (j = 0; j < 2; j++)
+		{
+			Slot          *slot = j == 0 ? in : on;
+			const gdouble *v = j == 0 ? w : f;
+			const gdouble  both = share[0] * v[0] * v[0] + share[1] * v[1] * v[1];
+
+			slot->mean = share[0] * v[0] + share[1] * v[1];
+			slot->cover = both > 0.0 ? (gfloat) CLAMP (slot->mean * slot->mean / both, 1e-6, 1.0) : 1.0f;
+		}
 	}
 	else
 	{
-		guint coarse = self->detail;
+		const guint least = _lrg_condition_surface_detail (self->surface, LRG_CONDITION_COARSE);
+		guint       coarse = self->detail;
+		gboolean    fine;
 
+		slot_need_cells (self, in, 0.0, channel);
+		slot_need_cells (self, on, 0.0, channel);
 		/* as finely as the steps allow */
-		while (sum->duration > longest_step (self, coarse, traits) * LRG_CONDITION_STEPS && coarse > LRG_CONDITION_COARSE)
-			coarse = MAX (_lrg_condition_coarser (coarse), _lrg_condition_surface_detail (self->surface, LRG_CONDITION_COARSE));
-		if (coarse == self->detail && sum->duration <= longest_step (self, coarse, traits) * LRG_CONDITION_STEPS)
+		while ((sum->duration > _lrg_condition_soak_longest (&soil, self->area / coarse, most)
+		        || coarse * MIN (4.0 * sum->duration / _lrg_condition_soak_longest (&soil, self->area / coarse, 1), most) > MOST_WORK) && coarse > least)
+			coarse = MAX (_lrg_condition_coarser (coarse), least);
+		fine = coarse == self->detail && sum->duration <= _lrg_condition_soak_longest (&soil, self->area / coarse, most);
+		if (fine)
 		{
-			soaking_of (sum, traits, shelter, rate, &s);
-			(*damp)[0] = damp_for (slot->mean, &s, capacity, critical);
-			soak_steps (level_of (self), slot->cells, &s, traits, steps_for (self, coarse, traits, slot->cells, &s), &off, &air);
-			slot_measure (self, slot, 0.0);
+			const LrgConditionLevel *level = level_of (self);
+			const LrgConditionSlope *slope = slope_of (self, level);
+			guint                    steps;
+
+			soaking_of (self, sum, traits, shelter, rate, &s);
+			damp->damp[0] = damp_in (in->mean, on->mean, sum, &s, &soil, soil.film);
+			self->work += run_first (self, level, slope, IS_ICE (sum) ? &frozen : &soil, &s, in->cells, on->cells, &off, &air) * level->n;
+			steps = _lrg_condition_soak_steps_for (level, slope, &soil, in->cells, on->cells, self->area, s.duration, most);
+			_lrg_condition_soak_steps (level, slope, IS_ICE (sum) ? &frozen : &soil, &s, in->cells, on->cells, steps, &off, &air);
+			self->work += steps * level->n;
+			slot_measure (self, in, 0.0);
+			slot_measure (self, on, 0.0);
 		}
 		else
 		{
 			const LrgConditionLevel *level = _lrg_condition_surface_level (self->surface, coarse);
-			g_autofree gfloat       *was = gather (self, slot->cells, self->detail, coarse);
-			g_autofree gfloat       *now = g_memdup2 (was, sizeof (gfloat) * coarse);
+			const LrgConditionSlope *slope = slope_of (self, level);
+			g_autofree gfloat       *was_in = gather (self, in->cells, self->detail, coarse);
+			g_autofree gfloat       *was_on = gather (self, on->cells, self->detail, coarse);
+			g_autofree gfloat       *now_in = g_memdup2 (was_in, sizeof (gfloat) * coarse);
+			g_autofree gfloat       *now_on = g_memdup2 (was_on, sizeof (gfloat) * coarse);
 			guint                    steps = 0;
 
-			*damp = g_renew (gdouble, *damp, coarse);
-			memset (*damp, 0, sizeof (gdouble) * coarse);
-			*n_damp = coarse;
+			damp->damp = g_renew (gdouble, damp->damp, coarse);
+			memset (damp->damp, 0, sizeof (gdouble) * coarse);
+			damp->n = coarse;
 			for (i = 0; i < spells->len; i++)
 			{
-				soaking_of (&g_array_index (spells, LrgConditionSpell, i), traits, shelter, rate, &s);
-				for (j = 0; j < coarse; j++)
-					(*damp)[j] += damp_for (now[j], &s, capacity, critical);
-				/* it spreads in the first hours; later it is where it is, or dry */
-				if (steps < LRG_CONDITION_STEPS && s.duration < longest_step (self, coarse, traits) * LRG_CONDITION_STEPS)
-				{
-					const guint n = MIN (steps_for (self, coarse, traits, now, &s), LRG_CONDITION_STEPS - steps);
+				const LrgConditionSpell *spell = &g_array_index (spells, LrgConditionSpell, i);
 
-					soak_steps (level, now, &s, traits, n, &off, &air);
+				soaking_of (self, spell, traits, shelter, rate, &s);
+				for (j = 0; j < coarse; j++)
+					damp->damp[j] += damp_in (now_in[j], now_on[j], spell, &s, &soil, _lrg_condition_hold (&soil, slope->flat[j], slope->pond[j]));
+				self->work += run_first (self, level, slope, IS_ICE (spell) ? &frozen : &soil, &s, now_in, now_on, &off, &air) * coarse;
+				/* it spreads in the first hours; later it is where it is, or dry */
+				if (steps < most && s.duration < _lrg_condition_soak_longest (&soil, self->area / coarse, most))
+				{
+					const guint n = _lrg_condition_soak_steps_for (level, slope, &soil, now_in, now_on, self->area, s.duration, most - steps);
+
+					_lrg_condition_soak_steps (level, slope, IS_ICE (spell) ? &frozen : &soil, &s, now_in, now_on, n, &off, &air);
 					steps += n;
 					continue;
 				}
+				if (steps < most)
+				{
+					/* what runs has run when a long spell begins */
+					LrgConditionSoaking start = { 0 };
+
+					start.duration = MIN (60.0, 0.5 * s.duration);
+					_lrg_condition_soak_steps (level, slope, IS_ICE (spell) ? &frozen : &soil, &start, now_in, now_on, MIN (most - steps, 7), &off, &air);
+					steps = most;
+				}
 				for (j = 0; j < coarse; j++)
 				{
+					gdouble w = now_in[j];
+					gdouble f = now_on[j];
 					gdouble drip = 0.0;
 					gdouble dry = 0.0;
 
-					now[j] = (gfloat) soak (now[j], &s, capacity, critical, &drip, &dry);
+					_lrg_condition_soak_spot (&w, &f, &s, IS_ICE (spell) ? &frozen : &soil, _lrg_condition_hold (&soil, slope->flat[j], slope->pond[j]), &drip, &dry);
+					now_in[j] = (gfloat) w;
+					now_on[j] = (gfloat) f;
 					off += drip * level->area[j];
 					air += dry * level->area[j];
 				}
 			}
-			slot_from_coarse (self, slot, was, now, coarse, 0.0);
+			self->work += (steps + spells->len) * coarse;
+			slot_from_coarse (self, in, was_in, now_in, coarse, 0.0);
+			slot_from_coarse (self, on, was_on, now_on, coarse, 0.0);
 		}
+	}
+	if (film < 0)
+	{
+		/* what else lies on it has no channel of its own: it stays with the rest */
+		if (on->cells != NULL)
+		{
+			for (i = 0; i < self->detail; i++)
+				in->cells[i] += on->cells[i];
+			slot_measure (self, in, 0.0);
+		}
+		else if (on->mean > 0.0)
+		{
+			in->cover = MAX (in->cover, on->cover);
+			in->mean += on->mean;
+		}
+		slot_clear (on);
+		on->mean = 0.0;
 	}
 	flows->dripped += off;
 	flows->dried += air;
 	/* what is there says what came */
-	flows->soaked += MAX ((slot->mean - before) * self->area + off + air, 0.0);
+	flows->soaked += MAX ((in->mean + on->mean - before) * self->area + off + air, 0.0);
 }
 
 /* v becomes a v + b, everywhere. */
@@ -1592,19 +1549,147 @@ open_share (LrgCondition *self,
 	return share;
 }
 
+/* What opens under paint takes it off: each layer that seals keeps so much. */
+static void
+open_paint (LrgCondition *self,
+            const gfloat *before,
+            const gfloat *open)
+{
+	guint i;
+	guint j;
+
+	for (i = 0; i < self->n_layers; i++)
+	{
+		Layer       *layer = &self->layers[i];
+		const gfloat seal = (gfloat) lrg_condition_kinds_get_layer (self->kinds, layer->kind)->seal;
+
+		if (!(seal > 0.0f) || !(layer->amount.mean > 0.0))
+			continue;
+		slot_need_cells (self, &layer->amount, 0.0, 1000 + layer->kind);
+		if (layer->moist.mean > 0.0)
+			slot_need_cells (self, &layer->moist, 0.0, 1000 + layer->kind);
+		for (j = 0; j < self->detail; j++)
+		{
+			const gfloat was = layer->amount.cells[j];
+
+			if (open[j] <= before[j] || was <= 0.0f)
+				continue;
+			layer->amount.cells[j] = MIN (was, seal) * (1.0f - open[j]) / (1.0f - before[j]);
+			if (layer->moist.cells != NULL)
+				layer->moist.cells[j] *= layer->amount.cells[j] / was;
+		}
+		slot_measure (self, &layer->amount, 0.0);
+		slot_measure (self, &layer->moist, 0.0);
+	}
+}
+
+/* Rust under paint grows from its edge: as far as the bare spot beside it was eaten,
+ * times a number.  Gives back how much more is open at each spot. */
+static void
+creep_on (const LrgConditionLevel *level,
+          const gfloat            *lost,
+          gfloat                   creep,
+          gfloat                  *open,
+          gfloat                  *more)
+{
+	guint i;
+
+	memset (more, 0, sizeof (gfloat) * level->n);
+	for (i = 0; i < level->n_links; i++)
+	{
+		const guint32 a = level->link[2 * i];
+		const guint32 b = level->link[2 * i + 1];
+		const guint32 from = open[a] >= open[b] ? a : b;
+		const guint32 to = open[a] >= open[b] ? b : a;
+
+		/* it goes along the weak places first */
+		if (open[from] > open[to] && lost[from] > 0.0f)
+			more[to] += (open[from] - open[to]) * MIN (creep * lost[from] * (1.0f + 1.4f * level->way[to]) * level->reach[i] * level->step[i] / level->area[to], 0.25f);
+	}
+	for (i = 0; i < level->n; i++)
+		open[i] = MIN (open[i] + more[i], 1.0f);
+}
+
+/* What rain takes of the new rust runs down with it, and stays in streaks. */
+static void
+leave_streaks (LrgCondition              *self,
+               const gfloat              *grown,
+               const LrgConditionNumbers *numbers,
+               gdouble                    rain,
+               LrgConditionFlows         *flows)
+{
+	const LrgConditionLevel *level = level_of (self);
+	const LrgConditionSlope *slope = slope_of (self, level);
+	const gint               kind = lrg_condition_kinds_find_layer (self->kinds, STAIN);
+	const gfloat             stays = (gfloat) (1.0 - exp (-level->spacing / numbers->streak_length));
+	const gfloat             share = (gfloat) (numbers->rust_streaks * 7850.0 * RUST_GAIN);
+	g_autofree gfloat       *run = NULL;
+	Layer                   *layer = NULL;
+	guint                    k;
+
+	if (kind < 0 || slope->still || !_lrg_condition_settings_layer (self->settings, self->kinds, (guint) kind))
+		return;
+	{
+		/* it came all through the time, and the rain that is reckoned with afterwards
+		 * washes it as if it had been there from the start: so much more of it now */
+		const LrgConditionLayerKind *def = lrg_condition_kinds_get_layer (self->kinds, (guint) kind);
+		const gdouble                x = MIN (rain * def->wash_dry * numbers->washing_speed, 40.0);
+		const gdouble                more = x > 1e-6 ? expm1 (x) / x : 1.0;
+
+		run = g_new (gfloat, level->n);
+		for (k = 0; k < level->n; k++)
+		{
+			run[k] = (gfloat) (grown[k] * share * level->area[k] * more);
+			flows->washed -= grown[k] * share * level->area[k] * (more - 1.0);
+		}
+	}
+	for (k = 0; k < self->n_layers && layer == NULL; k++)
+		if (self->layers[k].kind == (guint) kind)
+			layer = &self->layers[k];
+	if (layer == NULL)
+	{
+		self->layers = g_renew (Layer, self->layers, self->n_layers + 1);
+		layer = &self->layers[self->n_layers++];
+		memset (layer, 0, sizeof *layer);
+		layer->kind = (guint) kind;
+		layer->amount.cover = layer->moist.cover = 1.0f;
+	}
+	slot_need_cells (self, &layer->amount, 0.0, 1000 + layer->kind);
+	for (k = 0; k < level->n; k++)
+	{
+		const guint32 i = slope->order[k];
+		guint32       j;
+
+		if (run[i] <= 0.0f)
+			continue;
+		layer->amount.cells[i] += run[i] * stays / level->area[i];
+		run[i] *= 1.0f - stays;
+		if (slope->first[i] == slope->first[i + 1])
+			flows->washed += run[i];
+		for (j = slope->first[i]; j < slope->first[i + 1]; j++)
+			run[slope->to[j]] += run[i] * slope->share[j];
+	}
+	slot_measure (self, &layer->amount, 0.0);
+	if (self->n_layers > LRG_CONDITION_MAX_LAYERS)
+		melt_thinnest (self);
+}
+
 /*
  * d = A t^b, with t the years of being damp: what is there says what t was, then
  * goes on.  So the thing has not to remember how long it was damp.
  */
 static void
-advance_corrode (LrgCondition             *self,
-                 guint                     channel,
-                 const LrgConditionTraits *traits,
-                 const gdouble            *damp,
-                 guint                     n_damp)
+advance_corrode (LrgCondition              *self,
+                 guint                      channel,
+                 const LrgConditionTraits  *traits,
+                 const LrgConditionNumbers *numbers,
+                 const Damp                *damp,
+                 gdouble                    rain,
+                 LrgConditionFlows         *flows)
 {
 	const LrgConditionChannel *def = lrg_condition_kinds_get_channel (self->kinds, channel);
-	const gdouble              unit = pow (traits->corrosion, 1.0 / RUST_POWER) / YEAR;
+	const gdouble              power = traits->corrosion_power;
+	const gdouble              unit = numbers->rust_speed * pow (traits->corrosion, 1.0 / power) / YEAR;
 	const gdouble              most = MIN (traits->thickness, def->maximum);
 	g_autofree gfloat         *open = NULL;
 	gdouble                    open_all;
@@ -1612,25 +1697,25 @@ advance_corrode (LrgCondition             *self,
 	Slot                      *slot;
 	guint                      i;
 
-	for (i = 0; i < n_damp; i++)
-		longest = MAX (longest, damp[i]);
-	if (!(traits->corrosion > 0.0) || !(longest > 0.0))
+	for (i = 0; i < damp->n; i++)
+		longest = MAX (longest, damp->damp[i]);
+	if (!(traits->corrosion > 0.0) || !(longest > 0.0) || !(unit > 0.0))
 		return;
 	open = open_share (self, &open_all);
 	slot = need_slot (self, channel);
-	if (open != NULL || n_damp > 1)
+	if (open != NULL || damp->n > 1)
 		slot_need_cells (self, slot, 0.0, channel);
 	if (slot->cells == NULL)
 	{
 		const gdouble local = slot->mean / slot->cover;
-		const gdouble was = pow (local, 1.0 / RUST_POWER);
-		const gdouble more = unit * damp[0] * open_all;
+		const gdouble was = pow (local, 1.0 / power);
+		const gdouble more = unit * damp->damp[0] * open_all;
 
 		/* the part that had rust, and the rest */
 		if (slot->cover < 0.995f)
 		{
-			const gdouble there = MAX (MIN (pow (was + more, RUST_POWER), most), local);
-			const gdouble else_ = MIN (pow (more, RUST_POWER), most);
+			const gdouble there = MAX (MIN (pow (was + more, power), most), local);
+			const gdouble else_ = MIN (pow (more, power), most);
 			const gdouble c = slot->cover;
 
 			slot->mean = c * there + (1.0 - c) * else_;
@@ -1638,20 +1723,62 @@ advance_corrode (LrgCondition             *self,
 		}
 		else
 		{
-			slot->mean = MAX (MIN (pow (was + more, RUST_POWER), most), slot->mean);
+			slot->mean = MAX (MIN (pow (was + more, power), most), slot->mean);
 		}
 		return;
 	}
-	for (i = 0; i < self->detail; i++)
 	{
-		const gfloat more = (gfloat) (unit * damp[n_damp > 1 ? _lrg_condition_parent (i, self->detail, n_damp) : 0] * open_all)
-		                    * (open != NULL ? open[i] : 1.0f);
-		const gfloat v = slot->cells[i];
+		const LrgConditionLevel *level = level_of (self);
+		const gdouble            creep = open != NULL ? numbers->rust_creep : 0.0;
+		/* the way it creeps, in steps of a third of a spot */
+		const gdouble            way = creep * pow (unit * longest, power) / level->spacing;
+		const guint              turns = creep > 0.0 ? (guint) CLAMP (ceil (3.0 * way), 1.0, 48.0) : 1;
+		g_autofree gfloat       *first = open != NULL ? g_memdup2 (open, sizeof (gfloat) * self->detail) : NULL;
+		g_autofree gfloat       *begun = open != NULL ? g_memdup2 (slot->cells, sizeof (gfloat) * self->detail) : NULL;
+		g_autofree gfloat       *lost = open != NULL ? g_new (gfloat, self->detail) : NULL;
+		g_autofree gfloat       *more = open != NULL ? g_new (gfloat, self->detail) : NULL;
+		guint                    turn;
 
-		if (more > 0.0f)
-			slot->cells[i] = MAX (MIN (powf (powf (v, (gfloat) (1.0 / RUST_POWER)) + more, (gfloat) RUST_POWER), (gfloat) most), v);
+		for (turn = 0; turn < turns; turn++)
+		{
+			/* even steps of the depth, not of the time */
+			const gdouble part = pow ((turn + 1.0) / turns, 1.0 / power) - pow ((gdouble) turn / turns, 1.0 / power);
+
+			for (i = 0; i < self->detail; i++)
+			{
+				const gfloat here = (gfloat) (unit * part * damp->damp[damp->n > 1 ? _lrg_condition_parent (i, self->detail, damp->n) : 0] * open_all)
+				                    * (open != NULL ? open[i] : 1.0f);
+				const gfloat v = slot->cells[i];
+
+				if (here > 0.0f)
+					slot->cells[i] = MAX (MIN (powf (powf (v, (gfloat) (1.0 / power)) + here, (gfloat) power), (gfloat) most), v);
+				if (lost != NULL)
+					lost[i] = slot->cells[i] - v;
+			}
+			if (creep > 0.0)
+				creep_on (level, lost, (gfloat) creep, open, more);
+		}
+		slot_measure (self, slot, 0.0);
+		if (open != NULL)
+		{
+			for (i = 0; i < self->detail; i++)
+				lost[i] = slot->cells[i] - begun[i];
+			if (creep > 0.0)
+			{
+				gdouble had = 0.0;
+				gdouble has = 0.0;
+
+				for (i = 0; i < self->n_layers; i++)
+					had += self->layers[i].amount.mean;
+				open_paint (self, first, open);
+				for (i = 0; i < self->n_layers; i++)
+					has += self->layers[i].amount.mean;
+				flows->washed += (had - has) * self->area;
+			}
+			if (rain > 0.0 && numbers->rust_streaks > 0.0)
+				leave_streaks (self, lost, numbers, rain, flows);
+		}
 	}
-	slot_measure (self, slot, 0.0);
 }
 
 /* Layers dry, and rain takes some of what is wet, more of it and of the upper ones. */
@@ -1659,6 +1786,7 @@ static void
 advance_layers (LrgCondition      *self,
                 GArray            *spells,
                 gdouble            shelter,
+                gdouble            speed,
                 LrgConditionFlows *flows)
 {
 	const guint coarse = self->surface != NULL && self->detail > 1
@@ -1669,6 +1797,8 @@ advance_layers (LrgCondition      *self,
 	guint       j;
 	guint       k;
 
+	if (self->n_layers == 0)
+		return;
 	for (i = 0; i < self->n_layers; i++)
 	{
 		if (self->layers[i].amount.cells != NULL)
@@ -1715,7 +1845,7 @@ advance_layers (LrgCondition      *self,
 			for (j = 0; j < spells->len; j++)
 			{
 				const LrgConditionSpell *spell = &g_array_index (spells, LrgConditionSpell, j);
-				const gdouble            rain = spell->rain * (1.0 - shelter);
+				const gdouble            rain = spell->rain * (1.0 - shelter) * speed;
 				gdouble                  above = 1.0;
 
 				for (i = self->n_layers; i > 0; i--)
@@ -1770,11 +1900,15 @@ sane_traits (const LrgConditionTraits *given,
 	traits->field = isfinite (given->field) ? CLAMP (given->field, least, most) : (otherwise)
 	SANE (thickness, 1e-6, 1e3, 1e-3);
 	SANE (warmth, 1.0, 1e12, 1e3);
-	SANE (capacity, 1e-4, 1e6, 0.05);
+	SANE (capacity, 0.0, 1e6, 0.0);
+	SANE (uptake, 0.0, 1e3, 0.0);
+	SANE (film, 1e-5, 1e3, 0.02);
+	SANE (puddle, 0.0, 1e3, 0.0);
 	SANE (spread, 0.0, 1.0, 0.0);
+	SANE (climb, 0.0, 1e6, 0.0);
 	SANE (critical, 0.01, 1.0, 0.3);
-	SANE (refusal, 0.0, 1.0, 0.0);
 	SANE (corrosion, 0.0, 1e3, 0.0);
+	SANE (corrosion_power, 0.05, 1.0, 0.523);
 	SANE (sides, 0.0, 2.0, 1.0);
 #undef SANE
 }
@@ -1788,13 +1922,14 @@ lrg_condition_advance (LrgCondition             *self,
                        LrgConditionFlows        *flows)
 {
 	g_autoptr(GArray)  spells = NULL;
-	g_autofree gdouble *damp = NULL;
-	g_autofree gdouble *other_damp = NULL;
+	const LrgConditionNumbers *numbers;
+	Damp               damp = { NULL, 0 };
+	Damp               other_damp = { NULL, 0 };
 	LrgConditionTraits traits;
 	LrgConditionFlows  mine = { 0.0, 0.0, 0.0, 0.0 };
 	LrgConditionSpell  sum;
-	guint              n_damp = 0;
 	guint              n_channels;
+	gint               film;
 	guint              i;
 	guint              j;
 
@@ -1829,26 +1964,28 @@ lrg_condition_advance (LrgCondition             *self,
 	if (!(sum.duration > 0.0))
 		return;
 
-	damp = g_new0 (gdouble, 1);
-	other_damp = g_new0 (gdouble, 1);
+	numbers = _lrg_condition_numbers (self->settings);
+	damp.damp = g_new0 (gdouble, 1);
+	other_damp.damp = g_new0 (gdouble, 1);
 	n_channels = _lrg_condition_kinds_n_channels (self->kinds);
+	film = lrg_condition_kinds_find_channel (self->kinds, LRG_CONDITION_FILM);
+	if (film >= 0 && lrg_condition_kinds_get_channel (self->kinds, (guint) film)->law != LRG_CONDITION_LAW_FILM)
+		film = -1;
+	/* who has rust without water rusts by the air */
+	for (j = 0; j < spells->len; j++)
+		damp.damp[0] += g_array_index (spells, LrgConditionSpell, j).damp_time;
+	damp.n = 1;
 	/* being wet first: what rusts asks for it */
 	for (i = 0; i < n_channels; i++)
 	{
 		const LrgConditionChannel *def = lrg_condition_kinds_get_channel (self->kinds, i);
 
-		if (def->law != LRG_CONDITION_LAW_SOAK)
+		if (def->law != LRG_CONDITION_LAW_SOAK || !_lrg_condition_settings_channel (self->settings, self->kinds, i))
 			continue;
 		if (g_strcmp0 (def->name, LRG_CONDITION_WATER) == 0)
-		{
-			advance_soak (self, i, def->rate, &traits, spells, &sum, shelter, &mine, &damp, &n_damp);
-		}
+			advance_soak (self, i, film, def->rate, &traits, numbers, spells, &sum, shelter, &mine, &damp);
 		else if (find_slot (self, i) != NULL)
-		{
-			guint n;
-
-			advance_soak (self, i, def->rate, &traits, spells, &sum, shelter, &mine, &other_damp, &n);
-		}
+			advance_soak (self, i, -1, def->rate, &traits, numbers, spells, &sum, shelter, &mine, &other_damp);
 	}
 	for (i = 0; i < n_channels; i++)
 	{
@@ -1857,13 +1994,15 @@ lrg_condition_advance (LrgCondition             *self,
 		gdouble                        a = 1.0;
 		gdouble                        b = 0.0;
 
+		if (!_lrg_condition_settings_channel (self->settings, self->kinds, i))
+			continue;
 		switch (info->def.law)
 		{
 		case LRG_CONDITION_LAW_FOLLOW:
 			for (j = 0; j < spells->len; j++)
 			{
 				const LrgConditionSpell *spell = &g_array_index (spells, LrgConditionSpell, j);
-				const gdouble            stay = exp (-spell->duration * AIR_HEAT * MAX (traits.sides, 0.1) / traits.warmth);
+				const gdouble            stay = exp (-spell->duration * AIR_HEAT * numbers->warming_speed * MAX (traits.sides, 0.1) / traits.warmth);
 
 				a *= stay;
 				b = b * stay + spell->temperature * (1.0 - stay);
@@ -1885,8 +2024,7 @@ lrg_condition_advance (LrgCondition             *self,
 				slot_affine (slot, self->detail, a, info->def.initial * (1.0 - a));
 			break;
 		case LRG_CONDITION_LAW_CORRODE:
-			if (n_damp > 0)
-				advance_corrode (self, i, &traits, damp, n_damp);
+			advance_corrode (self, i, &traits, numbers, &damp, sum.rain * (1.0 - shelter), &mine);
 			break;
 		case LRG_CONDITION_LAW_CUSTOM:
 			slot = need_slot (self, i);
@@ -1915,11 +2053,14 @@ lrg_condition_advance (LrgCondition             *self,
 			break;
 		case LRG_CONDITION_LAW_NONE:
 		case LRG_CONDITION_LAW_SOAK:
+		case LRG_CONDITION_LAW_FILM:
 		default:
 			break;
 		}
 	}
-	advance_layers (self, spells, shelter, &mine);
+	advance_layers (self, spells, shelter, numbers->washing_speed, &mine);
+	g_free (damp.damp);
+	g_free (other_damp.damp);
 	mine.washed += tidy (self);
 	if (flows != NULL)
 		*flows = mine;
@@ -2017,7 +2158,8 @@ put_slot (const LrgCondition *self,
           const Slot         *slot,
           guint               key,
           gdouble             precision,
-          gdouble             initial)
+          gdouble             initial,
+          guint               coarse)
 {
 	const gboolean covers = slot->cells == NULL && slot->cover < 0.995f;
 	const guint64  salt = (guint64) (gint64) (self->time * 16.0) * 131 + key * 7 + self->seed;
@@ -2043,8 +2185,12 @@ put_slot (const LrgCondition *self,
 			least = MIN (least, slot->cells[i]);
 			most = MAX (most, slot->cells[i]);
 		}
+		/* by the root: a thin film counts beside a drop that hangs at the edge */
 		for (i = 0; i < self->detail; i++)
-			bytes[i] = most > least ? (guint8) ((slot->cells[i] - least) / (most - least) * 255.0f + 0.5f) : 0;
+			bytes[i] = most > least ? (guint8) (sqrtf ((slot->cells[i] - least) / (most - least)) * 255.0f + 0.5f) : 0;
+		/* a film is gone in a minute: some fifty steps do, and take half the bytes */
+		for (i = 0; i < self->detail && coarse > 1; i++)
+			bytes[i] = (guint8) MIN ((bytes[i] + coarse / 2) / coarse * coarse, 255);
 		_lrg_condition_put_float (out, least);
 		_lrg_condition_put_float (out, most);
 		put_plane (out, bytes, self->detail);
@@ -2104,7 +2250,7 @@ get_slot (LrgCondition  *self,
 			slot->cells = g_new (gfloat, detail);
 			for (i = 0; i < detail; i++)
 			{
-				slot->cells[i] = (gfloat) (least + (most - least) * bytes[i] / 255.0);
+				slot->cells[i] = (gfloat) (least + (most - least) * (bytes[i] / 255.0) * (bytes[i] / 255.0));
 				sum += (gdouble) slot->cells[i] * level->area[i];
 				area += level->area[i];
 			}
@@ -2126,7 +2272,7 @@ get_slot (LrgCondition  *self,
 		{
 			for (i = 0; i < detail; i++)
 			{
-				const gdouble u = least + (most - least) * bytes[i] / 255.0 - initial;
+				const gdouble u = least + (most - least) * (bytes[i] / 255.0) * (bytes[i] / 255.0) - initial;
 
 				sum += u;
 				squares += u * u;
@@ -2164,16 +2310,17 @@ lrg_condition_to_bytes (const LrgCondition *self)
 	{
 		const LrgConditionChannel *def = lrg_condition_kinds_get_channel (self->kinds, self->values[i].channel);
 
-		put_slot (self, out, &self->values[i].slot, self->values[i].channel, def->precision, def->initial);
+		put_slot (self, out, &self->values[i].slot, self->values[i].channel, def->precision, def->initial,
+		          def->law == LRG_CONDITION_LAW_FILM ? 5 : 1);
 	}
 	for (i = 0; i < self->n_layers; i++)
 	{
 		const LrgConditionLayerKind *kind = lrg_condition_kinds_get_layer (self->kinds, self->layers[i].kind);
 		const gboolean               wet = self->layers[i].moist.mean > 0.0;
 
-		put_slot (self, out, &self->layers[i].amount, (guint) (self->layers[i].kind << 1) | (wet ? 1 : 0), kind->precision, 0.0);
+		put_slot (self, out, &self->layers[i].amount, (guint) (self->layers[i].kind << 1) | (wet ? 1 : 0), kind->precision, 0.0, 1);
 		if (wet)
-			put_slot (self, out, &self->layers[i].moist, 0, kind->precision, 0.0);
+			put_slot (self, out, &self->layers[i].moist, 0, kind->precision, 0.0, 1);
 	}
 	return g_byte_array_free_to_bytes (out);
 }
@@ -2279,6 +2426,15 @@ lrg_condition_new_from_bytes (LrgConditionKinds    *kinds,
 broken:
 	g_set_error (error, LRG_CONDITION_ERROR, LRG_CONDITION_ERROR_CORRUPT, "the state of a thing cannot be read: %s", wrong);
 	return NULL;
+}
+
+guint
+_lrg_condition_take_work (LrgCondition *self)
+{
+	const guint work = self->work;
+
+	self->work = 0;
+	return work;
 }
 
 gboolean
@@ -2644,6 +2800,15 @@ lrg_condition_new_piece (const LrgCondition  *self,
 	return piece;
 }
 
+static void
+spline (gfloat  t,
+        gfloat *w)
+{
+	w[0] = 0.5f * (1.0f - t) * (1.0f - t);
+	w[2] = 0.5f * t * t;
+	w[1] = 1.0f - w[0] - w[2];
+}
+
 void
 lrg_condition_fill_texture (const LrgCondition *self,
                             gint                channel,
@@ -2703,38 +2868,38 @@ lrg_condition_fill_texture (const LrgCondition *self,
 	for (i = 0; i < self->detail; i++)
 		shown[i] = (gfloat) (shown[i] / full * 255.0);
 	n = lrg_condition_surface_get_n_cells (self->surface);
+	/* a quadratic B-spline over three by three spots: it has no corners and no lines, so
+	 * the grid is not seen, and as much in the mean as the spots */
 	for (y = 0; y < height; y++)
 	{
-		const gfloat v = CLAMP (((gfloat) y + 0.5f) * (gfloat) rows / (gfloat) height - 0.5f, 0.0f, (gfloat) rows - 1.0f);
-		const guint  y0 = (guint) v;
-		const guint  y1 = MIN (y0 + 1, rows - 1);
-		const gfloat fy = v - (gfloat) y0;
+		const gfloat v = ((gfloat) y + 0.5f) * (gfloat) rows / (gfloat) height;
+		const gint   row = CLAMP ((gint) v, 0, (gint) rows - 1);
+		gfloat       wy[3];
 
+		spline (v - (gfloat) row, wy);
 		for (x = 0; x < width; x++)
 		{
-			const gfloat u = CLAMP (((gfloat) x + 0.5f) * (gfloat) columns / (gfloat) width - 0.5f, 0.0f, (gfloat) columns - 1.0f);
-			const guint  x0 = (guint) u;
-			const guint  x1 = MIN (x0 + 1, columns - 1);
-			const gfloat fx = u - (gfloat) x0;
-			guint32      at[4];
-			gfloat       w[4];
+			const gfloat u = ((gfloat) x + 0.5f) * (gfloat) columns / (gfloat) width;
+			const gint   column = CLAMP ((gint) u, 0, (gint) columns - 1);
+			gfloat       wx[3];
 			gfloat       sum = 0.0f;
 			gfloat       weight = 0.0f;
 
-			at[0] = texels[y0 * columns + x0];
-			at[1] = texels[y0 * columns + x1];
-			at[2] = texels[y1 * columns + x0];
-			at[3] = texels[y1 * columns + x1];
-			w[0] = (1.0f - fx) * (1.0f - fy);
-			w[1] = fx * (1.0f - fy);
-			w[2] = (1.0f - fx) * fy;
-			w[3] = fx * fy;
-			for (i = 0; i < 4; i++)
-				if (at[i] != G_MAXUINT32)
+			spline (u - (gfloat) column, wx);
+			for (i = 0; i < 9; i++)
+			{
+				const gint    r = CLAMP (row + (gint) (i / 3) - 1, 0, (gint) rows - 1);
+				const gint    c = CLAMP (column + (gint) (i % 3) - 1, 0, (gint) columns - 1);
+				const guint32 at = texels[(guint) r * columns + (guint) c];
+
+				if (at != G_MAXUINT32)
 				{
-					sum += w[i] * shown[self->detail == n ? at[i] : _lrg_condition_parent (at[i], n, self->detail)];
-					weight += w[i];
+					const gfloat w = wx[i % 3] * wy[i / 3];
+
+					sum += w * shown[self->detail == n ? at : _lrg_condition_parent (at, n, self->detail)];
+					weight += w;
 				}
+			}
 			pixels[y * width + x] = weight > 0.0f ? (guint8) CLAMP (sum / weight + 0.5f, 0.0f, 255.0f) : 0;
 		}
 	}

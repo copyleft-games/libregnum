@@ -75,7 +75,8 @@ typedef struct
 	Cloth                cloths[N_CLOTH];
 	Drop                 drops[N_DROPS];
 	guint                next_drop;
-	guint                water;
+	guint                water;       /* in a thing */
+	guint                film;        /* on it */
 	gdouble              time;        /* of the world, s */
 	gboolean             finest;      /* draw without any saving */
 	guint32              random;
@@ -91,10 +92,11 @@ random_unit (Yard *yard)
 }
 
 static GrlTexture *
-texture_new (guint side)
+texture_new (guint width,
+             guint height)
 {
-	g_autofree guint8   *pixels = g_malloc0 (4 * side * side);
-	g_autoptr(GrlImage)  image = grl_image_new_from_pixels ((gint) side, (gint) side, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
+	g_autofree guint8   *pixels = g_malloc0 (4 * width * height);
+	g_autoptr(GrlImage)  image = grl_image_new_from_pixels ((gint) width, (gint) height, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
 	GrlTexture          *texture = grl_texture_new_from_image (image);
 
 	GenTextureMipmaps (grl_texture_get_handle (texture));
@@ -162,8 +164,11 @@ yard_open (Yard        *yard,
 		g_printerr ("condition: %s\n", error->message);
 		return FALSE;
 	}
+	/* cloth that gets wet, steel that rusts */
+	(void) lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "soaking, decay", NULL);
 	yard->kinds = lrg_condition_kinds_new ();
 	yard->water = (guint) lrg_condition_kinds_find_channel (yard->kinds, LRG_CONDITION_WATER);
+	yard->film = (guint) lrg_condition_kinds_find_channel (yard->kinds, LRG_CONDITION_FILM);
 	yard->random = 12345;
 	return TRUE;
 }
@@ -175,7 +180,9 @@ yard_hang (Yard       *yard,
            GrlModel  **model_out,
            GrlMesh    *mesh,
            gfloat      x,
-           gfloat      top)
+           gfloat      top,
+           guint       width,
+           guint       height)
 {
 	g_autoptr(LrgMeshRendererComponent) drawn = lrg_mesh_renderer_component_new ();
 	g_autoptr(LrgMaterial)              material = lrg_material_new ();
@@ -183,8 +190,8 @@ yard_hang (Yard       *yard,
 	g_autoptr(GrlModel)                 model = grl_model_new_from_mesh (mesh);
 	const gfloat                        at[3] = { x, top, 0.0f };
 
-	cloth->albedo = texture_new (PICTURE);
-	cloth->orm = texture_new (PICTURE);
+	cloth->albedo = texture_new (width, height);
+	cloth->orm = texture_new (width, height);
 	lrg_material_set_texture (material, LRG_MATERIAL_SLOT_ALBEDO, cloth->albedo);
 	lrg_material_set_texture (material, LRG_MATERIAL_SLOT_ORM, cloth->orm);
 	lrg_material_set_roughness (material, 1.0f);
@@ -247,7 +254,7 @@ yard_add_cloths (Yard *yard)
 		for (k = 0; k < 25; k += 4)
 			(void) lrg_cloth_pin (cloth->cloth, lrg_cloth_get_grid_index (cloth->cloth, k, 0));
 		cloth->mesh = lrg_cloth_create_mesh (cloth->cloth, NULL);
-		yard_hang (yard, cloth, NULL, cloth->mesh, cloth->x, 1.9f);
+		yard_hang (yard, cloth, NULL, cloth->mesh, cloth->x, 1.9f, PICTURE, PICTURE);
 	}
 
 	for (i = 0; i < N_DROPS; i++)
@@ -301,20 +308,25 @@ yard_step (Yard         *yard,
 		cloth->dripped += flows.dripped;
 		cloth->dried += flows.dried;
 		cloth->owed = step < 0.1 ? cloth->owed + flows.dripped : 0.0;
-		/* a drop of 0.1 g: a few of them are drawn as one */
-		while (cloth->owed > 0.0008)
+		/* drops of 0.1 g: four of them are drawn as one */
+		while (cloth->owed > 0.0004)
 		{
-			const guint   column = (guint) (random_unit (yard) * 64.0);
+			guint         column = 0;
+			guint         tries;
 			gfloat        at[3];
 			gfloat        spot[3];
 			const gfloat  still[3] = { 0.0f, -0.1f, 0.0f };
 
-			cloth->owed -= 0.0008;
-			spot[0] = (gfloat) ((column + 0.5) / 64.0 * CLOTH_W);
-			spot[1] = (gfloat) -CLOTH_H;
-			spot[2] = 0.0f;
-			if (lrg_condition_get_at (cloth->finest, yard->water, lrg_condition_surface_find_cell (yard->surface, spot)) < 0.8 * cloth->traits.capacity)
-				continue;
+			cloth->owed -= 0.0004;
+			for (tries = 0; tries < 30; tries++)
+			{
+				column = (guint) (random_unit (yard) * 64.0);
+				spot[0] = (gfloat) ((column + 0.5) / 64.0 * CLOTH_W);
+				spot[1] = (gfloat) -CLOTH_H;
+				spot[2] = 0.0f;
+				if (lrg_condition_get_at (cloth->finest, yard->film, lrg_condition_surface_find_cell (yard->surface, spot)) > cloth->traits.film)
+					break;
+			}
 			(void) lrg_cloth_get_position (cloth->cloth, lrg_cloth_get_grid_index (cloth->cloth, column * 25 / 64, 30), at);
 			at[0] += cloth->x;
 			at[1] += 1.9f;
@@ -379,41 +391,46 @@ yard_throw (Yard *yard)
 			const gdouble way = 2.0 * G_PI * random_unit (yard);
 			const gfloat  at[3] = { (gfloat) (0.40 + far_off * cos (way)), (gfloat) (-0.36 + far_off * sin (way)), 0.0f };
 			const gdouble radius = k == 0 ? 0.12 : 0.02 + 0.04 * random_unit (yard);
-			const gdouble amount = GLASS * (1.0 - cloth->traits.refusal) * (k == 0 ? 0.70 : 0.30 / 11.0);
+			const gdouble amount = GLASS * (k == 0 ? 0.70 : 0.30 / 11.0);
 
-			(void) lrg_condition_store_happen (yard->store, i, yard->water, at, radius, amount);
-			(void) lrg_condition_add (cloth->finest, yard->water, at, radius, amount);
+			(void) lrg_condition_store_happen (yard->store, i, yard->film, at, radius, amount);
+			(void) lrg_condition_add (cloth->finest, yard->film, at, radius, amount);
 		}
-		/* what the wax refuses falls at once */
-		cloth->dripped += GLASS * cloth->traits.refusal;
 	}
 }
 
-/* The picture of a cloth: water makes it darker and shinier. */
+/* The picture of a cloth: water in it makes it darker, ever less the more there is;
+ * water on it shines.  How dark a wet thread is differs a little from the next one, so
+ * a rim is as uneven as the weave. */
 static void
 cloth_paint (Yard  *yard,
              guint  which)
 {
 	Cloth              *cloth = &yard->cloths[which];
 	const LrgCondition *seen = yard->finest ? cloth->finest : lrg_condition_store_look (yard->store, which);
+	const gdouble       fade = yard->finest ? 1.0 : lrg_condition_store_get_fade (yard->store, which);
 	g_autofree guint8  *wet = g_malloc (PICTURE * PICTURE);
+	g_autofree guint8  *film = g_malloc (PICTURE * PICTURE);
 	g_autofree guint8  *color = g_malloc (4 * PICTURE * PICTURE);
 	g_autofree guint8  *orm = g_malloc (4 * PICTURE * PICTURE);
 	guint               i;
 	guint               k;
 
-	lrg_condition_fill_texture (seen, (gint) yard->water, 1.2 * cloth->traits.capacity,
-	                            yard->finest ? 1.0 : lrg_condition_store_get_fade (yard->store, which), PICTURE, PICTURE, wet);
+	/* waxed cloth holds little, and is hardly darker for it */
+	lrg_condition_fill_texture (seen, (gint) yard->water, MAX (cloth->traits.capacity, 0.25), fade, PICTURE, PICTURE, wet);
+	lrg_condition_fill_texture (seen, (gint) yard->film, 0.4, fade, PICTURE, PICTURE, film);
 	for (i = 0; i < PICTURE * PICTURE; i++)
 	{
-		const gfloat share = 1.0f - expf (-(gfloat) wet[i] / 255.0f * 1.2f * 5.0f);
-		const gfloat shade = cloth->noise[i] * (1.0f - 0.55f * share);
+		const gfloat in = MAX ((gfloat) wet[i] / 255.0f * (1.0f + 2.5f * (cloth->noise[i] - 1.0f)) - 0.01f, 0.0f);
+		const gfloat share = 1.0f - expf (-3.2f * in);
+		const gfloat on = 1.0f - expf (-(gfloat) film[i] / 255.0f * 6.0f);
+		const gfloat shade = cloth->noise[i] * (1.0f - 0.58f * share) * (1.0f - 0.10f * on);
 
 		for (k = 0; k < 3; k++)
 			color[4 * i + k] = (guint8) CLAMP (cloth->color[k] * shade * 255.0f, 0.0f, 255.0f);
 		color[4 * i + 3] = 255;
 		orm[4 * i] = 255;
-		orm[4 * i + 1] = (guint8) ((0.95f - 0.45f * share) * 255.0f);
+		orm[4 * i + 1] = (guint8) ((0.95f - 0.25f * share - 0.45f * on) * 255.0f);
 		orm[4 * i + 2] = 0;
 		orm[4 * i + 3] = 255;
 	}
@@ -474,7 +491,8 @@ cloth_caption (Yard    *yard,
 		const Cloth        *cloth = &yard->cloths[i];
 		const LrgCondition *seen = lrg_condition_store_look (yard->store, i);
 		const gint          x = 30 + (gint) i * 425;
-		g_autofree gchar   *a = g_strdup_printf ("%.0f g in it", lrg_condition_get (seen, yard->water) * lrg_condition_get_area (seen) * 1e3);
+		g_autofree gchar   *a = g_strdup_printf ("%.0f g in it, %.0f on it", lrg_condition_get (seen, yard->water) * lrg_condition_get_area (seen) * 1e3,
+		                                           lrg_condition_get (seen, yard->film) * lrg_condition_get_area (seen) * 1e3);
 		g_autofree gchar   *b = g_strdup_printf ("%.0f g fell off, %.0f g dried", cloth->dripped * 1e3, cloth->dried * 1e3);
 		g_autofree gchar   *c = g_strdup_printf ("kept in %u spots, %.1f kB", lrg_condition_get_detail (seen), lrg_condition_get_memory (seen) / 1e3);
 
@@ -490,17 +508,21 @@ cloth_caption (Yard    *yard,
  * Cloth
  * ========================================================================== */
 
-#define FRAMES_CLOTH (34 * 60)
+/* The film: from near as fast as the world, away and back in twelve seconds while
+ * it goes twenty times as fast, and near again, ever faster, until they are dry. */
+#define FRAMES_CLOTH (42 * 60)
+#define LEAVES       (17.0)
+#define IS_BACK      (LEAVES + 13.0)
 
 /* Seconds of the world in a frame of the film. */
 static gdouble
 pace_cloth (gdouble t)
 {
-	if (t < 9.0)
+	if (t < LEAVES)
 		return 1.0 / 60.0;
-	if (t < 22.0)
+	if (t < IS_BACK)
 		return 20.0 / 60.0;
-	return MIN (20.0 * pow (10.0, (t - 22.0) / 2.0), 2200.0) / 60.0;
+	return MIN (20.0 * pow (10.0, (t - IS_BACK) / 2.0), 2200.0) / 60.0;
 }
 
 static gdouble
@@ -508,10 +530,10 @@ distance_cloth (gdouble t)
 {
 	gdouble u;
 
-	if (t < 10.0 || t > 22.0)
+	if (t < LEAVES + 1.0 || t > IS_BACK)
 		return 2.6;
 	/* away, to 120 m, and back: even to the eye */
-	u = 0.5 - 0.5 * cos (2.0 * G_PI * (t - 10.0) / 12.0);
+	u = 0.5 - 0.5 * cos (2.0 * G_PI * (t - LEAVES - 1.0) / 12.0);
 	return 2.6 * pow (120.0 / 2.6, u);
 }
 
@@ -581,7 +603,7 @@ run_cloth (Yard        *yard,
 		for (i = 0; i < N_CLOTH; i++)
 			cloth_paint (yard, i);
 		shot = yard_shoot (yard);
-		if (compare && t > 9.0 && t < 23.0 && frame % 4 == 0)
+		if (compare && t > LEAVES && t < IS_BACK + 1.0 && frame % 4 == 0)
 		{
 			/* the same frame, drawn from spots nobody ever made coarser */
 			Image   other;
@@ -645,6 +667,143 @@ run_cloth (Yard        *yard,
 
 #define FRAMES_RUST (14 * 60)
 #define YEAR        (365.25 * 86400.0)
+#define SHEET_W     (768)
+#define SHEET_H     (512)
+
+/* Uneven at every size, from a hand to a grain: what a picture has between the spots. */
+static gfloat
+grain (gfloat  x,
+       gfloat  y,
+       guint32 seed)
+{
+	gfloat sum = 0.0f;
+	gfloat part = 0.5f;
+	guint  octave;
+
+	for (octave = 0; octave < 5; octave++)
+	{
+		const gint   ix = (gint) floorf (x);
+		const gint   iy = (gint) floorf (y);
+		const gfloat fx = x - (gfloat) ix;
+		const gfloat fy = y - (gfloat) iy;
+		const gfloat u = fx * fx * (3.0f - 2.0f * fx);
+		const gfloat v = fy * fy * (3.0f - 2.0f * fy);
+		gfloat       corner[4];
+		guint        i;
+
+		for (i = 0; i < 4; i++)
+		{
+			guint32 h = ((guint32) (ix + (gint) (i & 1)) * 374761393u) ^ ((guint32) (iy + (gint) (i >> 1)) * 668265263u) ^ ((seed + octave) * 2246822519u);
+
+			h = (h ^ (h >> 13)) * 1274126177u;
+			corner[i] = (gfloat) ((h ^ (h >> 16)) >> 8) / 16777216.0f;
+		}
+		sum += part * ((corner[0] * (1.0f - u) + corner[1] * u) * (1.0f - v) + (corner[2] * (1.0f - u) + corner[3] * u) * v);
+		part *= 0.5f;
+		x *= 2.03f;
+		y *= 2.03f;
+	}
+	return sum / 0.97f;
+}
+
+static gfloat
+ramp (gfloat from,
+      gfloat to,
+      gfloat x)
+{
+	const gfloat t = CLAMP ((x - from) / (to - from), 0.0f, 1.0f);
+
+	return t * t * (3.0f - 2.0f * t);
+}
+
+/*
+ * The picture of a painted sheet.  The spots say how much paint, rust and stain there is;
+ * in between it is drawn as it lies in life: paint ends in a ragged line where it is half
+ * gone, stands up in blisters where rust is under it, and what ran down is a thin brown.
+ */
+static void
+sheet_paint (Yard         *yard,
+             LrgCondition *plate,
+             Cloth        *sheet,
+             guint         paint_kind,
+             guint         stain_kind,
+             const gfloat *rough,
+             const gfloat *fine)
+{
+	const guint         n = SHEET_W * SHEET_H;
+	const guint         channel = (guint) lrg_condition_kinds_find_channel (yard->kinds, LRG_CONDITION_RUST);
+	g_autofree guint8  *paint = g_malloc0 (n);
+	g_autofree guint8  *rust = g_malloc (n);
+	g_autofree guint8  *stain = g_malloc0 (n);
+	g_autofree guint8  *color = g_malloc (4 * n);
+	g_autofree guint8  *orm = g_malloc (4 * n);
+	g_autofree gfloat  *up = g_new (gfloat, n);
+	guint               i;
+	guint               k;
+
+	for (i = 0; i < lrg_condition_get_n_layers (plate); i++)
+	{
+		guint kind;
+
+		(void) lrg_condition_get_layer (plate, i, -1, &kind, NULL);
+		if (kind == paint_kind)
+			lrg_condition_fill_texture (plate, -1 - (gint) i, 0.05, 1.0, SHEET_W, SHEET_H, paint);
+		else if (kind == stain_kind)
+			lrg_condition_fill_texture (plate, -1 - (gint) i, 0.03, 1.0, SHEET_W, SHEET_H, stain);
+	}
+	lrg_condition_fill_texture (plate, (gint) channel, 3e-4, 1.0, SHEET_W, SHEET_H, rust);
+	for (i = 0; i < n; i++)
+	{
+		const gfloat here = (gfloat) paint[i] / 255.0f + 0.55f * (rough[i] - 0.5f) + 0.25f * (fine[i] - 0.5f);
+		const gfloat gone = (gfloat) rust[i] / 255.0f;
+		const gfloat covered = ramp (0.42f, 0.50f, here);
+		/* rust takes ten times the room of the steel: under paint it lifts it */
+		const gfloat below = ramp (0.004f, 0.05f, gone);
+
+		up[i] = covered * below * (0.35f + 0.9f * rough[i]) + (1.0f - covered) * ramp (0.01f, 0.2f, gone) * (0.3f + 0.6f * fine[i]);
+	}
+	for (i = 0; i < n; i++)
+	{
+		static const gfloat coat[3] = { 0.21f, 0.41f, 0.36f };
+		static const gfloat bare[3] = { 0.56f, 0.57f, 0.58f };
+		static const gfloat young[3] = { 0.66f, 0.33f, 0.12f };
+		static const gfloat old[3] = { 0.27f, 0.13f, 0.08f };
+		static const gfloat ran[3] = { 0.52f, 0.27f, 0.12f };
+		const guint         x = i % SHEET_W;
+		const guint         y = i / SHEET_W;
+		const gfloat        here = (gfloat) paint[i] / 255.0f + 0.55f * (rough[i] - 0.5f) + 0.25f * (fine[i] - 0.5f);
+		const gfloat        gone = (gfloat) rust[i] / 255.0f;
+		const gfloat        covered = ramp (0.42f, 0.50f, here);
+		const gfloat        rusty = ramp (0.0f, 0.06f, gone * (0.5f + fine[i]));
+		const gfloat        deep = CLAMP (gone * 1.5f + 0.7f * (rough[i] - 0.5f), 0.0f, 1.0f);
+		/* light from above and the left, by how it rises */
+		const gfloat        dx = up[y * SHEET_W + MIN (x + 1, SHEET_W - 1)] - up[y * SHEET_W + (x > 0 ? x - 1 : 0)];
+		const gfloat        dy = up[MIN (y + 1, SHEET_H - 1) * SHEET_W + x] - up[(y > 0 ? y - 1 : 0) * SHEET_W + x];
+		const gfloat        light = CLAMP (1.0f + 1.6f * (dx + dy), 0.55f, 1.35f);
+		const gfloat        streak = 1.0f - expf (-(gfloat) stain[i] / 255.0f * 2.2f * (0.5f + fine[i]));
+		/* the thinnest is through first */
+		const gboolean      hole = gone + 0.10f * (rough[i] - 0.5f) + 0.06f * (fine[i] - 0.5f) > 0.985f;
+
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat metal = bare[k] * (0.92f + 0.16f * fine[i]);
+			const gfloat brown = (young[k] * (1.0f - deep) + old[k] * deep) * (0.70f + 0.60f * fine[i]);
+			const gfloat open = metal * (1.0f - rusty) + brown * rusty;
+			const gfloat skin = coat[k] * (0.97f + 0.06f * rough[i]);
+			gfloat       c = open * (1.0f - covered) + skin * covered;
+
+			c = c * (1.0f - 0.85f * streak) + ran[k] * (0.75f + 0.5f * fine[i]) * 0.85f * streak * (0.55f + 0.45f * covered) + c * 0.85f * streak * 0.45f * (1.0f - covered);
+			color[4 * i + k] = (guint8) CLAMP (c * light * 255.0f, 0.0f, 255.0f);
+		}
+		color[4 * i + 3] = hole ? 0 : 255;
+		orm[4 * i] = 255;
+		orm[4 * i + 1] = (guint8) (CLAMP (covered * (0.35f + 0.45f * streak) + (1.0f - covered) * (0.40f + 0.55f * rusty), 0.0f, 1.0f) * 255.0f);
+		orm[4 * i + 2] = (guint8) ((1.0f - covered) * (1.0f - rusty) * (1.0f - streak) * 220.0f);
+		orm[4 * i + 3] = 255;
+	}
+	texture_update (sheet->albedo, color);
+	texture_update (sheet->orm, orm);
+}
 
 static int
 run_rust (Yard        *yard,
@@ -653,18 +812,15 @@ run_rust (Yard        *yard,
           gdouble      moment,
           gboolean     hidden)
 {
-	g_autoptr(LrgConditionSurface) shape = lrg_condition_surface_new_grid (192, 128, 1.8, 1.2);
+	g_autoptr(LrgConditionSurface) shape = lrg_condition_surface_new_grid (288, 192, 1.8, 1.2);
 	g_autoptr(LrgConditionHistory) history = lrg_condition_history_new (0.0);
 	g_autoptr(LrgCondition)        plate = lrg_condition_new_on (yard->kinds, shape, 0.0);
 	g_autoptr(LrgCloth)            flat = lrg_cloth_new_grid (3, 3, 1.8f, 1.2f);
 	g_autoptr(GrlMesh)             mesh = lrg_cloth_create_mesh (flat, NULL);
-	g_autofree guint8             *paint = g_malloc (PICTURE * PICTURE);
-	g_autofree guint8             *rust = g_malloc (PICTURE * PICTURE);
-	g_autofree guint8             *color = g_malloc (4 * PICTURE * PICTURE);
-	g_autofree guint8             *orm = g_malloc (4 * PICTURE * PICTURE);
-	g_autofree gfloat             *noise = g_new (gfloat, PICTURE * PICTURE);
+	g_autofree gfloat             *rough = g_new (gfloat, SHEET_W * SHEET_H);
+	g_autofree gfloat             *fine = g_new (gfloat, SHEET_W * SHEET_H);
 	const guint                    layer = (guint) lrg_condition_kinds_find_layer (yard->kinds, "paint");
-	const guint                    channel = (guint) lrg_condition_kinds_find_channel (yard->kinds, LRG_CONDITION_RUST);
+	const guint                    stain = (guint) lrg_condition_kinds_find_layer (yard->kinds, "rust-stain");
 	Cloth                          sheet;
 	LrgConditionTraits             steel;
 	LrgConditionWeather            weather;
@@ -675,10 +831,13 @@ run_rust (Yard        *yard,
 	guint                          k;
 
 	memset (&sheet, 0, sizeof sheet);
-	yard_hang (yard, &sheet, NULL, mesh, -0.9f, 1.9f);
-	(void) lrg_condition_traits_init (&steel, NULL, (gpointer) "steel", 3e-4);
-	for (i = 0; i < PICTURE * PICTURE; i++)
-		noise[i] = 1.0f + 0.25f * (gfloat) (random_unit (yard) - 0.5);
+	yard_hang (yard, &sheet, NULL, mesh, -0.9f, 1.9f, SHEET_W, SHEET_H);
+	(void) lrg_condition_traits_init (&steel, NULL, (gpointer) "mild-steel", 3e-4);
+	for (i = 0; i < SHEET_W * SHEET_H; i++)
+	{
+		rough[i] = grain ((gfloat) (i % SHEET_W) / 28.0f, (gfloat) (i / SHEET_W) / 28.0f, 3);
+		fine[i] = grain ((gfloat) (i % SHEET_W) / 5.0f, (gfloat) (i / SHEET_W) / 5.0f, 11);
+	}
 	/* paint, a little uneven, and what somebody did to it */
 	lrg_condition_add_layer (plate, layer, NULL, 0.0, 0.055 * 2.16, 0.0);
 	for (i = 0; i < 5; i++)
@@ -687,22 +846,22 @@ run_rust (Yard        *yard,
 		const gdouble x = 0.2 + 1.4 * random_unit (yard);
 		const gdouble y = 0.2 + 0.8 * random_unit (yard);
 
-		for (k = 0; k < 160; k++)
+		for (k = 0; k < 1500; k++)
 		{
 			const gdouble far_off = 0.20 * random_unit (yard) * random_unit (yard);
 			const gdouble way = 2.0 * G_PI * random_unit (yard);
 			const gfloat  at[3] = { (gfloat) (x + 1.5 * far_off * cos (way)), (gfloat) (-y + far_off * sin (way)), 0.0f };
 
-			(void) lrg_condition_wipe (plate, at, 0.010 + 0.015 * random_unit (yard), 0.012 * random_unit (yard));
+			(void) lrg_condition_wipe (plate, at, 0.006 + 0.012 * random_unit (yard), 0.0028 * random_unit (yard));
 		}
 	}
 	for (k = 0; k < 4; k++)
-		for (i = 0; i <= 160; i++)
+		for (i = 0; i <= 600; i++)
 		{
-			const gfloat u = (gfloat) i / 160.0f;
+			const gfloat u = (gfloat) i / 600.0f;
 			const gfloat at[3] = { 0.22f + 0.38f * (gfloat) k + 0.30f * u, -0.18f - 0.09f * (gfloat) k - 0.60f * u + 0.04f * sinf (6.0f * u + (gfloat) k), 0.0f };
 
-			(void) lrg_condition_wipe (plate, at, 0.007 + 0.004 * random_unit (yard), 1.0);
+			(void) lrg_condition_wipe (plate, at, 0.0035 + 0.002 * random_unit (yard), 1.0);
 		}
 	/* the edges, where paint never holds */
 	for (i = 0; i < 700; i++)
@@ -712,13 +871,20 @@ run_rust (Yard        *yard,
 
 		(void) lrg_condition_wipe (plate, at, 0.008 + 0.020 * random_unit (yard), 0.030 * random_unit (yard));
 	}
-	/* the weather by months: damp winters */
+	/* the weather: damp winters, and 800 mm of rain in a year, three hours of it on each
+	 * third day */
 	lrg_condition_weather_init (&weather);
-	for (i = 0; i < 12 * 61; i++)
+	for (i = 0; i < 122 * 61; i++)
 	{
-		weather.temperature = 283.0 - 8.0 * cos (i / 6.0 * G_PI);
-		weather.humidity = i % 12 < 3 || i % 12 > 8 ? 0.88 : 0.65;
-		lrg_condition_history_set (history, i * YEAR / 12.0, &weather);
+		const gdouble month = fmod (i / 122.0 * 12.0, 12.0);
+
+		weather.temperature = 283.0 - 8.0 * cos (month / 6.0 * G_PI);
+		weather.humidity = 0.95;
+		weather.rain = 800.0 / 122.0 / (3.0 * HOUR);
+		lrg_condition_history_set (history, i * YEAR / 122.0, &weather);
+		weather.humidity = month < 3.0 || month > 9.0 ? 0.88 : 0.65;
+		weather.rain = 0.0;
+		lrg_condition_history_set (history, i * YEAR / 122.0 + 3.0 * HOUR, &weather);
 	}
 
 	for (frame = 0; frame < FRAMES_RUST; frame++)
@@ -734,35 +900,7 @@ run_rust (Yard        *yard,
 		if (picture != NULL && t < moment)
 			continue;
 		lrg_condition_advance (plate, &steel, history, 0.0, years * YEAR, NULL);
-		lrg_condition_fill_texture (plate, -1, 0.055, 1.0, PICTURE, PICTURE, paint);
-		lrg_condition_fill_texture (plate, (gint) channel, 3e-4, 1.0, PICTURE, PICTURE, rust);
-		for (i = 0; i < PICTURE * PICTURE; i++)
-		{
-			static const gfloat coat[3] = { 0.22f, 0.42f, 0.36f };
-			static const gfloat bare[3] = { 0.60f, 0.61f, 0.62f };
-			static const gfloat young[3] = { 0.62f, 0.32f, 0.12f };
-			static const gfloat old[3] = { 0.30f, 0.15f, 0.08f };
-			const gfloat        covered = CLAMP (((gfloat) paint[i] / 255.0f - 0.25f) / 0.45f, 0.0f, 1.0f);
-			const gfloat        gone = (gfloat) rust[i] / 255.0f;
-			const gfloat        rusty = 1.0f - expf (-gone * 45.0f);
-			const gfloat        deep = CLAMP (gone * 1.6f, 0.0f, 1.0f);
-			const gfloat        shows = CLAMP (rusty * (1.25f - covered) + 0.5f * covered * rusty, 0.0f, 1.0f);
-
-			for (k = 0; k < 3; k++)
-			{
-				const gfloat below = bare[k] * (1.0f - covered) + coat[k] * covered;
-				const gfloat brown = (young[k] * (1.0f - deep) + old[k] * deep) * noise[i];
-
-				color[4 * i + k] = (guint8) CLAMP ((below * (1.0f - shows) + brown * shows) * 255.0f, 0.0f, 255.0f);
-			}
-			color[4 * i + 3] = gone >= 0.985f ? 0 : 255;
-			orm[4 * i] = 255;
-			orm[4 * i + 1] = (guint8) ((0.35f + 0.6f * shows) * 255.0f);
-			orm[4 * i + 2] = (guint8) ((1.0f - covered) * (1.0f - shows) * 220.0f);
-			orm[4 * i + 3] = 255;
-		}
-		texture_update (sheet.albedo, color);
-		texture_update (sheet.orm, orm);
+		sheet_paint (yard, plate, &sheet, layer, stain, rough, fine);
 		for (i = 0; i < lrg_condition_surface_get_n_cells (shape); i++)
 			least = MIN (least, lrg_condition_get_thickness (plate, 3e-4, (gint) i));
 		look_from (yard->world, eye, to);

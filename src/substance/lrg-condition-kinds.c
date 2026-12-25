@@ -18,6 +18,7 @@ struct _LrgConditionKinds
 	GObject    parent_instance;
 	GPtrArray *channels;   /* LrgConditionChannelInfo */
 	GPtrArray *layers;     /* LrgConditionLayerKind */
+	guint64    stamp;
 };
 
 G_DEFINE_FINAL_TYPE (LrgConditionKinds, lrg_condition_kinds, G_TYPE_OBJECT)
@@ -38,6 +39,7 @@ lrg_condition_law_get_type (void)
 			{ LRG_CONDITION_LAW_CORRODE, "LRG_CONDITION_LAW_CORRODE", "corrode" },
 			{ LRG_CONDITION_LAW_FADE, "LRG_CONDITION_LAW_FADE", "fade" },
 			{ LRG_CONDITION_LAW_CUSTOM, "LRG_CONDITION_LAW_CUSTOM", "custom" },
+			{ LRG_CONDITION_LAW_FILM, "LRG_CONDITION_LAW_FILM", "film" },
 			{ 0, NULL, NULL }
 		};
 		GType t = g_enum_register_static (g_intern_static_string ("LrgConditionLaw"), values);
@@ -45,6 +47,21 @@ lrg_condition_law_get_type (void)
 		g_once_init_leave (&type_id, t);
 	}
 	return (GType) type_id;
+}
+
+/* Never the same twice, so that who remembers one knows when to look again. */
+static void
+changed (LrgConditionKinds *self)
+{
+	static gsize last = 0;
+
+	self->stamp = (guint64) g_atomic_pointer_add (&last, 1) + 1;
+}
+
+guint64
+_lrg_condition_kinds_stamp (LrgConditionKinds *self)
+{
+	return self->stamp;
 }
 
 static const LrgConditionChannel builtin_channels[] = {
@@ -55,7 +72,8 @@ static const LrgConditionChannel builtin_channels[] = {
 	{ LRG_CONDITION_CHAR, "m", 0.0, 10.0, 0.0, 1e-5, FALSE, TRUE, LRG_CONDITION_LAW_NONE, 0.0 },
 	{ LRG_CONDITION_ROT, "1", 0.0, 1.0, 0.0, 1e-3, TRUE, FALSE, LRG_CONDITION_LAW_NONE, 0.0 },
 	{ LRG_CONDITION_DENT, "m", -10.0, 10.0, 0.0, 1e-4, TRUE, FALSE, LRG_CONDITION_LAW_NONE, 0.0 },
-	{ LRG_CONDITION_CRACK, "1", 0.0, 1.0, 0.0, 1e-3, TRUE, FALSE, LRG_CONDITION_LAW_NONE, 0.0 }
+	{ LRG_CONDITION_CRACK, "1", 0.0, 1.0, 0.0, 1e-3, TRUE, FALSE, LRG_CONDITION_LAW_NONE, 0.0 },
+	{ LRG_CONDITION_FILM, "kg/m2", 0.0, 1000.0, 0.0, 1e-4, FALSE, FALSE, LRG_CONDITION_LAW_FILM, 1.0 }
 };
 
 /* How much water is in them is known (blood: four fifths; wet mud: a quarter); how
@@ -67,7 +85,8 @@ static const LrgConditionLayerKind builtin_layers[] = {
 	{ "paint", 1e-4, 0.6, 0.02, 0.0, 0.05 },
 	{ "oil", 1e-5, 0.0, 0.01, 0.01, 0.02 },
 	{ "soot", 1e-5, 0.0, 0.1, 0.1, 0.0 },
-	{ "salt", 1e-5, 0.0, 2.0, 2.0, 0.0 }
+	{ "salt", 1e-5, 0.0, 2.0, 2.0, 0.0 },
+	{ "rust-stain", 1e-5, 0.0, 0.0002, 0.0002, 0.0 }
 };
 
 static void
@@ -172,13 +191,13 @@ lrg_condition_kinds_add_channel (LrgConditionKinds          *self,
 		wrong = "its initial value must be in its range";
 	else if (!(channel->precision > 0.0) || (channel->maximum - channel->minimum) / channel->precision > 1e15)
 		wrong = "its precision must be above 0, and not finer than a 10^15th of the range";
-	else if (!isfinite (channel->rate) || (guint) channel->law > LRG_CONDITION_LAW_CUSTOM)
+	else if (!isfinite (channel->rate) || (guint) channel->law > LRG_CONDITION_LAW_FILM)
 		wrong = "its law or rate makes no sense";
 	else if (channel->law == LRG_CONDITION_LAW_CUSTOM && func == NULL)
 		wrong = "a law of its own needs a function";
 	else if (channel->law == LRG_CONDITION_LAW_FADE && !(channel->rate > 0.0))
 		wrong = "to fade it needs the seconds of a half";
-	else if ((channel->law == LRG_CONDITION_LAW_SOAK || channel->law == LRG_CONDITION_LAW_CORRODE)
+	else if ((channel->law == LRG_CONDITION_LAW_SOAK || channel->law == LRG_CONDITION_LAW_CORRODE || channel->law == LRG_CONDITION_LAW_FILM)
 	         && (channel->is_level || channel->minimum != 0.0 || channel->initial != 0.0 || channel->rate < 0.0))
 		wrong = "what soaks or corrodes is an amount from 0 on";
 	if (wrong != NULL)
@@ -206,6 +225,7 @@ lrg_condition_kinds_add_channel (LrgConditionKinds          *self,
 	info->func = func;
 	info->user_data = user_data;
 	info->destroy = destroy;
+	changed (self);
 	if (at < 0)
 	{
 		g_ptr_array_add (self->channels, info);
@@ -274,6 +294,7 @@ lrg_condition_kinds_add_layer (LrgConditionKinds            *self,
 	}
 	kind = g_memdup2 (layer, sizeof *layer);
 	kind->name = g_strdup (layer->name);
+	changed (self);
 	if (at < 0)
 	{
 		g_ptr_array_add (self->layers, kind);

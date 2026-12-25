@@ -16,28 +16,9 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "lrg-substance-ask.h"
 
 G_BEGIN_DECLS
-
-/**
- * LrgConditionAskFunc:
- * @substance: (nullable): whose number
- * @property: one of the common names, "water-capacity"
- * @temperature: K
- * @wetness: kg of water by kg of dry material
- * @rate: of loading, 1/s
- *
- * Asks a material for a number.
- *
- * Returns: the number in SI units, NaN when it is not known
- *
- * Since: 0.36
- */
-typedef gdouble (*LrgConditionAskFunc) (gpointer     substance,
-                                        const gchar *property,
-                                        gdouble      temperature,
-                                        gdouble      wetness,
-                                        gdouble      rate);
 
 typedef struct _LrgConditionTraits LrgConditionTraits;
 
@@ -45,11 +26,16 @@ typedef struct _LrgConditionTraits LrgConditionTraits;
  * LrgConditionTraits:
  * @thickness: m
  * @warmth: J/(m2 K) that warm a square metre by a degree
- * @capacity: kg/m2 of liquid it holds; what is more drips
- * @spread: m2/s, how fast a full spot spreads along the surface
+ * @capacity: kg/m2 of water it takes in, beyond what it has in a dry room
+ * @uptake: kg/(m2 s^1/2), how fast that goes in: its sorptivity
+ * @film: kg/m2 that stay on an upright face
+ * @puddle: kg/m2 that stand on a level one before they run over the rim
+ * @spread: m2/s, how fast a full spot spreads inside, along the surface
+ * @climb: m, how high it climbs in it against its weight; the smaller, the faster it
+ *   sinks.  0 for so high that the weight does nothing
  * @critical: share of @capacity from which on it dries slower
- * @refusal: share of the rain and splashes that runs off at once, 0 .. 1
  * @corrosion: m of thickness lost in the first year of being damp all the time
+ * @corrosion_power: of the years, with which that goes on (ISO 9224)
  * @sides: how many sides dry, 1 or 2
  *
  * What a condition has to know of a material at the thickness of the thing.
@@ -61,33 +47,37 @@ struct _LrgConditionTraits
 	gdouble thickness;
 	gdouble warmth;
 	gdouble capacity;
+	gdouble uptake;
+	gdouble film;
+	gdouble puddle;
 	gdouble spread;
+	gdouble climb;
 	gdouble critical;
-	gdouble refusal;
 	gdouble corrosion;
+	gdouble corrosion_power;
 	gdouble sides;
 };
 
 /**
  * lrg_condition_traits_init:
  * @traits: (out caller-allocates): the traits to fill
- * @ask: (nullable) (scope call): the material; %NULL for one of the few stand-ins
- * @substance: (nullable): handed to @ask; without @ask a name: "cotton", "wool",
- *   "waxed-cotton", "steel", "oak", "concrete", "skin"
+ * @ask: (nullable) (scope call): the material, lrg_substance_ask() for an
+ *   #LrgSubstance; %NULL for one of the library by its name
+ * @substance: (nullable): handed to @ask; without @ask a name: "cotton", "mild-steel"
  * @thickness: of the thing, m
  *
  * Works them out from `density`, `heat-capacity`, `water-capacity`, `water-uptake`,
- * `water-angle` and `corrosion-rate`.  What is not known counts as a dry hard stuff
- * that holds only a film of water.
+ * `water-angle`, `corrosion-rate` and, where somebody knows it, `corrosion-slowing`.
+ * What is not known counts as a dry hard stuff on which only a film of water stays.
  *
- * Returns: %FALSE when a stand-in of that name does not exist, and the hard stuff is
- *   taken
+ * Returns: %FALSE when the library has no material of that name, and the hard stuff
+ *   is taken
  *
  * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_condition_traits_init (LrgConditionTraits  *traits,
-                                    LrgConditionAskFunc  ask,
+                                    LrgSubstanceAskFunc  ask,
                                     gpointer             substance,
                                     gdouble              thickness);
 

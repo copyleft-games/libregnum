@@ -43,7 +43,8 @@ G_BEGIN_DECLS
  * square metre of surface: they add up, and are kept when detail comes and goes.
  */
 #define LRG_CONDITION_TEMPERATURE "temperature" /* K, level: follows the surroundings */
-#define LRG_CONDITION_WATER       "water"       /* kg/m2 in and on the surface: soaks, runs, drips, dries */
+#define LRG_CONDITION_WATER       "water"       /* kg/m2 in it, beyond what it has in a dry room: soaks, spreads, dries */
+#define LRG_CONDITION_FILM        "film"        /* kg/m2 of water that lies on it: runs, stands, drips, goes in */
 #define LRG_CONDITION_RUST        "rust"        /* m of thickness lost */
 #define LRG_CONDITION_WEAR        "wear"        /* m of thickness lost */
 #define LRG_CONDITION_CHAR        "char"        /* m of thickness turned to char */
@@ -55,12 +56,15 @@ G_BEGIN_DECLS
  * LrgConditionLaw:
  * @LRG_CONDITION_LAW_NONE: it stays as it is
  * @LRG_CONDITION_LAW_FOLLOW: it comes to the temperature of the air
- * @LRG_CONDITION_LAW_SOAK: rain adds to it, it spreads, runs down, drips and dries
+ * @LRG_CONDITION_LAW_SOAK: it spreads, sinks and dries; what does not go in runs down
+ *   and drips
  * @LRG_CONDITION_LAW_CORRODE: it grows while the thing is damp, ever slower
  *   (d = A t^b, ISO 9224)
  * @LRG_CONDITION_LAW_FADE: it goes back to its initial value by halves, one each
  *   @rate seconds
  * @LRG_CONDITION_LAW_CUSTOM: an #LrgConditionLawFunc of the game says
+ * @LRG_CONDITION_LAW_FILM: rain adds to it, it runs down, stands where it is level,
+ *   and goes into the thing as "water"
  *
  * What time does to a channel.  All of them can be worked out in one step over any
  * time.
@@ -74,7 +78,8 @@ typedef enum
 	LRG_CONDITION_LAW_SOAK,
 	LRG_CONDITION_LAW_CORRODE,
 	LRG_CONDITION_LAW_FADE,
-	LRG_CONDITION_LAW_CUSTOM
+	LRG_CONDITION_LAW_CUSTOM,
+	LRG_CONDITION_LAW_FILM
 } LrgConditionLaw;
 
 LRG_AVAILABLE_IN_ALL
@@ -87,13 +92,14 @@ typedef struct _LrgConditionSpell LrgConditionSpell;
  * LrgConditionSpell:
  * @duration: s
  * @temperature: of the air, the mean, K
- * @drying: what a wide wet surface would have lost to the air, kg/m2
+ * @drying: what a wet surface half a metre wide would have lost to the air, kg/m2
  * @rain: what fell, kg/m2 (which is mm)
  * @rain_time: how long it rained, s
  * @showers: how often it began to
  * @damp_time: how long a bare surface was damp: rain, or air of more than 80 %
  *   above freezing (ISO 9223), s
  * @extra: (array fixed-size=4): the game's own numbers, each times seconds
+ * @drying_small: what one of 5 cm would have lost, kg/m2
  *
  * A piece of the past of a place, in sums.  Two that follow each other are one by
  * adding (the temperature by its mean).
@@ -110,6 +116,7 @@ struct _LrgConditionSpell
 	gfloat  showers;
 	gfloat  damp_time;
 	gfloat  extra[LRG_CONDITION_N_EXTRA];
+	gfloat  drying_small;
 };
 
 /**
