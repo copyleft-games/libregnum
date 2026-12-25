@@ -37,7 +37,7 @@ GType lrg_ballistics_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): the rules
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgBallistics * lrg_ballistics_new_for (GObject *thing);
@@ -48,7 +48,7 @@ LrgBallistics * lrg_ballistics_new_for (GObject *thing);
  *
  * Returns: (transfer full): @self
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgBallistics * lrg_ballistics_ref (LrgBallistics *self);
@@ -57,7 +57,7 @@ LrgBallistics * lrg_ballistics_ref (LrgBallistics *self);
  * lrg_ballistics_unref:
  * @self: (transfer full) (nullable): an #LrgBallistics
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ballistics_unref (LrgBallistics *self);
@@ -70,7 +70,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgBallistics, lrg_ballistics_unref)
  *
  * Returns: whether somebody switched the part on there
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_ballistics_is_on (const LrgBallistics *self);
@@ -82,7 +82,7 @@ gboolean lrg_ballistics_is_on (const LrgBallistics *self);
  *
  * Returns: its value, %NAN when there is none of that name
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ballistics_get_constant (const LrgBallistics *self,

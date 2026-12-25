@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  *
  * Returns: whether they share a blow
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_strike_is_on (LrgEntity3D *first,
@@ -48,7 +48,7 @@ gboolean lrg_strike_is_on (LrgEntity3D *first,
  *
  * Returns: %FALSE when nobody says what it is made of, or it has no body
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_strike_fill_from_entity (LrgEntity3D  *entity,
@@ -73,7 +73,7 @@ gboolean lrg_strike_fill_from_entity (LrgEntity3D  *entity,
  *   %NULL when "striking" is not on for the two, or nobody says what one of them is
  *   made of
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStrike * lrg_strike_between (LrgEntity3D  *tool,

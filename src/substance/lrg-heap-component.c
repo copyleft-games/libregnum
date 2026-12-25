@@ -714,7 +714,7 @@ lrg_heap_component_class_init (LrgHeapComponentClass *klass)
 	 *
 	 * What it is: sand, gravel, soil, fresh-snow, or a material of the game.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What it is", "sand", flags);
 
@@ -723,7 +723,7 @@ lrg_heap_component_class_init (LrgHeapComponentClass *klass)
 	 *
 	 * Metres of floor it may lie on, along x, with its entity in the middle.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "Metres along x", 0.01f, 5000.0f, 4.0f, flags);
 
@@ -732,7 +732,7 @@ lrg_heap_component_class_init (LrgHeapComponentClass *klass)
 	 *
 	 * Metres of floor along z.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "Metres along z", 0.01f, 5000.0f, 4.0f, flags);
 
@@ -742,7 +742,7 @@ lrg_heap_component_class_init (LrgHeapComponentClass *klass)
 	 * Metres from one column to the next: how fine its shape is.  Footprints need 2 to 4
 	 * cm.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Metres", 0.001f, 100.0f, 0.1f, flags);
 
@@ -751,7 +751,7 @@ lrg_heap_component_class_init (LrgHeapComponentClass *klass)
 	 *
 	 * Metres of it that lie there evenly at first.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_DEPTH] = g_param_spec_float ("depth", NULL, "Metres at first", 0.0f, 1000.0f, 0.0f, flags);
 
@@ -760,7 +760,7 @@ lrg_heap_component_class_init (LrgHeapComponentClass *klass)
 	 *
 	 * Kilograms of water by kilogram of dry stuff.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_WETNESS] = g_param_spec_float ("wetness", NULL, "kg/kg of water", 0.0f, 100.0f, 0.0f, flags);
 
@@ -769,7 +769,7 @@ lrg_heap_component_class_init (LrgHeapComponentClass *klass)
 	 *
 	 * Whether there are walls all round: a sandpit.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_WALLS] = g_param_spec_boolean ("walls", NULL, "Walls all round", FALSE, flags);
 
@@ -778,7 +778,7 @@ lrg_heap_component_class_init (LrgHeapComponentClass *klass)
 	 *
 	 * Kilograms that lie there.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_MASS] = g_param_spec_float ("mass", NULL, "Kilograms", 0.0f, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 

@@ -31,7 +31,7 @@ typedef struct _LrgSubstanceLibrary LrgSubstanceLibrary;
  *
  * Kelvin at which a material is asked when no temperature is given: 20 C.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_SUBSTANCE_USUAL_TEMPERATURE (293.15)
 
@@ -41,7 +41,7 @@ typedef struct _LrgSubstanceLibrary LrgSubstanceLibrary;
  * Strain by second at which a material is asked when no rate is given: that of a
  * slow test in a machine.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_SUBSTANCE_USUAL_RATE (1e-3)
 
@@ -55,7 +55,7 @@ typedef struct _LrgSubstanceLibrary LrgSubstanceLibrary;
  *
  * Where a value comes from.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -79,7 +79,7 @@ GType lrg_substance_origin_get_type (void) G_GNUC_CONST;
  *
  * What a value may change with.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -111,7 +111,7 @@ G_DECLARE_FINAL_TYPE (LrgSubstance, lrg_substance, LRG, SUBSTANCE, GObject)
  *
  * Returns: (transfer full): a new #LrgSubstance, %NULL with @error set
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstance * lrg_substance_new_from_data (LrgSubstanceLibrary  *library,
@@ -126,7 +126,7 @@ LrgSubstance * lrg_substance_new_from_data (LrgSubstanceLibrary  *library,
  *
  * Returns: the name of its file: "mild-steel"
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_get_name (LrgSubstance *self);
@@ -137,7 +137,7 @@ const gchar * lrg_substance_get_name (LrgSubstance *self);
  *
  * Returns: what people read, its name when it has no other
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_get_title (LrgSubstance *self);
@@ -148,7 +148,7 @@ const gchar * lrg_substance_get_title (LrgSubstance *self);
  *
  * Returns: "metal", "wood", ...
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_get_class_name (LrgSubstance *self);
@@ -160,7 +160,7 @@ const gchar * lrg_substance_get_class_name (LrgSubstance *self);
  * Returns: (transfer none) (array zero-terminated=1): its name, what it is based
  *   on, what that is based on, and so on, its class last
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * const * lrg_substance_get_lineage (LrgSubstance *self);
@@ -171,7 +171,7 @@ const gchar * const * lrg_substance_get_lineage (LrgSubstance *self);
  *
  * Returns: (transfer full) (nullable): the file it was read from
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_get_path (LrgSubstance *self);
@@ -186,7 +186,7 @@ gchar * lrg_substance_get_path (LrgSubstance *self);
  *
  * Returns: the number in the unit of the registry, %NAN when it is not known
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get (LrgSubstance *self,
@@ -206,7 +206,7 @@ gdouble lrg_substance_get (LrgSubstance *self,
  *
  * Returns: the number in the unit of the registry, %NAN when it is not known
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_at (LrgSubstance *self,
@@ -224,7 +224,7 @@ gdouble lrg_substance_get_at (LrgSubstance *self,
  *
  * Returns: the number there, with all else as usual
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_along (LrgSubstance     *self,
@@ -245,7 +245,7 @@ gdouble lrg_substance_get_along (LrgSubstance     *self,
  *
  * Returns: the number, %NAN when it is not known
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_ask (gpointer     self,
@@ -261,7 +261,7 @@ gdouble lrg_substance_ask (gpointer     self,
  *
  * Returns: (transfer none) (nullable): the text; it stays valid as long as @self
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_get_text (LrgSubstance *self,
@@ -276,7 +276,7 @@ const gchar * lrg_substance_get_text (LrgSubstance *self,
  *
  * Returns: %FALSE when it has none
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_get_color (LrgSubstance *self,
@@ -290,7 +290,7 @@ gboolean lrg_substance_get_color (LrgSubstance *self,
  *
  * Returns: where the value comes from
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceOrigin lrg_substance_get_origin (LrgSubstance *self,
@@ -306,7 +306,7 @@ LrgSubstanceOrigin lrg_substance_get_origin (LrgSubstance *self,
  *
  * Returns: %TRUE for a guess
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_is_guess (LrgSubstance *self,
@@ -320,7 +320,7 @@ gboolean lrg_substance_is_guess (LrgSubstance *self,
  * Returns: (transfer none) (nullable): the handbook, standard or page a value is
  *   from, or the rule it follows from
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_get_source (LrgSubstance *self,
@@ -334,7 +334,7 @@ const gchar * lrg_substance_get_source (LrgSubstance *self,
  * Returns: (transfer none) (nullable): name of the material or class in whose
  *   file the value stands
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_get_giver (LrgSubstance *self,
@@ -348,7 +348,7 @@ const gchar * lrg_substance_get_giver (LrgSubstance *self,
  *
  * Returns: whether the value changes with @axis
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_has_curve (LrgSubstance     *self,
@@ -363,7 +363,7 @@ gboolean lrg_substance_has_curve (LrgSubstance     *self,
  * Returns: (transfer full): the value with its unit and where it comes from, for
  *   people: "7850 kg/m3, taken over from steel (EN 1991-1-1)"
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_describe (LrgSubstance *self,
@@ -383,7 +383,7 @@ gchar * lrg_substance_describe (LrgSubstance *self,
  *
  * Returns: %FALSE with @error set, and nothing changed, when it makes no sense
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_set (LrgSubstance  *self,
@@ -399,7 +399,7 @@ gboolean lrg_substance_set (LrgSubstance  *self,
  * Returns: (transfer full): the text of its file: what is given, not what
  *   follows from it.  Comments are lost
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_to_data (LrgSubstance *self);
@@ -412,7 +412,7 @@ gchar * lrg_substance_to_data (LrgSubstance *self);
  *
  * Returns: %FALSE with @error set when it cannot be written
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_save (LrgSubstance  *self,
@@ -430,7 +430,7 @@ gboolean lrg_substance_save (LrgSubstance  *self,
  *
  * Returns: kg/m3
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_wet_density (LrgSubstance *self,
@@ -444,7 +444,7 @@ gdouble lrg_substance_get_wet_density (LrgSubstance *self,
  *
  * Returns: kg by square metre
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_wall_mass (LrgSubstance *self,
@@ -463,7 +463,7 @@ gdouble lrg_substance_get_wall_mass (LrgSubstance *self,
  *
  * Returns: dB, not below 0
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_sound_loss (LrgSubstance *self,
@@ -477,7 +477,7 @@ gdouble lrg_substance_get_sound_loss (LrgSubstance *self,
  *
  * Returns: m/s, %NAN when it is not known
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_sound_speed (LrgSubstance *self,
@@ -494,7 +494,7 @@ gdouble lrg_substance_get_sound_speed (LrgSubstance *self,
  *
  * Returns: Hz, %NAN when it is not known
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_bar_note (LrgSubstance *self,
@@ -512,7 +512,7 @@ gdouble lrg_substance_get_bar_note (LrgSubstance *self,
  *
  * Returns: Hz, %NAN when it is not known
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_plate_note (LrgSubstance *self,
@@ -531,7 +531,7 @@ gdouble lrg_substance_get_plate_note (LrgSubstance *self,
  *
  * Returns: kg a cubic metre of it can carry before it goes under; below 0 it sinks
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_lift (LrgSubstance    *self,
@@ -547,7 +547,7 @@ gdouble lrg_substance_get_lift (LrgSubstance    *self,
  * Returns: the share of it that is under the surface when it floats, 1 when it
  *   sinks
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_water_mark (LrgSubstance    *self,
@@ -566,7 +566,7 @@ gdouble lrg_substance_get_water_mark (LrgSubstance    *self,
  *
  * Returns: degrees, %NAN when it is not known
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_get_liquid_angle (LrgSubstance    *self,

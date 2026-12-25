@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  * Blocks of a few centimetres get a crater, one of a metre bears hundreds of bullets, and
  * nothing of it is lost between them.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFailureVoxels, lrg_failure_voxels, LRG, FAILURE_VOXELS, GObject)
@@ -42,7 +42,7 @@ G_DECLARE_FINAL_TYPE (LrgFailureVoxels, lrg_failure_voxels, LRG, FAILURE_VOXELS,
  *
  * Returns: (transfer full): hits on them; no block is made of anything yet
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFailureVoxels * lrg_failure_voxels_new (LrgVoxelDestructible *blocks);
@@ -58,7 +58,7 @@ LrgFailureVoxels * lrg_failure_voxels_new (LrgVoxelDestructible *blocks);
  *
  * Returns: %FALSE when there is no such material
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_voxels_set_block (LrgFailureVoxels  *self,
@@ -73,7 +73,7 @@ gboolean lrg_failure_voxels_set_block (LrgFailureVoxels  *self,
  *
  * What is switched on in the level counts: #LrgFailureSettings.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_voxels_join (LrgFailureVoxels *self,
@@ -95,7 +95,7 @@ void lrg_failure_voxels_join (LrgFailureVoxels *self,
  *
  * Returns: whether it met anything
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_voxels_strike (LrgFailureVoxels   *self,

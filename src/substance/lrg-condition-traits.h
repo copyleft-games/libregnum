@@ -42,7 +42,7 @@ typedef struct _LrgConditionTraits LrgConditionTraits;
  *
  * What a condition has to know of a material at the thickness of the thing.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgConditionTraits
 {
@@ -76,7 +76,7 @@ struct _LrgConditionTraits
  * Returns: %FALSE when the library has no material of that name, and the hard stuff
  *   is taken
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_condition_traits_init (LrgConditionTraits  *traits,

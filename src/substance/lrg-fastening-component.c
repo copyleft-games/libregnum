@@ -1075,7 +1075,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 * What holds: nail, screw, bolt, rivet, weld, glue, mortar, seam, knot, ice, or a
 	 * law of the game.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_LAW] = g_param_spec_string ("law", NULL, "A law", "nail", flags);
 
@@ -1084,7 +1084,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * A file with law, sizes and material of the joint; it wins over #LrgFasteningComponent:law.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FILE_PATH] = g_param_spec_string ("file-path", NULL, "A .fastening.yaml", NULL, flags);
 
@@ -1094,7 +1094,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 * The name of what its own entity is made of, a material or a list of layers
 	 * (lrg_stuff_find()).  Empty: what its #LrgWeightComponent says.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_NEAR_MATERIAL] = g_param_spec_string ("near-material", NULL, "What its entity is made of", NULL, flags);
 
@@ -1103,7 +1103,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * The name of what the target is made of; empty as #LrgFasteningComponent:near-material.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FAR_MATERIAL] = g_param_spec_string ("far-material", NULL, "What the target is made of", NULL, flags);
 
@@ -1112,7 +1112,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * The other entity; empty for the level itself.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_TARGET_GUID] = g_param_spec_string ("target-guid", NULL, "The other entity", NULL, flags);
 
@@ -1121,7 +1121,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * The middle of the joint in the space of its entity, x in metres.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_ANCHOR_X] = g_param_spec_float ("anchor-x", NULL, "Middle, x", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -1130,7 +1130,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * The middle of the joint, y.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_ANCHOR_Y] = g_param_spec_float ("anchor-y", NULL, "Middle, y", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -1139,7 +1139,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * The middle of the joint, z.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_ANCHOR_Z] = g_param_spec_float ("anchor-z", NULL, "Middle, z", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -1148,7 +1148,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * The way nails are driven, from its entity to the target, x.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_AXIS_X] = g_param_spec_float ("axis-x", NULL, "From near to far, x", -1.0f, 1.0f, 0.0f, flags);
 
@@ -1157,7 +1157,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * The way nails are driven, y.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_AXIS_Y] = g_param_spec_float ("axis-y", NULL, "From near to far, y", -1.0f, 1.0f, -1.0f, flags);
 
@@ -1166,7 +1166,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * The way nails are driven, z.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_AXIS_Z] = g_param_spec_float ("axis-z", NULL, "From near to far, z", -1.0f, 1.0f, 0.0f, flags);
 
@@ -1175,7 +1175,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * How many nails, or patches of glue or weld, one beside the other.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_COLUMNS] = g_param_spec_uint ("columns", NULL, "Columns", 1, 256, 2, flags);
 
@@ -1184,7 +1184,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * How many rows of them.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_ROWS] = g_param_spec_uint ("rows", NULL, "Rows", 1, 256, 2, flags);
 
@@ -1193,7 +1193,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Metres of the face, along the columns.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_WIDTH] = g_param_spec_float ("width", NULL, "Metres", 0.0001f, 1000.0f, 0.1f, flags);
 
@@ -1202,7 +1202,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Metres of the face, along the rows.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_HEIGHT] = g_param_spec_float ("height", NULL, "Metres", 0.0001f, 1000.0f, 0.1f, flags);
 
@@ -1211,7 +1211,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Metres of what lies under the heads.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_NEAR_THICKNESS] = g_param_spec_float ("near-thickness", NULL, "Metres", 0.0f, 100.0f, 0.02f, flags);
 
@@ -1220,7 +1220,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Metres of what they go into.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FAR_THICKNESS] = g_param_spec_float ("far-thickness", NULL, "Metres", 0.0f, 100.0f, 0.05f, flags);
 
@@ -1229,7 +1229,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Metres of nail, bolt or thread, 0 for what is usual or in the file.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_DIAMETER] = g_param_spec_float ("diameter", NULL, "Metres, 0: usual", 0.0f, 1.0f, 0.0f, flags);
 
@@ -1238,7 +1238,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Metres of nail or screw, 0 for what is usual or in the file.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_LENGTH] = g_param_spec_float ("length", NULL, "Metres, 0: usual", 0.0f, 10.0f, 0.0f, flags);
 
@@ -1247,7 +1247,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * 1 for good work; what it holds goes with it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_QUALITY] = g_param_spec_float ("quality", NULL, "Workmanship", 0.0f, 10.0f, 1.0f, flags);
 
@@ -1257,7 +1257,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 * Metres across of the hole a bolt sits in, 0 for one that fits.  In a larger one the two
 	 * parts go to and fro before it bears.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_HOLE] = g_param_spec_float ("hole", NULL, "Metres, 0: it fits", 0.0f, 100.0f, 0.0f, flags);
 
@@ -1267,7 +1267,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 * Metres from the outermost nails to the nearest edge of the wood they pull towards, 0 for
 	 * far enough.  Nails too near split it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_EDGE_DISTANCE] = g_param_spec_float ("edge-distance", NULL, "Metres, 0: far", 0.0f, 100.0f, 0.0f, flags);
 
@@ -1276,7 +1276,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Metres from the outermost nails to the end of the board, 0 for far enough.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_END_DISTANCE] = g_param_spec_float ("end-distance", NULL, "Metres, 0: far", 0.0f, 100.0f, 0.0f, flags);
 
@@ -1285,7 +1285,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Degrees between the grain of its entity and the columns.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_GRAIN_NEAR] = g_param_spec_float ("grain-near", NULL, "Degrees", -360.0f, 360.0f, 0.0f, flags);
 
@@ -1294,7 +1294,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Degrees between the grain of the target and the columns.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_GRAIN_FAR] = g_param_spec_float ("grain-far", NULL, "Degrees", -360.0f, 360.0f, 0.0f, flags);
 
@@ -1303,7 +1303,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Whether nails go into the end of a board, along its grain.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_INTO_END] = g_param_spec_boolean ("into-end", NULL, "Into the end of a board", FALSE, flags);
 
@@ -1312,7 +1312,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * How much faster than the clock loads that stay wear it out.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_TIME_SCALE] = g_param_spec_float ("time-scale", NULL, "How fast it ages", 0.0f, 1e9f, 1.0f, flags);
 
@@ -1321,7 +1321,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Whether it creaks and cracks.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_SOUNDS] = g_param_spec_boolean ("sounds", NULL, "Is heard", TRUE, flags);
 
@@ -1330,7 +1330,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * The share of its strength that is used.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_LOAD] = g_param_spec_float ("load", NULL, "Share of its strength", 0.0f, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -1339,7 +1339,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * How many of its nails or patches hold.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_LEFT] = g_param_spec_uint ("left", NULL, "How many hold", 0, G_MAXUINT, 0, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -1352,7 +1352,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * Some of it let go.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_GAVE] = g_signal_new ("gave", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_UINT);
 
@@ -1362,7 +1362,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 *
 	 * The last of it let go: the two are apart.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_BROKEN] = g_signal_new ("broken", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }

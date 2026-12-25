@@ -41,7 +41,7 @@ typedef struct _LrgHandling LrgHandling;
  *
  * What it takes to move a thing that stands on a level floor.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgHandling
 {
@@ -64,7 +64,7 @@ GType lrg_handling_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgHandling * lrg_handling_copy (const LrgHandling *self);
@@ -75,7 +75,7 @@ LrgHandling * lrg_handling_copy (const LrgHandling *self);
  *
  * Frees it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_handling_free (LrgHandling *self);
@@ -94,7 +94,7 @@ void lrg_handling_free (LrgHandling *self);
  *
  * Returns: %FALSE for something that weighs nothing
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_handling_init (LrgHandling   *self,
@@ -123,7 +123,7 @@ gboolean lrg_handling_init (LrgHandling   *self,
  *
  * Returns: N
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_handling_get_push_force (gdouble  traction,
@@ -143,7 +143,7 @@ gdouble lrg_handling_get_push_force (gdouble  traction,
  *
  * Returns: kg
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_handling_get_lift_limit (gdouble reach,
@@ -162,7 +162,7 @@ gdouble lrg_handling_get_lift_limit (gdouble reach,
  *
  * Returns: m
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_handling_get_shift (gdouble body_mass,
@@ -182,7 +182,7 @@ gdouble lrg_handling_get_shift (gdouble body_mass,
  *
  * Parts of a person that are weighed apart.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -207,7 +207,7 @@ GType lrg_body_segment_get_type (void) G_GNUC_CONST;
  *
  * Returns: its share of the weight of the whole (de Leva 1996)
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_body_segment_get_share (LrgBodySegment segment,
@@ -220,7 +220,7 @@ gdouble lrg_body_segment_get_share (LrgBodySegment segment,
  *
  * Returns: %FALSE when the name says nothing
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_body_segment_from_bone (const gchar    *bone,
@@ -237,7 +237,7 @@ gboolean lrg_body_segment_from_bone (const gchar    *bone,
  *
  * Returns: %FALSE, and nothing is changed, when a bone cannot be told
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_physics_asset_set_person_mass (LrgPhysicsAsset *self,
@@ -257,7 +257,7 @@ typedef struct _LrgShelf LrgShelf;
  *
  * A board on two supports.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgShelf
 {
@@ -277,7 +277,7 @@ GType lrg_shelf_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgShelf * lrg_shelf_copy (const LrgShelf *self);
@@ -288,7 +288,7 @@ LrgShelf * lrg_shelf_copy (const LrgShelf *self);
  *
  * Frees it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_shelf_free (LrgShelf *self);
@@ -309,7 +309,7 @@ void lrg_shelf_free (LrgShelf *self);
  *
  * Returns: %FALSE when its stiffness is not known
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_shelf_init (LrgShelf  *self,
@@ -333,7 +333,7 @@ gboolean lrg_shelf_init (LrgShelf  *self,
  *
  * Returns: N, infinite when it is shorter than the way
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_handling_get_rope_pull (gdouble mass,
@@ -353,7 +353,7 @@ gdouble lrg_handling_get_rope_pull (gdouble mass,
  *
  * Returns: %FALSE when its density is not known
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_layers_fill_destruction_material (LrgLayers              *self,
@@ -370,7 +370,7 @@ gboolean lrg_layers_fill_destruction_material (LrgLayers              *self,
  * Somebody or something that pushes a body with no more than some force until it is
  * as fast as they are.  Light things go along, heavy ones stay where they are.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgPusher, lrg_pusher, LRG, PUSHER, LrgPhysicsConstraint)
@@ -381,7 +381,7 @@ G_DECLARE_FINAL_TYPE (LrgPusher, lrg_pusher, LRG, PUSHER, LrgPhysicsConstraint)
  *
  * Returns: (transfer full): it pushes nothing yet
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgPusher * lrg_pusher_new (LrgDynamicsWorld *world);
@@ -396,7 +396,7 @@ LrgPusher * lrg_pusher_new (LrgDynamicsWorld *world);
  *
  * Pushes until it is told something else.  Call it as often as the hands move.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_pusher_push (LrgPusher    *self,
@@ -411,7 +411,7 @@ void lrg_pusher_push (LrgPusher    *self,
  *
  * Lets go.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_pusher_release (LrgPusher *self);
@@ -422,7 +422,7 @@ void lrg_pusher_release (LrgPusher *self);
  *
  * Returns: with how much it pushed in the last step, N
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_pusher_get_force (LrgPusher *self);

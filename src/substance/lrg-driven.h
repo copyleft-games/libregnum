@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  *
  * One nail, stake or spike, and how deep it is in.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgDriven, lrg_driven, LRG, DRIVEN, GObject)
@@ -42,7 +42,7 @@ G_DECLARE_FINAL_TYPE (LrgDriven, lrg_driven, LRG, DRIVEN, GObject)
  *
  * The most things one of them goes through.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_DRIVEN_MAX_LAYERS (8)
 
@@ -54,7 +54,7 @@ G_DECLARE_FINAL_TYPE (LrgDriven, lrg_driven, LRG, DRIVEN, GObject)
  *
  * Returns: (transfer full): a nail with a usual head and point that stands before nothing
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgDriven * lrg_driven_new (const LrgStuff *own,
@@ -74,7 +74,7 @@ LrgDriven * lrg_driven_new (const LrgStuff *own,
  *
  * Returns: %FALSE when there is none of that name
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_driven_set_number (LrgDriven   *self,
@@ -88,7 +88,7 @@ gboolean lrg_driven_set_number (LrgDriven   *self,
  *
  * Returns: the number, NaN when there is none of that name
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_driven_get_number (LrgDriven   *self,
@@ -105,7 +105,7 @@ gdouble lrg_driven_get_number (LrgDriven   *self,
  *
  * Returns: %FALSE when there are too many
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_driven_add_layer (LrgDriven      *self,
@@ -119,7 +119,7 @@ gboolean lrg_driven_add_layer (LrgDriven      *self,
  * @thing: (nullable): a thing or a level whose settings of "striking" count; %NULL:
  *   those of the game
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_driven_set_thing (LrgDriven *self,
@@ -132,7 +132,7 @@ void lrg_driven_set_thing (LrgDriven *self,
  *
  * Puts it there: straight, and without a blow.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_driven_set_depth (LrgDriven *self,
@@ -144,7 +144,7 @@ void lrg_driven_set_depth (LrgDriven *self,
  *
  * Returns: m its point is in
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_driven_get_depth (LrgDriven *self);
@@ -155,7 +155,7 @@ gdouble lrg_driven_get_depth (LrgDriven *self);
  *
  * Returns: m of its shank that stand out
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_driven_get_free_length (LrgDriven *self);
@@ -166,7 +166,7 @@ gdouble lrg_driven_get_free_length (LrgDriven *self);
  *
  * Returns: radians that what stands out of it is bent by; half pi: it lies flat
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_driven_get_bend (LrgDriven *self);
@@ -178,7 +178,7 @@ gdouble lrg_driven_get_bend (LrgDriven *self);
  *
  * Bends it, or makes it straight again.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_driven_set_bend (LrgDriven *self,
@@ -190,7 +190,7 @@ void lrg_driven_set_bend (LrgDriven *self,
  *
  * Returns: whether it is in up to its head
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_driven_is_home (LrgDriven *self);
@@ -201,7 +201,7 @@ gboolean lrg_driven_is_home (LrgDriven *self);
  *
  * Returns: whether the wood split along its grain where it went in
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_driven_is_split (LrgDriven *self);
@@ -212,7 +212,7 @@ gboolean lrg_driven_is_split (LrgDriven *self);
  *
  * Returns: whether what stood out of it broke off
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_driven_is_snapped (LrgDriven *self);
@@ -223,7 +223,7 @@ gboolean lrg_driven_is_snapped (LrgDriven *self);
  *
  * Returns: how many blows it took so far
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_driven_get_blows (LrgDriven *self);
@@ -239,7 +239,7 @@ guint lrg_driven_get_blows (LrgDriven *self);
  *
  * Returns: N
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_driven_get_resistance (LrgDriven *self,
@@ -254,7 +254,7 @@ gdouble lrg_driven_get_resistance (LrgDriven *self,
  *
  * It holds as long as @self does not change.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_driven_fill_striker (LrgDriven  *self,
@@ -274,7 +274,7 @@ void lrg_driven_fill_striker (LrgDriven  *self,
  *
  * Returns: (transfer full): what came of it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStrike * lrg_driven_strike (LrgDriven        *self,
@@ -290,7 +290,7 @@ LrgStrike * lrg_driven_strike (LrgDriven        *self,
  * Returns: N to pull it out as it is: by the Wood Handbook in wood, by what rubs in
  *   anything else
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_driven_get_hold (LrgDriven *self);
@@ -304,7 +304,7 @@ gdouble lrg_driven_get_hold (LrgDriven *self);
  *
  * Returns: m it came out
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_driven_pull (LrgDriven *self,
@@ -319,7 +319,7 @@ gdouble lrg_driven_pull (LrgDriven *self,
  *
  * Returns: (transfer full) (nullable): it, %NULL while it is not in the second one
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFastened * lrg_driven_make_fastened (LrgDriven *self);
@@ -331,7 +331,7 @@ LrgFastened * lrg_driven_make_fastened (LrgDriven *self);
  *
  * Writes how it is: for a save, or for a guest.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_driven_save_state (LrgDriven      *self,
@@ -347,7 +347,7 @@ void lrg_driven_save_state (LrgDriven      *self,
  *
  * Returns: %FALSE when it does not fit; nothing is changed then
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_driven_load_state (LrgDriven       *self,

@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  * that is far stiffer.  Nails and screws are in between: they give, yield, and
  * those near the ends bear most.  What gives way hands its load on.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgJoinedBeam, lrg_joined_beam, LRG, JOINED_BEAM, GObject)
@@ -42,7 +42,7 @@ G_DECLARE_FINAL_TYPE (LrgJoinedBeam, lrg_joined_beam, LRG, JOINED_BEAM, GObject)
  *
  * Returns: (transfer full): a beam without planks
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgJoinedBeam * lrg_joined_beam_new (gdouble length,
@@ -56,7 +56,7 @@ LrgJoinedBeam * lrg_joined_beam_new (gdouble length,
  *
  * Lays a plank on top; six at most.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_joined_beam_add_plank (LrgJoinedBeam  *self,
@@ -72,7 +72,7 @@ void lrg_joined_beam_add_plank (LrgJoinedBeam  *self,
  *
  * Puts the same between all planks.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_joined_beam_set_fastening (LrgJoinedBeam *self,
@@ -90,7 +90,7 @@ void lrg_joined_beam_set_fastening (LrgJoinedBeam *self,
  *
  * Loads it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_joined_beam_set_load (LrgJoinedBeam *self,
@@ -108,7 +108,7 @@ void lrg_joined_beam_set_load (LrgJoinedBeam *self,
  *
  * Returns: how many fastenings and planks gave way
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_joined_beam_step (LrgJoinedBeam *self,
@@ -121,7 +121,7 @@ guint lrg_joined_beam_step (LrgJoinedBeam *self,
  *
  * Returns: m it hangs down there
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_joined_beam_get_deflection (LrgJoinedBeam *self,
@@ -136,7 +136,7 @@ gdouble lrg_joined_beam_get_deflection (LrgJoinedBeam *self,
  * Returns: m the middle of a plank has moved along the beam there: at the ends of a
  *   loose stack one sees it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_joined_beam_get_shift (LrgJoinedBeam *self,
@@ -151,7 +151,7 @@ gdouble lrg_joined_beam_get_shift (LrgJoinedBeam *self,
  *
  * Returns: the share of its strength the plank uses there
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_joined_beam_get_stress (LrgJoinedBeam *self,
@@ -169,7 +169,7 @@ gdouble lrg_joined_beam_get_stress (LrgJoinedBeam *self,
  *
  * Returns: whether it still holds
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_joined_beam_get_fastened (LrgJoinedBeam *self,
@@ -185,7 +185,7 @@ gboolean lrg_joined_beam_get_fastened (LrgJoinedBeam *self,
  *
  * Returns: the share of its fastenings that hold; 1 for none at all
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_joined_beam_get_left (LrgJoinedBeam *self);
@@ -197,7 +197,7 @@ gdouble lrg_joined_beam_get_left (LrgJoinedBeam *self);
  *
  * Returns: how many planks are broken; when it is all of them it has come down
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_joined_beam_get_broken (LrgJoinedBeam *self,
@@ -209,7 +209,7 @@ guint lrg_joined_beam_get_broken (LrgJoinedBeam *self,
  *
  * Returns: how many planks it has
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_joined_beam_get_n_planks (LrgJoinedBeam *self);
@@ -221,7 +221,7 @@ guint lrg_joined_beam_get_n_planks (LrgJoinedBeam *self);
  *
  * Returns: whether that one is
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_joined_beam_plank_is_broken (LrgJoinedBeam *self,
@@ -238,7 +238,7 @@ gboolean lrg_joined_beam_plank_is_broken (LrgJoinedBeam *self,
  *
  * Returns: (transfer full) (nullable): the sound, %NULL when it was quiet
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirPulse * lrg_joined_beam_make_sound (LrgJoinedBeam *self,

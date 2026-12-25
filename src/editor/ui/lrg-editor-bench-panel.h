@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  *
  * The pages of the test bench.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -62,7 +62,7 @@ G_DECLARE_FINAL_TYPE (LrgEditorBenchPanel, lrg_editor_bench_panel, LRG, EDITOR_B
  *
  * Returns: (transfer full): the panel
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorBenchPanel * lrg_editor_bench_panel_new (LrgEditorApp *app);
@@ -73,7 +73,7 @@ LrgEditorBenchPanel * lrg_editor_bench_panel_new (LrgEditorApp *app);
  *
  * Returns: the page that is seen
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorBenchPage lrg_editor_bench_panel_get_page (LrgEditorBenchPanel *self);
@@ -83,7 +83,7 @@ LrgEditorBenchPage lrg_editor_bench_panel_get_page (LrgEditorBenchPanel *self);
  * @self: an #LrgEditorBenchPanel
  * @page: a page
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_bench_panel_set_page (LrgEditorBenchPanel *self,
@@ -99,7 +99,7 @@ void lrg_editor_bench_panel_set_page (LrgEditorBenchPanel *self,
  *
  * Returns: %FALSE with @error set, and nothing changed, when one is not there
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_bench_panel_set_materials (LrgEditorBenchPanel  *self,
@@ -112,7 +112,7 @@ gboolean lrg_editor_bench_panel_set_materials (LrgEditorBenchPanel  *self,
  *
  * Returns: (transfer full) (array zero-terminated=1): those on the bench
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_editor_bench_panel_list_materials (LrgEditorBenchPanel *self);
@@ -125,7 +125,7 @@ gchar ** lrg_editor_bench_panel_list_materials (LrgEditorBenchPanel *self);
  *
  * Returns: %FALSE with @error set when there is none
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_bench_panel_set_test (LrgEditorBenchPanel  *self,
@@ -141,7 +141,7 @@ gboolean lrg_editor_bench_panel_set_test (LrgEditorBenchPanel  *self,
  *
  * Returns: %FALSE with @error set when it makes no sense
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_bench_panel_set_option (LrgEditorBenchPanel  *self,
@@ -157,7 +157,7 @@ gboolean lrg_editor_bench_panel_set_option (LrgEditorBenchPanel  *self,
  * Returns: (transfer none) (nullable): what came of the test that is shown, %NULL when
  *   it could not be done
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceTest * lrg_editor_bench_panel_get_result (LrgEditorBenchPanel *self,
@@ -174,7 +174,7 @@ LrgSubstanceTest * lrg_editor_bench_panel_get_result (LrgEditorBenchPanel *self,
  *
  * Returns: (transfer full) (nullable): the path of the file, %NULL with @error set
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_editor_bench_panel_make_like (LrgEditorBenchPanel  *self,
@@ -194,7 +194,7 @@ gchar * lrg_editor_bench_panel_make_like (LrgEditorBenchPanel  *self,
  * Returns: %FALSE with @error set when it makes no sense, or the material belongs to the
  *   engine
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_bench_panel_set_value (LrgEditorBenchPanel  *self,

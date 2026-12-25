@@ -112,7 +112,7 @@ typedef struct _LrgAgeingRate LrgAgeingRate;
  * How fast a thing ages: @first times years to the power of @slowing, until it is
  * as slow as @least.  The unit is that of the law.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgAgeingRate
 {
@@ -131,7 +131,7 @@ GType lrg_ageing_rate_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full) (nullable): a copy, for lrg_ageing_rate_free()
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgAgeingRate * lrg_ageing_rate_copy (const LrgAgeingRate *self);
@@ -140,7 +140,7 @@ LrgAgeingRate * lrg_ageing_rate_copy (const LrgAgeingRate *self);
  * lrg_ageing_rate_free:
  * @self: (transfer full) (nullable): an #LrgAgeingRate
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_rate_free (LrgAgeingRate *self);
@@ -155,7 +155,7 @@ void lrg_ageing_rate_free (LrgAgeingRate *self);
  *
  * Returns: how much there is then
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_rate_after (const LrgAgeingRate *self,
@@ -179,7 +179,7 @@ G_DECLARE_DERIVABLE_TYPE (LrgAgeingLaw, lrg_ageing_law, LRG, AGEING_LAW, GObject
  *
  * What a law does.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgAgeingLawClass
 {
@@ -232,7 +232,7 @@ struct _LrgAgeingLawClass
  *
  * Returns: (transfer none): its name
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_ageing_law_get_name (LrgAgeingLaw *self);
@@ -243,7 +243,7 @@ const gchar * lrg_ageing_law_get_name (LrgAgeingLaw *self);
  *
  * Returns: (transfer none): what its amounts are in: "m", "1"
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_ageing_law_get_unit (LrgAgeingLaw *self);
@@ -257,7 +257,7 @@ const gchar * lrg_ageing_law_get_unit (LrgAgeingLaw *self);
  *
  * Returns: (transfer none) (array zero-terminated=1): their names
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * const * lrg_ageing_law_get_properties (LrgAgeingLaw *self);
@@ -272,7 +272,7 @@ const gchar * const * lrg_ageing_law_get_properties (LrgAgeingLaw *self);
  *
  * Returns: %FALSE when it has no name or no properties, or there are 32 laws
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_ageing_law_register (LrgAgeingLaw *self);
@@ -285,7 +285,7 @@ gboolean lrg_ageing_law_register (LrgAgeingLaw *self);
  *
  * Returns: %FALSE when there is none
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_ageing_law_unregister (const gchar *name);
@@ -296,7 +296,7 @@ gboolean lrg_ageing_law_unregister (const gchar *name);
  *
  * Returns: (transfer none) (nullable): the law
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgAgeingLaw * lrg_ageing_law_find (const gchar *name);
@@ -307,7 +307,7 @@ LrgAgeingLaw * lrg_ageing_law_find (const gchar *name);
  * Returns: (transfer container) (element-type LrgAgeingLaw): all laws, in the
  *   order they came
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_ageing_law_list (void);

@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  *
  * The thickness of a layer that fills what the others leave.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_LAYERS_REST (0.0)
 
@@ -44,7 +44,7 @@ GQuark lrg_layers_error_quark (void);
  *
  * What may be wrong with a list of layers.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -66,7 +66,7 @@ GType lrg_layers_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full) (nullable): it, %NULL when there is none
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gpointer (*LrgSubstanceFindFunc) (const gchar *name,
                                           gpointer     user_data);
@@ -85,7 +85,7 @@ typedef gpointer (*LrgSubstanceFindFunc) (const gchar *name,
  * neither knows are tried as liquids, of which the density is known.  For the main
  * thread.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_layers_set_finder (LrgSubstanceFindFunc find,
@@ -99,7 +99,7 @@ void lrg_layers_set_finder (LrgSubstanceFindFunc find,
  *
  * Returns: (transfer full): no layers yet
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgLayers * lrg_layers_new (void);
@@ -116,7 +116,7 @@ LrgLayers * lrg_layers_new (void);
  *
  * Returns: (transfer full): the layers, %NULL with @error set when it cannot be read
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgLayers * lrg_layers_new_from_text (const gchar  *text,
@@ -128,7 +128,7 @@ LrgLayers * lrg_layers_new_from_text (const gchar  *text,
  *
  * Returns: (transfer full): what lrg_layers_new_from_text() reads
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_layers_to_text (LrgLayers *self);
@@ -139,7 +139,7 @@ gchar * lrg_layers_to_text (LrgLayers *self);
  *
  * Returns: (transfer full): @self
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgLayers * lrg_layers_ref (LrgLayers *self);
@@ -150,7 +150,7 @@ LrgLayers * lrg_layers_ref (LrgLayers *self);
  *
  * Lets go of it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_layers_unref (LrgLayers *self);
@@ -166,7 +166,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgLayers, lrg_layers_unref)
  *
  * Adds a layer inside of those there are.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_layers_add (LrgLayers   *self,
@@ -186,7 +186,7 @@ void lrg_layers_add (LrgLayers   *self,
  *
  * Adds a layer of a material that is at hand, without looking its name up.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_layers_add_asking (LrgLayers           *self,
@@ -205,7 +205,7 @@ void lrg_layers_add_asking (LrgLayers           *self,
  *
  * Counts for stiffness and strength (#LrgLaminate), not for weight.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_layers_set_angle (LrgLayers *self,
@@ -219,7 +219,7 @@ void lrg_layers_set_angle (LrgLayers *self,
  *
  * Returns: the angle of its grain in radians, 0 past the last
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_layers_get_angle (LrgLayers *self,
@@ -231,7 +231,7 @@ gdouble lrg_layers_get_angle (LrgLayers *self,
  *
  * Returns: how many there are
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_layers_get_n (LrgLayers *self);
@@ -243,7 +243,7 @@ guint lrg_layers_get_n (LrgLayers *self);
  *
  * Returns: (nullable): the name of its material, %NULL past the last
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_layers_get_name (LrgLayers *self,
@@ -256,7 +256,7 @@ const gchar * lrg_layers_get_name (LrgLayers *self,
  *
  * Returns: m, infinite when it fills the rest, 0 past the last
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_layers_get_thickness (LrgLayers *self,
@@ -269,7 +269,7 @@ gdouble lrg_layers_get_thickness (LrgLayers *self,
  *
  * Returns: how much of its room it fills, 0 to 1
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_layers_get_share (LrgLayers *self,
@@ -281,7 +281,7 @@ gdouble lrg_layers_get_share (LrgLayers *self,
  *
  * Returns: the thickness of all together, infinite when the last fills the rest
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_layers_get_wall (LrgLayers *self);
@@ -293,7 +293,7 @@ gdouble lrg_layers_get_wall (LrgLayers *self);
  *
  * Returns: whether anybody can say anything about its material
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_layers_is_known (LrgLayers *self,
@@ -306,7 +306,7 @@ gboolean lrg_layers_is_known (LrgLayers *self,
  *
  * Returns: (transfer none) (nullable): its material when it is one of the library
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstance * lrg_layers_get_substance (LrgLayers *self,
@@ -323,7 +323,7 @@ LrgSubstance * lrg_layers_get_substance (LrgLayers *self,
  *
  * Returns: the number in SI units, %NAN when it is not known
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_layers_ask (LrgLayers   *self,
@@ -342,7 +342,7 @@ gdouble lrg_layers_ask (LrgLayers   *self,
  *
  * Returns: kg/m2, dry
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_layers_get_area_mass (LrgLayers *self);

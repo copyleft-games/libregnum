@@ -318,7 +318,7 @@ lrg_fire_component_class_init (LrgFireComponentClass *klass)
 	 *
 	 * K, of its flames: 1100 for wood, 1300 for oil.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_TEMPERATURE, g_param_spec_double ("temperature", NULL, "Kelvin", 0.0, 5000.0, 1200.0, flags));
 	/**
@@ -326,7 +326,7 @@ lrg_fire_component_class_init (LrgFireComponentClass *klass)
 	 *
 	 * Metres; a radius of 0 is the one cell it is in.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_RADIUS, g_param_spec_double ("radius", NULL, "Metres", 0.0, 100.0, 0.3, flags));
 	/**
@@ -334,7 +334,7 @@ lrg_fire_component_class_init (LrgFireComponentClass *klass)
 	 *
 	 * Whether it keeps its place hot.  What it has lit burns on without it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_LIT, g_param_spec_boolean ("lit", NULL, "Burns", TRUE, flags));
 	/**
@@ -342,7 +342,7 @@ lrg_fire_component_class_init (LrgFireComponentClass *klass)
 	 *
 	 * Whether the fire of the level is drawn, with lrg_fire_system_draw().
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_DRAWS, g_param_spec_boolean ("draws", NULL, "Draws the fire of the level", TRUE, flags));
 	/**
@@ -350,7 +350,7 @@ lrg_fire_component_class_init (LrgFireComponentClass *klass)
 	 *
 	 * Metres; that of the first one in a level counts.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_CELL_SIZE, g_param_spec_double ("cell-size", NULL, "Metres of a cell", 0.05, 10.0, 0.5, flags));
 	/**
@@ -359,7 +359,7 @@ lrg_fire_component_class_init (LrgFireComponentClass *klass)
 	 * With an `air-flow3d` in the level, lrg_air_flow_add_fire() with so much; 0 for a fire
 	 * that the air does not know.  The first in a level that has some counts.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_AIR_POWER, g_param_spec_double ("air-power", NULL, "Watts into the air for a watt of its grid", 0.0, 100.0, 0.0, flags));
 }

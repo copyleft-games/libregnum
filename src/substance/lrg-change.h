@@ -31,7 +31,7 @@ GQuark lrg_change_error_quark (void);
  *
  * What may be wrong with a rule.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -48,7 +48,7 @@ typedef enum
  * numbers, and steps from one to another, each by a law.  It does not change once
  * it is read; many things may share one.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgChange, lrg_change, LRG, CHANGE, GObject)
@@ -72,7 +72,7 @@ G_DECLARE_FINAL_TYPE (LrgChange, lrg_change, LRG, CHANGE, GObject)
  *
  * What a law is asked about: one place in a thing, for a moment.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef struct
 {
@@ -102,7 +102,7 @@ typedef struct
  * Returns: the part, 0 to 1, of what the step begins with that is changed after
  *   @what's seconds.  A law of ripeness: what is added to it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gdouble (*LrgChangeLawFunc) (const LrgChangeCase *what,
                                      gpointer             user_data);
@@ -118,7 +118,7 @@ typedef gdouble (*LrgChangeLawFunc) (const LrgChangeCase *what,
  * same way: "arrhenius", "above", "nose", "cooling", "mixing", "pressing", "drying"
  * and, for ripeness, "tempering".  Main thread only.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_change_register_law (const gchar      *name,
@@ -131,7 +131,7 @@ void lrg_change_register_law (const gchar      *name,
  *
  * Returns: (transfer full) (array zero-terminated=1): their names, sorted
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_change_list_laws (void);
@@ -154,7 +154,7 @@ gchar ** lrg_change_list_laws (void);
  *
  * What a law of flaws is asked about.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef struct
 {
@@ -180,7 +180,7 @@ typedef struct
  *
  * Returns: 1 and more: it does
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gdouble (*LrgFlawLawFunc) (const LrgFlawCase *what,
                                    gpointer           user_data);
@@ -196,7 +196,7 @@ typedef gdouble (*LrgFlawLawFunc) (const LrgFlawCase *what,
  * its own heat, shrinking or swelling cracks; what boils faster than it lets steam
  * out bursts.  Burning is no flaw but a step.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_change_register_flaw (const gchar    *name,
@@ -214,7 +214,7 @@ void lrg_change_register_flaw (const gchar    *name,
  *
  * Returns: (transfer full) (nullable): the rule
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgChange * lrg_change_new_from_data (const gchar  *text,
@@ -228,7 +228,7 @@ LrgChange * lrg_change_new_from_data (const gchar  *text,
  *
  * Returns: (transfer full) (nullable): the rule of a file
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgChange * lrg_change_new_from_file (const gchar  *path,
@@ -240,7 +240,7 @@ LrgChange * lrg_change_new_from_file (const gchar  *path,
  *
  * Returns: (transfer none) (nullable): its name
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_change_get_name (LrgChange *self);
@@ -251,7 +251,7 @@ const gchar * lrg_change_get_name (LrgChange *self);
  *
  * Returns: how many phases it has
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_change_get_n_phases (LrgChange *self);
@@ -263,7 +263,7 @@ guint lrg_change_get_n_phases (LrgChange *self);
  *
  * Returns: (transfer none): its name
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_change_get_phase (LrgChange *self,
@@ -276,7 +276,7 @@ const gchar * lrg_change_get_phase (LrgChange *self,
  *
  * Returns: its index, -1 when there is none
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_change_find_phase (LrgChange   *self,
@@ -288,7 +288,7 @@ gint lrg_change_find_phase (LrgChange   *self,
  *
  * Returns: how many steps it has
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_change_get_n_steps (LrgChange *self);
@@ -304,7 +304,7 @@ guint lrg_change_get_n_steps (LrgChange *self);
  *
  * Returns: a number of a step
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_change_get_number (LrgChange   *self,
@@ -323,7 +323,7 @@ gdouble lrg_change_get_number (LrgChange   *self,
  *
  * Returns: a number of a flaw
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_change_get_flaw_number (LrgChange   *self,
@@ -343,7 +343,7 @@ gdouble lrg_change_get_flaw_number (LrgChange   *self,
  *
  * Returns: %FALSE when it has none
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_change_get_table (LrgChange      *self,

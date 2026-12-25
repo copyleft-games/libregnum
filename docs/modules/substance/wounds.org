@@ -12,7 +12,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Wounds and blood
 #+end_quote
 
-Where somebody is hit and what they wear decide what follows: a graze that seeps, an arm that drips, a vest that holds. For sober games; nothing here is medicine, and nothing shows more than a hole and what runs from it. Since 0.37, and *off until switched on*.
+Where somebody is hit and what they wear decide what follows: a graze that seeps, an arm that drips, a vest that holds. For sober games; nothing here is medicine, and nothing shows more than a hole and what runs from it. Since 0.38, and *off until switched on*.
 
 ** Switching it on
 :PROPERTIES:

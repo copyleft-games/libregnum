@@ -33,7 +33,7 @@ typedef struct _LrgConditionWeather LrgConditionWeather;
  *
  * What the surroundings of a thing are like at a time.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgConditionWeather
 {
@@ -50,7 +50,7 @@ struct _LrgConditionWeather
  *
  * 20 degrees C, 50 % humidity, still air, no rain.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_weather_init (LrgConditionWeather *weather);
@@ -63,7 +63,7 @@ void lrg_condition_weather_init (LrgConditionWeather *weather);
  *
  * The surroundings in a room: its temperature and humidity, no rain.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_weather_init_air (LrgConditionWeather *weather,
@@ -84,7 +84,7 @@ G_DECLARE_FINAL_TYPE (LrgConditionHistory, lrg_condition_history, LRG, CONDITION
  *
  * Returns: (transfer full): a new #LrgConditionHistory
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionHistory * lrg_condition_history_new (gdouble start);
@@ -98,7 +98,7 @@ LrgConditionHistory * lrg_condition_history_new (gdouble start);
  * Call it when the weather changes, not each frame.  What makes no sense is brought
  * into range; a @time before the last one counts as the last one.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_history_set (LrgConditionHistory       *self,
@@ -110,7 +110,7 @@ void lrg_condition_history_set (LrgConditionHistory       *self,
  * @self: an #LrgConditionHistory
  * @weather: (out caller-allocates): what was set last
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_history_get_weather (LrgConditionHistory *self,
@@ -123,7 +123,7 @@ void lrg_condition_history_get_weather (LrgConditionHistory *self,
  * @to: s
  * @spell: (out caller-allocates): all that was between them, in sums
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_history_sum (LrgConditionHistory *self,
@@ -137,7 +137,7 @@ void lrg_condition_history_sum (LrgConditionHistory *self,
  *
  * Returns: in how many pieces it is kept
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_condition_history_get_n_spells (LrgConditionHistory *self);

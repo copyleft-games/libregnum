@@ -567,7 +567,7 @@ lrg_wound_settings_set_color (LrgWoundSettings *self,
  *
  * Returns: (transfer none) (nullable): what was set
  *
- * Since: 0.37
+ * Since: 0.38
  */
 const gchar *
 lrg_wound_settings_get_color (LrgWoundSettings *self)
@@ -772,7 +772,7 @@ lrg_wound_settings_set_project_of (LrgWorld3D       *world,
  *
  * Returns: (transfer none) (nullable): those of its project
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LrgWoundSettings *
 lrg_wound_settings_get_project_of (LrgWorld3D *world)
@@ -795,7 +795,7 @@ lrg_wound_settings_set_level_of (LrgWorld3D       *world,
  *
  * Returns: (transfer none) (nullable): those of the level
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LrgWoundSettings *
 lrg_wound_settings_get_level_of (LrgWorld3D *world)

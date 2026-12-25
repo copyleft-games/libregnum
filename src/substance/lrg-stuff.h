@@ -28,7 +28,7 @@ G_BEGIN_DECLS
  * What a part is made of, how warm and wet it is, and what has gone from its
  * surface.  Numbers set on it win over those of the material.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef struct _LrgStuff LrgStuff;
 
@@ -45,7 +45,7 @@ GType lrg_stuff_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full) (nullable): it, or %NULL when there is none
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef LrgStuff * (*LrgStuffFindFunc) (const gchar *name,
                                         gpointer     user_data);
@@ -63,7 +63,7 @@ typedef LrgStuff * (*LrgStuffFindFunc) (const gchar *name,
  *
  * Returns: %FALSE when nothing is known of it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gboolean (*LrgStuffConditionFunc) (GObject  *entity,
                                            gdouble  *out_temperature,
@@ -80,7 +80,7 @@ typedef gboolean (*LrgStuffConditionFunc) (GObject  *entity,
  *
  * Returns: (transfer full): new stuff
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStuff * lrg_stuff_new (void);
@@ -94,7 +94,7 @@ LrgStuff * lrg_stuff_new (void);
  *
  * Returns: (transfer full): stuff that asks @ask
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStuff * lrg_stuff_new_asking (LrgSubstanceAskFunc ask,
@@ -107,7 +107,7 @@ LrgStuff * lrg_stuff_new_asking (LrgSubstanceAskFunc ask,
  *
  * Returns: (transfer full): the same material with a state of its own
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStuff * lrg_stuff_copy (const LrgStuff *self);
@@ -118,7 +118,7 @@ LrgStuff * lrg_stuff_copy (const LrgStuff *self);
  *
  * Frees a copy.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_stuff_free (LrgStuff *self);
@@ -133,7 +133,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgStuff, lrg_stuff_free)
  *
  * Says a number, which then wins over that of the material.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_stuff_set_number (LrgStuff    *self,
@@ -147,7 +147,7 @@ void lrg_stuff_set_number (LrgStuff    *self,
  *
  * Returns: the number in the state it is in, NaN when nobody knows it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_stuff_ask (const LrgStuff *self,
@@ -161,7 +161,7 @@ gdouble lrg_stuff_ask (const LrgStuff *self,
  *
  * Returns: the number, or @otherwise
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_stuff_ask_or (const LrgStuff *self,
@@ -177,7 +177,7 @@ gdouble lrg_stuff_ask_or (const LrgStuff *self,
  *
  * Says what has become of it.  What is no number, or below 0, changes nothing.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_stuff_set_state (LrgStuff *self,
@@ -194,7 +194,7 @@ void lrg_stuff_set_state (LrgStuff *self,
  *
  * Reads its state.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_stuff_get_state (const LrgStuff *self,
@@ -209,7 +209,7 @@ void lrg_stuff_get_state (const LrgStuff *self,
  *
  * Says how rotten it is.  Its density and size are as they were; what it holds is not.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_stuff_set_rot (LrgStuff *self,
@@ -221,7 +221,7 @@ void lrg_stuff_set_rot (LrgStuff *self,
  *
  * Returns: the share of its strength that is gone
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_stuff_get_rot (const LrgStuff *self);
@@ -235,7 +235,7 @@ gdouble lrg_stuff_get_rot (const LrgStuff *self);
  *
  * Takes warmth, water, lost thickness and rot from there.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_stuff_set_condition (LrgStuff           *self,
@@ -250,7 +250,7 @@ void lrg_stuff_set_condition (LrgStuff           *self,
  *
  * Says for which rate of loading numbers are asked.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_stuff_set_rate (LrgStuff *self,
@@ -267,7 +267,7 @@ void lrg_stuff_set_rate (LrgStuff *self,
  * #LrgSubstanceLibrary.  It is the finder of lrg_layers_set_finder(): there is one
  * for the program.  Main thread only.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_stuff_set_finder (LrgStuffFindFunc find,
@@ -285,7 +285,7 @@ void lrg_stuff_set_finder (LrgStuffFindFunc find,
  * when it says %FALSE, it is what the #LrgWeightComponent of the entity says.  Joints and
  * straps ask about once a second.  Main thread only.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_stuff_set_condition_reader (LrgStuffConditionFunc read,
@@ -302,7 +302,7 @@ void lrg_stuff_set_condition_reader (LrgStuffConditionFunc read,
  *
  * Returns: (transfer full) (nullable): the material, %NULL without one
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStuff * lrg_stuff_find (const gchar *name);

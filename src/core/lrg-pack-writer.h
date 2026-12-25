@@ -129,7 +129,7 @@ void lrg_pack_writer_set_cook (LrgPackWriter *self,
  * They are some 150 small text files, in the pack under libregnum/materials.  A game
  * whose code asks for materials by name, and whose files never mention any, says ON.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_pack_writer_set_materials (LrgPackWriter      *self,

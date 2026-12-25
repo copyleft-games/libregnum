@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance
 #+end_quote
 
-Say once what a thing is made of, and it weighs, falls, rings, breaks, burns, gets wet, rusts and muffles as that material does. A material is a small text file; some 140 come along, each number with its source or the word "guess", and a new one takes three lines. In files and to everybody it is a "material"; in code it is an =LrgSubstance=, because =LrgMaterial= is how a thing looks. Since 0.37.
+Say once what a thing is made of, and it weighs, falls, rings, breaks, burns, gets wet, rusts and muffles as that material does. A material is a small text file; some 140 come along, each number with its source or the word "guess", and a new one takes three lines. In files and to everybody it is a "material"; in code it is an =LrgSubstance=, because =LrgMaterial= is how a thing looks. Since 0.38.
 
 *All of it is off.* A game that says nothing looks, sounds, saves and costs as before; no file is read. Each part (weight, friction, breaking, sound, heat, ...) is switched on by itself, for a project, a level or one thing, with one line:
 

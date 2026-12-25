@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  * Most layers one over the other on a thing.  With another one the thinnest melts
  * into its neighbour.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_CONDITION_MAX_LAYERS (6)
 
@@ -54,7 +54,7 @@ typedef struct _LrgConditionFlows LrgConditionFlows;
  * What came and went while time passed.  What was there, and @soaked, less the
  * others, is what is there.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgConditionFlows
 {
@@ -74,7 +74,7 @@ struct _LrgConditionFlows
  *
  * Returns: (transfer full): a new #LrgCondition
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgCondition * lrg_condition_new (LrgConditionKinds *kinds,
@@ -92,7 +92,7 @@ LrgCondition * lrg_condition_new (LrgConditionKinds *kinds,
  *
  * Returns: (transfer full): a new #LrgCondition
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgCondition * lrg_condition_new_on (LrgConditionKinds   *kinds,
@@ -113,7 +113,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgCondition, lrg_condition_free)
  *
  * Returns: m2
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_get_area (const LrgCondition *self);
@@ -124,7 +124,7 @@ gdouble lrg_condition_get_area (const LrgCondition *self);
  *
  * Returns: the time it is true for, s
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_get_time (const LrgCondition *self);
@@ -136,7 +136,7 @@ gdouble lrg_condition_get_time (const LrgCondition *self);
  *
  * Returns: the mean over the thing; times the area it is the whole of an amount
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_get (const LrgCondition *self,
@@ -150,7 +150,7 @@ gdouble lrg_condition_get (const LrgCondition *self,
  *
  * Returns: the value there
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_get_at (const LrgCondition *self,
@@ -167,7 +167,7 @@ gdouble lrg_condition_get_at (const LrgCondition *self,
  *
  * Returns: 0 .. 1
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_get_cover (const LrgCondition *self,
@@ -179,7 +179,7 @@ gdouble lrg_condition_get_cover (const LrgCondition *self,
  * @channel: a channel
  * @value: what all of it has from now on
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_set (LrgCondition *self,
@@ -200,7 +200,7 @@ void lrg_condition_set (LrgCondition *self,
  *
  * Returns: what found room: less than @amount where a channel is at its end
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_add (LrgCondition *self,
@@ -220,7 +220,7 @@ gdouble lrg_condition_add (LrgCondition *self,
  *
  * Puts something on top of all that lies there.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_add_layer (LrgCondition *self,
@@ -241,7 +241,7 @@ void lrg_condition_add_layer (LrgCondition *self,
  *
  * Returns: what came off, kg
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_wipe (LrgCondition *self,
@@ -255,7 +255,7 @@ gdouble lrg_condition_wipe (LrgCondition *self,
  *
  * Returns: how many layers lie on it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_condition_get_n_layers (const LrgCondition *self);
@@ -270,7 +270,7 @@ guint lrg_condition_get_n_layers (const LrgCondition *self);
  *
  * Returns: how much there is, kg/m2; 0 past the last one
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_get_layer (const LrgCondition *self,
@@ -287,7 +287,7 @@ gdouble lrg_condition_get_layer (const LrgCondition *self,
  *
  * Returns: what rust, wear, char and the like have left, m; 0 is a hole
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_get_thickness (const LrgCondition *self,
@@ -304,7 +304,7 @@ gdouble lrg_condition_get_thickness (const LrgCondition *self,
  *
  * Returns: kg, below 0 when more has gone than come
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_get_added_mass (const LrgCondition *self,
@@ -323,7 +323,7 @@ gdouble lrg_condition_get_added_mass (const LrgCondition *self,
  * one step.  See docs/modules/substance/condition.org for how near many small steps
  * that is.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_advance (LrgCondition             *self,
@@ -339,7 +339,7 @@ void lrg_condition_advance (LrgCondition             *self,
  *
  * Returns: in how many spots it is kept: 1 is one record
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_condition_get_detail (const LrgCondition *self);
@@ -352,7 +352,7 @@ guint lrg_condition_get_detail (const LrgCondition *self);
  * Keeps it more coarsely or finely.  All amounts stay.  Spots nobody remembers are
  * made up from @cover, always the same ones for the same @seed.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_set_detail (LrgCondition *self,
@@ -363,7 +363,7 @@ void lrg_condition_set_detail (LrgCondition *self,
  * @self: an #LrgCondition
  * @seed: which spots to make up, when they have been forgotten
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_set_seed (LrgCondition *self,
@@ -378,7 +378,7 @@ void lrg_condition_set_seed (LrgCondition *self,
  * A kind that is switched off is neither added nor changed.  A store does this for
  * its things.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_set_settings (LrgCondition         *self,
@@ -398,7 +398,7 @@ void lrg_condition_set_settings (LrgCondition         *self,
  * bones of a body are what its skin is moved with.  Without gravity water stays where
  * it is.  What turned by less than 3 degrees since is left as it was.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_set_pose (LrgCondition *self,
@@ -412,7 +412,7 @@ void lrg_condition_set_pose (LrgCondition *self,
  *
  * Returns: bytes, without its surface
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gsize lrg_condition_get_memory (const LrgCondition *self);
@@ -425,7 +425,7 @@ gsize lrg_condition_get_memory (const LrgCondition *self);
  *
  * Returns: (transfer full): a few bytes
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_condition_to_bytes (const LrgCondition *self);
@@ -441,7 +441,7 @@ GBytes * lrg_condition_to_bytes (const LrgCondition *self);
  * Returns: (transfer full) (nullable): the condition, %NULL with @error set when the
  *   data is broken
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgCondition * lrg_condition_new_from_bytes (LrgConditionKinds    *kinds,
@@ -465,7 +465,7 @@ LrgCondition * lrg_condition_new_from_bytes (LrgConditionKinds    *kinds,
  *
  * Returns: (transfer full): the condition of the piece
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgCondition * lrg_condition_new_piece (const LrgCondition  *self,
@@ -488,7 +488,7 @@ LrgCondition * lrg_condition_new_piece (const LrgCondition  *self,
  * them all pixels get the mean: use lrg_condition_get_at() with
  * lrg_condition_surface_find_cell() by corner of the mesh there.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_fill_texture (const LrgCondition *self,

@@ -851,7 +851,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.33 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.34 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.36 $(CURDIR)/..
-	@bash $(CURDIR)/test-api-coverage.sh --since 0.37 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.38 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \

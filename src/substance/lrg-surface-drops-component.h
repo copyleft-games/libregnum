@@ -33,7 +33,7 @@ G_BEGIN_DECLS
  * an `air-flow3d` and the steam in the air of the room, and what falls off lands on
  * the bodies of the physics and joins the liquid on the floor of a `liquid3d`.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSurfaceDropsComponent, lrg_surface_drops_component, LRG, SURFACE_DROPS_COMPONENT, LrgComponent)
@@ -45,7 +45,7 @@ G_DECLARE_FINAL_TYPE (LrgSurfaceDropsComponent, lrg_surface_drops_component, LRG
  *
  * Returns: (transfer full): a new #LrgSurfaceDropsComponent
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSurfaceDropsComponent * lrg_surface_drops_component_new (LrgSurfaceDrops *drops);
@@ -57,7 +57,7 @@ LrgSurfaceDropsComponent * lrg_surface_drops_component_new (LrgSurfaceDrops *dro
  * Returns: (transfer none) (nullable): the drops, %NULL until there was a mesh
  *   beside it in an update
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSurfaceDrops * lrg_surface_drops_component_get_drops (LrgSurfaceDropsComponent *self);
@@ -68,7 +68,7 @@ LrgSurfaceDrops * lrg_surface_drops_component_get_drops (LrgSurfaceDropsComponen
  *
  * Returns: (transfer none): what draws them
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSurfaceDropsRenderer * lrg_surface_drops_component_get_renderer (LrgSurfaceDropsComponent *self);
@@ -86,7 +86,7 @@ LrgSurfaceDropsRenderer * lrg_surface_drops_component_get_renderer (LrgSurfaceDr
  * nobody has looked for two seconds the condition takes all of the liquid over, and
  * the thing costs nothing here; it comes back when somebody looks.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_component_set_condition (LrgSurfaceDropsComponent *self,

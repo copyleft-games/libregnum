@@ -34,7 +34,7 @@ G_DECLARE_FINAL_TYPE (LrgConditionSettings, lrg_condition_settings, LRG, CONDITI
  *
  * Returns: (transfer full): new #LrgConditionSettings
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionSettings * lrg_condition_settings_new (void);
@@ -50,7 +50,7 @@ LrgConditionSettings * lrg_condition_settings_new (void);
  * Returns: (transfer full) (nullable): the settings, %NULL when the block makes no
  *   sense
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionSettings * lrg_condition_settings_new_for_project (const gchar  *directory,
@@ -65,7 +65,7 @@ LrgConditionSettings * lrg_condition_settings_new_for_project (const gchar  *dir
  *
  * Returns: (transfer full): the same once more
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionSettings * lrg_condition_settings_copy (LrgConditionSettings *self);
@@ -82,7 +82,7 @@ LrgConditionSettings * lrg_condition_settings_copy (LrgConditionSettings *self);
  * Returns: %FALSE when a name is unknown or a value makes no sense; then nothing is
  *   changed
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_condition_settings_apply_data (LrgConditionSettings  *self,
@@ -97,7 +97,7 @@ gboolean lrg_condition_settings_apply_data (LrgConditionSettings  *self,
  * Returns: (transfer full): what is not as at first, for
  *   lrg_condition_settings_apply_data()
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_condition_settings_to_data (LrgConditionSettings *self);
@@ -111,7 +111,7 @@ gchar * lrg_condition_settings_to_data (LrgConditionSettings *self);
  * Leaves one kind out, or takes it in again, of those that the parts switch on.
  * "water" stands for what is in a thing and for what lies on it ("film").
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_settings_set_kind (LrgConditionSettings *self,
@@ -125,7 +125,7 @@ void lrg_condition_settings_set_kind (LrgConditionSettings *self,
  *
  * Returns: whether it is remembered where its part is on
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_condition_settings_has_kind (LrgConditionSettings *self,

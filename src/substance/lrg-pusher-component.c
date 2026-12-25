@@ -253,7 +253,7 @@ lrg_pusher_component_class_init (LrgPusherComponentClass *klass)
 	 *
 	 * Friction between their shoes and the floor, by which the force goes.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_TRACTION] = g_param_spec_double ("traction", NULL, "Grip of the shoes", 0.0, 10.0, 0.6, rw);
 	/**
@@ -261,7 +261,7 @@ lrg_pusher_component_class_init (LrgPusherComponentClass *klass)
 	 *
 	 * Their mass, kg.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_BODY_MASS] = g_param_spec_double ("body-mass", NULL, "Their mass (kg)", 0.0, 1e6, 75.0, rw);
 	/**
@@ -269,7 +269,7 @@ lrg_pusher_component_class_init (LrgPusherComponentClass *klass)
 	 *
 	 * N they push with at most; 0 for what a person can on that floor.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FORCE] = g_param_spec_double ("force", NULL, "Force (N, 0: a person's)", 0.0, 1e9, 0.0, rw);
 	/**
@@ -277,7 +277,7 @@ lrg_pusher_component_class_init (LrgPusherComponentClass *klass)
 	 *
 	 * How far in front of them they push, m.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_REACH] = g_param_spec_double ("reach", NULL, "Reach (m)", 0.01, 100.0, 0.6, rw);
 	/**
@@ -285,7 +285,7 @@ lrg_pusher_component_class_init (LrgPusherComponentClass *klass)
 	 *
 	 * How high above the origin of the entity, m.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_HANDS] = g_param_spec_double ("hands", NULL, "Height of the hands (m)", -100.0, 100.0, 0.5, rw);
 	/**
@@ -293,7 +293,7 @@ lrg_pusher_component_class_init (LrgPusherComponentClass *klass)
 	 *
 	 * Whether they push with the shoulder, feet against something.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_BRACED] = g_param_spec_boolean ("braced", NULL, "Braced", FALSE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

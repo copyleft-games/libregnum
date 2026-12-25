@@ -219,7 +219,7 @@ A game without =LrgSimulation= saves and loads the two the same way round with =
 :PROPERTIES:
 :CUSTOM_ID: fire-component
 :END:
-In a level a =fire3d= (=LrgFireComponent=) does all of the example below: the first one makes the =LrgFireSystem= of the level for its destructibles, which steps and is drawn with it, and each keeps its own place hot while it is =lit=. =air-power= joins it to an =air-flow3d=. =lrg_fire_component_find()= gives the system. An =ageing3d= [[file:../substance/heating.org::#heating-level][can be heated by it]]. Since 0.37.
+In a level a =fire3d= (=LrgFireComponent=) does all of the example below: the first one makes the =LrgFireSystem= of the level for its destructibles, which steps and is drawn with it, and each keeps its own place hot while it is =lit=. =air-power= joins it to an =air-flow3d=. =lrg_fire_component_find()= gives the system. An =ageing3d= [[file:../substance/heating.org::#heating-level][can be heated by it]]. Since 0.38.
 
 #+begin_src yaml
 - name: Brazier

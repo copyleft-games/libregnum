@@ -378,7 +378,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 * is what #LrgWeightComponent:made-of says, the layer of it that bears; mild steel
 	 * without that.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_MATERIAL, g_param_spec_string ("material", NULL, "Name of a material", "mild-steel", flags));
 	/**
@@ -386,7 +386,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 *
 	 * Metres, when it was new.  When nobody sets it, that of the layer it goes by.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_THICKNESS, g_param_spec_double ("thickness", NULL, "Metres", 1e-6, 100.0, 0.005, flags));
 	/**
@@ -394,7 +394,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 *
 	 * From how many sides it is attacked.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_FACES, g_param_spec_uint ("faces", NULL, "Sides that are attacked", 1, 2, 2, flags));
 	/**
@@ -403,7 +403,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 * Square metres that give their smoke and heat to the air and to what is near; 0 for
 	 * the largest side of what is drawn or stands there, a square metre without that.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_AREA, g_param_spec_double ("area", NULL, "Square metres", 0.0, 1e6, 0.0, flags));
 	/**
@@ -411,7 +411,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 *
 	 * One of lrg_climate_list_names().
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_CLIMATE, g_param_spec_string ("climate", NULL, "Name of a climate", "country", flags));
 	/**
@@ -419,7 +419,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 *
 	 * How old it is; what is set is how old it is when the level begins.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_YEARS, g_param_spec_double ("years", NULL, "Years it is old", 0.0, 1e5, 0.0, flags));
 	/**
@@ -427,7 +427,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 *
 	 * How fast time goes for it; as in life when not set.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_YEARS_PER_SECOND, g_param_spec_double ("years-per-second", NULL, "Years that go by in a second", 0.0, 1e4, 1.0 / LRG_YEAR, flags));
 	/**
@@ -435,7 +435,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 *
 	 * What it is painted with: a name of the library, "paint" or "zinc".
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_COAT, g_param_spec_string ("coat", NULL, "Name of the material of its coat", NULL, flags));
 	/**
@@ -443,7 +443,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 *
 	 * Metres.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_COAT_THICKNESS, g_param_spec_double ("coat-thickness", NULL, "Metres", 0.0, 1.0, 1.6e-4, flags));
 	/**
@@ -451,7 +451,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 *
 	 * Whether what is drawn beside it takes its colour.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_TINTS, g_param_spec_boolean ("tints", NULL, "Colours what is drawn", FALSE, flags));
 	/**
@@ -460,7 +460,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 * How far what melts has to run until it is off it, metres: half the width of a board
 	 * that lies, the height of a sheet that stands.  0: it stays, as in a pan.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_FALL, g_param_spec_double ("fall", NULL, "Metres until melt runs off", 0.0, 1000.0, 0.0, flags));
 }

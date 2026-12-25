@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  * each, so that lrg_ageing_fill_map() knows since when each spot is bare.  Do it when the
  * thing is new; it is saved with it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_keep_map (LrgAgeing *self);
@@ -66,7 +66,7 @@ void lrg_ageing_keep_map (LrgAgeing *self);
  * the lower ones were through.  The runs of rust below a spot are a picture and no
  * reckoning: how much of what is washed off stays there is a guess.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_fill_map (LrgAgeing          *self,

@@ -12,7 +12,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What flies and what glances off
 #+end_quote
 
-A bullet from a worn barrel goes through paper sideways; one that touched a wall comes into a room tumbling; a pebble skips. One thing keeps its state from one place to the next (=LrgFlight=), and one law says what follows when two materials meet at a slant (=LrgGlance=), whether a bullet, a splinter or a stone comes. This is the physics of a game, for effects one can believe; it is no advice about weapons. Since 0.37, and *off until switched on*.
+A bullet from a worn barrel goes through paper sideways; one that touched a wall comes into a room tumbling; a pebble skips. One thing keeps its state from one place to the next (=LrgFlight=), and one law says what follows when two materials meet at a slant (=LrgGlance=), whether a bullet, a splinter or a stone comes. This is the physics of a game, for effects one can believe; it is no advice about weapons. Since 0.38, and *off until switched on*.
 
 ** Switching it on
 :PROPERTIES:

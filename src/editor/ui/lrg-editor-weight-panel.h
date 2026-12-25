@@ -38,7 +38,7 @@ G_DECLARE_FINAL_TYPE (LrgEditorWeightPanel, lrg_editor_weight_panel, LRG, EDITOR
  *
  * Returns: (transfer full): the panel
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorWeightPanel * lrg_editor_weight_panel_new (LrgEditorApp *app);
@@ -49,7 +49,7 @@ LrgEditorWeightPanel * lrg_editor_weight_panel_new (LrgEditorApp *app);
  *
  * Returns: what the selected thing weighs, kg; 0 when it says nothing of that
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_editor_weight_panel_get_mass (LrgEditorWeightPanel *self);
@@ -61,7 +61,7 @@ gdouble lrg_editor_weight_panel_get_mass (LrgEditorWeightPanel *self);
  * Returns: (transfer none) (element-type LrgWeightLine): why, as in
  *   lrg_weight_explain()
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_editor_weight_panel_get_lines (LrgEditorWeightPanel *self);
@@ -72,7 +72,7 @@ GPtrArray * lrg_editor_weight_panel_get_lines (LrgEditorWeightPanel *self);
  *
  * Returns: what the panel says under its table
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_editor_weight_panel_get_advice (LrgEditorWeightPanel *self);
@@ -90,7 +90,7 @@ const gchar * lrg_editor_weight_panel_get_advice (LrgEditorWeightPanel *self);
  *
  * Returns: %FALSE when no level or no project is open, or it could not be written
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_weight_panel_set_switch (LrgEditorWeightPanel  *self,
@@ -107,7 +107,7 @@ gboolean lrg_editor_weight_panel_set_switch (LrgEditorWeightPanel  *self,
  *
  * Returns: what it says
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceSwitch lrg_editor_weight_panel_get_switch (LrgEditorWeightPanel *self,

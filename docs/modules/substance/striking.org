@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Striking
 #+end_quote
 
-A hammer of ice breaks on a steel nail. One of iron drives the nail in, or bends it if its steel is soft. Nobody wrote down who wins: the blow is worked out once, for both, from what they are made of, their shape, mass and speed. Since 0.37.
+A hammer of ice breaks on a steel nail. One of iron drives the nail in, or bends it if its steel is soft. Nobody wrote down who wins: the blow is worked out once, for both, from what they are made of, their shape, mass and speed. Since 0.38.
 
 - =LrgStrike= is one blow between two =LrgStriker=.
 - =LrgDriven= is a nail or a stake that is driven, bends, splits its board, holds and is pulled.

@@ -37,7 +37,7 @@ G_BEGIN_DECLS
  * Returns: (transfer full) (nullable): the new text; %NULL with @error set when @text or
  *   @value makes no sense
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_edit_text (const gchar  *text,
@@ -62,7 +62,7 @@ gchar * lrg_substance_edit_text (const gchar  *text,
  *
  * Returns: %FALSE with @error set, and nothing written, when it makes no sense
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_library_change (LrgSubstanceLibrary  *self,
@@ -85,7 +85,7 @@ gboolean lrg_substance_library_change (LrgSubstanceLibrary  *self,
  *
  * Returns: (transfer full) (nullable): the path of the file, %NULL with @error set
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_library_make_new (LrgSubstanceLibrary  *self,

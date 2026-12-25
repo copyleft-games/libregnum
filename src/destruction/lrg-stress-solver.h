@@ -141,7 +141,7 @@ void lrg_stress_solver_set_node_position (LrgStressSolver *self,
  * lrg_stress_solver_solve() finds what that does to the structure; the mass is not
  * part of a saved state.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_stress_solver_set_node_mass (LrgStressSolver *self,
@@ -155,7 +155,7 @@ void lrg_stress_solver_set_node_mass (LrgStressSolver *self,
  *
  * Returns: kg, 0 for a node that does not exist
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_stress_solver_get_node_mass (LrgStressSolver *self,

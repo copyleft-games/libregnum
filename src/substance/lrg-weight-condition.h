@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  * on its surface: the "film" of water that stands on it too.  Water sits deep or on top as its materials drink; char keeps the
  * "char-share" of its mass.  A dent does not weigh; see lrg_weight_set_dented().
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_set_condition (LrgWeight          *self,
@@ -53,7 +53,7 @@ void lrg_weight_set_condition (LrgWeight          *self,
  * has it.  Call it when that has changed; for a condition3d beside it in a level it is done
  * every frame, for what is switched on ("soaking", "decay", "heat").
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_component_set_condition (LrgWeightComponent *self,

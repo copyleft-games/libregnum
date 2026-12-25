@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  *
  * Kinds of #LrgLoad.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -58,7 +58,7 @@ GType lrg_load_kind_get_type (void) G_GNUC_CONST;
  *
  * The front of a projectile.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -96,7 +96,7 @@ typedef struct _LrgLoad LrgLoad;
  *
  * What comes at a thing.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgLoad
 {
@@ -138,7 +138,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgLoad, lrg_load_free)
  * @speed: m/s
  * @strength: Pa its body flows at, 0 for one that does not
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_load_init_projectile (LrgLoad     *self,
@@ -155,7 +155,7 @@ void lrg_load_init_projectile (LrgLoad     *self,
  *
  * All else is zero.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_load_init (LrgLoad     *self,
@@ -167,7 +167,7 @@ void lrg_load_init (LrgLoad     *self,
  *
  * Returns: J of motion, 0 for loads that do not move
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_load_get_energy (const LrgLoad *self);
@@ -189,7 +189,7 @@ gdouble lrg_load_get_energy (const LrgLoad *self);
  *
  * How a layer gave way.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -224,7 +224,7 @@ typedef struct _LrgFailureLayer LrgFailureLayer;
  *
  * One layer of a panel.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgFailureLayer
 {
@@ -252,7 +252,7 @@ typedef struct _LrgFailureCase LrgFailureCase;
  *
  * What a way to fail is asked about.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgFailureCase
 {
@@ -283,7 +283,7 @@ GType lrg_failure_case_get_type (void) G_GNUC_CONST;
  *
  * Returns: the number
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_failure_case_ask (const LrgFailureCase *self,
@@ -298,7 +298,7 @@ gdouble lrg_failure_case_ask (const LrgFailureCase *self,
  *
  * Returns: its value here, %NAN when there is none of that name
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_failure_case_get_constant (const LrgFailureCase *self,
@@ -309,7 +309,7 @@ gdouble lrg_failure_case_get_constant (const LrgFailureCase *self,
  *
  * Bytes of the name of a way to fail, with the zero.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_FAILURE_NAME_SIZE (24)
 
@@ -362,7 +362,7 @@ typedef struct _LrgFailureMark LrgFailureMark;
  *
  * What a load did to a layer.  The energies after @energy_in add up to it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgFailureMark
 {
@@ -433,7 +433,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgFailureMark, lrg_failure_mark_free)
  *
  * Returns: %FALSE when it does not apply
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gboolean (*LrgFailureFunc) (const LrgFailureCase *about,
                                     LrgFailureMark       *mark,
@@ -450,7 +450,7 @@ typedef gboolean (*LrgFailureFunc) (const LrgFailureCase *about,
  * "splinter", "bone", "crater", "star", "soft", "fibre", "bend", "press", "blast", "heat",
  * "squeeze".
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_register (const gchar    *name,
@@ -467,7 +467,7 @@ void lrg_failure_register (const gchar    *name,
  *
  * Returns: whether it was there
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_unregister (const gchar *name);
@@ -477,7 +477,7 @@ gboolean lrg_failure_unregister (const gchar *name);
  *
  * The built-in ways to fail and no others.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_restore (void);
@@ -488,7 +488,7 @@ void lrg_failure_restore (void);
  * Returns: (transfer full) (array zero-terminated=1): the names, in the order they
  *   are asked
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_failure_list (void);
@@ -498,7 +498,7 @@ gchar ** lrg_failure_list (void);
  *
  * A panel or lump: layers one behind the other, how large and how held.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef struct _LrgFailurePanel LrgFailurePanel;
 
@@ -514,7 +514,7 @@ GType lrg_failure_panel_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a panel without layers
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFailurePanel * lrg_failure_panel_new (gdouble  width,
@@ -536,7 +536,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgFailurePanel, lrg_failure_panel_free)
  *
  * Nothing breaks out of the back of what lies on the ground.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_panel_set_backed (LrgFailurePanel *self,
@@ -547,7 +547,7 @@ void lrg_failure_panel_set_backed (LrgFailurePanel *self,
  * @self: an #LrgFailurePanel
  * @settings: (nullable): factors and constants; its switches say nothing here
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_panel_set_settings (LrgFailurePanel    *self,
@@ -565,7 +565,7 @@ void lrg_failure_panel_set_settings (LrgFailurePanel    *self,
  *
  * Returns: its index
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_failure_panel_add_layer (LrgFailurePanel     *self,
@@ -584,7 +584,7 @@ guint lrg_failure_panel_add_layer (LrgFailurePanel     *self,
  *
  * What a layer has been through.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_panel_set_state (LrgFailurePanel *self,
@@ -603,7 +603,7 @@ guint lrg_failure_panel_get_n_layers (const LrgFailurePanel *self);
  *
  * Returns: (transfer none) (nullable): the layer
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const LrgFailureLayer * lrg_failure_panel_get_layer (const LrgFailurePanel *self,
@@ -620,7 +620,7 @@ const LrgFailureLayer * lrg_failure_panel_get_layer (const LrgFailurePanel *self
  *
  * Returns: (transfer full) (element-type LrgFailureMark): the marks
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GArray * lrg_failure_panel_strike (const LrgFailurePanel *self,
@@ -634,7 +634,7 @@ GArray * lrg_failure_panel_strike (const LrgFailurePanel *self,
  * @LRG_FAILURE_PIECE_PLUG: a disc that was punched out
  * @LRG_FAILURE_PIECE_DUST: all that is too small to be one of its own
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -662,7 +662,7 @@ typedef struct _LrgFailurePiece LrgFailurePiece;
  *
  * Something that flew off.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgFailurePiece
 {
@@ -690,7 +690,7 @@ GType lrg_failure_piece_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full) (element-type LrgFailurePiece): the pieces
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GArray * lrg_failure_mark_make_pieces (const LrgFailureMark  *self,

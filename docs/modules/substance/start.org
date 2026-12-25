@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > From zero
 #+end_quote
 
-A yard in which a log burns and a steel bar rings on the ground, in ten minutes and without a line of code. Since 0.37.
+A yard in which a log burns and a steel bar rings on the ground, in ten minutes and without a line of code. Since 0.38.
 
 Lengths are metres, temperatures kelvin (1100 is 830 °C), angles in level files radians.
 

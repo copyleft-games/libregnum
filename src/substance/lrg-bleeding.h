@@ -38,7 +38,7 @@ typedef struct _LrgBleedingFlow LrgBleedingFlow;
  *
  * What one wound does.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgBleedingFlow
 {
@@ -61,7 +61,7 @@ struct _LrgBleedingFlow
  * Signals: `stage` (a guint, 1 to 4) when the loss comes to another of the four stages
  * trauma courses teach, `stopped` (a guint: the wound) when one does not bleed any more.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgBleeding, lrg_bleeding, LRG, BLEEDING, GObject)
@@ -72,7 +72,7 @@ G_DECLARE_FINAL_TYPE (LrgBleeding, lrg_bleeding, LRG, BLEEDING, GObject)
  *
  * Returns: (transfer full): somebody well
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgBleeding * lrg_bleeding_new (gdouble mass);
@@ -82,7 +82,7 @@ LrgBleeding * lrg_bleeding_new (gdouble mass);
  * @self: an #LrgBleeding
  * @settings: (nullable): constants of the laws
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_bleeding_set_settings (LrgBleeding      *self,
@@ -95,7 +95,7 @@ void lrg_bleeding_set_settings (LrgBleeding      *self,
  *
  * Returns: the number of the wound, -1 when there is nothing to bleed
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_bleeding_add_wound (LrgBleeding         *self,
@@ -107,7 +107,7 @@ gint lrg_bleeding_add_wound (LrgBleeding         *self,
  *
  * Returns: how many there are, with those that stopped
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_bleeding_get_n_wounds (LrgBleeding *self);
@@ -119,7 +119,7 @@ guint lrg_bleeding_get_n_wounds (LrgBleeding *self);
  *
  * Returns: (transfer none) (nullable): how the wound was made
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const LrgWoundTrack * lrg_bleeding_get_track (LrgBleeding *self,
@@ -133,7 +133,7 @@ const LrgWoundTrack * lrg_bleeding_get_track (LrgBleeding *self,
  *
  * Returns: %FALSE when there is no such wound
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_bleeding_get_flow (LrgBleeding     *self,
@@ -148,7 +148,7 @@ gboolean lrg_bleeding_get_flow (LrgBleeding     *self,
  *
  * Holds against the blood.  It clots under it as it does otherwise.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_bleeding_press (LrgBleeding *self,
@@ -161,7 +161,7 @@ void lrg_bleeding_press (LrgBleeding *self,
  * @wound: a number
  * @share: of the flow that a dressing stops, 0 to 1
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_bleeding_dress (LrgBleeding *self,
@@ -175,7 +175,7 @@ void lrg_bleeding_dress (LrgBleeding *self,
  *
  * Lets the time pass.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_bleeding_advance (LrgBleeding *self,
@@ -186,7 +186,7 @@ void lrg_bleeding_advance (LrgBleeding *self,
  * @self: an #LrgBleeding
  * @volume: m3 of blood that comes back, a transfusion
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_bleeding_give (LrgBleeding *self,
@@ -198,7 +198,7 @@ void lrg_bleeding_give (LrgBleeding *self,
  *
  * Returns: m3 of blood in the vessels
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_bleeding_get_volume (LrgBleeding *self);
@@ -209,7 +209,7 @@ gdouble lrg_bleeding_get_volume (LrgBleeding *self);
  *
  * Returns: the share of the blood that is gone, 0 to 1
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_bleeding_get_loss (LrgBleeding *self);
@@ -221,7 +221,7 @@ gdouble lrg_bleeding_get_loss (LrgBleeding *self);
  *
  * Returns: Pa in large arteries
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_bleeding_get_pressure (LrgBleeding *self,
@@ -233,7 +233,7 @@ gdouble lrg_bleeding_get_pressure (LrgBleeding *self,
  *
  * Returns: beats a minute, 0 when it stands still
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_bleeding_get_heart_rate (LrgBleeding *self);
@@ -244,7 +244,7 @@ gdouble lrg_bleeding_get_heart_rate (LrgBleeding *self);
  *
  * Returns: 1 up to 15 % lost, 2 up to 30, 3 up to 40, 4 above
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_bleeding_get_stage (LrgBleeding *self);
@@ -259,7 +259,7 @@ guint lrg_bleeding_get_stage (LrgBleeding *self);
  *
  * Returns: 1 to 0
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_bleeding_get_strength (LrgBleeding *self);
@@ -270,7 +270,7 @@ gdouble lrg_bleeding_get_strength (LrgBleeding *self);
  *
  * Returns: (transfer full): the wounds and the blood, for a save or another player
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_bleeding_save (LrgBleeding *self);
@@ -283,7 +283,7 @@ GBytes * lrg_bleeding_save (LrgBleeding *self);
  *
  * Returns: %FALSE when it makes no sense; nothing has changed then
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_bleeding_load (LrgBleeding  *self,

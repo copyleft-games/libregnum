@@ -47,7 +47,7 @@ typedef struct _LrgGlanceCase LrgGlanceCase;
  *
  * What a law of glancing is asked about.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgGlanceCase
 {
@@ -82,7 +82,7 @@ GType lrg_glance_case_get_type (void) G_GNUC_CONST;
  *
  * Returns: %FALSE when there is no such material
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_glance_case_init (LrgGlanceCase *self,
@@ -101,7 +101,7 @@ gboolean lrg_glance_case_init (LrgGlanceCase *self,
  *
  * Returns: Pa, 0 for a liquid
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_glance_case_get_resistance (const LrgGlanceCase *self);
@@ -117,7 +117,7 @@ gdouble lrg_glance_case_get_resistance (const LrgGlanceCase *self);
  *
  * How something left a face.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -157,7 +157,7 @@ typedef struct _LrgGlance LrgGlance;
  *
  * What became of it.  The energies after @energy_in add up to it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgGlance
 {
@@ -196,7 +196,7 @@ GType lrg_glance_get_type (void) G_GNUC_CONST;
  *
  * Returns: %FALSE when it does not apply: the next one is asked
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gboolean (*LrgGlanceFunc) (const LrgGlanceCase *about,
                                    LrgGlance           *glance,
@@ -211,7 +211,7 @@ typedef gboolean (*LrgGlanceFunc) (const LrgGlanceCase *about,
  *
  * Returns: whether it glances off
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_glance_case_strike (const LrgGlanceCase *self,
@@ -226,7 +226,7 @@ gboolean lrg_glance_case_strike (const LrgGlanceCase *self,
  *
  * Returns: radians from the face
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_glance_case_find_critical (const LrgGlanceCase *self);
@@ -241,7 +241,7 @@ gdouble lrg_glance_case_find_critical (const LrgGlanceCase *self);
  * Adds a law that is asked before those there are, or takes the place of the one of that
  * name.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_glance_register (const gchar    *name,
@@ -257,7 +257,7 @@ void lrg_glance_register (const gchar    *name,
  *
  * Returns: whether there was one
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_glance_unregister (const gchar *name);
@@ -268,7 +268,7 @@ gboolean lrg_glance_unregister (const gchar *name);
  * Returns: (transfer full) (array zero-terminated=1): their names, in the order they are
  *   asked; the last, "groove", is the engine's
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_glance_list (void);
@@ -287,7 +287,7 @@ gchar ** lrg_glance_list (void);
  *
  * Returns: whether it glances off
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flight_glance (LrgFlight     *self,

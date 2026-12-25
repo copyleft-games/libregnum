@@ -38,7 +38,7 @@ G_DECLARE_FINAL_TYPE (LrgAgeingComponent, lrg_ageing_component, LRG, AGEING_COMP
  *
  * Returns: (transfer full): a component of steel, 5 mm
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgAgeingComponent * lrg_ageing_component_new (void);
@@ -50,7 +50,7 @@ LrgAgeingComponent * lrg_ageing_component_new (void);
  * Returns: (transfer none) (nullable): the thing as it ages, up to date to the day; %NULL
  *   while "decay" is off, or its material does not exist
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgAgeing * lrg_ageing_component_get_ageing (LrgAgeingComponent *self);
@@ -64,7 +64,7 @@ LrgAgeing * lrg_ageing_component_get_ageing (LrgAgeingComponent *self);
  *
  * Returns: (transfer none) (nullable): the thing as it is heated; %NULL while "heat" is off
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeating * lrg_ageing_component_get_heating (LrgAgeingComponent *self);

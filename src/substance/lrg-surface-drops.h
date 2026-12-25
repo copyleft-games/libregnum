@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  *
  * The most drops one #LrgSurfaceDrops holds.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_SURFACE_DROPS_MAX (65536)
 
@@ -61,7 +61,7 @@ typedef struct _LrgSurfaceDrop LrgSurfaceDrop;
  *
  * A drop as it is now.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgSurfaceDrop
 {
@@ -104,7 +104,7 @@ typedef struct _LrgSurfaceDropsTotals LrgSurfaceDropsTotals;
  * matter @stain_added and @residue came, and @stain, @crust and @stain_left say
  * where that is.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgSurfaceDropsTotals
 {
@@ -139,7 +139,7 @@ struct _LrgSurfaceDropsTotals
  *
  * Returns: m3 that go away from the drop now, into the material
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gdouble (*LrgSurfaceDropsRuleFunc) (LrgSurfaceDrops      *self,
                                             const LrgSurfaceDrop *drop,
@@ -163,7 +163,7 @@ typedef struct _LrgSurfaceDropsPull LrgSurfaceDropsPull;
  *
  * What acts on a drop so far; a #LrgSurfaceDropsPullFunc changes it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgSurfaceDropsPull
 {
@@ -188,7 +188,7 @@ struct _LrgSurfaceDropsPull
  *
  * #LrgSurfaceDropsRuleFunc for scripts.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef void (*LrgSurfaceDropsPullFunc) (LrgSurfaceDrops      *self,
                                          const LrgSurfaceDrop *drop,
@@ -211,7 +211,7 @@ typedef void (*LrgSurfaceDropsPullFunc) (LrgSurfaceDrops      *self,
  *
  * Returns: kg it takes, no more than @amount
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gdouble (*LrgSurfaceDropsDrinkFunc) (const gfloat *rest,
                                              gdouble       radius,
@@ -232,7 +232,7 @@ typedef gdouble (*LrgSurfaceDropsDrinkFunc) (const gfloat *rest,
  *
  * Returns: %TRUE when it is gone from here
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gboolean (*LrgSurfaceDropsLandFunc) (const gfloat *from,
                                              const gfloat *to,
@@ -248,7 +248,7 @@ typedef gboolean (*LrgSurfaceDropsLandFunc) (const gfloat *from,
  *
  * Returns: %TRUE when something keeps the rain off that point
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gboolean (*LrgSurfaceDropsShelterFunc) (const gfloat *point,
                                                 const gfloat *way,
@@ -269,7 +269,7 @@ typedef gboolean (*LrgSurfaceDropsShelterFunc) (const gfloat *point,
  * Returns: (transfer full) (nullable): a new #LrgSurfaceDrops, %NULL for a mesh
  *   without triangles
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSurfaceDrops * lrg_surface_drops_new (const LrgMeshData  *mesh,
@@ -284,7 +284,7 @@ LrgSurfaceDrops * lrg_surface_drops_new (const LrgMeshData  *mesh,
  *
  * Returns: (transfer none): what the drops are of
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const LrgLiquid * lrg_surface_drops_get_liquid (LrgSurfaceDrops *self);
@@ -297,7 +297,7 @@ const LrgLiquid * lrg_surface_drops_get_liquid (LrgSurfaceDrops *self);
  * Where the thing is at the end of the next lrg_surface_drops_advance().  How it
  * moves follows from that, and drops are left behind, flung off or shaken down.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_matrix (LrgSurfaceDrops *self,
@@ -313,7 +313,7 @@ void lrg_surface_drops_set_matrix (LrgSurfaceDrops *self,
  * The pose at the end of the next lrg_surface_drops_advance(), for a mesh with
  * joints and weights.  Only the corners under drops are looked at.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_skin (LrgSurfaceDrops *self,
@@ -332,7 +332,7 @@ void lrg_surface_drops_set_skin (LrgSurfaceDrops *self,
  *
  * Returns: %FALSE when there are not as many as the mesh has
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_surface_drops_set_positions (LrgSurfaceDrops *self,
@@ -345,7 +345,7 @@ gboolean lrg_surface_drops_set_positions (LrgSurfaceDrops *self,
  *
  * The thing was put somewhere else: the way there is no movement.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_jump (LrgSurfaceDrops *self);
@@ -359,7 +359,7 @@ void lrg_surface_drops_jump (LrgSurfaceDrops *self);
  * How the liquid wets the surface.  Clean skin some 60 to 90 and 30 to 50, wax
  * and oiled skin 105 and 95, window glass 45 and 15.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_angles (LrgSurfaceDrops *self,
@@ -377,7 +377,7 @@ void lrg_surface_drops_set_angles (LrgSurfaceDrops *self,
  * A place that wets in another way: oil on skin, wax on paint, a clean spot on
  * a dirty window.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_angles_at (LrgSurfaceDrops *self,
@@ -396,7 +396,7 @@ void lrg_surface_drops_set_angles_at (LrgSurfaceDrops *self,
  * smaller than lrg_surface_drops_set_angles() says, by up to @spread, and a film stays
  * there wet and shining while beside it there are beads.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_patches (LrgSurfaceDrops *self,
@@ -411,7 +411,7 @@ void lrg_surface_drops_set_patches (LrgSurfaceDrops *self,
  *
  * Nothing is as clean here as there: it makes drops stop, go and wander.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_unevenness (LrgSurfaceDrops *self,
@@ -430,7 +430,7 @@ void lrg_surface_drops_set_unevenness (LrgSurfaceDrops *self,
  * is not known stays as it was.  lrg_surface_drops_set_material() does it for a
  * name of the library.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_substance (LrgSurfaceDrops     *self,
@@ -446,7 +446,7 @@ void lrg_surface_drops_set_substance (LrgSurfaceDrops     *self,
  *
  * How fast the material drinks, and how much.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_soaking (LrgSurfaceDrops *self,
@@ -463,7 +463,7 @@ void lrg_surface_drops_set_soaking (LrgSurfaceDrops *self,
  *
  * Hands what is drunk to somebody else, as the condition of the thing.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_drink (LrgSurfaceDrops          *self,
@@ -480,7 +480,7 @@ void lrg_surface_drops_set_drink (LrgSurfaceDrops          *self,
  * What the liquid leaves behind when it dries or is drunk, beside what it has taken
  * along.  Drops that run over it later take some of it with them.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_solids (LrgSurfaceDrops *self,
@@ -492,7 +492,7 @@ void lrg_surface_drops_set_solids (LrgSurfaceDrops *self,
  *
  * Returns: kg/m3, see lrg_surface_drops_set_solids()
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_get_solids (LrgSurfaceDrops *self);
@@ -509,7 +509,7 @@ gdouble lrg_surface_drops_get_solids (LrgSurfaceDrops *self);
  *
  * Returns: %FALSE when there is none of that name
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_surface_drops_set_constant (LrgSurfaceDrops *self,
@@ -523,7 +523,7 @@ gboolean lrg_surface_drops_set_constant (LrgSurfaceDrops *self,
  *
  * Returns: its value, %NAN when there is none of that name
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_get_constant (LrgSurfaceDrops *self,
@@ -540,7 +540,7 @@ gdouble lrg_surface_drops_get_constant (LrgSurfaceDrops *self,
  * Keeps rain off by a roof, a tree or somebody else.  The thing's own parts shelter
  * each other without this: a chest under a chin stays drier.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_shelter (LrgSurfaceDrops            *self,
@@ -560,7 +560,7 @@ void lrg_surface_drops_set_shelter (LrgSurfaceDrops            *self,
  *
  * Returns: %FALSE when there are not as many as the mesh has
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_surface_drops_set_guides (LrgSurfaceDrops *self,
@@ -580,7 +580,7 @@ gboolean lrg_surface_drops_set_guides (LrgSurfaceDrops *self,
  * Adds a way in which something acts on drops: a magnet, a charge, a moss that
  * drinks, a spell.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_add_rule (LrgSurfaceDrops         *self,
@@ -600,7 +600,7 @@ void lrg_surface_drops_add_rule (LrgSurfaceDrops         *self,
  * lrg_surface_drops_add_rule() in a form that Python, JavaScript and others can give
  * a function to.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_add_pull (LrgSurfaceDrops         *self,
@@ -616,7 +616,7 @@ void lrg_surface_drops_add_pull (LrgSurfaceDrops         *self,
  *
  * Which way is down.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_gravity (LrgSurfaceDrops *self,
@@ -633,7 +633,7 @@ void lrg_surface_drops_set_gravity (LrgSurfaceDrops *self,
  * Lets the air push drops along the surface.  The way of the thing through still
  * air counts as well.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_wind (LrgSurfaceDrops    *self,
@@ -650,7 +650,7 @@ void lrg_surface_drops_set_wind (LrgSurfaceDrops    *self,
  *
  * Lets the surface dry, or sweat like a cold bottle.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_air (LrgSurfaceDrops *self,
@@ -667,7 +667,7 @@ void lrg_surface_drops_set_air (LrgSurfaceDrops *self,
  *
  * Returns: kg/m3
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_get_vapour_difference (gdouble surface_temperature,
@@ -684,7 +684,7 @@ gdouble lrg_surface_drops_get_vapour_difference (gdouble surface_temperature,
  * the level goes down.  That liquid
  * counts as added, and what goes in as left.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_bath (LrgSurfaceDrops *self,
@@ -700,7 +700,7 @@ void lrg_surface_drops_set_bath (LrgSurfaceDrops *self,
  *
  * Says where drops land that have fallen off.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_land (LrgSurfaceDrops         *self,
@@ -721,7 +721,7 @@ void lrg_surface_drops_set_land (LrgSurfaceDrops         *self,
  *
  * Returns: %FALSE when nothing is as near, and nothing was added
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_surface_drops_add (LrgSurfaceDrops *self,
@@ -744,7 +744,7 @@ gboolean lrg_surface_drops_add (LrgSurfaceDrops *self,
  *
  * Returns: %FALSE when it does not
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_surface_drops_add_shot (LrgSurfaceDrops *self,
@@ -765,7 +765,7 @@ gboolean lrg_surface_drops_add_shot (LrgSurfaceDrops *self,
  * Lets a drop fall: from a tap, a branch, a cloth that is wrung.  It is drawn as it
  * falls, may land on the surface, and else goes to lrg_surface_drops_set_land().
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_add_falling (LrgSurfaceDrops *self,
@@ -786,7 +786,7 @@ void lrg_surface_drops_add_falling (LrgSurfaceDrops *self,
  *
  * Returns: m3 that were added
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_add_film (LrgSurfaceDrops *self,
@@ -808,7 +808,7 @@ gdouble lrg_surface_drops_add_film (LrgSurfaceDrops *self,
  *
  * Returns: m3 that arrived
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_add_rain (LrgSurfaceDrops *self,
@@ -827,7 +827,7 @@ gdouble lrg_surface_drops_add_rain (LrgSurfaceDrops *self,
  *
  * Returns: m3 that came out
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_add_sweat (LrgSurfaceDrops *self,
@@ -845,7 +845,7 @@ gdouble lrg_surface_drops_add_sweat (LrgSurfaceDrops *self,
  *
  * Returns: m3 that came off; they count as left
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_wipe (LrgSurfaceDrops *self,
@@ -859,7 +859,7 @@ gdouble lrg_surface_drops_wipe (LrgSurfaceDrops *self,
  *
  * Lets everything move.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_advance (LrgSurfaceDrops *self,
@@ -873,7 +873,7 @@ void lrg_surface_drops_advance (LrgSurfaceDrops *self,
  * Returns: (transfer none) (array length=out_n) (nullable): the drops on the
  *   surface, good until something changes
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const LrgSurfaceDrop * lrg_surface_drops_get_drops (LrgSurfaceDrops *self,
@@ -887,7 +887,7 @@ const LrgSurfaceDrop * lrg_surface_drops_get_drops (LrgSurfaceDrops *self,
  * Returns: (transfer none) (array length=out_n) (nullable): the drops that
  *   fall, good until something changes
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const LrgSurfaceDrop * lrg_surface_drops_get_falling (LrgSurfaceDrops *self,
@@ -898,7 +898,7 @@ const LrgSurfaceDrop * lrg_surface_drops_get_falling (LrgSurfaceDrops *self,
  * @self: an #LrgSurfaceDrops
  * @out: (out caller-allocates): where the liquid is
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_get_totals (LrgSurfaceDrops       *self,
@@ -912,7 +912,7 @@ void lrg_surface_drops_get_totals (LrgSurfaceDrops       *self,
  *
  * Returns: how thick the film is at the nearest point that keeps it, in metres
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_get_film_at (LrgSurfaceDrops *self,
@@ -925,7 +925,7 @@ gdouble lrg_surface_drops_get_film_at (LrgSurfaceDrops *self,
  *
  * Returns: of the surface in its rest pose, m2
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_get_area (LrgSurfaceDrops *self);

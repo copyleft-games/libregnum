@@ -36,7 +36,7 @@ G_BEGIN_DECLS
  * What a thing is made of.  It does not change, but for its state
  * (lrg_made_of_set_state()).
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef struct _LrgMadeOf LrgMadeOf;
 
@@ -55,7 +55,7 @@ GType lrg_made_of_get_type (void) G_GNUC_CONST;
  * Returns: (transfer full) (nullable): it, %NULL with @error set when the text cannot be
  *   read or nobody knows any of the materials
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgMadeOf * lrg_made_of_new (const gchar  *text,
@@ -72,7 +72,7 @@ LrgMadeOf * lrg_made_of_new (const gchar  *text,
  *
  * Returns: (transfer full) (nullable): it, or %NULL when nobody says anything
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgMadeOf * lrg_made_of_find (LrgEntity3D *entity);
@@ -88,7 +88,7 @@ LrgMadeOf * lrg_made_of_find (LrgEntity3D *entity);
  * Returns: (transfer full) (nullable): lrg_made_of_find(), or %NULL when @part is off
  *   for @entity
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgMadeOf * lrg_made_of_find_for (LrgEntity3D *entity,
@@ -100,7 +100,7 @@ LrgMadeOf * lrg_made_of_find_for (LrgEntity3D *entity,
  *
  * Returns: (transfer full): @self
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgMadeOf * lrg_made_of_ref (LrgMadeOf *self);
@@ -111,7 +111,7 @@ LrgMadeOf * lrg_made_of_ref (LrgMadeOf *self);
  *
  * Lets go of it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_made_of_unref (LrgMadeOf *self);
@@ -124,7 +124,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgMadeOf, lrg_made_of_unref)
  *
  * Returns: the words it was made from
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_made_of_get_text (LrgMadeOf *self);
@@ -135,7 +135,7 @@ const gchar * lrg_made_of_get_text (LrgMadeOf *self);
  *
  * Returns: (transfer none): the material one sees and touches
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstance * lrg_made_of_get_outside (LrgMadeOf *self);
@@ -147,7 +147,7 @@ LrgSubstance * lrg_made_of_get_outside (LrgMadeOf *self);
  * Returns: (transfer none): the material that carries it: the layer that holds most when
  *   it is pulled
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstance * lrg_made_of_get_main (LrgMadeOf *self);
@@ -158,7 +158,7 @@ LrgSubstance * lrg_made_of_get_main (LrgMadeOf *self);
  *
  * Returns: how many layers there are from one side to the other; air between them is none
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_made_of_get_n_layers (LrgMadeOf *self);
@@ -172,7 +172,7 @@ guint lrg_made_of_get_n_layers (LrgMadeOf *self);
  *
  * Returns: (transfer none) (nullable): its material, %NULL past the last
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstance * lrg_made_of_get_layer (LrgMadeOf *self,
@@ -186,7 +186,7 @@ LrgSubstance * lrg_made_of_get_layer (LrgMadeOf *self,
  *
  * Returns: m of solid from one side to the other, less what is gone, without air
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_made_of_get_thickness (LrgMadeOf *self);
@@ -197,7 +197,7 @@ gdouble lrg_made_of_get_thickness (LrgMadeOf *self);
  *
  * Returns: kg by square metre of it, with the water in it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_made_of_get_area_mass (LrgMadeOf *self);
@@ -212,7 +212,7 @@ gdouble lrg_made_of_get_area_mass (LrgMadeOf *self);
  * Says what it has been through; all that follows from it is worked out for that.  What
  * is no number changes nothing.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_made_of_set_state (LrgMadeOf *self,
@@ -229,7 +229,7 @@ void lrg_made_of_set_state (LrgMadeOf *self,
  *
  * Reads its state.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_made_of_get_state (LrgMadeOf *self,
@@ -252,7 +252,7 @@ void lrg_made_of_get_state (LrgMadeOf *self,
  *
  * Returns: dB, 0 or more
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_made_of_get_sound_loss (LrgMadeOf *self,
@@ -268,7 +268,7 @@ gdouble lrg_made_of_get_sound_loss (LrgMadeOf *self,
  * Returns: (transfer full): a wall of it for an #LrgAirGrid, with the numbers of
  *   @otherwise where nothing was asked for
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirMaterial * lrg_made_of_make_air_material (LrgMadeOf      *self,
@@ -286,7 +286,7 @@ LrgAirMaterial * lrg_made_of_make_air_material (LrgMadeOf      *self,
  *
  * Returns: (transfer full): what a destructible of it is made of
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgDestructionMaterial * lrg_made_of_make_destruction_material (LrgMadeOf *self);
@@ -303,7 +303,7 @@ LrgDestructionMaterial * lrg_made_of_make_destruction_material (LrgMadeOf *self)
  *
  * Returns: (transfer full): how it burns
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFireProfile * lrg_made_of_make_fire_profile (LrgMadeOf *self);
@@ -317,7 +317,7 @@ LrgFireProfile * lrg_made_of_make_fire_profile (LrgMadeOf *self);
  *
  * Returns: %FALSE when one of the strengths is not known, with mild steel in @out
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_made_of_fill_hull_material (LrgMadeOf       *self,
@@ -332,7 +332,7 @@ gboolean lrg_made_of_fill_hull_material (LrgMadeOf       *self,
  *
  * Returns: (transfer full): a material to draw it with
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgMaterial * lrg_made_of_make_look (LrgMadeOf *self);
@@ -343,7 +343,7 @@ LrgMaterial * lrg_made_of_make_look (LrgMadeOf *self);
  *
  * Returns: the footstep of #LrgFoleyKind that is nearest to a step on it, as wet as it is
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFoleyKind lrg_made_of_get_footstep (LrgMadeOf *self);

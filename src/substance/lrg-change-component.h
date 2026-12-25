@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  * oven, sets, burns, or glows in a fire, and colours the mesh renderer of its
  * entity.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgChangeComponent, lrg_change_component, LRG, CHANGE_COMPONENT, LrgComponent)
@@ -40,7 +40,7 @@ G_DECLARE_FINAL_TYPE (LrgChangeComponent, lrg_change_component, LRG, CHANGE_COMP
  *
  * Returns: (transfer full): a new component
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgChangeComponent * lrg_change_component_new (LrgChange *change);
@@ -52,7 +52,7 @@ LrgChangeComponent * lrg_change_component_new (LrgChange *change);
  * Returns: (transfer none) (nullable): the thing, %NULL without a rule that can be
  *   read
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgChanging * lrg_change_component_get_changing (LrgChangeComponent *self);
@@ -63,7 +63,7 @@ LrgChanging * lrg_change_component_get_changing (LrgChangeComponent *self);
  *
  * Begins anew with what the rule starts with.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_change_component_restart (LrgChangeComponent *self);

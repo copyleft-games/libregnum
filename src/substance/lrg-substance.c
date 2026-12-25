@@ -119,7 +119,7 @@ lrg_substance_class_init (LrgSubstanceClass *klass)
 	 * Its values are others now: the file was changed, or lrg_substance_set() was
 	 * called.  Comes from the thread that noticed.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_CHANGED] = g_signal_new ("changed", LRG_TYPE_SUBSTANCE, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }

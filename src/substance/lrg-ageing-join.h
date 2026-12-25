@@ -33,7 +33,7 @@ G_BEGIN_DECLS
  *
  * Returns: (transfer full): a new #LrgAgeing
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgAgeing * lrg_ageing_new_of (LrgSubstance *substance,
@@ -54,7 +54,7 @@ LrgAgeing * lrg_ageing_new_of (LrgSubstance *substance,
  *
  * Returns: (transfer full): a new #LrgHeating
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeating * lrg_heating_new_of (LrgSubstance *substance,
@@ -77,7 +77,7 @@ LrgHeating * lrg_heating_new_of (LrgSubstance *substance,
  * it loses in a year, damp as often as between @from and @to, what this thing would.  Paint
  * and zinc on @self say how fast rust goes under the paint (#LrgConditionTraits.creep).
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_fill_traits (LrgAgeing           *self,
@@ -102,7 +102,7 @@ void lrg_ageing_fill_traits (LrgAgeing           *self,
  * paint has chalked away, its rot and what else is gone of it go back.  How thick it
  * still is, spot by spot, lrg_condition_get_thickness() knows from then on.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_advance_condition (LrgAgeing                *self,
@@ -123,7 +123,7 @@ void lrg_ageing_advance_condition (LrgAgeing                *self,
  * After a fire or while it goes on: "temperature", "water", and "char" for all that
  * can carry no more.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_tell_condition (LrgHeating        *self,

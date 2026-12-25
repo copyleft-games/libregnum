@@ -301,7 +301,7 @@ gfloat * lrg_impact_make_ricochet (const LrgImpact *self,
  * Returns: (transfer full) (array length=out_n_samples): pascal 1 m away, 48 kHz; free
  *   with g_free()
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_impact_make_whine (const LrgImpact *self,

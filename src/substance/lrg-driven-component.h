@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  * moves.  Whatever hits its head drives it, by its mass, speed and material, while
  * "striking" is on; home, it holds the two things together while "joints" is on too.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgDrivenComponent, lrg_driven_component, LRG, DRIVEN_COMPONENT, LrgComponent)
@@ -41,7 +41,7 @@ G_DECLARE_FINAL_TYPE (LrgDrivenComponent, lrg_driven_component, LRG, DRIVEN_COMP
  *
  * Returns: (transfer full): a new component
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgDrivenComponent * lrg_driven_component_new (const gchar *made_of);
@@ -55,7 +55,7 @@ LrgDrivenComponent * lrg_driven_component_new (const gchar *made_of);
  *
  * Returns: (transfer none) (nullable): the nail, %NULL until it is in a level
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgDriven * lrg_driven_component_get_driven (LrgDrivenComponent *self);
@@ -73,7 +73,7 @@ LrgDriven * lrg_driven_component_get_driven (LrgDrivenComponent *self);
  * Returns: (transfer full) (nullable): what came of it, the nail as the second; %NULL
  *   when "striking" is off for it, or it is a guest's, where the host says what happens
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStrike * lrg_driven_component_strike (LrgDrivenComponent *self,
@@ -90,7 +90,7 @@ LrgStrike * lrg_driven_component_strike (LrgDrivenComponent *self,
  *
  * Returns: whether it came out
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_driven_component_pull (LrgDrivenComponent *self,

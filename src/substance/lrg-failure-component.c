@@ -2634,7 +2634,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * both sides.  From `weight3d` come its temperature, its wetness and what rust and fire
 	 * took too.  It is read when the thing joins its level.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_MADE_OF] = g_param_spec_string ("made-of", NULL, "Name of the material it is made of", NULL, rw);
 	/**
@@ -2645,7 +2645,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * #LrgFailureComponent:made-of, or do without it.  The names are the common ones of
 	 * materials; ways to fail of the game may ask for others.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_NUMBERS] = g_param_spec_string ("numbers", NULL, "What it is made of: names and numbers in SI units", NULL, rw);
 	/**
@@ -2653,7 +2653,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 *
 	 * Whether its edges are held fast; otherwise they lie on something.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_HELD] = g_param_spec_boolean ("held", NULL, "Whether its edges are held fast", TRUE, rw);
 	/**
@@ -2661,7 +2661,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 *
 	 * Whether something solid is right behind it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_BACKED] = g_param_spec_boolean ("backed", NULL, "Whether something solid is right behind it", FALSE, rw);
 	/**
@@ -2671,7 +2671,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * car, a bottle; 0: as #LrgFailureComponent:made-of says ("steel 0.8 mm" is a wall,
 	 * "oak" is solid).
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_WALL] = g_param_spec_double ("wall", NULL, "Metres of wall of what has nothing in it", 0.0, 100.0, 0.0, rw);
 	/**
@@ -2680,7 +2680,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * Where its grain runs, in degrees from the first of its two broad axes to the
 	 * second (x to y for a panel that is thin along z).
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_GRAIN] = g_param_spec_double ("grain", NULL, "Where its grain runs, in degrees", -360.0, 360.0, 0.0, rw);
 	/**
@@ -2688,7 +2688,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 *
 	 * How fine its scars are drawn: 1 is right for a camera a metre away.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_DETAIL] = g_param_spec_double ("detail", NULL, "How fine its scars are drawn", 0.05, 4.0, 1.0, rw);
 	/**
@@ -2696,7 +2696,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 *
 	 * Most pieces of it that fly and lie about; the oldest go first.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_MAX_PIECES] = g_param_spec_uint ("max-pieces", NULL, "Most pieces that fly and lie about", 0, 4096, 120, rw);
 	/**
@@ -2704,7 +2704,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 *
 	 * What a break lays open, "#rrggbb"; without it the colour of the panel, lighter.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_INSIDE_COLOR] = g_param_spec_string ("inside-color", NULL, "Colour of what a break lays open", NULL, rw);
 	/**
@@ -2713,7 +2713,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * Of cracks, "#rrggbb"; without it white in what is like glass and dark in what is
 	 * like stone.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_CRACK_COLOR] = g_param_spec_string ("crack-color", NULL, "Colour of cracks", NULL, rw);
 	/**
@@ -2723,7 +2723,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * mesh and it is seen when that is done, a frame or some later; films wait.  What
 	 * bodies and air meet does not depend on it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_WAITS] = g_param_spec_boolean ("waits", NULL, "Whether scars are seen at once", FALSE, rw);
 	/**
@@ -2734,7 +2734,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * thousandths of a second, so it is for slow motion alone; what happens is the same,
 	 * and known at once.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_UNFOLDS] = g_param_spec_boolean ("unfolds", NULL, "Whether scars come about in the time they take", FALSE, rw);
 	/**
@@ -2743,7 +2743,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * The look of what a break lays open; without one a plain one of its colour.  The
 	 * texture repeats every half metre.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_INSIDE_MATERIAL] = g_param_spec_object ("inside-material", NULL, "Look of what a break lays open", LRG_TYPE_MATERIAL, rw);
 	/* The switches "outcomes", "scars", "through", "splinters" and "dust", the factors
@@ -2766,7 +2766,7 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 *
 	 * Something left a trace.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_STRUCK] = g_signal_new ("struck", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3,
 	                                       LRG_TYPE_FAILURE_MARK | G_SIGNAL_TYPE_STATIC_SCOPE, G_TYPE_POINTER, G_TYPE_POINTER);

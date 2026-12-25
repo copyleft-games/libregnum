@@ -868,7 +868,7 @@ lrg_failure_settings_set_project (LrgWorld3D         *world,
  *
  * Returns: (transfer none) (nullable): those of its project
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LrgFailureSettings *
 lrg_failure_settings_get_project (LrgWorld3D *world)
@@ -891,7 +891,7 @@ lrg_failure_settings_set_level (LrgWorld3D         *world,
  *
  * Returns: (transfer none) (nullable): those of the level
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LrgFailureSettings *
 lrg_failure_settings_get_level (LrgWorld3D *world)

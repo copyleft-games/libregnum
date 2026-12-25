@@ -1895,7 +1895,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 * (`failure-panel3d`, #LrgFailureSettings).  Nothing is unless a panel, its level or
 	 * its project says so; %FALSE keeps this gun as ever even then.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_MATERIALS] = g_param_spec_boolean ("materials", NULL, "Whether its bullets have to do with what is switched on for panels", TRUE,
 	                                                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -1978,7 +1978,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 * One stretch of a flight, while the part `ballistics` is on: for tracers, and for
 	 * whoever wants to follow a bullet, which lrg_flight_advance() on a copy does.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_FLIES] = g_signal_new ("flies", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                      G_TYPE_NONE, 4, LRG_TYPE_FLIGHT | G_SIGNAL_TYPE_STATIC_SCOPE, G_TYPE_POINTER, G_TYPE_DOUBLE, G_TYPE_DOUBLE);
@@ -1997,7 +1997,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 * A bullet glanced off something, while the part `ballistics` is on: for marks,
 	 * sparks and splashes.  #LrgAirGunComponent::hit came just before, but for a liquid.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_GLANCES] = g_signal_new ("glances", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                        G_TYPE_NONE, 6, LRG_TYPE_GLANCE | G_SIGNAL_TYPE_STATIC_SCOPE, G_TYPE_POINTER, G_TYPE_POINTER,

@@ -165,7 +165,7 @@ typedef struct
 	/* accumulated impulse (warm started) */
 	gfloat  normal_impulse;
 
-	/* bounce (0.37), only with a pair function */
+	/* bounce (0.38), only with a pair function */
 	gfloat  bounce;            /* m/s to part with in this substep, 0: none */
 	gfloat  due;               /* m/s it comes back with when it has touched */
 	gfloat  usual;             /* normal_impulse as far as it is a load and no blow */
@@ -208,7 +208,7 @@ typedef struct
 	gfloat              twist_impulse;
 	LrgDynContactPoint  points[LRG_DYN_MAX_POINTS];
 
-	/* Rolling resistance (0.37), only with a pair function: the arm in m at
+	/* Rolling resistance (0.38), only with a pair function: the arm in m at
 	 * which the normal force acts ahead of a rolling body. */
 	gfloat              rolling;
 	gfloat              roll_impulse[3];

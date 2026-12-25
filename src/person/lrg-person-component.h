@@ -227,7 +227,7 @@ void lrg_person_component_set_swim (LrgPersonComponent *self,
  *
  * Returns: %FALSE when there is no such limb, or no body yet
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_person_component_reach (LrgPersonComponent *self,
@@ -250,7 +250,7 @@ gboolean lrg_person_component_reach (LrgPersonComponent *self,
  *
  * Returns: %FALSE when there is no such limb, or no body yet
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_person_component_lay_hand (LrgPersonComponent *self,
@@ -266,7 +266,7 @@ gboolean lrg_person_component_lay_hand (LrgPersonComponent *self,
  * Returns: (transfer none) (nullable): the body in physics, while
  *   #LrgPersonComponent:strength is below 1
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgRagdoll * lrg_person_component_get_ragdoll (LrgPersonComponent *self);

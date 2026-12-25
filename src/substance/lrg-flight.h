@@ -27,7 +27,7 @@ G_BEGIN_DECLS
  *
  * kg/m3 of the air at 15 degrees and sea level, for which Miller's rule holds.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_FLIGHT_AIR (1.225)
 
@@ -44,7 +44,7 @@ typedef struct _LrgFlight LrgFlight;
  *
  * Something on its way.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgFlight
 {
@@ -65,7 +65,7 @@ GType lrg_flight_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFlight * lrg_flight_copy (const LrgFlight *self);
@@ -74,7 +74,7 @@ LrgFlight * lrg_flight_copy (const LrgFlight *self);
  * lrg_flight_free:
  * @self: (transfer full) (nullable): an #LrgFlight
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flight_free (LrgFlight *self);
@@ -94,7 +94,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgFlight, lrg_flight_free)
  *
  * As it leaves a barrel: spinning, and swinging a little.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flight_init (LrgFlight           *self,
@@ -112,7 +112,7 @@ void lrg_flight_init (LrgFlight           *self,
  * Returns: radians between its axis and its way: 0 nose first, a right angle across, pi
  *   base first
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_flight_get_yaw (const LrgFlight *self);
@@ -123,7 +123,7 @@ gdouble lrg_flight_get_yaw (const LrgFlight *self);
  *
  * Returns: radians a second about its own axis
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_flight_get_spin (const LrgFlight *self);
@@ -134,7 +134,7 @@ gdouble lrg_flight_get_spin (const LrgFlight *self);
  *
  * Returns: radians a second its axis turns with: how fast it tumbles
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_flight_get_turning (const LrgFlight *self);
@@ -150,7 +150,7 @@ gdouble lrg_flight_get_turning (const LrgFlight *self);
  *
  * Returns: the gyroscopic stability; infinite for a ball, which has no nose
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_flight_get_stability (const LrgFlight     *self,
@@ -166,7 +166,7 @@ gdouble lrg_flight_get_stability (const LrgFlight     *self,
  * Returns: whether it goes head over heels: it is turned by more than half a right angle,
  *   or turns so fast that its spin does not hold it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flight_is_tumbling (const LrgFlight     *self,
@@ -179,7 +179,7 @@ gboolean lrg_flight_is_tumbling (const LrgFlight     *self,
  *
  * Returns: m2 of it one sees from where it goes to
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_flight_get_shown (const LrgFlight *self);
@@ -197,7 +197,7 @@ gdouble lrg_flight_get_shown (const LrgFlight *self);
  *
  * Returns: seconds that took
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_flight_advance (LrgFlight           *self,
@@ -220,7 +220,7 @@ typedef struct _LrgFlightMeeting LrgFlightMeeting;
  *
  * Something a flight went through.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgFlightMeeting
 {
@@ -249,7 +249,7 @@ GType lrg_flight_meeting_get_type (void) G_GNUC_CONST;
  *
  * Returns: %FALSE when it does not apply: the next one is asked
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gboolean (*LrgFlightDisturbance) (LrgFlight              *self,
                                           const LrgFlightMeeting *meeting,
@@ -266,7 +266,7 @@ typedef gboolean (*LrgFlightDisturbance) (LrgFlight              *self,
  * is dense turns it over as air does, only a thousand times as strongly, and what it
  * loses in it pushes it a little aside.  Its speed is @speed_out afterwards.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flight_disturb (LrgFlight              *self,
@@ -283,7 +283,7 @@ void lrg_flight_disturb (LrgFlight              *self,
  * Adds a law that is asked before those there are, or takes the place of the one of that
  * name.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flight_register_disturbance (const gchar          *name,
@@ -299,7 +299,7 @@ void lrg_flight_register_disturbance (const gchar          *name,
  *
  * Returns: whether there was one
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flight_unregister_disturbance (const gchar *name);
@@ -310,7 +310,7 @@ gboolean lrg_flight_unregister_disturbance (const gchar *name);
  * Returns: (transfer full) (array zero-terminated=1): their names, in the order they are
  *   asked; the last, "pushed-aside", is the engine's
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_flight_list_disturbances (void);
@@ -323,7 +323,7 @@ gchar ** lrg_flight_list_disturbances (void);
  *
  * Pushes it: its way, its speed and its turning change.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flight_push (LrgFlight     *self,
@@ -337,7 +337,7 @@ void lrg_flight_push (LrgFlight     *self,
  *
  * Its load with #LrgLoad.yaw and #LrgLoad.axis as it flies now.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flight_make_load (const LrgFlight *self,

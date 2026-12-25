@@ -1277,13 +1277,13 @@ Registry name =air-surface3d=, since 0.36. What an entity and everything below i
 :PROPERTIES:
 :CUSTOM_ID: substance-parts-component
 :END:
-Registry name =material-parts3d=, since 0.37. Which parts of the material system (weight, decay, heat, ...) are on for an entity and everything below it, and how strong: =parts: "weight, decay: 10, heat: off"=. See [[file:../substance/parts.org][Parts]].
+Registry name =material-parts3d=, since 0.38. Which parts of the material system (weight, decay, heat, ...) are on for an entity and everything below it, and how strong: =parts: "weight, decay: 10, heat: off"=. See [[file:../substance/parts.org][Parts]].
 
 ** LrgWeightComponent and what goes with it
 :PROPERTIES:
 :CUSTOM_ID: weight-component
 :END:
-Since 0.37, and only where =weight=, =friction= and the like are [[file:../substance/parts.org][switched on]]. =weight3d= says what an entity is made of, so that it weighs, slides and bounces by that; =shelf3d= makes a static board bend and break under what stands on it; =pusher3d= lets somebody push with a person's strength; =weight-settings3d= holds the constants of a level. =vehicle3d= is an =LrgVehicle= in a level that carries what stands on it, =ragdoll3d= a body that falls, from a physics asset or a skeleton; both also work without weight. See [[file:../substance/weight.org::#weight-others][Weight]].
+Since 0.38, and only where =weight=, =friction= and the like are [[file:../substance/parts.org][switched on]]. =weight3d= says what an entity is made of, so that it weighs, slides and bounces by that; =shelf3d= makes a static board bend and break under what stands on it; =pusher3d= lets somebody push with a person's strength; =weight-settings3d= holds the constants of a level. =vehicle3d= is an =LrgVehicle= in a level that carries what stands on it, =ragdoll3d= a body that falls, from a physics asset or a skeleton; both also work without weight. See [[file:../substance/weight.org::#weight-others][Weight]].
 
 ** LrgAirGunComponent
 :PROPERTIES:

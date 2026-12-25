@@ -24,7 +24,7 @@ G_BEGIN_DECLS
  *
  * Most spots of one surface.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_CONDITION_MAX_CELLS (65536)
 
@@ -44,7 +44,7 @@ G_DECLARE_FINAL_TYPE (LrgConditionSurface, lrg_condition_surface, LRG, CONDITION
  *
  * Returns: (transfer full) (nullable): a new surface, %NULL for sizes that make none
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionSurface * lrg_condition_surface_new_grid (guint   columns,
@@ -70,7 +70,7 @@ LrgConditionSurface * lrg_condition_surface_new_grid (guint   columns,
  *
  * Returns: (transfer full) (nullable): a new surface, %NULL with @error set
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionSurface * lrg_condition_surface_new_mesh (const gfloat   *positions,
@@ -87,7 +87,7 @@ LrgConditionSurface * lrg_condition_surface_new_mesh (const gfloat   *positions,
  *
  * Returns: whether its spots lie in the texture coordinates of the mesh
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_condition_surface_has_texcoords (LrgConditionSurface *self);
@@ -98,7 +98,7 @@ gboolean lrg_condition_surface_has_texcoords (LrgConditionSurface *self);
  *
  * Returns: how many spots there are
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_condition_surface_get_n_cells (LrgConditionSurface *self);
@@ -109,7 +109,7 @@ guint lrg_condition_surface_get_n_cells (LrgConditionSurface *self);
  *
  * Returns: m2
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_surface_get_area (LrgConditionSurface *self);
@@ -123,7 +123,7 @@ gdouble lrg_condition_surface_get_area (LrgConditionSurface *self);
  *
  * Returns: %FALSE past the last one
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_condition_surface_get_cell (LrgConditionSurface *self,
@@ -138,7 +138,7 @@ gboolean lrg_condition_surface_get_cell (LrgConditionSurface *self,
  *
  * Returns: the spot next to it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_condition_surface_find_cell (LrgConditionSurface *self,
@@ -154,7 +154,7 @@ guint lrg_condition_surface_find_cell (LrgConditionSurface *self,
  * Says which part of a body each spot moves with, for lrg_condition_set_pose().  Each
  * spot takes that of the nearest corner.  Do it once, before anything uses the shape.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_surface_set_parts (LrgConditionSurface *self,
@@ -168,7 +168,7 @@ void lrg_condition_surface_set_parts (LrgConditionSurface *self,
  *
  * Returns: bytes, once for all things of this shape
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gsize lrg_condition_surface_get_memory (LrgConditionSurface *self);

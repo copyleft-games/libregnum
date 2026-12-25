@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * body with the force that takes.  Loose stuff holds until it is steeper than its
  * angle of rest.  It is not in the mass the world has of the body.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFilling, lrg_filling, LRG, FILLING, LrgPhysicsConstraint)
@@ -46,7 +46,7 @@ G_DECLARE_FINAL_TYPE (LrgFilling, lrg_filling, LRG, FILLING, LrgPhysicsConstrain
  * @out: (out caller-allocates) (array fixed-size=3): its balance point in the
  *   coordinates of the thing, m
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_filling_get_center (LrgFilling *self,
@@ -58,7 +58,7 @@ void lrg_filling_get_center (LrgFilling *self,
  * @out: (out caller-allocates) (array fixed-size=3): how fast that moves in the
  *   world, m/s
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_filling_get_velocity (LrgFilling *self,
@@ -70,7 +70,7 @@ void lrg_filling_get_velocity (LrgFilling *self,
  *
  * Returns: kg
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_filling_get_mass (LrgFilling *self);
@@ -83,7 +83,7 @@ gdouble lrg_filling_get_mass (LrgFilling *self);
  * Returns: how often a liquid swings to and fro on its slower way, Hz; 0 for loose
  *   stuff
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_filling_get_frequency (LrgFilling *self,
@@ -105,7 +105,7 @@ G_DECLARE_FINAL_TYPE (LrgWeightLink, lrg_weight_link, LRG, WEIGHT_LINK, GObject)
  *
  * Returns: (transfer full): the link; when it goes the body keeps what it weighs
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgWeightLink * lrg_weight_link_new (LrgWeight        *weight,
@@ -123,7 +123,7 @@ LrgWeightLink * lrg_weight_link_new (LrgWeight        *weight,
  *
  * Returns: whether the body weighs something else now
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_weight_link_update (LrgWeightLink         *self,
@@ -136,7 +136,7 @@ gboolean lrg_weight_link_update (LrgWeightLink         *self,
  *
  * Returns: how many fillings move in it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_weight_link_get_n_fillings (LrgWeightLink *self);
@@ -148,7 +148,7 @@ guint lrg_weight_link_get_n_fillings (LrgWeightLink *self);
  *
  * Returns: (transfer none) (nullable): a filling that moves
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFilling * lrg_weight_link_get_filling (LrgWeightLink *self,
@@ -162,7 +162,7 @@ LrgFilling * lrg_weight_link_get_filling (LrgWeightLink *self,
  *
  * Returns: kg, all of it, as the body has it now
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_weight_link_get_mass (LrgWeightLink *self);

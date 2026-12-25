@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What a module takes
 #+end_quote
 
-Say once what a thing is made of, and everything that touches it goes by that: it weighs, breaks, burns, rings, muffles, bends, rubs, floats and gets wet as this material does. Since 0.37, and [[file:parts.org][off until a part is switched on]].
+Say once what a thing is made of, and everything that touches it goes by that: it weighs, breaks, burns, rings, muffles, bends, rubs, floats and gets wet as this material does. Since 0.38, and [[file:parts.org][off until a part is switched on]].
 
 ** One line
 :PROPERTIES:

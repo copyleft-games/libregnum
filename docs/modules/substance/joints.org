@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Joints
 #+end_quote
 
-Glue, welds, nails, screws, bolts, rivets, mortar, seams, knots, ice: things mostly fail there. Since 0.37.
+Glue, welds, nails, screws, bolts, rivets, mortar, seams, knots, ice: things mostly fail there. Since 0.38.
 
 - =LrgFastening= is a kind of joint: a law, its own material and its sizes. Many joints may share one.
 - =LrgFastened= is a joint that is there: so many nails, each with its load, slip and age.

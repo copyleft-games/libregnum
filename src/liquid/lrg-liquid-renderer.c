@@ -2254,7 +2254,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * How the liquid wets walls and bodies: the contact angle in degrees before it
 	 * moves on; 0: nothing clings, and all meets walls at a right angle.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	props[PROP_ADVANCING] = g_param_spec_float ("advancing-angle", NULL, "Contact angle before it moves on, 0: does not cling", 0.0f, 180.0f, 0.0f, rw);
 
@@ -2264,7 +2264,7 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * The contact angle before it draws back; see
 	 * lrg_liquid_particles_set_wetting().
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	props[PROP_RECEDING] = g_param_spec_float ("receding-angle", NULL, "Contact angle before it draws back", 0.0f, 180.0f, 0.0f, rw);
 

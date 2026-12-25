@@ -211,7 +211,7 @@ lrg_heating_class_init (LrgHeatingClass *klass)
 	 *
 	 * Emitted at the end of an advance.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_LIT] = g_signal_new ("lit", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2,
 	                                    G_TYPE_UINT, G_TYPE_BOOLEAN);
@@ -222,7 +222,7 @@ lrg_heating_class_init (LrgHeatingClass *klass)
 	 *
 	 * Emitted once, at the end of the advance in which uneven warmth broke it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_CRACKED] = g_signal_new ("cracked", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1,
 	                                        G_TYPE_DOUBLE);

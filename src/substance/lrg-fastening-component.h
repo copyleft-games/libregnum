@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  * one as long as it holds: an #LrgJoint carries the load, an #LrgFastened says
  * what becomes of it.  The heads are on the side of its own entity.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFasteningComponent, lrg_fastening_component, LRG, FASTENING_COMPONENT, LrgComponent)
@@ -40,7 +40,7 @@ G_DECLARE_FINAL_TYPE (LrgFasteningComponent, lrg_fastening_component, LRG, FASTE
  *
  * Returns: (transfer full): a new component
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFasteningComponent * lrg_fastening_component_new (const gchar *law);
@@ -53,7 +53,7 @@ LrgFasteningComponent * lrg_fastening_component_new (const gchar *law);
  *
  * For materials that have no name.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastening_component_set_stuffs (LrgFasteningComponent *self,
@@ -66,7 +66,7 @@ void lrg_fastening_component_set_stuffs (LrgFasteningComponent *self,
  *
  * Returns: (transfer none) (nullable): the joint, %NULL until both bodies are there
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFastened * lrg_fastening_component_get_fastened (LrgFasteningComponent *self);
@@ -77,7 +77,7 @@ LrgFastened * lrg_fastening_component_get_fastened (LrgFasteningComponent *self)
  *
  * Makes it whole, in the place the two are in now.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastening_component_repair (LrgFasteningComponent *self);

@@ -457,7 +457,7 @@ lrg_condition_world_component_class_init (LrgConditionWorldComponentClass *klass
 	 * Which of the kinds that the parts switch on are remembered in this level:
 	 * "water, rust, mud", "all, -mud" or "none"; empty for what the project says.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	world_properties[WORLD_KINDS] = g_param_spec_string ("kinds", NULL, "Which kinds are remembered", NULL, flags);
 
@@ -467,7 +467,7 @@ lrg_condition_world_component_class_init (LrgConditionWorldComponentClass *klass
 	 * What else is other than in the project, as lrg_condition_settings_apply_data()
 	 * takes it: "rust-speed: 10".
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	world_properties[WORLD_SETTINGS] = g_param_spec_string ("settings", NULL, "Other numbers", NULL, flags);
 
@@ -476,7 +476,7 @@ lrg_condition_world_component_class_init (LrgConditionWorldComponentClass *klass
 	 *
 	 * Degrees Celsius of the air.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	world_properties[WORLD_TEMPERATURE] = g_param_spec_double ("temperature", NULL, "Degrees Celsius", -100.0, 1000.0, 15.0, flags);
 
@@ -485,7 +485,7 @@ lrg_condition_world_component_class_init (LrgConditionWorldComponentClass *klass
 	 *
 	 * Relative, 0 to 1.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	world_properties[WORLD_HUMIDITY] = g_param_spec_double ("humidity", NULL, "Relative", 0.0, 1.0, 0.7, flags);
 
@@ -494,7 +494,7 @@ lrg_condition_world_component_class_init (LrgConditionWorldComponentClass *klass
 	 *
 	 * Along surfaces, m/s.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	world_properties[WORLD_WIND] = g_param_spec_double ("wind", NULL, "m/s", 0.0, 200.0, 1.0, flags);
 
@@ -503,7 +503,7 @@ lrg_condition_world_component_class_init (LrgConditionWorldComponentClass *klass
 	 *
 	 * Millimetres an hour.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	world_properties[WORLD_RAIN] = g_param_spec_double ("rain", NULL, "mm/h", 0.0, 3600.0, 0.0, flags);
 
@@ -512,7 +512,7 @@ lrg_condition_world_component_class_init (LrgConditionWorldComponentClass *klass
 	 *
 	 * Seconds of the world in a second of play.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	world_properties[WORLD_SPEED] = g_param_spec_double ("speed", NULL, "Seconds in a second", 0.0, 1e9, 1.0, flags);
 
@@ -521,7 +521,7 @@ lrg_condition_world_component_class_init (LrgConditionWorldComponentClass *klass
 	 *
 	 * Seconds of the world.  Things take no notice when it is set back.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	world_properties[WORLD_TIME] = g_param_spec_double ("time", NULL, "Seconds of the world", -1e12, 1e12, 0.0, flags);
 	g_object_class_install_properties (object_class, WORLD_N, world_properties);
@@ -1287,7 +1287,7 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	 * A material of the library: "cotton", "mild-steel".  Without one it is the outermost
 	 * of what an #LrgWeightComponent beside it or above it says the thing is made of.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	thing_properties[THING_MATERIAL] = g_param_spec_string ("material", NULL, "A material of the library", NULL, flags);
 
@@ -1297,7 +1297,7 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	 * Metres.  Where nobody sets it and the thing says what it is made of, it is that of
 	 * its outermost layer.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	thing_properties[THING_THICKNESS] = g_param_spec_double ("thickness", NULL, "Metres", 1e-6, 100.0, 1e-3, flags);
 
@@ -1307,7 +1307,7 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	 * Which of the kinds that the parts switch on are remembered of this thing, when
 	 * that is not what the level has: "water, mud", "all, -mud" or "none".
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	thing_properties[THING_KINDS] = g_param_spec_string ("kinds", NULL, "What is remembered of it", NULL, flags);
 
@@ -1316,7 +1316,7 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	 *
 	 * What else is other than in the level: "drying-speed: 0.1".
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	thing_properties[THING_SETTINGS] = g_param_spec_string ("settings", NULL, "Other numbers", NULL, flags);
 
@@ -1325,7 +1325,7 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	 *
 	 * Share of the rain that is kept off it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	thing_properties[THING_SHELTER] = g_param_spec_double ("shelter", NULL, "Share of the rain kept off", 0.0, 1.0, 0.0, flags);
 
@@ -1334,7 +1334,7 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	 *
 	 * How finely it is remembered at best.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	thing_properties[THING_SPOTS] = g_param_spec_uint ("spots", NULL, "How finely at best", 8, 32768, 2048, flags);
 	/**
@@ -1345,7 +1345,7 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	 * setting "shows" of these parts.  Whatever draws a part of it by itself (drops, ageing,
 	 * wounds) keeps doing that alone.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	thing_properties[THING_SHOWS] = g_param_spec_boolean ("shows", NULL, "One sees its condition", FALSE, flags);
 	g_object_class_install_properties (object_class, THING_N, thing_properties);

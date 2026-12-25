@@ -33,7 +33,7 @@ GQuark lrg_fastening_error_quark (void);
  *
  * What may be wrong with a fastening.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -63,7 +63,7 @@ typedef enum
  *
  * What one nail, or one patch of glue, holds.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef struct
 {
@@ -92,7 +92,7 @@ GType lrg_fastening_hold_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): one that holds nothing, with a power of 2
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFasteningHold * lrg_fastening_hold_new (void);
@@ -103,7 +103,7 @@ LrgFasteningHold * lrg_fastening_hold_new (void);
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFasteningHold * lrg_fastening_hold_copy (const LrgFasteningHold *self);
@@ -114,7 +114,7 @@ LrgFasteningHold * lrg_fastening_hold_copy (const LrgFasteningHold *self);
  *
  * Frees a copy.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastening_hold_free (LrgFasteningHold *self);
@@ -129,7 +129,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgFasteningHold, lrg_fastening_hold_free)
  *
  * For scripts; the words are kept for good.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastening_hold_set_ways (LrgFasteningHold *self,
@@ -144,7 +144,7 @@ void lrg_fastening_hold_set_ways (LrgFasteningHold *self,
  * One kind of joint: its law, its own material and its sizes.  Many joints
  * may share one.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFastening, lrg_fastening, LRG, FASTENING, GObject)
@@ -172,7 +172,7 @@ G_DECLARE_FINAL_TYPE (LrgFastening, lrg_fastening, LRG, FASTENING, GObject)
  *
  * What a law is asked about.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef struct
 {
@@ -204,7 +204,7 @@ typedef struct
  *
  * Returns: (transfer full) (nullable): it, or %NULL when it cannot hold
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef LrgFasteningHold * (*LrgFasteningLawFunc) (const LrgFasteningCase *what,
                                                    gpointer                user_data);
@@ -220,7 +220,7 @@ typedef LrgFasteningHold * (*LrgFasteningLawFunc) (const LrgFasteningCase *what,
  * the same way: "nail", "screw", "bolt", "rivet", "weld", "glue", "mortar",
  * "seam", "knot" and "ice".  Main thread only.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastening_register_law (const gchar         *name,
@@ -233,7 +233,7 @@ void lrg_fastening_register_law (const gchar         *name,
  *
  * Returns: (transfer full) (array zero-terminated=1): their names, sorted
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_fastening_list_laws (void);
@@ -245,7 +245,7 @@ gchar ** lrg_fastening_list_laws (void);
  * Returns: (transfer full): a joint of the usual size: a nail of 3.1 x 80 mm, a
  *   screw of 5 x 80 mm, a bolt M12 of steel 8.8, a weld of 4 mm
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFastening * lrg_fastening_new (const gchar *law);
@@ -264,7 +264,7 @@ LrgFastening * lrg_fastening_new (const gchar *law);
  *
  * Returns: (transfer full) (nullable): the fastening
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFastening * lrg_fastening_new_from_data (const gchar       *text,
@@ -283,7 +283,7 @@ LrgFastening * lrg_fastening_new_from_data (const gchar       *text,
  *
  * Returns: (transfer full) (nullable): the fastening of a file
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFastening * lrg_fastening_new_from_file (const gchar       *path,
@@ -297,7 +297,7 @@ LrgFastening * lrg_fastening_new_from_file (const gchar       *path,
  *
  * Returns: (transfer full): the YAML that lrg_fastening_new_from_data() reads
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_fastening_to_data (LrgFastening *self);
@@ -308,7 +308,7 @@ gchar * lrg_fastening_to_data (LrgFastening *self);
  *
  * Returns: (transfer none): the name of its law
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_fastening_get_law (LrgFastening *self);
@@ -322,7 +322,7 @@ const gchar * lrg_fastening_get_law (LrgFastening *self);
  *
  * Says one of its sizes.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastening_set_number (LrgFastening *self,
@@ -337,7 +337,7 @@ void lrg_fastening_set_number (LrgFastening *self,
  *
  * Returns: the number
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_fastening_get_number (LrgFastening *self,
@@ -353,7 +353,7 @@ gdouble lrg_fastening_get_number (LrgFastening *self,
  *
  * Says its own material.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastening_set_stuff (LrgFastening   *self,
@@ -366,7 +366,7 @@ void lrg_fastening_set_stuff (LrgFastening   *self,
  *
  * Returns: (transfer none): its own material
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const LrgStuff * lrg_fastening_get_stuff (LrgFastening *self);
@@ -377,7 +377,7 @@ const LrgStuff * lrg_fastening_get_stuff (LrgFastening *self);
  *
  * Returns: a number that grows with every change of it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_fastening_get_revision (LrgFastening *self);
@@ -391,7 +391,7 @@ guint lrg_fastening_get_revision (LrgFastening *self);
  *
  * Returns: (transfer full): what one of it holds; nothing for what cannot be
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFasteningHold * lrg_fastening_get_hold (LrgFastening           *self,

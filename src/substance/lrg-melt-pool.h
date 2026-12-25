@@ -39,7 +39,7 @@ G_DECLARE_FINAL_TYPE (LrgMeltPool, lrg_melt_pool, LRG, MELT_POOL, GObject)
  *
  * Returns: (transfer full): a new #LrgMeltPool
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeltPool * lrg_melt_pool_new (LrgSubstance *substance,
@@ -50,7 +50,7 @@ LrgMeltPool * lrg_melt_pool_new (LrgSubstance *substance,
  * @self: an #LrgMeltPool
  * @settings: (nullable): as for lrg_heating_set_settings()
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_melt_pool_set_settings (LrgMeltPool       *self,
@@ -63,7 +63,7 @@ void lrg_melt_pool_set_settings (LrgMeltPool       *self,
  * @temperature: of that, in kelvin
  * @burning: whether it comes down in flames, or something near burns, that lights it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_melt_pool_add (LrgMeltPool *self,
@@ -79,7 +79,7 @@ void lrg_melt_pool_add (LrgMeltPool *self,
  * @conducts: W/(m2 K) into the floor: 50 for stone after a while, 10 for wood, 1000 for a
  *   sheet of steel that hangs in the air
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_melt_pool_set_around (LrgMeltPool       *self,
@@ -92,7 +92,7 @@ void lrg_melt_pool_set_around (LrgMeltPool       *self,
  * @self: an #LrgMeltPool
  * @dt: seconds; any
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_melt_pool_advance (LrgMeltPool *self,
@@ -107,7 +107,7 @@ void lrg_melt_pool_advance (LrgMeltPool *self,
  *
  * Returns: (transfer none) (nullable): what is in it; %NULL while nothing ever was
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeating * lrg_melt_pool_get_heating (LrgMeltPool *self);
@@ -118,7 +118,7 @@ LrgHeating * lrg_melt_pool_get_heating (LrgMeltPool *self);
  *
  * Returns: m2 that it covers
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_melt_pool_get_area (LrgMeltPool *self);
@@ -129,7 +129,7 @@ gdouble lrg_melt_pool_get_area (LrgMeltPool *self);
  *
  * Returns: m that it is deep
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_melt_pool_get_depth (LrgMeltPool *self);
@@ -141,7 +141,7 @@ gdouble lrg_melt_pool_get_depth (LrgMeltPool *self);
  *
  * Returns: kg that are there, with char and ash
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_melt_pool_get_mass (LrgMeltPool *self,
@@ -153,7 +153,7 @@ gdouble lrg_melt_pool_get_mass (LrgMeltPool *self,
  *
  * Returns: (transfer full): its state as a text for lrg_melt_pool_load()
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_melt_pool_save (LrgMeltPool *self);
@@ -165,7 +165,7 @@ gchar * lrg_melt_pool_save (LrgMeltPool *self);
  *
  * Returns: %FALSE, and nothing is changed, when @text is no such text
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_melt_pool_load (LrgMeltPool *self,

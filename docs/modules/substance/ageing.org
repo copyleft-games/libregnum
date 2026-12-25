@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What years do
 #+end_quote
 
-Metal rusts, wood rots, plastic gets brittle, frost and salt break stone, paint keeps all that off until it is worn. An =LrgAgeing= is a thing of some thickness in a climate. Nothing is reckoned while nobody looks: =lrg_ageing_look()= works out ten years at once, in some 20 µs, and gives what a look in every frame would have given. Since 0.37. What heat does is on [[file:heating.org][a page of its own]].
+Metal rusts, wood rots, plastic gets brittle, frost and salt break stone, paint keeps all that off until it is worn. An =LrgAgeing= is a thing of some thickness in a climate. Nothing is reckoned while nobody looks: =lrg_ageing_look()= works out ten years at once, in some 20 µs, and gives what a look in every frame would have given. Since 0.38. What heat does is on [[file:heating.org][a page of its own]].
 
 [[file:images/ageing-years.png]]
 

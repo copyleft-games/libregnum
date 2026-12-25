@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  *
  * The joints of a structure.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgJoinery, lrg_joinery, LRG, JOINERY, GObject)
@@ -41,7 +41,7 @@ G_DECLARE_FINAL_TYPE (LrgJoinery, lrg_joinery, LRG, JOINERY, GObject)
  *
  * Returns: (transfer full): no joints yet
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgJoinery * lrg_joinery_new (LrgStressSolver *solver);
@@ -54,7 +54,7 @@ LrgJoinery * lrg_joinery_new (LrgStressSolver *solver);
  *
  * Returns: (transfer full) (nullable): no joints yet; %NULL when @mesh is not prepared
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgJoinery * lrg_joinery_new_for_mesh (LrgDestructibleMesh *mesh);
@@ -68,7 +68,7 @@ LrgJoinery * lrg_joinery_new_for_mesh (LrgDestructibleMesh *mesh);
  *
  * The bond breaks when nothing of @joint is left, and not before.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_joinery_set_joint (LrgJoinery  *self,
@@ -82,7 +82,7 @@ void lrg_joinery_set_joint (LrgJoinery  *self,
  *
  * Returns: (transfer none) (nullable): what holds there, %NULL when nothing was said
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgFastened * lrg_joinery_get_joint (LrgJoinery *self,
@@ -105,7 +105,7 @@ LrgFastened * lrg_joinery_get_joint (LrgJoinery *self,
  *
  * Returns: how many nails or patches there are now between the two
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_joinery_join_parts (LrgJoinery     *self,
@@ -128,7 +128,7 @@ guint lrg_joinery_join_parts (LrgJoinery     *self,
  *
  * Returns: how many nails or patches let go
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_joinery_step (LrgJoinery *self,
@@ -140,7 +140,7 @@ guint lrg_joinery_step (LrgJoinery *self,
  *
  * Returns: how many nails or patches hold, in all its joints
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_joinery_get_left (LrgJoinery *self);
@@ -151,7 +151,7 @@ guint lrg_joinery_get_left (LrgJoinery *self);
  *
  * Returns: the share of its strength the worst of them uses
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_joinery_get_load (LrgJoinery *self);

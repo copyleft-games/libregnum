@@ -250,7 +250,7 @@ gfloat lrg_air_material_get_transmission (LrgAirMaterial *self,
  * Says what lrg_air_material_get_transmission() gives instead of the law of mass, for
  * walls that are stiff or double.  What leaks still comes on top.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_material_set_transmission (LrgAirMaterial *self,

@@ -37,7 +37,7 @@ G_DECLARE_FINAL_TYPE (LrgVehicleComponent, lrg_vehicle_component, LRG, VEHICLE_C
  *
  * Returns: (transfer full): a new #LrgVehicleComponent
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgVehicleComponent * lrg_vehicle_component_new (void);
@@ -48,7 +48,7 @@ LrgVehicleComponent * lrg_vehicle_component_new (void);
  *
  * Returns: (transfer none): what drives, for everything the properties do not say
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgVehicle * lrg_vehicle_component_get_vehicle (LrgVehicleComponent *self);
@@ -59,7 +59,7 @@ LrgVehicle * lrg_vehicle_component_get_vehicle (LrgVehicleComponent *self);
  *
  * Returns: what it carries, kg; 0 while weight is off for it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_vehicle_component_get_load (LrgVehicleComponent *self);

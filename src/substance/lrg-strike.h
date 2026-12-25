@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  *
  * What shape a thing has for a blow.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -84,7 +84,7 @@ typedef struct _LrgStriker LrgStriker;
  *
  * One of the two things that strike each other.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgStriker
 {
@@ -126,7 +126,7 @@ GType lrg_striker_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStriker * lrg_striker_copy (const LrgStriker *self);
@@ -137,7 +137,7 @@ LrgStriker * lrg_striker_copy (const LrgStriker *self);
  *
  * Frees a copy.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_striker_free (LrgStriker *self);
@@ -157,7 +157,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgStriker, lrg_striker_free)
  *
  * A thing with a flat face as wide as it is, square across, at 293.15 K and dry.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_striker_init (LrgStriker          *self,
@@ -175,7 +175,7 @@ void lrg_striker_init (LrgStriker          *self,
  *
  * For scripts, which cannot give a function.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_striker_set_substance (LrgStriker   *self,
@@ -186,7 +186,7 @@ void lrg_striker_set_substance (LrgStriker   *self,
  *
  * Bytes of the name of a way to give, with the zero.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_STRIKE_NAME_SIZE (24)
 
@@ -217,7 +217,7 @@ typedef struct _LrgStrikeWay LrgStrikeWay;
  *
  * One way for one of the two to give.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgStrikeWay
 {
@@ -259,7 +259,7 @@ typedef struct _LrgStrikeCase LrgStrikeCase;
  *
  * What a way to give is asked about.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgStrikeCase
 {
@@ -287,7 +287,7 @@ GType lrg_strike_case_get_type (void) G_GNUC_CONST;
  *
  * Returns: the number
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strike_case_ask (const LrgStrikeCase *self,
@@ -303,7 +303,7 @@ gdouble lrg_strike_case_ask (const LrgStrikeCase *self,
  *   between its strength when it is pressed and its hardness, by how much of it there
  *   is round the face; %G_MAXDOUBLE for rubber and its like
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strike_case_get_pressure (const LrgStrikeCase *self);
@@ -320,7 +320,7 @@ gdouble lrg_strike_case_get_pressure (const LrgStrikeCase *self);
  *
  * Returns: %FALSE when it does not apply
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gboolean (*LrgStrikeFunc) (const LrgStrikeCase *about,
                                    LrgStrikeWay        *way,
@@ -336,7 +336,7 @@ typedef gboolean (*LrgStrikeFunc) (const LrgStrikeCase *about,
  * Adds a way for two to give.  The built-in ones came in by this door too: "dent",
  * "crumble", "crack", "split", "squash", "buckle", "bend", "break", "goes in", "seat".
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strike_register (const gchar    *name,
@@ -350,7 +350,7 @@ void lrg_strike_register (const gchar    *name,
  *
  * Returns: whether it was there
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_strike_unregister (const gchar *name);
@@ -360,7 +360,7 @@ gboolean lrg_strike_unregister (const gchar *name);
  *
  * The built-in ways and no others.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strike_restore (void);
@@ -371,7 +371,7 @@ void lrg_strike_restore (void);
  * Returns: (transfer full) (array zero-terminated=1): the names, in the order they are
  *   asked
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_strike_list (void);
@@ -381,7 +381,7 @@ gchar ** lrg_strike_list (void);
  *
  * What came of a blow between two.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef struct _LrgStrike LrgStrike;
 
@@ -401,7 +401,7 @@ GType lrg_strike_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): what comes of it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStrike * lrg_strike_new (const LrgStriker *first,
@@ -415,7 +415,7 @@ LrgStrike * lrg_strike_new (const LrgStriker *first,
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStrike * lrg_strike_copy (const LrgStrike *self);
@@ -426,7 +426,7 @@ LrgStrike * lrg_strike_copy (const LrgStrike *self);
  *
  * Frees it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strike_free (LrgStrike *self);
@@ -439,7 +439,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgStrike, lrg_strike_free)
  *
  * Returns: N, the most there was between the two
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strike_get_force (const LrgStrike *self);
@@ -459,7 +459,7 @@ gdouble lrg_strike_get_force (const LrgStrike *self);
  * Returns: J that came: half the mass that counts times the square of the speed, times
  *   the factor of "striking"
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strike_get_energy (const LrgStrike *self,
@@ -476,7 +476,7 @@ gdouble lrg_strike_get_energy (const LrgStrike *self,
  * Returns: m/s the two still come together with when one of them broke; below 0: they
  *   go apart
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strike_get_speed_after (const LrgStrike *self);
@@ -487,7 +487,7 @@ gdouble lrg_strike_get_speed_after (const LrgStrike *self);
  *
  * Returns: s, about how long it took
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strike_get_time (const LrgStrike *self);
@@ -498,7 +498,7 @@ gdouble lrg_strike_get_time (const LrgStrike *self);
  *
  * Returns: m of the face they touched with in the end
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strike_get_radius (const LrgStrike *self);
@@ -511,7 +511,7 @@ gdouble lrg_strike_get_radius (const LrgStrike *self);
  * Returns: whether it bears nothing any more: it fell to pieces, tore open, snapped, or
  *   was laid flat
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_strike_is_broken (const LrgStrike *self,
@@ -523,7 +523,7 @@ gboolean lrg_strike_is_broken (const LrgStrike *self,
  *
  * Returns: how many ways there were for the two to give, whether they did or not
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_strike_get_n_ways (const LrgStrike *self);
@@ -535,7 +535,7 @@ guint lrg_strike_get_n_ways (const LrgStrike *self);
  *
  * Returns: (transfer none) (nullable): one of them, %NULL past the last
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const LrgStrikeWay * lrg_strike_get_way (const LrgStrike *self,
@@ -549,7 +549,7 @@ const LrgStrikeWay * lrg_strike_get_way (const LrgStrike *self,
  *
  * Returns: (transfer none) (nullable): how that side gave, %NULL when it did not
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const LrgStrikeWay * lrg_strike_find_way (const LrgStrike *self,
@@ -567,7 +567,7 @@ const LrgStrikeWay * lrg_strike_find_way (const LrgStrike *self,
  *
  * Returns: %FALSE when it left nothing
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_strike_fill_mark (const LrgStrike *self,

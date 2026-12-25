@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  * choices and limits of #LrgWoundSettings as properties of its own.  Bullets of `air-gun3d` find it; lrg_wound_component_strike() is for
  * others.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgWoundComponent, lrg_wound_component, LRG, WOUND_COMPONENT, LrgComponent)
@@ -44,7 +44,7 @@ G_DECLARE_FINAL_TYPE (LrgWoundComponent, lrg_wound_component, LRG, WOUND_COMPONE
  *
  * Returns: (transfer full): a `wound3d`
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgWoundComponent * lrg_wound_component_new (void);
@@ -61,7 +61,7 @@ LrgWoundComponent * lrg_wound_component_new (void);
  *
  * Returns: how many ways in there are; 0 for a miss, or while wounds are off
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_wound_component_strike (LrgWoundComponent *self,
@@ -78,7 +78,7 @@ guint lrg_wound_component_strike (LrgWoundComponent *self,
  * What a host tells: this player makes of it what he sees himself.  Also for wounds a
  * game makes in another way.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_component_add_track (LrgWoundComponent   *self,
@@ -98,7 +98,7 @@ void lrg_wound_component_add_track (LrgWoundComponent   *self,
  *
  * Returns: %FALSE when there is no such hand or wound
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_component_hold (LrgWoundComponent *self,
@@ -115,7 +115,7 @@ gboolean lrg_wound_component_hold (LrgWoundComponent *self,
  * For clothes that are wet before anybody is hit: blood finds less room in them, goes
  * further and drips sooner.  They dry by the air of the level.  Rain wets them by itself.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_component_wet (LrgWoundComponent *self,
@@ -128,7 +128,7 @@ void lrg_wound_component_wet (LrgWoundComponent *self,
  *
  * Returns: (transfer none): the blood of this person: pressure, stage, each wound
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgBleeding * lrg_wound_component_get_bleeding (LrgWoundComponent *self);
@@ -139,7 +139,7 @@ LrgBleeding * lrg_wound_component_get_bleeding (LrgWoundComponent *self);
  *
  * Returns: (transfer none): the body
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgAnatomy * lrg_wound_component_get_anatomy (LrgWoundComponent *self);
@@ -150,7 +150,7 @@ LrgAnatomy * lrg_wound_component_get_anatomy (LrgWoundComponent *self);
  *
  * Returns: (transfer none): what is worn
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgOutfit * lrg_wound_component_get_outfit (LrgWoundComponent *self);
@@ -162,7 +162,7 @@ LrgOutfit * lrg_wound_component_get_outfit (LrgWoundComponent *self);
  *
  * Clothes that were soaked go with the old one.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_component_set_outfit (LrgWoundComponent *self,
@@ -174,7 +174,7 @@ void lrg_wound_component_set_outfit (LrgWoundComponent *self,
  *
  * Returns: (transfer none): what is said for this person alone
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgWoundSettings * lrg_wound_component_get_settings (LrgWoundComponent *self);
@@ -195,7 +195,7 @@ typedef struct _LrgWoundLedger LrgWoundLedger;
  *
  * Where the blood is.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgWoundLedger
 {
@@ -217,7 +217,7 @@ struct _LrgWoundLedger
  * With one person in the level @lost is the sum of all others, times the factor
  * of "wounds" (and a quarter of it at the level "little").
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_component_get_ledger (LrgWoundComponent *self,
@@ -230,7 +230,7 @@ void lrg_wound_component_get_ledger (LrgWoundComponent *self,
  * Returns: (transfer full): wounds, blood and stained clothes, for a save or a player
  *   who joins
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_wound_component_save (LrgWoundComponent *self);
@@ -243,7 +243,7 @@ GBytes * lrg_wound_component_save (LrgWoundComponent *self);
  *
  * Returns: %FALSE when it makes no sense
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_component_load (LrgWoundComponent  *self,
@@ -258,7 +258,7 @@ gboolean lrg_wound_component_load (LrgWoundComponent  *self,
  * `wounds3d` in levels: the finer choices and limits of #LrgWoundSettings for all of the
  * level, and what its floors are made of.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgWoundLevelComponent, lrg_wound_level_component, LRG, WOUND_LEVEL_COMPONENT, LrgComponent)
@@ -268,7 +268,7 @@ G_DECLARE_FINAL_TYPE (LrgWoundLevelComponent, lrg_wound_level_component, LRG, WO
  *
  * Returns: (transfer full): a `wounds3d`
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgWoundLevelComponent * lrg_wound_level_component_new (void);
@@ -279,7 +279,7 @@ LrgWoundLevelComponent * lrg_wound_level_component_new (void);
  *
  * Returns: (transfer none): what is said for the level
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgWoundSettings * lrg_wound_level_component_get_settings (LrgWoundLevelComponent *self);
@@ -290,7 +290,7 @@ LrgWoundSettings * lrg_wound_level_component_get_settings (LrgWoundLevelComponen
  *
  * Returns: how many floors and walls have blood on them
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_wound_level_component_get_n_floors (LrgWoundLevelComponent *self);
@@ -302,7 +302,7 @@ guint lrg_wound_level_component_get_n_floors (LrgWoundLevelComponent *self);
  *
  * Returns: (transfer none) (nullable): what lies on it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgBloodFloor * lrg_wound_level_component_get_floor (LrgWoundLevelComponent *self,
@@ -314,7 +314,7 @@ LrgBloodFloor * lrg_wound_level_component_get_floor (LrgWoundLevelComponent *sel
  *
  * Returns: (transfer full): what lies on the floors
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_wound_level_component_save (LrgWoundLevelComponent *self);
@@ -327,7 +327,7 @@ GBytes * lrg_wound_level_component_save (LrgWoundLevelComponent *self);
  *
  * Returns: %FALSE when they are not that
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_level_component_load (LrgWoundLevelComponent  *self,

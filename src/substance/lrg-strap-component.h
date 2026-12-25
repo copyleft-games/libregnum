@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  * a ribbon for the mesh renderer of an entity of its own, if there is one: the
  * component may sit on an empty entity below the body it is fastened to.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgStrapComponent, lrg_strap_component, LRG, STRAP_COMPONENT, LrgComponent)
@@ -40,7 +40,7 @@ G_DECLARE_FINAL_TYPE (LrgStrapComponent, lrg_strap_component, LRG, STRAP_COMPONE
  *
  * Returns: (transfer full): a new component
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStrapComponent * lrg_strap_component_new (void);
@@ -52,7 +52,7 @@ LrgStrapComponent * lrg_strap_component_new (void);
  *
  * For materials that have no name.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_component_set_stuff (LrgStrapComponent *self,
@@ -64,7 +64,7 @@ void lrg_strap_component_set_stuff (LrgStrapComponent *self,
  *
  * Returns: (transfer none) (nullable): the strap, %NULL until both ends are there
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgStrap * lrg_strap_component_get_strap (LrgStrapComponent *self);
@@ -75,7 +75,7 @@ LrgStrap * lrg_strap_component_get_strap (LrgStrapComponent *self);
  *
  * A new strap in its place, as it is described.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_component_repair (LrgStrapComponent *self);

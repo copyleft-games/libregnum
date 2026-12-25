@@ -1677,7 +1677,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * What it is made of; empty: "nail-wire".
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_MADE_OF] = g_param_spec_string ("made-of", NULL, "What it is made of", NULL, flags);
 
@@ -1686,7 +1686,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * The first thing it goes into; empty: the nearest one above its entity in the tree.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_NEAR_GUID] = g_param_spec_string ("near-guid", NULL, "The first thing it goes into", NULL, flags);
 
@@ -1696,7 +1696,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 * The second thing it goes into, which it holds the first to when it is home; empty:
 	 * none.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_TARGET_GUID] = g_param_spec_string ("target-guid", NULL, "The second thing it goes into", NULL, flags);
 
@@ -1705,7 +1705,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * What the first is made of; empty: what its weight3d says, else pine.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_NEAR_MATERIAL] = g_param_spec_string ("near-material", NULL, "What the first is made of", NULL, flags);
 
@@ -1714,7 +1714,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * What the second is made of; empty: what its weight3d says.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FAR_MATERIAL] = g_param_spec_string ("far-material", NULL, "What the second is made of", NULL, flags);
 
@@ -1723,7 +1723,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Metres across its shank.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_DIAMETER] = g_param_spec_float ("diameter", NULL, "Metres across its shank", 0.0001f, 1.0f, 0.0031f, flags);
 
@@ -1732,7 +1732,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Metres from under its head to its point.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_LENGTH] = g_param_spec_float ("length", NULL, "Metres", 0.001f, 10.0f, 0.08f, flags);
 
@@ -1741,7 +1741,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Metres across its head; 0: it has none, as a stake; below 0: that of a common nail.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_HEAD] = g_param_spec_float ("head", NULL, "Metres across its head, below 0: usual", -1.0f, 1.0f, -1.0f, flags);
 
@@ -1750,7 +1750,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Metres its point is long; below 0: that of a common nail.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_POINT] = g_param_spec_float ("point", NULL, "Metres of point, below 0: usual", -1.0f, 1.0f, -1.0f, flags);
 
@@ -1759,7 +1759,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Metres across a hole that was drilled for it; 0: none.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_HOLE] = g_param_spec_float ("hole", NULL, "Metres of a drilled hole", 0.0f, 1.0f, 0.0f, flags);
 
@@ -1768,7 +1768,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Metres its point is in.  Setting it puts the nail there, straight.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_DEPTH] = g_param_spec_float ("depth", NULL, "Metres its point is in", 0.0f, 10.0f, 0.0f, flags);
 
@@ -1777,7 +1777,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Metres of the first thing along the nail.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_NEAR_THICKNESS] = g_param_spec_float ("near-thickness", NULL, "Metres of the first", 0.0f, 100.0f, 0.02f, flags);
 
@@ -1786,7 +1786,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Metres of the second one.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FAR_THICKNESS] = g_param_spec_float ("far-thickness", NULL, "Metres of the second", 0.0f, 100.0f, 0.1f, flags);
 
@@ -1795,7 +1795,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Metres to the edge of the wood; 0: enough.  Too near, it splits.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_EDGE_DISTANCE] = g_param_spec_float ("edge-distance", NULL, "Metres, 0: far", 0.0f, 100.0f, 0.0f, flags);
 
@@ -1804,7 +1804,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Metres to the end of the board; 0: enough.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_END_DISTANCE] = g_param_spec_float ("end-distance", NULL, "Metres, 0: far", 0.0f, 100.0f, 0.0f, flags);
 
@@ -1813,7 +1813,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Whether it goes into the end of the last board, along its grain.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_INTO_END] = g_param_spec_boolean ("into-end", NULL, "Into the end of a board", FALSE, flags);
 
@@ -1822,7 +1822,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Whether it holds the two together when it is home; "joints" has to be on too.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_HOLDS] = g_param_spec_boolean ("holds", NULL, "Holds the two when home", TRUE, flags);
 
@@ -1831,7 +1831,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Whether a blow on it is heard, where the level has air.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_SOUNDS] = g_param_spec_boolean ("sounds", NULL, "Is heard", TRUE, flags);
 
@@ -1840,7 +1840,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Degrees that what stands out is bent by.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_BEND] = g_param_spec_float ("bend", NULL, "Degrees", 0.0f, 90.0f, 0.0f, read);
 
@@ -1849,7 +1849,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Whether it is in up to its head.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_HOME] = g_param_spec_boolean ("home", NULL, "In up to its head", FALSE, read);
 
@@ -1858,7 +1858,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Newtons to pull it out as it is.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_HOLD] = g_param_spec_float ("hold", NULL, "N to pull it out", 0.0f, G_MAXFLOAT, 0.0f, read);
 
@@ -1871,7 +1871,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * Something struck it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_STRUCK] = g_signal_new ("struck", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LRG_TYPE_STRIKE | G_SIGNAL_TYPE_STATIC_SCOPE);
 
@@ -1881,7 +1881,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * It is in up to its head.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_HOME] = g_signal_new ("home", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 
@@ -1891,7 +1891,7 @@ lrg_driven_component_class_init (LrgDrivenComponentClass *klass)
 	 *
 	 * It was pulled out.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_OUT] = g_signal_new ("out", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }

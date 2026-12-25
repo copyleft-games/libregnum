@@ -1376,7 +1376,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 * The name of what it is made of (lrg_stuff_set_finder()); polyester yarn when
 	 * nobody knows it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What it is made of", NULL, flags);
 
@@ -1385,7 +1385,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * The entity its other end is fastened to; empty for the level itself.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_TARGET_GUID] = g_param_spec_string ("target-guid", NULL, "The other entity", NULL, flags);
 
@@ -1394,7 +1394,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Its start in the space of the body it is on, x in metres.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FROM_X] = g_param_spec_float ("from-x", NULL, "Its start, x", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -1403,7 +1403,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Its start, y.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FROM_Y] = g_param_spec_float ("from-y", NULL, "Its start, y", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -1412,7 +1412,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Its start, z.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FROM_Z] = g_param_spec_float ("from-z", NULL, "Its start, z", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -1421,7 +1421,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Its end in the space of the target, or of the level, x in metres.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_TO_X] = g_param_spec_float ("to-x", NULL, "Its end, x", -G_MAXFLOAT, G_MAXFLOAT, 1.0f, flags);
 
@@ -1430,7 +1430,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Its end, y.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_TO_Y] = g_param_spec_float ("to-y", NULL, "Its end, y", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -1439,7 +1439,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Its end, z.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_TO_Z] = g_param_spec_float ("to-z", NULL, "Its end, z", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -1448,7 +1448,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Metres; the same as #LrgStrapComponent:thickness for a round one.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_WIDTH] = g_param_spec_float ("width", NULL, "Metres", 0.0001f, 10.0f, 0.05f, flags);
 
@@ -1457,7 +1457,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Metres.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_THICKNESS] = g_param_spec_float ("thickness", NULL, "Metres", 0.0001f, 10.0f, 0.0025f, flags);
 
@@ -1467,7 +1467,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 * How far its flat side is turned about its own line, in degrees; at 0 it lies
 	 * flat.  Only the looks change.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_TURN] = g_param_spec_float ("turn", NULL, "Degrees about its line", -180.0f, 180.0f, 0.0f, flags);
 
@@ -1476,7 +1476,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Its stiffness by that of solid material: see lrg_strap_set_make().
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_STIFFNESS_SHARE] = g_param_spec_float ("stiffness-share", NULL, "By that of solid material", 0.0001f, 10.0f, 0.4f, flags);
 
@@ -1485,7 +1485,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Its strength by that of solid material.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_STRENGTH_SHARE] = g_param_spec_float ("strength-share", NULL, "By that of solid material", 0.0001f, 10.0f, 0.4f, flags);
 
@@ -1494,7 +1494,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Its mass by that of solid material.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_MASS_SHARE] = g_param_spec_float ("mass-share", NULL, "By that of solid material", 0.0001f, 10.0f, 0.7f, flags);
 
@@ -1504,7 +1504,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 * Metres without load; 0 for as long as its ends are apart, wound in until it
 	 * pulls with #LrgStrapComponent:preload.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_LENGTH] = g_param_spec_float ("length", NULL, "Metres, 0: taut", 0.0f, 100000.0f, 0.0f, flags);
 
@@ -1513,7 +1513,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Newtons a ratchet has given it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_PRELOAD] = g_param_spec_float ("preload", NULL, "Newtons", 0.0f, 1e9f, 0.0f, flags);
 
@@ -1522,7 +1522,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * The share of its strands that is cut from the start.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FRAYED] = g_param_spec_float ("frayed", NULL, "Share of its strands", 0.0f, 1.0f, 0.0f, flags);
 
@@ -1531,7 +1531,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Where along it that is.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_FRAYED_AT] = g_param_spec_float ("frayed-at", NULL, "Where, 0 to 1", 0.0f, 1.0f, 0.5f, flags);
 
@@ -1540,7 +1540,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * How finely it is cut.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_SEGMENTS] = g_param_spec_uint ("segments", NULL, "Segments", 4, 128, 16, flags);
 
@@ -1549,7 +1549,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Whether it swings and is heard; without, it only pulls.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_LIVELY] = g_param_spec_boolean ("lively", NULL, "Moves by itself", TRUE, flags);
 
@@ -1559,7 +1559,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 * Whether it lies on and slaps against the box colliders of the two it is
 	 * fastened to.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_COLLIDES] = g_param_spec_boolean ("collides", NULL, "Lies on boxes", TRUE, flags);
 
@@ -1569,7 +1569,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 * What the place of its end is shaken with, by an engine or a road, in m/s2 root
 	 * mean square.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_SHAKING] = g_param_spec_float ("shaking", NULL, "m/s2", 0.0f, 100000.0f, 0.0f, flags);
 
@@ -1578,7 +1578,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * The lowest note of that.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_SHAKING_LOW] = g_param_spec_float ("shaking-low", NULL, "Hz", 0.5f, 5000.0f, 20.0f, flags);
 
@@ -1587,7 +1587,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * The highest note of that.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_SHAKING_HIGH] = g_param_spec_float ("shaking-high", NULL, "Hz", 0.5f, 5000.0f, 90.0f, flags);
 
@@ -1596,7 +1596,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Whether it is heard.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_SOUNDS] = g_param_spec_boolean ("sounds", NULL, "Is heard", TRUE, flags);
 
@@ -1606,7 +1606,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 * Metres of the wall or deck it pulls at, for how that sounds; 0 for the face
 	 * of the box its entity collides as.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_PANEL_SIZE] = g_param_spec_float ("panel-size", NULL, "Metres, 0: its box", 0.0f, 50.0f, 0.0f, flags);
 
@@ -1615,7 +1615,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Metres that wall is thick.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_PANEL_THICKNESS] = g_param_spec_float ("panel-thickness", NULL, "Metres", 0.0001f, 2.0f, 0.018f, flags);
 
@@ -1624,7 +1624,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * The name of what that wall is made of; wood when nobody knows it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_PANEL_MATERIAL] = g_param_spec_string ("panel-material", NULL, "What that wall is made of", NULL, flags);
 
@@ -1635,7 +1635,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 * with both ends of the strap at the deck.  Its body may be of any convex shape.  The
 	 * strap goes round it on the upper side and presses it down.  Empty: straight.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_OVER_GUID] = g_param_spec_string ("over-guid", NULL, "What it goes over", NULL, flags);
 
@@ -1645,7 +1645,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 * Metres: how round the edges are that it goes over.  Sharp ones saw through it, the
 	 * faster the harder they are and the more it slides to and fro.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_EDGE_RADIUS] = g_param_spec_float ("edge-radius", NULL, "Metres", 0.00001f, 100.0f, 0.005f, flags);
 
@@ -1654,7 +1654,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * Newtons in it.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_TENSION] = g_param_spec_float ("tension", NULL, "Newtons in it", 0.0f, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -1663,7 +1663,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * The share of its strands that hold.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	properties[PROP_WHOLE] = g_param_spec_float ("whole", NULL, "Share of its strands", 0.0f, 1.0f, 1.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -1675,7 +1675,7 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 *
 	 * It is in two.
 	 *
-	 * Since: 0.37
+	 * Since: 0.38
 	 */
 	signals[SIGNAL_SNAPPED] = g_signal_new ("snapped", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }

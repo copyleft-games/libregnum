@@ -97,7 +97,7 @@ void lrg_rigid_body_component_set_mass (LrgRigidBodyComponent *self,
  *
  * Returns: %TRUE when it was set
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_rigid_body_component_get_mass_given (LrgRigidBodyComponent *self);

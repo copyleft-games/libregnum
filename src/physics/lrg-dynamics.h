@@ -1102,7 +1102,7 @@ gboolean lrg_dynamics_world_set_mass_properties (LrgDynamicsWorld *self,
  *
  * What happened, when the mass of a body changes while it moves.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -1133,7 +1133,7 @@ GType lrg_dynamics_mass_change_get_type (void) G_GNUC_CONST;
  *
  * Returns: %TRUE on success
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_dynamics_world_change_mass (LrgDynamicsWorld       *self,
@@ -1976,7 +1976,7 @@ typedef struct _LrgDynamicsPair LrgDynamicsPair;
  *
  * Two bodies that touch.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgDynamicsPair
 {
@@ -2005,7 +2005,7 @@ struct _LrgDynamicsPair
  *
  * Returns: %FALSE to leave them as without it, by the numbers of both bodies
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef gboolean (*LrgDynamicsPairFunc) (LrgDynamicsWorld *self,
                                          LrgDynamicsPair  *pair,
@@ -2021,7 +2021,7 @@ typedef gboolean (*LrgDynamicsPairFunc) (LrgDynamicsWorld *self,
  * Lets friction and bounce follow from both bodies, their speed and their load
  * instead of from a number of each.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_dynamics_world_set_pair_func (LrgDynamicsWorld    *self,

@@ -12,7 +12,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What happens under a load
 #+end_quote
 
-A board splinters, a sheet of steel dents or tears open, concrete chips in front and breaks off behind, glass cracks, rubber closes again. No material has a rule of its own: its numbers, the thickness, how it is held and what comes decide. Since 0.37, and *off until switched on*.
+A board splinters, a sheet of steel dents or tears open, concrete chips in front and breaks off behind, glass cracks, rubber closes again. No material has a rule of its own: its numbers, the thickness, how it is held and what comes decide. Since 0.38, and *off until switched on*.
 
 ** Switching it on
 :PROPERTIES:

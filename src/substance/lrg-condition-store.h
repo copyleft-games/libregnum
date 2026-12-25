@@ -39,7 +39,7 @@ typedef struct _LrgConditionThing LrgConditionThing;
  *
  * What a level tells of a thing.  It is not saved: the level knows it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgConditionThing
 {
@@ -71,7 +71,7 @@ typedef struct _LrgConditionStats LrgConditionStats;
  * @explained: how often something was let go, because time had made it what it would
  *   have been anyway
  *
- * Since: 0.37
+ * Since: 0.38
  */
 struct _LrgConditionStats
 {
@@ -102,7 +102,7 @@ G_DECLARE_FINAL_TYPE (LrgConditionStore, lrg_condition_store, LRG, CONDITION_STO
  *
  * Returns: (transfer full): a new #LrgConditionStore
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionStore * lrg_condition_store_new (LrgConditionKinds *kinds,
@@ -114,7 +114,7 @@ LrgConditionStore * lrg_condition_store_new (LrgConditionKinds *kinds,
  *
  * Returns: (transfer none): the kinds it was made with
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionKinds * lrg_condition_store_get_kinds (LrgConditionStore *self);
@@ -130,7 +130,7 @@ LrgConditionKinds * lrg_condition_store_get_kinds (LrgConditionStore *self);
  * "breaking" is on for it, and of what happens to it only what belongs to those that
  * are.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_set_settings (LrgConditionStore    *self,
@@ -142,7 +142,7 @@ void lrg_condition_store_set_settings (LrgConditionStore    *self,
  *
  * Returns: (transfer none) (nullable): what was set
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionSettings * lrg_condition_store_get_settings (LrgConditionStore *self);
@@ -154,7 +154,7 @@ LrgConditionSettings * lrg_condition_store_get_settings (LrgConditionStore *self
  * @spots: most spots worked out in one update, 65536 at first.  What has to wait is
  *   late, not wrong
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_set_budget (LrgConditionStore *self,
@@ -169,7 +169,7 @@ void lrg_condition_store_set_budget (LrgConditionStore *self,
  *
  * Returns: its number; at most 65535
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_condition_store_add_place (LrgConditionStore *self);
@@ -181,7 +181,7 @@ guint lrg_condition_store_add_place (LrgConditionStore *self);
  *
  * Returns: (transfer none) (nullable): what it was like there, %NULL for no place
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionHistory * lrg_condition_store_get_history (LrgConditionStore *self,
@@ -195,7 +195,7 @@ LrgConditionHistory * lrg_condition_store_get_history (LrgConditionStore *self,
  *
  * Call it when it changes.  The host's is sent to the others.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_set_weather (LrgConditionStore         *self,
@@ -216,7 +216,7 @@ void lrg_condition_store_set_weather (LrgConditionStore         *self,
  * again when that has changed.  Things without an owner notice by themselves when the
  * game switches something on or off.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_add (LrgConditionStore       *self,
@@ -232,7 +232,7 @@ void lrg_condition_store_add (LrgConditionStore       *self,
  * For things that move about in one place: only where the players are nearest to.  When
  * it comes to another place call lrg_condition_store_add().
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_move (LrgConditionStore *self,
@@ -253,7 +253,7 @@ void lrg_condition_store_move (LrgConditionStore *self,
  * something only when there is water on it.  A pose is not saved and not sent: each
  * player knows where things are.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_set_pose (LrgConditionStore *self,
@@ -269,7 +269,7 @@ void lrg_condition_store_set_pose (LrgConditionStore *self,
  * @forget: %FALSE when only its part of the level goes and will be back; %TRUE when
  *   it is no more
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_remove (LrgConditionStore *self,
@@ -284,7 +284,7 @@ void lrg_condition_store_remove (LrgConditionStore *self,
  *
  * Returns: %FALSE when nothing is remembered of it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_condition_store_set_keep (LrgConditionStore *self,
@@ -301,7 +301,7 @@ gboolean lrg_condition_store_set_keep (LrgConditionStore *self,
  * Lets time go on, once a frame.  What is near is worked out, what is not is left as
  * it was with the time it was so.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_update (LrgConditionStore *self,
@@ -321,7 +321,7 @@ void lrg_condition_store_update (LrgConditionStore *self,
  *   store; %NULL when there is no such thing.  Do not change it: use
  *   lrg_condition_store_happen() and its like
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const LrgCondition * lrg_condition_store_look (LrgConditionStore *self,
@@ -337,7 +337,7 @@ const LrgCondition * lrg_condition_store_look (LrgConditionStore *self,
  *
  * Returns: 0 .. 1
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_store_get_fade (LrgConditionStore *self,
@@ -356,7 +356,7 @@ gdouble lrg_condition_store_get_fade (LrgConditionStore *self,
  *
  * Returns: what found room
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_store_happen (LrgConditionStore *self,
@@ -378,7 +378,7 @@ gdouble lrg_condition_store_happen (LrgConditionStore *self,
  *
  * As lrg_condition_add_layer().
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_add_layer (LrgConditionStore *self,
@@ -401,7 +401,7 @@ void lrg_condition_store_add_layer (LrgConditionStore *self,
  *
  * Returns: what came off, kg
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_store_wipe (LrgConditionStore *self,
@@ -419,7 +419,7 @@ gdouble lrg_condition_store_wipe (LrgConditionStore *self,
  *
  * Returns: (transfer full): the bytes to put into a save
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_condition_store_save (LrgConditionStore *self);
@@ -434,7 +434,7 @@ GBytes * lrg_condition_store_save (LrgConditionStore *self);
  * As lrg_condition_store_save(), but the long part of it, squeezing, is done on another
  * thread.  What is saved is the world as it is now; it can go on at once.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_save_async (LrgConditionStore   *self,
@@ -450,7 +450,7 @@ void lrg_condition_store_save_async (LrgConditionStore   *self,
  *
  * Returns: (transfer full) (nullable): the same bytes lrg_condition_store_save() gives
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_condition_store_save_finish (LrgConditionStore  *self,
@@ -469,7 +469,7 @@ GBytes * lrg_condition_store_save_finish (LrgConditionStore  *self,
  *
  * Returns: %FALSE with @error set when it cannot be read
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_condition_store_load (LrgConditionStore  *self,
@@ -490,7 +490,7 @@ gboolean lrg_condition_store_load (LrgConditionStore  *self,
  *
  * Returns: (transfer full): the bytes to send
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_condition_store_write_around (LrgConditionStore *self,
@@ -513,7 +513,7 @@ GBytes * lrg_condition_store_write_around (LrgConditionStore *self,
  * Returns: (transfer full) (nullable): the bytes to send, reliably and in order;
  *   %NULL when there is nothing
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_condition_store_write_news (LrgConditionStore *self,
@@ -530,7 +530,7 @@ GBytes * lrg_condition_store_write_news (LrgConditionStore *self,
  * Returns: %FALSE with @error set when it cannot be read; what came before the broken
  *   part has been taken then
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_condition_store_apply (LrgConditionStore  *self,
@@ -542,7 +542,7 @@ gboolean lrg_condition_store_apply (LrgConditionStore  *self,
  * @self: an #LrgConditionStore
  * @stats: (out caller-allocates): what it costs
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_get_stats (LrgConditionStore *self,

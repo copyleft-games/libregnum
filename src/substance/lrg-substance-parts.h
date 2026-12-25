@@ -74,7 +74,7 @@ G_BEGIN_DECLS
  * @LRG_SUBSTANCE_SWITCH_OFF: off
  * @LRG_SUBSTANCE_SWITCH_ON: on
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -92,7 +92,7 @@ GType lrg_substance_switch_get_type (void) G_GNUC_CONST;
  *
  * Stands for every part that is not named beside it.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_SUBSTANCE_PARTS_ALL "all"
 
@@ -107,7 +107,7 @@ GType lrg_substance_switch_get_type (void) G_GNUC_CONST;
  * decay, heat, joints, change and loose; a game may add its own.  Registering a part again
  * changes its @meaning.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_part_register (const gchar *part,
@@ -123,7 +123,7 @@ void lrg_substance_part_register (const gchar *part,
  *
  * Makes a constant of a law adjustable.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_part_register_setting (const gchar *part,
@@ -138,7 +138,7 @@ void lrg_substance_part_register_setting (const gchar *part,
  * Returns: (transfer full) (array zero-terminated=1): the names of all parts, in the
  *   order they were registered
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_part_list (void);
@@ -149,7 +149,7 @@ gchar ** lrg_substance_part_list (void);
  *
  * Returns: (transfer full) (array zero-terminated=1): the names of its settings
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_part_list_settings (const gchar *part);
@@ -162,7 +162,7 @@ gchar ** lrg_substance_part_list_settings (const gchar *part);
  * Returns: (transfer full) (nullable): what it means, for a setting with its unit and
  *   real value; %NULL when it is not registered
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_part_describe (const gchar *part,
@@ -175,7 +175,7 @@ gchar * lrg_substance_part_describe (const gchar *part,
  *
  * Says what a part costs a game that switches it on, for tools.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_part_set_cost (const gchar *part,
@@ -187,7 +187,7 @@ void lrg_substance_part_set_cost (const gchar *part,
  *
  * Returns: (transfer full) (nullable): what it costs, %NULL when nobody said it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_part_describe_cost (const gchar *part);
@@ -203,7 +203,7 @@ gchar * lrg_substance_part_describe_cost (const gchar *part);
  * Returns: what the nearest that says anything says, %LRG_SUBSTANCE_SWITCH_UNSAID when
  *   nobody does
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceSwitch lrg_substance_part_get_state (GObject     *thing,
@@ -216,7 +216,7 @@ LrgSubstanceSwitch lrg_substance_part_get_state (GObject     *thing,
  *
  * Returns: whether it was switched on
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_part_is_on (GObject     *thing,
@@ -231,7 +231,7 @@ gboolean lrg_substance_part_is_on (GObject     *thing,
  *
  * Returns: 1 when nobody says anything
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_part_get_factor (GObject     *thing,
@@ -246,7 +246,7 @@ gdouble lrg_substance_part_get_factor (GObject     *thing,
  * Returns: in the unit it was registered with; its real value when nobody says
  *   anything, %NAN when it is not registered either
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_part_get_setting (GObject     *thing,
@@ -260,7 +260,7 @@ gdouble lrg_substance_part_get_setting (GObject     *thing,
  *
  * What one of them says: a project, a level or a thing.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_TYPE_SUBSTANCE_PARTS (lrg_substance_parts_get_type ())
 
@@ -274,7 +274,7 @@ G_DECLARE_FINAL_TYPE (LrgSubstanceParts, lrg_substance_parts, LRG, SUBSTANCE_PAR
  *
  * Returns: (transfer full): a new #LrgSubstanceParts
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceParts * lrg_substance_parts_new (void);
@@ -286,7 +286,7 @@ LrgSubstanceParts * lrg_substance_parts_new (void);
  *
  * Returns: (transfer none): the #LrgSubstanceParts of the game
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceParts * lrg_substance_parts_get_default (void);
@@ -298,7 +298,7 @@ LrgSubstanceParts * lrg_substance_parts_get_default (void);
  * Returns: (transfer none) (nullable): what @thing itself says, %NULL when nothing was
  *   ever said of it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceParts * lrg_substance_parts_peek (GObject *thing);
@@ -310,7 +310,7 @@ LrgSubstanceParts * lrg_substance_parts_peek (GObject *thing);
  * Returns: (transfer none): what @thing itself says, to be changed; lives as long as
  *   @thing
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceParts * lrg_substance_parts_ensure (GObject *thing);
@@ -321,7 +321,7 @@ LrgSubstanceParts * lrg_substance_parts_ensure (GObject *thing);
  * @part: a part, or %LRG_SUBSTANCE_PARTS_ALL
  * @state: on, off, or %LRG_SUBSTANCE_SWITCH_UNSAID to leave it to those above
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_parts_set (LrgSubstanceParts  *self,
@@ -335,7 +335,7 @@ void lrg_substance_parts_set (LrgSubstanceParts  *self,
  *
  * Returns: what is said here, without those above and without "all"
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceSwitch lrg_substance_parts_get (LrgSubstanceParts *self,
@@ -349,7 +349,7 @@ LrgSubstanceSwitch lrg_substance_parts_get (LrgSubstanceParts *self,
  *
  * Does not switch it on.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_parts_set_factor (LrgSubstanceParts *self,
@@ -367,7 +367,7 @@ void lrg_substance_parts_set_factor (LrgSubstanceParts *self,
  *
  * Returns: %FALSE when @value makes no sense for it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_parts_set_setting (LrgSubstanceParts  *self,
@@ -389,7 +389,7 @@ gboolean lrg_substance_parts_set_setting (LrgSubstanceParts  *self,
  *
  * Returns: %FALSE when @text makes no sense
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_parts_set_text (LrgSubstanceParts  *self,
@@ -403,7 +403,7 @@ gboolean lrg_substance_parts_set_text (LrgSubstanceParts  *self,
  * Returns: (transfer full): what lrg_substance_parts_set_text() reads; "" when nothing
  *   is said
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_parts_get_text (LrgSubstanceParts *self);
@@ -419,7 +419,7 @@ gchar * lrg_substance_parts_get_text (LrgSubstanceParts *self);
  *
  * Returns: %FALSE when @node makes no sense
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_parts_load_yaml (LrgSubstanceParts  *self,
@@ -432,7 +432,7 @@ gboolean lrg_substance_parts_load_yaml (LrgSubstanceParts  *self,
  *
  * Returns: (transfer full) (nullable): the block, %NULL when nothing is said
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 YamlMapping * lrg_substance_parts_to_yaml (LrgSubstanceParts *self);
@@ -444,7 +444,7 @@ YamlMapping * lrg_substance_parts_to_yaml (LrgSubstanceParts *self);
  *
  * Returns: another number whenever anything was said anywhere; from any thread
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_parts_get_generation (void);
@@ -456,7 +456,7 @@ guint lrg_substance_parts_get_generation (void);
  *
  * What an entity, and everything below it, says of the parts: "material-parts3d".
  *
- * Since: 0.37
+ * Since: 0.38
  */
 #define LRG_TYPE_SUBSTANCE_PARTS_COMPONENT (lrg_substance_parts_component_get_type ())
 
@@ -469,7 +469,7 @@ G_DECLARE_FINAL_TYPE (LrgSubstancePartsComponent, lrg_substance_parts_component,
  *
  * Returns: (transfer full): a new #LrgSubstancePartsComponent
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstancePartsComponent * lrg_substance_parts_component_new (const gchar *parts);

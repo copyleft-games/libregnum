@@ -37,7 +37,7 @@ G_DECLARE_FINAL_TYPE (LrgConditionWorldComponent, lrg_condition_world_component,
  *
  * Returns: (transfer full): a new #LrgConditionWorldComponent
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionWorldComponent * lrg_condition_world_component_new (void);
@@ -49,7 +49,7 @@ LrgConditionWorldComponent * lrg_condition_world_component_new (void);
  * Returns: (transfer none) (nullable): what remembers the things of the level, for
  *   saves, other players and things without an entity; %NULL while no thing takes part
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionStore * lrg_condition_world_component_get_store (LrgConditionWorldComponent *self);
@@ -68,7 +68,7 @@ G_DECLARE_FINAL_TYPE (LrgConditionComponent, lrg_condition_component, LRG, CONDI
  *
  * Returns: (transfer full): a new #LrgConditionComponent
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionComponent * lrg_condition_component_new (const gchar *material,
@@ -81,7 +81,7 @@ LrgConditionComponent * lrg_condition_component_new (const gchar *material,
  * Returns: (transfer none) (nullable): what it has been through, true for now, until
  *   the next frame; %NULL while nothing is remembered of it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 const LrgCondition * lrg_condition_component_get_condition (LrgConditionComponent *self);
@@ -93,7 +93,7 @@ const LrgCondition * lrg_condition_component_get_condition (LrgConditionComponen
  * Returns: its number in the store: from the path of its entity, so the same after a
  *   save and for each player
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 guint32 lrg_condition_component_get_id (LrgConditionComponent *self);
@@ -110,7 +110,7 @@ guint32 lrg_condition_component_get_id (LrgConditionComponent *self);
  *
  * Returns: what found room, 0 when it is not remembered
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_condition_component_happen (LrgConditionComponent *self,

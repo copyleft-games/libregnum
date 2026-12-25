@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Grain and layers
 #+end_quote
 
-What is not the same every way (wood, carbon fibre, cloth), and what is made of others (plywood, reinforced concrete, laminated glass, padded cloth, insulated walls). Since 0.37. Part of [[file:../../epics/materials.org][the Materials epic]]; beside it: [[file:joints.org][joints]], [[file:straps.org][straps]], [[file:change.org][change]], [[file:extend.org][adding your own]].
+What is not the same every way (wood, carbon fibre, cloth), and what is made of others (plywood, reinforced concrete, laminated glass, padded cloth, insulated walls). Since 0.38. Part of [[file:../../epics/materials.org][the Materials epic]]; beside it: [[file:joints.org][joints]], [[file:straps.org][straps]], [[file:change.org][change]], [[file:extend.org][adding your own]].
 
 ** Numbers by name: LrgStuff
 :PROPERTIES:

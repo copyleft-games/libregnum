@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  *
  * What may be wrong with settings.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 typedef enum
 {
@@ -53,7 +53,7 @@ GQuark lrg_weight_settings_error_quark (void);
  * The constants with their real values.  As a component of an entity it holds for its
  * level, in place of those of the project as a whole.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgWeightSettings, lrg_weight_settings, LRG, WEIGHT_SETTINGS, LrgComponent)
@@ -63,7 +63,7 @@ G_DECLARE_FINAL_TYPE (LrgWeightSettings, lrg_weight_settings, LRG, WEIGHT_SETTIN
  *
  * Returns: (transfer full): everything off, all constants as in nature
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgWeightSettings * lrg_weight_settings_new (void);
@@ -76,7 +76,7 @@ LrgWeightSettings * lrg_weight_settings_new (void);
  *
  * Returns: (transfer none): the settings levels without their own go by
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgWeightSettings * lrg_weight_settings_get_project (void);
@@ -88,7 +88,7 @@ LrgWeightSettings * lrg_weight_settings_get_project (void);
  * Returns: (transfer none): those of the level when it has a "weight-settings3d" that
  *   is enabled, else those of the project
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 LrgWeightSettings * lrg_weight_settings_get (LrgWorld3D *world);
@@ -99,7 +99,7 @@ LrgWeightSettings * lrg_weight_settings_get (LrgWorld3D *world);
  *
  * Everything off, all constants as in nature.
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_settings_reset (LrgWeightSettings *self);
@@ -116,7 +116,7 @@ void lrg_weight_settings_reset (LrgWeightSettings *self);
  *
  * Returns: %FALSE, and nothing is changed, when something is wrong with it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_weight_settings_load (LrgWeightSettings  *self,
@@ -134,7 +134,7 @@ gboolean lrg_weight_settings_load (LrgWeightSettings  *self,
  *
  * Returns: %FALSE, and nothing is changed, when something is wrong with it
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_weight_settings_load_project (const gchar  *path,
@@ -147,7 +147,7 @@ gboolean lrg_weight_settings_load_project (const gchar  *path,
  * Returns: (transfer full): the block for a file: all switches, and the constants that
  *   are not as in nature
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_weight_settings_to_text (LrgWeightSettings *self);
@@ -163,7 +163,7 @@ gchar * lrg_weight_settings_to_text (LrgWeightSettings *self);
  *
  * Returns: N
  *
- * Since: 0.37
+ * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_weight_settings_get_push_force (LrgWeightSettings *self,
