@@ -13,6 +13,8 @@
 #include "lrg-surface-drops-component.h"
 #include "lrg-surface-drops-private.h"
 #include "lrg-surface-drops-join.h"
+#include "lrg-condition-look-private.h"
+#include "lrg-made-of.h"
 #include "lrg-substance-parts.h"
 #include "../air/lrg-air-flow-component.h"
 #include "../air/lrg-air-gas.h"
@@ -229,6 +231,20 @@ apply (LrgSurfaceDropsComponent *self)
 		material = g_strdup (self->material);
 	else if (condition != NULL)
 		g_object_get (condition, "material", &material, "thickness", &thickness, NULL);
+	if ((material == NULL || *material == '\0') && entity != NULL)
+	{
+		/* or by its made-of: the outermost of it */
+		g_autoptr(LrgMadeOf) made = lrg_made_of_find_for (entity, "drops");
+		gdouble              first = 0.0;
+
+		if (made != NULL)
+		{
+			g_free (material);
+			material = g_strdup (lrg_substance_get_name (lrg_made_of_get_outside (made)));
+			(void) lrg_made_of_get_layer (made, 0, &first, NULL);
+			thickness = first > 0.0 ? first : thickness;
+		}
+	}
 	if (material != NULL && *material != '\0')
 	{
 		known = lrg_surface_drops_set_material (self->drops, material, self->liquid, thickness);
@@ -807,6 +823,12 @@ lrg_surface_drops_component_collect_render (LrgComponent  *component,
 	lrg_render_item_set_local_bounds (&item, &local);
 	if (!lrg_render_list_accepts (list, &item))
 		return;
+	{
+		/* what is in the material is the condition's to show, where it does; and not twice */
+		LrgComponent *condition = lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT);
+
+		_lrg_surface_drops_set_soaked_shown (self->drops, condition != NULL && (_lrg_condition_component_get_shows (LRG_CONDITION_COMPONENT (condition)) & LRG_CONDITION_SHOWS_WATER) != 0);
+	}
 	d = g_new0 (DropsDraw, 1);
 	d->self = g_object_ref (self);
 	item.draw_func = draw_drops;

@@ -15,10 +15,12 @@ expansion: 9e-6 1/K
 softening-point: 560 C
 melting-point: 1030 C
 emissivity: 0.84
+bounce: 0.95
 friction: 0.4
 friction-at-rest: 0.95
 color: "#c8e1eb"
 sources:
+  Sandeep and others, Canadian Geotechnical Journal 2019, doi.org/10.1139/cgj-2018-0712, table 2, balls of 2 mm on granite, 1.74 to 2.43 m/s: bounce
   AGC, data sheet Planibel 01/2023 (EN 572-1): density, heat-capacity, expansion
   AGC, data sheet Planibel 01/2023 (EN 572-1), falling where it softens (a guess): stiffness
   AGC, data sheet Planibel 01/2023 (EN 572-1), characteristic when bent; longer or shorter loads a guess: tensile-strength

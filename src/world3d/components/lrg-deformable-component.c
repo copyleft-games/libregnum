@@ -23,6 +23,7 @@
 #include "lrg-rigid-body-component.h"
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
+#include "../../substance/lrg-made-of-private.h"
 #include "../../destruction/lrg-destruction-world.h"
 #include "../../destruction/lrg-destruction-material.h"
 #include "../../destruction/lrg-destructible.h"
@@ -32,6 +33,7 @@ struct _LrgDeformableComponent
 	LrgComponent       parent_instance;
 
 	gchar             *material;
+	gboolean           material_given;
 	guint              subdivisions;
 	LrgDeformableMesh *mesh;
 	LrgComponent      *disabled;
@@ -112,10 +114,15 @@ lrg_deformable_component_join (LrgDeformableComponent  *self,
 		                     "deformable3d needs a cube mesh renderer on its entity");
 		return FALSE;
 	}
-	material = g_str_has_suffix (self->material, ".rdmat") ? lrg_destruction_material_new_from_file (self->material, error)
-	                                                      : lrg_destruction_material_new_preset (self->material, error);
+	/* a material given by hand counts, then what the entity is made of */
+	if (!self->material_given)
+		material = _lrg_made_of_breaks_as (entity);
+	if (material == NULL)
+		material = g_str_has_suffix (self->material, ".rdmat") ? lrg_destruction_material_new_from_file (self->material, error)
+		                                                       : lrg_destruction_material_new_preset (self->material, error);
 	if (material == NULL)
 		return FALSE;
+	_lrg_made_of_note_entity (G_OBJECT (material), entity);
 	rigid_matrix (entity, rigid, scale);
 	lrg_mesh_renderer_component_get_size (cube, size);
 	for (k = 0; k < 3; k++)
@@ -257,6 +264,7 @@ lrg_deformable_component_set_property (GObject      *object,
 	case PROP_MATERIAL:
 		g_free (self->material);
 		self->material = g_value_dup_string (value);
+		self->material_given = self->material != NULL && *self->material != '\0';
 		if (self->material == NULL)
 			self->material = g_strdup ("metal");
 		break;

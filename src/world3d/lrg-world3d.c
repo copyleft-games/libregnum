@@ -27,6 +27,7 @@
 #include "../graphics/lrg-camera3d.h"
 #include "../lrg-log.h"
 #include "../destruction/lrg-destruction-world.h"
+#include "../substance/lrg-made-of-private.h"
 
 /* ==========================================================================
  * Internal cross-file hooks (see lrg-entity3d.c)
@@ -1925,6 +1926,7 @@ lrg_world3d_get_destruction (LrgWorld3D *self)
 	if (self->destruction == NULL)
 	{
 		self->destruction = lrg_destruction_world_new ();
+		_lrg_made_of_note_world (G_OBJECT (self->destruction), self);
 		if (self->physics != NULL)
 			lrg_destruction_world_set_dynamics (self->destruction, self->physics);
 	}

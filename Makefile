@@ -619,6 +619,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-substance-library.h \
 	src/substance/lrg-substance-parts.h \
 	src/substance/lrg-substance-bridge.h \
+	src/substance/lrg-made-of.h \
 	src/air/lrg-air-material.h \
 	src/air/lrg-air-surface-component.h \
 	src/air/lrg-air-grid.h \
@@ -691,6 +692,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-condition.h \
 	src/substance/lrg-condition-store.h \
 	src/substance/lrg-condition-component.h \
+	src/substance/lrg-condition-look.h \
 	src/depth/lrg-sea-column.h \
 	src/depth/lrg-depth-ears.h \
 	src/depth/lrg-hull-wall.h \
@@ -1818,6 +1820,8 @@ SOURCES := \
 	src/substance/lrg-substance-library.c \
 	src/substance/lrg-substance-parts.c \
 	src/substance/lrg-substance-bridge.c \
+	src/substance/lrg-made-of.c \
+	src/substance/lrg-made-of-fire.c \
 	src/air/lrg-air-material.c \
 	src/air/lrg-air-surface-component.c \
 	src/air/lrg-air-snapshot.c \
@@ -1913,6 +1917,7 @@ SOURCES := \
 	src/substance/lrg-condition.c \
 	src/substance/lrg-condition-store.c \
 	src/substance/lrg-condition-component.c \
+	src/substance/lrg-condition-look.c \
 	src/depth/lrg-sea-column.c \
 	src/depth/lrg-depth-ears.c \
 	src/depth/lrg-hull-wall.c \

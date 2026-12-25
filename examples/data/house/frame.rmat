@@ -1,0 +1,11 @@
+# frame.rmat - examples/house.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Pine, oiled.
+version: 1
+name: house-frame
+base_color: [0.46, 0.32, 0.19, 1]
+metallic: 0
+roughness: 0.55

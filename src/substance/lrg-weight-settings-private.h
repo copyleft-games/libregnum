@@ -55,6 +55,12 @@ G_GNUC_INTERNAL guint64             _lrg_weight_settings_get_said (LrgWorld3D *w
 G_GNUC_INTERNAL void                _lrg_touches_set_body_scale (LrgTouches        *self,
                                                                  guint              body,
                                                                  LrgWeightSettings *settings);
+/* Friction and bounce that were typed in for one body, NAN where they were not: they go
+ * before what the material says. */
+G_GNUC_INTERNAL void                _lrg_touches_set_body_typed (LrgTouches *self,
+                                                                 guint       body,
+                                                                 gfloat      friction,
+                                                                 gfloat      restitution);
 /* Makes our parts known to editors and files; does it once. */
 G_GNUC_INTERNAL void                _lrg_weight_settings_register_parts (void);
 

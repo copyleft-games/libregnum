@@ -11,6 +11,7 @@
 
 #include <glib-object.h>
 #include "lrg-condition.h"
+#include "lrg-condition-store.h"
 #include "lrg-condition-settings.h"
 
 G_BEGIN_DECLS
@@ -332,6 +333,10 @@ void    _lrg_condition_soak_steps      (const LrgConditionLevel   *level,
 /* what @self was made with */
 LrgConditionKinds         *_lrg_condition_get_kinds        (const LrgCondition   *self);
 
+/* kg of liquid that fell off a thing since this was asked last; from the first question on
+ * it is counted, while somebody is near. */
+G_GNUC_INTERNAL gdouble _lrg_condition_store_take_dripped (LrgConditionStore *self,
+                                                           guint32            id);
 /* kg/(m2 s) that a wet upright face of @width metres loses in @weather. */
 G_GNUC_INTERNAL gdouble _lrg_condition_drying_of (const LrgConditionWeather *weather,
                                                   gdouble                    width);

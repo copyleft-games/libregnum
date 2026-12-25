@@ -181,6 +181,117 @@ test_cloth (void)
 	g_assert_cmpstr (mark.name, !=, "fibre");
 	mark = shoot ("cotton", 0.004, 0.008, 360.0);
 	g_assert_cmpstr (mark.name, ==, "fibre");
+	{
+		/* a shirt, jeans, a thick towel, a rug, a scarf: some joules.  No less than the patch
+		 * that goes along with the bullet has then; and none stops what 5 kg/m2 of aramid just stops */
+		static const struct { const gchar *of; gdouble thick; } worn[] = { { "cotton", 0.0003 }, { "denim", 0.0008 }, { "cotton", 0.002 }, { "wool", 0.004 }, { "silk", 0.0002 } };
+		gdouble before;
+		guint   i;
+
+		for (i = 0; i < G_N_ELEMENTS (worn); i++)
+		{
+			const gdouble patch = 0.5 * lrg_substance_ask (get (worn[i].of), "density", 293.15, 0.0, 0.0) * worn[i].thick * 0.25 * G_PI * 0.009 * 0.009 * 360.0 * 360.0;
+			gdouble       costs;
+
+			mark = shoot (worn[i].of, worn[i].thick, 0.008, 360.0);
+			costs = 0.5 * 0.008 * (360.0 * 360.0 - mark.speed_out * mark.speed_out);
+			g_test_message ("%s, %.1f mm: %.1f J of 518", worn[i].of, 1000.0 * worn[i].thick, costs);
+			g_assert_true (mark.through);
+			g_assert_cmpfloat (costs, >, patch);
+			g_assert_cmpfloat (costs, <, 20.0);
+		}
+		/* what is faster comes out faster, over the whole of it */
+		for (i = 0, before = 0.0; i < 60; i++)
+		{
+			mark = shoot ("aramid-cloth", 0.003, 0.008, 100.0 + 15.0 * i);
+			if (!mark.through)
+				continue;
+			g_assert_cmpfloat (mark.speed_out, >=, before);
+			before = mark.speed_out;
+		}
+	}
+}
+
+/* a ball of steel, or a bullet that keeps its shape, on bone */
+static LrgFailureMark
+shoot_ball (gdouble thick,
+            gdouble diameter,
+            gdouble mass,
+            gdouble speed)
+{
+	return fire ("bone", thick, LRG_LOAD_NOSE_ROUND, mass, diameter, diameter, speed, 2e9, 0.0);
+}
+
+/* The law that forensic medicine reckons with, and three shots at real ones. */
+static void
+test_bone (void)
+{
+	static const gdouble speeds[] = { 120.0, 200.0, 300.0, 360.0 };
+	LrgFailureMark       mark;
+	guint                i;
+
+	for (i = 0; i < G_N_ELEMENTS (speeds); i++)
+	{
+		const gdouble over = speeds[i] - 60.0;
+		const gdouble deep = 0.44 * 8.0 * over * over / (100.0 * 81.0);
+
+		mark = shoot_ball (0.2, 0.009, 0.008, speeds[i]);
+		g_assert_cmpstr (mark.name, ==, "bone");
+		g_assert_false (mark.through);
+		physics_check ("bullets", physics_words ("9 mm that keeps its shape at %.0f m/s into thick bone", speeds[i]), "Di Mizio and others 2012, C by its square (two constants from it)", "mm", deep, 1000.0 * mark.depth, 0.25 * deep);
+	}
+	/* 61 m/s are enough to break into bone (Griffiths and Clasper, as PMC7295711 has it) */
+	mark = shoot_ball (0.0075, 0.009, 0.008, 45.0);
+	g_assert_cmpfloat (mark.depth, ==, 0.0);
+	mark = shoot_ball (0.0095, 0.009, 0.008, 59.0);
+	g_assert_cmpfloat (mark.depth, ==, 0.0);
+	mark = shoot_ball (0.0095, 0.009, 0.008, 75.0);
+	g_assert_cmpfloat (mark.depth, >, 0.0);
+	g_assert_false (mark.through);
+	/* a rifle ball's worth of steel, 10.3 mm and 4.5 g, left all of its 33 J in the end of a femur
+	 * at 122 m/s (Huelke and others 1968): some millimetres of shell, and what is inside */
+	mark = shoot_ball (0.003, 0.0103, 0.0045, 122.0);
+	g_assert_false (mark.through);
+	/* no shot of 99 m/s and more was stopped by a rib of a pig (PMC7295711); its shells are some
+	 * tenths of a millimetre */
+	mark = shoot_ball (0.0005, 0.0055, 0.00068, 99.0);
+	g_assert_true (mark.through);
+	/* 7.5 mm do not stop a pistol, and cost it a good part of its 518 J */
+	mark = shoot ("bone", 0.0075, 0.008, 360.0);
+	g_assert_true (mark.through);
+	g_assert_cmpint (mark.way, ==, LRG_FAILURE_WAY_SPLINTER);
+	g_test_message ("9 mm through 7.5 mm of bone: limit %.0f m/s, %.0f m/s left, %.0f J", mark.limit, mark.speed_out, 0.004 * (360.0 * 360.0 - mark.speed_out * mark.speed_out));
+	g_assert_cmpfloat (mark.exit_radius, >, mark.radius);
+	/* what is faster comes out faster */
+	{
+		gdouble before = 0.0;
+
+		for (i = 0; i < 60; i++)
+		{
+			mark = shoot ("bone", 0.0075, 0.008, 100.0 + 15.0 * i);
+			if (!mark.through)
+			{
+				g_assert_cmpfloat (before, ==, 0.0);
+				continue;
+			}
+			g_assert_cmpfloat (mark.speed_out, >=, before);
+			before = mark.speed_out;
+		}
+		g_assert_cmpfloat (before, >, 0.0);
+	}
+	/* and no metal, glass, wood or plastic of the library is taken for bone */
+	{
+		g_auto(GStrv) names = lrg_substance_library_list (lrg_substance_library_get_default ());
+
+		for (i = 0; names[i] != NULL; i++)
+		{
+			mark = shoot (names[i], 0.004, 0.008, 360.0);
+			if (g_str_equal (mark.name, "bone"))
+				g_test_message ("goes by the law of bone: %s", names[i]);
+			if (g_str_equal (mark.name, "bone"))
+				g_assert_cmpstr (names[i], ==, "bone");
+		}
+	}
 }
 
 /* What each of them does is what it would in life, by its numbers alone. */
@@ -326,6 +437,7 @@ main (int   argc,
 	g_test_add_func ("/failure-library/steel", test_steel);
 	g_test_add_func ("/failure-library/concrete", test_concrete);
 	g_test_add_func ("/failure-library/cloth", test_cloth);
+	g_test_add_func ("/failure-library/bone", test_bone);
 	g_test_add_func ("/failure-library/kinds", test_kinds);
 	g_test_add_func ("/failure-library/all", test_all);
 	g_test_add_func ("/failure-library/anything", test_anything);

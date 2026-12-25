@@ -96,6 +96,7 @@ struct _LrgConditionStore
 	GArray            *things;       /* Thing, in no order */
 	GHashTable        *index;        /* id: number in @things + 1 */
 	GArray            *awake;        /* guint32 ids */
+	GHashTable        *dripped;      /* id: gdouble, kg that fell off since somebody asked */
 	GHashTable        *memos;        /* id: Memo */
 	GPtrArray         *places;       /* LrgConditionHistory */
 	GArray            *natures;      /* Nature, each once */
@@ -165,6 +166,7 @@ lrg_condition_store_finalize (GObject *object)
 	g_ptr_array_unref (self->places);
 	g_array_unref (self->natures);
 	g_hash_table_unref (self->poses);
+	g_clear_pointer (&self->dripped, g_hash_table_unref);
 	g_clear_object (&self->settings);
 	g_array_unref (self->eyes);
 	g_queue_clear_full (&self->news, news_free);
@@ -409,11 +411,38 @@ thing_advance (LrgConditionStore *self,
                const Thing       *thing,
                LrgCondition      *condition)
 {
+	LrgConditionFlows flows = { 0.0, 0.0, 0.0, 0.0 };
+	gdouble          *dripped;
+
 	if (settings_of (self, thing) == NULL)
 		return;
+	/* only the one that is kept: what somebody looked at has not happened */
+	dripped = self->dripped != NULL && thing->awake != NULL && thing->awake->condition == condition ? g_hash_table_lookup (self->dripped, key_of (thing->id)) : NULL;
 	lrg_condition_advance (condition, &g_array_index (self->natures, Nature, thing->traits).traits,
-	                       history_of (self, thing), thing->shelter, self->now, NULL);
+	                       history_of (self, thing), thing->shelter, self->now, dripped != NULL ? &flows : NULL);
+	if (dripped != NULL)
+		*dripped += flows.dripped;
 	self->spots += _lrg_condition_take_work (condition);
+}
+
+gdouble
+_lrg_condition_store_take_dripped (LrgConditionStore *self,
+                                   guint32            id)
+{
+	gdouble *dripped;
+	gdouble  kg;
+
+	if (self->dripped == NULL)
+		self->dripped = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+	dripped = g_hash_table_lookup (self->dripped, key_of (id));
+	if (dripped == NULL)
+	{
+		dripped = g_new0 (gdouble, 1);
+		g_hash_table_insert (self->dripped, key_of (id), dripped);
+	}
+	kg = *dripped;
+	*dripped = 0.0;
+	return kg;
 }
 
 /* What belongs to a condition besides what was remembered. */

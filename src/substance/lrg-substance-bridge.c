@@ -12,19 +12,31 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-substance-bridge-private.h"
 #include "lrg-substance-private.h"
 #include "lrg-substance-bridge.h"
 #include "../air/lrg-impact-private.h"
 
 /* This happens when a level is loaded, not in a frame: by name. */
 static gdouble
+ask_in (LrgSubstance      *self,
+        const BridgeState *state,
+        const gchar       *name,
+        gdouble            otherwise)
+{
+	const guint   property = lrg_substance_property_find (name);
+	const gdouble v = state != NULL ? lrg_substance_get_at (self, property, state->temperature, state->wetness, LRG_SUBSTANCE_USUAL_RATE)
+	                                : lrg_substance_get (self, property);
+
+	return isfinite (v) ? v : otherwise;
+}
+
+static gdouble
 ask (LrgSubstance *self,
      const gchar  *name,
      gdouble       otherwise)
 {
-	const gdouble v = lrg_substance_get (self, lrg_substance_property_find (name));
-
-	return isfinite (v) ? v : otherwise;
+	return ask_in (self, NULL, name, otherwise);
 }
 
 static gboolean
@@ -60,26 +72,28 @@ word_of (LrgSubstance *self,
  * a metre, acrylic and a file a third of a millimetre.  What stretches like rubber
  * gives way whatever cracks do. */
 static gboolean
-is_ductile (LrgSubstance *self)
+is_ductile (LrgSubstance      *self,
+            const BridgeState *state)
 {
-	const gdouble stretch = ask (self, "strain-at-break", 0.0);
-	const gdouble zone = ask (self, "toughness", 0.0) / ask (self, "yield-strength", 1e9);
+	const gdouble stretch = ask_in (self, state, "strain-at-break", 0.0);
+	const gdouble zone = ask_in (self, state, "toughness", 0.0) / MAX (ask_in (self, state, "yield-strength", 1e9), 1.0);
 
 	return stretch >= 0.3 || (stretch >= 0.02 && zone * zone >= 1e-3);
 }
 
 LrgDestructionMaterial *
-lrg_substance_make_destruction_material (LrgSubstance *self)
+_lrg_substance_make_destruction_material_in (LrgSubstance      *self,
+                                             const BridgeState *state)
 {
 	LrgDestructionMaterial *out;
-	const gboolean          ductile = is_ductile (self);
+	const gboolean          ductile = is_ductile (self, state);
 	const gint              pattern = word_of (self, "break-pattern", LRG_TYPE_FRACTURE_PATTERN, LRG_FRACTURE_PATTERN_VORONOI);
 	/* cracks run through it from side to side */
 	const gboolean          shatters = pattern == LRG_FRACTURE_PATTERN_RADIAL;
-	const gdouble           chunk = CLAMP (ask (self, "chunk-size", 0.25), 0.001, 1000.0);
-	const gdouble           tensile = ask (self, "tensile-strength", 2e6);
-	const gdouble           warm = ask (self, "ignition-point", ask (self, "softening-point", 1500.0)) - LRG_SUBSTANCE_USUAL_TEMPERATURE;
-	gdouble                 across = ask (self, "grain-ratio", 1.0);
+	const gdouble           chunk = CLAMP (ask_in (self, state, "chunk-size", 0.25), 0.001, 1000.0);
+	const gdouble           tensile = ask_in (self, state, "tensile-strength", 2e6);
+	const gdouble           warm = ask_in (self, state, "ignition-point", ask_in (self, state, "softening-point", 1500.0)) - LRG_SUBSTANCE_USUAL_TEMPERATURE;
+	gdouble                 across = ask_in (self, state, "grain-ratio", 1.0);
 	gdouble                 faces;
 	gdouble                 dent;
 	guint8                  color[4];
@@ -87,32 +101,32 @@ lrg_substance_make_destruction_material (LrgSubstance *self)
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
 	out = lrg_destruction_material_new (lrg_substance_get_name (self));
 	/* it splits where it is weakest, along the grain */
-	faces = across * across / ask (self, "grain-stiffness", 1.0) * ask (self, "break-energy", 100.0) * 3.0 / chunk;
+	faces = across * across / ask_in (self, state, "grain-stiffness", 1.0) * ask_in (self, state, "break-energy", 100.0) * 3.0 / chunk;
 	if (!ductile)
 		faces *= 100.0;
-	dent = ask (self, "hardness", 1e8) * 1e-6;
+	dent = ask_in (self, state, "hardness", 1e8) * 1e-6;
 	if (shatters)
 		dent = MIN (dent, faces * 1e-4);
 	g_object_set (out,
-	              "density", CLAMP (ask (self, "density", 1000.0), 1.0, 1e5),
+	              "density", CLAMP (ask_in (self, state, "density", 1000.0), 1.0, 1e5),
 	              "tensile-strength", tensile,
-	              "compressive-strength", ask (self, "compressive-strength", tensile),
-	              "shear-strength", ask (self, "shear-strength", 0.6 * tensile),
+	              "compressive-strength", ask_in (self, state, "compressive-strength", tensile),
+	              "shear-strength", ask_in (self, state, "shear-strength", 0.6 * tensile),
 	              "toughness", CLAMP (faces, 0.0, 1e15),
 	              "hardness", CLAMP (dent, 0.0, 1e15),
 	              /* stiff and heavy throws a blast back */
-	              "blast-resistance", CLAMP (ask (self, "sound-impedance", 1e7) * (shatters ? 0.05 : 1.0) / 1e7, 0.0, 1000.0),
+	              "blast-resistance", CLAMP (ask_in (self, state, "sound-impedance", 1e7) * (shatters ? 0.05 : 1.0) / 1e7, 0.0, 1000.0),
 	              "pattern", pattern,
 	              "chunk-size", chunk,
-	              "hierarchy-depth", shatters ? 2u : pattern == LRG_FRACTURE_PATTERN_SLICE || !isnan (ask (self, "rest-angle", NAN)) ? 0u : 1u,
+	              "hierarchy-depth", shatters ? 2u : pattern == LRG_FRACTURE_PATTERN_SLICE || !isnan (ask_in (self, state, "rest-angle", NAN)) ? 0u : 1u,
 	              "deformable", ductile,
-	              "yield-strength", ask (self, "yield-strength", tensile),
-	              "max-deformation", CLAMP (ask (self, "strain-at-break", 0.1), 0.01, 1.0),
+	              "yield-strength", ask_in (self, state, "yield-strength", tensile),
+	              "max-deformation", CLAMP (ask_in (self, state, "strain-at-break", 0.1), 0.01, 1.0),
 	              "sound", word_of (self, "sound-family", LRG_TYPE_DESTRUCTION_SOUND, LRG_DESTRUCTION_SOUND_STONE),
 	              "leaves-cracks", !ductile,
-	              "friction", CLAMP (ask (self, "friction", 0.5), 0.0, 10.0),
+	              "friction", CLAMP (ask_in (self, state, "friction", 0.5), 0.0, 10.0),
 	              /* a piece lands on an edge, not flat */
-	              "restitution", CLAMP (0.3 * ask (self, "bounce", 0.3), 0.0, 1.0),
+	              "restitution", CLAMP (0.3 * ask_in (self, state, "bounce", 0.3), 0.0, 1.0),
 	              NULL);
 	lrg_destruction_material_set_damage_multiplier (out, LRG_DAMAGE_TYPE_BLUNT, shatters ? 2.0 : 1.0);
 	lrg_destruction_material_set_damage_multiplier (out, LRG_DAMAGE_TYPE_PIERCE, shatters ? 1.5 : 0.5);
@@ -129,13 +143,38 @@ lrg_substance_make_destruction_material (LrgSubstance *self)
 	return out;
 }
 
+LrgDestructionMaterial *
+lrg_substance_make_destruction_material (LrgSubstance *self)
+{
+	return _lrg_substance_make_destruction_material_in (self, NULL);
+}
+
+/* kg of water by kg of dry stuff from which on it does not burn by itself: what Rothermel
+ * took for dead wood, leaves and grass (1972) */
+#define EXTINGUISHES 0.30
+/* J/kg: warming water from a room to its boiling point, and boiling it */
+#define BOILS_AWAY   2.59e6
+
+/* How much of a fire is left by how much water, after Rothermel 1972, equation 29. */
+static gdouble
+damp (gdouble moisture)
+{
+	const gdouble r = moisture / EXTINGUISHES;
+
+	return r < 1.0 ? MAX (1.0 - 2.59 * r + 5.11 * r * r - 3.52 * r * r * r, 0.0) : 0.0;
+}
+
 LrgFireProfile *
-lrg_substance_make_fire_profile (LrgSubstance *self)
+_lrg_substance_make_fire_profile_in (LrgSubstance      *self,
+                                     const BridgeState *state)
 {
 	LrgFireProfile *out;
 	const gdouble   ignition = ask (self, "ignition-point", NAN);
 	const gdouble   heat = ask (self, "burning-heat", 0.0);
 	const gdouble   density = ask (self, "density", 1000.0);
+	const gdouble   bound = CLAMP (ask (self, "bound-water", 0.0), 0.0, EXTINGUISHES);
+	const gdouble   water = state != NULL && state->wetness > 0.0 ? state->wetness : 0.0;
+	gdouble         flames;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
 	out = lrg_fire_profile_new ();
@@ -148,13 +187,36 @@ lrg_substance_make_fire_profile (LrgSubstance *self)
 		out->fuel_density = density * heat * (1.0 - ask (self, "char-share", 0.0)) / 100.0;
 		/* by how fast the fire eats into it, softwood's 0.65 mm a minute as 0.05 */
 		out->burn_rate = CLAMP (0.05 * ask (self, "burning-rate", 0.0065) / density / 1.1e-5, 0.001, 10.0);
-		out->heat_release = 0.3;
+		/* What burns takes the same heat from each kilogram of the oxygen it gets (Thornton
+		 * 1917), so flames are about as hot over pine as over the heavy wood of the preset,
+		 * whose 0.3 of 200 MJ/m3 at 0.05 a second it is.  What is light keeps more of its. */
+		out->heat_release = CLAMP (0.3 * (200e6 * 0.05) / (out->fuel_density * out->burn_rate), 0.05, 1.0);
 		/* from cell to cell the flames carry it, not the solid */
-		out->conductivity += 1.2 * out->flammability;
+		flames = 1.2 * out->flammability;
+		if (water > 0.0)
+		{
+			/* Rothermel 1972: less is burnt the wetter it is, and what is next has to be
+			 * dried first, 250 + 1116 M Btu/lb; what burns is what is left when its own
+			 * water has boiled away */
+			const gdouble damped = damp (bound + water) / damp (bound);
+
+			out->burn_rate *= damped;
+			flames *= damped * (250.0 + 1116.0 * bound) / (250.0 + 1116.0 * (bound + water));
+			out->fuel_density -= density * water * BOILS_AWAY / 100.0;
+			if (!(damped > 0.0) || !(out->fuel_density > 0.0))
+				out->flammability = out->fuel_density = out->burn_rate = out->ignition_temperature = flames = 0.0;
+		}
+		out->conductivity += flames;
 	}
 	color_of (self, "flame-color", out->flame_color);
 	color_of (self, "smoke-color", out->smoke_color);
 	return out;
+}
+
+LrgFireProfile *
+lrg_substance_make_fire_profile (LrgSubstance *self)
+{
+	return _lrg_substance_make_fire_profile_in (self, NULL);
 }
 
 LrgAirMaterial *
@@ -230,37 +292,45 @@ lrg_substance_get_impact_material (LrgSubstance *self)
 }
 
 gboolean
-lrg_substance_fill_hull_material (LrgSubstance    *self,
-                                  LrgHullMaterial *out)
+_lrg_substance_fill_hull_material_in (LrgSubstance      *self,
+                                      const BridgeState *state,
+                                      LrgHullMaterial   *out)
 {
-	const gboolean ductile = is_ductile (self);
-	const gdouble  tensile = ask (self, "tensile-strength", NAN);
-	const gdouble  yield = ask (self, "yield-strength", NAN);
-	const gdouble  crushing = ask (self, "compressive-strength", NAN);
-	const gdouble  stiffness = ask (self, "stiffness", NAN);
-	const gdouble  speed = ask (self, "sound-speed", NAN);
+	const gboolean ductile = is_ductile (self, state);
+	const gdouble  tensile = ask_in (self, state, "tensile-strength", NAN);
+	const gdouble  yield = ask_in (self, state, "yield-strength", NAN);
+	const gdouble  crushing = ask_in (self, state, "compressive-strength", NAN);
+	const gdouble  stiffness = ask_in (self, state, "stiffness", NAN);
+	const gdouble  speed = ask_in (self, state, "sound-speed", NAN);
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self) && out != NULL, FALSE);
 	lrg_hull_material_init_preset (out, NULL);
 	if (isnan (tensile) || isnan (yield) || isnan (crushing) || isnan (stiffness) || isnan (speed))
 		return FALSE;
-	out->density = ask (self, "density", out->density);
+	out->density = ask_in (self, state, "density", out->density);
 	out->modulus = stiffness;
-	out->poisson = MIN (ask (self, "poisson-ratio", 0.3), 0.49);
+	out->poisson = MIN (ask_in (self, state, "poisson-ratio", 0.3), 0.49);
 	/* what does not bend breaks where it is pulled or crushed, whichever is first */
 	out->yield = ductile ? yield : MIN (tensile, crushing);
 	out->ultimate = ductile ? MAX (tensile, yield) : out->yield;
 	/* a wall with its welds tears long before a rod of it does */
-	out->stretch = ductile ? 0.2 * ask (self, "strain-at-break", 0.0) : 0.0;
+	out->stretch = ductile ? 0.2 * ask_in (self, state, "strain-at-break", 0.0) : 0.0;
 	/* with what is bolted to it */
-	out->damping = ask (self, "damping", 0.002) + 0.008;
-	out->toughness = ask (self, "toughness", out->toughness);
+	out->damping = ask_in (self, state, "damping", 0.002) + 0.008;
+	out->toughness = ask_in (self, state, "toughness", out->toughness);
 	out->crack_exponent = ductile ? 8.0 : 16.0;
 	out->crack_creep = ductile ? 0.06 : 0.01;
 	/* in what does not bend a crack runs at a third of sound (Mott) */
 	out->crack_speed = (ductile ? 0.06 : 0.28) * speed;
-	out->layers = (guint) CLAMP (ask (self, "layers", 1.0), 1.0, 32.0);
+	out->layers = (guint) CLAMP (ask_in (self, state, "layers", 1.0), 1.0, 32.0);
 	return TRUE;
+}
+
+gboolean
+lrg_substance_fill_hull_material (LrgSubstance    *self,
+                                  LrgHullMaterial *out)
+{
+	return _lrg_substance_fill_hull_material_in (self, NULL, out);
 }
 
 gboolean

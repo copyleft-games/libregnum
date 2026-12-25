@@ -1049,20 +1049,20 @@ runs the tests that have some.  Do not edit between the two marks.
 | Momentum of a tumbling tank with water, after 10 s | as before | 809.7 | 809.7 | +0.001 | 1 | kg m/s |
 | The same with sand | as before | 1192 | 1192 | +0 | 1 | kg m/s |
 | Slowest blow of a steel ball that marks mild steel | Hertz: work to first yield | 0.1168 | 0.1168 | +2e-06 | 0.001 | m/s |
-| What comes back at a hundred times that speed | Thornton 1997: 1.185 (Vy / V)^1/4 | 0.3747 | 0.3743 | -0.00043 | 0.01 | 1 |
-| What comes back at 2 times that speed | the blow integrated step by step | 0.9306 | 0.9306 | +1.1e-05 | 0.01 | 1 |
-| What comes back at 10 times that speed | the blow integrated step by step | 0.6586 | 0.6586 | +8e-06 | 0.01 | 1 |
-| What comes back at 50 times that speed | the blow integrated step by step | 0.4446 | 0.4446 | +5e-06 | 0.01 | 1 |
+| What comes back at three hundred times that speed | Johnson 1985, 11.47 | 0.3914 | 0.3631 | -0.028 | 0.04 | 1 |
+| What comes back at 2 times that speed | the blow integrated step by step (Johnson 1985, 11.4) | 0.8467 | 0.8466 | -6.5e-05 | 0.01 | 1 |
+| What comes back at 10 times that speed | the blow integrated step by step (Johnson 1985, 11.4) | 0.6945 | 0.6944 | -9.3e-05 | 0.01 | 1 |
+| What comes back at 50 times that speed | the blow integrated step by step (Johnson 1985, 11.4) | 0.5436 | 0.5437 | +5e-05 | 0.01 | 1 |
 | Oak on oak (0.45 at rest) on a slope of 23 degrees, 2 s | tan a below it: it stays | 0 | 1.536e-08 | +1.5e-08 | 0.005 | m |
 | The same at 25.5 degrees | g (sin a - 0.35 cos a) t2 / 2 | 2.248 | 2.208 | -0.039 | 0.11 | m |
 | The same at 30.0 degrees | g (sin a - 0.35 cos a) t2 / 2 | 3.862 | 3.856 | -0.0061 | 0.19 | m |
 | A ball of hard-steel from 1 m on tile comes back up | e2 h, with what the floor takes | 0.9854 | 0.9853 | -0.0001 | 0.003 | m |
-| A ball of hard-steel from 1 m on oak comes back up | e2 h, with what the floor takes | 0.01826 | 0.0173 | -0.00096 | 0.003 | m |
+| A ball of hard-steel from 1 m on oak comes back up | e2 h, with what the floor takes | 0.03047 | 0.02996 | -0.00051 | 0.003 | m |
 | A ball of rubber from 1 m on tile comes back up | e2 h, with what the floor takes | 0.6242 | 0.6241 | -0.00014 | 0.003 | m |
 | A ball of rubber from 1 m on oak comes back up | e2 h, with what the floor takes | 0.6243 | 0.6241 | -0.00014 | 0.003 | m |
-| A ball of lead from 1 m on tile comes back up | e2 h, with what the floor takes | 0.02123 | 0.02051 | -0.00073 | 0.003 | m |
-| A cube of steel from 0.89 m on oak, steps of 1/60 s | e2 h | 1.69 | 1.498 | -0.19 | 0.25 | cm |
-| A cube of oak from 0.89 m on oak, steps of 1/60 s | e2 h | 5.835 | 5.676 | -0.16 | 0.25 | cm |
+| A ball of lead from 1 m on tile comes back up | e2 h, with what the floor takes | 0.03537 | 0.03493 | -0.00044 | 0.003 | m |
+| A cube of steel from 0.89 m on oak, steps of 1/60 s | e2 h | 2.821 | 2.63 | -0.19 | 0.25 | cm |
+| A cube of oak from 0.89 m on oak, steps of 1/60 s | e2 h | 9.539 | 9.347 | -0.19 | 0.25 | cm |
 | Rolling rubber ball of 10 cm loses speed | 5/7 g b / r, b by Greenwood et al. 1961 | 0.0314 | 0.03132 | -7.5e-05 | 0.0016 | m/s2 |
 | Steel ball of 20 cm (323 N) sinks into rubber | Hertz | 2.382 | 2.382 | +0 | 1e-06 | mm |
 | A foot of 1 dm2 with 100 N on 10 cm of foam | F h / (E A) | 4.995 | 4.995 | +0 | 1e-06 | mm |
@@ -1104,13 +1104,13 @@ runs the tests that have some.  Do not edit between the two marks.
 | Thigh of a man of 80 kg who falls in a level | de Leva 1996, table 4: 14.16 % | 11.33 | 11.33 | -0.002 | 0.02 | kg |
 | His hand | de Leva 1996, table 4: 0.61 % | 0.488 | 0.488 | +0 | 0.005 | kg |
 | A hemp rope of eight links in a level | volume by density | 0.5223 | 0.5223 | +0 | 6.5e-05 | kg |
-| A tin that water was thrown at gains | what stands on it (condition3d) | 0.02082 | 0.02082 | +0 | 0.0047 | kg |
+| A tin that water was thrown at gains | what stands on it (condition3d) | 0.05 | 0.05 | +2.4e-06 | 0.0047 | kg |
 | A flag that water was thrown at | cotton and what is in and on it (condition3d) | 0.478 | 0.478 | +0 | 0.002 | kg/m2 |
 | A tonne of steel on an empty cardboard box: the floor bears | what stands there weighs | 982.2 | 981 | -1.2 | 9.8 | kg |
 | The box on the steel | what stands there weighs | 982.2 | 981.4 | -0.82 | 9.8 | kg |
 | Three blocks of steel with foam under each | what stands there weighs | 637.5 | 636.1 | -1.4 | 6.4 | kg |
 | Ten blocks of pine, one on the other | what stands there weighs | 35.84 | 35.77 | -0.073 | 0.36 | kg |
-| Most energy that a falling heap of 300 things gains in a step, by what it had | nobody gives it any | 0 | 0.145 | +0.14 | 0.5 | % |
+| Most energy that a falling heap of 300 things gains in a step, by what it had | nobody gives it any | 0 | 0.02915 | +0.029 | 0.5 | % |
 | Pine begins to slide down oak at tan | friction at rest of the pair (library) | 0.5 | 0.5017 | +0.0017 | 0.012 |  |
 | Steel down steel, dry | friction at rest of the pair (library) | 0.65 | 0.6503 | +0.00032 | 0.015 |  |
 | Steel down steel, wet | friction at rest of the pair (library) | 0.455 | 0.4566 | +0.0016 | 0.011 |  |
@@ -1177,6 +1177,10 @@ runs the tests that have some.  Do not edit between the two marks.
 | Concrete that stops 9 mm at 360 m/s | UFC 4-023-07, equation 5-7 | 37.97 | 35.78 | -2.2 | 6 | mm |
 | Concrete that does not break off behind | UFC 4-023-07, equation 5-8 | 48.83 | 52.19 | +3.4 | 9 | mm |
 | 9 mm on 4.88 kg/m² of aramid cloth of the library, half get through | US patent 7968475, measured (fitted to it) | 483 | 482.2 | -0.8 | 30 | m/s |
+| 9 mm that keeps its shape at 120 m/s into thick bone | Di Mizio and others 2012, C by its square (two constants from it) | 1.564 | 1.548 | -0.016 | 0.39 | mm |
+| 9 mm that keeps its shape at 200 m/s into thick bone | Di Mizio and others 2012, C by its square (two constants from it) | 8.518 | 8.3 | -0.22 | 2.1 | mm |
+| 9 mm that keeps its shape at 300 m/s into thick bone | Di Mizio and others 2012, C by its square (two constants from it) | 25.03 | 23.55 | -1.5 | 6.3 | mm |
+| 9 mm that keeps its shape at 360 m/s into thick bone | Di Mizio and others 2012, C by its square (two constants from it) | 39.11 | 35.76 | -3.3 | 9.8 | mm |
 
 ** Blows
 :PROPERTIES:
@@ -1354,34 +1358,37 @@ runs the tests that have some.  Do not edit between the two marks.
 | gypsum-board, 12.5 mm, keeps the fire off its back for | EN 1995-1-2, table E.1 | 17.5 | 9.967 | -7.5 | 9 | min |
 | gypsum-board, 20 mm, keeps the fire off its back for | EN 1995-1-2, table E.1 | 28 | 19.07 | -8.9 | 10 | min |
 
-** Wounds
+** Materials
 :PROPERTIES:
-:CUSTOM_ID: checks-wounds
+:CUSTOM_ID: checks-materials
 :END:
 
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
-| energy a bullet of 7.62x39 mm with a steel core gives to 30 cm of gelatine | Kerkhoff et al. 2025, M43-PS: 1360 to 1470 J | 1423 | 1601 | +1.8e+02 | 2.8e+02 | J |
-| one with a lead core lies across after | Kerkhoff et al. 2025, M67: 175, 225 and 250 mm | 217 | 192 | -25 | 42 | mm |
-| 4.5 mm steel ball at 100 m/s in 10 % gelatine | regression DoP = 0.584 v - 20.12 (BMJ Military Health 168, 124) | 38.3 | 38.03 | -0.27 | 4 | mm |
-| 4.8 mm steel ball at 728 m/s, which just stops in a block of 330 mm | Wen et al. 2013, table 1 | 330 | 279.1 | -51 | 60 | mm |
-| #4 buckshot at 312 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 248.9 | 279.9 | +31 | 37 | mm |
-| #1 buckshot at 275 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 348 | 313.3 | -35 | 52 | mm |
-| 00 buckshot at 331 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 401.3 | 404.6 | +3.3 | 60 | mm |
-| 00 buckshot at 343 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 414 | 416.7 | +2.6 | 62 | mm |
-| 00 buckshot at 165 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 222.2 | 199.1 | -23 | 33 | mm |
-| #1 buckshot at 195 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 247.7 | 221.1 | -27 | 37 | mm |
-| energy 9 mm NATO leaves in the first 15 cm of gelatine | Gaylord et al. 2013: 172 foot pounds | 233.2 | 201.3 | -32 | 47 | J |
-| 5.56 mm M855 at 869 m/s in gelatine turns after | Roberts 2008 (NDIA): 80 and 185 mm | 132 | 156 | +24 | 53 | mm |
-| breaks up, and is stopped after | Roberts 2008 (NDIA): 300 and 400 mm | 350 | 331 | -19 | 50 | mm |
-| stain of a drop of 0.05 ml that fell 1 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 13.8 | 15.02 | +1.2 | 1.4 | mm |
-| stain of a drop of 0.05 ml that fell 2 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 15.6 | 16.39 | +0.79 | 1.6 | mm |
-| stain of a drop of 0.05 ml that fell 4 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 17 | 17.74 | +0.74 | 1.7 | mm |
-| stain of a drop of 0.05 ml that fell 8 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 18.1 | 18.96 | +0.86 | 1.8 | mm |
-| stain of a drop of 0.05 ml that fell 20 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 19.2 | 20.08 | +0.88 | 1.9 | mm |
-| hours until a pool on a smooth floor is dry, 23 degrees, 20 % damp | Smith, Nicloux and Brutin 2020: 8 h 37 min | 8.6 | 7.35 | -1.2 | 2.6 | h |
-| stain of 0.03 ml of blood on woven cotton of 120 g/m2 | Michielsen et al. 2015 (NIJ 248671), figure III.58: 2.3 cm2 when placed, 1.2 when fallen | 2.3 | 2.92 | +0.62 | 0.8 | cm2 |
-| seconds until three quarters of it are there | the same figure | 1.5 | 2.55 | +1 | 1.5 | s |
-| seconds until 0.08 ml of blood on cotton is dry | Michielsen et al. 2015, 3500 to 4500 s | 4000 | 3510 | -4.9e+02 | 1.5e+03 | s |
+| Plywood of 19 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 24.33 | 25.4 | +1.1 | 5 | dB |
+| Steel of 1.5 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 29.17 | 31.92 | +2.8 | 5 | dB |
+| Gypsum board of 13 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 24.67 | 25.87 | +1.2 | 5 | dB |
+| Glass of 6 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 25.67 | 28.41 | +2.7 | 5 | dB |
+| Acrylic of 6 mm, sound lost, mean of 125 Hz to 4 kHz | measured, CertainTeed, Acoustical Problem Solving, table III | 24.5 | 27.09 | +2.6 | 5 | dB |
+| Brick of 110 mm, sound lost at 125 Hz | Norton, plateau of brick, problem 3.11 | 37 | 39.41 | +2.4 | 3 | dB |
+| Pine with 3 % more water burns as fast, by dry | 1 - 2.59 r + 5.11 r2 - 3.52 r3 (Rothermel 1972) | 0.9752 | 0.9752 | +0 | 1e-06 |  |
+| Pine with 8 % more water burns as fast, by dry | 1 - 2.59 r + 5.11 r2 - 3.52 r3 (Rothermel 1972) | 0.9014 | 0.9014 | +0 | 1e-06 |  |
+| Pine with 13 % more water burns as fast, by dry | 1 - 2.59 r + 5.11 r2 - 3.52 r3 (Rothermel 1972) | 0.635 | 0.635 | +0 | 1e-06 |  |
+| Water that a towel lost to a shut room in 4 minutes | what is not in it is in the air | 6.189 | 6.165 | -0.023 | 0.62 | g |
+| A ball of mild-steel, 25 mm, at 4.25 m/s on concrete comes back | Bennett and Meepagala 2006, The Physics Factbook | 0.597 | 0.6241 | +0.027 | 0.06 |  |
+| A ball of window-glass, 16 mm, at 4.25 m/s on concrete comes back | Bennett and Meepagala 2006, The Physics Factbook | 0.658 | 0.719 | +0.061 | 0.1 |  |
+| A ball of hard-steel, 2 mm, at 1.74 m/s on stainless-steel comes back | Sandeep and others 2019, table 2 | 0.69 | 0.6657 | -0.024 | 0.06 |  |
+| A ball of hard-steel, 2 mm, at 2.43 m/s on stainless-steel comes back | Sandeep and others 2019, table 2 | 0.63 | 0.636 | +0.006 | 0.06 |  |
+| A ball of hard-steel, 2 mm, at 1.74 m/s on brass comes back | Sandeep and others 2019, table 2 | 0.54 | 0.6236 | +0.084 | 0.12 |  |
+| A ball of window-glass, 2 mm, at 2.17 m/s on stainless-steel comes back | Sandeep and others 2019, table 2 | 0.83 | 0.8347 | +0.0047 | 0.06 |  |
+| A ball of window-glass, 2 mm, at 1.74 m/s on brass comes back | Sandeep and others 2020, Materials 13, 814, table 2 | 0.8 | 0.7918 | -0.0082 | 0.06 |  |
+| A ball of window-glass, 2 mm, at 2.43 m/s on brass comes back | Sandeep and others 2020, Materials 13, 814, table 2 | 0.76 | 0.7626 | +0.0026 | 0.06 |  |
+| A ball of window-glass, 4 mm, at 2.43 m/s on brass comes back | Sandeep and others 2020, Materials 13, 814, table 2 | 0.75 | 0.7626 | +0.013 | 0.06 |  |
+| A ball of window-glass, 2 mm, at 1.93 m/s on granite comes back | Sandeep and others 2019, the bounce of glass is from there | 0.95 | 0.95 | +0 | 0.01 |  |
+| A ball of oak, 25 mm, at 4.25 m/s on concrete comes back | The Physics Factbook, the bounce of wood is from there | 0.603 | 0.6 | -0.003 | 0.01 |  |
+| A ball of rubber, 25 mm, at 4.25 m/s on concrete comes back | The Physics Factbook, the bounce of rubber is from there | 0.828 | 0.8282 | +0.00023 | 0.01 |  |
+| Plywood of 13 mm, face at 200 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (fitted to it) | 0.6648 | 0.7407 | +0.076 | 0.2 | mm/s |
+| Plywood of 13 mm, face at 160 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (fitted to it) | 0.4537 | 0.4329 | -0.021 | 0.14 | mm/s |
+| Acrylic of 13 mm (type G), face at 180 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 | 0.3571 | 0.4065 | +0.049 | 0.11 | mm/s |
 
 # END physics

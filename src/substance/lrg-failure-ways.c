@@ -53,6 +53,7 @@ _lrg_failure_get_stuff (const LrgFailureCase *about,
 	/* cold steel parts like glass */
 	if (about->layer->temperature < cold)
 		out->stretch = MIN (out->stretch, 0.005);
+	out->pores = failure_sane (lrg_failure_case_ask (about, "porosity", 0.0, 0.0), 0.0, 1.0);
 	out->crumbling = pow (out->toughness / out->tensile, 2.0);
 }
 
@@ -164,10 +165,21 @@ is_loose (const FailureStuff *stuff)
 	return stuff->stretch >= 0.01 && stuff->tensile < 1e-3 * stuff->stiffness && stuff->tensile < 1e5;
 }
 
+/* Bone, horn that dried: gives a little when it is bent, and has pores that it is crushed
+ * into; no crumb of it is larger than some millimetres before a crack runs.  It bears more when it is
+ * pressed than when it is pulled, which paper does not. */
+static gboolean
+is_bony (const FailureStuff *stuff)
+{
+	return stuff->pores > 0.02 && stuff->stretch >= 0.01 && stuff->stretch < 0.03 && stuff->grain < 3.0 && stuff->fibres < 0.5
+	       && stuff->tensile > 1e-3 * stuff->stiffness && stuff->crumbling < 5e-3
+	       && stuff->compressive > stuff->tensile;
+}
+
 static gboolean
 is_ductile (const FailureStuff *stuff)
 {
-	return !is_loose (stuff) && stuff->stretch >= 0.01 && stuff->grain < 3.0 && stuff->fibres < 0.5 && stuff->tensile < 0.05 * stuff->stiffness;
+	return !is_loose (stuff) && !is_bony (stuff) && stuff->stretch >= 0.01 && stuff->grain < 3.0 && stuff->fibres < 0.5 && stuff->tensile < 0.05 * stuff->stiffness;
 }
 
 /* The dent round a hit: a plate that stretches and bends.  @energy of it goes into
@@ -600,7 +612,7 @@ way_soft (const LrgFailureCase *about,
 	if (load->kind != LRG_LOAD_PROJECTILE)
 		return FALSE;
 	_lrg_failure_get_stuff (about, &stuff);
-	if (stuff.stretch < 0.01 || stuff.grain >= 3.0 || stuff.fibres >= 0.5 || is_ductile (&stuff))
+	if (stuff.stretch < 0.01 || stuff.grain >= 3.0 || stuff.fibres >= 0.5 || is_ductile (&stuff) || is_bony (&stuff))
 		return FALSE;
 	/* It opens like a bubble in rubber, 5 E / 6 (Gent and Lindley 1959), and a ring
 	 * is cut (Shergold and Fleck 2004), 4 J / D with J = K^2 / E. */
@@ -731,6 +743,95 @@ way_splinter (const LrgFailureCase *about,
 }
 
 /* ==========================================================================
+ * Bone: crushed in front, and it breaks out behind
+ * ========================================================================== */
+
+/* A round hole in front, a cone behind, and cracks along the grain.  Forensic medicine
+ * reckons P = 0.44 G (V - 60)^2 / (100 C^2) mm (g, m/s, mm; Di Mizio et al. 2012, printed
+ * without the square, without which it is no length): a face that bears 145 MPa at any
+ * depth, which is what compact bone bears when it is pressed, and 60 m/s that are lost at
+ * its surface. */
+static gboolean
+way_bone (const LrgFailureCase *about,
+          LrgFailureMark       *mark,
+          gpointer              user_data)
+{
+	const LrgLoad *load = &about->load;
+	const gdouble  thick = about->layer->thickness;
+	const gdouble  energy = lrg_load_get_energy (load);
+	const gdouble  into = cos (load->angle);
+	FailureStuff   stuff;
+	gdouble        strength;
+	gdouble        begins;
+	gdouble        ratio = 1.0;
+	gdouble        path = 0.0;
+
+	(void) user_data;
+	if (load->kind != LRG_LOAD_PROJECTILE)
+		return FALSE;
+	_lrg_failure_get_stuff (about, &stuff);
+	if (!is_bony (&stuff))
+		return FALSE;
+	strength = K (about, BONE_STRENGTH) * stuff.compressive;
+	/* a shell much thinner than the bullet is wide is no ground to bounce off (a guess) */
+	begins = K (about, BONE_BREAKS_IN) * MIN (about->path / MAX (load->diameter, 1e-9), 1.0);
+	(void) march (about, &stuff, strength, K (about, BONE_DRAG), about->path, MAX (load->speed - begins, 0.0), &path, &ratio);
+	mark->limit = begins + march_limit (about, &stuff, strength, K (about, BONE_DRAG), about->path);
+	mark->cost = 0.5 * load->mass * mark->limit * mark->limit;
+	/* what is thrown aside costs a fast one more than one that just gets through */
+	{
+		gdouble deep, wide;
+		gdouble left = march (about, &stuff, strength, K (about, BONE_DRAG), about->path, load->speed, &deep, &wide);
+
+		if (energy > mark->cost)
+			mark->cost = MAX (mark->cost, energy - left);
+	}
+	mushroom (load, ratio, mark);
+	mark->depth = MIN (path * into, thick);
+	mark->way = mark->depth > 1e-4 ? LRG_FAILURE_WAY_SPLINTER : LRG_FAILURE_WAY_NOTHING;
+	if (energy > mark->cost)
+	{
+		mark->way = LRG_FAILURE_WAY_SPLINTER;
+		mark->through = TRUE;
+		mark->depth = thick;
+		mark->speed_out = sqrt (2.0 * (energy - mark->cost) / load->mass);
+	}
+	if (mark->way == LRG_FAILURE_WAY_NOTHING)
+	{
+		mark->radius = 0.0;
+		stop (about, mark, K (about, BOUNCE_GLASS));
+		return TRUE;
+	}
+	/* as wide as the bullet */
+	mark->radius = 0.5 * load->diameter;
+	mark->piece_size = MIN (0.5 * load->diameter, thick);
+	mark->front_mass = 0.1 * stuff.density * face (load) * mark->depth;
+	mark->front_speed = K (about, CHIP_SPEED) * load->speed;
+	if (mark->through || (!about->backed && thick - mark->depth < load->diameter && mark->depth > 0.5 * load->diameter))
+	{
+		const gdouble near = 0.5 * mark->diameter_out;
+		const gdouble deep = MIN (0.5 * thick, load->diameter);
+		const gdouble wide = near + K (about, BONE_BEVEL) * deep;
+
+		mark->scab_depth = deep;
+		mark->scab_radius = wide;
+		mark->split_width = 2.0 * near;
+		mark->split_length = 2.0 * wide * sqrt (stuff.grain);
+		if (mark->through)
+		{
+			mark->exit_radius = wide;
+			mark->open_radius = mark->radius;
+			mark->back_mass = stuff.density * G_PI * deep * (wide * wide + wide * near + near * near) / 3.0;
+			/* it cannot have more than the bullet left behind */
+			mark->back_speed = MIN (0.3 * mark->speed_out, sqrt (mark->cost / MAX (mark->back_mass, 1e-12)));
+		}
+	}
+	if (!mark->through)
+		stop (about, mark, K (about, BOUNCE_GLASS));
+	return TRUE;
+}
+
+/* ==========================================================================
  * Cloth: fibres that are pulled
  * ========================================================================== */
 
@@ -770,6 +871,20 @@ way_fibre (const LrgFailureCase *about,
 	mark->cost = 0.5 * load->mass * mark->limit * mark->limit;
 	if (energy > mark->cost)
 	{
+		/* What pulls along a thread runs along it as fast as sound does.  From a speed on it
+		 * is stretched too far at once and breaks where it is hit, before the rest of the
+		 * cloth has heard of it (Smith, McCrackin and Schiefer 1958): V^2 = c^2 (2 e sqrt
+		 * (e (1 + e)) - e^2).  Then the bullet pays for the threads it breaks and for the
+		 * piece it takes along, which gets its speed; between its limit and there it pays
+		 * by degrees less, as is measured (Shim, Tan and Tay 1995). */
+		const gdouble stretch = CLAMP (stuff.stretch, 1e-4, 1.0);
+		const gdouble sound = sqrt (stuff.stiffness / fibre);
+		const gdouble snaps = sound * sqrt (MAX (2.0 * stretch * sqrt (stretch * (1.0 + stretch)) - stretch * stretch, 0.0));
+		const gdouble heavy = stuff.density * about->path;
+		const gdouble threads = heavy * load->diameter * load->diameter * (1.0 + 2.0 * K (about, CLOTH_REACH)) * stuff.tensile * stretch / (2.0 * fibre);
+		const gdouble fast = MIN (threads + heavy * face (load) * load->speed * load->speed, mark->cost);
+
+		mark->cost += (snaps > mark->limit ? MIN ((load->speed - mark->limit) / (snaps - mark->limit), 1.0) : 1.0) * (fast - mark->cost);
 		mark->way = LRG_FAILURE_WAY_HOLE;
 		mark->through = TRUE;
 		mark->speed_out = sqrt (2.0 * (energy - mark->cost) / load->mass);
@@ -1160,6 +1275,7 @@ _lrg_failure_get_builtins (void)
 		{ "hole", way_hole },
 		{ "plug", way_plug },
 		{ "splinter", way_splinter },
+		{ "bone", way_bone },
 		{ "crater", way_crater },
 		{ "star", way_star },
 		{ "soft", way_soft },

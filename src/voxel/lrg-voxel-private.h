@@ -69,6 +69,7 @@ typedef struct
 	guint8              fluid_passable;  /* 0.32: 0 automatic, 1 holds fluid, 2 stays dry */
 	guint32             connects;        /* 0.35: the networks it joins (pipes, machines), 0: none */
 	gboolean            reaches;         /* 0.35: a pipe or cable: drawn with arms to its network */
+	gchar              *made_of;         /* 0.36: owned, or NULL: materials, as weight3d has them */
 } LrgVoxelBlockEntry;
 
 /* fluid_passable values */

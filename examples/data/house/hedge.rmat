@@ -1,0 +1,11 @@
+# hedge.rmat - examples/house.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A dark hedge before the window: cracks in glass are seen against it.
+version: 1
+name: house-hedge
+base_color: [0.055, 0.09, 0.045, 1]
+metallic: 0
+roughness: 0.95

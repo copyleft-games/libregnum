@@ -6,12 +6,13 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance
 #+end_quote
 
-What things are made of, in one place: weight, strength, warmth, water, sound. A material is a small text file; everybody says "material" and so do the files (=type: material=), in code it is an =LrgSubstance=, because =LrgMaterial= is how a thing looks. Phase 1 of [[file:../../epics/materials.org][the Materials epic]], since 0.36. Nothing reads a file unless somebody asks for a material, and no part of the engine does by itself: [[file:parts.org][all parts are off until they are switched on]].
+What things are made of, in one place: weight, strength, warmth, water, sound. A material is a small text file; everybody says "material" and so do the files (=type: material=), in code it is an =LrgSubstance=, because =LrgMaterial= is how a thing looks. Phase 1 of [[file:../../epics/materials.org][the Materials epic]], since 0.36. Nothing reads a file unless somebody asks for a material, and no part of the engine does unless it is told to: [[file:parts.org][all parts are off until they are switched on]].
 
 - [[file:bench.org][Test bench]]: make a material, pull, bend, drop, strike and shoot it, and change it until it is right
 - [[file:files.org][Files]]: everything a file can say, where files are searched, reading them again
 - [[file:properties.org][Properties]]: all of them with units, and your own
 - [[file:parts.org][Switching parts on]]: weight, decay, heat and the others, for a project, a level or a thing
+- [[file:takes.org][What a module takes from a material]]: one line says what a thing is made of, and breaking, burning, sound, blows, hulls and blocks go by it
 - [[file:pairs.org][Two that touch]]: friction, wear, sticking, wetting, corrosion
 - [[file:ageing.org][What years do]]: rust, rot, brittle plastic, frost, paint; off until switched on
 - [[file:heating.org][What heat does]]: melting, charring, burning, ash and slag; off until switched on

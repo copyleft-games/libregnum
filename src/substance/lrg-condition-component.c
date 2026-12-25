@@ -10,20 +10,30 @@
 #include <math.h>
 #include <string.h>
 
+#include "../air/lrg-air-flow-component.h"
+#include "../air/lrg-air-gas-private.h"
+#include "../bond/lrg-volatility.h"
 #include "../core/lrg-asset-manager.h"
 #include "../core/lrg-engine.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-camera3d.h"
 #include "../scene/lrg-mesh-data.h"
+#include "../world3d/components/lrg-cloth-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-condition-component-private.h"
+#include "lrg-condition-look-private.h"
+#include "lrg-substance-library.h"
+#include "lrg-ageing-component.h"
 #include "lrg-ageing-join.h"
+#include "lrg-ageing-map.h"
 #include "lrg-ageing-private.h"
 #include "lrg-condition-component.h"
 #include "lrg-surface-drops-private.h"
 #include "lrg-condition-private.h"
+#include "lrg-made-of.h"
 #include "lrg-substance-parts.h"
 
 /* ==========================================================================
@@ -40,7 +50,15 @@ typedef struct
 	gdouble                     time;      /* s of the world of the things */
 	gdouble                     stepped;   /* when, by the clock of the level */
 	gboolean                    told;      /* the store knows the weather */
+	GHashTable                 *rooms;     /* number of a room of the air: Room */
 } Shared;
+
+/* a room with weather of its own */
+typedef struct
+{
+	guint   place;                         /* of the store */
+	gdouble told;                          /* when, by the clock of the level */
+} Room;
 
 struct _LrgConditionWorldComponent
 {
@@ -79,6 +97,7 @@ shared_free (gpointer data)
 	Shared *shared = data;
 
 	g_clear_object (&shared->store);
+	g_clear_pointer (&shared->rooms, g_hash_table_unref);
 	g_free (shared);
 }
 
@@ -431,6 +450,11 @@ struct _LrgConditionComponent
 	LrgComponent       parent_instance;
 	gchar             *material;
 	gdouble            thickness;
+	gboolean           thickness_given;   /* somebody said it */
+	guint              place;             /* the weather it is in: 0, or that of a room */
+	gdouble            aired;             /* when it last gave to the air and took its weather */
+	gdouble            puddle;            /* kg that dripped from it and lie below */
+	gdouble            holds;             /* kg of water in it and on it, as the air was told last */
 	gchar             *kinds;
 	gchar             *settings;
 	gdouble            shelter;
@@ -443,6 +467,17 @@ struct _LrgConditionComponent
 	LrgConditionSettings *mine;     /* what the parts said then */
 	LrgConditionSurface  *surface;  /* made once */
 	gfloat             at[16];     /* where it was told to be */
+	gboolean              shows;    /* one sees its condition */
+	ConditionSkin        *skin;
+	LrgConditionShows     seen;     /* what of it, asked in the frame */
+	gfloat                strength;
+	LrgSubstance         *of;       /* whose colours, or NULL */
+	const LrgCondition   *look_of;  /* while a picture is made */
+	LrgConditionLook     *aged_look; /* by spot, what an ageing3d beside it says of rust */
+	gdouble               aged_at;  /* s of the level, when it was asked */
+	LrgConditionPaintFunc paint;
+	gpointer              paint_data;
+	GDestroyNotify        paint_destroy;
 	gdouble            aged[3];    /* corrosion, its power and creep as an ageing3d has them; the first below 0: none */
 };
 
@@ -457,6 +492,7 @@ enum
 	THING_SETTINGS,
 	THING_SHELTER,
 	THING_SPOTS,
+	THING_SHOWS,
 	THING_N
 };
 
@@ -466,20 +502,21 @@ static LrgConditionSurface *
 surface_of (LrgConditionComponent *self,
             LrgEntity3D           *entity)
 {
-	LrgComponent           *drawn = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
-	const LrgMeshData      *mesh = drawn != NULL ? lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (drawn)) : NULL;
-	g_autoptr(LrgMeshData)  copy = NULL;
+	LrgComponent           *cloth = lrg_entity3d_get_component (entity, LRG_TYPE_CLOTH_COMPONENT);
+	g_autoptr(LrgMeshData)  mesh = cloth == NULL ? _lrg_condition_mesh_of (entity) : NULL;
 	const gfloat           *positions;
 	const guint32          *indices;
 	gsize                   n_floats;
 	gsize                   n_indices;
 
-	if (mesh == NULL && drawn != NULL)
+	if (cloth != NULL)
 	{
-		GrlModel *model = lrg_mesh_renderer_component_get_model (LRG_MESH_RENDERER_COMPONENT (drawn));
+		gfloat w, h;
+		guint  columns;
 
-		if (model != NULL)
-			mesh = copy = lrg_mesh_data_new_from_model (model, NULL);
+		g_object_get (cloth, "width", &w, "height", &h, NULL);
+		columns = CLAMP ((guint) sqrt (self->spots * w / h), 2u, 256u);
+		return lrg_condition_surface_new_grid (columns, CLAMP (self->spots / columns, 2u, 256u), w, h);
 	}
 	if (mesh == NULL)
 		return NULL;
@@ -493,6 +530,9 @@ surface_of (LrgConditionComponent *self,
 static void
 leave (LrgConditionComponent *self)
 {
+	g_clear_pointer (&self->skin, _lrg_condition_skin_free);
+	g_clear_pointer (&self->aged_look, g_free);
+	g_clear_object (&self->of);
 	/* what was remembered stays, for when it comes back */
 	if (self->store != NULL)
 		lrg_condition_store_remove (self->store, self->id, FALSE);
@@ -544,7 +584,24 @@ join (LrgConditionComponent *self,
 	thing.owner = G_OBJECT (entity);
 	thing.shelter = self->shelter;
 	thing.born = self->born;
-	(void) lrg_condition_traits_init (&thing.traits, NULL, self->material, self->thickness);
+	thing.place = self->place;
+	{
+		g_autoptr(LrgMadeOf) made = self->material == NULL || *self->material == '\0' ? lrg_made_of_find (entity) : NULL;
+		gdouble              thick = self->thickness;
+
+		/* nobody said it here: the outermost of what it is made of drinks and rusts */
+		if (made != NULL && !self->thickness_given)
+			lrg_made_of_get_layer (made, 0, &thick, NULL);
+		{
+			const gchar *name = made != NULL ? lrg_substance_get_name (lrg_made_of_get_outside (made)) : self->material;
+
+			g_clear_object (&self->of);
+			self->of = name != NULL && *name != '\0' ? lrg_substance_library_get (lrg_substance_library_get_default (), name, NULL) : NULL;
+			if (self->of != NULL)
+				g_object_ref (self->of);
+		}
+		(void) lrg_condition_traits_init (&thing.traits, NULL, made != NULL ? (gpointer) lrg_substance_get_name (lrg_made_of_get_outside (made)) : self->material, thick);
+	}
 	if (self->aged[0] >= 0.0)
 	{
 		thing.traits.corrosion = self->aged[0];
@@ -557,6 +614,312 @@ join (LrgConditionComponent *self,
 	lrg_condition_store_set_pose (self->store, self->id, self->at, 1, NULL);
 }
 
+/* Seconds between two looks at the air round a thing. */
+#define AIRS 0.5
+/* m: how deep water stands on a floor that does not drink it (de Gennes, Brochard-Wyart and
+ * Quere 2004, for 60 degrees) */
+#define STANDS 2.7e-3
+
+/* kg of water in a thing and on it */
+static gdouble
+water_of (LrgConditionComponent *self)
+{
+	LrgConditionKinds  *kinds = lrg_condition_store_get_kinds (self->store);
+	const LrgCondition *now = lrg_condition_store_look (self->store, self->id);
+	const gint          inside = lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_WATER);
+	const gint          film = lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_FILM);
+	gdouble             sum = 0.0;
+
+	if (now == NULL)
+		return 0.0;
+	if (inside >= 0)
+		sum += lrg_condition_get (now, (guint) inside);
+	if (film >= 0)
+		sum += lrg_condition_get (now, (guint) film);
+	return MAX (sum, 0.0) * lrg_condition_get_area (now);
+}
+
+/* What has dripped goes to what lies below when that remembers water, else it stands
+ * there. */
+static void
+drip (LrgConditionComponent *self,
+      LrgWorld3D            *world,
+      LrgEntity3D           *entity,
+      gdouble                kg)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (world);
+	LrgComponent     *body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+	const gfloat      down[3] = { 0.0f, -1.0f, 0.0f };
+	LrgRayHit         hit;
+	gfloat            from[3];
+
+	if (!(kg > 0.0))
+		return;
+	lrg_entity3d_get_world_position (entity, from);
+	if (physics != NULL && lrg_dynamics_world_raycast (physics, from, down, 20.0f, G_MAXUINT32,
+	                                                   body != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) : LRG_PHYSICS_NO_BODY, &hit))
+	{
+		LrgEntity3D  *below = lrg_world3d_find_body_entity (world, hit.body);
+		LrgComponent *floor = below != NULL ? lrg_entity3d_get_component (below, LRG_TYPE_CONDITION_COMPONENT) : NULL;
+
+		if (floor != NULL && floor != LRG_COMPONENT (self))
+			kg -= CLAMP (lrg_condition_component_happen (LRG_CONDITION_COMPONENT (floor), "water", hit.point, sqrt (kg / (1000.0 * STANDS * G_PI)), kg), 0.0, kg);
+	}
+	self->puddle += kg;
+}
+
+/* What dries is in the air of the room from then on, with the warmth that took; and a
+ * thing in a room dries by the air of that room.  A level that says what the weather is
+ * like (condition-world3d) has the last word on that. */
+static void
+meet_air (LrgConditionComponent *self,
+          LrgWorld3D            *world,
+          LrgEntity3D           *entity)
+{
+	Shared                  *shared = shared_of (world);
+	const gdouble            clock = lrg_world3d_get_time (world);
+	const gdouble            since = clock - self->aired;
+	LrgAirFlowComponent     *air;
+	LrgAirFlow              *flow;
+	LrgAirSample             sample;
+	g_autoptr(LrgVolatility) water = NULL;
+	gfloat                   at[3];
+	gdouble                  holds;
+	gdouble                  dried;
+	gdouble                  dripped;
+	gdouble                  share;
+	guint                    place = 0;
+
+	if (since >= 0.0 && since < AIRS)
+		return;
+	self->aired = clock;
+	air = lrg_air_flow_component_find (world);
+	flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+	share = flow != NULL && lrg_substance_part_is_on (G_OBJECT (entity), "soaking") ? lrg_substance_part_get_setting (G_OBJECT (entity), "soaking", "wets-air") : 0.0;
+	if (!(share > 0.0) || !isfinite (share))
+		return;
+	/* what is not there any more fell off or went into the air; what came by other ways than
+	 * lrg_condition_component_happen() is found here first */
+	holds = water_of (self);
+	dripped = MIN (_lrg_condition_store_take_dripped (self->store, self->id), MAX (self->holds - holds, 0.0));
+	dried = MAX (self->holds - holds - dripped, 0.0);
+	self->holds = holds;
+	lrg_entity3d_get_world_position (entity, at);
+	if (!lrg_air_flow_sample (flow, at, &sample) || !(sample.temperature > 0.0f))
+		return;
+	water = lrg_volatility_new_preset ("water");
+	{
+		/* A thing nobody is near is worked out from what is remembered of it, and that does not
+		 * say how much of it dripped: no more dries than such air takes from both its faces. */
+		const LrgCondition *thing = lrg_condition_store_look (self->store, self->id);
+		const gdouble       area = thing != NULL ? lrg_condition_get_area (thing) : 0.0;
+		const gdouble       speed = sqrt (sample.velocity[0] * sample.velocity[0] + sample.velocity[1] * sample.velocity[1] + sample.velocity[2] * sample.velocity[2]);
+		const gdouble       most = 2.0 * 2.0 * MAX (lrg_volatility_get_evaporation (water, sample.temperature, &sample, speed, sqrt (area)), 0.0) * area * MAX (since, 0.0);
+
+		if (dried > most)
+		{
+			dripped += dried - most;
+			dried = most;
+		}
+	}
+	drip (self, world, entity, dripped);
+	if (self->puddle > 0.0 && since > 0.0)
+	{
+		const gdouble area = self->puddle / (1000.0 * STANDS);
+		const gdouble gone = CLAMP (lrg_volatility_get_evaporation (water, sample.temperature, &sample, 0.0, sqrt (area)) * area * MIN (since, 10.0), 0.0, self->puddle);
+
+		self->puddle -= gone;
+		dried += gone;
+	}
+	if (dried > 0.0)
+	{
+		gdouble species[LRG_AIR_N_SPECIES] = { 0.0 };
+
+		dried *= share;
+		species[LRG_AIR_WATER_VAPOUR] = dried;
+		_lrg_air_gas_exchange (lrg_air_flow_get_gas (flow), sample.room, (gdouble) NAN, species,
+		                       dried * (_lrg_air_species_energy (LRG_AIR_WATER_VAPOUR, sample.temperature) - lrg_volatility_get_latent_heat (water, sample.temperature)));
+	}
+	if (shared->level == NULL && !sample.outside && sample.room != 0)
+	{
+		Room *room;
+
+		if (shared->rooms == NULL)
+			shared->rooms = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+		room = g_hash_table_lookup (shared->rooms, GUINT_TO_POINTER (sample.room));
+		if (room == NULL && g_hash_table_size (shared->rooms) < 256u)
+		{
+			room = g_new0 (Room, 1);
+			room->place = lrg_condition_store_add_place (self->store);
+			room->told = -INFINITY;
+			g_hash_table_insert (shared->rooms, GUINT_TO_POINTER (sample.room), room);
+		}
+		if (room != NULL)
+		{
+			place = room->place;
+			if (!(fabs (clock - room->told) < AIRS))
+			{
+				LrgConditionWeather weather;
+
+				lrg_condition_weather_init_air (&weather, &sample, sqrt (sample.velocity[0] * sample.velocity[0] + sample.velocity[1] * sample.velocity[1] + sample.velocity[2] * sample.velocity[2]));
+				lrg_condition_store_set_weather (self->store, place, &weather);
+				room->told = clock;
+			}
+		}
+	}
+	if (place != self->place)
+	{
+		/* told to the store when it joins again */
+		self->place = place;
+		g_clear_object (&self->mine);
+		join (self, world);
+	}
+}
+
+/* ===================================================================}
+
+ * What it looks like
+ * ========================================================================== */
+
+static void
+look_at (gpointer          component,
+         guint             cell,
+         LrgConditionLook *look)
+{
+	LrgConditionComponent *self = LRG_CONDITION_COMPONENT (component);
+
+	/* an ageing3d knows more of its rust than this does */
+	lrg_condition_look_init (look, self->look_of, self->of, cell, self->aged_look != NULL ? self->seen & ~LRG_CONDITION_SHOWS_RUST : self->seen);
+	if (self->aged_look != NULL && cell < lrg_condition_surface_get_n_cells (self->surface))
+	{
+		const LrgConditionLook  above = *look;
+		const LrgConditionLook *rust = &self->aged_look[cell];
+
+		memset (look, 0, sizeof *look);
+		look->roughness = 1.0f;
+		lrg_condition_look_put (look, rust->color, rust->color[3], rust->roughness);
+		lrg_condition_look_put (look, above.color, above.color[3], above.roughness);
+	}
+	look->color[3] *= self->strength;
+	if (self->paint != NULL)
+		self->paint (self, self->look_of, cell, look, self->paint_data);
+}
+
+/* Seconds between two pictures of age. */
+#define AGES 1.0
+
+/* The colours an ageing3d has for its face, spot by spot, where the shape has a picture of
+ * its own; how much of a spot is rust or patina is how much of what is below it hides. */
+static void
+ask_age (LrgConditionComponent *self,
+         LrgEntity3D           *entity,
+         gdouble                now)
+{
+	LrgComponent       *beside = lrg_entity3d_get_component (entity, LRG_TYPE_AGEING_COMPONENT);
+	LrgAgeing          *ageing = beside != NULL && lrg_component_get_enabled (beside) && (self->seen & LRG_CONDITION_SHOWS_RUST) && self->look_of != NULL
+	                                 ? lrg_ageing_component_get_ageing (LRG_AGEING_COMPONENT (beside)) : NULL;
+	const guint32      *texels;
+	guint               columns = 0;
+	guint               rows = 0;
+	guint               n;
+	guint               i;
+	g_autofree gfloat  *colors = NULL;
+	g_autofree gfloat  *crust = NULL;
+
+	texels = ageing != NULL && self->surface != NULL ? _lrg_condition_surface_texels (self->surface, &columns, &rows) : NULL;
+	if (texels == NULL)
+	{
+		g_clear_pointer (&self->aged_look, g_free);
+		return;
+	}
+	if (self->aged_look != NULL && now >= self->aged_at && now < self->aged_at + AGES)
+		return;
+	self->aged_at = now;
+	n = lrg_condition_surface_get_n_cells (self->surface);
+	if (self->aged_look == NULL)
+		self->aged_look = g_new0 (LrgConditionLook, n);
+	colors = g_new (gfloat, 3 * (gsize) columns * rows);
+	crust = g_new (gfloat, (gsize) columns * rows);
+	lrg_ageing_fill_map (ageing, self->look_of, lrg_condition_store_get_kinds (self->store), NULL, sqrt (lrg_condition_surface_get_area (self->surface)), columns, rows, self->id, colors, NULL, crust);
+	for (i = 0; i < columns * rows; i++)
+	{
+		LrgConditionLook *spot;
+
+		if (texels[i] >= n)
+			continue;
+		spot = &self->aged_look[texels[i]];
+		memcpy (spot->color, colors + 3 * (gsize) i, 3 * sizeof (gfloat));
+		spot->color[3] = CLAMP (crust[i], 0.0f, 1.0f);
+		spot->roughness = 0.92f;
+		spot->metallic = 0.0f;
+	}
+}
+
+static void
+show (LrgConditionComponent *self,
+      LrgEntity3D           *entity,
+      gdouble                now)
+{
+	self->seen = _lrg_condition_shows_of (entity, self->shows, &self->strength);
+	self->look_of = self->seen != LRG_CONDITION_SHOWS_NOTHING ? lrg_condition_store_look (self->store, self->id) : NULL;
+	ask_age (self, entity, now);
+	if (self->look_of != NULL || self->skin != NULL)
+		_lrg_condition_skin_update (&self->skin, entity, self->surface, self->look_of, now, look_at, self);
+	self->look_of = NULL;
+}
+
+LrgConditionShows
+_lrg_condition_component_get_shows (LrgConditionComponent *self)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	gfloat       strength;
+
+	/* it can be seen on a mesh that stays as it is and on cloth, not on a body that bends */
+	if (entity != NULL && lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) == NULL && lrg_entity3d_get_component (entity, LRG_TYPE_CLOTH_COMPONENT) == NULL)
+		return LRG_CONDITION_SHOWS_NOTHING;
+	return self->store != NULL && entity != NULL ? _lrg_condition_shows_of (entity, self->shows, &strength) : LRG_CONDITION_SHOWS_NOTHING;
+}
+
+void
+lrg_condition_component_set_painter (LrgConditionComponent *self,
+                                     LrgConditionPaintFunc  paint,
+                                     gpointer               user_data,
+                                     GDestroyNotify         destroy)
+{
+	g_return_if_fail (LRG_IS_CONDITION_COMPONENT (self));
+	if (self->paint_destroy != NULL)
+		self->paint_destroy (self->paint_data);
+	self->paint = paint;
+	self->paint_data = user_data;
+	self->paint_destroy = destroy;
+}
+
+gboolean
+lrg_condition_component_look_at (LrgConditionComponent *self,
+                                 const gfloat          *position,
+                                 LrgConditionLook      *look)
+{
+	LrgEntity3D *entity;
+	gfloat       back[16];
+	gfloat       local[3];
+
+	g_return_val_if_fail (LRG_IS_CONDITION_COMPONENT (self), FALSE);
+	g_return_val_if_fail (position != NULL && look != NULL, FALSE);
+	memset (look, 0, sizeof *look);
+	look->roughness = 1.0f;
+	entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	if (self->store == NULL || entity == NULL || !lrg_math3d_invert (self->at, back))
+		return FALSE;
+	self->seen = _lrg_condition_shows_of (entity, self->shows, &self->strength);
+	self->look_of = self->seen != LRG_CONDITION_SHOWS_NOTHING ? lrg_condition_store_look (self->store, self->id) : NULL;
+	if (self->look_of == NULL)
+		return FALSE;
+	lrg_math3d_transform_point (back, position, local);
+	look_at (self, self->surface != NULL ? lrg_condition_surface_find_cell (self->surface, local) : 0, look);
+	self->look_of = NULL;
+	return TRUE;
+}
+
 void
 _lrg_condition_component_age (LrgConditionComponent *self,
                               LrgAgeing             *ageing,
@@ -567,7 +930,15 @@ _lrg_condition_component_age (LrgConditionComponent *self,
 	gboolean           other = self->aged[0] < 0.0;
 	guint              i;
 
-	(void) lrg_condition_traits_init (&traits, NULL, self->material, self->thickness);
+	{
+		LrgEntity3D         *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+		g_autoptr(LrgMadeOf) made = entity != NULL && (self->material == NULL || *self->material == '\0') ? lrg_made_of_find (entity) : NULL;
+		gdouble              thick = self->thickness;
+
+		if (made != NULL && !self->thickness_given)
+			lrg_made_of_get_layer (made, 0, &thick, NULL);
+		(void) lrg_condition_traits_init (&traits, NULL, made != NULL ? (gpointer) lrg_substance_get_name (lrg_made_of_get_outside (made)) : self->material, thick);
+	}
 	lrg_ageing_fill_traits (ageing, &traits, NULL, 0.0, 0.0);
 	/* its rust goes with a power of time, and the creep evenly */
 	pace = CLAMP (pace, 0.0, 1e12);
@@ -605,6 +976,10 @@ lrg_condition_component_update (LrgComponent *component,
 	if (self->store == NULL)
 		return;
 	shared_step (shared_of (world), world, delta);
+	meet_air (self, world, entity);
+	if (self->store == NULL)
+		return;
+	show (self, entity, lrg_world3d_get_time (world));
 	lrg_entity3d_get_world_matrix (entity, now);
 	if (memcmp (now, self->at, sizeof now) == 0)
 		return;
@@ -618,6 +993,24 @@ lrg_condition_component_world_exited (LrgComponent *component,
                                       LrgWorld3D   *world)
 {
 	leave (LRG_CONDITION_COMPONENT (component));
+}
+
+void
+_lrg_condition_component_take_part (LrgEntity3D *entity)
+{
+	static const gchar *const parts[] = { "soaking", "decay" };
+	guint                     i;
+
+	if (lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT) != NULL)
+		return;
+	for (i = 0; i < G_N_ELEMENTS (parts); i++)
+		if (lrg_substance_part_is_on (G_OBJECT (entity), parts[i]) && lrg_substance_part_get_setting (G_OBJECT (entity), parts[i], "everything") > 0.0)
+		{
+			g_autoptr(LrgConditionComponent) mine = g_object_new (LRG_TYPE_CONDITION_COMPONENT, NULL);
+
+			lrg_entity3d_add_component (entity, LRG_COMPONENT (mine));
+			return;
+		}
 }
 
 LrgConditionKinds *
@@ -675,7 +1068,14 @@ lrg_condition_component_happen (LrgConditionComponent *self,
 	kinds = lrg_condition_store_get_kinds (self->store);
 	at = lrg_condition_kinds_find_channel (kinds, name);
 	if (at >= 0)
-		return lrg_condition_store_happen (self->store, self->id, (guint) at, position, radius, amount);
+	{
+		const gdouble before = g_str_equal (name, LRG_CONDITION_WATER) || g_str_equal (name, LRG_CONDITION_FILM) ? water_of (self) : NAN;
+		const gdouble found = lrg_condition_store_happen (self->store, self->id, (guint) at, position, radius, amount);
+
+		if (!isnan (before))
+			self->holds = MAX (self->holds + water_of (self) - before, 0.0);
+		return found;
+	}
 	at = lrg_condition_kinds_find_layer (kinds, name);
 	if (at < 0 || lrg_condition_store_look (self->store, self->id) == NULL)
 		return 0.0;
@@ -693,6 +1093,7 @@ lrg_condition_component_finalize (GObject *object)
 	LrgConditionComponent *self = LRG_CONDITION_COMPONENT (object);
 
 	leave (self);
+	lrg_condition_component_set_painter (self, NULL, NULL, NULL);
 	g_free (self->material);
 	g_free (self->kinds);
 	g_free (self->settings);
@@ -715,6 +1116,7 @@ lrg_condition_component_get_property (GObject    *object,
 	case THING_SETTINGS:  g_value_set_string (value, self->settings); break;
 	case THING_SHELTER:   g_value_set_double (value, self->shelter); break;
 	case THING_SPOTS:     g_value_set_uint (value, self->spots); break;
+	case THING_SHOWS:     g_value_set_boolean (value, self->shows); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -730,11 +1132,15 @@ lrg_condition_component_set_property (GObject      *object,
 	switch (prop_id)
 	{
 	case THING_MATERIAL:  g_set_str (&self->material, g_value_get_string (value)); break;
-	case THING_THICKNESS: self->thickness = g_value_get_double (value); break;
+	case THING_THICKNESS:
+		self->thickness = g_value_get_double (value);
+		self->thickness_given = TRUE;
+		break;
 	case THING_KINDS:     g_set_str (&self->kinds, g_value_get_string (value)); break;
 	case THING_SETTINGS:  g_set_str (&self->settings, g_value_get_string (value)); break;
 	case THING_SHELTER:   self->shelter = g_value_get_double (value); break;
 	case THING_SPOTS:     self->spots = g_value_get_uint (value); break;
+	case THING_SHOWS:     self->shows = g_value_get_boolean (value); return;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	/* the next frame tells the store */
@@ -757,7 +1163,8 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	/**
 	 * LrgConditionComponent:material:
 	 *
-	 * A material of the library: "cotton", "mild-steel".
+	 * A material of the library: "cotton", "mild-steel".  Without one it is the outermost
+	 * of what an #LrgWeightComponent beside it or above it says the thing is made of.
 	 *
 	 * Since: 0.36
 	 */
@@ -766,7 +1173,8 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	/**
 	 * LrgConditionComponent:thickness:
 	 *
-	 * Metres.
+	 * Metres.  Where nobody sets it and the thing says what it is made of, it is that of
+	 * its outermost layer.
 	 *
 	 * Since: 0.36
 	 */
@@ -808,6 +1216,17 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	 * Since: 0.36
 	 */
 	thing_properties[THING_SPOTS] = g_param_spec_uint ("spots", NULL, "How finely at best", 8, 32768, 2048, flags);
+	/**
+	 * LrgConditionComponent:shows:
+	 *
+	 * Whether one sees what it has been through, for the parts that are on: "soaking" wet and
+	 * dirty, "decay" rusty, "heat" charred.  A level says the same of all its things with the
+	 * setting "shows" of these parts.  Whatever draws a part of it by itself (drops, ageing,
+	 * wounds) keeps doing that alone.
+	 *
+	 * Since: 0.36
+	 */
+	thing_properties[THING_SHOWS] = g_param_spec_boolean ("shows", NULL, "One sees its condition", FALSE, flags);
 	g_object_class_install_properties (object_class, THING_N, thing_properties);
 }
 

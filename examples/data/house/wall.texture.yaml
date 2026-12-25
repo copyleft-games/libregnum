@@ -1,0 +1,19 @@
+# wall.texture.yaml - examples/house.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Painted plaster.
+version: 1
+name: house-wall
+seed: 24
+plane_size: 3
+height_scale: 0.0012
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: here.position, scale: 40}}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 5}, inputs: {position: here.position, scale: 2.2}}
+  - {id: tone, type: blend, inputs: {a: "#c3bfae", b: "#cfcbbb", t: broad.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.75, b: 0.9, t: fine.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: rough.out, height: fine.out}}

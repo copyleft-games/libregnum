@@ -16,7 +16,7 @@ fatigue-strength: = 0.4 * tensile-strength
 strength-by-decade: 0.13
 strength-scatter: 7
 damping: 0.002
-bounce: 0.7
+bounce: 0.95      # balls of glass on granite at 2 m/s
 friction: 0.4
 friction-wet: 0.3
 wear: 1e-4

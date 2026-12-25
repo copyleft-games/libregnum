@@ -19,6 +19,7 @@ struct _LrgAirSurfaceComponent
 	gchar          *material;
 	LrgAirMaterial *custom;
 	gboolean        solid;
+	gboolean        made;
 	guint           version;       /* counts changes of the material */
 	guint           told;            /* the version that was found to be no material */
 };
@@ -148,6 +149,18 @@ guint
 _lrg_air_surface_component_get_version (LrgAirSurfaceComponent *self)
 {
 	return self->version;
+}
+
+void
+_lrg_air_surface_component_set_made (LrgAirSurfaceComponent *self)
+{
+	self->made = TRUE;
+}
+
+gboolean
+_lrg_air_surface_component_is_made (LrgAirSurfaceComponent *self)
+{
+	return self->made;
 }
 
 LrgAirMaterial *

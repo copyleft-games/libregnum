@@ -17,6 +17,7 @@ expansion: 10.6e-6 1/K
 softening-point: 500 C
 melting-point: 1421 C
 melting-heat: 247 kJ/kg
+bounce: 0.92
 friction: 0.42
 friction-at-rest: 0.65
 corrosion-rate: 21.9 um/year
@@ -26,6 +27,7 @@ resistivity: 2.0e-7 ohm m
 magnetic-permeability: 65
 color: "#8b8e92"
 sources:
+  Sandeep and others, Canadian Geotechnical Journal 2019, doi.org/10.1139/cgj-2018-0712, table 2, balls of chrome steel of 2 mm on granite, 0.89 to 0.92: bounce
   azom.com/article.aspx?ArticleID=6229, O1: density, stiffness, compressive-strength, expansion, melting-point
   engineeringtoolbox.com/poissons-ratio-d_1224.html, high-carbon steel: poisson-ratio
   engineeringtoolbox.com/thermal-conductivity-metals-d_858.html, steel with 1 % C: conductivity

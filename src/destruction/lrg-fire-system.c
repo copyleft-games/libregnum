@@ -51,6 +51,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "../lrg-log.h"
+#include "../substance/lrg-made-of-private.h"
 
 /* ==========================================================================
  * Constants
@@ -107,7 +108,7 @@ typedef struct
 	gdouble next;          /* scratch: the temperature after this step */
 	gdouble fuel;          /* J left */
 	gdouble fuel_max;      /* J when found (0: never held fuel) */
-	gdouble burn_time;     /* s it has burnt */
+	gdouble burn_time;     /* s it has burnt; below 0: how far flames crept over it, -1 .. 0 */
 	gdouble burned;        /* J burnt since the last damage tick */
 	gdouble last_time;     /* the system time of its last step */
 	gdouble step_dt;       /* scratch: the time this step advances it by */
@@ -181,6 +182,7 @@ struct _LrgFireSystem
 	GPtrArray           *owners;        /* destructible ids cells refer to, append-only */
 	GPtrArray           *materials;     /* material names cells refer to, append-only */
 	GArray              *profiles;      /* LrgFireProfile per materials entry (derived) */
+	GArray              *solids;        /* MadeOfSolid per materials entry (derived) */
 
 	/* not state */
 	LrgFireFuelFunc      fuel_func;
@@ -435,11 +437,30 @@ intern (GPtrArray   *table,
 static gboolean
 resolve_profile (LrgFireSystem  *self,
                  const gchar    *name,
-                 LrgFireProfile *out)
+                 LrgFireProfile *out,
+                 MadeOfSolid    *solid)
 {
 	const LrgFireProfile *over = name != NULL ? g_hash_table_lookup (self->overrides, name) : NULL;
 	g_autoptr(LrgFireProfile) preset = NULL;
+	g_autoptr(LrgMadeOf)      made = NULL;
+	gdouble                   speed = 0.0;
+	gdouble                   creep = 0.0;
 
+	memset (solid, 0, sizeof *solid);
+	if (over == NULL && (made = _lrg_made_of_new_from_name (name, &speed, &creep)) != NULL)
+	{
+		/* a level says what it is made of; what the game said of that material counts */
+		over = g_hash_table_lookup (self->overrides, lrg_substance_get_name (lrg_made_of_get_main (made)));
+		if (over == NULL)
+		{
+			preset = lrg_made_of_make_fire_profile (made);
+			*out = *preset;
+			(void) _lrg_made_of_fill_solid (made, solid);
+			solid->speed = speed;
+			solid->creep = creep;
+			return FALSE;
+		}
+	}
 	if (over != NULL)
 	{
 		*out = *over;
@@ -459,9 +480,10 @@ refresh_profiles (LrgFireSystem *self)
 	guint i;
 
 	g_array_set_size (self->profiles, self->materials->len);
+	g_array_set_size (self->solids, self->materials->len);
 	for (i = 0; i < self->materials->len; i++)
 		resolve_profile (self, (const gchar *) g_ptr_array_index (self->materials, i),
-		                 &g_array_index (self->profiles, LrgFireProfile, i));
+		                 &g_array_index (self->profiles, LrgFireProfile, i), &g_array_index (self->solids, MadeOfSolid, i));
 }
 
 /* intern_material:
@@ -486,6 +508,18 @@ cell_profile (LrgFireSystem *self,
 	return c->material != NO_INDEX ? &g_array_index (self->profiles, LrgFireProfile, c->material) : NULL;
 }
 
+/* cell_solid:
+ * How the matter of the cell takes heat when a level says what it is
+ * made of (its "heat" is on), or NULL: then it goes by its profile. */
+static const MadeOfSolid *
+cell_solid (LrgFireSystem *self,
+            const Cell    *c)
+{
+	const MadeOfSolid *solid = c->material != NO_INDEX ? &g_array_index (self->solids, MadeOfSolid, c->material) : NULL;
+
+	return solid != NULL && solid->inertia > 0.0 ? solid : NULL;
+}
+
 /* ==========================================================================
  * Fuel discovery: what stands in a cell's box
  * ========================================================================== */
@@ -500,10 +534,18 @@ matter_add (Matter      *m,
             gdouble      volume)
 {
 	LrgFireProfile p;
+	MadeOfSolid    solid;
+	guint          i;
 
 	if (name == NULL || !(volume > 0.0))
 		return;
-	resolve_profile (m->self, name, &p);
+	/* what a level says is a long name, and is looked up once */
+	for (i = 0; i < m->self->profiles->len && strcmp (name, g_ptr_array_index (m->self->materials, i)) != 0; i++)
+		;
+	if (i < m->self->profiles->len)
+		p = g_array_index (m->self->profiles, LrgFireProfile, i);
+	else
+		resolve_profile (m->self, name, &p, &solid);
 	if (lrg_fire_profile_burns (&p))
 	{
 		m->flammable_volume += volume;
@@ -523,6 +565,22 @@ matter_add (Matter      *m,
 		m->best_solid_volume = volume;
 		m->best_solid_name = name;
 	}
+}
+
+/* name_of:
+ * What a material burns as: what its entity is made of when a level says
+ * so and heat is on there, else its own name. */
+static const gchar *
+name_of (LrgDestructionMaterial *material,
+         gdouble                *volume)
+{
+	gdouble      share = 1.0;
+	const gchar *made = _lrg_made_of_burns_as (G_OBJECT (material), &share);
+
+	if (made != NULL)
+		*volume *= share;
+
+	return made != NULL ? made : lrg_destruction_material_get_name (material);
 }
 
 /* box_overlap:
@@ -637,7 +695,11 @@ matter_from_mesh (Matter              *m,
 			}
 			volume += shared;
 		}
-		matter_add (m, lrg_destruction_material_get_name (material), owner, volume);
+		{
+			const gchar *name = name_of (material, &volume);
+
+			matter_add (m, name, owner, volume);
+		}
 	}
 }
 
@@ -659,11 +721,31 @@ matter_from_occupancy (Matter          *m,
 {
 	LrgDestructionMaterial *material = NULL;
 	gdouble                 fraction = lrg_destructible_get_occupancy (d, lo, hi, &material);
+	const gchar            *name;
 
 	if (material == NULL)
 		return;
-	matter_add (m, lrg_destruction_material_get_name (material), owner,
-	            fraction * (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]));
+	fraction *= (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]);
+	name = name_of (material, &fraction);
+	matter_add (m, name, owner, fraction);
+}
+
+/* matter_from_things:
+ * What a level says is made of something and is no destructible. */
+static void
+matter_from_things (Matter        *m,
+                    const gdouble *lo,
+                    const gdouble *hi)
+{
+	const GArray *things = _lrg_made_of_get_things (G_OBJECT (m->self->world));
+	guint         i;
+
+	for (i = 0; things != NULL && i < things->len; i++)
+	{
+		const MadeOfThing *thing = &g_array_index (things, MadeOfThing, i);
+
+		matter_add (m, thing->name, thing->owner, thing->fills * box_overlap (thing->low, thing->high, lo, hi));
+	}
 }
 
 /* discover:
@@ -729,6 +811,7 @@ discover (LrgFireSystem *self,
 				else
 					matter_from_occupancy (&m, d, id, lo, hi);
 			}
+			matter_from_things (&m, lo, hi);
 		}
 	}
 
@@ -904,6 +987,163 @@ smoulder_limit (LrgFireSystem        *self,
 	return self->ambient + 0.5 * (p->ignition_temperature - self->ambient);
 }
 
+/* Flames and hot gas, of what a level says is made of something: heat goes over by
+ * W/(m2 K) of the air that streams along (as in the tests of ASTM E1321) and by the glow
+ * of flames that one can see through (a guess, by the 25 to 35 kW/m2 measured in flames
+ * that stand against a wall). */
+#define STREAMS   (15.0)
+#define GLOWS     (0.2 * 5.670374e-8)
+#define FACE      (0.9 * 5.670374e-8)
+/* what a face beside a flame gets of that, and one below it (guesses) */
+#define BESIDE    (0.3)
+#define BENEATH   (0.15)
+/* W2/m3: what a flame gives the face before its foot, as it creeps against the air. Fitted
+ * to the plywood of Quintiere and Harkleroad (NBSIR 84-2943, table 2) with the point of
+ * ignition the library has; their materials have 2 to 14 (kW)2/m3. */
+#define CREEPS    (6.0e6)
+/* m/s: slower than this no flame creeps, it goes out: the mean of the least speed of the
+ * fourteen boards, plastics and carpets of that table */
+#define CREEPS_LEAST (0.32e-3)
+/* W/m: the same for what is thin and warm all through; half of what de Ris (1969) has,
+ * which is above what is measured on paper (a guess) */
+#define CREEPS_THIN  (139.0)
+
+/* solid_flux:
+ * W/m2 that a face at @t gets, less what it loses to the room. */
+static gdouble
+solid_flux (LrgFireSystem *self,
+            const gdouble *hot,
+            const gdouble *share,
+            gdouble        t)
+{
+	const gdouble t0 = self->ambient;
+	gdouble       sum = -STREAMS * (t - t0) - FACE * (t * t * t * t - t0 * t0 * t0 * t0);
+	guint         n;
+
+	for (n = 0; n < 6; n++)
+		if (hot[n] > t)
+			sum += share[n] * (STREAMS * (hot[n] - t) + GLOWS * (hot[n] * hot[n] * hot[n] * hot[n] - t * t * t * t));
+	return sum;
+}
+
+/* solid_creep:
+ * m/s at which flames creep over a face at @t that catches fire at @ignition (Quintiere
+ * and Harkleroad 1984, V = phi / (k rho c (Tig - Ts)^2); for what is thin de Ris 1969). */
+static gdouble
+solid_creep (const MadeOfSolid *solid,
+             gdouble            ignition,
+             gdouble            t)
+{
+	const gdouble left = MAX (ignition - t, 1.0);
+
+	return MAX (CREEPS / (solid->inertia * left * left), CREEPS_THIN / (solid->holds * left));
+}
+
+/* solid_burns:
+ * 1/s: share of a cell that is burnt.  What is so thin that it burns out at a place before
+ * the flames have crossed the cell burns as long as they need for that, and it. */
+static gdouble
+solid_burns (LrgFireSystem     *self,
+             const MadeOfSolid *solid,
+             gdouble            ignition)
+{
+	const gdouble v = solid->creep * solid_creep (solid, ignition, self->ambient);
+
+	return v >= CREEPS_LEAST ? solid->burns / (1.0 + solid->burns * self->cell_size / v) : solid->burns;
+}
+
+/* advance_solid:
+ * The same for matter of a level that is made of something and does not burn (yet):
+ * its face gets as warm as that of a thick wall does, r^2 = 4 q^2 t / (pi k rho c), or of
+ * a thin sheet, r = q t / (rho c d), whichever is more.  Flames beside it creep over it;
+ * how far they are is kept in burn_time, below 0. */
+static void
+advance_solid (LrgFireSystem     *self,
+               Cell              *c,
+               gdouble            dt,
+               const gdouble     *weights,
+               const MadeOfSolid *solid)
+{
+	const LrgFireProfile *p = cell_profile (self, c);
+	const gboolean        burns = p != NULL && c->fuel > 0.0 && lrg_fire_profile_burns (p);
+	const gdouble         t0 = self->ambient;
+	gdouble               hot[6];
+	gdouble               share[6];
+	gdouble               flux;
+	gdouble               rise = c->temperature - t0;
+	gdouble               next;
+	gdouble               a;
+	gdouble               b;
+	gint64                coords[3];
+	gboolean              flames = FALSE;
+	guint                 n;
+
+	dt *= solid->speed;
+	key_unpack (c->key, coords);
+	for (n = 0; n < 6; n++)
+	{
+		const Cell *other = NULL;
+		gint64      nkey;
+
+		hot[n] = 0.0;
+		share[n] = 0.0;
+		if (key_pack (coords[0] + neighbour_offsets[n][0], coords[1] + neighbour_offsets[n][1],
+		              coords[2] + neighbour_offsets[n][2], &nkey))
+			other = cell_find (self, nkey);
+		if (other == NULL)
+			continue;
+		flames = flames || other->burning;
+		/* flames on the same thing count in how fast they creep, but for those below it,
+		 * which stand before it; and two solids side by side do not shine at each other */
+		if (other->burning ? (other->owner == c->owner && c->owner != NO_INDEX && n != 3) : cell_solid (self, other) != NULL)
+			continue;
+		hot[n] = other->temperature;
+		/* what the wind and the updraft of this fire do to the heat between two cells */
+		share[n] = (n == 3 ? 1.0 : n == 2 ? BENEATH : BESIDE) * weights[n ^ 1] / (n == 3 ? 1.0 + self->updraft : n == 2 ? MAX (1.0 - self->updraft, 0.1) : 1.0);
+	}
+
+	flux = solid_flux (self, hot, share, c->temperature);
+	if (rise < 0.0)
+		next = MIN (rise + MAX (flux, 0.0) * dt / solid->holds - 2.0 * flux * flux * dt / (G_PI * solid->inertia * MIN (rise, -1.0)), 0.0);
+	else
+	{
+		const gdouble thick = 4.0 * flux * flux * dt / (G_PI * solid->inertia);
+		const gdouble thin = rise + flux * dt / solid->holds;
+
+		next = flux > 0.0 ? MAX (sqrt (rise * rise + thick), thin) : MIN (sqrt (MAX (rise * rise - thick, 0.0)), MAX (thin, 0.0));
+		/* not beyond where it gets as much as it loses, however long the step */
+		if ((flux > 0.0) != (solid_flux (self, hot, share, t0 + next) > 0.0))
+		{
+			a = rise;
+			b = next;
+			for (n = 0; n < 40; n++)
+			{
+				const gdouble mid = 0.5 * (a + b);
+
+				if ((solid_flux (self, hot, share, t0 + mid) > 0.0) == (flux > 0.0))
+					a = mid;
+				else
+					b = mid;
+			}
+			next = a;
+		}
+	}
+	c->next = MIN (t0 + next, self->max_temperature);
+
+	if (!burns || !flames || p == NULL)
+		return;
+	a = solid->creep * solid_creep (solid, p->ignition_temperature, c->temperature);
+	/* one that went out before begins anew */
+	c->burn_time = MIN (c->burn_time, 0.0);
+	if (a >= CREEPS_LEAST)
+		c->burn_time -= a * dt / self->cell_size;
+	if (c->burn_time <= -1.0)
+	{
+		c->burn_time = 0.0;
+		c->next = MAX (c->next, p->ignition_temperature);
+	}
+}
+
 /* advance_temperature:
  * Pass 1 for one cell: its temperature after @dt from last step's
  * temperatures (see the file comment for the formula), stored in
@@ -920,9 +1160,15 @@ advance_temperature (LrgFireSystem *self,
 	gdouble               heat_sum = 0.0;
 	gdouble               cooling;
 	gdouble               q = 0.0;
+	const MadeOfSolid    *solid = cell_solid (self, c);
 	gint64                coords[3];
 	guint                 n;
 
+	if (solid != NULL && !c->burning)
+	{
+		advance_solid (self, c, dt, weights, solid);
+		return;
+	}
 	key_unpack (c->key, coords);
 	for (n = 0; n < 6; n++)
 	{
@@ -959,7 +1205,7 @@ advance_temperature (LrgFireSystem *self,
 		 * The heating is an intensity (K/s), not an amount: a thin
 		 * beam in a cell burns as hot as a full block, only its fuel
 		 * energy (and with it the damage it does) is smaller. */
-		gdouble want = c->fuel_max * p->burn_rate * p->flammability * dt;
+		gdouble want = solid != NULL ? c->fuel_max * solid_burns (self, solid, p->ignition_temperature) * solid->speed * dt : c->fuel_max * p->burn_rate * p->flammability * dt;
 		gdouble burn = MIN (want, c->fuel);
 
 		if (self->air_func != NULL && burn > 0.0)
@@ -976,7 +1222,7 @@ advance_temperature (LrgFireSystem *self,
 			q *= burn / want;
 		c->fuel -= burn;
 		c->burned += burn;
-		c->burn_time += dt;
+		c->burn_time = MAX (c->burn_time, 0.0) + dt;
 	}
 	else if (p != NULL)
 	{
@@ -1032,8 +1278,9 @@ damage_tick (LrgFireSystem *self)
 	self->damage_counter++;
 	for (i = 0; i < self->cells->len; i++)
 	{
-		Cell   *c = cell_at (self, i);
-		gdouble energy;
+		Cell              *c = cell_at (self, i);
+		const MadeOfSolid *solid;
+		gdouble            energy;
 
 		if (c->burning)
 		{
@@ -1052,6 +1299,16 @@ damage_tick (LrgFireSystem *self)
 			}
 		}
 
+		solid = cell_solid (self, c);
+		if (c->burned > 0.0 && c->owner != NO_INDEX && solid != NULL && solid->fuel > 0.0)
+		{
+			gdouble at[3];
+
+			/* a thing that burns gets thinner */
+			key_center (self, c->key, at);
+			_lrg_made_of_burn (G_OBJECT (self->world), g_ptr_array_index (self->owners, c->owner), at, self->cell_size,
+			                   c->burned / solid->fuel);
+		}
 		energy = c->burned * self->damage_fraction;
 		c->burned = 0.0;
 		if (energy > 0.0)
@@ -1346,7 +1603,11 @@ lrg_fire_system_get_profile (LrgFireSystem  *self,
 {
 	g_return_val_if_fail (LRG_IS_FIRE_SYSTEM (self), FALSE);
 	g_return_val_if_fail (out != NULL, FALSE);
-	return resolve_profile (self, material_name, out);
+	{
+		MadeOfSolid solid;
+
+		return resolve_profile (self, material_name, out, &solid);
+	}
 }
 
 void
@@ -1968,7 +2229,7 @@ fire_load_state (LrgSimStateful  *stateful,
 		if (!key_valid (c.key) || (i > 0 && c.key <= g_array_index (cells, Cell, i - 1).key) ||
 		    !isfinite (c.temperature) || c.temperature < 0.0 ||
 		    !isfinite (c.fuel) || c.fuel < 0.0 || !isfinite (c.fuel_max) || c.fuel > c.fuel_max ||
-		    !isfinite (c.burn_time) || c.burn_time < 0.0 || !isfinite (c.burned) || c.burned < 0.0 ||
+		    !isfinite (c.burn_time) || c.burn_time < -1.0 || !isfinite (c.burned) || c.burned < 0.0 ||
 		    !isfinite (c.last_time) || c.last_time < 0.0 || c.last_time > time ||
 		    (c.owner != NO_INDEX && c.owner >= owners->len) ||
 		    (c.material != NO_INDEX && c.material >= materials->len) ||
@@ -2476,6 +2737,7 @@ lrg_fire_system_finalize (GObject *object)
 	g_clear_pointer (&self->owners, g_ptr_array_unref);
 	g_clear_pointer (&self->materials, g_ptr_array_unref);
 	g_clear_pointer (&self->profiles, g_array_unref);
+	g_clear_pointer (&self->solids, g_array_unref);
 	g_clear_pointer (&self->events, g_array_unref);
 	g_clear_pointer (&self->pending, g_array_unref);
 
@@ -2806,6 +3068,7 @@ lrg_fire_system_init (LrgFireSystem *self)
 	self->owners = g_ptr_array_new_with_free_func (g_free);
 	self->materials = g_ptr_array_new_with_free_func (g_free);
 	self->profiles = g_array_new (FALSE, TRUE, sizeof (LrgFireProfile));
+	self->solids = g_array_new (FALSE, TRUE, sizeof (MadeOfSolid));
 	self->events = g_array_new (FALSE, FALSE, sizeof (FireEvent));
 	self->pending = g_array_new (FALSE, FALSE, sizeof (gint64));
 }

@@ -30,6 +30,7 @@
 #include "../lrg-world3d.h"
 #include "../../core/lrg-math3d.h"
 #include "../../graphics/lrg-gpu-thread-private.h"
+#include "../../substance/lrg-made-of-private.h"
 #include "../../substance/lrg-weight-component-private.h"
 
 struct _LrgDestructibleComponent
@@ -45,6 +46,8 @@ struct _LrgDestructibleComponent
 	guint                interior_material;
 	gfloat               impulse_threshold;
 	gfloat               density;
+	gboolean             threshold_given;  /* somebody said it */
+	gboolean             density_given;
 	guint                debris_layer;
 	gboolean             auto_break;
 	gfloat               chunk_lifetime;
@@ -422,6 +425,7 @@ lrg_destructible_component_set_property (GObject      *object,
 		}
 		break;
 	case PROP_IMPULSE_THRESHOLD:
+		self->threshold_given = TRUE;
 		if (self->impulse_threshold != g_value_get_float (value))
 		{
 			self->impulse_threshold = g_value_get_float (value);
@@ -431,6 +435,7 @@ lrg_destructible_component_set_property (GObject      *object,
 		}
 		break;
 	case PROP_DENSITY:
+		self->density_given = TRUE;
 		if (self->density != g_value_get_float (value))
 		{
 			self->density = g_value_get_float (value);
@@ -708,6 +713,7 @@ lrg_destructible_component_prepare (LrgDestructibleComponent  *self,
 	gfloat                    scale[3];
 	gfloat                    size[3];
 	gfloat                    half[3];
+	gfloat                    density;
 	guint                     k;
 
 	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_COMPONENT (self), FALSE);
@@ -740,11 +746,19 @@ lrg_destructible_component_prepare (LrgDestructibleComponent  *self,
 	for (k = 0; k < 3; k++)
 		half[k] = 0.5f * size[k] * scale[k];
 
+	density = self->density;
+	if (!self->density_given)
+	{
+		g_autoptr(LrgDestructionMaterial) made = _lrg_made_of_breaks_as (entity);
+
+		if (made != NULL)
+			density = (gfloat) lrg_destruction_material_get_density (made);
+	}
 	fracture = lrg_fracture_new ();
 	g_object_set (fracture, "chunk-count", self->chunk_count, "seed", self->seed,
 	              "seed-mode", self->seed_mode == LRG_FRACTURE_SEED_CUSTOM ? LRG_FRACTURE_SEED_RANDOM : self->seed_mode,
 	              "interior-material", self->interior_material,
-	              "impulse-threshold", self->impulse_threshold, "density", self->density, NULL);
+	              "impulse-threshold", self->impulse_threshold, "density", density, NULL);
 	if (!lrg_fracture_set_box (fracture, half, error)
 	    || !lrg_fracture_load_or_build (fracture, self->fracture_path, error))
 		return FALSE;
@@ -894,6 +908,18 @@ lrg_destructible_component_fracture (LrgDestructibleComponent  *self,
 	return TRUE;
 }
 
+/* N s it takes: as somebody said, else by what it is made of while breaking is on. */
+static gfloat
+threshold_of (LrgDestructibleComponent *self)
+{
+	LrgEntity3D                      *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	g_autoptr(LrgDestructionMaterial) made = !self->threshold_given && entity != NULL ? _lrg_made_of_breaks_as (entity) : NULL;
+
+	if (made == NULL || !lrg_destructible_component_prepare (self, NULL))
+		return self->impulse_threshold;
+	return (gfloat) MIN (_lrg_made_of_find_threshold (made, chunks_volume (self->fracture)), 1e30);
+}
+
 gboolean
 lrg_destructible_component_report_impact (LrgDestructibleComponent *self,
                                           const gfloat             *point,
@@ -906,7 +932,7 @@ lrg_destructible_component_report_impact (LrgDestructibleComponent *self,
 	if (self->broken)
 		return FALSE;
 	magnitude = sqrtf (impulse[0] * impulse[0] + impulse[1] * impulse[1] + impulse[2] * impulse[2]);
-	if (!isfinite (magnitude) || magnitude < self->impulse_threshold)
+	if (!isfinite (magnitude) || magnitude < threshold_of (self))
 		return FALSE;
 	/* Keep the strongest hit of the step. */
 	if (!self->pending

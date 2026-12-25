@@ -1,0 +1,304 @@
+# house.rlevel - examples/house.c, tests/test-house.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A room of wood, brick, plaster, glass, steel and cloth, with another one behind the
+# wall.  Of each thing it is said once what it is made of, in its weight3d, and nothing
+# else: no mass, no friction, no strength, no fuel, no material for sound.  The line
+# "materials:" switches on who goes by it; "shows" lets what is wet or charred look so.
+type: level
+name: house
+default_view: 3d
+materials: {weight: on, friction: on, breaking: on, impacts: on, sound: on, heat: {on: on, shows: 1}, soaking: {on: on, shows: 1}}
+environment:
+  sky: {source: gradient, zenith: [0.52, 0.66, 0.86], horizon: [0.86, 0.88, 0.89], ground: [0.52, 0.49, 0.45]}
+  ibl: {enabled: true, resolution: 256}
+  ambient: {color: [0.52, 0.51, 0.49], intensity: 0.42}
+  render_quality: {level: high, exposure_compensation: 0.25, dynamic_resolution: false}
+nodes:
+  # --- light and air
+  - name: Sun
+    guid: ab000000-0000-4000-8000-000000000001
+    transform: {location: [0, 6, 0], rotation: [-0.55, -1.05, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.9}}
+  - name: Lamp
+    guid: ab000000-0000-4000-8000-000000000002
+    transform: {location: [0.2, 2.25, 0.3]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.5, range: 8, cast_shadows: true, color: [1.0, 0.9, 0.76]}}
+  - name: Lamp next door
+    guid: ab000000-0000-4000-8000-000000000003
+    transform: {location: [0, 2.25, -4.2]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.0, range: 6}}
+  - name: Air
+    guid: ab000000-0000-4000-8000-000000000004
+    transform: {location: [0, -0.5, -1.4]}
+    components:
+      - {type: air3d, props: {quality: high, size-x: 9, size-y: 4, size-z: 11, budget: 0, smoke: true, background: false, humidity: 0.4}}
+  - name: Contacts
+    guid: ab000000-0000-4000-8000-000000000005
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: air-contacts3d}
+  - name: Camera
+    guid: ab000000-0000-4000-8000-000000000029
+    transform: {location: [2.35, 1.65, 2.25], rotation: [-0.165, 0.645, 0]}
+    visual: {kind: camera, params: {fov: 62}}
+  # --- the house
+  - name: Floor
+    guid: ab000000-0000-4000-8000-000000000006
+    transform: {location: [0, -0.1, -1.4]}
+    visual: {kind: primitive, primitive: cube, material: floor.texture.yaml, params: {size_x: 6.8, size_y: 0.2, size_z: 8.8}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 3.4, half-extent-y: 0.1, half-extent-z: 4.4}}
+      - {type: weight3d, props: {made-of: "oak 22 mm, concrete"}}
+  - name: Ceiling
+    guid: ab000000-0000-4000-8000-000000000007
+    transform: {location: [0, 2.7, -1.4]}
+    visual: {kind: primitive, primitive: cube, material: wall.texture.yaml, params: {size_x: 6.8, size_y: 0.2, size_z: 8.8}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 3.4, half-extent-y: 0.1, half-extent-z: 4.4}}
+      - {type: weight3d, props: {made-of: "plaster 15 mm, pine"}}
+  - name: North wall
+    guid: ab000000-0000-4000-8000-000000000008
+    transform: {location: [-1, 1.3, -2.62]}
+    visual: {kind: primitive, primitive: cube, material: wall.texture.yaml, params: {size_x: 4.4, size_y: 2.6, size_z: 0.24}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 2.2, half-extent-y: 1.3, half-extent-z: 0.12}}
+      - {type: weight3d, props: {made-of: "plaster 12 mm, brick"}}
+  - name: North wall by the door
+    guid: ab000000-0000-4000-8000-000000000009
+    transform: {location: [2.6, 1.3, -2.62]}
+    visual: {kind: primitive, primitive: cube, material: wall.texture.yaml, params: {size_x: 1, size_y: 2.6, size_z: 0.24}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.5, half-extent-y: 1.3, half-extent-z: 0.12}}
+      - {type: weight3d, props: {made-of: "plaster 12 mm, brick"}}
+  - name: North wall over the door
+    guid: ab000000-0000-4000-8000-00000000000a
+    transform: {location: [1.65, 2.325, -2.62]}
+    visual: {kind: primitive, primitive: cube, material: wall.texture.yaml, params: {size_x: 0.9, size_y: 0.55, size_z: 0.24}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.45, half-extent-y: 0.275, half-extent-z: 0.12}}
+      - {type: weight3d, props: {made-of: "plaster 12 mm, brick"}}
+  - name: Door
+    guid: ab000000-0000-4000-8000-00000000000b
+    transform: {location: [1.65, 1.025, -2.62]}
+    visual: {kind: primitive, primitive: cube, material: door.texture.yaml, params: {size_x: 0.9, size_y: 2.05, size_z: 0.04}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.45, half-extent-y: 1.025, half-extent-z: 0.02}}
+      - {type: weight3d, props: {made-of: "pine"}}
+  - name: South wall
+    guid: ab000000-0000-4000-8000-00000000000c
+    transform: {location: [0, 1.3, 2.72]}
+    visual: {kind: primitive, primitive: cube, material: wall.texture.yaml, params: {size_x: 6.8, size_y: 2.6, size_z: 0.24}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 3.4, half-extent-y: 1.3, half-extent-z: 0.12}}
+      - {type: weight3d, props: {made-of: "plaster 12 mm, brick"}}
+  - name: West wall
+    guid: ab000000-0000-4000-8000-00000000000d
+    transform: {location: [-3.2, 1.3, -1.4]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 0.2, size_y: 2.6, size_z: 8}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 1.3, half-extent-z: 4}}
+      - {type: weight3d, props: {made-of: "brick"}}
+  - name: East wall below
+    guid: ab000000-0000-4000-8000-00000000000e
+    transform: {location: [3.22, 0.45, -1.4]}
+    visual: {kind: primitive, primitive: cube, material: wall.texture.yaml, params: {size_x: 0.24, size_y: 0.9, size_z: 8}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.12, half-extent-y: 0.45, half-extent-z: 4}}
+      - {type: weight3d, props: {made-of: "plaster 12 mm, brick"}}
+  - name: East wall above
+    guid: ab000000-0000-4000-8000-00000000000f
+    transform: {location: [3.22, 2.35, -1.4]}
+    visual: {kind: primitive, primitive: cube, material: wall.texture.yaml, params: {size_x: 0.24, size_y: 0.5, size_z: 8}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.12, half-extent-y: 0.25, half-extent-z: 4}}
+      - {type: weight3d, props: {made-of: "plaster 12 mm, brick"}}
+  - name: East wall right
+    guid: ab000000-0000-4000-8000-000000000010
+    transform: {location: [3.22, 1.5, 1.6]}
+    visual: {kind: primitive, primitive: cube, material: wall.texture.yaml, params: {size_x: 0.24, size_y: 1.2, size_z: 2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.12, half-extent-y: 0.6, half-extent-z: 1}}
+      - {type: weight3d, props: {made-of: "plaster 12 mm, brick"}}
+  - name: East wall left
+    guid: ab000000-0000-4000-8000-000000000011
+    transform: {location: [3.22, 1.5, -3]}
+    visual: {kind: primitive, primitive: cube, material: wall.texture.yaml, params: {size_x: 0.24, size_y: 1.2, size_z: 4.8}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.12, half-extent-y: 0.6, half-extent-z: 2.4}}
+      - {type: weight3d, props: {made-of: "plaster 12 mm, brick"}}
+  - name: Window
+    guid: ab000000-0000-4000-8000-000000000012
+    transform: {location: [3.22, 1.5, 0]}
+    visual: {kind: primitive, primitive: cube, material: ../failure/pane.rmat, params: {size_x: 0.006, size_y: 1.2, size_z: 1.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.003, half-extent-y: 0.6, half-extent-z: 0.6}}
+      - {type: weight3d, props: {made-of: "window-glass"}}
+  # what is seen through it
+  - name: Hedge
+    guid: ab000000-0000-4000-8000-000000000028
+    transform: {location: [6.2, 1.2, 0]}
+    visual: {kind: primitive, primitive: cube, material: hedge.rmat, params: {size_x: 0.6, size_y: 3.4, size_z: 9}}
+  - name: Far wall
+    guid: ab000000-0000-4000-8000-000000000013
+    transform: {location: [0, 1.3, -5.7]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 6.8, size_y: 2.6, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 3.4, half-extent-y: 1.3, half-extent-z: 0.1}}
+      - {type: weight3d, props: {made-of: "brick"}}
+  # --- what stands in it
+  - name: Wardrobe
+    guid: ab000000-0000-4000-8000-000000000014
+    transform: {location: [-2.1, 0.95, -2.0]}
+    visual: {kind: primitive, primitive: cube, material: wardrobe.texture.yaml, params: {size_x: 1, size_y: 1.9, size_z: 0.5}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.5, half-extent-y: 0.95, half-extent-z: 0.25}}
+      - {type: weight3d, props: {made-of: "pine 18 mm"}}
+  - name: Locker
+    guid: ab000000-0000-4000-8000-000000000015
+    transform: {location: [-0.95, 0.9, -2.2]}
+    visual: {kind: primitive, primitive: cube, material: locker.rmat, params: {size_x: 0.5, size_y: 1.8, size_z: 0.45}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.9, half-extent-z: 0.225}}
+      - {type: weight3d, props: {made-of: "mild-steel 1 mm"}}
+  - name: Towel
+    guid: ab000000-0000-4000-8000-000000000016
+    transform: {location: [0.15, 1.85, -2.40]}
+    components:
+      - {type: cloth3d, props: {width: 0.6, height: 1.0, columns: 19, rows: 31, pin-edges: top, bend-compliance: 0.02, damping: 1.5, color-r: 0.28, color-g: 0.42, color-b: 0.66}}
+      - {type: condition3d, props: {spots: 4096}}
+      - {type: weight3d, props: {made-of: "cotton 0.9 mm"}}
+  - name: Towel rail
+    guid: ab000000-0000-4000-8000-000000000022
+    transform: {location: [0.45, 1.855, -2.40]}
+    visual: {kind: primitive, primitive: cube, material: locker.rmat, params: {size_x: 0.72, size_y: 0.02, size_z: 0.02}}
+  # a cloth in a frame that stands in the room: one can go round it
+  - name: Sheet
+    guid: ab000000-0000-4000-8000-000000000023
+    transform: {location: [2.35, 1.4, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: towel.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.002}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.25, half-extent-z: 0.001}}
+      - {type: weight3d, props: {made-of: "cotton"}}
+  - name: Frame left
+    guid: ab000000-0000-4000-8000-000000000024
+    transform: {location: [2.085, 0.84, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: frame.rmat, params: {size_x: 0.03, size_y: 1.68, size_z: 0.03}}
+  - name: Frame right
+    guid: ab000000-0000-4000-8000-000000000025
+    transform: {location: [2.615, 0.84, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: frame.rmat, params: {size_x: 0.03, size_y: 1.68, size_z: 0.03}}
+  - name: Frame top
+    guid: ab000000-0000-4000-8000-000000000026
+    transform: {location: [2.35, 1.665, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: frame.rmat, params: {size_x: 0.5, size_y: 0.03, size_z: 0.03}}
+  - name: Frame below
+    guid: ab000000-0000-4000-8000-000000000027
+    transform: {location: [2.35, 1.135, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: frame.rmat, params: {size_x: 0.5, size_y: 0.03, size_z: 0.03}}
+  - name: Dry crate
+    guid: ab000000-0000-4000-8000-000000000017
+    transform: {location: [-0.55, 0.25, 0.2]}
+    visual: {kind: primitive, primitive: cube, material: crate.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.5}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.25, half-extent-z: 0.25}}
+      - {type: condition3d, props: {spots: 8192}}
+      - {type: weight3d, props: {made-of: "pine 15 mm"}}
+  - name: Wet crate
+    guid: ab000000-0000-4000-8000-000000000018
+    transform: {location: [0.55, 0.25, 0.2]}
+    visual: {kind: primitive, primitive: cube, material: crate.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.5}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.25, half-extent-z: 0.25}}
+      - {type: condition3d, props: {spots: 8192}}
+      - {type: weight3d, props: {made-of: "pine 15 mm"}}
+  - name: Bricks
+    guid: ab000000-0000-4000-8000-000000000019
+    transform: {location: [1.6, 0.2, 0.2]}
+    visual: {kind: primitive, primitive: cube, material: brick-small.texture.yaml, params: {size_x: 0.5, size_y: 0.4, size_z: 0.5}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.2, half-extent-z: 0.25}}
+      - {type: weight3d, props: {made-of: "brick"}}
+  # --- what is let fall
+  - name: Falling crate
+    guid: ab000000-0000-4000-8000-00000000001a
+    transform: {location: [-1.6, 1.175, 1.5]}
+    visual: {kind: primitive, primitive: cube, material: crate.texture.yaml, params: {size_x: 0.35, size_y: 0.35, size_z: 0.35}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.175, half-extent-y: 0.175, half-extent-z: 0.175}}
+      - {type: weight3d, props: {made-of: "pine 12 mm"}}
+  - name: Falling tin
+    guid: ab000000-0000-4000-8000-00000000001b
+    transform: {location: [-0.9, 1.15, 1.5]}
+    visual: {kind: primitive, primitive: cube, material: locker.rmat, params: {size_x: 0.3, size_y: 0.3, size_z: 0.3}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.15, half-extent-y: 0.15, half-extent-z: 0.15}}
+      - {type: weight3d, props: {made-of: "mild-steel 0.8 mm"}}
+  - name: Falling brick
+    guid: ab000000-0000-4000-8000-00000000001c
+    transform: {location: [-0.3, 1.0355, 1.5]}
+    visual: {kind: primitive, primitive: cube, material: clay.rmat, params: {size_x: 0.24, size_y: 0.071, size_z: 0.115}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.12, half-extent-y: 0.0355, half-extent-z: 0.0575}}
+      - {type: weight3d, props: {made-of: "brick"}}
+  - name: Falling marble
+    guid: ab000000-0000-4000-8000-00000000001d
+    transform: {location: [0.3, 1.04, 1.5]}
+    visual: {kind: primitive, primitive: uv_sphere, material: ../failure/pane.rmat, params: {radius: 0.04}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: sphere, radius: 0.04}}
+      - {type: weight3d, props: {made-of: "window-glass"}}
+  - name: Falling ball
+    guid: ab000000-0000-4000-8000-00000000001e
+    transform: {location: [0.8, 1.05, 1.5]}
+    visual: {kind: primitive, primitive: uv_sphere, material: ../failure/rubber.rmat, params: {radius: 0.05}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: sphere, radius: 0.05}}
+      - {type: weight3d, props: {made-of: "rubber"}}
+  - name: Falling pillow
+    guid: ab000000-0000-4000-8000-00000000001f
+    transform: {location: [1.5, 1.07, 1.5]}
+    visual: {kind: primitive, primitive: cube, material: towel.rmat, params: {size_x: 0.5, size_y: 0.14, size_z: 0.4}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.07, half-extent-z: 0.2}}
+      - {type: weight3d, props: {made-of: "cotton 1 mm, down"}}
+  # --- where water can be thrown
+  - name: Water
+    guid: ab000000-0000-4000-8000-000000000020
+    transform: {location: [0.75, 1.1, -0.75]}
+    components:
+      - {type: liquid-particles3d, props: {size-x: 1.5, size-y: 2.2, size-z: 3.6, cell: 0.04, max-particles: 60000}}
+  # --- the pistol: a slow bullet of 8 g, and no bang
+  - name: Gun
+    guid: ab000000-0000-4000-8000-000000000021
+    transform: {location: [0, 1.4, 2.4]}
+    components:
+      - {type: air-gun3d, props: {profile: pistol-9mm-suppressed, spread: 0, damage: 0, flash: false, max-casings: 0, range: 12}}

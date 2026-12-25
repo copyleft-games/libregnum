@@ -43,6 +43,17 @@ _lrg_make_know_parts (void)
 		{ "bending", "pressed", "1", 1.0, "wood, foam and cardboard crumple when pressed; 0: they bear as much as when pulled" },
 		{ "bending", "locked", "1", 1.0, "the skin of tempered glass is pressed together; 0: it is as weak as its scratches" },
 		{ "change", "warms-air", "1", 1.0, "share of its heat, steam and gas that goes into the air of the level" },
+		{ "soaking", "wets-air", "1", 1.0, "share of what dries, and of what dripped and dries, that is in the air of the room from then on" },
+		{ "soaking", "everything", "1", 1.0, "above 0: things take up water also without a condition3d, when they say what they are made of" },
+		{ "decay", "everything", "1", 1.0, "above 0: things rust and rot also without a condition3d, when they say what they are made of" },
+		/* set by ear: nobody was found who measured it.  A light box is then at the upper end of
+		 * what machines send out of a blow, 1e-8 to 1e-3 of its energy (Cuschieri and Richards,
+		 * On the prediction of impact noise IV, J. Sound Vib. 86, 1983) */
+		{ "impacts", "into-boards", "1", 0.004, "share of what a blow leaves in a box that makes its boards swing; the rest crushes edges and rubs in joints (a guess)" },
+		{ "heat", "spreads", "1", 1.0, "how fast flames creep over what a level says is made of something, by how fast they do" },
+		{ "soaking", "shows", "1", 0.0, "what is wet and dirty looks so, as strongly as this; off until it is said" },
+		{ "decay", "shows", "1", 0.0, "what is rusty looks so; off until it is said" },
+		{ "heat", "shows", "1", 0.0, "what is charred looks so; off until it is said" },
 		{ "loose", "angle", "1", 1.0, "how steep sand and snow stand, by what their material says" },
 		{ "loose", "bearing", "1", 1.0, "how hard sand and snow are to press in" }
 	};

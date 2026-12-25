@@ -18,6 +18,7 @@
 #include <math.h>
 #include <string.h>
 #include <raylib.h>
+#include <rlgl.h>
 
 #include "lrg-cloth-component.h"
 #include "../lrg-entity3d.h"
@@ -25,6 +26,8 @@
 #include "../../animation/lrg-skeleton.h"
 #include "../../core/lrg-math3d.h"
 #include "../../graphics/lrg-gpu-thread-private.h"
+#include "../../physics/lrg-cloth.h"
+#include "../../substance/lrg-condition-look.h"
 #include "../../substance/lrg-weight-component-private.h"
 
 #define GRID_MAX (256u)
@@ -75,6 +78,8 @@ struct _LrgClothComponent
 	gboolean          placed;        /* the cloth was reset at the entity once */
 	guint64           sim_version;   /* steps taken */
 	guint64           mesh_version;  /* steps streamed into the mesh */
+	guint             tint_wait;     /* pictures until its condition is looked at again */
+	gboolean          tinted;        /* the corners of the mesh are not all white */
 };
 
 enum
@@ -278,6 +283,54 @@ lrg_cloth_component_fixed_update (LrgComponent *component,
 	self->sim_version++;
 }
 
+/* Wet, dirty and charred cloth looks so by corner, when the condition3d beside it is
+ * shown.  A few times a second: water does not run faster in cloth. */
+static void
+tint (LrgClothComponent *self,
+      LrgEntity3D       *entity)
+{
+	LrgComponent *condition = lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT);
+	Mesh         *mesh = grl_mesh_get_handle (self->mesh);
+	const gfloat *m;
+	gboolean      any = FALSE;
+	guint         c;
+	guint         r;
+
+	if (mesh->colors == NULL || mesh->vertexCount != (int) (self->columns * self->rows) || (condition == NULL && !self->tinted))
+		return;
+	if (self->tint_wait > 0)
+	{
+		self->tint_wait--;
+		return;
+	}
+	self->tint_wait = 11;
+	m = lrg_entity3d_peek_world_matrix (entity);
+	for (r = 0; r < self->rows; r++)
+		for (c = 0; c < self->columns; c++)
+		{
+			const gfloat     at[2] = { self->f[F_WIDTH] * c / (gfloat) (self->columns - 1), -self->f[F_HEIGHT] * r / (gfloat) (self->rows - 1) };
+			const gfloat     place[3] = { m[0] * at[0] + m[4] * at[1] + m[12], m[1] * at[0] + m[5] * at[1] + m[13], m[2] * at[0] + m[6] * at[1] + m[14] };
+			guint8          *out = mesh->colors + 4 * (r * self->columns + c);
+			LrgConditionLook look;
+			guint            k;
+
+			if (condition == NULL || !lrg_condition_component_look_at (LRG_CONDITION_COMPONENT (condition), place, &look))
+				look.color[3] = 0.0f;
+			any = any || look.color[3] > 0.004f;
+			for (k = 0; k < 3; k++)
+			{
+				/* what is over it, as a share of its own colour */
+				const gfloat own = MAX (self->f[F_COLOR_R + k], 0.02f);
+				const gfloat by = look.color[3] > 0.0f ? 1.0f - look.color[3] + look.color[3] * look.color[k] / own : 1.0f;
+
+				out[k] = (guint8) (CLAMP (by, 0.0f, 1.0f) * 255.0f + 0.5f);
+			}
+		}
+	if (any || self->tinted)
+		UpdateMeshBuffer (*mesh, RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR, mesh->colors, 4 * mesh->vertexCount, 0);
+	self->tinted = any;
+}
+
 static void
 lrg_cloth_component_collect_render (LrgComponent  *component,
                                     LrgRenderList *list)
@@ -308,6 +361,9 @@ lrg_cloth_component_collect_render (LrgComponent  *component,
 		lrg_cloth_update_mesh (self->cloth, self->mesh);
 		self->mesh_version = self->sim_version;
 	}
+
+	if (self->mesh != NULL)
+		tint (self, entity);
 
 	lrg_render_item_init_for_entity (&item, entity, component);
 	item.kind = LRG_RENDER_ITEM_MESH;

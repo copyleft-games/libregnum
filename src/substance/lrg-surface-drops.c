@@ -193,6 +193,7 @@ struct _LrgSurfaceDrops
 	guint16     *joints;
 	gfloat      *weights;
 	gfloat      *guides;       /* 4 a point */
+	gboolean     soaked_shown; /* somebody else shows what is in the material */
 
 	/* and as it is used: every point once */
 	guint        n_points;
@@ -4671,6 +4672,13 @@ _lrg_surface_drops_get_serial (LrgSurfaceDrops *self)
 	return self->serial;
 }
 
+void
+_lrg_surface_drops_set_soaked_shown (LrgSurfaceDrops *self,
+                                     gboolean         shown)
+{
+	self->soaked_shown = shown;
+}
+
 guint
 _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
                                  GArray          *out)
@@ -4754,7 +4762,7 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 		/* a hundredth of a micron is not seen */
 		if (self->film[t[0]] + self->film[t[1]] + self->film[t[2]] < 1e-8 * (self->area[t[0]] + self->area[t[1]] + self->area[t[2]]) &&
 		    (!dewed || thick[t[0]] + thick[t[1]] + thick[t[2]] < 1e-7f) &&
-		    shine[t[0] * 2] + shine[t[1] * 2] + shine[t[2] * 2] <= 0.0f && self->soaked[t[0]] + self->soaked[t[1]] + self->soaked[t[2]] <= 0.0f &&
+		    shine[t[0] * 2] + shine[t[1] * 2] + shine[t[2] * 2] <= 0.0f && (self->soaked_shown || self->soaked[t[0]] + self->soaked[t[1]] + self->soaked[t[2]] <= 0.0f) &&
 		    self->crust[t[0]] + self->crust[t[1]] + self->crust[t[2]] <= 0.0)
 			continue;
 		for (k = 0; k < 3; k++)
@@ -4768,7 +4776,7 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 			v.thick = thick[p];
 			v.fog = fog[p];
 			v.stain = (gfloat) ((self->stain[p] + self->crust[p]) / self->area[p]);
-			v.soaked = self->capacity > 0.0 ? MIN (self->soaked[p] / (gfloat) self->capacity, 1.0f) : 0.0f;
+			v.soaked = self->capacity > 0.0 && !self->soaked_shown ? MIN (self->soaked[p] / (gfloat) self->capacity, 1.0f) : 0.0f;
 			v.cover = MIN (shine[p * 2], 1.0f);
 			v.bead = shine[p * 2] > 0.0f ? shine[p * 2 + 1] / shine[p * 2] : 0.0f;
 			g_array_append_val (out, v);

@@ -35,6 +35,7 @@
 
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_CORE
 #include "../lrg-log.h"
+#include "../substance/lrg-made-of-private.h"
 
 /* The lattice is a hair off the round numbers levels are built with, so that
  * no point lies on a surface and no line on an edge.  In cells. */
@@ -776,6 +777,16 @@ read_blocks (LrgAirGrid *self,
 	{
 		g_autoptr(LrgAirMaterial) guess
 			= lrg_air_material_new_guess (lrg_voxel_block_registry_get_name (registry, (guint16) i));
+		g_autoptr(LrgMadeOf)      sounds = _lrg_made_of_find_block (shape->voxels, (guint16) i, "sound");
+		g_autoptr(LrgMadeOf)      warms = _lrg_made_of_find_block (shape->voxels, (guint16) i, "heat");
+
+		if (sounds != NULL || warms != NULL)
+		{
+			LrgAirMaterial *made = lrg_made_of_make_air_material (sounds != NULL ? sounds : warms, guess, sounds != NULL, warms != NULL);
+
+			g_object_unref (guess);
+			guess = made;
+		}
 
 		shape->block_materials[i] = (guint8) lrg_air_grid_add_material (self, guess);
 	}

@@ -704,6 +704,7 @@
 #include "substance/lrg-condition.h"
 #include "substance/lrg-condition-store.h"
 #include "substance/lrg-condition-component.h"
+#include "substance/lrg-condition-look.h"
 #include "depth/lrg-sea-column.h"
 #include "depth/lrg-depth-ears.h"
 #include "depth/lrg-hull-wall.h"
@@ -736,6 +737,7 @@
 #include "substance/lrg-change-component.h"
 #include "substance/lrg-heap-component.h"
 #include "substance/lrg-substance-bridge.h"
+#include "substance/lrg-made-of.h"
 
 /* Substance: what things are made of, and what happens to them */
 #include "substance/lrg-failure-settings.h"

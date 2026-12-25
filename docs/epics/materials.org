@@ -114,7 +114,7 @@ typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
 |-------+----------|
 | 0 Memory (go or no-go) | How much state a spot, a thing, a level and a city can keep, near and far, saved and sent, in bytes and microseconds |
 | 1 Description and library | =LrgSubstance=, files, =based-on=, curves, guesses, own properties, pairs of materials; about 120 materials with sources |
-| 1b Weight | Done on =materials/weight2=: [[file:../modules/substance/weight.org][weight]]: bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch; how far things bounce back is too little for most materials ([[file:../modules/substance/weight.org::#weight-limits][limits]]) |
+| 1b Weight | Done on =materials/weight2=: [[file:../modules/substance/weight.org][weight]]: bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch |
 | 2 What happens | From material, thickness and load to bend, dent, crack, shatter, chip, tear, buckle, melt or char: one answer for bullets, pressure, blasts, blows and heat |
 | 3 Everybody reads it | Destruction, fire, sound, impacts, hulls, panes, bodies, voxels: old descriptions filled from the new one on request |
 | 5 Time and heat | Rust, rot, brittle plastic, frost; melting, charring, ash and slag; paint and oil that protect |
@@ -130,13 +130,13 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 |-------+-------|
 | 0 Memory | Done 2026-12-24: go, with limits. A thing 84 bytes, what is remembered of one some 100 to 1300, a town of 20000 things 2.6 MB and 0.1 ms a frame, a day of play 0.18 MB saved, 1.2 kB/s for each of 16 players; off until switched on ([[file:../modules/substance/condition.org][numbers, limits and what was rejected]]) |
 | 1 Description and library | Done on =materials/library= 2026-12-24: some 130 materials, pairs, bridge, panel, switches for all parts; gaps [[#materials-phase-1][below]] |
-| 1b Weight | Done on =materials/weight2=: [[file:../modules/substance/weight.org][weight]]: bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch; how far things bounce back is too little for most materials ([[file:../modules/substance/weight.org::#weight-limits][limits]]) |
+| 1b Weight | Done on =materials/weight2=: [[file:../modules/substance/weight.org][weight]]: bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch |
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
-| 4 Condition | Soaking, running, standing, spreading, sinking and drying, poses, rust under paint and its streaks, by the parts =soaking= and =decay=, done on =materials/state= 2026-12-25. Beads and liquids that cling: [[file:../modules/substance/drops.org][drops.org]], [[file:../modules/liquid/particles.org::#liquid-particles-cling][particles.org]] (=materials/drops2=, part =drops=): joined with condition, library, weight and particles, done 2026-12-25 |
+| 4 Condition | Soaking, running, standing, spreading, sinking and drying, poses, rust under paint and its streaks, by the parts =soaking= and =decay=, done on =materials/state= 2026-12-25; seen when =shows= says so ([[file:../modules/substance/takes.org::#takes-look][what it looks like]], =materials/bridge=). Beads and liquids that cling: [[file:../modules/substance/drops.org][drops.org]], [[file:../modules/liquid/particles.org::#liquid-particles-cling][particles.org]] (=materials/drops2=, part =drops=): joined with condition, library, weight and particles, done 2026-12-25 |
 | 5 Time and heat | Built on =materials/time2=: laws, heat, joins, settings, films; what is guessed is on the pages ([[file:../modules/substance/ageing.org][years]], [[file:../modules/substance/heating.org][heat]]) |
 | 6 Direction, joints, change | [[file:../modules/substance/grain.org][Grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]]: a first piece (=materials/make2=); joined with the library, with weight and with conditions |
 | Wounds and blood | Built on =materials/wound= 2026-12-25: [[file:../modules/substance/wounds.org][wounds.org]], films by =examples/wound= |
-| 3 | Not begun |
+| 3 Everybody reads it | Done on =materials/bridge= 2026-12-25: [[file:../modules/substance/takes.org][what a module takes]]; open: procgen, 2D, cloth that gets holes, things that burn away |
 | 7 Tools and proof | [[file:../modules/substance/bench.org][The test bench]] in the editor, on the command line, from scripts and tests; values, curves, guesses, charts and all switches in one place; five measured curves (=materials/bench=, 2026-12-25). Sections bend by real laws for rubber, wood and tempered glass when asked to ([[file:../modules/substance/grain.org::#substance-section-laws][laws]]). Open: network rules, the showcase, more measured curves |
 
 * Phase 1, as it is
@@ -146,7 +146,6 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 [[file:../modules/substance/index.org][The module]]: =LrgSubstance=, =LrgSubstanceLibrary=, =LrgSubstancePair=, a registry of properties, [[file:../modules/substance/library.org][some 130 materials]] (three numbers in five with a source, the others marked as guesses), [[file:../modules/substance/pairs.org][pairs]], a bridge to the older descriptions with [[file:../modules/substance/differences.org][a table of how far they are apart]], a panel in the editor.
 
 Left open, on purpose:
-- No module reads a substance by itself; no level names one for a body, a wall or a pane yet (phase 3). The solver of bodies still combines two numbers instead of asking a pair.
 - Energies of =LrgDestructionMaterial= from the bridge want a look in play before anything goes over.
 - The panel shows and copies; sliders and tests are on [[file:../modules/substance/bench.org][the test bench]].
 - Layers of different stuff in one wall (padded cloth, plaster on brick) and what they weigh together are the thing's, not the material's: phases 4 and 6.

@@ -66,7 +66,7 @@ Factors: =strength= (what things bear, by what they really bear), =splinter-amou
 =failure-panel3d= stands on an entity one can see.
 
 - *A panel* is a cube some two and a half times as wide as it is thick, or more. =made-of= names a [[file:library.org][material]] or its layers from the front (where its thin axis points) to the back: ="plaster 12 mm, brick, air 40 mm, mineral-wool 60 mm"=; who says no thickness fills the rest. Each layer has scars of its own and meets what the one before let through; one that lies on another is held by it.
-- *Any other shape*: spheres, posts, crates, meshes made in code, =.obj= and glTF files. ="mild-steel 1 mm"= is a barrel with nothing in it, and a bullet makes two holes; ="pine"= is solid. =wall= says it for a mesh whose words do not. Textures inside a glTF file are lost with the first scar: give the renderer a material.
+- *Any other shape*: spheres, posts, crates, meshes made in code, =.obj= and glTF files. ="mild-steel 1 mm"= is a barrel with nothing in it, and a bullet makes two holes; ="pine"= is solid. =wall= says it for a mesh whose words do not. A glTF thing keeps the pictures, colours and parts inside its file.
 - Without =made-of= the =weight3d= of the entity says it, whose layers go from the outside in and so come on both sides. Temperature, wetness and what rust and fire took come from there too: cold steel parts, wet wood is weaker. What breaks off is weighed no longer.
 - =numbers= overrules single values.
 
@@ -152,6 +152,11 @@ An =LrgFailureMark= for each layer: which way it gave, limit speed, depth, holes
 | =cloth-curve-power= | 0.146 | the same, its power |
 | =cloth-point= | 0.7 | how much less cloth stops a point (a guess) |
 | =thread-by-cloth= | 2.5 | strength of a thread by that of its cloth, by weight: half lie along, a fifth goes in weaving (a guess) |
+| =cloth-reach= | 1.0 | calibres of a thread to each side that a fast bullet stretches until it breaks (a guess) |
+| =bone-strength= | 0.94 | what compact bone bears of a bullet, by its compressive strength (from the law in Di Mizio et al. 2012) |
+| =bone-breaks-in= | 60 | m/s below which nothing gets into bone (the same; Griffiths and Clasper have 61) |
+| =bone-drag= | 0.3 | how much of the push of what is thrown aside a bullet feels in bone (fitted to pig ribs, PMC7295711) |
+| =bone-bevel= | 1.0 | how much wider bone breaks out behind on each side, by its thickness (a guess) |
 | =rubber-closes= | 1.1 | how much of a hole what stretches takes back (a guess) |
 | =rubber-cut= | 0.6 | length of the cut that stays in rubber, in calibres (a guess) |
 | =glass-crushed= | 0.5 | what broken glass bears, by whole glass (after Osnes et al. 2021) |
@@ -254,6 +259,8 @@ Fitted: wood to balls of steel in cross-laminated spruce and pine (Sanborn et al
 
 *Not known, or not right*:
 - Near its limit a bullet comes out of steel slower than UFC says (157 for 201 m/s behind 3 mm): there some 5 % more limit is a quarter less speed. The one measurement for 2 mm is slower still than that rule.
+- /Bone/ goes by the law of forensic medicine, P = 0.44 G (V - 60)^2 / (100 C^2) mm with grams, m/s and millimetres. The abstract it is from (Di Mizio and others, AAFS 2012) has C without the square, where it is no length; with it bone bears 145 MPa, as when it is pressed. What a fast bullet pays for what it throws aside is fitted to steel balls through pig ribs whose shells nobody measured (taken as a kilogram a litre through the whole rib, a guess). Nothing is known here of a bullet that was measured before and after compact bone of a known thickness: 9 mm at 360 m/s leaves 7.5 mm with 302 m/s, and that is a reckoning. Marrow and spongy bone want layers of their own.
+- /Cloth/ stops a bullet by Cunniff's rule, whose curve is fitted to aramid. A faster one breaks each thread where it hits, once its speed is above that at which the thread is stretched too far at once (Smith, McCrackin and Schiefer 1958: 2 e \sqrt{e (1 + e)} - e^{2} times the square of the speed of sound in it), and pays for the threads and for the patch it takes along: 9 mm at 360 m/s loses 2 J in a shirt, 6 in jeans, 13 in cotton of 1.1 kg/m^{2}. The patch is mechanics, the threads a guess; no measurement for cotton or wool was found.
 - No measurement was found for 9 mm on plain glass or rubber, for brick, or for bread, down, gold and the like: those are laws made for other things.
 - Sand stops a bullet a quarter too late. Snow, mud and clay are guesses.
 - A scar on a curved shape has no petals, and what broke out is measured from the plane that touches it there.

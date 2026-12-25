@@ -33,6 +33,11 @@ typedef struct
 G_GNUC_INTERNAL guint _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
                                                        GArray          *out);
 
+/* Whether somebody else draws what is in the material: the condition3d beside it, where it is
+ * shown (LrgConditionComponent:shows); films and beads stay the drops'. */
+G_GNUC_INTERNAL void  _lrg_surface_drops_set_soaked_shown (LrgSurfaceDrops *self,
+                                                           gboolean         shown);
+
 /* What remembers the thing a condition3d is on, NULL while nobody does; for the drops
  * beside it. */
 G_GNUC_INTERNAL LrgConditionStore *_lrg_condition_component_get_place (LrgConditionComponent  *self,

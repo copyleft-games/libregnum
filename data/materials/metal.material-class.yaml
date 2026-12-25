@@ -11,7 +11,7 @@ toughness: 60 MPa m^1/2
 hardness: { value: 1 GPa, rule: 2.9 * tensile-strength }
 fatigue-strength: = 0.4 * tensile-strength
 damping: 0.002
-bounce: 0.6
+bounce: 0.92      # hard steel on granite at 2 m/s; dents take more, which the law of touching knows
 friction: 0.45
 friction-wet: 0.35
 wear: 1e-4

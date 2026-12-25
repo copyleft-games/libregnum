@@ -4,9 +4,9 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Contact of two materials.  Blows: Hertz until the pressure in the middle is what
- * the softer one stands, then Thornton's elastic, perfectly plastic ball (J. Appl.
- * Mech. 64, 1997).  Rolling: Greenwood, Minshall and Tabor (Proc. R. Soc. A 259,
+ * Contact of two materials.  Blows: Hertz until the softer one yields, then the dent
+ * that hardens as it grows until it bears what a test of hardness finds (Johnson,
+ * Contact Mechanics, 1985, 6.3 and 11.4).  Rolling: Greenwood, Minshall and Tabor (Proc. R. Soc. A 259,
  * 1961).
  */
 
@@ -86,6 +86,8 @@ lrg_touch_side_init (LrgTouchSide *self,
 	/* six powers of ten in time lie between a test and a blow */
 	self->quick = lrg_layers_ask (layers, 0, "strength-by-decade", temperature, 0.0, 0.0);
 	self->quick = self->quick > 0.0 && isfinite (self->quick) ? 1.0 + 6.0 * self->quick : 1.0;
+	self->grain = lrg_layers_ask (layers, 0, "grain-stiffness", temperature, 0.0, 0.0);
+	self->grain = self->grain > 0.0 && self->grain < 1.0 ? self->grain : 1.0;
 	if (!isfinite (self->poisson))
 		self->poisson = 0.3;
 	if (!(self->friction >= 0.0) || !isfinite (self->friction))
@@ -116,7 +118,7 @@ lrg_touch_side_init (LrgTouchSide *self,
 static gdouble
 give (const LrgTouchSide *side)
 {
-	return side->stiffness > 0.0 ? (1.0 - side->poisson * side->poisson) / side->stiffness : 0.0;
+	return side->stiffness > 0.0 ? (1.0 - side->poisson * side->poisson) / (side->stiffness * (side->grain > 0.0 ? side->grain : 1.0)) : 0.0;
 }
 
 void
@@ -143,7 +145,6 @@ lrg_touch_init (LrgTouch           *self,
 	/* half a swing of something with that loss factor */
 	bounce = isnan (self->modulus) ? 0.0 : lrg_det_exp (-0.5 * G_PI * MIN (self->loss, 100.0));
 	self->bounce = bounce;
-	/* a measured one has marks and losses in it, so it is a limit and no factor */
 	self->most = 1.0;
 	if (ga >= gb && a->bounce >= 0.0)
 		self->most = MIN (a->bounce, 1.0);
@@ -170,21 +171,60 @@ lrg_touch_get_yield_speed (const LrgTouch *self,
 	return isnan (speed) ? INFINITY : speed;
 }
 
+/* What a dent leaves of a blow, by its speed over that at which the middle would bear the
+ * whole hardness (lrg_touch_get_yield_speed()): 2^-2, 2^-1.5 ... 2^18.  The pressure under
+ * the ball is 1.1 Y when the softer one first yields, inside, and rises with the logarithm
+ * of the width of the dent to its hardness, 2.8 Y, where E a / (Y R) is 40 (Johnson 1985,
+ * figure 6.20).  Work into the dent is pressure by what it holds, a^4 / 4R less what springs
+ * back; what is left is Hertz' energy, 3 F^2 / (10 a E).  All of that by its first dent is
+ * one curve for all materials: build it once more with those numbers to check it, which
+ * tests/test-weight-bodies.c does. */
+static gdouble
+left_by_dent (gdouble x)
+{
+	static const gdouble curve[] = {
+		1.0000, 0.9821, 0.9586, 0.9333, 0.9060, 0.8770, 0.8466, 0.8150, 0.7825, 0.7494,
+		0.7160, 0.6825, 0.6493, 0.6164, 0.5841, 0.5525, 0.5218, 0.4878, 0.4468, 0.4102,
+		0.3770, 0.3466, 0.3185, 0.2927, 0.2689, 0.2470, 0.2268, 0.2082, 0.1911, 0.1754,
+		0.1609, 0.1477, 0.1355, 0.1243, 0.1140, 0.1046, 0.0959, 0.0880, 0.0807, 0.0740,
+		0.0679
+	};
+	const guint n = G_N_ELEMENTS (curve);
+	gdouble     at;
+	guint       i;
+
+	if (!(x > 0.25))
+		return 1.0;
+	at = 2.0 * (lrg_det_log (MIN (x, 1e300)) / 0.69314718055994531 + 2.0);
+	/* from there on by the fourth root of the speed */
+	if (!(at < n - 1u))
+		return curve[n - 1u] * lrg_det_exp (-0.125 * 0.69314718055994531 * (at - (n - 1u)));
+	i = (guint) at;
+	return curve[i] + (at - i) * (curve[i + 1u] - curve[i]);
+}
+
+/* Pa: what is harder was seen to bounce without a dent when its bounce was measured, on
+ * granite at 2 m/s; the bounce of wood, plastic and rubber is that on concrete at 4 m/s, with
+ * the dents they had there */
+#define NO_DENTS 4e8
+/* what is as hard as a third of its stiffness springs back from any dent: rubber (a guess) */
+#define SPRINGS  0.3
+
 gdouble
 lrg_touch_get_restitution (const LrgTouch *self,
                            gdouble         speed,
                            gdouble         mass,
                            gdouble         radius)
 {
-	gdouble x;
-	gdouble e = 1.0;
+	gdouble e;
 
 	g_return_val_if_fail (self != NULL, 0.0);
 	if (!(speed > 0.0) || !isfinite (speed))
 		return MIN (self->bounce, self->most);
-	x = lrg_touch_get_yield_speed (self, mass, radius) / speed;
-	if (x < 1.0)
-		e = 1.4417 * sqrt (1.0 - x * x / 6.0) * sqrt (sqrt (x / (x + 2.0 * sqrt (1.2 - 0.2 * x * x))));
+	e = self->hardness > SPRINGS * self->modulus ? 1.0 : left_by_dent (speed / lrg_touch_get_yield_speed (self, mass, radius));
+	/* what was measured has the losses of the swing in it, and in what is soft its dents */
+	if (self->hardness >= NO_DENTS)
+		return CLAMP (e * MIN (self->bounce, self->most), 0.0, 1.0);
 	return CLAMP (e * self->bounce, 0.0, self->most);
 }
 
@@ -324,6 +364,7 @@ typedef struct
 	gdouble      temperature;
 	gdouble      scale[3];   /* friction, bounce, rolling of this one thing; 0: as all */
 	gboolean     scaled;
+	gfloat       typed[2];   /* friction, bounce that somebody typed in; NAN: nobody did */
 } Known;
 
 typedef struct
@@ -338,6 +379,7 @@ typedef struct
 	gdouble  mobility;       /* of those that are plates */
 	gdouble  soft[2];        /* m by (N/m2): what the two give by pressure; 0: hard */
 	gdouble  thin[2];        /* m: how thick those are */
+	gfloat   typed[2];       /* friction, bounce by hand, or NAN */
 } Pair;
 
 struct _LrgTouches
@@ -552,6 +594,9 @@ find_pair (LrgTouches *self,
 	set_scale (self, pair, ka, kb);
 	set_soft (pair, 0, ka);
 	set_soft (pair, 1, kb);
+	/* two that were typed go together as the solver has it */
+	pair->typed[0] = isnan (ka->typed[0]) ? kb->typed[0] : isnan (kb->typed[0]) ? ka->typed[0] : sqrtf (ka->typed[0] * kb->typed[0]);
+	pair->typed[1] = isnan (ka->typed[1]) ? kb->typed[1] : isnan (kb->typed[1]) ? ka->typed[1] : MAX (ka->typed[1], kb->typed[1]);
 	pair->mobility = (ka->plate ? lrg_touch_side_get_mobility (&ka->side, ka->thin) : 0.0) + (kb->plate ? lrg_touch_side_get_mobility (&kb->side, kb->thin) : 0.0);
 	curve = (ka->radius > 0.0 ? 1.0 / ka->radius : 0.0) + (kb->radius > 0.0 ? 1.0 / kb->radius : 0.0);
 	pair->radius = curve > 0.0 ? 1.0 / curve : 0.0;
@@ -592,6 +637,10 @@ say_pair (LrgDynamicsWorld *world,
 		if (p->mobility > 0.0)
 			pair->restitution *= (gfloat) lrg_touch_get_plate_loss (&p->touch, p->mobility, pair->closing_speed, ma > 0.0 && mb > 0.0 ? ma * mb / (ma + mb) : MAX (ma, mb), p->radius);
 	}
+	if (!isnan (p->typed[0]))
+		pair->friction = pair->friction_at_rest = p->typed[0];
+	if (!isnan (p->typed[1]))
+		pair->restitution = pair->closing_speed > rules->bounce_from ? p->typed[1] : 0.0f;
 	if (rules->sinking && (p->soft[0] > 0.0 || p->soft[1] > 0.0) && pair->load > 0.0f)
 	{
 		/* on a point it stands on as much as it has pressed down */
@@ -678,6 +727,21 @@ _lrg_touches_set_body_scale (LrgTouches        *self,
 	known->version = ++self->version;
 }
 
+void
+_lrg_touches_set_body_typed (LrgTouches *self,
+                             guint       body,
+                             gfloat      friction,
+                             gfloat      restitution)
+{
+	Known *known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (body));
+
+	if (known == NULL)
+		return;
+	known->typed[0] = friction;
+	known->typed[1] = restitution;
+	known->version = ++self->version;
+}
+
 static gboolean
 forget_pair (gpointer key,
              gpointer value,
@@ -709,6 +773,7 @@ lrg_touches_set_body (LrgTouches         *self,
 	}
 	known = g_new0 (Known, 1);
 	known->side = *side;
+	known->typed[0] = known->typed[1] = NAN;
 	known->version = ++self->version;
 	shape = lrg_dynamics_world_get_shape (self->world, body);
 	if (shape != NULL)
