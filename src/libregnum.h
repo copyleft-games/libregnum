@@ -579,6 +579,7 @@
 #include "world3d/components/lrg-animator-component3d.h"
 #include "world3d/components/lrg-sequence-component.h"
 #include "world3d/components/lrg-rigid-body-component.h"
+#include "world3d/components/lrg-ragdoll-component.h"
 #include "world3d/components/lrg-collider-component3d.h"
 #include "world3d/components/lrg-joint-component.h"
 #include "world3d/components/lrg-cloth-component.h"
@@ -729,6 +730,7 @@
 #include "substance/lrg-weight-component.h"
 #include "substance/lrg-weight-settings.h"
 #include "substance/lrg-pusher-component.h"
+#include "substance/lrg-shelf-component.h"
 #include "substance/lrg-weight-condition.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
@@ -1064,6 +1066,7 @@
 /* Vehicle module (Phase 2) */
 #include "vehicle/lrg-wheel.h"
 #include "vehicle/lrg-vehicle.h"
+#include "vehicle/lrg-vehicle-component.h"
 #include "vehicle/lrg-vehicle-controller.h"
 #include "vehicle/lrg-vehicle-camera.h"
 #include "vehicle/lrg-vehicle-audio.h"

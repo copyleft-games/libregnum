@@ -98,6 +98,9 @@
 #include "../substance/lrg-weight-component.h"
 #include "../substance/lrg-weight-settings.h"
 #include "../substance/lrg-pusher-component.h"
+#include "../substance/lrg-shelf-component.h"
+#include "../vehicle/lrg-vehicle-component.h"
+#include "../world3d/components/lrg-ragdoll-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
@@ -623,6 +626,9 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "weight3d",                  lrg_weight_component_get_type },
     { "weight-settings3d",         lrg_weight_settings_get_type },
     { "pusher3d",                  lrg_pusher_component_get_type },
+    { "shelf3d",                   lrg_shelf_component_get_type },
+    { "ragdoll3d",                 lrg_ragdoll_component_get_type },
+    { "vehicle3d",                 lrg_vehicle_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },

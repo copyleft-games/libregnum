@@ -25,6 +25,7 @@
 #include "../../animation/lrg-skeleton.h"
 #include "../../core/lrg-math3d.h"
 #include "../../graphics/lrg-gpu-thread-private.h"
+#include "../../substance/lrg-weight-component-private.h"
 
 #define GRID_MAX (256u)
 
@@ -171,8 +172,18 @@ lrg_cloth_pin_edges_get_type (void)
 static void
 apply_parameters (LrgClothComponent *self)
 {
-	gfloat wind[3] = { self->f[F_WIND_X], self->f[F_WIND_Y], self->f[F_WIND_Z] };
+	gfloat              wind[3] = { self->f[F_WIND_X], self->f[F_WIND_Y], self->f[F_WIND_Z] };
+	gfloat              density = self->f[F_DENSITY];
+	LrgWeightComponent *weight = _lrg_weight_component_of (lrg_component_get_entity (LRG_COMPONENT (self)));
 
+	/* what it is made of and how wet it is, when weight is on */
+	if (weight != NULL)
+	{
+		const gdouble told = _lrg_weight_component_get_area_mass (weight);
+
+		if (told > 0.0)
+			density = (gfloat) CLAMP (told, 0.0001, 1000.0);
+	}
 	g_object_set (self->cloth,
 	              "substeps", self->substeps,
 	              "bend-mode", self->bend_mode,
@@ -180,7 +191,7 @@ apply_parameters (LrgClothComponent *self)
 	              "drag", self->f[F_DRAG],
 	              "friction", self->f[F_FRICTION],
 	              "thickness", self->f[F_THICKNESS],
-	              "density", self->f[F_DENSITY],
+	              "density", density,
 	              "self-collision", self->self_collision,
 	              NULL);
 	lrg_cloth_set_compliance (self->cloth, self->f[F_STRETCH], self->f[F_SHEAR], self->f[F_BEND]);

@@ -568,6 +568,7 @@ PUBLIC_HEADERS := \
 	src/world3d/components/lrg-animator-component3d.h \
 	src/world3d/components/lrg-sequence-component.h \
 	src/world3d/components/lrg-rigid-body-component.h \
+	src/world3d/components/lrg-ragdoll-component.h \
 	src/world3d/components/lrg-collider-component3d.h \
 	src/world3d/components/lrg-joint-component.h \
 	src/world3d/components/lrg-cloth-component.h \
@@ -703,6 +704,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-weight-component.h \
 	src/substance/lrg-weight-settings.h \
 	src/substance/lrg-pusher-component.h \
+	src/substance/lrg-shelf-component.h \
 	src/substance/lrg-weight-condition.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
@@ -788,6 +790,7 @@ PUBLIC_HEADERS := \
 	src/building/lrg-building-ui.h \
 	src/vehicle/lrg-wheel.h \
 	src/vehicle/lrg-vehicle.h \
+	src/vehicle/lrg-vehicle-component.h \
 	src/vehicle/lrg-vehicle-controller.h \
 	src/vehicle/lrg-vehicle-camera.h \
 	src/vehicle/lrg-vehicle-audio.h \
@@ -1675,6 +1678,7 @@ SOURCES := \
 	src/world3d/lrg-level3d.c \
 	src/world3d/lrg-entity3d.c \
 	src/world3d/lrg-world3d.c \
+	src/world3d/lrg-world3d-presses.c \
 	src/world3d/lrg-world3d-renderer.c \
 	src/world3d/lrg-render-quality.c \
 	src/world3d/lrg-realtime.c \
@@ -1693,6 +1697,7 @@ SOURCES := \
 	src/world3d/components/lrg-animator-component3d.c \
 	src/world3d/components/lrg-sequence-component.c \
 	src/world3d/components/lrg-rigid-body-component.c \
+	src/world3d/components/lrg-ragdoll-component.c \
 	src/world3d/components/lrg-collider-component3d.c \
 	src/world3d/components/lrg-joint-component.c \
 	src/world3d/components/lrg-cloth-component.c \
@@ -1873,6 +1878,7 @@ SOURCES := \
 	src/substance/lrg-weight-component.c \
 	src/substance/lrg-weight-settings.c \
 	src/substance/lrg-pusher-component.c \
+	src/substance/lrg-shelf-component.c \
 	src/substance/lrg-weight-condition.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
@@ -1960,6 +1966,7 @@ SOURCES := \
 	src/building/lrg-building-ui.c \
 	src/vehicle/lrg-wheel.c \
 	src/vehicle/lrg-vehicle.c \
+	src/vehicle/lrg-vehicle-component.c \
 	src/vehicle/lrg-vehicle-controller.c \
 	src/vehicle/lrg-vehicle-camera.c \
 	src/vehicle/lrg-vehicle-audio.c \
