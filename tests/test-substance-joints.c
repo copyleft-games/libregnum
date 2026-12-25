@@ -457,6 +457,109 @@ test_structure (void)
 		g_object_unref (joints[i]);
 }
 
+/* ==== planks ==== */
+
+static LrgJoinedBeam *
+make_beam (const gchar *law,
+           guint        columns)
+{
+	LrgJoinedBeam          *beam = lrg_joined_beam_new (2.4, 0.145);
+	g_autoptr(LrgStuff)     pine = test_stuff ("pine", NULL);
+	g_autoptr(LrgFastening) fastening = law != NULL ? lrg_fastening_new (law) : NULL;
+	guint                   i;
+
+	if (g_strcmp0 (law, "nail") == 0)
+		lrg_fastening_set_number (fastening, "length", 0.08);
+	for (i = 0; i < 3; i++)
+		lrg_joined_beam_add_plank (beam, pine, 0.028);
+	lrg_joined_beam_set_fastening (beam, fastening, columns, 2);
+	return beam;
+}
+
+static LrgFasteningHold *
+hold_spring (const LrgFasteningCase *what,
+             gpointer                user_data)
+{
+	LrgFasteningHold *hold = lrg_fastening_hold_new ();
+
+	hold->shear = 4e4;
+	hold->shear_stiffness = 5e5;
+	return hold;
+}
+
+static void
+test_planks (void)
+{
+	const gdouble            ei = 11e9 * 0.145 * pow (0.028, 3.0) / 12.0;
+	const gdouble            ea = 11e9 * 0.145 * 0.028;
+	const gdouble            l = 2.4;
+	const gdouble            q = 200.0;
+	g_autoptr(LrgJoinedBeam) loose = make_beam (NULL, 0);
+	g_autoptr(LrgJoinedBeam) glued = make_beam ("glue", 48);
+	g_autoptr(LrgJoinedBeam) sprung = NULL;
+	gdouble                  gamma;
+	gdouble                  most[3];
+	guint                    b;
+
+	lrg_joined_beam_set_load (loose, 0.0, 0.5, 0.0, q);
+	lrg_joined_beam_set_load (glued, 0.0, 0.5, 0.0, q);
+	g_assert_cmpuint (lrg_joined_beam_step (loose, 0.0), ==, 0);
+	g_assert_cmpuint (lrg_joined_beam_step (glued, 0.0), ==, 0);
+	physics_check ("joints", "three loose planks of 28 mm over 2.4 m sag by", "5 q l4 / 384 (3 E I)", "mm", 1e3 * 5.0 * q * pow (l, 4.0) / (384.0 * 3.0 * ei),
+	               1e3 * lrg_joined_beam_get_deflection (loose, 0.5), 0.01);
+	physics_check ("joints", "glued", "a ninth of that", "mm", 1e3 * 5.0 * q * pow (l, 4.0) / (384.0 * 27.0 * ei), 1e3 * lrg_joined_beam_get_deflection (glued, 0.5), 0.02);
+	/* an edge load: P l3 / 48 E I */
+	lrg_joined_beam_set_load (loose, 300.0, 0.5, 0.0, 0.0);
+	lrg_joined_beam_step (loose, 0.0);
+	g_assert_cmpfloat_with_epsilon (lrg_joined_beam_get_deflection (loose, 0.5), 300.0 * pow (l, 3.0) / (48.0 * 3.0 * ei), 1e-5);
+	/* the ends of a loose stack are stepped: each plank turns for itself */
+	g_assert_cmpfloat (fabs (lrg_joined_beam_get_shift (loose, 2, 0.0)), <, 1e-6);
+
+	/* Eurocode 5, annex B, three layers with springs of 1 kN/mm each 5 cm: gamma =
+	 * 1 / (1 + pi2 E A s / (K l2)), E I = 3 E I0 + 2 gamma E A a2 */
+	lrg_fastening_register_law ("spring", hold_spring, NULL, NULL);
+	sprung = make_beam ("spring", 48);
+	lrg_joined_beam_set_load (sprung, 0.0, 0.5, 0.0, q);
+	lrg_joined_beam_step (sprung, 0.0);
+	gamma = 1.0 / (1.0 + G_PI * G_PI * ea * 0.05 / (1e6 * l * l));
+	physics_check ("joints", "planks held by springs", "Eurocode 5, annex B (Moehler)", "mm", 1e3 * 5.0 * q * pow (l, 4.0) / (384.0 * (3.0 * ei + 2.0 * gamma * ea * 0.028 * 0.028)),
+	               1e3 * lrg_joined_beam_get_deflection (sprung, 0.5), 0.02 * 1e3 * lrg_joined_beam_get_deflection (sprung, 0.5));
+
+	/* ever more on it, ten kilos a second */
+	for (b = 0; b < 3; b++)
+	{
+		g_autoptr(LrgJoinedBeam) beam = make_beam (b == 0 ? NULL : b == 1 ? "nail" : "glue", b == 2 ? 48 : 12);
+		const gfloat             at[3] = { 0.0f, 0.0f, 0.0f };
+		gdouble                  load = 0.0;
+		gdouble                  sag = 0.0;
+		guint                    sounds = 0;
+
+		while (lrg_joined_beam_get_broken (beam, NULL) < 3 && load < 5e4)
+		{
+			g_autoptr(LrgAirPulse) sound = NULL;
+
+			load += 9.81;
+			lrg_joined_beam_set_load (beam, load, 0.5, 0.1, 0.0);
+			lrg_joined_beam_step (beam, 0.1);
+			if (lrg_joined_beam_get_broken (beam, NULL) == 0)
+				sag = lrg_joined_beam_get_deflection (beam, 0.5);
+			sound = lrg_joined_beam_make_sound (beam, at, 0.0);
+			sounds += sound != NULL;
+		}
+		most[b] = load;
+		g_test_message ("%s: down at %.0f kg, bent by %.0f mm, %.0f %% of the joints left, %u sounds", b == 0 ? "loose" : b == 1 ? "nailed" : "glued", load / 9.81, 1e3 * sag,
+		                100.0 * lrg_joined_beam_get_left (beam), sounds);
+		g_assert_cmpuint (sounds, >, 0);
+		g_assert_true (lrg_joined_beam_plank_is_broken (beam, 0));
+	}
+	/* 50 MPa and somewhat more for a load of a second: 3 b h2 / 6 loose, b (3h)2 / 6
+	 * glued */
+	physics_check ("joints", "three loose planks break under", "4 x 3 s b h2 / 6 l", "kg", 1.1 * 4.0 * 3.0 * 50e6 * 0.145 * 0.028 * 0.028 / (6.0 * 2.35) / 9.81, most[0] / 9.81, 45.0);
+	g_assert_cmpfloat (most[1], >, 1.1 * most[0]);
+	g_assert_cmpfloat (most[2], >, 2.0 * most[0]);
+	g_assert_cmpfloat (most[2], >, 1.2 * most[1]);
+}
+
 /* ==== laws and files ==== */
 
 static LrgFasteningHold *
@@ -655,6 +758,7 @@ main (int   argc,
 	g_test_add_func ("/substance/joints/tears", test_tears);
 	g_test_add_func ("/substance/joints/structure", test_structure);
 	g_test_add_func ("/substance/joints/laws", test_laws);
+	g_test_add_func ("/substance/joints/planks", test_planks);
 	g_test_add_func ("/substance/joints/saved", test_saved);
 	g_test_add_func ("/substance/joints/extremes", test_extremes);
 	return g_test_run ();

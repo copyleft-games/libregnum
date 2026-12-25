@@ -430,10 +430,11 @@ test_brick (void)
 	g_autoptr(LrgChanging) good = thing ("brick", LRG_CHANGING_PLATE, 0.06, 12);
 	g_autoptr(LrgChanging) hasty = thing ("brick", LRG_CHANGING_PLATE, 0.06, 12);
 	g_autoptr(LrgChanging) wet = thing ("brick", LRG_CHANGING_PLATE, 0.06, 12);
+	g_autoptr(LrgStateBuffer) hot = lrg_state_buffer_new ();
 	LrgChangeAround        around;
 	gdouble                t;
 
-	/* a week in a shed, a day up, some hours at 1000 C, a day down */
+	/* two weeks in a shed, a day up, some hours at 1000 C, a day down */
 	lrg_change_around_init (&around);
 	around.film = 6.0;
 	around.vapour = 1600.0;
@@ -447,7 +448,9 @@ test_brick (void)
 		lrg_changing_step (good, &around, 2000.0);
 	}
 	lrg_changing_step (good, &around, 6.0 * 3600.0);
-	g_test_message ("fired: %.2f cracked", lrg_changing_get_flaw (good, "cracked"));
+	lrg_changing_save_state (good, hot);
+	lrg_state_buffer_rewind (hot);
+	g_assert_true (lrg_changing_load_state (hasty, hot, NULL));
 	for (t = 0.0; t < 1.0; t += 0.01)
 	{
 		around.temperature = 1293.0 - 1000.0 * t;
@@ -464,9 +467,7 @@ test_brick (void)
 	around.film = 40.0;
 	lrg_changing_step (wet, &around, 3600.0);
 	g_assert_cmpfloat (lrg_changing_get_flaw (wet, "burst"), >, 0.3);
-	/* dry, then into cold water from the fire */
-	lrg_changing_set_water (hasty, 0.0);
-	hold (hasty, 1293.0, 36000.0);
+	/* out of the fire into cold water */
 	g_assert_cmpfloat (lrg_changing_get_flaw (hasty, "nothing"), ==, 0.0);
 	around.temperature = 285.0;
 	around.film = 3000.0;

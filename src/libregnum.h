@@ -704,6 +704,7 @@
 #include "substance/lrg-strap.h"
 #include "substance/lrg-change.h"
 #include "substance/lrg-changing.h"
+#include "substance/lrg-joined-beam.h"
 #include "substance/lrg-fastening-component.h"
 #include "substance/lrg-strap-component.h"
 
