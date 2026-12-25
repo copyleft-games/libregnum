@@ -95,9 +95,11 @@ Particles keep velocity and its gradient (APIC, Jiang and others 2015). Each ste
 :PROPERTIES:
 :CUSTOM_ID: liquid-particles-thick
 :END:
-What is thicker than its cells and steps make water, honey always, has its friction solved: all of the stress, for a viscosity that differs from place to place, free at the surface and held at walls (Batty and Bridson 2008). So a lump turns and falls as a whole and a thread of honey winds up. Conjugate gradients go on until the forces left over are a hundredth of the weight (=lrg_liquid_particles_set_tolerance()=), which takes 15 to 30 rounds for honey and 50 to 100 for something a thousand times thicker. The pressure goes on from that of the last step, with the part of it that friction makes (Timmermans, Minev and van de Vosse 1996), and is solved in the same way; so it is where several liquids meet.
+What is thicker than its cells and steps make water, honey always, has its friction solved: all of the stress, for a viscosity that differs from place to place, free at the surface and held at walls (Batty and Bridson 2008). So a lump turns and falls as a whole and a thread of honey winds up. Conjugate gradients go on until the forces left over are a hundredth of the weight (=lrg_liquid_particles_set_tolerance()=), which takes 5 to 35 rounds for honey and more for something a thousand times thicker; on the card each block of 4 x 4 x 4 cells first makes its own guess, which saves two rounds of five in a thread. The pressure goes on from that of the last step, with the part of it that friction makes (Timmermans, Minev and van de Vosse 1996), and is solved in the same way; so it is where several liquids meet.
 
 A jet of thick liquid holds what hangs from its mouth. Without that a thread falls out of the spoon.
+
+A liquid with a =yield_stress= above 0.1 Pa is as thick in each cell as its flow there lets it be (Casson): chocolate comes to rest as a heap.
 
 What has set is as thick as 10^{6} Pa s. In cells of 4 mm at 60 steps a second nothing is thicker than some 300000 Pa s, in cells of 1 mm than 20000: beyond that numbers of single precision do not tell what is left over.
 
@@ -133,7 +135,9 @@ What has set is as thick as 10^{6} Pa s. In cells of 4 mm at 60 steps a second n
 | Drop of 24 mm that sinks in a pipe of 12 cm, 10, 1000 and 100000 Pa s | Haberman and Sayre 1958 | +1 % at 1000 | +5, +1, +1 % |
 | Pancake of 100 Pa s, cells of 4 mm, after 10, 20, 30 s | Huppert: 61.0, 66.5, 70.0 mm | 59.5, 66.6, 70.8 | 59.1, 66.1, 70.4 |
 | A thread 2.5 diameters high stands, one of 14 winds up | from 7.7 on, Cruickshank and Munson 1981 | stands | stands; winds |
-| A lump of 1000 Pa s falls for 0.3 s | 2.94 m/s | 2.93 | 2.85 |
+| A paste of 30 Pa slumps: radius, height | Roussel and Coussot 2005: 102.6, 22.4 mm | 98.8, 21.0 | 97.9, 21.3 |
+| A lump of 1000 Pa s falls for 0.3 s | 2.94 m/s | 2.93 | 2.93 |
+| One is thrown up while gravity is set in every frame | 0.70 m/s | 0.69 | 0.70 |
 
 How often a second a thread goes round was not held against anything: no table of it with all that a run needs was found.
 
@@ -163,6 +167,7 @@ The processor needs 4 ms for 24000 and 23 ms for 202000 particles at one step, t
 :CUSTOM_ID: liquid-particles-limits
 :END:
 - A thread thinner than two cells tears.
+- A thread is dear: cells of 2 mm take two to three frames of 60 a second on an Arc B390, 3 mm one, 4 mm half of one. The processor takes ten times as long.
 - What friction pulls at things above the level is not told by =lrg_liquid_particles_take_push()=, only pressure and what stops there.
 - Sheets and jets thinner than a cell fall as loose drops, without pressure among them.
 - Under the surface bodies feel the level and the mean flow of the columns around them, three frames late at most, not the pressure on each side; very light things wander at some 0.1 m/s.
