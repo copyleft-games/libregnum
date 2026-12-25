@@ -57,7 +57,7 @@ static const gchar find_glsl[] =
 	"shared int most[3];\n"
 	"void main() {\n"
 	"	uint k = gl_LocalInvocationIndex;\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (k < 3u) { least[k] = 1 << 20; most[k] = -1; }\n"
 	"	memoryBarrierShared();\n"
 	"	barrier();\n"
@@ -86,6 +86,17 @@ static const gchar make_glsl[] =
 	"	last_high.xyz = b;\n"
 	"	for (int k = 0; k < 3; k++) { low[k] = 1 << 20; high[k] = -1; }\n"
 	"}\n";
+
+void
+_lrg_liquid_run_items (LrgGpuCompute *compute,
+                       LrgGpuProgram *program,
+                       guint          count)
+{
+	const guint groups = count / 64 + (count % 64 != 0 ? 1 : 0);
+
+	G_STATIC_ASSERT (LIQUID_ROW * 64 == 524288);
+	lrg_gpu_compute_dispatch (compute, program, MIN (groups, LIQUID_ROW), (groups + LIQUID_ROW - 1) / LIQUID_ROW, 1);
+}
 
 LiquidBox *
 _lrg_liquid_box_new (LrgGpuCompute *compute,
@@ -160,7 +171,7 @@ _lrg_liquid_box_find (LiquidBox    *self,
 	lrg_gpu_buffer_bind (particles, 0);
 	lrg_gpu_buffer_bind (self->buffer, BINDING);
 	lrg_gpu_program_set_int (self->find, "slots", (gint) slots);
-	lrg_gpu_compute_dispatch (self->compute, self->find, (slots + 63) / 64, 1, 1);
+	_lrg_liquid_run_items (self->compute, self->find, slots);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
 	lrg_gpu_compute_dispatch (self->compute, self->make, 1, 1, 1);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE | LRG_GPU_BARRIER_VERTEX);

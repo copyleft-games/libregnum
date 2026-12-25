@@ -90,7 +90,7 @@ Density, viscosity and tension follow (=lrg_liquid_at_temperature()=, [[file:liq
 | =mud= | 2650 | 20 µm | silt: 0.36 mm/s |
 | =sand= | 2650 | 200 µm | 26 mm/s |
 
-=lrg_liquid_particles_give_matter()= puts kilograms into the liquid in a ball, and waits when there is none. Matter makes liquid heavier (=lrg_liquid_matter_get_excess()=), so that muddy water runs along the floor, colours it, and grains settle (=lrg_liquid_matter_get_settling_speed()=: Ferguson and Church 2004, slower where there are many) until they lie as close as they can. Many grains thicken it (Krieger and Dougherty 1959).
+=lrg_liquid_particles_give_matter()= puts kilograms into the liquid in a ball, and waits when there is none. The liquid takes no more than lies in it as close as it can, density times =packing=: what is beyond that is lost, so a source of mud in a full tank stops giving. Matter makes liquid heavier (=lrg_liquid_matter_get_excess()=), so that muddy water runs along the floor, colours it, and grains settle (=lrg_liquid_matter_get_settling_speed()=: Ferguson and Church 2004, slower where there are many) until they lie as close as they can. Many grains thicken it (Krieger and Dougherty 1959).
 
 =lrg_liquid_particles_read_loads()= reads what each particle carries, =lrg_liquid_particles_get_totals()= adds it up (=LrgLiquidTotals=, =lrg_liquid_totals_copy()=, =lrg_liquid_totals_free()=, =lrg_liquid_totals_get_type()=).
 

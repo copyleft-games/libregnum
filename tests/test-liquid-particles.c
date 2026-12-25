@@ -939,6 +939,149 @@ test_open (gconstpointer gpu)
 	}
 }
 
+/* Nothing slows a block that flies, at any speed up to the highest there can be;
+ * four times as full as liquid is, it flies apart, which takes little.  Sums on the card are whole
+ * numbers and must not run over. */
+static void
+test_fast (gconstpointer gpu)
+{
+	static const gfloat speeds[] = { 20.0f, 300.0f, 1000.0f };
+	const gfloat        none[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat        lo[3] = { 0.3f, 0.3f, 0.3f };
+	const gfloat        hi[3] = { 0.7f, 0.7f, 0.7f };
+	guint               i;
+	guint               k;
+
+	for (i = 0; i < G_N_ELEMENTS (speeds); i++)
+		for (k = 1; k <= 4; k *= 4)
+		{
+			g_autoptr(LrgLiquidParticles) p = new_box (NULL, 2.0f, 1.0f, 1.0f, 0.05f, 20000, gpu);
+			const gfloat                  v[3] = { speeds[i], 0.0f, 0.0f };
+			guint                         j;
+
+			lrg_liquid_particles_set_gravity (p, none);
+			for (j = 0; j < k; j++)
+				lrg_liquid_particles_add_box (p, 0, lo, hi, v);
+			lrg_liquid_particles_advance (p, 0.05f / speeds[i]);
+			g_test_message ("%u in each place, thrown at %g m/s: %.3f", k, (gdouble) speeds[i], mean_of (p, 4, -1));
+			g_assert_cmpfloat_with_epsilon (mean_of (p, 4, -1), speeds[i], (k > 1 ? 0.1 : 0.002) * speeds[i]);
+		}
+}
+
+/* A block that hits a plate gives it what it had, however much that is. */
+static void
+test_hit (gconstpointer gpu)
+{
+	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 1.0f, 1.0f, 1.0f, 0.025f, 20000, gpu);
+	g_autoptr(LrgPhysicsShape)    plate = lrg_physics_shape_new_box (0.1f, 0.4f, 0.4f);
+	const gfloat                  none[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                  lo[3] = { 0.25f, 0.35f, 0.35f };
+	const gfloat                  hi[3] = { 0.55f, 0.65f, 0.65f };
+	const gfloat                  v[3] = { 900.0f, 0.0f, 0.0f };
+	const gdouble                 had = 998.2 * 0.027 * 900.0;
+	gfloat                        m[16];
+	gfloat                        j[3];
+	guint                         c;
+	guint                         n;
+
+	lrg_liquid_particles_set_gravity (p, none);
+	lrg_liquid_particles_set_open_sides (p, LRG_AIR_SIDE_ALL);
+	lrg_liquid_particles_set_quality (p, 24, 16);
+	lrg_math3d_identity (m);
+	m[12] = 0.7f;
+	m[13] = m[14] = 0.5f;
+	c = lrg_liquid_particles_add_collider (p, plate, m);
+	(void) lrg_liquid_particles_take_push (p, c, j, NULL);
+	lrg_liquid_particles_add_box (p, 0, lo, hi, v);
+	/* all of it in one frame, whose sum comes as one */
+	lrg_liquid_particles_advance (p, 0.0006f);
+	/* and the card tells */
+	(void) lrg_liquid_particles_read (p, &n);
+	g_assert_true (lrg_liquid_particles_take_push (p, c, j, NULL));
+	g_test_message ("a block of %.0f Ns gives a plate %.0f, aside %.0f %.0f", had, (gdouble) j[0], (gdouble) j[1], (gdouble) j[2]);
+	g_assert_cmpfloat_with_epsilon (j[0], had, 0.1 * had);
+	g_assert_cmpfloat (fabsf (j[1]) + fabsf (j[2]), <, 0.01 * had);
+}
+
+/* More particles than one row of work groups holds: the last ones move too. */
+static void
+test_many (gconstpointer gpu)
+{
+	const gfloat                  none[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                  lo[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                  hi[3] = { 4.0f, 2.0f, 4.0f };
+	const gfloat                  low[3] = { 0.5f, 2.6f, 0.5f };
+	const gfloat                  high[3] = { 3.5f, 3.6f, 3.5f };
+	const gfloat                  v[3] = { 3.0f, 0.0f, 0.0f };
+	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 4.0f, 4.0f, 4.0f, 0.1f, 600000, gpu);
+	const gfloat                 *q;
+	gdouble                       at[2] = { 0.0, 0.0 };
+	guint                         n;
+	guint                         i;
+	guint                         k;
+
+	lrg_liquid_particles_set_gravity (p, none);
+	/* twice in the same places, so that a small grid will do */
+	for (i = 0; i < 2; i++)
+		lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
+	lrg_liquid_particles_add_box (p, 0, low, high, v);
+	for (k = 0; k < 2; k++)
+	{
+		q = lrg_liquid_particles_read (p, &n);
+		g_assert_cmpuint (n / 8, >, 530000);
+		for (i = 530000; i < n / 8; i++)
+			at[k] += q[i * 8] / (n / 8 - 530000);
+		if (k == 0)
+			lrg_liquid_particles_advance (p, 0.02f);
+	}
+	g_test_message ("of %u particles the last went %.4f m", n / 8, at[1] - at[0]);
+	g_assert_cmpfloat_with_epsilon (at[1] - at[0], 0.06, 0.003);
+}
+
+/* The programs as OpenGL ES 3.1 has them, in a process of its own, for Mesa has
+ * to be told before its first context. */
+static void
+test_es (void)
+{
+	if (!g_test_subprocess ())
+	{
+		g_setenv ("MESA_GL_VERSION_OVERRIDE", "3.3", TRUE);
+		g_setenv ("MESA_GLES_VERSION_OVERRIDE", "3.1", TRUE);
+		g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_INHERIT_STDERR);
+		g_unsetenv ("MESA_GL_VERSION_OVERRIDE");
+		g_unsetenv ("MESA_GLES_VERSION_OVERRIDE");
+		g_test_trap_assert_passed ();
+		return;
+	}
+	if (card == NULL || !lrg_gpu_compute_get_version (card, NULL, NULL))
+	{
+		g_test_skip ("this driver has only desktop OpenGL");
+		return;
+	}
+	test_slide (GINT_TO_POINTER (1));
+	test_handover (GINT_TO_POINTER (1));
+	test_open (GINT_TO_POINTER (1));
+	test_fast (GINT_TO_POINTER (1));
+	/* thick */
+	{
+		const gfloat lo[3] = { 0.05f, 0.0f, 0.05f };
+		const gfloat hi[3] = { 0.1f, 0.08f, 0.1f };
+		gdouble      high[2];
+		guint        i;
+
+		for (i = 0; i < 2; i++)
+		{
+			g_autoptr(LrgLiquidParticles) p = new_box ("honey", 0.15f, 0.1f, 0.15f, 0.01f, 5000, GUINT_TO_POINTER (i));
+
+			lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
+			run (p, 0.3, 1.0 / 60.0);
+			high[i] = mean_of (p, 1, -1);
+		}
+		g_test_message ("honey stands %.4f m high, on the processor %.4f", high[1], high[0]);
+		g_assert_cmpfloat_with_epsilon (high[1], high[0], 0.001);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -948,7 +1091,8 @@ main (int   argc,
 		{ "drop", test_drop }, { "handover", test_handover },
 		{ "crate/light", test_crate_light }, { "crate/wood", test_crate_wood }, { "crate/stone", test_crate_stone },
 		{ "push", test_push }, { "wind", test_wind }, { "open", test_open },
-		{ "thin", test_thin }, { "full", test_full }, { "harbour", test_harbour }
+		{ "thin", test_thin }, { "full", test_full }, { "harbour", test_harbour },
+		{ "fast", test_fast }, { "hit", test_hit }
 	};
 	guint i;
 
@@ -962,13 +1106,16 @@ main (int   argc,
 		g_test_add_data_func (path, NULL, both[i].func);
 	}
 	g_test_add_func ("/liquid/particles/mesh", test_mesh);
+	g_test_add_func ("/liquid/particles/es", test_es);
 	card = lrg_gpu_compute_new_windowless (NULL);
+	if (card != NULL)
+		g_test_add_data_func ("/liquid/particles/card/many", GINT_TO_POINTER (1), test_many);
 	/* software takes minutes for all of them */
 	for (i = 0; card != NULL && i < G_N_ELEMENTS (both); i++)
 	{
 		g_autofree gchar *path = g_strdup_printf ("/liquid/particles/card/%s", both[i].name);
 
-		if (!lrg_gpu_compute_is_software (card) || both[i].func == test_handover || both[i].func == test_slide || both[i].func == test_open)
+		if (!lrg_gpu_compute_is_software (card) || both[i].func == test_handover || both[i].func == test_slide || both[i].func == test_open || both[i].func == test_fast || both[i].func == test_hit)
 			g_test_add_data_func (path, GINT_TO_POINTER (1), both[i].func);
 	}
 	i = (guint) g_test_run ();
