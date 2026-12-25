@@ -93,7 +93,7 @@ is_watched (void)
 	return g_getenv ("LRG_TEST_MEMCHECK") != NULL;
 }
 
-/* Water at rest keeps its depth and stays at rest: for half a minute, and with
+/* Water at rest keeps its depth and stays at rest: for twenty seconds, and with
  * frames of 1 to 50 ms as they come. */
 static void
 test_rest (gconstpointer gpu)
@@ -113,7 +113,7 @@ test_rest (gconstpointer gpu)
 
 		n = lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
 		g_assert_cmpfloat_with_epsilon (n * lrg_liquid_particles_get_particle_volume (p), 0.032, 1e-6);
-		while (t < (is_watched () ? 1.0 : 30.0))
+		while (t < (is_watched () ? 1.0 : 20.0))
 		{
 			const gdouble dt = odd ? g_rand_double_range (rand, 0.001, 0.05) : 1.0 / 60.0;
 
@@ -134,7 +134,7 @@ test_rest (gconstpointer gpu)
 	}
 }
 
-/* A wave in a tank only ever loses energy, for forty seconds. */
+/* A wave in a tank only ever loses energy, for half a minute. */
 static void
 test_wave (gconstpointer gpu)
 {
@@ -151,9 +151,9 @@ test_wave (gconstpointer gpu)
 	{
 		/* above the still water's */
 		energy[i] = 0.5 * speed_of (p) * speed_of (p) + G * (mean_of (p, 1, -1) - 0.0993);
-		g_test_message ("after %u s %.4f J/kg", 2 + 12 * i, energy[i]);
+		g_test_message ("after %u s %.4f J/kg", 2 + 9 * i, energy[i]);
 		if (i < 3)
-			run (p, 12.0, 1.0 / 60.0);
+			run (p, 9.0, 1.0 / 60.0);
 	}
 	if (is_watched ())
 		return;

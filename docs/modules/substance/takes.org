@@ -94,8 +94,9 @@ With =heat= on, an =LrgFireSystem= burns what says what it is made of at the pac
 | plywood at 200 °C | 0.74 mm/s | 0.66, fitted to it |
 | plywood at 160 °C | 0.43 mm/s | 0.45, fitted to it |
 | acrylic at 180 °C | 0.41 mm/s | 0.36 |
+| chipboard at 200 °C | 0.40 mm/s | 0.30 |
 
-Chipboard goes three and a half times as fast as measured (1.09 for 0.30 mm/s at 200 °C), for the library has it burn from 290 °C on, and the tests from 390. That is no game's pace: =heat: 30= is thirty times as fast, =heat: {spreads: 3}= lets flames creep three times as fast and nothing else.
+That is no game's pace: =heat: 30= is thirty times as fast, =heat: {spreads: 3}= lets flames creep three times as fast and nothing else.
 
 ** What it looks like
 :PROPERTIES:

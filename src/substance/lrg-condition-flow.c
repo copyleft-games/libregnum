@@ -702,6 +702,15 @@ soak_slowly (gdouble                   *in,
 	*dried += before + s->rain * s->duration - w - film - off;
 }
 
+/* What of a film is left on something steep after that time. */
+static inline gdouble
+drained (const LrgConditionSoil *soil,
+         gdouble                 on,
+         gdouble                 seconds)
+{
+	return on > 0.0 ? 1.0 / sqrt (1.0 / (on * on) + DRAINS * soil->run * seconds) : 0.0;
+}
+
 /* What goes in of a film while it drains: until S t^1/2 is as much as it has left. */
 gdouble
 _lrg_condition_sip (const LrgConditionSoil *soil,
@@ -721,7 +730,8 @@ _lrg_condition_soak_spot (gdouble                   *in,
                           gdouble                   *dried)
 {
 	const gdouble wet = MIN (*in, soil->capacity);
-	const gdouble over = MAX (*on + (*in - wet) - hold, 0.0);
+	const gdouble left = drained (soil, *on + (*in - wet), s->duration);
+	const gdouble over = MAX (*on + (*in - wet) - MAX (hold, left), 0.0);
 	/* what is too much runs off, and goes in on its way */
 	const gdouble sip = MIN (_lrg_condition_sip (soil, wet, s->duration), over);
 	const gdouble inside = wet + sip;
@@ -730,6 +740,8 @@ _lrg_condition_soak_spot (gdouble                   *in,
 	const gdouble most = drunk (soil, inside, touched);
 	gdouble       w;
 
+	/* a film as thick as that is still on its way down when the time is over */
+	hold = MAX (hold, left);
 	*dripped += over - sip;
 	if (soil->uptake2 * s->duration < 25.0 * soil->capacity * soil->capacity && soil->capacity > 0.0)
 	{
@@ -790,15 +802,6 @@ _lrg_condition_damp_for (gdouble                    in,
 /* ==========================================================================
  * All spots, in small steps
  * ========================================================================== */
-
-/* What of a film is left on something steep after that time. */
-static inline gdouble
-drained (const LrgConditionSoil *soil,
-         gdouble                 on,
-         gdouble                 seconds)
-{
-	return on > 0.0 ? 1.0 / sqrt (1.0 / (on * on) + DRAINS * soil->run * seconds) : 0.0;
-}
 
 /* What goes into a spot in that time, of what is on it. */
 static void

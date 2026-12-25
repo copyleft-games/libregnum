@@ -379,6 +379,53 @@ test_carry (gconstpointer gpu)
 	g_assert_cmpfloat (fabs (MAX (MIN (x[0], x[1]), MIN (MAX (x[0], x[1]), x[2])) - 0.020), <, 0.0025);
 }
 
+static gpointer
+splash (gpointer unused)
+{
+	const gfloat                  min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                  size[3] = { 0.03f, 0.025f, 0.025f };
+	const gfloat                  at[3] = { 0.01f, 0.01f, 0.0125f };
+	g_autoptr(LrgLiquidParticles) p = new_box (min, size, 0.001f, 9.81f, NULL);
+	const gfloat                 *q;
+	guint                         i;
+	guint                         n;
+
+	(void) unused;
+	lrg_liquid_particles_set_wetting (p, G_MAXUINT, 70.0, 40.0);
+	lrg_liquid_particles_add_ball (p, 0, at, 0.006f, NULL);
+	for (i = 0; i < 40; i++)
+		lrg_liquid_particles_advance (p, 1.0f / 120.0f);
+	q = lrg_liquid_particles_read (p, &n);
+	return g_compute_checksum_for_data (G_CHECKSUM_SHA256, (const guchar *) q, n * sizeof *q);
+}
+
+/* It goes the same way each time, however busy the processor is: six at once push the
+ * threads of each other aside. */
+static void
+test_same (gconstpointer gpu)
+{
+	GThread *threads[6];
+	gchar   *sums[6];
+	guint    i;
+
+	if (gpu != NULL)
+	{
+		g_test_skip ("the card adds in another order each time");
+		return;
+	}
+	for (i = 0; i < G_N_ELEMENTS (threads); i++)
+		threads[i] = g_thread_new ("splash", splash, NULL);
+	for (i = 0; i < G_N_ELEMENTS (threads); i++)
+		sums[i] = g_thread_join (threads[i]);
+	for (i = 0; i < G_N_ELEMENTS (threads); i++)
+	{
+		g_assert_cmpstr (sums[i], ==, sums[0]);
+		if (i > 0)
+			g_free (sums[i]);
+	}
+	g_free (sums[0]);
+}
+
 /* Nobody who does not ask for it gets any of this; and nonsense does no harm. */
 static void
 test_odd (gconstpointer gpu)
@@ -418,7 +465,7 @@ main (int    argc,
 		GTestDataFunc     func;
 	} tests[] = {
 		{ "flat", test_flat }, { "sixty", test_sixty }, { "round", test_round }, { "puddle", test_puddle }, { "climb", test_climb },
-		{ "hang", test_hang }, { "slope", test_slope }, { "carry", test_carry }, { "odd", test_odd }
+		{ "hang", test_hang }, { "slope", test_slope }, { "carry", test_carry }, { "same", test_same }, { "odd", test_odd }
 	};
 	guint i;
 

@@ -533,8 +533,8 @@ test_boards (void)
 {
 	static const struct { const gchar *of; gdouble mm, by, allowed; } boards[] = {
 		{ "plywood", 18.0, 0.95, 4.0 }, { "chipboard", 19.0, 1.1, 5.0 }, { "plywood", 25.0, 0.95, 5.0 },
-		/* steam that sets again in the cold half of the board is not reckoned with */
-		{ "gypsum-board", 12.5, 1.4, 9.0 }, { "gypsum-board", 20.0, 1.4, 10.0 }
+		/* it goes early; what the standard has is for boards on a frame, by thickness alone */
+		{ "gypsum-board", 12.5, 1.4, 7.0 }, { "gypsum-board", 20.0, 1.4, 8.0 }
 	};
 	guint i;
 

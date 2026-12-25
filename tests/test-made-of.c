@@ -216,7 +216,8 @@ test_sound_loss (void)
 		{ "mild-steel", "Steel of 1.5 mm", 0.00148, { 18, 22, 28, 31, 35, 41 } },
 		{ "gypsum-board", "Gypsum board of 13 mm", 0.0135, { 18, 22, 26, 29, 27, 26 } },
 		{ "window-glass", "Glass of 6 mm", 0.0054, { 20, 25, 26, 30, 23, 30 } },
-		{ "acrylic", "Acrylic of 6 mm", 0.0060, { 16, 19, 26, 27, 30, 29 } }
+		{ "acrylic", "Acrylic of 6 mm", 0.0060, { 16, 19, 26, 27, 30, 29 } },
+		{ "brick", "Brick of 95 mm", 0.0995, { 32, 34, 40, 47, 55, 61 } }
 	};
 	guint i;
 	guint k;
@@ -235,7 +236,7 @@ test_sound_loss (void)
 			sum[1] += loss / 6.0;
 			g_assert_cmpfloat (fabs (loss - panels[i].measured[k]), <, 12.0);
 		}
-		physics_check ("materials", physics_words ("%s, sound lost, mean of 125 Hz to 4 kHz", panels[i].what), "measured, CertainTeed, Acoustical Problem Solving, table III", "dB", sum[0], sum[1], 5.0);
+		physics_check ("materials", physics_words ("%s, sound lost, mean of 125 Hz to 4 kHz", panels[i].what), i == 5 ? "measured, Brick Industry Association, Technical Note 5A, table 1, TL67-70" : "measured, CertainTeed, Acoustical Problem Solving, table III", "dB", sum[0], sum[1], 5.0);
 	}
 	{
 		/* a stud wall of two boards and wool; its studs are not known here */

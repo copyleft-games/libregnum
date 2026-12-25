@@ -729,6 +729,35 @@ test_mass (void)
 	g_assert_cmpfloat (worst, <, 1e-4);
 }
 
+/* Given all over and nowhere in particular a film runs off as one does that was poured
+ * somewhere: as sheets of water drain, 2/3 (nu L / g t)^1/2 (Jeffreys 1930), and as much in
+ * one long step as in many short ones. */
+static void
+test_film_all_over (void)
+{
+	static const guint         steps[] = { 1, 5, 300 };
+	g_autoptr(LrgConditionKinds) kinds = lrg_condition_kinds_new ();
+	gdouble                    left[G_N_ELEMENTS (steps)];
+	guint                      i, k;
+
+	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+	{
+		g_autoptr(LrgConditionSurface) sheet = lrg_condition_surface_new_grid (32, 32, 0.8, 0.8);
+		g_autoptr(LrgConditionHistory) air = air_new (293.15, 1.0, 0.0, 0.0);
+		g_autoptr(LrgCondition)        thing = lrg_condition_new_on (kinds, sheet, 0.0);
+		LrgConditionTraits             steel;
+
+		g_assert_true (lrg_condition_traits_init (&steel, NULL, (gpointer) "mild-steel", 0.003));
+		(void) lrg_condition_add (thing, FILM, NULL, 0.0, 0.128);
+		for (k = 1; k <= steps[i]; k++)
+			lrg_condition_advance (thing, &steel, air, 0.0, 5.0 * k / steps[i], NULL);
+		left[i] = lrg_condition_get (thing, FILM);
+		g_assert_cmpfloat (fabs (left[i] - left[0]), <, 0.02 * left[0]);
+	}
+	physics_check ("condition", "0.2 kg/m2 of water all over a sheet of 0.8 m that stands, after 5 s", "Jeffreys 1930, 2/3 (nu L / g t)^1/2", "g/m2",
+	               1e6 * 2.0 / 3.0 * sqrt (1.0e-6 * 0.8 / (9.80665 * 5.0)), 1e3 * left[0], 15.0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -737,6 +766,7 @@ main (int   argc,
 	g_test_add_func ("/condition-water/drying", test_drying);
 	g_test_add_func ("/condition-water/soaking", test_soaking);
 	g_test_add_func ("/condition-water/running", test_running_and_standing);
+	g_test_add_func ("/condition-water/film-all-over", test_film_all_over);
 	g_test_add_func ("/condition-water/down", test_down);
 	g_test_add_func ("/condition-water/tongues", test_tongues);
 	g_test_add_func ("/condition-water/looks-away", test_looks_away);

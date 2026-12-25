@@ -197,7 +197,8 @@ test_creep (void)
 	} boards[] = {
 		{ "plywood", 0.0127, "Plywood of 13 mm", 24.0, 390.0, 200.0, 0.3, "Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (fitted to it)" },
 		{ "plywood", 0.0127, "Plywood of 13 mm", 24.0, 390.0, 160.0, 0.3, "Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (fitted to it)" },
-		{ "acrylic", 0.0127, "Acrylic of 13 mm (type G)", 14.0, 378.0, 180.0, 0.3, "Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2" }
+		{ "acrylic", 0.0127, "Acrylic of 13 mm (type G)", 14.0, 378.0, 180.0, 0.3, "Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2" },
+		{ "chipboard", 0.0127, "Chipboard of 13 mm", 11.0, 390.0, 200.0, 0.4, "Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (one of three sources of its point of ignition)" }
 	};
 	guint i;
 
@@ -217,9 +218,6 @@ test_creep (void)
 		for (i = 0; i < G_N_ELEMENTS (cold); i++)
 			g_assert_cmpfloat (creep_over ("materials: {heat: on}", cold[i], 0.02, 293.15, 1.0), ==, 0.0);
 		g_test_message ("oak at 200 C: %.2f mm/s", floor);
-		/* not held against anything: the library has chipboard burn from 290 C on, those of the
-		 * report did from 390 on */
-		g_test_message ("chipboard at 200 C: %.2f mm/s, for the one of the report 11 / (390 - 200)^2 = 0.30", 1000.0 * creep_over ("materials: {heat: on}", "chipboard", 0.0127, 473.15, 1.0));
 		g_assert_cmpfloat (floor, >, 0.1);
 		g_assert_cmpfloat (floor, <, 3.0);
 	}

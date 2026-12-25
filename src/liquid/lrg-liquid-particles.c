@@ -216,6 +216,7 @@ struct _LrgLiquidParticles
 	gboolean        clings;
 	gfloat          wall_wets[2];  /* cosines, of the advancing and the receding angle, of the walls */
 	gfloat         *holds;         /* a node: of a solid one the cosine there now, else 0 */
+	guint8         *at_edge;       /* a node: whether an edge of the liquid said so in this step */
 	guint           turn;          /* which half of them passes on what it has */
 
 	/* graphics card */
@@ -1158,7 +1159,10 @@ skin_at (const LrgLiquidParticles *self,
  * edge has learnt goes on to those round it that touch no edge, a little less from
  * each to the next: with only the first layer of the wall held, a third of the hold
  * was missing, and at each new cell the edge came to it had to be made again, which
- * let drops creep. */
+ * let drops creep.
+ *
+ * Two rounds: first the cells at an edge, each for itself, then those that ask their
+ * neighbours.  In one, what they were told would hang on which thread was faster. */
 #define STIFF (3.0f)
 #define PASS_ON (0.95f)
 #define EDGE_STEEP (0.12f)
@@ -1205,9 +1209,11 @@ hold (guint    first,
 			wets[1] = self->parts[part].w[3];
 			part_velocity (&self->parts[part], w, v);
 		}
-		if (wets[1] - wets[0] < 1e-4f)
+		if (!job->second)
+			self->at_edge[i] = FALSE;
+		if (wets[1] - wets[0] < 1e-4f || (job->second && self->at_edge[i]))
 			continue;
-		for (k = 0; k < 6; k++)
+		for (k = 0; k < 6 && !job->second; k++)
 		{
 			const gint b = k >> 1;
 			gint       j = open ? i : k & 1 ? i + step[b] : i - step[b];
@@ -1284,7 +1290,14 @@ hold (guint    first,
 			}
 			weight += 1.0f;
 		}
-		if (weight <= 0.0f)
+		if (!job->second)
+		{
+			if (weight <= 0.0f)
+				continue;
+			self->at_edge[i] = TRUE;
+			self->holds[i] -= STIFF * (wets[1] - wets[0]) * rate / weight * job->dt / self->dx;
+		}
+		else
 		{
 			const gfloat mean = 0.5f * (wets[0] + wets[1]);
 			gfloat       most = 0.0f;
@@ -1306,8 +1319,6 @@ hold (guint    first,
 			}
 			self->holds[i] = mean + PASS_ON * most;
 		}
-		else
-			self->holds[i] -= STIFF * (wets[1] - wets[0]) * rate / weight * job->dt / self->dx;
 		self->holds[i] = CLAMP (self->holds[i], wets[0], wets[1]);
 	}
 }
@@ -2499,6 +2510,9 @@ step_cpu (LrgLiquidParticles *self,
 	{
 		self->turn ^= 1;
 		job.color = self->turn;
+		job.second = FALSE;
+		_lrg_worker_team_run (self->team, layers, grain, hold, &job);
+		job.second = TRUE;
 		_lrg_worker_team_run (self->team, layers, grain, hold, &job);
 	}
 	/* the way there also makes room where it is too tight, which the velocity
@@ -3987,6 +4001,7 @@ lrg_liquid_particles_finalize (GObject *object)
 	g_free (self->blend);
 	g_free (self->spare);
 	g_free (self->holds);
+	g_free (self->at_edge);
 	g_free (self->order);
 	g_free (self->columns);
 	g_free (self->work);
@@ -4831,7 +4846,10 @@ lrg_liquid_particles_set_wetting (LrgLiquidParticles *self,
 		return;
 	self->clings = TRUE;
 	if (self->holds == NULL && self->backend == LRG_AIR_BACKEND_CPU)
+	{
 		self->holds = g_new0 (gfloat, self->nodes);
+		self->at_edge = g_new0 (guint8, self->nodes);
+	}
 }
 
 void

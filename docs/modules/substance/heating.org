@@ -109,7 +109,7 @@ nodes:
 - Flames are a rate and a warmth at the face, no gas that moves; what they look like is up to the game.
 - Unburnt smoke is split into soot, methane, carbon monoxide and dioxide and water so that carbon, hydrogen and oxygen are kept. Four tenths of the oxygen as water and three parts of monoxide to one of dioxide are a guess.
 - Melt runs off as a film that is as thick as gravity and its viscosity leave it (Nusselt). Pools are round and their floor is flat and at room temperature; small pools of plastic burn slowly, for flames shine at them as in small tests.
-- Boards of plywood and chipboard keep a standard fire off their backs as long as EN 1995-1-2 has it, to a tenth. Gypsum boards only two thirds of that: steam that sets again in the cold half is not reckoned with.
+- Boards of plywood and chipboard keep a standard fire off their backs as long as EN 1995-1-2 has it, to a tenth. Gypsum boards do so for 11 minutes of 17.5 at 12.5 mm and 21 of 28 at 20 mm, also with the heat that breaks the water out of the crystals (=bound-water-heat=); why the rest is missing is not known. Where a board has to hold as long as the standard says, make it that much thicker.
 - A shelf that breaks in a fire burns no more: its halves have the weight, not the heat.
 - How much of the oxide of magnesium is smoke, and how much air its flame draws, are guesses; it does not burn in nitrogen or carbon dioxide here, which it does in life.
 - Soot is by Tewarson 2008. Density and viscosity of molten steel and aluminium are as Assael and others 2006 are quoted: their paper could not be read.

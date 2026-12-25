@@ -594,8 +594,8 @@ by_stiffness (const Leaf *leaf,
               gdouble     hz)
 {
 	const gdouble x = G_PI * hz * leaf->mass / AIR_RESISTS;
-	/* its own, a hundredth at its edges, and what it hands on there (EN 12354-1, C.1) */
-	const gdouble loss = leaf->loss + 0.01 + leaf->mass / (485.0 * sqrt (hz));
+	/* its own, and what it hands on at its edges (EN 12354-1, C.1) */
+	const gdouble loss = leaf->loss + leaf->mass / (485.0 * sqrt (hz));
 
 	return MAX (10.0 * log10 (1.0 + x * x) + MIN (10.0 * log10 (2.0 * loss * hz / (G_PI * critical)), 0.0), 0.0);
 }
