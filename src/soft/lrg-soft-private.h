@@ -299,6 +299,20 @@ typedef struct
 	gdouble  g[6];
 } SoftGuest;
 
+/* Rayleigh's quotient of how it moves, as the means of its two parts: over a swing that is
+ * the square of its pace, whatever hangs on it and wherever it is dented.  A loss factor says
+ * what is lost in a swing, however long that takes. */
+static inline gdouble
+soft_find_pace (gdouble *swing,
+                gdouble  strained,
+                gdouble  moving,
+                gdouble  lowest)
+{
+	swing[0] += 0.15 * (strained - swing[0]);
+	swing[1] += 0.15 * (moving - swing[1]);
+	return swing[1] > 0.0 ? CLAMP (swing[0] / swing[1], 1e-4 * lowest * lowest, 1e4 * lowest * lowest) : lowest * lowest;
+}
+
 /* ==== strands ==== */
 
 typedef struct
@@ -320,6 +334,7 @@ typedef struct
 	gdouble  flat;           /* width by thickness */
 	gboolean boxed;
 	gdouble  pace;           /* (rad/s)^2 it swings with now */
+	gdouble  swing[2];       /* what that is the quotient of, means over some substeps */
 	gdouble  lowest;         /* rad/s, about its lowest note */
 	gboolean fresh;          /* no step before */
 	gboolean asleep;
@@ -531,6 +546,7 @@ struct _LrgSoftBody
 	guint     n_skin;
 	guint    *skin_cell;
 	gfloat   *skin_shares;
+	gfloat   *skin_way;      /* which way it looks at rest */
 
 	/* how far inside, in the shape at rest */
 	gint      room[3];
@@ -556,6 +572,7 @@ struct _LrgSoftBody
 	gdouble  *block;         /* 9: its diagonal, then the inverse of that */
 
 	gdouble   pace;
+	gdouble   swing[2];
 	gdouble   lowest;
 	gdouble   h;
 	gdouble   b;             /* of this step */
@@ -563,6 +580,7 @@ struct _LrgSoftBody
 	gdouble   busy;
 	gdouble   ridden;
 	gboolean  leans;
+	gboolean  leant;         /* a substep earlier */
 	gfloat   *boxes;         /* six for each cell: where it is, for probes */
 	gdouble   low[3], high[3];
 	gboolean  fresh;
@@ -613,6 +631,10 @@ G_GNUC_INTERNAL gboolean _lrg_soft_body_probe        (LrgSoftBody    *self,
                                                       gfloat         *out_shares,
                                                       gdouble        *out_depth,
                                                       gdouble        *out_normal);
+/* the way out at a place of the shape at rest */
+G_GNUC_INTERNAL void     _lrg_soft_body_find_way_out (const LrgSoftBody *self,
+                                                      const gdouble  *rest,
+                                                      gfloat         *out);
 /* before a frame of probes: where its cells are now */
 G_GNUC_INTERNAL void     _lrg_soft_body_sort_cells   (LrgSoftBody    *self);
 
