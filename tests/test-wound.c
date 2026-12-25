@@ -564,27 +564,31 @@ test_save (void)
 static void
 test_settings (void)
 {
-	g_autoptr(LrgWoundSettings) project = lrg_wound_settings_new ();
-	g_autoptr(LrgWoundSettings) person = lrg_wound_settings_new ();
-	g_autoptr(LrgWoundSettings) nobody = lrg_wound_settings_new_resolved (NULL, NULL, NULL);
-	g_autoptr(LrgWoundSettings) all = NULL;
-	g_autoptr(LrgWoundSettings) again = lrg_wound_settings_new ();
-	g_autoptr(GError)           error = NULL;
-	g_autofree gchar           *text = NULL;
-	g_autofree gchar           *text2 = NULL;
-	g_auto(GStrv)               names = lrg_wound_settings_list_constants ();
-	guint                       i;
+	g_autoptr(LrgWoundSettings)  project = lrg_wound_settings_new ();
+	g_autoptr(LrgWoundSettings)  person = lrg_wound_settings_new ();
+	g_autoptr(LrgWoundSettings)  nobody = NULL;
+	g_autoptr(LrgWoundSettings)  all = NULL;
+	g_autoptr(LrgWoundSettings)  again = lrg_wound_settings_new ();
+	g_autoptr(GObject)           thing = g_object_new (G_TYPE_OBJECT, NULL);
+	g_autoptr(GError)            error = NULL;
+	g_autofree gchar            *text = NULL;
+	g_autofree gchar            *text2 = NULL;
+	g_auto(GStrv)                names = lrg_wound_settings_list_constants ();
+	guint                        i;
 
 	/* nobody says anything: nothing is on */
-	for (i = LRG_WOUND_PART_WOUNDS; i <= LRG_WOUND_PART_SMEARS; i++)
+	nobody = lrg_wound_settings_new_resolved (thing, NULL, NULL, NULL);
+	for (i = LRG_WOUND_PART_DROPS; i <= LRG_WOUND_PART_SMEARS; i++)
 		g_assert_false (lrg_wound_settings_is_on (nobody, (LrgWoundPart) i));
-	g_assert_true (lrg_wound_settings_load_from_data (project, "name: game\nwounds:\n  wounds: on\n  bleeding: on\n  soaking: on\n  level: little\n  color: '#103018'\n"
-	                                                           "  amount: 0.5\n  most-pools: 8\n  constants: {seep: 1e-4}\n", -1, &error));
+	/* the parts switch it on, and have its constants */
+	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_ensure (thing), "wounds, bleeding: { factor: 2, seep: 1e-4 }", &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_wound_settings_load_from_data (project, "name: game\nwounds:\n  pools: off\n  level: little\n  color: '#103018'\n  most-pools: 8\n", -1, &error));
 	g_assert_no_error (error);
 	lrg_wound_settings_set_switch (person, LRG_WOUND_PART_SOAKING, LRG_WOUND_SWITCH_OFF);
 	lrg_wound_settings_set_level (person, LRG_WOUND_LEVEL_FULL);
-	all = lrg_wound_settings_new_resolved (person, NULL, project);
-	g_assert_true (lrg_wound_settings_is_on (all, LRG_WOUND_PART_BLEEDING));
+	all = lrg_wound_settings_new_resolved (thing, person, NULL, project);
+	g_assert_true (lrg_wound_settings_is_on (all, LRG_WOUND_PART_DROPS));
 	g_assert_false (lrg_wound_settings_is_on (all, LRG_WOUND_PART_SOAKING));
 	g_assert_false (lrg_wound_settings_is_on (all, LRG_WOUND_PART_POOLS));
 	g_assert_cmpint (lrg_wound_settings_get_level (all), ==, LRG_WOUND_LEVEL_FULL);
@@ -592,19 +596,17 @@ test_settings (void)
 	g_assert_cmpfloat (lrg_wound_settings_get_constant (all, "seep"), ==, 1e-4);
 	g_assert_cmpfloat (lrg_wound_settings_get_constant (NULL, "seep"), ==, 8e-5);
 	lrg_wound_settings_set_level (all, LRG_WOUND_LEVEL_NONE);
-	g_assert_true (lrg_wound_settings_is_on (all, LRG_WOUND_PART_BLEEDING));
-	g_assert_false (lrg_wound_settings_is_shown (all, LRG_WOUND_PART_BLEEDING));
+	g_assert_true (lrg_wound_settings_is_on (all, LRG_WOUND_PART_DROPS));
+	g_assert_false (lrg_wound_settings_is_shown (all, LRG_WOUND_PART_DROPS));
 	/* there and back */
 	text = lrg_wound_settings_to_data (project);
 	g_assert_true (lrg_wound_settings_load_from_data (again, text, -1, &error));
 	text2 = lrg_wound_settings_to_data (again);
 	g_assert_cmpstr (text, ==, text2);
 	/* what makes no sense changes nothing */
-	g_assert_false (lrg_wound_settings_load_from_data (again, "wounds: {wounds: off, bleeding: perhaps}", -1, &error));
+	g_assert_false (lrg_wound_settings_load_from_data (again, "wounds: {drops: off, pools: perhaps}", -1, &error));
 	g_clear_error (&error);
 	g_assert_false (lrg_wound_settings_load_from_data (again, "wounds: {color: reddish, drops: on}", -1, &error));
-	g_clear_error (&error);
-	g_assert_false (lrg_wound_settings_load_from_data (again, "wounds: {drops: on, constants: {seep: nan}}", -1, &error));
 	g_clear_error (&error);
 	g_free (text2);
 	text2 = lrg_wound_settings_to_data (again);

@@ -425,7 +425,7 @@ LrgTissue lrg_anatomy_get_tissue_at (LrgAnatomy   *self,
  * lrg_anatomy_shoot:
  * @self: an #LrgAnatomy
  * @outfit: (nullable): what is worn
- * @settings: (nullable): constants of the laws; its switches say nothing here
+ * @settings: (nullable): constants of the laws
  * @palette: (nullable) (array): 16 numbers for each bone of the rig it was fitted to, a
  *   column after the other: from the body as it was made to the world; %NULL when it
  *   stands there as it was made

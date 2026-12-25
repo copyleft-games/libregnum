@@ -16,6 +16,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "lrg-substance-library.h"
+#include "lrg-substance-parts.h"
 #include "lrg-surface-drops-private.h"
 #include "lrg-surface-drops-renderer.h"
 #include "lrg-surface-drops.h"
@@ -85,7 +86,7 @@ struct _LrgWoundComponent
 
 	LrgWoundSettings *own;
 	LrgWoundSettings *rules;          /* what holds */
-	guint             serials[3];
+	guint             serials[4];
 
 	gchar            *anatomy_path;
 	gchar            *outfit_path;
@@ -136,14 +137,16 @@ get_rules (LrgWoundComponent *self)
 	LrgWorld3D       *world = lrg_component_get_world3d (LRG_COMPONENT (self));
 	LrgWoundSettings *level = world != NULL ? lrg_wound_settings_get_level_of (world) : NULL;
 	LrgWoundSettings *project = world != NULL ? lrg_wound_settings_get_project_of (world) : NULL;
-	const guint       now[3] = { _lrg_wound_settings_serial (self->own), _lrg_wound_settings_serial (level), _lrg_wound_settings_serial (project) };
+	LrgEntity3D      *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	const guint       now[4] = { _lrg_wound_settings_serial (self->own), _lrg_wound_settings_serial (level), _lrg_wound_settings_serial (project),
+	                             lrg_substance_parts_get_generation () };
 
 	if (self->rules == NULL || memcmp (now, self->serials, sizeof now) != 0)
 	{
 		guint i;
 
 		g_clear_object (&self->rules);
-		self->rules = lrg_wound_settings_new_resolved (self->own, level, project);
+		self->rules = lrg_wound_settings_new_resolved (entity != NULL ? G_OBJECT (entity) : G_OBJECT (world), self->own, level, project);
 		memcpy (self->serials, now, sizeof now);
 		lrg_bleeding_set_settings (self->bleeding, self->rules);
 		for (i = 0; i < self->garments->len; i++)
@@ -563,6 +566,7 @@ soak_on (LrgWoundComponent *self,
 
 		if (garment->cloth == NULL)
 			continue;
+		_lrg_wound_cloth_set_pose (garment->cloth, pose, n);
 		_lrg_wound_cloth_advance (garment->cloth, dt, drying, &off, at);
 		/* into what lies over it */
 		for (k = i + 1; k < self->garments->len; k++)
@@ -615,7 +619,7 @@ bleed_on (LrgWoundComponent *self,
 	const gdouble amount = _lrg_wound_settings_amount (self->rules);
 	guint         i;
 
-	if (!lrg_wound_settings_is_on (self->rules, LRG_WOUND_PART_BLEEDING))
+	if (!_lrg_wound_settings_bleeds (self->rules))
 		return;
 	lrg_bleeding_advance (self->bleeding, dt);
 	for (i = 0; i < self->mouths->len; i++)
@@ -827,7 +831,7 @@ lrg_wound_component_add_track (LrgWoundComponent   *self,
 	g_return_if_fail (LRG_IS_WOUND_COMPONENT (self) && track != NULL);
 
 	(void) get_rules (self);
-	if (!lrg_wound_settings_is_on (self->rules, LRG_WOUND_PART_WOUNDS) || self->world == NULL)
+	if (!_lrg_wound_settings_wounds (self->rules) || self->world == NULL)
 		return;
 	(void) get_anatomy (self);
 	(void) get_outfit (self);
@@ -854,7 +858,7 @@ lrg_wound_component_add_track (LrgWoundComponent   *self,
 	{
 		if (_lrg_wound_settings_dusty (self->rules) || track->outcome == LRG_WOUND_OUTCOME_STOPPED)
 			_lrg_wound_world_add_dust (self->world, track->entry, in, track->outcome == LRG_WOUND_OUTCOME_STOPPED ? 1.0f : 0.8f, seed);
-		if (wound >= 0 && !_lrg_wound_settings_dusty (self->rules) && lrg_wound_settings_is_on (self->rules, LRG_WOUND_PART_BLEEDING)
+		if (wound >= 0 && !_lrg_wound_settings_dusty (self->rules) && _lrg_wound_settings_bleeds (self->rules)
 		    && lrg_wound_settings_get_level (self->rules) == LRG_WOUND_LEVEL_FULL)
 		{
 			g_autoptr(GArray) drops = lrg_blood_make_spatter (self->rules, track, in, out, seed, 60);
@@ -885,7 +889,7 @@ lrg_wound_component_strike (LrgWoundComponent *self,
 
 	g_return_val_if_fail (LRG_IS_WOUND_COMPONENT (self) && from != NULL && direction != NULL && load != NULL, 0);
 
-	if (entity == NULL || self->world == NULL || !lrg_wound_settings_is_on (get_rules (self), LRG_WOUND_PART_WOUNDS))
+	if (entity == NULL || self->world == NULL || !_lrg_wound_settings_wounds (get_rules (self)))
 		return 0;
 	(void) get_anatomy (self);
 	pose = make_pose (self, &n);
@@ -928,7 +932,7 @@ _lrg_wound_is_somebody (LrgEntity3D *entity)
 	LrgComponent *wounds = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_WOUND_COMPONENT) : NULL;
 
 	return wounds != NULL && lrg_component_get_enabled (wounds)
-	       && lrg_wound_settings_is_on (get_rules (LRG_WOUND_COMPONENT (wounds)), LRG_WOUND_PART_WOUNDS);
+	       && _lrg_wound_settings_wounds (get_rules (LRG_WOUND_COMPONENT (wounds)));
 }
 
 gboolean
@@ -1052,7 +1056,7 @@ lrg_wound_component_late_update (LrgComponent *component,
 	gdouble            dt;
 	guint              n = 0;
 
-	if (entity == NULL || self->world == NULL || !(delta > 0.0f) || !isfinite (delta) || !_lrg_wound_settings_any (get_rules (self)))
+	if (entity == NULL || self->world == NULL || !(delta > 0.0f) || !isfinite (delta) || !_lrg_wound_settings_wounds (get_rules (self)))
 		return;
 	(void) get_person (self);
 	dt = delta * _lrg_wound_settings_speed (self->rules);
@@ -1270,6 +1274,7 @@ lrg_wound_component_class_init (LrgWoundComponentClass *klass)
 	component_class->late_update = lrg_wound_component_late_update;
 	component_class->collect_render = lrg_wound_component_collect_render;
 	_lrg_wound_settings_install (object_class, 1);
+	_lrg_wound_settings_register ();
 
 	/**
 	 * LrgWoundComponent:anatomy-path:
@@ -1628,7 +1633,7 @@ lrg_wound_level_component_late_update (LrgComponent *component,
 
 	if (self->world == NULL || world == NULL || !(delta > 0.0f) || !isfinite (delta) || !_lrg_wound_world_is_led_by (self->world, self))
 		return;
-	rules = lrg_wound_settings_new_resolved (NULL, self->settings, lrg_wound_settings_get_project_of (world));
+	rules = lrg_wound_settings_new_resolved (G_OBJECT (world), NULL, self->settings, lrg_wound_settings_get_project_of (world));
 	/* somebody who is wounded says it for the floors, else the level */
 	_lrg_wound_world_set_settings (self->world, rules, NULL);
 	_lrg_wound_world_advance (self->world, delta * _lrg_wound_settings_speed (rules), delta);

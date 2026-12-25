@@ -10,9 +10,11 @@
  */
 
 #include "lrg-condition-exact.h"
+#include "lrg-physics-check.h"
 
 #define WATER 1        /* number of the channel */
 #define RUST  2
+#define FILM  8
 
 static LrgConditionSurface *
 shirt_new (guint side)
@@ -25,6 +27,13 @@ total (const LrgCondition *condition,
        guint               channel)
 {
 	return lrg_condition_get (condition, channel) * lrg_condition_get_area (condition);
+}
+
+/* In it and on it. */
+static gdouble
+all_water (const LrgCondition *thing)
+{
+	return total (thing, WATER) + total (thing, FILM);
 }
 
 /* The amount as the spots have it, not as the record says. */
@@ -461,8 +470,9 @@ test_detail_cannot_be_told (void)
 	{
 		g_autoptr(LrgCondition) fine = lrg_condition_new_on (kinds, shirt, 0.0);
 
-		(void) lrg_condition_add (fine, WATER, at, 0.12, 0.012);
-		(void) lrg_condition_add (fine, WATER, small, 0.03, 0.001);
+		/* as full in the middle as it can be */
+		(void) lrg_condition_add (fine, WATER, at, 0.12, 0.015 * cotton.capacity);
+		(void) lrg_condition_add (fine, WATER, small, 0.03, 0.001 * cotton.capacity);
 		lrg_condition_advance (fine, &cotton, NULL, 1.0, 1.0 + when * 900.0, NULL);
 		for (i = 0; i < G_N_ELEMENTS (steps); i++)
 		{
@@ -500,7 +510,7 @@ test_time_in_one_step (void)
 	g_autofree gdouble             *drying = g_new (gdouble, n);
 	g_autoptr(LrgConditionKinds)    kinds = lrg_condition_kinds_new ();
 	static const guint              visits[] = { 1, 7, 60, 500 };
-	static const gchar * const      stuffs[] = { "cotton", "steel" };
+	static const gchar * const      stuffs[] = { "cotton", "mild-steel" };
 	guint                           stuff;
 	guint                           v;
 	guint                           i;
@@ -508,20 +518,21 @@ test_time_in_one_step (void)
 	guint                           end;
 
 	for (i = 0; i < n; i++)
-		drying[i] = exact_drying (&all[i]);
+		drying[i] = exact_drying (&all[i], 1.0);
 	for (stuff = 0; stuff < 2; stuff++)
 	{
 		gdouble            worst_water = 0.0;
 		gdouble            worst_rust = 0.0;
+		ExactSpot          exact = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
 		LrgConditionTraits traits;
+		guint              done = 0;
+		guint              told = 0;
+		g_autoptr(LrgConditionHistory) history = lrg_condition_history_new (0.0);
 
 		g_assert_true (lrg_condition_traits_init (&traits, NULL, (gpointer) stuffs[stuff], stuff == 0 ? 4e-4 : 2e-3));
 		/* looked at ten times, half of them an hour or some after rain */
-		for (k = 0; k < 10; k++)
+		for (k = 9; k < 10; k--)
 		{
-			g_autoptr(LrgConditionHistory) history = lrg_condition_history_new (0.0);
-			ExactSpot                      exact = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
-
 			end = n - 1 - k * 1000;
 			if (k % 2 == 0)
 			{
@@ -529,8 +540,10 @@ test_time_in_one_step (void)
 					end--;
 				end += 1 + 3 * k;
 			}
-			exact_spot (&exact, &traits, all, drying, 0, end, 5);
-			exact_tell (history, all, 0, end + 1);
+			exact_spot (&exact, &traits, all, drying, done, end, 5);
+			done = end;
+			exact_tell (history, all, told, end + 1);
+			told = end + 1;
 			for (v = 0; v < G_N_ELEMENTS (visits); v++)
 			{
 				g_autoptr(LrgCondition) thing = lrg_condition_new (kinds, 1.0, 0.0);
@@ -539,7 +552,7 @@ test_time_in_one_step (void)
 
 				for (i = 1; i <= visits[v]; i++)
 					lrg_condition_advance (thing, &traits, history, 0.0, end * EXACT_TICK * pow ((gdouble) i / visits[v], 0.7), NULL);
-				water = fabs (lrg_condition_get (thing, WATER) - exact.water) / traits.capacity;
+				water = fabs (lrg_condition_get (thing, WATER) + lrg_condition_get (thing, FILM) - exact.water - exact.film) / (traits.capacity + traits.film);
 				rust = exact.rust > 0.0 ? fabs (lrg_condition_get (thing, RUST) / exact.rust - 1.0) : 0.0;
 				worst_water = MAX (worst_water, water);
 				worst_rust = MAX (worst_rust, rust);
@@ -568,7 +581,7 @@ test_rust_by_the_standard (void)
 	gdouble                        first;
 	guint                          i;
 
-	g_assert_true (lrg_condition_traits_init (&steel, NULL, (gpointer) "steel", 5e-3));
+	g_assert_true (lrg_condition_traits_init (&steel, NULL, (gpointer) "mild-steel", 5e-3));
 	lrg_condition_weather_init (&weather);
 	weather.temperature = 283.15;
 	/* damp for 11 hours of each day: 4000 in a year */
@@ -581,9 +594,9 @@ test_rust_by_the_standard (void)
 	}
 	lrg_condition_advance (plate, &steel, history, 1.0, EXACT_YEAR, NULL);
 	first = lrg_condition_get (plate, RUST);
-	g_test_message ("steel after a year: %.1f um", first * 1e6);
-	g_assert_cmpfloat (first, >, 25e-6);
-	g_assert_cmpfloat (first, <, 50e-6);
+	/* 1.77 Pd^0.52 exp (0.020 RH) + 0.102 Sd^0.62 exp (0.033 RH + 0.040 T) at 10 C, 75 %,
+	 * 5 mg SO2 and 3 mg chloride by day and m2 */
+	physics_check ("condition", "Steel that is damp 4000 hours of its first year loses", "ISO 9223 equation 1, country", "um", 21.9, first * 1e6, 4.0);
 	g_assert_cmpfloat_with_epsilon (lrg_condition_get_thickness (plate, 5e-3, -1), 5e-3 - first, 1e-12);
 
 	/* always the same air from now on: B = 1 at a year, 3.33 at ten, 4.79 at twenty */
@@ -597,10 +610,11 @@ test_rust_by_the_standard (void)
 		lrg_condition_advance (other, &steel, damp, 1.0, EXACT_YEAR, NULL);
 		one = lrg_condition_get (other, RUST);
 		lrg_condition_advance (other, &steel, damp, 1.0, 10.0 * EXACT_YEAR, NULL);
-		g_assert_cmpfloat_with_epsilon (lrg_condition_get (other, RUST) / one, 3.33, 0.01);
+		physics_check ("condition", "Rust of ten years by that of the first, worked out in one step", "ISO 9224, t^0.523", "", 3.334,
+		               lrg_condition_get (other, RUST) / one, 0.01);
 		for (i = 11; i <= 20; i++)
 			lrg_condition_advance (other, &steel, damp, 1.0, i * EXACT_YEAR, NULL);
-		g_assert_cmpfloat_with_epsilon (lrg_condition_get (other, RUST) / one, 4.79, 0.02);
+		physics_check ("condition", "Rust of twenty years, in ten steps more", "the same", "", 4.791, lrg_condition_get (other, RUST) / one, 0.02);
 	}
 
 	/* a thin sheet is gone, and no more than gone */
@@ -627,7 +641,7 @@ test_rust_under_paint (void)
 	gdouble                        there;
 	gdouble                        elsewhere;
 
-	g_assert_true (lrg_condition_traits_init (&steel, NULL, (gpointer) "steel", 2e-3));
+	g_assert_true (lrg_condition_traits_init (&steel, NULL, (gpointer) "mild-steel", 2e-3));
 	lrg_condition_weather_init (&weather);
 	weather.humidity = 0.95;
 	lrg_condition_history_set (history, 0.0, &weather);
@@ -637,7 +651,8 @@ test_rust_under_paint (void)
 	there = lrg_condition_get_at (plate, RUST, lrg_condition_surface_find_cell (sheet, scratch));
 	elsewhere = lrg_condition_get_at (plate, RUST, lrg_condition_surface_find_cell (sheet, away));
 	g_test_message ("five years: %.0f um in the scratch, %.1f um under the paint", there * 1e6, elsewhere * 1e6);
-	g_assert_cmpfloat (there, >, 1e-4);
+	/* that of bare steel, damp all the time (ISO 9224) */
+	g_assert_cmpfloat_with_epsilon (there, steel.corrosion * pow (5.0, 0.523), 1e-6);
 	g_assert_cmpfloat (elsewhere, <, 1e-9);
 }
 
@@ -672,10 +687,10 @@ test_splash (void)
 			dripped += flows.dripped;
 			dried += flows.dried;
 			if (i % 600 == 0)
-				g_assert_cmpfloat_with_epsilon (total (thing, WATER) + dripped + dried, amount, 2e-4 * amount);
+				g_assert_cmpfloat_with_epsilon (all_water (thing) + dripped + dried, amount, 2e-4 * amount);
 		}
 		g_test_message ("%.0f g after 3 min: %.1f g there on %.0f %% (at first %.0f %%), %.1f g dripped, %.2f g dried", amount * 1e3,
-		                total (thing, WATER) * 1e3, 100.0 * lrg_condition_get_cover (thing, WATER), 100.0 * early, dripped * 1e3, dried * 1e3);
+		                all_water (thing) * 1e3, 100.0 * lrg_condition_get_cover (thing, WATER), 100.0 * early, dripped * 1e3, dried * 1e3);
 		g_assert_cmpfloat (lrg_condition_get_cover (thing, WATER), >, 1.2 * early);
 		if (full != 0)
 			g_assert_cmpfloat (dripped, >, 0.02);
@@ -689,8 +704,8 @@ test_splash (void)
 			dripped += flows.dripped;
 			dried += flows.dried;
 		}
-		g_assert_cmpfloat_with_epsilon (total (thing, WATER) + dripped + dried, amount, 1e-3 * amount);
-		g_assert_cmpfloat (total (thing, WATER), <, 1e-5);
+		g_assert_cmpfloat_with_epsilon (all_water (thing) + dripped + dried, amount, 1e-3 * amount);
+		g_assert_cmpfloat (all_water (thing), <, 1e-5);
 	}
 }
 
@@ -711,7 +726,7 @@ test_splash_against_the_slow_way (void)
 	guint                          k;
 
 	g_assert_true (lrg_condition_traits_init (&cotton, NULL, (gpointer) "cotton", 4e-4));
-	(void) lrg_condition_add (first, WATER, at, 0.15, 0.012);
+	(void) lrg_condition_add (first, WATER, at, 0.15, 0.005);
 	for (i = 0; i < 1024; i++)
 	{
 		gfloat p[3];
@@ -719,7 +734,7 @@ test_splash_against_the_slow_way (void)
 		(void) lrg_condition_surface_get_cell (shirt, i, p, NULL);
 		exact[(guint) (-p[1] / 0.025f) * 32 + (guint) (p[0] / 0.025f)] = lrg_condition_get_at (first, WATER, i);
 	}
-	exact_grid (exact, 32, 32, 0.025, &cotton, 3e-5, until, 0.5);
+	exact_grid (exact, 32, 32, 0.025, &cotton, 3e-5, until, 0.25);
 	for (i = 0; i < 1024; i++)
 		whole += exact[i] * 0.025 * 0.025;
 	for (k = 0; k < G_N_ELEMENTS (parts); k++)
@@ -947,7 +962,7 @@ test_bytes (void)
 			g_autoptr(GBytes) bytes = NULL;
 
 			(void) lrg_condition_add (thing, 3, NULL, 0.0, 0.3e-6);
-			lrg_condition_advance (thing, &(LrgConditionTraits) { 1e-2, 1e3, 0.05, 0.0, 0.3, 0.0, 0.0, 1.0 }, NULL, 1.0, i + 1.0, NULL);
+			lrg_condition_advance (thing, &(LrgConditionTraits) { 1e-2, 1e3, 0.0, 0.0, 0.05, 0.05, 0.0, 0.0, 0.3, 0.0, 0.5, 1.0 }, NULL, 1.0, i + 1.0, NULL);
 			bytes = lrg_condition_to_bytes (thing);
 			g_clear_pointer (&thing, lrg_condition_free);
 			thing = lrg_condition_new_from_bytes (kinds, NULL, 1.0, bytes, &error);
@@ -1065,8 +1080,8 @@ test_extremes (void)
 	guint                          j;
 	guint                          shaped;
 
-	g_assert_true (lrg_condition_traits_init (&steel, NULL, (gpointer) "steel", 1e-3));
-	g_assert_false (lrg_condition_traits_init (&broken, NULL, (gpointer) "cheese", NAN));
+	g_assert_true (lrg_condition_traits_init (&steel, NULL, (gpointer) "mild-steel", 1e-3));
+	g_assert_false (lrg_condition_traits_init (&broken, NULL, (gpointer) "no-such-stuff", NAN));
 	g_assert_true (isfinite (broken.warmth) && broken.warmth > 0.0);
 	for (shaped = 0; shaped < 2; shaped++)
 	{
@@ -1085,13 +1100,14 @@ test_extremes (void)
 			for (j = 0; j < G_N_ELEMENTS (odd); j++)
 			{
 				broken.capacity = broken.spread = broken.warmth = broken.corrosion = broken.thickness = odd[j];
-				broken.refusal = broken.sides = broken.critical = odd[j];
+				broken.uptake = broken.film = broken.puddle = broken.climb = broken.corrosion_power = odd[j];
+				broken.sides = broken.critical = odd[j];
 				lrg_condition_advance (thing, &broken, history, odd[j], lrg_condition_get_time (thing) + 1.0, &flows);
 				g_assert_true (isfinite (flows.dried) && isfinite (flows.dripped));
 			}
 			lrg_condition_advance (thing, &steel, history, 0.0, odd[i], NULL);
 			lrg_condition_set_detail (thing, i * 50);
-			for (j = 0; j < 8; j++)
+			for (j = 0; j < 9; j++)
 				g_assert_true (isfinite (lrg_condition_get (thing, j)));
 			g_assert_cmpfloat (lrg_condition_get (thing, WATER), >=, 0.0);
 			g_assert_true (isfinite (lrg_condition_get_thickness (thing, 1.0, 3)));
@@ -1122,7 +1138,7 @@ world_init (World   *world,
 	world->store = lrg_condition_store_new (world->kinds, time);
 	world->street = lrg_condition_store_add_place (world->store);
 	g_assert_true (lrg_condition_traits_init (&world->cotton, NULL, (gpointer) "cotton", 4e-4));
-	g_assert_true (lrg_condition_traits_init (&world->steel, NULL, (gpointer) "steel", 2e-3));
+	g_assert_true (lrg_condition_traits_init (&world->steel, NULL, (gpointer) "mild-steel", 2e-3));
 }
 
 static void
@@ -1223,8 +1239,8 @@ test_store_looking_changes_nothing (void)
 
 	/* and the one nobody saw has as much of all of it; a little more water, for one
 	 * record does not know that a stain grows */
-	g_assert_cmpfloat_with_epsilon (lrg_condition_get (lrg_condition_store_look (world.store, 6), WATER),
-	                                lrg_condition_get (lrg_condition_store_look (world.store, 5), WATER), 2e-3);
+	g_assert_cmpfloat_with_epsilon (all_water (lrg_condition_store_look (world.store, 6)),
+	                                all_water (lrg_condition_store_look (world.store, 5)), 1.3e-3);
 	g_assert_cmpfloat_with_epsilon (lrg_condition_get_layer (lrg_condition_store_look (world.store, 6), 0, -1, NULL, NULL),
 	                                lrg_condition_get_layer (lrg_condition_store_look (world.store, 5), 0, -1, NULL, NULL), 3e-5);
 	world_clear (&world);
@@ -1343,6 +1359,9 @@ test_store_saves (void)
 	rust = lrg_condition_get (lrg_condition_store_look (world.store, 1000 + 7 * 3), RUST);
 	water = lrg_condition_get (lrg_condition_store_look (world.store, 1000 + 7 * 10), WATER);
 	g_assert_cmpfloat (rust, >, 1e-7);
+
+	g_assert_cmpuint (lrg_condition_history_get_n_spells (lrg_condition_store_get_history (world.store, world.street)), >=, 2);
+	g_assert_null (lrg_condition_store_get_history (world.store, 12345));
 
 	/* a part of the level goes */
 	lrg_condition_store_remove (world.store, 1000 + 7 * 10, FALSE);
@@ -1496,11 +1515,13 @@ test_store_players (void)
 		const LrgCondition *c = lrg_condition_store_look (late.store, i);
 		guint               k;
 
-		g_assert_cmpfloat_with_epsilon (lrg_condition_get (b, WATER), lrg_condition_get (a, WATER), 0.05 * lrg_condition_get (a, WATER) + 3e-4);
-		/* who works it out in one step has not the film that is running down in the
-		 * rain: rain by height by two over 5 cm/s */
-		g_assert_cmpfloat_with_epsilon (lrg_condition_get (c, WATER), lrg_condition_get (a, WATER),
-		                                0.05 * lrg_condition_get (a, WATER) + 3e-4 + rainy.rain * 0.8 / 2.0 / 0.05);
+		/* who works it out in a long step has not the film that is running down in the
+		 * rain: at the foot (3 nu q / g)^(1/3) thick (Nusselt), 0.055 mm */
+		const gdouble       running = 1e3 * cbrt (3.0 * 1e-6 * rainy.rain * 0.8 * 1e-3 / 9.81);
+
+		g_assert_cmpfloat_with_epsilon (all_water (b), all_water (a), 0.05 * all_water (a) + 0.64 * running);
+		g_assert_cmpfloat_with_epsilon (all_water (c), all_water (a), 0.05 * all_water (a) + 0.64 * running);
+		g_assert_cmpfloat_with_epsilon (lrg_condition_get (b, WATER), lrg_condition_get (a, WATER), 0.08 * lrg_condition_get (a, WATER) + 3e-4);
 		g_assert_cmpuint (lrg_condition_get_n_layers (a), ==, lrg_condition_get_n_layers (b));
 		g_assert_cmpuint (lrg_condition_get_n_layers (a), ==, lrg_condition_get_n_layers (c));
 		for (k = 0; k < lrg_condition_get_n_layers (a); k++)
@@ -1558,7 +1579,7 @@ perf_one (void)
 	gint64                          t0;
 
 	(void) lrg_condition_traits_init (&cotton, NULL, (gpointer) "cotton", 4e-4);
-	(void) lrg_condition_traits_init (&steel, NULL, (gpointer) "steel", 2e-3);
+	(void) lrg_condition_traits_init (&steel, NULL, (gpointer) "mild-steel", 2e-3);
 	t0 = g_get_monotonic_time ();
 	exact_tell (history, all, 0, n);
 	g_print ("weather: a change %.1f us; a year in %u pieces\n", microseconds (t0, n), lrg_condition_history_get_n_spells (history));
@@ -1621,11 +1642,22 @@ perf_one (void)
 /* A place with @n things on it, @people of them walking shirts; a share of the things
  * has been through something; @players look on.  A day of play, and what it costs. */
 static void
+on_saved (GObject      *source,
+          GAsyncResult *result,
+          gpointer      user_data)
+{
+	g_autoptr(GBytes) save = lrg_condition_store_save_finish (LRG_CONDITION_STORE (source), result, NULL);
+
+	*(gboolean *) user_data = save != NULL;
+}
+
+static void
 perf_world (const gchar *name,
             guint        n,
             guint        people,
             guint        players)
 {
+	gboolean done = FALSE;
 	World             world;
 	const guint       rooms = n / 40;
 	const gfloat      side = sqrtf ((gfloat) n) * 2.5f;
@@ -1736,7 +1768,19 @@ perf_world (const gchar *name,
 		worst = MAX (worst, took);
 	}
 	lrg_condition_store_get_stats (world.store, &stats);
-	g_print ("  a frame with %u awake: %.0f us, worst %.0f us\n", stats.awake, sum / 1200.0, (gdouble) worst);
+	g_print ("  a frame with %u awake in %.1f MB: %.0f us, worst %.0f us\n", stats.awake, (gdouble) stats.awake_bytes / 1e6, sum / 1200.0, (gdouble) worst);
+	/* the rain makes two thousand of them wet, and all are drawn: asked in each frame */
+	t0 = g_get_monotonic_time ();
+	for (i = 0; i < 300; i++)
+	{
+		guint k;
+
+		t += 1.0 / 60.0;
+		lrg_condition_store_update (world.store, t, eyes, 3 * players);
+		for (k = 0; k < 2000; k++)
+			sum += lrg_condition_get (lrg_condition_store_look (world.store, k), WATER);
+	}
+	g_print ("  a frame that asks for 2000 of them in the rain: %.0f us\n", microseconds (t0, 300));
 	for (i = 0; i < 3 * players; i++)
 		eyes[i] = 1e6f;
 	for (i = 0; i < 200; i++)
@@ -1749,6 +1793,11 @@ perf_world (const gchar *name,
 	t0 = g_get_monotonic_time ();
 	save = lrg_condition_store_save (world.store);
 	g_print ("  save: %.1f kB in %.1f ms\n", g_bytes_get_size (save) / 1e3, microseconds (t0, 1000));
+	t0 = g_get_monotonic_time ();
+	lrg_condition_store_save_async (world.store, NULL, on_saved, &done);
+	g_print ("  save on another thread: %.1f ms until the game goes on\n", microseconds (t0, 1000));
+	while (!done)
+		(void) g_main_context_iteration (NULL, TRUE);
 	t0 = g_get_monotonic_time ();
 	g_assert_true (lrg_condition_store_load (world.store, save, &error));
 	g_print ("  loaded in %.1f ms\n", microseconds (t0, 1000));

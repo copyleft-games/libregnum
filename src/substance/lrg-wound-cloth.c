@@ -50,7 +50,6 @@ typedef struct
 	gint     n[3];
 	gint32  *first;
 	gint32  *next;
-	guint8  *hem;               /* no neighbour is lower */
 	Map     *map;               /* nullable */
 } Shape;
 
@@ -80,7 +79,8 @@ struct _WoundCloth
 	gboolean            tight;      /* nothing goes in */
 	gdouble             time;
 	gdouble             dried;
-	gdouble             rest_time;  /* s not worked out yet */
+	gfloat             *rows;       /* 4 a bone: how high a place of it is; nullable */
+	guint               n_rows;
 
 	Hole                holes[MOST_HOLES];
 	guint               n_holes;
@@ -119,7 +119,6 @@ shape_free (gpointer data)
 	g_clear_object (&shape->surface);
 	g_free (shape->first);
 	g_free (shape->next);
-	g_free (shape->hem);
 	map_free (shape->map);
 	g_free (shape);
 }
@@ -166,17 +165,6 @@ shape_new (LrgConditionSurface *surface)
 
 		shape->next[i] = shape->first[b];
 		shape->first[b] = (gint32) i;
-	}
-	shape->hem = g_new (guint8, n);
-	memset (shape->hem, 1, n);
-	for (i = 0; i < shape->level->n_links; i++)
-	{
-		const guint32 a = shape->level->link[2 * i];
-		const guint32 b = shape->level->link[2 * i + 1];
-		const gfloat  d = p[3 * a + 1] - p[3 * b + 1];
-
-		if (fabsf (d) > 0.1f * shape->spacing)
-			shape->hem[d > 0.0f ? a : b] = 0;
 	}
 	return shape;
 }
@@ -344,6 +332,26 @@ shape_of (LrgPerson *person,
 		g_warning ("wound3d: %s: %s", lrg_person_get_part_name (person, part), error->message);
 		return NULL;
 	}
+	{
+		/* what each corner moves with most */
+		const guint16     *joints = lrg_mesh_data_get_joints (mesh, NULL);
+		const gfloat      *weights = lrg_mesh_data_get_weights (mesh, NULL);
+		const guint        n = lrg_mesh_data_get_n_vertices (mesh);
+		g_autofree guint8 *parts = g_new0 (guint8, n);
+		guint              i;
+		guint              k;
+
+		for (i = 0; joints != NULL && weights != NULL && i < n; i++)
+		{
+			guint most = 0;
+
+			for (k = 1; k < 4; k++)
+				if (weights[4 * i + k] > weights[4 * i + most])
+					most = k;
+			parts[i] = (guint8) MIN (joints[4 * i + most], 255);
+		}
+		lrg_condition_surface_set_parts (surface, p, 3 * (gsize) n, parts);
+	}
 	shape = shape_new (surface);
 	g_object_set_data_full (G_OBJECT (person), key, shape, shape_free);
 	return shape;
@@ -371,6 +379,7 @@ read_layers (WoundCloth *self,
 	gdouble capacity = 0.0;
 	gdouble by = 0.0;
 	gdouble thickness = 0.0;
+	gdouble uptakes = 0.0;
 	guint   i;
 
 	/* the first alone: "cotton" for what nobody knows */
@@ -381,6 +390,7 @@ read_layers (WoundCloth *self,
 		self->skin = TRUE;
 		self->traits.capacity = 0.05;
 		self->traits.spread = 0.0;
+		self->traits.film = 0.05;
 		self->hold = 0.35f;
 		return;
 	}
@@ -393,6 +403,7 @@ read_layers (WoundCloth *self,
 
 		capacity += holds * thick;
 		thickness += thick;
+		uptakes = MAX (uptakes, uptake);
 		/* S fills C: with a D that grows with the wetness S^2 = 0.45 D C^2 (Parlange 1975) */
 		if (holds > 0.0)
 			by = MAX (by, uptake * uptake / (holds * holds) / 0.45);
@@ -401,7 +412,9 @@ read_layers (WoundCloth *self,
 	self->traits.capacity = MAX (capacity * (1.0 - STAYS), 1e-3);
 	self->hold = (gfloat) MAX (capacity * STAYS, 2e-3);
 	self->traits.spread = CLAMP (by * LRG_BLOOD_BY_WATER * LRG_BLOOD_BY_WATER, 0.0, 1e-4);
-	self->traits.refusal = 0.0;
+	self->traits.uptake = uptakes * LRG_BLOOD_BY_WATER;
+	/* a little clings to threads that are full */
+	self->traits.film = self->traits.puddle = 0.01;
 }
 
 static WoundCloth *
@@ -487,6 +500,7 @@ _lrg_wound_cloth_free (WoundCloth *self)
 		return;
 	drop_picture (self);
 	g_free (self->shown);
+	g_free (self->rows);
 	lrg_condition_free (self->condition);
 	g_object_unref (self->kinds);
 	g_clear_object (&self->settings);
@@ -576,6 +590,42 @@ _lrg_wound_cloth_add (WoundCloth   *self,
 	return took;
 }
 
+static gfloat
+height_of (const WoundCloth *self,
+           guint             i)
+{
+	const LrgConditionLevel *level = self->shape->level;
+	const gfloat            *p = level->position + 3 * i;
+	const gfloat            *row;
+
+	if (self->rows == NULL)
+		return p[1];
+	row = self->rows + 4 * MIN ((guint) level->part[i], self->n_rows - 1);
+	return row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3];
+}
+
+void
+_lrg_wound_cloth_set_pose (WoundCloth   *self,
+                           const gfloat *pose,
+                           guint         n)
+{
+	guint i;
+	guint k;
+
+	if (pose == NULL || n == 0)
+		return;
+	if (self->n_rows != n)
+	{
+		g_free (self->rows);
+		self->rows = g_new (gfloat, 4 * n);
+		self->n_rows = n;
+	}
+	for (i = 0; i < n; i++)
+		for (k = 0; k < 4; k++)
+			self->rows[4 * i + k] = pose[16 * i + 4 * k + 1];
+	lrg_condition_set_pose (self->condition, pose, n, NULL);
+}
+
 void
 _lrg_wound_cloth_advance (WoundCloth *self,
                           gdouble     dt,
@@ -595,7 +645,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	gfloat           *solid;
 	gfloat           *age;
 	gdouble           dried = 0.0;
-	gfloat            wettest = -1.0f;
+	gfloat            lowest = G_MAXFLOAT;
 	guint             i;
 
 	*out_dripped = 0.0;
@@ -620,9 +670,10 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 
 		if (runs[i] <= 0.0f && solid[i] <= 0.0f)
 			continue;
-		if (flows.dripped > 0.0 && self->shape->hem[i] != 0 && runs[i] > wettest)
+		/* it drips from the lowest place that is full */
+		if (flows.dripped > 0.0 && runs[i] > 0.2f * (gfloat) self->traits.capacity && height_of (self, i) < lowest)
 		{
-			wettest = runs[i];
+			lowest = height_of (self, i);
 			memcpy (out_at, self->shape->level->position + 3 * i, 3 * sizeof (gfloat));
 		}
 		if (had <= 0.0f)
@@ -666,18 +717,13 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	/* nothing of the law of the channel itself dries: its rate is 0 */
 	self->dried += dried + flows.dried * (1.0 - solids);
 	*out_dripped = flows.dripped + flows.dried * solids;
-	if (wettest < 0.0f)
-	{
-		/* the hem it dripped from has nothing left: the lowest of all */
-		gfloat low = G_MAXFLOAT;
-
-		for (i = 0; i < n && *out_dripped > 0.0; i++)
-			if (solid[i] > 0.0f && self->shape->level->position[3 * i + 1] < low)
-			{
-				low = self->shape->level->position[3 * i + 1];
-				memcpy (out_at, self->shape->level->position + 3 * i, 3 * sizeof (gfloat));
-			}
-	}
+	for (i = 0; i < n && *out_dripped > 0.0 && lowest == G_MAXFLOAT; i++)
+		if (solid[i] > 0.0f && height_of (self, i) < lowest)
+		{
+			/* what it dripped from has nothing left */
+			lowest = height_of (self, i);
+			memcpy (out_at, self->shape->level->position + 3 * i, 3 * sizeof (gfloat));
+		}
 }
 
 void

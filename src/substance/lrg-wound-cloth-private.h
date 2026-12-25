@@ -55,6 +55,11 @@ gdouble     _lrg_wound_cloth_add        (WoundCloth       *self,
                                          gdouble           radius,
                                          gdouble           mass,
                                          gdouble           age);
+/* How it is held: 16 numbers a bone, from the shape as it was made to the world. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_set_pose   (WoundCloth       *self,
+                                         const gfloat     *pose,
+                                         guint             n);
 /* Lets the time pass.  @drying: kg/(m2 s) of a wide wet face.  What drips off goes to
  * @out_dripped, and where to @out_at (on the shape as it was made). */
 G_GNUC_INTERNAL

@@ -272,7 +272,18 @@ test-failure /failure/heat
 test-failure-library /failure-library/wood
 test-failure-library /failure-library/steel
 test-failure-library /failure-library/concrete
-test-failure-library /failure-library/cloth"
+test-failure-library /failure-library/cloth
+test-condition /condition/time/rust
+test-condition-water /condition-water/drying
+test-condition-water /condition-water/soaking
+test-condition-water /condition-water/running
+test-wound /wound/gelatine
+test-wound /wound/pigs
+test-wound /wound/clotting
+test-wound /wound/stages
+test-blood /blood/drops
+test-blood /blood/pool
+test-blood /blood/drying"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

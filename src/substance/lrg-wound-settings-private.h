@@ -67,8 +67,14 @@ gdouble  _lrg_wound_settings_speed  (LrgWoundSettings *self);
 G_GNUC_INTERNAL
 guint    _lrg_wound_settings_limit  (LrgWoundSettings *self,
                                      WoundLimit        limit);
+/* The two parts, of resolved ones. */
 G_GNUC_INTERNAL
-gboolean _lrg_wound_settings_any    (LrgWoundSettings *self);
+gboolean _lrg_wound_settings_wounds (LrgWoundSettings *self);
+G_GNUC_INTERNAL
+gboolean _lrg_wound_settings_bleeds (LrgWoundSettings *self);
+/* Makes both known to LrgSubstanceParts, with their constants. */
+G_GNUC_INTERNAL
+void     _lrg_wound_settings_register (void);
 /* Whether it has a colour of its own; then linear, of a thick layer. */
 G_GNUC_INTERNAL
 gboolean _lrg_wound_settings_paint  (LrgWoundSettings *self,
@@ -79,7 +85,7 @@ gboolean _lrg_wound_settings_dusty  (LrgWoundSettings *self);
 G_GNUC_INTERNAL
 guint    _lrg_wound_settings_serial (LrgWoundSettings *self);
 /* 1 up to this are the ids of its properties, for components that have the same */
-#define N_WOUND_SETTINGS_PROPS (15u)
+#define N_WOUND_SETTINGS_PROPS (10u)
 G_GNUC_INTERNAL
 void     _lrg_wound_settings_install (GObjectClass *klass,
                                       guint         first);

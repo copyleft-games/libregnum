@@ -12,11 +12,12 @@
 #include <string.h>
 #include <yaml-glib.h>
 
+#include "lrg-substance-parts.h"
 #include "lrg-wound-settings.h"
 #include "lrg-wound-settings-private.h"
 
-#define N_PARTS   (6u)
-#define N_FACTORS (2u)
+#define N_PARTS   (4u)
+#define N_FACTORS (2u)      /* of the parts: how much, how fast */
 
 struct _LrgWoundSettings
 {
@@ -25,6 +26,8 @@ struct _LrgWoundSettings
 	LrgWoundSwitch parts[N_PARTS];
 	LrgWoundLevel  level;
 	gchar         *color;
+	gboolean       wounds;             /* of resolved ones */
+	gboolean       bleeds;
 	gdouble        factors[N_FACTORS];
 	guint          limits[N_WOUND_LIMITS];
 	gdouble        constants[N_WOUND_K];
@@ -75,8 +78,7 @@ static const struct
 
 G_STATIC_ASSERT (G_N_ELEMENTS (constants) == N_WOUND_K);
 
-static const gchar *const part_names[N_PARTS] = { "wounds", "bleeding", "drops", "soaking", "pools", "smears" };
-static const gchar *const factor_names[N_FACTORS] = { "amount", "speed" };
+static const gchar *const part_names[N_PARTS] = { "drops", "soaking", "pools", "smears" };
 static const gchar *const limit_names[N_WOUND_LIMITS] = { "most-drops", "most-stains", "most-pools", "most-people" };
 static const guint        limit_values[N_WOUND_LIMITS] = { 512, 4096, 64, 12 };
 static const gchar *const switch_names[] = { "as-above", "off", "on" };
@@ -98,10 +100,8 @@ enum
 	PROP_PART,
 	PROP_LEVEL = PROP_PART + N_PARTS,
 	PROP_COLOR,
-	PROP_FACTOR,
-	PROP_LIMIT = PROP_FACTOR + N_FACTORS,
-	PROP_CONSTANTS = PROP_LIMIT + N_WOUND_LIMITS,
-	N_PROPS
+	PROP_LIMIT,
+	N_PROPS = PROP_LIMIT + N_WOUND_LIMITS
 };
 
 G_STATIC_ASSERT (N_PROPS - 1u == N_WOUND_SETTINGS_PROPS);
@@ -131,8 +131,6 @@ DEFINE_ENUM (lrg_wound_level_get_type, "LrgWoundLevel",
              { LRG_WOUND_LEVEL_LITTLE, "LRG_WOUND_LEVEL_LITTLE", "little" },
              { LRG_WOUND_LEVEL_FULL, "LRG_WOUND_LEVEL_FULL", "full" })
 DEFINE_ENUM (lrg_wound_part_get_type, "LrgWoundPart",
-             { LRG_WOUND_PART_WOUNDS, "LRG_WOUND_PART_WOUNDS", "wounds" },
-             { LRG_WOUND_PART_BLEEDING, "LRG_WOUND_PART_BLEEDING", "bleeding" },
              { LRG_WOUND_PART_DROPS, "LRG_WOUND_PART_DROPS", "drops" },
              { LRG_WOUND_PART_SOAKING, "LRG_WOUND_PART_SOAKING", "soaking" },
              { LRG_WOUND_PART_POOLS, "LRG_WOUND_PART_POOLS", "pools" },
@@ -188,14 +186,39 @@ _lrg_wound_settings_serial (LrgWoundSettings *self)
 }
 
 gboolean
-_lrg_wound_settings_any (LrgWoundSettings *self)
+_lrg_wound_settings_wounds (LrgWoundSettings *self)
 {
-	guint i;
+	return self != NULL && self->wounds;
+}
 
-	for (i = 0; self != NULL && i < N_PARTS; i++)
-		if (self->parts[i] == LRG_WOUND_SWITCH_ON)
-			return TRUE;
-	return FALSE;
+gboolean
+_lrg_wound_settings_bleeds (LrgWoundSettings *self)
+{
+	return self != NULL && self->wounds && self->bleeds;
+}
+
+/* The way of a bullet belongs to "wounds", all after it to "bleeding". */
+static const gchar *
+part_of (guint k)
+{
+	return k < WOUND_K_ARTERY_SPASM ? "wounds" : "bleeding";
+}
+
+void
+_lrg_wound_settings_register (void)
+{
+	static gsize once = 0;
+
+	if (g_once_init_enter (&once))
+	{
+		guint i;
+
+		lrg_substance_part_register ("wounds", "people have layers a bullet goes through, and holes in their clothes; the factor is how much blood is seen");
+		lrg_substance_part_register ("bleeding", "wounds bleed, clothes soak, floors get pools; the factor is how fast all of it goes");
+		for (i = 0; i < N_WOUND_K; i++)
+			lrg_substance_part_register_setting (part_of (i), constants[i].name, NULL, constants[i].value, constants[i].meaning);
+		g_once_init_leave (&once, 1);
+	}
 }
 
 /* "#rrggbb" */
@@ -279,58 +302,6 @@ lrg_wound_settings_get_constant (LrgWoundSettings *self,
 	return i >= 0 ? _lrg_wound_settings_k (self, (WoundK) i) : NAN;
 }
 
-/* "seep 1e-4, gel-time 200": all others are as above again */
-static void
-read_constants (LrgWoundSettings *self,
-                const gchar      *text)
-{
-	g_autofree gchar *plain = g_strdelimit (g_strdup (text != NULL ? text : ""), ",;:=\n\t", ' ');
-	g_auto(GStrv)     words = g_strsplit (plain, " ", -1);
-	const gchar      *name = NULL;
-	guint             i;
-
-	for (i = 0; i < N_WOUND_K; i++)
-		self->constants[i] = NAN;
-	for (i = 0; words[i] != NULL; i++)
-	{
-		gchar  *end = NULL;
-		gdouble value;
-
-		if (*words[i] == '\0')
-			continue;
-		if (name == NULL)
-		{
-			name = words[i];
-			continue;
-		}
-		value = g_ascii_strtod (words[i], &end);
-		if (end == words[i] || *end != '\0' || !isfinite (value) || !lrg_wound_settings_set_constant (self, name, value))
-			g_warning ("LrgWoundSettings: \"%s %s\" is no constant with a sensible value", name, words[i]);
-		name = NULL;
-	}
-	if (name != NULL)
-		g_warning ("LrgWoundSettings: %s has no value", name);
-}
-
-static gchar *
-write_constants (LrgWoundSettings *self)
-{
-	GString *out = g_string_new (NULL);
-	gchar    number[G_ASCII_DTOSTR_BUF_SIZE];
-	guint    i;
-
-	for (i = 0; i < N_WOUND_K; i++)
-		if (!isnan (self->constants[i]))
-			g_string_append_printf (out, "%s%s %s", out->len > 0 ? ", " : "", constants[i].name,
-			                        g_ascii_dtostr (number, sizeof number, self->constants[i]));
-	if (out->len == 0)
-	{
-		g_string_free (out, TRUE);
-		return NULL;
-	}
-	return g_string_free (out, FALSE);
-}
-
 /* ==========================================================================
  * Object
  * ========================================================================== */
@@ -349,12 +320,8 @@ lrg_wound_settings_get_property (GObject    *object,
 		g_value_set_enum (value, self->level);
 	else if (prop_id == PROP_COLOR)
 		g_value_set_string (value, self->color);
-	else if (prop_id >= PROP_FACTOR && prop_id < PROP_LIMIT)
-		g_value_set_double (value, self->factors[prop_id - PROP_FACTOR]);
-	else if (prop_id >= PROP_LIMIT && prop_id < PROP_CONSTANTS)
+	else if (prop_id >= PROP_LIMIT && prop_id < N_PROPS)
 		g_value_set_uint (value, self->limits[prop_id - PROP_LIMIT]);
-	else if (prop_id == PROP_CONSTANTS)
-		g_value_take_string (value, write_constants (self));
 	else
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 }
@@ -376,12 +343,8 @@ lrg_wound_settings_set_property (GObject      *object,
 		if (!lrg_wound_settings_set_color (self, g_value_get_string (value)))
 			g_warning ("LrgWoundSettings: \"%s\" is no colour", g_value_get_string (value));
 	}
-	else if (prop_id >= PROP_FACTOR && prop_id < PROP_LIMIT)
-		self->factors[prop_id - PROP_FACTOR] = g_value_get_double (value);
-	else if (prop_id >= PROP_LIMIT && prop_id < PROP_CONSTANTS)
+	else if (prop_id >= PROP_LIMIT && prop_id < N_PROPS)
 		self->limits[prop_id - PROP_LIMIT] = g_value_get_uint (value);
-	else if (prop_id == PROP_CONSTANTS)
-		read_constants (self, g_value_get_string (value));
 	else
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	touch (self);
@@ -392,13 +355,8 @@ _lrg_wound_settings_install (GObjectClass *klass,
                              guint         first)
 {
 	static const gchar *const about_parts[N_PARTS] = {
-		"Bullets go through clothes and body layer by layer, and leave holes", "Wounds bleed by what was hit",
 		"Spatter at the hit, drops that fall, stains where they land", "Clothes soak, stain and dry; streaks on skin",
 		"What gathers on the floor", "Soles, hands and bodies smear it and carry prints"
-	};
-	static const gchar *const about_factors[N_FACTORS] = {
-		"How much blood is shown, by the real amount; 0: as above, else 1",
-		"How fast it bleeds, spreads, sets and dries, by the real speed; 0: as above, else 1"
 	};
 	static const gchar *const about_limits[N_WOUND_LIMITS] = {
 		"Most drops in the air; 0: as above, else 512", "Most stains of single drops, the oldest go first; 0: as above, else 4096",
@@ -415,12 +373,8 @@ _lrg_wound_settings_install (GObjectClass *klass,
 	g_object_class_install_property (klass, first++, g_param_spec_enum ("level", NULL, "How much is shown; nobody says anything: full", LRG_TYPE_WOUND_LEVEL,
 	                                                                    LRG_WOUND_LEVEL_AS_ABOVE, rw));
 	g_object_class_install_property (klass, first++, g_param_spec_string ("color", NULL, "\"#rrggbb\", \"dust\", or \"real\"; none: as above", NULL, rw));
-	for (i = 0; i < N_FACTORS; i++)
-		g_object_class_install_property (klass, first++, g_param_spec_double (factor_names[i], NULL, about_factors[i], 0.0, 1000.0, 0.0, rw));
 	for (i = 0; i < N_WOUND_LIMITS; i++)
 		g_object_class_install_property (klass, first++, g_param_spec_uint (limit_names[i], NULL, about_limits[i], 0, 65536, 0, rw));
-	g_object_class_install_property (klass, first,
-	                                 g_param_spec_string ("constants", NULL, "Constants of the laws that are not the real ones: \"seep 1e-4, gel-time 200\"", NULL, rw));
 }
 
 static void
@@ -465,13 +419,13 @@ copy_values (LrgWoundSettings       *to,
 	to->level = from->level;
 	g_free (to->color);
 	to->color = g_strdup (from->color);
-	memcpy (to->factors, from->factors, sizeof to->factors);
 	memcpy (to->limits, from->limits, sizeof to->limits);
 	memcpy (to->constants, from->constants, sizeof to->constants);
 }
 
 LrgWoundSettings *
-lrg_wound_settings_new_resolved (LrgWoundSettings *person,
+lrg_wound_settings_new_resolved (GObject          *thing,
+                                 LrgWoundSettings *person,
                                  LrgWoundSettings *level,
                                  LrgWoundSettings *project)
 {
@@ -491,9 +445,6 @@ lrg_wound_settings_new_resolved (LrgWoundSettings *person,
 			out->level = from[k]->level;
 		if (out->color == NULL)
 			out->color = g_strdup (from[k]->color);
-		for (i = 0; i < N_FACTORS; i++)
-			if (!(out->factors[i] > 0.0))
-				out->factors[i] = from[k]->factors[i];
 		for (i = 0; i < N_WOUND_LIMITS; i++)
 			if (out->limits[i] == 0)
 				out->limits[i] = from[k]->limits[i];
@@ -503,14 +454,24 @@ lrg_wound_settings_new_resolved (LrgWoundSettings *person,
 	}
 	for (i = 0; i < N_PARTS; i++)
 		if (out->parts[i] == LRG_WOUND_SWITCH_AS_ABOVE)
-			out->parts[i] = LRG_WOUND_SWITCH_OFF;
+			out->parts[i] = LRG_WOUND_SWITCH_ON;
 	if (out->level == LRG_WOUND_LEVEL_AS_ABOVE)
 		out->level = LRG_WOUND_LEVEL_FULL;
 	if (out->color == NULL)
 		out->color = g_strdup ("real");
-	for (i = 0; i < N_FACTORS; i++)
-		if (!(out->factors[i] > 0.0))
-			out->factors[i] = 1.0;
+	_lrg_wound_settings_register ();
+	out->wounds = lrg_substance_part_is_on (thing, "wounds");
+	out->bleeds = lrg_substance_part_is_on (thing, "bleeding");
+	out->factors[0] = CLAMP (lrg_substance_part_get_factor (thing, "wounds"), 1e-6, 1000.0);
+	out->factors[1] = CLAMP (lrg_substance_part_get_factor (thing, "bleeding"), 1e-6, 1e5);
+	for (i = 0; i < N_WOUND_K; i++)
+		if (isnan (out->constants[i]))
+		{
+			const gdouble v = lrg_substance_part_get_setting (thing, part_of (i), constants[i].name);
+
+			if (v >= constants[i].low && v <= constants[i].high)
+				out->constants[i] = v;
+		}
 	for (i = 0; i < N_WOUND_LIMITS; i++)
 		if (out->limits[i] == 0)
 			out->limits[i] = limit_values[i];
@@ -550,7 +511,7 @@ lrg_wound_settings_is_on (LrgWoundSettings *self,
                           LrgWoundPart      part)
 {
 	g_return_val_if_fail ((guint) part < N_PARTS, FALSE);
-	return self != NULL && self->parts[part] == LRG_WOUND_SWITCH_ON;
+	return self != NULL && self->wounds && self->parts[part] == LRG_WOUND_SWITCH_ON;
 }
 
 gboolean
@@ -677,12 +638,7 @@ find_block (YamlNode *root)
 		return NULL;
 	map = yaml_node_get_mapping (root);
 	if (yaml_mapping_has_member (map, "wounds"))
-	{
-		YamlNode *node = yaml_mapping_get_member (map, "wounds");
-
-		/* "wounds: on" is a switch of the block itself */
-		return scalar (node) != NULL ? root : node;
-	}
+		return yaml_mapping_get_member (map, "wounds");
 	project = yaml_mapping_get_member (map, "project");
 	if (project != NULL && yaml_node_get_node_type (project) == YAML_NODE_MAPPING)
 		return yaml_mapping_get_member (yaml_node_get_mapping (project), "wounds");
@@ -690,30 +646,7 @@ find_block (YamlNode *root)
 	for (i = 0; i < N_PARTS; i++)
 		if (yaml_mapping_has_member (map, part_names[i]))
 			return root;
-	return yaml_mapping_has_member (map, "level") || yaml_mapping_has_member (map, "constants") || yaml_mapping_has_member (map, "color")
-	       || yaml_mapping_has_member (map, "amount") || yaml_mapping_has_member (map, "speed") ? root : NULL;
-}
-
-static gboolean
-read_constant_map (LrgWoundSettings *self,
-                   YamlNode         *node,
-                   GError          **error)
-{
-	YamlMapping *map;
-	guint        i;
-
-	if (yaml_node_get_node_type (node) != YAML_NODE_MAPPING)
-		return wrong (error, "constants");
-	map = yaml_node_get_mapping (node);
-	for (i = 0; i < yaml_mapping_get_size (map); i++)
-	{
-		gdouble value;
-
-		if (!read_number (yaml_mapping_get_value (map, i), &value)
-		    || !lrg_wound_settings_set_constant (self, yaml_mapping_get_key (map, i), value))
-			return wrong (error, yaml_mapping_get_key (map, i));
-	}
-	return TRUE;
+	return yaml_mapping_has_member (map, "level") || yaml_mapping_has_member (map, "color") ? root : NULL;
 }
 
 gboolean
@@ -748,12 +681,6 @@ lrg_wound_settings_load_from_data (LrgWoundSettings  *self,
 		gint         word = 0;
 		gdouble      number = 0.0;
 
-		if (strcmp (name, "constants") == 0)
-		{
-			if (!read_constant_map (read, node, error))
-				return FALSE;
-			continue;
-		}
 		if (strcmp (name, "level") == 0)
 		{
 			good = read_word (node, level_names, G_N_ELEMENTS (level_names), &word);
@@ -767,9 +694,6 @@ lrg_wound_settings_load_from_data (LrgWoundSettings  *self,
 				good = read_word (node, switch_names, G_N_ELEMENTS (switch_names), &word);
 				read->parts[k] = (LrgWoundSwitch) word;
 			}
-		for (k = 0; k < N_FACTORS; k++)
-			if (strcmp (name, factor_names[k]) == 0)
-				good = read_number (node, &read->factors[k]) && read->factors[k] >= 0.0 && read->factors[k] <= 1000.0;
 		for (k = 0; k < N_WOUND_LIMITS; k++)
 			if (strcmp (name, limit_names[k]) == 0)
 			{
@@ -800,8 +724,6 @@ gchar *
 lrg_wound_settings_to_data (LrgWoundSettings *self)
 {
 	GString *out;
-	gchar    number[G_ASCII_DTOSTR_BUF_SIZE];
-	gboolean any = FALSE;
 	guint    i;
 
 	g_return_val_if_fail (LRG_IS_WOUND_SETTINGS (self), NULL);
@@ -813,19 +735,9 @@ lrg_wound_settings_to_data (LrgWoundSettings *self)
 		g_string_append_printf (out, "  level: %s\n", level_names[self->level]);
 	if (self->color != NULL)
 		g_string_append_printf (out, "  color: \"%s\"\n", self->color);
-	for (i = 0; i < N_FACTORS; i++)
-		if (self->factors[i] > 0.0)
-			g_string_append_printf (out, "  %s: %s\n", factor_names[i], g_ascii_dtostr (number, sizeof number, self->factors[i]));
 	for (i = 0; i < N_WOUND_LIMITS; i++)
 		if (self->limits[i] > 0)
 			g_string_append_printf (out, "  %s: %u\n", limit_names[i], self->limits[i]);
-	for (i = 0; i < N_WOUND_K; i++)
-		if (!isnan (self->constants[i]))
-		{
-			g_string_append_printf (out, "%s    %s: %s\n", any ? "" : "  constants:\n", constants[i].name,
-			                        g_ascii_dtostr (number, sizeof number, self->constants[i]));
-			any = TRUE;
-		}
 	return g_string_free (out, FALSE);
 }
 

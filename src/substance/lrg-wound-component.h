@@ -29,9 +29,9 @@ G_BEGIN_DECLS
 /**
  * LrgWoundComponent:
  *
- * `wound3d` in levels.  It has the switches, factors and limits of #LrgWoundSettings as
- * properties of its own, for this one person, and does nothing while nobody switches
- * anything on.  Bullets of `air-gun3d` find it; lrg_wound_component_strike() is for
+ * `wound3d` in levels.  It does nothing until the part "wounds" of the material system is
+ * on for this person (#LrgSubstanceParts), and "bleeding" for blood.  It has the finer
+ * choices and limits of #LrgWoundSettings as properties of its own.  Bullets of `air-gun3d` find it; lrg_wound_component_strike() is for
  * others.
  *
  * Since: 0.36
@@ -170,8 +170,8 @@ struct _LrgWoundLedger
  * @self: an #LrgWoundComponent
  * @ledger: (out caller-allocates): where the blood is
  *
- * With one person in the level @lost is the sum of all others, times the `amount` of
- * the settings.
+ * With one person in the level @lost is the sum of all others, times the factor
+ * of "wounds" (and a quarter of it at the level "little").
  *
  * Since: 0.36
  */
@@ -211,8 +211,8 @@ gboolean lrg_wound_component_load (LrgWoundComponent  *self,
 /**
  * LrgWoundLevelComponent:
  *
- * `wounds3d` in levels: the switches, factors and limits of #LrgWoundSettings for all of
- * the level, and what its floors are made of.
+ * `wounds3d` in levels: the finer choices and limits of #LrgWoundSettings for all of the
+ * level, and what its floors are made of.
  *
  * Since: 0.36
  */

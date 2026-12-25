@@ -80,7 +80,7 @@ LrgBleeding * lrg_bleeding_new (gdouble mass);
 /**
  * lrg_bleeding_set_settings:
  * @self: an #LrgBleeding
- * @settings: (nullable): constants of the laws; its switches say nothing here
+ * @settings: (nullable): constants of the laws
  *
  * Since: 0.36
  */

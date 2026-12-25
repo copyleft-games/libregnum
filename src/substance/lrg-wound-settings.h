@@ -4,9 +4,10 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * LrgWoundSettings: whether people can be wounded and bleed, how much of it is seen,
- * and in what colour.  Off until somebody switches it on: a project, a level or a
- * single person.
+ * LrgWoundSettings: how much of wounds and blood is seen, what of it, and in what
+ * colour; for a project, a level or a single person.  Whether there are any at all say
+ * two parts of the material system (LrgSubstanceParts): "wounds" and "bleeding".  Off
+ * until somebody switches them on.
  */
 
 #pragma once
@@ -23,11 +24,11 @@ G_BEGIN_DECLS
 
 /**
  * LrgWoundSwitch:
- * @LRG_WOUND_SWITCH_AS_ABOVE: as the level says, or the project; off when nobody does
+ * @LRG_WOUND_SWITCH_AS_ABOVE: as the level says, or the project; on when nobody does
  * @LRG_WOUND_SWITCH_OFF: off, whatever is said above
  * @LRG_WOUND_SWITCH_ON: on, whatever is said above
  *
- * A switch of a person, a level or a project.
+ * One of the finer choices: it counts only where the part "wounds" is on.
  *
  * Since: 0.36
  */
@@ -68,23 +69,18 @@ GType lrg_wound_level_get_type (void) G_GNUC_CONST;
 
 /**
  * LrgWoundPart:
- * @LRG_WOUND_PART_WOUNDS: a bullet goes through clothes and body layer by layer, and
- *   leaves holes
- * @LRG_WOUND_PART_BLEEDING: wounds bleed by what was hit
  * @LRG_WOUND_PART_DROPS: spatter at the hit, drops that fall, stains where they land
  * @LRG_WOUND_PART_SOAKING: clothes soak, stain and dry; streaks on skin
  * @LRG_WOUND_PART_POOLS: what gathers on the floor
  * @LRG_WOUND_PART_SMEARS: soles, hands and bodies smear it and carry prints
  *
- * Parts of it.  Each works without the others: what has no place to go is counted, not
- * shown.
+ * What is shown of it.  Each works without the others: what has no place to go is
+ * counted, not shown.
  *
  * Since: 0.36
  */
 typedef enum
 {
-	LRG_WOUND_PART_WOUNDS,
-	LRG_WOUND_PART_BLEEDING,
 	LRG_WOUND_PART_DROPS,
 	LRG_WOUND_PART_SOAKING,
 	LRG_WOUND_PART_POOLS,
@@ -100,9 +96,10 @@ GType lrg_wound_part_get_type (void) G_GNUC_CONST;
 /**
  * LrgWoundSettings:
  *
- * Switches, the level, the colour, factors, limits and constants, all of them
- * properties too.  New ones say nothing: all is "as-above", numbers are 0, which also
- * means as above.
+ * Finer choices, the level, the colour and limits, all of them properties too.  New
+ * ones say nothing: all is "as-above", numbers are 0, which also means as above.  The
+ * constants of the laws are here for whoever works without a level; in files they are
+ * settings of the parts "wounds" and "bleeding".
  *
  * Since: 0.36
  */
@@ -114,19 +111,23 @@ LrgWoundSettings * lrg_wound_settings_new (void);
 
 /**
  * lrg_wound_settings_new_resolved:
+ * @thing: (nullable): who it is about, an #LrgEntity3D or an #LrgWorld3D: asked for the
+ *   parts "wounds" and "bleeding", their factors (how much is shown, how fast it goes)
+ *   and their settings
  * @person: (nullable): of the person
  * @level: (nullable): of the level
  * @project: (nullable): of the project
  *
- * What holds for somebody: of each value the first that is said; what nobody says is
- * off, a factor of 1, the real colour, the real constant.
+ * What holds for somebody: of each value the first that is said.  What nobody says is a
+ * finer choice that is on, the full level, the real colour, the real constant.
  *
  * Returns: (transfer full): settings in which everything is said
  *
  * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
-LrgWoundSettings * lrg_wound_settings_new_resolved (LrgWoundSettings *person,
+LrgWoundSettings * lrg_wound_settings_new_resolved (GObject          *thing,
+                                                    LrgWoundSettings *person,
                                                     LrgWoundSettings *level,
                                                     LrgWoundSettings *project);
 
@@ -150,7 +151,7 @@ LrgWoundSwitch lrg_wound_settings_get_switch (LrgWoundSettings *self,
 /**
  * lrg_wound_settings_set_all:
  * @self: an #LrgWoundSettings
- * @state: for all six parts
+ * @state: for all four
  *
  * Since: 0.36
  */
@@ -163,7 +164,7 @@ void lrg_wound_settings_set_all (LrgWoundSettings *self,
  * @self: (nullable): settings, as a rule resolved ones
  * @part: a part
  *
- * Returns: whether it is switched on here; "as-above" is not
+ * Returns: whether "wounds" was on for whom it was resolved, and this is not switched off
  *
  * Since: 0.36
  */
