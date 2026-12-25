@@ -238,6 +238,7 @@ TEST_SOURCES := \
 	test-failure-settings.c \
 	test-failure-shapes.c \
 	test-failure-net.c \
+	test-strike.c \
 	test-substance-layers.c \
 	test-substance-joints.c \
 	test-substance-strap.c \

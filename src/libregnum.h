@@ -727,6 +727,8 @@
 #include "substance/lrg-sounding-plate.h"
 #include "substance/lrg-fastening.h"
 #include "substance/lrg-fastened.h"
+#include "substance/lrg-strike.h"
+#include "substance/lrg-driven.h"
 #include "substance/lrg-strap.h"
 #include "substance/lrg-change.h"
 #include "substance/lrg-changing.h"

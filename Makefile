@@ -727,6 +727,8 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-sounding-plate.h \
 	src/substance/lrg-fastening.h \
 	src/substance/lrg-fastened.h \
+	src/substance/lrg-strike.h \
+	src/substance/lrg-driven.h \
 	src/substance/lrg-strap.h \
 	src/substance/lrg-change.h \
 	src/substance/lrg-changing.h \
@@ -1950,6 +1952,11 @@ SOURCES := \
 	src/substance/lrg-fastening.c \
 	src/substance/lrg-fastening-laws.c \
 	src/substance/lrg-fastened.c \
+	src/substance/lrg-firmness.c \
+	src/substance/lrg-strike.c \
+	src/substance/lrg-driven.c \
+	src/substance/lrg-strike-ways.c \
+	src/substance/lrg-strike-settings.c \
 	src/substance/lrg-strap.c \
 	src/substance/lrg-change-laws.c \
 	src/substance/lrg-change.c \

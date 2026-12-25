@@ -56,6 +56,15 @@ guint _lrg_failure_count_cracks (const LrgFailureCase *about,
                                  gdouble             thick,
                                  gdouble             speed);
 /* the largest stress of a plate that is hit and does not break; @out_force: N */
+/* N by metre in the middle of a plate */
+G_GNUC_INTERNAL
+gdouble _lrg_failure_get_plate_spring (const LrgFailureCase *about,
+                                       const FailureStuff   *stuff);
+/* Pa in the middle for each N on a spot of radius @spot */
+G_GNUC_INTERNAL
+gdouble _lrg_failure_get_plate_stress (const LrgFailureCase *about,
+                                       const FailureStuff   *stuff,
+                                       gdouble               spot);
 G_GNUC_INTERNAL
 gdouble _lrg_failure_get_blow_stress (const LrgFailureCase *about,
                                       const FailureStuff   *stuff,
