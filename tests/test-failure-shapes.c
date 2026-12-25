@@ -1,0 +1,758 @@
+/* test-failure-shapes.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Walls of several layers, scars on shapes that are no panels, what becomes lighter by
+ * them, and what goes through a hole: sound, gas, smoke, water.
+ */
+
+#include <math.h>
+#include <string.h>
+
+#include <libregnum.h>
+#include <glib/gstdio.h>
+
+static LrgSubstance *
+get (const gchar *name)
+{
+	g_autoptr(GError) error = NULL;
+	LrgSubstance     *found = lrg_substance_library_get (lrg_substance_library_get_default (), name, &error);
+
+	g_assert_no_error (error);
+	return found;
+}
+
+static void
+bullet (LrgLoad *load,
+        gdouble  speed)
+{
+	lrg_load_init_projectile (load, LRG_LOAD_NOSE_ROUND, 0.008, 0.009, speed, 1e8);
+	load->seed = 7;
+}
+
+/* a cube, or what @primitive is, of @size */
+static LrgEntity3D *
+put (LrgWorld3D       *world,
+     const gchar      *name,
+     LrgPrimitiveType  primitive,
+     const gfloat     *at,
+     const gfloat     *size,
+     const gchar      *made)
+{
+	LrgEntity3D                        *entity = lrg_entity3d_new_with_name (name);
+	g_autoptr(LrgMeshRendererComponent) looks = lrg_mesh_renderer_component_new_primitive (primitive);
+
+	lrg_entity3d_set_position (entity, at);
+	if (primitive == LRG_PRIMITIVE_CUBE)
+		lrg_mesh_renderer_component_set_size (looks, size[0], size[1], size[2]);
+	else
+		g_object_set (looks, "radius", size[0], "height", size[1], NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (looks));
+	if (made != NULL)
+	{
+		g_autoptr(LrgFailureComponent) panel = lrg_failure_component_new (made);
+
+		g_object_set (panel, "waits", TRUE, NULL);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (panel));
+	}
+	lrg_world3d_add_entity (world, entity);
+	g_object_unref (entity);
+	return entity;
+}
+
+static LrgFailureComponent *
+panel_of (LrgEntity3D *entity)
+{
+	return LRG_FAILURE_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_FAILURE_COMPONENT));
+}
+
+static void
+switch_on (LrgWorld3D *world)
+{
+	g_autoptr(LrgFailureSettings) on = lrg_failure_settings_new ();
+
+	lrg_failure_settings_set_all (on, LRG_FAILURE_SWITCH_ON);
+	lrg_failure_settings_set_level (world, on);
+}
+
+static void
+run (LrgWorld3D *world,
+     guint       steps)
+{
+	while (steps-- > 0)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+}
+
+/* ------------------------------------------------------------------ */
+
+typedef struct
+{
+	guint   n;
+	gdouble z[8];
+	gchar   name[8][LRG_FAILURE_NAME_SIZE];
+} Heard;
+
+static void
+on_struck (LrgFailureSheet      *sheet,
+           const LrgFailureMark *mark,
+           const gdouble        *point,
+           const gdouble        *way,
+           Heard                *heard)
+{
+	g_assert_cmpuint (heard->n, <, 8);
+	heard->z[heard->n] = point[2];
+	g_strlcpy (heard->name[heard->n], mark->name, LRG_FAILURE_NAME_SIZE);
+	heard->n++;
+}
+
+/* Each layer is hit by what the one before let through, whichever side it comes from. */
+static void
+test_layers (void)
+{
+	g_autoptr(LrgFailureSheet) wall = lrg_failure_sheet_new ("wall", 2.0, 2.0, 0.0125, lrg_substance_ask, get ("gypsum-board"));
+	const gdouble              point[3] = { 0.0, 0.0, 0.0 };
+	const gdouble              there[3] = { 0.0, 0.0, -1.0 };
+	const gdouble              back[3] = { 0.0, 0.0, 1.0 };
+	const gdouble              aslant[3] = { 1.0, 0.0, -1.0 };
+	Heard                      heard = { 0 };
+	LrgLoad                    load;
+	LrgFailureMark             mark;
+	gdouble                    thick;
+	gdouble                    sum;
+
+	g_assert_cmpuint (lrg_failure_sheet_add_layer (wall, 0.0, 0.08, lrg_substance_ask, get ("mineral-wool")), ==, 1);
+	g_assert_cmpuint (lrg_failure_sheet_add_layer (wall, 0.05, 0.002, lrg_substance_ask, get ("mild-steel")), ==, 2);
+	g_assert_cmpuint (lrg_failure_sheet_get_n_layers (wall), ==, 3);
+	lrg_failure_sheet_get_size (wall, NULL, NULL, &thick);
+	g_assert_cmpfloat_with_epsilon (thick, 0.1445, 1e-9);
+	g_signal_connect (wall, "struck", G_CALLBACK (on_struck), &heard);
+	bullet (&load, 360.0);
+	g_assert_true (lrg_failure_sheet_strike (wall, &load, point, there, &mark));
+	g_assert_true (mark.through);
+	g_assert_cmpuint (heard.n, ==, 3);
+	g_assert_cmpstr (heard.name[0], ==, "crater");
+	g_assert_cmpstr (heard.name[2], ==, "hole");
+	g_assert_cmpfloat_with_epsilon (heard.z[0], 0.07225, 1e-9);
+	g_assert_cmpfloat_with_epsilon (heard.z[2], -0.07025, 1e-9);
+	/* the energies of all of them are those that came */
+	sum = mark.energy_layer + mark.energy_projectile + mark.energy_pieces + mark.energy_out;
+	g_assert_cmpfloat_with_epsilon (sum, mark.energy_in, 1e-6 * mark.energy_in);
+	/* one can look through */
+	g_assert_cmpfloat (lrg_failure_sheet_get_thickness_at (wall, 0.0, 0.0), ==, 0.0);
+	g_assert_cmpfloat (lrg_failure_sheet_get_open_area (wall, NULL), >, 1e-5);
+	/* a second one through the same hole meets nothing */
+	heard.n = 0;
+	g_assert_false (lrg_failure_sheet_strike (wall, &load, point, there, &mark));
+	g_assert_true (mark.through);
+	g_assert_cmpfloat (mark.speed_out, ==, 360.0);
+	/* from behind the steel comes first */
+	{
+		const gdouble beside[3] = { 0.5, 0.0, 0.0 };
+
+		g_assert_true (lrg_failure_sheet_strike (wall, &load, beside, back, &mark));
+		g_assert_cmpstr (heard.name[0], ==, "hole");
+		g_assert_cmpfloat (heard.z[0], <, 0.0);
+	}
+	/* aslant it hits each further on */
+	{
+		const gdouble low[3] = { -0.5, 0.5, 0.0 };
+		gdouble       first[2];
+		gdouble       last[2];
+
+		g_assert_true (lrg_failure_sheet_strike (wall, &load, low, aslant, &mark));
+		(void) lrg_failure_sheet_get_scar (wall, 2, first, NULL);
+		(void) lrg_failure_sheet_get_scar (wall, lrg_failure_sheet_get_n_scars (wall) - 1u, last, NULL);
+		g_assert_cmpfloat_with_epsilon (last[0] - first[0], 0.1425, 1e-6);
+	}
+	/* saved and read again, each layer has its scars */
+	{
+		g_autoptr(LrgStateBuffer)  out = lrg_state_buffer_new ();
+		g_autoptr(GBytes)          bytes = NULL;
+		g_autoptr(LrgStateBuffer)  in = NULL;
+		g_autoptr(GError)          error = NULL;
+		g_autoptr(LrgFailureSheet) other = lrg_failure_sheet_new ("wall", 2.0, 2.0, 0.0125, lrg_substance_ask, get ("gypsum-board"));
+
+		(void) lrg_failure_sheet_add_layer (other, 0.0, 0.08, lrg_substance_ask, get ("mineral-wool"));
+		(void) lrg_failure_sheet_add_layer (other, 0.05, 0.002, lrg_substance_ask, get ("mild-steel"));
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (wall), out);
+		bytes = lrg_state_buffer_to_bytes (out);
+		in = lrg_state_buffer_new_from_bytes (bytes);
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (other), in, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_failure_sheet_get_n_scars (other), ==, lrg_failure_sheet_get_n_scars (wall));
+		g_assert_cmpfloat (lrg_failure_sheet_get_lost_mass (other), ==, lrg_failure_sheet_get_lost_mass (wall));
+		g_assert_cmpfloat (lrg_failure_sheet_get_thickness_at (other, 0.0, 0.0), ==, 0.0);
+	}
+	/* three slots for each */
+	{
+		g_autoptr(LrgMeshData) mesh = lrg_failure_sheet_make_mesh (wall, 1.0);
+
+		g_assert_cmpstr (lrg_mesh_data_get_material_slot_name (mesh, 0), ==, "skin");
+		g_assert_cmpstr (lrg_mesh_data_get_material_slot_name (mesh, 7), ==, "inside-3");
+	}
+}
+
+/* A panel says its layers, or its weight does. */
+static void
+test_words (void)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	const gfloat          size[3] = { 2.0f, 2.0f, 0.2f };
+	const gfloat          a[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat          b[3] = { 5.0f, 0.0f, 0.0f };
+	LrgEntity3D          *said;
+	LrgEntity3D          *weighed;
+
+	switch_on (world);
+	said = put (world, "Said", LRG_PRIMITIVE_CUBE, a, size, "plaster 12 mm, brick, air 30 mm, mineral-wool 50 mm");
+	weighed = put (world, "Weighed", LRG_PRIMITIVE_CUBE, b, size, "");
+	{
+		g_autoptr(LrgWeightComponent) weight = g_object_new (LRG_TYPE_WEIGHT_COMPONENT, "made-of", "gypsum-board 12.5 mm, mineral-wool", NULL);
+
+		lrg_entity3d_add_component (weighed, LRG_COMPONENT (weight));
+	}
+	run (world, 2);
+	g_assert_cmpuint (lrg_failure_sheet_get_n_layers (lrg_failure_component_get_sheet (panel_of (said))), ==, 3);
+	/* from the outside in, and out again */
+	g_assert_cmpuint (lrg_failure_sheet_get_n_layers (lrg_failure_component_get_sheet (panel_of (weighed))), ==, 3);
+	{
+		LrgLoad        load;
+		LrgFailureMark mark;
+		const gfloat   face[3] = { 0.0f, 0.0f, 0.1f };
+		const gfloat   other[3] = { 5.0f, 0.0f, 0.1f };
+		const gfloat   way[3] = { 0.0f, 0.0f, -1.0f };
+
+		bullet (&load, 360.0);
+		/* the brick stops it */
+		g_assert_true (lrg_failure_component_strike (panel_of (said), &load, face, way, &mark));
+		g_assert_false (mark.through);
+		g_assert_cmpfloat (mark.depth, >, 0.012);
+		g_assert_cmpuint (lrg_failure_sheet_get_n_scars (lrg_failure_component_get_sheet (panel_of (said))), ==, 2);
+		/* plasterboard does not */
+		g_assert_true (lrg_failure_component_strike (panel_of (weighed), &load, other, way, &mark));
+		g_assert_true (mark.through);
+		g_assert_cmpfloat (mark.speed_out, >, 300.0);
+	}
+	run (world, 3);
+}
+
+/* ------------------------------------------------------------------ */
+
+static gdouble
+volume_of (const LrgMeshData *mesh)
+{
+	gsize          n_floats;
+	gsize          n;
+	const gfloat  *p = lrg_mesh_data_get_positions (mesh, &n_floats);
+	const guint32 *t = lrg_mesh_data_get_indices (mesh, &n);
+	gdouble        sum = 0.0;
+	gsize          i;
+
+	for (i = 0; i + 2u < n; i += 3u)
+	{
+		const gfloat *a = p + 3u * t[i];
+		const gfloat *b = p + 3u * t[i + 1u];
+		const gfloat *c = p + 3u * t[i + 2u];
+
+		sum += ((gdouble) a[0] * ((gdouble) b[1] * c[2] - (gdouble) b[2] * c[1]) + (gdouble) a[1] * ((gdouble) b[2] * c[0] - (gdouble) b[0] * c[2])
+		        + (gdouble) a[2] * ((gdouble) b[0] * c[1] - (gdouble) b[1] * c[0])) / 6.0;
+	}
+	return sum;
+}
+
+static LrgMeshData *
+ball_of (gfloat radius)
+{
+	const gfloat         params[4] = { radius, 0.0f, 0.0f, 0.0f };
+	g_autoptr(LrgUvMesh) uv = lrg_uv_mesh_new_primitive (LRG_PRIMITIVE_UV_SPHERE, params);
+
+	return lrg_mesh_data_new_from_uv_mesh (uv);
+}
+
+/* A ball of stone loses what flew off, a barrel gets two holes, and what is there of
+ * a scar when one looks for it again. */
+static void
+test_shapes (void)
+{
+	g_autoptr(LrgMeshData)     ball = ball_of (0.15f);
+	g_autoptr(LrgFailureSheet) stone = lrg_failure_sheet_new_for_mesh ("stone", ball, 0.0, lrg_substance_ask, get ("concrete"));
+	g_autoptr(LrgFailureSheet) barrel = lrg_failure_sheet_new_for_mesh ("barrel", ball, 0.001, lrg_substance_ask, get ("mild-steel"));
+	const gdouble              from[3] = { 0.02, 0.01, 0.15 };
+	const gdouble              way[3] = { 0.0, 0.0, -1.0 };
+	LrgLoad                    load;
+	LrgFailureMark             mark;
+	guint                      i;
+
+	bullet (&load, 360.0);
+	g_assert_true (lrg_failure_sheet_strike (stone, &load, from, way, &mark));
+	g_assert_false (mark.through);
+	g_assert_cmpint (mark.way, ==, LRG_FAILURE_WAY_CRATER);
+	{
+		g_autoptr(LrgMeshData) after = lrg_failure_sheet_make_mesh (stone, 1.0);
+		const gdouble          before = volume_of (ball);
+		const gdouble          gone = before - volume_of (after);
+		const gdouble          flew = lrg_failure_sheet_get_lost_mass (stone) / lrg_substance_ask (get ("concrete"), "density", 293.15, 0.0, 0.0);
+
+		g_test_message ("%.1f cm3 are missing, %.1f flew off, of %.0f", 1e6 * gone, 1e6 * flew, 1e6 * before);
+		/* a crater is as wide on a ball as on a wall, but the ball falls away from it */
+		g_assert_cmpfloat (gone, >, 0.3 * flew);
+		g_assert_cmpfloat (gone, <, 1.5 * flew);
+	}
+	/* through one side and out of the other */
+	g_assert_true (lrg_failure_sheet_strike (barrel, &load, from, way, &mark));
+	g_assert_true (mark.through);
+	g_assert_cmpuint (lrg_failure_sheet_get_n_scars (barrel), ==, 2);
+	g_assert_cmpfloat (mark.speed_out, <, 345.0);
+	{
+		g_autoptr(LrgMeshData) after = lrg_failure_sheet_make_mesh (barrel, 1.0);
+
+		g_assert_cmpuint (lrg_mesh_data_get_n_triangles (after), >, lrg_mesh_data_get_n_triangles (ball));
+		g_assert_cmpuint (lrg_mesh_data_get_n_material_slots (after), ==, 3);
+	}
+	/* the next one finds the holes */
+	g_assert_false (lrg_failure_sheet_strike (barrel, &load, from, way, &mark));
+	g_assert_true (mark.through);
+	g_assert_cmpfloat (mark.speed_out, ==, 360.0);
+	/* from every side, and nothing odd comes out */
+	for (i = 0; i < 60; i++)
+	{
+		const gdouble a = 2.4 * i;
+		const gdouble b = 0.05 * i;
+		const gdouble at[3] = { 0.2 * cos (a) * sin (b), 0.2 * cos (b), 0.2 * sin (a) * sin (b) };
+		const gdouble in[3] = { -at[0], 0.02 - at[1], -at[2] };
+
+		load.seed = i;
+		(void) lrg_failure_sheet_strike (stone, &load, at, in, &mark);
+		g_assert_true (isfinite (mark.speed_out));
+	}
+	{
+		g_autoptr(LrgMeshData) after = lrg_failure_sheet_make_mesh (stone, 1.0);
+		gsize                  n;
+		const gfloat          *p = lrg_mesh_data_get_positions (after, &n);
+
+		g_test_message ("%u scars, %u triangles", lrg_failure_sheet_get_n_scars (stone), lrg_mesh_data_get_n_triangles (after));
+		while (n-- > 0)
+			g_assert_true (fabsf (p[n]) < 0.151f);
+	}
+}
+
+/* Any mesh in a level, and a crate that is hit from the side. */
+static void
+test_things (void)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	const gfloat          a[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat          b[3] = { 3.0f, 0.0f, 0.0f };
+	const gfloat          round[3] = { 0.12f, 0.6f, 0.0f };
+	const gfloat          cube[3] = { 0.4f, 0.4f, 0.4f };
+	const gfloat          side[3] = { -1.0f, 0.0f, 0.0f };
+	LrgEntity3D          *post;
+	LrgEntity3D          *crate;
+	LrgLoad               load;
+	LrgFailureMark        mark;
+
+	switch_on (world);
+	post = put (world, "Post", LRG_PRIMITIVE_CYLINDER, a, round, "pine");
+	crate = put (world, "Crate", LRG_PRIMITIVE_CUBE, b, cube, "pine 15 mm");
+	run (world, 2);
+	bullet (&load, 360.0);
+	{
+		const gfloat at[3] = { 0.12f, 0.05f, 0.0f };
+		const gfloat box[3] = { 3.2f, 0.05f, 0.03f };
+
+		g_assert_true (lrg_failure_component_strike (panel_of (post), &load, at, side, &mark));
+		g_assert_false (mark.through);
+		g_assert_true (mark.stuck);
+		g_assert_true (lrg_failure_component_strike (panel_of (crate), &load, box, side, &mark));
+		g_assert_true (mark.through);
+		g_assert_cmpuint (lrg_failure_sheet_get_n_scars (lrg_failure_component_get_sheet (panel_of (crate))), ==, 2);
+	}
+	run (world, 3);
+	{
+		LrgComponent *looks = lrg_entity3d_get_component (post, LRG_TYPE_MESH_RENDERER_COMPONENT);
+
+		g_assert_nonnull (lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (looks)));
+		/* it is as it was when it goes */
+		g_object_ref (post);
+		(void) lrg_world3d_remove_entity (world, post);
+		g_assert_null (lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (looks)));
+		g_object_unref (post);
+	}
+}
+
+/* What breaks off is weighed no longer. */
+static void
+test_lighter (void)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	const gfloat          at[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat          size[3] = { 0.5f, 0.5f, 0.06f };
+	const gfloat          no_pull[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat          face[3] = { 0.1f, 0.0f, 0.03f };
+	const gfloat          way[3] = { 0.0f, 0.0f, -1.0f };
+	LrgEntity3D          *slab = put (world, "Slab", LRG_PRIMITIVE_CUBE, at, size, "");
+	LrgDynamicsWorld     *physics = lrg_world3d_ensure_physics (world);
+	guint                 body;
+	gdouble               before;
+	gdouble               lost;
+	LrgLoad               load;
+
+	switch_on (world);
+	lrg_dynamics_world_set_gravity (physics, no_pull, NULL);
+	{
+		g_autoptr(LrgWeightComponent)     weight = g_object_new (LRG_TYPE_WEIGHT_COMPONENT, "made-of", "concrete", NULL);
+		g_autoptr(LrgColliderComponent3D) box = lrg_collider_component3d_new_box (0.25f, 0.25f, 0.03f);
+		g_autoptr(LrgRigidBodyComponent)  moves = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+
+		lrg_entity3d_add_component (slab, LRG_COMPONENT (box));
+		lrg_entity3d_add_component (slab, LRG_COMPONENT (moves));
+		lrg_entity3d_add_component (slab, LRG_COMPONENT (weight));
+		run (world, 3);
+		body = lrg_rigid_body_component_get_body_id (moves);
+	}
+	before = lrg_dynamics_world_get_mass (physics, body);
+	bullet (&load, 360.0);
+	g_assert_true (lrg_failure_component_strike (panel_of (slab), &load, face, way, NULL));
+	run (world, 3);
+	lost = lrg_failure_sheet_get_lost_mass (lrg_failure_component_get_sheet (panel_of (slab)));
+	g_test_message ("%.3f kg, then %.3f; %.1f g flew off", before, (gdouble) lrg_dynamics_world_get_mass (physics, body), 1e3 * lost);
+	g_assert_cmpfloat (lost, >, 0.01);
+	g_assert_cmpfloat_with_epsilon (before - lrg_dynamics_world_get_mass (physics, body), lost, 1e-4 * before);
+}
+
+/* ------------------------------------------------------------------ */
+
+/* Two rooms of 2.4 x 2.4 x 2.5 m with a board between them. */
+typedef struct
+{
+	LrgWorld3D  *world;
+	LrgEntity3D *board;
+	LrgAirGrid  *grid;
+} House;
+
+static void
+build (House       *house,
+       const gchar *made,
+       gfloat       thick)
+{
+	static const gfloat walls[6][6] = {
+		{ 0.0f, -0.125f, 0.0f, 3.0f, 0.25f, 5.5f }, { 0.0f, 2.525f, 0.0f, 3.0f, 0.25f, 5.5f }, { -1.325f, 1.2f, 0.0f, 0.25f, 2.4f, 5.5f },
+		{ 1.325f, 1.2f, 0.0f, 0.25f, 2.4f, 5.5f }, { 0.0f, 1.2f, 2.625f, 2.4f, 2.4f, 0.25f }, { 0.0f, 1.2f, -2.625f, 2.4f, 2.4f, 0.25f }
+	};
+	const gfloat        middle[3] = { 0.0f, 1.2f, 0.0f };
+	const gfloat        size[3] = { 2.4f, 2.4f, thick };
+	const gfloat        low[3] = { -2.0f, -0.5f, -3.0f };
+	const gfloat        all[3] = { 4.0f, 3.5f, 6.0f };
+	guint               i;
+
+	house->world = lrg_world3d_new ();
+	switch_on (house->world);
+	for (i = 0; i < 6; i++)
+	{
+		LrgEntity3D                      *wall = put (house->world, "Wall", LRG_PRIMITIVE_CUBE, walls[i], walls[i] + 3, NULL);
+		g_autoptr(LrgAirSurfaceComponent) surface = lrg_air_surface_component_new ("concrete");
+
+		lrg_entity3d_add_component (wall, LRG_COMPONENT (surface));
+	}
+	house->board = put (house->world, "Board", LRG_PRIMITIVE_CUBE, middle, size, made);
+	run (house->world, 2);
+	house->grid = lrg_air_grid_new (low, all, 0.125f);
+}
+
+static LrgAirSnapshot *
+look (House *house)
+{
+	(void) lrg_air_grid_sync_world (house->grid, house->world);
+	(void) lrg_air_grid_update (house->grid);
+	return lrg_air_grid_ref_snapshot (house->grid);
+}
+
+static void
+tear_down (House *house)
+{
+	g_object_unref (house->grid);
+	g_object_unref (house->world);
+}
+
+/* a ball of 100 kg, 45 cm across */
+static void
+break_through (House *house)
+{
+	const gfloat   at[3] = { 0.0f, 1.2f, 0.05f };
+	const gfloat   way[3] = { 0.0f, 0.0f, -1.0f };
+	LrgFailureMark mark;
+	LrgLoad        load;
+
+	lrg_load_init (&load, LRG_LOAD_BLOW);
+	load.mass = 100.0;
+	load.diameter = 0.45;
+	load.speed = 20.0;
+	load.seed = 3;
+	g_assert_true (lrg_failure_component_strike (panel_of (house->board), &load, at, way, &mark));
+	g_assert_true (mark.through);
+	g_assert_cmpfloat (mark.open_radius, >, 0.2);
+	g_assert_false (lrg_failure_sheet_is_gone (lrg_failure_component_get_sheet (panel_of (house->board))));
+	run (house->world, 3);
+}
+
+static void
+shoot (House *house,
+       guint  shots)
+{
+	guint i;
+
+	for (i = 0; i < shots; i++)
+	{
+		const gfloat at[3] = { -0.6f + 0.12f * (gfloat) (i % 11u), 0.8f + 0.1f * (gfloat) (i / 11u), 0.05f };
+		const gfloat way[3] = { 0.0f, 0.0f, -1.0f };
+		LrgLoad      load;
+
+		bullet (&load, 360.0);
+		g_assert_true (lrg_failure_component_strike (panel_of (house->board), &load, at, way, NULL));
+	}
+	run (house->world, 3);
+}
+
+static const gfloat front[3] = { 0.0f, 1.2f, 1.2f };
+static const gfloat behind[3] = { 0.0f, 1.2f, -1.2f };
+
+/* how much of a sound gets from the front room to the one behind, by energy, 1 kHz */
+static gdouble
+passes (LrgAirSnapshot *snap)
+{
+	g_autoptr(LrgAirPaths) paths = lrg_air_paths_new (snap);
+	LrgAirPath             path;
+	LrgAirHit              hit;
+	const gfloat           way[3] = { 0.0f, 0.0f, -1.0f };
+
+	lrg_air_paths_set_listener (paths, behind, 50.0f);
+	if (lrg_air_paths_find (paths, front, &path))
+		return 1.0;
+	g_assert_true (lrg_air_snapshot_trace (snap, front, way, 3.0f, &hit));
+	return lrg_air_material_get_transmission (lrg_air_snapshot_get_material (snap, hit.material), 4);
+}
+
+static void
+test_sound (void)
+{
+	House                      house;
+	g_autoptr(LrgAirSnapshot)  whole = NULL;
+	g_autoptr(LrgAirSnapshot)  shot = NULL;
+	g_autoptr(LrgAirSnapshot)  open = NULL;
+	gdouble                    before;
+	gdouble                    leaks;
+
+	build (&house, "pine", 0.02f);
+	whole = look (&house);
+	before = passes (whole);
+	g_assert_cmpuint (lrg_air_snapshot_get_room_at (whole, front), !=, lrg_air_snapshot_get_room_at (whole, behind));
+	/* bullet holes are too small for cells: they are leaks */
+	shoot (&house, 33);
+	shot = look (&house);
+	leaks = passes (shot);
+	g_test_message ("%.6f of the sound through the board, %.6f with 33 holes", before, leaks);
+	g_assert_cmpfloat (leaks - before, >, 0.5 * 33.0 * G_PI * 0.004 * 0.004 / 5.76);
+	g_assert_cmpfloat (leaks, <, 0.01);
+	/* an open one is a way */
+	break_through (&house);
+	open = look (&house);
+	g_assert_cmpfloat (passes (open), ==, 1.0);
+	tear_down (&house);
+}
+
+/* kg of methane behind the board after @seconds, of 1 kg in front of it */
+static gdouble
+leak (House  *house,
+      gdouble seconds)
+{
+	g_autoptr(LrgAirSnapshot) snap = look (house);
+	g_autoptr(LrgAirGas)      gas = lrg_air_gas_new (snap);
+	const guint               from = lrg_air_snapshot_get_room_at (snap, front);
+	const guint               to = lrg_air_snapshot_get_room_at (snap, behind);
+	LrgAirSample              air;
+	gdouble                   t;
+
+	g_assert_cmpuint (from, !=, 0);
+	g_assert_cmpfloat (lrg_air_gas_release (gas, from, LRG_AIR_METHANE, 1.0, 293.15), >, 0.99);
+	/* and warmth, that it does not only spread */
+	lrg_air_gas_heat (gas, from, 2e4);
+	for (t = 0.0; t < seconds; t += 0.05)
+		lrg_air_gas_step (gas, 0.05);
+	g_assert_true (lrg_air_gas_get_room (gas, to, &air));
+	return air.content[LRG_AIR_METHANE] * lrg_air_snapshot_find_room (snap, to)->volume;
+}
+
+static void
+test_gas (void)
+{
+	House   house;
+	gdouble before;
+	gdouble holes;
+	gdouble open;
+
+	build (&house, "pine", 0.02f);
+	before = leak (&house, 20.0);
+	shoot (&house, 33);
+	holes = leak (&house, 20.0);
+	break_through (&house);
+	open = leak (&house, 20.0);
+	g_test_message ("after 20 s behind it: %.5f kg of methane, %.5f through 33 bullet holes, %.5f through a hole of 45 cm", before, holes, open);
+	g_assert_cmpfloat (holes, >, before + 1e-4);
+	/* most of it is the push of the warmth, for which small holes do; a draft needs one
+	 * that is high */
+	g_assert_cmpfloat (open, >, 1.5 * holes);
+	tear_down (&house);
+}
+
+/* soot behind the board */
+static gdouble
+smoke_behind (House *house)
+{
+	const gfloat               center[3] = { 0.0f, 1.2f, 0.0f };
+	const gfloat               size[3] = { 2.0f, 2.0f, 4.0f };
+	const gfloat               at[3] = { 0.0f, 1.2f, 0.5f };
+	const gfloat               way[3] = { 0.0f, 0.0f, -3.0f };
+	g_autoptr(LrgAirSnapshot)  snap = look (house);
+	g_autoptr(LrgAirFlow)      flow = lrg_air_flow_new (house->grid);
+	g_autoptr(GError)          error = NULL;
+	g_autoptr(LrgAirSmoke)     smoke = NULL;
+	g_autofree gfloat         *cells = NULL;
+	gfloat                     low[3];
+	gfloat                     high[3];
+	gfloat                     cell = 0.0f;
+	guint                      n[3];
+	guint                      n_cells;
+	gdouble                    all = 0.0;
+	gdouble                    there = 0.0;
+	guint                      i;
+
+	lrg_air_flow_step (flow, 1.0f / 60.0f);
+	lrg_air_flow_finish (flow);
+	smoke = lrg_air_smoke_new (flow, center, size, 0, LRG_AIR_BACKEND_CPU, NULL, &error);
+	g_assert_no_error (error);
+	lrg_air_smoke_puff (smoke, at, 0.3f, way, 0.01f, 0.0f);
+	for (i = 0; i < 60; i++)
+	{
+		lrg_air_flow_step (flow, 1.0f / 60.0f);
+		lrg_air_smoke_step (smoke, 1.0f / 60.0f);
+	}
+	lrg_air_smoke_finish (smoke);
+	cells = lrg_air_smoke_read (smoke, n);
+	n_cells = n[0] * n[1] * n[2];
+	lrg_air_smoke_get_box (smoke, low, high, &cell);
+	for (i = 0; i < n_cells; i++)
+	{
+		const gfloat z = low[2] + (0.5f + (gfloat) (i / (n[0] * n[1]))) * cell;
+
+		all += cells[5u * i + 4u];
+		if (z < -0.15f)
+			there += cells[5u * i + 4u];
+	}
+	g_assert_cmpfloat (all, >, 0.0);
+	return there / all;
+}
+
+static void
+test_smoke (void)
+{
+	House   house;
+	gdouble before;
+	gdouble after;
+
+	build (&house, "pine", 0.02f);
+	before = smoke_behind (&house);
+	break_through (&house);
+	after = smoke_behind (&house);
+	g_test_message ("%.4f of the smoke behind the board, %.4f with a hole in it", before, after);
+	g_assert_cmpfloat (before, <, 0.001);
+	g_assert_cmpfloat (after, >, 0.05);
+	tear_down (&house);
+}
+
+static gdouble
+depth_at (LrgLiquidFlow *flow,
+          gfloat         x)
+{
+	const gfloat    p[3] = { x, 0.1f, 0.6f };
+	LrgLiquidSample s;
+
+	return lrg_liquid_field_sample (LRG_LIQUID_FIELD (flow), p, &s) ? s.surface : 0.0;
+}
+
+/* A basin of water behind a board; then there is a hole in it. */
+static void
+test_water (void)
+{
+	static const gchar text[] =
+		"type: level\nname: basin\ndefault_view: 3d\nnodes:\n"
+		"  - {name: Flood, transform: {location: [0, 1.5, 0]}, components: [{type: liquid3d, props: {size-x: 8, size-y: 4, size-z: 4, cell: 0.25}}]}\n"
+		"  - {name: On, components: [{type: failure3d, props: {outcomes: on, scars: on, through: on}}]}\n"
+		"  - {name: Floor, transform: {location: [0, -0.125, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 0.25, size_z: 4}}}\n"
+		"  - {name: Wall N, transform: {location: [0, 1, -1.875]}, visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 2, size_z: 0.25}}}\n"
+		"  - {name: Wall S, transform: {location: [0, 1, 1.875]}, visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 2, size_z: 0.25}}}\n"
+		"  - {name: Wall W, transform: {location: [-3.875, 1, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 0.25, size_y: 2, size_z: 3.5}}}\n"
+		"  - {name: Wall E, transform: {location: [3.875, 1, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 0.25, size_y: 2, size_z: 3.5}}}\n"
+		"  - {name: Dam, transform: {location: [0.125, 1, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 0.05, size_y: 2, size_z: 3.5}},\n"
+		"     components: [{type: failure-panel3d, props: {made-of: pine, waits: true}}]}\n"
+		"  - {name: Pool, transform: {location: [-2, 0.05, 0.5]}, components: [{type: liquid-source3d, props: {fill: 0.95}}]}\n";
+	g_autofree gchar     *path = g_build_filename (g_get_tmp_dir (), "lrg-test-basin-XXXXXX.rlevel", NULL);
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(LrgLevel)   level = NULL;
+	g_autoptr(GError)     error = NULL;
+	const gfloat          at[3] = { 0.1f, 0.5f, 0.0f };
+	const gfloat          way[3] = { 1.0f, 0.0f, 0.0f };
+	LrgLiquidFlow        *flow;
+	LrgFailureMark        mark;
+	LrgLoad               load;
+	gdouble               before;
+	gdouble               volume;
+	gint                  fd = g_mkstemp (path);
+
+	g_close (fd, NULL);
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	(void) g_unlink (path);
+	(void) lrg_world3d_ensure_physics (world);
+	run (world, 1200);
+	flow = lrg_liquid_component_get_flow (LRG_LIQUID_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Flood"), LRG_TYPE_LIQUID_COMPONENT)));
+	g_assert_nonnull (flow);
+	before = depth_at (flow, -2.0f);
+	volume = lrg_liquid_flow_get_volume (flow);
+	g_assert_cmpfloat (before, >, 0.8);
+	g_assert_cmpfloat (depth_at (flow, 2.0f), ==, 0.0);
+	lrg_load_init (&load, LRG_LOAD_BLOW);
+	load.mass = 200.0;
+	load.diameter = 0.6;
+	load.speed = 25.0;
+	g_assert_true (lrg_failure_component_strike (panel_of (lrg_world3d_find_by_name (world, "Dam")), &load, at, way, &mark));
+	g_assert_true (mark.through);
+	g_assert_false (lrg_failure_sheet_is_gone (lrg_failure_component_get_sheet (panel_of (lrg_world3d_find_by_name (world, "Dam")))));
+	run (world, 1200);
+	g_test_message ("%.3f m of water before, %.3f and %.3f m after a hole of %.0f cm", before, depth_at (flow, -2.0f), depth_at (flow, 2.0f), 200.0 * mark.open_radius);
+	/* as far down as the hole, or level on both sides */
+	g_assert_cmpfloat (depth_at (flow, 2.0f), >, 0.2);
+	g_assert_cmpfloat (depth_at (flow, -2.0f), <, before - 0.2);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), volume, 0.02 * volume);
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	g_test_add_func ("/failure-shapes/layers", test_layers);
+	g_test_add_func ("/failure-shapes/words", test_words);
+	g_test_add_func ("/failure-shapes/shapes", test_shapes);
+	g_test_add_func ("/failure-shapes/things", test_things);
+	g_test_add_func ("/failure-shapes/lighter", test_lighter);
+	g_test_add_func ("/failure-shapes/sound", test_sound);
+	g_test_add_func ("/failure-shapes/gas", test_gas);
+	g_test_add_func ("/failure-shapes/smoke", test_smoke);
+	g_test_add_func ("/failure-shapes/water", test_water);
+	return g_test_run ();
+}
