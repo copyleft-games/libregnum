@@ -145,6 +145,24 @@ guint lrg_condition_surface_find_cell (LrgConditionSurface *self,
                                        const gfloat        *position);
 
 /**
+ * lrg_condition_surface_set_parts:
+ * @self: an #LrgConditionSurface
+ * @positions: (array length=n_floats): corners of the mesh as it was made
+ * @n_floats: how many numbers, three to a corner
+ * @parts: (array): for each corner the bone it moves with most
+ *
+ * Says which part of a body each spot moves with, for lrg_condition_set_pose().  Each
+ * spot takes that of the nearest corner.  Do it once, before anything uses the shape.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_condition_surface_set_parts (LrgConditionSurface *self,
+                                      const gfloat        *positions,
+                                      gsize                n_floats,
+                                      const guint8        *parts);
+
+/**
  * lrg_condition_surface_get_memory:
  * @self: an #LrgConditionSurface
  *
