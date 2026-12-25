@@ -638,6 +638,7 @@
 #include "substance/lrg-substance.h"
 #include "substance/lrg-substance-pair.h"
 #include "substance/lrg-substance-library.h"
+#include "substance/lrg-substance-parts.h"
 #include "air/lrg-air-material.h"
 #include "air/lrg-air-surface-component.h"
 #include "air/lrg-air-grid.h"
