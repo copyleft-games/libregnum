@@ -1,0 +1,257 @@
+* The test bench
+:PROPERTIES:
+:CUSTOM_ID: substance-bench
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Test bench
+#+end_quote
+
+Make a material, see at once what it does, and change it until it is right: in the editor, on the command line, in a script or in the tests of your game. A test pulls, presses, bends, drops, strikes, shoots, soaks or scratches a piece with the same code a level runs, and says in a sentence what happened. Since 0.36. An editor that never opens the bench pays for one more tab (10 kB); open and at rest it takes 0.03 to 0.07 ms a frame.
+
+[[file:images/bench-tests.png]]
+
+** A new material in two minutes
+:PROPERTIES:
+:CUSTOM_ID: bench-start
+:END:
+Open your project and a level in =lrgeditor=. Then:
+
+1. Click the tab *Test Bench* beside the viewport (or =View > Panels > Test Bench=).
+2. Type =window= into /Search materials/ and click *Window glass (float, soda-lime)*. It is bent at once: "Sags by 0.876 mm under 20 kg and springs back; it bears 61 kg before it breaks."
+3. Type =Sea glass= into /New name/ and press Enter. That wrote =materials/sea-glass.material.yaml= into your project, three lines:
+
+   #+begin_src yaml
+   type: material
+   title: Sea glass
+   based-on: window-glass
+   #+end_src
+
+   Everything else is that of window glass.
+4. Click *Values*, then =tensile-strength= in the table. Type =25= beside the slider (a number alone has the unit that stood there, here MPa; any other may be typed with it), =guess: the sea wore pits into it= below, and press Enter. The file has one line more, and the sentence below says what follows: it bears 33.9 kg now.
+5. Click a thing in the hierarchy, then *Make Window from Sea glass* above the tests (it has the names of your thing and of the material that is marked). The thing says =made-of: sea-glass= in its =weight3d=, the one line by which it weighs and breaks.
+6. Things weigh and break by their materials once you say so: click *Switches*, and *Level* beside /Weight/ and /Breaking/. Play.
+
+Every step can be undone with Ctrl+Z, files included. A file that somebody else has changed meanwhile, in a text editor or in a second =lrgeditor=, is left as it is, and you are told.
+
+No project yet? /File > New Project/ makes one; without it there is no place for the file. You can test all materials of the engine without.
+
+** The pages
+:PROPERTIES:
+:CUSTOM_ID: bench-pages
+:END:
+*Tests*: the options of the test, a sentence for each material, the piece, and a curve. In its corner each picture has a sample of the material: grain on wood, shine on metal, streaks on glass, grit on stone. Type a thickness or a weight with any unit (=4 mm=, =3 kg=, =-10 C=). Where the panel is low, *More* shows the rarer options; where it is narrow too, the tests are a list. *Another Beside It* puts up to four materials side by side; whatever you choose in the list goes to the place that is marked. A new material goes first, what it is like beside it. *Hear It* plays the blow of /Strike/, and only when you click it. Rings in a chart are [[#bench-measured][measured points]]. *More Room* makes the bench a large window.
+
+*Values*: all numbers of the material that is marked, each with its unit, where it is from, and =guess= when it rests on no source. In a narrow panel the list of materials gives its place to the numbers of your own material; it is on /Tests/. [[#bench-values][More below]].
+
+[[file:images/bench-values.png]]
+
+*Chart*: two properties of all materials against each other, as Ashby draws them. A dot far from its like is worth a second look. Click a dot to choose that material.
+
+[[file:images/bench-chart.png]]
+
+*Switches*: all [[file:parts.org][parts]], what each does and what it costs. Three buttons say what the project, the level and the selected thing say: /On/, /Off/ or /Not said/; a click goes round. The last column says what counts in the end and by whom: "On, by the level". All are off until you click. Below stands the same as text, for factors and settings.
+
+[[file:images/bench-switches.png]]
+
+*By keyboard*: Tab goes through everything, Enter presses. In a list the arrows choose. In a chart they walk from point to point, Enter chooses; in the curve of a value Left and Right choose a point, Up and Down move it, and with Shift all four move it.
+
+** The tests
+:PROPERTIES:
+:CUSTOM_ID: bench-tests
+:END:
+| Test | What is done | What works it out | Options of its own |
+|------+--------------+-------------------+--------------------|
+| =pull= | a strip is stretched until it tears | =LrgSection= | =width= |
+| =press= | a block is squashed until it breaks or is half as high | =LrgSection= | =width= |
+| =bend= | a bar on two supports, a weight on its middle, and off again | =LrgSection= | =load=, =span=, =width= |
+| =drop= | a square plate falls on an uneven floor, a ball of 5 cm beside it | =LrgFailurePanel=, =LrgTouch= | =floor=, =height=, =size=, =spot= |
+| =strike= | a plate is struck with a round hammer | =LrgSoundingPlate= | =head=, =hammer=, =speed=, =held=, =size= |
+| =shoot= | a bullet hits a square metre | =LrgFailurePanel= | =bullet=, =speed= |
+| =soak= | a plate lies under water and dries | =LrgCondition= | =under-water=, =humidity=, =wind= |
+| =scratch= | the harder one is drawn over the other, then they rub | =LrgSubstancePair= | =against=, =press=, =point=, =way= |
+| =heat= | a plate hangs in flames and cools | =LrgHeating= | =fire=, =time= |
+| =age= | a plate stands for fifty years | =LrgAgeing= | =place=, =time= |
+
+All have =thickness=, and most =temperature= and =wetness=. What melts below 20 C, such as ice and snow, is tested 5 C colder than it melts unless you say how warm it is, and the sentence says so.
+
+=laws= of =pull=, =press= and =bend=: =real= is [[file:grain.org::#substance-section-laws][what sections can do]], with rubber in a curve and wood that crumples; =simple= is what plywood, planks and joints of a game go by until its part =bending= is on.
+
+=strike= hears as an ear does, in dB(A): a loaf that swings twice in a second makes no sound for us. =heat= and =age= go by [[file:heating.org][heating]] and [[file:ageing.org][ageing]]; what melts in the warmth of the place is not left there for years.
+
+** Changing a value
+:PROPERTIES:
+:CUSTOM_ID: bench-values
+:END:
+- *Type it* with any unit that fits: =7.85 g/cm3=, =60 GPa=, or a rule: ~= 0.6 * hardness~. Nonsense is refused, why stands below the field, and the file stays as it was.
+- *The slider* goes over what is usual for the property; where nobody has said what is usual, from a tenth to ten times the value. The tests follow while you drag; the file is written when you let go, as one step to undo.
+- *The points of a curve* (by temperature, wetness, speed or pitch) are dragged. The point that is the value itself takes the value along; the others stay where they are.
+- *Take Over Again* removes the line, and the value is that of =based-on= again. Only what differs is ever written: a value that would be so anyway writes no line. Comments and all other lines stay.
+- *Guesses That Matter* sorts the guesses by how much a test changes when they are a fifth off. Look for a source for the first ones; the rest hardly matters.
+- *Who uses it*: things of the open level and materials based on it. Click one to go there.
+- Materials of the engine are not changed. Make one like it, or put a file of the same name with =based-on: oak= into your project ([[file:files.org::#substance-places][places]]).
+
+** Measured curves
+:PROPERTIES:
+:CUSTOM_ID: bench-measured
+:END:
+A text file ending in =.measured.yaml= in any [[file:files.org::#substance-places][folder of materials]] lays points somebody has measured over the curve of a test:
+
+#+begin_src yaml
+type: measured-curve
+title: ASTM A36 steel, yield strength when hot
+source: J. M. Holt, ... as tabulated in NIST Technical Note 1714 (2011), table 10
+note: Strength at 0.2 % of offset.
+test: pull
+material: mild-steel
+x: "warmth, C"
+y: "yield strength, MPa"
+points:
+  - [27, 248]
+  - [538, 181]
+#+end_src
+
+A file without =source= is refused. It is shown with a curve that has the same names on its axes; units may differ. Materials based on the one that is named get it too. The engine brings five:
+
+| File | Measured by | The engine is off by, on the mean |
+|------+-------------+-----------------------------------|
+| =mild-steel-yield-hot= | Holt 1964, in NIST TN 1714 | 5 % |
+| =concrete-pressed= | Wang, Shah and Naaman 1977 | 15 % |
+| =spruce-bent-wet= | Tiemann 1906 | 3 % |
+| =window-glass-stiffness-hot= | Malewski 2023; two points only | 7 % |
+| =rubber-pulled= | Treloar 1944; it belongs to =gum-rubber=, not to the filled rubber of tyres | 4 % |
+
+The stiffness and strength of =gum-rubber= are the first and the last point of its curve; what is checked is the way between them. The other four were not used for their materials.
+
+** On the command line
+:PROPERTIES:
+:CUSTOM_ID: bench-command
+:END:
+=lrgmaterial= needs no editor and no window:
+
+#+begin_src sh
+lrgmaterial new "Sea glass" window-glass materials
+lrgmaterial set materials/sea-glass.material.yaml tensile-strength "25 MPa" "guess: pits"
+lrgmaterial test bend sea-glass window-glass thickness=4mm load="3 kg"
+lrgmaterial test drop sea-glass height="20 cm" --held     # ends with 1 when it broke
+lrgmaterial guesses sea-glass                             # what matters and is only guessed
+lrgmaterial report materials/sea-glass.material.yaml > sea-glass.org
+#+end_src
+
+=--json= prints numbers and curves, =--wav=FILE= writes the sound of =strike=. =lrgmaterial tests= lists all tests with their options.
+
+With an editor running, =lrgeditorctl substance= does the same and is undoable ([[file:../../editor/lrgeditorctl.org::#verbs-substance][verbs]], [[file:../../editor/ipc-protocol.org::#ipc-substance][IPC]]).
+
+** From code, in a game's own tests
+:PROPERTIES:
+:CUSTOM_ID: bench-code
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	g_autoptr(GError)            error = NULL;
+	g_autoptr(LrgSubstanceTest)  bent = NULL;
+	LrgSubstance                *oak = lrg_substance_library_get (lrg_substance_library_get_default (), "oak", &error);
+
+	g_assert_no_error (error);
+	/* a shelf of 20 mm with 80 kg on it */
+	lrg_substance_bench_set (bench, "thickness", "20 mm", NULL);
+	lrg_substance_bench_set (bench, "load", "80 kg", NULL);
+	bent = lrg_substance_bench_run (bench, "bend", oak, &error);
+	g_assert_no_error (error);
+	g_print ("%s\n", lrg_substance_test_get_sentence (bent));
+	g_assert_true (lrg_substance_test_get_held (bent));
+	g_assert_cmpfloat (lrg_substance_test_get_number (bent, "holds"), >, 200.0);
+	return 0;
+}
+#+end_src
+
+The same in Python (from =tests/fixtures/substance.py=, which the tests run):
+
+#+begin_src python
+bench = Lrg.SubstanceBench.new()
+bench.set("thickness", "20 mm")
+bench.set("load", "80 kg")
+shelf = Lrg.SubstanceLibrary.get_default().get("oak")
+bent = bench.run("bend", shelf)
+assert bent.get_held(), bent.get_sentence()
+assert bent.get_number("holds") > 200.0
+#+end_src
+
+=drop.height= sets an option of one test only. Numbers are in SI units; =lrg_substance_test_list_numbers()= and =lrg_substance_test_describe_number()= tell which there are.
+
+| Want | Ask |
+|------+-----|
+| an option as it stands | =lrg_substance_bench_get_number()=, =lrg_substance_bench_get_word()= |
+| a curve | =lrg_substance_test_get_n_curves()=, =lrg_substance_test_get_curve()=, =lrg_substance_test_describe_curve()=, =lrg_substance_test_read_curve()= at one place |
+| what is marked on it | =lrg_substance_test_get_n_marks()=, =lrg_substance_test_get_mark()= |
+| the sound | =lrg_substance_test_get_sound()=, =lrg_substance_test_save_sound()= |
+| all as JSON | =lrg_substance_test_to_json()= |
+| the picture, frame by frame | =lrg_substance_test_get_n_frames()=, =lrg_substance_test_get_frame()=, =lrg_substance_test_get_shape()=, =lrg_substance_test_get_bounds()=, =lrg_substance_test_get_note()= |
+| guesses that matter | =lrg_substance_bench_find_doubts()=: a list of =LrgSubstanceDoubt= (=lrg_substance_doubt_copy()=, =lrg_substance_doubt_free()=) |
+| a text about all of it | =lrg_substance_bench_report()= |
+| measured curves | =lrg_substance_bench_find_curves()=, =lrg_substance_bench_compare()=; =lrg_measured_curve_new_from_file()=, =lrg_measured_curve_new_from_data()=, =lrg_measured_curve_get_points()=, =lrg_measured_curve_get_title()=, =lrg_measured_curve_get_source()=, =lrg_measured_curve_get_note()=, =lrg_measured_curve_get_kind()=, =lrg_measured_curve_get_material()= |
+| a new file, a changed line | =lrg_substance_library_make_new()=, =lrg_substance_library_change()=; =lrg_substance_edit_text()= for the text alone |
+
+The panel is =LrgEditorBenchPanel=: =lrg_editor_bench_panel_new()=, =lrg_editor_bench_panel_set_page()= and =lrg_editor_bench_panel_get_page()=, =lrg_editor_bench_panel_set_materials()=, =lrg_editor_bench_panel_list_materials()=, =lrg_editor_bench_panel_set_test()=, =lrg_editor_bench_panel_set_option()=, =lrg_editor_bench_panel_get_result()=, =lrg_editor_bench_panel_make_like()=, =lrg_editor_bench_panel_set_value()=.
+
+A game that is handed out has its materials in its pack, and tests them; measured curves of the engine stay at home.
+
+** A test of your own
+:PROPERTIES:
+:CUSTOM_ID: bench-own
+:END:
+Register it once; it is then in the panel, in reports, in =lrgeditorctl= and in the search for guesses like the others:
+
+#+begin_src c :snippet run
+static gboolean
+swim (LrgSubstanceBench *bench, LrgSubstance *substance, LrgSubstanceTest *result, gpointer user_data, GError **error)
+{
+	const gdouble share = lrg_substance_get (substance, lrg_substance_property_find ("density")) / 1000.0;
+
+	lrg_substance_test_add_number (result, "deep", MIN (share, 1.0), NULL, "the part of it that is under water");
+	lrg_substance_test_set_sentence (result, share < 1.0 ? "It swims." : "It sinks.", share < 1.0);
+	return TRUE;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	g_autoptr(LrgSubstanceTest)  test = NULL;
+
+	lrg_substance_test_register ("swim", "Swim", "A piece is laid on water.", swim, NULL, NULL);
+	lrg_substance_test_register_option ("swim", "salt", NULL, 0.0, 0.0, 0.3, "salt in the water, by weight");
+	test = lrg_substance_bench_run (bench, "swim", lrg_substance_library_get (lrg_substance_library_get_default (), "oak", NULL), NULL);
+	g_print ("%s\n", lrg_substance_test_get_sentence (test));
+	return 0;
+}
+#+end_src
+
+#+begin_src python
+def swim(bench, piece, result, *data):
+    """A test of this game: is it lighter than water?"""
+    share = piece.get(Lrg.substance_property_find("density")) / 1000.0
+    result.add_number("deep", min(share, 1.0), None, "the part of it that is under water")
+    result.set_sentence("It swims." if share < 1.0 else "It sinks.", share < 1.0)
+    return True
+
+
+Lrg.SubstanceTest.register("swim", "Swim", "A piece is laid on water.", swim)
+#+end_src
+
+A test may also give curves (=lrg_substance_test_add_curve()=, =lrg_substance_test_add_point()=, =lrg_substance_test_add_mark()=), a moving picture (=lrg_substance_test_begin_frame()=, =lrg_substance_test_add_shape()=, =lrg_substance_test_set_note()=), a sound (=lrg_substance_test_set_sound()=) and options that are words (=lrg_substance_test_register_word()=). =lrg_substance_test_list_kinds()=, =lrg_substance_test_describe_kind()=, =lrg_substance_test_list_options()= and =lrg_substance_test_describe_option()= say what there is; =lrg_substance_test_unregister()= takes one away. Register on the main thread. A test whose name is there already replaces it. The editor knows a test of your game when a module of the game that it loads registers it.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: bench-limits
+:END:
+- A test is as good as the part of the engine that does it. The table of [[#bench-measured][measured curves]] says how good that is for five of them; the rest has not been held against measurements here.
+- Wood takes in a fifth to a half less energy than measured before it breaks: it does not slide along its grain here, and crumples without getting weaker.
+- =shoot= stops bullets in too little bone: 7.5 mm for a 9 mm bullet, for the way things fail takes bone for a metal that dents. In life such a bullet goes through.
+- Rubber and cloth bend so far that the bar "hangs through"; how far is not said.
+- In =drop= the floor counts for how a ball comes back, not for whether the plate breaks. How far things bounce is too little for most materials ([[file:weight.org::#weight-limits][weight]]).
+- Thicknesses that "would do" come from trying thicker pieces, not from a rule of a building code. Do not build a real shelf by them.
+- The switch of the project is written to =project.ryaml= at once, not with the level. Ctrl+Z takes it back.
+- The heads of tables and the hints in empty fields have the muted colour of the theme, which in Catppuccin Latte is told from its ground by 4.4 to 1. All other words of the bench have 4.5 or more in the five themes of the editor.

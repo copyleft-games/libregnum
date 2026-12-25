@@ -287,6 +287,7 @@ test-ocean-swimmer /ocean/swimmer/cold
 test-ocean-swimmer /ocean/swimmer/decompression
 test-substance-layers /substance/grain
 test-substance-layers /substance/section
+test-substance-layers /substance/laws
 test-substance-layers /substance/laminate
 test-substance-layers /substance/concrete
 test-substance-layers /substance/mixture

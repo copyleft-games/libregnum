@@ -168,6 +168,30 @@ LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_part_describe (const gchar *part,
                                      const gchar *setting);
 
+/**
+ * lrg_substance_part_set_cost:
+ * @part: a part
+ * @cost: (nullable): a few words with a number: "1 to 3 us once for a thing"
+ *
+ * Says what a part costs a game that switches it on, for tools.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_substance_part_set_cost (const gchar *part,
+                                  const gchar *cost);
+
+/**
+ * lrg_substance_part_describe_cost:
+ * @part: a part
+ *
+ * Returns: (transfer full) (nullable): what it costs, %NULL when nobody said it
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gchar * lrg_substance_part_describe_cost (const gchar *part);
+
 /* ---- asking for a thing ---- */
 
 /**

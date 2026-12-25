@@ -1385,6 +1385,29 @@ The air of the open level ([[file:air.org][Air]]). Registered by the server itse
 | =air.show= | =page?= (=level=, =rooms=, =materials=, =sounds=, =slice=, =bake=, =check=), =overlay?= (list of =parts=, =rooms=, =openings=, =walls=, =ways=, =slice=) | ={page, overlay}= |
 | =air.slice= | =quantity?= (=pressure=, =wind=, =temperature=, =smoke=, =gas=), =gas?=, =axis?= (=x=, =y=, =z=), =at?=, =low?=, =high?=, =arrows?= | ={quantity, playing, low?, high?, unit?}= |
 
+** Substance methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-substance
+:END:
+What things are made of ([[file:../modules/substance/bench.org][Test bench]]). Registered by the server itself (=src/editor/lrg-editor-server-bench.c=), so they work headless; =substance.show= by the application. Values are numbers in the unit of the property or texts with a unit (="4 mm"=). What changes files, the level or a thing is one step to undo; the switches of the project are not.
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =substance.list= | =search?= | ={materials: [{name, title, class, of_engine}], problems: [text]}= |
+| =substance.get= | =material=, =property?= | ={name, title, class, path?, text, properties: [{property, value?, unit?, text, origin, guess, source?, from?}]}= |
+| =substance.make= | =title=, =like= | ={name, path}=; three lines in =materials/= of the project |
+| =substance.set= | =material=, =property=, =value= (=null= takes the line out), =source?= | ={now?, text}= |
+| =substance.tests= |  | ={tests: [{test, title, meaning, options: [{option, usual, meaning, unit?, from?, to?, choices?}]}]}= |
+| =substance.test= | =test=, =material= (several with commas), =points?= (60; 0: no curves), =wav?=, options of the test | ={results: [...], wav?}= |
+| =substance.report= | =material=, =output?= (=.org=, =.txt=, =.md=), options | ={text}= or ={output}= |
+| =substance.guesses= | =material=, =test?= | ={guesses: [{property, now, test, number, effect}]}=, the one that matters most first |
+| =substance.users= | =material= | ={things: [{node, name, property}], materials: [name]}= |
+| =substance.give= | =material=, =node?= (the selected one) | ={node, material}= |
+| =substance.compare= | =x=, =y= (properties) | ={materials: [{material, class, x, y}]}= |
+| =substance.parts= | =node?= | ={parts: [{part, does, costs, settings}], project?, level?, thing?}= |
+| =substance.switch= | =part= (or =all=), =state= (=on=, =off=, =unsaid=) or =factor=, =whose?= (=project=, =level=, =thing=; =level=), =node?= | what is said there now |
+| =substance.show= | =page?= (=tests=, =values=, =chart=, =switches=), =material?=, =test?=, =property?=, options of the test | shows the bench |
+
 ** Studio methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-studio

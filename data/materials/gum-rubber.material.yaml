@@ -1,0 +1,17 @@
+type: material
+title: Rubber, natural, without filler (as of elastic bands)
+based-on: rubber
+about: Rubber with sulphur and nothing else in it; soot makes that of tyres four times as stiff.
+density: 950 kg/m3
+stiffness: 1.275 MPa
+tensile-strength: 6.3 MPa
+strain-at-break: 6.6
+toughness: 0.1 MPa m^1/2
+damping: 0.04
+color: "#c89a5a"
+sources:
+  "L. R. G. Treloar, Trans. Faraday Soc. 40 (1944) 59, as tabulated in arXiv:1608.05801: the slope to its first point": stiffness
+  "L. R. G. Treloar, Trans. Faraday Soc. 40 (1944) 59, as tabulated in arXiv:1608.05801: its last point, it may have borne more": tensile-strength, strain-at-break
+  "guess: 920 of the gum and its share of sulphur": density
+  "guess: thin and warm of touch, it hardly loses anything": damping
+  guess: toughness, color

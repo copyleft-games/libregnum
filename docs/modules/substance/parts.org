@@ -14,13 +14,16 @@ Every part of the material system is off until you switch it on. A game that say
 | =friction= | two that touch rub and bounce by both their materials |
 | =breaking= | what a load does: bend, dent, crack, tear, shatter |
 | =sound= | walls swallow and let through sound by what they are made of ([[file:takes.org][what a module takes]]) |
-| =drops= | beads and films of liquid on surfaces |
+| =drops= | [[file:drops.org][beads and films of liquid]]; a thing with =surface-drops3d= has them unless this says =off= |
 | =soaking= | things take up water, drip and dry |
 | =decay= | [[file:ageing.org][what years do]]: rust, rot, brittle plastic, frost, paint |
 | =heat= | [[file:heating.org][warmth goes through things]]; they soften, melt, char, burn |
 | =joints= | glue, nails, screws, seams and straps hold as much as they can |
 | =change= | one material becomes another: clay brick, dough bread |
 | =loose= | sand, soil and snow slide, bear and keep footprints |
+| =bending= | what is bent goes by [[file:grain.org::#substance-section-laws][laws nearer to life]]: rubber in a curve, wood crumples |
+
+What each costs says the page /Switches/ of [[file:bench.org][the test bench]], =lrgeditorctl substance parts= and =lrg_substance_part_describe_cost()=; a part of your own gets its line with =lrg_substance_part_set_cost()=.
 
 A switch does something as soon as the engine has the part; those of [[file:../../epics/materials.org][the epic]] arrive one after the other.
 

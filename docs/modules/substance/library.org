@@ -109,6 +109,7 @@ Of some 2000 numbers in the files three in five have a source, the others are gu
 | =soft-foam= | 32 | 2.4e-05 | 0.09 | 0.003 | 0.038 |
 |-
 | /rubber/ | | | | | |
+| =gum-rubber= | 950 | 0.0013 | 6.3 | 0.1 | 0.17 |
 | =hard-rubber= | 1150 | 2.5 | 39 | 1 | 0.17 |
 | =rubber= | 1100 | 0.005 | 20 | 0.3 | 0.17 |
 | =rubber-foam= | 122 | 0.00025 | 0.5 | 0.02 | 0.045 |

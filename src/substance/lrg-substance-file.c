@@ -818,10 +818,10 @@ is_plain (const gchar *text,
 }
 
 /* @inside: of { } */
-static void
-append_text (GString     *out,
-             const gchar *text,
-             gboolean     inside)
+void
+_lrg_substance_append_text (GString     *out,
+                            const gchar *text,
+                            gboolean     inside)
 {
 	const gchar *c;
 
@@ -851,13 +851,13 @@ append_line (GString     *out,
 	if (text == NULL)
 		return;
 	g_string_append_printf (out, "%s: ", key);
-	append_text (out, text, FALSE);
+	_lrg_substance_append_text (out, text, FALSE);
 	g_string_append_c (out, '\n');
 }
 
-static void
-append_entry (GString              *out,
-              const SubstanceEntry *entry)
+void
+_lrg_substance_append_entry (GString              *out,
+                             const SubstanceEntry *entry)
 {
 	gboolean simple = entry->value == NULL || entry->rule == NULL;
 	guint    a;
@@ -871,7 +871,7 @@ append_entry (GString              *out,
 		g_string_append_c (out, ' ');
 		if (entry->rule != NULL)
 			g_string_append (out, "= ");
-		append_text (out, entry->rule != NULL ? entry->rule : entry->value, FALSE);
+		_lrg_substance_append_text (out, entry->rule != NULL ? entry->rule : entry->value, FALSE);
 		g_string_append_c (out, '\n');
 		return;
 	}
@@ -879,13 +879,13 @@ append_entry (GString              *out,
 	if (entry->value != NULL)
 	{
 		g_string_append (out, "  value: ");
-		append_text (out, entry->value, FALSE);
+		_lrg_substance_append_text (out, entry->value, FALSE);
 		g_string_append_c (out, '\n');
 	}
 	if (entry->rule != NULL)
 	{
 		g_string_append (out, "  rule: ");
-		append_text (out, entry->rule, FALSE);
+		_lrg_substance_append_text (out, entry->rule, FALSE);
 		g_string_append_c (out, '\n');
 	}
 	for (a = 0; a < SUBSTANCE_AXES; a++)
@@ -897,9 +897,9 @@ append_entry (GString              *out,
 		{
 			if (i > 0)
 				g_string_append (out, ", ");
-			append_text (out, entry->points[a][i], TRUE);
+			_lrg_substance_append_text (out, entry->points[a][i], TRUE);
 			g_string_append (out, ": ");
-			append_text (out, entry->points[a][i + 1], TRUE);
+			_lrg_substance_append_text (out, entry->points[a][i + 1], TRUE);
 		}
 		g_string_append (out, " }\n");
 	}
@@ -921,7 +921,7 @@ _lrg_substance_doc_to_data (const SubstanceDoc *self)
 	if (self->parts != NULL)
 		g_string_append (out, self->parts);
 	for (i = 0; i < self->entries->len; i++)
-		append_entry (out, g_ptr_array_index (self->entries, i));
+		_lrg_substance_append_entry (out, g_ptr_array_index (self->entries, i));
 	/* each source once, with all it gives */
 	for (i = 0; i < self->entries->len; i++)
 	{
@@ -939,7 +939,7 @@ _lrg_substance_doc_to_data (const SubstanceDoc *self)
 			g_string_append (out, "sources:\n");
 		begun = TRUE;
 		g_string_append (out, "  ");
-		append_text (out, entry->source, FALSE);
+		_lrg_substance_append_text (out, entry->source, FALSE);
 		g_string_append (out, ": ");
 		for (k = i; k < self->entries->len; k++)
 		{

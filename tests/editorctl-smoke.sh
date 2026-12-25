@@ -758,6 +758,20 @@ then
 else
 	skip 'song'
 fi
+if has_method substance.make
+then
+	check 'substance make' "$(ctl substance make 'Smoke glass' window-glass -o json)" 'smoke-glass.material.yaml'
+	check 'substance set' "$(ctl substance set smoke-glass density '2.6 g/cm3' guess -o json)" '2.6 g/cm3'
+	check 'substance get' "$(ctl substance get smoke-glass density -o json)" '2600'
+	check 'substance test' "$(ctl substance test bend smoke-glass,oak thickness='4 mm' -o json)" '"results"'
+	check 'substance guesses' "$(ctl substance guesses smoke-glass bend -o json)" '"guesses"'
+	check 'substance report' "$(ctl substance report smoke-glass -o json)" 'Smoke glass'
+	check 'substance parts' "$(ctl substance parts -o json)" '"costs"'
+	check 'substance switch' "$(ctl substance switch weight on -o json)" 'weight'
+else
+	skip 'substance'
+fi
+
 if has_method foley.new
 then
 	check 'foley new' "$(ctl foley new sfx/smoke.rfoley footstep-gravel -o json)" 'smoke.rfoley'
@@ -956,6 +970,7 @@ else
 	check 'mcp mixer tools' "${out}" '"name":"mixer_set_send"'
 	check 'mcp song tools' "${out}" '"name":"song_apply"'
 	check 'mcp song_import_audio' "${out}" '"name":"song_import_audio"'
+	check 'mcp substance tools' "${out}" '"name":"substance_test"'
 	check 'mcp foley tools' "${out}" '"name":"foley_add_layer"'
 	check 'mcp audio_formats' "${out}" '"name":"audio_formats"'
 	check 'mcp audio tools' "${out}" '"name":"audio_curve"'

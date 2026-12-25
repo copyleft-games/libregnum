@@ -31,6 +31,7 @@ typedef struct
 	gdouble grain;          /* strength along it by that across, 1 or more */
 	gdouble fibres;         /* 1 for cloth and rope, else 0 */
 	gdouble locked;         /* pressed in at its skin when it was made */
+	gdouble pores;          /* share of it that is none */
 	gdouble crumbling;      /* m, (toughness / tensile)^2 */
 } FailureStuff;
 

@@ -441,7 +441,7 @@ typedef gboolean (*LrgFailureFunc) (const LrgFailureCase *about,
  * @destroy: (nullable): frees @user_data
  *
  * Adds a way to fail.  The built-in ones came in by this door too: "hole", "plug",
- * "splinter", "crater", "star", "soft", "fibre", "bend", "press", "blast", "heat",
+ * "splinter", "bone", "crater", "star", "soft", "fibre", "bend", "press", "blast", "heat",
  * "squeeze".
  *
  * Since: 0.36

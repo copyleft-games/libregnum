@@ -208,7 +208,7 @@ What each target builds, by default:
 | Feature                                   | Linux (native, aarch64) | Windows | Android |
 |-------------------------------------------+-------------------------+---------+---------|
 | library (static and shared)               | yes                     | yes (=libregnum.dll=) | yes |
-| tools: =lrgldr=, =lrgpack=, =lrgeditor=, =lrgeditorctl= (=BUILD_TOOLS=) | yes | yes (=.exe=) | no |
+| tools: =lrgldr=, =lrgpack=, =lrgmaterial=, =lrgeditor=, =lrgeditorctl= (=BUILD_TOOLS=) | yes | yes (=.exe=) | no |
 | editor library module (=BUILD_EDITOR=)    | yes                     | yes     | yes     |
 | GObject Introspection, gjs, pygobject     | native only             | no      | no      |
 | crispy scripting                          | yes                     | no      | no      |

@@ -22,6 +22,7 @@
 #include "lrg-editor-air-panel.h"
 #include "lrg-editor-app-private.h"
 #include "lrg-editor-console-panel.h"
+#include "lrg-editor-bench-panel.h"
 #include "../lrg-editor-air-private.h"
 #include "../lrg-editor-air-look-private.h"
 #include "../lrg-editor-server-params-private.h"
@@ -2649,6 +2650,17 @@ muted (LrgEditorAirPanel *self,
 	return widget;
 }
 
+/* what things are made of beyond sound, and the switches of all that goes by it */
+static void
+on_bench (LrgWidget *chip,
+          gpointer   user_data)
+{
+	LrgEditorAirPanel *self = user_data;
+
+	if (self->app != NULL)
+		editor_bench_panel_open (self->app, LRG_EDITOR_BENCH_PAGE_TESTS, NULL);
+}
+
 static void
 build_pages (LrgEditorAirPanel *self,
              gpointer           content)
@@ -2705,6 +2717,8 @@ build_pages (LrgEditorAirPanel *self,
 	names = lrg_air_material_list_presets ();
 	for (i = 0; names[i] != NULL; i++)
 		lrg_combo_box_append (self->material, names[i]);
+	row = new_row (self->pages[2], NULL);
+	add_to (row, editor_chip_new ("air-bench", LRG_ICON_PLAY, "Test Bench for Materials", on_bench, self));
 	(void) muted (self, self->pages[2], "air-spectrum-title", "Share of the sound it swallows, from 63 Hz to 8 kHz");
 	self->spectrum = custom (self->pages[2], "air-spectrum", &spectrum_funcs, self);
 	self->things.widget = custom (self->pages[2], "air-things", &list_funcs, self);

@@ -24,6 +24,7 @@
 #include "lrg-editor-materials-panel.h"
 #include "lrg-editor-app-private.h"
 #include "lrg-editor-console-panel.h"
+#include "lrg-editor-bench-panel.h"
 #include "../../substance/lrg-substance-private.h"
 #include "../../ui/lrg-label.h"
 #include "../../ui/lrg-hbox.h"
@@ -378,6 +379,26 @@ on_make (LrgWidget *chip,
 	editor_app_notify (self->app, EDITOR_NOTIFY_SUCCESS, "Written: %s", path);
 }
 
+static void
+on_bench (LrgWidget *chip,
+          gpointer   user_data)
+{
+	LrgEditorMaterialsPanel *self = user_data;
+
+	if (self->app != NULL)
+		editor_bench_panel_open (self->app, LRG_EDITOR_BENCH_PAGE_TESTS, self->selected);
+}
+
+static void
+on_switches (LrgWidget *chip,
+             gpointer   user_data)
+{
+	LrgEditorMaterialsPanel *self = user_data;
+
+	if (self->app != NULL)
+		editor_bench_panel_open (self->app, LRG_EDITOR_BENCH_PAGE_SWITCHES, NULL);
+}
+
 /* ---- cells ---- */
 
 static gchar *
@@ -575,6 +596,7 @@ lrg_editor_materials_panel_init (LrgEditorMaterialsPanel *self)
 	add_to (LRG_CONTAINER (self->row), LRG_WIDGET (self->name_input));
 	self->make_chip = editor_chip_new ("materials-make", LRG_ICON_PLUS, "Make one like this", on_make, self);
 	add_to (LRG_CONTAINER (self->row), self->make_chip);
+	add_to (LRG_CONTAINER (self->row), editor_chip_new ("materials-bench", LRG_ICON_PLAY, "Test and Change", on_bench, self));
 	add_to (c, self->row);
 
 	self->list = lrg_table_new ();
@@ -605,6 +627,7 @@ lrg_editor_materials_panel_init (LrgEditorMaterialsPanel *self)
 	lrg_widget_set_fill_weight (LRG_WIDGET (self->parts_input), 1.0f);
 	g_signal_connect (self->parts_input, "submitted", G_CALLBACK (on_parts), self);
 	add_to (LRG_CONTAINER (self->parts_row), LRG_WIDGET (self->parts_input));
+	add_to (LRG_CONTAINER (self->parts_row), editor_chip_new ("materials-switches", LRG_ICON_GEAR, "All Switches", on_switches, self));
 	add_to (c, self->parts_row);
 
 	footer = lrg_label_new ("");

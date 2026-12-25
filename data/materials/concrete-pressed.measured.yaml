@@ -1,0 +1,16 @@
+type: measured-curve
+title: Concrete of 34 MPa, seven days old, pressed
+source: P. T. Wang, S. P. Shah, A. E. Naaman, report 77-2 to the NSF (1977, PB-272 836), table 4.2, specimen 13
+note: >-
+  The four points the table has of the curve, beside its beginning: at 0.45 of its strength
+  (from the secant modulus), the peak, the inflection behind it, and one as far behind that.
+test: press
+material: concrete
+x: "squash, %"
+y: "stress, MPa"
+points:
+  - [0, 0]
+  - [0.09526, 15.39]
+  - [0.3, 34.2]
+  - [0.465, 19.68]
+  - [0.62, 5.654]

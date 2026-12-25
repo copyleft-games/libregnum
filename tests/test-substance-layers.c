@@ -209,6 +209,167 @@ test_section (void)
 	g_assert_true (isfinite (lrg_section_bend (bent, 0.0, 1e300, NULL)));
 }
 
+/* The laws a section takes when it is told to, and that it does not without. */
+static void
+test_laws (void)
+{
+	/* L. R. G. Treloar 1944 as tabulated in arXiv:1608.05801: strain in %, MPa */
+	static const gdouble treloar[][2] = {
+		{ 12, 0.1344 }, { 24, 0.2256 }, { 39, 0.3168 }, { 58, 0.408 }, { 90, 0.5001 }, { 118, 0.5884 }, { 142, 0.6767 }, { 202, 0.863 },
+		{ 257, 1.049 }, { 303, 1.226 }, { 376, 1.589 }, { 436, 1.952 }, { 475, 2.314 }, { 515, 2.687 }, { 540, 3.04 }, { 560, 3.413 },
+		{ 585, 3.776 }, { 605, 4.129 }, { 615, 4.491 }, { 625, 4.864 }, { 640, 5.227 }, { 650, 5.59 }
+	};
+	/* Wood Handbook FPL-GTR-190 table 5-3a, at 12 %: Pa along the grain, and work to
+	 * maximum load in J/m3, which nothing here was made with */
+	static const struct { const gchar *name; gdouble stiff; gdouble ruptures; gdouble pressed; gdouble work; } woods[] = {
+		{ "white oak", 12.3e9, 105e6, 51.3e6, 102e3 }, { "Sitka spruce", 10.8e9, 70e6, 38.7e6, 65e3 }, { "ponderosa pine", 8.9e9, 65e6, 36.7e6, 49e3 }
+	};
+	g_autoptr(LrgStuff) rubber = lrg_stuff_new ();
+	g_autoptr(LrgStuff) glass = test_stuff ("glass", NULL);
+	gdouble             off[2] = { 0.0, 0.0 };
+	guint               law;
+	guint               i;
+	guint               k;
+
+	/* three numbers of the curve: how steep it begins, and its end */
+	lrg_stuff_set_number (rubber, "stiffness", 0.0255e6 / 0.02);
+	lrg_stuff_set_number (rubber, "poisson-ratio", 0.499);
+	lrg_stuff_set_number (rubber, "tensile-strength", 6.315e6);
+	lrg_stuff_set_number (rubber, "strain-at-break", 6.6);
+	for (law = 0; law < 2; law++)
+		for (i = 0; i < G_N_ELEMENTS (treloar); i++)
+		{
+			g_autoptr(LrgSection) strip = lrg_section_new ();
+			gdouble               stress;
+
+			g_assert_cmpint (lrg_section_get_laws (strip), ==, LRG_SECTION_LAWS_SIMPLE);
+			lrg_section_set_laws (strip, law == 0 ? LRG_SECTION_LAWS_SIMPLE : LRG_SECTION_LAWS_REAL);
+			lrg_section_add_layer (strip, rubber, 0.01, 0.02, 0.0);
+			stress = lrg_section_stretch (strip, treloar[i][0] / 100.0, NULL) / 2e-4 / 1e6;
+			off[law] += fabs (stress / treloar[i][1] - 1.0) / G_N_ELEMENTS (treloar);
+			/* it comes back, all the way */
+			if (law == 1)
+				g_assert_cmpfloat (fabs (lrg_section_stretch (strip, 0.0, NULL)), <, 1e-6);
+		}
+	physics_check ("rubber", "natural rubber pulled, 22 points, mean distance", "Mooney, Rivlin, Gent; Treloar 1944", "1", 0.0, off[1], 0.05);
+	g_assert_cmpfloat (off[0], >, 0.9);
+	{
+		/* without a second constant and with no more strength than that, it is neo-Hooke's */
+		g_autoptr(LrgSection) strip = lrg_section_new ();
+		g_autoptr(LrgStuff)   plain = lrg_stuff_new ();
+		gdouble               broken;
+
+		lrg_substance_parts_set_setting (lrg_substance_parts_get_default (), "bending", "mooney", "0.0", NULL);
+		lrg_stuff_set_number (plain, "stiffness", 3e6);
+		lrg_stuff_set_number (plain, "poisson-ratio", 0.499);
+		lrg_stuff_set_number (plain, "strain-at-break", 4.0);
+		lrg_stuff_set_number (plain, "tensile-strength", 4.9e6);
+		lrg_section_set_laws (strip, LRG_SECTION_LAWS_RUBBER);
+		lrg_section_add_layer (strip, plain, 0.01, 0.01, 0.0);
+		lrg_substance_parts_set_setting (lrg_substance_parts_get_default (), "bending", "mooney", "1.0", NULL);
+		physics_check ("rubber", "stretched to three times its length", "G (l - 1/l2)", "Pa", 1e6 * (3.0 - 1.0 / 9.0), lrg_section_stretch (strip, 2.0, NULL) / 1e-4, 1.0);
+		physics_check ("rubber", "pressed to half", "G (l - 1/l2)", "Pa", 1e6 * (0.5 - 4.0), lrg_section_stretch (strip, -0.5, NULL) / 1e-4, 1.0);
+		(void) lrg_section_stretch (strip, 4.1, &broken);
+		g_assert_cmpfloat (broken, ==, 1.0);
+	}
+
+	for (i = 0; i < G_N_ELEMENTS (woods); i++)
+	{
+		g_autoptr(LrgSection) bar = lrg_section_new ();
+		g_autoptr(LrgSection) bent = NULL;
+		g_autoptr(LrgSection) pressed = NULL;
+		g_autoptr(LrgStuff)   wood = lrg_stuff_new ();
+		const gdouble         side = 0.05;
+		gchar                *names[4] = {
+			g_strdup_printf ("%s, bent until it breaks", woods[i].name), g_strdup_printf ("%s, upper side when it begins to crumple", woods[i].name),
+			g_strdup_printf ("%s, pressed by 2 %%", woods[i].name), g_strdup_printf ("%s, what it takes in until it breaks", woods[i].name)
+		};
+		gdouble               most;
+		gdouble               first;
+		gdouble               moment = 0.0;
+		gdouble               bend = 0.0;
+		gdouble               below = 0.0;       /* the curve of moment by bend, and its moment */
+		gdouble               sum = 0.0;
+
+		lrg_stuff_set_number (wood, "stiffness", woods[i].stiff);
+		lrg_stuff_set_number (wood, "tensile-strength", woods[i].ruptures);
+		lrg_stuff_set_number (wood, "yield-strength", 0.7 * woods[i].ruptures);
+		lrg_stuff_set_number (wood, "compressive-strength", woods[i].pressed);
+		lrg_stuff_set_number (wood, "strain-at-break", 0.012);
+		lrg_stuff_set_number (wood, "toughness", 7e6);
+		lrg_section_set_laws (bar, LRG_SECTION_LAWS_REAL);
+		lrg_section_add_layer (bar, wood, side, side, 0.0);
+		pressed = lrg_section_copy (bar);
+		bent = lrg_section_copy (bar);
+		most = lrg_section_get_strength (bar, &first);
+		physics_check ("wood", names[0], "modulus of rupture, Wood Handbook 5-3a", "Pa", woods[i].ruptures, 6.0 * most / (side * side * side), 0.02 * woods[i].ruptures);
+		physics_check ("wood", names[1], "its compressive strength, Wood Handbook 5-3a", "Pa", woods[i].pressed, 6.0 * first / (side * side * side), 0.01 * woods[i].pressed);
+		physics_check ("wood", names[2], "the same strength", "Pa", woods[i].pressed, -lrg_section_stretch (pressed, -0.02, NULL) / (side * side), 0.01 * woods[i].pressed);
+		/* the bar between two supports, its moment falling evenly to them: what a slice
+		 * takes in up to M is the integral of M d(1/r), and the mean of that over the
+		 * bar is (1/M) of its integral by M */
+		for (k = 0; k < 4000; k++)
+		{
+			const gdouble next = bend + 0.01 * first / lrg_section_get_stiffness (bar);
+			const gdouble now = lrg_section_bend (bent, next, 0.0, NULL);
+
+			if (now < moment)
+				break;
+			below += 0.5 * (moment + now) * (next - bend);
+			sum += below * (now - moment);
+			moment = now;
+			bend = next;
+		}
+		/* a half to nine tenths of what was measured: shear, which is not in it, and that
+		 * wood bears less and less while it crumples */
+		physics_check ("wood", names[3], "work to maximum load, Wood Handbook 5-3a", "J/m3", woods[i].work, sum / moment / (side * side), 0.5 * woods[i].work);
+		for (k = 0; k < G_N_ELEMENTS (names); k++)
+			g_free (names[k]);
+	}
+
+	{
+		g_autoptr(LrgSection) pane = lrg_section_new ();
+		g_autoptr(LrgSection) old = lrg_section_new ();
+		gdouble               plain;
+		gdouble               most;
+		gdouble               broken;
+
+		lrg_section_set_laws (pane, LRG_SECTION_LAWS_REAL);
+		lrg_section_add_layer (pane, glass, 0.01, 1.0, 0.0);
+		plain = lrg_section_get_strength (pane, NULL);
+		lrg_stuff_set_number (glass, "tensile-strength", 165e6);
+		lrg_stuff_set_number (glass, "locked-stress", 100e6);
+		lrg_section_add_layer (old, glass, 0.01, 1.0, 0.0);
+		{
+			g_autoptr(LrgSection) tempered = lrg_section_new ();
+
+			lrg_section_set_laws (tempered, LRG_SECTION_LAWS_REAL);
+			lrg_section_add_layer (tempered, glass, 0.01, 1.0, 0.0);
+			g_assert_cmpfloat (fabs (lrg_section_stretch (tempered, 0.0, NULL)), <, 1.0);
+			most = lrg_section_get_strength (tempered, NULL);
+			physics_check ("bending", "tempered glass, 100 MPa locked in", "mean of Pilkington ATS-129", "Pa", 165e6, 6.0 * most / 1e-4, 0.1 * 165e6);
+			(void) lrg_section_bend (tempered, 1.1 * 2.0 * 165e6 / (70e9 * 0.01), 0.0, &broken);
+			g_assert_cmpfloat (broken, >, 0.9);
+		}
+		g_assert_cmpfloat (most, >, 2.5 * plain);
+		g_assert_cmpfloat (lrg_section_get_strength (old, NULL), <, 0.6 * most);
+	}
+	/* a game that switches it on has them in every new section */
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "bending", LRG_SUBSTANCE_SWITCH_ON);
+	{
+		g_autoptr(LrgSection) told = lrg_section_new ();
+
+		g_assert_cmpint (lrg_section_get_laws (told), ==, LRG_SECTION_LAWS_REAL);
+		lrg_substance_parts_set_setting (lrg_substance_parts_get_default (), "bending", "rubber", "0.0", NULL);
+	}
+	{
+		g_autoptr(LrgSection) told = lrg_section_new ();
+
+		g_assert_cmpint (lrg_section_get_laws (told), ==, LRG_SECTION_LAWS_PRESSED | LRG_SECTION_LAWS_LOCKED);
+	}
+	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "", NULL);
+}
+
 /* ==== layers ==== */
 
 static const gchar *const plywood =
@@ -515,6 +676,7 @@ main (int   argc,
 	g_test_add_func ("/substance/stuff", test_stuff_asks);
 	g_test_add_func ("/substance/grain", test_grain);
 	g_test_add_func ("/substance/section", test_section);
+	g_test_add_func ("/substance/laws", test_laws);
 	g_test_add_func ("/substance/laminate", test_laminate);
 	g_test_add_func ("/substance/concrete", test_concrete);
 	g_test_add_func ("/substance/glass", test_glass);
