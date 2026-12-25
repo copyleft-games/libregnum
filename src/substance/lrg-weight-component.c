@@ -49,10 +49,6 @@ struct _LrgWeightComponent
 	gdouble            load;
 	gdouble            temperature;
 	gdouble            ice;
-	LrgWeightSwitch    weighs;
-	LrgWeightSwitch    touches;
-	LrgWeightSwitch    moves;
-	LrgWeightSwitch    sounds;
 
 	LrgWorld3D        *world;
 	LrgWeight         *weight;
@@ -65,7 +61,6 @@ struct _LrgWeightComponent
 	LrgWeightSettings *settings;      /* what counts for this thing */
 	guint64            said;          /* what was said when that was found out */
 	WeightRules        going_by;      /* what @body was made to go by */
-	gboolean           switched;      /* a switch of this thing was turned */
 	gboolean           touching;      /* @body is known to the LrgTouches */
 	gboolean           sounding;      /* and to the LrgContactSounds */
 	gboolean           bears;         /* the world helps light things to bear heavy ones for us */
@@ -93,10 +88,6 @@ enum
 	PROP_LOAD,
 	PROP_TEMPERATURE,
 	PROP_ICE,
-	PROP_WEIGHS,
-	PROP_TOUCHES,
-	PROP_MOVES,
-	PROP_SOUNDS,
 	PROP_MASS,
 	PROP_EXPLANATION,
 	N_PROPS
@@ -404,13 +395,6 @@ wet_outside (LrgWeightComponent *self)
 	return CLAMP (MAX (room > 0.0 ? water / room : 0.0, area > 0.0 ? (water - room) / (area * from) : 0.0), 0.0, 1.0);
 }
 
-static gboolean
-is_on (LrgWeightSwitch own,
-       gboolean        level)
-{
-	return own == LRG_WEIGHT_SWITCH_ON || (own == LRG_WEIGHT_SWITCH_AS_LEVEL && level);
-}
-
 static void
 tell_touch (LrgWeightComponent *self,
             LrgDynamicsWorld   *physics)
@@ -430,8 +414,13 @@ tell_touch (LrgWeightComponent *self,
 	all = _lrg_weight_settings_new_for (self->world, NULL);
 	lrg_touches_set_settings (lrg_touches_get (physics), all);
 	lrg_touches_set_body_layers (lrg_touches_get (physics), self->body, layers, self->temperature, wet_outside (self), self->ice);
-	rules_of (self);
-	_lrg_touches_set_body_scale (lrg_touches_get (physics), self->body, self->settings != all ? self->settings : NULL);
+	{
+		const WeightRules *mine = rules_of (self);
+		const WeightRules *ours = _lrg_weight_settings_get_rules (all);
+		const gboolean     apart = mine->friction_scale != ours->friction_scale || mine->bounce_scale != ours->bounce_scale || mine->rolling_scale != ours->rolling_scale;
+
+		_lrg_touches_set_body_scale (lrg_touches_get (physics), self->body, apart ? self->settings : NULL);
+	}
 	self->touching = TRUE;
 }
 
@@ -500,11 +489,11 @@ client_pre_step (GObject          *client,
 	rules = rules_of (self);
 	body = (LrgRigidBodyComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
 	id = body != NULL && lrg_component_get_enabled (LRG_COMPONENT (self)) ? lrg_rigid_body_component_get_body_id (body) : LRG_PHYSICS_NO_BODY;
-	if (id != LRG_PHYSICS_NO_BODY && id == self->body && !self->switched && memcmp (&self->going_by, rules, sizeof *rules) != 0 &&
+	if (id != LRG_PHYSICS_NO_BODY && id == self->body && memcmp (&self->going_by, rules, sizeof *rules) != 0 &&
 	    !is_other_weight (&self->going_by, rules))
 	{
 		self->going_by = *rules;
-		if (is_on (self->touches, rules->touching))
+		if (rules->touching)
 		{
 			if (lrg_weight_component_get_weight (self) != NULL)
 				tell_touch (self, physics);
@@ -515,7 +504,7 @@ client_pre_step (GObject          *client,
 			self->touching = FALSE;
 		}
 	}
-	if (id != LRG_PHYSICS_NO_BODY && id == self->body && (self->switched || memcmp (&self->going_by, rules, sizeof *rules) != 0))
+	if (id != LRG_PHYSICS_NO_BODY && id == self->body && memcmp (&self->going_by, rules, sizeof *rules) != 0)
 	{
 		/* something was switched: begin with the body as it is without this */
 		const gboolean changed_it = self->link != NULL;
@@ -531,16 +520,15 @@ client_pre_step (GObject          *client,
 	{
 		/* a new body: its colliders may be others, and it is as fast as the old
 		 * one was at its balance point */
-		const gboolean weighs = is_on (self->weighs, rules->weight);
-		const gboolean moves = is_on (self->moves, rules->moving);
-		const gboolean touches = is_on (self->touches, rules->touching);
-		const gboolean sounds = is_on (self->sounds, rules->impacts);
+		const gboolean weighs = rules->weight;
+		const gboolean moves = rules->moving;
+		const gboolean touches = rules->touching;
+		const gboolean sounds = rules->impacts;
 		gfloat         v[3];
 		gfloat         w[3];
 
 		forget_body (self, physics);
 		self->going_by = *rules;
-		self->switched = FALSE;
 		if (id == LRG_PHYSICS_NO_BODY)
 			return;
 		self->body = id;
@@ -646,7 +634,7 @@ _lrg_weight_component_of (LrgEntity3D *entity)
 {
 	LrgWeightComponent *self = entity != NULL ? (LrgWeightComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_WEIGHT_COMPONENT) : NULL;
 
-	if (self == NULL || !lrg_component_get_enabled (LRG_COMPONENT (self)) || !is_on (self->weighs, rules_of (self)->weight))
+	if (self == NULL || !lrg_component_get_enabled (LRG_COMPONENT (self)) || !rules_of (self)->weight)
 		return NULL;
 	return lrg_weight_component_get_weight (self) != NULL && lrg_weight_get_n_parts (self->weight) > 0 ? self : NULL;
 }
@@ -717,7 +705,7 @@ lrg_weight_component_explain (LrgWeightComponent *self)
 		return g_strdup ("it has no colliders, no cloth and nothing drawn whose shape is known, so there is nothing to weigh\n");
 	text = lrg_weight_to_text (self->weight);
 	body = typed (self);
-	if (!is_on (self->weighs, rules_of (self)->weight))
+	if (!rules_of (self)->weight)
 		return g_strdup_printf ("%sswitched off: its body goes on with the mass it has without this\n", text);
 	if (body == NULL)
 		return g_steal_pointer (&text);
@@ -863,18 +851,6 @@ lrg_weight_component_get_property (GObject    *object,
 	case PROP_ICE:
 		g_value_set_double (value, self->ice);
 		break;
-	case PROP_WEIGHS:
-		g_value_set_enum (value, (gint) self->weighs);
-		break;
-	case PROP_TOUCHES:
-		g_value_set_enum (value, (gint) self->touches);
-		break;
-	case PROP_MOVES:
-		g_value_set_enum (value, (gint) self->moves);
-		break;
-	case PROP_SOUNDS:
-		g_value_set_enum (value, (gint) self->sounds);
-		break;
 	case PROP_MASS:
 		g_value_set_double (value, lrg_weight_component_get_mass (self));
 		break;
@@ -936,22 +912,6 @@ lrg_weight_component_set_property (GObject      *object,
 	case PROP_ICE:
 		self->ice = g_value_get_double (value);
 		self->touch_dirty = TRUE;
-		break;
-	case PROP_WEIGHS:
-		self->weighs = (LrgWeightSwitch) g_value_get_enum (value);
-		self->switched = TRUE;
-		break;
-	case PROP_TOUCHES:
-		self->touches = (LrgWeightSwitch) g_value_get_enum (value);
-		self->switched = TRUE;
-		break;
-	case PROP_MOVES:
-		self->moves = (LrgWeightSwitch) g_value_get_enum (value);
-		self->switched = TRUE;
-		break;
-	case PROP_SOUNDS:
-		self->sounds = (LrgWeightSwitch) g_value_get_enum (value);
-		self->switched = TRUE;
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1069,45 +1029,6 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_ICE] = g_param_spec_double ("ice", NULL, "Ice on it", 0.0, 1.0, 0.0, rw);
-	/**
-	 * LrgWeightComponent:weighs:
-	 *
-	 * Whether its body has the mass, balance and inertia that follow from its
-	 * material.  A mass that was typed into the rigid body stays.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_WEIGHS] =
-		g_param_spec_enum ("weighs", NULL, "Weighs what it is made of", LRG_TYPE_WEIGHT_SWITCH, LRG_WEIGHT_SWITCH_AS_LEVEL, rw);
-	/**
-	 * LrgWeightComponent:touches:
-	 *
-	 * Whether friction and bounce against others that do so too follow from the
-	 * materials.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_TOUCHES] =
-		g_param_spec_enum ("touches", NULL, "Touches by its material", LRG_TYPE_WEIGHT_SWITCH, LRG_WEIGHT_SWITCH_AS_LEVEL, rw);
-	/**
-	 * LrgWeightComponent:moves:
-	 *
-	 * Whether a liquid or loose filling moves in it.  Without #LrgWeightComponent:weighs
-	 * it is a part of the mass the body has.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_MOVES] =
-		g_param_spec_enum ("moves", NULL, "What is in it moves", LRG_TYPE_WEIGHT_SWITCH, LRG_WEIGHT_SWITCH_AS_LEVEL, rw);
-	/**
-	 * LrgWeightComponent:sounds:
-	 *
-	 * Whether blows sound by what it is made of, in a level that lets blows sound.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_SOUNDS] =
-		g_param_spec_enum ("sounds", NULL, "Blows sound by its material", LRG_TYPE_WEIGHT_SWITCH, LRG_WEIGHT_SWITCH_AS_LEVEL, rw);
 	/**
 	 * LrgWeightComponent:mass:
 	 *

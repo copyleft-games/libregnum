@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "lrg-shelf-component.h"
+#include "lrg-substance-parts.h"
 #include "lrg-weight-component-private.h"
 #include "../lrg-log.h"
 #include "../physics/lrg-dynamics-private.h"
@@ -466,7 +467,8 @@ make_half (LrgShelfComponent *self,
            gdouble            from,
            gdouble            to)
 {
-	static const gchar *const told[] = { "made-of", "wetness", "lost", "charred", "temperature", "ice", "weighs", "touches", "sounds" };
+	static const gchar *const told[] = { "made-of", "wetness", "lost", "charred", "temperature", "ice" };
+	static const gchar *const           parts[] = { "weight", "friction", "sinking", "impacts" };
 	LrgEntity3D                        *half = lrg_entity3d_new ();
 	LrgWeightComponent                 *weight = _lrg_weight_component_of (entity);
 	LrgMeshRendererComponent           *drawn = drawn_of (entity);
@@ -522,7 +524,8 @@ make_half (LrgShelfComponent *self,
 			g_object_set_property (G_OBJECT (same), told[k], &value);
 		}
 		/* what is said of the board from outside of it holds for its halves too */
-		g_object_set (same, "weighs", LRG_WEIGHT_SWITCH_ON, NULL);
+		for (k = 0; k < G_N_ELEMENTS (parts); k++)
+			lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (half)), parts[k], lrg_substance_part_get_state (G_OBJECT (entity), parts[k]));
 		lrg_entity3d_add_component (half, LRG_COMPONENT (same));
 	}
 	if (drawn != NULL)

@@ -14,6 +14,7 @@ G_BEGIN_DECLS
 
 typedef struct
 {
+	/* from LrgSubstanceParts alone, see _lrg_weight_settings_new_for() */
 	gboolean weight;
 	gboolean touching;
 	gboolean moving;
@@ -44,8 +45,8 @@ G_GNUC_INTERNAL const WeightRules * _lrg_weight_settings_get_rules   (LrgWeightS
 G_GNUC_INTERNAL guint               _lrg_weight_settings_get_version (LrgWeightSettings *self);
 
 /* What counts for @entity (or for all of @world): the common switches ("materials:",
- * material-parts3d, LrgSubstanceParts) where they say anything, else the settings of the
- * level or of the project.  A reference to those when it is the same. */
+ * material-parts3d, LrgSubstanceParts) and the constants said there, else those of the
+ * level or of the project.  A reference to those when nothing is on and all the same. */
 G_GNUC_INTERNAL LrgWeightSettings * _lrg_weight_settings_new_for (LrgWorld3D  *world,
                                                                   LrgEntity3D *entity);
 /* Another number whenever anything was said that may change that. */

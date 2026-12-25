@@ -181,7 +181,7 @@ test_flag (void)
 	run (&on, 6.0);
 	near (leans (&on), hangs_dry, 1.0);
 	/* and one switch for the thing alone */
-	g_object_set (part (&on, "Flag", LRG_TYPE_WEIGHT_COMPONENT), "weighs", LRG_WEIGHT_SWITCH_OFF, NULL);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (lrg_world3d_find_by_name (on.world, "Flag"))), "weight", LRG_SUBSTANCE_SWITCH_OFF);
 	run (&on, 0.1);
 	g_object_get (cloth, "density", &density, NULL);
 	near (density, 0.25, 0.0);

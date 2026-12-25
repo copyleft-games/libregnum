@@ -20,11 +20,8 @@
 static const gchar text[] =
 	"type: level\n"
 	"name: store\n"
+	"materials: {weight: on, friction: on, fillings: on}\n"
 	"nodes:\n"
-	"  - name: Rules\n"
-	"    guid: e1000000-0000-4000-8000-000000000000\n"
-	"    components:\n"
-	"      - {type: weight-settings3d, props: {weight: true, touching: true, moving: true}}\n"
 	"  - name: Floor\n"
 	"    guid: e1000000-0000-4000-8000-000000000001\n"
 	"    transform: {location: [0, -0.5, 0]}\n"

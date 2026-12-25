@@ -230,14 +230,12 @@ weigh (LrgEditorWeightPanel *self)
 	{
 		g_autoptr(GPtrArray)         lines = lrg_weight_explain (lrg_weight_component_get_weight (weight));
 		g_autoptr(LrgWeightSettings) rules = _lrg_weight_settings_new_for (world, lrg_component_get_entity (LRG_COMPONENT (weight)));
-		LrgWeightSwitch              own;
 
 		g_ptr_array_unref (self->lines);
 		self->lines = g_steal_pointer (&lines);
 		self->mass = lrg_weight_component_get_mass (weight);
-		g_object_get (weight, "weighs", &own, NULL);
 		advice = advise (weight, self->mass);
-		if (own == LRG_WEIGHT_SWITCH_OFF || (own == LRG_WEIGHT_SWITCH_AS_LEVEL && !_lrg_weight_settings_get_rules (rules)->weight))
+		if (!_lrg_weight_settings_get_rules (rules)->weight)
 		{
 			g_autofree gchar *with = g_strconcat (advice, "\nWeight is off for it: its body goes on with the mass typed in there.", NULL);
 

@@ -33,12 +33,6 @@ G_DEFINE_QUARK (lrg-weight-settings-error-quark, lrg_weight_settings_error)
 enum
 {
 	PROP_0,
-	PROP_WEIGHT,
-	PROP_TOUCHING,
-	PROP_MOVING,
-	PROP_PUSHING,
-	PROP_IMPACTS,
-	PROP_SINKING,
 	PROP_WEIGHT_SCALE,
 	PROP_FRICTION_SCALE,
 	PROP_BOUNCE_SCALE,
@@ -61,12 +55,6 @@ enum
 /* where the value of a property is, by its number */
 static const gsize places[N_PROPS] = {
 	0,
-	offsetof (WeightRules, weight),
-	offsetof (WeightRules, touching),
-	offsetof (WeightRules, moving),
-	offsetof (WeightRules, pushing),
-	offsetof (WeightRules, impacts),
-	offsetof (WeightRules, sinking),
 	offsetof (WeightRules, weight_scale),
 	offsetof (WeightRules, friction_scale),
 	offsetof (WeightRules, bounce_scale),
@@ -89,25 +77,6 @@ static GParamSpec *properties[N_PROPS];
 /* settings may be swapped for others: numbers are never used twice */
 static guint       versions = 1;
 
-GType
-lrg_weight_switch_get_type (void)
-{
-	static gsize type = 0;
-
-	if (g_once_init_enter (&type))
-	{
-		static const GEnumValue values[] = {
-			{ LRG_WEIGHT_SWITCH_AS_LEVEL, "LRG_WEIGHT_SWITCH_AS_LEVEL", "as-level" },
-			{ LRG_WEIGHT_SWITCH_ON, "LRG_WEIGHT_SWITCH_ON", "on" },
-			{ LRG_WEIGHT_SWITCH_OFF, "LRG_WEIGHT_SWITCH_OFF", "off" },
-			{ 0, NULL, NULL }
-		};
-
-		g_once_init_leave (&type, g_enum_register_static ("LrgWeightSwitch", values));
-	}
-	return type;
-}
-
 static void
 lrg_weight_settings_get_property (GObject    *object,
                                   guint       prop_id,
@@ -118,8 +87,6 @@ lrg_weight_settings_get_property (GObject    *object,
 
 	if (prop_id == PROP_0 || prop_id >= N_PROPS)
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
-	else if (G_IS_PARAM_SPEC_BOOLEAN (pspec))
-		g_value_set_boolean (value, *(const gboolean *) (gconstpointer) (rules + places[prop_id]));
 	else
 		g_value_set_double (value, *(const gdouble *) (gconstpointer) (rules + places[prop_id]));
 }
@@ -138,10 +105,7 @@ lrg_weight_settings_set_property (GObject      *object,
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		return;
 	}
-	if (G_IS_PARAM_SPEC_BOOLEAN (pspec))
-		*(gboolean *) (gpointer) (rules + places[prop_id]) = g_value_get_boolean (value);
-	else
-		*(gdouble *) (gpointer) (rules + places[prop_id]) = g_value_get_double (value);
+	*(gdouble *) (gpointer) (rules + places[prop_id]) = g_value_get_double (value);
 	self->version = ++versions;
 }
 
@@ -173,54 +137,6 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	LRG_COMPONENT_CLASS (klass)->world_entered = lrg_weight_settings_world_entered;
 	LRG_COMPONENT_CLASS (klass)->world_exited = lrg_weight_settings_world_exited;
 
-	/**
-	 * LrgWeightSettings:weight:
-	 *
-	 * Things that say what they are made of weigh it.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_WEIGHT] = g_param_spec_boolean ("weight", NULL, "Things that say what they are made of weigh it", FALSE, rw);
-	/**
-	 * LrgWeightSettings:touching:
-	 *
-	 * They touch by their materials: friction, bounce, rolling.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_TOUCHING] = g_param_spec_boolean ("touching", NULL, "They touch by their materials: friction, bounce, rolling", FALSE, rw);
-	/**
-	 * LrgWeightSettings:moving:
-	 *
-	 * Liquid and loose fillings move inside of them.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_MOVING] = g_param_spec_boolean ("moving", NULL, "Liquid and loose fillings move inside of them", FALSE, rw);
-	/**
-	 * LrgWeightSettings:pushing:
-	 *
-	 * People and whoever has a pusher3d push things by their strength.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_PUSHING] = g_param_spec_boolean ("pushing", NULL, "People and whoever has a pusher3d push things by their strength", FALSE, rw);
-	/**
-	 * LrgWeightSettings:impacts:
-	 *
-	 * Blows sound by what they are made of.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_IMPACTS] = g_param_spec_boolean ("impacts", NULL, "Blows sound by what they are made of", FALSE, rw);
-	/**
-	 * LrgWeightSettings:sinking:
-	 *
-	 * What stands on something soft sinks into it, while they touch by their materials.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_SINKING] = g_param_spec_boolean ("sinking", NULL, "What stands on something soft sinks into it", FALSE, rw);
 	/**
 	 * LrgWeightSettings:weight-scale:
 	 *
@@ -431,34 +347,35 @@ lrg_weight_settings_get (LrgWorld3D *world)
  * multiplied by it, the others are taken when they are said */
 static const struct
 {
-	guint        prop;
+	guint        prop;        /* 0 for a switch */
+	gsize        place;       /* of a switch */
 	const gchar *part;
 	const gchar *setting;     /* NULL: the switch itself; "factor": times it */
 	const gchar *unit;
 	const gchar *meaning;
 } common[] = {
-	{ PROP_WEIGHT, "weight", NULL, NULL, NULL },
-	{ PROP_WEIGHT_SCALE, "weight", "factor", NULL, NULL },
-	{ PROP_KEEP_UP, "weight", "keep-up", "1", "share by which a weight has to change before its body does" },
-	{ PROP_BEARS, "weight", "bears", "1", "times its own mass a thing bears without help of the solver; 0: no help" },
-	{ PROP_TOUCHING, "friction", NULL, NULL, NULL },
-	{ PROP_FRICTION_SCALE, "friction", "factor", NULL, NULL },
-	{ PROP_BOUNCE_SCALE, "friction", "bounce", "1", "times the speed that comes back of a blow" },
-	{ PROP_ROLLING_SCALE, "friction", "rolling", "1", "times the resistance of rolling" },
-	{ PROP_BOUNCE_FROM, "friction", "bounce-from", "m/s", "below it nothing bounces" },
-	{ PROP_WET_FROM, "friction", "wet-from", "kg/m2", "water with which a surface is quite wet" },
-	{ PROP_MOVING, "fillings", NULL, NULL, "liquid and loose fillings move inside of things" },
-	{ PROP_MOVING_DAMPING, "fillings", "damping", "1", "times as fast as a liquid in a smooth tank calms down" },
-	{ PROP_MOVING_SPEED, "fillings", "speed", "1", "how fast liquids swing by nature, 0.1 to 1" },
-	{ PROP_REST_ANGLE, "fillings", "rest-angle", "1", "degrees at which loose stuff slides whose material does not say" },
-	{ PROP_PUSHING, "pushing", NULL, NULL, "whoever walks pushes things with a person's strength" },
-	{ PROP_PUSH_SCALE, "pushing", "factor", NULL, NULL },
-	{ PROP_PUSH_SLIPPERY, "pushing", "slippery", "N", "one person on a slippery floor" },
-	{ PROP_PUSH_USUAL, "pushing", "usual", "N", "on a usual floor" },
-	{ PROP_PUSH_ROUGH, "pushing", "rough", "N", "on a rough floor" },
-	{ PROP_PUSH_BRACED, "pushing", "braced", "N", "with shoulder or back, braced" },
-	{ PROP_IMPACTS, "impacts", NULL, NULL, "blows sound by what things are made of" },
-	{ PROP_SINKING, "sinking", NULL, NULL, "what stands on something soft sinks into it, with friction on" }
+	{ 0, offsetof (WeightRules, weight), "weight", NULL, NULL, NULL },
+	{ PROP_WEIGHT_SCALE, 0, "weight", "factor", NULL, NULL },
+	{ PROP_KEEP_UP, 0, "weight", "keep-up", "1", "share by which a weight has to change before its body does" },
+	{ PROP_BEARS, 0, "weight", "bears", "1", "times its own mass a thing bears without help of the solver; 0: no help" },
+	{ 0, offsetof (WeightRules, touching), "friction", NULL, NULL, NULL },
+	{ PROP_FRICTION_SCALE, 0, "friction", "factor", NULL, NULL },
+	{ PROP_BOUNCE_SCALE, 0, "friction", "bounce", "1", "times the speed that comes back of a blow" },
+	{ PROP_ROLLING_SCALE, 0, "friction", "rolling", "1", "times the resistance of rolling" },
+	{ PROP_BOUNCE_FROM, 0, "friction", "bounce-from", "m/s", "below it nothing bounces" },
+	{ PROP_WET_FROM, 0, "friction", "wet-from", "kg/m2", "water with which a surface is quite wet" },
+	{ 0, offsetof (WeightRules, moving), "fillings", NULL, NULL, "liquid and loose fillings move inside of things" },
+	{ PROP_MOVING_DAMPING, 0, "fillings", "damping", "1", "times as fast as a liquid in a smooth tank calms down" },
+	{ PROP_MOVING_SPEED, 0, "fillings", "speed", "1", "how fast liquids swing by nature, 0.1 to 1" },
+	{ PROP_REST_ANGLE, 0, "fillings", "rest-angle", "1", "degrees at which loose stuff slides whose material does not say" },
+	{ 0, offsetof (WeightRules, pushing), "pushing", NULL, NULL, "whoever walks pushes things with a person's strength" },
+	{ PROP_PUSH_SCALE, 0, "pushing", "factor", NULL, NULL },
+	{ PROP_PUSH_SLIPPERY, 0, "pushing", "slippery", "N", "one person on a slippery floor" },
+	{ PROP_PUSH_USUAL, 0, "pushing", "usual", "N", "on a usual floor" },
+	{ PROP_PUSH_ROUGH, 0, "pushing", "rough", "N", "on a rough floor" },
+	{ PROP_PUSH_BRACED, 0, "pushing", "braced", "N", "with shoulder or back, braced" },
+	{ 0, offsetof (WeightRules, impacts), "impacts", NULL, NULL, "blows sound by what things are made of" },
+	{ 0, offsetof (WeightRules, sinking), "sinking", NULL, NULL, "what stands on something soft sinks into it, with friction on" }
 };
 
 void
@@ -495,15 +412,10 @@ _lrg_weight_settings_new_for (LrgWorld3D  *world,
 	_lrg_weight_settings_register_parts ();
 	for (i = 0; i < G_N_ELEMENTS (common); i++)
 	{
-		guint8 *place = (guint8 *) &rules + places[common[i].prop];
+		guint8 *place = (guint8 *) &rules + (common[i].setting == NULL ? common[i].place : places[common[i].prop]);
 
 		if (common[i].setting == NULL)
-		{
-			const LrgSubstanceSwitch state = lrg_substance_part_get_state (thing, common[i].part);
-
-			if (state != LRG_SUBSTANCE_SWITCH_UNSAID)
-				*(gboolean *) (gpointer) place = state == LRG_SUBSTANCE_SWITCH_ON;
-		}
+			*(gboolean *) (gpointer) place = lrg_substance_part_is_on (thing, common[i].part);
 		else
 		{
 			const GParamSpecDouble *range = G_PARAM_SPEC_DOUBLE (properties[common[i].prop]);
@@ -598,7 +510,6 @@ lrg_weight_settings_load (LrgWeightSettings  *self,
 				block = yaml_mapping_get_member (yaml_node_get_mapping (project), "weight");
 		}
 	}
-	/* a project that says nothing has it off */
 	map = block != NULL && yaml_node_get_node_type (block) == YAML_NODE_MAPPING ? yaml_node_get_mapping (block) : NULL;
 	if (block != NULL && map == NULL)
 	{
@@ -613,20 +524,18 @@ lrg_weight_settings_load (LrgWeightSettings  *self,
 		GParamSpec  *pspec = key != NULL ? g_object_class_find_property (G_OBJECT_GET_CLASS (fresh), key) : NULL;
 		gboolean     good = FALSE;
 
+		if (key != NULL && (g_str_equal (key, "weight") || g_str_equal (key, "on")))
+		{
+			g_set_error_literal (error, LRG_WEIGHT_SETTINGS_ERROR, LRG_WEIGHT_SETTINGS_ERROR_UNKNOWN,
+			                     "weight: it is switched on in \"materials: { weight: on }\"; here are its constants alone");
+			return FALSE;
+		}
 		if (pspec == NULL || pspec->owner_type != LRG_TYPE_WEIGHT_SETTINGS)
 		{
 			g_set_error (error, LRG_WEIGHT_SETTINGS_ERROR, LRG_WEIGHT_SETTINGS_ERROR_UNKNOWN, "weight: there is no setting \"%s\"", key != NULL ? key : "");
 			return FALSE;
 		}
-		if (value != NULL && G_IS_PARAM_SPEC_BOOLEAN (pspec))
-		{
-			const gboolean on = g_ascii_strcasecmp (value, "on") == 0 || g_ascii_strcasecmp (value, "true") == 0 || g_ascii_strcasecmp (value, "yes") == 0;
-
-			good = on || g_ascii_strcasecmp (value, "off") == 0 || g_ascii_strcasecmp (value, "false") == 0 || g_ascii_strcasecmp (value, "no") == 0;
-			if (good)
-				g_object_set (fresh, key, on, NULL);
-		}
-		else if (value != NULL)
+		if (value != NULL)
 		{
 			GParamSpecDouble *range = G_PARAM_SPEC_DOUBLE (pspec);
 			gchar            *end;
@@ -664,7 +573,7 @@ gchar *
 lrg_weight_settings_to_text (LrgWeightSettings *self)
 {
 	g_autoptr(LrgWeightSettings) nature = NULL;
-	GString                     *text = g_string_new ("weight:\n");
+	GString                     *text = g_string_new ("");
 	guint                        i;
 
 	g_return_val_if_fail (LRG_IS_WEIGHT_SETTINGS (self), g_string_free (text, FALSE));
@@ -675,10 +584,8 @@ lrg_weight_settings_to_text (LrgWeightSettings *self)
 		const guint8 *usual = (const guint8 *) &nature->rules + places[i];
 		gchar         number[G_ASCII_DTOSTR_BUF_SIZE];
 
-		if (G_IS_PARAM_SPEC_BOOLEAN (properties[i]))
-			g_string_append_printf (text, "  %s: %s\n", properties[i]->name, *(const gboolean *) (gconstpointer) mine ? "on" : "off");
-		else if (*(const gdouble *) (gconstpointer) mine != *(const gdouble *) (gconstpointer) usual)
-			g_string_append_printf (text, "  %s: %s\n", properties[i]->name, g_ascii_dtostr (number, sizeof number, *(const gdouble *) (gconstpointer) mine));
+		if (*(const gdouble *) (gconstpointer) mine != *(const gdouble *) (gconstpointer) usual)
+			g_string_append_printf (text, "%s  %s: %s\n", text->len == 0 ? "weight:\n" : "", properties[i]->name, g_ascii_dtostr (number, sizeof number, *(const gdouble *) (gconstpointer) mine));
 	}
 	return g_string_free (text, FALSE);
 }
