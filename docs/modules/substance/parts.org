@@ -48,6 +48,12 @@ nodes:
 - =materials: on= is all of them; =all= stands for those not named beside it: ={ all: on, decay: off }=.
 - A name nobody knows is kept, and the log says which there are.
 
+** In the editor
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-editor
+:END:
+The line *On in this level* at the foot of the panel *Materials* (when it is high enough for it) holds the same text for the level that is open; Enter takes it, and it can be undone (=lrg_editor_materials_panel_set_level_parts()=). A thing gets the component =material-parts3d= in the inspector.
+
 ** Who decides
 :PROPERTIES:
 :CUSTOM_ID: substance-parts-order

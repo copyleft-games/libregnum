@@ -238,8 +238,7 @@ static void
 test_panel (EditorAppFixture *f,
             gconstpointer     data)
 {
-	LrgDockArea             *dock = lrg_editor_app_get_dock (f->app);
-	LrgDockPanel            *panel = lrg_dock_area_get_panel (dock, LRG_EDITOR_MATERIALS_PANEL_ID);
+	LrgDockPanel            *panel = lrg_dock_area_get_panel (lrg_editor_app_get_dock (f->app), LRG_EDITOR_MATERIALS_PANEL_ID);
 	LrgEditorMaterialsPanel *materials;
 	g_autoptr(LrgEditorMaterialsPanel) fresh = NULL;
 	LrgTable                *values;
@@ -248,7 +247,8 @@ test_panel (EditorAppFixture *f,
 	guint                    all;
 
 	g_assert_nonnull (panel);
-	lrg_dock_area_present_panel (dock, panel);
+	g_assert_true (lrg_editor_actions_has (lrg_editor_app_get_actions (f->app), "materials.show-panel"));
+	g_assert_true (lrg_editor_actions_activate (lrg_editor_app_get_actions (f->app), "materials.show-panel"));
 	efx_frames (f, 3);
 	/* another one beside it, which has read nothing yet */
 	fresh = lrg_editor_materials_panel_new (f->app);
@@ -277,6 +277,24 @@ test_panel (EditorAppFixture *f,
 	g_assert_true (g_file_test (path, G_FILE_TEST_EXISTS));
 	g_assert_cmpstr (lrg_substance_get_name (lrg_editor_materials_panel_get_selected (materials)), ==, "my-oak");
 	efx_frames (f, 2);
+	/* the parts that are on in the level, with undo */
+	{
+		LrgEditor         *editor = lrg_editor_app_get_editor (f->app);
+		LrgSubstanceParts *parts = lrg_level_get_material_parts (lrg_editor_get_level (editor));
+		LrgTextInput      *line = LRG_TEXT_INPUT (efx_find (f, "materials-parts"));
+
+		g_assert_true (lrg_editor_materials_panel_set_level_parts (materials, "weight, decay: 10", &error));
+		g_assert_no_error (error);
+		g_assert_cmpint (lrg_substance_parts_get (parts, "weight"), ==, LRG_SUBSTANCE_SWITCH_ON);
+		efx_frames (f, 2);
+		g_assert_cmpstr (lrg_text_input_get_text (line), ==, "weight: on, decay: 10");
+		g_assert_false (lrg_editor_materials_panel_set_level_parts (materials, "weight: heavy", &error));
+		g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE);
+		lrg_editor_undo (editor);
+		efx_frames (f, 2);
+		g_assert_cmpint (lrg_substance_parts_get (parts, "weight"), ==, LRG_SUBSTANCE_SWITCH_UNSAID);
+		g_assert_cmpstr (lrg_text_input_get_text (line), ==, "");
+	}
 }
 
 static void
