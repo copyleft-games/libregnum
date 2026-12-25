@@ -1322,6 +1322,7 @@ SOURCES := \
 	src/paint/lrg-paint-icons.c \
 	src/paint/lrg-paint-font.c \
 	src/paint/lrg-paint-emoji.c \
+	src/paint/lrg-paint-outline.c \
 	src/ui/lrg-ui-event.c \
 	src/ui/lrg-ui-author.c \
 	src/ui/lrg-widget.c \
@@ -3029,6 +3030,7 @@ $(BUILDDIR)/$(PC_FILE): libregnum.pc.in config.mk | $(BUILDDIR)
 	        -e 's|@VERSION@|$(VERSION)|g' \
 	        -e 's|@API_VERSION@|$(API_VERSION)|g' \
 	        -e 's|@FRIBIDI_PC@|$(if $(filter 1,$(HAS_FRIBIDI)),fribidi,)|g' \
+	        -e 's|@HARFBUZZ_PC@|$(if $(filter 1,$(HAS_HARFBUZZ)),harfbuzz,)|g' \
 	        $< > $@
 
 # =============================================================================
