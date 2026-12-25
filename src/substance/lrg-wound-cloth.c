@@ -60,7 +60,10 @@ typedef struct
 {
 	gfloat   at[3];
 	gfloat   radius;
+	gfloat   on[2][3];          /* a graze: a furrow from there over here to there; else the same place */
+	gfloat   length;            /* of the furrow */
 	gboolean out;
+	gboolean graze;
 	guint32  seed;
 } Hole;
 
@@ -944,6 +947,42 @@ _lrg_wound_cloth_set_pace (WoundCloth *self,
 	self->each = each;
 }
 
+/* Straight above where the skin has it. */
+static void
+put_on (WoundCloth   *self,
+        const gfloat *rest,
+        gfloat       *out)
+{
+	const gint    i = nearest (self->shape, rest);
+	const gfloat *at = self->shape->level->position + 3 * i;
+	const gfloat *out_of = self->shape->level->normal + 3 * i;
+	gfloat        d = 0.0f;
+	guint         k;
+
+	for (k = 0; k < 3; k++)
+		d += (rest[k] - at[k]) * out_of[k];
+	for (k = 0; k < 3; k++)
+		out[k] = rest[k] - d * out_of[k];
+}
+
+void
+_lrg_wound_cloth_add_graze (WoundCloth   *self,
+                            const gfloat *from,
+                            const gfloat *to,
+                            gdouble       radius,
+                            guint32       seed)
+{
+	const gfloat middle[3] = { 0.5f * (from[0] + to[0]), 0.5f * (from[1] + to[1]), 0.5f * (from[2] + to[2]) };
+	Hole        *hole;
+
+	_lrg_wound_cloth_add_hole (self, from, radius, FALSE, seed);
+	hole = &self->holes[self->n_holes - 1];
+	hole->graze = TRUE;
+	put_on (self, middle, hole->on[0]);
+	put_on (self, to, hole->on[1]);
+	hole->length = sqrtf ((to[0] - from[0]) * (to[0] - from[0]) + (to[1] - from[1]) * (to[1] - from[1]) + (to[2] - from[2]) * (to[2] - from[2]));
+}
+
 void
 _lrg_wound_cloth_add_hole (WoundCloth   *self,
                            const gfloat *rest,
@@ -959,19 +998,10 @@ _lrg_wound_cloth_add_hole (WoundCloth   *self,
 		self->n_holes--;
 	}
 	hole = &self->holes[self->n_holes++];
-	{
-		/* straight above where the skin has it */
-		const gint    i = nearest (self->shape, rest);
-		const gfloat *at = self->shape->level->position + 3 * i;
-		const gfloat *out_of = self->shape->level->normal + 3 * i;
-		gfloat        d = 0.0f;
-		guint         k;
-
-		for (k = 0; k < 3; k++)
-			d += (rest[k] - at[k]) * out_of[k];
-		for (k = 0; k < 3; k++)
-			hole->at[k] = rest[k] - d * out_of[k];
-	}
+	memset (hole, 0, sizeof *hole);
+	put_on (self, rest, hole->at);
+	memcpy (hole->on[0], hole->at, sizeof hole->at);
+	memcpy (hole->on[1], hole->at, sizeof hole->at);
 	hole->radius = (gfloat) CLAMP (radius, 5e-4, 0.05);
 	hole->out = out;
 	hole->seed = seed;
@@ -1149,10 +1179,11 @@ look (WoundCloth *self,
 			for (i = 0; i < self->n_holes; i++)
 			{
 				const gfloat *box = map->box + 6 * t;
-				const gfloat *q = self->holes[i].at;
+				const gfloat *q = self->holes[i].on[0]; /* the middle; no furrow is longer than some hand widths */
+				const gfloat  far = 0.03f + (self->holes[i].graze ? self->holes[i].length : 0.0f);
 
-				if (q[0] > box[0] - 0.03f && q[0] < box[3] + 0.03f && q[1] > box[1] - 0.03f && q[1] < box[4] + 0.03f && q[2] > box[2] - 0.03f
-				    && q[2] < box[5] + 0.03f)
+				if (q[0] > box[0] - far && q[0] < box[3] + far && q[1] > box[1] - far && q[1] < box[4] + far && q[2] > box[2] - far
+				    && q[2] < box[5] + far)
 					self->dirty[t] = 1;
 			}
 		self->all_dirty = FALSE;
@@ -1225,22 +1256,66 @@ blood_at (WoundCloth   *self,
 	}
 }
 
+static gfloat
+far_from (const gfloat *p,
+          const gfloat *a,
+          const gfloat *b,
+          gfloat       *out_along)
+{
+	gfloat ab = 0.0f;
+	gfloat ap = 0.0f;
+	gfloat sum = 0.0f;
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		ab += (b[k] - a[k]) * (b[k] - a[k]);
+		ap += (b[k] - a[k]) * (p[k] - a[k]);
+	}
+	*out_along = ab > 1e-12f ? CLAMP (ap / ab, 0.0f, 1.0f) : 0.0f;
+	for (k = 0; k < 3; k++)
+		sum += (a[k] + *out_along * (b[k] - a[k]) - p[k]) * (a[k] + *out_along * (b[k] - a[k]) - p[k]);
+	return sqrtf (sum);
+}
+
 /* How much of a hole is at a place, 0 .. 1: threads that stand into it. */
 static gfloat
 hole_at (const WoundCloth *self,
          const gfloat     *p,
-         gfloat           *out_near)
+         gfloat           *out_near,
+         gboolean         *out_graze)
 {
 	gfloat most = 0.0f;
 	guint  i;
 
 	*out_near = 0.0f;
+	*out_graze = FALSE;
 	for (i = 0; i < self->n_holes; i++)
 	{
 		const Hole  *hole = &self->holes[i];
 		const gfloat d[3] = { p[0] - hole->at[0], p[1] - hole->at[1], p[2] - hole->at[2] };
-		const gfloat far = sqrtf (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+		gfloat       far = sqrtf (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 		gfloat       r = hole->radius;
+
+		if (hole->graze)
+		{
+			gfloat t = 0.0f;
+
+			far = MIN (far_from (p, hole->at, hole->on[0], &t), far);
+			t = 0.5f * t;
+			{
+				gfloat       u = 0.0f;
+				const gfloat other = far_from (p, hole->on[0], hole->on[1], &u);
+
+				if (other < far)
+				{
+					far = other;
+					t = 0.5f + 0.5f * u;
+				}
+			}
+			/* it runs out thin at both ends */
+			r *= 0.35f + 0.65f * sqrtf (MAX (4.0f * t * (1.0f - t), 0.0f));
+		}
 
 		if (far > 5.0f * r)
 			continue;
@@ -1248,7 +1323,15 @@ hole_at (const WoundCloth *self,
 		r *= 1.0f + 0.30f * noise3 (p[0] / (0.5f * r), p[1] / (0.5f * r), p[2] / (0.5f * r), hole->seed);
 		if (hole->out)
 			r *= 1.0f + 0.7f * MAX (1.0f - 5.0f * fabsf (d[1]) / MAX (far, 1e-5f), 0.0f);
-		most = MAX (most, CLAMP ((r - far) / (0.25f * r) + 0.5f, 0.0f, 1.0f));
+		{
+			const gfloat here = CLAMP ((r - far) / (0.25f * r) + 0.5f, 0.0f, 1.0f);
+
+			if (here > most)
+			{
+				most = here;
+				*out_graze = hole->graze;
+			}
+		}
 		*out_near = MAX (*out_near, CLAMP (1.6f - far / (1.25f * r), 0.0f, 1.0f));
 	}
 	return most;
@@ -1289,6 +1372,7 @@ paint_tile (WoundCloth  *self,
 			gfloat         rgb[3];
 			gfloat         hole = 0.0f;
 			gfloat         close = 0.0f;
+			gboolean       graze = FALSE;
 
 			memcpy (c, b, 4);
 			if (at[0] != 0xffff)
@@ -1297,7 +1381,7 @@ paint_tile (WoundCloth  *self,
 					p[k] = map->low[k] + (gfloat) at[k] / 65534.0f * map->size[k];
 				if (self->shown != NULL)
 					blood_at (self, p, blood);
-				hole = hole_at (self, p, &close);
+				hole = hole_at (self, p, &close, &graze);
 			}
 			if (blood[0] > SEEN || close > 0.0f)
 			{
@@ -1308,6 +1392,15 @@ paint_tile (WoundCloth  *self,
 					under[k] = v <= 0.04045f ? v / 12.92f : powf ((v + 0.055f) / 1.055f, 2.4f);
 				}
 				_lrg_blood_look_color (&look_, blood[0], blood[1], blood[2], under, rgb);
+				/* dyed threads stand in the blood, not under it: however much it is,
+				 * they swallow their share of the light (guessed) */
+				if (!self->skin && blood[0] > SEEN)
+				{
+					const gfloat dyed = MAX (0.7f - (under[0] + under[1] + under[2]) / 0.9f, 0.0f);
+
+					for (k = 0; k < 3; k++)
+						rgb[k] *= 1.0f - 0.85f * dyed;
+				}
 				for (k = 0; k < 3; k++)
 				{
 					/* a grey ring is wiped off the bullet onto cloth, skin is raw there;
@@ -1315,7 +1408,7 @@ paint_tile (WoundCloth  *self,
 					const gfloat ring = self->skin ? (k == 0 ? 0.30f : 0.75f) : 0.55f;
 					gfloat       v = rgb[k] * (1.0f - ring * close * (1.0f - hole));
 
-					v = v * (1.0f - hole) + hole * (k == 0 ? 0.016f : 0.0035f);
+					v = v * (1.0f - hole) + hole * (graze ? (k == 0 ? 0.085f : 0.010f) : (k == 0 ? 0.016f : 0.0035f));
 					v = v <= 0.0031308f ? 12.92f * v : 1.055f * powf (v, 1.0f / 2.4f) - 0.055f;
 					c[k] = (guint8) (CLAMP (v, 0.0f, 1.0f) * 255.0f + 0.5f);
 				}
@@ -1546,7 +1639,7 @@ _lrg_wound_cloth_load (WoundCloth *self,
 		return FALSE;
 	hole = raw;
 	for (i = 0; i < n / sizeof (Hole); i++)
-		for (k = 0; k < 4; k++)
+		for (k = 0; k < 11; k++)
 		{
 			gfloat v;
 

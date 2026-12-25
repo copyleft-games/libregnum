@@ -101,6 +101,13 @@ void        _lrg_wound_cloth_add_hole   (WoundCloth       *self,
                                          gdouble           radius,
                                          gboolean          out,
                                          guint32           seed);
+/* The furrow of a graze. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_add_graze  (WoundCloth       *self,
+                                         const gfloat     *from,
+                                         const gfloat     *to,
+                                         gdouble           radius,
+                                         guint32           seed);
 G_GNUC_INTERNAL
 void        _lrg_wound_cloth_get_totals (WoundCloth       *self,
                                          WoundClothTotals *totals);

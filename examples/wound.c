@@ -855,7 +855,7 @@ play_case (Film        *film,
 			advance (&scene, 1.0 / 60.0, 1.0);
 			camera = look (&scene, 0.0);
 			shoot_frame (film, &scene, camera, 1.0 / 60.0, 1.0, "real speed",
-			             "How the body gives way is an animation; all else is worked out.  Sound: 90 dB is full scale, the shot is louder and bends over", k == 0);
+			             "Animated: how the body gives way. Left out: that anybody falls. Worked out: all else.  Sound: 90 dB is full scale, the shot bends over", k == 0);
 		}
 		close_scene (&scene);
 		if (!open_scene (&scene, which, floor, error))

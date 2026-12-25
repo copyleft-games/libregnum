@@ -21,8 +21,10 @@ shape:
             - type: mirror
               axis: z
               children:
-                - {type: capsule, name: strap in front, from: [0.105, 1.340, 0.092], to: [-0.010, 1.462, 0.096], radius: 0.026}
-                - {type: capsule, name: strap behind, from: [-0.010, 1.462, 0.096], to: [-0.120, 1.350, 0.092], radius: 0.026}
+                - {type: capsule, name: strap in front, from: [0.118, 1.330, 0.092], to: [0.100, 1.425, 0.098], radius: 0.026}
+                - {type: capsule, name: strap above, from: [0.100, 1.425, 0.098], to: [-0.010, 1.500, 0.104], radius: 0.026}
+                - {type: capsule, name: strap behind, from: [-0.010, 1.500, 0.104], to: [-0.125, 1.420, 0.098], radius: 0.026}
+                - {type: capsule, name: strap below, from: [-0.125, 1.420, 0.098], to: [-0.135, 1.330, 0.092], radius: 0.026}
         - {type: box, name: pouch left, size: [0.036, 0.120, 0.075], round: 0.008, location: [0.152, 1.110, -0.055]}
         - {type: box, name: pouch right, size: [0.036, 0.120, 0.075], round: 0.008, location: [0.152, 1.110, 0.035]}
     - {type: ellipsoid, name: neck, radii: [0.110, 0.070, 0.066], location: [-0.010, 1.430, 0]}
