@@ -191,6 +191,6 @@ Each page has its limits; these are the ones a game meets first.
 1. *Presets.* The numbers of =LrgDestructionMaterial=, =LrgFireProfile=, =LrgAirMaterial=, =LrgImpact= and =LrgHullMaterial= were left as they are; [[file:../modules/substance/differences.org::#substance-differences-proposals][six proposals]] say what could be done.
 2. *The base contact solver makes energy* in heaps when restitution is above 0: blows are warm started and strike again in the next substep. With =friction= on that is mended (=apply_pair()= in =lrg-dynamics.c=); without it nothing was touched, for it would change every stack of every game. Mend it for all?
 3. *Two holders of copyright.* Files of this epic name their author in the header as the older ones do; whether that shall be one name for all is not for the branch to say.
-4. *What of it is public.* Some 90 headers in =src/substance/=. A smaller first step would be to keep =LrgSection=, =LrgLaminate=, =LrgJoinedBeam= and =LrgMeltPool= private until somebody asks for them.
+4. *What of it is public.* Some 80 headers in =src/substance/=. A smaller first step would be to keep =LrgSection=, =LrgLaminate=, =LrgJoinedBeam= and =LrgMeltPool= private until somebody asks for them.
 5. *ROADMAP.md* does not speak of Air or Materials yet.
 6. *Defaults.* All parts are off. A template for new projects could switch =weight=, =friction= and =impacts= on; existing ones must not.
