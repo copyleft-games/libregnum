@@ -188,6 +188,102 @@ test_off (void)
 	}
 }
 
+/* half a second of falls and a shot, without the slow air: where all is, and what is heard */
+typedef struct
+{
+	gchar *poses;
+	gchar *sounds;
+} Sums;
+
+static Sums
+sums_of (const gchar *parts)
+{
+	g_autoptr(LrgWorld3D) world = open_house (parts, "air3d");
+	g_autoptr(GChecksum)  poses = g_checksum_new (G_CHECKSUM_SHA256);
+	GChecksum            *sounds = g_checksum_new (G_CHECKSUM_SHA256);
+	g_autoptr(GPtrArray)  bodies = lrg_world3d_get_components_of_type (world, LRG_TYPE_RIGID_BODY_COMPONENT);
+	const gfloat          from[3] = { 1.6f, 1.45f, 1.6f }, at[3] = { 1.62f, 1.42f, -2.6f };
+	Sums                  out;
+	guint                 i, k;
+
+	g_signal_connect (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (sum_sound), sounds);
+	for (i = 0; i < 50; i++)
+	{
+		if (i == 10)
+			shoot (world, from, at);
+		lrg_world3d_step (world, STEP);
+		for (k = 0; k < bodies->len; k++)
+		{
+			gfloat m[16];
+			guint  j;
+
+			lrg_entity3d_get_world_matrix (lrg_component_get_entity (g_ptr_array_index (bodies, k)), m);
+			for (j = 0; j < 16; j++)
+				g_assert_true (isfinite (m[j]) && fabsf (m[j]) < 100.0f);
+			g_checksum_update (poses, (const guchar *) m, sizeof m);
+		}
+	}
+	g_signal_handlers_disconnect_by_func (lrg_air_sound_bus_get (world), sum_sound, sounds);
+	out.poses = g_strdup (g_checksum_get_string (poses));
+	out.sounds = g_strdup (g_checksum_get_string (sounds));
+	g_checksum_free (sounds);
+	return out;
+}
+
+/* each part alone does its own thing and no other, and any two go together: those that do
+ * not move things leave them where they were, beside any other */
+static void
+test_parts (void)
+{
+	static const struct { const gchar *name; gboolean moves; gboolean sounds; } parts[] = {
+		{ "weight", TRUE, TRUE }, { "friction", TRUE, TRUE }, { "breaking", TRUE, TRUE }, { "impacts", FALSE, TRUE }, { "sound", FALSE, FALSE },
+		{ "soaking", FALSE, FALSE }, { "decay", FALSE, FALSE }, { "heat", FALSE, FALSE }, { "sinking", FALSE, FALSE }, { "fillings", FALSE, FALSE },
+		{ "pushing", FALSE, FALSE }, { "drops", FALSE, FALSE }, { "joints", FALSE, FALSE }, { "change", FALSE, FALSE }, { "loose", FALSE, FALSE }
+	};
+	const guint n = G_N_ELEMENTS (parts);
+	Sums        alone[G_N_ELEMENTS (parts)];
+	Sums        off = sums_of (NULL);
+	guint       i, k;
+
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *line = g_strdup_printf ("materials: {%s: on}", parts[i].name);
+
+		alone[i] = sums_of (line);
+		g_test_message ("%s alone: things %s, sounds %s", parts[i].name, g_str_equal (alone[i].poses, off.poses) ? "as ever" : "elsewhere", g_str_equal (alone[i].sounds, off.sounds) ? "as ever" : "others");
+		if (!parts[i].moves)
+			g_assert_cmpstr (alone[i].poses, ==, off.poses);
+		if (!parts[i].sounds)
+			g_assert_cmpstr (alone[i].sounds, ==, off.sounds);
+	}
+	g_assert_cmpstr (alone[0].poses, !=, off.poses);
+	g_assert_cmpstr (alone[1].poses, !=, off.poses);
+	g_assert_cmpstr (alone[3].sounds, !=, off.sounds);
+	/* those that did something, or that the engine asks here, two by two */
+	for (i = 0; i < 8; i++)
+		for (k = i + 1; k < 8; k++)
+		{
+			g_autofree gchar *line = g_strdup_printf ("materials: {%s: on, %s: on}", parts[i].name, parts[k].name);
+			Sums              both = sums_of (line);
+
+			if ((!parts[k].moves && g_strcmp0 (both.poses, alone[i].poses) != 0) || (!parts[k].sounds && g_strcmp0 (both.sounds, alone[i].sounds) != 0))
+				g_test_message ("%s and %s: not as %s alone", parts[i].name, parts[k].name, parts[i].name);
+			if (!parts[k].moves)
+				g_assert_cmpstr (both.poses, ==, alone[i].poses);
+			if (!parts[k].sounds)
+				g_assert_cmpstr (both.sounds, ==, alone[i].sounds);
+			g_free (both.poses);
+			g_free (both.sounds);
+		}
+	for (i = 0; i < n; i++)
+	{
+		g_free (alone[i].poses);
+		g_free (alone[i].sounds);
+	}
+	g_free (off.poses);
+	g_free (off.sounds);
+}
+
 /* ==========================================================================
  * On
  * ========================================================================== */
@@ -449,6 +545,7 @@ main (int    argc,
 	g_test_init (&argc, &argv, NULL);
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
 	g_test_add_func ("/house/off", test_off);
+	g_test_add_func ("/house/parts", test_parts);
 	g_test_add_func ("/house/shot", test_shot);
 	g_test_add_func ("/house/fall", test_fall);
 	g_test_add_func ("/house/splash-and-fire", test_splash_and_fire);

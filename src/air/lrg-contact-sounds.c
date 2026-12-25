@@ -125,6 +125,11 @@ _lrg_air_body_material (LrgWorld3D *world,
 	}
 	if (made != NULL)
 		return lrg_substance_get_impact_material (lrg_made_of_get_outside (made));
+	/* a thing that breaks by what it is made of sounds like that when it is hit, also where
+	 * the air knows it by other means than the surface that breaking gives it */
+	made = entity != NULL ? lrg_made_of_find_for (entity, "breaking") : NULL;
+	if (made != NULL)
+		return lrg_impact_material_from_name (lrg_substance_get_name (lrg_made_of_get_main (made)));
 	if (lrg_world3d_has_destruction (world))
 	{
 		LrgDestructible *owner = lrg_destruction_world_get_body_owner (lrg_world3d_get_destruction (world), body);
