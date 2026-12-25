@@ -604,7 +604,7 @@ TEST_SOURCES := \
 
 # Each of its scripts runs where its language is built in
 TEST_SOURCES += test-scripting-air.c
-TEST_SOURCES += test-surface-drops-script.c
+TEST_SOURCES += test-scripting-drops.c
 TEST_SOURCES += test-wound-script.c
 
 # Match the optional scripting sources selected by the library build.

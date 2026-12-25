@@ -48,7 +48,8 @@
 #define SPECKS       (self->law[LAW_HOLES])
 #define FOG_FULL     (1.5e-5)        /* m of dew before beads are seen in it */
 #define POSES        (3)
-#define CLUSTER      (64)            /* triangles in one ball */
+#define CLUSTER      (32)            /* triangles in one ball */
+#define GROUP        (16)            /* balls in a ball round them */
 
 /* The constants of the laws, that a game may change. */
 enum
@@ -88,6 +89,13 @@ typedef struct
 	gfloat v[3];
 	gfloat a[3];
 } Now;
+
+/* Where a point was when it was last asked for, and the time before. */
+typedef struct
+{
+	gfloat  p[2][3];
+	guint32 round[2];
+} Past;
 
 typedef struct
 {
@@ -239,6 +247,8 @@ struct _LrgSurfaceDrops
 	Now         *now;
 	guint32     *stamp;
 	guint32      round;
+	Past        *past;
+	guint32      pose_at[POSES];   /* the round in which each pose was the one of now */
 	guint32      pose_round;
 
 	Drop        *drops;
@@ -292,6 +302,7 @@ struct _LrgSurfaceDrops
 
 	/* for shots: balls round every CLUSTER triangles */
 	gfloat      *balls;
+	guint32     *order;        /* the triangles, those next to each other together */
 	guint32      balls_round;
 	gfloat       rest_size[3];
 	gfloat       all_lo[3];
@@ -885,6 +896,15 @@ where_is (LrgSurfaceDrops *self,
 
 	if (self->stamp[i] >= KNOWN (self->pose_round, 0))
 		return q;
+	if (self->stamp[i] > 0 && self->still < POSES)
+	{
+		Past *b = &self->past[i];
+
+		memcpy (b->p[1], b->p[0], sizeof b->p[1]);
+		memcpy (b->p[0], q->p, sizeof b->p[0]);
+		b->round[1] = b->round[0];
+		b->round[0] = self->stamp[i] / 4;
+	}
 	self->stamp[i] = KNOWN (self->pose_round, 0);
 	place_point (self, &self->poses[0], i, q->p);
 	return q;
@@ -957,6 +977,25 @@ faces_of (LrgSurfaceDrops *self,
 	return q;
 }
 
+/* Where a point was in an older pose: most were asked for then, too. */
+static void
+was_at (const LrgSurfaceDrops *self,
+        guint                  pose,
+        guint                  i,
+        gfloat                *p)
+{
+	const Past *b = &self->past[i];
+	guint       k;
+
+	for (k = 0; k < 2; k++)
+		if (b->round[k] > 0 && b->round[k] == self->pose_at[pose])
+		{
+			memcpy (p, b->p[k], sizeof b->p[k]);
+			return;
+		}
+	place_point (self, &self->poses[pose], i, p);
+}
+
 static const Now *
 now_of (LrgSurfaceDrops *self,
         guint            i)
@@ -974,12 +1013,12 @@ now_of (LrgSurfaceDrops *self,
 	memset (q->a, 0, sizeof q->a);
 	if (self->n_poses < 2 || self->times[0] <= 0.0 || self->still >= POSES)
 		return q;
-	place_point (self, &self->poses[1], i, p1);
+	was_at (self, 1, i, p1);
 	for (k = 0; k < 3; k++)
 		q->v[k] = (q->p[k] - p1[k]) / (gfloat) self->times[0];
 	if (self->n_poses < 3 || self->times[1] <= 0.0)
 		return q;
-	place_point (self, &self->poses[2], i, p2);
+	was_at (self, 2, i, p2);
 	for (k = 0; k < 3; k++)
 		q->a[k] = (q->v[k] - (p1[k] - p2[k]) / (gfloat) self->times[1]) * 2.0f / (gfloat) (self->times[0] + self->times[1]);
 	if (!(DOT (q->a, q->a) < TOP_ACC * TOP_ACC))
@@ -1295,6 +1334,13 @@ put (LrgSurfaceDrops *self,
 	memset (&d, 0, sizeof d);
 	d.tri = tri;
 	memcpy (d.b, b, sizeof d.b);
+	if (volume < LEAST_DROP && volume > 0.0 && angle_at (self, self->receding, tri, b) > NEAR_ANGLE)
+	{
+		/* too fine to be kept one by one; on what they do not wet they are as dew */
+		for (k = 0; k < 3; k++)
+			wet (self, self->tris[tri * 3 + k], volume * b[k] / (b[0] + b[1] + b[2]), stain * b[k] / (b[0] + b[1] + b[2]), 1.0f);
+		return -1;
+	}
 	if (volume < LEAST_DROP || angle_at (self, self->advancing, tri, b) < NEAR_ANGLE)
 	{
 		wet_at (self, &d, volume, stain);
@@ -1355,12 +1401,16 @@ fall_off (LrgSurfaceDrops *self,
 		return;
 	if (self->n_fall >= MOST_AIR)
 	{
-		/* the oldest is furthest away */
-		guint oldest = 0;
+		/* an old one: it is far away */
+		guint oldest = self->numbers % self->n_fall;
 
-		for (i = 1; i < self->n_fall; i++)
-			if (self->fall[i].age > self->fall[oldest].age)
-				oldest = i;
+		for (i = 1; i < 16; i++)
+		{
+			const guint j = (self->numbers + i * 257) % self->n_fall;
+
+			if (self->fall[j].age > self->fall[oldest].age)
+				oldest = j;
+		}
 		self->left += self->fall[oldest].volume;
 		self->stain_left += self->fall[oldest].stain;
 		self->fall[oldest] = self->fall[--self->n_fall];
@@ -2077,7 +2127,8 @@ step_drop (LrgSurfaceDrops *self,
 	frame_once (self, d);
 	l = length_here (self, d);
 	settle_shape (self, d, l, FALSE);
-	if (d->angle < NEAR_ANGLE && d->radius > COMMON && angle_at (self, self->advancing, d->tri, d->b) < 2.0 * NEAR_ANGLE)
+	if (d->radius > COMMON && ((d->angle < NEAR_ANGLE && angle_at (self, self->advancing, d->tri, d->b) < 2.0 * NEAR_ANGLE) ||
+	                           (d->moves && d->angle < 3.0 * NEAR_ANGLE && angle_at (self, self->advancing, d->tri, d->b) < 4.0 * NEAR_ANGLE)))
 	{
 		melt (self, i);
 		return;
@@ -2369,7 +2420,17 @@ step_film (LrgSurfaceDrops *self,
 		if (self->fog[i] >= 0.5f && h < 0.5 * TEAR)
 		{
 			if (whole > 0.0 && h > FOG_FULL * (0.5 + self->chance[i] / 4294967296.0) && roll (self) < 1.0 - exp (-2.0 * whole))
+			{
+				/* it draws in what is near, not what is all over the place of a point */
+				const gdouble stays = 0.3 * self->film[i];
+				const gdouble dirt = 0.3 * self->stain[i];
+
+				self->film[i] -= stays;
+				self->stain[i] -= dirt;
 				bead_at (self, i);
+				self->film[i] += stays;
+				self->stain[i] += dirt;
+			}
 			continue;
 		}
 		/* and so does what is held between two surfaces, as long as it is thin */
@@ -2778,6 +2839,92 @@ bathe (LrgSurfaceDrops *self,
  * In the air, and shots
  * ========================================================================== */
 
+typedef struct
+{
+	guint32 key;
+	guint32 tri;
+} Sorted;
+
+static gint
+by_key (gconstpointer a,
+        gconstpointer b)
+{
+	const Sorted *x = a;
+	const Sorted *y = b;
+
+	return x->key != y->key ? (x->key < y->key ? -1 : 1) : (x->tri > y->tri) - (x->tri < y->tri);
+}
+
+/* The triangles along a curve that keeps near what is near (Morton 1966). */
+static void
+sort_tris (LrgSurfaceDrops *self)
+{
+	g_autofree Sorted *all = g_new (Sorted, self->n_tris);
+	gfloat             lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+	gfloat             wide = 1e-9f;
+	guint              i;
+	guint              k;
+	guint              bit;
+
+	for (i = 0; i < self->n_points; i++)
+		for (k = 0; k < 3; k++)
+			lo[k] = MIN (lo[k], self->rest[i * 3 + k]);
+	for (i = 0; i < self->n_points; i++)
+		for (k = 0; k < 3; k++)
+			wide = MAX (wide, self->rest[i * 3 + k] - lo[k]);
+	for (i = 0; i < self->n_tris; i++)
+	{
+		const guint32 *t = &self->tris[i * 3];
+
+		all[i].key = 0;
+		all[i].tri = i;
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat  x = (self->rest[t[0] * 3 + k] + self->rest[t[1] * 3 + k] + self->rest[t[2] * 3 + k]) / 3.0f - lo[k];
+			const guint32 cell = (guint32) CLAMP (x / wide * 1023.0f, 0.0f, 1023.0f);
+
+			for (bit = 0; bit < 10; bit++)
+				all[i].key |= (cell >> bit & 1u) << (3 * bit + k);
+		}
+	}
+	qsort (all, self->n_tris, sizeof *all, by_key);
+	self->order = g_new (guint32, self->n_tris);
+	for (i = 0; i < self->n_tris; i++)
+		self->order[i] = all[i].tri;
+}
+
+/* A ball round a box. */
+static void
+ball_of (const gfloat *lo,
+         const gfloat *hi,
+         gfloat       *ball)
+{
+	guint k;
+
+	ball[3] = 0.0f;
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat half = 0.5f * (hi[k] - lo[k]);
+
+		ball[k] = 0.5f * (lo[k] + hi[k]);
+		ball[3] += half * half * 1.0001f;
+	}
+}
+
+static gboolean
+passes (const gfloat *ball,
+        const gfloat *from,
+        const gfloat *d,
+        gfloat        l2,
+        gfloat        most)
+{
+	const gfloat m[3] = { ball[0] - from[0], ball[1] - from[1], ball[2] - from[2] };
+	const gfloat t = CLAMP (DOT (m, d) / l2, 0.0f, most);
+	const gfloat o[3] = { m[0] - t * d[0], m[1] - t * d[1], m[2] - t * d[2] };
+
+	return DOT (o, o) <= ball[3];
+}
+
 /* The first triangle on the way, from its front. */
 static gint
 shoot (LrgSurfaceDrops *self,
@@ -2789,40 +2936,62 @@ shoot (LrgSurfaceDrops *self,
 	const gfloat d[3] = { to[0] - from[0], to[1] - from[1], to[2] - from[2] };
 	const gfloat l2 = MAX (DOT (d, d), 1e-20f);
 	const guint  n = (self->n_tris + CLUSTER - 1) / CLUSTER;
+	const guint  n_groups = (n + GROUP - 1) / GROUP;
+	gfloat      *groups;
 	gfloat       best = 1.0f;
 	gint         found = -1;
+	guint        g;
 	guint        c;
-	guint        i;
+	guint        j;
 	guint        k;
 
 	if (self->balls == NULL)
-		self->balls = g_new (gfloat, n * 4);
+	{
+		sort_tris (self);
+		self->balls = g_new (gfloat, (n + n_groups) * 4);
+	}
+	groups = &self->balls[n * 4];
 	if (self->balls_round != self->pose_round)
 	{
 		self->balls_round = self->pose_round;
-		for (c = 0; c < n; c++)
+		for (k = 0; k < 3; k++)
 		{
-			gfloat lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
-			gfloat hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+			self->all_lo[k] = G_MAXFLOAT;
+			self->all_hi[k] = -G_MAXFLOAT;
+		}
+		for (g = 0; g < n_groups; g++)
+		{
+			gfloat glo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+			gfloat ghi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
 
-			for (i = c * CLUSTER * 3; i < MIN ((c + 1) * CLUSTER, self->n_tris) * 3; i++)
+			for (c = g * GROUP; c < MIN ((g + 1) * GROUP, n); c++)
 			{
-				const gfloat *p = where_is (self, self->tris[i])->p;
+				gfloat lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+				gfloat hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
 
+				for (j = c * CLUSTER * 3; j < MIN ((c + 1) * CLUSTER, self->n_tris) * 3; j++)
+				{
+					const gfloat *p = where_is (self, self->tris[self->order[j / 3] * 3 + j % 3])->p;
+
+					for (k = 0; k < 3; k++)
+					{
+						lo[k] = MIN (lo[k], p[k]);
+						hi[k] = MAX (hi[k], p[k]);
+					}
+				}
+				ball_of (lo, hi, &self->balls[c * 4]);
 				for (k = 0; k < 3; k++)
 				{
-					lo[k] = MIN (lo[k], p[k]);
-					hi[k] = MAX (hi[k], p[k]);
+					glo[k] = MIN (glo[k], lo[k]);
+					ghi[k] = MAX (ghi[k], hi[k]);
 				}
 			}
+			ball_of (glo, ghi, &groups[g * 4]);
 			for (k = 0; k < 3; k++)
 			{
-				self->all_lo[k] = c == 0 ? lo[k] : MIN (self->all_lo[k], lo[k]);
-				self->all_hi[k] = c == 0 ? hi[k] : MAX (self->all_hi[k], hi[k]);
-				self->balls[c * 4 + k] = 0.5f * (lo[k] + hi[k]);
-				hi[k] = 0.5f * (hi[k] - lo[k]);
+				self->all_lo[k] = MIN (self->all_lo[k], glo[k]);
+				self->all_hi[k] = MAX (self->all_hi[k], ghi[k]);
 			}
-			self->balls[c * 4 + 3] = DOT (hi, hi) * 1.0001f;
 		}
 	}
 	for (k = 0; k < 3; k++)
@@ -2830,15 +2999,16 @@ shoot (LrgSurfaceDrops *self,
 			return -1;
 	for (c = 0; c < n; c++)
 	{
-		const gfloat *q = &self->balls[c * 4];
-		const gfloat  m[3] = { q[0] - from[0], q[1] - from[1], q[2] - from[2] };
-		const gfloat  t = CLAMP (DOT (m, d) / l2, 0.0f, best);
-		const gfloat  o[3] = { m[0] - t * d[0], m[1] - t * d[1], m[2] - t * d[2] };
-
-		if (DOT (o, o) > q[3])
-			continue;
-		for (i = c * CLUSTER; i < MIN ((c + 1) * CLUSTER, self->n_tris); i++)
+		if (c % GROUP == 0 && !passes (&groups[c / GROUP * 4], from, d, l2, best))
 		{
+			c += GROUP - 1;
+			continue;
+		}
+		if (!passes (&self->balls[c * 4], from, d, l2, best))
+			continue;
+		for (j = c * CLUSTER; j < MIN ((c + 1) * CLUSTER, self->n_tris); j++)
+		{
+			const guint32  i = self->order[j];
 			const guint32 *s = &self->tris[i * 3];
 			const gfloat  *p = self->now[s[0]].p;
 			const gfloat   e1[3] = { self->now[s[1]].p[0] - p[0], self->now[s[1]].p[1] - p[1], self->now[s[1]].p[2] - p[2] };
@@ -3006,12 +3176,17 @@ fly (LrgSurfaceDrops *self,
 static void
 new_pose (LrgSurfaceDrops *self)
 {
+	guint k;
+
+	self->pose_round++;
 	if (!self->fresh_pose)
 	{
 		pass_pose (self, self->times[0]);
 		self->fresh_pose = TRUE;
+		for (k = POSES - 1; k > 0; k--)
+			self->pose_at[k] = self->pose_at[k - 1];
 	}
-	self->pose_round++;
+	self->pose_at[0] = self->pose_round;
 	self->serial++;
 }
 
@@ -3084,7 +3259,10 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 		self->still = same_pose (self, &self->poses[0], &self->poses[1]) ? self->still + 1 : 0;
 		/* what stands still is where it was, and without speed */
 		if (self->still >= POSES && before > 0 && !self->jumped)
+		{
 			self->pose_round = before;
+			self->pose_at[0] = self->pose_at[1];
+		}
 		if (self->jumped)
 		{
 			self->n_poses = 1;
@@ -4777,6 +4955,7 @@ lrg_surface_drops_load_state (LrgSimStateful  *stateful,
 	}
 	self->fresh_pose = FALSE;
 	self->pose_round++;
+	memset (self->pose_at, 0, sizeof self->pose_at);
 	for (i = 0; i < self->n_wets; i++)
 		self->wet[self->wets[i]] = 1;
 	for (i = 0; i < self->n_points; i++)
@@ -4870,10 +5049,12 @@ lrg_surface_drops_finalize (GObject *object)
 	}
 	g_free (self->now);
 	g_free (self->stamp);
+	g_free (self->past);
 	g_free (self->drops);
 	g_free (self->grid);
 	g_free (self->fall);
 	g_free (self->balls);
+	g_free (self->order);
 	g_array_unref (self->large);
 	g_array_unref (self->rules);
 	g_array_unref (self->out);
@@ -4899,6 +5080,7 @@ lrg_surface_drops_init (LrgSurfaceDrops *self)
 		self->law[i] = laws[i].real;
 	self->dice = G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
 	self->pose_round = 1;
+	self->pose_at[0] = 1;
 	self->n_poses = 1;
 	self->times[0] = self->times[1] = 1.0 / 60.0;
 	for (i = 0; i < POSES; i++)
@@ -4986,6 +5168,7 @@ lrg_surface_drops_new (const LrgMeshData  *mesh,
 	self->change_stain = g_new0 (gdouble, self->n_points);
 	self->now = g_new0 (Now, self->n_points);
 	self->stamp = g_new0 (guint32, self->n_points);
+	self->past = g_new0 (Past, self->n_points);
 	self->gap = g_new (gfloat, self->n_points);
 	self->puddle = g_new0 (gfloat, self->n_points);
 	self->retreat = g_new0 (gfloat, self->n_points);

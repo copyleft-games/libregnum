@@ -556,10 +556,10 @@ runs the tests that have some.  Do not edit between the two marks.
 | Wind that blows 100 ul off a plate at 10 degrees | White and Schmucker 2020, measured | 12.28 | 12.08 | -0.2 | 1.5 | m/s |
 | A film of glycerol 5 cm down a wall, 40 s | Jeffreys 1930 | 377.7 | 362 | -16 | 20 | um |
 | 15 cm down | Jeffreys 1930 | 654.2 | 627.6 | -27 | 35 | um |
-| Share that dew covers, 90 degrees | 1 - theta / 200, Zhao and Beysens 1995 | 0.55 | 0.6032 | +0.053 | 0.08 | 1 |
-| Exponent by which the drops of dew grow, 90 degrees | Stricker and others 2022, measured; Beysens and Knobler 1986 | 1 | 0.9077 | -0.092 | 0.25 | 1 |
-| Share that dew covers, 60 degrees | 1 - theta / 200, Zhao and Beysens 1995 | 0.7 | 0.6831 | -0.017 | 0.08 | 1 |
-| Exponent by which the drops of dew grow, 60 degrees | Stricker and others 2022, measured; Beysens and Knobler 1986 | 1 | 1.029 | +0.029 | 0.25 | 1 |
+| Share that dew covers, 90 degrees | 1 - theta / 200, Zhao and Beysens 1995 | 0.55 | 0.6054 | +0.055 | 0.08 | 1 |
+| Exponent by which the drops of dew grow, 90 degrees | Stricker and others 2022, measured; Beysens and Knobler 1986 | 1 | 0.8963 | -0.1 | 0.25 | 1 |
+| Share that dew covers, 60 degrees | 1 - theta / 200, Zhao and Beysens 1995 | 0.7 | 0.6836 | -0.016 | 0.08 | 1 |
+| Exponent by which the drops of dew grow, 60 degrees | Stricker and others 2022, measured; Beysens and Knobler 1986 | 1 | 1.008 | +0.0078 | 0.25 | 1 |
 | Vapour that air of 20 degrees lacks at half of what it can hold | CRC handbook | 8.65 | 8.624 | -0.026 | 0.1 | g/m3 |
 | Time a drop of 1 ul needs to dry, half a ball | Maxwell 1877: rho r2 / 2 D dc | 1414 | 1401 | -13 | 1.1e+02 | s |
 | Film a level leaves on a wall that goes down 2 cm/s | Landau and Levich 1942 | 10.89 | 10.93 | +0.039 | 1 | um |

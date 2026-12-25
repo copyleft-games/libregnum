@@ -499,6 +499,155 @@ test_constants (void)
 	g_assert_cmpfloat (fabsf (way[2]), <, 1e-5f);
 }
 
+/* The angles differ from place to place, and only there where it was asked for. */
+static void
+test_patches (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_wall (0.4f, 0.0f);
+	const gfloat               none[3] = { 0.0f, 0.0f, 0.0f };
+	gdouble                    least[2];
+	gdouble                    most[2];
+	guint                      i;
+	guint                      k;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgSurfaceDrops) d = lrg_surface_drops_new (mesh, NULL, 0.01f, 400, NULL);
+		const LrgSurfaceDrop      *o;
+		guint                      n;
+
+		lrg_surface_drops_set_gravity (d, none);
+		lrg_surface_drops_set_angles (d, 80.0, 60.0);
+		lrg_surface_drops_set_patches (d, 0.03, i == 0 ? 0.0 : 0.6);
+		for (k = 0; k < 100; k++)
+		{
+			const gfloat at[3] = { -0.18f + 0.04f * (gfloat) (k % 10), -0.18f + 0.04f * (gfloat) (k / 10), 0.0f };
+
+			g_assert_true (lrg_surface_drops_add (d, at, 0.01f, 2e-9, NULL, 0.0f));
+		}
+		run (d, 0.1);
+		o = lrg_surface_drops_get_drops (d, &n);
+		g_assert_cmpuint (n, >, 90);
+		least[i] = 180.0;
+		most[i] = 0.0;
+		for (k = 0; k < n; k++)
+		{
+			least[i] = MIN (least[i], o[k].angle);
+			most[i] = MAX (most[i], o[k].angle);
+		}
+		check_sum (d);
+	}
+	g_test_message ("angles %.0f to %.0f, with patches %.0f to %.0f", least[0], most[0], least[1], most[1]);
+	g_assert_cmpfloat (most[0] - least[0], <, 1.0);
+	g_assert_cmpfloat (most[1] - least[1], >, 20.0);
+	g_assert_cmpfloat (most[1], <, 100.0);
+}
+
+static void
+lift (LrgSurfaceDrops      *self,
+      const LrgSurfaceDrop *drop,
+      gfloat                x,
+      gfloat                y,
+      gfloat                z,
+      gdouble               dt,
+      LrgSurfaceDropsPull  *pull,
+      gpointer              user_data)
+{
+	guint *asked = user_data;
+
+	(*asked)++;
+	pull->y += (gfloat) (2.0 * 9.81 * 998.2 * drop->volume);
+}
+
+/* A pull against the weight; and drops that fall from somewhere else onto it. */
+static void
+test_pull (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_wall (0.4f, 0.0f);
+	g_autoptr(LrgSurfaceDrops) d = lrg_surface_drops_new (mesh, NULL, 0.01f, 400, NULL);
+	const gfloat               at[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               before[3] = { 0.0f, -0.1f, 0.2f };
+	const gfloat               onto[3] = { 0.0f, 0.2f, -2.0f };
+	const LrgSurfaceDrop      *o;
+	LrgSurfaceDropsTotals      t;
+	guint                      asked = 0;
+	guint                      n;
+
+	lrg_surface_drops_set_angles (d, 70.0, 50.0);
+	lrg_surface_drops_add_pull (d, "lift", lift, &asked, NULL);
+	g_assert_true (lrg_surface_drops_add (d, at, 0.01f, 40e-9, NULL, 0.0f));
+	run (d, 0.5);
+	o = lrg_surface_drops_get_drops (d, &n);
+	g_assert_cmpuint (n, >, 0);
+	g_assert_cmpuint (asked, >, 20);
+	g_assert_cmpfloat (o[0].position[1], >, 0.02f);
+	lrg_surface_drops_add_rule (d, "lift", NULL, NULL, NULL);
+	lrg_surface_drops_wipe (d, NULL, 0.0f);
+	lrg_surface_drops_add_falling (d, before, onto, 20e-9, 0.0f);
+	(void) lrg_surface_drops_get_falling (d, &n);
+	g_assert_cmpuint (n, ==, 1);
+	run (d, 0.3);
+	lrg_surface_drops_get_totals (d, &t);
+	g_assert_cmpfloat (t.drops + t.film, >, 10e-9);
+	lrg_surface_drops_add_falling (d, before, onto, NAN, 0.0f);
+	check_sum (d);
+}
+
+static gboolean
+take_all (const gfloat *from,
+          const gfloat *to,
+          gdouble       volume,
+          const gfloat *velocity,
+          gpointer      user_data)
+{
+	*(gdouble *) user_data += volume;
+	return TRUE;
+}
+
+/* What one gives the other gets, to a particle. */
+static void
+test_particles (void)
+{
+	g_autoptr(LrgLiquid)          water = lrg_liquid_new_preset ("water");
+	const gfloat                  min[3] = { -0.05f, 0.0f, -0.05f };
+	const gfloat                  size[3] = { 0.1f, 0.1f, 0.1f };
+	const gfloat                  max[3] = { 0.05f, 0.1f, 0.05f };
+	const gfloat                  at[3] = { 0.0f, 0.05f, 0.0f };
+	const gfloat                  out[3] = { 0.0f, 0.5f, 0.0f };
+	g_autoptr(LrgLiquidParticles) p = lrg_liquid_particles_new (water, min, size, 0.004f, 20000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+	gdouble                       took = 0.0;
+	gdouble                       put;
+
+	g_assert_nonnull (p);
+	put = lrg_liquid_particles_add_drop (p, 0, at, 1e-6, NULL);
+	g_assert_cmpfloat (fabs (put - 1e-6), <, 2e-8);
+	g_assert_cmpfloat (lrg_liquid_particles_add_drop (p, 0, out, 1e-6, NULL), ==, 0.0);
+	g_assert_cmpfloat (lrg_liquid_particles_take (p, min, max, 0.0, take_all, &took), >, 0.99 * put);
+	g_assert_cmpfloat (fabs (took - put), <, 1e-6 * put);
+	/* there is nothing left */
+	g_assert_cmpfloat (lrg_liquid_particles_take (p, min, max, 0.0, take_all, &took), ==, 0.0);
+}
+
+static void
+test_component (void)
+{
+	g_autoptr(LrgSurfaceDropsComponent) c = lrg_surface_drops_component_new (NULL);
+	g_autoptr(LrgSurfaceDropsRenderer)  r = lrg_surface_drops_renderer_new ();
+	g_autoptr(LrgConditionKinds)        kinds = lrg_condition_kinds_new ();
+	g_autoptr(LrgConditionStore)        store = lrg_condition_store_new (kinds, 0.0);
+	gint                                quality;
+
+	g_assert_cmpint (lrg_surface_drops_renderer_get_quality (r), ==, LRG_SURFACE_DROPS_QUALITY_HIGH);
+	lrg_surface_drops_renderer_set_quality (r, LRG_SURFACE_DROPS_QUALITY_LOW);
+	g_assert_cmpint (lrg_surface_drops_renderer_get_quality (r), ==, LRG_SURFACE_DROPS_QUALITY_LOW);
+	g_object_set (c, "quality", LRG_SURFACE_DROPS_QUALITY_FULL, NULL);
+	g_object_get (c, "quality", &quality, NULL);
+	g_assert_cmpint (quality, ==, LRG_SURFACE_DROPS_QUALITY_FULL);
+	/* before there are any drops, and away again */
+	lrg_surface_drops_component_set_condition (c, store, 7, NULL, "mud");
+	lrg_surface_drops_component_set_condition (c, NULL, 0, NULL, NULL);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -512,5 +661,9 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/join/shelter", test_shelter);
 	g_test_add_func ("/surface-drops/join/flood", test_flood);
 	g_test_add_func ("/surface-drops/join/constants", test_constants);
+	g_test_add_func ("/surface-drops/join/patches", test_patches);
+	g_test_add_func ("/surface-drops/join/pull", test_pull);
+	g_test_add_func ("/surface-drops/join/particles", test_particles);
+	g_test_add_func ("/surface-drops/join/component", test_component);
 	return g_test_run ();
 }

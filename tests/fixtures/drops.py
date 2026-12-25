@@ -1,4 +1,4 @@
-# drops.py - tests/test-surface-drops-script.c
+# drops.py - tests/test-scripting-drops.c
 #
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later

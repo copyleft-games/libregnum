@@ -91,7 +91,7 @@ libregnum/
 │   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound), AirPaths, AirResponses (bakes), AirSound (sound through a level, an AudioSource)
 │   ├── substance/            # LrgSubstance (what a thing is made of: *.material.yaml, sources, guesses, curves), property registry, LrgSubstancePair, LrgSubstanceLibrary, LrgSubstanceParts (switches of the parts, all off at first: project, level, thing), bridge to the older material types
 │   ├── liquid/               # Liquid (data), LiquidField, Buoyancy, LiquidFlow (floods), LiquidParticles (3D), LiquidRenderer, LiquidSound, LiquidBubbles
-│   ├── substance/            # SurfaceDrops (drops and film on a mesh, skin or cloth), SurfaceDropsRenderer (lenses), sessile (shapes and forces of a drop)
+│   ├── substance/            # SurfaceDrops (drops and film on a mesh, skin or cloth), SurfaceDropsRenderer (lenses, three qualities), surface-drops-join (material, condition, a sleeve on an arm), sessile (shapes and forces of a drop)
 │   │                         # Anatomy + Outfit (a bullet through somebody), Bleeding, BloodFloor, WoundSettings, WoundComponent (wound3d, wounds3d)
 │   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d
 │   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars
