@@ -908,7 +908,9 @@ void lrg_air_grid_set_skip_movers (LrgAirGrid *self,
  * Works out what changed since the last call and makes a new snapshot when
  * something did.  While things move, the borders between rooms stay where they
  * are and only what opened or closed there is counted; the first call after
- * they have come to rest looks for new rooms and makes one more snapshot.
+ * they have come to rest looks for new rooms and makes one more snapshot.  The
+ * rooms are then those that a new grid of the same shapes has; those that were
+ * there before keep their numbers.
  *
  * Returns: %TRUE when there is a new snapshot
  *
