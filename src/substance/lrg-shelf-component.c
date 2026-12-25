@@ -392,6 +392,7 @@ bend_mesh (LrgShelfComponent *self,
 	LrgMeshRendererComponent  *drawn = drawn_of (entity);
 	g_autoptr(LrgMeshData)     mesh = NULL;
 	g_autoptr(GArray)          p = NULL;
+	g_autoptr(GArray)          uv = NULL;
 	gfloat                     scale[3];
 	gboolean                   mirrored;
 	guint                      i;
@@ -406,6 +407,7 @@ bend_mesh (LrgShelfComponent *self,
 	/* along, across, up is a left-handed order of axes for some of them */
 	mirrored = (self->along + 1u) % 3u != self->across;
 	p = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	uv = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	for (i = 0; i < BENDS; i++)
 	{
 		gfloat c[24];
@@ -418,7 +420,14 @@ bend_mesh (LrgShelfComponent *self,
 			static const guint8 order[6] = { 0, 1, 2, 0, 2, 3 };
 
 			for (k = 0; k < 6; k++)
-				g_array_append_vals (p, c + 3u * quads[q][order[mirrored ? k : 5u - k]], 3);
+			{
+				const guint8 corner = quads[q][order[mirrored ? k : 5u - k]];
+				/* each side has the whole picture, as a cube has it, along the board */
+				const gfloat at[2] = { (gfloat) (i + (corner & 1u)) / BENDS, (corner & (q < 2 ? 2u : 4u)) != 0 ? 0.0f : 1.0f };
+
+				g_array_append_vals (p, c + 3u * corner, 3);
+				g_array_append_vals (uv, at, 2);
+			}
 		}
 		if (i == 0 || i + 1u == BENDS)
 		{
@@ -427,12 +436,19 @@ bend_mesh (LrgShelfComponent *self,
 			const guint8       *end = i == 0 ? low : high;
 
 			for (k = 0; k < 6; k++)
-				g_array_append_vals (p, c + 3u * end[mirrored ? k : 5u - k], 3);
+			{
+				const guint8 corner = end[mirrored ? k : 5u - k];
+				const gfloat at[2] = { (corner & 2u) != 0 ? 1.0f : 0.0f, (corner & 4u) != 0 ? 0.0f : 1.0f };
+
+				g_array_append_vals (p, c + 3u * corner, 3);
+				g_array_append_vals (uv, at, 2);
+			}
 		}
 	}
 	mesh = lrg_mesh_data_new_from_triangles ((const gfloat *) (gpointer) p->data, p->len, NULL, 0, NULL);
 	if (mesh == NULL)
 		return;
+	lrg_mesh_data_set_uvs (mesh, (const gfloat *) (gpointer) uv->data, uv->len);
 	lrg_mesh_data_compute_normals (mesh, 30.0f);
 	lrg_mesh_renderer_component_set_mesh_data (drawn, mesh);
 	self->bent_mesh = TRUE;

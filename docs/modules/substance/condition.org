@@ -109,7 +109,7 @@ condition:
 | Number | At first | |
 |--------+----------+--|
 | =drying-speed=, =soaking-speed=, =wicking-speed=, =running-speed=, =washing-speed=, =warming-speed=, =rust-speed= | 1 | times as fast as in life, on top of the factor of the part; ten times the rust is that of ten times the years |
-| =rust-creep= | 12 | how far rust goes under paint in a year, by what bare metal there loses in its first; 4 with a primer of zinc |
+| =rust-creep= | 12 | how far rust goes under paint in a year, by what bare metal there loses in its first; 4 with a primer of zinc. =creep= of its traits is a factor on it, which [[file:ageing.org::#ageing-condition][an =LrgAgeing=]] sets by its paint and zinc |
 | =rust-streaks=, =streak-length= | 0.3, 0.35 m | share of new rust that rain takes, and the way on which two thirds of it stay |
 | =fastest-run=, =drip-time= | 0.5 m/s, 1.5 s | |
 | =pixel=, =spots-by-pixel=, =finest=, =finest-kept= | 1 mrad, 2, 65536, 8192 | detail |

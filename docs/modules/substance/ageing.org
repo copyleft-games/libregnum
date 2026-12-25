@@ -36,9 +36,11 @@ nodes:
 
 | Setting | |
 |---------+-|
-| =corrosion=, =pitting=, =rot=, =sun=, =warmth=, =fading=, =chalking=, =rain=, =frost=, =carbonation=, =salting= | the speed of [[#ageing-laws][a law]]; so is one of your own by its name |
+| =corrosion=, =pitting=, =rot=, =sun=, =warmth=, =fading=, =chalking=, =rain=, =frost=, =carbonation=, =salting=, =borers= | the speed of [[#ageing-laws][a law]]; so is one of your own by its name |
 | =rubbing=, =creep=, =galvanic= | how much rubbing takes, how fast rust creeps under paint, how much more two metals do to each other |
 | =coats=, =to-condition= | 0: paint and zinc do not count; an =LrgCondition= is not told |
+| =creep-quality=, =creep-spread=, =creep-zinc= | how good the paint is, 0 to 1 (0.5), how far paints are apart (2), and what zinc under it leaves of the speed (0.35) |
+| =weakens=, =own-condition= | [[#ageing-level][for things of a level]]; 0 until you say so |
 | =water-splash=, =rot-warm=, =coat-spread= and others | constants of the laws |
 
 =lrg_substance_part_list_settings()= has all of them and =lrg_substance_part_describe()= says what each is. For things without an entity there is =LrgAgeingSettings=: the same switches and constants, asked for any object.
@@ -64,6 +66,31 @@ Libregnum.SubstanceParts.get_default().set_text("decay: 10")
 plate = Libregnum.Ageing.new_of(Libregnum.SubstanceLibrary.get_default().get("mild-steel"), 0.004, 2)
 plate.look(5 * Libregnum.YEAR)
 #+end_src
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: ageing-level
+:END:
+An =ageing3d= has =material=, =thickness=, =faces=, =climate=, =years=, =years-per-second=, =coat=, =coat-thickness=, =area= (0: its largest side), =fall= ([[file:heating.org::#heating-level][for heat]]) and =tints=. The editor has rows and presets for all of them. What it has been through is in the saves of the game. What it does to the things beside it are choices of their own, each off until somebody says so:
+
+| Setting of =decay= | With 1 |
+|--------------------+--------|
+| =weakens= | a =shelf3d= beside it bends and breaks by what the years left of its thickness, edges, stiffness and strength; a =weight3d= weighs what is left. Another number is the power by which that counts |
+| =own-condition= | it goes by how wet and warm its =condition3d= is, in steps of up to a day, and that one rusts, creeps and streaks as fast as it does |
+
+#+begin_src yaml
+materials: { weight: on, decay: { weakens: 1 } }
+nodes:
+  - name: Old plank
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.75, half-extent-y: 0.019, half-extent-z: 0.1}}
+      - {type: weight3d, props: {made-of: oak}}
+      - {type: shelf3d, props: {ends: lie}}
+      - {type: ageing3d, props: {material: oak, thickness: 0.038, climate: sea, years: 40}}
+#+end_src
+
+Under a =condition3d= the weight follows that and not the =ageing3d=.
 
 ** A thing
 :PROPERTIES:
@@ -111,7 +138,21 @@ One law for both, from Pelissier and others (Coatings 2022, 12, 1758): eleven co
 | Brest | 660 g/m2, 84 um | 7.6 mm | 2.1 mm |
 | a ship at sea | 1560 g/m2, 199 um | 11.3 mm | 4.9 mm |
 
-By the year and by that loss it is 15 and 9.5 without zinc, 4.2 and 4.1 with it. So rust goes on evenly by 12 times what bare metal loses in its first year (=creep-rate= of =paint=, 0.3 mm a year for 25 um; =rust-creep= of a condition), or 4 times with a primer of zinc. That it goes evenly was seen by Li (DTU 2023) over 15 months, with thin paint and faster: 0.23 mm a week, and 0.024 with zinc. These are the longest ways that were found along a scratch; the mean is shorter. Bridges by the sea had 5 to 6 mm in two years, more than twice as fast: coatings differ by a factor of five, so set =creep-rate= for the paint you have.
+By the year and by that loss it is 15 and 9.5 without zinc, 4.2 and 4.1 with it. So rust goes on evenly by 12 times what bare metal loses in its first year (=creep-rate= of =paint=, 0.3 mm a year for 25 um; =rust-creep= of a condition). That it goes evenly was seen by Li (DTU 2023) and by the Federal Highway Administration too.
+
+Why 12, when others found more than twice as much or hardly any:
+
+| Who | Coats without zinc | mm a year | by the first year's loss |
+|-----+--------------------+-----------+--------------------------|
+| Pelissier, Brest, 6 years | 7, the most along each scratch | 1.3 | 15 |
+| Pelissier, a ship, 6 years | the same | 1.9 | 9.5 |
+| FHWA-RD-03-032, table 11, New Jersey, 2 years, sprayed with sea water every day | 10, 2.2 to 11.8 mm, mean of the most on each centimetre | 2.8 | 14, if steel lost there what it did on the ship; it is not said |
+| FHWA-HRT-11-046, table 16, the same place, 2 years, not sprayed | 7, 0.9 to 30.5 mm, their means; the middle one 1.3 | 0.65 | not said |
+| Li, Hundested, 15 months | one, 50 to 80 um thin | 11.9 | not said |
+
+The three whose loss is known or can be taken from another agree within a half, thin paint is ten times faster, and at one place one coat is five times better than the next. Two thirds of the ten are within a factor of two of their middle: that is =creep-spread=, and =creep-quality= (0 poor, 0.5 as most, 1 good) says where between them a paint is. =creep-rate= in a material file is for a paint you know.
+
+*Zinc* under the paint keeps the steel in the scratch, and slows the creep without stopping it: to 0.28 in Brest and 0.43 on the ship after six years, to a tenth and less in the first two (FHWA: three coats of four not at all; Li: 0.024 for 0.23 mm a week). =creep-zinc= is 0.35, for a game looks at years. Where the paint is lifted there is zinc to be seen, not steel, until that is eaten.
 
 ** Laws
 :PROPERTIES:
@@ -121,6 +162,7 @@ By the year and by that loss it is 15 and 9.5 without zinc, 4.2 and 4.1 with it.
 |-----+----+------|
 | =corrosion= | humidity, salt, sulphur dioxide, warmth, water, oxygen | ISO 9223 and 9224; EN 1993-5 under water |
 | =pitting= | salt, warmth | cube root of time (Aziz and Godard) |
+| =borers= | salt, warmth, oxygen of the sea | shipworms: more than half of a panel in 7 months (Can and Sivrikaya 2020), none below 8 parts of salt in a thousand |
 | =rot= | moisture, warmth, air | dose of Thelandersson and others 2011, mass lost by Viitanen, strength by Winandy |
 | =sun=, =warmth= | sunlight; Arrhenius | halvings of how far it stretches |
 | =fading=, =chalking= | sunlight | doses |
@@ -137,6 +179,7 @@ Which law concerns a material is said by its numbers alone. All of them, with un
 :CUSTOM_ID: ageing-limits
 :END:
 - The [[file:../air/physics.org::#checks-ageing][checks]] hold the laws against the standards. The standards themselves are good to a third or so for steel and a half for other metals.
-- Sunlight on plastic, pits, frost and all colours are guesses of the right size; the files say so.
+- First years outdoors were held against 16 places of UN/ECE that have steel, zinc and copper (Panchenko and others 2017, 2018): on the mean it takes 0.8 of what was measured, single places are off by up to a factor of three. Aluminium takes 0.65 of what it lost at 12 places in Russia. =corrosion-rate= of the library was the border of two classes of the standard before, half as much for zinc and copper.
+- Sunlight on plastic, frost and all colours are guesses of the right size; the files say so. A fibre of polypropylene without stabiliser was half as strong after 1.5 GJ/m2 in Florida.
+- How fast wool, silk, leather, paper and hemp rot is guessed from cotton, which was measured.
 - A law sees the mean of a face. Corners, joints and puddles, where things rust first in life, are not known to it.
-- Magnesium burns as if it were wood: its smoke is counted as gas of carbon and hydrogen.

@@ -218,7 +218,8 @@ lrg_ageing_fill_map (LrgAgeing          *self,
 			const guint   at = y * width + x;
 			const gdouble u = x * step, v = y * step;
 			const gdouble coat_here = uneven (u, v, seed);
-			const gdouble rust_here = uneven (u, v, seed + 101);
+			/* and by where water stays, in patches of a hand and more: there it is through first */
+			const gdouble rust_here = 0.6 * uneven (u, v, seed + 101) + 0.8 * uneven (0.25 * u, 0.25 * v, seed + 102);
 			gdouble       since = -1.0;                /* the dose it was bared at */
 			gdouble       loss = 0.0, covered = 0.0;
 			gdouble       crust, stain, from, relief;
