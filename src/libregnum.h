@@ -680,6 +680,8 @@
 #include "liquid/lrg-liquid-sound.h"
 #include "liquid/lrg-liquid-bubbles.h"
 #include "liquid/lrg-liquid-bubbles-component.h"
+#include "substance/lrg-sessile.h"
+#include "substance/lrg-surface-drops.h"
 #include "bond/lrg-volatility.h"
 #include "bond/lrg-bond.h"
 #include "bond/lrg-bond-component.h"
