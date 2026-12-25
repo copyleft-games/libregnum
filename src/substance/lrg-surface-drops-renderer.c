@@ -394,7 +394,10 @@ static const gchar film_fs[] =
 	"    float cover = max(max(wet, white), max(body.r, max(body.g, body.b)) > 0.004 ? 1.0 : 0.0);\n"
 	"    float edge = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);\n"
 	/* what is dry does not mirror */
-	"    if (cover > 0.0) c += water_light(p, n, n, v, body, mix(0.11, 0.6, clamp(dew * 2.0 + 1.0 - max(wet, white), 0.0, 1.0)), edge * max(wet, white)) * cover;\n"
+	/* threads stand out of what is thinner than they are: wet cloth has a sheen and
+	 * is no mirror */
+	"    float woven = 0.5 * clamp(film.w, 0.0, 1.0) * exp(-thick / 4e-4);\n"
+	"    if (cover > 0.0) c += water_light(p, n, n, v, body, mix(max(0.11, woven), 0.6, clamp(dew * 2.0 + 1.0 - max(wet, white), 0.0, 1.0)), edge * max(wet, white)) * cover;\n"
 	/* drops too small to see one by one: a glitter over all of it */
 	"    if (beads * front > 0.01) c += water_light(p, n, n, v, vec3(0.0), 0.4, edge) * beads;\n"
 	"    finalColor = vec4(out_color(c), 1.0);\n"

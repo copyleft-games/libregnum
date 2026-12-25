@@ -89,6 +89,13 @@ typedef struct
 	gfloat a[3];
 } Now;
 
+/* Where a point was when it was last asked for, and the time before. */
+typedef struct
+{
+	gfloat  p[2][3];
+	guint32 round[2];
+} Past;
+
 typedef struct
 {
 	gdouble volume;
@@ -239,6 +246,8 @@ struct _LrgSurfaceDrops
 	Now         *now;
 	guint32     *stamp;
 	guint32      round;
+	Past        *past;
+	guint32      pose_at[POSES];   /* the round in which each pose was the one of now */
 	guint32      pose_round;
 
 	Drop        *drops;
@@ -885,6 +894,15 @@ where_is (LrgSurfaceDrops *self,
 
 	if (self->stamp[i] >= KNOWN (self->pose_round, 0))
 		return q;
+	if (self->stamp[i] > 0 && self->still < POSES)
+	{
+		Past *b = &self->past[i];
+
+		memcpy (b->p[1], b->p[0], sizeof b->p[1]);
+		memcpy (b->p[0], q->p, sizeof b->p[0]);
+		b->round[1] = b->round[0];
+		b->round[0] = self->stamp[i] / 4;
+	}
 	self->stamp[i] = KNOWN (self->pose_round, 0);
 	place_point (self, &self->poses[0], i, q->p);
 	return q;
@@ -957,6 +975,25 @@ faces_of (LrgSurfaceDrops *self,
 	return q;
 }
 
+/* Where a point was in an older pose: most were asked for then, too. */
+static void
+was_at (const LrgSurfaceDrops *self,
+        guint                  pose,
+        guint                  i,
+        gfloat                *p)
+{
+	const Past *b = &self->past[i];
+	guint       k;
+
+	for (k = 0; k < 2; k++)
+		if (b->round[k] > 0 && b->round[k] == self->pose_at[pose])
+		{
+			memcpy (p, b->p[k], sizeof b->p[k]);
+			return;
+		}
+	place_point (self, &self->poses[pose], i, p);
+}
+
 static const Now *
 now_of (LrgSurfaceDrops *self,
         guint            i)
@@ -974,12 +1011,12 @@ now_of (LrgSurfaceDrops *self,
 	memset (q->a, 0, sizeof q->a);
 	if (self->n_poses < 2 || self->times[0] <= 0.0 || self->still >= POSES)
 		return q;
-	place_point (self, &self->poses[1], i, p1);
+	was_at (self, 1, i, p1);
 	for (k = 0; k < 3; k++)
 		q->v[k] = (q->p[k] - p1[k]) / (gfloat) self->times[0];
 	if (self->n_poses < 3 || self->times[1] <= 0.0)
 		return q;
-	place_point (self, &self->poses[2], i, p2);
+	was_at (self, 2, i, p2);
 	for (k = 0; k < 3; k++)
 		q->a[k] = (q->v[k] - (p1[k] - p2[k]) / (gfloat) self->times[1]) * 2.0f / (gfloat) (self->times[0] + self->times[1]);
 	if (!(DOT (q->a, q->a) < TOP_ACC * TOP_ACC))
@@ -3006,12 +3043,17 @@ fly (LrgSurfaceDrops *self,
 static void
 new_pose (LrgSurfaceDrops *self)
 {
+	guint k;
+
+	self->pose_round++;
 	if (!self->fresh_pose)
 	{
 		pass_pose (self, self->times[0]);
 		self->fresh_pose = TRUE;
+		for (k = POSES - 1; k > 0; k--)
+			self->pose_at[k] = self->pose_at[k - 1];
 	}
-	self->pose_round++;
+	self->pose_at[0] = self->pose_round;
 	self->serial++;
 }
 
@@ -3084,7 +3126,10 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 		self->still = same_pose (self, &self->poses[0], &self->poses[1]) ? self->still + 1 : 0;
 		/* what stands still is where it was, and without speed */
 		if (self->still >= POSES && before > 0 && !self->jumped)
+		{
 			self->pose_round = before;
+			self->pose_at[0] = self->pose_at[1];
+		}
 		if (self->jumped)
 		{
 			self->n_poses = 1;
@@ -4777,6 +4822,7 @@ lrg_surface_drops_load_state (LrgSimStateful  *stateful,
 	}
 	self->fresh_pose = FALSE;
 	self->pose_round++;
+	memset (self->pose_at, 0, sizeof self->pose_at);
 	for (i = 0; i < self->n_wets; i++)
 		self->wet[self->wets[i]] = 1;
 	for (i = 0; i < self->n_points; i++)
@@ -4870,6 +4916,7 @@ lrg_surface_drops_finalize (GObject *object)
 	}
 	g_free (self->now);
 	g_free (self->stamp);
+	g_free (self->past);
 	g_free (self->drops);
 	g_free (self->grid);
 	g_free (self->fall);
@@ -4899,6 +4946,7 @@ lrg_surface_drops_init (LrgSurfaceDrops *self)
 		self->law[i] = laws[i].real;
 	self->dice = G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
 	self->pose_round = 1;
+	self->pose_at[0] = 1;
 	self->n_poses = 1;
 	self->times[0] = self->times[1] = 1.0 / 60.0;
 	for (i = 0; i < POSES; i++)
@@ -4986,6 +5034,7 @@ lrg_surface_drops_new (const LrgMeshData  *mesh,
 	self->change_stain = g_new0 (gdouble, self->n_points);
 	self->now = g_new0 (Now, self->n_points);
 	self->stamp = g_new0 (guint32, self->n_points);
+	self->past = g_new0 (Past, self->n_points);
 	self->gap = g_new (gfloat, self->n_points);
 	self->puddle = g_new0 (gfloat, self->n_points);
 	self->retreat = g_new0 (gfloat, self->n_points);
