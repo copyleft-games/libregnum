@@ -846,6 +846,24 @@ static const EditorAirField fields[] = {
 	{ "fastening3d", "quality", "Workmanship (1: good)", "Life", "range:0,10,0.1" },
 	{ "fastening3d", "time-scale", "Ages faster by", "Life", "range:0,1000000000,1" },
 	{ "fastening3d", "sounds", "Creaks and cracks", "Life", NULL },
+	{ "driven3d", "made-of", "Made of (empty: nail wire)", "Nail", SUBSTANCES },
+	{ "driven3d", "diameter", "Diameter (m)", "Nail", "range:0.0001,1,0.0001" },
+	{ "driven3d", "length", "Length (m)", "Nail", "range:0.001,10,0.005" },
+	{ "driven3d", "head", "Head (m across; 0: none, -1: usual)", "Nail", "range:-1,1,0.001" },
+	{ "driven3d", "point", "Point (m long; -1: usual)", "Nail", "range:-1,1,0.001" },
+	{ "driven3d", "depth", "In already (m)", "Nail", "range:0,10,0.005" },
+	{ "driven3d", "near-guid", "Goes into (empty: what is above it)", "Into", NULL },
+	{ "driven3d", "near-material", "That is of (empty: by its weight)", "Into", SUBSTANCES },
+	{ "driven3d", "near-thickness", "Thickness of it (m)", "Into", "range:0,100,0.001" },
+	{ "driven3d", "target-guid", "And then into (empty: nothing)", "Into", NULL },
+	{ "driven3d", "far-material", "That is of (empty: by its weight)", "Into", SUBSTANCES },
+	{ "driven3d", "far-thickness", "Thickness of it (m)", "Into", "range:0,100,0.001" },
+	{ "driven3d", "into-end", "Into the end of a board", "Into", NULL },
+	{ "driven3d", "hole", "Drilled before (m across, 0: no)", "Into", "range:0,1,0.0005" },
+	{ "driven3d", "edge-distance", "To the edge of the wood (m, 0: far)", "Into", "range:0,100,0.005" },
+	{ "driven3d", "end-distance", "To the end of the board (m, 0: far)", "Into", "range:0,100,0.005" },
+	{ "driven3d", "holds", "Holds the two when it is home", "Life", NULL },
+	{ "driven3d", "sounds", "Is heard", "Life", NULL },
 	{ "strap3d", "material", "Material (empty: polyester)", "Strap", SUBSTANCES },
 	{ "strap3d", "width", "Width (m)", "Strap", "range:0.000001,10,0.005" },
 	{ "strap3d", "thickness", "Thickness (m; as wide: round)", "Strap", "range:0.000001,10,0.0005" },
@@ -906,7 +924,7 @@ gboolean
 editor_air_is_type (const gchar *type)
 {
 	static const gchar *const others[] = { "audio-source", "bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d",
-		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", "fastening3d", "strap3d", "change3d", "heap3d", "ageing3d", "fire3d", NULL };
+		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", "fastening3d", "driven3d", "strap3d", "change3d", "heap3d", "ageing3d", "fire3d", NULL };
 
 	return type != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid") || g_str_has_prefix (type, "hull") ||
 	                        g_strv_contains (others, type));
@@ -1022,6 +1040,10 @@ static const EditorAirPreset presets[] = {
 	{ "fastening3d", "Bolt M12", "law=bolt;columns=1;rows=1;diameter=0.012" },
 	{ "fastening3d", "Weld, 10 cm", "law=weld;columns=4;rows=1;width=0.1" },
 	{ "fastening3d", "White glue, 10 x 10 cm", "law=glue;columns=4;rows=4;width=0.1;height=0.1" },
+	{ "driven3d", "Common nail 3.1 x 80", "made-of=nail-wire;diameter=0.0031;length=0.08;head=-1;point=-1;depth=0.01" },
+	{ "driven3d", "Large nail 5 x 150", "made-of=nail-wire;diameter=0.005;length=0.15;head=-1;point=-1;depth=0.015" },
+	{ "driven3d", "Masonry nail 3.5 x 50", "made-of=hard-steel;diameter=0.0035;length=0.05;head=-1;point=-1;depth=0.005" },
+	{ "driven3d", "Stake of oak 4 x 60 cm", "made-of=oak;diameter=0.04;length=0.6;head=0;point=0.08;depth=0.05;near-material=soil;near-thickness=2" },
 	{ "fastening3d", "Frozen to it", "law=ice;columns=4;rows=4" },
 	{ "strap3d", "Cargo strap 50 mm, 5 t", "width=0.05;thickness=0.0025;stiffness-share=0.4;strength-share=0.4;mass-share=0.7;preload=2500" },
 	{ "strap3d", "Cargo strap 25 mm, half torn", "width=0.025;thickness=0.002;frayed=0.5;preload=1000" },

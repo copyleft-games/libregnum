@@ -792,6 +792,9 @@ lrg_strike_new (const LrgStriker *first,
 	gdouble              wound;
 	gdouble              springs_back;
 	gdouble              spent = 0.0;
+	gdouble              first_share;
+	gdouble              peak = 0.0;
+	LrgStrikeWay         before[MAX_WAYS];
 	gdouble              moved = 0.0;
 	gboolean             turned;
 	guint                order[2] = { 0, 1 };
@@ -800,6 +803,7 @@ lrg_strike_new (const LrgStriker *first,
 	g_return_val_if_fail (first != NULL && second != NULL, NULL);
 	g_return_val_if_fail (thing == NULL || G_IS_OBJECT (thing), NULL);
 	self = g_new0 (LrgStrike, 1);
+	memset (before, 0, sizeof before);
 	self->ways = g_array_new (FALSE, TRUE, sizeof (LrgStrikeWay));
 	self->broken = -1;
 	_lrg_strike_read_rules (thing, &rules);
@@ -841,7 +845,7 @@ lrg_strike_new (const LrgStriker *first,
 		if (loose > 0.0 && comes > 0.0)
 			energy *= comes / (comes + loose);
 	}
-	self->heat = start - energy;
+	first_share = start - energy;
 	self->motion = 0.0;
 
 	/* how they touch */
@@ -893,15 +897,82 @@ lrg_strike_new (const LrgStriker *first,
 			springs.dented = MIN (springs.dented, way->force);
 	}
 
-	holds = energy > 0.0 ? run (self, given, &springs, energy) : 0.0;
+	/* A heavy plate is hit before it bends: that costs what the two do to each other where
+	 * they touch, as if it were free.  Of a nail it is next to nothing; and what bends or
+	 * breaks at less than that does so before all of it moves. */
+	self->heat = first_share;
+	if (first_share > 0.02 * start)
+	{
+		g_autoptr(GArray) near = g_array_new (FALSE, TRUE, sizeof (Given));
+		Springs           hard = springs;
+		gdouble           took[2] = { 0.0, 0.0 };
+		gdouble           bends = MOST_FORCE;
+		gboolean          stiff;
+		guint             k = 0;
+
+		hard.spring = 0.0;
+		for (i = 0; i < given->len; i++)
+			if (!g_array_index (given, Given, i).way.whole)
+				g_array_append_val (near, g_array_index (given, Given, i));
+			else
+				bends = MIN (bends, barrier_of (&g_array_index (given, Given, i).way));
+		(void) run (self, near, &hard, first_share);
+		stiff = self->force <= bends;
+		if (!stiff)
+		{
+			self->force = 0.0;
+			self->broken = -1;
+		}
+		for (i = 0; stiff && i < given->len; i++)
+		{
+			const LrgStrikeWay *way = &g_array_index (given, Given, i).way;
+
+			if (way->whole)
+				continue;
+			before[i] = g_array_index (near, Given, k++).way;
+			took[before[i].side] += before[i].took;
+		}
+		self->went[0] = took[0];
+		self->went[1] = took[1];
+		self->heat = MAX (first_share - took[order[0]] - took[order[1]], 0.0);
+		peak = self->force;
+	}
+	holds = 0.0;
+	if (self->broken >= 0)
+	{
+		/* it was in pieces before the plate knew of it: the rest goes on */
+		for (i = 0; i < given->len; i++)
+			g_array_index (given, Given, i).way.took = 0.0;
+	}
+	else if (energy > 0.0)
+	{
+		gdouble all = 0.0;
+
+		holds = run (self, given, &springs, energy);
+		self->force = MAX (self->force, peak);
+		for (i = 0; i < given->len; i++)
+		{
+			const LrgStrikeWay *way = &g_array_index (given, Given, i).way;
+
+			self->went[way->side] += way->took;
+			all += way->took;
+		}
+		spent = all;
+	}
 	for (i = 0; i < given->len; i++)
 	{
-		const LrgStrikeWay *way = &g_array_index (given, Given, i).way;
+		LrgStrikeWay *way = &g_array_index (given, Given, i).way;
 
-		self->went[way->side] += way->took;
+		if (before[i].happened)
+		{
+			/* what gets wider as it gets deeper goes by its energy, not by its depth */
+			way->gone = way->rise > 0.0 ? sqrt (way->gone * way->gone + before[i].gone * before[i].gone) : way->gone + before[i].gone;
+			way->took += before[i].took;
+			way->ends = self->broken >= 0 ? before[i].ends && self->broken == (gint) way->side : way->ends;
+			way->happened = TRUE;
+		}
 		moved += way->gone;
 	}
-	spent = self->went[order[0]] + self->went[order[1]];
 	wound = MIN (wound_up (&springs, self->broken >= 0 ? self->force : holds), MAX (energy - spent, 0.0));
 	self->radius = touching_radius (&springs, self->force);
 	{
@@ -946,6 +1017,36 @@ lrg_strike_new (const LrgStriker *first,
 		self->sides[i].about.layer = NULL;
 	}
 	return self;
+}
+
+const LrgStriker *
+_lrg_strike_peek_striker (const LrgStrike *self,
+                          guint            side)
+{
+	return &self->strikers[side];
+}
+
+gdouble
+_lrg_strike_get_mass (const LrgStrike *self)
+{
+	return self->mass;
+}
+
+void
+_lrg_strike_fill_load (const LrgStrike *self,
+                       guint            side,
+                       LrgLoad         *load)
+{
+	const LrgStriker *other = &self->strikers[1u - side];
+
+	lrg_load_init (load, LRG_LOAD_BLOW);
+	load->nose = other->nose;
+	load->mass = self->mass;
+	/* the speed that has the energy it was worked out with */
+	load->speed = self->mass > 0.0 ? sqrt (2.0 * self->energy / self->mass) : 0.0;
+	load->diameter = CLAMP (2.0 * other->radius, 1e-4, 100.0);
+	load->length = other->thickness;
+	load->strength = self->sides[1u - side].pressure < 1e14 ? self->sides[1u - side].pressure : 0.0;
 }
 
 /* The same blow goes on: @next is what came of what @self had left.  Takes @next. */

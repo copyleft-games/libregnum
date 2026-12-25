@@ -26,6 +26,7 @@ typedef enum
 	STRIKE_K_RING,
 	STRIKE_K_RADIAL,
 	STRIKE_K_DEEP,
+	STRIKE_K_COVERS,
 	STRIKE_K_EDGE,
 	STRIKE_K_CORNER,
 	STRIKE_K_HEAD_HELD,
@@ -81,10 +82,29 @@ typedef struct
 /* NULL-terminated */
 G_GNUC_INTERNAL
 const StrikeBuiltin * _lrg_strike_get_builtins (void);
+/* the one of the two as it was taken */
+G_GNUC_INTERNAL
+const LrgStriker * _lrg_strike_peek_striker (const LrgStrike *self,
+                                             guint            side);
+/* kg that counted */
+G_GNUC_INTERNAL
+gdouble _lrg_strike_get_mass (const LrgStrike *self);
+/* what @side was hit with, for who keeps its scars */
+G_GNUC_INTERNAL
+void _lrg_strike_fill_load (const LrgStrike *self,
+                            guint            side,
+                            LrgLoad         *load);
 /* the same blow goes on: @next is what came of what @self had left; takes @next */
 G_GNUC_INTERNAL
 void _lrg_strike_go_on (LrgStrike *self,
                         LrgStrike *next);
+/* lrg_driven_strike() without its happening */
+G_GNUC_INTERNAL
+LrgStrike * _lrg_driven_try (LrgDriven        *self,
+                             const LrgStriker *other,
+                             gdouble           speed,
+                             gdouble           lean,
+                             gdouble           offset);
 /* m its head is pressed in */
 G_GNUC_INTERNAL
 gdouble _lrg_driven_get_sunk (LrgDriven *self);

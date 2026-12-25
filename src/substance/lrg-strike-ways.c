@@ -88,11 +88,9 @@ split_force (const StrikeSide *self)
 	const LrgStriker *own = self->open.own;
 	const gdouble     far = 0.5 * MIN (MIN (own->width, own->height), 2.0 * own->thickness);
 	const gdouble     part = RULE (self, RADIAL) * sqrt (self->stuff.stiffness / MIN (MAX (self->pressure, 1.0), self->stuff.stiffness));
-	const gdouble     covers = MIN (self->open.radius / MAX (far, 1e-9), 1.0);
+	const gdouble     covers = MIN (self->open.radius / MAX (far, 1e-9), RULE (self, COVERS));
 	const gdouble     free = 1.0 - covers * covers;
 
-	if (!(free > 1e-6))
-		return G_MAXDOUBLE;
 	return self->stuff.toughness * far * sqrt (far) / part / (free * sqrt (free));
 }
 
@@ -207,6 +205,7 @@ way_squash (const LrgStrikeCase *about,
 		return FALSE;
 	if (_lrg_firmness_is_brittle (&self->stuff))
 	{
+		way->whole = TRUE;
 		way->way = LRG_FAILURE_WAY_SHATTER;
 		way->event = TRUE;
 		way->ends = TRUE;
@@ -214,6 +213,7 @@ way_squash (const LrgStrikeCase *about,
 		way->energy = 2.0 * area * self->stuff.toughness * self->stuff.toughness / self->stuff.stiffness;
 		return TRUE;
 	}
+	way->whole = TRUE;
 	way->way = LRG_FAILURE_WAY_DENT;
 	way->force = (self->stuff.grain >= 3.0 ? self->stuff.compressive : self->stuff.yield) * area;
 	way->travel = 0.5 * MAX (own->free_length, own->width);
@@ -238,10 +238,15 @@ way_buckle (const LrgStrikeCase *about,
 	const gdouble     slender = RULE (self, HEAD_HELD) * length / (0.25 * d);
 	const gdouble     euler = G_PI * G_PI * self->stuff.stiffness / MAX (slender * slender, 1e-9);
 	const gdouble     straight = (euler < 0.5 * flow ? euler : flow * (1.0 - 0.25 * flow / euler)) * 0.25 * G_PI * d * d;
-	const gdouble     lean = own->lean > 0.0 ? own->lean : 0.0;
-	/* a face that slides off pushes no harder sideways than it rubs */
-	const gdouble     sideways = MIN (lrg_det_sin (MIN (lean, 1.5)) / lrg_det_cos (MIN (lean, 1.5)), own->grip > 0.0 ? own->grip : 0.3);
-	const gdouble     arm = sideways * length + fabs (own->offset) + length * lrg_det_sin (MIN (own->bent, 0.5 * G_PI));
+	/* Struck aslant its head is taken along sideways while it goes in: as far as a beam
+	 * that is held at its foot bends for that, 3 E I u / L^2, and no harder than the
+	 * two rub on each other. */
+	const gdouble     lean = MIN (own->lean, 1.5);
+	const gdouble     into = MIN (own->gives > 0.0 ? about->energy / own->gives : length, MAX (own->gives_room, 0.1 * length));
+	const gdouble     aside = lrg_det_sin (lean) / lrg_det_cos (lean) * into;
+	const gdouble     taken = 3.0 * self->stuff.stiffness * G_PI * d * d * d * d / 64.0 * aside / MAX (length * length, 1e-12);
+	const gdouble     rubs = own->grip > 0.0 ? own->grip : 0.3;
+	const gdouble     arm = fabs (own->offset) + length * lrg_det_sin (MIN (own->bent, 0.5 * G_PI));
 	const gdouble     most = 0.5 * G_PI - MIN (own->bent, 0.5 * G_PI);
 	const gdouble     folds = RULE (self, FOLDS) * self->stuff.stretch;
 	gdouble           low = 0.0;
@@ -250,12 +255,12 @@ way_buckle (const LrgStrikeCase *about,
 
 	if (own->form != LRG_STRIKER_ROD || !(length > 0.0) || _lrg_firmness_is_springy (&self->stuff) || most <= 1e-3)
 		return FALSE;
-	for (i = 0; i < 48 && arm > 0.0; i++)
+	for (i = 0; i < 48 && (arm > 0.0 || taken > 0.0); i++)
 	{
 		const gdouble p = 0.5 * (low + high);
 		const gdouble used = p / squashes;
 
-		if (p * arm / MAX (1.0 - p / straight, 1e-9) > hinge * (1.0 - used * used))
+		if (p * arm / MAX (1.0 - p / straight, 1e-9) + MIN (taken, rubs * p * length) > hinge * (1.0 - used * used))
 			high = p;
 		else
 			low = p;
@@ -264,6 +269,7 @@ way_buckle (const LrgStrikeCase *about,
 	way->after = MIN (hinge * 0.5 * G_PI / length, 0.999 * high);
 	/* that force over this way is the hinge times the angle */
 	way->travel = MIN (most, folds) * hinge / way->after;
+	way->whole = TRUE;
 	way->way = LRG_FAILURE_WAY_BUCKLE;
 	/* snapped, or laid flat: either way it is out of the way */
 	way->ends = TRUE;
@@ -316,6 +322,7 @@ way_bend (const LrgStrikeCase *about,
 
 	if (!is_free_plate (about) || !_lrg_firmness_is_ductile (&self->stuff))
 		return FALSE;
+	way->whole = TRUE;
 	way->way = LRG_FAILURE_WAY_DENT;
 	way->force = G_PI * flow * h * h * (about->own->held ? 1.0 : 0.5);
 	way->rise = 2.0 * G_PI * flow * h / spread;
@@ -340,6 +347,7 @@ way_fissure (const LrgStrikeCase *about,
 
 	if (!is_free_plate (about) || _lrg_firmness_is_springy (&self->stuff) || (self->stuff.stretch >= 0.01 && self->stuff.grain < 3.0) || self->stuff.fibres >= 0.5)
 		return FALSE;
+	way->whole = TRUE;
 	way->way = LRG_FAILURE_WAY_CRACK;
 	way->event = TRUE;
 	way->force = first_crack (self);
@@ -358,6 +366,7 @@ way_break (const LrgStrikeCase *about,
 
 	if (!is_free_plate (about) || _lrg_firmness_is_springy (&self->stuff) || (self->stuff.stretch >= 0.01 && !wood) || self->stuff.fibres >= 0.5)
 		return FALSE;
+	way->whole = TRUE;
 	way->way = wood ? LRG_FAILURE_WAY_SPLINTER : LRG_FAILURE_WAY_SHATTER;
 	way->event = TRUE;
 	way->ends = TRUE;
@@ -381,6 +390,7 @@ way_goes_in (const LrgStrikeCase *about,
 
 	if (!(own->gives > 0.0) || !(own->gives_room > 0.0))
 		return FALSE;
+	way->whole = TRUE;
 	way->way = LRG_FAILURE_WAY_OTHER;
 	way->force = own->gives;
 	way->rise = MAX (own->gives_rise, 0.0);
@@ -401,6 +411,7 @@ way_seat (const LrgStrikeCase *about,
 
 	if (!(own->seat > 0.0) || !(own->seat_room > 0.0))
 		return FALSE;
+	way->whole = TRUE;
 	way->way = LRG_FAILURE_WAY_DENT;
 	/* not before it is all the way in */
 	way->force = own->seat;

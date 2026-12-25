@@ -72,7 +72,8 @@ typedef struct _LrgStriker LrgStriker;
  * @offset: m the blow is beside the middle of a rod
  * @bent: radians a rod is bent already
  * @grip: friction between the two; 0: not known, 0.3 is taken
- * @loose: kg that have to be set going before anything else moves: a nail in its board
+ * @loose: kg that have to be set going before anything else moves: a nail in its board.
+ *   Of a plate that can bend it is a quarter of it at least
  * @gives: N at which it goes into what it stands in; 0: it stands in nothing
  * @gives_rise: N/m by which more it takes the deeper it goes
  * @gives_knee: m after which it is @gives_rise_after; 0: never
@@ -147,7 +148,8 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgStriker, lrg_striker_free)
  * lrg_striker_init:
  * @self: (out caller-allocates): an #LrgStriker
  * @form: its shape
- * @ask: (scope forever): who knows its numbers, such as lrg_substance_ask()
+ * @ask: (scope forever) (nullable): who knows its numbers, such as lrg_substance_ask();
+ *   %NULL: it is said later, with lrg_striker_set_substance()
  * @substance: (nullable): given to @ask
  * @width: m across the blow
  * @thickness: m along it
@@ -204,6 +206,8 @@ typedef struct _LrgStrikeWay LrgStrikeWay;
  * @energy: J that go when it begins, as into new faces of a crack
  * @after: N it still bears once it has begun, when that is less than @force: what
  *   buckles; 0: as much as before
+ * @whole: all of the thing has to move for it, as when a plate bends or a nail goes in:
+ *   what is loose of it is set going before.  Otherwise it is where the two touch
  * @event: it does not give, it happens: a crack; when the force gets to @force
  * @ends: when it has given as far as it can, or when it happened, it bears nothing any
  *   more.  Otherwise it is as far as it goes, and the force may rise again
@@ -228,6 +232,7 @@ struct _LrgStrikeWay
 	gdouble       travel;
 	gdouble       energy;
 	gdouble       after;
+	gboolean      whole;
 	gboolean      event;
 	gboolean      ends;
 	gboolean      happened;

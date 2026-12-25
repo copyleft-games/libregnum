@@ -1150,7 +1150,7 @@ test_suggested_audio_radius (void)
 static void
 test_substance_labels (void)
 {
-	static const gchar *const  types[] = { "fastening3d", "strap3d", "change3d", "heap3d" };
+	static const gchar *const  types[] = { "fastening3d", "driven3d", "strap3d", "change3d", "heap3d" };
 	g_autoptr(LrgEditor)       editor = lrg_editor_new ();
 	g_autoptr(LrgLevel)        level = lrg_level_new ("labels");
 	LrgRegistry               *registry;

@@ -315,4 +315,17 @@ G_GNUC_INTERNAL gfloat   lrg_dyn_world_get_approach_speed (LrgDynamicsWorld *sel
                                                            guint             body_a,
                                                            guint             body_b);
 
+/* From now on it keeps how fast each two came at each other, for some substeps: also
+ * those that were braked before they touched, or swept.  To be taken back with FALSE. */
+G_GNUC_INTERNAL void     lrg_dyn_world_watch_coming       (LrgDynamicsWorld *self,
+                                                           gboolean          on);
+/* That blow is taken: the next one has a speed of its own. */
+G_GNUC_INTERNAL void     lrg_dyn_world_forget_coming      (LrgDynamicsWorld *self,
+                                                           guint             body_a,
+                                                           guint             body_b);
+/* The fastest of that, m/s; 0 when nobody watches or they were not near. */
+G_GNUC_INTERNAL gfloat   lrg_dyn_world_get_coming_speed   (LrgDynamicsWorld *self,
+                                                           guint             body_a,
+                                                           guint             body_b);
+
 G_END_DECLS

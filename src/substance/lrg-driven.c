@@ -543,11 +543,11 @@ lrg_driven_fill_striker (LrgDriven  *self,
 		striker->gives_room = MIN (room, striker->free_length);
 		if (striker->gives_knee >= striker->gives_room)
 			striker->gives_knee = 0.0;
-		/* the next thing begins there, and it may go on */
-		if (room < striker->free_length)
-			striker->seat = -1.0;
+		/* there the next thing begins, or its head comes down: from then on it is another
+		 * one, that stands out less, and lrg_driven_strike() asks again */
+		striker->seat = -1.0;
 	}
-	if (striker->seat >= 0.0 && head > d && self->n_layers > 0 && self->sunk < 0.5 * d)
+	else if (head > d && self->n_layers > 0 && self->sunk < 0.5 * d)
 	{
 		/* its head is pressed into the first thing, half as deep as the nail is thick */
 		LrgFailureLayer layer;
@@ -598,7 +598,7 @@ lrg_driven_strike (LrgDriven        *self,
 
 	g_return_val_if_fail (LRG_IS_DRIVEN (self) && other != NULL, NULL);
 	_lrg_strike_read_rules (self->thing, &rules);
-	/* one blow may take it through several things */
+	/* one blow may take it through several things, and its head into the first */
 	for (i = 0; i <= 2 * LRG_DRIVEN_MAX_LAYERS; i++)
 	{
 		LrgStriker          own;
@@ -654,6 +654,30 @@ lrg_driven_strike (LrgDriven        *self,
 	self->blows++;
 	see_whether_it_splits (self, &rules);
 	return all;
+}
+
+LrgStrike *
+_lrg_driven_try (LrgDriven        *self,
+                 const LrgStriker *other,
+                 gdouble           speed,
+                 gdouble           lean,
+                 gdouble           offset)
+{
+	const gdouble  depth = self->depth;
+	const gdouble  bend = self->bend;
+	const gdouble  sunk = self->sunk;
+	const gboolean split = self->split;
+	const gboolean snapped = self->snapped;
+	const guint    blows = self->blows;
+	LrgStrike     *strike = lrg_driven_strike (self, other, speed, lean, offset);
+
+	self->depth = depth;
+	self->bend = bend;
+	self->sunk = sunk;
+	self->split = split;
+	self->snapped = snapped;
+	self->blows = blows;
+	return strike;
 }
 
 /* ==========================================================================

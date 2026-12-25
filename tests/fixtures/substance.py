@@ -102,3 +102,20 @@ assert bench.run("swim", shelf).get_sentence() == "It swims."
 assert "It swims." in bench.report(shelf)
 Lrg.SubstanceTest.unregister("swim")
 substance_done = "bench"
+
+
+# an iron hammer drives a nail, one of ice breaks on it (docs/modules/substance/striking.org)
+went = {}
+for name in ("cast-iron", "ice"):
+    nail = Lrg.Driven.new(Lrg.Stuff.find("nail-wire"), 0.0031, 0.08)
+    nail.add_layer(Lrg.Stuff.find("pine"), 0.1, False)
+    nail.set_depth(0.02)
+    hammer = Lrg.Striker.init(Lrg.StrikerForm.LUMP, None, None, 0.04, 0.1, 0.8)
+    hammer.set_substance(Lrg.SubstanceLibrary.get_default().get(name))
+    blow = nail.strike(hammer, 5.0, 0.0, 0.0)
+    went[name] = (nail.get_depth() - 0.02, blow.is_broken(0))
+assert went["cast-iron"][0] > 0.005 and not went["cast-iron"][1], went
+assert went["ice"][0] < 0.001 and went["ice"][1], went
+came, motion, first, second, pieces, heat = blow.get_energy()
+assert abs(came - motion - first - second - pieces - heat) < 1e-6
+substance_done = "blows"

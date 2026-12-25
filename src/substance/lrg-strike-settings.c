@@ -31,6 +31,7 @@ static const struct
 	{ "ring", "1", 0.78, 0.01, 10.0, "how much of the pull beside a contact opens a crack there (fitted to balls of ice of 2.8 mm, Higa et al. 1998)" },
 	{ "radial", "1", 0.016, 1e-4, 1.0, "of cracks that run from a dent, by the root of stiffness by hardness (Anstis et al. 1981, from memory)" },
 	{ "deep", "1", 1.0, 0.0, 100.0, "how much better a hole splits a thing the deeper it is, by its radius (a guess)" },
+	{ "covers", "1", 0.9, 0.0, 0.999, "how much of two flat faces really touch, across: what is pressed all over is crushed and does not split (a guess)" },
 	{ "edge", "1", 0.05, 1e-3, 1.0, "radius of an edge, by the width of the thing (a guess)" },
 	{ "corner", "1", 0.02, 1e-3, 1.0, "the same of a corner or a point (a guess)" },
 	{ "head-held", "1", 0.7, 0.1, 4.0, "length by which a nail that is struck straight buckles, by that which stands out: held in the wood, and by rubbing at its head (Euler's third case)" },

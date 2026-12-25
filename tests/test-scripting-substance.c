@@ -29,7 +29,7 @@ test_python (void)
 	}
 	g_assert_no_error (error);
 	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (python), "substance_done", &done, &error));
-	g_assert_cmpstr (g_value_get_string (&done), ==, "bench");
+	g_assert_cmpstr (g_value_get_string (&done), ==, "blows");
 }
 #endif
 
