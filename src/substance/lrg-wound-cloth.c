@@ -682,6 +682,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	gfloat           *age;
 	gdouble           dried = 0.0;
 	gfloat            lowest = G_MAXFLOAT;
+	gfloat            most_there = 0.0f;
 	guint             i;
 
 	*out_dripped = 0.0;
@@ -706,12 +707,8 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 
 		if (runs[i] <= 0.0f && solid[i] <= 0.0f)
 			continue;
-		/* it drips from the lowest place that is full */
-		if (flows.dripped > 0.0 && runs[i] > 0.2f * (gfloat) self->traits.capacity && height_of (self, i) < lowest)
-		{
-			lowest = height_of (self, i);
-			memcpy (out_at, self->shape->level->position + 3 * i, 3 * sizeof (gfloat));
-		}
+		if (flows.dripped > 0.0 && runs[i] > 0.2f * (gfloat) self->traits.capacity)
+			lowest = MIN (lowest, height_of (self, i));
 		if (had <= 0.0f)
 			age[i] = 0.0f;
 		/* threads keep their part; and with time all of it sets */
@@ -762,7 +759,19 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	_lrg_condition_edited (self->condition, self->age);
 	self->dried += dried + flows.dried * (1.0 - solids);
 	*out_dripped = flows.dripped;
-	for (i = 0; i < n && *out_dripped > 0.0 && lowest == G_MAXFLOAT; i++)
+	/* it drips where most comes down, near the lowest edge */
+	for (i = 0; i < n && *out_dripped > 0.0 && lowest < G_MAXFLOAT; i++)
+		if (runs[i] > 0.0f)
+		{
+			const gfloat there = runs[i] * expf (-(height_of (self, i) - lowest) / 0.012f);
+
+			if (there > most_there)
+			{
+				most_there = there;
+				memcpy (out_at, self->shape->level->position + 3 * i, 3 * sizeof (gfloat));
+			}
+		}
+	for (i = 0; i < n && *out_dripped > 0.0 && most_there <= 0.0f; i++)
 		if (solid[i] > 0.0f && height_of (self, i) < lowest)
 		{
 			/* what it dripped from has nothing left */

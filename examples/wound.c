@@ -12,7 +12,7 @@
  *
  *   wound                            what each shot does, as text
  *   wound --film FILE.mp4 --case a   one case as a film (a to e, and f: four floors)
- *   wound --picture FILE.png --case a --after 60 --view near
+ *   wound --picture NAME --case a --after "2,60,600" --view "near;far"
  */
 
 #include <libregnum.h>
@@ -448,22 +448,26 @@ print_all (void)
 	return 0;
 }
 
+/* Pictures of a list of moments from a list of places: "2,60,600" and "near;far". */
 static int
-make_picture (const gchar *path,
-              const gchar *key,
-              const gchar *floor,
-              const gchar *view,
-              gdouble      after,
-              gint         width,
-              gint         height)
+make_pictures (const gchar *path,
+               const gchar *key,
+               const gchar *floor,
+               const gchar *views,
+               const gchar *moments,
+               gint         width,
+               gint         height)
 {
-	g_autoptr(GError)      error = NULL;
-	g_autoptr(LrgCamera3D) camera = NULL;
-	const Case            *which = find_case (key);
-	Scene                  scene;
-	Stage                  stage;
-	gdouble                numbers[6];
-	guint                  i;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv)     places = g_strsplit (views != NULL ? views : "near", ";", -1);
+	g_auto(GStrv)     times = g_strsplit (moments != NULL ? moments : "10", ",", -1);
+	const gboolean    many = g_strv_length (places) * g_strv_length (times) > 1;
+	const Case       *which = find_case (key);
+	Scene             scene;
+	Stage             stage;
+	guint             t;
+	guint             v;
+	guint             i;
 
 	if (which == NULL || !open_stage (&stage, width, height))
 		return 1;
@@ -473,35 +477,41 @@ make_picture (const gchar *path,
 		return 1;
 	}
 	find_aim (&scene);
-	if (after >= 0.0)
+	for (t = 0; times[t] != NULL; t++)
 	{
-		fire (&scene);
-		while (scene.since < MIN (after, 3.0))
-			advance (&scene, 1.0 / 60.0, 1.0);
-		while (scene.since < after)
-			advance (&scene, 1.0 / 60.0, after > 1200.0 && scene.since > 600.0 ? 600.0 : 20.0);
-	}
-	camera = look (&scene, g_strcmp0 (view, "far") == 0 ? 0.0 : 1.0);
-	/* six numbers: eye and target */
-	if (view != NULL && sscanf (view, "%lf,%lf,%lf,%lf,%lf,%lf", &numbers[0], &numbers[1], &numbers[2], &numbers[3], &numbers[4], &numbers[5]) == 6)
-	{
-		lrg_camera3d_set_position_xyz (camera, (gfloat) numbers[0], (gfloat) numbers[1], (gfloat) numbers[2]);
-		lrg_camera3d_set_target_xyz (camera, (gfloat) numbers[3], (gfloat) numbers[4], (gfloat) numbers[5]);
-	}
-	{
-		g_autofree gchar *way = tell_way (&scene);
-		g_autofree gchar *blood = tell_blood (&scene);
+		const gdouble     after = g_ascii_strtod (times[t], NULL);
 		const gint64      begin = g_get_monotonic_time ();
+		guint             steps = 0;
+		g_autofree gchar *way = NULL;
+		g_autofree gchar *blood = NULL;
 
-		g_print ("%s\n%.0f s: %s\n", way, scene.since, blood);
-		for (i = 0; i < 24; i++)
+		if (after >= 0.0 && !scene.hit)
+			fire (&scene);
+		for (; scene.since < after || (after >= 0.0 && !scene.hit && steps < 10); steps++)
+			advance (&scene, 1.0 / 60.0, scene.since < 3.0 ? 1.0 : scene.since < 600.0 ? 20.0 : 600.0);
+		way = tell_way (&scene);
+		blood = tell_blood (&scene);
+		g_print ("%s\n%.0f s: %s; %.1f ms a step\n", way, scene.since, blood, 1e-3 * (gdouble) (g_get_monotonic_time () - begin) / MAX (steps, 1));
+		for (v = 0; places[v] != NULL; v++)
 		{
-			draw (&stage, &scene, camera, which->title, way, blood, i == 0);
-			if (i == 23)
-				(void) save_picture (&stage, path);
-			grl_window_end_drawing (stage.window);
+			g_autoptr(LrgCamera3D) camera = look (&scene, g_strcmp0 (places[v], "far") == 0 ? 0.0 : 1.0);
+			g_autofree gchar      *file = many ? g_strdup_printf ("%s-%s-%u.png", path, times[t], v) : g_strdup (path);
+			gdouble                n[6];
+
+			/* six numbers: eye and target */
+			if (sscanf (places[v], "%lf,%lf,%lf,%lf,%lf,%lf", &n[0], &n[1], &n[2], &n[3], &n[4], &n[5]) == 6)
+			{
+				lrg_camera3d_set_position_xyz (camera, (gfloat) n[0], (gfloat) n[1], (gfloat) n[2]);
+				lrg_camera3d_set_target_xyz (camera, (gfloat) n[3], (gfloat) n[4], (gfloat) n[5]);
+			}
+			for (i = 0; i < 12; i++)
+			{
+				draw (&stage, &scene, camera, which->title, way, blood, i == 0);
+				if (i == 11)
+					(void) save_picture (&stage, file);
+				grl_window_end_drawing (stage.window);
+			}
 		}
-		g_print ("%.1f ms a picture\n", 1e-3 * (gdouble) (g_get_monotonic_time () - begin) / 24.0);
 	}
 	close_scene (&scene);
 	close_stage (&stage);
@@ -518,16 +528,16 @@ main (int   argc,
 	g_autofree gchar         *key = NULL;
 	g_autofree gchar         *floor = NULL;
 	g_autofree gchar         *view = NULL;
-	gdouble                   after = 10.0;
+	g_autofree gchar         *after = NULL;
 	gint                      width = 1280;
 	gint                      height = 720;
 	gboolean                  license = FALSE;
 	const GOptionEntry        entries[] = {
-		{ "picture", 'o', 0, G_OPTION_ARG_FILENAME, &picture, "Write a picture", "FILE" },
+		{ "picture", 'o', 0, G_OPTION_ARG_FILENAME, &picture, "Write pictures", "FILE" },
 		{ "case", 'c', 0, G_OPTION_ARG_STRING, &key, "Which shot: a to e (default: a)", "KEY" },
 		{ "floor", 0, 0, G_OPTION_ARG_STRING, &floor, "tile, wood, carpet or soil (default: tile)", "NAME" },
-		{ "view", 0, 0, G_OPTION_ARG_STRING, &view, "near, far, or eye and target as six numbers", "VIEW" },
-		{ "after", 0, 0, G_OPTION_ARG_DOUBLE, &after, "Seconds after the hit; below 0: before it", "S" },
+		{ "view", 0, 0, G_OPTION_ARG_STRING, &view, "near, far, or eye and target as six numbers; more with ; between", "VIEW" },
+		{ "after", 0, 0, G_OPTION_ARG_STRING, &after, "Seconds after the hit, one or more: 2,60,600; below 0: before it", "S" },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &width, "Of films and pictures (default: 1280)", "PIXELS" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &height, "Of films and pictures (default: 720)", "PIXELS" },
 		{ "license", 'l', 0, G_OPTION_ARG_NONE, &license, "Show the license", NULL },
@@ -555,6 +565,6 @@ main (int   argc,
 	width = CLAMP (width, 320, 7680) / 2 * 2;
 	height = CLAMP (height, 180, 4320) / 2 * 2;
 	if (picture != NULL)
-		return make_picture (picture, key != NULL ? key : "a", floor != NULL ? floor : "tile", view, after, width, height);
+		return make_pictures (picture, key != NULL ? key : "a", floor != NULL ? floor : "tile", view, after, width, height);
 	return print_all ();
 }
