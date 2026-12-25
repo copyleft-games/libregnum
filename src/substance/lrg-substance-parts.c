@@ -98,6 +98,21 @@ lrg_substance_parts_get_generation (void)
 	return g_atomic_int_get (&generation);
 }
 
+/* Takes the lock.  What ensure_known() asks the type system for is made before that: a
+ * class that is made on another thread may ask for a part and wait here for the lock. */
+static void
+enter (void)
+{
+	static gsize once = 0;
+
+	if (g_once_init_enter (&once))
+	{
+		g_type_class_unref (g_type_class_ref (LRG_TYPE_WEIGHT_SETTINGS));
+		g_once_init_leave (&once, 1);
+	}
+	g_rec_mutex_lock (&lock);
+}
+
 /* ==========================================================================
  * The parts there are
  * ========================================================================== */
@@ -215,7 +230,7 @@ lrg_substance_part_register (const gchar *part,
 {
 	g_return_if_fail (_lrg_substance_name_is_good (part) && strcmp (part, LRG_SUBSTANCE_PARTS_ALL) != 0);
 	g_return_if_fail (meaning != NULL);
-	g_rec_mutex_lock (&lock);
+	enter ();
 	ensure_known ();
 	g_set_str (&know (g_quark_from_string (part))->meaning, meaning);
 	g_rec_mutex_unlock (&lock);
@@ -239,7 +254,7 @@ lrg_substance_part_register_setting (const gchar *part,
 	g_return_if_fail (unit == NULL || *unit == '\0' || _lrg_substance_unit_parse (unit, &parsed, NULL));
 	g_return_if_fail (meaning != NULL);
 	name = g_quark_from_string (setting);
-	g_rec_mutex_lock (&lock);
+	enter ();
 	ensure_known ();
 	p = know (g_quark_from_string (part));
 	for (i = 0; i < p->settings->len && s == NULL; i++)
@@ -264,7 +279,7 @@ lrg_substance_part_list (void)
 	g_autoptr(GStrvBuilder) names = g_strv_builder_new ();
 	guint                   i;
 
-	g_rec_mutex_lock (&lock);
+	enter ();
 	ensure_known ();
 	for (i = 0; i < known->len; i++)
 		g_strv_builder_add (names, g_quark_to_string (((KnownPart *) g_ptr_array_index (known, i))->name));
@@ -280,7 +295,7 @@ lrg_substance_part_list_settings (const gchar *part)
 	guint                    i;
 
 	g_return_val_if_fail (part != NULL, NULL);
-	g_rec_mutex_lock (&lock);
+	enter ();
 	p = find_known (g_quark_try_string (part));
 	for (i = 0; p != NULL && i < p->settings->len; i++)
 		g_strv_builder_add (names, g_quark_to_string (((KnownSetting *) g_ptr_array_index (p->settings, i))->name));
@@ -295,7 +310,7 @@ lrg_substance_part_describe (const gchar *part,
 	gchar *text = NULL;
 
 	g_return_val_if_fail (part != NULL, NULL);
-	g_rec_mutex_lock (&lock);
+	enter ();
 	if (setting == NULL)
 	{
 		const KnownPart *p = find_known (g_quark_try_string (part));
@@ -322,7 +337,7 @@ lrg_substance_part_set_cost (const gchar *part,
                              const gchar *cost)
 {
 	g_return_if_fail (_lrg_substance_name_is_good (part) && strcmp (part, LRG_SUBSTANCE_PARTS_ALL) != 0);
-	g_rec_mutex_lock (&lock);
+	enter ();
 	ensure_known ();
 	g_set_str (&know (g_quark_from_string (part))->cost, cost);
 	g_rec_mutex_unlock (&lock);
@@ -335,7 +350,7 @@ lrg_substance_part_describe_cost (const gchar *part)
 	gchar           *text;
 
 	g_return_val_if_fail (part != NULL, NULL);
-	g_rec_mutex_lock (&lock);
+	enter ();
 	p = find_known (g_quark_try_string (part));
 	text = p != NULL ? g_strdup (p->cost) : NULL;
 	g_rec_mutex_unlock (&lock);
@@ -352,7 +367,7 @@ hint (const gchar *part)
 
 	if (strcmp (part, LRG_SUBSTANCE_PARTS_ALL) == 0)
 		return;
-	g_rec_mutex_lock (&lock);
+	enter ();
 	if (find_known (g_quark_from_string (part)) == NULL)
 	{
 		g_auto(GStrv)     names = lrg_substance_part_list ();
@@ -473,7 +488,7 @@ read_setting (GQuark        part,
 	const KnownSetting *s;
 	g_autofree gchar   *unit = NULL;
 
-	g_rec_mutex_lock (&lock);
+	enter ();
 	s = find_known_setting (part, setting);
 	unit = s != NULL ? g_strdup (s->unit) : NULL;
 	g_rec_mutex_unlock (&lock);
@@ -1117,7 +1132,7 @@ lrg_substance_part_get_setting (GObject     *thing,
 	q.setting = g_quark_from_string (setting);
 	if (ask (thing, &q))
 		return q.number;
-	g_rec_mutex_lock (&lock);
+	enter ();
 	s = find_known_setting (q.part, q.setting);
 	q.number = s != NULL ? s->real : NAN;
 	g_rec_mutex_unlock (&lock);

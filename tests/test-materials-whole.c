@@ -484,6 +484,71 @@ test_closed_at_work (void)
 		(void) g_main_context_iteration (NULL, TRUE);
 }
 
+/* Things that are struck again, switched, told otherwise and taken away in the frames in
+ * which their marks are made on other threads and a save of what they went through is
+ * written; and a file of a material that changes meanwhile. */
+static void
+test_changed_at_work (void)
+{
+	static const gchar *const walls[] = { "North wall", "West wall", "East wall", "Drum", "Gate", "Slope" };
+	g_autoptr(LrgWorld3D)     world = open_whole (ALL, "air3d");
+	LrgConditionStore        *store;
+	guint                     saved = 0, asked = 0;
+	guint                     i;
+
+	run (world, 3);
+	store = g_object_ref (lrg_condition_world_component_get_store (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT)));
+	for (i = 0; i < 60; i++)
+	{
+		const gchar  *name = walls[i % G_N_ELEMENTS (walls)];
+		LrgEntity3D  *entity = lrg_world3d_find_by_name (world, name);
+		LrgComponent *panel = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_FAILURE_COMPONENT) : NULL;
+		LrgComponent *wet = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT) : NULL;
+
+		if (panel != NULL)
+		{
+			const gfloat   turn = 0.05f * (gfloat) (i % 7);
+			gfloat         at[3], way[3] = { turn, 0.0f, -1.0f };
+			LrgLoad        load;
+			LrgFailureMark mark;
+
+			lrg_entity3d_get_world_position (entity, at);
+			at[1] += turn;
+			if (i % G_N_ELEMENTS (walls) == 1 || i % G_N_ELEMENTS (walls) == 2)
+			{
+				way[0] = i % 6 == 1 ? -1.0f : 1.0f;
+				way[2] = turn;
+			}
+			lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, 0.008, 0.009, 380.0, 0.0);
+			load.seed = i;
+			(void) lrg_failure_component_strike (LRG_FAILURE_COMPONENT (panel), &load, at, way, &mark);
+		}
+		if (wet != NULL)
+			(void) lrg_condition_component_happen (LRG_CONDITION_COMPONENT (wet), LRG_CONDITION_WATER, NULL, 0.0, 0.05);
+		if (i % 5 == 0)
+		{
+			lrg_condition_store_save_async (store, NULL, on_saved, &saved);
+			asked++;
+		}
+		if (i % 11 == 3)
+			lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (world)), "breaking", 1.0 + 0.1 * i);
+		if (i % 13 == 4)
+			(void) lrg_substance_library_refresh (lrg_substance_library_get_default ());
+		if (i == 30)
+			(void) lrg_world3d_remove_entity (world, lrg_world3d_find_by_name (world, "West wall"));
+		if (i == 41)
+			lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), "breaking", LRG_SUBSTANCE_SWITCH_OFF);
+		if (i == 47)
+			lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), "breaking", LRG_SUBSTANCE_SWITCH_ON);
+		lrg_world3d_step (world, STEP);
+	}
+	look_round (world);
+	g_clear_object (&world);
+	while (saved < asked)
+		(void) g_main_context_iteration (NULL, TRUE);
+	g_object_unref (store);
+}
+
 /* ==========================================================================
  * The pages
  * ========================================================================== */
@@ -623,6 +688,7 @@ main (int    argc,
 	g_test_add_func ("/materials-whole/one-after-another", test_one_after_another);
 	g_test_add_func ("/materials-whole/projects", test_projects);
 	g_test_add_func ("/materials-whole/closed-at-work", test_closed_at_work);
+	g_test_add_func ("/materials-whole/changed-at-work", test_changed_at_work);
 	g_test_add_func ("/materials-whole/first-level", test_first_level);
 	g_test_add_func ("/materials-whole/typed", test_typed);
 	g_test_add_func ("/materials-whole/costs", test_costs);
