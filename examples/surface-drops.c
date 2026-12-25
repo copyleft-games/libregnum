@@ -225,6 +225,7 @@ say (LrgSurfaceDrops *drops)
 	(void) lrg_surface_drops_get_falling (drops, &m);
 	g_print ("%u drops, %u fall; of %.2f ml: %.2f in drops, %.2f film, %.3f falling, %.2f dried, %.2f drunk, %.2f left\n", n, m, t.added * 1e6,
 	         t.drops * 1e6, t.film * 1e6, t.falling * 1e6, t.dried * 1e6, t.drunk * 1e6, t.left * 1e6);
+	{ const LrgSurfaceDrop *d = lrg_surface_drops_get_drops (drops, &n); guint i, h[12] = {0}; for (i = 0; i < n; i++) { h[MIN ((int) (d[i].radius * 1000), 11)]++; if (d[i].radius > 0.005f) g_print ("R r %.1f h %.2f V %.1f ang %.0f str %.2f ny %.2f v %.3f\n", d[i].radius*1e3, d[i].height*1e3, d[i].volume*1e9, d[i].angle, d[i].stretch, d[i].normal[1], hypotf(d[i].velocity[1], d[i].velocity[0])); } g_print ("H"); for (i = 0; i < 12; i++) g_print (" %u", h[i]); g_print ("\n"); }
 }
 
 /* Drops as they are after a while: from the file, or worked out and put there. */
@@ -788,6 +789,9 @@ typedef struct
 	gfloat          *fold;
 	gfloat          *wet;          /* 0 .. 1, a moment late */
 	gfloat          *at;
+	gfloat          *sum;          /* 2 each */
+	const guint32   *corners;
+	guint            n_corners;
 } Sleeve;
 
 static gfloat
@@ -801,34 +805,49 @@ wave (const gfloat *p,
 }
 
 /* Loose where it is dry; where it is wet, nothing but water is under it, and that
- * holds it at the skin as it holds two panes of glass. */
+ * holds it at the skin as it holds two panes of glass.  Cloth is stiff: a place
+ * goes with what is round it. */
 static void
 lay_sleeve (Sleeve *s,
             gfloat  dt)
 {
 	guint i;
 	guint k;
+	guint turn;
 
+	for (i = 0; i < s->n && dt > 0.0f; i++)
+	{
+		gdouble soaked = 0.0;
+
+		(void) lrg_surface_drops_get_film_at (s->drops, &lrg_mesh_data_get_positions (s->mesh, NULL)[i * 3], &soaked);
+		s->wet[i] += ((gfloat) MIN (soaked / 0.25, 1.0) - s->wet[i]) * MIN (dt * 3.0f, 1.0f);
+	}
+	for (turn = 0; turn < 2 && dt > 0.0f; turn++)
+	{
+		memset (s->sum, 0, sizeof (gfloat) * s->n * 2);
+		for (i = 0; i + 2 < s->n_corners; i += 3)
+		{
+			const guint32 *t = &s->corners[i];
+			const gfloat   mean = (s->wet[t[0]] + s->wet[t[1]] + s->wet[t[2]]) / 3.0f;
+
+			for (k = 0; k < 3; k++)
+			{
+				s->sum[t[k] * 2] += mean;
+				s->sum[t[k] * 2 + 1] += 1.0f;
+			}
+		}
+		for (i = 0; i < s->n; i++)
+			if (s->sum[i * 2 + 1] > 0.0f)
+				s->wet[i] = s->sum[i * 2] / s->sum[i * 2 + 1];
+	}
 	for (i = 0; i < s->n; i++)
 	{
 		const gfloat *a = &s->arm[i * 6];
-		const gfloat *rest = &lrg_mesh_data_get_positions (s->mesh, NULL)[i * 3];
 		const gfloat  hang = MAX (-a[4], 0.0f);
 		const gfloat  dry = 0.0030f + 0.0090f * s->fold[i] + 0.020f * hang;
-		const gfloat  clings = 0.0007f + 0.0022f * powf (s->fold[i], 3.0f);
-		gdouble       soaked = 0.0;
-		gfloat        gap;
+		const gfloat  clings = 0.0010f + 0.0036f * powf (s->fold[i], 3.0f);
+		const gfloat  gap = dry + (clings - dry) * s->wet[i] * s->wet[i] * (3.0f - 2.0f * s->wet[i]);
 
-		if (dt > 0.0f && i % 4 == 0)
-			(void) lrg_surface_drops_get_film_at (s->drops, rest, &soaked);
-		if (dt > 0.0f && i % 4 == 0)
-		{
-			const gfloat full = (gfloat) MIN (soaked / 0.20, 1.0);
-
-			for (k = i; k < MIN (i + 4, s->n); k++)
-				s->wet[k] += (full - s->wet[k]) * MIN (dt * 1.6f, 1.0f);
-		}
-		gap = dry + (clings - dry) * s->wet[i] * s->wet[i] * (3.0f - 2.0f * s->wet[i]);
 		for (k = 0; k < 3; k++)
 			s->at[i * 3 + k] = a[k] + gap * a[3 + k];
 	}
@@ -933,6 +952,7 @@ run_sleeve (Stage *stage)
 	s.fold = g_new0 (gfloat, n);
 	s.wet = g_new0 (gfloat, n);
 	s.at = g_new0 (gfloat, n * 3);
+	s.sum = g_new0 (gfloat, n * 2);
 	for (i = 0; i < n; i++)
 	{
 		const gfloat *p = &positions[i * 3];
@@ -961,6 +981,12 @@ run_sleeve (Stage *stage)
 			s.arm[s.n * 6 + k] = m[k] * q[0] + m[4 + k] * q[1] + m[8 + k] * q[2] + m[12 + k];
 			s.arm[s.n * 6 + 3 + k] = m[k] * d[0] + m[4 + k] * d[1] + m[8 + k] * d[2];
 		}
+		/* one of the two sides of a seam of the texture */
+		for (k = 0; k < s.n && new_of[i] < 0; k++)
+			if (fabsf (s.arm[k * 6] - s.arm[s.n * 6]) + fabsf (s.arm[k * 6 + 1] - s.arm[s.n * 6 + 1]) + fabsf (s.arm[k * 6 + 2] - s.arm[s.n * 6 + 2]) < 1e-5f)
+				new_of[i] = (gint) k;
+		if (new_of[i] >= 0)
+			continue;
 		s.fold[s.n] = wave (p, down);
 		new_of[i] = (gint) s.n++;
 		{
@@ -981,7 +1007,6 @@ run_sleeve (Stage *stage)
 				g_array_append_val (corners, c);
 			}
 	}
-	/* seams of the texture: corners in one place go one way */
 	for (i = 0; i < s.n; i++)
 		g_array_append_vals (points, &s.arm[i * 6], 3);
 	s.mesh = lrg_mesh_data_new_from_triangles ((const gfloat *) (gpointer) points->data, points->len, (const guint32 *) (gpointer) corners->data, corners->len, &error);
@@ -990,6 +1015,8 @@ run_sleeve (Stage *stage)
 		g_printerr ("surface-drops: %s\n", error->message);
 		return 1;
 	}
+	s.corners = (const guint32 *) (gpointer) corners->data;
+	s.n_corners = corners->len;
 	lay_sleeve (&s, 0.0f);
 	s.drops = lrg_surface_drops_new (s.mesh, NULL, 0.006f, 4000, NULL);
 	(void) lrg_surface_drops_set_material (s.drops, "cotton", NULL, 0.0004);
@@ -1048,6 +1075,7 @@ run_sleeve (Stage *stage)
 	g_free (s.fold);
 	g_free (s.wet);
 	g_free (s.at);
+	g_free (s.sum);
 	return 0;
 }
 
@@ -1056,9 +1084,9 @@ run_sleeve (Stage *stage)
  * ========================================================================== */
 
 static const Caption jacket_captions[] = {
-	{ 0.0, 6.0, "Rain on a jacket of waxed cotton, and on a coat of wool" },
-	{ 6.0, 14.0, "On wax it stands as beads until they are too heavy, and runs off" },
-	{ 14.0, 100.0, "Wool holds the drops for a while, then drinks them: it darkens and gets heavy" }
+	{ 0.0, 5.0, "Rain on a jacket of waxed cotton, and on a coat of wool" },
+	{ 5.0, 12.0, "A minute later: on wax it stands as beads until they are too heavy, and runs off" },
+	{ 12.0, 100.0, "Wool holds the drops for a while, then drinks them: it darkens and gets heavy" }
 };
 
 /* Somebody of the photoreal game, standing; their drops lie on one part of them. */
@@ -1107,7 +1135,7 @@ stand (Stage        *stage,
 	}
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (drawn));
 	g_object_set (wet, "material", material, "thickness", thickness, "spacing", simple ? 0.03f : 0.008f, "max-drops", simple ? 400 : 8000,
-	              "rain", 60.0f, "sleeps", simple, "unevenness", 0.35f, NULL);
+	              "rain", 50.0f, "sleeps", simple, "unevenness", 0.35f, NULL);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (wet));
 	lrg_math3d_quat_from_axis_angle (up, turn * (gfloat) G_PI / 180.0f, q);
 	lrg_math3d_compose_quat (at, q, one, m);
@@ -1116,13 +1144,24 @@ stand (Stage        *stage,
 	return wet;
 }
 
+/* Where the street is, a drop is gone. */
+static gboolean
+on_floor (const gfloat *from,
+          const gfloat *to,
+          gdouble       volume,
+          const gfloat *velocity,
+          gpointer      data)
+{
+	return to[1] < 0.0f;
+}
+
 static int
 run_jackets (Stage *stage)
 {
-	const gfloat              left[3] = { -0.27f, 0.0f, 0.0f };
-	const gfloat              right[3] = { 0.27f, 0.0f, 0.0f };
-	const gfloat              from[3] = { 0.0f, 1.52f, 0.95f };
-	const gfloat              to[3] = { 0.0f, 1.27f, 0.0f };
+	const gfloat              left[3] = { -0.215f, 0.0f, 0.0f };
+	const gfloat              right[3] = { 0.215f, 0.0f, 0.0f };
+	const gfloat              from[3] = { 0.0f, 1.545f, 0.30f };
+	const gfloat              to[3] = { 0.0f, 1.375f, 0.02f };
 	LrgSurfaceDropsComponent *wax;
 	LrgSurfaceDropsComponent *wool;
 
@@ -1136,7 +1175,19 @@ run_jackets (Stage *stage)
 		return 1;
 	stage_look (stage, from, to);
 	while (stage_step (stage))
-		;
+	{
+		if (stage->frame == 5 * 60)
+		{
+			guint i;
+
+			for (i = 0; i < 60 * 60; i++)
+				lrg_world3d_step (stage->world, 1.0f / 60.0f);
+		}
+		if (stage->frame > 1)
+			continue;
+		lrg_surface_drops_set_land (lrg_surface_drops_component_get_drops (wax), on_floor, NULL, NULL);
+		lrg_surface_drops_set_land (lrg_surface_drops_component_get_drops (wool), on_floor, NULL, NULL);
+	}
 	say (lrg_surface_drops_component_get_drops (wax));
 	say (lrg_surface_drops_component_get_drops (wool));
 	return 0;

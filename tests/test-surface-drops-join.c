@@ -336,7 +336,9 @@ test_sleeve (void)
 		else
 			lrg_surface_drops_add_film (skin, NULL, 0.0f, 0.00005, 0.0f);
 		all = turn == 1 ? 0.00024 * 0.01 : 0.00005 * 0.01;
-		for (i = 0; i < 60 * 4; i++)
+		/* cloth gives nothing off before it is seven tenths full: with 0.05 kg/(m2 s^1/2)
+		 * that takes (0.175 / 0.05)^2 = 12 s, and longer where beads cover only a part */
+		for (i = 0; i < 60 * (turn == 1 ? 40 : 4); i++)
 		{
 			lrg_surface_drops_advance (skin, 1.0 / 60.0);
 			lrg_surface_drops_advance (sleeve, 1.0 / 60.0);

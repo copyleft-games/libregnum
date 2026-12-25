@@ -15,7 +15,7 @@ environment:
 nodes:
   - name: Sun
     guid: d5000000-0000-4000-8000-000000000101
-    transform: {rotation: [-0.60, 0.75, 0]}
+    transform: {rotation: [-0.60, 0.35, 0]}
     visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 2.6}}
   - name: Camera
     guid: d5000000-0000-4000-8000-000000000102

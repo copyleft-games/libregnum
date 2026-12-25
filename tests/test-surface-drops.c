@@ -678,6 +678,82 @@ test_drink (void)
 	check_sum (d);
 }
 
+/* With no room for another drop two small ones become one: a surface that water does
+ * not wet has no film on it, however hard it rains. */
+static void
+test_crowd (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_plate (0.1f, 0.1f);
+	g_autoptr(LrgSurfaceDrops) d = lrg_surface_drops_new (mesh, NULL, 0.008f, 300, NULL);
+	const gfloat               down[3] = { 0.0f, -6.0f, 0.0f };
+	LrgSurfaceDropsTotals      t;
+	guint                      n;
+	guint                      i;
+
+	lrg_surface_drops_set_angles (d, 120.0, 90.0);
+	for (i = 0; i < 60 * 8; i++)
+	{
+		(void) lrg_surface_drops_add_rain (d, down, 50.0 / 3600.0, 1.0 / 60.0);
+		lrg_surface_drops_advance (d, 1.0 / 60.0);
+	}
+	lrg_surface_drops_get_totals (d, &t);
+	(void) lrg_surface_drops_get_drops (d, &n);
+	g_test_message ("%u drops with %.3f ml, %.3f ml of film", n, t.drops * 1e6, t.film * 1e6);
+	g_assert_cmpuint (n, >, 250);
+	g_assert_cmpfloat (t.film, <, 0.02 * t.drops);
+	check_sum (d);
+}
+
+/* Cloth that is full is wetted: what lies on it is a film and not a drop as wide as a
+ * plate; and where it hangs that gathers and drips. */
+static void
+test_full (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_plate (0.05f, 0.05f);
+	g_autoptr(LrgSurfaceDrops) d = new_drops (mesh, 0.006f, 36.0, 0.0);
+	const gfloat               at[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               up[3] = { 0.5f, 9.8f, 0.0f };
+	const LrgSurfaceDrop      *o;
+	LrgSurfaceDropsTotals      t;
+	guint                      n;
+	guint                      i;
+	guint                      k;
+
+	lrg_surface_drops_set_soaking (d, 1.1, 0.3);
+	lrg_surface_drops_add_film (d, NULL, 0.0f, 0.0004, 0.0f);
+	for (i = 0; i < 180; i++)
+	{
+		g_assert_true (i % 4 != 0 || lrg_surface_drops_add (d, at, 0.01f, 60e-9, NULL, 0.0f));
+		lrg_surface_drops_advance (d, 1.0 / 60.0);
+		o = lrg_surface_drops_get_drops (d, &n);
+		for (k = 0; k < n; k++)
+			g_assert_cmpfloat (o[k].radius, <, 0.02f);
+	}
+	lrg_surface_drops_get_totals (d, &t);
+	g_assert_cmpfloat (t.film, >, 0.9 * (t.film + t.drops));
+	/* turned over: a film a fifth of a millimetre thick does not all stay */
+	lrg_surface_drops_add_film (d, NULL, 0.0f, 0.0006, 0.0f);
+	lrg_surface_drops_set_gravity (d, up);
+	for (i = 0; i < 60 * 20; i++)
+	{
+		lrg_surface_drops_advance (d, 1.0 / 60.0);
+		o = lrg_surface_drops_get_falling (d, &n);
+		/* from an edge as Tate has it, 0.6 of 2 pi a^3; none larger than the largest
+		 * that hangs under a wetted ceiling at all, 19 a^3 (Padday and Pitt 1973) */
+		for (k = 0; k < n; k++)
+		{
+			const gdouble a3 = pow (0.0728 / (998.2 * 9.81), 1.5);
+
+			g_assert_cmpfloat (o[k].volume, >, 0.99 * 0.6 * 2.0 * G_PI * a3 * 0.99);
+			g_assert_cmpfloat (o[k].volume, <, 19.0 * a3);
+		}
+	}
+	lrg_surface_drops_get_totals (d, &t);
+	g_test_message ("%.2f ml dripped, %.2f ml are left on it", (t.left + t.falling) * 1e6, (t.film + t.drops) * 1e6);
+	g_assert_cmpfloat (t.left + t.falling, >, 1e-6);
+	check_sum (d);
+}
+
 static void
 test_dry (void)
 {
@@ -1139,6 +1215,8 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/shake", test_shake);
 	g_test_add_func ("/surface-drops/trail", test_trail);
 	g_test_add_func ("/surface-drops/drink", test_drink);
+	g_test_add_func ("/surface-drops/crowd", test_crowd);
+	g_test_add_func ("/surface-drops/full", test_full);
 	g_test_add_func ("/surface-drops/dry", test_dry);
 	g_test_add_func ("/surface-drops/rules", test_rules);
 	g_test_add_func ("/surface-drops/skin", test_skin);

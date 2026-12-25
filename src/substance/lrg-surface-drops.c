@@ -250,6 +250,8 @@ struct _LrgSurfaceDrops
 	Falling     *fall;
 	guint        n_fall;
 	guint32      numbers;
+	guint32      frames;       /* counted on their own: a serial number may go up by several */
+	gboolean     moving_on;    /* the drops are gone through one by one */
 
 	GArray      *rules;
 	gfloat       gravity[3];
@@ -1070,10 +1072,16 @@ wet_at (LrgSurfaceDrops *self,
         gdouble          volume,
         gdouble          stain)
 {
-	guint k;
+	const guint32 *t = &self->tris[d->tri * 3];
+	const gdouble  x = d->b[0];
+	const gdouble  y = d->b[1];
+	const gdouble  z = MAX (1.0 - x - y, 0.0);
+	const gdouble  all = x + y + z;
 
-	for (k = 0; k < 3; k++)
-		wet (self, self->tris[d->tri * 3 + k], volume * d->b[k], stain * d->b[k], 0.0f);
+	/* all of it, though the three shares are rounded */
+	wet (self, t[0], volume * x / all, stain * x / all, 0.0f);
+	wet (self, t[1], volume * y / all, stain * y / all, 0.0f);
+	wet (self, t[2], volume * z / all, stain * z / all, 0.0f);
 }
 
 static gdouble
@@ -1269,6 +1277,8 @@ find_common (LrgSurfaceDrops *self)
 	return self->n < self->max ? (gint) self->n++ : -1;
 }
 
+static gboolean make_room (LrgSurfaceDrops *self);
+
 /* A new drop, or film where there is no room for one.  Returns it, or -1. */
 static gint
 put (LrgSurfaceDrops *self,
@@ -1291,6 +1301,8 @@ put (LrgSurfaceDrops *self,
 		return -1;
 	}
 	i = find_common (self);
+	if (i < 0 && !self->moving_on && make_room (self))
+		i = find_common (self);
 	if (i < 0)
 	{
 		wet_at (self, &d, volume, stain);
@@ -1840,6 +1852,62 @@ merge (LrgSurfaceDrops *self,
 	return merge_into (self, a, b, all, share);
 }
 
+/* All places are taken: one of the smallest goes into the drop next to it, as it
+ * would when the next rain hits it.  What is new must not lie as a film where
+ * nothing but drops can be.  Not while a drop moves on: it may be that one. */
+static gboolean
+make_room (LrgSurfaceDrops *self)
+{
+	guint tries;
+
+	for (tries = 0; tries < 4; tries++)
+	{
+		gint   least = -1;
+		gint   next = -1;
+		gfloat best = 1e-4f;      /* m2: no further than a centimetre */
+		gint   x;
+		gint   y;
+		gint   z;
+		guint  i;
+
+		for (i = 0; i < 24; i++)
+		{
+			const gint j = (gint) MIN ((guint) (roll (self) * self->n), self->n - 1);
+
+			if (!self->drops[j].dead && (least < 0 || self->drops[j].volume < self->drops[least].volume))
+				least = j;
+		}
+		if (least < 0)
+			return FALSE;
+		for (z = -2; z <= 2; z++)
+			for (y = -2; y <= 2; y++)
+				for (x = -2; x <= 2; x++)
+				{
+					const Drop  *d = &self->drops[least];
+					const gfloat p[3] = { d->r[0] + (gfloat) x * 2.0f * COMMON, d->r[1] + (gfloat) y * 2.0f * COMMON, d->r[2] + (gfloat) z * 2.0f * COMMON };
+					gint         j;
+
+					for (j = self->grid[cell_of (p)]; j >= 0; j = self->drops[j].next)
+					{
+						const Drop  *o = &self->drops[j];
+						const gfloat w[3] = { o->r[0] - d->r[0], o->r[1] - d->r[1], o->r[2] - d->r[2] };
+
+						if (j != least && !o->dead && DOT (w, w) < best && DOT (o->rn, d->rn) > 0.2f)
+						{
+							best = DOT (w, w);
+							next = j;
+						}
+					}
+				}
+		if (next >= 0)
+		{
+			(void) merge (self, least, next);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 static void
 look_around (LrgSurfaceDrops *self,
              gint             i)
@@ -1966,6 +2034,28 @@ sweep (LrgSurfaceDrops *self,
  * A step of a drop
  * ========================================================================== */
 
+/* A drop that lies as flat as this is none any more: the thing under it is wetted,
+ * as cloth that is full.  It becomes film where it lies. */
+static void
+melt (LrgSurfaceDrops *self,
+      gint             i)
+{
+	const guint parts = 16;
+	const Drop  d = self->drops[i];
+	guint       k;
+
+	for (k = 0; k < parts; k++)
+	{
+		const gfloat r = d.radius * sqrtf (((gfloat) k + 0.5f) / (gfloat) parts);
+		const gfloat a = 2.39996f * (gfloat) k;
+		Drop         to = d;
+
+		(void) walk (self, &to, r * cosf (a), r * sinf (a));
+		wet_at (self, &to, (d.volume + d.shed) / parts, (d.stain + d.shed_stain) / parts);
+	}
+	kill_drop (self, i);
+}
+
 static void
 step_drop (LrgSurfaceDrops *self,
            gint             i,
@@ -1987,6 +2077,11 @@ step_drop (LrgSurfaceDrops *self,
 	frame_once (self, d);
 	l = length_here (self, d);
 	settle_shape (self, d, l, FALSE);
+	if (d->angle < NEAR_ANGLE && d->radius > COMMON && angle_at (self, self->advancing, d->tri, d->b) < 2.0 * NEAR_ANGLE)
+	{
+		melt (self, i);
+		return;
+	}
 	/* who grows meets others */
 	if (d->radius > 1.005f * d->seen)
 		d->fresh = 1;
@@ -2290,7 +2385,12 @@ step_film (LrgSurfaceDrops *self,
 		a = self->advancing[i];
 		r = MIN (self->receding[i], a);
 		if (self->capacity > 0.0)
-			r *= 1.0 - CLAMP (self->soaked[i] / self->capacity, 0.0, 1.0);
+		{
+			const gdouble full = CLAMP (self->soaked[i] / self->capacity, 0.0, 1.0);
+
+			r *= 1.0 - full;
+			a *= 1.0 - 0.9 * full;
+		}
 
 		/* A film lower than a puddle would be has holes that grow, from specks
 		 * of dust and from where it is dry already, as fast as de Gennes 1985
@@ -2390,7 +2490,30 @@ step_film (LrgSurfaceDrops *self,
 				}
 			}
 		}
-		if (self->film[i] < LEAST_DROP || a < NEAR_ANGLE)
+		if (a < NEAR_ANGLE)
+		{
+			/* What wets makes no beads, but it drips where it gathers: from below,
+			 * and from a lower edge.  It hangs from a width of twice the capillary
+			 * length: Tate 1864, and 0.6 of that falls (Harkins and Brown 1919).  That
+			 * much over one point has more round it: a guess for what drips from a
+			 * smooth ceiling, where up to 19 lengths cubed can hang. */
+			const gdouble pull = sqrt (DOT (g, g));
+			const gdouble length = pull > 0.01 ? sqrt (self->sigma / (self->rho * pull)) : 0.0;
+			const gdouble most = 2.0 * G_PI * length * length * length;
+			const gdouble there = MIN (self->film[i], self->film[i] + self->change[i]);
+
+			if (length > 0.0 && there > most && (on < -0.1 * pull || self->rim[i]))
+			{
+				const gdouble drips = 0.6 * most;
+				const gdouble dirt = self->stain[i] * drips / self->film[i];
+
+				self->change[i] -= drips;
+				self->change_stain[i] -= dirt;
+				fall_off (self, q->p, q->v, drips, dirt);
+			}
+			continue;
+		}
+		if (self->film[i] < LEAST_DROP)
 			continue;
 		{
 			const gdouble gap = self->gap[i];
@@ -3002,7 +3125,7 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 			continue;
 		d->age += (gfloat) dt;
 		/* one that rests, and is far from giving way, is looked at now and then */
-		d->dozes = self->calm && !d->moves && !d->fresh && !d->edge && d->lean < EASY && d->age > 0.5f && (d->number + self->serial) % DOZE != 0;
+		d->dozes = self->calm && !d->moves && !d->fresh && !d->edge && d->lean < EASY && d->age > 0.5f && fabsf ((gfloat) d->volume - d->made_volume) < 0.02f * d->made_volume && (d->number + self->frames) % DOZE != 0;
 		if (d->dozes)
 			continue;
 		frame_once (self, d);
@@ -3016,7 +3139,7 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 			d->acc[k] = a + (d->acc[k] - a) * keep;
 		}
 		/* the wind does not change as fast as frames come */
-		if (self->wind != NULL && ((d->number + self->serial) % 4 == 0 || d->age <= (gfloat) dt))
+		if (self->wind != NULL && ((d->number + self->frames) % 4 == 0 || d->age <= (gfloat) dt))
 		{
 			self->wind (d->p, d->wind, self->wind_data);
 			if (!is_sane (d->wind, 3))
@@ -3037,10 +3160,12 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 			if (!self->drops[i].dead && self->drops[i].radius > COMMON)
 				g_array_append_vals (self->large, &i, 1);
 		n = self->n;
+		self->moving_on = TRUE;
 		for (i = 0; i < n; i++)
 			/* those at rest once a frame */
 			if (!self->drops[i].dead && ((s == 0 && !self->drops[i].dozes) || self->drops[i].moves || self->drops[i].fresh))
 				step_drop (self, (gint) i, self->drops[i].moves ? h : self->calm ? dt * DOZE : dt);
+		self->moving_on = FALSE;
 		/* the film has less haste than the fastest drop */
 		if (s * films / steps != (s + 1) * films / steps)
 		{
@@ -3054,6 +3179,7 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 	self->fresh_pose = FALSE;
 	follow (self, dt);
 	self->serial++;
+	self->frames++;
 }
 
 /* ==========================================================================
