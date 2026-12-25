@@ -822,6 +822,7 @@ lrg_weight_set_wetness (LrgWeight *self,
 	p = get_part (self, part);
 	if (p == NULL || p->layers == NULL)
 		return;
+	follow_materials (self);
 	work_out (p);
 	set_number (self, p, &p->water, wetness * p->dry);
 }

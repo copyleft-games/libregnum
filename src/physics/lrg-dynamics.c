@@ -1263,6 +1263,50 @@ mix_materials (LrgDynamicsWorld *self,
 	m->restitution = MAX (ea, eb);
 }
 
+/* What is left of a motion when all of it is gone: numbers so small that processors need
+ * a hundred times as long for each of them.  A heap at rest cost twice its time. */
+#define STILL (1.0e-15f)
+
+static void
+quiet3 (gfloat *v)
+{
+	guint k;
+
+	for (k = 0; k < 3u; k++)
+		if (fabsf (v[k]) < STILL)
+			v[k] = 0.0f;
+}
+
+static void
+quiet_down (LrgDynamicsWorld *self)
+{
+	guint i;
+	guint q;
+
+	for (i = 0; i < self->n_slots; i++)
+	{
+		DynBody *body = &self->bodies[i];
+
+		if (!body->used || !body_dynamic (body) || body->sleeping)
+			continue;
+		quiet3 (body->sb.linear_velocity);
+		quiet3 (body->sb.angular_velocity);
+	}
+	for (i = 0; i < self->manifolds->len; i++)
+	{
+		LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, i);
+
+		for (q = 0; q < m->n_points; q++)
+			if (m->points[q].normal_impulse < STILL)
+				m->points[q].normal_impulse = 0.0f;
+		for (q = 0; q < 2u; q++)
+			if (fabsf (m->tangent_impulse[q]) < STILL)
+				m->tangent_impulse[q] = 0.0f;
+		if (fabsf (m->twist_impulse) < STILL)
+			m->twist_impulse = 0.0f;
+	}
+}
+
 /* What the pair function says of a manifold for this substep. */
 static void
 apply_pair (LrgDynamicsWorld *self,
@@ -3333,7 +3377,8 @@ bear_heavy (LrgDynamicsWorld *self,
 		DynBody *body = &self->bodies[i];
 		Bearer   one;
 
-		if (ROW (i)->level == 0u || !(ROW (i)->load > self->bear_ratio * body->mass))
+		/* who sleeps is not solved, and would keep the speed it is given here */
+		if (ROW (i)->level == 0u || body->sleeping || !(ROW (i)->load > self->bear_ratio * body->mass))
 			continue;
 		one.slot = i;
 		one.scale = self->bear_ratio * body->mass / ROW (i)->load;
@@ -3500,6 +3545,9 @@ substep (LrgDynamicsWorld *self,
 				                       g_array_index (ends, LrgSolverBody *, 2u * i + 1u), dt);
 		}
 	}
+
+	if (self->pair_func != NULL || self->bearing > 0)
+		quiet_down (self);
 
 	/* Whether a contact slides or holds decides on its friction next time. */
 	if (self->pair_func != NULL)

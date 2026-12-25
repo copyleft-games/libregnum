@@ -717,7 +717,22 @@ lrg_weight_link_update (LrgWeightLink         *self,
 		filling->pace = rules->moving_speed;
 		filling->kind = way;
 		filling->grip = lrg_det_sin (MIN (rest, 89.0) * G_PI / 180.0) / lrg_det_cos (MIN (rest, 89.0) * G_PI / 180.0);
-		look (filling);
+		{
+			const gdouble before = filling->mass;
+
+			look (filling);
+			/* what is poured in is as fast as it came and slows the rest down */
+			if (how == LRG_DYNAMICS_MASS_JOINS && velocity != NULL && filling->started && before > 0.0 && filling->mass > before)
+				for (k = 0; k < 3; k++)
+				{
+					const gfloat by = (gfloat) ((filling->mass - before) / filling->mass) * (velocity[k] - filling->velocity[k]);
+					guint        row;
+
+					filling->velocity[k] += by;
+					for (row = 0; row < 2; row++)
+						filling->flow[row] += by * filling->rows[row][k];
+				}
+		}
 		ride (filling, self->body, filling->mass);
 		/* the world does not see it in the mass of the body, so what sleeps has to
 		 * be told that it is fuller or emptier now */
