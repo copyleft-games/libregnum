@@ -141,6 +141,8 @@ furnish (LrgWorld3D *world)
 | =air-charge3d= | =lit=: its fuse burns, for =fuse= seconds | =lrg_air_charge_component_detonate()= |
 | =air-pane3d= | =broken= | =lrg_air_pane_component_break()= |
 
+Vents, tanks and sources stop when the component or its entity is switched off (=enabled=, =active=), with the next step of the air: a tank is shut and keeps what is left in it. Switched on again they go on.
+
 A supply or an exhaust joins its room with the outside however far that is, as its duct would. A =through= joins the air before it with that =depth= metres behind it.
 
 ** Looking at it

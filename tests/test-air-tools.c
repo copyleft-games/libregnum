@@ -220,6 +220,100 @@ test_tank (void)
 	g_assert_cmpfloat (now.content[LRG_AIR_OXYGEN], >, 0.0f);
 }
 
+/* What is switched off, itself or by an entity over it, stops, and goes on when it is
+ * switched on again. */
+static void
+test_off (void)
+{
+	const gchar          *more =
+		"  - name: Bottle\n    transform: {location: [1, 0.5, 3]}\n"
+		"    components:\n      - {type: air-tank3d, props: {gas: helium, volume: 0.05, pressure: 5.0e+6, hole: 0.002, open: true}}\n"
+		"  - name: Vent\n    transform: {location: [0.0, 1.25, 2], rotation: [0, -1.5708, 0]}\n"
+		"    components:\n      - {type: air-vent3d, props: {kind: fan, flow: 0.3}}\n"
+		"  - name: People\n    transform: {location: [2, 1.2, 1]}\n"
+		"    components:\n      - {type: air-source3d, props: {species: tracer, rate: 1}}\n";
+	static const struct { const gchar *name; GType (*type) (void); } things[] = {
+		{ "Bottle", lrg_air_tank_component_get_type }, { "Vent", lrg_air_vent_component_get_type },
+		{ "People", lrg_air_source_component_get_type }
+	};
+	const gfloat          front[3] = { 0.6f, 1.25f, 2.0f };
+	guint                 way;
+
+	/* the component, its entity, an entity over that */
+	for (way = 0; way < 3; way++)
+	{
+		g_autoptr(LrgWorld3D)  world = make_level ("quality: low, smoke: false", more);
+		g_autoptr(LrgEntity3D) over = lrg_entity3d_new ();
+		LrgAirTankComponent   *tank = part (world, "Bottle", LRG_TYPE_AIR_TANK_COMPONENT);
+		LrgAirSample           full;
+		LrgAirSample           now;
+		gdouble                traced;
+		guint                  on;
+		guint                  i;
+
+		lrg_world3d_add_entity (world, over);
+		for (i = 0; way == 2 && i < G_N_ELEMENTS (things); i++)
+			g_assert_true (lrg_entity3d_set_parent (lrg_world3d_find_by_name (world, things[i].name), over, TRUE));
+		run (world, 30);
+		g_assert_cmpfloat (air_at (world, front).velocity[0], >, 2.0f);
+		for (on = 0; on < 2; on++)
+		{
+			for (i = 0; i < G_N_ELEMENTS (things); i++)
+			{
+				LrgComponent *c = part (world, things[i].name, things[i].type ());
+
+				if (way == 0)
+					lrg_component_set_enabled (c, on);
+				else
+					lrg_entity3d_set_active (way == 1 ? lrg_component_get_entity (c) : over, on);
+			}
+			run (world, 2);
+			(void) lrg_air_tank_component_get_content (tank, &full);
+			traced = air_at (world, first_room).content[LRG_AIR_TRACER];
+			g_assert_cmpfloat (traced, >, 0.0);
+			run (world, 60);
+			g_assert_cmpfloat (lrg_air_tank_component_get_content (tank, &now) > 0.0, ==, on);
+			g_assert_cmpfloat (now.pressure < full.pressure, ==, on);
+			g_assert_cmpfloat (now.pressure, >, 4e6);
+			g_assert_cmpfloat (air_at (world, front).velocity[0] > 2.0f, ==, on);
+			if (on)
+				g_assert_cmpfloat (air_at (world, first_room).content[LRG_AIR_TRACER], >, traced);
+			else
+				g_assert_cmpfloat (air_at (world, first_room).content[LRG_AIR_TRACER], <=, traced * 1.0001);
+		}
+	}
+}
+
+/* A thing that finds another air while the old one is still there leaves nothing
+ * behind in that. */
+static void
+test_other_air (void)
+{
+	g_autoptr(LrgWorld3D)          world = make_level ("quality: low, smoke: false",
+		"  - name: Vent\n    transform: {location: [0.0, 1.25, 2], rotation: [0, -1.5708, 0]}\n"
+		"    components:\n      - {type: air-vent3d, props: {kind: fan, flow: 0.3}}\n");
+	g_autoptr(LrgAirFlowComponent) old = NULL;
+	g_autoptr(LrgAirFlow)          flow = g_object_ref (flow_of (world));
+	LrgAirFlowComponent           *other = lrg_air_flow_component_new ();
+	LrgEntity3D                   *entity = lrg_entity3d_new ();
+	const gfloat                   front[3] = { 0.6f, 1.25f, 2.0f };
+	gfloat                         wind[3];
+
+	run (world, 10);
+	lrg_air_flow_get_velocity (front, wind, flow);
+	g_assert_cmpfloat (wind[0], >, 2.0f);
+	old = g_object_ref (lrg_air_component_get_flow_component (lrg_air_component_find (world)));
+	g_object_set (other, "size-x", 14.0f, "size-y", 6.0f, "size-z", 10.0f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (other));
+	lrg_world3d_add_entity (world, entity);
+	lrg_component_set_enabled (LRG_COMPONENT (old), FALSE);
+	/* a thing that finds no air looks again after half a second */
+	run (world, 60);
+	lrg_air_flow_step (flow, 0.0);
+	lrg_air_flow_get_velocity (front, wind, flow);
+	g_assert_cmpfloat (fabsf (wind[0]), <, 0.2f);
+}
+
 /* People who breathe, and the room after a quarter of an hour. */
 static void
 test_source (void)
@@ -1422,6 +1516,8 @@ main (int   argc,
 	g_test_add_func ("/air-tools/two-worlds", test_two_worlds);
 	g_test_add_func ("/air-tools/jitter", test_jitter);
 	g_test_add_func ("/air-tools/silence", test_silence);
+	g_test_add_func ("/air-tools/off", test_off);
+	g_test_add_func ("/air-tools/other-air", test_other_air);
 	g_test_add_func ("/air-tools/hostile", test_hostile);
 	return g_test_run ();
 }
