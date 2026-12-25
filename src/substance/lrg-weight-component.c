@@ -479,6 +479,7 @@ tell_sound (LrgWeightComponent *self)
 	if (made == NULL)
 		return;
 	_lrg_made_of_fill_impact (made, &stuff);
+	stuff.into_boards = lrg_substance_part_get_setting (G_OBJECT (entity_of (self)), "impacts", "into-boards");
 	lrg_impact_init (&impact, LRG_IMPACT_BODY_BLOCK, stuff.nearest, LRG_IMPACT_MATERIAL_CONCRETE);
 	impact.mass = MAX (lrg_dynamics_world_get_mass (lrg_world3d_get_physics (self->world), self->body), 0.0f);
 	_lrg_impact_shape (&impact, &stuff);

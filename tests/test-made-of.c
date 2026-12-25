@@ -713,6 +713,7 @@ test_blows (void)
 {
 	const gchar *on = "materials: {weight: on, impacts: on}";
 	const Heard  wardrobe = drop (on, "pine 18 mm", 1.0, 1.8, 0.5, 0.3, NULL);
+	const Heard  loud = drop ("materials: {weight: on, impacts: {on: on, into-boards: 0.016}}", "pine 18 mm", 1.0, 1.8, 0.5, 0.3, NULL);
 	const Heard  locker = drop (on, "mild-steel 1 mm", 1.0, 1.8, 0.5, 0.3, NULL);
 	const Heard  pillow = drop (on, "cotton 1 mm, wool", 0.5, 0.2, 0.5, 0.3, NULL);
 	const Heard  odd[3] = { drop (on, "pine 1 mm", 0.01, 0.01, 0.01, 0.3, NULL), drop (on, "lead", 4.0, 4.0, 4.0, 0.3, NULL), drop (on, "down", 0.4, 0.4, 0.4, 0.3, NULL) };
@@ -725,6 +726,9 @@ test_blows (void)
 	g_assert_cmpfloat (20.0 * log10 (wardrobe.peak / 2e-5), >, 105.0);
 	g_assert_cmpfloat (20.0 * log10 (wardrobe.peak / 2e-5), <, 130.0);
 	g_assert_cmpfloat (wardrobe.energy, <, 0.01 * energy);
+	/* four times as much into its boards is no less than twice as much heard */
+	g_assert_cmpfloat (loud.energy, >, 2.0 * wardrobe.energy);
+	g_assert_cmpfloat (loud.energy, <, 5.0 * wardrobe.energy);
 	g_assert_cmpfloat (20.0 * log10 (locker.peak / 2e-5), >, 100.0);
 	g_assert_cmpfloat (pillow.peak, <, 0.1 * wardrobe.peak);
 	for (i = 0; i < 3; i++)

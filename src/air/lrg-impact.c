@@ -750,12 +750,6 @@ add_notes (const gfloat *force,
 /* Notes of one kind of blow at most: those of the three kinds of boards of a box. */
 #define BOARD_NOTES (24u)
 #define MAX_NOTES   (3u * BOARD_NOTES)
-/* Share of what a blow leaves in a box that makes its boards swing; the rest crushes edges
- * and rubs in joints.  A guess, so that a light box is at the upper end of what machines
- * send out of a blow, 1e-8 to 1e-3 of its energy (Cuschieri and Richards, On the
- * prediction of impact noise IV, J. Sound Vib. 86, 1983). */
-#define INTO_BOARDS (0.004)
-
 /* The boards of a box, held at their edges: their lowest notes up to @highest Hz
  * (Leissa 1969), each as loud as Wallace (1972) has it.  They are driven through the
  * edges, all of them. */
@@ -1036,7 +1030,7 @@ add_contact (const Blow *self,
 	if (k == n_notes)
 		return;                      /* none that can be heard */
 	add_notes (slow, n_out, notes, n_notes,
-	           energy_left (impulse, mass_at_end (self), bounce) * (self->own != NULL && self->own->wall > 0.0 ? INTO_BOARDS : 1.0), out + at, n - at);
+	           energy_left (impulse, mass_at_end (self), bounce) * (self->own != NULL && self->own->wall > 0.0 ? CLAMP (self->own->into_boards, 0.0, 1.0) : 1.0), out + at, n - at);
 }
 
 /* The notes of a panel between its supports, driven by all blows on it: only

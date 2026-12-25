@@ -31,6 +31,7 @@ typedef struct
 	gdouble           bends;         /* N m of the same */
 	gdouble           wall;          /* m, of what is hollow; 0: solid */
 	gdouble           side[3];       /* m, the longest first; 0: not known */
+	gdouble           into_boards;   /* share of a blow on a box that makes its boards swing */
 } ImpactStuff;
 
 /* Makes of @impact what a body of @stuff is: a box of boards, a plate, a bar or a lump. */
