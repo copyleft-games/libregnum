@@ -915,6 +915,7 @@
 #include "editor/ui/lrg-editor-air-panel.h"
 #include "editor/ui/lrg-editor-materials-panel.h"
 #include "editor/ui/lrg-editor-weight-panel.h"
+#include "editor/ui/lrg-editor-bench-panel.h"
 #include "editor/ui/data/lrg-editor-pixel-editor.h"
 #include "editor/ui/lrg-editor-mixer-panel.h"
 #include "editor/ui/lrg-editor-debug-panel.h"

@@ -29,6 +29,7 @@
 #include "lrg-editor-weight-panel.h"
 #include "lrg-editor-app-private.h"
 #include "lrg-editor-console-panel.h"
+#include "lrg-editor-bench-panel.h"
 #include "../lrg-project.h"
 #include "../../core/lrg-engine.h"
 #include "../../level/lrg-level-instantiate.h"
@@ -403,6 +404,16 @@ on_chip (LrgWidget *chip,
 		}
 }
 
+static void
+on_all_switches (LrgWidget *chip,
+                 gpointer   user_data)
+{
+	LrgEditorWeightPanel *self = user_data;
+
+	if (self->app != NULL)
+		editor_bench_panel_open (self->app, LRG_EDITOR_BENCH_PAGE_SWITCHES, NULL);
+}
+
 /* ==========================================================================
  * Widget
  * ========================================================================== */
@@ -583,6 +594,8 @@ lrg_editor_weight_panel_init (LrgEditorWeightPanel *self)
 			self->chips[which][i] = editor_chip_new (name, LRG_ICON_NONE, switches[i].label, on_chip, self);
 			add_to (LRG_CONTAINER (self->bars[which]), self->chips[which][i]);
 		}
+		if (which == 0)
+			add_to (LRG_CONTAINER (self->bars[which]), editor_chip_new ("weight-all-switches", LRG_ICON_GEAR, "All Switches", on_all_switches, self));
 		add_to (c, self->bars[which]);
 	}
 	self->table = lrg_table_new ();
