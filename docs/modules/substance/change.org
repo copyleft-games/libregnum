@@ -1,0 +1,94 @@
+* One material becomes another
+:PROPERTIES:
+:CUSTOM_ID: substance-change
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance > Change
+#+end_quote
+
+Dough becomes bread, wet concrete stone, clay brick, soft steel hard and then tough, sugar caramel, ore iron and slag; and burnt, cracked, burst or brittle when it is done wrong. A rule is a file. Since 0.36.
+
+** A rule
+:PROPERTIES:
+:CUSTOM_ID: substance-change-rule
+:END:
+#+begin_src yaml
+type: change
+name: pudding
+starts-as: milk
+water: 6.0                    # kg by kg of what is dry in it
+phases:                       # what it may be made of on the way, with its numbers
+  milk:    { density: 130, heat-capacity: 1500, conductivity: 0.2, stiffness: 10 }
+  pudding: { density: 130, heat-capacity: 1500, conductivity: 0.2, stiffness: 4000, becomes: pudding }
+  burnt:   { density: 130, heat-capacity: 1000, conductivity: 0.1, stiffness: 1.0e6 }
+steps:                        # from one to another, each by a law
+  - { from: milk, to: pudding, law: arrhenius, rate: 0.01, at: 358, energy: 200000 }
+  - { from: pudding, to: burnt, law: arrhenius, rate: 0.002, at: 430, energy: 120000, most-water: 0.3 }
+#+end_src
+
+A number may be a curve: ={ by: temperature, points: [[300, 1.0], [900, 0.2]] }=, or by =water= or =ripeness=. =becomes= names the material in the library that it is then; numbers it does not have are asked there.
+
+| Law | Numbers | What it says |
+|-----+---------+--------------|
+| =arrhenius= | =rate= (1/s) at the temperature =at=, or =factor=; =energy= (J/mol), =order= 1 or 2, =waits=, =needs-water=, =most-water= | heat and time; order 2 is the maturity law of concrete |
+| =above= | =at=, =seconds=, =heat= | melting, and all that begins at a temperature |
+| =nose= | =times=: rows of kelvin, seconds until it begins, until it is done | a diagram of time and temperature |
+| =cooling= | =at=, =per-kelvin= | martensite: by how cold it gets, at once |
+| =mixing=, =pressing=, =drying= | =energy=; =at=, =seconds=; =at=, =seconds=, =wets= | kneading, pressing, having less water than so much |
+| =tempering= | =constant= | for =ripens=: Hollomon and Jaffe |
+
+Each step may take or give =heat= (J/kg, below 0: given), =water= (below 0: bound) and =gas=, and make a second phase (=also=, =also-share=): slag beside iron. =flaws= name ways to go wrong: =strain= (it is pulled apart by its own heat, shrinking or swelling) and =steam= (it boils faster than it lets steam out). =tints= are the colours heat leaves on it.
+
+The rules that come along are in =data/changes=: =bread=, =concrete=, =brick=, =steel=, =caramel=, =iron=. Their comments say what is from where, and what is a guess.
+
+** A thing that changes
+:PROPERTIES:
+:CUSTOM_ID: substance-changing
+:END:
+=LrgChanging= is cut into cells from its surface to its middle. Heat goes through it, water moves and dries, and each cell changes for itself: a crust round a crumb, a hard edge on a soft core.
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgChange)   rule = lrg_change_new_from_file ("../data/changes/steel.change.yaml", NULL);
+	g_autoptr(LrgChanging) blade = lrg_changing_new (rule, LRG_CHANGING_PLATE, 0.003, 6);
+	g_autoptr(LrgSection)  strip = NULL;
+	LrgChangeAround        around;
+
+	lrg_change_around_init (&around);
+	around.temperature = 1100.0;                    /* a forge */
+	around.film = 100.0;
+	lrg_changing_step (blade, &around, 900.0);
+	around.temperature = 320.0;                     /* oil */
+	around.film = 1500.0;
+	lrg_changing_step (blade, &around, 30.0);
+	g_assert_cmpstr (lrg_changing_get_name (blade, 1.0), ==, "martensite");
+	strip = lrg_changing_make_section (blade, 0.03);
+	lrg_section_bend (strip, 5.0, 0.0, NULL);       /* round something of 40 cm: it snaps */
+	g_assert_cmpfloat (lrg_section_get_broken (strip), >, 0.5);
+	return 0;
+}
+#+end_src
+
+=examples/making --scene blade= hardens and tempers one, and then bends three.
+
+=lrg_changing_ask()=, =lrg_changing_get_stuff()= and =lrg_changing_make_section()= give what it is now to everything else: joints, layers, bending. =lrg_changing_get_flaw()=, =lrg_changing_get_stress()=, =lrg_changing_get_color()= tell what one would look for. Mass and heat are kept: what is not in it any more is in =lrg_changing_get_given()=, for the air of a room.
+
+Time may be given in any pieces, a sixtieth of a second or a month; it is cut up as finely as it takes, in 4000 steps at most.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: substance-change3d
+:END:
+=change3d= (=LrgChangeComponent=) has =rule-path=, =shape= (0 plate, 1 layer, 2 bar, 3 ball), =size=, =cells=, =temperature= (0: that of =air-flow3d= where it is), =film= (10 in air, 1000 in oil, 5000 in water), =emissivity=, =vapour=, =mixing=, =press= and =time-scale=. It colours the mesh renderer of its entity and makes it glow, tells =became= when most of it is another material, and is saved.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: substance-change-limits
+:END:
+- One way in: from the surface to the middle. A loaf has no top and no bottom.
+- Its size stays; dough does not rise, a drying pot shrinks only in the strains that crack it.
+- What it gives (heat, vapour, gas) is told, not yet put into the air of the level.
+- A layer that melts does not flow off; =LrgLiquid= is for that.
+- The heat a step takes is the same at any temperature.

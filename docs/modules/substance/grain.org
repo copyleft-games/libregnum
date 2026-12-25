@@ -1,0 +1,116 @@
+* Grain and layers
+:PROPERTIES:
+:CUSTOM_ID: substance-grain
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance > Grain and layers
+#+end_quote
+
+What is not the same every way (wood, carbon fibre, cloth), and what is made of others (plywood, reinforced concrete, laminated glass, padded cloth, insulated walls). Since 0.36. Part of [[file:../../epics/materials.org][the Materials epic]]; beside it: [[file:joints.org][joints]], [[file:straps.org][straps]], [[file:change.org][change]], [[file:extend.org][adding your own]].
+
+** Numbers by name: LrgStuff
+:PROPERTIES:
+:CUSTOM_ID: substance-stuff
+:END:
+Everything here asks an =LrgStuff= for numbers by the [[file:../../epics/materials.org::#materials-names][common names]], and never knows which material it is. It is a material in a state: warm, wet, and with some of its surface gone.
+
+- =lrg_stuff_new_asking()= takes any function of the shape =LrgSubstanceAskFunc=: =lrg_stuff_new_asking (lrg_substance_ask, substance, g_object_unref)= once a game has an =LrgSubstance=
+- =lrg_stuff_new()= and =lrg_stuff_set_number()= make one by hand; a number that is set wins over that of the material
+- =lrg_stuff_set_finder()= says where the names in files and levels are looked up; =lrg_stuff_find()= asks it
+- =lrg_stuff_set_condition_reader()= says who knows what a thing in a level has been through (temperature, wetness, loss); joints ask it once a second
+- =lrg_stuff_ask()= gives NaN for what nobody knows, =lrg_stuff_ask_or()= something else instead
+
+Names that are asked for beside those of the table: =grain-stiffness= (stiffness across by that along), =shear-stiffness=, =strength-scatter= (Weibull's modulus of threads), =strength-by-decade= (share of its strength something loses for each ten times longer it is loaded). Without them a guess is taken; the header of each function says which.
+
+** Grain
+:PROPERTIES:
+:CUSTOM_ID: substance-grain-rules
+:END:
+=LrgGrain= has the nine numbers of something with a grain (=lrg_grain_read()= asks for them).
+
+| Function | Rule |
+|----------+------|
+| =lrg_grain_hankinson()= | strength at an angle, P Q / (P sin^n + Q cos^n) (Hankinson 1921) |
+| =lrg_grain_get_stiffness()= | 1/E = cos^4/E1 + (1/G - 2v/E1) sin^2 cos^2 + sin^4/E2 |
+| =lrg_grain_get_load()= | how much of its strength three stresses use (Tsai and Hill), and whether it would tear across, split or shear |
+| =lrg_grain_get_strength()= | the same for one load at an angle |
+| =lrg_grain_get_crack()= | which way a crack runs on: along the grain of wood, straight on in steel (Buczek and Herakovich 1985) |
+
+** Layers
+:PROPERTIES:
+:CUSTOM_ID: substance-layers
+:END:
+A composite is a list of layers in a file:
+
+#+begin_src yaml
+type: material
+name: plywood-9
+layers:
+  - { of: birch, thickness: 0.003 }
+  - { of: birch, thickness: 0.003, angle: 90 }
+  - { of: birch, thickness: 0.003 }
+density: 680          # measured: wins over what is worked out
+#+end_src
+
+#+begin_src yaml
+type: material
+name: slab
+layers:
+  - { of: concrete, thickness: 0.2 }
+bars:
+  - { of: rebar, diameter: 0.012, spacing: 0.15, height: 0.03 }
+#+end_src
+
+=fibres: { of: e-glass, in: epoxy, share: 0.55 }= is something with fibres in it. =LrgLaminate= (=lrg_laminate_new_from_file()=, or =lrg_laminate_add_layer()= and the like) works out the whole and answers to the same names as any material (=lrg_laminate_ask()=); =lrg_laminate_get_stuff()= makes it one, which may be a layer itself.
+
+#+begin_src c :snippet run
+static LrgStuff *
+find (const gchar *name, gpointer data)
+{
+	LrgStuff *pine = lrg_stuff_new ();
+
+	lrg_stuff_set_number (pine, "stiffness", 11e9);
+	lrg_stuff_set_number (pine, "grain-ratio", 0.05);
+	lrg_stuff_set_number (pine, "grain-stiffness", 0.034);
+	lrg_stuff_set_number (pine, "tensile-strength", 50e6);
+	return pine;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgLaminate) board = lrg_laminate_new_from_data ("type: material\nlayers:\n  - { of: pine, thickness: 0.003 }\n"
+	                                                           "  - { of: pine, thickness: 0.003, angle: 90 }\n  - { of: pine, thickness: 0.003 }\n",
+	                                                           -1, find, NULL, NULL);
+
+	/* two layers along, one across: stiffer when it is bent than when it is pulled */
+	g_assert_cmpfloat (lrg_laminate_ask (board, "stiffness", 293.0, 0.0, 0.0), <, 7.6e9);
+	g_assert_cmpfloat (lrg_laminate_ask (board, "bending-stiffness", 293.0, 0.0, 0.0), >, 10e9);
+	return 0;
+}
+#+end_src
+
+| What | How |
+|------+-----|
+| =stiffness=, =poisson-ratio=, =shear-stiffness=, =grain-stiffness=, =bending-stiffness=, =expansion= | classical lamination theory |
+| =tensile-strength= and the like | loaded until nothing more is borne: layers that split keep their fibres, those whose fibres tear are gone. =first-crack= is where it begins |
+| =bending-strength= | a strip of it is bent, see below |
+| =conductivity= | through it, resistances in a row; =conductivity-along= side by side |
+| =density= | by volume; bars take the place of what is there |
+| =hardness=, =water-angle=, =water-uptake=, =ignition-point= ... | those of the outer layer |
+| anything else, yours too | the mean by mass |
+
+** What is bent: LrgSection
+:PROPERTIES:
+:CUSTOM_ID: substance-section
+:END:
+=LrgSection= is a strip cut into thin fibres (=lrg_section_add_layer()=, =lrg_section_add_bars()=, or =lrg_laminate_make_section()=). =lrg_section_bend()= bends it to a curvature and keeps what that does: steel yields and stays bent (=lrg_section_get_curvature()= with no moment), glass cracks through, a crack in concrete stops at the bars, laminated glass holds on by its film. Something brittle breaks where a flaw makes the stress too much for its toughness, so a hardened blade snaps long before its tensile strength.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: substance-grain-limits
+:END:
+- Layers do not come apart from each other (delamination), and do not slide in shear when bent; planks that do are an [[file:joints.org::#substance-planks][LrgJoinedBeam]].
+- A crack is as wide as the strip: no crack grows sideways.
+- Asking is for the main thread.
+- The compressive strength of fibres in resin is a guess (0.6 of what they are torn at).

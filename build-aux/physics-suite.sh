@@ -226,7 +226,34 @@ test-ocean-swimmer /ocean/swimmer/floats
 test-ocean-swimmer /ocean/swimmer/speeds
 test-ocean-swimmer /ocean/swimmer/breath
 test-ocean-swimmer /ocean/swimmer/cold
-test-ocean-swimmer /ocean/swimmer/decompression"
+test-ocean-swimmer /ocean/swimmer/decompression
+test-substance-layers /substance/grain
+test-substance-layers /substance/section
+test-substance-layers /substance/laminate
+test-substance-layers /substance/concrete
+test-substance-layers /substance/mixture
+test-substance-layers /substance/plate
+test-substance-joints /substance/joints/bars
+test-substance-joints /substance/joints/weld
+test-substance-joints /substance/joints/bonds
+test-substance-joints /substance/joints/shares
+test-substance-joints /substance/joints/time
+test-substance-joints /substance/joints/planks
+test-substance-strap /substance/strap/pull
+test-substance-strap /substance/strap/rest
+test-substance-strap /substance/strap/note
+test-substance-strap /substance/strap/strength
+test-substance-strap /substance/strap/bundle
+test-substance-strap /substance/strap/snap
+test-substance-level /substance/level/crate-holds
+test-substance-level /substance/level/shelf
+test-substance-change /substance/change/heat
+test-substance-change /substance/change/wet-bulb
+test-substance-change /substance/change/kept
+test-substance-change /substance/change/steel
+test-substance-change /substance/change/concrete
+test-substance-change /substance/change/bread
+test-substance-change /substance/change/melts"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

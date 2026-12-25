@@ -662,6 +662,7 @@ move_line (LrgStrap *self,
 	gdouble       sum = 0.0;
 	gdouble       h;
 	gdouble       fastest = 0.0;
+	gdouble       shaken[2][3];
 	gboolean      snaps = FALSE;
 	guint         steps;
 	guint         step;
@@ -724,7 +725,20 @@ move_line (LrgStrap *self,
 			for (k = 0; k < 3 && self->boxes[i].used; k++)
 				self->boxes[i].now[k] = self->boxes[i].was[k] + part * (self->boxes[i].at[k] - self->boxes[i].was[k]);
 		if (self->shake > 0.0)
-			shake (self, self->clock + (step + 1.0) * h, moved);
+		{
+			/* hundreds of hertz need no more than a point every eighth step */
+			const guint eighth = step % 8u;
+
+			if (eighth == 0)
+			{
+				if (step == 0)
+					shake (self, self->clock, shaken[1]);
+				memcpy (shaken[0], shaken[1], sizeof shaken[0]);
+				shake (self, self->clock + (step + 8.0) * h, shaken[1]);
+			}
+			for (k = 0; k < 3; k++)
+				moved[k] = shaken[0][k] + (eighth + 1.0) / 8.0 * (shaken[1][k] - shaken[0][k]);
+		}
 		for (k = 0; k < 3; k++)
 		{
 			const gdouble a = from[0][k] + part * (self->goes[0][k] - from[0][k]) + moved[k];

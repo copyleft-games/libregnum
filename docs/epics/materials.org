@@ -54,6 +54,10 @@ All parts of the epic use these names and SI units. A module that needs one that
 | =swelling= | 1 | when full of water |
 | =corrosion-rate=, =rot-rate= | m/s, 1/s | in the reference surroundings of [[file:../modules/substance/index.org][the module]] |
 | =roughness-depth= | m | |
+| =grain-stiffness= | 1 | stiffness across the grain by that along it; =grain-ratio= when it is not known |
+| =shear-stiffness= | Pa | along the grain |
+| =strength-scatter= | 1 | Weibull's modulus of its threads; 15 for good yarn |
+| =strength-by-decade= | 1 | share of its strength lost for each ten times longer it is loaded; wood 0.063 |
 
 A number is asked for in a state: temperature (K), wetness (kg of water by kg of dry material) and rate of loading (1/s). Until =LrgSubstance= is joined, parts take a function of this shape, and their tests give it numbers with sources:
 
@@ -87,5 +91,5 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Beads and liquids that cling started (=materials/drops=); soaking waits for phase 0 |
 | 5 Time and heat | Started (=materials/time=) |
-| 6 Direction, joints, change | Started (=materials/make=); loose stuff later |
+| 6 Direction, joints, change | [[file:../modules/substance/grain.org][Grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]] (=materials/make=); to be joined with =LrgSubstance= and =LrgCondition=; loose stuff later |
 | 3, 7 | Not begun |
