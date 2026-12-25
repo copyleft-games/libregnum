@@ -145,7 +145,7 @@ lrg_bleeding_class_init (LrgBleedingClass *klass)
 	 *
 	 * The loss came to another stage.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	signals[SIGNAL_STAGE] = g_signal_new ("stage", LRG_TYPE_BLEEDING, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_UINT);
 	/**
@@ -155,7 +155,7 @@ lrg_bleeding_class_init (LrgBleedingClass *klass)
 	 *
 	 * A wound does not bleed any more.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	signals[SIGNAL_STOPPED] = g_signal_new ("stopped", LRG_TYPE_BLEEDING, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_UINT);
 }

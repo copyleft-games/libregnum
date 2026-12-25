@@ -38,7 +38,7 @@ G_DECLARE_FINAL_TYPE (LrgFireComponent, lrg_fire_component, LRG, FIRE_COMPONENT,
  *
  * Returns: (transfer full): a new #LrgFireComponent
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFireComponent * lrg_fire_component_new (void);
@@ -50,7 +50,7 @@ LrgFireComponent * lrg_fire_component_new (void);
  * Returns: (transfer none) (nullable): the fire of a level: that of its `fire3d`, or the
  *   one it was given with lrg_fire_component_share(); %NULL when it has none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFireSystem * lrg_fire_component_find (LrgWorld3D *world);
@@ -62,7 +62,7 @@ LrgFireSystem * lrg_fire_component_find (LrgWorld3D *world);
  *
  * Tells things of a level of a fire that has no component.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fire_component_share (LrgWorld3D    *world,

@@ -135,7 +135,7 @@ lrg_failure_sheet_class_init (LrgFailureSheetClass *klass)
 	 *
 	 * Something left a trace: for pieces, dust and sounds.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	signals[SIGNAL_STRUCK] = g_signal_new ("struck", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3,
 	                                       LRG_TYPE_FAILURE_MARK | G_SIGNAL_TYPE_STATIC_SCOPE, G_TYPE_POINTER, G_TYPE_POINTER);

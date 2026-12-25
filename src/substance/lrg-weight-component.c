@@ -1019,7 +1019,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 * Materials from the outside in: "oak", "steel 0.8 mm", "oak 0.6 mm,
 	 * cardboard-honeycomb".  With ";" between, one list for each collider.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_MADE_OF] = g_param_spec_string ("made-of", NULL, "Materials from the outside in", NULL, rw);
 	/**
@@ -1028,7 +1028,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 * What is in the first collider, which then has to be hollow: a liquid or a
 	 * material.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_FILLING] = g_param_spec_string ("filling", NULL, "What is in it", NULL, rw);
 	/**
@@ -1036,7 +1036,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 *
 	 * How much of the room in it that fills, 0 to 1.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_FILLING_LEVEL] = g_param_spec_double ("filling-level", NULL, "How full it is", 0.0, 1.0, 1.0, rw);
 	/**
@@ -1044,7 +1044,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 *
 	 * Whether that is packed, liquid or loose.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_FILLING_KIND] =
 		g_param_spec_enum ("filling-kind", NULL, "How that lies in it", LRG_TYPE_WEIGHT_FILLING, LRG_WEIGHT_FILLING_LIQUID, rw);
@@ -1053,7 +1053,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 *
 	 * Water in and on it, kg by kg of the dry thing.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_WETNESS] = g_param_spec_double ("wetness", NULL, "Water in it (kg/kg)", 0.0, 1000.0, 0.0, rw);
 	/**
@@ -1061,7 +1061,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 *
 	 * Thickness that is rusted, worn or burnt away all round, m.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_LOST] = g_param_spec_double ("lost", NULL, "Thickness gone (m)", 0.0, 100.0, 0.0, rw);
 	/**
@@ -1069,7 +1069,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 *
 	 * Thickness below that which has turned to char, m.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_CHARRED] = g_param_spec_double ("charred", NULL, "Thickness charred (m)", 0.0, 100.0, 0.0, rw);
 	/**
@@ -1077,7 +1077,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 *
 	 * What lies all over its surface, snow or mud, kg.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_LOAD] = g_param_spec_double ("load", NULL, "On its surface (kg)", 0.0, 1e9, 0.0, rw);
 	/**
@@ -1085,7 +1085,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 *
 	 * Kelvin.  It counts for how it touches, not for what it weighs.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_TEMPERATURE] = g_param_spec_double ("temperature", NULL, "Temperature (K)", 1.0, 1e5, 293.15, rw);
 	/**
@@ -1093,7 +1093,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 *
 	 * 0 none, 1 ice all over it.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_ICE] = g_param_spec_double ("ice", NULL, "Ice on it", 0.0, 1.0, 0.0, rw);
 	/**
@@ -1101,7 +1101,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 *
 	 * What it weighs, kg.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_MASS] = g_param_spec_double ("mass", NULL, "Weighs (kg)", 0.0, G_MAXDOUBLE, 0.0, ro);
 	/**
@@ -1109,7 +1109,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	 *
 	 * lrg_weight_component_explain().
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_EXPLANATION] = g_param_spec_string ("explanation", NULL, "What it weighs and why", NULL, ro);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

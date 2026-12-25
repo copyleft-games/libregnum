@@ -535,7 +535,7 @@ void lrg_level_set_audio_mixer (LrgLevel    *self,
  *
  * Returns: (transfer none): the parts of the level
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceParts *lrg_level_get_material_parts (LrgLevel *self);

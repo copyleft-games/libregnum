@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Change
 #+end_quote
 
-Dough becomes bread, wet concrete stone, clay brick, soft steel hard and then tough, sugar caramel, ore iron and slag; and burnt, cracked, burst or brittle when it is done wrong. A rule is a file. Since 0.36.
+Dough becomes bread, wet concrete stone, clay brick, soft steel hard and then tough, sugar caramel, ore iron and slag; and burnt, cracked, burst or brittle when it is done wrong. A rule is a file. Since 0.37.
 
 ** A rule
 :PROPERTIES:

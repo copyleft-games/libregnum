@@ -404,7 +404,7 @@ lrg_condition_settings_class_init (LrgConditionSettingsClass *klass)
 	 * Which of the kinds that the parts switch on are remembered: names of channels,
 	 * liquids and layers with commas between; "all, -mud" for all but one; "none".
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_KINDS] = g_param_spec_string ("kinds", NULL, "Which kinds are remembered", "all", flags);
 	for (i = 0; i < G_N_ELEMENTS (table); i++)

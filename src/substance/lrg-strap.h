@@ -33,7 +33,7 @@ G_BEGIN_DECLS
  * are weaker than others; those that tear leave their load to the rest (Daniels
  * 1945).
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgStrap, lrg_strap, LRG, STRAP, GObject)
@@ -48,7 +48,7 @@ G_DECLARE_FINAL_TYPE (LrgStrap, lrg_strap, LRG, STRAP, GObject)
  *
  * Returns: (transfer full): a strap
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgStrap * lrg_strap_new (const LrgStuff *stuff,
@@ -66,7 +66,7 @@ LrgStrap * lrg_strap_new (const LrgStuff *stuff,
  * What weaving, laying or linking makes of the material: about 0.4, 0.5 and 0.7
  * for webbing, 0.35, 0.5 and 0.6 for wire rope.  1, 1 and 1 at first.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_make (LrgStrap *self,
@@ -83,7 +83,7 @@ void lrg_strap_set_make (LrgStrap *self,
  *
  * 1, 1 and 1 at first.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_pace (LrgStrap *self,
@@ -100,7 +100,7 @@ void lrg_strap_set_pace (LrgStrap *self,
  * much, and then slips on with a knock.  Many of those one after the other are a
  * creak.  It is only heard: what the strap does is the same.  0 at first.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_creaks (LrgStrap *self,
@@ -111,7 +111,7 @@ void lrg_strap_set_creaks (LrgStrap *self,
  *
  * The most places at which one strap goes round something.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_STRAP_MOST_BENDS (12)
 
@@ -123,7 +123,7 @@ void lrg_strap_set_creaks (LrgStrap *self,
  *
  * What it does to the strap to slide to and fro there.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_edge (LrgStrap *self,
@@ -146,7 +146,7 @@ void lrg_strap_set_edge (LrgStrap *self,
  *
  * Returns: how many bends it has; 0 when nothing is in the way
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_strap_find_way (const gdouble *from,
@@ -166,7 +166,7 @@ guint lrg_strap_find_way (const gdouble *from,
  * Where it goes round something at the end of the next step.  It pulls with one force on
  * all of its length: that it sticks to what it lies on is not counted.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_bends (LrgStrap      *self,
@@ -179,7 +179,7 @@ void lrg_strap_set_bends (LrgStrap      *self,
  *
  * Returns: m from end to end, along its bends
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strap_get_way (LrgStrap *self);
@@ -191,7 +191,7 @@ gdouble lrg_strap_get_way (LrgStrap *self);
  *
  * How finely it is cut.  Work goes with the square of it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_segments (LrgStrap *self,
@@ -205,7 +205,7 @@ void lrg_strap_set_segments (LrgStrap *self,
  * %FALSE for those far away: its pull is still right and it tears when it has to,
  * but its line is only the arc it hangs in, and it is not heard.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_lively (LrgStrap *self,
@@ -218,7 +218,7 @@ void lrg_strap_set_lively (LrgStrap *self,
  *
  * Winds it in or lets it out, as a ratchet or winch does.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_length (LrgStrap *self,
@@ -230,7 +230,7 @@ void lrg_strap_set_length (LrgStrap *self,
  *
  * Returns: m without load
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strap_get_length (LrgStrap *self);
@@ -242,7 +242,7 @@ gdouble lrg_strap_get_length (LrgStrap *self);
  *
  * Says which way is down; 9.81 along -y at first.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_gravity (LrgStrap      *self,
@@ -255,7 +255,7 @@ void lrg_strap_set_gravity (LrgStrap      *self,
  *
  * Says what it moves in.  Air at first.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_air (LrgStrap *self,
@@ -271,7 +271,7 @@ void lrg_strap_set_air (LrgStrap *self,
  * Shakes the place its start is fastened to, faster than bodies of a level move:
  * an engine under a deck, wheels on a road.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_shaking (LrgStrap *self,
@@ -289,7 +289,7 @@ void lrg_strap_set_shaking (LrgStrap *self,
  *
  * Something the strap cannot go through and slaps against.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_box (LrgStrap     *self,
@@ -306,7 +306,7 @@ void lrg_strap_set_box (LrgStrap     *self,
  * Where its two ends are at the end of the next step.  The first time it is laid
  * out between them.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_ends (LrgStrap      *self,
@@ -323,7 +323,7 @@ void lrg_strap_set_ends (LrgStrap      *self,
  *
  * Returns: %TRUE when it snapped in this step
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_strap_step (LrgStrap *self,
@@ -340,7 +340,7 @@ gboolean lrg_strap_step (LrgStrap *self,
  *
  * Returns: N
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strap_get_pull (LrgStrap *self,
@@ -353,7 +353,7 @@ gdouble lrg_strap_get_pull (LrgStrap *self,
  *
  * Returns: N in it, the mean over the last step
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strap_get_tension (LrgStrap *self);
@@ -364,7 +364,7 @@ gdouble lrg_strap_get_tension (LrgStrap *self);
  *
  * Returns: N that the strands it still has bear for some minutes
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strap_get_strength (LrgStrap *self);
@@ -375,7 +375,7 @@ gdouble lrg_strap_get_strength (LrgStrap *self);
  *
  * Returns: the share of its strands that hold where it is weakest
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strap_get_whole (LrgStrap *self);
@@ -387,7 +387,7 @@ gdouble lrg_strap_get_whole (LrgStrap *self);
  *
  * Returns: whether it is in two
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_strap_get_snapped (LrgStrap *self,
@@ -402,7 +402,7 @@ gboolean lrg_strap_get_snapped (LrgStrap *self,
  * Cuts some of it through: a sharp edge, a knife, a bullet.  It is weakest in one
  * place only: a second cut elsewhere counts there.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_cut (LrgStrap *self,
@@ -416,7 +416,7 @@ void lrg_strap_cut (LrgStrap *self,
  *
  * Returns: Hz it hums with under its present tension, n / 2 l root (T / m)
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strap_get_note (LrgStrap *self,
@@ -428,7 +428,7 @@ gdouble lrg_strap_get_note (LrgStrap *self,
  *
  * Returns: how many points its line has: the segments and one
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_strap_get_n_points (LrgStrap *self);
@@ -443,7 +443,7 @@ guint lrg_strap_get_n_points (LrgStrap *self);
  * Where a point of it is.  When it has snapped, the line is broken after the point
  * lrg_strap_get_break() tells.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_get_point (LrgStrap *self,
@@ -458,7 +458,7 @@ void lrg_strap_get_point (LrgStrap *self,
  * Returns: the last point of its first piece, or the one before where it is
  *   weakest while it is whole
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_strap_get_break (LrgStrap *self);
@@ -469,7 +469,7 @@ guint lrg_strap_get_break (LrgStrap *self);
  *
  * Returns: J in it, of stretch and of motion
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_strap_get_energy (LrgStrap *self);
@@ -483,7 +483,7 @@ gdouble lrg_strap_get_energy (LrgStrap *self);
  *
  * A strap has little to push the air with; what is heard is what it pulls at.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_plate (LrgStrap               *self,
@@ -500,7 +500,7 @@ void lrg_strap_set_plate (LrgStrap               *self,
  * A plate is moved by what pulls square to it; what goes along it is hardly
  * heard.  Without this it is taken to lie at 45 degrees to the strap.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_normal (LrgStrap      *self,
@@ -519,7 +519,7 @@ void lrg_strap_set_normal (LrgStrap      *self,
  *
  * Returns: (transfer full) (nullable): the sound, %NULL when it was quiet
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirPulse * lrg_strap_make_sound (LrgStrap *self,
@@ -532,7 +532,7 @@ LrgAirPulse * lrg_strap_make_sound (LrgStrap *self,
  *
  * A new one in its place.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_repair (LrgStrap *self);
@@ -544,7 +544,7 @@ void lrg_strap_repair (LrgStrap *self);
  *
  * Writes strands, line and age.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_strap_save_state (LrgStrap       *self,
@@ -560,7 +560,7 @@ void lrg_strap_save_state (LrgStrap       *self,
  *
  * Returns: %FALSE when it does not fit; nothing is changed then
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_strap_load_state (LrgStrap        *self,

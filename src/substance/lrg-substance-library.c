@@ -210,7 +210,7 @@ lrg_substance_library_class_init (LrgSubstanceLibraryClass *klass)
 	 * @self: the library
 	 * @substance: which has others values now
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	signals[SIGNAL_CHANGED] = g_signal_new ("changed", LRG_TYPE_SUBSTANCE_LIBRARY, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                        G_TYPE_NONE, 1, LRG_TYPE_SUBSTANCE);
@@ -221,7 +221,7 @@ lrg_substance_library_class_init (LrgSubstanceLibraryClass *klass)
 	 *
 	 * A file of pairs is another now; ask for pairs again.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	signals[SIGNAL_PAIRS_CHANGED] = g_signal_new ("pairs-changed", LRG_TYPE_SUBSTANCE_LIBRARY, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                              G_TYPE_NONE, 0);
@@ -233,7 +233,7 @@ lrg_substance_library_class_init (LrgSubstanceLibraryClass *klass)
 	 *
 	 * A file makes no sense.  It is said once, also in the log.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	signals[SIGNAL_PROBLEM] = g_signal_new ("problem", LRG_TYPE_SUBSTANCE_LIBRARY, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                        G_TYPE_NONE, 1, G_TYPE_STRING);

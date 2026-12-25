@@ -463,7 +463,7 @@ guint lrg_liquid_particles_add_ball (LrgLiquidParticles *self,
  *
  * Returns: m3 that were added, 0 outside of the box
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_liquid_particles_add_drop (LrgLiquidParticles *self,
@@ -482,7 +482,7 @@ gdouble lrg_liquid_particles_add_drop (LrgLiquidParticles *self,
  *
  * Returns: %TRUE to take it: it is gone from the particles then
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef gboolean (*LrgLiquidParticlesMeetFunc) (const gfloat *from,
                                                 const gfloat *to,
@@ -504,7 +504,7 @@ typedef gboolean (*LrgLiquidParticlesMeetFunc) (const gfloat *from,
  *
  * Returns: m3 that were taken
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_liquid_particles_take (LrgLiquidParticles         *self,
@@ -610,7 +610,7 @@ gboolean lrg_liquid_particles_take_push (LrgLiquidParticles *self,
  * surface tension does, in cells smaller than 2 cm.
  * lrg_sessile_get_angle_of() has the angle of another liquid than water.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_set_wetting (LrgLiquidParticles *self,

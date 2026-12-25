@@ -281,7 +281,7 @@ void lrg_project_set_audio_mixer (LrgProject  *self,
  *
  * Returns: (transfer full): "" when it says nothing
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_project_get_material_parts (LrgProject *self);
@@ -296,7 +296,7 @@ gchar * lrg_project_get_material_parts (LrgProject *self);
  *
  * Returns: %FALSE when @text makes no sense
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_project_set_material_parts (LrgProject   *self,

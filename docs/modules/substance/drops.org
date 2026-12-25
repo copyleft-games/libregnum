@@ -11,7 +11,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Drops
 #+end_quote
 
-Water on skin is not a gloss. It is a film that runs down and tears, and beads that sit until they are too heavy, run, take others along, hang at the elbow and fall. =LrgSurfaceDrops= keeps them on any mesh, and =LrgSurfaceDropsRenderer= draws each as the lens it is. Since 0.36.
+Water on skin is not a gloss. It is a film that runs down and tears, and beads that sit until they are too heavy, run, take others along, hang at the elbow and fall. =LrgSurfaceDrops= keeps them on any mesh, and =LrgSurfaceDropsRenderer= draws each as the lens it is. Since 0.37.
 
 [[file:images/arm.png]]
 

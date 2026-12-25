@@ -32,7 +32,7 @@ G_DECLARE_FINAL_TYPE (LrgPusherComponent, lrg_pusher_component, LRG, PUSHER_COMP
  *
  * Returns: (transfer full): a new #LrgPusherComponent
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgPusherComponent * lrg_pusher_component_new (void);
@@ -46,7 +46,7 @@ LrgPusherComponent * lrg_pusher_component_new (void);
  * Say it for a character that a wall or a safe holds up: it does not move, but it
  * pushes.  Without it the way the entity moves counts.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_pusher_component_walk (LrgPusherComponent *self,
@@ -59,7 +59,7 @@ void lrg_pusher_component_walk (LrgPusherComponent *self,
  *
  * Returns: the body that is being pushed, %LRG_PHYSICS_NO_BODY for none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_pusher_component_get_body (LrgPusherComponent *self,

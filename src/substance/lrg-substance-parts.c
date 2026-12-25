@@ -566,7 +566,7 @@ lrg_substance_parts_class_init (LrgSubstancePartsClass *klass)
 	 * All that is said, as in lrg_substance_parts_set_text().  Not notified when the
 	 * other functions change something.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	parts_properties[PARTS_PROP_TEXT] = g_param_spec_string ("text", NULL, "Parts of the material system: weight, decay: 10, heat: off", "",
 	                                                         G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -1314,7 +1314,7 @@ lrg_substance_parts_component_class_init (LrgSubstancePartsComponentClass *klass
 	 *
 	 * As in lrg_substance_parts_set_text(): "weight, decay: 10, heat: off".
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_PARTS] = g_param_spec_string ("parts", NULL, "Parts of the material system: weight, decay: 10, heat: off", NULL,
 	                                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);

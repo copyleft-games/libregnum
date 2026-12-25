@@ -33,7 +33,7 @@ typedef struct _LrgMass LrgMass;
  *
  * All of it in the coordinates of the thing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgMass
 {
@@ -57,7 +57,7 @@ GType lrg_mass_get_type (void) G_GNUC_CONST;
  *
  * What came of looking for the volume of triangles.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -76,7 +76,7 @@ GType lrg_mass_mesh_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): nothing: 0 kg at the origin
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgMass * lrg_mass_new (void);
@@ -87,7 +87,7 @@ LrgMass * lrg_mass_new (void);
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgMass * lrg_mass_copy (const LrgMass *self);
@@ -98,7 +98,7 @@ LrgMass * lrg_mass_copy (const LrgMass *self);
  *
  * Frees it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mass_free (LrgMass *self);
@@ -121,7 +121,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgMass, lrg_mass_free)
  * Returns: %FALSE when no volume can be found (a plane, a height field, a sheet
  *   without a wall, numbers that are none): @self is then 0 kg
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mass_init_shape (LrgMass         *self,
@@ -146,7 +146,7 @@ gboolean lrg_mass_init_shape (LrgMass         *self,
  *
  * Returns: %FALSE when it has neither volume nor wall
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mass_init_mesh (LrgMass       *self,
@@ -166,7 +166,7 @@ gboolean lrg_mass_init_mesh (LrgMass       *self,
  *
  * All of it in one point.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mass_init_point (LrgMass       *self,
@@ -180,7 +180,7 @@ void lrg_mass_init_point (LrgMass       *self,
  *
  * Puts the two together (Huygens and Steiner).
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mass_add (LrgMass       *self,
@@ -196,7 +196,7 @@ void lrg_mass_add (LrgMass       *self,
  * Returns: %FALSE, and nothing is changed, when @part cannot be a part of it: when
  *   less than nothing would be left
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mass_subtract (LrgMass       *self,
@@ -209,7 +209,7 @@ gboolean lrg_mass_subtract (LrgMass       *self,
  *
  * The same thing of another density.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mass_scale (LrgMass *self,
@@ -224,7 +224,7 @@ void lrg_mass_scale (LrgMass *self,
  *
  * Puts it into other coordinates.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mass_transform (LrgMass       *self,
@@ -241,7 +241,7 @@ void lrg_mass_transform (LrgMass       *self,
  *
  * Returns: kg m2, 0 without a direction
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_mass_get_inertia_about (const LrgMass *self,
@@ -257,7 +257,7 @@ gdouble lrg_mass_get_inertia_about (const LrgMass *self,
  *
  * Returns: %TRUE when a body can have it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mass_is_real (const LrgMass *self);

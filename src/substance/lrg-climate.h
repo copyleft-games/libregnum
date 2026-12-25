@@ -25,7 +25,7 @@ G_BEGIN_DECLS
  *
  * Seconds of a year of 365.25 days.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_YEAR (31557600.0)
 
@@ -52,7 +52,7 @@ typedef struct _LrgSurroundings LrgSurroundings;
  *
  * What makes a thing age, at one moment.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgSurroundings
 {
@@ -83,7 +83,7 @@ GType lrg_surroundings_get_type (void) G_GNUC_CONST;
  * the country far from the sea, 10 °C, 75 % humidity, 5 mg/(m2 day) of sulphur
  * dioxide and 3 of chloride, without rain, sun and frost.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surroundings_init (LrgSurroundings *self);
@@ -94,7 +94,7 @@ void lrg_surroundings_init (LrgSurroundings *self);
  *
  * Returns: (transfer full) (nullable): a copy, for lrg_surroundings_free()
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSurroundings * lrg_surroundings_copy (const LrgSurroundings *self);
@@ -105,7 +105,7 @@ LrgSurroundings * lrg_surroundings_copy (const LrgSurroundings *self);
  *
  * Frees a copy.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surroundings_free (LrgSurroundings *self);
@@ -122,7 +122,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgSurroundings, lrg_surroundings_free)
  *
  * Returns: @wetness when that is known, else kg/kg
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surroundings_get_wood_wetness (const LrgSurroundings *self);
@@ -130,12 +130,12 @@ gdouble lrg_surroundings_get_wood_wetness (const LrgSurroundings *self);
 /**
  * LrgClimateFunc:
  * @time: seconds since the first of January of the year 0 of the game
- * @surroundings: (inout): what the climate has for that moment, to be changed
+ * @surroundings: what the climate has for that moment, to be changed
  * @user_data: the data given to lrg_climate_set_func()
  *
  * A game's own weather.  It must say the same for the same time.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef void (*LrgClimateFunc) (gdouble          time,
                                 LrgSurroundings *surroundings,
@@ -156,7 +156,7 @@ G_DECLARE_FINAL_TYPE (LrgClimate, lrg_climate, LRG, CLIMATE, GObject)
  * Returns: (transfer full) (nullable): a new #LrgClimate, %NULL for a name that
  *   is none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgClimate * lrg_climate_new (const gchar *name);
@@ -167,7 +167,7 @@ LrgClimate * lrg_climate_new (const gchar *name);
  * Returns: (transfer none) (array zero-terminated=1): the names
  *   lrg_climate_new() knows
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * const * lrg_climate_list_names (void);
@@ -179,7 +179,7 @@ const gchar * const * lrg_climate_list_names (void);
  * @season: how much warmer July is than that; below 0 in the south
  * @day: how much warmer the afternoon is than the mean of its day
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_climate_set_temperature (LrgClimate *self,
@@ -197,7 +197,7 @@ void lrg_climate_set_temperature (LrgClimate *self,
  *
  * Sets everything but the swing of the temperature.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_climate_set_mean (LrgClimate            *self,
@@ -209,7 +209,7 @@ void lrg_climate_set_mean (LrgClimate            *self,
  * @self: an #LrgClimate
  * @out: (out caller-allocates): the mean of a year
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_climate_get_mean (LrgClimate      *self,
@@ -225,7 +225,7 @@ void lrg_climate_get_mean (LrgClimate      *self,
  *
  * Lets a game's weather have its say.  It is asked forty times for a month.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_climate_set_func (LrgClimate     *self,
@@ -239,7 +239,7 @@ void lrg_climate_set_func (LrgClimate     *self,
  * @time: seconds since the first of January of the year 0
  * @out: (out caller-allocates): what it is like there then
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_climate_sample (LrgClimate      *self,

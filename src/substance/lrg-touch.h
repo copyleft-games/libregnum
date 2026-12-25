@@ -45,7 +45,7 @@ typedef struct _LrgTouchSide LrgTouchSide;
  * One of two surfaces, as far as touching goes.  Numbers that are not known are
  * %NAN and are not guessed: what needs them is then not worked out.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgTouchSide
 {
@@ -73,7 +73,7 @@ GType lrg_touch_side_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgTouchSide * lrg_touch_side_copy (const LrgTouchSide *self);
@@ -84,7 +84,7 @@ LrgTouchSide * lrg_touch_side_copy (const LrgTouchSide *self);
  *
  * Frees it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_touch_side_free (LrgTouchSide *self);
@@ -102,7 +102,7 @@ void lrg_touch_side_free (LrgTouchSide *self);
  *
  * Returns: %FALSE when not even its friction is known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_touch_side_init (LrgTouchSide *self,
@@ -128,7 +128,7 @@ typedef struct _LrgTouch LrgTouch;
  *
  * Two surfaces against each other.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgTouch
 {
@@ -152,7 +152,7 @@ GType lrg_touch_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgTouch * lrg_touch_copy (const LrgTouch *self);
@@ -163,7 +163,7 @@ LrgTouch * lrg_touch_copy (const LrgTouch *self);
  *
  * Frees it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_touch_free (LrgTouch *self);
@@ -178,7 +178,7 @@ void lrg_touch_free (LrgTouch *self);
  * measured value of the pair, where there is one, may be written into @self
  * afterwards.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_touch_init (LrgTouch           *self,
@@ -196,7 +196,7 @@ void lrg_touch_init (LrgTouch           *self,
  *
  * Returns: m/s, infinite when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_touch_get_yield_speed (const LrgTouch *self,
@@ -217,7 +217,7 @@ gdouble lrg_touch_get_yield_speed (const LrgTouch *self,
  *
  * Returns: speed after by speed before, 0 to 1
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_touch_get_restitution (const LrgTouch *self,
@@ -237,7 +237,7 @@ gdouble lrg_touch_get_restitution (const LrgTouch *self,
  *
  * Returns: seconds, %NAN when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_touch_get_time (const LrgTouch *self,
@@ -255,7 +255,7 @@ gdouble lrg_touch_get_time (const LrgTouch *self,
  *
  * Returns: m/s by N, 0 when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_touch_side_get_mobility (const LrgTouchSide *self,
@@ -275,7 +275,7 @@ gdouble lrg_touch_side_get_mobility (const LrgTouchSide *self,
  *
  * Returns: 0 to 1: 1 for a thick one, near 0 for a heavy thing on a thin plate
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_touch_get_plate_loss (const LrgTouch *self,
@@ -296,7 +296,7 @@ gdouble lrg_touch_get_plate_loss (const LrgTouch *self,
  * Returns: the arm of the load, m; by the radius it is the coefficient of rolling
  *   resistance
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_touch_get_rolling (const LrgTouch *self,
@@ -314,7 +314,7 @@ gdouble lrg_touch_get_rolling (const LrgTouch *self,
  *
  * Returns: m, %NAN when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_touch_get_depth (const LrgTouch *self,
@@ -333,7 +333,7 @@ gdouble lrg_touch_get_depth (const LrgTouch *self,
  *
  * Returns: m, not more than @thickness, %NAN when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_touch_side_get_depth (const LrgTouchSide *self,
@@ -355,7 +355,7 @@ G_DECLARE_FINAL_TYPE (LrgTouches, lrg_touches, LRG, TOUCHES, GObject)
  *
  * Returns: (transfer none): it lives as long as @world
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgTouches * lrg_touches_get (LrgDynamicsWorld *world);
@@ -364,13 +364,13 @@ LrgTouches * lrg_touches_get (LrgDynamicsWorld *world);
  * LrgTouchFunc:
  * @a: one side
  * @b: the other
- * @touch: (inout): what they are to each other, as worked out
+ * @touch: what they are to each other, as worked out
  * @user_data: data
  *
  * Another law of touching, or a change to this one.  It is asked once for two bodies,
  * and again when one of them has changed.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef void (*LrgTouchFunc) (const LrgTouchSide *a,
                               const LrgTouchSide *b,
@@ -384,7 +384,7 @@ typedef void (*LrgTouchFunc) (const LrgTouchSide *a,
  * @user_data: given to @law
  * @destroy: (nullable): frees @user_data
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_touches_set_law (LrgTouches     *self,
@@ -400,7 +400,7 @@ void lrg_touches_set_law (LrgTouches     *self,
  *
  * Its switches do not count here: a body that was made known touches by its material.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_touches_set_settings (LrgTouches        *self,
@@ -415,7 +415,7 @@ void lrg_touches_set_settings (LrgTouches        *self,
  *
  * From now on the body touches others that are known by their materials.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_touches_set_body (LrgTouches         *self,
@@ -437,7 +437,7 @@ void lrg_touches_set_body (LrgTouches         *self,
  *
  * Returns: %FALSE when not even its friction is known: it then touches as before
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_touches_set_body_layers (LrgTouches *self,
@@ -454,7 +454,7 @@ gboolean lrg_touches_set_body_layers (LrgTouches *self,
  *
  * Returns: (nullable) (transfer none): its surface, %NULL when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const LrgTouchSide * lrg_touches_get_body (LrgTouches *self,
@@ -470,7 +470,7 @@ const LrgTouchSide * lrg_touches_get_body (LrgTouches *self,
  * Says something measured of two bodies.  It holds until one of them gets another
  * surface.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_touches_set_pair (LrgTouches     *self,

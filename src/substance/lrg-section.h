@@ -27,7 +27,7 @@ G_BEGIN_DECLS
  * cut into thin fibres that each have a stress and a past.  Bending it changes
  * it; lrg_section_copy() keeps what it was.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef struct _LrgSection LrgSection;
 
@@ -53,7 +53,7 @@ GType lrg_section_get_type (void) G_GNUC_CONST;
  *
  * The laws the layers of an #LrgSection go by.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -73,7 +73,7 @@ GType lrg_section_laws_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a section without anything in it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSection * lrg_section_new (void);
@@ -86,7 +86,7 @@ LrgSection * lrg_section_new (void);
  * A new section has %LRG_SECTION_LAWS_SIMPLE, unless the part `bending` of the material
  * system is on for the whole game: then all of them, less those whose setting is 0.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_section_set_laws (LrgSection     *self,
@@ -98,7 +98,7 @@ void lrg_section_set_laws (LrgSection     *self,
  *
  * Returns: the laws for what is put in next
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSectionLaws lrg_section_get_laws (const LrgSection *self);
@@ -109,7 +109,7 @@ LrgSectionLaws lrg_section_get_laws (const LrgSection *self);
  *
  * Returns: (transfer full): a copy, as bent and cracked as @self
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSection * lrg_section_copy (const LrgSection *self);
@@ -120,7 +120,7 @@ LrgSection * lrg_section_copy (const LrgSection *self);
  *
  * Frees a section.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_section_free (LrgSection *self);
@@ -142,7 +142,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgSection, lrg_section_free)
  * its tensile strength, or sooner where a flaw or crack makes that too much for
  * its toughness (Irwin's 1.12 s root (pi a)).
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_section_add_layer (LrgSection     *self,
@@ -160,7 +160,7 @@ void lrg_section_add_layer (LrgSection     *self,
  *
  * Puts bars, wires or cords in, as in reinforced concrete.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_section_add_bars (LrgSection     *self,
@@ -174,7 +174,7 @@ void lrg_section_add_bars (LrgSection     *self,
  *
  * Returns: m of all layers together
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_section_get_thickness (const LrgSection *self);
@@ -190,7 +190,7 @@ gdouble lrg_section_get_thickness (const LrgSection *self);
  *
  * Returns: the moment it takes, N m
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_section_bend (LrgSection *self,
@@ -209,7 +209,7 @@ gdouble lrg_section_bend (LrgSection *self,
  *
  * Returns: the pull it takes, N; below 0 when it is pressed
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_section_stretch (LrgSection *self,
@@ -227,7 +227,7 @@ gdouble lrg_section_stretch (LrgSection *self,
  *
  * Returns: 1/m
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_section_get_curvature (const LrgSection *self,
@@ -240,7 +240,7 @@ gdouble lrg_section_get_curvature (const LrgSection *self,
  *
  * Returns: N m2 of what is still whole, E I
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_section_get_stiffness (const LrgSection *self);
@@ -252,7 +252,7 @@ gdouble lrg_section_get_stiffness (const LrgSection *self);
  *
  * Returns: the largest moment it takes, N m
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_section_get_strength (const LrgSection *self,
@@ -264,7 +264,7 @@ gdouble lrg_section_get_strength (const LrgSection *self,
  *
  * Returns: how much of it is torn or crushed, 0 to 1 by area
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_section_get_broken (const LrgSection *self);

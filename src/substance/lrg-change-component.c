@@ -507,7 +507,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * The file of the rule.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_RULE_PATH] = g_param_spec_string ("rule-path", NULL, "A .change.yaml", NULL, flags);
 
@@ -516,7 +516,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * An #LrgChangingShape: 0 a plate, 1 a layer, 2 a bar, 3 a ball.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_SHAPE] = g_param_spec_uint ("shape", NULL, "0 plate, 1 layer, 2 bar, 3 ball", 0, 3, 0, flags);
 
@@ -525,7 +525,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * Metres of its thickness or diameter.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_SIZE] = g_param_spec_float ("size", NULL, "Metres", 0.000001f, 1000.0f, 0.05f, flags);
 
@@ -534,7 +534,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * How finely it is cut from its surface to its middle.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_CELLS] = g_param_spec_uint ("cells", NULL, "Cells", 1, 64, 8, flags);
 
@@ -543,7 +543,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * Kelvin of what is round it; 0 for the air of the level where it is, or 293 K.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "Kelvin round it, 0: the air", 0.0f, 100000.0f, 0.0f, flags);
 
@@ -553,7 +553,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 * How well heat gets to it, in W/(m2 K): 10 in air, 25 with a fan, 1000 in oil,
 	 * 5000 in water.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_FILM] = g_param_spec_float ("film", NULL, "W/(m2 K)", 0.0f, 1e7f, 10.0f, flags);
 
@@ -562,7 +562,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * How well it radiates.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_EMISSIVITY] = g_param_spec_float ("emissivity", NULL, "Radiates", 0.0f, 1.0f, 0.9f, flags);
 
@@ -571,7 +571,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * Pa of water vapour in the air there; below 0 it is wrapped up.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_VAPOUR] = g_param_spec_float ("vapour", NULL, "Pa in the air, below 0: wrapped up", -1.0f, 1e7f, 1170.0f, flags);
 
@@ -580,7 +580,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * W/kg it is kneaded or stirred with.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_MIXING] = g_param_spec_float ("mixing", NULL, "W/kg", 0.0f, 1e6f, 0.0f, flags);
 
@@ -589,7 +589,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * Pa it is pressed with.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_PRESS] = g_param_spec_float ("press", NULL, "Pa", 0.0f, 1e12f, 0.0f, flags);
 
@@ -598,7 +598,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * How much faster than the clock time goes for it.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_TIME_SCALE] = g_param_spec_float ("time-scale", NULL, "How fast time goes for it", 0.0f, 1e9f, 1.0f, flags);
 
@@ -608,7 +608,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 * Whether it colours the mesh renderer of its entity and makes it glow; one that
 	 * has a material of its own keeps the look of that.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_COLORS] = g_param_spec_boolean ("colors", NULL, "Shows it", TRUE, flags);
 
@@ -617,7 +617,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * Kelvin of what a layer lies on: a stone, a pan, an anvil.  0: nothing.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BELOW_TEMPERATURE] = g_param_spec_float ("below-temperature", NULL, "Kelvin below it, 0: none", 0.0f, 100000.0f, 0.0f, flags);
 
@@ -626,7 +626,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * W/(m2 K) from there into it.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BELOW_FILM] = g_param_spec_float ("below-film", NULL, "W/(m2 K) from below", 0.0f, 10000000.0f, 60.0f, flags);
 
@@ -637,7 +637,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 * takes comes from there; the heat only where #LrgChangeComponent:temperature is 0, so
 	 * that it is that air it lies in.  It has to be known how much there is of it.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_TO_AIR] = g_param_spec_boolean ("to-air", NULL, "Shares with the air", FALSE, flags);
 
@@ -646,7 +646,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * Kilograms of it without its water; 0: by the #LrgWeightComponent beside it.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_DRY_MASS] = g_param_spec_float ("dry-mass", NULL, "Kilograms, 0: by its weight", 0.0f, 1000000000.0f, 0.0f, flags);
 
@@ -655,7 +655,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * Whether its entity gets higher as it rises.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_GROWS] = g_param_spec_boolean ("grows", NULL, "Gets higher as it rises", FALSE, flags);
 
@@ -664,7 +664,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * Its volume by what it was at first.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_SWELL] = g_param_spec_float ("swell", NULL, "Volume by that at first", 0.0f, G_MAXFLOAT, 1.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -673,7 +673,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * Kelvin of its surface.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_SURFACE_TEMPERATURE] = g_param_spec_float ("surface-temperature", NULL, "Kelvin", 0.0f, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -682,7 +682,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * The material most of it is by now.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_IS_NOW] = g_param_spec_string ("is-now", NULL, "What it is", NULL, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -695,7 +695,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	 *
 	 * It is something else than before.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	signals[SIGNAL_BECAME] = g_signal_new ("became", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
 }

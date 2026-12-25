@@ -47,7 +47,7 @@ G_BEGIN_DECLS
  *
  * Returns: the number in the unit of the registry, %NAN when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
                                         const gchar *property,

@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  *
  * No part.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_WEIGHT_NO_PART (G_MAXUINT)
 
@@ -42,7 +42,7 @@ G_BEGIN_DECLS
  *
  * How something lies in a thing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -67,7 +67,7 @@ GType lrg_weight_filling_get_type (void) G_GNUC_CONST;
  *
  * What a line of the list tells.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -98,7 +98,7 @@ typedef struct _LrgWeightLine LrgWeightLine;
  *
  * One line of the answer to "what does it weigh and why".
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgWeightLine
 {
@@ -121,7 +121,7 @@ GType lrg_weight_line_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWeightLine * lrg_weight_line_copy (const LrgWeightLine *self);
@@ -132,7 +132,7 @@ LrgWeightLine * lrg_weight_line_copy (const LrgWeightLine *self);
  *
  * Frees it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_line_free (LrgWeightLine *self);
@@ -147,7 +147,7 @@ G_DECLARE_FINAL_TYPE (LrgWeight, lrg_weight, LRG, WEIGHT, GObject)
  *
  * Returns: (transfer full): a thing without parts
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWeight * lrg_weight_new (void);
@@ -162,7 +162,7 @@ LrgWeight * lrg_weight_new (void);
  *
  * Returns: (transfer full): it, %NULL with @error set when @made_of cannot be read
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWeight * lrg_weight_new_simple (LrgPhysicsShape  *shape,
@@ -180,7 +180,7 @@ LrgWeight * lrg_weight_new_simple (LrgPhysicsShape  *shape,
  *
  * Returns: its number; numbers of others do not change when it is removed
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_weight_add_part (LrgWeight       *self,
@@ -204,7 +204,7 @@ guint lrg_weight_add_part (LrgWeight       *self,
  *
  * Returns: its number
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_weight_add_mesh (LrgWeight    *self,
@@ -226,7 +226,7 @@ guint lrg_weight_add_mesh (LrgWeight    *self,
  *
  * Returns: its number
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_weight_add_item (LrgWeight     *self,
@@ -239,7 +239,7 @@ guint lrg_weight_add_item (LrgWeight     *self,
  * @part: number of an item
  * @mass: what it weighs now and where it is
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_set_item (LrgWeight     *self,
@@ -253,7 +253,7 @@ void lrg_weight_set_item (LrgWeight     *self,
  *
  * Takes it out with all that is in it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_remove_part (LrgWeight *self,
@@ -265,7 +265,7 @@ void lrg_weight_remove_part (LrgWeight *self,
  *
  * Returns: one more than the largest number a part has had
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_weight_get_n_parts (LrgWeight *self);
@@ -276,7 +276,7 @@ guint lrg_weight_get_n_parts (LrgWeight *self);
  * @part: its number
  * @layers: what it is made of from now on
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_set_layers (LrgWeight *self,
@@ -290,7 +290,7 @@ void lrg_weight_set_layers (LrgWeight *self,
  *
  * Returns: (transfer none) (nullable): what it is made of
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgLayers * lrg_weight_get_layers (LrgWeight *self,
@@ -308,7 +308,7 @@ LrgLayers * lrg_weight_get_layers (LrgWeight *self,
  * The part has another shape and the same mass: what is dented is stretched or
  * pressed together, nothing of it is lost.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_set_dented (LrgWeight    *self,
@@ -329,7 +329,7 @@ void lrg_weight_set_dented (LrgWeight    *self,
  * How much water there is in and on a part.  Its layers drink from the outside in,
  * each as much as the "water-capacity" of its material; what is more stands on it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_set_water (LrgWeight *self,
@@ -343,7 +343,7 @@ void lrg_weight_set_water (LrgWeight *self,
  *
  * Returns: kg
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_weight_get_water (LrgWeight *self,
@@ -357,7 +357,7 @@ gdouble lrg_weight_get_water (LrgWeight *self,
  *
  * lrg_weight_set_water() by what the part weighs dry now.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_set_wetness (LrgWeight *self,
@@ -371,7 +371,7 @@ void lrg_weight_set_wetness (LrgWeight *self,
  *
  * Returns: the most water its layers hold, kg
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_weight_get_water_capacity (LrgWeight *self,
@@ -384,7 +384,7 @@ gdouble lrg_weight_get_water_capacity (LrgWeight *self,
  * @lost: m of thickness that are gone from its surface: rusted, worn or burnt away
  * @charred: m below that which are char: they keep the "char-share" of their mass
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_set_loss (LrgWeight *self,
@@ -398,7 +398,7 @@ void lrg_weight_set_loss (LrgWeight *self,
  * @part: its number
  * @load: kg that lie all over its surface: snow, mud, paint
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_set_load (LrgWeight *self,
@@ -414,7 +414,7 @@ void lrg_weight_set_load (LrgWeight *self,
  *
  * Returns: %FALSE when it cannot have been a part of it; nothing is changed then
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_weight_take_away (LrgWeight     *self,
@@ -430,7 +430,7 @@ gboolean lrg_weight_take_away (LrgWeight     *self,
  * @level: how much of the room inside it fills, 0 to 1
  * @kind: how it lies in there
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_set_filling (LrgWeight        *self,
@@ -449,7 +449,7 @@ void lrg_weight_set_filling (LrgWeight        *self,
  *
  * lrg_weight_set_filling() with a material that is at hand.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_set_filling_layers (LrgWeight        *self,
@@ -468,7 +468,7 @@ void lrg_weight_set_filling_layers (LrgWeight        *self,
  *
  * Returns: what found room, or what came out as a number below 0
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_weight_pour (LrgWeight *self,
@@ -482,7 +482,7 @@ gdouble lrg_weight_pour (LrgWeight *self,
  *
  * Returns: the room inside its wall, m3, 0 when it is solid
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_weight_get_room (LrgWeight *self,
@@ -495,7 +495,7 @@ gdouble lrg_weight_get_room (LrgWeight *self,
  *
  * Returns: how much of its room is filled, 0 to 1
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_weight_get_level (LrgWeight *self,
@@ -509,7 +509,7 @@ gdouble lrg_weight_get_level (LrgWeight *self,
  *
  * Returns: %FALSE when it is empty
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_weight_get_filling (LrgWeight *self,
@@ -528,7 +528,7 @@ gboolean lrg_weight_get_filling (LrgWeight *self,
  *
  * Returns: whether anything has moved
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_weight_set_down (LrgWeight     *self,
@@ -545,7 +545,7 @@ gboolean lrg_weight_set_down (LrgWeight     *self,
  *
  * Returns: %FALSE when it weighs nothing
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_weight_get_mass (LrgWeight *self,
@@ -559,7 +559,7 @@ gboolean lrg_weight_get_mass (LrgWeight *self,
  *
  * Returns: %FALSE when it weighs nothing
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_weight_get_part_mass (LrgWeight *self,
@@ -572,7 +572,7 @@ gboolean lrg_weight_get_part_mass (LrgWeight *self,
  *
  * Returns: a number that is another one whenever the answer may have changed
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_weight_get_version (LrgWeight *self);
@@ -587,7 +587,7 @@ guint lrg_weight_get_version (LrgWeight *self);
  *
  * Returns: (transfer full) (element-type LrgWeightLine): the lines
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_weight_explain (LrgWeight *self);
@@ -598,7 +598,7 @@ GPtrArray * lrg_weight_explain (LrgWeight *self);
  *
  * Returns: (transfer full): lrg_weight_explain() for people, with the sum
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_weight_to_text (LrgWeight *self);

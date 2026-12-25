@@ -1015,7 +1015,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * What the drops are of, a name of lrg_liquid_new_preset().
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_LIQUID] = g_param_spec_string ("liquid", NULL, "What the drops are of", "water", rw);
 
@@ -1024,7 +1024,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * lrg_surface_drops_set_angles().
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_ADVANCING] = g_param_spec_float ("advancing-angle", NULL, "Angle before a drop moves on", 0.0f, 178.0f, 70.0f, rw);
 
@@ -1033,7 +1033,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * lrg_surface_drops_set_angles().
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_RECEDING] = g_param_spec_float ("receding-angle", NULL, "Angle before a drop draws back", 0.0f, 178.0f, 40.0f, rw);
 
@@ -1042,7 +1042,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * lrg_surface_drops_set_unevenness().
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_UNEVENNESS] = g_param_spec_float ("unevenness", NULL, "How much the grip differs from spot to spot", 0.0f, 1.0f, 0.25f, rw);
 
@@ -1052,7 +1052,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 * How far apart the points may be that keep the film, in metres; 0 leaves the
 	 * mesh as it is.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_SPACING] = g_param_spec_float ("spacing", NULL, "Between the points that keep the film", 0.0f, 1000.0f, 0.01f, rw);
 
@@ -1061,7 +1061,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * The most drops there will be.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_MAX] = g_param_spec_uint ("max-drops", NULL, "The most drops", 1, LRG_SURFACE_DROPS_MAX, 4096, rw);
 
@@ -1070,7 +1070,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * The part of the mesh they lie on, -1 for all of it.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_SUBMESH] = g_param_spec_int ("submesh", NULL, "The part they lie on", -1, G_MAXINT, -1, rw);
 
@@ -1080,7 +1080,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 * How hard it rains on it, in mm an hour: 2 is a drizzle, 10 rain, 50 a
 	 * cloudburst.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_RAIN] = g_param_spec_float ("rain", NULL, "Rain on it, mm an hour", 0.0f, 10000.0f, 0.0f, rw);
 
@@ -1090,7 +1090,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 * How much it sweats, in litres an hour for all of a grown person: 0.5 at
 	 * work, 1.5 in a race.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_SWEAT] = g_param_spec_float ("sweat", NULL, "Sweat, litres an hour from a person", 0.0f, 100.0f, 0.0f, rw);
 
@@ -1099,7 +1099,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * How wet it is at first, in millimetres.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_FILM] = g_param_spec_float ("film", NULL, "Film on it at first, mm", 0.0f, 10.0f, 0.0f, rw);
 
@@ -1108,7 +1108,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * How fast it drinks, kg/(m2 s^1/2).
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_UPTAKE] = g_param_spec_float ("uptake", NULL, "How fast it drinks", 0.0f, 100.0f, 0.0f, rw);
 
@@ -1117,7 +1117,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * How much it can hold, kg/m2.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_CAPACITY] = g_param_spec_float ("capacity", NULL, "How much it holds, kg/m2", 0.0f, 10000.0f, 0.0f, rw);
 
@@ -1127,7 +1127,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 * Of what they lie on, in kelvin; colder than the dew point it sweats.  0: as
 	 * warm as the air.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_SURFACE_TEMPERATURE] = g_param_spec_float ("surface-temperature", NULL, "Of the surface, K", 0.0f, 5000.0f, 0.0f, rw);
 
@@ -1136,7 +1136,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * In kelvin, where no `air-flow3d` knows better.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_AIR_TEMPERATURE] = g_param_spec_float ("air-temperature", NULL, "Of the air, K", 1.0f, 5000.0f, 293.15f, rw);
 
@@ -1145,7 +1145,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * Of the air, 0 to 1, where no `air-flow3d` knows better.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_HUMIDITY] = g_param_spec_float ("humidity", NULL, "Of the air", 0.0f, 1.0f, 0.5f, rw);
 
@@ -1155,7 +1155,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 * How fast air carries steam to and from it, m/s: 0.003 in a still room, 0.02 in
 	 * wind; 0: it neither dries nor dews.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_TRANSFER] = g_param_spec_float ("transfer", NULL, "How fast air carries steam, m/s", 0.0f, 10.0f, 0.0f, rw);
 
@@ -1164,7 +1164,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * lrg_surface_drops_renderer_set_smallest().
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_SMALLEST] = g_param_spec_float ("smallest", NULL, "Pixels a drop needs to be drawn as one", 0.1f, 1000.0f, 2.0f, rw);
 
@@ -1173,7 +1173,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * Whether ten steps a second do while nobody has seen it for half a second.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_SLEEPS] = g_param_spec_boolean ("sleeps", NULL, "Works less while nobody looks", TRUE, rw);
 
@@ -1184,7 +1184,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 * wets and drinks; angles, uptake and capacity that are set go before it.  See
 	 * lrg_surface_drops_set_material().
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What it is made of", NULL, rw);
 
@@ -1193,7 +1193,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * Of the material, in metres: how much it can hold goes by that.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_THICKNESS] = g_param_spec_float ("thickness", NULL, "Of the material, m", 0.0f, 1000.0f, 0.001f, rw);
 
@@ -1202,7 +1202,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * lrg_surface_drops_set_solids().
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_SOLIDS] = g_param_spec_float ("solids", NULL, "Dry matter of the liquid, kg/m3", 0.0f, 20000.0f, 0.0f, rw);
 
@@ -1213,7 +1213,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 * it, and what falls off goes back into one.  On the graphics card this waits for
 	 * the card in each update in which the two are near each other.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_SPLASHES] = g_param_spec_boolean ("splashes", NULL, "Takes splashes of particles", FALSE, rw);
 
@@ -1222,7 +1222,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * Whether the bodies of the physics keep rain off it.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_SHELTER] = g_param_spec_boolean ("shelter", NULL, "Roofs keep rain off", TRUE, rw);
 
@@ -1231,7 +1231,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * lrg_surface_drops_set_patches(): how much cleaner some places are.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_PATCHES] = g_param_spec_float ("patches", NULL, "How much the angles differ from patch to patch", 0.0f, 1.0f, 0.0f, rw);
 
@@ -1240,7 +1240,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * In metres.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_PATCH_SIZE] = g_param_spec_float ("patch-size", NULL, "How large patches are, m", 1e-4f, 1000.0f, 0.02f, rw);
 
@@ -1249,7 +1249,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * lrg_surface_drops_renderer_set_quality(): low, high or full.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_QUALITY] = g_param_spec_enum ("quality", NULL, "How they are drawn", LRG_TYPE_SURFACE_DROPS_QUALITY,
 	                                         LRG_SURFACE_DROPS_QUALITY_HIGH, rw);
@@ -1276,7 +1276,7 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 *
 	 * A drop that fell off has landed on something.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	signals[SIGNAL_LANDED] = g_signal_new ("landed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 5,
 	                                       G_TYPE_DOUBLE, G_TYPE_DOUBLE, G_TYPE_DOUBLE, G_TYPE_DOUBLE, G_TYPE_DOUBLE);

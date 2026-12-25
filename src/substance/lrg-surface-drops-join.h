@@ -37,7 +37,7 @@ G_BEGIN_DECLS
  *
  * Returns: %FALSE when there is no such material, and nothing changed
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_surface_drops_set_material (LrgSurfaceDrops *self,
@@ -65,7 +65,7 @@ gboolean lrg_surface_drops_set_material (LrgSurfaceDrops *self,
  * What the condition has no room for stays here, and so does all of it while the
  * part `soaking` is off for the thing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_condition (LrgSurfaceDrops     *self,
@@ -85,7 +85,7 @@ void lrg_surface_drops_set_condition (LrgSurfaceDrops     *self,
  *
  * Returns: m3 that went over
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_rest_in_condition (LrgSurfaceDrops *self);
@@ -99,7 +99,7 @@ gdouble lrg_surface_drops_rest_in_condition (LrgSurfaceDrops *self);
  *
  * Returns: m3 that came
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_wake_from_condition (LrgSurfaceDrops *self);
@@ -110,7 +110,7 @@ gdouble lrg_surface_drops_wake_from_condition (LrgSurfaceDrops *self);
  *
  * Returns: how warm the condition says the thing is, in kelvin; %NAN without one
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_get_condition_temperature (LrgSurfaceDrops *self);
@@ -125,7 +125,7 @@ gdouble lrg_surface_drops_get_condition_temperature (LrgSurfaceDrops *self);
  * under it, cloth that is nearly full wets it, drops between them are pressed flat, and
  * films even out.  It follows both as they move.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_set_under (LrgSurfaceDrops *self,
@@ -138,7 +138,7 @@ void lrg_surface_drops_set_under (LrgSurfaceDrops *self,
  *
  * Returns: the share of its surface that touches what is under it, 0 to 1
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_surface_drops_get_touching (LrgSurfaceDrops *self);

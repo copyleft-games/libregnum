@@ -25,7 +25,7 @@ G_BEGIN_DECLS
  *
  * Most channels, and most kinds of layer, one #LrgConditionKinds has.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_CONDITION_MAX_CHANNELS (100)
 
@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  *
  * Numbers of its own a game can keep in the weather.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_CONDITION_N_EXTRA (4)
 
@@ -69,7 +69,7 @@ G_BEGIN_DECLS
  * What time does to a channel.  All of them can be worked out in one step over any
  * time.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -104,7 +104,7 @@ typedef struct _LrgConditionSpell LrgConditionSpell;
  * A piece of the past of a place, in sums.  Two that follow each other are one by
  * adding (the temperature by its mean).
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgConditionSpell
 {
@@ -130,7 +130,7 @@ struct _LrgConditionSpell
  *
  * Returns: the new value
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef gdouble (*LrgConditionLawFunc) (gdouble                  value,
                                         const LrgConditionSpell *spell,
@@ -155,7 +155,7 @@ typedef struct _LrgConditionChannel LrgConditionChannel;
  *
  * Something that can be said about each spot of a thing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgConditionChannel
 {
@@ -184,7 +184,7 @@ typedef struct _LrgConditionLayerKind LrgConditionLayerKind;
  *
  * Something that can lie on things.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgConditionLayerKind
 {
@@ -201,7 +201,7 @@ struct _LrgConditionLayerKind
  *
  * Error domain of the conditions of things.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_CONDITION_ERROR (lrg_condition_error_quark ())
 
@@ -211,7 +211,7 @@ struct _LrgConditionLayerKind
  * @LRG_CONDITION_ERROR_FULL: there is no room for another kind
  * @LRG_CONDITION_ERROR_CORRUPT: data that was not written by this, or is broken
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -237,7 +237,7 @@ G_DECLARE_FINAL_TYPE (LrgConditionKinds, lrg_condition_kinds, LRG, CONDITION_KIN
  *
  * Returns: (transfer full): a new #LrgConditionKinds
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionKinds * lrg_condition_kinds_new (void);
@@ -257,7 +257,7 @@ LrgConditionKinds * lrg_condition_kinds_new (void);
  *
  * Returns: its number, -1 with @error set when it makes no sense
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_condition_kinds_add_channel (LrgConditionKinds          *self,
@@ -278,7 +278,7 @@ gint lrg_condition_kinds_add_channel (LrgConditionKinds          *self,
  *
  * Returns: its number, -1 with @error set
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_condition_kinds_add_liquid (LrgConditionKinds  *self,
@@ -295,7 +295,7 @@ gint lrg_condition_kinds_add_liquid (LrgConditionKinds  *self,
  *
  * Returns: its number, -1 with @error set when it makes no sense
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_condition_kinds_add_layer (LrgConditionKinds            *self,
@@ -309,7 +309,7 @@ gint lrg_condition_kinds_add_layer (LrgConditionKinds            *self,
  *
  * Returns: the number of that channel, -1 when there is none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_condition_kinds_find_channel (LrgConditionKinds *self,
@@ -322,7 +322,7 @@ gint lrg_condition_kinds_find_channel (LrgConditionKinds *self,
  *
  * Returns: the number of that kind of layer, -1 when there is none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_condition_kinds_find_layer (LrgConditionKinds *self,
@@ -335,7 +335,7 @@ gint lrg_condition_kinds_find_layer (LrgConditionKinds *self,
  *
  * Returns: (transfer none) (nullable): what it is, %NULL past the last one
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const LrgConditionChannel * lrg_condition_kinds_get_channel (LrgConditionKinds *self,
@@ -348,7 +348,7 @@ const LrgConditionChannel * lrg_condition_kinds_get_channel (LrgConditionKinds *
  *
  * Returns: (transfer none) (nullable): what it is, %NULL past the last one
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const LrgConditionLayerKind * lrg_condition_kinds_get_layer (LrgConditionKinds *self,

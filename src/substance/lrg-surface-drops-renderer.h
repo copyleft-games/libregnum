@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  *
  * How drops are drawn.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -57,7 +57,7 @@ G_DECLARE_FINAL_TYPE (LrgSurfaceDropsRenderer, lrg_surface_drops_renderer, LRG, 
  *
  * Returns: (transfer full): a new #LrgSurfaceDropsRenderer
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSurfaceDropsRenderer * lrg_surface_drops_renderer_new (void);
@@ -70,7 +70,7 @@ LrgSurfaceDropsRenderer * lrg_surface_drops_renderer_new (void);
  *
  * Weighs quality against time.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_renderer_set_smallest (LrgSurfaceDropsRenderer *self,
@@ -83,7 +83,7 @@ void lrg_surface_drops_renderer_set_smallest (LrgSurfaceDropsRenderer *self,
  *
  * The colour of what is in the drops, kg/m3 of it as they say.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_renderer_set_stain (LrgSurfaceDropsRenderer *self,
@@ -100,7 +100,7 @@ void lrg_surface_drops_renderer_set_stain (LrgSurfaceDropsRenderer *self,
  *
  * Returns: how many drops were drawn as such
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_surface_drops_renderer_draw (LrgSurfaceDropsRenderer *self,
@@ -113,7 +113,7 @@ guint lrg_surface_drops_renderer_draw (LrgSurfaceDropsRenderer *self,
  *
  * Gives back what it has on the graphics card; the next draw makes it anew.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_renderer_release_gpu (LrgSurfaceDropsRenderer *self);
@@ -123,7 +123,7 @@ void lrg_surface_drops_renderer_release_gpu (LrgSurfaceDropsRenderer *self);
  * @self: an #LrgSurfaceDropsRenderer
  * @quality: %LRG_SURFACE_DROPS_QUALITY_HIGH at first
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_renderer_set_quality (LrgSurfaceDropsRenderer *self,
@@ -135,7 +135,7 @@ void lrg_surface_drops_renderer_set_quality (LrgSurfaceDropsRenderer *self,
  *
  * Returns: how it draws
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSurfaceDropsQuality lrg_surface_drops_renderer_get_quality (LrgSurfaceDropsRenderer *self);

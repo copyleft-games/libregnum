@@ -39,7 +39,7 @@ G_BEGIN_DECLS
  *         ask_the_host ();
  * ]|
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFailureNet, lrg_failure_net, LRG, FAILURE_NET, GObject)
@@ -51,7 +51,7 @@ G_DECLARE_FINAL_TYPE (LrgFailureNet, lrg_failure_net, LRG, FAILURE_NET, GObject)
  *
  * Returns: (transfer full): a new #LrgFailureNet
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFailureNet * lrg_failure_net_new (LrgWorld3D *world,
@@ -67,7 +67,7 @@ gboolean lrg_failure_net_is_host (LrgFailureNet *self);
  * Returns: (transfer full) (nullable): what happened since the last call, for all guests;
  *   %NULL when nothing did
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_failure_net_take_events (LrgFailureNet *self);
@@ -78,7 +78,7 @@ GBytes * lrg_failure_net_take_events (LrgFailureNet *self);
  *
  * Returns: (transfer full): all scars of the level, for one who joins
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_failure_net_make_state (LrgFailureNet *self);
@@ -94,7 +94,7 @@ GBytes * lrg_failure_net_make_state (LrgFailureNet *self);
  *
  * Returns: %FALSE when it makes no sense
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_net_apply (LrgFailureNet  *self,
@@ -108,7 +108,7 @@ gboolean lrg_failure_net_apply (LrgFailureNet  *self,
  * Returns: whether something is missing: it has had no state yet, or messages were lost.
  *   Ask the host for lrg_failure_net_make_state()
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_net_needs_state (LrgFailureNet *self);

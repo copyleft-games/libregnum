@@ -181,7 +181,7 @@ lrg_ageing_law_class_init (LrgAgeingLawClass *klass)
 	 *
 	 * Its name, also in files that were saved.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_NAME] = g_param_spec_string ("name", NULL, NULL, NULL,
 	                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
@@ -190,7 +190,7 @@ lrg_ageing_law_class_init (LrgAgeingLawClass *klass)
 	 *
 	 * What its amounts are in.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_UNIT] = g_param_spec_string ("unit", NULL, NULL, "1",
 	                                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
@@ -199,7 +199,7 @@ lrg_ageing_law_class_init (LrgAgeingLawClass *klass)
 	 *
 	 * The numbers of a material it goes by; the first one decides whether it does.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_PROPERTIES] = g_param_spec_boxed ("properties", NULL, NULL, G_TYPE_STRV,
 	                                             G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
@@ -209,7 +209,7 @@ lrg_ageing_law_class_init (LrgAgeingLawClass *klass)
 	 * Whether its rate depends on the amount there is, beyond the power of time; it
 	 * is then asked more often, and a long look costs more.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	props[PROP_FOLLOWS_AMOUNT] = g_param_spec_boolean ("follows-amount", NULL, NULL, FALSE,
 	                                                   G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);

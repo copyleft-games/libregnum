@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  *
  * Returns: m3
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_blood_get_drop_volume (gdouble radius);
@@ -44,7 +44,7 @@ gdouble lrg_blood_get_drop_volume (gdouble radius);
  *
  * Returns: m/s, never more than what air lets it (MacDonell 1971)
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_blood_get_fall_speed (gdouble volume,
@@ -62,7 +62,7 @@ gdouble lrg_blood_get_fall_speed (gdouble volume,
  * and others (1996); one that lands aslant is an ellipse whose width by its length is
  * the sine of the angle.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_get_stain (gdouble  volume,
@@ -81,7 +81,7 @@ void lrg_blood_get_stain (gdouble  volume,
  *
  * Returns: 0 for fresh to 1 for brown
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_blood_get_fade (LrgWoundSettings *settings,
@@ -99,7 +99,7 @@ gdouble lrg_blood_get_fade (LrgWoundSettings *settings,
  * A thin layer lets through what is below it, a thick one is nearly black.  Dark cloth
  * hides it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_get_color (LrgWoundSettings *settings,
@@ -119,7 +119,7 @@ typedef struct _LrgBloodDrop LrgBloodDrop;
  *
  * A drop in the air.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgBloodDrop
 {
@@ -147,7 +147,7 @@ GType lrg_blood_drop_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full) (element-type LrgBloodDrop): the drops
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 GArray * lrg_blood_make_spatter (LrgWoundSettings    *settings,
@@ -165,7 +165,7 @@ GArray * lrg_blood_make_spatter (LrgWoundSettings    *settings,
  *
  * Lets it fly through still air.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_drop_advance (LrgBloodDrop *self,
@@ -181,7 +181,7 @@ void lrg_blood_drop_advance (LrgBloodDrop *self,
  *
  * Side of a tile of an #LrgBloodFloor, m.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_BLOOD_TILE (0.64)
 
@@ -193,7 +193,7 @@ void lrg_blood_drop_advance (LrgBloodDrop *self,
  *
  * What touches a floor.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -219,7 +219,7 @@ typedef struct _LrgBloodTotals LrgBloodTotals;
  *
  * Where it is; @added is the sum of all others.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgBloodTotals
 {
@@ -245,7 +245,7 @@ G_DECLARE_FINAL_TYPE (LrgBloodFloor, lrg_blood_floor, LRG, BLOOD_FLOOR, GObject)
  *
  * Returns: (transfer full): a clean floor of tiles
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgBloodFloor * lrg_blood_floor_new (const gfloat *origin,
@@ -256,7 +256,7 @@ LrgBloodFloor * lrg_blood_floor_new (const gfloat *origin,
  * @self: an #LrgBloodFloor
  * @settings: (nullable): constants, colour and limits
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_set_settings (LrgBloodFloor    *self,
@@ -271,7 +271,7 @@ void lrg_blood_floor_set_settings (LrgBloodFloor    *self,
  *
  * What it is made of: what it drinks, and how thick a pool stands on it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_set_substance (LrgBloodFloor       *self,
@@ -285,7 +285,7 @@ void lrg_blood_floor_set_substance (LrgBloodFloor       *self,
  *
  * Returns: %FALSE when there is none of that name, and nothing changed
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_blood_floor_set_material (LrgBloodFloor *self,
@@ -300,7 +300,7 @@ gboolean lrg_blood_floor_set_material (LrgBloodFloor *self,
  *
  * Boards and tiles have joints: a pool runs along them and sinks into them.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_set_joints (LrgBloodFloor *self,
@@ -314,7 +314,7 @@ void lrg_blood_floor_set_joints (LrgBloodFloor *self,
  * @difference: kg/m3 of vapour, see lrg_surface_drops_get_vapour_difference()
  * @transfer: m/s, 0.003 in a still room
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_set_air (LrgBloodFloor *self,
@@ -330,7 +330,7 @@ void lrg_blood_floor_set_air (LrgBloodFloor *self,
  *
  * A drop lands.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_add_drop (LrgBloodFloor *self,
@@ -347,7 +347,7 @@ void lrg_blood_floor_add_drop (LrgBloodFloor *self,
  *
  * Blood that runs onto the floor without falling.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_pour (LrgBloodFloor *self,
@@ -368,7 +368,7 @@ void lrg_blood_floor_pour (LrgBloodFloor *self,
  * Something touches the floor once: a step, a hand, a stretch of the way of something
  * that is dragged.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_press (LrgBloodFloor *self,
@@ -387,7 +387,7 @@ void lrg_blood_floor_press (LrgBloodFloor *self,
  *
  * Rain takes blood away, fresh blood first; it counts as taken in #LrgBloodTotals.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_rain (LrgBloodFloor *self,
@@ -402,7 +402,7 @@ void lrg_blood_floor_rain (LrgBloodFloor *self,
  *
  * Lets it spread, sink, set and dry.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_advance (LrgBloodFloor *self,
@@ -413,7 +413,7 @@ void lrg_blood_floor_advance (LrgBloodFloor *self,
  * @self: an #LrgBloodFloor
  * @totals: (out caller-allocates): all that ever came to it, by where it is now
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_get_totals (LrgBloodFloor  *self,
@@ -425,7 +425,7 @@ void lrg_blood_floor_get_totals (LrgBloodFloor  *self,
  * @area: (out) (optional): m2 that pools cover
  * @depth: (out) (optional): their mean depth, m
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_get_pool (LrgBloodFloor *self,
@@ -438,7 +438,7 @@ void lrg_blood_floor_get_pool (LrgBloodFloor *self,
  *
  * Returns: stains of drops that are kept one by one
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_blood_floor_get_n_stains (LrgBloodFloor *self);
@@ -449,7 +449,7 @@ guint lrg_blood_floor_get_n_stains (LrgBloodFloor *self);
  *
  * Returns: tiles of 0.64 m that have something on them
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_blood_floor_get_n_tiles (LrgBloodFloor *self);
@@ -467,7 +467,7 @@ guint lrg_blood_floor_get_n_tiles (LrgBloodFloor *self);
  *
  * Returns: %FALSE when there is none of that number
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_blood_floor_get_tile (LrgBloodFloor *self,
@@ -490,7 +490,7 @@ gboolean lrg_blood_floor_get_tile (LrgBloodFloor *self,
  *
  * Pictures for a square over the floor.  Only the rows asked for are written.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_draw_tile (LrgBloodFloor *self,
@@ -508,7 +508,7 @@ void lrg_blood_floor_draw_tile (LrgBloodFloor *self,
  *
  * Returns: (transfer full): all that lies on it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_blood_floor_save (LrgBloodFloor *self);
@@ -521,7 +521,7 @@ GBytes * lrg_blood_floor_save (LrgBloodFloor *self);
  *
  * Returns: %FALSE and nothing changed when they are not that
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_blood_floor_load (LrgBloodFloor  *self,

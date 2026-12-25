@@ -73,7 +73,7 @@ lrg_joinery_class_init (LrgJoineryClass *klass)
 	 *
 	 * One of its joints lost some of its nails, or all.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	signals[SIGNAL_GAVE] = g_signal_new ("gave", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_UINT);
 }

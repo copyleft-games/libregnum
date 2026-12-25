@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance
 #+end_quote
 
-Say once what a thing is made of, and it weighs, falls, rings, breaks, burns, gets wet, rusts and muffles as that material does. A material is a small text file; some 140 come along, each number with its source or the word "guess", and a new one takes three lines. In files and to everybody it is a "material"; in code it is an =LrgSubstance=, because =LrgMaterial= is how a thing looks. Since 0.36.
+Say once what a thing is made of, and it weighs, falls, rings, breaks, burns, gets wet, rusts and muffles as that material does. A material is a small text file; some 140 come along, each number with its source or the word "guess", and a new one takes three lines. In files and to everybody it is a "material"; in code it is an =LrgSubstance=, because =LrgMaterial= is how a thing looks. Since 0.37.
 
 *All of it is off.* A game that says nothing looks, sounds, saves and costs as before; no file is read. Each part (weight, friction, breaking, sound, heat, ...) is switched on by itself, for a project, a level or one thing, with one line:
 
@@ -110,6 +110,8 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =change= | 0.2 ms for each tenth of a second of its time while a loaf bakes, else nothing |
 | =loose= | 0.2 ms a step for a heap of 100 x 100 columns while it slides, at rest nothing |
 | =sound= | 7 to 14 us once for each wall, when the air of a level is made and when what it is made of changes; then nothing |
+| =wounds= | 0.2 to 0.6 ms for a bullet through somebody; without one nothing |
+| =bleeding= | for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.2 ms of the processor to draw what is stained and the floor |
 | =bending= | nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long |
 | =fillings= | 1.4 us a step for a tank that swings, 3.4 for a round one |
 | =pushing= | a look at each thing that somebody walks against |

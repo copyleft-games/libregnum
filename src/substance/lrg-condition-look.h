@@ -40,7 +40,7 @@ GType lrg_condition_look_get_type (void) G_GNUC_CONST;
  *
  * Which part of a condition is to be seen.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -68,7 +68,7 @@ typedef struct _LrgConditionLook LrgConditionLook;
  *
  * A coat over the look of a thing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgConditionLook
 {
@@ -83,7 +83,7 @@ struct _LrgConditionLook
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionLook * lrg_condition_look_copy (const LrgConditionLook *self);
@@ -92,7 +92,7 @@ LrgConditionLook * lrg_condition_look_copy (const LrgConditionLook *self);
  * lrg_condition_look_free:
  * @self: (nullable): an #LrgConditionLook
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_look_free (LrgConditionLook *self);
@@ -106,7 +106,7 @@ void lrg_condition_look_free (LrgConditionLook *self);
  *
  * Puts one more coat over it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_look_put (LrgConditionLook *self,
@@ -129,7 +129,7 @@ void lrg_condition_look_put (LrgConditionLook *self,
  * kept in one record, as it is far away, it gives the mean over the thing: a stain on a
  * tenth of it hides a tenth.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_look_init (LrgConditionLook   *self,
@@ -152,7 +152,7 @@ void lrg_condition_look_init (LrgConditionLook   *self,
  * level "none", or with "dust" for its colour, there is no blood on them to be seen.  `condition3d` does this with the
  * settings of its level.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_look_init_with_blood (LrgConditionLook   *self,
@@ -172,7 +172,7 @@ void lrg_condition_look_init_with_blood (LrgConditionLook   *self,
  *
  * Has the last word on what a spot looks like.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef void (*LrgConditionPaintFunc) (LrgConditionComponent *component,
                                        const LrgCondition    *condition,
@@ -192,7 +192,7 @@ typedef void (*LrgConditionPaintFunc) (LrgConditionComponent *component,
  * (#LrgConditionComponent:shows): layers and channels of a game's own, or another law of
  * ageing, whose colours are read by spot.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_component_set_painter (LrgConditionComponent *self,
@@ -210,7 +210,7 @@ void lrg_condition_component_set_painter (LrgConditionComponent *self,
  *
  * Returns: %FALSE when nothing of it is shown
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_condition_component_look_at (LrgConditionComponent *self,

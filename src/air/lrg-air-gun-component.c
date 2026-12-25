@@ -1243,7 +1243,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 * (`failure-panel3d`, #LrgFailureSettings).  Nothing is unless a panel, its level or
 	 * its project says so; %FALSE keeps this gun as ever even then.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_MATERIALS] = g_param_spec_boolean ("materials", NULL, "Whether its bullets have to do with what is switched on for panels", TRUE,
 	                                                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);

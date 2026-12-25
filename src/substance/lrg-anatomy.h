@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  *
  * Error domain of files of bodies and outfits.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_ANATOMY_ERROR (lrg_anatomy_error_quark ())
 
@@ -38,7 +38,7 @@ G_BEGIN_DECLS
  * LrgAnatomyError:
  * @LRG_ANATOMY_ERROR_PARSE: a file that makes no sense; the message says where
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -50,7 +50,7 @@ typedef enum
  *
  * Returns: the domain of errors in files of bodies and clothes
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 GQuark lrg_anatomy_error_quark (void);
@@ -71,7 +71,7 @@ GQuark lrg_anatomy_error_quark (void);
  *
  * What a bullet can meet in a body.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -97,7 +97,7 @@ GType lrg_tissue_get_type (void) G_GNUC_CONST;
  *
  * How many kinds of #LrgTissue there are, with none.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_N_TISSUES (11)
 
@@ -115,7 +115,7 @@ G_DECLARE_FINAL_TYPE (LrgOutfit, lrg_outfit, LRG, OUTFIT, GObject)
  *
  * Returns: (transfer full): nothing on
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgOutfit * lrg_outfit_new (void);
@@ -128,7 +128,7 @@ LrgOutfit * lrg_outfit_new (void);
  *
  * Returns: (transfer full) (nullable): what is worn
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgOutfit * lrg_outfit_new_from_data (const gchar  *data,
@@ -142,7 +142,7 @@ LrgOutfit * lrg_outfit_new_from_data (const gchar  *data,
  *
  * Returns: (transfer full) (nullable): what is worn
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgOutfit * lrg_outfit_new_from_file (const gchar  *path,
@@ -163,7 +163,7 @@ LrgOutfit * lrg_outfit_new_from_file (const gchar  *path,
  *
  * Returns: its number, 0 for what is on the skin; -1 with @error set
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gint lrg_outfit_add (LrgOutfit    *self,
@@ -179,7 +179,7 @@ gint lrg_outfit_add (LrgOutfit    *self,
  *
  * Returns: how many garments
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_outfit_get_n (LrgOutfit *self);
@@ -204,7 +204,7 @@ LrgLayers * lrg_outfit_get_layers (LrgOutfit *self,
  *
  * Returns: whether it lies over it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_outfit_covers (LrgOutfit   *self,
@@ -223,7 +223,7 @@ gboolean lrg_outfit_covers (LrgOutfit   *self,
  * @LRG_WOUND_OUTCOME_LODGED: it is in there
  * @LRG_WOUND_OUTCOME_THROUGH: it came out again
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -243,7 +243,7 @@ GType lrg_wound_outcome_get_type (void) G_GNUC_CONST;
  *
  * Bytes of a name in an #LrgWoundTrack, with the zero.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_WOUND_NAME_SIZE (32)
 
@@ -292,7 +292,7 @@ typedef struct _LrgWoundTrack LrgWoundTrack;
  * The way of a bullet through somebody.  @energy_worn, @energy_body and @energy_out add
  * up to what it came with.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgWoundTrack
 {
@@ -345,7 +345,7 @@ GType lrg_wound_track_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): the same again
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWoundTrack * lrg_wound_track_copy (const LrgWoundTrack *self);
@@ -354,7 +354,7 @@ LrgWoundTrack * lrg_wound_track_copy (const LrgWoundTrack *self);
  * lrg_wound_track_free:
  * @self: (transfer full): an #LrgWoundTrack
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_track_free (LrgWoundTrack *self);
@@ -367,7 +367,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgWoundTrack, lrg_wound_track_free)
  *
  * Returns: (transfer full): what happened, in a sentence with numbers
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_wound_track_describe (const LrgWoundTrack *self);
@@ -388,7 +388,7 @@ G_DECLARE_FINAL_TYPE (LrgAnatomy, lrg_anatomy, LRG, ANATOMY, GObject)
  *
  * Returns: (transfer full): a new #LrgAnatomy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAnatomy * lrg_anatomy_new (void);
@@ -401,7 +401,7 @@ LrgAnatomy * lrg_anatomy_new (void);
  *
  * Returns: (transfer full) (nullable): a new #LrgAnatomy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAnatomy * lrg_anatomy_new_from_data (const gchar  *data,
@@ -415,7 +415,7 @@ LrgAnatomy * lrg_anatomy_new_from_data (const gchar  *data,
  *
  * Returns: (transfer full) (nullable): a body
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAnatomy * lrg_anatomy_new_from_file (const gchar  *path,
@@ -426,7 +426,7 @@ LrgAnatomy * lrg_anatomy_new_from_file (const gchar  *path,
  *
  * Returns: (transfer none): the file of lrg_anatomy_new(), to begin one's own with
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_anatomy_get_default_data (void);
@@ -441,7 +441,7 @@ const gchar * lrg_anatomy_get_default_data (void);
  *
  * Returns: how many volumes found their bone
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_anatomy_fit (LrgAnatomy *self,
@@ -453,7 +453,7 @@ guint lrg_anatomy_fit (LrgAnatomy *self,
  *
  * Returns: kg
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_anatomy_get_mass (LrgAnatomy *self);
@@ -464,7 +464,7 @@ gdouble lrg_anatomy_get_mass (LrgAnatomy *self);
  *
  * Returns: m
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_anatomy_get_height (LrgAnatomy *self);
@@ -477,7 +477,7 @@ gdouble lrg_anatomy_get_height (LrgAnatomy *self);
  *
  * Returns: what is there
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgTissue lrg_anatomy_get_tissue_at (LrgAnatomy   *self,
@@ -503,7 +503,7 @@ LrgTissue lrg_anatomy_get_tissue_at (LrgAnatomy   *self,
  * Returns: (transfer full) (element-type LrgWoundTrack): the tracks, the first one
  *   first; empty for a miss
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 GArray * lrg_anatomy_shoot (LrgAnatomy       *self,
@@ -528,7 +528,7 @@ GArray * lrg_anatomy_shoot (LrgAnatomy       *self,
  *
  * Returns: m it got; less than @length when it stopped
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_load_go_through_tissue (LrgLoad          *self,

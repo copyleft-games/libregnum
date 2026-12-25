@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  *
  * What holds a board.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -57,7 +57,7 @@ G_DECLARE_FINAL_TYPE (LrgShelfComponent, lrg_shelf_component, LRG, SHELF_COMPONE
  *
  * Returns: (transfer full): a new #LrgShelfComponent
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgShelfComponent * lrg_shelf_component_new (void);
@@ -68,7 +68,7 @@ LrgShelfComponent * lrg_shelf_component_new (void);
  *
  * Returns: what stands on it, kg, without itself
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_shelf_component_get_load (LrgShelfComponent *self);
@@ -79,7 +79,7 @@ gdouble lrg_shelf_component_get_load (LrgShelfComponent *self);
  *
  * Returns: how far its lowest place hangs below where it was, m
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_shelf_component_get_sag (LrgShelfComponent *self);
@@ -91,7 +91,7 @@ gdouble lrg_shelf_component_get_sag (LrgShelfComponent *self);
  * Returns: its stress where that is worst, by what its material bears: it breaks at 1;
  *   0 when its strength is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_shelf_component_get_strain (LrgShelfComponent *self);
@@ -102,7 +102,7 @@ gdouble lrg_shelf_component_get_strain (LrgShelfComponent *self);
  *
  * Returns: whether it broke
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_shelf_component_is_broken (LrgShelfComponent *self);
@@ -117,7 +117,7 @@ gboolean lrg_shelf_component_is_broken (LrgShelfComponent *self);
  *
  * Returns: %FALSE when it is broken already or not in a world
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_shelf_component_break (LrgShelfComponent *self,
@@ -129,7 +129,7 @@ gboolean lrg_shelf_component_break (LrgShelfComponent *self,
  *
  * It is whole again and its two halves are gone.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_shelf_component_restore (LrgShelfComponent *self);

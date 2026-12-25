@@ -37,7 +37,7 @@ G_BEGIN_DECLS
  *
  * Returns: (transfer full): what a destructible of it is made of
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgDestructionMaterial * lrg_substance_make_destruction_material (LrgSubstance *self);
@@ -51,7 +51,7 @@ LrgDestructionMaterial * lrg_substance_make_destruction_material (LrgSubstance *
  *
  * Returns: (transfer full): how it burns
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFireProfile * lrg_substance_make_fire_profile (LrgSubstance *self);
@@ -63,7 +63,7 @@ LrgFireProfile * lrg_substance_make_fire_profile (LrgSubstance *self);
  *
  * Returns: (transfer full): what a tight wall of it does to sound and warmth
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirMaterial * lrg_substance_make_air_material (LrgSubstance *self,
@@ -76,7 +76,7 @@ LrgAirMaterial * lrg_substance_make_air_material (LrgSubstance *self,
  * Returns: the one of the fourteen that is most like it in stiffness, weight,
  *   hardness and damping
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgImpactMaterial lrg_substance_get_impact_material (LrgSubstance *self);
@@ -91,7 +91,7 @@ LrgImpactMaterial lrg_substance_get_impact_material (LrgSubstance *self);
  *
  * Returns: %FALSE when one of the strengths is not known, with mild steel in @out
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_fill_hull_material (LrgSubstance    *self,
@@ -111,7 +111,7 @@ gboolean lrg_substance_fill_hull_material (LrgSubstance    *self,
  *
  * Returns: %TRUE on success
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_apply_to_body (LrgSubstance      *self,

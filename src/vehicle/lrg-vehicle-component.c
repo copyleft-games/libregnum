@@ -317,7 +317,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * Kilograms, empty.  With weight on it follows from what the vehicle is made of.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_MASS] = g_param_spec_double ("mass", NULL, "Mass (kg)", 0.001, 1e9, 1200.0, rw);
 	/**
@@ -325,7 +325,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * m/s.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_MAX_SPEED] = g_param_spec_float ("max-speed", NULL, "Fastest (m/s)", 0.0f, 10000.0f, 50.0f, rw);
 	/**
@@ -333,7 +333,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * Of the empty vehicle at full throttle, m/s2.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_ACCELERATION] = g_param_spec_float ("acceleration", NULL, "Speeds up, empty (m/s2)", 0.0f, 10000.0f, 15.0f, rw);
 	/**
@@ -341,7 +341,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * Of the empty vehicle at full brake, m/s2.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BRAKING] = g_param_spec_float ("braking", NULL, "Slows down, empty (m/s2)", 0.0f, 10000.0f, 30.0f, rw);
 	/**
@@ -349,7 +349,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * Radians.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_MAX_STEERING] = g_param_spec_float ("max-steering", NULL, "Steers by (rad)", 0.0f, 1.5f, 0.6f, rw);
 	/**
@@ -357,7 +357,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * 0 to 1.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_THROTTLE] = g_param_spec_float ("throttle", NULL, "Throttle", 0.0f, 1.0f, 0.0f, rw);
 	/**
@@ -365,7 +365,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * 0 to 1.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BRAKE] = g_param_spec_float ("brake", NULL, "Brake", 0.0f, 1.0f, 0.0f, rw);
 	/**
@@ -373,7 +373,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * -1 to 1.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_STEERING] = g_param_spec_float ("steering", NULL, "Steering", -1.0f, 1.0f, 0.0f, rw);
 	/**
@@ -381,7 +381,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * Whether it is pulled.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_HANDBRAKE] = g_param_spec_boolean ("handbrake", NULL, "Handbrake", FALSE, rw);
 	/**
@@ -389,7 +389,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * m/s.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_SPEED] = g_param_spec_float ("speed", NULL, "Goes at (m/s)", 0.0f, G_MAXFLOAT, 0.0f, ro);
 	/**
@@ -397,7 +397,7 @@ lrg_vehicle_component_class_init (LrgVehicleComponentClass *klass)
 	 *
 	 * What it carries, kg.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_LOAD] = g_param_spec_double ("load", NULL, "Carries (kg)", 0.0, G_MAXDOUBLE, 0.0, ro);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

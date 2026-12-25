@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  * A finer choice of a thing, a level or a project.  None of it counts unless the part
  * "breaking" is on there (#LrgSubstanceParts), which is the one switch.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -59,7 +59,7 @@ GType lrg_failure_switch_get_type (void) G_GNUC_CONST;
  *
  * Parts of what happens under a load.  Each works without the others.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -83,7 +83,7 @@ GType lrg_failure_part_get_type (void) G_GNUC_CONST;
  * Switches, factors and constants, all of them properties too.  New ones say nothing:
  * every switch is "as-above", every factor 0, which also means as above.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFailureSettings, lrg_failure_settings, LRG, FAILURE_SETTINGS, GObject)
@@ -102,7 +102,7 @@ LrgFailureSettings * lrg_failure_settings_new (void);
  *
  * Returns: (transfer full): settings in which everything is said
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFailureSettings * lrg_failure_settings_new_resolved (LrgFailureSettings *thing,
@@ -125,7 +125,7 @@ LrgFailureSwitch lrg_failure_settings_get_switch (LrgFailureSettings *self,
  *
  * Returns: whether it is switched on here; "as-above" is not
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_settings_is_on (LrgFailureSettings *self,
@@ -137,7 +137,7 @@ gboolean lrg_failure_settings_is_on (LrgFailureSettings *self,
  * @state: for the five parts that say what happens; %LRG_FAILURE_PART_EVERYTHING, which
  *   says to what, is left as it is
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_settings_set_all (LrgFailureSettings *self,
@@ -148,7 +148,7 @@ void lrg_failure_settings_set_all (LrgFailureSettings *self,
  *
  * Returns: (transfer full) (array zero-terminated=1): names of the constants of the laws
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_failure_settings_list_constants (void);
@@ -160,7 +160,7 @@ gchar ** lrg_failure_settings_list_constants (void);
  *
  * Returns: (transfer none) (nullable): what it is and where it is from
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_failure_settings_describe_constant (const gchar *name,
@@ -174,7 +174,7 @@ const gchar * lrg_failure_settings_describe_constant (const gchar *name,
  *
  * Returns: %FALSE when there is none of that name, or the value makes no sense
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_settings_set_constant (LrgFailureSettings *self,
@@ -188,7 +188,7 @@ gboolean lrg_failure_settings_set_constant (LrgFailureSettings *self,
  *
  * Returns: what is said here, or the real value
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_failure_settings_get_constant (LrgFailureSettings *self,
@@ -206,7 +206,7 @@ gdouble lrg_failure_settings_get_constant (LrgFailureSettings *self,
  *
  * Returns: %FALSE when a name or value makes no sense; nothing has changed then
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_settings_load_from_data (LrgFailureSettings  *self,
@@ -225,7 +225,7 @@ gboolean lrg_failure_settings_load_from_file (LrgFailureSettings  *self,
  *
  * Returns: (transfer full): a `failure:` block with what is said
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_failure_settings_to_data (LrgFailureSettings *self);
@@ -238,7 +238,7 @@ gchar * lrg_failure_settings_to_data (LrgFailureSettings *self);
  * A level that is loaded brings those of the `project.ryaml` above it, unless there are
  * some already.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_settings_set_project (LrgWorld3D         *world,
@@ -252,7 +252,7 @@ LrgFailureSettings * lrg_failure_settings_get_project (LrgWorld3D *world);
  * @world: a world
  * @settings: (nullable): those of the level; `failure3d` in a level does this
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_settings_set_level (LrgWorld3D         *world,

@@ -2116,7 +2116,7 @@ lrg_wound_component_class_init (LrgWoundComponentClass *klass)
 	 *
 	 * An `.anatomy.yaml`; without one the engine's own grown up person.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	g_object_class_install_property (object_class, PROP_ANATOMY, g_param_spec_string ("anatomy-path", NULL, "What the body is like inside", NULL, rw));
 	/**
@@ -2124,7 +2124,7 @@ lrg_wound_component_class_init (LrgWoundComponentClass *klass)
 	 *
 	 * An `.outfit.yaml`: what is worn, from the skin outwards.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	g_object_class_install_property (object_class, PROP_OUTFIT, g_param_spec_string ("outfit-path", NULL, "What is worn", NULL, rw));
 	/**
@@ -2133,7 +2133,7 @@ lrg_wound_component_class_init (LrgWoundComponentClass *klass)
 	 * How much the body gives way at a hit: an animation, not physics; 0 for a game that
 	 * has its own.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	g_object_class_install_property (object_class, PROP_FLINCH, g_param_spec_float ("flinch", NULL, "How much the body gives way at a hit", 0.0f, 10.0f, 1.0f, rw));
 	/**
@@ -2142,7 +2142,7 @@ lrg_wound_component_class_init (LrgWoundComponentClass *klass)
 	 * Kilograms; 7 % of them are blood.  0: as the anatomy has it, for somebody larger or
 	 * smaller by the cube of their size.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	g_object_class_install_property (object_class, PROP_MASS, g_param_spec_float ("body-mass", NULL, "Kilograms; 0: as the anatomy has it", 0.0f, 1e5f, 0.0f, rw));
 	/**
@@ -2152,7 +2152,7 @@ lrg_wound_component_class_init (LrgWoundComponentClass *klass)
 	 * with #LrgPersonComponent:strength of the person beside it.  Setting it begins with all
 	 * of the strength.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	g_object_class_install_property (object_class, PROP_FALLS, g_param_spec_boolean ("falls", NULL, "Who has lost much blood sinks down", FALSE, rw));
 	/**
@@ -2163,7 +2163,7 @@ lrg_wound_component_class_init (LrgWoundComponentClass *klass)
 	 *
 	 * Somebody was hit, also when what is worn stopped it.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	signals[SIGNAL_HIT] = g_signal_new ("hit", LRG_TYPE_WOUND_COMPONENT, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2,
 	                                    LRG_TYPE_WOUND_TRACK | G_SIGNAL_TYPE_STATIC_SCOPE, G_TYPE_UINT);
@@ -2762,7 +2762,7 @@ lrg_wound_level_component_class_init (LrgWoundLevelComponentClass *klass)
 	 * What floors are made of that do not say it with a `weight3d`: a material of the
 	 * library.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	g_object_class_install_property (object_class, LEVEL_PROP_GROUND, g_param_spec_string ("ground", NULL, "What floors are made of that do not say it", "concrete", rw));
 	/**
@@ -2770,7 +2770,7 @@ lrg_wound_level_component_class_init (LrgWoundLevelComponentClass *klass)
 	 *
 	 * How high the ground is where there is no body of the physics, m.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	g_object_class_install_property (object_class, LEVEL_PROP_HEIGHT, g_param_spec_float ("ground-height", NULL, "How high the ground is where no body is", -1e6f, 1e6f, 0.0f, rw));
 	/**
@@ -2779,7 +2779,7 @@ lrg_wound_level_component_class_init (LrgWoundLevelComponentClass *klass)
 	 * Metres between the joints of the ground along x, from the middle of the world; 0
 	 * for none.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	g_object_class_install_property (object_class, LEVEL_PROP_JOINT_X, g_param_spec_float ("joint-x", NULL, "Metres between joints along x", 0.0f, 100.0f, 0.0f, rw));
 	/**
@@ -2787,7 +2787,7 @@ lrg_wound_level_component_class_init (LrgWoundLevelComponentClass *klass)
 	 *
 	 * The same along z.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	g_object_class_install_property (object_class, LEVEL_PROP_JOINT_Z, g_param_spec_float ("joint-z", NULL, "Metres between joints along z", 0.0f, 100.0f, 0.0f, rw));
 	/**
@@ -2795,7 +2795,7 @@ lrg_wound_level_component_class_init (LrgWoundLevelComponentClass *klass)
 	 *
 	 * How wide the joints are, m.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	g_object_class_install_property (object_class, LEVEL_PROP_JOINT_WIDTH, g_param_spec_float ("joint-width", NULL, "How wide joints are", 0.0f, 0.1f, 0.003f, rw));
 	/**
@@ -2809,7 +2809,7 @@ lrg_wound_level_component_class_init (LrgWoundLevelComponentClass *klass)
 	 *
 	 * A drop landed: for its sound.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	level_signals[LEVEL_SIGNAL_LANDED] = g_signal_new ("landed", LRG_TYPE_WOUND_LEVEL_COMPONENT, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 5,
 	                                                   G_TYPE_DOUBLE, G_TYPE_DOUBLE, G_TYPE_DOUBLE, G_TYPE_DOUBLE, G_TYPE_DOUBLE);

@@ -27,7 +27,7 @@ G_BEGIN_DECLS
  *
  * Most places a sheet remembers; with another one the one that shows least goes.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_FAILURE_SHEET_MAX_SCARS (400)
 
@@ -40,7 +40,7 @@ G_BEGIN_DECLS
  * The material slots of the mesh of an #LrgFailureSheet, named "skin", "inside" and
  * "crack".
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -63,7 +63,7 @@ GType lrg_failure_sheet_slot_get_type (void) G_GNUC_CONST;
  * #LrgDestructible, so an #LrgDestructionWorld hands it blasts, blows and
  * projectiles, saves it and sends it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFailureSheet, lrg_failure_sheet, LRG, FAILURE_SHEET, GObject)
@@ -79,7 +79,7 @@ G_DECLARE_FINAL_TYPE (LrgFailureSheet, lrg_failure_sheet, LRG, FAILURE_SHEET, GO
  *
  * Returns: (transfer full): a whole panel, held at its edges, its grain along x
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFailureSheet * lrg_failure_sheet_new (const gchar         *id,
@@ -105,7 +105,7 @@ LrgFailureSheet * lrg_failure_sheet_new (const gchar         *id,
  *
  * Returns: (transfer full): a whole thing
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFailureSheet * lrg_failure_sheet_new_for_mesh (const gchar         *id,
@@ -133,7 +133,7 @@ LrgFailureSheet * lrg_failure_sheet_new_for_mesh (const gchar         *id,
  *
  * Returns: the number of the layer
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_failure_sheet_add_layer (LrgFailureSheet     *self,
@@ -151,7 +151,7 @@ guint lrg_failure_sheet_get_n_layers (LrgFailureSheet *self);
  *
  * Returns: kg that broke out of it since it was whole
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_failure_sheet_get_lost_mass (LrgFailureSheet *self);
@@ -163,7 +163,7 @@ gdouble lrg_failure_sheet_get_lost_mass (LrgFailureSheet *self);
  * @backed: something solid is right behind it
  * @grain: radians from x to the grain, towards y
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_sheet_set_support (LrgFailureSheet *self,
@@ -180,7 +180,7 @@ void lrg_failure_sheet_set_support (LrgFailureSheet *self,
  *
  * What it has been through; counts from the next blow on.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_sheet_set_state (LrgFailureSheet *self,
@@ -196,7 +196,7 @@ void lrg_failure_sheet_set_state (LrgFailureSheet *self,
  *
  * With %LRG_FAILURE_PART_SCARS off a hit is worked out and told, and leaves nothing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_sheet_set_settings (LrgFailureSheet    *self,
@@ -209,7 +209,7 @@ void lrg_failure_sheet_set_settings (LrgFailureSheet    *self,
  *
  * Where it stands, for its #LrgDestructionWorld.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_sheet_set_transform (LrgFailureSheet *self,
@@ -221,7 +221,7 @@ void lrg_failure_sheet_set_transform (LrgFailureSheet *self,
  * @material: (nullable): how the rest of the destruction module knows it: colour of
  *   dust, sound
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_sheet_set_material (LrgFailureSheet        *self,
@@ -240,7 +240,7 @@ void lrg_failure_sheet_set_material (LrgFailureSheet        *self,
  *
  * Returns: whether it left a trace, or would have with its scars switched on
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_sheet_strike (LrgFailureSheet *self,
@@ -256,7 +256,7 @@ gboolean lrg_failure_sheet_strike (LrgFailureSheet *self,
  * @height: (out) (optional): m
  * @thickness: (out) (optional): m
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_sheet_get_size (LrgFailureSheet *self,
@@ -272,7 +272,7 @@ void lrg_failure_sheet_get_size (LrgFailureSheet *self,
  *
  * Returns: m of material there, 0 in a hole and beside the panel
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_failure_sheet_get_thickness_at (LrgFailureSheet *self,
@@ -288,7 +288,7 @@ gdouble lrg_failure_sheet_get_thickness_at (LrgFailureSheet *self,
  *
  * Returns: m2; all of it when it fell to pieces
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_failure_sheet_get_open_area (LrgFailureSheet *self,
@@ -300,7 +300,7 @@ gdouble lrg_failure_sheet_get_open_area (LrgFailureSheet *self,
  *
  * Returns: whether it fell to pieces, tore open or melted away as a whole
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_sheet_is_gone (LrgFailureSheet *self);
@@ -318,7 +318,7 @@ guint lrg_failure_sheet_get_n_scars (LrgFailureSheet *self);
  *
  * Returns: (transfer none) (nullable): what it is
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const LrgFailureMark * lrg_failure_sheet_get_scar (LrgFailureSheet *self,
@@ -332,7 +332,7 @@ const LrgFailureMark * lrg_failure_sheet_get_scar (LrgFailureSheet *self,
  *
  * Returns: a number that changes whenever the sheet looks different
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_failure_sheet_get_version (LrgFailureSheet *self);
@@ -349,7 +349,7 @@ guint lrg_failure_sheet_get_version (LrgFailureSheet *self);
  *
  * Returns: (transfer full): a mesh, an empty one when it is gone
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_failure_sheet_make_mesh (LrgFailureSheet *self,

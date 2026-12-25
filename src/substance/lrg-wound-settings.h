@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  *
  * One of the finer choices: it counts only where the part "wounds" is on.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -53,7 +53,7 @@ GType lrg_wound_switch_get_type (void) G_GNUC_CONST;
  *
  * How much is shown.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -77,7 +77,7 @@ GType lrg_wound_level_get_type (void) G_GNUC_CONST;
  * What is shown of it.  Each works without the others: what has no place to go is
  * counted, not shown.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -101,7 +101,7 @@ GType lrg_wound_part_get_type (void) G_GNUC_CONST;
  * constants of the laws are here for whoever works without a level; in files they are
  * settings of the parts "wounds" and "bleeding".
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgWoundSettings, lrg_wound_settings, LRG, WOUND_SETTINGS, GObject)
@@ -111,7 +111,7 @@ G_DECLARE_FINAL_TYPE (LrgWoundSettings, lrg_wound_settings, LRG, WOUND_SETTINGS,
  *
  * Returns: (transfer full): settings that choose nothing
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWoundSettings * lrg_wound_settings_new (void);
@@ -130,7 +130,7 @@ LrgWoundSettings * lrg_wound_settings_new (void);
  *
  * Returns: (transfer full): settings in which everything is said
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWoundSettings * lrg_wound_settings_new_resolved (GObject          *thing,
@@ -144,7 +144,7 @@ LrgWoundSettings * lrg_wound_settings_new_resolved (GObject          *thing,
  * @part: a part
  * @state: on, off or as above
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_settings_set_switch (LrgWoundSettings *self,
@@ -158,7 +158,7 @@ void lrg_wound_settings_set_switch (LrgWoundSettings *self,
  *
  * Returns: what was chosen here for it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWoundSwitch lrg_wound_settings_get_switch (LrgWoundSettings *self,
@@ -169,7 +169,7 @@ LrgWoundSwitch lrg_wound_settings_get_switch (LrgWoundSettings *self,
  * @self: an #LrgWoundSettings
  * @state: for all four
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_settings_set_all (LrgWoundSettings *self,
@@ -182,7 +182,7 @@ void lrg_wound_settings_set_all (LrgWoundSettings *self,
  *
  * Returns: whether "wounds" was on for whom it was resolved, and this is not switched off
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_settings_is_on (LrgWoundSettings *self,
@@ -195,7 +195,7 @@ gboolean lrg_wound_settings_is_on (LrgWoundSettings *self,
  *
  * Returns: whether it is on, the level is not "none", and the colour is not "dust"
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_settings_is_shown (LrgWoundSettings *self,
@@ -206,7 +206,7 @@ gboolean lrg_wound_settings_is_shown (LrgWoundSettings *self,
  * @self: an #LrgWoundSettings
  * @level: how much is shown
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_settings_set_level (LrgWoundSettings *self,
@@ -218,7 +218,7 @@ void lrg_wound_settings_set_level (LrgWoundSettings *self,
  *
  * Returns: how much is seen
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWoundLevel lrg_wound_settings_get_level (LrgWoundSettings *self);
@@ -233,7 +233,7 @@ LrgWoundLevel lrg_wound_settings_get_level (LrgWoundSettings *self);
  *
  * Returns: %FALSE when that is no colour
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_settings_set_color (LrgWoundSettings *self,
@@ -247,7 +247,7 @@ const gchar * lrg_wound_settings_get_color (LrgWoundSettings *self);
  *
  * Returns: (transfer full) (array zero-terminated=1): names of the constants of the laws
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_wound_settings_list_constants (void);
@@ -259,7 +259,7 @@ gchar ** lrg_wound_settings_list_constants (void);
  *
  * Returns: (transfer none) (nullable): what it is and where it is from
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_wound_settings_describe_constant (const gchar *name,
@@ -273,7 +273,7 @@ const gchar * lrg_wound_settings_describe_constant (const gchar *name,
  *
  * Returns: %FALSE when there is none of that name, or the value makes no sense
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_settings_set_constant (LrgWoundSettings *self,
@@ -287,7 +287,7 @@ gboolean lrg_wound_settings_set_constant (LrgWoundSettings *self,
  *
  * Returns: what is said here, or the real value; %NAN when there is none of that name
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_wound_settings_get_constant (LrgWoundSettings *self,
@@ -305,7 +305,7 @@ gdouble lrg_wound_settings_get_constant (LrgWoundSettings *self,
  *
  * Returns: %FALSE when a name or value makes no sense; nothing has changed then
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_settings_load_from_data (LrgWoundSettings  *self,
@@ -321,7 +321,7 @@ gboolean lrg_wound_settings_load_from_data (LrgWoundSettings  *self,
  *
  * Returns: %FALSE and nothing changed when it is not one
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_settings_load_from_file (LrgWoundSettings  *self,
@@ -334,7 +334,7 @@ gboolean lrg_wound_settings_load_from_file (LrgWoundSettings  *self,
  *
  * Returns: (transfer full): a `wounds:` block with what is said
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_wound_settings_to_data (LrgWoundSettings *self);
@@ -347,7 +347,7 @@ gchar * lrg_wound_settings_to_data (LrgWoundSettings *self);
  * A level that is loaded brings those of the `project.ryaml` above it, unless there are
  * some already.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_settings_set_project_of (LrgWorld3D       *world,
@@ -361,7 +361,7 @@ LrgWoundSettings * lrg_wound_settings_get_project_of (LrgWorld3D *world);
  * @world: a world
  * @settings: (nullable): those of the level; `wounds3d` in a level does this
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_settings_set_level_of (LrgWorld3D       *world,

@@ -33,7 +33,7 @@ G_BEGIN_DECLS
  * later place in this list is taken, and "based-on" of its own name means the
  * next one below.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -59,7 +59,7 @@ G_DECLARE_FINAL_TYPE (LrgSubstanceLibrary, lrg_substance_library, LRG, SUBSTANCE
  *
  * Returns: (transfer full): a new #LrgSubstanceLibrary
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceLibrary * lrg_substance_library_new (void);
@@ -74,7 +74,7 @@ LrgSubstanceLibrary * lrg_substance_library_new (void);
  *
  * Returns: (transfer none): the default library
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceLibrary * lrg_substance_library_get_default (void);
@@ -89,7 +89,7 @@ LrgSubstanceLibrary * lrg_substance_library_get_default (void);
  * Files count that end in `.material.yaml`, `.material-class.yaml` and
  * `.material-pairs.yaml`.  A folder that is not there yet is allowed.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_library_add_folder (LrgSubstanceLibrary *self,
@@ -104,7 +104,7 @@ void lrg_substance_library_add_folder (LrgSubstanceLibrary *self,
  * Materials that came from it and are in use go on with the file of the next
  * place, or keep their last values when there is none.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_library_remove_folder (LrgSubstanceLibrary *self,
@@ -126,7 +126,7 @@ void lrg_substance_library_remove_folder (LrgSubstanceLibrary *self,
  *
  * Returns: how many files it has
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_library_add_pack (LrgSubstanceLibrary *self,
@@ -138,7 +138,7 @@ guint lrg_substance_library_add_pack (LrgSubstanceLibrary *self,
  * @self: an #LrgSubstanceLibrary
  * @filename: (type filename): of a pack that was added
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_library_remove_pack (LrgSubstanceLibrary *self,
@@ -151,7 +151,7 @@ void lrg_substance_library_remove_pack (LrgSubstanceLibrary *self,
  * Returns: (transfer full) (array zero-terminated=1): its folders, in the order
  *   they are searched
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_library_get_folders (LrgSubstanceLibrary *self);
@@ -169,7 +169,7 @@ gchar ** lrg_substance_library_get_folders (LrgSubstanceLibrary *self);
  * Returns: (transfer none) (nullable): the material, %NULL with @error set when
  *   there is none or its file makes no sense
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstance * lrg_substance_library_get (LrgSubstanceLibrary  *self,
@@ -183,7 +183,7 @@ LrgSubstance * lrg_substance_library_get (LrgSubstanceLibrary  *self,
  * Returns: (transfer full) (array zero-terminated=1): the names of all
  *   materials, sorted
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_library_list (LrgSubstanceLibrary *self);
@@ -195,7 +195,7 @@ gchar ** lrg_substance_library_list (LrgSubstanceLibrary *self);
  * Returns: (transfer full) (array zero-terminated=1): the names of all classes,
  *   sorted
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_library_list_classes (LrgSubstanceLibrary *self);
@@ -210,7 +210,7 @@ gchar ** lrg_substance_library_list_classes (LrgSubstanceLibrary *self);
  *
  * Returns: how many materials have changed
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_library_refresh (LrgSubstanceLibrary *self);
@@ -224,7 +224,7 @@ guint lrg_substance_library_refresh (LrgSubstanceLibrary *self);
  * file has changed, from the main context of the thread that calls this.  Off by
  * default; the editor turns it on.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_library_set_watching (LrgSubstanceLibrary *self,
@@ -236,7 +236,7 @@ void lrg_substance_library_set_watching (LrgSubstanceLibrary *self,
  *
  * Returns: whether it looks out for changes
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_library_get_watching (LrgSubstanceLibrary *self);
@@ -248,7 +248,7 @@ gboolean lrg_substance_library_get_watching (LrgSubstanceLibrary *self);
  * Returns: (transfer full) (array zero-terminated=1): what is wrong in its files
  *   right now, a line for each, with file and line
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_library_get_problems (LrgSubstanceLibrary *self);
@@ -266,7 +266,7 @@ gchar ** lrg_substance_library_get_problems (LrgSubstanceLibrary *self);
  *
  * Returns: (transfer full): the path of the file, %NULL with @error set
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_library_make_like (LrgSubstanceLibrary  *self,
@@ -287,7 +287,7 @@ gchar * lrg_substance_library_make_like (LrgSubstanceLibrary  *self,
  *
  * Returns: (transfer full): the pair
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstancePair * lrg_substance_library_get_pair (LrgSubstanceLibrary *self,
@@ -306,7 +306,7 @@ LrgSubstancePair * lrg_substance_library_get_pair (LrgSubstanceLibrary *self,
  *
  * Returns: degrees, %NAN when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_library_get_liquid_angle (LrgSubstanceLibrary *self,

@@ -38,7 +38,7 @@ G_DECLARE_FINAL_TYPE (LrgRagdollComponent, lrg_ragdoll_component, LRG, RAGDOLL_C
  *
  * Returns: (transfer full): a new #LrgRagdollComponent
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgRagdollComponent * lrg_ragdoll_component_new (void);
@@ -49,7 +49,7 @@ LrgRagdollComponent * lrg_ragdoll_component_new (void);
  *
  * Returns: (transfer none) (nullable): what falls, %NULL while it is not limp
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgRagdoll * lrg_ragdoll_component_get_ragdoll (LrgRagdollComponent *self);

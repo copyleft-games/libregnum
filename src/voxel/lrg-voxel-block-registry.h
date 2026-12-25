@@ -604,7 +604,7 @@ lrg_voxel_block_registry_get_material (LrgVoxelBlockRegistry *self,
  * go by it while those parts of the material system are on (#LrgSubstanceParts) and
  * nobody gave the block a material by hand.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -619,7 +619,7 @@ lrg_voxel_block_registry_set_made_of (LrgVoxelBlockRegistry *self,
  *
  * Returns: (nullable): what was said of it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar *

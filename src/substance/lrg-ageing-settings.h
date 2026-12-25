@@ -35,7 +35,7 @@ G_DECLARE_FINAL_TYPE (LrgAgeingSettings, lrg_ageing_settings, LRG, AGEING_SETTIN
  *
  * Returns: (transfer full): what #LrgSubstanceParts has for @thing, now and later
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAgeingSettings * lrg_ageing_settings_new (GObject *thing);
@@ -48,7 +48,7 @@ LrgAgeingSettings * lrg_ageing_settings_new (GObject *thing);
  *
  * Returns: (transfer none): the default ones
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAgeingSettings * lrg_ageing_settings_get_default (void);
@@ -65,7 +65,7 @@ LrgAgeingSettings * lrg_ageing_settings_get_default (void);
  * things that know time are to be looked at first (lrg_ageing_look()), or the time since
  * then goes by the new settings.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_settings_set (LrgAgeingSettings *self,
@@ -79,7 +79,7 @@ void lrg_ageing_settings_set (LrgAgeingSettings *self,
  *
  * From now on it is as those above the thing say.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_settings_unset (LrgAgeingSettings *self,
@@ -92,7 +92,7 @@ void lrg_ageing_settings_unset (LrgAgeingSettings *self,
  *
  * Returns: what counts; for "decay" and "heat" the factor, or 0 while it is off
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_settings_get (LrgAgeingSettings *self,

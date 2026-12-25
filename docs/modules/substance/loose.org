@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Loose stuff
 #+end_quote
 
-Sand, gravel, soil, grain, ash, snow: neither solid nor liquid. It lies in heaps that stand as steep as it can, gives way under a foot, and keeps the print. Since 0.36. Off until =loose= is [[file:parts.org][switched on]].
+Sand, gravel, soil, grain, ash, snow: neither solid nor liquid. It lies in heaps that stand as steep as it can, gives way under a foot, and keeps the print. Since 0.37. Off until =loose= is [[file:parts.org][switched on]].
 
 #+begin_src c :snippet run
 int

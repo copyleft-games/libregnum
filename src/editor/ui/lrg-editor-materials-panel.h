@@ -39,7 +39,7 @@ G_DECLARE_FINAL_TYPE (LrgEditorMaterialsPanel, lrg_editor_materials_panel, LRG, 
  *
  * Returns: (transfer full): the panel
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorMaterialsPanel * lrg_editor_materials_panel_new (LrgEditorApp *app);
@@ -51,7 +51,7 @@ LrgEditorMaterialsPanel * lrg_editor_materials_panel_new (LrgEditorApp *app);
  *
  * Returns: how many materials are shown then
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_editor_materials_panel_set_search (LrgEditorMaterialsPanel *self,
@@ -64,7 +64,7 @@ guint lrg_editor_materials_panel_set_search (LrgEditorMaterialsPanel *self,
  *
  * Returns: %FALSE when it is not in the list
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_materials_panel_select (LrgEditorMaterialsPanel *self,
@@ -76,7 +76,7 @@ gboolean lrg_editor_materials_panel_select (LrgEditorMaterialsPanel *self,
  *
  * Returns: (transfer none) (nullable): the chosen material
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstance * lrg_editor_materials_panel_get_selected (LrgEditorMaterialsPanel *self);
@@ -92,7 +92,7 @@ LrgSubstance * lrg_editor_materials_panel_get_selected (LrgEditorMaterialsPanel 
  *
  * Returns: (transfer full): the path of the file, %NULL with @error set
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_editor_materials_panel_make_like (LrgEditorMaterialsPanel  *self,
@@ -110,7 +110,7 @@ gchar * lrg_editor_materials_panel_make_like (LrgEditorMaterialsPanel  *self,
  *
  * Returns: %FALSE when no level is open or @text makes no sense
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_materials_panel_set_level_parts (LrgEditorMaterialsPanel  *self,

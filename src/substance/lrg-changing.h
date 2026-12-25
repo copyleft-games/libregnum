@@ -37,7 +37,7 @@ G_BEGIN_DECLS
  *
  * What is round a thing that changes.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef struct
 {
@@ -60,7 +60,7 @@ GType lrg_change_around_get_type (void) G_GNUC_CONST;
  *
  * Still air of 293.15 K, half full of vapour.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_change_around_init (LrgChangeAround *self);
@@ -71,7 +71,7 @@ void lrg_change_around_init (LrgChangeAround *self);
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgChangeAround * lrg_change_around_copy (const LrgChangeAround *self);
@@ -82,7 +82,7 @@ LrgChangeAround * lrg_change_around_copy (const LrgChangeAround *self);
  *
  * Frees a copy.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_change_around_free (LrgChangeAround *self);
@@ -98,7 +98,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgChangeAround, lrg_change_around_free)
  *
  * What something that changes is like.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -122,7 +122,7 @@ GType lrg_changing_shape_get_type (void) G_GNUC_CONST;
  * and give heat, water and gas.  Mass and heat are kept: what is not in it any
  * more is in lrg_changing_get_given().
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgChanging, lrg_changing, LRG, CHANGING, GObject)
@@ -136,7 +136,7 @@ G_DECLARE_FINAL_TYPE (LrgChanging, lrg_changing, LRG, CHANGING, GObject)
  *
  * Returns: (transfer full): a thing in the phase the rule starts with, at 293.15 K
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgChanging * lrg_changing_new (LrgChange        *change,
@@ -150,7 +150,7 @@ LrgChanging * lrg_changing_new (LrgChange        *change,
  *
  * Returns: (transfer none): the rule
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgChange * lrg_changing_get_change (LrgChanging *self);
@@ -162,7 +162,7 @@ LrgChange * lrg_changing_get_change (LrgChanging *self);
  *
  * Makes all of it as warm as that, without asking where the heat is from.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_changing_set_temperature (LrgChanging *self,
@@ -175,7 +175,7 @@ void lrg_changing_set_temperature (LrgChanging *self,
  *
  * Makes all of it as wet as that.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_changing_set_water (LrgChanging *self,
@@ -189,7 +189,7 @@ void lrg_changing_set_water (LrgChanging *self,
  * A layer has two sides: a loaf has the hot air of the oven above and the stone below.
  * Of @below only temperature, film and emissivity count: it does not dry downwards.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_changing_set_below (LrgChanging           *self,
@@ -204,7 +204,7 @@ void lrg_changing_set_below (LrgChanging           *self,
  *
  * Returns: its volume by what it was at first
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_swell (LrgChanging *self,
@@ -217,7 +217,7 @@ gdouble lrg_changing_get_swell (LrgChanging *self,
  *
  * Returns: kg of its water that are frozen, by kg of the dry thing
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_ice (LrgChanging *self,
@@ -231,7 +231,7 @@ gdouble lrg_changing_get_ice (LrgChanging *self,
  *
  * Returns: m from the surface inwards that are of @phase
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_depth_of (LrgChanging *self,
@@ -246,7 +246,7 @@ gdouble lrg_changing_get_depth_of (LrgChanging *self,
  *
  * Lets time pass.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_changing_step (LrgChanging           *self,
@@ -260,7 +260,7 @@ void lrg_changing_step (LrgChanging           *self,
  *
  * Returns: kelvin
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_temperature (LrgChanging *self,
@@ -273,7 +273,7 @@ gdouble lrg_changing_get_temperature (LrgChanging *self,
  *
  * Returns: kg by kg of the dry thing it was at first
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_water (LrgChanging *self,
@@ -286,7 +286,7 @@ gdouble lrg_changing_get_water (LrgChanging *self,
  *
  * Returns: the number the rule's own law lets grow, such as that of tempering
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_ripeness (LrgChanging *self,
@@ -300,7 +300,7 @@ gdouble lrg_changing_get_ripeness (LrgChanging *self,
  *
  * Returns: how much of what is there it is, by mass
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_share (LrgChanging *self,
@@ -315,7 +315,7 @@ gdouble lrg_changing_get_share (LrgChanging *self,
  * Returns: (transfer none): the material most of it is: what the largest phase
  *   `becomes`, or its own name
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_changing_get_name (LrgChanging *self,
@@ -328,7 +328,7 @@ const gchar * lrg_changing_get_name (LrgChanging *self,
  *
  * Returns: how much of it has that flaw, 0 to 1 by volume
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_flaw (LrgChanging *self,
@@ -341,7 +341,7 @@ gdouble lrg_changing_get_flaw (LrgChanging *self,
  *
  * Returns: Pa it is pulled with there by the rest of it; below 0: pressed
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_stress (LrgChanging *self,
@@ -353,7 +353,7 @@ gdouble lrg_changing_get_stress (LrgChanging *self,
  *
  * Returns: kg that are left of each kg it was, dry, water counted
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_mass (LrgChanging *self);
@@ -369,7 +369,7 @@ gdouble lrg_changing_get_mass (LrgChanging *self);
  *
  * All since it was made, for each kg it was, dry.  What dries takes its heat along.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_changing_get_given (LrgChanging *self,
@@ -384,7 +384,7 @@ void lrg_changing_get_given (LrgChanging *self,
  *
  * Returns: J in each kg it was, above 0 K, by the present heat capacity
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_get_heat (LrgChanging *self);
@@ -400,7 +400,7 @@ gdouble lrg_changing_get_heat (LrgChanging *self);
  *
  * Returns: the number, NaN when no phase knows it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_changing_ask (LrgChanging *self,
@@ -415,7 +415,7 @@ gdouble lrg_changing_ask (LrgChanging *self,
  * Returns: (transfer full): it as a material, for joints and layers; it follows what
  *   becomes of @self
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgStuff * lrg_changing_get_stuff (LrgChanging *self,
@@ -429,7 +429,7 @@ LrgStuff * lrg_changing_get_stuff (LrgChanging *self,
  * Returns: (transfer full): a strip of it to be bent, hard where it is hard and with
  *   the cracks it has
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSection * lrg_changing_make_section (LrgChanging *self,
@@ -444,7 +444,7 @@ LrgSection * lrg_changing_make_section (LrgChanging *self,
  * How it looks, without what glows (lrg_liquid_get_glow()): the colours of its
  * phases, and at the surface the tint its hottest moment has left.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_changing_get_color (LrgChanging *self,
@@ -457,7 +457,7 @@ void lrg_changing_get_color (LrgChanging *self,
  *
  * Rubs the tint off.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_changing_polish (LrgChanging *self);
@@ -469,7 +469,7 @@ void lrg_changing_polish (LrgChanging *self);
  *
  * Writes all of its cells.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_changing_save_state (LrgChanging    *self,
@@ -485,7 +485,7 @@ void lrg_changing_save_state (LrgChanging    *self,
  *
  * Returns: %FALSE when it does not fit; nothing is changed then
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_changing_load_state (LrgChanging     *self,

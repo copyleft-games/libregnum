@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  *
  * Returns: degrees, 0 for one that spreads all over it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_sessile_get_angle_of (const LrgLiquid *liquid,
@@ -49,7 +49,7 @@ gdouble lrg_sessile_get_angle_of (const LrgLiquid *liquid,
  *
  * Returns: metres; very much without gravity
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_sessile_get_capillary_length (const LrgLiquid *liquid,
@@ -67,7 +67,7 @@ gdouble lrg_sessile_get_capillary_length (const LrgLiquid *liquid,
  * Laplace, solved once for all sizes.  A drop that hangs and is larger than
  * lrg_sessile_get_most_hanging() has the shape of that one, only larger.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sessile_get_shape (gdouble  volume,
@@ -86,7 +86,7 @@ void lrg_sessile_get_shape (gdouble  volume,
  *
  * Returns: degrees, 2 to 178
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_sessile_get_angle (gdouble volume,
@@ -102,7 +102,7 @@ gdouble lrg_sessile_get_angle (gdouble volume,
  *
  * Returns: m3
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_sessile_get_most_hanging (gdouble angle,
@@ -119,7 +119,7 @@ gdouble lrg_sessile_get_most_hanging (gdouble angle,
  *
  * Returns: 0.6 to 1
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_sessile_get_falling_share (gdouble radius,
@@ -137,7 +137,7 @@ gdouble lrg_sessile_get_falling_share (gdouble radius,
  *
  * Returns: N
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_sessile_get_grip (gdouble tension,
@@ -156,7 +156,7 @@ gdouble lrg_sessile_get_grip (gdouble tension,
  *
  * Returns: kg/s
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_sessile_get_drying (gdouble radius,

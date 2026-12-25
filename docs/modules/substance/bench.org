@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Test bench
 #+end_quote
 
-Make a material, see at once what it does, and change it until it is right: in the editor, on the command line, in a script or in the tests of your game. A test pulls, presses, bends, drops, strikes, shoots, soaks or scratches a piece with the same code a level runs, and says in a sentence what happened. Since 0.36. An editor that never opens the bench pays for one more tab (10 kB); open and at rest it takes 0.03 to 0.07 ms a frame.
+Make a material, see at once what it does, and change it until it is right: in the editor, on the command line, in a script or in the tests of your game. A test pulls, presses, bends, drops, strikes, shoots, soaks or scratches a piece with the same code a level runs, and says in a sentence what happened. Since 0.37. An editor that never opens the bench pays for one more tab (10 kB); open and at rest it takes 0.03 to 0.07 ms a frame.
 
 [[file:images/bench-tests.png]]
 

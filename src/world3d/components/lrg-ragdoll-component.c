@@ -313,7 +313,7 @@ lrg_ragdoll_component_class_init (LrgRagdollComponentClass *klass)
 	 * A physics asset: shapes, joints and masses by bone.  Without one there is a
 	 * capsule for each bone.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_ASSET_PATH] = g_param_spec_string ("asset-path", NULL, "Physics asset", NULL, rw);
 	/**
@@ -321,7 +321,7 @@ lrg_ragdoll_component_class_init (LrgRagdollComponentClass *klass)
 	 *
 	 * A glTF file with its skeleton, where no skinned model beside it has one.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_SKELETON_PATH] = g_param_spec_string ("skeleton-path", NULL, "glTF file with the skeleton", NULL, rw);
 	/**
@@ -330,7 +330,7 @@ lrg_ragdoll_component_class_init (LrgRagdollComponentClass *klass)
 	 * What the whole person weighs, kg.  An asset has masses of its own, which count
 	 * while weight is off.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BODY_MASS] = g_param_spec_double ("body-mass", NULL, "The person weighs (kg)", 0.001, 1e6, 75.0, rw);
 	/**
@@ -338,7 +338,7 @@ lrg_ragdoll_component_class_init (LrgRagdollComponentClass *klass)
 	 *
 	 * 0 for the shares of a man, 1 for those of a woman, or in between.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_FEMALE] = g_param_spec_double ("female", NULL, "Shares of a man (0) or a woman (1)", 0.0, 1.0, 0.5, rw);
 	/**
@@ -346,7 +346,7 @@ lrg_ragdoll_component_class_init (LrgRagdollComponentClass *klass)
 	 *
 	 * Whether it falls.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_LIMP] = g_param_spec_boolean ("limp", NULL, "Falls", TRUE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

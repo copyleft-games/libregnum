@@ -142,7 +142,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * Times as heavy as in nature.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_WEIGHT_SCALE] =
 		g_param_spec_double ("weight-scale", NULL, "Times as heavy as in nature", 0.001, 1000.0, 1.0, rw);
@@ -151,7 +151,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * Times the friction of the pair.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_FRICTION_SCALE] =
 		g_param_spec_double ("friction-scale", NULL, "Times the friction of the pair", 0.0, 100.0, 1.0, rw);
@@ -160,7 +160,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * Times the speed that comes back of a blow; never more than all of it.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BOUNCE_SCALE] =
 		g_param_spec_double ("bounce-scale", NULL, "Times the speed that comes back of a blow; never more than all of it", 0.0, 100.0, 1.0, rw);
@@ -169,7 +169,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * Times the resistance of rolling.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_ROLLING_SCALE] =
 		g_param_spec_double ("rolling-scale", NULL, "Times the resistance of rolling", 0.0, 1000.0, 1.0, rw);
@@ -178,7 +178,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * m/s below which nothing bounces.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BOUNCE_FROM] =
 		g_param_spec_double ("bounce-from", NULL, "m/s below which nothing bounces", 0.0, 100.0, 0.5, rw);
@@ -189,7 +189,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 * millimetre.  Tyres lose their grip between 0.025 and 0.23 mm (Kulakowski and Harwood,
 	 * ASTM STP 1031, 1990).  What drinks is as wet outside as it is full.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_WET_FROM] =
 		g_param_spec_double ("wet-from", NULL, "kg of water on a square metre with which a surface is quite wet", 0.0001, 1000.0, 0.1, rw);
@@ -200,7 +200,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 * viscosity and the size of the tank (Miles; Stephens, Leonard and Perry, NASA TN
 	 * D-1367, 1962).  Ribs, baffles and foam make it ten times as much and more.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_MOVING_DAMPING] =
 		g_param_spec_double ("moving-damping", NULL, "Times as fast as a liquid in a smooth tank calms down", 0.0, 1000.0, 1.0, rw);
@@ -209,7 +209,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * How fast liquids swing by nature; not faster.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_MOVING_SPEED] =
 		g_param_spec_double ("moving-speed", NULL, "How fast liquids swing by nature; not faster", 0.1, 1.0, 1.0, rw);
@@ -218,7 +218,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * Degrees at which loose stuff slides whose material does not say.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_REST_ANGLE] =
 		g_param_spec_double ("rest-angle", NULL, "Degrees at which loose stuff slides whose material does not say", 0.0, 89.0, 35.0, rw);
@@ -227,7 +227,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * Times as strong as people are.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_PUSH_SCALE] =
 		g_param_spec_double ("push-scale", NULL, "Times as strong as people are", 0.0, 1000.0, 1.0, rw);
@@ -236,7 +236,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * N one person pushes with on a slippery floor.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_PUSH_SLIPPERY] =
 		g_param_spec_double ("push-slippery", NULL, "N one person pushes with on a slippery floor", 0.0, 1e6, 100.0, rw);
@@ -245,7 +245,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * N on a usual floor.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_PUSH_USUAL] =
 		g_param_spec_double ("push-usual", NULL, "N on a usual floor", 0.0, 1e6, 200.0, rw);
@@ -254,7 +254,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * N on a rough floor.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_PUSH_ROUGH] =
 		g_param_spec_double ("push-rough", NULL, "N on a rough floor", 0.0, 1e6, 300.0, rw);
@@ -263,7 +263,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * N with shoulder or back, braced.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_PUSH_BRACED] =
 		g_param_spec_double ("push-braced", NULL, "N with shoulder or back, braced", 0.0, 1e6, 500.0, rw);
@@ -272,7 +272,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 *
 	 * Share of its mass or size by which a weight has to change before its body does.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_KEEP_UP] =
 		g_param_spec_double ("keep-up", NULL, "Share of its mass or size by which a weight has to change before its body does", 0.0, 1.0, 0.001, rw);
@@ -284,7 +284,7 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 * cardboard box and a high stack would lean until it falls.
 	 * 0: never.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BEARS] =
 		g_param_spec_double ("bears", NULL, "Times its own mass a thing bears without help of the solver; 0: no help", 0.0, 1e6, 2.0, rw);

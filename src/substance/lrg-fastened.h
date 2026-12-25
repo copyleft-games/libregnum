@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  * Its own space has x and y in the face between the two parts and z from the
  * near one, under the heads, to the far one.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFastened, lrg_fastened, LRG, FASTENED, GObject)
@@ -42,7 +42,7 @@ G_DECLARE_FINAL_TYPE (LrgFastened, lrg_fastened, LRG, FASTENED, GObject)
  *
  * The most nails or patches of one joint.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_FASTENED_MAX (256)
 
@@ -56,7 +56,7 @@ G_DECLARE_FINAL_TYPE (LrgFastened, lrg_fastened, LRG, FASTENED, GObject)
  *
  * Returns: (transfer full): one nail, or a patch of 0.1 x 0.1 m
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFastened * lrg_fastened_new (LrgFastening   *fastening,
@@ -77,7 +77,7 @@ LrgFastened * lrg_fastened_new (LrgFastening   *fastening,
  * patches, so that they can tear bit by bit.  A weld or seam runs along x, one at
  * each of its rows.  All is whole again after it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastened_set_layout (LrgFastened *self,
@@ -96,7 +96,7 @@ void lrg_fastened_set_layout (LrgFastened *self,
  *
  * Says how the grain runs.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastened_set_grain (LrgFastened *self,
@@ -116,7 +116,7 @@ void lrg_fastened_set_grain (LrgFastened *self,
  * What rust, rot, heat and water have made of it.  What is no number changes
  * nothing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastened_set_state (LrgFastened *self,
@@ -140,7 +140,7 @@ void lrg_fastened_set_state (LrgFastened *self,
  *
  * Returns: how many let go
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_fastened_load (LrgFastened   *self,
@@ -156,7 +156,7 @@ guint lrg_fastened_load (LrgFastened   *self,
  *
  * Says how rotten the two are.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastened_set_rot (LrgFastened *self,
@@ -174,7 +174,7 @@ void lrg_fastened_set_rot (LrgFastened *self,
  *
  * What it holds with, for a moment, when all that is left of it yields together.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastened_get_limits (LrgFastened   *self,
@@ -196,7 +196,7 @@ void lrg_fastened_get_limits (LrgFastened   *self,
  *
  * Returns: how many let go
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_fastened_slide (LrgFastened   *self,
@@ -210,7 +210,7 @@ guint lrg_fastened_slide (LrgFastened   *self,
  *
  * Returns: J that bending its nails and tearing at the wood have taken so far
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_fastened_get_work (LrgFastened *self);
@@ -221,7 +221,7 @@ gdouble lrg_fastened_get_work (LrgFastened *self);
  *
  * Returns: m the two may go to and fro before it bears
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_fastened_get_play (LrgFastened *self);
@@ -239,7 +239,7 @@ gdouble lrg_fastened_get_play (LrgFastened *self);
  *
  * Returns: how many let go
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_fastened_load_bond (LrgFastened     *self,
@@ -253,7 +253,7 @@ guint lrg_fastened_load_bond (LrgFastened     *self,
  *
  * Returns: how many nails or patches it was made with
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_fastened_get_count (LrgFastened *self);
@@ -264,7 +264,7 @@ guint lrg_fastened_get_count (LrgFastened *self);
  *
  * Returns: how many still hold
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_fastened_get_left (LrgFastened *self);
@@ -279,7 +279,7 @@ guint lrg_fastened_get_left (LrgFastened *self);
  *
  * Returns: whether it still holds
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_fastened_get_part (LrgFastened *self,
@@ -294,7 +294,7 @@ gboolean lrg_fastened_get_part (LrgFastened *self,
  *
  * Returns: the share of its strength the worst of them uses
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_fastened_get_load (LrgFastened *self);
@@ -305,7 +305,7 @@ gdouble lrg_fastened_get_load (LrgFastened *self);
  *
  * Returns: m the joint has given for good, the mean of those that hold
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_fastened_get_slip (LrgFastened *self);
@@ -316,7 +316,7 @@ gdouble lrg_fastened_get_slip (LrgFastened *self);
  *
  * Returns: how much of its grip is gone, 0 to 1
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_fastened_get_looseness (LrgFastened *self);
@@ -328,7 +328,7 @@ gdouble lrg_fastened_get_looseness (LrgFastened *self);
  *
  * Returns: N the whole joint would bear in its middle for some minutes
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_fastened_get_strength (LrgFastened *self,
@@ -341,7 +341,7 @@ gdouble lrg_fastened_get_strength (LrgFastened *self,
  * Returns: (transfer none): how it gives way under its present load, such as
  *   "pulls out"
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_fastened_get_way (LrgFastened *self);
@@ -358,7 +358,7 @@ const gchar * lrg_fastened_get_way (LrgFastened *self);
  *
  * Returns: (transfer full) (nullable): the sound, %NULL when it was quiet
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirPulse * lrg_fastened_make_sound (LrgFastened            *self,
@@ -372,7 +372,7 @@ LrgAirPulse * lrg_fastened_make_sound (LrgFastened            *self,
  *
  * Makes all of it whole and tight.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastened_repair (LrgFastened *self);
@@ -384,7 +384,7 @@ void lrg_fastened_repair (LrgFastened *self);
  *
  * Writes what it has been through.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_fastened_save_state (LrgFastened    *self,
@@ -400,7 +400,7 @@ void lrg_fastened_save_state (LrgFastened    *self,
  *
  * Returns: %FALSE when it does not fit; nothing is changed then
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_fastened_load_state (LrgFastened     *self,

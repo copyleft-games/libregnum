@@ -629,7 +629,7 @@ lrg_destruction_world_class_init (LrgDestructionWorldClass *klass)
 	 * against #LrgDestructionWorld:contact-threshold.  Bodies that weigh what they are
 	 * made of hit as hard as they are heavy; this makes them more or less harmful.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_CONTACT_SCALE] =
 		g_param_spec_double ("contact-scale", "Contact scale", "Times the impulse of contacts", 0.0, 1e6, 1.0,

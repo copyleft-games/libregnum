@@ -40,7 +40,7 @@ G_BEGIN_DECLS
  *
  * Returns: the temperature of the fire there, in kelvin
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_join_fire (LrgHeating    *self,
@@ -66,7 +66,7 @@ gdouble lrg_heating_join_fire (LrgHeating    *self,
  *
  * Returns: how much of the oxygen it took was there, 0 to 1
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_join_air (LrgHeating *self,
@@ -86,7 +86,7 @@ gdouble lrg_heating_join_air (LrgHeating *self,
  *
  * Returns: (transfer full) (nullable): the liquid, %NULL for what does not melt
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquid * lrg_heating_create_melt (LrgHeating *self,
@@ -107,7 +107,7 @@ LrgLiquid * lrg_heating_create_melt (LrgHeating *self,
  *
  * Returns: kg that were poured
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_pour (LrgHeating         *self,
@@ -128,7 +128,7 @@ gdouble lrg_heating_pour (LrgHeating         *self,
  *
  * Returns: metres that are gone
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_leave (LrgHeating *self,
@@ -141,7 +141,7 @@ gdouble lrg_heating_leave (LrgHeating *self,
  *
  * Returns: what the condition of a thing has of it, %NAN when it does not know
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef gdouble (*LrgAgeingGetFunc) (const gchar *name,
                                      gpointer     user_data);
@@ -154,7 +154,7 @@ typedef gdouble (*LrgAgeingGetFunc) (const gchar *name,
  *
  * Tells the condition of a thing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef void (*LrgAgeingSetFunc) (const gchar *name,
                                   gdouble      value,
@@ -173,7 +173,7 @@ typedef void (*LrgAgeingSetFunc) (const gchar *name,
  * than the climate how wet and warm it is: that counts for the time since the last
  * look.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_exchange (LrgAgeing        *self,

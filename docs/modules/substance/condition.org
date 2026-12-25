@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Condition
 #+end_quote
 
-What a thing /is/ made of is its material. What it has been /through/ is an =LrgCondition= (a boxed type, =lrg_condition_get_type()=): how warm and wet it is, what lies on it, how much of its thickness is gone, and whatever a game adds. An =LrgConditionStore= holds the conditions of all things of a world: spot by spot where somebody looks, in a few bytes where nobody does, not at all where nothing happened. Since 0.36. All of it is off until the parts =soaking= or =decay= are [[#condition-switch][switched on]]: a game that does not say so has no store, remembers nothing and pays nothing.
+What a thing /is/ made of is its material. What it has been /through/ is an =LrgCondition= (a boxed type, =lrg_condition_get_type()=): how warm and wet it is, what lies on it, how much of its thickness is gone, and whatever a game adds. An =LrgConditionStore= holds the conditions of all things of a world: spot by spot where somebody looks, in a few bytes where nobody does, not at all where nothing happened. Since 0.37. All of it is off until the parts =soaking= or =decay= are [[#condition-switch][switched on]]: a game that does not say so has no store, remembers nothing and pays nothing.
 
 *Headers* - =substance/lrg-condition*.h= (through =<libregnum.h>=)
 

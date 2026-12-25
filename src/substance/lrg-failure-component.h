@@ -39,7 +39,7 @@ G_BEGIN_DECLS
  * from the size of the cells of the air on they are open for smoke and floods, and
  * for bodies from 4 cm on.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFailureComponent, lrg_failure_component, LRG, FAILURE_COMPONENT, LrgComponent)
@@ -50,7 +50,7 @@ G_DECLARE_FINAL_TYPE (LrgFailureComponent, lrg_failure_component, LRG, FAILURE_C
  *
  * Returns: (transfer full): a new #LrgFailureComponent
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFailureComponent * lrg_failure_component_new (const gchar *made_of);
@@ -65,7 +65,7 @@ LrgFailureComponent * lrg_failure_component_new (const gchar *made_of);
  *
  * Wins over #LrgFailureComponent:made-of and #LrgFailureComponent:numbers.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_component_set_substance (LrgFailureComponent *self,
@@ -83,7 +83,7 @@ void lrg_failure_component_set_substance (LrgFailureComponent *self,
  *
  * Returns: %TRUE on success
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_component_join (LrgFailureComponent  *self,
@@ -95,7 +95,7 @@ gboolean lrg_failure_component_join (LrgFailureComponent  *self,
  *
  * Returns: (transfer none) (nullable): what keeps its scars, once it has joined
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFailureSheet * lrg_failure_component_get_sheet (LrgFailureComponent *self);
@@ -112,7 +112,7 @@ LrgFailureSheet * lrg_failure_component_get_sheet (LrgFailureComponent *self);
  *
  * Returns: whether it left a trace; %FALSE with everything switched off
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_component_strike (LrgFailureComponent *self,
@@ -131,7 +131,7 @@ gboolean lrg_failure_component_strike (LrgFailureComponent *self,
  *
  * Returns: (transfer none): resolved settings
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFailureSettings * lrg_failure_component_get_settings (LrgFailureComponent *self);
@@ -142,7 +142,7 @@ LrgFailureSettings * lrg_failure_component_get_settings (LrgFailureComponent *se
  *
  * Returns: how many pieces of it fly or lie about
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_failure_component_get_n_pieces (LrgFailureComponent *self);

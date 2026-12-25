@@ -39,7 +39,7 @@ G_DECLARE_FINAL_TYPE (LrgWeightComponent, lrg_weight_component, LRG, WEIGHT_COMP
  *
  * Returns: (transfer full): a new #LrgWeightComponent
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWeightComponent * lrg_weight_component_new (const gchar *made_of);
@@ -54,7 +54,7 @@ LrgWeightComponent * lrg_weight_component_new (const gchar *made_of);
  *
  * Returns: (transfer none) (nullable): what it weighs, %NULL without an entity
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWeight * lrg_weight_component_get_weight (LrgWeightComponent *self);
@@ -65,7 +65,7 @@ LrgWeight * lrg_weight_component_get_weight (LrgWeightComponent *self);
  *
  * Returns: kg, all of it; the mass typed into the rigid body when there is one
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_weight_component_get_mass (LrgWeightComponent *self);
@@ -76,7 +76,7 @@ gdouble lrg_weight_component_get_mass (LrgWeightComponent *self);
  *
  * Returns: (transfer full): what it weighs and why, line by line, with warnings
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_weight_component_explain (LrgWeightComponent *self);
@@ -89,7 +89,7 @@ gchar * lrg_weight_component_explain (LrgWeightComponent *self);
  * What the weight gains until the next step comes with this speed: rain, snow, a
  * load that is thrown on.  Without it, it has that of the thing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_weight_component_joins (LrgWeightComponent *self,
@@ -102,7 +102,7 @@ void lrg_weight_component_joins (LrgWeightComponent *self,
  * Returns: (transfer none) (nullable): what holds body and weight together, %NULL
  *   while there is no body or its mass was typed in
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgWeightLink * lrg_weight_component_get_link (LrgWeightComponent *self);
@@ -118,7 +118,7 @@ LrgWeightLink * lrg_weight_component_get_link (LrgWeightComponent *self);
  *
  * Returns: %FALSE for something that weighs nothing
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_weight_component_get_handling (LrgWeightComponent *self,

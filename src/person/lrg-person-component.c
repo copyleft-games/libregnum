@@ -2198,7 +2198,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 * has the body again, at once and where the entity is: how somebody gets up is the
 	 * game's.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Of a person who stands; less, and the body sinks down", 0.0f, 1.0f, 1.0f, rw);
 
@@ -2207,7 +2207,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 *
 	 * Kilograms, for when the body is physics' (#LrgPersonComponent:strength).
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BODY_MASS] = g_param_spec_float ("body-mass", NULL, "Kilograms, when it falls", 1.0f, 1000.0f, 75.0f, rw);
 

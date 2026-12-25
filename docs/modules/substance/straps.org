@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Straps
 #+end_quote
 
-What bears a load by being pulled: it stretches, sags, hums, frays strand by strand, snaps and whips back. Since 0.36. =LrgRope= stays what it is: a rope that only hangs.
+What bears a load by being pulled: it stretches, sags, hums, frays strand by strand, snaps and whips back. Since 0.37. =LrgRope= stays what it is: a rope that only hangs.
 
 #+begin_src c :snippet run
 int

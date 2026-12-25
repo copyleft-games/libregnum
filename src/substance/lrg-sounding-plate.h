@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  *
  * A plate held at its edges.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef struct
 {
@@ -62,7 +62,7 @@ GType lrg_sounding_plate_get_type (void) G_GNUC_CONST;
  *
  * Fills one in, with the force at a third of its width and height.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sounding_plate_init (LrgSoundingPlate *self,
@@ -77,7 +77,7 @@ void lrg_sounding_plate_init (LrgSoundingPlate *self,
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoundingPlate * lrg_sounding_plate_copy (const LrgSoundingPlate *self);
@@ -88,7 +88,7 @@ LrgSoundingPlate * lrg_sounding_plate_copy (const LrgSoundingPlate *self);
  *
  * Frees a copy.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sounding_plate_free (LrgSoundingPlate *self);
@@ -103,7 +103,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgSoundingPlate, lrg_sounding_plate_free)
  *
  * Returns: Hz of one of its notes
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_sounding_plate_get_note (const LrgSoundingPlate *self,
@@ -123,7 +123,7 @@ gdouble lrg_sounding_plate_get_note (const LrgSoundingPlate *self,
  *
  * Returns: (transfer full): the sound, until it has died away or for 2 s
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirPulse * lrg_sounding_plate_strike (const LrgSoundingPlate *self,

@@ -46,7 +46,7 @@ G_DECLARE_FINAL_TYPE (LrgSubstanceBench, lrg_substance_bench, LRG, SUBSTANCE_BEN
  * Returns: (transfer full): a bench on which all is as usual: a plate of 10 mm at 20 C,
  *   dry
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceBench * lrg_substance_bench_new (void);
@@ -62,7 +62,7 @@ LrgSubstanceBench * lrg_substance_bench_new (void);
  * Returns: %FALSE with @error set, and nothing changed, when no test has it or @value
  *   makes no sense
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_bench_set (LrgSubstanceBench  *self,
@@ -78,7 +78,7 @@ gboolean lrg_substance_bench_set (LrgSubstanceBench  *self,
  *
  * Returns: the number in the unit of the option; %NAN when there is none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_bench_get_number (LrgSubstanceBench *self,
@@ -93,7 +93,7 @@ gdouble lrg_substance_bench_get_number (LrgSubstanceBench *self,
  *
  * Returns: (transfer full) (nullable): the word; of a number as people write it, "4 mm"
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_bench_get_word (LrgSubstanceBench *self,
@@ -110,7 +110,7 @@ gchar * lrg_substance_bench_get_word (LrgSubstanceBench *self,
  * Returns: (transfer full) (nullable): what came of it; %NULL with @error set when there
  *   is no such test, or that cannot be tested
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceTest * lrg_substance_bench_run (LrgSubstanceBench  *self,
@@ -130,7 +130,7 @@ typedef struct _LrgSubstanceDoubt LrgSubstanceDoubt;
  *
  * How much hangs on a guess.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgSubstanceDoubt
 {
@@ -150,7 +150,7 @@ GType lrg_substance_doubt_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceDoubt * lrg_substance_doubt_copy (const LrgSubstanceDoubt *self);
@@ -161,7 +161,7 @@ LrgSubstanceDoubt * lrg_substance_doubt_copy (const LrgSubstanceDoubt *self);
  *
  * Frees it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_doubt_free (LrgSubstanceDoubt *self);
@@ -180,7 +180,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgSubstanceDoubt, lrg_substance_doubt_free)
  * Returns: (transfer full) (element-type LrgSubstanceDoubt): all guesses that change
  *   something, the worst first
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_substance_bench_find_doubts (LrgSubstanceBench *self,
@@ -198,7 +198,7 @@ GPtrArray * lrg_substance_bench_find_doubts (LrgSubstanceBench *self,
  *
  * Returns: (transfer full): an org text
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_bench_report (LrgSubstanceBench *self,
@@ -216,7 +216,7 @@ gchar * lrg_substance_bench_report (LrgSubstanceBench *self,
  * Returns: (transfer full) (element-type LrgMeasuredCurve): the curves, those of the
  *   material itself first
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_substance_bench_find_curves (LrgSubstanceBench *self,
@@ -236,7 +236,7 @@ GPtrArray * lrg_substance_bench_find_curves (LrgSubstanceBench *self,
  *   largest value that was measured, 0.1 for a tenth; %NAN when they have nothing in
  *   common
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_bench_compare (LrgSubstanceBench *self,

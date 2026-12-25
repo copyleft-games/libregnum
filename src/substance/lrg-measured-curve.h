@@ -45,7 +45,7 @@ G_DECLARE_FINAL_TYPE (LrgMeasuredCurve, lrg_measured_curve, LRG, MEASURED_CURVE,
  * Returns: (transfer full) (nullable): the curve; %NULL with @error set when the text
  *   makes no sense or names no source
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeasuredCurve * lrg_measured_curve_new_from_data (const gchar  *data,
@@ -59,7 +59,7 @@ LrgMeasuredCurve * lrg_measured_curve_new_from_data (const gchar  *data,
  *
  * Returns: (transfer full) (nullable): the curve
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeasuredCurve * lrg_measured_curve_new_from_file (const gchar  *path,
@@ -71,7 +71,7 @@ LrgMeasuredCurve * lrg_measured_curve_new_from_file (const gchar  *path,
  *
  * Returns: what it is, for people
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_measured_curve_get_title (LrgMeasuredCurve *self);
@@ -82,7 +82,7 @@ const gchar * lrg_measured_curve_get_title (LrgMeasuredCurve *self);
  *
  * Returns: who measured it and where it is written
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_measured_curve_get_source (LrgMeasuredCurve *self);
@@ -93,7 +93,7 @@ const gchar * lrg_measured_curve_get_source (LrgMeasuredCurve *self);
  *
  * Returns: (nullable): what else has to be known: how it was measured
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_measured_curve_get_note (LrgMeasuredCurve *self);
@@ -104,7 +104,7 @@ const gchar * lrg_measured_curve_get_note (LrgMeasuredCurve *self);
  *
  * Returns: the test it belongs to
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_measured_curve_get_kind (LrgMeasuredCurve *self);
@@ -115,7 +115,7 @@ const gchar * lrg_measured_curve_get_kind (LrgMeasuredCurve *self);
  *
  * Returns: the name of the material it was measured on
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_measured_curve_get_material (LrgMeasuredCurve *self);
@@ -131,7 +131,7 @@ const gchar * lrg_measured_curve_get_material (LrgMeasuredCurve *self);
  *
  * Returns: (transfer none) (array length=out_n_points): its points, in these units
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const LrgSubstancePoint * lrg_measured_curve_get_points (LrgMeasuredCurve  *self,

@@ -414,7 +414,7 @@ lrg_outfit_get_n (LrgOutfit *self)
  *
  * Returns: (transfer none) (nullable): what it is called
  *
- * Since: 0.36
+ * Since: 0.37
  */
 const gchar *
 lrg_outfit_get_name (LrgOutfit *self,
@@ -432,7 +432,7 @@ lrg_outfit_get_name (LrgOutfit *self,
  *
  * Returns: (transfer none) (nullable): the part of the person that shows it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 const gchar *
 lrg_outfit_get_part (LrgOutfit *self,
@@ -450,7 +450,7 @@ lrg_outfit_get_part (LrgOutfit *self,
  *
  * Returns: (transfer none) (nullable): what it is made of, from the outside in
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LrgLayers *
 lrg_outfit_get_layers (LrgOutfit *self,

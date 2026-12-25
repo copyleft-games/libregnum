@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What heat does
 #+end_quote
 
-An =LrgHeating= is a plate, a bar or a ball that is heated and cooled. It is cut into layers, and heat goes through them. From that and the numbers of its material follows the rest: water boils off, steel gets soft and blue, aluminium melts and runs, wood chars, plastic drips and burns, paper leaves its ash, glass cracks under cold water. Since 0.36.
+An =LrgHeating= is a plate, a bar or a ball that is heated and cooled. It is cut into layers, and heat goes through them. From that and the numbers of its material follows the rest: water boils off, steel gets soft and blue, aluminium melts and runs, wood chars, plastic drips and burns, paper leaves its ash, glass cracks under cold water. Since 0.37.
 
 [[file:images/ageing-fire.png]]
 

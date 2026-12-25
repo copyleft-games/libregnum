@@ -1052,7 +1052,7 @@ lrg_shelf_component_class_init (LrgShelfComponentClass *klass)
 	 *
 	 * What holds it.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_ENDS] = g_param_spec_enum ("ends", NULL, "What holds it", LRG_TYPE_SHELF_ENDS, LRG_SHELF_ENDS_LIE, rw);
 	/**
@@ -1060,7 +1060,7 @@ lrg_shelf_component_class_init (LrgShelfComponentClass *klass)
 	 *
 	 * Whether it is seen and felt to bend.  Its sag is worked out all the same.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BENDS] = g_param_spec_boolean ("bends", NULL, "Bends", TRUE, rw);
 	/**
@@ -1068,7 +1068,7 @@ lrg_shelf_component_class_init (LrgShelfComponentClass *klass)
 	 *
 	 * Whether it breaks when it bears too much.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BREAKS] = g_param_spec_boolean ("breaks", NULL, "Breaks", TRUE, rw);
 	/**
@@ -1076,7 +1076,7 @@ lrg_shelf_component_class_init (LrgShelfComponentClass *klass)
 	 *
 	 * Times as far as in nature.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BEND_SCALE] = g_param_spec_double ("bend-scale", NULL, "Times as far as in nature", 0.0, 1000.0, 1.0, rw);
 	/**
@@ -1084,7 +1084,7 @@ lrg_shelf_component_class_init (LrgShelfComponentClass *klass)
 	 *
 	 * Times as strong as in nature.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_STRENGTH_SCALE] = g_param_spec_double ("strength-scale", NULL, "Times as strong as in nature", 0.001, 1000.0, 1.0, rw);
 	/**
@@ -1092,7 +1092,7 @@ lrg_shelf_component_class_init (LrgShelfComponentClass *klass)
 	 *
 	 * What stands on it, kg.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_LOAD] = g_param_spec_double ("load", NULL, "Stands on it (kg)", 0.0, G_MAXDOUBLE, 0.0, ro);
 	/**
@@ -1100,7 +1100,7 @@ lrg_shelf_component_class_init (LrgShelfComponentClass *klass)
 	 *
 	 * How far it hangs down, m.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_SAG] = g_param_spec_double ("sag", NULL, "Hangs down (m)", 0.0, G_MAXDOUBLE, 0.0, ro);
 	/**
@@ -1108,7 +1108,7 @@ lrg_shelf_component_class_init (LrgShelfComponentClass *klass)
 	 *
 	 * How near it is to breaking: at 1 it does.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_STRAIN] = g_param_spec_double ("strain", NULL, "Breaks at 1", 0.0, G_MAXDOUBLE, 0.0, ro);
 	/**
@@ -1116,7 +1116,7 @@ lrg_shelf_component_class_init (LrgShelfComponentClass *klass)
 	 *
 	 * Whether it broke.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	properties[PROP_BROKEN] = g_param_spec_boolean ("broken", NULL, "It broke", FALSE, ro);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -1128,7 +1128,7 @@ lrg_shelf_component_class_init (LrgShelfComponentClass *klass)
 	 *
 	 * It broke.
 	 *
-	 * Since: 0.36
+	 * Since: 0.37
 	 */
 	broke = g_signal_new ("broke", LRG_TYPE_SHELF_COMPONENT, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_DOUBLE);
 }

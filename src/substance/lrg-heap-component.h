@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  * in by their weight and leave prints; a mesh renderer beside it shows it.  It does
  * nothing until the part "loose" is switched on (#LrgSubstanceParts).
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgHeapComponent, lrg_heap_component, LRG, HEAP_COMPONENT, LrgComponent)
@@ -40,7 +40,7 @@ G_DECLARE_FINAL_TYPE (LrgHeapComponent, lrg_heap_component, LRG, HEAP_COMPONENT,
  *
  * Returns: (transfer full): a new component
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeapComponent * lrg_heap_component_new (const gchar *material);
@@ -51,7 +51,7 @@ LrgHeapComponent * lrg_heap_component_new (const gchar *material);
  *
  * Returns: (transfer none) (nullable): the heap, %NULL until the level runs with it on
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeap * lrg_heap_component_get_heap (LrgHeapComponent *self);
@@ -65,7 +65,7 @@ LrgHeap * lrg_heap_component_get_heap (LrgHeapComponent *self);
  *
  * Returns: kg that came, or went (below 0)
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_component_pour (LrgHeapComponent *self,
@@ -86,7 +86,7 @@ gdouble lrg_heap_component_pour (LrgHeapComponent *self,
  *
  * Returns: m the foot sank in
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_component_tread (LrgHeapComponent *self,

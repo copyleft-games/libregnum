@@ -28,7 +28,7 @@ G_BEGIN_DECLS
  *
  * How something with a grain gives way.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -55,7 +55,7 @@ GType lrg_grain_break_get_type (void) G_GNUC_CONST;
  *
  * The numbers of something with a grain.  All can be written.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef struct
 {
@@ -80,7 +80,7 @@ GType lrg_grain_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgGrain * lrg_grain_copy (const LrgGrain *self);
@@ -91,7 +91,7 @@ LrgGrain * lrg_grain_copy (const LrgGrain *self);
  *
  * Frees a copy.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_grain_free (LrgGrain *self);
@@ -110,7 +110,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgGrain, lrg_grain_free)
  * stiffness is E / 2 (1 + v), with one E / 16, as for softwood (Wood Handbook
  * 2010, table 5-1).
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_grain_read (LrgGrain       *self,
@@ -127,7 +127,7 @@ void lrg_grain_read (LrgGrain       *self,
  *
  * Returns: the strength at that angle, in the unit of the two
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_grain_hankinson (gdouble along,
@@ -144,7 +144,7 @@ gdouble lrg_grain_hankinson (gdouble along,
  *
  * Returns: Pa
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_grain_get_stiffness (const LrgGrain *self,
@@ -162,7 +162,7 @@ gdouble lrg_grain_get_stiffness (const LrgGrain *self,
  *
  * Returns: the share of its strength that is used; it gives way at 1
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_grain_get_load (const LrgGrain *self,
@@ -180,7 +180,7 @@ gdouble lrg_grain_get_load (const LrgGrain *self,
  *
  * Returns: Pa it holds when loaded that way, by lrg_grain_get_load()
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_grain_get_strength (const LrgGrain *self,
@@ -200,7 +200,7 @@ gdouble lrg_grain_get_strength (const LrgGrain *self,
  * Returns: the angle between the crack's way and the grain, in radians; 0:
  *   it splits
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_grain_get_crack (const LrgGrain *self,

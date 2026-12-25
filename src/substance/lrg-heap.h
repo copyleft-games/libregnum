@@ -28,7 +28,7 @@ G_BEGIN_DECLS
  *
  * Loose stuff on a rectangle of floor, as columns that stand beside each other.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgHeap, lrg_heap, LRG, HEAP, GObject)
@@ -38,7 +38,7 @@ G_DECLARE_FINAL_TYPE (LrgHeap, lrg_heap, LRG, HEAP, GObject)
  *
  * The most columns along one side.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_HEAP_MOST (512)
 
@@ -52,7 +52,7 @@ G_DECLARE_FINAL_TYPE (LrgHeap, lrg_heap, LRG, HEAP, GObject)
  *
  * Returns: (transfer full): a bare floor
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeap * lrg_heap_new (const LrgStuff *stuff,
@@ -66,7 +66,7 @@ LrgHeap * lrg_heap_new (const LrgStuff *stuff,
  * @walls: whether there are walls all round; without them, as at first, what slides
  *   over the edge is gone from here
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heap_set_walls (LrgHeap  *self,
@@ -80,7 +80,7 @@ void lrg_heap_set_walls (LrgHeap  *self,
  *
  * Dry sand runs, damp sand stands, wet sand runs again.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heap_set_state (LrgHeap *self,
@@ -95,7 +95,7 @@ void lrg_heap_set_state (LrgHeap *self,
  *
  * 1 and 1 at first.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heap_set_scales (LrgHeap *self,
@@ -107,7 +107,7 @@ void lrg_heap_set_scales (LrgHeap *self,
  * @self: an #LrgHeap
  * @gravity: m/s2 downwards; 9.81 at first
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heap_set_gravity (LrgHeap *self,
@@ -122,7 +122,7 @@ void lrg_heap_set_gravity (LrgHeap *self,
  *
  * The middle of it is at 0, 0: x goes from -(columns - 1) cell / 2 on.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heap_get_size (LrgHeap *self,
@@ -137,7 +137,7 @@ void lrg_heap_get_size (LrgHeap *self,
  *
  * Puts an even layer on what is there.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heap_fill (LrgHeap *self,
@@ -153,7 +153,7 @@ void lrg_heap_fill (LrgHeap *self,
  *
  * Returns: kg that came, or went (below 0)
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_pour (LrgHeap *self,
@@ -179,7 +179,7 @@ gdouble lrg_heap_pour (LrgHeap *self,
  *
  * Returns: m it sank by
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_press (LrgHeap *self,
@@ -204,7 +204,7 @@ gdouble lrg_heap_press (LrgHeap *self,
  *
  * Returns: m it went in
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_strike (LrgHeap *self,
@@ -227,7 +227,7 @@ gdouble lrg_heap_strike (LrgHeap *self,
  *
  * Something stands there: nothing slides in under it, until lrg_heap_uncover().
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heap_cover (LrgHeap *self,
@@ -244,7 +244,7 @@ void lrg_heap_cover (LrgHeap *self,
  *
  * Nothing stands on it any more.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heap_uncover (LrgHeap *self);
@@ -258,7 +258,7 @@ void lrg_heap_uncover (LrgHeap *self);
  *
  * Returns: whether anything moved
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_heap_step (LrgHeap *self,
@@ -272,7 +272,7 @@ gboolean lrg_heap_step (LrgHeap *self,
  *
  * Returns: m of it there, 0 beside it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_get_height (LrgHeap *self,
@@ -288,7 +288,7 @@ gdouble lrg_heap_get_height (LrgHeap *self,
  *
  * Returns: m it is high
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_get_column (LrgHeap *self,
@@ -303,7 +303,7 @@ gdouble lrg_heap_get_column (LrgHeap *self,
  *
  * Returns: kg of it, dry
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_get_mass (LrgHeap *self,
@@ -316,7 +316,7 @@ gdouble lrg_heap_get_mass (LrgHeap *self,
  * Returns: radians: how steep it stands as it is now, without what cohesion does for
  *   small steps
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_get_angle (LrgHeap *self);
@@ -327,7 +327,7 @@ gdouble lrg_heap_get_angle (LrgHeap *self);
  *
  * Returns: m the highest step stands that its cohesion holds upright
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_get_steepest (LrgHeap *self);
@@ -343,7 +343,7 @@ gdouble lrg_heap_get_steepest (LrgHeap *self);
  *
  * Returns: Pa
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heap_get_bearing (LrgHeap *self,
@@ -357,7 +357,7 @@ gdouble lrg_heap_get_bearing (LrgHeap *self,
  *
  * Returns: another number whenever its shape is another
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_heap_get_revision (LrgHeap *self);
@@ -367,7 +367,7 @@ guint lrg_heap_get_revision (LrgHeap *self);
  * @self: an #LrgHeap
  * @buffer: a buffer
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heap_save_state (LrgHeap        *self,
@@ -381,7 +381,7 @@ void lrg_heap_save_state (LrgHeap        *self,
  *
  * Returns: %FALSE when it does not fit; nothing is changed then
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_heap_load_state (LrgHeap         *self,

@@ -33,7 +33,7 @@ G_BEGIN_DECLS
  *
  * What can be wrong with a material.  The message says what, where and why.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -63,7 +63,7 @@ GType lrg_substance_error_get_type (void) G_GNUC_CONST;
  *
  * What a property holds.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -99,7 +99,7 @@ typedef struct _LrgSubstanceProperty LrgSubstanceProperty;
  *
  * One thing that can be said about materials.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgSubstanceProperty
 {
@@ -135,7 +135,7 @@ GType lrg_substance_property_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a new description
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceProperty * lrg_substance_property_new (const gchar *name,
@@ -148,7 +148,7 @@ LrgSubstanceProperty * lrg_substance_property_new (const gchar *name,
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceProperty * lrg_substance_property_copy (const LrgSubstanceProperty *self);
@@ -157,7 +157,7 @@ LrgSubstanceProperty * lrg_substance_property_copy (const LrgSubstanceProperty *
  * lrg_substance_property_free:
  * @self: (nullable): an #LrgSubstanceProperty of your own
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_property_free (LrgSubstanceProperty *self);
@@ -176,7 +176,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgSubstanceProperty, lrg_substance_property_free
  *
  * Returns: its handle, for lrg_substance_get(); 0 with @error set
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_property_register (const LrgSubstanceProperty  *self,
@@ -191,7 +191,7 @@ guint lrg_substance_property_register (const LrgSubstanceProperty  *self,
  *
  * Returns: the handle, 0 when nobody has used that name yet
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_property_find (const gchar *name);
@@ -202,7 +202,7 @@ guint lrg_substance_property_find (const gchar *name);
  *
  * Returns: (transfer none) (nullable): what it is
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const LrgSubstanceProperty * lrg_substance_property_get (guint property);
@@ -212,7 +212,7 @@ const LrgSubstanceProperty * lrg_substance_property_get (guint property);
  *
  * Returns: the highest handle there is; the lowest is 1
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_property_get_count (void);
@@ -224,7 +224,7 @@ guint lrg_substance_property_get_count (void);
  * Returns: (transfer none) (nullable): the known property it is probably a
  *   misspelling or another name of
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_property_suggest (const gchar *name);
@@ -243,7 +243,7 @@ const gchar * lrg_substance_property_suggest (const gchar *name);
  * Returns: %FALSE with @error set when it is no number, or a unit of something
  *   else
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_parse_number (const gchar  *text,
@@ -261,7 +261,7 @@ gboolean lrg_substance_parse_number (const gchar  *text,
  *
  * Returns: (transfer full): the text
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_format_number (gdouble      value,

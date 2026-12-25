@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  *
  * How many coats can lie on a thing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 #define LRG_AGEING_MAX_COATS (4)
 
@@ -52,7 +52,7 @@ G_DECLARE_FINAL_TYPE (LrgAgeing, lrg_ageing, LRG, AGEING, GObject)
  *
  * Returns: (transfer full): a new #LrgAgeing
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAgeing * lrg_ageing_new (LrgSubstanceAskFunc ask,
@@ -69,7 +69,7 @@ LrgAgeing * lrg_ageing_new (LrgSubstanceAskFunc ask,
  *
  * Coats and what is inside have settings of their own.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_set_settings (LrgAgeing         *self,
@@ -83,7 +83,7 @@ void lrg_ageing_set_settings (LrgAgeing         *self,
  * Call lrg_ageing_look() before, so that the time until now was spent in the old
  * one.  Coats, and what is inside of it, go with it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_set_climate (LrgAgeing  *self,
@@ -95,7 +95,7 @@ void lrg_ageing_set_climate (LrgAgeing  *self,
  *
  * Returns: (transfer none): where it is
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgClimate * lrg_ageing_get_climate (LrgAgeing *self);
@@ -107,7 +107,7 @@ LrgClimate * lrg_ageing_get_climate (LrgAgeing *self);
  *
  * Says when it is, without anything getting older: for a thing that was made then.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_start (LrgAgeing *self,
@@ -122,7 +122,7 @@ void lrg_ageing_start (LrgAgeing *self,
  * Lets it age up to @time.  One look after ten years gives what a look in every
  * frame gives.  A time that is past does nothing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_look (LrgAgeing *self,
@@ -134,7 +134,7 @@ void lrg_ageing_look (LrgAgeing *self,
  *
  * Returns: the time of the last look
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_get_time (LrgAgeing *self);
@@ -147,7 +147,7 @@ gdouble lrg_ageing_get_time (LrgAgeing *self);
  *
  * How fast a thing ages here.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_set_speed (LrgAgeing   *self,
@@ -163,7 +163,7 @@ void lrg_ageing_set_speed (LrgAgeing   *self,
  *
  * Returns: how much it has done, on the mean of the face, in the unit of the law
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_get_amount (LrgAgeing   *self,
@@ -178,7 +178,7 @@ gdouble lrg_ageing_get_amount (LrgAgeing   *self,
  *
  * Makes a thing old at once, or new again.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_set_amount (LrgAgeing   *self,
@@ -191,7 +191,7 @@ void lrg_ageing_set_amount (LrgAgeing   *self,
  *
  * Returns: what is left of it, in metres
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_get_thickness (LrgAgeing *self);
@@ -202,7 +202,7 @@ gdouble lrg_ageing_get_thickness (LrgAgeing *self);
  *
  * Returns: how thick it was when it was new, in metres
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_get_new_thickness (LrgAgeing *self);
@@ -215,7 +215,7 @@ gdouble lrg_ageing_get_new_thickness (LrgAgeing *self);
  * Takes something off it that no law took: a file, a fire, a chisel.  Coats go
  * first.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_take (LrgAgeing *self,
@@ -233,7 +233,7 @@ void lrg_ageing_take (LrgAgeing *self,
  *
  * Returns: how deep it went, in metres, coats and all
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_rub (LrgAgeing *self,
@@ -255,7 +255,7 @@ gdouble lrg_ageing_rub (LrgAgeing *self,
  *
  * Returns: the number, %NAN when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_ask (gpointer     self,
@@ -274,7 +274,7 @@ gdouble lrg_ageing_ask (gpointer     self,
  * What it looks like when new.  Without this it is that of its material ("red",
  * "green" and "blue"), or grey.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_set_color (LrgAgeing *self,
@@ -293,7 +293,7 @@ void lrg_ageing_set_color (LrgAgeing *self,
  *
  * Returns: %FALSE when there are %LRG_AGEING_MAX_COATS already
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_ageing_add_coat (LrgAgeing *self,
@@ -306,7 +306,7 @@ gboolean lrg_ageing_add_coat (LrgAgeing *self,
  *
  * Returns: (transfer none) (nullable): the coat
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAgeing * lrg_ageing_get_coat (LrgAgeing *self,
@@ -318,7 +318,7 @@ LrgAgeing * lrg_ageing_get_coat (LrgAgeing *self,
  *
  * Strips it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_remove_coats (LrgAgeing *self);
@@ -332,7 +332,7 @@ void lrg_ageing_remove_coats (LrgAgeing *self);
  * Bares it along lines.  From them rust creeps under the coat, by its
  * "creep-rate".
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_scratch (LrgAgeing *self,
@@ -345,7 +345,7 @@ void lrg_ageing_scratch (LrgAgeing *self,
  *
  * Returns: how much of its face no coat protects, 0 to 1; 1 without coats
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_get_bare_share (LrgAgeing *self);
@@ -356,7 +356,7 @@ gdouble lrg_ageing_get_bare_share (LrgAgeing *self);
  *
  * Returns: how far rust has gone under the coat from a scratch, in metres
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_get_creep (LrgAgeing *self);
@@ -371,7 +371,7 @@ gdouble lrg_ageing_get_creep (LrgAgeing *self);
  * both, by 1 + @ratio times its own rate (Uhlig's catchment principle), and the
  * other is spared.  Tell both of each other.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_set_partner (LrgAgeing *self,
@@ -388,7 +388,7 @@ void lrg_ageing_set_partner (LrgAgeing *self,
  * (laws "carbonation" and "salting").  Then it rusts, and its rust bursts what is
  * around it.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_ageing_set_inside (LrgAgeing *self,
@@ -405,7 +405,7 @@ void lrg_ageing_set_inside (LrgAgeing *self,
  *
  * Returns: metres, 0 for none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_get_crack_width (LrgAgeing *self);
@@ -421,7 +421,7 @@ gdouble lrg_ageing_get_crack_width (LrgAgeing *self);
  *
  * Returns: kg/m2 of material that is left
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_get_mass (LrgAgeing *self,
@@ -437,7 +437,7 @@ gdouble lrg_ageing_get_mass (LrgAgeing *self,
  *
  * Returns: (transfer full): a text for lrg_ageing_load()
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_ageing_save (LrgAgeing *self);
@@ -449,7 +449,7 @@ gchar * lrg_ageing_save (LrgAgeing *self);
  *
  * Returns: %FALSE, and nothing is changed, when @text is no such text
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_ageing_load (LrgAgeing   *self,

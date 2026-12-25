@@ -32,7 +32,7 @@ GType lrg_substance_pair_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): @self
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstancePair * lrg_substance_pair_ref (LrgSubstancePair *self);
@@ -41,7 +41,7 @@ LrgSubstancePair * lrg_substance_pair_ref (LrgSubstancePair *self);
  * lrg_substance_pair_unref:
  * @self: (nullable): an #LrgSubstancePair
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_pair_unref (LrgSubstancePair *self);
@@ -60,7 +60,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgSubstancePair, lrg_substance_pair_unref)
  *
  * Returns: force along by force across
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_pair_get_friction (LrgSubstancePair *self,
@@ -75,7 +75,7 @@ gdouble lrg_substance_pair_get_friction (LrgSubstancePair *self,
  *
  * Returns: the number at which it begins to slide, not below that for sliding
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_pair_get_friction_at_rest (LrgSubstancePair *self,
@@ -92,7 +92,7 @@ gdouble lrg_substance_pair_get_friction_at_rest (LrgSubstancePair *self,
  *
  * Returns: m3 lost by newton of load and metre of way, %NAN when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_pair_get_wear (LrgSubstancePair *self,
@@ -107,7 +107,7 @@ gdouble lrg_substance_pair_get_wear (LrgSubstancePair *self,
  *
  * Returns: J/m2, %NAN when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_pair_get_sticking (LrgSubstancePair *self);
@@ -123,7 +123,7 @@ gdouble lrg_substance_pair_get_sticking (LrgSubstancePair *self);
  * Returns: volts; above 0 the first is eaten, below 0 the second; 0 when one of
  *   them does not conduct
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_pair_get_galvanic (LrgSubstancePair *self);
@@ -137,7 +137,7 @@ gdouble lrg_substance_pair_get_galvanic (LrgSubstancePair *self);
  *
  * Returns: the number, %NAN when no file does
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_pair_get (LrgSubstancePair *self,
@@ -149,7 +149,7 @@ gdouble lrg_substance_pair_get (LrgSubstancePair *self,
  *
  * Returns: (nullable): where its friction is from, %NULL when it is worked out
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_pair_get_source (LrgSubstancePair *self);

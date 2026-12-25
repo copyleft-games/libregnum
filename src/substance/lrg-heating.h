@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  *
  * Shapes that heat goes through in one direction.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -63,7 +63,7 @@ typedef struct _LrgHeatBooks LrgHeatBooks;
  *
  * What is at a face of a heated thing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgHeatFace
 {
@@ -90,7 +90,7 @@ GType lrg_heat_face_get_type (void) G_GNUC_CONST;
  *
  * Fresh air, no flame, nothing touches it, and what melts stays.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heat_face_init (LrgHeatFace *self,
@@ -103,7 +103,7 @@ void lrg_heat_face_init (LrgHeatFace *self,
  *
  * Returns: (transfer full) (nullable): a copy, for lrg_heat_face_free()
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeatFace * lrg_heat_face_copy (const LrgHeatFace *self);
@@ -112,7 +112,7 @@ LrgHeatFace * lrg_heat_face_copy (const LrgHeatFace *self);
  * lrg_heat_face_free:
  * @self: (transfer full) (nullable): an #LrgHeatFace
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heat_face_free (LrgHeatFace *self);
@@ -152,7 +152,7 @@ void lrg_heat_face_free (LrgHeatFace *self);
  * @burnt, @char_burnt and @oxygen are the gases, the soot and the oxide; and what is stored now
  * is what was, with @heat_in and @heat_glow, less @heat_split and @heat_off.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgHeatBooks
 {
@@ -193,7 +193,7 @@ GType lrg_heat_books_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full) (nullable): a copy, for lrg_heat_books_free()
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeatBooks * lrg_heat_books_copy (const LrgHeatBooks *self);
@@ -202,7 +202,7 @@ LrgHeatBooks * lrg_heat_books_copy (const LrgHeatBooks *self);
  * lrg_heat_books_free:
  * @self: (transfer full) (nullable): an #LrgHeatBooks
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heat_books_free (LrgHeatBooks *self);
@@ -229,7 +229,7 @@ G_DECLARE_FINAL_TYPE (LrgHeating, lrg_heating, LRG, HEATING, GObject)
  *
  * Returns: (transfer full): a new #LrgHeating in air of its own temperature
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeating * lrg_heating_new (LrgSubstanceAskFunc ask,
@@ -251,7 +251,7 @@ LrgHeating * lrg_heating_new (LrgSubstanceAskFunc ask,
  * "heat-cracks" and "scale" are what may come of that, each by itself.  Switched off while
  * something is molten or alight, that is solid again as warm as it is, and goes out.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_set_settings (LrgHeating        *self,
@@ -263,7 +263,7 @@ void lrg_heating_set_settings (LrgHeating        *self,
  * @face: 0, or 1 for the back of a plate
  * @around: what is there from now on
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_set_face (LrgHeating        *self,
@@ -276,7 +276,7 @@ void lrg_heating_set_face (LrgHeating        *self,
  * @face: 0 or 1
  * @out: (out caller-allocates): what is there
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_get_face (LrgHeating  *self,
@@ -291,7 +291,7 @@ void lrg_heating_get_face (LrgHeating  *self,
  * Lets heat go through it, and all that comes of it.  A thing that has the
  * temperature of its surroundings costs next to nothing.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_advance (LrgHeating *self,
@@ -310,7 +310,7 @@ void lrg_heating_advance (LrgHeating *self,
  *
  * Returns: J/m2 that went to @self
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_touch (LrgHeating *self,
@@ -329,7 +329,7 @@ gdouble lrg_heating_touch (LrgHeating *self,
  * Gives it heat with the next lrg_heating_advance(): a laser, a splash that boils
  * off.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_give_heat (LrgHeating *self,
@@ -346,7 +346,7 @@ void lrg_heating_give_heat (LrgHeating *self,
  * Puts more on it: drops that fall into a pool, a log on another.  It is entered into the
  * books as if it had been there.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_add (LrgHeating *self,
@@ -362,7 +362,7 @@ void lrg_heating_add (LrgHeating *self,
  * Soaks it, with water of its own temperature.  It is entered into the books as if
  * it had been there.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_wet (LrgHeating *self,
@@ -381,7 +381,7 @@ void lrg_heating_wet (LrgHeating *self,
  * metal that burns takes the oxygen of the water and burns the brighter.  It is entered
  * into the books as if it had been there.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_splash (LrgHeating *self,
@@ -396,7 +396,7 @@ void lrg_heating_splash (LrgHeating *self,
  *
  * Returns: kg of water on a square metre of the face that have not boiled away
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_film (LrgHeating *self,
@@ -409,7 +409,7 @@ gdouble lrg_heating_get_film (LrgHeating *self,
  *
  * Returns: K
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_temperature (LrgHeating *self,
@@ -422,7 +422,7 @@ gdouble lrg_heating_get_temperature (LrgHeating *self,
  *
  * Returns: K, of its skin
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_face_temperature (LrgHeating *self,
@@ -435,7 +435,7 @@ gdouble lrg_heating_get_face_temperature (LrgHeating *self,
  * Returns: metres of the plate, or of the diameter, that are there, with char and
  *   what is molten and has not run off
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_thickness (LrgHeating *self);
@@ -446,7 +446,7 @@ gdouble lrg_heating_get_thickness (LrgHeating *self);
  *
  * Returns: metres that are neither char nor molten: what can carry
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_sound_thickness (LrgHeating *self);
@@ -461,7 +461,7 @@ gdouble lrg_heating_get_sound_thickness (LrgHeating *self);
  *
  * Returns: metres
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_char_depth (LrgHeating *self,
@@ -473,7 +473,7 @@ gdouble lrg_heating_get_char_depth (LrgHeating *self,
  *
  * Returns: how much of what is there is liquid, 0 to 1
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_molten_share (LrgHeating *self);
@@ -486,7 +486,7 @@ gdouble lrg_heating_get_molten_share (LrgHeating *self);
  *
  * Returns: whether there are flames of its own on the face
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_heating_is_burning (LrgHeating *self,
@@ -503,7 +503,7 @@ gboolean lrg_heating_is_burning (LrgHeating *self,
  *
  * Returns: Pa; 0 when its stiffness or expansion is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_stress (LrgHeating *self,
@@ -515,7 +515,7 @@ gdouble lrg_heating_get_stress (LrgHeating *self,
  *
  * Returns: whether that has ever been more than it holds, for one that is brittle
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_heating_is_cracked (LrgHeating *self);
@@ -531,7 +531,7 @@ gboolean lrg_heating_is_cracked (LrgHeating *self);
  *
  * Returns: 1/m; %HUGE_VAL when it does not hold that
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_bow (LrgHeating *self,
@@ -543,7 +543,7 @@ gdouble lrg_heating_get_bow (LrgHeating *self,
  *
  * Returns: Nm for a metre of its width that it bears as hot as it is
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_moment (LrgHeating *self);
@@ -562,7 +562,7 @@ gdouble lrg_heating_get_moment (LrgHeating *self);
  *
  * Returns: the number, %NAN when it is not known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_ask (gpointer     self,
@@ -583,7 +583,7 @@ gdouble lrg_heating_ask (gpointer     self,
  *
  * Returns: metres of oxide
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_get_tint (LrgHeating *self,
@@ -600,7 +600,7 @@ gdouble lrg_heating_get_tint (LrgHeating *self,
  *
  * Returns: kg
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_heating_take_melt (LrgHeating *self,
@@ -612,7 +612,7 @@ gdouble lrg_heating_take_melt (LrgHeating *self,
  * @self: an #LrgHeating
  * @out: (out caller-allocates): what there is and what went where
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_heating_get_books (LrgHeating   *self,
@@ -624,7 +624,7 @@ void lrg_heating_get_books (LrgHeating   *self,
  *
  * Returns: (transfer full): its state as a text for lrg_heating_load()
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_heating_save (LrgHeating *self);
@@ -636,7 +636,7 @@ gchar * lrg_heating_save (LrgHeating *self);
  *
  * Returns: %FALSE, and nothing is changed, when @text is no such text
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_heating_load (LrgHeating  *self,

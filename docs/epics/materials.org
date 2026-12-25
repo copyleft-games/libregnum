@@ -130,7 +130,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 :PROPERTIES:
 :CUSTOM_ID: materials-status
 :END:
-As of 2026-12-25, all tracks joined on master 0.36.2 (=epic/materials=). What is measured below was held against 0.36.1.
+As of 2026-12-25, all tracks joined on master 0.36.3 (=epic/materials=). What is measured below was held against 0.36.1.
 
 | Phase | State |
 |-------+-------|

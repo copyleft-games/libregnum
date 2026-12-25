@@ -34,7 +34,7 @@ GQuark lrg_laminate_error_quark (void);
  *
  * What may be wrong with the file of a composite.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -52,7 +52,7 @@ typedef enum
  * one, with bars in it if need be, or fibres in something that holds them
  * together.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgLaminate, lrg_laminate, LRG, LAMINATE, GObject)
@@ -62,7 +62,7 @@ G_DECLARE_FINAL_TYPE (LrgLaminate, lrg_laminate, LRG, LAMINATE, GObject)
  *
  * Returns: (transfer full): a composite without layers
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgLaminate * lrg_laminate_new (void);
@@ -96,7 +96,7 @@ LrgLaminate * lrg_laminate_new (void);
  *
  * Returns: (transfer full) (nullable): the composite
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgLaminate * lrg_laminate_new_from_data (const gchar       *text,
@@ -115,7 +115,7 @@ LrgLaminate * lrg_laminate_new_from_data (const gchar       *text,
  *
  * Returns: (transfer full) (nullable): the composite of a file
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgLaminate * lrg_laminate_new_from_file (const gchar       *path,
@@ -129,7 +129,7 @@ LrgLaminate * lrg_laminate_new_from_file (const gchar       *path,
  *
  * Returns: (transfer full): the YAML that lrg_laminate_new_from_data() reads
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_laminate_to_data (LrgLaminate *self);
@@ -146,7 +146,7 @@ gchar * lrg_laminate_to_data (LrgLaminate *self);
  *
  * Returns: (transfer full): the laminate
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgLaminate * lrg_laminate_new_from_layers (LrgLayers *layers,
@@ -161,7 +161,7 @@ LrgLaminate * lrg_laminate_new_from_layers (LrgLayers *layers,
  *
  * Returns: (transfer full): its layers, all with a thickness
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgLayers * lrg_laminate_get_layers (LrgLaminate *self);
@@ -176,7 +176,7 @@ LrgLayers * lrg_laminate_get_layers (LrgLaminate *self);
  *
  * Lays a layer on top.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_laminate_add_layer (LrgLaminate    *self,
@@ -197,7 +197,7 @@ void lrg_laminate_add_layer (LrgLaminate    *self,
  *
  * Puts bars in, in the place of what is there.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_laminate_add_bars (LrgLaminate    *self,
@@ -220,7 +220,7 @@ void lrg_laminate_add_bars (LrgLaminate    *self,
  * Makes it fibres that all run one way in something else, by the rule of mixtures
  * along them and Halpin and Tsai's across.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_laminate_set_fibres (LrgLaminate    *self,
@@ -238,7 +238,7 @@ void lrg_laminate_set_fibres (LrgLaminate    *self,
  *
  * Says a number that is known better than what is worked out.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_laminate_set_number (LrgLaminate *self,
@@ -251,7 +251,7 @@ void lrg_laminate_set_number (LrgLaminate *self,
  *
  * Returns: how many layers it has, without bars and fibres
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_laminate_get_n_layers (LrgLaminate *self);
@@ -262,7 +262,7 @@ guint lrg_laminate_get_n_layers (LrgLaminate *self);
  *
  * Returns: m of all layers; 0 for fibres
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_laminate_get_thickness (LrgLaminate *self);
@@ -285,7 +285,7 @@ gdouble lrg_laminate_get_thickness (LrgLaminate *self);
  *
  * Returns: the number, NaN when no part knows it
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_laminate_ask (LrgLaminate *self,
@@ -301,7 +301,7 @@ gdouble lrg_laminate_ask (LrgLaminate *self,
  * Returns: (transfer full): it as a material, for joints, straps and other
  *   layers; it keeps @self
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgStuff * lrg_laminate_get_stuff (LrgLaminate *self);
@@ -314,7 +314,7 @@ LrgStuff * lrg_laminate_get_stuff (LrgLaminate *self);
  *
  * Returns: (transfer full): a strip of it, to be bent
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSection * lrg_laminate_make_section (LrgLaminate *self,

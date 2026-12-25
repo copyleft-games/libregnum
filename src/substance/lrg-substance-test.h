@@ -40,7 +40,7 @@ typedef struct _LrgSubstancePoint LrgSubstancePoint;
  *
  * A point of a curve, both in the units of the curve.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 struct _LrgSubstancePoint
 {
@@ -66,7 +66,7 @@ GType lrg_substance_point_get_type (void) G_GNUC_CONST;
  *
  * What a shape of the picture of a test stands for; whoever draws it chooses the colour.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -94,7 +94,7 @@ GType lrg_substance_role_get_type (void) G_GNUC_CONST;
  *
  * How the points of a shape are meant.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef enum
 {
@@ -116,7 +116,7 @@ GType lrg_substance_form_get_type (void) G_GNUC_CONST;
  *
  * Returns: the name of the test: "pull"
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_test_get_kind (LrgSubstanceTest *self);
@@ -127,7 +127,7 @@ const gchar * lrg_substance_test_get_kind (LrgSubstanceTest *self);
  *
  * Returns: (transfer none): what was tested
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstance * lrg_substance_test_get_substance (LrgSubstanceTest *self);
@@ -139,7 +139,7 @@ LrgSubstance * lrg_substance_test_get_substance (LrgSubstanceTest *self);
  * Returns: what happened and why, for people: "Bent for good at 235 MPa; 20 mm would
  *   have held."
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_test_get_sentence (LrgSubstanceTest *self);
@@ -151,7 +151,7 @@ const gchar * lrg_substance_test_get_sentence (LrgSubstanceTest *self);
  * Returns: whether the piece came out of it as it went in; %FALSE when it stayed bent,
  *   dented, cracked or broke
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_test_get_held (LrgSubstanceTest *self);
@@ -164,7 +164,7 @@ gboolean lrg_substance_test_get_held (LrgSubstanceTest *self);
  * Returns: the number in SI units, %NAN when the test has none of that name or it is not
  *   known
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_test_get_number (LrgSubstanceTest *self,
@@ -177,7 +177,7 @@ gdouble lrg_substance_test_get_number (LrgSubstanceTest *self,
  * Returns: (transfer full) (array zero-terminated=1): the names of its numbers, the most
  *   telling one first
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_test_list_numbers (LrgSubstanceTest *self);
@@ -193,7 +193,7 @@ gchar ** lrg_substance_test_list_numbers (LrgSubstanceTest *self);
  * Returns: (transfer full) (nullable): the number as people write it, "235 MPa"; %NULL
  *   when there is none of that name
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_test_describe_number (LrgSubstanceTest  *self,
@@ -207,7 +207,7 @@ gchar * lrg_substance_test_describe_number (LrgSubstanceTest  *self,
  *
  * Returns: how many curves it has
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_test_get_n_curves (LrgSubstanceTest *self);
@@ -221,7 +221,7 @@ guint lrg_substance_test_get_n_curves (LrgSubstanceTest *self);
  * Returns: (transfer none) (array length=out_n_points) (nullable): its points, in SI
  *   units; valid as long as @self
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const LrgSubstancePoint * lrg_substance_test_get_curve (LrgSubstanceTest *self,
@@ -239,7 +239,7 @@ const LrgSubstancePoint * lrg_substance_test_get_curve (LrgSubstanceTest *self,
  *
  * Returns: (nullable): the name of the curve, %NULL when there is none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_test_describe_curve (LrgSubstanceTest  *self,
@@ -257,7 +257,7 @@ const gchar * lrg_substance_test_describe_curve (LrgSubstanceTest  *self,
  *
  * Returns: the curve at @x, straight between its points; %NAN outside them
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_substance_test_read_curve (LrgSubstanceTest *self,
@@ -270,7 +270,7 @@ gdouble lrg_substance_test_read_curve (LrgSubstanceTest *self,
  *
  * Returns: how many spots of its curves have a name
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_test_get_n_marks (LrgSubstanceTest *self);
@@ -285,7 +285,7 @@ guint lrg_substance_test_get_n_marks (LrgSubstanceTest *self);
  *
  * Returns: (nullable): what is there: "bends for good"
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_test_get_mark (LrgSubstanceTest *self,
@@ -301,7 +301,7 @@ const gchar * lrg_substance_test_get_mark (LrgSubstanceTest *self,
  * Returns: (transfer none) (nullable): what is heard 1 m away, %NULL when the test makes
  *   no sound
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirPulse * lrg_substance_test_get_sound (LrgSubstanceTest *self);
@@ -316,7 +316,7 @@ LrgAirPulse * lrg_substance_test_get_sound (LrgSubstanceTest *self);
  *
  * Returns: %FALSE with @error set when there is no sound or no file could be written
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_test_save_sound (LrgSubstanceTest  *self,
@@ -331,7 +331,7 @@ gboolean lrg_substance_test_save_sound (LrgSubstanceTest  *self,
  *
  * Returns: (transfer full): all of it but picture and sound, as a JSON text
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_substance_test_to_json (LrgSubstanceTest *self,
@@ -348,7 +348,7 @@ gchar * lrg_substance_test_to_json (LrgSubstanceTest *self,
  *
  * Returns: how many frames there are
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_test_get_n_frames (LrgSubstanceTest *self);
@@ -361,7 +361,7 @@ guint lrg_substance_test_get_n_frames (LrgSubstanceTest *self);
  *
  * Returns: how many shapes the frame has
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_test_get_frame (LrgSubstanceTest *self,
@@ -381,7 +381,7 @@ guint lrg_substance_test_get_frame (LrgSubstanceTest *self,
  *
  * Returns: (transfer none) (array length=out_n_points) (nullable): its points
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const LrgSubstancePoint * lrg_substance_test_get_shape (LrgSubstanceTest *self,
@@ -401,7 +401,7 @@ const LrgSubstancePoint * lrg_substance_test_get_shape (LrgSubstanceTest *self,
  *
  * Returns: %FALSE when it has no picture
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_test_get_bounds (LrgSubstanceTest  *self,
@@ -415,7 +415,7 @@ gboolean lrg_substance_test_get_bounds (LrgSubstanceTest  *self,
  * Returns: (nullable): what has to be known of the picture: "bent 20 times as far as in
  *   life"
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_test_get_note (LrgSubstanceTest *self);
@@ -432,7 +432,7 @@ const gchar * lrg_substance_test_get_note (LrgSubstanceTest *self);
  *
  * Returns: (transfer full): a new #LrgSubstanceTest
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstanceTest * lrg_substance_test_new (const gchar  *kind,
@@ -444,7 +444,7 @@ LrgSubstanceTest * lrg_substance_test_new (const gchar  *kind,
  * @sentence: what happened and why
  * @held: whether the piece came out of it as it went in
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_set_sentence (LrgSubstanceTest *self,
@@ -461,7 +461,7 @@ void lrg_substance_test_set_sentence (LrgSubstanceTest *self,
  *
  * Adds a number, or changes the one of that name.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_add_number (LrgSubstanceTest *self,
@@ -481,7 +481,7 @@ void lrg_substance_test_add_number (LrgSubstanceTest *self,
  *
  * Returns: its number, for lrg_substance_test_add_point()
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_substance_test_add_curve (LrgSubstanceTest *self,
@@ -500,7 +500,7 @@ guint lrg_substance_test_add_curve (LrgSubstanceTest *self,
  *
  * What is no number is left out.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_add_point (LrgSubstanceTest *self,
@@ -518,7 +518,7 @@ void lrg_substance_test_add_point (LrgSubstanceTest *self,
  *
  * Names a spot of a curve.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_add_mark (LrgSubstanceTest *self,
@@ -534,7 +534,7 @@ void lrg_substance_test_add_mark (LrgSubstanceTest *self,
  *
  * Begins another frame of the picture; 256 at most.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_begin_frame (LrgSubstanceTest *self,
@@ -552,7 +552,7 @@ void lrg_substance_test_begin_frame (LrgSubstanceTest *self,
  *
  * Adds a shape to the frame that was begun last.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_add_shape (LrgSubstanceTest        *self,
@@ -568,7 +568,7 @@ void lrg_substance_test_add_shape (LrgSubstanceTest        *self,
  * @self: an #LrgSubstanceTest
  * @note: (nullable): what has to be known of the picture
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_set_note (LrgSubstanceTest *self,
@@ -579,7 +579,7 @@ void lrg_substance_test_set_note (LrgSubstanceTest *self,
  * @self: an #LrgSubstanceTest
  * @sound: (nullable): what is heard 1 m away
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_set_sound (LrgSubstanceTest *self,
@@ -599,7 +599,7 @@ void lrg_substance_test_set_sound (LrgSubstanceTest *self,
  *
  * Returns: %FALSE with @error set when that cannot be tested: "it has no hardness"
  *
- * Since: 0.36
+ * Since: 0.37
  */
 typedef gboolean (*LrgSubstanceTestFunc) (LrgSubstanceBench  *bench,
                                           LrgSubstance       *substance,
@@ -619,7 +619,7 @@ typedef gboolean (*LrgSubstanceTestFunc) (LrgSubstanceBench  *bench,
  * Adds a test, or replaces the one of that name; its options stay.  Main thread only, as
  * all of the bench.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_register (const gchar          *kind,
@@ -637,7 +637,7 @@ void lrg_substance_test_register (const gchar          *kind,
  *
  * Returns: %FALSE when there is none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_test_unregister (const gchar *kind);
@@ -654,7 +654,7 @@ gboolean lrg_substance_test_unregister (const gchar *kind);
  *
  * Says what of a test can be changed.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_register_option (const gchar *kind,
@@ -676,7 +676,7 @@ void lrg_substance_test_register_option (const gchar *kind,
  *
  * The same for a word: what it is dropped on, which bullet.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_register_word (const gchar *kind,
@@ -691,7 +691,7 @@ void lrg_substance_test_register_word (const gchar *kind,
  * Returns: (transfer full) (array zero-terminated=1): the names of all tests, in the
  *   order they were registered
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_test_list_kinds (void);
@@ -703,7 +703,7 @@ gchar ** lrg_substance_test_list_kinds (void);
  *
  * Returns: (transfer none) (nullable): its title, %NULL when there is none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_test_describe_kind (const gchar  *kind,
@@ -715,7 +715,7 @@ const gchar * lrg_substance_test_describe_kind (const gchar  *kind,
  *
  * Returns: (transfer full) (array zero-terminated=1): the names of its options
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_test_list_options (const gchar *kind);
@@ -732,7 +732,7 @@ gchar ** lrg_substance_test_list_options (const gchar *kind);
  *
  * Returns: (transfer none) (nullable): what it means, %NULL when there is none
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_test_describe_option (const gchar  *kind,

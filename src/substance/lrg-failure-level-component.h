@@ -26,7 +26,7 @@ G_BEGIN_DECLS
  * constants of #LrgFailureSettings for all its `failure-panel3d`, unless they say
  * otherwise themselves.
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFailureLevelComponent, lrg_failure_level_component, LRG, FAILURE_LEVEL_COMPONENT, LrgComponent)
@@ -40,7 +40,7 @@ LrgFailureLevelComponent * lrg_failure_level_component_new (void);
  *
  * Returns: (transfer none): its settings; what is changed in them counts
  *
- * Since: 0.36
+ * Since: 0.37
  */
 LRG_AVAILABLE_IN_ALL
 LrgFailureSettings * lrg_failure_level_component_get_settings (LrgFailureLevelComponent *self);
