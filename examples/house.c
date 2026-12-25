@@ -525,11 +525,34 @@ scene_splash (House *house)
 	return house->time < 6.5;
 }
 
+typedef struct
+{
+	gfloat at[3];
+	guint  n;
+} Burning;
+
+static void
+count_cell (const gdouble *position,
+            gdouble        temperature,
+            gdouble        fuel,
+            gboolean       burning,
+            gpointer       user_data)
+{
+	Burning *crate = user_data;
+
+	(void) temperature;
+	(void) fuel;
+	/* those of the crate, not of the floor under it */
+	if (burning && position[1] > 0.0 && fabs (position[0] - crate->at[0]) < 0.5 && fabs (position[2] - crate->at[2]) < 0.5)
+		crate->n++;
+}
+
 static gboolean
 scene_fire (House *house)
 {
 	static const gchar *const names[3] = { "Dry crate", "Wet crate", "Bricks" };
-	guint i;
+	Burning crate = { { 0.0f, 0.0f, 0.0f }, 0 };
+	guint   i;
 
 	if (house->frame == 1)
 	{
@@ -579,10 +602,13 @@ scene_fire (House *house)
 	/* a fire of the game burns in seconds what takes a real one minutes */
 	darken (house, "Dry crate", 0.94f * (gfloat) CLAMP (house->burnt / 6.0, 0.0, 1.0));
 	show_wet (house, "Wet crate", 1.6);
+	lrg_entity3d_get_world_position (thing_of (house, "Dry crate"), crate.at);
+	lrg_fire_system_foreach_cell (house->fire, count_cell, &crate);
 	say (house, 0, "A fire: the same torch to dry pine, wet pine and brick");
-	say (house, 1, house->time < 0.8 ? " " : house->time < 2.6 ? "950 K for two seconds" : "%u cells of 25 cm burn; what is wet has to be dried first, and brick has nothing to burn",
-	     lrg_fire_system_get_burning_count (house->fire));
-	return house->time < 11.0;
+	say (house, 1, house->time < 0.8 ? " " : house->time < 2.6 ? "950 K for two seconds" : "%u cells of the dry crate burn; what is wet has to be dried first, and brick has nothing to burn",
+	     crate.n);
+	/* soon after this the fire takes to the floor, and runs over it faster than a real one */
+	return house->time < 7.0;
 }
 
 /* "Hey!": a throat that opens and shuts @pitch times a second, and a mouth with resonances

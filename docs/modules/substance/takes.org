@@ -153,6 +153,7 @@ build/release/examples/house --film house.mp4
 - /Guessed/: how much of a blow goes into the boards of a box (0.4 % of its energy), the loss at the edges of a wall, a thickness of 10 cm where no size is known, the look.
 - Balls of glass come back somewhat too high (0.76 for 0.66 on concrete).
 - A hull asks when it is built, not when it gets wet or rusts later.
+- Fire goes from thing to thing on the clock of =LrgFireSystem=, in seconds for minutes, whatever the presets or the material: a floor of oak under a burning crate catches fire and is all aflame within seconds, where a real one that lies flat hardly passes it on. Switch =heat= off for such a floor, or give it a profile.
 - What burns does not get thinner yet, and holes in cloth of =cloth3d= are not made.
 - Cloth that a bullet goes through takes more of its speed than thin cotton should: the law is one for aramid ([[file:failure.org][failure]]).
 - Not asked at all: buildings made by =procgen=, 2D terrain and tile maps, steps of people.
