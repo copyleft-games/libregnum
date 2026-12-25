@@ -16,7 +16,11 @@ Pressure that grows with depth, and what gives way under it: hulls that are sque
 
 [[file:images/submarine.png]]
 
-A submarine of 26 tons goes too deep (=examples/submarine=): seven scenes from 21 m down to 154 m and up again, with what its gauges say.
+A submarine of 26 tons goes too deep (=examples/submarine=) and comes up again with a ton of water in it.
+
+[[file:images/lost.png]]
+
+The same boat when nobody stops it (=examples/submarine --lost=): a crack in a weld at 145 m, more of them at 151, and then its walls meet within 41 ms, drawn a thousandth of a second after the other.
 
 ** The water
 :PROPERTIES:
