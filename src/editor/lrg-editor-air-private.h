@@ -78,10 +78,11 @@ G_GNUC_INTERNAL gdouble    editor_air_number (LrgComponentDesc *desc,
 
 /* ----- Looking at a level ----- */
 
-/* The level as a world of its own, without scripts; its air is only what it
- * says itself.  For @base_dir see lrg_level_instantiate_3d_with_base_dir(). */
-G_GNUC_INTERNAL LrgWorld3D *   editor_air_make_world (LrgEditor    *editor,
+/* A copy of the level without scripts, to make a world of; @out_dir is the
+ * @base_dir for lrg_level_instantiate_3d_with_base_dir(). */
+G_GNUC_INTERNAL LrgLevel *     editor_air_copy_level (LrgEditor    *editor,
                                                       const gchar  *project_dir,
+                                                      gchar       **out_dir,
                                                       GError      **error);
 
 /* What makes a level breathe: an air3d of @quality around all of it, unless it

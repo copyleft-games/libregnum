@@ -26,6 +26,7 @@
 #include "../air/lrg-air-report-private.h"
 #include "../air/lrg-air-responses.h"
 #include "../air/lrg-air-responses-private.h"
+#include "../core/lrg-asset-cache.h"
 #include "../world3d/components/lrg-audio-listener-component.h"
 #include "../world3d/components/lrg-audio-source-component.h"
 #include "../world3d/lrg-entity3d.h"
@@ -40,21 +41,34 @@ static GArray *list_sounds (LrgWorld3D *world);
 static gboolean find_ear   (LrgWorld3D *world,
                             gfloat     *out);
 
-static void
-drop_coming (EditorAirLook *look)
+static EditorAirFound *
+found_ref (EditorAirFound *found)
 {
-	/* it points to things of the world */
-	g_clear_object (&look->coming);
-	g_clear_object (&look->world);
+	found->refs++;
+	return found;
 }
 
-static void
-drop_found (EditorAirLook *look)
+void
+editor_air_found_unref (EditorAirFound *found)
 {
-	g_clear_object (&look->report);
-	g_clear_object (&look->paths);
-	g_clear_pointer (&look->sounds, g_array_unref);
-	g_clear_error (&look->error);
+	if (--found->refs > 0)
+		return;
+	if (found->level != NULL)
+	{
+		if (found->prepare != NULL)
+			_lrg_level_prepare_end (found->prepare, FALSE);
+		lrg_asset_cache_release (lrg_asset_cache_get_default ());
+		g_clear_object (&found->level);
+	}
+	g_free (found->dir);
+	/* it points to things of the world */
+	g_clear_object (&found->coming);
+	g_clear_object (&found->world);
+	g_clear_object (&found->report);
+	g_clear_object (&found->paths);
+	g_clear_pointer (&found->sounds, g_array_unref);
+	g_clear_error (&found->error);
+	g_free (found);
 }
 
 static void
@@ -62,8 +76,8 @@ look_free (gpointer data)
 {
 	EditorAirLook *look = data;
 
-	drop_coming (look);
-	drop_found (look);
+	g_clear_pointer (&look->coming, editor_air_found_unref);
+	g_clear_pointer (&look->found, editor_air_found_unref);
 	g_free (look);
 }
 
@@ -95,18 +109,18 @@ editor_air_look (LrgEditor *editor)
 gboolean
 editor_air_look_is_new (EditorAirLook *look)
 {
-	return look->seen == look->changed;
+	return look->found != NULL && look->found->of == look->changed;
 }
 
 /* Whether there is a report; @error says why not. */
 static gboolean
-has_report (EditorAirLook  *look,
-            GError        **error)
+has_report (EditorAirFound  *found,
+            GError         **error)
 {
-	if (look->report != NULL)
+	if (found->report != NULL)
 		return TRUE;
-	if (look->error != NULL)
-		g_propagate_error (error, g_error_copy (look->error));
+	if (found->error != NULL)
+		g_propagate_error (error, g_error_copy (found->error));
 	else
 		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "There is no level to look at");
 	return FALSE;
@@ -118,72 +132,136 @@ seconds_since (gint64 start)
 	return (gdouble) (g_get_monotonic_time () - start) * 1e-6;
 }
 
+/* Makes @found the last look, unless a later one is there. */
+static void
+keep_found (EditorAirLook  *look,
+            EditorAirFound *found)
+{
+	if (look->coming == found)
+		g_clear_pointer (&look->coming, editor_air_found_unref);
+	if (look->found != NULL && look->found->of >= found->of)
+		return;
+	g_clear_pointer (&look->found, editor_air_found_unref);
+	look->found = found_ref (found);
+}
+
+/* The world of the level, when its meshes are there.  TRUE when that is over, one
+ * way or the other. */
+static gboolean
+enter_world (EditorAirFound *found,
+             EditorAirLook  *look,
+             gboolean        wait)
+{
+	const gint64 start = g_get_monotonic_time ();
+
+	if (found->level == NULL)
+		return TRUE;
+	if (!wait && !_lrg_level_prepare_is_done (found->prepare))
+		return FALSE;
+	found->world = lrg_world3d_new ();
+	if (_lrg_level_instantiate_3d_prepared (found->level, found->world, found->dir, g_steal_pointer (&found->prepare), &found->error))
+		found->coming = _lrg_air_report_begin (found->world);
+	else
+		g_clear_object (&found->world);
+	lrg_asset_cache_release (lrg_asset_cache_get_default ());
+	g_clear_object (&found->level);
+	found->blocked += seconds_since (start);
+	look->blocked = found->blocked;
+	if (found->coming == NULL)
+	{
+		found->seconds = seconds_since (found->began);
+		keep_found (look, found);
+	}
+	return TRUE;
+}
+
+EditorAirFound *
+editor_air_look_ask (LrgEditor    *editor,
+                     const gchar  *project_dir,
+                     GError      **error)
+{
+	EditorAirLook             *look = editor_air_look (editor);
+	g_autoptr(EditorAirFound)  found = NULL;
+
+	if (editor_air_look_is_new (look))
+		return has_report (look->found, error) ? found_ref (look->found) : NULL;
+	if (look->coming != NULL && look->coming->of == look->changed)
+		return found_ref (look->coming);
+	g_clear_pointer (&look->coming, editor_air_found_unref);
+	found = g_new0 (EditorAirFound, 1);
+	found->refs = 1;
+	found->of = look->changed;
+	found->began = g_get_monotonic_time ();
+	found->level = editor_air_copy_level (editor, project_dir, &found->dir, &found->error);
+	if (found->level != NULL)
+	{
+		lrg_asset_cache_hold (lrg_asset_cache_get_default ());
+		found->prepare = _lrg_level_prepare_3d (found->level, found->dir);
+	}
+	found->seconds = found->blocked = look->blocked = seconds_since (found->began);
+	if (found->level != NULL)
+		look->coming = found_ref (found);
+	/* a level of plain shapes has nothing to make */
+	if (enter_world (found, look, FALSE) && found->coming == NULL)
+	{
+		keep_found (look, found);
+		(void) has_report (found, error);
+		return NULL;
+	}
+	return g_steal_pointer (&found);
+}
+
+gboolean
+editor_air_found_turn (EditorAirFound *found,
+                       LrgEditor      *editor,
+                       gboolean        wait)
+{
+	if (!enter_world (found, editor_air_look (editor), wait))
+		return FALSE;
+	if (found->coming == NULL)
+		return TRUE;
+	if (!wait && !_lrg_air_report_turn (found->coming))
+		return FALSE;
+	/* takes over what is there, and waits for what is not */
+	_lrg_air_report_end (found->coming, found->world);
+	found->report = g_steal_pointer (&found->coming);
+	found->sounds = list_sounds (found->world);
+	found->has_ear = find_ear (found->world, found->ear);
+	g_clear_object (&found->world);
+	found->seconds = seconds_since (found->began);
+	keep_found (editor_air_look (editor), found);
+	return TRUE;
+}
+
 gboolean
 editor_air_look_begin (LrgEditor    *editor,
                        const gchar  *project_dir,
                        GError      **error)
 {
-	EditorAirLook *look = editor_air_look (editor);
+	/* the look holds it too */
+	g_autoptr(EditorAirFound) found = editor_air_look_ask (editor, project_dir, error);
 
-	if (look->coming != NULL && look->coming_of == look->changed)
-		return TRUE;
-	drop_coming (look);
-	look->began = g_get_monotonic_time ();
-	look->coming_of = look->changed;
-	{
-		g_autoptr(GError) local = NULL;
-
-		look->world = editor_air_make_world (editor, project_dir, &local);
-		if (look->world == NULL)
-		{
-			drop_found (look);
-			look->error = g_steal_pointer (&local);
-			look->seen = look->changed;
-			look->blocked = look->seconds = seconds_since (look->began);
-			return has_report (look, error);
-		}
-	}
-	look->coming = _lrg_air_report_begin (look->world);
-	look->blocked = seconds_since (look->began);
-	return TRUE;
+	return found != NULL;
 }
 
-/* Takes over what is there; waits for what is not. */
-static void
-end_look (EditorAirLook *look)
-{
-	_lrg_air_report_end (look->coming, look->world);
-	drop_found (look);
-	look->report = g_steal_pointer (&look->coming);
-	look->sounds = list_sounds (look->world);
-	look->has_ear = find_ear (look->world, look->ear);
-	look->seen = look->coming_of;
-	drop_coming (look);
-	look->seconds = seconds_since (look->began);
-}
-
-gboolean
+void
 editor_air_look_turn (LrgEditor *editor)
 {
-	EditorAirLook *look = editor_air_look (editor);
+	EditorAirLook             *look = editor_air_look (editor);
+	g_autoptr(EditorAirFound)  coming = NULL;
 
+	if (look->coming != NULL && look->coming->of != look->changed)
+		g_clear_pointer (&look->coming, editor_air_found_unref);
 	if (look->coming == NULL)
-		return FALSE;
-	if (look->coming_of != look->changed)
-	{
-		drop_coming (look);
-		return FALSE;
-	}
-	if (!_lrg_air_report_turn (look->coming))
-		return FALSE;
-	end_look (look);
-	return TRUE;
+		return;
+	coming = found_ref (look->coming);
+	(void) editor_air_found_turn (coming, editor, FALSE);
 }
 
 void
 editor_air_look_stop (LrgEditor *editor)
 {
-	drop_coming (editor_air_look (editor));
+	g_clear_pointer (&editor_air_look (editor)->coming, editor_air_found_unref);
 }
 
 gboolean
@@ -191,15 +269,9 @@ editor_air_look_now (LrgEditor    *editor,
                      const gchar  *project_dir,
                      GError      **error)
 {
-	EditorAirLook *look = editor_air_look (editor);
+	g_autoptr(EditorAirFound) found = editor_air_look_ask (editor, project_dir, error);
 
-	if (!editor_air_look_is_new (look))
-	{
-		if (!editor_air_look_begin (editor, project_dir, error))
-			return FALSE;
-		end_look (look);
-	}
-	return has_report (look, error);
+	return found != NULL && editor_air_found_turn (found, editor, TRUE) && has_report (found, error);
 }
 
 LrgAirReport *
@@ -207,11 +279,18 @@ editor_air_look_things (LrgEditor    *editor,
                         const gchar  *project_dir,
                         GError      **error)
 {
-	EditorAirLook *look = editor_air_look (editor);
+	/* the look holds it too */
+	g_autoptr(EditorAirFound) found = editor_air_look_ask (editor, project_dir, error);
 
-	if (editor_air_look_is_new (look))
-		return has_report (look, error) ? look->report : NULL;
-	return editor_air_look_begin (editor, project_dir, error) ? look->coming : NULL;
+	if (found == NULL)
+		return NULL;
+	(void) enter_world (found, editor_air_look (editor), TRUE);
+	if (found->report == NULL && found->coming == NULL)
+	{
+		(void) has_report (found, error);
+		return NULL;
+	}
+	return found->report != NULL ? found->report : found->coming;
 }
 
 /* ==========================================================================
@@ -230,17 +309,59 @@ floats (const gfloat *v,
 	return a;
 }
 
+/* What was asked about a level, kept until it was looked at. */
+typedef struct
+{
+	EditorAirFound *found;
+	JsonNode *    (*say) (LrgEditorServer *server, gpointer data, GError **error);
+	gfloat          ear[3];          /* air.sounds */
+	gboolean        given;
+	gchar          *output;          /* air.bake */
+	gint            level;
+	gdouble         seconds;
+} Question;
+
+static void
+question_free (gpointer data)
+{
+	Question *q = data;
+
+	g_clear_pointer (&q->found, editor_air_found_unref);
+	g_free (q->output);
+	g_free (q);
+}
+
+static gboolean
+question_turn (LrgEditorServer  *server,
+               gpointer          data,
+               gboolean          wait,
+               JsonNode        **result,
+               GError          **error)
+{
+	Question          *q = data;
+	g_autoptr(GError)  local = NULL;
+
+	if (!editor_air_found_turn (q->found, lrg_editor_server_get_editor (server), wait))
+		return FALSE;
+	*result = has_report (q->found, &local) ? q->say (server, q, error) : sp_fail (error, local);
+	return TRUE;
+}
+
+/* Answers @q, which this takes, when the level as it is now has been looked at. */
 static JsonNode *
-look (LrgEditorServer  *server,
-      EditorAirLook   **out,
-      GError          **error)
+look_and_say (LrgEditorServer  *server,
+              Question         *q,
+              GError          **error)
 {
 	g_autoptr(GError) local = NULL;
 
-	*out = editor_air_look (lrg_editor_server_get_editor (server));
-	if (!editor_air_look_now (lrg_editor_server_get_editor (server), lrg_editor_server_get_project_dir (server), &local))
+	q->found = editor_air_look_ask (lrg_editor_server_get_editor (server), lrg_editor_server_get_project_dir (server), &local);
+	if (q->found == NULL)
+	{
+		question_free (q);
 		return sp_fail (error, local);
-	return NULL;
+	}
+	return editor_server_later (server, question_turn, q, question_free, error);
 }
 
 /* For what needs no cells: this does not wait for them. */
@@ -265,24 +386,19 @@ nothing_solid (GError **error)
 	return NULL;
 }
 
-/* air.info: box, rooms with how long they ring, openings, findings */
 static JsonNode *
-m_info (LrgEditorServer  *server,
-        JsonObject       *params,
-        gpointer          user_data,
-        GError          **error)
+say_info (LrgEditorServer  *server,
+          gpointer          data,
+          GError          **error)
 {
 	g_autoptr(LrgAirSnapshot) snap = NULL;
-	EditorAirLook            *l;
+	const EditorAirFound     *l = ((Question *) data)->found;
 	JsonObject               *o;
 	JsonArray                *a;
 	gfloat                    min[3];
 	gfloat                    max[3];
 	guint                     i;
 
-	(void) look (server, &l, error);
-	if (l->report == NULL)
-		return NULL;
 	o = json_object_new ();
 	if (lrg_air_report_get_box (l->report, min, max))
 	{
@@ -341,6 +457,19 @@ m_info (LrgEditorServer  *server,
 	json_object_set_array_member (o, "findings", a);
 	json_object_set_double_member (o, "seconds", l->seconds);
 	return sp_node (o);
+}
+
+/* air.info: box, rooms with how long they ring, openings, findings */
+static JsonNode *
+m_info (LrgEditorServer  *server,
+        JsonObject       *params,
+        gpointer          user_data,
+        GError          **error)
+{
+	Question *q = g_new0 (Question, 1);
+
+	q->say = say_info;
+	return look_and_say (server, q, error);
 }
 
 /* air.materials: what each thing is taken to be made of, and why */
@@ -670,54 +799,46 @@ find_ear (LrgWorld3D *world,
 }
 
 GArray *
-editor_air_sounds (EditorAirLook *look,
-                   const gfloat  *ear)
+editor_air_sounds (EditorAirFound *found,
+                   const gfloat   *ear)
 {
 	GArray *out;
 	guint   i;
 
-	if (look->paths == NULL)
+	if (found->paths == NULL)
 	{
-		g_autoptr(LrgAirSnapshot) snap = lrg_air_report_ref_snapshot (look->report);
+		g_autoptr(LrgAirSnapshot) snap = lrg_air_report_ref_snapshot (found->report);
 
 		if (snap == NULL)
 			return NULL;
-		look->paths = lrg_air_paths_new (snap);
+		found->paths = lrg_air_paths_new (snap);
 	}
-	lrg_air_paths_set_listener (look->paths, ear, 200.0f);
-	out = g_array_copy (look->sounds);
+	lrg_air_paths_set_listener (found->paths, ear, 200.0f);
+	out = g_array_copy (found->sounds);
 	for (i = 0; i < out->len; i++)
 	{
 		EditorAirSound *s = &g_array_index (out, EditorAirSound, i);
 
-		s->found = lrg_air_paths_find (look->paths, s->at, &s->path);
+		s->found = lrg_air_paths_find (found->paths, s->at, &s->path);
 	}
 	return out;
 }
 
-/* air.sounds {listener?: [x, y, z]} */
 static JsonNode *
-m_sounds (LrgEditorServer  *server,
-          JsonObject       *params,
-          gpointer          user_data,
-          GError          **error)
+say_sounds (LrgEditorServer  *server,
+            gpointer          data,
+            GError          **error)
 {
+	Question         *q = data;
+	gfloat           *ear = q->ear;
 	g_autoptr(GArray) sounds = NULL;
-	EditorAirLook    *l;
 	JsonObject       *o;
 	JsonArray        *a;
-	gfloat            ear[3] = { 0.0f, 1.7f, 0.0f };
-	gboolean          given;
 	guint             i;
 
-	if (!sp_vec (params, "listener", 3, ear, &given, error))
-		return NULL;
-	(void) look (server, &l, error);
-	if (l->report == NULL)
-		return NULL;
-	if (!given && l->has_ear)
-		memcpy (ear, l->ear, sizeof ear);
-	sounds = editor_air_sounds (l, ear);
+	if (!q->given && q->found->has_ear)
+		memcpy (ear, q->found->ear, sizeof q->ear);
+	sounds = editor_air_sounds (q->found, ear);
 	if (sounds == NULL)
 		return nothing_solid (error);
 	o = json_object_new ();
@@ -746,6 +867,25 @@ m_sounds (LrgEditorServer  *server,
 	}
 	json_object_set_array_member (o, "sounds", a);
 	return sp_node (o);
+}
+
+/* air.sounds {listener?: [x, y, z]} */
+static JsonNode *
+m_sounds (LrgEditorServer  *server,
+          JsonObject       *params,
+          gpointer          user_data,
+          GError          **error)
+{
+	Question *q = g_new0 (Question, 1);
+
+	q->say = say_sounds;
+	q->ear[1] = 1.7f;
+	if (!sp_vec (params, "listener", 3, q->ear, &q->given, error))
+	{
+		question_free (q);
+		return NULL;
+	}
+	return look_and_say (server, q, error);
 }
 
 /* ==========================================================================
@@ -799,6 +939,12 @@ bake_run (LrgEditorJob  *job,
 
 	bake->job = job;
 	bake->cancellable = cancellable;
+	/* a large one takes a while to read; one that was stopped goes on, one that
+	 * broke is made anew */
+	if (g_file_test (bake->output, G_FILE_TEST_EXISTS))
+		bake->responses = lrg_air_responses_load (bake->output, NULL);
+	if (bake->responses == NULL)
+		bake->responses = lrg_air_responses_new ();
 	lrg_editor_job_report (job, 0.0, "Finding places");
 	(void) lrg_air_responses_add_places (bake->responses, bake->snapshot, NULL, 0.0f, 0.0f);
 	done = lrg_air_responses_bake (bake->responses, bake->snapshot, bake->level, bake->seconds, 0.0f, LRG_AIR_BACKEND_CPU, NULL, on_place,
@@ -832,8 +978,20 @@ editor_air_default_output (LrgEditor *editor)
 	return g_strconcat (stem, ".rair", NULL);
 }
 
+/* One at a time, for two would write into the same file. */
+static gboolean
+bake_is_free (LrgEditor  *editor,
+              GError    **error)
+{
+	if (lrg_editor_job_find_running (editor, "air.bake") == NULL)
+		return TRUE;
+	g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "The air is being baked already");
+	return FALSE;
+}
+
 LrgEditorJob *
 editor_air_bake_start (LrgEditorServer  *server,
+                       EditorAirFound   *found,
                        const gchar      *output,
                        guint             level,
                        gfloat            seconds,
@@ -844,20 +1002,13 @@ editor_air_bake_start (LrgEditorServer  *server,
 	g_autofree gchar  *label = NULL;
 	g_autofree gchar  *name = NULL;
 	g_autofree gchar  *own = NULL;
-	EditorAirLook     *l;
 	Bake              *bake;
 	LrgEditorJob      *job;
 
-	if (lrg_editor_job_find_running (editor, "air.bake") != NULL)
-	{
-		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "The air is being baked already");
-		return NULL;
-	}
-	(void) look (server, &l, error);
-	if (l->report == NULL)
+	if (!bake_is_free (editor, error))
 		return NULL;
 	bake = g_new0 (Bake, 1);
-	bake->snapshot = lrg_air_report_ref_snapshot (l->report);
+	bake->snapshot = lrg_air_report_ref_snapshot (found->report);
 	if (bake->snapshot == NULL)
 	{
 		bake_free (bake);
@@ -873,27 +1024,31 @@ editor_air_bake_start (LrgEditorServer  *server,
 		bake_free (bake);
 		return NULL;
 	}
-	/* one that was stopped goes on; one that broke is made anew, but a file
-	 * that was never one is somebody else's */
-	if (g_file_test (bake->output, G_FILE_TEST_EXISTS))
+	/* one that was never a bake is somebody else's */
+	if (g_file_test (bake->output, G_FILE_TEST_EXISTS) && !_lrg_air_responses_is_ours (bake->output))
 	{
-		bake->responses = lrg_air_responses_load (bake->output, NULL);
-		if (bake->responses == NULL && !_lrg_air_responses_is_ours (bake->output))
-		{
-			g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
-			             "%s is no baked air and is not overwritten", bake->output);
-			bake_free (bake);
-			return NULL;
-		}
+		g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+		             "%s is no baked air and is not overwritten", bake->output);
+		bake_free (bake);
+		return NULL;
 	}
-	if (bake->responses == NULL)
-		bake->responses = lrg_air_responses_new ();
 	name = g_path_get_basename (bake->output);
 	label = g_strdup_printf ("Bake %s", name);
 	job = lrg_editor_job_start (editor, "air.bake", label, bake_run, bake, bake_free, &local);
 	if (job == NULL)
 		sp_fail (error, local);
 	return job;
+}
+
+static JsonNode *
+say_bake (LrgEditorServer  *server,
+          gpointer          data,
+          GError          **error)
+{
+	const Question *q = data;
+	LrgEditorJob   *job = editor_air_bake_start (server, q->found, q->output, (guint) q->level, (gfloat) q->seconds, error);
+
+	return job != NULL ? editor_job_reply (job, NULL, error) : NULL;
 }
 
 /* air.bake {output?, level?: 0 to 2, seconds?} */
@@ -904,16 +1059,27 @@ m_bake (LrgEditorServer  *server,
         GError          **error)
 {
 	static const gchar *const exts[] = { ".rair", NULL };
-	g_autofree gchar         *output = NULL;
-	LrgEditorJob             *job;
-	gint                      level = 1;
-	gdouble                   seconds = 0.8;
+	Question                 *q = g_new0 (Question, 1);
 
-	if (!sp_out_file (server, params, "output", FALSE, exts, &output, error) || !sp_int (params, "level", 0, 2, &level, error)
-	    || !sp_num (params, "seconds", 0.05, 10.0, &seconds, error))
+	q->say = say_bake;
+	q->level = 1;
+	q->seconds = 0.8;
+	if (!sp_out_file (server, params, "output", FALSE, exts, &q->output, error) || !sp_int (params, "level", 0, 2, &q->level, error)
+	    || !sp_num (params, "seconds", 0.05, 10.0, &q->seconds, error)
+	    || !bake_is_free (lrg_editor_server_get_editor (server), error))
+	{
+		question_free (q);
 		return NULL;
-	job = editor_air_bake_start (server, output, (guint) level, (gfloat) seconds, error);
-	return job != NULL ? editor_job_reply (job, NULL, error) : NULL;
+	}
+	/* another level may be open when the rooms are found */
+	if (q->output == NULL || *q->output == '\0')
+	{
+		g_autofree gchar *own = editor_air_default_output (lrg_editor_server_get_editor (server));
+
+		g_free (q->output);
+		q->output = sp_resolve (server, own);
+	}
+	return look_and_say (server, q, error);
 }
 
 void

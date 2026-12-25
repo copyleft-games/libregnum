@@ -25,6 +25,7 @@
 #include "../lrg-editor-air-private.h"
 #include "../lrg-editor-air-look-private.h"
 #include "../lrg-editor-server-params-private.h"
+#include "../lrg-editor-server-private.h"
 #include "../../air/lrg-air-component.h"
 #include "../../air/lrg-air-grid-private.h"
 #include "../../ui/lrg-combo-box.h"
@@ -96,6 +97,7 @@ struct _LrgEditorAirPanel
 	gboolean             syncing;        /* the panel sets its own widgets */
 	gboolean             asked;          /* for a look, however long the level takes to read */
 	gboolean             then_bake;      /* when it is there */
+	guint                drawn_of;       /* the change of the level the last look was about */
 	guint                parts_of;       /* the change of the level @has_parts is about */
 	gboolean             has_parts;      /* something of the air to draw */
 
@@ -237,12 +239,12 @@ look_now (LrgEditorAirPanel  *self,
 }
 
 /* The look if it is as the level is now, else NULL. */
-static EditorAirLook *
+static EditorAirFound *
 fresh_look (LrgEditorAirPanel *self)
 {
 	EditorAirLook *look = editor_of (self) != NULL ? editor_air_look (editor_of (self)) : NULL;
 
-	return look != NULL && editor_air_look_is_new (look) && look->report != NULL ? look : NULL;
+	return look != NULL && editor_air_look_is_new (look) && look->found->report != NULL ? look->found : NULL;
 }
 
 static void
@@ -657,8 +659,8 @@ rgb (guint8 r,
 static LrgAirSnapshot *
 ref_snapshot (LrgEditorAirPanel *self)
 {
-	LrgAirFlow    *flow = playing_flow (self);
-	EditorAirLook *look;
+	LrgAirFlow     *flow = playing_flow (self);
+	EditorAirFound *look;
 
 	if (flow != NULL && lrg_air_flow_get_grid (flow) != NULL)
 		return lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
@@ -767,7 +769,7 @@ fill_things (LrgEditorAirPanel *self)
 {
 	const guint n_things = self->things.rows->len;
 	static const gchar *const why[] = { "said", "by its material", "by its name", "nothing says" };
-	EditorAirLook            *look = fresh_look (self);
+	EditorAirFound           *look = fresh_look (self);
 	guint                     pass;
 	guint                     i;
 
@@ -792,7 +794,7 @@ fill_things (LrgEditorAirPanel *self)
 static GArray *
 sounds_now (LrgEditorAirPanel *self)
 {
-	EditorAirLook *look = fresh_look (self);
+	EditorAirFound *look = fresh_look (self);
 	LrgEditorView  view;
 	gfloat         ear[3] = { 0.0f, 0.0f, 0.0f };
 
@@ -839,7 +841,7 @@ static void
 fill_findings (LrgEditorAirPanel *self)
 {
 	const guint n_findings = self->findings.rows->len;
-	EditorAirLook *look = fresh_look (self);
+	EditorAirFound *look = fresh_look (self);
 	guint          i;
 
 	list_clear (&self->findings);
@@ -1063,9 +1065,9 @@ sync_widgets (LrgEditorAirPanel *self)
 		fill_rooms (self);
 		fill_costs (self);
 	}
-	else if (fresh_look (self) != NULL && self->filled != look->seen)
+	else if (fresh_look (self) != NULL && self->filled != look->found->of)
 	{
-		self->filled = look->seen;
+		self->filled = look->found->of;
 		self->rooms.selected = -1;
 		fill_rooms (self);
 		fill_things (self);
@@ -1875,7 +1877,7 @@ lrg_editor_air_panel_check (LrgEditorAirPanel *self)
 		return 0;
 	}
 	sync_widgets (self);
-	return lrg_air_report_get_n_findings (editor_air_look (editor_of (self))->report);
+	return lrg_air_report_get_n_findings (editor_air_look (editor_of (self))->found->report);
 }
 
 LrgEditorJob *
@@ -1885,7 +1887,10 @@ lrg_editor_air_panel_bake (LrgEditorAirPanel  *self,
 	LrgEditorJob *job;
 
 	g_return_val_if_fail (LRG_IS_EDITOR_AIR_PANEL (self) && self->app != NULL, NULL);
-	job = editor_air_bake_start (self->app->server, lrg_text_input_get_text (self->bake_output),
+	/* one that runs is refused before anything is looked at */
+	if (!is_baking (self) && !look_now (self, error))
+		return NULL;
+	job = editor_air_bake_start (self->app->server, editor_air_look (editor_of (self))->found, lrg_text_input_get_text (self->bake_output),
 	                             (guint) CLAMP (lrg_combo_box_get_selected (self->bake_cells), 0, 2),
 	                             (gfloat) lrg_spin_box_get_value (self->bake_seconds), error);
 	sync_widgets (self);
@@ -2136,10 +2141,18 @@ editor_air_panel_tick (LrgEditorApp *app)
 		return;
 	}
 	look = editor_air_look (app->editor);
-	if (editor_air_look_turn (app->editor))
+	editor_air_look_turn (app->editor);
+	/* a program may have asked for this one */
+	if (look->found != NULL && look->found->of != self->drawn_of)
+	{
+		self->drawn_of = look->found->of;
 		queue_viewports (self);
+	}
 	if (editor_air_look_is_new (look))
 	{
+		/* a bake says so itself */
+		if (self->asked && !self->then_bake && look->found->error != NULL)
+			editor_app_notify (app, EDITOR_NOTIFY_ERROR, "%s", look->found->error->message);
 		self->asked = FALSE;
 		if (self->then_bake)
 		{
@@ -2157,13 +2170,8 @@ editor_air_panel_tick (LrgEditorApp *app)
 	             && editor_app_panel_is_shown (app, LRG_EDITOR_AIR_PANEL_ID));
 	if (!wanted || (!needed && (look->blocked > PATIENCE || g_get_monotonic_time () - look->since < STILL_FOR)))
 		return;
-	{
-		g_autoptr(GError) error = NULL;
-
-		/* a bake says so itself */
-		if (!editor_air_look_begin (app->editor, editor_app_base_dir (app), &error) && self->asked && !self->then_bake)
-			editor_app_notify (app, EDITOR_NOTIFY_ERROR, "%s", error->message);
-	}
+	/* when it cannot be made the next frame says so */
+	(void) editor_air_look_begin (app->editor, editor_app_base_dir (app), NULL);
 	queue_viewports (self);
 }
 
@@ -2179,9 +2187,9 @@ editor_air_panel_warnings (LrgEditorApp *app,
 	guint              i;
 
 	*out_new = editor_air_look_is_new (look);
-	for (i = 0; look->report != NULL && i < lrg_air_report_get_n_findings (look->report); i++)
+	for (i = 0; look->found != NULL && look->found->report != NULL && i < lrg_air_report_get_n_findings (look->found->report); i++)
 	{
-		const LrgAirFinding *f = lrg_air_report_get_finding (look->report, i);
+		const LrgAirFinding *f = lrg_air_report_get_finding (look->found->report, i);
 		/* what is said of the whole level belongs to its air */
 		const gboolean       mine = f->guid != NULL ? g_strcmp0 (f->guid, lrg_node_get_guid (node)) == 0
 		                                      : lrg_node_find_component (node, "air3d") != NULL;
@@ -2244,10 +2252,10 @@ warning_step (LrgCustomWidget *widget,
 	g_autofree gchar   *text = NULL;
 	gboolean            fresh;
 
-	if (look == NULL || (node == w->node && look->seen == w->seen))
+	if (look == NULL || (node == w->node && (look->found != NULL ? look->found->of : 0) == w->seen))
 		return FALSE;
 	w->node = node;
-	w->seen = look->seen;
+	w->seen = look->found != NULL ? look->found->of : 0;
 	if (node != NULL && speaks_for (node, w->type))
 		text = editor_air_panel_warnings (w->app, node, &fresh);
 	note_set (LRG_WIDGET (widget), text != NULL ? text : "");
@@ -2357,6 +2365,43 @@ panel_of (gpointer   user_data,
 	return self;
 }
 
+/* The panel is shown at once; the reply comes when the page has what it is for. */
+typedef struct
+{
+	LrgEditorApp   *app;             /* it stops its server before it goes */
+	EditorAirFound *found;           /* NULL when no look is needed */
+	JsonNode       *reply;
+} Show;
+
+static void
+show_free (gpointer data)
+{
+	Show *show = data;
+
+	g_clear_pointer (&show->found, editor_air_found_unref);
+	g_clear_pointer (&show->reply, json_node_unref);
+	g_free (show);
+}
+
+static gboolean
+show_turn (LrgEditorServer  *server,
+           gpointer          data,
+           gboolean          wait,
+           JsonNode        **result,
+           GError          **error)
+{
+	Show              *show = data;
+	LrgEditorAirPanel *self;
+
+	if (show->found != NULL && !editor_air_found_turn (show->found, show->app->editor, wait))
+		return FALSE;
+	self = lrg_editor_air_panel_find (show->app);
+	if (self != NULL)
+		sync_widgets (self);
+	*result = g_steal_pointer (&show->reply);
+	return TRUE;
+}
+
 /* air.show {page?, overlay?: ["rooms", ...]} */
 static JsonNode *
 m_show (LrgEditorServer  *server,
@@ -2365,6 +2410,7 @@ m_show (LrgEditorServer  *server,
         GError          **error)
 {
 	LrgEditorAirPanel *self = panel_of (user_data, error);
+	Show              *show;
 	gint               page = self != NULL ? (gint) self->page : 0;
 	JsonObject        *o;
 	JsonArray         *shown;
@@ -2400,8 +2446,6 @@ m_show (LrgEditorServer  *server,
 		lrg_editor_air_panel_set_overlay (self, (LrgEditorAirOverlay) flags);
 	}
 	lrg_editor_air_panel_set_page (self, (LrgEditorAirPage) page);
-	if (self->page != LRG_EDITOR_AIR_PAGE_LEVEL && self->page != LRG_EDITOR_AIR_PAGE_SLICE && playing_world (self) == NULL)
-		(void) look_now (self, NULL);
 	editor_app_show_panel (LRG_EDITOR_APP (user_data), LRG_EDITOR_AIR_PANEL_ID);
 	sync_widgets (self);
 	o = json_object_new ();
@@ -2415,7 +2459,13 @@ m_show (LrgEditorServer  *server,
 			json_array_add_string_element (shown, g_flags_get_first_value (klass, 1u << i)->value_nick);
 		}
 	json_object_set_array_member (o, "overlay", shown);
-	return sp_node (o);
+	show = g_new0 (Show, 1);
+	show->app = LRG_EDITOR_APP (user_data);
+	show->reply = sp_node (o);
+	/* a level that cannot be made is shown as one that says nothing */
+	if (self->page != LRG_EDITOR_AIR_PAGE_LEVEL && self->page != LRG_EDITOR_AIR_PAGE_SLICE && playing_world (self) == NULL)
+		show->found = editor_air_look_ask (editor_of (self), editor_app_base_dir (self->app), NULL);
+	return editor_server_later (server, show_turn, show, show_free, error);
 }
 
 /* air.slice {quantity?, gas?, axis?: x|y|z, at?, low?, high?, arrows?} */

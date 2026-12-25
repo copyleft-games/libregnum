@@ -32,4 +32,42 @@ G_GNUC_INTERNAL void editor_server_register_air (LrgEditorServer *self);
 /* lrg-editor-server-pixel.c: pixel.*. */
 G_GNUC_INTERNAL void editor_server_register_pixel (LrgEditorServer *self);
 
+/*
+ * Replies that come later, for a method whose work goes on beside the editor.
+ *
+ * EditorServerTurn: one look whether the work is done.  With @wait the caller
+ * cannot go on without the answer, and it is finished now, however long it takes.
+ * Returns TRUE when done, with @result or @error as a method has them.
+ */
+typedef gboolean (*EditorServerTurn) (LrgEditorServer  *server,
+                                      gpointer          data,
+                                      gboolean          wait,
+                                      JsonNode        **result,
+                                      GError          **error);
+
+/* The last thing a method does: returns what editor_server_later() returns.  It
+ * is done at once when @turn says so or when the caller is one that waits
+ * (lrg_editor_server_dispatch()); else @turn is asked again every few
+ * milliseconds from the main loop, and the reply goes out when it is done.  @data
+ * is freed with @destroy after that, or when the server stops before. */
+G_GNUC_INTERNAL JsonNode * editor_server_later (LrgEditorServer   *self,
+                                                EditorServerTurn   turn,
+                                                gpointer           data,
+                                                GDestroyNotify     destroy,
+                                                GError           **error);
+
+/* A late answer: the line, NULL for a request without an id, or the error of a
+ * server that was stopped before. */
+typedef void (*EditorServerReply) (const gchar  *line,
+                                   const GError *stopped,
+                                   gpointer      user_data);
+
+/* lrg_editor_server_dispatch() for a caller that need not wait: the line, or NULL
+ * with @deferred set; then @reply is called once, later. */
+G_GNUC_INTERNAL gchar * editor_server_dispatch_later (LrgEditorServer   *self,
+                                                      const gchar       *line,
+                                                      EditorServerReply  reply,
+                                                      gpointer           reply_data,
+                                                      gboolean          *deferred);
+
 G_END_DECLS

@@ -569,6 +569,237 @@ test_look (EditorAppFixture *f,
 	g_assert_cmpint (lrg_editor_job_get_state (job), !=, LRG_EDITOR_JOB_RUNNING);
 }
 
+/* An answer that comes later. */
+typedef struct
+{
+	gchar  *line;
+	GError *error;
+	guint   n;
+} Late;
+
+static void
+on_late (GObject      *source,
+         GAsyncResult *result,
+         gpointer      user_data)
+{
+	Late *late = user_data;
+
+	g_assert_cmpuint (late->n++, ==, 0);
+	late->line = lrg_editor_server_dispatch_finish (LRG_EDITOR_SERVER (source), result, &late->error);
+}
+
+static void
+late_clear (Late *late)
+{
+	g_clear_pointer (&late->line, g_free);
+	g_clear_error (&late->error);
+	late->n = 0;
+}
+
+static void
+ask_late (EditorAppFixture *f,
+          const gchar      *request,
+          Late             *late)
+{
+	g_autofree gchar *line = g_strdelimit (g_strdup (request), "'", '"');
+
+	lrg_editor_server_dispatch_async (lrg_editor_app_get_server (f->app), line, NULL, on_late, late);
+}
+
+/* How many frames go by until the answer is there. */
+static guint
+frames_until (EditorAppFixture *f,
+              Late             *late)
+{
+	guint n;
+
+	for (n = 0; late->n == 0; n++)
+	{
+		g_assert_cmpuint (n, <, 60000);
+		efx_frame (f);
+		g_usleep (2000);
+	}
+	g_assert_no_error (late->error);
+	return n;
+}
+
+/* What an answer says, without what is another number each time. */
+static gchar *
+said (const gchar *line)
+{
+	g_autoptr(JsonParser) parser = json_parser_new ();
+	JsonObject           *o;
+
+	g_assert_true (json_parser_load_from_data (parser, line, -1, NULL));
+	o = json_node_get_object (json_parser_get_root (parser));
+	g_assert_true (json_object_has_member (o, "result"));
+	o = json_object_get_object_member (o, "result");
+	json_object_remove_member (o, "seconds");
+	json_object_remove_member (o, "elapsed");
+	json_object_remove_member (o, "job");
+	return json_to_string (json_parser_get_root (parser), FALSE);
+}
+
+/* The house with a thing of a file in a wide field: work for many frames. */
+static void
+open_field (EditorAppFixture *f)
+{
+	static const gchar stone[] = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";
+	g_autofree gchar  *path = NULL;
+	g_autofree gchar  *mesh = NULL;
+	g_autofree gchar  *text = NULL;
+
+	open_house (f);
+	path = g_build_filename (f->project, "levels", "field.rlevel", NULL);
+	mesh = g_build_filename (f->project, "levels", "stone.obj", NULL);
+	text = g_strconcat (house,
+	                    "  - {name: Grass field, transform: {location: [0, -0.8, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 700, size_y: 1, size_z: 700}}}\n"
+	                    "  - {name: Brick wall far W, transform: {location: [-340, 1, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 2, size_z: 4}}}\n"
+	                    "  - {name: Brick wall far E, transform: {location: [340, 1, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 2, size_z: 4}}}\n"
+	                    "  - {name: Stone, transform: {location: [20, 0, 20]}, visual: {kind: mesh_asset, asset: stone.obj}}\n", NULL);
+	g_assert_true (g_file_set_contents (mesh, stone, -1, NULL));
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+	efx_ipc_ok (f, "{'id':1,'method':'level.open','params':{'path':'levels/field.rlevel','force':true}}");
+	efx_frames (f, 2);
+}
+
+/* A change that changes nothing, so that the level has to be looked at again. */
+static void
+touch (EditorAppFixture *f)
+{
+	efx_ipc_ok (f, "{'id':90,'method':'node.rename','params':{'node':'Stone','name':'Rock'}}");
+	efx_ipc_ok (f, "{'id':91,'method':'node.rename','params':{'node':'Rock','name':'Stone'}}");
+}
+
+static void
+stop_bake (EditorAppFixture *f)
+{
+	LrgEditorJob *job = lrg_editor_job_find_running (f->editor, "air.bake");
+
+	g_assert_nonnull (job);
+	lrg_editor_job_cancel (job);
+	(void) wait_for (f, -1);
+}
+
+/* The editor draws and answers while each of the four works, and what they say then
+ * is what they say to one who waits. */
+static void
+test_beside (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	static const gchar *const requests[] = {
+		"{'id':2,'method':'air.info'}",
+		"{'id':2,'method':'air.sounds'}",
+		"{'id':2,'method':'air.show','params':{'page':'sounds','overlay':['rooms','ways']}}",
+		"{'id':2,'method':'air.bake','params':{'level':2,'seconds':0.4}}"
+	};
+	guint i;
+
+	open_field (f);
+	for (i = 0; i < G_N_ELEMENTS (requests); i++)
+	{
+		g_autofree gchar *now = NULL;
+		g_autofree gchar *a = NULL;
+		g_autofree gchar *b = NULL;
+		Late              late = { 0 };
+		Late              other = { 0 };
+		guint             n;
+
+		touch (f);
+		ask_late (f, requests[i], &late);
+		ask_late (f, "{'id':3,'method':'ui.state'}", &other);
+		(void) frames_until (f, &other);
+		g_assert_cmpuint (late.n, ==, 0);
+		n = frames_until (f, &late);
+		g_test_message ("%s: %u frames", requests[i], n);
+		g_assert_cmpuint (n, >, 3);
+		if (i == 3)
+			stop_bake (f);
+
+		touch (f);
+		now = efx_ipc (f, requests[i]);
+		if (i == 3)
+			stop_bake (f);
+		a = said (late.line);
+		b = said (now);
+		g_assert_cmpstr (a, ==, b);
+		late_clear (&late);
+		late_clear (&other);
+	}
+	g_assert_cmpuint (count_air_threads (), ==, 0);
+}
+
+/* The answer is about the level as it was when it was asked for, whatever is done
+ * to it meanwhile; several at once are all answered; and one bake is one. */
+static void
+test_meanwhile (EditorAppFixture *f,
+                gconstpointer     data)
+{
+	Late  late[4] = { { 0 } };
+	Late  after = { 0 };
+	guint n_running = 0;
+	guint i;
+
+	/* changed */
+	open_field (f);
+	ask_late (f, "{'id':2,'method':'air.info'}", &late[0]);
+	efx_frame (f);
+	efx_ipc_ok (f, "{'id':3,'method':'air.breathe'}");
+	ask_late (f, "{'id':4,'method':'air.info'}", &after);
+	(void) frames_until (f, &late[0]);
+	(void) frames_until (f, &after);
+	g_assert_nonnull (strstr (late[0].line, "\"has_air\":false"));
+	g_assert_nonnull (strstr (after.line, "\"has_air\":true"));
+	late_clear (&late[0]);
+	late_clear (&after);
+
+	/* closed; the same frame, and after some */
+	for (i = 0; i < 2; i++)
+	{
+		open_field (f);
+		ask_late (f, "{'id':5,'method':'air.sounds'}", &late[0]);
+		efx_frames (f, (gint) i * 3);
+		efx_ipc_ok (f, "{'id':6,'method':'level.new','params':{'force':true}}");
+		(void) frames_until (f, &late[0]);
+		g_assert_nonnull (strstr (late[0].line, "Radio"));
+		late_clear (&late[0]);
+	}
+
+	/* at once */
+	open_field (f);
+	ask_late (f, "{'id':7,'method':'air.info'}", &late[0]);
+	ask_late (f, "{'id':8,'method':'air.sounds'}", &late[1]);
+	ask_late (f, "{'id':9,'method':'air.bake','params':{'level':2,'seconds':0.4}}", &late[2]);
+	ask_late (f, "{'id':10,'method':'air.bake','params':{'level':2,'seconds':0.4}}", &late[3]);
+	for (i = 0; i < 4; i++)
+		(void) frames_until (f, &late[i]);
+	g_assert_nonnull (strstr (late[0].line, "\"rooms\""));
+	g_assert_nonnull (strstr (late[1].line, "Radio"));
+	for (i = 2; i < 4; i++)
+		n_running += strstr (late[i].line, "\"running\"") != NULL;
+	g_assert_cmpuint (n_running, ==, 1);
+	g_assert_true (strstr (late[2].line, "already") != NULL || strstr (late[3].line, "already") != NULL);
+	stop_bake (f);
+	for (i = 0; i < 4; i++)
+		late_clear (&late[i]);
+
+	/* the editor quits: whoever waits hears of it, and nothing is left */
+	touch (f);
+	ask_late (f, "{'id':11,'method':'air.info'}", &late[0]);
+	ask_late (f, "{'id':12,'method':'air.show','params':{'page':'rooms'}}", &late[1]);
+	efx_frame (f);
+	g_assert_cmpuint (late[0].n + late[1].n, ==, 0);
+	lrg_editor_server_stop (lrg_editor_app_get_server (f->app));
+	while (late[0].n == 0 || late[1].n == 0)
+		g_main_context_iteration (NULL, TRUE);
+	for (i = 0; i < 2; i++)
+	{
+		g_assert_error (late[i].error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED);
+		g_assert_null (late[i].line);
+		late_clear (&late[i]);
+	}
+}
+
 /* Answers that say what to do. */
 static void
 test_refused (EditorAppFixture *f,
@@ -594,6 +825,14 @@ test_refused (EditorAppFixture *f,
 		g_test_message ("%s", reply);
 		g_assert_nonnull (strstr (reply, "\"error\""));
 		g_assert_nonnull (strstr (reply, cases[i].word));
+		{
+			Late late = { 0 };
+
+			ask_late (f, cases[i].request, &late);
+			(void) frames_until (f, &late);
+			g_assert_cmpstr (late.line, ==, reply);
+			late_clear (&late);
+		}
 	}
 	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos);
 }
@@ -909,6 +1148,8 @@ main (int   argc,
 	g_test_add ("/editor-app-air/gizmos-off", EditorAppFixture, NULL, efx_setup, test_gizmos_off, efx_teardown);
 	g_test_add ("/editor-app-air/hidden", EditorAppFixture, NULL, efx_setup, test_hidden, efx_teardown);
 	g_test_add ("/editor-app-air/look", EditorAppFixture, NULL, efx_setup, test_look, efx_teardown);
+	g_test_add ("/editor-app-air/beside", EditorAppFixture, NULL, efx_setup, test_beside, efx_teardown);
+	g_test_add ("/editor-app-air/meanwhile", EditorAppFixture, NULL, efx_setup, test_meanwhile, efx_teardown);
 	g_test_add ("/editor-app-air/refused", EditorAppFixture, NULL, efx_setup, test_refused, efx_teardown);
 	g_test_add ("/editor-app-air/files", EditorAppFixture, NULL, efx_setup, test_files, efx_teardown);
 	g_test_add ("/editor-app-air/bake", EditorAppFixture, NULL, efx_setup, test_bake, efx_teardown);

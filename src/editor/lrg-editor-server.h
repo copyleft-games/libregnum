@@ -34,6 +34,7 @@
 #error "Only <libregnum.h> can be included directly."
 #endif
 
+#include <gio/gio.h>
 #include <glib-object.h>
 #include <json-glib/json-glib.h>
 #include "../lrg-version.h"
@@ -308,10 +309,54 @@ void lrg_editor_server_emit_event (LrgEditorServer *self,
  * Returns: (transfer full) (nullable): the response line (without the
  *   trailing newline), or %NULL for a request without an "id"
  *   (a notification)
+ *
+ * A method whose work takes long (air.info, air.sounds, air.bake and air.show)
+ * is waited for: lrg_editor_server_dispatch_async() does not wait.
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_editor_server_dispatch (LrgEditorServer *self,
                                     const gchar     *line);
+
+/**
+ * lrg_editor_server_dispatch_async:
+ * @self: an #LrgEditorServer
+ * @line: one request line
+ * @cancellable: (nullable): stops the waiting, not the work
+ * @callback: (scope async) (closure user_data): called when the reply is there
+ * @user_data: data for @callback
+ *
+ * Handles a request like lrg_editor_server_dispatch(), but lets the editor go
+ * on while the work of the method takes its time.  The reply is the same.  It
+ * comes from the main loop, for most methods in its next turn.  Stopping the
+ * server ends the waiting with an error.
+ *
+ * Since: 0.36.2
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_editor_server_dispatch_async (LrgEditorServer     *self,
+                                       const gchar         *line,
+                                       GCancellable        *cancellable,
+                                       GAsyncReadyCallback  callback,
+                                       gpointer             user_data);
+
+/**
+ * lrg_editor_server_dispatch_finish:
+ * @self: an #LrgEditorServer
+ * @result: the result given to the callback
+ * @error: return location for a #GError: cancelled, or the server was stopped.
+ *   An error of the method itself is in the reply
+ *
+ * Gets the reply to lrg_editor_server_dispatch_async().
+ *
+ * Returns: (transfer full) (nullable): the response line (without the trailing
+ *   newline), or %NULL for a request without an "id" and on error
+ *
+ * Since: 0.36.2
+ */
+LRG_AVAILABLE_IN_ALL
+gchar * lrg_editor_server_dispatch_finish (LrgEditorServer  *self,
+                                           GAsyncResult     *result,
+                                           GError          **error);
 
 /**
  * lrg_editor_server_node_to_json:
