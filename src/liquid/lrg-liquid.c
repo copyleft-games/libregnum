@@ -109,12 +109,13 @@ static const struct
 		.freezing_point = 272.6f, .freezing_range = 2.0f, .fusion_heat = 290000.0f, .emissivity = 0.96f
 	} },
 	/* 4 mPa s at 37 degrees, with water's fall with heat; tension by Hrncir and
-	 * Rosina (1997); Casson yield by Merrill. */
+	 * Rosina (1997); Casson yield by Merrill.  Its cells scatter light: dark, and
+	 * opaque within a millimetre or two. */
 	{ "blood", {
 		.density = 1060.0f, .viscosity = 0.0058f, .surface_tension = 0.0568f, .sound_speed = 1570.0f,
 		.temperature = 293.15f, .boiling_point = 373.4f, .heat_capacity = 3617.0f, .latent_heat = 2257000.0f,
-		.conductivity = 0.52f, .vapour_density = 0.598f, .refraction = 1.36f, .absorption = { 90.0f, 1500.0f, 1500.0f },
-		.color = { 0.35f, 0.01f, 0.01f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 517.1f, .viscosity_c = 148.0f,
+		.conductivity = 0.52f, .vapour_density = 0.598f, .refraction = 1.36f, .absorption = { 900.0f, 9000.0f, 9000.0f },
+		.color = { 0.24f, 0.006f, 0.008f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 517.1f, .viscosity_c = 148.0f,
 		.expansion = { 0.0003f, 3.6e-6f, 0.0f }, .tension_slope = -0.000473f, .dispersion_tension = 0.025f,
 		.yield_stress = 0.004f, .freezing_point = 272.6f, .freezing_range = 2.0f, .fusion_heat = 260000.0f,
 		.emissivity = 0.96f
