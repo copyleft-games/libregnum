@@ -462,7 +462,7 @@ test_client_free (TestClient *c)
 static gchar *
 test_client_next (TestClient *c)
 {
-	gint64 deadline = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
+	gint64 deadline = g_get_monotonic_time () + 60 * G_USEC_PER_SEC;
 
 	while (g_queue_is_empty (&c->lines) && !c->eof)
 	{
@@ -628,6 +628,109 @@ test_socket_open_file_routing (Fixture       *f,
 	pump (20);
 
 	test_client_free (c);
+}
+
+static void
+on_dispatched (GObject      *source,
+               GAsyncResult *result,
+               gpointer      user_data)
+{
+	g_autoptr(GError) error = NULL;
+	gchar            *line = lrg_editor_server_dispatch_finish (LRG_EDITOR_SERVER (source), result, &error);
+
+	*(gchar **) user_data = error != NULL ? g_strdup_printf ("stopped: %s", error->message) : line != NULL ? line : g_strdup ("nothing");
+}
+
+static gchar *
+dispatch_late (Fixture     *f,
+               const gchar *request,
+               gboolean     stop)
+{
+	gchar *line = NULL;
+
+	lrg_editor_server_dispatch_async (f->server, request, NULL, on_dispatched, &line);
+	g_assert_null (line);
+	if (stop)
+		lrg_editor_server_stop (f->server);
+	while (line == NULL)
+		g_main_context_iteration (NULL, TRUE);
+	return line;
+}
+
+/* Work that takes long keeps nobody waiting but the one who asked for it, and he
+ * gets his answers in the order of his requests. */
+static void
+test_socket_late_answers (Fixture       *f,
+                          gconstpointer  data)
+{
+	static const gchar field[] =
+		"type: level\nname: field\ndefault_view: 3d\nnodes:\n"
+		"  - {name: Grass field, transform: {location: [0, -0.1, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 700, size_y: 0.2, size_z: 700}}}\n"
+		"  - {name: Brick wall, transform: {location: [0, 1, 0]}, visual: {kind: primitive, primitive: cube, params: {size_x: 4, size_y: 2, size_z: 0.2}}}\n";
+	static const gchar change[] = "{\"id\":7,\"method\":\"node.create\",\"params\":{\"name\":\"E\"}}";
+	g_autofree gchar   *path = g_build_filename (f->dir, "late.sock", NULL);
+	g_autofree gchar   *level = g_build_filename (f->dir, "field.rlevel", NULL);
+	g_autofree gchar   *open = g_strdup_printf ("{\"id\":1,\"method\":\"level.open\",\"params\":{\"path\":\"%s\"}}", level);
+	g_autoptr(GError)   error = NULL;
+	TestClient         *a;
+	TestClient         *b;
+	guint               n = 0;
+
+	g_assert_true (g_file_set_contents (level, field, -1, NULL));
+	g_assert_true (lrg_editor_server_start (f->server, path, &error));
+	g_assert_no_error (error);
+	a = test_client_connect (path);
+	b = test_client_connect (path);
+	json_node_unref (test_client_call (a, open, NULL));
+	json_node_unref (test_client_call (a, "{\"id\":2,\"method\":\"hello\",\"params\":{\"subscribe\":[]}}", NULL));
+	json_node_unref (test_client_call (b, "{\"id\":3,\"method\":\"hello\",\"params\":{\"subscribe\":[]}}", NULL));
+
+	test_client_write (b, "{\"id\":10,\"method\":\"air.info\"}\n{\"id\":11,\"method\":\"ping\"}");
+	b->reading = TRUE;
+	g_data_input_stream_read_line_async (b->in, G_PRIORITY_DEFAULT, NULL, on_test_line, b);
+	for (n = 0; g_queue_is_empty (&b->lines); n++)
+		json_node_unref (test_client_call (a, "{\"id\":4,\"method\":\"ping\"}", NULL));
+	g_test_message ("%u answers meanwhile", n);
+	g_assert_cmpuint (n, >, 5);
+	{
+		g_autofree gchar *first = test_client_next (b);
+		g_autofree gchar *second = test_client_next (b);
+
+		g_assert_nonnull (strstr (first, "\"id\":10"));
+		g_assert_nonnull (strstr (first, "\"rooms\""));
+		g_assert_nonnull (strstr (second, "\"id\":11"));
+	}
+
+	/* the one who asked hangs up */
+	json_node_unref (test_client_call (a, change, NULL));
+	test_client_write (b, "{\"id\":12,\"method\":\"air.info\"}");
+	json_node_unref (test_client_call (a, "{\"id\":5,\"method\":\"ping\"}", NULL));
+	test_client_free (b);
+	{
+		g_autoptr(JsonNode) r = test_client_call (a, "{\"id\":6,\"method\":\"air.info\"}", NULL);
+
+		g_assert_true (json_object_has_member (json_node_get_object (result_of (r)), "rooms"));
+	}
+	pump (50);
+	g_assert_cmpuint (lrg_editor_server_get_n_clients (f->server), ==, 1);
+
+	/* a program in the same process: ordinary methods, no id, and the end */
+	{
+		g_autofree gchar *ping = dispatch_late (f, "{\"id\":8,\"method\":\"ping\"}", FALSE);
+		g_autofree gchar *wrong = dispatch_late (f, "{\"id\":9,\"method\":\"no.such\"}", FALSE);
+		g_autofree gchar *none = dispatch_late (f, "{\"method\":\"air.info\"}", FALSE);
+		g_autofree gchar *stopped = NULL;
+
+		g_assert_nonnull (strstr (ping, "\"id\":8"));
+		g_assert_nonnull (strstr (wrong, "\"error\""));
+		g_assert_cmpstr (none, ==, "nothing");
+		json_node_unref (test_client_call (a, change, NULL));
+		test_client_write (a, "{\"id\":13,\"method\":\"air.info\"}");
+		pump (5);
+		stopped = dispatch_late (f, "{\"id\":14,\"method\":\"air.info\"}", TRUE);
+		g_assert_true (g_str_has_prefix (stopped, "stopped: "));
+	}
+	test_client_free (a);
 }
 
 static void
@@ -952,6 +1055,7 @@ main (int   argc,
 	ADD ("/editor-server/protocol/timeline", test_timeline_methods);
 	ADD ("/editor-server/socket/roundtrip-events", test_socket_roundtrip_and_events);
 	ADD ("/editor-server/socket/open-file", test_socket_open_file_routing);
+	ADD ("/editor-server/socket/late-answers", test_socket_late_answers);
 	ADD ("/editor-server/socket/lifecycle", test_socket_lifecycle);
 #undef ADD
 

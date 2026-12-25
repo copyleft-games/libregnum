@@ -40,6 +40,16 @@ LRG_AVAILABLE_IN_ALL
 guint                lrg_clipboard_reader_get_serial  (LrgClipboardReader  *self);
 
 LRG_AVAILABLE_IN_ALL
+gboolean             lrg_clipboard_reader_get_drag_position (LrgClipboardReader *self,
+                                                       gdouble             *x,
+                                                       gdouble             *y);
+
+LRG_AVAILABLE_IN_ALL
+gboolean             lrg_clipboard_reader_put         (LrgClipboardReader  *self,
+                                                       const gchar         *mime_type,
+                                                       GBytes              *content);
+
+LRG_AVAILABLE_IN_ALL
 void                 lrg_clipboard_reader_read_async  (LrgClipboardReader  *self,
                                                        const gchar         *mime_type,
                                                        gsize                max_bytes,

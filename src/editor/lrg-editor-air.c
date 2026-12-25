@@ -1001,26 +1001,25 @@ drop_scripts (LrgNode  *node,
 	return TRUE;
 }
 
-LrgWorld3D *
-editor_air_make_world (LrgEditor    *editor,
+LrgLevel *
+editor_air_copy_level (LrgEditor    *editor,
                        const gchar  *project_dir,
+                       gchar       **out_dir,
                        GError      **error)
 {
 	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
 	g_autoptr(LrgLevel)           level = NULL;
-	g_autoptr(LrgWorld3D)         world = NULL;
 	g_autofree gchar             *data = lrg_editor_serialize (editor);
-	g_autofree gchar             *dir = NULL;
 
 	if (type_of ("air3d") == G_TYPE_INVALID && !lrg_engine_startup (lrg_engine_get_default (), error))
 		return NULL;
 	/* as when it is played: beside the level, then in the project it is in */
 	if (lrg_editor_get_path (editor) != NULL)
-		dir = g_path_get_dirname (lrg_editor_get_path (editor));
+		*out_dir = g_path_get_dirname (lrg_editor_get_path (editor));
 	else if (project_dir != NULL)
-		dir = g_strdup (project_dir);
+		*out_dir = g_strdup (project_dir);
 	else
-		dir = g_get_current_dir ();
+		*out_dir = g_get_current_dir ();
 	lrg_level_serializer_set_project_root (serializer, project_dir);
 	level = lrg_level_serializer_load_from_data (serializer, data, -1, error);
 	if (level == NULL)
@@ -1029,10 +1028,10 @@ editor_air_make_world (LrgEditor    *editor,
 		lrg_node_foreach (lrg_level_get_root (level), drop_scripts, NULL);
 	/* the level's mixer would replace the one in use */
 	lrg_level_set_audio_mixer (level, NULL);
-	world = lrg_world3d_new ();
-	if (!lrg_level_instantiate_3d_with_base_dir (level, world, NULL, dir, error))
-		return NULL;
-	return g_steal_pointer (&world);
+	/* nothing of the air is in the sky, which takes a tenth of a second to light a
+	 * level and seconds to paint */
+	lrg_level_set_environment (level, NULL);
+	return g_steal_pointer (&level);
 }
 
 /* What the look of something says when its names do not. */
@@ -1086,6 +1085,7 @@ gboolean
 editor_air_breathe (LrgEditor    *editor,
                     LrgAirReport *report,
                     const gchar  *quality,
+                    gboolean      changed,
                     guint        *out_named,
                     guint        *out_plain)
 {
@@ -1109,6 +1109,13 @@ editor_air_breathe (LrgEditor    *editor,
 
 		if (guess->kind == LRG_AIR_GUESS_SAID || node == NULL)
 			continue;
+		if (changed)
+		{
+			const gint index = surface_index (node);
+
+			if (index >= 0 && *word_of (g_ptr_array_index (lrg_node_get_components (node), index), "material", "") != '\0')
+				continue;
+		}
 		if (guess->kind == LRG_AIR_GUESS_NOTHING)
 		{
 			material = guess_by_look (node);

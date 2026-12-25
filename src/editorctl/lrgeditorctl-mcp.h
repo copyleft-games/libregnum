@@ -25,7 +25,9 @@ G_BEGIN_DECLS
 
 #define LRG_CTL_MCP_SERVER_NAME "libregnum-editor"
 
+/* @later is for a server inside the editor, NULL for one that may wait. */
 McpServer *   lrg_ctl_mcp_server_new        (LrgCtlCallFunc  call,
+                                             LrgCtlLaterFunc later,
                                              gpointer        call_data);
 guint         lrg_ctl_mcp_n_tools           (void);
 const gchar * lrg_ctl_mcp_tool_name         (guint           index);

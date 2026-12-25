@@ -28,7 +28,7 @@ include $(PROJECT_ROOT)/build-aux/mk/target.mk
 # "Versioning". API_VERSION and SO_VERSION below are separate.
 VERSION_MAJOR := 0
 VERSION_MINOR := 36
-VERSION_MICRO := 0
+VERSION_MICRO := 3
 VERSION := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 
 # API version for parallel installability (bump on ABI breaks)
@@ -675,6 +675,22 @@ else
     HAS_FRIBIDI := 0
 endif
 
+# HarfBuzz for scripts whose letters join, stack or carry marks (optional; Fedora: harfbuzz-devel)
+HARFBUZZ ?= 1
+ifeq ($(HARFBUZZ),1)
+    HARFBUZZ_CFLAGS := $(shell $(PKG_CONFIG) --cflags 'harfbuzz >= 7.0' 2>/dev/null)
+    HARFBUZZ_LIBS := $(shell $(PKG_CONFIG) --libs 'harfbuzz >= 7.0' 2>/dev/null)
+    ifneq ($(HARFBUZZ_LIBS),)
+        HAS_HARFBUZZ := 1
+    else
+        HAS_HARFBUZZ := 0
+    endif
+else
+    HARFBUZZ_CFLAGS :=
+    HARFBUZZ_LIBS :=
+    HAS_HARFBUZZ := 0
+endif
+
 # Python 3 for scripting (optional, not for cross-compile)
 ifeq ($(TARGET_PLATFORM),windows)
     PYTHON_CFLAGS :=
@@ -785,8 +801,8 @@ OPENSSL_LIBS := $(shell $(PKG_CONFIG) --libs openssl)
 SQLITE_CFLAGS := $(shell $(PKG_CONFIG) --cflags sqlite3)
 SQLITE_LIBS := $(shell $(PKG_CONFIG) --libs sqlite3)
 
-DEP_CFLAGS := $(shell $(PKG_CONFIG) --cflags zlib $(LIBPQ_PKG)) $(OPENSSL_CFLAGS) $(SQLITE_CFLAGS) $(GLIB_CFLAGS) $(DEX_CFLAGS) $(JSON_CFLAGS) $(YAML_CFLAGS) $(SOUP_CFLAGS) $(FRIBIDI_CFLAGS) $(LUAJIT_CFLAGS) $(PYTHON_CFLAGS) $(GI_RUNTIME_CFLAGS) $(GJS_CFLAGS) $(CRISPY_CFLAGS)
-DEP_LIBS := $(shell $(PKG_CONFIG) --libs zlib $(LIBPQ_PKG)) $(OPENSSL_LIBS) $(SQLITE_LIBS) $(GLIB_LIBS) $(DEX_LIBS) $(JSON_LIBS) $(YAML_LIBS) $(SOUP_LIBS) $(FRIBIDI_LIBS) $(LUAJIT_LIBS) $(PYTHON_LIBS) $(GI_RUNTIME_LIBS) $(GJS_LIBS) $(CRISPY_LIBS)
+DEP_CFLAGS := $(shell $(PKG_CONFIG) --cflags zlib $(LIBPQ_PKG)) $(OPENSSL_CFLAGS) $(SQLITE_CFLAGS) $(GLIB_CFLAGS) $(DEX_CFLAGS) $(JSON_CFLAGS) $(YAML_CFLAGS) $(SOUP_CFLAGS) $(FRIBIDI_CFLAGS) $(HARFBUZZ_CFLAGS) $(LUAJIT_CFLAGS) $(PYTHON_CFLAGS) $(GI_RUNTIME_CFLAGS) $(GJS_CFLAGS) $(CRISPY_CFLAGS)
+DEP_LIBS := $(shell $(PKG_CONFIG) --libs zlib $(LIBPQ_PKG)) $(OPENSSL_LIBS) $(SQLITE_LIBS) $(GLIB_LIBS) $(DEX_LIBS) $(JSON_LIBS) $(YAML_LIBS) $(SOUP_LIBS) $(FRIBIDI_LIBS) $(HARFBUZZ_LIBS) $(LUAJIT_LIBS) $(PYTHON_LIBS) $(GI_RUNTIME_LIBS) $(GJS_LIBS) $(CRISPY_LIBS)
 
 # Graylib and yaml-glib (built from submodules)
 # Also include raylib headers for rlgl.h etc.
@@ -866,6 +882,9 @@ ifeq ($(HAS_LIBDEX),1)
 endif
 ifeq ($(HAS_LUAJIT),1)
     OPT_CFLAGS += -DLRG_HAS_LUAJIT=1
+endif
+ifeq ($(HAS_HARFBUZZ),1)
+    OPT_CFLAGS += -DLRG_HAS_HARFBUZZ=1
 endif
 ifeq ($(HAS_FRIBIDI),1)
     OPT_CFLAGS += -DLRG_HAS_FRIBIDI=1

@@ -224,7 +224,7 @@ gboolean lrg_image_document_export (LrgImageDocument *self,
  * The step holds one snapshot per layer and counts as that many against
  * lrg_image_document_set_undo_limit(), but the newest step is always kept.
  *
- * Since: 0.36.2
+ * Since: 0.36.4
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_image_document_push_document_undo (LrgImageDocument *self);

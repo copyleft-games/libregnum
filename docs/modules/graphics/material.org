@@ -147,14 +147,14 @@ The =uniforms:= table maps a GLSL uniform name to a typed value (=LrgMaterialUni
 :END:
 OpenGL 3.3 guarantees only 16 fragment texture units, so custom texture uniforms share a fixed budget with the light set and with =LrgShaderAsset= (whose samplers start at =LRG_SHADER_ASSET_FIRST_TEXTURE_UNIT=, 7, the same as =LRG_MATERIAL_CUSTOM_TEXTURE_UNIT=):
 
-| Units          | Owner                                   | Fewer than 28 units               | 28 units or more                         |
+| Units          | Owner                                   | fewer than 29 units               | 29 units or more                         |
 |----------------+-----------------------------------------+-----------------------------------+------------------------------------------|
 | 0 .. 6         | material maps (this page)               | material maps                     | material maps                            |
 | 7 .. 10        | free / hooks                            | environment, baked light, SSAO    | custom textures (lit and unlit programs) |
 | 11 .. 15       | light set: spot atlas, shadows, grid    | light set                         | light set                                |
 | 16 .. N-1 (32) | hooks (lit) or custom (unlit)           | custom on unlit programs          | hooks on lit programs, custom on unlit   |
 
-A program counts as lit when it declares the light set's uniforms (=sunDirection= or =lightCount=). Unlit programs may use 7 .. =GL_MAX_TEXTURE_IMAGE_UNITS= - 1 (at most 31); lit programs only 7 .. 10, and only on a driver with at least 28 units (one for each sampler of the lit programs, see [[file:light-set.org::#texture-units][texture units]]). For each texture uniform: a sampler the program already points at an allowed unit keeps it (so after =lrg_shader_asset_apply()= the material's texture replaces the asset's default on the asset's unit); otherwise it takes the next allowed unit from the counter (=lrg_material_apply()= starts at 7; =lrg_material_apply_custom_uniforms()= takes the caller's counter). When nothing is left the sampler is not bound and a warning names it; nothing is ever bound past the driver's limit.
+A program counts as lit when it declares the light set's uniforms (=sunDirection= or =lightCount=). Unlit programs may use 7 .. =GL_MAX_TEXTURE_IMAGE_UNITS= - 1 (at most 31); lit programs only 7 .. 10, and only on a driver with at least 29 units (one for each sampler of the lit programs, see [[file:light-set.org::#texture-units][texture units]]). For each texture uniform: a sampler the program already points at an allowed unit keeps it (so after =lrg_shader_asset_apply()= the material's texture replaces the asset's default on the asset's unit); otherwise it takes the next allowed unit from the counter (=lrg_material_apply()= starts at 7; =lrg_material_apply_custom_uniforms()= takes the caller's counter). When nothing is left the sampler is not bound and a warning names it; nothing is ever bound past the driver's limit.
 
 The draw path for =LRG_SHADING_MODEL_CUSTOM= with a shader asset: =lrg_shader_asset_bind_lights()= (lit assets only), =lrg_shader_asset_apply (asset, NULL)=, =lrg_material_apply (material, lrg_shader_asset_get_shader_id (asset))=, then draw with =lrg_shader_asset_get_shader()=; fetch the program again after the asset's =reloaded= signal (the id changes).
 
@@ -670,7 +670,7 @@ render_state:
 - *=restore_state= is not a stack.* It restores raylib's 3D defaults; if you had culling off before, turn it off again.
 - *Colours are sRGB.* Do not linearize =base_color= or =emission_color= yourself; the shader does.
 - *=emissionColor= belongs to the light set.* A material writes =emissionOwn=; the global tint (=lrg_light_set_set_emission()=) applies to draws without a material.
-- *The custom texture budget is small on lit programs.* 7 .. 10 with at least 28 units, none on a smaller driver (the hooks own 7 .. 10 there); a sampler past the budget is skipped with a warning. Pack data into fewer textures, or use an unlit custom shader.
+- *The custom texture budget is small on lit programs.* 7 .. 10 with at least 29 units, none on a smaller driver (the hooks own 7 .. 10 there); a sampler past the budget is skipped with a warning. Pack data into fewer textures, or use an unlit custom shader.
 - *=guid:= needs an asset manager* (with the project's asset directories indexed). Loading by path without a manager is fine for tools and tests.
 - *An in-memory parent cannot be saved* (=parent_ref= stays =NULL=); save the parent first, or set the reference with =lrg_material_set_parent_ref()=.
 - *The asset manager owns cached materials* (=lrg_asset_manager_load_material()= is transfer none). Take a reference if you keep one past =lrg_asset_manager_unload()=.

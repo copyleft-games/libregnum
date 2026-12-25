@@ -540,7 +540,7 @@ Custom actions get a mirror =editor.<id>= action and their shortcut immediately,
 | =lrg_editor_app_export_source_entry=, =import_source_entry=, =place_source_entry= | 0.8.3 | Cached export (optionally copied to a folder), import into =assets/<id>/=, import and place |
 | =lrg_editor_app_init_module (app, game, error)= | 0.8.3 | Run a loaded game module's editor hook (=LRG_DEFINE_GAME_MODULE_EDITOR=); =lrgeditor --module= does this after loading the preferences |
 
-*** Inside another program (0.36.2)
+*** Inside another program (0.36.4)
 :PROPERTIES:
 :CUSTOM_ID: embedding-hosted
 :END:

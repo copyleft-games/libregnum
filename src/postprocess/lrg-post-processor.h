@@ -517,4 +517,43 @@ gboolean            lrg_post_processor_apply_to_image   (LrgPostProcessor   *sel
                                                          gfloat              time,
                                                          GError            **error);
 
+/**
+ * lrg_post_processor_set_samples:
+ * @self: an #LrgPostProcessor
+ * @samples: samples a pixel the scene is captured with, 0 .. 16 (0 and 1:
+ *   one)
+ *
+ * Captures the scene with smooth edges (#LrgPostProcessor:samples).
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_post_processor_set_samples (LrgPostProcessor *self,
+                                guint             samples);
+
+/**
+ * lrg_post_processor_get_samples:
+ * @self: an #LrgPostProcessor
+ *
+ * Returns: the samples asked for
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_post_processor_get_samples (LrgPostProcessor *self);
+
+/**
+ * lrg_post_processor_get_active_samples:
+ * @self: an #LrgPostProcessor
+ *
+ * Returns: the samples a pixel of the last capture, 1 without any
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_post_processor_get_active_samples (LrgPostProcessor *self);
+
 G_END_DECLS

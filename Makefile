@@ -134,6 +134,7 @@ PUBLIC_HEADERS := \
 	src/voxel/lrg-voxel-fluid.h \
 	src/voxel/lrg-voxel-fluid-fx.h \
 	src/voxel/lrg-voxel-weather-fx.h \
+	src/voxel/lrg-voxel-wetness.h \
 	src/voxel/lrg-voxel-region-store.h \
 	src/voxel/lrg-voxel-mesh-data.h \
 	src/voxel/lrg-voxel-mesher.h \
@@ -792,6 +793,7 @@ PUBLIC_HEADERS := \
 	src/postprocess/effects/lrg-screen-shake.h \
 	src/postprocess/effects/lrg-colorblind-filter.h \
 	src/postprocess/effects/lrg-sharpen.h \
+	src/postprocess/effects/lrg-auto-exposure.h \
 	src/postprocess/effects/lrg-color-grade.h \
 	src/postprocess/lrg-color-lut.h \
 	src/postprocess/effects/lrg-palettize.h \
@@ -1218,6 +1220,7 @@ SOURCES := \
 	src/voxel/lrg-voxel-fluid.c \
 	src/voxel/lrg-voxel-fluid-fx.c \
 	src/voxel/lrg-voxel-weather-fx.c \
+	src/voxel/lrg-voxel-wetness.c \
 	src/voxel/lrg-voxel-region-store.c \
 	src/voxel/lrg-voxel-yaml.c \
 	src/voxel/lrg-voxel-mesh-data.c \
@@ -1322,6 +1325,7 @@ SOURCES := \
 	src/paint/lrg-paint-icons.c \
 	src/paint/lrg-paint-font.c \
 	src/paint/lrg-paint-emoji.c \
+	src/paint/lrg-paint-outline.c \
 	src/ui/lrg-ui-event.c \
 	src/ui/lrg-ui-author.c \
 	src/ui/lrg-widget.c \
@@ -1937,6 +1941,7 @@ SOURCES := \
 	src/postprocess/effects/lrg-screen-shake.c \
 	src/postprocess/effects/lrg-colorblind-filter.c \
 	src/postprocess/effects/lrg-sharpen.c \
+	src/postprocess/effects/lrg-auto-exposure.c \
 	src/postprocess/effects/lrg-color-grade.c \
 	src/postprocess/lrg-color-lut.c \
 	src/postprocess/effects/lrg-palettize.c \
@@ -3029,6 +3034,7 @@ $(BUILDDIR)/$(PC_FILE): libregnum.pc.in config.mk | $(BUILDDIR)
 	        -e 's|@VERSION@|$(VERSION)|g' \
 	        -e 's|@API_VERSION@|$(API_VERSION)|g' \
 	        -e 's|@FRIBIDI_PC@|$(if $(filter 1,$(HAS_FRIBIDI)),fribidi,)|g' \
+	        -e 's|@HARFBUZZ_PC@|$(if $(filter 1,$(HAS_HARFBUZZ)),harfbuzz,)|g' \
 	        $< > $@
 
 # =============================================================================

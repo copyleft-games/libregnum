@@ -255,14 +255,15 @@ G_GNUC_INTERNAL void             _lrg_air_coarse_finish   (const LrgAirSnapshot 
 
 /* Gives rooms to @snap, whose points and coarse levels are done.  @before is
  * the snapshot before it, or NULL to begin anew; @dirty the bricks that
- * differ, or with @settle those that did since the rooms were last found.  On
- * @threads, 0 for all.  Returns FALSE when it gave up because @stop was set:
- * @snap is good for nothing then. */
+ * differ.  With @settled, the last snapshot whose rooms were all looked for,
+ * they are the bricks that differ from that one, and the rooms are looked for
+ * again.  On @threads, 0 for all.  Returns FALSE when it gave up because @stop
+ * was set: @snap is good for nothing then. */
 G_GNUC_INTERNAL gboolean         _lrg_air_rooms_update    (LrgAirSnapshot       *snap,
                                                            const LrgAirSnapshot *before,
                                                            const guint          *dirty,
                                                            guint                 n_dirty,
-                                                           gboolean              settle,
+                                                           const LrgAirSnapshot *settled,
                                                            guint                 threads,
                                                            const gint           *stop,
                                                            guint                *next_room);

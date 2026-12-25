@@ -1083,7 +1083,8 @@ lrg_probe_grid_upload (LrgProbeGrid  *self,
 	rlDrawRenderBatchActive ();
 	gl3d.active_texture (GL_TEXTURE0_);
 	gl3d.bind_texture (GL_TEXTURE_3D_, self->texture);
-	gl3d.pixel_storei (GL_UNPACK_ALIGNMENT_, 4);
+	/* what raylib leaves it at, and expects: rows of one byte a pixel follow */
+	gl3d.pixel_storei (GL_UNPACK_ALIGNMENT_, 1);
 	gl3d.tex_image_3d (GL_TEXTURE_3D_, 0, GL_RGBA16F_, (gint)nx, (gint)ny, (gint)(nz * GROUPS), 0,
 	                   GL_RGBA_, GL_FLOAT_, texels);
 	gl3d.tex_parameteri (GL_TEXTURE_3D_, GL_TEXTURE_MIN_FILTER_, GL_LINEAR_);

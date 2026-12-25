@@ -45,6 +45,7 @@
 #include "lighting/lrg-shadow-renderer-private.h"
 #include "weather/lrg-ground-overlay-private.h"
 #include "weather/lrg-wet-weather-private.h"
+#include "voxel/lrg-voxel-surface-glsl-private.h"
 #include "core/lrg-prewarm.h"
 #include "graphics/lrg-camera.h"
 #include "world3d/lrg-world3d.h"
@@ -314,7 +315,14 @@ static const gchar light_vs[] =
     "uniform int albedoArrayOn;\n" \
     "uniform float lrgScrollTime;\n" \
     "float lrgAlbedoLayer;\n" \
-    "void lrg_set_albedo_layer(float layer) { lrgAlbedoLayer = floor(layer + 0.5); }\n" \
+    "float lrgAlbedoGlow = 0.0;\n" \
+    "void lrg_set_albedo_layer(float layer) {\n" \
+    "    lrgAlbedoLayer = floor(layer + 0.5);\n" \
+    "    if (lrgAlbedoLayer >= 65536.0) {\n" \
+    "        lrgAlbedoGlow = floor(lrgAlbedoLayer / 65536.0) / 3.0;\n" \
+    "        lrgAlbedoLayer = mod(lrgAlbedoLayer, 65536.0);\n" \
+    "    }\n" \
+    "}\n" \
     "uniform vec4 colDiffuse;\n" \
     "uniform vec3 ambientColor;\n" \
     "uniform vec3 sunDirection;\n" \
@@ -378,6 +386,7 @@ static const gchar light_vs[] =
     "};\n" \
     "float gLrgHeight = 0.5;\n" \
     LRG_WET_GLSL \
+    LRG_VOXEL_SURFACE_GLSL \
     "bool lrg_layers_hit(vec4 extra) {\n" \
     "    ivec2 m = ivec2(int(extra.z + 0.5), int(extra.w + 0.5));\n" \
     "    return ((m.x & drawLayers.x) | (m.y & drawLayers.y)) != 0;\n" \
@@ -655,6 +664,7 @@ static const gchar light_vs[] =
     "    } else {\n" \
     "        lrg_decals_apply(p, ng, s.albedo, s.normal, s.roughness, s.metallic);\n" \
     "        if (lrgWetOn != 0 && lrgWetTake.w > 0.0) lrg_wet_surface(p, gLrgHeight, s, ng);\n" \
+    "        if (lrgVoxOn != 0) lrg_voxel_surface(p, ng, v, s);\n" \
     "        if (lrgShading != 0) {\n" \
     "            s.roughness = lrg_layers_roughness(s.normal, s.roughness);\n" \
     "            lrg_layers_tangent(p, uv, s.normal);\n" \
@@ -754,14 +764,15 @@ static const struct
     { "sampler2D", "lrgScreenColor", "texture0" },
     { "sampler2D", "lrgWetNoise", "texture0" },
     { "sampler2D", "lrgWetRipple", "texture0" },
-    { "sampler2D", "lrgWetCover", "texture0" }
+    { "sampler2D", "lrgWetCover", "texture0" },
+    { "sampler2D", "lrgVoxMap", "texture0" }
 };
 
 /*
  * light_fs_for_units:
  * @fs: (transfer full): a text with LIGHT_LIBRARY in it
  *
- * The library declares 27 samplers and the linker counts them all, used or
+ * The library declares 28 samplers and the linker counts them all, used or
  * not, while GL 3.3 and ES 3.0 promise 16.  On a driver without room the
  * declarations in spare_samplers become macros for a sampler that stays:
  * 16 are left.  The features behind them are off there (their binders find
@@ -2036,8 +2047,8 @@ typedef void (*GetIntegervFn) (guint pname, gint *data);
 /* GL_MAX_TEXTURE_IMAGE_UNITS */
 #define GL_MAX_TEXTURE_IMAGE_UNITS_ENUM (0x8872)
 
-/* the samplers of the lit programs: 27 of LIGHT_LIBRARY and the glass's */
-#define ALL_SAMPLERS (28)
+/* the samplers of the lit programs: 28 of LIGHT_LIBRARY and the glass's */
+#define ALL_SAMPLERS (29)
 
 /* hook_window:
  * Queries the driver's fragment texture units once: room for every sampler

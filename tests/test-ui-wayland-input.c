@@ -11,6 +11,8 @@
 
 #include <libregnum.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <glib-unix.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -38,6 +40,10 @@ typedef struct
 	gsize               clipboard_size;
 	gboolean            keep_open;     /* the owner never finishes */
 	gint                kept;
+	struct wl_resource *keyboard;
+	struct wl_resource *source;       /* what the client put on the clipboard */
+	gchar              *source_type;
+	guint32             source_serial;
 } Server;
 
 static void
@@ -164,13 +170,28 @@ bind_manager (struct wl_client *client,
 }
 
 static void
+do_get_keyboard (struct wl_client   *client,
+                 struct wl_resource *resource,
+                 uint32_t            id)
+{
+	Server *s = wl_resource_get_user_data (resource);
+
+	s->keyboard = wl_resource_create (client, &wl_keyboard_interface, 1, id);
+	wl_resource_set_implementation (s->keyboard, NULL, s, NULL);
+}
+
+static const struct wl_seat_interface seat_impl = { .get_keyboard = do_get_keyboard };
+
+static void
 bind_seat (struct wl_client *client,
            void             *data,
            uint32_t          version,
            uint32_t          id)
 {
-	wl_resource_set_implementation (wl_resource_create (client, &wl_seat_interface, (int) version, id), NULL, data,
-	                                NULL);
+	struct wl_resource *seat = wl_resource_create (client, &wl_seat_interface, (int) version, id);
+
+	wl_resource_set_implementation (seat, &seat_impl, data, NULL);
+	wl_seat_send_capabilities (seat, WL_SEAT_CAPABILITY_KEYBOARD);
 }
 
 static void
@@ -210,7 +231,54 @@ static const struct wl_data_offer_interface offer_impl = {
 	.destroy = do_destroy
 };
 
-static const struct wl_data_device_interface device_impl = { .release = do_destroy };
+static void
+do_set_selection (struct wl_client   *client,
+                  struct wl_resource *resource,
+                  struct wl_resource *source,
+                  uint32_t            serial)
+{
+	Server *s = wl_resource_get_user_data (resource);
+
+	(void) client;
+	s->source = source;
+	s->source_serial = serial;
+}
+
+static const struct wl_data_device_interface device_impl = {
+	.set_selection = do_set_selection, .release = do_destroy
+};
+
+static void
+do_source_offer (struct wl_client   *client,
+                 struct wl_resource *resource,
+                 const char         *mime_type)
+{
+	Server *s = wl_resource_get_user_data (resource);
+
+	(void) client;
+	g_free (s->source_type);
+	s->source_type = g_strdup (mime_type);
+}
+
+static const struct wl_data_source_interface source_impl = { .offer = do_source_offer, .destroy = do_destroy };
+
+static void
+on_source_gone (struct wl_resource *resource)
+{
+	Server *s = wl_resource_get_user_data (resource);
+
+	if (s->source == resource)
+		s->source = NULL;
+}
+
+static void
+do_create_source (struct wl_client   *client,
+                  struct wl_resource *resource,
+                  uint32_t            id)
+{
+	wl_resource_set_implementation (wl_resource_create (client, &wl_data_source_interface, 1, id), &source_impl,
+	                                wl_resource_get_user_data (resource), on_source_gone);
+}
 
 static void
 do_get_device (struct wl_client   *client,
@@ -225,7 +293,9 @@ do_get_device (struct wl_client   *client,
 	wl_resource_set_implementation (s->device, &device_impl, s, NULL);
 }
 
-static const struct wl_data_device_manager_interface data_impl = { .get_data_device = do_get_device };
+static const struct wl_data_device_manager_interface data_impl = {
+	.create_data_source = do_create_source, .get_data_device = do_get_device
+};
 
 static void
 bind_data (struct wl_client *client,
@@ -752,6 +822,108 @@ test_clipboard (void)
 }
 
 /* Without a window there is neither, and nothing breaks */
+/* What we put there: whole for a slow reader, harmless for one that leaves,
+ * and forgotten once somebody else has the clipboard */
+static void
+test_clipboard_put (void)
+{
+	g_autoptr(GBytes)     big = NULL;
+	g_autoptr(GByteArray) got = g_byte_array_new ();
+	guint8               *data = g_malloc (300000);
+	guint8                chunk[4096];
+	gssize                n;
+	gint                  ends[2];
+	guint                 i;
+	World                 w;
+
+	for (i = 0; i < 300000; i++)
+		data[i] = (guint8) (i * 7 + i / 256);
+	big = g_bytes_new_take (data, 300000);
+	world_up (&w);
+
+	/* nobody touched the window yet */
+	g_assert_false (lrg_clipboard_reader_put (w.clip, "image/png", big));
+	turn (&w);
+	g_assert_null (w.server.source);
+
+	g_assert_nonnull (w.server.keyboard);
+	wl_keyboard_send_key (w.server.keyboard, 77, 0, 30, WL_KEYBOARD_KEY_STATE_PRESSED);
+	turn (&w);
+	g_assert_true (lrg_clipboard_reader_put (w.clip, "image/png", big));
+	turn (&w);
+	g_assert_nonnull (w.server.source);
+	g_assert_cmpstr (w.server.source_type, ==, "image/png");
+	g_assert_cmpuint (w.server.source_serial, ==, 77);
+
+	/* more than a pipe holds, a bit at a time */
+	g_assert_cmpint (pipe2 (ends, O_CLOEXEC | O_NONBLOCK), ==, 0);
+	g_assert_true (g_unix_set_fd_nonblocking (ends[1], FALSE, NULL));
+	wl_data_source_send_send (w.server.source, "image/png", ends[1]);
+	close (ends[1]);
+	for (;;)
+	{
+		turn (&w);
+		n = read (ends[0], chunk, sizeof (chunk));
+		if (n == 0)
+			break;
+		if (n > 0)
+			g_byte_array_append (got, chunk, (guint) n);
+		else
+			g_assert_cmpint (errno, ==, EAGAIN);
+	}
+	close (ends[0]);
+	g_assert_cmpmem (got->data, got->len, g_bytes_get_data (big, NULL), g_bytes_get_size (big));
+
+	/* a type nobody offered: an end at once, nothing in it */
+	g_assert_cmpint (pipe2 (ends, O_CLOEXEC), ==, 0);
+	wl_data_source_send_send (w.server.source, "text/plain", ends[1]);
+	close (ends[1]);
+	turn (&w);
+	g_assert_cmpint (read (ends[0], chunk, sizeof (chunk)), ==, 0);
+	close (ends[0]);
+
+	/* a reader that leaves in the middle does not end the program */
+	g_assert_cmpint (pipe2 (ends, O_CLOEXEC), ==, 0);
+	wl_data_source_send_send (w.server.source, "image/png", ends[1]);
+	close (ends[1]);
+	turn (&w);
+	close (ends[0]);
+	for (i = 0; i < 20; i++)
+		turn (&w);
+
+	/* somebody else has it */
+	wl_data_source_send_cancelled (w.server.source);
+	turn (&w);
+	g_assert_null (w.server.source);
+	g_free (w.server.source_type);
+	world_down (&w);
+}
+
+/* Where something is dragged over the window, which its own pointer does not say */
+static void
+test_drag_position (void)
+{
+	gdouble x = -1.0;
+	gdouble y = -1.0;
+	World   w;
+
+	world_up (&w);
+	g_assert_false (lrg_clipboard_reader_get_drag_position (w.clip, &x, &y));
+	g_assert_cmpfloat (x, ==, -1.0);
+	wl_data_device_send_enter (w.server.device, 5, w.server.surface, wl_fixed_from_double (10.0), wl_fixed_from_double (20.5), NULL);
+	turn (&w);
+	g_assert_true (lrg_clipboard_reader_get_drag_position (w.clip, &x, &y));
+	g_assert_cmpfloat (x, ==, 10.0);
+	g_assert_cmpfloat (y, ==, 20.5);
+	wl_data_device_send_motion (w.server.device, 6, wl_fixed_from_double (300.0), wl_fixed_from_double (40.0));
+	wl_data_device_send_drop (w.server.device);
+	wl_data_device_send_leave (w.server.device);
+	turn (&w);
+	g_assert_true (lrg_clipboard_reader_get_drag_position (w.clip, &x, NULL));
+	g_assert_cmpfloat (x, ==, 300.0);
+	world_down (&w);
+}
+
 static void
 test_no_window (void)
 {
@@ -774,6 +946,8 @@ main (int   argc,
 	g_test_add_func ("/ui/wayland-input/targets", test_targets);
 	g_test_add_func ("/ui/wayland-input/free-text", test_free_text);
 	g_test_add_func ("/ui/wayland-input/clipboard", test_clipboard);
+	g_test_add_func ("/ui/wayland-input/clipboard-put", test_clipboard_put);
+	g_test_add_func ("/ui/wayland-input/drag-position", test_drag_position);
 	g_test_add_func ("/ui/wayland-input/no-window", test_no_window);
 	return g_test_run ();
 }

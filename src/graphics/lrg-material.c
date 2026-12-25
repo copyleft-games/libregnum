@@ -2664,7 +2664,7 @@ program_is_lit (guint shader_id)
  * - unlit programs: 7 .. GL_MAX_TEXTURE_IMAGE_UNITS - 1 (at most 31);
  * - lit programs: 11 .. 15 are the light set's shadow atlas, shadow maps
  *   and light grid, and the hooks (environment, SSAO, decals) take 16 and
- *   up on a driver with room for all of its samplers (28 units), else
+ *   up on a driver with room for all of its samplers (29 units), else
  *   7 .. 10; so custom textures get 7 .. 10 when the driver has that many
  *   units, and none on a smaller one.
  */

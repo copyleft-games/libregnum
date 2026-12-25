@@ -481,7 +481,7 @@ lrg_input_method_class_init (LrgInputMethodClass *klass)
 	 * Show @text at the caret; it is not entered yet. Only without an
 	 * entry, see lrg_input_method_update_caret().
 	 *
-	 * Since: 0.36.2
+	 * Since: 0.36.4
 	 */
 	signals[SIGNAL_PREEDIT] =
 		g_signal_new ("preedit", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
@@ -495,7 +495,7 @@ lrg_input_method_class_init (LrgInputMethodClass *klass)
 	 * Text was finished. Only without an entry, see
 	 * lrg_input_method_update_caret().
 	 *
-	 * Since: 0.36.2
+	 * Since: 0.36.4
 	 */
 	signals[SIGNAL_COMMIT] =
 		g_signal_new ("commit", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
@@ -512,7 +512,7 @@ lrg_input_method_class_init (LrgInputMethodClass *klass)
 	 * before the ::commit of the same step. Only without an entry, see
 	 * lrg_input_method_update_caret().
 	 *
-	 * Since: 0.36.2
+	 * Since: 0.36.4
 	 */
 	signals[SIGNAL_DELETE_SURROUNDING] =
 		g_signal_new ("delete-surrounding", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
@@ -680,7 +680,7 @@ lrg_input_method_update (LrgInputMethod *self,
  *
  * Use this or lrg_input_method_update() on one object, not both.
  *
- * Since: 0.36.2
+ * Since: 0.36.4
  */
 void
 lrg_input_method_update_caret (LrgInputMethod *self,
