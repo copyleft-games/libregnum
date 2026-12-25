@@ -2217,7 +2217,7 @@ listen_to (LrgFailureComponent *self,
 		g_signal_handler_disconnect (self->dynamics, self->hears);
 	self->hears = 0;
 	if (self->watches && self->dynamics != NULL)
-		lrg_dyn_world_watch_coming (self->dynamics, FALSE);
+		lrg_dyn_world_unwatch_coming (self->dynamics, (LrgDynMissedFunc) on_contact, self);
 	self->watches = FALSE;
 	g_array_set_size (self->blows, 0);
 	g_set_object (&self->dynamics, dynamics);
@@ -2233,7 +2233,10 @@ watch_for (LrgFailureComponent *self,
 	if (on == self->watches || self->dynamics == NULL)
 		return;
 	self->watches = on;
-	lrg_dyn_world_watch_coming (self->dynamics, on);
+	if (on)
+		lrg_dyn_world_watch_coming (self->dynamics, (LrgDynMissedFunc) on_contact, self);
+	else
+		lrg_dyn_world_unwatch_coming (self->dynamics, (LrgDynMissedFunc) on_contact, self);
 }
 
 /* A blow both have a share in: this is the one of this thing.  Who breaks lets go of
@@ -2346,12 +2349,6 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 	listen_to (self, id != G_MAXUINT && _lrg_failure_settings_any (self->rules) ? lrg_world3d_ensure_physics (world) : NULL);
 	if (_lrg_make_switch_changed (&self->striking, G_OBJECT (entity), "striking") || self->striking.on != self->watches)
 		watch_for (self, self->striking.on && self->dynamics != NULL);
-	{
-		LrgDynamicsContact missed;
-
-		while (self->watches && self->bound != G_MAXUINT && lrg_dyn_world_take_missed (self->dynamics, self->bound, &missed))
-			on_contact (self->dynamics, &missed, self);
-	}
 	take_blows (self, world);
 	if (self->sheet == NULL || lrg_component_get_world3d (component) != world)
 		return;

@@ -591,7 +591,7 @@ listen_to (LrgDrivenComponent *self,
 	if (self->physics != NULL && self->hears != 0)
 	{
 		g_signal_handler_disconnect (self->physics, self->hears);
-		lrg_dyn_world_watch_coming (self->physics, FALSE);
+		lrg_dyn_world_unwatch_coming (self->physics, (LrgDynMissedFunc) on_contact, self);
 	}
 	self->hears = 0;
 	g_array_set_size (self->heard, 0);
@@ -600,7 +600,7 @@ listen_to (LrgDrivenComponent *self,
 	if (physics != NULL)
 	{
 		self->hears = g_signal_connect (physics, "contact-added", G_CALLBACK (on_contact), self);
-		lrg_dyn_world_watch_coming (physics, TRUE);
+		lrg_dyn_world_watch_coming (physics, (LrgDynMissedFunc) on_contact, self);
 	}
 }
 
@@ -825,7 +825,7 @@ strike_with (LrgDrivenComponent *self,
 		(void) lrg_driven_set_number (self->driven, "grip", 10.0);
 	}
 	lean = MIN (lean, 0.5 * G_PI);
-	g_debug ("driven3d: %.1f degrees aslant, pushed %.2f along itself, %.2g m beside its middle, %.1f mm stand out", lean * 180.0 / G_PI, pushed, find_offset (self, tool, head, way),
+	g_debug ("driven3d: %.2f m/s, %.3g kg, %.1f degrees aslant, pushed %.2f along itself, %.2g m beside its middle, %.1f mm stand out", speed, other->mass, lean * 180.0 / G_PI, pushed, find_offset (self, tool, head, way),
 	         1e3 * lrg_driven_get_free_length (self->driven));
 	if (!happens)
 		return _lrg_driven_try (self->driven, other, speed, lean, find_offset (self, tool, head, way));
@@ -844,6 +844,20 @@ strike_with (LrgDrivenComponent *self,
 		self->lies[2] = length > 1e-6 ? (gfloat) (local[2] / length) : 0.0f;
 	}
 	return lrg_driven_strike (self->driven, other, speed, lean, find_offset (self, tool, head, way));
+}
+
+void
+_lrg_driven_component_get_head (LrgEntity3D *entity,
+                                gfloat      *out)
+{
+	LrgDrivenComponent *self = LRG_DRIVEN_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_DRIVEN_COMPONENT));
+	gfloat              axis[3];
+
+	if (self == NULL)
+		return;
+	if (self->driven == NULL)
+		make_driven (self);
+	find_head (self, out, axis);
 }
 
 gboolean
@@ -1306,12 +1320,6 @@ lrg_driven_component_fixed_update (LrgComponent *component,
 		return;
 	}
 	listen_to (self, lrg_world3d_ensure_physics (world));
-	{
-		LrgDynamicsContact missed;
-
-		while (self->body != LRG_PHYSICS_NO_BODY && lrg_dyn_world_take_missed (self->physics, self->body, &missed))
-			on_contact (self->physics, &missed, self);
-	}
 	if (self->heard->len > 0)
 	{
 		/* the hardest of them: a face that touches in three points is one hammer */

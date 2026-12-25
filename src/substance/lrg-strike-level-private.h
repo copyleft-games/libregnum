@@ -102,6 +102,10 @@ void     _lrg_fastening_component_set_past (LrgFasteningComponent *self,
 
 /* ==== lrg-driven-component.c ==== */
 
+/* where the middle of its head is, in the world */
+G_GNUC_INTERNAL
+void     _lrg_driven_component_get_head (LrgEntity3D *entity,
+                                         gfloat      *out);
 /* the nail as one of the two, struck at @point along @way with @velocity (of what comes) */
 G_GNUC_INTERNAL
 gboolean _lrg_driven_component_strike_as (LrgEntity3D      *entity,

@@ -368,6 +368,9 @@ _lrg_strike_meet (LrgWorld3D               *world,
 
 		if (nail[0] && nail[1])
 			return FALSE;
+		/* a contact is told by any point of its head; it presses with all of it */
+		if (nail[0] || nail[1])
+			_lrg_driven_component_get_head (things[nail[0] ? 0 : 1], out->point);
 		for (i = 0; i < 2; i++)
 			if (!nail[i] && !fill (dynamics, out->bodies[i], things[i], out->point, i == 0 ? out->way : back, contact->n_points, &two[i], keep[i]))
 				return FALSE;
@@ -375,7 +378,8 @@ _lrg_strike_meet (LrgWorld3D               *world,
 		if (!(out->speed >= rules.k[STRIKE_K_SLOWEST]) || !isfinite (out->speed))
 			return TRUE;
 		/* The solver knows what else hangs on them, an arm, a hinge: it needed that impulse to
-		 * change that speed.  What two free bodies would have is what it is held against. */
+		 * change that speed.  It is never less than what two free bodies have, whom nothing holds, and
+		 * what is taken where the solver only slowed them before they touched. */
 		{
 			const gdouble m = nail[0] ? 0.0 : two[0].mass;
 			const gdouble n = nail[1] ? 0.0 : two[1].mass;
@@ -386,7 +390,7 @@ _lrg_strike_meet (LrgWorld3D               *world,
 			for (k = 0; k < 3; k++)
 				apart += (v[0][k] - v[1][k]) * out->way[k];
 			counts = contact->normal_impulse / MAX (out->speed + MAX (apart, 0.0), 1e-6);
-			counts = isfinite (counts) && counts > 0.0 && !(braked > contact->relative_speed) ? CLAMP (counts, 0.05 * free, 3.0 * free) : free;
+			counts = isfinite (counts) && counts > 0.0 && !(braked > contact->relative_speed) && contact->depth >= 0.0f ? CLAMP (counts, free, 3.0 * free) : free;
 			for (i = 0; i < 2 && free > 0.0; i++)
 				if (!nail[i])
 					two[i].mass *= counts / free;

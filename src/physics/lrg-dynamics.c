@@ -145,8 +145,14 @@ typedef struct
 	gfloat             gap;        /* m between them then */
 	LrgDynamicsContact contact;    /* where the solver pushed them, if it did ... */
 	gboolean           pushed;
-	guint              told;       /* ... and who of the two knows: bits */
+	gboolean           told;
 } Coming;
+
+typedef struct
+{
+	LrgDynMissedFunc func;
+	gpointer         user_data;
+} ComingWatcher;
 
 struct _LrgDynamicsWorld
 {
@@ -204,7 +210,7 @@ struct _LrgDynamicsWorld
 	guint              next_sleep_group;
 	gboolean           in_substep;
 	GArray            *coming;           /* Coming; NULL: nobody wants to know */
-	guint              wants_coming;
+	GArray            *watchers;         /* ComingWatcher */
 	gboolean           reported;         /* touching list belongs to this step */
 	gboolean           debug_match;      /* LRG_DYNAMICS_DEBUG=match */
 	gboolean           debug_time;       /* LRG_DYNAMICS_DEBUG=time */
@@ -2709,7 +2715,7 @@ queue_events (LrgDynamicsWorld *self)
 				if (G_UNLIKELY (self->coming != NULL))
 					for (i = 0; i < self->coming->len; i++)
 						if (g_array_index (self->coming, Coming, i).key == ka)
-							g_array_index (self->coming, Coming, i).told = 3u;
+							g_array_index (self->coming, Coming, i).told = TRUE;
 				ev.kind = DYN_EVENT_CONTACT_ADDED;
 				manifold_to_contact (self, &g_array_index (self->manifolds, LrgDynManifold, idx), &ev.contact);
 				ev.a = ev.contact.body_a;
@@ -3185,7 +3191,7 @@ sort_out (LrgDynamicsWorld *self)
 		const guint slots[2] = { (guint) (it->key >> 32), (guint) (it->key & 0xffffffffu) };
 		Coming     *first = NULL;
 
-		if (!it->pushed || it->told != 0 || it->age != 0)
+		if (!it->pushed || it->told || it->age != 0)
 			continue;
 		for (k = 0; k < self->coming->len; k++)
 		{
@@ -4342,6 +4348,7 @@ lrg_dynamics_world_finalize (GObject *object)
 	g_clear_object (&self->solver);
 	g_clear_object (&self->islands);
 	g_clear_pointer (&self->coming, g_array_unref);
+	g_clear_pointer (&self->watchers, g_array_unref);
 	G_OBJECT_CLASS (lrg_dynamics_world_parent_class)->finalize (object);
 }
 
@@ -6450,6 +6457,8 @@ lrg_dynamics_world_get_solver_body (LrgDynamicsWorld *self,
  * Stepping
  * ========================================================================== */
 
+static void emit_missed (LrgDynamicsWorld *self);
+
 gboolean
 lrg_dynamics_world_step (LrgDynamicsWorld *self,
                          gfloat            dt,
@@ -6487,6 +6496,8 @@ lrg_dynamics_world_step (LrgDynamicsWorld *self,
 	if (substeps != NULL)
 		*substeps = taken;
 	emit_events (self);
+	if (G_UNLIKELY (self->coming != NULL))
+		emit_missed (self);
 	return TRUE;
 }
 
@@ -8737,16 +8748,67 @@ lrg_dyn_world_view_body (LrgDynamicsWorld *self,
 }
 
 void
-lrg_dyn_world_watch_coming (LrgDynamicsWorld *self,
-                            gboolean          on)
+lrg_dyn_world_watch_coming (LrgDynamicsWorld  *self,
+                            LrgDynMissedFunc   func,
+                            gpointer           user_data)
 {
-	if (on)
+	const ComingWatcher one = { func, user_data };
+
+	if (self->watchers == NULL)
 	{
-		if (self->wants_coming++ == 0)
-			self->coming = g_array_new (FALSE, FALSE, sizeof (Coming));
+		self->watchers = g_array_new (FALSE, FALSE, sizeof (ComingWatcher));
+		self->coming = g_array_new (FALSE, FALSE, sizeof (Coming));
 	}
-	else if (self->wants_coming > 0 && --self->wants_coming == 0)
-		g_clear_pointer (&self->coming, g_array_unref);
+	g_array_append_val (self->watchers, one);
+}
+
+void
+lrg_dyn_world_unwatch_coming (LrgDynamicsWorld  *self,
+                              LrgDynMissedFunc   func,
+                              gpointer           user_data)
+{
+	guint i;
+
+	for (i = 0; self->watchers != NULL && i < self->watchers->len; i++)
+	{
+		const ComingWatcher *it = &g_array_index (self->watchers, ComingWatcher, i);
+
+		if (it->func != func || it->user_data != user_data)
+			continue;
+		g_array_remove_index (self->watchers, i);
+		if (self->watchers->len == 0)
+		{
+			g_clear_pointer (&self->watchers, g_array_unref);
+			g_clear_pointer (&self->coming, g_array_unref);
+		}
+		return;
+	}
+}
+
+/* Tells of blows that no contact tells of: the solver sent the two back before they
+ * touched.  All hear of it before any of them does something. */
+static void
+emit_missed (LrgDynamicsWorld *self)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; self->coming != NULL && i < self->coming->len; i++)
+	{
+		Coming             *it = &g_array_index (self->coming, Coming, i);
+		LrgDynamicsContact  contact;
+
+		if (!it->pushed || it->told)
+			continue;
+		it->told = TRUE;
+		contact = it->contact;
+		for (k = 0; self->watchers != NULL && k < self->watchers->len; k++)
+		{
+			const ComingWatcher watcher = g_array_index (self->watchers, ComingWatcher, k);
+
+			watcher.func (self, &contact, watcher.user_data);
+		}
+	}
 }
 
 void
@@ -8763,28 +8825,6 @@ lrg_dyn_world_forget_coming (LrgDynamicsWorld *self,
 	for (i = self->coming->len; i > 0; i--)
 		if (g_array_index (self->coming, Coming, i - 1u).key == pair_key (MIN (a, b), MAX (a, b)))
 			g_array_remove_index (self->coming, i - 1u);
-}
-
-gboolean
-lrg_dyn_world_take_missed (LrgDynamicsWorld   *self,
-                           guint               body,
-                           LrgDynamicsContact *out)
-{
-	guint i;
-
-	for (i = 0; self->coming != NULL && i < self->coming->len; i++)
-	{
-		Coming     *it = &g_array_index (self->coming, Coming, i);
-		const guint bit = it->contact.body_a == body ? 1u : 2u;
-
-		/* it may still come to touch in the step after */
-		if (!it->pushed || it->age < 2u || (it->contact.body_a != body && it->contact.body_b != body) || (it->told & bit) != 0)
-			continue;
-		it->told |= bit;
-		*out = it->contact;
-		return TRUE;
-	}
-	return FALSE;
 }
 
 gfloat

@@ -289,6 +289,51 @@ test_steps (void)
 	g_assert_cmpfloat_with_epsilon (went[0], went[1], 0.1f * went[0]);
 }
 
+/* Wherever in a step it gets there, however long that is, and whether the solver lets it
+ * touch, slows it before or sends it back at once (iron on steel springs well): it is the
+ * same blow. */
+static void
+test_any_step (void)
+{
+	static const gfloat steps[] = { 1.0f / 60.0f, 1.0f / 120.0f, 1.0f / 480.0f, 0.0005f };
+	gfloat least = 1.0f;
+	gfloat most = 0.0f;
+	guint  i;
+	guint  k;
+
+	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+		for (k = 0; k < 8; k++)
+		{
+			Bench        bench;
+			gfloat       at[3];
+			gfloat       went;
+			gdouble      time = 0.0;
+			const gfloat down[3] = { 0, -5, 0 };
+
+			bench_init (&bench, k % 2 == 0 ? "weight, striking" : "weight, friction, striking", 0.02f, FALSE);
+			drop_hammer (&bench, "cast-iron", 0.0f);
+			lrg_world3d_set_fixed_step (bench.world, steps[i]);
+			(void) lrg_dynamics_world_set_step_limits (lrg_world3d_ensure_physics (bench.world), steps[i], 1, NULL);
+			lrg_entity3d_get_position (bench.hammer, at);
+			at[1] = 0.22f + 0.011f * (gfloat) k;
+			lrg_entity3d_set_position (bench.hammer, at);
+			lrg_rigid_body_component_set_linear_velocity (LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (bench.hammer, LRG_TYPE_RIGID_BODY_COMPONENT)), down);
+			while (bench.struck == 0 && time < 0.1)
+			{
+				lrg_world3d_step (bench.world, steps[i]);
+				time += steps[i];
+			}
+			went = depth_of (&bench) - 0.02f;
+			g_test_message ("step %.5f, from %u: %.2f mm", steps[i], k, 1e3 * went);
+			least = MIN (least, went);
+			most = MAX (most, went);
+			g_assert_cmpuint (bench.struck, ==, 1);
+			bench_clear (&bench);
+		}
+	g_test_message ("between %.2f and %.2f mm", 1e3 * least, 1e3 * most);
+	g_assert_cmpfloat (most, <, 1.12f * least);
+}
+
 /* A board that hangs in the air is held by the nail that was driven through it. */
 static void
 test_home (void)
@@ -605,6 +650,7 @@ main (int   argc,
 	g_test_add_func ("/strike-level/hammers", test_hammers);
 	g_test_add_func ("/strike-level/nail-off", test_nail_off);
 	g_test_add_func ("/strike-level/steps", test_steps);
+	g_test_add_func ("/strike-level/any-step", test_any_step);
 	g_test_add_func ("/strike-level/home", test_home);
 	g_test_add_func ("/strike-level/out", test_out);
 	g_test_add_func ("/strike-level/saved", test_saved);

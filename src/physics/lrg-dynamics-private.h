@@ -316,14 +316,19 @@ G_GNUC_INTERNAL gfloat   lrg_dyn_world_get_approach_speed (LrgDynamicsWorld *sel
                                                            guint             body_b);
 
 /* From now on it keeps how fast each two came at each other, for some substeps: also
- * those that were braked before they touched, or swept.  To be taken back with FALSE. */
+ * those that were braked before they touched, or swept.  @func hears of blows that no
+ * contact-added tells of, for the solver sent the two back before they touched; it may
+ * remember them, and do nothing yet. */
+typedef void (*LrgDynMissedFunc) (LrgDynamicsWorld   *self,
+                                  LrgDynamicsContact *contact,
+                                  gpointer            user_data);
+
 G_GNUC_INTERNAL void     lrg_dyn_world_watch_coming       (LrgDynamicsWorld *self,
-                                                           gboolean          on);
-/* A blow that nobody was told of by a contact, for the solver sent the two back before
- * they touched.  Each of the two bodies gets it once; FALSE: there is none. */
-G_GNUC_INTERNAL gboolean lrg_dyn_world_take_missed        (LrgDynamicsWorld   *self,
-                                                           guint               body,
-                                                           LrgDynamicsContact *out);
+                                                           LrgDynMissedFunc  func,
+                                                           gpointer          user_data);
+G_GNUC_INTERNAL void     lrg_dyn_world_unwatch_coming     (LrgDynamicsWorld *self,
+                                                           LrgDynMissedFunc  func,
+                                                           gpointer          user_data);
 /* That blow is taken: the next one has a speed of its own. */
 G_GNUC_INTERNAL void     lrg_dyn_world_forget_coming      (LrgDynamicsWorld *self,
                                                            guint             body_a,
