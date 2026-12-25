@@ -107,6 +107,7 @@ typedef struct _LrgSurfaceDropsTotals LrgSurfaceDropsTotals;
 /**
  * LrgSurfaceDropsTotals:
  * @added: all that was ever put on, m3; dew too
+ * @dew: how much of @added came out of the air, m3
  * @drops: in drops on the surface, m3
  * @film: in the film between them, m3
  * @falling: in drops that fall, m3
@@ -114,13 +115,14 @@ typedef struct _LrgSurfaceDropsTotals LrgSurfaceDropsTotals;
  * @dried: what went into the air, m3
  * @left: what landed elsewhere, went into a bath, or flew too far, m3
  *
- * Where the liquid is.  @added is the sum of all the others.
+ * Where the liquid is.  @added is the sum of all from @drops on.
  *
  * Since: 0.36
  */
 struct _LrgSurfaceDropsTotals
 {
 	gdouble added;
+	gdouble dew;
 	gdouble drops;
 	gdouble film;
 	gdouble falling;

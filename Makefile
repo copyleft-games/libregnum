@@ -658,6 +658,8 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-bubbles-component.h \
 	src/substance/lrg-sessile.h \
 	src/substance/lrg-surface-drops.h \
+	src/substance/lrg-surface-drops-renderer.h \
+	src/substance/lrg-surface-drops-component.h \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
@@ -1789,8 +1791,11 @@ SOURCES := \
 	src/liquid/lrg-liquid-matter.c \
 	src/liquid/lrg-liquid-renderer.c \
 	src/liquid/lrg-liquid-sound.c \
+	src/graphics/lrg-scene-copy.c \
 	src/substance/lrg-sessile.c \
 	src/substance/lrg-surface-drops.c \
+	src/substance/lrg-surface-drops-renderer.c \
+	src/substance/lrg-surface-drops-component.c \
 	src/liquid/lrg-liquid-bubbles.c \
 	src/liquid/lrg-liquid-bubbles-component.c \
 	src/bond/lrg-volatility.c \

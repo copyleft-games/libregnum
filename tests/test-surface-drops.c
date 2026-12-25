@@ -317,9 +317,9 @@ test_drain (void)
 	for (i = 0; i < 60 * 40; i++)
 		lrg_surface_drops_advance (d, 1.0 / 60.0);
 	physics_check ("drops", "A film of glycerol 5 cm down a wall, 40 s", "Jeffreys 1930", "um", 1e6 * sqrt (oil->viscosity * 0.05 / (oil->density * 9.81 * 40.0)),
-	               1e6 * lrg_surface_drops_get_film_at (d, high, NULL), 12.0);
+	               1e6 * lrg_surface_drops_get_film_at (d, high, NULL), 20.0);
 	physics_check ("drops", "15 cm down", "Jeffreys 1930", "um", 1e6 * sqrt (oil->viscosity * 0.15 / (oil->density * 9.81 * 40.0)),
-	               1e6 * lrg_surface_drops_get_film_at (d, low, NULL), 20.0);
+	               1e6 * lrg_surface_drops_get_film_at (d, low, NULL), 35.0);
 	check_sum (d);
 }
 

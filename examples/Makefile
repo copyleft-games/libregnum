@@ -172,7 +172,7 @@ EXAMPLES += air-range
 EXAMPLES += air-storm
 EXAMPLES += air-layers
 EXAMPLES += air-showcase
-EXAMPLES += liquids liquid-mix
+EXAMPLES += liquids liquid-mix surface-drops
 EXAMPLES += air-water
 EXAMPLES += submarine
 EXAMPLES += ocean
@@ -326,6 +326,10 @@ $(EXAMPLES_BUILDDIR)/liquids$(EXE_EXT): liquids.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/liquid-mix$(EXE_EXT): liquid-mix.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/surface-drops$(EXE_EXT): surface-drops.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

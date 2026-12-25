@@ -10,6 +10,7 @@
 #pragma once
 
 #include "lrg-surface-drops.h"
+#include "lrg-surface-drops-renderer.h"
 
 G_BEGIN_DECLS
 
@@ -37,5 +38,10 @@ G_GNUC_INTERNAL guint _lrg_surface_drops_get_serial   (LrgSurfaceDrops *self);
 G_GNUC_INTERNAL gboolean _lrg_surface_drops_get_bounds (LrgSurfaceDrops *self,
                                                         gfloat          *min,
                                                         gfloat          *max);
+
+/* The depth of what the renderer drew last, for what works by depth after. */
+G_GNUC_INTERNAL void     _lrg_surface_drops_renderer_draw_depth (LrgSurfaceDropsRenderer *self,
+                                                                 LrgSurfaceDrops         *drops,
+                                                                 LrgLightSet             *lights);
 
 G_END_DECLS

@@ -178,6 +178,7 @@ struct _LrgSurfaceDrops
 	gdouble      times[2];     /* s between them */
 	gboolean     fresh_pose;   /* poses[0] is that of the next advance */
 	gboolean     jumped;
+	guint        still;        /* advances in which nothing has moved */
 	Now         *now;
 	guint32     *stamp;
 	guint32      round;
@@ -213,6 +214,7 @@ struct _LrgSurfaceDrops
 	GDestroyNotify land_destroy;
 
 	gdouble      added;
+	gdouble      dewed;
 	gdouble      drunk;
 	gdouble      dried;
 	gdouble      left;
@@ -361,6 +363,18 @@ sew (GHashTable   *places,
 	}
 }
 
+/* A triangle on its way to smaller ones: its corners, the triangle of the mesh
+ * it is a part of, and where in that the corners are. */
+typedef struct
+{
+	guint32 c[3];
+	guint32 of;
+	gfloat  b[3][3];
+} Piece;
+
+/* Halves the sides that are longer than @spacing until there are none.  A side
+ * is cut for both its triangles, so no gaps come between them, and long thin
+ * triangles are only cut across. */
 static void
 divide (LrgSurfaceDrops   *self,
         const guint32     *indices,
@@ -371,14 +385,14 @@ divide (LrgSurfaceDrops   *self,
 	g_autoptr(GPtrArray)  keys = g_ptr_array_new_with_free_func (g_free);
 	GArray               *points = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	GArray               *origins = g_array_new (FALSE, FALSE, sizeof (Origin));
-	GArray               *tris = g_array_new (FALSE, FALSE, sizeof (guint32));
+	GArray               *pieces = g_array_new (FALSE, FALSE, sizeof (Piece));
 	gfloat                lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
 	gfloat                hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
-	gfloat                longest = 0.0f;
 	gfloat                grain;
-	guint                 parts = 1;
+	guint                 round;
 	guint                 i;
 	guint                 k;
+	guint                 j;
 
 	for (i = 0; i < self->n_vertices * 3; i++)
 	{
@@ -387,62 +401,148 @@ divide (LrgSurfaceDrops   *self,
 	}
 	grain = MAX (MAX (hi[0] - lo[0], MAX (hi[1] - lo[1], hi[2] - lo[2])) * 2e-6f, 1e-7f);
 	for (i = 0; i < n_tris; i++)
+	{
+		Piece p;
+
+		memset (&p, 0, sizeof p);
+		p.of = i;
 		for (k = 0; k < 3; k++)
 		{
-			const gfloat *a = &self->rest_v[indices[i * 3 + k] * 3];
-			const gfloat *b = &self->rest_v[indices[i * 3 + (k + 1) % 3] * 3];
-			const gfloat  d[3] = { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
+			const guint32 v = indices[i * 3 + k];
+			Origin        o = { { (gint32) v, (gint32) v, (gint32) v }, { 1.0f, 0.0f, 0.0f } };
 
-			longest = MAX (longest, sqrtf (DOT (d, d)));
+			p.b[k][k] = 1.0f;
+			p.c[k] = sew (places, keys, points, origins, grain, &self->rest_v[v * 3], &o);
 		}
-	/* all sides in as many parts, or there would be gaps between them */
-	if (spacing > 0.0f)
-		parts = (guint) CLAMP (ceilf (longest / spacing), 1.0f, sqrtf (2.0f * (gfloat) MOST_POINTS / (gfloat) n_tris));
-	parts = MAX (parts, 1);
-	for (i = 0; i < n_tris; i++)
+		if (p.c[0] != p.c[1] && p.c[1] != p.c[2] && p.c[0] != p.c[2])
+			g_array_append_val (pieces, p);
+	}
+	for (round = 0; round < 32 && spacing > 0.0f && points->len / 3 < MOST_POINTS; round++)
 	{
-		const guint32 *c = &indices[i * 3];
-		guint32       *row = g_newa (guint32, parts + 1);
-		guint32       *last = g_newa (guint32, parts + 1);
-		guint          x;
-		guint          y;
+		GArray  *next = g_array_sized_new (FALSE, FALSE, sizeof (Piece), pieces->len * 2);
+		gboolean any = FALSE;
 
-		for (y = 0; y <= parts; y++)
+		for (i = 0; i < pieces->len; i++)
 		{
-			memcpy (last, row, sizeof (guint32) * (parts + 1));
-			for (x = 0; x + y <= parts; x++)
-			{
-				Origin o;
-				gfloat p[3] = { 0.0f, 0.0f, 0.0f };
-				guint  j;
+			const Piece p = g_array_index (pieces, Piece, i);
+			gint64      mid[3];
+			gfloat      bary[3][3];
+			guint       cut = 0;
 
-				o.share[1] = (gfloat) x / (gfloat) parts;
-				o.share[2] = (gfloat) y / (gfloat) parts;
-				o.share[0] = (gfloat) (parts - x - y) / (gfloat) parts;
+			for (k = 0; k < 3; k++)
+			{
+				const guint   l = (k + 1) % 3;
+				const gfloat *a = &g_array_index (points, gfloat, p.c[k] * 3);
+				const gfloat *b = &g_array_index (points, gfloat, p.c[l] * 3);
+				const gfloat  d[3] = { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
+
+				mid[k] = -1;
+				if (DOT (d, d) > spacing * spacing)
+				{
+					const gfloat m[3] = { 0.5f * (a[0] + b[0]), 0.5f * (a[1] + b[1]), 0.5f * (a[2] + b[2]) };
+					Origin       o;
+
+					for (j = 0; j < 3; j++)
+					{
+						bary[k][j] = 0.5f * (p.b[k][j] + p.b[l][j]);
+						o.from[j] = (gint32) indices[p.of * 3 + j];
+						o.share[j] = bary[k][j];
+					}
+					mid[k] = sew (places, keys, points, origins, grain, m, &o);
+					cut++;
+				}
+			}
+			any |= cut > 0;
+			if (cut == 0)
+				g_array_append_val (next, p);
+			else
+			{
+				/* the corner and the halves of its two sides, then what is
+				 * left, a triangle or four corners */
+				guint32 ring[6];
+				gfloat  where[6][3];
+				guint   n = 0;
+				guint   at = 0;
+
 				for (k = 0; k < 3; k++)
 				{
-					o.from[k] = (gint32) c[k];
-					for (j = 0; j < 3; j++)
-						p[j] += o.share[k] * self->rest_v[c[k] * 3 + j];
+					ring[n] = p.c[k];
+					memcpy (where[n++], p.b[k], sizeof p.b[k]);
+					if (mid[k] >= 0)
+					{
+						ring[n] = (guint32) mid[k];
+						memcpy (where[n++], bary[k], sizeof bary[k]);
+					}
 				}
-				row[x] = sew (places, keys, points, origins, grain, p, &o);
-			}
-			for (x = 0; y > 0 && x + y <= parts; x++)
-			{
-				const guint32 t[6] = { last[x], last[x + 1], row[x], last[x + 1], x + y < parts ? row[x + 1] : 0, row[x] };
+				/* cut off the ears whose cut is shortest */
+				while (n > 3)
+				{
+					gfloat least = G_MAXFLOAT;
+					Piece  q;
 
-				if (t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
-					g_array_append_vals (tris, t, 3);
-				if (x + y < parts && t[3] != t[4] && t[4] != t[5] && t[3] != t[5])
-					g_array_append_vals (tris, &t[3], 3);
+					for (k = 0; k < n; k++)
+					{
+						const guint   u = (k + n - 1) % n;
+						const guint   v = (k + 1) % n;
+						const gfloat *a = &g_array_index (points, gfloat, ring[u] * 3);
+						const gfloat *b = &g_array_index (points, gfloat, ring[v] * 3);
+						const gfloat *c = &g_array_index (points, gfloat, ring[k] * 3);
+						const gfloat  d[3] = { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
+						const gfloat  e[3] = { a[0] - c[0], a[1] - c[1], a[2] - c[2] };
+						gfloat        x[3];
+
+						/* the middle of a side is no ear */
+						cross (d, e, x);
+						if (DOT (d, d) < least && DOT (x, x) > 1e-6f * DOT (d, d) * DOT (e, e))
+						{
+							least = DOT (d, d);
+							at = k;
+						}
+					}
+					q.of = p.of;
+					for (k = 0; k < 3; k++)
+					{
+						const guint u = (at + n - 1 + k) % n;
+
+						q.c[k] = ring[u];
+						memcpy (q.b[k], where[u], sizeof where[u]);
+					}
+					if (q.c[0] != q.c[1] && q.c[1] != q.c[2] && q.c[0] != q.c[2])
+						g_array_append_val (next, q);
+					for (k = at; k + 1 < n; k++)
+					{
+						ring[k] = ring[k + 1];
+						memcpy (where[k], where[k + 1], sizeof where[k]);
+					}
+					n--;
+				}
+				{
+					Piece q;
+
+					q.of = p.of;
+					for (k = 0; k < 3; k++)
+					{
+						q.c[k] = ring[k];
+						memcpy (q.b[k], where[k], sizeof where[k]);
+					}
+					if (q.c[0] != q.c[1] && q.c[1] != q.c[2] && q.c[0] != q.c[2])
+						g_array_append_val (next, q);
+				}
 			}
 		}
+		g_array_unref (pieces);
+		pieces = next;
+		if (!any)
+			break;
 	}
 	self->n_points = points->len / 3;
-	self->n_tris = tris->len / 3;
+	self->n_tris = pieces->len;
+	self->tris = g_new (guint32, MAX (self->n_tris, 1) * 3);
+	for (i = 0; i < self->n_tris; i++)
+		memcpy (&self->tris[i * 3], g_array_index (pieces, Piece, i).c, 3 * sizeof (guint32));
+	g_array_unref (pieces);
 	self->rest = (gfloat *) (gpointer) g_array_free (points, FALSE);
 	self->origin = (Origin *) (gpointer) g_array_free (origins, FALSE);
-	self->tris = (guint32 *) (gpointer) g_array_free (tris, FALSE);
 }
 
 typedef struct
@@ -1927,7 +2027,8 @@ bead_at (LrgSurfaceDrops *self,
 
 static void
 step_film (LrgSurfaceDrops *self,
-           gdouble          dt)
+           gdouble          dt,
+           gdouble          whole)       /* of all steps in the first, else 0 */
 {
 	const guint n = self->n_wets;
 	guint       w;
@@ -1949,6 +2050,13 @@ step_film (LrgSurfaceDrops *self,
 
 		if (h <= 0.0)
 			continue;
+		/* fine dew stays where it is until its beads touch */
+		if (self->fog[i] >= 0.5f && h < 0.5 * TEAR)
+		{
+			if (whole > 0.0 && h > FOG_FULL * (0.5 + self->chance[i] / 4294967296.0) && roll (self) < 1.0 - exp (-2.0 * whole))
+				bead_at (self, i);
+			continue;
+		}
 		q = now_of (self, i);
 		for (k = 0; k < 3; k++)
 			g[k] = self->gravity[k] - q->a[k];
@@ -2022,9 +2130,6 @@ step_film (LrgSurfaceDrops *self,
 
 			if (to < 0 && back > 0.0)
 				rate = back / dt;
-			/* fine dew grows until the beads touch */
-			else if (self->fog[i] >= 0.5f && h > FOG_FULL * (0.5 + self->chance[i] / 4294967296.0))
-				rate = 2.0;
 			/* it hangs: Rayleigh and Taylor's waves, the fastest one */
 			if (on < 0.0)
 				rate = MAX (rate, 3.0 * self->rho * self->rho * on * on * h * h * h / (12.0 * self->sigma * self->eta));
@@ -2191,6 +2296,7 @@ settle_dew (LrgSurfaceDrops *self,
 			{
 				wet (self, i, h * self->area[i], 0.0, 1.0f);
 				self->added += h * self->area[i];
+				self->dewed += h * self->area[i];
 			}
 	}
 }
@@ -2488,6 +2594,16 @@ drop_dead (LrgSurfaceDrops *self)
 	}
 }
 
+static gboolean
+same_pose (const LrgSurfaceDrops *self,
+           const Pose            *a,
+           const Pose            *b)
+{
+	return memcmp (a->matrix, b->matrix, sizeof a->matrix) == 0 && a->n_bones == b->n_bones && a->posed == b->posed &&
+	       (a->n_bones == 0 || memcmp (a->bones, b->bones, sizeof (gfloat) * 16 * a->n_bones) == 0) &&
+	       (!a->posed || memcmp (a->positions, b->positions, sizeof (gfloat) * 3 * self->n_vertices) == 0);
+}
+
 void
 lrg_surface_drops_advance (LrgSurfaceDrops *self,
                            gdouble          dt)
@@ -2501,12 +2617,20 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 	if (!(dt > 0.0) || !isfinite (dt))
 		return;
 	dt = CLAMP (dt, 1e-6, 0.5);
-	new_pose (self);
-	self->times[0] = dt;
-	if (self->jumped)
 	{
-		self->n_poses = 1;
-		self->jumped = FALSE;
+		const guint32 before = self->fresh_pose ? 0 : self->pose_round;
+
+		new_pose (self);
+		self->times[0] = dt;
+		self->still = same_pose (self, &self->poses[0], &self->poses[1]) ? self->still + 1 : 0;
+		/* what stands still is where it was, and without speed */
+		if (self->still >= POSES && before > 0 && !self->jumped)
+			self->pose_round = before;
+		if (self->jumped)
+		{
+			self->n_poses = 1;
+			self->jumped = FALSE;
+		}
 	}
 	bathe (self);
 	settle_dew (self, dt);
@@ -2560,7 +2684,7 @@ lrg_surface_drops_advance (LrgSurfaceDrops *self,
 			/* those at rest once a frame */
 			if (!self->drops[i].dead && (s == 0 || self->drops[i].moves || self->drops[i].fresh))
 				step_drop (self, (gint) i, h);
-		step_film (self, h);
+		step_film (self, h, s == 0 ? dt : 0.0);
 	}
 	drink_and_dry (self, dt);
 	fly (self, dt);
@@ -2933,7 +3057,8 @@ lrg_surface_drops_set_matrix (LrgSurfaceDrops *self,
 {
 	g_return_if_fail (LRG_IS_SURFACE_DROPS (self));
 	g_return_if_fail (matrix != NULL);
-	if (!is_sane (matrix, 16))
+	/* nothing new keeps what is known of the points */
+	if (!is_sane (matrix, 16) || memcmp (self->poses[0].matrix, matrix, sizeof self->poses[0].matrix) == 0)
 		return;
 	new_pose (self);
 	memcpy (self->poses[0].matrix, matrix, sizeof self->poses[0].matrix);
@@ -2948,6 +3073,9 @@ lrg_surface_drops_set_skin (LrgSurfaceDrops *self,
 
 	g_return_if_fail (LRG_IS_SURFACE_DROPS (self));
 	if (palette != NULL && (n_bones > 4096 || !is_sane (palette, n_bones * 16)))
+		return;
+	p = &self->poses[0];
+	if (p->n_bones == (palette != NULL ? n_bones : 0) && (p->n_bones == 0 || memcmp (p->bones, palette, sizeof (gfloat) * 16 * n_bones) == 0))
 		return;
 	new_pose (self);
 	p = &self->poses[0];
@@ -2969,6 +3097,9 @@ lrg_surface_drops_set_positions (LrgSurfaceDrops *self,
 	g_return_val_if_fail (LRG_IS_SURFACE_DROPS (self), FALSE);
 	if (positions != NULL && (n_vertices != self->n_vertices || !is_sane (positions, n_vertices * 3)))
 		return FALSE;
+	p = &self->poses[0];
+	if (p->posed == (positions != NULL) && (positions == NULL || memcmp (p->positions, positions, sizeof (gfloat) * 3 * n_vertices) == 0))
+		return TRUE;
 	new_pose (self);
 	p = &self->poses[0];
 	p->posed = positions != NULL;
@@ -3313,6 +3444,7 @@ lrg_surface_drops_get_totals (LrgSurfaceDrops       *self,
 	g_return_if_fail (out != NULL);
 	memset (out, 0, sizeof *out);
 	out->added = self->added;
+	out->dew = self->dewed;
 	out->drunk = self->drunk;
 	out->dried = self->dried;
 	out->left = self->left;
@@ -3500,6 +3632,7 @@ pass_state (LrgSurfaceDrops *self,
 	PASS (self->dew);
 	PASS (self->bath);
 	PASS (self->added);
+	PASS (self->dewed);
 	PASS (self->drunk);
 	PASS (self->dried);
 	PASS (self->left);
@@ -3600,7 +3733,7 @@ dry_off (LrgSurfaceDrops *self)
 	memset (self->fog, 0, sizeof (gfloat) * self->n_points);
 	memset (self->wet, 0, self->n_points);
 	memset (self->grid, 0xff, sizeof (gint32) * GRID);
-	self->added = self->drunk = self->dried = self->left = 0.0;
+	self->added = self->dewed = self->drunk = self->dried = self->left = 0.0;
 }
 
 static gboolean

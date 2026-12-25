@@ -25,7 +25,7 @@
 #include "../air/lrg-air-share-private.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../core/lrg-math3d.h"
-#include "../graphics/lrg-depth-prepass-private.h"
+#include "../graphics/lrg-scene-copy-private.h"
 #include "../graphics/lrg-glsl-private.h"
 #include "../graphics/lrg-light-set-private.h"
 #include "../lighting/lrg-environment-glsl-private.h"
@@ -33,9 +33,7 @@
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
 
-#define GL_COLOR_BIT        (0x00004000)
 #define GL_FRAMEBUFFER_BIND (0x8D40)
-#define GL_TEXTURE_2D_ENUM  (0x0DE1)
 
 static const gchar ball_vs[] =
 	LRG_GLSL_HEADER
@@ -421,11 +419,7 @@ struct _LrgLiquidRenderer
 	Target   sprays;
 	Target   tints;          /* made when there are several colours, */
 	Target   heats;          /* or something is hot */
-	guint    scene_fbo;
-	guint    scene;
-	guint    scene_depth;    /* of scene_fbo, in the format of the picture */
-	guint    depth_format;   /* 0: the driver's choice */
-	gboolean depth_told;     /* logged that there is no depth */
+	SceneCopy scene;
 	gboolean drawn;          /* the targets hold this frame's liquid */
 };
 
@@ -475,11 +469,7 @@ drop_targets (LrgLiquidRenderer *self)
 	target_free (&self->sprays);
 	target_free (&self->tints);
 	target_free (&self->heats);
-	if (self->scene_fbo != 0)
-		rlUnloadFramebuffer (self->scene_fbo);
-	if (self->scene != 0)
-		rlUnloadTexture (self->scene);
-	self->scene_fbo = self->scene = self->scene_depth = 0;
+	_lrg_scene_copy_free (&self->scene);
 	self->w = self->h = 0;
 	self->drawn = FALSE;
 }
@@ -487,12 +477,11 @@ drop_targets (LrgLiquidRenderer *self)
 static gboolean
 ensure_targets (LrgLiquidRenderer *self,
                 gint               w,
-                gint               h,
-                guint              depth_format)
+                gint               h)
 {
 	guint active;
 
-	if (self->w == w && self->h == h && self->depth_format == depth_format)
+	if (self->w == w && self->h == h)
 		return TRUE;
 	drop_targets (self);
 	active = rlGetActiveFramebuffer ();
@@ -505,16 +494,6 @@ ensure_targets (LrgLiquidRenderer *self,
 		rlBindFramebuffer (GL_FRAMEBUFFER_BIND, active);
 		return FALSE;
 	}
-	self->scene_fbo = rlLoadFramebuffer ();
-	self->scene = rlLoadTexture (NULL, w, h, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
-	rlTextureParameters (self->scene, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
-	rlTextureParameters (self->scene, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
-	rlTextureParameters (self->scene, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
-	rlTextureParameters (self->scene, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
-	rlFramebufferAttach (self->scene_fbo, self->scene, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
-	self->scene_depth = _lrg_depth_texture_new (depth_format, w, h);
-	rlFramebufferAttach (self->scene_fbo, self->scene_depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
-	self->depth_format = depth_format;
 	rlBindFramebuffer (GL_FRAMEBUFFER_BIND, active);
 	self->w = w;
 	self->h = h;
@@ -566,47 +545,6 @@ set_texture (Shader       shader,
 	rlEnableTexture (texture);
 	rlSetUniform (GetShaderLocation (shader, name), &unit, RL_SHADER_UNIFORM_SAMPLER2D, 1);
 	rlActiveTextureSlot (0);
-}
-
-typedef void (*CopyTexSubImage2DFn) (guint target, gint level, gint xoffset, gint yoffset, gint x, gint y, gint w, gint h);
-typedef guint (*GetErrorFn) (void);
-
-/* The picture so far, colour and depth, from @source.  OpenGL ES can only blit
- * depth, into the same format; a desktop driver may convert what cannot be
- * blitted.  Where both fail nothing is in front of the liquid. */
-static void
-take_scene (LrgLiquidRenderer *self,
-            guint              source)
-{
-	CopyTexSubImage2DFn copy = (CopyTexSubImage2DFn) rlGetProcAddress ("glCopyTexSubImage2D");
-	GetErrorFn          get_error = (GetErrorFn) rlGetProcAddress ("glGetError");
-	gboolean            done;
-	guint               i;
-
-	rlEnableFramebuffer (self->scene_fbo);
-	rlEnableDepthMask ();
-	rlClearScreenBuffers ();
-	rlBindFramebuffer (RL_READ_FRAMEBUFFER, source);
-	rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, self->scene_fbo);
-	rlBlitFramebuffer (0, 0, self->w, self->h, 0, 0, self->w, self->h, GL_COLOR_BIT);
-	done = self->depth_format != 0 && _lrg_depth_blit (source, self->scene_fbo, self->w, self->h);
-	if (!done && copy != NULL && get_error != NULL)
-	{
-		/* errors of earlier calls are not this one's */
-		for (i = 0; i < 16 && get_error () != 0; i++)
-			;
-		rlBindFramebuffer (RL_READ_FRAMEBUFFER, source);
-		rlActiveTextureSlot (0);
-		rlEnableTexture (self->scene_depth);
-		copy (GL_TEXTURE_2D_ENUM, 0, 0, 0, 0, 0, self->w, self->h);
-		rlDisableTexture ();
-		done = get_error () == 0;
-	}
-	if (!done && !self->depth_told)
-	{
-		self->depth_told = TRUE;
-		g_message ("LrgLiquidRenderer: this driver does not copy the depth of the picture (format 0x%x)", self->depth_format);
-	}
 }
 
 /* The particles as vertices, one an instance; their number. */
@@ -767,7 +705,7 @@ draw_balls (LrgLiquidRenderer  *self,
 	SetShaderValue (shader, GetShaderLocation (shader, "shiny"), shiny, SHADER_UNIFORM_VEC4);
 	SetShaderValue (shader, GetShaderLocation (shader, "loaded"), &loaded, SHADER_UNIFORM_INT);
 	rlEnableShader (shader.id);
-	set_texture (shader, "sceneDepth", self->scene_depth, 1);
+	set_texture (shader, "sceneDepth", self->scene.depth, 1);
 	rlEnableVertexArray (self->vao);
 	rlDrawVertexArrayInstanced (0, 6, (gint) n);
 	rlDisableVertexArray ();
@@ -833,8 +771,8 @@ shade (LrgLiquidRenderer  *self,
 	set_texture (shader, "depths", self->balls.color, 1);
 	set_texture (shader, "amounts", self->amounts.color, 2);
 	set_texture (shader, "sprays", self->sprays.color, 3);
-	set_texture (shader, "sceneTex", self->scene, 4);
-	set_texture (shader, "sceneDepth", self->scene_depth, 5);
+	set_texture (shader, "sceneTex", self->scene.color, 4);
+	set_texture (shader, "sceneDepth", self->scene.depth, 5);
 	{
 		const gfloat looks[2] = { self->tints.fbo != 0 && self->colorful ? 1.0f : 0.0f, self->heats.fbo != 0 && self->glowing ? 1.0f : 0.0f };
 
@@ -940,7 +878,6 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 	gfloat       radius;
 	gfloat       scale;
 	guint        source;
-	guint        format;
 	guint        n;
 	gboolean     metal;
 	gint         w;
@@ -956,9 +893,8 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 	w = rlGetFramebufferWidth ();
 	h = rlGetFramebufferHeight ();
 	source = rlGetActiveFramebuffer ();
-	format = _lrg_depth_format_of (source);
 	rlBindFramebuffer (GL_FRAMEBUFFER_BIND, source);
-	if (w <= 0 || h <= 0 || !ensure_targets (self, w, h, format))
+	if (w <= 0 || h <= 0 || !ensure_targets (self, w, h))
 		return FALSE;
 	n = bind_particles (self, particles);
 	if (n == 0)
@@ -968,7 +904,8 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 	/* so that all balls together are as thick as the liquid is */
 	scale = cell * cell * cell / LRG_LIQUID_PARTICLES_PER_CELL / (4.0f / 3.0f * (gfloat) G_PI * radius * radius * radius);
 
-	take_scene (self, source);
+	if (!_lrg_scene_copy_take (&self->scene, source, w, h))
+		return FALSE;
 
 	rlDisableBackfaceCulling ();
 	rlClearColor (0, 0, 0, 0);

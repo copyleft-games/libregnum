@@ -682,6 +682,8 @@
 #include "liquid/lrg-liquid-bubbles-component.h"
 #include "substance/lrg-sessile.h"
 #include "substance/lrg-surface-drops.h"
+#include "substance/lrg-surface-drops-renderer.h"
+#include "substance/lrg-surface-drops-component.h"
 #include "bond/lrg-volatility.h"
 #include "bond/lrg-bond.h"
 #include "bond/lrg-bond-component.h"
