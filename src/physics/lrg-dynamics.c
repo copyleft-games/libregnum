@@ -68,6 +68,14 @@ typedef enum {
 	DYN_SHAPE_GENERIC = 4
 } DynShape;
 
+/* what a constraint holds within a body */
+typedef struct
+{
+	guint64 who;
+	gfloat  mass;
+	gfloat  place[3];                     /* in the frame of the body */
+} DynRider;
+
 typedef struct
 {
 	LrgSolverBody        sb;              /* centre-of-mass pose, velocities, inverse mass */
@@ -110,6 +118,7 @@ typedef struct
 	guint64              user_data;
 	guint                proxy;
 	GArray              *debug_mesh;
+	GArray              *riders;         /* DynRider; NULL for nearly all */
 } DynBody;
 
 typedef enum {
@@ -1071,6 +1080,7 @@ release_body (LrgDynamicsWorld *self,
 	if (body->debug_mesh != NULL)
 		g_array_unref (body->debug_mesh);
 	body->debug_mesh = NULL;
+	g_clear_pointer (&body->riders, g_array_unref);
 	drop_proxy (self, body);
 }
 
@@ -8143,7 +8153,61 @@ lrg_dyn_world_view_body (LrgDynamicsWorld *self,
 	out->damping[0] = body->linear_damping;
 	out->damping[1] = body->angular_damping;
 	out->sleeping = body->sleeping;
+	out->riding = 0.0f;
+	out->ride_arm[0] = out->ride_arm[1] = out->ride_arm[2] = 0.0f;
+	if (G_UNLIKELY (body->riders != NULL))
+	{
+		gfloat place[3] = { 0.0f, 0.0f, 0.0f };
+		guint  i;
+
+		for (i = 0; i < body->riders->len; i++)
+		{
+			const DynRider *r = &g_array_index (body->riders, DynRider, i);
+
+			out->riding += r->mass;
+			for (k = 0; k < 3u; k++)
+				place[k] += r->mass * (r->place[k] - body->sb.com_local[k]);
+		}
+		if (out->riding > 0.0f)
+		{
+			for (k = 0; k < 3u; k++)
+				place[k] /= out->riding;
+			lrg_dyn_quat_rotate (body->sb.orientation, place, out->ride_arm);
+		}
+	}
 	return TRUE;
+}
+
+void
+lrg_dyn_world_set_riding (LrgDynamicsWorld *self,
+                          guint             body_id,
+                          guint64           who,
+                          gfloat            mass,
+                          const gfloat     *place)
+{
+	DynBody *body = alive_known (self, body_id, NULL);
+	DynRider rider;
+	guint    i;
+
+	if (body == NULL)
+		return;
+	for (i = 0; body->riders != NULL && i < body->riders->len; i++)
+		if (g_array_index (body->riders, DynRider, i).who == who)
+		{
+			g_array_remove_index (body->riders, i);
+			break;
+		}
+	if (mass > 0.0f && finite1 (mass) && finite3 (place))
+	{
+		if (body->riders == NULL)
+			body->riders = g_array_new (FALSE, FALSE, sizeof (DynRider));
+		rider.who = who;
+		rider.mass = mass;
+		copy3 (rider.place, place);
+		g_array_append_val (body->riders, rider);
+	}
+	else if (body->riders != NULL && body->riders->len == 0)
+		g_clear_pointer (&body->riders, g_array_unref);
 }
 
 void

@@ -64,6 +64,17 @@ struct _LrgFilling
 
 G_DEFINE_FINAL_TYPE (LrgFilling, lrg_filling, LRG_TYPE_PHYSICS_CONSTRAINT)
 
+/* tells the world what hangs in the body and where */
+static void
+ride (LrgFilling *self,
+      guint       body,
+      gdouble     mass)
+{
+	const gfloat place[3] = { (gfloat) self->center[0], (gfloat) self->center[1], (gfloat) self->center[2] };
+
+	lrg_dyn_world_set_riding (self->world, body, (guint64) (guintptr) self, (gfloat) mass, place);
+}
+
 /* looks where it lies for @down; FALSE when there is nothing */
 static gboolean
 look (LrgFilling *self)
@@ -344,6 +355,7 @@ lrg_filling_post_solve (LrgPhysicsConstraint *constraint,
 		for (k = 0; k < 3; k++)
 			self->down[k] /= sqrt (n);
 		look (self);
+		ride (self, a->id, self->mass);
 		/* the axes may lie another way now */
 		for (k = 0; k < 3; k++)
 		{
@@ -462,7 +474,10 @@ drop_filling (LrgWeightLink *self,
               guint          index)
 {
 	if (self->world != NULL)
+	{
+		ride (g_ptr_array_index (self->fillings, index), self->body, 0.0);
 		lrg_dynamics_world_remove_constraint (self->world, g_ptr_array_index (self->fillings, index));
+	}
 	g_ptr_array_remove_index (self->fillings, index);
 }
 
@@ -655,6 +670,7 @@ lrg_weight_link_update (LrgWeightLink         *self,
 		filling->kind = way;
 		filling->grip = tan (MIN (rest, 89.0) * G_PI / 180.0);
 		look (filling);
+		ride (filling, self->body, filling->mass);
 		/* the world does not see it in the mass of the body, so what sleeps has to
 		 * be told that it is fuller or emptier now */
 		if (fabs (filling->mass - filling->told) > 1e-3 * filling->told)

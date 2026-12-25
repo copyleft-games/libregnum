@@ -242,6 +242,7 @@ test-weight-bodies /weight-bodies/bounce
 test-weight-bodies /weight-bodies/slope
 test-weight-bodies /weight-bodies/balls
 test-weight-bodies /weight-bodies/depth
+test-weight-bodies /weight-bodies/elsewhere
 test-weight-level /weight-level/file
 test-weight-level /weight-level/handling
 test-weight-level /weight-level/shelf

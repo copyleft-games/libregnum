@@ -745,6 +745,142 @@ test_depth (void)
 	g_assert_true (isnan (lrg_touch_side_get_depth (&foam, 1.0, 0.0, 1.0)));
 }
 
+/* floating, falling through air, a door and a wardrobe: others take the same mass */
+static void
+test_elsewhere (void)
+{
+	/* a hollow steel box with sand in it, in water */
+	{
+		g_autoptr(LrgDynamicsWorld) world = new_world (G);
+		g_autoptr(LrgBuoyancy)      sea = lrg_buoyancy_new (world);
+		g_autoptr(LrgLiquid)        water = lrg_liquid_new_preset ("water");
+		const gfloat                low[3] = { -500, -300, -500 }, high[3] = { 500, 0, 500 };
+		g_autoptr(LrgLiquidBasin)   basin = lrg_liquid_basin_new (water, low, high);
+		g_autoptr(LrgPhysicsShape)  box = lrg_physics_shape_new_box (1.0f, 0.4f, 1.0f);
+		g_autoptr(LrgWeight)        w = lrg_weight_new_simple (box, "steel 5 mm", NULL);
+		const guint                 body = add_body (world, box, LRG_DYNAMICS_BODY_DYNAMIC, 0, 0.1f, 0);
+		g_autoptr(LrgWeightLink)    link = NULL;
+		LrgMass                     m;
+		gfloat                      p[3];
+		guint                       i;
+
+		lrg_buoyancy_add_field (sea, LRG_LIQUID_FIELD (basin));
+		lrg_weight_set_filling (w, 0, "sand", 0.15, LRG_WEIGHT_FILLING_LOOSE);
+		link = lrg_weight_link_new (w, world, body);
+		lrg_weight_get_mass (w, &m);
+		for (i = 0; i < 240 * 40; i++)
+			lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+		lrg_dynamics_world_get_position (world, body, p, NULL);
+		physics_check ("weight", "Draft of a steel pontoon with sand that moves in it", "Archimedes", "m", m.mass / (998.2 * 4.0), 0.4 - p[1], 0.005);
+		(void) link;
+	}
+	/* a card of cardboard and one of steel, flat on, in still air */
+	{
+		static const gchar *const of[2] = { "balsa", "steel" };
+		guint                     n;
+
+		for (n = 0; n < 2; n++)
+		{
+			g_autoptr(LrgDynamicsWorld) world = new_world (G);
+			g_autoptr(LrgPhysicsShape)  card = lrg_physics_shape_new_box (0.05f, 0.0005f, 0.05f);
+			g_autoptr(LrgWeight)        w = lrg_weight_new_simple (card, of[n], NULL);
+			const guint                 body = add_body (world, card, LRG_DYNAMICS_BODY_DYNAMIC, 0, 0, 0);
+			g_autoptr(LrgWeightLink)    link = lrg_weight_link_new (w, world, body);
+			const gfloat                fast[3] = { 0, 10.0f, 0 };
+			gfloat                      f[3], torque[3], v[3] = { 0, 0, 0 };
+			guint                       i;
+
+			lrg_air_drag_on_shape (card, 1.204f, fast, NULL, 0.0f, f, torque);
+			for (i = 0; i < 240 * 8; i++)
+			{
+				gfloat wind[3], push[3];
+
+				lrg_dynamics_world_get_linear_velocity (world, body, v, NULL);
+				wind[0] = wind[2] = 0;
+				wind[1] = -v[1];
+				lrg_air_drag_on_shape (card, 1.204f, wind, NULL, 0.0f, push, torque);
+				lrg_dynamics_world_apply_force (world, body, push, NULL);
+				lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+			}
+			/* its drag at 10 m/s is known; it goes with the square of the speed */
+			physics_check ("weight", physics_words ("A card of %s, 1 mm thick, floats down at", of[n]), "drag equals weight", "m/s",
+			               10.0 * sqrt (lrg_dynamics_world_get_mass (world, body) * G / f[1]), -v[1], 0.05 * -v[1]);
+			(void) link;
+		}
+	}
+	/* a door of oak veneer over honeycomb, pushed at its handle */
+	{
+		g_autoptr(LrgDynamicsWorld) world = new_world (G);
+		g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_box (0.43f, 0.99f, 0.02f);
+		g_autoptr(LrgWeight)        w = lrg_weight_new_simple (shape, "oak 3 mm, honeycomb", NULL);
+		const guint                 door = add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0.43f, 1.0f, 0);
+		g_autoptr(LrgWeightLink)    link = lrg_weight_link_new (w, world, door);
+		const gfloat                post[3] = { 0, 1.0f, 0 }, up[3] = { 0, 1, 0 };
+		const gdouble               edge[3] = { -0.43, 0, 0 }, axis[3] = { 0, 1, 0 };
+		g_autoptr(LrgJoint)         hinge = lrg_joint_new_hinge (world, door, LRG_DYNAMICS_WORLD_BODY, post, up, NULL);
+		LrgMass                     m;
+		gfloat                      turn[3];
+		guint                       i;
+
+		lrg_dynamics_world_add_constraint (world, LRG_PHYSICS_CONSTRAINT (hinge), NULL, NULL);
+		lrg_weight_get_mass (w, &m);
+		for (i = 0; i < 60; i++)
+		{
+			const gfloat torque[3] = { 0, 4.0f, 0 };
+
+			lrg_dynamics_world_apply_torque (world, door, torque, NULL);
+			lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+		}
+		lrg_dynamics_world_get_angular_velocity (world, door, turn, NULL);
+		physics_check ("weight", "Door on its hinges after 4 N m for 1/4 s", "M t / I, I about the hinges", "rad/s", 4.0 * 0.25 / lrg_mass_get_inertia_about (&m, edge, axis),
+		               fabs (turn[1]), 0.01);
+		(void) link;
+	}
+	/* a wardrobe pushed at 1.5 m falls just above the push LrgHandling tells */
+	{
+		guint n;
+
+		for (n = 0; n < 2; n++)
+		{
+			g_autoptr(LrgDynamicsWorld) world = new_world (G);
+			g_autoptr(LrgPhysicsShape)  floor = lrg_physics_shape_new_box (10, 0.5f, 10);
+			g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_box (0.3f, 0.9f, 0.4f);
+			g_autoptr(LrgWeight)        w = lrg_weight_new_simple (shape, "oak 18 mm", NULL);
+			const guint                 ground = add_body (world, floor, LRG_DYNAMICS_BODY_STATIC, 0, -0.5f, 0);
+			const guint                 body = add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0, 0.9f, 0);
+			g_autoptr(LrgWeightLink)    link = lrg_weight_link_new (w, world, body);
+			const gdouble               low[3] = { -0.3, -0.9, -0.4 }, high[3] = { 0.3, 0.9, 0.4 }, way[3] = { 1, 0, 0 };
+			LrgHandling                 h;
+			LrgMass                     m;
+			gfloat                      q[4];
+			guint                       i;
+
+			lrg_dynamics_world_set_body_material (world, ground, 0.6f, 0, NULL);
+			lrg_dynamics_world_set_body_material (world, body, 0.6f, 0, NULL);
+			lrg_weight_get_mass (w, &m);
+			lrg_handling_init (&h, &m, low, high, way, 1.5, 0.6, 0.6, G);
+			g_assert_true (h.tips);
+			for (i = 0; i < 240 * 6; i++)
+			{
+				gfloat       p[3];
+				const gfloat push[3] = { (gfloat) (h.tip * (n == 0 ? 0.95 : 1.05)), 0, 0 };
+
+				lrg_dynamics_world_get_position (world, body, p, NULL);
+				p[1] += 0.6f;
+				lrg_dynamics_world_wake_body (world, body, NULL);
+				lrg_dynamics_world_apply_force_at_point (world, body, push, p, NULL);
+				lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+			}
+			lrg_dynamics_world_get_orientation (world, body, q, NULL);
+			if (n == 0)
+				g_assert_cmpfloat (fabsf (q[2]), <, 0.02f);
+			else
+				g_assert_cmpfloat (fabsf (q[2]), >, 0.3f);
+			(void) link;
+		}
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -761,5 +897,6 @@ main (int   argc,
 	g_test_add_func ("/weight-bodies/slope", test_slope);
 	g_test_add_func ("/weight-bodies/balls", test_balls);
 	g_test_add_func ("/weight-bodies/depth", test_depth);
+	g_test_add_func ("/weight-bodies/elsewhere", test_elsewhere);
 	return g_test_run ();
 }

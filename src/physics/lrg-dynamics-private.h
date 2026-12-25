@@ -241,12 +241,22 @@ typedef struct
 	gfloat   torque[3];
 	gfloat   damping[2];      /* linear and angular, 1/s */
 	gboolean sleeping;
+	gfloat   riding;          /* kg that a constraint holds in it (a filling), not in mass */
+	gfloat   ride_arm[3];     /* where they are, from com, in the world */
 } LrgDynBodyView;
 
 /* FALSE for a body that does not move by itself. */
 G_GNUC_INTERNAL gboolean lrg_dyn_world_view_body (LrgDynamicsWorld *self,
                                                   guint             body_id,
                                                   LrgDynBodyView   *out);
+
+/* Says what moves inside a body and hangs on it by a constraint, so that whoever
+ * works out how it will move counts it; 0 kg for nothing. */
+G_GNUC_INTERNAL void     lrg_dyn_world_set_riding (LrgDynamicsWorld *self,
+                                                   guint             body_id,
+                                                   guint64           who,
+                                                   gfloat            mass,
+                                                   const gfloat     *place);
 
 /* The acceleration that everything falls with. */
 G_GNUC_INTERNAL void     lrg_dyn_world_get_gravity (LrgDynamicsWorld *self,
