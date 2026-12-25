@@ -558,6 +558,7 @@ lrg_soft_body_new (const LrgStuff *stuff,
 	self->v = g_new0 (gdouble, 3 * self->n);
 	self->v1 = g_new0 (gdouble, 3 * self->n);
 	self->vh = g_new0 (gdouble, 3 * self->n);
+	self->still = g_new0 (gdouble, 3 * self->n);
 	self->g = g_new0 (gdouble, 3 * self->n);
 	self->gas_way = g_new0 (gdouble, 3 * self->n);
 	self->block = g_new0 (gdouble, 9 * self->n);
@@ -1209,14 +1210,14 @@ body_load (LrgSoftThing   *thing,
 	g_autofree gfloat  *strained = g_new (gfloat, 48 * self->n_cells);
 	g_autoptr(GArray)   frames = g_array_new (FALSE, FALSE, sizeof (SoftFrame));
 	gdouble             own[6];
-	guint               n_frames, quiet, i, k;
+	guint               n_frames, i, k;
 	guint8              flags;
 
 	if (lrg_state_buffer_get_remaining (buffer) < 21u || lrg_state_buffer_read_uint32 (buffer) != 2u || lrg_state_buffer_read_uint32 (buffer) != self->n ||
 	    lrg_state_buffer_read_uint32 (buffer) != self->n_cells)
 		return FALSE;
 	n_frames = lrg_state_buffer_read_uint32 (buffer);
-	quiet = lrg_state_buffer_read_uint32 (buffer);
+	(void) lrg_state_buffer_read_uint32 (buffer);
 	flags = lrg_state_buffer_read_uint8 (buffer);
 	if (n_frames > MOST_FRAMES || !_lrg_soft_read (buffer, own, G_N_ELEMENTS (own)) || !_lrg_soft_read (buffer, corners, 15 * self->n) ||
 	    !_lrg_soft_read (buffer, cells, 10 * self->n_cells))
@@ -1264,7 +1265,7 @@ body_load (LrgSoftThing   *thing,
 	self->gas = own[3];
 	self->pace = own[4];
 	self->h = own[5];
-	self->quiet = quiet;
+	self->quiet = 0;
 	self->fresh = (flags & 1u) != 0;
 	self->asleep = (flags & 2u) != 0;
 	memcpy (self->x, corners, 3 * self->n * sizeof (gdouble));
@@ -1319,6 +1320,7 @@ lrg_soft_body_finalize (GObject *object)
 	g_free (self->v1);
 	g_free (self->xs);
 	g_free (self->vh);
+	g_free (self->still);
 	g_free (self->mass);
 	g_free (self->held);
 	g_free (self->held_at);

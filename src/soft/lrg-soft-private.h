@@ -385,6 +385,7 @@ struct _LrgSoftRods
 	gdouble  *force;         /* N/m */
 	gdouble  *air;           /* wind, m/s */
 	gdouble  *drags;         /* N s/m across, along */
+	gdouble  *still;         /* where it was when it began to be quiet */
 
 	/* by the piece after a node */
 	gdouble  *length;
@@ -401,6 +402,7 @@ struct _LrgSoftRods
 	gdouble  *f;             /* 36: factors of the first */
 	gdouble  *l;             /* 36: of the second */
 	gdouble  *g;             /* 6 */
+	gdouble  *move;          /* 6: where to, while it is moved */
 
 	gfloat   *out_x, *out_v, *out_q, *out_r;
 	gboolean  told;          /* those are up to date */
@@ -449,7 +451,8 @@ G_GNUC_INTERNAL void     _lrg_soft_strand_port_back (const LrgSoftRods *self,
                                                      gdouble          *out);
 G_GNUC_INTERNAL gdouble  _lrg_soft_strand_move      (LrgSoftRods      *self,
                                                      SoftStrand       *strand,
-                                                     const gdouble    *by);
+                                                     const gdouble    *by,
+                                                     const SoftStep   *step);
 /* held ends go where their bodies are */
 G_GNUC_INTERNAL void     _lrg_soft_strand_follow    (LrgSoftRods      *self,
                                                      SoftStrand       *strand,
@@ -477,7 +480,8 @@ _lrg_soft_strand_free (const SoftStrand *strand,
 
 /* ==== soft bodies ==== */
 
-#define SOFT_NO_FRAME (G_MAXUINT)
+#define SOFT_NO_FRAME  (G_MAXUINT)
+#define SOFT_CUBE_MOST (128u)
 
 struct _LrgSoftBody
 {
@@ -490,6 +494,7 @@ struct _LrgSoftBody
 	guint    *cells;         /* eight corners for each: x fastest, then y, then z */
 	gdouble  *rest;          /* 3 for each corner */
 	gdouble  *x, *v, *x1, *v1, *xs, *vh;
+	gdouble  *still;         /* where it was when it began to be quiet */
 	gdouble  *mass;
 	guint    *held;          /* by which frame, SOFT_NO_FRAME */
 	gdouble  *held_at;       /* where in it */
@@ -505,7 +510,12 @@ struct _LrgSoftBody
 	gdouble  *set;           /* six: strain that stayed; xx yy zz yz zx xy */
 	gfloat   *swell;         /* 24: dJ/dx */
 	gfloat   *firm;          /* what multiplies swell swell^T */
-	gfloat    cube[576];     /* of one cell of stiffness 1 and size 1, less its even swelling */
+	/* of one cell of stiffness 1 and size 1, less its even swelling: the few numbers that are
+	 * not 0 when the corners are put as sums and differences along x, y and z */
+	gfloat    cube[SOFT_CUBE_MOST];
+	guint8    cube_at[2 * SOFT_CUBE_MOST];     /* row and column */
+	guint     n_cube;
+	gfloat    corner[2];     /* and of the block of one corner: along itself, and between two ways */
 	gdouble   lame;          /* Pa, of even swelling */
 
 	/* the mesh */
@@ -662,6 +672,7 @@ typedef struct
 	gdouble  force[3];       /* N on a */
 	gdouble  h[9];           /* its matrix */
 	gdouble  now[3];         /* normal in the world */
+	gdouble  arms[2][3];     /* from what turns to where it touches, for each side */
 } SoftTouch;
 
 /* the frames are where they were to go; what snapped is cut */

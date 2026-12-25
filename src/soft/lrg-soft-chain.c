@@ -471,7 +471,8 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 		gdouble       *da = self->d + 36 * i, *db = da + 36, *e = self->e + 36 * (i + 1u);
 		Piece          p;
 		gdouble        s[6], pull[3], bend[3], arm[3], axis[3], twist[3];
-		gdouble        a[9], ad[9], dad[9], w[9], rs[9];
+		gdouble        a[9], m[2][9], am[2][9], mam[3][9], w[9], rs[9];
+		guint          n;
 		gdouble        spread, tight, stay, t[3], size;
 
 		look_at_piece (self->x + 3 * i, self->q + 4 * i, self->x + 3 * i + 3, self->q + 4 * i + 4, l, &p);
@@ -511,18 +512,37 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 				a[3 * k + j] = a[3 * j + k] = stay * (p.turn[3 * k] * c[0] * p.turn[3 * j] + p.turn[3 * k + 1] * c[1] * p.turn[3 * j + 1] + p.turn[3 * k + 2] * c[2] * p.turn[3 * j + 2]);
 				w[3 * k + j] = w[3 * j + k] = stay * (rs[3 * k] * c[3] * rs[3 * j] + rs[3 * k + 1] * c[4] * rs[3 * j + 1] + rs[3 * k + 2] * c[5] * rs[3 * j + 2]);
 			}
-		/* A [d], where [d] v = d x v; and [d]^T A [d] */
-		for (k = 0; k < 3; k++)
+		/* what the turns of its two nodes do to it: M v = d x tm, one for each node, and
+		 * A M.  The small part with the tangent is not small beside bending: a piece is ten
+		 * thousand times as stiff along itself. */
+		for (n = 0; n < 2; n++)
 		{
-			ad[3 * k] = a[3 * k + 1] * p.d[2] - a[3 * k + 2] * p.d[1];
-			ad[3 * k + 1] = a[3 * k + 2] * p.d[0] - a[3 * k] * p.d[2];
-			ad[3 * k + 2] = a[3 * k] * p.d[1] - a[3 * k + 1] * p.d[0];
+			const gdouble t0 = (n == 0 ? 0.5 : -0.5) * tan (0.25 * p.angle);
+
+			for (j = 0; j < 3; j++)
+			{
+				gdouble one[3] = { 0.0, 0.0, 0.0 }, half[3], way[3];
+
+				one[j] = 1.0;
+				soft_cross (axis, one, half);
+				for (k = 0; k < 3; k++)
+					half[k] = 0.5 * one[k] + t0 * half[k];
+				soft_cross (p.d, half, way);
+				for (k = 0; k < 3; k++)
+					m[n][3 * k + j] = way[k];
+			}
+			for (k = 0; k < 3; k++)
+				for (j = 0; j < 3; j++)
+					am[n][3 * k + j] = a[3 * k] * m[n][j] + a[3 * k + 1] * m[n][3 + j] + a[3 * k + 2] * m[n][6 + j];
 		}
-		for (k = 0; k < 3; k++)
+		for (n = 0; n < 3; n++)
 		{
-			dad[k] = ad[3 + k] * p.d[2] - ad[6 + k] * p.d[1];
-			dad[3 + k] = ad[6 + k] * p.d[0] - ad[k] * p.d[2];
-			dad[6 + k] = ad[k] * p.d[1] - ad[3 + k] * p.d[0];
+			/* the first, the second, and the second with the first */
+			const gdouble *one = m[n == 0 ? 0 : 1], *other = am[n == 1 ? 1 : 0];
+
+			for (k = 0; k < 3; k++)
+				for (j = 0; j < 3; j++)
+					mam[n][3 * k + j] = one[k] * other[j] + one[3 + k] * other[3 + j] + one[6 + k] * other[6 + j];
 		}
 		/* a strand that is pulled is stiff across: the part of the true matrix that is
 		 * positive; what presses is left out */
@@ -535,15 +555,15 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 		add_block (da, 0, 0, a, 1.0 / l);
 		add_block (db, 0, 0, a, 1.0 / l);
 		add_block (e, 0, 0, a, -1.0 / l);
-		add_block (da, 0, 3, ad, -0.5);
-		add_block_turned (da, 3, 0, ad, -0.5);
-		add_block (db, 0, 3, ad, 0.5);
-		add_block_turned (db, 3, 0, ad, 0.5);
-		add_block (e, 0, 3, ad, 0.5);             /* place of the second, turn of the first */
-		add_block_turned (e, 3, 0, ad, -0.5);     /* turn of the second, place of the first */
-		add_block (da, 3, 3, dad, 0.25 * l);
-		add_block (db, 3, 3, dad, 0.25 * l);
-		add_block (e, 3, 3, dad, 0.25 * l);
+		add_block (da, 0, 3, am[0], -1.0);
+		add_block_turned (da, 3, 0, am[0], -1.0);
+		add_block (db, 0, 3, am[1], 1.0);
+		add_block_turned (db, 3, 0, am[1], 1.0);
+		add_block (e, 0, 3, am[0], 1.0);            /* place of the second, turn of the first */
+		add_block_turned (e, 3, 0, am[1], -1.0);    /* turn of the second, place of the first */
+		add_block (da, 3, 3, mam[0], l);
+		add_block (db, 3, 3, mam[1], l);
+		add_block (e, 3, 3, mam[2], l);
 		add_block (da, 3, 3, w, 1.0 / l);
 		add_block (db, 3, 3, w, 1.0 / l);
 		add_block (e, 3, 3, w, -1.0 / l);
@@ -887,36 +907,131 @@ _lrg_soft_strand_port_back (const LrgSoftRods *self,
 	}
 }
 
+/* The solution is a linear one.  Taken as it is, each piece that turns would get longer by
+ * the square of that, and a hair is ten thousand times as stiff along itself as across: it
+ * would fly apart.  So nodes turn as they are told, each piece is stretched as the solution
+ * has it, and the strand is put together again from those, from the end that is held.  With
+ * both held, what is missing at the other end is spread over its length. */
 gdouble
-_lrg_soft_strand_move (LrgSoftRods   *self,
-                       SoftStrand    *strand,
-                       const gdouble *by)
+_lrg_soft_strand_move (LrgSoftRods    *self,
+                       SoftStrand     *strand,
+                       const gdouble  *by,
+                       const SoftStep *step)
 {
-	gdouble largest = 0.0;
-	guint   i, k;
+	const guint first = strand->first, last = strand->first + strand->n - 1u;
+	gdouble     largest = 0.0;
+	gdouble     mass = 0.0, length = 0.0, gone = 0.0;
+	gdouble     goal[2][3], miss[3] = { 0.0, 0.0, 0.0 };
+	gboolean    held[2];
+	guint       i, k, end;
 
-	for (i = 0; i < strand->n; i++)
+	/* where the nodes go by the solution, into the room of x* of the next step */
+	for (i = first; i <= last; i++)
 	{
-		const guint   at = strand->first + i;
-		const guint   own = _lrg_soft_strand_free (strand, i);
-		const gdouble l = self->length[i + 1u < strand->n ? at : at - 1u];
-		gdouble       turn[3];
-		gdouble       size;
+		const gdouble *d = by + 6 * (i - first);
+		const guint    own = _lrg_soft_strand_free (strand, i - first);
+		gdouble       *way = self->move + 6 * i;
 
-		if ((own & 1u) != 0)
-			for (k = 0; k < 3; k++)
-			{
-				self->x[3 * at + k] += by[6 * i + k];
-				largest = MAX (largest, fabs (by[6 * i + k]) / l);
-			}
-		if ((own & 2u) == 0)
+		for (k = 0; k < 6; k++)
+			way[k] = (own & (k < 3 ? 1u : 2u)) != 0 ? d[k] : 0.0;
+	}
+	for (end = 0; end < 2; end++)
+	{
+		const guint at = end == 0 ? first : last;
+		gdouble     q[4], turn[3];
+
+		held[end] = strand->hold[end].how != LRG_SOFT_HOLD_FREE;
+		if (!held[end])
 			continue;
-		/* no more than a radian at once: the linear picture ends there */
-		size = soft_length (by + 6 * i + 3);
-		largest = MAX (largest, size);
+		place_held (self, strand, end, step, goal[end], q);
 		for (k = 0; k < 3; k++)
-			turn[k] = by[6 * i + 3 + k] * (size > 1.0 ? 1.0 / size : 1.0);
-		soft_quat_turn (self->q + 4 * at, turn);
+			self->move[6 * at + k] = goal[end][k] - self->x[3 * at + k];
+		if (strand->hold[end].how == LRG_SOFT_HOLD_CLAMPED)
+		{
+			soft_quat_between (q, self->q + 4 * at, turn);
+			memcpy (self->move + 6 * at + 3, turn, sizeof turn);
+		}
+	}
+	/* how each piece is stretched then */
+	for (i = first; i < last; i++)
+	{
+		const gdouble *a = self->move + 6 * i, *b = a + 6;
+		Piece          p;
+		gdouble        turn[3], other[3], axis[3], twist[3], way[3], arm[3], change[3];
+		gdouble        tight;
+
+		look_at_piece (self->x + 3 * i, self->q + 4 * i, self->x + 3 * i + 3, self->q + 4 * i + 4, self->length[i], &p);
+		soft_matrix_apply (p.turn, p.axis, axis);
+		for (k = 0; k < 3; k++)
+			other[k] = b[3 + k] - a[3 + k];
+		soft_cross (axis, other, twist);
+		tight = 0.5 * tan (0.25 * p.angle);
+		for (k = 0; k < 3; k++)
+			turn[k] = 0.5 * (a[3 + k] + b[3 + k]) - tight * twist[k];
+		soft_cross (p.d, turn, arm);
+		for (k = 0; k < 3; k++)
+			way[k] = (b[k] - a[k]) / self->length[i] + arm[k];
+		soft_matrix_apply_back (p.turn, way, change);
+		for (k = 0; k < 3; k++)
+			self->stress[6 * i + k] = p.strain[k] + change[k];
+		length += self->length[i];
+	}
+	for (i = first; i <= last; i++)
+	{
+		gdouble *way = self->move + 6 * i;
+		gdouble  size = soft_length (way + 3), turn[3];
+
+		/* no more than a radian at once */
+		for (k = 0; k < 3; k++)
+			turn[k] = way[3 + k] * (size > 1.0 ? 1.0 / size : 1.0);
+		soft_quat_turn (self->q + 4 * i, turn);
+		largest = MAX (largest, size);
+		size = soft_length (way) / self->length[i < last ? i : i - 1u];
+		largest = MAX (largest, size);
+		/* the place by the solution itself */
+		for (k = 0; k < 3; k++)
+			way[k] += self->x[3 * i + k];
+	}
+	/* from one end to the other */
+	memcpy (self->x + 3 * (held[0] || !held[1] ? first : last), self->move + 6 * (held[0] || !held[1] ? first : last), 3 * sizeof (gdouble));
+	for (i = 0; i < strand->n - 1u; i++)
+	{
+		const guint   piece = held[0] || !held[1] ? first + i : last - 1u - i;
+		const gdouble way = held[0] || !held[1] ? self->length[piece] : -self->length[piece];
+		const guint   from = held[0] || !held[1] ? piece : piece + 1u, to = held[0] || !held[1] ? piece + 1u : piece;
+		Piece         p;
+		gdouble       d[3];
+
+		look_at_piece (self->x + 3 * from, self->q + 4 * piece, self->x + 3 * from, self->q + 4 * piece + 4, self->length[piece], &p);
+		soft_matrix_apply (p.turn, self->stress + 6 * piece, d);
+		for (k = 0; k < 3; k++)
+			self->x[3 * to + k] = self->x[3 * from + k] + way * d[k];
+	}
+	if (held[0] && held[1])
+		for (k = 0; k < 3; k++)
+			miss[k] = goal[1][k] - self->x[3 * last + k];
+	else if (!held[0] && !held[1])
+	{
+		/* its middle stays where the solution has it */
+		for (i = first; i <= last; i++)
+		{
+			mass += self->mass[i];
+			for (k = 0; k < 3; k++)
+				miss[k] += self->mass[i] * (self->move[6 * i + k] - self->x[3 * i + k]);
+		}
+		for (k = 0; k < 3; k++)
+			miss[k] /= mass;
+	}
+	for (i = first; i <= last; i++)
+	{
+		const gdouble share = held[0] && held[1] ? gone / length : 1.0;
+
+		if (!(held[0] && held[1]) && (held[0] || held[1]))
+			break;
+		for (k = 0; k < 3; k++)
+			self->x[3 * i + k] += share * miss[k];
+		if (i < last)
+			gone += self->length[i];
 	}
 	return largest;
 }

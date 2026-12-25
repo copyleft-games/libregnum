@@ -110,6 +110,8 @@ make_room (LrgSoftRods *self,
 	g_free (self->f);
 	g_free (self->l);
 	g_free (self->g);
+	g_free (self->move);
+	g_free (self->still);
 	self->xs = g_new0 (gdouble, 3 * (gsize) room);
 	self->qs = g_new0 (gdouble, 4 * (gsize) room);
 	self->vh = g_new0 (gdouble, 3 * (gsize) room);
@@ -120,6 +122,8 @@ make_room (LrgSoftRods *self,
 	self->f = g_new0 (gdouble, 36 * (gsize) room);
 	self->l = g_new0 (gdouble, 36 * (gsize) room);
 	self->g = g_new0 (gdouble, 6 * (gsize) room);
+	self->move = g_new0 (gdouble, 6 * (gsize) room);
+	self->still = g_new0 (gdouble, 3 * (gsize) room);
 	g_free (self->out_x);
 	g_free (self->out_v);
 	g_free (self->out_q);
@@ -179,6 +183,7 @@ close_ranks (LrgSoftRods *self)
 
 		move_nodes (self, strand->first, at, strand->n);
 		strand->first = at;
+		strand->quiet = 0;             /* for what it is measured by does not come along */
 		at += strand->n;
 	}
 	self->n = at;
@@ -1320,7 +1325,7 @@ rods_load (LrgSoftThing   *thing,
 
 		s.first = lrg_state_buffer_read_uint32 (buffer);
 		s.n = lrg_state_buffer_read_uint32 (buffer);
-		s.quiet = lrg_state_buffer_read_uint32 (buffer);
+		(void) lrg_state_buffer_read_uint32 (buffer);
 		flags = lrg_state_buffer_read_uint8 (buffer);
 		s.boxed = (flags & 1u) != 0;
 		s.fresh = (flags & 2u) != 0;
@@ -1444,6 +1449,8 @@ lrg_soft_rods_finalize (GObject *object)
 	g_free (self->f);
 	g_free (self->l);
 	g_free (self->g);
+	g_free (self->move);
+	g_free (self->still);
 	g_free (self->out_x);
 	g_free (self->out_v);
 	g_free (self->out_q);

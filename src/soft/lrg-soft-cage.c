@@ -62,8 +62,8 @@ fill_strain (const gdouble *s,
 }
 
 static void
-make_cube (gdouble poisson,
-           gfloat *out)
+make_cube (gdouble  poisson,
+           gdouble *out)
 {
 	const gdouble lame = poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson));
 	const gdouble shear = 0.5 / (1.0 + poisson);
@@ -120,7 +120,46 @@ make_cube (gdouble poisson,
 
 			for (m = 0; m < 9; m++)
 				sum -= k[i][24 + m] * back[24 * m + j];
-			out[24 * i + j] = (gfloat) sum;
+			out[24 * i + j] = sum;
+		}
+}
+
+/* +1 or -1: corner @c in mode @m; bit 0 of a mode is a difference along x, and so on */
+static inline gdouble
+sign_of (guint m,
+         guint c)
+{
+	const guint lows = m & ~c;
+
+	return ((lows ^ lows >> 1 ^ lows >> 2) & 1u) != 0 ? -1.0 : 1.0;
+}
+
+/* A cube looks the same from all sides, so among sums and differences of its corners nearly
+ * all of its matrix is 0. */
+static void
+thin_out (LrgSoftBody   *self,
+          const gdouble *cube)
+{
+	guint i, j, c, d;
+
+	self->n_cube = 0;
+	self->corner[0] = (gfloat) cube[0];
+	self->corner[1] = (gfloat) cube[1];
+	for (i = 0; i < 24; i++)
+		for (j = 0; j < 24; j++)
+		{
+			gdouble sum = 0.0;
+
+			for (c = 0; c < 8; c++)
+				for (d = 0; d < 8; d++)
+					sum += sign_of (i / 3u, c) * sign_of (j / 3u, d) * cube[24 * (3 * c + i % 3u) + 3 * d + j % 3u] / 64.0;
+			if (fabs (sum) < 1e-9)
+				continue;
+			g_assert (self->n_cube < SOFT_CUBE_MOST);
+			self->cube[self->n_cube] = (gfloat) sum;
+			self->cube_at[2 * self->n_cube] = (guint8) i;
+			self->cube_at[2 * self->n_cube + 1] = (guint8) j;
+			self->n_cube++;
 		}
 }
 
@@ -133,9 +172,11 @@ _lrg_soft_body_refresh (LrgSoftBody *self)
 	const gdouble      dense = m->density * (1.0 + m->wetness);
 	const gdouble      cube = self->size * self->size * self->size;
 	gdouble            longest = 0.0;
+	gdouble            whole[576];
 	guint              c, i, k;
 
-	make_cube (poisson, self->cube);
+	make_cube (poisson, whole);
+	thin_out (self, whole);
 	self->lame = m->stiffness * poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson));
 	memset (self->mass, 0, self->n * sizeof *self->mass);
 	for (c = 0; c < self->n_cells; c++)
@@ -196,7 +237,7 @@ _lrg_soft_find_turn (const gdouble *f,
 	for (i = 0; i < 12; i++)
 	{
 		gdouble r[9], way[3] = { 0.0, 0.0, 0.0 };
-		gdouble along = 0.0;
+		gdouble along = 0.0, size;
 
 		soft_quat_to_matrix (q, r);
 		for (k = 0; k < 3; k++)
@@ -212,33 +253,70 @@ _lrg_soft_find_turn (const gdouble *f,
 		}
 		for (k = 0; k < 3; k++)
 			way[k] /= fabs (along) + 1e-9;
-		soft_quat_turn (q, way);
-		if (soft_dot (way, way) < 1e-14)
+		size = soft_dot (way, way);
+		if (size > 1e-4)
+			soft_quat_turn (q, way);
+		else if (size > 0.0)
+		{
+			const gdouble by[4] = { 0.5 * way[0], 0.5 * way[1], 0.5 * way[2], 1.0 };
+
+			soft_quat_multiply (by, q, q);
+			soft_quat_normalize (q);
+		}
+		/* each round leaves a small part of this */
+		if (size < 1e-13)
 			break;
 	}
 }
 
-static inline void
-cube_times (const gfloat *cube,
-            const gfloat *v,
-            gfloat       *out)
-{
-	Four  sum[6] = { { 0.0f } };
-	guint i, j;
-
-	for (j = 0; j < 24; j++)
-	{
-		const Four by = { v[j], v[j], v[j], v[j] };
-
-		for (i = 0; i < 6; i++)
-		{
-			Four row;
-
-			memcpy (&row, cube + 24 * j + 4 * i, sizeof row);
-			sum[i] += row * by;
-		}
+#define DEFINE_CUBE_TIMES(name, Number) \
+	static inline void \
+	name##_sums (Number *v) \
+	{ \
+		guint s, c, k; \
+		for (s = 1; s < 8; s <<= 1) \
+			for (c = 0; c < 8; c++) \
+				if ((c & s) == 0) \
+					for (k = 0; k < 3; k++) \
+					{ \
+						const Number a = v[3 * c + k], b = v[3 * (c + s) + k]; \
+						v[3 * c + k] = a + b; \
+						v[3 * (c + s) + k] = b - a; \
+					} \
+	} \
+	static inline void \
+	name##_back (Number *v) \
+	{ \
+		guint s, c, k; \
+		for (s = 1; s < 8; s <<= 1) \
+			for (c = 0; c < 8; c++) \
+				if ((c & s) == 0) \
+					for (k = 0; k < 3; k++) \
+					{ \
+						const Number a = v[3 * c + k], b = v[3 * (c + s) + k]; \
+						v[3 * c + k] = a - b; \
+						v[3 * (c + s) + k] = a + b; \
+					} \
 	}
-	memcpy (out, sum, 24 * sizeof *out);
+
+DEFINE_CUBE_TIMES (one, gfloat)
+DEFINE_CUBE_TIMES (four, Four)
+
+/* the push of a cube of stiffness 1 whose corners are off by @v */
+static void
+cube_times (const LrgSoftBody *self,
+            const gfloat      *v,
+            gfloat            *out)
+{
+	gfloat modes[24];
+	guint  i;
+
+	memcpy (modes, v, sizeof modes);
+	one_sums (modes);
+	memset (out, 0, 24 * sizeof *out);
+	for (i = 0; i < self->n_cube; i++)
+		out[self->cube_at[2 * i]] += self->cube[i] * modes[self->cube_at[2 * i + 1]];
+	one_back (out);
 }
 
 /* the corners of a cell in its own space, less its shape at rest */
@@ -415,7 +493,7 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 		find_strained (self, c, u);
 		for (k = 0; k < 24; k++)
 			u[k] += (gfloat) self->slow * (u[k] - self->strained[24 * c + k]);
-		cube_times (self->cube, u, push);
+		cube_times (self, u, push);
 		/* the true volume */
 		for (i = 0; i < 3; i++)
 			for (j = 0; j < 3; j++)
@@ -447,17 +525,18 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 
 			for (i = 0; i < 3; i++)
 				g[i] += a * (r[3 * i] * push[3 * k] + r[3 * i + 1] * push[3 * k + 1] + r[3 * i + 2] * push[3 * k + 2]) + press * swell[3 * k + i];
-			for (i = 0; i < 3; i++)
-				for (j = 0; j < 3; j++)
-				{
-					gdouble sum = 0.0;
-					guint   p, q;
+			{
+				/* R (a I + b s s^T) R^T, with s which corner it is */
+				const gdouble at[3] = { (k & 1u) != 0 ? 1.0 : -1.0, (k & 2u) != 0 ? 1.0 : -1.0, (k & 4u) != 0 ? 1.0 : -1.0 };
+				const gdouble stay = a * (1.0 + self->slow), between = stay * self->corner[1], own = stay * self->corner[0] - between;
+				gdouble       way[3];
 
-					for (p = 0; p < 3; p++)
-						for (q = 0; q < 3; q++)
-							sum += r[3 * i + p] * self->cube[24 * (3 * k + p) + 3 * k + q] * r[3 * j + q];
-					block[3 * i + j] += a * (1.0 + self->slow) * sum + self->firm[c] * swell[3 * k + i] * swell[3 * k + j];
-				}
+				for (i = 0; i < 3; i++)
+					way[i] = r[3 * i] * at[0] + r[3 * i + 1] * at[1] + r[3 * i + 2] * at[2];
+				for (i = 0; i < 3; i++)
+					for (j = 0; j < 3; j++)
+						block[3 * i + j] += (i == j ? own : 0.0) + between * way[i] * way[j] + self->firm[c] * swell[3 * k + i] * swell[3 * k + j];
+			}
 		}
 	}
 	for (i = 0; i < self->n; i++)
@@ -516,39 +595,71 @@ _lrg_soft_body_apply (LrgSoftBody    *self,
 
 	for (i = 0; i < 3 * self->n; i++)
 		out[i] += self->mass[i / 3u] * by * p[i];
-	for (c = 0; c < self->n_cells; c++)
+	/* four cells at a time */
+	for (c = 0; c < self->n_cells; c += 4)
 	{
-		const guint  *corners = self->cells + 8 * c;
-		const gfloat *r = self->matrix + 9 * c, *swell = self->swell + 24 * c;
-		const gfloat  a = firm * self->fill[c];
-		gfloat        v[24], own[24], push[24];
-		gfloat        even = 0.0f;
+		const guint n = MIN (self->n_cells - c, 4u);
+		Four        v[24], own[24], push[24] = { { 0.0f } }, r[9], swell[24], even = { 0.0f }, a = { 0.0f }, full = { 0.0f };
+		guint       j;
 
-		for (k = 0; k < 8; k++)
+		memset (v, 0, sizeof v);
+		memset (r, 0, sizeof r);
+		memset (swell, 0, sizeof swell);
+		for (j = 0; j < n; j++)
 		{
-			const gdouble *q = p + 3 * corners[k];
-			const gfloat   x = (gfloat) q[0], y = (gfloat) q[1], z = (gfloat) q[2];
+			const guint  *corners = self->cells + 8 * (c + j);
+			const gfloat *m = self->matrix + 9 * (c + j), *w = self->swell + 24 * (c + j);
 
-			own[3 * k] = r[0] * x + r[3] * y + r[6] * z;
-			own[3 * k + 1] = r[1] * x + r[4] * y + r[7] * z;
-			own[3 * k + 2] = r[2] * x + r[5] * y + r[8] * z;
-			even += swell[3 * k] * x + swell[3 * k + 1] * y + swell[3 * k + 2] * z;
+			for (k = 0; k < 8; k++)
+			{
+				const gdouble *q = p + 3 * corners[k];
+
+				v[3 * k][j] = (gfloat) q[0];
+				v[3 * k + 1][j] = (gfloat) q[1];
+				v[3 * k + 2][j] = (gfloat) q[2];
+			}
+			for (k = 0; k < 9; k++)
+				r[k][j] = m[k];
+			for (k = 0; k < 24; k++)
+				swell[k][j] = w[k];
+			a[j] = firm * self->fill[c + j];
+			full[j] = self->firm[c + j];
 		}
-		cube_times (self->cube, own, push);
-		even *= self->firm[c];
-		for (k = 0; k < 8; k++)
+		for (k = 0; k < 24; k += 3)
 		{
-			v[3 * k] = a * (r[0] * push[3 * k] + r[1] * push[3 * k + 1] + r[2] * push[3 * k + 2]) + even * swell[3 * k];
-			v[3 * k + 1] = a * (r[3] * push[3 * k] + r[4] * push[3 * k + 1] + r[5] * push[3 * k + 2]) + even * swell[3 * k + 1];
-			v[3 * k + 2] = a * (r[6] * push[3 * k] + r[7] * push[3 * k + 1] + r[8] * push[3 * k + 2]) + even * swell[3 * k + 2];
+			own[k] = r[0] * v[k] + r[3] * v[k + 1] + r[6] * v[k + 2];
+			own[k + 1] = r[1] * v[k] + r[4] * v[k + 1] + r[7] * v[k + 2];
+			own[k + 2] = r[2] * v[k] + r[5] * v[k + 1] + r[8] * v[k + 2];
+			even += swell[k] * v[k] + swell[k + 1] * v[k + 1] + swell[k + 2] * v[k + 2];
 		}
-		for (k = 0; k < 8; k++)
+		four_sums (own);
+		for (i = 0; i < self->n_cube; i++)
 		{
-			gdouble *to = out + 3 * corners[k];
+			const gfloat one = self->cube[i];
+			const Four   by = { one, one, one, one };
 
-			to[0] += v[3 * k];
-			to[1] += v[3 * k + 1];
-			to[2] += v[3 * k + 2];
+			push[self->cube_at[2 * i]] += by * own[self->cube_at[2 * i + 1]];
+		}
+		four_back (push);
+		even *= full;
+		for (k = 0; k < 24; k += 3)
+		{
+			v[k] = a * (r[0] * push[k] + r[1] * push[k + 1] + r[2] * push[k + 2]) + even * swell[k];
+			v[k + 1] = a * (r[3] * push[k] + r[4] * push[k + 1] + r[5] * push[k + 2]) + even * swell[k + 1];
+			v[k + 2] = a * (r[6] * push[k] + r[7] * push[k + 1] + r[8] * push[k + 2]) + even * swell[k + 2];
+		}
+		for (j = 0; j < n; j++)
+		{
+			const guint *corners = self->cells + 8 * (c + j);
+
+			for (k = 0; k < 8; k++)
+			{
+				gdouble *to = out + 3 * corners[k];
+
+				to[0] += v[3 * k][j];
+				to[1] += v[3 * k + 1][j];
+				to[2] += v[3 * k + 2][j];
+			}
 		}
 	}
 	if (self->shell > 0.0)
@@ -719,7 +830,7 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 		find_strained (self, c, now);
 		for (k = 0; k < 24; k++)
 			rate[k] = (now[k] - self->strained[24 * c + k]) / (gfloat) step->b;
-		cube_times (self->cube, rate, push);
+		cube_times (self, rate, push);
 		for (k = 0; k < 24; k++)
 			sum += rate[k] * push[k];
 		strained += self->fill[c] * sum;
@@ -732,7 +843,7 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 		const gdouble low = self->lowest * self->lowest;
 		const gdouble now = CLAMP (strained / moving, 1e-4 * low, 1e4 * low);
 
-		self->pace += 0.2 * (now - self->pace);
+		self->pace += 0.6 * (now - self->pace);
 	}
 	if (self->shell > 0.0 && self->leak > 0.0)
 		self->gas *= exp (-self->leak * step->h * CLAMP (self->press / MAX (self->pressure, 1.0), 0.0, 10.0));
@@ -754,7 +865,7 @@ _lrg_soft_body_measure_energy (LrgSoftBody *self)
 		gdouble f[9], even;
 
 		find_strained (self, c, now);
-		cube_times (self->cube, now, push);
+		cube_times (self, now, push);
 		for (k = 0; k < 24; k++)
 			sum += now[k] * push[k];
 		find_stretch (self, c, f);

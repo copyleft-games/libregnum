@@ -22,6 +22,7 @@
 
 #define QUIET_FRAMES  (30u)
 #define QUIET_SPEED   (0.012)       /* m/s */
+#define QUIET_WAY     (1e-4)        /* m, in all of those frames */
 #define FIRM          (10.0)        /* a touch is so much stiffer than what touches */
 #define DEEP_SPEED    (1.5)         /* m/s at which what starts inside comes out */
 #define ENOUGH        (1e-5)        /* of the square of what is left over */
@@ -301,10 +302,8 @@ find_way (const SoftSide *side,
 		if (side->on.body.guest->moves)
 		{
 			const gdouble *q = p + side->on.body.guest->at;
-			gdouble        from[3];
 
-			soft_quat_apply (side->on.body.guest->q, side->on.body.at, from);
-			soft_cross (q + 3, from, out);
+			soft_cross (q + 3, arm, out);
 			for (k = 0; k < 3; k++)
 				out[k] += q[k];
 		}
@@ -368,10 +367,9 @@ add_push (const SoftSide *side,
 		if (side->on.body.guest->moves)
 		{
 			gdouble *q = p + side->on.body.guest->at;
-			gdouble  from[3], t[3];
+			gdouble  t[3];
 
-			soft_quat_apply (side->on.body.guest->q, side->on.body.at, from);
-			soft_cross (from, f, t);
+			soft_cross (arm, f, t);
 			for (k = 0; k < 3; k++)
 			{
 				q[k] += f[k];
@@ -453,12 +451,7 @@ add_to_block (const SoftSide *side,
 	}
 	case SOFT_SIDE_BODY:
 		if (side->on.body.guest->moves)
-		{
-			gdouble from[3];
-
-			soft_quat_apply (side->on.body.guest->q, side->on.body.at, from);
-			add_turning (side->on.body.guest->d, h, from, 1.0);
-		}
+			add_turning (side->on.body.guest->d, h, arm, 1.0);
 		break;
 	case SOFT_SIDE_GRAIN:
 		for (k = 0; k < 9; k++)
@@ -508,7 +501,7 @@ find_firmness (const SoftSide *side,
 	}
 }
 
-/* from the line of a strand to where it touches */
+/* from the line of a strand, or the middle of a body, to where it touches */
 static void
 find_arm (const SoftTouch *touch,
           const SoftSide  *side,
@@ -518,6 +511,11 @@ find_arm (const SoftTouch *touch,
 	gdouble       r = 0.0;
 	guint         k;
 
+	if (side->kind == SOFT_SIDE_BODY)
+	{
+		soft_quat_apply (side->on.body.guest->q, side->on.body.at, out);
+		return;
+	}
 	if (side->kind == SOFT_SIDE_STRAND)
 		r = side->on.strand.rods->radius[side->on.strand.node];
 	for (k = 0; k < 3; k++)
@@ -598,7 +596,8 @@ look_at_touch (SoftTouch      *touch,
                const SoftStep *step,
                gdouble        *g)
 {
-	gdouble a[3], b[3], way[3], along[3], arms[2][3], push[3];
+	gdouble a[3], b[3], way[3], along[3], push[3];
+	gdouble (*arms)[3] = touch->arms;
 	gdouble gap, press, size, grip, most;
 	guint   i, j, k;
 
@@ -691,6 +690,7 @@ typedef struct
 	guint     bodies;           /* where those of the bodies begin */
 	gboolean  dense;
 	gboolean  direct;           /* the preconditioner is the inverse */
+	gboolean  floats;           /* nothing that does not move holds any of it */
 	gdouble  *schur;            /* factor of all bodies at once, or six by six each */
 	GArray   *hangs;
 	gdouble   aim;              /* what the first look at this substep began with */
@@ -882,23 +882,21 @@ multiply (System        *sys,
 	for (i = 0; i < sys->island->touches->len; i++)
 	{
 		const SoftTouch *touch = g_array_index (sys->island->touches, SoftTouch *, i);
-		gdouble          arms[2][3], a[3], b[3], one[3], other[3], f[3];
+		gdouble          a[3], b[3], one[3], other[3], f[3];
 
 		if (!touch->on || touch->lone)
 			continue;
-		find_arm (touch, &touch->a, arms[0]);
-		find_arm (touch, &touch->b, arms[1]);
-		find_way (&touch->a, arms[0], p, a);
-		find_way (&touch->b, arms[1], p, b);
+		find_way (&touch->a, touch->arms[0], p, a);
+		find_way (&touch->b, touch->arms[1], p, b);
 		for (k = 0; k < 3; k++)
 		{
 			one[k] = (is_kept (&touch->a) ? 0.0 : a[k]) - b[k];
 			other[k] = (is_kept (&touch->b) ? 0.0 : b[k]) - a[k];
 		}
 		soft_matrix_apply (touch->h, one, f);
-		add_push (&touch->a, arms[0], f, ap);
+		add_push (&touch->a, touch->arms[0], f, ap);
 		soft_matrix_apply (touch->h, other, f);
-		add_push (&touch->b, arms[1], f, ap);
+		add_push (&touch->b, touch->arms[1], f, ap);
 	}
 }
 
@@ -1057,6 +1055,55 @@ solve (System *sys,
 		sys->island->error = MAX (sys->island->error, sqrt (MAX (now, 0.0) / first));
 }
 
+/* The rounds stop before all is done, and what is left over would be a push from nowhere.
+ * For what hangs on nothing it is given back: all of it goes along by as much. */
+static void
+keep_momentum (System         *sys,
+               const SoftStep *step)
+{
+	gdouble left[3] = { 0.0, 0.0, 0.0 }, mass = 0.0;
+	guint   i, j, k;
+
+	if (sys->direct || !sys->floats)
+		return;
+	for (i = 0; i < sys->island->units->len; i++)
+	{
+		const Unit   *unit = &sys->units[g_array_index (sys->island->units, guint, i)];
+		const guint   n = unit->strand != NULL ? unit->strand->n : unit->body->n, wide = unit->strand != NULL ? 6u : 3u;
+		const gdouble *r = sys->r + (unit->strand != NULL ? unit->strand->at : unit->body->at);
+
+		for (j = 0; j < n; j++)
+		{
+			mass += unit->strand != NULL ? unit->rods->mass[unit->strand->first + j] : unit->body->mass[j];
+			for (k = 0; k < 3; k++)
+				left[k] += r[wide * j + k];
+		}
+	}
+	for (i = 0; i < sys->island->guests->len; i++)
+	{
+		const SoftGuest *guest = g_array_index (sys->island->guests, SoftGuest *, i);
+
+		mass += guest->mass;
+		for (k = 0; k < 3; k++)
+			left[k] += sys->r[guest->at + k];
+	}
+	for (k = 0; k < 3; k++)
+		left[k] *= step->b * step->b / mass;
+	for (i = 0; i < sys->island->units->len; i++)
+	{
+		const Unit *unit = &sys->units[g_array_index (sys->island->units, guint, i)];
+		const guint n = unit->strand != NULL ? unit->strand->n : unit->body->n, wide = unit->strand != NULL ? 6u : 3u;
+		gdouble    *x = sys->x + (unit->strand != NULL ? unit->strand->at : unit->body->at);
+
+		for (j = 0; j < n; j++)
+			for (k = 0; k < 3; k++)
+				x[wide * j + k] += left[k];
+	}
+	for (i = 0; i < sys->island->guests->len; i++)
+		for (k = 0; k < 3; k++)
+			sys->x[g_array_index (sys->island->guests, SoftGuest *, i)->at + k] += left[k];
+}
+
 static gdouble
 move_all (System         *sys,
           const SoftStep *step)
@@ -1086,7 +1133,7 @@ move_all (System         *sys,
 
 		if (unit->strand != NULL)
 		{
-			by = _lrg_soft_strand_move (unit->rods, unit->strand, sys->x + unit->strand->at);
+			by = _lrg_soft_strand_move (unit->rods, unit->strand, sys->x + unit->strand->at, step);
 			_lrg_soft_strand_follow (unit->rods, unit->strand, step);
 		}
 		else
@@ -1210,6 +1257,7 @@ do_substep (System         *sys,
 		if (!factor (sys))
 			return FALSE;
 		solve (sys, run->world->rounds);
+		keep_momentum (sys, step);
 		by = move_all (sys, step);
 		if (by < 1e-5)
 			break;
@@ -1422,6 +1470,16 @@ run_island (gpointer data,
 
 		guest->at = sys.n;
 		fresh = fresh || !guest->gone_on;
+	}
+	sys.floats = island->still->len == 0 && island->grains->len == 0;
+	for (i = 0; sys.floats && i < island->units->len; i++)
+	{
+		const Unit *unit = &sys.units[g_array_index (island->units, guint, i)];
+
+		for (s = 0; unit->body != NULL && s < unit->body->n; s++)
+			sys.floats = sys.floats && unit->body->held[s] == SOFT_NO_FRAME;
+		for (s = 0; unit->strand != NULL && s < 2; s++)
+			sys.floats = sys.floats && unit->strand->hold[s].how == LRG_SOFT_HOLD_FREE;
 	}
 	sys.dense = island->guests->len <= MOST_DENSE;
 	sys.schur = g_new (gdouble, MAX (36 * island->guests->len * (sys.dense ? island->guests->len : 1u), 1u));
@@ -2875,15 +2933,25 @@ rest (LrgSoftWorld *self,
       Island       *island)
 {
 	gboolean quiet = !island->broke;
-	guint    i;
+	guint    i, k;
 
 	for (i = 0; i < island->units->len; i++)
 	{
 		Unit         *unit = &g_array_index (units, Unit, g_array_index (island->units, guint, i));
 		const gdouble speed = unit->strand != NULL ? find_speed (unit->rods->v + 3 * unit->strand->first, unit->strand->n) : find_speed (unit->body->v, unit->body->n);
 		guint        *count = unit->strand != NULL ? &unit->strand->quiet : &unit->body->quiet;
+		const guint    n = 3 * (unit->strand != NULL ? unit->strand->n : unit->body->n);
+		const gdouble *x = unit->strand != NULL ? unit->rods->x + 3 * unit->strand->first : unit->body->x;
+		gdouble       *still = unit->strand != NULL ? unit->rods->still + 3 * unit->strand->first : unit->body->still;
 
-		*count = speed < QUIET_SPEED ? *count + 1u : 0u;
+		/* slow is not yet at rest: it must not get anywhere either */
+		for (k = 0; *count > 0 && k < n; k++)
+			if (fabs (x[k] - still[k]) > QUIET_WAY)
+				*count = 0;
+		if (speed >= QUIET_SPEED)
+			*count = 0;
+		else if ((*count)++ == 0)
+			memcpy (still, x, n * sizeof *still);
 		quiet = quiet && *count >= QUIET_FRAMES;
 	}
 	for (i = 0; quiet && i < island->guests->len; i++)
