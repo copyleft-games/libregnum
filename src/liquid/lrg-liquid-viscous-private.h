@@ -89,7 +89,8 @@ G_GNUC_INTERNAL guint           _lrg_liquid_viscous_press   (LiquidViscous *self
 /* The thickness of each cell times how full it is, 4 numbers a node. */
 G_GNUC_INTERNAL const gfloat *  _lrg_liquid_viscous_get_hold (LiquidViscous *self);
 
-/* The same on the graphics card, with buffers instead of numbers. */
+/* The same on the graphics card, with buffers instead of numbers.  @again: in the
+ * same step, when @blend no longer has the thickness. */
 G_GNUC_INTERNAL void            _lrg_liquid_viscous_prepare_gpu (LiquidViscous *self,
                                                                  LrgGpuBuffer  *u,
                                                                  LrgGpuBuffer  *cell,
@@ -97,7 +98,8 @@ G_GNUC_INTERNAL void            _lrg_liquid_viscous_prepare_gpu (LiquidViscous *
                                                                  LrgGpuBuffer  *fill,
                                                                  LrgGpuBuffer  *pressure,
                                                                  gfloat         most,
-                                                                 gfloat         speed);
+                                                                 gfloat         speed,
+                                                                 gboolean       again);
 G_GNUC_INTERNAL void            _lrg_liquid_viscous_solve_gpu   (LiquidViscous *self,
                                                                  LrgGpuBuffer  *u,
                                                                  const gfloat  *push,

@@ -2099,7 +2099,7 @@ rub_gpu (LrgLiquidParticles *self,
 		run_grid (self, PROGRAM_THICK);
 		run_grid (self, PROGRAM_BLUR);
 		_lrg_liquid_viscous_prepare_gpu (self->viscous, self->buffers[BUFFER_U], self->buffers[BUFFER_CELL], self->buffers[BUFFER_BLEND],
-		                                 self->buffers[BUFFER_SPARE], self->buffers[BUFFER_PRESSURE], job->weighs, self->speed);
+		                                 self->buffers[BUFFER_SPARE], self->buffers[BUFFER_PRESSURE], job->weighs, self->speed, TRUE);
 		for (i = 0; i < 8; i++)
 			lrg_gpu_buffer_bind (self->buffers[i], i);
 		lrg_gpu_program_set_int (self->programs[PROGRAM_THICK], "keep", 2);
@@ -2230,7 +2230,7 @@ step_gpu (LrgLiquidParticles *self,
 	run_grid (self, PROGRAM_BLUR);
 	if (!job.slip)
 		_lrg_liquid_viscous_prepare_gpu (self->viscous, self->buffers[BUFFER_U], self->buffers[BUFFER_CELL], self->buffers[BUFFER_BLEND],
-		                                 self->buffers[BUFFER_SPARE], self->buffers[BUFFER_PRESSURE], job.weighs, self->speed);
+		                                 self->buffers[BUFFER_SPARE], self->buffers[BUFFER_PRESSURE], job.weighs, self->speed, FALSE);
 	for (i = 1; i < 8 && !job.slip; i++)
 		lrg_gpu_buffer_bind (self->buffers[i], i);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_TYPES], "late", 1);

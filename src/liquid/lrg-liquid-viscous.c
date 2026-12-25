@@ -1149,8 +1149,10 @@ _lrg_liquid_viscous_prepare_gpu (LiquidViscous *self,
                                  LrgGpuBuffer  *fill,
                                  LrgGpuBuffer  *pressure,
                                  gfloat         most,
-                                 gfloat         speed)
+                                 gfloat         speed,
+                                 gboolean       again)
 {
+	lrg_gpu_program_set_int (self->programs[GPU_CELLS], "again", again ? 1 : 0);
 	lrg_gpu_program_set_float (self->programs[GPU_CELLS], "most", most);
 	lrg_gpu_program_set_float (self->programs[GPU_CELLS], "speed", speed);
 	bind (self, KEEP_HOLD, 1);
