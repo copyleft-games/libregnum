@@ -28,7 +28,7 @@
 #define G      (9.80665)
 #define N_SCENES (5u)
 /* the one gain of all sound: this many pascal at the camera are a full sample */
-#define FULL_SCALE (120.0)
+#define FULL_SCALE (70.0)
 
 typedef struct
 {
@@ -226,7 +226,7 @@ static const struct
 } cubes[8] = {
 	{ "balsa", "Balsa", { 0.80f, 0.66f, 0.45f, 1 }, 0.8f, 0 },
 	{ "oak", "Oak", { 0.52f, 0.33f, 0.17f, 1 }, 0.6f, 0 },
-	{ "ice", "Ice", { 0.70f, 0.85f, 0.93f, 1 }, 0.12f, 0 },
+	{ "ice", "Ice, -10 C", { 0.70f, 0.85f, 0.93f, 1 }, 0.12f, 0 },
 	{ "concrete", "Concrete", { 0.50f, 0.50f, 0.48f, 1 }, 0.95f, 0 },
 	{ "aluminium", "Aluminium", { 0.80f, 0.82f, 0.85f, 1 }, 0.45f, 0.25f },
 	{ "mild-steel", "Steel", { 0.46f, 0.50f, 0.56f, 1 }, 0.40f, 0.35f },
@@ -253,6 +253,8 @@ cubes_begin (Stage *stage)
 		const gfloat at[3] = { ((gfloat) i - 3.5f) * 0.30f, 0.95f, 0.0f };
 
 		stage->things[i] = add_box (stage, cubes[i].of, at, size, cubes[i].color, cubes[i].roughness, cubes[i].metallic, cubes[i].of, LRG_DYNAMICS_BODY_KINEMATIC);
+		if (g_str_equal (cubes[i].of, "ice"))
+			g_object_set (weight_of (stage->things[i]), "temperature", 263.15, NULL);
 	}
 }
 
@@ -666,9 +668,9 @@ static const struct
 	gdouble      inside;       /* kg */
 	gfloat       hands;        /* m above the floor */
 } pushed[3] = {
-	{ "A cardboard box", "cardboard 4 mm", { 0.60f, 0.60f, 0.60f }, { 0.66f, 0.48f, 0.29f, 1 }, 0, 0.0, 0.45f },
-	{ "A chest of drawers with clothes in it", "pine 20 mm", { 0.95f, 0.90f, 0.45f }, { 0.72f, 0.52f, 0.31f, 1 }, 0, 12.0, 0.50f },
-	{ "A safe", "mild-steel 40 mm", { 0.60f, 0.85f, 0.60f }, { 0.20f, 0.24f, 0.25f, 1 }, 0.6f, 0.0, 0.60f }
+	{ "A cardboard box", "cardboard 4 mm", { 0.80f, 1.02f, 0.60f }, { 0.66f, 0.48f, 0.29f, 1 }, 0, 0.0, 0.85f },
+	{ "A chest of drawers with clothes in it", "pine 20 mm", { 0.95f, 0.90f, 0.45f }, { 0.72f, 0.52f, 0.31f, 1 }, 0, 12.0, 0.78f },
+	{ "A safe", "mild-steel 40 mm", { 0.60f, 0.85f, 0.60f }, { 0.20f, 0.24f, 0.25f, 1 }, 0.6f, 0.0, 0.80f }
 };
 
 #define TURN (6.5)
@@ -814,25 +816,33 @@ push_step (Stage *stage)
 		stage->numbers[2] = 0.0;       /* walked */
 		stage->numbers[3] = 0.0;       /* pushes with, as shown */
 		stage->numbers[4] = 0.0;       /* leans */
+		stage->numbers[5] = 0.0;
 	}
 	lrg_entity3d_get_world_position (thing, p);
 	from[0] = to[0] = -0.35f + MAX (p[0], 0.0f);
 	from[0] += 0.35f;
 	look_from (stage, from, to);
 	{
-		/* arms reach out in front of the feet */
-		const gdouble reach = 0.86;
+		/* how far in front of the feet the hands are, by how the body leans */
+		const gdouble lean = stage->numbers[4];
+		const gdouble drop = 0.90 * cos (0.8 * lean) + 0.46 * cos (1.7 * lean + 0.05) - pushed[which].hands;
+		const gdouble reach = 0.88 * sin (0.8 * lean) + 0.46 * sin (1.7 * lean + 0.05) + sqrt (MAX (0.53 * 0.53 - drop * drop, 0.0));
 		const gdouble gap = p[0] - half - reach - stage->numbers[1];
-		const gboolean there = gap < 0.02;
+		gboolean      there;
+
+		if (gap < 0.02)
+			stage->numbers[5] = 1.0;       /* from now on the hands stay on it */
+		there = stage->numbers[5] > 0.0;
 
 		if (there)
 		{
 			const gfloat hands[3] = { p[0] - half, pushed[which].hands, 0 };
 
 			lrg_pusher_push (stage->man, lrg_rigid_body_component_get_body_id (body_of (thing)), hands, walk, (gfloat) (force * CLAMP ((t - 1.0) / 0.8, 0.05, 1.0)));
-			now = stage->numbers[1] + MIN (gap, 0.02);
-			stage->numbers[2] += MAX (now - stage->numbers[1], 0.0);
-			stage->numbers[1] = MAX (now, stage->numbers[1]);
+			/* the feet follow the thing, and go back when the body leans more */
+			now = stage->numbers[1] + CLAMP (gap, -0.03, 0.03);
+			stage->numbers[2] += now - stage->numbers[1];
+			stage->numbers[1] = now;
 		}
 		else
 		{
@@ -846,8 +856,8 @@ push_step (Stage *stage)
 	}
 	lrg_weight_component_get_handling (weight_of (thing), push, pushed[which].hands, -1.0, &takes);
 	g_strlcpy (stage->line[0], pushed[which].name, sizeof stage->line[0]);
-	g_snprintf (stage->line[1], sizeof stage->line[1], "%.*f kg weigh %.0f N. One person pushes with %.0f N of the %.0f N they can: %s.", takes.weight < 100.0 ? 1 : 0, takes.weight / G, takes.weight,
-	            stage->numbers[3], force, t < 1.6 ? "..." : lrg_dynamics_world_get_mass (lrg_world3d_get_physics (stage->world), lrg_rigid_body_component_get_body_id (body_of (thing))) > 300.0f ? "it stays where it is" : "it goes along");
+	g_snprintf (stage->line[1], sizeof stage->line[1], "%.*f kg weigh %.0f N. One person pushes with %.0f N of the %.0f N they can%s", takes.weight < 100.0 ? 1 : 0, takes.weight / G, takes.weight,
+	            stage->numbers[3], force, t < 1.6 ? "." : lrg_dynamics_world_get_mass (lrg_world3d_get_physics (stage->world), lrg_rigid_body_component_get_body_id (body_of (thing))) > 300.0f ?  ": it stays where it is." : ": it goes along.");
 	return stage->time < 3 * TURN;
 }
 
@@ -925,16 +935,16 @@ scene_open (Stage *stage)
 		gint         i;
 
 		/* the gaps between the floor boards and a rail on the wall, to see things move by */
-		for (i = -20; i <= 20; i++)
+		for (i = -40; i <= 40; i++)
 		{
 			const gfloat at[3] = { 0.34f * (gfloat) i, 0.0004f, 0 }, size[3] = { 0.004f, 0.001f, 8 };
 			const gfloat post[3] = { 0.68f * (gfloat) i, 0.55f, -1.545f }, wide[3] = { 0.02f, 1.1f, 0.012f };
 
 			add_box (stage, "Gap", at, size, gap, 0.9f, 0, NULL, 0);
-			if (abs (i) <= 10)
+			if (abs (i) <= 25)
 				add_box (stage, "Panel", post, wide, line, 0.9f, 0, NULL, 0);
 		}
-		add_box (stage, "Rail", (const gfloat[3]) { 0, 1.1f, -1.54f }, (const gfloat[3]) { 14, 0.04f, 0.02f }, line, 0.9f, 0, NULL, 0);
+		add_box (stage, "Rail", (const gfloat[3]) { 0, 1.1f, -1.54f }, (const gfloat[3]) { 40, 0.04f, 0.02f }, line, 0.9f, 0, NULL, 0);
 	}
 	scenes[stage->scene].begin (stage);
 	return TRUE;

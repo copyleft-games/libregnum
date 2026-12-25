@@ -135,12 +135,13 @@ lrg_touch_init (LrgTouch           *self,
 		self->loss = ((a->damping > 0.0 ? a->damping * ga : 0.0) + (b->damping > 0.0 ? b->damping * gb : 0.0)) / (ga + gb);
 	/* half a swing of something with that loss factor */
 	bounce = isnan (self->modulus) ? 0.0 : exp (-0.5 * G_PI * MIN (self->loss, 100.0));
-	/* a measured bounce is that of the one that gives */
-	if (ga >= gb && a->bounce >= 0.0)
-		bounce = MIN (a->bounce, 1.0);
-	else if (gb > ga && b->bounce >= 0.0)
-		bounce = MIN (b->bounce, 1.0);
 	self->bounce = bounce;
+	/* a measured one has marks and losses in it, so it is a limit and no factor */
+	self->most = 1.0;
+	if (ga >= gb && a->bounce >= 0.0)
+		self->most = MIN (a->bounce, 1.0);
+	if (gb >= ga && b->bounce >= 0.0)
+		self->most = MIN (self->most, b->bounce);
 }
 
 gdouble
@@ -171,11 +172,11 @@ lrg_touch_get_restitution (const LrgTouch *self,
 
 	g_return_val_if_fail (self != NULL, 0.0);
 	if (!(speed > 0.0) || !isfinite (speed))
-		return self->bounce;
+		return MIN (self->bounce, self->most);
 	x = lrg_touch_get_yield_speed (self, mass, radius) / speed;
 	if (x < 1.0)
 		e = 1.4417 * sqrt (1.0 - x * x / 6.0) * sqrt (sqrt (x / (x + 2.0 * sqrt (1.2 - 0.2 * x * x))));
-	return CLAMP (e * self->bounce, 0.0, 1.0);
+	return CLAMP (e * self->bounce, 0.0, self->most);
 }
 
 /* half as wide as the patch is, m */

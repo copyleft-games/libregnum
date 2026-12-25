@@ -593,6 +593,17 @@ test_bounce (void)
 			physics_check ("weight", physics_words ("What comes back at %u times that speed", i), "the blow integrated step by step", "1", blow (t.modulus, t.hardness, m, r, i * slow),
 			               lrg_touch_get_restitution (&t, i * slow, m, r), 0.01);
 	}
+	/* a measured bounce is a limit, not one more loss */
+	{
+		const gdouble slow = lrg_touch_get_restitution (&t, 0.01, m, r), fast = lrg_touch_get_restitution (&t, 20.0, m, r);
+
+		steel.bounce = 0.5;
+		lrg_touch_init (&t, &hard, &steel);
+		t.bounce = 1.0;
+		g_assert_cmpfloat (slow, >, 0.5);
+		near (lrg_touch_get_restitution (&t, 0.01, m, r), 0.5, 1e-12);
+		near (lrg_touch_get_restitution (&t, 20.0, m, r), fast, 1e-12);
+	}
 	/* by materials: a steel ball at 4 m/s on tile and on wood, one of rubber on both */
 	lrg_touch_init (&t, &hard, &tile);
 	g_assert_cmpfloat (lrg_touch_get_restitution (&t, 4.0, m, r), >, 0.8);

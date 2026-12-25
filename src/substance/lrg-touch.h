@@ -114,7 +114,9 @@ typedef struct _LrgTouch LrgTouch;
  *   (1 - v2^2) / E2), Pa
  * @hardness: of the softer one, Pa
  * @loss: loss factor of both, by how much of the way each gives
- * @bounce: what comes back of a blow too gentle to leave a mark
+ * @bounce: what the loss factor leaves of a blow too gentle to leave a mark
+ * @most: the measured #LrgTouchSide.bounce of the one that gives more, which nothing
+ *   comes back above; 1 when there is none
  *
  * Two surfaces against each other.
  *
@@ -128,6 +130,7 @@ struct _LrgTouch
 	gdouble hardness;
 	gdouble loss;
 	gdouble bounce;
+	gdouble most;
 };
 
 LRG_AVAILABLE_IN_ALL
