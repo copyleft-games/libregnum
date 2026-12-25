@@ -321,9 +321,9 @@ bench (Stage           *stage,
  * ========================================================================== */
 
 static const Caption bottle_captions[] = {
-	{ 0.0, 60.0, "A bottle at 4 degrees in air of 26 degrees and 70 %: dew, ten times as fast as life" },
-	{ 60.0, 130.0, "Beads grow and join: they cover the same share of the glass all the time" },
-	{ 130.0, 1000.0, "Too heavy for their edge they run, take others along and leave clear lanes" }
+	{ 0.0, 804.0, "A bottle at 4 degrees in air of 26 degrees and 70 %: dew, ten times as fast as life" },
+	{ 804.0, 808.0, "Beads grow and join: they cover the same share of the glass all the time" },
+	{ 808.0, 2000.0, "Too heavy for their edge they run, take others along and leave clear lanes" }
 };
 
 static LrgMeshData *
@@ -331,14 +331,14 @@ new_bottle (void)
 {
 	/* half a litre: from the bottom up */
 	static const gfloat outline[][2] = { { 0.0f, 0.004f }, { 0.024f, 0.001f }, { 0.031f, 0.002f }, { 0.0335f, 0.006f }, { 0.034f, 0.012f },
-		{ 0.034f, 0.13f }, { 0.0335f, 0.142f }, { 0.031f, 0.155f }, { 0.026f, 0.170f }, { 0.0205f, 0.184f }, { 0.0165f, 0.198f },
+		{ 0.034f, 0.029f }, { 0.034f, 0.046f }, { 0.034f, 0.063f }, { 0.034f, 0.080f }, { 0.034f, 0.097f }, { 0.034f, 0.114f }, { 0.034f, 0.130f }, { 0.0335f, 0.142f }, { 0.031f, 0.155f }, { 0.026f, 0.170f }, { 0.0205f, 0.184f }, { 0.0165f, 0.198f },
 		{ 0.0145f, 0.212f }, { 0.0138f, 0.232f }, { 0.0155f, 0.234f }, { 0.0155f, 0.240f }, { 0.0f, 0.240f } };
 	g_autoptr(LrgMeshProfile) p = lrg_mesh_profile_new (FALSE);
 	guint                     i;
 
 	for (i = 0; i < G_N_ELEMENTS (outline); i++)
-		lrg_mesh_profile_add_point (p, outline[i][0], outline[i][1], i > 1 && i < 12);
-	return lrg_mesh_data_new_lathe (p, 128, 0.0f, (gfloat) (2.0 * G_PI), FALSE, NULL);
+		lrg_mesh_profile_add_point (p, outline[i][0], outline[i][1], i > 1 && i < 18);
+	return lrg_mesh_data_new_lathe (p, 112, 0.0f, (gfloat) (2.0 * G_PI), FALSE, NULL);
 }
 
 static int
@@ -350,12 +350,12 @@ run_bottle (Stage *stage)
 	g_autoptr(LrgEntity3D)              bottle = lrg_entity3d_new ();
 	g_autoptr(LrgSurfaceDrops)          drops = NULL;
 	g_autoptr(LrgSurfaceDropsComponent) shown = NULL;
-	const gfloat                        from[3] = { 0.05f, 0.135f, 0.27f };
-	const gfloat                        to[3] = { 0.0f, 0.112f, 0.0f };
+	const gfloat                        from[3] = { 0.045f, 0.135f, 0.17f };
+	const gfloat                        to[3] = { 0.004f, 0.110f, 0.0f };
 
 	stage->captions = bottle_captions;
 	stage->n_captions = G_N_ELEMENTS (bottle_captions);
-	drops = lrg_surface_drops_new (mesh, NULL, 0.0025f, 20000, NULL);
+	drops = lrg_surface_drops_new (mesh, NULL, 0.0028f, 20000, NULL);
 	lrg_surface_drops_set_angles (drops, 65.0, 28.0);
 	/* ten times life */
 	lrg_surface_drops_set_air (drops, 10.0 * lrg_surface_drops_get_vapour_difference (277.0, 299.0, 0.7), 0.005);

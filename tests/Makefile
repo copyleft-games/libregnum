@@ -198,6 +198,7 @@ TEST_SOURCES := \
 	test-liquid-tension.c \
 	test-liquid-cling.c \
 	test-surface-drops.c \
+	test-surface-drops-level.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
@@ -824,7 +825,7 @@ endif
 # there.
 PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools air-wind air-forces air-pane air-smoke air-sound \
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
-	liquid-tension liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
+	liquid-tension liquid-cling surface-drops liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
 	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound),$(TEST_BINARIES))
 
 physics physics-write physics-check: $(PHYSICS_BINARIES)

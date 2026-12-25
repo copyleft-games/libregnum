@@ -307,9 +307,9 @@ static const gchar film_fs[] =
 	/* from behind, through glass, it neither shines nor covers */
 	"    float front = dot(n, v) < 0.0 ? 0.0 : 1.0;\n"
 	"    float thick = max(film.x, 0.0);\n"
-	"    float dew = clamp(film.y, 0.0, 1.0) * (1.0 - exp(-thick / 6e-6));\n"
+	"    float dew = clamp(film.y, 0.0, 1.0) * (1.0 - exp(-thick / 3e-5));\n"
 	"    float wet = smoothstep(1e-6, 1.5e-5, thick) * (1.0 - clamp(film.y, 0.0, 1.0));\n"
-	"    float white = 0.55 * dew;\n"
+	"    float white = 0.40 * dew;\n"
 	"    if (adding == 0) {\n"
 	/* the way in and out again; and what is soaked throws less back */
 	"        vec3 lost = exp(-(absorb + stainAbsorb * film.z) * thick * 2.5);\n"

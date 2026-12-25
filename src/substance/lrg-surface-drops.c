@@ -2022,8 +2022,8 @@ bead_at (LrgSurfaceDrops *self,
 	const guint32 tri = self->tri_of[pick];
 	const gdouble volume = self->film[i];
 	const gdouble stain = self->stain[i];
-	const gfloat  x = 0.35f * (gfloat) (self->chance[i] >> 20) / 4096.0f;
-	const gfloat  y = 0.35f * (gfloat) (self->chance[i] >> 8 & 4095) / 4096.0f;
+	const gfloat  x = 0.5f * (gfloat) (self->chance[i] >> 20) / 4096.0f;
+	const gfloat  y = 0.5f * (gfloat) (self->chance[i] >> 8 & 4095) / 4096.0f;
 	gfloat        b[3];
 	guint         k;
 
@@ -2605,8 +2605,8 @@ fly (LrgSurfaceDrops *self,
 			arrive (self, tri, b, g.volume, g.stain, g.v);
 			continue;
 		}
-		if ((self->bath > -1e30f && to[1] < self->bath) || f->age > FAR_FALL || !is_sane (to, 3) ||
-		    (self->land != NULL && self->land (f->p, to, f->volume, f->v, self->land_data)))
+		if (!is_sane (to, 3) || (self->land != NULL && self->land (f->p, to, f->volume, f->v, self->land_data)) ||
+		    (self->bath > -1e30f && to[1] < self->bath) || f->age > FAR_FALL)
 		{
 			self->left += self->fall[i].volume;
 			self->fall[i] = self->fall[--self->n_fall];
@@ -3588,6 +3588,7 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 {
 	g_autofree gfloat *cover = NULL;
 	g_autofree gfloat *bead = NULL;
+	g_autofree gfloat *thick = NULL;
 	const guint        before = out->len;
 	guint              i;
 	guint              k;
@@ -3610,6 +3611,28 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 			bead[t[k]] += a * d->radius;
 		}
 	}
+	/* Each point's dew stands for many beads too fine to be kept one by one, and
+	 * is gone at once when they become one: the eye sees their mean. */
+	thick = g_new0 (gfloat, self->n_points);
+	for (i = 0; i < self->n_wets; i++)
+	{
+		const guint p = self->wets[i];
+		gfloat      sum = (gfloat) (self->film[p] / self->area[p]);
+		gfloat      all = 1.0f;
+
+		for (k = self->first[p]; k < self->first[p + 1] && self->fog[p] > 0.5f; k++)
+		{
+			const guint j = self->near_[k];
+			guint       l;
+
+			for (l = self->first[j]; l < self->first[j + 1]; l++)
+			{
+				sum += (gfloat) (self->film[self->near_[l]] / self->area[self->near_[l]]);
+				all += 1.0f;
+			}
+		}
+		thick[p] = sum / all;
+	}
 	for (i = 0; i < self->n_tris; i++)
 	{
 		const guint32 *t = &self->tris[i * 3];
@@ -3626,7 +3649,7 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 
 			memcpy (v.position, q->p, sizeof v.position);
 			memcpy (v.normal, q->n, sizeof v.normal);
-			v.thick = (gfloat) (self->film[p] / self->area[p]);
+			v.thick = thick[p];
 			v.fog = self->fog[p];
 			v.stain = self->film[p] > 0.0 ? (gfloat) (self->stain[p] / self->film[p]) : 0.0f;
 			v.soaked = self->capacity > 0.0 ? MIN (self->soaked[p] / (gfloat) self->capacity, 1.0f) : 0.0f;
