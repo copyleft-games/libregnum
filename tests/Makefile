@@ -197,6 +197,11 @@ TEST_SOURCES := \
 	test-liquid-particles.c \
 	test-liquid-tension.c \
 	test-liquid-cling.c \
+	test-wound.c \
+	test-blood.c \
+	test-wound-cloth.c \
+	test-wound-level.c \
+	test-wound-more.c \
 	test-surface-drops.c \
 	test-surface-drops-join.c \
 	test-surface-drops-level.c \
@@ -623,6 +628,7 @@ TEST_SOURCES := \
 TEST_SOURCES += test-scripting-air.c
 TEST_SOURCES += test-scripting-substance.c
 TEST_SOURCES += test-scripting-drops.c
+TEST_SOURCES += test-wound-script.c
 
 # Match the optional scripting sources selected by the library build.
 ifeq ($(HAS_LUAJIT),1)
@@ -870,7 +876,7 @@ PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools ai
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
 	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
 	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound ageing ageing-library ageing-level heating heating-join heating-cases condition condition-water weight weight-bodies weight-level \
-	weight-joined weight-faults failure failure-library made-of made-of-fire \
+	weight-joined weight-faults failure failure-library made-of made-of-fire wound blood wound-cloth \
 	substance-layers substance-joints substance-strap substance-level substance-change \
 	substance-join substance-heap),$(TEST_BINARIES))
 
@@ -1014,8 +1020,8 @@ endif
 # (lrg_dyn_save/check/load_contact_state), which the shared library hides:
 # it links the static library instead, and never the shared one, so the
 # process holds one copy of every GType.  So does the test of the ray traced
-# reflections (LrgRayScene is internal).
-$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
+# reflections (LrgRayScene is internal), and that of blood in cloth.
+$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_GUARD_OBJ) -Wl,--allow-multiple-definition $(LIBREGNUM_STATIC) $(DEP_LIBS) $(PLATFORM_LIBS) $(filter-out -l$(LIB_NAME),$(TEST_LIBS))
 

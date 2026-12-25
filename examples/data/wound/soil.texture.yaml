@@ -1,0 +1,22 @@
+# soil.texture.yaml - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: soil
+seed: 47
+plane_size: 1
+height_scale: 0.020
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: clods, type: cellular, params: {seed: 6}, inputs: {position: here.position, scale: 34, jitter: 1.0}}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: here.position, scale: 45}}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 9}, inputs: {position: here.position, scale: 4}}
+  - {id: lump, type: smoothstep, inputs: {edge0: 0.6, edge1: 0.0, x: clods.f1}}
+  - {id: bump, type: lerp, inputs: {a: lump.out, b: fine.out, t: 0.65}}
+  - {id: tone, type: blend, inputs: {a: "#5a4836", b: "#8a725a", t: fine.out}}
+  - {id: shade, type: remap, inputs: {in: broad.out, in_min: 0.3, in_max: 0.7, out_min: 0.8, out_max: 1.12}}
+  - {id: skin, type: mul, inputs: {a: tone.out, b: shade.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.97, height: bump.out}}

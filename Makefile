@@ -666,6 +666,11 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-sound.h \
 	src/liquid/lrg-liquid-bubbles.h \
 	src/liquid/lrg-liquid-bubbles-component.h \
+	src/substance/lrg-sessile.h \
+	src/substance/lrg-surface-drops.h \
+	src/substance/lrg-surface-drops-join.h \
+	src/substance/lrg-surface-drops-renderer.h \
+	src/substance/lrg-surface-drops-component.h \
 	src/substance/lrg-climate.h \
 	src/substance/lrg-ageing-settings.h \
 	src/substance/lrg-ageing-component.h \
@@ -676,11 +681,6 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-heating-join.h \
 	src/substance/lrg-ageing-join.h \
 	src/substance/lrg-ageing-map.h \
-	src/substance/lrg-sessile.h \
-	src/substance/lrg-surface-drops.h \
-	src/substance/lrg-surface-drops-join.h \
-	src/substance/lrg-surface-drops-renderer.h \
-	src/substance/lrg-surface-drops-component.h \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
@@ -706,6 +706,11 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-failure-settings.h \
 	src/substance/lrg-failure.h \
 	src/substance/lrg-failure-level-component.h \
+	src/substance/lrg-wound-settings.h \
+	src/substance/lrg-anatomy.h \
+	src/substance/lrg-bleeding.h \
+	src/substance/lrg-blood.h \
+	src/substance/lrg-wound-component.h \
 	src/substance/lrg-failure-sheet.h \
 	src/substance/lrg-failure-component.h \
 	src/substance/lrg-failure-voxels.h \
@@ -1804,6 +1809,7 @@ SOURCES := \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
+	src/person/lrg-person-limp.c \
 	src/substance/lrg-substance-unit.c \
 	src/substance/lrg-substance-rule.c \
 	src/substance/lrg-substance-property.c \
@@ -1959,6 +1965,14 @@ SOURCES := \
 	src/depth/lrg-hull-spray.c \
 	src/substance/lrg-failure-settings.c \
 	src/substance/lrg-failure-level-component.c \
+	src/substance/lrg-wound-settings.c \
+	src/substance/lrg-anatomy.c \
+	src/substance/lrg-bleeding.c \
+	src/substance/lrg-blood.c \
+	src/substance/lrg-blood-floor.c \
+	src/substance/lrg-wound-cloth.c \
+	src/substance/lrg-wound-world.c \
+	src/substance/lrg-wound-component.c \
 	src/substance/lrg-failure.c \
 	src/substance/lrg-failure-ways.c \
 	src/substance/lrg-failure-loads.c \

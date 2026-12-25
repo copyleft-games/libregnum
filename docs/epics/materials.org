@@ -117,7 +117,6 @@ typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
 | 1b Weight | Done on =materials/weight2=: [[file:../modules/substance/weight.org][weight]]: bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch |
 | 2 What happens | From material, thickness and load to bend, dent, crack, shatter, chip, tear, buckle, melt or char: one answer for bullets, pressure, blasts, blows and heat |
 | 3 Everybody reads it | Destruction, fire, sound, impacts, hulls, panes, bodies, voxels: old descriptions filled from the new one on request |
-| 4 Condition | Soaking, dripping, drying, stains; layers of dirt, blood, paint; beads that roll; liquids that cling |
 | 5 Time and heat | Rust, rot, brittle plastic, frost; melting, charring, ash and slag; paint and oil that protect |
 | 6 Direction, joints, change | Grain and layers; glue, welds, seams; dough to bread, clay to brick, steel by tempering; loose stuff (sand, snow) |
 | 7 Tools and proof | Test bench in the editor (pull, bend, drop, soak, heat, strike) beside measured curves; scripting; network rules; showcase |
@@ -136,7 +135,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | 4 Condition | Soaking, running, standing, spreading, sinking and drying, poses, rust under paint and its streaks, by the parts =soaking= and =decay=, done on =materials/state= 2026-12-25; seen when =shows= says so ([[file:../modules/substance/takes.org::#takes-look][what it looks like]], =materials/bridge=). Beads and liquids that cling: [[file:../modules/substance/drops.org][drops.org]], [[file:../modules/liquid/particles.org::#liquid-particles-cling][particles.org]] (=materials/drops2=, part =drops=): joined with condition, library, weight and particles, done 2026-12-25 |
 | 5 Time and heat | Built on =materials/time2=: laws, heat, joins, settings, films; what is guessed is on the pages ([[file:../modules/substance/ageing.org][years]], [[file:../modules/substance/heating.org][heat]]) |
 | 6 Direction, joints, change | [[file:../modules/substance/grain.org][Grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]]: a first piece (=materials/make2=); joined with the library, with weight and with conditions |
-| Wounds and blood | Started 2026-12-25 (=materials/wound=) |
+| Wounds and blood | Built on =materials/wound= 2026-12-25: [[file:../modules/substance/wounds.org][wounds.org]], films by =examples/wound= |
 | 3 Everybody reads it | Done on =materials/bridge= 2026-12-25: [[file:../modules/substance/takes.org][what a module takes]]; open: procgen, 2D, cloth that gets holes, things that burn away |
 | 7 Tools and proof | [[file:../modules/substance/bench.org][The test bench]] in the editor, on the command line, from scripts and tests; values, curves, guesses, charts and all switches in one place; five measured curves (=materials/bench=, 2026-12-25). Sections bend by real laws for rubber, wood and tempered glass when asked to ([[file:../modules/substance/grain.org::#substance-section-laws][laws]]). Open: network rules, the showcase, more measured curves |
 

@@ -1,0 +1,10 @@
+# vest.outfit.yaml - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+worn:
+  - {name: shirt, layers: cotton 0.25 mm, covers: chest belly hip shoulder* upper-arm*, part: shirt}
+  - {name: vest, layers: aramid-cloth 9 mm, covers: chest belly, part: vest}
+  - {name: trousers, layers: denim 0.7 mm, covers: hip thigh* calf*, part: trousers}

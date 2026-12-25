@@ -2934,3 +2934,25 @@ lrg_condition_fill_texture (const LrgCondition *self,
 		}
 	}
 }
+
+gfloat *
+_lrg_condition_edit (LrgCondition *self,
+                     guint         channel)
+{
+	const LrgConditionChannel *def = lrg_condition_kinds_get_channel (self->kinds, channel);
+	Slot                      *slot = need_slot (self, channel);
+
+	slot_need_cells (self, slot, def->initial, channel);
+	return slot->cells;
+}
+
+void
+_lrg_condition_edited (LrgCondition *self,
+                       guint         channel)
+{
+	const LrgConditionChannel *def = lrg_condition_kinds_get_channel (self->kinds, channel);
+	Slot                      *slot = find_slot (self, channel);
+
+	if (slot != NULL)
+		slot_measure (self, slot, def->initial);
+}

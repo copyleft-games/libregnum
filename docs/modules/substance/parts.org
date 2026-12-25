@@ -21,6 +21,8 @@ Every part of the material system is off until you switch it on. A game that say
 | =joints= | glue, nails, screws, seams and straps hold as much as they can |
 | =change= | one material becomes another: clay brick, dough bread |
 | =loose= | sand, soil and snow slide, bear and keep footprints |
+| =wounds= | a bullet goes through clothes and body layer by layer ([[file:wounds.org][wounds]]) |
+| =bleeding= | wounds bleed: clothes soak, floors get pools |
 | =bending= | what is bent goes by [[file:grain.org::#substance-section-laws][laws nearer to life]]: rubber in a curve, wood crumples |
 
 What each costs says the page /Switches/ of [[file:bench.org][the test bench]], =lrgeditorctl substance parts= and =lrg_substance_part_describe_cost()=; a part of your own gets its line with =lrg_substance_part_set_cost()=.

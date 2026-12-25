@@ -60,6 +60,7 @@
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
 #include "../substance/lrg-failure-settings-private.h"
+#include "../substance/lrg-wound-settings-private.h"
 #include "../substance/lrg-substance-private.h"
 #include "../substance/lrg-weight-settings-private.h"
 #include "../cinematic/lrg-cutscene-component.h"
@@ -2321,6 +2322,12 @@ instantiate_level (LrgLevel              *level,
 		g_autofree gchar *manifest = find_manifest (&ctx);
 
 		_lrg_failure_settings_load_project (world, manifest);
+	}
+	if (lrg_wound_settings_get_project_of (world) == NULL)
+	{
+		g_autofree gchar *manifest = find_manifest (&ctx);
+
+		_lrg_wound_settings_load_project (world, manifest);
 	}
 	apply_project_weight (&ctx);
 	apply_material_parts (&ctx, level);
