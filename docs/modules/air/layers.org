@@ -210,7 +210,7 @@ With layers the air of the head is not the mean of the room: in the test a child
 | the same with 158 kW | 0.673 kg/s, 218 and 60 K | 0.688, 207 and 45 | |
 | 62.9 kW, door of 0.24 m | 0.245 kg/s, 215 and 45 K | 0.251, 164 and 46 | |
 | A leak of 20 g/s at 1.1 m: methane under the ceiling against at the valve | 27.5 % against 5.5 % | | it hangs at the valve without the plume |
-| the front of that layer after four minutes | 1.52 m | 1.66 | Baines and Turner 1969 with the plume of MTT 1956 |
+| the front of that layer after four minutes | 1.58 m | 1.66 | Baines and Turner 1969 with the plume of MTT 1956 |
 | A vent at 2.8 m over two kilograms lying on the floor, asked for 1 kg | 1.0000 kg | 1 | |
 | Carbon dioxide over 1.5 m after two minutes of somebody walking | 0.14 of it | | 0.008 with nobody there |
 | Mass of every species and energy after 2000 odd steps with doors and stairs | 1e-13 | 0 | |
