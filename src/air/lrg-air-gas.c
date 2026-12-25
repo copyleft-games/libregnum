@@ -1204,8 +1204,6 @@ integrate_head (gdouble  d0,
 	*out_slope = (sqrt (hi) - sqrt (lo)) / steep;
 }
 
-/* kg/s both ways through @link with pressures @pa and @pb in the middle of its
- * zones, and how they change with pa - pb. */
 /* An opening that liquid stands before.  Air gets to it only where its own side is
  * dry, and out of it on the other side only against the liquid that covers it there:
  * then it bubbles up through that. */
@@ -1253,6 +1251,8 @@ flooded_flow (LrgAirGas  *self,
 	}
 }
 
+/* kg/s both ways through @link with pressures @pa and @pb in the middle of its
+ * zones, and how they change with pa - pb. */
 static void
 link_flow (LrgAirGas  *self,
            Link       *link,
@@ -2001,6 +2001,39 @@ _lrg_air_gas_look_at (LrgAirGas *self,
 	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
 		out_mass[i] = z->total > 0.0 ? kg * z->mass[i] / z->total : 0.0;
 	return kg * z->enthalpy;
+}
+
+gboolean
+_lrg_air_gas_get_mix_at (LrgAirGas *self,
+                         guint      room,
+                         gdouble    height,
+                         AirMix    *out)
+{
+	const gboolean finite = _lrg_air_gas_get_mix (self, room, out);
+	gdouble        part[LRG_AIR_N_SPECIES];
+	gdouble        enthalpy;
+	gdouble        temperature = out->temperature;
+	const gdouble  high = out->height;
+	const gdouble  liquid = out->liquid;
+	gdouble        r;
+	guint          i;
+
+	if (!finite || self->look == NULL || !isfinite (height) || !(out->pressure > 0.0)
+	    || !self->look (room, height, part, &enthalpy, self->look_data))
+		return finite;
+	r = _lrg_air_gas_constant (part);
+	if (!(r > 0.0))
+		return finite;
+	for (i = 0; i < 12; i++)
+		temperature = _lrg_air_temperature_of (part, MAX (enthalpy - r * temperature, 0.0));
+	if (!(temperature > 0.0) || !isfinite (temperature))
+		return finite;
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		part[i] *= out->pressure * out->volume / (r * temperature);
+	_lrg_air_mix (part, _lrg_air_energy_of (part, temperature), out->volume, out);
+	out->height = high;
+	out->liquid = liquid;
+	return TRUE;
 }
 
 void

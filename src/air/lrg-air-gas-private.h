@@ -217,6 +217,12 @@ G_GNUC_INTERNAL void     _lrg_air_mix              (const gdouble *mass,
 G_GNUC_INTERNAL gboolean _lrg_air_gas_get_mix      (LrgAirGas     *self,
                                                     guint          room,
                                                     AirMix        *out);
+/* The same for a room that is all as its layer at @height is, when an LrgAirLayers
+ * knows it: what liquid and things at that height have to do with. */
+G_GNUC_INTERNAL gboolean _lrg_air_gas_get_mix_at   (LrgAirGas     *self,
+                                                    guint          room,
+                                                    gdouble        height,
+                                                    AirMix        *out);
 /* Gives a room mass and energy, or takes them, at a height; NAN: all over it.
  * Outside they go to what has left (FALSE). */
 G_GNUC_INTERNAL gboolean _lrg_air_gas_exchange     (LrgAirGas     *self,

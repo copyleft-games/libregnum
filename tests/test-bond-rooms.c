@@ -391,6 +391,72 @@ test_steam (void)
 	place_end (&p);
 }
 
+/* A tank of 4 x 3 x 4 m without any opening that is half full from one moment to the
+ * next, and whose air has layers: they are all as warm as the air was.  Then 50 kW
+ * under its ceiling: the air there is hot, and that over the water keeps to the
+ * water. */
+static void
+test_half_full (void)
+{
+	const gfloat            min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat            size[3] = { 5.0f, 4.0f, 5.0f };
+	const gfloat            in[3] = { 2.5f, 0.75f, 2.5f };
+	g_autoptr(LrgAirLayers) layers = NULL;
+	Place                   p;
+	Books                   before;
+	Books                   after;
+	LrgAirSample            air;
+	gdouble                 low = 0.0;
+	gdouble                 high = 0.0;
+	guint                   room;
+	guint                   i;
+	guint                   k;
+
+	place_begin (&p, min, size, LRG_AIR_SIDE_ALL);
+	box (p.grid, 0.25f, 0.25f, 0.25f, 4.75f, 0.5f, 4.75f);
+	box (p.grid, 0.25f, 3.5f, 0.25f, 4.75f, 3.75f, 4.75f);
+	box (p.grid, 0.25f, 0.5f, 0.25f, 0.5f, 3.5f, 4.75f);
+	box (p.grid, 4.5f, 0.5f, 0.25f, 4.75f, 3.5f, 4.75f);
+	box (p.grid, 0.5f, 0.5f, 0.25f, 4.5f, 3.5f, 0.5f);
+	box (p.grid, 0.5f, 0.5f, 4.5f, 4.5f, 3.5f, 4.75f);
+	place_finish (&p);
+	room = lrg_air_snapshot_get_room_at (p.snap, in);
+	layers = lrg_air_layers_new (p.gas);
+	lrg_air_layers_set_snapshot (layers, p.snap);
+	(void) lrg_liquid_flow_fill (p.flow, in, 2.0f);
+	for (i = 0; i < 3900; i++)
+	{
+		place_step (&p, 1.0 / 60.0);
+		lrg_air_layers_step (layers, 1.0 / 60.0);
+		if (i < 300)
+		{
+			for (k = 0; k < lrg_air_layers_get_n_layers (layers, room); k++)
+			{
+				g_assert_true (lrg_air_layers_get_layer (layers, room, k, &air, NULL, NULL, NULL));
+				g_assert_cmpfloat (fabs ((gdouble) air.temperature - 293.15), <, 2.0);
+				g_assert_cmpfloat (fabs (air.pressure - 101325.0), <, 500.0);
+			}
+			if (i + 1u == 300)
+				read_books (&p, &before);
+			continue;
+		}
+		lrg_air_layers_heat (layers, room, 3.2, 50e3 / 60.0);
+	}
+	g_assert_cmpuint (lrg_air_layers_get_n_layers (layers, room), ==, 3);
+	g_assert_true (lrg_air_layers_get_layer (layers, room, 0, &air, NULL, NULL, NULL));
+	low = air.temperature - 273.15;
+	g_assert_true (lrg_air_layers_get_layer (layers, room, 2, &air, NULL, NULL, NULL));
+	high = air.temperature - 273.15;
+	read_books (&p, &after);
+	g_test_message ("a minute of 50 kW: %.1f C over the water, %.1f C under the ceiling; water %.3g kg", low, high,
+	                after.water - before.water);
+	g_assert_cmpfloat (low, >, 19.0);
+	g_assert_cmpfloat (low, <, 60.0);
+	g_assert_cmpfloat (high, >, low + 50.0);
+	g_assert_cmpfloat (fabs (after.water - before.water), <, 1e-6);
+	place_end (&p);
+}
+
 /* Closed rooms with a flood, a pot, a leak under water and a fire, for a long time and in
  * frames of every length. */
 static void
@@ -459,6 +525,7 @@ main (int    argc,
 	g_test_add_func ("/bond/rooms/push", test_push);
 	g_test_add_func ("/bond/rooms/vented", test_vented);
 	g_test_add_func ("/bond/rooms/steam", test_steam);
+	g_test_add_func ("/bond/rooms/half-full", test_half_full);
 	g_test_add_func ("/bond/rooms/long", test_long);
 	return g_test_run ();
 }

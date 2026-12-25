@@ -1094,6 +1094,38 @@ cool_layers (LrgAirLayers *self,
 	}
 }
 
+/* Something that came in or went nobody knows where: all over the room.  What goes
+ * is of every layer the same part of what it has, so what it leaves is as it was
+ * layered; what comes is as much for every cubic metre. */
+static void
+spread (LrgAirLayers   *self,
+        Room           *room,
+        gdouble         volume,
+        const AirGiven *one)
+{
+	gdouble has[LRG_AIR_N_SPECIES];
+	gdouble energy;
+	guint   i;
+	guint   s;
+
+	room_total (self, room, has, &energy);
+	for (i = 0; i < room->n; i++)
+	{
+		Layer        *layer = layer_of (self, room, i);
+		const gdouble part = volume > 0.0 ? layer->volume / volume : 1.0 / room->n;
+
+		for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+			if (one->mass[s] > 0.0)
+				layer->mass[s] += part * one->mass[s];
+			else if (one->mass[s] < 0.0 && has[s] > 0.0)
+				layer->mass[s] *= MAX (1.0 + one->mass[s] / has[s], 0.0);
+		if (one->energy < 0.0 && energy > 0.0)
+			layer->energy *= MAX (1.0 + one->energy / energy, 0.0);
+		else
+			layer->energy += part * one->energy;
+	}
+}
+
 /* Sources, fires and what a game put into the room: to the height it came in
  * at and from there to the height where it belongs, or spread by volume where
  * nobody knows where it came in.  What is taken away is taken at that height
@@ -1122,10 +1154,14 @@ take_given (LrgAirLayers *self,
 	for (k = 0; k < n; k++)
 	{
 		const AirGiven *one = &given[k];
-		/* nobody knows where: what goes, from the middle of the room outward */
-		const guint     at = one->placed ? layer_at (self, room, one->height) : room->n / 2u;
+		const guint     at = one->placed ? layer_at (self, room, one->height) : 0;
 		gdouble         less = 0.0;
 
+		if (!one->placed)
+		{
+			spread (self, room, volume, one);
+			continue;
+		}
 		for (s = 0; s < LRG_AIR_N_SPECIES; s++)
 			less -= MIN (one->mass[s], 0.0);
 		for (s = 0; s < LRG_AIR_N_SPECIES; s++)
@@ -1134,20 +1170,14 @@ take_given (LrgAirLayers *self,
 				                 one->kind == AIR_GIVEN_TAKEN ? one->energy * one->mass[s] / less : 0.0);
 		if (one->kind == AIR_GIVEN_TAKEN)
 			continue;
-		for (i = 0; i < room->n; i++)
 		{
-			Layer        *layer = layer_of (self, room, i);
-			const gdouble part = one->placed ? (i == at ? 1.0 : 0.0)
-			                                 : volume > 0.0 ? layer->volume / volume : 1.0 / room->n;
+			Layer *layer = layer_of (self, room, at);
 
-			if (!(part > 0.0))
-				continue;
 			for (s = 0; s < LRG_AIR_N_SPECIES; s++)
-				layer->mass[s] += part * MAX (one->mass[s], 0.0);
-			layer->energy = MAX (layer->energy + part * one->energy, 0.0);
+				layer->mass[s] += MAX (one->mass[s], 0.0);
+			layer->energy = MAX (layer->energy + one->energy, 0.0);
 		}
-		if (one->placed)
-			rise (self, room, one->height, one->mass, one->energy, one->kind == AIR_GIVEN_GAS ? PLUME : FIRE_PLUME, dt);
+		rise (self, room, one->height, one->mass, one->energy, one->kind == AIR_GIVEN_GAS ? PLUME : FIRE_PLUME, dt);
 	}
 	/* what was put into the layers themselves is there already */
 	for (k = 0; dt > 0.0 && k < room->n_hot; k++)
