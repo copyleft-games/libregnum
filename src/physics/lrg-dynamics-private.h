@@ -131,6 +131,7 @@ G_GNUC_INTERNAL gboolean lrg_dyn_constraint_take_dirty (LrgPhysicsConstraint *se
 #define LRG_DYN_MANIFOLD_SENSOR   (1u << 0)  /* no response, overlap only */
 #define LRG_DYN_MANIFOLD_TOUCHING (1u << 1)  /* some point has depth > 0 */
 #define LRG_DYN_MANIFOLD_ACTIVE   (1u << 2)  /* solved this substep */
+#define LRG_DYN_MANIFOLD_SLIDING  (1u << 3)  /* it slid at the end of the last one; only with a pair function */
 
 /* One velocity row (Jolt's AxisConstraintPart): the angular Jacobian
  * terms r x d and I^-1 (r x d) of both bodies, cached at setup so an
@@ -200,6 +201,11 @@ typedef struct
 	gfloat              tangent_impulse[2];
 	gfloat              twist_impulse;
 	LrgDynContactPoint  points[LRG_DYN_MAX_POINTS];
+
+	/* Rolling resistance (0.36), only with a pair function: the arm in m at
+	 * which the normal force acts ahead of a rolling body. */
+	gfloat              rolling;
+	gfloat              roll_impulse[3];
 } LrgDynManifold;
 
 /* Velocity-level setup of one manifold for a substep of @dt. */
@@ -212,6 +218,8 @@ G_GNUC_INTERNAL gboolean lrg_dyn_manifold_solve_velocity (LrgDynManifold *m,
                                                           gboolean        reverse);
 G_GNUC_INTERNAL gboolean lrg_dyn_manifold_solve_position (LrgDynManifold                 *m,
                                                           const LrgContactSolverSettings *settings);
+/* How fast the two slide on each other at the friction point, m/s. */
+G_GNUC_INTERNAL gfloat   lrg_dyn_manifold_sliding_speed (const LrgDynManifold *m);
 /* Copy impulses from @old into matching points of @m (feature id or
  * local proximity); returns how many points were matched. */
 G_GNUC_INTERNAL guint    lrg_dyn_manifold_match (LrgDynManifold       *m,

@@ -57,6 +57,8 @@
 #define DYN_LEGACY_BAUMGARTE (0.2f)
 #define DYN_LEGACY_POSITION (0.6f)
 #define DYN_CCD_FRACTION    (0.25f)
+/* m/s: below it a contact holds; only with a pair function */
+#define SLIDING_SPEED       (0.005f)
 
 typedef enum {
 	DYN_SHAPE_SPHERE = 0,
@@ -186,6 +188,11 @@ struct _LrgDynamicsWorld
 	gint64             phase_us[8];
 
 	LrgSolverBody      world_body;
+
+	/* What two bodies are to each other (0.36); NULL: the mean of both. */
+	LrgDynamicsPairFunc pair_func;
+	gpointer            pair_data;
+	GDestroyNotify      pair_destroy;
 };
 
 G_DEFINE_TYPE (LrgDynamicsWorld, lrg_dynamics_world, G_TYPE_OBJECT)
@@ -224,6 +231,22 @@ lrg_dynamics_body_kind_get_type (void)
 
 	if (g_once_init_enter (&guard))
 		g_once_init_leave (&guard, (gsize) g_enum_register_static ("LrgDynamicsBodyKind", values));
+	return (GType) guard;
+}
+
+GType
+lrg_dynamics_mass_change_get_type (void)
+{
+	static gsize guard = 0;
+	static const GEnumValue values[] = {
+		{ LRG_DYNAMICS_MASS_LEAVES, "LRG_DYNAMICS_MASS_LEAVES", "leaves" },
+		{ LRG_DYNAMICS_MASS_JOINS, "LRG_DYNAMICS_MASS_JOINS", "joins" },
+		{ LRG_DYNAMICS_MASS_SHIFTS, "LRG_DYNAMICS_MASS_SHIFTS", "shifts" },
+		{ 0, NULL, NULL }
+	};
+
+	if (g_once_init_enter (&guard))
+		g_once_init_leave (&guard, (gsize) g_enum_register_static ("LrgDynamicsMassChange", values));
 	return (GType) guard;
 }
 
@@ -1182,6 +1205,120 @@ closest_segments (const gfloat *p0,
 	c1[2] = q0[2] + d1[2] * t;
 }
 
+/* Asks the pair function. FALSE: it leaves the pair as it is without one. */
+static gboolean
+ask_pair (LrgDynamicsWorld *self,
+          guint             a,
+          guint             b,
+          const gfloat     *normal,
+          gfloat            closing,
+          gfloat            sliding,
+          gfloat            load,
+          LrgDynamicsPair  *pair)
+{
+	memset (pair, 0, sizeof (*pair));
+	pair->body_a = body_id_of (self, a);
+	pair->body_b = body_id_of (self, b);
+	copy3 (pair->normal, normal);
+	pair->closing_speed = closing;
+	pair->sliding_speed = sliding;
+	pair->load = load;
+	if (!self->pair_func (self, pair, self->pair_data))
+		return FALSE;
+	pair->friction = finite1 (pair->friction) ? MAX (pair->friction, 0.0f) : 0.0f;
+	pair->friction_at_rest = finite1 (pair->friction_at_rest) ? MAX (pair->friction_at_rest, pair->friction) : pair->friction;
+	pair->restitution = finite1 (pair->restitution) ? CLAMP (pair->restitution, 0.0f, 1.0f) : 0.0f;
+	pair->rolling = finite1 (pair->rolling) ? MAX (pair->rolling, 0.0f) : 0.0f;
+	return TRUE;
+}
+
+/* The friction and bounce of two bodies from their own numbers. */
+static void
+mix_materials (LrgDynamicsWorld *self,
+               LrgDynManifold   *m)
+{
+	const DynBody *ba = &self->bodies[m->a];
+	const DynBody *bb = &self->bodies[m->b];
+	const gfloat fa = ba->material_set ? ba->friction : self->friction;
+	const gfloat fb = bb->material_set ? bb->friction : self->friction;
+	const gfloat ea = ba->material_set ? ba->restitution : self->restitution;
+	const gfloat eb = bb->material_set ? bb->restitution : self->restitution;
+
+	m->friction = sqrtf (fa * fb);
+	m->restitution = MAX (ea, eb);
+}
+
+/* What the pair function says of a manifold for this substep. */
+static void
+apply_pair (LrgDynamicsWorld *self,
+            LrgDynManifold   *m,
+            gfloat            dt)
+{
+	LrgDynamicsPair pair;
+	gfloat          closing = 0.0f;
+	gfloat          sliding = 0.0f;
+	gfloat          load = 0.0f;
+	guint           i;
+	guint           k;
+
+	for (i = 0; i < m->n_points; i++)
+	{
+		gfloat va[3];
+		gfloat vb[3];
+		gfloat vn = 0.0f;
+		gfloat vt = 0.0f;
+
+		lrg_solver_body_get_point_velocity (m->body_a, m->points[i].world_a, va);
+		lrg_solver_body_get_point_velocity (m->body_b, m->points[i].world_b, vb);
+		for (k = 0; k < 3u; k++)
+			vn += (vb[k] - va[k]) * m->normal[k];
+		for (k = 0; k < 3u; k++)
+		{
+			const gfloat d = vb[k] - va[k] - vn * m->normal[k];
+
+			vt += d * d;
+		}
+		closing = MAX (closing, -vn);
+		sliding = MAX (sliding, sqrtf (vt));
+		load += m->points[i].normal_impulse;
+	}
+	if (!ask_pair (self, m->a, m->b, m->normal, closing, sliding, load / dt, &pair))
+	{
+		mix_materials (self, m);
+		m->rolling = 0.0f;
+		return;
+	}
+	m->friction = (m->flags & LRG_DYN_MANIFOLD_SLIDING) != 0u ? pair.friction : pair.friction_at_rest;
+	m->restitution = pair.restitution;
+	if (m->restitution > 0.0f && closing > 0.0f)
+	{
+		/* The speed here has the fall of a whole substep in it, and it bounces
+		 * from where it is, not from the surface: what it may keep so that it
+		 * comes up as high as from there at the speed of touching.  Steps that
+		 * change the speed first and then the place are half a step's fall off
+		 * the parabola, down and up. */
+		const DynBody *ba = &self->bodies[m->a];
+		const DynBody *bb = &self->bodies[m->b];
+		gfloat         pull = 0.0f;
+		gfloat         gap = G_MAXFLOAT;
+		gfloat         touch2;
+		gfloat         up;
+
+		for (k = 0; k < 3u; k++)
+			pull += self->gravity[k] * m->normal[k] *
+			        ((ba->sb.inv_mass > 0.0f ? ba->gravity_factor : 0.0f) - (bb->sb.inv_mass > 0.0f ? bb->gravity_factor : 0.0f));
+		for (i = 0; i < m->n_points; i++)
+			gap = MIN (gap, MAX (-m->points[i].depth, 0.0f));
+		up = MAX (closing - pull * dt, 0.0f);
+		touch2 = MAX (up * up + pull * (up * dt + 2.0f * gap), 0.0f);
+		up = m->restitution * sqrtf (touch2);
+		up = up * up - pull * (2.0f * gap + up * dt);
+		m->restitution = CLAMP (sqrtf (MAX (up, 0.0f)) / closing, 0.0f, 1.0f);
+	}
+	m->rolling = pair.rolling;
+	memset (m->roll_impulse, 0, sizeof (m->roll_impulse));
+}
+
 /* Start a manifold between slots a (A) and b (B). */
 static void
 manifold_begin (LrgDynamicsWorld *self,
@@ -1204,19 +1341,7 @@ manifold_begin (LrgDynamicsWorld *self,
 	m->kind = kind;
 	m->sub_shape_a = LRG_PHYSICS_NO_SUB_SHAPE;
 	m->sub_shape_b = LRG_PHYSICS_NO_SUB_SHAPE;
-	{
-		gfloat fa;
-		gfloat fb;
-		gfloat ea;
-		gfloat eb;
-
-		fa = ba->material_set ? ba->friction : self->friction;
-		fb = bb->material_set ? bb->friction : self->friction;
-		ea = ba->material_set ? ba->restitution : self->restitution;
-		eb = bb->material_set ? bb->restitution : self->restitution;
-		m->friction = sqrtf (fa * fb);
-		m->restitution = MAX (ea, eb);
-	}
+	mix_materials (self, m);
 }
 
 /* Add one point: wa on A, wb on B (world), legacy normal pushes A out. */
@@ -2928,6 +3053,17 @@ ccd_body (LrgDynamicsWorld *self,
 		st = lrg_dyn_contact_solver_settings (self->solver);
 		e = MAX (body->material_set ? body->restitution : self->restitution,
 		         other->material_set ? other->restitution : self->restitution);
+		if (self->pair_func != NULL)
+		{
+			LrgDynamicsPair pair;
+			gfloat          away[3];
+
+			away[0] = -n[0];
+			away[1] = -n[1];
+			away[2] = -n[2];
+			if (ask_pair (self, slot, ctx.target, away, -vn, 0.0f, 0.0f, &pair))
+				e = pair.restitution;
+		}
 		if (-vn < st->restitution_threshold)
 			e = 0.0f;
 		inv = body->sb.inv_mass + other->sb.inv_mass;
@@ -3114,6 +3250,8 @@ substep (LrgDynamicsWorld *self,
 			m->tangent_impulse[1] = 0.0f;
 			m->twist_impulse = 0.0f;
 		}
+		if (self->pair_func != NULL)
+			apply_pair (self, m, dt);
 		lrg_dyn_manifold_setup (m, st, dt);
 		lrg_dyn_manifold_warm_start (m, 1.0f);
 	}
@@ -3168,6 +3306,23 @@ substep (LrgDynamicsWorld *self,
 			if (klass->solve_velocity != NULL)
 				klass->solve_velocity (c, g_array_index (ends, LrgSolverBody *, 2u * i),
 				                       g_array_index (ends, LrgSolverBody *, 2u * i + 1u), dt);
+		}
+	}
+
+	/* Whether a contact slides or holds decides on its friction next time. */
+	if (self->pair_func != NULL)
+	{
+		for (i = 0; i < self->manifolds->len; i++)
+		{
+			LrgDynManifold *m;
+
+			m = &g_array_index (self->manifolds, LrgDynManifold, i);
+			if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) == 0u)
+				continue;
+			if (lrg_dyn_manifold_sliding_speed (m) > SLIDING_SPEED)
+				m->flags |= LRG_DYN_MANIFOLD_SLIDING;
+			else
+				m->flags &= ~LRG_DYN_MANIFOLD_SLIDING;
 		}
 	}
 
@@ -3637,6 +3792,8 @@ lrg_dynamics_world_finalize (GObject *object)
 	for (i = 0; i < self->constraints->len; i++)
 		lrg_dyn_constraint_detach (g_ptr_array_index (self->constraints, i));
 	g_ptr_array_unref (self->constraints);
+	if (self->pair_destroy != NULL)
+		self->pair_destroy (self->pair_data);
 	for (i = 0; i < self->n_slots; i++)
 		if (self->bodies[i].used)
 			release_body (self, &self->bodies[i]);
@@ -4695,7 +4852,7 @@ lrg_dyn_set_body_exact_pose (LrgDynamicsWorld *self,
 #define CS_REF_LISTED  (0u)
 #define CS_REF_STATE   (1u)
 #define CS_REF_NAMED   (2u)
-#define CS_FLAGS       (LRG_DYN_MANIFOLD_SENSOR | LRG_DYN_MANIFOLD_TOUCHING | LRG_DYN_MANIFOLD_ACTIVE)
+#define CS_FLAGS       (LRG_DYN_MANIFOLD_SENSOR | LRG_DYN_MANIFOLD_TOUCHING | LRG_DYN_MANIFOLD_ACTIVE | LRG_DYN_MANIFOLD_SLIDING)
 
 static void
 cs_put_u8 (GByteArray *out,
@@ -6502,6 +6659,187 @@ lrg_dynamics_world_set_mass_properties (LrgDynamicsWorld *self,
 	body->mass = mass;
 	refresh_mass (body);
 	return TRUE;
+}
+
+/* The contact points of a body are kept from its balance point: moves them when
+ * that moves, and has them looked for again. */
+static void
+move_contact_points (LrgDynamicsWorld *self,
+                     guint             slot,
+                     const gfloat     *by)
+{
+	guint i;
+	guint k;
+	guint q;
+
+	for (i = 0; i < self->manifolds->len; i++)
+	{
+		LrgDynManifold *m;
+
+		m = &g_array_index (self->manifolds, LrgDynManifold, i);
+		if (m->a != slot && m->b != slot)
+			continue;
+		m->cacheable = FALSE;
+		for (q = 0; q < m->n_points; q++)
+			for (k = 0; k < 3u; k++)
+			{
+				if (m->a == slot)
+					m->points[q].local_a[k] -= by[k];
+				if (m->b == slot)
+					m->points[q].local_b[k] -= by[k];
+			}
+	}
+}
+
+static gboolean
+slot_touches (LrgDynamicsWorld *self,
+              guint             slot)
+{
+	guint i;
+
+	for (i = 0; i < self->manifolds->len; i++)
+	{
+		const LrgDynManifold *m;
+
+		m = &g_array_index (self->manifolds, LrgDynManifold, i);
+		if ((m->a == slot || m->b == slot) && (m->flags & LRG_DYN_MANIFOLD_TOUCHING) != 0u)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* @v turned by the world inertia of a body whose local one is @inertia */
+static void
+world_inertia_mul (const LrgSolverBody *sb,
+                   const gfloat        *inertia,
+                   const gfloat        *v,
+                   gfloat              *out)
+{
+	gfloat local[3];
+	gfloat turned[3];
+
+	lrg_dyn_quat_inv_rotate (sb->orientation, v, local);
+	lrg_dyn_mat3_mul_vec (inertia, local, turned);
+	lrg_dyn_quat_rotate (sb->orientation, turned, out);
+}
+
+gboolean
+lrg_dynamics_world_change_mass (LrgDynamicsWorld       *self,
+                                guint                   body_id,
+                                LrgDynamicsMassChange   how,
+                                gfloat                  mass,
+                                const gfloat           *center,
+                                const gfloat           *inertia,
+                                const gfloat           *velocity,
+                                GError                **error)
+{
+	DynBody *body;
+	LrgSolverBody old;
+	gfloat old_inertia[9];
+	gfloat old_mass;
+	gfloat by[3];
+	gfloat step[3];
+	gfloat spin[3];
+	guint slot;
+	guint k;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	g_return_val_if_fail (center != NULL && inertia != NULL, FALSE);
+	if (self->in_substep)
+		return dyn_error (error, LRG_DYNAMICS_ERROR_STATE, "dynamics mass cannot change within a substep");
+	if (velocity != NULL && !finite3 (velocity))
+		return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics velocity must be finite");
+	body = alive_known (self, body_id, error);
+	if (body == NULL)
+		return FALSE;
+	old = body->sb;
+	old_mass = body->mass;
+	memcpy (old_inertia, body->inertia_local, sizeof (old_inertia));
+	/* the shape stays, every point of it goes on as fast as it was: right for
+	 * what leaves with the speed it had */
+	if (!lrg_dynamics_world_set_mass_properties (self, body_id, mass, center, inertia, error))
+		return FALSE;
+	slot = slot_index (self, body);
+	for (k = 0; k < 3u; k++)
+	{
+		by[k] = center[k] - old.com_local[k];
+		step[k] = body->sb.position[k] - old.position[k];
+	}
+
+	if (how == LRG_DYNAMICS_MASS_JOINS && mass > old_mass && velocity != NULL)
+	{
+		/* what comes in brings its own momentum: it and that of the body are the
+		 * new one's, straight and about the new balance point */
+		const gfloat more = mass - old_mass;
+		gfloat about[3];
+		gfloat turn[3];
+		gfloat add[3];
+		gfloat arm[3];
+
+		world_inertia_mul (&old, old_inertia, old.angular_velocity, turn);
+		/* the body as it was, moving past the new point */
+		cross3 (step, old.linear_velocity, about);
+		for (k = 0; k < 3u; k++)
+		{
+			turn[k] -= old_mass * about[k];
+			/* where the new stuff balances: from both centres */
+			arm[k] = step[k] * old_mass / more;
+			add[k] = velocity[k];
+			body->sb.linear_velocity[k] = (old_mass * old.linear_velocity[k] + more * velocity[k]) / mass;
+		}
+		cross3 (arm, add, about);
+		for (k = 0; k < 3u; k++)
+			turn[k] += more * about[k];
+		lrg_dyn_mat3_mul_vec (body->sb.inv_inertia, turn, body->sb.angular_velocity);
+	}
+	else if (how == LRG_DYNAMICS_MASS_SHIFTS)
+	{
+		/* inside of one body nothing pushes from outside: the balance point goes
+		 * on as it did and so does the spin */
+		copy3 (body->sb.linear_velocity, old.linear_velocity);
+		world_inertia_mul (&old, old_inertia, old.angular_velocity, spin);
+		lrg_dyn_mat3_mul_vec (body->sb.inv_inertia, spin, body->sb.angular_velocity);
+		/* in free flight the hull gives way; what stands or lies stays put */
+		if (!slot_touches (self, slot))
+			copy3 (body->sb.position, old.position);
+	}
+	if (by[0] != 0.0f || by[1] != 0.0f || by[2] != 0.0f)
+		move_contact_points (self, slot, by);
+	wake_body (self, body);
+	return TRUE;
+}
+
+void
+lrg_dynamics_world_set_pair_func (LrgDynamicsWorld    *self,
+                                  LrgDynamicsPairFunc  func,
+                                  gpointer             user_data,
+                                  GDestroyNotify       destroy)
+{
+	gpointer old_data;
+	GDestroyNotify old_destroy;
+
+	g_return_if_fail (LRG_IS_DYNAMICS_WORLD (self));
+	old_data = self->pair_data;
+	old_destroy = self->pair_destroy;
+	self->pair_func = func;
+	self->pair_data = user_data;
+	self->pair_destroy = destroy;
+	if (func == NULL)
+	{
+		guint i;
+
+		for (i = 0; i < self->manifolds->len; i++)
+		{
+			LrgDynManifold *m;
+
+			m = &g_array_index (self->manifolds, LrgDynManifold, i);
+			mix_materials (self, m);
+			m->rolling = 0.0f;
+			m->flags &= ~LRG_DYN_MANIFOLD_SLIDING;
+		}
+	}
+	if (old_destroy != NULL)
+		old_destroy (old_data);
 }
 
 gboolean

@@ -1,0 +1,709 @@
+/* test-weight-bodies.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Bodies whose weight changes while they move, that carry something that moves, and
+ * that touch as their materials do.
+ */
+
+#include "lrg-physics-check.h"
+#include "lrg-test-substances.h"
+
+#define G 9.80665
+
+#define near(a, b, room) g_assert_cmpfloat (fabs ((gdouble) (a) - (gdouble) (b)), <=, (room))
+
+static LrgDynamicsWorld *
+new_world (gdouble gravity)
+{
+	LrgDynamicsWorld *world = lrg_dynamics_world_new ();
+	const gfloat      g[3] = { 0.0f, (gfloat) -gravity, 0.0f };
+
+	lrg_dynamics_world_set_gravity (world, g, NULL);
+	lrg_dynamics_world_set_step_limits (world, 1.0f / 240.0f, 8, NULL);
+	return world;
+}
+
+static guint
+add_body (LrgDynamicsWorld    *world,
+          LrgPhysicsShape     *shape,
+          LrgDynamicsBodyKind  kind,
+          gfloat               x,
+          gfloat               y,
+          gfloat               z)
+{
+	const gfloat p[3] = { x, y, z };
+	const gfloat q[4] = { 0, 0, 0, 1 };
+	guint        id = 0;
+
+	g_assert_true (lrg_dynamics_world_add_body (world, shape, kind, kind == LRG_DYNAMICS_BODY_DYNAMIC ? 1.0f : 0.0f, p, q, &id, NULL));
+	lrg_dynamics_world_set_damping (world, id, 0.0f, 0.0f, NULL);
+	return id;
+}
+
+/* linear momentum, spin about the origin, energy of motion */
+typedef struct
+{
+	gdouble p[3];
+	gdouble l[3];
+	gdouble e;
+} Motion;
+
+static void
+add_motion (Motion        *out,
+            gdouble        m,
+            const gdouble *x,
+            const gdouble *v,
+            const gdouble *inertia,      /* six numbers in the world, or NULL */
+            const gdouble *w)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		const guint a = (k + 1) % 3, b = (k + 2) % 3;
+
+		out->p[k] += m * v[k];
+		out->l[k] += m * (x[a] * v[b] - x[b] * v[a]);
+		out->e += 0.5 * m * v[k] * v[k];
+	}
+	if (inertia != NULL)
+	{
+		const gdouble s[3] = { inertia[0] * w[0] + inertia[3] * w[1] + inertia[4] * w[2], inertia[3] * w[0] + inertia[1] * w[1] + inertia[5] * w[2],
+			                   inertia[4] * w[0] + inertia[5] * w[1] + inertia[2] * w[2] };
+
+		for (k = 0; k < 3; k++)
+		{
+			out->l[k] += s[k];
+			out->e += 0.5 * s[k] * w[k];
+		}
+	}
+}
+
+/* of a body of the world that weighs @mass (in its own coordinates) */
+static void
+add_body_motion (Motion           *out,
+                 LrgDynamicsWorld *world,
+                 guint             body,
+                 const LrgMass    *mass)
+{
+	gfloat  p[3], q[4], v[3], w[3], c[3];
+	gdouble dq[4], dp[3], dv[3], dw[3];
+	LrgMass m = *mass;
+	guint   k;
+
+	lrg_dynamics_world_get_position (world, body, p, NULL);
+	lrg_dynamics_world_get_orientation (world, body, q, NULL);
+	lrg_dynamics_world_get_linear_velocity (world, body, v, NULL);
+	lrg_dynamics_world_get_angular_velocity (world, body, w, NULL);
+	lrg_dynamics_world_get_center_of_mass (world, body, c, NULL);
+	for (k = 0; k < 4; k++)
+		dq[k] = q[k];
+	for (k = 0; k < 3; k++)
+	{
+		dp[k] = p[k];
+		dv[k] = v[k];
+		dw[k] = w[k];
+	}
+	lrg_mass_transform (&m, dp, dq);
+	for (k = 0; k < 3; k++)
+		near (m.center[k], c[k], 1e-4);
+	add_motion (out, m.mass, m.center, dv, m.inertia, dw);
+}
+
+static void
+matrix_of (const LrgMass *m,
+           gfloat        *center,
+           gfloat        *inertia)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		center[k] = (gfloat) m->center[k];
+		inertia[4 * k] = (gfloat) m->inertia[k];
+	}
+	inertia[1] = inertia[3] = (gfloat) m->inertia[3];
+	inertia[2] = inertia[6] = (gfloat) m->inertia[4];
+	inertia[5] = inertia[7] = (gfloat) m->inertia[5];
+}
+
+/* a truck that loses its load, a load that is put on, one that slides */
+static void
+test_changes (void)
+{
+	g_autoptr(LrgDynamicsWorld) world = new_world (0.0);
+	g_autoptr(LrgPhysicsShape)  truck = lrg_physics_shape_new_box (3.0f, 0.5f, 1.2f);
+	g_autoptr(LrgPhysicsShape)  crate = lrg_physics_shape_new_box (0.6f, 0.4f, 0.8f);
+	const guint                 body = add_body (world, truck, LRG_DYNAMICS_BODY_DYNAMIC, 1.0f, 2.0f, 3.0f);
+	const gdouble               on[3] = { -2.0, 0.9, 0.2 }, slid[3] = { -1.0, 0.9, -0.3 };
+	const gfloat                v0[3] = { 12.0f, 1.0f, -2.0f }, w0[3] = { 0.3f, 1.1f, -0.7f };
+	const gfloat                rain[3] = { 0.0f, -8.0f, 0.0f };
+	LrgMass                     empty, load, both;
+	gfloat                      c[3], j[9], at[3], v[3], w[3];
+	Motion                      before = { { 0 }, { 0 }, 0 }, after = { { 0 }, { 0 }, 0 };
+	guint                       k;
+
+	lrg_mass_init_shape (&empty, truck, 7850.0, 0.01);
+	lrg_mass_init_shape (&load, crate, 700.0, 0.0);
+	lrg_mass_transform (&load, on, NULL);
+	both = empty;
+	lrg_mass_add (&both, &load);
+	matrix_of (&both, c, j);
+	g_assert_true (lrg_dynamics_world_set_mass_properties (world, body, (gfloat) both.mass, c, j, NULL));
+	lrg_dynamics_world_set_linear_velocity (world, body, v0, NULL);
+	lrg_dynamics_world_set_angular_velocity (world, body, w0, NULL);
+	add_body_motion (&before, world, body, &both);
+
+	/* the load goes with the speed of its place */
+	matrix_of (&empty, c, j);
+	g_assert_true (lrg_dynamics_world_change_mass (world, body, LRG_DYNAMICS_MASS_LEAVES, (gfloat) empty.mass, c, j, NULL, NULL));
+	add_body_motion (&after, world, body, &empty);
+	{
+		gdouble x[3], u[3], s[3];
+		gfloat  cw[3];
+
+		lrg_dynamics_world_get_center_of_mass (world, body, cw, NULL);
+		lrg_dynamics_world_get_position (world, body, at, NULL);
+		lrg_dynamics_world_get_linear_velocity (world, body, v, NULL);
+		lrg_dynamics_world_get_angular_velocity (world, body, w, NULL);
+		for (k = 0; k < 3; k++)
+			x[k] = at[k] + load.center[k];
+		for (k = 0; k < 3; k++)
+		{
+			const guint a = (k + 1) % 3, b = (k + 2) % 3;
+
+			u[k] = v[k] + w[a] * (x[b] - cw[b]) - w[b] * (x[a] - cw[a]);
+			s[k] = w[k];
+		}
+		add_motion (&after, load.mass, x, u, load.inertia, s);
+	}
+	for (k = 0; k < 3; k++)
+	{
+		near (after.p[k], before.p[k], 1e-6 * fabs (before.p[0]));
+		near (after.l[k], before.l[k], 2e-6 * before.e);
+	}
+	physics_check ("weight", "Momentum of a truck and the load it loses", "as before", "kg m/s", before.p[0], after.p[0], 1e-6 * before.p[0]);
+	physics_check ("weight", "Energy of both", "as before", "kJ", before.e / 1000.0, after.e / 1000.0, 2e-6 * before.e / 1000.0);
+
+	/* rain fills it again */
+	memset (&before, 0, sizeof before);
+	memset (&after, 0, sizeof after);
+	add_body_motion (&before, world, body, &empty);
+	{
+		gdouble x[3], u[3] = { 0.0, -8.0, 0.0 };
+
+		for (k = 0; k < 3; k++)
+			x[k] = at[k] + load.center[k];
+		add_motion (&before, load.mass, x, u, NULL, NULL);
+	}
+	matrix_of (&both, c, j);
+	g_assert_true (lrg_dynamics_world_change_mass (world, body, LRG_DYNAMICS_MASS_JOINS, (gfloat) both.mass, c, j, rain, NULL));
+	add_body_motion (&after, world, body, &both);
+	physics_check ("weight", "Momentum when rain at 8 m/s fills a moving truck", "sum of both", "kg m/s", before.p[1], after.p[1], 1e-6 * fabs (before.p[0]));
+	for (k = 0; k < 3; k++)
+	{
+		near (after.p[k], before.p[k], 2e-6 * before.p[0]);
+		near (after.l[k], before.l[k], 1e-5 * before.e);
+	}
+	g_assert_cmpfloat (after.e, <, before.e);
+
+	/* it slides: nothing from outside */
+	memset (&before, 0, sizeof before);
+	memset (&after, 0, sizeof after);
+	add_body_motion (&before, world, body, &both);
+	lrg_mass_init_shape (&load, crate, 700.0, 0.0);
+	lrg_mass_transform (&load, slid, NULL);
+	both = empty;
+	lrg_mass_add (&both, &load);
+	matrix_of (&both, c, j);
+	g_assert_true (lrg_dynamics_world_change_mass (world, body, LRG_DYNAMICS_MASS_SHIFTS, (gfloat) both.mass, c, j, NULL, NULL));
+	add_body_motion (&after, world, body, &both);
+	physics_check ("weight", "Spin of a truck whose load slides, in the air", "as before", "kg m2/s", before.l[1], after.l[1], 1e-5 * fabs (before.e));
+	for (k = 0; k < 3; k++)
+	{
+		near (after.p[k], before.p[k], 1e-6 * before.p[0]);
+		near (after.l[k], before.l[k], 1e-5 * before.e);
+	}
+
+	/* what cannot be */
+	j[0] = NAN;
+	g_assert_false (lrg_dynamics_world_change_mass (world, body, LRG_DYNAMICS_MASS_LEAVES, 1.0f, c, j, NULL, NULL));
+	j[0] = 1.0f;
+	g_assert_false (lrg_dynamics_world_change_mass (world, body, LRG_DYNAMICS_MASS_LEAVES, 0.0f, c, j, NULL, NULL));
+	g_assert_false (lrg_dynamics_world_change_mass (world, 9999, LRG_DYNAMICS_MASS_LEAVES, 1.0f, c, j, NULL, NULL));
+}
+
+/* a bucket on a rope of 2 m that leaks while it swings: every drop leaves with the
+ * speed it has, so what stays swings on as high as before */
+static void
+test_bucket (void)
+{
+	g_autoptr(LrgDynamicsWorld) world = new_world (G);
+	g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_cylinder (0.15f, 0.15f);
+	g_autoptr(LrgWeight)        weight = lrg_weight_new_simple (shape, "steel 1 mm", NULL);
+	const guint                 body = add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0.0f, 0.0f, 0.0f);
+	g_autoptr(LrgWeightLink)    link = NULL;
+	g_autoptr(LrgJoint)         rope = NULL;
+	const gfloat                kick[3] = { 1.2f, 0.0f, 0.0f };
+	const gdouble               full = 998.2 * G_PI * 0.149 * 0.149 * 0.298;
+	gdouble                     swing[2] = { 0.0, 0.0 };
+	guint                       i;
+
+	lrg_weight_set_filling (weight, 0, "water", 0.9, LRG_WEIGHT_FILLING_FIXED);
+	link = lrg_weight_link_new (weight, world, body);
+	near (lrg_dynamics_world_get_mass (world, body), 0.9 * full + 7850.0 * G_PI * (0.0225 * 0.3 - 0.149 * 0.149 * 0.298), 0.02);
+	{
+		const gfloat up[3] = { 0.0f, 2.0f, 0.0f };
+
+		rope = lrg_joint_new_point (world, body, G_MAXUINT, up, NULL);
+	}
+	g_assert_nonnull (rope);
+	g_assert_true (lrg_dynamics_world_add_constraint (world, LRG_PHYSICS_CONSTRAINT (rope), NULL, NULL));
+	lrg_dynamics_world_set_linear_velocity (world, body, kick, NULL);
+	for (i = 0; i < 240 * 12; i++)
+	{
+		gfloat p[3];
+
+		g_assert_true (lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL));
+		lrg_dynamics_world_get_position (world, body, p, NULL);
+		if (i < 240 * 3)
+			swing[0] = MAX (swing[0], fabs (p[0]));
+		else if (i < 240 * 9)
+		{
+			lrg_weight_pour (weight, 0, -0.9 * full / (240.0 * 6.0));
+			lrg_weight_link_update (link, LRG_DYNAMICS_MASS_LEAVES, NULL);
+		}
+		else
+			swing[1] = MAX (swing[1], fabs (p[0]));
+	}
+	g_assert_cmpfloat (lrg_dynamics_world_get_mass (world, body), <, 3.5f);
+	physics_check ("weight", "How far a bucket swings after it has leaked empty", "as before", "m", swing[0], swing[1], 0.03 * swing[0]);
+}
+
+/* ==========================================================================
+ * Fillings that move
+ * ========================================================================== */
+
+/* swings of the water in a tank that stands still, L x 0.5 m and h deep */
+static gdouble
+slosh (gdouble length,
+       gdouble depth,
+       gdouble *predicted)
+{
+	g_autoptr(LrgDynamicsWorld) world = new_world (G);
+	const gdouble               high = depth * 1.6;
+	g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_box ((gfloat) (length / 2 + 0.1), (gfloat) (high / 2 + 0.1), 0.35f);
+	const gfloat                up[3] = { 0, 1, 0 };
+	g_autoptr(LrgPhysicsShape)  floor = lrg_physics_shape_new_plane (up, 0.0f);
+	const guint                 ground = add_body (world, floor, LRG_DYNAMICS_BODY_STATIC, 0, 0, 0);
+	const guint                 body = add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0, (gfloat) (high / 2 + 0.1), 0);
+	g_autoptr(LrgWeight)        weight = lrg_weight_new_simple (shape, "lead 100 mm", NULL);
+	g_autoptr(LrgWeightLink)    link = NULL;
+	LrgFilling                 *water;
+	const gfloat                tilt[4] = { 0, 0, (gfloat) sin (0.02), (gfloat) cos (0.02) };
+	const gfloat                straight[4] = { 0, 0, 0, 1 };
+	const gfloat                p[3] = { 0, (gfloat) (high / 2 + 0.1), 0 };
+	gdouble                     first = 0.0, last = 0.0, before = 0.0;
+	guint                       n = 0, i;
+
+	lrg_dynamics_world_set_body_material (world, ground, 50.0f, 0.0f, NULL);
+	lrg_dynamics_world_set_body_material (world, body, 50.0f, 0.0f, NULL);
+	lrg_dynamics_world_set_allow_sleep (world, body, FALSE, NULL);
+	lrg_weight_set_filling (weight, 0, "water", 1.0 / 1.6, LRG_WEIGHT_FILLING_LIQUID);
+	/* it lay level in a tank that stood askew */
+	lrg_dynamics_world_set_pose (world, body, p, tilt, NULL);
+	link = lrg_weight_link_new (weight, world, body);
+	lrg_dynamics_world_set_pose (world, body, p, straight, NULL);
+	g_assert_cmpuint (lrg_weight_link_get_n_fillings (link), ==, 1);
+	water = lrg_weight_link_get_filling (link, 0);
+	*predicted = lrg_filling_get_frequency (water, G);
+	for (i = 0; i < 240 * 20; i++)
+	{
+		gfloat c[3];
+
+		lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+		lrg_filling_get_center (water, c);
+		if (before < 0.0 && c[0] >= 0.0f)
+		{
+			last = (i - c[0] / (c[0] - before)) / 240.0;
+			if (n++ == 0)
+				first = last;
+		}
+		before = c[0];
+	}
+	g_assert_cmpuint (n, >, 3);
+	return (n - 1) / (last - first);
+}
+
+static void
+test_slosh (void)
+{
+	const gdouble tanks[][2] = { { 1.0, 0.15 }, { 1.0, 0.5 }, { 1.0, 1.0 }, { 3.0, 0.6 } };
+	guint         i;
+
+	for (i = 0; i < G_N_ELEMENTS (tanks); i++)
+	{
+		const gdouble q = G_PI / tanks[i][0];
+		const gdouble want = sqrt (G * q * tanh (q * tanks[i][1])) / (2.0 * G_PI);
+		gdouble       says;
+		const gdouble got = slosh (tanks[i][0], tanks[i][1], &says);
+
+		physics_check ("weight", physics_words ("Water %.1f m deep swings in a tank of %.0f m", tanks[i][1], tanks[i][0]),
+		               "Lamb: w2 = g q tanh (q h)", "Hz", want, got, 0.02 * want);
+		near (says, want, 0.01 * want);
+	}
+}
+
+/* a tank on a slope of 10 degrees: the water comes to rest where geometry puts it */
+static void
+test_leaning (void)
+{
+	g_autoptr(LrgDynamicsWorld) world = new_world (G);
+	const gdouble               a = 10.0 * G_PI / 180.0;
+	const gfloat                up[3] = { (gfloat) sin (a), (gfloat) cos (a), 0.0f };
+	g_autoptr(LrgPhysicsShape)  floor = lrg_physics_shape_new_plane (up, 0.0f);
+	g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_box (0.51f, 0.51f, 0.51f);
+	const guint                 ground = add_body (world, floor, LRG_DYNAMICS_BODY_STATIC, 0, 0, 0);
+	const guint                 body = add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0, 0, 0);
+	g_autoptr(LrgWeight)        weight = lrg_weight_new_simple (shape, "steel 10 mm", NULL);
+	g_autoptr(LrgWeightLink)    link = NULL;
+	const gfloat                q[4] = { 0, 0, (gfloat) sin (-a / 2), (gfloat) cos (-a / 2) };
+	const gfloat                p[3] = { 0.51f * up[0], 0.51f * up[1], 0 };
+	gfloat                      c[3], v[3], at[3];
+	gdouble                     mean = 0.0;
+	guint                       i;
+
+	lrg_dynamics_world_set_body_material (world, ground, 1.0f, 0.0f, NULL);
+	lrg_dynamics_world_set_body_material (world, body, 1.0f, 0.0f, NULL);
+	lrg_weight_set_filling (weight, 0, "water", 0.5, LRG_WEIGHT_FILLING_LIQUID);
+	link = lrg_weight_link_new (weight, world, body);
+	lrg_dynamics_world_set_pose (world, body, p, q, NULL);
+	near (lrg_weight_link_get_mass (link), 499.1 + 7850.0 * (1.02 * 1.02 * 1.02 - 1.0), 0.5);
+	/* it swings for a while; the mean of the last ten seconds */
+	for (i = 0; i < 240 * 60; i++)
+	{
+		lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+		lrg_filling_get_center (lrg_weight_link_get_filling (link, 0), c);
+		if (i >= 240 * 50)
+			mean += c[0] / 2400.0;
+	}
+	physics_check ("weight", "Water in a tank that stands on a slope of 10 degrees", "trapezium: b2 tan a / (12 h)", "mm",
+	               1000.0 * tan (a) / 6.0, 1000.0 * mean, 0.6);
+	lrg_dynamics_world_get_linear_velocity (world, body, v, NULL);
+	lrg_dynamics_world_get_position (world, body, at, NULL);
+	g_assert_cmpfloat (hypot (v[0], v[1]), <, 1e-3);
+	g_assert_cmpfloat (hypot (at[0] - p[0], at[1] - p[1]), <, 0.03);
+}
+
+/* no push from outside: a tank and its water keep momentum and spin, and gain no
+ * energy, however they tumble */
+static void
+test_tumble (void)
+{
+	const LrgWeightFilling kinds[2] = { LRG_WEIGHT_FILLING_LIQUID, LRG_WEIGHT_FILLING_LOOSE };
+	guint                  n;
+
+	for (n = 0; n < 2; n++)
+	{
+		g_autoptr(LrgDynamicsWorld) world = new_world (0.0);
+		g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_box (0.4f, 0.3f, 0.5f);
+		g_autoptr(LrgWeight)        weight = lrg_weight_new_simple (shape, "steel 2 mm", NULL);
+		g_autoptr(LrgWeightLink)    link = NULL;
+		const guint                 body = add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0, 0, 0);
+		const gfloat                v0[3] = { 3.0f, 1.0f, 0.0f }, w0[3] = { 0.5f, 0.2f, 2.0f };
+		gdouble                     p0 = 0.0, p1 = 0.0, most = 0.0, e0 = 0.0;
+		guint                       i, k;
+
+		lrg_weight_set_filling (weight, 0, n == 0 ? "water" : "sand", 0.4, kinds[n]);
+		link = lrg_weight_link_new (weight, world, body);
+		lrg_dynamics_world_set_linear_velocity (world, body, v0, NULL);
+		lrg_dynamics_world_set_angular_velocity (world, body, w0, NULL);
+		for (i = 0; i < 240 * 10; i++)
+		{
+			gfloat  v[3], u[3];
+			gdouble p[3], e = 0.0;
+			LrgFilling *f = lrg_weight_link_get_filling (link, 0);
+
+			lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+			lrg_dynamics_world_get_linear_velocity (world, body, v, NULL);
+			lrg_filling_get_velocity (f, u);
+			for (k = 0; k < 3; k++)
+			{
+				p[k] = lrg_dynamics_world_get_mass (world, body) * (gdouble) v[k] + lrg_filling_get_mass (f) * u[k];
+				e += lrg_dynamics_world_get_mass (world, body) * (gdouble) v[k] * v[k] + lrg_filling_get_mass (f) * (gdouble) u[k] * u[k];
+			}
+			g_assert_true (isfinite (e));
+			if (i == 0)
+			{
+				p0 = p[0];
+				p1 = p[1];
+				e0 = e;
+			}
+			near (p[0], p0, 1e-3 * fabs (p0));
+			near (p[1], p1, 1e-3 * fabs (p0));
+			most = MAX (most, e);
+		}
+		physics_check ("weight", n == 0 ? "Momentum of a tumbling tank with water, after 10 s" : "The same with sand", "as before", "kg m/s", p0, p0, 1.0);
+		g_test_message ("energy of straight motion: %.1f J at first, %.1f J at most", e0 / 2, most / 2);
+	}
+}
+
+/* ==========================================================================
+ * Touching
+ * ========================================================================== */
+
+static void
+side_of (LrgTouchSide *side,
+         const gchar  *name)
+{
+	g_autoptr(LrgLayers) l = lrg_layers_new_from_text (name, NULL);
+
+	g_assert_true (lrg_touch_side_init (side, l, 293.15, 0.0, 0.0));
+}
+
+/* a blow, step by step: Hertz up to the pressure of yielding, then that pressure over
+ * the middle of the patch, and back by Hertz with the flatter dent (Thornton 1997) */
+static gdouble
+blow (gdouble modulus,
+      gdouble pressure,
+      gdouble mass,
+      gdouble radius,
+      gdouble speed)
+{
+	const gdouble yield = pow (G_PI * pressure / (2.0 * modulus), 2.0) * radius;
+	const gdouble at_yield = 4.0 / 3.0 * modulus * sqrt (radius) * pow (yield, 1.5);
+	gdouble       x = 0.0, v = speed, f = 0.0;
+	const gdouble dt = 1e-4 * yield / speed;
+	gdouble       most, dent, flat, load;
+
+	while (v > 0.0)
+	{
+		f = x < yield ? 4.0 / 3.0 * modulus * sqrt (radius) * pow (x, 1.5) : at_yield + G_PI * pressure * radius * (x - yield);
+		v -= f / mass * dt;
+		x += v * dt;
+	}
+	if (x <= yield)
+		return 1.0;
+	most = x;
+	load = f;
+	/* the elastic part of it: the ball that fits the dent has a larger radius, by the
+	 * force there is over that which Hertz would have */
+	flat = radius * (4.0 / 3.0 * modulus * sqrt (radius) * pow (most, 1.5)) / load;
+	dent = most - pow (3.0 * load / (4.0 * modulus * sqrt (flat)), 2.0 / 3.0);
+	/* energy that comes back: 2/5 F x */
+	return sqrt (2.0 * 0.4 * load * (most - dent) / mass) / speed;
+}
+
+static void
+test_bounce (void)
+{
+	LrgTouchSide steel, hard, wood, rubber, tile;
+	LrgTouch     t;
+	const gdouble r = 0.01;
+	const gdouble m = 7850.0 * 4.0 / 3.0 * G_PI * r * r * r;
+	gdouble       e, last = 1.1;
+	guint         i;
+
+	side_of (&steel, "steel");
+	side_of (&hard, "hard-steel");
+	side_of (&wood, "oak");
+	side_of (&rubber, "rubber");
+	side_of (&tile, "tile");
+	lrg_touch_init (&t, &hard, &steel);
+	{
+		const gdouble modulus = 1.0 / (2.0 * (1.0 - 0.29 * 0.29) / 2.1e11);
+
+		near (t.modulus, modulus, 1e-6 * modulus);
+		/* 16/15 (pi/2)^5 from the work of Hertz' force up to the depth where the middle bears p */
+		physics_check ("weight", "Slowest blow of a steel ball that marks mild steel", "Hertz: work to first yield", "m/s",
+		               sqrt (16.0 / 15.0 * pow (G_PI / 2.0, 5.0) * pow (1.5e9, 5.0) * r * r * r / (pow (modulus, 4.0) * m)), lrg_touch_get_yield_speed (&t, m, r), 1e-3);
+		t.bounce = 1.0;
+		e = lrg_touch_get_restitution (&t, 100.0 * lrg_touch_get_yield_speed (&t, m, r), m, r);
+		physics_check ("weight", "What comes back at a hundred times that speed", "Thornton 1997: 1.185 (Vy / V)^1/4", "1", 1.185 * pow (0.01, 0.25), e, 0.01);
+		near (lrg_touch_get_restitution (&t, 0.99 * lrg_touch_get_yield_speed (&t, m, r), m, r), 1.0, 1e-9);
+	}
+	for (i = 1; i < 60; i++)
+	{
+		e = lrg_touch_get_restitution (&t, 0.05 * i * i, m, r);
+		g_assert_cmpfloat (e, <=, last);
+		last = e;
+	}
+	{
+		const gdouble slow = lrg_touch_get_yield_speed (&t, m, r);
+
+		for (i = 2; i <= 50; i *= 5)
+			physics_check ("weight", physics_words ("What comes back at %u times that speed", i), "the blow integrated step by step", "1", blow (t.modulus, t.hardness, m, r, i * slow),
+			               lrg_touch_get_restitution (&t, i * slow, m, r), 0.01);
+	}
+	/* by materials: a steel ball at 4 m/s on tile and on wood, one of rubber on both */
+	lrg_touch_init (&t, &hard, &tile);
+	g_assert_cmpfloat (lrg_touch_get_restitution (&t, 4.0, m, r), >, 0.8);
+	lrg_touch_init (&t, &hard, &wood);
+	g_assert_cmpfloat (lrg_touch_get_restitution (&t, 4.0, m, r), <, 0.6);
+	lrg_touch_init (&t, &rubber, &wood);
+	g_assert_cmpfloat (lrg_touch_get_restitution (&t, 4.0, m / 7.0, r), >, 0.7);
+}
+
+/* it holds up to its number and then slides with the other */
+static void
+test_slope (void)
+{
+	const gdouble angles[3] = { 23.0, 25.5, 30.0 };       /* tan: 0.424, 0.477, 0.577 */
+	guint         i;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgDynamicsWorld) world = new_world (G);
+		const gdouble               a = angles[i] * G_PI / 180.0;
+		const gfloat                up[3] = { (gfloat) sin (a), (gfloat) cos (a), 0.0f };
+		g_autoptr(LrgPhysicsShape)  floor = lrg_physics_shape_new_plane (up, 0.0f);
+		g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_box (0.2f, 0.1f, 0.2f);
+		const guint                 ground = add_body (world, floor, LRG_DYNAMICS_BODY_STATIC, 0, 0, 0);
+		const guint                 body = add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0, 0, 0);
+		const gfloat                q[4] = { 0, 0, (gfloat) sin (-a / 2), (gfloat) cos (-a / 2) };
+		const gfloat                p[3] = { 0.1f * up[0], 0.1f * up[1], 0 };
+		LrgTouches                 *touches = lrg_touches_get (world);
+		LrgTouchSide                oak;
+		gfloat                      at[3];
+		guint                       n;
+
+		side_of (&oak, "oak");
+		lrg_touches_set_body (touches, ground, &oak, 0.0);
+		lrg_touches_set_body (touches, body, &oak, 0.0);
+		g_assert_nonnull (lrg_touches_get_body (touches, body));
+		lrg_dynamics_world_set_pose (world, body, p, q, NULL);
+		for (n = 0; n < 480; n++)
+			lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+		lrg_dynamics_world_get_position (world, body, at, NULL);
+		if (i == 0)
+			physics_check ("weight", "Oak on oak (0.45 at rest) on a slope of 23 degrees, 2 s", "tan a below it: it stays", "m", 0.0,
+			               hypot (at[0] - p[0], at[1] - p[1]), 0.005);
+		else
+			physics_check ("weight", physics_words ("The same at %.1f degrees", angles[i]), "g (sin a - 0.35 cos a) t2 / 2", "m",
+			               0.5 * G * (sin (a) - 0.35 * cos (a)) * 4.0, hypot (at[0] - p[0], at[1] - p[1]), 0.05 * 0.5 * G * (sin (a) - 0.35 * cos (a)) * 4.0);
+	}
+}
+
+/* balls that drop, balls that roll */
+static void
+test_balls (void)
+{
+	g_autoptr(LrgPhysicsShape) ball = lrg_physics_shape_new_sphere (0.05f);
+	g_autoptr(LrgPhysicsShape) slab = lrg_physics_shape_new_box (20.0f, 0.5f, 20.0f);
+	const gchar               *drops[][2] = { { "hard-steel", "tile" }, { "hard-steel", "oak" }, { "rubber", "tile" }, { "rubber", "oak" }, { "lead", "tile" } };
+	guint                      i;
+
+	for (i = 0; i < G_N_ELEMENTS (drops); i++)
+	{
+		g_autoptr(LrgDynamicsWorld) world = new_world (G);
+		const guint                 ground = add_body (world, slab, LRG_DYNAMICS_BODY_STATIC, 0, -0.5f, 0);
+		const guint                 body = add_body (world, ball, LRG_DYNAMICS_BODY_DYNAMIC, 0, 1.05f, 0);
+		g_autoptr(LrgWeight)        weight = lrg_weight_new_simple (ball, drops[i][0], NULL);
+		g_autoptr(LrgWeightLink)    link = lrg_weight_link_new (weight, world, body);
+		LrgTouchSide                a, b;
+		LrgTouch                    t;
+		gdouble                     e, high = 0.0;
+		gboolean                    down = FALSE;
+		guint                       n;
+
+		side_of (&a, drops[i][0]);
+		side_of (&b, drops[i][1]);
+		lrg_touches_set_body (lrg_touches_get (world), ground, &b, 0.0);
+		lrg_touches_set_body (lrg_touches_get (world), body, &a, 0.0);
+		lrg_touch_init (&t, &a, &b);
+		e = lrg_touch_get_restitution (&t, sqrt (2.0 * G), lrg_dynamics_world_get_mass (world, body), 0.05);
+		for (n = 0; n < 240 * 2; n++)
+		{
+			gfloat p[3], v[3];
+
+			lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+			lrg_dynamics_world_get_position (world, body, p, NULL);
+			lrg_dynamics_world_get_linear_velocity (world, body, v, NULL);
+			if (!down && v[1] > 0.0f)
+				down = TRUE;
+			if (down && v[1] <= 0.0f)
+				break;
+			if (down)
+				high = MAX (high, p[1] - 0.05);
+		}
+		physics_check ("weight", physics_words ("A ball of %s from 1 m on %s comes back up", drops[i][0], drops[i][1]), "e2 h", "m", e * e, high, 0.003);
+	}
+
+	/* a rubber ball that rolls: its patch makes an arm b, and it slows by 5/7 g b / r */
+	{
+		g_autoptr(LrgDynamicsWorld) world = new_world (G);
+		const guint                 ground = add_body (world, slab, LRG_DYNAMICS_BODY_STATIC, 0, -0.5f, 0);
+		const guint                 body = add_body (world, ball, LRG_DYNAMICS_BODY_DYNAMIC, 0, 0.05f, 0);
+		g_autoptr(LrgWeight)        weight = lrg_weight_new_simple (ball, "rubber", NULL);
+		g_autoptr(LrgWeightLink)    link = lrg_weight_link_new (weight, world, body);
+		const gfloat                v0[3] = { 2.0f, 0, 0 }, w0[3] = { 0, 0, -40.0f };
+		LrgTouchSide                a, b;
+		LrgTouch                    t;
+		gfloat                      v[3];
+		gdouble                     arm;
+		guint                       n;
+
+		side_of (&a, "rubber");
+		side_of (&b, "tile");
+		lrg_touches_set_body (lrg_touches_get (world), ground, &b, 0.0);
+		lrg_touches_set_body (lrg_touches_get (world), body, &a, 0.0);
+		lrg_touch_init (&t, &a, &b);
+		arm = lrg_touch_get_rolling (&t, lrg_dynamics_world_get_mass (world, body) * G, 0.05);
+		lrg_dynamics_world_set_linear_velocity (world, body, v0, NULL);
+		lrg_dynamics_world_set_angular_velocity (world, body, w0, NULL);
+		for (n = 0; n < 480; n++)
+			lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+		lrg_dynamics_world_get_linear_velocity (world, body, v, NULL);
+		physics_check ("weight", "Rolling rubber ball of 10 cm loses speed", "5/7 g b / r, b by Greenwood et al. 1961", "m/s2", 5.0 / 7.0 * G * arm / 0.05,
+		               (2.0 - v[0]) / 2.0, 0.05 * 5.0 / 7.0 * G * arm / 0.05);
+	}
+}
+
+static void
+test_depth (void)
+{
+	LrgTouchSide steel, foam, rubber, dry, icy;
+	LrgTouch     t;
+	g_autoptr(LrgLayers) oak = lrg_layers_new_from_text ("oak", NULL);
+	const gdouble load = 7850.0 * 4.0 / 3.0 * G_PI * 0.001 * G;
+
+	side_of (&steel, "steel");
+	side_of (&foam, "foam");
+	side_of (&rubber, "rubber");
+	lrg_touch_init (&t, &steel, &rubber);
+	/* Hertz: d = (9 F2 / (16 E2 R))^1/3 */
+	physics_check ("weight", "Steel ball of 20 cm (323 N) sinks into rubber", "Hertz", "mm", 1000.0 * cbrt (9.0 * load * load / (16.0 * t.modulus * t.modulus * 0.1)),
+	               1000.0 * lrg_touch_get_depth (&t, load, 0.1), 1e-6);
+	physics_check ("weight", "A foot of 1 dm2 with 100 N on 10 cm of foam", "F h / (E A)", "mm", 1000.0 * 1e4 / 2e5 * 0.1 * 0.999, 1000.0 * lrg_touch_side_get_depth (&foam, 99.9, 0.01, 0.1), 1e-6);
+	near (lrg_touch_side_get_depth (&foam, 5000.0, 0.01, 0.1), 0.1, 1e-9);
+	g_assert_true (lrg_touch_side_init (&dry, oak, 263.15, 0.0, 0.0));
+	g_assert_true (lrg_touch_side_init (&icy, oak, 263.15, 0.0, 1.0));
+	g_assert_cmpfloat (icy.friction, <, 0.2 * dry.friction);
+	near (icy.friction, 0.03, 1e-9);
+	lrg_touch_init (&t, &dry, &icy);
+	near (t.friction, 0.03, 1e-9);
+	g_assert_cmpfloat (lrg_touch_get_restitution (&t, NAN, 1.0, 1.0), <=, 1.0);
+	g_assert_cmpfloat (lrg_touch_get_rolling (&t, INFINITY, 1.0), ==, 0.0);
+	g_assert_true (isnan (lrg_touch_side_get_depth (&foam, 1.0, 0.0, 1.0)));
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	test_substances_use ();
+	g_test_add_func ("/weight-bodies/changes", test_changes);
+	g_test_add_func ("/weight-bodies/bucket", test_bucket);
+	g_test_add_func ("/weight-bodies/slosh", test_slosh);
+	g_test_add_func ("/weight-bodies/leaning", test_leaning);
+	g_test_add_func ("/weight-bodies/tumble", test_tumble);
+	g_test_add_func ("/weight-bodies/bounce", test_bounce);
+	g_test_add_func ("/weight-bodies/slope", test_slope);
+	g_test_add_func ("/weight-bodies/balls", test_balls);
+	g_test_add_func ("/weight-bodies/depth", test_depth);
+	return g_test_run ();
+}

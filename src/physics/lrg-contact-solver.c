@@ -1537,6 +1537,57 @@ lrg_dyn_manifold_solve_velocity (LrgDynManifold *m,
 		}
 	}
 
+	/* Rolling resistance: it takes up to rolling * normal force to turn
+	 * one on the other. */
+	if (m->rolling > 0.0f)
+	{
+		gfloat w[3];
+		gfloat ia[3];
+		gfloat ib[3];
+		gfloat next[3];
+		gfloat along;
+		gfloat size;
+		gfloat k_inv;
+		gfloat limit;
+		guint k;
+
+		for (k = 0; k < 3u; k++)
+			w[k] = b->angular_velocity[k] - a->angular_velocity[k];
+		along = cs_dot (w, m->normal);
+		for (k = 0; k < 3u; k++)
+			w[k] -= along * m->normal[k];
+		size = sqrtf (cs_dot (w, w));
+		limit = 0.0f;
+		for (i = 0; i < m->n_points; i++)
+			limit += m->points[i].normal_impulse;
+		limit *= m->rolling;
+		if (size > 1.0e-9f)
+		{
+			lrg_solver_body_mul_inv_inertia (a, w, ia);
+			lrg_solver_body_mul_inv_inertia (b, w, ib);
+			k_inv = ((a->inv_mass > 0.0f ? cs_dot (w, ia) : 0.0f) + (b->inv_mass > 0.0f ? cs_dot (w, ib) : 0.0f)) / (size * size);
+			if (k_inv > 0.0f)
+			{
+				for (k = 0; k < 3u; k++)
+					next[k] = m->roll_impulse[k] - w[k] / k_inv;
+				size = sqrtf (cs_dot (next, next));
+				if (size > limit)
+					for (k = 0; k < 3u; k++)
+						next[k] *= limit / size;
+				for (k = 0; k < 3u; k++)
+				{
+					w[k] = next[k] - m->roll_impulse[k];
+					m->roll_impulse[k] = next[k];
+				}
+				lrg_solver_body_apply_angular_impulse (b, w);
+				for (k = 0; k < 3u; k++)
+					w[k] = -w[k];
+				lrg_solver_body_apply_angular_impulse (a, w);
+				applied = TRUE;
+			}
+		}
+	}
+
 	/* Then every normal row: vn >= target, accumulated impulse >= 0.
 	 * Alternate iterations walk the points in opposite orders, so the
 	 * Gauss-Seidel order bias (the first point taking the most) does not
@@ -1561,6 +1612,15 @@ lrg_dyn_manifold_solve_velocity (LrgDynManifold *m,
 		}
 	}
 	return applied;
+}
+
+gfloat
+lrg_dyn_manifold_sliding_speed (const LrgDynManifold *m)
+{
+	const gfloat u = cs_row_velocity (m->body_a, m->body_b, m->tangent[0], &m->tangent_row[0]);
+	const gfloat v = cs_row_velocity (m->body_a, m->body_b, m->tangent[1], &m->tangent_row[1]);
+
+	return sqrtf (u * u + v * v);
 }
 
 gboolean
@@ -1686,6 +1746,7 @@ lrg_dyn_manifold_match (LrgDynManifold       *m,
 		m->tangent_impulse[0] = old->tangent_impulse[0];
 		m->tangent_impulse[1] = old->tangent_impulse[1];
 		m->twist_impulse = old->twist_impulse;
+		m->flags |= old->flags & LRG_DYN_MANIFOLD_SLIDING;
 	}
 	return matched;
 }

@@ -710,6 +710,8 @@
 #include "substance/lrg-layers.h"
 #include "substance/lrg-mass.h"
 #include "substance/lrg-weight.h"
+#include "substance/lrg-touch.h"
+#include "substance/lrg-filling.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"
