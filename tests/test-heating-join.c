@@ -304,6 +304,16 @@ test_pour (void)
 	g_assert_true (lrg_liquid_particles_get_totals (pan, &totals));
 	g_assert_cmpfloat_with_epsilon (totals.volume[0] * melt->density + totals.volume[1] * slag->density, poured, 1e-3 * poured);
 	g_test_message ("%.2f kg of melt and slag in the pan at %.0f K", poured, totals.temperature);
+	/* The heat that went off with the melt is in the pan.  The liquid counts it from
+	 * liquid at 0 degrees C, the thing from solid at 20: between them lie what warms the
+	 * solid to 933.5 K (658.2 kJ/kg by the numbers above) and what melts it, 397 kJ/kg. */
+	{
+		const gdouble all = 0.12 * (b.melt + b.slag);
+		const gdouble over = 0.12 * b.heat_melt / all - 658.2e3 - 397e3;
+
+		physics_check ("heating", "Heat of melted aluminium in a pan", "conservation of energy", "MJ",
+		               1e-6 * poured * (over + melt->heat_capacity * (933.5 - 273.15)), 1e-6 * totals.heat, 0.03e-6 * poured * 754e3);
+	}
 	g_assert_cmpfloat (totals.temperature, >, 900.0);
 	/* the slag floats */
 	p = lrg_liquid_particles_read (pan, &n);
