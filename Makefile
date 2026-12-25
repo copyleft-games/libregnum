@@ -686,6 +686,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-weight.h \
 	src/substance/lrg-touch.h \
 	src/substance/lrg-filling.h \
+	src/substance/lrg-handling.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1835,6 +1836,7 @@ SOURCES := \
 	src/substance/lrg-weight.c \
 	src/substance/lrg-touch.c \
 	src/substance/lrg-filling.c \
+	src/substance/lrg-handling.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
