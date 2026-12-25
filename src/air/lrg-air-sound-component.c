@@ -88,6 +88,8 @@ struct _LrgAirSoundComponent
 	LrgAudioMixer *mixer;          /* set by the game */
 	LrgAudioMixer *playing_in;
 	guint64        voice;
+	guint          handed;         /* samples of the sound that were taken at the last frame */
+	gfloat         unheard;        /* s that nobody took any, and there is no mixer */
 	LrgWorld3D    *world;          /* weak: while it is in it */
 };
 
@@ -95,6 +97,7 @@ G_DEFINE_FINAL_TYPE (LrgAirSoundComponent, lrg_air_sound_component, LRG_TYPE_COM
 
 #define RATE 48000u
 #define MOST_SOURCES 96u
+#define UNHEARD 0.25f          /* s without anybody who listens until pulses are let go */
 
 enum
 {
@@ -179,6 +182,10 @@ on_pulse (LrgAirSoundBus       *bus,
 {
 	(void) bus;
 	if (!lrg_component_get_enabled (LRG_COMPONENT (self)))
+		return;
+	/* without a mixer they would pile up, and all be heard in the moment there
+	 * is one */
+	if (self->unheard > UNHEARD)
 		return;
 	/* when there is much to hear, small things are the first to go */
 	if (lrg_air_sound_get_n_playing (self->sound) >= (lrg_air_pulse_get_kind (pulse) == LRG_AIR_PULSE_CONTACT ? self->max_sources * 3u / 4u
@@ -529,6 +536,9 @@ lrg_air_sound_component_world_exited (LrgComponent *component,
 	stop (self);
 	for (i = 0; i < MOST_DRAUGHTS; i++)
 		stop_rush (self, &self->rushes[i]);
+	/* what sounded in this world is not heard in the next */
+	_lrg_air_sound_set_on (self->sound, FALSE);
+	_lrg_air_sound_set_on (self->sound, lrg_component_get_enabled (component));
 	g_clear_signal_handler (&self->heard, self->hears);
 	g_clear_object (&self->hears);
 	g_weak_ref_set (&self->air, NULL);
@@ -536,17 +546,21 @@ lrg_air_sound_component_world_exited (LrgComponent *component,
 	drop_grid (self);
 }
 
-/* Switched off it is silent, and does not play on what there was. */
+/* Switched off it is silent, takes no sounds, and does not play on what there
+ * was: nobody renders it, so nothing in it would ever end. */
 static void
 on_enabled (LrgAirSoundComponent *self)
 {
-	guint i;
+	const gboolean on = lrg_component_get_enabled (LRG_COMPONENT (self));
+	guint          i;
 
-	if (lrg_component_get_enabled (LRG_COMPONENT (self)))
-		return;
-	stop (self);
-	for (i = 0; i < MOST_DRAUGHTS; i++)
-		stop_rush (self, &self->rushes[i]);
+	if (!on)
+	{
+		stop (self);
+		for (i = 0; i < MOST_DRAUGHTS; i++)
+			stop_rush (self, &self->rushes[i]);
+	}
+	_lrg_air_sound_set_on (self->sound, on);
 }
 
 /* Grid and sound as the level is; with @now also when no time has passed. */
@@ -579,6 +593,12 @@ lrg_air_sound_component_late_update (LrgComponent *component,
 	follow_listener (self);
 	follow_air (self, delta);
 	look (self, FALSE);
+	{
+		const guint handed = _lrg_air_sound_get_handed (self->sound);
+
+		self->unheard = self->playing_in != NULL || handed != self->handed ? 0.0f : self->unheard + delta;
+		self->handed = handed;
+	}
 	/* the grid counts for itself */
 	self->cost += (gdouble) (g_get_monotonic_time () - start) * 1e-3 - _lrg_air_share_get_last (self->share);
 }

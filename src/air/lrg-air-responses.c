@@ -23,6 +23,7 @@
 #include <string.h>
 
 #include "lrg-air-convolver-private.h"
+#include "lrg-air-grid-private.h"
 #include "lrg-air-responses-private.h"
 #include "lrg-air-wave-private.h"
 
@@ -71,7 +72,7 @@ typedef struct
 	gfloat   room[2];         /* volume and surface of its room */
 	GArray  *holes;           /* Hole */
 	gfloat   reach;
-	guint64  serial;          /* of the snapshot @valid was found with */
+	guint64  serial;          /* the number of the snapshot @valid was found with */
 	gboolean valid;
 	guint64  used;
 	gboolean live;            /* made while playing: goes when there are too many */
@@ -560,7 +561,7 @@ run_is_valid (LrgAirResponses *self,
               Run             *run,
               LrgAirSnapshot  *snap)
 {
-	const guint64      serial = lrg_air_snapshot_get_serial (snap);
+	const guint64      serial = _lrg_air_snapshot_get_number (snap);
 	const gfloat      *at = place_at (self, run->place);
 	g_autoptr(GArray)  holes = NULL;
 	const LrgAirRoom  *room;
@@ -1423,7 +1424,7 @@ _lrg_air_run_finish (AirRun *run)
 	g_mutex_lock (&store->lock);
 	run->run->id = store->next_run++;
 	run->run->used = ++store->uses;
-	run->run->serial = lrg_air_snapshot_get_serial (run->snapshot);
+	run->run->serial = _lrg_air_snapshot_get_number (run->snapshot);
 	run->run->valid = TRUE;
 	{
 		/* a coarser run with the same doors is worth nothing now; of many

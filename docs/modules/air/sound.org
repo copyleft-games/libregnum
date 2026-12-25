@@ -47,7 +47,9 @@ Sources are given in *pascal, 1 m away in open air, in front*; what comes out is
 
 It plays into the mixer of the default =LrgAudioManager=, or the one of =lrg_air_sound_component_set_mixer()=. The listener is the world's audio listener, else its active camera. The first frame makes the grid, which takes a moment: call =lrg_air_sound_component_sync()= while loading. =lrg_air_sound_component_find()= gives the component of a world, =lrg_air_sound_component_get_sound()= its =LrgAirSound= for sounds from code, =lrg_air_sound_component_get_grid()= its grid. Another size or cell makes the grid anew. Sound is worked out at 48 kHz and converted to the rate of the mixer when that is another.
 
-A source with an =air-level= (decibels 1 m away for a sample of 1) leaves rolloff, cone, occlusion and Doppler to the air; its =pitch= is the one it has when it begins. Without an =air-sound3d= in the world it plays as before.
+A source with an =air-level= (decibels 1 m away for a sample of 1) leaves rolloff, cone, occlusion and Doppler to the air; its =pitch= is the one it has when it begins, from 0.125 to 8. Without an =air-sound3d= in the world it plays as before.
+
+Disabled, an =air-sound3d= is as good as none: everything in it ends at once and is not heard later, =lrg_air_sound_play()= and its like give 0, sources that loop go on without the air, and come back to it when it is enabled again. While there is no mixer and nobody renders, shots and contacts are let go instead of waiting for one.
 
 ** In code
 :PROPERTIES:

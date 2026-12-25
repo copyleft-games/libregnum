@@ -81,6 +81,7 @@ struct _LrgAudioSourceComponent
 	guint             voice;          /* device voice, 0 for none */
 	gfloat            air_level;      /* dB at 1 m for a sample of 1; 0: not through the air */
 	gboolean          begins;         /* plays with the next late update */
+	gboolean          without_air;    /* the level had none for it when it began */
 	LrgAirSound      *air;            /* the system the sound plays in (ref) */
 	guint             air_sound;      /* its number there, 0 for none */
 	guint64           mixer_voice;    /* mixer voice, 0 for none */
@@ -541,6 +542,9 @@ at_pitch (LrgWaveData *wave,
 	gsize                  n = 0;
 	const guint            rate = lrg_wave_data_get_sample_rate (wave);
 
+	/* as far as a device goes too: a wave 100 times as long is of no use, but
+	 * takes the memory */
+	pitch = CLAMP (pitch, 0.125f, 8.0f);
 	if (fabsf (pitch - 1.0f) < 1e-4f)
 		return g_object_ref (wave);
 	mono = lrg_wave_data_convert (wave, rate, 32, 1);
@@ -653,14 +657,15 @@ lrg_audio_source_component_world_exited (LrgComponent *component,
 	lrg_audio_source_component_stop (LRG_AUDIO_SOURCE_COMPONENT (component));
 }
 
-/* Whether the air that this sounds in is still that of the level. */
-static gboolean
-is_in_air_of_level (LrgAudioSourceComponent *self)
+/* The air of the level that carries sound now, or NULL: one that is switched off
+ * is none. */
+static LrgAirSound *
+find_air (LrgAudioSourceComponent *self)
 {
 	LrgWorld3D           *world = lrg_component_get_world3d (LRG_COMPONENT (self));
 	LrgAirSoundComponent *now = world != NULL ? lrg_air_sound_component_find (world) : NULL;
 
-	return now != NULL && lrg_air_sound_component_get_sound (now) == self->air;
+	return now != NULL && lrg_component_get_enabled (LRG_COMPONENT (now)) ? lrg_air_sound_component_get_sound (now) : NULL;
 }
 
 /* Moves the voice with the entity; restarts a looping device voice that
@@ -673,11 +678,13 @@ lrg_audio_source_component_late_update (LrgComponent *component,
 	LrgAudioManager         *manager;
 
 	/* a level that got other air, for a player who chose another quality, say:
-	 * nobody renders the old one any more */
-	if (self->air != NULL && !is_in_air_of_level (self))
+	 * nobody renders the old one any more.  And air that is there again gets
+	 * back what went on without it. */
+	if ((self->air != NULL && find_air (self) != self->air)
+	    || (self->without_air && self->loop && lrg_audio_source_component_is_playing (self) && find_air (self) != NULL))
 	{
-		self->begins = self->loop && lrg_component_get_enabled (component);
 		lrg_audio_source_component_stop (self);
+		self->begins = self->loop && lrg_component_get_enabled (component);
 	}
 	if (self->begins)
 	{
@@ -690,6 +697,8 @@ lrg_audio_source_component_late_update (LrgComponent *component,
 			push_air (self);
 		else
 		{
+			/* a loop has no end: the air was switched off and on again */
+			self->begins = self->loop;
 			self->air_sound = 0;
 			g_clear_object (&self->air);
 		}
@@ -1159,10 +1168,12 @@ lrg_audio_source_component_class_init (LrgAudioSourceComponentClass *klass)
 	 *
 	 * Decibels 1 m away that a sample of 1 stands for (80 for speech, 157
 	 * for a pistol).  Above 0 the sound travels through the air of the level
-	 * when the world has an #LrgAirSoundComponent: walls, rooms, distance and
+	 * when the world has an #LrgAirSoundComponent that is enabled: walls, rooms, distance and
 	 * the pitch of what moves come from there, and rolloff, cone, occlusion
 	 * and doppler of this component do not count, and its pitch is the one it
-	 * has when it begins.  0, the default: not.
+	 * has when it begins, from 0.125 to 8.  When the component is disabled what
+	 * loops goes on as if there were none, and is back in the air when it is
+	 * enabled again; what does not loop ends.  0, the default: not.
 	 *
 	 * Since: 0.36
 	 */
@@ -1316,17 +1327,18 @@ lrg_audio_source_component_play (LrgAudioSourceComponent *self)
 	/* through the air of the level, when it has some */
 	if (self->air_level > 0.0f && entity != NULL && lrg_entity3d_get_world (entity) != NULL)
 	{
-		LrgAirSoundComponent *air = lrg_air_sound_component_find (lrg_entity3d_get_world (entity));
-		LrgWaveData          *wave = air != NULL ? resolve_wave (self) : NULL;
+		LrgAirSound *air = find_air (self);
+		LrgWaveData *wave = air != NULL ? resolve_wave (self) : NULL;
 
+		self->without_air = air == NULL;
 		if (wave != NULL)
 		{
 			g_autoptr(LrgWaveData) tuned = at_pitch (wave, self->pitch);
 
-			self->air_sound = tuned == NULL ? 0 : lrg_air_sound_play_wave (lrg_air_sound_component_get_sound (air), tuned, self->air_level, self->loop, pos);
+			self->air_sound = tuned == NULL ? 0 : lrg_air_sound_play_wave (air, tuned, self->air_level, self->loop, pos);
 			if (self->air_sound != 0)
 			{
-				self->air = g_object_ref (lrg_air_sound_component_get_sound (air));
+				self->air = g_object_ref (air);
 				push_air (self);
 			}
 			return self->air_sound;
@@ -1378,6 +1390,8 @@ lrg_audio_source_component_stop (LrgAudioSourceComponent *self)
 {
 	g_return_if_fail (LRG_IS_AUDIO_SOURCE_COMPONENT (self));
 
+	/* also one that was to begin with the next frame */
+	self->begins = self->without_air = FALSE;
 	if (self->air != NULL)
 	{
 		lrg_air_sound_stop (self->air, self->air_sound);

@@ -264,6 +264,21 @@ _lrg_air_page_edit (LrgAirSnapshot *snap,
 	return page;
 }
 
+guint64
+_lrg_air_snapshot_next_number (void)
+{
+	static gsize last = 0;
+
+	/* grids are worked on by threads of their own */
+	return (guint64) (gsize) g_atomic_pointer_add (&last, 1) + 1u;
+}
+
+guint64
+_lrg_air_snapshot_get_number (const LrgAirSnapshot *self)
+{
+	return self->number;
+}
+
 LrgAirSnapshot *
 _lrg_air_snapshot_fork (const LrgAirSnapshot *from)
 {
@@ -272,6 +287,7 @@ _lrg_air_snapshot_fork (const LrgAirSnapshot *from)
 	gsize           i;
 
 	*self = *from;
+	self->number = _lrg_air_snapshot_next_number ();
 	self->pages = g_new (AirPage *, n);
 	for (i = 0; i < n; i++)
 		self->pages[i] = g_atomic_rc_box_acquire (from->pages[i]);

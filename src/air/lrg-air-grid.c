@@ -1883,6 +1883,7 @@ lrg_air_grid_new (const gfloat *min,
 
 	self = g_object_new (LRG_TYPE_AIR_GRID, NULL);
 	snap = g_atomic_rc_box_new0 (LrgAirSnapshot);
+	snap->number = _lrg_air_snapshot_next_number ();
 	snap->cell = cell;
 	snap->sides = self->sides;
 	for (k = 0; k < 3; k++)
