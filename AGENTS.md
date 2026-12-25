@@ -91,6 +91,7 @@ libregnum/
 │   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound), AirPaths, AirResponses (bakes), AirSound (sound through a level, an AudioSource)
 │   ├── liquid/               # Liquid (data), LiquidField, Buoyancy, LiquidFlow (floods), LiquidParticles (3D), LiquidRenderer, LiquidSound, LiquidBubbles
 │   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d
+│   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars
 │   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet
 │   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
 │   ├── scene/                # Scene, SceneObject, SceneSerializer interface

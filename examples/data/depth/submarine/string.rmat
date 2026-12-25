@@ -1,0 +1,11 @@
+# string.rmat - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A white cord.
+version: 1
+name: string
+base_color: [0.92, 0.90, 0.82, 1]
+metallic: 0
+roughness: 0.9

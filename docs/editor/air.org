@@ -88,6 +88,8 @@ In play mode, *Slice* shows pressure, wind, temperature, smoke or one gas on a p
 | Gun | =air-gun3d= | a 9 mm pistol; =firing= pulls its trigger |
 | Charge | =air-charge3d= | 150 g of TNT that waits |
 | Window Pane | =air-pane3d= | a square metre of 4 mm glass |
+| Sea with its Depth | =sea-column3d= | an ocean of 10 °C, 2 km wide |
+| Hull, Hull Room, Ballast Tank, Hull Wall, Hatch | =hull3d=, =hull-room3d=, =hull-part3d= | the parts of a [[file:../modules/depth/hull.org][hull]]; put rooms and walls below the hull |
 | Fan, Supply Vent, Exhaust Vent | =air-vent3d= | |
 | Gas Tank | =air-tank3d= | a diver's bottle, closed |
 | Gas Leak, Heater | =air-source3d= | 1 g/s of methane; 2 kW |

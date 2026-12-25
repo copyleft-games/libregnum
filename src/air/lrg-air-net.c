@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "../bond/lrg-bond-component.h"
+#include "../depth/lrg-hull-component.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-flow-private.h"
 #include "../world3d/lrg-entity3d.h"
@@ -41,7 +42,8 @@ typedef enum
 	EVENT_BLAST,
 	EVENT_PANE,
 	EVENT_SWITCH,
-	EVENT_WEATHER
+	EVENT_WEATHER,
+	EVENT_HULL
 } EventKind;
 
 /* What can be set on a thing, with its type and property. */
@@ -78,6 +80,8 @@ typedef struct
 	guint      which;                  /* of @switches */
 	gfloat     value;
 	gdouble    weather[N_WEATHER];     /* speed, heading, turbulence, K, humidity, seed, drift */
+	GBytes      *state;                /* of a hull, after it */
+	LrgHullEvent hull;
 } Event;
 
 
@@ -85,11 +89,12 @@ typedef struct
 {
 	gchar       *guid;
 	gchar       *name;
-	guint8       kind;                 /* 'p' broken pane, 't' tank, 'c' charge, 'g' gun */
+	guint8       kind;                 /* 'p' broken pane, 't' tank, 'c' charge, 'g' gun, 'h' hull */
 	gboolean     gone;
 	gdouble      left;
 	LrgAirSample air;
 	AirGunState  gun;
+	GBytes      *state;
 } Thing;
 
 struct _LrgAirNet
@@ -129,6 +134,7 @@ event_free (Event *event)
 {
 	g_free (event->guid);
 	g_free (event->name);
+	g_clear_pointer (&event->state, g_bytes_unref);
 	g_free (event);
 }
 
@@ -137,6 +143,7 @@ thing_clear (gpointer data)
 {
 	g_free (((Thing *) data)->guid);
 	g_free (((Thing *) data)->name);
+	g_clear_pointer (&((Thing *) data)->state, g_bytes_unref);
 }
 
 static LrgAirNet *
@@ -302,6 +309,34 @@ get_text (Reader *in)
 }
 
 static void
+put_bytes (GByteArray *out,
+           GBytes     *bytes)
+{
+	gsize         n;
+	const guint8 *data = g_bytes_get_data (bytes, &n);
+
+	put_u32 (out, (guint32) n);
+	g_byte_array_append (out, data, (guint) n);
+}
+
+static GBytes *
+get_bytes (Reader *in)
+{
+	const guint32 n = get_u32 (in);
+	GBytes       *bytes;
+
+	if (in->bad || n > in->left)
+	{
+		in->bad = TRUE;
+		return g_bytes_new (NULL, 0);
+	}
+	bytes = g_bytes_new (in->data, n);
+	in->data += n;
+	in->left -= n;
+	return bytes;
+}
+
+static void
 put_event (GByteArray  *out,
            const Event *e)
 {
@@ -335,6 +370,22 @@ put_event (GByteArray  *out,
 	case EVENT_WEATHER:
 		for (k = 0; k < N_WEATHER; k++)
 			put_double (out, e->weather[k]);
+		break;
+	case EVENT_HULL:
+		put_bytes (out, e->state);
+		put_u8 (out, (guint8) e->hull.kind);
+		put_u32 (out, e->hull.part);
+		put_u32 (out, e->hull.room);
+		for (k = 0; k < 3; k++)
+			put_float (out, e->hull.position[k]);
+		put_double (out, e->hull.pressure);
+		put_double (out, e->hull.load);
+		put_double (out, e->hull.energy);
+		put_double (out, e->hull.volume);
+		put_double (out, e->hull.gas);
+		put_double (out, e->hull.duration);
+		put_double (out, e->hull.warning);
+		put_u64 (out, e->hull.seed);
 		break;
 	case EVENT_BLAST:
 	default:
@@ -379,6 +430,23 @@ get_event (Reader *in)
 			e->weather[k] = get_double (in);
 		break;
 	case EVENT_BLAST:
+		break;
+	case EVENT_HULL:
+		e->state = get_bytes (in);
+		e->hull.kind = (LrgHullEventKind) get_u8 (in);
+		e->hull.part = get_u32 (in);
+		e->hull.room = get_u32 (in);
+		for (k = 0; k < 3; k++)
+			e->hull.position[k] = get_float (in);
+		e->hull.pressure = get_double (in);
+		e->hull.load = get_double (in);
+		e->hull.energy = get_double (in);
+		e->hull.volume = get_double (in);
+		e->hull.gas = get_double (in);
+		e->hull.duration = get_double (in);
+		e->hull.warning = get_double (in);
+		e->hull.seed = get_u64 (in);
+		in->bad = in->bad || e->hull.kind > LRG_HULL_EVENT_JAM;
 		break;
 	default:
 		in->bad = TRUE;
@@ -453,6 +521,23 @@ _lrg_air_net_tell_pane (LrgWorld3D       *world,
 
 	if (self != NULL)
 		event_new (self, EVENT_PANE, pane, how->time)->pane = *how;
+}
+
+void
+_lrg_air_net_tell_hull (LrgWorld3D         *world,
+                        LrgEntity3D        *hull,
+                        gdouble             time,
+                        GBytes             *state,
+                        const LrgHullEvent *event)
+{
+	LrgAirNet *self = host_of (world);
+	Event     *e;
+
+	if (self == NULL)
+		return;
+	e = event_new (self, EVENT_HULL, hull, time);
+	e->state = g_bytes_ref (state);
+	e->hull = *event;
 }
 
 static gfloat
@@ -602,6 +687,7 @@ lrg_air_net_make_state (LrgAirNet *self,
 	g_autoptr(GPtrArray) tanks = NULL;
 	g_autoptr(GPtrArray) charges = NULL;
 	g_autoptr(GPtrArray) guns = NULL;
+	g_autoptr(GPtrArray) hulls = NULL;
 	g_autoptr(GPtrArray) liquids = NULL;
 	g_autoptr(GArray)    rooms = NULL;
 	LrgAirFlowComponent *flow;
@@ -633,7 +719,8 @@ lrg_air_net_make_state (LrgAirNet *self,
 	tanks = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_TANK_COMPONENT);
 	charges = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_CHARGE_COMPONENT);
 	guns = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_GUN_COMPONENT);
-	put_u32 (out, panes->len + tanks->len + charges->len + guns->len);
+	hulls = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_HULL_COMPONENT);
+	put_u32 (out, panes->len + tanks->len + charges->len + guns->len + hulls->len);
 	for (i = 0; i < panes->len; i++)
 	{
 		put_thing (out, names, lrg_component_get_entity (g_ptr_array_index (panes, i)), 'p');
@@ -669,6 +756,16 @@ lrg_air_net_make_state (LrgAirNet *self,
 		put_u32 (out, gun.count);
 		put_u32 (out, gun.first);
 		put_u64 (out, gun.luck);
+	}
+
+	for (i = 0; i < hulls->len; i++)
+	{
+		g_autoptr(GBytes) state = lrg_hull_component_make_state (g_ptr_array_index (hulls, i));
+
+		if (state == NULL)
+			state = g_bytes_new (NULL, 0);
+		put_thing (out, names, lrg_component_get_entity (g_ptr_array_index (hulls, i)), 'h');
+		put_bytes (out, state);
 	}
 
 	/* valves, fans and taps: as events */
@@ -810,6 +907,23 @@ _lrg_air_net_next_pane (LrgWorld3D  *world,
 	return TRUE;
 }
 
+gboolean
+_lrg_air_net_next_hull (LrgWorld3D    *world,
+                        LrgEntity3D   *hull,
+                        gdouble        until,
+                        GBytes       **out_state,
+                        LrgHullEvent  *out)
+{
+	Event *e = next_event (world, hull, EVENT_HULL, until);
+
+	if (e == NULL)
+		return FALSE;
+	*out_state = g_steal_pointer (&e->state);
+	*out = e->hull;
+	event_free (e);
+	return TRUE;
+}
+
 static void
 apply_switch (LrgAirNet   *self,
               AirNames    *names,
@@ -914,6 +1028,9 @@ apply_things (LrgAirNet *self,
 		else if (t->kind == 'g' && (c = lrg_entity3d_get_component (entity, LRG_TYPE_AIR_GUN_COMPONENT)) != NULL
 		         && !is_awaited (self, EVENT_SHOT, t->guid))
 			_lrg_air_gun_component_set_state (LRG_AIR_GUN_COMPONENT (c), &t->gun);
+		else if (t->kind == 'h' && (c = lrg_entity3d_get_component (entity, LRG_TYPE_HULL_COMPONENT)) != NULL
+		         && g_bytes_get_size (t->state) > 0 && !is_awaited (self, EVENT_HULL, t->guid))
+			(void) lrg_hull_component_apply_state (LRG_HULL_COMPONENT (c), t->state);
 	}
 }
 
@@ -974,6 +1091,8 @@ apply_events (LrgAirNet *self,
 
 			own->guid = g_strdup (e->guid);
 			own->name = g_strdup (e->name);
+			if (own->state != NULL)
+				g_bytes_ref (own->state);
 			g_queue_push_tail (&self->events, own);
 			if (g_queue_get_length (&self->events) > MOST_WAIT)
 				event_free (g_queue_pop_head (&self->events));
@@ -1042,6 +1161,8 @@ apply_state (LrgAirNet *self,
 			t.gun.first = get_u32 (in);
 			t.gun.luck = get_u64 (in);
 		}
+		else if (t.kind == 'h')
+			t.state = get_bytes (in);
 		else
 			in->bad = TRUE;
 		g_array_append_val (things, t);

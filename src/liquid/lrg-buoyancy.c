@@ -859,6 +859,8 @@ struct _LrgBuoyancy
 	gdouble          *scratch;
 	guint             n_scratch;
 	guint             steps;
+	LrgBuoyancyInsideFunc inside;  /* who keeps the sea out of places, or NULL */
+	gpointer          inside_data;
 };
 
 G_DEFINE_FINAL_TYPE (LrgBuoyancy, lrg_buoyancy, G_TYPE_OBJECT)
@@ -961,7 +963,28 @@ _lrg_buoyancy_sample (LrgBuoyancy     *self,
                       const gfloat    *point,
                       LrgLiquidSample *out)
 {
+	if (self->world == NULL)
+		return FALSE;
+	if (self->inside != NULL && self->inside (G_MAXUINT, point, out, self->inside_data))
+		return out->surface > out->floor + 1e-4f;
+	return sample_fields (self, point, out, NULL);
+}
+
+gboolean
+_lrg_buoyancy_sample_sea (LrgBuoyancy     *self,
+                          const gfloat    *point,
+                          LrgLiquidSample *out)
+{
 	return self->world != NULL && sample_fields (self, point, out, NULL);
+}
+
+void
+_lrg_buoyancy_set_inside_func (LrgBuoyancy           *self,
+                               LrgBuoyancyInsideFunc  func,
+                               gpointer               data)
+{
+	self->inside = func;
+	self->inside_data = data;
 }
 
 /* The body has left the liquid it was in. */
@@ -1027,12 +1050,13 @@ add_rotated (gdouble       *out,
 }
 
 /* The surface over the shadow of a body; FALSE when there is none above its
- * bottom. */
+ * bottom.  @room: the liquid of the ship it is in, or NULL. */
 static gboolean
 sample_patch (LrgBuoyancy     *self,
               const gfloat    *lo,
               const gfloat    *hi,
               gfloat           y,
+              const LrgLiquidSample *room,
               Patch           *patch,
               LrgLiquidField **out_field)
 {
@@ -1059,7 +1083,13 @@ sample_patch (LrgBuoyancy     *self,
 		p[0] = (gfloat) (patch->lo[0] + patch->step[0] * (i % 3));
 		p[1] = y;
 		p[2] = (gfloat) (patch->lo[1] + patch->step[1] * (i / 3));
-		valid[i] = sample_fields (self, p, &s, &from);
+		if (room != NULL)
+		{
+			s = *room;
+			valid[i] = s.surface > s.floor + 1e-4f;
+		}
+		else
+			valid[i] = sample_fields (self, p, &s, &from);
 		if (!valid[i])
 			continue;
 		n_valid++;
@@ -1139,6 +1169,7 @@ step_fixed (LrgBuoyancy *self,
 	const gdouble    spin[3] = { 0.0, 0.0, 0.0 };
 	gfloat           impulse[3];
 	gfloat           at[3];
+	LrgLiquidSample  room;
 	gdouble          speed = 0.0;
 	gboolean         rests;
 	guint            k;
@@ -1146,7 +1177,11 @@ step_fixed (LrgBuoyancy *self,
 	if ((body != NULL && body->disabled) || shape == NULL || !lrg_dynamics_world_get_body_aabb (self->world, id, lo, hi, NULL)
 	    || !liquid_is_finite3 (lo) || !liquid_is_finite3 (hi) || !lrg_dynamics_world_get_transform (self->world, id, m, NULL))
 		return;
-	if (!sample_patch (self, lo, hi, 0.5f * (lo[1] + hi[1]), &patch, &field) || (hull = get_hull (self, shape)) == NULL)
+	for (k = 0; k < 3; k++)
+		at[k] = 0.5f * (lo[k] + hi[k]);
+	/* in a ship it takes no room of the sea */
+	if ((self->inside != NULL && self->inside (id, at, &room, self->inside_data)) ||
+	    !sample_patch (self, lo, hi, at[1], NULL, &patch, &field) || (hull = get_hull (self, shape)) == NULL)
 	{
 		if (body != NULL && body->wet)
 			body_dry (body);
@@ -1220,6 +1255,8 @@ step_body (LrgBuoyancy *self,
 	gdouble          here[3];
 	gdouble          surface;
 	gdouble          speed;
+	LrgLiquidSample  room;
+	gboolean         inside;
 	gdouble          gravity;
 	gdouble          share;
 	gdouble          re;
@@ -1262,10 +1299,12 @@ step_body (LrgBuoyancy *self,
 		return;
 	}
 
+	/* in a ship it has only the ship's own water around it */
+	inside = self->inside != NULL && self->inside (id, view.com, &room, self->inside_data);
 	if (view.sleeping)
 	{
-		LrgLiquidSample s;
-		gboolean        has = sample_fields (self, view.com, &s, NULL);
+		LrgLiquidSample s = room;
+		gboolean        has = inside ? s.surface > s.floor + 1e-4f : sample_fields (self, view.com, &s, NULL);
 
 		/* it sleeps on until the liquid rises, falls or flows */
 		if (body == NULL || !body->wet)
@@ -1279,7 +1318,7 @@ step_body (LrgBuoyancy *self,
 		lrg_dynamics_world_wake_body (self->world, id, NULL);
 	}
 
-	if (!sample_patch (self, lo, hi, view.com[1], &patch, &field))
+	if (!sample_patch (self, lo, hi, view.com[1], inside ? &room : NULL, &patch, &field))
 	{
 		if (body != NULL && body->wet)
 			body_dry (body);

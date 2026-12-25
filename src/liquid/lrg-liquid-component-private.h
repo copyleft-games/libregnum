@@ -68,8 +68,22 @@ G_GNUC_INTERNAL void                _lrg_buoyancy_ask_field    (LrgBuoyancy    *
                                                                 LrgLiquidField *field,
                                                                 GSourceFunc     func,
                                                                 gpointer        user_data);
-/* The highest liquid at a point, of all fields that are there. */
+/* Whether @point is in a place with walls that keep the liquids of the fields out,
+ * and what is in it instead: nothing when @out has its surface at its floor.
+ * @body: who asks, G_MAXUINT for nobody. */
+typedef gboolean (*LrgBuoyancyInsideFunc) (guint            body,
+                                           const gfloat    *point,
+                                           LrgLiquidSample *out,
+                                           gpointer         user_data);
+G_GNUC_INTERNAL void                _lrg_buoyancy_set_inside_func (LrgBuoyancy           *buoyancy,
+                                                                   LrgBuoyancyInsideFunc  func,
+                                                                   gpointer               data);
+/* The highest liquid at a point, of all fields that are there; that of a ship for a
+ * point in one.  And without looking for ships. */
 G_GNUC_INTERNAL gboolean            _lrg_buoyancy_sample       (LrgBuoyancy     *buoyancy,
+                                                                const gfloat    *point,
+                                                                LrgLiquidSample *out);
+G_GNUC_INTERNAL gboolean            _lrg_buoyancy_sample_sea   (LrgBuoyancy     *buoyancy,
                                                                 const gfloat    *point,
                                                                 LrgLiquidSample *out);
 G_GNUC_INTERNAL void                _lrg_liquid_basin_set_depth (LrgLiquidBasin *basin,

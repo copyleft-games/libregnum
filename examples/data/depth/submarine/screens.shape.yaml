@@ -1,0 +1,12 @@
+# screens.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Two screens and lamps.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.32, 0.2, 0.012], round: 0.0054, location: [0, -0.065, -2.795], rotation: [-0.35, 0, 0]}
+    - {type: box, size: [0.24, 0.2, 0.012], round: 0.0054, location: [0.36, -0.035, -2.805], rotation: [-0.35, 0, 0]}

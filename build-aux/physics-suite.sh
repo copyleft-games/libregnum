@@ -166,7 +166,31 @@ test-liquid-displace /liquid/displace/bell
 test-liquid-displace /liquid/displace/wave
 test-liquid-displace /liquid/displace/basin
 test-liquid-displace /liquid/displace/tank
-test-liquid-displace /liquid/displace/particles"
+test-liquid-displace /liquid/displace/particles
+test-depth /depth/water
+test-depth /depth/plates
+test-depth /depth/cylinders
+test-depth /depth/spheres
+test-depth /depth/implosion
+test-depth /depth/drain
+test-depth /depth/leak
+test-depth /depth/bell
+test-depth /depth/pump
+test-depth /depth/crush
+test-depth /depth/books
+test-depth /depth/squeeze
+test-depth /depth/cracks
+test-depth /depth/collapse-time
+test-depth /depth/jet-breakup
+test-depth /depth/loss
+test-depth-level /depth-level/trim
+test-depth-level /depth-level/drive
+test-depth-level /depth-level/story
+test-depth-level /depth-level/inside
+test-depth-level /depth-level/sounds
+test-depth-level /depth-level/harbour
+test-depth-level /depth-level/lift
+test-depth-level /depth-level/mounts"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

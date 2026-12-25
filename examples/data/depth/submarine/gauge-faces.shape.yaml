@@ -1,0 +1,16 @@
+# gauge-faces.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# White faces of the gauges.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: cylinder, radius: 0.07, height: 0.004, round: 0.0005, color: [0.86, 0.85, 0.78], location: [-0.7415, 0.047, 0.6], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.07, height: 0.004, round: 0.0005, color: [0.86, 0.85, 0.78], location: [-0.7415, 0.047, 0.8], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.07, height: 0.004, round: 0.0005, color: [0.86, 0.85, 0.78], location: [-0.7415, 0.047, 0.98], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.038, height: 0.004, round: 0.0005, color: [0.86, 0.85, 0.78], location: [-0.7515, -0.133, 0.56], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.038, height: 0.004, round: 0.0005, color: [0.86, 0.85, 0.78], location: [-0.7515, -0.133, 0.68], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.038, height: 0.004, round: 0.0005, color: [0.86, 0.85, 0.78], location: [-0.7515, -0.133, 0.8], rotation: [0, 0, 1.4508]}

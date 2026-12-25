@@ -1,0 +1,28 @@
+# sea.rwater - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A calm sea, 240 m of it.
+version: 1
+name: sea
+shape: plane
+level: 0
+size: [240, 240]
+cell_size: 1.2
+foam: [0.01, 0.01]
+waves:
+- {direction: [1, 0.2], amplitude: 0.07, wavelength: 9, speed: 3.7, steepness: 0.4}
+- {direction: [0.6, 0.8], amplitude: 0.045, wavelength: 5.2, speed: 2.8, steepness: 0.4}
+- {direction: [-0.3, 0.9], amplitude: 0.025, wavelength: 2.9, speed: 2.1, steepness: 0.3}
+- {direction: [0.9, -0.5], amplitude: 0.015, wavelength: 1.7, speed: 1.6, steepness: 0.3}
+wave_scale: 1
+colors:
+  shallow: [0.10, 0.34, 0.36, 1]
+  deep: [0.02, 0.13, 0.17, 1]
+  foam: [0.9, 0.95, 0.95, 1]
+optics:
+  transparency: 0.35
+  reflection: 0.6
+  refraction: 0.03
+  reflect_distance: 30

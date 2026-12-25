@@ -1,0 +1,12 @@
+# lamp-front.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The glass of the lamps ahead.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: cylinder, radius: 0.062, height: 0.02, round: 0.006, location: [0.45, 0.42, -4.09], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.062, height: 0.02, round: 0.006, location: [-0.45, 0.42, -4.09], rotation: [1.5708, 0, 0]}

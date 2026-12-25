@@ -1,0 +1,11 @@
+# painted.rmat - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Whatever colour the shape has, under old gloss paint.
+version: 1
+name: painted
+base_color: [1, 1, 1, 1]
+metallic: 0
+roughness: 0.42

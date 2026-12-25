@@ -87,6 +87,10 @@
 #include "../liquid/lrg-liquid-renderer.h"
 #include "../liquid/lrg-liquid-bubbles-component.h"
 #include "../bond/lrg-bond-component.h"
+#include "../depth/lrg-hull-component.h"
+#include "../depth/lrg-hull-mount-component.h"
+#include "../depth/lrg-sea-column-component.h"
+#include "../depth/lrg-ship-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
@@ -598,6 +602,12 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "hatch3d",                   lrg_hatch_component_get_type },
     { "dew3d",                     lrg_dew_component_get_type },
     { "bond-source3d",             lrg_bond_source_component_get_type },
+    { "sea-column3d",              lrg_sea_column_component_get_type },
+    { "ship3d",                    lrg_ship_component_get_type },
+    { "hull3d",                    lrg_hull_component_get_type },
+    { "hull-room3d",               lrg_hull_room_component_get_type },
+    { "hull-part3d",               lrg_hull_part_component_get_type },
+    { "hull-mount3d",              lrg_hull_mount_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },

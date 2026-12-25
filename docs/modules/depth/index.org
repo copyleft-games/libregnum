@@ -1,0 +1,64 @@
+* Depth Module
+:PROPERTIES:
+:CUSTOM_ID: depth-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Depth
+#+end_quote
+
+Pressure that grows with depth, and what gives way under it: hulls that are squeezed, creak, crack, leak, burst and fall in, rooms that flood behind hatches that hold, and ships that sink, tilt and rise by what is in them. Part of [[file:../../epics/air.org][the Air epic]]. Since 0.36. Nothing runs unless a level or a game asks for it.
+
+- [[file:walls.org][What walls hold]]: =LrgHullWall=, plates, discs, framed tubes and balls by published formulas, and their checks
+- [[file:hull.org][Hulls]]: =LrgHull= and =hull3d=: rooms, holes, doors, pumps, cracks, jets, implosions, sound, repairs, saving
+- [[file:ship.org][Ships]]: =ship3d=: weight, ballast, screw, fins, holding a depth, gauges
+
+*Headers* - =depth/*.h= (through =<libregnum.h>=)
+
+[[file:images/submarine.png]]
+
+A submarine of 26 tons goes too deep (=examples/submarine=): seven scenes from 21 m down to 154 m and up again, with what its gauges say.
+
+** The water
+:PROPERTIES:
+:CUSTOM_ID: depth-water
+:END:
+=LrgSeaColumn= (=lrg_sea_column_new()=) is water from the surface down, by salt, warmth and depth: =lrg_sea_column_sample()= fills an =LrgSeaState= (=lrg_sea_state_copy()=, =lrg_sea_state_free()=, =lrg_sea_state_get_type()=), =lrg_sea_column_get_pressure()= and =lrg_sea_column_get_depth()= are a depth gauge and its opposite. It does not change once it is made and can be shared (=lrg_sea_column_ref()=, =lrg_sea_column_unref()=, =lrg_sea_column_get_type()=). =lrg_sea_water_density()= and =lrg_sea_water_sound_speed()= are the formulas: EOS-80 and Chen and Millero (UNESCO technical papers in marine science 44, 1983). All of their check values are met.
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgSeaColumn) sea = lrg_sea_column_new (35.0, 20.0, 4.0, 300.0, 101325.0, 9.81);
+	LrgSeaState             s;
+
+	lrg_sea_column_sample (sea, 200.0, &s);
+	g_assert_cmpfloat_with_epsilon (s.pressure, 21.1e5, 0.1e5);          /* 21 bar */
+	g_assert_cmpfloat_with_epsilon (lrg_sea_column_get_depth (sea, s.pressure), 200.0, 0.01);
+	return 0;
+}
+#+end_src
+
+In a level =sea-column3d= (=LrgSeaColumnComponent=, =lrg_sea_column_component_new()=, =lrg_sea_column_component_find()=, =lrg_sea_column_component_get_column()=) says what the sea is like; its entity stands on the surface.
+
+| Property | Default | |
+|----------+---------+-|
+| =salinity= | 35 | 0 for a lake |
+| =surface-temperature=, =deep-temperature= | 10, 4 | degrees Celsius |
+| =thermocline= | 500 | metres in which two thirds of the difference are gone |
+| =air-pressure= | 101325 | Pa on the surface |
+| =size=, =depth= | 0, 1000 | with a size it is the sea: a box of still water, in which bodies float |
+
+Without a size the water is what else there is: =water3d= with a =liquid3d=, waves included. Without a =sea-column3d= an ocean of 10 °C is reckoned with.
+
+** Ears
+:PROPERTIES:
+:CUSTOM_ID: depth-ears
+:END:
+=lrg_depth_ears_step()= takes the pressure round somebody (=lrg_hull_sample()= has it) and says in an =LrgDepthEars= how far the eardrum is pressed in, how much that hurts and whether it has torn: it hurts from 8 kPa on, 80 cm of water, when nobody swallows. =lrg_depth_ears_copy()=, =lrg_depth_ears_free()=, =lrg_depth_ears_get_type()=. The numbers are those of diving medicine from memory, not checked against a source. *Data only*: nothing in the engine hurts anybody with them.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: depth-limits
+:END:
+- Below 12 km the sea goes on as it was there. No currents, no tides, no layers of salt.
+- The gravity of a level is the same everywhere.

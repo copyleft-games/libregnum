@@ -1,0 +1,17 @@
+# bedding.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Mattresses, blankets and pillows.
+version: 1
+shape:
+  type: union
+  smooth: 0.006
+  children:
+    - {type: box, size: [0.43, 0.085, 1.81], round: 0.03, color: [0.62, 0.6, 0.54], location: [0.55, -0.245, 1.875]}
+    - {type: displace, amplitude: 0.012, frequency: 5, octaves: 3, seed: 10, children: [{type: box, size: [0.46, 0.05, 1.05], round: 0.022, color: [0.2, 0.25, 0.19], location: [0.55, -0.195, 2.2]}]}
+    - {type: displace, amplitude: 0.008, frequency: 7, octaves: 2, seed: 5, children: [{type: ellipsoid, radii: [0.1892, 0.052, 0.15], color: [0.74, 0.72, 0.66], location: [0.55, -0.165, 1.14]}]}
+    - {type: box, size: [0.39, 0.085, 1.81], round: 0.03, color: [0.62, 0.6, 0.54], location: [0.66, 0.255, 1.875]}
+    - {type: displace, amplitude: 0.012, frequency: 5, octaves: 3, seed: 60, children: [{type: box, size: [0.42, 0.05, 1.05], round: 0.022, color: [0.36, 0.13, 0.1], location: [0.66, 0.305, 2.2]}]}
+    - {type: displace, amplitude: 0.008, frequency: 7, octaves: 2, seed: 5, children: [{type: ellipsoid, radii: [0.1716, 0.052, 0.15], color: [0.74, 0.72, 0.66], location: [0.66, 0.335, 1.14]}]}

@@ -1,0 +1,260 @@
+* Hulls
+:PROPERTIES:
+:CUSTOM_ID: depth-hull
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Depth]]* > Hulls
+#+end_quote
+
+=LrgHull= is rooms with air in them under water, the walls between, and what flows when they do not hold. =hull3d= makes one from the entities of a level; it is then seen, heard and saved.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: depth-hull-level
+:END:
+#+begin_src yaml
+- name: Sea
+  components:
+    - {type: sea-column3d, props: {size: 4000, depth: 1000}}
+- name: Base                                   # a house on the bottom; a ship has a rigid body besides
+  transform: {location: [0, -60, 0]}
+  components:
+    - {type: hull3d, props: {material: high-tensile-steel, thickness: 0.02}}
+  children:
+    - name: Lock
+      transform: {location: [-2, 0, 0]}
+      components:
+        - {type: hull-room3d, props: {size-x: 4, size-y: 2.5, size-z: 3, pump-rate: 0.02}}
+    - name: Lab
+      transform: {location: [2, 0, 0]}
+      components:
+        - {type: hull-room3d, props: {size-x: 4, size-y: 2.5, size-z: 3}}
+    - name: Door                               # lies between them: it finds both by itself
+      visual: {kind: primitive, primitive: cube, params: {size_x: 0.05, size_y: 1.8, size_z: 0.8}}
+      components:
+        - {type: hull-part3d, props: {thickness: 0.02, clamped: false, holds: 800000}}
+    - name: Window
+      transform: {location: [2, 0, 1.55]}
+      visual: {kind: primitive, primitive: cube, params: {size_x: 1.2, size_y: 0.8, size_z: 0.05}}
+      components:
+        - {type: hull-part3d, props: {material: acrylic, thickness: 0.05, clamped: false}}
+#+end_src
+
+=hull3d= (=LrgHullComponent=, =lrg_hull_component_new()=, =lrg_hull_component_find()=) takes what is below its entity:
+
+| =hull-room3d= (=LrgHullRoomComponent=, =lrg_hull_room_component_new()=) | |
+|-------------------+-|
+| =kind= (=LrgHullRoomKind=, =lrg_hull_room_kind_get_type()=) | =cabin=, =tank= for ballast, =bottle= of compressed air |
+| =shape=, =size-x= to =size-z= | box, sphere, cylinder or capsule: the inside of the room; round ones stand along y |
+| =water=, =pressure=, =temperature=, =volume= | what is in it when the level begins; =volume= is that of a bottle |
+| =port=, =vent=, =valve= | m^{2}: always open below, opened by =flood= above, opened by =blow= to the bottles |
+| =pump-rate=, =pump-pressure= | m^{3}/s, and Pa it cannot pump against |
+| =flood=, =blow=, =pump= | the controls: 0 to 1, 0 to 1, -1 (in) to 1 (out) |
+
+| =hull-part3d= (=LrgHullPartComponent=, =lrg_hull_part_component_new()=) | |
+|-------------------+-|
+| =shape= | =plate= and =disc= go through along their thinnest side, =cylinder= stands along y, =sphere= (=half=: a dome) |
+| =size-x= to =size-z= | 0: as large as what is drawn there |
+| =material=, =thickness=, =spacing=, =rib-height=, =rib-thickness=, =quality=, =clamped= | [[file:walls.org][the wall]]; empty and 0 are those of the hull |
+| =holds= | Pa at which it fails when that is known |
+| =from=, =to= | names of rooms, or =sea=; empty: what is on both sides |
+| =open=, =broken= | a hatch that is turned; torn open |
+| =bends= | its mesh is drawn as it is bent, with frames inside tubes, dents, wet steel round cracks and, at the end, folds or rags; a =collider3d= of kind =mesh= on the same entity follows. Metres of texture are metres of wall |
+| =out-of-round= | m, 0: half a hundredth of the radius over =quality= |
+| =load= | what is on it against what it holds: 1 is the end |
+
+=hull3d= has =material=, =thickness=, =spacing=, =rib-height= and =rib-thickness= for walls that say nothing, =creep=, =noise=, =fatigue=, =fatigue-rate= and =seed= (below), =sound=, =draw=, =clearance= (metres round doors before they jam), =strain-scale= (what is elastic is millimetres: 1, the default, draws it as it is), =background=, and to read =depth= and =load=.
+
+The controls can be set at any time. What makes another hull (sizes, materials) has it made anew in the next step; what has the same name keeps its water and holes. After adding or moving entities call =lrg_hull_component_rebuild()=. =lrg_hull_component_prepare()= makes it now. Ask the parts with =lrg_hull_room_component_get_state()=, =lrg_hull_part_component_get_state()= and their numbers with =lrg_hull_room_component_get_number()=, =lrg_hull_part_component_get_number()=; everything else is asked of =lrg_hull_component_get_hull()=.
+
+** In a program
+:PROPERTIES:
+:CUSTOM_ID: depth-hull-code
+:END:
+#+begin_src c :snippet run
+static void
+on_event (LrgHull            *hull,
+          const LrgHullEvent *event,
+          gpointer            leaks)
+{
+	(void) hull;
+	if (event->kind == LRG_HULL_EVENT_LEAK)
+		++*(guint *) leaks;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgHull)         hull = lrg_hull_new ();
+	g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (1.5f, 1.0f, 1.0f);
+	LrgHullWall                steel;
+	LrgHullRoomState           room;
+	LrgHullPartState           wall;
+	gfloat                     at[16];
+	guint                      leaks = 0;
+	guint                      number;
+	guint                      i;
+
+	g_signal_connect (hull, "event", G_CALLBACK (on_event), &leaks);
+	lrg_math3d_identity (at);
+	g_assert_cmpuint (lrg_hull_add_room (hull, "cabin", box, at, NULL, 0.0), ==, 1);
+	lrg_hull_wall_init (&steel, LRG_HULL_PLATE, 2.0, 0.02, "mild-steel");
+	at[14] = -1.0f;                                          /* its z goes in */
+	number = lrg_hull_add_part (hull, "side", &steel, at, LRG_HULL_SEA, 1, 4e5);
+
+	/* 36 of the 40 m it holds */
+	at[13] = -36.0f;
+	at[14] = 0.0f;
+	lrg_hull_set_pose (hull, at, 0.0);
+	for (i = 0; i < 60 * 10; i++)
+		lrg_hull_step (hull, 1.0 / 60.0);
+	g_assert_true (lrg_hull_get_part (hull, number, &wall));
+	g_assert_cmpfloat (wall.load, >, 0.88);
+	g_assert_cmpuint (leaks, >, 0);
+	g_assert_true (lrg_hull_patch (hull, number, 5e5));      /* a plug, until somebody welds */
+	g_assert_true (lrg_hull_get_room (hull, 1, &room));
+	g_assert_cmpfloat (room.water, >, 0.0);
+	return 0;
+}
+#+end_src
+
+| Call | |
+|------+-|
+| =lrg_hull_set_sea()=, =lrg_hull_get_sea()=, =lrg_hull_set_pose()= | the water, and where in it |
+| =lrg_hull_add_room()=, =lrg_hull_add_bottle()=, =lrg_hull_add_part()=, =lrg_hull_add_opening()=, =lrg_hull_add_pump()= | what it is made of; 64 rooms at most |
+| =lrg_hull_set_opening()=, =lrg_hull_get_opening()=, =lrg_hull_set_pump()=, =lrg_hull_get_pump()=, =lrg_hull_set_door()= | valves, pumps, hatches |
+| =lrg_hull_step()= | goes on in time, at any step |
+| =lrg_hull_get_room()= (=LrgHullRoomState=), =lrg_hull_get_part()= (=LrgHullPartState=), =lrg_hull_get_jets()= (=LrgHullJet=) | how things are |
+| =lrg_hull_get_n_rooms()=, =lrg_hull_get_n_parts()=, =lrg_hull_find_room()=, =lrg_hull_find_part()= | by number and name |
+| =lrg_hull_sample()= | in which room a place is, its air, its pressure, whether it is under water |
+| =lrg_hull_get_crush_depth()= | where the first wall goes, as it is now |
+| =lrg_hull_get_cargo()= | kilograms of water and where they are |
+| =lrg_hull_set_air()=, =lrg_hull_set_water()=, =lrg_hull_release()= | other air, water at once, people who breathe |
+| =lrg_hull_pierce()=, =lrg_hull_damage()=, =lrg_hull_hit()= | a bullet, rust, a wave |
+| =lrg_hull_patch()=, =lrg_hull_weld()= | a plug holds what it holds; a tenth of the work closes one hole, all of it makes a torn wall new |
+| =lrg_hull_get_total()= | the books: water, gases and energy with what came and left |
+
+Structures have the usual =lrg_hull_event_copy()=, =lrg_hull_event_free()=, =lrg_hull_event_get_type()=, =lrg_hull_room_state_copy()=, =lrg_hull_room_state_free()=, =lrg_hull_room_state_get_type()=, =lrg_hull_part_state_copy()=, =lrg_hull_part_state_free()=, =lrg_hull_part_state_get_type()=, =lrg_hull_jet_copy()=, =lrg_hull_jet_free()=, =lrg_hull_jet_get_type()=.
+
+** What hangs on the walls
+:PROPERTIES:
+:CUSTOM_ID: depth-hull-mounts
+:END:
+Tenths of a millimetre are not seen, but what is stretched between two walls shows them. =hull-mount3d= (=LrgHullMountComponent=, =lrg_hull_mount_component_new()=) on an entity below the hull is one of three (=LrgHullMountKind=, =lrg_hull_mount_kind_get_type()=):
+
+| =kind= | |
+|--------+-|
+| =string= | taut when it is made, from its entity to =to-x=, =to-y=, =to-z=; it hangs down by \radic(3 l d / 8) when its ends come nearer by d (=lrg_hull_string_sag()=): 27 mm for 1 mm over 2 m, as submariners show it to visitors |
+| =pipe= | is pressed shorter up to Euler's load, then bends to the side, and comes off when that is more than =holds= |
+| =thing= | goes with its wall and falls when that has moved by more than =holds= |
+
+=radius= is that of a string or pipe, whose mesh replaces that of the entity's renderer. =lrg_hull_mount_component_get_sag()= says how far it is. =lrg_hull_component_move_point()= gives the way of any point on a wall, for games that fasten things themselves.
+
+** How it goes
+:PROPERTIES:
+:CUSTOM_ID: depth-hull-failure
+:END:
+=LrgHull::event= brings an =LrgHullEvent= (=LrgHullEventKind=, =lrg_hull_event_kind_get_type()=) for each of these; =LrgHullPartState= has the numbers.
+
+1. *It gives.* Shells get thinner and shorter and more out of round, plates bow. =lrg_hull_get_squeeze()= is the volume that is gone, and [[file:ship.org][ships]] lose its lift. From two thirds of its load on the skin stays dented between its frames, one thickness deep at the end: *an estimate*. Doors and hatches jam when the shell beside them has moved more than =clearance= (=LRG_HULL_EVENT_JAM=): =lrg_hull_set_door()= does nothing then.
+2. *It speaks.* Where a wall is bent further than ever before it creaks and pops, as all material does (Kaiser 1950); near its end it groans all the time.
+3. *It cracks.* Each wall has five weak places on its welds, or scratches in what is brittle. Between 70 and 99 % of its load they open, some centimetres long. They creep, run once they are long enough (=LRG_HULL_EVENT_CRACK=), meet others on the same weld, and gape the wider the longer they are and the harder they are pulled; further up they close again to a fourth. =lrg_hull_get_crack()= has their way. What is torn holds nothing, so the load of the rest grows: *the more of them, the faster it goes*.
+4. *Layers part.* Glued walls do not leak. A joint opens over part of the wall with a bang (=LRG_HULL_EVENT_DELAMINATE=) and peels on; with =fatigue= each dive brings the next one nearer. Titan's crew heard such a bang on dive 80 and was lost on dive 88.
+5. *It gives way* at its load, or when nothing is left of its strength. Flat walls of metal tear into rags, brittle ones are gone (=LRG_HULL_EVENT_BURST=). Shells under water fall in (=LRG_HULL_EVENT_IMPLODE=, see below).
+6. *It floods.* Water comes in as Torricelli says, slowed in narrow cracks by their walls (Poiseuille), air is pressed together and gets hot, or leaves through what is open above; a hatch that is shut holds until it does not. In a =liquid3d= with walls round it the water that came in is missing outside.
+
+When cracks begin, how fast they creep and how much strength they take are estimates; how long they get before they run, how far they gape and what then flows are not. =creep= makes all that is slow faster or slower, 0 leaves only the limit.
+
+** Implosions
+:PROPERTIES:
+:CUSTOM_ID: depth-implosion
+:END:
+| | Walls meet after | An empty ball of that volume (Rayleigh) |
+|-+-------+----------|
+| A cabin of 2 x 3 m of 10 mm steel at 150 m | 41 ms | 28 ms |
+| One like Titan, 1.55 x 2.4 m of carbon fibre at 3363 m | 6 ms | 5 ms |
+
+That is the =duration= of the event; =warning= says for how many seconds there had been signs before. *Nobody inside sees it*: a picture is 17 ms, seeing takes 100. A game should go dark and silent, and need not show more.
+
+What happens in that time is worked out step by step, however long a step is: folds grow, the air is pressed together and gets hot, the domes at the ends are driven in by the sea, a bulkhead that gets more than it bears takes the next cabin along. Then the wave starts: it hits walls of this and other hulls and pushes bodies at the speed of sound, and is heard far away. A cloud of foam and bubbles rises, pieces sink. What is left stays as a folded tube.
+
+=LrgImplosion= (=lrg_implosion_init()=, =lrg_implosion_copy()=, =lrg_implosion_free()=, =lrg_implosion_get_type()=) is a hollow that collapses; =lrg_implosion_synthesize()= gives its wave by Keller and Miksis' equation: first suction, then a peak when the water meets. Two things keep it from the peaks of a perfect ball, which nobody measures. Jets and pieces do not meet at once: =coherence=, *fitted to one measurement*, Turner's glass balls (2007), 26 MPa at 10 cm. And the front of a strong wave turns into heat on its way: Rogers' weak shock (1977), which is why =distance= matters. With both 36 % of the energy of a glass ball of 43 cm are heard 4 km further up, where 21 % (Orr and Schoenberg 1976) and 45 % (Gorham and others) were measured; nothing is fitted to these.
+
+** Jets
+:PROPERTIES:
+:CUSTOM_ID: depth-jets
+:END:
+=lrg_hull_get_jets()= tells for each hole how fast the water is, how long and wide its slit, and from =lrg_hull_jet_break_up()= how far it holds together in air and how large its drops are then: 7 widths times \radic(\rho / \rho_{air}) for fast ones (Levich 1962), 13 times the root of the Weber number for slow ones (Weber 1931), whichever is less. A crack of 1 mm at 140 m gives a sheet that is spray after 20 cm, with drops of a fourth of a millimetre. =hull3d= draws that: sheets, drops where they hit, mist that hangs in the lamps, water that runs down the walls and stands in waves.
+
+** Sound
+:PROPERTIES:
+:CUSTOM_ID: depth-sound
+:END:
+Sounds are =LrgAirPulse= objects on the =LrgAirSoundBus= of the level: an =air-sound3d= or =air3d= plays them. Threads make them (=background=), which takes some hundredths of a second; films switch that off.
+
+- =lrg_hull_wall_make_sound()=: slips that excite the notes of the wall, with the water that swings along; near its end the lowest go down. The energy is that of the event, the pressure is what the volume of the swinging wall makes. How much of the bending energy a creak lets go is an estimate: a small one is 60 dB at 1 m, a large one 100.
+- =lrg_hull_jet_make_noise()=: the rush of jets and of compressed air, one hundred-thousandth of their power, an estimate.
+- =lrg_hull_wall_get_transmission()=: what gets through a wall between two fluids, the mass law for any two impedances. =lrg_hull_component_get_passage()= takes the wall that is between two places; it is used for all sounds of hulls. *Other sounds of the level do not ask it*: a game that plays a whale outside can take these gains itself.
+- Under water it is heard as divers hear, and sound comes four times as fast.
+
+** Bodies in it
+:PROPERTIES:
+:CUSTOM_ID: depth-hull-bodies
+:END:
+What is in a room has that room's water around it and not the sea ([[file:../liquid/bodies.org][LrgBuoyancy]] asks the hulls): a crate falls in a dry cabin 50 m down and floats up when it floods; ears are dry too. Jets push what stands in them. For rooms of a convex hull or a mesh their box counts.
+
+** Saved games and several machines
+:PROPERTIES:
+:CUSTOM_ID: depth-hull-saving
+:END:
+=air3d= saves all hulls of a level with the rest of the air, and =LrgAirNet= sends them ([[file:../air/multiplayer.org][multiplayer]]): on guests no seam opens and no wall goes by itself; they are told, with the state after it, at the host's time. Creaks are everybody's own. Without =air3d= use =lrg_hull_component_make_state()= and =lrg_hull_component_apply_state()=: bytes that are damaged or of another hull are refused and change nothing.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: depth-hull-checks
+:END:
+=tests/test-depth.c=, =tests/test-depth-level.c=:
+
+| | Found | Expected | Source |
+|-+-------+----------+--------|
+| Tank of 2 m, half empty through 20 cm^{2} | 154.2 s | 153.3 | Torricelli, 0.61 |
+| Hole of 1 cm^{2} at 200 m | 3.92 kg/s, 62.7 m/s, 246 N | 3.93, 62.7, 246 | Torricelli |
+| Air pressed together at 100 m without losing heat | 579.1 K | 579.8 | Poisson |
+| Tube of 2 m folds at | 191.4 m | 191.6 | its collapse pressure |
+| An empty ball of 1 m under 1 MPa is gone after | 29.29 ms | 29.28 | Rayleigh 1917 |
+| Glass ball of 43 cm at 4.3 km: energy heard above | 36 % | 21 and 45 | Orr 1976, Gorham 2023, measured |
+| A cabin falls in, step by step | 37 ms | 41, as it said | =lrg_hull_wall_get_collapse_time()= |
+| The same boat lost in steps of 2 ms, 1/60 s, 0.5 s | at 150.1, 149.9, 150.8 m | the same | |
+| House of 3.84 m^{3} sinks in a harbour of 64 m^{2}: the level rises | 60.3 mm | 60.0 | Archimedes |
+| What then leaks into it is missing outside | 0.666 m^{3} | 0.666 | |
+| Lift gained from 10 to 120 m, squeezed by 20 l | 73.3 N | 73.3 | Archimedes |
+| Two rooms that flood, steps of 1 ms to 0.5 s | within 0.03 % of the volume | the same | |
+| Water lost in 1200 odd steps with 12 walls, 7 valves and 7 pumps | below 10^{-6} g | 0 | |
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: depth-hull-cost
+:END:
+On the processor (Intel Panther Lake, much other work beside it), a step of 1/60 s of a boat that sinks until it is lost, with water in all rooms, meshes, jets and drops, its own processor time:
+
+| Rooms | Mean | 99 % | Worst | Worst while all of it is lost at once |
+|-------+------+------+-------+---------------------------------------|
+| 2 | 0.08 ms | 0.4 | 3 | 5 |
+| 8 | 0.3 | 2 | 5 | 8 |
+| 16 | 0.5 | 3 | 6 | 8 |
+
+A wall gets a new mesh when it has moved by half a millimetre, one wall a step, two while a shell falls in.
+
+** Where it stops being right
+:PROPERTIES:
+:CUSTOM_ID: depth-hull-limits
+:END:
+- Water in a room stands level at once: it does not slosh, and no wave runs through a cabin. The air in a room is even.
+- Nothing condenses, and no gas goes into the water: air that has grown far too fast gets colder than air can be.
+- A hull has its own rooms; the cells of =air3d= do not know them. Sound in a cabin has no echo from its walls, smoke and wind of the level go through it, and =lrg_air_flow_sample()= does not tell what is breathed there: ask =lrg_hull_sample()=.
+- Water that leaves a hull does not become part of a =liquid3d=.
+- Bubbles of air that leaves are only seen: they give nothing to a =liquid3d=.
+- A shell that falls in takes its room with it: its water counts as that of the room it was, and bodies in it are not crushed.
+- No wash and no bow wave but those that a =liquid3d= makes of the body.
+- On guests of a game over the network cracks grow only when the host tells of something.
+- Until the exchange of air and liquid has a module of its own, holes are =water_through()= and =gas_through()= in =src/depth/lrg-hull-flow.c=: that is where to put it in.

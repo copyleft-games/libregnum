@@ -1,0 +1,16 @@
+# deck.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Floor plates on bearers, both cabins.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [1.4, 0.012, 0.94], round: 0.004, location: [0, -0.626, 0.52]}
+    - {type: box, size: [1.4, 0.012, 0.94], round: 0.004, location: [0, -0.626, 1.48]}
+    - {type: box, size: [1.4, 0.012, 0.94], round: 0.004, location: [0, -0.626, 2.44]}
+    - {type: box, size: [1.4, 0.012, 0.94], round: 0.004, location: [0, -0.626, -0.52]}
+    - {type: box, size: [1.4, 0.012, 0.94], round: 0.004, location: [0, -0.626, -1.48]}
+    - {type: box, size: [1.4, 0.012, 0.94], round: 0.004, location: [0, -0.626, -2.44]}

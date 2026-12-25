@@ -1,0 +1,13 @@
+# screen.rmat - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Screens that are on.
+version: 1
+name: screen
+base_color: [0.02, 0.05, 0.05, 1]
+metallic: 0
+roughness: 0.15
+emission_color: [0.10, 0.75, 0.62]
+emission_strength: 0.8

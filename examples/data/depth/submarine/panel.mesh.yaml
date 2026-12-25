@@ -1,0 +1,9 @@
+# panel.mesh.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The panel of the aft cabin.
+shape: panel.shape.yaml
+cell-size: 0.0055
+simplify: 0.0003
