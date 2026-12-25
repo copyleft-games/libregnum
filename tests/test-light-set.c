@@ -1288,7 +1288,7 @@ test_few_units (void)
     /* the whole program; a sampler more needs lrg-light-set.c's ALL_SAMPLERS
      * (this and one for glass) raised and an entry in its spare_samplers */
     g_assert_cmpuint (count_samplers (((Shader *)grl_shader_get_handle (lrg_light_set_get_shader (lights)))->id),
-                      ==, 27);
+                      ==, 28);
     g_test_trap_subprocess ("/light-set/few-units/subprocess", 0, G_TEST_SUBPROCESS_DEFAULT);
     g_test_trap_assert_passed ();
 }

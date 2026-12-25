@@ -391,7 +391,7 @@ if (lrg_decal_get_coverage (puddle, feet, up) > 0.5f)
 - Count limits: 1024 decals per selection (with a grid), 64 without; the data texture is =1024 + cells x layers= rows high at most, within any GL 3.3 desktop driver's texture size.
 - =select()= is O(decals + covered cells) on the CPU and does not allocate per decal beyond one small array; uploads happen only when =select()= ran (once per frame).
 - Atlas copies (GPU read-back plus a CPU resample) happen only for texture combinations not already in a tile, typically at level load. A 1024 px atlas of 4 x 4 tiles gives 256 px tiles in 12 MB of VRAM; raise =tiles= for many small decals, =size= for close-up detail.
-- Two texture units per lit draw (one without textured decals). On a driver with fewer than 28 texture units the lit shader has no room for them and draws without decals (see [[file:light-set.org::#texture-units][texture units]]).
+- Two texture units per lit draw (one without textured decals). On a driver with fewer than 29 texture units the lit shader has no room for them and draws without decals (see [[file:light-set.org::#texture-units][texture units]]).
 
 ** Pitfalls
 :PROPERTIES:

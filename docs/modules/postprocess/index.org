@@ -80,6 +80,7 @@ Renderers that own their scene target call =lrg_post_processor_process()= instea
 | =LrgHeatHaze= | =heat-haze= | Horizon shimmer | Deserts, hot days |
 | =LrgColorblindFilter= | =colorblind-filter= | Daltonize/simulate | Accessibility |
 | =LrgSharpen= | =sharpen= | Contrast-adaptive sharpening | After upscaling or TAA |
+| =LrgAutoExposure= | =auto-exposure= | Follows the brightness of the picture (0.36) | First, before bloom |
 | =LrgPalettize= | =palettize= | Palette, ordered dither | Retro 8-bit look |
 | =LrgBlur= | =blur= | Separable Gaussian blur | Pause menus, out-of-focus backgrounds |
 | =LrgDepthOfField= | =depth-of-field= | Camera lens blur, round or bladed highlights | Cinematics, photos, close-ups |
@@ -96,6 +97,7 @@ Renderers that own their scene target call =lrg_post_processor_process()= instea
 | [[file:effects.org]] | Built-in effects and their parameters |
 | [[file:accessibility.org]] | Colour-blindness filter |
 | [[file:sharpen.org]] | Contrast-adaptive sharpening |
+| [[file:auto-exposure.org]] | Automatic exposure |
 | [[file:palettize.org]] | Palettize and dither |
 | [[file:color-lut.org]] | Colour lookup tables |
 | [[file:blur.org]] | Separable Gaussian blur |

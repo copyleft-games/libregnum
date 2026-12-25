@@ -169,7 +169,7 @@ g_print ("%u probes, strongest %.2f\n", n,
 :PROPERTIES:
 :CUSTOM_ID: reflection-probe-pitfalls
 :END:
-- Probes are bound only when ready (captured) and only with a full hook window: on a driver with fewer than 28 texture units no probes are bound (see [[file:environment.org::#environment-hook][texture units]]).
+- Probes are bound only when ready (captured) and only with a full hook window: on a driver with fewer than 29 texture units no probes are bound (see [[file:environment.org::#environment-hook][texture units]]).
 - The shader needs the shaded point (=lrg_env_set_point()=); otherwise the environment's reference point decides the weights for the whole draw.
 - Keep the box close to the room's real walls: box projection assumes the reflected surfaces lie on the box.
 - The capture includes whatever the callback draws: hide the probe's own gizmo and dynamic objects, or they freeze into the reflections.

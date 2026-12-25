@@ -1,0 +1,50 @@
+#+title: LrgAutoExposure
+#+description: A post effect that opens up in the dark and closes in the light, slowly and within bounds, measured on the graphics card without reading anything back
+#+authors: Zach Podbielniak
+#+categories: libregnum postprocess
+#+created: 2026-12-24T17:00:00-05:00
+#+updated: 2026-12-24T17:00:00-05:00
+#+version: 0.36.0
+
+* LrgAutoExposure
+:PROPERTIES:
+:CUSTOM_ID: auto-exposure
+:END:
+=LrgAutoExposure= (=src/postprocess/effects/lrg-auto-exposure.h=, 0.36) multiplies the picture by a number of stops that follows its brightness. =LrgWorld3DRenderer= has one of its own ([[file:../world3d/render-quality.org][render quality]]); this one is for every other user of [[file:post-processor.org][LrgPostProcessor]]. Put it first, before bloom and the tone curve.
+
+#+begin_src yaml
+effects:
+  - type: auto-exposure
+    params: {key: 0.5, strength: 0.25, min-exposure: -0.3, max-exposure: 0.2}
+  - {type: bloom, params: {threshold: 1.2}}
+  - {type: tonemap, params: {operator: filmic}}
+#+end_src
+
+** Parameters
+:PROPERTIES:
+:CUSTOM_ID: auto-exposure-params
+:END:
+| Property | Range | Default | Meaning |
+|----------+-------+---------+---------|
+| =key= | 0.01 .. 1 | 0.45 | the average brightness, as displayed, that needs no correction |
+| =strength= | 0 .. 1 | 0.5 | the share of the difference made up for. 1 makes night as bright as day |
+| =min-exposure= | -8 .. 8 | -1 | the most it darkens, in stops |
+| =max-exposure= | -8 .. 8 | 1 | the most it brightens |
+| =speed-to-light= | 0 .. 100 | 1.5 | how fast it follows into the light: after 1 / speed seconds two thirds of the way |
+| =speed-to-dark= | 0 .. 100 | 0.7 | how fast into the dark |
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: auto-exposure-how
+:END:
+1. A target of one pixel is drawn from 24 x 14 samples of the picture, the middle counting more, as the mean of the logarithm of their brightness between 0.02 and 1.2. A lamp in view or a black corner does not throw it off.
+2. =strength x 2.2 x (log2 key - mean)=, within the bounds, is where it wants to be. The pixel of the frame before says where it is; the new one is a step nearer, by the time that passed. The first frame, and the first after =lrg_auto_exposure_reset()=, is there at once.
+3. The picture is multiplied by =2^(ev / 2.2)=, as its colours are gamma encoded.
+
+Nothing is read back, so the processor never waits. =lrg_auto_exposure_read()= does read it, for tests and debug overlays. =lrg_auto_exposure_stops_for()= is step 2 on the CPU for an even picture. A card without float targets passes the picture on unchanged. There is no CPU path: an image in memory has no frame before it.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: auto-exposure-tests
+:END:
+=tests/test-auto-exposure.c=.
