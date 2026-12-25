@@ -793,11 +793,11 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	_lrg_condition_edited (self->condition, self->age);
 	self->dried += dried + MAX (flows.dried, 0.0) * (1.0 - solids);
 	*out_dripped = flows.dripped;
-	/* it drips where most comes down, near the lowest edge */
+	/* it drips where most comes down, near the lowest edge: there cloth and skin touch */
 	for (i = 0; i < n && *out_dripped > 0.0 && lowest < G_MAXFLOAT; i++)
 		if (runs[i] > 0.0f)
 		{
-			const gfloat there = runs[i] * expf (-(height_of (self, i) - lowest) / 0.012f);
+			const gfloat there = runs[i] * expf (-(height_of (self, i) - lowest) / 0.05f);
 
 			if (there > most_there)
 			{
