@@ -269,7 +269,11 @@ test-ocean-swimmer /ocean/swimmer/floats
 test-ocean-swimmer /ocean/swimmer/speeds
 test-ocean-swimmer /ocean/swimmer/breath
 test-ocean-swimmer /ocean/swimmer/cold
-test-ocean-swimmer /ocean/swimmer/decompression"
+test-ocean-swimmer /ocean/swimmer/decompression
+test-condition /condition/time/rust
+test-condition-water /condition-water/drying
+test-condition-water /condition-water/soaking
+test-condition-water /condition-water/running"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
