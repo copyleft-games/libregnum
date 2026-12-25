@@ -88,25 +88,6 @@ lrg_heating_new_of (LrgSubstance *substance,
 	                        temperature, 0);
 }
 
-void
-lrg_ageing_prepare_kinds (LrgConditionKinds *kinds)
-{
-	const LrgConditionChannel *old;
-	LrgConditionChannel        rust;
-	gint                       number;
-
-	g_return_if_fail (LRG_IS_CONDITION_KINDS (kinds));
-	number = lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_RUST);
-	if (number < 0)
-		return;
-	old = lrg_condition_kinds_get_channel (kinds, (guint) number);
-	if (old == NULL || old->law == LRG_CONDITION_LAW_NONE)
-		return;
-	rust = *old;
-	rust.law = LRG_CONDITION_LAW_NONE;
-	(void) lrg_condition_kinds_add_channel (kinds, &rust, NULL, NULL, NULL, NULL);
-}
-
 /* the channel @name goes from its mean to @value, its spots as they are */
 static void
 tell (LrgCondition      *condition,
@@ -150,28 +131,94 @@ get (const gchar *name,
 }
 
 void
-lrg_ageing_tell_condition (LrgAgeing         *self,
-                           LrgCondition      *condition,
-                           LrgConditionKinds *kinds,
-                           gdouble            time)
+lrg_ageing_fill_traits (LrgAgeing           *self,
+                        LrgConditionTraits  *traits,
+                        LrgConditionHistory *history,
+                        gdouble              from,
+                        gdouble              to)
 {
-	Talk    talk;
-	gdouble strong, was;
+	LrgConditionSpell spell;
+	gdouble           first, slowing, damp = 4000.0 / 8766.0;
+
+	g_return_if_fail (LRG_IS_AGEING (self));
+	g_return_if_fail (traits != NULL);
+	first = _lrg_ageing_get_first_year (self, &slowing);
+	if (history != NULL && to > from)
+	{
+		lrg_condition_history_sum (history, from, to, &spell);
+		if (spell.duration > 0.0)
+			damp = spell.damp_time / spell.duration;
+	}
+	/* it counts the time that it is damp; hardly ever is hardly to be told */
+	traits->corrosion = first * pow (ageing_within (damp, 0.02, 1.0), -slowing);
+	traits->corrosion_power = slowing;
+}
+
+/* kg/m2 of coats that are there */
+static gdouble
+coat_mass (LrgAgeing *self)
+{
+	gdouble mass = 0.0;
+	guint   k;
+
+	for (k = 0; k < LRG_AGEING_MAX_COATS; k++)
+	{
+		LrgAgeing *coat = lrg_ageing_get_coat (self, k);
+
+		if (coat != NULL)
+			mass += lrg_ageing_get_mass (coat, NULL, NULL);
+	}
+	return mass;
+}
+
+void
+lrg_ageing_advance_condition (LrgAgeing                *self,
+                              LrgCondition             *condition,
+                              LrgConditionKinds        *kinds,
+                              const LrgConditionTraits *traits,
+                              LrgConditionHistory      *history,
+                              gdouble                   shelter,
+                              gdouble                   time,
+                              LrgConditionFlows        *flows)
+{
+	LrgConditionTraits own;
+	Talk               talk;
+	gdouble            gone, chalked;
 
 	g_return_if_fail (LRG_IS_AGEING (self));
 	g_return_if_fail (condition != NULL);
 	g_return_if_fail (LRG_IS_CONDITION_KINDS (kinds));
+	g_return_if_fail (traits != NULL);
 	if (!(_lrg_ageing_get_values (self)[SET_TO_CONDITION] > 0.0))
+	{
+		lrg_condition_advance (condition, traits, history, shelter, time, flows);
 		return;
+	}
 	talk.condition = condition;
 	talk.kinds = kinds;
 	talk.mass = lrg_ageing_get_mass (self, NULL, NULL);
-	lrg_ageing_exchange (self, time, get, &talk, NULL, NULL);
-	/* rust by its own name, everything else that is gone as wear */
-	was = lrg_ageing_get_new_thickness (self) - lrg_ageing_get_thickness (self);
-	strong = MIN (_lrg_ageing_get_corroded (self), was);
-	tell (condition, kinds, LRG_CONDITION_RUST, strong, FALSE);
-	tell (condition, kinds, LRG_CONDITION_WEAR, was - strong, FALSE);
+	chalked = coat_mass (self);
+	own = *traits;
+	/* it knows how warm and wet it is now, but not how it was all through ten years */
+	if (time - lrg_condition_get_time (condition) <= 1.001 * 86400.0)
+		_lrg_ageing_set_state (self, get ("wetness", &talk), get ("temperature", &talk));
+	lrg_ageing_fill_traits (self, &own, history, lrg_condition_get_time (condition), time);
+	lrg_ageing_look (self, time);
+	_lrg_ageing_set_state (self, NAN, NAN);
+	chalked -= coat_mass (self);
+	lrg_condition_advance (condition, &own, history, shelter, time, flows);
+	/* the sun and the rain take paint off evenly; from scratches rust does */
+	if (chalked > 0.0)
+	{
+		const gdouble took = lrg_condition_wipe (condition, NULL, 0.0, chalked);
+
+		if (flows != NULL)
+			flows->washed += took;
+	}
+	/* what no rust took: frost, rain on marble, a file */
+	gone = lrg_ageing_get_new_thickness (self) - lrg_ageing_get_thickness (self) - _lrg_ageing_get_corroded (self);
+	if (gone > 0.0)
+		tell (condition, kinds, LRG_CONDITION_WEAR, gone, FALSE);
 	if (lrg_ageing_get_amount (self, "rot", NULL) > 0.0)
 		tell (condition, kinds, LRG_CONDITION_ROT, 1.0 - _lrg_ageing_get_rot_left (self), TRUE);
 }

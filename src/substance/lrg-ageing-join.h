@@ -64,36 +64,54 @@ LrgHeating * lrg_heating_new_of (LrgSubstance *substance,
                                  gdouble       temperature);
 
 /**
- * lrg_ageing_prepare_kinds:
- * @kinds: what can be said of things
+ * lrg_ageing_fill_traits:
+ * @self: an #LrgAgeing of a metal
+ * @traits: (inout): what its condition goes by
+ * @history: (nullable): the weather its condition has
+ * @from: s, of @history
+ * @to: s
  *
- * Takes the simple rust of #LrgCondition out of the channel "rust", for things whose
- * rust an #LrgAgeing works out: both at once would rust them twice.  Do it before
- * things are made.
+ * How fast it rusts is said by its material and its climate (ISO 9223, by salt, sulphur
+ * and warmth); where on its face the rust is, how it creeps under paint and runs down,
+ * by its #LrgCondition.  This sets how fast the condition rusts so that a bare spot of
+ * it loses in a year, damp as often as between @from and @to, what this thing would.
  *
  * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
-void lrg_ageing_prepare_kinds (LrgConditionKinds *kinds);
+void lrg_ageing_fill_traits (LrgAgeing           *self,
+                             LrgConditionTraits  *traits,
+                             LrgConditionHistory *history,
+                             gdouble              from,
+                             gdouble              to);
 
 /**
- * lrg_ageing_tell_condition:
+ * lrg_ageing_advance_condition:
  * @self: an #LrgAgeing
- * @condition: that of the same thing, up to date
+ * @condition: that of the same thing
  * @kinds: the kinds @condition was made with
- * @time: seconds since the first of January of the year 0
+ * @traits: what it is made of
+ * @history: (nullable): what its place was like
+ * @shelter: share of the rain that is kept off it, 0 to 1
+ * @time: until when, for both; seconds
+ * @flows: (out) (optional): what came and went
  *
- * lrg_ageing_exchange() with a condition: how wet and warm the thing is counts from
- * the last look on, and what the time did is written to "rust", "wear" and "rot".
- * Rust is added evenly: spots it has stay.
+ * lrg_condition_advance() of a thing that ages.  In steps of up to a day how wet and warm
+ * it is goes from the condition to @self; over longer ones its climate counts.  How fast it rusts (lrg_ageing_fill_traits()) and how much of its
+ * paint has chalked away, its rot and what else is gone of it go back.  How thick it
+ * still is, spot by spot, lrg_condition_get_thickness() knows from then on.
  *
  * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
-void lrg_ageing_tell_condition (LrgAgeing         *self,
-                                LrgCondition      *condition,
-                                LrgConditionKinds *kinds,
-                                gdouble            time);
+void lrg_ageing_advance_condition (LrgAgeing                *self,
+                                   LrgCondition             *condition,
+                                   LrgConditionKinds        *kinds,
+                                   const LrgConditionTraits *traits,
+                                   LrgConditionHistory      *history,
+                                   gdouble                   shelter,
+                                   gdouble                   time,
+                                   LrgConditionFlows        *flows);
 
 /**
  * lrg_heating_tell_condition:

@@ -92,8 +92,26 @@ An aged thing answers =lrg_ageing_ask()= by the common names, as its material do
 - *Two metals in one water*: =lrg_ageing_set_partner()=.
 - *Steel in concrete*: =lrg_ageing_set_inside()=. It begins to rust when air or salt have come so deep, and its rust cracks the concrete: =lrg_ageing_get_crack_width()=.
 - *Rubbing*: =lrg_ageing_rub()= (Archard).
-- *A picture of the face*: =lrg_ageing_keep_map()= when it is new, =lrg_ageing_fill_map()= for colours, relief, holes. Where rust is follows the numbers; the patches and the runs below a scratch are made up.
-- *An LrgCondition* is told by =lrg_ageing_tell_condition()= and =lrg_heating_tell_condition()=. Call =lrg_ageing_prepare_kinds()= first, or a thing rusts twice.
+- *A picture of the face*: =lrg_ageing_fill_map()= gives colours, relief and holes. For a thing with an =LrgCondition= it draws the rust, the paint and the streaks that are there, spot by spot. Without one it makes a picture up that fits the numbers; call =lrg_ageing_keep_map()= when the thing is new, or paint has gone all at once.
+
+** With a condition
+:PROPERTIES:
+:CUSTOM_ID: ageing-condition
+:END:
+How fast a thing rusts, rots and its coats chalk is said here, by its metal, salt, sulphur and warmth. Where on its face the rust is, how it creeps under paint and runs down is said by its [[file:condition.org][condition]]. =lrg_ageing_advance_condition()= is =lrg_condition_advance()= for a thing that has both: the condition rusts as fast as the metal does in its climate, loses the paint that has chalked, and learns of rot and of what frost and rain took. In steps of up to a day the thing goes by how warm and wet its condition is, over longer ones by its climate. =lrg_ageing_fill_traits()= does the first of that alone. After a fire =lrg_heating_tell_condition()= writes warmth, water and char.
+
+** Creep under paint
+:PROPERTIES:
+:CUSTOM_ID: ageing-creep
+:END:
+One law for both, from Pelissier and others (Coatings 2022, 12, 1758): eleven coatings with a scratch, six years outdoors.
+
+| | bare steel, first year | without zinc, most | primer of zinc, most |
+|-+-+-+-|
+| Brest | 660 g/m2, 84 um | 7.6 mm | 2.1 mm |
+| a ship at sea | 1560 g/m2, 199 um | 11.3 mm | 4.9 mm |
+
+By the year and by that loss it is 15 and 9.5 without zinc, 4.2 and 4.1 with it. So rust goes on evenly by 12 times what bare metal loses in its first year (=creep-rate= of =paint=, 0.3 mm a year for 25 um; =rust-creep= of a condition), or 4 times with a primer of zinc. That it goes evenly was seen by Li (DTU 2023) over 15 months, with thin paint and faster: 0.23 mm a week, and 0.024 with zinc. These are the longest ways that were found along a scratch; the mean is shorter.
 
 ** Laws
 :PROPERTIES:
@@ -119,6 +137,6 @@ Which law concerns a material is said by its numbers alone. All of them, with un
 :CUSTOM_ID: ageing-limits
 :END:
 - The [[file:../air/physics.org::#checks-ageing][checks]] hold the laws against the standards. The standards themselves are good to a third or so for steel and a half for other metals.
-- Sunlight on plastic, creeping rust, pits, frost and all colours are guesses of the right size; the files say so.
+- Sunlight on plastic, pits, frost and all colours are guesses of the right size; the files say so.
 - A law sees the mean of a face. Corners, joints and puddles, where things rust first in life, are not known to it.
 - Magnesium burns as if it were wood: its smoke is counted as gas of carbon and hydrogen.

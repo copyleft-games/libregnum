@@ -103,17 +103,90 @@ lrg_ageing_keep_map (LrgAgeing *self)
 	_lrg_ageing_keep_marks (self);
 }
 
-void
-lrg_ageing_fill_map (LrgAgeing    *self,
-                     const gfloat *scratches,
-                     gdouble       across,
-                     guint         width,
-                     guint         height,
-                     guint32       seed,
-                     gfloat       *out_colors,
-                     gfloat       *out_relief,
-                     gfloat       *out_crust)
+/* What a condition has: m of rust, how much of each spot paint covers, kg/m2 of streaks. */
+typedef struct
 {
+	gfloat *loss;
+	gfloat *covered;
+	gfloat *stain;
+} Seen;
+
+static void
+seen_clear (Seen *seen)
+{
+	g_free (seen->loss);
+	g_free (seen->covered);
+	g_free (seen->stain);
+}
+
+G_DEFINE_AUTO_CLEANUP_CLEAR_FUNC (Seen, seen_clear)
+
+static void
+read_condition (const LrgCondition *condition,
+                LrgConditionKinds  *kinds,
+                guint               width,
+                guint               height,
+                Seen               *out)
+{
+	const gsize        n = (gsize) width * height;
+	const gint         rust = lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_RUST);
+	g_autofree guint8 *bytes = g_malloc (n);
+	gdouble            most = 0.0;
+	gsize              i;
+	guint              k;
+
+	out->loss = g_new0 (gfloat, n);
+	out->covered = g_new0 (gfloat, n);
+	out->stain = g_new0 (gfloat, n);
+	if (rust >= 0)
+	{
+		const guint detail = lrg_condition_get_detail (condition);
+
+		for (k = 0; k < detail; k++)
+			most = MAX (most, detail > 1 ? lrg_condition_get_at (condition, (guint) rust, k) : lrg_condition_get (condition, (guint) rust));
+		if (most > 0.0)
+			lrg_condition_fill_texture (condition, rust, most, 1.0, width, height, bytes);
+		for (i = 0; i < n && most > 0.0; i++)
+			out->loss[i] = (gfloat) (bytes[i] * most / 255.0);
+	}
+	for (k = 0; k < lrg_condition_get_n_layers (condition); k++)
+	{
+		const LrgConditionLayerKind *layer;
+		gboolean                     streaks;
+		gdouble                      full;
+		guint                        kind;
+
+		(void) lrg_condition_get_layer (condition, k, -1, &kind, NULL);
+		layer = lrg_condition_kinds_get_layer (kinds, kind);
+		if (layer == NULL)
+			continue;
+		streaks = strcmp (layer->name, "rust-stain") == 0;
+		if (!streaks && !(layer->seal > 0.0))
+			continue;
+		full = streaks ? 0.12 : layer->seal;
+		lrg_condition_fill_texture (condition, -1 - (gint) k, full, 1.0, width, height, bytes);
+		for (i = 0; i < n; i++)
+			if (streaks)
+				out->stain[i] += (gfloat) (bytes[i] * full / 255.0);
+			else
+				out->covered[i] = 1.0f - (1.0f - out->covered[i]) * (1.0f - (gfloat) bytes[i] / 255.0f);
+	}
+}
+
+void
+lrg_ageing_fill_map (LrgAgeing          *self,
+                     const LrgCondition *condition,
+                     LrgConditionKinds  *kinds,
+                     const gfloat       *scratches,
+                     gdouble             across,
+                     guint               width,
+                     guint               height,
+                     guint32             seed,
+                     gfloat             *out_colors,
+                     gfloat             *out_relief,
+                     gfloat             *out_crust)
+{
+	g_auto(Seen)       seen = { NULL, NULL, NULL };
 	const AgeingMark  *marks;
 	g_autofree gfloat *run = NULL;
 	AgeingLook         look;
@@ -123,12 +196,15 @@ lrg_ageing_fill_map (LrgAgeing    *self,
 
 	g_return_if_fail (LRG_IS_AGEING (self));
 	g_return_if_fail (out_colors != NULL);
+	g_return_if_fail (condition == NULL || LRG_IS_CONDITION_KINDS (kinds));
 	if (width == 0 || height == 0)
 		return;
 	across = ageing_within (across, 1e-4, 1e5);
 	step = across / width;
 	marks = _lrg_ageing_get_marks (self, &n);
 	_lrg_ageing_get_look (self, &look);
+	if (condition != NULL)
+		read_condition (condition, kinds, width, height, &seen);
 	/* its colour by how much of it is gone */
 	top = log (MAX (look.loss * 4.0, 1e-3) / THINNEST);
 	for (i = 0; i < SHADES; i++)
@@ -148,7 +224,13 @@ lrg_ageing_fill_map (LrgAgeing    *self,
 			gdouble       crust, stain, from, relief;
 			gfloat       *out = &out_colors[3 * at];
 
-			if (look.n_coats == 0)
+			if (seen.loss != NULL)
+			{
+				/* a spot of it is larger than a grain: that much is made up */
+				loss = seen.loss[at] * exp (0.38 * rust_here - 0.072);
+				covered = ageing_ramp (seen.covered[at] + 0.10 * ageing_within (coat_here, -2.0, 2.0), 0.35, 0.65);
+			}
+			else if (look.n_coats == 0)
 				since = 0.0;
 			else
 			{
@@ -174,7 +256,7 @@ lrg_ageing_fill_map (LrgAgeing    *self,
 				}
 				covered = since < 0.0 ? 1.0 : 0.0;
 			}
-			if (since >= 0.0 && look.dose > 0.0)
+			if (seen.loss == NULL && since >= 0.0 && look.dose > 0.0)
 				loss = look.loss * pow (ageing_within (1.0 - since / look.dose, 0.0, 1.0), look.slowing) * exp (0.38 * rust_here - 0.072);
 			if (look.thickness < loss)
 				loss = look.thickness;
@@ -201,13 +283,16 @@ lrg_ageing_fill_map (LrgAgeing    *self,
 			}
 			run[x] = (gfloat) (run[x] * stays);
 			stain = 1.0 - exp (-run[x] * (0.10 + 2.6 * pow (cloud (u * 190.0, v * 2.5, seed + 9), 2.5) + 0.4 * cloud (u * 25.0, v * 1.5, seed + 10)) / TINTS);
-			stain *= 0.75 * (1.0 - 0.8 * crust);
+			if (seen.stain != NULL)
+				/* 7850 kg/m3 of iron, 1.59 of rust for each */
+				stain = 1.0 - exp (-seen.stain[at] * (0.5 + cloud (u * 190.0, v * 2.5, seed + 9)) / (TINTS * 7850.0 * 1.59));
+			stain *= 0.75 * (1.0 - 0.8 * crust * (1.0 - covered));
 			for (c = 0; c < 3; c++)
 				out[c] = (gfloat) ageing_within (out[c] * (1.0 - stain) + look.stain[c] * stain, 0.0, 1.0);
 			run[x] += (gfloat) (loss * look.washes * STAYS * step / 1e-3);
 
 			/* rusted through */
-			relief = look.thickness > 0.0 && loss >= look.thickness ? NAN : covered > 0.0 ? look.coat_left : loss * (look.swells - 1.0);
+			relief = look.thickness > 0.0 && loss >= look.thickness && covered < 0.5 ? NAN : covered > 0.5 ? look.coat_left + (seen.loss != NULL ? loss * look.swells : 0.0) : loss * (look.swells - 1.0);
 			if (out_relief != NULL)
 				out_relief[at] = (gfloat) relief;
 			if (out_crust != NULL)

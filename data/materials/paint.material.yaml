@@ -16,8 +16,9 @@ softening-point: 60 C
 sun-dose: 10 GJ/m2
 fade-dose: 40 GJ/m2
 chalking-rate: 3e-13 m/s
-creep-rate: 5e-12 m/s
+creep-rate: 0.3 mm/year
 color: "#3f6f8f"
 sources:
-  "guess: chalks by some 1 to 2 um a year outdoors, rust creeps some millimetres in ten years inland, by experience of the trade": chalking-rate, creep-rate
+  "Pelissier and others 2022, Coatings 12, 1758: after six years 7.6 mm in Brest, where bare steel loses 84 um in its first year, 11.3 on a ship, where it loses 199, without zinc; 12 times that loss a year. With a primer of zinc a third (0.1 mm/year)": creep-rate
+  "guess: chalks by some 1 to 2 um a year outdoors, by experience of the trade": chalking-rate
   "guess": density, hardness, wear, ignition-point, burning-heat, char-share, ash-share, melting-point, melting-heat, melt-viscosity, softening-point, sun-dose, fade-dose, color

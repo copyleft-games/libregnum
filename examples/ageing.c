@@ -263,7 +263,7 @@ metal_paint (Skin         *skin,
 	guint              holes = 0;
 	guint              i;
 
-	lrg_ageing_fill_map (thing, scratches, across, SIDE, SIDE, seed, canvas->color, canvas->relief, crust);
+	lrg_ageing_fill_map (thing, NULL, NULL, scratches, across, SIDE, SIDE, seed, canvas->color, canvas->relief, crust);
 	for (i = 0; i < SIDE * SIDE; i++)
 	{
 		const gboolean paint = coated && canvas->relief[i] > 1e-5f && crust[i] < 0.7f;

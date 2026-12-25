@@ -21,7 +21,7 @@
 #define EXACT_YEAR (365.25 * 86400.0)
 #define EXACT_TICK 600.0          /* s, the weather changes this often */
 
-static guint32
+G_GNUC_UNUSED static guint32
 exact_random (guint32 *state)
 {
 	*state ^= *state << 13;
@@ -31,7 +31,7 @@ exact_random (guint32 *state)
 }
 
 /* @n changes of a weather with seasons, days, and showers on a third of the days. */
-static LrgConditionWeather *
+G_GNUC_UNUSED static LrgConditionWeather *
 exact_weather (guint   n,
                guint32 seed)
 {
@@ -70,7 +70,7 @@ exact_weather (guint   n,
 }
 
 /* The same weather as a place remembers it; from @from to @to. */
-static void
+G_GNUC_UNUSED static void
 exact_tell (LrgConditionHistory       *history,
             const LrgConditionWeather *all,
             guint                      from,
@@ -84,7 +84,8 @@ exact_tell (LrgConditionHistory       *history,
 
 typedef struct
 {
-	gdouble water;      /* kg/m2 */
+	gdouble water;      /* kg/m2 in it */
+	gdouble film;       /* and on it */
 	gdouble rust;       /* m */
 	gdouble damp;       /* s */
 	gdouble soaked;
@@ -92,20 +93,24 @@ typedef struct
 	gdouble dried;
 } ExactSpot;
 
-/* What a full spot loses to that weather, kg/(m2 s). */
-static gdouble
-exact_drying (const LrgConditionWeather *weather)
+/* What a full spot of a thing of @area loses to that weather, kg/(m2 s): between the two
+ * widths that are kept, 0.5 m and 5 cm, by the power that joins them. */
+G_GNUC_UNUSED static gdouble
+exact_drying (const LrgConditionWeather *weather,
+              gdouble                    area)
 {
 	g_autoptr(LrgConditionHistory) history = lrg_condition_history_new (0.0);
 	LrgConditionSpell              spell;
 
 	lrg_condition_history_set (history, 0.0, weather);
 	lrg_condition_history_sum (history, 0.0, 1.0, &spell);
-	return spell.drying;
+	if (!(spell.drying > 0.0f))
+		return 0.0;
+	return spell.drying * pow (spell.drying_small / spell.drying, log10 (0.5 / CLAMP (sqrt (area), 0.02, 3.0)));
 }
 
 /* One spot through @n changes of the weather, @parts steps in each. */
-static void
+G_GNUC_UNUSED static void
 exact_spot (ExactSpot                 *spot,
             const LrgConditionTraits  *traits,
             const LrgConditionWeather *all,
@@ -114,44 +119,54 @@ exact_spot (ExactSpot                 *spot,
             guint                      to,
             guint                      parts)
 {
-	const gdouble power = 0.523;                       /* ISO 9224, steel */
-	const gdouble critical = traits->critical * traits->capacity;
+	/* what lies deeper than 5 mm dries through what is above it */
+	const gdouble critical = traits->critical * traits->capacity * MIN (1.0, 5e-3 / traits->thickness) + 0.3 * traits->film;
 	const gdouble dt = EXACT_TICK / parts;
 	guint         i;
 	guint         j;
 
 	for (i = from; i < to; i++)
 	{
-		const gdouble  rain = all[i].rain * (1.0 - traits->refusal);
+		const gdouble  rain = all[i].rain;
 		const gdouble  dry = drying[i] * traits->sides;
-		const gboolean humid = rain > 0.0 || (all[i].humidity > 0.8 && all[i].temperature > 273.15);
+		const gboolean thawed = all[i].temperature > 273.15;
+		const gboolean humid = rain > 0.0 || all[i].humidity > 0.8;
 
 		for (j = 0; j < parts; j++)
 		{
-			const gdouble off = MIN (dry * MIN (1.0, spot->water / critical) * dt, spot->water);
+			const gdouble room = MIN (sqrt (spot->water * spot->water + (thawed ? traits->uptake * traits->uptake * dt : 0.0)), traits->capacity) - spot->water;
+			gdouble       off;
+			gdouble       in;
 
-			spot->water += rain * dt - off;
+			spot->film += rain * dt;
 			spot->soaked += rain * dt;
-			spot->dried += off;
-			if (spot->water > traits->capacity)
+			in = MIN (MAX (room, 0.0), spot->film);
+			spot->water += in;
+			spot->film -= in;
+			if (spot->film > traits->film)
 			{
-				spot->dripped += spot->water - traits->capacity;
-				spot->water = traits->capacity;
+				spot->dripped += spot->film - traits->film;
+				spot->film = traits->film;
 			}
-			if (humid || spot->water > 0.05 * critical)
+			off = MIN (dry * MIN (1.0, MAX ((spot->water + spot->film) / critical, spot->film / (0.3 * traits->film))) * dt, spot->water + spot->film);
+			spot->dried += off;
+			in = MIN (off, spot->film);
+			spot->film -= in;
+			spot->water -= off - in;
+			if (thawed && (humid || spot->water + spot->film > 0.05 * critical))
 				spot->damp += dt;
 		}
 	}
-	/* d = A t^b with the time it was damp */
-	spot->rust = traits->corrosion * pow (spot->damp / EXACT_YEAR, power);
+	/* d = A t^b with the time it was damp (ISO 9224) */
+	spot->rust = traits->corrosion * pow (spot->damp / EXACT_YEAR, traits->corrosion_power);
 }
 
 /*
  * Water on a grid of @columns by @rows spots, the first row on top: by the same law
- * as the engine's (D = Dmax (W / C)^3 at the wetter side), with steps so small that
+ * as the engine's (D = Dmax (W / C)^3 at the wetter side, and sinking by D / climb), with steps so small that
  * making them smaller changes nothing.
  */
-static void
+G_GNUC_UNUSED static void
 exact_grid (gdouble                  *water,
             guint                     columns,
             guint                     rows,
@@ -162,7 +177,7 @@ exact_grid (gdouble                  *water,
             gdouble                   dt)
 {
 	const guint         n = columns * rows;
-	const gdouble       critical = traits->critical * traits->capacity;
+	const gdouble       critical = traits->critical * traits->capacity + 0.3 * traits->film;
 	const guint         steps = (guint) ceil (seconds / dt);
 	g_autofree gdouble *next = g_new (gdouble, n);
 	guint               step;
@@ -183,6 +198,8 @@ exact_grid (gdouble                  *water,
 				if ((k == 0 && (i + 1) % columns == 0) || j >= n)
 					continue;
 				f = traits->spread * full * full * full * (water[i] - water[j]) * dt / (size * size);
+				if (k == 1 && traits->climb > 0.0)
+					f += traits->spread * pow (water[i] / traits->capacity, 3.0) / traits->climb * water[i] * dt / size;
 				next[i] -= f;
 				next[j] += f;
 			}

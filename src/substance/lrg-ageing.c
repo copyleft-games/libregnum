@@ -666,7 +666,7 @@ advance_piece (LrgAgeing             *self,
 	if (rate.first > 0.0)
 	{
 		const gdouble y = years * self->speed * entry->speed * entry->allowed;
-		const gdouble usual = entry->numbers[0] * LRG_YEAR;
+		const gdouble usual = MAX (set[SET_CREEP_LOSS], 1e-3) * 1e-6;
 
 		rate.first *= corroded;
 		rate.least *= corroded;
@@ -904,6 +904,40 @@ lrg_ageing_get_thickness (LrgAgeing *self)
 {
 	g_return_val_if_fail (LRG_IS_AGEING (self), 0.0);
 	return MAX (self->thickness - self->taken - self->faces * face_loss (self, FALSE), 0.0);
+}
+
+gdouble
+_lrg_ageing_get_first_year (LrgAgeing *self,
+                            gdouble   *out_slowing)
+{
+	const gint    slot = _lrg_ageing_law_get_slot ("corrosion");
+	LrgAgeingLaw *law = slot >= 0 ? _lrg_ageing_law_at ((guint) slot) : NULL;
+	Entry        *entry;
+	gdouble       sum = 0.0;
+	gdouble       slowing = 0.0;
+	guint         month, n;
+
+	*out_slowing = 0.523;
+	prepare (self, FALSE);
+	entry = slot >= 0 ? find_entry (self, (guint) slot, FALSE) : NULL;
+	if (entry == NULL || law == NULL || !entry->concerned)
+		return 0.0;
+	for (month = 0; month < 12; month++)
+	{
+		LrgSurroundings        own[64];
+		LrgAgeingRate          rate;
+		const LrgSurroundings *at = moments (self, month, own, &n);
+
+		average (self, entry, law, at, n, &rate);
+		if (rate.first <= 0.0)
+			continue;
+		slowing += rate.slowing / 12.0;
+		sum += pow (rate.first, 1.0 / rate.slowing) / 12.0;
+	}
+	if (sum <= 0.0)
+		return 0.0;
+	*out_slowing = ageing_within (slowing, 0.05, 1.0);
+	return pow (sum, *out_slowing) * pow (self->speed * entry->speed * lrg_ageing_settings_get (self->settings, "corrosion"), *out_slowing);
 }
 
 gdouble

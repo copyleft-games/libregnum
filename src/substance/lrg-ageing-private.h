@@ -138,6 +138,11 @@ G_GNUC_INTERNAL
 void _lrg_ageing_get_shade (LrgAgeing *self,
                             gdouble    loss,
                             gdouble   *out_color);
+/* m that a bare face of it loses in a first year in its climate, without the factor of the
+ * part, and the power of time it goes on with */
+G_GNUC_INTERNAL
+gdouble _lrg_ageing_get_first_year (LrgAgeing *self,
+                                    gdouble   *out_slowing);
 /* m that corrosion took from all its faces, and the share of its strength that rot left */
 G_GNUC_INTERNAL
 gdouble _lrg_ageing_get_corroded (LrgAgeing *self);

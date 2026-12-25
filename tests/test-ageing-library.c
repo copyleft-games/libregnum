@@ -141,7 +141,9 @@ static void
 test_condition (void)
 {
 	g_autoptr(LrgConditionKinds) kinds = lrg_condition_kinds_new ();
+	guint                        i;
 	g_autoptr(LrgClimate)        sea = lrg_climate_new ("sea");
+	g_autoptr(LrgClimate)        indoors = lrg_climate_new ("indoors");
 	g_autoptr(LrgAgeing)         plate = lrg_ageing_new_of (get ("mild-steel"), 0.006, 2);
 	g_autoptr(LrgAgeing)         post = lrg_ageing_new_of (get ("pine"), 0.05, 2);
 	g_autoptr(LrgHeating)        fire = lrg_heating_new_of (get ("pine"), LRG_HEAT_PLATE, 0.05, 0.0, 293.15);
@@ -149,34 +151,44 @@ test_condition (void)
 	g_autoptr(LrgCondition)      rotten = NULL;
 	LrgConditionTraits           traits;
 	LrgHeatFace                  f;
-	const gfloat                 here[3] = { 0.0f, 0.0f, 0.0f };
+	LrgConditionWeather          damp;
+	g_autoptr(LrgConditionHistory) air = lrg_condition_history_new (0.0);
+	g_autoptr(LrgConditionHistory) dry = lrg_condition_history_new (0.0);
 
-	lrg_ageing_prepare_kinds (kinds);
-	lrg_ageing_prepare_kinds (kinds);
 	rusty = lrg_condition_new (kinds, 2.0, 0.0);
 	rotten = lrg_condition_new (kinds, 1.0, 0.0);
+	lrg_condition_weather_init (&damp);
+	damp.temperature = 285.0;
+	damp.humidity = 0.9;
+	lrg_condition_history_set (air, 0.0, &damp);
 
-	/* the condition's own law is off: what is there is that of the ageing alone */
+	/* how fast it rusts is said by salt and sulphur, whatever the traits had: a bare
+	 * plate is as thin by its condition as by itself */
 	g_assert_true (lrg_condition_traits_init (&traits, lrg_substance_ask, get ("mild-steel"), 0.006));
-	lrg_condition_advance (rusty, &traits, NULL, 0.0, 30.0 * LRG_YEAR, NULL);
-	g_assert_cmpfloat (channel (kinds, rusty, "rust"), ==, 0.0);
 	lrg_ageing_set_climate (plate, sea);
-	lrg_ageing_tell_condition (plate, rusty, kinds, 30.0 * LRG_YEAR);
-	g_assert_cmpfloat (channel (kinds, rusty, "rust"), >, 1e-4);
-	g_assert_cmpfloat_with_epsilon (lrg_condition_get_thickness (rusty, 0.006, -1), lrg_ageing_get_thickness (plate), 1e-7);
+	lrg_ageing_advance_condition (plate, rusty, kinds, &traits, air, 0.0, 6.0 * LRG_YEAR, NULL);
+	physics_check ("ageing", "Rust of bare steel by the sea after 6 years, spot by spot", "ISO 9223 and 9224, by itself", "um",
+	               1e6 * lrg_ageing_get_amount (plate, "corrosion", NULL), 1e6 * channel (kinds, rusty, "rust"),
+	               0.05e6 * lrg_ageing_get_amount (plate, "corrosion", NULL));
 	lrg_ageing_take (plate, 5e-4);
-	lrg_ageing_tell_condition (plate, rusty, kinds, 30.0 * LRG_YEAR);
-	g_assert_cmpfloat_with_epsilon (channel (kinds, rusty, "wear"), 5e-4, 1e-7);
-	/* a nick that somebody made with the condition alone stays */
-	(void) lrg_condition_add (rusty, (guint) lrg_condition_kinds_find_channel (kinds, "dent"), here, 0.1, 1e-3);
-	lrg_ageing_tell_condition (plate, rusty, kinds, 31.0 * LRG_YEAR);
+	lrg_ageing_advance_condition (plate, rusty, kinds, &traits, air, 0.0, 6.1 * LRG_YEAR, NULL);
+	g_assert_cmpfloat_with_epsilon (channel (kinds, rusty, "wear"), 5e-4, 1e-6);
 
 	/* dry it does not rot, soaked it does */
-	lrg_ageing_set_climate (post, sea);
-	lrg_ageing_tell_condition (post, rotten, kinds, 20.0 * LRG_YEAR);
+	g_assert_true (lrg_condition_traits_init (&traits, lrg_substance_ask, get ("pine"), 0.05));
+	lrg_condition_weather_init (&damp);
+	damp.humidity = 0.4;
+	lrg_condition_history_set (dry, 0.0, &damp);
+	lrg_ageing_set_climate (post, indoors);
+	lrg_ageing_advance_condition (post, rotten, kinds, &traits, dry, 1.0, 20.0 * LRG_YEAR, NULL);
 	g_assert_cmpfloat (channel (kinds, rotten, "rot"), ==, 0.0);
-	lrg_condition_set (rotten, (guint) lrg_condition_kinds_find_channel (kinds, "water"), 0.5 * 0.05 * 500.0);
-	lrg_ageing_tell_condition (post, rotten, kinds, 40.0 * LRG_YEAR);
+	for (i = 1; i <= 15 * 365; i++)
+	{
+		/* somebody waters it every day */
+		lrg_condition_set (rotten, (guint) lrg_condition_kinds_find_channel (kinds, "water"), 0.5 * 0.05 * 500.0);
+		lrg_condition_set (rotten, (guint) lrg_condition_kinds_find_channel (kinds, "temperature"), 295.0);
+		lrg_ageing_advance_condition (post, rotten, kinds, &traits, dry, 1.0, 20.0 * LRG_YEAR + i * 86400.0, NULL);
+	}
 	g_assert_cmpfloat (channel (kinds, rotten, "rot"), >, 0.3);
 	g_assert_cmpfloat (channel (kinds, rotten, "rot"), <=, 1.0);
 
@@ -197,6 +209,79 @@ test_condition (void)
 	lrg_heating_tell_condition (fire, rotten, kinds);
 	g_assert_cmpfloat (channel (kinds, rotten, "temperature"), >, 330.0);
 	g_assert_cmpfloat_with_epsilon (channel (kinds, rotten, "char"), 0.05 - lrg_heating_get_sound_thickness (fire), 1e-6);
+}
+
+/* How far rust creeps under paint from a scratch: by itself and in a condition, against
+ * six years outdoors at two places; and a map that is drawn from the condition. */
+static void
+test_creep (void)
+{
+	static const struct { const gchar *place; gdouble first, crept; } of[2] = { { "Brest", 660.0 / 7.85, 7.6 }, { "a ship", 1560.3 / 7.85, 11.3 } };
+	const guint                    side = 240;
+	guint                          i, k;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgSubstance)        steel = NULL;
+		g_autoptr(LrgClimate)          place = lrg_climate_new ("country");
+		g_autoptr(LrgAgeing)           plate = NULL;
+		g_autoptr(LrgAgeing)           paint = lrg_ageing_new_of (get ("paint"), 3e-4, 1);
+		g_autoptr(LrgConditionKinds)   kinds = lrg_condition_kinds_new ();
+		g_autoptr(LrgConditionSurface) sheet = lrg_condition_surface_new_grid (160, 160, 0.16, 0.16);
+		g_autoptr(LrgCondition)        condition = lrg_condition_new_on (kinds, sheet, 0.0);
+		g_autoptr(LrgConditionHistory) air = lrg_condition_history_new (0.0);
+		const guint                    layer = (guint) lrg_condition_kinds_find_layer (kinds, "paint");
+		const gdouble                  seal = lrg_condition_kinds_get_layer (kinds, layer)->seal;
+		g_autofree gchar              *data = g_strdup_printf ("type: material\nbased-on: mild-steel\ncorrosion-rate: %.3f um/year\n", of[i].first);
+		g_autofree gfloat             *colors = g_new (gfloat, 3 * side * side);
+		g_autofree gfloat             *crust = g_new (gfloat, side * side);
+		LrgSurroundings                mean;
+		LrgConditionWeather            weather;
+		LrgConditionTraits             traits;
+		gdouble                        open = 0.0, first = 0.0, rusty = 0.0;
+		g_autoptr(GError)              error = NULL;
+
+		/* steel that loses there what it lost there */
+		steel = lrg_substance_new_from_data (lrg_substance_library_get_default (), "steel-there", data, -1, &error);
+		g_assert_no_error (error);
+		plate = lrg_ageing_new_of (steel, 0.004, 1);
+		lrg_surroundings_init (&mean);
+		mean.sun = mean.rain = 0.0;
+		lrg_climate_set_mean (place, &mean, 0.0);
+		lrg_climate_set_temperature (place, 283.15, 0.0, 0.0);
+		lrg_ageing_set_climate (plate, place);
+		g_assert_true (lrg_ageing_add_coat (plate, paint));
+		lrg_ageing_scratch (plate, 1.0, 2e-3);
+
+		lrg_condition_weather_init (&weather);
+		weather.temperature = 285.0;
+		weather.humidity = 0.9;
+		lrg_condition_history_set (air, 0.0, &weather);
+		lrg_condition_add_layer (condition, layer, NULL, 0.0, 2.0 * seal * 0.16 * 0.16, 0.0);
+		for (k = 0; k < 160; k++)
+		{
+			const gfloat at[3] = { ((gfloat) k + 0.5f) * 1e-3f, -0.0805f, 0.0f };
+
+			(void) lrg_condition_wipe (condition, at, 0.001, 10.0);
+		}
+		for (k = 0; k < lrg_condition_surface_get_n_cells (sheet); k++)
+			first += lrg_condition_get_layer (condition, 0, (gint) k, NULL, NULL) < 0.5 * seal ? 1.0 : 0.0;
+		g_assert_true (lrg_condition_traits_init (&traits, lrg_substance_ask, steel, 0.004));
+		lrg_ageing_advance_condition (plate, condition, kinds, &traits, air, 1.0, 6.0 * LRG_YEAR, NULL);
+		for (k = 0; k < lrg_condition_surface_get_n_cells (sheet); k++)
+			open += lrg_condition_get_layer (condition, 0, (gint) k, NULL, NULL) < 0.5 * seal ? 1.0 : 0.0;
+		physics_check ("ageing", physics_words ("Rust under epoxy without zinc after 6 years, %s", of[i].place), "Pelissier and others 2022, most", "mm",
+		               of[i].crept, 1e3 * lrg_ageing_get_creep (plate), 0.35 * of[i].crept);
+		physics_check ("ageing", physics_words ("The same spot by spot, in a condition, %s", of[i].place), "the same", "mm",
+		               of[i].crept, 0.5 * (open - first) / 160.0, 0.45 * of[i].crept);
+		/* drawn from there: as much of the picture is rusty as spots are open */
+		lrg_ageing_fill_map (plate, condition, kinds, NULL, 0.16, side, side, 3, colors, NULL, crust);
+		for (k = 0; k < side * side; k++)
+			rusty += crust[k] > 0.7f ? 1.0 : 0.0;
+		rusty /= side * side;
+		g_test_message ("%.1f %% of the spots are open, %.1f %% of the picture is rusty", 100.0 * open / (160.0 * 160.0), 100.0 * rusty);
+		g_assert_cmpfloat_with_epsilon (rusty, open / (160.0 * 160.0), 0.3 * open / (160.0 * 160.0));
+	}
 }
 
 /* A painted plate with a scratch: rust is where the numbers say, no more. */
@@ -233,7 +318,7 @@ test_map (void)
 		gdouble says;
 
 		lrg_ageing_look (plate, year * LRG_YEAR);
-		lrg_ageing_fill_map (plate, off, 0.4, w, h, 7, colors, relief, crust);
+		lrg_ageing_fill_map (plate, NULL, NULL, off, 0.4, w, h, 7, colors, relief, crust);
 		for (i = 0; i < w * h; i++)
 		{
 			g_assert_true (colors[3 * i] >= 0.0f && colors[3 * i] <= 1.0f && isfinite (relief[i]) && crust[i] >= 0.0f && crust[i] <= 1.0f);
@@ -252,11 +337,11 @@ test_map (void)
 	text = lrg_ageing_save (plate);
 	g_assert_true (lrg_ageing_load (again, text));
 	lrg_ageing_set_climate (again, sea);
-	lrg_ageing_fill_map (again, off, 0.4, w, h, 7, second, NULL, NULL);
+	lrg_ageing_fill_map (again, NULL, NULL, off, 0.4, w, h, 7, second, NULL, NULL);
 	g_assert_cmpmem (colors, 3 * w * h * sizeof (gfloat), second, 3 * w * h * sizeof (gfloat));
 	/* no scratches told, nothing to draw, no size */
-	lrg_ageing_fill_map (again, NULL, NAN, w, h, 7, second, NULL, NULL);
-	lrg_ageing_fill_map (again, NULL, 0.4, 0, 0, 7, second, NULL, NULL);
+	lrg_ageing_fill_map (again, NULL, NULL, NULL, NAN, w, h, 7, second, NULL, NULL);
+	lrg_ageing_fill_map (again, NULL, NULL, NULL, 0.4, 0, 0, 7, second, NULL, NULL);
 }
 
 int
@@ -269,6 +354,7 @@ main (int   argc,
 	g_test_add_func ("/ageing-library/all", test_all);
 	g_test_add_func ("/ageing-library/eurocodes", test_eurocodes);
 	g_test_add_func ("/ageing-library/condition", test_condition);
+	g_test_add_func ("/ageing-library/creep", test_creep);
 	g_test_add_func ("/ageing-library/map", test_map);
 	return g_test_run ();
 }

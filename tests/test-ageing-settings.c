@@ -114,7 +114,6 @@ test_off (void)
 		/* joined to all there is */
 		g_assert_cmpfloat (lrg_heating_join_air (hot, gas, lrg_air_snapshot_get_room_at (snap, middle), 10.0), ==, 1.0);
 		(void) lrg_heating_join_fire (hot, 0, fire, here, 1.0);
-		lrg_ageing_tell_condition (thing, condition, kinds, 100.0 * LRG_YEAR);
 		lrg_heating_tell_condition (hot, condition, kinds);
 		is = lrg_condition_to_bytes (condition);
 		g_assert_true (g_bytes_equal (was, is));

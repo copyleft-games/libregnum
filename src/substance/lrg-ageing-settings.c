@@ -71,6 +71,7 @@ static const struct
 	{ "decay", "crack-opens", "1", 10.0, "how much wider the crack gets by what the bar loses (DuraCrete 2000)" },
 	{ "decay", "coat-spread", "1", 0.22, "how unevenly coats are put on: deviation by thickness" },
 	{ "decay", "coat-pinholes", "1", 0.0001, "share of a new coat that is holes" },
+	{ "decay", "creep-loss", "um", 25.0, "what bare metal loses in its first year where rust creeps by a paint's creep-rate; it is as much faster as it loses more" },
 	{ "decay", "galvanic-low", "V", 0.03, "two metals so close do not mind each other" },
 	{ "decay", "galvanic-full", "V", 0.2, "apart by so much they do entirely" },
 	{ "decay", "galvanic-spared", "1", 0.95, "share of its rust the nobler one is spared" },

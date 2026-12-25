@@ -250,7 +250,12 @@ test-heating /heating/steps
 test-heating-join /heating-join/air
 test-heating-join /heating-join/unburnt
 test-heating-join /heating-join/pour
-test-ageing-library /ageing-library/eurocodes"
+test-ageing-library /ageing-library/eurocodes
+test-ageing-library /ageing-library/condition
+test-ageing-library /ageing-library/creep
+test-condition-water /condition-water/drying
+test-condition-water /condition-water/soaking
+test-condition-water /condition-water/running"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

@@ -42,6 +42,7 @@ typedef struct
 	gfloat  area;
 	guint32 id;
 	gfloat  key;
+	guint32 triangle;   /* one that it is on */
 } Cell;
 
 static void
@@ -51,12 +52,14 @@ level_free (LrgConditionLevel *level)
 		return;
 	g_free (level->area);
 	g_free (level->position);
+	g_free (level->normal);
+	g_free (level->way);
+	g_free (level->part);
+	g_free (level->rim);
 	g_free (level->link);
 	g_free (level->reach);
-	g_free (level->fall);
 	g_free (level->step);
-	g_free (level->lowest);
-	g_free (level->down);
+	_lrg_condition_slope_free (level->rest);
 	g_free (level);
 }
 
@@ -139,58 +142,63 @@ halve (Cell    *cells,
 	halve (cells, n, depth + 1, 2 * k + 1, turn);
 }
 
-/* Highest first, and all links of a spot together. */
-static gint
-by_height (gconstpointer a,
-           gconstpointer b,
-           gpointer      user_data)
+/* A smooth noise in space, the same on every machine: 0 .. 1, @scale waves to a metre. */
+gfloat
+_lrg_condition_noise (const gfloat *p,
+                      gfloat        scale,
+                      guint32       seed)
 {
-	const LrgConditionLevel *level = user_data;
-	const guint32            x = level->link[2 * *(const guint32 *) a];
-	const guint32            y = level->link[2 * *(const guint32 *) b];
-	const gfloat             hx = level->position[3 * x + 1];
-	const gfloat             hy = level->position[3 * y + 1];
+	gint   at[3];
+	gfloat f[3];
+	gfloat sum = 0.0f;
+	guint  corner;
+	guint  i;
 
-	if (hx != hy)
-		return hx > hy ? -1 : 1;
-	return x < y ? -1 : x > y;
+	for (i = 0; i < 3; i++)
+	{
+		const gfloat x = p[i] * scale + 100.5f;
+
+		at[i] = (gint) floorf (x);
+		f[i] = x - (gfloat) at[i];
+		f[i] = f[i] * f[i] * (3.0f - 2.0f * f[i]);
+	}
+	for (corner = 0; corner < 8; corner++)
+	{
+		guint32 h = seed * 2654435761u;
+		gfloat  w = 1.0f;
+
+		for (i = 0; i < 3; i++)
+		{
+			h = (h ^ (guint32) (at[i] + (gint) ((corner >> i) & 1))) * 16777619u;
+			h ^= h >> 13;
+			w *= ((corner >> i) & 1) != 0 ? f[i] : 1.0f - f[i];
+		}
+		h *= 2246822519u;
+		sum += w * (gfloat) (h >> 8) / 16777216.0f;
+	}
+	return sum;
 }
 
-/* Which of two is higher, how steep it is, and which spots have none below. */
+/* What follows from places and links: how water goes over it. */
 static void
-level_slope (LrgConditionLevel *level)
+level_finish (LrgConditionLevel *level)
 {
-	g_autofree gfloat *down = g_new0 (gfloat, level->n);
-	guint              i;
+	const LrgConditionLevel *fine = level->finest;
+	gdouble                  area = 0.0;
+	guint                    i;
 
-	level->fall = g_new0 (gfloat, MAX (level->n_links, 1));
-	level->lowest = g_new0 (guint8, level->n);
-	for (i = 0; i < level->n_links; i++)
-	{
-		guint32     *link = level->link + 2 * i;
-		const gfloat drop = level->position[3 * link[0] + 1] - level->position[3 * link[1] + 1];
-
-		if (drop < 0.0f)
-		{
-			const guint32 other = link[0];
-
-			link[0] = link[1];
-			link[1] = other;
-		}
-		if (fabsf (drop) > 0.02f * level->step[i])
-			level->fall[i] = fabsf (drop) / MAX (level->step[i], 1e-9f) * level->reach[i] * level->step[i];
-		down[link[0]] += level->fall[i];
-	}
-	for (i = 0; i < level->n_links; i++)
-		if (level->fall[i] > 0.0f)
-			level->fall[i] /= down[level->link[2 * i]];
+	/* a coarse spot has the rim that its fine ones have */
+	for (i = 0; i < fine->n && level != fine; i++)
+		level->rim[_lrg_condition_parent (i, fine->n, level->n)] |= fine->rim[i];
 	for (i = 0; i < level->n; i++)
-		level->lowest[i] = down[i] <= 0.0f;
-	level->down = g_new (guint32, MAX (level->n_links, 1));
-	for (i = 0; i < level->n_links; i++)
-		if (level->fall[i] > 0.0f)
-			level->down[level->n_down++] = i;
-	g_sort_array (level->down, level->n_down, sizeof (guint32), by_height, level);
+	{
+		/* folds of a hand's width, and threads */
+		level->way[i] = 0.65f * _lrg_condition_noise (level->position + 3 * i, 14.0f, 5)
+		                + 0.35f * _lrg_condition_noise (level->position + 3 * i, 45.0f, 7) - 0.5f;
+		area += level->area[i];
+	}
+	level->spacing = (gfloat) sqrt (area / level->n);
+	level->rest = _lrg_condition_slope_new (level, NULL, 0);
 }
 
 static LrgConditionLevel *
@@ -201,6 +209,10 @@ level_new (guint n)
 	level->n = n;
 	level->area = g_new0 (gfloat, n);
 	level->position = g_new0 (gfloat, 3 * n);
+	level->normal = g_new0 (gfloat, 3 * n);
+	level->way = g_new0 (gfloat, n);
+	level->part = g_new0 (guint8, n);
+	level->rim = g_new0 (guint8, n);
 	return level;
 }
 
@@ -219,9 +231,11 @@ finest_level (LrgConditionSurface *self,
 	{
 		level->area[i] = cells[i].area;
 		memcpy (level->position + 3 * i, cells[i].position, 3 * sizeof (gfloat));
+		memcpy (level->normal + 3 * i, cells[i].normal, 3 * sizeof (gfloat));
 		self->area += cells[i].area;
 	}
 	self->levels[FINEST] = level;
+	level->finest = level;
 	return level;
 }
 
@@ -247,17 +261,34 @@ _lrg_condition_surface_level (LrgConditionSurface *self,
 		return self->levels[at];
 
 	level = level_new (detail);
+	level->finest = fine;
 	for (i = 0; i < self->n; i++)
 	{
 		const guint k = _lrg_condition_parent (i, self->n, detail);
 
 		level->area[k] += fine->area[i];
 		for (j = 0; j < 3; j++)
+		{
 			level->position[3 * k + j] += fine->position[3 * i + j] * fine->area[i];
+			level->normal[3 * k + j] += fine->normal[3 * i + j] * fine->area[i];
+		}
 	}
 	for (i = 0; i < detail; i++)
+	{
+		/* it moves with that of its middle */
+		level->part[i] = fine->part[(guint) (((guint64) (2 * i + 1) * self->n) / (2 * detail))];
+	}
+	for (i = 0; i < detail; i++)
+	{
+		gfloat *normal = level->normal + 3 * i;
+		gfloat  length;
+
 		for (j = 0; j < 3; j++)
 			level->position[3 * i + j] /= MAX (level->area[i], 1e-20f);
+		length = sqrtf (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+		for (j = 0; j < 3; j++)
+			normal[j] = length > 0.0f ? normal[j] / length : 0.0f;
+	}
 
 	/* the borders between two are those of their spots, added */
 	seen = g_hash_table_new (g_direct_hash, g_direct_equal);
@@ -281,7 +312,7 @@ _lrg_condition_surface_level (LrgConditionSurface *self,
 			pair[0] = pair[1];
 			pair[1] = other;
 		}
-		key = GUINT_TO_POINTER (pair[0] * detail + pair[1] + 1);
+		key = GSIZE_TO_POINTER ((gsize) pair[0] * detail + pair[1] + 1);
 		known = GPOINTER_TO_UINT (g_hash_table_lookup (seen, key));
 		if (known == 0)
 		{
@@ -307,7 +338,7 @@ _lrg_condition_surface_level (LrgConditionSurface *self,
 		level->step[i] = MAX (d, 1e-6f);
 		level->reach[i] /= level->step[i];
 	}
-	level_slope (level);
+	level_finish (level);
 	self->levels[at] = level;
 	return level;
 }
@@ -333,6 +364,16 @@ _lrg_condition_surface_detail (LrgConditionSurface *self,
 	while (d * 2 <= detail)
 		d *= 2;
 	return d;
+}
+
+/* The details a store goes through, now and not in the frame that needs one first. */
+static void
+make_ready (LrgConditionSurface *self)
+{
+	guint detail;
+
+	for (detail = LRG_CONDITION_COARSE; detail < self->n; detail *= 4)
+		(void) _lrg_condition_surface_level (self, detail);
 }
 
 /* ==========================================================================
@@ -365,6 +406,7 @@ lrg_condition_surface_new_grid (guint   columns,
 	{
 		cells[i].position[0] = (gfloat) ((i % columns + 0.5) * dx);
 		cells[i].position[1] = (gfloat) (-(gdouble) (i / columns) * dy - 0.5 * dy);
+		cells[i].normal[2] = 1.0f;
 		cells[i].area = (gfloat) (dx * dy);
 		cells[i].id = i;
 	}
@@ -378,6 +420,8 @@ lrg_condition_surface_new_grid (guint   columns,
 	for (i = 0; i < n; i++)
 		self->texels[cells[i].id] = i;
 	level = finest_level (self, cells, n);
+	for (i = 0; i < n; i++)
+		level->rim[self->texels[i]] = i < columns || i + columns >= n || i % columns == 0 || i % columns + 1 == columns;
 	level->n_links = (columns - 1) * rows + columns * (rows - 1);
 	level->link = g_new (guint32, 2 * level->n_links);
 	level->reach = g_new (gfloat, level->n_links);
@@ -399,7 +443,8 @@ lrg_condition_surface_new_grid (guint   columns,
 			level->step[links++] = (gfloat) dy;
 		}
 	}
-	level_slope (level);
+	level_finish (level);
+	make_ready (self);
 	return self;
 }
 
@@ -414,6 +459,7 @@ typedef struct
 	const guint32 *indices;
 	gsize          n_triangles;
 	gdouble        area;
+	guint32       *corners;     /* by index: the same for all corners at the same place */
 } Mesh;
 
 static gdouble
@@ -510,7 +556,7 @@ cells_by_texture (const Mesh *mesh,
 				const gdouble qy = y + 0.5 - p[0][1];
 				const gdouble b = (qx * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * qy) / by;
 				const gdouble c = ((p[1][0] - p[0][0]) * qy - qx * (p[1][1] - p[0][1])) / by;
-				Cell          cell = { { 0 }, { 0 }, 0, 0, 0 };
+				Cell          cell = { { 0 }, { 0 }, 0, 0, 0, 0 };
 
 				if (b < 0.0 || c < 0.0 || b + c > 1.0)
 					continue;
@@ -526,6 +572,7 @@ cells_by_texture (const Mesh *mesh,
 				}
 				cell.area = (gfloat) (area / (0.5 * fabs (by)));
 				cell.id = (guint32) (y * (gint) w + x);
+				cell.triangle = (guint32) t;
 				map[cell.id] = cells->len;
 				g_array_append_val (cells, cell);
 			}
@@ -608,9 +655,10 @@ cells_by_place (const Mesh *mesh,
 					at = GPOINTER_TO_UINT (g_hash_table_lookup (seen, &key));
 					if (at == 0)
 					{
-						Cell none = { { 0 }, { 0 }, 0, 0, 0 };
+						Cell none = { { 0 }, { 0 }, 0, 0, 0, 0 };
 
 						none.id = cells->len;
+						none.triangle = (guint32) t;
 						g_array_append_val (cells, none);
 						at = cells->len;
 						g_hash_table_insert (seen, g_memdup2 (&key, sizeof key), GUINT_TO_POINTER (at));
@@ -649,9 +697,68 @@ cells_by_place (const Mesh *mesh,
 	return NULL;
 }
 
+/* Corners at the same place are one, whatever normals and texture they have. */
+static guint32 *
+weld (const Mesh *mesh,
+      gdouble     same)
+{
+	g_autoptr(GHashTable) places = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	guint32              *corners = g_new (guint32, 3 * mesh->n_triangles);
+	gsize                 i;
+
+	for (i = 0; i < 3 * mesh->n_triangles; i++)
+	{
+		const gfloat *p = mesh->positions + 3 * (gsize) mesh->indices[i];
+		guint64       place = 0;
+		guint32       known;
+		guint         j;
+
+		for (j = 0; j < 3; j++)
+			place = (place ^ (guint64) (gint64) floor (p[j] / same + 0.5)) * G_GUINT64_CONSTANT (0x100000001b3) ^ (place >> 29);
+		known = GPOINTER_TO_UINT (g_hash_table_lookup (places, &place));
+		if (known == 0)
+		{
+			known = mesh->indices[i] + 1;
+			g_hash_table_insert (places, g_memdup2 (&place, sizeof place), GUINT_TO_POINTER (known));
+		}
+		corners[i] = known - 1;
+	}
+	return corners;
+}
+
+static gboolean
+is_large (const Mesh *mesh,
+          guint32     t,
+          gdouble     size)
+{
+	gfloat corner[3][3];
+	gfloat normal[3];
+
+	return triangle (mesh, t, corner, normal) > 2.0 * size * size;
+}
+
+/* Round an edge only what is joined there: not the inside of a thin box and its
+ * outside.  Where triangles are smaller than spots nobody can tell. */
+static gboolean
+are_joined (const Mesh *mesh,
+            guint32     t,
+            guint32     u,
+            gdouble     size)
+{
+	guint i;
+	guint j;
+
+	for (i = 0; i < 3; i++)
+		for (j = 0; j < 3; j++)
+			if (mesh->corners[3 * (gsize) t + i] == mesh->corners[3 * (gsize) u + j])
+				return TRUE;
+	return !is_large (mesh, t, size) || !is_large (mesh, u, size);
+}
+
 /* Spots beside each other in space are neighbours, whatever the texture says. */
 static void
 link_by_place (LrgConditionLevel *level,
+               const Mesh        *mesh,
                const Cell        *cells,
                gdouble            size)
 {
@@ -706,7 +813,7 @@ link_by_place (LrgConditionLevel *level,
 						d += (a->position[j] - b->position[j]) * (a->position[j] - b->position[j]);
 						facing += a->normal[j] * b->normal[j];
 					}
-					if (d > box * box || facing < -0.3f)
+					if (d > box * box || facing < -0.3f || (facing < 0.7f && !are_joined (mesh, a->triangle, b->triangle, size)))
 						continue;
 					pair[0] = i;
 					pair[1] = k - 1;
@@ -731,6 +838,120 @@ link_by_place (LrgConditionLevel *level,
 		/* so that they spread as a flat surface does, however many neighbours they have:
 		 * the sum of g d^2 is 4 A there */
 		level->reach[i] = 2.0f * (level->area[a] / MAX (second[a], 1e-12f) + level->area[b] / MAX (second[b], 1e-12f));
+	}
+}
+
+typedef struct
+{
+	guint32 a;
+	guint32 b;
+} Edge;
+
+static guint
+edge_hash (gconstpointer key)
+{
+	const Edge *edge = key;
+
+	return edge->a * 2654435761u ^ edge->b * 2246822519u;
+}
+
+static gboolean
+edge_equal (gconstpointer a,
+            gconstpointer b)
+{
+	return memcmp (a, b, sizeof (Edge)) == 0;
+}
+
+/* The surface ends where an edge has a triangle on one side only; corners at the same
+ * place are one, whatever the texture says.  What comes to such an end drips. */
+static void
+find_rims (LrgConditionLevel *level,
+           const Mesh        *mesh,
+           gdouble            size)
+{
+	g_autoptr(GHashTable) edges = g_hash_table_new_full (edge_hash, edge_equal, g_free, NULL);
+	g_autoptr(GHashTable) boxes = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	g_autofree guint32   *next = g_new (guint32, level->n);
+	GHashTableIter        iter;
+	gpointer              key;
+	gpointer              value;
+	gsize                 t;
+	guint                 i;
+	guint                 j;
+
+	for (t = 0; t < mesh->n_triangles; t++)
+	{
+		const guint32 *corner = mesh->corners + 3 * t;
+
+		for (i = 0; i < 3; i++)
+		{
+			Edge edge;
+
+			edge.a = MIN (corner[i], corner[(i + 1) % 3]);
+			edge.b = MAX (corner[i], corner[(i + 1) % 3]);
+			if (edge.a == edge.b)
+				continue;
+			value = g_hash_table_lookup (edges, &edge);
+			g_hash_table_replace (edges, g_memdup2 (&edge, sizeof edge), GUINT_TO_POINTER (GPOINTER_TO_UINT (value) + 1));
+		}
+	}
+	for (i = 0; i < level->n; i++)
+	{
+		gint64 at[3];
+		gint64 place;
+
+		for (j = 0; j < 3; j++)
+			at[j] = (gint64) floor (level->position[3 * i + j] / size);
+		place = place_key (at, 0);
+		next[i] = GPOINTER_TO_UINT (g_hash_table_lookup (boxes, &place));
+		g_hash_table_replace (boxes, g_memdup2 (&place, sizeof place), GUINT_TO_POINTER (i + 1));
+	}
+	g_hash_table_iter_init (&iter, edges);
+	while (g_hash_table_iter_next (&iter, &key, &value))
+	{
+		const Edge   *edge = key;
+		const gfloat *a = mesh->positions + 3 * (gsize) edge->a;
+		const gfloat *b = mesh->positions + 3 * (gsize) edge->b;
+		gdouble       length = 0.0;
+		guint         parts;
+		guint         k;
+
+		if (GPOINTER_TO_UINT (value) != 1)
+			continue;
+		for (j = 0; j < 3; j++)
+			length += (gdouble) (b[j] - a[j]) * (b[j] - a[j]);
+		parts = (guint) CLAMP (ceil (2.0 * sqrt (length) / size), 1.0, 4096.0);
+		for (k = 0; k <= parts; k++)
+		{
+			gfloat p[3];
+			gint64 at[3];
+			guint  around;
+
+			for (j = 0; j < 3; j++)
+			{
+				p[j] = a[j] + (b[j] - a[j]) * (gfloat) k / (gfloat) parts;
+				at[j] = (gint64) floor (p[j] / size);
+			}
+			for (around = 0; around < 27; around++)
+			{
+				gint64 beside[3];
+				gint64 place;
+				guint  c;
+
+				beside[0] = at[0] + around % 3 - 1;
+				beside[1] = at[1] + around / 3 % 3 - 1;
+				beside[2] = at[2] + around / 9 - 1;
+				place = place_key (beside, 0);
+				for (c = GPOINTER_TO_UINT (g_hash_table_lookup (boxes, &place)); c != 0; c = next[c - 1])
+				{
+					const gfloat *q = level->position + 3 * (c - 1);
+					const gfloat  d = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]);
+
+					if (d < 0.64 * size * size)
+						level->rim[c - 1] = 1;
+				}
+			}
+		}
 	}
 }
 
@@ -775,6 +996,7 @@ lrg_condition_surface_new_mesh (const gfloat   *positions,
 	LrgConditionLevel   *level;
 	g_autoptr(GArray)    found = NULL;
 	g_autofree guint32  *texels = NULL;
+	g_autofree guint32  *welded = NULL;
 	Cell                *order;
 	Mesh                 mesh;
 	gdouble              got = 0.0;
@@ -788,6 +1010,7 @@ lrg_condition_surface_new_mesh (const gfloat   *positions,
 	mesh.indices = indices;
 	mesh.n_triangles = n_indices / 3;
 	mesh.area = 0.0;
+	mesh.corners = NULL;
 	for (i = 0; i < n_floats; i++)
 		if (!isfinite (positions[i]) || fabsf (positions[i]) > 1e6f)
 		{
@@ -842,8 +1065,11 @@ lrg_condition_surface_new_mesh (const gfloat   *positions,
 		self->texels = g_steal_pointer (&texels);
 	}
 	level = finest_level (self, order, found->len);
-	link_by_place (level, order, sqrt (mesh.area / found->len));
-	level_slope (level);
+	mesh.corners = welded = weld (&mesh, MAX (1e-3 * sqrt (mesh.area / found->len), 1e-6));
+	link_by_place (level, &mesh, order, sqrt (mesh.area / found->len));
+	find_rims (level, &mesh, sqrt (mesh.area / found->len));
+	level_finish (level);
+	make_ready (self);
 	return self;
 }
 
@@ -916,6 +1142,47 @@ lrg_condition_surface_find_cell (LrgConditionSurface *self,
 	return best;
 }
 
+void
+lrg_condition_surface_set_parts (LrgConditionSurface *self,
+                                 const gfloat        *positions,
+                                 gsize                n_floats,
+                                 const guint8        *parts)
+{
+	LrgConditionLevel *fine;
+	guint              i;
+
+	g_return_if_fail (LRG_IS_CONDITION_SURFACE (self));
+	g_return_if_fail (positions != NULL && parts != NULL && n_floats >= 3);
+
+	fine = self->levels[FINEST];
+	for (i = 0; i < self->n; i++)
+	{
+		const gfloat *p = fine->position + 3 * i;
+		gfloat        nearest = G_MAXFLOAT;
+		gsize         k;
+
+		for (k = 0; k < n_floats / 3; k++)
+		{
+			const gfloat *q = positions + 3 * k;
+			const gfloat  d = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]);
+
+			if (d < nearest)
+			{
+				nearest = d;
+				fine->part[i] = parts[k];
+			}
+		}
+	}
+	for (i = 0; i < FINEST; i++)
+	{
+		LrgConditionLevel *level = self->levels[i];
+		guint              j;
+
+		for (j = 0; level != NULL && j < level->n; j++)
+			level->part[j] = fine->part[(guint) (((guint64) (2 * j + 1) * self->n) / (2 * level->n))];
+	}
+}
+
 gsize
 lrg_condition_surface_get_memory (LrgConditionSurface *self)
 {
@@ -928,6 +1195,6 @@ lrg_condition_surface_get_memory (LrgConditionSurface *self)
 		bytes += sizeof (guint32) * self->width * self->height;
 	for (i = 0; i < G_N_ELEMENTS (self->levels); i++)
 		if (self->levels[i] != NULL)
-			bytes += sizeof (LrgConditionLevel) + 17 * (gsize) self->levels[i]->n + 24 * (gsize) self->levels[i]->n_links;
+			bytes += sizeof (LrgConditionLevel) + sizeof (LrgConditionSlope) + 55 * (gsize) self->levels[i]->n + 32 * (gsize) self->levels[i]->n_links;
 	return bytes;
 }

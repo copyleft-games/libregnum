@@ -17,6 +17,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "lrg-ageing.h"
+#include "lrg-condition.h"
 
 G_BEGIN_DECLS
 
@@ -36,6 +37,8 @@ void lrg_ageing_keep_map (LrgAgeing *self);
 /**
  * lrg_ageing_fill_map:
  * @self: an #LrgAgeing
+ * @condition: (nullable): the condition of the same thing, which has a surface and spots
+ * @kinds: (nullable): the kinds @condition was made with
  * @scratches: (nullable) (array): for each spot metres to the middle of the nearest
  *   scratch, @width times @height; %NULL for no scratch that is seen
  * @across: how wide the face is, in metres
@@ -50,7 +53,13 @@ void lrg_ageing_keep_map (LrgAgeing *self);
  * @out_crust: (out caller-allocates) (array) (nullable): how much of each spot is rust or
  *   patina, 0 to 1: that is rough and no metal to the eye
  *
- * Draws the face as it is at the time of the last look.  Its mean is what
+ * Draws the face as it is at the time of the last look.
+ *
+ * With @condition (lrg_ageing_advance_condition()) its rust, its paint and the streaks
+ * below are drawn, spot by spot, in the texture coordinates of its surface; @scratches
+ * is not looked at, and only the grain is made up.
+ *
+ * Without one all of it is a picture.  Its mean is what
  * lrg_ageing_get_amount() has; where it is more and where less is made up, the same
  * for the same @seed, and grows without jumps while time goes on.  The first coat that
  * was put on is followed month by month; with more of them, a spot counts as bare since
@@ -60,14 +69,16 @@ void lrg_ageing_keep_map (LrgAgeing *self);
  * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
-void lrg_ageing_fill_map (LrgAgeing    *self,
-                          const gfloat *scratches,
-                          gdouble       across,
-                          guint         width,
-                          guint         height,
-                          guint32       seed,
-                          gfloat       *out_colors,
-                          gfloat       *out_relief,
-                          gfloat       *out_crust);
+void lrg_ageing_fill_map (LrgAgeing          *self,
+                          const LrgCondition *condition,
+                          LrgConditionKinds  *kinds,
+                          const gfloat       *scratches,
+                          gdouble             across,
+                          guint               width,
+                          guint               height,
+                          guint32             seed,
+                          gfloat             *out_colors,
+                          gfloat             *out_relief,
+                          gfloat             *out_crust);
 
 G_END_DECLS

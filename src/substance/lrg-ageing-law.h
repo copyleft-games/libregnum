@@ -84,7 +84,9 @@
  *   carbonation-rate        m      depth after a first year at 65 % humidity, under a roof
  *   chloride-diffusivity    m2/s   at 20 C
  *   creep-rate              m/s    of a coat: how fast rust goes under it from a scratch
- *                                  where the metal rusts at its corrosion-rate
+ *                                  where bare metal loses 25 um in its first year (setting
+ *                                  "creep-loss"), evenly: 12 times that loss a year for
+ *                                  epoxy, 4 with a primer of zinc (Pelissier and others 2022)
  *   wear                    1      Archard's number: volume by load, way and hardness
  *
  * None of the laws knows how anything is drawn.  What they give is the amount, the share

@@ -16,7 +16,7 @@ ignition-point: 400 C
 char-share: 0.15
 sun-dose: 8 GJ/m2
 chalking-rate: 2e-13 m/s
-creep-rate: 2e-12 m/s
+creep-rate: 0.3 mm/year
 color: "#1c1a18"
 sources:
   "guess": density, stiffness, tensile-strength, strain-at-break, hardness, softening-point, melting-point, melting-heat, melt-viscosity, burning-heat, ignition-point, char-share, sun-dose, chalking-rate, creep-rate, color

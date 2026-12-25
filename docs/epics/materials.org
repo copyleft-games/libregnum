@@ -124,11 +124,11 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 * Status
 | Phase | State |
 |-------+-------|
-| 0 Memory | Done 2026-12-24: go, with limits. A thing 84 bytes, what is remembered of one some 100 to 1300, a town of 20000 things 2.5 MB and 0.1 ms a frame, a day of play 0.15 MB saved, 1 kB/s for each of 16 players ([[file:../modules/substance/condition.org][numbers, limits and what was rejected]]) |
+| 0 Memory | Done 2026-12-24: go, with limits. A thing 84 bytes, what is remembered of one some 100 to 1300, a town of 20000 things 2.6 MB and 0.1 ms a frame, a day of play 0.18 MB saved, 1.2 kB/s for each of 16 players; off until switched on ([[file:../modules/substance/condition.org][numbers, limits and what was rejected]]) |
 | 1 Description and library | Done on =materials/library= 2026-12-24: some 130 materials, pairs, bridge, panel, switches for all parts; gaps [[#materials-phase-1][below]] |
 | 1b Weight | Started 2026-12-24 (=materials/weight=) |
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
-| 4 Condition | Beads and liquids that cling started (=materials/drops=); soaking waits for phase 0 |
+| 4 Condition | Soaking, running, standing, spreading, sinking and drying, poses, rust under paint and its streaks, by the parts =soaking= and =decay=, done on =materials/state= 2026-12-25; the components draw nothing yet. Beads and liquids that cling started (=materials/drops=) |
 | 5 Time and heat | Built on =materials/time2=: laws, heat, joins, settings, films; what is guessed is on the pages ([[file:../modules/substance/ageing.org][years]], [[file:../modules/substance/heating.org][heat]]) |
 | 6 Direction, joints, change | Started (=materials/make=); loose stuff later |
 | 3, 7 | Not begun |
