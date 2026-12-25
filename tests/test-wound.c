@@ -1,0 +1,634 @@
+/* test-wound.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Bullets through somebody, and what bleeds, without a level.
+ */
+
+#include <libregnum.h>
+#include <string.h>
+
+#include "lrg-physics-check.h"
+
+/* ==========================================================================
+ * The law of soft tissue
+ * ========================================================================== */
+
+static gdouble
+ball_depth (gdouble diameter,
+            gdouble speed)
+{
+	LrgLoad ball;
+	gdouble yaw = 0.02;
+
+	lrg_load_init_projectile (&ball, LRG_LOAD_NOSE_ROUND, 7850.0 * G_PI / 6.0 * diameter * diameter * diameter, diameter, speed, 0.0);
+	ball.length = diameter;
+	return lrg_load_go_through_tissue (&ball, NULL, LRG_TISSUE_MUSCLE, 10.0, &yaw);
+}
+
+static void
+test_gelatine (void)
+{
+	LrgLoad bullet;
+	gdouble yaw = 0.02;
+	gdouble before;
+
+	physics_check ("wounds", "4.5 mm steel ball at 180 m/s in 10 % gelatine", "Fackler's calibration 85 +- 5 mm; the law is fitted to it", "mm",
+	               85.0, 1e3 * ball_depth (0.0045, 180.0), 5.0);
+	physics_check ("wounds", "the same ball at 100 m/s", "regression DoP = 0.584 v - 20.12 (BMJ Military Health 168, 124)", "mm",
+	               38.3, 1e3 * ball_depth (0.0045, 100.0), 4.0);
+	physics_check ("wounds", "4.8 mm steel ball at 728 m/s, which just stops in a block of 330 mm", "Wen et al. 2013, table 1", "mm",
+	               330.0, 1e3 * ball_depth (0.0048, 728.0), 60.0);
+
+	/* 9 mm NATO, full metal jacket: 124 grains, 1156 feet per second */
+	lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_ROUND, 0.00804, 0.00901, 352.3, 100e6);
+	bullet.length = 0.0155;
+	before = lrg_load_get_energy (&bullet);
+	lrg_load_go_through_tissue (&bullet, NULL, LRG_TISSUE_MUSCLE, 0.15, &yaw);
+	physics_check ("wounds", "energy 9 mm NATO leaves in the first 15 cm of gelatine", "Gaylord et al. 2013: 172 foot pounds", "J",
+	               233.2, before - lrg_load_get_energy (&bullet), 60.0);
+}
+
+/* ==========================================================================
+ * Ways through somebody
+ * ========================================================================== */
+
+static LrgLoad
+nine (void)
+{
+	LrgLoad bullet;
+
+	lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_ROUND, 0.008, 0.00901, 360.0, 100e6);
+	bullet.length = 0.0155;
+	return bullet;
+}
+
+static void
+check_energy (const LrgWoundTrack *track,
+              gdouble              came)
+{
+	g_assert_cmpfloat (fabs (track->energy_worn + track->energy_body + track->energy_out - came), <, 1e-6 * came + 1e-9);
+	g_assert_cmpfloat (track->energy_worn, >=, 0.0);
+	g_assert_cmpfloat (track->energy_body, >=, -1e-9);
+}
+
+static GArray *
+shoot (LrgOutfit     *outfit,
+       const LrgLoad *load,
+       gfloat         x,
+       gfloat         y,
+       gfloat         z,
+       gfloat         dx,
+       gfloat         dy,
+       gfloat         dz)
+{
+	g_autoptr(LrgAnatomy) body = lrg_anatomy_new ();
+	const gfloat          from[3] = { x, y, z };
+	const gfloat          way[3] = { dx, dy, dz };
+	GArray               *tracks = lrg_anatomy_shoot (body, outfit, NULL, NULL, 0, from, way, load);
+	gdouble               came = lrg_load_get_energy (load);
+	guint                 i;
+
+	for (i = 0; i < tracks->len; i++)
+	{
+		const LrgWoundTrack *track = &g_array_index (tracks, LrgWoundTrack, i);
+		g_autofree gchar    *text = lrg_wound_track_describe (track);
+
+		g_test_message ("%s", text);
+		check_energy (track, came);
+		came = track->energy_out;
+	}
+	return tracks;
+}
+
+static LrgOutfit *
+worn (const gchar *name,
+      const gchar *layers,
+      const gchar *covers)
+{
+	LrgOutfit        *outfit = lrg_outfit_new ();
+	g_autoptr(GError) error = NULL;
+
+	lrg_outfit_add (outfit, name, layers, covers, NULL, &error);
+	g_assert_no_error (error);
+	return outfit;
+}
+
+static void
+test_ways (void)
+{
+	const LrgLoad        bullet = nine ();
+	LrgLoad              small = bullet;
+	const LrgWoundTrack *track;
+
+	{
+		/* the outside of the upper arm, from the front: muscle only */
+		g_autoptr(LrgOutfit) shirt = worn ("shirt", "cotton 0.25 mm", "chest belly shoulder* upper-arm*");
+		g_autoptr(GArray)    tracks = shoot (shirt, &bullet, 3.0f, 1.300f, -0.282f, -1.0f, 0.0f, 0.0f);
+
+		g_assert_cmpuint (tracks->len, ==, 1);
+		track = &g_array_index (tracks, LrgWoundTrack, 0);
+		g_assert_cmpint (track->outcome, ==, LRG_WOUND_OUTCOME_THROUGH);
+		g_assert_cmpstr (track->region, ==, "upper-arm.L");
+		g_assert_false (track->bone_hit);
+		g_assert_cmpstr (track->artery, ==, "");
+		g_assert_cmpuint (track->garments_in, ==, 1);
+		g_assert_cmpuint (track->garments_out, ==, 1);
+		g_assert_cmpfloat (track->through[LRG_TISSUE_SKIN], >, 0.002);
+		g_assert_cmpfloat (track->through[LRG_TISSUE_MUSCLE], >, 0.03);
+		g_assert_cmpfloat (track->energy_worn, <, 0.05 * lrg_load_get_energy (&bullet));
+	}
+	{
+		/* through the bone of it */
+		g_autoptr(GArray) tracks = shoot (NULL, &bullet, 3.0f, 1.2885f, -0.2615f, -1.0f, 0.0f, 0.0f);
+
+		track = &g_array_index (tracks, LrgWoundTrack, 0);
+		g_assert_true (track->bone_hit);
+		g_assert_cmpfloat (track->hole_out, >, 1.3 * track->hole_in);
+	}
+	{
+		/* the thigh, where the large artery is */
+		g_autoptr(GArray) tracks = shoot (NULL, &bullet, 3.0f, 0.740f, -0.0800f, -1.0f, 0.0f, 0.0f);
+
+		track = &g_array_index (tracks, LrgWoundTrack, 0);
+		g_assert_cmpstr (track->artery, ==, "femoral artery.L");
+		g_assert_cmpfloat (track->artery_opening, >, 1e-5);
+	}
+	{
+		g_autoptr(LrgOutfit) vest = worn ("vest", "aramid-cloth 9 mm", "chest belly");
+		g_autoptr(GArray)    tracks = shoot (vest, &bullet, 3.0f, 1.280f, 0.05f, -1.0f, 0.0f, 0.0f);
+
+		g_assert_cmpuint (tracks->len, ==, 1);
+		track = &g_array_index (tracks, LrgWoundTrack, 0);
+		g_assert_cmpint (track->outcome, ==, LRG_WOUND_OUTCOME_STOPPED);
+		g_assert_cmpint (track->stopped_by, ==, 0);
+		g_assert_cmpfloat (track->energy_body, ==, 0.0);
+	}
+	{
+		/* along the forearm */
+		g_autoptr(GArray) tracks = shoot (NULL, &bullet, 3.0f, 1.1085f, -0.4269f, -1.0f, 0.0f, 0.0f);
+
+		track = &g_array_index (tracks, LrgWoundTrack, 0);
+		g_assert_cmpint (track->outcome, ==, LRG_WOUND_OUTCOME_GRAZE);
+	}
+	{
+		g_autoptr(GArray) tracks = shoot (NULL, &bullet, 3.0f, 1.9f, 0.0f, -1.0f, 0.0f, 0.0f);
+
+		g_assert_cmpuint (tracks->len, ==, 0);
+	}
+	{
+		/* 25 m/s are a bruise: skin holds up to some 29 */
+		g_autoptr(GArray) tracks = NULL;
+
+		small.speed = 25.0;
+		tracks = shoot (NULL, &small, 3.0f, 0.70f, 0.1f, -1.0f, 0.0f, 0.0f);
+		track = &g_array_index (tracks, LrgWoundTrack, 0);
+		g_assert_cmpint (track->outcome, ==, LRG_WOUND_OUTCOME_BRUISE);
+	}
+	{
+		/* 90 m/s stay in there */
+		g_autoptr(GArray) tracks = NULL;
+
+		small.speed = 90.0;
+		tracks = shoot (NULL, &small, 3.0f, 0.70f, 0.1f, -1.0f, 0.0f, 0.0f);
+		track = &g_array_index (tracks, LrgWoundTrack, 0);
+		g_assert_cmpint (track->outcome, ==, LRG_WOUND_OUTCOME_LODGED);
+		g_assert_cmpfloat (track->speed_out, ==, 0.0);
+	}
+	{
+		/* from the side: an arm, and then the chest */
+		g_autoptr(GArray) tracks = shoot (NULL, &bullet, -0.02f, 1.30f, -3.0f, 0.0f, 0.0f, 1.0f);
+
+		g_assert_cmpuint (tracks->len, >=, 2);
+		g_assert_cmpstr (g_array_index (tracks, LrgWoundTrack, 0).region, ==, "upper-arm.L");
+		g_assert_cmpstr (g_array_index (tracks, LrgWoundTrack, 1).region, ==, "chest");
+		g_assert_cmpfloat (g_array_index (tracks, LrgWoundTrack, 1).through[LRG_TISSUE_LUNG], >, 0.02);
+		g_assert_true (g_array_index (tracks, LrgWoundTrack, 1).trunk);
+	}
+}
+
+/* Where somebody stands makes no difference, nor how they are turned. */
+static void
+test_pose (void)
+{
+	g_autoptr(LrgAnatomy) body = lrg_anatomy_new ();
+	g_autoptr(LrgRig)     rig = lrg_rig_new_from_file ("../examples/data/photoreal-game/people/person.rig.yaml", NULL);
+	g_autoptr(GArray)     here = NULL;
+	g_autoptr(GArray)     there = NULL;
+	g_autofree gfloat    *palette = NULL;
+	const LrgLoad         bullet = nine ();
+	const gfloat          from[3] = { 3.0f, 1.30f, -0.282f };
+	const gfloat          way[3] = { -1.0f, 0.0f, 0.0f };
+	const gfloat          from2[3] = { 10.0f - 0.282f, 1.30f, -3.0f + 2.0f };
+	const gfloat          way2[3] = { 0.0f, 0.0f, 1.0f };
+	guint                 n;
+	guint                 i;
+
+	g_assert_nonnull (rig);
+	n = lrg_rig_get_n_bones (rig);
+	g_assert_cmpuint (lrg_anatomy_fit (body, rig), >, 50);
+	palette = g_new0 (gfloat, 16 * n);
+	for (i = 0; i < n; i++)
+	{
+		gfloat *m = palette + 16 * i;
+
+		/* x to -z, z to x; and 10 m along x, 2 along z */
+		m[2] = -1.0f;
+		m[5] = 1.0f;
+		m[8] = 1.0f;
+		m[12] = 10.0f;
+		m[14] = 2.0f;
+		m[15] = 1.0f;
+	}
+	here = lrg_anatomy_shoot (body, NULL, NULL, NULL, 0, from, way, &bullet);
+	there = lrg_anatomy_shoot (body, NULL, NULL, palette, n, from2, way2, &bullet);
+	g_assert_cmpuint (here->len, ==, 1);
+	g_assert_cmpuint (there->len, ==, 1);
+	{
+		const LrgWoundTrack *a = &g_array_index (here, LrgWoundTrack, 0);
+		const LrgWoundTrack *b = &g_array_index (there, LrgWoundTrack, 0);
+
+		g_assert_cmpstr (a->region, ==, b->region);
+		g_assert_cmpfloat (fabs (a->depth - b->depth), <, 2e-3);
+		g_assert_cmpfloat (fabs (a->speed_out - b->speed_out), <, 3.0);
+		for (i = 0; i < 3; i++)
+			g_assert_cmpfloat (fabsf (a->entry_rest[i] - b->entry_rest[i]), <, 2e-3f);
+	}
+}
+
+static void
+test_odd (void)
+{
+	static const gdouble odd[] = { 0.0, -1.0, 1e-30, 1e30, NAN, INFINITY };
+	LrgLoad              bullet = nine ();
+	g_autoptr(LrgAnatomy) body = lrg_anatomy_new ();
+	const gfloat         from[3] = { 3.0f, 1.3f, 0.0f };
+	const gfloat         way[3] = { -1.0f, 0.0f, 0.0f };
+	const gfloat         nowhere[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat         nan3[3] = { NAN, 0.0f, 0.0f };
+	guint                i;
+	guint                k;
+
+	for (i = 0; i < G_N_ELEMENTS (odd); i++)
+		for (k = 0; k < 4; k++)
+		{
+			LrgLoad           other = bullet;
+			g_autoptr(GArray) tracks = NULL;
+			gdouble           yaw = odd[i];
+
+			if (k == 0)
+				other.speed = odd[i];
+			else if (k == 1)
+				other.mass = odd[i];
+			else if (k == 2)
+				other.diameter = odd[i];
+			else
+				other.length = odd[i];
+			tracks = lrg_anatomy_shoot (body, NULL, NULL, NULL, 0, from, way, &other);
+			lrg_load_go_through_tissue (&other, NULL, LRG_TISSUE_MUSCLE, odd[i], &yaw);
+			if (tracks->len > 0)
+				g_assert_true (isfinite (g_array_index (tracks, LrgWoundTrack, 0).energy_body));
+		}
+	{
+		g_autoptr(GArray) a = lrg_anatomy_shoot (body, NULL, NULL, NULL, 0, from, nowhere, &bullet);
+		g_autoptr(GArray) b = lrg_anatomy_shoot (body, NULL, NULL, NULL, 0, nan3, way, &bullet);
+		g_autoptr(GArray) c = NULL;
+		const gfloat      inside[3] = { 0.0f, 1.3f, 0.0f };
+
+		g_assert_cmpuint (a->len, ==, 0);
+		g_assert_cmpuint (b->len, ==, 0);
+		/* a muzzle that is in somebody */
+		c = lrg_anatomy_shoot (body, NULL, NULL, NULL, 0, inside, way, &bullet);
+		g_assert_cmpuint (c->len, ==, 1);
+	}
+}
+
+static void
+test_files (void)
+{
+	static const gchar *const broken[] = {
+		"", "[]", "regions: 3", "regions: []", "regions:\n  - {name: a}", "regions:\n  - {name: a, bone: b, from: [0, 0, 0], to: [0, 1, 0], radii: [0, 0]}",
+		"regions:\n  - {name: a, bone: b, from: [0, 0, 0], to: [0, 1, 0], radii: [1, 1], what: 2}", "organs:\n  - {name: a, bone: b, kind: artery}"
+	};
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgAnatomy) one = lrg_anatomy_new_from_data ("regions:\n  - {name: block, bone: hips, from: [0, 0, 0], to: [0, 1, 0], radii: [0.1, 0.1]}\n", -1, &error);
+	const gfloat          middle[3] = { 0.0f, 0.5f, 0.0f };
+	const gchar          *region = NULL;
+	guint                 i;
+
+	g_assert_no_error (error);
+	g_assert_cmpint (lrg_anatomy_get_tissue_at (one, middle, &region), ==, LRG_TISSUE_MUSCLE);
+	g_assert_cmpstr (region, ==, "block");
+	for (i = 0; i < G_N_ELEMENTS (broken); i++)
+	{
+		g_assert_null (lrg_anatomy_new_from_data (broken[i], -1, &error));
+		g_assert_error (error, LRG_ANATOMY_ERROR, LRG_ANATOMY_ERROR_PARSE);
+		g_clear_error (&error);
+	}
+	{
+		g_autoptr(LrgOutfit) outfit = lrg_outfit_new_from_data ("worn:\n"
+		                                                        "  - {name: jumper, layers: wool 3 mm, covers: chest shoulder*}\n"
+		                                                        "  - {name: jacket, layers: 'waxed-cotton 0.5 mm, cotton 0.2 mm', covers: '*', part: coat}\n", -1, &error);
+
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_outfit_get_n (outfit), ==, 2);
+		g_assert_true (lrg_outfit_covers (outfit, 0, "shoulder.R"));
+		g_assert_false (lrg_outfit_covers (outfit, 0, "forearm.R"));
+		g_assert_true (lrg_outfit_covers (outfit, 1, "forearm.R"));
+		g_assert_cmpstr (lrg_outfit_get_part (outfit, 1), ==, "coat");
+	}
+	g_assert_null (lrg_outfit_new_from_data ("worn:\n  - {name: a}", -1, &error));
+	g_assert_nonnull (error);
+}
+
+/* ==========================================================================
+ * Bleeding
+ * ========================================================================== */
+
+static void
+test_pigs (void)
+{
+	/* 37 kg, 6 mm wide opening in the femoral artery, 45 s */
+	g_autoptr(LrgBleeding) pig = lrg_bleeding_new (37.0);
+	LrgWoundTrack          track;
+	guint                  i;
+
+	memset (&track, 0, sizeof track);
+	track.outcome = LRG_WOUND_OUTCOME_THROUGH;
+	track.artery_radius = 0.00275;
+	track.artery_opening = G_PI * 0.003 * 0.003;
+	track.hole_in = 0.02;
+	lrg_bleeding_add_wound (pig, &track);
+	for (i = 0; i < 45 * 60; i++)
+		lrg_bleeding_advance (pig, 1.0 / 60.0);
+	physics_check ("wounds", "blood pigs of 37 kg lose in 45 s through 6 mm in the thigh's artery", "18.8 +- 5.2 % (PubMed 19741385); the opening is fitted to it", "%",
+	               18.8, 100.0 * lrg_bleeding_get_loss (pig), 2.0);
+}
+
+/* A track of an arm, muscle only. */
+static LrgWoundTrack
+arm_track (void)
+{
+	const LrgLoad     bullet = nine ();
+	g_autoptr(GArray) tracks = shoot (NULL, &bullet, 3.0f, 1.300f, -0.282f, -1.0f, 0.0f, 0.0f);
+
+	return g_array_index (tracks, LrgWoundTrack, 0);
+}
+
+static void
+test_clotting (void)
+{
+	g_autoptr(LrgBleeding) person = lrg_bleeding_new (75.0);
+	const LrgWoundTrack    track = arm_track ();
+	LrgBleedingFlow        flow;
+	gdouble                first;
+	gdouble                sum = 0.0;
+	gdouble                over = 0.0;
+	guint                  i;
+
+	g_assert_cmpint (lrg_bleeding_add_wound (person, &track), ==, 0);
+	lrg_bleeding_advance (person, 0.1);
+	lrg_bleeding_get_flow (person, 0, &flow);
+	first = flow.rate;
+	g_test_message ("an arm bleeds %.1f ml a minute at first", first * 6e7);
+	for (i = 0; i < 3600; i++)
+	{
+		lrg_bleeding_advance (person, 1.0);
+		lrg_bleeding_get_flow (person, 0, &flow);
+		sum += flow.inside + flow.front + flow.back;
+		if (over == 0.0 && flow.rate < 0.05 * first)
+			over = i / 60.0;
+	}
+	g_test_message ("in all %.0f ml, over after %.1f minutes", sum * 1e6, over);
+	physics_check ("wounds", "minutes until small vessels are shut (less than a twentieth is left)", "bleeding time after Ivy, 2 to 9", "min", 5.5, over, 3.5);
+	/* the amount is kept */
+	g_assert_cmpfloat (fabs (5.25e-3 - lrg_bleeding_get_volume (person) - flow.lost), <, 1e-12);
+	g_assert_cmpfloat (fabs (sum - flow.lost), <, 1e-6);
+	g_assert_cmpfloat (flow.lost, >, 1e-5);
+	g_assert_cmpfloat (flow.lost, <, 1.5e-4);
+}
+
+static void
+stage_came (LrgBleeding *self,
+            guint        stage,
+            gpointer     data)
+{
+	guint *last = data;
+
+	g_assert_cmpuint (stage, ==, *last + 1);
+	*last = stage;
+}
+
+static void
+test_stages (void)
+{
+	g_autoptr(LrgBleeding) person = lrg_bleeding_new (75.0);
+	LrgWoundTrack          track;
+	LrgBleedingFlow        flow;
+	guint                  stage = 1;
+	gdouble                most = 0.0;
+	gdouble                least = G_MAXDOUBLE;
+	guint                  i;
+	static const struct { gdouble loss, low, high; } rates[] = { { 0.10, 60.0, 100.0 }, { 0.25, 100.0, 120.0 }, { 0.35, 120.0, 140.0 }, { 0.45, 140.0, 200.0 } };
+
+	memset (&track, 0, sizeof track);
+	track.outcome = LRG_WOUND_OUTCOME_THROUGH;
+	track.artery_radius = 0.0032;
+	track.artery_opening = 2.0 * G_PI * 0.0032 * 0.0032;
+	track.hole_in = track.hole_out = 0.004;
+	lrg_bleeding_add_wound (person, &track);
+	g_signal_connect (person, "stage", G_CALLBACK (stage_came), &stage);
+	/* it comes in beats */
+	for (i = 0; i < 120; i++)
+	{
+		lrg_bleeding_advance (person, 1.0 / 60.0);
+		lrg_bleeding_get_flow (person, 0, &flow);
+		most = MAX (most, flow.arterial);
+		least = MIN (least, flow.arterial);
+	}
+	g_test_message ("the thigh's artery: %.0f to %.0f ml a minute", least * 6e7, most * 6e7);
+	/* as the root of 120 by 80 */
+	g_assert_cmpfloat (fabs (most / least - sqrt (120.0 / 80.0)), <, 0.05);
+	for (i = 0; i < G_N_ELEMENTS (rates); i++)
+	{
+		while (lrg_bleeding_get_loss (person) < rates[i].loss)
+			lrg_bleeding_advance (person, 0.1);
+		physics_check ("wounds", physics_words ("heart beats a minute at %.0f %% of the blood lost", 100.0 * rates[i].loss), "stages of ATLS", "1/min",
+		               0.5 * (rates[i].low + rates[i].high), lrg_bleeding_get_heart_rate (person), 0.5 * (rates[i].high - rates[i].low));
+	}
+	g_assert_cmpuint (stage, ==, 4);
+	/* it ends by itself, and the sum stays */
+	lrg_bleeding_advance (person, 7200.0);
+	lrg_bleeding_get_flow (person, 0, &flow);
+	g_assert_cmpfloat (lrg_bleeding_get_volume (person), >, 0.0);
+	g_assert_cmpfloat (fabs (5.25e-3 - lrg_bleeding_get_volume (person) - flow.lost), <, 1e-9);
+	g_signal_handlers_disconnect_by_data (person, &stage);
+	/* a hand on it helps, a transfusion too */
+	lrg_bleeding_give (person, 1.0);
+	g_assert_cmpfloat (lrg_bleeding_get_loss (person), ==, 0.0);
+	lrg_bleeding_press (person, 0, 30000.0);
+	lrg_bleeding_advance (person, 1.0);
+	lrg_bleeding_get_flow (person, 0, &flow);
+	g_assert_cmpfloat (flow.rate, ==, 0.0);
+	lrg_bleeding_press (person, 0, 0.0);
+	lrg_bleeding_dress (person, 0, 1.0);
+	lrg_bleeding_advance (person, 1.0);
+	lrg_bleeding_get_flow (person, 0, &flow);
+	g_assert_cmpfloat (flow.rate, ==, 0.0);
+}
+
+/* Steps of 1 ms and of half a second come to the same. */
+static void
+test_steps (void)
+{
+	static const gdouble steps[] = { 0.001, 1.0 / 60.0, 0.5, 60.0 };
+	gdouble              volume[4];
+	guint                i;
+
+	for (i = 0; i < 4; i++)
+	{
+		g_autoptr(LrgBleeding) person = lrg_bleeding_new (75.0);
+		LrgWoundTrack          track = arm_track ();
+		gdouble                t;
+
+		track.artery_radius = 0.0022;
+		track.artery_opening = 1e-5;
+		lrg_bleeding_add_wound (person, &track);
+		for (t = 0.0; t < 60.0 - 1e-9; t += steps[i])
+			lrg_bleeding_advance (person, steps[i]);
+		volume[i] = lrg_bleeding_get_volume (person);
+		g_test_message ("step %g s: %.2f ml lost", steps[i], 1e6 * (5.25e-3 - volume[i]));
+	}
+	for (i = 1; i < 4; i++)
+		g_assert_cmpfloat (fabs (volume[i] - volume[0]), <, 0.03 * (5.25e-3 - volume[0]));
+	{
+		g_autoptr(LrgBleeding) person = lrg_bleeding_new (NAN);
+
+		lrg_bleeding_advance (person, NAN);
+		lrg_bleeding_advance (person, -1.0);
+		lrg_bleeding_advance (person, INFINITY);
+		lrg_bleeding_press (person, 7, NAN);
+		g_assert_cmpfloat (lrg_bleeding_get_loss (person), ==, 0.0);
+	}
+}
+
+static void
+test_save (void)
+{
+	g_autoptr(LrgBleeding) a = lrg_bleeding_new (75.0);
+	g_autoptr(LrgBleeding) b = lrg_bleeding_new (50.0);
+	g_autoptr(GBytes)      bytes = NULL;
+	g_autoptr(GError)      error = NULL;
+	const LrgWoundTrack    track = arm_track ();
+	LrgBleedingFlow        one;
+	LrgBleedingFlow        two;
+	gsize                  size;
+	const guint8          *data;
+	guint                  i;
+
+	lrg_bleeding_add_wound (a, &track);
+	lrg_bleeding_advance (a, 33.0);
+	bytes = lrg_bleeding_save (a);
+	g_assert_true (lrg_bleeding_load (b, bytes, &error));
+	g_assert_no_error (error);
+	lrg_bleeding_advance (a, 10.0);
+	lrg_bleeding_advance (b, 10.0);
+	lrg_bleeding_get_flow (a, 0, &one);
+	lrg_bleeding_get_flow (b, 0, &two);
+	g_assert_cmpfloat (one.rate, ==, two.rate);
+	g_assert_cmpfloat (one.lost, ==, two.lost);
+	g_assert_cmpstr (lrg_bleeding_get_track (b, 0)->region, ==, "upper-arm.L");
+	g_assert_cmpfloat (lrg_bleeding_get_track (b, 0)->hole_out, ==, track.hole_out);
+	/* broken ones change nothing */
+	data = g_bytes_get_data (bytes, &size);
+	g_test_message ("%" G_GSIZE_FORMAT " bytes a wound", size);
+	for (i = 0; i < size; i += 7)
+	{
+		g_autofree guint8 *copy = g_memdup2 (data, size);
+		g_autoptr(GBytes)  odd = NULL;
+
+		copy[i] ^= 0xff;
+		odd = g_bytes_new (copy, i % 2 == 0 ? size : i);
+		(void) lrg_bleeding_load (b, odd, NULL);
+		lrg_bleeding_advance (b, 0.1);
+		g_assert_true (isfinite (lrg_bleeding_get_volume (b)));
+	}
+}
+
+/* ==========================================================================
+ * Settings
+ * ========================================================================== */
+
+static void
+test_settings (void)
+{
+	g_autoptr(LrgWoundSettings) project = lrg_wound_settings_new ();
+	g_autoptr(LrgWoundSettings) person = lrg_wound_settings_new ();
+	g_autoptr(LrgWoundSettings) nobody = lrg_wound_settings_new_resolved (NULL, NULL, NULL);
+	g_autoptr(LrgWoundSettings) all = NULL;
+	g_autoptr(LrgWoundSettings) again = lrg_wound_settings_new ();
+	g_autoptr(GError)           error = NULL;
+	g_autofree gchar           *text = NULL;
+	g_autofree gchar           *text2 = NULL;
+	g_auto(GStrv)               names = lrg_wound_settings_list_constants ();
+	guint                       i;
+
+	/* nobody says anything: nothing is on */
+	for (i = LRG_WOUND_PART_WOUNDS; i <= LRG_WOUND_PART_SMEARS; i++)
+		g_assert_false (lrg_wound_settings_is_on (nobody, (LrgWoundPart) i));
+	g_assert_true (lrg_wound_settings_load_from_data (project, "name: game\nwounds:\n  wounds: on\n  bleeding: on\n  soaking: on\n  level: little\n  color: '#103018'\n"
+	                                                           "  amount: 0.5\n  most-pools: 8\n  constants: {seep: 1e-4}\n", -1, &error));
+	g_assert_no_error (error);
+	lrg_wound_settings_set_switch (person, LRG_WOUND_PART_SOAKING, LRG_WOUND_SWITCH_OFF);
+	lrg_wound_settings_set_level (person, LRG_WOUND_LEVEL_FULL);
+	all = lrg_wound_settings_new_resolved (person, NULL, project);
+	g_assert_true (lrg_wound_settings_is_on (all, LRG_WOUND_PART_BLEEDING));
+	g_assert_false (lrg_wound_settings_is_on (all, LRG_WOUND_PART_SOAKING));
+	g_assert_false (lrg_wound_settings_is_on (all, LRG_WOUND_PART_POOLS));
+	g_assert_cmpint (lrg_wound_settings_get_level (all), ==, LRG_WOUND_LEVEL_FULL);
+	g_assert_cmpstr (lrg_wound_settings_get_color (all), ==, "#103018");
+	g_assert_cmpfloat (lrg_wound_settings_get_constant (all, "seep"), ==, 1e-4);
+	g_assert_cmpfloat (lrg_wound_settings_get_constant (NULL, "seep"), ==, 8e-5);
+	lrg_wound_settings_set_level (all, LRG_WOUND_LEVEL_NONE);
+	g_assert_true (lrg_wound_settings_is_on (all, LRG_WOUND_PART_BLEEDING));
+	g_assert_false (lrg_wound_settings_is_shown (all, LRG_WOUND_PART_BLEEDING));
+	/* there and back */
+	text = lrg_wound_settings_to_data (project);
+	g_assert_true (lrg_wound_settings_load_from_data (again, text, -1, &error));
+	text2 = lrg_wound_settings_to_data (again);
+	g_assert_cmpstr (text, ==, text2);
+	/* what makes no sense changes nothing */
+	g_assert_false (lrg_wound_settings_load_from_data (again, "wounds: {wounds: off, bleeding: perhaps}", -1, &error));
+	g_clear_error (&error);
+	g_assert_false (lrg_wound_settings_load_from_data (again, "wounds: {color: reddish, drops: on}", -1, &error));
+	g_clear_error (&error);
+	g_assert_false (lrg_wound_settings_load_from_data (again, "wounds: {drops: on, constants: {seep: nan}}", -1, &error));
+	g_clear_error (&error);
+	g_free (text2);
+	text2 = lrg_wound_settings_to_data (again);
+	g_assert_cmpstr (text, ==, text2);
+	for (i = 0; names[i] != NULL; i++)
+		g_assert_nonnull (lrg_wound_settings_describe_constant (names[i], NULL));
+	g_assert_null (lrg_wound_settings_describe_constant ("colour", NULL));
+}
+
+int
+main (int    argc,
+      char **argv)
+{
+	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/wound/gelatine", test_gelatine);
+	g_test_add_func ("/wound/ways", test_ways);
+	g_test_add_func ("/wound/pose", test_pose);
+	g_test_add_func ("/wound/odd", test_odd);
+	g_test_add_func ("/wound/files", test_files);
+	g_test_add_func ("/wound/pigs", test_pigs);
+	g_test_add_func ("/wound/clotting", test_clotting);
+	g_test_add_func ("/wound/stages", test_stages);
+	g_test_add_func ("/wound/steps", test_steps);
+	g_test_add_func ("/wound/save", test_save);
+	g_test_add_func ("/wound/settings", test_settings);
+	return g_test_run ();
+}

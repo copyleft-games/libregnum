@@ -688,6 +688,9 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-failure-settings.h \
 	src/substance/lrg-failure.h \
 	src/substance/lrg-failure-level-component.h \
+	src/substance/lrg-wound-settings.h \
+	src/substance/lrg-anatomy.h \
+	src/substance/lrg-bleeding.h \
 	src/substance/lrg-failure-sheet.h \
 	src/substance/lrg-failure-component.h \
 	src/ocean/lrg-sea.h \
@@ -1862,6 +1865,9 @@ SOURCES := \
 	src/depth/lrg-hull-spray.c \
 	src/substance/lrg-failure-settings.c \
 	src/substance/lrg-failure-level-component.c \
+	src/substance/lrg-wound-settings.c \
+	src/substance/lrg-anatomy.c \
+	src/substance/lrg-bleeding.c \
 	src/substance/lrg-failure.c \
 	src/substance/lrg-failure-ways.c \
 	src/substance/lrg-failure-loads.c \

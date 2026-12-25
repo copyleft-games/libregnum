@@ -716,6 +716,9 @@
 #include "substance/lrg-failure-sheet.h"
 #include "substance/lrg-failure-component.h"
 #include "substance/lrg-failure-level-component.h"
+#include "substance/lrg-wound-settings.h"
+#include "substance/lrg-anatomy.h"
+#include "substance/lrg-bleeding.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"
