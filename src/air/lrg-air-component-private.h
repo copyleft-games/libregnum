@@ -20,4 +20,11 @@ G_GNUC_INTERNAL void     _lrg_air_flow_write_rooms (LrgAirFlow   *flow,
                                                     const gfloat *numbers,
                                                     guint         n_rooms);
 
+/* The box and the cells of the grid that it gives its level, before there is
+ * one.  FALSE when it is off, or has neither sound nor wind. */
+G_GNUC_INTERNAL gboolean _lrg_air_component_get_box (LrgAirComponent *self,
+                                                     gfloat          *min,
+                                                     gfloat          *size,
+                                                     gfloat          *cell);
+
 G_END_DECLS

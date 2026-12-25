@@ -201,6 +201,25 @@ drop (LrgAirComponent *self)
 		(void) lrg_entity3d_remove_component (entity, LRG_COMPONENT (flow));
 }
 
+gboolean
+_lrg_air_component_get_box (LrgAirComponent *self,
+                            gfloat          *min,
+                            gfloat          *size,
+                            gfloat          *cell)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+
+	if (entity == NULL || self->quality == LRG_AIR_QUALITY_OFF || !lrg_component_get_enabled (LRG_COMPONENT (self))
+	    || (!self->with_sound && !self->with_flow))
+		return FALSE;
+	lrg_entity3d_get_world_position (entity, min);
+	min[0] -= 0.5f * self->size[0];
+	min[2] -= 0.5f * self->size[2];
+	memcpy (size, self->size, sizeof self->size);
+	*cell = self->cell > 0.0f ? self->cell : settings_of[self->quality].cell;
+	return TRUE;
+}
+
 /* Everything there is to be, as soon as the level is there. */
 static gboolean
 ensure (LrgAirComponent *self)
@@ -208,6 +227,8 @@ ensure (LrgAirComponent *self)
 	const Settings *s = &settings_of[self->quality];
 	LrgEntity3D    *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	gfloat          min[3];
+	gfloat          size[3];
+	gfloat          cell;
 
 	if (self->world == NULL || entity == NULL || self->quality == LRG_AIR_QUALITY_OFF || !lrg_component_get_enabled (LRG_COMPONENT (self)))
 		return FALSE;
@@ -217,7 +238,7 @@ ensure (LrgAirComponent *self)
 		drop (self);
 	if (self->sound != NULL || self->flow != NULL)
 		return TRUE;
-	if (!self->with_sound && !self->with_flow)
+	if (!_lrg_air_component_get_box (self, min, size, &cell))
 		return FALSE;
 	if (g_object_get_data (G_OBJECT (self->world), RUNS_KEY) != NULL)
 	{
@@ -228,10 +249,7 @@ ensure (LrgAirComponent *self)
 		return FALSE;
 	}
 	g_object_set_data (G_OBJECT (self->world), RUNS_KEY, self);
-	lrg_entity3d_get_world_position (entity, min);
-	min[0] -= 0.5f * self->size[0];
-	min[2] -= 0.5f * self->size[2];
-	_lrg_air_share_set_box (self->world, min, self->size, self->cell > 0.0f ? self->cell : s->cell);
+	_lrg_air_share_set_box (self->world, min, size, cell);
 	_lrg_air_share_set_live (self->world, self->background && !self->offline);
 	_lrg_air_share_set_offline (self->world, self->offline);
 	if (self->with_flow)

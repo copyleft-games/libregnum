@@ -212,7 +212,8 @@ gboolean lrg_editor_air_panel_breathe (LrgEditorAirPanel  *self,
  * lrg_editor_air_panel_check:
  * @self: an #LrgEditorAirPanel
  *
- * Looks at the level again if it changed.
+ * Looks at the level again if it changed, and waits for it, which takes seconds
+ * in a large level.  The panel's own buttons do not wait.
  *
  * Returns: how much is to be said about it
  *

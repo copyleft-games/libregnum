@@ -49,7 +49,9 @@ On the right, a tab beside Terrain. *View > Panels > Air*, or =lrgeditorctl air 
 | Bake | works out ahead what the rooms do to sound, with progress and *Cancel*; one that was stopped goes on where it was. The file goes beside the level; name it as the =responses-path= of =air3d= |
 | Check | what is wrong or odd, and *Look Again* |
 
-The chips under the pages draw into the viewport: *Parts* (what each air node does), *Rooms*, *Openings*, *Walls* (the cells that are solid), *Ways* (the ways of sounds).
+When a level has changed and been still for a moment, and the panel or a selected part of the air wants to know, the level is looked at again. That goes on beside the editor; "Looking at the level ..." stands under the pages meanwhile, and what is shown is from the look before. Only the reading of the level holds the editor up. Where that takes more than 1.5 s the level is looked at only when asked, with *Check* or *Look Again*, and the panel says so. *Bake* begins with a look when the level has changed. A test play stops a look, which would take the threads of the game.
+
+The chips under the pages draw into the viewport: *Parts* (what each air node does), *Rooms*, *Openings*, *Walls* (the cells that are solid), *Ways* (the ways of sounds). Handles of the parts are there while the viewport shows gizmos.
 
 [[file:images/air-sounds.png]]
 
@@ -178,6 +180,7 @@ All verbs: [[file:lrgeditorctl.org::#verbs-air][lrgeditorctl]]; methods: [[file:
 - What the panel says of a level at rest comes from a copy of it without its scripts: a door that a script opens counts as it stands in the level.
 - *Sounds* gives the shortest way only. A room can bring a sound louder than its way does.
 - Whether a level is too large is judged by the memory a bake needs, not by your graphics card.
+- The methods for programs (=air.info=, =air.sounds=, =air.bake=) answer when the look is done, and the editor waits with them: 7 s for a level of 2 km with 200 walls. =air.breathe= and =air.materials= need no cells and only wait for the reading.
 - In slices of the wind, cells that hold more wall than air can show 2 to 4 m/s where the room has a tenth of it.
 - There are no slices of sound.
 
