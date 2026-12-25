@@ -510,6 +510,23 @@ lrg_surface_drops_wake_from_condition (LrgSurfaceDrops *self)
 }
 
 gdouble
+_lrg_surface_drops_get_mass (LrgSurfaceDrops *self)
+{
+	const Joint          *j = _lrg_surface_drops_get_follow (self, follow_condition);
+	LrgSurfaceDropsTotals t;
+	SurfacePoints         p;
+	gdouble               in = 0.0;
+	guint                 i;
+
+	lrg_surface_drops_get_totals (self, &t);
+	_lrg_surface_drops_get_points (self, &p);
+	/* in the material: what the condition has not been told of yet */
+	for (i = 0; i < p.n && t.drunk > 0.0; i++)
+		in += MAX (p.soaked[i] - (j != NULL ? j->known[i] : 0.0f), 0.0f) * p.area[i];
+	return (t.drops + t.film) * p.density + t.stain + t.crust + in * (1.0 - p.solids / p.density);
+}
+
+gdouble
 lrg_surface_drops_get_condition_temperature (LrgSurfaceDrops *self)
 {
 	const LrgCondition *c;

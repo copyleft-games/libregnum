@@ -434,6 +434,115 @@ test_exported (void)
 	remove_tree (folder);
 }
 
+/* ---- what does it weigh, in the editor ---- */
+
+static void
+test_weight_panel (EditorAppFixture *f,
+                   gconstpointer     data)
+{
+	LrgDockPanel         *panel = lrg_dock_area_get_panel (lrg_editor_app_get_dock (f->app), LRG_EDITOR_WEIGHT_PANEL_ID);
+	LrgEditorWeightPanel *weight;
+	LrgEditor            *editor;
+	LrgNode              *drum;
+	LrgComponentDesc     *desc;
+	g_autoptr(GError)     error = NULL;
+	g_autofree gchar     *manifest = NULL;
+	g_autofree gchar     *text = NULL;
+	gsize                 i;
+	guint                 warnings = 0;
+
+	(void) data;
+	g_assert_nonnull (panel);
+	g_assert_true (lrg_editor_actions_activate (lrg_editor_app_get_actions (f->app), "weight.show-panel"));
+	efx_frames (f, 3);
+	weight = LRG_EDITOR_WEIGHT_PANEL (lrg_dock_panel_get_child (panel));
+	/* no project is open */
+	g_assert_false (lrg_editor_weight_panel_set_switch (weight, "weight", TRUE, LRG_SUBSTANCE_SWITCH_ON, &error));
+	g_clear_error (&error);
+	g_assert_true (lrg_editor_app_new_project (f->app, f->project, "Demo", &error));
+	efx_frames (f, 2);
+	editor = lrg_editor_app_get_editor (f->app);
+	drum = lrg_node_new ("Drum");
+	{
+		static const gchar *const values[][3] = { { "collider3d", "kind", "cylinder" }, { "weight3d", "made-of", "mild-steel 1 mm" }, { "rigid-body3d", "body-kind", "dynamic" } };
+
+		for (i = 0; i < G_N_ELEMENTS (values); i++)
+		{
+			desc = lrg_component_desc_new (values[i][0]);
+			lrg_component_desc_set_string (desc, values[i][1], values[i][2]);
+			if (i == 0)
+			{
+				lrg_component_desc_set_double (desc, "radius", 0.3);
+				lrg_component_desc_set_double (desc, "half-height", 0.45);
+			}
+			lrg_node_add_component (drum, desc);
+		}
+	}
+	lrg_node_add_child (lrg_level_get_root (lrg_editor_get_level (editor)), drum);
+	g_assert_cmpfloat (lrg_editor_weight_panel_get_mass (weight), ==, 0.0);
+	lrg_editor_select (editor, drum, FALSE);
+	/* 2 pi r h + 2 pi r2 of steel, a millimetre thick */
+	g_assert_cmpfloat (fabs (lrg_editor_weight_panel_get_mass (weight) - 7.85 * (2.0 * G_PI * 0.3 * 0.9 + 2.0 * G_PI * 0.09)), <, 0.1);
+	g_assert_cmpuint (lrg_editor_weight_panel_get_lines (weight)->len, ==, 2);
+	g_assert_nonnull (strstr (lrg_editor_weight_panel_get_advice (weight), "Weight is off for it"));
+	efx_frames (f, 2);
+	g_assert_cmpuint (g_list_model_get_n_items (lrg_table_get_model (LRG_TABLE (efx_find (f, "weight-lines")))), ==, 2);
+	/* the level, with undo */
+	g_assert_true (lrg_editor_weight_panel_set_switch (weight, "weight", FALSE, LRG_SUBSTANCE_SWITCH_ON, &error));
+	efx_frames (f, 2);
+	g_assert_null (strstr (lrg_editor_weight_panel_get_advice (weight), "Weight is off for it"));
+	lrg_editor_undo (editor);
+	efx_frames (f, 2);
+	g_assert_cmpint (lrg_editor_weight_panel_get_switch (weight, "weight", FALSE), ==, LRG_SUBSTANCE_SWITCH_UNSAID);
+	g_assert_nonnull (strstr (lrg_editor_weight_panel_get_advice (weight), "Weight is off for it"));
+	/* the project, in its file, beside what else is there */
+	g_assert_true (lrg_editor_weight_panel_set_switch (weight, "weight", TRUE, LRG_SUBSTANCE_SWITCH_ON, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_editor_weight_panel_set_switch (weight, "friction", TRUE, LRG_SUBSTANCE_SWITCH_OFF, &error));
+	efx_frames (f, 2);
+	manifest = g_build_filename (f->project, "project.ryaml", NULL);
+	g_assert_true (g_file_get_contents (manifest, &text, NULL, NULL));
+	g_assert_nonnull (strstr (text, "materials:"));
+	g_assert_nonnull (strstr (text, "Demo"));
+	g_assert_cmpint (lrg_editor_weight_panel_get_switch (weight, "friction", TRUE), ==, LRG_SUBSTANCE_SWITCH_OFF);
+	g_assert_null (strstr (lrg_editor_weight_panel_get_advice (weight), "Weight is off for it"));
+	/* one that nobody knows is warned of */
+	lrg_component_desc_set_string (g_ptr_array_index (lrg_node_get_components (drum), 1), "made-of", "unobtainium 1 mm");
+	lrg_editor_select (editor, NULL, FALSE);
+	efx_frames (f, 2);
+	lrg_editor_select (editor, drum, FALSE);
+	for (i = 0; i < lrg_editor_weight_panel_get_lines (weight)->len; i++)
+		if (((LrgWeightLine *) g_ptr_array_index (lrg_editor_weight_panel_get_lines (weight), i))->kind == LRG_WEIGHT_LINE_WARNING)
+			warnings++;
+	g_assert_cmpuint (warnings, >, 0);
+	/* the same from code, and a panel of one's own knows it at once */
+	{
+		g_autoptr(LrgProject) project = lrg_project_open (f->project, &error);
+		g_autoptr(LrgProject) same = lrg_project_new (f->project, "Demo");
+		LrgEditorWeightPanel *other = g_object_ref_sink (lrg_editor_weight_panel_new (f->app));
+		g_autofree gchar     *says = lrg_project_get_material_parts (project);
+		g_autofree gchar     *nothing = lrg_project_get_material_parts (same);
+		g_autofree gchar     *now = NULL;
+
+		g_assert_cmpstr (says, ==, "weight: on, friction: off");
+		g_assert_cmpstr (nothing, ==, "");
+		g_assert_true (lrg_project_set_material_parts (same, "decay: 10", &error));
+		g_assert_no_error (error);
+		now = lrg_project_get_material_parts (same);
+		g_assert_cmpstr (now, ==, "decay: 10");
+		g_assert_false (lrg_project_set_material_parts (same, "{ weight: ", &error));
+		g_assert_nonnull (error);
+		g_clear_error (&error);
+		g_assert_cmpint (lrg_editor_weight_panel_get_switch (other, "friction", TRUE), ==, LRG_SUBSTANCE_SWITCH_OFF);
+		g_object_unref (other);
+	}
+	for (i = 0; i < 2; i++)
+		g_assert_true (lrg_editor_weight_panel_set_switch (weight, i == 0 ? "weight" : "friction", TRUE, LRG_SUBSTANCE_SWITCH_UNSAID, &error));
+	g_clear_pointer (&text, g_free);
+	g_assert_true (g_file_get_contents (manifest, &text, NULL, NULL));
+	g_assert_null (strstr (text, "materials:"));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -448,6 +557,7 @@ main (int   argc,
 	g_test_add_func ("/substance-use/body", test_body);
 	g_test_add_func ("/substance-use/liquids", test_liquids);
 	g_test_add_func ("/substance-use/found", test_found);
+	g_test_add ("/substance-use/weight-panel", EditorAppFixture, NULL, efx_setup, test_weight_panel, efx_teardown);
 	g_test_add ("/substance-use/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	g_test_add_func ("/substance-use/exported", test_exported);
 	return g_test_run ();

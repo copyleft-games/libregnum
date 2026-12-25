@@ -1301,6 +1301,20 @@ lrg_surface_drops_component_get_renderer (LrgSurfaceDropsComponent *self)
 	return self->renderer;
 }
 
+gdouble
+_lrg_surface_drops_component_get_load (LrgEntity3D *entity,
+                                       gdouble     *out_area)
+{
+	LrgComponent             *c = lrg_entity3d_get_component (entity, LRG_TYPE_SURFACE_DROPS_COMPONENT);
+	LrgSurfaceDropsComponent *self = c != NULL ? LRG_SURFACE_DROPS_COMPONENT (c) : NULL;
+
+	*out_area = 1.0;
+	if (self == NULL || self->drops == NULL || self->off || !lrg_component_get_enabled (c))
+		return 0.0;
+	*out_area = MAX (lrg_surface_drops_get_area (self->drops), 1e-9);
+	return _lrg_surface_drops_get_mass (self->drops);
+}
+
 void
 lrg_surface_drops_component_set_condition (LrgSurfaceDropsComponent *self,
                                            LrgConditionStore        *store,

@@ -111,7 +111,7 @@ typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
 |-------+----------|
 | 0 Memory (go or no-go) | How much state a spot, a thing, a level and a city can keep, near and far, saved and sent, in bytes and microseconds |
 | 1 Description and library | =LrgSubstance=, files, =based-on=, curves, guesses, own properties, pairs of materials; about 120 materials with sources |
-| 1b Weight | A thing weighs what it is made of: mass, balance and inertia from its shape, its layers and its condition; on request, for bodies, cloth, ropes, people, pieces and what is carried |
+| 1b Weight | Done on =materials/weight2=: [[file:../modules/substance/weight.org][weight]]: bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch; how far things bounce back is too little for most materials ([[file:../modules/substance/weight.org::#weight-limits][limits]]) |
 | 2 What happens | From material, thickness and load to bend, dent, crack, shatter, chip, tear, buckle, melt or char: one answer for bullets, pressure, blasts, blows and heat |
 | 3 Everybody reads it | Destruction, fire, sound, impacts, hulls, panes, bodies, voxels: old descriptions filled from the new one on request |
 | 4 Condition | Soaking, dripping, drying, stains; layers of dirt, blood, paint; beads that roll; liquids that cling |
@@ -126,7 +126,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 |-------+-------|
 | 0 Memory | Done 2026-12-24: go, with limits. A thing 84 bytes, what is remembered of one some 100 to 1300, a town of 20000 things 2.6 MB and 0.1 ms a frame, a day of play 0.18 MB saved, 1.2 kB/s for each of 16 players; off until switched on ([[file:../modules/substance/condition.org][numbers, limits and what was rejected]]) |
 | 1 Description and library | Done on =materials/library= 2026-12-24: some 130 materials, pairs, bridge, panel, switches for all parts; gaps [[#materials-phase-1][below]] |
-| 1b Weight | Built on =materials/weight=: [[file:../modules/substance/weight.org][weight]]; film, table of physics |
+| 1b Weight | Done on =materials/weight2=: [[file:../modules/substance/weight.org][weight]]: bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch; how far things bounce back is too little for most materials ([[file:../modules/substance/weight.org::#weight-limits][limits]]) |
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Soaking, running, standing, spreading, sinking and drying, poses, rust under paint and its streaks, by the parts =soaking= and =decay=, done on =materials/state= 2026-12-25. Beads and liquids that cling: [[file:../modules/substance/drops.org][drops.org]], [[file:../modules/liquid/particles.org::#liquid-particles-cling][particles.org]] (=materials/drops=) |
 | 5 Time and heat | Started (=materials/time=) |

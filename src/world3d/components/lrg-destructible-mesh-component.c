@@ -53,7 +53,9 @@
 #include "../../destruction/lrg-destruction-world.h"
 #include "../../destruction/lrg-destruction-material.h"
 #include "../../destruction/lrg-destructible-structure.h"
+#include "../../destruction/lrg-destructible-private.h"
 #include "../../graphics/lrg-gpu-thread-private.h"
+#include "../../substance/lrg-weight-component-private.h"
 
 #define STRUCTURES_KEY "lrg-destruction-structures"
 
@@ -366,6 +368,26 @@ apply_anchors (LrgDestructibleMeshComponent *self,
 	}
 }
 
+/* weigh:
+ * With weight on, the chunks weigh their share of what the entity is made
+ * of, wet or dry, and carry what stands on them. */
+static void
+weigh (LrgDestructibleMeshComponent *self,
+       gdouble                       elapsed)
+{
+	LrgWeightComponent *weight = _lrg_weight_component_of (lrg_component_get_entity (LRG_COMPONENT (self)));
+	LrgFracture        *fracture = weight != NULL ? lrg_destructible_mesh_get_part_fracture (self->mesh, self->part) : NULL;
+	gdouble             volume = 0.0;
+	guint               i;
+
+	if (fracture == NULL)
+		return;
+	for (i = 0; i < lrg_fracture_get_chunk_count (fracture); i++)
+		volume += lrg_fracture_chunk_get_volume (lrg_fracture_get_chunk (fracture, i));
+	if (volume > 0.0)
+		lrg_destructible_mesh_weigh_private (self->mesh, self->part, _lrg_weight_component_get_matter (weight) / volume, elapsed);
+}
+
 gboolean
 lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
                                       GError                       **error)
@@ -473,6 +495,7 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 		}
 	}
 
+	weigh (self, 0.0);
 	/* the chunks draw and collide instead */
 	off[0] = LRG_TYPE_MESH_RENDERER_COMPONENT;
 	off[1] = LRG_TYPE_RIGID_BODY_COMPONENT;
@@ -538,6 +561,7 @@ lrg_destructible_mesh_component_fixed_update (LrgComponent *component,
 		}
 		return;
 	}
+	weigh (self, delta);
 	if (self->in_structure && self->world != NULL)
 	{
 		Structure *st = g_hash_table_lookup (structures (self->world), self->structure);

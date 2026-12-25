@@ -117,7 +117,9 @@ gboolean lrg_handling_init (LrgHandling   *self,
  *
  * How hard one person can push now and then: 100 N on a slippery floor (0.2 to 0.3),
  * 200 N on a usual one (0.6), 300 N on a rough one (0.9 and more), half a kilonewton
- * braced (Kroemer 1974, as in MIL-STD-1472); never more than the shoes hold.
+ * braced against a wall or a step: MIL-STD-1472F (1999), table XVIII, for men and for a
+ * short time, after Kroemer; women two thirds of that, two people twice as much.  Never
+ * more than the shoes hold.
  *
  * Returns: N
  *

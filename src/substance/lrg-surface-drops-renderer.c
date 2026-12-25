@@ -247,7 +247,7 @@ static const gchar drop_fs[] =
 	/* The sun is seen in a spot that is far smaller than a pixel; what counts is by
 	 * how much the surface turns in one: then no drop has a hole where its bright
 	 * point falls between two. */
-	"    float rough = clamp(sqrt(0.30 * bend / max(kind.w, 1.0)), 0.045, 0.6);\n"
+	"    float rough = clamp(sqrt(0.75 * bend / max(kind.w, 1.0)), 0.045, 0.6);\n"
 	"    vec3 p = at - lightOrigin;\n"
 	"    vec3 lit = through ? body * 0.3 : water_light(p, ball > 0.5 ? n : above, n, v, body, rough, mirror);\n"
 	"#if QUALITY == 0\n"

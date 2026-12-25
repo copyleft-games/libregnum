@@ -30,6 +30,7 @@
 #include "../lrg-world3d.h"
 #include "../../core/lrg-math3d.h"
 #include "../../graphics/lrg-gpu-thread-private.h"
+#include "../../substance/lrg-weight-component-private.h"
 
 struct _LrgDestructibleComponent
 {
@@ -753,6 +754,69 @@ lrg_destructible_component_prepare (LrgDestructibleComponent  *self,
 	return TRUE;
 }
 
+static gdouble
+chunks_volume (LrgFracture *fracture)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	for (i = 0; i < lrg_fracture_get_chunk_count (fracture); i++)
+		sum += lrg_fracture_chunk_get_volume (lrg_fracture_get_chunk (fracture, i));
+	return sum;
+}
+
+/* Every piece goes on as fast as its place in the whole did: nothing pushed it but the
+ * blow, which it has already.  Together they keep the momentum of the whole. */
+static void
+keep_going (LrgEntity3D      *entity,
+            LrgDynamicsWorld *physics,
+            GArray           *ids)
+{
+	LrgRigidBodyComponent *body = (LrgRigidBodyComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+	const guint            whole = body != NULL ? lrg_rigid_body_component_get_body_id (body) : LRG_PHYSICS_NO_BODY;
+	gfloat                 v[3];
+	gfloat                 w[3];
+	gdouble                center[3] = { 0.0, 0.0, 0.0 };
+	gdouble                sum = 0.0;
+	guint                  i;
+	guint                  k;
+
+	if (whole == LRG_PHYSICS_NO_BODY || lrg_rigid_body_component_get_body_kind (body) != LRG_DYNAMICS_BODY_DYNAMIC ||
+	    !lrg_dynamics_world_get_linear_velocity (physics, whole, v, NULL) || !lrg_dynamics_world_get_angular_velocity (physics, whole, w, NULL))
+		return;
+	/* the entity they were placed by is drawn between two steps, a hair behind its
+	 * body: they turn about the balance point they have together */
+	for (i = 0; i < ids->len; i++)
+	{
+		const guint   id = g_array_index (ids, guint, i);
+		const gdouble mass = lrg_dynamics_world_get_mass (physics, id);
+		gfloat        at[3];
+
+		if (!lrg_dynamics_world_get_center_of_mass (physics, id, at, NULL))
+			return;
+		sum += mass;
+		for (k = 0; k < 3; k++)
+			center[k] += mass * at[k];
+	}
+	for (k = 0; k < 3; k++)
+		center[k] /= sum;
+	for (i = 0; i < ids->len; i++)
+	{
+		const guint id = g_array_index (ids, guint, i);
+		gfloat      at[3];
+		gfloat      u[3];
+
+		if (!lrg_dynamics_world_get_center_of_mass (physics, id, at, NULL) || !lrg_dynamics_world_get_linear_velocity (physics, id, u, NULL))
+			continue;
+		for (k = 0; k < 3; k++)
+			at[k] -= (gfloat) center[k];
+		for (k = 0; k < 3; k++)
+			u[k] += v[k] + w[(k + 1) % 3] * at[(k + 2) % 3] - w[(k + 2) % 3] * at[(k + 1) % 3];
+		lrg_dynamics_world_set_linear_velocity (physics, id, u, NULL);
+		lrg_dynamics_world_set_angular_velocity (physics, id, w, NULL);
+	}
+}
+
 gboolean
 lrg_destructible_component_fracture (LrgDestructibleComponent  *self,
                                      const gfloat              *impact_point,
@@ -766,6 +830,8 @@ lrg_destructible_component_fracture (LrgDestructibleComponent  *self,
 	g_autoptr(GArray)  ids = NULL;
 	gfloat             rigid[16];
 	gfloat             scale[3];
+	gfloat             own = 0.0f;
+	LrgWeightComponent *weight;
 
 	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_COMPONENT (self), FALSE);
 	if (self->broken)
@@ -783,10 +849,25 @@ lrg_destructible_component_fracture (LrgDestructibleComponent  *self,
 		return FALSE;
 
 	entity_rigid_matrix (entity, rigid, scale);
+	/* pieces that weigh their share of what it is made of */
+	weight = _lrg_weight_component_of (entity);
+	if (weight != NULL)
+	{
+		const gdouble volume = chunks_volume (self->fracture);
+		const gdouble matter = _lrg_weight_component_get_matter (weight);
+
+		g_object_get (self->fracture, "density", &own, NULL);
+		if (volume > 0.0 && matter > 0.0)
+			g_object_set (self->fracture, "density", (gfloat) CLAMP (matter / volume, 0.001, G_MAXFLOAT), NULL);
+	}
 	ids = lrg_fracture_swap_in (self->fracture, physics, rigid, impact_point, impulse,
 	                            self->debris_layer, error);
+	if (weight != NULL)
+		g_object_set (self->fracture, "density", own, NULL);
 	if (ids == NULL)
 		return FALSE;
+	if (weight != NULL)
+		keep_going (entity, physics, ids);
 	g_array_set_size (self->bodies, 0);
 	g_array_append_vals (self->bodies, ids->data, ids->len);
 

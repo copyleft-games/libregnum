@@ -20,11 +20,8 @@
 static const gchar text[] =
 	"type: level\n"
 	"name: store\n"
+	"materials: {weight: on, friction: on, fillings: on}\n"
 	"nodes:\n"
-	"  - name: Rules\n"
-	"    guid: e1000000-0000-4000-8000-000000000000\n"
-	"    components:\n"
-	"      - {type: weight-settings3d, props: {weight: true, touching: true, moving: true}}\n"
 	"  - name: Floor\n"
 	"    guid: e1000000-0000-4000-8000-000000000001\n"
 	"    transform: {location: [0, -0.5, 0]}\n"
@@ -455,6 +452,11 @@ test_condition (void)
 		lrg_weight_set_condition (w, 0, kinds, was);
 		lrg_weight_get_mass (w, &m);
 		near (m.mass, lrg_weight_component_get_mass (cube), 1e-6);
+		/* and what stands on it, besides */
+		lrg_condition_set (was, (guint) lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_FILM), 0.05);
+		lrg_weight_set_condition (w, 0, kinds, was);
+		lrg_weight_get_mass (w, &m);
+		physics_check ("weight", "The same with 0.05 kg/m2 of water standing on it", "sum", "kg", left + 0.024 + 0.012 + 0.5, m.mass, 2e-3);
 	}
 }
 

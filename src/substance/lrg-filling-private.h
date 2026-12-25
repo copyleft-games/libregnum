@@ -22,4 +22,8 @@ G_GNUC_INTERNAL LrgWeightLink * _lrg_weight_link_new_by (LrgWeight         *weig
                                                          gboolean           moves,
                                                          gdouble            total);
 
+/* The world has other numbers for the body than it was told: says them again at the next
+ * update. */
+G_GNUC_INTERNAL void _lrg_weight_link_forget (LrgWeightLink *self);
+
 G_END_DECLS

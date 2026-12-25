@@ -12,6 +12,7 @@
 #include "lrg-surface-drops.h"
 #include "lrg-surface-drops-renderer.h"
 #include "lrg-condition-component.h"
+#include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
 
@@ -36,6 +37,12 @@ G_GNUC_INTERNAL guint _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
  * beside it. */
 G_GNUC_INTERNAL LrgConditionStore *_lrg_condition_component_get_place (LrgConditionComponent  *self,
                                                                        LrgConditionSurface   **out_surface);
+
+/* kg that lie on a thing and in it by its surface-drops3d and are not in its condition,
+ * 0 without one; and m2 of its surface. */
+G_GNUC_INTERNAL gdouble _lrg_surface_drops_component_get_load (LrgEntity3D *entity,
+                                                               gdouble     *out_area);
+G_GNUC_INTERNAL gdouble _lrg_surface_drops_get_mass           (LrgSurfaceDrops *self);
 
 /* Counts up whenever something may have changed. */
 G_GNUC_INTERNAL guint _lrg_surface_drops_get_serial   (LrgSurfaceDrops *self);

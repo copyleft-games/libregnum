@@ -7,17 +7,20 @@
 
 #pragma once
 
+#include "lrg-touch.h"
 #include "lrg-weight-settings.h"
 
 G_BEGIN_DECLS
 
 typedef struct
 {
+	/* from LrgSubstanceParts alone, see _lrg_weight_settings_new_for() */
 	gboolean weight;
 	gboolean touching;
 	gboolean moving;
 	gboolean pushing;
 	gboolean impacts;
+	gboolean sinking;        /* an even number of them: rules are compared as a whole */
 	gdouble  weight_scale;
 	gdouble  friction_scale;
 	gdouble  bounce_scale;
@@ -33,12 +36,27 @@ typedef struct
 	gdouble  push_rough;
 	gdouble  push_braced;
 	gdouble  keep_up;
+	gdouble  bears;
 } WeightRules;
 
 /* The rules of @self, those of nature with all switches off for NULL. */
 G_GNUC_INTERNAL const WeightRules * _lrg_weight_settings_get_rules   (LrgWeightSettings *self);
 /* Another number whenever some of them has changed. */
 G_GNUC_INTERNAL guint               _lrg_weight_settings_get_version (LrgWeightSettings *self);
+
+/* What counts for @entity (or for all of @world): the common switches ("materials:",
+ * material-parts3d, LrgSubstanceParts) and the constants said there, else those of the
+ * level or of the project.  A reference to those when nothing is on and all the same. */
+G_GNUC_INTERNAL LrgWeightSettings * _lrg_weight_settings_new_for (LrgWorld3D  *world,
+                                                                  LrgEntity3D *entity);
+/* Another number whenever anything was said that may change that. */
+G_GNUC_INTERNAL guint64             _lrg_weight_settings_get_said (LrgWorld3D *world);
+/* The scales of friction, bounce and rolling of one body, NULL for those of its world. */
+G_GNUC_INTERNAL void                _lrg_touches_set_body_scale (LrgTouches        *self,
+                                                                 guint              body,
+                                                                 LrgWeightSettings *settings);
+/* Makes our parts known to editors and files; does it once. */
+G_GNUC_INTERNAL void                _lrg_weight_settings_register_parts (void);
 
 /* A level of the project of @path is loaded.  Its block is read once; without one, what
  * code has set before the first project stays. */
